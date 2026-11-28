@@ -262,7 +262,17 @@ function CombatPane({ pen, battle, draft, setDraft, save, busy, locked }) {
 }
 
 /** One living bug: what it is and its record up top; the bug, its card (or combat, or field notes) and its care side by side. */
-function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, replayLast, replayButton }) {
+/** A fight's damage stays on the bug: heal items you carry (General Store), one tap each. None of them wakes a fainted bug. */
+function HealRow({ pen, kit, busy, heal }) {
+  if (pen.fainted || !(pen.health < 100) || pen.heesheeHeld) return null;
+  const stop = (e) => e.stopPropagation(); // a tap here is not a poke
+  if (!kit.length) return <button className="barn-heal" onClick={(e) => { stop(e); navigate('/barn/center'); }} data-test="barn-hurt" title="Hurt. The Bug Center patches it up free, or carry a snack from the General Store.">✚ Bug Center</button>;
+  return <div className="barn-heal" role="group" aria-label={`Heal ${pen.name}`} data-test="barn-heal" onClick={stop}>
+    {kit.map((x) => <button key={x.id} disabled={busy} onClick={() => heal(x.id)} title={`${x.name}: +${x.hp}% HP`} aria-label={`${x.name}, ${x.have} left, heals ${x.hp}%`} data-test={`barn-heal-${x.id}`}>{x.emoji}<small>{x.have}</small></button>)}
+  </div>;
+}
+
+function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, replayLast, replayButton, kit = [], heal }) {
   const type = typeOf(pen.species), next = pen.abilities?.find((a) => !a.unlocked);
   const [letGo, setLetGo] = useState(false); // Release asks once, in place
   const [facts, setFacts] = useState(false);
@@ -296,6 +306,7 @@ function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFar
         <Stage pen={pen} poke={poke} reduced={reduced} />
         {pen.heesheeHeld ? <span className="barn-mood m-fainted" data-test="barn-heeshee-chip">missing</span> : pen.taken ? <span className="barn-mood m-fainted" data-test="barn-taken-chip">ticket no. 2</span> : pen.fainted ? <><span className="barn-mood m-fainted" data-test="barn-fainted-chip">{pen.sick ? 'not well' : 'fainted'}</span><Dizzy size={64} className="barn-dizzy" label={`${pen.name} fainted`} /></> : <span className={`barn-mood m-${pen.mood}`}>{pen.mood}</span>}
         {pen.maxHp > 0 && <HpTag pen={pen} />}
+        <HealRow pen={pen} kit={kit} busy={busy} heal={heal} />
       </div>
       <div className="bs-care" data-test="barn-progress">
         <div className="barn-needs">
@@ -441,6 +452,14 @@ function BarnHome({ me }) {
     try { await work(); return true; } catch (e) { sfx.nope(); setErr(e.message); return false; }
     finally { pending.current = false; setBusy(false); load(); }
   };
+  // heal items carried from the General Store (catalog/bug.js `use: 'heal'`)
+  const [kit, setKit] = useState([]);
+  const takeKit = (v) => setKit((v?.items || []).filter((x) => x.use === 'heal' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, hp: x.hp, have: v.own[x.id] })));
+  useEffect(() => { if (me) api('GET', '/shop').then(takeKit).catch(() => {}); }, [me?.id]);
+  const heal = (id) => act(async () => {
+    const r = await api('POST', '/shop/use', { id, bug: pen.id }); takeKit(r);
+    setMsg(`${r.healed.name} is back up to ${r.healed.hp}/${r.healed.maxHp} HP.`);
+  });
   const care = (action) => act(async () => {
       const r = await api('POST', '/barn/care', { action, bug: pen.id }); take(r); setPoke((n) => n + 1);
       const cared = r.stable.bugs.find((bug) => bug.id === pen.id) || r.pen;
@@ -547,7 +566,7 @@ function BarnHome({ me }) {
         )}
         {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} now={now} busy={busy} care={care} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
           tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)}
-          replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} />}
+          replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} />}
         {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut(bout.id); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
         <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>
       </div>

@@ -406,7 +406,7 @@ export class Circuit {
       wild ? { species: foe.species, name: foe.name, level: foe.level, wild: true } : // nobody's bug: no drilling, no gear
       { species: foe.species, name: foe.name, level: foe.level, mood: 100, gear: 0.06, defense: 0.06, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
         ...(run?.foeHp != null ? { health: run.foeHp } : {}), ...(lunch ? { lunch } : {}), ...(stop.rule ? { rule: stop.rule, tell: stop.tell } : {}) }];
-    this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, seed: `${this.now()}:${fightId}`, watching: [pid],
+    this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, bugs: [pen.bornAt, null], seed: `${this.now()}:${fightId}`, watching: [pid],
       onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight) });
     if (run) { run.live = fightId; me.run = run; }
     this.save();

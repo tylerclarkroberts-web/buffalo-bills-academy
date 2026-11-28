@@ -92,6 +92,13 @@ export class BugGuide {
     return true;
   }
 
+  /** Knocked out in a fight mid-shift: it drops out of the tunnels and helps with nothing until it is healed. */
+  faint() {
+    if (!this.armed || this.state === 'fainted') return false;
+    this.state = 'fainted'; this.moving = false; this.waiting = false;
+    return true;
+  }
+
   /** Won back off the Heeshee (server/mazodeChase.js): it drops out of its fist at (x, z) and gets back to work. */
   giveBack(x, z) {
     if (!this.armed || this.state !== 'stolen') return false;
@@ -127,6 +134,7 @@ export class BugGuide {
     if (!this.armed || !ORDERS.includes(mode)) return false;
     // A stolen guide cannot be called back — not even with COME HERE / V. The server also refuses this.
     if (this.state === 'stolen') { this.events.push('missing'); return false; }
+    if (this.state === 'fainted') return false;
     if (mode === 'someone' && !this.others.length) { this.events.push('nobody'); return false; }
     this.mode = mode; this.next = null; this.repath = 0; this.waiting = false;
     // Out it comes whatever it was doing; told to find acid it has already found, it settles again.
@@ -152,7 +160,7 @@ export class BugGuide {
    * @param {{ t:number, x:number, z:number, yaw:number, elapsedMs:number }} p
    */
   update(dt, p) {
-    if (!this.armed || this.state === 'stolen') return;
+    if (!this.armed || this.state === 'stolen' || this.state === 'fainted') return;
     if (this.state === 'dormant') {
       if (p.elapsedMs >= this.afterMs || this.mode !== 'acid') this.appear(p);
       return;

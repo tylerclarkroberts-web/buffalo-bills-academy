@@ -6,7 +6,7 @@ import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { ROSTER, PAUSED_AT } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL } from './catalog/mine.js';
 import { dayKey } from './fawn.js';
-import { mineDay, daySeed, dailyLayout } from './engine/daily-maze.js';
+import { mineDay, daySeed, dailyLayout, MINE_TZ } from './engine/daily-maze.js';
 import { inHorrorWindow, lightsOutMs } from './engine/horror.js';
 import { roamRoute } from './engine/wild-roam.js';
 import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY } from './engine/bug-types.js';
@@ -288,7 +288,7 @@ export class Mines {
     let encounter = rollScare(this.scareInt);
     if (this.heesheeForce === true) encounter = { scare: false, faun: false, heeshee: true };
     else if (this.heesheeForce === false) encounter = { ...encounter, heeshee: false };
-    const shift = { id: crypto.randomBytes(12).toString('base64url'), startedAt: now, ...encounter, seed: day.seed, day: day.day, cells: pinned?.cells || day.cells };
+    const shift = { id: crypto.randomBytes(12).toString('base64url'), startedAt: now, ...encounter, seed: day.seed, day: day.day, wildWindow: wildWindow(now), cells: pinned?.cells || day.cells };
     const tier = tierInfo(pinned?.cells ? pinned.tier : day.tier); // The shift keeps its tier (and hazard pay) past midnight.
     if (tier) Object.assign(shift, { tier: tier.tier, ...(tier.pay !== 1 ? { hazard: tier.pay } : {}) });
     const maze = shiftMaze(shift);
@@ -339,9 +339,17 @@ export class Mines {
       }
       // the Bug Gym: an overworked or juiced guide walks slower, balks, and may go berserk on a knocked-out wild bug
       const g = pen.gym, gym = g && (g.unruly > 0 || g.rage > 0) ? { unruly: g.unruly, mineSpeed: g.mineSpeed, balk: g.balk, rage: g.rage, roid: g.roid, strain: g.strain } : null;
-      return { species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style, ...(gym ? { gym } : {}) };
+      const hp = Number.isFinite(pen.hp) ? { health: pen.health, hp: pen.hp, maxHp: pen.maxHp } : {}; // what the HUD's heal button shows
+      return { species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style, ...(gym ? { gym } : {}), ...hp };
     } catch { return null; }
   }
+  /** The partner (the guide) is knocked out right now: at clock-in or since. It helps with nothing until it is healed. */
+  guideDown(playerId) {
+    const pen = this.barn?.doc?.pens?.[playerId];
+    return !!(pen?.stage === 'creature' && pen.faintedAt);
+  }
+  /** The mech part the shift came down with, while the bug wearing it is still standing. */
+  livePart(s, playerId) { return s?.part && !this.guideDown(playerId) ? s.part : null; }
   shakenUntil(playerId) { return (this.doc.shaken?.[playerId] || 0) > this.now(); }
   livingGuide(playerId, guide = this.guideBug(playerId)) {
     return !!(guide && !guide.fainted && !guide.held);
@@ -438,13 +446,15 @@ export class Mines {
 
   publicShift(s, resumed, playerId, guide = null) {
     const taken = !!(s.heesheeStolen || guide?.held);
-    const bug = guide?.fainted || taken ? null : (guide ? { ...guide, ...(this.shakenUntil(playerId) ? { shaken: true } : {}) } : guide);
+    const down = !!guide?.fainted || (s.rulesVersion === 2 && !!playerId && this.guideDown(playerId)); // knocked out at clock-in, or since
+    const bug = down || taken ? null : (guide ? { ...guide, ...(this.shakenUntil(playerId) ? { shaken: true } : {}) } : guide);
+    const part = this.livePart(s, playerId);
 
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
-    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.purplePool ? { purplePool: s.purplePool } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(guide?.fainted ? { bugFainted: { name: guide.name } } : {}),
-      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, rod: !!s.rod, ...(s.part ? { part: s.part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}),
-        ...(s.part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
+    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.purplePool ? { purplePool: s.purplePool } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
+      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, rod: !!s.rod, ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}),
+        ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
         ...(this.npcs ? { npcs: this.npcs.view(s, playerId), smokes: this.npcs.smokes(playerId) } : {}) } : {}) }; // the old-timers (server/npcMiners.js)
   }
@@ -470,7 +480,8 @@ export class Mines {
       const i = this.target(cur, request.poolId);
       if (i < cur.index || cur.pools[i].quantity !== null) return this.publicShift(cur, true, player.id);
       const next = structuredClone(cur), pool = next.pools[i];
-      if (pool.cave && next.collected > 0 && next.part === 'hoist') next.caught = pool.id; // the roof comes down and the bug holds the bucket out of it
+      const part = this.livePart(next, player.id); // a fainted guide holds nothing up and plunges nothing
+      if (pool.cave && next.collected > 0 && part === 'hoist') next.caught = pool.id; // the roof comes down and the bug holds the bucket out of it
       else if (pool.cave && next.collected > 0) { // the roof comes down as you arrive; the fill roll is then clamped to what's left
         const lost = Math.floor(next.collected * CAVE_IN_SPILL);
         next.worth = worthOf(next) * (next.collected - lost) / next.collected; next.collected -= lost; next.spill = { poolId: pool.id, lost };
@@ -478,7 +489,7 @@ export class Mines {
       // Acid fill is a share of this shift's bucket, not the old time-based sizes or shaft scale.
       pool.quantity = pool.remaining = acidFillAmount(cap(next), pool.roll, cap(next) - next.collected);
       // The plunger, once a shift: a pool that rolled nearly dry gives half a bucket (or whatever room is left).
-      if (next.part === 'plunger' && !next.plunged && acidFillAmount(cap(next), pool.roll) < cap(next) * PLUNGER.under) {
+      if (part === 'plunger' && !next.plunged && acidFillAmount(cap(next), pool.roll) < cap(next) * PLUNGER.under) {
         const more = Math.min(cap(next) * PLUNGER.gives, cap(next) - next.collected);
         if (more > pool.quantity) { pool.quantity = pool.remaining = more; next.plunged = pool.id; }
       }
@@ -518,7 +529,7 @@ export class Mines {
     if (now > hold.at) {
       next = structuredClone(cur);
       const amount = Math.min((now - hold.at) * rate(next), next.pools[i].remaining, cap(next) - next.collected);
-      next.worth = worthOf(next) + amount * (next.pools[i].rich || 1000) / 1000 * (next.part === 'drill' ? 1 + DRILL : 1); next.collected += amount; next.pools[i].remaining -= amount;
+      next.worth = worthOf(next) + amount * (next.pools[i].rich || 1000) / 1000 * (this.livePart(next, player.id) === 'drill' ? 1 + DRILL : 1); next.collected += amount; next.pools[i].remaining -= amount;
       this.advance(next); this.commit(player.id, next);
     }
     if (request.action === 'stop' || next.index !== i || next.collected >= cap(next)) this.holds.delete(player.id);
@@ -527,13 +538,13 @@ export class Mines {
     return this.publicShift(next, true, player.id);
   }
 
-  /** All shafts share the day's roster. Catches retire a bug for everyone; other encounters end for this shift. */
+  /** All shafts share the roster of the day's 6-hour window (WILD_WINDOW_HOURS). Catches retire a bug for everyone; other encounters end for this shift. */
   wildsFor(shift, playerId = null) {
     if (shift?.rulesVersion !== 2) return [];
-    const day = shift.day || mineDay(shift.startedAt);
-    const key = `${day}:${shift.seed}:${shift.cells}:${shift.tier || 0}:${shift.shaft || '7'}`;
+    const day = shift.day || mineDay(shift.startedAt), win = shift.wildWindow ?? wildWindow(shift.startedAt);
+    const key = `${day}:${win}:${shift.seed}:${shift.cells}:${shift.tier || 0}:${shift.shaft || '7'}`;
     if (!this.wildRosters.has(key)) {
-      this.wildRosters.set(key, dailyWilds(day, shift, this.barn?.strays?.() || [], (species) => !!this.barn?.holds?.(species)));
+      this.wildRosters.set(key, dailyWilds(day, shift, this.barn?.strays?.() || [], (species) => !!this.barn?.holds?.(species), win));
       if (this.wildRosters.size > 8) this.wildRosters.delete(this.wildRosters.keys().next().value);
     }
     // Every one of the day's bugs is down here at once. A catch retires one for everyone; a fight that ends any other way ends it for this shift.
@@ -845,7 +856,13 @@ export const WILD_STRONG = 8; // one wild bug in this many is a strong one
 /** A wild bug's level on a day of tier `at` (deeper shafts count as rougher days). Most are low: 1 to 3 on a calm day, 3 to 5 on the
  *  roughest. A strong one is `at` + 3 to 5, so a level past 5 is a lucky find, not the usual. */
 export const wildLevel = (at, pick) => Math.min(PAUSED_AT, pick(WILD_STRONG) === 0 ? at + 3 + pick(3) : 1 + Math.floor((at - 1) / 2) + pick(3));
-export const WILDS_A_DAY = [5, 8]; // fewest and most in a day, all of them out at once
+export const WILDS_A_DAY = [5, 8]; // fewest and most in a window, all of them out at once
+// A fresh set of ordinary wild bugs every WILD_WINDOW_HOURS of the Mountain-time mine day: midnight, 6 AM, noon and
+// 6 PM in Denver. Window 0 keeps the old daily seed and ids. The same set for every miner in a window; a shift keeps the
+// window it clocked in under. Strays, legendaries, the stick insect, STEEZE and the Turkey Louse stay on their day.
+export const WILD_WINDOW_HOURS = 6;
+const denverHour = new Intl.DateTimeFormat('en-US', { timeZone: MINE_TZ, hour: 'numeric', hourCycle: 'h23' });
+export const wildWindow = (now) => Math.floor((Number(denverHour.format(new Date(now))) % 24) / WILD_WINDOW_HOURS);
 // A released bug (a stray, Barn.release) is down here about one day in STRAY_DAYS, the same day for every miner, at most
 // STRAYS_A_DAY of them at once. It keeps its name and level and says whose it was; jarring it ends it for everyone.
 export const STRAY_DAYS = 3, STRAYS_A_DAY = 3;
@@ -872,14 +889,15 @@ export const legendToday = (day, tier = 1, depth = 0) => rng(daySeed(`legend:${d
 // How rare a wild bug is, by how rough its day or shaft is (`tier`): commons hold steady, uncommons gain a share every
 // tier, and rares start at RARE_TIER and gain one every tier after.
 export const wildOdds = (tier) => ({ 1: WILD_ODDS[1], 2: WILD_ODDS[2] + tier - 1, 3: tier >= RARE_TIER ? WILD_ODDS[3] * (tier - RARE_TIER + 1) : 0 });
-function dailyWilds(day, shift, strays = [], held = () => false) {
+function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
   const maze = shiftMaze(shift), spots = [], pool = (p) => shift.pools.some((q) => q.x === p.x && q.y === p.y);
   const depth = (p) => maze.dist[p.y]?.[p.x] ?? -1;
   for (let y = 0; y < maze.size; y++) for (let x = 0; x < maze.size; x++) {
     if (maze.dist[y][x] >= 6 && !pool({ x, y })) spots.push({ x, y });
   }
   spots.sort((a, b) => depth(a) - depth(b));
-  const random = rng(daySeed(`wild:${day}`)), pick = (n) => Math.floor(random() * n);
+  const tag = win ? `:w${win}` : ''; // window 0 rolls exactly as the old daily roster did
+  const random = rng(daySeed(`wild:${day}${tag}`)), pick = (n) => Math.floor(random() * n);
   const count = Math.min(WILDS_A_DAY[0] + pick(WILDS_A_DAY[1] - WILDS_A_DAY[0] + 1), spots.length), tier = shift.tier || 1;
   // First how rare (WILD_ODDS; a rare only on a day rough enough), then a species of that rarity not yet out today.
   const left = Object.fromEntries([1, 2, 3].map((rarity) => [rarity, ROSTER.filter((bug) => rarityOf(bug.id) === rarity && bug.id !== STEEZE_ID && bug.id !== TURKEY_LOUSE_ID)]));
@@ -898,7 +916,7 @@ function dailyWilds(day, shift, strays = [], held = () => false) {
   const route = (wild) => ({ ...wild, path: roamRoute(wild, 6 + pick(7), (p) => depth(p) >= Math.max(3, depth(wild) - 3) && !pool(p), pick) });
   const out = Array.from({ length: count }, (_, i) => {
     const level = wildLevel(tier, pick);
-    return { id: `${day}:${i + 1}`, species: species(), level };
+    return { id: `${day}${tag}:${i + 1}`, species: species(), level };
   }).map((wild) => route({ ...wild, ...spotFor(wild.level) })); // who is out today is rolled before any spot, so every shaft's tunnels hold the same bugs
   // Strays roll from their own seed, so letting one go never reshuffles the day's wild bugs.
   const today = strays.filter((stray) => Math.floor(rng(daySeed(`${stray.id}:${day}`))() * STRAY_DAYS) === 0).slice(0, STRAYS_A_DAY);
@@ -911,9 +929,9 @@ function dailyWilds(day, shift, strays = [], held = () => false) {
   // rougher. Each has its own seed, so the bugs every shaft shares are the same whoever looks.
   const deep = [];
   for (let k = 1; k <= depthOf(shift.shaft) && spots.length; k++) {
-    const roll = rng(daySeed(`wild:${day}:deep:${k}`)), choose = (n) => Math.floor(roll() * n), at = tier + k;
+    const roll = rng(daySeed(`wild:${day}:deep:${k}${tag}`)), choose = (n) => Math.floor(roll() * n), at = tier + k;
     const level = wildLevel(at, choose);
-    deep.push(route({ id: `${day}:deep${k}`, species: species(at, roll, choose), level, ...spotFor(level) }));
+    deep.push(route({ id: `${day}:deep${k}${tag}`, species: species(at, roll, choose), level, ...spotFor(level) }));
   }
   // Which of the other two legendaries: one of those nobody holds, picked by the day. The stick insect has its own roll.
   const free = ROSTER.filter((bug) => rarityOf(bug.id) === LEGENDARY && bug.id !== STICK_ID && !held(bug.id)), legends = [];

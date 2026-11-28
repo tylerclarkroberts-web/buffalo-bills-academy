@@ -31,7 +31,7 @@ test('the mister, heat lamp and ambrosia are off the shelf; one already held sti
     assert.throws(() => shop.buy(player, id, { confirm: true }), (e) => e.status === 409);
     assert.equal(player.bankroll, 10000, 'and nothing is charged');
   }
-  assert.ok(BUG_ITEMS.filter((x) => x.use && !x.retired).every((x) => ['food', 'feeder', 'jar'].includes(x.use)), 'what is sold does something the free buttons cannot');
+  assert.ok(BUG_ITEMS.filter((x) => x.use && !x.retired).every((x) => ['food', 'feeder', 'jar', 'heal'].includes(x.use)), 'what is sold does something the free buttons cannot');
   setNeeds(20); const fedAt = pen.fedAt, xp = pen.xp;
   for (const [id, stat, use] of [['mister', 'clean', 'clean'], ['heatlamp', 'mood', 'mood']]) {
     assert.match(item(id).desc, /still works: \+40 (Clean|Mood) and 6 XP/);

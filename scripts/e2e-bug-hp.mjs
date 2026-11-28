@@ -1,4 +1,4 @@
-// A standing bug comes home at full health. Only a knockout sends its owner to the nurse.
+// A standing bug comes home on the health it finished with (the Bug Center or a heal item puts it back). A knockout needs the nurse.
 // npm run build && PLAYWRIGHT_DIR=... CHROME=... OUT=dir node scripts/e2e-bug-hp.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,7 +31,7 @@ async function player(browser, name, viewport, species, level) {
   const login = await ctx.request.post('/auth/dev', { data: { name, email: `${name}@hp.test` } });
   assert.ok(login.ok());
   const { id } = await login.json();
-  service.barn.adopt(id, { species, level });
+  service.barn.adopt(id, { species, level, wildId: `e2e:${name}`, battleId: `e2e-${name}` });
   const avatar = await ctx.request.post('/api/me/avatar', { data: { kind: 'gen', seed: name } });
   assert.ok(avatar.ok());
   await ctx.route('**/api/fawn', (r) => r.fulfill({ json: { available: false } }));
@@ -73,14 +73,14 @@ try {
     const [left, knockedOut] = rounds.at(-1).hp;
     assert.ok(left > 0 && left < maxHp[0], 'survivor took damage in the fight');
     assert.equal(knockedOut, 0);
-    assert.equal(after.pen.hp, after.pen.maxHp);
+    assert.ok(after.pen.hp < after.pen.maxHp, 'winning does not top it back up');
     assert.equal(await guest.locator('[data-test=bout]').getByRole('button', { name: /Bug Center/i }).count(), 0);
     await guest.click('[data-test=bout-close]');
     await guest.click('[data-test=room-stalls]');
-    await fullHealth(guest);
+    await guest.waitForSelector('[data-test=barn-hurt]');
     await guest.reload();
-    await fullHealth(guest);
-    await shot(guest, `survivor-ready-${size}`);
+    await guest.waitForSelector('[data-test=barn-hurt]');
+    await shot(guest, `survivor-hurt-${size}`);
     await guest.click('[data-test=ring-toggle]');
     await guest.click('[data-test=bout-post-open]'); await guest.click('[data-test=stake-chip]:has-text("Free")');
     await guest.click('[data-test=bout-post]');
@@ -115,7 +115,7 @@ try {
     assert.equal(healed.bankroll, before.bankroll - (waitForFree ? 0 : 50));
     await host.click('[data-test=bc-back]');
     await fullHealth(host);
-    console.log(`${size}: ended on ${left}/${maxHp[0]}, returned at full HP, posted another bout. KO treated for $${waitForFree ? 0 : 50}.`);
+    console.log(`${size}: ended on ${left}/${maxHp[0]}, came home hurt, posted another bout. KO treated for $${waitForFree ? 0 : 50}.`);
     await guest.context().close();
     await host.context().close();
   }
