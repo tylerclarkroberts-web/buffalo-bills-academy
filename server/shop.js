@@ -14,7 +14,7 @@ import { BOOST_XP, STALLS, STALL_COSTS, idOf } from './barn.js';
 export const CONFIRM_OVER = 1000;          // purchases above this need { confirm: true }
 export const MAX_STACK = 20;               // consumables you can hold of one kind
 const MIN = 60e3, DAY = 86400e3;
-export const USE_COOLDOWN_MS = { food: 15 * MIN, clean: 30 * MIN, mood: 30 * MIN, feeder: 0 };
+export const USE_COOLDOWN_MS = { food: 15 * MIN, clean: 30 * MIN, mood: 30 * MIN, feeder: 0, heal: 0 };
 export const FEEDER_MAX_AHEAD_MS = 60 * DAY;
 export const GAG = { senderGapMs: 15e3, pairGapMs: 45e3, targetPerMin: 4, showMs: 6000 };
 /** v37 tobacco moments: one per table per minute; extra ones queue (up to 5 ahead); kept 24h so a first-time
@@ -156,11 +156,17 @@ export class Shop {
     return this.view(p);
   }
   /** Use a consumable on your bug: food (a real feed, and a packed lunch for its next fight), feeder (keeps its needs full), and the retired mister and heat lamp. */
-  use(p, id) {
+  use(p, id, { bug = null } = {}) {
     const x = ITEM[id]; const iv = this.inv(p.id);
     if (!x || !CONSUMABLE(x)) throw new GameError('That can\'t be used.', 400);
     if (!iv.own[id]) throw new GameError('You don\'t have any of those.', 404);
     if (x.use === 'jar') throw new GameError('A jar is for a wild bug. Take it down the mine.', 409);
+    if (x.use === 'heal') { // on one bug (the partner unless named): the barn checks it can take it before one is spent
+      const healed = this.barn.healBy(p.id, bug, x.hp);
+      iv.own[id] -= 1; if (!iv.own[id]) delete iv.own[id];
+      this.save();
+      return { ...this.view(p), healed };
+    }
     if (!this.hatched(p.id)) throw new GameError('You need a hatched bug for that.', 409);
     const now = this.now(); const cd = USE_COOLDOWN_MS[x.use] || 0;
     if (cd && now - (iv.used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);

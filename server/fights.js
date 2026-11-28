@@ -19,12 +19,13 @@ export const FIGHT = {
 export class Fights {
   constructor({ now }) { this.now = now; this.live = new Map(); this.of = new Map(); }
 
-  /** `players` are the two owners' ids (null for nobody); `fighters` the two bugs as the engine takes them. */
-  start({ id, kind, players, fighters, seed, watching = [], onFinish }) {
+  /** `players` are the two owners' ids (null for nobody); `fighters` the two bugs as the engine takes them. `bugs` names each
+   *  owner's bug by `bornAt` (null for a loaner, a wild bug or a trainer's): its health is kept when the fight ends (`onEnd`). */
+  start({ id, kind, players, fighters, seed, watching = [], onFinish, bugs = [null, null] }) {
     const now = this.now();
     // `line` is side 0's chance as the two walked in; whoever started the fight may stake and pay by it
     const fight = { id, kind, players, fighters, line: line(...fighters), S: startBout(...fighters, seed), queue: [[], []], seen: players.map(p => (watching.includes(p) ? now : 0)),
-      nextAt: now + FIGHT.introMs, over: null, onFinish };
+      nextAt: now + FIGHT.introMs, over: null, onFinish, bugs };
     this.live.set(id, fight);
     for (const p of players) if (p) this.of.set(p, id);
     this.onStart?.(fight); // the Barn's Bugdex: both owners have now met both bugs
@@ -58,6 +59,7 @@ export class Fights {
     const now = this.now();
     fight.over = { at: now, winner, reason, watched: fight.seen.map(at => now - at <= FIGHT.watchMs) };
     for (const p of fight.players) if (p && this.of.get(p) === fight.id) this.of.delete(p);
+    try { this.onEnd?.(fight); } catch { /* the Barn keeps its health; a hiccup there never blocks the settle */ }
     fight.onFinish?.(fight);
   }
   /** Called about once a second, and before any fight is read. */

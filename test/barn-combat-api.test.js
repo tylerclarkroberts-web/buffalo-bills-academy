@@ -312,7 +312,7 @@ test('wins, losses and draws award both players; a draw returns both stakes', as
   for (; seed < 1500 && outcomes.size < 3; seed++) {
     for (const player of [owner, other]) {
       const pen = barn.doc.pens[player.id];
-      pen.xp = xpFor(6); pen.species = 'lamprima'; delete pen.faintedAt; delete pen.health; // v76: a nurse visit between bouts
+      pen.xp = xpFor(6); pen.species = 'lamprima'; delete pen.faintedAt; delete pen.health; delete pen.healthLeft; // v76: a nurse visit between bouts (damage now stays after a bout)
       pen.battle = { stance: 'defensive', specials: ['technique', 'signature'] };
       pen.stats = Object.fromEntries(['hunger', 'mood', 'clean'].map(stat => [stat, { v: 0, at: clock.now }]));
     }
@@ -385,12 +385,12 @@ test('a failed second Barn write recovers only the unpaid pet reward after resta
   const saveDoc = service.store.saveDoc.bind(service.store);
   let barnWrites = 0;
   service.store.saveDoc = (name, doc) => {
-    if (name === 'barn' && ++barnWrites === 2) throw new Error('simulated second Barn write failure');
+    if (name === 'barn' && ++barnWrites === 3) throw new Error('simulated second Barn write failure'); // write 1 keeps both bugs' health, then one per pet reward
     return saveDoc(name, doc);
   };
   t.after(() => { service.store.saveDoc = saveDoc; });
   assert.equal((await join(other, id)).status, 500);
-  assert.equal(barnWrites, 2);
+  assert.equal(barnWrites, 3);
   assert.equal(barn.doc.pens[owner.id].xp, xpFor(6) + earned(barn.doc.pens[owner.id]));
   assert.equal(barn.doc.pens[owner.id].settledBoutId, id);
   assert.equal(barn.doc.pens[other.id].xp, xpFor(6));

@@ -182,7 +182,7 @@ test('losing to a wild bug needs the nurse only if the partner was knocked out',
     assert.equal(battle.over.bug.xp, fadedXp(BATTLE_XP, pen.level)); // a loss pays less the higher its own level
     assert.equal(battle.over.reason, remainingHp ? 'decision' : 'fainted');
     assert.equal(pen.fainted, remainingHp === 0);
-    assert.equal(pen.hp, remainingHp ? pen.maxHp : 0);
+    assert.equal(pen.health, remainingHp ? 1 : 0, 'a loss on points keeps the damage: it walks off on what it had left (1%)');
   }
 });
 
@@ -213,7 +213,7 @@ test('a jar needs a knockout, a jar and a free stall; a miss spends one of three
   assert.deepEqual([hit.battle.over.won, hit.battle.over.reason, hit.battle.over.caught, hit.battle.jar], [true, 'jarred', f.barn.bugs('ann')[1].name, undefined]);
   const caught = f.barn.view('ann').stable.bugs[1];
   assert.deepEqual([caught.partner, caught.level, caught.species, caught.health], [false, s.wilds[0].level, s.wilds[0].species, 100]);
-  assert.equal(f.barn.view('ann').pen.health, 100, 'the winner recovers');
+  assert.equal(f.barn.view('ann').pen.health, Math.round(100 * Math.floor(battle.fight.S.maxHp[0] / 2) / battle.fight.S.maxHp[0]), 'winning does not heal: the damage stays');
   assert.equal(f.shop.jars('ann'), 0);
   assert.deepEqual(f.mines.stateFor(f.ann).wilds, s.wilds.slice(1), 'caught: gone from the mine');
   assert.throws(() => f.pvp.jar(f.ann, body), /It is gone/);
@@ -302,7 +302,7 @@ test('an interrupted winning throw returns the jar or keeps its catch, once', t 
   assert.equal(f.barn.bugs(f.ann.id).length, 2);
 });
 
-test('with every stall taken a jar still works and the catch goes to GFR Farms; running leaves the partner at full HP', t => {
+test('with every stall taken a jar still works and the catch goes to GFR Farms; running keeps the damage it took', t => {
   const f = fixture(t); f.partner(10);
   f.barn.doc.bench.ann = [{ stage: 'egg', eggAt: 5, hatchAt: f.clock.now + 9e9 }, { stage: 'egg', eggAt: 6, hatchAt: f.clock.now + 9e9 }];
   f.shop.buy(f.ann, 'jar');
@@ -320,7 +320,7 @@ test('with every stall taken a jar still works and the catch goes to GFR Farms; 
   const ran = g.fight(); ran.fight.S.hp[0] = Math.ceil(ran.fight.S.maxHp[0] / 2);
   g.pvp.forfeit('ann');
   const pen = g.barn.view('ann').pen;
-  assert.deepEqual([ran.over.reason, pen.fainted, pen.health], ['forfeit', false, 100]);
+  assert.deepEqual([ran.over.reason, pen.fainted, pen.health], ['forfeit', false, Math.round(100 * Math.ceil(ran.fight.S.maxHp[0] / 2) / ran.fight.S.maxHp[0])]);
   assert.deepEqual(g.mines.stateFor(g.ann).wilds, s2.wilds.slice(1), 'it does not wait around');
 });
 

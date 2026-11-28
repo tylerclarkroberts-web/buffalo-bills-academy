@@ -223,6 +223,7 @@ export class Pvp {
     const canFightWild = !this.bugLost(player.id) && wilds.length > 0 && !this.fights.fightOf(player.id) && (!!this.bugOf(player.id, false) || (this.barn?.bugs?.(player.id) || []).some((pen) => this.fit(pen))); // the partner (an egg due to hatch counts), or any other bug of theirs
     return { serverNow: this.now(), others, wilds, canFightWild, ambush: target ? { id: target.id, name: target.name } : null, shield: this.shield(player.id), dance: pr?.dance || null,
       ...(shift?.egg ? { egg: this.mines.eggAvailable(shift, player.id) } : {}),
+      ...(shift ? { bugFainted: this.mines.guideDown(player.id), ...this.guideHp(player.id) } : {}), // the guide went down in a fight: the page takes it off the job
       ...(snap ? { snap: { x: pr.x, y: pr.y } } : {}), ...(battle ? { battle } : {}),
       ...(notice ? { notice, shift: this.mines.stateFor(player) } : {}) };
   }
@@ -255,6 +256,13 @@ export class Pvp {
    * The bug a miner fights with. A fainted bug (v75) stays home until the Bug Center heals it, so its miner borrows
    * the Foreman's beetle like anyone without a bug: being fainted is never a shield. `benched` names the fainted one.
    */
+  /** The partner's HP for the mine HUD's heal button. */
+  guideHp(playerId) {
+    const pen = this.barn?.doc?.pens?.[playerId];
+    if (pen?.stage !== 'creature' || !this.barn.hpOf) return {};
+    const { health, hp, maxHp } = this.barn.hpOf(pen);
+    return { bugHp: { health, hp, maxHp } };
+  }
   /** Hatched, alive and standing. */
   fit(pen) { return pen?.stage === 'creature' && !(this.barn.deathAt && this.now() >= this.barn.deathAt(pen)) && !pen.faintedAt && !isHeesheeHeld(pen); }
   /** Stolen this shift or held on the barn row: no fights, and no Foreman loaner in its place. */
@@ -297,7 +305,7 @@ export class Pvp {
       bugs: { a: fa.loaner ? null : { bornAt: fa.bornAt, xp: fa.xp, cap: fa.cap }, b: fb.loaner ? null : { bornAt: fb.bornAt, xp: fb.xp, cap: fb.cap } },
       benched: { a: fa.benched || null, b: fb.benched || null } };
     // The same fight the Barn runs (server/fights.js): one action a beat, each miner lining up moves or leaving it to the bug.
-    battle.fight = this.fights.start({ id, kind: 'mine', players: [a, b], fighters: [fighter(fa, a), fighter(fb, b)], seed: `${now}:${this.randInt(1e9)}`, watching: [a, b],
+    battle.fight = this.fights.start({ id, kind: 'mine', players: [a, b], fighters: [fighter(fa, a), fighter(fb, b)], bugs: [fa.loaner ? null : fa.bornAt, fb.loaner ? null : fb.bornAt], seed: `${now}:${this.randInt(1e9)}`, watching: [a, b],
       onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id); this.inBattle.set(b, id);
     for (const pid of [a, b]) { this.mines.holds.delete(pid); const pr = this.presence.get(pid); if (pr) pr.lastBattle = id; }
@@ -343,7 +351,7 @@ export class Pvp {
     const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
       bugs: { a: { bornAt: mine.bornAt, xp: mine.xp, cap: mine.cap }, b: null }, benched: { a: null, b: null },
       rage: this.barn.gymOf?.(this.barn.penOf(a, bug))?.rage || 0 }; // the Bug Gym: its roid rage chance, as it walked in
-    battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
+    battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], bugs: [mine.bornAt, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
       fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
       onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id);

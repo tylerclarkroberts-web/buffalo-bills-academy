@@ -355,7 +355,7 @@ export default function BugCenter() {
     on(); const ro = new ResizeObserver(on); ro.observe(el); return () => ro.disconnect();
   }, [b !== null]);
   const bugs = b?.stable?.bugs || [];
-  const pen = bugs.find((bug) => bug.sick) || bugs.find((bug) => bug.taken) || bugs.find((bug) => bug.fainted) || b?.pen || null;
+  const pen = bugs.find((bug) => bug.sick) || bugs.find((bug) => bug.taken) || bugs.find((bug) => bug.fainted) || bugs.find((bug) => bug.hurt && bug.stage === 'creature') || b?.pen || null;
   const line = talk ? talk.lines[talk.i] : null;
   const [typed, full, finish] = useTyped(line?.ja || '');
   const start = () => {

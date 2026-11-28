@@ -460,11 +460,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const danceRef = useRef(null);
   const [picker, setPicker] = useState(false);
   const pickerRef = useRef(false);
-  const showPicker = (v) => { pickerRef.current = v; setPicker(v); if (v) showBugMenu(false); };
+  const showPicker = (v) => { pickerRef.current = v; setPicker(v); if (v) { showBugMenu(false); setHealMenu(false); } };
   // The BUG menu and the guide it talks to (made with the scene, below).
   const [bugMenu, setBugMenu] = useState(false), [bugOrder, setBugOrder] = useState('acid');
   const bugMenuRef = useRef(false), guideRef = useRef(null);
-  const showBugMenu = (v) => { bugMenuRef.current = v; setBugMenu(v); if (v) { pickerRef.current = false; setPicker(false); } };
+  const showBugMenu = (v) => { bugMenuRef.current = v; setBugMenu(v); if (v) { pickerRef.current = false; setPicker(false); setHealMenu(false); } };
   const giveOrder = (id) => {
     showBugMenu(false);
     const order = BUG_ORDERS.find((o) => o.id === id), guide = guideRef.current;
@@ -504,6 +504,34 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [status, setStatus] = useState(shift.bugStolen ? HEESHEE_GONE : 'FIND THE ACID POOL');
   const [stolen, setStolen] = useState(!!shift.bugStolen);
   const stolenRef = useRef(!!shift.bugStolen);
+  // The guide knocked out (at clock-in, or in a fight since): it stays off the job until it is healed. Heal items carried
+  // from the General Store go on it from the HUD (POST /shop/use); none of them wakes a fainted one.
+  const [guideOut, setGuideOut] = useState(!!shift.bugFainted);
+  const guideOutRef = useRef(!!shift.bugFainted);
+  const [guideHp, setGuideHp] = useState(shift.bug?.maxHp ? { hp: shift.bug.hp, maxHp: shift.bug.maxHp, health: shift.bug.health } : null);
+  const guideHpRef = useRef(guideHp);
+  const [kit, setKit] = useState([]);
+  const [healMenu, setHealMenu] = useState(false);
+  const healBusy = useRef(false);
+  const takeKit = (v) => setKit((v?.items || []).filter((x) => x.use === 'heal' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, hp: x.hp, have: v.own[x.id] })));
+  useEffect(() => { if (shift.bug && !shift.bugStolen) api('GET', '/shop').then(takeKit).catch(() => {}); }, []);
+  const faintGuide = () => {
+    if (guideOutRef.current) return;
+    guideOutRef.current = true; setGuideOut(true); setHealMenu(false);
+    guideRef.current?.faint(); bugMenuRef.current = false; setBugMenu(false);
+    setLine(`${String(shift.bug?.name || 'YOUR BUG').toUpperCase()} FAINTED. NO HELP FROM IT DOWN HERE TILL THE BUG CENTER SEES IT.`);
+  };
+  const applyHeal = async (id) => {
+    if (healBusy.current) return;
+    healBusy.current = true; setHealMenu(false);
+    try {
+      const r = await api('POST', '/shop/use', { id }); takeKit(r);
+      if (r.healed) setGuideHp({ hp: r.healed.hp, maxHp: r.healed.maxHp, health: r.healed.health });
+      const item = kit.find((x) => x.id === id);
+      setLine(`${String(shift.bug?.name || 'YOUR BUG').toUpperCase()} ${item?.id === 'heal-jerky' ? 'CHEWS' : 'DOWNS'} THE ${String(item?.name || 'IT').toUpperCase()}. HP ${r.healed?.hp}/${r.healed?.maxHp}.`);
+    } catch (e) { setLine(String(e.message || 'THAT DID NOT WORK.').toUpperCase()); }
+    finally { healBusy.current = false; }
+  };
   const done = useRef(false);
   const maze = useRef(shiftMaze(shift)).current; // v79: the day's tier decides the size and the cave-ins
   const tier = tierInfo(shift.tier);
@@ -588,6 +616,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (state.result || Object.hasOwn(state, 'pending')) {
       done.current = true; hold(false); onComplete(state, surfaceExit.current); return;
     }
+    if (state.bugFainted && shift.bug) faintGuide();
     const previous = bucketRef.current;
     bucketRef.current = state; setBucket(state); errorRef.current = null; setMineError(null);
     if (state.collected > previous.collected) {
@@ -675,6 +704,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       eggRef.current = 'gone'; sceneRef.current?.removeEgg('sink'); setEggNear(false);
     }
     if (typeof v.canFightWild === 'boolean') canFightWild.current = v.canFightWild;
+    if (v.bugFainted === true && shift.bug && !stolenRef.current) faintGuide();
+    if (v.bugHp && v.bugHp.hp !== guideHpRef.current?.hp) { guideHpRef.current = v.bugHp; setGuideHp(v.bugHp); }
     if (stolenRef.current || shift.bugStolen) canFightWild.current = false;
     const p = ambushBusy.current ? null : v.ambush;
     if ((p?.id || null) !== (preyRef.current?.id || null)) { preyRef.current = p; setPrey(p); }
@@ -1091,7 +1122,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       get pos() { return { x: heeshee.x, z: heeshee.z }; },
       place(x, z, yaw) { heeshee.state = 'wandering'; heeshee.x = x; heeshee.z = z; if (Number.isFinite(yaw)) heeshee.facing = yaw; heeshee.pause = 0; if (scene.heesheeMesh) scene.heesheeMesh.group.visible = true; },
       lookAt() { /* put it in front of the lamp, a few tiles out */ const d = 3.4; heeshee.x = scene.pos.x - Math.sin(scene.yaw) * d; heeshee.z = scene.pos.y - Math.cos(scene.yaw) * d; heeshee.facing = Math.atan2(scene.pos.x - heeshee.x, scene.pos.y - heeshee.z); heeshee.state = 'wandering'; heeshee.pause = 0.2; if (scene.heesheeMesh) scene.heesheeMesh.group.visible = true; },
-      lunge() { heeshee.hasBug = !!(guideRef.current?.armed && guideRef.current.state !== 'stolen'); heeshee.state = 'lunging'; heeshee.lungeT = 0.4; heeshee.events.push('lunge'); },
+      lunge() { heeshee.hasBug = !!(guideRef.current?.armed && !['stolen', 'fainted'].includes(guideRef.current.state)); heeshee.state = 'lunging'; heeshee.lungeT = 0.4; heeshee.events.push('lunge'); },
     };
 
     window.__acidWorms = { spawn: () => { const w = swarm.current.spawn(); setWorms([...swarm.current.worms]); return w; }, cut: (id) => cutWorm.current(id ?? null), get count() { return swarm.current.worms.length; }, get sucking() { return swarm.current.worms.some((w) => w.sucking); } };
@@ -1134,7 +1165,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           api('POST', '/mines/bug/order', { shiftId: shift.shiftId, order: 'come', rulesVersion: 2 }).catch(() => {});
           return;
         }
-        if (guideRef.current) { showBugMenu(!bugMenuRef.current); return; }
+        if (guideRef.current && !guideOutRef.current) { showBugMenu(!bugMenuRef.current); return; }
       }
       if (k === 'escape' && bugMenuRef.current) { showBugMenu(false); return; }
       if (bugMenuRef.current && /^[1-4]$/.test(k)) { giveOrder(BUG_ORDERS[Number(k) - 1].id); return; }
@@ -1353,7 +1384,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
-      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{shift.bug?.gym && !stolen && <GymChip gym={shift.bug.gym} />}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
+      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
       <div className="m-hud tr">
         <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
         {rod != null && <div className="m-rod" data-test="rod">ROD <b aria-label={['ahead', 'ahead and right', 'right', 'behind and right', 'behind', 'behind and left', 'left', 'ahead and left'][rod]}>{'↑↗→↘↓↙←↖'[rod]}</b></div>}
@@ -1369,8 +1400,10 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <button ref={mapButton} className="m-link" data-test="map-button" aria-haspopup="dialog" aria-expanded={mapOpen} disabled={clockingOut} onClick={() => showMap(true)}>MAP<span className="m-key"> M</span></button>
           <button className={`m-link m-dance-btn${dance ? ' on' : ''}`} data-test="dance-btn" aria-expanded={picker} aria-label={dance ? 'Stop dancing' : 'Dance'}
             onClick={() => (dance ? stopDance() : showPicker(!picker))}>{dance ? '■ STOP' : '♫ DANCE'}<span className="m-key"> B</span></button>
-          {shift.bug && !stolen && <button className={`m-link m-dance-btn${bugMenu ? ' on' : ''}`} data-test="bug-btn" aria-expanded={bugMenu} aria-label="Tell your bug what to do"
+          {shift.bug && !stolen && !guideOut && <button className={`m-link m-dance-btn${bugMenu ? ' on' : ''}`} data-test="bug-btn" aria-expanded={bugMenu} aria-label="Tell your bug what to do"
             onClick={() => showBugMenu(!bugMenu)}>🐞 BUG<span className="m-key"> V</span></button>}
+          {shift.bug && !stolen && !guideOut && kit.length > 0 && <button className={`m-link m-dance-btn${healMenu ? ' on' : ''}`} data-test="heal-btn" aria-expanded={healMenu}
+            aria-label={`Heal your bug${guideHp ? `, HP ${guideHp.hp} of ${guideHp.maxHp}` : ''}`} onClick={() => { showBugMenu(false); showPicker(false); setHealMenu(!healMenu); }}>✚ {guideHp ? `${guideHp.hp}/${guideHp.maxHp}` : 'HEAL'}</button>}
         </div>}
       </div>
       {picker && !doom && !battle && <DancePicker current={dance} onPick={startDance} onClose={() => showPicker(false)} />}
@@ -1441,6 +1474,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       </div>
     </div>
     {bugMenu && !doom && !battle && <BugOrders current={bugOrder} onPick={giveOrder} onClose={() => showBugMenu(false)} />}
+    {healMenu && !doom && !battle && !guideOut && <HealKit kit={kit} onPick={applyHeal} onClose={() => setHealMenu(false)} />}
     {stickIntro && !doom && !battle && <StickIntro short={stickIntro.short} onDone={() => wildActs.current?.finishStickIntro()} onScratch={() => audio?.stickScratch()} onFlicker={(on) => { if (sceneRef.current) sceneRef.current.introFlicker = on; }} />}
     {wildAsk && !stickIntro && !doom && !battle && <WildPrompt wild={wildAsk} bugsRef={wildBugs} onFight={(bug) => wildActs.current?.fight(bug)} onLeave={() => wildActs.current?.leave()} />}</>
   );
@@ -1518,6 +1552,21 @@ function BugOrders({ current, onPick, onClose }) {
       {BUG_ORDERS.map((o, i) => (
         <button key={o.id} ref={i === 0 ? first : null} type="button" className={`m-dance${current === o.id ? ' on' : ''}`} aria-pressed={current === o.id} data-test={`bug-order-${o.id}`} onClick={() => onPick(o.id)}>
           <span className="m-dance-icon" aria-hidden="true">{o.icon}</span><span className="m-dance-name">{o.name}</span><span className="m-key">{i + 1}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The heal button's menu: what you carry from the General Store, one tap each. Shaped like the BUG menu. */
+function HealKit({ kit, onPick, onClose }) {
+  const first = useRef(null);
+  useEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <div className="m-dances m-orders m-heal" role="dialog" aria-label="Heal your bug" data-test="heal-kit" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+      {kit.map((x, i) => (
+        <button key={x.id} ref={i === 0 ? first : null} type="button" className="m-dance" data-test={`heal-${x.id}`} onClick={() => onPick(x.id)}>
+          <span className="m-dance-icon" aria-hidden="true">{x.emoji}</span><span className="m-dance-name">{x.name} ×{x.have}</span><span className="m-key">+{x.hp}%</span>
         </button>
       ))}
     </div>

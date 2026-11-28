@@ -404,6 +404,7 @@ body.in-mines { background: #020402; }
 @media (max-width: 480px) { .m-dance { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 2px; padding: 4px; font-size: 14px; min-height: 52px; } .m-dance-name { white-space: normal; } .m-dance-icon { font-size: 16px; } }
 @media (orientation: landscape) and (max-height: 520px) { .m-dances { bottom: calc(46px + env(safe-area-inset-bottom)); gap: 4px; padding: 6px; } .m-dance { min-height: 40px; } }
 /* Commands need their full names, even beside the icons and keyboard shortcuts. */
+.m-down { color: #ff7a6a; letter-spacing: .06em; } /* the guide is knocked out: one short line under the status */
 .m-orders { position: fixed; grid-template-columns: repeat(2, minmax(0, 1fr)); z-index: 60; background: #020402; }
 /* the wild bug's question: one bug to a row, so its name, type and level fit */
 /* Meeting a wild bug: its card beside the choice (above it on a narrow screen), so you know what you are picking a fight with. */

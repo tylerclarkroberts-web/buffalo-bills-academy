@@ -159,6 +159,11 @@
 }
 .barn-feeder { color: #b8e6a0; white-space: nowrap; }
 .barn-supplies { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.barn-heal { position: absolute; right: 8px; bottom: 6px; z-index: 2; display: flex; gap: 4px; padding: 0; border: 0; background: none; font: 600 10px var(--mono); color: #f6f1d8; }
+button.barn-heal, .barn-heal button { min-height: 32px; padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(246,241,216,.35); background: rgba(0,0,0,.5); color: inherit; font: inherit; font-size: 15px; cursor: pointer; }
+button.barn-heal { font-size: 10px; }
+.barn-heal small { font: 600 10px var(--mono); margin-left: 2px; }
+.barn-heal button:disabled { opacity: .5; }
 /* v34: measured Field notes pages: each row/fact is its own block, a hidden copy is measured to pack pages */
 .barn-page { position: relative; display: flex; flex-direction: column; gap: 5px; }
 .barn-page ol { padding-left: 1.6em; }

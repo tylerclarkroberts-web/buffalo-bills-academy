@@ -28,6 +28,17 @@ for (const [id, name, price, emoji, food, heal, joke] of FOOD) add({ id: `food-$
 add({ id: 'food-ambrosia', name: 'Golden Ambrosia', price: 3000, emoji: '✨', cat: 'food', slot: null, use: 'food', food: 100, heal: 10, days: 7, retired: true,
   desc: 'The shopkeeper stopped stocking it; nobody could say what it was. Yours still works: a full meal (+100 Fed, 9 XP), a packed lunch worth 10 HP, and 7 days of the Automatic Feeder.' });
 
+// heal items: consumable. A fight's damage stays on a bug (server/barn.js keepHealth) until the Bug Center or one of these
+// puts it back: `hp` percent of its health, up to full. Use one from the store, the barn or mid-shift down the mine. None
+// of them wakes a fainted bug; that is still the Bug Center. Priced against a shift's ~$100 and the nurse's $50 rush job.
+export const HEAL_ITEMS = [
+  ['jerky', 'Grub Jerky', 15, '🥩', 25, 'food', 'Smoked behind the Peppermill. A snack, not a meal.'],
+  ['juice', 'Beetle Juice', 40, '🧃', 60, 'bugcare', 'Do not say it three times. The shopkeeper gets nervous.'],
+  ['tonic', "Nurse Hikari's Tonic", 80, '🧪', 100, 'bugcare', 'She makes it herself. She would rather you did not ask how.'],
+];
+for (const [id, name, price, emoji, hp, cat, joke] of HEAL_ITEMS) add({ id: `heal-${id}`, name, price, emoji, cat, slot: null, use: 'heal', hp,
+  desc: `${joke} Heals ${hp >= 100 ? 'your bug to full health' : `${hp}% of your bug's health`}. Use it from the barn or mid-shift down the mine. It will not wake a fainted bug.` });
+
 // toys: owned and equipped in the bug's toy slot. Left with one, the bug earns `xp` a day on its own (capped at 20);
 // Play also lifts Mood a little more (`mood`, capped at 20).
 const TOYS = [

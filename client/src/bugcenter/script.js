@@ -26,6 +26,8 @@ export function greeting(pen) {
     }
     return [...out, eyes, L('あなたのバグを元気にしますね！', "I'll get your bug back on its feet!", { ask: true })];
   }
+  // a fight's damage stays on a bug now (server/barn.js keepHealth): standing but hurt, she patches it up free
+  if (pen.hurt && pen.health > 0 && pen.health < 100) return [...out, L(`あら、${n}ちゃん、ちょっとボロボロですね。`, `Oh, ${n} is a little banged up.`), L('すぐに手当てしましょうか？', 'Shall I patch it up?', { ask: true })];
   return [...out, L(`${n}ちゃんはもう元気いっぱいですね！`, `${n} is already full of energy!`), L('念のため、診ておきましょうか？', 'Shall I give it a quick check-up, just in case?', { ask: true })];
 }
 export const WAIT = L('少々お待ちください♪', 'Just a moment, please ♪');
@@ -42,7 +44,7 @@ export function healRequest(pen, { pay = false, specialist = false, donor } = {}
  */
 export function greetingFor(view) {
   const bugs = view?.stable?.bugs || [];
-  const active = bugs.find((bug) => bug.sick) || bugs.find((bug) => bug.taken) || bugs.find((bug) => bug.fainted) || view?.pen || null;
+  const active = bugs.find((bug) => bug.sick) || bugs.find((bug) => bug.taken) || bugs.find((bug) => bug.fainted) || bugs.find((bug) => bug.hurt && bug.stage === 'creature') || view?.pen || null;
   if (active?.sick || active?.taken) return { kind: 'care', pen: active, lines: greeting(active) };
   if (view?.evoNews) return { kind: 'news', pen: active, news: view.evoNews, lines: newsGreeting(view.evoNews) };
   return { kind: 'care', pen: active, lines: greeting(active) };

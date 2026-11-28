@@ -101,9 +101,13 @@ export const purpleChance = (xp, stage = 0, species) => {
   if (isSteeze(species)) return 0;
   return Math.max(0, Math.min(1, (rawLevel(xp) - RANGES[stage][0] + 1) / (RANGES[stage][1] - RANGES[stage][0] + 1)));
 };
-/** Outside a fight only a knockout persists. Older standing bugs with saved damage recover here too. */
+/** Health in percent. A fight's damage stays on the bug (`pen.healthLeft`, kept by Barn.keepHealth) until the Bug Center
+ *  or a heal item (catalog/bug.js) puts it back; a knockout is 0. Nothing saved is full. The old `health` field some
+ *  standing bugs still carry from before is ignored on purpose: that damage was forgiven long ago. */
 export function healthOf(pen) {
-  return pen && !pen.faintedAt ? 100 : 0;
+  if (!pen || pen.faintedAt) return 0;
+  const h = Number(pen.healthLeft);
+  return Number.isFinite(h) && h < 100 ? Math.max(1, Math.round(h)) : 100;
 }
 export const CHALLENGE_OPEN_MS = 24 * 3600e3; // a challenge waits a day: nothing is held, so it can afford to
 
@@ -200,6 +204,7 @@ export class Barn {
     // the board) counts from before it existed.
     const fought = (fighters) => fighters.map((f) => formOf(f.species, f.style?.evo));
     this.fights.onStart = ({ players, fighters }) => { this.saw(players, fought(fighters)); };
+    this.fights.onEnd = (fight) => this.keepHealth(fight); // winning no longer tops a bug back up
     for (const pid of new Set([...Object.keys(this.doc.pens), ...Object.keys(this.doc.bench), ...Object.keys(this.doc.graves), ...Object.keys(this.doc.farm)])) {
       dirty = this.saw(pid, [...this.bugs(pid).flatMap(formsOf), ...this.farmBugs(pid).flatMap(formsOf), ...(this.doc.graves[pid] || []).map((grave) => grave.species)]) || dirty;
     }
@@ -701,7 +706,47 @@ export class Barn {
   /** HP for display: percent, points out of the level's max, and whether a nurse visit would help. */
   hpOf(pen, level = levelFor(pen.xp, pen.cap)) {
     const health = healthOf(pen), maxHp = combatStats(level).maxHp;
-    return { health, hp: health === 0 ? 0 : maxHp, maxHp, hurt: health === 0 };
+    return { health, hp: health === 0 ? 0 : Math.max(1, Math.ceil((maxHp * health) / 100)), maxHp, hurt: health > 0 && health < 100 };
+  }
+  /**
+   * A fight is over: each owner's bug keeps the health it finished on, win or lose. A knockout is left to the fight's own
+   * settle (battleResult, applyBoutReward), which marks it fainted; a fainted bug is not touched here.
+   */
+  keepHealth(fight) {
+    const S = fight?.S; if (!S) return;
+    let changes = null; // both corners in one barn write
+    for (const i of [0, 1]) {
+      const pid = fight.players?.[i], bornAt = fight.bugs?.[i];
+      if (!pid || bornAt == null || !(S.hp[i] > 0)) continue;
+      const pen = this.bugs(pid).find((kept) => kept.stage === 'creature' && kept.bornAt === bornAt);
+      if (!pen || pen.faintedAt) continue;
+      const pct = Math.max(1, Math.min(100, Math.round((S.hp[i] / S.maxHp[i]) * 100)));
+      if (pct === healthOf(pen) && (pct < 100 || pen.healthLeft == null)) continue; // nothing to write
+      const { healthLeft: _h, ...rest } = pen, next = pct >= 100 ? rest : { ...rest, healthLeft: pct };
+      const partner = (changes?.pens || this.doc.pens)[pid], same = (other) => other && idOf(other) === idOf(pen);
+      if (same(partner)) changes = { ...changes, pens: { ...(changes?.pens || this.doc.pens), [pid]: next } };
+      else { const all = changes?.bench || this.doc.bench; changes = { ...changes, bench: { ...all, [pid]: (all[pid] || []).map((other) => (same(other) ? next : other)) } }; }
+    }
+    if (changes) this.commitDoc(changes);
+  }
+  /**
+   * A heal item (catalog/bug.js `use: 'heal'`): `amount` percent of its health back, up to full. It cannot wake a
+   * fainted bug (that is the Bug Center's job), nor reach one mid-fight or with the Heeshee. Throws before anything is spent.
+   */
+  healBy(playerId, bug, amount) {
+    const pen = this.penOf(playerId, bug);
+    if (!pen || pen.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
+    if (pen.faintedAt) throw new GameError(`${pen.name} fainted. Only the Bug Center can wake it.`, 409);
+    if (isHeesheeHeld(pen)) throw new GameError(`${pen.name} is not here to take it.`, 409);
+    if (this.now() >= this.deathAt(pen)) throw new GameError('It is too late for that.', 409);
+    if (this.fights.fightOf(playerId)) throw new GameError('Not mid-fight. After.', 409);
+    const before = healthOf(pen);
+    if (before >= 100) throw new GameError(`${pen.name} is already at full health.`, 409);
+    const health = Math.min(100, before + Math.max(0, Math.round(amount)));
+    const { healthLeft: _h, ...rest } = pen;
+    this.commitPen(playerId, health >= 100 ? rest : { ...rest, healthLeft: health });
+    const after = this.penOf(playerId, idOf(pen));
+    return { id: idOf(after), name: after.name, before, ...this.hpOf(after) };
   }
 
   /** Feed, play or clean. Free, on a cooldown. */
@@ -1054,7 +1099,7 @@ export class Barn {
     this.store.commitPlayerDrafts(drafts);
     if (this.doc.challenges.some(c => c.id === id)) this.commitDoc({ challenges: this.doc.challenges.filter(c => c.id !== id) });
     const entrants = sides.map(({ player, pen, fighter }) => ({ id: player.id, bornAt: pen.bornAt, fighter }));
-    this.fights.start({ id, kind: 'barn', players: entrants.map(e => e.id), fighters: entrants.map(e => e.fighter), seed, watching: [watcher],
+    this.fights.start({ id, kind: 'barn', players: entrants.map(e => e.id), fighters: entrants.map(e => e.fighter), bugs: entrants.map(e => e.bornAt), seed, watching: [watcher],
       onFinish: (fight) => this.settle(fight, entrants, stakes, seed) });
   }
 
@@ -1073,7 +1118,7 @@ export class Barn {
       const stake = stakes[side], against = stakes[1 - side], odds = this.fights.lineOf(fight, side); // this bug's chance as it walked in
       const xpEarned = fightXp({ won: winner === side, base: BOUT_XP, bonus: BOUT_WIN_XP, odds, level: levelFor(xp, cap), foeLevel: fighters[1 - side].level });
       const payout = winner === null ? stake : winner === side ? cents(stake + against) : 0;
-      const healthAfter = endHp[side] > 0 ? 100 : 0;
+      const healthAfter = endHp[side] > 0 ? Math.max(1, Math.min(100, Math.round((endHp[side] / maxHp[side]) * 100))) : 0; // what it walks out with (keepHealth saves it)
       const receipt = { version: 5, id, at: now, seed, petBornAt: e.bornAt, healthAfter,
         startHp: side === 0 ? startHp : [...startHp].reverse(),
         you: fighters[side], them: fighters[1 - side],
@@ -1244,7 +1289,7 @@ export class Barn {
     const had = cents(player.bankroll), took = donor ? 0 : Math.floor(had * 100 * BILL_SHARE) / 100;
     const botched = this.evoInt(BOTCH_ODDS) === 0 ? MAN_QUIRKS[this.evoInt(MAN_QUIRKS.length)] : null;
     const levelBefore = levelFor(pen.xp, pen.cap);
-    const { taken: _t, faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, ...rest } = pen;
+    const { taken: _t, faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, healthLeft: _hl, ...rest } = pen;
     const next = { ...rest, evo: 2, evolvedAt: this.now(), ...(botched ? { botched } : {}), ...(donor ? { parts: donor.name } : {}) };
     // The rebuilt bug and the missing donor are one write, and the cash (if any) is taken after it: a crash costs the house.
     const changes = { ...this.slot(playerId, next) };
@@ -1278,7 +1323,7 @@ export class Barn {
     const had = cents(player.bankroll), took = Math.floor(had * 100 * BILL_SHARE) / 100;
     const botched = this.evoInt(BOTCH_ODDS) === 0 ? QUIRKS[this.evoInt(QUIRKS.length)] : null; // which way it went wrong is its own roll
     const levelBefore = levelFor(pen.xp, pen.cap);
-    const { sick: _s, faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, ...rest } = pen;
+    const { sick: _s, faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, healthLeft: _hl, ...rest } = pen;
     // The bug is saved evolved before the bill is taken, so a crash between the two costs the house, never the bug.
     this.commitPen(playerId, { ...rest, evo: 1, evolvedAt: this.now(), ...(botched ? { botched } : {}) });
     if (took > 0) this.accounts.change(player, -took, 'barn-evolve', 'Bug Center: the specialist');
@@ -1366,7 +1411,8 @@ export class Barn {
       if (pen.sick) return this.evolve(playerId, pen);
       if (pen.taken) return this.rebuild(playerId, pen, donor);
     }
-    const was = !!pen.faintedAt || (isSteeze(pen.species) && !!(pen.sick || pen.taken));
+    // a standing bug carrying a fight's damage is patched up free, the same as a rested knockout
+    const was = !!pen.faintedAt || (isSteeze(pen.species) && !!(pen.sick || pen.taken)) || healthOf(pen) < 100;
     const waitMs = pen.faintedAt ? pen.faintedAt + RECOVER_MS - this.now() : 0;
     let cost = 0;
     if (waitMs > 0) {
@@ -1377,7 +1423,7 @@ export class Barn {
       cost = FAST_HEAL_COST;
     }
     if (was) {
-      const { faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, sick, taken, ...rest } = pen;
+      const { faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, healthLeft: _hl, sick, taken, ...rest } = pen;
       const next = isSteeze(pen.species) ? rest : { ...rest, ...(sick ? { sick } : {}), ...(taken ? { taken } : {}) };
       this.commitPen(playerId, { ...next, healedAt: this.now(), heals: (pen.heals || 0) + 1 });
     }
@@ -1414,7 +1460,7 @@ export class Barn {
     const now = this.now(), before = { pens: this.doc.pens, bench: this.doc.bench };
     let changes = {};
     for (const { pen } of healing) {
-      const { faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, ...rest } = pen;
+      const { faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, healthLeft: _hl, ...rest } = pen;
       const healed = { ...rest, healedAt: now, heals: (pen.heals || 0) + 1 };
       const partner = this.doc.pens[playerId], same = (other) => other && idOf(other) === idOf(pen);
       if (same(partner)) changes.pens = { ...(changes.pens || this.doc.pens), [playerId]: healed };

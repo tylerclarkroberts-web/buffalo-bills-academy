@@ -107,7 +107,8 @@ test('the winning bug gets battle XP plus a win bonus; the loser gets battle XP 
   const v = f.barn.view('bob').pen;
   assert.equal(v.fainted, true); assert.equal(v.faintedBy, 'ANN');
   assert.equal(f.barn.view('ann').pen.fainted, false);
-  assert.equal(f.pvp.bugOf('ann').health, 100, 'the surviving bug has full HP for its next fight');
+  const left = f.pvp.bugOf('ann').health;
+  assert.ok(left > 0 && left <= 100 && left === f.barn.view('ann').pen.health, 'the surviving bug carries what it finished on into its next fight');
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir, 'barn.json'), 'utf8')).pens.bob.faintedAt, f.barn.doc.pens.bob.faintedAt);
 });
 
@@ -297,7 +298,7 @@ test('simulateBout records explicit starting HP and defaults to full health', ()
   assert.ok(hurt.rounds.every((r) => r.hp[0] <= hurt.maxHp[0]));
 });
 
-test('barn knockout: the survivor starts its next bout at full HP while the loser must see the nurse', (t) => {
+test('barn knockout: the survivor keeps its damage into its next bout while the loser must see the nurse', (t) => {
   const f = fixture(t), fight = ringBout(f);
   fight.S.by = 0;
   fight.S.hp = [60, 1];
@@ -305,10 +306,11 @@ test('barn knockout: the survivor starts its next bout at full HP while the lose
   f.barn.fights.advance(fight);
   const win = f.barn.view('ann').pen, lose = f.barn.view('bob').pen;
   assert.deepEqual(win.lastBout.rounds.at(-1).hp, [60, 0], 'replay shows the actual finishing blow');
-  assert.deepEqual([win.lastBout.healthAfter, win.health, win.hp, win.fainted], [100, 100, win.maxHp, false]);
+  assert.deepEqual([win.lastBout.healthAfter, win.health, win.hp, win.fainted], [50, 50, 60, false], 'winning does not top it back up');
   assert.deepEqual([lose.lastBout.healthAfter, lose.hp, lose.fainted, lose.faintedIn, lose.faintedBy], [0, 0, true, 'ring', 'ANN']);
-  assert.equal(f.barn.openBout('ann', { stake: 0 }).openBout.fighter.health, 100);
-  assert.equal(f.barn.heal('ann', { pay: true }).healed, false);
+  assert.equal(f.barn.openBout('ann', { stake: 0 }).openBout.fighter.health, 50);
+  const patched = f.barn.heal('ann', { pay: true });
+  assert.deepEqual([patched.healed, patched.cost, patched.pen.health], [true, 0, 100], 'the nurse patches a hurt standing bug up free');
   f.clock.now += RECOVER_MS;
   f.boot();
   assert.throws(() => f.barn.openBout('bob', { stake: 0 }), /Bug Center/);
@@ -317,7 +319,7 @@ test('barn knockout: the survivor starts its next bout at full HP while the lose
 });
 
 for (const draw of [false, true]) {
-  test(`barn bell: both bugs recover after a ${draw ? 'draw' : 'decision'} and the replay keeps the final HP`, (t) => {
+  test(`barn bell: both bugs keep their damage after a ${draw ? 'draw' : 'decision'} and the replay keeps the final HP`, (t) => {
     const f = fixture(t);
     f.barn.doc.pens.bob.xp = f.barn.doc.pens.ann.xp;
     const fight = ringBout(f);
@@ -327,8 +329,9 @@ for (const draw of [false, true]) {
     assert.deepEqual([ann.lastBout.result, bob.lastBout.result], draw ? ['draw', 'draw'] : ['won', 'lost']);
     assert.deepEqual(ann.lastBout.rounds.at(-1).hp, hp);
     assert.deepEqual(bob.lastBout.rounds.at(-1).hp, [...hp].reverse());
-    for (const pen of [ann, bob]) {
-      assert.deepEqual([pen.lastBout.healthAfter, pen.hp, pen.fainted], [100, pen.maxHp, false]);
+    for (const [pen, left] of [[ann, hp[0]], [bob, hp[1]]]) {
+      const pct = Math.round((100 * left) / pen.maxHp);
+      assert.deepEqual([pen.lastBout.healthAfter, pen.health, pen.fainted], [pct, pct, false]);
     }
   });
 }
@@ -353,7 +356,7 @@ test('old partial-HP saves and posted bouts start at full HP; pre-health receipt
 });
 
 for (const outcome of ['decision', 'draw', 'forfeit']) {
-  test(`mine ${outcome}: both standing bugs recover and nobody is reported as fainted`, (t) => {
+  test(`mine ${outcome}: both standing bugs keep their damage and nobody is reported as fainted`, (t) => {
     const f = fixture(t);
     f.barn.doc.pens.bob.xp = f.barn.doc.pens.ann.xp;
     const { battle } = f.meet();
@@ -375,9 +378,9 @@ for (const outcome of ['decision', 'draw', 'forfeit']) {
       assert.deepEqual([b.bug.fainted, b.bug.xp, b.raid.fainted], [false, outcome === 'forfeit' ? 0 : BATTLE_XP, false]);
       assert.equal(f.mines.doc.completed[battle.b].result.pvp.fainted, undefined);
     }
-    for (const id of [battle.a, battle.b]) {
-      const pen = f.barn.view(id).pen;
-      assert.deepEqual([pen.fainted, pen.health, pen.hp], [false, 100, pen.maxHp]);
+    for (const [id, i] of [[battle.a, 0], [battle.b, 1]]) {
+      const pen = f.barn.view(id).pen, left = battle.fight.S.hp[i];
+      assert.deepEqual([pen.fainted, pen.health], [false, Math.round((100 * left) / battle.fight.S.maxHp[i])]);
     }
   });
 }
@@ -393,7 +396,10 @@ test('Scum: a fainted bug is at the Bug Center, so a stray covers the missed tur
   assert.equal(Scum.prototype.bugWho(Scum.prototype.bugOf.call(fake, t, 2)), 'a stray bug');
 });
 
-test('Bug Center script treats a standing bug with old partial HP as healthy', () => {
+test("Bug Center script: a standing bug that kept a fight's damage gets patched up; an unhurt one gets the check-up", () => {
   const pen = { stage: 'creature', name: 'Sagra II', fainted: false };
-  assert.deepEqual(greeting({ ...pen, hurt: true, hp: 41, maxHp: 112 }), greeting(pen));
+  const hurt = greeting({ ...pen, hurt: true, health: 37, hp: 41, maxHp: 112 });
+  assert.notDeepEqual(hurt, greeting(pen));
+  assert.match(hurt.at(-2).en, /banged up/); assert.equal(hurt.at(-1).ask, true);
+  assert.match(greeting(pen).at(-2).en, /full of energy/);
 });
