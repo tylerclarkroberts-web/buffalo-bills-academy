@@ -856,7 +856,7 @@ export const WILD_STRONG = 8; // one wild bug in this many is a strong one
 /** A wild bug's level on a day of tier `at` (deeper shafts count as rougher days). Most are low: 1 to 3 on a calm day, 3 to 5 on the
  *  roughest. A strong one is `at` + 3 to 5, so a level past 5 is a lucky find, not the usual. */
 export const wildLevel = (at, pick) => Math.min(PAUSED_AT, pick(WILD_STRONG) === 0 ? at + 3 + pick(3) : 1 + Math.floor((at - 1) / 2) + pick(3));
-export const WILDS_A_DAY = [5, 8]; // fewest and most in a window, all of them out at once
+export const WILDS_A_DAY = [3, 5]; // fewest and most ordinary wilds in a window, all of them out at once
 // A fresh set of ordinary wild bugs every WILD_WINDOW_HOURS of the Mountain-time mine day: midnight, 6 AM, noon and
 // 6 PM in Denver. Window 0 keeps the old daily seed and ids. The same set for every miner in a window; a shift keeps the
 // window it clocked in under. Strays, legendaries, the stick insect, STEEZE and the Turkey Louse stay on their day.
@@ -896,7 +896,7 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
     if (maze.dist[y][x] >= 6 && !pool({ x, y })) spots.push({ x, y });
   }
   spots.sort((a, b) => depth(a) - depth(b));
-  const tag = win ? `:w${win}` : ''; // window 0 rolls exactly as the old daily roster did
+  const tag = win ? `:w${win}` : ''; // window 0 keeps the old daily seed and unsuffixed ids
   const random = rng(daySeed(`wild:${day}${tag}`)), pick = (n) => Math.floor(random() * n);
   const count = Math.min(WILDS_A_DAY[0] + pick(WILDS_A_DAY[1] - WILDS_A_DAY[0] + 1), spots.length), tier = shift.tier || 1;
   // First how rare (WILD_ODDS; a rare only on a day rough enough), then a species of that rarity not yet out today.

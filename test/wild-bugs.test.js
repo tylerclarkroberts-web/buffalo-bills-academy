@@ -59,7 +59,9 @@ test('a Denver mine day has a shared roster even for a miner with no bug, and th
   assert.deepEqual(who(deeper.slice(0, shift.wilds.length)), who(shift.wilds), 'Shaft 8 has every bug Shaft 7 has');
   assert.equal(deeper.length, shift.wilds.length + 1, 'and one more of its own');
   const maze = f.pvp.maze(active), distance = distFrom(maze.grid, maze.start.x, maze.start.y);
-  assert.ok(shift.wilds.length >= WILDS_A_DAY[0] && shift.wilds.length <= WILDS_A_DAY[1], 'all of the day\'s bugs are out at once');
+  const ordinary = (wilds) => wilds.filter((w) => /^\d{4}-\d{2}-\d{2}(?::w\d)?:\d+$/.test(w.id));
+  const out = ordinary(shift.wilds);
+  assert.ok(out.length >= WILDS_A_DAY[0] && out.length <= WILDS_A_DAY[1], 'all of the window\'s ordinary bugs are out at once');
   assert.equal(new Set(shift.wilds.map(w => w.x + ',' + w.y)).size, shift.wilds.length);
   for (const w of shift.wilds) {
     assert.ok(BY_ID[w.species] && (w.species === 'dryococelus' ? w.level === 30 : w.level >= 1 && w.level <= 10));
@@ -355,4 +357,25 @@ test('catching sight of a wild bug puts it in the miner\'s Bugdex; one that is n
   assert.deepEqual(f.pvp.sawWild(f.ann, { shiftId: 'yesterday', wildId: wild.id }), { seen: false });
   assert.deepEqual(f.pvp.sawWild(f.ann, { shiftId: s.shiftId, wildId: wild.id }), { seen: true });
   assert.deepEqual(f.barn.view('ann').dex, [wild.species]);
+});
+
+const ordinary = (wilds) => wilds.filter((w) => /^\d{4}-\d{2}-\d{2}(?::w\d)?:\d+$/.test(w.id));
+// Denver is UTC-7 in November: windows start at 07:00, 13:00, 19:00 and 01:00 UTC.
+const WINDOWS = { w0: '2026-11-16T08:00:00Z', w1: '2026-11-16T14:00:00Z', w2: '2026-11-16T20:00:00Z', w3: '2026-11-17T02:00:00Z' };
+
+test('a window has three to five ordinary wild bugs, and window 0 still uses the unsuffixed daily ids', t => {
+  assert.deepEqual(WILDS_A_DAY, [3, 5]);
+  const f = fixture(t), counts = [];
+  for (let day = 0; day < 12; day++) {
+    for (const [k, at] of Object.entries(WINDOWS)) {
+      f.clock.now = Date.parse(at) + day * 86400e3;
+      const s = f.mines.start(f.miner(`rare-${day}-${k}`), V);
+      const out = ordinary(s.wilds);
+      assert.ok(out.length >= WILDS_A_DAY[0] && out.length <= WILDS_A_DAY[1], `${s.day} ${k}: ${out.length}`);
+      if (k === 'w0') assert.ok(out.every((w) => /^\d{4}-\d{2}-\d{2}:\d+$/.test(w.id)), 'window 0 keeps the old daily ids');
+      else assert.ok(out.every((w) => w.id.includes(`:w${k[1]}:`)), `${k} keeps its own window tag`);
+      counts.push(out.length);
+    }
+  }
+  assert.ok([3, 4, 5].every((n) => counts.includes(n)), `saw ${[...new Set(counts)].sort().join(',')}`);
 });
