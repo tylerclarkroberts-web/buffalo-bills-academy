@@ -11,12 +11,20 @@ import { drawBug } from './sprite.js';
 
 function Thumb({ species, level, style, w = 52, h = 42 }) {
   const ref = useRef(null);
+  const [photo, setPhoto] = useState(species === 'steeze' ? '/api/steeze.png' : null);
   useEffect(() => {
-    const c = ref.current, kind = BY_ID[species]; if (!c || !kind) return;
+    const c = ref.current, kind = BY_ID[species]; if (!c || !kind || photo) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1); c.width = w * dpr; c.height = h * dpr;
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
     drawBug(x, kind, { w: c.width, h: c.height, still: true, style, level });
-  }, [species, level, JSON.stringify(style || null)]);
+  }, [species, level, JSON.stringify(style || null), photo]);
+  if (species === 'steeze' && photo) {
+    return (
+      <span className="cc-thumb cc-steeze-face" style={{ width: w, height: h }} aria-hidden="true">
+        <img src={photo} alt="" onError={() => setPhoto(null)} />
+      </span>
+    );
+  }
   return <canvas ref={ref} className="cc-thumb" style={{ width: w, height: h }} aria-hidden="true" />;
 }
 

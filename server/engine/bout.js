@@ -356,7 +356,7 @@ export function stepBout(S, choice) {
     hit = true; dmg = 0;
     detail = {
       pose: 'strikes a pose. Nobody is hurt',
-      wealth: 'hordes wealth. Coins pile up. Nobody is hurt',
+      wealth: 'hoards wealth. Coins pile up. Nobody is hurt',
       golf: 'takes a swing. The ball flies. The other bug is only impressed',
       calves: 'flexes his big calves. The ring takes a moment',
       chicken: 'flags down a waiter and orders chicken fingers',
