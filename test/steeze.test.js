@@ -154,10 +154,10 @@ test('once he is in a stall he cannot be released, and he leaves the mines for t
   assert.ok(bobShift.wilds.some((w) => w.species === STEEZE_ID));
 });
 
-test('every STEEZE move is a zero-damage flourish, including Horde wealth spelled that way', () => {
+test('every STEEZE move is a zero-damage flourish, including Hoard wealth', () => {
   const moves = movesFor('steeze', 10);
   assert.deepEqual(moves.map((m) => m.name), [
-    'Strike a pose', 'Horde wealth', 'Golf', 'Flex his big calves', 'Order chicken fingers at a restaurant',
+    'Strike a pose', 'Hoard wealth', 'Golf', 'Flex his big calves', 'Order chicken fingers at a restaurant',
   ]);
   assert.ok(moves.every((m) => m.effect === 'flourish' && m.power === 0));
   const fighter = (specials) => ({ species: 'steeze', name: 'STEEZE', level: 10, mood: 80, plain: true, battle: { stance: 'balanced', specials } });
@@ -181,7 +181,7 @@ test('the portrait is gitignored and the species sheet is honest about being a c
   assert.equal(isSteeze('steeze'), true);
   const bug = BY_ID.steeze;
   assert.equal(bug.name, 'STEEZE');
-  assert.match(bug.facts.join(' '), /Horde wealth|chicken fingers|calves|golf/i);
+  assert.match(bug.facts.join(' '), /hoards wealth|chicken fingers|calves|golf/i);
   const gi = fs.readFileSync(new URL('../.gitignore', import.meta.url), 'utf8');
   assert.match(gi, /server\/assets\/steeze\.png/);
 });
