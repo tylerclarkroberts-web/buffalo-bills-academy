@@ -511,7 +511,7 @@ export class MineScene {
       this.bugMesh.group.position.set(bg.x, 0, bg.z);
     }
   }
-  setWilds(wilds) {
+  setWilds(wilds = []) {
     const ids = new Set(wilds.map(wild => wild.id));
     for (const [id, wild] of this.wilds) if (!ids.has(id)) {
       this.scene.remove(wild.group); wild.stick?.dispose?.(); wild.steeze?.dispose?.(); disposeMeshes(wild.group); this.wilds.delete(id);

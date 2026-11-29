@@ -857,6 +857,10 @@ export const WILD_STRONG = 8; // one wild bug in this many is a strong one
  *  roughest. A strong one is `at` + 3 to 5, so a level past 5 is a lucky find, not the usual. */
 export const wildLevel = (at, pick) => Math.min(PAUSED_AT, pick(WILD_STRONG) === 0 ? at + 3 + pick(3) : 1 + Math.floor((at - 1) / 2) + pick(3));
 export const WILDS_A_DAY = [3, 5]; // fewest and most ordinary wilds in a window, all of them out at once
+// One window in five (WILD_EMPTY) has no ordinary wilds, including the extra a deeper permit shaft would usually add.
+// Specials (strays, legendaries, the stick insect, STEEZE, the Turkey Louse) still appear on their own rolls.
+export const WILD_EMPTY = 0.2;
+export const emptyWindow = (day, win = 0) => rng(daySeed(`wild:${day}${win ? `:w${win}` : ''}:empty`))() < WILD_EMPTY;
 // A fresh set of ordinary wild bugs every WILD_WINDOW_HOURS of the Mountain-time mine day: midnight, 6 AM, noon and
 // 6 PM in Denver. Window 0 keeps the old daily seed and ids. The same set for every miner in a window; a shift keeps the
 // window it clocked in under. Strays, legendaries, the stick insect, STEEZE and the Turkey Louse stay on their day.
@@ -897,8 +901,10 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
   }
   spots.sort((a, b) => depth(a) - depth(b));
   const tag = win ? `:w${win}` : ''; // window 0 keeps the old daily seed and unsuffixed ids
+  const empty = emptyWindow(day, win);
   const random = rng(daySeed(`wild:${day}${tag}`)), pick = (n) => Math.floor(random() * n);
-  const count = Math.min(WILDS_A_DAY[0] + pick(WILDS_A_DAY[1] - WILDS_A_DAY[0] + 1), spots.length), tier = shift.tier || 1;
+  // The empty roll uses its own seed, so a window that does have bugs still rolls the same [3, 5] roster as before.
+  const count = empty ? 0 : Math.min(WILDS_A_DAY[0] + pick(WILDS_A_DAY[1] - WILDS_A_DAY[0] + 1), spots.length), tier = shift.tier || 1;
   // First how rare (WILD_ODDS; a rare only on a day rough enough), then a species of that rarity not yet out today.
   const left = Object.fromEntries([1, 2, 3].map((rarity) => [rarity, ROSTER.filter((bug) => rarityOf(bug.id) === rarity && bug.id !== STEEZE_ID && bug.id !== TURKEY_LOUSE_ID)]));
   const species = (at = tier, roll01 = random, choose = pick) => {
@@ -927,11 +933,14 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
   }
   // The deeper shafts: one more bug for each permit shaft down to this one, rolled as if the day were that many tiers
   // rougher. Each has its own seed, so the bugs every shaft shares are the same whoever looks.
+  // An empty window has no ordinary extras in deeper shafts either; specials below still appear.
   const deep = [];
-  for (let k = 1; k <= depthOf(shift.shaft) && spots.length; k++) {
-    const roll = rng(daySeed(`wild:${day}:deep:${k}${tag}`)), choose = (n) => Math.floor(roll() * n), at = tier + k;
-    const level = wildLevel(at, choose);
-    deep.push(route({ id: `${day}:deep${k}${tag}`, species: species(at, roll, choose), level, ...spotFor(level) }));
+  if (!empty) {
+    for (let k = 1; k <= depthOf(shift.shaft) && spots.length; k++) {
+      const roll = rng(daySeed(`wild:${day}:deep:${k}${tag}`)), choose = (n) => Math.floor(roll() * n), at = tier + k;
+      const level = wildLevel(at, choose);
+      deep.push(route({ id: `${day}:deep${k}${tag}`, species: species(at, roll, choose), level, ...spotFor(level) }));
+    }
   }
   // Which of the other two legendaries: one of those nobody holds, picked by the day. The stick insect has its own roll.
   const free = ROSTER.filter((bug) => rarityOf(bug.id) === LEGENDARY && bug.id !== STICK_ID && !held(bug.id)), legends = [];
