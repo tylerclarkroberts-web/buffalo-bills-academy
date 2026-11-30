@@ -26,6 +26,7 @@ const I = {
   store: <path d="M3 10 L5 4 H19 L21 10 M3 10 H21 M3 10 Q3 13 6 13 Q9 13 9 10 Q9 13 12 13 Q15 13 15 10 Q15 13 18 13 Q21 13 21 10 M5 13 V21 H19 V13 M10 21 V16 H14 V21" />,
   barn: <path d="M3 21 V10 L12 4 L21 10 V21 Z M8 21 V14 H16 V21 M8 14 L16 21 M16 14 L8 21" />,
   pick: <path d="M4 20 L14 10 M9 5 C13 3 18 4 21 8 C17 7 14 7 11 9 Z" />,
+  case: <><rect x="3" y="8" width="18" height="13" rx="1.6" /><path d="M8 8 V6.2 A2.2 2.2 0 0 1 10.2 4 H13.8 A2.2 2.2 0 0 1 16 6.2 V8 M3 14 H21" /></>,
 };
 const Ico = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true" className="ico">{I[k]}</svg>;
 
@@ -33,6 +34,7 @@ function AccountMenu({ me }) {
   const { safe: family } = useModes();
   const myName = family ? familyHandle(me.name) : me.name;
   const [open, setOpen] = useState(false);
+  const [bag, setBag] = useState(null);
   const box = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -40,9 +42,12 @@ function AccountMenu({ me }) {
     const key = (e) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('pointerdown', off);
     window.addEventListener('keydown', key);
+    api('GET', '/briefcase').then(setBag).catch(() => setBag(null));
     return () => { document.removeEventListener('pointerdown', off); window.removeEventListener('keydown', key); };
   }, [open]);
   const go = (to) => { setOpen(false); navigate(to); };
+  const visible = family ? (bag?.items || []).filter((x) => !x.adult) : (bag?.items || []);
+  const total = visible.reduce((s, x) => s + x.count, 0);
   return (
     <div className="acct" ref={box}>
       <button className={`acct-chip ${open ? 'on' : ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title="Your account">
@@ -56,6 +61,15 @@ function AccountMenu({ me }) {
             <b className="ell">{myName}</b>
             <span className="small muted">Net worth <b className="num amber">{money(me.worth.total)}</b></span>
           </div>
+          <button role="menuitem" className="am-case" data-test="briefcase-menu" onClick={() => go('/briefcase')}>
+            <Ico k="case" />
+            <span className="am-case-lab">Briefcase</span>
+            {bag && (
+              <span className="am-case-n" data-test="briefcase-preview">
+                {total ? `${total} ${total === 1 ? 'item' : 'items'}` : 'Empty'}
+              </span>
+            )}
+          </button>
           <button role="menuitem" onClick={() => go('/?tab=tables')}><Ico k="tables" />Your tables</button>
           <button role="menuitem" onClick={() => go('/profile')}><Ico k="profile" />Profile</button>
           <button role="menuitem" onClick={() => go('/profile/face')}><Ico k="profile" />Change avatar</button>

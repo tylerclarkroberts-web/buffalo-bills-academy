@@ -14,6 +14,7 @@ const AvatarMaker = lazy(() => import('./avatar/AvatarMaker.jsx'));
 const Multi = lazy(() => import('./Multi.jsx'));
 const Barn = lazy(() => import('./barn/Barn.jsx'));
 const Store = lazy(() => import('./store/Store.jsx'));
+const Briefcase = lazy(() => import('./briefcase/Briefcase.jsx'));
 const Slots = lazy(() => import('./slots/SlotsPage.jsx'));
 const Blackjack = lazy(() => import('./bj/BlackjackPage.jsx'));
 const Scum = lazy(() => import('./scum/ScumPage.jsx'));
@@ -83,6 +84,7 @@ export default function App() {
   else if (p) page = <Profile key={`${me?.id || 'signed-out'}.${p[1]}`} id={p[1]} />;
   else if (path.startsWith('/leaderboard')) page = <Leaderboard path={path} />;
   else if (path.startsWith('/invest')) page = <Invest />;
+  else if (path.startsWith('/briefcase')) page = <Suspense fallback={<div className="screen" />}><Briefcase /></Suspense>;
   else if (path.startsWith('/store')) page = <Suspense fallback={<div className="screen" />}><Store /></Suspense>;
   else if (path === '/bj' || path.startsWith('/bj/')) page = <Suspense fallback={<div className="screen" />}><Blackjack code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
   else if (path === '/scum' || path.startsWith('/scum/')) page = <Suspense fallback={<div className="screen" />}><Scum code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;

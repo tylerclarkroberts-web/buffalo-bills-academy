@@ -22,6 +22,7 @@ import { Barn, strongestTrainers } from './barn.js';
 import { Trades } from './trades.js';
 import { Circuit } from './circuit.js';
 import { Shop, SMOKE } from './shop.js';
+import { Briefcase } from './briefcase.js';
 import { Calhoun } from './calhoun.js';
 import { ITEM } from './catalog/index.js';
 import { Fawn } from './fawn.js';
@@ -114,6 +115,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   avatars.wearOf = (id) => shop.wearOf(id);
   barn.styleOf = (id, bug) => shop.bugStyle(id, bug);
   service.shop = shop;
+  const briefcase = new Briefcase({ shop, npcs, barn, now: service.now }); // read-only inventory for /briefcase
+
   // v39 slots. SLOTS_TEST_FORCE (toot|stash|free) is honoured only with dev login, for the e2e recording.
   const slots = new Slots({ store: service.store, accounts, now: service.now, force: barnTest && ['toot', 'stash', 'free'].includes(env.SLOTS_TEST_FORCE) ? env.SLOTS_TEST_FORCE : null });
   service.slots = slots;
@@ -592,6 +595,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     bj.save(); return { ok: true, left: t.deck.length };
   }));
   if (barnTest) api.post('/dev/bj-pit', needPlayer, wrap((req) => bj.forcePit(req.player, req.body?.code, req.body || {})));
+  api.get('/briefcase', needPlayer, wrap((req) => briefcase.view(req.player))); // own items only; never writes
   api.get('/shop', needPlayer, wrap((req) => shop.view(req.player)));
   api.post('/shop/buy', needPlayer, wrap((req) => shop.buy(req.player, String(req.body?.id || ''), { confirm: req.body?.confirm === true, bug: req.body?.bug ?? null })));
   api.post('/shop/equip', needPlayer, wrap((req) => shop.equip(req.player, { id: req.body?.id == null ? null : String(req.body.id), slot: String(req.body?.slot || ''), bug: req.body?.bug ?? null })));
