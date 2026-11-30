@@ -130,17 +130,17 @@ export default function Home({ tab: tabProp }) {
   const allLoaded = Object.values(games).every((g) => g.loaded);
   const allTables = Object.values(games).flatMap((g) => g.tables);
   const publicTables = useTables(me, '/public-tables');
-  const [tableFilter, setTableFilter] = useState('open');
   const [tableGame, setTableGame] = useState(null);
-  const game = tableGame || Object.keys(games).find((k) => games[k].tables.length) || 'poker';
+  const game = tableGame || Object.keys(games).find((k) => openTables(games[k].tables).length) || 'poker';
   const [, setAfkTick] = useState(0); // re-render after dismissing the moved-out banner
   const [err, setErr] = useState(new URLSearchParams(window.location.search).get('signin') === 'failed' ? 'Google sign-in did not finish. Please try again.' : '');
   useEffect(() => { document.title = `${VENUE.name} · Texas Hold'em with friends`; }, []);
   useBrokeNudge(me);
-  const open = allTables.filter((t) => !['closed', 'over'].includes(t.status));
+  const open = openTables(allTables);
   const myTurn = allTables.filter((t) => t.myTurn).length;
   // v174: Start a table is its own page (/new); old ?tab=new links go there. The phone's 4th tab is now Whose turn.
-  const tab = tabProp === 'new' ? 'turns' : tabProp || (me && (!allLoaded || allTables.length) ? 'tables' : 'turns');
+  // v175: Your tables always lists open games. Old ?filter=closed / ?filter=all (or status/tables) links still open the lobby and show open tables.
+  const tab = tabProp === 'new' ? 'turns' : tabProp || (me && (!allLoaded || open.length) ? 'tables' : 'turns');
   useEffect(() => { if (tabProp === 'new') navigate('/new', { replace: true }); }, [tabProp]);
   const setTab = (k) => (k === 'new' ? navigate('/new') : navigate(`/?tab=${k}`, { replace: true }));
   const errBox = err && <div className="error" onClick={() => setErr('')} role="alert">{err}</div>;
@@ -150,7 +150,7 @@ export default function Home({ tab: tabProp }) {
   const hb = hostOn || afkT ? 'has-banner' : '';
 
   const startPublic = () => navigate('/new?vis=public');
-  const lobby = <LobbyPanel games={games} game={game} setGame={setTableGame} publicTables={publicTables} tab={tab} setTab={setTab} wide={wide} startPublic={startPublic} tableFilter={tableFilter} setTableFilter={setTableFilter} />;
+  const lobby = <LobbyPanel games={games} game={game} setGame={setTableGame} publicTables={publicTables} tab={tab} setTab={setTab} wide={wide} startPublic={startPublic} />;
   const sign = <Marquee aside={wide ? <Facts me={me} open={allLoaded ? open.length : null} myTurn={allLoaded ? myTurn : null} /> : null} />;
   if (!wide) {
     return (
@@ -254,7 +254,9 @@ const TURN_STATES = {
   'not-seated': 'Not seated', 'out-of-chips': 'Out of chips', 'between-hands': 'Between hands',
 };
 const TABLE_GAMES = { poker: ['Poker', '/t/', '/new'], blackjack: ['Blackjack', '/bj/', '/bj'], scum: ['Scum', '/scum/', '/scum'] };
-function TableList({ tables, loaded, loading, error, pending, retry, setTab, filter, setFilter, game }) {
+const isOpenTable = (t) => !['closed', 'over'].includes(t.status);
+const openTables = (tables) => tables.filter(isOpenTable);
+function TableList({ tables, loaded, loading, error, pending, retry, setTab, game }) {
   const { safe: family } = useModes();
   const labelOf = (t) => displayTableName(t, t.name, family);
   const who = (n) => (family ? familyHandle(n) : n);
@@ -267,9 +269,8 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, fil
     return () => clearInterval(id);
   }, []);
   const finished = (t) => t.status === 'closed' || (!poker && t.status === 'over');
-  const open = tables.filter((t) => !finished(t));
-  const closed = tables.filter(finished);
-  const shown = filter === 'open' ? open : filter === 'closed' ? closed : tables;
+  const open = openTables(tables);
+  const shown = open;
   const seated = open.filter((t) => t.seated);
   const multi = poker && seated.length >= 2 ? (
     <button className="btn small multi-btn" onClick={() => navigate(`/multi?t=${seated.slice(0, 4).map((t) => t.code).join(',')}`)}>
@@ -277,12 +278,7 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, fil
     </button>
   ) : null;
   const header = <>
-    <div className="seg table-filters" role="group" aria-label={`Filter your ${label.toLowerCase()} tables`}>
-      {[['open', 'Open', open.length], ['closed', poker ? 'Closed' : 'Finished', closed.length], ['all', 'All', tables.length]].map(([value, label, count]) => (
-        <button key={value} type="button" className={filter === value ? 'on' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label} ({loaded ? count : '—'})</button>
-      ))}
-    </div>
-    {filter !== 'closed' && multi}
+    {multi}
     {error && <div className="table-load-error">
       <p role="alert">{loaded ? `Couldn’t refresh ${label.toLowerCase()}. Showing last loaded tables.` : `Couldn’t load your ${label.toLowerCase()} tables.`}</p>
       <button className="btn small" onClick={retry} disabled={pending}>{pending ? 'Retrying…' : 'Retry'}</button>
@@ -291,12 +287,11 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, fil
   </>;
   if (!loaded) return <div className="tables-loading">{header}{loading && <p className="small muted" role="status">Loading your {label.toLowerCase()} tables…</p>}</div>;
   return (
-    <Paged items={shown} rowH={88} gap={6} className="tables personal-tables" header={header} resetKey={filter}
+    <Paged items={shown} rowH={88} gap={6} className="tables personal-tables" header={header} resetKey={game}
       empty={<div className="empty">
-        <p>{filter === 'open' ? `No open ${label.toLowerCase()} tables.` : filter === 'closed' ? `No ${poker ? 'closed' : 'finished'} ${label.toLowerCase()} tables yet.` : `No ${label.toLowerCase()} tables yet. Start one, or open a friend's invite link.`}</p>
+        <p>No open {label.toLowerCase()} tables.</p>
         <div className="row wrap">
-          {filter === 'open' && closed.length > 0 && <button className="btn small" onClick={() => setFilter('closed')}>View {poker ? 'closed' : 'finished'} tables</button>}
-          {filter !== 'closed' && <button className="btn primary small" onClick={() => navigate(startPath)}>Start a {label.toLowerCase()} table</button>}
+          <button className="btn primary small" onClick={() => navigate(startPath)}>Start a {label.toLowerCase()} table</button>
         </div>
       </div>}
       render={(t) => {
@@ -341,9 +336,9 @@ function PublicTableList({ tables, loading, error, startPublic }) {
   );
 }
 
-function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, startPublic, tableFilter, setTableFilter }) {
+function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, startPublic }) {
   const { safe: family } = useModes();
-  const mine = Object.values(games).every((g) => g.loaded) ? Object.values(games).reduce((n, g) => n + g.tables.length, 0) || null : '—';
+  const mine = Object.values(games).every((g) => g.loaded) ? Object.values(games).reduce((n, g) => n + openTables(g.tables).length, 0) || null : '—';
   // v51: Join-by-code gone; Games tab holds blackjack, slots, Foff's Bachelor Party, Async Scum and El Halo.
   // v51d: do NOT stack Games under Your tables — that ate the Paged height so table cards
   // clipped to a pink sliver with an empty gap (pager 1/N, no tappable rows).
@@ -356,8 +351,8 @@ function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, sta
           : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games"><BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /></div>
           : tabKey === 'turns' ? <><WhoseTurn /><StartTableButton /></>
           : <>
-            <Tabs label="Your table games" className="table-games" value={game} onChange={setGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(games[key].tables.length) : '—'])} />
-            <TableList key={game} {...games[game]} game={game} setTab={setTab} filter={tableFilter} setFilter={setTableFilter} />
+            <Tabs label="Your table games" className="table-games" value={game} onChange={setGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(openTables(games[key].tables).length) : '—'])} />
+            <TableList key={game} {...games[game]} game={game} setTab={setTab} />
           </>}
       </div>
     </div>

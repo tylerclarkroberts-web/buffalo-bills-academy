@@ -1634,7 +1634,6 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
 .table-load-error .btn { flex: none; }
 .public-trow { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 4px; }
 .public-table-action { justify-self: end; font-size: 12px; font-weight: 600; color: var(--teal); }
-.table-filters { flex: none; margin-bottom: 6px; }
 .rule-badges { flex-wrap: wrap; max-width: 100%; }
 .nt-visibility { display: grid; gap: 4px; min-width: 0; }
 .nt-visibility p { margin: 0; }
