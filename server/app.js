@@ -35,6 +35,7 @@ import { cents } from './accounts.js';
 import { canonicalRedirect } from './canonical.js';
 import { verifyPassword } from './passwords.js';
 import { SlackClient, SlackAlerts } from './slack.js';
+import { TurnNudges } from './whoseTurn.js';
 import { cheapestBuyIn, isBroke as brokeCheck, bustedAndBroke } from './broke.js';
 import { Conquest, mountConquest } from './conquest.js';
 import { Rooms } from './rooms.js';
@@ -148,6 +149,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   bj.onChange = (t, actorId) => slack.bjChanged(t, actorId);
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
   scum.onChange = (t, actorId) => slack.scumChanged(t, actorId);
+  // Lobby "Whose turn" panel + send-your-bug Slack nudges (same Slack switch and opt-out as turn alerts).
+  const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}) });
+  service.turnNudges = turnNudges;
   const wanted = new WantedShame({ service, slack, env });
   slack.wanted = wanted;
   service.wanted = wanted;
@@ -237,6 +241,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return meView(req.player);
   }));
   api.get('/my-tables', needPlayer, wrap((req) => service.tablesFor(req.player)));
+  api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
+  api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
   api.get('/turns', needPlayer, wrap((req) => ({ turns: listTurns({ player: req.player, service, bj, now: service.now() }) })));
   api.get('/public-tables', needPlayer, wrap((req) => service.publicTables(req.player)));
   api.post('/tables', needPlayer, wrap((req) => {

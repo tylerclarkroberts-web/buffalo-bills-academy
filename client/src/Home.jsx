@@ -2,23 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { KingRat } from './slots/art.jsx';
 import { Paged, Tabs, useWide } from './ui.jsx';
 import { showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
-import { api, useSession, currentSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
+import { api, useSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
 import { navigate, rememberTable } from './App.jsx';
 import { formatLeft, money } from './util.js';
-import { Marquee, TABLE_NAMES, VENUE } from './theme.jsx';
+import { Marquee, VENUE } from './theme.jsx';
 import { holdemShareText } from '../../server/pageMeta.js';
 import { FoffCard, FoffPromo } from './foff/FoffCard.jsx';
 import { ScumCard, ScumPromo } from './scum/ScumCard.jsx';
 import { ElHaloCard, ElHaloPromo } from './mines/elhalo/ElHaloCard.jsx';
 import { useModes } from './modes/Modes.jsx';
-import { displayTableName, familyHandle, familyMask, familyShareText, FAMILY_GAME } from './modes/family.js';
+import { displayTableName, familyHandle, familyShareText, FAMILY_GAME } from './modes/family.js';
+import { WhoseTurn, StartTableButton } from './turns/WhoseTurn.jsx';
 
-const TURN_OPTIONS = [
-  [30, '30 sec (quick)'], [60, '1 minute'], [300, '5 minutes'], [3600, '1 hour'],
-  [12 * 3600, '12 hours'], [24 * 3600, '24 hours (best)'], [48 * 3600, '48 hours'],
-];
-const BLINDS = [[1, 2], [2, 5], [5, 10], [10, 20], [25, 50]];
-const BUYINS = [100, 200, 500, 1000];
 
 export function SignIn({ compact = false, next }) {
   const { config } = useSession();
@@ -135,7 +130,6 @@ export default function Home({ tab: tabProp }) {
   const allLoaded = Object.values(games).every((g) => g.loaded);
   const allTables = Object.values(games).flatMap((g) => g.tables);
   const publicTables = useTables(me, '/public-tables');
-  const [visibility, setVisibility] = useState('private');
   const [tableFilter, setTableFilter] = useState('open');
   const [tableGame, setTableGame] = useState(null);
   const game = tableGame || Object.keys(games).find((k) => games[k].tables.length) || 'poker';
@@ -145,30 +139,18 @@ export default function Home({ tab: tabProp }) {
   useBrokeNudge(me);
   const open = allTables.filter((t) => !['closed', 'over'].includes(t.status));
   const myTurn = allTables.filter((t) => t.myTurn).length;
-  const tab = tabProp || (me && (!allLoaded || allTables.length) ? 'tables' : 'new');
-  const setTab = (k) => {
-    navigate(`/?tab=${k}`, { replace: true });
-    if (wide && k === 'new') document.getElementById('nt-name')?.focus();
-  };
+  // v174: Start a table is its own page (/new); old ?tab=new links go there. The phone's 4th tab is now Whose turn.
+  const tab = tabProp === 'new' ? 'turns' : tabProp || (me && (!allLoaded || allTables.length) ? 'tables' : 'turns');
+  useEffect(() => { if (tabProp === 'new') navigate('/new', { replace: true }); }, [tabProp]);
+  const setTab = (k) => (k === 'new' ? navigate('/new') : navigate(`/?tab=${k}`, { replace: true }));
   const errBox = err && <div className="error" onClick={() => setErr('')} role="alert">{err}</div>;
   const out = !loading && !me;
   const hostOn = !!me && tables.some((t) => t.isHost && t.status === 'lobby');
   const afkT = me && !hostOn ? afkPick(tables) : null; // one banner at a time: the host's Start banner wins
   const hb = hostOn || afkT ? 'has-banner' : '';
 
-  const [vs, setVs] = useState('friends'); // v38: Friends / Play bots (in the card header on wide screens)
-  const [form, setForm] = useState({ name: '', maxPlayers: 6, buyIn: 200, blinds: 0, turnSeconds: 86400, maxRebuys: -1, bots: 3, friends: false, skipPreflop: false, autoCheck: false });
-  const [suggest] = useState(() => [...TABLE_NAMES].sort(() => Math.random() - 0.5).slice(0, 3));
-  const [creating, setCreating] = useState(false);
-  const createPending = useRef(false);
-  const setOpponent = (value) => {
-    if (value === vs) return;
-    setVs(value);
-    setForm((f) => ({ ...f, turnSeconds: value === 'bots' && +f.turnSeconds === 86400 ? 300 : value === 'friends' && +f.turnSeconds === 300 ? 86400 : f.turnSeconds }));
-  };
-  const newTable = <NewTable setErr={setErr} vs={vs} setVs={setOpponent} inHeader={wide} visibility={visibility} setVisibility={setVisibility} form={form} setForm={setForm} suggest={suggest} busy={creating} setBusy={setCreating} pending={createPending} />;
-  const startPublic = () => { setVisibility('public'); setOpponent('friends'); setTab('new'); };
-  const lobby = <LobbyPanel games={games} game={game} setGame={setTableGame} publicTables={publicTables} tab={tab} setTab={setTab} wide={wide} newTable={newTable} startPublic={startPublic} tableFilter={tableFilter} setTableFilter={setTableFilter} />;
+  const startPublic = () => navigate('/new?vis=public');
+  const lobby = <LobbyPanel games={games} game={game} setGame={setTableGame} publicTables={publicTables} tab={tab} setTab={setTab} wide={wide} startPublic={startPublic} tableFilter={tableFilter} setTableFilter={setTableFilter} />;
   const sign = <Marquee aside={wide ? <Facts me={me} open={allLoaded ? open.length : null} myTurn={allLoaded ? myTurn : null} /> : null} />;
   if (!wide) {
     return (
@@ -190,7 +172,7 @@ export default function Home({ tab: tabProp }) {
         ) : (
           lobby
         )}
-        {me ? <Card title="Start a table" className="create-card" sub={<VsSwitch vs={vs} setVs={setOpponent} />}>{newTable}</Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
+        {me ? <Card title="Whose turn" className="turn-card"><WhoseTurn /><StartTableButton /></Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
         {me ? (
           <div className="lb-col lb-games-col">
             <div className="lb-games"><BlackjackCard /><SlotsCard /><FoffCard /><ScumCard /><ElHaloCard /></div>
@@ -271,7 +253,7 @@ const TURN_STATES = {
   leaving: 'Leaving after this hand', 'next-hand': 'Joining next hand',
   'not-seated': 'Not seated', 'out-of-chips': 'Out of chips', 'between-hands': 'Between hands',
 };
-const TABLE_GAMES = { poker: ['Poker', '/t/', '/?tab=new'], blackjack: ['Blackjack', '/bj/', '/bj'], scum: ['Scum', '/scum/', '/scum'] };
+const TABLE_GAMES = { poker: ['Poker', '/t/', '/new'], blackjack: ['Blackjack', '/bj/', '/bj'], scum: ['Scum', '/scum/', '/scum'] };
 function TableList({ tables, loaded, loading, error, pending, retry, setTab, filter, setFilter, game }) {
   const { safe: family } = useModes();
   const labelOf = (t) => displayTableName(t, t.name, family);
@@ -314,7 +296,7 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, fil
         <p>{filter === 'open' ? `No open ${label.toLowerCase()} tables.` : filter === 'closed' ? `No ${poker ? 'closed' : 'finished'} ${label.toLowerCase()} tables yet.` : `No ${label.toLowerCase()} tables yet. Start one, or open a friend's invite link.`}</p>
         <div className="row wrap">
           {filter === 'open' && closed.length > 0 && <button className="btn small" onClick={() => setFilter('closed')}>View {poker ? 'closed' : 'finished'} tables</button>}
-          {filter !== 'closed' && <button className="btn primary small" onClick={() => poker ? setTab('new') : navigate(startPath)}>Start a {label.toLowerCase()} table</button>}
+          {filter !== 'closed' && <button className="btn primary small" onClick={() => navigate(startPath)}>Start a {label.toLowerCase()} table</button>}
         </div>
       </div>}
       render={(t) => {
@@ -359,7 +341,7 @@ function PublicTableList({ tables, loading, error, startPublic }) {
   );
 }
 
-function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, newTable, startPublic, tableFilter, setTableFilter }) {
+function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, startPublic, tableFilter, setTableFilter }) {
   const { safe: family } = useModes();
   const mine = Object.values(games).every((g) => g.loaded) ? Object.values(games).reduce((n, g) => n + g.tables.length, 0) || null : '—';
   // v51: Join-by-code gone; Games tab holds blackjack, slots, Foff's Bachelor Party, Async Scum and El Halo.
@@ -368,11 +350,11 @@ function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, new
   const tabKey = wide ? (tab === 'public' ? 'public' : 'tables') : tab === 'join' ? 'tables' : tab;
   return (
     <div className={`panel lobby-panel${wide ? ' lb-card' : ''}`} data-test="lobby-panel">
-      <Tabs label="Lobby" value={tabKey} onChange={setTab} tabs={[['tables', 'Your tables', mine], ['public', 'Public tables'], ...(!wide ? [['new', 'Start a table'], ['games', 'Games']] : [])]} />
-      <div className={`panel-body ${['tables', 'public'].includes(tabKey) ? 'tables-tab' : tabKey === 'games' ? 'games-tab' : ''}`}>
+      <Tabs label="Lobby" value={tabKey} onChange={setTab} tabs={[['tables', 'Your tables', mine], ['public', 'Public tables'], ...(!wide ? [['turns', 'Whose turn'], ['games', 'Games']] : [])]} />
+      <div className={`panel-body ${['tables', 'public'].includes(tabKey) ? 'tables-tab' : tabKey === 'turns' ? 'turns-tab' : tabKey === 'games' ? 'games-tab' : ''}`}>
         {tabKey === 'public' ? <PublicTableList {...publicTables} startPublic={startPublic} />
-          : tabKey === 'new' ? newTable
           : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games"><BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /></div>
+          : tabKey === 'turns' ? <><WhoseTurn /><StartTableButton /></>
           : <>
             <Tabs label="Your table games" className="table-games" value={game} onChange={setGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(games[key].tables.length) : '—'])} />
             <TableList key={game} {...games[game]} game={game} setTab={setTab} filter={tableFilter} setFilter={setTableFilter} />
@@ -382,110 +364,7 @@ function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, new
   );
 }
 
-function Seg({ value, options, onChange, label }) {
-  return (
-    <div className="field"><span>{label}</span>
-      <div className="seg" role="radiogroup" aria-label={label}>
-        {options.map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={String(value) === String(v)} className={String(value) === String(v) ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>)}
-      </div>
-    </div>
-  );
-}
-
-const REBUYS = [[-1, 'Unlimited'], [0, 'None'], [1, '1 each'], [3, '3 each']];
 const turnShort = (sec) => (sec < 60 ? `${sec}s` : sec < 3600 ? `${sec / 60} min` : `${sec / 3600}h`);
-
-function VsSwitch({ vs, setVs }) {
-  return (
-    <span className="seg mini nt-vs" role="radiogroup" aria-label="Play against">
-      {[['friends', 'Friends'], ['bots', '🤖 Play bots']].map(([v, l]) => <button type="button" key={v} role="radio" aria-checked={vs === v} className={vs === v ? 'on' : ''} onClick={() => setVs(v)}>{l}</button>)}
-    </span>
-  );
-}
-
-function NewTable({ setErr, vs, setVs, inHeader, visibility, setVisibility, form, setForm, suggest, busy, setBusy, pending }) {
-  const { safe: family } = useModes();
-  const hint = (n) => (family ? familyMask(n) : n);
-  const set = (k) => (v) => setForm({ ...form, [k]: v?.target ? v.target.value : v });
-  const bots = vs === 'bots';
-  async function create(e) {
-    e.preventDefault();
-    if (pending.current) return;
-    const owner = currentSession().me?.id;
-    pending.current = true; setErr(''); setBusy(true);
-    try {
-      const [smallBlind, bigBlind] = BLINDS[form.blinds];
-      const r = await api('POST', '/tables', {
-        name: form.name || (bots ? 'Bot practice' : suggest[0]),
-        visibility: bots ? 'private' : visibility,
-        settings: { maxPlayers: bots ? +form.bots + (form.friends ? 3 : 1) : +form.maxPlayers, buyIn: +form.buyIn, smallBlind, bigBlind, turnSeconds: +form.turnSeconds, maxRebuys: bots ? -1 : +form.maxRebuys, skipPreflop: !!form.skipPreflop, autoCheck: !!form.autoCheck },
-        ...(bots ? { bots: { count: +form.bots, friends: !!form.friends } } : {}),
-      });
-      if (currentSession().me?.id !== owner) return;
-      rememberTable(r.code);
-      navigate(`/t/${r.code}`);
-    } catch (e2) { setErr(e2.message); } finally { pending.current = false; setBusy(false); }
-  }
-  const nameField = (
-    <div className="field nt-namefield">
-      <div className="nt-label">
-        <label htmlFor="nt-name">Table name</label>
-        {!inHeader && <VsSwitch vs={vs} setVs={setVs} />}
-      </div>
-      <input id="nt-name" value={form.name} onChange={set('name')} placeholder={bots ? 'Bot practice' : hint(suggest[0])} maxLength={40} />
-    </div>
-  );
-  const speedField = ( // v42: two speed-ups, both off unless the host ticks them
-    <fieldset className="field nt-speed" data-test="nt-speed"><legend>Speed-ups</legend>
-      <label className="nt-check"><input type="checkbox" data-test="nt-skip" checked={form.skipPreflop} onChange={(e) => setForm({ ...form, skipPreflop: e.target.checked })} /> Skip first betting round <small>(blinds go in, deal starts at the flop)</small></label>
-      <label className="nt-check"><input type="checkbox" data-test="nt-autocheck" checked={form.autoCheck} onChange={(e) => setForm({ ...form, autoCheck: e.target.checked })} /> Auto-check <small>("Check if free" starts ticked each hand)</small></label>
-    </fieldset>
-  );
-  const turnField = (
-    <label className="field"><span>Per turn</span>
-      <select value={form.turnSeconds} onChange={set('turnSeconds')}>{TURN_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-    </label>
-  );
-  return (
-    <form onSubmit={create} className={`newtable${bots ? ' vs-bots' : ''}`}>
-      <div className="nt-body">
-        {nameField}
-        {bots ? <>
-          <Seg label="Bots · always strong" value={form.bots} onChange={set('bots')} options={[1, 2, 3, 4, 5].map((n) => [n, String(n)])} />
-          <Seg label="Practice stack (not your bankroll)" value={form.buyIn} onChange={set('buyIn')} options={BUYINS.map((v) => [v, `$${v.toLocaleString()}`])} />
-        </> : <>
-          <div className="pills">{suggest.map((n) => <button type="button" key={n} className={`pill ${form.name === n ? 'on' : ''}`} onClick={() => setForm({ ...form, name: n })}>{hint(n)}</button>)}</div>
-          <div className="nt-visibility">
-            <Seg label="Visibility" value={visibility} onChange={setVisibility} options={[['private', 'Private · invite link'], ['public', 'Public']]} />
-            <p className="small muted">{visibility === 'public' ? 'Listed in Public tables. Other players can join.' : 'Unlisted. Anyone with the invite link can join.'}</p>
-          </div>
-          <Seg label="Buy-in" value={form.buyIn} onChange={set('buyIn')} options={BUYINS.map((v) => [v, `$${v.toLocaleString()}`])} />
-        </>}
-        <Seg label="Blinds" value={form.blinds} onChange={set('blinds')} options={BLINDS.map(([s, b], i) => [i, `${s}/${b}`])} />
-        {bots ? <>
-          <div className="form-grid">
-            {turnField}
-            <label className="field nt-friends"><span>Friends</span>
-              <span className="nt-check"><input type="checkbox" checked={form.friends} onChange={(e) => setForm({ ...form, friends: e.target.checked })} /> Let friends join too</span>
-            </label>
-          </div>
-        </> : <>
-          <div className="form-grid">
-            <label className="field"><span>Seats</span>
-              <select value={form.maxPlayers} onChange={set('maxPlayers')}>{[2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n} players</option>)}</select>
-            </label>
-            {turnField}
-          </div>
-          <Seg label="Rebuys" value={form.maxRebuys} onChange={set('maxRebuys')} options={REBUYS} />
-        </>}
-        {speedField}
-      </div>
-      <div className="nt-foot">
-        <button className="btn primary nt-create" disabled={busy}>{busy ? 'Shuffling…' : bots ? 'Deal the bots in' : 'Open the table'} <span className="arrow">→</span></button>
-      </div>
-    </form>
-  );
-}
 
 // ---- moved out for missing turns: a one-time heads-up with a Rejoin button (dismissed per table, per move) ----
 const afkKey = (t) => `afk:${t.code}:${t.afkMoved.at}`;
