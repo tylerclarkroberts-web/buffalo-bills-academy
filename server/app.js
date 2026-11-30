@@ -22,6 +22,7 @@ import { Barn, strongestTrainers } from './barn.js';
 import { Trades } from './trades.js';
 import { Circuit } from './circuit.js';
 import { Shop, SMOKE } from './shop.js';
+import { Calhoun } from './calhoun.js';
 import { ITEM } from './catalog/index.js';
 import { Fawn } from './fawn.js';
 import { Foff } from './foff.js';
@@ -88,6 +89,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.avatars = avatars;
   // v34: the General Store. Avatars carry what you wear; the barn reads bug looks, toy and gear bonuses from it.
   const shop = new Shop({ store: service.store, accounts, barn, now: service.now });
+  const calhoun = new Calhoun({ shop, now: service.now }); // the cricket in the chair (server/calhoun.js)
   circuit.shop = shop; // jars for the circuit's wild bugs
   mines.owned = (id) => shop.doc.inv[id]?.own;
   const npcs = new NpcMiners({ store: service.store, mines, now: service.now }); // the old-timers down the mine
@@ -203,6 +205,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
     v.me = { ...v.me, broke };
     Object.assign(v, shop.tableInfo(v.code, p?.id));
+    v.calhoun = calhoun.info(service.getTable(v.code), p?.id);
     return v;
   };
 
@@ -485,7 +488,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    barn.forget(p.id); foreman.forget(p.id); shop.forget(p.id); slots.forget(p.id); foff.forget(p.id);
+    barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); foff.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away
@@ -617,6 +620,13 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     service.mutate(t.code, (tb, ctx) => recordTableMoment(tb, 'smoke', ev, ctx), req.player.id);
     service.push(t.code, { smoke: ev });
     return { ok: true, smoke: ev };
+  }));
+  // Calhoun the Cowboy Cricket: a cigarette for a read of your own hand. Everyone sees him light up; only you get the advice.
+  api.post('/tables/:code/calhoun', needPlayer, wrap((req) => {
+    const t = service.getTable(req.params.code);
+    const r = calhoun.ask(t, req.player, { item: req.body?.item ? String(req.body.item) : null });
+    if (r.spent && !r.pocketed) service.push(t.code, { calhoun: { at: service.now(), by: req.player.name } });
+    return r;
   }));
   // v52: spectacles (one-time use, the whole table watches; follows the gag switches).
   api.post('/tables/:code/spectacle', needPlayer, wrap((req) => { // (not /show: that one shows your cards)
