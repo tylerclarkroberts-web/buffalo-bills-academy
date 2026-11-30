@@ -209,11 +209,21 @@ export class Mines {
   part(playerId) {
     try { return this.barn?.fit?.(playerId) && this.barn.doc.pens[playerId].evo ? PART_ITEMS.find((x) => x.id === this.barn.styleOf?.(playerId)?.part)?.part || null : null; } catch { return null; }
   }
+  /**
+   * A leftover Heeshee hold on any of this player's bugs, including one later benched after a partner swap.
+   * Partner-only `heesheeHoldOf` is still used where only the current guide matters (purple sickness, specialist
+   * collect, recalling the guide).
+   */
+  anyHeesheeHold(playerId) {
+    const holds = typeof this.barn?.heesheeHolds === 'function' ? this.barn.heesheeHolds(playerId) : null;
+    if (holds?.length) return holds[0];
+    return this.barn?.heesheeHoldOf?.(playerId) || null;
+  }
   /** The shift office: what you would clock in with, and every shaft with whether your permit opens it. */
   office(player) {
     const g = this.gear(player.id);
     const today = this.layout(this.now(), SHAFTS[0]), t = tierInfo(today.tier);
-    const hold = this.barn?.heesheeHoldOf?.(player.id);
+    const hold = this.anyHeesheeHold(player.id);
     return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate, lamp: g.lamp, rod: g.rod, nephew: this.nephew(player.id),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => ({ id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: g.shafts.includes(s) })),
@@ -678,9 +688,10 @@ export class Mines {
       let sick = null; if (cur.purple && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { sick = this.barn?.fallSick?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
       // A stage two bug that was due leaves with him at the lift, whatever the shift made. Not one the Heeshee has.
       let taken = null; if (cur.collect && !sick && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { taken = this.barn?.collect?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
-      // Return the bug only after a successful acid find (this steal shift, or a later one that still has a leftover hold).
-      // Quitting, disconnecting, or settling empty must not hand it back free.
-      const leftover = !!this.barn?.heesheeHoldOf?.(player.id);
+      // Return the bug only after a successful acid find (this steal shift, or a later one that still has a leftover
+      // hold — including a stolen bug the player benched after picking a new partner). Quitting, disconnecting, or
+      // settling empty must not hand it back free.
+      const leftover = !!this.anyHeesheeHold(player.id);
       const shouldReturn = !!result && !!(cur.heesheeStolen || leftover);
       cur = { ...cur, settlement: { shiftId: cur.id, result, reason: sick || taken ? null : result ? (r.outcome === 'dud' ? 'mud' : null) : 'quit', at: this.now(), ms: this.now() - cur.startedAt, ...(sick ? { sick } : {}), ...(taken ? { taken } : {}), ...(shouldReturn ? { heeshee: true } : {}) } };
       this.commit(player.id, cur);

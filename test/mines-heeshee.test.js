@@ -1,6 +1,7 @@
 // The Heeshee Mazode: 20% of shifts, never with Nosferatu or the faun; steals a hatched guide.
 // Finding acid on the same shift brings it back (Foreman farewell). Quit / disconnect / empty settle
-// keeps a barn hold so the bug is never handed back free — it returns after the next acid find.
+// keeps a barn hold so the bug is never handed back free — it returns after the next acid find,
+// even if the player has since made a different bug their partner.
 // Recall (COME HERE / V) is refused while it is gone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Foreman, HEESHEE_RETURN } from '../server/foreman.js';
 import { Mines, rollScare, SCARE_CHANCE, FAUN_CHANCE, HEESHEE_CHANCE, HEESHEE_GONE } from '../server/mines.js';
+import { Barn, HEESHEE_NO_BATTLE } from '../server/barn.js';
 import { HeesheeMazode, isLookingAt, lookDot, APPEAR_AFTER_MS, LUNGE_RANGE, GRAB_RANGE, CARRY_MIN_S, CARRY_MAX_S } from '../client/src/mines/heeshee.js';
 import { BugGuide } from '../client/src/mines/bugGuide.js';
 import { TILE as GUIDE_TILE } from '../client/src/mines/stalker.js';
@@ -47,6 +49,7 @@ function barnWith(bug) {
       if (!pen || !(pen.heesheeHeld || pen.heesheeHeldAt)) return null;
       return { name: pen.name, species: pen.species, fromShift: pen.heesheeHeldFromShift || null, at: pen.heesheeHeldAt || null };
     },
+    heesheeHolds(id = 'miner') { const hold = this.heesheeHoldOf(id); return hold ? [hold] : []; },
     holdHeeshee(id, { shiftId, at } = {}) {
       const pen = penOf(id);
       if (!pen || pen.stage !== 'creature') return null;
@@ -227,6 +230,89 @@ const G = [
   '#########',
 ].map((r) => [...r].map((c) => (c === '#' ? 1 : 0)));
 const MAZE = { grid: G, pool: { x: 7, y: 1 }, start: { x: 1, y: 1 } };
+
+
+function barnMinesFixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-heeshee-barn-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const clock = { now: 1_800_000_000_000 };
+  const store = new Store(dir);
+  const accounts = new Accounts({ store, now: () => clock.now });
+  const barn = new Barn({ store, accounts, now: () => clock.now, incubateMs: 1000, eggInt: () => 0 });
+  const foreman = new Foreman({ store, accounts, now: () => clock.now, randInt: () => 0 });
+  const mines = new Mines({
+    store, accounts, now: () => clock.now, foreman,
+    randInt: (n) => (n === 100000 ? 50000 : 0),
+    scareInt: () => SCARE_CHANCE + FAUN_CHANCE,
+    vein: () => ({ veinMs: 60000, cells: 7 }),
+    barn,
+  });
+  const player = store.players.kash = { id: 'kash', name: 'Kash', kind: 'password', login: { username: 'kash' }, createdAt: clock.now };
+  accounts.ensure(player);
+  store.savePlayers();
+  barn.layEgg('kash');
+  clock.now += 2000;
+  barn.view('kash');
+  const stolen = barn.view('kash').pen;
+  barn.adopt('kash', { wildId: 'wild-umbonia', battleId: 'fight-umbonia', species: 'umbonia', level: 5 });
+  const other = barn.view('kash').stable.bugs.find((bug) => !bug.partner);
+  return { mines, barn, player, clock, stolen: { id: stolen.id, name: stolen.name }, other: { id: other.id, name: other.name } };
+}
+
+test('steal, quit empty, swap partner, then an acid shift returns the held bug', (t) => {
+  const f = barnMinesFixture(t);
+  const s = f.mines.start(f.player, { rulesVersion: 2 });
+  f.mines.stealBug(f.player, s.shiftId);
+  const quit = f.mines.quit(f.player, s.shiftId, { rulesVersion: 2 });
+  assert.equal(quit.result, undefined);
+  assert.equal(quit.bugReturned, undefined);
+  assert.equal(f.barn.heesheeHoldOf('kash').name, f.stolen.name);
+  clearForeman(f);
+  f.barn.setPartner('kash', f.other.id);
+  assert.equal(f.barn.view('kash').pen.id, f.other.id);
+  assert.equal(f.barn.heesheeHoldOf('kash'), null, 'the new partner is not the held bug');
+  assert.equal(f.barn.heesheeHolds('kash').length, 1);
+  assert.equal(f.barn.heesheeHolds('kash')[0].name, f.stolen.name);
+  const office = f.mines.office(f.player);
+  assert.equal(office.heesheeHold.name, f.stolen.name);
+  assert.equal(office.heesheeHold.line, HEESHEE_GONE);
+  assert.throws(() => f.barn.ready('kash', f.other.id), (err) => { assert.equal(err.message, HEESHEE_NO_BATTLE); return true; });
+  const empty = f.mines.start(f.player, { rulesVersion: 2 });
+  const stillGone = f.mines.quit(f.player, empty.shiftId, { rulesVersion: 2 });
+  assert.equal(stillGone.result, undefined);
+  assert.equal(stillGone.bugReturned, undefined);
+  assert.equal(f.barn.heesheeHolds('kash')[0].name, f.stolen.name, 'an empty quit still does not return it');
+  clearForeman(f);
+  f.mines.heesheeForce = false;
+  f.clock.now += 1000;
+  const later = f.mines.start(f.player, { rulesVersion: 2 });
+  assert.equal(later.bug?.name, f.other.name, 'the new partner still guides');
+  assert.equal(later.bugStolen, undefined);
+  const back = mineAcid(f, later.shiftId);
+  assert.ok(back.result, JSON.stringify(back));
+  assert.equal(back.result.bugReturned, true);
+  assert.equal(f.barn.heesheeHolds('kash').length, 0);
+  assert.equal(f.mines.office(f.player).heesheeHold, undefined);
+  f.barn.ready('kash', f.stolen.id);
+});
+
+test("a leftover hold already on a stall (Kash's live state) clears on the next acid shift", (t) => {
+  const f = barnMinesFixture(t);
+  f.barn.holdHeeshee('kash', { shiftId: 'bcL8L7nSmDSlhqGJ', at: f.clock.now });
+  f.barn.setPartner('kash', f.other.id);
+  assert.equal(f.barn.heesheeHoldOf('kash'), null);
+  assert.equal(f.barn.heesheeHolds('kash')[0].name, f.stolen.name);
+  assert.equal(f.mines.office(f.player).heesheeHold.line, HEESHEE_GONE);
+  assert.throws(() => f.barn.ready('kash'), (err) => { assert.equal(err.message, HEESHEE_NO_BATTLE); return true; });
+  f.mines.heesheeForce = false;
+  const later = f.mines.start(f.player, { rulesVersion: 2 });
+  const back = mineAcid(f, later.shiftId);
+  assert.ok(back.result);
+  assert.equal(back.result.bugReturned, true);
+  assert.equal(f.barn.heesheeHolds('kash').length, 0, 'the existing bench hold is released without swapping it back first');
+  assert.equal(f.mines.office(f.player).heesheeHold, undefined);
+  f.barn.ready('kash', f.stolen.id);
+});
 
 test('an unarmed Heeshee never appears; an armed one bumbles in after the delay', () => {
   const off = new HeesheeMazode(MAZE, { armed: false, hasBug: true, afterMs: 0 });

@@ -371,6 +371,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
   }
   const clockIn = (
     <div className="m-go">
+      {office?.heesheeHold && <p className="m-dim" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
       {loading ? null : me
         ? <button className="m-btn" data-test="mine-clock-in" disabled={starting} onClick={onStart}>[ CLOCK IN ]</button>
         : <div className="m-signin"><p>Sign in so payroll knows where to send your money.</p><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button></div>}
