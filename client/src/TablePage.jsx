@@ -21,6 +21,7 @@ import { GagLayer, GagButton } from './table/Gags.jsx';
 import { usePlayerCard } from './table/PlayerCard.jsx';
 import { SmokeLayer, SmokeButton } from './table/Smoke.jsx';
 import { ShowButton } from './table/Spectacle.jsx';
+import { CalhounChair, CalhounPanel } from './table/Calhoun.jsx';
 import { Dealer, DealerPlate } from './table/Dealer.jsx';
 import { AllInBit } from './table/AllInBit.jsx';
 import { TableSweep } from './table/TableSweep.jsx';
@@ -60,6 +61,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const [sayOpen, setSayOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [fightMode, setFightMode] = useState(null); // null | 'play' | 'watch' | 'practice'
+  const [calhounOpen, setCalhounOpen] = useState(false); // Calhoun the Cowboy Cricket's panel (table/Calhoun.jsx)
   const [resultSeen, setResultSeen] = useState(() => new Set());
   const { me } = useSession();
   const { safe: family, work } = useModes();
@@ -97,7 +99,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       es?.close();
       try {
         es = new EventSource(`/api/tables/${code}/events${document.hidden ? '?away' : ''}`);
-        es.onmessage = (ev) => { try { const d = JSON.parse(ev.data); if (d.gag) addGag(d.gag); if (d.smoke) addSmoke(d.smoke); if (d.version !== versionRef.current || 'gagsOff' in d || 'smokeOff' in d || d.gag || d.smoke || d.show || d.here) load(); } catch { /* ignore */ } };
+        es.onmessage = (ev) => { try { const d = JSON.parse(ev.data); if (d.gag) addGag(d.gag); if (d.smoke) addSmoke(d.smoke); if (d.calhoun) window.dispatchEvent(new CustomEvent('bba-calhoun', { detail: d.calhoun })); if (d.version !== versionRef.current || 'gagsOff' in d || 'smokeOff' in d || d.gag || d.smoke || d.show || d.here) load(); } catch { /* ignore */ } };
       } catch { /* no SSE */ }
     };
     listen();
@@ -259,7 +261,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
         ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
-        : <TableFelt code={code} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />}
+        : <TableFelt code={code} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
+      {calhounOpen && seated && !family && <CalhounPanel code={code} view={view} onBought={load} onAsked={load} onClose={() => { setCalhounOpen(false); load(); }} />}
       <FightPills view={view} myId={myId} watch={watch} now={now} seen={resultSeen} onSeen={(id) => setResultSeen(new Set([...resultSeen, id]))} onWatch={() => setFightMode('watch')} onForfeit={() => post('fight/forfeit', { id: view.fight.id })} />
       {sayOpen && seated && <SayBox current={view.seats[mySeat]?.say?.text || ''} onClose={() => setSayOpen(false)} onSave={(text) => post('say', { text })} onPractice={() => { setSayOpen(false); setFightMode('practice'); }} />}
       {errBox}
@@ -457,7 +460,7 @@ function seatDeg(pos, N) {
   return 270 + gap + (span * (k + 0.5)) / N;
 }
 
-export function TableFelt({ code, view, now, onSit, onSay, hold, rp, bugPose, onSweep, sweepLate }) {
+export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, bugPose, onSweep, sweepLate }) {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const bubble = (t) => (family ? familyMask(t) : t);
@@ -590,6 +593,7 @@ export function TableFelt({ code, view, now, onSit, onSay, hold, rp, bugPose, on
       {w > 0 && <>
         {theme === 'arcade' && <FeltConsoles size={Math.max(30, Math.round(bust * 0.95))} />}
         <div className="dealer-spot" style={{ height: `${tall ? (crowd ? 28 : 25) : 34}%` }}><Dealer /></div>
+        {onCalhoun !== undefined && !family && <CalhounChair view={view} crowd={crowd} onOpen={onCalhoun} />}
         <div className="felt" style={{ left: `${geo.cx - geo.frx}%`, right: `${100 - geo.cx - geo.frx}%`, top: `${geo.cy - geo.fry}%`, bottom: `${100 - geo.cy - geo.fry}%` }}>
           <div className="felt-logo script" aria-hidden="true">{theme === 'anime' ? 'バッファロー・ビル' : theme === 'arcade' ? 'Free Play' : "Buffalo Bill's"}</div>
         </div>

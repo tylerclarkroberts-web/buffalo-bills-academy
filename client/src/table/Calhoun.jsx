@@ -1,0 +1,170 @@
+// Calhoun the Cowboy Cricket: Tyler's pixel-art old-timer (client/public/calhoun/*.png), always in his chair by the
+// rail, watching. Tap him with a live hand, hand over a cigarette, and he lights up and reads YOUR hand: the move he'd
+// make, the odds behind it, and what every other option is worth. All of the math is server-side
+// (server/engine/calhoun.js); this file only draws him and the panel.
+// When anybody gives him one, everybody at the table sees him light up (players who opted out of tobacco moments,
+// and tables where the host turned the Smoke Shop off, see him tuck it away instead). Hidden in Family and Work modes.
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { api } from '../api.js';
+import { reducedMotion } from '../themes/store.js';
+import './calhoun.css';
+
+const ART = (k) => `/calhoun/${k}.png`;
+export const CALHOUN_FRAMES = ['sit', 'idle', 'walk', 'point', 'shrug', 'light', 'exhale', 'savor'];
+const SMOKE_SEQ = [['light', 900], ['exhale', 1100], ['savor', 1000]];
+export const SMOKE_MS = SMOKE_SEQ.reduce((a, [, ms]) => a + ms, 0);
+
+function useSmokePose(active, noSmoke) {
+  const [pose, setPose] = useState(null);
+  useEffect(() => {
+    if (!active) return undefined;
+    if (noSmoke || reducedMotion()) { setPose(noSmoke ? 'point' : 'savor'); const id = setTimeout(() => setPose(null), 1600); return () => clearTimeout(id); }
+    let t = 0; const ids = SMOKE_SEQ.map(([k, ms]) => { const id = setTimeout(() => setPose(k), t); t += ms; return id; });
+    ids.push(setTimeout(() => setPose(null), t));
+    return () => ids.forEach(clearTimeout);
+  }, [active, noSmoke]);
+  return pose;
+}
+
+/** Preload every frame once so the smoking sequence never flashes an empty box. */
+let preloaded = false;
+function preload() { if (preloaded || typeof Image === 'undefined') return; preloaded = true; for (const k of CALHOUN_FRAMES) { const i = new Image(); i.src = ART(k); } }
+
+/** Him, in his chair, on the felt-box. `onOpen` opens the panel (only when you're seated). */
+export function CalhounChair({ view, onOpen, crowd }) {
+  const [lit, setLit] = useState(0);
+  useEffect(() => { preload(); const on = (e) => setLit(e.detail?.at || Date.now()); window.addEventListener('bba-calhoun', on); return () => window.removeEventListener('bba-calhoun', on); }, []);
+  const noSmoke = !!(view.noSmoke || view.smokeOff);
+  const pose = useSmokePose(lit, noSmoke);
+  const seat = view.me?.seat;
+  const mine = Number.isInteger(seat) ? view.seats[seat] : null;
+  const live = !!(view.hand && mine?.inHand && !mine.folded && view.hand.street !== 'showdown');
+  const myTurn = live && view.hand.toAct === seat;
+  return (
+    <button type="button" className={`ch-chair ${crowd ? 'crowd' : ''} ${myTurn ? 'nudge' : ''} ${pose ? 'smoking' : ''}`} data-test="calhoun"
+      onClick={onOpen} disabled={!onOpen} aria-label="Calhoun the Cowboy Cricket. Give him a cigarette for advice on your hand." title="Calhoun the Cowboy Cricket">
+      <img className="ch-sprite" src={ART(pose || 'sit')} alt="" draggable="false" />
+      <span className="ch-plate"><b>Calhoun</b>{live ? <i>ask</i> : null}</span>
+    </button>
+  );
+}
+
+const VERDICT = { best: 'His pick', close: 'Close', worse: 'Worse' };
+const signedChips = (n) => (n == null ? '' : `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(n)}`);
+
+/** The panel: give him a cigarette, watch him smoke, read the advice. */
+export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
+  const info = view.calhoun || { cigs: [], paid: false, cheapest: { id: 'tob-rollie', name: 'Hand-Rolled Cigarette', price: 150 } };
+  const [stage, setStage] = useState('offer'); // offer | smoking | advice
+  const [advice, setAdvice] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(null); // which option's reasoning is expanded
+  const noSmoke = !!(view.noSmoke || view.smokeOff);
+  const [pose, setPose] = useState('sit');
+  const timers = useRef([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  const seat = view.me?.seat;
+  const mine = Number.isInteger(seat) ? view.seats[seat] : null;
+  const live = !!(view.hand && mine?.inHand && !mine.folded && view.hand.street !== 'showdown');
+
+  const ask = async (buyFirst) => {
+    if (busy) return; setBusy(true); setErr('');
+    try {
+      if (buyFirst) { await api('POST', '/shop/buy', { id: info.cheapest.id }); onBought?.(); }
+      const wantSmoke = !info.paid;
+      let animEnd = 0;
+      if (wantSmoke) {
+        setStage('smoking');
+        let t = 0; const seq = reducedMotion() ? [['savor', 700]] : noSmoke ? [['point', 900]] : SMOKE_SEQ;
+        for (const [k, ms] of seq) { timers.current.push(setTimeout(() => setPose(k), t)); t += ms; }
+        animEnd = Date.now() + t;
+      }
+      const r = await api('POST', `/tables/${code}/calhoun`, {});
+      onAsked?.();
+      const show = () => { setAdvice(r.advice); setPose(r.advice.marginal ? 'shrug' : 'point'); setStage('advice'); setOpen(null); };
+      timers.current.push(setTimeout(show, Math.max(0, animEnd - Date.now())));
+    } catch (e) {
+      timers.current.forEach(clearTimeout); timers.current = [];
+      setStage('offer'); setPose('sit');
+      setErr(e.code === 'needCig' ? 'He needs a cigarette first.' : e.message);
+    } finally { setBusy(false); }
+  };
+
+  const cig = info.cigs[0];
+  const body = (() => {
+    if (stage === 'smoking') {
+      return (
+        <div className="ch-smoke" data-test="calhoun-smoking">
+          <img className="ch-big" src={ART(pose)} alt="Calhoun lighting up" />
+          <p className="ch-say"><i>{noSmoke ? '*tucks it behind his antenna for later*' : pose === 'light' ? '*strikes a match on his boot*' : pose === 'exhale' ? '*a long, slow exhale*' : '*savors it, eyes closed*'}</i></p>
+        </div>
+      );
+    }
+    if (stage === 'advice' && advice) {
+      const a = advice;
+      return (
+        <div className="ch-advice" data-test="calhoun-advice">
+          <div className="ch-top">
+            <img className="ch-mini" src={ART(pose)} alt="" />
+            <p className="ch-say"><i>{a.voice.open}</i></p>
+          </div>
+          <div className="ch-pick">
+            <span className="kicker">{a.yourTurn ? 'Calhoun says' : 'When it gets to you'}</span>
+            <b data-test="calhoun-best">{a.best.label}</b>
+            <span className="ch-hand">{a.street === 'preflop' ? `${a.key} · ${a.tier.name}` : [a.made, ...(a.draws || [])].join(' + ')}</span>
+          </div>
+          <div className="ch-stats num">
+            <span><b>{a.equity.pct}%</b>win</span>
+            {a.price.toCall > 0 ? <span><b>{a.price.needPct}%</b>need</span> : <span><b>{a.equity.share}%</b>fair share</span>}
+            {a.outs ? <span><b>{a.outs.count}</b>outs</span> : <span><b>{a.equity.opponents}</b>{a.equity.opponents === 1 ? 'opponent' : 'opponents'}</span>}
+            <span><b>{a.price.pot}</b>pot</span>
+          </div>
+          <ul className="ch-opts">
+            {a.options.map((o) => (
+              <li key={o.type} className={`ch-opt v-${o.verdict} ${open === o.type ? 'open' : ''}`}>
+                <button type="button" onClick={() => setOpen(open === o.type ? null : o.type)} aria-expanded={open === o.type}>
+                  <span className="ch-opt-l">{o.label}</span>
+                  <span className={`ch-tag v-${o.verdict}`}>{VERDICT[o.verdict]}</span>
+                  {o.ev != null && <span className="ch-ev num" title="Rough chips this option is worth, ignoring later betting">{signedChips(o.ev)}</span>}
+                </button>
+                <p className="ch-why">{o.why}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="ch-lesson">{a.voice.lesson.map((l, i) => <p key={i}>{l}</p>)}</div>
+          <p className="ch-say close"><i>“{a.voice.close}”</i></p>
+          <p className="ch-fine">{a.equity.exact ? 'Exact odds' : `${a.equity.trials.toLocaleString('en-US')} simulated deals`} against {a.equity.opponents} random hand{a.equity.opponents === 1 ? '' : 's'}.{a.options.some((o) => o.ev != null) ? ' ± chips: rough value now, ignoring later bets.' : ''}{a.yourTurn ? '' : ' Not your turn yet: this may change.'}</p>
+        </div>
+      );
+    }
+    return (
+      <div className="ch-offer" data-test="calhoun-offer">
+        <img className="ch-big" src={ART(live ? 'idle' : 'sit')} alt="Calhoun the Cowboy Cricket" />
+        <div className="ch-offer-r">
+          <h3 className="script">Calhoun</h3>
+          <span className="kicker">The Cowboy Cricket</span>
+          {!live ? <p className="ch-say"><i>“Get yourself dealt in, partner. I don't read empty hands, and I don't smoke alone.”</i></p>
+            : info.paid ? <p className="ch-say"><i>“Still got some of that last one burnin'. Ask away.”</i></p>
+              : <p className="ch-say"><i>“A cigarette for a read. I'll show you the move, the odds, and why.”</i></p>}
+          {live && (info.paid
+            ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-ask">Ask again · free this street</button>
+            : cig ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-give">🚬 Give him your {cig.name}</button>
+              : <button className="btn primary wide" disabled={busy} onClick={() => ask(true)} data-test="calhoun-buy">🚬 Buy him a {info.cheapest.name} · ${info.cheapest.price}</button>)}
+          {live && !info.paid && <p className="ch-fine">{cig ? `One cigarette covers this street; re-asks are free till the next card.` : 'From the Smoke Shop, play money. One covers this street.'}</p>}
+          {err && <p className="ch-err" role="alert">{err}</p>}
+        </div>
+      </div>
+    );
+  })();
+  return createPortal(
+    <div className="ch-scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <section className={`ch-panel st-${stage}`} role="dialog" aria-label="Calhoun the Cowboy Cricket" data-test="calhoun-panel">
+        <button className="ch-x" onClick={onClose} aria-label="Close">×</button>
+        {body}
+        {stage === 'advice' && <div className="ch-foot"><button className="btn small ghost" onClick={() => { setStage('offer'); setPose('sit'); }}>Back</button><button className="btn small" onClick={onClose}>Got it</button></div>}
+      </section>
+    </div>, document.body);
+}

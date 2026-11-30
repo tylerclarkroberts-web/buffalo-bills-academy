@@ -76,6 +76,8 @@ New poker log entries include compact public table frames for visual catch-up, w
 
 Queued tobacco moments keep a bounded public `pendingSmokes` list in the table until their scheduled time. The normal table timer records each due moment with its current public frame, including in lobbies and after restart; closing the table cancels pending moments. The shop's inventory and legacy tobacco history remain separate.
 
+Calhoun the Cowboy Cricket (`server/calhoun.js`, `server/engine/calhoun.js`) reads a seated player's own hand from that player's table view only. Each read costs one Hand-Rolled or Filtered Cigarette from the shop inventory, which covers the rest of that street; `shop.json` keeps the last paid street per player under `calhoun`. Reads move no money.
+
 ## Local persistence
 
 `server/store.js` keeps state in memory and writes JSON under `DATA_DIR`, including `players.json`, per-table files in `tables/`, feature/session documents and avatars. Writes use a temporary file followed by rename. Room layout metadata lives separately in `rooms.json`; money, ownership and pet clocks remain in their existing systems. See [room compatibility and persistence](personal-rooms.md#api-and-persistence) before changing its schema or rolling back.
