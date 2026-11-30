@@ -1,23 +1,33 @@
-// Calhoun's moods: which of his 8 frames to show, worked out from the table state every viewer already gets.
+// Calhoun's moods: which frame to show, worked out from the table state every viewer already gets.
 // Pure functions (no React, no timers, no server calls) so the mapping is unit-tested and every seat sees the same
 // cricket. Swaps are instant frame changes, never tweens.
 //
-//   sit     default
-//   savor / light→savor   a fidget every 20-40 s (seeded by table code, so everyone sees it at the same moment)
-//   point   it's your turn ("go on, partner")
-//   idle    stands up for a big pot (20+ big blinds) or anyone all-in; also while you're talking to him
-//   shrug   someone folds, or an all-in loses (bad beat)
-//   exhale  someone drags a big pot
-//   light → exhale → savor → point|shrug   advice (in the panel), point for a clear pick, shrug for a close call
+// At the table he is ALWAYS sitting. Only seated frames are used there:
+//   sit         default; also on your turn (he puts down whatever he was doing and watches you)
+//   sit-smoke / sit-sword / sit-carve   idle variety: one every ~20-40 s, held 6-15 s, rotating, seeded by the table
+//               code so everyone sees the same one at the same moment
+//   sit-sword   big pot (20+ big blinds) or anyone all-in: hand on the katana
+//   sit-carve   someone folds, or an all-in loses (bad beat): back to his whittling
+//   sit-smoke   someone drags a big pot, or somebody just handed him a cigarette
+// Players who opted out of tobacco moments never see sit-smoke (sit-carve instead).
+// Standing frames (idle, light, exhale, savor, point, shrug) only appear in his panel while you're talking to him:
+// advice is light -> exhale -> savor -> point (his pick) or shrug (close call).
 
-export const POSE_FRAMES = ['sit', 'idle', 'walk', 'point', 'shrug', 'light', 'exhale', 'savor'];
-/** Native pixel size of each cut frame (client/public/calhoun/*.png, one art pixel per image pixel). */
+export const SEATED = ['sit', 'sit-smoke', 'sit-sword', 'sit-carve'];
+export const STANDING = ['idle', 'walk', 'point', 'shrug', 'light', 'exhale', 'savor'];
+export const POSE_FRAMES = [...SEATED, ...STANDING];
+/** Native pixel size of each cut frame (client/public/calhoun/*.png, one art pixel per image pixel). The seated
+ * frames share one canvas (same chair, same spot) so swapping between them never jumps. */
 export const FRAME_SIZE = {
-  idle: [193, 251], walk: [145, 254], sit: [172, 248], point: [166, 254],
-  shrug: [211, 251], light: [146, 254], exhale: [175, 254], savor: [158, 253],
+  sit: [182, 262], 'sit-smoke': [182, 262], 'sit-sword': [182, 262], 'sit-carve': [182, 262],
+  idle: [193, 250], walk: [146, 253], point: [165, 253], shrug: [211, 250],
+  light: [146, 253], exhale: [174, 253], savor: [158, 252],
 };
+/** Height in art pixels of the cricket-in-his-chair (hat to boots), what on-screen sizes are measured against. */
+export const REF_H = 248;
 export const BIG_POT_BB = 20;
-export const EVENT_MS = { shrug: 2200, exhale: 2600 };
+export const EVENT_MS = { 'sit-smoke': 9000, 'sit-carve': 6000 };
+export const GIFT_MS = 10000; // how long he sits smoking after somebody hands him a cigarette
 export const ADVICE_SEQ = [['light', 900], ['exhale', 1100], ['savor', 1000]];
 
 const bbOf = (view) => view?.settings?.bigBlind || 2;
@@ -40,30 +50,32 @@ export function poseFacts(view) {
   };
 }
 
-/** The standing mood from the current state alone (no events). */
+/** The standing mood from the current state alone (no events). Always a seated frame. */
 export function basePose(view) {
   const f = poseFacts(view);
-  if (f.myTurn) return 'point';
-  if (f.allIn || f.bigPot) return 'idle';
+  if (f.myTurn) return 'sit';
+  if (f.allIn || f.bigPot) return 'sit-sword';
   return 'sit';
 }
+/** Your turn: no fidgeting, he's watching you. */
+export const watching = (view) => poseFacts(view).myTurn;
 
 /**
- * Something just happened between two views: returns the reaction frame ('shrug' | 'exhale') or null.
- * A fold in the same hand → shrug. A hand that just ended → shrug if someone all-in lost (bad beat), exhale if the
- * winner dragged 20+ big blinds.
+ * Something just happened between two views: returns the reaction frame or null.
+ * A fold in the same hand -> sit-carve. A hand that just ended -> sit-carve if someone all-in lost (bad beat),
+ * sit-smoke if the winner dragged 20+ big blinds.
  */
 export function eventPose(prev, next) {
   if (!prev || !next) return null;
   const a = poseFacts(prev), b = poseFacts(next);
   if (b.lastHand != null && b.lastHand !== a.lastHand && a.hand != null && a.hand === b.lastHand) {
     const winners = new Set((next.lastHand.winners || []).map((w) => w.seat));
-    if ([...a.allInSeats].some((s) => !winners.has(s))) return 'shrug';
+    if ([...a.allInSeats].some((s) => !winners.has(s))) return 'sit-carve';
     const won = (next.lastHand.winners || []).reduce((m, w) => Math.max(m, w.amount || 0), 0);
-    if (won >= BIG_POT_BB * bbOf(next)) return 'exhale';
+    if (won >= BIG_POT_BB * bbOf(next)) return 'sit-smoke';
     return null;
   }
-  if (a.hand != null && a.hand === b.hand && [...b.folded].some((s) => !a.folded.has(s))) return 'shrug';
+  if (a.hand != null && a.hand === b.hand && [...b.folded].some((s) => !a.folded.has(s))) return 'sit-carve';
   return null;
 }
 
@@ -71,45 +83,48 @@ export function eventPose(prev, next) {
 export function hash(str) { let x = 0x811c9dc5; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 0x01000193); } return x >>> 0; }
 
 /**
- * The idle fidget. Time is cut into 30 s slots; each slot (seeded by table code) has one fidget starting 0-20 s in,
- * so gaps land between 20 and 40 s... roughly; every viewer with a sane clock sees the same thing.
- * Returns the frame for `now` or null.
+ * The idle fidget. Time is cut into 42 s slots; each slot (seeded by table code) has one fidget starting 10-16 s in
+ * and held 6-15 s, so the quiet gaps between them run about 20-40 s. The three seated variations rotate in turn
+ * (never the same one twice running). Every viewer with a sane clock sees the same thing.
+ * `noSmoke` (tobacco moments off for this viewer) rotates sword and carving only. Returns the frame or null.
  */
-export const FIDGET_SLOT = 30000;
-export function fidgetPose(code, now) {
-  const slot = Math.floor(now / FIDGET_SLOT), t = now - slot * FIDGET_SLOT;
+export const FIDGET_SLOT = 42000;
+export const FIDGETS = ['sit-smoke', 'sit-sword', 'sit-carve'];
+export function fidgetWindow(code, slot) {
   const r = hash(`${code}:${slot}`);
-  const start = 5000 + (r % 20000);
-  const lightFirst = (r >>> 16) % 3 === 0; // one in three: strikes a fresh one
-  if (lightFirst) {
-    if (t >= start && t < start + 1000) return 'light';
-    if (t >= start + 1000 && t < start + 3400) return 'savor';
-    return null;
-  }
-  return t >= start && t < start + 2800 ? 'savor' : null;
+  const start = 10000 + (r % 6001);
+  const hold = 6000 + ((r >>> 13) % 9001);
+  return { start, hold };
+}
+export function fidgetPose(code, now, { noSmoke = false } = {}) {
+  const slot = Math.floor(now / FIDGET_SLOT), t = now - slot * FIDGET_SLOT;
+  const { start, hold } = fidgetWindow(code, slot);
+  if (t < start || t >= start + hold) return null;
+  const set = noSmoke ? FIDGETS.slice(1) : FIDGETS;
+  return set[(slot + hash(String(code))) % set.length];
 }
 
-/** Highest priority wins: his own smoke break > you talking to him > a reaction > the table's state > a fidget. */
-export function pickPose({ smoke = null, tapped = false, event = null, base = 'sit', fidget = null } = {}) {
-  if (smoke) return smoke;
-  if (tapped) return 'idle';
-  if (event) return event;
-  if (base !== 'sit') return base;
-  return fidget || 'sit';
+/** Highest priority wins: a cigarette just handed over > a reaction > your turn > the table's state > a fidget. */
+export function pickPose({ gift = null, event = null, base = 'sit', watch = false, fidget = null, noSmoke = false } = {}) {
+  const seat = (k) => (noSmoke && k === 'sit-smoke' ? 'sit-carve' : k);
+  if (gift) return seat(gift);
+  if (event) return seat(event);
+  if (watch) return 'sit';
+  if (base !== 'sit') return seat(base);
+  return seat(fidget || 'sit');
 }
 
-/** Advice reveal: the frame after the smoke sequence. */
+/** Advice reveal: the frame after the smoke sequence (in the panel only). */
 export const advicePose = (advice) => (advice?.marginal ? 'shrug' : 'point');
 
 /**
- * Crisp sizing. `wantCss` is the height we'd like in CSS px; returns the art scale `s` (image px per art px, in
- * device pixels) snapped to a whole number (or a half below 1) so pixel edges land on device pixels.
+ * Crisp sizing. `wantCss` is the height we'd like the cricket in CSS px; returns the art scale `s` (image px per
+ * art px, in device pixels) snapped to a whole number (or a half) so pixel edges land on device pixels.
  */
 export const CRISP_STEPS = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6];
-export function crispScale(wantCss, nativeH = FRAME_SIZE.sit[1], dpr = 1) {
+export function crispScale(wantCss, nativeH = REF_H, dpr = 1) {
   const exact = (wantCss * (dpr || 1)) / nativeH;
   if (!(exact > 0)) return 1;
-  // prefer whole numbers: take the closest step, but a whole number within 12% beats a half step
   let best = CRISP_STEPS[0];
   for (const s of CRISP_STEPS) if (Math.abs(s - exact) < Math.abs(best - exact)) best = s;
   if (!Number.isInteger(best) && best > 1) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { basePose, eventPose, fidgetPose, pickPose, advicePose, crispScale, crispBox, FRAME_SIZE, POSE_FRAMES, FIDGET_SLOT, BIG_POT_BB } from '../client/src/table/calhounPose.js';
+import { basePose, watching, eventPose, fidgetPose, pickPose, advicePose, crispScale, crispBox, FRAME_SIZE, POSE_FRAMES, SEATED, STANDING, FIDGETS, FIDGET_SLOT, BIG_POT_BB, REF_H } from '../client/src/table/calhounPose.js';
 
 const seat = (i, o = {}) => ({ seat: i, name: `P${i}`, stack: 1000, inHand: true, folded: false, allIn: false, ...o });
 const view = ({ me = 0, toAct = 1, pot = 30, seats, number = 7, hand = true, lastHand = null } = {}) => ({
@@ -10,59 +10,71 @@ const view = ({ me = 0, toAct = 1, pot = 30, seats, number = 7, hand = true, las
   hand: hand ? { number, street: 'flop', pot, toAct } : null, lastHand,
 });
 
-test('base pose: sits by default, points on your turn, stands for big pots and all-ins', () => {
+test('at the table he always sits: your turn, big pots and all-ins only change which seated frame', () => {
   assert.equal(basePose(view()), 'sit');
-  assert.equal(basePose(view({ toAct: 0 })), 'point');
-  assert.equal(basePose(view({ pot: BIG_POT_BB * 20 })), 'idle');
-  assert.equal(basePose(view({ seats: [seat(0), seat(1, { allIn: true }), seat(2), null, null, null] })), 'idle');
-  assert.equal(basePose(view({ toAct: 0, pot: 9999 })), 'point', 'your turn beats the big-pot stand');
+  assert.equal(basePose(view({ toAct: 0 })), 'sit', 'your turn: he sits and watches you');
+  assert.equal(watching(view({ toAct: 0 })), true);
+  assert.equal(watching(view()), false);
+  assert.equal(basePose(view({ pot: BIG_POT_BB * 20 })), 'sit-sword');
+  assert.equal(basePose(view({ seats: [seat(0), seat(1, { allIn: true }), seat(2), null, null, null] })), 'sit-sword');
+  assert.equal(basePose(view({ toAct: 0, pot: 9999 })), 'sit', 'your turn beats the katana');
   assert.equal(basePose(view({ hand: false })), 'sit');
-  assert.equal(basePose(view({ me: null, toAct: 0 })), 'sit', 'spectators never get pointed at');
-  assert.equal(basePose(view({ toAct: 0, seats: [seat(0, { folded: true }), seat(1), seat(2), null, null, null] })), 'sit');
+  assert.equal(watching(view({ me: null, toAct: 0 })), false, 'spectators are never watched');
 });
 
-test('events: a fold shrugs, a big pot dragged exhales, a busted all-in shrugs, nothing else reacts', () => {
+test('events: a fold or a busted all-in sends him back to whittling, a big pot dragged gets a smoke', () => {
   const a = view();
-  assert.equal(eventPose(a, view({ seats: [seat(0), seat(1, { folded: true }), seat(2), null, null, null] })), 'shrug');
+  assert.equal(eventPose(a, view({ seats: [seat(0), seat(1, { folded: true }), seat(2), null, null, null] })), 'sit-carve');
   assert.equal(eventPose(a, view({ toAct: 2 })), null, 'a check or call is no event');
   assert.equal(eventPose(null, a), null, 'first paint never reacts');
   const won = (amount) => view({ hand: false, lastHand: { number: 7, winners: [{ seat: 2, amount }] } });
-  assert.equal(eventPose(a, won(BIG_POT_BB * 20)), 'exhale');
+  assert.equal(eventPose(a, won(BIG_POT_BB * 20)), 'sit-smoke');
   assert.equal(eventPose(a, won(60)), null, 'small pots get no reaction');
   const shove = view({ seats: [seat(0), seat(1, { allIn: true }), seat(2), null, null, null] });
-  assert.equal(eventPose(shove, won(60)), 'shrug', 'the all-in lost: bad beat');
+  assert.equal(eventPose(shove, won(60)), 'sit-carve', 'the all-in lost: bad beat');
   const shoveWon = view({ hand: false, lastHand: { number: 7, winners: [{ seat: 1, amount: 900 }] } });
-  assert.equal(eventPose(shove, shoveWon), 'exhale');
-  // a new hand's folds aren't compared against the old hand's
+  assert.equal(eventPose(shove, shoveWon), 'sit-smoke');
   assert.equal(eventPose(view({ number: 7 }), view({ number: 8, seats: [seat(0), seat(1, { folded: true }), seat(2), null, null, null] })), null);
 });
 
-test('fidget: one short savor (sometimes a fresh light first) per 30 s slot, same for every viewer', () => {
+test('fidget: one seated variation per 42 s slot, held 6-15 s, gaps ~20-40 s, rotating, same for every viewer', () => {
   for (const code of ['ABCD', 'XYZW', 'Q7Q7']) {
-    for (let slot = 100; slot < 140; slot++) {
+    let prevEnd = null, prevFrame = null;
+    for (let slot = 100; slot < 160; slot++) {
       const frames = [];
       for (let t = 0; t < FIDGET_SLOT; t += 250) frames.push(fidgetPose(code, slot * FIDGET_SLOT + t));
-      const on = frames.filter(Boolean);
-      assert.ok(on.length >= 8 && on.length <= 14, `${code}/${slot}: ${on.length} quarter-seconds`);
-      assert.ok(on.every((f) => f === 'light' || f === 'savor'));
-      assert.equal(on.at(-1), 'savor', 'always ends on a savor, then back to sitting');
-      const first = frames.findIndex(Boolean);
-      assert.ok(first >= 20 && first < 100, 'starts 5-25 s into its slot, so fidgets land roughly 20-40 s apart');
+      const on = frames.map((f, i) => [f, i]).filter(([f]) => f);
+      const held = on.length * 250;
+      assert.ok(held >= 6000 && held <= 15250, `${code}/${slot}: held ${held} ms`);
+      assert.equal(new Set(on.map(([f]) => f)).size, 1, 'one variation per fidget');
+      const f = on[0][0], start = slot * FIDGET_SLOT + on[0][1] * 250;
+      assert.ok(FIDGETS.includes(f));
+      assert.notEqual(f, prevFrame, 'never the same one twice running');
+      if (prevEnd != null) { const gap = start - prevEnd; assert.ok(gap >= 19000 && gap <= 43000, `gap ${gap}`); }
+      prevEnd = start + held; prevFrame = f;
       assert.equal(frames[0], null);
+      // tobacco opted out: sword and carving only
+      assert.ok(on.every(([, i]) => fidgetPose(code, slot * FIDGET_SLOT + i * 250, { noSmoke: true }) !== 'sit-smoke'));
     }
   }
   assert.equal(fidgetPose('ABCD', 123456789), fidgetPose('ABCD', 123456789));
 });
 
-test('priority: smoke > tapped > reaction > table state > fidget > sit', () => {
+test('priority: gift > reaction > your turn > table state > fidget > sit; every table pose is a seated frame', () => {
   assert.equal(pickPose({}), 'sit');
-  assert.equal(pickPose({ fidget: 'savor' }), 'savor');
-  assert.equal(pickPose({ base: 'point', fidget: 'savor' }), 'point');
-  assert.equal(pickPose({ event: 'shrug', base: 'point' }), 'shrug');
-  assert.equal(pickPose({ tapped: true, event: 'exhale' }), 'idle');
-  assert.equal(pickPose({ smoke: 'light', tapped: true }), 'light');
-  assert.equal(advicePose({ marginal: true }), 'shrug');
+  assert.equal(pickPose({ fidget: 'sit-sword' }), 'sit-sword');
+  assert.equal(pickPose({ watch: true, fidget: 'sit-carve' }), 'sit');
+  assert.equal(pickPose({ base: 'sit-sword', fidget: 'sit-carve' }), 'sit-sword');
+  assert.equal(pickPose({ event: 'sit-carve', watch: true }), 'sit-carve');
+  assert.equal(pickPose({ gift: 'sit-smoke', event: 'sit-carve' }), 'sit-smoke');
+  assert.equal(pickPose({ gift: 'sit-smoke', noSmoke: true }), 'sit-carve', 'no smoking for players who opted out');
+  assert.equal(pickPose({ event: 'sit-smoke', noSmoke: true }), 'sit-carve');
+  for (const gift of [null, 'sit-smoke']) for (const event of [null, 'sit-carve', 'sit-smoke']) for (const base of ['sit', 'sit-sword'])
+    for (const watch of [false, true]) for (const fidget of [null, ...FIDGETS]) for (const noSmoke of [false, true])
+      assert.ok(SEATED.includes(pickPose({ gift, event, base, watch, fidget, noSmoke })));
+  assert.equal(advicePose({ marginal: true }), 'shrug', 'standing frames are for the panel');
   assert.equal(advicePose({ marginal: false }), 'point');
+  assert.ok(!SEATED.some((k) => STANDING.includes(k)));
 });
 
 test('every pose frame exists, and is the size the code sizes it by', () => {
@@ -73,7 +85,12 @@ test('every pose frame exists, and is the size the code sizes it by', () => {
   }
 });
 
+test('seated frames share one canvas so swaps never jump', () => {
+  for (const k of SEATED) assert.deepEqual(FRAME_SIZE[k], FRAME_SIZE.sit, k);
+});
+
 test('crisp sizing snaps to whole art pixels and keeps every frame on one scale', () => {
+  assert.equal(REF_H, 248);
   assert.equal(crispScale(124, 248, 2), 1);
   assert.equal(crispScale(248, 248, 1), 1);
   assert.equal(crispScale(500, 248, 1), 2);
@@ -81,10 +98,10 @@ test('crisp sizing snaps to whole art pixels and keeps every frame on one scale'
   assert.equal(crispScale(130, 248, 3), 1.5, 'a 3x phone between steps takes the half step');
   assert.equal(crispScale(260, 248, 3), 3, 'close to a whole number: take it');
   assert.equal(crispScale(0, 248, 2), 1);
-  const s = crispScale(120, 248, 2);
-  const sit = crispBox('sit', s, 2), stand = crispBox('idle', s, 2);
-  assert.equal(sit.height, 124); assert.equal(stand.height, 125.5);
-  assert.equal(sit.width, 86);
+  const s = crispScale(120, REF_H, 2);
+  assert.deepEqual(crispBox('sit', s, 2), { width: 91, height: 131 });
+  assert.deepEqual(crispBox('sit-carve', s, 2), crispBox('sit', s, 2));
+  assert.equal(crispBox('idle', s, 2).height, 125);
 });
 
 test('give button: bummed mine smokes show the pocket count, Smoke Shop ones their name', async () => {
