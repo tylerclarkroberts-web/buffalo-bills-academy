@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import Home from './Home.jsx';
+import StartTablePage from './StartTable.jsx';
 import TablePage from './TablePage.jsx';
 import { Profile, Leaderboard } from './People.jsx';
 import Invest from './Invest.jsx';
@@ -74,6 +75,7 @@ export default function App() {
     const next = safeNext(query.get('next') || (path.startsWith('/profile') ? '/profile' : '/'));
     page = <Suspense fallback={<div className="screen" />}><AvatarMaker next={next} retake={path.startsWith('/profile')} /></Suspense>;
   } else if (t) page = <TablePage key={`${t[1].toUpperCase()}.${me?.id || 'spectator'}`} code={t[1].toUpperCase()} />;
+  else if (path === '/new' || path === '/new/') page = <StartTablePage key={me?.id || 'signed-out'} />; // v174: the lobby's Start a table form, on its own page
   else if (path.startsWith('/multi')) page = <Suspense fallback={<div className="screen" />}><Multi wanted={(query.get('t') || '').split(',').filter(Boolean)} /></Suspense>;
   else if (path.startsWith('/conquest')) page = <Suspense fallback={<div className="screen muted">Loading Risk bets…</div>}><Conquest /></Suspense>;
   else if (path === '/room' || room) page = <Suspense fallback={<div className="screen muted">Opening the bunkhouse…</div>}><Room key={`${room?.[1] || 'mine'}.${me?.id || 'visitor'}`} id={room?.[1]} /></Suspense>;

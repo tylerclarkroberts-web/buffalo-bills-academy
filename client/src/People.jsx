@@ -123,7 +123,7 @@ export function Profile({ id }) {
         )}
         {tab === 'games' && (
           <Paged items={pk.games} rowH={48} className="dt"
-            empty={<p className="muted">{self ? <>No games yet. <Link to="/?tab=new">Open a table →</Link></> : 'No public games to show.'}</p>}
+            empty={<p className="muted">{self ? <>No games yet. <Link to="/new">Open a table →</Link></> : 'No public games to show.'}</p>}
             header={<div className="dt-row dt-head g"><span>Table</span><span className="hide-s">Status</span><span className="r">Hands</span><span className="r hide-s">In</span><span className="r hide-s">Out</span><span className="r">Net</span></div>}
             render={(g) => (
               <button className="dt-row g click" onClick={() => navigate(`/t/${g.code}`)}>

@@ -131,3 +131,23 @@ body:has(.bj-arena):not(:has(.tp)) .turns-next {
     top: calc(96px + env(safe-area-inset-top, 0px));
   }
 }
+
+/* v174: lobby "Whose turn" panel. Fixed-height rows in a Paged list: never scrolls. */
+.wt { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.wt .paged { flex: 1 1 auto; min-height: 0; }
+.wt-empty { margin: 4px 0; }
+.wt-row { position: relative; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, .18); }
+.wt-row.you { border-color: rgba(242, 198, 90, .65); background: rgba(242, 198, 90, .08); }
+.wt-go { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.wt-face { flex: none; width: 34px; height: 34px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: rgba(255, 255, 255, .05); }
+.wt-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.2; }
+.wt-txt b { font-size: 14px; }
+.wt-row.you .wt-txt b { color: var(--amber); }
+.wt-meta { font-size: 11px; letter-spacing: .04em; opacity: .7; }
+.wt-act { flex: none; max-width: 46%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wt-nudge.off:disabled { opacity: .55; }
+.wt-note { position: absolute; right: 8px; bottom: -1px; font-size: 10px; color: var(--coral); background: inherit; }
+.wt-foot { margin-top: auto; }
+.lb-grid > .turn-card .panel-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.turns-tab { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.lb-grid.st-grid { grid-template-columns: minmax(0, 560px); justify-content: center; }
