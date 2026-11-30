@@ -8,11 +8,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
+import { POSE_FRAMES, FRAME_SIZE, ADVICE_SEQ, EVENT_MS, basePose, eventPose, fidgetPose, pickPose, advicePose, crispScale, crispBox } from './calhounPose.js';
 import './calhoun.css';
 
 const ART = (k) => `/calhoun/${k}.png`;
-export const CALHOUN_FRAMES = ['sit', 'idle', 'walk', 'point', 'shrug', 'light', 'exhale', 'savor'];
-const SMOKE_SEQ = [['light', 900], ['exhale', 1100], ['savor', 1000]];
+export const CALHOUN_FRAMES = POSE_FRAMES;
+const SMOKE_SEQ = ADVICE_SEQ;
 export const SMOKE_MS = SMOKE_SEQ.reduce((a, [, ms]) => a + ms, 0);
 
 function useSmokePose(active, noSmoke) {
@@ -27,24 +28,76 @@ function useSmokePose(active, noSmoke) {
   return pose;
 }
 
+/** A reaction ('shrug' | 'exhale') held for a beat whenever the table changes in a way he'd notice. */
+function useEventPose(view) {
+  const prev = useRef(null);
+  const [ev, setEv] = useState(null);
+  const timer = useRef(0);
+  useEffect(() => {
+    const k = eventPose(prev.current, view);
+    prev.current = view;
+    if (k) { clearTimeout(timer.current); setEv(k); timer.current = setTimeout(() => setEv(null), EVENT_MS[k] || 2200); }
+  }, [view]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return ev;
+}
+
+/** The seeded idle fidget (same moment at every seat); checked twice a second, re-renders only on a change. */
+function useFidget(code, on) {
+  const [f, setF] = useState(null);
+  useEffect(() => {
+    if (!on) { setF(null); return undefined; }
+    const tick = () => setF(fidgetPose(code || '', Date.now()));
+    tick(); const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [code, on]);
+  return f;
+}
+
+const dprNow = () => (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+/** Inline size for a frame so each art pixel is a whole number of device pixels (or as close as the box allows). */
+export function crispStyle(frame, wantCss, dpr = dprNow()) {
+  const s = crispScale(wantCss, FRAME_SIZE.sit[1], dpr);
+  return crispBox(frame, s, dpr);
+}
+const shortScreen = () => typeof window !== 'undefined' && window.innerHeight <= 760;
+function Sprite({ frame, want, className, alt = '' }) {
+  return <img className={className} src={ART(frame)} alt={alt} draggable="false" style={crispStyle(frame, want)} />;
+}
+
 /** Preload every frame once so the smoking sequence never flashes an empty box. */
 let preloaded = false;
 function preload() { if (preloaded || typeof Image === 'undefined') return; preloaded = true; for (const k of CALHOUN_FRAMES) { const i = new Image(); i.src = ART(k); } }
 
-/** Him, in his chair, on the felt-box. `onOpen` opens the panel (only when you're seated). */
-export function CalhounChair({ view, onOpen, crowd }) {
+/** Him, in his chair, on the felt-box. `onOpen` opens the panel (only when you're seated). `boxH` is the felt-box
+ * height in CSS px; his frames are sized from it in whole art pixels. Mood frames come from ./calhounPose.js. */
+export function CalhounChair({ code, view, onOpen, crowd, boxH = 0, boxW = 0, tall = true, tapped = false }) {
   const [lit, setLit] = useState(0);
   useEffect(() => { preload(); const on = (e) => setLit(e.detail?.at || Date.now()); window.addEventListener('bba-calhoun', on); return () => window.removeEventListener('bba-calhoun', on); }, []);
   const noSmoke = !!(view.noSmoke || view.smokeOff);
-  const pose = useSmokePose(lit, noSmoke);
+  const smoke = useSmokePose(lit, noSmoke);
+  const event = useEventPose(view);
+  const base = basePose(view);
+  const fidget = useFidget(code, !smoke && !tapped && !event && base === 'sit' && !noSmoke);
+  const pose = pickPose({ smoke, tapped, event, base, fidget });
   const seat = view.me?.seat;
   const mine = Number.isInteger(seat) ? view.seats[seat] : null;
   const live = !!(view.hand && mine?.inHand && !mine.folded && view.hand.street !== 'showdown');
   const myTurn = live && view.hand.toAct === seat;
+  // size: the old % box (21% tall / 27% wide / 17% crowded of the felt-box height), snapped to whole art pixels
+  const want = (boxH || 0) * (crowd ? 0.17 : tall ? 0.21 : 0.27);
+  const dpr = dprNow();
+  const s = want > 0 ? crispScale(want, FRAME_SIZE.sit[1], dpr) : 0;
+  const seatBox = s ? crispBox('sit', s, dpr) : null;
+  const img = s ? crispBox(pose, s, dpr) : null;
+  // keep his widest frame (the shrug) on the felt: nudge the chair in by half the extra width
+  const wide = s ? crispBox('shrug', s, dpr).width : 0;
+  const left = seatBox ? Math.max((boxW || 0) * (tall ? 0.015 : 0.03), (wide - seatBox.width) / 2 + 2) : undefined;
   return (
-    <button type="button" className={`ch-chair ${crowd ? 'crowd' : ''} ${myTurn ? 'nudge' : ''} ${pose ? 'smoking' : ''}`} data-test="calhoun"
+    <button type="button" className={`ch-chair ${crowd ? 'crowd' : ''} ${myTurn ? 'nudge' : ''} ${smoke ? 'smoking' : ''} ${seatBox ? 'crisp' : ''}`} data-test="calhoun" data-pose={pose}
+      style={seatBox ? { width: seatBox.width, height: seatBox.height, left } : undefined}
       onClick={onOpen} disabled={!onOpen} aria-label="Calhoun the Cowboy Cricket. Give him a cigarette for advice on your hand." title="Calhoun the Cowboy Cricket">
-      <img className="ch-sprite" src={ART(pose || 'sit')} alt="" draggable="false" />
+      <img className="ch-sprite" src={ART(pose)} alt="" draggable="false" style={img || undefined} />
       <span className="ch-plate"><b>Calhoun</b>{live ? <i>ask</i> : null}</span>
     </button>
   );
@@ -84,7 +137,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
       }
       const r = await api('POST', `/tables/${code}/calhoun`, {});
       onAsked?.();
-      const show = () => { setAdvice(r.advice); setPose(r.advice.marginal ? 'shrug' : 'point'); setStage('advice'); setOpen(null); };
+      const show = () => { setAdvice(r.advice); setPose(advicePose(r.advice)); setStage('advice'); setOpen(null); };
       timers.current.push(setTimeout(show, Math.max(0, animEnd - Date.now())));
     } catch (e) {
       timers.current.forEach(clearTimeout); timers.current = [];
@@ -98,7 +151,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
     if (stage === 'smoking') {
       return (
         <div className="ch-smoke" data-test="calhoun-smoking">
-          <img className="ch-big" src={ART(pose)} alt="Calhoun lighting up" />
+          <Sprite className="ch-big" frame={pose} want={shortScreen() ? 150 : 230} alt="Calhoun lighting up" />
           <p className="ch-say"><i>{noSmoke ? '*tucks it behind his antenna for later*' : pose === 'light' ? '*strikes a match on his boot*' : pose === 'exhale' ? '*a long, slow exhale*' : '*savors it, eyes closed*'}</i></p>
         </div>
       );
@@ -108,7 +161,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
       return (
         <div className="ch-advice" data-test="calhoun-advice">
           <div className="ch-top">
-            <img className="ch-mini" src={ART(pose)} alt="" />
+            <Sprite className="ch-mini" frame={pose} want={shortScreen() ? 58 : 74} />
             <p className="ch-say"><i>{a.voice.open}</i></p>
           </div>
           <div className="ch-pick">
@@ -142,7 +195,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
     }
     return (
       <div className="ch-offer" data-test="calhoun-offer">
-        <img className="ch-big" src={ART(live ? 'idle' : 'sit')} alt="Calhoun the Cowboy Cricket" />
+        <Sprite className="ch-big" frame={live ? 'idle' : 'sit'} want={shortScreen() ? 150 : 190} alt="Calhoun the Cowboy Cricket" />
         <div className="ch-offer-r">
           <h3 className="script">Calhoun</h3>
           <span className="kicker">The Cowboy Cricket</span>

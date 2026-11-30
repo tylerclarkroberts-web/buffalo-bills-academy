@@ -261,7 +261,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
         ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
-        : <TableFelt code={code} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
+        : <TableFelt code={code} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} calhounTapped={calhounOpen} />}
       {calhounOpen && seated && !family && <CalhounPanel code={code} view={view} onBought={load} onAsked={load} onClose={() => { setCalhounOpen(false); load(); }} />}
       <FightPills view={view} myId={myId} watch={watch} now={now} seen={resultSeen} onSeen={(id) => setResultSeen(new Set([...resultSeen, id]))} onWatch={() => setFightMode('watch')} onForfeit={() => post('fight/forfeit', { id: view.fight.id })} />
       {sayOpen && seated && <SayBox current={view.seats[mySeat]?.say?.text || ''} onClose={() => setSayOpen(false)} onSave={(text) => post('say', { text })} onPractice={() => { setSayOpen(false); setFightMode('practice'); }} />}
@@ -460,7 +460,7 @@ function seatDeg(pos, N) {
   return 270 + gap + (span * (k + 0.5)) / N;
 }
 
-export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, bugPose, onSweep, sweepLate }) {
+export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, calhounTapped, hold, rp, bugPose, onSweep, sweepLate }) {
   const { safe: family } = useModes();
   const handle = (n) => (family ? familyHandle(n) : n);
   const bubble = (t) => (family ? familyMask(t) : t);
@@ -593,7 +593,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
       {w > 0 && <>
         {theme === 'arcade' && <FeltConsoles size={Math.max(30, Math.round(bust * 0.95))} />}
         <div className="dealer-spot" style={{ height: `${tall ? (crowd ? 28 : 25) : 34}%` }}><Dealer /></div>
-        {onCalhoun !== undefined && !family && <CalhounChair view={view} crowd={crowd} onOpen={onCalhoun} />}
+        {onCalhoun !== undefined && !family && <CalhounChair code={code} view={view} crowd={crowd} onOpen={onCalhoun} boxH={h} boxW={w} tall={tall} tapped={!!calhounTapped} />}
         <div className="felt" style={{ left: `${geo.cx - geo.frx}%`, right: `${100 - geo.cx - geo.frx}%`, top: `${geo.cy - geo.fry}%`, bottom: `${100 - geo.cy - geo.fry}%` }}>
           <div className="felt-logo script" aria-hidden="true">{theme === 'anime' ? 'バッファロー・ビル' : theme === 'arcade' ? 'Free Play' : "Buffalo Bill's"}</div>
         </div>
