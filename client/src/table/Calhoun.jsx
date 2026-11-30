@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
-import { POSE_FRAMES, FRAME_SIZE, ADVICE_SEQ, EVENT_MS, basePose, eventPose, fidgetPose, pickPose, advicePose, crispScale, crispBox } from './calhounPose.js';
+import { POSE_FRAMES, FRAME_SIZE, ADVICE_SEQ, EVENT_MS, basePose, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox } from './calhounPose.js';
 import './calhoun.css';
 
 const ART = (k) => `/calhoun/${k}.png`;
@@ -204,9 +204,9 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
               : <p className="ch-say"><i>“A cigarette for a read. I'll show you the move, the odds, and why.”</i></p>}
           {live && (info.paid
             ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-ask">Ask again · free this street</button>
-            : cig ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-give">🚬 Give him your {cig.name}</button>
+            : cig ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-give">🚬 {giveLabel(cig)}</button>
               : <button className="btn primary wide" disabled={busy} onClick={() => ask(true)} data-test="calhoun-buy">🚬 Buy him a {info.cheapest.name} · ${info.cheapest.price}</button>)}
-          {live && !info.paid && <p className="ch-fine">{cig ? `One cigarette covers this street; re-asks are free till the next card.` : 'From the Smoke Shop, play money. One covers this street.'}</p>}
+          {live && !info.paid && <p className="ch-fine">{cig ? `${cig.from === 'mines' ? 'Bummed off the old-timers in the mine. ' : ''}One cigarette covers this street; re-asks are free till the next card.` : 'From the Smoke Shop, play money. One covers this street.'}</p>}
           {err && <p className="ch-err" role="alert">{err}</p>}
         </div>
       </div>

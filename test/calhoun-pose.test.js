@@ -86,3 +86,9 @@ test('crisp sizing snaps to whole art pixels and keeps every frame on one scale'
   assert.equal(sit.height, 124); assert.equal(stand.height, 125.5);
   assert.equal(sit.width, 86);
 });
+
+test('give button: bummed mine smokes show the pocket count, Smoke Shop ones their name', async () => {
+  const { giveLabel } = await import('../client/src/table/calhounPose.js');
+  assert.equal(giveLabel({ id: 'mine-bummed', name: 'Bummed Smoke', count: 3, from: 'mines' }), 'Give him a Bummed Smoke · 3 left');
+  assert.equal(giveLabel({ id: 'tob-rollie', name: 'Hand-Rolled Cigarette', count: 1, from: 'shop' }), 'Give him your Hand-Rolled Cigarette');
+});

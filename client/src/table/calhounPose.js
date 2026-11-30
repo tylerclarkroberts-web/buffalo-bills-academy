@@ -123,3 +123,6 @@ export function crispBox(frame, s, dpr = 1) {
   const [w, h] = FRAME_SIZE[frame] || FRAME_SIZE.sit;
   return { width: (w * s) / (dpr || 1), height: (h * s) / (dpr || 1) };
 }
+
+/** The offer panel's give button. Smokes bummed in the mine (server/calhoun.js BUMMED) show how many you have. */
+export const giveLabel = (cig) => (cig?.from === 'mines' ? `Give him a ${cig.name} · ${cig.count} left` : `Give him your ${cig?.name}`);

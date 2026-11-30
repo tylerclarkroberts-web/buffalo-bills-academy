@@ -4,6 +4,8 @@
 // for the street you're on. Asking again on the same street (somebody raised in front of you, you want a re-read)
 // is free while that one is still burning; a new street needs a new cigarette. No money moves here: buying a
 // cigarette is the ordinary General Store purchase (/api/shop/buy). The advice is computed from YOUR table view only.
+// He'll also take the smokes you bummed off the old-timers in the Acid Mines (server/npcMiners.js, a count in
+// npcs.json): those go first, since they cost you nothing but a knockdown, then the cheapest Smoke Shop one.
 import { GameError, viewFor } from './engine/game.js';
 import { holdemAdvice } from './engine/calhoun.js';
 import { ITEM } from './catalog/index.js';
@@ -11,17 +13,23 @@ import { ITEM } from './catalog/index.js';
 /** What he'll smoke, cheapest first. The pipes and cigars stay yours: a $20,000 cigar is not a tip. */
 export const CALHOUN_CIGS = ['tob-rollie', 'tob-filtered'];
 export const CALHOUN = { gapMs: 2500, perMin: 8 };
+/** The smokes pocketed from the old-timers down the mine (not a Smoke Shop item: a count in npcs.json). */
+export const BUMMED = 'mine-bummed';
+export const BUMMED_NAME = 'Bummed Smoke';
 
 export class Calhoun {
-  constructor({ shop, now }) {
-    this.shop = shop; this.now = now;
+  constructor({ shop, now, npcs = null }) {
+    this.shop = shop; this.now = now; this.npcs = npcs; // npcs: the mine's old-timers (wired in app.js), for bummed smokes
     this.shop.doc.calhoun ||= {}; // player id -> { code, hand, street }: the street they've paid for
     this.log = new Map();          // player id -> recent ask times (memory only)
   }
-  /** Cigarettes this player could hand him right now, cheapest first. */
+  bummed(pid) { return Math.max(0, this.npcs?.smokes(pid) || 0); }
+  /** Cigarettes this player could hand him right now: bummed mine smokes first, then the Smoke Shop's, cheapest first. */
   cigsOf(pid) {
     const own = this.shop.doc.inv[pid]?.own || {};
-    return CALHOUN_CIGS.filter((id) => own[id]).map((id) => ({ id, name: ITEM[id].name, price: ITEM[id].price }));
+    const n = this.bummed(pid);
+    return [...(n ? [{ id: BUMMED, name: BUMMED_NAME, price: 0, count: n, from: 'mines' }] : []),
+      ...CALHOUN_CIGS.filter((id) => own[id]).map((id) => ({ id, name: ITEM[id].name, price: ITEM[id].price, count: 1, from: 'shop' }))];
   }
   paidFor(pid, t) {
     const r = this.shop.doc.calhoun[pid];
@@ -53,7 +61,8 @@ export class Calhoun {
       const mine = this.cigsOf(p.id).map((c) => c.id);
       if (!mine.length) { const e = new GameError('Calhoun wants a cigarette first.', 402); e.code = 'needCig'; throw e; }
       spent = item && mine.includes(item) ? item : mine[0];
-      delete this.shop.doc.inv[p.id].own[spent]; // one-time use, like every Smoke Shop item
+      if (spent === BUMMED) { if (!this.npcs?.spendSmoke(p.id)) { const e = new GameError('Calhoun wants a cigarette first.', 402); e.code = 'needCig'; throw e; } }
+      else delete this.shop.doc.inv[p.id].own[spent]; // one-time use, like every Smoke Shop item
       this.shop.doc.calhoun[p.id] = { code: t.code, hand: t.hand.number, street: t.hand.street };
       this.shop.save();
     }

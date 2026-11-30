@@ -1,7 +1,8 @@
 // The old-timers in the Acid Mines (engine/npc-miners.js): talk, hit, knock down, and pocket their smokes.
 // Everything that counts is decided here: which miners are on a shift, the hit count, how long one stays down, whether
 // his pack has anything in it, and how many smokes you hold. Cigarettes are a keepsake count in npcs.json. No money,
-// no ledger lines, nothing from the Smoke Shop: a PvP raid can't take them and the store never sees them.
+// no ledger lines, nothing from the Smoke Shop: a PvP raid can't take them and the store never sees them. The one thing
+// you can do with them: hand one to Calhoun at a poker table for a read (server/calhoun.js, spendSmoke below).
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { MAX_SHIFT_MS } from './mines.js';
@@ -97,6 +98,14 @@ export class NpcMiners {
     row.smokes = Math.min(MAX_SMOKES, (row.smokes || 0) + drop.count);
     delete st.drop; this.save();
     return this.result(player, shift, npc.id, { took: drop.count });
+  }
+
+  /** Hand one bummed smoke over (to Calhoun, server/calhoun.js). False when the pocket's empty. */
+  spendSmoke(playerId) {
+    const row = this.doc.by[playerId];
+    if (!(row?.smokes > 0)) return false;
+    row.smokes -= 1; this.save();
+    return true;
   }
 
   forget(playerId) { if (this.doc.by[playerId]) { delete this.doc.by[playerId]; this.save(); } }
