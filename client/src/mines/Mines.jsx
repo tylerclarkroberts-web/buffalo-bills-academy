@@ -698,7 +698,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       return;
     }
     sceneRef.current?.setOthers(v.others || []); guideRef.current?.setOthers(v.others || []);
-    if (v.wilds) sceneRef.current?.setWilds(v.wilds);
+    if (Array.isArray(v.wilds)) sceneRef.current?.setWilds(v.wilds);
     if (v.mazode) mazodeActs.current?.sync(v.mazode); // the Heeshee chase: did you keep up?
     if (v.egg === false && eggRef.current === 'there') {
       eggRef.current = 'gone'; sceneRef.current?.removeEgg('sink'); setEggNear(false);

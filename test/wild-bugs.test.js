@@ -9,12 +9,13 @@ import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, BATTLE_XP, WIN_BONUS_XP } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
-import { Mines, WILDS_A_DAY, TURKEY_LOUSE_ID } from '../server/mines.js';
+import { Mines, WILDS_A_DAY, WILD_EMPTY, emptyWindow, wildWindow, TURKEY_LOUSE_ID, STICK_ID } from '../server/mines.js';
 import { wildAt, ROAM_STEP_MS } from '../server/engine/wild-roam.js';
 import { Pvp, PVP, WILD, jarChance, caughtLevel } from '../server/pvp.js';
 import { BY_ID, ROSTER } from '../server/engine/creatures.js';
 import { rarityOf, RARE_TIER } from '../server/engine/bug-types.js';
 import { distFrom } from '../server/engine/maze.js';
+import { mineDay } from '../server/engine/daily-maze.js';
 import { ITEM } from '../server/catalog/index.js';
 import { upsetXp, fadedXp, fightXp } from '../server/engine/bug-combat.js';
 
@@ -57,9 +58,15 @@ test('a Denver mine day has a shared roster even for a miner with no bug, and th
   const deeper = f.mines.start(bob, { ...V, shaft: '8' }).wilds;
   const who = (wilds) => wilds.map(({ id, species, level }) => ({ id, species, level })); // the same bugs, in tunnels of its own
   assert.deepEqual(who(deeper.slice(0, shift.wilds.length)), who(shift.wilds), 'Shaft 8 has every bug Shaft 7 has');
-  assert.equal(deeper.length, shift.wilds.length + 1, 'and one more of its own');
   const maze = f.pvp.maze(active), distance = distFrom(maze.grid, maze.start.x, maze.start.y);
-  assert.ok(shift.wilds.length >= WILDS_A_DAY[0] && shift.wilds.length <= WILDS_A_DAY[1], 'all of the day\'s bugs are out at once');
+  const ordinary = (wilds) => wilds.filter((w) => /^\d{4}-\d{2}-\d{2}(?::w\d)?:\d+$/.test(w.id));
+  const out = ordinary(shift.wilds);
+  if (out.length) {
+    assert.ok(out.length >= WILDS_A_DAY[0] && out.length <= WILDS_A_DAY[1], 'all of the window\'s ordinary bugs are out at once');
+    assert.equal(deeper.length, shift.wilds.length + 1, 'and one more of its own');
+  } else {
+    assert.ok(!deeper.some((w) => w.id.includes(':deep')), 'an empty window has no ordinary extras in Shaft 8 either');
+  }
   assert.equal(new Set(shift.wilds.map(w => w.x + ',' + w.y)).size, shift.wilds.length);
   for (const w of shift.wilds) {
     assert.ok(BY_ID[w.species] && (w.species === 'dryococelus' ? w.level === 30 : w.level >= 1 && w.level <= 10));
@@ -355,4 +362,72 @@ test('catching sight of a wild bug puts it in the miner\'s Bugdex; one that is n
   assert.deepEqual(f.pvp.sawWild(f.ann, { shiftId: 'yesterday', wildId: wild.id }), { seen: false });
   assert.deepEqual(f.pvp.sawWild(f.ann, { shiftId: s.shiftId, wildId: wild.id }), { seen: true });
   assert.deepEqual(f.barn.view('ann').dex, [wild.species]);
+});
+
+const ordinary = (wilds) => wilds.filter((w) => /^\d{4}-\d{2}-\d{2}(?::w\d)?:\d+$/.test(w.id));
+// Denver is UTC-7 in November: windows start at 07:00, 13:00, 19:00 and 01:00 UTC.
+const WINDOWS = { w0: '2026-11-16T08:00:00Z', w1: '2026-11-16T14:00:00Z', w2: '2026-11-16T20:00:00Z', w3: '2026-11-17T02:00:00Z' };
+
+test('one window in five has no ordinary wild bugs; otherwise three to five, and window 0 still uses the unsuffixed daily ids', t => {
+  assert.deepEqual(WILDS_A_DAY, [3, 5]);
+  assert.equal(WILD_EMPTY, 0.2);
+  // The rate is the seeded emptyWindow roll itself (no clock-in). A smaller set of real shifts checks the roster matches.
+  let empty = 0, n = 0;
+  for (let day = 0; day < 100; day++) {
+    for (const [k, at] of Object.entries(WINDOWS)) {
+      const t0 = Date.parse(at) + day * 86400e3;
+      const fDay = mineDay(t0), win = wildWindow(t0);
+      const quiet = emptyWindow(fDay, win);
+      assert.equal(emptyWindow(fDay, win), quiet, 'the empty roll is deterministic');
+      if (quiet) empty++;
+      n++;
+    }
+  }
+  const rate = empty / n;
+  assert.ok(rate > 0.14 && rate < 0.26, `empty rate ${empty}/${n} = ${rate}`);
+
+  const f = fixture(t), counts = [];
+  for (let day = 0; day < 16; day++) {
+    for (const [k, at] of Object.entries(WINDOWS)) {
+      f.clock.now = Date.parse(at) + day * 86400e3;
+      const probe = f.mines.start(f.miner(`rare-${day}-${k}`), V);
+      const win = f.mines.doc.active[`rare-${day}-${k}`].wildWindow;
+      const quiet = emptyWindow(probe.day, win);
+      const out = ordinary(probe.wilds);
+      if (quiet) assert.equal(out.length, 0, `${probe.day} ${k} should be empty`);
+      else {
+        assert.ok(out.length >= WILDS_A_DAY[0] && out.length <= WILDS_A_DAY[1], `${probe.day} ${k}: ${out.length}`);
+        if (k === 'w0') assert.ok(out.every((w) => /^\d{4}-\d{2}-\d{2}:\d+$/.test(w.id)), 'window 0 keeps the old daily ids');
+        else assert.ok(out.every((w) => w.id.includes(`:w${k[1]}:`)), `${k} keeps its own window tag`);
+        counts.push(out.length);
+      }
+    }
+  }
+  assert.ok([3, 4, 5].every((x) => counts.includes(x)), `saw ${[...new Set(counts)].sort().join(',')}`);
+});
+
+test('an empty window has no ordinary bugs in deeper shafts either, but specials still appear', t => {
+  const f = fixture(t);
+  // 2026-11-16 window 1 is empty. 2026-11-21 window 0 is empty on a stick-insect day.
+  f.clock.now = Date.parse('2026-11-16T14:00:00Z');
+  f.mines.owned = (id) => ({ 'mine-permit8': true, 'mine-permit12': true, 'mine-permit-earl': true });
+  const top = f.mines.start(f.ann, V), deep = f.mines.start(f.miner('bob'), { ...V, shaft: '8' });
+  assert.equal(emptyWindow(top.day, 1), true);
+  assert.equal(ordinary(top.wilds).length, 0);
+  assert.equal(ordinary(deep.wilds).length, 0);
+  assert.ok(!deep.wilds.some((w) => w.id.includes(':deep')), 'no Shaft 8 extra');
+  assert.equal(top.wild, undefined, 'older clients get no leftover wild field');
+  const tick = f.pvp.tick(f.ann, { ...V, shiftId: top.shiftId });
+  assert.deepEqual(tick.wilds, []);
+  assert.equal(tick.canFightWild, false);
+  assert.throws(() => f.pvp.meetWild(f.ann, { shiftId: top.shiftId }), /nothing wild|further off|wants a bug/);
+
+  f.clock.now = Date.parse('2026-11-21T08:00:00Z');
+  const stickShift = f.mines.start(f.miner('stick'), V);
+  const stickDeep = f.mines.start(f.miner('stick8'), { ...V, shaft: '8' });
+  assert.equal(emptyWindow(stickShift.day, 0), true);
+  assert.equal(ordinary(stickShift.wilds).length, 0);
+  assert.ok(stickShift.wilds.some((w) => w.species === STICK_ID), 'the stick insect still appears');
+  assert.ok(stickDeep.wilds.some((w) => w.species === STICK_ID && w.id === `legend:${STICK_ID}:${stickShift.day}`));
+  assert.ok(!stickDeep.wilds.some((w) => w.id.includes(':deep')));
 });

@@ -119,3 +119,13 @@ test('blocked storage and missing identity leave the in-memory chart usable', ()
   assert.equal(store.records.size, 0);
   assert.deepEqual(readExploration(null, 'shift-1', grid, [], store), blank());
 });
+
+test('an empty wild list charts and reloads without errors, and does not invent sightings', () => {
+  const store = storage();
+  const none = readExploration('alice', 'shift-1', grid, [], store, []);
+  assert.deepEqual(none, { tiles: new Set(), pools: new Set(), wilds: new Set() });
+  const missing = readExploration('alice', 'shift-1', grid, [], store);
+  assert.deepEqual(missing.wilds, new Set());
+  rememberExploration('alice', 'shift-1', none, store);
+  assert.deepEqual(readExploration('alice', 'shift-1', grid, [], store, []).wilds, new Set());
+});
