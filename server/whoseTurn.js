@@ -1,11 +1,11 @@
 // The lobby's "Whose turn" panel and its nudge: every Hold'em or SCUM table you're seated at where someone is up,
-// who it is and how long they've had it. When it's someone else, you can send your partner bug to their Slack DMs
+// grouped by the player who is up (a running total of the games each one is holding up) with the longest wait. When it's someone else, you can send your partner bug to their Slack DMs
 // to hurry them along. Guntrad's bot carries it, through the same Slack switch, lookup and opt-out as turn alerts.
 // Limits: one nudge per sender, per target, per table, per turn, and never twice within NUDGE_COOLDOWN_MS; plus
 // NUDGE_SENDER_MAX an hour per sender overall. Tables with any bot never nudge (same rule as every table alert).
 // Records live in their own small doc (turn-nudges.json) and are pruned after a day.
 import { GameError } from './engine/game.js';
-import { BY_ID, givenName } from './engine/creatures.js';
+import { BY_ID, givenName, levelFor } from './engine/creatures.js';
 import { isHeesheeHeld } from './barn.js';
 import { tableHasBots, isBotPlayerId, scumTurns } from './slack.js';
 
@@ -35,13 +35,21 @@ export function partnerOf(barn, playerId, now = Date.now()) {
   const name = givenName(pen.species, pen.name) || species;
   const cur = barn.mines?.doc?.active?.[playerId];
   const held = isHeesheeHeld(pen) || !!pen.taken || !!(cur && !cur.settlement && cur.heesheeStolen);
-  return { name, species, state: held ? 'held' : pen.faintedAt ? 'fainted' : 'ok' };
+  const look = { speciesId: pen.species, level: levelFor(pen.xp || 0, pen.cap), style: (typeof barn.looksOf === 'function' ? barn.looksOf(playerId, pen) : null) || null };
+  return { name, species, state: held ? 'held' : pen.faintedAt ? 'fainted' : 'ok', ...look };
 }
 
-/** What Guntrad's bot DMs the player who's up. Public facts only: who sent it, the table, the link. */
-export function pokeMessage({ from, bug, table, url, heldMs = null, game = 'holdem' }) {
-  const where = game === 'scum' ? `SCUM *${esc(table)}*` : `*${esc(table)}*`;
-  const plainWhere = game === 'scum' ? `SCUM ${table}` : table;
+const listOf = (names) => (names.length <= 2 ? names.join(' and ') : names.length === 3 ? `${names[0]}, ${names[1]} and ${names[2]}` : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`);
+
+/**
+ * What Guntrad's bot DMs the player who's up. Public facts only: who sent it, the tables, the links.
+ * `tables`: the ones this nudge is about ([{ name, url, game }]); `count`: how many games (shared with the sender)
+ * they're holding up in all; `heldMs`: the longest of those waits. The old single-table form ({ table, url, game }) still works.
+ */
+export function pokeMessage({ from, bug, table, url, game = 'holdem', tables, count, heldMs = null }) {
+  const list = (tables && tables.length ? tables : [{ name: table, url, game }]).filter((t) => t && t.url);
+  const label = (t, md) => `${t.game === 'scum' ? 'SCUM ' : ''}${md ? `*${esc(t.name)}*` : t.name}`;
+  const where = listOf(list.map((t) => label(t, true))), plainWhere = listOf(list.map((t) => label(t, false)));
   const who = bug && bug.species && bug.species !== bug.name ? `${bug.name} the ${bug.species}` : bug?.name;
   let head, plain, tail = '';
   if (bug?.state === 'ok') {
@@ -58,13 +66,15 @@ export function pokeMessage({ from, bug, table, url, heldMs = null, game = 'hold
     head = `${esc(from)} is nudging you: it's your turn at ${where}.`;
     plain = `${from} says it's your turn at ${plainWhere}.`;
   }
+  const n = Math.max(count || 0, list.length);
   const had = heldFor(heldMs);
-  const line = [had ? `You've had it for ${had}.` : '', tail].filter(Boolean).join(' ');
+  const line = [n > 1 ? `You're holding up ${n} games.` : '', had ? (n > 1 ? `The oldest has waited ${had}.` : `You've had it for ${had}.`) : '', tail].filter(Boolean).join(' ');
+  const buttons = list.slice(0, 3).map((t, i) => ({ type: 'button', text: { type: 'plain_text', text: list.length > 1 ? `Open ${t.name}`.slice(0, 70) : 'Open the table' }, url: t.url, action_id: `open_table_${i}`, ...(i === 0 ? { style: 'primary' } : {}) }));
   return {
-    text: `${plain} ${url}`,
+    text: `${plain}${n > 1 ? ` You're holding up ${n} games.` : ''} ${list[0].url}`,
     blocks: [
       { type: 'section', text: { type: 'mrkdwn', text: line ? `${head}\n${line}` : head } },
-      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open the table' }, url, style: 'primary', action_id: 'open_table' }] },
+      { type: 'actions', elements: buttons },
     ],
   };
 }
@@ -117,22 +127,58 @@ export class TurnNudges {
   }
   recKey(row, fromId) { return `${row.game}:${row.code}:${fromId}:${row.actorId}`; }
 
+  /** Pokes already sent this turn to whoever is up in `row`, by sender id. */
+  doorstep(row) {
+    const out = [];
+    for (const [k, r] of Object.entries(this.doc.pokes)) {
+      const [game, code, from, to] = k.split(':');
+      if (game === row.game && code === row.code && to === row.actorId && r.key === row.key) out.push({ from, bug: r.bug || null });
+    }
+    return out;
+  }
+
+  /**
+   * The panel, grouped by who is up: a running total of the games each player is holding up (at tables you share),
+   * the longest wait, the tables, and whether you can send your bug. You first, then most games, then longest wait.
+   */
   view(viewer) {
     const now = this.now();
     const bug = partnerOf(this.barn, viewer.id, now);
-    const turns = this.turns(viewer).map((row) => {
-      const p = this.player(row.actorId);
+    const people = new Map();
+    for (const row of this.turns(viewer)) {
       const you = row.actorId === viewer.id;
+      let p = people.get(row.actorId);
+      if (!p) {
+        const pl = this.player(row.actorId);
+        p = { id: row.actorId, name: pl?.name || row.actorName, you, avatar: pl && this.avatars ? this.avatars.info(pl) : null, count: 0, since: null, tables: [], doorstep: { mine: null, others: [] } };
+        people.set(row.actorId, p);
+      }
       const why = this.blocked(viewer, row);
       const rec = this.doc.pokes[this.recKey(row, viewer.id)];
-      return {
-        game: row.game, code: row.code, name: row.name, path: row.path, since: row.since, deadline: row.deadline,
-        actor: { id: row.actorId, name: p?.name || row.actorName, you, avatar: p && this.avatars ? this.avatars.info(p) : null },
+      p.count++;
+      if (row.since != null && (p.since == null || row.since < p.since)) p.since = row.since;
+      p.tables.push({ game: row.game, code: row.code, name: row.name, path: row.path, since: row.since, deadline: row.deadline,
         ...(row.others ? { others: row.others } : {}),
-        ...(you ? {} : { nudge: { ok: !why, why, ...(why === 'cooldown' ? { until: rec.at + NUDGE_COOLDOWN_MS } : {}) } }),
-      };
-    });
-    return { turns, bug, serverNow: now };
+        ...(you ? {} : { nudge: { ok: !why, why, ...(why === 'cooldown' ? { until: rec.at + NUDGE_COOLDOWN_MS } : {}) } }) });
+      for (const d of this.doorstep(row)) {
+        if (d.from === viewer.id) p.doorstep.mine = d.bug || 'Your nudge';
+        else if (!p.doorstep.others.some((o) => o.from === d.from)) p.doorstep.others.push({ from: d.from, name: this.player(d.from)?.name || 'Someone', bug: d.bug });
+      }
+    }
+    const list = [...people.values()].map((p) => {
+      p.doorstep.others = p.doorstep.others.slice(0, 3).map(({ name, bug: b }) => ({ name, bug: b }));
+      if (!p.you) {
+        const ok = p.tables.filter((t) => t.nudge?.ok).length;
+        const whys = p.tables.map((t) => t.nudge?.why).filter(Boolean);
+        const why = ok ? null : ['sent', 'cooldown', 'no-slack', 'off', 'bots'].find((w) => whys.includes(w)) || whys[0] || null;
+        p.nudge = { ok: ok > 0, why, tables: ok };
+      }
+      p.tables.sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
+      return p;
+    }).sort((a, b) => (b.you - a.you) || (b.count - a.count) || ((a.since ?? Infinity) - (b.since ?? Infinity)));
+    // the crown: whoever is holding up the most games (ties: the longest wait). You can wear it too.
+    const top = [...list].sort((a, b) => (b.count - a.count) || ((a.since ?? Infinity) - (b.since ?? Infinity)))[0] || null;
+    return { people: list, top: top && list.length > 1 ? top.id : null, bug, serverNow: now };
   }
 
   prune() {
@@ -141,36 +187,53 @@ export class TurnNudges {
   }
   save() { this.service.store.saveDoc('turn-nudges', this.doc); }
 
-  /** Send your bug. Resolves to the fresh view; throws a GameError with a short reason the button can show. */
+  /**
+   * Send your bug to the player who is up. With `code`, about that one table; without it, about every table where
+   * you may still nudge them (one DM). Resolves to the fresh view; throws a GameError with a short reason.
+   */
   async poke(viewer, { game, code, to } = {}) {
-    const row = this.turns(viewer).find((r) => r.game === game && r.code === String(code || '').toUpperCase());
-    if (!row) throw new GameError("You're not at that table.", 404);
-    if (to && row.actorId !== to) throw new GameError('Their turn is over.', 409);
-    const why = this.blocked(viewer, row);
-    const target = this.player(row.actorId);
-    const them = target?.name || row.actorName;
-    if (why === 'you') throw new GameError("It's your turn. Go play.", 400);
-    if (why === 'bots') throw new GameError('No Slack nudges at tables with bots.', 400);
-    if (why === 'off') throw new GameError('Slack is not switched on.', 503);
-    if (why === 'no-slack') throw new GameError(`${them} isn't on Slack.`, 409);
-    if (why === 'sent') throw new GameError(`Already nudged ${them} this turn.`, 429);
-    if (why === 'cooldown') throw new GameError(`You nudged ${them} less than an hour ago.`, 429);
+    const mine = this.turns(viewer);
+    let rows;
+    if (code) {
+      const row = mine.find((r) => r.game === game && r.code === String(code).toUpperCase());
+      if (!row) throw new GameError("You're not at that table.", 404);
+      if (to && row.actorId !== to) throw new GameError('Their turn is over.', 409);
+      rows = [row];
+    } else {
+      rows = mine.filter((r) => r.actorId === to);
+      if (!rows.length) throw new GameError("They're not holding anything up.", 409);
+    }
+    const target = this.player(rows[0].actorId);
+    const them = target?.name || rows[0].actorName;
+    const ready = rows.filter((r) => !this.blocked(viewer, r));
+    if (!ready.length) {
+      const whys = rows.map((r) => this.blocked(viewer, r));
+      const why = ['you', 'bots', 'off', 'no-slack', 'sent', 'cooldown'].find((w) => whys.includes(w));
+      if (why === 'you') throw new GameError("It's your turn. Go play.", 400);
+      if (why === 'bots') throw new GameError('No Slack nudges at tables with bots.', 400);
+      if (why === 'off') throw new GameError('Slack is not switched on.', 503);
+      if (why === 'no-slack') throw new GameError(`${them} isn't on Slack.`, 409);
+      if (why === 'sent') throw new GameError(`Already nudged ${them} this turn.`, 429);
+      throw new GameError(`You nudged ${them} less than an hour ago.`, 429);
+    }
     const now = this.now();
     this.prune();
-    const mine = Object.entries(this.doc.pokes).filter(([k, r]) => k.split(':')[2] === viewer.id && now - r.at < 3600e3).length;
-    if (mine >= NUDGE_SENDER_MAX) throw new GameError('That is plenty of nudging for one hour.', 429);
-    const k = this.recKey(row, viewer.id), prev = this.doc.pokes[k];
-    this.doc.pokes[k] = { key: row.key, at: now }; this.save(); // claimed before sending: a double tap never sends twice
+    const sentThisHour = new Set(Object.entries(this.doc.pokes).filter(([k, r]) => k.split(':')[2] === viewer.id && now - r.at < 3600e3).map(([k, r]) => `${k.split(':')[3]}@${r.at}`)).size; // one DM, however many tables it names
+    if (sentThisHour >= NUDGE_SENDER_MAX) throw new GameError('That is plenty of nudging for one hour.', 429);
     const bug = partnerOf(this.barn, viewer.id, now);
-    const msg = pokeMessage({ from: viewer.name, bug, table: row.name, game: row.game, url: `${this.publicUrl}${row.path}`, heldMs: row.since ? now - row.since : null });
+    const claimed = ready.map((row) => { const k = this.recKey(row, viewer.id); const prev = this.doc.pokes[k]; this.doc.pokes[k] = { key: row.key, at: now, ...(bug?.state === 'ok' ? { bug: bug.name } : {}) }; return [k, prev]; });
+    this.save(); // claimed before sending: a double tap never sends twice
+    const sinces = mine.filter((r) => r.actorId === rows[0].actorId).map((r) => r.since).filter((x) => x != null);
+    const msg = pokeMessage({ from: viewer.name, bug, tables: ready.map((r) => ({ name: r.name, game: r.game, url: `${this.publicUrl}${r.path}` })),
+      count: mine.filter((r) => r.actorId === rows[0].actorId).length, heldMs: sinces.length ? now - Math.min(...sinces) : null });
     let r;
     try { r = await this.slack.send(target, msg, 'poke', null); } catch { r = null; }
     if (!r?.ok) {
-      if (prev) this.doc.pokes[k] = prev; else delete this.doc.pokes[k];
+      for (const [k, prev] of claimed) { if (prev) this.doc.pokes[k] = prev; else delete this.doc.pokes[k]; }
       this.save();
       if (r?.error === 'no_slack_user') throw new GameError(`${them} isn't on Slack.`, 409);
       throw new GameError("Slack didn't answer. Try again in a minute.", 502);
     }
-    return { ...this.view(viewer), sent: { code: row.code, to: row.actorId } };
+    return { ...this.view(viewer), sent: { to: rows[0].actorId, tables: ready.map((x) => x.code) } };
   }
 }

@@ -242,7 +242,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   }));
   api.get('/my-tables', needPlayer, wrap((req) => service.tablesFor(req.player)));
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
-  api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to })));
+  api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
   api.get('/turns', needPlayer, wrap((req) => ({ turns: listTurns({ player: req.player, service, bj, now: service.now() }) })));
   api.get('/public-tables', needPlayer, wrap((req) => service.publicTables(req.player)));
   api.post('/tables', needPlayer, wrap((req) => {
