@@ -49,7 +49,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
   const CAM_NEAR = 0.15;
   const camera = new THREE.PerspectiveCamera(PAD ? 74 : 70, 1, CAM_NEAR, gfx0.far); camera.rotation.order = 'YXZ'; scene.add(camera);
-  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs });
+  const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD });
+  world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
   // first-person guns in their own scene so they never clip into walls
   const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
@@ -75,26 +76,76 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // pooled effects: one Points cloud for confetti/dust/petals/sparks, tracers, beams, blast flashes
   const PN = gfx0.particles;
-  const pGeo = new THREE.BufferGeometry(), pPos = new Float32Array(PN * 3), pCol = new Float32Array(PN * 3);
-  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-  const parts = Array.from({ length: PN }, () => ({ life: 0, vx: 0, vy: 0, vz: 0, drag: 0, g: 0 }));
+  // Each particle is one of three looks, all in the same cloud: paper (confetti that tumbles and comes to rest), a puff
+  // (dust, steam, smoke: soft, swelling as it thins) or a spark. aLook = life left 1..0, a seed (negative once it has
+  // landed), the look, and its size in metres.
+  const pGeo = new THREE.BufferGeometry(), pPos = new Float32Array(PN * 3), pCol = new Float32Array(PN * 3), pLook = new Float32Array(PN * 4);
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute('aLook', new THREE.BufferAttribute(pLook, 4));
+  const parts = Array.from({ length: PN }, () => ({ life: 0, span: 1, vx: 0, vy: 0, vz: 0, drag: 0, g: 0 }));
   for (let i = 0; i < PN; i++) pPos[i * 3 + 1] = -999;
-  const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: touch ? 0.16 : 0.13, vertexColors: true })); points.frustumCulled = false; scene.add(points);
+  const pMat = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uPx: { value: 400 }, uMax: { value: 120 }, uAmb: { value: new THREE.Color(1, 1, 1) } }]),
+    vertexColors: true, fog: true, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec4 aLook; uniform float uPx; uniform float uMax; varying vec3 vCol; varying vec4 vLook;
+      #include <fog_pars_vertex>
+      void main() {
+        vCol = color; vLook = aLook;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        float puff = step(0.5, aLook.z) * step(aLook.z, 1.5);
+        gl_PointSize = min(uMax, aLook.w * mix(1.0, 0.7 + 1.5 * (1.0 - aLook.x), puff) * uPx / max(0.1, -mvPosition.z));
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float uTime; uniform vec3 uAmb; varying vec3 vCol; varying vec4 vLook;
+      #include <fog_pars_fragment>
+      void main() {
+        vec2 p = gl_PointCoord - 0.5; vec3 c = vCol; float a = 1.0, seed = abs(vLook.y);
+        if (vLook.z < 0.5) { // paper: a little rectangle turning end over end, lying flat and still once it lands
+          float fly = step(0.0, vLook.y), ang = seed * 6.283 + fly * uTime * (2.0 + seed * 4.0);
+          float flip = mix(0.3, abs(cos(uTime * (4.0 + seed * 7.0) + seed * 40.0)), fly);
+          vec2 q = vec2(cos(ang) * p.x + sin(ang) * p.y, cos(ang) * p.y - sin(ang) * p.x);
+          if (abs(q.x) > 0.36 || abs(q.y) > 0.06 + 0.2 * flip) discard;
+          c *= 0.7 + 0.3 * flip; a = min(1.0, vLook.x * 6.0);
+        } else if (vLook.z < 1.5) { // puff
+          float d = length(p) * 2.0; if (d > 1.0) discard;
+          a = (1.0 - d * d) * 0.4 * smoothstep(0.0, 0.4, vLook.x); c *= uAmb; // dust and smoke take the hour's light
+        } else { // spark: a hot dot
+          float d = length(p) * 2.0; if (d > 1.0) discard;
+          a = (1.0 - d) * min(1.0, vLook.x * 3.0); c = mix(c, vec3(1.0), (1.0 - d) * 0.6);
+        }
+        gl_FragColor = vec4(c, a);
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  const points = new THREE.Points(pGeo, pMat); points.frustumCulled = false; points.renderOrder = 3; scene.add(points);
+  const pSize = new THREE.Vector2();
+  points.onBeforeRender = (r, sc, cam) => { // sizes are in metres: turn that into pixels for this camera and canvas
+    const h = r.getDrawingBufferSize(pSize).y; pMat.uniforms.uPx.value = h * 0.5 * cam.projectionMatrix.elements[5]; pMat.uniforms.uMax.value = h * 0.2;
+    pMat.uniforms.uTime.value = (performance.now() / 1000) % 600; pMat.uniforms.uAmb.value.setRGB(1 - 0.84 * nightK, 1 - 0.78 * nightK, 1 - 0.6 * nightK);
+  };
   let pNext = 0;
-  const emit = (x, y, z, n, colors, { speed = 4, up = 2, life = 1.2, g = 9, drag = 1.5 } = {}) => {
+  const LOOK = { paper: 0, puff: 1, spark: 2 };
+  // pale, greyish colours come out as puffs, bright ones as paper (or sparks, if nothing pulls them down); `look` overrides
+  const emit = (x, y, z, n, colors, { speed = 4, up = 2, life = 1.2, g = 9, drag = 1.5, look } = {}) => {
     for (let k = 0; k < n; k++) {
       const i = pNext; pNext = (pNext + 1) % PN; const p = parts[i], c = colors[k % colors.length];
       const a = R() * Math.PI * 2, e = (R() - 0.3) * Math.PI * 0.5, s = speed * (0.3 + R() * 0.7);
-      p.vx = Math.cos(a) * Math.cos(e) * s; p.vz = Math.sin(a) * Math.cos(e) * s; p.vy = Math.sin(e) * s + up * R(); p.life = life * (0.5 + R() * 0.5); p.g = g; p.drag = drag;
-      pPos.set([x, y, z], i * 3); pCol.set(c, i * 3);
+      p.vx = Math.cos(a) * Math.cos(e) * s; p.vz = Math.sin(a) * Math.cos(e) * s; p.vy = Math.sin(e) * s + up * R(); p.life = p.span = life * (0.5 + R() * 0.5); p.g = g; p.drag = drag;
+      const hi = Math.max(c[0], c[1], c[2]), kd = LOOK[look] ?? ((hi - Math.min(c[0], c[1], c[2])) / (hi || 1) < 0.48 ? 1 : g <= 0 ? 2 : 0);
+      pPos[i * 3] = x; pPos[i * 3 + 1] = y; pPos[i * 3 + 2] = z; pCol.set(c, i * 3);
+      pLook[i * 4] = 1; pLook[i * 4 + 1] = 0.05 + R() * 0.95; pLook[i * 4 + 2] = kd; pLook[i * 4 + 3] = (kd === 1 ? 0.5 : kd === 2 ? 0.16 : 0.21) * (touch ? 1.25 : 1) * (0.75 + R() * 0.5);
     }
   };
   const tracers = Array.from({ length: 24 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let trNext = 0;
   const beams = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1), new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.9, depthWrite: false, fog: false })); m.visible = false; m.life = 0; scene.add(m); return m; });
   let bmNext = 0;
-  const flashGeo = new THREE.IcosahedronGeometry(1, 1), ringGeo = new THREE.RingGeometry(0.8, 1, 24);
+  const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24);
   const blasts = [];
+  // one real light flashes with each blast; it is always in the scene (dark) so lighting it compiles nothing mid-fight
+  const blastLight = gfxTier === 'low' ? null : new THREE.PointLight(0xffc070, 0, 20, 1.5);
+  if (blastLight) scene.add(blastLight);
 
   const audio = (() => { try { return createAudio(); } catch { return null; } })();
   if (audio) { audio.setMuted(muted); audio.setMusicLevel(musicLevel); }
@@ -483,9 +534,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const cols = kind === 1 ? BLUE : kind === 3 ? PINK : kind === 4 ? DUST : kind === 2 ? [...MARIGOLD, ...SMOKE] : [...PICADO, ...MARIGOLD, [1, 1, 1]];
     emit(x, y + 0.2, z, touch ? 110 : 170, cols, { speed: kind === 4 ? 7 : 9, up: kind === 4 ? 2 : 5, life: 2, g: 5, drag: 1.2 });
     const color = kind === 1 ? 0x7fe8ff : kind === 3 ? 0xff6ad0 : kind === 4 ? 0xd8b080 : 0xffd27a;
-    const b = new THREE.Mesh(kind === 4 ? ringGeo : flashGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
-    b.position.set(x, kind === 4 ? terrain(x, z) + 0.15 : y, z); if (kind === 4) b.rotation.x = -Math.PI / 2;
-    scene.add(b); blasts.push({ m: b, life: 0.3, big: kind === 4 ? 16 : 14 });
+    const gy = terrain(Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z)));
+    const flash = (geo, opts, at, life, big, op) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, ...opts })); m.position.set(x, at, z); scene.add(m); blasts.push({ m, life, dur: life, big, op, ease: true }); return m; };
+    if (kind === 4) { flash(ringGeo, {}, gy + 0.15, 0.3, 16, 0.8).rotation.x = -Math.PI / 2; return; }
+    // a white-hot core that snaps out, the coloured fireball after it, sparks, smoke, and a ring racing along the ground
+    flash(coreGeo, { color: 0xfff6dc, blending: THREE.AdditiveBlending, fog: false }, y, 0.16, 18, 1).rotation.set(R() * 3, R() * 3, 0);
+    flash(flashGeo, {}, y, 0.3, 12, 0.6);
+    if (y - gy < 2.5) flash(ringGeo, {}, gy + 0.12, 0.42, 15, 0.7).rotation.x = -Math.PI / 2;
+    emit(x, y + 0.3, z, touch ? 10 : 24, [[1, 0.92, 0.55], [1, 0.72, 0.25]], { speed: 14, up: 5, life: 0.5, g: 14, drag: 2.5, look: 'spark' });
+    if (kind !== 1) emit(x, y + 0.5, z, touch ? 6 : 14, SMOKE, { speed: 2.4, up: 2.2, life: 2.2, g: -1.1, drag: 1.5 });
+    if (blastLight && dd < 45) { blastLight.color.setHex(color); blastLight.position.set(x, y + 0.8, z); blastLight.intensity = 70; }
   }
   function bash() { // F: the stock smack with whatever is in hand
     if (!L.tryMelee(P, t)) return;
@@ -1083,12 +1141,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const k = Math.max(0, 1 - p.drag * dt); p.vx *= k; p.vz *= k; p.vy = p.vy * k - p.g * dt;
       pPos[i * 3] += p.vx * dt; pPos[i * 3 + 1] += p.vy * dt; pPos[i * 3 + 2] += p.vz * dt;
       const x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, pPos[i * 3])), z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, pPos[i * 3 + 2]));
-      const gy = terrain(x, z); if (pPos[i * 3 + 1] < gy + 0.03) { pPos[i * 3 + 1] = gy + 0.03; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; }
+      const gy = terrain(x, z); if (pPos[i * 3 + 1] < gy + 0.03) { pPos[i * 3 + 1] = gy + 0.03; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; pLook[i * 4 + 1] = -Math.abs(pLook[i * 4 + 1]); }
+      pLook[i * 4] = p.life / p.span;
     }
-    pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
+    pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true; pGeo.attributes.aLook.needsUpdate = true;
     for (const tr of tracers) if (tr.visible) { tr.life -= dt; if (tr.life <= 0) tr.visible = false; }
     for (const b of beams) if (b.visible) { b.life -= dt; b.material.opacity = Math.max(0, b.life / 0.3); const s = 0.4 + b.life * 3; b.scale.x = s; b.scale.y = s; if (b.life <= 0) b.visible = false; }
-    for (let i = blasts.length - 1; i >= 0; i--) { const b = blasts[i]; b.life -= dt; b.m.scale.setScalar(1 + (0.3 - b.life) * b.big); b.m.material.opacity = Math.max(0, b.life / 0.3) * 0.8; if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); blasts.splice(i, 1); } }
+    for (let i = blasts.length - 1; i >= 0; i--) { // each flash swells and fades over its own short life (the fast ones ease out)
+      const b = blasts[i]; b.life -= dt; const dur = b.dur || 0.3, q = Math.max(0, b.life / dur);
+      b.m.scale.setScalar(1 + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
+      if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); blasts.splice(i, 1); }
+    }
+    if (blastLight && blastLight.intensity > 0) blastLight.intensity = Math.max(0, blastLight.intensity - dt * 300);
     world.water.material.emissive.setRGB(0.04, 0.2 + Math.sin(performance.now() / 400) * 0.04, 0.25);
     const bf = snap?.bf;
     const bfPh = !bf ? 'idle' : (bf[0] ? 'blow' : 'warn');
