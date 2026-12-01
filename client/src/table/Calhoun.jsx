@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
-import { POSE_FRAMES, FRAME_SIZE, REF_H, ADVICE_SEQ, EVENT_MS, GIFT_MS, basePose, watching, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox } from './calhounPose.js';
+import { POSE_FRAMES, FRAME_SIZE, REF_H, ADVICE_SEQ, EVENT_MS, GIFT_MS, basePose, watching, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox, watchPose, watchSays, watchLine, WATCH_TOTAL_MS } from './calhounPose.js';
 import './calhoun.css';
 
 const ART = (k) => `/calhoun/${k}.png`;
@@ -39,6 +39,33 @@ function useEventPose(view) {
   }, [view]);
   useEffect(() => () => clearTimeout(timer.current), []);
   return ev;
+}
+
+/**
+ * The Roly Polyex moment (see calhounPose.js watchPose): returns his frame and line for a while after `key` changes,
+ * { pose: null, say: null } the rest of the time. `key` is any truthy stamp, a new one restarts it.
+ */
+export function useWatchSequence(key, noSmoke) {
+  const [t, setT] = useState(null);
+  useEffect(() => {
+    if (!key) { setT(null); return undefined; }
+    const t0 = Date.now(); setT(0);
+    const id = setInterval(() => { const e = Date.now() - t0; if (e >= WATCH_TOTAL_MS) { clearInterval(id); setT(null); } else setT(e); }, 200);
+    return () => clearInterval(id);
+  }, [key]);
+  return t == null ? { pose: null, say: null } : { pose: watchPose(t, noSmoke), say: watchSays(t) ? watchLine(noSmoke) : null };
+}
+/** At the table: when the watch changes hands while you are watching, he does it for every seat. A change that
+ * was already there when you opened the table does not replay. */
+function useTableWatchKey(view) {
+  const seen = useRef(null);
+  const [key, setKey] = useState(0);
+  const at = view?.watch?.at || 0;
+  useEffect(() => {
+    if (seen.current === null) { seen.current = at; return; }
+    if (at && at !== seen.current) { seen.current = at; setKey(at); }
+  }, [at]);
+  return key;
 }
 
 /** The seeded idle fidget (same moment at every seat); checked twice a second, re-renders only on a change. */
@@ -76,10 +103,11 @@ export function CalhounChair({ code, view, onOpen, crowd, boxH = 0, boxW = 0, ta
   const noSmoke = !!(view.noSmoke || view.smokeOff);
   const gift = useGiftPose(lit);
   const event = useEventPose(view);
+  const wm = useWatchSequence(useTableWatchKey(view), noSmoke);
   const base = basePose(view);
   const watch = watching(view);
-  const fidget = useFidget(code, !gift && !event && !watch && base === 'sit', noSmoke);
-  const pose = pickPose({ gift, event, base, watch, fidget, noSmoke }); // always a seated frame at the table
+  const fidget = useFidget(code, !gift && !event && !watch && !wm.pose && base === 'sit', noSmoke);
+  const pose = wm.pose || pickPose({ gift, event, base, watch, fidget, noSmoke }); // always a seated frame at the table
   const seat = view.me?.seat;
   const mine = Number.isInteger(seat) ? view.seats[seat] : null;
   const live = !!(view.hand && mine?.inHand && !mine.folded && view.hand.street !== 'showdown');
@@ -98,6 +126,7 @@ export function CalhounChair({ code, view, onOpen, crowd, boxH = 0, boxW = 0, ta
       onClick={onOpen} disabled={!onOpen} aria-label="Calhoun the Cowboy Cricket. Give him a cigarette for advice on your hand." title="Calhoun the Cowboy Cricket">
       <img className="ch-sprite" src={ART(pose)} alt="" draggable="false" style={seatBox || undefined} />
       <span className="ch-plate"><b>Calhoun</b>{live ? <i>ask</i> : null}</span>
+      {wm.say && <span className="ch-bubble" role="status" data-test="calhoun-say">{wm.say}</span>}
     </button>
   );
 }

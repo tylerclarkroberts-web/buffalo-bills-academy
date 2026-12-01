@@ -39,6 +39,7 @@ export class Avatars {
     const wear = this.wearOf?.(p.id); // v34: store items worn on the avatar (cosmetic)
     const avatar = a?.kind === 'photo' ? { kind: 'photo', v: a.v } : { kind: 'gen', seed: a?.seed ?? p.id };
     if (wear) avatar.wear = wear;
+    if (this.watchOf?.(p.id)) avatar.watch = true; // the Roly Polyex (server/pokerBoard.js): whoever leads poker wears it everywhere
     if (SKIN_TONES.includes(p.skinTone)) avatar.skinTone = p.skinTone;
     return avatar;
   }

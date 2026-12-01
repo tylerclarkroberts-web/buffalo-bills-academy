@@ -11,18 +11,20 @@
 //   sit-sword   big pot (20+ big blinds) or anyone all-in: hand on the katana
 //   sit-carve   someone folds, or an all-in loses (bad beat): back to his whittling
 //   sit-smoke   someone drags a big pot, or somebody just handed him a cigarette
+//   sit-hat-tip somebody takes the Roly Polyex (poker leaderboard): he tips his hat and says it, then lights up
+//               ("I'll smoke to that"). Tobacco opt-outs get the tip and "I'll tip my hat to that", never the smoke.
 // Players who opted out of tobacco moments never see sit-smoke (sit-carve instead; it just drops out of the rotation).
 // Standing frames (idle, light, exhale, savor, point, shrug) only appear in his panel while you're talking to him:
 // advice is light -> exhale -> savor -> point (his pick) or shrug (close call).
 
-export const SEATED = ['sit', 'sit-smoke', 'sit-sword', 'sit-carve', 'sit-glove', 'sit-book', 'sit-revolver', 'sit-satchel'];
+export const SEATED = ['sit', 'sit-smoke', 'sit-sword', 'sit-carve', 'sit-glove', 'sit-book', 'sit-revolver', 'sit-satchel', 'sit-hat-tip'];
 export const STANDING = ['idle', 'walk', 'point', 'shrug', 'light', 'exhale', 'savor'];
 export const POSE_FRAMES = [...SEATED, ...STANDING];
 /** Native pixel size of each cut frame (client/public/calhoun/*.png, one art pixel per image pixel). The seated
  * frames share one canvas (same chair, same spot) so swapping between them never jumps. */
 export const FRAME_SIZE = {
   sit: [182, 262], 'sit-smoke': [182, 262], 'sit-sword': [182, 262], 'sit-carve': [182, 262],
-  'sit-glove': [182, 262], 'sit-book': [182, 262], 'sit-revolver': [182, 262], 'sit-satchel': [182, 262],
+  'sit-glove': [182, 262], 'sit-book': [182, 262], 'sit-revolver': [182, 262], 'sit-satchel': [182, 262], 'sit-hat-tip': [182, 262],
   idle: [193, 250], walk: [146, 253], point: [165, 253], shrug: [211, 250],
   light: [146, 253], exhale: [174, 253], savor: [158, 252],
 };
@@ -117,6 +119,25 @@ export function pickPose({ gift = null, event = null, base = 'sit', watch = fals
   if (base !== 'sit') return seat(base);
   return seat(fidget || 'sit');
 }
+
+/**
+ * The Roly Polyex moment: `elapsed` ms since the watch changed hands. He tips his hat and says his line for
+ * WATCH_TIP_MS, then (smokers only) sits back with a cigarette for WATCH_SMOKE_MS. Opt-outs never get the smoke.
+ */
+export const WATCH_TIP_MS = 3400;
+export const WATCH_SMOKE_MS = 5200;
+export const WATCH_SAY_MS = WATCH_TIP_MS + 2400;
+export const WATCH_LINE = "I'll smoke to that.";
+export const WATCH_LINE_NO_SMOKE = "I'll tip my hat to that.";
+export const watchLine = (noSmoke) => (noSmoke ? WATCH_LINE_NO_SMOKE : WATCH_LINE);
+export function watchPose(elapsed, noSmoke = false) {
+  if (!(elapsed >= 0)) return null;
+  if (elapsed < WATCH_TIP_MS) return 'sit-hat-tip';
+  if (!noSmoke && elapsed < WATCH_TIP_MS + WATCH_SMOKE_MS) return 'sit-smoke';
+  return null;
+}
+export const watchSays = (elapsed) => elapsed >= 0 && elapsed < WATCH_SAY_MS;
+export const WATCH_TOTAL_MS = WATCH_TIP_MS + WATCH_SMOKE_MS;
 
 /** Advice reveal: the frame after the smoke sequence (in the panel only). */
 export const advicePose = (advice) => (advice?.marginal ? 'shrug' : 'point');

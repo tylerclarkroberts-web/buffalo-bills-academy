@@ -203,6 +203,7 @@ export class PokerService {
     if (t.bots) { v.bots = { count: t.bots.count, friends: t.bots.friends }; for (const st of v.seats) if (st && t.seats[st.seat]?.bot) st.bot = true; }
     if (v.fightOffer) v.fightOffer.stake = G.fightStake(this.ctx().bankrollOf(player.id), t.settings.bigBlind);
     if (v.fight && this.avatars && !(v.fight.playerId in avatars) && this.store.players[v.fight.playerId]) avatars[v.fight.playerId] = this.avatars.info(this.store.players[v.fight.playerId]);
+    if (this.pokerBoard) v.watch = this.pokerBoard.tableView();
     attachSeatBugs(v.seats, this.barn);
     // Seated players with this table open and in front right now. Watchers come and go unannounced.
     v.here = [...(this.here.get(t.code)?.keys() || [])].filter((id) => t.seats.some((s) => s?.playerId === id));
@@ -303,6 +304,7 @@ export class PokerService {
       this.accounts.recordHand(p, { won: won > 0, amount: won, pot });
     }
     if (ids.size) this.store.savePlayers();
+    if (this.onHandsRecorded) { try { this.onHandsRecorded(after); } catch (e) { console.error('onHandsRecorded:', e.message); } }
   }
   requireBuyIn(code, player, what) {
     const t = this.getTable(code);
