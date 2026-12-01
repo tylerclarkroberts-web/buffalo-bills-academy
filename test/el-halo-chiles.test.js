@@ -1,4 +1,4 @@
-// La Michoacana chili-pepper power-ups: one per wave, first eater keeps it,
+// La Michoacana chili-pepper power-ups: one per wave (in its first two minutes), first eater keeps it,
 // seven 30-second powers (or a one-shot wash), original art and audio.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,23 +53,25 @@ test('each of the seven powers has its own name and a unique pepper color', () =
   assert.equal(isChilePower('martillo'), false);
 });
 
-test('spawn time is never in the first minute: 60% minute 2, 20% minute 3, 20% minute 4', () => {
-  assert.deepEqual(CHILE_WINDOWS.map((w) => [w.p, w.t0, w.t1]), [[0.6, 60, 120], [0.2, 120, 180], [0.2, 180, 240]]);
-  const bins = { 2: 0, 3: 0, 4: 0 };
-  let min = Infinity, max = 0;
-  const N = 4000;
+test('spawn time: 10% right as the wave opens, 50% somewhere in the first minute, 40% in minute 2', () => {
+  assert.deepEqual(CHILE_WINDOWS.map((w) => [w.p, w.t0, w.t1]), [[0.1, 0.5, 4], [0.5, 0.5, 60], [0.4, 60, 120]]);
+  const N = 6000; const picked = [0, 0, 0]; let early = 0, minute1 = 0, minute2 = 0;
   for (let i = 0; i < N; i++) {
+    picked[CHILE_WINDOWS.indexOf(pickChileWindow(seeded(1000 + i * 17)))]++;
     const t = pickChileAt(seeded(1000 + i * 17));
-    assert.ok(t >= 60 && t < 240, t);
-    min = Math.min(min, t); max = Math.max(max, t);
-    if (t < 120) bins[2]++; else if (t < 180) bins[3]++; else bins[4]++;
+    assert.ok(t >= 0.5 && t < 120, t);
+    if (t < 4) early++;
+    if (t < 60) minute1++; else minute2++;
   }
-  assert.ok(min >= 60);
-  assert.ok(max < 240);
-  const p2 = bins[2] / N, p3 = bins[3] / N, p4 = bins[4] / N;
-  assert.ok(p2 > 0.55 && p2 < 0.65, `minute 2 share ${p2}`);
-  assert.ok(p3 > 0.15 && p3 < 0.25, `minute 3 share ${p3}`);
-  assert.ok(p4 > 0.15 && p4 < 0.25, `minute 4 share ${p4}`);
+  const share = picked.map((n) => n / N);
+  assert.ok(Math.abs(share[0] - 0.1) < 0.02, `start of wave ${share[0]}`);
+  assert.ok(Math.abs(share[1] - 0.5) < 0.03, `first minute ${share[1]}`);
+  assert.ok(Math.abs(share[2] - 0.4) < 0.03, `minute 2 ${share[2]}`);
+  assert.ok(Math.abs(minute1 / N - 0.6) < 0.03 && Math.abs(minute2 / N - 0.4) < 0.03, `${minute1 / N} / ${minute2 / N}`);
+  // within the first 4 s: the 10% plus the bit of the first-minute window that lands there (about 3%)
+  assert.ok(early / N > 0.1 && early / N < 0.16, `first seconds ${early / N}`);
+  // the same seed always gives the same time (the match rolls it once on the server for everybody)
+  assert.equal(pickChileAt(seeded(42)), pickChileAt(seeded(42)));
 });
 
 test('powers are picked at random across all seven', () => {
@@ -87,7 +89,7 @@ test('the match schedules one pepper per wave and the first player to eat it tak
   m.emptyWave = false;
   m.scheduleChile();
   assert.ok(m.chileAt > m.t);
-  assert.ok(m.chileAt - m.t >= 60);
+  assert.ok(m.chileAt - m.t >= 0.5 && m.chileAt - m.t < 120);
   assert.equal(m.chile, null);
   // force the scheduled time so we don't wait minutes
   m.chileAt = m.t + 0.2;
@@ -331,4 +333,13 @@ test('mobile HUD keeps the chili timer out of the on-screen pad', () => {
   const room = src('client/src/mines/elhalo/ElHaloRoom.jsx');
   assert.match(room, /data-test="elhalo-pad"/);
   assert.match(room, /data-test="elhalo-chile-timer"/);
+});
+
+test('a wave cleared before its pepper time has no pepper: the truck clears the schedule', () => {
+  const m = setup(['t', 'j']);
+  const decoy = foe(m, 'luchador', 12, -20); decoy.spd = 0;
+  m.emptyWave = false; m.scheduleChile(); m.chileAt = m.t + 90;
+  m.queue = []; for (const e of m.enemies) e.dead = true; m.enemies = [];
+  run(m, 0.3);
+  assert.notEqual(m.phase, 'wave'); assert.equal(m.chileAt, null); assert.equal(m.chile, null);
 });

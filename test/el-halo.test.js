@@ -112,6 +112,11 @@ test('the horde: luchadors rush, mariachis shoot, farmers soak, priests bless; w
     assert.ok(L.waveScale(n + 1).gap <= L.waveScale(n).gap, `wave ${n + 1} comes faster`);
   }
   assert.ok(L.waveSize(5, 3) > L.waveSize(5, 1), 'more players, more enemies');
+  // each extra player adds 10% (rounded); the base curve and the 90 cap are unchanged
+  assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 1)), [9, 25, 57]);
+  assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 2)), [10, 28, 63]);
+  assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 4)), [12, 33, 74]);
+  assert.equal(L.waveSize(20, 8), 90);
   assert.equal(L.waveRoster(6, 2, seeded()).length, L.waveSize(6, 2));
   assert.ok(L.killPoints('luchador', 'melee') > L.killPoints('luchador', 'gun'));
   assert.equal(L.waveBonus(3), 150);
