@@ -38,6 +38,11 @@ export function jarCatchLine(caught, { farm = false, bumped = null } = {}) {
 export const isHeesheeHeld = (pen) => !!(pen && (pen.heesheeHeld || pen.heesheeHeldAt)); // taken by the Heeshee; still in the barn, just away
 /** Shown whenever a lost bug would start or join a fight. */
 export const HEESHEE_NO_BATTLE = "You can't battle a bug, your bug is lost.";
+/** Barn and clock-in: the other bugs will not go down until this one is back. */
+export function heesheeAfraidLine(name, { short = false } = {}) {
+  const head = `Your bugs won't go near the mines. ${name || 'Your bug'} is still missing down there.`;
+  return short ? head : `${head} Go down alone and finish the shift with acid to bring it home.`;
+}
 /** Stolen on the live shift, or held on the barn row. Either flag is enough. */
 export function bugLostToHeeshee(barn, playerId, mines = barn?.mines) {
   if (!playerId || !barn) return false;
@@ -621,8 +626,10 @@ export class Barn {
     const stable = this.stable(playerId);
     // `pen` is the partner, as every page that knows one bug expects; `lastBout` the newest fight of any of them.
     const evoNews = this.evoNewsOf(playerId);
+    const heesheeHold = this.heesheeHolds(playerId)[0] || null;
     return { pen: stable.bugs.find((bug) => bug.partner) || null, serverNow: this.now(), stable, lastBout: stable.bugs.map((bug) => bug.lastBout).filter(Boolean).sort((a, b) => b.at - a.at)[0] || null,
-      ...this.board(playerId), ...this.ring(playerId), unseenBout, live: this.fights.fightOf(playerId)?.id || null, dex: Object.keys(this.doc.dex[playerId] || {}), tradeWaiting: this.trades?.count(playerId) || 0, ...(evoNews ? { evoNews } : {}), ...(this.foreman?.noteOf?.(playerId) ? { foremanNote: this.foreman.noteOf(playerId) } : {}) };
+      ...this.board(playerId), ...this.ring(playerId), unseenBout, live: this.fights.fightOf(playerId)?.id || null, dex: Object.keys(this.doc.dex[playerId] || {}), tradeWaiting: this.trades?.count(playerId) || 0, ...(evoNews ? { evoNews } : {}), ...(this.foreman?.noteOf?.(playerId) ? { foremanNote: this.foreman.noteOf(playerId) } : {}),
+      ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}) };
   }
   /** The stalls: how many, what the next one costs, and every bug in them as its owner sees it, partner first. */
   stable(playerId) {
@@ -699,7 +706,7 @@ export class Barn {
       arena: level >= BOUT_LEVEL, arenaLevel: BOUT_LEVEL, careXp: fadedXp(CARE_XP, level), mood: moodWord(needs), record: pen.record || { w: 0, l: 0, d: 0 },
       title: pen.record?.w >= 5 ? 'Barn Menace' : null,
       fainted: !!pen.faintedAt, ...(pen.faintedAt ? { recoverMs: Math.max(0, pen.faintedAt + RECOVER_MS - now), healCost: FAST_HEAL_COST, faintedAt: pen.faintedAt, faintedBy: pen.faintedBy || null, faintedIn: pen.faintedIn || 'mines' } : {}),
-      ...(isHeesheeHeld(pen) ? { heesheeHeld: true, heesheeHeldAt: pen.heesheeHeldAt || null } : {}),
+      ...(isHeesheeHeld(pen) ? { heesheeHeld: true, heesheeHeldAt: pen.heesheeHeldAt || null } : (this.heesheeHolds(playerId).length ? { heesheeAfraid: true } : {})),
       ...this.hpOf(pen, level),
       mineRecord: pen.mineRecord || { w: 0, l: 0 },
       gym: { ...gymView(pen.gym, now), readyAt: gymReadyAt(pen.gymLastAt, pen.gymShort), readyIn: Math.max(0, gymReadyAt(pen.gymLastAt, pen.gymShort) - now),
