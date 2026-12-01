@@ -4,22 +4,25 @@
 //
 // At the table he is ALWAYS sitting. Only seated frames are used there:
 //   sit         default; also on your turn (he puts down whatever he was doing and watches you)
-//   sit-smoke / sit-sword / sit-carve   idle variety: one every ~20-40 s, held 6-15 s, rotating, seeded by the table
-//               code so everyone sees the same one at the same moment
+//   sit-smoke / sit-sword / sit-carve / sit-glove / sit-book / sit-revolver / sit-satchel   idle variety: one every
+//               ~20-40 s, held 6-15 s, rotating, seeded by the table code so everyone sees the same one at the same
+//               moment (glove: tuning his mechanical hand; book: The Psychoanalytic Method; revolver: loading it;
+//               satchel: stitching a leather bag)
 //   sit-sword   big pot (20+ big blinds) or anyone all-in: hand on the katana
 //   sit-carve   someone folds, or an all-in loses (bad beat): back to his whittling
 //   sit-smoke   someone drags a big pot, or somebody just handed him a cigarette
-// Players who opted out of tobacco moments never see sit-smoke (sit-carve instead).
+// Players who opted out of tobacco moments never see sit-smoke (sit-carve instead; it just drops out of the rotation).
 // Standing frames (idle, light, exhale, savor, point, shrug) only appear in his panel while you're talking to him:
 // advice is light -> exhale -> savor -> point (his pick) or shrug (close call).
 
-export const SEATED = ['sit', 'sit-smoke', 'sit-sword', 'sit-carve'];
+export const SEATED = ['sit', 'sit-smoke', 'sit-sword', 'sit-carve', 'sit-glove', 'sit-book', 'sit-revolver', 'sit-satchel'];
 export const STANDING = ['idle', 'walk', 'point', 'shrug', 'light', 'exhale', 'savor'];
 export const POSE_FRAMES = [...SEATED, ...STANDING];
 /** Native pixel size of each cut frame (client/public/calhoun/*.png, one art pixel per image pixel). The seated
  * frames share one canvas (same chair, same spot) so swapping between them never jumps. */
 export const FRAME_SIZE = {
   sit: [182, 262], 'sit-smoke': [182, 262], 'sit-sword': [182, 262], 'sit-carve': [182, 262],
+  'sit-glove': [182, 262], 'sit-book': [182, 262], 'sit-revolver': [182, 262], 'sit-satchel': [182, 262],
   idle: [193, 250], walk: [146, 253], point: [165, 253], shrug: [211, 250],
   light: [146, 253], exhale: [174, 253], savor: [158, 252],
 };
@@ -84,12 +87,13 @@ export function hash(str) { let x = 0x811c9dc5; for (let i = 0; i < str.length; 
 
 /**
  * The idle fidget. Time is cut into 42 s slots; each slot (seeded by table code) has one fidget starting 10-16 s in
- * and held 6-15 s, so the quiet gaps between them run about 20-40 s. The three seated variations rotate in turn
+ * and held 6-15 s, so the quiet gaps between them run about 20-40 s. The seated variations rotate in turn
  * (never the same one twice running). Every viewer with a sane clock sees the same thing.
- * `noSmoke` (tobacco moments off for this viewer) rotates sword and carving only. Returns the frame or null.
+ * `noSmoke` (tobacco moments off for this viewer) rotates everything but the smoke. Returns the frame or null.
  */
 export const FIDGET_SLOT = 42000;
-export const FIDGETS = ['sit-smoke', 'sit-sword', 'sit-carve'];
+export const FIDGETS = ['sit-smoke', 'sit-sword', 'sit-carve', 'sit-glove', 'sit-book', 'sit-revolver', 'sit-satchel'];
+const SMOKE_FREE = FIDGETS.filter((k) => k !== 'sit-smoke');
 export function fidgetWindow(code, slot) {
   const r = hash(`${code}:${slot}`);
   const start = 10000 + (r % 6001);
@@ -100,7 +104,7 @@ export function fidgetPose(code, now, { noSmoke = false } = {}) {
   const slot = Math.floor(now / FIDGET_SLOT), t = now - slot * FIDGET_SLOT;
   const { start, hold } = fidgetWindow(code, slot);
   if (t < start || t >= start + hold) return null;
-  const set = noSmoke ? FIDGETS.slice(1) : FIDGETS;
+  const set = noSmoke ? SMOKE_FREE : FIDGETS;
   return set[(slot + hash(String(code))) % set.length];
 }
 
