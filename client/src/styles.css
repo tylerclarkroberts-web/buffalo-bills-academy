@@ -808,6 +808,10 @@ input[type=range] { border: 0; padding: 0; background: none; accent-color: var(-
 .acct-menu button:hover, .acct-menu button:focus-visible { background: rgba(242, 198, 90, .12); }
 .acct-menu button .ico { color: var(--gold); }
 .acct-menu .am-out { color: var(--paper-2); border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; }
+.acct-menu button.am-case { gap: 10px; }
+.am-case-lab { flex: none; }
+.am-case-n { margin-left: auto; flex: none; font: 600 10px var(--mono); letter-spacing: .04em; color: var(--gold); white-space: nowrap; text-align: right; }
+
 .legal { padding: 4px var(--pad); background: rgba(0, 0, 0, .25); }
 .legal .toana { color: var(--teal); }
 @media (max-width: 899px) {
