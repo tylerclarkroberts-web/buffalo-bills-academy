@@ -227,7 +227,13 @@ export class Mines {
     return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate, lamp: g.lamp, rod: g.rod, nephew: this.nephew(player.id),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => ({ id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: g.shafts.includes(s) })),
-      ...(hold ? { heesheeHold: { name: hold.name, line: HEESHEE_GONE } } : {}) };
+      ...(hold ? { heesheeHold: { name: hold.name, line: HEESHEE_GONE } } : {}), ...this.evolveReadyOf(player.id) };
+  }
+  /** Clock-in's warning: the partner has the XP to evolve, so this shift may be the one (server/barn.js, evolveNotes). */
+  evolveReadyOf(playerId) {
+    const pen = this.barn?.doc?.pens?.[playerId];
+    const ready = pen && typeof this.barn?.evolveNotes === 'function' ? this.barn.evolveNotes(playerId, pen).evolveReady : null;
+    return ready?.partner ? { evolveReady: { name: pen.name, ...ready } } : {};
   }
   /** Null unless hired; otherwise whether he can still go down today (the faun's UTC day), what he brought back, and
    *  his record: days worked, total and best day, the raise he has earned, and a tally of what he did instead of mining. */
@@ -462,7 +468,7 @@ export class Mines {
 
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
-    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.purplePool ? { purplePool: s.purplePool } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
+    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
       ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, rod: !!s.rod, ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),

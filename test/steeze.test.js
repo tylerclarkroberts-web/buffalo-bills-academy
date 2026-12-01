@@ -482,7 +482,7 @@ test('STEEZE is never offered as Stage II parts, and a rebuild cannot take him',
   const donors = f.barn.donors('ann', f.barn.doc.pens.ann);
   assert.deepEqual(donors.map((d) => d.species), ['onymacris']);
   assert.equal(f.barn.view('ann').pen.donors.some((d) => d.species === STEEZE_ID), false);
-  assert.throws(() => f.barn.heal('ann', { donor: idOf(him) }), /wants parts/);
+  assert.throws(() => f.barn.heal('ann', { donor: idOf(him), confirmEvolve: true }), /wants parts/);
   assert.ok(f.barn.bugs('ann').some((bug) => isSteeze(bug.species) && bug.stage === 'creature'));
   assert.equal(f.barn.doc.pens.ann.evo, 1);
   // Only STEEZE in the other stalls: the rebuild takes cash, never him.
@@ -494,7 +494,7 @@ test('STEEZE is never offered as Stage II parts, and a rebuild cannot take him',
   f2.barn.collect('ann');
   assert.deepEqual(f2.barn.view('ann').pen.donors, []);
   const cash = f2.ann.bankroll;
-  const r = f2.barn.heal('ann');
+  const r = f2.barn.heal('ann', { confirmEvolve: true });
   assert.equal(r.evolved.stage, 2);
   assert.equal(r.evolved.donor, null);
   assert.ok(r.evolved.bill.took > 0);

@@ -5,6 +5,7 @@
 import React, { useEffect, useRef } from 'react';
 import { BY_ID, ROSTER, PAUSED_AT, STAGE_CAPS } from '../../../server/engine/creatures.js';
 import { movesFor, traitFor, combatStats } from '../../../server/engine/bug-combat.js';
+import EvoBadge from './evoBadge.js';
 import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, perkFor } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { varietyLabels } from '../../../server/engine/variety.js';
@@ -71,11 +72,12 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
       <header>
         <small>{b.order}{bug ? ` · ${b.name}` : ''}</small>
         <h3>{bug?.name || b.name}</h3>
+        <EvoBadge evo={bug ? (bug.evo || bug.style?.evo || 0) : evo} botched={bug?.botched || bug?.style?.botched || null} small />
         <b className="bc-hp num">{bug?.maxHp || combatStats(bug?.level ?? FROM[evo]).maxHp}<i>HP</i></b>
         <TypeChip type={type} />
       </header>
       <div className="bc-window"><Art bug={b} style={bug ? bug.style : evo === 1 ? { evo, variety: varietyFor(species, species) } : evo ? { evo } : null} level={level} /><i className="bc-foil" aria-hidden="true" /></div>
-      <p className="bc-strip"><i>{b.sci}{b.genus ? ' (genus)' : ''}</i>{b.size ? ` · ${b.size.replace(/\.$/, '')}` : ''}{bug ? ` · Lv ${level}${record ? ` · ${record}` : ''}` : evo ? ` · ${STAGES[evo]} · Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : ''}</p>
+      <p className="bc-strip"><i>{b.sci}{b.genus ? ' (genus)' : ''}</i>{b.size ? ` · ${b.size.replace(/\.$/, '')}` : ''}{bug ? ` · Lv ${level}${record ? ` · ${record}` : ''}` : evo ? ` · Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : ''}</p>
       <ul className="bc-moves">
         {moves.map((m) => (
           <li key={m.id} className={bug && level < m.level ? 'locked' : ''}>
