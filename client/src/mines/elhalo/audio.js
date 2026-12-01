@@ -24,6 +24,13 @@ export function createAudio() {
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g).connect(dest); o.start(t); o.stop(t + dur + 0.02);
   };
+  // a shot heard from across the canyon: quieter, and with the top end gone
+  const bus = (vol, far) => {
+    if (vol >= 0.99 && far <= 0) return sfx;
+    const g = ctx.createGain(); g.gain.value = vol;
+    if (far > 0) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6000 - 5200 * Math.min(1, far); g.connect(lp).connect(sfx); } else g.connect(sfx);
+    return g;
+  };
   const horn = (t, n, dur, v) => {
     const f = midi(n), out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 2;
     lp.frequency.setValueAtTime(600, t); lp.frequency.linearRampToValueAtTime(2600, t + 0.05); lp.frequency.linearRampToValueAtTime(1700, t + dur);
@@ -57,10 +64,7 @@ export function createAudio() {
     setMusicLevel(i) { level = ((i % MUSIC_LEVELS.length) + MUSIC_LEVELS.length) % MUSIC_LEVELS.length; applyMusic(); return level; },
     get musicLevel() { return level; },
     get musicPlaying() { return !!el && !el.paused; },
-    rifle() { const t = ctx.currentTime; nz(sfx, t, 0.09, { f: 1500, q: 0.7, v: 0.55 }); tone(sfx, t, 0.08, 160, { f2: 60, v: 0.5, type: 'square' }); },
-    pistol() { const t = ctx.currentTime; nz(sfx, t, 0.18, { f: 900, q: 0.6, v: 0.8 }); tone(sfx, t, 0.16, 120, { f2: 40, v: 0.7 }); nz(sfx, t + 0.02, 0.25, { type: 'highpass', f: 3000, v: 0.12 }); },
     empty() { tone(sfx, ctx.currentTime, 0.04, 1800, { type: 'square', v: 0.12 }); },
-    reload() { const t = ctx.currentTime; nz(sfx, t, 0.05, { f: 3000, q: 4, v: 0.3 }); nz(sfx, t + 0.55, 0.06, { f: 2200, q: 4, v: 0.35 }); nz(sfx, t + 0.9, 0.05, { f: 3500, q: 5, v: 0.35 }); },
     swap() { nz(sfx, ctx.currentTime, 0.08, { f: 2500, q: 3, v: 0.25 }); },
     throw() { nz(sfx, ctx.currentTime, 0.2, { f: 600, f2: 2000, q: 1, v: 0.25 }); },
     boom() { const t = ctx.currentTime; tone(sfx, t, 0.6, 90, { f2: 30, v: 1 }); nz(sfx, t, 0.7, { type: 'lowpass', f: 2500, f2: 200, v: 0.9 }); for (let k = 0; k < 6; k++) tone(sfx, t + 0.05 + k * 0.04, 0.12, 900 + k * 260, { type: 'triangle', v: 0.08 }); },
@@ -96,29 +100,69 @@ export function createAudio() {
     elote() { const t = ctx.currentTime; tone(sfx, t, 0.25, 1568, { type: 'triangle', v: 0.12 }); tone(sfx, t + 0.12, 0.35, 2093, { type: 'triangle', v: 0.1 }); },
     bless() { const t = ctx.currentTime; [76, 81, 85].forEach((n, k) => tone(sfx, t + k * 0.06, 0.5, midi(n), { type: 'sine', v: 0.08, a: 0.05 })); },
     hitmark() { tone(sfx, ctx.currentTime, 0.04, 2600, { type: 'triangle', v: 0.06 }); },
-    // the new guns
-    gun(id) {
-      const t = ctx.currentTime;
+    // ---- the guns. vol: 0..1 (how near), far: 0..1 (how muffled by the distance), low: 0..1 as the magazine runs dry.
+    // Each is a crack, a body and a thump, pitched a little differently every round; your own loud ones leave a tail
+    // and come back off the canyon wall.
+    gun(id, vol = 1, far = 0, low = 0) {
+      const t = ctx.currentTime, d = bus(vol, far), j = 0.95 + Math.random() * 0.1, mine = vol >= 0.99 && far <= 0;
+      const slap = (dur, f, v) => { if (!mine) return; nz(d, t + 0.19, dur, { type: 'lowpass', f, f2: f * 0.5, v }); nz(d, t + 0.41, dur, { type: 'lowpass', f: f * 0.7, f2: f * 0.4, v: v * 0.45 }); };
+      if (low > 0 && mine) tone(d, t, 0.03, 2100 + low * 900, { type: 'square', v: 0.045 });
       switch (id) {
-        case 'rifle': return api.rifle();
-        case 'pistol': case 'torreta': return id === 'pistol' ? api.pistol() : (nz(sfx, t, 0.07, { f: 1100, q: 0.6, v: 0.6 }), tone(sfx, t, 0.07, 110, { f2: 45, v: 0.6, type: 'square' }));
-        case 'rafaga': nz(sfx, t, 0.07, { f: 1700, q: 0.9, v: 0.5 }); return tone(sfx, t, 0.06, 240, { f2: 90, v: 0.35, type: 'square' });
-        case 'escopeta': case 'escopetita': nz(sfx, t, 0.35, { type: 'lowpass', f: 2200, f2: 300, v: 1 }); tone(sfx, t, 0.25, 90, { f2: 35, v: 0.9 }); if (id === 'escopeta') nz(sfx, t + 0.42, 0.06, { f: 2400, q: 4, v: 0.3 }); return;
-        case 'francotirador': nz(sfx, t, 0.4, { f: 700, q: 0.5, v: 1 }); tone(sfx, t, 0.3, 140, { f2: 35, v: 0.9 }); return nz(sfx, t + 0.05, 0.8, { type: 'highpass', f: 2500, v: 0.18 });
-        case 'chispas': return tone(sfx, t, 0.16, 900, { f2: 260, type: 'sawtooth', v: 0.14 });
-        case 'agujas': tone(sfx, t, 0.06, 2600, { f2: 1700, type: 'triangle', v: 0.1 }); return tone(sfx, t, 0.05, 3400, { type: 'sine', v: 0.06 });
-        case 'cohetes': nz(sfx, t, 0.5, { f: 400, f2: 1400, q: 0.7, v: 0.7 }); return tone(sfx, t, 0.2, 70, { v: 0.6 });
-        case 'laser': tone(sfx, t, 0.5, 220, { f2: 1800, type: 'sawtooth', v: 0.2 }); return nz(sfx, t, 0.5, { f: 3000, q: 2, v: 0.3 });
+        case 'pistol': nz(d, t, 0.03, { type: 'highpass', f: 3600, v: 0.45 }); nz(d, t, 0.17, { f: 950 * j, q: 0.6, v: 0.8 }); tone(d, t, 0.18, 128 * j, { f2: 38, v: 0.75 }); nz(d, t + 0.02, 0.28, { type: 'lowpass', f: 1500, f2: 300, v: 0.16 }); return slap(0.22, 700, 0.1);
+        case 'torreta': nz(d, t, 0.025, { type: 'highpass', f: 3000, v: 0.3 }); nz(d, t, 0.08, { f: 1050 * j, q: 0.6, v: 0.6 }); return tone(d, t, 0.09, 105 * j, { f2: 42, v: 0.65, type: 'square' });
+        case 'rafaga': nz(d, t, 0.02, { type: 'highpass', f: 4200, v: 0.3 }); nz(d, t, 0.07, { f: 1700 * j, q: 0.9, v: 0.5 }); return tone(d, t, 0.07, 235 * j, { f2: 85, v: 0.38, type: 'square' });
+        case 'escopeta': case 'escopetita': {
+          const big = id === 'escopeta';
+          nz(d, t, 0.04, { type: 'highpass', f: 2600, v: 0.55 }); nz(d, t, big ? 0.38 : 0.28, { type: 'lowpass', f: big ? 2300 : 3000, f2: big ? 260 : 420, v: 1 });
+          tone(d, t, big ? 0.3 : 0.22, (big ? 86 : 108) * j, { f2: big ? 30 : 40, v: big ? 1 : 0.85 }); tone(d, t, 0.1, 190 * j, { f2: 70, type: 'square', v: 0.25 });
+          return slap(0.3, 600, big ? 0.2 : 0.14);
+        }
+        case 'francotirador': nz(d, t, 0.05, { type: 'highpass', f: 3000, v: 0.6 }); nz(d, t, 0.42, { f: 700 * j, q: 0.5, v: 1 }); tone(d, t, 0.34, 145 * j, { f2: 32, v: 1 }); nz(d, t + 0.05, 0.8, { type: 'highpass', f: 2500, v: 0.13 }); return slap(0.45, 520, 0.24);
+        case 'chispas': tone(d, t, 0.16, 900 * j, { f2: 250, type: 'sawtooth', v: 0.15 }); tone(d, t, 0.05, 1900 * j, { f2: 700, type: 'square', v: 0.05 }); return nz(d, t, 0.04, { f: 4200, q: 3, v: 0.14 });
+        case 'agujas': tone(d, t, 0.06, 2600 * j, { f2: 1700, type: 'triangle', v: 0.1 }); tone(d, t, 0.05, 3400, { type: 'sine', v: 0.06 }); return nz(d, t, 0.02, { f: 5200, q: 4, v: 0.08 });
+        case 'cohetes': nz(d, t, 0.08, { type: 'lowpass', f: 600, v: 0.8 }); nz(d, t, 0.6, { f: 380, f2: 1500, q: 0.7, v: 0.72 }); tone(d, t, 0.26, 74, { f2: 38, v: 0.7 }); return slap(0.3, 420, 0.14);
+        case 'laser': tone(d, t, 0.5, 220, { f2: 1800, type: 'sawtooth', v: 0.2 }); nz(d, t, 0.5, { f: 3000, q: 2, v: 0.3 }); tone(d, t, 0.4, 62, { f2: 30, v: 0.6 }); return slap(0.4, 900, 0.12);
         case 'machete': case 'martillo': return api.whoosh();
-        default: return api.rifle();
+        default: // the rifle
+          nz(d, t, 0.02, { type: 'highpass', f: 4500, v: 0.22 }); nz(d, t, 0.08, { f: 1550 * j, q: 0.7, v: 0.55 }); tone(d, t, 0.09, 165 * j, { f2: 58, v: 0.5, type: 'square' });
+          return nz(d, t + 0.03, 0.16, { type: 'lowpass', f: 900, f2: 300, v: 0.07 });
       }
     },
+    // the gun's own noises: magazines, shells, the pump, the bolt, a cell, the rocket tube
+    mech(what) {
+      const t = ctx.currentTime;
+      switch (what) {
+        case 'grab': return nz(sfx, t, 0.04, { f: 1700, q: 2, v: 0.1 });
+        case 'magout': nz(sfx, t, 0.05, { f: 2600, q: 4, v: 0.3 }); return tone(sfx, t, 0.06, 300, { f2: 170, v: 0.12 });
+        case 'magin': nz(sfx, t, 0.06, { f: 2000, q: 4, v: 0.36 }); return tone(sfx, t, 0.06, 210, { f2: 330, v: 0.15 });
+        case 'rack': nz(sfx, t, 0.04, { f: 3400, q: 5, v: 0.3 }); return nz(sfx, t + 0.07, 0.05, { f: 2800, q: 5, v: 0.36 });
+        case 'shell': nz(sfx, t, 0.05, { f: 1500, q: 3, v: 0.28 }); return tone(sfx, t, 0.04, 420, { type: 'triangle', v: 0.1 });
+        case 'pump': nz(sfx, t, 0.06, { f: 2200, q: 4, v: 0.32 }); return nz(sfx, t + 0.14, 0.07, { f: 2600, q: 4, v: 0.38 });
+        case 'bolt': nz(sfx, t, 0.05, { f: 3000, q: 5, v: 0.28 }); nz(sfx, t + 0.17, 0.05, { f: 2400, q: 5, v: 0.3 }); return nz(sfx, t + 0.3, 0.04, { f: 3300, q: 5, v: 0.26 });
+        case 'cell': nz(sfx, t, 0.04, { f: 2600, q: 4, v: 0.22 }); return tone(sfx, t, 0.14, 500, { f2: 1400, type: 'square', v: 0.06 });
+        case 'vent': return nz(sfx, t, 0.5, { type: 'highpass', f: 3200, f2: 1500, v: 0.13 });
+        case 'hum': return tone(sfx, t, 0.26, 220, { f2: 660, type: 'sawtooth', v: 0.05, a: 0.05 });
+        case 'clunk': tone(sfx, t, 0.12, 140, { f2: 70, v: 0.4 }); return nz(sfx, t, 0.08, { type: 'lowpass', f: 800, v: 0.4 });
+        case 'tubein': nz(sfx, t, 0.2, { f: 500, f2: 1400, q: 2, v: 0.25 }); tone(sfx, t + 0.18, 0.12, 130, { f2: 70, v: 0.4 }); return nz(sfx, t + 0.18, 0.07, { type: 'lowpass', f: 800, v: 0.35 });
+        default: return undefined;
+      }
+    },
+    // brass on the ground a moment later (a shotgun shell is a duller knock)
+    casing(kind, after = 0.35) {
+      const t = ctx.currentTime + after;
+      if (kind === 'shell') { tone(sfx, t, 0.05, 680, { f2: 520, type: 'triangle', v: 0.07 }); return nz(sfx, t, 0.04, { f: 1200, q: 2, v: 0.08 }); }
+      const f = 4600 + Math.random() * 1400; [0, 0.07, 0.12].forEach((dt, k) => tone(sfx, t + dt, 0.05, f * (1 + k * 0.04), { v: 0.035 / (k + 1) }));
+    },
+    kill() { const t = ctx.currentTime; tone(sfx, t, 0.06, 620, { type: 'triangle', v: 0.13 }); tone(sfx, t + 0.055, 0.12, 930, { type: 'triangle', v: 0.12 }); },
     charge() { tone(sfx, ctx.currentTime, 0.8, 200, { f2: 1600, type: 'square', v: 0.05, a: 0.05 }); },
     lunge() { nz(sfx, ctx.currentTime, 0.25, { f: 400, f2: 2600, q: 1.5, v: 0.4 }); },
     slash() { const t = ctx.currentTime; tone(sfx, t, 0.2, 1400, { f2: 300, type: 'sawtooth', v: 0.15 }); nz(sfx, t, 0.15, { f: 2600, q: 2, v: 0.4 }); },
     slam() { const t = ctx.currentTime; tone(sfx, t, 0.7, 70, { f2: 25, v: 1 }); nz(sfx, t, 0.6, { type: 'lowpass', f: 900, f2: 100, v: 1 }); tone(sfx, t, 0.5, 500, { f2: 120, type: 'triangle', v: 0.2 }); },
     stick() { const t = ctx.currentTime; tone(sfx, t, 0.08, 500, { type: 'square', v: 0.1 }); tone(sfx, t + 0.09, 0.08, 500, { type: 'square', v: 0.1 }); },
-    bounce() { tone(sfx, ctx.currentTime, 0.05, 300, { f2: 200, type: 'triangle', v: 0.15 }); },
+    bounce(v = 0.6) { // the piñata off the ground: paper, and the candy inside
+      const t = ctx.currentTime; tone(sfx, t, 0.06, 260, { f2: 170, type: 'triangle', v: 0.16 * v + 0.04 }); nz(sfx, t, 0.05, { f: 700, q: 1, v: 0.2 * v + 0.05 });
+      for (let k = 0; k < 3; k++) nz(sfx, t + 0.02 + k * 0.03, 0.02, { f: 4800 + Math.random() * 1500, q: 6, v: 0.07 * v });
+    },
     combine() { const t = ctx.currentTime; for (let k = 0; k < 5; k++) tone(sfx, t + k * 0.03, 0.1, 3000 - k * 300, { type: 'triangle', v: 0.1 }); api.boom(); },
     headshot() { const t = ctx.currentTime; tone(sfx, t, 0.07, 2900, { type: 'square', v: 0.09 }); tone(sfx, t + 0.05, 0.16, 4200, { type: 'sine', v: 0.14 }); },
     // the night things

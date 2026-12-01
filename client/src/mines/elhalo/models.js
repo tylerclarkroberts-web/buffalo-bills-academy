@@ -279,8 +279,8 @@ export function makeViewModels() {
       cyl(0.028, 0.028, 0.3, 6, 0, 0.01, -0.5, dark), B(0.07, 0.18, 0.09, 0, -0.13, 0.02, dark), B(0.08, 0.12, 0.2, 0, -0.03, 0.4, [0.9, 0.88, 0.8]), B(0.02, 0.02, 0.5, 0.055, 0.02, -0.05, red),
       ...hand(0.02, -0.1, 0.16), ...hand(-0.03, -0.07, -0.28)],
     escopeta: [ // ESCOPETA: pump gun, wood furniture, a fat barrel
-      B(0.1, 0.12, 0.5, 0, 0, 0, dark), cyl(0.05, 0.05, 0.5, 8, 0, 0.02, -0.45, dark), cyl(0.045, 0.045, 0.25, 6, 0, -0.07, -0.35, wood),
-      B(0.09, 0.14, 0.28, 0, -0.05, 0.36, wood), B(0.07, 0.15, 0.08, 0, -0.12, 0.08, wood), ...hand(0.02, -0.11, 0.14), ...hand(-0.02, -0.09, -0.35)],
+      B(0.1, 0.12, 0.5, 0, 0, 0, dark), cyl(0.05, 0.05, 0.5, 8, 0, 0.02, -0.45, dark), cyl(0.02, 0.02, 0.42, 5, 0, -0.07, -0.4, dark),
+      B(0.09, 0.14, 0.28, 0, -0.05, 0.36, wood), B(0.07, 0.15, 0.08, 0, -0.12, 0.08, wood), ...hand(0.02, -0.11, 0.14)],
     escopetita: [ // LA ESCOPETITA: a sawed-off brute, two short barrels and a brass knuckle guard
       cyl(0.045, 0.045, 0.26, 7, -0.035, 0, -0.18, steel), cyl(0.045, 0.045, 0.26, 7, 0.035, 0, -0.18, steel), B(0.14, 0.11, 0.18, 0, -0.01, 0.02, dark),
       B(0.12, 0.04, 0.2, 0, -0.08, 0.02, gold), B(0.07, 0.17, 0.08, 0, -0.13, 0.1, wood), ...hand(0, -0.14, 0.11)],
@@ -308,14 +308,30 @@ export function makeViewModels() {
   const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.16, -0.16, -0.4, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.25, -0.3, 0.6], torreta: [0, -0.22, -0.5, 0.7] };
+  // the bits that move by themselves: the escopeta's pump (with the hand on it) and the francotirador's bolt handle
+  const PARTS = {
+    escopeta: { pump: [cyl(0.045, 0.045, 0.25, 6, 0, -0.07, -0.35, wood), ...hand(-0.02, -0.09, -0.35)] },
+    francotirador: { bolt: [B(0.07, 0.022, 0.022, 0.075, 0.03, 0.16, steel), B(0.03, 0.03, 0.03, 0.112, 0.024, 0.16, dark)] },
+  };
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  const out = { flash: null, muzzle: {}, home: {}, guns: {} };
+  const out = { flash: null, flashMat: null, glow: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
   for (const [id, gs] of Object.entries(G)) {
     const o = new THREE.Group(); o.add(new THREE.Mesh(mergeGeometries(gs), m)); o.visible = false;
+    for (const [name, pg] of Object.entries(PARTS[id] || {})) { const part = new THREE.Mesh(mergeGeometries(pg), m); o.add(part); (out.parts[id] ||= {})[name] = part; }
     out.guns[id] = o; out.muzzle[id] = new THREE.Vector3(...muzzle[id]); out.home[id] = new THREE.Vector3(home[id][0], home[id][1], home[id][2]); o.scale.setScalar(home[id][3]);
   }
-  const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95 }));
-  flash.scale.set(1, 1, 2.2); flash.visible = false; out.flash = flash;
+  // the muzzle flash: a hot core and a four-point star, set to a new size and angle every round, and a light on the gun.
+  // The light stays in the scene at zero between rounds (hiding it would rebuild the gun's shader on the first shot).
+  const fm = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
+  const flash = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), fm); core.scale.set(1, 1, 2.4); flash.add(core);
+  for (const a of [0, Math.PI / 2]) { const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.04), fm); ray.rotation.z = a; flash.add(ray); }
+  flash.visible = false; out.flash = flash; out.flashMat = fm;
+  out.glow = new THREE.PointLight(0xffd060, 0, 1.6, 1.4);
+  // spent brass and shotgun shells: thrown from the port, gone in half a second
+  const brassGeo = B(0.014, 0.014, 0.042, 0, 0, 0, [0.95, 0.74, 0.28]), shellGeo = mergeGeometries([B(0.024, 0.024, 0.05, 0, 0, 0, red), B(0.026, 0.026, 0.014, 0, 0, 0.03, gold)]);
+  const spent = (geo, n) => Array.from({ length: n }, () => { const c = new THREE.Mesh(geo, m); c.visible = false; return c; });
+  out.casings = { brass: spent(brassGeo, 6), shell: spent(shellGeo, 2) };
   // back-compat names
   out.rifle = out.guns.rifle; out.pistol = out.guns.pistol;
   return out;

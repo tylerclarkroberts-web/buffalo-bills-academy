@@ -171,6 +171,7 @@
 .elh-reticle.melee { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 4px; transform: rotate(45deg); }
 .elh-reticle.off { opacity: 0; }
 .elh-reticle { background: conic-gradient(rgba(255,61,90,.7) calc(var(--charge, 0) * 360deg), transparent 0); }
+.elh-reticle { scale: var(--bloom, 1); } /* breathes with the gun's spread and pops on every round (game.js sets --bloom) */
 .elh-hs { position: absolute; left: 50%; top: calc(50% - 46px); transform: translateX(-50%) scale(.6); font-family: 'Rye', serif; font-size: 18px; color: #ff4a5a; text-shadow: 0 2px 0 #3a0a14; opacity: 0; transition: opacity .1s, transform .1s; }
 .elh-hs.on { opacity: 1; transform: translateX(-50%) scale(1); }
 .elh-scope { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .12s;

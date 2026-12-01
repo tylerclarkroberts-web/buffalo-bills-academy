@@ -29,7 +29,7 @@ const PINK = [[1, 0.3, 0.75], [1, 0.6, 0.9], [0.8, 0.2, 1]];
 const DUST = [[0.75, 0.6, 0.42], [0.6, 0.48, 0.34], [0.86, 0.74, 0.55]];
 const DEATH = { chupacabra: [[0.42, 0.48, 0.4], [0.45, 0.08, 0.1], [0.2, 0.22, 0.2]], llorona: WISP, cucuy: SMOKE, nahual: [[0.45, 0.42, 0.38], [0.9, 0.86, 0.75], [1, 0.55, 0.1]], lechuza: [[0.42, 0.3, 0.2], [0.9, 0.84, 0.72], [1, 1, 1]] };
 const TRACER = { chispas: 0x7dff5a, francotirador: 0xffffff, torreta: 0xffc04a, rafaga: 0xfff0b0, laser: 0xff3040 };
-const KICK = { pistol: 0.012, rifle: 0.005, chispas: 0.008, agujas: 0.003, rafaga: 0.007, escopeta: 0.05, escopetita: 0.035, francotirador: 0.06, laser: 0.08, cohetes: 0.07, torreta: 0.004 };
+const FLASH = { chispas: 0x7dff5a, agujas: 0xff4fc0, laser: 0xff3040, cohetes: 0xffa040 };
 const SEND_MS = 100;
 const JEEP = { accel: 14, brake: 22, top: 17, rev: 7, steer: 1.9, drag: 1.6 };
 const lookArr = (s) => (typeof s === 'string' ? s.split('').map((c) => c.charCodeAt(0) - 48) : Array.isArray(s) ? s : L.DEFAULT_LOOK.slice());
@@ -315,27 +315,37 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const wname = (id) => L.WEAPONS[id]?.name || id;
   function event(e) {
     const k = e[0];
-    if (k === 's') {
+    if (k === 's') { // somebody else's round: a flash at their muzzle, a streak to where it went, and what it did there
       if (e[1] === myId) return;
-      const id = WIDS[e[9]] || 'rifle';
-      if (id === 'laser') beam({ x: e[2], y: e[3] - 0.15, z: e[4] }, { x: e[5], y: e[6], z: e[7] });
-      else tracer({ x: e[2], y: e[3] - 0.15, z: e[4] }, { x: e[5], y: e[6], z: e[7] }, TRACER[id]);
-      if (e[8]) emit(e[5], e[6], e[7], 4, PICADO, { speed: 2, life: 0.4 });
-      if (near(e[2], e[4], 30)) sfx('gun', id);
-    } else if (k === 'sg') {
+      const id = WIDS[e[9]] || 'rifle', F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, b = { x: e[5], y: e[6], z: e[7] };
+      const len = Math.hypot(b.x - o.x, b.y - o.y, b.z - o.z) || 1, d = { x: (b.x - o.x) / len, y: (b.y - o.y) / len, z: (b.z - o.z) / len }, mz = muzzleOf(o, d), seen = near(o.x, o.z, 60);
+      if (id === 'laser') beam(mz, b); else tracer(mz, b, TRACER[id], F.streak);
+      if (seen) pop(mz.x, mz.y, mz.z, FLASH[id], 0.16 * F.flash, 0.05);
+      if (e[8]) emit(b.x, b.y, b.z, 4, PICADO, { speed: 2, life: 0.4 });
+      else if (seen && len < Math.min(220, (L.WEAPONS[id].range || 140) * 1.5) - 0.2) scuff(o, d, len, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : 0.1);
+      heard(id, o.x, o.z);
+    } else if (k === 'sg') { // somebody else's shotgun: the server rolled the real pellets, these are for show
       if (e[1] === myId) return;
-      const o = { x: e[2], y: e[3] - 0.15, z: e[4] }, w = L.WEAPONS[WIDS[e[8]]] || L.WEAPONS.escopeta;
-      for (let i = 0; i < Math.min(6, w.pellets || 6); i++) { const d = { x: e[5] + (R() - 0.5) * 2 * w.spread, y: e[6] + (R() - 0.5) * 2 * w.spread, z: e[7] + (R() - 0.5) * 2 * w.spread }; tracer(o, { x: o.x + d.x * w.range, y: o.y + d.y * w.range, z: o.z + d.z * w.range }); }
-      if (near(o.x, o.z, 30)) sfx('gun', WIDS[e[8]]);
+      const id = WIDS[e[8]] || 'escopeta', w = L.WEAPONS[id] || L.WEAPONS.escopeta, F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, mz = muzzleOf(o, { x: e[5], y: e[6], z: e[7] }), seen = near(o.x, o.z, 60);
+      for (let i = 0; i < Math.min(6, w.pellets || 6); i++) {
+        const d = { x: e[5] + (R() - 0.5) * 2 * w.spread, y: e[6] + (R() - 0.5) * 2 * w.spread, z: e[7] + (R() - 0.5) * 2 * w.spread }, l = Math.hypot(d.x, d.y, d.z) || 1; d.x /= l; d.y /= l; d.z /= l;
+        const reach = seen ? wallDist(o, d, w.range) : w.range;
+        tracer(mz, { x: o.x + d.x * reach, y: o.y + d.y * reach, z: o.z + d.z * reach }, undefined, F.streak);
+        if (seen && i < 3 && reach < w.range - 0.05) scuff(o, d, reach, 0.07, 2);
+      }
+      if (seen) pop(mz.x, mz.y, mz.z, FLASH[id], 0.16 * F.flash, 0.05);
+      heard(id, o.x, o.z);
     } else if (k === 'hm') { if (e[1] === myId) { if (e[2]) { headMark = 0.35; hitMark = 0.2; sfx('headshot'); } else { hitMark = 0.15; sfx('hitmark'); } } }
     else if (k === 'k') {
       const type = TYPES[e[2]];
       emit(e[3], e[4] + 1, e[5], 55, DEATH[type] || (type === 'padre' ? [...GOLD, ...MARIGOLD] : [...PICADO, ...MARIGOLD]), { speed: 5, up: 4, life: 1.6, g: DEATH[type] ? 2 : 7 });
       if (near(e[3], e[5], 40)) sfx('die', type === 'luchador' ? 'beast' : 'x');
+      if (e[6] === myId) { sfx('kill'); hitMark = Math.max(hitMark, 0.28); } // yours: the reticle holds its flash a beat longer
       const how = e[7] === 'melee' ? ' (¡ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'head' ? ' (¡CABEZA!)' : e[7] === 'jeep' ? ' (¡ATROPELLADO!)' : '';
       if (e[6]) feed(`${e[6] === myId ? 'TÚ' : nameOf(e[6])} ✶ ${NAME[type]}${how}`, e[6] === myId);
     }
     else if (k === 'x') explode(e[1], e[2], e[3], e[4] || 0);
+    else if (k === 'bn') { const g = ents.gr.get(e[1]); if (g && near(g.to.x, g.to.z, 40)) { sfx('bounce', e[2] ?? 0.5); emit(g.to.x, g.to.y, g.to.z, 4, DUST, { speed: 1.5, up: 1.5, life: 0.5, g: 5 }); } } // a piñata off the ground or a wall
     else if (k === 'h') {
       if (e[1] !== myId) return;
       if (e[5]) { shieldFlash = 1; sfx('shieldHit'); } else { hurtFlash = 1; sfx('hurt'); }
@@ -488,33 +498,184 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     return { d: hitD, hit, head };
   }
 
+  // ---- gun feel (the numbers are in gunfeel.js): the kick that settles, the bloom, the gun's weight in your hands,
+  // brass, marks on the walls, and what a round does to whatever it hits
+  const aimS = L.newAim();
+  const gf = { lastP: 0, lastY: 0, steerAt: -9, turnP: 0, turnY: 0, mx: 0, pulse: 0, ret: 1, since: 9, firedId: null, ejectAt: -1, cycSaid: true, throwT: 0, rlP: 0, rlId: null, flashK: 1, flashRoll: 0, tink: 0, wasAir: false, lastVy: 0, heardAt: 0 };
+  const spr = Object.fromEntries(['back', 'rise', 'roll', 'twist', 'swx', 'swy', 'lean', 'dip'].map((k) => [k, { x: 0, v: 0 }]));
+  const casings = ['brass', 'shell'].flatMap((kind) => vm.casings[kind].map((m) => ({ m, kind, life: 0, vx: 0, vy: 0, vz: 0, sx: 0, sz: 0 })));
+  for (const c of casings) { c.m.scale.setScalar(0.55); vmRig.add(c.m); }
+  vmRig.add(vm.glow);
+  // pops: quick bright flashes out in the world (someone else's muzzle, a round landing)
+  const popGeo = new THREE.OctahedronGeometry(1, 0);
+  const pops = Array.from({ length: 10 }, () => { const m = new THREE.Mesh(popGeo, new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.9, depthWrite: false })); m.visible = false; m.life = 0; m.dur = 0.06; m.size = 0.1; scene.add(m); return m; });
+  let popNext = 0;
+  function pop(x, y, z, color = 0xffe9a0, size = 0.12, dur = 0.06) {
+    const m = pops[popNext]; popNext = (popNext + 1) % pops.length;
+    m.material.color.setHex(color); m.position.set(x, y, z); m.rotation.set(R() * 3, R() * 3, R() * 3); m.size = size; m.dur = m.life = dur; m.scale.setScalar(size); m.visible = true;
+  }
+  // marks: where rounds landed on the walls and the ground, all in one instanced mesh; the oldest gives way
+  const MARKS = 48, markTmp = new THREE.Object3D(), markN = new THREE.Vector3(), Z_AXIS = new THREE.Vector3(0, 0, 1);
+  const markMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.5, 7), new THREE.MeshBasicMaterial({ color: 0x1a120e, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MARKS);
+  markMesh.frustumCulled = false; scene.add(markMesh);
+  const marks = Array.from({ length: MARKS }, () => ({ life: 0, size: 0, dirty: true, p: new THREE.Vector3(), q: new THREE.Quaternion() }));
+  let markNext = 0;
+  function mark(p, n, size) {
+    const k = marks[markNext]; markNext = (markNext + 1) % MARKS;
+    k.life = 14; k.size = size * (0.8 + R() * 0.5); k.dirty = true;
+    k.p.set(p.x + n.x * 0.015, p.y + n.y * 0.015, p.z + n.z * 0.015); k.q.setFromUnitVectors(Z_AXIS, markN.set(n.x, n.y, n.z));
+  }
+  // where a round meets the world: the spot, and which way that bit of wall or ground faces
+  function surface(o, d, dist) {
+    const at = (dd, s) => ({ x: o.x + dd.x * s, y: o.y + dd.y * s, z: o.z + dd.z * s });
+    const hard = wallDist(o, d, dist + 1, true);
+    if (hard > dist + 0.05) { // the ground: wallDist finds it in half-metre steps, so back up to the surface, then read the slope
+      let lo = Math.max(0, dist - 0.5), hi = dist;
+      for (let i = 0; i < 6; i++) { const mid = (lo + hi) / 2, q = at(d, mid); if (q.y < terrain(q.x, q.z)) hi = mid; else lo = mid; }
+      const p = at(d, lo), e = 0.2, h = terrain(p.x, p.z), nx = -(terrain(p.x + e, p.z) - h) / e, nz = -(terrain(p.x, p.z + e) - h) / e, l = Math.hypot(nx, 1, nz);
+      return { p, n: { x: nx / l, y: 1 / l, z: nz / l } };
+    }
+    // a wall or a rock: two more rays, a hair to the side and a hair above, give the face; at an edge they disagree and the mark just faces the shooter
+    const p = at(d, hard), rl = Math.hypot(d.x, d.z) || 1, r = { x: -d.z / rl, y: 0, z: d.x / rl }, u = { x: -d.y * d.x / rl, y: rl, z: -d.y * d.z / rl };
+    const side = (v) => { const dd = { x: d.x + v.x * 0.012, y: d.y + v.y * 0.012, z: d.z + v.z * 0.012 }, l = Math.hypot(dd.x, dd.y, dd.z); dd.x /= l; dd.y /= l; dd.z /= l; const s = wallDist(o, dd, hard + 2, true); return Math.abs(s - hard) < 0.3 ? at(dd, s) : null; };
+    const a = side(r), b = a && side(u);
+    let n = { x: -d.x, y: -d.y, z: -d.z };
+    if (b) {
+      const ax = a.x - p.x, ay = a.y - p.y, az = a.z - p.z, bx = b.x - p.x, by = b.y - p.y, bz = b.z - p.z;
+      let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.hypot(nx, ny, nz);
+      if (l > 1e-9) { if (nx * d.x + ny * d.y + nz * d.z > 0) { nx = -nx; ny = -ny; nz = -nz; } n = { x: nx / l, y: ny / l, z: nz / l }; }
+    }
+    return { p, n };
+  }
+  // a round lands on a wall or the ground: a puff of dust, a spark, and a mark that stays a while
+  function scuff(o, d, dist, size = 0.1, dust = touch ? 3 : 5) {
+    const s = surface(o, d, dist), p = s.p, n = s.n;
+    emit(p.x + n.x * 0.06, p.y + n.y * 0.06, p.z + n.z * 0.06, dust, DUST, { speed: 1.6, up: 1.2, life: 0.6, g: 5 });
+    pop(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05, 0xfff1c0, size * 1.5 * Math.min(1, dist / 3), 0.06); // smaller up close, where it would fill the view
+    // the mark only goes where the wall you see is the wall the map knows: flat walls and the ground. A boulder is a
+    // rough box to the map and the canyon face is lumpier than its slab, so a mark there would float or sink.
+    const q = { x: p.x, z: p.z }; collide(q, 0.01, p.y - 0.5, 1);
+    if (Math.hypot(q.x - p.x, q.z - p.z) < 0.06 && p.x > BOUNDS.x0 + 0.1 && p.x < BOUNDS.x1 - 0.1 && p.z > BOUNDS.z0 + 0.1 && p.z < BOUNDS.z1 - 0.1) mark(p, n, size);
+  }
+  // whatever got hit rocks back from the round and straightens up again. Looks only: the server moves the body.
+  function rock(e, dx, dz, k) {
+    const l = Math.hypot(dx, dz) || 1, st = L.ENEMIES[e.type], wt = st.heavy ? 0.25 : st.etereo ? 0.3 : e.type === 'cucuy' ? 0.5 : 1;
+    e.hitK = Math.min(1.4, (e.hitK > 0 ? e.hitK : 0) + k * wt); e.hitX = dx / l; e.hitZ = dz / l; e.hitTw = (R() - 0.5) * 0.5; e.rockAt = t;
+  }
+  function hitReact(e, m, c, dt) {
+    if (e.flash === 1 && t - (e.rockAt ?? -9) > 0.45) rock(e, Math.sin(c.yaw), Math.cos(c.yaw), 0.5); // somebody else's round, or a blast: back off its heels
+    const k = e.hitK; if (!(k > 0)) return;
+    e.hitK = Math.max(0, k - dt * (k > 0.6 ? 5 : 3.2));
+    const s = Math.min(1, k), lean = e.hitX * Math.sin(c.yaw) + e.hitZ * Math.cos(c.yaw) > 0 ? 1 : -1; // hit from behind, it pitches forward instead
+    m.root.position.x += e.hitX * s * 0.16; m.root.position.z += e.hitZ * s * 0.16;
+    m.root.rotation.x += lean * s * 0.28; m.root.rotation.y += e.hitTw * s;
+  }
+  // one of my rounds lands (r from aimRay): what it hit rocks back and sheds confetti; a wall coughs dust and keeps the mark
+  function strike(o, d, r, id, reach, share = 1) {
+    const hp = { x: o.x + d.x * r.d, y: o.y + d.y * r.d, z: o.z + d.z * r.d };
+    if (r.hit) {
+      emit(hp.x, hp.y, hp.z, share < 1 ? 3 : 6, id === 'chispas' ? [[0.5, 1, 0.4], [0.8, 1, 0.6]] : PICADO, { speed: share < 1 ? 2 : 2.5, up: 1, life: share < 1 ? 0.4 : 0.5 });
+      if (r.hit.type) { rock(r.hit, d.x, d.z, L.feelOf(id).hit * share); if (r.head) pop(hp.x, hp.y, hp.z, 0xffe36a, 0.2 * Math.min(1, r.d / 4), 0.09); }
+    } else if (r.d < reach - 0.05) scuff(o, d, r.d, id === 'laser' ? 0.3 : id === 'francotirador' ? 0.16 : share < 1 ? 0.07 : 0.1, share < 1 ? 2 : undefined);
+    return hp;
+  }
+  // spent brass (or a shell) out of the port: a glint across the corner of the view, then a tinkle
+  function eject(kind) {
+    const c = casings.find((q) => q.kind === kind && q.life <= 0), g = vm.guns[P.current];
+    if (!c || !g || !kind) return;
+    c.life = 0.55; c.m.visible = true; c.m.position.set(g.position.x + 0.03, g.position.y + 0.045, g.position.z - 0.02); c.m.rotation.set(R() * 3, R() * 3, R() * 3);
+    c.vx = 0.5 + R() * 0.45; c.vy = 1 + R() * 0.45; c.vz = 0.1 + R() * 0.25; c.sx = 12 + R() * 10; c.sz = 8 + R() * 10;
+    if (kind === 'shell' || L.WEAPONS[P.current].rate < 5 || (gf.tink = (gf.tink + 1) % 3) === 0) sfx('casing', kind, 0.32 + R() * 0.2);
+  }
+  // where somebody else's muzzle is, near enough: ahead of the eye their round came from, low and to the right
+  const muzzleOf = (o, d) => ({ x: o.x + d.x * 0.9 - d.z * 0.22, y: o.y - 0.22 + d.y * 0.9, z: o.z + d.z * 0.9 + d.x * 0.22 });
+  // somebody else's gun: quieter and duller the farther off it is, and never a whole firing line in one frame
+  function heard(id, x, z) {
+    const dist = Math.hypot(x - pos.x, z - pos.z), now = performance.now();
+    if (dist > 75 || now - gf.heardAt < 40) return;
+    gf.heardAt = now; sfx('gun', id, Math.min(0.95, Math.pow(1 - dist / 75, 1.4) + 0.05), Math.max(0, Math.min(1, (dist - 10) / 55)));
+  }
+  // every frame: the springs, the pump and the bolt, brass in the air, tracers in flight, pops and marks
+  function gunFx(dt) {
+    const id = P.current, F = L.feelOf(id), calm = reduceMotion ? 0 : 1, lim = (v, m) => Math.max(-m, Math.min(m, v));
+    gf.since += dt; gf.pulse = Math.max(0, gf.pulse - dt * 9); vmKick = Math.max(0, vmKick - dt * 14); swapAnim = Math.max(0, swapAnim - dt * 4); gf.throwT = Math.max(0, gf.throwT - dt);
+    gf.ret = L.reticleScale(aimS, id, { air: !onGround && !me?.seat, pulse: gf.pulse });
+    if (mode !== 'playing') gf.turnP = gf.turnY = gf.mx = 0;
+    // the gun's weight: it comes home on its spring, trails the view when you turn, leans when you strafe, floats when you fall and thumps when you land
+    for (const k of ['back', 'rise', 'roll', 'twist']) L.spring(spr[k], 0, F.stiff, F.damp, dt);
+    L.spring(spr.swx, calm * lim(gf.turnY * 0.011, 0.04), 110, 15, dt); L.spring(spr.swy, calm * lim(-gf.turnP * 0.009, 0.03), 110, 15, dt);
+    L.spring(spr.lean, calm * -gf.mx * 0.06, 60, 12, dt);
+    const air = !onGround && !me?.seat;
+    if (gf.wasAir && !air && calm) spr.dip.v -= Math.min(1.2, Math.abs(gf.lastVy) * 0.1);
+    L.spring(spr.dip, air ? calm * lim(-vy * 0.006, 0.04) : 0, 140, 14, dt);
+    gf.wasAir = air; gf.lastVy = vy;
+    // the pump or the bolt is worked a beat after the round, and the empty leaves with it
+    if (gf.firedId === id && F.cycle && !gf.cycSaid && gf.since >= F.cycle[1]) { gf.cycSaid = true; sfx('mech', F.cycle[0]); }
+    if (gf.ejectAt >= 0 && gf.since >= gf.ejectAt) { gf.ejectAt = -1; if (gf.firedId === id) eject(F.eject); }
+    for (const c of casings) {
+      if (c.life <= 0) continue;
+      c.life -= dt; if (c.life <= 0) { c.m.visible = false; continue; }
+      c.vy -= 6.5 * dt; c.m.position.x += c.vx * dt; c.m.position.y += c.vy * dt; c.m.position.z += c.vz * dt; c.m.rotation.x += c.sx * dt; c.m.rotation.z += c.sz * dt;
+    }
+    for (const m of tracers) {
+      const f = m.fly; if (!m.visible || !f) continue;
+      f.head += f.speed * dt; const tail = Math.max(0, f.head - f.streak), head = Math.min(f.len, f.head);
+      if (tail >= f.len) { m.visible = false; m.fly = null; continue; }
+      const mid = (tail + head) / 2; m.position.set(f.ax + f.dx * mid, f.ay + f.dy * mid, f.az + f.dz * mid); m.scale.z = Math.max(0.01, head - tail); m.life = 1;
+    }
+    for (const m of pops) {
+      if (!m.visible) continue;
+      m.life -= dt; if (m.life <= 0) { m.visible = false; continue; }
+      const k = m.life / m.dur; m.scale.setScalar(m.size * (1.7 - 0.7 * k)); m.material.opacity = 0.9 * k;
+    }
+    let dirty = false;
+    for (let i = 0; i < MARKS; i++) {
+      const k = marks[i]; if (k.life <= 0 && !k.dirty) continue;
+      if (k.life > 0) k.life -= dt;
+      if (k.dirty || k.life < 1.5) { markTmp.position.copy(k.p); markTmp.quaternion.copy(k.q); markTmp.scale.setScalar(k.life <= 0 ? 0 : k.size * Math.min(1, k.life / 1.5)); markTmp.updateMatrix(); markMesh.setMatrixAt(i, markTmp.matrix); k.dirty = false; dirty = true; }
+    }
+    if (dirty) markMesh.instanceMatrix.needsUpdate = true;
+  }
+
   function shoot(id = P.current) {
-    const w = L.WEAPONS[id];
+    const w = L.WEAPONS[id], F = L.feelOf(id), slot = P.weapons[id];
     const o = eye(), f = fwd(); // aim first: the kick lands after the round is out
-    sfx('gun', id); vmKick = 1; if (!reduceMotion) pitch = Math.min(1.45, pitch + (KICK[id] || 0.005) * (zoom ? 0.5 : 1));
-    if (id === 'escopeta' || id === 'escopetita' || id === 'cohetes') shake = Math.max(shake, 0.12);
-    const spread = (w.spread || 0) * (onGround ? 1 : 1.6) * (zoom ? 0.2 : 1);
+    sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0); // the last quarter of a magazine sounds like it
+    // bloom: tight for the first round, opening while the trigger is held (the reticle shows it)
+    const spread = (w.spread || 0) * L.spreadMult(aimS, id) * (onGround ? 1 : 1.6) * (zoom ? 0.2 : 1);
+    // the kick: up and a little sideways, and the weapons block of update() gives it back. Reduced motion keeps the
+    // camera still; on a phone it is a third as strong, and skipped altogether while a finger is steering.
+    const kick = L.kickAim(aimS, id, R, reduceMotion || (PAD && t - gf.steerAt < 0.12) ? 0 : (zoom ? 0.5 : 1) * (PAD ? 0.35 : 1));
+    pitch = Math.min(1.45, pitch + kick.up); yaw -= kick.side;
+    // the gun in your hands
+    vmKick = 1; gf.pulse = 1; gf.since = 0; gf.firedId = id; gf.cycSaid = !F.cycle; gf.flashK = F.flash * (0.8 + R() * 0.4); gf.flashRoll = R() * Math.PI;
+    spr.back.x += F.vm[0]; spr.rise.x += F.vm[1] * (0.85 + R() * 0.3); spr.roll.x += (R() - 0.5) * 2 * F.vm[2]; spr.twist.x += (R() - 0.5) * F.vm[2];
+    if (F.shake) shake = Math.max(shake, F.shake);
+    if (F.eject) { if (F.ejectAt) gf.ejectAt = F.ejectAt; else eject(F.eject); }
     const aim = w.kind === 'pellets' || w.kind === 'rocket' || w.kind === 'needle' ? f.clone() : new THREE.Vector3(f.x + (R() - 0.5) * 2 * spread, f.y + (R() - 0.5) * 2 * spread, f.z + (R() - 0.5) * 2 * spread).normalize();
+    const mz = muzzleWorld();
     if (w.kind === 'pellets') { // the server rolls the real spread; draw our own
       for (let i = 0; i < w.pellets; i++) {
         const d = new THREE.Vector3(f.x + (R() - 0.5) * 2 * w.spread, f.y + (R() - 0.5) * 2 * w.spread, f.z + (R() - 0.5) * 2 * w.spread).normalize();
-        const r = aimRay(o, d, w.range * 1.6), hp = { x: o.x + d.x * r.d, y: o.y + d.y * r.d, z: o.z + d.z * r.d };
-        tracer(muzzleWorld(), hp); if (r.hit) emit(hp.x, hp.y, hp.z, 3, PICADO, { speed: 2, up: 1, life: 0.4 }); else if (r.d < w.range * 1.6) emit(hp.x, hp.y, hp.z, 2, DUST, { speed: 1.5, up: 1, life: 0.5, g: 5 });
+        tracer(mz, strike(o, d, aimRay(o, d, w.range * 1.6), id, w.range * 1.6, 1 / 3), undefined, F.streak);
       }
     } else if (!w.kind || w.kind === 'beam') {
-      const r = aimRay(o, aim, Math.min(220, (w.range || 140) * 1.5)), hp = { x: o.x + aim.x * r.d, y: o.y + aim.y * r.d, z: o.z + aim.z * r.d };
-      if (w.kind === 'beam') { beam(muzzleWorld(), { x: o.x + aim.x * 160, y: o.y + aim.y * 160, z: o.z + aim.z * 160 }); shake = Math.max(shake, 0.2); }
-      else tracer(muzzleWorld(), hp, TRACER[id]);
-      if (r.hit) emit(hp.x, hp.y, hp.z, 6, id === 'chispas' ? [[0.5, 1, 0.4], [0.8, 1, 0.6]] : PICADO, { speed: 2.5, up: 1, life: 0.5 });
-      else if (r.d < 140) emit(hp.x, hp.y, hp.z, 5, DUST, { speed: 1.5, up: 1.2, life: 0.6, g: 5 });
-    }
+      const reach = Math.min(220, (w.range || 140) * 1.5), hp = strike(o, aim, aimRay(o, aim, reach), id, reach);
+      if (w.kind === 'beam') beam(mz, { x: o.x + aim.x * 160, y: o.y + aim.y * 160, z: o.z + aim.z * 160 });
+      else tracer(mz, hp, TRACER[id], F.streak);
+    } // rockets and needles are the server's to fly: here they are just the kick and the flash
     pending.push(['s', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), +aim.x.toFixed(4), +aim.y.toFixed(4), +aim.z.toFixed(4)]);
   }
-  function tracer(a, b, color = 0xffe08a) {
+  // a streak that flies from the muzzle to where the round landed (gunFx moves it), in 60 to 120 ms whatever the
+  // distance so it is always seen. streak 0, or a shot at arm's length, draws the whole line at once.
+  function tracer(a, b, color = 0xffe08a, streak = 6) {
     const m = tracers[trNext]; trNext = (trNext + 1) % tracers.length;
-    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz);
-    m.material.color.setHex(color);
-    m.position.set(a.x + dx / 2, a.y + dy / 2, a.z + dz / 2); m.scale.set(color === 0xffffff ? 2 : 1, color === 0xffffff ? 2 : 1, Math.max(0.01, len)); m.lookAt(b.x, b.y, b.z); m.visible = true; m.life = color === 0xffffff ? 0.18 : 0.05;
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, len = Math.hypot(dx, dy, dz), wide = color === 0xffffff ? 2 : 1;
+    m.material.color.setHex(color); m.visible = true;
+    if (!streak || len < 1.5) { m.fly = null; m.position.set(a.x + dx / 2, a.y + dy / 2, a.z + dz / 2); m.scale.set(wide, wide, Math.max(0.01, len)); m.lookAt(b.x, b.y, b.z); m.life = wide > 1 ? 0.18 : 0.05; return; }
+    const run = Math.min(streak, len * 0.7);
+    m.fly = { ax: a.x, ay: a.y, az: a.z, dx: dx / len, dy: dy / len, dz: dz / len, len, streak: run, head: run * 0.5, speed: len / Math.min(0.12, Math.max(0.06, len / 230)) };
+    m.position.set(a.x, a.y, a.z); m.lookAt(b.x, b.y, b.z); m.scale.set(1.4, 1.4, 0.01); m.life = 1;
   }
   function beam(a, b) {
     const m = beams[bmNext]; bmNext = (bmNext + 1) % beams.length;
@@ -525,7 +686,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const left = (k) => (P.nades[k] || 0) - spent[k];
     let kind = nadeKind; if (left(kind) <= 0) kind = kind === 'frag' ? 'sticky' : 'frag';
     if (left(kind) <= 0) { sfx('empty'); return; }
-    spent[kind]++; sfx('throw');
+    spent[kind]++; sfx('throw'); gf.throwT = 0.3; spr.dip.v -= 0.35;
     const o = eye(); pending.push(['g', +o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2), kind]);
   }
   function explode(x, y, z, kind = 0) {
@@ -566,7 +727,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function land() {
     const w = L.WEAPONS[P.current]; lunge = null;
     pending.push(['m', 'w']); sfx(w.slam ? 'slam' : 'slash');
-    if (w.slam) { shake = Math.max(shake, 0.5); swing = 0; }
+    if (w.slam) { shake = Math.max(shake, 0.5); swing = 0; } else shake = Math.max(shake, 0.1);
   }
 
   // ---- input
@@ -862,6 +1023,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
     set('reticle', '.wide', w.kind === 'pellets'); set('reticle', '.melee', melee); set('reticle', '.off', driving || zoom);
     set('reticle', '--charge', charging !== null ? Math.min(1, (t - charging) / (w.charge || 1)).toFixed(2) : '0');
+    set('reticle', '--bloom', gf.ret.toFixed(2));
     set('scope', '.on', zoom); set('zoombtn', '.show', !!w.zoom && !me?.seat);
     set('hs', '.on', headMark > 0);
     const pr = me?.pr, E = PAD ? 'ACCIÓN' : 'E', HOLD = PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
@@ -919,16 +1081,23 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (alive && onGround && ml > 0.1 && !seat && !reduceMotion) bob += dt * 9; else bob *= 0.9;
     // weapons
     L.tickReload(P, t);
+    { // the view first. Whatever you steered since last frame pays off the kick; then the gun gives the rest back.
+      const dP = pitch - gf.lastP, dY = yaw - gf.lastY;
+      gf.turnP = dP / Math.max(dt, 1e-3); gf.turnY = dY / Math.max(dt, 1e-3); gf.mx = mx;
+      if (Math.abs(dP) + Math.abs(dY) > 1e-5) { gf.steerAt = t; if (PAD) { aimS.up = 0; aimS.side = 0; } else L.steerAim(aimS, dP, dY); } // a finger on the glass always wins: nothing is handed back under it
+      const back = L.settleAim(aimS, P.current, dt);
+      if (!reduceMotion) { pitch -= back.up; yaw += back.side; }
+    }
     const id = P.current, w = L.WEAPONS[id], s = P.weapons[id];
     if (PAD) {
       const canAds = !!w?.zoom && !seat;
       zoom = canAds && (adsHeld || input.fire);
     } else if (zoom && !w?.zoom) zoom = false;
     if (alive && s && seat !== 'd') {
-      if (input.edges.has('KeyR') || input.edges.has('reload')) { if (L.startReload(P, t)) { sfx('reload'); charging = null; burstQ = 0; } }
+      if (input.edges.has('KeyR') || input.edges.has('reload')) { if (L.startReload(P, t)) { charging = null; burstQ = 0; } }
       if (!seat && (input.edges.has('KeyQ') || input.edges.has('Digit1') || input.edges.has('Digit2') || input.edges.has('Swap') || input.edges.has('swap'))) {
         const ws = me?.ws || [], want = input.edges.has('Digit1') ? ws[0] : input.edges.has('Digit2') ? ws[1] : null;
-        if ((!want || want !== P.current) && P.other && P.weapons[P.other]) { L.swapWeapon(P); swapAnim = 1; sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; }
+        if ((!want || want !== P.current) && P.other && P.weapons[P.other]) { L.swapWeapon(P); swapAnim = 1; sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; aimS.heat = 0; aimS.run = 0; gf.firedId = null; gf.ejectAt = -1; }
       }
       if (!seat && (input.edges.has('KeyT') || input.edges.has('nadekind'))) { nadeKind = nadeKind === 'frag' ? 'sticky' : 'frag'; sfx('swap'); }
       if (!seat && (input.edges.has('KeyG') || input.edges.has('grenade'))) throwNade();
@@ -940,17 +1109,25 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (firing && charging === null && !input.fireHeld && cs.mag > 0 && !L.reloading(P, t) && t >= cs.nextShot) { charging = t; sfx('charge'); input.fireHeld = true; }
         if (charging !== null && !firing) charging = null;
         if (charging !== null && t - charging >= cw.charge) { charging = null; if (L.tryFire(P, t)) shoot(); }
-        if (firing && cs.mag === 0 && t > emptyT) { if (!L.startReload(P, t)) sfx('empty'); else sfx('reload'); emptyT = t + 0.4; }
+        if (firing && cs.mag === 0 && t > emptyT) { if (!L.startReload(P, t)) sfx('empty'); emptyT = t + 0.4; }
       } else if (cw.kind === 'melee') {
         if (firing && !input.fireHeld && !lunge) { if (L.tryFire(P, t)) weaponSwing(); else if (cs.mag === 0 && t > emptyT) { sfx('empty'); emptyT = t + 0.3; } input.fireHeld = true; }
       } else if (firing && (cw.auto || auto || !input.fireHeld) && swing < 0 && burstQ === 0) {
-        const wasReloading = L.reloading(P, t);
         if (L.tryFire(P, t)) { shoot(); if (cw.burst) { burstQ = Math.min(cw.burst - 1, cs.mag); burstT = t + cw.burstGap; } }
         else if (cs.mag === 0 && cs.reserve === 0 && !cw.mounted && t > emptyT) { sfx('empty'); emptyT = t + 0.3; }
-        else if (!wasReloading && L.reloading(P, t)) sfx('reload');
         if (!cw.auto) input.fireHeld = true;
       }
       if (burstQ > 0 && t >= burstT) { if (cs.mag > 0 && !L.reloading(P, t)) { cs.mag--; shoot(); burstQ--; burstT = t + cw.burstGap; if (cs.mag === 0) L.startReload(P, t); } else burstQ = 0; }
+    }
+    gf.lastP = pitch; gf.lastY = yaw; // from here to the next frame, any change to the view is the player's
+    { // a reload's clicks and clunks follow the reload, however long this gun takes, and stop if you swap away
+      const rs = P.weapons[P.current];
+      if (alive && rs && L.reloading(P, t)) {
+        const p = 1 - (rs.reloadUntil - t) / (L.WEAPONS[P.current].reload || 1);
+        if (gf.rlId !== P.current || p < gf.rlP) { gf.rlId = P.current; gf.rlP = 0; }
+        for (const cue of L.reloadCues(L.feelOf(P.current).reload, gf.rlP, p)) sfx('mech', cue);
+        gf.rlP = p;
+      } else { gf.rlId = null; gf.rlP = 0; }
     }
     if (!(input.fire || (PAD && controls.autoFire && aimingAt()))) input.fireHeld = false;
     input.edges.clear();
@@ -1030,6 +1207,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (e.extra & 4 && R() < dt * 10) emit(c.x, c.y + 1.4, c.z, 1, BLUE, { speed: 1, up: 1, life: 0.4, g: 0 });
       if (e.haste && R() < dt * 6) emit(c.x, c.y + 1.2, c.z, 1, GOLD, { speed: 0.5, up: 1, life: 0.6, g: -1 });
+      if (e.flash === 1 || e.hitK > 0) hitReact(e, m, c, dt);
       if (e.flash > 0) { e.flash = Math.max(0, e.flash - dt * 6); for (const mt of m.mats) mt.emissive.setScalar(e.flash * 0.6); }
       if (m.eyes && nightK > 0.3 && R() < dt * 0.3) m.eyes.visible = false; else if (m.eyes && !m.eyes.visible && R() < dt * 8) m.eyes.visible = true; // they blink
     }
@@ -1107,6 +1285,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       jeep.turret.visible = me?.seat !== 'g';
     }
     world.night?.tick(tt);
+    gunFx(dt);
   }
 
   // the dogs and the elote man, off the match clock (smooth: no waiting for the next update)
@@ -1192,7 +1371,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     camera.rotation.set(st === 'dead' ? Math.min(pitch, -0.5) : pitch, yaw, st === 'downed' ? 0.3 : 0);
     if (st !== 'alive' || zoom) return;
     vmRig.visible = true;
-    const c = P.current, home = vm.home[c] || vm.home.rifle;
+    const c = P.current, home = vm.home[c] || vm.home.rifle, F = L.feelOf(c), W = L.WEAPONS[c];
     const swingingMazo = myPower() === 'mazo';
     for (const [id, g] of Object.entries(vm.guns)) g.visible = !swingingMazo && id === c;
     mazoVm.visible = swingingMazo;
@@ -1201,16 +1380,39 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       mazoVm.rotation.set(0.2 + sw * 1.4, 0.15, 0.4 + sw * 0.5);
       mazoVm.position.set(0.22 + sw * 0.08, -0.3 - Math.abs(sw) * 0.1, -0.45);
     }
-    vmKick = Math.max(0, vmKick - dt * 14); swapAnim = Math.max(0, swapAnim - dt * 4);
+    // everything that moves the gun, each on its own terms (gunFx runs the springs and timers):
+    //   rl     a reload: out of the firing position, a jolt as each part goes out or in, the handle racked at the end
+    //   sw     a swing (the stock smack, the machete, the hammer): fast out, slower back
+    //   draw   a gun just swapped to, coming up from below; thr: the off hand throwing a grenade
+    //   cyc    the pump or the bolt being worked after a round
+    //   spr.*  the kick (back, rise, roll, twist) and the gun's weight (swx/swy trail the view, lean, dip)
     const ws = P.weapons[c];
-    const rl = L.reloading(P, t) && ws ? Math.sin(Math.min(1, (ws.reloadUntil - t) / L.WEAPONS[c].reload) * Math.PI) : 0;
-    let sw = 0; if (swing >= 0) { swing += dt; sw = Math.sin(Math.min(1, swing / 0.3) * Math.PI); if (swing > 0.3) swing = -1; }
-    const melee = L.WEAPONS[c].kind === 'melee', lg = lunge ? 1 : 0;
-    const chg = charging !== null ? Math.min(1, (t - charging) / (L.WEAPONS[c].charge || 1)) : 0;
+    const rl = L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / (W.reload || 1)) : { away: 0, jolt: 0, rack: 0 };
+    let sw = 0; if (swing >= 0) { swing += dt; const k = Math.min(1, swing / 0.3); sw = k < 0.3 ? Math.sin((k / 0.3) * Math.PI / 2) : 0.5 + 0.5 * Math.cos(((k - 0.3) / 0.7) * Math.PI); if (swing > 0.3) swing = -1; }
+    const melee = W.kind === 'melee', hammer = c === 'martillo', lg = lunge ? 1 : 0;
+    const chg = charging !== null ? Math.min(1, (t - charging) / (W.charge || 1)) : 0;
+    const draw = swapAnim * swapAnim, thr = Math.sin((gf.throwT / 0.3) * Math.PI);
+    const cyc = gf.firedId === c ? L.cyclePose(F.cycle, gf.since) : 0, bolt = F.cycle?.[0] === 'bolt';
+    const idle = reduceMotion ? 0 : 1 - Math.min(1, rl.away + draw); // breathing, when nothing else is going on
     const g = vm.guns[c];
-    g.position.set(home.x + bx * 0.5 - sw * (melee ? 0.25 : 0.12) + (R() - 0.5) * chg * 0.01, home.y + by * 0.5 - rl * 0.18 - swapAnim * 0.3 + lg * 0.08, home.z + vmKick * 0.05 - sw * 0.25 - lg * 0.1);
-    g.rotation.set(rl * 0.5 + vmKick * (KICK[c] || 0.005) * 10 - sw * (melee ? 1.2 : 0.4) + lg * 0.5, 0.06 + sw * (melee ? 1.0 : 0.6), rl * 0.3 + (melee ? sw * 0.6 : 0));
-    vm.flash.visible = vmKick > 0.6 && !melee; if (vm.flash.visible) { g.updateMatrix(); vm.flash.position.copy(vm.muzzle[c]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, R() * 3); vm.flash.material.color.setHex(c === 'chispas' ? 0x7dff5a : c === 'agujas' ? 0xff4fc0 : c === 'laser' ? 0xff3040 : 0xffd060); }
+    g.position.set(
+      home.x + bx * 0.5 + spr.swx.x - sw * (melee ? 0.25 : 0.12) + (R() - 0.5) * chg * 0.01 - rl.away * 0.01 - thr * 0.05 + Math.sin(t * 0.9) * 0.0018 * idle,
+      home.y + by * 0.5 + spr.swy.x + spr.dip.x - rl.away * 0.12 + rl.jolt * 0.02 - draw * 0.34 + lg * 0.08 - thr * 0.1 - (hammer ? sw * 0.12 : 0) + Math.sin(t * 1.7) * 0.0022 * idle,
+      home.z + spr.back.x - sw * 0.25 - lg * 0.1 + rl.rack * 0.03 + cyc * 0.014);
+    g.rotation.set(
+      spr.rise.x + rl.away * 0.3 + rl.jolt * 0.05 - sw * (hammer ? 1.5 : melee ? 1.2 : 0.4) + lg * 0.5 - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
+      0.06 + sw * (melee ? 1.0 : 0.6) + spr.twist.x - spr.swx.x * 2 + rl.away * 0.3,
+      spr.roll.x + spr.lean.x + rl.away * (F.reload === 'shells' ? 0.7 : 0.35) + (melee ? sw * (hammer ? 0.3 : 0.9) : 0) + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
+    const parts = vm.parts[c];
+    if (parts?.pump) parts.pump.position.z = Math.min(1, cyc + rl.rack) * 0.09;
+    if (parts?.bolt) { parts.bolt.rotation.z = Math.min(1, cyc * 2.2 + rl.rack * 2) * 0.7; parts.bolt.position.z = Math.max(0, Math.min(1, cyc * 1.6 - 0.6 + rl.rack)) * 0.06; }
+    // the flash: two or three frames of it, a new size and angle every round, and a light on the gun; the laser glows as it charges
+    const fl = vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[c] || 0xffd060;
+    vm.flash.visible = fl || chg > 0.05; vm.glow.intensity = fl ? 0.7 * F.flash : chg * 0.5;
+    if (vm.flash.visible) {
+      g.updateMatrix(); vm.flash.position.copy(vm.muzzle[c]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, fl ? gf.flashRoll : t * 9);
+      vm.flash.scale.setScalar(fl ? gf.flashK * (0.3 + vmKick * 0.25) : chg * 0.9); vm.flashMat.color.setHex(col); vm.glow.color.setHex(col); vm.glow.position.copy(vm.flash.position);
+    }
   }
 
   // the lobby preview draws into the rectangle the panel left for it
