@@ -11,6 +11,7 @@ import { TurnsEntry } from './turns/TurnsPill.jsx';
 import { ModeToggles, useModes } from './modes/Modes.jsx';
 import { familyHandle } from './modes/family.js';
 import { showEvoNewsBanner } from './shellNews.js';
+import { evoNewsLine } from './barn/evoNotes.js';
 
 export function Link({ to, className = '', children, ...rest }) {
   return <a href={to} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} {...rest}>{children}</a>;
@@ -158,8 +159,13 @@ export function Shell({ path, children }) {
       </header>
       {news && (
         <div className="evo-news-banner" role="status" data-test="evo-news-banner">
-          <p>Nurse Hikari wants to talk to you — she has important news about {me.evoNews.name}.</p>
-          <Link to="/barn/center" className="btn small" data-test="evo-news-talk">Talk to Nurse</Link>
+          {me.evoNews.generic ? <>
+            <p>{evoNewsLine(me.evoNews)}</p>
+            <button type="button" className="btn small" data-test="evo-news-see" onClick={() => { const { id, form } = me.evoNews; api('POST', '/barn/evo-news/ack', { bug: id }).then(() => refreshSession()).catch(() => {}); navigate(`/barn?room=dex&pin=${encodeURIComponent(form)}`); }}>See it</button>
+          </> : <>
+            <p>Nurse Hikari wants to talk to you — she has important news about {me.evoNews.name}.</p>
+            <Link to="/barn/center" className="btn small" data-test="evo-news-talk">Talk to Nurse</Link>
+          </>}
         </div>
       )}
       {me?.foremanNote && !work && (

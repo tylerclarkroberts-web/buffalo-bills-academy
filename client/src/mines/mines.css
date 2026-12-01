@@ -598,3 +598,5 @@ body.in-mines { background: #020402; }
 @media (orientation: landscape) and (max-height: 520px) { .mz-chip { top: 8px; } .mz-card { bottom: 8px; } .mz-card.mz-verdict { bottom: auto; top: 22%; } }
 @keyframes mz-pulse { 50% { border-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .mz-chip.losing { animation: none; } }
+/* The partner can evolve this shift: the facts, once, at clock-in (client/src/barn/evoNotes.js). */
+.m-evolve-ready { margin: 0; max-width: 52ch; color: #d79bff; font-size: 13px; line-height: 1.35; text-shadow: none; }

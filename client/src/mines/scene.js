@@ -662,7 +662,7 @@ export class MineScene {
     else m.mesh.rotation.z *= 0.85;
   }
   /** The day's purple pool (server/mines.js, purpleSpot): there for every miner, mined by none. A dark rim, the liquid, a paler eye, and its own light. */
-  addPurple({ x, y }) {
+  addPurple({ x, y }, { calls = false } = {}) {
     const at = new THREE.Vector3(x * TILE, 0, y * TILE), flat = (mesh, h) => { mesh.rotation.x = -Math.PI / 2; mesh.position.copy(at).setY(h); this.scene.add(mesh); return mesh; };
     flat(new THREE.Mesh(new THREE.CircleGeometry(0.98, 24), new THREE.MeshBasicMaterial({ color: '#1c0b2e' })), 0.016);
     // its own blocky liquid: the acid's texture is green, and green times purple is mud
@@ -672,6 +672,8 @@ export class MineScene {
     flat(new THREE.Mesh(new THREE.CircleGeometry(0.84, 24), new THREE.MeshBasicMaterial({ map: tex })), 0.022);
     this.purpleEye = flat(new THREE.Mesh(new THREE.CircleGeometry(0.3, 16), new THREE.MeshBasicMaterial({ color: '#f0d4ff', transparent: true, opacity: 0.55 })), 0.028);
     this.purpleLight = new THREE.PointLight('#a040ff', 18, 11, 1.3); this.purpleLight.position.copy(at).setY(0.7); this.scene.add(this.purpleLight);
+    // Your bug is ready to evolve: the pool calls to it. A faint ring that swells and fades, and a little more light.
+    if (calls) { this.purpleRing = flat(new THREE.Mesh(new THREE.RingGeometry(0.98, 1.2, 32), new THREE.MeshBasicMaterial({ color: '#d79bff', transparent: true, opacity: 0.4, depthWrite: false })), 0.03); this.purpleCalls = true; }
   }
   /** v67: 'acid' = glowing, minable; 'damp' = dark wet rock, not in yet. What you see is what you can mine. */
   setAcid(on) {
@@ -944,7 +946,8 @@ export class MineScene {
     if (this.horror?.target) this.lamp.intensity = Math.max(0.25, this.lamp.intensity * (0.08 + 0.92 * this.horror.lamp)); // Horror Night: it barely holds on
     if (this.purpleLight) { // it breathes, slower than the acid does
       const k = this.reduce ? 0 : Math.sin(now / 620);
-      this.purpleLight.intensity = 18 + k * 7; this.purpleEye.scale.setScalar(1 + k * 0.25);
+      this.purpleLight.intensity = (this.purpleCalls ? 24 : 18) + k * 7; this.purpleEye.scale.setScalar(1 + k * 0.25);
+      if (this.purpleRing) { const c = this.reduce ? 0.5 : (now / 1800) % 1; this.purpleRing.scale.setScalar(1 + c * 0.35); this.purpleRing.material.opacity = this.reduce ? 0.35 : 0.45 * (1 - c); }
     }
     this.poolLight.intensity = this.acidIn ? 11 + (this.reduce ? 0 : Math.sin(now / 380) * 4) : 1.6;
     if (this.horror?.target) this.poolLight.intensity *= 0.65; // the acid still glows (the liquid itself is unlit and unfogged), it just lights less of the tunnel

@@ -15,6 +15,8 @@ import Bout, { mergeFight } from './Bout.jsx';
 import Ring from './Ring.jsx';
 import FightFx from './FightFx.jsx';
 import BugCard, { TypeChip, STAGES, VarietyNote } from './BugCard.jsx';
+import EvoBadge from './evoBadge.js';
+import { readyLine, newFormsOf, evoNewsLine } from './evoNotes.js';
 import FactCard from './FactCard.jsx';
 import { varietyFor } from '../../../server/engine/variety.js';
 import { TYPES, RARITY, typeOf, rarityOf } from '../../../server/engine/bug-types.js';
@@ -181,7 +183,7 @@ function Farm({ stable, busy, act, take, setMsg }) {
     {stable.farm?.length ? <ul className="farm-list">
       {stable.farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
         <BugThumb bug={bug} />
-        <span className="farm-name"><b>{bug.name}</b><span className="small muted">Lv {bug.level} · {bug.speciesName}{bug.evo ? ` · Stage ${bug.evo === 2 ? 'III' : 'II'}` : ''}</span></span>
+        <span className="farm-name"><b>{bug.name}</b><span className="small muted">Lv {bug.level} · {bug.speciesName}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} small />}</span>
         <button className="btn small" onClick={() => back(bug)} disabled={busy || (full && pickOut == null)} data-test="farm-back">{full ? 'Swap in' : 'Bring back'}</button>
       </li>)}
     </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken, new bugs come here. Or send one from its stall.</p>}
@@ -202,7 +204,8 @@ const HELP = {
  * bug is and its type are posted either way. */
 const FORMS = DEX_ORDER.flatMap(({ bug, no }) => (isSteeze(bug.id) ? [0] : STAGES.map((_, evo) => evo)).map((evo) => ({ bug, evo, key: formOf(bug.id, evo), no: String(no).padStart(2, '0') }))); // in Bugdex order, so ‹ › flip that way too. STEEZE has no evolved stages.
 const FORM = new Map(FORMS.map((form) => [form.key, form]));
-function Bugdex({ seen }) {
+function Bugdex({ seen, pin = [] }) {
+  const pinned = pin.map((key) => FORM.get(key)).filter((form) => form && seen.includes(form.key));
   const met = FORMS.filter((form) => seen.includes(form.key)), [open, setOpen] = useState(null), dialog = useRef(null), shut = useRef(null), on = FORMS.find((form) => form.key === open);
   useEffect(() => { const el = dialog.current; if (el && !el.open) { el.showModal(); shut.current.focus({ preventScroll: true }); } }, [open]); // Close, not the first arrow, so Enter does the safe thing
   const flip = (step) => setOpen(met[(met.indexOf(on) + step + met.length) % met.length].key);
@@ -217,6 +220,7 @@ function Bugdex({ seen }) {
   return <div className="dex" data-test="bugdex">
     <p className="small dex-count" data-test="dex-count"><b className="num">{met.length} of {FORMS.length}</b> met{!met.length ? '. They turn up in fights and down the mine.' : met.length === FORMS.length ? '. That is all of them. They would like some privacy now.' : ''}</p>
     <p className="small barn-lore" data-test="dex-lore">{met.length === FORMS.length ? 'Every page full. Listen. Can you hear the kneeling?' : loreLine(`dex:${met.length}`, LORE)}</p>
+    {pinned.length > 0 && <div className="dex-pin" data-test="dex-pin"><span className="small">New form</span>{pinned.map((form) => <React.Fragment key={form.key}>{tile(form)}<b className="small">{form.bug.name} <EvoBadge evo={form.evo} small /></b></React.Fragment>)}</div>}
     <ol className="dex-grid">
       {DEX_TIERS.flatMap((tier) => [
         <li key={`tier-${tier.rarity}`} className={`dex-tier r${tier.rarity}`} data-test="dex-tier"><span aria-hidden="true">{tier.mark}</span> {tier.name} <i className="num">{tier.bugs.length}</i></li>,
@@ -292,13 +296,14 @@ function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFar
       {pen.style?.evo === 1 && pen.style?.variety && <VarietyNote variety={pen.style.variety} short bare={!pen.botched && pen.species !== 'steeze'} />}
       {pen.gym?.juiced ? <span className="bs-gym" data-test="barn-juiced" title={`Unruly ${pen.gym.unruly} · mine pace ${Math.round(pen.gym.mineSpeed * 100)}% · roid rage ${Math.round(pen.gym.rage * 100)}%`}>💉 JUICED · RAGE {Math.round(pen.gym.rage * 100)}%</span>
         : pen.gym?.strain >= 40 ? <span className="bs-gym strain" data-test="barn-overworked">OVERWORKED</span> : null}
-      {pen.evo > 0 && <span className="small barn-title" data-test="barn-evo">{pen.evo === 2 ? 'Stage III' : 'Stage II'}{pen.botched ? `, more or less · ${pen.botched}` : ''}</span>}
+      {pen.evo > 0 && <EvoBadge evo={pen.evo} botched={pen.botched} test="barn-evo" />}
       {stable.bugs.length > 1 && (pen.partner ? <span className="bs-partner small" data-test="barn-partner">★ Partner</span>
         : <button className="btn small ghost" onClick={makePartner} disabled={busy || !!b.live} data-test="make-partner">Make partner</button>)}
     </div>
     {pen.sick && <p className="barn-warn small" role="status" data-test="barn-sick">{pen.name} drank something purple in the mines. Feeding it will not help. The <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button> might.</p>}
     {pen.taken && <p className="barn-warn small" role="status" data-test="barn-taken">{pen.name} left with someone at the mine lift. There is a ticket in its stall. Take it to the <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button>.</p>}
     {pen.fainted && !pen.sick && !pen.taken && <p className="barn-warn small" role="status" data-test="barn-fainted">Fainted {WHERE[pen.faintedIn] || 'in the mines'}{pen.faintedBy ? `, beaten by ${pen.faintedBy}` : ''}. The <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button> fixes it free in an hour, or now for ${pen.healCost}.</p>}
+    {pen.evolveReady && <p className="barn-warn barn-ready small" role="status" data-test="barn-ready">{readyLine(pen.name, pen.evolveReady)}</p>}
     {pen.heesheeHeld && <p className="barn-warn small" role="status" data-test="barn-heeshee-held">Your bug is nowhere to be found. The Heeshee Mazode took it.</p>}
     {pen.starving > 0 && <p className={`barn-warn w${pen.starving} small`} role="status" data-test="barn-warn">{pen.name} {WARN[pen.starving]}</p>}
     <div className="bs-grid">
@@ -378,6 +383,7 @@ function BarnHome({ me }) {
   const [help, setHelp] = useState(false);
   // The Barn's rooms: your stalls, the ring, the circuit, the gym, the Bugdex. /barn?room=circuit (or gym, or dex) opens on that one.
   const [view, setView] = useState(() => { const room = new URLSearchParams(window.location.search).get('room'); return ['circuit', 'gym', 'dex', 'trade'].includes(room) ? room : 'stalls'; });
+  const [pin, setPin] = useState(() => new URLSearchParams(window.location.search).get('pin')); // /barn?room=dex&pin=species:1 puts a new form first
   const ring = view === 'ring', stalls = view === 'stalls';
   const setRing = (on) => setView(on ? 'ring' : 'stalls');
   const ringOpened = useRef(false);
@@ -498,7 +504,9 @@ function BarnHome({ me }) {
             <button className="btn small ghost barn-help-btn" onClick={() => setHelp(!help)} aria-expanded={help} aria-controls="barn-help" title="How the Barn works" data-test="barn-help">?</button>
             <button className="btn small ghost" onClick={() => { const v = !sound; setSnd(v); setSound(v); if (v && pen?.stage === 'creature') voice(BY_ID[pen.species]?.voice); }} aria-pressed={sound} title="Barn sounds">{sound ? '🔊' : '🔈'}</button>
           </div>
-          {b.evoNews && <p className="barn-warn barn-news" role="status" data-test="barn-evo-news">Nurse Hikari left word at the Bug Center — important news about {b.evoNews.name}.</p>}
+          {b.evoNews && (b.evoNews.generic
+            ? <p className="barn-warn barn-news" role="status" data-test="barn-evo-news">{evoNewsLine(b.evoNews)} <button type="button" className="linklike" data-test="barn-evo-news-see" onClick={() => { const form = b.evoNews.form; setPin(form); setView('dex'); act(async () => { take(await api('POST', '/barn/evo-news/ack', { bug: b.evoNews.id })); await refreshSession(); }); }}>See it</button></p>
+            : <p className="barn-warn barn-news" role="status" data-test="barn-evo-news">Nurse Hikari left word at the Bug Center — important news about {b.evoNews.name}.</p>)}
           {b.foremanNote && (
             <p className="barn-warn barn-news barn-foreman-note" role="status" data-test="foreman-note">
               {b.foremanNote.text}
@@ -519,7 +527,7 @@ function BarnHome({ me }) {
         {fx && <FightFx you={fx.you} them={fx.them} reduced={reduced} Thumb={BugThumb} onDone={() => setFx(null)} />}
         {view === 'circuit' && <Circuit b={b} busy={busy} act={act} boutOpen={!!bout} />}
         {view === 'gym' && <Gym b={b} sel={pen?.id} busy={busy} act={act} take={take} now={now} />}
-        {view === 'dex' && <Bugdex seen={b.dex || []} />}
+        {view === 'dex' && <Bugdex seen={b.dex || []} pin={[...new Set([...(pin ? [pin] : []), ...newFormsOf(stable?.bugs, b.serverNow)])]} />}
         {view === 'trade' && <Trades meId={me.id} Thumb={BugThumb} onChange={load} />}
         {stalls && (stable?.bugs.length > 0 || stable?.farm?.length > 0) && <Stalls stable={stable} sel={sel === 'build' || sel === 'farm' ? sel : pen?.id} onPick={pick} />}
         {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} />}

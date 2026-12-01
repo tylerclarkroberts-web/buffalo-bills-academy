@@ -64,10 +64,11 @@ test('it leaves with him when the shift ends, and nothing works on it but the Bu
 test('the rebuild costs a bug the owner picks: it is gone, the partner is stage three, and no money moves', (t) => {
   const f = fixture(t);
   f.partner(24); f.barn.collect('ann');
-  assert.throws(() => f.barn.heal('ann'), /wants parts/);
-  assert.throws(() => f.barn.heal('ann', { donor: 12345 }), /wants parts/);
+  assert.throws(() => f.barn.heal('ann'), (e) => e.code === 'specialist_required', 'nothing happens without consent');
+  assert.throws(() => f.barn.heal('ann', { confirmEvolve: true }), /wants parts/);
+  assert.throws(() => f.barn.heal('ann', { donor: 12345, confirmEvolve: true }), /wants parts/);
   const spare = f.barn.doc.bench.ann[0];
-  const r = f.barn.heal('ann', { donor: spare.bornAt });
+  const r = f.barn.heal('ann', { donor: spare.bornAt, confirmEvolve: true });
   assert.deepEqual([r.evolved.stage, r.evolved.donor.name, r.evolved.botched, r.cost], [2, 'Spare', null, 0]);
   assert.equal(f.ann.bankroll, 1001);
   assert.deepEqual(f.barn.doc.bench.ann, []);
@@ -81,7 +82,7 @@ test('an owner with no other bug pays half their cash instead', (t) => {
   const f = fixture(t);
   f.partner(23, false); f.barn.collect('ann');
   assert.deepEqual(f.barn.view('ann').pen.donors, []);
-  const r = f.barn.heal('ann');
+  const r = f.barn.heal('ann', { confirmEvolve: true });
   assert.deepEqual([r.evolved.donor, r.evolved.bill.took, f.ann.bankroll], [null, 500.5, 500.5]);
   assert.equal(f.barn.doc.pens.ann.evo, 2);
 });
@@ -90,7 +91,7 @@ test('one rebuild in fifteen leaves it sure it is a man: polite, salaried or squ
   for (const [i, quirk] of MAN_QUIRKS.entries()) {
     const f = fixture(t, { botch: 0, quirk: i });
     f.partner(23, false); f.barn.collect('ann');
-    assert.equal(f.barn.heal('ann').evolved.botched, quirk);
+    assert.equal(f.barn.heal('ann', { confirmEvolve: true }).evolved.botched, quirk);
     assert.equal(f.barn.fighter('ann', f.barn.doc.pens.ann).botched, quirk);
   }
   // Each of them costs fights against the same bug unbotched, and none of them is hopeless.

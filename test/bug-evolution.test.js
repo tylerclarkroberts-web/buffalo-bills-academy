@@ -62,7 +62,7 @@ test('the Bug Center rebuilds it at once for half the owner\'s cash, and it leav
   const f = fixture(t);
   f.partner(12);
   f.mines.quit(f.ann, f.mines.start(f.ann, V).shiftId, V);
-  const out = f.barn.heal('ann');
+  const out = f.barn.heal('ann', { confirmEvolve: true });
   assert.deepEqual(out.evolved.bill, { had: 1001, took: 500.5, left: 500.5 });
   assert.equal(f.ann.bankroll, 500.5);
   assert.deepEqual([out.evolved.botched, out.evolved.levelBefore, out.evolved.levelAfter], [null, 9, 12], 'the XP it was holding counts at once');
@@ -81,7 +81,7 @@ test('one rebuild in fifteen is botched: same bill, and a quirk for good', (t) =
   assert.equal(BOTCH_ODDS, 15);
   f.partner(10); f.ann.bankroll = 0;
   f.mines.quit(f.ann, f.mines.start(f.ann, V).shiftId, V);
-  const out = f.barn.heal('ann');
+  const out = f.barn.heal('ann', { confirmEvolve: true });
   assert.deepEqual([out.evolved.botched, out.evolved.bill.took, out.pen.botched, out.pen.evo, out.pen.style.botched], ['berserk', 0, 'berserk', 1, 'berserk'], 'someone with nothing pays nothing');
   const clean = { ...f.barn.fighter('ann', f.barn.doc.pens.ann), botched: undefined, plain: true };
   const fights = (quirk) => Array.from({ length: 40 }, (_, i) => simulateBout({ ...clean, botched: quirk }, clean, `q${i}`));
@@ -109,4 +109,19 @@ test('the purple pool is on everybody\'s way to the first acid, the same tile fo
   assert.ok(at(a.purplePool) >= 3 && at(a.purplePool) < at(raw.pools[0]), 'between the lift and the first pool');
   assert.ok(!raw.pools.some((p) => p.x === a.purplePool.x && p.y === a.purplePool.y), 'and not in an acid pool');
   assert.equal(a.purple, undefined, 'nobody here drinks it');
+});
+
+test('clock-in warns when the partner is ready, and its pool calls to it; nobody else gets either', (t) => {
+  const f = fixture(t, { purple: 999 });
+  f.partner(9);
+  assert.equal(f.mines.office(f.ann).evolveReady, undefined, 'a level 9 is not ready');
+  const quiet = f.mines.start(f.ann, V);
+  assert.equal(quiet.purpleCalls, undefined);
+  f.mines.quit(f.ann, quiet.shiftId, V);
+  f.barn.doc.pens.ann.xp = xpFor(11); f.barn.save();
+  const ready = f.mines.office(f.ann).evolveReady;
+  assert.deepEqual([ready.name, ready.chance, ready.bill, ready.from, ready.to], [f.barn.doc.pens.ann.name, 0.5, 500.5, 0, 1]);
+  const shift = f.mines.start(f.ann, { ...V, afterShiftId: quiet.shiftId });
+  assert.equal(shift.purple, undefined, 'this roll misses: the warning does not give the roll away');
+  assert.equal(shift.purpleCalls, true, 'but the pool glows for a bug that is ready');
 });

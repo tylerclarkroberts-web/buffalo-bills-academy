@@ -3,19 +3,21 @@
 // corner. Original pixel art (SVG rects), every sign and line in Japanese (訳 shows the English). Talking to Nurse
 // Hikari heals a fainted bug to full while its pod lights up the machine to a little WebAudio jingle.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, refreshSession } from '../api.js';
+import { api, refreshSession, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import Dizzy from '../barn/Dizzy.jsx';
-import { NURSE, STEEZE_WHO, greeting, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, STAGE, COUNTER, after, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
+import { NURSE, STEEZE_WHO, greeting, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
 import { healChime, podBlip, drill } from './chime.js';
 import { drawBug } from '../barn/sprite.js';
-import { BY_ID } from '../../../server/engine/creatures.js';
+import { BY_ID, STAGE_CAPS } from '../../../server/engine/creatures.js';
+import EvoBadge, { stageName } from '../barn/evoBadge.js';
 import './bugcenter.css';
 
 const W = 160, H0 = 112; // a portrait phone gets a deeper room (more floor), never a narrower one
 const SOUND_KEY = 'bba.centerSound';
 const PORTRAIT = '/bugcenter/hikari.webp';
 const PORTRAIT_FLUSHED = '/bugcenter/hikari-flushed.webp';
+export const MOMENT_HOLD_MS = 1500; // the evolution moment ignores taps this long, so a tap-through cannot skip it
 
 function Sign({ k, en, x, y, H, size = 1, className = '' }) {
   const s = SIGNS[k];
@@ -199,19 +201,60 @@ function Receipt({ evolved }) {
   );
 }
 
-function Reveal({ evolved, pen, en }) {
+/** One bug, drawn still, for the consent screen and the evolution moment. `plain` draws it as it was before (no evolved style). */
+function Still({ species, style, level, size = 128, plain = false, label }) {
   const ref = useRef(null);
   useEffect(() => {
-    const c = ref.current, bug = BY_ID[evolved.species]; if (!c || !bug) return;
+    const c = ref.current, bug = BY_ID[species]; if (!c || !bug) return;
+    const { evo: _e, variety: _v, botched: _b, ...rest } = style || {};
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
-    drawBug(x, bug, { w: c.width, h: c.height, still: true, fill: 0.9, style: pen?.style, level: evolved.levelAfter });
-  }, [evolved, pen]);
-  const back = BACK(evolved.name), stage = STAGE(evolved.botched, evolved.stage);
+    drawBug(x, bug, { w: c.width, h: c.height, still: true, fill: 0.9, style: plain ? rest : style, level });
+  }, [species, style, level, plain]);
+  return <canvas ref={ref} width={size} height={size} role="img" aria-label={label} />;
+}
+
+/** Before the bill: one screen, always in English. What it becomes and what it costs; nothing is taken until the button. */
+function Consent({ pen, c, onYes, onNo }) {
+  const k = consentFor(pen, pen?.specialist, c.donor || null);
+  if (!k) return null;
   return (
-    <div className="bc-reveal" data-test="bc-reveal">
-      <canvas ref={ref} width={192} height={192} role="img" aria-label={`${evolved.name}, rebuilt`} />
-      <p className="bc-cap">{back.ja}{(en || evolved.copy) && <small lang="en">{back.en}</small>}</p>
-      <p className="bc-stage" data-test="bc-stage">{stage.ja} · Lv {evolved.levelBefore} → {evolved.levelAfter}{(en || evolved.copy) && <small lang="en">{stage.en}</small>}</p>
+    <div className="bc-op bc-consent" data-test="bc-consent" role="dialog" aria-label={`${k.name} is evolving`} lang="en" onClick={(e) => e.stopPropagation()}>
+      <Still species={pen.species} style={pen.style} level={pen.level} size={112} plain label={k.name} />
+      <h2 className="bc-consent-title">{k.name} is evolving</h2>
+      <p className="bc-consent-stage" data-test="bc-consent-stage">{stageName(k.from)} → {stageName(k.to)} · level cap {k.capBefore} → {k.capAfter}</p>
+      {k.cost?.bill && <p className="bc-consent-cost" data-test="bc-consent-cost">The specialist takes half your cash: <b>{usd(k.cost.bill.took)}</b><small>You have {usd(k.cost.bill.had)}. No refunds.</small></p>}
+      {k.cost?.parts && <p className="bc-consent-cost" data-test="bc-consent-cost">He takes <b>{k.cost.parts.name}</b> for parts.<small>It does not come back. No cash.</small></p>}
+      {c.err && <p className="bc-consent-err" role="alert">{c.err}</p>}
+      <div className="bc-consent-acts">
+        <button className="bc-choice" onClick={onYes} disabled={c.busy} data-test="bc-consent-yes">{c.busy ? '…' : k.button}</button>
+        <button className="bc-choice ghost" onClick={onNo} disabled={c.busy} data-test="bc-consent-no">Not now</button>
+      </div>
+    </div>
+  );
+}
+
+/** The curtain opens: before and after side by side, the stage change, the new level cap and what got better. */
+function Moment({ evolved, before, after, held }) {
+  const to = evolved.stage || 1, from = to - 1;
+  const learned = (after?.abilities || []).filter((m) => m.unlocked && !(before?.abilities || []).find((o) => o.name === m.name && o.unlocked)).map((m) => m.name);
+  const hp = before && after && before !== after && before.maxHp && after.maxHp ? [before.maxHp, after.maxHp] : null;
+  const back = BACK(evolved.name);
+  return (
+    <div className="bc-moment" data-test="bc-reveal" lang="en">
+      <EvoBadge evo={to} botched={evolved.botched} test="bc-stage" />
+      <div className="bc-moment-pair">
+        <figure><Still species={evolved.species} style={(before || after)?.style} level={evolved.levelBefore} plain label={`${evolved.name} before`} /><figcaption>{stageName(from)}</figcaption></figure>
+        <span className="bc-moment-arrow" aria-hidden="true">→</span>
+        <figure className="now"><Still species={evolved.species} style={after?.style || before?.style} level={evolved.levelAfter} label={`${evolved.name}, ${stageName(to)}`} /><figcaption>{stageName(to)}</figcaption></figure>
+      </div>
+      <p className="bc-moment-name"><span lang="ja">{back.ja}</span><small>{back.en}</small></p>
+      <dl className="bc-moment-stats" data-test="bc-moment-stats">
+        <div><dt>Level cap</dt><dd>{STAGE_CAPS[from]} → {STAGE_CAPS[to]}</dd></div>
+        <div><dt>Level</dt><dd>{evolved.levelBefore} → {evolved.levelAfter}</dd></div>
+        {hp && <div><dt>HP</dt><dd>{hp[0]} → {hp[1]}</dd></div>}
+        {learned.length > 0 && <div><dt>New move</dt><dd>{learned.join(', ')}</dd></div>}
+      </dl>
+      {held && <span className="bc-moment-hold" aria-hidden="true" />}
     </div>
   );
 }
@@ -248,9 +291,10 @@ function Cheer({ cheer, en, onNext }) {
 }
 
 /** The specialist's visit: four still panels, the receipt, then the curtain opens. Tap (or Enter) to go on. */
-function Operation({ op, pen, en, onNext }) {
+function Operation({ op, pen, en, onNext, now }) {
   const P = op.panels, evolved = op.r?.evolved, shown = op.r || op.news ? op.step : Math.min(op.step, P.length - 1);
   const newPen = op.subject || op.r?.stable?.bugs.find((bug) => bug.id === evolved?.id) || pen;
+  const held = shown > P.length && now - (op.momentAt || 0) < MOMENT_HOLD_MS;
   const cap = P[shown];
   const showEn = en || op.news || evolved?.copy;
   return (
@@ -261,8 +305,8 @@ function Operation({ op, pen, en, onNext }) {
         <p className="bc-cap" aria-live="polite">{cap.ja}{showEn && <small lang="en">{cap.en}</small>}</p>
       </>}
       {shown === P.length && evolved && <Receipt evolved={evolved} />}
-      {shown > P.length && evolved && <Reveal evolved={evolved} pen={newPen} en={en} />}
-      <span className="bc-next bc-op-next" aria-hidden="true">{op.waiting ? '…' : '▼'}</span>
+      {shown > P.length && evolved && <Moment evolved={evolved} before={op.before || newPen} after={newPen} held={held} />}
+      {!held && <span className="bc-next bc-op-next" aria-hidden="true">{op.waiting ? '…' : '▼'}</span>}
     </div>
   );
 }
@@ -314,7 +358,12 @@ function useTyped(text, speed = 34) {
 export default function BugCenter() {
   const [b, setB] = useState(null);
   const [err, setErr] = useState('');
-  const [en, setEn] = useState(false);
+  const { me } = useSession();
+  const [en, setEnOn] = useState(() => loadEn(globalThis.localStorage, me?.id)); // 訳, remembered per player
+  useEffect(() => { setEnOn(loadEn(globalThis.localStorage, me?.id)); }, [me?.id]);
+  const setEn = (on) => { setEnOn(on); saveEn(globalThis.localStorage, me?.id, on); };
+  const [consent, setConsent] = useState(null); // the English bill screen before the specialist: { panels, donor, busy, err }
+  const [, setTick] = useState(0); // re-renders the evolution moment once its hold is over
   const [sound, setSound] = useState(() => { try { return localStorage.getItem(SOUND_KEY) !== '0'; } catch { return true; } });
   // talk: null (looking around) | { lines, i, mode: 'talk' | 'ask' | 'heal' }
   const [talk, setTalk] = useState(null);
@@ -333,7 +382,7 @@ export default function BugCenter() {
     api('GET', '/barn').then(setB).catch((e) => setErr(e.message));
   }, []);
   const busyRef = useRef(false);
-  busyRef.current = !!(talk || op || cheer);
+  busyRef.current = !!(talk || op || cheer || consent);
   // A tab left open through a mine shift would otherwise keep a stale healthy barn view and offer a normal heal.
   useEffect(() => {
     const refresh = () => {
@@ -376,28 +425,30 @@ export default function BugCenter() {
       setOp({ step: 0, r: { evolved }, panels: PANELS, news: true, subject });
       return;
     }
-    if (line.call) { setTalk(null); setOp({ step: 0, r: null, panels: pen?.taken ? PANELS2 : PANELS }); return; }
+    if (line.call) { setTalk(null); setConsent({ panels: pen?.taken ? PANELS2 : PANELS }); return; }
     if (line.end || talk.i + 1 >= talk.lines.length) { setTalk(null); return; }
     setTalk({ ...talk, i: talk.i + 1 });
   };
-  // The bug is rebuilt and the bill taken only as the last panel is passed, so leaving before then changes nothing.
+  // The bill was taken on the consent screen's button (agree, below); the panels, receipt and moment only tell the story.
   // A news recap already has the receipt payload and never calls /barn/heal.
+  const agree = () => {
+    if (!consent || consent.busy) return;
+    const c = consent, quote = !c.donor ? pen?.specialist?.bill?.took : undefined;
+    setConsent({ ...c, busy: true, err: '' });
+    api('POST', '/barn/heal', healRequest(pen, { specialist: true, donor: c.donor?.id, quote }))
+      .then((r) => { setConsent(null); setOp({ step: 0, r, panels: c.panels, before: pen }); refreshSession(); })
+      .catch((e) => {
+        if (e.code === 'bill_changed') { api('GET', '/barn').then((view) => { setB(view); setConsent({ ...c, busy: false, err: e.message }); }).catch(() => setConsent({ ...c, busy: false, err: e.message })); return; }
+        setConsent(null); setTalk({ lines: [OOPS(e.message)], i: 0, mode: 'talk' });
+      });
+  };
   const opNext = () => {
     if (!op || op.waiting) return;
     const P = op.panels;
     if (op.step < P.length - 1) { if (sound && op.step >= 1) drill(); setOp({ ...op, step: op.step + 1 }); return; }
-    if (op.step === P.length - 1) {
-      if (op.news) { setOp({ ...op, step: P.length }); return; }
-      if (!op.r) {
-        setOp({ ...op, waiting: true });
-        api('POST', '/barn/heal', healRequest(pen, { specialist: true, donor: op.donor })).then((r) => { setOp({ ...op, step: P.length, r, waiting: false }); refreshSession(); })
-          .catch((e) => { setOp(null); setTalk({ lines: [OOPS(e.message)], i: 0, mode: 'talk' }); });
-        return;
-      }
-      setOp({ ...op, step: P.length });
-      return;
-    }
-    if (op.step === P.length) { if (sound) healChime(); setOp({ ...op, step: op.step + 1 }); return; }
+    if (op.step === P.length - 1) { if (op.r || op.news) setOp({ ...op, step: P.length }); return; }
+    if (op.step === P.length) { if (sound) healChime(); setOp({ ...op, step: op.step + 1, momentAt: Date.now() }); later(() => setTick((n) => n + 1), MOMENT_HOLD_MS + 20); return; }
+    if (Date.now() - (op.momentAt || 0) < MOMENT_HOLD_MS) return; // the moment holds; a tap-through cannot skip it
     if (op.news) {
       // Ack only after the reveal, so backing out mid-recap leaves the news pending.
       setOp({ ...op, waiting: true });
@@ -411,6 +462,8 @@ export default function BugCenter() {
     }
     const { healed: _h, cost: _c, evolved, ...view } = op.r;
     setB(view); setOp(null); setTalk({ lines: after(evolved), i: 0, mode: 'talk' });
+    // Seen through to the end: no "evolved!" note waiting in the Barn for this one.
+    api('POST', '/barn/evo-news/ack', { bug: evolved.id }).then(() => refreshSession()).catch(() => {});
   };
   const heal = async (pay) => {
     setTalk({ lines: [WAIT], i: 0, mode: 'heal' });
@@ -464,18 +517,19 @@ export default function BugCenter() {
     }, Math.max(0, 3300 - (Date.now() - t0)));
   };
   const cheerNext = () => { const lines = cheer?.lines; const flushed = !!cheer?.flushed; setCheer(null); if (lines) setTalk({ lines, i: 0, mode: 'talk', flushed }); };
-  const plan = !talk && !op && !cheer ? healPlan(b) : null;
+  const plan = !talk && !op && !cheer && !consent ? healPlan(b) : null;
   if (!b) return <div className="screen bc"><div className="bc-loading muted">{err ? <p role="alert">{err}</p> : 'いらっしゃいませ…'}</div></div>;
   const portrait = talk && talk.mode !== 'heal';
   return (
     <div className="screen bc" data-test="bug-center" lang="ja">
       <div className="bc-fit" ref={fit}>
-        <div className={`bc-scene${op || counter || cheer ? ' bc-dark' : ''}`} style={{ width: box.w, height: box.h, '--u': `${box.w / W}px` }} onClick={talk ? next : op ? opNext : cheer ? cheerNext : undefined}>
-          <Room H={box.H} lit={lit} pod={pod} bow={talk?.mode === 'heal'} flushed={!!talk?.flushed} en={en} onNurse={(e) => { e.stopPropagation(); if (cheer) cheerNext(); else if (talk) next(); else start(); }} />
+        <div className={`bc-scene${op || counter || cheer || consent ? ' bc-dark' : ''}`} style={{ width: box.w, height: box.h, '--u': `${box.w / W}px` }} onClick={consent ? undefined : talk ? next : op ? opNext : cheer ? cheerNext : undefined}>
+          <Room H={box.H} lit={lit} pod={pod} bow={talk?.mode === 'heal'} flushed={!!talk?.flushed} en={en} onNurse={(e) => { e.stopPropagation(); if (consent) return; if (cheer) cheerNext(); else if (talk) next(); else if (op) opNext(); else start(); }} />
           {plan && plan.bugs.length > 1 && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${plan.bugs.length} bugs fainted`} /> <span>{plan.bugs.length}匹：<b>ひんし</b></span>{en && <small lang="en">{plan.bugs.length} fainted</small>}</div>}
           {cheer && <Cheer cheer={cheer} en={en} onNext={cheerNext} />}
-          {!(plan && plan.bugs.length > 1) && !cheer && pen?.stage === 'creature' && pen.fainted && !talk && !op && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${pen.name} ${pen.sick ? 'is not well' : 'fainted'}`} /> <span>{pen.name}：<b>{pen.sick ? 'むらさき' : pen.taken ? 'おあずかり' : 'ひんし'}</b></span>{en && <small lang="en">{pen.sick ? 'purple' : pen.taken ? 'collected' : 'fainted'}</small>}</div>}
-          {op && <Operation op={op} pen={pen} en={en} onNext={opNext} />}
+          {!(plan && plan.bugs.length > 1) && !cheer && !consent && pen?.stage === 'creature' && pen.fainted && !talk && !op && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${pen.name} ${pen.sick ? 'is not well' : 'fainted'}`} /> <span>{pen.name}：<b>{pen.sick ? 'むらさき' : pen.taken ? 'おあずかり' : 'ひんし'}</b></span>{en && <small lang="en">{pen.sick ? 'purple' : pen.taken ? 'collected' : 'fainted'}</small>}</div>}
+          {op && <Operation op={op} pen={pen} en={en} onNext={opNext} now={Date.now()} />}
+          {consent && <Consent pen={pen} c={consent} onYes={agree} onNo={() => { setConsent(null); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} />}
           {counter && <Counter pen={b.pen} en={en} onClose={() => setCounter(false)} />}
           {portrait && <div className="bc-talk" data-test="bc-dialogue">
             <img className={`bc-portrait${talk.flushed ? ' flushed' : ''}`} style={{ height: Math.round(Math.min(box.h * 1.04, (box.w * (box.w / box.h > 1.3 ? 0.5 : 0.98)) / 0.75)) }} src={talk.flushed ? PORTRAIT_FLUSHED : PORTRAIT} alt={`${NURSE.en}, the Bug Center nurse`} data-test="bc-portrait" data-flushed={talk.flushed ? '1' : undefined} draggable="false" />
@@ -486,7 +540,7 @@ export default function BugCenter() {
               <p className="bc-line" aria-live="polite">{typed}{full && !line.ask && !line.pick && !line.choices && <span className="bc-next" aria-hidden="true">▼</span>}</p>
               {(en || line.both) && full && <p className="bc-en" lang="en">{line.en}</p>}
               {line.pick && full && <div className="bc-ask bc-pick" data-test="bc-pick">
-                {pen.donors.map((d) => <button key={d.id} className="bc-choice" lang="en" onClick={(e) => { e.stopPropagation(); setTalk(null); setOp({ step: 0, r: null, panels: PANELS2, donor: d.id }); }} data-test="bc-donor">{d.name} · Lv {d.level}</button>)}
+                {pen.donors.map((d) => <button key={d.id} className="bc-choice" lang="en" onClick={(e) => { e.stopPropagation(); setTalk(null); setConsent({ panels: PANELS2, donor: d }); }} data-test="bc-donor">{d.name} · Lv {d.level}</button>)}
                 <button className="bc-choice ghost" onClick={(e) => { e.stopPropagation(); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} data-test="bc-pick-no" title={PICK.not.en}>{PICK.not.ja}</button>
                 <p className="bc-pick-warn"><span lang="ja">{PICK.warn.ja}</span> <span lang="en">{PICK.warn.en}</span></p>
               </div>}
@@ -506,8 +560,8 @@ export default function BugCenter() {
       </div>
       <nav className="bc-bar">
         <button className="btn ghost small" onClick={() => navigate('/barn')} title="Back to the Barn" data-test="bc-back">◀ 牧場へ{en && <small lang="en"> Barn</small>}</button>
-        <button className="btn ghost small" onClick={() => setCounter(!counter)} disabled={!!talk || !!op || !!cheer} aria-pressed={counter} title="Parts counter" data-test="bc-parts">{COUNTER.title.ja}{en && <small lang="en"> {COUNTER.title.en}</small>}</button>
-        <button className="btn" onClick={start} disabled={!!talk || !!op || !!cheer || counter} title="Talk to the nurse" data-test="bc-talk">話しかける{en && <small lang="en"> Talk</small>}</button>
+        <button className="btn ghost small" onClick={() => setCounter(!counter)} disabled={!!talk || !!op || !!cheer || !!consent} aria-pressed={counter} title="Parts counter" data-test="bc-parts">{COUNTER.title.ja}{en && <small lang="en"> {COUNTER.title.en}</small>}</button>
+        <button className="btn" onClick={start} disabled={!!talk || !!op || !!cheer || !!consent || counter} title="Talk to the nurse" data-test="bc-talk">話しかける{en && <small lang="en"> Talk</small>}</button>
         <button className={`btn ghost small ${en ? 'on' : ''}`} onClick={() => setEn(!en)} aria-pressed={en} title="Show English" data-test="bc-en">訳</button>
         <button className="btn ghost small" onClick={() => setSound(!sound)} aria-pressed={sound} title="Jingle on/off">{sound ? '🔊' : '🔈'}</button>
       </nav>

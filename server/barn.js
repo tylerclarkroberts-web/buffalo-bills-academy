@@ -97,6 +97,11 @@ export const EVO_NEWS_PLAYER = '9dbf29cf-9704-44e7-bdf3-b6d5cd241853';
 export const EVO_NEWS_AT = 1795475094187;
 export const EVO_NEWS_BILL = { had: 10853.56, took: 5426.78, left: 5426.78 };
 const EVO_NEWS_LEVELS = { levelBefore: 9, levelAfter: 10 };
+// Any evolution since this moment that its owner has not seen through to the reveal gets a one-time note:
+// "X evolved! New form added to your Bugdex." (Nov 30 00:00 MST, so last night's rebuilds are announced too.)
+export const EVO_NEWS_SINCE = Date.parse('2026-11-30T07:00:00Z');
+/** What the specialist would take from this much cash: BILL_SHARE, rounded down to the cent. evolve() and rebuild() bill exactly this. */
+export const billOf = (bankroll) => { const had = cents(bankroll); const took = Math.floor(had * 100 * BILL_SHARE) / 100; return { had, took, left: cents(had - took) }; };
 export const purpleChance = (xp, stage = 0, species) => {
   if (isSteeze(species)) return 0;
   return Math.max(0, Math.min(1, (rawLevel(xp) - RANGES[stage][0] + 1) / (RANGES[stage][1] - RANGES[stage][0] + 1)));
@@ -686,7 +691,7 @@ export class Barn {
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= (pen.cap || PAUSED_AT) ? null : xpFor(level + 1), cap: pen.cap || PAUSED_AT,
-      evo: pen.evo || 0, ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
+      evo: pen.evo || 0, ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
       needs: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, Math.round(v)])), cool,
       abilities: movesFor(c.id, level, pen.legacyAbilities || 0), trait: traitFor(c.id),
       battle: battleFor(c.id, level, pen.legacyAbilities || 0, pen.battle),
@@ -1254,6 +1259,21 @@ export class Barn {
     }
     return released;
   }
+  /**
+   * What its owner should know before and at an evolution, as the Barn, the mine office and the Bug Center show it.
+   * `evolveReady`: XP for the next stage is in, so as the partner each mine shift may end it (purple acid at Stage I,
+   * the specialist at the lift at Stage II), `chance` a shift, and what the specialist would take today.
+   * `specialist`: it is sick or collected, and this is the exact bill the consent screen quotes before anything is taken.
+   */
+  evolveNotes(playerId, pen) {
+    if (!pen || pen.stage !== 'creature' || isSteeze(pen.species)) return {};
+    const stage = pen.evo || 0, bankroll = this.store.players?.[playerId]?.bankroll || 0;
+    const donors = stage === 1 ? this.donors(playerId, pen).length : 0, money = !donors ? billOf(bankroll) : null;
+    if (pen.sick || pen.taken) return { specialist: { from: stage, to: stage + 1, capBefore: STAGE_CAPS[stage], capAfter: STAGE_CAPS[stage + 1], ...(money ? { bill: money } : { parts: true }) } };
+    if (stage > 1 || rawLevel(pen.xp || 0) < RANGES[stage][0]) return {};
+    return { evolveReady: { from: stage, to: stage + 1, chance: purpleChance(pen.xp, stage, pen.species), partner: pen === this.doc.pens[playerId], capBefore: STAGE_CAPS[stage], capAfter: STAGE_CAPS[stage + 1],
+      ...(money ? { bill: money.took } : { parts: true }) } };
+  }
   /** Is the partner due an evolution out of `stage`? Hatched, well, at that stage, with the XP for the range's first level. */
   due(playerId, stage = 0) {
     const pen = this.doc.pens[playerId];
@@ -1286,11 +1306,11 @@ export class Barn {
     const donors = this.donors(playerId, pen), donor = donors.find((d) => idOf(d) === Number(donorId)) || null;
     if (donors.length && !donor) throw new GameError('He does not want money. He wants parts. Pick one of your other bugs.', 409);
     const player = this.accounts.ensure(this.store.players[playerId]);
-    const had = cents(player.bankroll), took = donor ? 0 : Math.floor(had * 100 * BILL_SHARE) / 100;
+    const { had } = billOf(player.bankroll), took = donor ? 0 : billOf(player.bankroll).took;
     const botched = this.evoInt(BOTCH_ODDS) === 0 ? MAN_QUIRKS[this.evoInt(MAN_QUIRKS.length)] : null;
     const levelBefore = levelFor(pen.xp, pen.cap);
     const { taken: _t, faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, healthLeft: _hl, ...rest } = pen;
-    const next = { ...rest, evo: 2, evolvedAt: this.now(), ...(botched ? { botched } : {}), ...(donor ? { parts: donor.name } : {}) };
+    const next = { ...rest, evo: 2, evolvedAt: this.now(), evoLevelBefore: levelBefore, ...(botched ? { botched } : {}), ...(donor ? { parts: donor.name } : {}) };
     // The rebuilt bug and the missing donor are one write, and the cash (if any) is taken after it: a crash costs the house.
     const changes = { ...this.slot(playerId, next) };
     if (donor) {
@@ -1320,12 +1340,12 @@ export class Barn {
   evolve(playerId, pen) {
     if (isSteeze(pen?.species)) throw new GameError('The specialist takes one look and sits back down.', 409);
     const player = this.accounts.ensure(this.store.players[playerId]);
-    const had = cents(player.bankroll), took = Math.floor(had * 100 * BILL_SHARE) / 100;
+    const { had, took } = billOf(player.bankroll);
     const botched = this.evoInt(BOTCH_ODDS) === 0 ? QUIRKS[this.evoInt(QUIRKS.length)] : null; // which way it went wrong is its own roll
     const levelBefore = levelFor(pen.xp, pen.cap);
     const { sick: _s, faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, healthLeft: _hl, ...rest } = pen;
     // The bug is saved evolved before the bill is taken, so a crash between the two costs the house, never the bug.
-    this.commitPen(playerId, { ...rest, evo: 1, evolvedAt: this.now(), ...(botched ? { botched } : {}) });
+    this.commitPen(playerId, { ...rest, evo: 1, evolvedAt: this.now(), evoLevelBefore: levelBefore, ...(botched ? { botched } : {}) });
     if (took > 0) this.accounts.change(player, -took, 'barn-evolve', 'Bug Center: the specialist');
     const view = this.view(playerId), now = view.stable.bugs.find((bug) => bug.id === idOf(pen));
     return { ...view, healed: true, cost: took, evolved: { id: idOf(pen), name: pen.name, species: pen.species, botched, levelBefore, levelAfter: now?.level ?? levelBefore, bill: { had, took, left: cents(had - took) } } };
@@ -1370,6 +1390,16 @@ export class Barn {
    * nothing is written until ackEvoNews stamps evoNewsSeen.
    */
   evoNewsOf(playerId) {
+    const special = this.specialEvoNews(playerId);
+    if (special) return special;
+    // Any other evolution since EVO_NEWS_SINCE whose reveal its owner never saw: newest first, one at a time.
+    const pen = this.bugs(playerId).filter((bug) => bug.stage === 'creature' && (bug.evo || 0) > 0 && bug.evolvedAt >= EVO_NEWS_SINCE && !bug.evoNewsSeen)
+      .sort((x, y) => y.evolvedAt - x.evolvedAt)[0];
+    if (!pen) return null;
+    return { id: idOf(pen), name: pen.name, species: pen.species, botched: pen.botched || null, stage: pen.evo, form: formOf(pen.species, pen.evo), generic: true };
+  }
+  /** Breiden's Empusa: the one recap that replays the specialist's panels and receipt from a historical bill. */
+  specialEvoNews(playerId) {
     if (playerId !== EVO_NEWS_PLAYER) return null;
     const pen = this.bugs(playerId).find((bug) => bug.species === 'empusa' && (bug.evo || 0) === 1 && bug.evolvedAt === EVO_NEWS_AT);
     if (!pen || pen.evoNewsSeen) return null;
@@ -1379,32 +1409,41 @@ export class Barn {
     };
   }
   /**
-   * The owner has seen the recap. Stamps evoNewsSeen only: no bill, no ledger, no XP, no stage change.
+   * The owner has seen it: the recap, the reveal, or the note. Stamps evoNewsSeen only: no bill, no ledger, no XP, no
+   * stage change. `bug` names an evolved bug (the Bug Center's reveal); without it, whatever news is pending.
    * Idempotent if the news is already gone or was never pending.
    */
-  ackEvoNews(playerId) {
-    const news = this.evoNewsOf(playerId);
-    if (!news) return this.view(playerId);
-    const pen = this.bugs(playerId).find((bug) => idOf(bug) === news.id);
-    if (!pen || pen.evoNewsSeen) return this.view(playerId);
+  ackEvoNews(playerId, bug = null) {
+    const id = bug != null && Number.isInteger(Number(bug)) ? Number(bug) : this.evoNewsOf(playerId)?.id;
+    if (id == null) return this.view(playerId);
+    const pen = this.bugs(playerId).find((kept) => idOf(kept) === id);
+    if (!pen || !(pen.evo > 0) || pen.evoNewsSeen) return this.view(playerId);
     this.commitPen(playerId, { ...pen, evoNewsSeen: this.now() });
     return this.view(playerId);
   }
   /** The nurse treats a knockout for free after RECOVER_MS or immediately for FAST_HEAL_COST. */
-  heal(playerId, { pay = false, bug, donor, mode, confirmEvolve, specialist, normalHeal } = {}) {
+  heal(playerId, { pay = false, bug, donor, mode, confirmEvolve, specialist, quote } = {}) {
     const pen = this.refresh(playerId, bug);
     if (!pen) throw new GameError('Your barn is empty. The nurse has nobody to heal.', 404);
     if (pen.stage === 'egg') throw new GameError('Eggs do not faint. The nurse pats it anyway.', 409);
     if (pen.stage === 'dead') throw new GameError('The Bug Center cannot help with that one. Lay it to rest.', 409);
-    // The ordinary heal button (mode: 'heal') must never run the specialist's rebuild. A stale Bug Center tab can
-    // otherwise evolve a newly sick or collected bug behind the 3-second pod and skip the panels, receipt and reveal.
-    // Bare /barn/heal (and existing tests) still go through to evolve/rebuild; only the heal UI opts into the guard.
-    const fromHeal = mode === 'heal' || normalHeal === true;
+    // The specialist's rebuild bills half the owner's cash, so it runs only on the owner's explicit yes: the Bug Center's
+    // consent screen sends confirmEvolve with the `quote` it showed. Anything else (the ordinary heal button, a stale
+    // tab, a bare /barn/heal) is refused before a cent moves.
     const fromSpecialist = confirmEvolve === true || specialist === true || mode === 'specialist';
-    if ((pen.sick || pen.taken) && fromHeal && !fromSpecialist && !isSteeze(pen.species)) {
+    if ((pen.sick || pen.taken) && !fromSpecialist && !isSteeze(pen.species)) {
       const err = new GameError(`${pen.name} needs the specialist. Talk to Nurse Hikari first.`, 409);
       err.code = 'specialist_required';
       throw err;
+    }
+    // The bill on the consent screen is the bill: if the cash moved since (another tab, a payout), show the new one first.
+    if ((pen.sick || (pen.taken && !this.donors(playerId, pen).length)) && !isSteeze(pen.species) && quote !== undefined && quote !== null) {
+      const now = billOf(this.accounts.ensure(this.store.players[playerId]).bankroll).took;
+      if (typeof quote !== 'number' || !Number.isFinite(quote) || Math.abs(quote - now) > 0.004) {
+        const err = new GameError(`The bill changed: it is now $${now.toFixed(2)}. Look again.`, 409);
+        err.code = 'bill_changed';
+        throw err;
+      }
     }
     // STEEZE does not evolve: a purple or collected flag on him is treated as an ordinary faint, not a rebuild.
     if (!isSteeze(pen.species)) {

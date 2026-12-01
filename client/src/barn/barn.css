@@ -658,3 +658,11 @@ button.barn-heal { font-size: 10px; }
   .barn-rooms { gap: 3px; }
   .barn-rooms .btn.small { min-width: 0; padding-inline: 2px; font-size: 12px; letter-spacing: 0; white-space: nowrap; }
 }
+/* Ready to evolve: purple, like the pool it will find. */
+.barn-ready { border-color: #b455ff; color: #e3c4ff; }
+.farm-name .evo-badge { margin-top: 2px; justify-self: start; }
+/* A fresh evolution sits first in the Bugdex. */
+.dex-pin { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; padding: 6px 8px; border: 1px dashed #b455ff; border-radius: 8px; }
+.dex-pin > .small:first-child { color: #d79bff; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.dex-pin .dex-tile { flex: none; width: 64px; height: auto; min-height: 60px; padding: 14px 4px 4px; }
+.dex-pin > b { display: grid; gap: 4px; justify-items: start; }
