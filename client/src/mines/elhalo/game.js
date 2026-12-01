@@ -10,6 +10,7 @@ import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, 
 import * as L from './logic.js';
 import { BOUNDS, ELOTE, BUFADORA, groundAt, collide, wallDist, creekX } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
+import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
 import { connect, join, leave, inputSender, post } from './net.js';
 import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from './smooth.js';
@@ -766,27 +767,49 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // touch pad: one pointerId router on the pad so the left-thumb stick, a right-thumb
   // look and FIRE never steal each other's fingers. Fold/resize only moves the pockets.
   const offs = [];
-  let unbindPad = null, padLayout = { width: 0, height: 0, lookRight: 0, stick: null };
+  let unbindPad = null, padLayout = { width: 0, height: 0, lookRight: 0, stick: null }, padKey = '', padEl = null, padSeen = {}, landLock = false;
+  const padRoot = () => root.querySelector('[data-test=elhalo-pad]');
   const readSafe = () => {
     const cs = getComputedStyle(root.closest('.m-elh') || root);
     const n = (k) => parseFloat(cs.getPropertyValue(k)) || 0;
     return { l: n('--safe-l'), r: n('--safe-r'), t: n('--safe-t'), b: n('--safe-b') };
   };
+  // Runs every frame the pad is up: the spots are only rewritten when the pad's size or the
+  // safe area changes (rotate, fold, resize), then the buttons catch up with the match.
   function layoutPad() {
-    const pad = root.querySelector('[data-test=elhalo-pad]');
+    const pad = padRoot();
     if (!pad || pad.hidden) return;
     const r = pad.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
-    const pockets = thumbPockets(r.width, r.height, readSafe());
-    applyPadLayout(pad, pockets);
-    padLayout = {
-      ...pockets,
-      width: r.width, height: r.height, lookRight: r.width * 0.5,
-      stick: { left: pockets.stick.left, top: r.height - pockets.stick.bottom - pockets.stick.height, width: pockets.stick.width, height: pockets.stick.height },
-    };
+    const safe = readSafe(), key = `${r.width}|${r.height}|${safe.l}|${safe.r}|${safe.t}|${safe.b}`;
+    if (key !== padKey || pad !== padEl) {
+      if (pad !== padEl) padSeen = {};
+      padKey = key; padEl = pad;
+      const pockets = thumbPockets(r.width, r.height, safe);
+      applyPadLayout(pad, pockets);
+      padLayout = {
+        ...pockets,
+        stick: { left: pockets.stick.left, top: r.height - pockets.stick.bottom - pockets.stick.height, width: pockets.stick.width, height: pockets.stick.height },
+      };
+      lockLandscape();
+    }
+    syncPad(pad);
+  }
+  // what the pad's own buttons show: grenade counts, the sticky only when you hold one, crouch and scope latches
+  const padSet = (pad, id, what, v) => {
+    const key = id + what; if (padSeen[key] === v) return; padSeen[key] = v;
+    const el = pad.querySelector(`[data-pad-btn="${id}"]`); if (!el) return;
+    if (what === 'n') { const n = el.querySelector('b'); if (n) n.textContent = String(v); el.classList.toggle('empty', !v); }
+    else el.classList.toggle(what, !!v);
+  };
+  function syncPad(pad) {
+    if (adsHeld && (!L.WEAPONS[P.current]?.zoom || me?.seat)) adsHeld = false; // the scope does not follow you onto another gun
+    const frag = Math.max(0, (P.nades.frag || 0) - spent.frag), sticky = Math.max(0, (P.nades.sticky || 0) - spent.sticky);
+    padSet(pad, 'grenade', 'n', frag); padSet(pad, 'sticky', 'n', sticky); padSet(pad, 'sticky', 'show', sticky > 0);
+    padSet(pad, 'crouch', 'held', crouched && !me?.seat); padSet(pad, 'ads', 'held', adsHeld);
   }
   function buttonRects() {
-    const pad = root.querySelector('[data-test=elhalo-pad]');
+    const pad = padRoot();
     if (!pad) return [];
     const pr = pad.getBoundingClientRect(), out = [];
     for (const b of pad.querySelectorAll('[data-pad-btn]')) {
@@ -794,76 +817,96 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const what = b.dataset.padBtn;
       if (what === 'act' && !b.classList.contains('ready')) continue;
       const r = b.getBoundingClientRect();
-      const role = what === 'fire' ? 'fire' : what === 'act' ? 'act' : what === 'ads' ? 'ads' : 'button';
-      out.push({ role, id: what, x: r.left - pr.left, y: r.top - pr.top, width: r.width, height: r.height });
+      out.push({ role: roleOf(what), id: what, round: what !== 'act', x: r.left - pr.left, y: r.top - pr.top, width: r.width, height: r.height });
     }
     return out;
   }
+  const fullscreenEl = () => document.fullscreenElement || document.webkitFullscreenElement;
   function requestFs() {
     const el = root.closest('.m-elh') || root;
-    if (!el || document.fullscreenElement || document.webkitFullscreenElement) return;
+    if (!el || fullscreenEl()) return;
     try { (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {}); } catch { /* not allowed */ }
   }
+  // Android, once fullscreen and in a match: hold the screen sideways, so a phone with
+  // auto-rotate off still gets the wide view. The lobby is left alone. iPhone has no such lock.
+  function lockLandscape() {
+    const pad = padRoot();
+    if (landLock || !PAD || !pad || pad.hidden || !fullscreenEl()) return;
+    try { const p = screen.orientation?.lock?.('landscape'); if (p?.then) { landLock = true; p.catch(() => { landLock = false; }); } } catch { /* not this browser */ }
+  }
+  const onFsChange = () => { if (fullscreenEl()) lockLandscape(); else landLock = false; };
+  const tick = (ms = 8) => { if (controls.haptics) haptic(ms); };
   function detachPad() {
     if (unbindPad) { unbindPad(); unbindPad = null; }
+    document.removeEventListener('fullscreenchange', onFsChange);
+    if (landLock) { landLock = false; try { screen.orientation?.unlock?.(); } catch { /* nothing to undo */ } }
+    padKey = ''; padEl = null;
     input.stick = [0, 0]; input.fire = false; input.act = false; adsHeld = false;
   }
   function attachPad() {
-    const pad = root.querySelector('[data-test=elhalo-pad]');
+    const pad = padRoot();
     if (!pad || unbindPad) return;
     const pointers = createPointerMap();
+    const pocket = () => pad.querySelector('[data-pad=stick]'), base = () => pad.querySelector('[data-pad=base]'), knob = () => pad.querySelector('[data-pad=knob]');
+    const flash = (id, on) => pad.querySelector(`[data-pad-btn="${id}"]`)?.classList.toggle('on', on);
+    let baseAt = null; // the stick ring's centre while a thumb is on it, in the stick pocket's own pixels
+    const putBase = () => { const b = base(); if (b && baseAt) { b.style.left = `${baseAt.x}px`; b.style.top = `${baseAt.y}px`; } };
+    document.addEventListener('fullscreenchange', onFsChange);
     unbindPad = bindPad(pad, {
       pointers,
       layout: () => padLayout,
       buttons: buttonRects,
       onGesture: () => requestFs(),
       onStickStart(absX, absY) {
-        const zone = root.querySelector('[data-pad=stick]'), base = root.querySelector('[data-pad=base]');
-        const r = zone?.getBoundingClientRect();
-        if (base && r) { base.style.left = `${absX - r.left}px`; base.style.top = `${absY - r.top}px`; base.classList.add('on'); }
-        const knob = root.querySelector('[data-pad=knob]');
-        if (knob) knob.style.transform = '';
+        const r = pocket()?.getBoundingClientRect();
+        if (r) { baseAt = { x: absX - r.left, y: absY - r.top }; putBase(); base()?.classList.add('on'); }
+        const k = knob(); if (k) k.style.transform = '';
         input.stick = [0, 0];
       },
       onStickMove(rec) {
+        const c = stickFollow(rec.sx, rec.sy, rec.lastX, rec.lastY);
+        if (baseAt && (c.x !== rec.sx || c.y !== rec.sy)) { baseAt.x += c.x - rec.sx; baseAt.y += c.y - rec.sy; rec.sx = c.x; rec.sy = c.y; putBase(); }
         const v = stickValue(rec.lastX - rec.sx, rec.lastY - rec.sy);
-        const knob = root.querySelector('[data-pad=knob]');
-        if (knob) knob.style.transform = `translate(${v.knobX}px, ${v.knobY}px)`;
+        const k = knob(); if (k) k.style.transform = `translate(${v.knobX}px, ${v.knobY}px)`;
         input.stick = [v.x, v.y];
       },
       onStickEnd() {
-        input.stick = [0, 0];
-        const knob = root.querySelector('[data-pad=knob]'), base = root.querySelector('[data-pad=base]');
-        if (knob) knob.style.transform = '';
-        base?.classList.remove('on');
+        input.stick = [0, 0]; baseAt = null;
+        const k = knob(), b = base();
+        if (k) k.style.transform = '';
+        if (b) { b.classList.remove('on'); b.style.left = ''; b.style.top = ''; } // back to its idle spot
       },
-      onLook(dx, dy) {
-        const d = lookDelta(dx, dy, { settings: controls, zoom, aiming: aimingAt() });
+      onLook(dx, dy, rec, dt) {
+        const d = lookDelta(dx, dy, { settings: controls, zoom, zoomBy: L.WEAPONS[P.current]?.zoom || 1, aiming: aimGripNow(), dt });
         yaw += d.yaw; pitch = Math.max(-1.45, Math.min(1.45, pitch + d.pitch));
       },
       onFire(on) {
-        input.fire = on;
-        root.querySelector('[data-test=pad-fire]')?.classList.toggle('on', on);
+        input.fire = on; if (on) tick(10);
+        flash('fire', on);
       },
-      onAds(on) {
-        adsHeld = on;
-        root.querySelector('[data-test=pad-ads]')?.classList.toggle('on', on);
+      onAds(on, rec) { // tap to latch the scope, tap again to drop it; a long press or a drag is a peek
+        if (on) { rec.wasOn = adsHeld; adsHeld = true; tick(); }
+        else adsHeld = adsOnRelease(rec);
+        flash('ads', on);
       },
       onAct(on) {
-        input.act = on; if (on) actTap = true;
-        root.querySelector('[data-test=pad-act]')?.classList.toggle('on', on);
+        input.act = on; if (on) { actTap = true; tick(); }
+        flash('act', on);
       },
       onButton(id) {
-        const el = root.querySelector(`[data-pad-btn="${id}"]`);
-        el?.classList.add('on');
-        setTimeout(() => el?.classList.remove('on'), 180);
-        if (id === 'more') { root.querySelector('.elh-more')?.classList.toggle('open'); return; }
+        flash(id, true); setTimeout(() => flash(id, false), 180);
+        tick();
+        if (id === 'grenade' || id === 'sticky') { // each button throws its own kind; an empty one only clicks
+          const kind = id === 'sticky' ? 'sticky' : 'frag';
+          if ((P.nades[kind] || 0) - spent[kind] <= 0) { sfx('empty'); return; }
+          nadeKind = kind; input.edges.add('grenade'); return;
+        }
         input.edges.add(id);
       },
     });
-    offs.push(() => detachPad());
     layoutPad();
   }
+  offs.push(() => detachPad());
   if (PAD) attachPad();
 
   // ---- HUD by ref
@@ -1035,7 +1078,28 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('down', 'text', snap?.ph === 'over' ? '' : st === 'downed' ? `¡CAÍSTE! QUE TE LEVANTEN · ${me.cd}` : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '');
     set('bleed', '.on', st === 'downed'); set('bleed', '--k', st === 'downed' ? (me.cd / L.MATCH.downedSecs).toFixed(3) : '0');
   }
-  function aimingAt() { const r = aimRay(eye(), fwd(), 60); return !!r.hit; }
+  // What the crosshair is on, worked out once a frame however many callers and touch-moves ask.
+  // aimingAt(): a foe or a friend is under it. aimGripNow(): 0..1 for the pad's aim assist, which
+  // only cares about foes and also counts a near miss, unless a wall is in the way.
+  let aimFrame = -1, aimOn = false, aimNear = 0;
+  function scanAim() {
+    aimFrame = frames;
+    const o = eye(), d = fwd(), r = aimRay(o, d, 60);
+    aimOn = !!r.hit; aimNear = 0;
+    if (!PAD) return;
+    if (r.hit && ents.en.get(r.hit.id) === r.hit) { aimNear = 1; return; }
+    const now = performance.now(); let to = null, far = 0;
+    for (const e of ents.en.values()) {
+      const c = enemyCenter(e, now), vx = c.x - o.x, vy = c.y - o.y, vz = c.z - o.z, dist = Math.hypot(vx, vy, vz);
+      if (dist > 60 || dist < 0.5) continue;
+      const cos = (vx * d.x + vy * d.y + vz * d.z) / dist; if (cos < 0.97) continue;
+      const g = aimGrip(Math.acos(Math.min(1, cos)), Math.atan2(L.ENEMIES[e.type].radius * 1.4, dist));
+      if (g > aimNear) { aimNear = g; to = { x: vx / dist, y: vy / dist, z: vz / dist }; far = dist; }
+    }
+    if (to && wallDist(o, to, far) < far - 0.6) aimNear = 0;
+  }
+  function aimingAt() { if (aimFrame !== frames) scanAim(); return aimOn; }
+  function aimGripNow() { if (aimFrame !== frames) scanAim(); return aimNear; }
 
   // ---- the loop
   function update(dt) {
@@ -1571,4 +1635,3 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   };
   return api;
 }
-

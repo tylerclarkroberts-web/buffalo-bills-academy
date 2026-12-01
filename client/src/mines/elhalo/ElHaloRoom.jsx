@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './elhalo.css';
 import { createGame } from './game.js';
-import { isCoarse, watchCoarse, needsRotatePrompt, loadSettings, saveSettings, DEFAULT_SETTINGS } from './controls.js';
+import { isCoarse, watchCoarse, needsRotatePrompt, loadSettings, saveSettings, DEFAULT_SETTINGS, canHaptic } from './controls.js';
+import { PAD_ICONS, ICON_SIZE, iconPath } from './padIcons.js';
 import { getLook, saveLook } from './net.js';
 import { LOOK, LOOK_KEYS, DEFAULT_LOOK, cleanLook } from './logic.js';
 import { MUSIC_LEVELS } from './audio.js';
@@ -20,6 +21,26 @@ const ph = (i) => (!i ? '' : i.phase === 'wave' ? `OLEADA ${i.wave}` : i.phase =
 const LOOK_LABEL = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'BIGOTE', cuello: 'CUELLO', cuelloColor: 'COLOR', botas: 'BOTAS' };
 const rgb = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
 const DOTS = ['#1aa6a6', '#f2598c', '#ffbf26', '#8c66f2', '#66cc4d', '#ff8026', '#4d8cff', '#f2f2f2'];
+
+// the touch pad's icons, and the one card that says what they are: shown by itself the first time
+// the pad appears on this device, and from CONTROLES in the menu after that
+const ICON_D = Object.fromEntries(Object.entries(PAD_ICONS).map(([k, rows]) => [k, iconPath(rows)]));
+const PadIcon = ({ name }) => (
+  <svg className="elh-ico" viewBox={`0 0 ${ICON_SIZE} ${ICON_SIZE}`} shapeRendering="crispEdges" aria-hidden="true"><path d={ICON_D[name]} fill="currentColor" /></svg>
+);
+const HELP_SEEN = 'bba.elhalo.padhelp';
+const PAD_WORDS = [['jump', 'JUMP'], ['crouch', 'CROUCH'], ['reload', 'RELOAD'], ['swap', 'SWAP'], ['melee', 'SMACK'], ['nade', 'GRENADE'], ['ads', 'SCOPE']];
+function PadHelp({ onClose }) {
+  return (
+    <div className={`elh-help${onClose ? ' open' : ''}`} data-test="elhalo-help" role={onClose ? 'dialog' : 'status'} aria-label="Touch controls">
+      <p>Left thumb moves. Right thumb looks. Hold FIRE and drag to aim.</p>
+      <ul>
+        {PAD_WORDS.map(([id, word]) => <li key={id}>{id === 'nade' ? <i aria-hidden="true">✶</i> : <PadIcon name={id} />}{word}</li>)}
+      </ul>
+      {onClose && <button type="button" className="m-link" onClick={onClose} data-test="elhalo-help-close">CERRAR</button>}
+    </div>
+  );
+}
 
 // the lobby: who's here and ready, your look with a live turntable preview, and the button that gets you in
 function Lobby({ m, info, touch, look, setLookAt, game, note }) {
@@ -106,6 +127,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   const [settings, setSettings] = useState(() => loadSettings());
   const [vp, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   const [rotateOk, setRotateOk] = useState(false);
+  const [help, setHelp] = useState(null); // 'auto' the first time the pad shows, 'open' from the menu
   const saveT = useRef(0);
   const exitRef = useRef(onExit); exitRef.current = onExit;
   const fsOnce = useRef(false);
@@ -128,6 +150,15 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   }, []);
   const tall = needsRotatePrompt(vp.w, vp.h);
   useEffect(() => { if (!tall) setRotateOk(false); }, [tall]);
+  const padLive = touch && mode.mode === 'playing' && !(info?.phase === 'over' && info?.joined && info?.last);
+  useEffect(() => { // the controls card: once per device, by itself, for a few seconds
+    if (!padLive) return undefined;
+    try { if (localStorage.getItem(HELP_SEEN) === '1') return undefined; localStorage.setItem(HELP_SEEN, '1'); } catch { return undefined; }
+    setHelp('auto');
+    const gone = () => setHelp((h) => (h === 'auto' ? null : h));
+    const id = setTimeout(gone, 12000);
+    return () => { clearTimeout(id); gone(); };
+  }, [padLive]);
 
   useEffect(() => {
     const prevTitle = document.title; document.title = 'EL HALO · HALL OF DOORS';
@@ -206,6 +237,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
     <>
       <button type="button" className="m-btn m-doom-exit" onClick={onExit} data-test="elhalo-exit">{collapseBar ? exitLabel : compactExit}</button>
       <button type="button" className="m-link" onClick={() => { openBoard(); setMenu(false); }} data-test="elhalo-board-btn">MARCADOR</button>
+      <button type="button" className="m-link" onClick={() => { setHelp('open'); setMenu(false); }} data-test="elhalo-help-btn">CONTROLES</button>
       <button type="button" className="m-link" onClick={cycleMusic} data-test="elhalo-music" title="Music volume">MÚSICA {MUSIC_LEVELS[music][0]}</button>
       <button type="button" className="m-link" onClick={() => setMuted((v) => !v)} aria-pressed={!muted} data-test="elhalo-mute">{muted ? '♪ OFF' : '♪ ON'}<span className="sr-only"> game sound</span></button>
     </>
@@ -223,12 +255,12 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         </div>
       )}
       {collapseBar && (
-        <button type="button" className="elh-pause" data-test="elhalo-pause" aria-label="Menu" onClick={() => setMenu((v) => !v)}>{menu ? '✕' : '☰'}</button>
+        <button type="button" className="elh-pause" data-test="elhalo-pause" aria-label="Menu" aria-expanded={menu} onClick={() => { setHelp(null); setMenu((v) => !v); }}>{menu ? '✕' : '☰'}</button>
       )}
       {collapseBar && menu && (
         <div className="elh-menu" data-test="elhalo-menu">
           {menuBits}
-          <ControlSettings settings={settings} onChange={changeControls} />
+          <ControlSettings settings={settings} onChange={changeControls} touch />
           {m === 'paused' && !over && <button type="button" className="m-btn" onClick={() => { setMenu(false); game.current?.resume(); }} data-test="elhalo-resume">▸ BACK IN</button>}
         </div>
       )}
@@ -278,25 +310,19 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
           <div className="elh-pad" data-test="elhalo-pad" hidden={m !== 'playing' || over}>
             <div className="elh-look" data-pad="look" />
             <div className="elh-stick" data-pad="stick" data-test="elhalo-stick"><div className="elh-base" data-pad="base"><div className="elh-knob" data-pad="knob" /></div></div>
-            <div className="elh-acts">
-              <button type="button" data-pad-btn="act" className="act" data-h="actbtn" data-test="pad-act">ACCIÓN</button>
-              <button type="button" data-pad-btn="fire" className="fire" data-test="pad-fire">FIRE</button>
-              <button type="button" data-pad-btn="jump" className="jump" data-test="pad-jump">JUMP</button>
-              <button type="button" data-pad-btn="crouch" className="crouch" data-test="pad-crouch">CROUCH</button>
-              <button type="button" data-pad-btn="reload" className="reload" data-test="pad-reload">RELOAD</button>
-              <button type="button" data-pad-btn="swap" className="swap" data-test="pad-swap">SWAP</button>
-              <button type="button" data-pad-btn="ads" className="ads" data-h="zoombtn" data-test="pad-ads">ADS</button>
-              <div className="elh-more">
-                <button type="button" data-pad-btn="more" className="more" data-test="pad-more">MÁS</button>
-                <div className="elh-more-pop">
-                  <button type="button" data-pad-btn="grenade" className="nade" data-test="pad-grenade">GRENADE</button>
-                  <button type="button" data-pad-btn="melee" className="melee" data-test="pad-melee">SMACK</button>
-                  <button type="button" data-pad-btn="nadekind" className="nkind" data-h="nadekind" data-test="pad-nadekind">✶ PIÑATA</button>
-                </div>
-              </div>
-            </div>
+            <button type="button" data-pad-btn="act" className="act" data-h="actbtn" data-test="pad-act">ACCIÓN</button>
+            <button type="button" data-pad-btn="fire" className="fire" data-test="pad-fire">FIRE</button>
+            <button type="button" data-pad-btn="jump" data-test="pad-jump" aria-label="Jump"><PadIcon name="jump" /></button>
+            <button type="button" data-pad-btn="melee" data-test="pad-melee" aria-label="Smack"><PadIcon name="melee" /></button>
+            <button type="button" data-pad-btn="reload" data-test="pad-reload" aria-label="Reload"><PadIcon name="reload" /></button>
+            <button type="button" data-pad-btn="crouch" data-test="pad-crouch" aria-label="Crouch"><PadIcon name="crouch" /></button>
+            <button type="button" data-pad-btn="swap" data-test="pad-swap" aria-label="Swap guns"><PadIcon name="swap" /></button>
+            <button type="button" data-pad-btn="grenade" className="nade" data-test="pad-grenade" aria-label="Throw a piñata"><span>✶</span><b /></button>
+            <button type="button" data-pad-btn="sticky" className="nade sticky" data-test="pad-sticky" aria-label="Throw a sticky"><span>◆</span><b /></button>
+            <button type="button" data-pad-btn="ads" className="ads" data-h="zoombtn" data-test="pad-ads" aria-label="Scope"><PadIcon name="ads" /></button>
           </div>
         )}
+        {padLive && help && <PadHelp onClose={help === 'open' ? () => setHelp(null) : null} />}
         {showRotate && (
           <div className={`elh-rotate${inMatch ? '' : ' slim'}`} data-test="elhalo-rotate">
             <p>Gira el teléfono de lado para mover y apuntar al mismo tiempo.</p>
@@ -363,7 +389,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   );
 }
 
-function ControlSettings({ settings, onChange }) {
+function ControlSettings({ settings, onChange, touch = false }) {
   const s = settings || DEFAULT_SETTINGS;
   return (
     <div className="elh-settings" data-test="elhalo-settings">
@@ -371,6 +397,7 @@ function ControlSettings({ settings, onChange }) {
       <label>MIRA (ADS)<input type="range" min="0.4" max="2.4" step="0.05" value={s.adsSens} onChange={(e) => onChange({ adsSens: +e.target.value })} data-test="elhalo-ads-sens" /></label>
       <label className="check"><input type="checkbox" checked={!!s.autoFire} onChange={(e) => onChange({ autoFire: e.target.checked })} data-test="elhalo-autofire" /> AUTO-FIRE</label>
       <label className="check"><input type="checkbox" checked={!!s.invert} onChange={(e) => onChange({ invert: e.target.checked })} data-test="elhalo-invert" /> INVERTIR</label>
+      {touch && canHaptic() && <label className="check"><input type="checkbox" checked={s.haptics !== false} onChange={(e) => onChange({ haptics: e.target.checked })} data-test="elhalo-haptics" /> VIBRAR</label>}
     </div>
   );
 }
