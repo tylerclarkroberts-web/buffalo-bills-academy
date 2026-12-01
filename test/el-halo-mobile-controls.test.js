@@ -40,7 +40,8 @@ test('graphics: phones stay on the light tier; a big or strong screen steps up',
   assert.equal(graphicsTier({ w: 1280, h: 720, coarse: false, dpr: 2, cores: 8 }), 'high');
   assert.equal(graphicsTier({ w: 900, h: 600, coarse: false, dpr: 1, cores: 2 }), 'med');
   assert.equal(graphicsTier({ w: 844, h: 390, coarse: true, reduceMotion: true }), 'low');
-  assert.equal(graphicsOpts('high').dpr, 1.75);
+  assert.equal(graphicsOpts('high').dpr, 2);
+  assert.ok(graphicsOpts('low').scale > 1.25, 'phones start sharper than the old fixed 1.25');
   assert.equal(graphicsOpts('low').phoneDogs, true);
   assert.ok(graphicsOpts('high').particles > graphicsOpts('low').particles);
   assert.ok(graphicsOpts('low').far < graphicsOpts('high').far);

@@ -149,7 +149,8 @@
 @media (prefers-reduced-motion: reduce) { .elh-bars.down .elh-shield, .elh-vig.down, .elh-ammo.reloading b, .elh-ammo.low .elh-ammo-read, .elh-ammo.empty .elh-ammo-read { animation: none; } }
 
 /* in-match pause / rotate / settings; safe-area on the HUD */
-.m-elh.elh-inmatch .elh-top { top: max(8px, var(--safe-t)); padding-left: var(--safe-l); padding-right: max(48px, var(--safe-r)); }
+.m-elh.elh-inmatch .elh-top { top: max(8px, var(--safe-t)); padding-left: var(--safe-l); padding-right: var(--safe-r); }
+.m-elh.touch.elh-inmatch .elh-top { padding-left: calc(max(6px, var(--safe-l)) + 46px); } /* the score starts clear of the menu button */
 .elh-pause { position: absolute; top: max(6px, var(--safe-t)); left: max(6px, var(--safe-l)); z-index: 6; width: 44px; height: 44px; border-radius: 10px; border: 1px solid rgba(255,194,58,.5); background: rgba(20,8,24,.72); color: #ffc23a; font: 22px/1 'VT323', monospace; pointer-events: auto; }
 .elh-menu { position: absolute; top: max(54px, calc(var(--safe-t) + 48px)); left: max(8px, var(--safe-l)); z-index: 7; min-width: 220px; max-width: min(360px, 92vw); padding: 10px 12px; background: rgba(20,8,24,.92); border: 1px solid rgba(255,194,58,.5); display: grid; gap: 8px; pointer-events: auto; }
 .elh-menu .m-doom-exit { max-width: none; }

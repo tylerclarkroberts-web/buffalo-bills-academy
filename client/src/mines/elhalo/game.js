@@ -12,6 +12,7 @@ import { BOUNDS, ELOTE, BUFADORA, groundAt, collide, wallDist, creekX } from '..
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { createAudio } from './audio.js';
 import { connect, join, leave, inputSender, post } from './net.js';
+import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from './smooth.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
 
 const EYE = 1.62, CROUCH_EYE = 1.05, CROUCH_SPEED = 0.55, RADIUS = 0.38, GRAV = 16, JUMP = 6.2, SPEED = 5.4;
@@ -39,8 +40,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const pickTier = (w, h) => graphicsTier({ w, h, coarse: PAD, dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency, reduceMotion });
   gfxTier = pickTier(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   const gfx0 = graphicsOpts(gfxTier);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: gfx0.antialias, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx0.dpr));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  // how many pixels we draw per CSS pixel: starts sharp, and smooth.js trades it for frames only when that helps
+  let govMax = Math.min(window.devicePixelRatio || 1, gfx0.dpr), gov = createScaleGovernor({ max: govMax, start: gfx0.scale });
+  renderer.setPixelRatio(gov.scale);
   renderer.autoClear = false;
   const scene = new THREE.Scene();
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
@@ -108,7 +111,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
 
   // ---- the shared world as the server last told us
-  let snap = null, me = null, myId = null, joined = false, joining = false, lastAg = null, lastSnapAt = 0, prevSt = null;
+  let snap = null, me = null, myId = null, joined = false, joining = false, lastAg = null, prevSt = null;
   let pending = [], sendT = 0, status = 'connecting', infoKey = '';
   // the town's locals: street dogs (fewer on phones; the stuck pair always) and the elote man with his cart
   const nFree = Math.min(DOG_PLANS.length, touch ? DOG_COUNT.phone : DOG_COUNT.free);
@@ -134,18 +137,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let truckObj = null, truckGun = null, truckGunIdx = -1;
   const jeep = makeJeep(); jeep.root.visible = false; scene.add(jeep.root);
   let jeepObj = null;
-  const lerpTo = (o, x, y, z, yw, now, dur) => {
-    if (o.to) { const k = Math.min(1, (now - o.t0) / o.dur); o.from = { x: o.from.x + (o.to.x - o.from.x) * k, y: o.from.y + (o.to.y - o.from.y) * k, z: o.from.z + (o.to.z - o.from.z) * k, yaw: angLerp(o.from.yaw, o.to.yaw, k) }; }
-    else o.from = { x, y, z, yaw: yw };
-    o.to = { x, y, z, yaw: yw }; o.t0 = now; o.dur = dur;
-  };
-  const cur = (o, now) => { const k = Math.min(1, (now - o.t0) / o.dur); return { x: o.from.x + (o.to.x - o.from.x) * k, y: o.from.y + (o.to.y - o.from.y) * k, z: o.from.z + (o.to.z - o.from.z) * k, yaw: angLerp(o.from.yaw, o.to.yaw, k) }; };
+  // where things are between updates (smooth.js): drawn a tick and a half in the past, sliding between the positions the
+  // server sent. `to` and `from` are the two newest of those.
+  const LAG = 1.5 / L.MATCH.tickHz, COAST = 1 / L.MATCH.tickHz;
+  const clockSeen = []; let clockOff = Infinity, drawOff = Infinity; // our clock minus the match clock: best estimate, and the eased one we draw by
+  const lerpTo = (o, x, y, z, yw, st) => { const b = pushSample(o.buf || (o.buf = []), st, x, y, z, yw); o.to = b[b.length - 1]; o.from = b[b.length - 2] || o.to; o.dur = Math.max(1, (o.to.t - o.from.t) * 1000); };
+  const cur = (o, now, lag = LAG) => sampleAt(o.buf, now / 1000 - drawOff - lag, COAST);
   const seatAt = (j, seat) => { const fx = -Math.sin(j.yaw), fz = -Math.cos(j.yaw), rx = Math.cos(j.yaw), rz = -Math.sin(j.yaw); return seat === 'd' ? { x: j.x + fx * 0.25 - rx * 0.45, y: j.y - 0.25, z: j.z + fz * 0.25 - rz * 0.45 } : { x: j.x - fx * 1.15, y: j.y + 0.85, z: j.z - fz * 1.15 }; };
   const jeepNow = (now) => (veh ? veh : jeepObj ? cur(jeepObj, now) : null);
 
   function onSnap(msg) {
     const s = msg.s, now = performance.now();
-    const dur = Math.max(60, Math.min(250, lastSnapAt ? now - lastSnapAt : 100)); lastSnapAt = now;
+    clockOff = clockOffset(clockSeen, now / 1000 - s.t);
     me = msg.me; myId = me.id; snap = s;
     // enemies
     const seen = new Set();
@@ -158,7 +161,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         e = { id, type, m, phase: R() * 6, seed: R() * 10, jt: 0 }; ents.en.set(id, e);
         if (mode !== 'loading') emit(x, y + 0.8, z, 20, L.FOLKLORE.includes(type) || type === 'chupacabra' ? SMOKE : MARIGOLD, { speed: 3, up: 3, life: 1.2, g: 4 });
       }
-      lerpTo(e, x, y + lift, z, yw, now, dur); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
+      lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
     }
     for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
     // players (yourself is the camera, not a model)
@@ -169,13 +172,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       let p = ents.pl.get(id);
       if (p && p.look !== look) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
       if (!p) { const m = makePlayerModel(color, name, lookArr(look)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look }; ents.pl.set(id, p); }
-      lerpTo(p, x, y, z, yw, now, dur); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
+      lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
     // notes, grenades, rockets and needles, pickups
-    syncSimple(ents.pj, s.pj, () => makeNote(), now, dur);
-    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => (kind === 1 ? makeSticky() : makePinata(PICADO[Math.floor(R() * PICADO.length)])), now, dur);
-    syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? makeRocket() : makeNeedle()), now, dur);
+    syncSimple(ents.pj, s.pj, () => makeNote(), s.t);
+    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => (kind === 1 ? makeSticky() : makePinata(PICADO[Math.floor(R() * PICADO.length)])), s.t);
+    syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? makeRocket() : makeNeedle()), s.t);
     const seenK = new Set();
     for (const [id, kind, x, y, z] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = makePickup(kind); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y }); } }
     for (const [id, k] of ents.pk) if (!seenK.has(id)) { scene.remove(k.m); disposeTree(k.m); ents.pk.delete(id); }
@@ -187,7 +190,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.tk) {
       const [x, z, yw, wi] = s.tk;
       if (!truckObj) { truckObj = {}; truck.root.visible = true; }
-      lerpTo(truckObj, x, terrain(x, z), z, yw, now, dur);
+      lerpTo(truckObj, x, terrain(x, z), z, yw, s.t);
       if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi]); truck.show.add(truckGun); truckGunIdx = wi; }
       truckObj.stopped = !!s.tk[4];
     } else if (truckObj) { truckObj = null; truck.root.visible = false; }
@@ -195,7 +198,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.jp) {
       const [x, y, z, yw, driver, gunner, ty, tp] = s.jp;
       if (!jeepObj) { jeepObj = {}; jeep.root.visible = true; }
-      lerpTo(jeepObj, x, y, z, yw, now, dur); jeepObj.driver = driver; jeepObj.gunner = gunner; jeepObj.ty = ty; jeepObj.tp = tp;
+      lerpTo(jeepObj, x, y, z, yw, s.t); jeepObj.driver = driver; jeepObj.gunner = gunner; jeepObj.ty = ty; jeepObj.tp = tp;
     } else if (jeepObj) { jeepObj = null; jeep.root.visible = false; }
     // you
     if (me.in) {
@@ -252,9 +255,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (P.weapons.torreta) { delete P.weapons.torreta; if (P.current === 'torreta') { P.current = ws[0]; P.other = ws[1] || ws[0]; } }
     P.nades = { frag: me.nd ? me.nd[0] : 0, sticky: me.nd ? me.nd[1] : 0 };
   }
-  function syncSimple(map, rows, make, now, dur) {
+  function syncSimple(map, rows, make, st) {
     const seen = new Set();
-    for (const [id, x, y, z, kind] of rows) { seen.add(id); let o = map.get(id); if (!o) { o = { m: make(kind), kind }; o.m.position.set(x, y, z); scene.add(o.m); map.set(id, o); } lerpTo(o, x, y, z, 0, now, dur); }
+    for (const [id, x, y, z, kind] of rows) { seen.add(id); let o = map.get(id); if (!o) { o = { m: make(kind), kind }; o.m.position.set(x, y, z); scene.add(o.m); map.set(id, o); } lerpTo(o, x, y, z, 0, st); }
     for (const [id, o] of map) if (!seen.has(id)) { scene.remove(o.m); disposeTree(o.m); map.delete(id); }
   }
   const nameOf = (id) => (snap?.pl.find((r) => r[0] === id)?.[1]) || '?';
@@ -1020,7 +1023,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const o of ents.pj.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; }
     for (const o of ents.gr.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind !== 1) { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } else o.m.rotation.y += dt * 3; }
     for (const o of ents.pr.values()) {
-      const c = cur(o, now); o.m.position.set(c.x, c.y, c.z);
+      const c = cur(o, now, 0); o.m.position.set(c.x, c.y, c.z); // they fly straight: drawn where they are now, not a moment ago
       if (Math.hypot(o.to.x - o.from.x, o.to.y - o.from.y, o.to.z - o.from.z) > 0.01) o.m.lookAt(o.from.x, o.from.y, o.from.z);
       if (o.kind === 0 && R() < dt * 40) emit(c.x, c.y, c.z, 1, SMOKE, { speed: 0.4, up: 0.5, life: 0.8, g: -0.5 });
     }
@@ -1164,8 +1167,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function frame(now) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
-    t += dt;
-    fpsT += dt; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
+    t += dt; drawOff = easeClock(drawOff, clockOff, dt);
+    fpsT += dt; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
     if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = groundAt(pos.x, pos.z, pos.y); if (pos.y <= gy) { pos.y = gy; vy = 0; } } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);
     animate(dt, now);
@@ -1188,7 +1191,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     W = w; Hh = h;
     gfxTier = pickTier(w, h);
     const gfx = graphicsOpts(gfxTier);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.dpr));
+    const max = Math.min(window.devicePixelRatio || 1, gfx.dpr);
+    if (max !== govMax) { govMax = max; gov = createScaleGovernor({ max, start: gov.scale }); } // browser zoom, another monitor
+    renderer.setPixelRatio(gov.scale);
     camera.near = CAM_NEAR; camera.far = gfx.far;
     const a = w / h, deg = Math.PI / 180, base = PAD ? 74 : 70;
     camera.aspect = a; camera.userData.base = a >= 1 ? base : Math.min(82, 2 * Math.atan(Math.tan(36 * deg) / a) / deg); camera.fov = camera.userData.base; camera.updateProjectionMatrix();
@@ -1249,7 +1254,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       foes: [...ents.en.values()].map((e) => { const c = cur(e, performance.now()); return { id: e.id, type: e.type, st: e.st, hp: e.hp, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; }), rings: rings.length,
       dogs: dogs.map((d) => ({ i: d.i, x: +d.m.root.position.x.toFixed(2), z: +d.m.root.position.z.toFixed(2), yaw: +d.m.root.rotation.y.toFixed(2), pair: d.pair || null })), dogT: +dogT.toFixed(3), shop: world.shop?.children.length || 0,
       elote: { x: ELOTE.x, z: ELOTE.z, say: eloteSay, line: eloteSay >= 0 ? ELOTE_LINES[eloteSay] : null },
-      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, gfxTier, controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: !!(river && river.visible), last: snap?.last || null }),
+      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: !!(river && river.visible), last: snap?.last || null }),
     aimAt(x, y, z) { const o = eye(); yaw = Math.atan2(-(x - o.x), -(z - o.z)); pitch = Math.atan2(y - o.y, Math.hypot(x - o.x, z - o.z)); },
     aimAtNearest(head = false) { const now = performance.now(); const e = [...ents.en.values()].sort((a, b) => Math.hypot(a.to.x - pos.x, a.to.z - pos.z) - Math.hypot(b.to.x - pos.x, b.to.z - pos.z))[0]; if (!e) return false; const c = head ? enemyHead(e, now) : enemyCenter(e, now); api.aimAt(c.x, c.y, c.z); return true; },
     aimAtPlayer(name, head = false) { const p = [...ents.pl.values()].find((q) => q.name === name); if (!p) return false; const c = cur(p, performance.now()); api.aimAt(c.x, c.y + (head ? 1.62 : 1), c.z); return true; },
@@ -1301,4 +1306,3 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   return api;
 }
 
-function angLerp(a, b, k) { let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * k; }
