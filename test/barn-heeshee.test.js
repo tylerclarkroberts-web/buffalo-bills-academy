@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, isHeesheeHeld, HEESHEE_NO_BATTLE } from '../server/barn.js';
+import { Barn, isHeesheeHeld, HEESHEE_NO_BATTLE, heesheeAfraidLine } from '../server/barn.js';
 import { HEESHEE_GONE } from '../server/mines.js';
 import { tableBugOf } from '../server/tableBug.js';
 
@@ -32,6 +32,8 @@ test('a Heeshee hold never deletes the bug, blocks care, and freezes time until 
   const hold = barn.holdHeeshee(id, { shiftId: 's1', at: clock.now });
   assert.equal(hold.name, before.name);
   assert.equal(barn.view(id).pen.heesheeHeld, true);
+  assert.equal(barn.view(id).heesheeHold.name, before.name);
+  assert.equal(barn.view(id).heesheeHold.line, heesheeAfraidLine(before.name, { short: true }));
   assert.equal(barn.fit(id), false);
   assert.equal(tableBugOf(barn, id), null, 'a held bug is not sitting at the table');
   assert.throws(() => barn.care(id, 'play'), (err) => { assert.equal(err.message, HEESHEE_GONE); return true; });
@@ -45,6 +47,7 @@ test('a Heeshee hold never deletes the bug, blocks care, and freezes time until 
   const released = barn.releaseHeeshee(id);
   assert.equal(released[0].name, before.name);
   assert.equal(barn.view(id).pen.heesheeHeld, undefined);
+  assert.equal(barn.view(id).heesheeHold, undefined);
   assert.equal(barn.view(id).pen.xp, xp);
   assert.equal(barn.doc.pens[id].fedAt, clock.now, 'the clock resumes from now, not a 6-hour deficit');
   assert.equal(barn.fit(id), true);

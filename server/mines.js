@@ -12,6 +12,7 @@ import { roamRoute } from './engine/wild-roam.js';
 import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY } from './engine/bug-types.js';
 import { HEESHEE_RETURN } from './foreman.js';
 import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
+import { heesheeAfraidLine } from './barn.js';
 import { STEEZE_ID, STEEZE_LEVEL, STEEZE_DAYS, isSteeze } from './engine/steeze.js';
 import { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, isTurkeyLouse, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration } from './engine/turkey-louse.js';
 export { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration };
@@ -78,6 +79,8 @@ export const SCARE_AFTER_MS = 30000;
 export const HEESHEE_SHAKEN_MS = 90_000; // purely cosmetic twitch after the Foreman returns the bug
 /** Shown in the HUD and on any recall (BUG / V / COME HERE) while the guide is away. */
 export const HEESHEE_GONE = 'Your bug is nowhere to be found. The Heeshee Mazode took it.';
+/** Barn and clock-in, once a leftover hold remains: other bugs will not come down. */
+export { heesheeAfraidLine };
 export const PURPLE_AFTER_MS = [45000, 90000]; // a purple shift's backstop: the bug wanders off and finds the pool by then, wherever the miner is
 /** Where the day's purple pool lies: about halfway along the shortest walk from the lift to the first acid pool, so every miner passes it. */
 export function purpleSpot(maze, first) {
@@ -224,10 +227,11 @@ export class Mines {
     const g = this.gear(player.id);
     const today = this.layout(this.now(), SHAFTS[0]), t = tierInfo(today.tier);
     const hold = this.anyHeesheeHold(player.id);
+    const alone = !!(hold && this.bringingLivingGuide(player.id));
     return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate, lamp: g.lamp, rod: g.rod, nephew: this.nephew(player.id),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => ({ id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: g.shafts.includes(s) })),
-      ...(hold ? { heesheeHold: { name: hold.name, line: HEESHEE_GONE } } : {}) };
+      ...(hold ? { heesheeHold: { name: hold.name, line: heesheeAfraidLine(hold.name), ...(alone ? { alone: true } : {}) } } : {}) };
   }
   /** Null unless hired; otherwise whether he can still go down today (the faun's UTC day), what he brought back, and
    *  his record: days worked, total and best day, the raise he has earned, and a tally of what he did instead of mining. */
@@ -287,6 +291,13 @@ export class Mines {
     if (this.foreman?.pending(player.id)) { const e = new GameError('The foreman is waiting on an answer before you clock in again.', 409); e.code = 'foreman'; throw e; }
     if (cur && now - cur.startedAt < MAX_SHIFT_MS) { this.holds.delete(player.id); const live = this.noteHeesheeAppearance(cur, player.id); return this.publicShift(live, true, player.id, this.guideBug(player.id)); }
     this.requireVersion(request);
+    const hold = this.anyHeesheeHold(player.id);
+    const alone = !!(hold && request.alone === true);
+    if (hold && this.bringingLivingGuide(player.id) && !alone) {
+      const e = new GameError(heesheeAfraidLine(hold.name), 409);
+      e.code = 'heeshee_afraid';
+      throw e;
+    }
     const recent = (player.mining?.recentStarts || []).filter((t) => now - t < 3600e3);
     if (recent.length >= MAX_SHIFTS_PER_HOUR) throw new GameError('The foreman says you have worked enough shifts this hour. Come back later.', 429);
     const gear = this.gear(player.id);
@@ -304,7 +315,7 @@ export class Mines {
     const maze = shiftMaze(shift);
     const chain = bucketChain(maze, shift.seed, pinned?.cells ? 8 : day.pools || 8), far = farthest(maze), out = (p) => maze.dist[p.y][p.x];
     Object.assign(shift, { rulesVersion: 2, shaft: shaft.id, capacity: CAPACITY, rate: EXTRACTION_RATE * gear.rate,
-      ...(gear.lamp ? { lamp: true } : {}), ...(gear.rod ? { rod: true } : {}), ...(this.part(player.id) ? { part: this.part(player.id) } : {}),
+      ...(gear.lamp ? { lamp: true } : {}), ...(gear.rod ? { rod: true } : {}), ...(!alone && this.part(player.id) ? { part: this.part(player.id) } : {}),
       ...(shaft.twin && this.twinInt(100) < shaft.twin ? { twin: true } : {}), collected: 0, worth: 0, index: 0, outcome: rollOutcome(this.randInt),
       // The roof is looser the farther out a pool is: nothing at the lift, the shaft's rate halfway, double it at the far end.
       pools: chain.map((p, i) => ({ id: `p${i}`, x: p.x, y: p.y, rich: richAt(out(p), shaft.quality), roll: this.poolInt(100000), quantity: null, remaining: null,
@@ -321,7 +332,7 @@ export class Mines {
     if (shaft.fare) this.accounts.change(draft, -shaft.fare, 'mine', `Acid Mines: elevator fare, ${shaft.name.toLowerCase()}`, { save: false });
     this.store.commitPlayerDrafts([draft]);
     if (this.wildsFor(shift).some((w) => w.species === STICK_ID)) shift.stick = true;
-    const guide = this.guideBug(player.id);
+    const guide = alone ? null : this.guideBug(player.id);
     if (shift.heeshee && this.livingGuide(player.id, guide)) shift.heesheeHadBug = true;
     this.commit(player.id, shift); this.holds.delete(player.id);
     try { this.onShiftStart?.(player.id, shift, shaft.fare || 0); } catch { /* admin stats only */ }
@@ -364,6 +375,8 @@ export class Mines {
   livingGuide(playerId, guide = this.guideBug(playerId)) {
     return !!(guide && !guide.fainted && !guide.held);
   }
+  /** A hatched, standing partner that would actually walk the tunnels (not held, not fainted). */
+  bringingLivingGuide(playerId) { return this.livingGuide(playerId); }
   /**
    * Stamp that the Heeshee has appeared on this shift. `force` is the client reporting
    * first sight; otherwise the server stamps once the appear delay has elapsed so a

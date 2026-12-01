@@ -286,7 +286,7 @@ export default function Mines() {
     setErr('');
     try {
       const afterShiftId = result?.shiftId || readMineReceipt(me?.id);
-      const s = await api('POST', '/mines/start', { rulesVersion: 2, ...(going ? { shaft: going.id } : {}), ...(afterShiftId ? { afterShiftId } : {}) });
+      const s = await api('POST', '/mines/start', { rulesVersion: 2, ...(going ? { shaft: going.id } : {}), ...(afterShiftId ? { afterShiftId } : {}), ...(office?.heesheeHold?.alone ? { alone: true } : {}) });
       if (s.result || Object.hasOwn(s, 'pending')) { complete(s); return; }
       setShift({ ...s, localStart: Date.now() - (s.serverNow - s.startedAt) });
       setResult(null);
@@ -371,9 +371,9 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
   }
   const clockIn = (
     <div className="m-go">
-      {office?.heesheeHold && <p className="m-dim" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
+      {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
       {loading ? null : me
-        ? <button className="m-btn" data-test="mine-clock-in" disabled={starting} onClick={onStart}>[ CLOCK IN ]</button>
+        ? <button className="m-btn" data-test="mine-clock-in" disabled={starting} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN ]'}</button>
         : <div className="m-signin"><p>Sign in so payroll knows where to send your money.</p><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button></div>}
       {me && office?.nephew && <Nephew hired={office.nephew} />}
     </div>
