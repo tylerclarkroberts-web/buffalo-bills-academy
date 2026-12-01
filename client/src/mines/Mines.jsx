@@ -46,6 +46,7 @@ import './mines.css';
 import { MINE_LORE } from '../../../server/engine/lore.js';
 import { GET_UP, HITS_TO_DROP, HIT_FORGET_MS } from '../../../server/engine/npc-miners.js';
 import { MazodeChase } from './MazodeChase.jsx';
+import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
 
 const LINES = [
   'FOREMAN: "THE ACID WON\'T MINE ITSELF."',
@@ -372,6 +373,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
   const clockIn = (
     <div className="m-go">
       {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
+      {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady)}</p>}
       {loading ? null : me
         ? <button className="m-btn" data-test="mine-clock-in" disabled={starting} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN ]'}</button>
         : <div className="m-signin"><p>Sign in so payroll knows where to send your money.</p><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button></div>}
@@ -915,7 +917,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       },
     });
     sceneRef.current = scene;
-    if (shift.purplePool) scene.addPurple(shift.purplePool);
+    if (shift.purplePool) scene.addPurple(shift.purplePool, { calls: !!shift.purpleCalls });
     chart();
     if (me) scene.setSelf(me);
     if (!bucketShift) scene.setAcid(vein.current.flowing);
@@ -1616,14 +1618,15 @@ const PURPLE_MS = 8000; // from the bug going for the purple acid to the shift e
 function Sick({ sick }) {
   const r = sick.result;
   return (
-    <main className="m-result m-sick" data-test="sick">
+    <main className={`m-result m-sick${sick.taken ? '' : ' dying'}`} data-test="sick">
       <div className="hazard-bar" />
       <p className="m-sub">SHIFT REPORT</p>
-      <h1 className="m-title">{String(sick.name).toUpperCase()} {sick.taken ? 'LEFT WITH SOMEONE' : 'IS NOT WELL'}</h1>
-      <p className="m-story">{sick.taken ? 'He was waiting at the lift. It went without being asked. He left a ticket.' : 'It drank something purple. The shift is over.'}</p>
+      <h1 className="m-title" data-test="sick-title">{String(sick.name).toUpperCase()} {sick.taken ? 'LEFT WITH SOMEONE' : 'IS DYING'}</h1>
+      <p className="m-story">{sick.taken ? 'He was waiting at the lift. It went without being asked. He left a ticket.' : 'It drank the purple acid. The shift is over.'}</p>
+      <p className={sick.taken ? 'm-dim' : 'm-urgent'} role={sick.taken ? undefined : 'alert'} data-test="sick-next">{sick.taken ? 'THE BUG CENTER CAN GET IT BACK: ONE OF YOUR OTHER BUGS FOR PARTS, OR HALF YOUR CASH.' : DYING_GO.toUpperCase()}</p>
       {r && <p className="m-dim">{sick.taken ? 'THE SHIFT PAID' : 'THE ACID YOU HAD STILL PAID'} +${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</p>}
       <div className="m-actions">
-        <button className="m-btn" onClick={() => navigate('/barn/center')}>[ BUG CENTER ]</button>
+        <button className={`m-btn${sick.taken ? '' : ' urgent'}`} onClick={() => navigate('/barn/center')} data-test="sick-center">[ BUG CENTER ]</button>
       </div>
     </main>
   );

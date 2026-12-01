@@ -10,7 +10,8 @@ import { useMedia } from './ui.jsx';
 import { TurnsEntry } from './turns/TurnsPill.jsx';
 import { ModeToggles, useModes } from './modes/Modes.jsx';
 import { familyHandle } from './modes/family.js';
-import { showEvoNewsBanner } from './shellNews.js';
+import { showEvoNewsBanner, showDyingBanner } from './shellNews.js';
+import { evoNewsLine, dyingLine } from './barn/evoNotes.js';
 
 export function Link({ to, className = '', children, ...rest }) {
   return <a href={to} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} {...rest}>{children}</a>;
@@ -127,7 +128,8 @@ export function Shell({ path, children }) {
   const { me, config } = useSession();
   const { work } = useModes();
   const compactNav = !useMedia('(min-width: 1100px)');
-  const news = showEvoNewsBanner(me, path, { work });
+  const dying = showDyingBanner(me, path, { work });
+  const news = !dying && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first
   // The Barn button's count: ask once a minute while the tab is showing, and refresh the session only when it changed.
   const waiting = useRef(0); waiting.current = me?.barnChallenges ?? 0;
   useEffect(() => {
@@ -156,10 +158,21 @@ export function Shell({ path, children }) {
           {me ? <AccountMenu me={me} /> : (config.google ? <a className="btn small light" href={signInUrl()}>Sign in</a> : <Link to="/" className="btn small light">Sign in</Link>)}
         </div>
       </header>
+      {dying && (
+        <div className="evo-news-banner dying-banner" role="alert" data-test="dying-banner">
+          <p>{dyingLine(me.dying.name)}</p>
+          <Link to="/barn/center" className="btn small" data-test="dying-go">Bug Center</Link>
+        </div>
+      )}
       {news && (
         <div className="evo-news-banner" role="status" data-test="evo-news-banner">
-          <p>Nurse Hikari wants to talk to you — she has important news about {me.evoNews.name}.</p>
-          <Link to="/barn/center" className="btn small" data-test="evo-news-talk">Talk to Nurse</Link>
+          {me.evoNews.generic ? <>
+            <p>{evoNewsLine(me.evoNews)}</p>
+            <button type="button" className="btn small" data-test="evo-news-see" onClick={() => { const { id, form } = me.evoNews; api('POST', '/barn/evo-news/ack', { bug: id }).then(() => refreshSession()).catch(() => {}); navigate(`/barn?room=dex&pin=${encodeURIComponent(form)}`); }}>See it</button>
+          </> : <>
+            <p>Nurse Hikari wants to talk to you — she has important news about {me.evoNews.name}.</p>
+            <Link to="/barn/center" className="btn small" data-test="evo-news-talk">Talk to Nurse</Link>
+          </>}
         </div>
       )}
       {me?.foremanNote && !work && (

@@ -107,15 +107,14 @@ test('normal heal mode is rejected on a taken bug: no silent rebuild, no charge,
   assert.equal((ann.txns || []).length, before.txns);
 });
 
-test('a bare heal (and confirmEvolve) still run the specialist visit for existing callers', (t) => {
+test('a bare heal is refused before any charge; confirmEvolve (the consent screen) runs the specialist visit', (t) => {
   const f = fixture(t);
   f.add('ann', 'Ann', 1001);
   f.hatch('ann', { xp: xpFor(12), sick: f.clock.now, faintedAt: f.clock.now, faintedIn: 'purple' });
-  const bare = f.barn.heal('ann');
-  assert.equal(bare.evolved.stage ?? 1, 1);
-  assert.equal(f.barn.doc.pens.ann.evo, 1);
-  assert.equal(f.barn.doc.pens.ann.sick, undefined);
-  assert.equal(bare.evolved.bill.took, 500.5);
+  assert.throws(() => f.barn.heal('ann'), (e) => e.code === 'specialist_required');
+  assert.equal(f.store.players.ann.bankroll, 1001, 'nothing taken without consent');
+  assert.equal(f.barn.doc.pens.ann.evo ?? 0, 0);
+  assert.ok(f.barn.doc.pens.ann.sick);
 
   const f2 = fixture(t);
   f2.add('ann', 'Ann', 1001);

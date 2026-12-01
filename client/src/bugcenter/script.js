@@ -10,12 +10,14 @@ export function greeting(pen) {
   if (pen.stage === 'dead') return [...out, L('……ごめんなさい。この子は、もう……', "...I'm so sorry. This one is already...", { end: true })];
   const n = pen.name;
   // It drank purple acid (server/barn.js, evolution). No question at the end: nobody is asked.
-  if (pen.sick) return [...out, L(`あら……${n}ちゃん、むらさき色ですね。`, `Oh dear... ${n} is purple.`), L('これは……わたしの手には負えません。', 'This is... more than I can treat.'),
-    L('少々お待ちください。電話をします。', 'One moment, please. I need to make a call.', { call: true })];
+  // The money and surgery lines are always shown in English too (`both`), whatever the 訳 button says. Before the surgery
+  // nothing says what it will do: the bug is dying, that is all.
+  if (pen.sick) return [...out, L(`あら……${n}ちゃん、むらさき色ですね。`, `Oh dear... ${n} is purple. It is dying.`, { both: true }), L('これは……わたしの手には負えません。', 'This is... more than I can treat.', { both: true }),
+    L('少々お待ちください。電話をします。', 'One moment, please. I need to make a call.', { call: true, both: true })];
   // It left with the specialist (server/barn.js, rebuild). He is paid in parts: the last line asks which bug, or says it will be money.
-  if (pen.taken) return [...out, L('あら……チケットですね。', 'Oh... a ticket.'), L(`${n}ちゃんは、あの方がお預かりしています。`, `That person has ${n}.`),
-    ...(pen.donors?.length ? [L('お金は、いらないそうです。部品が……いるそうです。', 'He does not want money. He wants... parts.'), L('どの子を、渡しますか？', 'Which one will you hand over?', { pick: true })]
-      : [L('部品になる子がいないので……お金でいいそうです。半分。', 'With nobody to use for parts... he will take money. Half.', { call: true })])];
+  if (pen.taken) return [...out, L('あら……チケットですね。', 'Oh... a ticket.', { both: true }), L(`${n}ちゃんは、あの方がお預かりしています。`, `That person has ${n}. It needs surgery.`, { both: true }),
+    ...(pen.donors?.length ? [L('お金は、いらないそうです。部品が……いるそうです。', 'He does not want money. He wants... parts.', { both: true }), L('どの子を、渡しますか？', 'Which one will you hand over?', { pick: true, both: true })]
+      : [L('部品になる子がいないので……お金でいいそうです。半分。', 'With nobody to use for parts... he will take money. Half.', { call: true, both: true })])];
   if (pen.fainted) {
     const eyes = L(`あら……${n}ちゃん、目がぐるぐるですね。`, `Oh dear... ${n}'s eyes are all swirly.`);
     // Free once it has rested an hour since fainting; before that the nurse offers the paid shortcut (`pay` rides on the question).
@@ -33,8 +35,8 @@ export function greeting(pen) {
 export const WAIT = L('少々お待ちください♪', 'Just a moment, please ♪');
 
 /** The ordinary heal button vs the specialist's last-panel confirm. Used by BugCenter so a stale tab cannot evolve. */
-export function healRequest(pen, { pay = false, specialist = false, donor } = {}) {
-  if (specialist) return { bug: pen?.id, confirmEvolve: true, ...(donor ? { donor } : {}) };
+export function healRequest(pen, { pay = false, specialist = false, donor, quote } = {}) {
+  if (specialist) return { bug: pen?.id, confirmEvolve: true, ...(donor ? { donor } : {}), ...(typeof quote === 'number' ? { quote } : {}) };
   return { bug: pen?.id, mode: 'heal', ...(pay ? { pay: true } : {}) };
 }
 
@@ -130,21 +132,21 @@ export const BACK = (n) => L(`${n}ちゃんが帰ってきた。`, `${n} is back
 export const STAGE = (botched, stage = 1) => { const n = stage === 2 ? 'III' : 'II'; return botched ? L(`ステージ ${n}（だいたい）`, `Stage ${n}, more or less`) : L(`ステージ ${n}`, `Stage ${n}`); };
 /** What else is wrong with a botched bug (server/engine/bout.js, QUIRKS), as the nurse puts it. */
 const QUIRK_LINE = {
-  lazy: L('それと……とても、ねむそうです。ずっと。', 'Also... it seems very sleepy. Permanently.'),
-  berserk: L('それと……カーテンをかみました。あの方も。', 'Also... it bit the curtain. And that person.'),
-  haywire: L('それと……腕が、勝手に動きます。', 'Also... the arm moves on its own.'),
-  polite: L('それと……わたしに、おじぎをしました。二回。', 'Also... it bowed to me. Twice.'),
-  salaried: L('それと……勤務時間を、聞かれました。', 'Also... it asked about its hours.'),
-  squeamish: L('それと……トレーを見て、たおれました。', 'Also... it saw the tray and fainted.'),
+  lazy: L('それと……とても、ねむそうです。ずっと。', 'Also... it seems very sleepy. Permanently.', { both: true }),
+  berserk: L('それと……カーテンをかみました。あの方も。', 'Also... it bit the curtain. And that person.', { both: true }),
+  haywire: L('それと……腕が、勝手に動きます。', 'Also... the arm moves on its own.', { both: true }),
+  polite: L('それと……わたしに、おじぎをしました。二回。', 'Also... it bowed to me. Twice.', { both: true }),
+  salaried: L('それと……勤務時間を、聞かれました。', 'Also... it asked about its hours.', { both: true }),
+  squeamish: L('それと……トレーを見て、たおれました。', 'Also... it saw the tray and fainted.', { both: true }),
 };
 /** What the nurse says once the curtain is open. */
 export function after(evolved) {
   const n = evolved.name;
-  if (evolved.stage === 2) return [...(evolved.botched ? [L(`あら……${n}ちゃん、自分を人間だと思っています。`, `Oh... ${n} believes it is a person.`), ...(QUIRK_LINE[evolved.botched] ? [QUIRK_LINE[evolved.botched]] : []), L('でも、元気ですよ♡', 'But it is healthy ♡')]
-    : [L(`${n}ちゃんは……大きくなりましたね。`, `${n} has... grown.`)]),
-  ...(evolved.donor ? [L(`${evolved.donor.name}ちゃんのことは……聞かないでくださいね♡`, `Please do not ask me about ${evolved.donor.name} ♡`)] : []), L('お大事に♡', 'Take care ♡', { end: true })];
-  return [...(evolved.botched ? [L(`あら……${n}ちゃんの腕、逆ですね。`, `Oh... ${n}'s arm is on backwards.`), ...(QUIRK_LINE[evolved.botched] ? [QUIRK_LINE[evolved.botched]] : []), L('でも、元気ですよ♡', 'But it is healthy ♡')] : [L(`${n}ちゃんは……元気です。たぶん。`, `${n} is... healthy. Probably.`)]),
-    L('あの方のことは、聞かないでくださいね♡', 'Please do not ask me about that person ♡'), L('お大事に♡', 'Take care ♡', { end: true })];
+  if (evolved.stage === 2) return [...(evolved.botched ? [L(`あら……${n}ちゃん、自分を人間だと思っています。`, `Oh... ${n} believes it is a person.`, { both: true }), ...(QUIRK_LINE[evolved.botched] ? [QUIRK_LINE[evolved.botched]] : []), L('でも、元気ですよ♡', 'But it is healthy ♡', { both: true })]
+    : [L(`${n}ちゃんは……大きくなりましたね。`, `${n} has... grown.`, { both: true })]),
+  ...(evolved.donor ? [L(`${evolved.donor.name}ちゃんのことは……聞かないでくださいね♡`, `Please do not ask me about ${evolved.donor.name} ♡`, { both: true })] : []), L('お大事に♡', 'Take care ♡', { end: true, both: true })];
+  return [...(evolved.botched ? [L(`あら……${n}ちゃんの腕、逆ですね。`, `Oh... ${n}'s arm is on backwards.`, { both: true }), ...(QUIRK_LINE[evolved.botched] ? [QUIRK_LINE[evolved.botched]] : []), L('でも、元気ですよ♡', 'But it is healthy ♡', { both: true })] : [L(`${n}ちゃんは……元気です。たぶん。`, `${n} is... healthy. Probably.`, { both: true })]),
+    L('あの方のことは、聞かないでくださいね♡', 'Please do not ask me about that person ♡', { both: true }), L('お大事に♡', 'Take care ♡', { end: true, both: true })];
 }
 /** His counter (mech parts, server/catalog/mine.js). Prices and what a part does are in English whatever the 訳 button says. */
 export const COUNTER = { title: L('部品', 'Parts'), hand: L('カーテンのうしろから、手が出てきた。値段表を持っている。', 'A hand comes out from behind the curtain. It is holding a price list.'),
@@ -233,4 +235,20 @@ export function allHealed(healed, cost = 0, waiting = [], rand = Math.random) {
     cost ? L(`お代は $${cost} です。ありがとうございます♪`, `That comes to $${cost}. Thank you ♪`, { both: true }) : L('お代はいりませんよ。', "There's no charge."),
     ...(waiting.length ? [L(`${nameJa(waiting)}は、もう少し休ませましょうね。`, `${names(waiting)} will rest a little longer.`)] : []),
     L('またいつでも来てくださいね♡', 'Come back any time ♡', { end: true })], healed, rand);
+}
+
+/** The 訳 toggle, remembered per player on this device. */
+export const enKey = (playerId) => `bba.centerEn.${playerId || 'guest'}`;
+export function loadEn(storage, playerId) { try { return storage?.getItem(enKey(playerId)) === '1'; } catch { return false; } }
+export function saveEn(storage, playerId, on) { try { storage?.setItem(enKey(playerId), on ? '1' : '0'); } catch { /* private mode */ } }
+
+/** Dollars and cents, with commas: $3,194.52. */
+export const usd = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** The emergency-surgery screen's words: who, and exactly what it costs, before anything is taken. Deliberately silent on
+ * what the surgery does: that is the reveal's job. `spec` is the barn view's `specialist`. */
+export function consentFor(pen, spec, donor = null) {
+  if (!pen || !spec) return null;
+  const cost = donor ? { parts: donor } : spec.bill ? { bill: spec.bill } : null;
+  return { name: pen.name, cost, title: `${pen.name} needs emergency surgery`,
+    button: donor ? `Hand over ${donor.name} · Save it` : spec.bill ? `Pay ${usd(spec.bill.took)} · Save it` : 'Save it' };
 }

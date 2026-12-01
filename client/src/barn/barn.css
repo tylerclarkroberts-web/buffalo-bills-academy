@@ -658,3 +658,18 @@ button.barn-heal { font-size: 10px; }
   .barn-rooms { gap: 3px; }
   .barn-rooms .btn.small { min-width: 0; padding-inline: 2px; font-size: 12px; letter-spacing: 0; white-space: nowrap; }
 }
+/* Ready to evolve: purple, like the pool it will find. */
+.barn-ready { border-color: #b455ff; color: #e3c4ff; }
+.farm-name .evo-badge { margin-top: 2px; justify-self: start; }
+/* A fresh evolution sits first in the Bugdex. */
+.dex-pin { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; padding: 6px 8px; border: 1px dashed #b455ff; border-radius: 8px; }
+.dex-pin > .small:first-child { color: #d79bff; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.dex-pin .dex-tile { flex: none; width: 64px; height: auto; min-height: 60px; padding: 14px 4px 4px; }
+.dex-pin > b { display: grid; gap: 4px; justify-items: start; }
+
+/* A bug that drank the purple acid: urgent, with the way out on the line itself. */
+.barn-warn.barn-dying { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: rgba(170,20,30,.45); border: 2px solid #ff4a4a; color: #fff; font-weight: 700; animation: barn-dying 1.6s ease-in-out infinite; }
+.barn-dying p { margin: 0; flex: 1; min-width: 0; }
+.barn-dying .btn { flex: none; background: #ff4a4a; color: #fff; border-color: #ff8080; }
+@keyframes barn-dying { 50% { box-shadow: 0 0 14px rgba(255,74,74,.6); } }
+@media (prefers-reduced-motion: reduce) { .barn-warn.barn-dying { animation: none; } }
