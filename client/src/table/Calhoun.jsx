@@ -170,8 +170,8 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
           </div>
           <div className="ch-stats num">
             <span><b>{a.equity.pct}%</b>win</span>
-            {a.price.toCall > 0 ? <span><b>{a.price.needPct}%</b>need</span> : <span><b>{a.equity.share}%</b>fair share</span>}
-            {a.outs ? <span><b>{a.outs.count}</b>outs</span> : <span><b>{a.equity.opponents}</b>{a.equity.opponents === 1 ? 'opponent' : 'opponents'}</span>}
+            {a.price.toCall > 0 ? <span><b>{a.price.lineNeedPct ?? a.price.needPct}%</b>need</span> : <span><b>{a.equity.share}%</b>fair share</span>}
+            {a.outs ? <span><b>{a.outs.count}</b>outs</span> : a.stack?.pushFold ? <span><b>{a.stack.bb}</b>big blinds</span> : <span><b>{a.equity.field ?? a.equity.opponents}</b>likely in</span>}
             <span><b>{a.price.pot}</b>pot</span>
           </div>
           <ul className="ch-opts">
@@ -188,7 +188,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
           </ul>
           <div className="ch-lesson">{a.voice.lesson.map((l, i) => <p key={i}>{l}</p>)}</div>
           <p className="ch-say close"><i>“{a.voice.close}”</i></p>
-          <p className="ch-fine">{a.equity.exact ? 'Exact odds' : `${a.equity.trials.toLocaleString('en-US')} simulated deals`} against {a.equity.opponents} random hand{a.equity.opponents === 1 ? '' : 's'}.{a.options.some((o) => o.ev != null) ? ' ± chips: rough value now, ignoring later bets.' : ''}{a.yourTurn ? '' : ' Not your turn yet: this may change.'}</p>
+          <p className="ch-fine">{a.equity.random != null ? `Simulated deals: the other ${a.equity.opponents === 1 ? 'player folds or calls' : `${a.equity.opponents} fold or call`} with sensible hands, not random cards.` : `${a.equity.trials.toLocaleString('en-US')} simulated deals against ${a.equity.opponents} random hand${a.equity.opponents === 1 ? '' : 's'}.`}{a.options.some((o) => o.ev != null) ? ' ± chips: rough value now, ignoring later bets.' : ''}{a.yourTurn ? '' : ' Not your turn yet: this may change.'}</p>
         </div>
       );
     }
