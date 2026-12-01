@@ -15,7 +15,7 @@ import { useTurnAdvance, refreshTurns } from '../turns/useTurns.js';
 import { NextTablePill } from '../turns/TurnsPill.jsx';
 import '../bj/bj.css';
 import './scum.css';
-import { canDealNow, canStartDeal, seatXY } from './setup.js';
+import { canDealNow, canStartDeal, catchUpFrom, seatXY } from './setup.js';
 import { publicTitle } from '../../../server/pageMeta.js';
 import { RoyalPicker, RoyalPlay, RoyalRewatch, seatRoyalClass } from './Royal.jsx';
 import { useModes } from '../modes/Modes.jsx';
@@ -49,7 +49,7 @@ export function playProblem(pile, sel) {
 }
 const RULES = [
   'No jokers. 2 is low, K is high, A is trump.',
-  'Lead a single, pair, three or four of a kind. Follow with the same number, equal or higher, or pass.',
+  'Lead a single, pair, three or four of a kind. Follow with the same number, equal or higher, or pass. Nothing you can play? You pass automatically.',
   'Match the rank just played and the next player who can still play is SKIPPED. A skip only costs that one turn: they stay in and can still play on this pile. Skips jump over anyone who already passed.',
   'If you pass, you are out of this pile until it clears — even if play goes all the way around or someone else plays after you. The pile clears when everyone still holding cards except the last player to play has passed. Skipped players do not count as passed. That last player then leads fresh.',
   'Aces clear the pile: 1 ace on singles, 2 on pairs, 3 on threes, 4 on fours. Nothing goes on an ace; you lead again.',
@@ -59,7 +59,7 @@ const RULES = [
   'Next round Scum gives the King their 2 best cards, Baby Scum gives the Queen their best. Both may beg. The King gives back any 2, the Queen any 1.',
   'The King leads; Scum goes last. Round 1: whoever has the 2♣ leads.',
   'Each round the King may issue one Royal command: the Scum’s avatar acts it out at the table. Purely cosmetic. Anyone who missed it gets a replay the next time they open the table, once, and can skip or rewatch it.',
-  'Miss your turn and your bug plays for you. It always plays your highest card (or passes if nothing beats the pile).',
+  'Miss your turn and your bug plays for you. It always plays your highest card.',
 ];
 /** Title pay is on your real bankroll; listed only while the payouts flag is on. */
 const PAY_RULES = [
@@ -202,7 +202,7 @@ function usePlayback(v, code) {
     if (!v) return;
     if (seen.current == null) {
       const stored = Number(localStorage.getItem(SEEN(code)));
-      seen.current = Number.isFinite(stored) && stored > 0 && stored <= v.seq ? stored : v.seq; // first visit: nothing to catch up on
+      seen.current = catchUpFrom(v.log, Number.isFinite(stored) && stored > 0 && stored <= v.seq ? stored : v.seq, v.mySeat); // first visit: nothing to catch up on
       const missed = v.log.filter((e) => e.seq > seen.current && replays(e)).slice(-16);
       if (missed.length > 1) setCatching(missed.length);
       if (missed.length) setQueue(missed);
@@ -281,6 +281,8 @@ function ScumTable({ code, me }) {
     if (!step) return undefined;
     const e = step.ev;
     if (e.bug && v) { const who = v.seats[e.seat]; setBugNote({ seq: step.seq, bug: e.bug, me: !!who?.me, name: who?.name || 'Someone', pass: e.k === 'pass' }); }
+    // Your turn went by without you and you are out of this pile: say why. Clearing your own set costs nothing, so no note.
+    else if (e.forced && !e.own && v?.seats[e.seat]?.me) setBugNote({ seq: step.seq, forced: true, me: true });
     if (e.k === 's2k' && v) {
       setCrown({ seq: step.seq, name: v.seats[e.seat]?.name || 'Somebody', from: v.seats[e.from]?.name || 'the King', amt: e.amt, me: !!v.seats[e.seat]?.me, dethroned: !!v.seats[e.from]?.me, short: !!pb.catching });
       if (!isMuted()) sfx.bj();
@@ -448,8 +450,9 @@ function ScumTable({ code, me }) {
                 </div>
                 <div className="sc-pile-txt small">{pileTxt}</div>
                 {bugNote && <div className={`sc-bugnote ${bugNote.me ? 'me' : ''}`} key={bugNote.seq} data-test="scum-bugnote" role="status">
-        {bugNote.bug.generic ? <span className="sc-bug-ic" aria-hidden="true">🐞</span> : <TableBugSprite bug={bugNote.bug} size={30} reduced={reduced} />}
-        <span>{bugNote.me ? 'Your bug played for you' : `${handle(bugNote.name)}'s bug played for them`}<small>{bugNote.pass ? 'Nothing beat it: pass' : 'Always the highest card'}</small></span>
+        {bugNote.forced ? null : bugNote.bug.generic ? <span className="sc-bug-ic" aria-hidden="true">🐞</span> : <TableBugSprite bug={bugNote.bug} size={30} reduced={reduced} />}
+        {bugNote.forced ? <span>You had nothing to play<small>Passed for you</small></span>
+          : <span>{bugNote.me ? 'Your bug played for you' : `${handle(bugNote.name)}'s bug played for them`}<small>{bugNote.pass ? 'It passed' : 'Always the highest card'}</small></span>}
       </div>}
               </>}
             </div>

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canDealNow, canStartDeal, seatXY } from '../client/src/scum/setup.js';
+import { canDealNow, canStartDeal, catchUpFrom, seatXY } from '../client/src/scum/setup.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -65,6 +65,22 @@ test('the 1.5s poll diffs on seq so a repeat fetch does not remount the pile', (
   assert.match(page, /data-test="scum-skipped"/);
   assert.match(page, /You're out of this pile until it clears/);
   assert.match(page, /Out of this pile\./);
+});
+
+test('catch-up starts after your own last move, wherever you made it; the clock, your bug and a forced pass are not yours', () => {
+  const log = [
+    { seq: 3, ev: { k: 'play', seat: 1, cards: ['5h'] } },
+    { seq: 4, ev: { k: 'play', seat: 0, cards: ['9h'] } }, // mine, by hand
+    { seq: 5, ev: { k: 'play', seat: 1, cards: ['Kd'] } },
+    { seq: 6, ev: { k: 'pass', seat: 0, forced: true } }, // my seat, but I was not there
+    { seq: 7, text: 'a line with no event' },
+  ];
+  assert.equal(catchUpFrom(log, 2, 0), 4, 'this browser last saw 2, but I played 4 somewhere else');
+  assert.equal(catchUpFrom(log, 6, 0), 6, 'the cursor never goes backwards');
+  assert.equal(catchUpFrom(log, 2, -1), 2, 'a spectator only has the cursor');
+  assert.equal(catchUpFrom([{ seq: 9, ev: { k: 'play', seat: 0, bug: { name: 'Gus' } } }, { seq: 10, ev: { k: 'give', from: 0, auto: true } }], 2, 0), 2);
+  assert.equal(catchUpFrom([{ seq: 9, ev: { k: 'tribute', from: 0, to: 1 } }, { seq: 10, ev: { k: 'give', from: 1, to: 0 } }], 2, 0), 9);
+  assert.match(read('client/src/scum/ScumPage.jsx'), /seen\.current = catchUpFrom\(v\.log, /);
 });
 
 test('with fewer than 2 bots the primary action is Open lobby, not a disabled Open & deal', () => {

@@ -310,12 +310,20 @@ export function bugMove(r, seat) {
   if (r.pile && hasPassed(r, seat)) return { pass: true };
   if (!r.pile) return { play: [hand[hand.length - 1]] };
   if (r.playOn && r.owner === seat) return { pass: true }; // everyone passed on your set: the bug clears it, then leads your highest
-  const byRank = new Map(); for (const c of hand) byRank.set(rank(c), [...(byRank.get(rank(c)) || []), c]);
+  const set = bestFollow(r, seat);
+  return set ? { play: set } : { pass: true };
+}
+/**
+ * The highest-ranked legal set this seat could put on the live pile, or null when nothing in the hand goes on it.
+ * Null holds until the pile clears: the pile only climbs, the set size never changes and neither does the hand.
+ */
+export function bestFollow(r, seat) {
+  const byRank = new Map(); for (const c of sortHand(r.hands[seat] || [])) byRank.set(rank(c), [...(byRank.get(rank(c)) || []), c]);
   for (const k of [...byRank.keys()].sort((a, b) => b - a)) {
     const set = byRank.get(k).slice(-r.pile.count);
-    if (set.length === r.pile.count && !playProblem(r.pile, set)) return { play: set };
+    if (set.length === r.pile.count && !playProblem(r.pile, set)) return set;
   }
-  return { pass: true };
+  return null;
 }
 /** The King/Queen robot (or a timeout) gives back their lowest cards. */
 export const autoGift = (r, seat, n) => lowest(r.hands[seat], n);
