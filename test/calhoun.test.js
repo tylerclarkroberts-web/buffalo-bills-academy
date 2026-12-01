@@ -127,7 +127,7 @@ test('a monster on the river raises for value and says why', () => {
   assert.equal(a.best.type, 'raise'); assert.equal(a.best.amount, 60);
   assert.equal(a.outs, null);
   const raise = a.options.find((o) => o.type === 'raise'), call = a.options.find((o) => o.type === 'call');
-  assert.ok(raise.ev > call.ev); assert.match(raise.why, /ahead more than half/);
+  assert.ok(raise.ev > call.ev); assert.match(raise.why, /everybody folds/); assert.match(raise.why, /win 100% against the hands that call/);
 });
 
 test('advice only reads your own view: no other hole card anywhere in it, even if one were smuggled into the view', () => {
@@ -278,4 +278,57 @@ test('smokes bummed off the old-timers in the mine pay Calhoun first, then the c
   const broke = await ann.api.post(`/tables/${code}/calhoun`);
   assert.equal(broke.status, 402); assert.equal(npcs.smokes(bob.id), 1);
   assert.equal(npcs.spendSmoke(ann.id), false, 'an empty pocket spends nothing');
+});
+
+// ---------- stack depth, fold equity and who actually calls ----------
+function shortSpot(hole, { stacks = {}, before = () => {}, buyIn = 500 } = {}) {
+  const names = ['Brian', 'Taylor', 'KornHog', 'Ike', 'Tyler', 'Moe'];
+  const holes = [['As', 'Kd'], ['5c', '5d'], ['9c', '8c'], ['Jd', '4s'], hole, ['6s', '6d']];
+  const { t } = makeTable(names, { buyIn, bigBlind: 2, smallBlind: 1 });
+  for (const [i, st] of Object.entries(stacks)) t.seats[i].stack = st;
+  const order = []; for (let r = 0; r < 2; r++) for (let k = 1; k <= 6; k++) order.push(holes[k % 6][r]);
+  G.startGame(t, 'p0', { now: 1000, deck: riggedDeck(order, ['2d', '3c', '8h', '9s', 'Kd']) });
+  before(t);
+  return holdemAdvice(viewOf(t, 4), { trials: 4000, seed: 11 });
+}
+
+test('Tyler\'s spot: QTs with 3 chips (1.5 big blinds), pot 3, call 2, 5 opponents: all in, never fold', () => {
+  const a = shortSpot(['Qh', 'Th'], { stacks: { 4: 3 } });
+  assert.equal(a.price.pot, 3); assert.equal(a.price.toCall, 2); assert.equal(a.equity.opponents, 5);
+  assert.equal(a.stack.bb, 1.5); assert.equal(a.stack.pushFold, true);
+  assert.notEqual(a.best.type, 'fold');
+  assert.ok(['raise', 'call'].includes(a.best.type));
+  assert.equal(a.best.type, 'raise'); assert.equal(a.best.amount, 3); assert.match(a.best.label, /all-in/);
+  const raise = a.options.find((o) => o.type === 'raise'), fold = a.options.find((o) => o.type === 'fold'), call = a.options.find((o) => o.type === 'call');
+  assert.equal(typeof raise.ev, 'number', 'the shove gets a real chip value like the others');
+  assert.ok(raise.ev > fold.ev && raise.ev >= call.ev, JSON.stringify(a.options.map((o) => [o.type, o.ev])));
+  assert.equal(fold.verdict, 'worse');
+  assert.match(fold.why, /blinds cost 3/, 'folding is not free this short');
+  assert.match(raise.why, /against the hands that (call|do)/i);
+  assert.ok(raise.eqCalled > Math.round(100 * 3 / 12) - 10 && a.equity.pct > a.price.lineNeedPct, `win ${a.equity.pct}% vs need ${a.price.lineNeedPct}%`);
+  assert.ok(raise.why.length <= 130, 'short enough to read whole');
+  assert.ok(a.equity.pct > a.equity.random, 'equity is against the players likely to call, not all 5 random hands');
+  assert.ok(a.voice.lesson.some((l) => /push-or-fold/.test(l)) && a.voice.lesson.some((l) => /can't wait/.test(l)));
+  assert.doesNotMatch(a.voice.close, /fold/i, 'no fold quip when he says shove');
+  assert.match(a.voice.close, /short|shove|all of it|push/i);
+  // and when it's his turn (the first player folded): still all in
+  assert.equal(shortSpot(['Qh', 'Th'], { stacks: { 4: 3 }, before: (t) => act(t, 'Ike', 'fold') }).best.type, 'raise');
+});
+
+test('push or fold under 12 big blinds: AJo shoves with 10, 72o folds with 8', () => {
+  const aj = shortSpot(['Ac', 'Jh'], { stacks: { 4: 20 }, before: (t) => act(t, 'Ike', 'fold') });
+  assert.equal(aj.best.type, 'raise'); assert.equal(aj.best.amount, 20);
+  const r = aj.options.find((o) => o.type === 'raise'); assert.ok(r.fold > 15, `fold equity ${r.fold}%`);
+  const trash = shortSpot(['7c', '2h'], { stacks: { 4: 16 } });
+  assert.equal(trash.best.type, 'fold'); assert.match(trash.voice.close, /fold|let it go|toss/i);
+});
+
+test('deep stacks: QTs folds to a big raise; 72o still folds; no one-street chip EVs deep preflop', () => {
+  const vsRaise = shortSpot(['Qh', 'Th'], { before: (t) => act(t, 'Ike', 'raise', 30) });
+  assert.equal(vsRaise.stack.pushFold, false); assert.equal(vsRaise.best.type, 'fold');
+  assert.ok(vsRaise.options.every((o) => o.ev === null));
+  const raise = vsRaise.options.find((o) => o.type === 'raise');
+  assert.match(raise.why, /everybody folds/); assert.match(raise.why, /against the hands that call/);
+  const seven = shortSpot(['7c', '2h']);
+  assert.equal(seven.best.type, 'fold');
 });
