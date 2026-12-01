@@ -6,6 +6,8 @@ import { buildFaun, trotFaun } from './faunMesh.js';
 import { buildHeeshee, poseHeeshee } from './heesheeMesh.js';
 import { buildStick, poseStick } from './stickMesh.js';
 import { buildSteeze } from './steezeMesh.js';
+import { buildGuideMesh } from './guideAppearance.js';
+import { buildLifesizeGuide, lifesizePose, CLUTCH_SCALE } from './lifesizeGuide.js';
 if (typeof window !== 'undefined') window.__poseStick = poseStick;
 import { proximity } from './heeshee.js';
 import { buildFind } from './finds.js';
@@ -445,12 +447,13 @@ export class MineScene {
     hook.add(bug.group);
     bug.group.position.set(0, 0, 0);
     bug.group.rotation.set(0, 0, 0);
-    bug.group.scale.setScalar(1.35);
-    bug.mesh.position.y = 0.16;
+    // A life-size standing figure has to shrink to fist scale; ordinary bug sprites stay a little larger than life.
+    bug.group.scale.setScalar(bug.lifesize ? CLUTCH_SCALE : 1.35);
+    bug.mesh.position.y = bug.lifesize ? (bug.restY || 0.84) * 0.15 : 0.16;
     if (bug.glow) {
-      bug.glow.position.y = 0.2;
-      bug.glow.intensity = 4.2;
-      bug.glow.distance = 6;
+      bug.glow.position.y = bug.lifesize ? 0.12 : 0.2;
+      bug.glow.intensity = bug.lifesize ? 1.2 : 4.2;
+      bug.glow.distance = bug.lifesize ? 2.4 : 6;
     }
     bug.group.visible = true;
     this.bugCarried = true;
@@ -463,13 +466,20 @@ export class MineScene {
     g.visible = false;
     g.scale.setScalar(1);
     g.rotation.set(0, 0, 0);
-    this.bugMesh.mesh.position.y = 0.55;
-    if (this.bugMesh.glow) this.bugMesh.glow.position.y = 0.7;
+    this.bugMesh.mesh.position.y = this.bugMesh.lifesize ? (this.bugMesh.restY || 0.84) : 0.55;
+    if (this.bugMesh.glow) this.bugMesh.glow.position.y = this.bugMesh.lifesize ? (this.bugMesh.restY || 0.84) * 0.62 : 0.7;
     this.bugCarried = false;
   }
   wriggleCarriedBug(now) {
     const bug = this.bugMesh; if (!bug || this.reduce) return;
     const t = now / 1000;
+    if (bug.lifesize) {
+      bug.mesh.rotation.z = Math.sin(t * 9) * 0.12;
+      bug.mesh.rotation.y = Math.sin(t * 7) * 0.1;
+      bug.group.position.y = Math.sin(t * 11) * 0.02;
+      if (bug.glow) bug.glow.intensity = 1.1 + 0.2 * Math.abs(Math.sin(t * 8));
+      return;
+    }
     // High-frequency struggle so the sprite is clearly a living bug in the fist, not a stuck prop.
     bug.mesh.rotation.z = Math.sin(t * 22) * 0.7;
     bug.mesh.rotation.y = Math.sin(t * 17) * 0.85;
@@ -504,7 +514,15 @@ export class MineScene {
   }
   /** Barn bug sprite as a small billboard that floats ahead toward the acid. */
   addBugGuide(bug) {
-    this.bugMesh = this.bugBillboard(BY_ID[bug?.species], bug.style || null, '#b6ff7a');
+    const custom = buildGuideMesh(bug);
+    if (custom || bug?.lifesize) {
+      const built = custom || buildLifesizeGuide({ sprite: bug.sprite, height: bug.height, aspect: bug.aspect });
+      built.group.visible = false;
+      this.scene.add(built.group);
+      this.bugMesh = { group: built.group, mesh: built.mesh, glow: built.glow || null, lifesize: true, restY: built.mesh.position.y, dispose: built.dispose };
+    } else {
+      this.bugMesh = this.bugBillboard(BY_ID[bug?.species], bug.style || null, '#b6ff7a');
+    }
     const bg = this.bugGuide;
     if (bg?.present) {
       this.bugMesh.group.visible = true;
@@ -652,14 +670,23 @@ export class MineScene {
     if (this.bugCarried) return;
     if (!bg.present) { g.visible = false; return; }
     g.visible = true;
-    const bob = this.reduce || bg.down ? 0 : Math.sin(bg.bob) * 0.06;
-    g.position.set(bg.x, bob, bg.z);
-    // billboard: face the camera so the pixel bug stays readable on phones
-    g.rotation.y = this.yaw;
-    m.glow.intensity = 1.2 + (this.reduce ? 0 : 0.5 * Math.sin(now / 280));
-    if (bg.down) m.mesh.rotation.z = Math.PI / 2; // on its side
-    else if (!this.reduce && bg.moving) m.mesh.rotation.z = Math.sin(now / 90) * (bg.slow < 1 ? 0.5 : 0.18); // purple: it sways
-    else m.mesh.rotation.z *= 0.85;
+    if (m.lifesize) {
+      // Feet on the floor, a small walk bounce, always facing the camera so it reads at any distance.
+      const pose = lifesizePose({ moving: bg.moving, reduce: this.reduce, phase: bg.bob, down: bg.down });
+      g.position.set(bg.x, pose.y, bg.z);
+      g.rotation.y = this.yaw;
+      m.mesh.rotation.z = pose.lean;
+      if (m.glow) m.glow.intensity = 0.32 + (this.reduce ? 0 : 0.08 * Math.sin(now / 400));
+    } else {
+      const bob = this.reduce || bg.down ? 0 : Math.sin(bg.bob) * 0.06;
+      g.position.set(bg.x, bob, bg.z);
+      // billboard: face the camera so the pixel bug stays readable on phones
+      g.rotation.y = this.yaw;
+      if (m.glow) m.glow.intensity = 1.2 + (this.reduce ? 0 : 0.5 * Math.sin(now / 280));
+      if (bg.down) m.mesh.rotation.z = Math.PI / 2; // on its side
+      else if (!this.reduce && bg.moving) m.mesh.rotation.z = Math.sin(now / 90) * (bg.slow < 1 ? 0.5 : 0.18); // purple: it sways
+      else m.mesh.rotation.z *= 0.85;
+    }
   }
   /** The day's purple pool (server/mines.js, purpleSpot): there for every miner, mined by none. A dark rim, the liquid, a paler eye, and its own light. */
   addPurple({ x, y }, { calls = false } = {}) {
