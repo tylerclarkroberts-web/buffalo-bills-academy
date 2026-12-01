@@ -1,16 +1,18 @@
 // EL HALO chili-pepper power-ups. One pepper appears inside La Michoacana each wave,
-// after the first minute, and the first player to eat it gets a 30-second power.
+// within the first two minutes, and the first player to eat it gets a 30-second power.
 // Original designs and audio only; nothing borrowed from other games.
 // Times are seconds.
 
 export const CHILE_DURATION = 30;
 
-// One pepper per round. Never in the first 60s. Then a random instant in
-// minute 2 (60%), minute 3 (20%), or minute 4 (20%).
+// One pepper per round, at a time rolled when the wave starts (from the match's seeded random, on the
+// server, so everyone sees the same pepper at the same moment): right as the wave opens (10%, within
+// 4 s of the break ending), a random instant in the first minute (50%), or in minute 2 (40%).
+// If the wave is cleared before its time comes, that wave simply has no pepper (the truck clears it).
 export const CHILE_WINDOWS = [
-  { p: 0.6, t0: 60, t1: 120 },
-  { p: 0.2, t0: 120, t1: 180 },
-  { p: 0.2, t0: 180, t1: 240 },
+  { p: 0.1, t0: 0.5, t1: 4 },
+  { p: 0.5, t0: 0.5, t1: 60 },
+  { p: 0.4, t0: 60, t1: 120 },
 ];
 
 // Mid-floor of La Michoacana (the paletería), clear of the ice-cream cases

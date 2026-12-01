@@ -219,7 +219,7 @@ export const splash = (dist, radius = GRENADES.radius, damage = GRENADES.damage)
 // ---- waves. Round n with `players` people in the match. Deterministic given rnd.
 export function waveSize(n, players = 1) {
   const base = 6 + 2.6 * n + 0.25 * n * n;
-  return Math.min(90, Math.round(base * (1 + 0.5 * (Math.max(1, players) - 1))));
+  return Math.min(90, Math.round(base * (1 + 0.1 * (Math.max(1, players) - 1)))); // each extra player: 10% more
 }
 export function waveScale(n) {
   return { hp: 1 + 0.15 * (n - 1), speed: Math.min(1.45, 1 + 0.035 * (n - 1)), damage: Math.min(1.8, 1 + 0.05 * (n - 1)), gap: Math.max(0.35, 1.5 - 0.08 * n) };
