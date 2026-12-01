@@ -3,10 +3,14 @@
 // carries that player's hole cards, the public board, bets, stacks and seats; nobody else's cards and not the deck.
 // The numbers are real: equity by Monte Carlo (or exact enumeration when that is small) against the live opponents
 // holding random hands, outs by checking every unseen card, pot odds from the call price, and a rough EV per option.
+// Preflop he follows solved charts wherever one covers the spot (./calhoun-preflop.js, ./preflop-charts.js): Nash
+// push/fold up to 15 big blinds, solver opening / 3-bet / calling ranges deeper. Postflop is Monte Carlo plus rules.
 import { computeEquity, madeHandName } from './equity.js';
 import { bestHand, CATEGORY } from './evaluator.js';
 import { RANKS, SUITS, rankOf, suitOf } from './cards.js';
 import { simulateLine, callWidth, raiserWidth } from './calhoun-ranges.js';
+import { preflopPlan, chartRangeFor } from './calhoun-preflop.js';
+import { PUSH_FOLD_MAX_BB, SOURCES, classIx, topPct } from './preflop-charts.js';
 
 export const ADVICE_TRIALS = 10000; // ~±1% at 95%; about 20 ms even nine-handed
 const CARD = /^[2-9TJQKA][shdc]$/;
@@ -23,16 +27,20 @@ export function handKey(hole) {
 }
 
 const TIERS = [
-  ['AA KK QQ AKs AKo', 'Premium', 'One of the best five starting hands there is.'],
-  ['JJ TT AQs AQo AJs KQs', 'Strong', 'A hand that is ahead of most of what folks call with.'],
-  ['99 88 77 ATs KJs QJs JTs AJo KQo KTs', 'Good', 'A solid hand that likes a little room to breathe.'],
-  ['66 55 44 33 22 A9s A8s A7s A6s A5s A4s A3s A2s QTs T9s 98s 87s 76s 65s J9s ATo KJo QJo', 'Speculative', 'It wins big when it hits and quietly loses when it misses.'],
+  [0.03, 'Premium', 'One of the best five starting hands there is.'],
+  [0.08, 'Strong', 'A hand that is ahead of most of what folks call with.'],
+  [0.2, 'Good', 'A solid hand that likes a little room to breathe.'],
+  [0.5, 'Speculative', 'It wins big when it hits and quietly loses when it misses.'],
 ];
-const TIER_OF = new Map(); TIERS.forEach(([keys], i) => keys.split(' ').forEach((k) => TIER_OF.set(k, i + 1)));
-/** 1 premium .. 4 speculative, 5 everything else. */
+/**
+ * 1 premium .. 4 speculative, 5 everything else, by where the hand ranks among all starting hands (all-in equity
+ * against one random hand, from the same offline solve as the push/fold charts): top 3%, 8%, 20%, 50%.
+ */
 export function preflopTier(hole) {
-  const tier = TIER_OF.get(handKey(hole)) || 5;
-  return { tier, name: tier <= 4 ? TIERS[tier - 1][1] : 'Weak', blurb: tier <= 4 ? TIERS[tier - 1][2] : 'Most of the time this hand is a donation.' };
+  const top = topPct(classIx(hole[0], hole[1])) / 100;
+  const i = TIERS.findIndex(([cut]) => top <= cut + 1e-9);
+  const tier = i < 0 ? 5 : i + 1;
+  return { tier, name: tier <= 4 ? TIERS[tier - 1][1] : 'Weak', blurb: tier <= 4 ? TIERS[tier - 1][2] : 'Most of the time this hand is a donation.', top: Math.round(top * 100) };
 }
 
 function partialCat(cards) { // category of fewer than five cards (pairs, trips, quads only)
@@ -148,6 +156,26 @@ function pick(list, seed) { return list[Math.abs(seed) % list.length]; }
 
 function seedOf(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
+const SEAT_WORD = { UTG: 'under the gun', 'UTG+1': 'UTG+1', 'UTG+2': 'UTG+2', LJ: 'lojack', HJ: 'hijack', CO: 'cutoff', BTN: 'button', SB: 'small blind', BB: 'big blind' };
+const where = (inR, hand, range) => (inR ? (hand <= range * 0.6 ? 'well inside it' : 'inside it') : hand >= range * 1.5 ? 'nowhere close' : 'just outside it');
+/** One plain line: which chart, what it plays from here, and where your hand sits in it. */
+function chartSays(plan, key, pos) {
+  if (!plan) return null;
+  const P = plan; const sits = `${key} sits in the top ${P.hand}% of hands, ${where(P.inRange, P.hand, P.rangePct)}.`;
+  const mix = (k) => Math.round((P.share?.[k] || 0) * 100);
+  const word = { raise: P.kind === 'vs-open' ? '3-bet' : P.kind === 'vs-3bet' ? '4-bet' : 'raise', shove: 'shove', call: 'call', fold: 'fold', check: 'check' }[P.action];
+  const mixed = Math.max(P.freq.fold, P.freq.call, P.freq.raise) < 0.75 ? ' (a mixed spot: it varies)' : '';
+  switch (P.kind) {
+    case 'push': return `The math-solved chart says shove the top ${P.rangePct}% from here with ${P.k} player${P.k === 1 ? '' : 's'} behind you. ${sits}`;
+    case 'call-shove': return `Against a shove from the ${SEAT_WORD[P.opener]}, the math-solved chart calls with the top ${P.rangePct}%. ${sits}`;
+    case 'open': return `The ${P.src === 'fullRing' ? 'full-ring ' : ''}solver chart opens about ${P.rangePct}% of hands ${posPhrase(pos.name)}. ${sits}`;
+    case 'iso': return `With limpers in, the solver chart raises about ${P.rangePct}% from the big blind. ${sits}`;
+    case 'vs-open': return `Against a ${SEAT_WORD[P.opener]} open, the solver chart 3-bets ${mix('raise') + mix('allin')}% and calls ${mix('call')}%. With ${key} (top ${P.hand}%) it says ${word}${mixed}.`;
+    case 'vs-3bet': return `Facing a 3-bet from the ${SEAT_WORD[P.opener]}, the solver chart 4-bets ${mix('raise') + mix('allin')}% and calls ${mix('call')}% of its opens. With ${key} it says ${word}${mixed}.`;
+    default: return `Facing that much heat from the ${SEAT_WORD[P.opener]}, the solver chart only goes on with ${mix('call') + mix('allin') + mix('raise')}% of its hands. With ${key} it says ${word}${mixed}.`;
+  }
+}
+
 /**
  * Advice for the viewing player from their own table view, or null when they have no live hand.
  * `opts.trials` and `opts.seed` are for tests. The returned object holds no card except the player's own and the board.
@@ -185,11 +213,13 @@ export function holdemAdvice(view, opts = {}) {
   const totalOf = (x) => (x.bet || 0) + (x.stack || 0);
   // effective stack: what you could actually win or lose, in big blinds (the biggest other stack caps it)
   const effBB = Math.min(stackAll, Math.max(0, ...others.map(totalOf))) / bb;
-  const shortStack = pre && effBB <= 12; // push-or-fold territory
+  const shortStack = pre && effBB <= PUSH_FOLD_MAX_BB; // push-or-fold territory
   // under ~3 big blinds folding isn't free: the blinds come around and eat what's left (about two hands' worth of
   // the blinds you'll pay before the next real chance), so folding is scored as that loss, not as zero
   const blindOut = (() => { const sbv = view.settings?.smallBlind || Math.max(1, Math.floor(bb / 2)); return effBB <= 3 ? ((sbv + bb) / Math.max(2, view.seats.filter((x) => x && x.inHand).length)) * 2 : 0; })();
   const trials = Math.max(800, Math.round((opts.trials ?? ADVICE_TRIALS) * 0.6));
+  // the solved chart for this spot, if one covers it (null postflop and in spots the charts don't reach)
+  const plan = pre ? preflopPlan({ view, seat, me, legal, bb, effBB, stackAll, after: pos.after, hole }) : null;
 
   // ---- what the other players do: who's in already, who folds, who calls (./calhoun-ranges.js) ----
   /** Width of hands a player who is already in at this price holds: a raiser is narrow, the big blind is anything. */
@@ -200,12 +230,16 @@ export function holdemAdvice(view, opts = {}) {
     return (x.bet || 0) >= bb ? 0.45 : 1; // a limper
   };
   /** Opponents for a line where you end up with `to` in front of you this street. */
-  const oppsFor = (to, heroAdd) => {
+  const oppsFor = (to, heroAdd, heroLine) => {
     const deciding = others.filter((x) => !x.allIn && Math.min(to, totalOf(x)) - (x.bet || 0) > 0).length;
+    // where a chart covers it, a player holds the chart's range (same charts Calhoun follows himself)
+    const chartW = (x, dec) => chartRangeFor({ view, plan, seat, x, deciding: dec, heroLine, bb, stackAll, after: pos.after });
     return others.map((x) => {
-      if (x.allIn) return { forced: true, width: heldWidth(x), add: 0 };
+      if (x.allIn) return { forced: true, width: heldWidth(x), w: chartW(x, false), add: 0 };
       const cost = Math.min(to, totalOf(x)) - (x.bet || 0);
-      if (cost <= 0) return { forced: true, width: heldWidth(x), add: 0 };
+      if (cost <= 0) return { forced: true, width: heldWidth(x), w: chartW(x, false), add: 0 };
+      const w = chartW(x, true);
+      if (w) return { forced: false, width: 1, w, add: cost };
       let width;
       if (!pre) width = 0.4; // stays in with a pair or better
       else if (to <= bb && !(x.bet > 0)) width = 0.3; // nobody raised: folks behind limp in with about a third of hands
@@ -215,13 +249,14 @@ export function holdemAdvice(view, opts = {}) {
       return { forced: false, width, add: cost };
     });
   };
-  const line = (to, heroAdd, k) => simulateLine({ hole, board, pot, heroAdd, opps: oppsFor(to, heroAdd), trials, seed: (seed + k * 7919) >>> 0 });
+  const line = (to, heroAdd, k, heroLine = 'call') => simulateLine({ hole, board, pot, heroAdd, opps: oppsFor(to, heroAdd, heroLine), trials, seed: (seed + k * 7919) >>> 0 });
+  const raiseLine = (to) => (to === stackAll && plan?.kind === 'push' ? 'shove' : 'raise');
   const toCallBet = (legal.myBet || 0) + toCall;
   const sims = {};
   if (legal.canCheck) sims.check = line(legal.currentBet, 0, 1);
   else sims.call = line(toCallBet, toCall, 2);
   const shoveTo = legal.canRaise ? legal.maxRaiseTo : null;
-  if (shoveTo) sims.shove = line(shoveTo, shoveTo - (legal.myBet || 0), 3);
+  if (shoveTo) sims.shove = line(shoveTo, shoveTo - (legal.myBet || 0), 3, raiseLine(shoveTo));
   const eqCall = (sims.call || sims.check).eqCalled; // your share against the players likely to stay in
   const grows = !!sims.call && sims.call.callers >= 1.5 && sims.call.potCalled > pot + toCall + bb * 0.5; // folks behind add chips
   const callNeed = grows ? sims.call.needCalled : need;
@@ -238,8 +273,14 @@ export function holdemAdvice(view, opts = {}) {
 
   // ---- choose ----
   let best; let raiseSim = null;
-  const evOfRaise = (to) => { if (to === shoveTo && sims.shove) return sims.shove; return line(to, to - (legal.myBet || 0), 4); };
-  if (shortStack && !me.allIn) {
+  const evOfRaise = (to) => { if (to === shoveTo && sims.shove) return sims.shove; return line(to, to - (legal.myBet || 0), 4, raiseLine(to)); };
+  if (plan && !me.allIn) {
+    // the solved chart decides
+    const a = plan.action;
+    if ((a === 'shove' || a === 'raise') && legal.canRaise) best = { type: 'raise', to: a === 'shove' ? shoveTo : clampTo(plan.to, legal) };
+    else if (a === 'shove' || a === 'raise' || a === 'call') best = legal.canCheck ? 'check' : 'call';
+    else best = legal.canCheck ? 'check' : 'fold';
+  } else if (shortStack && !me.allIn) {
     // push or fold: shove, call or fold, whichever is worth the most. Shoving beats limping/calling when it's close:
     // it can win the pot right now, and you never face a decision after the flop with almost nothing behind.
     const cands = [{ type: legal.canCheck ? 'check' : 'fold', ev: legal.canCheck ? ev.check : 0 }];
@@ -317,8 +358,15 @@ export function holdemAdvice(view, opts = {}) {
     o.best = o.type === best.type;
     // Deep preflop the money is in position and later streets, which a one-street EV can't see, so no chip EVs
     // there. Short-stacked it's all in now, so the chip values are the real thing.
-    if (pre && !shortStack) { o.ev = null; o.verdict = o.best ? 'best' : (o.type === 'call' && best.type === 'raise' && eqCall >= callNeed) || (o.type === 'fold' && best.type === 'call' && close(eqCall, callNeed)) ? 'close' : 'worse'; }
-    else {
+    if (pre && !shortStack && plan) { // the chart's own mix: an action it takes a quarter of the time or more is close
+      o.ev = null;
+      const f = o.type === 'raise' ? plan.freq.raise : o.type === 'call' ? plan.freq.call : o.type === 'check' && plan.kind === 'iso' ? plan.freq.call : plan.freq.fold;
+      o.verdict = o.best ? 'best' : f >= 0.25 ? 'close' : 'worse';
+    } else if (pre && !shortStack) { o.ev = null; o.verdict = o.best ? 'best' : (o.type === 'call' && best.type === 'raise' && eqCall >= callNeed) || (o.type === 'fold' && best.type === 'call' && close(eqCall, callNeed)) ? 'close' : 'worse'; }
+    else if (plan) { // push/fold chart: never call a pick "worse" than one the simulation rates about as high
+      const tol = Math.max(bb * 0.25, pot * 0.05);
+      o.verdict = o.best ? 'best' : o.ev >= bestEv - tol ? 'close' : 'worse';
+    } else {
       const v = o.ev, b = bestEv; // fold already carries the blind-out cost
       o.verdict = o.best ? 'best' : Math.abs(v - b) <= (shortStack ? Math.max(bb * 0.25, pot * 0.05) : Math.max(bb * 0.5, pot * 0.05)) ? 'close' : 'worse';
     }
@@ -334,15 +382,16 @@ export function holdemAdvice(view, opts = {}) {
   // ---- the lesson, in his voice ----
   const lesson = [];
   const bbWord = (x) => `${Math.round(x * 10) / 10} big blind${Math.round(x * 10) / 10 === 1 ? '' : 's'}`;
+  const said = chartSays(plan, key, pos);
   if (shortStack && !me.allIn) {
-    lesson.push(`${key} is a ${tier.name.toLowerCase()} hand, and you've got ${bbWord(effBB)}. Under about 12 that's push-or-fold: you shove or you let it go, no small raises.`);
+    lesson.push(said ? `You've got ${bbWord(effBB)}: push-or-fold. ${said}` : `${key} is a ${tier.name.toLowerCase()} hand, and you've got ${bbWord(effBB)}. Under about 15 that's push-or-fold: you shove or you let it go, no small raises.`);
     if (effBB <= 3) lesson.push(`With ${bbWord(effBB)} you can't wait for aces. The blinds come around every ${pos.players} hands and cost ${blindsCost}, so almost any decent hand goes in now.`);
     if (raiseSim) lesson.push(raiseSim.foldAll < 0.02
       ? `Shove and somebody calls, and that's fine: the pot grows to about ${round(raiseSim.potCalled)}, so you only need ${pct(raiseSim.needCalled)}% and you win ${pct(raiseSim.eqCalled)}% against the hands that call.`
       : `Shove and about ${pct(raiseSim.foldAll)}% of the time they all fold. When someone calls (about ${players(raiseSim.callers)}), you win ${pct(raiseSim.eqCalled)}% against the hands that call.`);
-    if (toCall > 0 && best.type !== 'call') lesson.push(`Just calling is ${round(ev.call) >= round(raiseSim?.ev ?? -Infinity) ? 'about as good' : 'worse'}: same chips at risk${toCall < legal.stack ? ', a little left behind to lose later' : ''}, and nobody ever folds to a call.`);
+    if (toCall > 0 && best.type === 'raise' && !plan) lesson.push(`Just calling is ${round(ev.call) >= round(raiseSim?.ev ?? -Infinity) ? 'about as good' : 'worse'}: same chips at risk${toCall < legal.stack ? ', a little left behind to lose later' : ''}, and nobody ever folds to a call.`);
   } else if (pre) {
-    lesson.push(`${key} is a ${tier.name.toLowerCase()} hand. ${tier.blurb}`);
+    lesson.push(said || `${key} is a ${tier.name.toLowerCase()} hand. ${tier.blurb}`);
     lesson.push(`You're ${posPhrase(pos.name)}${pos.after ? ` with ${pos.after} still to act after you` : ', last to act'}. ${pos.late ? 'Late position is the cozy chair: after the flop you act last and see what everybody does first.' : pos.after >= 3 ? 'Up front you act blind to what\'s coming, so you play tighter.' : 'Fewer folks behind you means fewer surprises.'}`);
     lesson.push(`Not everybody stays in. Against the ${players(headField)} likely to play this pot with you, you win about ${pct(headline)}%. (Against all ${opponents} as random hands it'd be ${pct(equity)}%.)`);
   } else {
@@ -361,6 +410,7 @@ export function holdemAdvice(view, opts = {}) {
   return {
     street: h.street, hand: h.number, yourTurn, hole, board,
     made, draws, key, tier: pre ? tier : null, position: pos,
+    chart: plan ? { src: plan.src, kind: plan.kind, seat: plan.seat, rangePct: plan.rangePct, hand: plan.hand, inRange: plan.inRange, cite: SOURCES[plan.src] } : null,
     stack: { bb: Math.round(effBB * 10) / 10, pushFold: shortStack },
     equity: { pct: pct(headline), random: pct(equity), field: Math.round(headField * 10) / 10, win: pct(eq.win), tie: pct(eq.tie), opponents, trials: eq.trials, exact: eq.exact, share: pct(share) },
     outs: outs ? { count: outs.count, kinds: outs.kinds, nextPct: outs.nextPct, riverPct: outs.riverPct, rule: outs.rule } : null,

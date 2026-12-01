@@ -62,7 +62,8 @@ test('equity is honest: aces vs one random hand about 85%, a made nut flush on t
 test('starting hands: shorthand and tiers', () => {
   assert.equal(handKey(['Kd', 'Ad']), 'AKs'); assert.equal(handKey(['7c', '2h']), '72o'); assert.equal(handKey(['9s', '9h']), '99');
   assert.equal(preflopTier(['As', 'Ad']).tier, 1); assert.equal(preflopTier(['Qh', 'Jh']).tier, 3);
-  assert.equal(preflopTier(['7c', '2h']).tier, 5); assert.equal(preflopTier(['5s', '5d']).tier, 4);
+  assert.equal(preflopTier(['7c', '2h']).tier, 5); assert.equal(preflopTier(['5s', '5d']).tier, 3);
+  assert.equal(preflopTier(['9s', '8s']).tier, 4); // ranked by all-in equity against a random hand: top 3 / 8 / 20 / 50%
 });
 
 function hand(names, holes, board, settings = {}) {
@@ -75,7 +76,7 @@ function hand(names, holes, board, settings = {}) {
 }
 const viewOf = (t, i) => G.viewFor(t, t.seats[i].playerId, 2000);
 
-test('preflop picks: aces open for 3 big blinds, 7-2 offsuit folds from the front', () => {
+test('preflop picks: aces open for the chart\'s 2.5 big blinds on the button, 7-2 offsuit folds from the front', () => {
   const t = hand(['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Fay'], [['As', 'Ad'], ['Kd', 'Qs'], ['Jc', 'Td'], ['7c', '2h'], ['8s', '8d'], ['5c', '6c']], ['2d', '3d', '4c', '9s', 'Kh']);
   // button Ann (seat 0), blinds Bob and Cat; Dan (seat 3) is first to act with 7-2 offsuit
   assert.equal(t.hand.toAct, 3); assert.deepEqual(t.hand.players[3].hole, ['7c', '2h']);
@@ -84,7 +85,7 @@ test('preflop picks: aces open for 3 big blinds, 7-2 offsuit folds from the fron
   assert.equal(bad.position.after, 5);
   act(t, 'Dan', 'fold'); act(t, 'Eve', 'fold'); act(t, 'Fay', 'fold');
   const aces = holdemAdvice(viewOf(t, 0), { trials: 2000, seed: 1 });
-  assert.equal(aces.best.type, 'raise'); assert.equal(aces.best.amount, 30); assert.equal(aces.position.name, 'Button');
+  assert.equal(aces.best.type, 'raise'); assert.equal(aces.best.amount, 25); assert.equal(aces.position.name, 'Button');
   assert.equal(aces.price.toCall, 10); assert.equal(aces.price.needPct, Math.round((10 / 25) * 100));
   assert.ok(aces.options.every((o) => o.ev === null), 'no one-street chip EVs preflop');
   assert.ok(aces.voice.open && aces.voice.close && aces.voice.lesson.length >= 3);
