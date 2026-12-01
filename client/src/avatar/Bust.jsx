@@ -1,10 +1,11 @@
 // Player avatars: a low-poly bust that sits in a seat and makes small living movements (nods, breathing,
 // a blink or head tilt), each player slightly out of step with the others. Photo avatars are the stylized
 // low-poly image the player made at sign-in; everyone else gets an original generated bust.
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import { headParts, looks, shade, hashSeed } from './genbust.js';
 import { HeadWear, BodyWear, shirtOf, PHOTO_FIT } from './wear.js';
 import { useEventTheme } from '../themes/event-store.js';
+import { WristWatch } from './RolyPolyex.jsx';
 
 function Shoulders({ shirt, seed }) {
   const polys = useMemo(() => {
@@ -86,9 +87,10 @@ export function Bust({ id, avatar, size = 64, state = '', still = false, relaxed
   const ph = phase ?? (h % 1000) / 1000;
   const style = { width: size, height: size * 1.1, '--dur': `${5.5 + (h % 7) * 0.45}s`, '--delay': `${-ph * 9}s`, '--blink': `${3.8 + (h % 5) * 0.7}s` };
   const festive = useEventTheme();
+  const wid = `rpw${useId().replace(/[^\w]/g, '')}`;
   return (
-    <div className={`bust ${still ? 'still' : ''} ${state}${relaxed ? ' relaxed' : ''}${festive ? ' pilgrim' : ''}`} style={style} title={title} aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} aria-label={title}>
-      <svg viewBox="0 0 100 110" className="b-body"><rect x="42" y="62" width="16" height="22" fill={shade(L.skin, -0.25)} /><Shoulders shirt={shirtOf(avatar?.wear, L.shirt)} seed={seed} /><BodyWear wear={avatar?.wear} />{festive && <PilgrimCoat />}</svg>
+    <div className={`bust ${still ? 'still' : ''} ${state}${relaxed ? ' relaxed' : ''}${festive ? ' pilgrim' : ''}${avatar?.watch ? ' has-watch' : ''}`} style={style} title={title} aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} aria-label={title}>
+      <svg viewBox="0 0 100 110" className="b-body"><rect x="42" y="62" width="16" height="22" fill={shade(L.skin, -0.25)} /><Shoulders shirt={shirtOf(avatar?.wear, L.shirt)} seed={seed} /><BodyWear wear={avatar?.wear} />{avatar?.watch && <WristWatch uid={wid} />}{festive && <PilgrimCoat />}</svg>
       <div className="b-head">
         {src ? <img src={src} alt="" draggable="false" className="b-photo" /> : <GenHead seed={seed} skinTone={skinTone} />}
         <HeadWear wear={avatar?.wear} photo={!!src} />

@@ -57,3 +57,9 @@
 .ch-foot { display: flex; justify-content: space-between; }
 @media (max-height: 760px) { .ch-lesson p:nth-child(n+4) { display: none; } .ch-mini { height: 58px; } .ch-big { height: 150px; } }
 @media (prefers-reduced-motion: reduce) { .ch-scrim, .ch-panel, .ch-chair.nudge .ch-plate { animation: none; } }
+
+/* Roly Polyex moment: his line, from the chair, while he tips his hat. */
+.ch-bubble { position: absolute; left: 78%; top: 6%; z-index: 3; width: max-content; max-width: 130px; padding: 4px 8px 5px; border-radius: 10px 10px 10px 2px; background: #fbf4ea; color: #1a0710; font: 600 11.5px/1.2 var(--sans); text-align: left; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); pointer-events: none; animation: ch-bubble .28s var(--ease); }
+.ch-bubble::before { content: ''; position: absolute; left: -5px; bottom: 0; width: 8px; height: 8px; background: #fbf4ea; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+@keyframes ch-bubble { from { transform: translateY(4px) scale(.9); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ch-bubble { animation: none; } }

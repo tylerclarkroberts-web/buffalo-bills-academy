@@ -31,6 +31,7 @@ import { Slots, SLOTS } from './slots/index.js';
 import { Blackjack } from './blackjack/index.js';
 import { Scum, LIMITS as LIMITS_SCUM } from './scum/index.js';
 import { Avatars } from './avatars.js';
+import { PokerBoard } from './pokerBoard.js';
 import { PRIVACY_HTML, TERMS_HTML } from './legal.js';
 import { Market } from './market.js';
 import { cents } from './accounts.js';
@@ -114,6 +115,13 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   pvpSweep.unref?.();
   const foff = new Foff({ store: service.store, accounts, shop, avatars, now: service.now });
   avatars.wearOf = (id) => shop.wearOf(id);
+  // The Roly Polyex: the poker leaderboard's top spot (server/pokerBoard.js). Checked after every finished hand and at boot.
+  const pokerBoard = new PokerBoard({ store: service.store, now: service.now, eligible: (p) => typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true) });
+  pokerBoard.avatarOf = (p) => avatars.info(p);
+  avatars.watchOf = (id) => pokerBoard.isHolder(id);
+  service.pokerBoard = pokerBoard;
+  service.onHandsRecorded = () => pokerBoard.update();
+  pokerBoard.update();
   barn.styleOf = (id, bug) => shop.bugStyle(id, bug);
   service.shop = shop;
   const briefcase = new Briefcase({ shop, npcs, barn, now: service.now }); // read-only inventory for /briefcase
@@ -189,13 +197,15 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   };
   const rooms = new Rooms({ store: service.store, shop, barn, avatars, netWorth, gunnarPlayerId: env.GUNNAR_ROOM_PLAYER_ID?.trim() });
   service.rooms = rooms;
+  // Roly Polyex state for /me. A gain moment also says whether Calhoun may smoke for this player (tobacco opt-out).
+  const watchOf = (p) => { const w = pokerBoard.viewFor(p.id); if (w.moment) w.moment.noSmoke = !!shop.doc.inv[p.id]?.noSmoke; return w; };
   const meView = (p) => {
     accounts.ensure(p);
     const evoNews = barn.evoNewsOf(p.id); // same helper as GET /barn: pending Stage II recap, if any
     const dying = barn.dyingOf(p.id); // drank the purple acid, not treated yet
     return { id: p.id, name: p.name, kind: p.kind || 'guest', email: p.login?.email || p.google?.email || null, picture: p.google?.picture || null,
       username: p.login?.username || null, hasPassword: !!p.login?.hash, googleLinked: !!p.google && p.kind !== 'dev',
-      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
+      signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p), minBuyIn: minBuyIn() });
@@ -316,6 +326,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; }
     return {
       id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), kind: p.kind || 'guest', since: p.createdAt,
+      ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since } } : {}),
       ...(self ? { email: p.login?.email || p.google?.email || null, username: p.login?.username || null, txns: (p.txns || []).slice(-40).reverse() } : {}),
       worth,
       poker: { lifetimeNet: games.reduce((a, g) => a + g.net, 0), gamesPlayed: games.length, games: self ? games : gamesFor(p.id, true), handsPlayed: st.handsPlayed, handsWon: st.handsWon,
@@ -330,6 +341,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     if (!p || p.hidden) throw new GameError('No such player', 404);
     return { ...profile(p, { self: req.player?.id === p.id }), roomVisitAvailable: !!((req.player?.google || req.player?.login) && rooms.isOpen(p.id)) };
   }));
+  // v179: the poker leaderboard (hands won, money won) and the Roly Polyex moments. Reading is open like /leaderboard.
+  api.get('/poker/board', wrap((req) => pokerBoard.board(req.player?.id || null)));
+  api.post('/poker/watch/ack', needPlayer, wrap((req) => { pokerBoard.ack(req.player.id, Number(req.body?.id) || 0); return { watch: pokerBoard.viewFor(req.player.id) }; }));
   api.get('/leaderboard', wrap(async (req) => {
     const sort = req.query.sort ?? 'wealth';
     const direction = req.query.direction ?? 'desc';
@@ -443,7 +457,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/trades/:id/accept', needPlayer, wrap((req) => trades.accept(req.player.id, req.params.id)));
   api.post('/barn/trades/:id/decline', needPlayer, wrap((req) => trades.decline(req.player.id, req.params.id)));
   api.delete('/barn/trades/:id', needPlayer, wrap((req) => trades.cancel(req.player.id, req.params.id)));
-  api.get('/barn/waiting', needPlayer, wrap((req) => ({ challenges: barn.challengeCount(req.player.id) }))); // polled for the Barn button's count
+  api.get('/barn/waiting', needPlayer, wrap((req) => ({ challenges: barn.challengeCount(req.player.id), watch: pokerBoard.signal(req.player.id) }))); // polled for the Barn button's count
   api.post('/barn/bury', needPlayer, wrap((req) => barn.bury(req.player.id, req.body?.bug)));
   api.post('/barn/release', needPlayer, wrap((req) => barn.release(req.player.id, req.body?.bug))); // let a living bug go: a stray in the mines
   api.post('/barn/heal-all', needPlayer, wrap((req) => barn.healAll(req.player.id, { pay: req.body?.pay ?? [], total: req.body?.total }))); // the Bug Center: every knocked-out bug at once, rested ones free

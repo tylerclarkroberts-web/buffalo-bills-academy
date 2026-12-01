@@ -14,6 +14,7 @@ import * as music from './table/music.js';
 import { useModes } from './modes/Modes.jsx';
 import { displayTableName, familyHandle, FAMILY_GAME } from './modes/family.js';
 import { BattleBoard, BattleDetail, BoardTabs } from './BattleBoard.jsx';
+import { PokerBoard } from './PokerBoard.jsx';
 
 const OUTCOME = { motherlode: 'Motherlode', aliens: 'Alien skeletons', diamonds: 'Diamond well', dud: 'Mostly mud', normal: 'Shift' };
 const TX = { start: 'Start', buyin: 'Buy-in', cashout: 'Cash-out', mine: 'Mines', 'invest-buy': 'Bought', 'invest-sell': 'Sold', risk_stake: 'Risk stake', risk_win: 'Risk win', risk_refund: 'Risk refund' };
@@ -165,6 +166,7 @@ export function Leaderboard({ path = window.location.pathname }) {
   const who = path.match(/^\/leaderboard\/battles\/([\w-]+)/);
   if (who) return <BattleDetail key={who[1]} id={who[1]} />;
   if (path.startsWith('/leaderboard/battles')) return <BattleBoard />;
+  if (path.startsWith('/leaderboard/poker')) return <PokerBoard />;
   return <MoneyBoard />;
 }
 

@@ -6,6 +6,7 @@ const QUIPS = new Map();
 const offerQuip = (k) => { if (!QUIPS.has(k)) QUIPS.set(k, guntradSays('offer')); return QUIPS.get(k); };
 import { api, useSession, refreshSession } from './api.js';
 import { navigate, goToMines, rememberTable } from './App.jsx';
+import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { Card, cardText, EmptyCard } from './Card.jsx';
 import { chips, formatDuration, formatLeft, signed, money } from './util.js';
 import { ChipStack, VENUE } from './theme.jsx';
@@ -127,6 +128,13 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     api('POST', `/tables/${code}/showdown-seen`, { number: sdDue.number }).catch(() => {});
   }, [sdNo, !!sdDue, code, tableVisible, rp.visible, rp.pending, rp.enabled, fightMode, sdPlay]);
   const watch = useFightWatchPill(view, myId);
+  // The Roly Polyex changed hands at this table: have the shell fetch the full-screen moment now, not on its next poll.
+  const watchAt = useRef(null);
+  useEffect(() => {
+    const at = view?.watch?.at; if (at == null) return;
+    if (watchAt.current !== null && at && at !== watchAt.current) window.dispatchEvent(new Event('bba-watch'));
+    watchAt.current = at;
+  }, [view?.watch?.at]);
   const takeView = useCallback((v) => { skew.current = v.serverNow - Date.now(); versionRef.current = v.version; setView(v); }, []);
   const mySeat = view?.me?.seat;
   const myTurn = !!view?.hand && view.hand.toAct !== null && view.hand.toAct === mySeat;
@@ -650,7 +658,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
                   {button === seat && <div className="dealer-btn" title="Dealer button">D</div>}
                 </div>
                 <div className="seat-plate">
-                  <div className="seat-name">{view.here?.includes(s.playerId) && <HereDot />}{handle(s.name)}{isMe && !crowd ? ' · you' : ''}</div>
+                  <div className="seat-name">{view.here?.includes(s.playerId) && <HereDot />}{view.avatars?.[s.playerId]?.watch && <span className="seat-watch" title="Wearing the Roly Polyex" data-test="seat-watch"><RolyPolyex size={14} strap={false} glint={false} mini /></span>}{handle(s.name)}{isMe && !crowd ? ' · you' : ''}</div>
                   <div className="seat-stack">{s.bot && <span className="bot-tag" title="A bot (always plays strong)">BOT</span>}{chips(s.stack)}</div>
                 </div>
                 {autoPops[s.name] && <span key={autoPops[s.name]} className="auto-pop" data-test="auto-pop">✓ auto-check</span>}
@@ -839,6 +847,7 @@ function Info({ view, post, seated, code }) {
           <p className="small muted" role="status">{saving ? 'Saving…' : 'Changes save automatically.'}</p>
         </fieldset>}
         <div className="row wrap">
+          <button className="btn small" onClick={() => navigate('/leaderboard/poker')} data-test="menu-poker-board">Poker leaderboard</button>
           {'Notification' in window && Notification.permission === 'default' && <button className="btn small" onClick={() => Notification.requestPermission()}>Notify me on my turn</button>}
           {view.me.isHost && view.status !== 'closed' && <button className="btn small" onClick={() => post('gags', { off: !view.gagsOff })} data-test="host-gags">{view.gagsOff ? 'Allow gags & spectacles (host)' : 'Turn gags & spectacles off (host)'}</button>}
           {view.me.isHost && view.status !== 'closed' && <button className="btn small" onClick={() => post('tobacco', { off: !view.smokeOff })} data-test="host-smoke">{view.smokeOff ? 'Allow Smoke Shop (host)' : 'Turn Smoke Shop off (host)'}</button>}

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { navigate, goToMines } from './App.jsx';
 import Fawn from './fawn/Fawn.jsx';
+import { WatchMoments, watchSignal } from './WatchMoments.jsx';
 import { useSession, signInUrl, signOut, api, refreshSession } from './api.js';
 import { Mark, VENUE, TOANA } from './theme.jsx';
 import { Bust } from './avatar/Bust.jsx';
@@ -132,11 +133,12 @@ export function Shell({ path, children }) {
   const news = !dying && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first
   // The Barn button's count: ask once a minute while the tab is showing, and refresh the session only when it changed.
   const waiting = useRef(0); waiting.current = me?.barnChallenges ?? 0;
+  const watchSig = useRef('0:0'); watchSig.current = watchSignal(me?.watch);
   useEffect(() => {
     if (!me?.id) return undefined;
     const id = setInterval(() => {
       if (document.hidden) return;
-      api('GET', '/barn/waiting').then((r) => { if (r.challenges !== waiting.current) refreshSession(); }).catch(() => {});
+      api('GET', '/barn/waiting').then((r) => { if (r.challenges !== waiting.current || (r.watch && r.watch !== watchSig.current)) refreshSession(); }).catch(() => {});
     }, 60000);
     return () => clearInterval(id);
   }, [me?.id]);
@@ -189,6 +191,7 @@ export function Shell({ path, children }) {
         <span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
       </footer>
       <BrokeHost me={me} />
+      <WatchMoments me={me} work={work} />
     </div>
   );
 }

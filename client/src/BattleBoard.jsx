@@ -18,7 +18,7 @@ const day = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeri
 const dayOnly = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
 export function BoardTabs({ value }) {
-  return <Tabs label="Leaderboard" value={value} onChange={(k) => navigate(k === 'battles' ? '/leaderboard/battles' : '/leaderboard')} tabs={[['money', 'Money'], ['battles', 'Bug battles']]} />;
+  return <Tabs label="Leaderboard" value={value} onChange={(k) => navigate(k === 'battles' ? '/leaderboard/battles' : k === 'poker' ? '/leaderboard/poker' : '/leaderboard')} tabs={[['money', 'Money'], ['poker', 'Poker'], ['battles', 'Bug battles']]} />;
 }
 
 function Coverage({ coverage }) {

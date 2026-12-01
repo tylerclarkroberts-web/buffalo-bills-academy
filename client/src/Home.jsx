@@ -13,6 +13,7 @@ import { ElHaloCard, ElHaloPromo } from './mines/elhalo/ElHaloCard.jsx';
 import { useModes } from './modes/Modes.jsx';
 import { displayTableName, familyHandle, familyShareText, FAMILY_GAME } from './modes/family.js';
 import { WhoseTurn, StartTableButton } from './turns/WhoseTurn.jsx';
+import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 
 
 export function SignIn({ compact = false, next }) {
@@ -278,6 +279,7 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
     </button>
   ) : null;
   const header = <>
+    {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
     {multi}
     {error && <div className="table-load-error">
       <p role="alert">{loaded ? `Couldn’t refresh ${label.toLowerCase()}. Showing last loaded tables.` : `Couldn’t load your ${label.toLowerCase()} tables.`}</p>
