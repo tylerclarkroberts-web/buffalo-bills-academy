@@ -15,7 +15,11 @@ import { Barn, BOTCH_ODDS, EVO_NEWS_SINCE, billOf } from '../server/barn.js';
 import { xpFor } from '../server/engine/creatures.js';
 import { consentFor, healRequest, loadEn, saveEn, enKey, greeting, after } from '../client/src/bugcenter/script.js';
 import EvoBadge, { evoBadgeText, stageName } from '../client/src/barn/evoBadge.js';
-import { readyLine, clockInLine, oddsText, newFormsOf, evoNewsLine } from '../client/src/barn/evoNotes.js';
+import { readyLine, clockInLine, newFormsOf, evoNewsLine, dyingLine, DYING_GO } from '../client/src/barn/evoNotes.js';
+import { showDyingBanner } from '../client/src/shellNews.js';
+
+// Before the surgery nothing a player reads may say what the surgery does.
+const SECRET = /evolv|stage|level cap/i;
 
 const NOW = Date.parse('2026-12-01T17:00:00Z');
 
@@ -76,6 +80,7 @@ test('HTTP: /barn/heal on a sick bug is 409 without confirmEvolve and moves no m
   service.barn.doc.pens[me.id] = { stage: 'creature', name: 'Empusa', species: 'empusa', eggAt: at, bornAt: at, caughtAt: at, fedAt: at, dayXpAt: at, xp: xpFor(12), cap: 9, sick: at, faintedAt: at, faintedIn: 'purple', combatVersion: 1, cool: {}, stats: { hunger: { v: 80, at }, mood: { v: 80, at }, clean: { v: 80, at } } };
   service.barn.save();
   const txns = (service.store.players[me.id].txns || []).length;
+  assert.deepEqual((await call('GET', '/me')).body.dying?.name, 'Empusa', 'the app-wide dying banner has its bug');
   const bare = await call('POST', '/barn/heal', {});
   assert.equal(bare.status, 409);
   assert.equal(bare.body.code, 'specialist_required');
@@ -90,6 +95,7 @@ test('HTTP: /barn/heal on a sick bug is 409 without confirmEvolve and moves no m
   assert.equal(ok.status, 200);
   assert.equal(ok.body.cost, 500.5);
   assert.equal(service.store.players[me.id].bankroll, 500.5);
+  assert.equal((await call('GET', '/me')).body.dying, undefined, 'treated: no more dying banner');
   // The reveal was not seen yet, so the Barn and /me carry the note; the Bug Center's ack clears it.
   assert.equal((await call('GET', '/me')).body.evoNews?.form, 'empusa:1');
   await call('POST', '/barn/evo-news/ack', { bug: ok.body.evolved.id });
@@ -97,17 +103,53 @@ test('HTTP: /barn/heal on a sick bug is 409 without confirmEvolve and moves no m
   assert.equal(service.store.players[me.id].bankroll, 500.5, 'the ack is free');
 });
 
-test('ready to evolve: the Barn view and the mine office give the odds a shift and today\'s half-cash bill', (t) => {
+test('ready to evolve: the Barn and the mine office warn, ominously, without naming it, odds or bill', (t) => {
   const f = fixture(t);
   const ready = f.barn.view('kash').pen.evolveReady;
-  assert.deepEqual(ready, { from: 0, to: 1, chance: 0.25, partner: true, capBefore: 9, capAfter: 23, bill: 3194.52 });
-  assert.equal(readyLine('Pheropsophus II', ready), 'Pheropsophus II is ready to evolve. Each mine shift, 1 in 4 it drinks the purple acid. The specialist then takes half your cash ($3,194.52 today).');
-  assert.match(clockInLine({ name: 'Pheropsophus II', ...ready }), /^PHEROPSOPHUS II IS READY TO EVOLVE\. 1 IN 4 CHANCE IT DRINKS THE PURPLE ACID\. THEN THE BUG CENTER BILLS HALF YOUR CASH \(\$3,194\.52\)\.$/);
-  assert.deepEqual([oddsText(0.5), oddsText(1), oddsText(0.3)], ['2 in 4', 'every', '30%']);
+  assert.deepEqual(ready, { from: 0, to: 1, chance: 0.25, partner: true, capBefore: 9, capAfter: 23, bill: 3194.52 }, 'the server still knows; the words do not say');
+  const barn = readyLine('Pheropsophus II', ready), office = clockInLine({ name: 'Pheropsophus II', ...ready });
+  assert.equal(barn, 'Pheropsophus II has started staring at the purple acid in the mines. Watch out for it.');
+  assert.equal(office, 'WATCH OUT FOR THE PURPLE ACID. PHEROPSOPHUS II HAS BEEN STARING AT IT.');
+  const second = { from: 1, to: 2, chance: 0.5, partner: true, capBefore: 23, capAfter: 30, parts: true };
+  for (const line of [barn, office, readyLine('X', second), clockInLine({ name: 'X', ...second })]) {
+    assert.doesNotMatch(line, SECRET); assert.doesNotMatch(line, /\$|in 4|half/i);
+  }
   f.barn.doc.pens.kash.xp = xpFor(9); f.barn.save();
   assert.equal(f.barn.view('kash').pen.evolveReady, undefined, 'not before level 10');
   f.sicken();
-  assert.equal(f.barn.view('kash').pen.evolveReady, undefined, 'and not once it is already evolving');
+  assert.equal(f.barn.view('kash').pen.evolveReady, undefined, 'and not once it has drunk it');
+});
+
+test('a bug that drank the purple acid is dying: the urgent line, and a banner elsewhere until it is treated', (t) => {
+  const f = fixture(t);
+  assert.equal(f.barn.dyingOf('kash'), null);
+  f.sicken();
+  const dying = f.barn.dyingOf('kash');
+  assert.equal(dying.name, 'Pheropsophus II');
+  assert.equal(dyingLine(dying.name), "Pheropsophus II is dying. Go to the Bug Center immediately before it's too late.");
+  assert.doesNotMatch(dyingLine(dying.name), SECRET);
+  const me = { dying };
+  assert.deepEqual(['/', '/table/abc', '/barn', '/barn/center', '/mines'].map((at) => showDyingBanner(me, at)), [true, true, false, false, false], 'the Barn, the shift report and the Bug Center say it in place');
+  assert.equal(showDyingBanner(me, '/', { work: true }), false);
+  f.barn.heal('kash', { confirmEvolve: true });
+  assert.equal(f.barn.dyingOf('kash'), null, 'gone once treated');
+});
+
+test('before the surgery the player never reads evolve, stage or level cap', () => {
+  const pen = { id: 3, stage: 'creature', name: 'Pheropsophus II', evo: 0, sick: true };
+  const lines = [...greeting(pen), ...greeting({ ...pen, sick: false, taken: true, donors: [{ name: 'Spare' }] }), ...greeting({ ...pen, sick: false, taken: true, donors: [] })];
+  for (const line of lines) assert.doesNotMatch(line.en, SECRET, line.en);
+  const k = consentFor(pen, { from: 0, to: 1, capBefore: 9, capAfter: 23, bill: { had: 6389.04, took: 3194.52, left: 3194.52 } });
+  for (const text of [k.title, k.button]) assert.doesNotMatch(text, SECRET);
+  const src = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
+  const consent = src('../client/src/bugcenter/BugCenter.jsx').match(/function Consent\([\s\S]*?\n}\n/)[0];
+  assert.doesNotMatch(consent.replace(/data-test="[^"]*"|className="[^"]*"/g, ''), /evolv|stageName|level cap|capBefore/i, 'the surgery screen shows no stage or cap');
+  const sick = src('../client/src/mines/Mines.jsx').match(/function Sick\([\s\S]*?\n}\n/)[0];
+  assert.match(sick, /'IS DYING'/); assert.match(sick, /DYING_GO\.toUpperCase\(\)/); assert.doesNotMatch(sick, /evolv/i);
+  assert.equal(DYING_GO, "Go to the Bug Center immediately before it's too late.");
+  const barn = src('../client/src/barn/Barn.jsx');
+  assert.match(barn, /data-test="barn-sick"><p>\{dyingLine\(pen\.name\)\}<\/p>/);
+  assert.match(barn, /pen\.sick \? 'dying' : 'fainted'/);
 });
 
 test('a missed reveal leaves one "evolved!" note, newest first, pinned in the Bugdex; old evolutions stay quiet', (t) => {
@@ -140,22 +182,25 @@ test('the 訳 toggle is remembered per player', () => {
 test('the money and evolution lines are always in English too', () => {
   const sick = greeting({ stage: 'creature', name: 'Pheropsophus II', sick: true });
   assert.ok(sick.slice(2).every((line) => line.both), 'the purple lines');
-  assert.match(sick[2].en, /is evolving/);
+  assert.equal(sick[2].en, 'Oh dear... Pheropsophus II is purple. It is dying.');
   const taken = greeting({ stage: 'creature', name: 'Bug', taken: true, donors: [] });
   assert.ok(taken.slice(2).every((line) => line.both));
   assert.ok(after({ name: 'Pheropsophus II', botched: null }).every((line) => line.both));
   assert.ok(after({ name: 'X', stage: 2, botched: 'polite', donor: { name: 'Spare' } }).every((line) => line.both));
 });
 
-test('the consent screen says what changes and the exact cost; the button names the price', () => {
+test('the emergency-surgery screen names the exact cost; the button names the price', () => {
   const pen = { id: 3, name: 'Pheropsophus II', evo: 0 };
   const k = consentFor(pen, { from: 0, to: 1, capBefore: 9, capAfter: 23, bill: { had: 6389.04, took: 3194.52, left: 3194.52 } });
-  assert.deepEqual([k.from, k.to, k.capBefore, k.capAfter, k.cost.bill.took, k.button], [0, 1, 9, 23, 3194.52, 'Pay $3,194.52 · Evolve']);
+  assert.deepEqual(k, { name: 'Pheropsophus II', cost: { bill: { had: 6389.04, took: 3194.52, left: 3194.52 } }, title: 'Pheropsophus II needs emergency surgery', button: 'Pay $3,194.52 · Save it' });
   const parts = consentFor({ ...pen, evo: 1 }, { from: 1, to: 2, capBefore: 23, capAfter: 30, parts: true }, { id: 9, name: 'Spare' });
-  assert.equal(parts.button, 'Hand over Spare · Evolve');
+  assert.equal(parts.button, 'Hand over Spare · Save it');
   assert.deepEqual(healRequest(pen, { specialist: true, quote: 3194.52 }), { bug: 3, confirmEvolve: true, quote: 3194.52 });
   assert.deepEqual(healRequest(pen, { specialist: true, donor: 9 }), { bug: 3, confirmEvolve: true, donor: 9 });
   assert.equal(consentFor(pen, null), null);
+  const consent = fs.readFileSync(new URL('../client/src/bugcenter/BugCenter.jsx', import.meta.url), 'utf8').match(/function Consent\([\s\S]*?\n}\n/)[0];
+  assert.match(consent, /The specialist takes half your cash: <b>\{usd\(k\.cost\.bill\.took\)\}<\/b><small>You have \{usd\(k\.cost\.bill\.had\)\}\. No refunds\.<\/small>/);
+  assert.match(consent, />Not now</);
 });
 
 test('the EVOLVED badge renders as its own pill, not numerals after a name', () => {

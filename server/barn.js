@@ -1398,6 +1398,11 @@ export class Barn {
     if (!pen) return null;
     return { id: idOf(pen), name: pen.name, species: pen.species, botched: pen.botched || null, stage: pen.evo, form: formOf(pen.species, pen.evo), generic: true };
   }
+  /** A bug that drank the purple acid and has not been to the specialist yet: the app-wide "it is dying" banner. Says nothing about what the surgery does. */
+  dyingOf(playerId) {
+    const pen = this.bugs(playerId).find((bug) => bug.stage === 'creature' && bug.sick && !bug.taken);
+    return pen ? { id: idOf(pen), name: pen.name } : null;
+  }
   /** Breiden's Empusa: the one recap that replays the specialist's panels and receipt from a historical bill. */
   specialEvoNews(playerId) {
     if (playerId !== EVO_NEWS_PLAYER) return null;

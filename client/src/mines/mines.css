@@ -600,3 +600,11 @@ body.in-mines { background: #020402; }
 @media (prefers-reduced-motion: reduce) { .mz-chip.losing { animation: none; } }
 /* The partner can evolve this shift: the facts, once, at clock-in (client/src/barn/evoNotes.js). */
 .m-evolve-ready { margin: 0; max-width: 52ch; color: #d79bff; font-size: 13px; line-height: 1.35; text-shadow: none; }
+
+/* The shift report for a bug that drank the purple acid: it is dying, and the only way out is the Bug Center. */
+.m-sick.dying .m-title { color: #ff4a4a; text-shadow: 0 0 14px rgba(255,60,60,.7); }
+.m-urgent { margin: 4px 0 0; padding: 8px 12px; border: 2px solid #ff4a4a; color: #fff; background: rgba(170,20,30,.4); font-size: 20px; letter-spacing: .06em; text-shadow: none; animation: m-urgent 1.4s ease-in-out infinite; }
+.m-btn.urgent { background: #ff4a4a; color: #fff; box-shadow: 0 0 22px rgba(255,74,74,.7), inset 0 -4px 0 rgba(0,0,0,.25); }
+.m-btn.urgent:hover, .m-btn.urgent:focus-visible { background: #ff7a7a; }
+@keyframes m-urgent { 50% { box-shadow: 0 0 18px rgba(255,74,74,.6); } }
+@media (prefers-reduced-motion: reduce) { .m-urgent { animation: none; } }

@@ -1,34 +1,26 @@
-// The words around an evolution, shared by the Barn, the mine office and the app-wide note. Plain functions so the
-// tests can read them. The odds and the bill come from the server (server/barn.js, evolveNotes); nothing is guessed here.
+// The words around an evolution, shared by the Barn, the mine office and the app-wide notes. Plain functions so the
+// tests can read them. Before the surgery they never say what it does (the bug is dying, that is all); after it, they
+// say it plainly.
 import { formOf } from '../../../server/engine/creatures.js';
 
 const NEW_FORM_MS = 7 * 86400e3; // a fresh evolution stays pinned at the top of the Bugdex this long
 
-/** "1 in 4", "2 in 4", "every" for the quarter steps purpleChance takes; a plain percent otherwise. */
-export function oddsText(chance) {
-  const q = Math.round(chance * 4);
-  if (Math.abs(chance * 4 - q) < 1e-9 && q > 0) return q >= 4 ? 'every' : `${q} in 4`;
-  return `${Math.round(chance * 100)}%`;
-}
-const dollars = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-/** The Barn card's warning for a bug with the XP to evolve (`ready` is the view's evolveReady). */
+/** The Barn card's warning for a bug the purple acid (or the specialist) is about to find (`ready` is the view's
+ * evolveReady). Ominous on purpose: before the surgery nothing names what is coming. */
 export function readyLine(name, ready) {
   if (!ready) return '';
-  const odds = oddsText(ready.chance), each = odds === 'every' ? 'Every mine shift' : `Each mine shift, ${odds}`;
-  const cost = ready.parts ? 'He is paid in one of your other bugs.' : `The specialist then takes half your cash (${dollars(ready.bill || 0)} today).`;
-  const what = ready.from === 0 ? 'it drinks the purple acid' : 'the specialist takes it from the lift';
-  const lead = ready.partner === false ? `${name} is ready to evolve. As your partner: ${each.toLowerCase()}` : `${name} is ready to evolve. ${each}`;
-  return `${lead} ${what}. ${cost}`;
+  return ready.from === 0 ? `${name} has started staring at the purple acid in the mines. Watch out for it.` : `${name} keeps looking toward the lift. Somebody down there has been asking about it.`;
 }
 
-/** Clock-in's one line: the same facts, shorter. */
+/** Clock-in's one line: the same warning, shorter. */
 export function clockInLine(ready) {
   if (!ready) return '';
-  const odds = oddsText(ready.chance);
-  const what = ready.from === 0 ? 'drinks the purple acid' : 'leaves with the specialist';
-  return `${ready.name.toUpperCase()} IS READY TO EVOLVE. ${odds === 'every' ? 'THIS SHIFT IT' : `${odds.toUpperCase()} CHANCE IT`} ${what.toUpperCase()}. THEN THE BUG CENTER BILLS ${ready.parts ? 'ONE OF YOUR OTHER BUGS' : `HALF YOUR CASH (${dollars(ready.bill || 0)})`}.`;
+  return ready.from === 0 ? `WATCH OUT FOR THE PURPLE ACID. ${ready.name.toUpperCase()} HAS BEEN STARING AT IT.` : `${ready.name.toUpperCase()} KEEPS LOOKING AT THE LIFT. KEEP AN EYE ON IT.`;
 }
+
+/** The urgent line for a bug that drank the purple acid: Barn, shift report and the app-wide banner. */
+export const DYING_GO = "Go to the Bug Center immediately before it's too late.";
+export const dyingLine = (name) => `${name} is dying. ${DYING_GO}`;
 
 /** Forms to pin first in the Bugdex: your own bugs that evolved in the last week. */
 export function newFormsOf(bugs = [], now = Date.now()) {

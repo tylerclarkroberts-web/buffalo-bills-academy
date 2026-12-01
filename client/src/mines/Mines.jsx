@@ -46,7 +46,7 @@ import './mines.css';
 import { MINE_LORE } from '../../../server/engine/lore.js';
 import { GET_UP, HITS_TO_DROP, HIT_FORGET_MS } from '../../../server/engine/npc-miners.js';
 import { MazodeChase } from './MazodeChase.jsx';
-import { clockInLine } from '../barn/evoNotes.js';
+import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
 
 const LINES = [
   'FOREMAN: "THE ACID WON\'T MINE ITSELF."',
@@ -1618,15 +1618,15 @@ const PURPLE_MS = 8000; // from the bug going for the purple acid to the shift e
 function Sick({ sick }) {
   const r = sick.result;
   return (
-    <main className="m-result m-sick" data-test="sick">
+    <main className={`m-result m-sick${sick.taken ? '' : ' dying'}`} data-test="sick">
       <div className="hazard-bar" />
       <p className="m-sub">SHIFT REPORT</p>
-      <h1 className="m-title">{String(sick.name).toUpperCase()} {sick.taken ? 'LEFT WITH SOMEONE' : 'IS EVOLVING'}</h1>
+      <h1 className="m-title" data-test="sick-title">{String(sick.name).toUpperCase()} {sick.taken ? 'LEFT WITH SOMEONE' : 'IS DYING'}</h1>
       <p className="m-story">{sick.taken ? 'He was waiting at the lift. It went without being asked. He left a ticket.' : 'It drank the purple acid. The shift is over.'}</p>
-      <p className="m-dim" data-test="sick-next">{sick.taken ? 'THE BUG CENTER FINISHES IT: ONE OF YOUR OTHER BUGS FOR PARTS, OR HALF YOUR CASH.' : 'THE SPECIALIST AT THE BUG CENTER FINISHES THE JOB. HE TAKES HALF YOUR CASH.'}</p>
+      <p className={sick.taken ? 'm-dim' : 'm-urgent'} role={sick.taken ? undefined : 'alert'} data-test="sick-next">{sick.taken ? 'THE BUG CENTER CAN GET IT BACK: ONE OF YOUR OTHER BUGS FOR PARTS, OR HALF YOUR CASH.' : DYING_GO.toUpperCase()}</p>
       {r && <p className="m-dim">{sick.taken ? 'THE SHIFT PAID' : 'THE ACID YOU HAD STILL PAID'} +${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</p>}
       <div className="m-actions">
-        <button className="m-btn" onClick={() => navigate('/barn/center')}>[ BUG CENTER ]</button>
+        <button className={`m-btn${sick.taken ? '' : ' urgent'}`} onClick={() => navigate('/barn/center')} data-test="sick-center">[ BUG CENTER ]</button>
       </div>
     </main>
   );

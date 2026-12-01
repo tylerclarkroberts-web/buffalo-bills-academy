@@ -1904,3 +1904,6 @@ button, .btn, [role=button], label { touch-action: manipulation; }
 .evo-badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; background: #b455ff; color: #fff; font: 700 12px/1.5 var(--mono, ui-monospace, monospace); letter-spacing: .02em; white-space: nowrap; }
 .evo-badge.small { font-size: 10.5px; padding: 0 6px; }
 .evo-badge.botched { background: #8a5a2b; }
+
+.evo-news-banner.dying-banner { background: rgba(160,20,30,.92); border-color: #ff4a4a; color: #fff; font-weight: 700; }
+.evo-news-banner.dying-banner .btn { background: #ff4a4a; color: #fff; }

@@ -10,11 +10,12 @@ export function greeting(pen) {
   if (pen.stage === 'dead') return [...out, L('……ごめんなさい。この子は、もう……', "...I'm so sorry. This one is already...", { end: true })];
   const n = pen.name;
   // It drank purple acid (server/barn.js, evolution). No question at the end: nobody is asked.
-  // Evolution lines are always shown in English too (`both`), whatever the 訳 button says.
-  if (pen.sick) return [...out, L(`あら……${n}ちゃん、むらさき色ですね。`, `Oh dear... ${n} is purple. It is evolving.`, { both: true }), L('これは……わたしの手には負えません。', 'This is... more than I can treat.', { both: true }),
+  // The money and surgery lines are always shown in English too (`both`), whatever the 訳 button says. Before the surgery
+  // nothing says what it will do: the bug is dying, that is all.
+  if (pen.sick) return [...out, L(`あら……${n}ちゃん、むらさき色ですね。`, `Oh dear... ${n} is purple. It is dying.`, { both: true }), L('これは……わたしの手には負えません。', 'This is... more than I can treat.', { both: true }),
     L('少々お待ちください。電話をします。', 'One moment, please. I need to make a call.', { call: true, both: true })];
   // It left with the specialist (server/barn.js, rebuild). He is paid in parts: the last line asks which bug, or says it will be money.
-  if (pen.taken) return [...out, L('あら……チケットですね。', 'Oh... a ticket.', { both: true }), L(`${n}ちゃんは、あの方がお預かりしています。`, `That person has ${n}. It is evolving.`, { both: true }),
+  if (pen.taken) return [...out, L('あら……チケットですね。', 'Oh... a ticket.', { both: true }), L(`${n}ちゃんは、あの方がお預かりしています。`, `That person has ${n}. It needs surgery.`, { both: true }),
     ...(pen.donors?.length ? [L('お金は、いらないそうです。部品が……いるそうです。', 'He does not want money. He wants... parts.', { both: true }), L('どの子を、渡しますか？', 'Which one will you hand over?', { pick: true, both: true })]
       : [L('部品になる子がいないので……お金でいいそうです。半分。', 'With nobody to use for parts... he will take money. Half.', { call: true, both: true })])];
   if (pen.fainted) {
@@ -243,11 +244,11 @@ export function saveEn(storage, playerId, on) { try { storage?.setItem(enKey(pla
 
 /** Dollars and cents, with commas: $3,194.52. */
 export const usd = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-/** The consent screen's words: what changes and what it costs, before anything is taken. `spec` is the barn view's `specialist`. */
+/** The emergency-surgery screen's words: who, and exactly what it costs, before anything is taken. Deliberately silent on
+ * what the surgery does: that is the reveal's job. `spec` is the barn view's `specialist`. */
 export function consentFor(pen, spec, donor = null) {
   if (!pen || !spec) return null;
-  const from = spec.from ?? (pen.evo || 0), to = spec.to ?? from + 1;
   const cost = donor ? { parts: donor } : spec.bill ? { bill: spec.bill } : null;
-  return { name: pen.name, from, to, capBefore: spec.capBefore, capAfter: spec.capAfter, cost,
-    button: donor ? `Hand over ${donor.name} · Evolve` : spec.bill ? `Pay ${usd(spec.bill.took)} · Evolve` : 'Evolve' };
+  return { name: pen.name, cost, title: `${pen.name} needs emergency surgery`,
+    button: donor ? `Hand over ${donor.name} · Save it` : spec.bill ? `Pay ${usd(spec.bill.took)} · Save it` : 'Save it' };
 }

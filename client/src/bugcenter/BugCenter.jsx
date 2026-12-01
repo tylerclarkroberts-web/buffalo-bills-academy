@@ -218,10 +218,9 @@ function Consent({ pen, c, onYes, onNo }) {
   const k = consentFor(pen, pen?.specialist, c.donor || null);
   if (!k) return null;
   return (
-    <div className="bc-op bc-consent" data-test="bc-consent" role="dialog" aria-label={`${k.name} is evolving`} lang="en" onClick={(e) => e.stopPropagation()}>
+    <div className="bc-op bc-consent" data-test="bc-consent" role="dialog" aria-label={k.title} lang="en" onClick={(e) => e.stopPropagation()}>
       <Still species={pen.species} style={pen.style} level={pen.level} size={112} plain label={k.name} />
-      <h2 className="bc-consent-title">{k.name} is evolving</h2>
-      <p className="bc-consent-stage" data-test="bc-consent-stage">{stageName(k.from)} → {stageName(k.to)} · level cap {k.capBefore} → {k.capAfter}</p>
+      <h2 className="bc-consent-title" data-test="bc-consent-title">{k.title}</h2>
       {k.cost?.bill && <p className="bc-consent-cost" data-test="bc-consent-cost">The specialist takes half your cash: <b>{usd(k.cost.bill.took)}</b><small>You have {usd(k.cost.bill.had)}. No refunds.</small></p>}
       {k.cost?.parts && <p className="bc-consent-cost" data-test="bc-consent-cost">He takes <b>{k.cost.parts.name}</b> for parts.<small>It does not come back. No cash.</small></p>}
       {c.err && <p className="bc-consent-err" role="alert">{c.err}</p>}
