@@ -593,7 +593,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
       {w > 0 && <>
         {theme === 'arcade' && <FeltConsoles size={Math.max(30, Math.round(bust * 0.95))} />}
         <div className="dealer-spot" style={{ height: `${tall ? (crowd ? 28 : 25) : 34}%` }}><Dealer /></div>
-        {onCalhoun !== undefined && !family && <CalhounChair view={view} crowd={crowd} onOpen={onCalhoun} />}
+        {onCalhoun !== undefined && !family && <CalhounChair code={code} view={view} crowd={crowd} onOpen={onCalhoun} boxH={h} boxW={w} tall={tall} />}
         <div className="felt" style={{ left: `${geo.cx - geo.frx}%`, right: `${100 - geo.cx - geo.frx}%`, top: `${geo.cy - geo.fry}%`, bottom: `${100 - geo.cy - geo.fry}%` }}>
           <div className="felt-logo script" aria-hidden="true">{theme === 'anime' ? 'バッファロー・ビル' : theme === 'arcade' ? 'Free Play' : "Buffalo Bill's"}</div>
         </div>

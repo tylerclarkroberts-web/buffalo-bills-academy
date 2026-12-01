@@ -4,7 +4,7 @@
 .ch-chair.crowd { height: 17%; }
 .ch-chair:disabled { cursor: default; }
 .ch-sprite { position: absolute; left: 50%; bottom: 0; height: 100%; width: auto; transform: translateX(-50%); image-rendering: pixelated; filter: drop-shadow(0 6px 6px rgba(0, 0, 0, .45)); pointer-events: none; transition: filter .2s; }
-.ch-chair.smoking .ch-sprite { height: 102%; }
+.ch-chair.crisp .ch-sprite { height: auto; }
 .ch-chair:not(:disabled):hover .ch-sprite, .ch-chair:focus-visible .ch-sprite { filter: drop-shadow(0 0 8px rgba(242, 198, 90, .7)) drop-shadow(0 6px 6px rgba(0, 0, 0, .45)); }
 .ch-plate { position: absolute; left: 50%; bottom: -4px; transform: translate(-50%, 50%); display: inline-flex; align-items: baseline; gap: 5px; padding: 0 9px 1px; background: #1a0710; border: 1px solid var(--gold-2); border-radius: 999px; white-space: nowrap; pointer-events: none; }
 .ch-plate b { font: 400 14px/1.15 var(--script); color: var(--gold); }

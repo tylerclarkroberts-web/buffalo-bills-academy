@@ -8,7 +8,7 @@ import * as G from '../server/engine/game.js';
 import { countOuts, potOdds, maxCall, handKey, preflopTier, drawsOf, holdemAdvice } from '../server/engine/calhoun.js';
 import { computeEquity } from '../server/engine/equity.js';
 import { createApp } from '../server/app.js';
-import { CALHOUN, CALHOUN_CIGS } from '../server/calhoun.js';
+import { CALHOUN, CALHOUN_CIGS, BUMMED } from '../server/calhoun.js';
 import { makeTable, riggedDeck, act, toActName } from './helpers.js';
 
 test('pot odds: the call as a share of the final pot; max call is where equity breaks even', () => {
@@ -243,4 +243,39 @@ test('all-in: just the odds, no options to pick from', () => {
   act(t, 'Ann', 'allin', 1000); // Ann shoves; she has no decision left while Bob thinks
   const a = holdemAdvice(viewOf(t, 0), { trials: 2000, seed: 9 });
   assert.equal(a.best.type, 'none'); assert.deepEqual(a.options, []); assert.ok(a.equity.pct > 80);
+});
+
+test('smokes bummed off the old-timers in the mine pay Calhoun first, then the cheapest Smoke Shop one', async (t) => {
+  const s = await boot(t);
+  const ann = await s.player('Ann'); const bob = await s.player('Bob');
+  const code = (await ann.api.post('/tables', { name: 'Porch', settings: { buyIn: 200, smallBlind: 1, bigBlind: 2, maxPlayers: 2, turnSeconds: 1000, nextHandDelaySeconds: 0 } })).body.code;
+  await bob.api.post(`/tables/${code}/join`); await ann.api.post(`/tables/${code}/start`);
+  const npcs = s.service.mines.npcs;
+  // two pocketed down the mine (npcMiners.pickup's count), plus a Hand-Rolled from the store
+  npcs.row(ann.id).smokes = 2; npcs.save();
+  await ann.api.post('/shop/buy', { id: 'tob-rollie' });
+  let v = (await ann.api.get(`/tables/${code}`)).body;
+  assert.deepEqual(v.calhoun.cigs.map((c) => [c.id, c.count, c.from]), [[BUMMED, 2, 'mines'], ['tob-rollie', 1, 'shop']], 'offer panel sees the bummed count first');
+  const bankroll = (await ann.api.get('/me')).body.bankroll;
+  const actor = () => { const tt = s.service.store.getTable(code); return tt.seats[tt.hand.toAct].playerId === ann.id ? ann : bob; };
+  const nextStreet = async () => { const st = s.service.store.getTable(code).hand.street; while (s.service.store.getTable(code).hand?.street === st) { const who = actor(); const tv = (await who.api.get(`/tables/${code}`)).body; await who.api.post(`/tables/${code}/action`, { type: tv.legal.canCheck ? 'check' : 'call', handNumber: tv.hand.number }); } };
+  const spends = [];
+  for (let i = 0; i < 3; i++) {
+    s.clock.t += CALHOUN.gapMs + 1;
+    const r = await ann.api.post(`/tables/${code}/calhoun`);
+    assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.free, false);
+    spends.push(r.body.spent);
+    if (i < 2) await nextStreet();
+  }
+  assert.deepEqual(spends, [BUMMED, BUMMED, 'tob-rollie']);
+  assert.equal(npcs.smokes(ann.id), 0, 'the mine pocket is empty now');
+  assert.equal((await ann.api.get('/me')).body.bankroll, bankroll, 'no money moves');
+  v = (await ann.api.get(`/tables/${code}`)).body;
+  assert.deepEqual(v.calhoun.cigs, []);
+  // bob's mine smokes are his own: Ann can't spend them
+  npcs.row(bob.id).smokes = 1; npcs.save();
+  await nextStreet(); s.clock.t += CALHOUN.gapMs + 1;
+  const broke = await ann.api.post(`/tables/${code}/calhoun`);
+  assert.equal(broke.status, 402); assert.equal(npcs.smokes(bob.id), 1);
+  assert.equal(npcs.spendSmoke(ann.id), false, 'an empty pocket spends nothing');
 });

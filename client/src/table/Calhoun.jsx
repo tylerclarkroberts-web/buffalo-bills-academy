@@ -8,43 +8,95 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
+import { POSE_FRAMES, FRAME_SIZE, REF_H, ADVICE_SEQ, EVENT_MS, GIFT_MS, basePose, watching, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox } from './calhounPose.js';
 import './calhoun.css';
 
 const ART = (k) => `/calhoun/${k}.png`;
-export const CALHOUN_FRAMES = ['sit', 'idle', 'walk', 'point', 'shrug', 'light', 'exhale', 'savor'];
-const SMOKE_SEQ = [['light', 900], ['exhale', 1100], ['savor', 1000]];
+export const CALHOUN_FRAMES = POSE_FRAMES;
+const SMOKE_SEQ = ADVICE_SEQ;
 export const SMOKE_MS = SMOKE_SEQ.reduce((a, [, ms]) => a + ms, 0);
 
-function useSmokePose(active, noSmoke) {
+/** Somebody handed him a cigarette (the SSE 'bba-calhoun' push): he sits back and smokes it for a while. */
+function useGiftPose(at) {
   const [pose, setPose] = useState(null);
   useEffect(() => {
-    if (!active) return undefined;
-    if (noSmoke || reducedMotion()) { setPose(noSmoke ? 'point' : 'savor'); const id = setTimeout(() => setPose(null), 1600); return () => clearTimeout(id); }
-    let t = 0; const ids = SMOKE_SEQ.map(([k, ms]) => { const id = setTimeout(() => setPose(k), t); t += ms; return id; });
-    ids.push(setTimeout(() => setPose(null), t));
-    return () => ids.forEach(clearTimeout);
-  }, [active, noSmoke]);
+    if (!at) return undefined;
+    setPose('sit-smoke'); const id = setTimeout(() => setPose(null), GIFT_MS);
+    return () => clearTimeout(id);
+  }, [at]);
   return pose;
+}
+
+/** A seated reaction (sit-carve | sit-smoke) held for a beat whenever the table changes in a way he'd notice. */
+function useEventPose(view) {
+  const prev = useRef(null);
+  const [ev, setEv] = useState(null);
+  const timer = useRef(0);
+  useEffect(() => {
+    const k = eventPose(prev.current, view);
+    prev.current = view;
+    if (k) { clearTimeout(timer.current); setEv(k); timer.current = setTimeout(() => setEv(null), EVENT_MS[k] || 6000); }
+  }, [view]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return ev;
+}
+
+/** The seeded idle fidget (same moment at every seat); checked twice a second, re-renders only on a change. */
+function useFidget(code, on, noSmoke) {
+  const [f, setF] = useState(null);
+  useEffect(() => {
+    if (!on) { setF(null); return undefined; }
+    const tick = () => setF(fidgetPose(code || '', Date.now(), { noSmoke }));
+    tick(); const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [code, on, noSmoke]);
+  return f;
+}
+
+const dprNow = () => (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+/** Inline size for a frame so each art pixel is a whole number of device pixels (or as close as the box allows). */
+export function crispStyle(frame, wantCss, dpr = dprNow()) {
+  const s = crispScale(wantCss, REF_H, dpr);
+  return crispBox(frame, s, dpr);
+}
+const shortScreen = () => typeof window !== 'undefined' && window.innerHeight <= 760;
+function Sprite({ frame, want, className, alt = '' }) {
+  return <img className={className} src={ART(frame)} alt={alt} draggable="false" style={crispStyle(frame, want)} />;
 }
 
 /** Preload every frame once so the smoking sequence never flashes an empty box. */
 let preloaded = false;
 function preload() { if (preloaded || typeof Image === 'undefined') return; preloaded = true; for (const k of CALHOUN_FRAMES) { const i = new Image(); i.src = ART(k); } }
 
-/** Him, in his chair, on the felt-box. `onOpen` opens the panel (only when you're seated). */
-export function CalhounChair({ view, onOpen, crowd }) {
+/** Him, in his chair, on the felt-box. `onOpen` opens the panel (only when you're seated). `boxH` is the felt-box
+ * height in CSS px; his frames are sized from it in whole art pixels. Mood frames come from ./calhounPose.js. */
+export function CalhounChair({ code, view, onOpen, crowd, boxH = 0, boxW = 0, tall = true }) {
   const [lit, setLit] = useState(0);
   useEffect(() => { preload(); const on = (e) => setLit(e.detail?.at || Date.now()); window.addEventListener('bba-calhoun', on); return () => window.removeEventListener('bba-calhoun', on); }, []);
   const noSmoke = !!(view.noSmoke || view.smokeOff);
-  const pose = useSmokePose(lit, noSmoke);
+  const gift = useGiftPose(lit);
+  const event = useEventPose(view);
+  const base = basePose(view);
+  const watch = watching(view);
+  const fidget = useFidget(code, !gift && !event && !watch && base === 'sit', noSmoke);
+  const pose = pickPose({ gift, event, base, watch, fidget, noSmoke }); // always a seated frame at the table
   const seat = view.me?.seat;
   const mine = Number.isInteger(seat) ? view.seats[seat] : null;
   const live = !!(view.hand && mine?.inHand && !mine.folded && view.hand.street !== 'showdown');
   const myTurn = live && view.hand.toAct === seat;
+  // size: the old % box (21% tall / 27% wide / 17% crowded of the felt-box height), snapped to whole art pixels
+  const want = (boxH || 0) * (crowd ? 0.17 : tall ? 0.21 : 0.27);
+  const dpr = dprNow();
+  const s = want > 0 ? crispScale(want, REF_H, dpr) : 0;
+  const seatBox = s ? crispBox('sit', s, dpr) : null; // every seated frame shares this canvas
+  // the seated canvas has headroom for the smoke; lift it so the hat sits where it always did
+  const lift = s ? ((FRAME_SIZE.sit[1] - REF_H) * s) / dpr : 0;
+  const left = seatBox ? (boxW || 0) * (tall ? 0.015 : 0.03) : undefined;
   return (
-    <button type="button" className={`ch-chair ${crowd ? 'crowd' : ''} ${myTurn ? 'nudge' : ''} ${pose ? 'smoking' : ''}`} data-test="calhoun"
+    <button type="button" className={`ch-chair ${crowd ? 'crowd' : ''} ${myTurn ? 'nudge' : ''} ${seatBox ? 'crisp' : ''}`} data-test="calhoun" data-pose={pose}
+      style={seatBox ? { width: seatBox.width, height: seatBox.height, left, marginTop: -lift } : undefined}
       onClick={onOpen} disabled={!onOpen} aria-label="Calhoun the Cowboy Cricket. Give him a cigarette for advice on your hand." title="Calhoun the Cowboy Cricket">
-      <img className="ch-sprite" src={ART(pose || 'sit')} alt="" draggable="false" />
+      <img className="ch-sprite" src={ART(pose)} alt="" draggable="false" style={seatBox || undefined} />
       <span className="ch-plate"><b>Calhoun</b>{live ? <i>ask</i> : null}</span>
     </button>
   );
@@ -84,7 +136,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
       }
       const r = await api('POST', `/tables/${code}/calhoun`, {});
       onAsked?.();
-      const show = () => { setAdvice(r.advice); setPose(r.advice.marginal ? 'shrug' : 'point'); setStage('advice'); setOpen(null); };
+      const show = () => { setAdvice(r.advice); setPose(advicePose(r.advice)); setStage('advice'); setOpen(null); };
       timers.current.push(setTimeout(show, Math.max(0, animEnd - Date.now())));
     } catch (e) {
       timers.current.forEach(clearTimeout); timers.current = [];
@@ -98,7 +150,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
     if (stage === 'smoking') {
       return (
         <div className="ch-smoke" data-test="calhoun-smoking">
-          <img className="ch-big" src={ART(pose)} alt="Calhoun lighting up" />
+          <Sprite className="ch-big" frame={pose} want={shortScreen() ? 150 : 230} alt="Calhoun lighting up" />
           <p className="ch-say"><i>{noSmoke ? '*tucks it behind his antenna for later*' : pose === 'light' ? '*strikes a match on his boot*' : pose === 'exhale' ? '*a long, slow exhale*' : '*savors it, eyes closed*'}</i></p>
         </div>
       );
@@ -108,7 +160,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
       return (
         <div className="ch-advice" data-test="calhoun-advice">
           <div className="ch-top">
-            <img className="ch-mini" src={ART(pose)} alt="" />
+            <Sprite className="ch-mini" frame={pose} want={shortScreen() ? 58 : 74} />
             <p className="ch-say"><i>{a.voice.open}</i></p>
           </div>
           <div className="ch-pick">
@@ -142,7 +194,7 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
     }
     return (
       <div className="ch-offer" data-test="calhoun-offer">
-        <img className="ch-big" src={ART(live ? 'idle' : 'sit')} alt="Calhoun the Cowboy Cricket" />
+        <Sprite className="ch-big" frame={live ? 'idle' : 'sit'} want={shortScreen() ? 150 : 190} alt="Calhoun the Cowboy Cricket" />
         <div className="ch-offer-r">
           <h3 className="script">Calhoun</h3>
           <span className="kicker">The Cowboy Cricket</span>
@@ -151,9 +203,9 @@ export function CalhounPanel({ code, view, onClose, onBought, onAsked }) {
               : <p className="ch-say"><i>“A cigarette for a read. I'll show you the move, the odds, and why.”</i></p>}
           {live && (info.paid
             ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-ask">Ask again · free this street</button>
-            : cig ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-give">🚬 Give him your {cig.name}</button>
+            : cig ? <button className="btn primary wide" disabled={busy} onClick={() => ask(false)} data-test="calhoun-give">🚬 {giveLabel(cig)}</button>
               : <button className="btn primary wide" disabled={busy} onClick={() => ask(true)} data-test="calhoun-buy">🚬 Buy him a {info.cheapest.name} · ${info.cheapest.price}</button>)}
-          {live && !info.paid && <p className="ch-fine">{cig ? `One cigarette covers this street; re-asks are free till the next card.` : 'From the Smoke Shop, play money. One covers this street.'}</p>}
+          {live && !info.paid && <p className="ch-fine">{cig ? `${cig.from === 'mines' ? 'Bummed off the old-timers in the mine. ' : ''}One cigarette covers this street; re-asks are free till the next card.` : 'From the Smoke Shop, play money. One covers this street.'}</p>}
           {err && <p className="ch-err" role="alert">{err}</p>}
         </div>
       </div>

@@ -94,6 +94,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   mines.owned = (id) => shop.doc.inv[id]?.own;
   const npcs = new NpcMiners({ store: service.store, mines, now: service.now }); // the old-timers down the mine
   mines.npcs = npcs;
+  calhoun.npcs = npcs; // Calhoun takes the smokes you bummed off them
   const mazode = new MazodeChase({ store: service.store, mines, now: service.now }); // chasing the Heeshee Mazode for your bug
   mines.chase = mazode;
   barn.mines = mines; // so a mid-shift steal is visible to barn/circuit fight gates
