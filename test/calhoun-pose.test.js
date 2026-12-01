@@ -53,11 +53,24 @@ test('fidget: one seated variation per 42 s slot, held 6-15 s, gaps ~20-40 s, ro
       if (prevEnd != null) { const gap = start - prevEnd; assert.ok(gap >= 19000 && gap <= 43000, `gap ${gap}`); }
       prevEnd = start + held; prevFrame = f;
       assert.equal(frames[0], null);
-      // tobacco opted out: sword and carving only
-      assert.ok(on.every(([, i]) => fidgetPose(code, slot * FIDGET_SLOT + i * 250, { noSmoke: true }) !== 'sit-smoke'));
+      // tobacco opted out: everything but the smoke
+      const ns = fidgetPose(code, slot * FIDGET_SLOT + on[0][1] * 250, { noSmoke: true });
+      assert.ok(FIDGETS.includes(ns) && ns !== 'sit-smoke');
     }
   }
   assert.equal(fidgetPose('ABCD', 123456789), fidgetPose('ABCD', 123456789));
+});
+
+test('fidget pool: the seven seated variations all come up, the four new ones join it, smoke-free viewers get the other six', () => {
+  assert.deepEqual(FIDGETS, ['sit-smoke', 'sit-sword', 'sit-carve', 'sit-glove', 'sit-book', 'sit-revolver', 'sit-satchel']);
+  for (const k of FIDGETS) assert.ok(SEATED.includes(k), `${k} is a seated frame`);
+  const seen = new Set(), seenNs = new Set();
+  for (let slot = 0; slot < 50; slot++) {
+    const w = slot * FIDGET_SLOT + 16500; // every slot's fidget is on 16-16.5 s in
+    seen.add(fidgetPose('ABCD', w)); seenNs.add(fidgetPose('ABCD', w, { noSmoke: true }));
+  }
+  assert.deepEqual([...seen].sort(), [...FIDGETS].sort());
+  assert.deepEqual([...seenNs].sort(), FIDGETS.filter((k) => k !== 'sit-smoke').sort());
 });
 
 test('priority: gift > reaction > your turn > table state > fidget > sit; every table pose is a seated frame', () => {
