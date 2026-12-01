@@ -1,45 +1,22 @@
 // Calhoun's read on the other players: who folds, who calls, and what they call with. Pure and server-side; it never
 // sees anybody's real cards. Opponents are dealt random cards in a simulation and then behave like sensible players:
-//   - preflop, a player calls a bet only with a hand in the top slice of starting hands, and how wide that slice is
-//     depends on the price they're getting (calling 1 more chip into a big pot: almost anything; calling a big
-//     shove: only good hands). Hands are ranked by the Chen formula, a standard way to order the 169 starting hands.
+//   - preflop, where a solved chart covers the spot (./preflop-charts.js) a player holds exactly the chart's range:
+//     the Nash push/fold calling range against a short shove, the solver's continuing range against an open or a
+//     3-bet, the opener's own range once they've raised. Elsewhere they call with the top slice of starting hands,
+//     wider when the price is cheap (calling 1 more chip into a big pot: almost anything; a big shove: only good
+//     hands). Hands are ordered by all-in equity against one random hand (from the same offline solve).
 //   - after the flop, a player stays in only with a pair or better that uses their own cards.
 // That gives fold equity (how often everybody folds) and equity against the hands that actually call, instead of
 // equity against every opponent holding random cards as if they all call.
-import { RANKS, SUITS, rankOf, suitOf } from './cards.js';
+import { RANKS, SUITS, rankOf } from './cards.js';
 import { cardInt, score } from '../bots/eval.js';
 import { bestHand, CATEGORY } from './evaluator.js';
+import { classIx, STRENGTH_PCT } from './preflop-charts.js';
 
 const FULL = []; for (const s of SUITS) for (const r of RANKS) FULL.push(r + s);
 
-/** Chen formula score for a starting hand (higher is better; AA = 20, 72o = -1). */
-export function chen(a, b) {
-  const pts = (r) => (r === 14 ? 10 : r === 13 ? 8 : r === 12 ? 7 : r === 11 ? 6 : r / 2);
-  let hi = rankOf(a), lo = rankOf(b); if (lo > hi) [hi, lo] = [lo, hi];
-  if (hi === lo) return Math.max(5, pts(hi) * 2);
-  let s = pts(hi);
-  if (suitOf(a) === suitOf(b)) s += 2;
-  const gap = hi - lo - 1;
-  s -= gap === 0 ? 0 : gap === 1 ? 1 : gap === 2 ? 2 : gap === 3 ? 4 : 5;
-  if (gap <= 1 && hi < 12) s += 1;
-  return Math.ceil(s);
-}
-
-// 169 classes ranked best-first; each class's percentile = share of the 1,326 combos that rank above it.
-const CLASSES = [];
-for (let i = 12; i >= 0; i--) for (let j = i; j >= 0; j--) {
-  const hi = RANKS[i], lo = RANKS[j];
-  if (i === j) CLASSES.push({ key: hi + lo, combos: 6, s: chen(hi + 's', lo + 'h'), hiR: i, loR: j, suited: false });
-  else {
-    CLASSES.push({ key: `${hi}${lo}s`, combos: 4, s: chen(hi + 's', lo + 's'), hiR: i, loR: j, suited: true });
-    CLASSES.push({ key: `${hi}${lo}o`, combos: 12, s: chen(hi + 's', lo + 'h'), hiR: i, loR: j, suited: false });
-  }
-}
-CLASSES.sort((x, y) => y.s - x.s || (x.combos === 6 ? -1 : 0) - (y.combos === 6 ? -1 : 0) || y.hiR - x.hiR || y.loR - x.loR || (y.suited ? 1 : 0) - (x.suited ? 1 : 0));
-const PCT = new Map(); { let acc = 0; for (const c of CLASSES) { PCT.set(c.key, acc / 1326); acc += c.combos; } }
-const keyOf = (a, b) => { let x = a, y = b; if (rankOf(y) > rankOf(x)) [x, y] = [y, x]; return rankOf(x) === rankOf(y) ? x[0] + y[0] : x[0] + y[0] + (suitOf(x) === suitOf(y) ? 's' : 'o'); };
-/** Share of all starting hands that rank above this one: AA 0.00, QTs about 0.15, 72o near 1.00. */
-export const handPct = (a, b) => PCT.get(keyOf(a, b));
+/** Share of all starting hands that rank above this one: AA 0.00, QTs about 0.16, 72o near 1.00. */
+export const handPct = (a, b) => STRENGTH_PCT[classIx(a, b)];
 
 /**
  * How wide a player calls (top share of hands) when it costs `cost` to stay in a pot that will hold `potAfter`
@@ -68,9 +45,10 @@ function connects(hole, board) {
  * Simulate one line (call, raise or shove) and return its value in chips compared with folding now.
  *   pot      chips already in the middle (including every bet on this street)
  *   heroAdd  chips you add with this line
- *   opps     [{ forced: bool, width: 0..1, add: chips }] one per opponent still in the hand:
- *            forced = already in for this price (they're in no matter what; `width` narrows the hands they hold),
- *            otherwise they stay in only with a hand inside `width`, and then add `add` chips.
+ *   opps     [{ forced: bool, width: 0..1, w?: Float64Array(169), add: chips }] one per opponent still in the hand:
+ *            forced = already in for this price (they're in no matter what; their range narrows the hands they hold),
+ *            otherwise they stay in only with a hand in their range, and then add `add` chips. The range is `w`
+ *            (a chart: how often each of the 169 classes is in it) when given, else the top `width` of hands.
  * Returns { ev, foldAll, eqCalled, callers, potCalled, needCalled, trials }: foldAll = how often everybody folds;
  * eqCalled = your share of the chips in the pots where at least one player is in (chip-weighted, so
  * eqCalled x potCalled - heroAdd is exactly what those hands are worth); callers = average number of players in when
@@ -82,7 +60,10 @@ export function simulateLine({ hole, board = [], pot, heroAdd, opps, trials = 60
   const deck = FULL.filter((c) => !used.has(c));
   const heroInts = hole.map(cardInt), boardInts = board.map(cardInt);
   const pre = board.length === 0;
-  const inRange = (a, b, w) => (w >= 1 ? true : pre ? handPct(a, b) < w : connects([a, b], board)); // postflop: any width < 1 means "has a piece of it"
+  const inRange = (a, b, o) => {
+    if (pre && o.w) { const f = o.w[classIx(a, b)]; return f >= 1 || (f > 0 && rng(1e6) < f * 1e6); }
+    return o.width >= 1 ? true : pre ? handPct(a, b) < o.width : connects([a, b], board); // postflop: any width < 1 means "has a piece of it"
+  };
   let total = 0, foldAll = 0, calledN = 0, eqSum = 0, callerSum = 0, potSum = 0;
   const buf = deck.slice(), m = buf.length;
   for (let t = 0; t < trials; t++) {
@@ -92,9 +73,9 @@ export function simulateLine({ hole, board = [], pot, heroAdd, opps, trials = 60
       let a = draw(), b = draw();
       if (o.forced) {
         // already in: resample until the hand fits what they'd plausibly hold (a raiser, a bettor)
-        for (let k = 0; k < 40 && !inRange(a, b, o.width); k++) { at -= 2; a = draw(); b = draw(); }
+        for (let k = 0; k < (o.w ? 150 : 40) && !inRange(a, b, o); k++) { at -= 2; a = draw(); b = draw(); }
         ins.push([a, b]); added += o.add || 0;
-      } else if (inRange(a, b, o.width)) { ins.push([a, b]); added += o.add || 0; }
+      } else if (inRange(a, b, o)) { ins.push([a, b]); added += o.add || 0; }
     }
     if (!ins.length) { foldAll++; total += pot; continue; }
     const need = 5 - board.length; const full = boardInts.slice(); for (let k = 0; k < need; k++) full.push(cardInt(draw()));
