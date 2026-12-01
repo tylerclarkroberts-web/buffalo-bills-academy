@@ -32,6 +32,7 @@ import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
 import { FaunFollower } from './faunFollower.js';
 import { BugGuide } from './bugGuide.js';
+import { decorateGuide } from './guideAppearance.js';
 import { HeesheeMazode, panOf, proximity } from './heeshee.js';
 import { VeinTracker } from './vein.js';
 import DoorHall from './DoorHall.jsx';
@@ -840,7 +841,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onPageHide);
     // v64: a living hatched Barn bug comes along and pathfinds toward the current glow.
-    const bugGuide = (shift.bug && !shift.bugStolen) ? new BugGuide(maze, { armed: true, bug: shift.bug }) : null;
+    const bugGuide = (shift.bug && !shift.bugStolen) ? new BugGuide(maze, { armed: true, bug: decorateGuide(shift.bug) }) : null;
     guideRef.current = bugGuide;
     // Inspect on arrival: the server confirms the pool's fixed amount before collection.
     const askVein = async () => {
