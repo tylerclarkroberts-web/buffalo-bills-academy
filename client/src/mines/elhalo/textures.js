@@ -1,0 +1,190 @@
+// EL HALO surfaces, painted at load: desert earth, dry scrub, sand, sandstone and plaster. No image files: each is a small
+// canvas grown from noise that repeats without a seam, so the canyon has blades, grit and bedding up close with
+// nothing to download. world.js lays them over the ground, the cliffs and the town.
+import * as THREE from 'three';
+import { rng } from '../../../../server/elhalo/map.js';
+
+// ---- noise in world space (no need to repeat): for where the dirt shows through, how the cliff bulges
+const hash = (x, y) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export function noise2(x, y) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = hash(x0, y0), b = hash(x0 + 1, y0), c = hash(x0, y0 + 1), d = hash(x0 + 1, y0 + 1);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+export function fbm2(x, y, octaves = 4) {
+  let s = 0, amp = 0.5, n = 0;
+  for (let o = 0; o < octaves; o++) { s += noise2(x, y) * amp; n += amp; amp *= 0.5; x = x * 2.03 + 17.1; y = y * 2.03 + 9.7; }
+  return s / n;
+}
+
+// ---- noise that repeats over the unit square, for the textures
+function tiling(R, base, octaves) {
+  const ls = Array.from({ length: octaves }, (_, o) => { const p = base << o, a = new Float32Array(p * p); for (let i = 0; i < a.length; i++) a[i] = R(); return { p, a }; });
+  return (u, v) => {
+    let s = 0, amp = 0.5, n = 0;
+    for (const { p, a } of ls) {
+      const x = u * p, y = v * p, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const i0 = ((x0 % p) + p) % p, i1 = (i0 + 1) % p, j0 = ((y0 % p) + p) % p, j1 = (j0 + 1) % p;
+      const q = a[j0 * p + i0], r = a[j0 * p + i1], t = a[j1 * p + i0], w = a[j1 * p + i1];
+      s += (q + (r - q) * sx + (t - q) * sy + (q - r - t + w) * sx * sy) * amp; n += amp; amp *= 0.5;
+    }
+    return s / n;
+  };
+}
+
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// paint(u, v, grain) -> [r, g, b] 0..255 for every pixel; then `strokes(ctx, S, R)` may draw on top (drawn nine times
+// over, shifted by the canvas size, so anything that crosses an edge comes back in on the other side)
+function make(S, seed, paint, strokes) {
+  const R = rng(seed), cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(S, S), d = img.data, f = paint(R);
+  for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i += 4) { const c = f(x / S, y / S, R()); d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  if (strokes) for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { const Q = rng(seed + 99); ctx.save(); ctx.translate(ox, oy); strokes(ctx, S, Q); ctx.restore(); }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+// short blades lying every which way, seen from above
+function blades(ctx, S, R) {
+  const n = Math.round(S * S / 26);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const x = R() * S, y = R() * S, a = R() * Math.PI * 2, l = S / 512 * (4 + R() * 9), k = R();
+    ctx.strokeStyle = k < 0.4 ? `rgba(${58 + R() * 30 | 0},${66 + R() * 30 | 0},${30 + R() * 16 | 0},0.55)` : k < 0.7 ? `rgba(${128 + R() * 40 | 0},${140 + R() * 36 | 0},${66 + R() * 26 | 0},0.5)` : `rgba(${196 + R() * 40 | 0},${178 + R() * 30 | 0},${112 + R() * 30 | 0},0.5)`;
+    ctx.lineWidth = S / 512 * (0.8 + R() * 1.1);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + (R() - 0.5) * 3, y + Math.sin(a) * l * 0.5 + (R() - 0.5) * 3, x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
+  }
+}
+// pebbles with a lit side and a shadow, and a few hairline cracks
+function pebbles(count, tone) {
+  return (ctx, S, R) => {
+    const k = S / 512;
+    for (let i = 0; i < count; i++) {
+      const x = R() * S, y = R() * S, r = k * (1.2 + R() * R() * 5), a = R() * 3;
+      ctx.fillStyle = 'rgba(40,22,14,0.35)'; ctx.beginPath(); ctx.ellipse(x + r * 0.35, y + r * 0.4, r, r * 0.75, a, 0, 7); ctx.fill();
+      const v = tone[0] + R() * tone[1];
+      ctx.fillStyle = `rgb(${v | 0},${v * tone[2] | 0},${v * tone[3] | 0})`; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, a, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,240,220,0.25)'; ctx.beginPath(); ctx.ellipse(x - r * 0.25, y - r * 0.25, r * 0.5, r * 0.35, a, 0, 7); ctx.fill();
+    }
+  };
+}
+function cracks(count, dark, across) {
+  return (ctx, S, R) => {
+    const k = S / 512; ctx.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      let x = R() * S, y = R() * S, a = across ? (R() - 0.5) * 0.5 : R() * Math.PI * 2;
+      ctx.strokeStyle = dark; ctx.lineWidth = k * (0.6 + R() * 1.2); ctx.beginPath(); ctx.moveTo(x, y);
+      for (let s = 0, n = 5 + R() * 14; s < n; s++) { a += (R() - 0.5) * 0.9; x += Math.cos(a) * k * 9; y += Math.sin(a) * k * 9; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+  };
+}
+
+// `size` 512 on a desk, 256 on a phone. Colours are what you would see in flat light; the sun does the rest.
+export function buildTextures(size = 512) {
+  const S = size;
+  const scrub = make(S, 11, (R) => {
+    const big = tiling(R, 3, 4), fine = tiling(R, 24, 3);
+    return (u, v, g) => {
+      const m = big(u, v), f = fine(u, v);
+      let c = mix([96, 98, 50], [138, 132, 66], sstep(0.3, 0.72, m)); // dry olive to sunlit sage
+      c = mix(c, [176, 156, 92], sstep(0.55, 0.82, big(u + 0.37, v + 0.61)) * 0.7); // straw where it has dried right out
+      const k = 0.78 + f * 0.36 + (g - 0.5) * 0.14;
+      return [c[0] * k, c[1] * k, c[2] * k];
+    };
+  }, blades);
+  const earth = make(S, 23, (R) => {
+    const big = tiling(R, 3, 4), fine = tiling(R, 20, 4);
+    return (u, v, g) => {
+      const m = big(u, v), f = fine(u, v);
+      let c = mix([160, 104, 64], [192, 136, 88], sstep(0.28, 0.74, m)); // baked desert earth
+      c = mix(c, [216, 174, 124], sstep(0.56, 0.82, big(u + 0.5, v + 0.23)) * 0.65); // pale dust lying on it
+      const k = 0.8 + f * 0.32 + (g - 0.5) * 0.16;
+      return [c[0] * k, c[1] * k, c[2] * k];
+    };
+  }, (ctx, Sz, R) => { pebbles(Math.round(Sz * Sz / 700), [140, 70, 0.76, 0.6])(ctx, Sz, R); cracks(Math.round(Sz / 40), 'rgba(70,36,22,0.5)', false)(ctx, Sz, R); });
+  const sand = make(S, 37, (R) => {
+    const big = tiling(R, 4, 3), fine = tiling(R, 32, 3);
+    return (u, v, g) => {
+      const rip = 0.5 + 0.5 * Math.sin((v * 22 + big(u, v) * 5) * Math.PI * 2); // faint ripples left by the water
+      const c = mix([186, 148, 102], [222, 190, 142], big(u + 0.2, v) * 0.7 + rip * 0.3);
+      const k = 0.86 + fine(u, v) * 0.22 + (g - 0.5) * 0.18;
+      return [c[0] * k, c[1] * k, c[2] * k];
+    };
+  }, pebbles(Math.round(S * S / 2600), [150, 70, 0.86, 0.72]));
+  // sandstone, light and almost colourless: the cliff's own colours tint it. Bedding runs across, cracks wander.
+  const rock = make(S, 51, (R) => {
+    const big = tiling(R, 3, 4), fine = tiling(R, 16, 4);
+    return (u, v, g) => {
+      const beds = fine(u * 0.25, v * 3), thin = fine(u * 0.5 + 0.3, v * 9), m = big(u, v);
+      let k = 0.7 + m * 0.26 + beds * 0.2 + (g - 0.5) * 0.08;
+      k -= sstep(0.6, 0.72, thin) * 0.16; // dark bedding lines
+      k -= sstep(0.68, 0.9, fine(u + 0.4, v + 0.1)) * 0.2; // pits and hollows
+      return [246 * k, 236 * k, 224 * k];
+    };
+  }, (ctx, Sz, R) => { cracks(Math.round(Sz / 26), 'rgba(60,40,30,0.42)', true)(ctx, Sz, R); cracks(Math.round(Sz / 70), 'rgba(60,40,30,0.5)', false)(ctx, Sz, R); });
+  // plaster and adobe: near white, hand-trowelled, a little weathered
+  const plaster = make(S / 2, 67, (R) => {
+    const big = tiling(R, 3, 3), fine = tiling(R, 16, 4);
+    return (u, v, g) => { const k = 0.82 + big(u, v) * 0.1 + fine(u * 0.5, v * 2) * 0.1 + (g - 0.5) * 0.05 - sstep(0.7, 0.9, fine(u + 0.3, v + 0.6)) * 0.1; return [250 * k, 247 * k, 242 * k]; };
+  }, cracks(6, 'rgba(90,70,60,0.28)', false));
+  // clay roof tiles: barrel tiles in courses, each a slightly different firing
+  const tiles = make(S / 2, 83, (R) => {
+    const big = tiling(R, 4, 3), COLS = 5, ROWS = 4, shade = Array.from({ length: COLS * ROWS }, () => 0.82 + R() * 0.3);
+    return (u, v, g) => {
+      const cu = u * COLS, col = Math.floor(cu), rv = v * ROWS + (col % 2) * 0.5, row = ((Math.floor(rv) % ROWS) + ROWS) % ROWS, fu = cu - col, fv = rv - Math.floor(rv);
+      const barrel = Math.sin(fu * Math.PI), lip = 1 - 0.45 * sstep(0.86, 1, fv) - 0.25 * sstep(0.12, 0, fv); // round across, a shadow under each lip
+      const k = (0.42 + 0.62 * barrel) * lip * shade[row * COLS + col] * (0.9 + big(u, v) * 0.2 + (g - 0.5) * 0.08);
+      return [206 * k, 104 * k, 66 * k];
+    };
+  });
+  return { earth, scrub, sand, rock, plaster, tiles };
+}
+
+// ---- the three ways world.js wears them. All are ordinary lit materials with a few lines added to their shaders, so
+// fog, shadows and the baked shade on phones keep working.
+const WPOS_V = ['#include <common>', '#include <common>\nvarying vec3 vWPos;'], WPOS_V2 = ['#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;'];
+
+// The ground: baked earth by default; `splat` on each vertex says how much scrub, sand and bare rock shows there.
+// Each surface's own grain decides who wins along an edge, so a patch of scrub ends raggedly, not in a blur.
+export function groundMaterial(tex) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { tGrass: { value: tex.scrub }, tDirt: { value: tex.earth }, tSand: { value: tex.sand }, tRock: { value: tex.rock } });
+    sh.vertexShader = sh.vertexShader.replace(WPOS_V[0], `${WPOS_V[1]}\nattribute vec3 splat;\nvarying vec3 vSplat;`).replace(WPOS_V2[0], `${WPOS_V2[1]}\nvSplat = splat;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass;\nuniform sampler2D tDirt;\nuniform sampler2D tSand;\nuniform sampler2D tRock;\nvarying vec3 vWPos;\nvarying vec3 vSplat;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 gu = vWPos.xz;
+        vec3 cg = texture2D(tGrass, gu * 0.29).rgb, cd = texture2D(tDirt, gu * 0.21).rgb;
+        vec3 cs = texture2D(tSand, gu * 0.33).rgb, cr = texture2D(tRock, gu * 0.17).rgb * vec3(0.62, 0.34, 0.2);
+        float wg = vSplat.x, ws = vSplat.y, wr = vSplat.z, wd = max(0.0, 1.0 - wg - ws - wr);
+        vec4 w = vec4(wg * (0.3 + cg.g * 3.4), wd * (0.4 + cd.r * 1.5), ws * (0.5 + cs.g * 1.2), wr * (0.6 + cr.r * 2.0));
+        w = w * w * w; w /= max(1e-4, w.x + w.y + w.z + w.w);
+        diffuseColor.rgb *= cg * w.x + cd * w.y + cs * w.z + cr * w.w;`);
+  };
+  return m;
+}
+
+// The town and anything else built from plain coloured boxes: its own colours, with plaster grain laid on from
+// whichever side each face looks out of.
+export function grainMaterial(base, tex) {
+  base.onBeforeCompile = (sh) => {
+    sh.uniforms.tGrain = { value: tex.plaster };
+    sh.vertexShader = sh.vertexShader.replace(...WPOS_V).replace(...WPOS_V2);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrain;\nvarying vec3 vWPos;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 gn = abs(inverseTransformDirection(normal, viewMatrix));
+        vec2 guv = gn.y > 0.6 ? vWPos.xz : (gn.x > gn.z ? vWPos.zy : vWPos.xy);
+        diffuseColor.rgb *= texture2D(tGrain, guv * 0.42).rgb * 1.16;`);
+  };
+  return base;
+}
+
+// The cliffs and loose rock: sandstone over their own colours, smooth.
+export const rockMaterial = (tex) => new THREE.MeshLambertMaterial({ map: tex.rock, vertexColors: true });

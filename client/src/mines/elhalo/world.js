@@ -1,14 +1,16 @@
 // EL HALO: the canyon. Drawn from the shared map (server/elhalo/map.js) so what you see is what the server collides
 // with: a long box canyon at sunset, cliff walls, a shallow creek winding down the middle over rolling grass, an adobe
 // fort at each end, and three open buildings: la misión (bell tower), La Michoacana (a pink-and-white paletería with
-// its hand-painted sign and freezer cases) and la mansión. A few hundred low-poly boxes merged into a handful of
-// vertex-coloured meshes. No boards anywhere: every door and window is open.
+// its hand-painted sign and freezer cases) and la mansión. The ground and the cliffs are smooth and wear surfaces
+// painted at load (textures.js); the town is a few hundred boxes merged into a handful of meshes, plaster-grained,
+// with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, ENEMY_SPAWNS, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { GROUNDED } from './models.js';
+import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
 export { BOUNDS, terrain };
 // Late afternoon: the sun stands over the west rim, a little to the south, so the rim throws a ragged shadow across
@@ -40,16 +42,6 @@ function paint(g, c) {
 }
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-// beyond the playable bounds the ground climbs into tall, uneven sandstone cliffs
-function cliff(x, z, R) {
-  const ox = Math.max(0, BOUNDS.x0 - x, x - BOUNDS.x1), oz = Math.max(0, BOUNDS.z0 - z, z - BOUNDS.z1);
-  const o = Math.max(ox, oz);
-  if (o <= 0) return 0;
-  const ridge = 15 + 5.5 * Math.sin(z * 0.10 + x * 0.08) + 3.2 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2.2 * Math.sin(x * 0.41 - z * 0.17 + 0.4);
-  const knob = Math.max(0, 4.2 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
-  return smooth(Math.min(1, o / 5.5)) * (ridge + knob) + o * 0.45 + R() * 0.7;
-}
-
 // Shadows by tier: 'live' (desktop: a sun shadow map drawn every frame, so the horde casts too), 'still' (weaker
 // laptops and tablets: the same map drawn once for the town and cliffs), 'baked' (phones: no shadow map at run time,
 // the ground carries a shade texture painted once at load). Everyone gets a soft blob under each character.
@@ -64,6 +56,20 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const indoors = (c) => (shadows === 'baked' ? [c[0] * 0.5, c[1] * 0.52, c[2] * 0.72] : c); // where no shadow map can do it
 
   // ---- walls, sills, lintels, roofs, the tower, fort decks and stairs, straight from the map
+  // A painted band along the foot of each wall (a guardapolvo, as on any street in Mexico), standing a finger proud;
+  // clay tiles on the roofs, laid a hand past the walls as eaves.
+  const DADO = { mision: [0.66, 0.3, 0.18], mansion: [0.72, 0.33, 0.38], norte: tint(WALL.norte, 0.78), sur: tint(WALL.sur, 0.78) }, DADO_H = 0.85;
+  const floorOf = (id) => OPENINGS.find((o) => o.b === id)?.y ?? fortRects.find((q) => q.id === id)?.y ?? 0;
+  const roofParts = [];
+  const tiled = (x0, x1, y0, y1, z0, z1, col) => {
+    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, c = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      if (Math.abs(n.getY(i)) > 0.5) uv.setXY(i, p.getX(i) / 1.3, p.getZ(i) / 1.3); else if (Math.abs(n.getX(i)) > 0.5) uv.setXY(i, p.getZ(i) / 1.3, p.getY(i) / 1.3); else uv.setXY(i, p.getX(i) / 1.3, p.getY(i) / 1.3);
+      c.set(col, i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); roofParts.push(g);
+  };
   for (const b of MAP.boxes) {
     const base = WALL[b.b] || C.sand;
     if (b.b === 'michoacana') { // pink above, white below, a white cornice; the freezer cases are drawn by hand further down
@@ -76,7 +82,10 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       continue;
     }
     const col = b.k === 'roof' ? C.roof : b.k === 'step' ? tint(base, 0.85) : b.k === 'deck' ? tint(base, 0.92) : b.k === 'sill' ? tint(base, 0.9) : b.k === 'lintel' ? tint(base, 0.95) : base;
-    box(b.x0, b.x1, b.y0, b.y1, b.z0, b.z1, col);
+    if (b.k === 'roof') { tiled(b.x0 - 0.16, b.x1 + 0.16, b.y0, b.y1, b.z0 - 0.16, b.z1 + 0.16, [1, 0.96, 0.92]); continue; }
+    const band = (b.k === 'wall' || b.k === 'sill') && DADO[b.b] ? floorOf(b.b) + DADO_H : -Infinity;
+    if (band > b.y0 + 0.05) box(b.x0 - 0.025, b.x1 + 0.025, b.y0, Math.min(band, b.y1), b.z0 - 0.025, b.z1 + 0.025, DADO[b.b]);
+    if (band < b.y1) box(b.x0, b.x1, Math.max(band, b.y0), b.y1, b.z0, b.z1, col);
   }
   // window and door frames in a trim colour, so the openings read from far away
   const TRIM = { mision: [0.35, 0.22, 0.14], michoacana: [0.85, 0.12, 0.45], mansion: [1, 1, 1] };
@@ -85,6 +94,22 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const along = (u0, u1, y0, y1) => (horiz ? box(o.x + u0, o.x + u1, y0, y1, o.z + o.nz * 0.25 - d, o.z + o.nz * 0.25 + d, t) : box(o.x + o.nx * 0.25 - d, o.x + o.nx * 0.25 + d, y0, y1, o.z + u0, o.z + u1, t));
     along(-hw, hw, o.y1, o.y1 + 0.14); along(-hw, -hw + 0.12, o.y0, o.y1); along(hw - 0.12, hw, o.y0, o.y1);
     if (!o.door) along(-hw, hw, o.y0 - 0.1, o.y0);
+    // shutters folded back against the wall beside each window: weathered wood on the mission, turquoise on the mansion
+    const sh = o.door ? null : o.b === 'mision' ? [0.3, 0.19, 0.11] : o.b === 'mansion' ? [0.1, 0.5, 0.52] : null;
+    if (sh) for (const sd of [-1, 1]) {
+      const u0 = sd < 0 ? -hw - o.w / 2 - 0.04 : hw + 0.04, u1 = u0 + o.w / 2, dd = 0.03, off = 0.29;
+      if (horiz) box(o.x + u0, o.x + u1, o.y0, o.y1, o.z + o.nz * off - dd, o.z + o.nz * off + dd, sh); else box(o.x + o.nx * off - dd, o.x + o.nx * off + dd, o.y0, o.y1, o.z + u0, o.z + u1, sh);
+      for (const fy of [0.18, 0.5, 0.82]) { const yy = o.y0 + (o.y1 - o.y0) * fy; if (horiz) box(o.x + u0, o.x + u1, yy - 0.03, yy + 0.03, o.z + o.nz * (off + 0.04) - dd, o.z + o.nz * (off + 0.04) + dd, tint(sh, 0.7)); else box(o.x + o.nx * (off + 0.04) - dd, o.x + o.nx * (off + 0.04) + dd, yy - 0.03, yy + 0.03, o.z + u0, o.z + u1, tint(sh, 0.7)); }
+    }
+  }
+  // vigas: the ends of the roof beams poking out through the mission's long walls, just under the eaves
+  for (const b of BUILDINGS) {
+    if (b.id !== 'mision') continue;
+    const roofY = Math.min(...MAP.boxes.filter((q) => q.b === b.id && q.k === 'roof').map((q) => q.y0));
+    if (!Number.isFinite(roofY)) continue;
+    for (let z = b.z0 + 0.9; z < b.z1 - 0.5; z += 1.3) for (const x of [b.x0, b.x1]) {
+      const g = new THREE.CylinderGeometry(0.1, 0.1, 0.7, 7); g.rotateZ(Math.PI / 2); g.translate(x, roofY - 0.32, z); parts.push(paint(g, C.wood));
+    }
   }
   // building dressing
   for (const b of BUILDINGS) {
@@ -162,7 +187,6 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     for (const dz of [-1.9, 1.9]) box(s > 0 ? x + 1.0 : x - 2.4, s > 0 ? x + 2.4 : x - 1.0, y - 0.5, y + 3.2, z + dz - 0.3, z + dz + 0.3, C.rock3);
   }
   // boulders, cacti, a few dead logs by the creek
-  for (const c of MAP.circles) { const g = new THREE.DodecahedronGeometry(c.r, 0); g.scale(1, 0.75, 1); g.translate(c.x, c.y0 + 0.5 + c.r * 0.45, c.z); parts.push(paint(g, tint(C.rock2, 0.85 + R() * 0.25))); }
   for (let i = 0, tries = 0; i < 26 && tries < 300; tries++) {
     const x = BOUNDS.x0 + 1 + R() * (BOUNDS.x1 - BOUNDS.x0 - 2), z = BOUNDS.z0 + 3 + R() * (BOUNDS.z1 - BOUNDS.z0 - 6);
     if (Math.abs(x - creekX(z)) < 3.5 || BUILDINGS.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3) || fortRects.some((b) => x > b.x0 - 4 && x < b.x1 + 4 && z > b.z0 - 3 && z < b.z1 + 3)) continue;
@@ -177,168 +201,149 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
   }
 
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const tex = buildTextures(lowEnd ? 256 : 512);
+  const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), tex);
   const town = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(town);
   const solid = [town]; // what throws and takes the sun's shadow
+  if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true })); scene.add(roofs); solid.push(roofs); }
 
-  // ---- ground: rolling grass, creek bed, sand banks, and the cliffs climbing out of it all
-  const step = lowEnd ? 2 : 1.5, W = 92, Hl = 172;
-  const nx = Math.round(W / step), nz = Math.round(Hl / step);
-  const gg = new THREE.PlaneGeometry(W, Hl, nx, nz); gg.rotateX(-Math.PI / 2);
+  // ---- ground: baked desert earth, sand along the creek, a little dry scrub where the water reaches. One smooth
+  // sheet; textures.js blends the surfaces by the `splat` on each vertex.
+  const step = lowEnd ? 2 : 1.5, GW = 92, GH = 172; // GW x GH: the patch the baked shade (phones) is laid over
+  const W = BOUNDS.x1 - BOUNDS.x0 + 6, Hl = BOUNDS.z1 - BOUNDS.z0 + 6; // a little past the walls, so their feet stand on it
+  const gg = new THREE.PlaneGeometry(W, Hl, Math.round(W / step), Math.round(Hl / step)); gg.rotateX(-Math.PI / 2);
   const gp = gg.attributes.position;
+  const inside = (x, z) => [Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z))];
+  for (let i = 0; i < gp.count; i++) { const [x, z] = inside(gp.getX(i), gp.getZ(i)); gp.setY(i, terrain(x, z)); }
+  gg.computeVertexNormals();
+  const gn = gg.attributes.normal, gcol = new Float32Array(gp.count * 3), gsplat = new Float32Array(gp.count * 3), guv = new Float32Array(gp.count * 2);
+  const pads = [...BUILDINGS, ...fortRects];
+  const padDist = (x, z) => { let d = 99; for (const b of pads) d = Math.min(d, Math.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1)); return d; };
   for (let i = 0; i < gp.count; i++) {
-    const x = gp.getX(i), z = gp.getZ(i);
-    const cx = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), cz = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z));
-    const inside = cx === x && cz === z;
-    gp.setY(i, terrain(cx, cz) + cliff(x, z, R) + (inside ? (R() - 0.5) * 0.04 : 0));
+    const [x, z] = inside(gp.getX(i), gp.getZ(i));
+    const cd = Math.abs(x - creekX(z)), nearWall = Math.min(x - BOUNDS.x0, BOUNDS.x1 - x, z - BOUNDS.z0, BOUNDS.z1 - z);
+    const patch = fbm2(x * 0.07, z * 0.07), speck = fbm2(x * 0.33 + 40, z * 0.33);
+    const rock = 1 - smooth((gn.getY(i) - 0.74) / 0.14);                    // bare where it is steep
+    const sand = (1 - smooth((cd - 1.7) / 2.1)) * (1 - rock);                // the creek bed and its banks
+    // a little scrub: a ragged strip back from the creek where the water reaches, and the odd tuft patch out on the flat.
+    // Never at the foot of the walls or where feet and tyres have worn it away round the buildings.
+    const worn = Math.max(1 - smooth((nearWall - 1) / 5), 1 - smooth((padDist(x, z) - 0.4) / 3));
+    const strip = smooth((cd - 2.4) / 1.4) * (1 - smooth((cd - 5.5) / 3)) * smooth((speck - 0.4) / 0.14);
+    const scrub = Math.max(strip, smooth((patch - 0.62) / 0.07) * 0.9) * (1 - worn) * (1 - rock) * (1 - sand);
+    gsplat.set([scrub, sand, rock], i * 3);
+    // tint: broad light and dark drifts of dust, darker where traffic has packed it, dark and wet at the water's edge
+    const k = (0.86 + 0.28 * fbm2(x * 0.045 + 9, z * 0.045)) * (1 - 0.12 * worn) * (1 - 0.4 * (1 - smooth(cd / 1.5)));
+    const pale = smooth((patch - 0.3) / 0.25) * (1 - scrub);
+    gcol.set([k * (1 + 0.05 * pale), k * (1 + 0.03 * pale), k * (1 - 0.02 * pale)], i * 3);
+    guv[i * 2] = gp.getX(i) / GW + 0.5; guv[i * 2 + 1] = 0.5 - gp.getZ(i) / GH;
   }
-  const ng = gg.toNonIndexed(); ng.computeVertexNormals();
-  const np = ng.attributes.position, nn = ng.attributes.normal, gc = new Float32Array(np.count * 3);
-  for (let t = 0; t < np.count; t += 3) {
-    const cx = (np.getX(t) + np.getX(t + 1) + np.getX(t + 2)) / 3, cz = (np.getZ(t) + np.getZ(t + 1) + np.getZ(t + 2)) / 3, cy = (np.getY(t) + np.getY(t + 1) + np.getY(t + 2)) / 3;
-    const out = cx < BOUNDS.x0 - 0.15 || cx > BOUNDS.x1 + 0.15 || cz < BOUNDS.z0 - 0.15 || cz > BOUNDS.z1 + 0.15;
-    const nearWall = Math.min(cx - BOUNDS.x0, BOUNDS.x1 - cx, cz - BOUNDS.z0, BOUNDS.z1 - cz);
-    const flat = nn.getY(t);
-    const cd = Math.abs(cx - creekX(cz));
-    let c;
-    if (out || flat < 0.68) {
-      c = cy > 16 ? C.stoneD : cy > 10 ? C.stoneB : cy > 5 ? C.stoneA : (R() < 0.5 ? C.scree : C.stoneC);
-    } else if (nearWall < 6.5) {
-      const u = 1 - smooth(nearWall / 6.5);
-      if (u > 0.62) c = R() < 0.55 ? C.scree : C.stoneA;
-      else if (u > 0.28) c = R() < 0.5 ? C.dirt : C.dry;
-      else c = (Math.sin(cx * 0.4) + Math.sin(cz * 0.33) > 0.9) ? C.dry : R() < 0.5 ? C.grass : C.grass2;
-    } else if (cd < 1.9) c = C.mud;
-    else if (cd < 3.6) c = C.sand;
-    else if (fortRects.some((f) => cx > f.x0 - 2 && cx < f.x1 + 2 && cz > f.z0 - 1 && cz < f.z1 + 1)) c = C.dry;
-    else c = (Math.sin(cx * 0.4) + Math.sin(cz * 0.33) > 0.9) ? C.dry : R() < 0.5 ? C.grass : C.grass2;
-    const k = 0.93 + R() * 0.1;
-    for (let j = 0; j < 3; j++) { gc[(t + j) * 3] = c[0] * k; gc[(t + j) * 3 + 1] = c[1] * k; gc[(t + j) * 3 + 2] = c[2] * k; }
-  }
-  ng.setAttribute('color', new THREE.BufferAttribute(gc, 3));
-  // the baked shade texture (phones) is laid over the whole ground from straight above
-  const guv = new Float32Array(np.count * 2);
-  for (let i = 0; i < np.count; i++) { guv[i * 2] = np.getX(i) / W + 0.5; guv[i * 2 + 1] = 0.5 - np.getZ(i) / Hl; }
-  ng.setAttribute('uv', new THREE.BufferAttribute(guv, 2));
-  const groundMat = shadows === 'baked' ? mat.clone() : mat;
-  const ground = new THREE.Mesh(ng, groundMat); scene.add(ground); solid.push(ground);
+  gg.setAttribute('color', new THREE.BufferAttribute(gcol, 3)); gg.setAttribute('splat', new THREE.BufferAttribute(gsplat, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(guv, 2));
+  const groundMat = groundMaterial(tex);
+  const ground = new THREE.Mesh(gg, groundMat); scene.add(ground); solid.push(ground);
 
-  // ---- canyon cliffs. The inner face sits on BOUNDS (the same plane collide()
-  // and canyonCollide() use) so players hit rock that looks like rock: layered
-  // sandstone strata, a varied ridgeline, sloped scree/talus at the foot, a few
-  // overhangs and boulders, and a thick backing so there are no see-through gaps
-  // in the displaced cliff mesh. Nothing juts into the playable floor at walking
-  // height, so there is no invisible wall in open air and no sinking into the rock.
-  const wallParts = [];
-  const wbox = (x0, x1, y0, y1, z0, z1, col) => {
-    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
-    g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-    wallParts.push(paint(g, col));
-  };
-  const thick = 8, faceDepth = 0.55;
-  const strata = [C.scree, C.stoneA, C.stoneC, C.stoneB, C.stoneD];
+  // ---- canyon cliffs: one smooth skin of sandstone right round the canyon. Its foot stands on BOUNDS (the same
+  // rectangle collide() and canyonCollide() use), so you stop at rock that looks like rock, and from there it only
+  // ever moves back into the rock: leaning with height, stepped at two ledges, fluted into buttresses and alcoves.
+  // It is a single surface, so nothing overlaps to shimmer and there are no see-through gaps. Over the lip it runs
+  // back as the canyon's ridgeline until the country beyond (buildBeyond) passes under it. The strata are painted on
+  // in bands; talus lies at its foot.
   const ridgeOf = (x, z) => 14.5 + 5.2 * Math.sin(z * 0.10 + x * 0.08) + 3.1 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2 * Math.sin(x * 0.41 - z * 0.17 + 0.4)
     + Math.max(0, 3.6 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
   const caveZ = ENEMY_SPAWNS.filter(([x]) => Math.abs(x) >= 20).map(([, z]) => z);
-  const nearCave = (z) => caveZ.some((cz) => Math.abs(z - cz) < 3.6);
-  const nearPad = (x, z) => BUILDINGS.some((b) => x > b.x0 - 1.2 && x < b.x1 + 1.2 && z > b.z0 - 1.2 && z < b.z1 + 1.2)
-    || fortRects.some((b) => x > b.x0 - 1.6 && x < b.x1 + 1.6 && z > b.z0 - 1.6 && z < b.z1 + 1.6);
-  const sides = [
-    { along: 'z', face: BOUNDS.x0, a0: BOUNDS.z0, a1: BOUNDS.z1, nx: -1, nz: 0 },
-    { along: 'z', face: BOUNDS.x1, a0: BOUNDS.z0, a1: BOUNDS.z1, nx: 1, nz: 0 },
-    { along: 'x', face: BOUNDS.z0, a0: BOUNDS.x0, a1: BOUNDS.x1, nx: 0, nz: -1 },
-    { along: 'x', face: BOUNDS.z1, a0: BOUNDS.x0, a1: BOUNDS.x1, nx: 0, nz: 1 },
-  ];
-  const slab = (s, a0, a1, y0, y1, intoRock, intoPlay, col) => {
-    const lo = s.face + (s.along === 'z' ? s.nx : s.nz) * intoRock;
-    const hi = s.face - (s.along === 'z' ? s.nx : s.nz) * intoPlay;
-    const u0 = Math.min(lo, hi), u1 = Math.max(lo, hi);
-    if (s.along === 'z') wbox(u0, u1, y0, y1, a0, a1, col);
-    else wbox(a0, a1, y0, y1, u0, u1, col);
-  };
-  const seg = lowEnd ? 6 : 4;
-  for (const s of sides) {
-    for (let a = s.a0; a < s.a1; a += seg) {
-      const a2 = Math.min(a + seg, s.a1), mid = (a + a2) / 2;
-      const mx = s.along === 'z' ? s.face : mid, mz = s.along === 'z' ? mid : s.face;
-      const ix = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, mx + (s.along === 'z' ? 0.25 * -s.nx : 0)));
-      const iz = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, mz + (s.along === 'x' ? 0.25 * -s.nz : 0)));
-      const yb = terrain(ix, iz);
-      const h = ridgeOf(mx, mz) + (R() - 0.5) * 1.8;
-      const fill = tint(R() < 0.5 ? C.stoneA : C.rock2, 0.98 + R() * 0.08);
-      // Recess the backing so its inner face sits behind the strata. The
-      // beds then sit on the bound, abutting (they do not overlap), so no two
-      // camera-facing planes share a depth — that coplanar stack is what made
-      // the walls shimmer. Geometry is built once; the cliff mesh is static.
-      slab(s, a, a2, yb - 2.2, yb + h, thick, -(faceDepth - 0.04), fill);
-      const setback = 2.4 + R() * 2.2;
-      slab(s, a, a2, yb + h - 0.15, yb + h + 0.8 + R() * 1.4, thick, -setback, tint(C.stoneC, 0.97 + R() * 0.08));
-      // layered sandstone on the inner face; wider beds, no Y overlap
-      const nLay = lowEnd ? 3 : 4;
-      let y0 = yb - 0.2;
-      const yTop = yb + h;
-      for (let i = 0; i < nLay; i++) {
-        const remain = nLay - i;
-        const y1 = i === nLay - 1 ? yTop : y0 + Math.max(1.8, (yTop - y0) / remain + (R() - 0.5) * 0.4);
-        const col = tint(strata[i % strata.length], 0.96 + R() * 0.1);
-        slab(s, a, a2, y0, y1, faceDepth, 0, col);
-        y0 = y1;
+  const rockMat = rockMaterial(tex);
+  {
+    // columns: round the rectangle corner by corner. At each corner the wall fans from one side's direction to the next's.
+    const CORNERS = [[BOUNDS.x0, BOUNDS.z0], [BOUNDS.x1, BOUNDS.z0], [BOUNDS.x1, BOUNDS.z1], [BOUNDS.x0, BOUNDS.z1]], OUT = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    const segLen = lowEnd ? 3 : 2, FAN = lowEnd ? 4 : 6, cols = [];
+    let run = 0;
+    const col = (bx, bz, nx, nz, s, sideZ) => {
+      const qx = bx + nx * 5, qz = bz + nz * 5, [ix, iz] = inside(bx - nx * 0.25, bz - nz * 0.25), yb = terrain(ix, iz), H = ridgeOf(qx, qz) + 2.4 * (fbm2(qx * 0.11, qz * 0.11) - 0.5);
+      const cave = sideZ ? Math.max(0, ...caveZ.map((cz) => 1 - smooth((Math.abs(bz - cz) - 2.4) / 2))) : 0;
+      cols.push({ bx, bz, nx, nz, s, qx, qz, yb, H, cave, flute: smooth((fbm2(qx * 0.05 + 1, qz * 0.05) - 0.28) / 0.44),
+        L1: yb + H * (0.34 + 0.1 * fbm2(qx * 0.03 + 5, qz * 0.03)), L2: yb + H * (0.66 + 0.08 * fbm2(qx * 0.03, qz * 0.03 + 7)) });
+    };
+    for (let k = 0; k < 4; k++) {
+      const [ax, az] = CORNERS[k], [bx, bz] = CORNERS[(k + 1) % 4], [px, pz] = OUT[(k + 3) % 4], [nx, nz] = OUT[k];
+      for (let f = 0; f < FAN; f++) { const a = (f / FAN) * Math.PI / 2; col(ax, az, px * Math.cos(a) + nx * Math.sin(a), pz * Math.cos(a) + nz * Math.sin(a), run + f * 0.5, false); }
+      run += FAN * 0.5;
+      const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / segLen);
+      for (let i = 0; i < n; i++) col(ax + (bx - ax) * i / n, az + (bz - az) * i / n, nx, nz, run + L * i / n, nx !== 0);
+      run += L;
+    }
+    cols.push({ ...cols[0], s: run }); // and back to the start
+    // how far back into the rock the face stands at height y
+    const back = (c, y) => {
+      const h = y - c.yb, hf = Math.max(0, h) / c.H, up = smooth(h / 3);
+      let d = 1.5 * hf * hf + 2.6 * c.flute * up                                              // the lean; buttresses and alcoves
+        + 0.9 * smooth((y - c.L1) / 0.8) + 1.2 * smooth((y - c.L2) / 0.8)                     // two ledges
+        + 0.7 * (fbm2(c.qx * 0.4 + y * 0.13, c.qz * 0.4 + y * 0.31) - 0.5) * up               // lumps
+        + 1.6 * smooth((hf - 0.86) / 0.14) ** 2;                                              // the lip rolls over
+      d = Math.max(h < 3 ? 0 : -0.35, d);
+      return d * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))); // the spawn caves keep their mouths
+    };
+    const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
+    const SCRUB = [0.62, 0.56, 0.3];
+    const NF = lowEnd ? 11 : 17, NT = 4, RN = NF + NT, M = cols.length, RIM = 22;
+    const pos = new Float32Array(M * RN * 3), colr = new Float32Array(M * RN * 3), uv = new Float32Array(M * RN * 2), idx = [];
+    cols.forEach((c, i) => {
+      const yTop = c.yb + c.H, dTop = back(c, yTop);
+      for (let j = 0; j < RN; j++) {
+        let y, o;
+        if (j < NF) { y = c.yb - 1.5 + (c.H + 1.5) * j / (NF - 1); o = back(c, y); }
+        else { const t = ((j - NF + 1) / NT) ** 1.4; o = dTop + (RIM - dTop) * t; y = yTop + 0.45 * (o - dTop) + 1.6 * t * (fbm2((c.bx + c.nx * o) * 0.15, (c.bz + c.nz * o) * 0.15) - 0.5); }
+        const q = i * RN + j;
+        pos.set([c.bx + c.nx * o, y, c.bz + c.nz * o], q * 3);
+        uv.set([c.s / 7, (j < NF ? y : yTop + (o - dTop)) / 7], q * 2);
+        // strata: flat bands with soft joins that rise and dip along the wall; mottled; dark streaks where water runs down
+        const band = (y - c.yb) * 0.21 + 1.6 * fbm2(c.qx * 0.02 + 3, c.qz * 0.02) + 0.4 * fbm2(c.qx * 0.15, c.qz * 0.15 + y * 0.6), b0 = Math.floor(band);
+        const a = PAL[((b0 % PAL.length) + PAL.length) % PAL.length], b = PAL[(((b0 + 1) % PAL.length) + PAL.length) % PAL.length], f = smooth((band - b0 - 0.35) / 0.3);
+        const top = j < NF ? 0 : smooth((j - NF + 1) / 2) * (0.5 + 0.5 * fbm2(c.qx * 0.2, c.qz * 0.2 + j));
+        const k = (0.88 + 0.24 * fbm2(c.qx * 0.5 + y, c.qz * 0.5 - y * 0.4)) * (1 - 0.3 * smooth((fbm2((c.qx + c.qz) * 0.55, y * 0.05 + 9) - 0.56) / 0.2) * (j < NF ? 1 : 0));
+        for (let m = 0; m < 3; m++) colr[q * 3 + m] = ((a[m] + (b[m] - a[m]) * f) * (1 - top) + SCRUB[m] * top) * k;
+        if (i < M - 1 && j < RN - 1) idx.push(q, q + RN, q + 1, q + RN, q + RN + 1, q + 1);
       }
-    }
+    });
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    rg.setIndex(idx); rg.computeVertexNormals();
+    const rn = rg.attributes.normal, last = (M - 1) * RN, va = new THREE.Vector3(), vb = new THREE.Vector3(); // the join: both ends share one shading
+    for (let j = 0; j < RN; j++) { va.fromBufferAttribute(rn, j).add(vb.fromBufferAttribute(rn, last + j)).normalize(); rn.setXYZ(j, va.x, va.y, va.z); rn.setXYZ(last + j, va.x, va.y, va.z); }
+    const cliffs = new THREE.Mesh(rg, rockMat); scene.add(cliffs); solid.push(cliffs);
   }
-  // a few mid-height overhangs and shallow arches (above walking height, into the arena)
-  const dress = lowEnd
-    ? [{ along: 'z', face: BOUNDS.x1, mid: -36, nx: 1, nz: 0, kind: 'over' }, { along: 'z', face: BOUNDS.x0, mid: 10, nx: -1, nz: 0, kind: 'arch' }]
-    : [
-      { along: 'z', face: BOUNDS.x1, mid: -36, nx: 1, nz: 0, kind: 'over' },
-      { along: 'z', face: BOUNDS.x1, mid: 28, nx: 1, nz: 0, kind: 'arch' },
-      { along: 'z', face: BOUNDS.x0, mid: -8, nx: -1, nz: 0, kind: 'over' },
-      { along: 'z', face: BOUNDS.x0, mid: 10, nx: -1, nz: 0, kind: 'arch' },
-      { along: 'z', face: BOUNDS.x0, mid: 44, nx: -1, nz: 0, kind: 'over' },
-      { along: 'x', face: BOUNDS.z0, mid: 16, nx: 0, nz: -1, kind: 'over' },
-    ];
-  for (const d of dress) {
-    const s = d;
-    const half = d.kind === 'arch' ? 3.2 : 2.6;
-    const a0 = d.mid - half, a1 = d.mid + half;
-    const mx = s.along === 'z' ? s.face : d.mid, mz = s.along === 'z' ? d.mid : s.face;
-    if (s.along === 'z' && nearCave(mz)) continue;
-    const ix = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, mx - (s.along === 'z' ? s.nx : 0) * 0.3));
-    const iz = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, mz - (s.along === 'x' ? s.nz : 0) * 0.3));
-    const yb = terrain(ix, iz);
-    const col = tint(C.stoneC, 0.98);
-    if (d.kind === 'over') {
-      const y0 = yb + 4.6, y1 = yb + 6.8;
-      slab(s, a0, a1, y0, y1, 0.3, 1.8, col);
-    } else {
-      // a shallow arch: the span hangs into the arena above head height; no legs on the floor
-      const y0 = yb + 3.9, y1 = yb + 6.4;
-      slab(s, a0, a1, y0 + 0.7, y1, 0.3, 2.0, tint(C.stoneA, 1.02));
-      slab(s, a0, a0 + 1.1, y0, y1, 0.25, 1.15, col);
-      slab(s, a1 - 1.1, a1, y0, y1, 0.25, 1.15, col);
+
+  // ---- loose rock: the boulders you can hide behind, and talus piled along the foot of the walls. Rounded and lumpy.
+  const rockParts = [], rv = new THREE.Vector3(), cut = new THREE.Vector3();
+  const boulder = (x, y, z, r, squash, col, detail) => {
+    let g = new THREE.IcosahedronGeometry(1, detail); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g);
+    const p = g.attributes.position, c = new Float32Array(p.count * 3), uv = new Float32Array(p.count * 2);
+    const sx = r * (0.96 + R() * 0.14), sz = r * (0.96 + R() * 0.14), sy = r * squash, seed = R() * 50;
+    // a ball with a few flat faces broken off it, then weathered: reads as rock, not as a bean
+    const cuts = Array.from({ length: 6 }, () => ({ n: new THREE.Vector3(R() - 0.5, R() - 0.35, R() - 0.5).normalize(), d: 0.6 + R() * 0.3 }));
+    for (let i = 0; i < p.count; i++) {
+      rv.fromBufferAttribute(p, i).normalize();
+      let k = 1; for (const q of cuts) { const along = rv.dot(q.n); if (along > 1e-3) k = Math.min(k, q.d / along); }
+      const n1 = fbm2(rv.x * 1.3 + seed, (rv.y + rv.z * 0.7) * 1.3 + seed, 3);
+      k *= 0.9 + 0.22 * n1;
+      const lit = (0.68 + 0.32 * smooth((rv.y + 0.7) / 1.2)) * (0.82 + 0.36 * n1);
+      p.setXYZ(i, rv.x * sx * k, rv.y * sy * k, rv.z * sz * k);
+      c.set([col[0] * lit, col[1] * lit, col[2] * lit], i * 3);
     }
-  }
-  // talus: loose rocks piled at the foot, sitting on the rising ground
-  const nTalus = lowEnd ? 26 : 54;
-  for (let i = 0, tries = 0; i < nTalus && tries < 220; tries++) {
-    const s = sides[Math.floor(R() * 4)];
-    const a = s.a0 + 1 + R() * (s.a1 - s.a0 - 2);
-    const into = 0.45 + R() * 1.35;
-    const x = s.along === 'z' ? s.face - s.nx * into : a;
-    const z = s.along === 'z' ? a : s.face - s.nz * into;
-    if (s.along === 'z' && nearCave(z)) continue;
-    if (nearPad(x, z)) continue;
-    if (x <= BOUNDS.x0 + 0.2 || x >= BOUNDS.x1 - 0.2 || z <= BOUNDS.z0 + 0.2 || z >= BOUNDS.z1 - 0.2) continue;
-    const y = terrain(x, z);
-    const r = 0.22 + R() * (i % 7 === 0 ? 0.7 : 0.45);
-    const g = new THREE.DodecahedronGeometry(r, 0);
-    g.scale(1 + R() * 0.4, 0.45 + R() * 0.4, 1 + R() * 0.35);
-    g.rotateY(R() * 6);
-    g.translate(x, y + r * 0.28, z);
-    wallParts.push(paint(g, tint(R() < 0.5 ? C.scree : C.stoneA, 0.92 + R() * 0.14)));
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.rotateY(R() * 6); g.translate(x, y, z);
+    for (let i = 0; i < p.count; i++) uv.set([(p.getX(i) + p.getZ(i) * 0.6) / 3.5, p.getY(i) / 3.5], i * 2);
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g);
+  };
+  for (const c of MAP.circles) boulder(c.x, c.y0 + 0.5 + c.r * 0.4, c.z, c.r, 0.78, tint(C.rock2, 1.1 + R() * 0.25), lowEnd ? 1 : 2);
+  for (let i = 0, tries = 0, nTalus = lowEnd ? 30 : 70; i < nTalus && tries < 400; tries++) {
+    const side = Math.floor(R() * 4), into = 0.35 + R() * R() * 2.2;
+    const x = side === 0 ? BOUNDS.x0 + into : side === 1 ? BOUNDS.x1 - into : BOUNDS.x0 + 1 + R() * (BOUNDS.x1 - BOUNDS.x0 - 2);
+    const z = side === 2 ? BOUNDS.z0 + into : side === 3 ? BOUNDS.z1 - into : BOUNDS.z0 + 1 + R() * (BOUNDS.z1 - BOUNDS.z0 - 2);
+    if (side < 2 && caveZ.some((cz) => Math.abs(z - cz) < 3.6)) continue;
+    if (padDist(x, z) < 1.4 || Math.abs(x - creekX(z)) < 2.5) continue;
+    const r = 0.2 + R() * (i % 6 === 0 ? 0.75 : 0.4);
+    boulder(x, terrain(x, z) + r * 0.25, z, r, 0.5 + R() * 0.35, tint(R() < 0.5 ? C.scree : C.stoneA, 1.05 + R() * 0.2), 1);
     i++;
   }
-  const cliffs = new THREE.Mesh(mergeGeometries(wallParts), mat); scene.add(cliffs); solid.push(cliffs);
+  const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
 
   // ---- the creek: faceted water that ripples, runs south and catches the sky
   const creek = buildCreek(scene, { lowEnd });

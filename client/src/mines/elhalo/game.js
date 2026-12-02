@@ -55,7 +55,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // first-person guns in their own scene so they never clip into walls
   const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
-  vmScene.add(new THREE.HemisphereLight(0xffd8b0, 0x5a3020, 2.2)); const vl = new THREE.DirectionalLight(0xffb070, 1.6); vl.position.set(-1, 1, 0.5); vmScene.add(vl);
+  vmScene.add(new THREE.HemisphereLight(0xffd8b0, 0x5a3020, 2.2)); const vl = new THREE.DirectionalLight(0xffb070, 1.6); vl.position.set(-1, 1, 0.5); vmScene.add(vl); const vr = new THREE.DirectionalLight(0x9fd8ff, 1.1); vr.position.set(1.2, 0.5, -1); vmScene.add(vr); // a cool rim from the far side: edges and barrels read
   const vm = makeViewModels(); const vmRig = new THREE.Group(); vmScene.add(vmRig);
   for (const g of Object.values(vm.guns)) vmRig.add(g);
   vmRig.add(vm.flash);

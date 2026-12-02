@@ -4,6 +4,7 @@
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const BRIGHT = [[0.98, 0.3, 0.6], [0.2, 0.8, 0.8], [1, 0.82, 0.15], [0.62, 0.36, 0.95], [1, 0.5, 0.12], [0.4, 0.88, 0.3], [0.25, 0.5, 1]];
 
@@ -14,12 +15,14 @@ function painted(g, c) {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
-const B = (w, h, d, x, y, z, c) => painted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+// Every part is a box with its edges rounded off and shaded smooth, so bodies, hats and guns catch the light along
+// their edges like carved wood and moulded plastic, not like stacked cartons. Slivers too thin to show it stay plain.
+const B = (w, h, d, x, y, z, c) => { const m = Math.min(w, h, d); return painted((m < 0.07 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 1, m * 0.36)).translate(x, y, z), c); };
 // Whatever stands on the ground hands its root over here, with the size of its footprint, and the world puts a
 // shadow under it (world.js empties this list every frame, so nothing lingers).
 export const GROUNDED = [];
 const grounded = (root, r, rz = r) => { if (GROUNDED.length < 256) GROUNDED.push({ root, r, rz }); return root; };
-const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true });
 
 function limb(geoms, x, y, z, m) { // a pivoting limb: geometry hangs below its pivot
   const pivot = new THREE.Group(); pivot.position.set(x, y, z);
@@ -27,7 +30,7 @@ function limb(geoms, x, y, z, m) { // a pivoting limb: geometry hangs below its 
   return pivot;
 }
 
-// ---- the horde: cartoon party-crashers, built from boxes like everything else. Each gets swinging legs and arms.
+// ---- the horde: cartoon party-crashers, built from rounded blocks like everything else. Each gets swinging legs and arms.
 const SKIN = [[0.95, 0.78, 0.62], [0.87, 0.66, 0.5], [0.76, 0.52, 0.36], [0.62, 0.42, 0.28]];
 const pickR = (R, a) => a[Math.floor(R() * a.length)];
 
@@ -35,7 +38,9 @@ const pickR = (R, a) => a[Math.floor(R() * a.length)];
 function person(R, { shirt, pants, boots = [0.25, 0.15, 0.1], skin = pickR(R, SKIN), bulk = 1, extra = [], armExtra = [[], []], sleeve = shirt, hand = skin, faceExtra = [] }) {
   const g = [];
   const w = 0.5 * bulk;
-  g.push(B(w, 0.62, 0.3 * bulk, 0, 1.28, 0, shirt));                         // torso
+  g.push(B(w, 0.4, 0.31 * bulk, 0, 1.39, 0, shirt));                         // chest
+  g.push(B(w * 0.88, 0.3, 0.27 * bulk, 0, 1.11, 0, shirt));                  // waist
+  g.push(B(0.17, 0.12, 0.17, 0, 1.61, 0, skin.map((v) => v * 0.92)));         // neck
   g.push(B(w * 0.95, 0.18, 0.28 * bulk, 0, 0.96, 0, pants));                 // hips
   g.push(B(0.36, 0.38, 0.36, 0, 1.8, 0, skin));                              // head
   g.push(B(0.06, 0.07, 0.03, -0.08, 1.84, -0.185, [1, 1, 1])); g.push(B(0.06, 0.07, 0.03, 0.08, 1.84, -0.185, [1, 1, 1]));
@@ -46,8 +51,8 @@ function person(R, { shirt, pants, boots = [0.25, 0.15, 0.1], skin = pickR(R, SK
   const root = grounded(new THREE.Group(), 0.44 * bulk); root.add(new THREE.Mesh(mergeGeometries(g), m));
   const legs = [], arms = [];
   for (const sd of [-1, 1]) {
-    const l = limb([B(0.17, 0.76, 0.18, 0, -0.38, 0, pants), B(0.19, 0.12, 0.28, 0, -0.82, -0.05, boots)], sd * 0.13, 0.88, 0, m); root.add(l); legs.push(l);
-    const a = limb([B(0.13, 0.46, 0.14, 0, -0.22, 0, sleeve), B(0.12, 0.12, 0.12, 0, -0.5, 0, hand), ...armExtra[sd > 0 ? 1 : 0]], sd * (w / 2 + 0.08), 1.55, 0, m); root.add(a); arms.push(a);
+    const l = limb([B(0.19, 0.42, 0.2, 0, -0.2, 0, pants), B(0.16, 0.4, 0.17, 0, -0.56, 0, pants), B(0.19, 0.14, 0.3, 0, -0.81, -0.05, boots)], sd * 0.13, 0.88, 0, m); root.add(l); legs.push(l);
+    const a = limb([B(0.16, 0.26, 0.17, 0, -0.1, 0, sleeve), B(0.13, 0.26, 0.14, 0, -0.33, 0, sleeve), B(0.12, 0.13, 0.13, 0, -0.5, 0, hand), ...armExtra[sd > 0 ? 1 : 0]], sd * (w / 2 + 0.08), 1.55, 0, m); root.add(a); arms.push(a);
   }
   return { root, legs, arms, mats: [m] };
 }
@@ -258,16 +263,26 @@ export function makeHero() {
 export function makeViewModels() {
   const sand = [0.82, 0.68, 0.48], dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.55, 0.3, 0.2];
   const steel = [0.62, 0.64, 0.7], violet = [0.5, 0.25, 0.85], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16];
-  const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, seg); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
+  const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 14)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
+  // in the hand everything is rounded, however thin, and more finely: the gun is the closest thing on screen. `rx` tips a part.
+  const B = (w, h, d, x, y, z, c, rx = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3); if (rx) g.rotateX(rx); return painted(g.translate(x, y, z), c); };
   const hand = (x, y, z) => [B(0.11, 0.1, 0.16, x, y, z, glove), B(0.12, 0.04, 0.12, x, y + 0.03, z + 0.14, SERAPE[1]), B(0.12, 0.04, 0.12, x, y + 0.03, z + 0.18, SERAPE[3])];
   const G = {
     rifle: [ // RIFLE DE ASALTO: the canyon's workhorse
       B(0.11, 0.13, 0.62, 0, 0, 0, sand), B(0.12, 0.035, 0.42, 0, 0.078, -0.05, teal), B(0.035, 0.03, 0.36, 0.055, 0.02, -0.04, gold),
       cyl(0.035, 0.03, 0.34, 6, 0, 0.01, -0.46, dark), B(0.08, 0.2, 0.1, 0, -0.14, -0.08, dark), B(0.09, 0.12, 0.2, 0, -0.04, 0.36, sand), B(0.06, 0.06, 0.06, 0, 0.1, 0.12, dark),
+      // the details: muzzle brake and front sight, a vented handguard, port and charging handle, grip and guard, a curved magazine, a butt pad
+      cyl(0.046, 0.046, 0.07, 6, 0, 0.01, -0.615, steel), cyl(0.043, 0.043, 0.03, 6, 0, 0.01, -0.5, dark), B(0.02, 0.075, 0.022, 0, 0.07, -0.5, dark),
+      B(0.128, 0.115, 0.2, 0, -0.004, -0.23, [0.07, 0.5, 0.5]), ...[0, 1, 2].map((i) => B(0.134, 0.022, 0.036, 0, 0.012, -0.29 + i * 0.06, dark)),
+      B(0.014, 0.042, 0.09, 0.056, 0.024, 0.06, dark), B(0.03, 0.022, 0.04, 0.066, 0.046, 0.15, steel), B(0.05, 0.05, 0.03, 0, 0.118, 0.215, dark),
+      B(0.07, 0.16, 0.08, 0, -0.13, 0.19, [0.62, 0.5, 0.34], 0.3), B(0.02, 0.016, 0.11, 0, -0.088, 0.1, dark), B(0.078, 0.1, 0.092, 0, -0.262, -0.1, dark, -0.26), B(0.096, 0.13, 0.03, 0, -0.04, 0.47, dark),
       ...hand(0.02, -0.1, 0.16), ...hand(-0.03, -0.07, -0.25)],
     pistol: [ // PISTOLA: a fat revolver-ish sidearm
       B(0.07, 0.1, 0.32, 0, 0, -0.05, [0.78, 0.8, 0.84]), B(0.075, 0.025, 0.3, 0, 0.055, -0.05, gold),
-      cyl(0.06, 0.06, 0.1, 7, 0, -0.005, 0.04, [0.6, 0.62, 0.66], 'z'), B(0.06, 0.17, 0.08, 0, -0.11, 0.1, [0.95, 0.9, 0.78]), B(0.02, 0.1, 0.06, 0.035, -0.11, 0.1, teal), ...hand(0, -0.13, 0.13)],
+      cyl(0.06, 0.06, 0.1, 7, 0, -0.005, 0.04, [0.6, 0.62, 0.66], 'z'), B(0.06, 0.17, 0.08, 0, -0.11, 0.1, [0.95, 0.9, 0.78]), B(0.02, 0.1, 0.06, 0.035, -0.11, 0.1, teal),
+      // underlug, sights, hammer, trigger guard and a muzzle ring
+      cyl(0.022, 0.022, 0.2, 6, 0, -0.034, -0.12, [0.5, 0.52, 0.56]), cyl(0.032, 0.032, 0.022, 6, 0, 0.004, -0.214, dark), B(0.016, 0.032, 0.03, 0, 0.08, -0.19, dark), B(0.042, 0.026, 0.02, 0, 0.078, 0.09, dark),
+      B(0.022, 0.05, 0.03, 0, 0.06, 0.125, dark, -0.5), B(0.016, 0.014, 0.09, 0, -0.078, 0.02, dark), B(0.016, 0.05, 0.014, 0, -0.054, -0.022, dark), ...hand(0, -0.13, 0.13)],
     chispas: [ // PISTOLA DE CHISPAS: a curved violet shell with a glowing lime coil
       B(0.12, 0.12, 0.28, 0, 0, -0.04, violet), B(0.14, 0.05, 0.2, 0, 0.07, -0.06, [0.35, 0.15, 0.6]), cyl(0.05, 0.05, 0.16, 8, 0, 0, -0.2, lime),
       B(0.03, 0.03, 0.22, 0.07, 0.0, -0.05, lime), B(0.03, 0.03, 0.22, -0.07, 0.0, -0.05, lime), B(0.07, 0.15, 0.08, 0, -0.11, 0.06, [0.3, 0.12, 0.5]), ...hand(0, -0.13, 0.1)],
@@ -313,7 +328,7 @@ export function makeViewModels() {
     escopeta: { pump: [cyl(0.045, 0.045, 0.25, 6, 0, -0.07, -0.35, wood), ...hand(-0.02, -0.09, -0.35)] },
     francotirador: { bolt: [B(0.07, 0.022, 0.022, 0.075, 0.03, 0.16, steel), B(0.03, 0.03, 0.03, 0.112, 0.024, 0.16, dark)] },
   };
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: 0x6a6258 });
   const out = { flash: null, flashMat: null, glow: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
   for (const [id, gs] of Object.entries(G)) {
     const o = new THREE.Group(); o.add(new THREE.Mesh(mergeGeometries(gs), m)); o.visible = false;

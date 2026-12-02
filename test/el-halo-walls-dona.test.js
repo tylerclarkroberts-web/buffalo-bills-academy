@@ -143,13 +143,13 @@ test('enemies (including a leaping volador and La Doña) stay inside the rock fa
 
 test('the visible canyon cliffs match the collider and read as natural rock, not a flat band', () => {
   const world = src('client/src/mines/elhalo/world.js');
-  assert.match(world, /layered sandstone|strata/);
+  assert.match(world, /strata/);
   assert.match(world, /scree|talus/);
   assert.match(world, /ridgeline|ridge/);
   assert.match(world, /BOUNDS/, 'drawn on the same rectangle the server uses');
-  assert.match(world, /no see-through gaps|thick backing/);
-  assert.match(world, /Recess the backing|behind the strata/);
-  assert.match(world, /do not overlap|abutting/);
+  assert.match(world, /no see-through gaps/);
+  assert.match(world, /single surface, so nothing overlaps to shimmer/, 'one skin of rock: no stacked faces at one depth');
+  assert.ok(world.includes('Math.max(h < 3 ? 0 :'), 'below head height the face never comes inside BOUNDS');
   assert.doesNotMatch(world, /darker band/);
   assert.doesNotMatch(world, /bandH/);
   assert.doesNotMatch(world, /ledgeIn/);
