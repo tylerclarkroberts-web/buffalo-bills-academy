@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROSTER, ABILITY_LEVELS } from '../server/engine/creatures.js';
 import { MOVE_IDS, STANCES, movesFor, battleFor, combatStats } from '../server/engine/bug-combat.js';
-import { simulateBout, startBout, stepBout, odds, MAX_ROUNDS } from '../server/engine/bout.js';
+import { simulateBout, startBout, stepBout, odds, line, MAX_ROUNDS } from '../server/engine/bout.js';
 
 const fighter = (species, specials = [], stance = 'balanced', level = 10) => ({ species, name: species, level, mood: 80, plain: true, battle: { stance, specials } });
 const firstMove = (bout, by) => bout.rounds.find(event => event.by === by && event.type === 'move');
@@ -175,4 +175,36 @@ test('rare seeded criticals leave 1 HP, keep normal knockouts and never heal or 
     const bout = simulateBout(fighter('ceroplophana', ['signature', 'capstone']), fighter('platymeris', ['technique', 'signature']), seed);
     assert.ok(bout.rounds.every(event => !event.critical), 'ordinary piercing, healing and venom cannot critically reduce HP to 1');
   }
+});
+
+test('Stage II (Lv 15+) and Stage III (Lv 23+) evolutions grant move mastery without changing Stage I or STEEZE', () => {
+  const s1 = movesFor('ceroplophana', 15, 0, 0);
+  const s2Early = movesFor('ceroplophana', 14, 0, 1);
+  const s2 = movesFor('ceroplophana', 15, 0, 1);
+  assert.deepEqual(s2Early, movesFor('ceroplophana', 14, 0, 0), 'Stage II mastery waits until Lv 15');
+  assert.equal(s2.find((m) => m.id === 'signature').power, s1.find((m) => m.id === 'signature').power + 3);
+  assert.equal(s2.find((m) => m.id === 'tactic').power, s1.find((m) => m.id === 'tactic').power + 3);
+  assert.equal(s2.find((m) => m.id === 'capstone').cooldown, s1.find((m) => m.id === 'capstone').cooldown - 1);
+  assert.deepEqual(movesFor('steeze', 25, 0, 2), movesFor('steeze', 25, 0, 0), 'STEEZE only flourishes');
+
+  // Stage III boosts capstone power/heal by +5 and strengthens non-pierce guard/weaken/venom secondary effects
+  const g1 = movesFor('pyrops', 23, 0, 1).find((m) => m.id === 'capstone');
+  const g3 = movesFor('pyrops', 23, 0, 2).find((m) => m.id === 'capstone');
+  assert.equal(g3.power, g1.power + 5);
+  assert.equal(g3.guard, 0.6);
+
+  const w1 = movesFor('phloeodes', 23, 0, 1).find((m) => m.id === 'capstone');
+  const w3 = movesFor('phloeodes', 23, 0, 2).find((m) => m.id === 'capstone');
+  assert.equal(w3.power, w1.power + 5);
+  assert.equal(w3.weaken, 0.55);
+
+  const v1 = movesFor('acanthaspis', 23, 0, 1).find((m) => m.id === 'capstone');
+  const v3 = movesFor('acanthaspis', 23, 0, 2).find((m) => m.id === 'capstone');
+  assert.equal(v3.power, v1.power + 5);
+  assert.equal(v3.venom, v1.venom + 2);
+
+  // line() reflects evo differences at the same level
+  const baseA = { species: 'ceroplophana', name: 'Base', level: 23, evo: 0 };
+  const evoA = { species: 'ceroplophana', name: 'Rebuilt', level: 23, evo: 2 };
+  assert.ok(line(evoA, baseA) > 0.5);
 });

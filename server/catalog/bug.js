@@ -9,32 +9,32 @@ const add = (o) => items.push({ kind: 'bug', ...o });
 // `retired` items are off the shelf for good: only someone still holding one sees it, and it still works (server/shop.js).
 
 // food: consumable. Using one is a feed, the same as the free one (+Fed, a fresh starvation clock, 9 XP), and packs
-// a lunch: in its next fight the bug eats it the first time it drops below half health, for `heal` HP (at most
-// LUNCH_CAP, server/engine/bout.js). It carries one lunch and keeps the bigger.
+// a lunch: in its next fight the bug eats it the first time it drops below half health, for `heal`% of its max HP (at
+// most LUNCH_CAP, server/engine/bout.js). It carries one lunch and keeps the bigger.
 const FOOD = [
-  ['leaf', 'Fresh Leaf Litter', 25, '🍂', 20, 2, 'Damp, crunchy, delicious if you are a bug.'],
-  ['fruit', 'Overripe Fruit', 60, '🍌', 35, 3, 'Bruised to perfection.'],
-  ['nectar', 'Flower Nectar', 90, '🌸', 40, 4, 'Straight from the petal.'],
-  ['sap', 'Tree Sap Drip', 120, '🍯', 45, 5, 'Sticky, sweet, sold by the drop.'],
-  ['crickets', 'Cricket Snacks', 150, '🦗', 50, 6, 'For the meat-eaters in the barn.'],
-  ['mealworms', 'Mealworm Bucket', 300, '🪱', 60, 7, 'Wriggly. Nutritious. Don\'t ask.'],
-  ['dung', 'Premium Dung Ball', 450, '🟤', 70, 8, 'Hand-rolled. For connoisseurs only.'],
-  ['moss', 'Artisan Moss', 600, '🌿', 75, 9, 'Grown in a terrarium by a man named Gil.'],
-  ['banquet', 'Bug Banquet', 900, '🍱', 100, 10, 'A full spread. Your bug will be insufferable about it.'],
+  ['leaf', 'Fresh Leaf Litter', 20, '🍂', 20, 3, 'Damp, crunchy, delicious if you are a bug.'],
+  ['fruit', 'Overripe Fruit', 35, '🍌', 35, 4, 'Bruised to perfection.'],
+  ['nectar', 'Flower Nectar', 55, '🌸', 40, 5, 'Straight from the petal.'],
+  ['sap', 'Tree Sap Drip', 80, '🍯', 45, 6, 'Sticky, sweet, sold by the drop.'],
+  ['crickets', 'Cricket Snacks', 110, '🦗', 50, 8, 'For the meat-eaters in the barn.'],
+  ['mealworms', 'Mealworm Bucket', 150, '🪱', 60, 9, 'Wriggly. Nutritious. Don\'t ask.'],
+  ['dung', 'Premium Dung Ball', 200, '🟤', 70, 11, 'Hand-rolled. For connoisseurs only.'],
+  ['moss', 'Artisan Moss', 270, '🌿', 75, 13, 'Grown in a terrarium by a man named Gil.'],
+  ['banquet', 'Bug Banquet', 350, '🍱', 100, 15, 'A full spread. Your bug will be insufferable about it.'],
 ];
 for (const [id, name, price, emoji, food, heal, joke] of FOOD) add({ id: `food-${id}`, name, price, emoji,
-  desc: `${joke} Feeds your bug now (+${food} Fed, 9 XP) and packs it a lunch: the first time it drops below half health in its next fight, it eats and gets ${heal} HP back. It carries one lunch and keeps the bigger.`,
+  desc: `${joke} Feeds your bug now (+${food} Fed, 9 XP) and packs it a lunch: the first time it drops below half health in its next fight, it eats and gets ${heal}% of its health back. It carries one lunch and keeps the bigger.`,
   cat: 'food', slot: null, use: 'food', food, heal });
-add({ id: 'food-ambrosia', name: 'Golden Ambrosia', price: 3000, emoji: '✨', cat: 'food', slot: null, use: 'food', food: 100, heal: 10, days: 7, retired: true,
-  desc: 'The shopkeeper stopped stocking it; nobody could say what it was. Yours still works: a full meal (+100 Fed, 9 XP), a packed lunch worth 10 HP, and 7 days of the Automatic Feeder.' });
+add({ id: 'food-ambrosia', name: 'Golden Ambrosia', price: 3000, emoji: '✨', cat: 'food', slot: null, use: 'food', food: 100, heal: 15, days: 7, retired: true,
+  desc: 'The shopkeeper stopped stocking it; nobody could say what it was. Yours still works: a full meal (+100 Fed, 9 XP), a packed lunch worth 15% of its health, and 7 days of the Automatic Feeder.' });
 
 // heal items: consumable. A fight's damage stays on a bug (server/barn.js keepHealth) until the Bug Center or one of these
 // puts it back: `hp` percent of its health, up to full. Use one from the store, the barn or mid-shift down the mine. None
 // of them wakes a fainted bug; that is still the Bug Center. Priced against a shift's ~$100 and the nurse's $50 rush job.
 export const HEAL_ITEMS = [
-  ['jerky', 'Grub Jerky', 15, '🥩', 25, 'food', 'Smoked behind the Peppermill. A snack, not a meal.'],
-  ['juice', 'Beetle Juice', 40, '🧃', 60, 'bugcare', 'Do not say it three times. The shopkeeper gets nervous.'],
-  ['tonic', "Nurse Hikari's Tonic", 80, '🧪', 100, 'bugcare', 'She makes it herself. She would rather you did not ask how.'],
+  ['jerky', 'Grub Jerky', 10, '🥩', 25, 'food', 'Smoked behind the Peppermill. A snack, not a meal.'],
+  ['juice', 'Beetle Juice', 25, '🧃', 60, 'bugcare', 'Do not say it three times. The shopkeeper gets nervous.'],
+  ['tonic', "Nurse Hikari's Tonic", 40, '🧪', 100, 'bugcare', 'She makes it herself. She would rather you did not ask how.'],
 ];
 for (const [id, name, price, emoji, hp, cat, joke] of HEAL_ITEMS) add({ id: `heal-${id}`, name, price, emoji, cat, slot: null, use: 'heal', hp,
   desc: `${joke} Heals ${hp >= 100 ? 'your bug to full health' : `${hp}% of your bug's health`}. Use it from the barn or mid-shift down the mine. It will not wake a fainted bug.` });

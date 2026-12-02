@@ -25,9 +25,9 @@ export const QUIRKS = ['lazy', 'berserk', 'haywire'];
 export const MAN_QUIRKS = ['polite', 'salaried', 'squeamish'];
 export const QUIRK = { lazy: { skip: 0.08 }, berserk: { power: 0.3, open: 0.18 }, haywire: { low: 0.4, span: 1.5, self: 0.06, hp: 0.06 },
   polite: { chance: 0.5 }, salaried: { after: 6, power: 0.9 }, squeamish: { below: 0.5, pull: 0.5 } };
-// HP: the most a packed lunch (store food) gives back, once a fight. Measured over every species pair, 10 HP moves an
-// even fight to about 65% (60% at level 10), level with the best armour; 15 HP made it 72%, more than any gear.
-export const LUNCH_CAP = 10;
+// Percent of max HP: the most a packed lunch (store food) gives back, once a fight. Scales smoothly with level.
+export const LUNCH_CAP = 15;
+const scaleHp = (base, mult) => Math.max(1, Math.round(base * mult));
 // A circuit leader's house rule, carried on their bug (`c.rule`). Dodgeball: every third own turn its attack cannot
 // miss and lands harder, and the leader's tell (Fights.view) warns the owner a turn ahead so they can line up a guard.
 // Cough: before any action, either bug may lose its turn to a coughing fit. Flood: from overall turn `from` the water
@@ -78,9 +78,10 @@ export function startBout(a, b, seed) {
   const R = mulberry32(hash(`${seed}`) ^ hash(a.species) ^ (hash(b.species) << 1));
   const side = [a, b].map(c => {
     const lvl = Math.max(1, Math.min(LEVEL_CAP, Number.isFinite(c.level) ? Math.floor(c.level) : 3));
-    const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle), stats = combatStats(lvl), stance = STANCES[battle.stance];
+    const evo = c.evo || c.style?.evo || 0;
+    const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo), stats = combatStats(lvl), stance = STANCES[battle.stance];
     // `plain` (tests, balance runs) fights without the species trait
-    return { c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), st: BY_ID[c.species].stats, battle, stats, stance, moves: movesFor(c.species, lvl, c.legacyAbilities),
+    return { c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), st: BY_ID[c.species].stats, battle, stats, stance, moves: movesFor(c.species, lvl, c.legacyAbilities, evo),
       boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * stats.damageMultiplier * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000) * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0))) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
       ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)), // defense gear: what is left of each hit it takes
       lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null, ate: false,
@@ -260,7 +261,7 @@ export function stepBout(S, choice) {
   const pop = (i) => {
     const q = side[i];
     if (q.t !== 'brachinus' || q.popped || hp[i] <= 0 || hp[i] >= maxHp[i] / 2) return;
-    q.popped = true; const dmg = hurt(1 - i, TRAIT.pop);
+    q.popped = true; const dmg = hurt(1 - i, scaleHp(TRAIT.pop, q.stats.damageMultiplier));
     rounds.push({ by: i, type: 'venom', pop: true, effect: 'pierce', moveId: 'trait', ability: 'Firing Chamber', tier: 2, hit: true, dmg, hp: [...hp], turn,
       line: `${q.c.name} is below half and fires its chamber: ${dmg} damage.${spots()}` });
   };
@@ -271,7 +272,7 @@ export function stepBout(S, choice) {
     if (q.burst !== 'due') return;
     q.burst = true;
     if (hp[1 - i] <= 0) return; // nothing left to burst at
-    const dmg = hurt(1 - i, TRAIT.goo), won = hp[1 - i] <= 0;
+    const dmg = hurt(1 - i, scaleHp(TRAIT.goo, q.stats.damageMultiplier)), won = hp[1 - i] <= 0;
     if (!won) hp[i] = 0;
     rounds.push({ by: i, type: 'venom', pop: true, effect: 'pierce', moveId: 'trait', ability: 'Yellow Goo', tier: 2, hit: true, dmg, hp: [...hp], turn,
       line: `${q.c.name} bursts instead of going down: ${dmg} damage. ${won ? `That finishes ${side[1 - i].c.name}.` : 'It was not enough.'}${spots()}` });
@@ -281,7 +282,7 @@ export function stepBout(S, choice) {
   const snack = (i) => {
     const q = side[i];
     if (!q.lunch || q.ate || hp[i] <= 0 || hp[i] >= maxHp[i] / 2) return;
-    q.ate = true; const healed = Math.min(maxHp[i] - hp[i], q.lunch.heal); hp[i] += healed;
+    q.ate = true; const healed = Math.min(maxHp[i] - hp[i], Math.max(1, Math.round((maxHp[i] * q.lunch.heal) / 100))); hp[i] += healed;
     rounds.push({ by: i, type: 'snack', effect: 'heal', moveId: 'lunch', ability: q.lunch.name, tier: 0, hit: true, dmg: 0, healed, hp: [...hp], turn,
       line: `${q.c.name} is below half and stops to eat its ${q.lunch.name}: ${healed} HP back.` });
   };
@@ -289,7 +290,7 @@ export function stepBout(S, choice) {
   const moult = (i) => {
     const q = side[i];
     if (q.t !== 'pyrrhocoris' || q.moulted || hp[i] <= 0 || hp[i] >= maxHp[i] / 3) return;
-    q.moulted = true; const healed = Math.min(maxHp[i] - hp[i], TRAIT.moult); hp[i] += healed;
+    q.moulted = true; const healed = Math.min(maxHp[i] - hp[i], scaleHp(TRAIT.moult, q.stats.damageMultiplier)); hp[i] += healed;
     rounds.push({ by: i, type: 'snack', effect: 'heal', moveId: 'trait', ability: 'Extra Moult', tier: 0, hit: true, dmg: 0, healed, hp: [...hp], turn,
       line: `${q.c.name} is below a third and moults: ${healed} HP back.` });
   };
@@ -329,7 +330,7 @@ export function stepBout(S, choice) {
     if (hp[0] <= 0 || hp[1] <= 0) return done();
   }
   if (ruled(S, 'flood') && S.turn >= RULES.flood.from && s.ty !== 'water' && !has(s, 'floaties')) { // the water is up: anything that cannot swim is struggling
-    const dmg = hurt(by, RULES.flood.hp);
+    const dmg = hurt(by, scaleHp(RULES.flood.hp, target.stats.damageMultiplier));
     rounds.push({ by: foe, type: 'venom', effect: 'weaken', moveId: 'rule', ability: 'Rising Water', tier: 0, hit: true, dmg, hp: [...hp], turn,
       line: `The water is up to ${s.c.name}'s knees: ${dmg} damage.${spots()}` });
     pop(by); bursts(); rest();
@@ -340,9 +341,9 @@ export function stepBout(S, choice) {
       line: `${s.c.name} *coughs* and loses the turn.` });
     return done();
   }
-  if (s.c.rule === 'sing') hp[by] = Math.min(maxHp[by], hp[by] + RULES.sing.heal); // the chorus picks it back up
-  if (has(s, 'popcorn')) hp[by] = Math.min(maxHp[by], hp[by] + PRIZE.popcorn); // it never runs out
-  if (s.t === 'onymacris') { s.regen += TRAIT.regen; const n = Math.floor(s.regen); s.regen -= n; hp[by] = Math.min(maxHp[by], hp[by] + n); }
+  if (s.c.rule === 'sing') hp[by] = Math.min(maxHp[by], hp[by] + scaleHp(RULES.sing.heal, s.stats.damageMultiplier)); // the chorus picks it back up
+  if (has(s, 'popcorn')) hp[by] = Math.min(maxHp[by], hp[by] + scaleHp(PRIZE.popcorn, s.stats.damageMultiplier)); // it never runs out
+  if (s.t === 'onymacris') { s.regen += TRAIT.regen * s.stats.damageMultiplier; const n = Math.floor(s.regen); s.regen -= n; hp[by] = Math.min(maxHp[by], hp[by] + n); }
   if (s.skip) {
     const why = s.skip === 'din' ? 'cannot hear a thing' : 'is still climbing back onto the leaf'; s.skip = false;
     rounds.push({ by, type: 'move', skipped: true, effect: 'strike', moveId: 'basic', ability: s.moves[0].name, tier: 0, hit: false, critical: false, dmg: 0, healed: 0, hp: [...hp], turn, ownTurn: s.turn,
@@ -410,7 +411,7 @@ export function stepBout(S, choice) {
       if (masked) detail += `; ${target.c.name}'s corpse mask takes some of it`;
       if (stood) detail += `; ${target.c.name} ${stood} at 1 HP`;
       if (leaps) { target.jumped = true; detail += `; ${target.c.name} flings itself clear of most of it`; }
-      if (target.t === 'peruphasma' && target.sprays < 2 && hp[foe] > 0) { target.sprays++; detail += `; ${target.c.name} sprays it in the eyes for ${hurt(by, TRAIT.spray)}`; }
+      if (target.t === 'peruphasma' && target.sprays < 2 && hp[foe] > 0) { target.sprays++; detail += `; ${target.c.name} sprays it in the eyes for ${hurt(by, scaleHp(TRAIT.spray, target.stats.damageMultiplier))}`; }
       if (move.effect === 'venom') {
         target.venom = { damage: venomOf(s, target, move), left: move.duration, name: move.name, moveId: move.id, tier: move.tier };
         detail += ' and poisons for two turns';
@@ -419,8 +420,8 @@ export function stepBout(S, choice) {
       if (taints(s, target, move) && hp[foe] > 0) { target.venom = { damage: venomOf(s, target, TAINT), left: TAINT.duration, name: move.name, moveId: move.id, tier: move.tier }; poisons = true; detail += ' and poisons for two turns'; }
       if (s.t === 'trachelophorus' && hp[foe] > 0 && R() < TRAIT.stun) { target.skip = true; detail += `; ${target.c.name} is knocked off the leaf`; }
       if (s.t === 'brevisana' && hp[foe] > 0 && R() < TRAIT.din) { target.skip = 'din'; detail += `; ${target.c.name} is deafened`; }
-      if (s.t === 'pseudocreobotra') hp[by] = Math.min(maxHp[by], hp[by] + TRAIT.lure);
-      if (target.c.rule === 'conscience' && (move.effect === 'venom' || move.effect === 'pierce') && hp[foe] > 0) { hp[foe] = Math.min(maxHp[foe], hp[foe] + RULES.conscience.heal); detail += `; ${target.c.name} tuts, and feels better about itself`; }
+      if (s.t === 'pseudocreobotra') hp[by] = Math.min(maxHp[by], hp[by] + scaleHp(TRAIT.lure, s.stats.damageMultiplier));
+      if (target.c.rule === 'conscience' && (move.effect === 'venom' || move.effect === 'pierce') && hp[foe] > 0) { hp[foe] = Math.min(maxHp[foe], hp[foe] + scaleHp(RULES.conscience.heal, target.stats.damageMultiplier)); detail += `; ${target.c.name} tuts, and feels better about itself`; }
     } else { s.streak = 0; if (target.t === 'sagra') target.kick = true; }
     if (flash !== foe) s.spots = 0; // the spots clear with this attack, hit or miss, unless this is the blow that set the flash off
     if (move.id !== 'basic') s.sung = true; // a mole cricket's tuned burrow carries its first special only
@@ -448,7 +449,7 @@ export function simulateBout(a, b, seed) {
 
 export const LINE = { fights: 200, min: 10, max: 90, step: 5 }; // percent
 const lines = new Map();
-const lineKey = (c) => JSON.stringify([c.botched || 0, c.species, c.level, c.legacyAbilities || 0, c.battle || null, c.mood ?? 60, c.gear || 0, c.defense || 0, c.lunch?.heal || 0, c.health ?? 100, !!c.plain, c.rule || null, c.trained || 0, (c.prizes || []).join(), c.gym || 0, c.bulk || 0, c.slow || 0]);
+const lineKey = (c) => JSON.stringify([c.botched || 0, c.evo || c.style?.evo || 0, c.species, c.level, c.legacyAbilities || 0, c.battle || null, c.mood ?? 60, c.gear || 0, c.defense || 0, c.lunch?.heal || 0, c.health ?? 100, !!c.plain, c.rule || null, c.trained || 0, (c.prizes || []).join(), c.gym || 0, c.bulk || 0, c.slow || 0]);
 /**
  * The line: how often `a` beats `b` with both bugs left to themselves, as they stand (level, health, mood, attack and
  * defense gear, packed lunch, stance). Each seed is fought both ways round, so a mirror match is exactly even and line(a, b) + line(b, a) is

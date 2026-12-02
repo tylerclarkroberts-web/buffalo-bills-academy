@@ -140,7 +140,7 @@ export default function Store() {
             <nav className="store-subcategories" aria-label={`${department.label} categories`}>
               {categories.length > 1 ? categories.map((t) => <button key={t.id} aria-pressed={category.id === t.id} className={category.id === t.id ? 'on' : ''} onClick={() => changeCategory(t.id)} data-test={`stab-${t.id}`}>{t.label}</button>) : <h2 className="store-category-title">{category?.label || department.label}</h2>}
             </nav>
-            {bugs.length > 0 && (['bugstyle', 'gear', 'gymgear', 'food'].includes(category?.id) || ['food', 'heal', 'feeder'].includes(cur?.use)) && <div className="store-bugpick" role="group" aria-label="Which bug" data-test="store-bugpick">For
+            {bugs.length > 0 && (['bugstyle', 'gear', 'gymgear', 'food', 'bugcare'].includes(category?.id) || ['food', 'heal', 'feeder'].includes(cur?.use)) && cur?.use !== 'jar' && <div className="store-bugpick" role="group" aria-label="Which bug" data-test="store-bugpick">For
               {bugs.map((b) => <button key={b.id} aria-pressed={pen.id === b.id} className={pen.id === b.id ? 'on' : ''} onClick={() => { setBugId(b.id); setMsg(''); setErr(''); }} data-test="store-bug"><BugThumb species={b.species} style={b.style} size={30} level={b.level} />{b.name}</button>)}
             </div>}
             {category?.id === 'tobacco' && <p className="store-notice" role="note" data-test="store-tobacco-notice"><b>18+</b> {v.tobaccoNotice} Cartoon only; play money only.</p>}

@@ -62,8 +62,9 @@ export function VarietyNote({ variety, short = false, bare = false }) {
 
 export default function BugCard({ species, bug = null, evo = 0 }) {
   const b = BY_ID[species]; if (!b) return null;
+  const stage = bug ? (bug.evo ?? bug.style?.evo ?? 0) : evo;
   const type = typeOf(species), rarity = RARITY[rarityOf(species)], level = bug?.level ?? 10, { beats, weak } = matchups(type);
-  const moves = movesFor(species, 10), trait = traitFor(species), perk = perkFor(type), no = ROSTER.indexOf(b) + 1;
+  const moves = movesFor(species, Math.max(10, bug?.level ?? FROM[stage] ?? 10), bug?.legacyAbilities || 0, stage), trait = traitFor(species), perk = perkFor(type), no = ROSTER.indexOf(b) + 1;
   const record = bug?.record ? `${bug.record.w}–${bug.record.l}` : null;
   const stageTwo = bug ? bug.style?.evo === 1 : evo === 1; // only a Stage II bug has a base, quirks and a mining tool
   const bare = stageTwo && !(bug?.style?.botched) && species !== 'steeze'; // and only a botched one still shows the base and tool

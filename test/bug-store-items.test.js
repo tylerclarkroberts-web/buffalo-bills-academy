@@ -58,7 +58,7 @@ test('each food grants its stated Fed amount and packs its stated lunch; food co
     setNeeds(0); own(food.id, 2); if (food.id !== 'food-fruit') own('food-fruit');
     pen.fedAt = clock.now - DAY;
     const xp = pen.xp;
-    assert.ok(food.desc.includes(`+${food.food} Fed`) && food.desc.includes(`${food.heal} HP`));
+    assert.ok(food.desc.includes(`+${food.food} Fed`) && food.desc.includes(`${food.heal}% of its health`));
     shop.use(player, food.id);
     assert.equal(barn.needs(pen, clock.now).hunger, food.food);
     assert.equal(pen.fedAt, clock.now); assert.equal(pen.xp - xp, 9);
@@ -283,10 +283,10 @@ test('food can be used on a named stall bug and returns a fed summary; omit the 
   setNeeds(10);
   for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 10, at: clock.now };
   own('food-crickets', 2);
-  const r = shop.use(player, 'food-crickets', { bug: stalled.bornAt || stalled.eggAt });
+  const r = shop.use(player, 'food-crickets', { bug: idOf(stalled) });
   const [partner, stall] = barn.view(player.id).stable.bugs;
   assert.ok(!partner.lunch);
-  assert.deepEqual(stall.lunch, { name: 'Cricket Snacks', heal: 6 });
+  assert.deepEqual(stall.lunch, { name: 'Cricket Snacks', heal: 8 });
   assert.equal(stall.needs.hunger, 60);
   assert.equal(r.fed.name, stall.name);
   assert.equal(r.fed.item, 'Cricket Snacks');
@@ -298,8 +298,8 @@ test('food can be used on a named stall bug and returns a fed summary; omit the 
   own('food-leaf');
   const def = shop.use(player, 'food-leaf');
   assert.equal(def.fed.id, partner.id);
-  assert.deepEqual(barn.view(player.id).stable.bugs[0].lunch, { name: 'Fresh Leaf Litter', heal: 2 });
-  assert.deepEqual(barn.view(player.id).stable.bugs[1].lunch, { name: 'Cricket Snacks', heal: 6 }, 'the stalled lunch is untouched');
+  assert.deepEqual(barn.view(player.id).stable.bugs[0].lunch, { name: 'Fresh Leaf Litter', heal: 3 });
+  assert.deepEqual(barn.view(player.id).stable.bugs[1].lunch, { name: 'Cricket Snacks', heal: 8 }, 'the stalled lunch is untouched');
 });
 
 test('feeding a smaller meal keeps the bigger lunch and says so', () => {
@@ -309,6 +309,27 @@ test('feeding a smaller meal keeps the bigger lunch and says so', () => {
   clock.now += 15 * 60e3;
   const r = shop.use(player, 'food-leaf');
   assert.equal(r.fed.lunchKept, true);
-  assert.deepEqual(r.fed.lunch, { name: 'Bug Banquet', heal: 10 });
-  assert.deepEqual(barn.view(player.id).pen.lunch, { name: 'Bug Banquet', heal: 10 });
+  assert.deepEqual(r.fed.lunch, { name: 'Bug Banquet', heal: LUNCH_CAP });
+  assert.deepEqual(barn.view(player.id).pen.lunch, { name: 'Bug Banquet', heal: LUNCH_CAP });
+});
+
+test('food and feeders can target any stalled bug without disturbing the partner or its slow clock', () => {
+  const { clock, barn, shop, player, pen, own } = setup();
+  barn.adopt(player.id, { wildId: 'wild-stall', battleId: 'catch-stall', species: pen.species, level: 1 });
+  const stalled = barn.doc.bench[player.id][0];
+  const stalledId = idOf(stalled);
+  // advance time so the stalled bug's slow clock diverges from wall clock
+  clock.now += 5 * DAY;
+  barn.refresh(player.id, stalledId);
+  for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 10, at: barn.own(stalled, clock.now) };
+  own('food-banquet'); own('feeder', 2);
+  shop.use(player, 'food-banquet', { bug: stalledId });
+  assert.equal(barn.needs(stalled, clock.now).hunger, 100);
+  assert.deepEqual(stalled.lunch, { name: 'Bug Banquet', heal: LUNCH_CAP });
+  assert.equal(pen.lunch, undefined, 'partner stays untouched');
+  shop.use(player, 'feeder', { bug: stalledId });
+  assert.ok(stalled.feederUntil > clock.now && !pen.feederUntil);
+  clock.now += 3 * DAY;
+  assert.deepEqual(barn.needs(stalled, clock.now), { hunger: 100, mood: 100, clean: 100 }, 'stalled bug holds full needs on its feeder');
+  assert.throws(() => shop.use(player, 'feeder', { bug: 999999 }), (e) => e.status === 404);
 });

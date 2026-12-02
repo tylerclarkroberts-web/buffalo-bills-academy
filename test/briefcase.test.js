@@ -205,7 +205,7 @@ test('bug food lists a Feed to a bug use, and hatched stall bugs are named for p
   assert.equal(food.use, 'food');
   assert.equal(food.used, 'Feed to a bug');
   assert.equal(food.food, 50);
-  assert.equal(food.heal, 6);
+  assert.equal(food.heal, 8);
   const jerky = v.items.find((x) => x.id === 'heal-jerky');
   assert.equal(jerky.use, 'heal');
   assert.equal(jerky.used, 'Heal a bug');

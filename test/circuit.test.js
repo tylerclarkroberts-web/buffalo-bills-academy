@@ -13,6 +13,7 @@ import { typeOf, edge } from '../server/engine/bug-types.js';
 import { RULES } from '../server/engine/bout.js';
 import { simulateBout } from '../server/engine/bout.js';
 import { xpFor, levelFor } from '../server/engine/creatures.js';
+import { combatStats } from '../server/engine/bug-combat.js';
 import { startBout, stepBout, tellDue, odds } from '../server/engine/bout.js';
 
 function setup(t) {
@@ -184,7 +185,7 @@ test('a toll can be paid or fought; paying costs the toll and wins nothing, and 
 
 test('Gil\'s flood: from turn nine a bug that cannot swim loses health every turn of its own, and a Water bug does not', () => {
   const gil = { species: 'dytiscus', name: 'Queen Size', level: 6, rule: 'flood', tell: 'give' };
-  const lost = (species) => { let n = 0; for (let k = 0; k < 10; k++) { const S = startBout({ species, name: 'Mine', level: 6 }, gil, `flood:${k}`); while (!S.over) for (const e of stepBout(S)) if (e.ability === 'Rising Water') { n++; assert.ok(e.turn >= RULES.flood.from && e.dmg <= RULES.flood.hp); } } return n; };
+  const lost = (species) => { let n = 0; for (let k = 0; k < 10; k++) { const S = startBout({ species, name: 'Mine', level: 6 }, gil, `flood:${k}`); while (!S.over) for (const e of stepBout(S)) if (e.ability === 'Rising Water') { n++; assert.ok(e.turn >= RULES.flood.from && e.dmg <= Math.round(RULES.flood.hp * combatStats(6).damageMultiplier)); } } return n; };
   assert.ok(lost('lamprima') > 20);
   assert.equal(lost('gyrinus'), 0, 'a Water bug is at home');
   const S = startBout({ species: 'lamprima', name: 'Mine', level: 6 }, gil, 'tell'); let told = 0;
@@ -498,4 +499,33 @@ test('the judges: a repeated move lands softer, condition counts, a bare bug tak
   // pull: harder, and likelier to miss
   const o = (rule) => odds(startBout(mine(), judge(rule), 'p'), 1).basic;
   assert.ok(mid({ basic: o('pull') }) > mid({ basic: o() }) * 1.3); assert.ok(o('pull').hit < o().hit - 0.15);
+});
+
+test('beaten leaders and bosses offer free exhibition rematches with $0 purse and 0 XP, preserving ribbons and cards', (t) => {
+  const { barn, circuit, pid, hatch, store } = setup(t);
+  const a = hatch(10), me = circuit.me(pid);
+  for (const id of ['foff', 'salad', 'landon', 'notacop', 'pugh', 'charlene']) me.done[id] = 1;
+  me.ribbons[1] = 1;
+  me.cards = { charlene: 1 };
+  const bankBefore = store.players[pid].bankroll, xpBefore = a.xp;
+  // Without exhibition: true, normal guard remains intact
+  assert.throws(() => circuit.fight(pid, 'Tester', { stop: 'charlene' }), /hold that card already/);
+  assert.throws(() => circuit.fight(pid, 'Tester', { stop: 'pugh' }), /ribbon is already yours/);
+  // Single-bug boss exhibition win: $0 purse, 0 XP, spoils say exhibition
+  const bossLive = circuit.fight(pid, 'Tester', { stop: 'charlene', exhibition: true }).live;
+  const bossFight = barn.fights.get(bossLive);
+  bossFight.S.hp = [50, 0]; barn.fights.finish(bossFight, 0);
+  assert.equal(store.players[pid].bankroll, bankBefore);
+  assert.equal(a.xp, xpBefore);
+  assert.equal(bossFight.extra.xpEarned, undefined);
+  assert.deepEqual(bossFight.extra.spoils, ['Exhibition rematch · no purse']);
+  // Recover and run beaten leader gauntlet in exhibition mode (walk away or lose preserves ribbon)
+  barn.heal(pid, { bug: idOf(a), mode: 'heal' });
+  const view1 = circuit.fight(pid, 'Tester', { stop: 'pugh', exhibition: true });
+  assert.equal(view1.run.exhibition, true);
+  const pughR1 = barn.fights.get(view1.live);
+  pughR1.S.hp = [0, 50]; barn.fights.finish(pughR1, 1);
+  assert.ok(me.done.pugh && me.ribbons[1], 'losing exhibition keeps ribbon and completion');
+  assert.equal(store.players[pid].bankroll, bankBefore);
+  assert.equal(a.xp, xpBefore);
 });

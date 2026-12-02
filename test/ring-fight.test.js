@@ -170,7 +170,7 @@ test('a packed lunch goes into the ring with the bug, is eaten there, and is gon
   S.hp[0] = Math.floor(S.maxHp[0] * 0.45);
   clock.now += 10_000; f.barn.fights.sweep();
   const mine = (await host.api('GET', '/api/barn')).body.pen, meals = mine.lastBout.rounds.filter(r => r.moveId === 'lunch'); // by the move: a firebug's moult is a snack round too
-  assert.equal(meals.length, 1); assert.equal(meals[0].by, 0); assert.equal(meals[0].healed, 10);
+  assert.equal(meals.length, 1); assert.equal(meals[0].by, 0); assert.equal(meals[0].healed, Math.round(S.maxHp[0] * 0.1));
   assert.equal(mine.lunch, null, 'eaten');
   const theirs = (await guest.api('GET', '/api/barn')).body.pen;
   assert.equal(theirs.lastBout.rounds.find(r => r.moveId === 'lunch').by, 1, 'the other corner saw it too');

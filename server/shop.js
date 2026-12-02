@@ -167,18 +167,16 @@ export class Shop {
       this.save();
       return { ...this.view(p), healed };
     }
-    if (!this.hatched(p.id)) throw new GameError('You need a hatched bug for that.', 409);
+    const target = this.barn.refresh(p.id, bug);
+    if (!target || target.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
     const now = this.now(); const cd = USE_COOLDOWN_MS[x.use] || 0;
     if (cd && now - (iv.used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);
     // `days` (the feeder, and Golden Ambrosia) keeps Fed, Mood and Clean full that long; checked before anything is spent
-    if (x.days) {
-      const until = (this.barn.penOf(p.id, bug) || this.barn.view(p.id).pen)?.feederUntil || 0;
-      if (Math.max(now, until) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
-    }
+    if (x.days && Math.max(now, target.feederUntil || 0) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
     let fed = null;
     if (x.use !== 'feeder') {
-      const prior = x.use === 'food' ? (this.barn.penOf(p.id, bug) || this.barn.refresh(p.id)) : null;
-      const priorLunch = prior?.lunch || null, priorXp = prior?.xp || 0;
+      // snapshot lunch and XP on the already-refreshed target before boost mutates it
+      const priorLunch = x.use === 'food' ? (target.lunch || null) : null, priorXp = target.xp || 0;
       this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: x.use === 'clean' ? 'clean' : 'mood', gain: 40, xp: BOOST_XP }, bug);
       if (x.use === 'food') {
         const pen = this.barn.penOf(p.id, bug) || this.barn.refresh(p.id);

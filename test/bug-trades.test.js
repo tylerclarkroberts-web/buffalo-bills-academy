@@ -323,3 +323,24 @@ test('Trades.place uses barn.placeNewBug routing: partner, free stall, then GFR 
   assert.equal(writes, 1);
   assert.equal(store.players.a.bankroll, START);
 });
+
+test('trade cards expose botched quirks and permanent gym fit while keeping needs, mood and roid load private', (t) => {
+  const { barn, trades, clock } = setup(t);
+  const bPartner = barn.bugs('b')[0];
+  barn.commitPen('b', {
+    ...bPartner,
+    evo: 2,
+    botched: 'squeamish',
+    gym: { fit: 0.125, roid: 80, strain: 60, at: clock.now },
+    stats: { hunger: { v: 12, at: clock.now }, mood: { v: 18, at: clock.now }, clean: { v: 9, at: clock.now } },
+  });
+  const view = trades.view('a');
+  const offered = view.players.find((p) => p.id === 'b').bugs.find((bug) => bug.id === idOf(bPartner));
+  assert.equal(offered.evo, 2);
+  assert.equal(offered.botched, 'squeamish');
+  assert.equal(offered.fit, 13);
+  assert.equal(offered.needs, undefined);
+  assert.equal(offered.mood, undefined);
+  assert.equal(offered.roid, undefined);
+  assert.equal(offered.strain, undefined);
+});
