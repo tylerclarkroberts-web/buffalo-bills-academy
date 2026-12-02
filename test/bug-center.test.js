@@ -305,10 +305,11 @@ test('barn knockout: the survivor keeps its damage into its next bout while the 
   fight.S.R = () => 0.1;
   f.barn.fights.advance(fight);
   const win = f.barn.view('ann').pen, lose = f.barn.view('bob').pen;
+  const expectedHealth = Math.round((100 * 60) / win.maxHp);
   assert.deepEqual(win.lastBout.rounds.at(-1).hp, [60, 0], 'replay shows the actual finishing blow');
-  assert.deepEqual([win.lastBout.healthAfter, win.health, win.hp, win.fainted], [50, 50, 60, false], 'winning does not top it back up');
+  assert.deepEqual([win.lastBout.healthAfter, win.health, win.hp, win.fainted], [expectedHealth, expectedHealth, 60, false], 'winning does not top it back up');
   assert.deepEqual([lose.lastBout.healthAfter, lose.hp, lose.fainted, lose.faintedIn, lose.faintedBy], [0, 0, true, 'ring', 'ANN']);
-  assert.equal(f.barn.openBout('ann', { stake: 0 }).openBout.fighter.health, 50);
+  assert.equal(f.barn.openBout('ann', { stake: 0 }).openBout.fighter.health, expectedHealth);
   const patched = f.barn.heal('ann', { pay: true });
   assert.deepEqual([patched.healed, patched.cost, patched.pen.health], [true, 0, 100], 'the nurse patches a hurt standing bug up free');
   f.clock.now += RECOVER_MS;

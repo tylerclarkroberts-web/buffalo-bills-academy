@@ -1,14 +1,21 @@
 // Server-decided fights, one action at a time. The Barn and the mine both run this: each bug acts in turn, using the
 // move its owner lined up or, with nothing lined up, the one it picks for itself. Stored events replay without
 // running the fight or awarding XP again.
-import { BY_ID } from './creatures.js';
+import { BY_ID, LEVEL_CAP } from './creatures.js';
 import { battleFor, combatStats, movesFor, STANCES, TRAIT } from './bug-combat.js';
-import { typeEdge, typeOf, PERK } from './bug-types.js';
+import { typeEdge, typeOf, PERK, evadeStatOf, typeAimEdge, typeVenomEdge } from './bug-types.js';
 import { POWER_CAP } from './gym.js';
 
 export const BOUT_HP = 100;
 export const MAX_ROUNDS = 32; // actions; venom and a bombardier's pop can add events around an action
 export const GEAR_CAP = 0.06;
+export const LEVEL_DELTA = {
+  initPerLevel: 0.01, initCap: 0.08,
+  aimUp: 0.008, aimUpCap: 0.08,
+  aimDown: 0.015, aimDownFloor: -0.15,
+  dmgUp: 0.01, dmgUpCap: 10,
+  dmgDown: 0.018, dmgDownFloor: 0.65,
+};
 // A bug whose evolution went wrong (server/barn.js, evolve) carries one of these as `botched`, for good. Lazy: now and
 // then it does not take its turn. Berserk: it hits harder, is hit harder, and will not stop to heal. Haywire: its hits
 // land anywhere from a tap to a wallop, and now and then the arm goes for its owner instead.
@@ -70,9 +77,10 @@ const PRIORITY = { aggressive: ['pierce', 'venom', 'weaken', 'guard', 'heal'], d
 export function startBout(a, b, seed) {
   const R = mulberry32(hash(`${seed}`) ^ hash(a.species) ^ (hash(b.species) << 1));
   const side = [a, b].map(c => {
-    const battle = battleFor(c.species, c.level, c.legacyAbilities, c.battle), stats = combatStats(c.level), stance = STANCES[battle.stance];
+    const lvl = Math.max(1, Math.min(LEVEL_CAP, Number.isFinite(c.level) ? Math.floor(c.level) : 3));
+    const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle), stats = combatStats(lvl), stance = STANCES[battle.stance];
     // `plain` (tests, balance runs) fights without the species trait
-    return { c, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), st: BY_ID[c.species].stats, battle, stats, stance, moves: movesFor(c.species, c.level, c.legacyAbilities),
+    return { c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), st: BY_ID[c.species].stats, battle, stats, stance, moves: movesFor(c.species, lvl, c.legacyAbilities),
       boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * stats.damageMultiplier * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000) * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0))) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
       ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)), // defense gear: what is left of each hit it takes
       lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null, ate: false,
@@ -84,7 +92,8 @@ export function startBout(a, b, seed) {
   // Fighter snapshots can specify a starting health percentage; otherwise they enter at full HP.
   const maxHp = side.map(s => Math.round(s.stats.maxHp * (1 + trainedOf(s.c)) * (1 + bulkOf(s.c)) * (s.t === 'heteropteryx' ? 1 + TRAIT.heavy : 1)));
   const hp = side.map((s, i) => { const h = Number(s.c.health); return Number.isFinite(h) && h < 100 ? Math.max(1, Math.ceil((maxHp[i] * Math.max(0, h)) / 100)) : maxHp[i]; });
-  let by = R() < 0.5 + (side[0].st.spd - side[1].st.spd) * 0.03 - slowOf(a) + slowOf(b) ? 0 : 1;
+  const initLv = Math.max(-LEVEL_DELTA.initCap, Math.min(LEVEL_DELTA.initCap, (side[0].lvl - side[1].lvl) * LEVEL_DELTA.initPerLevel));
+  let by = R() < 0.5 + (side[0].st.spd - side[1].st.spd) * 0.03 + initLv - slowOf(a) + slowOf(b) ? 0 : 1;
   const quick = side.map(s => s.t === 'mantispa'); if (quick[0] !== quick[1]) by = quick[0] ? 0 : 1;
   return { R, side, hp, maxHp, startHp: [...hp], by, turn: 0, rounds: [], over: false, winner: null };
 }
@@ -114,11 +123,19 @@ export function cooldowns(S, i) {
 }
 
 // The three sums below only read the fight. stepBout rolls against them; odds() shows them to the owner first.
+/** Fire ants raft, so Water has no edge on them either way. */
+const raftNeutral = (s, target) => (s.t === 'solenopsis' && target.ty === 'water') || (target.t === 'solenopsis' && s.ty === 'water');
 /** The chance side `by`'s attack lands, as things stand, on its `attacks`-th attack. */
 function aim(S, by, move, attacks, turnNo = S.turn) {
   const foe = 1 - by, s = S.side[by], target = S.side[foe];
-  let spd = (target.st.spd - 3) * 0.03; if (s.t === 'polyphylla') spd = Math.min(0, spd) - TRAIT.fan;
-  let acc = move.accuracy - spd;
+  const pierce = move.effect === 'pierce', shell = target.t === 'pachyrhynchus';
+  let evade = (evadeStatOf(target.ty, target.st, pierce && !shell) - 3) * 0.032;
+  if (s.t === 'polyphylla') evade = Math.min(0, evade) - TRAIT.fan;
+  const precision = (s.st.spd - 3) * 0.014 + (s.st.atk - 3) * 0.004;
+  const dLv = s.lvl - target.lvl;
+  const lvAim = dLv >= 0 ? Math.min(LEVEL_DELTA.aimUpCap, dLv * LEVEL_DELTA.aimUp) : Math.max(LEVEL_DELTA.aimDownFloor, dLv * LEVEL_DELTA.aimDown);
+  const edgeAim = raftNeutral(s, target) ? 0 : typeAimEdge(s.ty, target.ty);
+  let acc = move.accuracy - evade + precision + lvAim + edgeAim;
   if (target.t === 'nemoptera' && !target.damaged) acc -= TRAIT.calm;
   if (s.blind) acc -= TRAIT.blind;
   if (ruled(S, 'flicker') && turnNo % RULES.flicker.every === 0 && s.ty !== 'dazzle' && !has(s, 'floaties')) acc -= RULES.flicker.aim; // the porch light is off
@@ -136,13 +153,17 @@ function aim(S, by, move, attacks, turnNo = S.turn) {
   if (s.t === 'dytiscus' && s.grip) acc += TRAIT.grip;
   if (s.t === 'myrmeleon' && target.attacks >= 3) acc += TRAIT.pit; // three attacks in, the opponent has slid into the pit
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
-  return (s.ty === 'ambush' && attacks === 1 && !has(target, 'nighteyes')) || (attacks === 1 && has(s, 'whistle')) || ball(s, s.turn) ? 1 : acc; // an Ambush bug's first strike cannot miss; nor can a dodgeball
+  return (s.ty === 'ambush' && attacks === 1 && !has(target, 'nighteyes')) || (attacks === 1 && has(s, 'whistle')) || ball(s, s.turn) ? 1 : Math.max(0.2, Math.min(0.98, acc)); // an Ambush bug's first strike cannot miss; nor can a dodgeball
 }
 /** What side `by`'s attack does at a given roll (0.8 up to 1.25), on its `attacks`-th attack and `turnNo`-th turn. */
 function blow(S, by, move, roll, attacks, turnNo) {
   const { side, hp, maxHp } = S, foe = 1 - by, s = side[by], target = side[foe];
   const pierce = move.effect === 'pierce', shell = target.t === 'pachyrhynchus';
-  const armour = pierce && !shell ? 1 : 1 - (target.st.def - 3) * 0.04;
+  const atkRating = (20 + (s.st.atk - 3) * 0.85) * s.stats.statScale;
+  const defStat = pierce && !shell ? Math.min(3, target.st.def) : target.st.def;
+  const defRating = (20 + (defStat - 3) * 0.85) * target.stats.statScale;
+  const dLv = s.lvl - target.lvl;
+  const lvMult = dLv >= 0 ? 1 + Math.min(LEVEL_DELTA.dmgUpCap, dLv) * LEVEL_DELTA.dmgUp : Math.max(LEVEL_DELTA.dmgDownFloor, 1 + dLv * LEVEL_DELTA.dmgDown);
   const guard = 1 - target.guard * (!pierce || shell ? 1 : s.t === 'pyrops' ? 0 : 0.5) * (s.ty === 'sonic' ? 1 - PERK.loud : 1); // a guard does not block sound
   const mine = hp[by] / maxHp[by], theirs = hp[foe] / maxHp[foe];
   let mult = 1;
@@ -169,7 +190,7 @@ function blow(S, by, move, roll, attacks, turnNo) {
   if (target.t === 'acanthaspis' && target.mask) mult *= 1 - TRAIT.mask;
   if (shell && pierce) mult *= 1 - TRAIT.shell;
   // its type beats the target's, or the other way round: hits only, like gear. A fire ant's raft floats: Water has no edge on it
-  if (!((s.t === 'solenopsis' && target.ty === 'water') || (target.t === 'solenopsis' && s.ty === 'water'))) mult *= typeEdge(s.t, target.t);
+  if (!raftNeutral(s, target)) mult *= typeEdge(s.t, target.t);
   if (s.ty === 'fire' && mine < 0.5) mult *= 1 + PERK.flare;
   if (s.t === 'gryllotalpa' && move.id !== 'basic' && !s.sung) mult *= 1 + TRAIT.horn;
   if (target.t === 'gromphadorhina' && attacks <= 3) mult *= 1 - TRAIT.hiss; // one hiss each
@@ -187,14 +208,17 @@ function blow(S, by, move, roll, attacks, turnNo) {
   if (s.ty === 'ambush' && attacks === 1) mult *= 1 + PERK.strike;
   if (target.ty === 'shell' && !pierce) mult *= 1 - PERK.armour;
   mult *= 1 - s.spots; // a Dazzle bug flashed at it: its next attack is off
-  const dmg = Math.max(1, Math.round(move.power * roll * s.boost * (1 + (s.st.atk - 3) * 0.04) * armour * target.stance.taken * target.ward * guard * s.weaken * mult));
+  const dmg = Math.max(1, Math.round(move.power * roll * s.boost * (atkRating / defRating) * lvMult * target.stance.taken * target.ward * guard * s.weaken * mult));
   return Math.min(hp[foe], dmg, target.t === 'phloeodes' ? Math.round(maxHp[foe] * TRAIT.iron) : Infinity); // an ironclad beetle: no single hit gets more than a share of its health
 }
 const scalesOf = (target) => (target.t === 'eupholus' ? 1 - TRAIT.scales : 1); // venom and weaken half flake off
 /** Any hit a Toxic bug lands poisons a target that is not poisoned already (its venom moves do their own, stronger). */
 const taints = (s, target, move) => s.ty === 'toxic' && move.effect !== 'venom' && move.effect !== 'heal' && !target.venom;
 const TAINT = { venom: PERK.toxin, duration: 2 };
-const venomOf = (s, target, move) => Math.max(1, Math.round(move.venom * s.stats.damageMultiplier * scalesOf(target) * (s.t === 'graphocephala' ? 1 + TRAIT.xylella : 1)));
+const venomOf = (s, target, move) => {
+  const venomEdge = raftNeutral(s, target) ? 1 : typeVenomEdge(s.ty, target.ty);
+  return Math.max(1, Math.round(move.venom * s.stats.damageMultiplier * scalesOf(target) * venomEdge * (s.t === 'graphocephala' ? 1 + TRAIT.xylella : 1)));
+};
 /**
  * For the move panel: how each of side `i`'s unlocked moves would go if used on its next action, as things stand
  * now. Nothing is rolled. `hit` is a chance, `dmg` the least and most a hit does, `venom` [damage a turn, turns],
