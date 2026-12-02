@@ -9,9 +9,9 @@ import { GameError } from './engine/game.js';
 import { shiftMaze } from './engine/mine-tiers.js';
 import { CHASE_SPEED, SLOW_AFTER_MS, CHASE_MAX_MS, LOSE_TILES, LOSE_MS, LEFT_MS, HIT_REACH, HIT_TILES, HIT_GAP_MS, POSE_FRESH_MS,
   LAUGH_MS, BEAT_MS, RIDDLE_MS, ANSWER_GRACE_MS, FLEE_LAUGH_MS, FLEE_MS, chaseRoute, chaseDistance, mazodeAt, tunnelGap } from './engine/mazode-chase.js';
-import { RIDDLES, TIERS, RIDDLE_BY_ID } from './engine/mazode-riddles.js';
+import { RIDDLES, TIERS, RIDDLE_BY_ID, matchAnswer } from './engine/mazode-riddles.js';
 
-const RECENT = 15; // riddles per tier a player won't see again for a while (each pool has 25+)
+const RECENT = 15; // riddles per tier a player won't see again for a while (each pool has 30+)
 
 export const CAUGHT_LINES = [
   'Heeheehee. A pickaxe. How sweet. Only the Foreman is strong enough to take me in a wrestle.',
@@ -151,18 +151,29 @@ export class MazodeChase {
   }
 
   /**
-   * An answer to riddle `n` (0..2): `pick` is the index of the option as shown. A repeat of an answer already counted
-   * (double tap, a retry after a dropped connection) just returns where things stand. Three right hands the bug back,
-   * once: the shift is marked freed in the same write that clears the steal, then the barn lets go of it.
+   * An answer to riddle `n` (0..2): `pick` is usually the index of the option as shown. A non-numeric string is also
+   * accepted and scored with matchAnswer (case, articles, simple plurals, listed synonyms). A repeat of an answer
+   * already counted (double tap, a retry after a dropped connection) just returns where things stand. Three right
+   * hands the bug back, once: the shift is marked freed in the same write that clears the steal, then the barn lets go of it.
    */
   answer(player, shiftId, n, pick) {
     const shift = this.current(player.id, shiftId);
     if (!shift) throw new GameError('It is not asking you anything.', 409);
     const c = shift.chase, now = this.now();
     if (c.phase !== 'caught' || Number(n) !== c.idx) return { mazode: this.view(shift, player.id), ...(c.phase === 'freed' ? { bug: this.mines.guideBug(player.id) } : {}) };
-    const p = Number(pick);
-    if (!Number.isInteger(p) || p < 0 || p > 3) throw new GameError('Pick one of the four.', 400);
-    const r = c.riddles[c.idx], ok = r.order[p] === 0, answers = [...(c.answers || []), { n: c.idx, ok, pick: p, at: now }];
+    const r = c.riddles[c.idx], riddle = RIDDLE_BY_ID[r.id];
+    const asIndex = typeof pick === 'number' ? pick : (typeof pick === 'string' && /^\s*\d+\s*$/.test(pick) ? Number(pick) : NaN);
+    let p, ok;
+    if (Number.isInteger(asIndex) && asIndex >= 0 && asIndex <= 3) {
+      p = asIndex;
+      ok = r.order[p] === 0 || matchAnswer(riddle.options[r.order[p]], riddle);
+    } else if (typeof pick === 'string' && pick.trim()) {
+      ok = matchAnswer(pick, riddle);
+      p = ok ? r.order.indexOf(0) : -1;
+    } else {
+      throw new GameError('Pick one of the four.', 400);
+    }
+    const answers = [...(c.answers || []), { n: c.idx, ok, pick: p, at: now }];
     let next;
     if (!ok) next = { ...shift, chase: { ...c, phase: 'flee', reason: 'wrong', answers, fleeAt: now + FLEE_LAUGH_MS } };
     else if (c.idx < TIERS.length - 1) { const askedAt = now + BEAT_MS; next = { ...shift, chase: { ...c, answers, idx: c.idx + 1, askedAt, deadline: askedAt + RIDDLE_MS } }; }
