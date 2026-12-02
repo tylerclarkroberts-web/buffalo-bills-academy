@@ -283,7 +283,7 @@ export function makeViewModels() {
   const B = (w, h, d, x, y, z, c, rx = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3); if (rx) g.rotateX(rx); return painted(g.translate(x, y, z), c); };
   const orb = (rx, ry, rz, x, y, z, c) => painted(new THREE.SphereGeometry(1, 20, 14).scale(rx, ry, rz).translate(x, y, z), c); // the alien guns are all curves
   const ring = (r, t, z, c) => painted(new THREE.TorusGeometry(r, t, 8, 20).translate(0, 0, z), c);
-  const hand = (x, y, z) => [B(0.11, 0.1, 0.16, x, y, z, glove), B(0.12, 0.04, 0.12, x, y + 0.03, z + 0.14, SERAPE[1]), B(0.12, 0.04, 0.12, x, y + 0.03, z + 0.18, SERAPE[3])];
+  const hand = (x, y, z) => [B(0.11, 0.1, 0.16, x, y, z, glove), B(0.12, 0.04, 0.08, x, y + 0.03, z + 0.12, SERAPE[1]), B(0.12, 0.04, 0.08, x, y + 0.03, z + 0.2, SERAPE[3])]; // the cuff's two stripes lie end to end: overlapped, they flicker
   const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0, -0.3], agujas: [0, 0, -0.3], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
     francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [0.03, 0.03, -0.6], martillo: [0, 0, -0.7], torreta: [0, 0.02, -0.8] };
   const G = {

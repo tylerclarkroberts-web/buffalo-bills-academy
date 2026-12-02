@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './elhalo.css';
 import { createGame } from './game.js';
-import { isCoarse, watchCoarse, needsRotatePrompt, loadSettings, saveSettings, DEFAULT_SETTINGS, canHaptic } from './controls.js';
+import { isCoarse, watchCoarse, needsRotatePrompt, loadSettings, saveSettings, DEFAULT_SETTINGS, canHaptic, GP_HINT } from './controls.js';
 import { PAD_ICONS, ICON_SIZE, iconPath } from './padIcons.js';
 import { getLook, saveLook } from './net.js';
 import { LOOK, LOOK_KEYS, DEFAULT_LOOK, cleanLook } from './logic.js';
@@ -43,7 +43,7 @@ function PadHelp({ onClose }) {
 }
 
 // the lobby: who's here and ready, your look with a live turntable preview, and the button that gets you in
-function Lobby({ m, info, touch, look, setLookAt, game, note }) {
+function Lobby({ m, info, touch, gpad, look, setLookAt, game, note }) {
   const joined = m === 'lobby';
   const running = info && !['lobby', 'idle', undefined].includes(info.phase);
   const roster = info?.roster || [];
@@ -89,7 +89,8 @@ function Lobby({ m, info, touch, look, setLookAt, game, note }) {
           {joined && info?.host && <button className="m-btn alt" onClick={() => act(() => game()?.begin())} data-test="elhalo-begin">▸ EMPEZAR</button>}
         </div>
         {joined && !info?.host && <p className="elh-keys">{info?.hostName ? `${info.hostName} ★ EMPIEZA` : ''} · TODOS LISTOS Y ARRANCA</p>}
-        {!touch && !joined && <p className="elh-keys">WASD · mouse · click fire · right-click zoom · E action · G grenade · T grenade type · F smack · R reload · Q swap · Tab scores</p>}
+        {gpad && <p className="elh-keys" data-test="elhalo-gamepad-hint">{joined ? `A ready${info?.host ? ' · Menu start' : ''}` : GP_HINT}</p>}
+        {!touch && !gpad && !joined && <p className="elh-keys">WASD · mouse · click fire · right-click zoom · E action · G grenade · T grenade type · F smack · R reload · Q swap · Tab scores</p>}
       </div>
     </div>
   );
@@ -117,6 +118,12 @@ function Board({ rows, onClose, touch }) {
 export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO THE HALL', showShift = true }) {
   const canvas = useRef(null), stage = useRef(null), game = useRef(null), hostRef = useRef(null);
   const [touch, setTouch] = useState(coarseNow);
+  const [gpad, setGpad] = useState(false); // a controller is plugged in (browsers show one only after a button on it is pressed)
+  useEffect(() => {
+    const see = () => { try { setGpad([...(navigator.getGamepads?.() || [])].some((q) => q?.connected)); } catch { setGpad(false); } };
+    see(); window.addEventListener('gamepadconnected', see); window.addEventListener('gamepaddisconnected', see);
+    return () => { window.removeEventListener('gamepadconnected', see); window.removeEventListener('gamepaddisconnected', see); };
+  }, []);
   const [muted, setMuted] = useState(() => localStorage.getItem('bba.elhalo.muted') === '1');
   const [mode, setMode] = useState({ mode: 'loading' });
   const [info, setInfo] = useState(null);
@@ -165,7 +172,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
     let g;
     try {
       g = createGame({ canvas: canvas.current, root: stage.current, touch, muted, musicLevel: music, reduceMotion: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-        onMode: (m, extra) => setMode({ mode: m, ...extra }), onInfo: setInfo });
+        onMode: (m, extra) => setMode({ mode: m, ...extra }), onInfo: setInfo, onBoard: (on) => setBoard(on ? game.current?.board() : null) });
     } catch (err) { setMode({ mode: 'error', msg: String(err?.message || err) }); return () => { document.title = prevTitle; }; }
     game.current = g; window.__elHalo = g;
     getLook().then((l) => { if (l && game.current === g) { const c = cleanLook(l); setLook(c); g.setLook(c); } });
@@ -327,7 +334,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         )}
         {board && m === 'playing' && <Board rows={board} touch={touch} onClose={() => setBoard(null)} />}
         {(m === 'title' || m === 'loading' || m === 'lobby') && (
-          <Lobby m={m} info={info} touch={touch} look={look} setLookAt={setLookAt} game={() => game.current} note={mode.note} />
+          <Lobby m={m} info={info} touch={touch} gpad={gpad} look={look} setLookAt={setLookAt} game={() => game.current} note={mode.note} />
         )}
         {m === 'paused' && !over && !collapseBar && (
           <div className="elh-card" data-test="elhalo-paused">
