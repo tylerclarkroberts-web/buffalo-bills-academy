@@ -362,7 +362,7 @@ export class Circuit {
       trained: TRAINED, tolls: me.tolls || {},
       prizes: prizesOf(me), jars: this.shop?.jars(pid) || 0,
       cards: BOSSES().map((stop) => ({ id: stop.id, who: stop.who, poster: stop.poster, species: stop.bugs.at(-1).species, at: me.cards?.[stop.id] || null })),
-      run: me.run && { stop: me.run.stop, foe: me.run.foe, foeHp: me.run.foeHp ?? 100, out: me.run.out, hp: me.run.hp, live: me.run.live },
+      run: me.run && { stop: me.run.stop, foe: me.run.foe, foeHp: me.run.foeHp ?? 100, out: me.run.out, hp: me.run.hp, live: me.run.live, ...(me.run.exhibition ? { exhibition: true } : {}) },
       live: this.fights.fightOf(pid)?.id || null,
       ribbonXp: RIBBON_XP,
     };
@@ -387,14 +387,15 @@ export class Circuit {
     if (!FIGHTS.includes(stop.kind)) throw new GameError('There is nobody to fight here.', 409);
     if (champ && this.champion().pid === pid) throw new GameError('The rosette is yours. Your bug is the one sitting there.', 409);
     if (!this.open(me, stop)) throw new GameError('Not yet. Finish the stops before it.', 409);
-    if (me.done[stop.id] && !champ) throw new GameError(stop.kind === 'leader' ? 'That ribbon is already yours.' : stop.kind === 'boss' ? 'You hold that card already. It will not fight you twice.' : stop.kind === 'wild' ? 'You caught it. There was only the one.' : `${stop.who} has had enough for one lifetime.`, 409);
+    const exhibition = body.exhibition === true && !!me.done[stop.id] && (stop.kind === 'leader' || stop.kind === 'boss');
+    if (me.done[stop.id] && !champ && !exhibition) throw new GameError(stop.kind === 'leader' ? 'That ribbon is already yours.' : stop.kind === 'boss' ? 'You hold that card already. It will not fight you twice.' : stop.kind === 'wild' ? 'You caught it. There was only the one.' : `${stop.who} has had enough for one lifetime.`, 409);
     if (this.fights.fightOf(pid)) throw new GameError('One of your bugs is in the ring right now.', 409);
     const pen = this.barn.ready(pid, body.bug ?? undefined), id = idOf(pen);
-    let run = me.run?.stop === stop.id ? me.run : null;
-    if ((stop.kind === 'leader' || stop.bugs?.length > 1) && !run) run = { stop: stop.id, foe: 0, foeHp: null, out: [], hp: {}, won: [], live: null, lineup: this.bugsOf(pid, me, stop) };
+    let run = me.run?.stop === stop.id && !!me.run.exhibition === exhibition ? me.run : null;
+    if ((stop.kind === 'leader' || stop.bugs?.length > 1) && !run) run = { stop: stop.id, foe: 0, foeHp: null, out: [], hp: {}, won: [], live: null, lineup: this.bugsOf(pid, me, stop), ...(exhibition ? { exhibition: true } : {}) };
     if (run?.out.includes(id)) throw new GameError(`${pen.name} is out of this one. Send in someone else.`, 409);
     if (me.run && me.run !== run) me.run = null; // walked off another leader's gauntlet: it starts again next time
-    const k = run ? run.foe : 0, foe = this.bugsOf(pid, me, stop)[k], health = run?.hp[id];
+    const k = run ? run.foe : 0, foe = (run?.lineup || this.bugsOf(pid, me, stop))[k], health = run?.hp[id];
     // Chopper's tribute: whatever lunch your bug packed, his eats instead
     const lunch = stop.rule === 'tribute' ? pen.lunch || null : null;
     if (lunch) this.barn.lunchEaten(pid, pen.bornAt);
@@ -408,21 +409,21 @@ export class Circuit {
       { species: foe.species, name: foe.name, level: foe.level, ...cpuSpec, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
         ...(run?.foeHp != null ? { health: run.foeHp } : {}), ...(lunch ? { lunch } : {}), ...(stop.rule ? { rule: stop.rule, tell: stop.tell } : {}) }];
     this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, bugs: [pen.bornAt, null], seed: `${this.now()}:${fightId}`, watching: [pid],
-      onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight) });
+      onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition }) });
     if (run) { run.live = fightId; me.run = run; }
     this.save();
     return this.view(pid);
   }
 
   /** A round is over. A draw goes to the home corner: it counts as a loss. */
-  settle(pid, stop, bug, foe, fight) {
+  settle(pid, stop, bug, foe, fight, { exhibition = false } = {}) {
     this.paidNow = 0;
     const me = this.me(pid), S = fight.S, won = fight.over.winner === 0, fainted = S.hp[0] === 0;
-    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted,
+    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted, noXp: exhibition,
       foeLevel: foe.level, foeName: stop.kind === 'wild' ? `a wild ${foe.name}` : `${stop.who}'s ${foe.name}`, odds: this.fights.lineOf(fight, 0), place: 'circuit' });
     const extra = { ...(res.xp ? { xpEarned: res.xp } : {}), levelBefore: res.levelBefore, levelAfter: res.levelAfter, ...(fainted ? { healthAfter: 0 } : {}) }; // a loss says nothing about XP: there is none
     const say = (line) => `${stop.who}: “${line}”`;
-    const run = me.run?.stop === stop.id ? me.run : null;
+    const run = me.run?.stop === stop.id && !!me.run.exhibition === exhibition ? me.run : null;
     const area = STOPS.get(stop.id).area;
     // a boss beaten: its card, and its purse
     const card = () => { (me.cards ||= {})[stop.id] = this.now(); this.award(pid, AWARDS.card); return [`Feature presentation card · “${stop.poster}”`, this.pay(pid, stop, area)]; };
@@ -441,7 +442,9 @@ export class Circuit {
         }
         extra.verdict = won ? `The rosette is yours. ${fight.fighters[0].name} defends it from here, whether you are around or not.` : `${foe.name} keeps the rosette for ${stop.who}.`;
       } else {
-        if (won) { me.done[stop.id] = this.now(); extra.spoils = stop.kind === 'boss' ? card() : [this.pay(pid, stop, area)]; }
+        if (exhibition) {
+          if (won) extra.spoils = ['Exhibition rematch · no purse'];
+        } else if (won) { me.done[stop.id] = this.now(); extra.spoils = stop.kind === 'boss' ? card() : [this.pay(pid, stop, area)]; }
         extra.verdict = say(won ? stop.won : stop.lost);
       }
     } else {
@@ -454,7 +457,11 @@ export class Circuit {
         run.out.push(bug.id); run.foeHp = fight.over.winner === 1 ? pct(1) : run.foeHp;
       }
       const standing = this.barn.bugs(pid).filter((pen) => pen.stage === 'creature' && !pen.faintedAt && !isHeesheeHeld(pen) && !run.out.includes(idOf(pen)));
-      if (run.foe >= (run.lineup || stop.bugs).length && stop.kind === 'boss') {
+      if (exhibition && run.foe >= (run.lineup || stop.bugs).length) {
+        me.run = null;
+        extra.verdict = say(stop.won);
+        extra.spoils = ['Exhibition rematch · no purse'];
+      } else if (run.foe >= (run.lineup || stop.bugs).length && stop.kind === 'boss') {
         me.done[stop.id] = this.now(); me.run = null;
         extra.verdict = say(stop.won); extra.spoils = card();
       } else if (run.foe >= (run.lineup || stop.bugs).length && stop.kind !== 'leader') { // a trainer or a judge with more than one bug: beaten, paid, no ribbon

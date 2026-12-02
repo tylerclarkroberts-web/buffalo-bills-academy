@@ -58,7 +58,7 @@ test('each food grants its stated Fed amount and packs its stated lunch; food co
     setNeeds(0); own(food.id, 2); if (food.id !== 'food-fruit') own('food-fruit');
     pen.fedAt = clock.now - DAY;
     const xp = pen.xp;
-    assert.ok(food.desc.includes(`+${food.food} Fed`) && food.desc.includes(`${food.heal} HP`));
+    assert.ok(food.desc.includes(`+${food.food} Fed`) && food.desc.includes(`${food.heal}% of its health`));
     shop.use(player, food.id);
     assert.equal(barn.needs(pen, clock.now).hunger, food.food);
     assert.equal(pen.fedAt, clock.now); assert.equal(pen.xp - xp, 9);
@@ -273,4 +273,25 @@ test('looks and battle gear belong to one bug: a second bug needs its own, or th
   // a bug that dies wears nothing: its things are back in the bag for the next one
   shop.inv(player.id).own['gear-shield'] = 1; stalled.stage = 'dead';
   assert.deepEqual(shop.view(player).bugEq, { [a]: { bughat: 'bugwear-tophat', defense: 'gear-shield' } });
+});
+
+test('food and feeders can target any stalled bug without disturbing the partner or its slow clock', () => {
+  const { clock, barn, shop, player, pen, own } = setup();
+  barn.adopt(player.id, { wildId: 'wild-stall', battleId: 'catch-stall', species: pen.species, level: 1 });
+  const stalled = barn.doc.bench[player.id][0];
+  const stalledId = idOf(stalled);
+  // advance time so the stalled bug's slow clock diverges from wall clock
+  clock.now += 5 * DAY;
+  barn.refresh(player.id, stalledId);
+  for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 10, at: barn.own(stalled, clock.now) };
+  own('food-banquet'); own('feeder', 2);
+  shop.use(player, 'food-banquet', { bug: stalledId });
+  assert.equal(barn.needs(stalled, clock.now).hunger, 100);
+  assert.deepEqual(stalled.lunch, { name: 'Bug Banquet', heal: LUNCH_CAP });
+  assert.equal(pen.lunch, undefined, 'partner stays untouched');
+  shop.use(player, 'feeder', { bug: stalledId });
+  assert.ok(stalled.feederUntil > clock.now && !pen.feederUntil);
+  clock.now += 3 * DAY;
+  assert.deepEqual(barn.needs(stalled, clock.now), { hunger: 100, mood: 100, clean: 100 }, 'stalled bug holds full needs on its feeder');
+  assert.throws(() => shop.use(player, 'feeder', { bug: 999999 }), (e) => e.status === 404);
 });

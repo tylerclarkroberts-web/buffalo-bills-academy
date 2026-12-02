@@ -21,6 +21,7 @@ import { levelFor, formOf } from './engine/creatures.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
 import { idOf, isHeesheeHeld } from './barn.js';
+import { gymAt } from './engine/gym.js';
 import { MAX_SHIFT_MS } from './mines.js';
 
 export const TRADE_OPEN_MS = 48 * 3600e3;   // an unanswered offer expires after two days
@@ -83,10 +84,13 @@ export class Trades {
     if (pen === barn.doc.pens[ownerId] && shift && !shift.settlement && now - shift.startedAt < MAX_SHIFT_MS) return `${pen.name} is down the mine right now.`;
     return null;
   }
-  /** One bug as both sides see it in a trade: what it is, never its needs or care history. */
+  /** One bug as both sides see it in a trade: what it is (and botch/permanent gym fit), never its needs, roids or care history. */
   card(ownerId, pen) {
     const level = levelFor(pen.xp, pen.cap);
-    return { id: idOf(pen), species: pen.species, name: pen.name, level, evo: pen.evo || 0, style: this.barn.looksOf(ownerId, pen) || null };
+    const fit = Math.round(gymAt(pen.gym, this.now()).fit * 100);
+    return { id: idOf(pen), species: pen.species, name: pen.name, level, evo: pen.evo || 0,
+      ...(pen.botched ? { botched: pen.botched } : {}), ...(fit > 0 ? { fit } : {}),
+      style: this.barn.looksOf(ownerId, pen) || null };
   }
   /** Look up and check every bug one side puts in. */
   pick(ownerId, ids, whose) {

@@ -167,13 +167,14 @@ export class Shop {
       this.save();
       return { ...this.view(p), healed };
     }
-    if (!this.hatched(p.id)) throw new GameError('You need a hatched bug for that.', 409);
+    const target = this.barn.refresh(p.id, bug);
+    if (!target || target.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
     const now = this.now(); const cd = USE_COOLDOWN_MS[x.use] || 0;
     if (cd && now - (iv.used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);
     // `days` (the feeder, and Golden Ambrosia) keeps Fed, Mood and Clean full that long; checked before anything is spent
-    if (x.days && Math.max(now, this.barn.view(p.id).pen.feederUntil || 0) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
-    if (x.use !== 'feeder') this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: x.use === 'clean' ? 'clean' : 'mood', gain: 40, xp: BOOST_XP });
-    if (x.days) this.barn.addFeeder(p.id, x.days * DAY);
+    if (x.days && Math.max(now, target.feederUntil || 0) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
+    if (x.use !== 'feeder') this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: x.use === 'clean' ? 'clean' : 'mood', gain: 40, xp: BOOST_XP }, bug);
+    if (x.days) this.barn.addFeeder(p.id, x.days * DAY, bug);
     iv.own[id] -= 1; if (!iv.own[id]) delete iv.own[id];
     iv.used[x.use] = now; this.save();
     return this.view(p);

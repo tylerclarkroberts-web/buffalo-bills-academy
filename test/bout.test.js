@@ -4,6 +4,7 @@ import { rarityOf } from '../server/engine/bug-types.js';
 import assert from 'node:assert/strict';
 import { simulateBout, line, MAX_ROUNDS, LUNCH_CAP } from '../server/engine/bout.js';
 import { ROSTER } from '../server/engine/creatures.js';
+import { combatStats, TRAIT } from '../server/engine/bug-combat.js';
 
 const A = { species: ROSTER[0].id, name: 'A', level: 5, mood: 60 };
 const B = { species: ROSTER[1].id, name: 'B', level: 5, mood: 60 };
@@ -31,7 +32,7 @@ test('attack gear adds to the hits a bug lands, defense gear takes off the hits 
   assert.deepEqual(simulateBout(A, { ...B, defense: -1 }, 'cap').rounds, simulateBout(A, B, 'cap').rounds, 'and is never a penalty');
 });
 
-test('a packed lunch is eaten once, below half health, for no more than it holds or the bug is missing', () => {
+test('a packed lunch is eaten once, below half health, for a percentage of max HP up to the cap', () => {
   let eaten = 0, ateIn = null;
   for (let s = 0; s < 60; s++) {
     const o = simulateBout({ ...A, lunch: { name: 'Bug Banquet', heal: LUNCH_CAP } }, B, `lunch${s}`);
@@ -41,7 +42,7 @@ test('a packed lunch is eaten once, below half health, for no more than it holds
     for (const r of meals) {
       const before = r.hp[0] - r.healed;
       assert.ok(before > 0 && before < o.maxHp[0] / 2, `${before} of ${o.maxHp[0]}: standing, below half`);
-      assert.ok(r.healed >= 0 && r.healed <= LUNCH_CAP && r.hp[0] <= o.maxHp[0]);
+      assert.ok(r.healed >= 1 && r.healed <= Math.round((o.maxHp[0] * LUNCH_CAP) / 100) && r.hp[0] <= o.maxHp[0]);
       assert.ok(r.line.includes('Bug Banquet') && r.line.includes(`${r.healed} HP`));
       eaten++;
     }
@@ -50,9 +51,22 @@ test('a packed lunch is eaten once, below half health, for no more than it holds
   const meal = (lunch) => simulateBout({ ...A, lunch }, B, ateIn).rounds.find((r) => r.type === 'snack');
   assert.equal(meal({ name: 'x', heal: 500 }).healed, meal({ name: 'x', heal: LUNCH_CAP }).healed, 'a lunch is capped');
   assert.deepEqual(simulateBout({ ...A, lunch: { name: 'x', heal: 0 } }, B, 'cap'), simulateBout(A, B, 'cap'), 'no lunch, no change');
-  // a bug that walks in already below half eats before the first blow is over
+  // a bug that walks in already below half eats before the first blow is over (at Lv 5 maxHp=125, 3% = 4 HP)
   const hurt = simulateBout({ ...A, health: 30, lunch: { name: 'Leaf', heal: 3 } }, B, 'hurt');
-  assert.ok(hurt.rounds.slice(0, 2).some((r) => r.type === 'snack' && r.healed === 3));
+  assert.ok(hurt.rounds.slice(0, 2).some((r) => r.type === 'snack' && r.healed === Math.round((hurt.maxHp[0] * 3) / 100)));
+  // at Lv 20 a 15% lunch scales proportionally with maxHp, and flat-HP traits scale with damageMultiplier while Lv 1 keeps exact base numbers
+  const lv20 = simulateBout({ species: 'platymeris', name: 'A', level: 20, mood: 60, health: 40, lunch: { name: 'Bug Banquet', heal: LUNCH_CAP } }, { species: 'platymeris', name: 'B', level: 20, mood: 60 }, 'hurt20');
+  assert.ok(lv20.rounds.some((r) => r.type === 'snack' && r.healed === Math.round((lv20.maxHp[0] * LUNCH_CAP) / 100)));
+  const popDmg = (level) => {
+    for (let k = 0; k < 40; k++) {
+      const b = simulateBout({ species: 'brachinus', name: 'Pop', level, mood: 80 }, { species: 'lamprima', name: 'Foe', level, mood: 80 }, `pop:${k}`);
+      const hit = b.rounds.find((r) => r.moveId === 'trait' && r.ability === 'Firing Chamber');
+      if (hit && hit.dmg < hit.hp[1] + hit.dmg) return hit.dmg;
+    }
+    return 0;
+  };
+  assert.equal(popDmg(1), TRAIT.pop);
+  assert.equal(popDmg(20), Math.round(TRAIT.pop * combatStats(20).damageMultiplier));
 });
 
 test('level 3 bouts use only what a level 3 bug has learned, and no species runs away with the field', () => {

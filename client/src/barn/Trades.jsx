@@ -9,11 +9,13 @@ import './trades.css';
 
 const left = (ms) => { const h = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h ? `${h}h` : `${Math.max(1, m)}m`; };
 const names = (bugs) => bugs.map((b) => b.name).join(', ');
+const cardTags = (b) => [b.botched || null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
+const cardTitle = (b) => [b.name, `Lv ${b.level}`, b.evo === 2 ? 'Stage III' : b.evo === 1 ? 'Stage II' : null, b.botched ? `botched (${b.botched})` : null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
 
 /** One side of an offer: a row of little bugs, then the cash if any. */
 function Side({ bugs, cash, Thumb }) {
   return <span className="tr-side">
-    {bugs.map((b) => <span key={b.id} className="tr-bug" title={`${b.name} · Lv ${b.level}`}><Thumb bug={b} /><small>{b.name}</small></span>)}
+    {bugs.map((b) => { const meta = cardTags(b); return <span key={b.id} className="tr-bug" title={cardTitle(b)}><Thumb bug={b} /><small>{b.name}</small>{meta && <small className="muted" data-test="trade-card-meta">{meta}</small>}</span>; })}
     {cash > 0 && <b className="tr-cash num">{money(cash)}</b>}
     {!bugs.length && !cash && <small className="muted">nothing</small>}
   </span>;
@@ -39,8 +41,8 @@ function Offer({ t, meId, Thumb, busy, act, now }) {
 /** Tap bugs in or out. Bugs that can't go right now are greyed with the reason as their title. */
 function Picker({ bugs, picked, toggle, Thumb, label }) {
   return <div className="tr-pick" role="group" aria-label={label}>
-    {bugs.map((b) => { const on = picked.includes(b.id); return <button key={b.id} type="button" className={`tr-chip${on ? ' on' : ''}`} disabled={!!b.why} title={b.why || `${b.name} · Lv ${b.level}`} aria-pressed={on} onClick={() => toggle(b.id)} data-test="trade-chip">
-      <Thumb bug={b} /><small>{b.name}</small><span className="num">Lv {b.level}</span>
+    {bugs.map((b) => { const on = picked.includes(b.id), meta = cardTags(b); return <button key={b.id} type="button" className={`tr-chip${on ? ' on' : ''}`} disabled={!!b.why} title={b.why || cardTitle(b)} aria-pressed={on} onClick={() => toggle(b.id)} data-test="trade-chip">
+      <Thumb bug={b} /><small>{b.name}</small><span className="num">Lv {b.level}</span>{meta && <small className="muted">{meta}</small>}
     </button>; })}
     {!bugs.length && <p className="small muted">No hatched bugs.</p>}
   </div>;
