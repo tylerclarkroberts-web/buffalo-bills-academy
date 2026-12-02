@@ -44,6 +44,14 @@ export function truckWeapon(waveCleared, rnd = Math.random) {
   const top = TRUCK_TIERS.slice(-4);
   return top[Math.floor(rnd() * top.length) % top.length];
 }
+// How far a hit shoves an enemy back, in metres, by gun or by blast (anything not listed uses `gun`). La Doña takes
+// a fifth of it, La Llorona none, and nothing gets shoved in mid-leap. A shotgun shoves by the share of its pellets
+// that landed; a blast shoves hardest at its middle and 40% as hard at its edge (the hammer throws everyone the same).
+export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 0.7, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2, combine: 1.2, slam: 3 };
+// The piñata off the ground and the walls: `up` of its drop comes back as a bounce and `keep` of its pace survives one
+// (a drop slower than `min` m/s just rolls, losing pace at `roll` per second); off a wall it keeps `wall` of the speed
+// into it and `slide` of the speed along it.
+export const BOUNCE = { up: 0.4, keep: 0.55, min: 1.6, roll: 4.5, wall: 0.45, slide: 0.85 };
 export const headMult = (id) => WEAPONS[id]?.head ?? 1;
 // damage at a distance: full out to 40% of the range, then down to a quarter at the range (pellets drop to nothing past 1.5x)
 export function falloff(id, dist) {

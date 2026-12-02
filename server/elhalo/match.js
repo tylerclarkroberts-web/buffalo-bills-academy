@@ -345,7 +345,8 @@ export class Match {
         cur.dmg += w.damage * L.falloff(id, h.t) * (h.head ? w.head : 1); cur.head = cur.head || h.head; sum.set(k, cur);
       }
       this.ev('sg', p.id, r2(o.x), r2(o.y), r2(o.z), r2(d.x), r2(d.y), r2(d.z), W_IDX[id]);
-      for (const h of sum.values()) { if (h.dmg <= 0) continue; if (h.e) this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head }); else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head); }
+      const full = w.damage * w.pellets, shove = L.SHOVE[id]; // the whole load at point blank shoves the full distance
+      for (const h of sum.values()) { if (h.dmg <= 0) continue; if (h.e) this.hurtEnemy(h.e, h.dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, push: shove ? shove * Math.min(1, h.dmg / full) : undefined }); else this.hurtPlayer(h.q, h.dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head); }
       return;
     }
     const { hits, wall } = this.castRay(p, o, d, Math.min(220, (w.range || 140) * 1.5));
@@ -355,7 +356,7 @@ export class Match {
     this.ev('s', p.id, r2(o.x), r2(o.y), r2(o.z), r2(o.x + d.x * end), r2(o.y + d.y * end), r2(o.z + d.z * end), first ? (first.e ? 1 : 2) : 0, W_IDX[id], first?.head ? 1 : 0);
     for (const h of use) {
       const dmg = w.damage * L.falloff(id, h.t) * (h.head ? w.head : 1);
-      if (h.e) this.hurtEnemy(h.e, dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, stun: w.stun }); else this.hurtPlayer(h.q, dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head);
+      if (h.e) this.hurtEnemy(h.e, dmg, h.head ? 'head' : 'gun', p, o, { head: h.head, stun: w.stun, push: L.SHOVE[id] }); else this.hurtPlayer(h.q, dmg, { x: p.x, z: p.z }, p, h.head ? 'head' : 'gun', h.head);
     }
   }
   // rockets fly straight; needles home in on whatever was nearest the crosshair
@@ -400,14 +401,14 @@ export class Match {
     if (!L.tryMelee(p.P, this.t, 1 / w.rate)) return;
     if (w.slam) {
       const f = fwdOf(p.yaw), c = { x: p.x + f.x * 1.6, y: p.y + 0.4, z: p.z + f.z * 1.6 };
-      this.blast(c, w.radius, w.damage, p, 'slam', 'melee', 0, 3);
+      this.blast(c, w.radius, w.damage, p, 'slam', 'melee', 0, L.SHOVE.slam);
     } else { this.ev('sw', p.id); this.cone(p, w.reach, w.damage, 'melee'); }
   }
   // kinds: 0 frag, 1 sticky, 2 rocket, 3 needle supercombine, 4 hammer slam
   blast(at, radius, damage, by, kindName, how = 'grenade', selfK = 0.5, push = 0.8) {
     const kind = { frag: 0, sticky: 1, rocket: 2, combine: 3, slam: 4 }[kindName] ?? 0;
     this.ev('x', r2(at.x), r2(at.y), r2(at.z), kind);
-    for (const e of this.enemies) { if (e.dead) continue; const dmg = L.splash(Math.hypot(e.x - at.x, this.lift(e) + e.st.height * 0.5 - at.y, e.z - at.z), radius, damage); if (dmg > 0) this.hurtEnemy(e, dmg, how, by, at, { push }); }
+    for (const e of this.enemies) { if (e.dead) continue; const dmg = L.splash(Math.hypot(e.x - at.x, this.lift(e) + e.st.height * 0.5 - at.y, e.z - at.z), radius, damage); if (dmg > 0) this.hurtEnemy(e, dmg, how, by, at, { push: push * (kind === 4 ? 1 : 0.4 + 0.6 * Math.min(1, dmg / damage)) }); }
     for (const q of this.players.values()) {
       if (!q.joined || !q.online || q.state !== 'alive') continue;
       let dmg = L.splash(Math.hypot(q.x - at.x, q.y + 1 - at.y, q.z - at.z), radius, damage); if (by && q.id === by.id) dmg = Math.round(dmg * selfK);
@@ -416,7 +417,7 @@ export class Match {
   }
   explode(n) {
     const by = this.players.get(n.by), G = n.kind === 'sticky' ? L.STICKY : L.GRENADES;
-    this.blast(n, G.radius, G.damage, by, n.kind);
+    this.blast(n, G.radius, G.damage, by, n.kind, 'grenade', 0.5, L.SHOVE[n.kind]);
   }
 
   hurtEnemy(e, dmg, how, by, from, { head = false, stun = 0, push } = {}) {
@@ -427,7 +428,10 @@ export class Match {
     }
     e.hp -= dmg; e.flash = 1;
     if (stun) e.stunUntil = this.t + stun;
-    if (from && !e.st.etereo) { const k = (push ?? (how === 'melee' ? 1.2 : how === 'grenade' ? 0.8 : 0.04)) * (e.st.heavy ? 0.2 : 1) * (e.leapS?.ph === 'air' ? 0 : 1); const dx = e.x - from.x, dz = e.z - from.z, dd = Math.hypot(dx, dz) || 1; e.x += dx / dd * k; e.z += dz / dd * k; if (!e.st.fly && !e.climb) collide(e, e.st.radius, e.y, e.st.height, true); }
+    if (from && !e.st.etereo) { // shoved back from where it came, in short steps so a big shove stops at a wall instead of passing through it
+      const k = (push ?? (how === 'melee' ? L.SHOVE.melee : how === 'grenade' ? 0.8 : L.SHOVE.gun)) * (e.st.heavy ? 0.2 : 1) * (e.leapS?.ph === 'air' ? 0 : 1); const dx = e.x - from.x, dz = e.z - from.z, dd = Math.hypot(dx, dz) || 1;
+      for (let left = k; left > 1e-3; left -= 0.35) { const s = Math.min(0.35, left); e.x += dx / dd * s; e.z += dz / dd * s; if (!e.st.fly && !e.climb) collide(e, e.st.radius, e.y, e.st.height, true); }
+    }
     if (by) { by.pts += MATCH.points.hit + (head ? MATCH.points.head : 0); by.score += MATCH.points.hit + (head ? MATCH.points.head : 0); this.ev('hm', by.id, head ? 1 : 0); }
     if (e.hp > 0) return;
     e.dead = true;
@@ -926,26 +930,28 @@ export class Match {
         if (!hitE) for (const q of ps) { if (q.id === s.by && s.age < 0.4) continue; if (q.id === s.by && s.kind === 'needle') continue; if (Math.hypot(nx - q.x, (ny - q.y - 1) * 0.7, nz - q.z) < 0.6) { hitQ = q; head = ny > q.y + 1.4; break; } }
         const wall = insideSolid({ x: nx, y: ny, z: nz }) || ny < terrain(nx, nz);
         s.x = nx; s.y = ny; s.z = nz;
-        if (s.kind === 'rocket' && (hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, 'rocket'); gone = true; }
+        if (s.kind === 'rocket' && (hitE || hitQ || wall)) { this.blast(s, w.radius, w.damage, by, 'rocket', 'grenade', 0.5, L.SHOVE.rocket); gone = true; }
         else if (s.kind === 'needle' && (hitE || hitQ)) {
           const tgt = hitE || hitQ, dmg = w.damage * (head ? w.head : 1);
           if (hitE) this.hurtEnemy(hitE, dmg, head ? 'head' : 'gun', by, null, { head }); else this.hurtPlayer(hitQ, dmg, { x: s.x, z: s.z }, by, head ? 'head' : 'gun', head);
           // seven crystals in quick succession and they all go off at once
           if (!tgt.needles || this.t - tgt.needles.t > 3) tgt.needles = { n: 0, t: this.t };
           tgt.needles.n++; tgt.needles.t = this.t;
-          if (tgt.needles.n >= w.combine) { tgt.needles = null; this.blast({ x: tgt.x, y: (hitE ? this.lift(hitE) : tgt.y) + 0.9, z: tgt.z }, w.combineRadius, w.combineDamage, by, 'combine'); this.ev('cb', s.by); }
+          if (tgt.needles.n >= w.combine) { tgt.needles = null; this.blast({ x: tgt.x, y: (hitE ? this.lift(hitE) : tgt.y) + 0.9, z: tgt.z }, w.combineRadius, w.combineDamage, by, 'combine', 'grenade', 0.5, L.SHOVE.combine); this.ev('cb', s.by); }
           gone = true;
         } else if (wall) gone = true;
       }
       if (gone) this.shots.splice(i, 1);
     }
+    // grenades. Does the straight line a to b run into a wall or a rock?
+    const B = L.BOUNCE, blocked = (a, b) => { if (insideSolid(b)) return true; const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz); return l > 1e-6 && wallDist(a, { x: dx / l, y: dy / l, z: dz / l }, l, true) < l - 1e-6; };
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const g = this.nades[i]; g.fuse -= dt; g.age += dt;
       if (g.on) { // stuck to something: ride along with it
         if (g.on.e) { if (!g.on.e.dead) { g.x = g.on.e.x + g.on.dx; g.y = this.lift(g.on.e) + g.on.dy; g.z = g.on.e.z + g.on.dz; } }
         else if (g.on.q) { if (g.on.q.state !== 'dead') { g.x = g.on.q.x + g.on.dx; g.y = g.on.q.y + g.on.dy; g.z = g.on.q.z + g.on.dz; } }
-      } else for (let s = 0; s < 2; s++) {
-        const h = dt / 2, was = { x: g.x, y: g.y, z: g.z };
+      } else for (let s = 0; s < 4; s++) { // four short steps a tick: a throw covers 40 cm in one, a thin wall is not much more
+        const h = dt / 4, was = { x: g.x, y: g.y, z: g.z };
         g.vy -= 18 * h; g.x += g.vx * h; g.y += g.vy * h; g.z += g.vz * h;
         if (g.kind === 'sticky') {
           const e = this.enemies.find((q) => !q.dead && Math.hypot(g.x - q.x, (g.y - this.lift(q) - q.st.height * 0.55) * 0.7, g.z - q.z) < q.st.radius + L.STICKY.grab);
@@ -953,10 +959,22 @@ export class Match {
           if (e || pl) { const o = e || pl, oy = e ? this.lift(e) : pl.y; g.on = { e, q: pl, dx: (g.x - o.x) * 0.5, dy: Math.max(0.4, g.y - oy), dz: (g.z - o.z) * 0.5 }; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, e ? 1 : pl ? 2 : 0); break; }
         }
         const floor = Math.max(terrain(g.x, g.z), groundAt(g.x, g.z, was.y)) + 0.12;
-        const solid = insideSolid(g);
+        const solid = blocked(was, g);
         if (g.kind === 'sticky' && (g.y < floor || solid)) { if (solid) { g.x = was.x; g.y = was.y; g.z = was.z; } else g.y = floor; g.on = { wall: true }; g.vx = g.vy = g.vz = 0; g.fuse = Math.min(g.fuse, L.STICKY.stuckFuse); this.ev('st', g.id, 0); break; }
-        if (g.y < floor) { g.y = floor; g.vy = Math.abs(g.vy) * 0.35; g.vx *= 0.6; g.vz *= 0.6; }
-        if (solid) { g.x = was.x; g.y = was.y; g.z = was.z; g.vx *= -0.4; g.vz *= -0.4; }
+        if (g.y < floor) { // the ground, a roof, a crate: a real drop bounces (and says so), a slow one just rolls to a stop
+          const drop = -g.vy; g.y = floor;
+          if (drop > B.min) { g.vy = drop * B.up; g.vx *= B.keep; g.vz *= B.keep; if (drop > 3) this.ev('bn', g.id, r1(Math.min(1, drop / 12))); }
+          else { g.vy = 0; const k = Math.exp(-B.roll * h); g.vx *= k; g.vz *= k; }
+        }
+        if (blocked(was, g)) { // a wall or a rock: step back and come off whichever face it met, keeping most of what ran along it
+          const sx = blocked(was, { x: g.x, y: was.y, z: was.z }), sz = blocked(was, { x: was.x, y: was.y, z: g.z }), sy = !sx && !sz && blocked(was, { x: was.x, y: g.y, z: was.z });
+          const pace = Math.hypot(g.vx, g.vz);
+          g.x = was.x; g.y = was.y; g.z = was.z;
+          if (sx || sz) { g.vx *= sx ? -B.wall : B.slide; g.vz *= sz ? -B.wall : B.slide; }
+          else if (sy) { g.vy *= -B.wall; g.vx *= B.slide; g.vz *= B.slide; }
+          else { g.vx *= -B.wall; g.vz *= -B.wall; } // clipped a corner: straight back
+          if (pace > 4) this.ev('bn', g.id, r1(Math.min(1, pace / 15)));
+        }
         clampInCanyon(g, 0.12);
       }
       if (g.fuse <= 0) { this.explode(g); this.nades.splice(i, 1); }

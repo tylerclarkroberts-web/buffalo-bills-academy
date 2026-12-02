@@ -15,6 +15,10 @@ function painted(g, c) {
   return g;
 }
 const B = (w, h, d, x, y, z, c) => painted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+// Whatever stands on the ground hands its root over here, with the size of its footprint, and the world puts a
+// shadow under it (world.js empties this list every frame, so nothing lingers).
+export const GROUNDED = [];
+const grounded = (root, r, rz = r) => { if (GROUNDED.length < 256) GROUNDED.push({ root, r, rz }); return root; };
 const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 
 function limb(geoms, x, y, z, m) { // a pivoting limb: geometry hangs below its pivot
@@ -39,7 +43,7 @@ function person(R, { shirt, pants, boots = [0.25, 0.15, 0.1], skin = pickR(R, SK
   g.push(B(0.07, 0.08, 0.06, 0, 1.76, -0.2, skin.map((v) => v * 0.9)));       // nose
   g.push(...faceExtra, ...extra);
   const m = mat();
-  const root = new THREE.Group(); root.add(new THREE.Mesh(mergeGeometries(g), m));
+  const root = grounded(new THREE.Group(), 0.44 * bulk); root.add(new THREE.Mesh(mergeGeometries(g), m));
   const legs = [], arms = [];
   for (const sd of [-1, 1]) {
     const l = limb([B(0.17, 0.76, 0.18, 0, -0.38, 0, pants), B(0.19, 0.12, 0.28, 0, -0.82, -0.05, boots)], sd * 0.13, 0.88, 0, m); root.add(l); legs.push(l);
@@ -178,7 +182,7 @@ export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0]) {
     ...outfitGeoms(look, c),
   ];
   const m = mat();
-  const root = new THREE.Group(); const body = new THREE.Group(); root.add(body);
+  const root = grounded(new THREE.Group(), 0.52); const body = new THREE.Group(); root.add(body);
   body.add(new THREE.Mesh(mergeGeometries(g), m));
   const legs = [], arms = [];
   for (const s of [-1, 1]) {
@@ -275,8 +279,8 @@ export function makeViewModels() {
       cyl(0.028, 0.028, 0.3, 6, 0, 0.01, -0.5, dark), B(0.07, 0.18, 0.09, 0, -0.13, 0.02, dark), B(0.08, 0.12, 0.2, 0, -0.03, 0.4, [0.9, 0.88, 0.8]), B(0.02, 0.02, 0.5, 0.055, 0.02, -0.05, red),
       ...hand(0.02, -0.1, 0.16), ...hand(-0.03, -0.07, -0.28)],
     escopeta: [ // ESCOPETA: pump gun, wood furniture, a fat barrel
-      B(0.1, 0.12, 0.5, 0, 0, 0, dark), cyl(0.05, 0.05, 0.5, 8, 0, 0.02, -0.45, dark), cyl(0.045, 0.045, 0.25, 6, 0, -0.07, -0.35, wood),
-      B(0.09, 0.14, 0.28, 0, -0.05, 0.36, wood), B(0.07, 0.15, 0.08, 0, -0.12, 0.08, wood), ...hand(0.02, -0.11, 0.14), ...hand(-0.02, -0.09, -0.35)],
+      B(0.1, 0.12, 0.5, 0, 0, 0, dark), cyl(0.05, 0.05, 0.5, 8, 0, 0.02, -0.45, dark), cyl(0.02, 0.02, 0.42, 5, 0, -0.07, -0.4, dark),
+      B(0.09, 0.14, 0.28, 0, -0.05, 0.36, wood), B(0.07, 0.15, 0.08, 0, -0.12, 0.08, wood), ...hand(0.02, -0.11, 0.14)],
     escopetita: [ // LA ESCOPETITA: a sawed-off brute, two short barrels and a brass knuckle guard
       cyl(0.045, 0.045, 0.26, 7, -0.035, 0, -0.18, steel), cyl(0.045, 0.045, 0.26, 7, 0.035, 0, -0.18, steel), B(0.14, 0.11, 0.18, 0, -0.01, 0.02, dark),
       B(0.12, 0.04, 0.2, 0, -0.08, 0.02, gold), B(0.07, 0.17, 0.08, 0, -0.13, 0.1, wood), ...hand(0, -0.14, 0.11)],
@@ -304,14 +308,30 @@ export function makeViewModels() {
   const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.16, -0.16, -0.4, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.25, -0.3, 0.6], torreta: [0, -0.22, -0.5, 0.7] };
+  // the bits that move by themselves: the escopeta's pump (with the hand on it) and the francotirador's bolt handle
+  const PARTS = {
+    escopeta: { pump: [cyl(0.045, 0.045, 0.25, 6, 0, -0.07, -0.35, wood), ...hand(-0.02, -0.09, -0.35)] },
+    francotirador: { bolt: [B(0.07, 0.022, 0.022, 0.075, 0.03, 0.16, steel), B(0.03, 0.03, 0.03, 0.112, 0.024, 0.16, dark)] },
+  };
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  const out = { flash: null, muzzle: {}, home: {}, guns: {} };
+  const out = { flash: null, flashMat: null, glow: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
   for (const [id, gs] of Object.entries(G)) {
     const o = new THREE.Group(); o.add(new THREE.Mesh(mergeGeometries(gs), m)); o.visible = false;
+    for (const [name, pg] of Object.entries(PARTS[id] || {})) { const part = new THREE.Mesh(mergeGeometries(pg), m); o.add(part); (out.parts[id] ||= {})[name] = part; }
     out.guns[id] = o; out.muzzle[id] = new THREE.Vector3(...muzzle[id]); out.home[id] = new THREE.Vector3(home[id][0], home[id][1], home[id][2]); o.scale.setScalar(home[id][3]);
   }
-  const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95 }));
-  flash.scale.set(1, 1, 2.2); flash.visible = false; out.flash = flash;
+  // the muzzle flash: a hot core and a four-point star, set to a new size and angle every round, and a light on the gun.
+  // The light stays in the scene at zero between rounds (hiding it would rebuild the gun's shader on the first shot).
+  const fm = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
+  const flash = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), fm); core.scale.set(1, 1, 2.4); flash.add(core);
+  for (const a of [0, Math.PI / 2]) { const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.04), fm); ray.rotation.z = a; flash.add(ray); }
+  flash.visible = false; out.flash = flash; out.flashMat = fm;
+  out.glow = new THREE.PointLight(0xffd060, 0, 1.6, 1.4);
+  // spent brass and shotgun shells: thrown from the port, gone in half a second
+  const brassGeo = B(0.014, 0.014, 0.042, 0, 0, 0, [0.95, 0.74, 0.28]), shellGeo = mergeGeometries([B(0.024, 0.024, 0.05, 0, 0, 0, red), B(0.026, 0.026, 0.014, 0, 0, 0.03, gold)]);
+  const spent = (geo, n) => Array.from({ length: n }, () => { const c = new THREE.Mesh(geo, m); c.visible = false; return c; });
+  out.casings = { brass: spent(brassGeo, 6), shell: spent(shellGeo, 2) };
   // back-compat names
   out.rifle = out.guns.rifle; out.pistol = out.guns.pistol;
   return out;
@@ -350,7 +370,7 @@ function eyes(root, color, pts, size = 0.05) {
 }
 // four-legged body helper: legs[0..1] swing one way, arms[0..1] (the other two legs) the other
 function quad(R, { body, len, hgt, leg, col, col2, extra = [] }) {
-  const m = mat(); const root = new THREE.Group();
+  const m = mat(); const root = grounded(new THREE.Group(), 0.34, len * 0.62);
   root.add(new THREE.Mesh(mergeGeometries([...body, ...extra]), m));
   const legs = [], arms = [];
   for (const [i, sx, sz] of [[0, -1, -1], [1, 1, 1], [2, 1, -1], [3, -1, 1]]) {
@@ -412,7 +432,7 @@ export function makeLechuza() { // an owl the size of a person with a pale woman
   const g = [painted(new THREE.SphereGeometry(0.4, 7, 5).scale(1, 1.25, 0.9).translate(0, 0.5, 0), brown), painted(new THREE.SphereGeometry(0.3, 6, 4).scale(1, 1.1, 0.5).translate(0, 0.45, -0.28), cream),
     painted(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 10).rotateX(Math.PI / 2).translate(0, 0.86, -0.33), face), B(0.42, 0.3, 0.12, 0, 1.02, -0.18, dark),
     B(0.05, 0.08, 0.05, 0, 0.8, -0.38, [0.7, 0.5, 0.3]), B(0.04, 0.2, 0.04, -0.12, 0.05, 0, dark), B(0.04, 0.2, 0.04, 0.12, 0.05, 0, dark)];
-  const m = mat(); const root = new THREE.Group(); root.add(new THREE.Mesh(mergeGeometries(g), m));
+  const m = mat(); const root = grounded(new THREE.Group(), 0.6); root.add(new THREE.Mesh(mergeGeometries(g), m));
   const arms = [];
   for (const s of [-1, 1]) { const w = new THREE.Group(); w.position.set(s * 0.3, 0.7, 0); const wing = new THREE.Mesh(mergeGeometries([B(1.1, 0.06, 0.5, s * 0.55, 0, 0.05, brown), B(0.9, 0.05, 0.3, s * 0.5, -0.04, 0.3, cream)]), m); w.add(wing); root.add(w); arms.push(w); }
   const ey = eyes(root, 0xffffff, [[-0.08, 0.9, -0.37], [0.08, 0.9, -0.37]], 0.03);
@@ -450,7 +470,7 @@ export function makeGordo(R) { // La Doña: a huge, proud woman in a flowered hu
   const hair = pickR(R, [[0.12, 0.07, 0.04], [0.2, 0.11, 0.06], [0.08, 0.05, 0.03]]);
   const flowers = [[0.95, 0.12, 0.22], [1, 0.55, 0.08], [0.9, 0.2, 0.55], [0.15, 0.4, 0.9], [0.15, 0.65, 0.25], [1, 0.9, 0.15], [0.98, 0.98, 0.95]];
   const leaf = [0.18, 0.48, 0.18];
-  const m = mat(), root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const m = mat(), root = grounded(new THREE.Group(), 1.2), body = new THREE.Group(); root.add(body);
   const g = [
     // a full, powerful figure — the huipil covers every bit of the torso
     painted(new THREE.SphereGeometry(0.72, 10, 8).scale(1.15, 0.95, 0.95).translate(0, 1.12, 0), huipil),
@@ -513,7 +533,7 @@ ENEMY_MAKERS.volador = makeVolador; ENEMY_MAKERS.gordo = makeGordo;
 // ---- the town's harmless locals: street dogs and the elote man
 const DOG_COATS = [[[0.72, 0.52, 0.3], [0.95, 0.88, 0.75]], [[0.2, 0.17, 0.15], [0.75, 0.6, 0.42]], [[0.9, 0.82, 0.62], [0.98, 0.95, 0.9]], [[0.55, 0.35, 0.2], [0.3, 0.2, 0.12]], [[0.6, 0.58, 0.55], [0.9, 0.9, 0.88]], [[0.82, 0.6, 0.3], [0.45, 0.3, 0.18]]];
 export function makeDog(i = 0) { // a skinny low-poly mutt: faces -Z, legs swing, tail wags, the head dips to sniff
-  const [coat, patch] = DOG_COATS[i % DOG_COATS.length], m = mat(), root = new THREE.Group();
+  const [coat, patch] = DOG_COATS[i % DOG_COATS.length], m = mat(), root = grounded(new THREE.Group(), 0.2, 0.44);
   const body = [B(0.24, 0.24, 0.62, 0, 0.5, 0, coat), B(0.2, 0.06, 0.3, 0, 0.62, -0.05, patch), B(0.2, 0.2, 0.22, 0, 0.6, -0.32, coat)];
   root.add(new THREE.Mesh(mergeGeometries(body), m));
   const head = new THREE.Group(); head.position.set(0, 0.66, -0.4);
@@ -527,7 +547,7 @@ export function makeDog(i = 0) { // a skinny low-poly mutt: faces -Z, legs swing
   return { root, legs, head, tail, phase: i * 1.7 };
 }
 export function makeEloteCart() { // a little steel cart with a striped umbrella, a pot of steaming corn, chili, lime and mayo; the vendor beside it
-  const m = mat(), root = new THREE.Group();
+  const m = mat(), root = grounded(new THREE.Group(), 0.9, 0.62);
   const steel = [0.78, 0.8, 0.82], dark = [0.2, 0.2, 0.22], corn = [1, 0.85, 0.25], husk = [0.62, 0.78, 0.35];
   const g = [B(1.3, 0.7, 0.7, 0, 0.75, 0, steel), B(1.36, 0.06, 0.76, 0, 1.12, 0, [0.6, 0.62, 0.65]), B(1.3, 0.25, 0.04, 0, 0.6, -0.36, [0.95, 0.3, 0.5]),
     painted(new THREE.CylinderGeometry(0.06, 0.06, 2.1, 5).translate(0.55, 1.6, 0.25), [0.85, 0.85, 0.85]),
@@ -540,7 +560,8 @@ export function makeEloteCart() { // a little steel cart with a striped umbrella
   for (let i = 0; i < 4; i++) g.push(painted(new THREE.CylinderGeometry(0.04, 0.045, 0.3, 6).rotateZ(Math.PI / 2).translate(0.05, 1.19, 0.12 - i * 0.09), i % 2 ? corn : husk)); // a few on the grill
   root.add(new THREE.Mesh(mergeGeometries(g), m));
   const umb = new THREE.Group(); umb.position.set(0.55, 2.65, 0.25);
-  for (let i = 0; i < 8; i++) { const c = new THREE.ConeGeometry(1.15, 0.45, 2, 1, true, (i / 8) * Math.PI * 2, Math.PI / 4); umb.add(new THREE.Mesh(painted(c, i % 2 ? [1, 1, 1] : [0.95, 0.2, 0.25]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }))); }
+  const panels = []; for (let i = 0; i < 8; i++) panels.push(painted(new THREE.ConeGeometry(1.15, 0.45, 2, 1, true, (i / 8) * Math.PI * 2, Math.PI / 4), i % 2 ? [1, 1, 1] : [0.95, 0.2, 0.25]));
+  umb.add(new THREE.Mesh(mergeGeometries(panels), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }))); // eight panels, one mesh
   root.add(umb);
   // the vendor: white apron, straw hat, a big mustache. Arms move (fanning the grill, holding up an elote).
   const v = person(() => 0.3, { shirt: [0.92, 0.3, 0.3], pants: [0.25, 0.3, 0.45], boots: [0.25, 0.18, 0.12], skin: SKIN[2],
@@ -603,7 +624,7 @@ export function makeTruck() {
     const len = Math.hypot(bx - ax, by - ay, bz - az), geo = new THREE.BoxGeometry(0.035, 0.035, len);
     const o = new THREE.Object3D(); o.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2); o.lookAt(bx, by, bz); o.updateMatrix(); geo.applyMatrix4(o.matrix); g.push(painted(geo, rope));
   }
-  const root = new THREE.Group(); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
+  const root = grounded(new THREE.Group(), 1.3, 3.0); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
   const show = new THREE.Group(); show.position.set(0, 3.6, 0.7); root.add(show); // the gun on offer spins up here
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffc23a, transparent: true, opacity: 0.8, fog: false })); ring.rotation.x = Math.PI / 2; ring.position.y = -0.3; show.add(ring);
   return { root, show };
@@ -619,7 +640,7 @@ export function makeJeep() {
   for (const [x, z] of [[-0.9, -0.5], [0.9, -0.5], [-0.9, 0.5], [0.9, 0.5]]) g.push(B(0.07, 1.1, 0.07, x, 1.65, z, black));
   g.push(B(1.9, 0.07, 0.07, 0, 2.2, -0.5, black), B(1.9, 0.07, 0.07, 0, 2.2, 0.5, black), B(0.07, 0.07, 1.0, -0.9, 2.2, 0, black), B(0.07, 0.07, 1.0, 0.9, 2.2, 0, black));
   g.push(painted(new THREE.CylinderGeometry(0.1, 0.12, 0.8, 6).translate(0, 1.5, 1.15), black)); // gun post
-  const root = new THREE.Group(); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
+  const root = grounded(new THREE.Group(), 1.35, 2.4); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
   const turret = new THREE.Group(); turret.position.set(0, 1.95, 1.15); root.add(turret);
   turret.add(new THREE.Mesh(mergeGeometries([B(0.3, 0.25, 0.7, 0, 0, -0.1, [0.4, 0.42, 0.25]), painted(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8).rotateX(Math.PI / 2).translate(0, 0.02, -0.75), black), B(0.6, 0.4, 0.04, 0, 0.1, -0.45, [0.4, 0.42, 0.25])]), mat()));
   return { root, turret };

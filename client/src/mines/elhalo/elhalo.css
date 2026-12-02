@@ -107,41 +107,51 @@
 .elh-top3 { margin: 0; padding: 0; list-style: none; font-family: 'VT323', monospace; font-size: 20px; line-height: 1.2; }
 .elh-top3 li:first-child { color: var(--sun); }
 
-/* touch pad: left-thumb stick, right-half look, right-thumb cluster. Pockets come from --stick-* / --acts-*. */
-.elh-pad { position: absolute; inset: 0; z-index: 2; touch-action: none; }
+/* touch pad: left-thumb stick, right-half look, the right thumb's buttons on arcs around FIRE, ACCIÓN above the
+   stick. Every spot and size comes from thumbPockets() in controls.js: the pockets as --stick-* / --rest-* on the
+   pad, each button's box as --x/--y/--w/--h on itself. Nothing here is placed by a media query. */
+.elh-pad { position: absolute; inset: 0; z-index: 2; touch-action: none; font-family: 'VT323', monospace; }
 .elh-pad[hidden] { display: none; }
 .elh-look { position: absolute; inset: 0; pointer-events: none; }
-.elh-stick { position: absolute; left: max(var(--stick-left, 10px), var(--safe-l)); bottom: max(var(--stick-bottom, 10px), var(--safe-b)); width: var(--stick-w, 42%); height: var(--stick-h, 55%); }
-.elh-base { position: absolute; left: 90px; top: calc(100% - 100px); width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.28); pointer-events: none; }
-.elh-base.on { background: rgba(255,255,255,.14); }
-.elh-knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255,255,255,.35); border: 1px solid rgba(255,255,255,.6); }
-.elh-acts { position: absolute; right: max(var(--acts-right, 10px), var(--safe-r)); bottom: max(var(--acts-bottom, 10px), var(--safe-b)); width: var(--acts-w, 220px); height: 220px; pointer-events: none; }
-.elh-acts button { pointer-events: auto; touch-action: none; font: inherit; font-family: 'VT323', monospace; font-size: 15px; letter-spacing: .04em; color: #fff; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.28); border-radius: 10px; padding: 0; -webkit-tap-highlight-color: transparent; min-width: 48px; min-height: 48px; }
-.elh-acts button.on { background: rgba(255,194,58,.55); }
-.elh-acts .fire { position: absolute; right: 0; bottom: 0; width: 96px; height: 96px; min-width: 96px; min-height: 96px; background: rgba(255,61,139,.4); font-size: 22px; border-radius: 50%; }
-.elh-acts .jump { position: absolute; right: 108px; bottom: 6px; width: 56px; height: 56px; }
-.elh-acts .crouch { position: absolute; right: 108px; bottom: 70px; width: 56px; height: 56px; font-size: 13px; }
-.elh-acts .reload { position: absolute; right: 48px; bottom: 108px; width: 52px; height: 48px; font-size: 12px; }
-.elh-acts .swap { position: absolute; right: 0; bottom: 108px; width: 52px; height: 48px; font-size: 12px; }
-.elh-acts .ads { position: absolute; right: 0; bottom: 162px; width: 52px; height: 48px; display: none; font-size: 14px; }
-.elh-acts .ads.show { display: block; }
-.elh-acts .act { position: absolute; right: 0; bottom: 214px; width: 100%; height: 52px; min-height: 52px; border-radius: 26px; font-size: 20px; letter-spacing: .1em; opacity: 0; pointer-events: none; }
-.elh-acts .act.ready { opacity: 1; pointer-events: auto; background: rgba(31,199,192,.55); border-color: #9ffff4; }
-.elh-more { position: absolute; right: 108px; bottom: 134px; width: 56px; pointer-events: auto; }
-.elh-more .more { width: 56px; height: 48px; font-size: 13px; }
-.elh-more-pop { display: none; position: absolute; right: 0; bottom: calc(100% + 6px); flex-direction: column; gap: 6px; }
-.elh-more.open .elh-more-pop { display: flex; }
-.elh-more-pop button { width: 86px; height: 48px; font-size: 13px; line-height: 1.05; }
+.elh-stick { position: absolute; left: var(--stick-left, 10px); bottom: var(--stick-bottom, 10px); width: var(--stick-w, 42%); height: var(--stick-h, 50%); pointer-events: none; }
+.elh-base { position: absolute; left: var(--rest-x, 90px); top: calc(100% - var(--rest-y, 96px)); width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; background: rgba(20,8,24,.2); border: 1.5px solid rgba(255,255,255,.4); pointer-events: none; }
+.elh-base.on { background: rgba(20,8,24,.3); border-color: rgba(255,255,255,.65); }
+.elh-knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255,255,255,.4); border: 1.5px solid rgba(255,255,255,.7); }
+.elh-pad [data-pad-btn] { position: absolute; left: var(--x, 0); top: var(--y, 0); width: var(--w, 52px); height: var(--h, 52px); display: flex; align-items: center; justify-content: center; margin: 0; padding: 0;
+  font: inherit; line-height: 1; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.6); background: rgba(20,8,24,.36); border: 1.5px solid rgba(255,255,255,.5); border-radius: 50%;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.elh-pad:not([data-laid]) [data-pad-btn] { visibility: hidden; }
+.elh-pad [data-pad-btn].held { background: rgba(31,199,192,.5); border-color: #9ffff4; }
+.elh-pad [data-pad-btn].on { background: rgba(255,194,58,.6); border-color: #fff; }
+.elh-ico { display: block; width: 24px; height: 24px; filter: drop-shadow(0 1px 0 rgba(0,0,0,.55)); pointer-events: none; }
+.elh-pad .fire { background: rgba(255,61,139,.42); border-color: rgba(255,190,215,.8); font-size: 26px; letter-spacing: .06em; }
+.elh-pad .fire.on { background: rgba(255,61,139,.75); }
+.elh-pad .nade { gap: 3px; font-size: 22px; }
+.elh-pad .nade span { color: var(--rosa); text-shadow: 0 0 2px #000, 0 1px 0 #000; pointer-events: none; }
+.elh-pad .nade b { font-weight: 400; pointer-events: none; }
+.elh-pad .nade.empty { opacity: .45; }
+.elh-pad .ads, .elh-pad .sticky { display: none; }
+.elh-pad .ads.show, .elh-pad .sticky.show { display: flex; }
+.elh-pad .act { border-radius: 999px; font-size: 22px; letter-spacing: .1em; background: rgba(31,199,192,.6); border-color: #9ffff4; opacity: 0; pointer-events: none; }
+.elh-pad .act.ready { opacity: 1; pointer-events: auto; }
+/* the controls card: by itself the first time (it never takes a touch), from CONTROLES in the menu after that */
+.elh-help { position: absolute; z-index: 5; top: max(56px, calc(var(--safe-t) + 50px)); left: max(8px, var(--safe-l)); max-width: min(400px, calc(100% - 16px)); padding: 7px 12px 9px;
+  display: grid; gap: 6px; font-family: 'VT323', monospace; color: #ffe9d0; background: rgba(20,8,24,.8); border: 1px solid rgba(255,194,58,.5); pointer-events: none; animation: elh-help-in .25s ease-out; }
+.elh-help.open { z-index: 7; background: rgba(20,8,24,.92); pointer-events: auto; }
+.elh-help p { margin: 0; font-size: 17px; line-height: 1.1; letter-spacing: .03em; }
+.elh-help ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 5px 14px; font-size: 17px; letter-spacing: .06em; }
+.elh-help li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.elh-help li .elh-ico { width: 18px; height: 18px; flex: none; }
+.elh-help li i { width: 18px; font-style: normal; text-align: center; color: var(--rosa); }
+.elh-help .m-link { justify-self: start; min-height: 44px; padding: 0 12px 0 0; font-family: inherit; font-size: 18px; letter-spacing: .08em; color: var(--sun); }
+@media (max-width: 480px) { .elh-help ul { grid-template-columns: repeat(3, auto); } }
+@keyframes elh-help-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .elh-help { animation: none; } }
 
 /* phones in landscape: shorter, tighter */
 @media (max-height: 460px) {
   .elh-top { top: 4px; } .elh-score b { font-size: 24px; } .elh-ammo .elh-ammo-read { font-size: 24px; } .elh-ammo .elh-wname { font-size: 11px; }
-  .elh-acts { height: 196px; } .elh-acts .fire { width: 84px; height: 84px; min-width: 84px; min-height: 84px; }
-  .elh-acts .jump { right: 92px; width: 52px; height: 52px; } .elh-acts .crouch { right: 92px; bottom: 62px; width: 52px; height: 52px; }
-  .elh-acts .reload, .elh-acts .swap { height: 48px; bottom: 96px; } .elh-acts .ads { bottom: 148px; }
-  .elh-acts .act { bottom: 196px; height: 48px; font-size: 18px; }
-  .elh-more { right: 92px; bottom: 118px; }
-  .elh-base { left: 80px; top: calc(100% - 84px); }
+  .elh-pad .act { font-size: 20px; }
   .elh-title { padding-bottom: 14px; gap: 6px; } .elh-title p { font-size: 17px; } .elh-logo { font-size: 52px; }
   .elh-feed { top: 96px; font-size: 14px; } .elh-count { display: none; } .elh-prompt { top: calc(50% + 30px); font-size: 16px; } .elh-pbar { top: calc(50% + 54px); }
 }
@@ -149,17 +159,33 @@
 @media (prefers-reduced-motion: reduce) { .elh-bars.down .elh-shield, .elh-vig.down, .elh-ammo.reloading b, .elh-ammo.low .elh-ammo-read, .elh-ammo.empty .elh-ammo-read { animation: none; } }
 
 /* in-match pause / rotate / settings; safe-area on the HUD */
-.m-elh.elh-inmatch .elh-top { top: max(8px, var(--safe-t)); padding-left: var(--safe-l); padding-right: max(48px, var(--safe-r)); }
+.m-elh.elh-inmatch .elh-top { top: max(8px, var(--safe-t)); padding-left: var(--safe-l); padding-right: var(--safe-r); }
+.m-elh.touch.elh-inmatch .elh-top { padding-left: calc(max(6px, var(--safe-l)) + 46px); } /* the score starts clear of the menu button */
 .elh-pause { position: absolute; top: max(6px, var(--safe-t)); left: max(6px, var(--safe-l)); z-index: 6; width: 44px; height: 44px; border-radius: 10px; border: 1px solid rgba(255,194,58,.5); background: rgba(20,8,24,.72); color: #ffc23a; font: 22px/1 'VT323', monospace; pointer-events: auto; }
-.elh-menu { position: absolute; top: max(54px, calc(var(--safe-t) + 48px)); left: max(8px, var(--safe-l)); z-index: 7; min-width: 220px; max-width: min(360px, 92vw); padding: 10px 12px; background: rgba(20,8,24,.92); border: 1px solid rgba(255,194,58,.5); display: grid; gap: 8px; pointer-events: auto; }
-.elh-menu .m-doom-exit { max-width: none; }
+.elh-menu { position: absolute; top: max(54px, calc(var(--safe-t) + 48px)); left: max(8px, var(--safe-l)); z-index: 7; min-width: 220px; max-width: min(360px, calc(100% - 16px)); max-height: calc(100% - max(62px, calc(var(--safe-t) + 56px)));
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 8px 12px; background: rgba(20,8,24,.94); border: 1px solid rgba(255,194,58,.5); display: grid; gap: 2px 20px; align-content: start; pointer-events: auto;
+  font-family: 'VT323', monospace; font-size: 20px; color: #ffe9d0; }
+.elh-menu .m-link { min-height: 44px; padding: 0 6px; text-align: left; font-size: 20px; letter-spacing: .08em; color: #ffe9d0; }
+.elh-menu .m-link:hover, .elh-menu .m-link:focus-visible { background: var(--sun); color: #2a1420; }
+.elh-menu .m-btn { min-height: 44px; max-width: none; margin: 2px 0 4px; padding: 6px 14px; font-size: 20px; color: #2a1420; background: var(--sun); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+.elh-menu .elh-settings { gap: 0; font-size: 20px; }
+.elh-menu .elh-settings label { min-height: 44px; align-content: center; }
+.elh-menu .elh-settings label.check { grid-template-columns: 24px 1fr; }
+.elh-menu .elh-settings input[type=range] { height: 26px; margin: 0; accent-color: var(--rosa); }
+.elh-menu .elh-settings input[type=checkbox] { width: 22px; height: 22px; margin: 0; accent-color: var(--tq); }
+/* a phone on its side has no height to spare: buttons in one column, the sliders beside them */
+@media (orientation: landscape) and (max-height: 560px) {
+  .elh-menu { grid-template-columns: auto minmax(170px, 210px); max-width: min(480px, calc(100% - 16px)); }
+  .elh-menu > * { grid-column: 1; }
+  .elh-menu > .elh-settings { grid-column: 2; grid-row: 1 / span 6; align-self: start; }
+}
 .elh-settings { display: grid; gap: 6px; font-family: 'VT323', monospace; color: #ffe9d0; font-size: 16px; }
 .elh-settings label { display: grid; grid-template-columns: 1fr; gap: 2px; letter-spacing: .08em; }
 .elh-settings label.check { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
 .elh-settings input[type=range] { width: 100%; }
 .elh-rotate { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; align-content: center; gap: 14px; background: rgba(20,8,24,.88); color: #ffe9d0; font-family: 'VT323', monospace; text-align: center; padding: 20px; pointer-events: auto; }
 .elh-rotate p { margin: 0; font-size: 22px; letter-spacing: .06em; max-width: 18em; }
-.elh-rotate button { font: inherit; font-size: 18px; letter-spacing: .1em; color: #2a1420; background: var(--sun); border: 0; border-radius: 8px; padding: 8px 16px; }
+.elh-rotate button { font: inherit; font-size: 18px; letter-spacing: .1em; color: #2a1420; background: var(--sun); border: 0; border-radius: 8px; padding: 8px 16px; min-height: 44px; }
 .elh-rotate.slim { inset: auto 8px auto 8px; top: max(52px, calc(var(--safe-t) + 46px)); background: rgba(20,8,24,.84); border: 1px solid rgba(255,194,58,.4); border-radius: 10px; padding: 8px 12px; grid-auto-flow: column; justify-content: center; }
 
 /* ---- v2 HUD bits: second gun, grenade type, sniper scope, headshot pop, bleed-out ring, extra pad buttons */
@@ -170,6 +196,7 @@
 .elh-reticle.melee { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 4px; transform: rotate(45deg); }
 .elh-reticle.off { opacity: 0; }
 .elh-reticle { background: conic-gradient(rgba(255,61,90,.7) calc(var(--charge, 0) * 360deg), transparent 0); }
+.elh-reticle { scale: var(--bloom, 1); } /* breathes with the gun's spread and pops on every round (game.js sets --bloom) */
 .elh-hs { position: absolute; left: 50%; top: calc(50% - 46px); transform: translateX(-50%) scale(.6); font-family: 'Rye', serif; font-size: 18px; color: #ff4a5a; text-shadow: 0 2px 0 #3a0a14; opacity: 0; transition: opacity .1s, transform .1s; }
 .elh-hs.on { opacity: 1; transform: translateX(-50%) scale(1); }
 .elh-scope { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .12s;
