@@ -136,6 +136,14 @@ async function measure(p) {
         w: Math.round(r.width), h: Math.round(r.height),
       };
     });
+    // card anatomy (phone list): thumbs one size, buttons one size and fully inside their card with breathing room
+    const cards = [...document.querySelectorAll('[data-test=lobby-games] .slots-promo')].map((c) => {
+      const cr = c.getBoundingClientRect(), art = c.querySelector(':scope > .sp-art, :scope > .bj-promo-art, :scope > .foff-thumb')?.getBoundingClientRect();
+      const go = c.querySelector('.sp-go')?.getBoundingClientRect();
+      const txt = [...c.querySelectorAll('.sp-txt b, .sp-desc')].map((e) => e.scrollWidth > e.clientWidth + 1);
+      return { h: cr.height, art: art && [Math.round(art.width), Math.round(art.height), Math.round(art.left - cr.left), Math.round(art.top - cr.top + art.height / 2 - cr.height / 2)],
+        go: go && [Math.round(go.width), Math.round(go.height), Math.round(cr.right - go.right), Math.round(go.top - cr.top), Math.round(cr.bottom - go.bottom)], clipped: txt.some(Boolean), right: Math.round(cr.right), left: Math.round(cr.left) };
+    });
     const promo = document.querySelector('[data-test=lobby-games], .lb-games-col');
     const scrollable = promo && (promo.scrollHeight > promo.clientHeight + 2);
     const skipped = [...document.querySelectorAll('.sp-desc')].map((el) => el.textContent.trim());
@@ -143,7 +151,7 @@ async function measure(p) {
     const banner = getComputedStyle(document.querySelector('.host-banner') || document.body).display;
     const marquee = getComputedStyle(document.querySelector('.marquee5') || document.body).display;
     return {
-      view, top, bottom: Math.round(bottom), buttons, scrollable, skipped, slotsNote,
+      cards, view, top, bottom: Math.round(bottom), buttons, scrollable, skipped, slotsNote,
       bannerOn: !!document.querySelector('.host-banner') && banner !== 'none',
       marqueeOn: !!document.querySelector('.marquee5') && marquee !== 'none',
     };
@@ -189,7 +197,7 @@ async function main() {
   });
   try {
     const u = await login('Patch');
-    writeWatched(dataDir, u.id);
+    if (!process.env.FOFF_UNWATCHED) writeWatched(dataDir, u.id);
     // A waiting table would otherwise show the "needs players" strip on the Games tab.
     const created = await fetch(B + '/api/tables', {
       method: 'POST',
@@ -205,7 +213,7 @@ async function main() {
     await wait(400);
     srv = await startServer(dataDir);
     const me = await fetch(B + '/api/me', { headers: { cookie: u.cookie } }).then((x) => x.json());
-    if (!me.foffWatched) throw new Error('foff unlock failed');
+    if (!me.foffWatched && !process.env.FOFF_UNWATCHED) throw new Error('foff unlock failed');
 
     for (const [name, size] of Object.entries(SIZES)) {
       const { ctx, p } = await openGames(browser, u, size);
@@ -221,6 +229,17 @@ async function main() {
       }
       check(info.buttons.every((b) => b.inView && !b.missing), `${size.label}: all game card buttons are within the viewport`);
       check(!info.scrollable, `${size.label}: game cards do not require scrolling`);
+      if (size.mobile) {
+        const c = info.cards, same = (f) => new Set(c.map(f)).size === 1;
+        check(c.length === 6, `${size.label}: six cards`);
+        check(same((x) => x.art.slice(0, 3).join()), `${size.label}: every thumb is the same size and left-aligned ${JSON.stringify(c.map((x) => x.art))}`);
+        check(same((x) => x.go.slice(0, 3).join()), `${size.label}: every button is the same size and the same inset from the card edge ${JSON.stringify(c.map((x) => x.go))}`);
+        check(c.every((x) => x.go[3] >= 6 && x.go[4] >= 6), `${size.label}: buttons sit fully inside their cards (6px+ top and bottom)`);
+        check(c.every((x) => x.go[1] >= 36), `${size.label}: buttons stay thumb-sized`);
+        check(c.every((x) => Math.abs(x.art[3]) <= 1), `${size.label}: thumbs are vertically centred in their cards`);
+        check(c.every((x) => !x.clipped), `${size.label}: no title or blurb is clipped`);
+        check(Math.max(...c.map((x) => x.h)) - Math.min(...c.map((x) => x.h)) <= 22, `${size.label}: card heights are even ${c.map((x) => Math.round(x.h))}`);
+      }
       check(info.skipped.includes("You're skipped!"), `${size.label}: SCUM line is You're skipped!`);
       check(info.skipped.includes('Donde esta la freaking buffadora'), `${size.label}: El Halo blurb is Donde esta la freaking buffadora`);
       check(!info.slotsNote, `${size.label}: no Play money only note on the slots card`);

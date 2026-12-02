@@ -16,7 +16,7 @@ const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR || '/workspace/pw/
 const OUT = process.env.OUT || '/workspace/bba-bichos-shots/v2';
 fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-bichos-e2e-'));
-const { app, service, shutdown } = createApp({ dataDir: dir, staticDir: path.join(ROOT, 'dist'), env: { ...process.env, DEV_LOGIN: '1', SLACK_BOT_TOKEN: '', BICHOS_TICK_MS: '0' }, marketSources: {}, snapshots: false });
+const { app, service, bichos, shutdown } = createApp({ dataDir: dir, staticDir: path.join(ROOT, 'dist'), env: { ...process.env, DEV_LOGIN: '1', SLACK_BOT_TOKEN: '', BICHOS_TICK_MS: '0' }, marketSources: {}, snapshots: false });
 const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
 const B = `http://127.0.0.1:${server.address().port}`;
 const fails = [];
@@ -257,6 +257,26 @@ await skipReplays(p);
 await p.waitForSelector('[data-test=bichos-over]', { timeout: 20000 }); await wait(700);
 await shot(p, 'phone-13-victory.png');
 
+// 6. a win pays +30 XP to the partner, once, and the victory card says so
+{
+  const partner = () => service.barn.bugs(u.id)[0];
+  const xp0 = partner().xp || 0;
+  const w = await u.api('POST', '/bichos/tables', { mode: 'cpu', cpu: 1, level: 'facil' });
+  const tb = bichos.doc.tables[w.code];
+  for (const b of tb.state.bugs) if (b.team !== tb.state.team) { b.alive = false; b.hp = 0; b.st = 'gone'; } // everyone else is out
+  const fin = await u.api('POST', `/bichos/tables/${w.code}/turn`, { n: tb.state.turn, events: [{ f: 0, k: 'end' }] });
+  check(fin.status === 'over' && fin.result?.xp?.xp === 30, `the win pays 30 XP: ${JSON.stringify(fin.result?.xp)}`);
+  check((partner().xp || 0) === xp0 + 30, 'the partner got the XP in the barn');
+  await p.goto(`${B}/bichos/${w.code}`); await p.waitForSelector('[data-test=bichos-game]'); await wait(600);
+  await skipReplays(p);
+  await p.waitForSelector('[data-test=bichos-over]', { timeout: 20000 }); await wait(700);
+  const xpText = await G(p, () => document.querySelector('[data-test=bichos-xp]')?.textContent || '');
+  check(/\+30 XP/.test(xpText) && xpText.includes(fin.result.xp.name), `the victory card shows +30 XP and the bug's name: "${xpText}"`);
+  check(await noScroll(p), 'victory card fits the screen');
+  await shot(p, 'phone-15-victory-xp.png');
+  await p.reload(); await p.waitForSelector('[data-test=bichos-game]'); await wait(800); await skipReplays(p);
+  check((partner().xp || 0) === xp0 + 30, 'reloading the victory does not pay again');
+}
 check(service.store.players[u.id].bankroll === bank0, 'no money moved');
 await browser.close();
 shutdown(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); fs.rmSync(dir, { recursive: true, force: true });

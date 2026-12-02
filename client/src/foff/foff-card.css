@@ -58,19 +58,6 @@
   .lb-games .foff-thumb { display: none; }
   .lb-games .foff-watch .sp-go { width: 100%; justify-content: center; padding-inline: 6px; font-size: 12px; white-space: nowrap; }
 }
-@media (max-width: 899px) {
-  .lobby5.narrow .promo-pair .foff-watch .sp-go { min-height: 44px; }
-}
-@media (max-height: 520px) and (orientation: landscape) {
-  .promo-pair .foff-thumb { width: 48px; height: 28px; }
-}
 @media (prefers-reduced-motion: reduce) {
   .foff-confetti i { animation: none !important; }
-}
-
-@media (max-width: 899px) {
-  .lobby5.narrow .promo-pair .foff-thumb { width: 64px; height: 36px; }
-}
-@media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
-  .lobby5.narrow .promo-pair .foff-thumb { width: 48px; height: 28px; }
 }

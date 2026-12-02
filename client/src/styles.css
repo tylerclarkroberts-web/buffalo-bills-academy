@@ -1620,7 +1620,6 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
 /* v51: blackjack + slots always reachable on phones (no Join-by-code tab) */
 .promo-pair.under { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .lb-games-col { justify-content: flex-start; }
-.lobby5.narrow .promo-pair .sp-go { min-height: 44px; }
 
 /* v51d: Your tables tab — full height for the pager list (Games lives on its own tab) */
 .lobby5.narrow .lobby-panel .panel-body.tables-tab { gap: 0; }
@@ -1872,44 +1871,6 @@ button, .btn, [role=button], label { touch-action: manipulation; }
     min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     padding: 8px 10px 10px; gap: 6px;
   }
-  .lobby5.narrow .promo-pair {
-    flex: 1 1 auto; min-height: 0; gap: 6px;
-    overflow-y: auto; overscroll-behavior: contain;
-  }
-  .lobby5.narrow .promo-pair > .slots-promo:not(.bare) {
-    margin-top: 0; padding: 5px 8px; gap: 8px;
-  }
-  .lobby5.narrow .promo-pair .sp-art, .lobby5.narrow .promo-pair .elh-promo-art { width: 40px; height: 40px; }
-  .lobby5.narrow .promo-pair .bj-promo-art {
-    width: 46px; height: 40px; transform: scale(.75); transform-origin: left center;
-  }
-  .lobby5.narrow .promo-pair .sc-promo-art svg { width: 40px; height: 40px; }
-  .lobby5.narrow .promo-pair .elh-promo-art { border-radius: 6px; image-rendering: auto; }
-  /* Icon + title/line + button on one compact row; keep the short descriptor. */
-  .lobby5.narrow .promo-pair .sp-txt {
-    flex: 1; min-width: 0;
-    flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 8px;
-  }
-  .lobby5.narrow .promo-pair .sp-txt b { display: inline; font-size: 14px; line-height: 1.15; }
-  .lobby5.narrow .promo-pair .sp-desc { font-size: 11.5px; line-height: 1.2; }
-  .lobby5.narrow .promo-pair .sp-go { margin-left: auto; }
-}
-
-/* Short portrait phones (iPhone SE / 8): six cards, so a hair tighter: 40px buttons, 4px gaps. */
-@media (max-width: 899px) and (orientation: portrait) and (max-height: 700px) {
-  .lobby5.narrow.tab-games .lobby-panel .panel-body.games-tab { padding: 6px 8px 8px; }
-  .lobby5.narrow .promo-pair { gap: 4px; }
-  .lobby5.narrow .promo-pair > .slots-promo:not(.bare) { padding: 3px 8px; }
-  .lobby5.narrow .promo-pair .sp-go { min-height: 40px; padding-block: 4px; }
-}
-
-/* Landscape phones: three across so the six compact cards share the short height. */
-@media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
-  .lobby5.narrow .promo-pair {
-    display: grid; grid-template-columns: 1fr 1fr 1fr; align-content: start; gap: 6px;
-  }
-  .lobby5.narrow .promo-pair > .slots-promo:not(.bare) { margin-top: 0; padding: 4px 8px; }
-  .lobby5.narrow .promo-pair .sp-txt b { display: inline; }
 }
 
 /* ★ EVOLVED · Stage II: a stage is a badge, not Roman numerals after a name (client/src/barn/evoBadge.js). */
@@ -1919,3 +1880,71 @@ button, .btn, [role=button], label { touch-action: manipulation; }
 
 .evo-news-banner.dying-banner { background: rgba(160,20,30,.92); border-color: #ff4a4a; color: #fff; font-weight: 700; }
 .evo-news-banner.dying-banner .btn { background: #ff4a4a; color: #fff; }
+
+/* v87: Games tab on phones: one tight, even card per game.
+   [thumb] [title / blurb] [button] on a grid, so every thumb is the same tile, every button the same size and
+   column, and the blurb always sits under the title. Only the narrow lobby; desktop cards are untouched. */
+@media (max-width: 899px) {
+  .lobby5.narrow .promo-pair {
+    flex: 1 1 auto; min-height: 0; gap: 8px; margin: 0; padding: 0;
+    overflow-y: auto; overscroll-behavior: contain;
+  }
+  .lobby5.narrow .promo-pair > div[data-test='foff-card'] { display: contents; }
+  .lobby5.narrow .promo-pair .slots-promo:not(.bare) {
+    --tile: 46px; --go: 96px;
+    display: grid; grid-template-columns: var(--tile) minmax(0, 1fr) var(--go);
+    grid-template-areas: 'art title go' 'art desc go';
+    grid-template-rows: auto auto; align-content: center; align-items: center; column-gap: 10px; row-gap: 1px;
+    box-sizing: border-box; min-height: 64px; margin: 0; padding: 8px 10px;
+    border-radius: 14px; flex: none; position: relative;
+  }
+  .lobby5.narrow .promo-pair .slots-promo .sp-txt { display: contents; }
+  .lobby5.narrow .promo-pair .slots-promo .sp-txt b {
+    grid-area: title; align-self: end; display: block; margin: 0; font-size: 14px; line-height: 1.15; color: #ffe9a0;
+  }
+  .lobby5.narrow .promo-pair .slots-promo .sp-desc {
+    grid-area: desc; align-self: start; display: block; margin: 0; font-size: 12px; line-height: 1.25; color: var(--paper-2);
+  }
+  .lobby5.narrow .promo-pair .slots-promo .sp-go {
+    grid-area: go; justify-self: stretch; width: 100%; min-height: 40px; height: 40px; margin: 0; padding: 0 4px;
+    display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 12px; letter-spacing: 0; box-sizing: border-box;
+  }
+  .lobby5.narrow .promo-pair .slots-promo .sp-go { color: #10200a; text-shadow: none; }
+  .lobby5.narrow .promo-pair .slots-promo.foff-watch .sp-go { color: #16241b; }
+  .lobby5.narrow .promo-pair .slots-promo .sp-go .arrow { display: none; }
+  /* the thumb tile: same size, radius, frame and centring for every game */
+  .lobby5.narrow .promo-pair .slots-promo > .sp-art,
+  .lobby5.narrow .promo-pair .slots-promo > .bj-promo-art,
+  .lobby5.narrow .promo-pair .slots-promo > .foff-thumb {
+    grid-area: art; width: var(--tile); height: var(--tile); box-sizing: border-box; margin: 0; transform: none;
+    border-radius: 11px; border: 1px solid rgba(255, 233, 160, .22); background: #1a1016; overflow: hidden;
+    filter: none; image-rendering: pixelated;
+  }
+  .lobby5.narrow .promo-pair .slots-promo > svg.sp-art { padding: 3px; }
+  .lobby5.narrow .promo-pair .slots-promo > .sc-promo-art { display: grid; place-items: center; padding: 3px; }
+  .lobby5.narrow .promo-pair .slots-promo > .sc-promo-art svg { width: 100%; height: 100%; }
+  .lobby5.narrow .promo-pair .slots-promo > .elh-promo-art { padding: 0; object-fit: cover; image-rendering: auto; }
+  .lobby5.narrow .promo-pair .slots-promo > .foff-thumb { padding: 0; border-color: rgba(255, 216, 74, .45); }
+  .lobby5.narrow .promo-pair .slots-promo > .foff-thumb i::before { border-width: 7px 0 7px 12px; }
+  .lobby5.narrow .promo-pair .slots-promo > .bj-promo-art i {
+    top: 7px; width: 24px; height: 32px; border-radius: 4px; border-width: 1.5px; padding: 2px 3px; font-size: 10px; box-shadow: 0 2px 4px rgba(0,0,0,.4);
+  }
+  .lobby5.narrow .promo-pair .slots-promo > .bj-promo-art i:first-child { left: 5px; }
+  .lobby5.narrow .promo-pair .slots-promo > .bj-promo-art i.red { left: 17px; }
+  .lobby5.narrow .promo-pair .foff-confetti { position: absolute; }
+}
+@media (max-width: 389px) {
+  .lobby5.narrow .promo-pair .slots-promo:not(.bare) { --tile: 42px; --go: 90px; column-gap: 9px; padding-inline: 8px; }
+  .lobby5.narrow .promo-pair .slots-promo .sp-txt b { font-size: 13.5px; }
+  .lobby5.narrow .promo-pair .slots-promo .sp-go { font-size: 11.5px; }
+}
+/* short portrait phones (SE / 8): same cards, a touch tighter */
+@media (max-width: 899px) and (orientation: portrait) and (max-height: 700px) {
+  .lobby5.narrow .promo-pair { gap: 6px; }
+  .lobby5.narrow .promo-pair .slots-promo:not(.bare) { min-height: 60px; padding: 6px 10px; }
+}
+/* landscape phones: two columns */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
+  .lobby5.narrow .promo-pair { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 6px; }
+  .lobby5.narrow .promo-pair .slots-promo:not(.bare) { min-height: 56px; padding: 5px 8px; --tile: 44px; grid-template-columns: var(--tile) minmax(0, 1fr) 96px; column-gap: 10px; }
+}

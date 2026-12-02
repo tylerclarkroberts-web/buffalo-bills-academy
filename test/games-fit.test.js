@@ -21,9 +21,13 @@ test('Games tab CSS hides the marquee and host strip on phones and keeps a scrol
   assert.match(block, /\.panel-body\.games-tab/);
   assert.match(block, /overflow-y: auto/);
   assert.match(block, /\.lobby5\.narrow \.promo-pair/);
-  assert.match(block, /\.sp-art(?:, [^\n]+)? \{ width: 40px; height: 40px; \}/);
+  // v87: one even card per game: [thumb tile] [title / blurb] [button], same size thumbs and buttons, button inside the card
+  assert.match(block, /--tile: 4\d?px/);
+  assert.match(block, /grid-template-columns: var\(--tile\) minmax\(0, 1fr\) var\(--go\)/);
+  assert.match(block, /grid-template-areas: 'art title go' 'art desc go'/);
+  assert.match(block, /\.slots-promo > \.foff-thumb/);
   assert.match(block, /orientation: landscape/);
-  assert.match(block, /grid-template-columns: 1fr 1fr 1fr/);
+  assert.match(block, /grid-template-columns: 1fr 1fr;/);
   // Desktop column rules must not be rewritten by the phone block.
   assert.doesNotMatch(block, /@media \(min-width: 900px\)/);
 });

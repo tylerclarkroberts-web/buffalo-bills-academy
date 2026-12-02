@@ -3,17 +3,47 @@ import React from 'react';
 import { navigate } from '../App.jsx';
 
 export const BICHOS_BLURB = 'Turn-based bug warfare. Bring your barn.';
+/** Pixel ladybug with a bazooka, on a grass tuft (32x32 grid, same crisp-pixel style as the other game thumbs). */
+const PIXELS = [
+  '................................',
+  '..........................Y.....',
+  '.......................Y..O..Y..',
+  '........................OOYOO...',
+  '........................OYWYO...',
+  '......................YOYWWWYOY.',
+  '........................OYWYO...',
+  '........................OOYOO...',
+  '.......................Y..O..Y..',
+  '...................SK.....Y.....',
+  '..................Ss............',
+  '.................Ss.............',
+  '................Ss..............',
+  '...............Ss...............',
+  '..............Ss................',
+  '.............Ss.................',
+  '.............s..................',
+  '........KKKKKKKK.......K........',
+  '......KRRRRKRRRRRK...KK.........',
+  '.....KRWKRRKRRKRRRKKKKK.........',
+  '.....KRRRKRKRKRRRRKKHWKK........',
+  '.....KRRKRRKRRKRRRKKHHHK........',
+  '......KRRRRKRRRRRK.KKKK.........',
+  '........KKKKKKKK................',
+  '.......K...K....K...............',
+  '..GGGGGGGGGGGGGGGGGGGGGGGGGGGG..',
+  '.gggggggggggggggggggggggggggggg.',
+  '.DDDdDDDDDDdDDDDDDdDDDDDDdDDDDD.',
+  '.DDDDDDdDDDDDDdDDDDDDdDDDDDDdDD.',
+  'DDDdDDDDDDdDDDDDDdDDDDDDdDDDDDDd',
+  'DDDDDDdDDDDDDdDDDDDDdDDDDDDdDDDD',
+  'DDdDDDDDDdDDDDDDdDDDDDDdDDDDDDdD'
+];
+const PAL = { K: '#1b1008', R: '#e0372b', H: '#2b1a12', G: '#6ad43a', g: '#3aa02a', D: '#7a4b27', d: '#55331a', Y: '#ffd23d', O: '#ff8a1f', W: '#fff6c8', S: '#aeb3bd', s: '#6b707b' };
+const RUNS = PIXELS.flatMap((row, y) => [...row.matchAll(/([^.])\1*/g)].map((m) => ({ x: m.index, y, w: m[0].length, c: PAL[m[1]] })));
 function Art() {
   return (
-    <svg className="sp-art bx-promo-art" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
-      <rect width="64" height="64" rx="10" fill="#7fd0ff" />
-      <path d="M0 50 Q10 38 22 42 T44 36 T64 44 V64 H0Z" fill="#6b4424" stroke="#201408" strokeWidth="2" />
-      <path d="M0 50 Q10 38 22 42 T44 36 T64 44" fill="none" stroke="#6ad43a" strokeWidth="4" />
-      <rect y="56" width="64" height="8" fill="#3aa6c9" />
-      <ellipse cx="24" cy="34" rx="7" ry="5" fill="#ff4b4b" stroke="#201408" strokeWidth="2" />
-      <circle cx="29" cy="32" r="1.6" fill="#fff" />
-      <path d="M28 30 L46 18" stroke="#201408" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="50" cy="15" r="5" fill="#ffd23d" stroke="#201408" strokeWidth="2" />
+    <svg viewBox="0 0 32 32" className="sp-art bx-promo-art" aria-hidden="true" shapeRendering="crispEdges">
+      {RUNS.map((r) => <rect key={`${r.x},${r.y}`} x={r.x} y={r.y} width={r.w} height="1" fill={r.c} />)}
     </svg>
   );
 }

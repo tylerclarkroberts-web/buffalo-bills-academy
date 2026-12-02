@@ -587,6 +587,12 @@ export default function Game({ view: view0, onExit, onRematch }) {
               <small>{iWon ? 'Victoria' : 'Se acabó'}</small>
               <h2>{winner ? `¡${winner.name} gana!` : 'Nadie gana.'}</h2>
               <p>{iWon ? 'Your bugs are the last ones standing. ¡Campeones!' : winner ? 'Your bichos rest in peace. Mostly in pieces.' : 'Everybody drowned. Classic.'}</p>
+              {iWon && H2.result?.xp && (() => {
+                const x = H2.result.xp;
+                return x.xp
+                  ? <div className="bx-xp" data-test="bichos-xp"><b>+{x.xp} XP</b><span>{x.name}{x.levelAfter > x.levelBefore ? ` · level ${x.levelBefore} → ${x.levelAfter}!` : ''}</span></div>
+                  : <div className="bx-xp capped" data-test="bichos-xp"><span>No XP this time: {x.name} already earned today's {x.cap} {x.kind === 'cpu' ? 'CPU' : ''} wins.</span></div>;
+              })()}
               <div className="bx-over-teams">{H2.teams?.map((t, i) => <span key={i} style={{ '--c': t.color }} className={i === H2.result?.winner ? 'win' : ''}>{t.name} · {t.alive ? `${t.alive} left` : 'out'}</span>)}</div>
               <div className="bx-over-go">
                 {onRematch && <button type="button" className="bx-btn primary" onClick={onRematch} data-test="bichos-rematch">Revancha</button>}
