@@ -9,7 +9,7 @@ import { refreshTurns } from '../turns/useTurns.js';
 import { build, W, H } from '../../../server/bichos/terrain.js';
 import { World, clone, digest, TURN_F, FPS } from '../../../server/bichos/sim.js';
 import { WEAPONS, WEAPON_BY_ID } from '../../../server/bichos/weapons.js';
-import { TerrainArt, paintBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect, drawTeamGlow } from './render.js';
+import { TerrainArt, paintBackdrop, drawBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect, drawTeamGlow } from './render.js';
 import { LINES, WORDS, pick } from './lines.js';
 import * as sfx from './sfx.js';
 import { STEPS, TOTAL, currentStep, stepNo, loadFlags, saveFlags } from './tutorial.js';
@@ -19,6 +19,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SPEED = { bugzooka: 11.5, granada: 10, pinata: 10, platano: 10, santa: 9 };
 const FX_WORD = { chancla: '¡LA CHANCLA!', cucaracha: '♪ La cucaracha ♪', santa: null, mosquitos: '¡Bzzzz!', agujero: '¡Puf!' };
 
+const TRAIL = { shell: 1, gren: 1, pinata: 1, candy: 1, platano: 1, plat2: 1, santa: 1, bomb: 1 }; // what leaves a smoke trail
 const money = (n) => `$${Number(n).toLocaleString('en-US')}`;
 const isVsCpuView = (v) => Boolean(v && v.mode !== 'tutorial' && v.me >= 0 && (v.vsCpu ?? (v.mode === 'cpu' || (v.seats?.some((x) => x?.bot) && v.seats.filter((x) => x && !x.bot && !x.left).length <= 1))));
 
@@ -29,6 +30,9 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const [quitAsk, setQuitAsk] = useState(false);
   const [quitting, setQuitting] = useState(false);
   const G = useRef(null);
+  // pixel density: the screen's own (up to 3×) so nothing is upscaled by the browser; drops to 2× if a phone can't keep up
+  const dprCap = useRef(3), fitRef = useRef(null), slow = useRef({ ema: 16, n: 0 });
+  const dprNow = () => Math.min(dprCap.current, window.devicePixelRatio || 1);
   // e2e/screenshot hook: with localStorage 'bichos.debug' set, window.__bx points at the live game (read-only use).
   useEffect(() => { try { if (localStorage.getItem('bichos.debug')) window.__bx = G; } catch { /* private mode */ } }, []);
   const [hud, setHud] = useState({ mode: 'loading' });
@@ -115,7 +119,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
         g.art.crater(Math.round(e.x), Math.round(e.y), Math.round(e.r));
         g.fx.push({ k: 'flash', x: e.x, y: e.y, r: e.r, t0: now, life: 260 }, { k: 'ring', x: e.x, y: e.y, r: e.r, t0: now, life: 420 });
         const [sr, sg, sb] = g.art.th.soil;
-        for (let i = 0; i < 14 + e.r / 3; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * e.r / 9; g.parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, life: 700 + Math.random() * 600, t0: now, c: `rgb(${sr + 30},${sg + 20},${sb + 10})`, sz: 2 + Math.random() * 3 }); }
+        for (let i = 0; i < 14 + e.r / 3; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * e.r / 9; g.parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, life: 700 + Math.random() * 600, t0: now, c: (() => { const d = Math.random() * 50 - 15; return `rgb(${sr + d | 0},${sg + d * 0.8 | 0},${sb + d * 0.6 | 0})`; })(), sz: 1.5 + Math.random() * 3 }); }
+        for (let i = 0; i < 8 + e.r / 5; i++) { const a = Math.random() * 6.28, v = 2.5 + Math.random() * (2 + e.r / 12); g.parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 260 + Math.random() * 260, t0: now, c: 'spark', sz: 1 + Math.random() * 0.8, g: 0.1 }); }
         for (let i = 0; i < 8; i++) g.parts.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + (Math.random() - 0.5) * e.r * 0.6, vx: (Math.random() - 0.5) * 0.6, vy: -0.4 - Math.random() * 0.6, life: 1400, t0: now, c: 'smoke', sz: 6 + Math.random() * e.r / 4, g: 0 });
         // cartoon fireball: puffs that bloom yellow, burn orange, cool to soot and drift up
         for (let i = 0; i < 6 + e.r / 6; i++) { const a = Math.random() * 6.28, d = Math.random() * e.r * 0.55; g.parts.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d * 0.8, vx: Math.cos(a) * 0.5, vy: -0.3 - Math.random() * 0.5, life: 450 + Math.random() * 450, t0: now, c: 'fire', sz: e.r * (0.22 + Math.random() * 0.22), g: -0.012 }); }
@@ -343,6 +348,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const frame = (now) => {
       raf = requestAnimationFrame(frame);
       const g = G.current, cv = canvasRef.current; if (!g || !cv || !g.world) return;
+      { const sl = slow.current, dt = now - last; sl.ema += (Math.min(dt, 100) - sl.ema) * 0.05; sl.n = sl.ema > 24 ? sl.n + 1 : 0;
+        if (sl.n > 120 && dprCap.current > 2 && (window.devicePixelRatio || 1) > 2) { dprCap.current = 2; sl.n = 0; fitRef.current?.(); } } // ~2 s under 40 fps: drop to 2×
       acc = Math.min(acc + (now - last), 250); last = now;
       const stepMs = 1000 / FPS;
       while (acc >= stepMs) { acc -= stepMs; if (g.mode === 'replay') replayAdvance(g); else simStep(g); }
@@ -417,13 +424,13 @@ export default function Game({ view: view0, onExit, onRematch }) {
 
   // resize
   useEffect(() => {
-    const fit = () => { const cv = canvasRef.current, st = stageRef.current; if (!cv || !st) return; const r = st.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); cv.style.width = `${r.width}px`; cv.style.height = `${r.height}px`; if (G.current) G.current.backdrop = null; };
-    fit(); const ro = new ResizeObserver(fit); if (stageRef.current) ro.observe(stageRef.current);
+    const fit = () => { const cv = canvasRef.current, st = stageRef.current; if (!cv || !st) return; const r = st.getBoundingClientRect(), dpr = dprNow(); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); cv.style.width = `${r.width}px`; cv.style.height = `${r.height}px`; if (G.current) G.current.backdrop = null; };
+    fitRef.current = fit; fit(); const ro = new ResizeObserver(fit); if (stageRef.current) ro.observe(stageRef.current);
     return () => ro.disconnect();
   }, []);
 
   function draw(g, cv, now) {
-    const ctx = cv.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const ctx = cv.getContext('2d'), dpr = cv.width / Math.max(1, cv.clientWidth || cv.width);
     const vw = cv.width / dpr, vh = cv.height / dpr, s = g.world.s;
     let sc = clamp(Math.min(vh / 560, vw / 340), 0.8, 1.7);
     if (isTut) sc = clamp(Math.min(sc, vw / 430), 0.62, 1.7); // the tutorial's two bugs are 265 px apart: keep both in frame
@@ -446,15 +453,25 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const th = g.art.th;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // sky and scenery (parallax)
-    if (!g.backdrop) g.backdrop = paintBackdrop(g.theme, Math.ceil(vw * 1.6), Math.ceil(vh), g.v.seed);
-    const px = -((g.cam.x + 100) / (W + 200)) * (g.backdrop.width - vw);
-    ctx.drawImage(g.backdrop, px, 0);
+    if (!g.backdrop || g.backdrop.h !== Math.ceil(vh) || g.backdrop.w !== Math.ceil(vw)) g.backdrop = paintBackdrop(g.theme, Math.ceil(vw), Math.ceil(vh), g.v.seed, Math.min(2, dpr));
+    drawBackdrop(ctx, g.backdrop, (g.cam.x + 100) / (W + 200), vw);
     const shake = g.shake > 0.3 ? (g.shake *= 0.88, g.shake) : 0;
     ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * (-g.cam.x * sc + (Math.random() - 0.5) * shake), dpr * (-g.cam.y * sc + (Math.random() - 0.5) * shake));
     drawWater(ctx, th, s.water - 10, now, g.cam.x - 20, g.cam.x + viewW + 20, H + 300, false);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(g.art.canvas, 0, 0);
-    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
+    ctx.drawImage(g.art.canvas, 0, 0, W, H); // painted at 2× with anti-aliased edges
+    // smoke trails behind anything in flight, so a shot's path reads at a glance (and in a quick replay)
+    if (!g.trails) g.trails = new Map();
+    const live = new Set();
+    for (const o of s.objs) {
+      if (o.rest || o.by === undefined || !TRAIL[o.t]) continue;
+      live.add(o.id); const tr = g.trails.get(o.id) || []; const l = tr[tr.length - 1];
+      if (!l || Math.abs(l.x - o.x) + Math.abs(l.y - o.y) > 1.5) { tr.push({ x: o.x, y: o.y }); if (tr.length > 16) tr.shift(); }
+      g.trails.set(o.id, tr);
+    }
+    for (const id of g.trails.keys()) if (!live.has(id)) g.trails.delete(id);
+    ctx.lineCap = 'round';
+    for (const tr of g.trails.values()) for (let i = 1; i < tr.length; i++) { const k = i / tr.length; ctx.strokeStyle = `rgba(255,250,240,${0.5 * k})`; ctx.lineWidth = 0.8 + k * 2.4; ctx.beginPath(); ctx.moveTo(tr[i - 1].x, tr[i - 1].y); ctx.lineTo(tr[i].x, tr[i].y); ctx.stroke(); }
     for (const o of s.objs) drawObj(ctx, o, now, s.teams[o.team]);
     const active = me && (s.phase === 'aim' || s.phase === 'retreat') ? me.id : null;
     const w = WEAPON_BY_ID[s.w];
@@ -516,17 +533,18 @@ export default function Game({ view: view0, onExit, onRematch }) {
       if (p.c === 'fire') {
         const c = k < 0.18 ? '255,246,190' : k < 0.45 ? '255,170,40' : k < 0.7 ? '226,72,24' : '70,52,48';
         ctx.fillStyle = `rgba(${c},${k < 0.7 ? 1 : (1 - k) * 2.5})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.sz * (0.55 + k * 0.7), 0, 6.3); ctx.fill();
-        if (k < 0.7) { ctx.strokeStyle = 'rgba(18,12,8,.55)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+        if (k < 0.7) { ctx.strokeStyle = 'rgba(18,12,8,.3)'; ctx.lineWidth = 1; ctx.stroke(); }
         continue;
       }
+      if (p.c === 'spark') { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(255,${200 - k * 120 | 0},90,${1 - k})`; ctx.lineWidth = p.sz; ctx.beginPath(); ctx.moveTo(p.x - p.vx * 2.2, p.y - p.vy * 2.2); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; continue; }
       if (p.c === 'smoke') { ctx.fillStyle = `rgba(60,50,50,${0.45 * (1 - k)})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.sz * (1 + k), 0, 6.3); ctx.fill(); }
       else { ctx.fillStyle = p.c; ctx.globalAlpha = 1 - k * 0.6; ctx.fillRect(p.x - p.sz / 2, p.y - p.sz / 2, p.sz, p.sz); ctx.globalAlpha = 1; }
     }
     g.fx = g.fx.filter((f) => now - f.t0 < f.life);
     for (const f of g.fx) {
       const k = (now - f.t0) / f.life;
-      if (f.k === 'flash') { const gr = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.3); gr.addColorStop(0, `rgba(255,255,230,${1 - k})`); gr.addColorStop(0.4, `rgba(255,190,60,${0.9 * (1 - k)})`); gr.addColorStop(1, 'rgba(255,90,20,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.3, 0, 6.3); ctx.fill(); }
-      else if (f.k === 'ring') { ctx.strokeStyle = `rgba(255,240,200,${1 - k})`; ctx.lineWidth = 3 * (1 - k) + 1; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.6 + k * 0.9), 0, 6.3); ctx.stroke(); }
+      if (f.k === 'flash') { ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.5); gr.addColorStop(0, `rgba(255,255,240,${1 - k})`); gr.addColorStop(0.3, `rgba(255,200,90,${0.85 * (1 - k)})`); gr.addColorStop(1, 'rgba(255,90,20,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.5, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+      else if (f.k === 'ring') { const rr = f.r * (0.6 + (1 - (1 - k) * (1 - k)) * 0.95); ctx.strokeStyle = `rgba(255,236,190,${0.9 * (1 - k)})`; ctx.lineWidth = 2.5 * (1 - k) + 0.6; ctx.beginPath(); ctx.arc(f.x, f.y, rr, 0, 6.3); ctx.stroke(); ctx.strokeStyle = `rgba(255,255,255,${0.5 * (1 - k)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(f.x, f.y, rr * 0.82, 0, 6.3); ctx.stroke(); }
       else if (f.k === 'swat') { // the flip-flop sweeps through its arc
         const sweep = (-1.2 + k * 2.4), ang = -(f.a * Math.PI / 180) + sweep * 0.8;
         ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.face, 1); ctx.rotate(ang);
