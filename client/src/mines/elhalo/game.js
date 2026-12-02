@@ -157,6 +157,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let mode = 'loading', t = 0, raf = 0, last = performance.now(), frames = 0, fps = 60, fpsT = 0, fpsN = 0;
   let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
   let banner = { text: '', until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, swapAnim = 0, hurtFlash = 0, shieldFlash = 0, alarmT = 0, dirHit = null, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
+  // Right mouse held: the sniper looks down its scope; every other gun comes up toward the eye for a closer, steadier look.
+  const zoomOf = (id) => { const w = L.WEAPONS[id]; return w?.zoom || (w && w.kind !== 'melee' ? 1.35 : 0); }, scoped = () => zoom && !!L.WEAPONS[P.current]?.zoom;
+  let aimK = 0; // 0..1: how far the gun has come up
   let overview = false, autopilot = null, zoom = false, charging = null, burstQ = 0, burstT = 0, lunge = null, nadeKind = 'frag', wvSeen = -1, nightK = 0, engineT = 0, actTap = false;
   let restAt = 0; // when the trigger was last down (touch: the gun reloads itself after a rest)
   let veh = null; // the jeep, while you drive it: { x, y, z, yaw, spd }
@@ -644,10 +647,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const o = eye(), f = fwd(); // aim first: the kick lands after the round is out
     sfx('gun', id, 1, 0, slot && w.mag >= 6 && !w.mounted ? Math.max(0, 1 - slot.mag / (w.mag * 0.25)) : 0); // the last quarter of a magazine sounds like it
     // bloom: tight for the first round, opening while the trigger is held (the reticle shows it)
-    const spread = (w.spread || 0) * L.spreadMult(aimS, id) * (onGround ? 1 : 1.6) * (zoom ? 0.2 : 1);
+    const spread = (w.spread || 0) * L.spreadMult(aimS, id) * (onGround ? 1 : 1.6) * (scoped() ? 0.2 : zoom ? 0.7 : 1);
     // the kick: up and a little sideways, and the weapons block of update() gives it back. Reduced motion keeps the
     // camera still; on a phone it is a third as strong, and skipped altogether while a finger is steering.
-    const kick = L.kickAim(aimS, id, R, reduceMotion || (PAD && t - gf.steerAt < 0.12) ? 0 : (zoom ? 0.5 : 1) * (PAD ? 0.35 : 1));
+    const kick = L.kickAim(aimS, id, R, reduceMotion || (PAD && t - gf.steerAt < 0.12) ? 0 : (scoped() ? 0.5 : 1) * (PAD ? 0.35 : 1));
     pitch = Math.min(1.45, pitch + kick.up); yaw -= kick.side;
     // the gun in your hands
     vmKick = 1; gf.pulse = 1; gf.since = 0; gf.firedId = id; gf.cycSaid = !F.cycle; gf.flashK = F.flash * (0.8 + R() * 0.4); gf.flashRoll = R() * Math.PI;
@@ -745,7 +748,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const onMouseMove = (e) => { if (document.pointerLockElement === canvas && mode === 'playing') { input.look[0] += e.movementX; input.look[1] += e.movementY; } };
   const onMouseDown = (e) => {
     if (PAD || mode !== 'playing') return;
-    if (e.button === 2) { if (L.WEAPONS[P.current]?.zoom) zoom = true; return; }
+    if (e.button === 2) { if (zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd') zoom = true; return; }
     if (e.button !== 0) return;
     input.fire = true; if (document.pointerLockElement !== canvas) lock();
   };
@@ -1061,10 +1064,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('vig', '.hurt', hurtFlash > 0.15); set('vig', '.shield', shieldFlash > 0.15 && hurtFlash <= 0.15); set('vig', '.down', (down && st === 'alive') || st === 'downed');
     set('dir', 'op', dirHit ? dirHit.life.toFixed(2) : '0'); if (dirHit) set('dir', 'rot', (yaw - dirHit.a + Math.PI).toFixed(2));
     set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
-    set('reticle', '.wide', w.kind === 'pellets'); set('reticle', '.melee', melee); set('reticle', '.off', driving || zoom);
+    set('reticle', '.wide', w.kind === 'pellets'); set('reticle', '.melee', melee); set('reticle', '.off', driving || scoped());
     set('reticle', '--charge', charging !== null ? Math.min(1, (t - charging) / (w.charge || 1)).toFixed(2) : '0');
     set('reticle', '--bloom', gf.ret.toFixed(2));
-    set('scope', '.on', zoom); set('zoombtn', '.show', !!w.zoom && !me?.seat);
+    set('scope', '.on', scoped()); set('zoombtn', '.show', !!w.zoom && !me?.seat);
     set('hs', '.on', headMark > 0);
     const pr = me?.pr, E = PAD ? 'ACCIÓN' : 'E', HOLD = PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
     const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : `${E} · ${pr.label} ${pr.cost} PTS`;
@@ -1103,7 +1106,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const alive = me?.st === 'alive', seat = me?.seat || null;
     if (input.look[0] || input.look[1]) {
       const ly = controls.invert ? -input.look[1] : input.look[1];
-      const sens = 0.0023 / (zoom ? (L.WEAPONS[P.current]?.zoom || 1) : 1);
+      const sens = 0.0023 / (zoom ? zoomOf(P.current) || 1 : 1);
       yaw -= input.look[0] * sens; pitch -= ly * sens; input.look[0] = input.look[1] = 0;
     }
     if (input.keys.has('ArrowLeft')) yaw += 2.4 * dt; if (input.keys.has('ArrowRight')) yaw -= 2.4 * dt;
@@ -1153,7 +1156,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (PAD) {
       const canAds = !!w?.zoom && !seat;
       zoom = canAds && (adsHeld || input.fire);
-    } else if (zoom && !w?.zoom) zoom = false;
+    } else if (zoom && !zoomOf(id)) zoom = false;
     if (PAD && alive && s && !seat && w.kind !== 'melee') { // a phone has no reload or smack button either
       if (input.fire) restAt = t; // the gun tops itself up once you have stopped shooting for a moment
       else if (t - restAt > 1.2 && !w.mounted && s.mag < (w.mag || 0) / 2 && s.reserve > 0 && L.startReload(P, t)) { charging = null; burstQ = 0; }
@@ -1415,7 +1418,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function placeCamera(dt) {
     vmRig.visible = false;
     const baseFov = camera.userData.base || 70;
-    const wantFov = zoom ? baseFov / (L.WEAPONS[P.current]?.zoom || 1) : baseFov;
+    const wantFov = zoom ? baseFov / (zoomOf(P.current) || 1) : baseFov;
     if (Math.abs(camera.fov - wantFov) > 0.05) { camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 18); camera.updateProjectionMatrix(); }
     if (overview) { camera.position.set(34, 58, 66); camera.lookAt(-2, 0, 6); return; }
     if (mode === 'title' || mode === 'loading' || mode === 'lobby' || !joined) {
@@ -1435,7 +1438,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const lift = st === 'downed' ? -1.05 : st === 'dead' ? 2.5 : 0;
     camera.position.set(pos.x + (R() - 0.5) * sh * 0.2, pos.y + eyeH() + by + lift + (R() - 0.5) * sh * 0.2, pos.z);
     camera.rotation.set(st === 'dead' ? Math.min(pitch, -0.5) : pitch, yaw, st === 'downed' ? 0.3 : 0);
-    if (st !== 'alive' || zoom) return;
+    aimK += ((zoom && st === 'alive' ? 1 : 0) - aimK) * Math.min(1, dt * 14);
+    if (st !== 'alive' || scoped()) return;
     vmRig.visible = true;
     const c = P.current, home = vm.home[c] || vm.home.rifle, F = L.feelOf(c), W = L.WEAPONS[c];
     const swingingMazo = myPower() === 'mazo';
@@ -1462,8 +1466,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const idle = reduceMotion ? 0 : 1 - Math.min(1, rl.away + draw); // breathing, when nothing else is going on
     const g = vm.guns[c];
     g.position.set(
-      home.x + bx * 0.5 + spr.swx.x - sw * (melee ? 0.25 : 0.12) + (R() - 0.5) * chg * 0.01 - rl.away * 0.01 - thr * 0.05 + Math.sin(t * 0.9) * 0.0018 * idle,
-      home.y + by * 0.5 + spr.swy.x + spr.dip.x - rl.away * 0.12 + rl.jolt * 0.02 - draw * 0.34 + lg * 0.08 - thr * 0.1 - (hammer ? sw * 0.12 : 0) + Math.sin(t * 1.7) * 0.0022 * idle,
+      home.x * (1 - 0.6 * aimK) + bx * 0.5 + spr.swx.x - sw * (melee ? 0.25 : 0.12) + (R() - 0.5) * chg * 0.01 - rl.away * 0.01 - thr * 0.05 + Math.sin(t * 0.9) * 0.0018 * idle,
+      home.y + 0.03 * aimK + by * 0.5 + spr.swy.x + spr.dip.x - rl.away * 0.12 + rl.jolt * 0.02 - draw * 0.34 + lg * 0.08 - thr * 0.1 - (hammer ? sw * 0.12 : 0) + Math.sin(t * 1.7) * 0.0022 * idle,
       home.z + spr.back.x - sw * 0.25 - lg * 0.1 + rl.rack * 0.03 + cyc * 0.014);
     g.rotation.set(
       spr.rise.x + rl.away * 0.3 + rl.jolt * 0.05 - sw * (hammer ? 1.5 : melee ? 1.2 : 0.4) + lg * 0.5 - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
@@ -1596,7 +1600,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     act(onOff) { input.act = !!onOff; },
     press(what) { input.edges.add(what); },
     hold(code, onOff) { if (onOff) { if (!input.keys.has(code)) input.edges.add(code); input.keys.add(code); } else input.keys.delete(code); },
-    setZoom(onOff) { zoom = !!onOff && !!L.WEAPONS[P.current]?.zoom; },
+    setZoom(onOff) { zoom = !!onOff && !!zoomOf(P.current); },
     overview(onOff) { overview = !!onOff; },
     // e2e / screenshot hook: force magazine state, a reload bar, a +N toast or a banner
     setAmmo({ mag, reserve, weapon, reload, toast, banner: bn } = {}) {
