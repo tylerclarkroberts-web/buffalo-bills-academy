@@ -26,7 +26,7 @@ function fixture(t, at = AT.w2) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const clock = { now: Date.parse(at) }, now = () => clock.now, f = { clock };
   f.store = new Store(dir); f.accounts = new Accounts({ store: f.store, now });
-  f.barn = new Barn({ store: f.store, accounts: f.accounts, now, incubateMs: 1000, eggInt: (n) => (n === 100000 ? 99999 : 0) });
+  f.barn = new Barn({ store: f.store, accounts: f.accounts, now, incubateMs: 1000, eggInt: (n) => (n === 100000 ? 99999 : 0), evoInt: (n) => n - 1 }); // evoInt: no purple acid, so the bug never goes home sick
   f.shop = new Shop({ store: f.store, accounts: f.accounts, barn: f.barn, now });
   f.mines = new Mines({ store: f.store, accounts: f.accounts, barn: f.barn, now, randInt: (n) => (n === 100000 ? 50000 : 0), scareInt: (n) => n - 1, poolInt: () => 40000, wormInt: (n) => n - 1 });
   f.mines.owned = (id) => f.shop.doc.inv[id]?.own;
