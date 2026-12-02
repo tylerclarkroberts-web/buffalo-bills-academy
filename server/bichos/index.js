@@ -10,6 +10,7 @@ import { BY_ID, ROSTER, givenName, levelFor } from '../engine/creatures.js';
 import { build, carve, THEMES } from './terrain.js';
 import { newMatch, World, clone, digest, TEAM_COLORS, MAX_TURN_F } from './sim.js';
 import { planTurn, LEVELS } from './ai.js';
+import { tutorialMap, tutorialMatch, TUTOR_FOE_HP, TUTOR_WIND, TUTOR_SEED } from './tutorial.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const TURN_SECS = 86400;            // a go waits a day, like Hold'em and SCUM
@@ -19,6 +20,9 @@ export const MAX_MISSES = 3;               // timeouts in a row before a team le
 export const WIN_XP = 30;                  // a won match is worth this much XP to the bug you played with
 export const CPU_WIN_XP_PER_DAY = 3;       // anti-farming: vs-CPU wins that pay XP, per player per Denver day
 export const FRIEND_WIN_XP_PER_DAY = 10;   // backstop against two accounts trading wins
+export const TUTORIAL_CASH = 500, TUTORIAL_XP = 100;       // finishing the tutorial, once per player ever
+export const FIRST_WIN_CASH = 1000, FIRST_WIN_XP = 100;    // the first real (non-tutorial) win, once per player ever
+export const TUTORIAL_TYPE = 'bichos_tutorial', FIRST_WIN_TYPE = 'bichos_first_win';   // bankroll ledger reasons
 export const BOT_TEAMS = ['Los Cucarachos', 'Grillos Locos', 'Barn Rats FC', 'Las Polillas'];
 const BOT_BUGS = [['Chapulín', 'Pancho', 'Lupita', 'El Flaco'], ['Torito', 'Mosca', 'Chuy', 'La Güera'], ['Gordo', 'Nacho', 'Pelusa', 'Tito'], ['Beto', 'Rosita', 'Chato', 'Memo']];
 const GENERIC = ['Bicho', 'Bichito', 'Don Bicho', 'Bichote'];
@@ -44,9 +48,10 @@ export function bichosTurns(t, now) {
 }
 
 export class Bichos {
-  constructor({ store, now = () => Date.now(), barn = null, tickMs = 30000, rnd = Math.random, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1) }) {
-    Object.assign(this, { store, now, barn, rnd, seedFn });
-    this.doc = store.loadDoc('bichos', { tables: {} }); this.doc.tables ||= {};
+  constructor({ store, now = () => Date.now(), barn = null, accounts = null, tickMs = 30000, rnd = Math.random, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1) }) {
+    Object.assign(this, { store, now, barn, accounts, rnd, seedFn });
+    this.doc = store.loadDoc('bichos', { tables: {} }); this.doc.tables ||= {}; this.doc.bonus ||= {};
+    try { this.reconcile(); } catch (e) { console.error('[bichos] bonus reconcile', e.message); }
     this.maps = new Map(); // code -> { m, n } terrain carved up to n craters (memory only; rebuilt from seed + craters)
     this.onChange = null;
     if (tickMs) { this.timer = setInterval(() => { try { this.tick(); } catch (e) { console.error('[bichos] tick', e); } }, tickMs); this.timer.unref?.(); }
@@ -94,9 +99,107 @@ export class Bichos {
     return { name: BOT_TEAMS[k % BOT_TEAMS.length], bugs: BOT_BUGS[k % BOT_BUGS.length].map((name, i) => ({ name, sp: pool[(k * 11 + i * 5 + 3) % pool.length].id, style: null })) };
   }
 
+  // ---------------------------------------------------------------- bonuses (once per player, ever)
+  /** What this player can still earn, for the lobby, the games list and the tutorial: nothing here moves money. */
+  bonusOf(p) {
+    const row = this.doc.bonus[p.id] || {};
+    const open = Object.values(this.doc.tables).find((t) => t.mode === 'tutorial' && t.hostId === p.id && t.status === 'playing');
+    return {
+      tutorial: row.tutorial ? (row.tutorial.skipped ? 'skipped' : 'done') : 'new',
+      firstWin: row.firstWin ? 'claimed' : 'open',
+      activeTutorial: open?.code || null,
+      hasBug: !!this.leadBug(p),
+      rewards: { tutorial: { cash: TUTORIAL_CASH, xp: TUTORIAL_XP }, firstWin: { cash: FIRST_WIN_CASH, xp: FIRST_WIN_XP }, winXp: WIN_XP },
+    };
+  }
+  /**
+   * Pay a once-ever bonus: `key` is 'tutorial' or 'firstWin'. The claim is written to disk BEFORE any money or XP moves,
+   * so a crash can only ever underpay, never pay twice; asking again (reload, replay, a race, a restart) finds the claim
+   * and returns null. Money goes through the bankroll's own ledger path (accounts.change: txns plus the BBA ledger line).
+   * Returns { cash, xp } with xp = { name, sp, xp, levelBefore, levelAfter } or null.
+   */
+  claim(pid, key, { cash, xp, bug, type, note, code }) {
+    const row = (this.doc.bonus[pid] ||= {});
+    if (row[key]) return null;
+    const c = row[key] = { at: this.now(), code, cash, xp, cashDone: false };
+    this.save();
+    const out = { cash: 0, xp: null };
+    const player = this.store.players[pid];
+    if (cash && this.accounts && player) {
+      try { this.accounts.change(player, cash, type, `${note} [${code}]`); c.cashDone = true; out.cash = cash; } catch (e) { console.error('[bichos] bonus cash', code, e.message); }
+    }
+    if (xp && bug && typeof this.barn?.grantXp === 'function') {
+      try {
+        const got = this.barn.grantXp(pid, bug.bornAt, xp);
+        if (got) out.xp = { name: bug.name, sp: bug.sp, xp, levelBefore: got.levelBefore, levelAfter: got.levelAfter };
+      } catch (e) { console.error('[bichos] bonus xp', code, e.message); }
+    }
+    this.save();
+    return out;
+  }
+  /** On boot: a claim that was written but whose money never landed (a crash in between) is paid now, once. */
+  reconcile() {
+    if (!this.accounts) return;
+    let dirty = false;
+    for (const [pid, row] of Object.entries(this.doc.bonus)) for (const [key, c] of Object.entries(row)) {
+      if (!c?.cash || c.cashDone) continue;
+      const type = key === 'tutorial' ? TUTORIAL_TYPE : FIRST_WIN_TYPE, player = this.store.players[pid];
+      if (!player) continue;
+      if ((player.txns || []).some((x) => x.type === type && String(x.note).includes(`[${c.code}]`))) { c.cashDone = true; dirty = true; continue; }
+      this.accounts.change(player, c.cash, type, `${key === 'tutorial' ? 'Bichos: finished the tutorial' : 'Bichos: first win'} [${c.code}]`);
+      c.cashDone = true; dirty = true;
+    }
+    if (dirty) this.save();
+  }
+
+  // ---------------------------------------------------------------- the tutorial
+  /** Your guided first match: one of your bugs against one gentle CPU bug, instant. Starts over only when none is open. */
+  createTutorial(p) {
+    const open = Object.values(this.doc.tables).find((t) => t.mode === 'tutorial' && t.hostId === p.id && t.status === 'playing');
+    if (open) return this.viewOf(open, p.id);
+    for (const t of Object.values(this.doc.tables)) if (t.mode === 'tutorial' && t.hostId === p.id && t.status !== 'closed') t.status = 'closed';
+    let code; do { code = Array.from({ length: 6 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join(''); } while (this.doc.tables[code]);
+    const pays = !this.doc.bonus[p.id]?.tutorial;
+    const mine = this.squad(p)[0], foe = this.botTeam(0).bugs[0];
+    const t = { code, mode: 'tutorial', name: 'Tutorial', hostId: p.id, hostName: p.name, createdAt: this.now(), status: 'playing', startedAt: this.now(),
+      settings: { theme: 'granero', water: false, level: 'tutor', cpu: 1 }, seats: [], seed: 0, carves: [], state: null, turns: [], deadline: null, turnAt: null, pending: null, result: null, seq: 0,
+      tut: { pays } };
+    t.seats.push({ id: p.id, name: clean(p.name, 24) || 'Player', team: { name: `Team ${clean(p.name, 18)}`, bugs: [mine] }, xpBug: this.leadBug(p), skips: 0, seen: 0, color: TEAM_COLORS[0] });
+    t.seats.push({ id: 'bichobot-0', name: BOT_TEAMS[0], bot: true, team: { name: BOT_TEAMS[0], bugs: [{ ...foe, hp: TUTOR_FOE_HP }] }, skips: 0, seen: 0, color: TEAM_COLORS[1] });
+    this.doc.tables[code] = t;
+    const m = tutorialMap();
+    t.seed = TUTOR_SEED;
+    t.state = tutorialMatch(m, t.seats.map((x) => ({ name: x.team.name, color: x.color, bugs: x.team.bugs })));
+    this.maps.set(code, { m, n: 0 });
+    new World(m, t.state).beginTurn();
+    t.state.wind = TUTOR_WIND;
+    this.afterTurn(t);
+    this.save();
+    return this.viewOf(t, p.id);
+  }
+  /** "Skip": the tutorial's pay is forfeited for good (it stays open for practice). Closes the match in progress. */
+  skipTutorial(p) {
+    const row = (this.doc.bonus[p.id] ||= {});
+    if (!row.tutorial) { row.tutorial = { at: this.now(), skipped: true }; }
+    for (const t of Object.values(this.doc.tables)) if (t.mode === 'tutorial' && t.hostId === p.id && t.status === 'playing') t.status = 'closed';
+    this.save();
+    return this.bonusOf(p);
+  }
+  /** The tutorial ended. Win it (and have played a go) and the pay lands, once per player ever; a practice run pays nothing. */
+  awardTutorial(t) {
+    const seat = t.seats[0], won = t.result.winner === 0;
+    t.result.tutorial = { won, paid: false, practice: !t.tut?.pays };
+    if (!won || !seat || seat.bot || !t.turns.some((r) => r.team === 0 && !r.timeout)) return;
+    if (t.tut?.pays) {
+      const got = this.claim(seat.id, 'tutorial', { cash: TUTORIAL_CASH, xp: TUTORIAL_XP, bug: seat.xpBug, type: TUTORIAL_TYPE, note: 'Bichos: finished the tutorial', code: t.code });
+      if (got) Object.assign(t.result.tutorial, { paid: true, cash: got.cash, xp: got.xp, noBug: !seat.xpBug });
+      else t.result.tutorial.practice = true; // already claimed (or skipped) some other way
+    }
+  }
+
   // ---------------------------------------------------------------- lobby
   list(p) {
-    return Object.values(this.doc.tables).filter((t) => t.status !== 'closed' && this.seatOf(t, p) >= 0)
+    return Object.values(this.doc.tables).filter((t) => t.status !== 'closed' && this.seatOf(t, p) >= 0 && !(t.mode === 'tutorial' && t.status !== 'playing'))
       .sort((a, b) => (b.turnAt || b.createdAt || 0) - (a.turnAt || a.createdAt || 0)).slice(0, 20)
       .map((t) => {
         const me = this.seatOf(t, p), up = t.state?.team;
@@ -202,31 +305,43 @@ export class Bichos {
       t.status = 'over'; t.deadline = null; t.endedAt = this.now();
       t.result = { winner: t.state.over.winner, at: this.now() };
       this.awardWin(t);
-    } else t.deadline = this.now() + TURN_SECS * 1000;
+    } else t.deadline = t.mode === 'tutorial' ? null : this.now() + TURN_SECS * 1000;
   }
   /**
-   * +30 XP to the winner's lead bug, through the barn's own XP (so levels and evolution work as they do everywhere).
-   * Server-side and once per match: the answer is written into t.result.xp, and nothing here runs again for that match.
-   * Vs-CPU wins pay 3 times a day per player (Denver days), friends' matches 10, so the XP can't be farmed.
-   * Never touches money. A match with no barn bug on the winning side, or a win by walkover, pays nothing.
+   * What a finished match pays, once per match (t.result.settled), server-side. Never runs again for that match.
+   *  - Tutorial: its own reward (awardTutorial) and nothing else: it is not a real win.
+   *  - +30 XP to the winner's lead bug, through the barn's own XP, so levels and evolution work as everywhere. Vs-CPU wins
+   *    pay 3 times a day per player (Denver days), friends' matches 10, so the XP can't be farmed.
+   *  - First real win, once per player ever (any non-tutorial win with a go played, vs CPU or friends): $1,000 and +100 XP
+   *    to the same bug, stacked on the 30. Not capped by the daily limit. The cash goes through the bankroll ledger.
+   * A walkover pays nothing. A win with no barn bug on your side pays the cash and no XP.
    */
   awardWin(t) {
-    if (!t.result || t.result.xp) return;
+    if (!t.result || t.result.settled) return;
+    t.result.settled = true;
+    if (t.mode === 'tutorial') return this.awardTutorial(t);
     const w = t.result.winner, seat = t.seats[w];
-    if (!(w >= 0) || !seat || seat.bot || seat.left || !seat.xpBug || typeof this.barn?.grantXp !== 'function') return;
+    if (!(w >= 0) || !seat || seat.bot || seat.left) return;
     if (!t.turns.some((r) => r.team === w && !r.timeout)) return; // you have to have played a go
     const kind = t.seats.filter((x) => x && !x.bot).length < 2 ? 'cpu' : 'friends', cap = kind === 'cpu' ? CPU_WIN_XP_PER_DAY : FRIEND_WIN_XP_PER_DAY;
     const days = (this.doc.xpDays ||= {}), day = denverDay(this.now());
     const row = days[seat.id] = days[seat.id]?.day === day ? days[seat.id] : { day, cpu: 0, friends: 0 };
-    const out = { seat: w, name: seat.xpBug.name, sp: seat.xpBug.sp, xp: 0, kind };
-    if (row[kind] >= cap) { out.capped = true; out.cap = cap; }
-    else {
-      let got = null;
-      try { got = this.barn.grantXp(seat.id, seat.xpBug.bornAt, WIN_XP); } catch (e) { console.error('[bichos] win xp', t.code, e.message); }
-      if (got) { row[kind]++; Object.assign(out, { xp: WIN_XP, levelBefore: got.levelBefore, levelAfter: got.levelAfter }); }
-      else return; // the bug is gone (traded, died): nothing to pay
+    const out = { seat: w, name: seat.xpBug?.name, sp: seat.xpBug?.sp, xp: 0, kind };
+    let paidXp = false;
+    if (seat.xpBug && typeof this.barn?.grantXp === 'function') {
+      if (row[kind] >= cap) { out.capped = true; out.cap = cap; paidXp = true; }
+      else {
+        let got = null;
+        try { got = this.barn.grantXp(seat.id, seat.xpBug.bornAt, WIN_XP); } catch (e) { console.error('[bichos] win xp', t.code, e.message); }
+        if (got) { row[kind]++; Object.assign(out, { xp: WIN_XP, levelBefore: got.levelBefore, levelAfter: got.levelAfter }); paidXp = true; }
+      }
     }
-    t.result.xp = out;
+    if (paidXp) t.result.xp = out;
+    const first = this.claim(seat.id, 'firstWin', { cash: FIRST_WIN_CASH, xp: FIRST_WIN_XP, bug: seat.xpBug, type: FIRST_WIN_TYPE, note: 'Bichos: first win', code: t.code });
+    if (first) {
+      t.result.first = { cash: first.cash, xp: first.xp, name: seat.xpBug?.name || null, noBug: !seat.xpBug };
+      if (first.xp && out.xp) t.result.first.xp.levelBefore = out.levelBefore; // the 30 and the 100 land together: one "level a → b"
+    }
   }
   myGo(t, p, n) {
     if (t.status !== 'playing') throw new GameError('The match is not running.', 409);
@@ -285,17 +400,20 @@ export class Bichos {
     const me = t.seats.findIndex((s) => s && !s.left && s.id === pid);
     const base = { code: t.code, name: t.name, mode: t.mode, status: t.status, hostId: t.hostId, isHost: t.hostId === pid, settings: t.settings, seq: t.seq,
       seats: t.seats.map((s) => s && { name: s.name, bot: !!s.bot, left: !!s.left, color: s.color || null, teamName: s.team?.name, bugs: s.team?.bugs?.map((b) => ({ name: b.name, sp: b.sp, own: !!b.own })) || [] }),
-      me, now: this.now() };
+      me, now: this.now(), firstWinOpen: me >= 0 && !this.doc.bonus[pid]?.firstWin };
     if (!t.state) return base;
     const seen = me >= 0 ? t.seats[me].seen || 0 : 0;
-    return { ...base, seed: t.seed, carves: t.carves, state: t.state, deadline: t.deadline, turnAt: t.turnAt, result: t.result,
+    return { ...base, ...(t.mode === 'tutorial' ? { tut: { pays: !!t.tut?.pays, hasBug: !!t.seats[0]?.xpBug, rewards: { cash: TUTORIAL_CASH, xp: TUTORIAL_XP }, next: { cash: FIRST_WIN_CASH, xp: FIRST_WIN_XP } } } : {}), seed: t.seed, carves: t.carves, state: t.state, deadline: t.deadline, turnAt: t.turnAt, result: t.result,
       myTurn: t.status === 'playing' && me >= 0 && t.state.team === me, seen,
       pending: t.pending?.n === t.state.turn && me === t.state.team ? t.pending.events : null,
       turns: t.turns.filter((r) => r.n > seen).slice(-12) };
   }
 
   mount(api, needPlayer, wrap) {
-    api.get('/bichos', needPlayer, wrap((req) => ({ tables: this.list(req.player), squad: this.squad(req.player), themes: THEMES, levels: Object.keys(LEVELS) })));
+    api.get('/bichos', needPlayer, wrap((req) => ({ tables: this.list(req.player), squad: this.squad(req.player), themes: THEMES, levels: Object.keys(LEVELS), bonus: this.bonusOf(req.player) })));
+    api.get('/bichos/bonus', needPlayer, wrap((req) => this.bonusOf(req.player)));
+    api.post('/bichos/tutorial', needPlayer, wrap((req) => this.createTutorial(req.player)));
+    api.post('/bichos/tutorial/skip', needPlayer, wrap((req) => this.skipTutorial(req.player)));
     api.post('/bichos/tables', needPlayer, wrap((req) => this.create(req.player, req.body || {})));
     api.get('/bichos/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code)));
     api.post('/bichos/tables/:code/join', needPlayer, wrap((req) => this.join(req.player, req.params.code, req.body || {})));

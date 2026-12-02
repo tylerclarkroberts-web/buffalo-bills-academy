@@ -1,5 +1,6 @@
 // Lobby Games card for Bichos: same chrome as the other game cards.
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 
 export const BICHOS_BLURB = 'Turn-based bug warfare. Bring your barn.';
@@ -47,6 +48,18 @@ function Art() {
     </svg>
   );
 }
+/** What Bichos still has on offer for you (first win, tutorial), so the card can say so. Nothing here moves money. */
+function useBichosBonus() {
+  const { me } = useSession();
+  const [b, setB] = useState(null);
+  useEffect(() => {
+    if (!me) return undefined;
+    let dead = false;
+    api('GET', '/bichos/bonus').then((x) => { if (!dead) setB(x); }).catch(() => {});
+    return () => { dead = true; };
+  }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return b;
+}
 export function BichosCard() {
   return (
     <section className="panel lb-card lb-slots lb-bichos" data-test="bichos-card">
@@ -56,12 +69,14 @@ export function BichosCard() {
   );
 }
 export function BichosPromo({ bare = false }) {
+  const bonus = useBichosBonus();
   return (
-    <div className={`slots-promo bx-promo ${bare ? 'bare' : ''}`} data-test={bare ? undefined : 'bichos-card'}>
+    <div className={`slots-promo bx-promo ${bare ? 'bare' : ''}${bonus?.firstWin === 'open' ? ' has-bonus' : ''}`} data-test={bare ? undefined : 'bichos-card'}>
       <Art />
       <div className="sp-txt">
         {!bare && <b className="western">Bichos</b>}
         <span className="small sp-desc">{BICHOS_BLURB}</span>
+        {bonus?.firstWin === 'open' && <span className="bx-promo-pill" data-test="bichos-card-bonus"><i>First win</i> $1,000 + 100 XP</span>}
         <button className="btn small sp-go" onClick={() => navigate('/bichos')} data-test="bichos-go">Play Bichos <span className="arrow">→</span></button>
       </div>
     </div>

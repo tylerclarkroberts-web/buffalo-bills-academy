@@ -62,6 +62,7 @@ function Front() {
   const [water, setWater] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [ask, setAsk] = useState(false);
   useEffect(() => { api('GET', '/bichos').then(setData).catch((e) => setErr(e.message)); }, []);
   if (!me) return <div className="bx-front"><Logo /><p className="bx-note">Sign in on the lobby first.</p><button type="button" className="bx-btn" onClick={() => navigate('/')}>Back to the lobby</button></div>;
   const go = async () => {
@@ -69,6 +70,10 @@ function Front() {
     try { const v = await api('POST', '/bichos/tables', { mode, theme, cpu: mode === 'cpu' ? cpu : 0, level, water }); navigate(`/bichos/${v.code}`); } catch (e) { setErr(e.message); setBusy(false); }
   };
   const tables = (data?.tables || []).filter((t) => t.status !== 'over' || t.mode !== 'cpu').slice(0, 4);
+  const bonus = data?.bonus, lead = (data?.squad || []).find((b) => b.own) || null;
+  const startTutorial = async () => { setBusy(true); setErr(''); try { const v = await api('POST', '/bichos/tutorial'); navigate(`/bichos/${v.code}`); } catch (e) { setErr(e.message); setBusy(false); } };
+  const forfeit = async () => { setBusy(true); try { const b = await api('POST', '/bichos/tutorial/skip'); setData((d) => ({ ...d, bonus: b })); setAsk(false); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const guided = bonus?.tutorial === 'new';   // your first Bichos is the tutorial: it is the whole screen until you take it or skip it
   return (
     <div className="bx-front" data-test="bichos-front">
       <div className="bx-front-top"><button type="button" className="bx-back" onClick={() => navigate('/?tab=games')}>← Lobby</button></div>
@@ -84,7 +89,31 @@ function Front() {
           ))}
         </section>
       )}
-      <section className="bx-setup" data-test="bichos-setup">
+      {guided && (
+        <section className="bx-guide" data-test="bichos-guide">
+          <small>Start here</small>
+          <h2>Learn Bichos in two minutes.</h2>
+          <p>{lead ? `${lead.name} ` : 'One of your bugs '}against one easy CPU bug. Walk, jump, aim, fire, change weapons, read the wind. Every step waits for you.</p>
+          <div className="bx-pay" data-test="bichos-tut-pay">
+            <div><b>${bonus.rewards.tutorial.cash}</b><span>for finishing</span></div>
+            <div><b>+{bonus.rewards.tutorial.xp} XP</b><span>{bonus.hasBug && lead ? `for ${lead.name}` : 'for a barn bug'}</span></div>
+          </div>
+          {err && <p className="bx-err">{err}</p>}
+          <button type="button" className="bx-btn primary big" disabled={busy} onClick={startTutorial} data-test="bichos-tut-start">{bonus.activeTutorial ? 'Resume the tutorial' : 'Start the tutorial'}</button>
+          <p className="bx-then" data-test="bichos-first-banner">Then win your first real match for <b>$1,000 + 100 XP</b>.</p>
+          {ask ? (
+            <div className="bx-ask" role="alertdialog" aria-label="Skip the tutorial">
+              <span>Skip it and the ${bonus.rewards.tutorial.cash} + {bonus.rewards.tutorial.xp} XP is gone for good. You can still replay it for practice.</span>
+              <button type="button" className="bx-btn small primary" onClick={() => setAsk(false)}>Keep it</button>
+              <button type="button" className="bx-btn small" disabled={busy} onClick={forfeit} data-test="bichos-tut-forfeit">Skip, forfeit</button>
+            </div>
+          ) : <button type="button" className="bx-linkbtn" onClick={() => setAsk(true)} data-test="bichos-tut-skip-link">Skip the tutorial · forfeits the ${bonus.rewards.tutorial.cash}</button>}
+        </section>
+      )}
+      {!guided && bonus?.firstWin === 'open' && (
+        <div className="bx-banner-first" data-test="bichos-first-banner"><small>First win</small><b>$1,000 + 100 XP</b><span>Win any match, once per player</span></div>
+      )}
+      {!guided && <section className="bx-setup" data-test="bichos-setup">
         <div className="bx-seg" role="tablist">
           <button type="button" role="tab" aria-selected={mode === 'cpu'} className={mode === 'cpu' ? 'on' : ''} onClick={() => setMode('cpu')}>vs CPU</button>
           <button type="button" role="tab" aria-selected={mode === 'friends'} className={mode === 'friends' ? 'on' : ''} onClick={() => setMode('friends')}>With friends</button>
@@ -108,8 +137,9 @@ function Front() {
         </div>
         {err && <p className="bx-err">{err}</p>}
         <button type="button" className="bx-btn primary big" disabled={busy || !data} onClick={go} data-test="bichos-start">{busy ? 'Building islands…' : mode === 'cpu' ? '¡A la guerra!' : 'Make the match'}</button>
-        <p className="bx-note">{mode === 'cpu' ? 'Instant. The CPU goes right after you.' : 'Up to 4 teams. Everyone gets 24 hours a go.'} Free: no money moves.</p>
-      </section>
+        <p className="bx-note">{mode === 'cpu' ? 'Instant. The CPU goes right after you.' : 'Up to 4 teams. Everyone gets 24 hours a go.'} Free to play.</p>
+        {bonus && bonus.tutorial !== 'new' && <button type="button" className="bx-linkbtn" onClick={startTutorial} data-test="bichos-tut-replay-link">{bonus.activeTutorial ? 'Resume the tutorial' : bonus.tutorial === 'done' ? 'Replay the tutorial' : 'Take the tutorial (practice, no reward)'}</button>}
+      </section>}
     </div>
   );
 }
@@ -130,7 +160,8 @@ function Room({ code }) {
   if (!v) return <div className="bx-front"><Logo small /><p className="bx-note">Loading…</p></div>;
   const act = async (path, body) => { setBusy(true); setErr(''); try { const x = await api('POST', `/bichos/tables/${code}/${path}`, body); if (x?.code) setV(x); else load(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   if (v.status === 'playing' || v.status === 'over') {
-    const rematch = v.mode === 'cpu' ? async () => { try { const x = await api('POST', '/bichos/tables', { mode: 'cpu', ...v.settings }); navigate(`/bichos/${x.code}`); setGameKey((k) => k + 1); } catch (e) { setErr(e.message); } } : null;
+    const rematch = v.mode === 'tutorial' ? async () => { try { const x = await api('POST', '/bichos/tutorial'); navigate(`/bichos/${x.code}`); setGameKey((k) => k + 1); } catch (e) { setErr(e.message); } }
+      : v.mode === 'cpu' ? async () => { try { const x = await api('POST', '/bichos/tables', { mode: 'cpu', ...v.settings }); navigate(`/bichos/${x.code}`); setGameKey((k) => k + 1); } catch (e) { setErr(e.message); } } : null;
     return <Suspense fallback={<div className="bx-front"><Logo small /></div>}><Game key={`${code}.${gameKey}`} view={v} onExit={() => navigate('/bichos')} onRematch={rematch} /></Suspense>;
   }
   const url = `${window.location.origin}/bichos/${code}`;
@@ -160,7 +191,7 @@ function Room({ code }) {
       )}
       {seated && !v.isHost && <p className="bx-note">Waiting for {v.seats[0]?.name || 'the host'} to start.</p>}
       {err && <p className="bx-err">{err}</p>}
-      <p className="bx-note">24 hours a go. Free: no money moves.</p>
+      <p className="bx-note">24 hours a go. Free to play.</p>
     </div>
   );
 }

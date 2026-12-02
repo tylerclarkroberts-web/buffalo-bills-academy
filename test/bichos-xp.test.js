@@ -1,5 +1,6 @@
 // Winning a Bichos match pays +30 XP to the bug you played with (your partner), through the barn's own XP, on the
-// server and once per match. Vs-CPU wins are capped per day so they can't be farmed. No money moves.
+// server and once per match. Vs-CPU wins are capped per day so they can't be farmed. No money moves here: the first-win
+// bonus is claimed up front for every test player (see bichos-bonus.test.js for that one).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,6 +27,7 @@ async function setup(t) {
   const base = `http://127.0.0.1:${server.address().port}/api`, anon = client(base);
   const mk = async (name, bugs = []) => {
     const r = await anon.post('/players', { name });
+    app.bichos.doc.bonus[r.body.id] = { firstWin: { at: 0, code: 'seeded', cashDone: true } }; // the once-ever first-win bonus has its own tests (bichos-bonus.test.js); here only the +30 is counted
     bugs.forEach((sp, i) => app.service.barn.adopt(r.body.id, { wildId: `w-${name}-${i}`, battleId: `b-${name}-${i}`, species: sp, level: 3 }));
     return { ...r.body, api: client(base, r.body.token) };
   };
