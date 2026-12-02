@@ -3,8 +3,9 @@
 // sombrero-brim crest that reads as a halo, a striped serape cape) and the first-person guns.
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { GUN_MESHES, GUN_Q } from './gunMeshes.js';
 
 const BRIGHT = [[0.98, 0.3, 0.6], [0.2, 0.8, 0.8], [1, 0.82, 0.15], [0.62, 0.36, 0.95], [1, 0.5, 0.12], [0.4, 0.88, 0.3], [0.25, 0.5, 1]];
 
@@ -258,57 +259,70 @@ export function makeHero() {
   return root;
 }
 
-// First-person weapons, built pointing down -Z, sitting lower right of the camera. All original low-poly designs.
+// A gun shape from the open model packs (baked by scripts/el-halo-guns.mjs), in our colours: `len` long with its muzzle
+// at `at`. `wide` fattens a slim model so it reads in the hand. `colors` maps the pack's material names to ours.
+const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
+function gunModel(id, at, len, wide, colors) {
+  const d = GUN_MESHES[id], q = new Int16Array(bytes(d.v)), pos = new Float32Array(q.length), k = [len * wide / GUN_Q, len / GUN_Q, len / GUN_Q];
+  for (let i = 0; i < q.length; i++) pos[i] = q[i] * k[i % 3] + at[i % 3];
+  const src = new THREE.BufferGeometry(); src.setAttribute('position', new THREE.BufferAttribute(pos, 3)); src.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i)), 1));
+  const g = toCreasedNormals(src, 0.7), col = new Float32Array(g.attributes.position.count * 3); let v = 0; // round barrels shade round, hard edges stay hard
+  for (const [name, n] of d.m) for (let j = 0; j < n * 3; j++) col.set(colors[name], v++ * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+// First-person weapons, built pointing down -Z, sitting lower right of the camera. Seven take their shape from open
+// models (above); the two alien guns, the machete, launcher, hammer and jeep gun are our own.
 // Each one: { group, muzzle, home, scale }. Also used (smaller) for the gun riding on the supply truck.
 export function makeViewModels() {
   const sand = [0.82, 0.68, 0.48], dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.55, 0.3, 0.2];
-  const steel = [0.62, 0.64, 0.7], violet = [0.5, 0.25, 0.85], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16];
+  const steel = [0.62, 0.64, 0.7], violet = [0.5, 0.25, 0.85], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16], iron = [0.11, 0.11, 0.13];
   const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 14)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
   // in the hand everything is rounded, however thin, and more finely: the gun is the closest thing on screen. `rx` tips a part.
   const B = (w, h, d, x, y, z, c, rx = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3); if (rx) g.rotateX(rx); return painted(g.translate(x, y, z), c); };
+  const orb = (rx, ry, rz, x, y, z, c) => painted(new THREE.SphereGeometry(1, 20, 14).scale(rx, ry, rz).translate(x, y, z), c); // the alien guns are all curves
+  const ring = (r, t, z, c) => painted(new THREE.TorusGeometry(r, t, 8, 20).translate(0, 0, z), c);
   const hand = (x, y, z) => [B(0.11, 0.1, 0.16, x, y, z, glove), B(0.12, 0.04, 0.12, x, y + 0.03, z + 0.14, SERAPE[1]), B(0.12, 0.04, 0.12, x, y + 0.03, z + 0.18, SERAPE[3])];
+  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0, -0.3], agujas: [0, 0, -0.3], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
+    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [0.03, 0.03, -0.6], martillo: [0, 0, -0.7], torreta: [0, 0.02, -0.8] };
   const G = {
-    rifle: [ // RIFLE DE ASALTO: the canyon's workhorse
-      B(0.11, 0.13, 0.62, 0, 0, 0, sand), B(0.12, 0.035, 0.42, 0, 0.078, -0.05, teal), B(0.035, 0.03, 0.36, 0.055, 0.02, -0.04, gold),
-      cyl(0.035, 0.03, 0.34, 6, 0, 0.01, -0.46, dark), B(0.08, 0.2, 0.1, 0, -0.14, -0.08, dark), B(0.09, 0.12, 0.2, 0, -0.04, 0.36, sand), B(0.06, 0.06, 0.06, 0, 0.1, 0.12, dark),
-      // the details: muzzle brake and front sight, a vented handguard, port and charging handle, grip and guard, a curved magazine, a butt pad
-      cyl(0.046, 0.046, 0.07, 6, 0, 0.01, -0.615, steel), cyl(0.043, 0.043, 0.03, 6, 0, 0.01, -0.5, dark), B(0.02, 0.075, 0.022, 0, 0.07, -0.5, dark),
-      B(0.128, 0.115, 0.2, 0, -0.004, -0.23, [0.07, 0.5, 0.5]), ...[0, 1, 2].map((i) => B(0.134, 0.022, 0.036, 0, 0.012, -0.29 + i * 0.06, dark)),
-      B(0.014, 0.042, 0.09, 0.056, 0.024, 0.06, dark), B(0.03, 0.022, 0.04, 0.066, 0.046, 0.15, steel), B(0.05, 0.05, 0.03, 0, 0.118, 0.215, dark),
-      B(0.07, 0.16, 0.08, 0, -0.13, 0.19, [0.62, 0.5, 0.34], 0.3), B(0.02, 0.016, 0.11, 0, -0.088, 0.1, dark), B(0.078, 0.1, 0.092, 0, -0.262, -0.1, dark, -0.26), B(0.096, 0.13, 0.03, 0, -0.04, 0.47, dark),
-      ...hand(0.02, -0.1, 0.16), ...hand(-0.03, -0.07, -0.25)],
-    pistol: [ // PISTOLA: a fat revolver-ish sidearm
-      B(0.07, 0.1, 0.32, 0, 0, -0.05, [0.78, 0.8, 0.84]), B(0.075, 0.025, 0.3, 0, 0.055, -0.05, gold),
-      cyl(0.06, 0.06, 0.1, 7, 0, -0.005, 0.04, [0.6, 0.62, 0.66], 'z'), B(0.06, 0.17, 0.08, 0, -0.11, 0.1, [0.95, 0.9, 0.78]), B(0.02, 0.1, 0.06, 0.035, -0.11, 0.1, teal),
-      // underlug, sights, hammer, trigger guard and a muzzle ring
-      cyl(0.022, 0.022, 0.2, 6, 0, -0.034, -0.12, [0.5, 0.52, 0.56]), cyl(0.032, 0.032, 0.022, 6, 0, 0.004, -0.214, dark), B(0.016, 0.032, 0.03, 0, 0.08, -0.19, dark), B(0.042, 0.026, 0.02, 0, 0.078, 0.09, dark),
-      B(0.022, 0.05, 0.03, 0, 0.06, 0.125, dark, -0.5), B(0.016, 0.014, 0.09, 0, -0.078, 0.02, dark), B(0.016, 0.05, 0.014, 0, -0.054, -0.022, dark), ...hand(0, -0.13, 0.13)],
+    rifle: [ // RIFLE DE ASALTO: the canyon's workhorse, a stubby bullpup in sand and teal with a gold stripe
+      gunModel('rifle', muzzle.rifle, 0.9, 1.6, { Main: sand, MainLight: teal, MainDark: iron }),
+      B(0.012, 0.022, 0.4, 0.062, 0.03, -0.1, gold), B(0.012, 0.022, 0.4, -0.062, 0.03, -0.1, gold), B(0.05, 0.014, 0.07, 0, 0.06, 0.2, [0.3, 0.95, 0.9]), // a gold stripe down each side, a lit round-counter on top
+      ...hand(0.02, -0.12, 0.14), ...hand(-0.03, -0.12, -0.36)],
+    pistol: [ // PISTOLA: a hand cannon, long in the slide, with a cream grip
+      gunModel('pistol', muzzle.pistol, 0.5, 1.3, { Metal: [0.78, 0.8, 0.84], LightMetal: gold, Black: [0.95, 0.9, 0.78] }), ...hand(0, -0.1, 0.2)],
     chispas: [ // PISTOLA DE CHISPAS: a curved violet shell with a glowing lime coil
-      B(0.12, 0.12, 0.28, 0, 0, -0.04, violet), B(0.14, 0.05, 0.2, 0, 0.07, -0.06, [0.35, 0.15, 0.6]), cyl(0.05, 0.05, 0.16, 8, 0, 0, -0.2, lime),
-      B(0.03, 0.03, 0.22, 0.07, 0.0, -0.05, lime), B(0.03, 0.03, 0.22, -0.07, 0.0, -0.05, lime), B(0.07, 0.15, 0.08, 0, -0.11, 0.06, [0.3, 0.12, 0.5]), ...hand(0, -0.13, 0.1)],
-    agujas: [ // AGUJAS: a stubby launcher bristling with pink crystal needles
-      B(0.13, 0.12, 0.34, 0, 0, 0, [0.35, 0.2, 0.45]), ...[-0.05, 0, 0.05].flatMap((x, i) => [painted(new THREE.ConeGeometry(0.018, 0.16, 4).translate(x, 0.12, -0.08 + i * 0.07), pink), painted(new THREE.ConeGeometry(0.018, 0.14, 4).translate(x * 1.2, 0.11, 0.06 - i * 0.05), pink)]),
-      cyl(0.04, 0.03, 0.12, 6, 0, 0, -0.22, pink), B(0.07, 0.15, 0.08, 0, -0.12, 0.06, dark), ...hand(0, -0.14, 0.1), ...hand(-0.02, -0.06, -0.14)],
-    rafaga: [ // RIFLE DE RÁFAGA: long, with a scope and a bone-white stock
-      B(0.1, 0.12, 0.72, 0, 0, -0.02, [0.9, 0.88, 0.8]), B(0.11, 0.03, 0.6, 0, 0.075, -0.05, dark), cyl(0.04, 0.04, 0.22, 8, 0, 0.13, -0.02, dark), B(0.05, 0.04, 0.04, 0, 0.1, -0.02, dark),
-      cyl(0.028, 0.028, 0.3, 6, 0, 0.01, -0.5, dark), B(0.07, 0.18, 0.09, 0, -0.13, 0.02, dark), B(0.08, 0.12, 0.2, 0, -0.03, 0.4, [0.9, 0.88, 0.8]), B(0.02, 0.02, 0.5, 0.055, 0.02, -0.05, red),
-      ...hand(0.02, -0.1, 0.16), ...hand(-0.03, -0.07, -0.28)],
-    escopeta: [ // ESCOPETA: pump gun, wood furniture, a fat barrel
-      B(0.1, 0.12, 0.5, 0, 0, 0, dark), cyl(0.05, 0.05, 0.5, 8, 0, 0.02, -0.45, dark), cyl(0.02, 0.02, 0.42, 5, 0, -0.07, -0.4, dark),
-      B(0.09, 0.14, 0.28, 0, -0.05, 0.36, wood), B(0.07, 0.15, 0.08, 0, -0.12, 0.08, wood), ...hand(0.02, -0.11, 0.14)],
-    escopetita: [ // LA ESCOPETITA: a sawed-off brute, two short barrels and a brass knuckle guard
-      cyl(0.045, 0.045, 0.26, 7, -0.035, 0, -0.18, steel), cyl(0.045, 0.045, 0.26, 7, 0.035, 0, -0.18, steel), B(0.14, 0.11, 0.18, 0, -0.01, 0.02, dark),
-      B(0.12, 0.04, 0.2, 0, -0.08, 0.02, gold), B(0.07, 0.17, 0.08, 0, -0.13, 0.1, wood), ...hand(0, -0.14, 0.11)],
-    francotirador: [ // FRANCOTIRADOR: very long, big scope, bipod
-      B(0.09, 0.11, 0.8, 0, 0, 0, olive), cyl(0.03, 0.03, 0.5, 6, 0, 0.01, -0.62, dark), cyl(0.05, 0.05, 0.32, 8, 0, 0.13, -0.04, dark), cyl(0.06, 0.06, 0.04, 8, 0, 0.13, -0.21, teal),
-      B(0.07, 0.16, 0.09, 0, -0.12, 0.05, dark), B(0.08, 0.14, 0.28, 0, -0.03, 0.46, olive), B(0.015, 0.2, 0.015, 0.04, -0.1, -0.5, dark), B(0.015, 0.2, 0.015, -0.04, -0.1, -0.5, dark),
-      ...hand(0.02, -0.1, 0.18), ...hand(-0.03, -0.07, -0.3)],
+      orb(0.075, 0.07, 0.19, 0, 0.01, -0.06, violet), orb(0.05, 0.04, 0.17, 0, 0.06, -0.04, [0.35, 0.15, 0.6]),
+      cyl(0.022, 0.03, 0.12, 12, 0, 0, -0.24, lime), ...[0, 1, 2].map((i) => ring(0.052 - i * 0.008, 0.011, -0.2 - i * 0.035, lime)),
+      orb(0.012, 0.03, 0.12, 0.072, 0, -0.04, lime), orb(0.012, 0.03, 0.12, -0.072, 0, -0.04, lime),
+      B(0.07, 0.15, 0.08, 0, -0.11, 0.06, [0.3, 0.12, 0.5], 0.25), ...hand(0, -0.13, 0.1)],
+    agujas: [ // AGUJAS: a plump purple shell bristling with pink crystal needles
+      orb(0.085, 0.07, 0.2, 0, 0, -0.03, [0.35, 0.2, 0.45]), orb(0.06, 0.045, 0.14, 0, -0.045, -0.1, [0.26, 0.14, 0.36]),
+      cyl(0.03, 0.04, 0.1, 12, 0, 0, -0.25, pink), ring(0.046, 0.01, -0.2, pink),
+      ...[-0.13, -0.06, 0.01, 0.08].flatMap((z, i) => [-1, 1].map((sd) => { const h = 0.13 - ((i + (sd > 0 ? 1 : 0)) % 3) * 0.02; return painted(new THREE.ConeGeometry(0.015, h, 5).translate(0, h / 2, 0).rotateX(-0.2).rotateZ(-sd * 0.28).translate(sd * 0.032, 0.05 - Math.abs(z + 0.03) * 0.12, z), pink); })),
+      B(0.07, 0.15, 0.08, 0, -0.12, 0.08, [0.26, 0.14, 0.36], 0.25), ...hand(0, -0.14, 0.1)],
+    rafaga: [ // RIFLE DE RÁFAGA: a long bone-white bullpup with a scope and red sides
+      gunModel('rafaga', muzzle.rafaga, 1.16, 1.5, { Main: [0.9, 0.88, 0.8], MainLight: red, MainDark: iron }),
+      gunModel('scope', [0, 0.098, -0.2], 0.3, 1, { Black: iron, DarkMetal: iron, Glass: teal }),
+      ...hand(0.02, -0.12, 0.09), ...hand(-0.03, -0.13, -0.35)],
+    escopeta: [ // ESCOPETA: a black pump gun with a wooden slide
+      gunModel('escopeta', muzzle.escopeta, 1.22, 2, { LightMetal: dark, Metal: dark, DarkMetal: iron }),
+      B(0.085, 0.04, 0.44, 0, 0.05, -0.42, dark), ...[0, 1, 2, 3].map((i) => B(0.05, 0.012, 0.05, 0, 0.072, -0.57 + i * 0.1, iron)), B(0.03, 0.02, 0.03, 0, 0.078, -0.24, [0.3, 0.95, 0.9]), // a vented shroud over the barrel, a lit sight
+      ...hand(0.02, -0.09, 0.24)],
+    escopetita: [ // LA ESCOPETITA: a sawed-off brute, two short barrels on a brass action
+      gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { DarkMetal: steel, Black: iron, Wood: wood, Metal: gold, DarkWood: [0.36, 0.2, 0.1] }), ...hand(0, -0.08, 0.21)],
+    francotirador: [ // FRANCOTIRADOR: very long, a big scope with a teal lens, a bipod
+      gunModel('francotirador', muzzle.francotirador, 1.48, 1.4, { LightMetal: olive, Metal: dark, DarkMetal: iron, Black: iron, Glass: teal, Grey: steel }),
+      ...hand(0.02, -0.1, 0.24), ...hand(-0.03, -0.08, -0.14)],
     machete: [ // MACHETE DE ENERGÍA: a wooden grip and a long curved blade of hot turquoise light
       B(0.05, 0.05, 0.2, 0, -0.02, 0.08, wood), B(0.12, 0.04, 0.04, 0, -0.02, -0.03, gold),
       painted(new THREE.BoxGeometry(0.03, 0.09, 0.7).translate(0, 0.02, -0.4).rotateX(-0.12), [0.55, 1, 0.98]), painted(new THREE.BoxGeometry(0.02, 0.05, 0.62).translate(0, 0.07, -0.42).rotateX(-0.16), [0.2, 0.9, 1]), ...hand(0, -0.04, 0.1)],
-    laser: [ // CAÑÓN LÁSER: a shoulder cannon with red cells down the side
-      B(0.2, 0.2, 0.8, 0, 0.02, -0.05, [0.85, 0.85, 0.82]), B(0.22, 0.06, 0.6, 0, 0.14, -0.05, dark), cyl(0.09, 0.07, 0.14, 8, 0, 0.02, -0.5, dark),
-      ...[0, 1, 2, 3].map((i) => B(0.03, 0.06, 0.08, 0.11, 0.02, 0.15 - i * 0.12, red)), B(0.08, 0.16, 0.1, 0, -0.14, 0.05, dark), ...hand(0.02, -0.14, 0.1), ...hand(-0.04, -0.1, -0.25)],
+    laser: [ // CAÑÓN LÁSER: a fat bullpup cannon with red cells
+      gunModel('laser', muzzle.laser, 0.95, 2.2, { Main: [0.85, 0.85, 0.82], MainDark: iron, MainLight: red, Black: iron }),
+      cyl(0.06, 0.06, 0.1, 16, 0, 0.02, -0.55, iron), cyl(0.045, 0.045, 0.012, 16, 0, 0.02, -0.603, red), // the emitter: a fat housing and a red lens
+      ...hand(0.02, -0.17, -0.03), ...hand(-0.04, -0.12, -0.32)],
     cohetes: [ // LANZACOHETES: twin tubes in sun-faded green with a marigold stripe
       cyl(0.09, 0.09, 0.95, 8, -0.06, 0.03, -0.1, olive), cyl(0.09, 0.09, 0.95, 8, 0.12, 0.03, -0.1, olive), B(0.32, 0.04, 0.1, 0.03, 0.03, -0.5, [1, 0.65, 0.1]),
       B(0.06, 0.1, 0.1, 0.03, 0.17, -0.05, dark), B(0.08, 0.17, 0.09, 0.03, -0.14, 0.05, dark), ...hand(0.03, -0.15, 0.08), ...hand(0.0, -0.1, -0.25)],
@@ -318,15 +332,13 @@ export function makeViewModels() {
     torreta: [ // the jeep gun: twin handles and a fat barrel shroud
       B(0.24, 0.18, 0.5, 0, 0, 0, olive), cyl(0.06, 0.06, 0.55, 8, 0, 0.02, -0.5, dark), B(0.3, 0.04, 0.04, 0, -0.05, 0.25, dark), ...hand(-0.15, -0.06, 0.25), ...hand(0.15, -0.06, 0.25)],
   };
-  const muzzle = { rifle: [0, 0.01, -0.66], pistol: [0, 0.02, -0.24], chispas: [0, 0, -0.3], agujas: [0, 0, -0.3], rafaga: [0, 0.01, -0.66], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
-    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [0.03, 0.03, -0.6], martillo: [0, 0, -0.7], torreta: [0, 0.02, -0.8] };
   const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.16, -0.16, -0.4, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.25, -0.3, 0.6], torreta: [0, -0.22, -0.5, 0.7] };
-  // the bits that move by themselves: the escopeta's pump (with the hand on it) and the francotirador's bolt handle
+  // the bits that move by themselves, cut from the same models: the escopeta's pump (with the hand on it) and the francotirador's bolt handle
   const PARTS = {
-    escopeta: { pump: [cyl(0.045, 0.045, 0.25, 6, 0, -0.07, -0.35, wood), ...hand(-0.02, -0.09, -0.35)] },
-    francotirador: { bolt: [B(0.07, 0.022, 0.022, 0.075, 0.03, 0.16, steel), B(0.03, 0.03, 0.03, 0.112, 0.024, 0.16, dark)] },
+    escopeta: { pump: [gunModel('escopeta_pump', muzzle.escopeta, 1.22, 2, { Black: wood }), ...hand(-0.02, -0.08, -0.35)] },
+    francotirador: { bolt: [gunModel('francotirador_bolt', muzzle.francotirador, 1.48, 1.4, { DarkMetal: steel })] },
   };
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: 0x6a6258 });
   const out = { flash: null, flashMat: null, glow: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
