@@ -78,24 +78,42 @@ const EFFECTS = {
   flourish: { power: 0, accuracy: 1, cooldown: 2, description: 'A short show. It does no damage.' },
 };
 
-export function movesFor(species, level, legacyAbilities = 0) {
+export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const bug = BY_ID[species];
   if (!bug) throw new RangeError('Unknown bug species.');
   const [technique, signature, tacticName, tactic, capstoneName, capstone] = KITS[species];
   const names = [...bug.abilities, tacticName, capstoneName];
   const effects = species === 'steeze' ? ['flourish', 'flourish', 'flourish', 'flourish', 'flourish'] : ['strike', technique, signature, tactic, capstone];
+  const stageTwo = species !== 'steeze' && evo >= 1 && level >= 15;
+  const stageThree = species !== 'steeze' && evo >= 2 && level >= 23;
   return MOVE_IDS.map((id, tier) => {
     const effect = effects[tier], base = EFFECTS[effect], extra = Math.max(0, tier - 1) * 2;
     const flourish = effect === 'flourish' ? ['pose', 'wealth', 'golf', 'calves', 'chicken'][tier] : null;
+    const masteryPower = (stageTwo && (tier === 2 || tier === 3) ? 3 : 0) + (stageThree && id === 'capstone' ? 5 : 0);
+    const cooldown = stageTwo && id === 'capstone' ? Math.max(1, base.cooldown - 1) : base.cooldown;
+    let guard = base.guard, weaken = base.weaken, venom = base.venom, description = base.description;
+    if (stageThree && id === 'capstone') {
+      if (effect === 'guard') {
+        guard = 0.6;
+        description = 'Attack and block 60% of the next incoming attack. Guard does not block venom.';
+      } else if (effect === 'weaken') {
+        weaken = 0.55;
+        description = 'On hit, reduce the next enemy attack by 45%. Does not stack.';
+      } else if (effect === 'venom') {
+        venom = base.venom + 2;
+      }
+    }
     return { id, name: names[tier], level: ABILITY_LEVELS[tier], unlocked: level >= ABILITY_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
-      tier, effect, ...base, power: base.power ? base.power + extra : 0, ...(base.heal ? { heal: base.heal + extra } : {}), ...(flourish ? { flourish } : {}),
-      ...(id === 'capstone' && effect === 'pierce' ? { criticalChance: 0.05, description: `${base.description} On a nonlethal hit, 5% chance to leave the opponent at 1 HP.` } : {}) };
+      tier, effect, ...base, cooldown, description,
+      ...(guard !== undefined ? { guard } : {}), ...(weaken !== undefined ? { weaken } : {}), ...(venom !== undefined ? { venom } : {}),
+      power: base.power ? base.power + extra + masteryPower : 0, ...(base.heal ? { heal: base.heal + extra + masteryPower } : {}), ...(flourish ? { flourish } : {}),
+      ...(id === 'capstone' && effect === 'pierce' ? { criticalChance: 0.05, description: `${description} On a nonlethal hit, 5% chance to leave the opponent at 1 HP.` } : {}) };
   });
 }
 
 /** The saved stance, and the specials a bug reaches for when nobody lines a move up: all of them (older saves chose two). */
-export function battleFor(species, level, legacyAbilities = 0, stored = null) {
-  const specials = movesFor(species, level, legacyAbilities).filter(move => move.unlocked && move.id !== 'basic').map(move => move.id);
+export function battleFor(species, level, legacyAbilities = 0, stored = null, evo = 0) {
+  const specials = movesFor(species, level, legacyAbilities, evo).filter(move => move.unlocked && move.id !== 'basic').map(move => move.id);
   return { stance: Object.hasOwn(STANCES, stored?.stance) ? stored.stance : 'balanced', specials };
 }
 

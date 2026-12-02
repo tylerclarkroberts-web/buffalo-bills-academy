@@ -700,8 +700,8 @@ export class Barn {
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= (pen.cap || PAUSED_AT) ? null : xpFor(level + 1), cap: pen.cap || PAUSED_AT,
       evo: pen.evo || 0, ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
       needs: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, Math.round(v)])), cool,
-      abilities: movesFor(c.id, level, pen.legacyAbilities || 0), trait: traitFor(c.id),
-      battle: battleFor(c.id, level, pen.legacyAbilities || 0, pen.battle),
+      abilities: movesFor(c.id, level, pen.legacyAbilities || 0, pen.evo || 0), trait: traitFor(c.id),
+      battle: battleFor(c.id, level, pen.legacyAbilities || 0, pen.battle, pen.evo || 0),
       combat: { ...combatStats(level), stats: c.stats },
       arena: level >= BOUT_LEVEL, arenaLevel: BOUT_LEVEL, careXp: fadedXp(CARE_XP, level), mood: moodWord(needs), record: pen.record || { w: 0, l: 0, d: 0 },
       title: pen.record?.w >= 5 ? 'Barn Menace' : null,
@@ -898,11 +898,11 @@ export class Barn {
   }
 
   fighter(playerId, pen) {
-    const level = levelFor(pen.xp, pen.cap);
+    const level = levelFor(pen.xp, pen.cap), evo = pen.evo || 0;
     return { species: pen.species, name: givenName(pen.species, pen.name), level, health: healthOf(pen),
       mood: Math.round(Math.min(...Object.values(this.needs(pen, this.now())))),
       gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
-      legacyAbilities: pen.legacyAbilities || 0, battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle), ...(pen.botched ? { botched: pen.botched } : {}),
+      legacyAbilities: pen.legacyAbilities || 0, ...(evo ? { evo } : {}), battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle, evo), ...(pen.botched ? { botched: pen.botched } : {}),
       ...gymFighter(pen.gym, this.now()) };
   }
 
@@ -1368,14 +1368,14 @@ export class Barn {
    * only for the same bug that fought (`bornAt`): a bug laid to rest and replaced since gets nothing. The winner gains
    * a win bonus; a loser that fought to the end gains BATTLE_XP even if it was knocked out.
    */
-  battleResult(playerId, { battleId, bornAt, won, fought = true, fainted = false, foeName = null, odds = 0.5, place = 'mines', foeLevel }) {
+  battleResult(playerId, { battleId, bornAt, won, fought = true, fainted = false, foeName = null, odds = 0.5, place = 'mines', foeLevel, noXp = false }) {
     const pen = this.bugs(playerId).find((kept) => kept.stage === 'creature' && kept.bornAt === bornAt); // the partner, or the stalled bug its owner sent in
     if (!pen) return { xp: 0, fainted: false, skipped: true };
     if ((pen.mineBattles || []).includes(battleId)) return { xp: pen.lastMineBattle?.xp || 0, fainted, levelBefore: pen.lastMineBattle?.levelBefore, levelAfter: pen.lastMineBattle?.levelAfter, repeat: true };
     const next = structuredClone(pen);
     const levelBefore = levelFor(next.xp || 0, next.cap);
     // a win pays by the line (`odds`: this bug's chance) and the level it beat; a loss fought to the end pays less the higher its own level
-    const xp = won || fought ? fightXp({ won, base: BATTLE_XP, bonus: WIN_BONUS_XP, odds, level: levelBefore, foeLevel: foeLevel ?? levelBefore }) : 0, bonus = won ? Math.max(0, xp - BATTLE_XP) : 0;
+    const xp = !noXp && (won || fought) ? fightXp({ won, base: BATTLE_XP, bonus: WIN_BONUS_XP, odds, level: levelBefore, foeLevel: foeLevel ?? levelBefore }) : 0, bonus = won && !noXp ? Math.max(0, xp - BATTLE_XP) : 0;
     next.xp = (next.xp || 0) + xp;
     if (place === 'mines') next.mineRecord = { w: (next.mineRecord?.w || 0) + (won ? 1 : 0), l: (next.mineRecord?.l || 0) + (won ? 0 : 1) };
     if (fainted) { next.faintedAt = this.now(); next.faintedBy = foeName; next.faintedIn = place; }
@@ -1589,25 +1589,35 @@ export class Barn {
   }
   /**
    * A store consumable: bump one need and earn `xp` care XP (food also counts as a feed). Food leaves a `lunch`
-   * ({ name, heal }) for the bug's next fight; it carries one, and keeps the bigger.
+   * ({ name, heal }) for the bug's next fight; it carries one, and keeps the bigger. Works on the partner or named stall bug.
    */
-  boost(playerId, { stat, gain, fed = false, xp = fed ? CARE_XP : 0, lunch = null }) {
-    const pen = this.refresh(playerId);
+  boost(playerId, { stat, gain, fed = false, xp = fed ? CARE_XP : 0, lunch = null }, bug) {
+    const pen = this.refresh(playerId, bug);
     if (!pen || pen.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
-    const now = this.now(); const n = this.needs(pen, now);
-    for (const st of STATS) pen.stats[st] = { v: n[st], at: now };
+    if (isHeesheeHeld(pen) || pen.taken) throw new GameError(`${pen.name} is not here to take it.`, 409);
+    if (pen.sick) throw new GameError(`${pen.name} is not well. The Bug Center, now.`, 409);
+    const now = this.now(), n = this.needs(pen, now), own = this.own(pen, now);
+    for (const st of STATS) pen.stats[st] = { v: n[st], at: own };
     pen.stats[stat].v = Math.min(100, n[stat] + Math.max(0, Math.min(100, gain)));
-    if (fed) pen.fedAt = now;
+    if (fed) pen.fedAt = own;
     if (xp > 0) pen.xp += fadedXp(xp, levelFor(pen.xp, pen.cap));
     if (lunch?.heal > 0 && lunch.heal >= (pen.lunch?.heal || 0)) pen.lunch = { name: lunch.name, heal: lunch.heal };
     this.save();
     return this.view(playerId);
   }
   /** Automatic feeder (bought in the General Store): fills Fed, Mood and Clean, keeps them full and pauses the starvation clock for `ms`. */
-  addFeeder(playerId, ms) {
-    const pen = this.refresh(playerId);
+  addFeeder(playerId, ms, bug) {
+    const pen = this.refresh(playerId, bug);
     if (!pen || pen.stage !== 'creature') throw new GameError('The feeder needs a hatched bug to feed.', 409);
+    if (isHeesheeHeld(pen) || pen.taken) throw new GameError(`${pen.name} is not here right now.`, 409);
+    if (pen.sick) throw new GameError(`${pen.name} is not well. The Bug Center, now.`, 409);
     const now = this.now();
+    if (pen.benchedAt) {
+      const settled = this.unstall(pen);
+      pen.fedAt = settled.fedAt;
+      pen.dayXpAt = settled.dayXpAt;
+      pen.benchedAt = now;
+    }
     for (const st of STATS) pen.stats[st] = { v: 100, at: now };
     if (!pen.feederUntil || pen.feederUntil < now) { pen.feederFrom = now; pen.feederUntil = now; }
     pen.feederUntil += ms; this.save();

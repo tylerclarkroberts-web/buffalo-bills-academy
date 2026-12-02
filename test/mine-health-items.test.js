@@ -123,21 +123,21 @@ test('winning a wild fight leaves the bug on the health it finished with, into t
 
 test('heal items: a small tiered set, sold through the ledger, used in the barn on any bug; no revives, no waste', t => {
   const f = fixture(t); f.partner(10);
-  assert.deepEqual(HEAL_ITEMS.map(([id, , price, , hp]) => [`heal-${id}`, price, hp]), [['heal-jerky', 15, 25], ['heal-juice', 40, 60], ['heal-tonic', 80, 100]]);
+  assert.deepEqual(HEAL_ITEMS.map(([id, , price, , hp]) => [`heal-${id}`, price, hp]), [['heal-jerky', 10, 25], ['heal-juice', 25, 60], ['heal-tonic', 40, 100]]);
   for (const [id] of HEAL_ITEMS) assert.equal(ITEM[`heal-${id}`].use, 'heal');
   const shelf = f.shop.view(f.ann).items.map((x) => x.id);
   assert.ok(['heal-jerky', 'heal-juice', 'heal-tonic'].every((id) => shelf.includes(id)), 'on the shelf once the egg has hatched');
   f.shop.buy(f.ann, 'heal-jerky'); f.shop.buy(f.ann, 'heal-jerky'); f.shop.buy(f.ann, 'heal-tonic');
   const txn = f.lastTxn();
-  assert.deepEqual([txn.type, txn.amount, txn.note], ['shop', -80, "General Store: Nurse Hikari's Tonic"]);
-  assert.equal(f.store.players.ann.bankroll, 1000 - 15 - 15 - 80);
+  assert.deepEqual([txn.type, txn.amount, txn.note], ['shop', -40, "General Store: Nurse Hikari's Tonic"]);
+  assert.equal(f.store.players.ann.bankroll, 1000 - 10 - 10 - 40);
   assert.equal(txn.balance, f.store.players.ann.bankroll, 'last_bal is the bankroll');
   assert.throws(() => f.shop.use(f.ann, 'heal-jerky'), /already at full health/);
   assert.equal(f.shop.inv('ann').own['heal-jerky'], 2, 'refused: nothing spent');
   f.barn.doc.pens.ann.healthLeft = 30; f.barn.save();
   const r = f.shop.use(f.ann, 'heal-jerky', { bug: f.barn.view('ann').pen.id });
   assert.deepEqual([r.healed.before, r.healed.health, r.own['heal-jerky']], [30, 55, 1]);
-  assert.equal(f.store.players.ann.bankroll, 1000 - 110, 'using one costs nothing more');
+  assert.equal(f.store.players.ann.bankroll, 1000 - 60, 'using one costs nothing more');
   const big = f.shop.use(f.ann, 'heal-tonic');
   assert.deepEqual([big.healed.health, big.healed.hp, big.healed.maxHp], [100, big.healed.maxHp, big.healed.maxHp]);
   assert.equal(f.barn.doc.pens.ann.healthLeft, undefined, 'full is no saved damage at all');
@@ -165,7 +165,7 @@ test('mid-shift: a heal item goes on the guide from the mine, and the HUD gets i
   assert.equal(r.healed.health, before.health + 60);
   assert.equal(f.mines.stateFor(f.ann).bug.hp, r.healed.hp);
   assert.equal(f.pvp.tick(f.ann, { ...V, shiftId: s.shiftId }).bugHp.hp, r.healed.hp, 'the poll carries it too');
-  assert.equal(f.lastTxn().amount, -40);
+  assert.equal(f.lastTxn().amount, -25);
 });
 
 // ---- 4. a fainted guide is no help ----
