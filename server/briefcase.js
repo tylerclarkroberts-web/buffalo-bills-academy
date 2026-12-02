@@ -45,6 +45,8 @@ export function usedFor(x) {
   if (x?.id === BUMMED.id) return BUMMED.used;
   if (x?.id === 'jar') return 'Throw it in the mines or on the circuit';
   if (x?.use === 'heal') return 'Use in the mines or the barn';
+  if (x?.use === 'food') return 'Feed a bug in the Barn (packs a fight lunch)';
+  if (x?.use === 'feeder') return 'Stock on a bug in the Barn (14d full needs)';
   if (x?.use) return 'Use in the barn';
   if (x?.kind === 'tobacco') {
     if (x.id === 'tob-rollie' || x.id === 'tob-filtered') return 'Give to Calhoun, or light up at a table';
@@ -55,9 +57,11 @@ export function usedFor(x) {
   if (x?.kind === 'avatar') return 'Wear it — it shows at every table';
   if (x?.kind === 'furniture') return 'Put it in My House';
   if (x?.kind === 'absurd') return 'Display in My House';
-  if (x?.slot === 'part') return 'Fitted at the Bug Center';
+  if (x?.slot === 'part') return 'Evolved bugs only · fitted at the Bug Center or Barn Gear tab';
+  if (x?.slot === 'toy') return 'Out in one bug\'s stall · Barn Gear tab';
+  if (x?.slot === 'gear' || x?.slot === 'defense') return 'Worn in bug fights · Barn Gear tab';
   if (x?.gym) return 'Goes on a bug at the Bug Gym';
-  if (x?.kind === 'bug') return 'For your bugs in the Barn';
+  if (x?.kind === 'bug') return 'Worn by a bug · Barn Gear tab';
   return '';
 }
 
@@ -167,7 +171,7 @@ export class Briefcase {
           existing.wornBy = `${existing.wornBy}, ${pen.name}`;
           existing.daysLeft = Math.max(existing.daysLeft || 0, daysLeft);
         } else if (!have.has(x.id)) {
-          out.push(publicItem(x, 1, { source: 'gym', worn: true, wornBy, daysLeft, used: `${wornBy} at the Bug Gym` }));
+          out.push(publicItem(x, 1, { source: 'gym', worn: true, wornBy, daysLeft, used: 'Bug Gym · active' }));
         }
       }
       const creatine = ITEM['gym-creatine'] || { id: 'gym-creatine', name: 'Creatine', emoji: '🥛', cat: 'gymgear', kind: 'bug', gym: 'creatine' };
@@ -177,7 +181,7 @@ export class Briefcase {
       if (scoop) {
         const existing = out.find((it) => it.id === 'gym-creatine');
         if (existing) { existing.count += 1; existing.wornBy = `${existing.wornBy}; ${scoop}`; }
-        else if (!have.has('gym-creatine')) out.push(publicItem(creatine, 1, { source: 'gym', worn: true, wornBy: scoop, used: scoop }));
+        else if (!have.has('gym-creatine')) out.push(publicItem(creatine, 1, { source: 'gym', worn: true, wornBy: scoop, used: 'Bug Gym · creatine' }));
       }
     }
     return out;

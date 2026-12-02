@@ -609,7 +609,7 @@ export class Barn {
     if (pen.stage === 'creature' && !isHeesheeHeld(pen)) {
       const before = pen.xp; const dies = this.deathAt(pen);
       if (!isSteeze(pen.species) && now >= dies) { pen.diedAt = dies; }
-      this.accrue(pen, now, pen === this.doc.pens[playerId] ? this.styleOf?.(playerId).toyXp || 0 : 0); dirty ||= pen.xp !== before; // the toy is in the terrarium, with the partner
+      this.accrue(pen, now, this.styleOf?.(playerId, idOf(pen)).toyXp || 0); dirty ||= pen.xp !== before;
       if (pen.diedAt && !isSteeze(pen.species)) { pen.stage = 'dead'; dirty = true; }
     }
     if (dirty) this.save();
@@ -695,8 +695,9 @@ export class Barn {
     const needs = this.needs(pen, now);
     const cool = Object.fromEntries(Object.entries(CARE).map(([k, a]) => [k, Math.max(0, (pen.cool[k] || 0) + a.cooldownMs - now)]));
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
+    const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
-      fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
+      fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= (pen.cap || PAUSED_AT) ? null : xpFor(level + 1), cap: pen.cap || PAUSED_AT,
       evo: pen.evo || 0, ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
       needs: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, Math.round(v)])), cool,
@@ -782,7 +783,7 @@ export class Barn {
     if (now - (pen.cool[action] || 0) < a.cooldownMs) throw new GameError(`You just ${a.word} it. Give it a minute.`, 429);
     const n = this.needs(pen, now), own = this.own(pen, now); // needs and feeds are kept on the bug's own clock; cooldowns on the wall's
     for (const s of STATS) pen.stats[s] = { v: n[s], at: own }; // re-base all three, then bump one
-    const toy = action === 'play' ? (this.styleOf?.(playerId).toyMood || 0) : 0; // store toy: capped at +20
+    const toy = action === 'play' ? (this.styleOf?.(playerId, idOf(pen)).toyMood || 0) : 0; // store toy: capped at +20
     pen.stats[a.stat].v = Math.min(100, n[a.stat] + a.gain + toy);
     pen.cool[action] = now;
     if (action === 'feed') pen.fedAt = own;

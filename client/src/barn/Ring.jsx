@@ -64,11 +64,20 @@ export function StakePad({ value, onChange, onDone, step }) {
 /** One corner of the tape: name, owner, type and level, record. */
 function Corner({ bug, owner, side, reduced, Thumb }) {
   const rec = bug?.record;
+  const atk = +(Number(bug?.gearBonus || 0) * 100).toFixed(1), def = +(Number(bug?.defenseBonus || 0) * 100).toFixed(1);
   return <div className={`rs-corner-card ${side}`} data-test={`matchup-${side}`}>
     <Portrait bug={bug} flip={side === 'them'} reduced={reduced} Thumb={Thumb} />
     <b className="rs-name">{bug ? bug.name : 'Anyone'}</b>
     <span className="rs-owner small">{owner}</span>
     {bug && <span className="rs-meta small">{TYPES[typeOf(bug.species)] && <TypeChip type={typeOf(bug.species)} small />} <span className="num">Lv {bug.level}</span>{rec ? <span className="num muted"> · {rec.w}–{rec.l}</span> : null}</span>}
+    {side === 'you' && bug && (bug.hurt || atk > 0 || def > 0 || bug.lunch) && (
+      <span className="rs-kit small num" data-test="matchup-kit">
+        {bug.hurt ? `HP ${bug.hp}/${bug.maxHp}` : null}
+        {atk > 0 ? `${bug.hurt ? ' · ' : ''}⚔️+${atk}%` : null}
+        {def > 0 ? `${bug.hurt || atk > 0 ? ' · ' : ''}🛡️-${def}%` : null}
+        {bug.lunch ? `${bug.hurt || atk > 0 || def > 0 ? ' · ' : ''}🍱+${bug.lunch.heal}% HP` : null}
+      </span>
+    )}
   </div>;
 }
 
@@ -154,7 +163,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       <div className="rs-corner-head"><span className="rs-kicker">Your corner</span><span className="small num muted">{money(b.bankroll)} to play with</span></div>
       {fighters.length > 0 && <div className="rs-mine" role="radiogroup" aria-label="Fight with">
         {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-pick${bug.id === mine?.id ? ' on' : ''}${bug.fainted ? ' out' : ''}`} onClick={() => setWithId(bug.id)} data-test="ring-with">
-          <Thumb bug={bug} /><span><b>{bug.name}</b><small className="num">Lv {bug.level}{bug.fainted ? ' · fainted' : ''}</small></span>
+          <Thumb bug={bug} /><span><b>{bug.name}</b><small className="num">Lv {bug.level}{bug.fainted ? ' · fainted' : bug.hurt ? ` · ${bug.hp}/${bug.maxHp} HP` : ''}{bug.lunch ? ' · 🍱' : ''}{(bug.gearBonus || bug.defenseBonus) ? ' · ⚔️' : ''}</small></span>
         </button>)}
       </div>}
       {note && <p className="small barn-ring-note" role="status" data-test={lost ? 'barn-heeshee-no-battle' : 'ring-note'}>{note}</p>}

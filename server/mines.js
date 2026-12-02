@@ -5,6 +5,7 @@ import { bucketChain, rng, farthest } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { ROSTER, PAUSED_AT } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL } from './catalog/mine.js';
+import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
 import { mineDay, daySeed, dailyLayout, MINE_TZ } from './engine/daily-maze.js';
 import { inHorrorWindow, lightsOutMs } from './engine/horror.js';
@@ -222,15 +223,33 @@ export class Mines {
     if (holds?.length) return holds[0];
     return this.barn?.heesheeHoldOf?.(playerId) || null;
   }
+  /** Partner readiness summary shown on the clock-in screen (safely omitted for minimal barn mocks). */
+  partnerView(playerId) {
+    try {
+      const pen = typeof this.barn?.view === 'function' ? this.barn.view(playerId)?.pen : null;
+      if (pen?.stage !== 'creature') return null;
+      const own = this.owned(playerId) || {};
+      return {
+        id: pen.id, name: pen.name, species: pen.species, speciesName: pen.speciesName, level: pen.level,
+        hp: pen.hp, maxHp: pen.maxHp, health: pen.health, hurt: !!pen.hurt, fainted: !!pen.fainted,
+        sick: !!pen.sick, taken: !!pen.taken, heesheeHeld: !!pen.heesheeHeld,
+        evo: pen.evo || 0, part: this.part(playerId), lunch: pen.lunch || null,
+        rage: pen.gym?.rage || 0, mineSpeed: pen.gym?.mineSpeed ?? 1,
+        jars: own.jar || 0, heals: HEAL_ITEMS.reduce((n, [id]) => n + (own[`heal-${id}`] || 0), 0),
+      };
+    } catch { return null; }
+  }
   /** The shift office: what you would clock in with, and every shaft with whether your permit opens it. */
   office(player) {
     const g = this.gear(player.id);
     const today = this.layout(this.now(), SHAFTS[0]), t = tierInfo(today.tier);
     const hold = this.anyHeesheeHold(player.id);
     const alone = !!(hold && this.bringingLivingGuide(player.id));
+    const partner = this.partnerView(player.id);
     return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate, lamp: g.lamp, rod: g.rod, nephew: this.nephew(player.id),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => ({ id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: g.shafts.includes(s) })),
+      ...(partner ? { partner } : {}),
       ...(hold ? { heesheeHold: { name: hold.name, line: heesheeAfraidLine(hold.name), ...(alone ? { alone: true } : {}) } } : {}), ...this.evolveReadyOf(player.id) };
   }
   /** Clock-in's warning: the partner has the XP to evolve, so this shift may be the one (server/barn.js, evolveNotes). */

@@ -26,7 +26,7 @@ function ItemRow({ x }) {
           <b className="bc-count num" aria-label={`${x.count} held`}>×{x.count}</b>
         </header>
         {x.desc ? <p className="bc-desc">{x.desc}</p> : null}
-        <p className="bc-used">{x.used}{x.wornBy ? ` · ${x.wornBy}` : ''}{x.daysLeft ? ` · ${x.daysLeft}d left` : ''}</p>
+        <p className="bc-used">{[x.wornBy, x.daysLeft ? `${x.daysLeft}d left` : null, x.used].filter(Boolean).join(' · ')}</p>
       </div>
     </article>
   );
@@ -75,6 +75,10 @@ export default function Briefcase() {
           {v.bugs > 0
             ? <button type="button" className="bc-link" onClick={() => navigate('/barn')}>{v.bugs} {v.bugs === 1 ? 'bug' : 'bugs'} in the Barn</button>
             : <button type="button" className="bc-link" onClick={() => navigate('/barn')}>Your bugs live in the Barn</button>}
+          {shownTab === 'bugs' && v.bugs > 0 && <><span aria-hidden="true">·</span><button type="button" className="bc-link" onClick={() => navigate('/barn?tab=gear')}>Barn Gear</button></>}
+          {shownTab === 'bugs' && items.some((x) => x.cat === 'parts') && <><span aria-hidden="true">·</span><button type="button" className="bc-link" onClick={() => navigate('/barn/center?parts=1')}>Bug Center Parts</button></>}
+          <span aria-hidden="true">·</span>
+          <button type="button" className="bc-link" onClick={() => navigate('/store')}>General Store</button>
           <span aria-hidden="true">·</span>
           <button type="button" className="bc-link" onClick={() => navigate('/room')}>My House</button>
         </p>

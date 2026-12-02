@@ -87,16 +87,16 @@ body.in-mines { background: #020402; }
   color: var(--y); background: rgba(10,26,6,.55);
 }
 .m-brief .m-cols { flex: 1; min-height: 0; gap: 12px; overflow: hidden; align-items: stretch; }
-.m-intro .m-box { padding: 8px 12px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.m-intro .m-box { padding: 8px 12px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .m-intro .m-box h2 { font-size: 18px; margin: 0 0 6px; flex: none; }
-.m-intro .m-box ol { gap: 2px; margin: 0 0 6px; font-size: 16px; line-height: 1.2; overflow: hidden; }
+.m-intro .m-box ol { gap: 2px; margin: 0 0 6px; font-size: 16px; line-height: 1.2; flex: none; }
 .m-intro .m-box p { margin: 0; font-size: 15px; }
 .m-intro .m-finds { gap: 4px; margin: 0 0 6px; font-size: 16px; line-height: 1.2; }
 
 /* Phone and short desktops (incl. 1024x663): one tab at a time, CLOCK IN already above. */
 @media (max-width: 899px), (max-height: 699px) {
   .m-brief-tabs { display: flex; }
-  .m-brief .m-cols { display: block; }
+  .m-brief .m-cols { display: grid; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
   .m-brief .m-box { display: none; }
   .m-brief .m-box.on { display: flex; }
   .m-intro .m-box h2 { display: none; }
@@ -107,6 +107,7 @@ body.in-mines { background: #020402; }
   .m-intro .m-btn { font-size: 20px; min-height: 44px; padding: 8px 14px; }
   .m-intro .m-box { padding: 8px 10px; }
   .m-intro .m-box ol, .m-intro .m-finds { font-size: 15px; }
+  .m-intro .m-partner { font-size: 14px; padding: 2px 8px; gap: 2px 10px; }
 }
 
 /* playing */
@@ -124,6 +125,9 @@ body.in-mines { background: #020402; }
 .m-bucket { width: min(320px, 70vw); height: 18px; border: 2px solid var(--g); padding: 2px; }
 .m-bucket div { height: 100%; background: repeating-linear-gradient(90deg, var(--g) 0 8px, var(--g2) 8px 10px); transition: width .1s linear; }
 .m-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.m-partner { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 16px; padding: 4px 8px; border: 1px dashed var(--g3); background: rgba(10,26,6,.55); }
+.m-partner .m-link { padding: 0 2px; min-height: 0; }
+.m-rage-warn { color: #ff6a5f; }
 .m-nephew { flex: 1 1 220px; }
 .m-nephew p { margin: 0; }
 .m-nephew summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
@@ -268,6 +272,10 @@ body.in-mines { background: #020402; }
   .m-pad { bottom: calc(46px + env(safe-area-inset-bottom)); } .m-pad .m-stick { width: 104px; height: 104px; } .m-turn { width: 48px; height: 48px; font-size: 24px; }
   .m-intro .m-sub { display: none; }
   .m-intro .hazard-bar { height: 6px; }
+  .m-intro .m-partner { font-size: 13px; padding: 1px 6px; }
+  .m-intro .m-partner .m-link { min-height: 0; padding: 0 2px; }
+  .m-intro .m-box { padding: 5px 8px; }
+  .m-intro .m-box ol { font-size: 14px; line-height: 1.15; }
 }
 @media (orientation: landscape) and (max-height: 400px) { .m-intro .hazard-bar { display: none; } .m-intro { padding-top: 4px; gap: 3px; } .m-intro .m-title { font-size: 26px; } }
 .m-intro-signin { display: grid; align-content: start; padding-top: 24px; padding-bottom: 16px; }

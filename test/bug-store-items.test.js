@@ -163,22 +163,37 @@ test('a toy earns the bug XP every day on its own, and only the one that is out'
   shop.equip(player, { id: null, slot: 'toy' }); assert.equal(day(), 8);
 });
 
-test('with several bugs: food packs a lunch for the partner, the toy pays only the partner, and a lunch eaten by a stalled bug is gone', () => {
+test('with several bugs: food, feeders, and toys work on any bug (including stalled ones), with per-bug cooldowns', () => {
   const { clock, barn, shop, player, pen, setNeeds, own } = setup();
   barn.adopt(player.id, { wildId: 'wild-1', battleId: 'catch-1', species: pen.species, level: 1, health: 100 });
   const stalled = barn.doc.bench[player.id][0];
-  own('food-banquet'); shop.use(player, 'food-banquet');
-  assert.deepEqual(barn.view(player.id).stable.bugs.map((b) => b.lunch), [{ name: 'Bug Banquet', heal: LUNCH_CAP }, null]);
-  // neglected, so there is no day bonus: over five days the partner has five checkpoints and the stalled bug one
-  own('toy-disco'); shop.equip(player, { id: 'toy-disco' });
+  const partnerId = idOf(pen), stalledId = idOf(stalled);
+  own('food-banquet', 2);
+  shop.use(player, 'food-banquet');
+  assert.throws(() => shop.use(player, 'food-banquet', { bug: partnerId }), (e) => e.status === 429, 'same-bug cooldown blocks');
+  shop.use(player, 'food-banquet', { bug: stalledId }); // different bug uses its own cooldown
+  assert.deepEqual(barn.view(player.id).stable.bugs.map((b) => b.lunch), [
+    { name: 'Bug Banquet', heal: LUNCH_CAP },
+    { name: 'Bug Banquet', heal: LUNCH_CAP },
+  ]);
+  // neglected, so there is no day bonus: over five days the partner gets five disco checkpoints and the stalled bug gets one twig checkpoint
+  own('toy-disco'); own('toy-twig');
+  shop.equip(player, { id: 'toy-disco', bug: partnerId });
+  shop.equip(player, { id: 'toy-twig', bug: stalledId });
   setNeeds(0); for (const stat of ['hunger', 'mood', 'clean']) stalled.stats[stat] = { v: 0, at: barn.own(stalled, clock.now) };
+  barn.care(player.id, 'play', stalledId);
+  assert.equal(barn.needs(stalled, clock.now).mood, CARE.play.gain + 4, 'stalled bug gets its toy Play mood bonus');
+  stalled.stats.mood = { v: 0, at: barn.own(stalled, clock.now) };
   const before = barn.view(player.id).stable.bugs.map((b) => b.xp); clock.now += BENCH_SLOW * DAY;
-  assert.deepEqual(barn.view(player.id).stable.bugs.map((b, i) => b.xp - before[i]), [BENCH_SLOW * 15, 0]);
-  // the fed bug goes to a stall with its lunch, fights from there and eats it
-  barn.setPartner(player.id, barn.view(player.id).stable.bugs[1].id);
-  assert.deepEqual(barn.view(player.id).stable.bugs.map((b) => !!b.lunch), [false, true]);
+  assert.deepEqual(barn.view(player.id).stable.bugs.map((b, i) => b.xp - before[i]), [BENCH_SLOW * 15, 2]);
+  // swapping partner preserves each bug's lunch and feeder time; eating the lunch only removes that bug's
+  own('food-leaf'); clock.now += 20 * 60e3; barn.refresh(player.id, partnerId);
   barn.lunchEaten(player.id, pen.bornAt);
-  assert.deepEqual(barn.view(player.id).stable.bugs.map((b) => [b.partner, b.lunch]), [[true, null], [false, null]], 'gone, and each bug is still where it was');
+  shop.use(player, 'food-leaf', { bug: partnerId });
+  barn.setPartner(player.id, barn.view(player.id).stable.bugs[1].id);
+  assert.deepEqual(barn.view(player.id).stable.bugs.map((b) => b.lunch?.name), ['Bug Banquet', 'Fresh Leaf Litter']);
+  barn.lunchEaten(player.id, stalled.bornAt);
+  assert.deepEqual(barn.view(player.id).stable.bugs.map((b) => [b.partner, b.lunch]), [[true, null], [false, { name: 'Fresh Leaf Litter', heal: 3 }]], 'gone, and each bug is still where it was');
 });
 
 test('toys are reusable Play bonuses; equipment slots replace rather than stack', () => {
@@ -234,8 +249,8 @@ test('looks and gear worn before stalls go on the partner, each in the slot it i
   const store = { loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, doc) => docs.set(id, structuredClone(doc)) };
   const boot = () => new Shop({ store, accounts: { ensure() {} }, barn: { view: () => ({}), doc: { pens }, bugs: (id) => (pens[id] ? [pens[id]] : []) }, now: () => 0 });
   const shop = boot();
-  assert.deepEqual(shop.doc.inv.helmet.bugEq, { 11: { bughat: 'bugwear-crown', defense: 'gear-helmet' } });
-  assert.deepEqual(shop.doc.inv.helmet.eq, { toy: 'toy-twig' }, 'the toy stays in the terrarium');
+  assert.deepEqual(shop.doc.inv.helmet.bugEq, { 11: { bughat: 'bugwear-crown', defense: 'gear-helmet', toy: 'toy-twig' } });
+  assert.deepEqual(shop.doc.inv.helmet.eq, {}, 'the toy moves onto the partner too');
   assert.equal(shop.bugStyle('helmet').defenseBonus, 0.03); assert.equal(shop.bugStyle('helmet').gearBonus, 0);
   assert.deepEqual(shop.doc.inv.claws.bugEq, { 12: { gear: 'gear-claws' } });
   assert.deepEqual(shop.doc.inv.both.bugEq, { 13: { defense: 'gear-shield' } });
@@ -270,6 +285,10 @@ test('looks and battle gear belong to one bug: a second bug needs its own, or th
   assert.throws(() => shop.equip(player, { id: 'gear-shield', bug: 12345 }), (e) => e.status === 409, 'not one of your bugs');
   shop.inv(player.id).own['gear-shield'] = BUG_COPIES;
   assert.throws(() => shop.buy(player, 'gear-shield', { confirm: true }), (e) => e.status === 409, 'one for every stall is the most');
+  // buying a different weapon with equip: true swaps it right onto the picked bug
+  shop.buy(player, 'gear-mandibles', { confirm: true, bug: b, equip: true });
+  assert.equal(barn.fighter(player.id, stalled).gear, 0.05);
+  shop.equip(player, { id: null, slot: 'gear', bug: b });
   // a bug that dies wears nothing: its things are back in the bag for the next one
   shop.inv(player.id).own['gear-shield'] = 1; stalled.stage = 'dead';
   assert.deepEqual(shop.view(player).bugEq, { [a]: { bughat: 'bugwear-tophat', defense: 'gear-shield' } });

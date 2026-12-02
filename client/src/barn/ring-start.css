@@ -74,6 +74,7 @@
 .rs-name { font: 400 clamp(18px, 5vw, 24px)/1.1 var(--display); color: var(--gold); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-owner { color: var(--paper-2); }
 .rs-meta { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.rs-kit { color: #b8e6a0; }
 .rs-vs { font: 400 28px var(--display); color: #e3324b; text-shadow: 2px 2px 0 #1a0e06; animation: rs-pop .5s .2s var(--ease) both; }
 
 .rs-line { display: grid; gap: 6px; }

@@ -310,30 +310,45 @@ function Operation({ op, pen, en, onNext, now }) {
   );
 }
 
-/** His parts counter: a price list for the partner, if he has rebuilt it. Buying asks twice; the first part bought goes straight on. */
-function Counter({ pen, en, onClose }) {
+/** His parts counter: a price list for any evolved bug you keep. Buying asks twice; a bought part fits straight on. */
+function Counter({ bugs = [], initialBugId = null, onPickBug, en, onClose }) {
   const [v, setV] = useState(null);
   const [sure, setSure] = useState(null); // the part whose price was tapped once
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const evolved = bugs.filter((x) => x.stage === 'creature' && x.evo > 0);
+  const [pickId, setPickId] = useState(() => (evolved.find((x) => x.id === initialBugId) || evolved.find((x) => x.partner) || evolved[0])?.id ?? null);
+  const target = evolved.find((x) => x.id === pickId) || evolved[0] || null;
   useEffect(() => { api('GET', '/shop').then(setV).catch((e) => setErr(e.message)); }, []);
   const run = (path, body) => { setBusy(true); setErr(''); api('POST', path, body).then((r) => { setV(r); setSure(null); refreshSession(); }).catch((e) => setErr(e.message)).finally(() => setBusy(false)); };
-  const parts = v?.items.filter((x) => x.cat === 'parts') || [], on = v?.bugEq?.[pen?.id]?.part;
+  const parts = v?.items.filter((x) => x.cat === 'parts') || [];
+  const on = target ? v?.bugEq?.[target.id]?.part : null;
+  const holdersOf = (x) => evolved.filter((b) => b.id !== target?.id && v?.bugEq?.[b.id]?.part === x.id);
+  const hasSpare = (x) => (v?.own?.[x.id] || 0) - holdersOf(x).length - (on === x.id ? 1 : 0) > 0;
   const dollars = (n) => `$${n.toLocaleString('en-US')}`;
   return (
     <div className="bc-counter" data-test="bc-counter" role="dialog" aria-label={COUNTER.title.en} lang="en" onClick={(e) => e.stopPropagation()}>
       <h2><span lang="ja">{COUNTER.title.ja}</span> <small>{COUNTER.title.en}</small></h2>
       <p className="bc-counter-note"><span lang="ja">{COUNTER.hand.ja}</span>{en && <small> {COUNTER.hand.en}</small>}</p>
-      {!pen?.evo ? <p className="bc-counter-note" data-test="bc-counter-none"><span lang="ja">{COUNTER.none.ja}</span> <small>{COUNTER.none.en}</small></p> : <>
-        {parts.map((x) => (
-          <div className="bc-part" key={x.id} data-test="bc-part">
-            <div><b>{x.emoji} {x.name}</b>{on === x.id && <small data-test="bc-part-on"> · on {pen.name}</small>}<p>{x.desc}</p></div>
-            {on === x.id ? <button className="bc-choice ghost" disabled={busy} onClick={() => run('/shop/equip', { id: null, slot: 'part', bug: pen.id })}>Take off</button>
-              : v.own[x.id] ? <button className="bc-choice" disabled={busy} onClick={() => run('/shop/equip', { id: x.id, bug: pen.id })}>Fit</button>
-                : sure === x.id ? <button className="bc-choice" disabled={busy} onClick={() => run('/shop/buy', { id: x.id, confirm: true, bug: pen.id })} data-test="bc-part-confirm">Pay {dollars(x.price)}</button>
-                  : <button className="bc-choice ghost" disabled={busy || x.price > v.bankroll} onClick={() => setSure(x.id)} data-test="bc-part-buy">{dollars(x.price)}</button>}
-          </div>
-        ))}
+      {evolved.length > 1 && (
+        <div className="bc-counter-pick" role="group" aria-label="Evolved bug" data-test="bc-counter-pick">
+          {evolved.map((b) => <button key={b.id} type="button" className={`bc-choice ${b.id === target?.id ? '' : 'ghost'}`} onClick={() => { setPickId(b.id); onPickBug?.(b.id); setSure(null); }} data-test="bc-counter-bug">{b.partner ? '★ ' : ''}{b.name}</button>)}
+        </div>
+      )}
+      {!target ? <p className="bc-counter-note" data-test="bc-counter-none"><span lang="ja">{COUNTER.none.ja}</span> <small>{COUNTER.none.en}</small></p> : <>
+        {!target.partner && <p className="bc-counter-note">{target.name} is in a stall — parts work in the Acid Mines while {target.name} is your ★ Partner.</p>}
+        {parts.map((x) => {
+          const from = holdersOf(x), spare = hasSpare(x);
+          return (
+            <div className="bc-part" key={x.id} data-test="bc-part">
+              <div><b>{x.emoji} {x.name}</b>{on === x.id && <small data-test="bc-part-on"> · on {target.name}</small>}<p>{x.desc}</p></div>
+              {on === x.id ? <button className="bc-choice ghost" disabled={busy} onClick={() => run('/shop/equip', { id: null, slot: 'part', bug: target.id })}>Take off</button>
+                : (v.own[x.id] && (spare || from.length > 0)) ? <button className="bc-choice" disabled={busy} onClick={() => run('/shop/equip', { id: x.id, bug: target.id })}>{spare ? 'Fit' : `Move from ${from[0].name}`}</button>
+                  : sure === x.id ? <button className="bc-choice" disabled={busy} onClick={() => run('/shop/buy', { id: x.id, confirm: true, equip: true, bug: target.id })} data-test="bc-part-confirm">Pay {dollars(x.price)}</button>
+                    : <button className="bc-choice ghost" disabled={busy || x.price > v.bankroll} onClick={() => setSure(x.id)} data-test="bc-part-buy">{dollars(x.price)}</button>}
+            </div>
+          );
+        })}
         {v && <p className="bc-counter-note"><span lang="ja">{COUNTER.one.ja}</span> <small>{COUNTER.one.en} You have {dollars(Math.floor(v.bankroll))}.</small></p>}
       </>}
       {err && <p className="bc-counter-note" role="alert">{err}</p>}
@@ -367,7 +382,13 @@ export default function BugCenter() {
   // talk: null (looking around) | { lines, i, mode: 'talk' | 'ask' | 'heal' }
   const [talk, setTalk] = useState(null);
   const [op, setOp] = useState(null); // the specialist's visit: { step, r (the server's answer, once billed), waiting }
-  const [counter, setCounter] = useState(false); // his parts counter is open
+  const partsEntry = (() => {
+    const q = new URLSearchParams(window.location.search);
+    const bug = Number(q.get('bug'));
+    return { open: q.get('parts') === '1', bug: Number.isFinite(bug) && bug > 0 ? bug : null };
+  })();
+  const [counter, setCounter] = useState(partsEntry.open); // his parts counter is open
+  const [pickedBugId, setPickedBugId] = useState(partsEntry.bug);
   const [lit, setLit] = useState(false);
   const [pod, setPod] = useState(false);
   const [cheer, setCheer] = useState(null); // the all-healed moment: { bugs, cost, paid, each, lines }
@@ -529,7 +550,7 @@ export default function BugCenter() {
           {!(plan && plan.bugs.length > 1) && !cheer && !consent && pen?.stage === 'creature' && pen.fainted && !talk && !op && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${pen.name} ${pen.sick ? 'is not well' : 'fainted'}`} /> <span>{pen.name}：<b>{pen.sick ? 'むらさき' : pen.taken ? 'おあずかり' : 'ひんし'}</b></span>{en && <small lang="en">{pen.sick ? 'purple' : pen.taken ? 'collected' : 'fainted'}</small>}</div>}
           {op && <Operation op={op} pen={pen} en={en} onNext={opNext} now={Date.now()} />}
           {consent && <Consent pen={pen} c={consent} onYes={agree} onNo={() => { setConsent(null); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} />}
-          {counter && <Counter pen={b.pen} en={en} onClose={() => setCounter(false)} />}
+          {counter && <Counter bugs={bugs} initialBugId={pickedBugId} onPickBug={setPickedBugId} en={en} onClose={() => setCounter(false)} />}
           {portrait && <div className="bc-talk" data-test="bc-dialogue">
             <img className={`bc-portrait${talk.flushed ? ' flushed' : ''}`} style={{ height: Math.round(Math.min(box.h * 1.04, (box.w * (box.w / box.h > 1.3 ? 0.5 : 0.98)) / 0.75)) }} src={talk.flushed ? PORTRAIT_FLUSHED : PORTRAIT} alt={`${NURSE.en}, the Bug Center nurse`} data-test="bc-portrait" data-flushed={talk.flushed ? '1' : undefined} draggable="false" />
             <div className="bc-box" role="dialog" aria-label={line.who === 'steeze' ? STEEZE_WHO.en : NURSE.en}>
@@ -558,8 +579,8 @@ export default function BugCenter() {
         </div>
       </div>
       <nav className="bc-bar">
-        <button className="btn ghost small" onClick={() => navigate('/barn')} title="Back to the Barn" data-test="bc-back">◀ 牧場へ{en && <small lang="en"> Barn</small>}</button>
-        <button className="btn ghost small" onClick={() => setCounter(!counter)} disabled={!!talk || !!op || !!cheer || !!consent} aria-pressed={counter} title="Parts counter" data-test="bc-parts">{COUNTER.title.ja}{en && <small lang="en"> {COUNTER.title.en}</small>}</button>
+        <button className="btn ghost small" onClick={() => navigate(partsEntry.open ? `/barn?tab=gear${pickedBugId ? `&bug=${pickedBugId}` : ''}` : '/barn')} title="Back to the Barn" data-test="bc-back">◀ 牧場へ{(en || partsEntry.open) && <small lang="en"> Barn</small>}</button>
+        <button className="btn ghost small" onClick={() => setCounter(!counter)} disabled={!!talk || !!op || !!cheer || !!consent} aria-pressed={counter} title="Parts counter" data-test="bc-parts">{COUNTER.title.ja}{(en || bugs.some((x) => x.evo > 0)) && <small lang="en"> {COUNTER.title.en}</small>}</button>
         <button className="btn" onClick={start} disabled={!!talk || !!op || !!cheer || !!consent || counter} title="Talk to the nurse" data-test="bc-talk">話しかける{en && <small lang="en"> Talk</small>}</button>
         <button className={`btn ghost small ${en ? 'on' : ''}`} onClick={() => setEn(!en)} aria-pressed={en} title="Show English" data-test="bc-en">訳</button>
         <button className="btn ghost small" onClick={() => setSound(!sound)} aria-pressed={sound} title="Jingle on/off">{sound ? '🔊' : '🔈'}</button>
