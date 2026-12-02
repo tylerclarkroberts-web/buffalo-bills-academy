@@ -71,8 +71,7 @@ test('full round to titles, then the exchange with private begs, then the King l
   const t = s.table(v.code);
   rig(t, { 0: ['3h'], 1: ['Kh'], 2: ['4c', '6c'], 3: ['5d', '7d'] }, [0, 1, 2, 3]);
   s.play(P.a, v.code, ['3h']); // Ann out first
-  s.play(P.b, v.code, ['Kh']); // Bob out second
-  s.pass(P.c, v.code); s.pass(P.d, v.code); // clears, Cat leads
+  s.play(P.b, v.code, ['Kh']); // Bob out second; Cat and Dee cannot beat a king, so they are passed at once and Cat leads
   s.play(P.c, v.code, ['4c']); s.play(P.d, v.code, ['5d']); s.play(P.c, v.code, ['6c']); // Cat out third, Dee is Scum
   const v2 = s.view(P.a, v.code);
   assert.deepEqual(v2.lastRound.finish.map((x) => x.title), ['king', 'queen', 'babyScum', 'scum']);
@@ -122,21 +121,39 @@ test('auto-organize: your hand is always shown low to high, aces last, suits in 
   assert.deepEqual(s.view(P.a, v.code).round.hand, ['2c', '2h', '9s', 'Tc', 'Kd', 'As']);
 });
 
-test('the clock: miss your turn and your bug plays your HIGHEST card for you (and passes when nothing is legal)', () => {
+test('the clock: miss your turn and your bug plays your HIGHEST card for you', () => {
   const { s, P, clock } = svc();
   const v = s.create(P.a, { settings: { bots: 0, turnSec: 30 } }); s.join(P.b, v.code); s.join(P.c, v.code); s.start(P.a, v.code);
   const t = s.table(v.code);
-  rig(t, { 0: ['9h', '2c', 'Kd'], 1: ['4c', 'Td'], 2: ['3h', '5h'] }, [0, 1, 2]); s.clock(t);
+  rig(t, { 0: ['9h', '2c', 'Kd'], 1: ['4c', 'Ad'], 2: ['3h', '5h'] }, [0, 1, 2]); s.clock(t);
   clock.t += 31_000; s.tick();
   assert.deepEqual(t.round.pile.cards, ['Kd'], 'leading: the bug plays Ann’s highest single');
   const e = t.log.findLast((x) => x.ev?.k === 'play');
   assert.deepEqual(e.ev.bug, { name: 'a stray bug', generic: true }, 'no hatched bug: a stray one covers');
   assert.match(e.text, /missed their turn; a stray bug plays their highest/);
-  clock.t += 31_000; s.tick();
-  const p = t.log.findLast((x) => x.ev?.k === 'pass');
-  assert.equal(p.ev.seat, 1); assert.ok(p.ev.bug, 'Bob had nothing over a K: his bug passes');
+  assert.equal(t.round.turn, 1, 'Bob holds an ace, so the table waits for him');
   const v2 = s.view(P.c, v.code);
   assert.ok(v2.log.some((x) => x.ev?.bug), 'bug plays are in the log everyone replays');
+});
+
+test('nothing in your hand goes on the pile: you are passed at once, and so is everyone else who is stuck', () => {
+  const { s, P } = svc();
+  const v = s.create(P.a, { settings: { bots: 0 } }); s.join(P.b, v.code); s.join(P.c, v.code); s.join(P.d, v.code); s.start(P.a, v.code);
+  const t = s.table(v.code);
+  rig(t, { 0: ['Kd', '9h', '2c'], 1: ['4c', 'Td'], 2: ['3h', 'As'], 3: ['5h', '5s'] }, [0, 1, 2, 3]);
+  const after = s.play(P.a, v.code, ['Kd']);
+  assert.equal(after.round.turn, 2, 'Bob had nothing over a king; Cat holds an ace, so it stops on her');
+  const bob = t.log.findLast((x) => x.ev?.k === 'pass');
+  assert.deepEqual(bob.ev, { k: 'pass', seat: 1, forced: true }); assert.match(bob.text, /Bob has nothing that beats it and passes/);
+  assert.equal(after.seats[1].passed, true);
+  s.pass(P.c, v.code); // Cat sits on her ace by choice: an ordinary pass. Dee is stuck, then so is Ann on her own king.
+  const passes = t.log.filter((x) => x.ev?.k === 'pass').map((x) => [x.ev.seat, !!x.ev.forced]);
+  assert.deepEqual(passes, [[1, true], [2, false], [3, true], [0, true]]);
+  assert.match(t.log.findLast((x) => x.ev?.k === 'pass').text, /Ann has nothing to play on their own set and clears the pile/);
+  assert.equal(t.round.pile, null); assert.equal(t.round.turn, 0, 'Ann leads fresh: leading is never automatic');
+  // A pair on the pile: one ace is not a play, so a lone ace does not hold the table up either.
+  rig(t, { 0: ['7c', '7d', '2c'], 1: ['4c', 'Ad'], 2: ['8h', '8s'], 3: ['5h', '6s'] }, [0, 1, 2, 3]);
+  assert.equal(s.play(P.a, v.code, ['7c', '7d']).round.turn, 2);
 });
 
 test('a hatched Barn bug is named when it covers your turn', () => {
@@ -156,7 +173,7 @@ test('the clock settles the exchange: best cards go over, the King gives his low
   const v = s.create(P.a, { settings: { bots: 0, turnSec: 30 } }); s.join(P.b, v.code); s.join(P.c, v.code); s.start(P.a, v.code);
   const t = s.table(v.code);
   rig(t, { 0: ['3h'], 1: ['Kh', '2c'], 2: ['5d', '7d'] }, [0, 1, 2]); s.clock(t);
-  s.play(P.a, v.code, ['3h']); s.play(P.b, v.code, ['Kh']); s.pass(P.c, v.code); s.pass(P.b, v.code); s.play(P.b, v.code, ['2c']);
+  s.play(P.a, v.code, ['3h']); s.play(P.b, v.code, ['Kh']); s.play(P.b, v.code, ['2c']); // nobody beats the king, so Bob leads again
   assert.equal(t.round.phase, 'exchange');
   assert.deepEqual(t.lastRound.finish.map((x) => x.title), ['king', 'commoner', 'scum']);
   const best = t.round.hands[2].slice().sort((x, y) => 'x23456789TJQKA'.indexOf(x[0]) - 'x23456789TJQKA'.indexOf(y[0])).slice(-2);
@@ -186,8 +203,8 @@ test('leaving: a walk-out drops the cards; under three players the game ends; no
   rig(t, { 0: ['9h', '2c'], 1: ['Tc', '4d'], 2: ['3h', 'Jh'] }, [0, 1, 2]); s.clock(t);
   s.leave(P.b, v.code);
   assert.equal(t.round.gone.includes(1), true);
-  s.play(P.a, v.code, ['9h']); s.play(P.c, v.code, ['Jh']); s.pass(P.a, v.code);
-  s.pass(P.c, v.code); s.play(P.c, v.code, ['3h']);
+  s.play(P.a, v.code, ['9h']); s.play(P.c, v.code, ['Jh']); // Ann's 2 cannot follow and Cat's 3 cannot go on her own jack
+  s.play(P.c, v.code, ['3h']);
   assert.equal(t.status, 'over');
   assert.ok(!('bankroll' in P.a));
 });
@@ -283,7 +300,7 @@ test('play on: the view and log say who can keep playing; their pass clears the 
   const { s, P, clock } = svc();
   const v = s.create(P.a, { settings: { bots: 0, turnSec: 30 } }); s.join(P.b, v.code); s.join(P.c, v.code); s.start(P.a, v.code);
   const t = s.table(v.code);
-  rig(t, { 0: ['9h', 'Jc', '2c'], 1: ['4c', '4d'], 2: ['3h', '5h'] }, [0, 1, 2]); s.clock(t);
+  rig(t, { 0: ['9h', 'Jc', 'Kc', '2c'], 1: ['4c', 'Td'], 2: ['3h', 'Qh'] }, [0, 1, 2]); s.clock(t);
   s.play(P.a, v.code, ['9h']); s.pass(P.b, v.code); const after = s.pass(P.c, v.code);
   assert.equal(after.round.turn, 0); assert.deepEqual(after.round.pile.cards, ['9h']);
   const ann = s.view(P.a, v.code); assert.equal(ann.round.playOn, true); assert.equal(ann.round.myTurn, true); assert.equal(ann.round.leading, false);
@@ -298,7 +315,7 @@ test('play on: the view and log say who can keep playing; their pass clears the 
   assert.equal(s.view(P.b, v.code).round.playOn, false);
   // Others only ever see counts, never cards.
   const bob = s.view(P.b, v.code);
-  assert.equal(bob.seats[0].count, 1); assert.ok(!JSON.stringify(bob.seats).includes('2c'));
+  assert.equal(bob.seats[0].count, 2); assert.ok(!JSON.stringify(bob.seats).includes('2c'));
   assert.ok(!('hands' in bob.round));
 });
 

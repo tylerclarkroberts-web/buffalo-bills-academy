@@ -25,8 +25,7 @@ function toTitles(s, P) {
   const t = s.table(v.code);
   rig(t, { 0: ['3h'], 1: ['Kh'], 2: ['4c', '6c'], 3: ['5d', '7d'] }, [0, 1, 2, 3]);
   s.play(P.a, v.code, ['3h']);
-  s.play(P.b, v.code, ['Kh']);
-  s.pass(P.c, v.code); s.pass(P.d, v.code);
+  s.play(P.b, v.code, ['Kh']); // nobody left can beat a king: Cat and Dee are passed at once, Cat leads
   s.play(P.c, v.code, ['4c']); s.play(P.d, v.code, ['5d']); s.play(P.c, v.code, ['6c']);
   return { s, P, code: v.code, t: s.table(v.code) };
 }

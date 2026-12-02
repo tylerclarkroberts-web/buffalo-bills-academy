@@ -197,15 +197,17 @@ export class Scum {
     else if (res.playOn) this.playOnLog(t);
     if (r.phase === 'done') this.finishRound(t); else this.clock(t);
   }
-  doPass(t, seat, auto = null) {
+  /** auto = the bug covering a missed turn. forced = nothing in the hand could go on the pile, so the table did not wait. */
+  doPass(t, seat, auto = null, forced = false) {
     const r = t.round; const own = !!(r.playOn && r.owner === seat); const res = S.pass(r, seat);
     const who = this.nm(t, seat); const bug = auto ? this.bugWho(auto) : '';
-    const text = own
-      ? (res.cleared
-        ? (auto ? `${who} missed their turn; ${bug} passes and clears the pile.` : `${who} passes on their own set and clears the pile.`)
-        : (auto ? `${who} missed their turn; ${bug} passes on their own set.` : `${who} passes on their own set.`))
-      : auto ? `${who} missed their turn; ${bug} has nothing that beats it and passes.` : `${who} passes.`;
-    this.log(t, text, { k: 'pass', seat, ...(own ? { own: true } : {}), ...(auto ? { bug: auto } : {}) });
+    const text = forced ? `${who} has nothing ${own ? 'to play on their own set' : 'that beats it'} and ${own && res.cleared ? 'clears the pile' : 'passes'}.`
+      : own
+        ? (res.cleared
+          ? (auto ? `${who} missed their turn; ${bug} passes and clears the pile.` : `${who} passes on their own set and clears the pile.`)
+          : (auto ? `${who} missed their turn; ${bug} passes on their own set.` : `${who} passes on their own set.`))
+        : `${who} passes.`;
+    this.log(t, text, { k: 'pass', seat, ...(own ? { own: true } : {}), ...(auto ? { bug: auto } : {}), ...(forced ? { forced: true } : {}) });
     if (res.cleared) this.log(t, own ? `Pile cleared. ${this.nm(t, r.turn)} leads.` : `Everyone passed. ${this.nm(t, r.turn)} leads.`, { k: 'clear', why: 'pass', seat: r.turn });
     else if (res.playOn) this.playOnLog(t);
     else if (own && r.turn != null) this.log(t, `${this.nm(t, r.turn)} was skipped, not passed — they can still play.`, { k: 'stillin', seat: r.turn });
@@ -216,16 +218,17 @@ export class Scum {
     const s = t.round.owner;
     this.log(t, `Everyone passed. ${this.nm(t, s)} can keep playing on it or pass to clear.`, { k: 'playon', seat: s });
   }
-  doTribute(t, seat, beg) {
+  /** auto (here and in doGive) = the clock did it, so it does not count as the player having been at the table. */
+  doTribute(t, seat, beg, auto = false) {
     const r = t.round; const p = S.payTribute(r, seat, beg);
     p.at = this.now(); p.due = this.now() + t.turnSec * 1000;
-    this.log(t, `${this.nm(t, seat)} hands ${this.nm(t, p.to)} ${p.n === 2 ? 'two cards' : 'a card'}${p.beg ? ' and begs' : ''}.`, { k: 'tribute', from: seat, to: p.to, n: p.n });
+    this.log(t, `${this.nm(t, seat)} hands ${this.nm(t, p.to)} ${p.n === 2 ? 'two cards' : 'a card'}${p.beg ? ' and begs' : ''}.`, { k: 'tribute', from: seat, to: p.to, n: p.n, ...(auto ? { auto: true } : {}) });
     if (p.beg) this.log(t, `${this.nm(t, seat)} begs: “${p.beg}”`, { k: 'beg', from: seat, to: p.to, beg: p.beg }, [seat, p.to]);
   }
-  doGive(t, seat, cards) {
+  doGive(t, seat, cards, auto = false) {
     const r = t.round; const done = S.giveBack(r, seat, cards);
     const p = r.exchange.pairs.find((x) => x.to === seat);
-    this.log(t, `${this.nm(t, seat)} gives ${this.nm(t, p.from)} ${p.n === 2 ? 'two cards' : 'a card'} back.`, { k: 'give', from: seat, to: p.from, n: p.n });
+    this.log(t, `${this.nm(t, seat)} gives ${this.nm(t, p.from)} ${p.n === 2 ? 'two cards' : 'a card'} back.`, { k: 'give', from: seat, to: p.from, n: p.n, ...(auto ? { auto: true } : {}) });
     if (done) this.startPlay(t);
   }
   startPlay(t) {
@@ -306,13 +309,15 @@ export class Scum {
       if (r.phase === 'exchange') {
         const p = r.exchange.pairs.find((x) => (!x.paid && (bot(x.from) ? now >= x.at + this.botMs : now >= x.due)) || (x.paid && !x.given && (bot(x.to) ? now >= x.at + this.botMs : now >= x.due)));
         if (!p) return;
-        if (!p.paid) this.doTribute(t, p.from, bot(p.from) ? S.botBeg(this.rng) : '');
-        else this.doGive(t, p.to, S.autoGift(r, p.to, p.n));
+        if (!p.paid) this.doTribute(t, p.from, bot(p.from) ? S.botBeg(this.rng) : '', true);
+        else this.doGive(t, p.to, S.autoGift(r, p.to, p.n), true);
         continue;
       }
       if (r.phase === 'done') { this.finishRound(t); continue; }
       const s = r.turn; if (s == null) return;
       const isBot = bot(s);
+      // Nothing in a human's hand goes on the pile: the pass is the only move, so nobody waits out the clock for it.
+      if (!isBot && r.pile && !S.bestFollow(r, s)) { this.doPass(t, s, null, true); continue; }
       if (!(isBot ? now >= (r.turnAt || 0) + this.botMs : now >= r.deadline)) return;
       if (isBot) { const m = S.autoMove(r, s, { bot: true }); if (m.play) this.doPlay(t, s, m.play); else this.doPass(t, s); continue; }
       const m = S.bugMove(r, s); const bug = this.bugOf(t, s);
