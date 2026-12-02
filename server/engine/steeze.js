@@ -46,7 +46,7 @@ export const STEEZE_CARE = {
   },
 };
 
-const DEFAULT_CARE_LABELS = { feed: 'Feed', play: 'Play', clean: 'Mist' };
+const DEFAULT_CARE_LABELS = { feed: 'Feed', play: 'Play' };
 
 /** The label on a care pill: STEEZE's wording, or the ordinary one. */
 export function careLabel(action, species) {

@@ -59,19 +59,19 @@ export const idOf = (pen) => pen.eggAt || pen.bornAt;
 const formsOf = (pen) => (pen.stage === 'egg' ? [] : isSteeze(pen.species) ? [pen.species] : Array.from({ length: (pen.evo || 0) + 1 }, (_, evo) => formOf(pen.species, evo)));
 const idOk = (v) => v === undefined || Number.isFinite(v);
 export const DEFAULT_INCUBATE_MS = 3 * 24 * 3600e3;
-// Needs decay gently: from full to empty in about a week (hunger, v33: was 2 days), 2.5 days (mood) and 3 days
-// (cleanliness). Hunger is only the gauge; what kills is time since the last feed (STARVE_MS), not the gauge at zero.
-export const DECAY_PER_HOUR = { hunger: 0.6, mood: 1.6, clean: 1.4 };
+// Needs decay gently: from full to empty in about a week (hunger, v33: was 2 days) and 2.5 days (mood).
+// Hunger is only the gauge; what kills is time since the last feed (STARVE_MS), not the gauge at zero.
+export const DECAY_PER_HOUR = { hunger: 0.6, mood: 1.6 };
 const DAY = 24 * 3600e3;
 export const STARVE_MS = 21 * DAY;     // no food at all for three weeks
 export const WARN_MS = [7 * DAY, 14 * DAY, 18 * DAY]; // hungry, weak, critical
 export const MIN_LIFE_MS = 7 * DAY;    // belt and braces: never dies in its first week, whatever the clocks say
+const STEEZE_POLITICS_COOL_MS = 40 * 60e3;
 export const CARE = {
   feed: { stat: 'hunger', gain: 35, cooldownMs: 20 * 60e3, word: 'fed' },
   play: { stat: 'mood', gain: 30, cooldownMs: 20 * 60e3, word: 'played with' },
-  clean: { stat: 'clean', gain: 45, cooldownMs: 40 * 60e3, word: 'hosed down' },
 };
-export const CARE_XP = 9;   // per care action. No daily cap: the care cooldowns are the only brake
+export const CARE_XP = 14;  // per care action (raised from 9 when Clean was retired so Feed + Play pay ~the same total XP)
 export const DAY_XP = 8;    // per full day since hatching, while it's not neglected
 export const BOOST_XP = 5;   // a mister or heat lamp (no longer sold; ones already held still work): half a care action
 export const FEEDER_DAY_XP = 9; // per full day an automatic feeder covers: one feed's worth, so paying for it still levels the bug
@@ -149,7 +149,7 @@ export function rivalBusyMessage(rival, error, { opponent } = {}) {
 
 export const FIGHT_LOG = 20;                  // recent fights anyone can watch
 const RING_KINDS = ['barn', 'circuit'];        // fights the Barn page follows live (the circuit's are played from its tab)
-const STATS = ['hunger', 'mood', 'clean'];
+const STATS = ['hunger', 'mood'];
 const ORDINALS = ['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const roman = (n) => (n <= 10 ? ORDINALS[n - 1] : String(n));
 
@@ -568,9 +568,9 @@ export class Barn {
     }
     const out = {};
     for (const s of STATS) {
-      const v = pen.stats[s];
+      const v = pen.stats?.[s] || { v: 80, at: now };
       let dt = Math.max(0, now - v.at);
-      if (pen.feederUntil) dt -= Math.max(0, Math.min(now, pen.feederUntil) - Math.max(v.at, pen.feederFrom || 0)); // the feeder keeps all three where they were
+      if (pen.feederUntil) dt -= Math.max(0, Math.min(now, pen.feederUntil) - Math.max(v.at, pen.feederFrom || 0)); // the feeder keeps needs where they were
       out[s] = Math.max(0, Math.min(100, v.v - (DECAY_PER_HOUR[s] * Math.max(0, dt)) / 3600e3));
     }
     return out;
@@ -590,7 +590,7 @@ export class Barn {
       pen.dayXpAt += 24 * 3600e3;
       const n = this.needsAt(pen, pen.dayXpAt);
       const level = levelFor(pen.xp, pen.cap); // each day's XP fades by the level it had that day
-      if ((n.hunger + n.mood + n.clean) / 3 >= 25) pen.xp += fadedXp(DAY_XP, level);
+      if ((n.hunger + n.mood) / 2 >= 25) pen.xp += fadedXp(DAY_XP, level);
       pen.xp += fadedXp(toyXp, level);
       if ((pen.feederUntil || 0) >= pen.dayXpAt && (pen.feederFrom || 0) < pen.dayXpAt) pen.xp += fadedXp(FEEDER_DAY_XP, level);
     }
@@ -693,7 +693,10 @@ export class Barn {
     if (pen.stage === 'dead') return { pen: { ...which, stage: 'dead', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt, diedAt: pen.diedAt, level: levelFor(pen.xp, pen.cap), record: pen.record || { w: 0, l: 0, d: 0 } }, serverNow: now };
     const level = levelFor(pen.xp, pen.cap);
     const needs = this.needs(pen, now);
-    const cool = Object.fromEntries(Object.entries(CARE).map(([k, a]) => [k, Math.max(0, (pen.cool[k] || 0) + a.cooldownMs - now)]));
+    const cool = {
+      ...Object.fromEntries(Object.entries(CARE).map(([k, a]) => [k, Math.max(0, (pen.cool[k] || 0) + a.cooldownMs - now)])),
+      ...(isSteeze(pen.species) ? { clean: Math.max(0, (pen.cool.clean || 0) + STEEZE_POLITICS_COOL_MS - now) } : {}),
+    };
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
@@ -762,10 +765,10 @@ export class Barn {
     return { id: idOf(after), name: after.name, before, ...this.hpOf(after) };
   }
 
-  /** Feed, play or clean. Free, on a cooldown. */
+  /** Feed or play (plus STEEZE's "Discuss politics" gag on action `'clean'`). Free, on a cooldown. */
   care(playerId, action, bug) {
     const a = CARE[action];
-    if (!a) throw new GameError('The barn does not know how to do that.', 400);
+    if (!a && action !== 'clean') throw new GameError('The barn does not know how to do that.', 400);
     const pen = this.refresh(playerId, bug);
     if (!pen) throw new GameError('Your barn is empty. Keep an eye out in the mines.', 404);
     const now = this.now();
@@ -776,13 +779,21 @@ export class Barn {
       pen.warmedAt = now; this.save();
       return this.view(playerId);
     }
+    if (action === 'clean' && !isSteeze(pen.species)) throw new GameError('The barn does not know how to do that.', 400);
     if (pen.stage === 'dead') throw new GameError('It is past caring now.', 409);
     if (isHeesheeHeld(pen)) throw new GameError(`Your bug is nowhere to be found. The Heeshee Mazode took it.`, 409);
     if (pen.sick) throw new GameError(`${pen.name} is not well. The Bug Center, now.`, 409);
     if (pen.taken) throw new GameError(`${pen.name} is not here. There is a ticket. The Bug Center has the rest.`, 409);
+    if (action === 'clean') {
+      if (now - (pen.cool.clean || 0) < STEEZE_POLITICS_COOL_MS) throw new GameError('You just talked politics with him. Give it a minute.', 429);
+      pen.cool.clean = now;
+      pen.xp += fadedXp(CARE_XP, levelFor(pen.xp, pen.cap));
+      this.save();
+      return this.view(playerId);
+    }
     if (now - (pen.cool[action] || 0) < a.cooldownMs) throw new GameError(`You just ${a.word} it. Give it a minute.`, 429);
     const n = this.needs(pen, now), own = this.own(pen, now); // needs and feeds are kept on the bug's own clock; cooldowns on the wall's
-    for (const s of STATS) pen.stats[s] = { v: n[s], at: own }; // re-base all three, then bump one
+    for (const s of STATS) pen.stats[s] = { v: n[s], at: own }; // re-base all needs, then bump one
     const toy = action === 'play' ? (this.styleOf?.(playerId, idOf(pen)).toyMood || 0) : 0; // store toy: capped at +20
     pen.stats[a.stat].v = Math.min(100, n[a.stat] + a.gain + toy);
     pen.cool[action] = now;
@@ -1630,9 +1641,9 @@ export class Barn {
   }
 }
 function moodWord(n) {
-  const low = Math.min(n.hunger, n.mood, n.clean);
+  const low = Math.min(n.hunger, n.mood);
   if (low >= 70) return 'thriving';
   if (low >= 40) return 'content';
-  if (low >= 15) return n.hunger === low ? 'peckish' : n.mood === low ? 'bored' : 'grubby';
+  if (low >= 15) return n.hunger === low ? 'peckish' : 'bored';
   return 'sulking';
 }

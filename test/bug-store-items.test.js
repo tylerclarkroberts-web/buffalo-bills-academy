@@ -33,22 +33,21 @@ test('the mister, heat lamp and ambrosia are off the shelf; one already held sti
   }
   assert.ok(BUG_ITEMS.filter((x) => x.use && !x.retired).every((x) => ['food', 'feeder', 'jar', 'heal'].includes(x.use)), 'what is sold does something the free buttons cannot');
   setNeeds(20); const fedAt = pen.fedAt, xp = pen.xp;
-  for (const [id, stat, use] of [['mister', 'clean', 'clean'], ['heatlamp', 'mood', 'mood']]) {
-    assert.match(item(id).desc, /still works: \+40 (Clean|Mood) and 6 XP/);
+  for (const [id, use] of [['mister', 'clean'], ['heatlamp', 'mood']]) {
+    setNeeds(20);
+    assert.match(item(id).desc, /still works: \+40 Mood and 6 XP/);
     own(id, 2); assert.ok(shelf().includes(id), 'the owner still sees theirs');
     shop.use(player, id);
-    assert.equal(barn.needs(pen, clock.now)[stat], 60);
+    assert.equal(barn.needs(pen, clock.now).mood, 60);
     assert.equal(shop.inv(player.id).own[id], 1);
     assert.throws(() => shop.use(player, id), (e) => e.status === 429);
     assert.equal(USE_COOLDOWN_MS[use], 30 * 60e3);
   }
   assert.equal(pen.fedAt, fedAt); assert.equal(pen.xp, xp + 10, 'mister and lamp each give 5 care XP');
   clock.now += 30 * 60e3; setNeeds(95);
-  shop.use(player, 'mister'); shop.use(player, 'heatlamp');
-  assert.equal(barn.needs(pen, clock.now).clean, 100);
+  shop.use(player, 'mister');
   assert.equal(barn.needs(pen, clock.now).mood, 100);
   clock.now += HOUR;
-  assert.equal(barn.needs(pen, clock.now).clean, 98.6);
   assert.equal(barn.needs(pen, clock.now).mood, 98.4);
 });
 
@@ -61,14 +60,14 @@ test('each food grants its stated Fed amount and packs its stated lunch; food co
     assert.ok(food.desc.includes(`+${food.food} Fed`) && food.desc.includes(`${food.heal}% of its health`));
     shop.use(player, food.id);
     assert.equal(barn.needs(pen, clock.now).hunger, food.food);
-    assert.equal(pen.fedAt, clock.now); assert.equal(pen.xp - xp, 9);
+    assert.equal(pen.fedAt, clock.now); assert.equal(pen.xp - xp, 14);
     assert.deepEqual(pen.lunch, { name: food.name, heal: food.heal });
     assert.deepEqual(barn.fighter(player.id, pen).lunch, pen.lunch, 'it goes to the fight');
     assert.deepEqual(barn.view(player.id).pen.lunch, pen.lunch, 'and the Barn can show it');
     assert.throws(() => shop.use(player, 'food-fruit'), (e) => e.status === 429);
     assert.equal(USE_COOLDOWN_MS.food, 15 * 60e3);
     clock.now += 15 * 60e3; shop.use(player, food.id);
-    assert.equal(pen.xp - xp, 18, 'no daily cap: every food pays');
+    assert.equal(pen.xp - xp, 28, 'no daily cap: every food pays');
     assert.ok(barn.needs(pen, clock.now).hunger <= 100);
   }
   const sold = BUG_ITEMS.filter((x) => x.use === 'food' && !x.retired).sort((a, b) => a.price - b.price);
@@ -93,15 +92,15 @@ test('free and store care have no daily XP cap: every action pays in full', () =
   for (let i = 0; i < 12; i++) {
     barn.care(player.id, 'feed'); clock.now += CARE.feed.cooldownMs;
   }
-  assert.equal(pen.xp, 108, 'twelve actions at 9 each, with no cap');
-  own('mister'); shop.use(player, 'mister'); assert.equal(pen.xp, 113);
-  barn.care(player.id, 'play'); assert.equal(pen.xp, 122);
+  assert.equal(pen.xp, 168, 'twelve actions at 14 each, with no cap');
+  own('mister'); shop.use(player, 'mister'); assert.equal(pen.xp, 173);
+  barn.care(player.id, 'play'); assert.equal(pen.xp, 187);
   setNeeds(20);
-  barn.care(player.id, 'clean');
+  assert.throws(() => barn.care(player.id, 'clean'), (e) => e.status === 400, 'Mist is retired for regular bugs');
   own('heatlamp'); shop.use(player, 'heatlamp');
   own('food-leaf'); shop.use(player, 'food-leaf');
-  assert.deepEqual(barn.needs(pen, clock.now), { hunger: 40, mood: 60, clean: 65 });
-  assert.equal(pen.xp, 122 + 9 + 5 + 9);
+  assert.deepEqual(barn.needs(pen, clock.now), { hunger: 40, mood: 60 });
+  assert.equal(pen.xp, 187 + 5 + 14);
 });
 
 test('feeder XP starts at the next hatch-day checkpoint', () => {
@@ -127,21 +126,21 @@ test('a Golden Ambrosia still held keeps the bug looked after for 7 days; a feed
   assert.equal(barn.view(player.id).pen.xp - xp, 2 * (8 + 9), 'two covered days: day XP plus feeder XP');
 });
 
-test('feeder starts on use, fills and holds all three needs, extends remaining time, and needs fall again when it runs out', () => {
+test('feeder starts on use, fills and holds needs, extends remaining time, and needs fall again when it runs out', () => {
   const { clock, barn, shop, player, pen, setNeeds, own } = setup();
   setNeeds(50); own('feeder', 5);
   assert.equal(pen.feederUntil, undefined, 'inventory alone does not start a feeder');
-  assert.match(item('feeder').desc, /Fed, Mood and Clean full for 14 days.*60 days/);
+  assert.match(item('feeder').desc, /Fed and Mood full for 14 days.*60 days/);
   shop.use(player, 'feeder'); const firstEnd = clock.now + 14 * DAY;
   assert.equal(pen.feederUntil, firstEnd);
   assert.equal(barn.deathAt(pen), firstEnd + 21 * DAY);
   clock.now += DAY;
-  assert.deepEqual(barn.needs(pen, clock.now), { hunger: 100, mood: 100, clean: 100 });
+  assert.deepEqual(barn.needs(pen, clock.now), { hunger: 100, mood: 100 });
   assert.equal(barn.fighter(player.id, pen).mood, 100, 'top fighting condition');
   barn.care(player.id, 'play'); // free care still works, and does not disturb what the feeder holds
-  assert.deepEqual(barn.needs(pen, firstEnd), { hunger: 100, mood: 100, clean: 100 });
+  assert.deepEqual(barn.needs(pen, firstEnd), { hunger: 100, mood: 100 });
   const after = barn.needs(pen, firstEnd + 10 * HOUR);
-  assert.deepEqual([after.hunger, after.mood, after.clean].map(Math.round), [94, 84, 86], 'ten hours after it runs out');
+  assert.deepEqual([after.hunger, after.mood].map(Math.round), [94, 84], 'ten hours after it runs out');
   shop.use(player, 'feeder'); assert.equal(pen.feederUntil, firstEnd + 14 * DAY);
   shop.use(player, 'feeder'); shop.use(player, 'feeder');
   assert.throws(() => shop.use(player, 'feeder'), (e) => e.status === 409);
@@ -311,6 +310,6 @@ test('food and feeders can target any stalled bug without disturbing the partner
   shop.use(player, 'feeder', { bug: stalledId });
   assert.ok(stalled.feederUntil > clock.now && !pen.feederUntil);
   clock.now += 3 * DAY;
-  assert.deepEqual(barn.needs(stalled, clock.now), { hunger: 100, mood: 100, clean: 100 }, 'stalled bug holds full needs on its feeder');
+  assert.deepEqual(barn.needs(stalled, clock.now), { hunger: 100, mood: 100 }, 'stalled bug holds full needs on its feeder');
   assert.throws(() => shop.use(player, 'feeder', { bug: 999999 }), (e) => e.status === 404);
 });

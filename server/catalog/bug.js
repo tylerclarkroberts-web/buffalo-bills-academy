@@ -5,10 +5,10 @@ import { GEAR as GYM_GEAR } from '../engine/gym.js';
 const items = [];
 const add = (o) => items.push({ kind: 'bug', ...o });
 
-// A paid bug item does something the free Feed, Play and Mist cannot, and its description says what in one plain line.
+// A paid bug item does something the free Feed and Play cannot, and its description says what in one plain line.
 // `retired` items are off the shelf for good: only someone still holding one sees it, and it still works (server/shop.js).
 
-// food: consumable. Using one is a feed, the same as the free one (+Fed, a fresh starvation clock, 9 XP), and packs
+// food: consumable. Using one is a feed, the same as the free one (+Fed, a fresh starvation clock, 14 XP), and packs
 // a lunch: in its next fight the bug eats it the first time it drops below half health, for `heal`% of its max HP (at
 // most LUNCH_CAP, server/engine/bout.js). It carries one lunch and keeps the bigger.
 const FOOD = [
@@ -23,10 +23,10 @@ const FOOD = [
   ['banquet', 'Bug Banquet', 350, '🍱', 100, 15, 'A full spread. Your bug will be insufferable about it.'],
 ];
 for (const [id, name, price, emoji, food, heal, joke] of FOOD) add({ id: `food-${id}`, name, price, emoji,
-  desc: `${joke} Feeds your bug now (+${food} Fed, 9 XP) and packs it a lunch: the first time it drops below half health in its next fight, it eats and gets ${heal}% of its health back. It carries one lunch and keeps the bigger.`,
+  desc: `${joke} Feeds your bug now (+${food} Fed, 14 XP) and packs it a lunch: the first time it drops below half health in its next fight, it eats and gets ${heal}% of its health back. It carries one lunch and keeps the bigger.`,
   cat: 'food', slot: null, use: 'food', food, heal });
 add({ id: 'food-ambrosia', name: 'Golden Ambrosia', price: 3000, emoji: '✨', cat: 'food', slot: null, use: 'food', food: 100, heal: 15, days: 7, retired: true,
-  desc: 'The shopkeeper stopped stocking it; nobody could say what it was. Yours still works: a full meal (+100 Fed, 9 XP), a packed lunch worth 15% of its health, and 7 days of the Automatic Feeder.' });
+  desc: 'The shopkeeper stopped stocking it; nobody could say what it was. Yours still works: a full meal (+100 Fed, 14 XP), a packed lunch worth 15% of its health, and 7 days of the Automatic Feeder.' });
 
 // heal items: consumable. A fight's damage stays on a bug (server/barn.js keepHealth) until the Bug Center or one of these
 // puts it back: `hp` percent of its health, up to full. Use one from the store, the barn or mid-shift down the mine. None
@@ -76,14 +76,14 @@ for (const [id, name, price, slot] of WEAR) add({ id: `bugwear-${id}`, name, pri
   desc: `Permanent cosmetic for one bug: it wears one ${slot === 'bughat' ? 'hat' : 'accessory'} at a time, alongside a shell colour and ${slot === 'bughat' ? 'accessory' : 'hat'}. A second bug needs its own, or move this one across. No change to needs, XP or battle strength.`,
   cat: 'bugstyle', slot, shape: id });
 
-// the automatic feeder: consumable. Each one fills Fed, Mood and Clean, keeps all three full and pauses the starvation
+// the automatic feeder: consumable. Each one fills Fed and Mood, keeps both full and pauses the starvation
 // clock for 14 days, and adds 9 XP at each daily checkpoint it covers.
 add({ id: 'feeder', name: 'Automatic Feeder (14 days)', price: 2500, emoji: '🥣', cat: 'bugcare', slot: null, use: 'feeder', days: 14,
-  desc: 'A bowl, a sprinkler and a recording of you saying "good bug". Keeps Fed, Mood and Clean full for 14 days, so your bug stays in top fighting condition while you are away, and adds 9 XP a day. Use another to add 14 days, up to 60 days ahead.' });
+  desc: 'A bowl and a recording of you saying "good bug". Keeps Fed and Mood full for 14 days, so your bug stays in top fighting condition while you are away, and adds 9 XP a day. Use another to add 14 days, up to 60 days ahead.' });
 add({ id: 'jar', name: 'Specimen Jar', price: 150, emoji: '🫙', cat: 'bugcare', slot: null, use: 'jar',
   desc: 'Single use, down the mine. When a wild bug is at a quarter of its health or less, throw this instead of finishing it: it holds 35% of the time at a quarter, more the weaker the bug, never better than 85%. Held or not, the jar is spent. Needs a free stall. Air holes are your problem.' });
 // retired: each did less than the free button beside it
-add({ id: 'mister', name: 'Auto-Mister', price: 150, emoji: '💧', cat: 'bugcare', slot: null, use: 'clean', retired: true, desc: 'The shopkeeper pulled these after someone noticed the hose is free. Yours still works: +40 Clean and 6 XP.' });
+add({ id: 'mister', name: 'Auto-Mister', price: 150, emoji: '💧', cat: 'bugcare', slot: null, use: 'clean', retired: true, desc: 'The shopkeeper pulled these after the barn retired the hose. Yours still works: +40 Mood and 6 XP.' });
 add({ id: 'heatlamp', name: 'Cosy Heat Lamp', price: 90, emoji: '💡', cat: 'bugcare', slot: null, use: 'mood', retired: true, desc: 'The shopkeeper pulled these after someone noticed Play is free and better. Yours still works: +40 Mood and 6 XP.' });
 
 // battle gear: two slots on each bug, one attack item ('gear') and one defense item ('defense'), each worth 1% to 6%

@@ -182,7 +182,7 @@ export class Shop {
     if (cd && now - (used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);
     // `days` (the feeder, and Golden Ambrosia) keeps Fed, Mood and Clean full that long; checked before anything is spent
     if (x.days && Math.max(now, target.feederUntil || 0) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
-    if (x.use !== 'feeder') this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: x.use === 'clean' ? 'clean' : 'mood', gain: 40, xp: BOOST_XP }, bug);
+    if (x.use !== 'feeder') this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: 'mood', gain: 40, xp: BOOST_XP }, bug);
     if (x.days) this.barn.addFeeder(p.id, x.days * DAY, bug);
     iv.own[id] -= 1; if (!iv.own[id]) delete iv.own[id];
     used[x.use] = now; iv.used[x.use] = now; this.save();

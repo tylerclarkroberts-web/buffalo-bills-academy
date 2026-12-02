@@ -473,7 +473,10 @@ button.barn-heal { font-size: 10px; }
 .bs-stage { grid-column: 1; grid-row: 1; min-height: 200px; }
 .bs-care { grid-column: 1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 12px 24px; }
 .bs-care .barn-needs { grid-template-columns: 1fr; gap: 8px; }
-.bs-care .barn-need { grid-template-columns: 52px 1fr; }
+.bs-care .barn-need { grid-template-columns: 52px 1fr 26px; }
+.barn-need-val { text-align: right; color: var(--paper-2); font-size: 11.5px; }
+.barn-bar.unruly.warn i { background: linear-gradient(90deg, #c8871e, #ffd25a); }
+.barn-bar.unruly.bad i { background: linear-gradient(90deg, #c42842, #ff5a7a); }
 .bs-care .barn-bar { height: 11px; }
 .bs-care .barn-supplies { margin: 0; }
 .bs-xp { display: grid; gap: 5px; }
@@ -499,12 +502,13 @@ button.barn-heal { font-size: 10px; }
 .bs-moves li.locked { opacity: .55; }
 .bs-moves li.locked .num { color: inherit; }
 @media (max-width: 760px) {
-  .bs { overflow-y: auto; }
+  .bs { overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
   .bs-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  .bs-stage, .bs-care, .bs-info { grid-column: 1; grid-row: auto; }
+  .bs-stage, .bs-care, .bs-info { grid-column: 1; grid-row: auto; min-width: 0; }
   .bs-care { grid-template-columns: minmax(0, 1fr); }
   .bs-stage { height: 220px; min-height: 0; }
   .bs-info { grid-template-rows: auto auto; }
+  .bs-info .barn-tabs button { padding: 4px 4px; font-size: 12px; min-width: 0; }
   .bs-pane, .bs-care { overflow: visible; }
   .bs-info .barn-notes { min-height: 360px; }
 }
