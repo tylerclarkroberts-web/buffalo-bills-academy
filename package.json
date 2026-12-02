@@ -23,6 +23,7 @@
     "e2e:doom": "node scripts/e2e-doom.mjs",
     "e2e:hall": "node scripts/e2e-door-hall.mjs",
     "e2e:elhalo": "node scripts/e2e-el-halo.mjs",
+    "e2e:bichos": "node scripts/e2e-bichos.mjs",
     "e2e:elhalo3": "node scripts/e2e-el-halo-v3.mjs",
     "e2e:bufadora": "node scripts/e2e-el-halo-bufadora.mjs",
     "e2e:ammo": "node scripts/e2e-el-halo-ammo.mjs",
