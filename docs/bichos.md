@@ -45,7 +45,13 @@ Bichos runs on the same clock as Scum and Hold'em.
 - **Nudges.** Human-only tables join Up Next / Whose turn, turn DMs and reminders, the same as Scum. Tables with CPU teams never ping anyone.
 - **vs CPU** is instant. The CPU plans and plays its goes on the server as soon as yours lands, and you watch them as replays.
 
+## Win XP
+- **+30 XP** to the bug you played with when you win a match: your partner (the first bug the barn lists), else your first barn bug. Strays-only teams have no bug to pay, so no XP.
+- It goes through the barn's own XP (`barn.grantXp`), so levels and evolution checks behave as everywhere else. Server-side, in `Bichos.awardWin`, when the match ends. The answer is written once to the match (`result.xp`: bug, XP, level before and after), so reloads, replays and a second call can't pay again. No money, bankroll or ledger is touched.
+- **Anti-farming:** vs-CPU wins pay **3 a day per player** (Denver days). A 4th shows "No XP this time" and pays 0. Matches with two or more human teams pay up to 10 a day per player as a backstop against two accounts trading wins. Walkovers pay nothing: you must have played at least one go. Losing pays nothing.
+- The victory card shows `+30 XP` and the bug's name (and `level 4 → 5!` when it levels up).
+
 ## Code
 - `server/bichos/`: `core.js` (trig table, PRNG), `terrain.js`, `weapons.js`, `sim.js` (the engine), `ai.js` (CPU), `index.js` (tables, routes, clock).
 - `client/src/bichos/`: `BichosPage.jsx` (setup and room), `Game.jsx` (match), `render.js` (art), `sfx.js`, `lines.js`.
-- Tests: `test/bichos-sim.test.js`, `test/bichos-service.test.js`. E2E and screenshots: `npm run build && npm run e2e:bichos`.
+- Tests: `test/bichos-sim.test.js`, `test/bichos-service.test.js`, `test/bichos-xp.test.js`. E2E and screenshots: `npm run build && npm run e2e:bichos`.

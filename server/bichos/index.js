@@ -16,10 +16,14 @@ export const TURN_SECS = 86400;            // a go waits a day, like Hold'em and
 export const MAX_TEAMS = 4;
 export const KEEP_TURNS = 40;              // turns kept for catch-up replays
 export const MAX_MISSES = 3;               // timeouts in a row before a team leaves
+export const WIN_XP = 30;                  // a won match is worth this much XP to the bug you played with
+export const CPU_WIN_XP_PER_DAY = 3;       // anti-farming: vs-CPU wins that pay XP, per player per Denver day
+export const FRIEND_WIN_XP_PER_DAY = 10;   // backstop against two accounts trading wins
 export const BOT_TEAMS = ['Los Cucarachos', 'Grillos Locos', 'Barn Rats FC', 'Las Polillas'];
 const BOT_BUGS = [['Chapulín', 'Pancho', 'Lupita', 'El Flaco'], ['Torito', 'Mosca', 'Chuy', 'La Güera'], ['Gordo', 'Nacho', 'Pelusa', 'Tito'], ['Beto', 'Rosita', 'Chato', 'Memo']];
 const GENERIC = ['Bicho', 'Bichito', 'Don Bicho', 'Bichote'];
 const clean = (v, n = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const denverDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(ms);
 const isBot = (id) => typeof id === 'string' && id.startsWith('bichobot-');
 
 export function cleanSettings(s = {}) {
@@ -78,6 +82,13 @@ export class Bichos {
     while (out.length < 4) { const sp = pool[(hashStr(p.id) + k * 7) % pool.length].id; out.push({ name: GENERIC[k % 4], sp, style: null, own: false }); k++; }
     return out;
   }
+  /** The bug that earns the win XP: your partner (the first bug the barn lists), else your first barn bug; none when you came with strays. */
+  leadBug(p) {
+    try {
+      const pen = (this.barn?.bugs?.(p.id) || []).find((b) => b?.species && BY_ID[b.species] && b.species !== 'steeze' && b.bornAt && b.stage === 'creature' && !b.diedAt);
+      return pen ? { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species } : null;
+    } catch { return null; }
+  }
   botTeam(k) {
     const pool = ROSTER.filter((b) => b.id !== 'steeze');
     return { name: BOT_TEAMS[k % BOT_TEAMS.length], bugs: BOT_BUGS[k % BOT_BUGS.length].map((name, i) => ({ name, sp: pool[(k * 11 + i * 5 + 3) % pool.length].id, style: null })) };
@@ -113,7 +124,7 @@ export class Bichos {
   sit(t, p, teamName) {
     if (this.seatOf(t, p) >= 0) return;
     if (t.seats.filter((s) => s && !s.left).length >= MAX_TEAMS) throw new GameError('Four teams is the max.', 409);
-    t.seats.push({ id: p.id, name: clean(p.name, 24) || 'Player', team: { name: clean(teamName, 24) || `Team ${clean(p.name, 18)}`, bugs: this.squad(p) }, skips: 0, seen: 0 });
+    t.seats.push({ id: p.id, name: clean(p.name, 24) || 'Player', team: { name: clean(teamName, 24) || `Team ${clean(p.name, 18)}`, bugs: this.squad(p) }, xpBug: this.leadBug(p), skips: 0, seen: 0 });
   }
   join(p, code, body = {}) {
     const t = this.table(code);
@@ -190,7 +201,32 @@ export class Bichos {
     if (t.state.phase === 'over') {
       t.status = 'over'; t.deadline = null; t.endedAt = this.now();
       t.result = { winner: t.state.over.winner, at: this.now() };
+      this.awardWin(t);
     } else t.deadline = this.now() + TURN_SECS * 1000;
+  }
+  /**
+   * +30 XP to the winner's lead bug, through the barn's own XP (so levels and evolution work as they do everywhere).
+   * Server-side and once per match: the answer is written into t.result.xp, and nothing here runs again for that match.
+   * Vs-CPU wins pay 3 times a day per player (Denver days), friends' matches 10, so the XP can't be farmed.
+   * Never touches money. A match with no barn bug on the winning side, or a win by walkover, pays nothing.
+   */
+  awardWin(t) {
+    if (!t.result || t.result.xp) return;
+    const w = t.result.winner, seat = t.seats[w];
+    if (!(w >= 0) || !seat || seat.bot || seat.left || !seat.xpBug || typeof this.barn?.grantXp !== 'function') return;
+    if (!t.turns.some((r) => r.team === w && !r.timeout)) return; // you have to have played a go
+    const kind = t.seats.filter((x) => x && !x.bot).length < 2 ? 'cpu' : 'friends', cap = kind === 'cpu' ? CPU_WIN_XP_PER_DAY : FRIEND_WIN_XP_PER_DAY;
+    const days = (this.doc.xpDays ||= {}), day = denverDay(this.now());
+    const row = days[seat.id] = days[seat.id]?.day === day ? days[seat.id] : { day, cpu: 0, friends: 0 };
+    const out = { seat: w, name: seat.xpBug.name, sp: seat.xpBug.sp, xp: 0, kind };
+    if (row[kind] >= cap) { out.capped = true; out.cap = cap; }
+    else {
+      let got = null;
+      try { got = this.barn.grantXp(seat.id, seat.xpBug.bornAt, WIN_XP); } catch (e) { console.error('[bichos] win xp', t.code, e.message); }
+      if (got) { row[kind]++; Object.assign(out, { xp: WIN_XP, levelBefore: got.levelBefore, levelAfter: got.levelAfter }); }
+      else return; // the bug is gone (traded, died): nothing to pay
+    }
+    t.result.xp = out;
   }
   myGo(t, p, n) {
     if (t.status !== 'playing') throw new GameError('The match is not running.', 409);

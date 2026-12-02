@@ -198,6 +198,10 @@
 .bx-over-card small { font: 800 10.5px/1 Inter, sans-serif; letter-spacing: .2em; text-transform: uppercase; }
 .bx-over-card h2 { margin: 0; font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 32px; color: var(--tc); -webkit-text-stroke: 1.2px #1b120b; paint-order: stroke fill; line-height: 1.05; }
 .bx-over-card p { margin: 0; font-size: 14px; }
+.bx-xp { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 auto; padding: 6px 12px; border-radius: 999px; background: #1b120b; color: #fff6e0; font: 700 12.5px/1.2 Inter, sans-serif; max-width: 100%; }
+.bx-xp b { font: 400 18px/1 Anton, Impact, sans-serif; letter-spacing: .03em; color: #ffd23d; white-space: nowrap; }
+.bx-xp span { min-width: 0; overflow-wrap: anywhere; }
+.bx-xp.capped { background: #e9dcc0; color: #4a3b27; font-weight: 600; border-radius: 12px; }
 .bx-over-teams { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; font: 800 12px Inter, sans-serif; }
 .bx-over-teams span { color: var(--c); filter: brightness(.8); }
 .bx-over-teams .win::before { content: '★ '; }
@@ -228,4 +232,3 @@
 @media (prefers-reduced-motion: reduce) { .bx-banner, .bx-over-card, .bx-coach-card { animation: none; } .bx-timer.low { animation: none; } }
 
 /* lobby card */
-.bx-promo-art { border-radius: 10px; flex: none; }
