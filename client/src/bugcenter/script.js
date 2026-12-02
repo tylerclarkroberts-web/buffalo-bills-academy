@@ -237,9 +237,15 @@ export function allHealed(healed, cost = 0, waiting = [], rand = Math.random) {
     L('またいつでも来てくださいね♡', 'Come back any time ♡', { end: true })], healed, rand);
 }
 
-/** The 訳 toggle, remembered per player on this device. */
-export const enKey = (playerId) => `bba.centerEn.${playerId || 'guest'}`;
-export function loadEn(storage, playerId) { try { return storage?.getItem(enKey(playerId)) === '1'; } catch { return false; } }
+/** The 訳 toggle, remembered per player on this device. On by default; a new key so an old saved off does not stick. */
+export const enKey = (playerId) => `bba.centerEn.on.${playerId || 'guest'}`;
+export function loadEn(storage, playerId) {
+  try {
+    const v = storage?.getItem(enKey(playerId));
+    if (v === '0') return false;
+    return true;
+  } catch { return true; }
+}
 export function saveEn(storage, playerId, on) { try { storage?.setItem(enKey(playerId), on ? '1' : '0'); } catch { /* private mode */ } }
 
 /** Dollars and cents, with commas: $3,194.52. */
