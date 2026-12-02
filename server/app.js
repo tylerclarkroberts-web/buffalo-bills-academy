@@ -44,6 +44,7 @@ import { Conquest, mountConquest } from './conquest.js';
 import { Rooms } from './rooms.js';
 import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
+import { Bichos, bichosTurns } from './bichos/index.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
@@ -136,6 +137,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const scum = new Scum({ store: service.store, getPlayer: (id) => service.getPlayer(id), now: service.now, tickMs: env.SCUM_TICK_MS !== undefined ? Number(env.SCUM_TICK_MS) : 1000, botMs: env.SCUM_BOT_MS !== undefined ? Number(env.SCUM_BOT_MS) : 1400, avatars, barn, accounts, payouts: env.SCUM_PAYOUTS !== '0' });
   service.scum = scum;
   const unregisterScumTurns = registerTurnSource(scumSource(scum));
+  // Bichos (free artillery with your bugs; 24-hour goes). BICHOS_TICK_MS=0 lets tests drive the clock.
+  const bichos = new Bichos({ store: service.store, now: service.now, barn, tickMs: env.BICHOS_TICK_MS !== undefined ? Number(env.BICHOS_TICK_MS) : 30000 });
+  service.bichos = bichos;
+  const unregisterBichosTurns = registerTurnSource({ game: 'bichos', list: (player) => Object.values(bichos.doc.tables).flatMap((t) => bichosTurns(t, service.now()).filter((f) => f.playerId === player.id)
+    .map((f) => ({ code: t.code, name: t.name, path: `/bichos/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
   if (barnTest && Number(env.SLOTS_TEST_GAP_MS) >= 0 && env.SLOTS_TEST_GAP_MS) SLOTS.minGapMs = Number(env.SLOTS_TEST_GAP_MS); // e2e only: quicker API spins
   const market = new Market({ store: service.store, accounts, now: service.now, fetchImpl, sources: marketSources, snapshots: snapshots ?? (env.NODE_ENV === 'production' && !marketSources) });
   service.market = market; service.mines = mines; service.pvp = pvp; service.barn = barn; service.trades = trades; service.circuit = circuit; service.sessions = sessions;
@@ -163,8 +169,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   bj.onChange = (t, actorId) => slack.bjChanged(t, actorId);
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
   scum.onChange = (t, actorId) => slack.scumChanged(t, actorId);
+  slack.bichosSource = { all: () => Object.values(bichos.doc?.tables || {}) };
+  bichos.onChange = (t, actorId) => slack.bichosChanged(t, actorId);
   // Lobby "Whose turn" panel + send-your-bug Slack nudges (same Slack switch and opt-out as turn alerts).
-  const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}) });
+  const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}) });
   service.turnNudges = turnNudges;
   const wanted = new WantedShame({ service, slack, env });
   slack.wanted = wanted;
@@ -483,6 +491,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // EL HALO (Hall of Doors): the shared horde match. Free play; it never touches accounts.
   const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, testHooks: barnTest, store: service.store });
   elhalo.mount(api, needPlayer);
+  bichos.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
   api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
   api.post('/mines/foreman/typing/start', needPlayer, wrap((req) => foreman.startTyping(accounts.ensure(req.player), String(req.body?.id || ''), { phone: phoneOf(req) })));
@@ -806,6 +815,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { elhalo.shutdown(); unregisterScumTurns(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo };
+  const shutdown = () => { elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos };
 }

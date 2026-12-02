@@ -1,6 +1,6 @@
 // Pure helpers for the Your turns queue. The server already sorts oldest waiting first.
 
-export const GAME_LABEL = { holdem: "Hold'em", blackjack: 'Blackjack', scum: 'SCUM' };
+export const GAME_LABEL = { holdem: "Hold'em", blackjack: 'Blackjack', scum: 'SCUM', bichos: 'Bichos' };
 
 export function gameLabel(game) {
   return GAME_LABEL[game] || game || 'Table';

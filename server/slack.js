@@ -12,6 +12,7 @@
 // The same switch covers one more message: a DM when another player challenges your Barn bug.
 import { GameError } from './engine/game.js';
 import { fmt, cents } from './accounts.js';
+import { bichosTurns } from './bichos/index.js';
 
 const SLACK_API = 'https://slack.com/api';
 const RETRYABLE = new Set(['ratelimited', 'internal_error', 'fatal_error', 'service_unavailable', 'request_timeout', 'network_error', 'http_error']);
@@ -258,7 +259,19 @@ export function scumMessage(f, { publicUrl, reminder = false }) {
     ],
   };
 }
-const gameMessage = (f, o) => (f.game === 'scum' ? scumMessage(f, o) : bjMessage(f, o));
+// ---- Bichos turns (24-hour goes; no bots, same opt-in) ----
+export function bichosMessage(f, { publicUrl, reminder = false }) {
+  const url = `${publicUrl}/bichos/${f.code}`;
+  const when = hoursLeft(f.left);
+  return {
+    text: `${reminder ? 'Reminder: still your go' : 'Your go'} in Bichos ${f.table}. ${url}`,
+    blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: `${reminder ? 'Reminder: your bugs are still waiting' : 'Your go'} in Bichos *${esc(f.table)}*\nAim, fire, run: take your go ${when}, or the clock ends it.` } },
+      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open the match' }, url, style: 'primary', action_id: 'open_table' }] },
+    ],
+  };
+}
+const gameMessage = (f, o) => (f.game === 'scum' ? scumMessage(f, o) : f.game === 'bichos' ? bichosMessage(f, o) : bjMessage(f, o));
 
 // ---- start nudges: the host of a table that's full enough but never started ----
 export const NUDGE_FIRST_MS = 10 * 60 * 1000;         // first nudge ~10 minutes after the table first has 2+ players ready
@@ -479,11 +492,31 @@ export class SlackAlerts {
     } catch (e) { this.warn('scum-turn', e.message); } finally { this.reschedule(); this.wanted?.scan(); }
   }
   scumTables() { try { return this.scumSource?.all() || []; } catch { return []; } }
+  /** Bichos: a DM when it becomes your go (human-only matches), same dedupe and reminders as SCUM. */
+  bichosChanged(t, actorId = null) {
+    try {
+      if (!this.enabled || tableHasBots(t)) return;
+      const pre = `bichos:${t.code}:`; let dirty = false;
+      const turns = bichosTurns(t, this.service.now()); const live = new Set(turns.map((f) => pre + f.seat));
+      for (const m of [this.state.pinged, this.state.reminded]) for (const k of Object.keys(m)) if (k.startsWith(pre) && (t.status !== 'playing' || !live.has(k))) { delete m[k]; dirty = true; }
+      for (const f of turns) {
+        const k = pre + f.seat; if (this.state.pinged[k] === f.key) continue;
+        this.state.pinged[k] = f.key; dirty = true;
+        if (f.playerId === actorId) continue;
+        const p = this.service.store.players[f.playerId];
+        if (!this.mayAlert(p)) continue;
+        this.send(p, bichosMessage(f, { publicUrl: this.publicUrl }), 'bichos-turn', { bichos: true, code: t.code, key: f.key, seat: f.seat });
+      }
+      if (dirty) this.save();
+    } catch (e) { this.warn('bichos-turn', e.message); } finally { this.reschedule(); }
+  }
+  bichosTables() { try { return this.bichosSource?.all() || []; } catch { return []; } }
   bjTables() { try { return this.bjSource?.all() || []; } catch { return []; } }
   /** Blackjack turns that will need a reminder: a deadline, a long enough clock, not reminded yet. */
   bjDue(now) {
     const out = [];
-    const all = [...this.bjTables().map((t) => [t, bjTurns(t, now), 'bj']), ...this.scumTables().map((t) => [t, scumTurns(t, now), 'scum'])];
+    const all = [...this.bjTables().map((t) => [t, bjTurns(t, now), 'bj']), ...this.scumTables().map((t) => [t, scumTurns(t, now), 'scum']),
+      ...this.bichosTables().filter((t) => !tableHasBots(t)).map((t) => [t, bichosTurns(t, now), 'bichos'])];
     for (const [t, turns, game] of all) for (const f of turns) {
       if (!f.deadline) continue;
       const rk = `${game}:${t.code}:${f.seat}`, rv = `${f.key}:${f.deadline}`;
@@ -515,7 +548,8 @@ export class SlackAlerts {
         this.state.reminded[rk] = rv; this.save();
         const p = this.service.store.players[f.playerId];
         if (!this.mayAlert(p)) continue;
-        this.send(p, gameMessage(f, { publicUrl: this.publicUrl, reminder: true }), f.game === 'scum' ? 'scum-reminder' : 'bj-reminder', { [f.game === 'scum' ? 'scum' : 'bj']: true, code: f.code, key: f.key, seat: f.seat });
+        const g = f.game === 'scum' || f.game === 'bichos' ? f.game : 'bj';
+        this.send(p, gameMessage(f, { publicUrl: this.publicUrl, reminder: true }), `${g}-reminder`, { [g]: true, code: f.code, key: f.key, seat: f.seat });
       }
     } catch (e) { this.warn('sweep', e.message); } finally { this.reschedule(); this.wanted?.scan(); }
   }
@@ -575,6 +609,7 @@ export class SlackAlerts {
   stillDue(p, ctx) {
     if (ctx.challenge) return this.isOn(p) && !!this.challengeOpen?.(ctx.challenge); // withdrawn, declined or fought: say nothing
     if (ctx.scum) { const t = this.scumTables().find((x) => x.code === ctx.code); return !!t && scumTurns(t, this.service.now()).some((f) => f.key === ctx.key && f.playerId === p.id) && this.isOn(p); }
+    if (ctx.bichos) { const t = this.bichosTables().find((x) => x.code === ctx.code); return !!t && bichosTurns(t, this.service.now()).some((f) => f.key === ctx.key && f.playerId === p.id) && this.isOn(p); }
     if (ctx.bj) { const t = this.bjTables().find((x) => x.code === ctx.code); return !!t && bjTurns(t, this.service.now()).some((f) => f.key === ctx.key && f.playerId === p.id) && this.isOn(p); }
     const t = this.service.store.getTable?.(ctx.code) || this.service.store.allTables().find((x) => x.code === ctx.code);
     const f = t && turnFacts(t, this.service.now());

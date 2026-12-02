@@ -25,6 +25,7 @@ const Admin = lazy(() => import('./admin/AdminPage.jsx'));
 const PovPreview = lazy(() => import('./bj/PovPreviewPage.jsx'));
 const MinePreview = lazy(() => import('./mines/MinePreviewPage.jsx'));
 const ElHalo = lazy(() => import('./mines/elhalo/ElHaloPage.jsx'));
+const Bichos = lazy(() => import('./bichos/BichosPage.jsx'));
 
 export function navigate(path, { replace = false } = {}) {
   if (path === window.location.pathname + window.location.search) return;
@@ -68,6 +69,8 @@ export default function App() {
   if (path === '/admin' || path === '/admin/') return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the back office…</p></BoScreen>}><Admin /></Suspense></AdminBoundary>;
   if (path === '/foff') return <Suspense fallback={<div style={{ background: '#0b1c13', minHeight: '100vh' }} />}><Foff /></Suspense>; // lobby card unlocks this after the film
   if (path === '/elhalo' || path === '/elhalo/') return <Suspense fallback={<div style={{ background: '#1d0f24', minHeight: '100vh' }} />}><ElHalo /></Suspense>;
+  const bx = path.match(/^\/bichos(?:\/([A-Za-z0-9]{4,8}))?\/?$/);
+  if (bx) return <Suspense fallback={<div style={{ background: '#2a1a3a', minHeight: '100dvh' }} />}><Bichos code={bx[1] ? bx[1].toUpperCase() : null} /></Suspense>;
   const t = path.match(/^\/t\/([A-Za-z0-9]{4,8})/);
   const p = path.match(/^\/players\/([\w-]+)/);
   const room = path.match(/^\/rooms\/([\w-]+)\/?$/);

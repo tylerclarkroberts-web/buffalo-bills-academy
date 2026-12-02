@@ -141,7 +141,7 @@ export function WhoseTurn() {
             const ms = waited(t.since);
             return (
               <button type="button" className="wt-t" style={{ '--heat': heatColor(heatOf(ms)) }} onClick={() => go(t)} data-test="wt-table">
-                <span className="wt-t-name ell">{t.game === 'scum' ? <i className="wt-tag">SCUM</i> : null}{displayTableName(t, t.name, family)}</span>
+                <span className="wt-t-name ell">{t.game === 'scum' ? <i className="wt-tag">SCUM</i> : t.game === 'bichos' ? <i className="wt-tag">BICHOS</i> : null}{displayTableName(t, t.name, family)}</span>
                 <span className="wt-wait mono">{heldShort(ms)}</span>
                 <span className="wt-t-go" aria-hidden="true">→</span>
               </button>

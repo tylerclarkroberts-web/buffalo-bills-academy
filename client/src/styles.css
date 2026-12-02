@@ -1604,7 +1604,7 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
 @media (min-width: 900px) and (max-height: 620px) {
   .lb-games { display: flex; flex-direction: column; gap: 6px; flex: none; min-width: 0; }
   .lb-games > .lb-slots { flex: 0 0 auto; min-width: 0; }
-  .lb-games .sp-art, .lb-games .bj-promo-art, .lb-games .elh-promo-art, .lb-games .sp-note, .lb-games .sp-desc { display: none; }
+  .lb-games .sp-art, .lb-games .bj-promo-art, .lb-games .elh-promo-art, .lb-games .bx-promo-art, .lb-games .sp-note, .lb-games .sp-desc { display: none; }
   .lb-games .sp-go { width: 100%; justify-content: center; padding-inline: 6px; font-size: 12px; white-space: nowrap; }
   .lb-games .sp-txt { align-items: stretch; width: 100%; }
   .lb-games .slots-promo { width: 100%; }
@@ -1895,7 +1895,15 @@ button, .btn, [role=button], label { touch-action: manipulation; }
   .lobby5.narrow .promo-pair .sp-go { margin-left: auto; }
 }
 
-/* Landscape phones: three-and-two so five compact cards share the short height. */
+/* Short portrait phones (iPhone SE / 8): six cards, so a hair tighter: 40px buttons, 4px gaps. */
+@media (max-width: 899px) and (orientation: portrait) and (max-height: 700px) {
+  .lobby5.narrow.tab-games .lobby-panel .panel-body.games-tab { padding: 6px 8px 8px; }
+  .lobby5.narrow .promo-pair { gap: 4px; }
+  .lobby5.narrow .promo-pair > .slots-promo:not(.bare) { padding: 3px 8px; }
+  .lobby5.narrow .promo-pair .sp-go { min-height: 40px; padding-block: 4px; }
+}
+
+/* Landscape phones: three across so the six compact cards share the short height. */
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
   .lobby5.narrow .promo-pair {
     display: grid; grid-template-columns: 1fr 1fr 1fr; align-content: start; gap: 6px;
