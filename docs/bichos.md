@@ -16,15 +16,24 @@ Turn-based bug artillery at `/bichos`, our parody of the classic worms-on-island
 | 🪅 Piñata Bomb | 3 | Splits into five candy bombs |
 | 🍌 Plátano Bomba | 1 | Five plantains of pure regret |
 | ✝️ Santa Granada | 1 | ¡ALELUYA! Huge |
-| 🪳 La Cucaracha | 1 | Walks off on its own; ¡YA! pops it |
+| 🪳 La Cucaracha | 1 | Walks off on its own; tap ¡YA! to pop it |
 | 🔫 Escopeta | ∞ | Two straight shots |
 | 🩴 La Chancla | 2 | Mom's flip-flop: a swat that launches |
 | 🦟 Mosquito Strike | 1 | Tap a target for an air strike |
 | 🧨 Dinamita | 1 | Drop it and run |
 | 🟢 Mina Ácida | 2 | Proximity mine |
-| 🕸️ Seda Ninja | ∞ | Silk rope; ¡YA! lets go |
+| 🕸️ Seda Ninja | ∞ | Silk rope: ◀ ▶ swing, ▲ ▼ climb, SOLTAR lets go |
 | 🌀 Bug Hole | 2 | Teleport |
 | ⏭️ Pasar | ∞ | Skip |
+
+## Controls (phone first)
+- **Pad**: Salto / Mortal and ◀ ▶ on the left; the weapon button in the middle (tap for the menu: an icon and one line for every weapon); ▲ ▼ and the big button on the right.
+- **Aim** by dragging anywhere on the map, or nudge with ▲ ▼. A dotted guide runs to the crosshair, and while you hold the big button its ring fills and a short arc shows the throw without wind.
+- **The big button** changes with what's next: FUEGO (hold for power, or tap), SOLTAR on the silk, ¡YA! while the roach runs, ¡CORRE! during the 5 s retreat.
+- **Fuse** weapons get a 1–5 s picker over the map. One line above the pad always says what to do next.
+- **First go**: a short how-to card (walk, aim, power, weapons). The clock waits while it's open, and it can be reopened from ⋯ → How to play.
+- **Not your go**: "Waiting on X", with their deadline in Mountain time and the hours left. Replays play with ×4 and Skip.
+- Keyboard: ← → walk (swing on the silk), ↑ ↓ aim (climb on the silk), Space fires, Enter jumps, Backspace flips back, X is SOLTAR / ¡YA!.
 
 ## Multiplayer: 24-hour goes
 Bichos runs on the same clock as Scum and Hold'em.

@@ -159,54 +159,165 @@ export function bugSprite(sp, style) {
   return c;
 }
 
-export function drawBug(ctx, b, team, { t, active = false, aim = null, labels = true, weapon = null } = {}) {
+/**
+ * A bug on the battlefield. Barn sprites are drawn top-down with the head up, so here the sprite lies along the
+ * ground with its head toward where it faces, squashed a little as if seen from low down. That gives every bug a
+ * facing you can read at a glance. Walking runs a four-beat crawl tied to distance covered (so it never moonwalks):
+ * the body bobs and rocks, and its front, middle and back thirds step out of phase so the legs shuffle.
+ */
+export const BUG_LEN = 36, BUG_TALL = 22;
+export function drawBugBody(ctx, b, team, { t, walk = 0, held = null } = {}) {
   const color = team.color;
   if (!b.alive) { drawGrave(ctx, b.x, b.y + R, color); return; }
   const spr = bugSprite(b.sp, b.style);
-  const bob = b.st === 'ground' ? Math.round(Math.sin(t / 260 + b.id) * 0.8) : 0;
-  const S = 34;
+  const face = b.face < 0 ? -1 : 1;
   ctx.save();
-  ctx.translate(Math.round(b.x), Math.round(b.y + R + 3 + bob));
-  if (b.face < 0) ctx.scale(-1, 1);
-  if (b.st === 'air' && b.knock) ctx.rotate(((t / 60) % 6.28));
-  if (spr) { ctx.imageSmoothingEnabled = false; ctx.drawImage(spr, -S / 2, -S + 3, S, S); }
-  else { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(0, -8, 9, 7, 0, 0, 6.3); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = '#fff'; ctx.fillRect(4, -12, 3, 3); }
+  if (b.st === 'rope' && b.rope) {
+    // hang from the silk: head toward the anchor
+    ctx.translate(b.x, b.y);
+    ctx.rotate(Math.atan2(b.rope.ay - b.y, b.rope.ax - b.x) + Math.PI / 2);
+    paintSprite(ctx, spr, color, null, 0, 0);
+    ctx.restore();
+    return;
+  }
+  const ground = b.st === 'ground';
+  const ph = walk ? (Math.abs(b.x) / 7) * Math.PI : 0; // one step every 7 px
+  const bob = ground ? (walk ? -Math.abs(Math.sin(ph)) * 2.2 : Math.sin(t / 380 + b.id) * 0.5) : 0;
+  const rock = walk ? Math.sin(ph) * 0.07 : 0;
+  ctx.translate(Math.round(b.x), b.y + R - BUG_TALL / 2 + bob);
+  if (b.st === 'air' && b.knock) ctx.rotate((t / 70) % (Math.PI * 2));
+  else if (b.st === 'air') ctx.rotate(face * Math.max(-0.5, Math.min(0.5, (b.vy || 0) * 0.08)));
+  ctx.rotate(rock);
+  if (ground) { // a soft contact shadow
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(0, BUG_TALL / 2 - 1 - bob, BUG_LEN * 0.38, 2.2, 0, 0, 6.3); ctx.fill();
+  }
+  ctx.scale(1, BUG_TALL / BUG_LEN);
+  ctx.rotate(face * Math.PI / 2); // sprite head (up) -> facing side
+  paintSprite(ctx, spr, color, walk ? ph : null, 0, 0);
   ctx.restore();
-  if (b.st === 'rope' && b.rope) { ctx.strokeStyle = '#f4f4f4'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]); ctx.beginPath(); ctx.moveTo(b.rope.ax, b.rope.ay); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); }
-  if (labels) {
-    const name = b.name, hp = String(Math.max(0, Math.round(b.hp)));
-    ctx.font = '700 10px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const y0 = b.y - R - 34;
-    const pad = (s, w2) => { const w = ctx.measureText(s).width + 8; return [w, w2]; };
-    const [nw] = pad(name); const [hw] = pad(hp);
-    // the active bug's tags step back while it aims high, so the crosshair reads
-    ctx.globalAlpha = aim && aim.a > 25 ? 0.3 : 1;
-    ctx.fillStyle = 'rgba(10,8,14,.78)';
-    roundRect(ctx, b.x - nw / 2, y0 - 7, nw, 13, 3); ctx.fill();
-    roundRect(ctx, b.x - hw / 2, y0 + 8, hw, 13, 3); ctx.fill();
-    ctx.fillStyle = color; ctx.fillText(name, b.x, y0); ctx.fillText(hp, b.x, y0 + 15);
-    ctx.globalAlpha = 1;
+  if (held && ground) { // the weapon in hand, along the aim
+    ctx.save(); ctx.translate(b.x + face * 13, b.y + R - 9);
+    ctx.scale(face, 1); ctx.rotate(-(held.a || 0) * Math.PI / 180 * 0.6);
+    ctx.font = '13px system-ui, "Apple Color Emoji", "Segoe UI Emoji"'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.scale(face, 1); ctx.fillText(held.icon, 0, 0);
+    ctx.restore();
   }
-  if (active) {
-    const yy = b.y - R - 58 + Math.sin(t / 140) * 4;
-    ctx.fillStyle = color; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(b.x - 8, yy - 8); ctx.lineTo(b.x + 8, yy - 8); ctx.lineTo(b.x, yy + 3); ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
-  if (aim) drawAim(ctx, b, aim, color);
-  if (weapon && b.st === 'ground') { ctx.font = '14px system-ui, "Apple Color Emoji", "Segoe UI Emoji"'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(weapon, b.x + b.face * 12, b.y - 2); }
+}
+/** The sprite centred on 0,0 at BUG_LEN a side; with a walk phase its three body thirds step out of time. */
+function paintSprite(ctx, spr, color, ph, ox, oy) {
+  const S = BUG_LEN;
+  ctx.imageSmoothingEnabled = false;
+  if (!spr) { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(0, 0, 9, 14, 0, 0, 6.3); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.stroke(); ctx.imageSmoothingEnabled = true; return; }
+  const N = spr.width;
+  if (ph === null || ph === undefined) { ctx.drawImage(spr, ox - S / 2, oy - S / 2, S, S); ctx.imageSmoothingEnabled = true; return; }
+  // head, thorax, abdomen bands (sprite rows), each nudged sideways (legs) and along the body on its own beat
+  const bands = [[0, 0.36], [0.36, 0.66], [0.66, 1]];
+  bands.forEach(([a, z], i) => {
+    const sy = Math.round(a * N), sh = Math.round(z * N) - sy;
+    const k = Math.sin(ph + i * 2.1);
+    const dx = k * 1.6, dy = Math.cos(ph + i * 2.1) * 0.9;
+    ctx.drawImage(spr, 0, sy, N, sh, ox - S / 2 + dx, oy - S / 2 + (sy / N) * S + dy, S, (sh / N) * S + 0.6);
+  });
+  ctx.imageSmoothingEnabled = true;
 }
 
-export function drawAim(ctx, b, { a, power = 0, show = true }, color) {
-  const rad = a * Math.PI / 180, dx = Math.cos(rad) * b.face, dy = -Math.sin(rad);
-  if (power > 0) { // the charge cone, fat end out
-    const n = Math.round(power / 100 * 16);
-    for (let i = 0; i < n; i++) { const d = 12 + i * 3.4, r = 1.5 + i * 0.32; ctx.fillStyle = `hsl(${55 - i * 3.4}, 100%, ${58 - i}%)`; ctx.beginPath(); ctx.arc(b.x + dx * d, b.y + dy * d, r, 0, 6.3); ctx.fill(); }
+/**
+ * Name and HP tags, laid out so they never overlap: each tag sits over its bug and climbs above any tag it would
+ * touch. Returns the top edge per bug id (speech bubbles and damage numbers go above it).
+ */
+export function layoutTags(ctx, bugs, view) {
+  ctx.font = '700 10px Inter, system-ui, sans-serif';
+  const placed = [], tops = new Map();
+  const list = bugs.slice().sort((p, q) => q.y - p.y); // lower bugs first; higher ones climb over them
+  const clash = (x, y, w) => placed.find((r) => Math.abs(r.x - x) < (r.w + w) / 2 + 2 && y < r.y + 28 + 2 && y + 28 + 2 > r.y);
+  for (const b of list) {
+    const w = Math.max(ctx.measureText(b.name).width, ctx.measureText(String(b.hp)).width) + 10;
+    if (view && (b.x < view.x - 8 || b.x > view.x + view.w + 8 || b.y < view.y - 40 || b.y > view.y + view.h + 8)) continue; // off screen: no tag
+    let x = b.x, y = b.y - 16 - 28; // the tag pair is 28 tall; its bottom 3px over the bug's back
+    if (view) x = Math.min(Math.max(x, view.x + w / 2 + 4), view.x + view.w - w / 2 - 4); // keep it on screen
+    for (let guard = 0; guard < 8; guard++) { const hit = clash(x, y, w); if (!hit) break; y = hit.y - 30; }
+    if (view && y < view.y + 2) { // no room above (under the HUD): hang it below the bug instead
+      y = b.y + 14;
+      for (let guard = 0; guard < 8; guard++) { const hit = clash(x, y, w); if (!hit) break; y = hit.y + 30; }
+    }
+    placed.push({ x, y, w }); tops.set(b.id, { x, y, w });
   }
-  if (!show) return;
+  return tops;
+}
+export function drawTags(ctx, b, color, box, alpha = 1) {
+  if (!box) return;
+  const name = b.name, hp = String(Math.max(0, Math.round(b.hp)));
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.font = '700 10px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const nw = ctx.measureText(name).width + 10, hw = ctx.measureText(hp).width + 10;
+  if (Math.abs(box.y - (b.y - 44)) > 2 || Math.abs(box.x - b.x) > 2) { // a leader line when the tag had to move
+    const below = box.y > b.y;
+    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(box.x, below ? box.y : box.y + 28); ctx.lineTo(b.x, below ? b.y + 10 : b.y - 14); ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(14,10,8,.86)';
+  roundRect(ctx, box.x - nw / 2, box.y, nw, 13, 3); ctx.fill();
+  roundRect(ctx, box.x - hw / 2, box.y + 15, hw, 13, 3); ctx.fill();
+  ctx.fillStyle = color; ctx.fillText(name, box.x, box.y + 7); ctx.fillText(hp, box.x, box.y + 22);
+  ctx.restore();
+}
+/** The bouncing arrow over the bug whose go it is. */
+export function drawActiveArrow(ctx, b, color, t, top) {
+  const yy = top - 12 + Math.sin(t / 140) * 3;
+  ctx.fillStyle = color; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(b.x - 8, yy - 8); ctx.lineTo(b.x + 8, yy - 8); ctx.lineTo(b.x, yy + 3); ctx.closePath(); ctx.fill(); ctx.stroke();
+}
+
+/**
+ * The aim: a dotted guide from the bug to the crosshair, the charge cone, and while charging a short preview of the
+ * first stretch of the flight (no wind: reading the wind is still your job). `kind` changes the guide for the rope
+ * (a silk line to where it would catch), the chancla (its reach) and plain aim.
+ */
+export function drawAim(ctx, b, { a, power = 0, kind = 'shot', speed = 0, rope = null }, color) {
+  const rad = a * Math.PI / 180, dx = Math.cos(rad) * b.face, dy = -Math.sin(rad);
+  const ox = b.x + dx * 11, oy = b.y + dy * 11;
+  const dot = (x, y, r, fill = '#fff') => { ctx.beginPath(); ctx.arc(x, y, r + 1.2, 0, 6.3); ctx.fillStyle = 'rgba(18,12,8,.75)'; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fillStyle = fill; ctx.fill(); };
+  if (kind === 'rope') {
+    const end = rope || { x: b.x + dx * 320, y: b.y + dy * 320, hit: false };
+    ctx.save(); ctx.setLineDash([5, 4]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(18,12,8,.6)'; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(end.x, end.y); ctx.stroke();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = end.hit ? '#ffffff' : 'rgba(255,255,255,.45)'; ctx.stroke(); ctx.restore();
+    if (end.hit) { // where the silk will catch
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; for (let i = 0; i < 6; i++) { const q = i * Math.PI / 3; ctx.beginPath(); ctx.moveTo(end.x, end.y); ctx.lineTo(end.x + Math.cos(q) * 7, end.y + Math.sin(q) * 7); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(end.x, end.y, 4, 0, 6.3); ctx.stroke();
+    } else { ctx.fillStyle = '#ff6b5a'; ctx.font = '800 9px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('too far', end.x, end.y - 6); }
+    return;
+  }
+  if (kind === 'swat') { // the chancla reaches a short way in front
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(b.x + b.face * 12, b.y, 15, 0, 6.3); ctx.stroke(); ctx.restore();
+  }
+  // dotted guide to the crosshair
+  for (let d = 18; d <= 46; d += 7) dot(b.x + dx * d, b.y + dy * d, 1.4, 'rgba(255,255,255,.9)');
+  if (power > 0) {
+    const n = Math.round(power / 100 * 16); // the charge cone, fat end out
+    for (let i = 0; i < n; i++) { const d = 12 + i * 3.4, r = 1.5 + i * 0.32; ctx.fillStyle = `hsl(${55 - i * 3.4}, 100%, ${58 - i}%)`; ctx.beginPath(); ctx.arc(b.x + dx * d, b.y + dy * d, r, 0, 6.3); ctx.fill(); }
+    if (speed > 0) { // the first stretch of the flight at this power
+      let x = ox, y = oy, vx = dx * speed * power / 100, vy = dy * speed * power / 100;
+      for (let f = 1; f <= 26; f++) { vy += 0.13; x += vx; y += vy; if (f % 3 === 0) dot(x, y, 1.6, `rgba(255,236,140,${1 - f / 30})`); }
+    }
+  }
   const cx = b.x + dx * 58, cy = b.y + dy * 58;
   ctx.strokeStyle = '#120c08'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 6.3); ctx.stroke();
   ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 6.3); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(cx - 11, cy); ctx.lineTo(cx - 4, cy); ctx.moveTo(cx + 4, cy); ctx.lineTo(cx + 11, cy); ctx.moveTo(cx, cy - 11); ctx.lineTo(cx, cy - 4); ctx.moveTo(cx, cy + 4); ctx.lineTo(cx, cy + 11); ctx.stroke();
+}
+
+/** Seda Ninja: the silk from anchor to bug, with a little web knot where it caught. */
+export function drawSilk(ctx, b) {
+  const r = b.rope; if (!r) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(18,12,8,.55)'; ctx.lineWidth = 3.2; ctx.beginPath(); ctx.moveTo(r.ax, r.ay); ctx.lineTo(b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = '#fbfbf6'; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.strokeStyle = '#fbfbf6'; ctx.lineWidth = 1;
+  for (let i = 0; i < 6; i++) { const q = i * Math.PI / 3 + 0.3; ctx.beginPath(); ctx.moveTo(r.ax, r.ay); ctx.lineTo(r.ax + Math.cos(q) * 6, r.ay + Math.sin(q) * 6); ctx.stroke(); }
+  ctx.beginPath(); ctx.arc(r.ax, r.ay, 3.5, 0, 6.3); ctx.stroke();
+  ctx.restore();
 }
 
 export function drawGrave(ctx, x, y, color) {
@@ -241,12 +352,24 @@ export function drawObj(ctx, o, t, team) {
       break;
     }
     case 'bomb': ctx.rotate(ang); ctx.fillStyle = '#222'; ctx.strokeStyle = '#120c08'; ctx.beginPath(); ctx.ellipse(0, 0, 5, 3, 0, 0, 6.3); ctx.fill(); ctx.stroke(); break;
-    case 'roach': {
-      ctx.scale(o.face < 0 ? -1 : 1, 1);
-      const leg = Math.sin(t / 40) * 2;
-      ctx.strokeStyle = '#1a0e06'; ctx.lineWidth = 1.2; for (const lx of [-4, 0, 4]) { ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx - 2 + leg * (lx === 0 ? -1 : 1), 5); ctx.stroke(); }
-      ctx.fillStyle = '#6a3a14'; ctx.beginPath(); ctx.ellipse(0, -1, 8, 4.5, 0, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#3a1e08'; ctx.beginPath(); ctx.arc(7, -1, 2.6, 0, 6.3); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(8, -3); ctx.quadraticCurveTo(14, -9, 18, -6); ctx.stroke(); ctx.fillStyle = '#c33'; ctx.fillRect(-9, -8, 3, 4); // a tiny sombrero band
+    case 'roach': { // La Cucaracha: a side-on roach in a sombrero, six legs scuttling
+      ctx.scale(o.face < 0 ? -1.35 : 1.35, 1.35);
+      const ph = t / 55;
+      ctx.strokeStyle = '#1a0e06'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+      [-5, 0, 5].forEach((lx, i) => { const k = Math.sin(ph + i * 2.1) * 2.2; ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx + k, 3); ctx.lineTo(lx + k * 1.4 - 1, 5.5); ctx.stroke(); });
+      ctx.fillStyle = '#7a4418'; ctx.strokeStyle = '#1a0e06'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.ellipse(-1, -1.5, 8.5, 4.6, -0.05, 0, 6.3); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,220,170,.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-6, -3.5); ctx.quadraticCurveTo(-1, -5.5, 4, -3.5); ctx.stroke();
+      ctx.fillStyle = '#3a1e08'; ctx.strokeStyle = '#1a0e06'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(7.5, -1, 3, 0, 6.3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(8.6, -1.8, 1.1, 0, 6.3); ctx.fill();
+      ctx.strokeStyle = '#1a0e06'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(9.5, -3); ctx.quadraticCurveTo(15, -10 + Math.sin(ph) * 1.5, 19, -7); ctx.moveTo(9, -3.5); ctx.quadraticCurveTo(13, -12, 17, -11 + Math.cos(ph) * 1.5); ctx.stroke();
+      // sombrero
+      ctx.fillStyle = '#f2c14e'; ctx.strokeStyle = '#1a0e06'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.ellipse(1, -6, 9, 2.2, 0, 0, 6.3); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-3, -6.5); ctx.quadraticCurveTo(1, -15, 5, -6.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#d0342c'; ctx.fillRect(-2.6, -8.4, 7.2, 1.6);
+      // fuse spark: it's live
+      if ((t / 90 | 0) % 2) { ctx.fillStyle = '#ffd23d'; ctx.beginPath(); ctx.arc(-9.5, -2, 1.8, 0, 6.3); ctx.fill(); }
       break;
     }
     case 'swarm': {

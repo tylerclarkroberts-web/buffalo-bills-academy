@@ -7,11 +7,12 @@ import { api } from '../api.js';
 import { build, W, H } from '../../../server/bichos/terrain.js';
 import { World, clone, digest, TURN_F, FPS } from '../../../server/bichos/sim.js';
 import { WEAPONS, WEAPON_BY_ID } from '../../../server/bichos/weapons.js';
-import { TerrainArt, THEMES, paintBackdrop, drawBug, drawObj, drawWater, roundRect } from './render.js';
+import { TerrainArt, paintBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect } from './render.js';
 import { LINES, WORDS, pick } from './lines.js';
 import * as sfx from './sfx.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const SPEED = { bugzooka: 11.5, granada: 10, pinata: 10, platano: 10, santa: 9 };
 const FX_WORD = { chancla: '¡LA CHANCLA!', cucaracha: '♪ La cucaracha ♪', santa: null, mosquitos: '¡Bzzzz!', agujero: '¡Puf!' };
 
 export default function Game({ view: view0, onExit, onRematch }) {
@@ -27,11 +28,28 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const [toast, setToast] = useState('');
   const [mute, setMuteS] = useState(sfx.muted());
   const [err, setErr] = useState('');
+  const [more, setMore] = useState(false);
+  const [coach, setCoach] = useState(false);
+  const fireRef = useRef(null);
+  // the first live go on this device opens a short how-to; the clock waits while it's up
+  const openCoach = () => { setCoach(true); if (G.current) G.current.paused = true; };
+  const closeCoach = () => { setCoach(false); try { localStorage.setItem('bichos.coach', '1'); } catch { /* private mode */ } if (G.current) G.current.paused = false; };
   const fuseRef = useRef(3); fuseRef.current = fuse;
   const weaponRef = useRef('bugzooka'); weaponRef.current = weapon;
 
   // ---------------------------------------------------------------- setup
-  const say = (g, id, list, chance = 1) => { if (Math.random() < chance) g.bubbles.set(id, { text: pick(list), until: performance.now() + 2200 }); };
+  // floating words and damage numbers: each new one climbs above any it would sit on, so none overlap
+  const placeText = (g, f) => {
+    const big = f.k === 'word' && !f.small, h = big ? (f.gold ? 32 : 26) : 16, wd = f.text.length * (big ? 12.5 : 8) + 8;
+    const yNow = (o) => o.y - Math.min(1, (f.t0 - o.t0) / o.life) * 26;
+    for (let guard = 0; guard < 8; guard++) {
+      const hit = g.fx.find((o) => (o.k === 'num' || o.k === 'word') && f.t0 - o.t0 < o.life && Math.abs(o.x - f.x) < (o.w + wd) / 2 && Math.abs(yNow(o) - f.y) < (o.h + h) / 2);
+      if (!hit) break;
+      f.y = yNow(hit) - (hit.h + h) / 2 - 2;
+    }
+    f.w = wd; f.h = h; g.fx.push(f);
+  };
+  const say = (g, id, list, chance = 1, delay = 0) => { if (Math.random() < chance) g.bubbles.set(id, { text: pick(list), from: performance.now() + delay, until: performance.now() + delay + 2200 }); };
   const onEvent = useCallback((e) => {
     const g = G.current; if (!g) return;
     const now = performance.now(), s = g.world?.s;
@@ -45,25 +63,30 @@ export default function Game({ view: view0, onExit, onRematch }) {
         for (let i = 0; i < 8; i++) g.parts.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + (Math.random() - 0.5) * e.r * 0.6, vx: (Math.random() - 0.5) * 0.6, vy: -0.4 - Math.random() * 0.6, life: 1400, t0: now, c: 'smoke', sz: 6 + Math.random() * e.r / 4, g: 0 });
         // cartoon fireball: puffs that bloom yellow, burn orange, cool to soot and drift up
         for (let i = 0; i < 6 + e.r / 6; i++) { const a = Math.random() * 6.28, d = Math.random() * e.r * 0.55; g.parts.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d * 0.8, vx: Math.cos(a) * 0.5, vy: -0.3 - Math.random() * 0.5, life: 450 + Math.random() * 450, t0: now, c: 'fire', sz: e.r * (0.22 + Math.random() * 0.22), g: -0.012 }); }
-        if (e.r >= 30 && Math.random() < 0.8) g.fx.push({ k: 'word', x: e.x, y: e.y - e.r - 6, text: pick(WORDS), t0: now, life: 900 });
+        if (e.r >= 30 && Math.random() < 0.8) placeText(g, { k: 'word', x: e.x, y: e.y, text: pick(WORDS), t0: now, life: 900 }); // dead centre, on top of the fire: clear of every tag
         g.shake = Math.min(14, e.r / 5); g.camHold = { x: e.x, y: e.y, until: now + 1100 }; sfx.boom(e.r); break;
       }
-      case 'dmg': { const b = bug(e.id); g.fx.push({ k: 'num', x: e.x, y: e.y - 20, text: `-${e.n}`, color: b ? s.teams[b.team].color : '#fff', t0: now, life: 1300 }); if (b) say(g, b.id, LINES.hurt, 0.45); break; }
+      case 'dmg': { // the hit rides beside the bug's own HP tag; more hits on the same bug add up
+        const b = bug(e.id), was = b && g.fx.find((f) => f.k === 'hit' && f.id === b.id && now - f.t0 < f.life);
+        if (was) { was.n += e.n; was.t0 = now; }
+        else if (b) g.fx.push({ k: 'hit', id: b.id, n: e.n, x: b.x, y: b.y, t0: now, life: 1500 });
+        else placeText(g, { k: 'num', x: e.x, y: e.y - 54, text: `-${e.n}`, t0: now, life: 1400 });
+        if (b) say(g, b.id, LINES.hurt, 0.45, 700); break; }
       case 'die': say(g, e.id, LINES.die); break;
       case 'drown': say(g, e.id, LINES.drown); for (let i = 0; i < 12; i++) g.parts.push({ x: e.x, y: s.water, vx: (Math.random() - 0.5) * 3, vy: -2 - Math.random() * 3, life: 700, t0: now, c: g.art.th.waveHi, sz: 2 + Math.random() * 2 }); sfx.splash(); break;
       case 'splash': for (let i = 0; i < 8; i++) g.parts.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 2.4, vy: -1.5 - Math.random() * 2.5, life: 600, t0: now, c: g.art.th.waveHi, sz: 2 }); sfx.splash(); break;
       case 'fire': {
         const b = bug(e.id); if (b) say(g, b.id, LINES.fire, 0.35);
-        if (FX_WORD[e.w]) g.fx.push({ k: 'word', x: e.x, y: e.y - 44, text: FX_WORD[e.w], t0: now, life: 1100 });
+        if (FX_WORD[e.w]) placeText(g, { k: 'word', x: e.x, y: e.y - 70, text: FX_WORD[e.w], t0: now, life: 1100 });
         sfx.whoosh(); break;
       }
-      case 'swat': sfx.blip(180, 0.12, 'sawtooth', 0.12); break;
-      case 'aleluya': g.fx.push({ k: 'word', x: e.x, y: e.y - 60, text: '¡ALELUYA!', t0: now, life: 1500, gold: true }); sfx.aleluya(); break;
-      case 'pick': { const b = bug(e.id); if (b) say(g, b.id, LINES.crate); g.fx.push({ k: 'word', x: e.x, y: e.y - 24, text: e.what === 'hp' ? '+25' : `${WEAPON_BY_ID[e.what]?.icon || ''} ${WEAPON_BY_ID[e.what]?.name || ''}`, t0: now, life: 1400, small: true }); sfx.blip(880, 0.15, 'triangle'); break; }
+      case 'swat': { const b = bug(e.id); if (b) g.fx.push({ k: 'swat', x: b.x, y: b.y, face: e.face || b.face, a: s.aimA || 0, t0: now, life: 320 }); sfx.blip(180, 0.12, 'sawtooth', 0.12); break; }
+      case 'aleluya': placeText(g, { k: 'word', x: e.x, y: e.y - 60, text: '¡ALELUYA!', t0: now, life: 1500, gold: true }); sfx.aleluya(); break;
+      case 'pick': { const b = bug(e.id); if (b) say(g, b.id, LINES.crate); placeText(g, { k: 'word', x: e.x, y: e.y - 30, text: e.what === 'hp' ? '+25' : `${WEAPON_BY_ID[e.what]?.icon || ''} ${WEAPON_BY_ID[e.what]?.name || ''}`, t0: now, life: 1400, small: true }); sfx.blip(880, 0.15, 'triangle'); break; }
       case 'turn': { const b = bug(e.bug), tm = s.teams[e.team]; g.banner = { text: `${tm.name}`, sub: b ? b.name : '', color: tm.color, until: now + 1800 }; if (b) say(g, b.id, LINES.turn, 0.7); g.cam.manualUntil = 0; break; }
       case 'sd': g.banner = { text: 'MUERTE SÚBITA', sub: 'El agua sube', color: '#ff4b4b', until: now + 2600 }; break;
       case 'jump': sfx.blip(660, 0.06); break;
-      case 'rope': sfx.blip(990, 0.05, 'triangle'); break;
+      case 'rope': for (let i = 0; i < 10; i++) g.parts.push({ x: e.ax, y: e.ay, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 380, t0: now, c: '#ffffff', sz: 1.6, g: 0 }); sfx.blip(990, 0.05, 'triangle'); break;
       case 'miss': { const b = bug(e.id); if (b) say(g, b.id, LINES.miss); break; }
       case 'tele': for (const [x, y] of [[e.x0, e.y0], [e.x, e.y]]) for (let i = 0; i < 14; i++) g.parts.push({ x, y, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, life: 600, t0: now, c: '#c86bff', sz: 2, g: 0 }); sfx.blip(300, 0.3, 'sine'); break;
       case 'shot': g.fx.push({ k: 'tracer', x0: e.x0, y0: e.y0, x: e.x, y: e.y, t0: now, life: 160 }); sfx.blip(120, 0.1, 'sawtooth', 0.15); break;
@@ -117,6 +140,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
         g.world.runTurn(v.pending, { until: last + 1 }); g.log = v.pending.slice(); g.sent = true;
       }
       setWeapon(g.world.s.w || 'bugzooka');
+      let seen = true; try { seen = !!localStorage.getItem('bichos.coach'); } catch { /* private mode */ }
+      if (!seen) { g.paused = true; setCoach(true); }
       if (me) g.cam.manualUntil = 0;
     } else g.mode = 'idle';
   }
@@ -172,11 +197,19 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const flash = (t) => { setToast(t); clearTimeout(flash.id); flash.id = setTimeout(() => setToast(''), 1800); };
   const pickWeapon = (id) => { setWeapon(id); setMenu(false); push({ k: 'w', w: id }); const g = G.current; if (g) g.target = null; if (WEAPON_BY_ID[id].target) flash('Tap the map to pick a spot.'); };
   const fireDown = () => {
-    const g = G.current; if (!g || g.mode !== 'live' || g.world.s.phase !== 'aim') return;
+    const g = G.current; if (!g || g.mode !== 'live') return;
+    const s0 = g.world.s;
+    g.armed = false;
+    if (g.world.active?.st === 'rope' || s0.objs.some((o) => o.t === 'roach' && o.team === s0.team)) { push({ k: 'act' }); return; } // SOLTAR / ¡YA!
+    if (s0.phase !== 'aim') return;
     const w = WEAPON_BY_ID[weaponRef.current];
+    g.armed = true; // only a press that began as a fire can fire on release (a SOLTAR tap must not re-shoot the silk)
     if (w.charge) { g.charging = true; push({ k: 'chg' }); }
   };
-  const fireUp = () => { const g = G.current; if (!g || g.mode !== 'live') return; const w = WEAPON_BY_ID[weaponRef.current]; if (w.charge && !g.charging) return; fireNow(); };
+  const fireUp = () => {
+    const g = G.current; if (!g || g.mode !== 'live' || !g.armed) return; g.armed = false;
+    const w = WEAPON_BY_ID[weaponRef.current]; if (w.charge && !g.charging) return; fireNow();
+  };
   const hold = useRef({});
   const holdAim = (d) => { hold.current.aim = d; };
 
@@ -187,7 +220,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       if (keys.has(e.code)) { if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); return; }
       keys.add(e.code);
       if (e.code === 'ArrowLeft') push({ k: 'mv', d: -1 }); else if (e.code === 'ArrowRight') push({ k: 'mv', d: 1 });
-      else if (e.code === 'ArrowUp') holdAim(1); else if (e.code === 'ArrowDown') holdAim(-1);
+      else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { const d = e.code === 'ArrowUp' ? 1 : -1; if (g.world.active?.st === 'rope') push({ k: 'rl', d: -d }); else holdAim(d); }
       else if (e.code === 'Enter') push({ k: 'jp' }); else if (e.code === 'Backspace') push({ k: 'bf' });
       else if (e.code === 'Space') fireDown();
       else if (e.code === 'KeyX') push({ k: 'act' });
@@ -199,7 +232,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const up = (e) => {
       keys.delete(e.code);
       if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') push({ k: 'mv', d: keys.has('ArrowLeft') ? -1 : keys.has('ArrowRight') ? 1 : 0 });
-      else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') holdAim(0);
+      else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { holdAim(0); push({ k: 'rl', d: 0 }); }
       else if (e.code === 'Space') fireUp();
     };
     window.addEventListener('keydown', down); window.addEventListener('keyup', up);
@@ -246,9 +279,11 @@ export default function Game({ view: view0, onExit, onRematch }) {
       const stepMs = 1000 / FPS;
       while (acc >= stepMs) { acc -= stepMs; for (let k = 0; k < (g.mode === 'replay' ? g.speed : 1); k++) simStep(g); }
       draw(g, cv, now);
+      if (fireRef.current) { const s = g.world.s; fireRef.current.style.setProperty('--p', g.mode === 'live' && s.chg >= 0 ? clamp((s.frame - s.chg) / FPS * 100, 0, 100).toFixed(1) : '0'); }
       if (now - hudAt > 90) { hudAt = now; setHud(hudOf(g)); }
     };
     const simStep = (g) => {
+      if (g.paused) return;
       const w = g.world, s = w.s;
       if (g.mode === 'replay') {
         if (g.pause > 0) { g.pause--; return; }
@@ -322,14 +357,43 @@ export default function Game({ view: view0, onExit, onRematch }) {
     for (const o of s.objs) drawObj(ctx, o, now, s.teams[o.team]);
     const active = me && (s.phase === 'aim' || s.phase === 'retreat') ? me.id : null;
     const w = WEAPON_BY_ID[s.w];
+    const aimA = g.mode === 'live' ? g.aim : s.aimA;
+    // who is walking right now (the sim moves a walker 1px every other frame)
+    if (!g.lastX) { g.lastX = new Map(); g.walkTil = new Map(); }
     for (const b of s.bugs) {
-      if (b.st === 'gone') continue;
-      const isMe = b.id === active;
-      const showAim = isMe && s.phase === 'aim' && w && (w.aim || w.charge);
-      const a = g.mode === 'live' ? g.aim : s.aimA;
-      const power = isMe && s.chg >= 0 ? clamp((s.frame - s.chg) / FPS * 100, 0, 100) : 0;
-      drawBug(ctx, { ...b, face: g.mode === 'live' && isMe && g.faceWant ? g.faceWant : b.face }, s.teams[b.team], { t: now, active: isMe && s.phase === 'aim' && s.frame < 150, aim: showAim ? { a, power } : null, weapon: isMe && s.phase === 'aim' ? w?.icon : null });
+      const lx = g.lastX.get(b.id);
+      if (lx !== undefined && b.st === 'ground' && Math.abs(lx - b.x) > 0.01) g.walkTil.set(b.id, now + 140);
+      g.lastX.set(b.id, b.x);
     }
+    const shown = s.bugs.filter((b) => b.st !== 'gone');
+    for (const b of shown) if (b.st === 'rope') drawSilk(ctx, b);
+    for (const b of shown) {
+      const isMe = b.id === active;
+      const face = g.mode === 'live' && isMe && g.faceWant ? g.faceWant : b.face;
+      drawBugBody(ctx, { ...b, face }, s.teams[b.team], { t: now, walk: (g.walkTil.get(b.id) || 0) > now, held: isMe && s.phase === 'aim' && w ? { icon: w.icon, a: aimA } : null });
+    }
+    // tags: the bug whose go it is drops its tag while aiming (the HUD carries its name and HP)
+    const aiming = active !== null && s.phase === 'aim';
+    const tagged = shown.filter((b) => b.alive && !(aiming && b.id === active));
+    const tops = layoutTags(ctx, tagged, { x: g.cam.x, y: g.cam.y + 70 / sc, w: viewW, h: viewH - 70 / sc });
+    g.tops = tops;
+    if (active !== null && me && g.mode !== 'idle') { // (while waiting on them, their stale aim means nothing)
+      const top = tops.get(me.id)?.y ?? me.y - 18;
+      if (s.phase === 'aim' && s.frame < 150) drawActiveArrow(ctx, me, s.teams[me.team].color, now, top);
+      if (s.phase === 'aim' && w && (w.aim || w.charge) && me.st !== 'rope') {
+        const face = g.mode === 'live' && g.faceWant ? g.faceWant : me.face;
+        const power = s.chg >= 0 ? clamp((s.frame - s.chg) / FPS * 100, 0, 100) : 0;
+        const kind = w.id === 'seda' ? 'rope' : w.id === 'chancla' ? 'swat' : 'shot';
+        let rope = null;
+        if (kind === 'rope') { // where the silk would catch
+          const rad = aimA * Math.PI / 180, dx = Math.cos(rad) * face, dy = -Math.sin(rad);
+          rope = { x: me.x + dx * 320, y: me.y + dy * 320, hit: false };
+          for (let t = 4; t < 320; t += 2) { const x = me.x + dx * t, y = me.y + dy * t; if (g.world.solid(x, y)) { rope = { x, y, hit: true }; break; } }
+        }
+        drawAim(ctx, { ...me, face }, { a: aimA, power, kind, speed: SPEED[w.id] || 0, rope }, s.teams[me.team].color);
+      }
+    }
+    for (const b of tagged) drawTags(ctx, b, s.teams[b.team].color, tops.get(b.id)); // over the aim guide, so names stay legible
     if (g.target && g.mode === 'live') { ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(g.target.x, g.target.y, 10 + Math.sin(now / 120) * 2, 0, 6.3); ctx.stroke(); ctx.beginPath(); ctx.moveTo(g.target.x - 16, g.target.y); ctx.lineTo(g.target.x + 16, g.target.y); ctx.moveTo(g.target.x, g.target.y - 16); ctx.lineTo(g.target.x, g.target.y + 16); ctx.stroke(); }
     // particles and effects
     g.parts = g.parts.filter((p) => now - p.t0 < p.life);
@@ -349,7 +413,26 @@ export default function Game({ view: view0, onExit, onRematch }) {
       const k = (now - f.t0) / f.life;
       if (f.k === 'flash') { const gr = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.3); gr.addColorStop(0, `rgba(255,255,230,${1 - k})`); gr.addColorStop(0.4, `rgba(255,190,60,${0.9 * (1 - k)})`); gr.addColorStop(1, 'rgba(255,90,20,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.3, 0, 6.3); ctx.fill(); }
       else if (f.k === 'ring') { ctx.strokeStyle = `rgba(255,240,200,${1 - k})`; ctx.lineWidth = 3 * (1 - k) + 1; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.6 + k * 0.9), 0, 6.3); ctx.stroke(); }
+      else if (f.k === 'swat') { // the flip-flop sweeps through its arc
+        const sweep = (-1.2 + k * 2.4), ang = -(f.a * Math.PI / 180) + sweep * 0.8;
+        ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.face, 1); ctx.rotate(ang);
+        ctx.globalAlpha = 1 - k * 0.5;
+        ctx.fillStyle = '#ff5a8a'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(18, 0, 10, 4.5, 0, 0, 6.3); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#ffd23d'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(14, -3); ctx.lineTo(18, 0); ctx.lineTo(14, 3); ctx.stroke();
+        ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - k)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 26, -0.9, 0.9); ctx.stroke();
+        ctx.restore();
+      }
       else if (f.k === 'tracer') { ctx.strokeStyle = `rgba(255,255,180,${1 - k})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(f.x0, f.y0); ctx.lineTo(f.x, f.y); ctx.stroke(); }
+      else if (f.k === 'hit') { // "-47" in a red pill just right of the HP tag (or above the bug if it has no tag)
+        const b = s.bugs.find((x) => x.id === f.id), tg = g.tops?.get(f.id);
+        if (b) { f.x = b.x; f.y = b.y; }
+        const txt = `-${f.n}`; ctx.font = '800 12px Inter, system-ui, sans-serif'; const tw = ctx.measureText(txt).width + 10;
+        const x = tg ? tg.x + tg.w / 2 + 3 : f.x - tw / 2, y = (tg ? tg.y + 14 : f.y - 40) - Math.min(1, k * 3) * 2;
+        ctx.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1;
+        ctx.fillStyle = '#c4161c'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.5; roundRect(ctx, x, y, tw, 15, 4); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + tw / 2, y + 8); ctx.globalAlpha = 1;
+      }
       else if (f.k === 'num' || f.k === 'word') {
         const y = f.y - k * 26, big = f.k === 'word' && !f.small;
         ctx.font = big ? `400 ${f.gold ? 30 : 22}px Anton, Impact, sans-serif` : '800 13px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -360,8 +443,9 @@ export default function Game({ view: view0, onExit, onRematch }) {
     // speech bubbles
     for (const [id, bub] of g.bubbles) {
       if (now > bub.until) { g.bubbles.delete(id); continue; }
+      if (bub.from && now < bub.from) continue;
       const b = s.bugs.find((x) => x.id === id); if (!b || b.st === 'gone') continue;
-      ctx.font = '700 11px Inter, system-ui, sans-serif'; const tw = ctx.measureText(bub.text).width + 14, bx = b.x - tw / 2, by = b.y - 82;
+      ctx.font = '700 11px Inter, system-ui, sans-serif'; const tw = ctx.measureText(bub.text).width + 14, bx = b.x - tw / 2, tg = g.tops?.get(b.id), by = (tg && tg.y < b.y ? tg.y : b.y - 20) - 32;
       ctx.fillStyle = '#fffdf6'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 2; roundRect(ctx, bx, by, tw, 20, 8); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(b.x - 4, by + 20); ctx.lineTo(b.x, by + 27); ctx.lineTo(b.x + 4, by + 20); ctx.fillStyle = '#fffdf6'; ctx.fill(); ctx.stroke(); ctx.fillRect(b.x - 4, by + 17, 8, 4);
       ctx.fillStyle = '#120c08'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(bub.text, b.x, by + 10);
@@ -377,14 +461,15 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const rep = g.mode === 'replay' ? g.reps[g.rep] : null;
     return {
       mode: g.mode, phase: s.phase, secs, retreat: s.phase === 'retreat', wind: s.wind, turn: s.turn, sd: s.sd,
-      team: team ? { name: team.name, color: team.color } : null, bug: me?.name,
-      teams: s.teams.map((t, i) => ({ name: t.name, color: t.color, hp: s.bugs.filter((b) => b.team === i && b.alive).reduce((a, b) => a + Math.max(0, b.hp), 0), alive: s.bugs.filter((b) => b.team === i && b.alive).length })),
+      team: team ? { name: team.name, color: team.color } : null, bug: me?.name, bugHp: me ? Math.max(0, Math.round(me.hp)) : null,
+      mineGo: s.team === v.me,
+      teams: s.teams.map((t, i) => ({ name: t.name, color: t.color, hp: s.bugs.filter((b) => b.team === i && b.alive).reduce((a, b) => a + Math.max(0, b.hp), 0), alive: s.bugs.filter((b) => b.team === i && b.alive).length, max: s.bugs.filter((b) => b.team === i).length * 100 })),
       ammo: team?.ammo || {}, w: s.w, mine: v.me, myTeam: v.me >= 0 ? s.teams[v.me] : null,
       roped: me?.st === 'rope', roach: s.objs.some((o) => o.t === 'roach' && o.team === s.team), shotsLeft: s.shotsLeft,
       charging: s.chg >= 0, banner: g.banner && now < g.banner.until ? g.banner : null,
       rep: rep ? { n: g.rep + 1, of: g.reps.length, timeout: rep.timeout } : null, speed: g.speed,
-      deadline: v.deadline, waitingOn: v.seats?.[s.team]?.name, result: v.result || (s.over ? { winner: s.over.winner } : null), target: !!g.target,
-      live, hasTarget: !!g.target,
+      deadline: v.deadline, waitingOn: v.seats?.[s.team]?.name, result: v.result || (s.over ? { winner: s.over.winner } : null),
+      live, hasTarget: !!g.target, paused: !!g.paused,
     };
   }
 
@@ -393,58 +478,116 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const w = WEAPON_BY_ID[weapon];
   const ammoOf = (id) => { const n = H2.ammo?.[id]; return n === undefined || n < 0 ? '∞' : n; };
   const canAct = H2.mode === 'live' && H2.phase === 'aim';
+  const ctlNow = H2.mode === 'live' && (H2.phase === 'aim' || H2.phase === 'retreat');
   const winner = H2.result ? H2.teams?.[H2.result.winner] : null;
   const iWon = H2.result && H2.result.winner === H2.mine;
   const left = H2.deadline ? Math.max(0, H2.deadline - Date.now()) : 0;
-  const hrs = left > 3600e3 ? `${Math.floor(left / 3600e3)}h left` : left > 60e3 ? `${Math.floor(left / 60e3)}m left` : '';
+  const leftTxt = left >= 3600e3 ? `${Math.floor(left / 3600e3)}h ${Math.floor((left % 3600e3) / 60e3)}m left` : left > 60e3 ? `${Math.floor(left / 60e3)}m left` : left > 0 ? 'under a minute left' : '';
+  const special = H2.mode === 'live' && H2.roped ? 'rope' : H2.mode === 'live' && H2.roach && H2.phase !== 'over' ? 'roach' : null;
+  // what to do right now, in one line
+  const next = H2.mode !== 'live' ? '' : special === 'rope' ? 'Swing ◀ ▶ · climb ▲ ▼ · SOLTAR to let go'
+    : special === 'roach' ? 'La Cucaracha is loose. Tap ¡YA! to pop it'
+      : H2.phase === 'retreat' ? '¡Corre! Get to cover before the clock runs out'
+        : H2.phase !== 'aim' ? 'Watching it land…'
+          : w?.target ? (H2.hasTarget ? 'Target set. Tap FUEGO' : 'Tap the map to pick a spot')
+            : NEXT[w?.id] ? (H2.shotsLeft ? 'One more shot: aim and tap FUEGO' : NEXT[w.id]) : 'Drag to aim · hold FUEGO, let go to fire';
+  const fireLabel = special === 'rope' ? 'SOLTAR' : special === 'roach' ? '¡YA!' : !canAct && H2.phase === 'retreat' ? '¡CORRE!' : 'FUEGO';
+  const fireSub = special ? 'tap' : canAct ? (w?.charge ? 'hold' : 'tap') : '';
+  const fireOn = special ? true : canAct;
+  const aimBtn = (d) => ({
+    onPointerDown: () => { if (G.current?.world?.active?.st === 'rope') push({ k: 'rl', d: -d }); else holdAim(d); },
+    onPointerUp: () => { push({ k: 'rl', d: 0 }); holdAim(0); },
+    onPointerLeave: () => { if (hold.current.aim) holdAim(0); },
+    onPointerCancel: () => { push({ k: 'rl', d: 0 }); holdAim(0); },
+  });
+  const mv = (d) => ({ onPointerDown: () => push({ k: 'mv', d }), onPointerUp: () => push({ k: 'mv', d: 0 }), onPointerLeave: () => push({ k: 'mv', d: 0 }), onPointerCancel: () => push({ k: 'mv', d: 0 }) });
+  const chipTop = H2.mode === 'live' && H2.mineGo ? 'Your go' : H2.team?.name;
 
   return (
     <div className="bx-game" data-mode={H2.mode} data-test="bichos-game">
       <div className="bx-stage" ref={stageRef}>
         <canvas ref={canvasRef} className="bx-canvas" data-test="bichos-canvas" />
         <div className="bx-top">
-          <div className={`bx-timer ${H2.retreat ? 'retreat' : ''} ${H2.secs !== null && H2.secs <= 5 && !H2.retreat ? 'low' : ''}`} style={{ '--tc': H2.team?.color || '#fff', visibility: H2.phase === 'over' ? 'hidden' : undefined }}>
-            {H2.secs !== null ? H2.secs : '··'}
-          </div>
-          <div className="bx-wind" title={`Wind ${H2.wind}`} aria-label={`Wind ${H2.wind > 0 ? 'right' : H2.wind < 0 ? 'left' : 'calm'}`}>
-            <div className="bx-wind-bar">
-              <i className="l" style={{ width: `${H2.wind < 0 ? -H2.wind * 10 : 0}%` }} />
-              <i className="r" style={{ width: `${H2.wind > 0 ? H2.wind * 10 : 0}%` }} />
+          <div className="bx-turn" style={{ '--tc': H2.team?.color || '#fff' }}>
+            <div className={`bx-timer ${H2.retreat ? 'retreat' : ''} ${H2.secs !== null && H2.secs <= 5 && !H2.retreat ? 'low' : ''}`} style={{ visibility: H2.phase === 'over' ? 'hidden' : undefined }} aria-label="Turn timer">
+              {H2.secs !== null ? H2.secs : '…'}
             </div>
-            <span>VIENTO</span>
+            {H2.phase !== 'over' && H2.team && (
+              <div className="bx-chip" data-test="bichos-chip">
+                <b>{H2.mode === 'replay' && <em>Replay</em>}<i className="bx-ct">{chipTop}</i></b>
+                <span>{H2.bug}{H2.bugHp !== null ? ` · ${H2.bugHp} HP` : ''}</span>
+              </div>
+            )}
           </div>
-          <div className="bx-tools">
-            <button type="button" className="bx-ico" onClick={() => { sfx.setMuted(!mute); setMuteS(!mute); }} aria-label={mute ? 'Sound on' : 'Sound off'}>{mute ? '🔇' : '🔊'}</button>
-            <button type="button" className="bx-ico" onClick={onExit} aria-label="Leave the match" data-test="bichos-exit">✕</button>
+          <div className="bx-tr">
+            <div className="bx-wind" aria-label={`Wind ${H2.wind > 0 ? 'right' : H2.wind < 0 ? 'left' : 'calm'} ${Math.abs(H2.wind || 0)}`}>
+              <span>Wind</span>
+              <div className="bx-wind-bar">
+                <i className="l" style={{ width: `${H2.wind < 0 ? -H2.wind * 5 : 0}%` }} />
+                <i className="r" style={{ width: `${H2.wind > 0 ? H2.wind * 5 : 0}%` }} />
+              </div>
+              <b>{H2.wind ? `${H2.wind < 0 ? '◀' : ''}${Math.abs(H2.wind)}${H2.wind > 0 ? '▶' : ''}` : 'calm'}</b>
+            </div>
+            <button type="button" className="bx-ico" onClick={() => setMore((x) => !x)} aria-label="Menu" aria-expanded={more} data-test="bichos-more">⋯</button>
           </div>
         </div>
-        {H2.banner && <div className="bx-banner" style={{ '--tc': H2.banner.color }}><b>{H2.banner.text}</b>{H2.banner.sub && <span>{H2.banner.sub}</span>}</div>}
-        {H2.sd && <div className="bx-sd">MUERTE SÚBITA</div>}
-        {toast && <div className="bx-toast">{toast}</div>}
-        {err && <button type="button" className="bx-toast err" onClick={() => setErr('')}>{err}</button>}
+        {more && (
+          <div className="bx-more" role="menu">
+            <button type="button" role="menuitem" onClick={() => { sfx.setMuted(!mute); setMuteS(!mute); setMore(false); }}>{mute ? '🔇  Sound off' : '🔊  Sound on'}</button>
+            <button type="button" role="menuitem" onClick={() => { setMore(false); openCoach(); }}>❔  How to play</button>
+            <button type="button" role="menuitem" onClick={onExit} data-test="bichos-exit">←  Leave match</button>
+          </div>
+        )}
+        {H2.banner && !coach && <div className="bx-banner" style={{ '--tc': H2.banner.color }}><b>{H2.banner.text}</b>{H2.banner.sub && <span>{H2.banner.sub}</span>}</div>}
+        {H2.sd && <div className="bx-sd">Muerte súbita · el agua sube</div>}
+        <div className="bx-foot">
+          {toast && <div className="bx-toast">{toast}</div>}
+          {err && <button type="button" className="bx-toast err" onClick={() => setErr('')}>{err}</button>}
+          {H2.mode === 'live' && w?.fuse && canAct && !menu && !coach && (
+            <div className="bx-fuse" role="group" aria-label="Fuse seconds" data-test="bichos-fuse"><span>Fuse</span>
+              {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={fuse === n ? 'on' : ''} onClick={() => setFuse(n)} aria-pressed={fuse === n}>{n}s</button>)}</div>)}
+          {next && !menu && !coach && <div className="bx-next" data-test="bichos-next">{next}</div>}
+        </div>
         {menu && canAct && (
           <div className="bx-menu" role="dialog" aria-label="Weapons" data-test="bichos-menu">
-            <div className="bx-menu-head"><b>Armas</b><button type="button" className="bx-ico" onClick={() => setMenu(false)} aria-label="Close">✕</button></div>
+            <div className="bx-menu-head"><b>Armas</b><span>Pick one. Your go keeps ticking.</span><button type="button" className="bx-ico" onClick={() => setMenu(false)} aria-label="Close">✕</button></div>
             <div className="bx-grid">
               {WEAPONS.map((x) => {
                 const n = ammoOf(x.id), off = n === 0 || (H2.shotsLeft && x.id !== 'escopeta');
                 return (
                   <button key={x.id} type="button" className={`bx-wpn ${weapon === x.id ? 'on' : ''}`} disabled={off} onClick={() => pickWeapon(x.id)} data-test={`wpn-${x.id}`}>
-                    <span className="bx-wi">{x.icon}</span><span className="bx-wn">{x.name}</span><small>{n}</small>
+                    <span className="bx-wi">{x.icon}</span>
+                    <span className="bx-wt"><b>{x.name}</b><small>{x.line}</small></span>
+                    <em>{n === '∞' ? '∞' : `×${n}`}</em>
                   </button>
                 );
               })}
             </div>
-            <p className="bx-menu-line">{w?.line}</p>
+          </div>
+        )}
+        {coach && (
+          <div className="bx-coach" role="dialog" aria-label="How to play" data-test="bichos-coach">
+            <div className="bx-coach-card">
+              <small>How to play</small>
+              <h3>One bug, one go, one big boom.</h3>
+              <ol>
+                <li><i>◀ ▶</i><span><b>Walk</b> with the arrows. <b>Salto</b> hops forward, <b>Mortal</b> flips back.</span></li>
+                <li><i>☝</i><span><b>Aim:</b> drag anywhere on the map, or nudge with ▲ ▼.</span></li>
+                <li><i>⏺</i><span><b>Power:</b> hold <b>FUEGO</b>. Longer is harder. Let go to fire.</span></li>
+                <li><i>🎯</i><span><b>Weapons:</b> tap the weapon button. Mind the wind.</span></li>
+              </ol>
+              <p>45 seconds a go, then 5 to run for cover.</p>
+              <button type="button" className="bx-btn primary" onClick={closeCoach} data-test="bichos-coach-ok">¡Vamos!</button>
+            </div>
           </div>
         )}
         {H2.mode === 'over' && (
           <div className="bx-over" data-test="bichos-over">
             <div className="bx-over-card" style={{ '--tc': winner?.color || '#fff' }}>
-              <small>{iWon ? 'VICTORIA' : 'SE ACABÓ'}</small>
+              <small>{iWon ? 'Victoria' : 'Se acabó'}</small>
               <h2>{winner ? `¡${winner.name} gana!` : 'Nadie gana.'}</h2>
               <p>{iWon ? 'Your bugs are the last ones standing. ¡Campeones!' : winner ? 'Your bichos rest in peace. Mostly in pieces.' : 'Everybody drowned. Classic.'}</p>
-              <div className="bx-over-teams">{H2.teams?.map((t, i) => <span key={i} style={{ color: t.color }} className={i === H2.result?.winner ? 'win' : ''}>{t.name} · {t.alive ? `${t.alive} left` : 'out'}</span>)}</div>
+              <div className="bx-over-teams">{H2.teams?.map((t, i) => <span key={i} style={{ '--c': t.color }} className={i === H2.result?.winner ? 'win' : ''}>{t.name} · {t.alive ? `${t.alive} left` : 'out'}</span>)}</div>
               <div className="bx-over-go">
                 {onRematch && <button type="button" className="bx-btn primary" onClick={onRematch} data-test="bichos-rematch">Revancha</button>}
                 <button type="button" className="bx-btn" onClick={onExit}>Salir</button>
@@ -453,46 +596,77 @@ export default function Game({ view: view0, onExit, onRematch }) {
           </div>
         )}
       </div>
-      <div className="bx-teams">{H2.teams?.map((t, i) => <div key={i} className="bx-tb" title={t.name}><span style={{ color: t.color }}>{t.name}</span><i style={{ width: `${Math.min(100, t.hp / 4)}%`, background: t.color }} /></div>)}</div>
+      <div className="bx-teams">{H2.teams?.map((t, i) => (
+        <div key={i} className={`bx-tb ${H2.team?.name === t.name && H2.phase !== 'over' ? 'now' : ''}`} title={t.name} style={{ '--c': t.color }}>
+          <span><b>{t.name}</b><em>{t.hp}</em></span>
+          <i><i style={{ width: `${Math.min(100, t.max ? t.hp / t.max * 100 : 0)}%` }} /></i>
+        </div>
+      ))}</div>
       {H2.mode === 'live' ? (
         <div className="bx-pad" data-test="bichos-pad">
           <div className="bx-move">
-            <button type="button" className="bx-k" onPointerDown={() => push({ k: 'jp' })} aria-label="Jump">⤴<small>Salto</small></button>
-            <button type="button" className="bx-k" onPointerDown={() => push({ k: 'bf' })} aria-label="Backflip">↺<small>Mortal</small></button>
-            <button type="button" className="bx-k big" onPointerDown={() => push({ k: 'mv', d: -1 })} onPointerUp={() => push({ k: 'mv', d: 0 })} onPointerLeave={() => push({ k: 'mv', d: 0 })} onPointerCancel={() => push({ k: 'mv', d: 0 })} aria-label="Walk left">◀</button>
-            <button type="button" className="bx-k big" onPointerDown={() => push({ k: 'mv', d: 1 })} onPointerUp={() => push({ k: 'mv', d: 0 })} onPointerLeave={() => push({ k: 'mv', d: 0 })} onPointerCancel={() => push({ k: 'mv', d: 0 })} aria-label="Walk right">▶</button>
+            <button type="button" className="bx-k sm" disabled={!ctlNow || H2.roped} onPointerDown={() => push({ k: 'jp' })} aria-label="Jump"><span>⤴</span><small>Salto</small></button>
+            <button type="button" className="bx-k sm" disabled={!ctlNow || H2.roped} onPointerDown={() => push({ k: 'bf' })} aria-label="Backflip"><span>↺</span><small>Mortal</small></button>
+            <button type="button" className="bx-k" disabled={!ctlNow} {...mv(-1)} aria-label={H2.roped ? 'Swing left' : 'Walk left'} data-test="bichos-left">◀</button>
+            <button type="button" className="bx-k" disabled={!ctlNow} {...mv(1)} aria-label={H2.roped ? 'Swing right' : 'Walk right'} data-test="bichos-right">▶</button>
           </div>
-          <div className="bx-mid">
-            <button type="button" className="bx-weapon" onClick={() => setMenu((x) => !x)} disabled={!canAct} data-test="bichos-weapon"><span>{w?.icon}</span><b>{w?.name}</b><small>{ammoOf(weapon)}</small></button>
-            {w?.fuse ? <div className="bx-fuse" role="group" aria-label="Fuse">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={fuse === n ? 'on' : ''} onClick={() => setFuse(n)}>{n}s</button>)}</div>
-              : (H2.roped || H2.roach) ? <button type="button" className="bx-ya" onPointerDown={() => push({ k: 'act' })}>¡YA!</button>
-              : <p className="bx-hint">{H2.retreat ? '¡Corre! Run for it.' : w?.target ? (H2.hasTarget ? 'Target set. Fire!' : 'Tap the map') : w?.aim ? 'Drag to aim' : w?.line}</p>}
-          </div>
+          <button type="button" className="bx-weapon" onClick={() => setMenu((x) => !x)} disabled={!canAct || H2.roped} data-test="bichos-weapon" aria-label={`Weapon: ${w?.name}. Tap to change`}>
+            <span className="bx-wi">{w?.icon}</span>
+            <b>{w?.name}</b>
+            <small>{H2.roped ? 'On the silk' : special === 'roach' ? 'On the loose' : ammoOf(weapon) === '∞' ? 'Tap to change' : `×${ammoOf(weapon)} left · change`}</small>
+          </button>
           <div className="bx-shoot">
             <div className="bx-aimk">
-              <button type="button" className="bx-k" onPointerDown={() => holdAim(1)} onPointerUp={() => holdAim(0)} onPointerLeave={() => holdAim(0)} aria-label="Aim up">▲</button>
-              <button type="button" className="bx-k" onPointerDown={() => holdAim(-1)} onPointerUp={() => holdAim(0)} onPointerLeave={() => holdAim(0)} aria-label="Aim down">▼</button>
+              <button type="button" className="bx-k" disabled={!ctlNow} {...aimBtn(1)} aria-label={H2.roped ? 'Climb' : 'Aim up'}>▲</button>
+              <button type="button" className="bx-k" disabled={!ctlNow} {...aimBtn(-1)} aria-label={H2.roped ? 'Let out silk' : 'Aim down'}>▼</button>
             </div>
-            <button type="button" className={`bx-fire ${H2.charging ? 'charging' : ''}`} disabled={!canAct} onPointerDown={fireDown} onPointerUp={fireUp} onPointerLeave={() => { if (G.current?.charging) fireUp(); }} data-test="bichos-fire">
-              {(H2.roped || H2.roach) && !canAct ? '¡YA!' : 'FUEGO'}
+            <button type="button" ref={fireRef} className={`bx-fire ${H2.charging ? 'charging' : ''} ${special ? 'special' : ''}`} disabled={!fireOn}
+              onPointerDown={fireDown} onPointerUp={fireUp} onPointerLeave={() => { if (G.current?.charging) fireUp(); }} data-test="bichos-fire">
+              <b>{fireLabel}</b>{fireSub && <small>{fireSub}</small>}
             </button>
           </div>
         </div>
-      ) : (
-        <div className="bx-watch" data-test="bichos-watch">
+      ) : H2.mode === 'over' ? null : (
+        <div className={`bx-watch bx-w-${H2.mode}`} data-test="bichos-watch">
           {H2.mode === 'replay' && H2.rep ? <>
-            <span className="bx-dot" style={{ background: H2.team?.color }} />
-            <span className="bx-w-txt"><b>Replay {H2.rep.n}/{H2.rep.of}</b> · {H2.team?.name}{H2.rep.timeout ? ' (ran out of time)' : ''}</span>
-            <button type="button" className="bx-btn small" onClick={() => { const g = G.current; g.speed = g.speed === 1 ? 4 : 1; }}>{H2.speed === 1 ? '⏩ ×4' : '▶ ×1'}</button>
-            <button type="button" className="bx-btn small" onClick={() => { const g = G.current; hardReset(g); finishReplays(); }} data-test="bichos-skip">Skip ⏭</button>
-          </> : H2.mode === 'sending' ? <span className="bx-w-txt">Sending your go…</span>
+            <div className="bx-w-main">
+              <span className="bx-w-tag">▶ Replay {H2.rep.n} of {H2.rep.of}</span>
+              <b style={{ color: H2.team?.color }}>{H2.team?.name}'s go{H2.rep.timeout ? ' (ran out of time)' : ''}</b>
+            </div>
+            <button type="button" className="bx-btn small" onClick={() => { const g = G.current; g.speed = g.speed === 1 ? 4 : 1; }} aria-label="Replay speed">{H2.speed === 1 ? '×4' : '×1'}</button>
+            <button type="button" className="bx-btn small primary" onClick={() => { const g = G.current; hardReset(g); finishReplays(); }} data-test="bichos-skip">Skip{H2.rep.of > 1 ? ' all' : ''} ⏭</button>
+          </> : H2.mode === 'sending' ? <div className="bx-w-main"><span className="bx-w-tag">Sending</span><b>Sending your go…</b></div>
             : H2.mode === 'idle' ? <>
-              <span className="bx-dot" style={{ background: H2.team?.color }} />
-              <span className="bx-w-txt"><b>{H2.waitingOn}'s go</b>{hrs ? ` · ${hrs}` : ''}</span>
-              <span className="bx-w-sub">You'll get a replay when it's done.</span>
-            </> : H2.mode === 'over' ? <span className="bx-w-txt">Match over.</span> : <span className="bx-w-txt">Loading the islands…</span>}
+              <div className="bx-w-main" data-test="bichos-waiting">
+                <span className="bx-w-tag">Waiting on</span>
+                <b style={{ color: H2.team?.color }}>{H2.waitingOn || H2.team?.name}</b>
+                <small>{H2.deadline ? `Their go ends ${deadlineMST(H2.deadline)}${leftTxt ? ` · ${leftTxt}` : ''}.` : ''} You'll get a replay when they're done.</small>
+              </div>
+              <button type="button" className="bx-btn small" onClick={onExit}>Back</button>
+            </> : <div className="bx-w-main"><b>Loading the islands…</b></div>}
         </div>
       )}
     </div>
   );
+}
+
+const NEXT = {
+  bugzooka: 'Drag to aim · hold FUEGO, let go to fire',
+  granada: 'Pick a fuse · aim · hold FUEGO to throw',
+  pinata: 'Pick a fuse · aim · hold FUEGO to throw',
+  platano: 'Pick a fuse · aim · hold FUEGO to throw',
+  santa: 'Aim · hold FUEGO to throw. Then run, far',
+  cucaracha: 'Face the enemy · tap FUEGO to let it loose',
+  escopeta: 'Aim · tap FUEGO. You get two shots',
+  chancla: 'Walk up close · aim · tap FUEGO to swat',
+  dinamita: 'Tap FUEGO to drop it, then run',
+  mina: 'Tap FUEGO to drop it, then run',
+  seda: 'Aim at rock above · tap FUEGO to shoot silk',
+  pasar: 'Tap FUEGO to skip your go',
+};
+/** "Wed 6:50 AM MST": the 24-hour deadline in Mountain time, where Tyler lives. */
+function deadlineMST(ms) {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(ms)).replace(',', '');
+  } catch { return new Date(ms).toLocaleString(); }
 }
