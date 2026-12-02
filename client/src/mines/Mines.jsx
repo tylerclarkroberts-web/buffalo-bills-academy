@@ -1597,9 +1597,10 @@ function MovePad({ apply }) {
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     stick.current = { x, y }; setKnob({ x, y }); push();
   };
-  const end = () => { active.current = false; stick.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); push(); };
+  // A pointer that only passes over the pad (a mouse, beside a keyboard) has nothing to let go of: it must not stop a walk held on the keys.
+  const end = () => { if (!active.current) return; active.current = false; stick.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); push(); };
   const hold = (dir) => (e) => { e.preventDefault(); turn.current = dir; e.currentTarget.setPointerCapture?.(e.pointerId); push(); };
-  const release = () => { turn.current = 0; push(); };
+  const release = () => { if (!turn.current) return; turn.current = 0; push(); };
   return (
     <div className="m-pad" data-test="mine-pad">
       <button type="button" className="m-turn" aria-label="Turn left" data-test="mine-turn-l"
