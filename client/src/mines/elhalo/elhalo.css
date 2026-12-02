@@ -130,8 +130,10 @@
 .elh-pad .nade span { color: var(--rosa); text-shadow: 0 0 2px #000, 0 1px 0 #000; pointer-events: none; }
 .elh-pad .nade b { font-weight: 400; pointer-events: none; }
 .elh-pad .nade.empty { opacity: .45; }
-.elh-pad .ads, .elh-pad .sticky { display: none; }
-.elh-pad .ads.show, .elh-pad .sticky.show { display: flex; }
+.elh-pad .ads { display: none; }
+.elh-pad .ads.show { display: flex; }
+.elh-pad .nade .stk, .elh-pad .nade.sticky .frag { display: none; } /* one grenade button: it shows what it will throw */
+.elh-pad .nade.sticky .stk { display: inline; }
 .elh-pad .act { border-radius: 999px; font-size: 22px; letter-spacing: .1em; background: rgba(31,199,192,.6); border-color: #9ffff4; opacity: 0; pointer-events: none; }
 .elh-pad .act.ready { opacity: 1; pointer-events: auto; }
 /* the controls card: by itself the first time (it never takes a touch), from CONTROLES in the menu after that */

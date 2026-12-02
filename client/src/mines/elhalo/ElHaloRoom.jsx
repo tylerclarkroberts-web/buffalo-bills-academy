@@ -29,11 +29,11 @@ const PadIcon = ({ name }) => (
   <svg className="elh-ico" viewBox={`0 0 ${ICON_SIZE} ${ICON_SIZE}`} shapeRendering="crispEdges" aria-hidden="true"><path d={ICON_D[name]} fill="currentColor" /></svg>
 );
 const HELP_SEEN = 'bba.elhalo.padhelp';
-const PAD_WORDS = [['jump', 'JUMP'], ['crouch', 'CROUCH'], ['reload', 'RELOAD'], ['swap', 'SWAP'], ['melee', 'SMACK'], ['nade', 'GRENADE'], ['ads', 'SCOPE']];
+const PAD_WORDS = [['jump', 'JUMP'], ['swap', 'SWAP'], ['nade', 'GRENADE'], ['ads', 'SCOPE']];
 function PadHelp({ onClose }) {
   return (
     <div className={`elh-help${onClose ? ' open' : ''}`} data-test="elhalo-help" role={onClose ? 'dialog' : 'status'} aria-label="Touch controls">
-      <p>Left thumb moves. Right thumb looks. Hold FIRE and drag to aim.</p>
+      <p>Left thumb moves. Right thumb looks. Hold FIRE and drag to aim. The gun reloads itself.</p>
       <ul>
         {PAD_WORDS.map(([id, word]) => <li key={id}>{id === 'nade' ? <i aria-hidden="true">✶</i> : <PadIcon name={id} />}{word}</li>)}
       </ul>
@@ -313,12 +313,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <button type="button" data-pad-btn="act" className="act" data-h="actbtn" data-test="pad-act">ACCIÓN</button>
             <button type="button" data-pad-btn="fire" className="fire" data-test="pad-fire">FIRE</button>
             <button type="button" data-pad-btn="jump" data-test="pad-jump" aria-label="Jump"><PadIcon name="jump" /></button>
-            <button type="button" data-pad-btn="melee" data-test="pad-melee" aria-label="Smack"><PadIcon name="melee" /></button>
-            <button type="button" data-pad-btn="reload" data-test="pad-reload" aria-label="Reload"><PadIcon name="reload" /></button>
-            <button type="button" data-pad-btn="crouch" data-test="pad-crouch" aria-label="Crouch"><PadIcon name="crouch" /></button>
             <button type="button" data-pad-btn="swap" data-test="pad-swap" aria-label="Swap guns"><PadIcon name="swap" /></button>
-            <button type="button" data-pad-btn="grenade" className="nade" data-test="pad-grenade" aria-label="Throw a piñata"><span>✶</span><b /></button>
-            <button type="button" data-pad-btn="sticky" className="nade sticky" data-test="pad-sticky" aria-label="Throw a sticky"><span>◆</span><b /></button>
+            <button type="button" data-pad-btn="grenade" className="nade" data-test="pad-grenade" aria-label="Throw a grenade"><span className="frag">✶</span><span className="stk">◆</span><b /></button>
             <button type="button" data-pad-btn="ads" className="ads" data-h="zoombtn" data-test="pad-ads" aria-label="Scope"><PadIcon name="ads" /></button>
           </div>
         )}

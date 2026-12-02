@@ -1,0 +1,9 @@
+Seven of the El Halo guns (client/src/mines/elhalo/gunMeshes.js) take their shape from the Ultimate Gun Pack
+(July 2019) by Quaternius: https://opengameart.org/content/low-poly-guns-pack and https://quaternius.com
+
+Models used: Bullpup_1, Bullpup_2, Bullpup_3, Pistol_6, Shotgun_1, Shotgun_SawedOff, SniperRifle_5 and the Scope_1
+accessory. They have been recoloured, widened and baked into one data
+file by scripts/el-halo-guns.mjs.
+
+License: Creative Commons Zero (CC0 1.0), http://creativecommons.org/publicdomain/zero/1.0/
+The pack is dedicated to the public domain. Credit is not required; it is given gladly.

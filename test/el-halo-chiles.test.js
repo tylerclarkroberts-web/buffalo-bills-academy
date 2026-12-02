@@ -318,7 +318,7 @@ test('the client, HUD, audio and models ship original chili art — no borrowed 
   assert.match(css, /elhalo-chile|elh-chile/);
   // no shimmer regression and walls stay solid
   assert.match(game, /const CAM_NEAR = 0\.15/);
-  assert.match(world, /faceDepth - 0\.04/);
+  assert.match(world, /single surface, so nothing overlaps to shimmer/);
   // parody mallet is an original carnival shape, not a licensed mascot hammer
   assert.match(models, /round candy-striped head|festive carnival mallet/i);
   assert.doesNotMatch(models, /super smash|smash bros|home.?run bat/i);

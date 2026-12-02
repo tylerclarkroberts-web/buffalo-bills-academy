@@ -79,14 +79,15 @@ export function isLargeScreen(w, h) {
   return Math.min(w, h) >= 700 || w * h >= 700 * 800;
 }
 
-// The right thumb's buttons sit on arcs around FIRE (degrees: 180 is left of it, 90 above),
-// so every one is a single sweep away and nothing hides in a pop-up. The first arc is the
-// stuff you want in a hurry; the outer ones can wait half a beat. ADS and the sticky only
-// show when you have a scope or a sticky.
+// The right thumb's buttons sit on an arc around FIRE (degrees: 180 is left of it, 90 above),
+// so each is a single sweep away. Three, and no more: jump, swap, grenade. The rest looks after
+// itself on a phone (game.js): the gun reloads once you stop shooting, FIRE smacks when the gun
+// is dry and something is in your face, and the grenade button throws a sticky once the piñatas
+// are gone. Crouching is a keyboard nicety (the server never hears of it), so a phone goes
+// without. The scope shows only on a gun that has one.
 const ARCS = [
-  [['jump', 180], ['melee', 135], ['reload', 90]],
-  [['crouch', 180], ['swap', 150], ['grenade', 120], ['ads', 90]],
-  [['sticky', 135]],
+  [['jump', 180], ['swap', 135], ['grenade', 90]],
+  [['ads', 135]],
 ];
 export const PAD_BUTTONS = ['fire', ...ARCS.flat().map(([id]) => id), 'act'];
 export const HUD_BAND = 56; // the top strip belongs to the score, bars and ammo
