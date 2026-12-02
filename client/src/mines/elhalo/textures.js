@@ -118,9 +118,9 @@ export function buildTextures(size = 512) {
   }, pebbles(Math.round(S * S / 2600), [150, 70, 0.86, 0.72]));
   // sandstone, light and almost colourless: the cliff's own colours tint it. Bedding runs across, cracks wander.
   const rock = make(S, 51, (R) => {
-    const big = tiling(R, 3, 4), fine = tiling(R, 16, 4);
+    const big = tiling(R, 3, 4), fine = tiling(R, 16, 4), wide = tiling(R, 4, 4), mid = tiling(R, 8, 4); // stretched noise gets its own grid: a fraction of `fine` would not repeat at the edge
     return (u, v, g) => {
-      const beds = fine(u * 0.25, v * 3), thin = fine(u * 0.5 + 0.3, v * 9), m = big(u, v);
+      const beds = wide(u, v * 12), thin = mid(u + 0.3, v * 18), m = big(u, v);
       let k = 0.7 + m * 0.26 + beds * 0.2 + (g - 0.5) * 0.08;
       k -= sstep(0.6, 0.72, thin) * 0.16; // dark bedding lines
       k -= sstep(0.68, 0.9, fine(u + 0.4, v + 0.1)) * 0.2; // pits and hollows
@@ -129,8 +129,8 @@ export function buildTextures(size = 512) {
   }, (ctx, Sz, R) => { cracks(Math.round(Sz / 26), 'rgba(60,40,30,0.42)', true)(ctx, Sz, R); cracks(Math.round(Sz / 70), 'rgba(60,40,30,0.5)', false)(ctx, Sz, R); });
   // plaster and adobe: near white, hand-trowelled, a little weathered
   const plaster = make(S / 2, 67, (R) => {
-    const big = tiling(R, 3, 3), fine = tiling(R, 16, 4);
-    return (u, v, g) => { const k = 0.82 + big(u, v) * 0.1 + fine(u * 0.5, v * 2) * 0.1 + (g - 0.5) * 0.05 - sstep(0.7, 0.9, fine(u + 0.3, v + 0.6)) * 0.1; return [250 * k, 247 * k, 242 * k]; };
+    const big = tiling(R, 3, 3), fine = tiling(R, 16, 4), mid = tiling(R, 8, 4);
+    return (u, v, g) => { const k = 0.82 + big(u, v) * 0.1 + mid(u, v * 4) * 0.1 + (g - 0.5) * 0.05 - sstep(0.7, 0.9, fine(u + 0.3, v + 0.6)) * 0.1; return [250 * k, 247 * k, 242 * k]; };
   }, cracks(6, 'rgba(90,70,60,0.28)', false));
   // clay roof tiles: barrel tiles in courses, each a slightly different firing
   const tiles = make(S / 2, 83, (R) => {

@@ -83,6 +83,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     const col = b.k === 'roof' ? C.roof : b.k === 'step' ? tint(base, 0.85) : b.k === 'deck' ? tint(base, 0.92) : b.k === 'sill' ? tint(base, 0.9) : b.k === 'lintel' ? tint(base, 0.95) : base;
     if (b.k === 'roof') { tiled(b.x0 - 0.16, b.x1 + 0.16, b.y0, b.y1, b.z0 - 0.16, b.z1 + 0.16, [1, 0.96, 0.92]); continue; }
+    if (b.k === 'deck') { box(b.x0 + 0.02, b.x1 - 0.02, b.y0, b.y1, b.z0 + 0.02, b.z1 - 0.02, col); continue; } // a hair inside the walls: its edge in their plane would flicker
     const band = (b.k === 'wall' || b.k === 'sill') && DADO[b.b] ? floorOf(b.b) + DADO_H : -Infinity;
     if (band > b.y0 + 0.05) box(b.x0 - 0.025, b.x1 + 0.025, b.y0, Math.min(band, b.y1), b.z0 - 0.025, b.z1 + 0.025, DADO[b.b]);
     if (band < b.y1) box(b.x0, b.x1, Math.max(band, b.y0), b.y1, b.z0, b.z1, col);
@@ -92,8 +93,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   for (const o of OPENINGS) {
     const t = TRIM[o.b], horiz = o.nz !== 0, hw = o.w / 2 + 0.12, d = 0.08;
     const along = (u0, u1, y0, y1) => (horiz ? box(o.x + u0, o.x + u1, y0, y1, o.z + o.nz * 0.25 - d, o.z + o.nz * 0.25 + d, t) : box(o.x + o.nx * 0.25 - d, o.x + o.nx * 0.25 + d, y0, y1, o.z + u0, o.z + u1, t));
-    along(-hw, hw, o.y1, o.y1 + 0.14); along(-hw, -hw + 0.12, o.y0, o.y1); along(hw - 0.12, hw, o.y0, o.y1);
-    if (!o.door) along(-hw, hw, o.y0 - 0.1, o.y0);
+    const lip = 0.012; // the frame stands a finger into its opening: a face lying in the wall's own plane would flicker
+    along(-hw, hw, o.y1 - lip, o.y1 + 0.14); along(-hw, -hw + 0.12 + lip, o.y0, o.y1); along(hw - 0.12 - lip, hw, o.y0, o.y1);
+    if (!o.door) along(-hw, hw, o.y0 - 0.1, o.y0 + lip);
     // shutters folded back against the wall beside each window: weathered wood on the mission, turquoise on the mansion
     const sh = o.door ? null : o.b === 'mision' ? [0.3, 0.19, 0.11] : o.b === 'mansion' ? [0.1, 0.5, 0.52] : null;
     if (sh) for (const sd of [-1, 1]) {
@@ -123,7 +125,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       cyl(-11, -32, 0.55, 0.3, y + 9.3, y + 10.5, [0.75, 0.55, 0.2], 8);                          // the bell
       box(-11.07, -10.93, y + 12.6, y + 13.6, -32.07, -31.93, C.dark); box(-11.4, -10.6, y + 13.1, y + 13.25, -32.07, -31.93, C.dark);
       // stepped gable over the front (east) wall
-      for (let i = 0; i < 4; i++) box(-10.5, -9.9, y + 4.6 + i * 0.5, y + 5.1 + i * 0.5, -27.5 + i * 0.9, -20.5 - i * 0.9, WALL.mision);
+      for (let i = 0; i < 4; i++) box(-10.5, -9.9, y + (i ? 4.6 + i * 0.5 : 4.66), y + 5.1 + i * 0.5, -27.5 + i * 0.9, -20.5 - i * 0.9, WALL.mision); // its foot starts inside the roof: in the plane of the roof's underside it flickered under the eave
       cyl(-10.2, -24, 0.5, 0.5, y + 5.4, y + 5.5, [0.35, 0.6, 0.85], 12);                         // round window
       for (let z = -29; z <= -20; z += 1.6) { box(-17.5, -16.1, y, y + 0.45, z, z + 0.5, C.wood); box(-13.9, -12.5, y, y + 0.45, z, z + 0.5, C.wood); } // pews
       box(-19.3, -18.3, y, y + 1.0, -25.5, -22.5, [0.95, 0.9, 0.8]); box(-19.3, -18.3, y + 1.0, y + 1.05, -25.5, -22.5, [0.85, 0.2, 0.3]);
@@ -200,10 +202,10 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   }
 
   const tex = buildTextures(lowEnd ? 256 : 512);
-  const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), tex);
+  const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, shadowSide: THREE.FrontSide }), tex);
   const town = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(town);
   const solid = [town]; // what throws and takes the sun's shadow
-  if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true })); scene.add(roofs); solid.push(roofs); }
+  if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true, shadowSide: THREE.FrontSide })); scene.add(roofs); solid.push(roofs); }
 
   // ---- ground: baked desert earth, sand along the creek, a little dry scrub where the water reaches. One smooth
   // sheet; textures.js blends the surfaces by the `splat` on each vertex.
@@ -291,7 +293,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         else { const t = ((j - NF + 1) / NT) ** 1.4; o = dTop + (RIM - dTop) * t; y = yTop + 0.45 * (o - dTop) + 1.6 * t * (fbm2((c.bx + c.nx * o) * 0.15, (c.bz + c.nz * o) * 0.15) - 0.5); }
         const q = i * RN + j;
         pos.set([c.bx + c.nx * o, y, c.bz + c.nz * o], q * 3);
-        uv.set([c.s / 7, (j < NF ? y : yTop + (o - dTop)) / 7], q * 2);
+        uv.set([c.s / run * Math.round(run / 7), (j < NF ? y : yTop + (o - dTop)) / 7], q * 2); // a whole number of times round: no seam where it meets itself
         // strata: flat bands with soft joins that rise and dip along the wall; mottled; dark streaks where water runs down
         const band = (y - c.yb) * 0.21 + 1.6 * fbm2(c.qx * 0.02 + 3, c.qz * 0.02) + 0.4 * fbm2(c.qx * 0.15, c.qz * 0.15 + y * 0.6), b0 = Math.floor(band);
         const a = PAL[((b0 % PAL.length) + PAL.length) % PAL.length], b = PAL[(((b0 + 1) % PAL.length) + PAL.length) % PAL.length], f = smooth((band - b0 - 0.35) / 0.3);
@@ -757,7 +759,7 @@ function buildCreek(scene, { lowEnd }) {
         float fres = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 5.0);
         outgoingLight = mix(outgoingLight, uSky, fres * 0.4);
         #if NUM_DIR_LIGHTS > 0
-          outgoingLight += directionalLights[0].color * pow(max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.0), 60.0) * 0.6;
+          outgoingLight += directionalLights[0].color * pow(max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.0), 60.0) * 0.1; // a glint, not more: a facet is a metre across, and at full strength the creek flashed white
         #endif
         diffuseColor.a = mix(diffuseColor.a, 1.0, fres * 0.5);
         #include <opaque_fragment>`);
