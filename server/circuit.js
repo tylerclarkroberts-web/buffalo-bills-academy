@@ -11,6 +11,7 @@ import { GameError } from './engine/game.js';
 import { idOf, isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE, jarCatchLine } from './barn.js';
 import { WILD as JAR, jarChance, caughtLevel } from './pvp.js';
 import { ROSTER, levelFor } from './engine/creatures.js';
+import { combatStats } from './engine/bug-combat.js';
 import { cents } from './accounts.js';
 import { typeOf, rarityOf, weakTo } from './engine/bug-types.js';
 
@@ -356,7 +357,7 @@ export class Circuit {
       ribbons: Array.from({ length: RIBBONS }, (_, k) => ({ n: k + 1, at: me.ribbons[k + 1] || null })),
       conceived: me.conceived || null,
       areas: AREAS.map((area) => ({ id: area.id, name: area.name, short: area.short, ribbon: area.ribbon, blurb: area.blurb, anyOrder: !!area.scale, open: areaOpen(me, area),
-        stops: area.stops.map((stop) => ({ ...stop, ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop) } : {}), purse: purseOf(stop, area, Object.keys(me.ribbons).length),
+        stops: area.stops.map((stop) => ({ ...stop, ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop).map((b) => ({ ...b, maxHp: Math.round(combatStats(b.level).maxHp * (1 + (stop.kind === 'wild' ? 0 : (stop.trained ?? TRAINED)))) })) } : {}), purse: purseOf(stop, area, Object.keys(me.ribbons).length),
           // the rosette is only ever held: `done` is holding it now, and its purse is paid the first time
           ...(stop.kind === 'champion' ? { done: this.champion().pid === pid ? this.champion().at : null, heldBy: this.champion().owner, since: this.champion().at || null, purse: me.done[stop.id] ? 0 : purseOf(stop, area) } : { done: me.done[stop.id] || null }), open: this.open(me, stop) })) })),
       trained: TRAINED, tolls: me.tolls || {},
@@ -418,8 +419,8 @@ export class Circuit {
   /** A round is over. A draw goes to the home corner: it counts as a loss. */
   settle(pid, stop, bug, foe, fight, { exhibition = false } = {}) {
     this.paidNow = 0;
-    const me = this.me(pid), S = fight.S, won = fight.over.winner === 0, fainted = S.hp[0] === 0;
-    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted, noXp: exhibition,
+    const me = this.me(pid), S = fight.S, forfeited = fight.over.reason === 'forfeit', won = !forfeited && fight.over.winner === 0, fainted = !forfeited && S.hp[0] === 0;
+    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted, noXp: exhibition || forfeited,
       foeLevel: foe.level, foeName: stop.kind === 'wild' ? `a wild ${foe.name}` : `${stop.who}'s ${foe.name}`, odds: this.fights.lineOf(fight, 0), place: 'circuit' });
     const extra = { ...(res.xp ? { xpEarned: res.xp } : {}), levelBefore: res.levelBefore, levelAfter: res.levelAfter, ...(fainted ? { healthAfter: 0 } : {}) }; // a loss says nothing about XP: there is none
     const say = (line) => `${stop.who}: “${line}”`;
@@ -485,12 +486,16 @@ export class Circuit {
         if (won) extra.carry = run.hp[bug.id]; // its health goes into the next round as it is
       }
     }
-    if (fight.over.winner === null) extra.verdict += ' A draw goes to the home corner.';
+    if (forfeited && !run) {
+      extra.verdict = `You threw in the towel. ${fight.fighters[0].name} walks away on ${S.hp[0]}/${S.maxHp[0]} HP.`;
+    } else if (forfeited && run) {
+      extra.verdict = !me.run ? `You threw in the towel. ${say(stop.lost)}` : `${fight.fighters[0].name} steps out on ${S.hp[0]}/${S.maxHp[0]} HP. ${say(stop.sub)}`;
+    } else if (fight.over.winner === null) extra.verdict += ' A draw goes to the home corner.';
     fight.extra = extra;
     this.save();
     // the leaderboard's battle record (server/battles.js). A draw goes to the home corner, so it is logged as a loss.
     const bugOf = (f) => ({ name: f.name, species: f.species, level: f.level });
-    this.barn.battleLog?.record({ id: fight.id, type: 'circuit', at: this.now(), winner: won ? 0 : 1, note: STOPS.get(stop.id)?.area?.name || null,
+    this.barn.battleLog?.record({ id: fight.id, type: 'circuit', at: this.now(), winner: won ? 0 : 1, ...(forfeited ? { reason: 'forfeit' } : {}), note: STOPS.get(stop.id)?.area?.name || null,
       sides: [{ pid, name: this.store.players[pid]?.name || 'A trainer', bug: bugOf(fight.fighters[0]), xp: extra.xpEarned || 0, cash: cents(this.paidNow || 0) },
         { pid: null, name: stop.kind === 'wild' ? `a wild ${foe.name}` : stop.who, bug: bugOf(fight.fighters[1]) }] });
     this.paidNow = 0;

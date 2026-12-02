@@ -89,6 +89,7 @@ export class Trades {
     const level = levelFor(pen.xp, pen.cap);
     const fit = Math.round(gymAt(pen.gym, this.now()).fit * 100);
     return { id: idOf(pen), species: pen.species, name: pen.name, level, evo: pen.evo || 0,
+      ...this.barn.hpOf(pen, level),
       ...(pen.botched ? { botched: pen.botched } : {}), ...(fit > 0 ? { fit } : {}),
       style: this.barn.looksOf(ownerId, pen) || null };
   }

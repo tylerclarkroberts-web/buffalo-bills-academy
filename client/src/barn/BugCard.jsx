@@ -4,9 +4,9 @@
 // that evolved stage, at the strength it starts with.
 import React, { useEffect, useRef } from 'react';
 import { BY_ID, ROSTER, PAUSED_AT, STAGE_CAPS } from '../../../server/engine/creatures.js';
-import { movesFor, traitFor, combatStats } from '../../../server/engine/bug-combat.js';
+import { movesFor, traitFor, combatStats, evoPerkFor } from '../../../server/engine/bug-combat.js';
 import EvoBadge from './evoBadge.js';
-import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, perkFor } from '../../../server/engine/bug-types.js';
+import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, perkFor, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { varietyLabels } from '../../../server/engine/variety.js';
 import { toolFor } from '../../../server/engine/tools.js';
@@ -64,18 +64,23 @@ export function VarietyNote({ variety, short = false, bare = false }) {
 export default function BugCard({ species, bug = null, evo = 0 }) {
   const b = BY_ID[species]; if (!b) return null;
   const stage = bug ? (bug.evo ?? bug.style?.evo ?? 0) : evo;
-  const type = typeOf(species), rarity = RARITY[rarityOf(species)], level = bug?.level ?? 10, { beats, weak } = matchups(type);
+  const rarityNum = rarityOf(species);
+  const type = typeOf(species), rarity = RARITY[rarityNum], level = bug?.level ?? 10, { beats, weak } = matchups(type);
   const moves = movesFor(species, Math.max(10, bug?.level ?? FROM[stage] ?? 10), bug?.legacyAbilities || 0, stage), trait = traitFor(species), perk = perkFor(type), no = ROSTER.indexOf(b) + 1;
+  const rarPerk = rarityPerkFor(rarityNum), chem = chemistryFor(type);
+  const evoPerk = evoPerkFor({ evo: stage, donorSpecies: bug?.donorSpecies || null, species });
   const record = bug?.record ? `${bug.record.w}–${bug.record.l}` : null;
   const stageTwo = bug ? bug.style?.evo === 1 : evo === 1; // only a Stage II bug has a base, quirks and a mining tool
   const bare = stageTwo && !(bug?.style?.botched) && species !== 'steeze'; // and only a botched one still shows the base and tool
+  const maxHp = bug?.maxHp || combatStats(bug?.level ?? FROM[evo]).maxHp;
+  const hpText = bug?.hp != null && bug.hp < maxHp ? `${bug.hp}/${maxHp}` : maxHp;
   return (
-    <article className={`bugcard r${rarityOf(species)}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${bug?.name || b.name}${!bug && evo ? `, ${STAGES[evo]}` : ''}, ${TYPES[type]?.name} type`}>
+    <article className={`bugcard r${rarityNum}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${bug?.name || b.name}${!bug && evo ? `, ${STAGES[evo]}` : ''}, ${TYPES[type]?.name} type`}>
       <header>
         <small>{b.order}{bug ? ` · ${b.name}` : ''}</small>
         <h3>{bug?.name || b.name}</h3>
         <EvoBadge evo={bug ? (bug.evo || bug.style?.evo || 0) : evo} botched={bug?.botched || bug?.style?.botched || null} small />
-        <b className="bc-hp num">{bug?.maxHp || combatStats(bug?.level ?? FROM[evo]).maxHp}<i>HP</i></b>
+        <b className="bc-hp num" data-test="card-hp">{hpText}<i>HP</i></b>
         <TypeChip type={type} />
       </header>
       <div className="bc-window"><Art bug={b} style={bug ? bug.style : evo === 1 ? { evo, variety: varietyFor(species, species) } : evo ? { evo } : null} level={level} /><i className="bc-foil" aria-hidden="true" /></div>
@@ -93,7 +98,8 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
       {trait && <p className="bc-trait"><b>{trait.name}.</b> {trait.description}</p>}
       {stageTwo && !bare && toolFor(species) && <p className="bc-trait bc-tool" data-test="bug-tool" title={toolFor(species).line}><b>Tool: {toolFor(species).name}.</b> {toolFor(species).line}</p>}
       {stageTwo && bug?.style?.variety && <VarietyNote variety={bug.style.variety} bare={bare} />}
-      {perk && <p className="bc-trait bc-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}</p>}
+      {perk && <p className="bc-trait bc-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}{chem ? ` ${chem.name}: ${chem.description}` : ''}</p>}
+      {(rarPerk || evoPerk) && <p className="bc-trait bc-meta">{rarPerk && <><b>{rarPerk.name}.</b> {rarPerk.description} </>}{evoPerk && <><b>{evoPerk.name}.</b> {evoPerk.description}</>}</p>}
       <dl className="bc-match">
         <div><dt>weak to</dt><dd>{weak.map((t) => <TypeChip key={t} type={t} small />)}</dd></div>
         <div><dt>beats</dt><dd>{beats.map((t) => <TypeChip key={t} type={t} small />)}</dd></div>

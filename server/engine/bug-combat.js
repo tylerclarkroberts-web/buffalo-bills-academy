@@ -1,6 +1,8 @@
 import { BY_ID, ABILITY_LEVELS, LEVEL_CAP } from './creatures.js';
+import { TYPES, typeOf } from './bug-types.js';
 
 export const MOVE_IDS = ['basic', 'technique', 'signature', 'tactic', 'capstone'];
+export const COACH_MOVE_IDS = ['parry', 'interrupt'];
 export const STANCES = {
   balanced: { id: 'balanced', name: 'Balanced', description: 'Left alone, it rotates through its specials as they come ready. Normal damage and defence.', damage: 1, taken: 1 },
   aggressive: { id: 'aggressive', name: 'Aggressive', description: 'Left alone, it reaches for piercing and venom first. Deal and take 8% more direct attack damage.', damage: 1.08, taken: 1.08 },
@@ -82,7 +84,30 @@ const EFFECTS = {
   spines: { power: 13, accuracy: 0.9, cooldown: 3, spines: 0.4, description: 'Attack and raise spines. The next attack to land on this bug costs the attacker 40% of the damage it does.' },
   egg: { power: 8, accuracy: 0.9, cooldown: 5, egg: 14, hatch: 3, description: 'On hit, lay an egg on the opponent. It hatches at the start of its third turn from now, through armour and guard. One egg at a time.' },
   jam: { power: 19, accuracy: 0.9, cooldown: 3, jam: 3, description: 'On hit, the last special the opponent used stays out of reach for three more of its turns.' },
+  parry: { power: 0, accuracy: 1, cooldown: 3, parry: 0.75, description: 'Duck low instead of attacking. If the opponent attacks next, take 75% less and snap back hard (+2 Grit).' },
+  interrupt: { power: 11, accuracy: 0.96, cooldown: 2, description: 'Fast low poke. Punishes a foe winding up a special or mend: hits harder, locks that move 2 turns, and weakens (+1 Grit).' },
 };
+
+export const COACH_MOVES = [
+  { id: 'parry', name: 'Duck & Counter', tier: 1, effect: 'parry', ...EFFECTS.parry, unlocked: true, coach: true },
+  { id: 'interrupt', name: 'Cheap Shot', tier: 1, effect: 'interrupt', ...EFFECTS.interrupt, unlocked: true, coach: true },
+];
+export function coachMovesFor(species) {
+  return species === 'steeze' ? [] : COACH_MOVES.map((m) => ({ ...m }));
+}
+
+export function evoPerkFor({ evo = 0, donorSpecies = null, species = null } = {}) {
+  if (species === 'steeze') return null;
+  if (evo === 0) return { stage: 0, name: 'Underfoot', description: 'Stage I agility: +8% dodge and +10% special damage against evolved foes.' };
+  if (evo === 1) {
+    return { stage: 1, name: 'Acid Carapace', description: 'Purple-acid hide: +6% special damage, 25% weaker poison/weaken taken, and +3 signature/tactic power & −1 capstone cooldown from Lv 15.' };
+  }
+  const myType = typeOf(species), donorType = donorSpecies ? typeOf(donorSpecies) : null;
+  if (donorType && myType && donorType !== myType && TYPES[donorType]) {
+    return { stage: 2, donorType, name: `Donor Splice · ${TYPES[donorType].name}`, description: `Carries ${TYPES[donorType].name} parts: +10% damage to and −10% damage from types ${TYPES[donorType].name} beats.` };
+  }
+  return { stage: 2, name: 'Reinforced Frame', description: 'Stage III metal chassis: takes 6% less direct hit damage and boosts capstone mastery.' };
+}
 
 export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const bug = BY_ID[species];

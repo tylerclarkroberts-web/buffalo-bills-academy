@@ -124,7 +124,7 @@ export default function Gym({ b, sel, busy, act, take, now }) {
   return <div className={`gym${g.juiced ? ' juiced' : ''}${fresh ? ' showing' : ''}${gear.length ? ' geared' : ''}`} data-test="gym">
     {bugs.length > 1 && <div className="gym-pick" role="group" aria-label="Who trains">
       {bugs.map((x) => <button key={x.id} className={`gym-chip${x.id === bug.id ? ' on' : ''}${x.gym?.juiced ? ' juiced' : ''}`} aria-pressed={x.id === bug.id} onClick={() => { setPick(x.id); setResult(null); }} data-test="gym-pick">
-        {x.partner ? '★ ' : ''}{x.name}<small> Lv {x.level}</small>{x.gym?.juiced ? <i className="gym-chip-dot" aria-label="juiced" title="Juiced" /> : null}{lockOf(x, b, now) > 0 ? <i className="gym-chip-rest" aria-label="trained today" title="Trained today" data-test="gym-chip-rest" /> : null}
+        {x.partner ? '★ ' : ''}{x.name}<small> Lv {x.level}{x.maxHp ? ` · ${x.hp}/${x.maxHp} HP` : ''}</small>{x.gym?.juiced ? <i className="gym-chip-dot" aria-label="juiced" title="Juiced" /> : null}{lockOf(x, b, now) > 0 ? <i className="gym-chip-rest" aria-label="trained today" title="Trained today" data-test="gym-chip-rest" /> : null}
       </button>)}
     </div>}
     <section className="gym-bug" data-test="gym-bug">
@@ -135,7 +135,7 @@ export default function Gym({ b, sel, busy, act, take, now }) {
       </div>
       <div className="gym-id">
         <h2 className="gym-name" data-test="gym-name">{bug.name}</h2>
-        <p className="gym-kind small">{bug.speciesName} · <b>Lv {bug.level}</b>{bug.evo ? ` · Stage ${bug.evo === 2 ? 'III' : 'II'}` : ''}</p>
+        <p className="gym-kind small">{bug.speciesName} · <b>Lv {bug.level}</b>{bug.maxHp ? <> · <span className="num">{bug.hp}/{bug.maxHp} HP</span></> : null}{bug.evo ? ` · Stage ${bug.evo === 2 ? 'III' : 'II'}` : ''}</p>
         {gear.length > 0 && <div className="gym-gear" aria-label="Gym supplements" data-test="gym-gear">{gear.map(([id, name, left]) => <span key={id} className="gym-gear-chip" data-test="gym-gear-item"><GymPix name={id} size={16} /><b>{GEAR[id]?.name || name}</b> · {left}{GEAR_FX[id] ? ` · ${GEAR_FX[id]}` : ''}</span>)}</div>}
         <p className="gym-power" data-test="gym-power"><b className="num">{plusPct(g.power)}</b><small> damage{g.bulk ? ` · ${plusPct(g.bulk)} HP` : ''} · </small><button type="button" className="linklike small" onClick={() => navigate(`/store?dept=bugs&cat=gymgear&bug=${bug.id}`)} data-test="gym-store-gear">Supplements →</button></p>
       </div>

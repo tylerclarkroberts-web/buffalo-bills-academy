@@ -9,8 +9,8 @@ import './trades.css';
 
 const left = (ms) => { const h = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h ? `${h}h` : `${Math.max(1, m)}m`; };
 const names = (bugs) => bugs.map((b) => b.name).join(', ');
-const cardTags = (b) => [b.botched || null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
-const cardTitle = (b) => [b.name, `Lv ${b.level}`, b.evo === 2 ? 'Stage III' : b.evo === 1 ? 'Stage II' : null, b.botched ? `botched (${b.botched})` : null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
+const cardTags = (b) => [b.hurt && b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.botched || null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
+const cardTitle = (b) => [b.name, `Lv ${b.level}`, b.maxHp ? `${b.hp}/${b.maxHp} HP` : null, b.evo === 2 ? 'Stage III' : b.evo === 1 ? 'Stage II' : null, b.botched ? `botched (${b.botched})` : null, b.fit > 0 ? `+${b.fit}% gym` : null].filter(Boolean).join(' · ');
 
 /** One side of an offer: a row of little bugs, then the cash if any. */
 function Side({ bugs, cash, Thumb }) {
@@ -42,7 +42,7 @@ function Offer({ t, meId, Thumb, busy, act, now }) {
 function Picker({ bugs, picked, toggle, Thumb, label }) {
   return <div className="tr-pick" role="group" aria-label={label}>
     {bugs.map((b) => { const on = picked.includes(b.id), meta = cardTags(b); return <button key={b.id} type="button" className={`tr-chip${on ? ' on' : ''}`} disabled={!!b.why} title={b.why || cardTitle(b)} aria-pressed={on} onClick={() => toggle(b.id)} data-test="trade-chip">
-      <Thumb bug={b} /><small>{b.name}</small><span className="num">Lv {b.level}</span>{meta && <small className="muted">{meta}</small>}
+      <Thumb bug={b} /><small>{b.name}</small><span className="num">Lv {b.level}{b.maxHp ? ` · ${b.hp}/${b.maxHp} HP` : ''}</span>{meta && <small className="muted">{meta}</small>}
     </button>; })}
     {!bugs.length && <p className="small muted">No hatched bugs.</p>}
   </div>;

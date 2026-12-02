@@ -59,9 +59,10 @@ function Pick({ bugs, run, foe, sel, setSel }) {
   return <div className="cc-pick" role="radiogroup" aria-label="Send in">
     {bugs.map((bug) => {
       const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], off = bug.fainted || out, e = edge(typeOf(bug.species), typeOf(foe.species));
+      const curHp = hp != null ? Math.max(1, Math.round((bug.maxHp * hp) / 100)) : bug.hp;
       return <button key={bug.id} role="radio" aria-checked={sel === bug.id} className={`cc-bug${sel === bug.id ? ' on' : ''}`} disabled={off} onClick={() => setSel(bug.id)} data-test="circuit-bug">
         <Thumb species={bug.species} level={bug.level} style={bug.style} />
-        <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{hp != null ? <> · {hp}% HP</> : bug.hurt && !bug.fainted ? <> · {bug.hp}/{bug.maxHp} HP</> : null}{bug.lunch ? <> · 🍱+{bug.lunch.heal}%</> : null}</small>
+        <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{bug.maxHp ? <> · <span className="num">{bug.fainted ? `0/${bug.maxHp}` : `${curHp}/${bug.maxHp}`} HP</span></> : null}{bug.lunch ? <> · 🍱+{bug.lunch.heal}%</> : null}</small>
           <small className={off ? 'cc-off' : e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{bug.fainted ? 'Fainted' : out ? 'Out of this one' : e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}</small></span>
       </button>;
     })}
@@ -124,9 +125,10 @@ function Stop({ stop, c, b, busy, act: run0, setC, pin, next, onArea, afterName 
     <Say who={stop.who} lines={champ ? (stop.done ? ['Your bug sits at the card table. It fights whoever comes, without you.'] : stop.intro) : wild ? (stop.done ? ['It is in your barn now.'] : stop.intro) : inExhibition ? (run ? [run.out.length ? stop.sub : run.foe ? stop.next : stop.intro.at(-1)] : stop.intro) : stop.done ? [paid ? reply || stop.paid : stop.won] : run ? [run.out.length ? stop.sub : run.foe ? stop.next : stop.intro.at(-1)] : stop.intro} />
     <div className="cc-lineup" aria-label={many ? `${stop.who}'s bugs, in order` : `${stop.who}'s bug`}>
       {stop.bugs.map((bug, k) => { const beaten = (stop.done && !inExhibition) || (run && k < run.foe), up = (!stop.done || inExhibition) && k === (run ? run.foe : 0);
+        const foeHp = bug.maxHp ? (up && run?.foeHp < 100 ? `${Math.max(1, Math.round((bug.maxHp * run.foeHp) / 100))}/${bug.maxHp} HP` : `${bug.maxHp}/${bug.maxHp} HP`) : (up && run?.foeHp < 100 ? `${run.foeHp}% HP` : '');
         return <div key={k} className={`cc-foe${beaten ? ' beaten' : ''}${up ? ' up' : ''}`} data-test="circuit-foe">
           <Thumb species={bug.species} level={bug.level} />
-          <span><b>{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{up && run?.foeHp < 100 ? ` · ${run.foeHp}% HP` : ''}</small>{BY_ID[bug.species]?.name !== bug.name && <small>{BY_ID[bug.species]?.name}</small>}</span>
+          <span><b>{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{foeHp ? <> · <span className="num">{foeHp}</span></> : null}</small>{BY_ID[bug.species]?.name !== bug.name && <small>{BY_ID[bug.species]?.name}</small>}</span>
         </div>; })}
     </div>
     {stop.done && !inExhibition ? <><p className="small cc-done">{champ ? 'You are the Grand Champion until somebody takes it off you.' : leader ? `Ribbon ${c.ribbons.filter((r) => r.at).length} of ${c.ribbons.length} is yours.` : boss ? `You hold the “${stop.poster}” card.` : wild ? 'Caught. It has a stall in your barn.' : paid ? 'Paid. You are through.' : 'Beaten. They won\'t fight you again.'}</p>

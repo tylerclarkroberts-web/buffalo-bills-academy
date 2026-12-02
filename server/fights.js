@@ -2,14 +2,14 @@
 // each bug using the move its owner lined up (up to three ahead) or its own pick. Nobody is waited on: an owner who
 // is not looking just gets their bug's picks, and a fight nobody is watching runs straight to the end.
 // Memory only. What a fight costs or pays is its starter's business (`onFinish`); a restart ends it unpaid.
-import { startBout, stepBout, nextMove, cooldowns, odds, line, tellDue } from './engine/bout.js';
+import { startBout, stepBout, nextMove, cooldowns, odds, line, tellDue, intentOf, GRIT_MAX } from './engine/bout.js';
 import { traitFor } from './engine/bug-combat.js';
 
 export const FIGHT = {
   queueMax: 3,
   introMs: 5600,   // the ring's entrance (2.6 s) and a moment to look at your moves
-  basicMs: 3400,   // a plain strike played out, plus a breath to change your mind
-  specialMs: 4400,
+  basicMs: 3800,   // a plain strike played out, plus a breath to change your mind
+  specialMs: 4600,
   critMs: 900,
   tickMs: 1600,    // a venom tick, a bombardier's pop or a packed lunch, shown as its own beat
   watchMs: 6000,   // an owner not heard from in this long is not watching
@@ -42,14 +42,17 @@ export class Fights {
   line(fight, playerId, moves) {
     const i = this.sideOf(fight, playerId);
     if (i < 0 || fight.over) return false;
-    const known = fight.S.side[i].moves.filter(m => m.unlocked).map(m => m.id);
-    if (!Array.isArray(moves) || moves.length > FIGHT.queueMax || moves.some(id => !known.includes(id))) return false;
+    const known = new Set([...fight.S.side[i].moves.filter(m => m.unlocked).map(m => m.id), ...fight.S.side[i].coachMoves.map(m => m.id)]);
+    const valid = (id) => typeof id === 'string' && (known.has(id) || (id.startsWith('surge:') && known.has(id.slice(6))));
+    if (!Array.isArray(moves) || moves.length > FIGHT.queueMax || moves.some(id => !valid(id))) return false;
     fight.queue[i] = [...moves]; fight.seen[i] = this.now();
+    fight.S.queued[i] = fight.queue[i][0] || null;
     return true;
   }
 
   advance(fight) {
     const S = fight.S, events = stepBout(S, fight.queue[S.by].shift());
+    S.queued = [fight.queue[0][0] || null, fight.queue[1][0] || null];
     fight.nextAt = this.now() + events.reduce((ms, e) => ms + (e.type !== 'move' ? FIGHT.tickMs : (e.moveId === 'basic' ? FIGHT.basicMs : FIGHT.specialMs) + (e.critical ? FIGHT.critMs : 0)), 0);
     if (S.over) this.finish(fight, S.winner);
   }
@@ -81,16 +84,23 @@ export class Fights {
     if (mine) fight.seen[i] = now;
     const turn = (pair) => (i ? [pair[1], pair[0]] : [...pair]);
     const from = Math.max(0, Math.min(S.rounds.length, Math.floor(Number(have)) || 0));
-    const ready = cooldowns(S, i), chance = mine && !fight.over ? odds(S, i) : {}, winner = fight.over ? fight.over.winner : null;
+    const ready = cooldowns(S, i), chance = mine && !fight.over ? odds(S, i, { coach: true }) : {}, winner = fight.over ? fight.over.winner : null;
+    const surgeChance = mine && !fight.over && S.side[i].grit >= GRIT_MAX ? odds(S, i, { surge: true, coach: true }) : null;
     const jam = S.side[i].jam, jammed = jam && S.side[i].turn + 1 < jam.until ? jam.id : null; // the move the other bug has put out of reach, while it still is
+    const dark = mine && fight.fighters[1 - i].rule === 'dark' && !fight.fighters[i].prizes?.includes('nightlight');
     return { id: fight.id, kind: fight.kind, live: !fight.over, you: fight.fighters[i], them: fight.fighters[1 - i], line: this.lineOf(fight, i), maxHp: turn(S.maxHp), startHp: turn(S.startHp),
+      grit: turn([S.side[0].grit || 0, S.side[1].grit || 0]), gritMax: GRIT_MAX,
       from, rounds: S.rounds.slice(from).map(r => (i ? { ...r, by: 1 - r.by, hp: turn(r.hp) } : r)),
       result: !fight.over ? null : winner === null ? 'draw' : winner === i ? 'won' : 'lost',
+      ...(fight.over?.reason ? { reason: fight.over.reason } : {}),
       ...(fight.over && fight.extra ? fight.extra : {}), // what the starter's settling added: a circuit fight's XP, verdict and spoils
       ...(mine && !fight.over && tellDue(S, 1 - i) ? { tell: fight.fighters[1 - i].tell } : {}), // a circuit leader's big move is next
-      ...(mine && fight.fighters[1 - i].rule === 'dark' && !fight.fighters[i].prizes?.includes('nightlight') ? { dark: true } : {}), // the page keeps the other bug's health to itself
+      ...(dark ? { dark: true } : {}), // the page keeps the other bug's health to itself
       ...(mine && !fight.over ? { queue: fight.queue[i], next: nextMove(S, i, fight.queue[i][0]).id, yourTurn: S.by === i, msLeft: Math.max(0, fight.nextAt - now),
+        intent: dark ? null : intentOf(S, 1 - i),
         trait: traitFor(fight.fighters[i].species),
-        moves: S.side[i].moves.filter(m => m.unlocked).map(m => ({ id: m.id, name: m.name, effect: m.effect, description: m.description, cooldown: m.cooldown, readyIn: ready[m.id], ...(m.id === jammed ? { jammed: true } : {}), ...chance[m.id] })) } : {}) };
+        moves: S.side[i].moves.filter(m => m.unlocked).map(m => ({ id: m.id, name: m.name, effect: m.effect, description: m.description, cooldown: m.cooldown, readyIn: ready[m.id], ...(m.id === jammed ? { jammed: true } : {}), ...chance[m.id] })),
+        tactics: S.side[i].coachMoves.map(m => ({ id: m.id, name: m.name, effect: m.effect, description: m.description, cooldown: m.cooldown, readyIn: ready[m.id], coach: true, ...chance[m.id] })),
+        ...(surgeChance ? { surge: surgeChance } : {}) } : {}) };
   }
 }

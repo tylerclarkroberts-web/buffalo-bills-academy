@@ -10,11 +10,12 @@ import { navigate } from '../App.jsx';
 import { TypeChip } from './BugCard.jsx';
 import FactCard from './FactCard.jsx';
 import { shouldShowCatchFacts } from '../../../server/engine/bug-facts.js';
-import { TYPES, typeOf, edge, perkFor } from '../../../server/engine/bug-types.js';
+import { TYPES, typeOf, edge, perkFor, rarityOf, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
+import { evoPerkFor } from '../../../server/engine/bug-combat.js';
 import SteezeShow from './SteezeShow.jsx';
 import './barn.css';
 
-const EXTRA = { pierce: 'pierce', guard: 'guard', venom: 'venom', weaken: 'weaken', drain: 'drain', spines: 'spines', jam: 'jam' };
+const EXTRA = { pierce: 'pierce', guard: 'guard', venom: 'venom', weaken: 'weaken', drain: 'drain', spines: 'spines', jam: 'jam', parry: 'guard', interrupt: 'pierce' };
 function landSound({ kind, r }) {
   if (kind === 'hatch') return sfx.hatch();
   if (kind === 'tick') return sfx.venom();
@@ -28,15 +29,18 @@ function landSound({ kind, r }) {
 }
 const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 // What a bug has on it, in the order shown. An egg and a jam say how many of that bug's own turns they have left.
-const STATUS = [['guard', 'Guarded'], ['brace', 'Braced'], ['spines', 'Spines up'], ['poison', 'Poisoned'], ['egg', (n) => `Egg: ${turns(n)}`], ['jam', (n) => `Jammed: ${turns(n)}`], ['weak', 'Weakened']];
-const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace' };
-const TAG = { guard: 'guard', venom: 'poison', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam' };
+const STATUS = [['guard', 'Guarded'], ['brace', 'Braced'], ['parry', 'Ducking'], ['spines', 'Spines up'], ['poison', 'Poisoned'], ['egg', (n) => `Egg: ${turns(n)}`], ['jam', (n) => `Jammed: ${turns(n)}`], ['weak', 'Weakened']];
+const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace', parry: 'Duck & Counter', interrupt: 'Cheap Shot' };
+const TAG = { guard: 'guard', venom: 'poison', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam', interrupt: 'break' };
 export const QUEUE_MAX = 3;
 const FAST = 3; // a replay's fast-forward: every blow and pause at three times the speed
 const pct = (n) => `${Math.round(n * 100)}%`;
 const span = ([lo, hi]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 /** A move's odds as the server last worked them out, short for its button and in full under the buttons. */
-const brief = (m) => (m.heal !== undefined ? `Heal ${m.heal}` : m.dmg ? `${pct(m.hit)} · ${span(m.dmg)}${TAG[m.effect] ? ` + ${TAG[m.effect]}` : m.venom ? ' + poison' : ''}` : DOES[m.effect]);
+const brief = (m) => (m.effect === 'parry' ? `Block ${pct(m.parry)} · ~${m.counter} back`
+  : m.heal !== undefined ? `Heal ${m.heal}`
+  : m.dmg ? `${pct(m.hit)} · ${span(m.dmg)}${m.effect === 'interrupt' ? (m.interrupts ? ' + break' : '') : TAG[m.effect] ? ` + ${TAG[m.effect]}` : m.venom ? ' + poison' : ''}`
+  : DOES[m.effect]);
 const RIDERS = ['drain', 'spines', 'egg', 'jam'];
 /** What a stranger move adds to its hit, as things stand: the rest of the sentence that begins "N% to hit for N damage". */
 function rider(m, them) {
@@ -47,14 +51,16 @@ function rider(m, them) {
   return '';
 }
 function explain(m, them) {
-  if (m.heal !== undefined) return `Heals ${m.heal} HP instead of attacking.${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
+  if (m.effect === 'parry') return `No attack. If ${them} swings next, block ${pct(m.parry)}, snap back for ~${m.counter} damage, and gain +2 Grit.${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
+  if (m.heal !== undefined) return `Heals ${m.heal} HP instead of attacking.${m.surged ? ' Grit Surge also clears poison.' : ''}${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
   if (m.bounce) return `No attack. If ${them}'s next move is an attack that hits, it does nothing to you and ${m.bounce > 1 ? `${pct(m.bounce)}` : 'all'} of it goes back.${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
   if (!m.dmg) return m.description;
   const poison = m.venom ? `, then ${m.venom[0]} poison a turn for ${m.venom[1]} turns` : '';
-  return `${pct(m.hit)} to hit for ${span(m.dmg)} damage${
-    RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}` // (a Toxic bug's hit poisons as well)
-    : m.venom ? poison : m.weaken ? `, and takes ${pct(m.weaken)} off ${them}'s next attack` : m.guard ? `, and blocks ${pct(m.guard)} of the next hit on you, even on a miss` : m.effect === 'pierce' ? ', through armour and half a guard' : ''
-  }.${m.crit ? ` ${pct(m.crit)} chance to leave ${them} at 1 HP.` : ''}${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
+  const extra = m.effect === 'interrupt'
+    ? (m.interrupts ? `, breaking ${them}'s ${m.interrupts} wind-up (+Grit)` : ` (${them} isn't winding up a special right now)`)
+    : RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}` // (a Toxic bug's hit poisons as well)
+    : m.venom ? poison : m.weaken ? `, and takes ${pct(m.weaken)} off ${them}'s next attack` : m.guard ? `, and blocks ${pct(m.guard)} of the next hit on you, even on a miss` : m.effect === 'pierce' ? ', through armour and half a guard' : '';
+  return `${pct(m.hit)} to hit for ${span(m.dmg)} damage${extra}.${m.surgeHeal ? ` +${m.surgeHeal} Grit heal.` : ''}${m.crit ? ` ${pct(m.crit)} chance to leave ${them} at 1 HP.` : ''}${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
 }
 
 /** Merge a page of a live fight (the server sends only the blows after `from`) into what the page already holds. */
@@ -100,40 +106,81 @@ function Toss({ toss }) {
 /** Under the ring while a fight is live: what your bug does next, and the buttons to decide that for it. */
 function Moves({ bout, onLine }) {
   const [mine, setMine] = useState(null); // what you just tapped, until the server answers
+  const [chain, setChain] = useState(false); // single-tap replaces by default; + Queue lets you chain up to 3
+  const [surgeOn, setSurgeOn] = useState(false);
+  const grit = bout.grit?.[0] || 0, gritMax = bout.gritMax || 3, gritFull = grit >= gritMax && !!bout.surge;
   const sent = JSON.stringify(bout.queue || []);
   useEffect(() => { setMine(null); }, [sent]);
-  const queue = mine || bout.queue || [], name = (id) => bout.moves.find((m) => m.id === id)?.name || id;
+  useEffect(() => { if (!gritFull) setSurgeOn(false); }, [gritFull]);
+  const allMoves = [...bout.moves, ...(bout.tactics || [])];
+  const baseId = (id) => (typeof id === 'string' && id.startsWith('surge:') ? id.slice(6) : id);
+  const name = (id) => {
+    const surged = typeof id === 'string' && id.startsWith('surge:');
+    const found = allMoves.find((m) => m.id === baseId(id));
+    return `${surged ? '⚡ ' : ''}${found?.name || id}`;
+  };
+  const queue = mine || bout.queue || [];
   const latest = useRef(queue); latest.current = queue; // two quick taps both count, even before the first one redraws
   const line = (change) => { const next = change(latest.current); if (!next) return; latest.current = next; setMine(next); onLine(next); };
   // The move spelled out under the buttons: the one you last touched, otherwise the one coming next.
   const [look, setLook] = useState(null);
-  const shown = bout.moves.find((m) => m.id === look) || bout.moves.find((m) => m.id === (queue[0] || bout.next));
-  const type = typeOf(bout.you.species), perk = perkFor(type);
+  const preview = (m) => (m && surgeOn && bout.surge?.[m.id] ? { ...m, ...bout.surge[m.id], surged: true } : m);
+  const shown = preview(allMoves.find((m) => m.id === look) || allMoves.find((m) => m.id === baseId(queue[0] || bout.next)));
+  const type = typeOf(bout.you.species), perk = perkFor(type), rar = rarityPerkFor(rarityOf(bout.you.species)), chem = edge(type, typeOf(bout.them.species)) > 0 ? chemistryFor(type) : null;
+  const evoPerk = evoPerkFor({ evo: bout.you.evo || 0, donorSpecies: bout.you.donorSpecies, species: bout.you.species });
+  const toggleSurge = () => {
+    const nextOn = !surgeOn;
+    setSurgeOn(nextOn);
+    if (queue[0]) {
+      const id = baseId(queue[0]);
+      if (bout.surge?.[id]) {
+        const nextFirst = nextOn ? `surge:${id}` : id;
+        line((q) => [nextFirst, ...q.slice(1)]);
+      }
+    }
+  };
   return (
     <div className="bout-panel" data-test="bout-panel">
       <div className="bout-queue" aria-live="polite">
-        <span className="small muted">{queue.length ? 'Lined up' : `${bout.you.name} will use`}</span>
+        <span className={`bout-turn${bout.yourTurn ? ' yours' : ''}`} data-test="bout-turn">{bout.yourTurn ? 'Your beat' : `${bout.them.name}'s beat`}</span>
+        <span className="small muted">{queue.length ? 'Next' : `${bout.you.name} picks`}</span>
         {queue.length
           ? queue.map((id, k) => <button key={`${id}${k}`} className="bout-pick" onClick={() => line((q) => q.filter((_, j) => j !== k))} aria-label={`Remove ${name(id)}`} data-test="bout-queued">{k + 1}. {name(id)} <span aria-hidden="true">×</span></button>)
           : <b data-test="bout-next">{name(bout.next)}</b>}
-        {!queue.length && <span className="small muted">unless you pick. Up to {QUEUE_MAX}.</span>}
+        {gritFull && <button type="button" className={`btn small bout-surge-btn${surgeOn ? ' on' : ''}`} aria-pressed={surgeOn} onClick={toggleSurge} data-test="bout-surge">⚡ Grit Surge</button>}
+        <button type="button" className={`btn small ghost bout-chain-btn${chain ? ' on' : ''}`} aria-pressed={chain} onClick={() => setChain(!chain)} data-test="bout-chain" title="Queue up to 3 moves ahead">+ Queue</button>
       </div>
       <div className="bout-moves" role="group" aria-label={`${bout.you.name}'s moves`}>
-        {bout.moves.map((m) => (
-          <button key={m.id} className={`bout-move${m.jammed ? ' jammed' : ''}`} style={{ '--fx': EFFECT_COLOR[m.jammed ? 'jam' : m.effect] }} aria-disabled={queue.length >= QUEUE_MAX} aria-label={`${m.name}. ${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`} data-jammed={m.jammed ? '1' : undefined}
-            onClick={() => { setLook(m.id); line((q) => (q.length < QUEUE_MAX ? [...q, m.id] : null)); }} onMouseEnter={() => setLook(m.id)} onFocus={() => setLook(m.id)} data-test={`bout-move-${m.id}`}>
-            <b>{m.name}</b><small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : brief(m)}</small>
-          </button>
-        ))}
+        {allMoves.map((raw) => {
+          const m = preview(raw);
+          const counterHint = !bout.dark && bout.intent?.counters?.some((c) => c === m.id || (c === 'pierce' && m.effect === 'pierce')) && m.readyIn === 0;
+          const canSurgeMove = !!(surgeOn && bout.surge?.[m.id]);
+          const pickId = canSurgeMove ? `surge:${m.id}` : m.id;
+          return (
+            <button key={m.id} className={`bout-move${m.coach ? ' coach' : ''}${m.jammed ? ' jammed' : ''}${counterHint ? ' counter' : ''}${m.surged ? ' surged' : ''}`} style={{ '--fx': EFFECT_COLOR[m.jammed ? 'jam' : m.effect] }}
+              aria-disabled={chain && queue.length >= QUEUE_MAX}
+              aria-label={`${m.name}. ${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`}
+              data-jammed={m.jammed ? '1' : undefined}
+              onClick={() => {
+                setLook(m.id);
+                line((q) => (chain ? (q.length < QUEUE_MAX ? [...q, pickId] : null) : [pickId]));
+                if (canSurgeMove) setSurgeOn(false);
+              }}
+              onMouseEnter={() => setLook(m.id)} onFocus={() => setLook(m.id)} data-test={`bout-move-${m.id}`}>
+              <b>{m.name}</b>
+              <small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : <>{counterHint ? <em className="bout-hint-tag">{m.effect === 'pierce' ? '★ Shatter' : '★ Counter'} · </em> : null}{brief(m)}</>}</small>
+            </button>
+          );
+        })}
       </div>
-      {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.name}.</b> {explain(shown, bout.them.name)}{shown.jammed ? ` ${bout.them.name} has it jammed for ${turns(shown.readyIn)}.` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
+      {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.surged ? `⚡ ${shown.name}` : shown.name}.</b> {explain(shown, bout.them.name)}{shown.jammed ? ` ${bout.them.name} has it jammed for ${turns(shown.readyIn)}.` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
       {bout.trait && <p className="small muted bout-trait"><b>{bout.trait.name}.</b> {bout.trait.description}</p>}
-      {perk && <p className="small muted bout-trait" data-test="bout-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}</p>}
+      {perk && <p className="small muted bout-trait" data-test="bout-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}{chem ? ` · ${chem.name}: ${chem.description}` : ''}{rar ? ` · ${rar.name}: ${rar.description}` : ''}{evoPerk ? ` · ${evoPerk.name}` : ''}</p>}
     </div>
   );
 }
 
-export default function Bout({ bout, replay = false, reduced, sound, onSound, onClose, onLine, onForfeit, onJar, closeLabel = 'Back to the stall' }) {
+export default function Bout({ bout, replay = false, reduced, sound, onSound, onClose, onLeave, onLine, onForfeit, onJar, closeLabel = 'Back to the stall' }) {
   const plan = useMemo(() => planBout(bout), [bout]);
   const ref = useRef(null), dialog = useRef(null), closeButton = useRef(null);
   // The fight's own clock: `vt` advances with the page's frames, `rate` times as fast when fast-forwarding a replay.
@@ -241,7 +288,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
               <div className={`barn-bar hp ${hidden ? 'dark' : pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''}`} role="progressbar" aria-label={hidden ? `${c.name} health: too dark to see` : `${c.name} health`} aria-valuemin={0} aria-valuemax={maxHp[i]} aria-valuenow={hidden ? undefined : hp[i]}>
                 <b className="ghost" style={{ width: `${pct}%` }} /><i style={{ width: `${pct}%` }} />
               </div>
-              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{fav === i && !(bout.dark && live) && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
+              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{live && bout.gritMax && c.species !== 'steeze' && <span className={`bout-grit${(bout.grit?.[i] || 0) >= bout.gritMax ? ' full' : ''}`} data-test={i === 0 ? 'bout-grit' : 'bout-grit-foe'} title="Grit: fills on hits taken, counters, and interrupts">⚡{'●'.repeat(bout.grit?.[i] || 0)}{'○'.repeat(Math.max(0, (bout.gritMax || 3) - (bout.grit?.[i] || 0)))}</span>}{i === 1 && live && bout.intent && !hidden && <em className={`bout-chip intent k-${bout.intent.kind}`} data-test="bout-intent">{bout.intent.icon} {bout.intent.label}</em>}{fav === i && !(bout.dark && live) && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
             </div>
           );
         })}
@@ -263,7 +310,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
           )}
           {beat?.special && !landed && <div key={`s${pos.i}`} className={`bout-super s${beat.r.by}${beat.r.tier >= 4 ? ' cap' : ''}${pos.phase === 'act' ? ' go' : ''}`} style={{ '--fx': EFFECT_COLOR[beat.r.effect] }}><small>{fighters[beat.r.by].name}</small><strong>{beat.r.ability}</strong></div>}
           {beat?.r.critical && landed && <strong key={`c${pos.i}`} className="bout-stamp crit">CRITICAL!</strong>}
-          {pos.phase === 'finish' && <strong className="bout-stamp end">{jarred ? 'CAUGHT!' : plan.ending === 'ko' ? 'K.O.' : 'TIME!'}</strong>}
+          {pos.phase === 'finish' && <strong className="bout-stamp end">{jarred ? 'CAUGHT!' : plan.ending === 'forfeit' ? 'TOWEL!' : plan.ending === 'ko' ? 'K.O.' : 'TIME!'}</strong>}
         </div>
         {toss && <Toss toss={toss} />}
         {done && bout.rage && <div className={`bout-rage${reduced ? ' still' : ''}`} role="alert" data-test="bout-rage"><strong>ROID RAGE</strong><span>{bout.you.name} went berserk</span><small>The {bout.rage.killed} is not getting up. Ever.</small></div>}
@@ -274,19 +321,19 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         {bout.stake !== undefined && <p className="bout-payment" data-test="bout-payment">{payment}</p>}
         {bout.spoils?.length > 0 && <p className="bout-payment" data-test="bout-spoils">{bout.spoils.join(' · ')}</p>}
         {bout.xpEarned !== undefined && <p className="bout-xp">{replay ? `This bout awarded ${bout.xpEarned} XP.` : `+${bout.xpEarned} battle XP`}{bout.levelAfter > bout.levelBefore && <> · {replay ? 'Reached' : 'Level up!'} level {bout.levelAfter}</>}</p>}
-        {!replay && !fainted && hp[0] > 0 && hp[0] < maxHp[0] && <p className="small muted">{bout.carry != null ? `${bout.you.name} takes ${bout.carry}% health into the next round.` : `${bout.you.name} is back to full HP.`}</p>}
+        {!replay && !fainted && hp[0] > 0 && hp[0] < maxHp[0] && <p className="small muted">{bout.carry != null ? `${bout.you.name} takes ${bout.carry}% health into the next round.` : `${bout.you.name} finishes on ${hp[0]}/${maxHp[0]} HP.`}</p>}
         {bout.pot > 0 && <p className="bout-payment">{money(bout.pot)} pot</p>}
         {replay && <p className="small muted">{bout.you.owner ? 'Seen from the rafters. No XP, no money.' : 'Replay only. No extra XP or money.'}</p>}
-      </> : quit ? (bout.wild ? 'Run, and it keeps the tunnel.' : 'There is no running from a bug fight. Giving up counts as a loss.') : line}</div>
+      </> : quit ? (bout.wild ? `Run, and it keeps the tunnel. ${bout.you.name} keeps ${hp[0]}/${maxHp[0]} HP.` : `Throw in the towel? Counts as a loss${bout.stake > 0 ? ` (${money(bout.stake)} stake lost)` : ''}, and ${bout.you.name} walks out on ${hp[0]}/${maxHp[0]} HP instead of fainting.`) : line}</div>
       {live && bout.tell && !quit && <p className="bout-tell" role="status" data-test="bout-tell">{bout.tell}</p>}
       {live && bout.moves && !quit && <Moves bout={bout} onLine={onLine} />}
       <div className="bout-acts">
         {onSound && <button className="btn ghost small" onClick={onSound} aria-pressed={!!sound} aria-label="Fight sounds" title="Fight sounds">{sound ? '🔊' : '🔈'}</button>}
         {!done && !live && <button className={`btn small${fast ? ' on' : ' ghost'}`} onClick={() => setFast(!fast)} aria-pressed={fast} data-test="bout-fast">⏩ {FAST}× speed</button>}
         {!done && !live && <button className="btn ghost small" onClick={skip} data-test="bout-skip">Skip to the end</button>}
-        {live && !onForfeit && <button className="btn ghost small" onClick={onClose} data-test="bout-leave">Leave it to {bout.you.name}</button>}
-        {live && onForfeit && !quit && <button className="btn ghost small" onClick={() => setQuit(true)} data-test="bout-run">Run</button>}
-        {live && quit && <><button className="btn small" onClick={() => setQuit(false)}>Fight on</button><button className="btn ghost small" onClick={() => { setQuit(false); onForfeit(); }} data-test="bout-forfeit">Give up</button></>}
+        {live && !quit && (onLeave || !onForfeit) && <button className="btn ghost small" onClick={onLeave || onClose} data-test="bout-leave">Leave it to {bout.you.name}</button>}
+        {live && onForfeit && !quit && <button className="btn ghost small" onClick={() => setQuit(true)} data-test="bout-run">{bout.wild ? 'Run' : 'Throw in towel'}</button>}
+        {live && quit && <><button className="btn small" onClick={() => setQuit(false)}>Fight on</button><button className="btn ghost small" onClick={() => { setQuit(false); onForfeit(); }} data-test="bout-forfeit">{bout.wild ? 'Give up' : 'Towel in'}</button></>}
         {done && fainted && <button className="btn small bout-center" onClick={() => { onClose(); navigate('/barn/center'); }} data-test="bout-fainted">{bout.you.name} fainted — visit the Bug Center →</button>}
         {done && <button ref={closeButton} className={`btn small${fainted ? ' ghost' : ''}`} onClick={onClose} data-test="bout-close">{fainted ? 'Later' : closeLabel}</button>}
       </div>
