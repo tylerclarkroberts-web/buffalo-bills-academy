@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROSTER, ABILITY_LEVELS } from '../server/engine/creatures.js';
 import { MOVE_IDS, STANCES, movesFor, battleFor, combatStats } from '../server/engine/bug-combat.js';
-import { simulateBout, startBout, stepBout, MAX_ROUNDS } from '../server/engine/bout.js';
+import { simulateBout, startBout, stepBout, odds, MAX_ROUNDS } from '../server/engine/bout.js';
 
 const fighter = (species, specials = [], stance = 'balanced', level = 10) => ({ species, name: species, level, mood: 80, plain: true, battle: { stance, specials } });
 const firstMove = (bout, by) => bout.rounds.find(event => event.by === by && event.type === 'move');
@@ -33,9 +33,9 @@ test('a bug left alone reaches for every special it has learned; only the stance
   assert.deepEqual(battleFor('ceroplophana', 10, 0, { stance: 'defensive', specials: [] }), { stance: 'defensive', specials: all }, 'an older save that chose two no longer limits it');
   assert.deepEqual(battleFor('ceroplophana', 4, 0, { stance: 'constructor', specials: ['capstone', 'basic'] }), { stance: 'balanced', specials: ['technique', 'signature'] });
   assert.deepEqual(battleFor('ceroplophana', 3, 3).specials, ['technique', 'signature'], 'a move learned on the old schedule stays learned');
-  assert.deepEqual(combatStats(1), { maxHp: 100, damageMultiplier: 1 });
-  assert.deepEqual(combatStats(3), { maxHp: 110, damageMultiplier: 1.06 });
-  assert.deepEqual(combatStats(10), { maxHp: 145, damageMultiplier: 1.27 });
+  assert.deepEqual(combatStats(1), { maxHp: 100, damageMultiplier: 1, statScale: 1 });
+  assert.deepEqual(combatStats(3), { maxHp: 112, damageMultiplier: 1.082, statScale: 1.04 });
+  assert.deepEqual(combatStats(10), { maxHp: 160, damageMultiplier: 1.409, statScale: 1.18 });
   assert.deepEqual(combatStats(100), combatStats(30), 'nothing grows past level 30');
   assert.deepEqual(combatStats(NaN), combatStats(3));
 });
@@ -105,13 +105,32 @@ test('venom adds bounded damage events, healing restores HP, and stance changes 
   assert.equal(firstMove(defensive, 0).effect, 'guard');
 });
 
-test('levels without a new move still improve combat strength', () => {
-  let score = 0;
-  for (let seed = 0; seed < 600; seed++) {
-    const bout = simulateBout(fighter('ceroplophana', ['technique', 'signature'], 'balanced', 7), fighter('ceroplophana', ['technique', 'signature'], 'balanced', 6), seed);
-    score += bout.winner === 0 ? 1 : bout.winner === null ? 0.5 : 0;
-  }
-  assert.ok(score / 600 > 0.55 && score / 600 < 0.88, `adjacent-level score ${score / 600}`);
+test('levels without a new move still improve combat strength and compound across level gaps', () => {
+  const winRate = (aLv, bLv, n = 400) => {
+    let score = 0;
+    for (let seed = 0; seed < n; seed++) {
+      const bout = simulateBout(fighter('ceroplophana', ['technique', 'signature'], 'balanced', aLv), fighter('ceroplophana', ['technique', 'signature'], 'balanced', bLv), seed);
+      score += bout.winner === 0 ? 1 : bout.winner === null ? 0.5 : 0;
+    }
+    return score / n;
+  };
+  const sixVsFive = winRate(6, 5, 600);
+  const sevenVsSix = winRate(7, 6, 600);
+  const eightVsSix = winRate(8, 6, 400);
+  const nineVsFive = winRate(9, 5, 400);
+  assert.ok(sixVsFive > 0.70 && sixVsFive < 0.92, `Lv 6 vs Lv 5 score ${sixVsFive}`);
+  assert.ok(sevenVsSix > 0.75 && sevenVsSix < 0.96, `Lv 7 vs Lv 6 score ${sevenVsSix}`);
+  assert.ok(eightVsSix > 0.92, `2-level gap (Lv 8 vs Lv 6) score ${eightVsSix}`);
+  assert.ok(nineVsFive > 0.99, `4-level gap (Lv 9 vs Lv 5) score ${nineVsFive}`);
+
+  // Explicit level-delta modifiers in odds(): fighting up lowers hit chance and damage; fighting down raises both.
+  const evenS = startBout(fighter('ceroplophana', [], 'balanced', 6), fighter('ceroplophana', [], 'balanced', 6), 'delta');
+  const upS = startBout(fighter('ceroplophana', [], 'balanced', 5), fighter('ceroplophana', [], 'balanced', 9), 'delta');
+  const downS = startBout(fighter('ceroplophana', [], 'balanced', 9), fighter('ceroplophana', [], 'balanced', 5), 'delta');
+  assert.ok(odds(upS, 0).basic.hit < odds(evenS, 0).basic.hit, 'fighting up lowers hit chance');
+  assert.ok(odds(downS, 0).basic.hit > odds(evenS, 0).basic.hit, 'fighting down raises hit chance');
+  assert.ok(odds(upS, 0).basic.dmg[1] < odds(evenS, 0).basic.dmg[1], 'fighting up lowers damage against scaled defense');
+  assert.ok(odds(downS, 0).basic.dmg[1] > odds(evenS, 0).basic.dmg[1], 'fighting down raises damage');
 });
 
 test('only piercing capstones advertise the 5% critical chance', () => {

@@ -70,11 +70,12 @@ test('the Bug Ledger entry for the stick insect uses the verified history', () =
   assert.match(bug.size, /12 to 15 cm/);
 });
 
-test('at level 30 the stick insect has 245 HP and hits nearly twice as hard as a hatchling', () => {
+test('at level 30 the stick insect has 341 HP and compounds over a hatchling', () => {
   assert.equal(STICK_LEVEL, 30);
   const s = combatStats(30);
-  assert.equal(s.maxHp, 245);
-  assert.ok(Math.abs(s.damageMultiplier - 1.87) < 1e-9);
+  assert.equal(s.maxHp, 341);
+  assert.ok(Math.abs(s.damageMultiplier - 2.665) < 1e-9);
+  assert.ok(Math.abs(s.statScale - 1.58) < 1e-9);
 });
 
 test('once knocked out, each jar is exactly 1% on its own stream, never the payout roll', (t) => {

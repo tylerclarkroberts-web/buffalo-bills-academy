@@ -40,7 +40,7 @@ test('the preview battle names the stick insect at level 30 and STEEZE as STEEZE
   assert.equal(stick.them.species, 'dryococelus');
   assert.equal(stick.them.name, 'Lord Howe Island Stick Insect');
   assert.equal(stick.them.level, 30);
-  assert.equal(stick.maxHp[1], 245);
+  assert.equal(stick.maxHp[1], 341);
   const steeze = previewBout('steeze');
   assert.equal(steeze.them.species, 'steeze');
   assert.equal(steeze.them.name, 'STEEZE');

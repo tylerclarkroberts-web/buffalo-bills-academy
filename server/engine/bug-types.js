@@ -77,13 +77,33 @@ export const edge = (a, b) => (TYPES[a]?.beats.includes(b) ? 1 : TYPES[b]?.beats
 /** The types that beat `type`, by key. */
 export const weakTo = (type) => Object.keys(TYPES).filter((other) => TYPES[other].beats.includes(type));
 
-// What an edge is worth to each hit. Fights are close, so a little goes a long way: with these, over every pairing
-// at equal level with both bugs left to themselves, the type that beats the other wins about four fights in five,
-// roughly what two levels are worth.
-export const EDGE = { strong: 1.1, weak: 0.92 };
+// What an edge is worth to each hit, plus per-type matchup bonuses (extra hit damage, accuracy/dodge or stronger venom).
+// Over every pairing at equal level with both bugs left to themselves, the type that beats the other wins ~92-93% of bouts.
+export const EDGE = { strong: 1.18, weak: 0.84 };
+export const TYPE_EDGE = {
+  brawler: { strong: 1.22, weak: 0.84 },
+  fire:    { strong: 1.21, weak: 0.84 },
+  ambush:  { strong: 1.18, weak: 0.85, aim: 0.04 },
+  flier:   { strong: 1.17, weak: 0.85, dodge: 0.045 },
+  water:   { strong: 1.17, weak: 0.84, dodge: 0.04 },
+  dazzle:  { strong: 1.20, weak: 0.83, dodge: 0.055 },
+  shell:   { strong: 1.15, weak: 0.83 },
+  toxic:   { strong: 1.17, weak: 0.84, venom: 1.25 },
+  sonic:   { strong: 1.19, weak: 0.84, aim: 0.04 },
+};
+// How much hit avoidance leans on Defense vs. Agility (`spd`), by defending type (`pierce` ignores Defense deflection and checks `spd`).
+export const EVADE_DEF_WEIGHT = {
+  shell: 0.65, brawler: 0.55, ambush: 0.45, toxic: 0.45,
+  fire: 0.3, sonic: 0.2, water: 0.15, dazzle: 0.1, flier: 0.1,
+};
+export function evadeStatOf(type, stats, pierce = false) {
+  if (!type || pierce) return stats.spd;
+  const w = EVADE_DEF_WEIGHT[type] ?? 0;
+  return w * stats.def + (1 - w) * stats.spd;
+}
 // What every bug of a type gets, whatever its species or level. The numbers were set the same way as the traits:
-// every pairing fought at levels 1, 5 and 10 until each type's record sat within about five points of even, with the
-// edge still worth about four fights in five. `toxin` is poison damage a turn; the rest are shares.
+// every pairing fought at level 5 until each type's record sat within about five points of even, with the
+// edge still worth about nine fights in ten. `toxin` is poison damage a turn; the rest are shares.
 export const PERK = { quick: 0.06, heavy: 0.05, armour: 0.09, toxin: 2, strike: 0.4, startle: 0.5, flare: 0.1, loud: 0.35, dive: 0.06 };
 const pct = (x) => `${Math.round(x * 100)}%`;
 const PERKS = {
@@ -101,7 +121,18 @@ const PERKS = {
 export const perkFor = (type) => { const [name, text] = PERKS[type] || []; return name ? { name, description: text() } : null; };
 
 /** What a hit from `attacker` (a species) is multiplied by against `target`. A bug with no type (none, or a plain test fighter) has no edge. */
-export const typeEdge = (attacker, target) => { const e = edge(typeOf(attacker), typeOf(target)); return e > 0 ? EDGE.strong : e < 0 ? EDGE.weak : 1; };
+export const typeEdge = (attacker, target) => {
+  const at = typeOf(attacker), dt = typeOf(target), e = edge(at, dt);
+  return e > 0 ? (TYPE_EDGE[at]?.strong ?? EDGE.strong) : e < 0 ? (TYPE_EDGE[dt]?.weak ?? EDGE.weak) : 1;
+};
+export const typeAimEdge = (attackerType, targetType) => {
+  if (!attackerType || !targetType) return 0;
+  const e = edge(attackerType, targetType);
+  return e > 0 ? (TYPE_EDGE[attackerType]?.aim || 0) : e < 0 ? -(TYPE_EDGE[targetType]?.dodge || 0) : 0;
+};
+export const typeVenomEdge = (attackerType, targetType) => (
+  attackerType && targetType && edge(attackerType, targetType) > 0 ? (TYPE_EDGE[attackerType]?.venom || 1) : 1
+);
 
 // How often a common, an uncommon and a rare turn up, to each other: as a wild bug in the mine on any day (rares
 // only from RARE_TIER up), and in an egg, which is always a common.

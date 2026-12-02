@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, idOf } from '../server/barn.js';
-import { Circuit, RIBBON_XP, PURSE, TRAINED, rivalSpecies, scaled, AREAS, BOSSES, PRIZES, prizesOf, HOUSE } from '../server/circuit.js';
+import { Circuit, RIBBON_XP, PURSE, TRAINED, BOARD, rivalSpecies, scaled, AREAS, BOSSES, PRIZES, prizesOf, HOUSE } from '../server/circuit.js';
 import { Shop } from '../server/shop.js';
 import { WILD } from '../server/pvp.js';
 import { typeOf, edge } from '../server/engine/bug-types.js';
@@ -129,12 +129,21 @@ test('a beaten trainer pays its purse once, and a ribbon pays more but no longer
   assert.equal(levelFor(xpFor(15)), 9);
 });
 
-test('circuit bugs are drilled: a barn bug a level below one seldom wins on its own', () => {
+test('circuit bugs are lightly drilled: a level below loses often, while a level 9 with a type edge dominates a level 5', () => {
   let won = 0, n = 0;
   for (const mine of ['lamprima', 'pyrops', 'eupholus', 'gyrinus']) for (const theirs of ['trachelophorus', 'nemoptera', 'sagra']) for (let k = 0; k < 20; k++) {
-    won += simulateBout({ species: mine, level: 4, mood: 75 }, { species: theirs, level: 5, mood: 100, gear: 0.06, defense: 0.06, trained: TRAINED }, `drill:${k}`).winner === 0 ? 1 : 0; n++;
+    won += simulateBout({ species: mine, level: 4, mood: 75 }, { species: theirs, level: 5, mood: 70, gear: 0, defense: 0, trained: TRAINED }, `drill:${k}`).winner === 0 ? 1 : 0; n++;
   }
-  assert.ok(won / n < 0.2, `a level 4 beat a trained level 5 in ${Math.round((won / n) * 100)}% of fights`);
+  assert.ok(won / n < 0.35, `a level 4 beat a trained level 5 in ${Math.round((won / n) * 100)}% of fights`);
+
+  let highWon = 0, highN = 0;
+  for (const [mine, theirs] of [['nemoptera', 'lamprima'], ['lamprima', 'eupholus'], ['eupholus', 'platymeris'], ['platymeris', 'deroplatys']]) {
+    for (let k = 0; k < 25; k++) {
+      const w = simulateBout({ species: mine, level: 9, mood: 50 }, { species: theirs, level: 5, mood: 70, gear: 0, defense: 0, trained: TRAINED }, `hi:${k}`).winner;
+      highWon += w === 0 ? 1 : w === null ? 0.5 : 0; highN++;
+    }
+  }
+  assert.ok(highWon / highN > 0.99, `a level 9 with a type edge beat a level 5 CPU in ${Math.round((highWon / highN) * 100)}% of fights`);
 });
 
 test('the Culvert opens with ribbon 1; the Nephew brings whatever beats your partner, and keeps it', (t) => {
@@ -464,7 +473,7 @@ test('the Fairgrounds: four judges in a row lift the cap to 20, and the rosette 
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) them.ribbons[n] = 1; for (const id of ['nephew5', 'marjorie', 'hollis', 'gunt', 'korn']) them.done[id] = 1;
   barn.bugs(other)[0].xp = xpFor(18); barn.save();
   const theirs = barn.fights.get(circuit.fight(other, 'Rival', { stop: 'champion' }).live);
-  assert.deepEqual([theirs.fighters[1].owner, theirs.fighters[1].species, theirs.fighters[1].trained], ['Tester', sp, 0.22]);
+  assert.deepEqual([theirs.fighters[1].owner, theirs.fighters[1].species, theirs.fighters[1].trained], ['Tester', sp, BOARD]);
   theirs.S.hp = [40, 0]; barn.fights.finish(theirs, 0);
   assert.deepEqual([circuit.doc.champion.pid, table().heldBy, table().done, table().purse], [other, 'Rival', null, 0]);
   const again = cash + PURSE.champion * 9; beat('champion', 1);

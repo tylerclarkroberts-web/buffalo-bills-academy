@@ -212,11 +212,11 @@ test('a typical mid-level bug can beat it with effort, and it is not a pushover'
   let wins = 0, n = 80;
   for (let s = 0; s < n; s++) {
     const o = simulateBout(
-      { species: 'lamprima', name: 'Lamprima', level: 8, mood: 80 },
+      { species: 'chrysochroa', name: 'Chrysochroa', level: 8, mood: 80 },
       { species: 'menacanthus', name: 'Turkey Louse', level: 9, mood: 80 },
       `louse:${s}`,
     );
     if (o.winner === 0) wins++;
   }
-  assert.ok(wins >= 8 && wins <= 60, `level 8 stag vs level 9 louse won ${wins}/${n}`);
+  assert.ok(wins >= 8 && wins <= 60, `level 8 neutral vs level 9 louse won ${wins}/${n}`);
 });

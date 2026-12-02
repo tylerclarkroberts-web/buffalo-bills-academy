@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { simulateBout, startBout, stepBout, odds } from '../server/engine/bout.js';
 import { ROSTER } from '../server/engine/creatures.js';
-import { TYPES, WHY, LIVE_TYPES, RARITY, EDGE, PERK, typeOf, rarityOf, edge, weakTo, typeEdge, perkFor } from '../server/engine/bug-types.js';
+import { TYPES, WHY, LIVE_TYPES, RARITY, EDGE, TYPE_EDGE, EVADE_DEF_WEIGHT, PERK, typeOf, rarityOf, edge, weakTo, typeEdge, evadeStatOf, typeAimEdge, typeVenomEdge, perkFor } from '../server/engine/bug-types.js';
 import { TRAIT, traitFor } from '../server/engine/bug-combat.js';
 
 test('the chart: nothing beats itself or its own beater, every pairing has its reason, and every type beats three and loses to three', () => {
@@ -29,7 +29,7 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
     assert.ok(bug.facts.length >= 5 && bug.sources.length >= 1, `${bug.id} has its facts and where they came from`);
   }
   assert.deepEqual(ROSTER.filter((bug) => rarityOf(bug.id) === 3).map((bug) => bug.id), ['pheropsophus', 'brevisana', 'halobates', 'phloeodes', 'arachnocampa', 'peruphasma', 'ampulex', 'colobopsis', 'menacanthus']);
-  assert.deepEqual([typeEdge('nemoptera', 'lamprima'), typeEdge('lamprima', 'nemoptera'), typeEdge('nemoptera', 'eupholus'), typeEdge('nemoptera', 'nemoptera')], [EDGE.strong, EDGE.weak, 1, 1], 'Flier on Brawler, Brawler on Flier, no edge, same type');
+  assert.deepEqual([typeEdge('nemoptera', 'lamprima'), typeEdge('lamprima', 'nemoptera'), typeEdge('nemoptera', 'eupholus'), typeEdge('nemoptera', 'nemoptera')], [TYPE_EDGE.flier.strong, TYPE_EDGE.flier.weak, 1, 1], 'Flier on Brawler, Brawler on Flier, no edge, same type');
   assert.deepEqual([typeEdge(null, 'lamprima'), typeEdge('lamprima', null), typeEdge('nobody', 'lamprima')], [1, 1, 1], 'a fighter with no type has no edge either way');
 });
 
@@ -49,7 +49,7 @@ test('in the ring the type that beats the other wins about four fights in five, 
     assert.ok(won / fought > 0.35 && won / fought < (rarityOf(mine.id) === 4 ? 0.8 : 0.65), `${mine.id} wins ${Math.round((100 * won) / fought)}% of its level 5 bouts`);
   }
   const edgeRate = favoured[0] / favoured[1];
-  assert.ok(edgeRate > 0.74 && edgeRate < 0.86, `the favoured type wins ${Math.round(100 * edgeRate)}%`);
+  assert.ok(edgeRate > 0.86 && edgeRate < 0.97, `the favoured type wins ${Math.round(100 * edgeRate)}%`);
   for (const [type, [won, fought]] of Object.entries(byType)) assert.ok(Math.abs(won / fought - 0.5) < 0.06, `${type} wins ${Math.round((100 * won) / fought)}% over the field`);
   // (with the perks on, levels 1 and 10 were measured too: every type within about five points of even, the edge 77% to 79%)
   // a plain fighter (tests, balance runs) has no type, so the same pairing fought plain does not lean
@@ -64,8 +64,20 @@ test('each type has its perk, and it works from level 1', () => {
   const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 1, `${what}: ${got}, about ${want}`);
   for (const type of LIVE_TYPES) assert.ok(perkFor(type).name && perkFor(type).description, `${type} says what it gives`);
 
-  // Flier, Quick: two targets of the same speed, one of them a Flier
-  assert.ok(Math.abs(open('lamprima', 'chrysochroa').mine.basic.hit - open('lamprima', 'phrictus').mine.basic.hit - PERK.quick) < 1e-9);
+  // Flier, Quick: two targets of the same speed, one of them a Flier (Flier also dodges Brawler via type edge)
+  assert.ok(Math.abs(open('lamprima', 'chrysochroa').mine.basic.hit - open('lamprima', 'phrictus').mine.basic.hit - (PERK.quick + TYPE_EDGE.flier.dodge)) < 1e-9);
+  // Pure Quick on a neutral pairing (Shell on Flier)
+  assert.ok(Math.abs(open('onymacris', 'phrictus', { plain: true }).mine.basic.hit - open('onymacris', 'phrictus').mine.basic.hit - PERK.quick) < 1e-9);
+  // Type-dependent Defense vs. Agility evasion: high-def Shell (eupholus 2/5/2) turns aside basic strikes via def, while pierce checks spd (2)
+  assert.equal(evadeStatOf('shell', { atk: 2, def: 5, spd: 2 }), EVADE_DEF_WEIGHT.shell * 5 + (1 - EVADE_DEF_WEIGHT.shell) * 2);
+  assert.equal(evadeStatOf('shell', { atk: 2, def: 5, spd: 2 }, true), 2);
+  const vsBalanced = open('lamprima', 'chrysochroa', { level: 10 }).mine, vsShell = open('lamprima', 'eupholus', { level: 10 }).mine;
+  assert.ok(vsShell.basic.hit < vsBalanced.basic.hit, 'Shell uses high Defense to deflect basic hits');
+  assert.ok(vsShell.capstone.hit > vsShell.basic.hit, 'pierce bypasses Shell Defense deflection');
+  // Toxic type edge amplifies venom tick damage against countered types (e.g. Toxic vs Brawler)
+  assert.equal(typeVenomEdge('toxic', 'brawler'), TYPE_EDGE.toxic.venom);
+  assert.ok(open('platymeris', 'lamprima').mine.technique.venom[0] > open('platymeris', 'onymacris').mine.technique.venom[0], 'Toxic venom hits countered types harder');
+  assert.ok(typeAimEdge('ambush', 'flier') > 0 && typeAimEdge('brawler', 'flier') < 0);
   // Brawler, Heavy: every hit, against a type it has no edge on, set beside the same fight with no types
   for (const move of ['basic', 'technique']) near(open('lamprima', 'manticora').mine[move].dmg[1], open('lamprima', 'manticora', { plain: true }).mine[move].dmg[1] * (1 + PERK.heavy), `a Brawler's ${move}`);
   // Shell, Armour: less from a plain hit, nothing off a pierce (a Flier has no edge on a Shell)

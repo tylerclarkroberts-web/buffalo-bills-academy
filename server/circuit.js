@@ -57,10 +57,9 @@ export const rivalSpecies = (partnerSpecies) => {
   const beats = weakTo(typeOf(partnerSpecies) || 'brawler');
   return ROSTER.find((bug) => rarityOf(bug.id) === 1 && beats.includes(typeOf(bug.id)))?.id || 'lamprima';
 };
-// Circuit bugs are drilled: in top condition, with the best gear, and TRAINED more health and damage than a barn bug
-// of their level. With both left to themselves, a barn bug of the same level wins about one fight in eight.
-export const TRAINED = 0.1;
-const BOARD = 0.22; // the Fair Board's bugs, and whichever bug holds the rosette, are drilled harder still
+// Circuit bugs are lightly drilled: higher condition and modest gear at boss/judge tiers, and TRAINED more health and damage.
+export const TRAINED = 0.03;
+export const BOARD = 0.08; // the Fair Board's bugs, and whichever bug holds the rosette, are drilled harder still
 /** An area is open with the ribbon it follows (`needs`), or, past the any-order four, with enough ribbons of any kind (`held`). */
 export const areaOpen = (me, area) => (!area.needs || !!me.ribbons[area.needs]) && Object.keys(me.ribbons).length >= (area.held || 0);
 // Until somebody wins the circuit, the house holds the rosette. After that it is a copy of the bug that took it,
@@ -128,7 +127,7 @@ export const AREAS = [{
       intro: ['Gil. Waterbeds. Thirty-one years. Everything is better as water.', 'Two bugs. In a minute this drain fills, and anything that can\'t swim loses a little every turn.', 'Bring a Water bug. Or don\'t, and learn something about lumbar support.'],
       next: 'That one was a floor model.', sub: 'See? No give. Send in another.',
       won: 'You\'d sleep like a baby on one. Take the ribbon. Take a brochure.', lost: 'Sunk. Come back when you\'ve got something that floats.' },
-    { id: 'those', kind: 'boss', who: 'The Storm Drain', poster: 'THOSE!', trained: 0.4,
+    { id: 'those', kind: 'boss', who: 'The Storm Drain', poster: 'THOSE!', trained: 0.14,
       bugs: [{ species: 'solenopsis', name: 'THOSE!', level: 8, stance: 'aggressive' }],
       intro: ['Something came down the drain from behind the feed store. The big bags. The ones with the warning.', 'It is an ant. It is not the size an ant is.'],
       won: 'It goes back down the pipe. The pipe was not built for this.', lost: 'It keeps the drain. It was keeping it anyway.' },
@@ -250,7 +249,7 @@ export const AREAS = [{
       intro: ['Up here. Projection booth. Mind the cans.', 'I have run every picture ever shown at the Starlite. Both of them.', 'When a scene goes badly for my bug, I run it back. Once a bug. Union rules.'],
       next: 'Reel change. Stay in your vehicle.', sub: 'Reel change.',
       won: 'That\'s the end of the picture. Nobody has stayed for the end before. Here. Ribbon. And the popcorn, it\'s from 1987, it\'s fine.', lost: 'We run it again at nine. And at eleven.' },
-    { id: 'mothera', kind: 'boss', who: 'MOTHERA', poster: 'MOTHERA vs. the Porch Light', rule: 'flicker', tell: 'The projector bulb dims.', trained: 0.3,
+    { id: 'mothera', kind: 'boss', who: 'MOTHERA', poster: 'MOTHERA vs. the Porch Light', rule: 'flicker', tell: 'The projector bulb dims.', trained: 0.10,
       bugs: [{ species: 'nemoptera', name: 'MOTHERA', level: 17, stance: 'aggressive' }],
       intro: ['The screen bulges. Something forty feet tall steps down off it.', 'It is the size of a lacewing by the time it reaches the gravel.', 'It has not noticed. Do not tell it.'],
       won: 'MOTHERA returns to the screen. The screen is a bedsheet. It was always a bedsheet.', lost: 'MOTHERA has found the projector bulb. This could take all night.' },
@@ -402,9 +401,11 @@ export class Circuit {
     const fightId = crypto.randomBytes(9).toString('base64url');
     const wild = stop.kind === 'wild', prizes = prizesOf(me).map((prize) => prize.id);
     if (wild) me.catch = null; // a new fight: whatever was lying there has gone
+    const elite = stop.kind === 'judge' || stop.kind === 'champion', major = stop.kind === 'leader' || stop.kind === 'boss';
+    const cpuSpec = elite ? { mood: 90, gear: 0.04, defense: 0.04 } : major ? { mood: 80, gear: 0.02, defense: 0.02 } : { mood: 70, gear: 0, defense: 0 };
     const fighters = [{ ...this.barn.fighter(pid, pen), owner: ownerName, ...(prizes.length ? { prizes } : {}), ...(health != null ? { health } : {}), ...(stop.rule === 'tribute' ? { lunch: null } : {}) },
       wild ? { species: foe.species, name: foe.name, level: foe.level, wild: true } : // nobody's bug: no drilling, no gear
-      { species: foe.species, name: foe.name, level: foe.level, mood: 100, gear: 0.06, defense: 0.06, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
+      { species: foe.species, name: foe.name, level: foe.level, ...cpuSpec, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
         ...(run?.foeHp != null ? { health: run.foeHp } : {}), ...(lunch ? { lunch } : {}), ...(stop.rule ? { rule: stop.rule, tell: stop.tell } : {}) }];
     this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, bugs: [pen.bornAt, null], seed: `${this.now()}:${fightId}`, watching: [pid],
       onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight) });
