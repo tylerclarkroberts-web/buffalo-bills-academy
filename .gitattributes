@@ -1,0 +1,4 @@
+# Check text out with LF everywhere: tests hash and pattern-match source files byte for byte.
+* text=auto eol=lf
+# Shipped as upstream wrote them (CRLF).
+client/public/doom/FREEDOOM-*.txt -text

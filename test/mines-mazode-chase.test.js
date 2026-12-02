@@ -105,7 +105,7 @@ test('riddle pools: three tiers, 20+ each, four distinct short options, ids uniq
   }
   assert.equal(Object.keys(RIDDLE_BY_ID).length, TIERS.reduce((a, t) => a + RIDDLES[t].length, 0));
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  const root = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'client');
+  const root = path.join(import.meta.dirname, '..', 'client');
   for (const file of walk(root).filter((p) => /\.(jsx?|mjs)$/.test(p))) assert.ok(!/(from|import)\s*\(?\s*['"][^'"]*(mazode-riddles|mazodeChase)/.test(fs.readFileSync(file, 'utf8')), `${file} must not import the answers`);
 });
 
