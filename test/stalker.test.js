@@ -1,7 +1,9 @@
 // The thing in the Acid Mines tunnels: when it may appear, how it follows, and that the acid makes it go away.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { makeMaze, rng } from '../server/engine/maze.js';
+import { MineScene } from '../client/src/mines/scene.js';
 import { Stalker, isCorner, fastCornerTurn, bfs, tileOf, TILE, SPAWN_AFTER_MS, MIN_GAP, PLAYER_SPEED, FAST_TURN_RAD } from '../client/src/mines/stalker.js';
 
 // A hand-drawn bit of tunnel: an L-corner at (3,1), a long corridor down x=3, a junction at (3,5).
@@ -107,6 +109,26 @@ test('it never traps the player: shoving into it sends it back down the trail', 
   const [tx, ty] = tileOf(st.x, st.z); const d = bfs(G, 3, 3);
   assert.ok(d[ty][tx] >= 3, 'reappears a few tiles away');
   assert.ok(!(ty > 3 && tx === 3), 'not in plain view down the corridor the player is facing');
+});
+
+// The scene's own walking rules against a real visitor, without a renderer.
+test('wedged between it and the tunnel wall still counts as a shove, and letting go for a moment keeps the count', () => {
+  for (const [name, held] of [['held', () => true], ['bumping', (t) => t % 1.8 < 1.5]]) {
+    const st = new Stalker(MAZE, { armed: true, rand: rng(4) });
+    st.state = 'stalking'; [st.x, st.z] = at(3, 3); // mid-corridor, in the way
+    const [x, z] = at(3, 1);
+    const me = Object.assign(Object.create(MineScene.prototype), { maze: MAZE, stalker: st, npcs: new Map(), pos: new THREE.Vector2(x, z),
+      yaw: Math.PI - 0.5, input: { f: 1, s: 0, t: 0, run: false }, bob: 0 }); // heading down the corridor at him, well off square
+    let t = 0, gaveWay = false;
+    for (; t < 12 && me.pos.y < 4 * TILE; t += 1 / 60) {
+      me.input.f = held(t) ? 1 : 0;
+      me.walk(1 / 60);
+      st.update(1 / 60, { t: 300 + t, x: me.pos.x, z: me.pos.y, yaw: me.yaw, pushing: me.pushing, elapsedMs: 99999 });
+      gaveWay ||= st.events.includes('relocate');
+    }
+    assert.ok(gaveWay, `${name}: he gives way`);
+    assert.ok(me.pos.y >= 4 * TILE, `${name}: the miner gets past (${t.toFixed(1)} s)`);
+  }
 });
 
 test('finding the acid makes it vanish for the rest of the shift; finding it first means it never comes', () => {
