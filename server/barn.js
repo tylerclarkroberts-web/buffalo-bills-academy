@@ -1591,8 +1591,8 @@ export class Barn {
    * A store consumable: bump one need and earn `xp` care XP (food also counts as a feed). Food leaves a `lunch`
    * ({ name, heal }) for the bug's next fight; it carries one, and keeps the bigger.
    */
-  boost(playerId, { stat, gain, fed = false, xp = fed ? CARE_XP : 0, lunch = null }) {
-    const pen = this.refresh(playerId);
+  boost(playerId, { stat, gain, fed = false, xp = fed ? CARE_XP : 0, lunch = null }, bug) {
+    const pen = this.refresh(playerId, bug);
     if (!pen || pen.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
     const now = this.now(); const n = this.needs(pen, now);
     for (const st of STATS) pen.stats[st] = { v: n[st], at: now };
@@ -1604,8 +1604,8 @@ export class Barn {
     return this.view(playerId);
   }
   /** Automatic feeder (bought in the General Store): fills Fed, Mood and Clean, keeps them full and pauses the starvation clock for `ms`. */
-  addFeeder(playerId, ms) {
-    const pen = this.refresh(playerId);
+  addFeeder(playerId, ms, bug) {
+    const pen = this.refresh(playerId, bug);
     if (!pen || pen.stage !== 'creature') throw new GameError('The feeder needs a hatched bug to feed.', 409);
     const now = this.now();
     for (const st of STATS) pen.stats[st] = { v: 100, at: now };

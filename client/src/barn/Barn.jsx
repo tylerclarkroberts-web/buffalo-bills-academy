@@ -2,6 +2,7 @@
 // the page only draws it and asks the server to feed, play or clean. Care scrolls on small screens.
 // v33: residents are real bugs drawn as pixel sprites, with a paged "Field notes" sheet; neglect warnings; a gravestone.
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, refreshSession, useSession } from '../api.js';
 import { money } from '../util.js';
 import { SignIn } from '../Home.jsx';
@@ -28,6 +29,7 @@ import Trades from './Trades.jsx';
 import { LORE, loreLine } from '../../../server/engine/lore.js';
 import { isSteeze, careLabel, steezeCareLine } from '../../../server/engine/steeze.js';
 import { navigate } from '../App.jsx';
+import { foodEffect, fedMessage, lunchLabel, foodWaitMs } from '../store/foodCopy.js';
 import './barn.css';
 
 const BugCenter = lazy(() => import('../bugcenter/BugCenter.jsx'));
@@ -267,6 +269,46 @@ function CombatPane({ pen, battle, draft, setDraft, save, busy, locked }) {
 
 /** One living bug: what it is and its record up top; the bug, its card (or combat, or field notes) and its care side by side. */
 /** A fight's damage stays on the bug: heal items you carry (General Store), one tap each. None of them wakes a fainted bug. */
+
+/** Store food you carry: a meal on this bug, bigger than the free Feed, and a packed lunch. */
+function FoodRow({ pen, pantry, busy, wait, hint, dismissHint, feedFood, mealResult, clearMeal }) {
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState(pantry[0]?.id || '');
+  useEffect(() => { if (!pantry.some((x) => x.id === pick)) setPick(pantry[0]?.id || ''); }, [pantry, pick]);
+  useEffect(() => { if (mealResult && open) { const tmr = setTimeout(() => setOpen(false), 2400); return () => clearTimeout(tmr); } }, [mealResult, open]);
+  if (!pantry.length || pen.sick || pen.taken || pen.heesheeHeld || pen.fainted) return null;
+  const x = pantry.find((it) => it.id === pick) || pantry[0];
+  const ready = wait <= 0;
+  const stop = (e) => e.stopPropagation();
+  return (
+    <div className="barn-meal" onClick={stop}>
+      {hint && !open ? <aside className="barn-food-hint" data-test="barn-food-hint" role="status">
+        <p>You have bug food. Tap “Feed a meal” — it’s a bigger meal than the free Feed, and packs a lunch for the next fight.</p>
+        <button type="button" className="btn small ghost" onClick={dismissHint} data-test="barn-food-hint-ok">Got it</button>
+      </aside> : null}
+      <button type="button" className="barn-meal-btn" disabled={busy} onClick={() => { clearMeal?.(); setOpen(true); }} data-test="barn-feed-meal" aria-expanded={open} aria-haspopup="dialog">Feed a meal{pantry.reduce((n, it) => n + it.have, 0) > 0 ? <small>×{pantry.reduce((n, it) => n + it.have, 0)}</small> : null}</button>
+      {open && createPortal(<div className="barn-meal-sheet" role="dialog" aria-modal="true" aria-label={`Feed ${pen.name}`} data-test="barn-meal-sheet" onClick={() => !mealResult && setOpen(false)}>
+        <div className="panel" onClick={stop}>
+          <h2>Feed {pen.name}</h2>
+          {mealResult ? <p className="barn-meal-result" data-test="barn-meal-result">{mealResult}</p> : <>
+            <label className="barn-meal-pick">Food
+              <select value={x.id} onChange={(e) => setPick(e.target.value)} data-test="barn-meal-pick">
+                {pantry.map((it) => <option key={it.id} value={it.id}>{it.emoji ? `${it.emoji} ` : ''}{it.name} ×{it.have}</option>)}
+              </select>
+            </label>
+            <p className="small barn-meal-effect" data-test="barn-meal-effect">{foodEffect(x)}</p>
+            {!ready ? <p className="small muted" data-test="barn-meal-wait">Ready again in {left(wait)}.</p> : null}
+            <div className="barn-row">
+              <button type="button" className="btn" disabled={busy || !ready} onClick={() => feedFood(x.id)} data-test="barn-meal-confirm">Feed to {pen.name}</button>
+              <button type="button" className="btn ghost" onClick={() => setOpen(false)}>Cancel</button>
+            </div>
+          </>}
+        </div>
+      </div>, document.body)}
+    </div>
+  );
+}
+
 function HealRow({ pen, kit, busy, heal }) {
   if (pen.fainted || !(pen.health < 100) || pen.heesheeHeld) return null;
   const stop = (e) => e.stopPropagation(); // a tap here is not a poke
@@ -276,7 +318,7 @@ function HealRow({ pen, kit, busy, heal }) {
   </div>;
 }
 
-function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, replayLast, replayButton, kit = [], heal }) {
+function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, replayLast, replayButton, kit = [], heal, pantry = [], wait = 0, hint = false, dismissHint, feedFood, mealResult, clearMeal }) {
   const type = typeOf(pen.species), next = pen.abilities?.find((a) => !a.unlocked);
   const [letGo, setLetGo] = useState(false); // Release asks once, in place
   const [facts, setFacts] = useState(false);
@@ -312,6 +354,11 @@ function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFar
         {pen.heesheeHeld ? <span className="barn-mood m-fainted" data-test="barn-heeshee-chip">missing</span> : pen.heesheeAfraid ? <span className="barn-mood m-fainted" data-test="barn-heeshee-afraid-chip">afraid</span> : pen.taken ? <span className="barn-mood m-fainted" data-test="barn-taken-chip">ticket no. 2</span> : pen.fainted ? <><span className="barn-mood m-fainted" data-test="barn-fainted-chip">{pen.sick ? 'dying' : 'fainted'}</span><Dizzy size={64} className="barn-dizzy" label={`${pen.name} fainted`} /></> : <span className={`barn-mood m-${pen.mood}`}>{pen.mood}</span>}
         {pen.maxHp > 0 && <HpTag pen={pen} />}
         <HealRow pen={pen} kit={kit} busy={busy} heal={heal} />
+        <FoodRow pen={pen} pantry={pantry} busy={busy} wait={wait} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={clearMeal} />
+        {(pen.feederUntil > b.serverNow || pen.lunch) && <p className="barn-lunch-chip">
+          {pen.feederUntil > b.serverNow && <span data-test="barn-feeder">Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
+          {pen.lunch && <span data-test="barn-lunch">Lunch: {pen.lunch.name} (+{pen.lunch.heal} HP below half)</span>}
+        </p>}
       </div>
       <div className="bs-care" data-test="barn-progress">
         <div className="barn-needs">
@@ -327,7 +374,7 @@ function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFar
         </div>
         {(pen.feederUntil > b.serverNow || pen.lunch) && <p className="small barn-supplies">
           {pen.feederUntil > b.serverNow && <span className="barn-feeder" data-test="barn-feeder">🥣 Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
-          {pen.lunch && <span className="barn-feeder" data-test="barn-lunch">🍱 {pen.lunch.name}, +{pen.lunch.heal} HP</span>}
+          {pen.lunch && <span className="barn-feeder" data-test="barn-lunch">{lunchLabel(pen.lunch)}</span>}
         </p>}
         {letGo ? <div className="bs-letgo" role="group" aria-label={`Release ${pen.name}`}>
           <p className="small">Let {pen.name} go? It wanders off into the mines, where anyone can jar it. You included.</p>
@@ -420,7 +467,7 @@ function BarnHome({ me }) {
   // The stall on show: the one you picked ('build' is the slot that sells another), otherwise your partner.
   const [sel, setSel] = useState(null);
   const stable = b?.stable, pen = sel === 'build' || sel === 'farm' ? null : stable?.bugs.find((bug) => bug.id === sel) || b?.pen;
-  const pick = (id) => { setSel(id); setBattleDraft(null); setMsg(''); setErr(''); };
+  const pick = (id) => { setSel(id); setBattleDraft(null); setMsg(''); setErr(''); setMealResult(''); };
   // Your bug is in the ring right now: follow it blow by blow. When it ends, the next look at the Barn (take) swaps
   // in the finished bout, with its payout and XP, on the same ring. Walking away leaves the bug to its own picks.
   const [walkedOut, setWalkedOut] = useState(null); // the live fight you closed (not `left`: that's the clock formatter)
@@ -458,13 +505,32 @@ function BarnHome({ me }) {
     try { await work(); return true; } catch (e) { sfx.nope(); setErr(e.message); return false; }
     finally { pending.current = false; setBusy(false); load(); }
   };
-  // heal items carried from the General Store (catalog/bug.js `use: 'heal'`)
+  // heal items and bug food carried from the General Store
   const [kit, setKit] = useState([]);
-  const takeKit = (v) => setKit((v?.items || []).filter((x) => x.use === 'heal' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, hp: x.hp, have: v.own[x.id] })));
-  useEffect(() => { if (me) api('GET', '/shop').then(takeKit).catch(() => {}); }, [me?.id]);
+  const [pantry, setPantry] = useState([]);
+  const [shopUsed, setShopUsed] = useState({});
+  const [shopNow, setShopNow] = useState(0);
+  const [hint, setHint] = useState(false);
+  const [mealResult, setMealResult] = useState('');
+  const takeShop = (v) => {
+    setKit((v?.items || []).filter((x) => x.use === 'heal' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, hp: x.hp, have: v.own[x.id] })));
+    setPantry((v?.items || []).filter((x) => x.use === 'food' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, food: x.food, heal: x.heal, days: x.days, use: x.use, have: v.own[x.id] })));
+    setShopUsed(v?.used || {});
+    setShopNow(v?.serverNow || Date.now());
+    const ownsFood = (v?.items || []).some((x) => x.use === 'food' && v.own?.[x.id] > 0);
+    setHint(ownsFood && !v?.used?.food && !localStorage.getItem('barn.foodHint'));
+  };
+  useEffect(() => { if (me) api('GET', '/shop').then(takeShop).catch(() => {}); }, [me?.id]);
+  const dismissHint = () => { localStorage.setItem('barn.foodHint', '1'); setHint(false); };
   const heal = (id) => act(async () => {
-    const r = await api('POST', '/shop/use', { id, bug: pen.id }); takeKit(r);
+    const r = await api('POST', '/shop/use', { id, bug: pen.id }); takeShop(r);
     setMsg(`${r.healed.name} is back up to ${r.healed.hp}/${r.healed.maxHp} HP.`);
+  });
+  const feedFood = (id) => act(async () => {
+    const r = await api('POST', '/shop/use', { id, bug: pen.id }); takeShop(r);
+    if (r.fed) { setMsg(fedMessage(r.fed)); setMealResult(fedMessage(r.fed)); dismissHint(); }
+    sfx.feed?.();
+    return r;
   });
   const care = (action) => act(async () => {
       const r = await api('POST', '/barn/care', { action, bug: pen.id }); take(r); setPoke((n) => n + 1);
@@ -575,7 +641,7 @@ function BarnHome({ me }) {
         )}
         {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} now={now} busy={busy} care={care} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
           tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)}
-          replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} />}
+          replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} pantry={pantry} wait={foodWaitMs(shopUsed.food, shopNow)} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
         {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut(bout.id); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
         <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>
       </div>
