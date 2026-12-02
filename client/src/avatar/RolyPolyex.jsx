@@ -3,6 +3,7 @@
 // certain famous crown would sit: five ball-tipped feelers fanned over a curled, plated body. The winder is a
 // bug's head, the date window wears a compound-eye "cyclops", and the seconds hand ends in a tiny rolled-up bug.
 import React, { useId } from 'react';
+import { GrandCicadaArt } from './GrandCicada.jsx';
 import '../rolypolyex.css';
 
 const GOLD = ['#fff0b0', '#f1c84b', '#b8860b', '#7a5608'];
@@ -96,10 +97,11 @@ export function RolyPolyex({ size = 120, strap = true, glint = true, mini = fals
 }
 
 /** Drawn on a Bust's body (viewBox 100 x 110): a wrist raised at the lower right, the watch turned a little toward you. */
-export function WristWatch({ uid = 'rpw' }) {
+export function WristWatch({ uid = 'rpw', kind = 'roly' }) {
+  const cicada = kind === 'cicada';
   return (
-    <g className="b-watch" data-test="avatar-watch" transform="translate(52 72) rotate(-16 20 26) scale(.2)">
-      <RolyPolyexArt mini glint uid={uid} />
+    <g className={cicada ? 'b-watch b-watch-cicada' : 'b-watch'} data-test={cicada ? 'avatar-cicada' : 'avatar-watch'} transform="translate(52 72) rotate(-16 20 26) scale(.2)">
+      {cicada ? <GrandCicadaArt mini glint uid={uid} /> : <RolyPolyexArt mini glint uid={uid} />}
     </g>
   );
 }

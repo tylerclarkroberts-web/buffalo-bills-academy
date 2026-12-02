@@ -118,7 +118,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // The Roly Polyex: the poker leaderboard's top spot (server/pokerBoard.js). Checked after every finished hand and at boot.
   const pokerBoard = new PokerBoard({ store: service.store, now: service.now, eligible: (p) => typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true) });
   pokerBoard.avatarOf = (p) => avatars.info(p);
-  avatars.watchOf = (id) => pokerBoard.isHolder(id);
+  avatars.watchOf = (id) => pokerBoard.watchKind(id);
   service.pokerBoard = pokerBoard;
   service.onHandsRecorded = () => pokerBoard.update();
   pokerBoard.update();
@@ -327,6 +327,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return {
       id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), kind: p.kind || 'guest', since: p.createdAt,
       ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since } } : {}),
+      ...(pokerBoard.isSecond(p.id) ? { grandCicada: { since: pokerBoard.doc.secondSince } } : {}),
       ...(self ? { email: p.login?.email || p.google?.email || null, username: p.login?.username || null, txns: (p.txns || []).slice(-40).reverse() } : {}),
       worth,
       poker: { lifetimeNet: games.reduce((a, g) => a + g.net, 0), gamesPlayed: games.length, games: self ? games : gamesFor(p.id, true), handsPlayed: st.handsPlayed, handsWon: st.handsWon,

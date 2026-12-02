@@ -89,8 +89,8 @@ export function Bust({ id, avatar, size = 64, state = '', still = false, relaxed
   const festive = useEventTheme();
   const wid = `rpw${useId().replace(/[^\w]/g, '')}`;
   return (
-    <div className={`bust ${still ? 'still' : ''} ${state}${relaxed ? ' relaxed' : ''}${festive ? ' pilgrim' : ''}${avatar?.watch ? ' has-watch' : ''}`} style={style} title={title} aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} aria-label={title}>
-      <svg viewBox="0 0 100 110" className="b-body"><rect x="42" y="62" width="16" height="22" fill={shade(L.skin, -0.25)} /><Shoulders shirt={shirtOf(avatar?.wear, L.shirt)} seed={seed} /><BodyWear wear={avatar?.wear} />{avatar?.watch && <WristWatch uid={wid} />}{festive && <PilgrimCoat />}</svg>
+    <div className={`bust ${still ? 'still' : ''} ${state}${relaxed ? ' relaxed' : ''}${festive ? ' pilgrim' : ''}${avatar?.watch ? (avatar.watch === 'cicada' ? ' has-watch has-cicada' : ' has-watch') : ''}`} style={style} title={title} aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} aria-label={title}>
+      <svg viewBox="0 0 100 110" className="b-body"><rect x="42" y="62" width="16" height="22" fill={shade(L.skin, -0.25)} /><Shoulders shirt={shirtOf(avatar?.wear, L.shirt)} seed={seed} /><BodyWear wear={avatar?.wear} />{avatar?.watch && <WristWatch uid={wid} kind={avatar.watch === 'cicada' ? 'cicada' : 'roly'} />}{festive && <PilgrimCoat />}</svg>
       <div className="b-head">
         {src ? <img src={src} alt="" draggable="false" className="b-photo" /> : <GenHead seed={seed} skinTone={skinTone} />}
         <HeadWear wear={avatar?.wear} photo={!!src} />
