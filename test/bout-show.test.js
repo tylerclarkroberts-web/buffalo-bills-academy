@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROSTER } from '../server/engine/creatures.js';
-import { simulateBout } from '../server/engine/bout.js';
+import { simulateBout, startBout, stepBout } from '../server/engine/bout.js';
 import { Barn } from '../server/barn.js';
 import { BUG_ITEMS } from '../server/catalog/bug.js';
 import { STYLES, STYLE_OF, planBout, locate, drawBout, introLine, verdictLine, INTRO_MS, FINISH_MS } from '../client/src/barn/boutFx.js';
@@ -44,6 +44,58 @@ test('statuses follow the engine: guard, venom and weaken start and wear off wit
   assert.equal(after[5][0].poison, 0);
   assert.equal(after[6][1].weak, false, 'the weakened bug\'s next attack uses it up');
   assert.deepEqual(plan.beats[3].before, after[2], 'each beat starts from the previous one\'s statuses');
+});
+
+test('the stranger statuses follow the stored rounds: a brace, spines, and the turns an egg or a jam has left', () => {
+  const r = (by, effect, turn, extra = {}) => ({ by, type: 'move', effect, moveId: effect === 'strike' ? 'basic' : 'technique', tier: 1, hit: true, dmg: 5, hp: [90, 90], line: 'x', turn, ...extra });
+  const plan = planBout({ you: fighter('brachinus'), them: fighter('ampulex'), maxHp: [100, 100], result: 'draw', rounds: [
+    r(0, 'bounce', 1, { dmg: 0 }), r(1, 'egg', 2, { dmg: 0, bounced: true, back: 9 }), r(0, 'spines', 3), r(1, 'egg', 4, { laid: 3, back: 2 }),
+    r(0, 'jam', 5, { jammed: 3 }), r(1, 'strike', 6), r(0, 'strike', 7), r(1, 'strike', 8),
+    { by: 1, type: 'venom', pop: true, effect: 'egg', tier: 4, hit: true, dmg: 20, hp: [70, 90], line: 'x', turn: 9 }, r(0, 'strike', 9), r(1, 'strike', 10),
+  ] });
+  const after = plan.beats.map((b) => b.after), kinds = plan.beats.map((b) => b.kind);
+  assert.deepEqual([kinds[0], kinds[1], kinds[8]], ['brace', 'attack', 'hatch']);
+  assert.equal(after[0][0].brace, true);
+  assert.deepEqual([after[1][0].brace, after[1][0].egg], [false, 0], 'the blow that met the brace spends it, and its egg does not get through');
+  assert.equal(after[2][0].spines, true);
+  assert.deepEqual([after[3][0].spines, after[3][0].egg], [false, 3], 'the next attack spends the spines; this one lands, and leaves its egg');
+  assert.deepEqual(after.slice(4, 8).map((st) => st[0].egg), [2, 2, 1, 1], 'one fewer after each turn of the bug carrying it');
+  assert.deepEqual([plan.beats[8].before[0].egg, after[8][0].egg], [1, 0], 'and gone when it hatches');
+  assert.deepEqual(after.slice(4, 11).map((st) => st[1].jam), [3, 2, 2, 1, 1, 1, 0], 'a jam runs out on the turns of the bug it was done to');
+  assert.ok(plan.beats[8].dur - plan.beats[8].impactAt >= 1300 && plan.beats[0].dur - plan.beats[0].impactAt >= 1300, 'time to read a hatch and a brace');
+});
+
+test('through real fights with the seven stranger bugs, the replay shows exactly what the engine holds', () => {
+  const strange = ['platymeris', 'photuris', 'ampulex', 'brachinus', 'umbonia', 'heteropteryx', 'bertholdia'], seen = { brace: 0, spines: 0, egg: 0, jam: 0 };
+  strange.forEach((id, k) => { for (const other of [strange[(k + 3) % 7], 'lamprima']) for (const seed of ['p', 'q', 'r']) {
+    const a = { ...fighter(id), plain: true }, b = { ...fighter(other), plain: true }, S = startBout(a, b, `held:${id}:${seed}`);
+    while (!S.over) {
+      stepBout(S);
+      if (S.over) break; // (a knockout can come before the turn's count is taken; nothing is shown on a bug that is down)
+      const shown = planBout({ you: a, them: b, rounds: S.rounds, live: true }).beats.at(-1).after;
+      S.side.forEach((q, i) => {
+        const held = { brace: !!q.bounce, spines: !!q.spines, egg: q.egg ? q.egg.left : 0, jam: q.jam ? Math.max(0, q.jam.until - (q.turn + 1)) : 0 };
+        for (const [what, value] of Object.entries(held)) { assert.equal(shown[i][what], value, `${id} v ${other} (${seed}), turn ${S.turn}, side ${i}: ${what}`); if (value) seen[what]++; }
+      });
+    }
+  } });
+  for (const [what, n] of Object.entries(seen)) assert.ok(n > 5, `${what} only came up ${n} times`);
+});
+
+test('the stranger moves draw without errors, wide and tall: steam, thorns, beads, an egg and static', (t) => {
+  const Canvas = mockCanvas(t), drawn = new Set();
+  // a drain into spines; an egg laid, braced against and hatched; a jam; and a sprayer and a flier each thrown back off a brace
+  for (const [x1, x2, seed] of [['platymeris', 'umbonia', 'a'], ['ampulex', 'brachinus', 'e'], ['bertholdia', 'heteropteryx', 'd'], ['brachinus', 'peruphasma', 'f'], ['brachinus', 'megachile', 'b']]) {
+    const b = bout(fighter(x1), fighter(x2), `strange:${seed}`), plan = planBout(b);
+    for (const [W, H] of [[900, 420], [330, 520]]) {
+      const x = new Canvas(W, H).getContext(), fx = { parts: [], fired: new Set() };
+      for (let tt = 0; tt <= plan.total + 500; tt += 33) { drawBout(x, { W, H, bout: b, plan, t: tt, reduced: false, fx }); for (const p of fx.parts) drawn.add(p.kind); }
+      assert.equal(fx.fired.size, plan.beats.filter((beat) => beat.kind !== 'skip').length);
+      drawBout(x, { W, H, bout: b, plan, t: plan.total + 1, reduced: true, fx: { parts: [], fired: new Set() } });
+    }
+    for (const beat of plan.beats) { if (beat.r.bounced) drawn.add('bounced'); if (beat.r.back && !beat.r.bounced) drawn.add('pricked'); if (beat.kind === 'hatch') drawn.add('hatched'); if (beat.r.jammed) drawn.add('jammed'); }
+  }
+  for (const kind of ['puff', 'bead', 'static', 'egg', 'grub', 'bounced', 'pricked', 'hatched', 'jammed']) assert.ok(drawn.has(kind), `never drew ${kind}`);
 });
 
 test('replays of real bouts keep a sane timeline, from either fighter\'s side', () => {

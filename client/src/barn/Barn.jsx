@@ -260,7 +260,7 @@ function CombatPane({ pen, battle, draft, setDraft, save, busy, locked }) {
     <ul className="bs-moves">
       {pen.abilities.map((a) => <li key={a.id} className={!a.unlocked ? 'locked' : ''}>
         <b>{a.name}</b>
-        <span className="small num">{!a.unlocked ? `at level ${a.level}` : a.heal ? `heals ${a.heal}` : `${a.power} power · ${Math.round(a.accuracy * 100)}%`}{a.cooldown > 0 ? ` · rests ${a.cooldown}` : ''}</span>
+        <span className="small num">{!a.unlocked ? `at level ${a.level}` : a.heal ? `heals ${a.heal}` : a.effect === 'bounce' ? 'no attack' : `${a.power} power · ${Math.round(a.accuracy * 100)}%`}{a.cooldown > 0 ? ` · rests ${a.cooldown}` : ''}</span>
         <small>{a.description}</small>
       </li>)}
     </ul>

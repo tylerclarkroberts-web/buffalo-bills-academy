@@ -14,22 +14,22 @@ const KITS = {
   phrictus: ['guard', 'weaken', 'Dragon Sap', 'heal', 'Five-Point Lance', 'pierce'],
   pyrops: ['pierce', 'weaken', 'Longan Sip', 'heal', 'Lantern Shield', 'guard'],
   graphocephala: ['weaken', 'venom', 'Striped Shelter', 'guard', 'Meadow Renewal', 'heal'],
-  umbonia: ['pierce', 'guard', 'Thorn Warning', 'weaken', 'Sapling Revival', 'heal'],
+  umbonia: ['pierce', 'guard', 'Thorn Warning', 'spines', 'Sapling Revival', 'heal'],
   trachelophorus: ['guard', 'pierce', 'Neck Sway', 'weaken', 'Rolled-Leaf Rest', 'heal'],
   eupholus: ['pierce', 'guard', 'Blue Scale Dazzle', 'weaken', 'Weevil Recovery', 'heal'],
   pachyrhynchus: ['guard', 'pierce', 'Prism Dazzle', 'weaken', 'Island Renewal', 'heal'],
-  platymeris: ['venom', 'pierce', 'Two-Spot Threat', 'weaken', 'Assassin Carapace', 'guard'],
+  platymeris: ['venom', 'drain', 'Two-Spot Threat', 'weaken', 'Assassin Carapace', 'guard'],
   acanthaspis: ['pierce', 'heal', 'Ant-Cloak Screen', 'guard', 'Assassin Secretion', 'venom'],
   helicopsyche: ['weaken', 'heal', 'Pebble Bastion', 'guard', 'Spiral Lance', 'pierce'],
   chrysochroa: ['weaken', 'pierce', 'Jewel Carapace', 'guard', 'Summer Renewal', 'heal'],
   lamprima: ['guard', 'heal', 'Stag Threat', 'weaken', 'Golden Mandible Drill', 'pierce'],
   onymacris: ['guard', 'heal', 'Dune Dazzle', 'weaken', 'Desert Piercer', 'pierce'],
-  brachinus: ['venom', 'pierce', 'Warning Crackle', 'weaken', 'Pressure Shield', 'guard'],
+  brachinus: ['venom', 'pierce', 'Warning Crackle', 'weaken', 'Pressure Shield', 'bounce'],
   phrixothrix: ['heal', 'weaken', 'Railway Carapace', 'guard', 'Red-Light Lance', 'pierce'],
   macrodontia: ['pierce', 'weaken', 'Gallery Shelter', 'guard', 'Longhorn Recovery', 'heal'],
   sagra: ['weaken', 'pierce', 'Vine Shelter', 'guard', 'Leaf-Sap Renewal', 'heal'],
   manticora: ['weaken', 'pierce', 'Dune Carapace', 'guard', 'Nightfall Recovery', 'heal'],
-  heteropteryx: ['weaken', 'guard', 'Jungle Sap', 'heal', 'Nymph Spike', 'pierce'],
+  heteropteryx: ['weaken', 'spines', 'Jungle Sap', 'heal', 'Nymph Spike', 'pierce'],
   mantispa: ['heal', 'guard', 'Lacewing Feint', 'weaken', 'Lightning Pincer', 'pierce'],
   nemoptera: ['weaken', 'heal', 'Spoon-Wing Shield', 'guard', 'Lacewing Needle', 'pierce'],
   pseudocreobotra: ['weaken', 'pierce', 'Petal Shelter', 'guard', 'Flower Renewal', 'heal'],
@@ -45,7 +45,7 @@ const KITS = {
   pyrrhocoris: ['guard', 'weaken', 'Lime Tree Huddle', 'heal', 'Extra Instar', 'pierce'],
   brevisana: ['weaken', 'pierce', 'Thorn Perch', 'guard', 'Midday Chorus', 'heal'],
   micronecta: ['weaken', 'heal', 'Shallows', 'guard', 'Calibration Check', 'pierce'],
-  bertholdia: ['weaken', 'guard', 'Wake Forest', 'heal', 'Highest Click Rate', 'pierce'],
+  bertholdia: ['jam', 'guard', 'Wake Forest', 'heal', 'Highest Click Rate', 'pierce'],
   gromphadorhina: ['guard', 'weaken', 'Glass Climb', 'heal', 'Breeding Rights', 'pierce'],
   gryllotalpa: ['pierce', 'weaken', 'Resonator Bulb', 'guard', 'Sunset Solo', 'heal'],
   dytiscus: ['pierce', 'guard', 'Wet Road Landing', 'weaken', 'Bubble Breath', 'heal'],
@@ -53,13 +53,13 @@ const KITS = {
   gyrinus: ['weaken', 'guard', 'Bubble Gill', 'heal', 'Split Sight', 'pierce'],
   halobates: ['weaken', 'pierce', 'Storm Drift', 'guard', 'Plastic Jug Nursery', 'heal'],
   phloeodes: ['guard', 'pierce', 'Eight Good Years', 'heal', 'Dead Weight', 'weaken'],
-  photuris: ['weaken', 'pierce', 'Dusk Patrol', 'guard', 'Rover for Supper', 'heal'],
+  photuris: ['weaken', 'pierce', 'Dusk Patrol', 'guard', 'Rover for Supper', 'drain'],
   arachnocampa: ['weaken', 'pierce', 'Midge Supper', 'heal', 'Silk Hammock', 'guard'],
   myrmeleon: ['pierce', 'weaken', 'Backward Shuffle', 'guard', 'Cocoon of Sand', 'heal'],
   odontomachus: ['pierce', 'guard', 'Four Trigger Hairs', 'weaken', 'Another Nest', 'heal'],
   dasymutilla: ['venom', 'guard', 'Warning Squeak', 'weaken', 'Nectar Stop', 'heal'],
   peruphasma: ['venom', 'pierce', 'Stands Very Still', 'guard', 'Schinus Leaves', 'heal'],
-  ampulex: ['venom', 'pierce', 'Half an Antenna', 'heal', 'By the Antenna', 'weaken'],
+  ampulex: ['venom', 'pierce', 'Half an Antenna', 'drain', 'One Egg', 'egg'],
   dryococelus: ['guard', 'pierce', 'Ball\'s Pyramid', 'heal', 'Twenty-Four Left', 'weaken'],
   megachile: ['pierce', 'weaken', 'Sealed With Resin', 'guard', 'Bacan Nectar', 'heal'],
   meganeura: ['pierce', 'weaken', 'Stephanian Rest', 'heal', 'Seventy Centimetres', 'guard'],
@@ -76,6 +76,12 @@ const EFFECTS = {
   heal: { power: 0, accuracy: 1, cooldown: 4, heal: 22, description: 'Recover HP instead of attacking. Left alone, a bug waits until 65% HP or lower.' },
   weaken: { power: 14, accuracy: 0.9, cooldown: 3, weaken: 0.65, description: 'On hit, reduce the next enemy attack by 35%. Does not stack.' },
   flourish: { power: 0, accuracy: 1, cooldown: 2, description: 'A short show. It does no damage.' },
+  // The stranger ones, each on a species whose sheet says it does this (KITS above).
+  drain: { power: 15, accuracy: 0.9, cooldown: 3, drain: 0.5, description: 'On hit, drink half the damage dealt back as HP.' },
+  bounce: { power: 0, accuracy: 1, cooldown: 6, bounce: 1, description: 'Brace instead of attacking. If the opponent attacks on its next turn, the hit does nothing to this bug and all of its damage goes back.' },
+  spines: { power: 13, accuracy: 0.9, cooldown: 3, spines: 0.4, description: 'Attack and raise spines. The next attack to land on this bug costs the attacker 40% of the damage it does.' },
+  egg: { power: 8, accuracy: 0.9, cooldown: 5, egg: 14, hatch: 3, description: 'On hit, lay an egg on the opponent. It hatches at the start of its third turn from now, through armour and guard. One egg at a time.' },
+  jam: { power: 19, accuracy: 0.9, cooldown: 3, jam: 3, description: 'On hit, the last special the opponent used stays out of reach for three more of its turns.' },
 };
 
 export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
@@ -91,8 +97,12 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     const flourish = effect === 'flourish' ? ['pose', 'wealth', 'golf', 'calves', 'chicken'][tier] : null;
     const masteryPower = (stageTwo && (tier === 2 || tier === 3) ? 3 : 0) + (stageThree && id === 'capstone' ? 5 : 0);
     const cooldown = stageTwo && id === 'capstone' ? Math.max(1, base.cooldown - 1) : base.cooldown;
-    let guard = base.guard, weaken = base.weaken, venom = base.venom, description = base.description;
+    let guard = base.guard, weaken = base.weaken, venom = base.venom, bounce = base.bounce, description = base.description;
     if (stageThree && id === 'capstone') {
+      if (effect === 'bounce') { // a brace has no power to add to, so the mastery goes on what comes back
+        bounce = 1.25;
+        description = 'Brace instead of attacking. If the opponent attacks on its next turn, the hit does nothing to this bug and goes back a quarter harder.';
+      }
       if (effect === 'guard') {
         guard = 0.6;
         description = 'Attack and block 60% of the next incoming attack. Guard does not block venom.';
@@ -105,8 +115,8 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     }
     return { id, name: names[tier], level: ABILITY_LEVELS[tier], unlocked: level >= ABILITY_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
       tier, effect, ...base, cooldown, description,
-      ...(guard !== undefined ? { guard } : {}), ...(weaken !== undefined ? { weaken } : {}), ...(venom !== undefined ? { venom } : {}),
-      power: base.power ? base.power + extra + masteryPower : 0, ...(base.heal ? { heal: base.heal + extra + masteryPower } : {}), ...(flourish ? { flourish } : {}),
+      ...(guard !== undefined ? { guard } : {}), ...(weaken !== undefined ? { weaken } : {}), ...(venom !== undefined ? { venom } : {}), ...(bounce !== undefined ? { bounce } : {}),
+      power: base.power ? base.power + extra + masteryPower : 0, ...(base.heal ? { heal: base.heal + extra + masteryPower } : {}), ...(base.egg ? { egg: base.egg + extra } : {}), ...(flourish ? { flourish } : {}),
       ...(id === 'capstone' && effect === 'pierce' ? { criticalChance: 0.05, description: `${description} On a nonlethal hit, 5% chance to leave the opponent at 1 HP.` } : {}) };
   });
 }
