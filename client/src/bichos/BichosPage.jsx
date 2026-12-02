@@ -3,6 +3,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
+import { refreshTurns } from '../turns/useTurns.js';
 import { generate, W, H, WATER0 } from '../../../server/bichos/terrain.js';
 import { THEMES, bugSprite } from './render.js';
 import './bichos.css';
@@ -63,16 +64,26 @@ function Front() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [ask, setAsk] = useState(false);
+  const [quitCode, setQuitCode] = useState('');
   useEffect(() => { api('GET', '/bichos').then(setData).catch((e) => setErr(e.message)); }, []);
   if (!me) return <div className="bx-front"><Logo /><p className="bx-note">Sign in on the lobby first.</p><button type="button" className="bx-btn" onClick={() => navigate('/')}>Back to the lobby</button></div>;
   const go = async () => {
     setBusy(true); setErr('');
-    try { const v = await api('POST', '/bichos/tables', { mode, theme, cpu: mode === 'cpu' ? cpu : 0, level, water }); navigate(`/bichos/${v.code}`); } catch (e) { setErr(e.message); setBusy(false); }
+    try { const v = await api('POST', '/bichos/tables', { mode, theme, cpu: mode === 'cpu' ? cpu : 0, level, water }); refreshTurns(); navigate(`/bichos/${v.code}`); } catch (e) { setErr(e.message); setBusy(false); }
   };
-  const tables = (data?.tables || []).filter((t) => t.status !== 'over' || t.mode !== 'cpu').slice(0, 4);
+  const tables = (data?.tables || []).filter((t) => t.status !== 'over' || !(t.vsCpu ?? t.mode === 'cpu')).slice(0, 4);
   const bonus = data?.bonus, lead = (data?.squad || []).find((b) => b.own) || null;
-  const startTutorial = async () => { setBusy(true); setErr(''); try { const v = await api('POST', '/bichos/tutorial'); navigate(`/bichos/${v.code}`); } catch (e) { setErr(e.message); setBusy(false); } };
-  const forfeit = async () => { setBusy(true); try { const b = await api('POST', '/bichos/tutorial/skip'); setData((d) => ({ ...d, bonus: b })); setAsk(false); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const startTutorial = async () => { setBusy(true); setErr(''); try { const v = await api('POST', '/bichos/tutorial'); refreshTurns(); navigate(`/bichos/${v.code}`); } catch (e) { setErr(e.message); setBusy(false); } };
+  const forfeit = async () => { setBusy(true); try { const b = await api('POST', '/bichos/tutorial/skip'); refreshTurns(); setData((d) => ({ ...d, bonus: b })); setAsk(false); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const endMatch = async (code) => {
+    setBusy(true); setErr('');
+    try {
+      try { await api('POST', `/bichos/tables/${code}/leave`); } catch (e) { if (e?.status !== 404) throw e; }
+      setQuitCode('');
+      setData((d) => (d ? { ...d, tables: d.tables.filter((x) => x.code !== code) } : d));
+      refreshTurns();
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
   const guided = bonus?.tutorial === 'new';   // your first Bichos is the tutorial: it is the whole screen until you take it or skip it
   return (
     <div className="bx-front" data-test="bichos-front">
@@ -80,13 +91,26 @@ function Front() {
       <Logo />
       {tables.length > 0 && (
         <section className="bx-list" aria-label="Your matches">
-          {tables.map((t) => (
-            <button type="button" key={t.code} className={`bx-row ${t.myTurn ? 'up' : ''}`} onClick={() => navigate(`/bichos/${t.code}`)} data-test="bichos-row">
-              <span className="bx-row-dots">{t.teams.map((x, i) => x && <i key={i} style={{ background: x.color || '#888' }} />)}</span>
-              <span className="bx-row-name">{t.name}</span>
-              <span className="bx-row-lab">{t.label}</span>
-            </button>
-          ))}
+          {tables.map((t) => (quitCode === t.code ? (
+            <div key={t.code} className="bx-row bx-row-confirm" role="group" aria-label={`End ${t.name}?`} data-test="bichos-row-ask">
+              <span className="bx-row-name">End {t.name}?</span>
+              <span className="bx-row-acts">
+                <button type="button" className="bx-btn small" disabled={busy} onClick={() => setQuitCode('')} data-test="bichos-row-keep">Keep</button>
+                <button type="button" className="bx-btn small primary" disabled={busy} onClick={() => endMatch(t.code)} data-test="bichos-row-end">End</button>
+              </span>
+            </div>
+          ) : (
+            <div key={t.code} className="bx-row-wrap">
+              <button type="button" className={`bx-row ${t.myTurn ? 'up' : ''}`} onClick={() => navigate(`/bichos/${t.code}`)} data-test="bichos-row">
+                <span className="bx-row-dots">{t.teams.map((x, i) => x && <i key={i} style={{ background: x.color || '#888' }} />)}</span>
+                <span className="bx-row-name">{t.name}</span>
+                <span className="bx-row-lab">{t.label}</span>
+              </button>
+              {(t.vsCpu ?? t.mode === 'cpu') && (
+                <button type="button" className="bx-row-quit" disabled={busy} onClick={() => setQuitCode(t.code)} aria-label={`Quit ${t.name}`} data-test="bichos-row-quit">Quit</button>
+              )}
+            </div>
+          )))}
         </section>
       )}
       {guided && (
@@ -158,10 +182,10 @@ function Room({ code }) {
   if (!me) return <div className="bx-front"><Logo /><p className="bx-note">Sign in on the lobby, then open the invite again.</p><button type="button" className="bx-btn" onClick={() => navigate('/')}>Lobby</button></div>;
   if (err && !v) return <div className="bx-front"><Logo small /><p className="bx-err">{err}</p><button type="button" className="bx-btn" onClick={() => navigate('/bichos')}>Bichos home</button></div>;
   if (!v) return <div className="bx-front"><Logo small /><p className="bx-note">Loading…</p></div>;
-  const act = async (path, body) => { setBusy(true); setErr(''); try { const x = await api('POST', `/bichos/tables/${code}/${path}`, body); if (x?.code) setV(x); else load(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const act = async (path, body) => { setBusy(true); setErr(''); try { const x = await api('POST', `/bichos/tables/${code}/${path}`, body); refreshTurns(); if (x?.code) setV(x); else load(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   if (v.status === 'playing' || v.status === 'over') {
-    const rematch = v.mode === 'tutorial' ? async () => { try { const x = await api('POST', '/bichos/tutorial'); navigate(`/bichos/${x.code}`); setGameKey((k) => k + 1); } catch (e) { setErr(e.message); } }
-      : v.mode === 'cpu' ? async () => { try { const x = await api('POST', '/bichos/tables', { mode: 'cpu', ...v.settings }); navigate(`/bichos/${x.code}`); setGameKey((k) => k + 1); } catch (e) { setErr(e.message); } } : null;
+    const rematch = v.mode === 'tutorial' ? async () => { try { const x = await api('POST', '/bichos/tutorial'); refreshTurns(); navigate(`/bichos/${x.code}`); setGameKey((k) => k + 1); } catch (e) { setErr(e.message); } }
+      : (v.vsCpu || v.mode === 'cpu') ? async () => { try { const x = await api('POST', '/bichos/tables', { mode: 'cpu', ...v.settings, cpu: Math.max(1, v.settings?.cpu || v.seats?.filter((s) => s?.bot).length || 1) }); refreshTurns(); navigate(`/bichos/${x.code}`); setGameKey((k) => k + 1); } catch (e) { setErr(e.message); } } : null;
     return <Suspense fallback={<div className="bx-front"><Logo small /></div>}><Game key={`${code}.${gameKey}`} view={v} onExit={() => navigate('/bichos')} onRematch={rematch} /></Suspense>;
   }
   const url = `${window.location.origin}/bichos/${code}`;

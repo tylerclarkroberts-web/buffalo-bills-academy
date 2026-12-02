@@ -197,6 +197,12 @@ export class Bichos {
     }
   }
 
+  isVsCpu(t) {
+    if (!t || t.mode === 'tutorial') return false;
+    if (t.mode === 'cpu') return true;
+    return t.seats.some((s) => s?.bot) && this.humansLeft(t) <= 1;
+  }
+
   // ---------------------------------------------------------------- lobby
   list(p) {
     return Object.values(this.doc.tables).filter((t) => t.status !== 'closed' && this.seatOf(t, p) >= 0 && !(t.mode === 'tutorial' && t.status !== 'playing'))
@@ -205,7 +211,7 @@ export class Bichos {
         const me = this.seatOf(t, p), up = t.state?.team;
         const myTurn = t.status === 'playing' && up === me;
         const label = t.status === 'lobby' ? 'Waiting for players' : t.status === 'over' ? (t.result?.winner === me ? '¡Ganaste!' : 'Over') : myTurn ? 'Your go' : `${t.seats[up]?.name || 'Someone'}'s go`;
-        return { code: t.code, name: t.name, status: t.status, mode: t.mode, myTurn, label, deadline: myTurn ? t.deadline : null, isHost: t.hostId === p.id,
+        return { code: t.code, name: t.name, status: t.status, mode: t.mode, vsCpu: this.isVsCpu(t), myTurn, label, deadline: myTurn ? t.deadline : null, isHost: t.hostId === p.id,
           teams: t.seats.map((s) => s && { name: s.team?.name || s.name, color: s.color }), turn: t.state?.turn || 0 };
       });
   }
@@ -257,16 +263,32 @@ export class Bichos {
     return this.viewOf(t, p.id);
   }
   leave(p, code) {
+    const raw = this.doc.tables[String(code || '').toUpperCase()];
+    if (raw && raw.status === 'closed' && raw.seats.some((s) => s && s.id === p.id)) return { ok: true, closed: true };
     const t = this.table(code), i = this.seatOf(t, p);
     if (i < 0) throw new GameError('You are not in this match.', 409);
+    const wasVsCpu = this.isVsCpu(t);
     if (t.status === 'lobby') { if (t.hostId === p.id) t.status = 'closed'; else t.seats.splice(i, 1); }
     else if (t.status === 'playing') {
       t.seats[i].left = true;
-      if (t.state.team === i) this.runTurn(t, [{ f: 0, k: 'end' }], { leave: i });
-      else { const m = this.terrain(t); const w = new World(m, t.state); w.forfeit(i); if (this.humansLeft(t) === 0) t.status = 'closed'; }
-    } else if (t.mode === 'cpu') t.status = 'closed';
+      if (this.humansLeft(t) === 0) {
+        t.status = 'closed';
+      } else if (t.state.team === i) {
+        this.runTurn(t, [{ f: 0, k: 'end' }], { leave: i });
+      } else {
+        const m = this.terrain(t), w = new World(m, t.state);
+        w.forfeit(i);
+      }
+    } else if (wasVsCpu || t.mode === 'tutorial') {
+      t.status = 'closed';
+    }
+    if (t.status === 'closed') {
+      t.deadline = null;
+      t.pending = null;
+      this.maps.delete(t.code);
+    }
     t.seq++; this.save(); this.changed(t, p.id);
-    return { ok: true };
+    return { ok: true, closed: t.status === 'closed' };
   }
   humansLeft(t) { return t.seats.filter((s) => !s.bot && !s.left).length; }
 
@@ -398,7 +420,7 @@ export class Bichos {
   view(p, code) { return this.viewOf(this.table(code), p.id); }
   viewOf(t, pid) {
     const me = t.seats.findIndex((s) => s && !s.left && s.id === pid);
-    const base = { code: t.code, name: t.name, mode: t.mode, status: t.status, hostId: t.hostId, isHost: t.hostId === pid, settings: t.settings, seq: t.seq,
+    const base = { code: t.code, name: t.name, mode: t.mode, vsCpu: me >= 0 && this.isVsCpu(t), status: t.status, hostId: t.hostId, isHost: t.hostId === pid, settings: t.settings, seq: t.seq,
       seats: t.seats.map((s) => s && { name: s.name, bot: !!s.bot, left: !!s.left, color: s.color || null, teamName: s.team?.name, bugs: s.team?.bugs?.map((b) => ({ name: b.name, sp: b.sp, own: !!b.own })) || [] }),
       me, now: this.now(), firstWinOpen: me >= 0 && !this.doc.bonus[pid]?.firstWin };
     if (!t.state) return base;

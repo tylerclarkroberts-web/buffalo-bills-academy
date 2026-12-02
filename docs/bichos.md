@@ -43,7 +43,7 @@ Bichos runs on the same clock as Scum and Hold'em.
 - **Reloads.** When you fire, the inputs so far go to `/progress`. Reloading mid-go picks up from the same spot, so a reload can't re-roll the go. Rewriting earlier inputs is refused (409).
 - **Timeouts.** Each go has 24 hours. When that runs out, the go ends where it stands: inputs already saved count, so a fired shot still lands, then the turn passes. Three timeouts in a row and that team walks off: its bugs drop, and the match ends if one team is left.
 - **Nudges.** Human-only tables join Up Next / Whose turn, turn DMs and reminders, the same as Scum. Tables with CPU teams never ping anyone.
-- **vs CPU** is instant. The CPU plans and plays its goes on the server as soon as yours lands, and you watch them as replays.
+- **vs CPU** is instant. The CPU plans and plays its goes on the server as soon as yours lands, and you watch them as replays. You can end a vs-CPU match any time from `⋯ → Quit match` (while `← Back to Bichos` just leaves the screen) or from `Your matches` on `/bichos`, with no XP and nothing lost.
 
 ## Win XP
 - **+30 XP** to the bug you played with when you win a match: your partner (the first bug the barn lists), else your first barn bug. Strays-only teams have no bug to pay, so no XP.
