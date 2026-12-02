@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, ENEMY_SPAWNS, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, ENEMY_SPAWNS, PLAYER_SPAWNS, ELOTE, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { GROUNDED } from './models.js';
@@ -187,10 +187,16 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     for (const dz of [-1.9, 1.9]) box(s > 0 ? x + 1.0 : x - 2.4, s > 0 ? x + 2.4 : x - 1.0, y - 0.5, y + 3.2, z + dz - 0.3, z + dz + 0.3, C.rock3);
   }
   // boulders, cacti, a few dead logs by the creek
+  // Everything scattered asks first whether the spot is free: the boulders, the elote cart, the crates, La Bufadora,
+  // where people and the horde appear, and whatever was scattered before it.
+  const taken = [...MAP.circles.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.3 })), { x: ELOTE.x, z: ELOTE.z, r: 2.2 }, { x: BUFADORA.x, z: BUFADORA.z, r: BUFADORA.r + 1.2 },
+    ...STATIONS.map((q) => ({ x: q.x, z: q.z, r: 1 })), ...[...PLAYER_SPAWNS, ...ENEMY_SPAWNS].map(([x, z]) => ({ x, z, r: 1.4 }))];
+  const free = (x, z, r) => taken.every((q) => Math.hypot(q.x - x, q.z - z) > q.r + r);
+  const claim = (x, z, r) => taken.push({ x, z, r });
   for (let i = 0, tries = 0; i < 26 && tries < 300; tries++) {
     const x = BOUNDS.x0 + 1 + R() * (BOUNDS.x1 - BOUNDS.x0 - 2), z = BOUNDS.z0 + 3 + R() * (BOUNDS.z1 - BOUNDS.z0 - 6);
-    if (Math.abs(x - creekX(z)) < 3.5 || BUILDINGS.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3) || fortRects.some((b) => x > b.x0 - 4 && x < b.x1 + 4 && z > b.z0 - 3 && z < b.z1 + 3)) continue;
-    const y = terrain(x, z); i++;
+    if (Math.abs(x - creekX(z)) < 3.5 || BUILDINGS.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3) || fortRects.some((b) => x > b.x0 - 4 && x < b.x1 + 4 && z > b.z0 - 3 && z < b.z1 + 3) || !free(x, z, 0.9)) continue;
+    const y = terrain(x, z); i++; claim(x, z, 0.9);
     if (R() < 0.45) { // saguaro
       const h = 2.2 + R() * 1.8; cyl(x, z, 0.24, 0.2, y - 0.2, y + h, C.cactus, 7);
       for (const s of [-1, 1]) if (R() < 0.8) { const ah = y + h * (0.4 + R() * 0.25); box(x + s * 0.2, x + s * 0.7, ah, ah + 0.3, z - 0.13, z + 0.13, C.cactus); cyl(x + s * 0.6, z, 0.13, 0.12, ah, ah + 0.9 + R() * 0.6, C.cactus, 6); }
@@ -228,8 +234,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     // a little scrub: a ragged strip back from the creek where the water reaches, and the odd tuft patch out on the flat.
     // Never at the foot of the walls or where feet and tyres have worn it away round the buildings.
     const worn = Math.max(1 - smooth((nearWall - 1) / 5), 1 - smooth((padDist(x, z) - 0.4) / 3));
-    const strip = smooth((cd - 2.4) / 1.4) * (1 - smooth((cd - 5.5) / 3)) * smooth((speck - 0.4) / 0.14);
-    const scrub = Math.max(strip, smooth((patch - 0.62) / 0.07) * 0.9) * (1 - worn) * (1 - rock) * (1 - sand);
+    const strip = smooth((cd - 2.4) / 1.2) * (1 - smooth((cd - 4) / 2)) * smooth((speck - 0.5) / 0.12);
+    const scrub = Math.max(strip, smooth((patch - 0.68) / 0.05)) * 0.8 * (1 - worn) * (1 - rock) * (1 - sand);
     gsplat.set([scrub, sand, rock], i * 3);
     // tint: broad light and dark drifts of dust, darker where traffic has packed it, dark and wet at the water's edge
     const k = (0.86 + 0.28 * fbm2(x * 0.045 + 9, z * 0.045)) * (1 - 0.12 * worn) * (1 - 0.4 * (1 - smooth(cd / 1.5)));
@@ -338,8 +344,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const x = side === 0 ? BOUNDS.x0 + into : side === 1 ? BOUNDS.x1 - into : BOUNDS.x0 + 1 + R() * (BOUNDS.x1 - BOUNDS.x0 - 2);
     const z = side === 2 ? BOUNDS.z0 + into : side === 3 ? BOUNDS.z1 - into : BOUNDS.z0 + 1 + R() * (BOUNDS.z1 - BOUNDS.z0 - 2);
     if (side < 2 && caveZ.some((cz) => Math.abs(z - cz) < 3.6)) continue;
-    if (padDist(x, z) < 1.4 || Math.abs(x - creekX(z)) < 2.5) continue;
     const r = 0.2 + R() * (i % 6 === 0 ? 0.75 : 0.4);
+    if (padDist(x, z) < 1.4 || Math.abs(x - creekX(z)) < 2.5 || !free(x, z, r)) continue;
+    claim(x, z, r);
     boulder(x, terrain(x, z) + r * 0.25, z, r, 0.5 + R() * 0.35, tint(R() < 0.5 ? C.scree : C.stoneA, 1.05 + R() * 0.2), 1);
     i++;
   }
