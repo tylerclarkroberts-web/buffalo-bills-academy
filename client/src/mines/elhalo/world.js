@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, ENEMY_SPAWNS, PLAYER_SPAWNS, ELOTE, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, ENEMY_SPAWNS, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { GROUNDED } from './models.js';
@@ -186,22 +186,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(s > 0 ? x + 1.0 : x - 2.4, s > 0 ? x + 2.4 : x - 1.0, y + 3.2, y + 3.7, z - 2, z + 2, C.rock3);
     for (const dz of [-1.9, 1.9]) box(s > 0 ? x + 1.0 : x - 2.4, s > 0 ? x + 2.4 : x - 1.0, y - 0.5, y + 3.2, z + dz - 0.3, z + dz + 0.3, C.rock3);
   }
-  // boulders, cacti, a few dead logs by the creek
-  // Everything scattered asks first whether the spot is free: the boulders, the elote cart, the crates, La Bufadora,
-  // where people and the horde appear, and whatever was scattered before it.
-  const taken = [...MAP.circles.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.3 })), { x: ELOTE.x, z: ELOTE.z, r: 2.2 }, { x: BUFADORA.x, z: BUFADORA.z, r: BUFADORA.r + 1.2 },
-    ...STATIONS.map((q) => ({ x: q.x, z: q.z, r: 1 })), ...[...PLAYER_SPAWNS, ...ENEMY_SPAWNS].map(([x, z]) => ({ x, z, r: 1.4 }))];
-  const free = (x, z, r) => taken.every((q) => Math.hypot(q.x - x, q.z - z) > q.r + r);
-  const claim = (x, z, r) => taken.push({ x, z, r });
-  for (let i = 0, tries = 0; i < 26 && tries < 300; tries++) {
-    const x = BOUNDS.x0 + 1 + R() * (BOUNDS.x1 - BOUNDS.x0 - 2), z = BOUNDS.z0 + 3 + R() * (BOUNDS.z1 - BOUNDS.z0 - 6);
-    if (Math.abs(x - creekX(z)) < 3.5 || BUILDINGS.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3) || fortRects.some((b) => x > b.x0 - 4 && x < b.x1 + 4 && z > b.z0 - 3 && z < b.z1 + 3) || !free(x, z, 0.9)) continue;
-    const y = terrain(x, z); i++; claim(x, z, 0.9);
-    if (R() < 0.45) { // saguaro
-      const h = 2.2 + R() * 1.8; cyl(x, z, 0.24, 0.2, y - 0.2, y + h, C.cactus, 7);
-      for (const s of [-1, 1]) if (R() < 0.8) { const ah = y + h * (0.4 + R() * 0.25); box(x + s * 0.2, x + s * 0.7, ah, ah + 0.3, z - 0.13, z + 0.13, C.cactus); cyl(x + s * 0.6, z, 0.13, 0.12, ah, ah + 0.9 + R() * 0.6, C.cactus, 6); }
-    } else if (R() < 0.6) { // nopal
-      for (let k = 0; k < 4; k++) { const g = new THREE.SphereGeometry(0.42, 5, 3); g.scale(1, 1.3, 0.3); g.rotateY(R() * 3); g.translate(x + (R() - 0.5) * 0.8, y + 0.4 + k * 0.42, z + (R() - 0.5) * 0.4); parts.push(paint(g, C.cactus)); }
+  // cacti and dry shrubs, where the map put them (map.js scatters them, so the server stops you at the same ones)
+  for (const p of MAP.plants) {
+    const { x, z, y } = p;
+    if (p.k === 'saguaro') {
+      cyl(x, z, 0.24, 0.2, y - 0.2, y + p.h, C.cactus, 7);
+      for (const { s, at, len } of p.arms) { box(x + (s > 0 ? 0.2 : -0.7), x + (s > 0 ? 0.7 : -0.2), y + at, y + at + 0.3, z - 0.13, z + 0.13, C.cactus); cyl(x + s * 0.6, z, 0.13, 0.12, y + at, y + at + len, C.cactus, 6); }
+    } else if (p.k === 'nopal') {
+      for (let k = 0; k < 4; k++) { const g = new THREE.SphereGeometry(0.42, 5, 3); g.scale(1, 1.3, 0.3); g.rotateY(R() * 3); g.translate(x + (R() - 0.5) * 0.5, y + 0.4 + k * 0.42, z + (R() - 0.5) * 0.4); parts.push(paint(g, C.cactus)); }
     } else { // dry shrub
       const g = new THREE.IcosahedronGeometry(0.5 + R() * 0.4, 0); g.scale(1, 0.6, 1); g.translate(x, y + 0.2, z); parts.push(paint(g, [0.55, 0.5, 0.28]));
     }
@@ -339,17 +331,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g);
   };
   for (const c of MAP.circles) boulder(c.x, c.y0 + 0.5 + c.r * 0.4, c.z, c.r, 0.78, tint(C.rock2, 1.1 + R() * 0.25), lowEnd ? 1 : 2);
-  for (let i = 0, tries = 0, nTalus = lowEnd ? 30 : 70; i < nTalus && tries < 400; tries++) {
-    const side = Math.floor(R() * 4), into = 0.35 + R() * R() * 2.2;
-    const x = side === 0 ? BOUNDS.x0 + into : side === 1 ? BOUNDS.x1 - into : BOUNDS.x0 + 1 + R() * (BOUNDS.x1 - BOUNDS.x0 - 2);
-    const z = side === 2 ? BOUNDS.z0 + into : side === 3 ? BOUNDS.z1 - into : BOUNDS.z0 + 1 + R() * (BOUNDS.z1 - BOUNDS.z0 - 2);
-    if (side < 2 && caveZ.some((cz) => Math.abs(z - cz) < 3.6)) continue;
-    const r = 0.2 + R() * (i % 6 === 0 ? 0.75 : 0.4);
-    if (padDist(x, z) < 1.4 || Math.abs(x - creekX(z)) < 2.5 || !free(x, z, r)) continue;
-    claim(x, z, r);
-    boulder(x, terrain(x, z) + r * 0.25, z, r, 0.5 + R() * 0.35, tint(R() < 0.5 ? C.scree : C.stoneA, 1.05 + R() * 0.2), 1);
-    i++;
-  }
+  for (const q of MAP.talus) if (!lowEnd || q.r >= 0.35) boulder(q.x, q.y + q.r * 0.25, q.z, q.r, q.sq, tint(R() < 0.5 ? C.scree : C.stoneA, 1.05 + R() * 0.2), 1); // a phone skips the gravel
   const rocks = new THREE.Mesh(mergeGeometries(rockParts), rockMat); scene.add(rocks); solid.push(rocks);
 
   // ---- the creek: faceted water that ripples, runs south and catches the sky

@@ -103,6 +103,12 @@ export const BUFADORA = ((z = 45.5) => {
 
 export const ENEMY_SPAWNS = [[-22.5, -40], [22.5, -28], [-22.5, -4], [22.5, 20], [-22.5, 46], [22.5, 44], [0, -62.5], [-12, -62], [12, -62], [0, 62.5], [12, 62], [-12, 62]];
 export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [-4, 12], [6, 18], [-2, -20]];
+// ammo crates and grenades turn up at these spots now and then (out in the open, never inside a wall)
+export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40]];
+export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, 52], [0, -52], [12, 44]];
+export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
+// ---- the supply truck's drive through the canyon: in from the north caves, two stops, out the south end
+export const TRUCK_PATH = [[11, -68], [11, -44], [9, -30], [7.5, -18], [3, -4], [-1, 10], [-1, 22], [1.5, 37], [-14, 45], [-15, 68]];
 
 // ---- static geometry. Every box: { x0,x1,y0,y1,z0,z1, k: kind, b: owner id, solid, sill? }
 function sideSegs(len, openings) { // split a wall side into solid runs between the openings
@@ -181,13 +187,49 @@ function buildStatic() {
     const r = 0.8 + R() * 0.9, y = terrain(x, z);
     circles.push({ x, z, r, y0: y - 0.5, y1: y + r * 1.1, k: 'rock' }); i++;
   }
-  return { boxes, openings, circles, doors };
+  // ---- cacti, shrubs and the loose rock along the foot of the cliffs. Scattered here, not in world.js, so the server
+  // stops you at exactly what is drawn. Each asks first whether the spot is free: the boulders, the elote cart, the
+  // crates, La Bufadora, the jeep, the truck's road, where people, the horde and pickups appear, and whatever was
+  // scattered before it. `stops` are their colliders.
+  const plants = [], talus = [], stops = [];
+  const taken = [...circles.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.3 })), { x: ELOTE.x, z: ELOTE.z, r: 2.2 }, { x: BUFADORA.x, z: BUFADORA.z, r: BUFADORA.r + 1.2 }, { x: JEEP_SPAWN.x, z: JEEP_SPAWN.z, r: 3 },
+    ...BUILDINGS.map((b) => ({ x: b.buy.x, z: b.buy.z, r: 1 })), ...[...PLAYER_SPAWNS, ...ENEMY_SPAWNS, ...AMMO_SPOTS, ...NADE_SPOTS].map(([x, z]) => ({ x, z, r: 1.4 }))];
+  const road = TRUCK_PATH.slice(1).map(([x, z], i) => [{ x: TRUCK_PATH[i][0], z: TRUCK_PATH[i][1] }, { x, z }]);
+  const free = (x, z, r) => taken.every((q) => Math.hypot(q.x - x, q.z - z) > q.r + r) && !road.some(([a, b]) => segHitsRect(a, b, { x0: x, x1: x, z0: z, z1: z }, r + 1.6));
+  const nearPad = (x, z, m) => PADS.some((p) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m);
+  const P = rng(1987);
+  for (let i = 0, tries = 0; i < 26 && tries < 400; tries++) {
+    const x = BOUNDS.x0 + 1 + P() * (BOUNDS.x1 - BOUNDS.x0 - 2), z = BOUNDS.z0 + 3 + P() * (BOUNDS.z1 - BOUNDS.z0 - 6);
+    if (Math.abs(x - creekX(z)) < 3.5 || nearPad(x, z, 3) || !free(x, z, 0.9)) continue;
+    const y = terrain(x, z), k = P(); i++; taken.push({ x, z, r: 0.9 });
+    if (k < 0.45) { // saguaro: a trunk, and an arm or two that you cannot duck through either
+      const h = 2.2 + P() * 1.8, arms = [-1, 1].filter(() => P() < 0.8).map((s) => ({ s, at: h * (0.4 + P() * 0.25), len: 0.9 + P() * 0.6 }));
+      plants.push({ k: 'saguaro', x, z, y, h, arms });
+      stops.push({ x, z, r: 0.24, y0: y - 0.2, y1: y + h, k: 'cactus' });
+      for (const a of arms) stops.push({ x0: x + (a.s > 0 ? 0.2 : -0.73), x1: x + (a.s > 0 ? 0.73 : -0.2), z0: z - 0.13, z1: z + 0.13, y0: y + a.at, y1: y + a.at + a.len, k: 'cactus' });
+    } else if (k < 0.78) { plants.push({ k: 'nopal', x, z, y }); stops.push({ x, z, r: 0.6, y0: y - 0.2, y1: y + 2, k: 'cactus' }); }
+    else plants.push({ k: 'shrub', x, z, y }); // a dry shrub: you push through it
+  }
+  const caveZ = ENEMY_SPAWNS.filter(([x]) => Math.abs(x) >= 20).map(([, z]) => z), T = rng(77);
+  for (let i = 0, tries = 0; i < 70 && tries < 700; tries++) {
+    const side = Math.floor(T() * 4), into = 0.35 + T() * T() * 2.2;
+    const x = side === 0 ? BOUNDS.x0 + into : side === 1 ? BOUNDS.x1 - into : BOUNDS.x0 + 1 + T() * (BOUNDS.x1 - BOUNDS.x0 - 2);
+    const z = side === 2 ? BOUNDS.z0 + into : side === 3 ? BOUNDS.z1 - into : BOUNDS.z0 + 1 + T() * (BOUNDS.z1 - BOUNDS.z0 - 2);
+    const r = 0.2 + T() * (i % 6 === 0 ? 0.75 : 0.4), sq = 0.5 + T() * 0.35; // sq: how squat it lies
+    if ((side < 2 && caveZ.some((cz) => Math.abs(z - cz) < 3.6)) || nearPad(x, z, 1.4) || Math.abs(x - creekX(z)) < 2.5 || !free(x, z, r)) continue;
+    const y = terrain(x, z); i++; taken.push({ x, z, r });
+    talus.push({ x, z, y, r, sq });
+    // smaller than that is gravel underfoot. `over`: low enough to step onto wherever you come at it from (they lie on
+    // the steep foot of the walls, so from below even a small one would stand taller than a step)
+    if (r >= 0.35) stops.push({ x, z, r, y0: y - 0.5, y1: y + r * (0.25 + sq), k: 'talus', over: r * (0.25 + sq) <= STEP });
+  }
+  return { boxes, openings, circles, doors, plants, talus, stops };
 }
 export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 export const MAP = buildStatic();
 export const OPENINGS = MAP.openings;
-export const SOLIDS = [...MAP.boxes.filter((b) => b.solid), ...MAP.circles];
+export const SOLIDS = [...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops];
 export const STATIONS = BUILDINGS.map((b, i) => ({ i, b: b.id, ...b.buy, y: padOf(b).y }));
 export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
 export const fortRects = FORTS.map((f) => ({ id: f.id, ...fortRect(f), y: padOf(fortRect(f)).y, h: FORT.h, doors: MAP.doors.filter((d) => d.f === f.id) }));
@@ -202,8 +244,6 @@ export const FORT_ROUTES = Object.fromEntries(fortRects.map((f) => {
 }));
 export const FORT_DECK = FORT.h + 0.05; // deck surface above the fort's pad
 
-// ---- the supply truck's drive through the canyon: in from the north caves, two stops, out the south end
-export const TRUCK_PATH = [[11, -68], [11, -44], [9, -30], [7.5, -18], [3, -4], [-1, 10], [-1, 22], [1.5, 37], [-14, 45], [-15, 68]];
 export const TRUCK_STOPS = [{ at: 3, secs: 4 }, { at: 6, secs: 4 }]; // stop at these path points
 export const TRUCK_SPEED = 11;
 function truckPlan() {
@@ -226,10 +266,6 @@ export function truckAt(t) {
   const k = Math.max(0, Math.min(1, (t - l.t0) / (l.t1 - l.t0)));
   return { x: l.a[0] + (l.b[0] - l.a[0]) * k, z: l.a[1] + (l.b[1] - l.a[1]) * k, yaw: Math.atan2(-(l.b[0] - l.a[0]), -(l.b[1] - l.a[1])), stopped: false, done: false };
 }
-// ammo crates and grenades turn up at these spots now and then (out in the open, never inside a wall)
-export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40]];
-export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, 52], [0, -52], [12, 44]];
-export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
 
 // ---- queries
 export function groundAt(x, z, feet) {
@@ -255,7 +291,7 @@ export function pushOut(x, z, r, b) {
 // Move o {x,z} out of everything solid for a body of radius r standing at `feet`, `height` tall. skipSills: enemies climb through windows.
 export function collide(o, r, feet, height, skipSills = false) {
   for (const c of SOLIDS) {
-    if (c.y1 <= feet + STEP || c.y0 >= feet + height) continue;
+    if (c.over || c.y1 <= feet + STEP || c.y0 >= feet + height) continue;
     if (skipSills && c.sill) continue;
     if (c.r) { const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-6) { o.x = c.x + dx / d * m; o.z = c.z + dz / d * m; } }
     else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
