@@ -4,25 +4,32 @@
 // Watching: every go since your last one replays from its saved start, then the board matches the server's.
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { api } from '../api.js';
+import { navigate } from '../App.jsx';
 import { build, W, H } from '../../../server/bichos/terrain.js';
 import { World, clone, digest, TURN_F, FPS } from '../../../server/bichos/sim.js';
 import { WEAPONS, WEAPON_BY_ID } from '../../../server/bichos/weapons.js';
 import { TerrainArt, paintBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect } from './render.js';
 import { LINES, WORDS, pick } from './lines.js';
 import * as sfx from './sfx.js';
+import { STEPS, TOTAL, currentStep, stepNo, loadFlags, saveFlags } from './tutorial.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SPEED = { bugzooka: 11.5, granada: 10, pinata: 10, platano: 10, santa: 9 };
 const FX_WORD = { chancla: '¡LA CHANCLA!', cucaracha: '♪ La cucaracha ♪', santa: null, mosquitos: '¡Bzzzz!', agujero: '¡Puf!' };
 
+const money = (n) => `$${Number(n).toLocaleString('en-US')}`;
+
 export default function Game({ view: view0, onExit, onRematch }) {
   const canvasRef = useRef(null), stageRef = useRef(null);
+  const isTut = view0.mode === 'tutorial';      // the guided first match: coach marks, no clock while you read, a reward at the end
+  const [skipAsk, setSkipAsk] = useState(false);
   const G = useRef(null);
   // e2e/screenshot hook: with localStorage 'bichos.debug' set, window.__bx points at the live game (read-only use).
   useEffect(() => { try { if (localStorage.getItem('bichos.debug')) window.__bx = G; } catch { /* private mode */ } }, []);
   const [hud, setHud] = useState({ mode: 'loading' });
   const [menu, setMenu] = useState(false);
   useEffect(() => { if (G.current) G.current.menuOpen = menu; }, [menu]);
+  useEffect(() => { if (menu && isTut) tutFlag('menu'); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
   const [fuse, setFuse] = useState(3);
   const [weapon, setWeapon] = useState('bugzooka');
   const [toast, setToast] = useState('');
@@ -36,6 +43,12 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const closeCoach = () => { setCoach(false); try { localStorage.setItem('bichos.coach', '1'); } catch { /* private mode */ } if (G.current) G.current.paused = false; };
   const fuseRef = useRef(3); fuseRef.current = fuse;
   const weaponRef = useRef('bugzooka'); weaponRef.current = weapon;
+  /** Tutorial: remember that the player did something. Flags only ever turn on, and survive a reload of the same go. */
+  function tutFlag(k) { const g = G.current; if (!isTut || !g?.tut || g.tut.flags[k]) return; g.tut.flags[k] = true; saveFlags(g.v.code, g.tut.go, g.tut.flags); }
+  function tutSkip() { setSkipAsk(true); if (G.current) G.current.paused = true; }
+  function tutKeep() { setSkipAsk(false); if (G.current) G.current.paused = false; }
+  async function tutLeave(forfeit) { try { if (forfeit) await api('POST', '/bichos/tutorial/skip'); } catch { /* try the exit anyway */ } onExit(); }
+  async function tutReplay() { try { const x = await api('POST', '/bichos/tutorial'); navigate(`/bichos/${x.code}`); } catch (e) { setErr(e.message); } }
 
   // ---------------------------------------------------------------- setup
   // floating words and damage numbers: each new one climbs above any it would sit on, so none overlap
@@ -64,6 +77,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
         // cartoon fireball: puffs that bloom yellow, burn orange, cool to soot and drift up
         for (let i = 0; i < 6 + e.r / 6; i++) { const a = Math.random() * 6.28, d = Math.random() * e.r * 0.55; g.parts.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d * 0.8, vx: Math.cos(a) * 0.5, vy: -0.3 - Math.random() * 0.5, life: 450 + Math.random() * 450, t0: now, c: 'fire', sz: e.r * (0.22 + Math.random() * 0.22), g: -0.012 }); }
         if (e.r >= 30 && Math.random() < 0.8) placeText(g, { k: 'word', x: e.x, y: e.y, text: pick(WORDS), t0: now, life: 900 }); // dead centre, on top of the fire: clear of every tag
+        if (g.mode === 'live' && isTut && !g.myBoom) g.myBoom = { x: e.x, y: e.y };
         g.shake = Math.min(14, e.r / 5); g.camHold = { x: e.x, y: e.y, until: now + 1100 }; sfx.boom(e.r); break;
       }
       case 'dmg': { // the hit rides beside the bug's own HP tag; more hits on the same bug add up
@@ -77,6 +91,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       case 'splash': for (let i = 0; i < 8; i++) g.parts.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 2.4, vy: -1.5 - Math.random() * 2.5, life: 600, t0: now, c: g.art.th.waveHi, sz: 2 }); sfx.splash(); break;
       case 'fire': {
         const b = bug(e.id); if (b) say(g, b.id, LINES.fire, 0.35);
+        if (g.mode === 'live') tutFlag('fired');
         if (FX_WORD[e.w]) placeText(g, { k: 'word', x: e.x, y: e.y - 70, text: FX_WORD[e.w], t0: now, life: 1100 });
         sfx.whoosh(); break;
       }
@@ -85,7 +100,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       case 'pick': { const b = bug(e.id); if (b) say(g, b.id, LINES.crate); placeText(g, { k: 'word', x: e.x, y: e.y - 30, text: e.what === 'hp' ? '+25' : `${WEAPON_BY_ID[e.what]?.icon || ''} ${WEAPON_BY_ID[e.what]?.name || ''}`, t0: now, life: 1400, small: true }); sfx.blip(880, 0.15, 'triangle'); break; }
       case 'turn': { const b = bug(e.bug), tm = s.teams[e.team]; g.banner = { text: `${tm.name}`, sub: b ? b.name : '', color: tm.color, until: now + 1800 }; if (b) say(g, b.id, LINES.turn, 0.7); g.cam.manualUntil = 0; break; }
       case 'sd': g.banner = { text: 'MUERTE SÚBITA', sub: 'El agua sube', color: '#ff4b4b', until: now + 2600 }; break;
-      case 'jump': sfx.blip(660, 0.06); break;
+      case 'jump': sfx.blip(660, 0.06); if (g.mode === 'live' && e.id === g.world.s.bug) tutFlag('jumped'); break;
       case 'rope': for (let i = 0; i < 10; i++) g.parts.push({ x: e.ax, y: e.ay, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 380, t0: now, c: '#ffffff', sz: 1.6, g: 0 }); sfx.blip(990, 0.05, 'triangle'); break;
       case 'miss': { const b = bug(e.id); if (b) say(g, b.id, LINES.miss); break; }
       case 'tele': for (const [x, y] of [[e.x0, e.y0], [e.x, e.y]]) for (let i = 0; i < 14; i++) g.parts.push({ x, y, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 3, life: 600, t0: now, c: '#c86bff', sz: 2, g: 0 }); sfx.blip(300, 0.3, 'sine'); break;
@@ -140,8 +155,17 @@ export default function Game({ view: view0, onExit, onRematch }) {
         g.world.runTurn(v.pending, { until: last + 1 }); g.log = v.pending.slice(); g.sent = true;
       }
       setWeapon(g.world.s.w || 'bugzooka');
+      if (isTut) {
+        const go = Math.ceil(g.world.s.turn / 2), flags = loadFlags(v.code, go); // you are always the odd goes: 1, 3, 5…
+        let tip = null; // where my last shot landed, against the CPU bug, as a nudge
+        const foe = g.world.s.bugs.find((b) => b.alive && b.st !== 'gone' && b.team !== g.world.s.team);
+        if (g.myBoom && foe && me) { const dir = foe.x >= me.x ? 1 : -1, d = (g.myBoom.x - foe.x) * dir; tip = d < -28 ? 'Your last shot landed short. Hold FUEGO longer, or aim higher.' : d > 28 ? 'Your last shot flew past. Let go of FUEGO sooner, or aim lower.' : 'So close. Nudge your aim a touch.'; }
+        g.myBoom = null;
+        g.tut = { go, flags: v.pending?.length ? { ...flags, fired: true } : flags, x0: me?.x ?? 0, aim0: g.aim, rx: null, saved: JSON.stringify(flags), tip };
+        if (go > 1) g.cam.manualUntil = 0;
+      }
       let seen = true; try { seen = !!localStorage.getItem('bichos.coach'); } catch { /* private mode */ }
-      if (!seen) { g.paused = true; setCoach(true); }
+      if (!seen && !isTut) { g.paused = true; setCoach(true); }
       if (me) g.cam.manualUntil = 0;
     } else g.mode = 'idle';
   }
@@ -195,7 +219,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
     g.charging = false; g.queue.push(e); g.target = null; g.wantProgress = true;
   };
   const flash = (t) => { setToast(t); clearTimeout(flash.id); flash.id = setTimeout(() => setToast(''), 1800); };
-  const pickWeapon = (id) => { setWeapon(id); setMenu(false); push({ k: 'w', w: id }); const g = G.current; if (g) g.target = null; if (WEAPON_BY_ID[id].target) flash('Tap the map to pick a spot.'); };
+  const pickWeapon = (id) => { if (id === 'granada') tutFlag('picked'); setWeapon(id); setMenu(false); push({ k: 'w', w: id }); const g = G.current; if (g) g.target = null; if (WEAPON_BY_ID[id].target) flash('Tap the map to pick a spot.'); };
   const fireDown = () => {
     const g = G.current; if (!g || g.mode !== 'live') return;
     const s0 = g.world.s;
@@ -301,6 +325,10 @@ export default function Game({ view: view0, onExit, onRematch }) {
         return;
       }
       if (g.mode === 'live') {
+        // tutorial: the 45-second clock only runs while something is happening, so there is time to read; the frame count
+        // (and so the server's re-run of the go) stands still while you do nothing
+        if (isTut && s.phase === 'aim' && !s.mv && !s.rl && s.chg < 0 && !g.queue.length && !hold.current.aim && !g.aimDirty && !g.charging && !g.target
+          && w.active?.st === 'ground' && s.objs.every((o) => o.rest)) { tutTrack(g, s, w); return; }
         // held aim buttons
         const ha = hold.current.aim;
         if (ha && s.phase === 'aim') { g.aimF = (g.aimF || 0) + 1; if (g.aimF % 2 === 0) { g.aim = clamp(g.aim + ha, -90, 90); g.aimDirty = true; } }
@@ -310,13 +338,30 @@ export default function Game({ view: view0, onExit, onRematch }) {
         // auto-fire at full power
         if (g.charging && s.chg >= 0 && s.frame - s.chg >= FPS) { g.charging = false; fireNow(); }
         w.step(evs);
+        if (isTut) tutTrack(g, s, w);
         if (g.wantProgress && evs.some((e) => e.k === 'fire')) { g.wantProgress = false; api('POST', `/bichos/tables/${g.v.code}/progress`, { n: g.v.state.turn, events: g.log }).catch(() => {}); }
         if (s.phase === 'done' || s.phase === 'over') submit();
       }
     };
+    /** Tutorial: read what the player has done in this go and tick the coach marks. */
+    const tutTrack = (g, s, w) => {
+      const t = g.tut, me = w.active; if (!t || !me) return;
+      const f = t.flags;
+      if (s.phase === 'aim') {
+        if (Math.abs(me.x - t.x0) >= 28) f.walked = true;
+        if (Math.abs(g.aim - t.aim0) >= 6) f.aimed = true;
+        if (s.chg >= 0) f.charged = true;
+        if (s.w === 'granada') f.picked = true;
+      } else if (s.phase === 'retreat') {
+        if (t.rx === null) t.rx = me.x;
+        if (Math.abs(me.x - t.rx) >= 14) f.retreated = true;
+      } else if (f.fired) f.retreated = true;
+      const now = JSON.stringify(f);
+      if (now !== t.saved) { t.saved = now; saveFlags(g.v.code, t.go, f); }
+    };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [submit, finishReplays]);
+  }, [submit, finishReplays]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // resize
   useEffect(() => {
@@ -328,12 +373,14 @@ export default function Game({ view: view0, onExit, onRematch }) {
   function draw(g, cv, now) {
     const ctx = cv.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
     const vw = cv.width / dpr, vh = cv.height / dpr, s = g.world.s;
-    const sc = clamp(Math.min(vh / 560, vw / 340), 0.8, 1.7);
+    let sc = clamp(Math.min(vh / 560, vw / 340), 0.8, 1.7);
+    if (isTut) sc = clamp(Math.min(sc, vw / 430), 0.62, 1.7); // the tutorial's two bugs are 265 px apart: keep both in frame
     // camera target
     const flying = s.objs.filter((o) => (o.by !== undefined || o.t === 'swarm' || o.t === 'bomb' || o.t === 'candy' || o.t === 'plat2') && !o.rest && o.t !== 'mine').pop();
     let me = g.world.active;
     if (s.phase === 'over') { const alive = s.bugs.filter((b) => b.alive && b.st !== 'gone'); me = alive.find((b) => b.team === s.over?.winner) || alive[0] || null; }
     let tx = me ? me.x : W / 2, ty = me ? me.y - 30 : H / 2;
+    if (isTut && me && s.phase === 'aim' && g.mode === 'live') { const foe = s.bugs.find((b) => b.alive && b.st !== 'gone' && b.team !== me.team); if (foe) { tx = (me.x + foe.x) / 2; ty = Math.min(me.y, foe.y) - 20; } } // …and centre on the pair while you aim
     const held = g.camHold && now < g.camHold.until ? g.camHold : null;
     if (flying) { tx = flying.x; ty = flying.y; } else if (held) { tx = held.x; ty = held.y; } else if (g.mode === 'idle' || g.mode === 'over') { /* stay */ }
     if (!g.cam.init) { g.cam.x = tx - vw / sc / 2; g.cam.y = ty - vh / sc * (s.phase === 'over' ? 0.2 : 0.5); g.cam.init = true; }
@@ -394,6 +441,16 @@ export default function Game({ view: view0, onExit, onRematch }) {
       }
     }
     for (const b of tagged) drawTags(ctx, b, s.teams[b.team].color, tops.get(b.id)); // over the aim guide, so names stay legible
+    if (isTut && g.mode === 'live' && s.phase === 'aim' && me) { // the one to hit
+      const foe = s.bugs.find((b) => b.alive && b.st !== 'gone' && b.team !== me.team), tg = foe && tops.get(foe.id);
+      if (foe) {
+        const y = (tg ? tg.y : foe.y - 20) - 12 + Math.sin(now / 220) * 3;
+        ctx.font = '800 10px Inter, system-ui, sans-serif'; const tw = ctx.measureText('TARGET').width + 12;
+        ctx.fillStyle = '#ff4b4b'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 2; roundRect(ctx, foe.x - tw / 2, y - 16, tw, 15, 4); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(foe.x - 4, y - 1); ctx.lineTo(foe.x, y + 5); ctx.lineTo(foe.x + 4, y - 1); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('TARGET', foe.x, y - 8);
+      }
+    }
     if (g.target && g.mode === 'live') { ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(g.target.x, g.target.y, 10 + Math.sin(now / 120) * 2, 0, 6.3); ctx.stroke(); ctx.beginPath(); ctx.moveTo(g.target.x - 16, g.target.y); ctx.lineTo(g.target.x + 16, g.target.y); ctx.moveTo(g.target.x, g.target.y - 16); ctx.lineTo(g.target.x, g.target.y + 16); ctx.stroke(); }
     // particles and effects
     g.parts = g.parts.filter((p) => now - p.t0 < p.life);
@@ -463,13 +520,14 @@ export default function Game({ view: view0, onExit, onRematch }) {
       mode: g.mode, phase: s.phase, secs, retreat: s.phase === 'retreat', wind: s.wind, turn: s.turn, sd: s.sd,
       team: team ? { name: team.name, color: team.color } : null, bug: me?.name, bugHp: me ? Math.max(0, Math.round(me.hp)) : null,
       mineGo: s.team === v.me,
-      teams: s.teams.map((t, i) => ({ name: t.name, color: t.color, hp: s.bugs.filter((b) => b.team === i && b.alive).reduce((a, b) => a + Math.max(0, b.hp), 0), alive: s.bugs.filter((b) => b.team === i && b.alive).length, max: s.bugs.filter((b) => b.team === i).length * 100 })),
+      teams: s.teams.map((t, i) => ({ name: t.name, color: t.color, hp: s.bugs.filter((b) => b.team === i && b.alive).reduce((a, b) => a + Math.max(0, b.hp), 0), alive: s.bugs.filter((b) => b.team === i && b.alive).length, max: s.bugs.filter((b) => b.team === i).reduce((a, b) => a + (b.max || 100), 0) })),
       ammo: team?.ammo || {}, w: s.w, mine: v.me, myTeam: v.me >= 0 ? s.teams[v.me] : null,
       roped: me?.st === 'rope', roach: s.objs.some((o) => o.t === 'roach' && o.team === s.team), shotsLeft: s.shotsLeft,
       charging: s.chg >= 0, banner: g.banner && now < g.banner.until ? g.banner : null,
       rep: rep ? { n: g.rep + 1, of: g.reps.length, timeout: rep.timeout } : null, speed: g.speed,
       deadline: v.deadline, waitingOn: v.seats?.[s.team]?.name, result: v.result || (s.over ? { winner: s.over.winner } : null),
       live, hasTarget: !!g.target, paused: !!g.paused,
+      tut: isTut && live && g.tut ? (currentStep(g.tut.go, g.tut.flags)?.id || null) : null, tutGo: g.tut?.go || 0, tutTip: g.tut?.tip || null, tutInfo: v.tut || null, firstWinOpen: !!v.firstWinOpen,
     };
   }
 
@@ -502,13 +560,17 @@ export default function Game({ view: view0, onExit, onRematch }) {
   });
   const mv = (d) => ({ onPointerDown: () => push({ k: 'mv', d }), onPointerUp: () => push({ k: 'mv', d: 0 }), onPointerLeave: () => push({ k: 'mv', d: 0 }), onPointerCancel: () => push({ k: 'mv', d: 0 }) });
   const chipTop = H2.mode === 'live' && H2.mineGo ? 'Your go' : H2.team?.name;
+  const tutStep = H2.tut ? STEPS.find((x) => x.id === H2.tut) : null;
+  const hl = (id) => (tutStep?.hl === id ? ' tut-hl' : '');
+  const tutOk = () => { tutFlag(tutStep.flag); setHud(hudOf(G.current)); };
+  const tut = H2.result?.tutorial, first = H2.result?.first;
 
   return (
     <div className="bx-game" data-mode={H2.mode} data-test="bichos-game">
       <div className="bx-stage" ref={stageRef}>
         <canvas ref={canvasRef} className="bx-canvas" data-test="bichos-canvas" />
         <div className="bx-top">
-          <div className="bx-turn" style={{ '--tc': H2.team?.color || '#fff' }}>
+          <div className={`bx-turn${hl('timer')}`} style={{ '--tc': H2.team?.color || '#fff' }}>
             <div className={`bx-timer ${H2.retreat ? 'retreat' : ''} ${H2.secs !== null && H2.secs <= 5 && !H2.retreat ? 'low' : ''}`} style={{ visibility: H2.phase === 'over' ? 'hidden' : undefined }} aria-label="Turn timer">
               {H2.secs !== null ? H2.secs : '…'}
             </div>
@@ -520,7 +582,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
             )}
           </div>
           <div className="bx-tr">
-            <div className="bx-wind" aria-label={`Wind ${H2.wind > 0 ? 'right' : H2.wind < 0 ? 'left' : 'calm'} ${Math.abs(H2.wind || 0)}`}>
+            <div className={`bx-wind${hl('wind')}`} aria-label={`Wind ${H2.wind > 0 ? 'right' : H2.wind < 0 ? 'left' : 'calm'} ${Math.abs(H2.wind || 0)}`}>
               <span>Wind</span>
               <div className="bx-wind-bar">
                 <i className="l" style={{ width: `${H2.wind < 0 ? -H2.wind * 5 : 0}%` }} />
@@ -534,7 +596,12 @@ export default function Game({ view: view0, onExit, onRematch }) {
         {more && (
           <div className="bx-more" role="menu">
             <button type="button" role="menuitem" onClick={() => { sfx.setMuted(!mute); setMuteS(!mute); setMore(false); }}>{mute ? '🔇  Sound off' : '🔊  Sound on'}</button>
-            <button type="button" role="menuitem" onClick={() => { setMore(false); openCoach(); }}>❔  How to play</button>
+            {isTut
+              ? <button type="button" role="menuitem" onClick={() => { setMore(false); tutSkip(); }} data-test="bichos-tut-skip-menu">⏭  {view0.tut?.pays ? 'Skip the tutorial' : 'Leave practice'}</button>
+              : <>
+                <button type="button" role="menuitem" onClick={() => { setMore(false); openCoach(); }}>❔  How to play</button>
+                <button type="button" role="menuitem" onClick={() => { setMore(false); tutReplay(); }} data-test="bichos-tut-replay">🎓  Replay the tutorial</button>
+              </>}
             <button type="button" role="menuitem" onClick={onExit} data-test="bichos-exit">←  Leave match</button>
           </div>
         )}
@@ -544,18 +611,24 @@ export default function Game({ view: view0, onExit, onRematch }) {
           {toast && <div className="bx-toast">{toast}</div>}
           {err && <button type="button" className="bx-toast err" onClick={() => setErr('')}>{err}</button>}
           {H2.mode === 'live' && w?.fuse && canAct && !menu && !coach && (
-            <div className="bx-fuse" role="group" aria-label="Fuse seconds" data-test="bichos-fuse"><span>Fuse</span>
-              {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={fuse === n ? 'on' : ''} onClick={() => setFuse(n)} aria-pressed={fuse === n}>{n}s</button>)}</div>)}
-          {next && !menu && !coach && <div className="bx-next" data-test="bichos-next">{next}</div>}
+            <div className={`bx-fuse${hl('fuse')}`} role="group" aria-label="Fuse seconds" data-test="bichos-fuse"><span>Fuse</span>
+              {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={fuse === n ? 'on' : ''} onClick={() => { setFuse(n); tutFlag('fused'); }} aria-pressed={fuse === n}>{n}s</button>)}</div>)}
+          {tutStep && !menu && !coach && !skipAsk && (
+            <div className="bx-tut" data-test="bichos-tut" data-step={tutStep.id} role="status">
+              <div className="bx-tut-h"><span>{view0.tut?.pays ? 'Tutorial' : 'Practice'} · {stepNo(tutStep)}/{TOTAL}</span><button type="button" onClick={tutSkip} data-test="bichos-tut-skip">Skip</button></div>
+              <p><b>{tutStep.title}.</b> {tutStep.text}{H2.tutTip && tutStep.id !== 'turns' && <em className="bx-tut-tip"> {H2.tutTip}</em>}</p>
+              {tutStep.ok && <button type="button" className="bx-btn small primary" onClick={tutOk} data-test="bichos-tut-ok">{tutStep.ok}</button>}
+            </div>)}
+          {next && !menu && !coach && !tutStep && <div className="bx-next" data-test="bichos-next">{isTut && H2.tutGo > 1 ? (H2.tutTip || 'Finish it: land a hit on the CPU bug') : next}</div>}
         </div>
         {menu && canAct && (
           <div className="bx-menu" role="dialog" aria-label="Weapons" data-test="bichos-menu">
-            <div className="bx-menu-head"><b>Armas</b><span>Pick one. Your go keeps ticking.</span><button type="button" className="bx-ico" onClick={() => setMenu(false)} aria-label="Close">✕</button></div>
+            <div className="bx-menu-head"><b>Armas</b><span>{tutStep?.id === 'pick' ? tutStep.text : isTut ? 'Pick one.' : 'Pick one. Your go keeps ticking.'}</span><button type="button" className="bx-ico" onClick={() => setMenu(false)} aria-label="Close">✕</button></div>
             <div className="bx-grid">
               {WEAPONS.map((x) => {
                 const n = ammoOf(x.id), off = n === 0 || (H2.shotsLeft && x.id !== 'escopeta');
                 return (
-                  <button key={x.id} type="button" className={`bx-wpn ${weapon === x.id ? 'on' : ''}`} disabled={off} onClick={() => pickWeapon(x.id)} data-test={`wpn-${x.id}`}>
+                  <button key={x.id} type="button" className={`bx-wpn ${weapon === x.id ? 'on' : ''}${hl(`wpn-${x.id}`)}`} disabled={off} onClick={() => pickWeapon(x.id)} data-test={`wpn-${x.id}`}>
                     <span className="bx-wi">{x.icon}</span>
                     <span className="bx-wt"><b>{x.name}</b><small>{x.line}</small></span>
                     <em>{n === '∞' ? '∞' : `×${n}`}</em>
@@ -581,18 +654,74 @@ export default function Game({ view: view0, onExit, onRematch }) {
             </div>
           </div>
         )}
-        {H2.mode === 'over' && (
+        {skipAsk && (
+          <div className="bx-coach" role="dialog" aria-label="Skip the tutorial" data-test="bichos-tut-ask">
+            <div className="bx-coach-card">
+              <small>{view0.tut?.pays ? 'Skip the tutorial?' : 'Leave practice?'}</small>
+              {view0.tut?.pays ? <>
+                <h3>Finish it for {money(view0.tut.rewards.cash)} and +{view0.tut.rewards.xp} XP.</h3>
+                <p>Skip and that reward is gone for good. You can still replay the tutorial from ⋯ any time, just for practice.</p>
+                <button type="button" className="bx-btn primary" onClick={tutKeep} data-test="bichos-tut-keep">Keep going</button>
+                <button type="button" className="bx-btn" onClick={() => tutLeave(true)} data-test="bichos-tut-forfeit">Skip, forfeit {money(view0.tut.rewards.cash)} + {view0.tut.rewards.xp} XP</button>
+              </> : <>
+                <h3>No reward on a replay.</h3>
+                <p>The tutorial's reward is once per player. This one is just for practice.</p>
+                <button type="button" className="bx-btn primary" onClick={tutKeep}>Keep practising</button>
+                <button type="button" className="bx-btn" onClick={() => tutLeave(false)}>Leave</button>
+              </>}
+            </div>
+          </div>
+        )}
+        {H2.mode === 'over' && isTut && (
+          <div className="bx-over" data-test="bichos-over">
+            <div className="bx-over-card" style={{ '--tc': winner?.color || '#fff' }}>
+              {!iWon ? <>
+                <small>Tutorial</small>
+                <h2>Not this time.</h2>
+                <p>Nothing lost: the reward is still waiting. Have another go.</p>
+              </> : tut?.paid ? <>
+                <small>Tutorial complete</small>
+                <h2>¡Ya sabes!</h2>
+                <div className="bx-reward" data-test="bichos-tut-reward">
+                  <div><b>+{money(tut.cash)}</b><span>in your bankroll</span></div>
+                  {tut.xp ? <div><b>+{tut.xp.xp} XP</b><span>{tut.xp.name}{tut.xp.levelAfter > tut.xp.levelBefore ? ` · level ${tut.xp.levelBefore} → ${tut.xp.levelAfter}!` : ''}</span></div>
+                    : <div className="muted"><b>XP</b><span>Hatch a bug in the barn and it can earn it</span></div>}
+                </div>
+              </> : <>
+                <small>Practice complete</small>
+                <h2>¡Bien hecho!</h2>
+                <p>{view0.tut?.pays ? 'Win it to collect the reward.' : 'No reward on a replay: that one is once per player.'}</p>
+              </>}
+              {iWon && H2.firstWinOpen && <div className="bx-offer" data-test="bichos-next-up"><small>Next up</small><b>Win your first real match</b><span>{money(view0.tut?.next?.cash || 1000)} + {view0.tut?.next?.xp || 100} XP</span></div>}
+              <div className="bx-over-go">
+                {iWon ? <button type="button" className="bx-btn primary" onClick={onExit} data-test="bichos-tut-play">Play a real match</button>
+                  : <button type="button" className="bx-btn primary" onClick={onRematch} data-test="bichos-rematch">Try again</button>}
+                {iWon ? (onRematch && <button type="button" className="bx-btn" onClick={onRematch}>Replay</button>) : <button type="button" className="bx-btn" onClick={onExit}>Salir</button>}
+              </div>
+            </div>
+          </div>
+        )}
+        {H2.mode === 'over' && !isTut && (
           <div className="bx-over" data-test="bichos-over">
             <div className="bx-over-card" style={{ '--tc': winner?.color || '#fff' }}>
               <small>{iWon ? 'Victoria' : 'Se acabó'}</small>
               <h2>{winner ? `¡${winner.name} gana!` : 'Nadie gana.'}</h2>
               <p>{iWon ? 'Your bugs are the last ones standing. ¡Campeones!' : winner ? 'Your bichos rest in peace. Mostly in pieces.' : 'Everybody drowned. Classic.'}</p>
+              {iWon && first && (
+                <div className="bx-reward gold" data-test="bichos-first">
+                  <small>First win bonus</small>
+                  <div><b>+{money(first.cash)}</b><span>in your bankroll</span></div>
+                  {first.xp ? <div><b>+{first.xp.xp} XP</b><span>{first.xp.name}{first.xp.levelAfter > first.xp.levelBefore ? ` · level ${first.xp.levelBefore} → ${first.xp.levelAfter}!` : ''}</span></div>
+                    : <div className="muted"><b>XP</b><span>Hatch a bug in the barn and it can earn it</span></div>}
+                </div>
+              )}
               {iWon && H2.result?.xp && (() => {
                 const x = H2.result.xp;
                 return x.xp
-                  ? <div className="bx-xp" data-test="bichos-xp"><b>+{x.xp} XP</b><span>{x.name}{x.levelAfter > x.levelBefore ? ` · level ${x.levelBefore} → ${x.levelAfter}!` : ''}</span></div>
+                  ? <div className="bx-xp" data-test="bichos-xp"><b>+{x.xp} XP</b><span>{x.name}{!first && x.levelAfter > x.levelBefore ? ` · level ${x.levelBefore} → ${x.levelAfter}!` : ' · for the win'}</span></div>
                   : <div className="bx-xp capped" data-test="bichos-xp"><span>No XP this time: {x.name} already earned today's {x.cap} {x.kind === 'cpu' ? 'CPU' : ''} wins.</span></div>;
               })()}
+              {!iWon && H2.firstWinOpen && H2.mine >= 0 && <div className="bx-offer" data-test="bichos-offer"><small>Still on the table</small><b>Win your first match</b><span>$1,000 + 100 XP</span></div>}
               <div className="bx-over-teams">{H2.teams?.map((t, i) => <span key={i} style={{ '--c': t.color }} className={i === H2.result?.winner ? 'win' : ''}>{t.name} · {t.alive ? `${t.alive} left` : 'out'}</span>)}</div>
               <div className="bx-over-go">
                 {onRematch && <button type="button" className="bx-btn primary" onClick={onRematch} data-test="bichos-rematch">Revancha</button>}
@@ -611,22 +740,22 @@ export default function Game({ view: view0, onExit, onRematch }) {
       {H2.mode === 'live' ? (
         <div className="bx-pad" data-test="bichos-pad">
           <div className="bx-move">
-            <button type="button" className="bx-k sm" disabled={!ctlNow || H2.roped} onPointerDown={() => push({ k: 'jp' })} aria-label="Jump"><span>⤴</span><small>Salto</small></button>
+            <button type="button" className={`bx-k sm${hl('jump')}`} disabled={!ctlNow || H2.roped} onPointerDown={() => push({ k: 'jp' })} aria-label="Jump"><span>⤴</span><small>Salto</small></button>
             <button type="button" className="bx-k sm" disabled={!ctlNow || H2.roped} onPointerDown={() => push({ k: 'bf' })} aria-label="Backflip"><span>↺</span><small>Mortal</small></button>
-            <button type="button" className="bx-k" disabled={!ctlNow} {...mv(-1)} aria-label={H2.roped ? 'Swing left' : 'Walk left'} data-test="bichos-left">◀</button>
-            <button type="button" className="bx-k" disabled={!ctlNow} {...mv(1)} aria-label={H2.roped ? 'Swing right' : 'Walk right'} data-test="bichos-right">▶</button>
+            <button type="button" className={`bx-k${hl('left')}`} disabled={!ctlNow} {...mv(-1)} aria-label={H2.roped ? 'Swing left' : 'Walk left'} data-test="bichos-left">◀</button>
+            <button type="button" className={`bx-k${hl('right')}`} disabled={!ctlNow} {...mv(1)} aria-label={H2.roped ? 'Swing right' : 'Walk right'} data-test="bichos-right">▶</button>
           </div>
-          <button type="button" className="bx-weapon" onClick={() => setMenu((x) => !x)} disabled={!canAct || H2.roped} data-test="bichos-weapon" aria-label={`Weapon: ${w?.name}. Tap to change`}>
+          <button type="button" className={`bx-weapon${hl('weapon')}`} onClick={() => setMenu((x) => !x)} disabled={!canAct || H2.roped} data-test="bichos-weapon" aria-label={`Weapon: ${w?.name}. Tap to change`}>
             <span className="bx-wi">{w?.icon}</span>
             <b>{w?.name}</b>
             <small>{H2.roped ? 'On the silk' : special === 'roach' ? 'On the loose' : ammoOf(weapon) === '∞' ? 'Tap to change' : `×${ammoOf(weapon)} left · change`}</small>
           </button>
           <div className="bx-shoot">
             <div className="bx-aimk">
-              <button type="button" className="bx-k" disabled={!ctlNow} {...aimBtn(1)} aria-label={H2.roped ? 'Climb' : 'Aim up'}>▲</button>
-              <button type="button" className="bx-k" disabled={!ctlNow} {...aimBtn(-1)} aria-label={H2.roped ? 'Let out silk' : 'Aim down'}>▼</button>
+              <button type="button" className={`bx-k${hl('aim')}`} disabled={!ctlNow} {...aimBtn(1)} aria-label={H2.roped ? 'Climb' : 'Aim up'}>▲</button>
+              <button type="button" className={`bx-k${hl('aim')}`} disabled={!ctlNow} {...aimBtn(-1)} aria-label={H2.roped ? 'Let out silk' : 'Aim down'}>▼</button>
             </div>
-            <button type="button" ref={fireRef} className={`bx-fire ${H2.charging ? 'charging' : ''} ${special ? 'special' : ''}`} disabled={!fireOn}
+            <button type="button" ref={fireRef} className={`bx-fire ${H2.charging ? 'charging' : ''} ${special ? 'special' : ''}${hl('fire')}`} disabled={!fireOn}
               onPointerDown={fireDown} onPointerUp={fireUp} onPointerLeave={() => { if (G.current?.charging) fireUp(); }} data-test="bichos-fire">
               <b>{fireLabel}</b>{fireSub && <small>{fireSub}</small>}
             </button>

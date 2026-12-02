@@ -1881,6 +1881,9 @@ button, .btn, [role=button], label { touch-action: manipulation; }
 .evo-news-banner.dying-banner { background: rgba(160,20,30,.92); border-color: #ff4a4a; color: #fff; font-weight: 700; }
 .evo-news-banner.dying-banner .btn { background: #ff4a4a; color: #fff; }
 
+/* Bichos: the once-per-player first-win offer, on the card (under the blurb; on phones in place of it, same row height) */
+.bx-promo-pill { display: inline-flex; align-items: center; gap: 6px; font: 700 12px/1.2 var(--sans, system-ui); color: #ffe9a0; white-space: nowrap; }
+.bx-promo-pill i { font-style: normal; font-weight: 800; font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: #2a1a00; background: #ffd23d; padding: 2px 5px; border-radius: 4px; }
 /* v87: Games tab on phones: one tight, even card per game.
    [thumb] [title / blurb] [button] on a grid, so every thumb is the same tile, every button the same size and
    column, and the blurb always sits under the title. Only the narrow lobby; desktop cards are untouched. */
@@ -1905,6 +1908,8 @@ button, .btn, [role=button], label { touch-action: manipulation; }
   .lobby5.narrow .promo-pair .slots-promo .sp-desc {
     grid-area: desc; align-self: start; display: block; margin: 0; font-size: 12px; line-height: 1.25; color: var(--paper-2);
   }
+  .lobby5.narrow .promo-pair .slots-promo.has-bonus .sp-desc { display: none; }
+  .lobby5.narrow .promo-pair .slots-promo .bx-promo-pill { grid-area: desc; align-self: start; margin-top: 2px; }
   .lobby5.narrow .promo-pair .slots-promo .sp-go {
     grid-area: go; justify-self: stretch; width: 100%; min-height: 40px; height: 40px; margin: 0; padding: 0 4px;
     display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 12px; letter-spacing: 0; box-sizing: border-box;

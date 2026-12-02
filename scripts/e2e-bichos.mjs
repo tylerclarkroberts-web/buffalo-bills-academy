@@ -2,8 +2,11 @@
 // barn bugs and a friend, Joe. Plays a CPU match in Chrome at phone size: the first-go coach, walking, aiming with
 // the power preview, an explosion, a CPU replay, the weapon menu, the silk rope, La Cucaracha and La Chancla; then a
 // friends match where it's Joe's go (the waiting state), a desktop shot, and a CPU match played out to a win.
-// Checks: nothing scrolls, HUD pieces don't overlap, touch targets are thumb-sized, no money moves.
-// Run: npm run build && node scripts/e2e-bichos.mjs   (OUT=/some/dir for the pngs)
+// Checks: nothing scrolls, HUD pieces don't overlap, touch targets are thumb-sized, no money moves in a plain match.
+// New: the guided tutorial and the two once-per-player rewards (Rosa, a new player; Pablo skips). Plays the tutorial through
+// the real UI step by step (each coach mark waits for the thing it asks), checks the clock waits while you read, the reward
+// card and ledger line ($500 + 100 XP), the lobby and games-list banners, and the first-win victory ($1,000 + 100 XP + 30).
+// Run: npm run build && node scripts/e2e-bichos.mjs   (OUT=/some/dir for the pngs; ONLY=tutorial runs just the tutorial part)
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -73,9 +76,206 @@ const pass = async (p) => {
   const up = await hold(p, '[data-test=bichos-fire]', 80); await up();
 };
 
+
+// ================================================================ the tutorial and the two rewards
+const TUT_ONLY = process.env.ONLY === 'tutorial';
+{
+  const ro = await login('Rosa'), pa = await login('Pablo');
+  [['lamprima', 6], ['phanaeus', 5]].forEach(([sp, lv], i) => service.barn.adopt(ro.id, { wildId: `w-ro-${i}`, battleId: `b-ro-${i}`, species: sp, level: lv }));
+  service.barn.adopt(pa.id, { wildId: 'w-pa-0', battleId: 'b-pa-0', species: 'manticora', level: 4 });
+  await ro.api('GET', '/barn'); await pa.api('GET', '/barn');
+  const P = () => service.store.players[ro.id], partnerXp = () => service.barn.bugs(ro.id)[0].xp || 0;
+  const bank0 = P().bankroll, xp0 = partnerXp();
+  const ledgerRows = () => (fs.existsSync(path.join(dir, 'ledger.jsonl')) ? fs.readFileSync(path.join(dir, 'ledger.jsonl'), 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const stepIs = (p, id, ms = 8000) => p.waitForSelector(`[data-test=bichos-tut][data-step=${id}]`, { timeout: ms }).then(() => true, () => false);
+  const dragTo = async (p, wx, wy) => { // press and drag on the map at a world point
+    const [x, y] = await G(p, ([wx, wy]) => { const g = window.__bx.current, r = document.querySelector('[data-test=bichos-canvas]').getBoundingClientRect(); return [r.left + (wx - g.view.x) * g.view.s, r.top + (wy - g.view.y) * g.view.s]; }, [wx, wy]);
+    await p.mouse.move(x, y - 40); await p.mouse.down(); await p.mouse.move(x, y, { steps: 4 }); await p.mouse.up();
+  };
+
+  // 1. the games list says what is on offer
+  {
+    const p = await page(ro, PHONE);
+    await p.goto(B + '/?tab=games'); await p.waitForSelector('[data-test=lobby-games]'); await wait(900);
+    await p.addStyleTag({ content: 'img[src*="dealer"], .dealer-fig, .dl-plate { display:none !important }' });
+    await p.addStyleTag({ content: '.bj-promo .sp-desc { visibility: hidden !important }' });
+    check(!!(await p.$('[data-test=bichos-card-bonus]')), 'the games-list card carries the first-win banner');
+    const t = await G(p, () => document.querySelector('[data-test=bichos-card-bonus]').textContent);
+    check(/First win/.test(t) && /\$1,000/.test(t) && /100 XP/.test(t), `banner text: "${t}"`);
+    const r = await G(p, () => { const b = document.querySelector('[data-test=bichos-card-bonus]').getBoundingClientRect(), c = document.querySelector('[data-test=lobby-games] [data-test=bichos-go]').getBoundingClientRect(); return [b.top, b.bottom, c.bottom, innerHeight, b.right, innerWidth]; });
+    check(r[0] >= 0 && r[2] <= r[3] && r[4] <= r[5], 'banner and button on screen, banner not clipped');
+    await shot(p, 't01-games-list-banner.png');
+    await p.context().close();
+  }
+
+  // 2. the lobby: your first Bichos is the tutorial
+  const p = await page(ro, PHONE);
+  await p.goto(B + '/bichos'); await p.waitForSelector('[data-test=bichos-guide]'); await wait(500);
+  check(!(await p.$('[data-test=bichos-setup]')), 'a new player sees the tutorial, not the match setup');
+  check(await noScroll(p), 'the guided lobby fits the phone');
+  const gt = await G(p, () => document.querySelector('[data-test=bichos-guide]').textContent);
+  check(/\$500/.test(gt) && /100 XP/.test(gt) && /\$1,000/.test(gt) && /forfeits/.test(gt), 'it says $500 + 100 XP for finishing, $1,000 + 100 XP for the first win, and what skipping costs');
+  check(await G(p, () => { const r = document.querySelector('[data-test=bichos-guide]').getBoundingClientRect(); return r.bottom <= innerHeight; }), 'the whole guide card is on screen');
+  await shot(p, 't02-lobby-guide.png');
+  await p.click('[data-test=bichos-tut-skip-link]'); await p.waitForSelector('[data-test=bichos-tut-forfeit]');
+  check(await noScroll(p), 'the skip warning fits too'); await shot(p, 't03-lobby-skip-warning.png');
+  await p.click('text=Keep it');
+
+  // 3. the tutorial match, one coach mark at a time
+  await p.click('[data-test=bichos-tut-start]');
+  await p.waitForSelector('[data-test=bichos-game]'); await myGo(p); await wait(2000);
+  const tv = await G(p, () => window.__bx.current.v);
+  check(tv.mode === 'tutorial' && tv.state.bugs.length === 2, 'it is a 1-on-1 tutorial match');
+  check(await stepIs(p, 'walk'), 'step 1: walk, waiting for you');
+  check(await noScroll(p), 'the tutorial screen fits the phone'); await hudOk(p, 'tutorial');
+  const f0 = await G(p, () => window.__bx.current.world.s.frame); await wait(1500);
+  check(f0 === await G(p, () => window.__bx.current.world.s.frame), 'the clock stands still while you read');
+  check(await G(p, () => !!document.querySelector('[data-test=bichos-right].tut-hl')), 'the ▶ button is ringed');
+  await shot(p, 't04-step-walk.png');
+  // the skip warning, from the ⋯ menu
+  await p.click('[data-test=bichos-more]'); await p.click('[data-test=bichos-tut-skip-menu]'); await p.waitForSelector('[data-test=bichos-tut-ask]'); await wait(300);
+  const ask = await G(p, () => document.querySelector('[data-test=bichos-tut-ask]').textContent);
+  check(/\$500/.test(ask) && /100 XP/.test(ask) && /gone for good/.test(ask) && /replay/.test(ask), 'skip warning names the reward and says it is forfeited, with the replay option');
+  await shot(p, 't05-skip-warning.png'); await p.click('[data-test=bichos-tut-keep]'); await wait(200);
+  let up = await hold(p, '[data-test=bichos-right]', 1200); await up();
+  check(await stepIs(p, 'jump'), 'walked: on to step 2, jump'); await wait(300); await shot(p, 't06-step-jump.png');
+  await p.click('[data-test=bichos-tut] >> text=Jump').catch(() => {});
+  await p.click('button[aria-label=Jump]'); await wait(900);
+  check(await stepIs(p, 'aim'), 'jumped: on to step 3, aim'); await shot(p, 't07-step-aim.png');
+  const foe = await G(p, () => { const s = window.__bx.current.world.s; const b = s.bugs[1]; return { x: b.x, y: b.y }; });
+  const me1 = await G(p, () => { const b = window.__bx.current.world.active; return { x: b.x, y: b.y }; });
+  await dragTo(p, foe.x - 20, foe.y - 150); await wait(300);
+  check(await stepIs(p, 'wind'), 'aimed: on to step 4, wind');
+  check(await G(p, () => !!document.querySelector('.bx-wind.tut-hl')), 'the wind gauge is ringed'); await shot(p, 't08-step-wind.png');
+  await p.click('[data-test=bichos-tut-ok]');
+  check(await stepIs(p, 'power'), 'step 5: power'); await shot(p, 't09-step-power.png');
+  await setAim(p, 45, -1); await wait(150); // a deliberate miss (backwards, away from the CPU bug), so there is a second go to teach in
+  up = await hold(p, '[data-test=bichos-fire]', 330);
+  check(await stepIs(p, 'fire', 3000), 'holding FUEGO: "now let go"'); await shot(p, 't10-step-fire.png');
+  await wait(60); await up();
+  check(await stepIs(p, 'retreat', 4000), 'fired: step 7, retreat');
+  await shot(p, 't11-step-retreat.png');
+  const upL = await hold(p, '[data-test=bichos-left]', 500); await upL();
+  await p.waitForFunction(() => window.__bx.current.mode !== 'live', null, { timeout: 25000 });
+  await p.waitForFunction(() => window.__bx.current.mode === 'replay' || window.__bx.current.mode === 'live', null, { timeout: 25000 });
+  await wait(700); await shot(p, 't12-cpu-replay.png');
+  await skipReplays(p); await myGo(p); await wait(1900);
+  const midHp = await G(p, () => window.__bx.current.world.s.bugs.map((b) => b.hp));
+  check(midHp[0] === 100, 'the gentle CPU did not touch you');
+  check(await stepIs(p, 'turns'), 'go 2: the turn and 24-hour explanation');
+  const tt = await G(p, () => document.querySelector('[data-test=bichos-tut]').textContent);
+  check(/45 seconds/.test(tt) && /24 hours/.test(tt), `it explains the 45 s clock and 24-hour goes with friends: "${tt}"`);
+  await shot(p, 't13-step-turns.png'); await p.click('[data-test=bichos-tut-ok]');
+  check(await stepIs(p, 'menu'), 'step 9: open the weapons'); await p.click('[data-test=bichos-weapon]'); await p.waitForSelector('[data-test=bichos-menu]'); await wait(700);
+  check(await G(p, () => !!document.querySelector('[data-test=wpn-granada].tut-hl')), 'the Granada tile is ringed');
+  check(await G(p, () => /Pick the Granada/.test(document.querySelector('[data-test=bichos-menu]').textContent)), 'the menu says what to pick'); await shot(p, 't14-step-pick.png');
+  await p.click('[data-test=wpn-granada]'); await wait(300);
+  check(await stepIs(p, 'fuse'), 'step 11: the fuse'); check(!!(await p.$('[data-test=bichos-fuse].tut-hl')), 'the fuse picker is ringed'); await hudOk(p, 'fuse step'); await shot(p, 't15-step-fuse.png');
+  await p.click('[data-test=bichos-fuse] button:nth-child(3)'); await wait(300);
+  check(await stepIs(p, 'throw'), 'step 12: throw'); await shot(p, 't16-step-throw.png');
+  await setAim(p, 45, -1); await wait(150); // a deliberate miss (backwards), so the tip has something to say
+  up = await hold(p, '[data-test=bichos-fire]', 400); await up();
+  await p.waitForFunction(() => window.__bx.current.mode !== 'live', null, { timeout: 30000 });
+  await p.waitForFunction(() => window.__bx.current.mode === 'replay' || (window.__bx.current.mode === 'live' && window.__bx.current.world.s.phase === 'aim') || window.__bx.current.mode === 'over', null, { timeout: 30000 });
+  await skipReplays(p); await myGo(p); await wait(1900);
+  const tip = await G(p, () => document.querySelector('[data-test=bichos-next]')?.textContent || '');
+  check(/landed short|flew past|So close/.test(tip), `go 3: the coach says where the last shot landed: "${tip}"`); await shot(p, 't17-tip.png');
+  check(P().bankroll === bank0, 'nothing paid before the tutorial is finished');
+  const code = p.url().split('/').pop();
+  await p.goto('about:blank');
+  // finish it: the planner plays my goes until the CPU bug is out
+  for (let g = 0; g < 60; g++) {
+    const v = await ro.api('GET', `/bichos/tables/${code}`);
+    if (v.status !== 'playing') break;
+    if (!v.myTurn) { await wait(100); continue; }
+    await ro.api('POST', `/bichos/tables/${code}/turn`, { n: v.state.turn, events: planTurn(build(v.seed, v.settings.theme, v.carves), v.state, { level: 'chingon', rnd: Math.random }) });
+  }
+  const ve = await ro.api('GET', `/bichos/tables/${code}`);
+  check(ve.status === 'over' && ve.result.winner === ve.me, 'the tutorial is won'); check(ve.result.tutorial?.paid === true, 'the reward is paid on completion');
+  await ro.api('POST', `/bichos/tables/${code}/seen`, { n: ve.state.turn });
+  check(P().bankroll === bank0 + 500, 'bankroll +$500'); check(partnerXp() === xp0 + 100, 'partner +100 XP');
+  const lr = ledgerRows().filter((r) => r.p === ro.id && r.type === 'bichos_tutorial');
+  check(lr.length === 1 && lr[0].amt === 500 && lr[0].bal === P().bankroll, 'one bichos_tutorial ledger line, balance = bankroll');
+  await p.goto(`${B}/bichos/${code}`); await p.waitForSelector('[data-test=bichos-game]'); await wait(700); await skipReplays(p);
+  await p.waitForSelector('[data-test=bichos-tut-reward]', { timeout: 20000 }); await wait(600);
+  const rw = await G(p, () => document.querySelector('[data-test=bichos-over]').textContent);
+  check(/\+\$500/.test(rw) && /\+100 XP/.test(rw), `the reward card shows +$500 and +100 XP: "${rw.replace(/\s+/g, ' ').slice(0, 140)}"`);
+  check(/Next up/.test(rw) && /\$1,000/.test(rw), 'and what the first win pays');
+  check(await noScroll(p), 'the reward card fits'); await shot(p, 't18-tutorial-reward.png');
+  await p.reload(); await p.waitForSelector('[data-test=bichos-game]'); await wait(900); await skipReplays(p);
+  check(P().bankroll === bank0 + 500 && partnerXp() === xp0 + 100, 'reloading does not pay again');
+
+  // 4. back in the lobby: the setup, and the first-win banner on top
+  await p.goto(B + '/bichos'); await p.waitForSelector('[data-test=bichos-setup]'); await wait(500);
+  check(!!(await p.$('[data-test=bichos-first-banner]')), 'the lobby shows the first-win banner');
+  check(await noScroll(p) && await G(p, () => { const b = document.querySelector('[data-test=bichos-start]').getBoundingClientRect(); return b.bottom <= innerHeight; }), 'lobby with the banner fits and the start button is on screen');
+  await shot(p, 't19-lobby-banner.png');
+
+  // 5. the first real win: $1,000 + 100 XP on top of the 30
+  {
+    const w = await ro.api('POST', '/bichos/tables', { mode: 'cpu', cpu: 1, level: 'normal' });
+    const tb = bichos.doc.tables[w.code];
+    for (const b of tb.state.bugs) if (b.team !== tb.state.team) { b.alive = false; b.hp = 0; b.st = 'gone'; }
+    const fin = await ro.api('POST', `/bichos/tables/${w.code}/turn`, { n: tb.state.turn, events: [{ f: 0, k: 'end' }] });
+    check(fin.result?.first?.cash === 1000 && fin.result.first.xp?.xp === 100 && fin.result.xp?.xp === 30, 'the first real win pays 1000 + 100 + 30');
+    check(P().bankroll === bank0 + 1500, 'bankroll +$1,000 more'); check(partnerXp() === xp0 + 230, 'partner +130 more XP');
+    await p.goto(`${B}/bichos/${w.code}`); await p.waitForSelector('[data-test=bichos-game]'); await wait(600); await skipReplays(p);
+    await p.waitForSelector('[data-test=bichos-first]', { timeout: 20000 }); await wait(700);
+    const ft = await G(p, () => document.querySelector('[data-test=bichos-over]').textContent);
+    check(/First win bonus/.test(ft) && /\+\$1,000/.test(ft) && /\+100 XP/.test(ft) && /\+30 XP/.test(ft), `the victory card shows the bonus and the 30: "${ft.replace(/\s+/g, ' ').slice(0, 160)}"`);
+    check(await noScroll(p), 'the victory card fits'); await shot(p, 't20-first-win-victory.png');
+    await p.reload(); await p.waitForSelector('[data-test=bichos-game]'); await wait(900); await skipReplays(p);
+    check(P().bankroll === bank0 + 1500, 'reloading the victory does not pay again');
+    // the second win: only the 30, and the banner is gone
+    const w2 = await ro.api('POST', '/bichos/tables', { mode: 'cpu', cpu: 1, level: 'normal' });
+    const tb2 = bichos.doc.tables[w2.code]; for (const b of tb2.state.bugs) if (b.team !== tb2.state.team) { b.alive = false; b.hp = 0; b.st = 'gone'; }
+    const fin2 = await ro.api('POST', `/bichos/tables/${w2.code}/turn`, { n: tb2.state.turn, events: [{ f: 0, k: 'end' }] });
+    check(!fin2.result.first && fin2.result.xp.xp === 30 && P().bankroll === bank0 + 1500, 'the second win pays only the 30');
+    const lr2 = ledgerRows().filter((r) => r.p === ro.id && r.type === 'bichos_first_win');
+    check(lr2.length === 1 && lr2[0].amt === 1000 && lr2[0].bal === P().bankroll - 0, 'one bichos_first_win ledger line');
+    await p.goto(B + '/bichos'); await p.waitForSelector('[data-test=bichos-setup]'); await wait(400);
+    check(!(await p.$('[data-test=bichos-first-banner]')), 'banner gone once it is claimed');
+    await p.goto(B + '/?tab=games'); await p.waitForSelector('[data-test=lobby-games]'); await wait(700);
+    check(!(await p.$('[data-test=bichos-card-bonus]')), 'games-list banner gone once it is claimed');
+    // the menu offers the replay
+    const live = await ro.api('POST', '/bichos/tables', { mode: 'cpu', cpu: 1, level: 'normal' }); // a match still going: its ⋯ menu
+    await p.goto(`${B}/bichos/${live.code}`); await p.waitForSelector('[data-test=bichos-game]'); await wait(500); await skipReplays(p); await myGo(p);
+    if (await p.$('[data-test=bichos-coach-ok]')) await p.click('[data-test=bichos-coach-ok]'); // the usual first-go how-to, not the tutorial
+    await p.click('[data-test=bichos-more]');
+    check(!!(await p.$('[data-test=bichos-tut-replay]')), 'the ⋯ menu offers "Replay the tutorial"');
+  }
+  await p.context().close();
+
+  // 6. Pablo skips: no pay, a clear warning, replay still possible
+  {
+    const pp = await page(pa, PHONE); const pb0 = service.store.players[pa.id].bankroll;
+    await pp.goto(B + '/bichos'); await pp.waitForSelector('[data-test=bichos-guide]');
+    await pp.click('[data-test=bichos-tut-skip-link]'); await pp.click('[data-test=bichos-tut-forfeit]');
+    await pp.waitForSelector('[data-test=bichos-setup]'); await wait(400);
+    check((await pa.api('GET', '/bichos/bonus')).tutorial === 'skipped', 'skipping is recorded');
+    check(!!(await pp.$('[data-test=bichos-first-banner]')) && !!(await pp.$('[data-test=bichos-tut-replay-link]')), 'after a skip: first-win banner and a replay link');
+    check(await noScroll(pp), 'lobby after skip fits'); await shot(pp, 't21-lobby-after-skip.png');
+    await pp.click('[data-test=bichos-tut-replay-link]'); await pp.waitForSelector('[data-test=bichos-game]'); await myGo(pp); await wait(1800);
+    const pr = await G(pp, () => document.querySelector('[data-test=bichos-tut] .bx-tut-h span')?.textContent || '');
+    check(/Practice/.test(pr), `a replay after a skip is practice: "${pr}"`);
+    const pcode = pp.url().split('/').pop();
+    await pp.goto('about:blank');
+    for (let g = 0; g < 60; g++) {
+      const v = await pa.api('GET', `/bichos/tables/${pcode}`); if (v.status !== 'playing') break; if (!v.myTurn) { await wait(100); continue; }
+      await pa.api('POST', `/bichos/tables/${pcode}/turn`, { n: v.state.turn, events: planTurn(build(v.seed, v.settings.theme, v.carves), v.state, { level: 'chingon', rnd: Math.random }) });
+    }
+    const pv = await pa.api('GET', `/bichos/tables/${pcode}`);
+    check(pv.result?.tutorial?.paid === false && service.store.players[pa.id].bankroll === pb0, 'a practice win after a skip pays nothing');
+    await pp.context().close();
+  }
+  check(service.store.players[ro.id].txns.filter((x) => x.type === 'bichos_tutorial' || x.type === 'bichos_first_win').length === 2, 'exactly two bonus lines on Rosa\'s account');
+  if (TUT_ONLY) { await browser.close(); shutdown(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); fs.rmSync(dir, { recursive: true, force: true }); console.log(fails.length ? `${fails.length} FAILED` : 'all good'); process.exit(fails.length ? 1 : 0); }
+}
+
 const u = await login('Tyler'), joe = await login('Joe');
 [['manticora', 7], ['phanaeus', 5], ['lamprima', 6]].forEach(([sp, lv], i) => service.barn.adopt(u.id, { wildId: `w-ty-${i}`, battleId: `b-ty-${i}`, species: sp, level: lv }));
 await u.api('GET', '/barn');
+bichos.doc.bonus[u.id] = { tutorial: { at: 0, skipped: true }, firstWin: { at: 0, code: 'seeded', cashDone: true } }; // Tyler's once-ever bonuses are already claimed: the checks below count only the plain +30 and no money
 const bank0 = service.store.players[u.id].bankroll;
 
 // 1. the games list

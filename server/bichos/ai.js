@@ -5,6 +5,9 @@ import { World, clone, R } from './sim.js';
 import { WEAPON_BY_ID } from './weapons.js';
 
 export const LEVELS = { facil: { ang: 9, pow: 14 }, normal: { ang: 4, pow: 7 }, chingon: { ang: 1.5, pow: 2.5 } };
+/** The tutorial's CPU is not a skill anyone can pick (cleanSettings only knows LEVELS): it stands still, shoots the
+ *  Bugzooka and aims a good way off, so a first-timer wins without sweating. */
+export const TUTOR = { ang: 0, pow: 0, gentle: true };
 const SPLIT = { pinata: 1.7, platano: 2.6 };
 
 function score(s, me, boom, w) {
@@ -36,7 +39,8 @@ function tryShot(m, P, e) {
 
 /** Events for the active (CPU) bug's turn. */
 export function planTurn(m, state, { level = 'normal', rnd = Math.random, walk = true } = {}) {
-  const lv = LEVELS[level] || LEVELS.normal;
+  const lv = level === 'tutor' ? TUTOR : LEVELS[level] || LEVELS.normal;
+  if (lv.gentle) walk = false;
   const me0 = state.bugs.find((b) => b.id === state.bug);
   const team = state.teams[state.team];
   const has = (id) => team.ammo[id] !== 0;
@@ -58,24 +62,35 @@ export function planTurn(m, state, { level = 'normal', rnd = Math.random, walk =
     const f = spot.P.frame, me = spot.P.bugs.find((b) => b.id === spot.P.bug);
     for (const face of [1, -1]) {
       for (let a = -10; a <= 85; a += 5) for (let p = 40; p <= 100; p += 6) consider(spot, { f, k: 'fire', w: 'bugzooka', a, p, face }, 'bugzooka');
-      for (const w of ['granada', 'pinata', 'platano', 'santa']) {
+      for (const w of lv.gentle ? [] : ['granada', 'pinata', 'platano', 'santa']) {
         if (!has(w)) continue;
         for (let a = -20; a <= 80; a += 10) for (let p = 30; p <= 100; p += 10) consider(spot, { f, k: 'fire', w, a, p, face, fu: 3 }, w);
       }
-      for (let a = -45; a <= 45; a += 3) consider(spot, { f, k: 'fire', w: 'escopeta', a, face }, 'escopeta');
+      if (!lv.gentle) for (let a = -45; a <= 45; a += 3) consider(spot, { f, k: 'fire', w: 'escopeta', a, face }, 'escopeta');
     }
     const foes = spot.P.bugs.filter((b) => b.alive && b.st !== 'gone' && b.team !== me.team);
-    if (has('chancla')) for (const q of foes) if (Math.abs(q.x - me.x) < 22 && Math.abs(q.y - me.y) < 16) {
+    if (!lv.gentle && has('chancla')) for (const q of foes) if (Math.abs(q.x - me.x) < 22 && Math.abs(q.y - me.y) < 16) {
       const face = q.x >= me.x ? 1 : -1; const sc = 30 + (q.y > spot.P.water - 90 ? 40 : 10) + (q.hp <= 30 ? 35 : 0);
       if (sc > best.sc) best = { sc, e: { f, k: 'fire', w: 'chancla', a: 35, face }, spot };
     }
-    if (has('mosquitos')) for (const q of foes) consider(spot, { f, k: 'fire', w: 'mosquitos', tx: Math.round(q.x), face: q.x >= me.x ? 1 : -1 }, 'mosquitos');
+    if (!lv.gentle && has('mosquitos')) for (const q of foes) consider(spot, { f, k: 'fire', w: 'mosquitos', tx: Math.round(q.x), face: q.x >= me.x ? 1 : -1 }, 'mosquitos');
   }
   const ev = [...best.spot.walk];
   let f = best.spot.P.frame + 45;
   if (!best.e) { ev.push({ f, k: 'fire', w: 'pasar' }); return ev; }
   const e = { ...best.e };
   const wob = (v) => (rnd() * 2 - 1) * v;
+  if (lv.gentle && e.a !== undefined) { // a near miss on purpose: try a few wide offsets, keep the first that bursts well clear of everyone
+    const all = best.spot.P.bugs.filter((b) => b.alive && b.st !== 'gone'); // everyone, the CPU's own bug too
+    let pick = null;
+    for (let k = 0; k < 24 && !pick; k++) {
+      const c = { ...e, a: Math.max(-90, Math.min(90, Math.round(e.a + (rnd() < 0.5 ? -1 : 1) * (16 + rnd() * 24)))), p: Math.max(25, Math.round((e.p || 60) * (0.5 + rnd() * 0.3))) };
+      const boom = tryShot(m, best.spot.P, c).boom;
+      if (!boom || all.every((q) => Math.hypot(q.x - boom.x, q.y - boom.y) > boom.r + 40)) pick = c;
+    }
+    if (!pick) { ev.push({ f, k: 'fire', w: 'pasar' }); return ev; } // nothing safe to fire: it shrugs and passes
+    Object.assign(e, pick);
+  }
   if (e.a !== undefined && e.w !== 'chancla') e.a = Math.max(-90, Math.min(90, Math.round(e.a + wob(lv.ang))));
   if (e.p !== undefined) e.p = Math.max(10, Math.min(100, Math.round(e.p + wob(lv.pow))));
   ev.push({ f, k: 'w', w: e.w });
