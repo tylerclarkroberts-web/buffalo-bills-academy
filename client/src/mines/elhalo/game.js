@@ -158,6 +158,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
   let banner = { text: '', until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, swapAnim = 0, hurtFlash = 0, shieldFlash = 0, alarmT = 0, dirHit = null, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
   let overview = false, autopilot = null, zoom = false, charging = null, burstQ = 0, burstT = 0, lunge = null, nadeKind = 'frag', wvSeen = -1, nightK = 0, engineT = 0, actTap = false;
+  let restAt = 0; // when the trigger was last down (touch: the gun reloads itself after a rest)
   let veh = null; // the jeep, while you drive it: { x, y, z, yaw, spd }
   const spent = { frag: 0, sticky: 0 };
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
@@ -805,8 +806,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function syncPad(pad) {
     if (adsHeld && (!L.WEAPONS[P.current]?.zoom || me?.seat)) adsHeld = false; // the scope does not follow you onto another gun
     const frag = Math.max(0, (P.nades.frag || 0) - spent.frag), sticky = Math.max(0, (P.nades.sticky || 0) - spent.sticky);
-    padSet(pad, 'grenade', 'n', frag); padSet(pad, 'sticky', 'n', sticky); padSet(pad, 'sticky', 'show', sticky > 0);
-    padSet(pad, 'crouch', 'held', crouched && !me?.seat); padSet(pad, 'ads', 'held', adsHeld);
+    padSet(pad, 'grenade', 'n', frag || sticky); padSet(pad, 'grenade', 'sticky', !frag && sticky > 0); // one button: piñatas first, then stickies
+    padSet(pad, 'ads', 'held', adsHeld);
   }
   function buttonRects() {
     const pad = padRoot();
@@ -896,11 +897,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       onButton(id) {
         flash(id, true); setTimeout(() => flash(id, false), 180);
         tick();
-        if (id === 'grenade' || id === 'sticky') { // each button throws its own kind; an empty one only clicks
-          const kind = id === 'sticky' ? 'sticky' : 'frag';
-          if ((P.nades[kind] || 0) - spent[kind] <= 0) { sfx('empty'); return; }
-          nadeKind = kind; input.edges.add('grenade'); return;
-        }
+        if (id === 'grenade') nadeKind = (P.nades.frag || 0) - spent.frag > 0 ? 'frag' : 'sticky'; // piñatas first, then stickies; an empty hand only clicks
         input.edges.add(id);
       },
     });
@@ -1157,6 +1154,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const canAds = !!w?.zoom && !seat;
       zoom = canAds && (adsHeld || input.fire);
     } else if (zoom && !w?.zoom) zoom = false;
+    if (PAD && alive && s && !seat && w.kind !== 'melee') { // a phone has no reload or smack button either
+      if (input.fire) restAt = t; // the gun tops itself up once you have stopped shooting for a moment
+      else if (t - restAt > 1.2 && !w.mounted && s.mag < (w.mag || 0) / 2 && s.reserve > 0 && L.startReload(P, t)) { charging = null; burstQ = 0; }
+      if (input.fire && (s.mag === 0 || L.reloading(P, t))) { const r = aimRay(eye(), fwd(), 2.4); if (r.hit && ents.en.has(r.hit.id)) bash(); } // and FIRE smacks when it cannot shoot and something is in your face
+    }
     if (alive && s && seat !== 'd') {
       if (input.edges.has('KeyR') || input.edges.has('reload')) { if (L.startReload(P, t)) { charging = null; burstQ = 0; } }
       if (!seat && (input.edges.has('KeyQ') || input.edges.has('Digit1') || input.edges.has('Digit2') || input.edges.has('Swap') || input.edges.has('swap'))) {

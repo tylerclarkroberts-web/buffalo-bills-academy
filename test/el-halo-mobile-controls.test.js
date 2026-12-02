@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import fs from 'node:fs';
 import {
   DEFAULT_SETTINGS, cleanSettings, loadSettings, saveSettings, STORAGE_KEY,
   isNearSquare, isTallNarrow, needsRotatePrompt, isLargeScreen, thumbPockets,
@@ -285,18 +286,18 @@ test('scope button: a tap latches, the next tap drops it, a long press or a drag
 
 test('round buttons are hit as circles; the left thumb\'s ground is the whole lower left', () => {
   const layout = thumbPockets(667, 375);
-  const f = box(layout.btn.fire), m = box(layout.btn.melee);
+  const f = box(layout.btn.fire), m = box(layout.btn.swap);
   const rects = [
     { role: 'fire', id: 'fire', round: true, x: f.l, y: f.t, width: f.w, height: f.h },
-    { role: 'button', id: 'melee', round: true, x: m.l, y: m.t, width: m.w, height: m.h },
+    { role: 'button', id: 'swap', round: true, x: m.l, y: m.t, width: m.w, height: m.h },
   ];
   assert.equal(hitRole(layout.btn.fire.x, layout.btn.fire.y, layout, rects).role, 'fire');
-  assert.equal(hitRole(layout.btn.melee.x, layout.btn.melee.y, layout, rects).id, 'melee');
-  // the corner of FIRE's square that pokes into SMACK belongs to SMACK, though FIRE is first in the list
-  assert.equal(hitRole(f.l + 5, f.t + 5, layout, rects).id, 'melee');
+  assert.equal(hitRole(layout.btn.swap.x, layout.btn.swap.y, layout, rects).id, 'swap');
+  // the corner of FIRE's square that pokes into SWAP belongs to SWAP, though FIRE is first in the list
+  assert.equal(hitRole(f.l + 5, f.t + 5, layout, rects).id, 'swap');
   // the sliver between the two circles is neither: it looks instead of guessing a press
-  const dx = layout.btn.melee.x - layout.btn.fire.x, dy = layout.btn.melee.y - layout.btn.fire.y, d = Math.hypot(dx, dy);
-  const mid = (layout.btn.fire.size / 2 + (d - layout.btn.melee.size / 2)) / 2;
+  const dx = layout.btn.swap.x - layout.btn.fire.x, dy = layout.btn.swap.y - layout.btn.fire.y, d = Math.hypot(dx, dy);
+  const mid = (layout.btn.fire.size / 2 + (d - layout.btn.swap.size / 2)) / 2;
   assert.equal(hitRole(layout.btn.fire.x + dx / d * mid, layout.btn.fire.y + dy / d * mid, layout, rects).role, 'look');
   assert.equal(hitRole(60, 150, layout, rects).role, 'stick', 'well above the idle ring is still the stick');
   assert.equal(hitRole(60, HUD_BAND - 10, layout, rects).role, 'ignore', 'the HUD strip is not');
@@ -411,12 +412,18 @@ test('haptic tick: quiet where the browser has no vibration', () => {
 });
 
 test('pad icons: every one is a full 12 by 12 drawing', () => {
-  for (const id of ['jump', 'crouch', 'reload', 'swap', 'melee', 'ads']) {
+  for (const id of ['jump', 'swap', 'ads']) {
     const rows = PAD_ICONS[id];
     assert.equal(rows.length, ICON_SIZE, id);
     for (const row of rows) { assert.equal(row.length, ICON_SIZE, id); assert.match(row, /^[.#]+$/, id); }
     assert.ok(rows.join('').split('#').length - 1 >= 20, `${id} has some ink`);
   }
   assert.equal(iconPath(['##.', '..#']), 'M0 0h2v1h-2zM2 1h1v1h-1z');
-  assert.deepEqual(PAD_ICONS.crouch, [...PAD_ICONS.jump].reverse(), 'crouch is jump upside down');
+});
+
+test('the pad stays simple: FIRE and three buttons, a scope only on a scoped gun, ACCIÓN only at a prompt', () => {
+  assert.deepEqual(PAD_BUTTONS, ['fire', 'jump', 'swap', 'grenade', 'ads', 'act']);
+  const room = fs.readFileSync(new URL('../client/src/mines/elhalo/ElHaloRoom.jsx', import.meta.url), 'utf8');
+  const drawn = [...room.matchAll(/data-pad-btn="([a-z]+)"/g)].map((m) => m[1]).sort();
+  assert.deepEqual(drawn, [...PAD_BUTTONS].sort(), 'every button drawn has a place, and nothing else is drawn');
 });
