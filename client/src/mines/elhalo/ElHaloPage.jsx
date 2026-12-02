@@ -12,8 +12,9 @@ export default function ElHaloPage() {
     return () => clearInterval(id);
   }, []);
   return (
-    <div className="mines" data-test="elhalo-page">
+    <div className="mines elh-page" data-test="elhalo-page">
       <ElHaloRoom
+        inline
         elapsedMs={elapsedMs}
         onExit={() => navigate('/')}
         exitLabel="◄ BACK TO THE LOBBY"

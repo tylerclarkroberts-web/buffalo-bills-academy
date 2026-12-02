@@ -114,7 +114,7 @@ function Board({ rows, onClose, touch }) {
   );
 }
 
-export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO THE HALL', showShift = true }) {
+export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO THE HALL', showShift = true, inline = false }) {
   const canvas = useRef(null), stage = useRef(null), game = useRef(null), hostRef = useRef(null);
   const [touch, setTouch] = useState(coarseNow);
   const [muted, setMuted] = useState(() => localStorage.getItem('bba.elhalo.muted') === '1');
@@ -191,8 +191,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   const cycleMusic = () => { const n = (music + 1) % MUSIC_LEVELS.length; setMusic(n); localStorage.setItem('bba.elhalo.music', String(n)); game.current?.setMusicLevel(n); };
   const changeControls = (partial) => { const next = saveSettings({ ...settings, ...partial }); setSettings(next); game.current?.setControls(next); };
   const goFs = () => {
-    if (fsOnce.current) return;
-    const el = document.querySelector('.m-elh');
+    if (!touch || fsOnce.current) return;
+    const el = document.querySelector('.app') || document.querySelector('.m-elh');
     if (!el || document.fullscreenElement || document.webkitFullscreenElement) return;
     fsOnce.current = true;
     try { (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => { fsOnce.current = false; }); } catch { fsOnce.current = false; }
@@ -221,10 +221,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   }, [mode.mode]);
 
   const secs = Math.floor(elapsedMs / 1000);
-  // Pin the portal host on first render. On /elhalo the .mines wrapper is not in the document yet
-  // (its child is still rendering), so the first lookup falls through to document.body; a later
-  // lookup would find .mines and remount the canvas, leaving the WebGL context on a detached node.
-  if (!hostRef.current) hostRef.current = document.querySelector('.mines') || document.body;
+  // Pin the portal host on first render. On inline /elhalo we stay inside .stage so .topbar remains accessible.
+  if (!inline && !hostRef.current) hostRef.current = document.querySelector('.mines') || document.body;
   const host = hostRef.current;
   const m = mode.mode;
   const over = info?.phase === 'over' && info?.joined && info?.last;
@@ -242,8 +240,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
       <button type="button" className="m-link" onClick={() => setMuted((v) => !v)} aria-pressed={!muted} data-test="elhalo-mute">{muted ? '♪ OFF' : '♪ ON'}<span className="sr-only"> game sound</span></button>
     </>
   );
-  return createPortal(
-    <div className={`m-doom m-elh${touch ? ' touch' : ''}${inMatch ? ' elh-inmatch' : ''}${touch && vp.w * vp.h >= 700 * 800 ? ' elh-large' : ''}`} role="dialog" aria-label="El Halo" data-test="elhalo-room" data-mode={m} onPointerDown={goFs}>
+  const room = (
+    <div className={`m-doom m-elh${inline ? ' elh-inline' : ''}${touch ? ' touch' : ''}${inMatch ? ' elh-inmatch' : ''}${touch && vp.w * vp.h >= 700 * 800 ? ' elh-large' : ''}`} role="dialog" aria-label="El Halo" data-test="elhalo-room" data-mode={m} onPointerDown={goFs}>
       {!collapseBar && (
         <div className="m-doom-bar m-elh-bar">
           <button className="m-btn m-doom-exit" onClick={onExit} data-test="elhalo-exit">{compactExit}</button>
@@ -380,9 +378,9 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         )}
         {m === 'error' && <div className="elh-card"><p>This door needs WebGL, and this browser said no.</p></div>}
       </div>
-    </div>,
-    host,
+    </div>
   );
+  return inline ? room : createPortal(room, host);
 }
 
 function ControlSettings({ settings, onChange, touch = false }) {

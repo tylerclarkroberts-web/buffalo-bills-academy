@@ -128,9 +128,10 @@ function GamesMenu({ me }) {
 export function Shell({ path, children }) {
   const { me, config } = useSession();
   const { work } = useModes();
+  const arcade = /^\/(bichos|elhalo|foff)(\/|$)/.test(path);
   const compactNav = !useMedia('(min-width: 1100px)');
-  const dying = showDyingBanner(me, path, { work });
-  const news = !dying && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first
+  const dying = !arcade && showDyingBanner(me, path, { work });
+  const news = !arcade && !dying && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first
   // The Barn button's count: ask once a minute while the tab is showing, and refresh the session only when it changed.
   const waiting = useRef(0); waiting.current = me?.barnChallenges ?? 0;
   const watchSig = useRef('0:0'); watchSig.current = watchSignal(me?.watch);
@@ -143,7 +144,7 @@ export function Shell({ path, children }) {
     return () => clearInterval(id);
   }, [me?.id]);
   return (
-    <div className="app">
+    <div className={`app${arcade ? ' arcade' : ''}`}>
       <a href="#main" className="sr-only">Skip to content</a>
       <header className="topbar">
         {!compactNav && <Link to="/" className="wordmark" aria-label={`${VENUE.name}, the card room`}><Mark size={24} /><b className="script">{VENUE.short}</b><span className="hide-xs">Academy</span></Link>}
@@ -177,21 +178,23 @@ export function Shell({ path, children }) {
           </>}
         </div>
       )}
-      {me?.foremanNote && !work && (
+      {me?.foremanNote && !work && !arcade && (
         <div className="evo-news-banner foreman-note-banner" role="status" data-test="foreman-note-banner">
           <p>{me.foremanNote.text}</p>
           <button type="button" className="btn small" data-test="foreman-note-ack" onClick={() => api('POST', '/barn/foreman-note/ack', { id: me.foremanNote.id }).then(() => refreshSession()).catch(() => {})}>Got it</button>
         </div>
       )}
-      <main id="main" className="stage">{children}<Fawn /></main>
-      <footer className="legal">
-        {/* The course name is a door. It is not supposed to look like one. */}
-        <span className="toana">{TOANA.split('Toana Vista')[0]}<button type="button" className="toana-door" onClick={() => navigate('/foff')}>Toana Vista</button>.</span><span className="dot hide-s">·</span>
-        <span>Play money only. <span className="place">Not affiliated with any casino, resort or golf course.</span></span>
-        <span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
-      </footer>
+      <main id="main" className="stage">{children}{!arcade && <Fawn />}</main>
+      {!arcade && (
+        <footer className="legal">
+          {/* The course name is a door. It is not supposed to look like one. */}
+          <span className="toana">{TOANA.split('Toana Vista')[0]}<button type="button" className="toana-door" onClick={() => navigate('/foff')}>Toana Vista</button>.</span><span className="dot hide-s">·</span>
+          <span>Play money only. <span className="place">Not affiliated with any casino, resort or golf course.</span></span>
+          <span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></span>
+        </footer>
+      )}
       <BrokeHost me={me} />
-      <WatchMoments me={me} work={work} />
+      {!arcade && <WatchMoments me={me} work={work} />}
     </div>
   );
 }

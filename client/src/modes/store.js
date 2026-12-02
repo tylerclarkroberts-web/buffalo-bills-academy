@@ -166,8 +166,8 @@ export function isTypingTarget(el) {
   return false;
 }
 
-/** Screens where W walks forward: the mine (and the games behind its doors), EL HALO and the golf game. */
-const W_WALKS = ['/mines', '/elhalo', '/foff'];
+/** Screens where W walks forward (or toggles a game menu): the mine, EL HALO, Foff, and Bichos. */
+const W_WALKS = ['/mines', '/elhalo', '/foff', '/bichos'];
 
 /** Pathname only, so a query or hash cannot sneak the boss key back onto a walk screen. */
 export function workHotkeyPath(path = globalThis.location?.pathname || '') {

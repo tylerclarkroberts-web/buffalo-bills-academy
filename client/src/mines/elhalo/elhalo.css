@@ -312,3 +312,20 @@
   .elh-overboard td { padding: 1px 6px; }
   .elh-overacts .m-btn { min-height: 36px; padding: 4px 12px; font-size: 16px; }
 }
+
+.mines.elh-page { position: absolute; inset: 0; overflow: hidden; animation: none; }
+.m-doom.elh-inline { position: absolute; inset: 0; z-index: 1; --safe-t: 0px; }
+.m-elh.elh-inline .m-elh-bar { padding: 3px 10px; font-size: 16px; }
+.m-elh.elh-inline .m-doom-exit { font-size: 15px; padding: 3px 10px; }
+.m-elh.elh-inline .elh-lb-panel { overflow-y: auto; }
+@media (max-height: 540px) {
+  .m-elh.elh-inline .elh-lobby { padding: 4px 10px; gap: 2px 10px; grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); }
+  .m-elh.elh-inline .elh-lb-logo { font-size: 28px !important; }
+  .m-elh.elh-inline .elh-lb-head .elh-sub, .m-elh.elh-inline .elh-lb-panel .elh-keys { display: none; }
+  .m-elh.elh-inline .elh-lb-panel { gap: 3px; justify-content: flex-start; }
+  .m-elh.elh-inline .elh-lb-looks { gap: 2px 6px; }
+  .m-elh.elh-inline .elh-sel { grid-template-rows: auto 22px; padding: 1px 3px 2px; }
+  .m-elh.elh-inline .elh-sel button { height: 22px; font-size: 18px; }
+  .m-elh.elh-inline .elh-sel span { font-size: 14px; }
+  .m-elh.elh-inline .elh-sel small { font-size: 10px; }
+}
