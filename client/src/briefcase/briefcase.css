@@ -33,3 +33,15 @@
   .briefcase .tabs button { padding: 8px 2px; font-size: 12px; }
   .bc-item { height: 96px; }
 }
+
+.bc-act { border: 0; background: none; padding: 0; color: var(--gold); font: 650 12px var(--mono); letter-spacing: .02em; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; min-height: 28px; }
+.bc-act:hover, .bc-act:focus-visible { color: var(--paper); }
+.bc-msg { margin: 0; font-size: 13px; color: #ffe9a0; }
+.bc-sheet { position: fixed; inset: 0; z-index: 120; display: grid; place-items: end center; padding: 8px; background: rgba(0,0,0,.45); }
+.bc-sheet .panel { width: min(420px, 100%); display: grid; gap: 8px; margin: 0; padding: 14px 14px 16px; }
+.bc-sheet h2 { margin: 0; font: 650 18px var(--display, inherit); color: var(--gold); }
+.bc-sheet-item, .bc-sheet-effect { margin: 0; line-height: 1.35; }
+.bc-sheet-pick { display: grid; gap: 4px; font: 600 11px var(--mono); color: var(--paper-2); }
+.bc-sheet-pick select { min-height: 44px; }
+.bc-sheet-acts { display: flex; gap: 8px; }
+.bc-sheet-acts .btn { flex: 1; }

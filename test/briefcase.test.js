@@ -23,6 +23,10 @@ test('every catalog item lands in a named group, and use-lines are specific', ()
   assert.match(usedFor(ITEM['mine-straw']), /Acid Mines/);
   assert.match(usedFor(ITEM['gag-pie']), /table/);
   assert.match(usedFor(BUMMED), /Acid Mines/);
+  assert.equal(usedFor(ITEM['food-crickets']), 'Feed to a bug');
+  assert.equal(usedFor(ITEM['food-leaf']), 'Feed to a bug');
+  assert.equal(usedFor(ITEM['heal-jerky']), 'Heal a bug');
+  assert.equal(usedFor(ITEM['heal-juice']), 'Heal a bug');
 });
 
 function setup(doc = {}, smokes = 0) {
@@ -185,4 +189,26 @@ test('GET /api/briefcase does not change balances, the ledger, or item counts', 
     assert.equal(s.service.shop.jars(me.id), before.jars);
     assert.equal(after.canBet, before.canBet);
   } finally { s.stop(); }
+});
+
+
+test('bug food lists a Feed to a bug use, and hatched stall bugs are named for picking', () => {
+  const docs = new Map([['shop', { inv: { ann: { own: { 'food-crickets': 2, 'heal-jerky': 1 } } } }]]);
+  const store = { players: {}, loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, d) => docs.set(id, d) };
+  const shop = new Shop({ store, accounts: { ensure() {} }, barn: { view: () => ({}) }, now: () => 0 });
+  const partner = { stage: 'creature', name: 'Manticora', bornAt: 100 };
+  const stalled = { stage: 'creature', name: 'Phanaeus', bornAt: 200 };
+  const farmed = { stage: 'creature', name: 'Farmer', bornAt: 300, farmedAt: 9 };
+  const barn = { bugs: (pid) => (pid === 'ann' ? [partner, stalled] : []), farmBugs: (pid) => (pid === 'ann' ? [farmed] : []), penOf: () => partner };
+  const v = new Briefcase({ shop, npcs: { smokes: () => 0 }, barn, now: () => 0 }).view({ id: 'ann' });
+  const food = v.items.find((x) => x.id === 'food-crickets');
+  assert.equal(food.use, 'food');
+  assert.equal(food.used, 'Feed to a bug');
+  assert.equal(food.food, 50);
+  assert.equal(food.heal, 8);
+  const jerky = v.items.find((x) => x.id === 'heal-jerky');
+  assert.equal(jerky.use, 'heal');
+  assert.equal(jerky.used, 'Heal a bug');
+  assert.deepEqual(v.creatures, [{ id: 100, name: 'Manticora' }, { id: 200, name: 'Phanaeus' }]);
+  assert.equal(v.bugs, 2);
 });
