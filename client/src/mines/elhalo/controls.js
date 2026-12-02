@@ -200,6 +200,26 @@ export function lookDelta(dx, dy, { settings, zoom = false, zoomBy = 1, aiming =
   return { yaw: -mx * k, pitch: -my * k };
 }
 
+// ---- a controller. Browsers hand over an Xbox, PlayStation or Switch Pro pad in one standard layout: the sticks as
+// axes 0 to 3, and the buttons in this order (named here as on an Xbox pad: A B X Y LB RB LT RT View Menu L3).
+export const GP_BUTTONS = ['jump', 'melee', 'use', 'swap', 'nadekind', 'grenade', 'zoom', 'fire', 'scores', 'pause', 'crouch'];
+export const GP_DEAD = 0.16; // a worn stick never quite centres: nothing happens inside this
+export const GP_TURN = 420;  // a right stick held at the rim looks like a finger dragging this many px a second
+export const GP_HINT = 'A to join · sticks move and look · RT fire · LT zoom · A jump · X reload or action · Y swap · B smack · RB grenade · LB grenade type · Menu pause · View scores';
+// A stick as a pair in -1..1: nothing inside the dead zone, then a smooth climb from its edge to 1 at the rim.
+export function gpStick(x, y, dead = GP_DEAD) {
+  const sx = num(x, 0), sy = num(y, 0), d = Math.hypot(sx, sy);
+  if (!(d > dead)) return [0, 0];
+  const k = Math.min(1, (d - dead) / (1 - dead)) / d;
+  return [sx * k, sy * k];
+}
+// One reading of a pad (or of no pad): both sticks, and which actions are held. A trigger counts from a third of the way down.
+export function readGamepad(gp) {
+  const a = gp?.axes || [], held = {};
+  GP_BUTTONS.forEach((name, i) => { const b = gp?.buttons?.[i]; held[name] = num(b?.value, b?.pressed ? 1 : 0) > 0.3; });
+  return { move: gpStick(a[0], a[1]), look: gpStick(a[2], a[3]), held };
+}
+
 // How firmly aim assist holds: 1 with the crosshair on the foe, easing to 0 a few degrees
 // off it. off is the angle from the crosshair to the foe's middle, body its angular radius.
 export function aimGrip(off, body, cone = ASSIST_CONE) {

@@ -14,7 +14,7 @@ import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.j
 import { createAudio } from './audio.js';
 import { connect, join, leave, inputSender, post } from './net.js';
 import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from './smooth.js';
-import { loadSettings, saveSettings, stickValue, lookDelta, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
+import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
 
 const EYE = 1.62, CROUCH_EYE = 1.05, CROUCH_SPEED = 0.55, RADIUS = 0.38, GRAV = 16, JUMP = 6.2, SPEED = 5.4;
 const TYPES = L.ENEMY_TYPES, WIDS = L.WEAPON_IDS;
@@ -35,7 +35,7 @@ const SEND_MS = 100;
 const JEEP = { accel: 14, brake: 22, top: 17, rev: 7, steer: 1.9, drag: 1.6 };
 const lookArr = (s) => (typeof s === 'string' ? s.split('').map((c) => c.charCodeAt(0) - 48) : Array.isArray(s) ? s : L.DEFAULT_LOOK.slice());
 
-export function createGame({ canvas, root, touch = false, reduceMotion = false, muted = false, musicLevel = 0, onMode = () => {}, onInfo = () => {} }) {
+export function createGame({ canvas, root, touch = false, reduceMotion = false, muted = false, musicLevel = 0, onMode = () => {}, onInfo = () => {}, onBoard = () => {} }) {
   const R = (() => { let s = (Date.now() & 0xffff) + 7; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
   let PAD = !!touch, controls = loadSettings(), crouched = false, adsHeld = false, gfxTier;
   const pickTier = (w, h) => graphicsTier({ w, h, coarse: PAD, dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency, reduceMotion });
@@ -740,6 +740,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     const k = e.code;
     if (mode === 'playing' && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(k)) e.preventDefault();
+    padOn = false;
     if (mode !== 'playing') { if (k === 'Enter' && mode === 'title') api.start(); return; }
     if (!input.keys.has(k)) { input.edges.add(k); if (k === 'KeyE') actTap = true; }
     input.keys.add(k);
@@ -748,6 +749,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const onMouseMove = (e) => { if (document.pointerLockElement === canvas && mode === 'playing') { input.look[0] += e.movementX; input.look[1] += e.movementY; } };
   const onMouseDown = (e) => {
     if (PAD || mode !== 'playing') return;
+    padOn = false;
     if (e.button === 2) { if (zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd') zoom = true; return; }
     if (e.button !== 0) return;
     input.fire = true; if (document.pointerLockElement !== canvas) lock();
@@ -755,6 +757,33 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const onMouseUp = (e) => { if (e.button === 0) input.fire = false; if (e.button === 2) zoom = false; };
   const onContext = (e) => e.preventDefault();
   const onWheel = () => { if (mode === 'playing') input.edges.add('Swap'); };
+  // ---- a controller, when one is plugged in. Sticks and buttons send no events, so the pad is read once a frame;
+  // its buttons land on the same edges and flags the keyboard and the touch pad use. padOn: the pad was the last
+  // thing touched, so prompts name its buttons.
+  let padWas = {}, padMove = [0, 0], padOn = false;
+  function pollPad(dt) {
+    let gp = null;
+    try { for (const q of navigator.getGamepads?.() || []) if (q?.connected && (!gp || (q.mapping === 'standard' && gp.mapping !== 'standard'))) gp = q; } catch { /* not allowed here */ }
+    const s = readGamepad(gp), h = s.held, went = (k) => h[k] && !padWas[k];
+    if (s.move[0] || s.move[1] || s.look[0] || s.look[1] || GP_BUTTONS.some((k) => h[k])) padOn = true;
+    padMove = mode === 'playing' ? s.move : [0, 0];
+    if (mode === 'title') { if (went('jump') || went('pause')) api.start(); }
+    else if (mode === 'lobby') { if (went('jump')) api.ready(!me?.ready); if (went('pause') && me?.host) api.begin(); }
+    else if (mode === 'paused') { if (went('pause')) api.resume(); }
+    else if (mode === 'playing') {
+      const lx = s.look[0] * Math.abs(s.look[0]), ly = s.look[1] * Math.abs(s.look[1]); // squared: small corrections near the middle, a full turn at the rim
+      if (lx || ly) { const d = lookDelta(lx * GP_TURN * dt, ly * GP_TURN * 0.7 * dt, { settings: controls, zoom, zoomBy: zoomOf(P.current) || 1, aiming: aimGripNow(), dt: dt * 1000 }); yaw += d.yaw; pitch += d.pitch; }
+      if (h.fire !== !!padWas.fire) { input.fire = h.fire; if (!h.fire) input.fireHeld = false; }
+      if (h.zoom !== !!padWas.zoom) zoom = h.zoom && !!zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd';
+      for (const k of ['jump', 'melee', 'swap', 'nadekind', 'grenade', 'crouch']) if (went(k)) input.edges.add(k);
+      // X is the action while one is on offer (held, for the ones that take a moment), and reload when none is
+      if (went('use')) { if (me?.pr) { input.keys.add('KeyE'); actTap = true; } else input.edges.add('reload'); }
+      if (!h.use && padWas.use) input.keys.delete('KeyE');
+      if (h.scores !== !!padWas.scores) onBoard(h.scores);
+      if (went('pause')) pause();
+    }
+    padWas = h;
+  }
   let lockedOnce = false, unlockAt = 0;
   const lock = () => { try { const r = canvas.requestPointerLock?.(); if (r?.catch) r.catch(() => {}); } catch { /* not allowed here */ } };
   const onLockChange = () => {
@@ -872,7 +901,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (baseAt && (c.x !== rec.sx || c.y !== rec.sy)) { baseAt.x += c.x - rec.sx; baseAt.y += c.y - rec.sy; rec.sx = c.x; rec.sy = c.y; putBase(); }
         const v = stickValue(rec.lastX - rec.sx, rec.lastY - rec.sy);
         const k = knob(); if (k) k.style.transform = `translate(${v.knobX}px, ${v.knobY}px)`;
-        input.stick = [v.x, v.y];
+        padOn = false; input.stick = [v.x, v.y];
       },
       onStickEnd() {
         input.stick = [0, 0]; baseAt = null;
@@ -885,7 +914,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         yaw += d.yaw; pitch = Math.max(-1.45, Math.min(1.45, pitch + d.pitch));
       },
       onFire(on) {
-        input.fire = on; if (on) tick(10);
+        padOn = false; input.fire = on; if (on) tick(10);
         flash('fire', on);
       },
       onAds(on, rec) { // tap to latch the scope, tap again to drop it; a long press or a drag is a peek
@@ -1044,7 +1073,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('ammotoast', 'text', ammoToast.n ? `+${ammoToast.n}` : '');
     set('ammotoast', '.on', t < ammoToast.until);
     const other = (me?.ws || []).find((q) => q !== id);
-    set('slots', 'text', other && !me?.seat ? `${PAD ? '⇄' : 'Q'} ${L.WEAPONS[other].name}` : '');
+    set('slots', 'text', other && !me?.seat ? `${padOn ? 'Y' : PAD ? '⇄' : 'Q'} ${L.WEAPONS[other].name}` : '');
     const f = Math.max(0, (P.nades.frag || 0) - spent.frag), st2 = Math.max(0, (P.nades.sticky || 0) - spent.sticky);
     set('nades', 'text', `${nadeKind === 'frag' ? '▸' : ' '}✶${f} ${nadeKind === 'sticky' ? '▸' : ' '}◆${st2}`);
     set('nadekind', 'text', nadeKind === 'frag' ? '✶ PIÑATA' : '◆ PEGAJOSA');
@@ -1069,7 +1098,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('reticle', '--bloom', gf.ret.toFixed(2));
     set('scope', '.on', scoped()); set('zoombtn', '.show', !!w.zoom && !me?.seat);
     set('hs', '.on', headMark > 0);
-    const pr = me?.pr, E = PAD ? 'ACCIÓN' : 'E', HOLD = PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
+    const pr = me?.pr, E = padOn ? 'X' : PAD ? 'ACCIÓN' : 'E', HOLD = padOn ? 'MANTÉN X' : PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
     const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : `${E} · ${pr.label} ${pr.cost} PTS`;
     set('prompt', 'text', ptxt); set('prompt', '.on', !!pr && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
@@ -1111,7 +1140,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     if (input.keys.has('ArrowLeft')) yaw += 2.4 * dt; if (input.keys.has('ArrowRight')) yaw -= 2.4 * dt;
     pitch = Math.max(-1.45, Math.min(1.45, pitch));
-    let mx = input.stick[0], mz = -input.stick[1];
+    let mx = input.stick[0] + padMove[0], mz = -input.stick[1] - padMove[1];
     if (input.keys.has('KeyW') || input.keys.has('ArrowUp')) mz += 1; if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) mz -= 1;
     if (input.keys.has('KeyD')) mx += 1; if (input.keys.has('KeyA')) mx -= 1;
     if (autopilot && !seat) { // test hook: walk to a spot
@@ -1153,7 +1182,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!reduceMotion) { pitch -= back.up; yaw += back.side; }
     }
     const id = P.current, w = L.WEAPONS[id], s = P.weapons[id];
-    if (PAD) {
+    if (PAD && !padOn) { // (a controller on a phone zooms with its own trigger)
       const canAds = !!w?.zoom && !seat;
       zoom = canAds && (adsHeld || input.fire);
     } else if (zoom && !zoomOf(id)) zoom = false;
@@ -1505,6 +1534,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
     t += dt; drawOff = easeClock(drawOff, clockOff, dt);
     fpsT += dt; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
+    pollPad(dt);
     if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = groundAt(pos.x, pos.z, pos.y); if (pos.y <= gy) { pos.y = gy; vy = 0; } } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);
     animate(dt, now);
