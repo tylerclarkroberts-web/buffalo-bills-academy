@@ -82,6 +82,7 @@ export class Fights {
     const turn = (pair) => (i ? [pair[1], pair[0]] : [...pair]);
     const from = Math.max(0, Math.min(S.rounds.length, Math.floor(Number(have)) || 0));
     const ready = cooldowns(S, i), chance = mine && !fight.over ? odds(S, i) : {}, winner = fight.over ? fight.over.winner : null;
+    const jam = S.side[i].jam, jammed = jam && S.side[i].turn + 1 < jam.until ? jam.id : null; // the move the other bug has put out of reach, while it still is
     return { id: fight.id, kind: fight.kind, live: !fight.over, you: fight.fighters[i], them: fight.fighters[1 - i], line: this.lineOf(fight, i), maxHp: turn(S.maxHp), startHp: turn(S.startHp),
       from, rounds: S.rounds.slice(from).map(r => (i ? { ...r, by: 1 - r.by, hp: turn(r.hp) } : r)),
       result: !fight.over ? null : winner === null ? 'draw' : winner === i ? 'won' : 'lost',
@@ -90,6 +91,6 @@ export class Fights {
       ...(mine && fight.fighters[1 - i].rule === 'dark' && !fight.fighters[i].prizes?.includes('nightlight') ? { dark: true } : {}), // the page keeps the other bug's health to itself
       ...(mine && !fight.over ? { queue: fight.queue[i], next: nextMove(S, i, fight.queue[i][0]).id, yourTurn: S.by === i, msLeft: Math.max(0, fight.nextAt - now),
         trait: traitFor(fight.fighters[i].species),
-        moves: S.side[i].moves.filter(m => m.unlocked).map(m => ({ id: m.id, name: m.name, effect: m.effect, description: m.description, cooldown: m.cooldown, readyIn: ready[m.id], ...chance[m.id] })) } : {}) };
+        moves: S.side[i].moves.filter(m => m.unlocked).map(m => ({ id: m.id, name: m.name, effect: m.effect, description: m.description, cooldown: m.cooldown, readyIn: ready[m.id], ...(m.id === jammed ? { jammed: true } : {}), ...chance[m.id] })) } : {}) };
   }
 }

@@ -117,6 +117,14 @@ export const sfx = {
   venom() { [0, 0.09, 0.2].forEach((at, i) => tone(320 - i * 50, 110, 0.12, { wave: 'sine', vol: 0.08, at })); }, // glug
   heal() { [0, 4, 7, 12].forEach((n, i) => tone(semi(523, n), semi(523, n), 0.22, { wave: 'triangle', vol: 0.06, at: i * 0.07 })); },
   weaken() { tone(420, 150, 0.45, { wave: 'sawtooth', vol: 0.04 }); tone(300, 110, 0.5, { wave: 'sawtooth', vol: 0.03, at: 0.08 }); },
+  // The stranger moves: a long drink, a boiler coming up to pressure and letting go, thorns out, a thorn in, an egg landing, static.
+  drain() { [0, 0.13, 0.26, 0.39].forEach((at, i) => tone(240 + i * 40, 520 + i * 60, 0.11, { wave: 'sine', vol: 0.07, at })); },
+  brace() { noise(0.7, { vol: 0.05, lp: 6000, swell: true }); tone(140, 420, 0.7, { wave: 'triangle', vol: 0.04 }); },
+  bounce() { for (let i = 0; i < 3; i++) { noise(0.08, { vol: 0.16, at: i * 0.085, lp: 4200 }); tone(520, 160, 0.07, { wave: 'square', vol: 0.04, at: i * 0.085 }); } noise(0.5, { vol: 0.06, at: 0.26, lp: 7000 }); },
+  spines() { [0, 0.04, 0.08, 0.12].forEach((at, i) => tone(1400 + i * 300, 1500 + i * 300, 0.05, { wave: 'triangle', vol: 0.05, at })); },
+  prick() { tone(1800, 2400, 0.09, { wave: 'square', vol: 0.05 }); tone(700, 300, 0.2, { wave: 'sawtooth', vol: 0.04, at: 0.09 }); },
+  lay() { tone(520, 180, 0.12, { wave: 'sine', vol: 0.08 }); noise(0.05, { vol: 0.06, lp: 900, at: 0.1 }); },
+  jam() { for (let i = 0; i < 9; i++) { noise(0.03, { vol: 0.09, at: i * 0.045 + (i > 5 ? 0.08 : 0), lp: 9000 }); tone(3000 + (i % 3) * 700, 2600, 0.02, { wave: 'square', vol: 0.02, at: i * 0.045 }); } },
   crit() { noise(0.35, { vol: 0.22, lp: 2600 }); tone(220, 40, 0.4, { wave: 'square', vol: 0.09 }); noise(0.25, { vol: 0.07, at: 0.18, lp: 1200 }); },
   ko() { tone(640, 70, 0.7, { wave: 'square', vol: 0.06 }); noise(0.2, { vol: 0.18, at: 0.62, lp: 600 }); tone(70, 40, 0.3, { wave: 'sine', vol: 0.14, at: 0.62 }); noise(1.4, { vol: 0.06, at: 0.7, lp: 1600, swell: true }); },
   fanfare() { [[0, 0], [4, 0.12], [7, 0.24], [12, 0.36], [7, 0.6], [12, 0.72]].forEach(([n, at], i) => tone(semi(392, n), semi(392, n), i > 4 ? 0.5 : 0.14, { wave: 'square', vol: 0.045, at })); },

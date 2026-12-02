@@ -51,7 +51,7 @@ test('automatic fights are deterministic, bounded and respect loadouts, HP and o
       assert.ok(event.turn <= MAX_ROUNDS);
       event.hp.forEach((hp, i) => assert.ok(hp >= 0 && hp <= bout.maxHp[i]));
       assert.equal(event.hp[1 - event.by], Math.max(0, previous[1 - event.by] - event.dmg));
-      assert.equal(event.hp[event.by], previous[event.by] + (event.healed || 0));
+      assert.equal(event.hp[event.by], previous[event.by] + (event.healed || 0) - (event.back || 0)); // `back`: a brace or spines sent some of it home
       if (event.type === 'move') {
         const actor = [a, b][event.by]; assert.ok(movesFor(actor.species, actor.level).find(move => move.id === event.moveId).unlocked);
         const move = movesFor(actor.species, actor.level).find(move => move.id === event.moveId);

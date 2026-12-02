@@ -91,6 +91,9 @@
 .bout-move small { font-size: 10.5px; color: var(--fx); }
 .bout-move:hover:not(:disabled), .bout-move:focus-visible { background: rgba(255,255,255,.1); }
 .bout-move:disabled, .bout-move[aria-disabled="true"] { opacity: .5; cursor: default; }
+/* a move the other bug has jammed: struck through, under static, until its turns run out */
+.bout-move.jammed { border-style: dashed; background: repeating-linear-gradient(0deg, rgba(159,180,255,.16) 0 2px, transparent 2px 5px), rgba(0,0,0,.5); }
+.bout-move.jammed b { text-decoration: line-through; text-decoration-thickness: 2px; color: rgba(255,255,255,.55); }
 .bout-detail { margin: 0; text-align: center; min-height: 1.4em; color: var(--paper-2); }
 .bout-trait { margin: 0; text-align: center; }
 @media (max-width: 760px) { .bout.live { height: calc(100dvh - 16px); } .bout-moves { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); } .bout-move b { font-size: 12px; } .bout-detail { min-height: 2.8em; } }
@@ -261,6 +264,7 @@ button.barn-heal { font-size: 10px; }
 .bout-legend { font: 700 10px/1 var(--mono); font-style: normal; text-transform: uppercase; letter-spacing: .1em; color: #2a1300; background: linear-gradient(90deg, #ff9ae0, #ffe9a0, #a8ffd0, #a8e2ff, #d6c2ff); border-radius: 999px; padding: 3px 7px; margin-right: 6px; }
 .bout.legendary { border-color: #d6c2ff; box-shadow: 0 0 0 2px rgba(180, 140, 255, .55), 0 0 40px rgba(106, 208, 255, .45); }
 .bout-chip.guard { color: #ffcf5a; } .bout-chip.poison { color: #8cff5a; } .bout-chip.weak { color: #c58bff; } .bout-chip.edge { color: #ffe27a; }
+.bout-chip.brace { color: #e8f0ff; } .bout-chip.spines { color: #ffb040; } .bout-chip.egg { color: #f4e8b0; } .bout-chip.jam { color: #9fb4ff; }
 .barn-card-tab { justify-items: center; padding: 4px 0 10px; }
 .barn-kind .bc-type, .barn-roster .bc-type, .barn-open-bouts .bc-type, .bout-side .bc-type, .barn-tab-content .bc-type { vertical-align: middle; }
 .bout-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; display: grid; place-items: center; }

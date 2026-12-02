@@ -71,7 +71,9 @@ function mulberry32(a) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
-const PRIORITY = { aggressive: ['pierce', 'venom', 'weaken', 'guard', 'heal'], defensive: ['heal', 'guard', 'weaken', 'venom', 'pierce'] };
+const PRIORITY = { aggressive: ['pierce', 'venom', 'egg', 'drain', 'jam', 'weaken', 'spines', 'guard', 'bounce', 'heal'], defensive: ['heal', 'bounce', 'guard', 'spines', 'drain', 'weaken', 'jam', 'egg', 'venom', 'pierce'] };
+/** Moves that throw nothing at the other bug, so there is nothing to miss, guard against or send back. */
+const STILL = ['heal', 'bounce'];
 
 /** Inputs include species, level, needs' minimum as mood, attack gear (`gear`), defense gear (`defense`), a packed `lunch` ({ name, heal }) and the saved stance. The state lives in memory only. */
 export function startBout(a, b, seed) {
@@ -86,6 +88,7 @@ export function startBout(a, b, seed) {
       ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)), // defense gear: what is left of each hit it takes
       lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null, ate: false,
       turn: 0, readyAt: {}, usedAt: {}, guard: 0, guardLeft: 0, weaken: 1, venom: null, lastSpecial: null,
+      bounce: 0, spines: 0, egg: null, jam: null, // a brace and raised spines (the share that goes back), an egg laid on it, the move it has had jammed
       attacks: 0, streak: 0, kick: false, blind: false, skip: false, damaged: false, mask: true, still: true, popped: false, flashed: false, spots: 0, regen: 0,
       met: false, grip: false, sung: false, under: false, moulted: false, again: false, jumped: false, landed: 0, sprays: 0, burst: false };
   });
@@ -104,7 +107,8 @@ function pickFor(S, i, turnNo) {
   const s = S.side[i], target = S.side[1 - i];
   let available = s.battle.specials.map(id => s.moves.find(move => move.id === id)).filter(move =>
     usable(s, move, turnNo) && (move.effect !== 'heal' || S.hp[i] <= S.maxHp[i] * 0.65) &&
-    (move.effect !== 'venom' || !target.venom) && (move.effect !== 'guard' || !s.guard) && (move.effect !== 'weaken' || target.weaken === 1));
+    (move.effect !== 'venom' || !target.venom) && (move.effect !== 'guard' || !s.guard) && (move.effect !== 'weaken' || target.weaken === 1) &&
+    (move.effect !== 'spines' || !s.spines) && (move.effect !== 'egg' || !target.egg) && (move.effect !== 'jam' || !!target.lastSpecial));
   if (PRIORITY[s.battle.stance]) available.sort((x, y) => PRIORITY[s.battle.stance].indexOf(x.effect) - PRIORITY[s.battle.stance].indexOf(y.effect));
   else { // balanced: mend when hurt, otherwise take the specials in turn
     const heal = available.find(move => move.effect === 'heal'); if (heal) return heal;
@@ -156,8 +160,11 @@ function aim(S, by, move, attacks, turnNo = S.turn) {
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
   return (s.ty === 'ambush' && attacks === 1 && !has(target, 'nighteyes')) || (attacks === 1 && has(s, 'whistle')) || ball(s, s.turn) ? 1 : Math.max(0.2, Math.min(0.98, acc)); // an Ambush bug's first strike cannot miss; nor can a dodgeball
 }
-/** What side `by`'s attack does at a given roll (0.8 up to 1.25), on its `attacks`-th attack and `turnNo`-th turn. */
-function blow(S, by, move, roll, attacks, turnNo) {
+/**
+ * What side `by`'s attack does at a given roll (0.8 up to 1.25), on its `attacks`-th attack and `turnNo`-th turn.
+ * `whole`: not stopped at the health the target has left, for a blow that is on its way back to whoever threw it.
+ */
+function blow(S, by, move, roll, attacks, turnNo, whole = false) {
   const { side, hp, maxHp } = S, foe = 1 - by, s = side[by], target = side[foe];
   const pierce = move.effect === 'pierce', shell = target.t === 'pachyrhynchus';
   const atkRating = (20 + (s.st.atk - 3) * 0.85) * s.stats.statScale;
@@ -210,7 +217,7 @@ function blow(S, by, move, roll, attacks, turnNo) {
   if (target.ty === 'shell' && !pierce) mult *= 1 - PERK.armour;
   mult *= 1 - s.spots; // a Dazzle bug flashed at it: its next attack is off
   const dmg = Math.max(1, Math.round(move.power * roll * s.boost * (atkRating / defRating) * lvMult * target.stance.taken * target.ward * guard * s.weaken * mult));
-  return Math.min(hp[foe], dmg, target.t === 'phloeodes' ? Math.round(maxHp[foe] * TRAIT.iron) : Infinity); // an ironclad beetle: no single hit gets more than a share of its health
+  return Math.min(whole ? Infinity : hp[foe], dmg, target.t === 'phloeodes' ? Math.round(maxHp[foe] * TRAIT.iron) : Infinity); // an ironclad beetle: no single hit gets more than a share of its health
 }
 const scalesOf = (target) => (target.t === 'eupholus' ? 1 - TRAIT.scales : 1); // venom and weaken half flake off
 /** Any hit a Toxic bug lands poisons a target that is not poisoned already (its venom moves do their own, stronger). */
@@ -220,21 +227,31 @@ const venomOf = (s, target, move) => {
   const venomEdge = raftNeutral(s, target) ? 1 : typeVenomEdge(s.ty, target.ty);
   return Math.max(1, Math.round(move.venom * s.stats.damageMultiplier * scalesOf(target) * venomEdge * (s.t === 'graphocephala' ? 1 + TRAIT.xylella : 1)));
 };
+const eggOf = (s, move) => Math.max(1, Math.round(move.egg * s.stats.damageMultiplier));
 /**
  * For the move panel: how each of side `i`'s unlocked moves would go if used on its next action, as things stand
  * now. Nothing is rolled. `hit` is a chance, `dmg` the least and most a hit does, `venom` [damage a turn, turns],
- * `weaken` and `guard` the share taken off the next attack, `heal` the HP it would give back.
+ * `weaken` and `guard` the share taken off the next attack, `heal` the HP it would give back. The stranger ones:
+ * `bounce` and `spines` the share of a hit that goes back, `drain` the least and most HP it would drink (none at full
+ * health), `egg` [damage, the opponent's turns until it hatches] or null when one is on the opponent already, and
+ * `jam` [turns, the name of the move it would jam or null when the opponent has used no special yet].
  */
 export function odds(S, i) {
   const s = S.side[i], target = S.side[1 - i];
   return Object.fromEntries(s.moves.filter(move => move.unlocked).map(move => {
     if (move.effect === 'heal') return [move.id, { heal: Math.min(S.maxHp[i] - S.hp[i], Math.round(move.heal * s.stats.damageMultiplier)) }];
     if (move.effect === 'flourish') return [move.id, { hit: 1, dmg: [0, 0], flourish: move.flourish }];
-    return [move.id, { hit: Math.max(0, Math.min(1, aim(S, i, move, s.attacks + 1, S.turn + 1))), dmg: [0.8, 1.25].map(roll => blow(S, i, move, roll, s.attacks + 1, s.turn + 1)),
+    if (move.effect === 'bounce') return [move.id, { bounce: move.bounce }];
+    const dmg = [0.8, 1.25].map(roll => blow(S, i, move, roll, s.attacks + 1, s.turn + 1));
+    return [move.id, { hit: Math.max(0, Math.min(1, aim(S, i, move, s.attacks + 1, S.turn + 1))), dmg,
       ...(move.criticalChance ? { crit: move.criticalChance } : {}),
       ...(move.effect === 'venom' ? { venom: [venomOf(s, target, move), move.duration] } : taints(s, target, move) ? { venom: [venomOf(s, target, TAINT), TAINT.duration] } : {}),
       ...(move.effect === 'weaken' ? { weaken: (1 - move.weaken) * scalesOf(target) } : {}),
-      ...(move.effect === 'guard' ? { guard: move.guard } : {}) }];
+      ...(move.effect === 'guard' ? { guard: move.guard } : {}),
+      ...(move.effect === 'drain' ? { drain: dmg.map(d => Math.min(S.maxHp[i] - S.hp[i], Math.round(d * move.drain))) } : {}),
+      ...(move.effect === 'spines' ? { spines: move.spines } : {}),
+      ...(move.effect === 'egg' ? { egg: target.egg ? null : [eggOf(s, move), move.hatch] } : {}),
+      ...(move.effect === 'jam' ? { jam: [move.jam, target.moves.find(m => m.id === target.lastSpecial)?.name || null] } : {}) }];
   }));
 }
 
@@ -329,6 +346,15 @@ export function stepBout(S, choice) {
     pop(by); bursts(); rest();
     if (hp[0] <= 0 || hp[1] <= 0) return done();
   }
+  if (s.egg && --s.egg.left <= 0) { // a wasp's egg, laid a few of its turns back: through armour and guard, like venom
+    const egg = s.egg; s.egg = null; stood = '';
+    const dmg = hurt(by, egg.damage);
+    rounds.push({ by: foe, type: 'venom', pop: true, effect: 'egg', moveId: egg.moveId, ability: egg.name, tier: egg.tier, hit: true, dmg, hp: [...hp], turn,
+      line: `The egg on ${s.c.name} hatches: ${dmg} damage${stood ? ` and it ${stood} at 1 HP` : ''}.${spots()}` });
+    stood = '';
+    pop(by); bursts(); rest();
+    if (hp[0] <= 0 || hp[1] <= 0) return done();
+  }
   if (ruled(S, 'flood') && S.turn >= RULES.flood.from && s.ty !== 'water' && !has(s, 'floaties')) { // the water is up: anything that cannot swim is struggling
     const dmg = hurt(by, scaleHp(RULES.flood.hp, target.stats.damageMultiplier));
     rounds.push({ by: foe, type: 'venom', effect: 'weaken', moveId: 'rule', ability: 'Rising Water', tier: 0, hit: true, dmg, hp: [...hp], turn,
@@ -373,10 +399,12 @@ export function stepBout(S, choice) {
   let move = (choice && s.moves.find(m => m.id === choice && usable(s, m, s.turn))) || pickFor(S, by, s.turn);
   if (s.c.botched === 'berserk' && move.effect === 'heal') move = s.moves[0]; // it will not stop to heal, whoever asks
   const thrown = ball(s, s.turn);
-  if (thrown && move.effect === 'heal') move = s.moves[0]; // the tell promised a ball: it throws one
+  if (thrown && STILL.includes(move.effect)) move = s.moves[0]; // the tell promised a ball: it throws one
   if (move.id !== 'basic') { s.readyAt[move.id] = s.turn + move.cooldown; s.usedAt[move.id] = s.turn; s.lastSpecial = move.id; }
   let dmg = 0, healed = 0, hit = true, critical = false, detail = '', poisons = false, mulligan = false;
-  const encore = target.c.rule === 'encore' && s.prev === move.id && move.effect !== 'heal';
+  let back = 0, bounced = false, laid = 0, jammed = 0; // `back`: HP its own attack cost it (a brace, spines); `laid` and `jammed`: how many of the other bug's turns an egg or a jam has to run
+  const encore = target.c.rule === 'encore' && s.prev === move.id && !STILL.includes(move.effect);
+  const rollOf = () => { let roll = 0.8 + R() * 0.45; if (s.t === 'chrysochroa') roll = Math.max(roll, 0.8 + R() * 0.45); return s.c.botched === 'haywire' ? QUIRK.haywire.low + R() * QUIRK.haywire.span : roll; };
   if (move.effect === 'flourish') {
     hit = true; dmg = 0;
     detail = {
@@ -390,16 +418,22 @@ export function stepBout(S, choice) {
     healed = Math.min(maxHp[by] - hp[by], Math.round(move.heal * s.stats.damageMultiplier)); hp[by] += healed;
     detail = `recovers ${healed} HP`;
     if (s.t === 'helicopsyche') { s.guard = TRAIT.caseGuard; s.guardLeft = 1; detail += ' and coils into its case'; }
+  } else if (move.effect === 'bounce') {
+    s.bounce = move.bounce; detail = 'braces. Whatever is thrown at it next is coming straight back';
   } else {
     s.attacks++;
     hit = R() < aim(S, by, move, s.attacks);
     if (!hit && (s.taken || 0) < (s.c.rule === 'mulligan' ? RULES.mulligan.tries : s.c.rule === 'retake' ? RULES.retake.tries : has(s, 'retake') ? 1 : 0)) { s.taken = (s.taken || 0) + 1; hit = R() < aim(S, by, move, s.attacks); mulligan = true; }
     s.blind = false; target.met = true; s.grip = hit;
     if (target.ty === 'water') target.under = hit;
-    if (hit) {
+    if (hit && target.bounce) { // braced: the whole blow comes back, and nothing that rides on a hit gets through
+      bounced = true; stood = '';
+      back = hurt(by, Math.max(1, Math.round(blow(S, by, move, rollOf(), s.attacks, s.turn, true) * target.bounce)));
+      if (stood) { detail = `; ${s.c.name} ${stood} at 1 HP`; stood = ''; }
+      s.kick = false; s.streak = 0; s.grip = false;
+    } else if (hit) {
       const masked = target.t === 'acanthaspis' && target.mask;
-      let roll = 0.8 + R() * 0.45; if (s.t === 'chrysochroa') roll = Math.max(roll, 0.8 + R() * 0.45);
-      if (s.c.botched === 'haywire') roll = QUIRK.haywire.low + R() * QUIRK.haywire.span;
+      const roll = rollOf();
       const leaps = target.t === 'odontomachus' && !target.jumped && hp[foe] < maxHp[foe] / 2;
       dmg = blow(S, by, move, roll, s.attacks, s.turn);
       s.kick = false; if (masked) target.mask = false;
@@ -408,6 +442,7 @@ export function stepBout(S, choice) {
         detail = `; critical hit leaves ${target.c.name} at 1 HP`;
       }
       dmg = hurt(foe, dmg); s.streak++; s.landed++;
+      if (move.effect === 'drain' && dmg > 0) { healed = Math.min(maxHp[by] - hp[by], Math.round(dmg * move.drain)); hp[by] += healed; if (healed) detail += ` and drinks ${healed} HP back`; }
       if (masked) detail += `; ${target.c.name}'s corpse mask takes some of it`;
       if (stood) detail += `; ${target.c.name} ${stood} at 1 HP`;
       if (leaps) { target.jumped = true; detail += `; ${target.c.name} flings itself clear of most of it`; }
@@ -417,26 +452,39 @@ export function stepBout(S, choice) {
         detail += ' and poisons for two turns';
         if (s.t === 'platymeris') target.blind = true;
       } else if (move.effect === 'weaken') { target.weaken = 1 - (1 - move.weaken) * scalesOf(target); detail += ' and weakens the next attack'; }
+      else if (move.effect === 'egg' && !target.egg && hp[foe] > 0) { target.egg = { damage: eggOf(s, move), left: move.hatch, name: move.name, moveId: move.id, tier: move.tier }; laid = move.hatch; detail += ' and leaves an egg behind'; }
+      else if (move.effect === 'jam' && target.lastSpecial && hp[foe] > 0) { // the special it used last: out of reach for the next few of its turns
+        const lost = target.moves.find(m => m.id === target.lastSpecial), until = target.turn + 1 + move.jam;
+        target.readyAt[lost.id] = Math.max(target.readyAt[lost.id] || 0, until); target.jam = { id: lost.id, until }; jammed = move.jam;
+        detail += `; ${target.c.name} cannot find its ${lost.name}`;
+      }
       if (taints(s, target, move) && hp[foe] > 0) { target.venom = { damage: venomOf(s, target, TAINT), left: TAINT.duration, name: move.name, moveId: move.id, tier: move.tier }; poisons = true; detail += ' and poisons for two turns'; }
       if (s.t === 'trachelophorus' && hp[foe] > 0 && R() < TRAIT.stun) { target.skip = true; detail += `; ${target.c.name} is knocked off the leaf`; }
       if (s.t === 'brevisana' && hp[foe] > 0 && R() < TRAIT.din) { target.skip = 'din'; detail += `; ${target.c.name} is deafened`; }
       if (s.t === 'pseudocreobotra') hp[by] = Math.min(maxHp[by], hp[by] + scaleHp(TRAIT.lure, s.stats.damageMultiplier));
       if (target.c.rule === 'conscience' && (move.effect === 'venom' || move.effect === 'pierce') && hp[foe] > 0) { hp[foe] = Math.min(maxHp[foe], hp[foe] + scaleHp(RULES.conscience.heal, target.stats.damageMultiplier)); detail += `; ${target.c.name} tuts, and feels better about itself`; }
+      // raised spines: the hit lands, and costs its thrower a share of what it did (never from a bug the hit put down: no double knockouts)
+      if (target.spines && dmg > 0 && hp[foe] > 0) { stood = ''; const cost = hurt(by, Math.max(1, Math.round(dmg * target.spines))); back += cost; detail += `; ${target.c.name}'s spines cost it ${cost}${stood ? ` and it ${stood} at 1 HP` : ''}`; stood = ''; }
     } else { s.streak = 0; if (target.t === 'sagra') target.kick = true; }
     if (flash !== foe) s.spots = 0; // the spots clear with this attack, hit or miss, unless this is the blow that set the flash off
     if (move.id !== 'basic') s.sung = true; // a mole cricket's tuned burrow carries its first special only
     // protection/debuff is spent on the next attack, including a miss (a thorn bug's guard lingers for one more)
     if (target.guard) target.guard = --target.guardLeft <= 0 ? 0 : TRAIT.linger;
+    target.spines = 0; // spines are spent the same way
     s.weaken = 1;
     if (hit && move.id !== 'basic' && target.t === 'sphaerocoris') s.weaken = 1 - TRAIT.smell;
     if (move.effect === 'guard') { s.guard = move.guard; s.guardLeft = s.t === 'umbonia' ? 2 : 1; detail += ' and raises a guard'; }
-    detail = hit ? `deals ${dmg} damage${detail}` : `misses${move.effect === 'guard' ? ' but raises a guard' : ''}`;
+    if (move.effect === 'spines') { s.spines = move.spines; detail += ' and raises its spines'; }
+    detail = bounced ? `bounces off ${target.c.name} and comes straight back for ${back}${detail}`
+      : hit ? `deals ${dmg} damage${detail}` : `misses${move.effect === 'guard' ? ' but raises a guard' : move.effect === 'spines' ? ' but raises its spines' : ''}`;
   }
+  target.bounce = 0; // a brace covers the other bug's very next action, whatever that was
   s.prev = move.id;
   if (encore && hit) detail += '; the judge has seen that one';
   rounds.push({ by, type: 'move', effect: move.effect, moveId: move.id, ability: move.name, tier: move.tier, hit, critical, dmg, healed, hp: [...hp], turn, ownTurn: s.turn, ...(move.flourish ? { flourish: move.flourish } : {}), ...(poisons ? { poisons } : {}),
+    ...(back ? { back } : {}), ...(bounced ? { bounced } : {}), ...(laid ? { laid } : {}), ...(jammed ? { jammed } : {}),
     line: `${s.c.name} ${thrown ? 'throws a DODGEBALL with' : mulligan ? (s.c.rule === 'mulligan' ? 'takes a mulligan and uses' : 'says that one did not count, and retakes') : 'uses'} ${move.name}: ${detail}.${spots()}` });
-  pop(foe); bursts();
+  pop(foe); if (back) pop(by); bursts(); // (its own attack cost it health: a bombardier can pop on that too)
   return done();
 }
 
