@@ -624,7 +624,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   if (barnTest) api.post('/dev/bj-pit', needPlayer, wrap((req) => bj.forcePit(req.player, req.body?.code, req.body || {})));
   api.get('/briefcase', needPlayer, wrap((req) => briefcase.view(req.player))); // own items only; never writes
   api.get('/shop', needPlayer, wrap((req) => shop.view(req.player)));
-  api.post('/shop/buy', needPlayer, wrap((req) => shop.buy(req.player, String(req.body?.id || ''), { confirm: req.body?.confirm === true, bug: req.body?.bug ?? null })));
+  api.post('/shop/buy', needPlayer, wrap((req) => shop.buy(req.player, String(req.body?.id || ''), { confirm: req.body?.confirm === true, bug: req.body?.bug ?? null, equip: req.body?.equip === true })));
   api.post('/shop/equip', needPlayer, wrap((req) => shop.equip(req.player, { id: req.body?.id == null ? null : String(req.body.id), slot: String(req.body?.slot || ''), bug: req.body?.bug ?? null })));
   api.post('/shop/use', needPlayer, wrap((req) => shop.use(req.player, String(req.body?.id || ''), { bug: req.body?.bug ?? null })));
   api.post('/shop/fit', needPlayer, wrap((req) => { const b = req.body || {}; return shop.setFit(req.player, { id: String(b.id || ''), x: b.x, y: b.y, s: b.s, reset: b.reset === true }); }));

@@ -73,7 +73,7 @@ test('sparring: a sharp bout pays more than a rough scrap; neither adds rage', (
   assert.equal(sharp.outcome, 'sharp'); assert.equal(rough.outcome, 'rough');
   assert.ok(sharp.xp > rough.xp);
   assert.ok(sharp.after.power > rough.after.power);
-  assert.ok(sharp.delta.hunger < 0 && sharp.delta.clean < 0, 'costs fed and clean');
+  assert.ok(sharp.delta.hunger < 0, 'costs fed');
   for (const r of [sharp, rough]) { assert.equal(r.after.rage, 0); assert.equal(r.after.unruly, 0); }
 });
 

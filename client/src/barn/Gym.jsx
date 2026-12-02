@@ -4,8 +4,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { money } from '../util.js';
+import { navigate } from '../App.jsx';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { PATHS, PATH_IDS, ROID_POWER, GEAR, nextGymMidnight } from '../../../server/engine/gym.js';
+
+const GEAR_FX = {
+  salts: '85% sharp spar',
+  prework: '+50% workout power',
+  mask: '+50% XP · +1.5% cardio',
+  banana: '½ mood drain',
+  brace: 'shift to 100 strain',
+  glp1: '2× fade · +5% HP',
+  sweatband: '+50% cooldown flush',
+};
 import { drawBug } from './sprite.js';
 import { GymPix } from './GymPix.jsx';
 import { sfx } from './sfx.js';
@@ -125,8 +136,8 @@ export default function Gym({ b, sel, busy, act, take, now }) {
       <div className="gym-id">
         <h2 className="gym-name" data-test="gym-name">{bug.name}</h2>
         <p className="gym-kind small">{bug.speciesName} · <b>Lv {bug.level}</b>{bug.evo ? ` · Stage ${bug.evo === 2 ? 'III' : 'II'}` : ''}</p>
-        {gear.length > 0 && <p className="gym-gear" aria-label="Gym gear" data-test="gym-gear">{gear.map(([id, name, left]) => <span key={id} title={name} aria-label={`${name}: ${left}`} data-test="gym-gear-item"><GymPix name={id} size={16} />{left}</span>)}</p>}
-        <p className="gym-power" data-test="gym-power"><b className="num">{plusPct(g.power)}</b><small> damage{g.bulk ? ` · ${plusPct(g.bulk)} HP` : ''}</small></p>
+        {gear.length > 0 && <div className="gym-gear" aria-label="Gym supplements" data-test="gym-gear">{gear.map(([id, name, left]) => <span key={id} className="gym-gear-chip" data-test="gym-gear-item"><GymPix name={id} size={16} /><b>{GEAR[id]?.name || name}</b> · {left}{GEAR_FX[id] ? ` · ${GEAR_FX[id]}` : ''}</span>)}</div>}
+        <p className="gym-power" data-test="gym-power"><b className="num">{plusPct(g.power)}</b><small> damage{g.bulk ? ` · ${plusPct(g.bulk)} HP` : ''} · </small><button type="button" className="linklike small" onClick={() => navigate(`/store?dept=bugs&cat=gymgear&bug=${bug.id}`)} data-test="gym-store-gear">Supplements →</button></p>
       </div>
       <div className="gym-meters">
         <Meter label="Mood" value={bug.needs.mood} from={fresh?.before.needs.mood} tone={bug.needs.mood < 30 ? 'low' : ''} test="gym-mood" />

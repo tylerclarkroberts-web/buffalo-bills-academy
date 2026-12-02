@@ -856,7 +856,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   const fullscreenEl = () => document.fullscreenElement || document.webkitFullscreenElement;
   function requestFs() {
-    const el = root.closest('.m-elh') || root;
+    const el = root.closest('.app') || root.closest('.m-elh') || root;
     if (!el || fullscreenEl()) return;
     try { (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {}); } catch { /* not allowed */ }
   }

@@ -536,10 +536,20 @@ export default function Room({ id }) {
         {selection.kind === 'finish' && editing && draft && <div className="room-choices">{ROOM_THEMES.map((theme) => <button key={theme.id} className="btn room-choice" aria-pressed={draft.themeId === theme.id} disabled={busy} onClick={() => setDraft({ ...draft, themeId: theme.id })}>{theme.name}</button>)}</div>}
         {selection.kind === 'pet' && <>
           {!pet ? <><p>The terrarium is waiting for a resident.</p>{editing && <Link to="/barn" className="btn ghost">Visit the Barn</Link>}</> : pet.stage === 'egg' ? <><p>A speckled egg from the mines. Its resident is still a surprise.</p>{editing && privatePet?.stage === 'egg' && <><button className="btn" disabled={busy || privatePet.warmCoolMs > elapsed} onClick={() => care('play')}>Keep it warm {privatePet.warmCoolMs > elapsed ? `· ${left(privatePet.warmCoolMs - elapsed)}` : ''}</button><p className="small muted">A kind gesture. It does not hatch any faster.</p></>}</> : <><h3>{pet.name}</h3><p className="small muted">{pet.speciesName} · Level {pet.level}</p>{pet.stage === 'dead' ? <><p>A small memorial to your resident.</p>{editing && <Link to="/barn" className="btn ghost">Visit the memorial in the Barn</Link>}</> : editing && privatePet?.stage === 'creature' ? <>
-            <dl className="room-needs">{[['hunger', 'Fed'], ['mood', 'Mood'], ['clean', 'Clean']].map(([key, name]) => <div key={key}><dt>{name}</dt><dd><meter min="0" max="100" value={privatePet.needs[key]} aria-label={name} /><span className="num">{privatePet.needs[key]}%</span></dd></div>)}</dl>
+            <dl className="room-needs">
+              {[['hunger', 'Fed'], ['mood', 'Mood']].map(([key, name]) => <div key={key}><dt>{name}</dt><dd><meter min="0" max="100" value={privatePet.needs[key]} aria-label={name} /><span className="num">{privatePet.needs[key]}%</span></dd></div>)}
+              <div><dt>Unruly</dt><dd><meter min="0" max="100" value={privatePet.gym?.unruly || 0} aria-label="Unruly" /><span className="num">{privatePet.gym?.unruly || 0}</span></dd></div>
+            </dl>
             {privatePet.starving > 0 && <p className="room-warning">Your bug needs food.</p>}
-            <div className="room-actions">{[['feed', 'Feed'], ['play', 'Play'], ['clean', 'Mist']].map(([action, name]) => <button key={action} className="btn" onClick={() => care(action)} disabled={busy || privatePet.cool[action] > elapsed}>{name}{privatePet.cool[action] > elapsed ? ` · ${left(privatePet.cool[action] - elapsed)}` : ''}</button>)}</div>
-            <Link to="/barn" className="small">More in the Barn →</Link>
+            {(privatePet.toyXp > 0 || privatePet.feederUntil > barn.serverNow || privatePet.lunch) && (
+              <p className="small muted">
+                {privatePet.toyXp > 0 && <>Toy: +{privatePet.toyXp} XP/d, +{privatePet.toyMood} Play. </>}
+                {privatePet.feederUntil > barn.serverNow && <>🥣 Feeder active. </>}
+                {privatePet.lunch && <>🍱 Lunch: +{privatePet.lunch.heal}% HP.</>}
+              </p>
+            )}
+            <div className="room-actions">{[['feed', 'Feed'], ['play', 'Play'], ...(privatePet.species === 'steeze' ? [['clean', 'Discuss politics']] : [])].map(([action, name]) => <button key={action} className="btn" onClick={() => care(action)} disabled={busy || (privatePet.cool[action] || 0) > elapsed}>{name}{(privatePet.cool[action] || 0) > elapsed ? ` · ${left(privatePet.cool[action] - elapsed)}` : ''}</button>)}</div>
+            <Link to="/barn?tab=gear" className="small">Gear, toys &amp; more in the Barn →</Link>
           </> : <p className="small muted">{editing ? 'Opening the terrarium…' : 'The owner takes care of this resident.'}</p>}</>}
         </>}
         {selection.kind === 'wardrobe' && <>

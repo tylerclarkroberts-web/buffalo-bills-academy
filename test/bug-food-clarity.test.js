@@ -11,7 +11,7 @@ test('food copy says what a meal does, in plain words, and matches the store coo
   assert.equal(FOOD_COOLDOWN_MS, USE_COOLDOWN_MS.food);
   const crickets = foodEffect({ use: 'food', food: 50, heal: 6 });
   assert.match(crickets, /bigger meal than the free Feed/);
-  assert.match(crickets, /\+50 Fed and 9 XP now/);
+  assert.match(crickets, /\+50 Fed and 14 XP now/);
   assert.match(crickets, /\+6% HP/);
   assert.match(crickets, /below half health/);
   const jerky = foodEffect({ use: 'heal', hp: 25 });

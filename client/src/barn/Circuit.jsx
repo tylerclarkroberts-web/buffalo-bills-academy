@@ -61,7 +61,7 @@ function Pick({ bugs, run, foe, sel, setSel }) {
       const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], off = bug.fainted || out, e = edge(typeOf(bug.species), typeOf(foe.species));
       return <button key={bug.id} role="radio" aria-checked={sel === bug.id} className={`cc-bug${sel === bug.id ? ' on' : ''}`} disabled={off} onClick={() => setSel(bug.id)} data-test="circuit-bug">
         <Thumb species={bug.species} level={bug.level} style={bug.style} />
-        <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{hp != null && <> · {hp}% HP</>}</small>
+        <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{hp != null ? <> · {hp}% HP</> : bug.hurt && !bug.fainted ? <> · {bug.hp}/{bug.maxHp} HP</> : null}{bug.lunch ? <> · 🍱+{bug.lunch.heal}%</> : null}</small>
           <small className={off ? 'cc-off' : e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{bug.fainted ? 'Fainted' : out ? 'Out of this one' : e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}</small></span>
       </button>;
     })}

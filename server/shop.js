@@ -24,8 +24,8 @@ export const SMOKE = { gapMs: 60e3, keepMs: 24 * 3600e3, maxAhead: 5, showMs: 90
 export const SHOW = { gapMs: 60e3, showMs: 6000 };
 export const FIT = { min: 0.4, max: 2.5, move: 24 };   // fit editor: size 40%..250%, nudge +-24 head units
 const FIT_SLOTS = ['hat', 'eyes', 'face', 'neck', 'body', 'acc']; // not 'skin' (a shirt colour has nothing to place)
-/** What one bug wears: its looks and its battle gear. The toy is not here: it sits in the terrarium, with the partner. */
-export const WORN = BUG_SLOTS.filter((s) => s !== 'toy');
+/** What one bug wears or holds in its stall: looks, battle gear, toy and mech fittings. */
+export const WORN = BUG_SLOTS;
 /** Copies of a worn bug item you can hold: one for every stall a barn can have. */
 export const BUG_COPIES = STALLS + STALL_COSTS.length;
 const CONSUMABLE = (x) => !!x.use;
@@ -71,14 +71,15 @@ export class Shop {
       if ('noPranks' in iv) { iv.noGags = !!iv.noPranks; delete iv.noPranks; dirty = true; }
       // an equipped item sits in the slot it is sold for: defense gear used to share the one battle gear slot
       for (const [slot, id] of Object.entries(iv.eq)) { const to = ITEM[id]?.slot; if (to && to !== slot) { if (!iv.eq[to]) iv.eq[to] = id; delete iv.eq[slot]; dirty = true; } }
-      // looks and gear are worn by one bug: what "your bug" had on before stalls goes on the partner (owned either way)
+      // looks, toys, and gear belong to one bug: what "your bug" had on before stalls goes on the partner (owned either way)
       const partner = this.barn?.doc?.pens?.[pid];
       for (const slot of WORN) if (iv.eq[slot]) { if (partner) (((iv.bugEq ||= {})[idOf(partner)] ||= {})[slot] ??= iv.eq[slot]); delete iv.eq[slot]; dirty = true; }
+      if (!iv.bugUsed && partner && Object.keys(iv.used || {}).length) { iv.bugUsed = { [idOf(partner)]: { ...iv.used } }; dirty = true; }
     }
     if (dirty) this.save();
   }
   save() { this.store.saveDoc('shop', this.doc); }
-  inv(pid) { this.settleJar(pid); const iv = (this.doc.inv[pid] ||= { own: {}, eq: {}, used: {}, fit: {}, noGags: false }); iv.fit ||= {}; iv.bugEq ||= {}; return iv; }
+  inv(pid) { this.settleJar(pid); const iv = (this.doc.inv[pid] ||= { own: {}, eq: {}, used: {}, bugUsed: {}, fit: {}, noGags: false }); iv.fit ||= {}; iv.bugEq ||= {}; iv.bugUsed ||= {}; return iv; }
   hatched(pid) { return this.barn.view(pid).pen?.stage === 'creature'; }
   /** What each living bug has on, by bug id: { slot: item id }. A buried bug's things are back in the bag. */
   worn(pid) {
@@ -95,9 +96,9 @@ export class Shop {
     this.accounts.ensure(p);
     // who holds each one-of-a-kind item (a name only; hidden and departed owners stay anonymous)
     const taken = Object.fromEntries(Object.entries(this.doc.unique).map(([id, pid]) => { const o = this.store.players?.[pid]; return [id, o && !o.hidden ? o.name : 'somebody']; }));
-    return { tabs, items, taken, own: iv.own, eq: iv.eq, bugEq: this.worn(p.id), bugCopies: BUG_COPIES, hatched, bankroll: p.bankroll, noGags: !!iv.noGags, noSmoke: !!iv.noSmoke, tobaccoNotice: TOBACCO_NOTICE, confirmOver: CONFIRM_OVER, serverNow: this.now(), month, used: iv.used, fit: iv.fit, fitLimits: FIT };
+    return { tabs, items, taken, own: iv.own, eq: iv.eq, bugEq: this.worn(p.id), bugCopies: BUG_COPIES, hatched, bankroll: p.bankroll, noGags: !!iv.noGags, noSmoke: !!iv.noSmoke, tobaccoNotice: TOBACCO_NOTICE, confirmOver: CONFIRM_OVER, serverNow: this.now(), month, used: iv.used, bugUsed: iv.bugUsed || {}, fit: iv.fit, fitLimits: FIT };
   }
-  buy(p, id, { confirm = false, bug = null } = {}) {
+  buy(p, id, { confirm = false, bug = null, equip = false } = {}) {
     const x = ITEM[id];
     if (!x) throw new GameError('The shopkeeper has never heard of that.', 404);
     if (x.award) throw new GameError('That one has to be earned.', 409);
@@ -124,8 +125,15 @@ export class Shop {
     this.accounts.change(p, -x.price, 'shop', `General Store: ${x.name}`); // never forced: can't go below zero
     iv.own[id] = (iv.own[id] || 0) + 1;
     if (x.unique) this.doc.unique[id] = p.id;
-    // the first one in a slot goes straight on: you, the terrarium, or the bug it was bought for (the partner unless named)
-    if (WORN.includes(x.slot)) { const pen = this.barn.penOf(p.id, bug); if (pen?.stage === 'creature') ((iv.bugEq[idOf(pen)] ||= {})[x.slot] ??= id); }
+    // the first one in a slot goes straight on (or replaces when `equip` is set): you, or the bug it was bought for (the partner unless named)
+    if (WORN.includes(x.slot)) {
+      const pen = this.barn.penOf(p.id, bug);
+      if (pen?.stage === 'creature') {
+        const slots = (iv.bugEq[idOf(pen)] ||= {});
+        if (equip) slots[x.slot] = id;
+        else slots[x.slot] ??= id;
+      }
+    }
     else if (x.slot && !iv.eq[x.slot]) iv.eq[x.slot] = id;
     this.save();
     return this.view(p);
@@ -169,15 +177,16 @@ export class Shop {
     }
     const target = this.barn.refresh(p.id, bug);
     if (!target || target.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
+    const targetId = idOf(target), used = (iv.bugUsed ||= {})[targetId] ||= {};
     const now = this.now(); const cd = USE_COOLDOWN_MS[x.use] || 0;
-    if (cd && now - (iv.used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);
-    // `days` (the feeder, and Golden Ambrosia) keeps Fed, Mood and Clean full that long; checked before anything is spent
+    if (cd && now - (used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);
+    // `days` (the feeder, and Golden Ambrosia) keeps Fed and Mood full that long; checked before anything is spent
     if (x.days && Math.max(now, target.feederUntil || 0) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
     let fed = null;
     if (x.use !== 'feeder') {
       // snapshot lunch and XP on the already-refreshed target before boost mutates it
       const priorLunch = x.use === 'food' ? (target.lunch || null) : null, priorXp = target.xp || 0;
-      this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: x.use === 'clean' ? 'clean' : 'mood', gain: 40, xp: BOOST_XP }, bug);
+      this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: 'mood', gain: 40, xp: BOOST_XP }, bug);
       if (x.use === 'food') {
         const pen = this.barn.penOf(p.id, bug) || this.barn.refresh(p.id);
         const lunchKept = !!(priorLunch && priorLunch.heal > (x.heal || 0));
@@ -186,7 +195,7 @@ export class Shop {
     }
     if (x.days) this.barn.addFeeder(p.id, x.days * DAY, bug);
     iv.own[id] -= 1; if (!iv.own[id]) delete iv.own[id];
-    iv.used[x.use] = now; this.save();
+    used[x.use] = now; iv.used[x.use] = now; this.save();
     return fed ? { ...this.view(p), fed } : this.view(p);
   }
   /** Specimen jars carried, and spending one on a throw in the mine (server/pvp.js). */
@@ -235,16 +244,21 @@ export class Shop {
     const w = {}; for (const s of AVATAR_SLOTS) if (iv.eq[s] && iv.own[iv.eq[s]]) { w[s] = lookOf(iv.eq[s]); const f = iv.fit?.[iv.eq[s]]; if (f) w[s].fit = f; }
     return Object.keys(w).length ? w : null;
   }
-  /** For the barn: what one bug (the partner unless named) has on and its bonuses, capped. The toy is the terrarium's. */
+  /** For the barn: what one bug (the partner unless named) has on and its bonuses, capped. */
   bugStyle(pid, bug) {
     const iv = this.doc.inv[pid]; if (!iv) return {};
-    const on = { ...iv.bugEq?.[bug ?? idOf(this.barn?.doc?.pens?.[pid] || {})], toy: iv.eq.toy };
+    const target = bug ?? idOf(this.barn?.doc?.pens?.[pid] || {});
+    const on = { ...iv.bugEq?.[target] };
+    const toyId = on.toy ?? (bug == null ? iv.eq.toy : null);
+    if (toyId) on.toy = toyId;
     const out = {}; for (const s of BUG_SLOTS) if (on[s] && iv.own[on[s]]) out[s] = on[s];
+    const kit = Object.fromEntries(['gear', 'defense', 'toy', 'part', 'bugskin', 'bughat', 'bugacc'].map((s) => [s, out[s] || null]));
     for (const s of ['bugskin', 'bughat', 'bugacc']) if (out[s]) out[s] = lookOf(out[s]);
     out.gearBonus = Math.min(GEAR_CAP, ITEM[out.gear]?.gear || 0);
     out.defenseBonus = Math.min(GEAR_CAP, ITEM[out.defense]?.defense || 0);
     out.toyMood = Math.min(20, ITEM[out.toy]?.mood || 0);
     out.toyXp = Math.min(20, ITEM[out.toy]?.xp || 0); // a day, earned by the bug on its own (server/barn.js accrue)
+    out.kit = kit;
     return out;
   }
   /** A deleted account's one-of-a-kind items go back on the shelf. */

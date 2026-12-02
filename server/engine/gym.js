@@ -91,13 +91,13 @@ export const SLOWEST = 0.4;             // a mine guide never drops below this s
  */
 export const PATHS = {
   clean: { name: 'Cardio & Drills', blurb: 'Laps of the water trough. Honest work.', cooldownMs: 30 * 60e3, cost: 0, xp: 9,
-    fit: 0.01, needs: { mood: 6, hunger: -4, clean: -4 }, strain: -5 },
+    fit: 0.01, needs: { mood: 6, hunger: -4 }, strain: -5 },
   spar: { name: 'Sparring Pit', blurb: 'Three rounds with a lesser bug from the woodpile.', cooldownMs: 45 * 60e3, cost: 0,
-    needs: { hunger: -8, clean: -10 }, sharpOdds: 60,
+    needs: { hunger: -8 }, sharpOdds: 60,
     sharp: { xp: 14, fit: 0.02, needs: { mood: -2 } },  // a sharp bout
     rough: { xp: 8, fit: 0.01, needs: { mood: -6 } } }, // a rough scrap
   overwork: { name: 'Double Shift', blurb: 'Past the safe limit. The coach is not licensed.', cooldownMs: 15 * 60e3, cost: 0, xp: 12,
-    fit: 0.035, needs: { mood: -20, hunger: -12, clean: -10 }, strain: 30 },
+    fit: 0.035, needs: { mood: -20, hunger: -12 }, strain: 30 },
   roids: { name: 'Back-Alley Roids', blurb: 'A vial from a man behind the feed shed. Do not ask what is in it.', cooldownMs: 60 * 60e3, cost: 25, xp: 0,
     needs: { mood: -40 }, roid: 40 },
   cooldown: { name: 'Cool Down & Stretch', blurb: 'Ice bath, long stretch, a talk about feelings.', cooldownMs: 30 * 60e3, cost: 0, xp: 0,
@@ -183,7 +183,7 @@ export function trainStep(path, { gym, needs, now, roll = () => 0 }) {
   if (on.glp1) { needsDelta.mood = (needsDelta.mood || 0) + GEAR.glp1.sulk; help('glp1', `sulks: ${GEAR.glp1.sulk} mood`); }
   const next = { fit: clamp(at.fit + fit, 0, FIT_CAP), roid: clamp(at.roid + roid, 0, 100), strain: clamp(at.strain + strain, 0, 100) };
   const after = {}, delta = {};
-  for (const k of ['hunger', 'mood', 'clean']) { after[k] = clamp(num(needs[k]) + (needsDelta[k] || 0), 0, 100); delta[k] = Math.round(after[k] - num(needs[k])); }
+  for (const k of ['hunger', 'mood']) { after[k] = clamp(num(needs[k]) + (needsDelta[k] || 0), 0, 100); delta[k] = Math.round(after[k] - num(needs[k])); }
   const before = gymEffects(at, on), now2 = gymEffects(next, on);
   return {
     gym: { ...next, at: now, cool: { ...(gym?.cool || {}), [path]: now }, sessions: num(gym?.sessions) + 1, last: { path, at: now, ...(outcome ? { outcome } : {}) }, ...(gym?.gear ? { gear: gym.gear } : {}) },

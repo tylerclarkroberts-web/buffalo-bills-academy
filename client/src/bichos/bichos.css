@@ -1,15 +1,21 @@
 /* BICHOS: cartoon artillery. Ink outlines, cream panels, sky and grass. Everything fits one phone screen. */
 .bx-root { --ink: #1b120b; --cream: #fff6e0; --sky: #7fd0ff; --grass: #6ad43a; --hot: #ff8a2a; --red: #ff4b4b;
-  position: fixed; inset: 0; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: var(--ink);
+  position: absolute; inset: 0; isolation: isolate; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: var(--ink);
   background: linear-gradient(#5fc0ff 0%, #a8e4ff 55%, #ffe6a8 100%); }
+.bx-root:has(.bx-front)::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; z-index: 0; pointer-events: none;
+  background: radial-gradient(ellipse 60px 10px at 30px 6px, #bdf1ff 40%, transparent 42%) 0 0 / 120px 20px repeat-x, linear-gradient(#3aa6c9, #1d5a86); border-top: 3px solid var(--ink); }
 :where(.bx-root) button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 :where(.bx-root) button:disabled { cursor: default; opacity: .5; }
 
 /* ---------------------------------------------------------------- front end */
-.bx-front { position: relative; height: 100%; max-width: 460px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 10px);
-  display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
-.bx-front::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: 64px; z-index: -1;
-  background: radial-gradient(ellipse 60px 10px at 30px 6px, #bdf1ff 40%, transparent 42%) 0 0 / 120px 20px repeat-x, linear-gradient(#3aa6c9, #1d5a86); border-top: 3px solid var(--ink); }
+.bx-front { position: relative; z-index: 1; height: 100%; max-width: 460px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.app .bx-front { padding-top: 6px; }
+@media (max-height: 860px) {
+  .app .bx-front { gap: 7px; }
+  .app .bx-logo-word { font-size: clamp(50px, 15vw, 74px); }
+  .app .bx-setup { gap: 8px; padding: 10px 12px; }
+}
 .bx-front-top { display: flex; justify-content: space-between; min-height: 28px; }
 .bx-back { background: none; border: 0; padding: 4px 0; font-weight: 700; font-size: 14px; }
 .bx-logo { display: grid; justify-items: center; line-height: .9; margin: -2px 0 2px; }
@@ -230,6 +236,10 @@
   .bx-coach-card ol { grid-template-columns: 1fr 1fr; } .bx-coach-card h3 { font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .bx-banner, .bx-over-card, .bx-coach-card { animation: none; } .bx-timer.low { animation: none; } }
+.app .bx-top { top: 8px; }
+.app .bx-more { top: 60px; }
+.app .bx-banner { top: 70px; }
+.app .bx-sd { top: 60px; }
 
 /* lobby card */
 

@@ -67,15 +67,15 @@ export default function App() {
   if (path === '/admin/bj-preview' || path.startsWith('/admin/bj-preview')) return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the preview…</p></BoScreen>}><PovPreview /></Suspense></AdminBoundary>;
   if (path === '/admin/mine-preview' || path.startsWith('/admin/mine-preview')) return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the preview…</p></BoScreen>}><MinePreview /></Suspense></AdminBoundary>;
   if (path === '/admin' || path === '/admin/') return <AdminBoundary><Suspense fallback={<BoScreen testId="bo-loading"><p style={{ margin: 0, opacity: 0.7 }}>Opening the back office…</p></BoScreen>}><Admin /></Suspense></AdminBoundary>;
-  if (path === '/foff') return <Suspense fallback={<div style={{ background: '#0b1c13', minHeight: '100vh' }} />}><Foff /></Suspense>; // lobby card unlocks this after the film
-  if (path === '/elhalo' || path === '/elhalo/') return <Suspense fallback={<div style={{ background: '#1d0f24', minHeight: '100vh' }} />}><ElHalo /></Suspense>;
   const bx = path.match(/^\/bichos(?:\/([A-Za-z0-9]{4,8}))?\/?$/);
-  if (bx) return <Suspense fallback={<div style={{ background: '#2a1a3a', minHeight: '100dvh' }} />}><Bichos code={bx[1] ? bx[1].toUpperCase() : null} /></Suspense>;
   const t = path.match(/^\/t\/([A-Za-z0-9]{4,8})/);
   const p = path.match(/^\/players\/([\w-]+)/);
   const room = path.match(/^\/rooms\/([\w-]+)\/?$/);
   let page;
-  if (path.startsWith('/welcome') || path.startsWith('/profile/face')) {
+  if (path === '/foff') page = <Suspense fallback={<div className="screen" style={{ background: '#0b1c13' }} />}><Foff /></Suspense>;
+  else if (path === '/elhalo' || path === '/elhalo/') page = <Suspense fallback={<div className="screen" style={{ background: '#1d0f24' }} />}><ElHalo /></Suspense>;
+  else if (bx) page = <Suspense fallback={<div className="screen" style={{ background: '#2a1a3a' }} />}><Bichos code={bx[1] ? bx[1].toUpperCase() : null} /></Suspense>;
+  else if (path.startsWith('/welcome') || path.startsWith('/profile/face')) {
     const next = safeNext(query.get('next') || (path.startsWith('/profile') ? '/profile' : '/'));
     page = <Suspense fallback={<div className="screen" />}><AvatarMaker next={next} retake={path.startsWith('/profile')} /></Suspense>;
   } else if (t) page = <TablePage key={`${t[1].toUpperCase()}.${me?.id || 'spectator'}`} code={t[1].toUpperCase()} />;

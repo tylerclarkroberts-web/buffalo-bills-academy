@@ -36,8 +36,8 @@ const BugCenter = lazy(() => import('../bugcenter/BugCenter.jsx'));
 
 const SOUND_KEY = 'bba.barnSound';
 const left = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
-const NEED = { hunger: 'Fed', mood: 'Mood', clean: 'Clean' };
-const ACT = { feed: ['Feed', 'free'], play: ['Play', 'free'], clean: ['Mist', 'free'] };
+const NEED = { hunger: 'Fed', mood: 'Mood' };
+const ACT = { feed: ['Feed', 'free'], play: ['Play', 'free'] };
 const WARN = ['', 'is hungry. It has not been fed in a week.', 'is getting weak from hunger. Feed it soon.', 'is close to starving. Feed it today.'];
 const SHEET = [['range', 'Where'], ['size', 'Size'], ['diet', 'Eats'], ['life', 'Life cycle'], ['conservation', 'Status']];
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
@@ -194,7 +194,7 @@ function Farm({ stable, busy, act, take, setMsg }) {
 
 /** What the ? button says in each room: the rules the screens themselves no longer spell out. */
 const HELP = {
-  stalls: ['Feed, Play and Mist are free, each on its own cooldown. Each gives 9 XP up to level 5, then less every level, down to 2 XP from level 10.', 'Needs count in a fight: the lowest one is its condition.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower but still need care.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.','Stance is how it fights when you leave the moves to it. Attack, defense and HP compound with level, and hit avoidance draws on agility or defense depending on the bug\'s type.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
+  stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'Fed and Mood count in a fight: the lower one is its condition. Unruly comes from Gym strain or roids and slows mine pace.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Store food packs a lunch (heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Stance is how it fights when you leave the moves to it. Attack, defense and HP compound with level, and hit avoidance draws on agility or defense depending on the bug\'s type.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
   gym: ['Cardio and sparring are honest: a little power for good, no side effects.', 'A Double Shift builds power faster but drains mood and adds strain. Strain makes a bug unruly.', 'Roids make a bug far stronger and wreck its mood. The power fades as the roid load wears off.', 'Unruly bugs drag their feet in the mines and balk. A juiced bug may go into a roid rage and kill a wild bug it knocks out before you can jar it.', 'Cool Down & Stretch flushes roid load and strain faster. Both fade on their own, slowly.'],
   ring: ['Accept a challenge, challenge someone, or post a bout.', 'One fight at a time. A challenge waits if they are already in the ring.', 'The winner takes the pot. A knockout goes to the Bug Center.'],
   circuit: ['Beat the stops in order. A win pays XP and a one-time purse; a loss pays nothing.', 'Legendary bugs turn up in the mine a few times a year, one of each in the whole Academy.', 'Circuit bugs are lightly drilled, with stronger foes, condition and gear at leader, boss and judge stops. Bring a type edge or a level.', 'After eight ribbons come the Fairgrounds: four judges, then the Grand Champion. The champion is a copy of the bug that last won the circuit. Take the rosette and yours defends it.', 'A stop marked ! is an errand: somebody wants something. Bring it and they pay. None of them are needed.', 'Your first ribbon and your first card each put something on the wall of My House.', 'Some stops hold a rare wild bug. Knock it out and you get three throws of a jar, as in the mine.', 'Every leader hands over a prize with the ribbon. Prizes work in circuit fights only.', 'Each area has a feature presentation after its ribbon: a one-of-a-kind bug with its own trick. Beat it for its card. You never have to.', 'Beaten leaders and feature presentations offer free exhibition rematches (no purse, no XP).', 'After ribbon 2, the next four areas can be won in any order. Each ribbon you hold makes the ones you left tougher.', 'Leaders field their bugs one after another. Health carries over between rounds, and a bug that loses sits out the rest.', 'When a leader gives their tell, their big move is next: line up a guard.'],
@@ -241,16 +241,144 @@ function Bugdex({ seen, pin = [] }) {
   </div>;
 }
 
-const PANES = [['card', 'Card'], ['combat', 'Combat'], ['notes', 'Bug Ledger']];
+const PANES = [['card', 'Card'], ['gear', 'Gear'], ['combat', 'Combat'], ['notes', 'Bug Ledger']];
 const WHERE = { ring: 'in the ring', circuit: 'on the circuit', mines: 'in the mines' };
+const PART_NOTE = {
+  lamp: 'Peeks next pool acid in mines',
+  plunger: 'Once/shift: dry pool → 50% bucket',
+  hoist: 'Cave-ins spill nothing (Shaft 8+)',
+  drill: '+10% acid value in mines',
+};
+const USE_COOLDOWN = { food: 15 * 60e3, clean: 30 * 60e3, mood: 30 * 60e3, feeder: 0, heal: 0 };
+
+function itemEffect(x) {
+  if (!x) return '';
+  if (x.slot === 'gear') return `+${+(x.gear * 100).toFixed(1)}% hit dmg`;
+  if (x.slot === 'defense') return `-${+(x.defense * 100).toFixed(1)}% hit dmg taken`;
+  if (x.slot === 'toy') return `+${x.xp} XP/d · +${x.mood} Play mood`;
+  if (x.slot === 'part') return PART_NOTE[x.part] || 'Mine mech fitting';
+  if (x.use === 'food') return `+${x.food} Fed · +${x.heal}% HP lunch${x.days ? ` · +${x.days}d feeder` : ''}`;
+  if (x.use === 'feeder') return `${x.days}d full needs · +9 XP/d`;
+  if (x.use === 'heal') return `Restores ${x.hp >= 100 ? 'full' : `${x.hp}%`} HP`;
+  if (x.use === 'clean' || x.use === 'mood') return '+40 Mood · +5 XP';
+  return 'Cosmetic';
+}
+
+const GEAR_SECTIONS = [
+  ['gear', '⚔️ Attack gear', 'Adds damage to direct hits in fights.'],
+  ['defense', '🛡️ Defense gear', 'Reduces direct hit damage taken.'],
+  ['toy', '🧸 Toy', 'Boosts Play mood and earns daily XP.'],
+  ['bugskin', '🎨 Shell colour', 'Cosmetic recolour.'],
+  ['bughat', '🎩 Hat', 'Cosmetic hat.'],
+  ['bugacc', '🕶️ Accessory', 'Cosmetic accessory.'],
+];
+
+/** Gear, toys, mech fittings, and outfits for this bug: shows what is equipped, what it does, and lets you swap or move items across bugs. */
+function GearPane({ pen, stable, shop, busy, equipItem }) {
+  const items = shop?.items || [];
+  const own = shop?.own || {};
+  const bugEq = shop?.bugEq || {};
+  const myEq = bugEq[pen.id] || {};
+  const others = (stable?.bugs || []).filter((x) => x.stage === 'creature' && x.id !== pen.id);
+  const byId = Object.fromEntries(items.map((x) => [x.id, x]));
+  const holdersOf = (item) => others.filter((x) => bugEq[x.id]?.[item.slot] === item.id);
+  const hasSpare = (item) => (own[item.id] || 0) - holdersOf(item).length - (myEq[item.slot] === item.id ? 1 : 0) > 0;
+  const renderSlot = (slot, heading, hint) => {
+    const equipped = myEq[slot] ? byId[myEq[slot]] : null;
+    const owned = items.filter((x) => x.slot === slot && (own[x.id] || 0) > 0);
+    return (
+      <div className="bs-gear-row" key={slot} data-test={`gear-slot-${slot}`}>
+        <div className="bs-gear-head">
+          <div>
+            <b>{heading}</b>
+            <small className="muted"> · {equipped ? `${equipped.name} (${itemEffect(equipped)})` : hint}</small>
+          </div>
+          {equipped && <button className="btn small ghost" disabled={busy} onClick={() => equipItem(null, slot)} data-test={`gear-off-${slot}`}>Take off</button>}
+        </div>
+        {owned.length > 0 && (
+          <div className="bs-gear-opts">
+            {owned.map((x) => {
+              if (myEq[slot] === x.id) return null;
+              const from = holdersOf(x), spare = hasSpare(x), fx = itemEffect(x);
+              return (
+                <button key={x.id} className="btn small ghost" disabled={busy} onClick={() => equipItem(x.id, slot)} data-test={`gear-equip-${x.id}`}>
+                  {x.emoji ? `${x.emoji} ` : ''}{x.name}{fx && fx !== 'Cosmetic' ? ` (${fx})` : ''}{!spare && from.length ? ` · move from ${from[0].name}` : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+  const partEquipped = pen.evo > 0 && myEq.part ? byId[myEq.part] : null;
+  const partsOwned = items.filter((x) => x.slot === 'part' && (own[x.id] || 0) > 0);
+  return (
+    <div className="bs-pane bs-gear" id="barn-panel-gear" role="tabpanel" aria-labelledby="barn-tab-gear" data-test="barn-gear">
+      {!shop ? <p className="small muted">Checking the tack room…</p> : <>
+        {GEAR_SECTIONS.slice(0, 3).map(([slot, heading, hint]) => renderSlot(slot, heading, hint))}
+        {!isSteeze(pen.species) && (
+          <div className="bs-gear-row" data-test="gear-slot-part">
+            <div className="bs-gear-head">
+              <div>
+                <b>🔧 Mech fitting</b>
+                <small className="muted"> · {!pen.evo
+                  ? 'Evolved bugs only (Bug Center parts counter).'
+                  : partEquipped
+                  ? `${partEquipped.name} (${itemEffect(partEquipped)})`
+                  : 'Empty. Fitted at the Bug Center parts counter.'}</small>
+              </div>
+              {partEquipped && <button className="btn small ghost" disabled={busy} onClick={() => equipItem(null, 'part')} data-test="gear-off-part">Take off</button>}
+            </div>
+            {pen.evo > 0 && !pen.partner && <p className="small muted bs-gear-note">Works in the Acid Mines when {pen.name} is your ★ Partner.</p>}
+            {pen.evo > 0 && partsOwned.length > 0 && (
+              <div className="bs-gear-opts">
+                {partsOwned.map((x) => {
+                  if (myEq.part === x.id) return null;
+                  const from = holdersOf(x), spare = hasSpare(x);
+                  return <button key={x.id} className="btn small ghost" disabled={busy} onClick={() => equipItem(x.id, 'part')} data-test={`gear-equip-${x.id}`}>{x.emoji} {x.name} ({itemEffect(x)}){!spare && from.length ? ` · move from ${from[0].name}` : ''}</button>;
+                })}
+              </div>
+            )}
+            {pen.evo > 0 && <div className="bs-gear-opts"><button className="btn small ghost" onClick={() => navigate(`/barn/center?parts=1&bug=${pen.id}`)} data-test="gear-center-parts">Bug Center parts counter →</button></div>}
+          </div>
+        )}
+        <div className="bs-gear-divider" />
+        {GEAR_SECTIONS.slice(3).map(([slot, heading, hint]) => renderSlot(slot, heading, hint))}
+        <div className="bs-gear-foot">
+          <button className="btn small ghost" onClick={() => navigate(`/store?dept=bugs&bug=${pen.id}`)} data-test="gear-store-link">Shop bug gear &amp; supplies →</button>
+        </div>
+      </>}
+    </div>
+  );
+}
 
 /** Combat: its numbers, the stance it fights with when left to itself, and its moves. Type, trait and perk are on the card. */
-function CombatPane({ pen, battle, draft, setDraft, save, busy, locked }) {
+function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear }) {
   const c = pen.combat;
+  const cond = pen.condition ?? Math.min(...Object.values(pen.needs));
+  const atkPct = +(Number(pen.gearBonus || 0) * 100).toFixed(1);
+  const defPct = +(Number(pen.defenseBonus || 0) * 100).toFixed(1);
+  const gymDmg = +(Number(pen.gym?.power || 0) * 100).toFixed(1);
+  const gymHp = +(Number(pen.gym?.bulk || 0) * 100).toFixed(1);
+  const gearSummary = atkPct || defPct ? `${atkPct ? `+${atkPct}% atk` : ''}${atkPct && defPct ? ' · ' : ''}${defPct ? `-${defPct}% def` : ''}` : 'None';
   return <div className="bs-pane bs-combat" id="barn-panel-combat" role="tabpanel" aria-labelledby="barn-tab-combat">
     <dl className="bs-stats">
-      {[['HP', c.maxHp], ['Damage', `+${Math.round((c.damageMultiplier - 1) * 100)}%`], ['Attack', `${c.stats.atk}/5`], ['Defense', `${c.stats.def}/5`], ['Speed', `${c.stats.spd}/5`]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{v}</dd></div>)}
+      {[
+        ['HP', `${pen.hp}/${c.maxHp}`],
+        ['Level dmg', `+${Math.round((c.damageMultiplier - 1) * 100)}%`],
+        ['Condition', `${cond}%`],
+        ['Gear', gearSummary],
+        ...(gymDmg || gymHp ? [['Gym', `${gymDmg ? `+${gymDmg}% dmg` : ''}${gymDmg && gymHp ? ' · ' : ''}${gymHp ? `+${gymHp}% HP` : ''}`]] : []),
+        ['Attack', `${c.stats.atk}/5`],
+        ['Defense', `${c.stats.def}/5`],
+        ['Speed', `${c.stats.spd}/5`],
+      ].map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{v}</dd></div>)}
     </dl>
+    <p className="small muted bs-combat-note">
+      Condition uses the lowest care meter.{pen.lunch ? ` 🍱 ${pen.lunch.name} (+${pen.lunch.heal}% HP under 50%).` : ''}{' '}
+      <button className="linklike" type="button" onClick={onGear}>Equip gear →</button>
+    </p>
     <fieldset className="bs-stance" disabled={busy || locked}>
       <label>Left to itself<select value={battle.stance} onChange={(e) => setDraft({ ...battle, stance: e.target.value })} data-test="battle-stance">{Object.values(STANCES).map((stance) => <option key={stance.id} value={stance.id}>{stance.name}</option>)}</select></label>
       <p className="small muted">{STANCES[battle.stance].description}</p>
@@ -314,14 +442,32 @@ function HealRow({ pen, kit, busy, heal }) {
   const stop = (e) => e.stopPropagation(); // a tap here is not a poke
   if (!kit.length) return <button className="barn-heal" onClick={(e) => { stop(e); navigate('/barn/center'); }} data-test="barn-hurt" title="Hurt. The Bug Center patches it up free, or carry a snack from the General Store.">✚ Bug Center</button>;
   return <div className="barn-heal" role="group" aria-label={`Heal ${pen.name}`} data-test="barn-heal" onClick={stop}>
-    {kit.map((x) => <button key={x.id} disabled={busy} onClick={() => heal(x.id)} title={`${x.name}: +${x.hp}% HP`} aria-label={`${x.name}, ${x.have} left, heals ${x.hp}%`} data-test={`barn-heal-${x.id}`}>{x.emoji}<small>{x.have}</small></button>)}
+    {kit.map((x) => <button key={x.id} disabled={busy} onClick={() => heal(x.id)} title={`${x.name}: +${x.hp}% HP`} aria-label={`${x.name}, ${x.have} left, heals ${x.hp}%`} data-test={`barn-heal-${x.id}`}>{x.emoji} +{x.hp >= 100 ? 'Full' : `${x.hp}%`}<small>×{x.have}</small></button>)}
   </div>;
 }
 
-function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, replayLast, replayButton, kit = [], heal, pantry = [], wait = 0, hint = false, dismissHint, feedFood, mealResult, clearMeal }) {
+function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, makePartner, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, onGym, replayLast, replayButton, kit = [], heal, hint = false, dismissHint, feedFood, mealResult, clearMeal }) {
   const type = typeOf(pen.species), next = pen.abilities?.find((a) => !a.unlocked);
   const [letGo, setLetGo] = useState(false); // Release asks once, in place
   const [facts, setFacts] = useState(false);
+  const [pantryOpen, setPantryOpen] = useState(false);
+  const shopById = Object.fromEntries((shop?.items || []).map((x) => [x.id, x]));
+  const pantry = (shop?.items || []).filter((x) => x.use && x.use !== 'jar' && (shop?.own?.[x.id] || 0) > 0);
+  const mealPantry = pantry.filter((x) => x.use === 'food').map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, food: x.food, heal: x.heal, days: x.days, use: x.use, have: shop.own[x.id] }));
+  const pantryCount = pantry.reduce((n, x) => n + (shop?.own?.[x.id] || 0), 0);
+  const atkItem = pen.kit?.gear ? shopById[pen.kit.gear] : null;
+  const defItem = pen.kit?.defense ? shopById[pen.kit.defense] : null;
+  const toyItem = pen.kit?.toy ? shopById[pen.kit.toy] : null;
+  const partItem = pen.evo > 0 && pen.kit?.part ? shopById[pen.kit.part] : null;
+  const jarCount = shop?.own?.jar || 0;
+  const kitSlots = ['gear', 'defense', 'toy', 'bugskin', 'bughat', 'bugacc', ...(pen.evo > 0 && !isSteeze(pen.species) ? ['part'] : [])];
+  const equippedCount = kitSlots.filter((s) => !!pen.kit?.[s]).length;
+  const useCooldownMs = (x) => {
+    const cd = USE_COOLDOWN[x.use] || 0;
+    if (!cd || !shop) return 0;
+    const usedAt = shop.bugUsed?.[pen.id]?.[x.use] || (pen.partner && !Object.keys(shop.bugUsed || {}).length ? shop.used?.[x.use] : 0) || 0;
+    return usedAt ? Math.max(0, (b.serverNow + (usedAt - shop.serverNow)) + cd - now) : 0;
+  };
   const keys = (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
@@ -354,28 +500,63 @@ function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFar
         {pen.heesheeHeld ? <span className="barn-mood m-fainted" data-test="barn-heeshee-chip">missing</span> : pen.heesheeAfraid ? <span className="barn-mood m-fainted" data-test="barn-heeshee-afraid-chip">afraid</span> : pen.taken ? <span className="barn-mood m-fainted" data-test="barn-taken-chip">ticket no. 2</span> : pen.fainted ? <><span className="barn-mood m-fainted" data-test="barn-fainted-chip">{pen.sick ? 'dying' : 'fainted'}</span><Dizzy size={64} className="barn-dizzy" label={`${pen.name} fainted`} /></> : <span className={`barn-mood m-${pen.mood}`}>{pen.mood}</span>}
         {pen.maxHp > 0 && <HpTag pen={pen} />}
         <HealRow pen={pen} kit={kit} busy={busy} heal={heal} />
-        <FoodRow pen={pen} pantry={pantry} busy={busy} wait={wait} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={clearMeal} />
-        {(pen.feederUntil > b.serverNow || pen.lunch) && <p className="barn-lunch-chip">
-          {pen.feederUntil > b.serverNow && <span data-test="barn-feeder">Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
-          {pen.lunch && <span data-test="barn-lunch">{lunchLabel(pen.lunch)}</span>}
-        </p>}
+        <FoodRow pen={pen} pantry={mealPantry} busy={busy} wait={useCooldownMs({ use: 'food' })} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={clearMeal} />
       </div>
       <div className="bs-care" data-test="barn-progress">
         <div className="barn-needs">
-          {Object.entries(NEED).map(([k, label]) => <div key={k} className={`barn-need${k === 'mood' && pen.gym?.juiced ? ' juiced' : ''}`} data-test={`need-${k}`}><span className="small">{label}</span><div className={`barn-bar ${pen.needs[k] < 30 ? 'low' : ''}`}><i style={{ width: `${pen.needs[k]}%` }} /></div></div>)}
+          {Object.entries(NEED).map(([k, label]) => <div key={k} className={`barn-need${k === 'mood' && pen.gym?.juiced ? ' juiced' : ''}`} data-test={`need-${k}`}><span className="small">{label}</span><div className={`barn-bar ${pen.needs[k] < 30 ? 'low' : ''}`}><i style={{ width: `${pen.needs[k]}%` }} /></div><span className="small num barn-need-val">{pen.needs[k]}</span></div>)}
+          {(() => {
+            const u = pen.gym?.unruly || 0;
+            const tone = u >= 50 ? 'bad' : u > 0 ? 'warn' : 'calm';
+            return (
+              <div className="barn-need" data-test="need-unruly">
+                <span className="small">Unruly</span>
+                <div className={`barn-bar unruly ${tone}`}><i style={{ width: `${Math.max(0, Math.min(100, u))}%` }} /></div>
+                <span className="small num barn-need-val">{u}</span>
+              </div>
+            );
+          })()}
         </div>
         <div className={`barn-acts${isSteeze(pen.species) ? ' steeze-acts' : ''}`}>
-          {Object.keys(ACT).map((k) => { const cd = Math.max(0, b.serverNow + pen.cool[k] - now); return <button key={k} className="btn" disabled={busy || cd > 0 || pen.sick || pen.taken || pen.heesheeHeld} onClick={() => care(k)} data-test={`act-${k}`}>{careLabel(k, pen.species)}<small>{cd > 0 ? left(cd) : `+${pen.careXp} XP`}</small></button>; })}
+          {(isSteeze(pen.species) ? ['feed', 'play', 'clean'] : Object.keys(ACT)).map((k) => { const cd = Math.max(0, b.serverNow + (pen.cool[k] || 0) - now); return <button key={k} className="btn" disabled={busy || cd > 0 || pen.sick || pen.taken || pen.heesheeHeld} onClick={() => care(k)} data-test={`act-${k}`}>{careLabel(k, pen.species)}<small>{cd > 0 ? left(cd) : k === 'play' && pen.toyMood > 0 ? `+${pen.careXp} XP · +${pen.toyMood} mood` : `+${pen.careXp} XP`}</small></button>; })}
         </div>
         <div className="bs-xp">
           <span className="small num">{pen.xp.toLocaleString()} XP{pen.xpNext ? ` · ${(pen.xpNext - pen.xp).toLocaleString()} to level ${pen.level + 1}` : isSteeze(pen.species) ? ' · top level' : ' · top level, for now'}</span>
           <div className="barn-bar xp" role="progressbar" aria-label={`Level ${pen.level} progress`} aria-valuemin={0} aria-valuemax={pen.xpNext ? pen.xpNext - pen.xpThis : 1} aria-valuenow={pen.xpNext ? pen.xp - pen.xpThis : 1}><i style={{ width: `${pen.xpNext ? ((pen.xp - pen.xpThis) / (pen.xpNext - pen.xpThis)) * 100 : 100}%` }} /></div>
           {next && <span className="small muted">Learns {next.name} at level {next.level}</span>}
         </div>
-        {(pen.feederUntil > b.serverNow || pen.lunch) && <p className="small barn-supplies">
-          {pen.feederUntil > b.serverNow && <span className="barn-feeder" data-test="barn-feeder">🥣 Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}
+        {(pen.feederUntil > b.serverNow || pen.lunch || atkItem || defItem || toyItem || partItem || jarCount > 0 || pen.gym?.power > 0 || pen.gym?.unruly > 0) && <p className="small barn-supplies">
+          {pen.feederUntil > b.serverNow && <span className="barn-feeder" data-test="barn-feeder">🥣 Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · keeps needs full + 9 XP/d</span>}
           {pen.lunch && <span className="barn-feeder" data-test="barn-lunch">{lunchLabel(pen.lunch)}</span>}
+          {(pen.gym?.power > 0 || pen.gym?.unruly > 0) && <button type="button" className="barn-feeder barn-feeder-btn" onClick={onGym} data-test="barn-gym-summary">💪 Gym +{+(pen.gym.power * 100).toFixed(1)}% dmg · {Math.round(pen.gym.mineSpeed * 100)}% mine pace</button>}
+          {atkItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-atk">{atkItem.emoji} {atkItem.name} (+{+(atkItem.gear * 100).toFixed(1)}% atk)</button>}
+          {defItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-def">{defItem.emoji} {defItem.name} (-{+(defItem.defense * 100).toFixed(1)}% def)</button>}
+          {toyItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-toy">{toyItem.emoji} {toyItem.name} (+{pen.toyXp} XP/d · +{pen.toyMood} Play)</button>}
+          {partItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-part">{partItem.emoji} {partItem.name} ({itemEffect(partItem)})</button>}
+          {jarCount > 0 && <span className="barn-feeder" data-test="barn-jars">🫙 {jarCount} {jarCount === 1 ? 'jar' : 'jars'}</span>}
         </p>}
+        {pantry.length > 0 && (
+          <div className="bs-pantry-wrap" data-test="barn-pantry">
+            <button type="button" className="btn small ghost bs-pantry-toggle" aria-expanded={pantryOpen} onClick={() => setPantryOpen(!pantryOpen)} data-test="pantry-toggle">
+              🎒 Bag supplies · {pantryCount} {pantryOpen ? '▾' : '▸'}
+            </button>
+            {pantryOpen && (
+              <ul className="bs-pantry-list">
+                {pantry.map((x) => {
+                  const cd = useCooldownMs(x);
+                  const blocked = busy || cd > 0 || pen.sick || pen.taken || pen.heesheeHeld || (x.use === 'heal' && (pen.fainted || !(pen.health < 100)));
+                  const btnLabel = cd > 0 ? left(cd) : x.use === 'heal' && pen.fainted ? 'Fainted' : x.use === 'heal' && !(pen.health < 100) ? 'Full HP' : x.use === 'feeder' ? `Stock +${x.days}d` : x.use === 'heal' ? 'Heal' : 'Use';
+                  return (
+                    <li key={x.id} className="bs-pantry-row" data-test={`pantry-${x.id}`}>
+                      <span><b>{x.emoji} {x.name}</b> <small className="num muted">×{shop.own[x.id]}</small><small className="muted"> · {itemEffect(x)}</small></span>
+                      <button type="button" className="btn small" disabled={blocked} onClick={() => useItem(x)} data-test={`pantry-use-${x.id}`}>{btnLabel}</button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
         {letGo ? <div className="bs-letgo" role="group" aria-label={`Release ${pen.name}`}>
           <p className="small">Let {pen.name} go? It wanders off into the mines, where anyone can jar it. You included.</p>
           <div className="barn-row"><button className="btn small" onClick={release} disabled={busy || !!b.live} data-test="release-confirm">Release {pen.name}</button><button className="btn small ghost" onClick={() => setLetGo(false)}>Keep it</button></div>
@@ -383,6 +564,7 @@ function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFar
           <button className="btn small" onClick={toRing}>Find a bout</button>
           <button className="btn small ghost" onClick={() => setFacts(true)} data-test="bug-facts">Facts</button>
           {pen.lastBout && <button ref={replayButton} className="btn small ghost" disabled={busy} onClick={replayLast} data-test="bout-replay">Replay last fight</button>}
+          <button className="btn small ghost" onClick={() => navigate(`/store?dept=bugs&bug=${pen.id}`)} data-test="barn-store-link">Store</button>
           {rarityOf(pen.species) === 4 ? <span className="small muted" data-test="no-release">Legendary: it can't be released.</span>
             : pen.species === 'steeze' ? <span className="small muted" data-test="no-release">STEEZE? Leave? He just unpacked his golf bag. The stall is his now.</span>
             : <button className="btn small ghost" onClick={() => setLetGo(true)} data-test="release">Release</button>}
@@ -391,10 +573,11 @@ function Creature({ pen, b, stable, now, busy, care, makePartner, release, toFar
       </div>
       <div className="bs-info">
         <div className="barn-tabs" role="tablist" aria-label="Bug details" onKeyDown={keys}>
-          {PANES.map(([id, name]) => <button key={id} id={`barn-tab-${id}`} role="tab" tabIndex={tab === id ? 0 : -1} aria-selected={tab === id} aria-controls={`barn-panel-${id}`} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} data-test={`tab-${id}`}>{name}</button>)}
+          {PANES.map(([id, name]) => <button key={id} id={`barn-tab-${id}`} role="tab" tabIndex={tab === id ? 0 : -1} aria-selected={tab === id} aria-controls={`barn-panel-${id}`} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} data-test={`tab-${id}`}>{id === 'gear' && equippedCount > 0 ? `${name} · ${equippedCount}` : name}</button>)}
         </div>
         {tab === 'notes' ? <Notes key={pen.species} bug={BY_ID[pen.species]} />
-          : tab === 'combat' ? <CombatPane pen={pen} battle={battle} draft={draft} setDraft={setDraft} save={save} busy={busy} locked={!!b.openBout} />
+          : tab === 'gear' ? <GearPane pen={pen} stable={stable} shop={shop} busy={busy} equipItem={equipItem} />
+          : tab === 'combat' ? <CombatPane pen={pen} battle={battle} draft={draft} setDraft={setDraft} save={save} busy={busy} locked={!!b.openBout} onGear={() => setTab('gear')} />
           : <div className="bs-pane bs-cardpane" id="barn-panel-card" role="tabpanel" aria-labelledby="barn-tab-card"><BugCard species={pen.species} bug={pen} /></div>}
       </div>
     </div>
@@ -426,10 +609,10 @@ function BarnHome({ me }) {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const mutation = useRef(0);
-  const [tab, setTab] = useState('card');
+  const [tab, setTab] = useState(() => { const t = new URLSearchParams(window.location.search).get('tab'); return ['card', 'gear', 'combat', 'notes'].includes(t) ? t : 'card'; });
   const [help, setHelp] = useState(false);
   // The Barn's rooms: your stalls, the ring, the circuit, the gym, the Bugdex. /barn?room=circuit (or gym, or dex) opens on that one.
-  const [view, setView] = useState(() => { const room = new URLSearchParams(window.location.search).get('room'); return ['circuit', 'gym', 'dex', 'trade'].includes(room) ? room : 'stalls'; });
+  const [view, setView] = useState(() => { const room = new URLSearchParams(window.location.search).get('room'); return ['ring', 'circuit', 'gym', 'dex', 'trade'].includes(room) ? room : 'stalls'; });
   const [pin, setPin] = useState(() => new URLSearchParams(window.location.search).get('pin')); // /barn?room=dex&pin=species:1 puts a new form first
   const ring = view === 'ring', stalls = view === 'stalls';
   const setRing = (on) => setView(on ? 'ring' : 'stalls');
@@ -465,7 +648,7 @@ function BarnHome({ me }) {
     return () => { mutation.current += 1; clearInterval(id); clearInterval(t); };
   }, [me?.id]);
   // The stall on show: the one you picked ('build' is the slot that sells another), otherwise your partner.
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState(() => { const n = Number(new URLSearchParams(window.location.search).get('bug')); return Number.isFinite(n) && n > 0 ? n : null; });
   const stable = b?.stable, pen = sel === 'build' || sel === 'farm' ? null : stable?.bugs.find((bug) => bug.id === sel) || b?.pen;
   const pick = (id) => { setSel(id); setBattleDraft(null); setMsg(''); setErr(''); setMealResult(''); };
   // Your bug is in the ring right now: follow it blow by blow. When it ends, the next look at the Barn (take) swaps
@@ -503,34 +686,41 @@ function BarnHome({ me }) {
     pending.current = true; mutation.current += 1; setBusy(true);
     setErr(''); setMsg('');
     try { await work(); return true; } catch (e) { sfx.nope(); setErr(e.message); return false; }
-    finally { pending.current = false; setBusy(false); load(); }
+    finally { pending.current = false; setBusy(false); load(); loadShop(); }
   };
-  // heal items and bug food carried from the General Store
-  const [kit, setKit] = useState([]);
-  const [pantry, setPantry] = useState([]);
-  const [shopUsed, setShopUsed] = useState({});
-  const [shopNow, setShopNow] = useState(0);
-  const [hint, setHint] = useState(false);
+  // heal & shop supplies carried from the General Store
+  const [shop, setShop] = useState(null);
   const [mealResult, setMealResult] = useState('');
-  const takeShop = (v) => {
-    setKit((v?.items || []).filter((x) => x.use === 'heal' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, hp: x.hp, have: v.own[x.id] })));
-    setPantry((v?.items || []).filter((x) => x.use === 'food' && v.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, food: x.food, heal: x.heal, days: x.days, use: x.use, have: v.own[x.id] })));
-    setShopUsed(v?.used || {});
-    setShopNow(v?.serverNow || Date.now());
-    const ownsFood = (v?.items || []).some((x) => x.use === 'food' && v.own?.[x.id] > 0);
-    setHint(ownsFood && !v?.used?.food && !localStorage.getItem('barn.foodHint'));
-  };
-  useEffect(() => { if (me) api('GET', '/shop').then(takeShop).catch(() => {}); }, [me?.id]);
-  const dismissHint = () => { localStorage.setItem('barn.foodHint', '1'); setHint(false); };
+  const [hintDismissed, setHintDismissed] = useState(() => { try { return !!localStorage.getItem('barn.foodHint'); } catch { return false; } });
+  const loadShop = () => api('GET', '/shop').then(setShop).catch(() => {});
+  const kit = (shop?.items || []).filter((x) => x.use === 'heal' && shop?.own?.[x.id] > 0).map((x) => ({ id: x.id, name: x.name, emoji: x.emoji, hp: x.hp, have: shop.own[x.id] }));
+  useEffect(() => { if (me) loadShop(); }, [me?.id]);
+  const dismissHint = () => { try { localStorage.setItem('barn.foodHint', '1'); } catch {} setHintDismissed(true); };
+  const ownsFood = (shop?.items || []).some((x) => x.use === 'food' && (shop?.own?.[x.id] || 0) > 0);
+  const bugFoodUsed = !!(pen && (shop?.bugUsed?.[pen.id]?.food || (!Object.keys(shop?.bugUsed || {}).length && shop?.used?.food)));
+  const hint = ownsFood && !bugFoodUsed && !hintDismissed;
   const heal = (id) => act(async () => {
-    const r = await api('POST', '/shop/use', { id, bug: pen.id }); takeShop(r);
+    const r = await api('POST', '/shop/use', { id, bug: pen.id }); setShop(r);
     setMsg(`${r.healed.name} is back up to ${r.healed.hp}/${r.healed.maxHp} HP.`);
   });
   const feedFood = (id) => act(async () => {
-    const r = await api('POST', '/shop/use', { id, bug: pen.id }); takeShop(r);
+    const r = await api('POST', '/shop/use', { id, bug: pen.id }); setShop(r);
     if (r.fed) { setMsg(fedMessage(r.fed)); setMealResult(fedMessage(r.fed)); dismissHint(); }
     sfx.feed?.();
     return r;
+  });
+  const useItem = (x) => act(async () => {
+    const r = await api('POST', '/shop/use', { id: x.id, bug: pen.id }); setShop(r);
+    if (r.fed) { setMsg(fedMessage(r.fed)); dismissHint(); }
+    else setMsg(x.use === 'feeder' ? `Feeder stocked for ${pen.name}. Needs stay full and +9 XP/day.`
+      : x.use === 'food' ? `${pen.name} tucks into ${x.name}. Packed a +${x.heal}% HP lunch for its next fight.`
+      : x.use === 'heal' ? `${r.healed.name} is back up to ${r.healed.hp}/${r.healed.maxHp} HP.`
+      : `${pen.name} appreciates the ${x.name}.`);
+  });
+  const equipItem = (id, slot) => act(async () => {
+    const r = await api('POST', '/shop/equip', { id, slot, bug: pen.id }); setShop(r);
+    if (id == null) setMsg(`Taken off ${pen.name}.`);
+    else { const it = r.items?.find((x) => x.id === id); setMsg(`${it?.name || 'Equipped'} is on ${pen.name} now.`); }
   });
   const care = (action) => act(async () => {
       const r = await api('POST', '/barn/care', { action, bug: pen.id }); take(r); setPoke((n) => n + 1);
@@ -639,9 +829,9 @@ function BarnHome({ me }) {
             </div>
           </div>
         )}
-        {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} now={now} busy={busy} care={care} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
-          tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)}
-          replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} pantry={pantry} wait={foodWaitMs(shopUsed.food, shopNow)} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
+        {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
+          tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} onGym={() => setView('gym')}
+          replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
         {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut(bout.id); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
         <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>
       </div>

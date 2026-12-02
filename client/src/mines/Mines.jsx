@@ -356,6 +356,13 @@ function Nephew({ hired }) {
   );
 }
 
+const PART_BLURB = {
+  lamp: '🔦 LAMP EYE (PEEKS POOL)',
+  plunger: '🪠 PLUNGER ARM (DRY POOL FIX)',
+  hoist: '🏗️ HOIST CLAW (NO CAVE-IN SPILL)',
+  drill: '🛠️ DRILL ARM (+10% ACID PAY)',
+};
+
 function Intro({ me, loading, onStart, starting, office, open, going, onShaft }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
@@ -373,10 +380,20 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
       </main>
     );
   }
+  const p = office?.partner;
   const clockIn = (
     <div className="m-go">
       {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
       {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady)}</p>}
+      {p && !office?.heesheeHold?.alone && (
+        <div className="m-partner" data-test="mine-partner">
+          <span><button type="button" className="m-link" onClick={() => navigate(`/barn?tab=gear${p.id ? `&bug=${p.id}` : ''}`)}>★ {p.name}</button> Lv {p.level} · {p.sick ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>DYING (BUG CENTER ►)</button> : p.taken ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>COLLECTED (BUG CENTER ►)</button> : p.fainted ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>FAINTED (BUG CENTER ►)</button> : `HP ${p.hp}/${p.maxHp}`}</span>
+          {p.part && <span>{PART_BLURB[p.part] || p.part.toUpperCase()}</span>}
+          {p.lunch && <span>🍱 +{p.lunch.heal}% HP LUNCH</span>}
+          {(p.jars > 0 || p.heals > 0) && <span>{p.jars > 0 ? `🫙 ×${p.jars}` : ''}{p.jars > 0 && p.heals > 0 ? ' · ' : ''}{p.heals > 0 ? `✚ ×${p.heals}` : ''}</span>}
+          {p.rage > 0 && <span className="m-rage-warn">💉 RAGE {Math.round(p.rage * 100)}%</span>}
+        </div>
+      )}
       {loading ? null : me
         ? <button className="m-btn" data-test="mine-clock-in" disabled={starting} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN ]'}</button>
         : <div className="m-signin"><p>Sign in so payroll knows where to send your money.</p><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button></div>}
@@ -409,7 +426,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
               <li>Follow the clicks. Closer is faster; face the right tunnel for a boost.</li>
               <li>Hold <b>MINE</b> at a wet pool. Drain it, then follow the clicks. Farther from the lift is richer.</li>
               <li>One bucket. {units.toLocaleString('en-US')} units. Clock out anytime, or fill it for automatic pay.</li>
-              <li>A hatched barn bug leads you to the glow. Knocked out? Take it to the <b>Bug Center</b> in the Barn. Otherwise it recovers after the fight.</li>
+              <li>A hatched barn bug leads you to the glow. Knocked out? Take it to the <b>Bug Center</b> in the Barn. Fight damage stays until patched up with snacks or at the Bug Center.</li>
               <li><b>Shared shafts.</b> From behind: <b>X</b> or <b>Assassinate</b> for their acid and up to $100. Face to face: bugs battle. Need a day-old account and three finished shifts. Guests and the lift are protected.</li>
             </ol>
             <p className="m-dim">Acid is ready when you find it. Payroll weighs the bucket when you finish.</p>

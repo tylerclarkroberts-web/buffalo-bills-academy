@@ -369,7 +369,7 @@ test('a mine jar of STEEZE into a full barn reports the bumped bug, not that he 
 
 test('STEEZE care pills are relabelled, and each action has a short pool of snarky lines', () => {
   assert.deepEqual(['feed', 'play', 'clean'].map((k) => careLabel(k, STEEZE_ID)), ['Read him a book', 'Rub his back', 'Discuss politics']);
-  assert.deepEqual(['feed', 'play', 'clean'].map((k) => careLabel(k, 'lamprima')), ['Feed', 'Play', 'Mist']);
+  assert.deepEqual(['feed', 'play'].map((k) => careLabel(k, 'lamprima')), ['Feed', 'Play']);
   for (const [action, row] of Object.entries(STEEZE_CARE)) {
     assert.ok(row.lines.length >= 4 && row.lines.length <= 6, `${action} should have 4–6 lines`);
     assert.equal(new Set(row.lines).size, row.lines.length, `${action} lines should be unique`);
@@ -392,7 +392,7 @@ test('STEEZE survives a very long neglect gap, still looks fine, and other bugs 
   assert.equal(him.species, STEEZE_ID);
   const before = f.barn.petView(ann, idOf(him)).pen;
   assert.equal(before.stage, 'creature');
-  const hung = before.needs.hunger, mood = before.needs.mood, clean = before.needs.clean;
+  const hung = before.needs.hunger, mood = before.needs.mood;
   // A year unfed: any ordinary bug would have been a gravestone many times over.
   f.clock.now += 365 * 24 * 3600e3;
   const after = f.barn.petView(ann, idOf(him)).pen;
@@ -400,15 +400,20 @@ test('STEEZE survives a very long neglect gap, still looks fine, and other bugs 
   assert.equal(after.starving, 0);
   assert.equal(after.diesInMs, null);
   assert.ok(f.barn.deathAt(f.barn.penOf(ann, idOf(him))) > f.clock.now);
-  assert.deepEqual(after.needs, { hunger: hung, mood, clean });
+  assert.deepEqual(after.needs, { hunger: hung, mood });
   assert.ok(after.mood === 'thriving' || after.mood === 'content', after.mood);
-  // Care still works: cooldown, XP, and the bumped need, on the usual actions.
+  // Care still works: cooldown, XP, and the bumped need, plus his own Discuss politics action.
   const xp = after.xp;
   const cared = f.barn.care(ann, 'feed', idOf(him)).stable.bugs.find((bug) => bug.species === STEEZE_ID);
   assert.ok(cared.xp > xp);
   assert.ok(cared.cool.feed > 0);
   assert.ok(cared.needs.hunger >= hung);
   assert.throws(() => f.barn.care(ann, 'feed', idOf(him)), /give it a minute/i);
+  const talked = f.barn.care(ann, 'clean', idOf(him)).stable.bugs.find((bug) => bug.species === STEEZE_ID);
+  assert.ok(talked.xp > cared.xp);
+  assert.ok(talked.cool.clean > 0);
+  assert.throws(() => f.barn.care(ann, 'clean', idOf(him)), /give it a minute/i);
+  assert.throws(() => f.barn.care(ann, 'clean'), /does not know how/i);
   // A regular partner left alone for the same span is dead.
   const other = fixture(t);
   other.partner(5);

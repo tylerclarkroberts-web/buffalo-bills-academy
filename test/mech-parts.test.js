@@ -104,5 +104,17 @@ test('he sells parts only for a bug he has rebuilt, and a part comes off like an
   assert.equal(shop.bugStyle('ann').part, 'part-lamp', 'one part a bug: fitting one takes the other off');
   shop.equip(p, { id: null, slot: 'part' });
   assert.equal(shop.bugStyle('ann').part, undefined);
+  // parts fit any evolved stalled bug (never unevolved), and activate in the mine once that bug is partner
+  barn.adopt(p.id, { species: 'phanaeus', level: 1, wildId: 'w-evolve', battleId: 'b-evolve' });
+  const stalled = barn.doc.bench[p.id][0];
+  const stalledId = stalled.bornAt;
+  assert.throws(() => shop.buy(p, 'part-hoist', { confirm: true, bug: stalledId }), /already worked on/);
+  stalled.evo = 1;
+  p.bankroll += 15000;
+  shop.buy(p, 'part-hoist', { confirm: true, bug: stalledId, equip: true });
+  assert.equal(shop.bugStyle('ann', stalledId).part, 'part-hoist', 'evolved stalled bug holds the part');
+  assert.equal(shop.bugStyle('ann').part, undefined, 'mine partner has no part until swapped');
+  barn.setPartner(p.id, stalledId);
+  assert.equal(shop.bugStyle('ann').part, 'part-hoist', 'partner swap brings the fitted part to the mine');
   assert.equal(shop.view(p).tabs.some((tab) => tab.id === 'parts'), false, 'the General Store has no parts tab');
 });

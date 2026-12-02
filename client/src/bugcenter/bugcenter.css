@@ -148,3 +148,5 @@ img.bc-panel { object-fit: cover; image-rendering: auto; }
 
 /* The evolved badge, as everywhere else (client/src/barn/evoBadge.js). */
 .bc-moment .evo-badge { font-size: clamp(13px, calc(var(--u) * 3.6), 18px); }
+.bc-counter-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.bc-counter-pick .bc-choice { min-height: 36px; padding: 4px 10px; font-size: 13px; }

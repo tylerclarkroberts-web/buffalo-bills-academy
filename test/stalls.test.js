@@ -82,8 +82,8 @@ test('choosing a partner swaps the two without a jump in either bug\'s needs, an
   assert.deepEqual(after.stable.bugs.map(b => [b.id, b.partner, b.needs]), [[second.id, true, second.needs], [first.id, false, first.needs]]);
   clock.now += 10 * HOUR;
   const [now1, now2] = barn.view(ann).stable.bugs;
-  assert.equal(second.needs.clean - now1.needs.clean, DECAY_PER_HOUR.clean * 10, 'the new partner at full pace');
-  assert.ok(Math.abs(first.needs.clean - now2.needs.clean - (DECAY_PER_HOUR.clean * 10) / BENCH_SLOW) <= 1, 'the old one at a fifth (the page gets whole numbers)');
+  assert.equal(second.needs.mood - now1.needs.mood, DECAY_PER_HOUR.mood * 10, 'the new partner at full pace');
+  assert.ok(Math.abs(first.needs.mood - now2.needs.mood - (DECAY_PER_HOUR.mood * 10) / BENCH_SLOW) <= 1, 'the old one at a fifth (the page gets whole numbers)');
   assert.equal(barn.setPartner(ann, second.id).pen.id, second.id, 'asking twice is harmless');
 });
 

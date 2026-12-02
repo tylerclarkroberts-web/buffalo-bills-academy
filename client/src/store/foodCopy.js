@@ -8,11 +8,11 @@ export function foodEffect(x) {
     return `Heals ${amount}. This is a heal, not a meal. It will not wake a fainted bug.`;
   }
   if (x.use === 'food') {
-    let line = `A bigger meal than the free Feed: +${x.food} Fed and 9 XP now, and packs a lunch (+${x.heal}% HP the first time this bug drops below half health in its next fight). One lunch at a time; it keeps the bigger.`;
+    let line = `A bigger meal than the free Feed: +${x.food} Fed and 14 XP now, and packs a lunch (+${x.heal}% HP the first time this bug drops below half health in its next fight). One lunch at a time; it keeps the bigger.`;
     if (x.days) line += ` Also stocks the Automatic Feeder for ${x.days} days.`;
     return line;
   }
-  if (x.use === 'feeder') return 'Fills Fed, Mood and Clean, keeps them full, and pauses starvation for 14 days.';
+  if (x.use === 'feeder') return 'Fills Fed and Mood, keeps them full, and pauses starvation for 14 days.';
   return '';
 }
 
