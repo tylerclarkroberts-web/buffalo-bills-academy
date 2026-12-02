@@ -138,3 +138,24 @@ export const typeVenomEdge = (attackerType, targetType) => (
 // only from RARE_TIER up), and in an egg, which is always a common.
 export const WILD_ODDS = { 1: 10, 2: 4, 3: 1 };
 export const RARE_TIER = 3;
+
+export const RARITY_PERK = {
+  1: { name: 'Barn Scrapper', description: 'Store gear counts for 25% more, packed lunches add +1 Grit, +8% hit damage vs higher-level foes, and +2 Grit when first knocked below half HP.' },
+  2: { name: 'Specialist', description: 'Species specials hit and heal 8% harder, and Cheap Shot punishes earn +1 bonus Grit.' },
+  3: { name: 'Apex Specimen', description: '+12% capstone power and healing; specials hit 10% harder below 35% HP.' },
+  4: { name: 'Living Fossil', description: 'Takes 8% less direct damage above half HP; non-legendary challengers start with 1 Grit.' },
+};
+export const rarityPerkFor = (rarity) => RARITY_PERK[rarity] || RARITY_PERK[1];
+
+export const CHEMISTRY = {
+  fire: { name: 'Superheat', description: 'Specials on a countered foe strip guard and scorch for 2 turns.' },
+  water: { name: 'Washout', description: 'Specials on a countered foe cleanse venom/weaken and soak aim (−8%).' },
+  sonic: { name: 'Resonance', description: 'Specials on a countered foe echo for +10% damage and add 1 turn cooldown to its last special.' },
+  toxic: { name: 'Acid Rot', description: 'Venom on a countered foe bites for at least 3.5% of its max HP a turn.' },
+  brawler: { name: 'Shellcrack', description: 'Specials on a countered foe shatter guard/spines and stagger (−18% next attack).' },
+  shell: { name: 'Bunker', description: 'Specials on a countered foe raise a 25% shell guard.' },
+  flier: { name: 'Updraft', description: 'Specials on a countered foe lift clear (+10% dodge on the next incoming attack).' },
+  ambush: { name: 'Vital Gap', description: 'Specials on a countered foe below 75% HP hit 12% harder.' },
+  dazzle: { name: 'Daze', description: 'Specials on a countered foe daze aim (−10% on its next swing).' },
+};
+export const chemistryFor = (type) => CHEMISTRY[type] || null;

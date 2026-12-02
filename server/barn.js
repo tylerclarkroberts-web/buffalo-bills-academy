@@ -263,6 +263,15 @@ export class Barn {
       if (!pen || !['egg', 'creature'].includes(pen.stage) || !BY_ID[pen.species] || !idOf(pen) || cleanVariety(pen.variety)) continue;
       pen.variety = varietyFor(idOf(pen), pen.species); n++;
     }
+    // Backfill donorSpecies on existing Stage III bugs from their graveyard record when parts was saved without it.
+    for (const pid of new Set([...Object.keys(this.doc.pens), ...Object.keys(this.doc.bench), ...Object.keys(this.doc.farm || {})])) {
+      const graves = this.doc.graves[pid] || [];
+      for (const pen of [...(this.doc.pens[pid] ? [this.doc.pens[pid]] : []), ...(this.doc.bench[pid] || []), ...(this.doc.farm?.[pid] || [])]) {
+        if (!pen || pen.stage !== 'creature' || pen.evo !== 2 || !pen.parts || pen.donorSpecies) continue;
+        const g = graves.find((entry) => entry.name === pen.parts && entry.parts === pen.name && entry.species);
+        if (g) { pen.donorSpecies = g.species; n++; }
+      }
+    }
     // GFR Farms: a barn with more bugs than stalls (never more than ACTIVE_MAX) keeps its partner and its best, the
     // rest go to the farm. Only bugs that can travel go (not an egg, a grave, a bug away or sick); nothing else changes.
     for (const pid of Object.keys(this.doc.bench)) {
@@ -636,8 +645,8 @@ export class Barn {
     this.refresh(playerId);
     return { stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
       bugs: this.bugs(playerId).map((pen) => idOf(pen)).map((id) => ({ ...this.petView(playerId, id).pen, farmable: this.canTravel(playerId, this.penOf(playerId, id)) })),
-      farm: this.farmBugs(playerId).map((pen) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: levelFor(pen.xp, pen.cap),
-        evo: pen.evo || 0, style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 } })) };
+      farm: this.farmBugs(playerId).map((pen) => { const lvl = levelFor(pen.xp, pen.cap); return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
+        evo: pen.evo || 0, style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) }; }) };
   }
 
   /** The ring: every living bug, the caller's challenges and the recent fights. The same for a player with no bug. */
@@ -649,7 +658,7 @@ export class Barn {
       const level = levelFor(pen.xp, pen.cap), theirs = ownerId !== playerId && !pen.faintedAt && !isHeesheeHeld(pen) && level >= BOUT_LEVEL && corner.length ? this.fighter(ownerId, pen) : null;
       // What a visitor to the owner's room could already see, plus the record: never needs, XP or care history.
       return [{ id: idOf(pen), ownerId, owner: owner.name, name: pen.name, species: pen.species, level, style: this.looksOf(ownerId, pen) || null,
-        record: pen.record || { w: 0, l: 0, d: 0 }, fights: level >= BOUT_LEVEL && !isHeesheeHeld(pen), health: healthOf(pen), fainted: !!pen.faintedAt, ...(isHeesheeHeld(pen) ? { heesheeHeld: true } : {}),
+        record: pen.record || { w: 0, l: 0, d: 0 }, fights: level >= BOUT_LEVEL && !isHeesheeHeld(pen), ...this.hpOf(pen, level), fainted: !!pen.faintedAt, ...(isHeesheeHeld(pen) ? { heesheeHeld: true } : {}),
         ...(this.fights.fightOf(ownerId) ? { inRing: true } : {}),
         ...(theirs ? { line: Object.fromEntries(corner.map(([id, mine]) => [id, line(mine, theirs)])) } : {}) }];
     })).sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
@@ -659,6 +668,7 @@ export class Barn {
       const p = mine?.stage === 'creature' && theirs?.stage === 'creature' ? line(this.fighter(c.from, mine), this.fighter(c.to, theirs)) : null;
       const wait = this.challengeWait(c);
       return { ...c, fromName: players[c.from]?.name || 'Someone', toName: players[c.to]?.name || 'Someone', fromBug: mine ? idOf(mine) : null, toBug: theirs ? idOf(theirs) : null, fromBugName: mine?.name || 'A bug', toBugName: theirs?.name || 'a bug',
+        ...(mine?.stage === 'creature' ? { fromHp: this.hpOf(mine) } : {}), ...(theirs?.stage === 'creature' ? { toHp: this.hpOf(theirs) } : {}),
         ...(p ? { line: p, risk: riskFor(c.stake, p) } : {}), ...(wait ? { wait } : {}) }; };
     return { roster,
       challenges: { incoming: this.doc.challenges.filter(c => c.to === playerId).map(named), outgoing: this.doc.challenges.filter(c => c.from === playerId).map(named) },
@@ -702,7 +712,7 @@ export class Barn {
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= (pen.cap || PAUSED_AT) ? null : xpFor(level + 1), cap: pen.cap || PAUSED_AT,
-      evo: pen.evo || 0, ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
+      evo: pen.evo || 0, ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.parts ? { parts: pen.parts } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
       needs: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, Math.round(v)])), cool,
       abilities: movesFor(c.id, level, pen.legacyAbilities || 0, pen.evo || 0), trait: traitFor(c.id),
       battle: battleFor(c.id, level, pen.legacyAbilities || 0, pen.battle, pen.evo || 0),
@@ -914,7 +924,7 @@ export class Barn {
     return { species: pen.species, name: givenName(pen.species, pen.name), level, health: healthOf(pen),
       mood: Math.round(Math.min(...Object.values(this.needs(pen, this.now())))),
       gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
-      legacyAbilities: pen.legacyAbilities || 0, ...(evo ? { evo } : {}), battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle, evo), ...(pen.botched ? { botched: pen.botched } : {}),
+      legacyAbilities: pen.legacyAbilities || 0, ...(evo ? { evo } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle, evo), ...(pen.botched ? { botched: pen.botched } : {}),
       ...gymFighter(pen.gym, this.now()) };
   }
 
@@ -958,7 +968,8 @@ export class Barn {
       if (!open) return [];
       const { petBornAt, ...shown } = open;
       const posted = this.bugs(p.id).find((kept) => kept.bornAt === petBornAt);
-      const fighter = { ...open.fighter, health: healthOf(posted) };
+      const hpMeta = posted ? this.hpOf(posted, open.fighter.level) : { health: open.fighter.health ?? 100, hp: combatStats(open.fighter.level).maxHp, maxHp: combatStats(open.fighter.level).maxHp, hurt: false };
+      const fighter = { ...open.fighter, ...hpMeta };
       // for someone else's bout: each of your bugs' chance against it, and what joining with that bug would cost
       const host = p.id !== playerId && corner.length && posted && { ...fighter, lunch: posted.lunch || null };
       return [{ ...shown, fighter, hostName: p.name, ...(host ? { terms: Object.fromEntries(corner.map(([id, mine]) => { const q = line(host, mine); return [id, { win: (100 - Math.round(q * 100)) / 100, risk: riskFor(open.stake, q) }]; })) } : {}) }];
@@ -1133,6 +1144,8 @@ export class Barn {
    */
   settle(fight, entrants, stakes, seed) {
     const now = this.now(), id = fight.id, winner = fight.over.winner, { rounds, maxHp, startHp, hp: endHp } = fight.S;
+    const forfeited = fight.over?.reason === 'forfeit';
+    const realMoves = rounds.filter((r) => !r.forfeit).length;
     const fighters = entrants.map(e => e.fighter);
     entrants.forEach((e, side) => { if (fight.S.side[side].ate) this.lunchEaten(e.id, e.bornAt); });
     const drafts = entrants.flatMap((e, side) => {
@@ -1140,10 +1153,12 @@ export class Barn {
       if (!p) return []; // the account was deleted mid-fight
       const kept = this.bugs(e.id).find((bug) => bug.bornAt === e.bornAt), xp = kept?.xp || 0, cap = kept?.cap;
       const stake = stakes[side], against = stakes[1 - side], odds = this.fights.lineOf(fight, side); // this bug's chance as it walked in
-      const xpEarned = fightXp({ won: winner === side, base: BOUT_XP, bonus: BOUT_WIN_XP, odds, level: levelFor(xp, cap), foeLevel: fighters[1 - side].level });
+      const skipXp = forfeited && (winner !== side || (stakes[0] + stakes[1] === 0 && realMoves < 2));
+      const xpEarned = skipXp ? 0 : fightXp({ won: winner === side, base: BOUT_XP, bonus: BOUT_WIN_XP, odds, level: levelFor(xp, cap), foeLevel: fighters[1 - side].level });
       const payout = winner === null ? stake : winner === side ? cents(stake + against) : 0;
       const healthAfter = endHp[side] > 0 ? Math.max(1, Math.min(100, Math.round((endHp[side] / maxHp[side]) * 100))) : 0; // what it walks out with (keepHealth saves it)
       const receipt = { version: 5, id, at: now, seed, petBornAt: e.bornAt, healthAfter,
+        ...(forfeited ? { reason: 'forfeit', verdict: winner === side ? `${fighters[1 - side].name}'s corner threw in the towel.` : `You threw in the towel. ${fighters[side].name} walks out on ${endHp[side]}/${maxHp[side]} HP.` } : {}),
         startHp: side === 0 ? startHp : [...startHp].reverse(),
         you: fighters[side], them: fighters[1 - side],
         rounds: side === 0 ? rounds : rounds.map(round => ({ ...round, by: 1 - round.by, hp: [...round.hp].reverse() })),
@@ -1160,7 +1175,7 @@ export class Barn {
     for (const e of entrants) this.applyBoutReward(e.id);
     // the leaderboard's battle record (server/battles.js): both corners, the pot, and what each side took home
     const receipt = (pid) => drafts.find((d) => d.id === pid)?.barnBouts?.lastBout;
-    this.battleLog?.record({ id, type: 'bout', at: now, winner, pot: cents(stakes[0] + stakes[1]),
+    this.battleLog?.record({ id, type: 'bout', at: now, winner, pot: cents(stakes[0] + stakes[1]), ...(forfeited ? { reason: 'forfeit' } : {}),
       sides: entrants.map((e, side) => ({ pid: e.id, name: this.store.players[e.id]?.name || 'A former member', bug: { name: fighters[side].name, species: fighters[side].species, level: fighters[side].level },
         ...(receipt(e.id) ? { xp: receipt(e.id).xpEarned, cash: receipt(e.id).net } : {}) })) });
   }
@@ -1187,6 +1202,17 @@ export class Barn {
     if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) throw new GameError('That fight is over.', 409);
     if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves)) throw new GameError('Line up to three of your bug\'s own moves.', 400);
     return { fight: this.fights.view(fight, playerId, body.have) };
+  }
+  /** Throw in the towel mid-fight: counts as a loss (loses stake if any), but saves your bug on its remaining HP instead of fainting. */
+  forfeitFight(playerId, id, body = {}) {
+    this.fights.sweep();
+    const fight = this.fights.get(String(id || '')) || this.fights.fightOf(playerId);
+    const side = fight ? this.fights.sideOf(fight, playerId) : -1;
+    if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || side < 0) throw new GameError('That fight is over.', 409);
+    const S = fight.S, s = S.side[side];
+    S.rounds.push({ by: side, type: 'move', skipped: true, forfeit: true, effect: 'strike', moveId: 'basic', ability: 'Towel', tier: 0, hit: false, critical: false, dmg: 0, healed: 0, hp: [...S.hp], turn: ++S.turn, ownTurn: ++s.turn, line: `${s.c.name}'s corner throws in the towel.` });
+    this.fights.finish(fight, 1 - side, 'forfeit');
+    return { fight: this.fights.view(fight, playerId, body?.have) };
   }
 
   openBout(playerId, body) {
@@ -1329,7 +1355,7 @@ export class Barn {
     const botched = this.evoInt(BOTCH_ODDS) === 0 ? MAN_QUIRKS[this.evoInt(MAN_QUIRKS.length)] : null;
     const levelBefore = levelFor(pen.xp, pen.cap);
     const { taken: _t, faintedAt: _f, faintedBy: _b, faintedIn: _i, health: _h, healthLeft: _hl, ...rest } = pen;
-    const next = { ...rest, evo: 2, evolvedAt: this.now(), evoLevelBefore: levelBefore, ...(botched ? { botched } : {}), ...(donor ? { parts: donor.name } : {}) };
+    const next = { ...rest, evo: 2, evolvedAt: this.now(), evoLevelBefore: levelBefore, ...(botched ? { botched } : {}), ...(donor ? { parts: donor.name, donorSpecies: donor.species } : {}) };
     // The rebuilt bug and the missing donor are one write, and the cash (if any) is taken after it: a crash costs the house.
     const changes = { ...this.slot(playerId, next) };
     if (donor) {

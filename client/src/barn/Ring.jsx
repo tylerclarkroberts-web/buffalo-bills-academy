@@ -65,17 +65,23 @@ export function StakePad({ value, onChange, onDone, step }) {
 function Corner({ bug, owner, side, reduced, Thumb }) {
   const rec = bug?.record;
   const atk = +(Number(bug?.gearBonus || 0) * 100).toFixed(1), def = +(Number(bug?.defenseBonus || 0) * 100).toFixed(1);
+  const pctHp = bug?.maxHp ? Math.max(0, Math.min(100, bug.fainted ? 0 : (bug.health ?? Math.round((bug.hp / bug.maxHp) * 100)))) : 100;
   return <div className={`rs-corner-card ${side}`} data-test={`matchup-${side}`}>
     <Portrait bug={bug} flip={side === 'them'} reduced={reduced} Thumb={Thumb} />
     <b className="rs-name">{bug ? bug.name : 'Anyone'}</b>
     <span className="rs-owner small">{owner}</span>
     {bug && <span className="rs-meta small">{TYPES[typeOf(bug.species)] && <TypeChip type={typeOf(bug.species)} small />} <span className="num">Lv {bug.level}</span>{rec ? <span className="num muted"> · {rec.w}–{rec.l}</span> : null}</span>}
-    {side === 'you' && bug && (bug.hurt || atk > 0 || def > 0 || bug.lunch) && (
+    {bug?.maxHp > 0 && (
+      <span className="rs-hp small num" data-test={`matchup-hp-${side}`}>
+        <span className={`rs-hp-bar${bug.fainted || pctHp <= 25 ? ' low' : pctHp <= 50 ? ' mid' : ''}`} aria-hidden="true"><i style={{ width: `${pctHp}%` }} /></span>
+        {bug.fainted ? `0/${bug.maxHp} HP` : `${bug.hp}/${bug.maxHp} HP`}
+      </span>
+    )}
+    {side === 'you' && bug && (atk > 0 || def > 0 || bug.lunch) && (
       <span className="rs-kit small num" data-test="matchup-kit">
-        {bug.hurt ? `HP ${bug.hp}/${bug.maxHp}` : null}
-        {atk > 0 ? `${bug.hurt ? ' · ' : ''}⚔️+${atk}%` : null}
-        {def > 0 ? `${bug.hurt || atk > 0 ? ' · ' : ''}🛡️-${def}%` : null}
-        {bug.lunch ? `${bug.hurt || atk > 0 || def > 0 ? ' · ' : ''}🍱+${bug.lunch.heal}% HP` : null}
+        {atk > 0 ? `⚔️+${atk}%` : null}
+        {def > 0 ? `${atk > 0 ? ' · ' : ''}🛡️-${def}%` : null}
+        {bug.lunch ? `${atk > 0 || def > 0 ? ' · ' : ''}🍱+${bug.lunch.heal}% HP` : null}
       </span>
     )}
   </div>;
@@ -163,7 +169,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       <div className="rs-corner-head"><span className="rs-kicker">Your corner</span><span className="small num muted">{money(b.bankroll)} to play with</span></div>
       {fighters.length > 0 && <div className="rs-mine" role="radiogroup" aria-label="Fight with">
         {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-pick${bug.id === mine?.id ? ' on' : ''}${bug.fainted ? ' out' : ''}`} onClick={() => setWithId(bug.id)} data-test="ring-with">
-          <Thumb bug={bug} /><span><b>{bug.name}</b><small className="num">Lv {bug.level}{bug.fainted ? ' · fainted' : bug.hurt ? ` · ${bug.hp}/${bug.maxHp} HP` : ''}{bug.lunch ? ' · 🍱' : ''}{(bug.gearBonus || bug.defenseBonus) ? ' · ⚔️' : ''}</small></span>
+          <Thumb bug={bug} /><span><b>{bug.name}</b><small className="num">Lv {bug.level} · {bug.fainted ? `0/${bug.maxHp} HP · fainted` : `${bug.hp}/${bug.maxHp} HP`}{bug.lunch ? ' · 🍱' : ''}{(bug.gearBonus || bug.defenseBonus) ? ' · ⚔️' : ''}</small></span>
         </button>)}
       </div>}
       {note && <p className="small barn-ring-note" role="status" data-test={lost ? 'barn-heeshee-no-battle' : 'ring-note'}>{note}</p>}
@@ -171,7 +177,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     {calls.length > 0 && <section className="rs-calls" aria-label="Challenges for you">
       {calls.map((c) => <button key={c.id} className="rs-call" onClick={(e) => open({ kind: 'accept', id: c.id }, e.currentTarget)} data-test="challenge-incoming">
         <span className="rs-call-flag">Called out</span>
-        <span className="rs-call-text"><b>{c.fromName}</b>’s {c.fromBugName} wants {c.toBugName}<small className="num">{c.win != null ? `${pct(c.win)}% to win · ` : ''}{c.stake ? `risk ${money(c.risk)}` : 'for the grudge'}{c.wait ? ' · waiting' : ''}</small></span>
+        <span className="rs-call-text"><b>{c.fromName}</b>’s {c.fromBugName}{c.fromHp ? ` (${c.fromHp.hp}/${c.fromHp.maxHp} HP)` : ''} wants {c.toBugName}{c.toHp ? ` (${c.toHp.hp}/${c.toHp.maxHp} HP)` : ''}<small className="num">{c.win != null ? `${pct(c.win)}% to win · ` : ''}{c.stake ? `risk ${money(c.risk)}` : 'for the grudge'}{c.wait ? ' · waiting' : ''}</small></span>
         <span className="rs-chev" aria-hidden="true">›</span>
       </button>)}
     </section>}
@@ -185,9 +191,9 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     </div>
     {pane === 'fight' && <div className="rs-pane" role="tabpanel">
       {rows.length ? <ul className="rs-list" data-test="ring-list">{rows.map((r) => <li key={r.key}>
-        <button className={`rs-row${r.kind === 'bout' ? ' now' : ''}`} onClick={(e) => open({ kind: r.kind, key: r.key }, e.currentTarget)} disabled={!r.can && !r.sent} data-test={r.kind === 'bout' ? 'bout-listing' : 'roster-bug'} aria-label={`${r.bug.name}, ${r.owner}'s level ${r.bug.level} ${BY_ID[r.bug.species]?.name || 'bug'}${r.win != null ? `, your chance ${pct(r.win)}%` : ''}`}>
+        <button className={`rs-row${r.kind === 'bout' ? ' now' : ''}`} onClick={(e) => open({ kind: r.kind, key: r.key }, e.currentTarget)} disabled={!r.can && !r.sent} data-test={r.kind === 'bout' ? 'bout-listing' : 'roster-bug'} aria-label={`${r.bug.name}, ${r.owner}'s level ${r.bug.level} ${BY_ID[r.bug.species]?.name || 'bug'}${r.bug.maxHp ? `, ${r.bug.hp} of ${r.bug.maxHp} HP` : ''}${r.win != null ? `, your chance ${pct(r.win)}%` : ''}`}>
           <Thumb bug={r.bug} />
-          <span className="rs-who"><b>{r.bug.name}</b><small><span className="num">Lv {r.bug.level}</span> · {r.owner}</small>
+          <span className="rs-who"><b>{r.bug.name}</b><small><span className="num">Lv {r.bug.level}{r.bug.maxHp ? ` · ${r.bug.hp}/${r.bug.maxHp} HP` : ''}</span> · {r.owner}</small>
             <small className={`rs-tag${r.kind === 'bout' ? ' hot' : ''}`}>{r.kind === 'bout' ? `Fights now · ${r.stake ? `${money(r.stake)} up` : 'free'}` : r.sent ? `Called out · ${left(r.sent.expiresAt - now)}` : !r.can ? r.why : r.busy ? 'In the ring' : 'Call out'}</small></span>
           {r.win != null ? <span className="rs-win" data-test="roster-line"><b className="num">{pct(r.win)}%</b><i aria-hidden="true"><s style={{ width: `${pct(r.win)}%` }} /></i></span> : <span className="rs-win" />}
         </button>
@@ -217,7 +223,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
         </div>
         <Line win={kind === 'post' ? null : win} note={kind === 'post' ? 'Anyone can join. The line sets what they put up.' : them?.species ? edgeNote((me || mine)?.species, them.species) : ''} />
         {kind !== 'accept' && fighters.length > 1 && !sent && !other && <div className="rs-swap" role="radiogroup" aria-label="Fight with">
-          {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-swap-pick${bug.id === mine?.id ? ' on' : ''}`} onClick={() => setWithId(bug.id)} disabled={bug.fainted} data-test="matchup-swap" aria-label={`Fight with ${bug.name}`}><Thumb bug={bug} /><small>{bug.name}</small></button>)}
+          {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-swap-pick${bug.id === mine?.id ? ' on' : ''}`} onClick={() => setWithId(bug.id)} disabled={bug.fainted} data-test="matchup-swap" aria-label={`Fight with ${bug.name}, ${bug.hp} of ${bug.maxHp} HP`}><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? `0/${bug.maxHp}` : `${bug.hp}/${bug.maxHp}`}</small></button>)}
         </div>}
         {named && !sent && <div className={`rs-stake${other ? ' padding' : ''}`} role="group" aria-label="Your stake">
           {other ? <StakePad value={stakeRaw ?? ''} step={b.stakeStep || 10} onChange={setStakeRaw} onDone={() => setOther(false)} />

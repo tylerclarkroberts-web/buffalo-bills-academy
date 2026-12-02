@@ -3,6 +3,7 @@ import Bout, { mergeFight } from '../barn/Bout.jsx';
 import BugCard from '../barn/BugCard.jsx';
 import { createPvpClient, minerHint, pvpAmbush, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
+import { combatStats } from '../../../server/engine/bug-combat.js';
 import { api, useSession, refreshSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
@@ -1433,8 +1434,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <button ref={mapButton} className="m-link" data-test="map-button" aria-haspopup="dialog" aria-expanded={mapOpen} disabled={clockingOut} onClick={() => showMap(true)}>MAP<span className="m-key"> M</span></button>
           <button className={`m-link m-dance-btn${dance ? ' on' : ''}`} data-test="dance-btn" aria-expanded={picker} aria-label={dance ? 'Stop dancing' : 'Dance'}
             onClick={() => (dance ? stopDance() : showPicker(!picker))}>{dance ? '■ STOP' : '♫ DANCE'}<span className="m-key"> B</span></button>
-          {shift.bug && !stolen && !guideOut && <button className={`m-link m-dance-btn${bugMenu ? ' on' : ''}`} data-test="bug-btn" aria-expanded={bugMenu} aria-label="Tell your bug what to do"
-            onClick={() => showBugMenu(!bugMenu)}>🐞 BUG<span className="m-key"> V</span></button>}
+          {shift.bug && !stolen && !guideOut && <button className={`m-link m-dance-btn${bugMenu ? ' on' : ''}`} data-test="bug-btn" aria-expanded={bugMenu} aria-label={`Tell your bug what to do${guideHp ? `, HP ${guideHp.hp} of ${guideHp.maxHp}` : ''}`}
+            onClick={() => showBugMenu(!bugMenu)}>🐞 BUG{guideHp ? ` ${guideHp.hp}/${guideHp.maxHp}` : ''}<span className="m-key"> V</span></button>}
           {shift.bug && !stolen && !guideOut && kit.length > 0 && <button className={`m-link m-dance-btn${healMenu ? ' on' : ''}`} data-test="heal-btn" aria-expanded={healMenu}
             aria-label={`Heal your bug${guideHp ? `, HP ${guideHp.hp} of ${guideHp.maxHp}` : ''}`} onClick={() => { showBugMenu(false); showPicker(false); setHealMenu(!healMenu); }}>✚ {guideHp ? `${guideHp.hp}/${guideHp.maxHp}` : 'HEAL'}</button>}
         </div>}
@@ -1546,15 +1547,15 @@ function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
     api('GET', '/barn').then((b) => show((b.stable?.bugs || []).filter((bug) => bug.stage === 'creature' && !bug.fainted))).catch(() => show([]));
     return () => { on = false; bugsRef.current = []; };
   }, [wild.id]);
-  const type = typeOf(wild.species);
+  const type = typeOf(wild.species), wildHp = combatStats(wild.level).maxHp;
   return (
     <div className="m-dances m-orders m-wild" role="dialog" aria-label="A wild bug" data-test="wild-prompt">
       <div className="m-wild-card" data-test="wild-card"><BugCard species={wild.species} bug={{ name: wild.stray?.name || BY_ID[wild.species]?.name, level: wild.level }} /></div>
-      <p className="m-wild-what">{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level}. {bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
+      <p className="m-wild-what">{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
       {(bugs || []).map((bug, i) => { const lean = edge(typeOf(bug.species), type); return (
         <button key={bug.id} type="button" className="m-dance" data-test="wild-send" onClick={() => onFight(bug.id)}>
           <span className="m-dance-icon" aria-hidden="true">{lean > 0 ? '▲' : lean < 0 ? '▼' : '◆'}</span>
-          <span className="m-dance-name">{bug.name.toUpperCase()} · {(TYPES[typeOf(bug.species)]?.name || '').toUpperCase()} · LV {bug.level}{lean > 0 ? ` · BEATS ${(TYPES[type]?.name || '').toUpperCase()}` : lean < 0 ? ` · LOSES TO ${(TYPES[type]?.name || '').toUpperCase()}` : ''}</span><span className="m-key">{i + 1}</span>
+          <span className="m-dance-name">{bug.name.toUpperCase()} · {(TYPES[typeOf(bug.species)]?.name || '').toUpperCase()} · LV {bug.level}{bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''}{lean > 0 ? ` · BEATS ${(TYPES[type]?.name || '').toUpperCase()}` : lean < 0 ? ` · LOSES TO ${(TYPES[type]?.name || '').toUpperCase()}` : ''}</span><span className="m-key">{i + 1}</span>
         </button>); })}
       <button type="button" className="m-dance" data-test="wild-leave" onClick={onLeave}><span className="m-dance-icon" aria-hidden="true">✕</span><span className="m-dance-name">LEAVE IT</span><span className="m-key">ESC</span></button>
     </div>

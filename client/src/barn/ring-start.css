@@ -74,6 +74,11 @@
 .rs-name { font: 400 clamp(18px, 5vw, 24px)/1.1 var(--display); color: var(--gold); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-owner { color: var(--paper-2); }
 .rs-meta { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.rs-hp { display: inline-flex; align-items: center; gap: 5px; color: var(--paper-2); }
+.rs-hp-bar { width: 48px; height: 5px; border-radius: 999px; background: rgba(255,255,255,.15); overflow: hidden; }
+.rs-hp-bar i { display: block; height: 100%; background: #58d058; }
+.rs-hp-bar.mid i { background: #ffd75a; }
+.rs-hp-bar.low i { background: #e04830; }
 .rs-kit { color: #b8e6a0; }
 .rs-vs { font: 400 28px var(--display); color: #e3324b; text-shadow: 2px 2px 0 #1a0e06; animation: rs-pop .5s .2s var(--ease) both; }
 

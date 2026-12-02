@@ -32,7 +32,7 @@ const BY_STYLE = {
 export const STYLE_OF = Object.fromEntries(Object.entries(BY_STYLE).flatMap(([style, ids]) => ids.map((id) => [id, style])));
 export const styleOf = (species) => STYLE_OF[species] || 'charger';
 export const EFFECT_COLOR = { strike: '#ffe27a', pierce: '#9ff3ff', guard: '#ffcf5a', venom: '#8cff5a', heal: '#7dffb0', weaken: '#c58bff', flourish: '#ffd24a',
-  drain: '#ff7a9a', bounce: '#e8f0ff', spines: '#ffb040', egg: '#f4e8b0', jam: '#9fb4ff' };
+  drain: '#ff7a9a', bounce: '#e8f0ff', spines: '#ffb040', egg: '#f4e8b0', jam: '#9fb4ff', parry: '#7de8ff', interrupt: '#ff9f5a' };
 
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 export function rng(seed) {
@@ -62,13 +62,13 @@ const DRINK = 620; // a drain holds on while it drinks
  */
 export function planBout(bout) {
   const fighters = [bout.you, bout.them], rounds = bout.rounds || [];
-  const status = [0, 1].map(() => ({ guard: false, poison: 0, weak: false, brace: false, spines: false, egg: 0, jam: 0 }));
+  const status = [0, 1].map(() => ({ guard: false, poison: 0, weak: false, brace: false, parry: false, spines: false, egg: 0, jam: 0 }));
   const copy = () => status.map((s) => ({ ...s }));
   const clocks = { egg: [null, null], jam: [null, null] }; // on each side: [turns it runs for, the overall turn it began]
   const beats = []; let at = INTRO_MS;
   rounds.forEach((r, i) => {
     const special = r.type === 'move' && !!r.moveId && r.moveId !== 'basic';
-    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' ? 'brace' : r.effect === 'flourish' ? 'flourish' : 'attack';
+    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' || r.effect === 'parry' ? 'brace' : r.effect === 'flourish' ? 'flourish' : 'attack';
     const still = kind === 'tick' || kind === 'skip' || kind === 'hatch'; // nobody leaves their corner
     const charge = special ? (r.tier >= 4 ? 950 : 700) : 0;
     const impactAt = kind === 'hatch' ? 420 : still ? 220 : charge + (kind === 'heal' ? 320 : kind === 'brace' ? 460 : kind === 'flourish' ? 480 : STYLES[styleOf(fighters[r.by]?.species)].approach);
@@ -78,8 +78,9 @@ export function planBout(bout) {
     if (kind === 'hatch') clocks.egg[foe] = null; // like venom, an egg's round is `by` whoever laid it
     else if (kind === 'tick') { if (!r.pop) status[foe].poison = Math.max(0, status[foe].poison - 1); } // a venom round's `by` is the poisoner
     else if (r.type === 'move' && !r.skipped) {
-      status[foe].brace = false; // a brace covers one action of the other bug's, whatever it was
-      if (kind === 'brace') status[me].brace = true;
+      status[foe].brace = false; status[foe].parry = false; // a brace or parry covers one action of the other bug's, whatever it was
+      if (r.effect === 'bounce') status[me].brace = true;
+      if (r.effect === 'parry') status[me].parry = true;
       if (kind === 'attack') {
         status[foe].guard = false; status[foe].spines = false; status[me].weak = false; // all spent by any attack, hit or miss
         if (r.effect === 'guard') status[me].guard = true;
@@ -100,7 +101,7 @@ export function planBout(bout) {
     at += dur;
   });
   const last = rounds[rounds.length - 1];
-  return { beats, open: !!bout.live, intro: INTRO_MS, end: at, total: at + FINISH_MS, seed: seedOf(bout), ending: last && last.hp.some((h) => h <= 0) ? 'ko' : 'time' };
+  return { beats, open: !!bout.live, intro: INTRO_MS, end: at, total: at + FINISH_MS, seed: seedOf(bout), ending: bout.reason === 'forfeit' || last?.forfeit ? 'forfeit' : last && last.hp.some((h) => h <= 0) ? 'ko' : 'time' };
 }
 
 /** Where the replay is at time t: the intro, a beat (charging, moving in, landed), the finish, or done. */
