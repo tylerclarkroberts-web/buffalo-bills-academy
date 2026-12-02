@@ -132,6 +132,7 @@
 .bx-tb b { color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bx-tb em { font-style: normal; color: rgba(255,255,255,.75); font-variant-numeric: tabular-nums; }
 .bx-tb.now b::before { content: '▸ '; }
+.bx-tb.mine { box-shadow: inset 0 0 0 1.5px var(--c); border-radius: 6px; padding: 2px 5px 3px; }
 .bx-tb > i { display: block; height: 5px; border-radius: 3px; background: #2c2420; overflow: hidden; }
 .bx-tb > i > i { display: block; height: 100%; background: var(--c); border-radius: 3px; transition: width .6s; }
 

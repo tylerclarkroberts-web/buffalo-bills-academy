@@ -9,10 +9,11 @@ import { refreshTurns } from '../turns/useTurns.js';
 import { build, W, H } from '../../../server/bichos/terrain.js';
 import { World, clone, digest, TURN_F, FPS } from '../../../server/bichos/sim.js';
 import { WEAPONS, WEAPON_BY_ID } from '../../../server/bichos/weapons.js';
-import { TerrainArt, paintBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect } from './render.js';
+import { TerrainArt, paintBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect, drawTeamGlow } from './render.js';
 import { LINES, WORDS, pick } from './lines.js';
 import * as sfx from './sfx.js';
 import { STEPS, TOTAL, currentStep, stepNo, loadFlags, saveFlags } from './tutorial.js';
+import { replaySteps, replayBusy, REPLAY_PAUSE, REPLAY_BANNER_MS } from './replayPace.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SPEED = { bugzooka: 11.5, granada: 10, pinata: 10, platano: 10, santa: 9 };
@@ -140,7 +141,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       case 'swat': { const b = bug(e.id); if (b) g.fx.push({ k: 'swat', x: b.x, y: b.y, face: e.face || b.face, a: s.aimA || 0, t0: now, life: 320 }); sfx.blip(180, 0.12, 'sawtooth', 0.12); break; }
       case 'aleluya': placeText(g, { k: 'word', x: e.x, y: e.y - 60, text: '¡ALELUYA!', t0: now, life: 1500, gold: true }); sfx.aleluya(); break;
       case 'pick': { const b = bug(e.id); if (b) say(g, b.id, LINES.crate); placeText(g, { k: 'word', x: e.x, y: e.y - 30, text: e.what === 'hp' ? '+25' : `${WEAPON_BY_ID[e.what]?.icon || ''} ${WEAPON_BY_ID[e.what]?.name || ''}`, t0: now, life: 1400, small: true }); sfx.blip(880, 0.15, 'triangle'); break; }
-      case 'turn': { const b = bug(e.bug), tm = s.teams[e.team]; g.banner = { text: `${tm.name}`, sub: b ? b.name : '', color: tm.color, until: now + 1800 }; if (b) say(g, b.id, LINES.turn, 0.7); g.cam.manualUntil = 0; break; }
+      case 'turn': { const b = bug(e.bug), tm = s.teams[e.team]; g.banner = { text: `${tm.name}`, sub: b ? b.name : '', color: tm.color, until: now + (g.mode === 'replay' ? REPLAY_BANNER_MS : 1800) }; if (b) say(g, b.id, LINES.turn, 0.7); g.cam.manualUntil = 0; break; }
       case 'sd': g.banner = { text: 'MUERTE SÚBITA', sub: 'El agua sube', color: '#ff4b4b', until: now + 2600 }; break;
       case 'jump': sfx.blip(660, 0.06); if (g.mode === 'live' && e.id === g.world.s.bug) tutFlag('jumped'); break;
       case 'rope': for (let i = 0; i < 10; i++) g.parts.push({ x: e.ax, y: e.ay, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 380, t0: now, c: '#ffffff', sz: 1.6, g: 0 }); sfx.blip(990, 0.05, 'triangle'); break;
@@ -180,7 +181,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
     };
     G.current = ng;
     ng.world = new World(m, clone(start), { onEvent });
-    if (reps.length) { ng.mode = 'replay'; ng.pause = 30; }
+    if (reps.length) { ng.mode = 'replay'; ng.pause = REPLAY_PAUSE; }
     else enterSteady(ng);
   }, [onEvent]);
 
@@ -344,29 +345,37 @@ export default function Game({ view: view0, onExit, onRematch }) {
       const g = G.current, cv = canvasRef.current; if (!g || !cv || !g.world) return;
       acc = Math.min(acc + (now - last), 250); last = now;
       const stepMs = 1000 / FPS;
-      while (acc >= stepMs) { acc -= stepMs; for (let k = 0; k < (g.mode === 'replay' ? g.speed : 1); k++) simStep(g); }
+      while (acc >= stepMs) { acc -= stepMs; if (g.mode === 'replay') replayAdvance(g); else simStep(g); }
       draw(g, cv, now);
       if (fireRef.current) { const s = g.world.s; fireRef.current.style.setProperty('--p', g.mode === 'live' && s.chg >= 0 ? clamp((s.frame - s.chg) / FPS * 100, 0, 100).toFixed(1) : '0'); }
       if (now - hudAt > 90) { hudAt = now; setHud(hudOf(g)); }
     };
+    const replayAdvance = (g) => {
+      if (g.paused) return;
+      const w = g.world, s = w.s;
+      if (g.pause > 0) { g.pause--; return; }
+      const r = g.reps[g.rep];
+      if (!r) { finishReplays(); return; }
+      if (s.phase === 'done' || s.phase === 'over') {
+        w.beginTurn();
+        const next = g.reps[g.rep + 1];
+        g.rep++;
+        if (next) { if (digest(w.s) !== digest(next.start)) { w.s = clone(next.start); } g.pause = REPLAY_PAUSE; }
+        else finishReplays();
+        return;
+      }
+      const n = replaySteps(s, r.events, g.speed);
+      const before = s.frame;
+      for (let i = 0; i < n; i++) {
+        if (s.phase === 'done' || s.phase === 'over') break;
+        w.step(r.events.filter((e) => e.f === s.frame));
+        if (i > 0 && replayBusy(s)) break;
+      }
+      if (s.frame - before > 12) g.camSnap = true;
+    };
     const simStep = (g) => {
       if (g.paused) return;
       const w = g.world, s = w.s;
-      if (g.mode === 'replay') {
-        if (g.pause > 0) { g.pause--; return; }
-        const r = g.reps[g.rep];
-        if (!r) { finishReplays(); return; }
-        if (s.phase === 'done' || s.phase === 'over') {
-          w.beginTurn();
-          const next = g.reps[g.rep + 1];
-          g.rep++;
-          if (next) { if (digest(w.s) !== digest(next.start)) { w.s = clone(next.start); } g.pause = 40; }
-          else finishReplays();
-          return;
-        }
-        w.step(r.events.filter((e) => e.f === s.frame));
-        return;
-      }
       if (g.mode === 'live') {
         // tutorial: the 45-second clock only runs while something is happening, so there is time to read; the frame count
         // (and so the server's re-run of the go) stands still while you do nothing
@@ -427,7 +436,9 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const held = g.camHold && now < g.camHold.until ? g.camHold : null;
     if (flying) { tx = flying.x; ty = flying.y; } else if (held) { tx = held.x; ty = held.y; } else if (g.mode === 'idle' || g.mode === 'over') { /* stay */ }
     if (!g.cam.init) { g.cam.x = tx - vw / sc / 2; g.cam.y = ty - vh / sc * (s.phase === 'over' ? 0.2 : 0.5); g.cam.init = true; }
-    if (now > g.cam.manualUntil) { g.cam.x += (tx - vw / sc / 2 - g.cam.x) * (flying ? 0.2 : held ? 0.15 : 0.07); g.cam.y += (ty - vh / sc * (s.phase === 'over' || g.menuOpen ? 0.24 : 0.55) - g.cam.y) * (flying ? 0.2 : held ? 0.15 : 0.07); }
+    if (g.camSnap) {
+      g.cam.x = tx - vw / sc / 2; g.cam.y = ty - vh / sc * (s.phase === 'over' || g.menuOpen ? 0.24 : 0.55); g.camSnap = false;
+    } else if (now > g.cam.manualUntil) { g.cam.x += (tx - vw / sc / 2 - g.cam.x) * (flying ? 0.2 : held ? 0.15 : 0.07); g.cam.y += (ty - vh / sc * (s.phase === 'over' || g.menuOpen ? 0.24 : 0.55) - g.cam.y) * (flying ? 0.2 : held ? 0.15 : 0.07); }
     const viewW = vw / sc, viewH = vh / sc;
     g.cam.x = viewW >= W + 200 ? (W - viewW) / 2 : clamp(g.cam.x, -100, W + 100 - viewW);
     g.cam.y = viewH >= H + 140 ? H + 40 - viewH : clamp(g.cam.y, -120, H + 40 - viewH);
@@ -457,9 +468,12 @@ export default function Game({ view: view0, onExit, onRematch }) {
     }
     const shown = s.bugs.filter((b) => b.st !== 'gone');
     for (const b of shown) if (b.st === 'rope') drawSilk(ctx, b);
+    const mineTeam = g.v?.me;
     for (const b of shown) {
       const isMe = b.id === active;
       const face = g.mode === 'live' && isMe && g.faceWant ? g.faceWant : b.face;
+      const mark = mineTeam >= 0 ? (b.team === mineTeam ? 'ally' : 'foe') : null;
+      if (mark) drawTeamGlow(ctx, b, s.teams[b.team].color, mark);
       drawBugBody(ctx, { ...b, face }, s.teams[b.team], { t: now, walk: (g.walkTil.get(b.id) || 0) > now, held: isMe && s.phase === 'aim' && w ? { icon: w.icon, a: aimA } : null });
     }
     // tags: the bug whose go it is drops its tag while aiming (the HUD carries its name and HP)
@@ -483,7 +497,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
         drawAim(ctx, { ...me, face }, { a: aimA, power, kind, speed: SPEED[w.id] || 0, rope }, s.teams[me.team].color);
       }
     }
-    for (const b of tagged) drawTags(ctx, b, s.teams[b.team].color, tops.get(b.id)); // over the aim guide, so names stay legible
+    for (const b of tagged) drawTags(ctx, b, s.teams[b.team].color, tops.get(b.id), 1, { mine: mineTeam >= 0 && b.team === mineTeam }); // over the aim guide, so names stay legible
     if (isTut && g.mode === 'live' && s.phase === 'aim' && me) { // the one to hit
       const foe = s.bugs.find((b) => b.alive && b.st !== 'gone' && b.team !== me.team), tg = foe && tops.get(foe.id);
       if (foe) {
@@ -789,7 +803,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
         )}
       </div>
       <div className="bx-teams">{H2.teams?.map((t, i) => (
-        <div key={i} className={`bx-tb ${H2.team?.name === t.name && H2.phase !== 'over' ? 'now' : ''}`} title={t.name} style={{ '--c': t.color }}>
+        <div key={i} className={`bx-tb ${H2.team?.name === t.name && H2.phase !== 'over' ? 'now' : ''}${i === H2.mine ? ' mine' : ''}`} title={i === H2.mine ? `${t.name} (your team)` : t.name} style={{ '--c': t.color }}>
           <span><b>{t.name}</b><em>{t.hp}</em></span>
           <i><i style={{ width: `${Math.min(100, t.max ? t.hp / t.max * 100 : 0)}%` }} /></i>
         </div>
