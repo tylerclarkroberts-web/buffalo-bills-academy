@@ -1,0 +1,30 @@
+/* The Grand Cicada: art, a smaller reveal than the Roly Polyex, and the 1st-to-2nd swap card. */
+.gc-watch { display: block; overflow: visible; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .4)); }
+.gc-glint { transform-origin: 100px 130px; transform-box: view-box; animation: gc-glint 5.2s ease-in-out infinite; }
+@keyframes gc-glint { 0%, 55% { transform: rotate(24deg) translateX(-95px); } 100% { transform: rotate(24deg) translateX(115px); } }
+.gc-sec { animation: gc-sec 60s linear infinite; }
+@keyframes gc-sec { to { transform: rotate(360deg); } }
+
+.gc-scrim, .rpx-scrim.gc-scrim { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(8, 14, 12, .78); animation: rpx-fade .25s ease-out; }
+.gc-card, .rpx-card.gc-card { width: min(100%, 360px); display: grid; justify-items: center; gap: 6px; padding: 18px 18px 16px; text-align: center; background: linear-gradient(180deg, #1c2a24, #0c1411 80%); border: 1px solid #8fa094; border-radius: 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); animation: rpx-up .3s var(--ease, ease-out); color: #e9efe6; }
+.gc-card h2, .gc-title { margin: 0; font-size: clamp(26px, 8vw, 32px); line-height: .92; color: #e8eee9; text-transform: uppercase; }
+.gc-card .rpx-kicker { animation: none; color: #a3b4aa; }
+.gc-card .rpx-card-t b { color: #dce6df; }
+.gc-hero { margin: 2px 0 4px; }
+.gc-hero .gc-watch { filter: drop-shadow(0 0 16px rgba(180, 205, 190, .45)) drop-shadow(0 10px 14px rgba(0, 0, 0, .5)); }
+.gc-cal { display: flex; align-items: flex-end; gap: 8px; margin: 4px 0 8px; width: 100%; justify-content: center; }
+.gc-cal .rpx-cal-img { flex: none; image-rendering: pixelated; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .5)); }
+.gc-cal .rpx-bubble { max-width: 160px; }
+.gc-go { min-width: 140px; }
+.gc-swap-row { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 4px 0; }
+.gc-swap-arrow { font-size: 22px; color: #a3b4aa; }
+.gc-news { background: rgba(12, 28, 22, .95); border-color: #8fa094; }
+.gc-news b { color: #e8eee9; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gc-glint, .gc-sec, .gc-scrim, .gc-card, .rpx-card.gc-card { animation: none !important; }
+}
+@media (max-height: 740px) {
+  .gc-hero .gc-watch { width: 120px; height: 156px; }
+  .gc-card h2, .gc-title { font-size: 24px; }
+}

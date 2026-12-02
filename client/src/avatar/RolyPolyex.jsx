@@ -3,6 +3,8 @@
 // certain famous crown would sit: five ball-tipped feelers fanned over a curled, plated body. The winder is a
 // bug's head, the date window wears a compound-eye "cyclops", and the seconds hand ends in a tiny rolled-up bug.
 import React, { useId } from 'react';
+import { GrandCicadaArt } from './GrandCicada.jsx';
+import { CasiRoachArt } from './CasiRoach.jsx';
 import '../rolypolyex.css';
 
 const GOLD = ['#fff0b0', '#f1c84b', '#b8860b', '#7a5608'];
@@ -96,10 +98,14 @@ export function RolyPolyex({ size = 120, strap = true, glint = true, mini = fals
 }
 
 /** Drawn on a Bust's body (viewBox 100 x 110): a wrist raised at the lower right, the watch turned a little toward you. */
-export function WristWatch({ uid = 'rpw' }) {
+export function WristWatch({ uid = 'rpw', kind = 'roly' }) {
+  const which = kind === 'cicada' ? 'cicada' : kind === 'roach' ? 'roach' : 'roly';
+  const Art = which === 'cicada' ? GrandCicadaArt : which === 'roach' ? CasiRoachArt : RolyPolyexArt;
+  const cls = which === 'cicada' ? 'b-watch b-watch-cicada' : which === 'roach' ? 'b-watch b-watch-roach' : 'b-watch';
+  const test = which === 'cicada' ? 'avatar-cicada' : which === 'roach' ? 'avatar-roach' : 'avatar-watch';
   return (
-    <g className="b-watch" data-test="avatar-watch" transform="translate(52 72) rotate(-16 20 26) scale(.2)">
-      <RolyPolyexArt mini glint uid={uid} />
+    <g className={cls} data-test={test} transform="translate(52 72) rotate(-16 20 26) scale(.2)">
+      <Art mini glint uid={uid} />
     </g>
   );
 }

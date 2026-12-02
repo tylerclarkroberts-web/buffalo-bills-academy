@@ -7,6 +7,8 @@ const offerQuip = (k) => { if (!QUIPS.has(k)) QUIPS.set(k, guntradSays('offer'))
 import { api, useSession, refreshSession } from './api.js';
 import { navigate, goToMines, rememberTable } from './App.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
+import { GrandCicada } from './avatar/GrandCicada.jsx';
+import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { Card, cardText, EmptyCard } from './Card.jsx';
 import { chips, formatDuration, formatLeft, signed, money } from './util.js';
 import { ChipStack, VENUE } from './theme.jsx';
@@ -658,7 +660,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
                   {button === seat && <div className="dealer-btn" title="Dealer button">D</div>}
                 </div>
                 <div className="seat-plate">
-                  <div className="seat-name">{view.here?.includes(s.playerId) && <HereDot />}{view.avatars?.[s.playerId]?.watch && <span className="seat-watch" title="Wearing the Roly Polyex" data-test="seat-watch"><RolyPolyex size={14} strap={false} glint={false} mini /></span>}{handle(s.name)}{isMe && !crowd ? ' · you' : ''}</div>
+                  <div className="seat-name">{view.here?.includes(s.playerId) && <HereDot />}{view.avatars?.[s.playerId]?.watch && (() => { const w = view.avatars[s.playerId].watch; const cicada = w === 'cicada', roach = w === 'roach'; const Watch = cicada ? GrandCicada : roach ? CasiRoach : RolyPolyex; return <span className={cicada ? 'seat-watch seat-watch-cicada' : roach ? 'seat-watch seat-watch-roach' : 'seat-watch'} title={cicada ? 'Wearing the Grand Cicada' : roach ? 'Wearing the Casi-roach' : 'Wearing the Roly Polyex'} data-test={cicada ? 'seat-cicada' : roach ? 'seat-roach' : 'seat-watch'}><Watch size={14} strap={false} glint={false} mini /></span>; })()}{handle(s.name)}{isMe && !crowd ? ' · you' : ''}</div>
                   <div className="seat-stack">{s.bot && <span className="bot-tag" title="A bot (always plays strong)">BOT</span>}{chips(s.stack)}</div>
                 </div>
                 {autoPops[s.name] && <span key={autoPops[s.name]} className="auto-pop" data-test="auto-pop">✓ auto-check</span>}

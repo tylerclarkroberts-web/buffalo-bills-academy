@@ -1,0 +1,38 @@
+/* The Casi-roach: art, a gross last-place reveal, and a relief notice when it crawls off. */
+.cr-watch { display: block; overflow: visible; filter: drop-shadow(0 6px 10px rgba(20, 8, 0, .55)); }
+.cr-glint { transform-origin: 100px 130px; transform-box: view-box; animation: cr-glint 6s ease-in-out infinite; }
+@keyframes cr-glint { 0%, 60% { transform: rotate(18deg) translateX(-90px); } 100% { transform: rotate(18deg) translateX(110px); } }
+.cr-time { font-variant-numeric: tabular-nums; }
+.cr-time-a { animation: cr-flicker-a 2.4s steps(2, end) infinite; }
+.cr-time-b { animation: cr-flicker-b 2.4s steps(2, end) infinite; }
+@keyframes cr-flicker-a { 0%, 54% { opacity: 1; } 55%, 100% { opacity: 0; } }
+@keyframes cr-flicker-b { 0%, 54% { opacity: 0; } 55%, 92% { opacity: 1; } 93%, 100% { opacity: 0; } }
+
+.bust.has-roach .b-body { filter: drop-shadow(0 0 5px rgba(90, 60, 20, .55)); }
+.pb-hero-roach { background: radial-gradient(70% 120% at 12% 40%, rgba(90, 50, 16, .22), transparent 70%); }
+.pb-hero-roach .pb-kicker { color: #c4a882; }
+.pb-hero-roach .pb-holder b { color: #d8c4a0; font-size: clamp(20px, 5.6vw, 26px); }
+.pb-hero .cr-watch { flex: none; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .5)); }
+.pk-lb-link .cr-watch { filter: none; }
+.seat-watch-roach .cr-watch { display: inline-block; filter: drop-shadow(0 0 3px rgba(120, 80, 30, .7)); }
+.pf-watch.pf-roach { color: #c4a882; }
+
+.cr-scrim, .rpx-scrim.cr-scrim { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(16, 8, 4, .8); animation: rpx-fade .25s ease-out; }
+.cr-card, .rpx-card.cr-card { width: min(100%, 360px); display: grid; justify-items: center; gap: 6px; padding: 18px 18px 16px; text-align: center; background: linear-gradient(180deg, #2a1c10, #120c08 80%); border: 1px solid #6a5a3a; border-radius: 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); animation: rpx-up .3s var(--ease, ease-out); color: #e8dcc8; }
+.cr-card h2, .cr-title { margin: 0; font-size: 30px; line-height: 1; color: #e8d8b8; }
+.cr-card .rpx-kicker { animation: none; color: #a89070; }
+.cr-card .rpx-card-t b { color: #f0e0c0; }
+.cr-hero { margin: 2px 0 4px; }
+.cr-hero .cr-watch { filter: drop-shadow(0 0 14px rgba(90, 50, 16, .5)) drop-shadow(0 10px 14px rgba(0, 0, 0, .5)); }
+.cr-go { min-width: 140px; }
+.cr-news { background: rgba(28, 16, 8, .95); border-color: #6a5a3a; }
+.cr-news b { color: #e8d8b8; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cr-glint, .cr-time-a, .cr-time-b, .cr-scrim, .cr-card, .rpx-card.cr-card { animation: none !important; }
+  .cr-time-b { opacity: 0; }
+}
+@media (max-height: 740px) {
+  .cr-hero .cr-watch { width: 120px; height: 156px; }
+  .cr-card h2, .cr-title { font-size: 26px; }
+}

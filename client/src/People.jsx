@@ -100,6 +100,9 @@ export function Profile({ id }) {
               {renameError && <p className="error small" id="rename-error" role="alert">{renameError}</p>}
             </form>
           ) : <h1 className="display pf-name">{family ? familyHandle(p.name) : p.name}</h1>}
+          {p.rolyPolyex && <p className="pf-watch" data-test="pf-roly">Wears the Roly Polyex{p.rolyPolyex.since ? ` · since ${new Date(p.rolyPolyex.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
+          {p.grandCicada && <p className="pf-watch pf-cicada" data-test="pf-cicada">Wears the Grand Cicada{p.grandCicada.since ? ` · since ${new Date(p.grandCicada.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
+          {p.casiRoach && <p className="pf-watch pf-roach" data-test="pf-roach">Wears the Casi-roach{p.casiRoach.since ? ` · since ${new Date(p.casiRoach.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           <p className="small ok" role="status">{renameStatus}</p>
           {self && p.email && <p className="small muted hide-s">{p.email}</p>}
         </div>

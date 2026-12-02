@@ -453,6 +453,10 @@ input[type=range] { border: 0; padding: 0; background: none; accent-color: var(-
 .pf-head { display: flex; align-items: center; gap: 14px; flex: none; }
 .pf-id { min-width: 0; flex: 1; }
 .pf-name { font-size: clamp(30px, 4.6vw, 64px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-watch { margin: 2px 0 0; font: 500 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--gold); }
+.pf-watch.pf-cicada { color: #c5d4c8; }
+.pf-watch.pf-roach { color: #c4a882; }
+
 .pf-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .pf-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 @media (max-width: 899px) { .pf-head { flex-wrap: wrap; gap: 8px 12px; } .pf-actions { width: 100%; justify-content: flex-start; } .pf-actions .btn { flex: 1; } }

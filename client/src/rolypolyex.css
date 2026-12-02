@@ -88,3 +88,19 @@
 /* the table seat's name plate carries a small watch for whoever wears it */
 .seat-watch { display: inline-block; vertical-align: -3px; margin-right: 3px; line-height: 0; }
 .seat-watch .rpx-watch { display: inline-block; filter: drop-shadow(0 0 3px rgba(242, 198, 90, .7)); }
+
+.bust.has-cicada .b-body { filter: drop-shadow(0 0 5px rgba(180, 205, 190, .55)); }
+.pb-heroes { flex: none; display: grid; gap: 0; }
+.pb-hero-cicada { background: radial-gradient(70% 120% at 12% 40%, rgba(160, 190, 170, .18), transparent 70%); }
+.pb-hero-cicada .pb-kicker { color: #c5d4c8; }
+.pb-hero-cicada .pb-holder b { color: #e8eee9; font-size: clamp(22px, 6.5vw, 28px); }
+.pb-hero .gc-watch { flex: none; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .4)); }
+.pk-lb-link .gc-watch { filter: none; }
+.seat-watch-cicada .gc-watch { display: inline-block; filter: drop-shadow(0 0 3px rgba(190, 210, 200, .7)); }
+@media (max-width: 520px) {
+  .pb-hero { padding: 4px 2px 3px; gap: 8px; }
+  .pb-holder b { font-size: clamp(20px, 5.8vw, 28px); }
+  .pb-holder-n { font-size: 11px; }
+  .pb-hero-cicada .pb-holder b { font-size: clamp(18px, 5.2vw, 24px); }
+  .pb-hero-roach .pb-holder b { font-size: clamp(17px, 5vw, 22px); }
+}

@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
-import { POSE_FRAMES, FRAME_SIZE, REF_H, ADVICE_SEQ, EVENT_MS, GIFT_MS, basePose, watching, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox, watchPose, watchSays, watchLine, WATCH_TOTAL_MS } from './calhounPose.js';
+import { POSE_FRAMES, FRAME_SIZE, REF_H, ADVICE_SEQ, EVENT_MS, GIFT_MS, basePose, watching, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox, watchPose, watchSays, watchLine, watchTotalMs, WATCH_TOTAL_MS } from './calhounPose.js';
 import './calhoun.css';
 
 const ART = (k) => `/calhoun/${k}.png`;
@@ -42,18 +42,20 @@ function useEventPose(view) {
 }
 
 /**
- * The Roly Polyex moment (see calhounPose.js watchPose): returns his frame and line for a while after `key` changes,
+ * A watch changing hands (see calhounPose.js watchPose): returns his frame and line for a while after `key` changes,
  * { pose: null, say: null } the rest of the time. `key` is any truthy stamp, a new one restarts it.
+ * `kind` is 'roly' (default, may smoke). Cicada-only and Casi-roach-only changes do not start a sequence.
  */
-export function useWatchSequence(key, noSmoke) {
+export function useWatchSequence(key, noSmoke, kind = 'roly') {
   const [t, setT] = useState(null);
   useEffect(() => {
     if (!key) { setT(null); return undefined; }
     const t0 = Date.now(); setT(0);
-    const id = setInterval(() => { const e = Date.now() - t0; if (e >= WATCH_TOTAL_MS) { clearInterval(id); setT(null); } else setT(e); }, 200);
+    const total = watchTotalMs(kind);
+    const id = setInterval(() => { const e = Date.now() - t0; if (e >= total) { clearInterval(id); setT(null); } else setT(e); }, 200);
     return () => clearInterval(id);
-  }, [key]);
-  return t == null ? { pose: null, say: null } : { pose: watchPose(t, noSmoke), say: watchSays(t) ? watchLine(noSmoke) : null };
+  }, [key, kind]);
+  return t == null ? { pose: null, say: null } : { pose: watchPose(t, noSmoke, kind), say: watchSays(t, kind) ? watchLine(noSmoke, kind) : null };
 }
 /** At the table: when the watch changes hands while you are watching, he does it for every seat. A change that
  * was already there when you opened the table does not replay. */
@@ -61,10 +63,16 @@ function useTableWatchKey(view) {
   const seen = useRef(null);
   const [key, setKey] = useState(0);
   const at = view?.watch?.at || 0;
+  const kind = view?.watch?.watch;
   useEffect(() => {
     if (seen.current === null) { seen.current = at; return; }
-    if (at && at !== seen.current) { seen.current = at; setKey(at); }
-  }, [at]);
+    if (at && at !== seen.current) {
+      seen.current = at;
+      // Cicada-only or Casi-roach-only: he stays put. A change that includes the Roly Polyex still gets the hat tip.
+      const quiet = kind === 'cicada' || kind === 'roach';
+      if (!quiet) setKey(at);
+    }
+  }, [at, kind]);
   return key;
 }
 
