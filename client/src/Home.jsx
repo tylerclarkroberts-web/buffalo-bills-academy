@@ -15,6 +15,7 @@ import { displayTableName, familyHandle, familyShareText, FAMILY_GAME } from './
 import { WhoseTurn, StartTableButton } from './turns/WhoseTurn.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { GrandCicada } from './avatar/GrandCicada.jsx';
+import { CasiRoach } from './avatar/CasiRoach.jsx';
 
 
 export function SignIn({ compact = false, next }) {
@@ -280,7 +281,7 @@ function TableList({ tables, loaded, loading, error, pending, retry, setTab, gam
     </button>
   ) : null;
   const header = <>
-    {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><GrandCicada size={18} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
+    {poker && <button type="button" className="pk-lb-link" onClick={() => navigate('/leaderboard/poker')} data-test="poker-lb-link"><RolyPolyex size={22} strap={false} glint={false} mini /><GrandCicada size={18} strap={false} glint={false} mini /><CasiRoach size={16} strap={false} glint={false} mini /><span>Poker leaderboard</span><span className="arrow" aria-hidden="true">→</span></button>}
     {multi}
     {error && <div className="table-load-error">
       <p role="alert">{loaded ? `Couldn’t refresh ${label.toLowerCase()}. Showing last loaded tables.` : `Couldn’t load your ${label.toLowerCase()} tables.`}</p>

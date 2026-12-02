@@ -1,11 +1,12 @@
 // The poker leaderboard (/leaderboard/poker): who has won the most money and the most hands at Hold'em, and who is wearing
-// the Roly Polyex and the Grand Cicada for it. Numbers come from server/pokerBoard.js. Sized to the screen: the list pages, the page never scrolls.
+// the Roly Polyex, the Grand Cicada, and the Casi-roach for it. Numbers come from server/pokerBoard.js. Sized to the screen: the list pages, the page never scrolls.
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { navigate } from './App.jsx';
 import { Bust } from './avatar/Bust.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { GrandCicada } from './avatar/GrandCicada.jsx';
+import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { BoardTabs } from './BattleBoard.jsx';
 import { Paged, Tabs, useWide } from './ui.jsx';
 import { money } from './util.js';
@@ -13,6 +14,7 @@ import { useModes } from './modes/Modes.jsx';
 import { familyHandle } from './modes/family.js';
 import './rolypolyex.css';
 import './grand-cicada.css';
+import './casi-roach.css';
 
 const since = (t) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
 const cls = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : '');
@@ -35,8 +37,10 @@ export function PokerBoard() {
   const rows = d ? d[by] : [];
   const holder = d?.holder ? d.money.find((r) => r.id === d.holder) : null;
   const second = d?.second ? d.money.find((r) => r.id === d.second) : null;
-  const watchSize = wide ? 100 : 72;
-  const cicadaSize = wide ? 86 : 64;
+  const last = d?.last ? d.money.find((r) => r.id === d.last) : null;
+  const watchSize = wide ? 88 : 58;
+  const cicadaSize = wide ? 76 : 52;
+  const roachSize = wide ? 70 : 48;
   return (
     <div className="screen leaderboard poker-board" data-test="poker-board">
       <BoardTabs value="poker" />
@@ -69,6 +73,19 @@ export function PokerBoard() {
               </> : <span className="pb-holder-n" data-test="pb-cicada-vacant">Second place, same rule. Finish up on real money, just behind the leader, to wear it.</span>}
             </div>
           </section>
+          <section className="pb-hero pb-hero-roach" data-test="pb-hero-roach" aria-label="Casi-roach holder">
+            <CasiRoach size={roachSize} strap={false} />
+            <div className="pb-hero-t">
+              <span className="pb-kicker">Casi-roach · last</span>
+              {last ? <>
+                <button type="button" className="pb-holder" onClick={() => navigate(last.id === d.me ? '/profile' : `/players/${last.id}`)} data-test="pb-last">
+                  <Bust id={last.id} avatar={last.avatar} size={wide ? 32 : 26} still />
+                  <b>{handle(last.name)}</b>
+                </button>
+                <span className="pb-holder-n"><b className={last.net < 0 ? 'neg' : last.net > 0 ? 'pos' : ''}>{money(last.net, { sign: true })}</b> won · {last.handsWon} hands{d.lastSince ? ` · since ${since(d.lastSince)}` : ''}</span>
+              </> : <span className="pb-holder-n" data-test="pb-roach-vacant">Last place on the money board, among anyone with a bankroll-backed hand. Never first or second.</span>}
+            </div>
+          </section>
         </div>
         <div className="board-controls pb-controls">
           <Tabs label="Poker ranking" className="pb-tabs" value={by} onChange={setBy} tabs={[['money', 'Money won'], ['hands', 'Hands won']]} />
@@ -77,7 +94,7 @@ export function PokerBoard() {
             <div>
               <p><b>Money won</b> is your net at bankroll-backed Hold’em tables: chips on the table now, plus cash-outs, minus buy-ins. It is the same Poker figure the Money board uses, and finished tables still count, so past hands are in.</p>
               <p><b>Hands won</b> is your lifetime count from the hand stats. Practice hands against bots never count.</p>
-              <p>The Roly Polyex goes to the most money won, with hands won as the tiebreak, and only while that is above zero. The Grand Cicada goes to second place, under the same rule, and never to the Roly Polyex holder. Someone has to pass the holder to take either watch; a tie keeps it.</p>
+              <p>The Roly Polyex goes to the most money won, with hands won as the tiebreak, and only while that is above zero. The Grand Cicada goes to second place, under the same rule, and never to the Roly Polyex holder. The Casi-roach goes to last place among anyone with a bankroll-backed Hold’em ledger, and never to either of those two. Someone has to pass the holder (or, for the Casi-roach, finish strictly worse) to take a watch; a tie keeps it.</p>
             </div>
           </details>
         </div>

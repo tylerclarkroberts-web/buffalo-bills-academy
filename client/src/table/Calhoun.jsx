@@ -44,7 +44,7 @@ function useEventPose(view) {
 /**
  * A watch changing hands (see calhounPose.js watchPose): returns his frame and line for a while after `key` changes,
  * { pose: null, say: null } the rest of the time. `key` is any truthy stamp, a new one restarts it.
- * `kind` is 'roly' (default, may smoke) or 'cicada' (a nod only). A combined change uses 'roly'.
+ * `kind` is 'roly' (default, may smoke). Cicada-only and Casi-roach-only changes do not start a sequence.
  */
 export function useWatchSequence(key, noSmoke, kind = 'roly') {
   const [t, setT] = useState(null);
@@ -63,10 +63,16 @@ function useTableWatchKey(view) {
   const seen = useRef(null);
   const [key, setKey] = useState(0);
   const at = view?.watch?.at || 0;
+  const kind = view?.watch?.watch;
   useEffect(() => {
     if (seen.current === null) { seen.current = at; return; }
-    if (at && at !== seen.current) { seen.current = at; setKey(at); }
-  }, [at]);
+    if (at && at !== seen.current) {
+      seen.current = at;
+      // Cicada-only or Casi-roach-only: he stays put. A change that includes the Roly Polyex still gets the hat tip.
+      const quiet = kind === 'cicada' || kind === 'roach';
+      if (!quiet) setKey(at);
+    }
+  }, [at, kind]);
   return key;
 }
 
@@ -105,7 +111,7 @@ export function CalhounChair({ code, view, onOpen, crowd, boxH = 0, boxW = 0, ta
   const noSmoke = !!(view.noSmoke || view.smokeOff);
   const gift = useGiftPose(lit);
   const event = useEventPose(view);
-  const wm = useWatchSequence(useTableWatchKey(view), noSmoke, view?.watch?.watch === 'cicada' ? 'cicada' : 'roly');
+  const wm = useWatchSequence(useTableWatchKey(view), noSmoke);
   const base = basePose(view);
   const watch = watching(view);
   const fidget = useFidget(code, !gift && !event && !watch && !wm.pose && base === 'sit', noSmoke);

@@ -1,19 +1,22 @@
 // Watch moments everyone gets once (server/pokerBoard.js keeps them until you have seen them):
-//   gain: reveal for a new holder (full-screen gold for the Roly Polyex; a smaller card for the Grand Cicada)
-//   swap-up: 2nd place took 1st — the Roly Polyex reveal only (they traded the Cicada up; no cicada-loss dialog)
+//   gain: reveal for a new holder (full-screen gold for the Roly Polyex; a smaller card for the Grand Cicada or Casi-roach)
+//   swap-up: someone took 1st — the Roly Polyex reveal only (Calhoun still smokes; no cicada/roach-loss dialog)
 //   swap-down: 1st dropped to 2nd — one card that trades the Roly Polyex for the Grand Cicada
-//   loss: a notice for the player a watch was taken from
+//   loss: a notice for the player a watch was taken from (a relief, for the Casi-roach)
 //   news: a one-line announcement for everyone else
+// Calhoun appears only for the Roly Polyex (including a swap-up to first). He stays out of Cicada- and Casi-roach-only moments.
 import React, { useEffect, useState } from 'react';
 import { api, refreshSession } from './api.js';
 import { navigate } from './App.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { GrandCicada } from './avatar/GrandCicada.jsx';
+import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { useWatchSequence, crispStyle } from './table/Calhoun.jsx';
 import { watchLine } from './table/calhounPose.js';
 import { money } from './util.js';
 import './rolypolyex.css';
 import './grand-cicada.css';
+import './casi-roach.css';
 
 /** "momentId:newsId" for a /me watch block; the same formula as PokerBoard#signal on the server. */
 export const watchSignal = (w) => `${w?.moment?.id || 0}:${w?.news?.id || 0}`;
@@ -36,7 +39,7 @@ function Reveal({ m, onDone }) {
       <p className="rpx-kicker">New holder · Hold’em</p>
       <h2 className="rpx-title display">The Roly<br />Polyex</h2>
       <div className="rpx-hero"><RolyPolyex size={196} /></div>
-      <p className="rpx-sub" data-test="rpx-sub">You lead the poker board: <b>{money(m.toNet, { sign: true })}</b> won, {m.toHands} hands. {traded ? 'You traded the Grand Cicada for it. ' : null}{m.from ? <>Taken from <b>{m.from}</b>.</> : 'Nobody wore it before you.'}</p>
+      <p className="rpx-sub" data-test="rpx-sub">You lead the poker board: <b>{money(m.toNet, { sign: true })}</b> won, {m.toHands} hands. {traded ? 'You traded up for it. ' : null}{m.from ? <>Taken from <b>{m.from}</b>.</> : 'Nobody wore it before you.'}</p>
       <div className="rpx-cal">
         <img className="rpx-cal-img" src={`/calhoun/${frame}.png`} alt="" draggable="false" style={calhoun} data-test="rpx-calhoun" data-pose={frame} />
         <div className="rpx-cal-r">
@@ -49,22 +52,13 @@ function Reveal({ m, onDone }) {
 }
 
 function CicadaReveal({ m, onDone }) {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => { const id = setTimeout(() => setSeen(true), 700); return () => clearTimeout(id); }, [m.id]);
-  const { pose, say } = useWatchSequence(seen ? m.id : 0, true, 'cicada');
-  const frame = pose || (say ? 'sit-hat-tip' : 'sit');
-  const calhoun = crispStyle('sit', 120);
   return (
-    <div className="gc-scrim" role="dialog" aria-modal="true" aria-label="You took the Grand Cicada" data-test="gc-reveal">
+    <div className="gc-scrim" role="dialog" aria-modal="true" aria-label="You are the Number One Loser" data-test="gc-reveal">
       <div className="gc-card">
-        <p className="rpx-kicker">Second place · Hold’em</p>
-        <h2 className="display gc-title">The Grand Cicada</h2>
+        <p className="rpx-kicker">Grand Cicada · Hold’em</p>
+        <h2 className="display gc-title">The Number<br />One Loser</h2>
         <div className="gc-hero"><GrandCicada size={150} /></div>
-        <p className="rpx-card-t" data-test="gc-sub">You sit second on the poker board: <b>{money(m.toNet, { sign: true })}</b> won, {m.toHands} hands. {m.from ? <>Taken from <b>{m.from}</b>.</> : 'Nobody wore it before you.'}</p>
-        <div className="gc-cal">
-          <img className="rpx-cal-img" src={`/calhoun/${frame}.png`} alt="" draggable="false" style={calhoun} data-test="gc-calhoun" data-pose={frame} />
-          <span className={`rpx-bubble ${say ? 'on' : ''}`} data-test="gc-say" aria-live="polite">{say || watchLine(false, 'cicada')}</span>
-        </div>
+        <p className="rpx-card-t" data-test="gc-sub">Silver means you’re almost in first place, with nobody losing ahead of you.</p>
         <button type="button" className="btn primary gc-go" onClick={onDone} data-test="gc-wear">Put it on</button>
       </div>
     </div>
@@ -93,27 +87,51 @@ function Loss({ m, onDone, cicada = false }) {
 }
 
 function SwapDown({ m, onDone }) {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => { const id = setTimeout(() => setSeen(true), 500); return () => clearTimeout(id); }, [m.id]);
-  const { pose, say } = useWatchSequence(seen ? m.id : 0, true, 'cicada');
-  const frame = pose || (say ? 'sit-hat-tip' : 'sit');
-  const calhoun = crispStyle('sit', 110);
   return (
-    <div className="gc-scrim" role="dialog" aria-modal="true" aria-label="You dropped to second" data-test="gc-swap-down">
+    <div className="gc-scrim" role="dialog" aria-modal="true" aria-label="You are the Number One Loser" data-test="gc-swap-down">
       <div className="gc-card gc-swap">
         <p className="rpx-kicker">You dropped to second</p>
-        <h2 className="display">The Grand Cicada</h2>
+        <h2 className="display gc-title">The Number<br />One Loser</h2>
         <div className="gc-swap-row" aria-hidden="true">
           <div className="rpx-slip"><RolyPolyex size={88} strap={false} glint={false} /></div>
           <span className="gc-swap-arrow">→</span>
           <GrandCicada size={110} strap={false} />
         </div>
-        <p className="rpx-card-t" data-test="gc-swap-text">The Roly Polyex goes to <b>{m.to}</b>. You now wear the Grand Cicada.</p>
-        <div className="gc-cal">
-          <img className="rpx-cal-img" src={`/calhoun/${frame}.png`} alt="" draggable="false" style={calhoun} data-test="gc-calhoun" data-pose={frame} />
-          <span className={`rpx-bubble ${say ? 'on' : ''}`} data-test="gc-say" aria-live="polite">{say || watchLine(false, 'cicada')}</span>
-        </div>
+        <p className="rpx-card-t" data-test="gc-swap-text">The Roly Polyex goes to <b>{m.to}</b>. Silver means you’re almost in first place, with nobody losing ahead of you.</p>
         <button type="button" className="btn primary gc-go" onClick={onDone} data-test="gc-swap-ok">Wear it</button>
+      </div>
+    </div>
+  );
+}
+
+function RoachReveal({ m, onDone }) {
+  return (
+    <div className="cr-scrim" role="dialog" aria-modal="true" aria-label="You took the Casi-roach" data-test="cr-reveal">
+      <div className="cr-card">
+        <p className="rpx-kicker">Last place · Hold’em</p>
+        <h2 className="display cr-title">The Casi-roach</h2>
+        <div className="cr-hero"><CasiRoach size={150} /></div>
+        <p className="rpx-card-t" data-test="cr-sub">Last on the money board. It’s sticky, it’s cracked, and it’s yours.</p>
+        <button type="button" className="btn primary cr-go" onClick={onDone} data-test="cr-wear">Ugh</button>
+      </div>
+    </div>
+  );
+}
+
+function RoachLoss({ m, onDone }) {
+  return (
+    <div className="cr-scrim rpx-scrim" role="dialog" aria-modal="true" aria-label="You are free of the Casi-roach" data-test="cr-loss">
+      <div className="cr-card rpx-card">
+        <div className="rpx-slip"><CasiRoach size={104} strap={false} glint={false} /></div>
+        <p className="rpx-kicker">Casi-roach</p>
+        <h2 className="display">It crawled off</h2>
+        <p className="rpx-card-t" data-test="cr-loss-text">{m.vacant
+          ? <>Nobody is last enough to wear it now. It went back under the fridge.</>
+          : <><b>{m.to}</b> is last at Hold’em. You’re free of the Casi-roach.</>}</p>
+        <div className="rpx-card-b">
+          <button type="button" className="btn small" onClick={() => { onDone(); navigate('/leaderboard/poker'); }} data-test="cr-loss-board">Poker leaderboard</button>
+          <button type="button" className="btn small primary" onClick={onDone} data-test="cr-loss-ok">Finally</button>
+        </div>
       </div>
     </div>
   );
@@ -121,10 +139,10 @@ function SwapDown({ m, onDone }) {
 
 function News({ n, onDone }) {
   useEffect(() => { const id = setTimeout(onDone, 9000); return () => clearTimeout(id); }, [n.id]);
-  const cicada = n.watch === 'cicada';
-  const Watch = cicada ? GrandCicada : RolyPolyex;
+  const only = n.watch === 'cicada' || n.watch === 'roach';
+  const Watch = n.watch === 'roach' ? CasiRoach : only && n.watch === 'cicada' ? GrandCicada : RolyPolyex;
   return (
-    <div className={`rpx-news${cicada ? ' gc-news' : ''}`} role="status" data-test={cicada ? 'gc-news' : 'rpx-news'}>
+    <div className={`rpx-news${n.watch === 'cicada' ? ' gc-news' : ''}${n.watch === 'roach' ? ' cr-news' : ''}`} role="status" data-test={n.watch === 'roach' ? 'cr-news' : n.watch === 'cicada' ? 'gc-news' : 'rpx-news'}>
       <Watch size={26} strap={false} glint={false} mini />
       <span>{newsText(n)}</span>
       <button type="button" className="linkish" onClick={() => { onDone(); navigate('/leaderboard/poker'); }} data-test="rpx-news-see">See</button>
@@ -134,16 +152,21 @@ function News({ n, onDone }) {
 }
 
 function newsText(n) {
-  const roly = n.watch === 'roly' || n.watch === 'both' || !n.watch;
-  const cicada = n.watch === 'cicada' || n.watch === 'both';
-  return <>
-    {roly ? (n.vacant ? <>Nobody wears the Roly Polyex now.</> : <><b>{n.to}</b> took the Roly Polyex{n.from ? <> from <b>{n.from}</b></> : null}.</>) : null}
-    {roly && cicada ? ' ' : null}
-    {cicada && n.watch === 'both' && n.from && n.secondTo && n.from === n.secondTo ? <><b>{n.secondTo}</b> now wears the Grand Cicada.</>
-      : cicada && !(n.watch === 'both' && n.secondFrom && n.to && n.secondFrom === n.to)
-        ? (n.secondVacant ? <>Nobody wears the Grand Cicada now.</> : <><b>{n.secondTo}</b> took the Grand Cicada{n.secondFrom ? <> from <b>{n.secondFrom}</b></> : null}.</>)
-        : null}
-  </>;
+  const moved = n.watch === 'both' ? ['roly', 'cicada'] : String(n.watch || 'roly').split('+');
+  const has = (k) => moved.includes(k);
+  const bits = [];
+  if (has('roly')) bits.push(n.vacant ? <>Nobody wears the Roly Polyex now.</> : <><b>{n.to}</b> took the Roly Polyex{n.from ? <> from <b>{n.from}</b></> : null}.</>);
+  if (has('cicada')) {
+    bits.push(n.secondVacant && !n.secondTo
+      ? <>Nobody wears the Grand Cicada now.</>
+      : <><b>{n.secondTo || n.to}</b> is now the Number One Loser.</>);
+  }
+  if (has('roach')) {
+    bits.push(n.lastVacant && !n.lastTo
+      ? <>Nobody wears the Casi-roach now.</>
+      : <>The Casi-roach crawled onto <b>{n.lastTo}</b>.</>);
+  }
+  return bits.reduce((acc, el, i) => (i ? [...acc, ' ', el] : [el]), []);
 }
 
 export function WatchMoments({ me, work = false }) {
@@ -159,8 +182,10 @@ export function WatchMoments({ me, work = false }) {
   const m = w.moment && w.moment.id !== gone ? w.moment : null;
   if (m) {
     if (m.kind === 'swap-down') return <SwapDown m={m} onDone={done(m.id)} />;
-    if (m.kind === 'swap-up' || (m.kind === 'gain' && m.watch !== 'cicada')) return <Reveal m={m} onDone={done(m.id)} />;
-    if (m.kind === 'gain') return <CicadaReveal m={m} onDone={done(m.id)} />;
+    if (m.kind === 'swap-up' || (m.kind === 'gain' && m.watch !== 'cicada' && m.watch !== 'roach')) return <Reveal m={m} onDone={done(m.id)} />;
+    if (m.kind === 'gain' && m.watch === 'cicada') return <CicadaReveal m={m} onDone={done(m.id)} />;
+    if (m.kind === 'gain' && m.watch === 'roach') return <RoachReveal m={m} onDone={done(m.id)} />;
+    if (m.kind === 'loss' && m.watch === 'roach') return <RoachLoss m={m} onDone={done(m.id)} />;
     return <Loss m={m} onDone={done(m.id)} cicada={m.watch === 'cicada'} />;
   }
   if (w.news && w.news.id !== gone) return <News n={w.news} onDone={done(w.news.id)} />;

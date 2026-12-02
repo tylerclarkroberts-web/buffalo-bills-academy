@@ -328,6 +328,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), kind: p.kind || 'guest', since: p.createdAt,
       ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since } } : {}),
       ...(pokerBoard.isSecond(p.id) ? { grandCicada: { since: pokerBoard.doc.secondSince } } : {}),
+      ...(pokerBoard.isLast(p.id) ? { casiRoach: { since: pokerBoard.doc.lastSince } } : {}),
       ...(self ? { email: p.login?.email || p.google?.email || null, username: p.login?.username || null, txns: (p.txns || []).slice(-40).reverse() } : {}),
       worth,
       poker: { lifetimeNet: games.reduce((a, g) => a + g.net, 0), gamesPlayed: games.length, games: self ? games : gamesFor(p.id, true), handsPlayed: st.handsPlayed, handsWon: st.handsWon,

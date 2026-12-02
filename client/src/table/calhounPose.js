@@ -121,28 +121,28 @@ export function pickPose({ gift = null, event = null, base = 'sit', watch = fals
 }
 
 /**
- * A watch changing hands: `elapsed` ms since the change. He always tips his hat. The Roly Polyex (and a combined
- * change that includes it) then gets "I'll smoke to that" and a cigarette, unless they opted out of tobacco.
- * The Grand Cicada is a nod only: "A nod to that.", never the smoke line.
+ * A watch changing hands: `elapsed` ms since the change. The Roly Polyex (and a combined change that includes it)
+ * gets a hat tip, then "I'll smoke to that" and a cigarette, unless they opted out of tobacco.
+ * The Grand Cicada and the Casi-roach do not involve him: no hat tip, no line, no smoke.
  */
 export const WATCH_TIP_MS = 3400;
 export const WATCH_SMOKE_MS = 5200;
 export const WATCH_SAY_MS = WATCH_TIP_MS + 2400;
 export const WATCH_LINE = "I'll smoke to that.";
 export const WATCH_LINE_NO_SMOKE = "I'll tip my hat to that.";
-export const WATCH_LINE_CICADA = 'A nod to that.';
-export const watchKindOf = (kind) => (kind === 'cicada' ? 'cicada' : 'roly');
-export const watchSmokes = (noSmoke, kind) => watchKindOf(kind) !== 'cicada' && !noSmoke;
-export const watchLine = (noSmoke, kind = 'roly') => (watchKindOf(kind) === 'cicada' ? WATCH_LINE_CICADA : (noSmoke ? WATCH_LINE_NO_SMOKE : WATCH_LINE));
+export const watchKindOf = (kind) => (kind === 'cicada' || kind === 'roach' ? kind : 'roly');
+export const watchQuiet = (kind) => { const k = watchKindOf(kind); return k === 'cicada' || k === 'roach'; };
+export const watchSmokes = (noSmoke, kind) => !watchQuiet(kind) && !noSmoke;
+export const watchLine = (noSmoke, kind = 'roly') => (watchQuiet(kind) ? null : (noSmoke ? WATCH_LINE_NO_SMOKE : WATCH_LINE));
 export function watchPose(elapsed, noSmoke = false, kind = 'roly') {
-  if (!(elapsed >= 0)) return null;
+  if (watchQuiet(kind) || !(elapsed >= 0)) return null;
   if (elapsed < WATCH_TIP_MS) return 'sit-hat-tip';
   if (watchSmokes(noSmoke, kind) && elapsed < WATCH_TIP_MS + WATCH_SMOKE_MS) return 'sit-smoke';
   return null;
 }
-export const watchSays = (elapsed, kind = 'roly') => elapsed >= 0 && elapsed < (watchKindOf(kind) === 'cicada' ? WATCH_TIP_MS : WATCH_SAY_MS);
+export const watchSays = (elapsed, kind = 'roly') => !watchQuiet(kind) && elapsed >= 0 && elapsed < WATCH_SAY_MS;
 export const WATCH_TOTAL_MS = WATCH_TIP_MS + WATCH_SMOKE_MS;
-export const watchTotalMs = (kind) => (watchKindOf(kind) === 'cicada' ? WATCH_TIP_MS : WATCH_TOTAL_MS);
+export const watchTotalMs = (kind) => (watchQuiet(kind) ? 0 : WATCH_TOTAL_MS);
 
 /** Advice reveal: the frame after the smoke sequence (in the panel only). */
 export const advicePose = (advice) => (advice?.marginal ? 'shrug' : 'point');
