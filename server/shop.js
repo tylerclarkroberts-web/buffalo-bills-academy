@@ -180,13 +180,23 @@ export class Shop {
     const targetId = idOf(target), used = (iv.bugUsed ||= {})[targetId] ||= {};
     const now = this.now(); const cd = USE_COOLDOWN_MS[x.use] || 0;
     if (cd && now - (used[x.use] || 0) < cd) throw new GameError('Your bug needs a little while before the next one.', 429);
-    // `days` (the feeder, and Golden Ambrosia) keeps Fed, Mood and Clean full that long; checked before anything is spent
+    // `days` (the feeder, and Golden Ambrosia) keeps Fed and Mood full that long; checked before anything is spent
     if (x.days && Math.max(now, target.feederUntil || 0) + x.days * DAY - now > FEEDER_MAX_AHEAD_MS) throw new GameError('The feeder is already stocked for the next two months.', 409);
-    if (x.use !== 'feeder') this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: 'mood', gain: 40, xp: BOOST_XP }, bug);
+    let fed = null;
+    if (x.use !== 'feeder') {
+      // snapshot lunch and XP on the already-refreshed target before boost mutates it
+      const priorLunch = x.use === 'food' ? (target.lunch || null) : null, priorXp = target.xp || 0;
+      this.barn.boost(p.id, x.use === 'food' ? { stat: 'hunger', gain: x.food, fed: true, lunch: { name: x.name, heal: x.heal } } : { stat: 'mood', gain: 40, xp: BOOST_XP }, bug);
+      if (x.use === 'food') {
+        const pen = this.barn.penOf(p.id, bug) || this.barn.refresh(p.id);
+        const lunchKept = !!(priorLunch && priorLunch.heal > (x.heal || 0));
+        fed = { id: idOf(pen), name: pen.name, item: x.name, food: x.food, xp: (pen.xp || 0) - priorXp, lunch: pen.lunch || null, lunchKept, needs: this.barn.needs(pen, now) };
+      }
+    }
     if (x.days) this.barn.addFeeder(p.id, x.days * DAY, bug);
     iv.own[id] -= 1; if (!iv.own[id]) delete iv.own[id];
     used[x.use] = now; iv.used[x.use] = now; this.save();
-    return this.view(p);
+    return fed ? { ...this.view(p), fed } : this.view(p);
   }
   /** Specimen jars carried, and spending one on a throw in the mine (server/pvp.js). */
   jars(pid) { this.settleJar(pid); return this.doc.inv[pid]?.own.jar || 0; }

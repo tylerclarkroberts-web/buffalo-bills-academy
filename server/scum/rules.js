@@ -30,7 +30,8 @@
 //  - Exchange, before every round after the first: Scum hands the King their 2 highest cards and Baby Scum hands
 //    the Queen their highest (the server picks them, no hiding). Each may type a beg with it. Then the King gives
 //    Scum any 2 cards and the Queen gives Baby Scum any 1.
-import { newDeck, shuffle } from '../engine/cards.js';
+import { newDeck } from '../engine/cards.js';
+import { shuffle } from '../engine/shuffle.js';
 
 export const ACE = 14;
 export const MIN_PLAYERS = 3, MAX_PLAYERS = 7;

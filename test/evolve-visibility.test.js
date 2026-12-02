@@ -167,16 +167,20 @@ test('a missed reveal leaves one "evolved!" note, newest first, pinned in the Bu
   assert.equal(f.barn.view('kash').evoNews, undefined, 'evolutions from before the note existed are not announced');
 });
 
-test('the 訳 toggle is remembered per player', () => {
+test('the 訳 toggle is on by default and remembered per player', () => {
   const box = new Map(), storage = { getItem: (k) => (box.has(k) ? box.get(k) : null), setItem: (k, v) => box.set(k, String(v)) };
-  assert.equal(loadEn(storage, 'kash'), false, 'Japanese by default');
-  saveEn(storage, 'kash', true);
-  assert.equal(loadEn(storage, 'kash'), true);
-  assert.equal(loadEn(storage, 'breiden'), false, 'someone else on the same phone keeps their own');
+  assert.equal(loadEn(storage, 'kash'), true, 'English on by default, including with no saved preference');
+  box.set('bba.centerEn.kash', '0');
+  assert.equal(loadEn(storage, 'kash'), true, 'an old saved off does not stick');
+  assert.equal(loadEn(storage, 'breiden'), true, 'someone else on the same phone keeps the default on');
   saveEn(storage, 'kash', false);
   assert.equal(loadEn(storage, 'kash'), false);
-  assert.equal(enKey('kash'), 'bba.centerEn.kash');
-  assert.equal(loadEn({ getItem: () => { throw new Error('private'); } }, 'kash'), false);
+  assert.equal(loadEn(storage, 'breiden'), true, 'turning it off is remembered only for that player');
+  saveEn(storage, 'kash', true);
+  assert.equal(loadEn(storage, 'kash'), true);
+  assert.equal(enKey('kash'), 'bba.centerEn.on.kash');
+  assert.notEqual(enKey('kash'), 'bba.centerEn.kash');
+  assert.equal(loadEn({ getItem: () => { throw new Error('private'); } }, 'kash'), true, 'private mode still defaults on');
 });
 
 test('the money and evolution lines are always in English too', () => {

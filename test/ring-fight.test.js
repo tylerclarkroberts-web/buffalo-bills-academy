@@ -43,6 +43,7 @@ test('the odds shown for a move are what the fight then does with it', () => {
       for (const o of Object.values(shown)) {
         if ('heal' in o) { assert.ok(o.heal >= 0 && o.heal <= S.maxHp[by] - S.hp[by]); continue; }
         if (o.flourish) { assert.deepEqual(o.dmg, [0, 0]); assert.equal(o.hit, 1); continue; }
+        if ('bounce' in o) { assert.equal(o.bounce, 1); continue; } // a brace throws nothing
         assert.ok(o.hit >= 0 && o.hit <= 1 && o.dmg[0] >= 1 && o.dmg[0] <= o.dmg[1], JSON.stringify(o));
       }
       const events = stepBout(S), act = events[0];
@@ -50,7 +51,10 @@ test('the odds shown for a move are what the fight then does with it', () => {
       if (act.type !== 'move' || act.skipped || act.critical || S.side.some(s => ['onymacris', 'deroplatys', 'pheropsophus'].includes(s.t))) continue; // (a bombardier can come back up at 1 HP)
       const o = shown[act.moveId]; checked++;
       if (act.effect === 'heal') assert.equal(act.healed, o.heal, `${b.id} heal`);
+      else if (act.bounced) assert.equal(act.dmg, 0, `${b.id} ${act.moveId} met a brace`);
+      else if (act.effect === 'bounce') assert.ok(o.bounce);
       else if (act.hit) assert.ok(act.dmg >= o.dmg[0] && act.dmg <= o.dmg[1], `${b.id} ${act.moveId}: ${act.dmg} outside ${o.dmg}`);
+      if (act.effect === 'drain' && act.hit && !act.bounced) assert.ok(act.healed >= o.drain[0] && act.healed <= o.drain[1], `${b.id} drain: ${act.healed} outside ${o.drain}`);
     }
   });
   assert.ok(checked > 300, `only ${checked} actions checked`);

@@ -12,6 +12,7 @@ import { PixIcon, LowPoly } from './PixIcon.jsx';
 import { GymPix, GymPixFit } from '../barn/GymPix.jsx';
 import { FitControls, useFitSaver } from '../avatar/FitEditor.jsx';
 import { DEPARTMENTS, categoriesFor } from './departments.js';
+import { foodEffect, fedMessage, foodWaitMs } from './foodCopy.js';
 import './store.css';
 
 const money = (n) => `$${Number(n).toLocaleString('en-US')}`;
@@ -137,6 +138,8 @@ export default function Store() {
   const spare = owned - others.length - (wearing ? 1 : 0) > 0;
   const bugArg = perBug && pen ? { bug: pen.id } : {};
   const takenBy = cur && !owned ? v.taken?.[cur.id] : null; // one of a kind, and somebody else got there first
+  const curUsedAt = (pen && v.bugUsed?.[pen.id]?.[cur?.use]) || (!Object.keys(v.bugUsed || {}).length ? v.used?.[cur?.use] : 0) || 0;
+  const curWait = foodWaitMs(curUsedAt, v.serverNow);
   const changeCategory = (id) => { setTab(id); setSel(null); setPg(0); setMsg(''); setErr(''); setFitOpen(false); };
   const changeDepartment = (id) => { setDepartmentId(id); changeCategory(null); };
   const barnBack = departmentId === 'bugs' && v.hatched && (
@@ -144,7 +147,7 @@ export default function Store() {
       {category?.id === 'gymgear' ? '← Bug Gym' : '← Barn'}
     </button>
   );
-  const showBugPick = bugs.length > 1 && ['food', 'toys', 'bugstyle', 'bugcare', 'gear', 'gymgear'].includes(category?.id) && cur?.use !== 'jar';
+  const showBugPick = bugs.length > 0 && (['food', 'toys', 'bugstyle', 'bugcare', 'gear', 'gymgear'].includes(category?.id) || ['food', 'heal', 'feeder'].includes(cur?.use)) && cur?.use !== 'jar';
   return (
     <div className="screen store" data-test="store">
       <div className="store-wrap panel">
@@ -179,7 +182,7 @@ export default function Store() {
             {shown.map((x) => { const fx = BUG_EFFECT(x); return (
               <button key={x.id} className={`store-card t-${TIER(x.price)} ${sel === x.id ? 'sel' : ''} ${v.own[x.id] ? 'own' : ''}`} onClick={() => { setSel(x.id); setMsg(''); setErr(''); setFitOpen(false); }} data-test="store-item" data-id={x.id}>
                 <span className="sc-pic"><Thumb x={x} me={me} eqWear={eqWear} pen={pen} size={fx ? 48 : 64} fit={fits} /></span>
-                <span className="sc-name">{x.name}</span>
+                <span className="sc-name">{x.name}{x.use === 'heal' && x.cat === 'food' ? <em className="sc-tag">Heal</em> : null}</span>
                 {fx && <span className="sc-fx">{fx}</span>}
                 {x.adult && <span className="sc-adult" title={v.tobaccoNotice}>18+</span>}
                 <span className="sc-price num">{gymLabel(x, pen) ? <span className="sc-gym" data-test="store-gym-on">{gymLabel(x, pen)}</span> : v.own[x.id] && ONCE(x) ? 'In your pocket' : v.own[x.id] && !CONSUMABLE(x) ? (wears(x) ? (x.slot === 'toy' ? 'Out now' : 'Wearing') : 'Owned') : v.taken?.[x.id] ? 'Taken' : x.retired ? 'Not sold' : money(x.price)}</span>
@@ -200,11 +203,15 @@ export default function Store() {
               <div className="sd-text">
                 <h2>{cur.name}</h2>
                 <p className="sd-price">{cur.retired ? <b>No longer sold</b> : <><b className="num">{money(cur.price)}</b> <span className={`tier t-${TIER(cur.price)}`}>{TIER(cur.price)}</span></>}{owned ? <span className="muted"> · you have {(CONSUMABLE(cur) && !ONCE(cur)) || owned > 1 ? owned : 'it'}{others.length ? ` · on ${others.map((b) => b.name).join(', ')}` : ''}</span> : null}</p>
-                {fitOpen && owned && FITTABLE(cur) ? <><FitControls compact value={fits[cur.id]} onChange={(f) => setFitOf(cur.id, f)} onReset={() => resetFit(cur.id)} /><p className="small muted" data-test="fit-status">{fitStatus || 'Saved as you go; shows at every table.'}</p></> : <p className={`sd-desc ${cur.kind === 'tobacco' ? 'tob' : ''}`}>{cur.desc}</p>}
+                {fitOpen && owned && FITTABLE(cur) ? <><FitControls compact value={fits[cur.id]} onChange={(f) => setFitOf(cur.id, f)} onReset={() => resetFit(cur.id)} /><p className="small muted" data-test="fit-status">{fitStatus || 'Saved as you go; shows at every table.'}</p></> : foodEffect(cur) ? null : <p className={`sd-desc ${cur.kind === 'tobacco' ? 'tob' : ''}`}>{cur.desc}</p>}
                 {cur.kind === 'absurd' && <p className="small muted">{cur.unique ? 'One of a kind · ' : ''}{cur.month ? `Sold in ${MONTH(cur.month)} only · ` : ''}House decoration · no gameplay bonus.</p>}
-                {cur.kind === 'bug' && BUG_EFFECT(cur) && <p className="small sd-fx" data-test="store-bug-fx"><b>{BUG_EFFECT(cur)}</b>{cur.id === 'jar' ? ' · kept in your mine kit' : cur.slot === 'toy' ? ' · out in one bug\'s stall' : cur.slot === 'gear' ? ' · attack slot' : cur.slot === 'defense' ? ' · defense slot' : ''}</p>}
+                {!foodEffect(cur) && cur.kind === 'bug' && BUG_EFFECT(cur) && <p className="small sd-fx" data-test="store-bug-fx"><b>{BUG_EFFECT(cur)}</b>{cur.id === 'jar' ? ' · kept in your mine kit' : cur.slot === 'toy' ? ' · out in one bug\'s stall' : cur.slot === 'gear' ? ' · attack slot' : cur.slot === 'defense' ? ' · defense slot' : ''}</p>}
                 {takenBy && <p data-test="store-taken"><b>{takenBy}</b> has it.</p>}
                 {cur.gym && pen && <p className="small sd-gym" data-test="store-gym-status">{gymOn(cur, pen) == null ? `For ${pen.name}${cur.days ? ` · ${cur.days} days` : ' · one scoop'}` : `${pen.name}: ${gymLabel(cur, pen)}`}</p>}
+                {['food', 'heal', 'feeder'].includes(cur.use) && bugs.length > 0 && <label className="sd-bug" data-test="store-detail-bug">For
+                  <select value={pen?.id || ''} onChange={(e) => { setBugId(Number(e.target.value)); setMsg(''); setErr(''); }}>{bugs.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+                </label>}
+                {foodEffect(cur) ? <p className="small sd-effect" data-test="store-food-effect">{foodEffect(cur)}</p> : null}
                 <div className="sd-acts">
                   {owned > 0 && cur.kind === 'furniture' && <button className="btn ghost" onClick={() => navigate('/room')}>Put it in My House</button>}
                   {owned > 0 && cur.kind === 'absurd' && <button className="btn ghost" onClick={() => navigate('/room')}>Display in My House</button>}
@@ -213,7 +220,7 @@ export default function Store() {
                   {owned && cur.slot && !wearing && (!perBug || pen) ? <button className="btn ghost" onClick={() => run(() => api('POST', '/shop/equip', { id: cur.id, ...bugArg }), cur.slot === 'toy' ? `Out for ${pen?.name || 'your bug'}.` : 'On it goes.')} data-test="store-equip">{!perBug || bugs.length < 2 ? (cur.slot === 'toy' ? 'Put out' : 'Wear') : spare ? `Put on ${pen.name}` : `Move from ${others[0].name}`}</button> : null}
                   {owned && wearing ? <button className="btn ghost" onClick={() => run(() => api('POST', '/shop/equip', { id: null, slot: cur.slot, ...bugArg }), cur.slot === 'toy' ? 'Put away.' : 'Taken off.')} data-test="store-unequip">{cur.slot === 'toy' ? 'Put away' : 'Take off'}</button> : null}
                   {owned && FITTABLE(cur) ? <button className={`btn ${fitOpen ? '' : 'ghost'}`} onClick={() => setFitOpen(!fitOpen)} aria-pressed={fitOpen} data-test="store-fit">{fitOpen ? 'Done' : 'Adjust fit'}</button> : null}
-                  {owned && cur.use && cur.use !== 'jar' ? <button className="btn ghost" onClick={() => run(() => api('POST', '/shop/use', { id: cur.id, ...(pen ? { bug: pen.id } : {}) }), cur.use === 'feeder' ? `Feeder stocked for ${pen?.name || 'your bug'}. Needs stay full and +9 XP/day.` : cur.use === 'food' ? `${pen?.name || 'Your bug'} tucks in. Packed a +${cur.heal}% HP lunch.` : cur.use === 'heal' ? `Patched up ${pen?.name || 'your bug'}.` : 'Your bug appreciates that.')} data-test="store-use">{bugs.length > 1 && pen ? `Use on ${pen.name}` : 'Use'}</button> : null}
+                  {owned && cur.use && cur.use !== 'jar' ? <button className="btn" disabled={(!!curWait && cur.use !== 'heal' && cur.use !== 'feeder') || (['food', 'heal', 'feeder'].includes(cur.use) && !pen)} onClick={() => run(async () => { const r = await api('POST', '/shop/use', { id: cur.id, ...(pen ? { bug: pen.id } : {}) }); setTimeout(() => setMsg(r.fed ? fedMessage(r.fed) : r.healed ? `${r.healed.name} is back up to ${r.healed.hp}/${r.healed.maxHp} HP.` : cur.use === 'feeder' ? `Feeder stocked for ${pen?.name || 'your bug'}. Fed and Mood stay full for a while.` : 'Your bug appreciates that.'), 0); return r; })} data-test="store-use">{curWait && cur.use !== 'heal' && cur.use !== 'feeder' ? `Ready in ${Math.ceil(curWait / 60000)} min` : cur.use === 'food' ? `Feed to ${pen?.name || 'a bug'}` : cur.use === 'heal' ? `Heal ${pen?.name || 'a bug'}` : cur.use === 'feeder' ? `Stock feeder for ${pen?.name || 'a bug'}` : 'Use'}</button> : null}
                 </div>
                 {cur.kind === 'tobacco' && <p className="small sd-warn" data-test="store-tobacco-item-notice"><b>18+</b> {v.tobaccoNotice}</p>}
                 {cur.kind === 'tobacco' && <p className="small muted tob" data-test="store-once">{owned ? 'In your pocket. ' : ''}One-time use: at a table, tap Light up and Guntrad brings the lighter. Everyone watching sees it once. It never changes a hand.</p>}

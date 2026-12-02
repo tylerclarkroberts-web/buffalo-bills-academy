@@ -364,6 +364,22 @@ export class MineScene {
     }
     return !!this.stalker?.blocks(x, z, RADIUS) || !!this.faun?.blocks(x, z, RADIUS) || this.npcBlocks(x, z); // they take up room: walk around them
   }
+  /** One frame of walking: each axis moves unless rock or a body is in the way, so you slide along both. */
+  walk(dt) {
+    const { f, s } = this.input;
+    if (this.mining || this.dance || !(f || s)) { this.pushing = false; return; }
+    const sp = (this.input.run && !this.chasing ? RUN_SPEED : WALK_SPEED) * dt * (f && s ? 0.75 : 1); // chasing the Heeshee: everyone walks, phone or keyboard
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw); // forward
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw); // right
+    const dx = (fx * f + rx * s) * sp, dz = (fz * f + rz * s) * sp;
+    const x = this.pos.x, z = this.pos.y, bx = this.blocked(x + dx, z), bz = this.blocked(x, z + dz);
+    if (!bx) this.pos.x += dx;
+    if (!bz) this.pos.y += dz;
+    // A shove is a forward step that he stopped, on either axis: wedged between him and the wall still counts.
+    const body = (X, Z) => !!(this.stalker?.blocks(X, Z, RADIUS) || this.faun?.blocks(X, Z, RADIUS));
+    this.pushing = f > 0 && ((bx && body(x + dx, z)) || (bz && body(x, z + dz)));
+    this.bob += dt * 9; this.onStep?.();
+  }
   updateVisitor(now, dt) {
     const st = this.stalker, v = this.visitor;
     st.update(dt, { t: now / 1000, x: this.pos.x, z: this.pos.y, yaw: this.yaw, elapsedMs: Date.now() - this.localStart, pushing: this.pushing });
@@ -870,19 +886,8 @@ export class MineScene {
     if (this.paused) return;
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     const startX = this.pos.x, startY = this.pos.y;
-    const { f, s, t } = this.input;
-    if (!this.dance) this.yaw -= t * TURN * dt;
-    if (!this.mining && !this.dance && (f || s)) {
-      const sp = (this.input.run && !this.chasing ? RUN_SPEED : WALK_SPEED) * dt * (f && s ? 0.75 : 1); // chasing the Heeshee: everyone walks, phone or keyboard
-      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw); // forward
-      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw); // right
-      const dx = (fx * f + rx * s) * sp, dz = (fz * f + rz * s) * sp;
-      const bx = this.blocked(this.pos.x + dx, this.pos.y), bz = this.blocked(this.pos.x, this.pos.y + dz);
-      if (!bx) this.pos.x += dx;
-      if (!bz) this.pos.y += dz;
-      this.pushing = f > 0 && (bx || bz) && !!(this.stalker?.blocks(this.pos.x + dx * 4, this.pos.y + dz * 4, RADIUS) || this.faun?.blocks(this.pos.x + dx * 4, this.pos.y + dz * 4, RADIUS));
-      this.bob += dt * 9; this.onStep?.();
-    } else this.pushing = false;
+    if (!this.dance) this.yaw -= this.input.t * TURN * dt;
+    this.walk(dt);
     if (this.stalker) this.updateVisitor(now, dt);
     if (this.faun) this.updateFaun(now, dt);
     if (this.heeshee) this.updateHeeshee(now, dt);

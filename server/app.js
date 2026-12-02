@@ -138,7 +138,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.scum = scum;
   const unregisterScumTurns = registerTurnSource(scumSource(scum));
   // Bichos (free artillery with your bugs; 24-hour goes). BICHOS_TICK_MS=0 lets tests drive the clock.
-  const bichos = new Bichos({ store: service.store, now: service.now, barn, tickMs: env.BICHOS_TICK_MS !== undefined ? Number(env.BICHOS_TICK_MS) : 30000 });
+  const bichos = new Bichos({ store: service.store, now: service.now, barn, accounts: service.accounts, tickMs: env.BICHOS_TICK_MS !== undefined ? Number(env.BICHOS_TICK_MS) : 30000 });
   service.bichos = bichos;
   const unregisterBichosTurns = registerTurnSource({ game: 'bichos', list: (player) => Object.values(bichos.doc.tables).flatMap((t) => bichosTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ code: t.code, name: t.name, path: `/bichos/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });

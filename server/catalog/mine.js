@@ -31,6 +31,11 @@ export const PART_ITEMS = [
   { id: 'part-drill', part: 'drill', name: 'Drill Arm', price: 25000, emoji: '🛠️', desc: 'Your bug drills alongside you. Every unit of acid you collect is worth a tenth more. It does not stop when you do.' },
 ].map((x) => ({ ...x, kind: 'bug', cat: 'parts', slot: 'part' }));
 
+// Miner health (`hurt` in server/mines.js). Everyone comes down with MINER_HP, and Shaft 7 never takes any off. A
+// cave-in lands once. A worm that has started drinking bites every second. Standing within `acidReach` metres of the
+// middle of the live pool burns every second.
+export const MINER_HP = 100, HARM = { cave: 35, worm: 3, acid: 5, acidReach: 0.8 };
+
 /** Shafts in elevator order. `quality` is what its acid is worth next to Shaft 7's (it multiplies every pool's richness,
  *  see richAt in server/mines.js; the bucket is 100 units everywhere),
  *  `fare` is charged at clock-in and never refunded, `caveIn` is the percent chance that reaching a pool brings the

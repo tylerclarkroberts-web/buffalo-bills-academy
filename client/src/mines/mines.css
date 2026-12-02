@@ -141,6 +141,13 @@ body.in-mines { background: #020402; }
 .m-bucket-status.sucking .m-bucket div { background: repeating-linear-gradient(90deg, #c8ff5a 0 8px, #5fd61a 8px 10px); animation: m-suck-pulse .28s linear infinite alternate; }
 .m-suck-flecks { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .m-bucket-status { position: relative; }
+/* Miner health: the same small bar in red, under the bucket, only once something has hurt you. On a short screen it sits
+   beside the bucket instead, so the row of tools below is not pushed under the SWING button. */
+.m-meters { display: grid; gap: 4px; justify-items: end; }
+@media (max-height: 480px) { .m-meters { display: flex; flex-direction: row-reverse; gap: 12px; } }
+.m-health { color: #ff7a6a; }
+.m-health .m-bucket { border-color: #ff7a6a; }
+.m-health .m-bucket div { background: repeating-linear-gradient(90deg, #ff7a6a 0 8px, #b8433e 8px 10px); }
 .m-suck-flecks i, .m-suck-drops i { position: absolute; width: 7px; height: 9px; border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%; background: radial-gradient(circle at 30% 30%, #e8ff8a, #6adf1a 55%, #1d5a06); box-shadow: 0 0 6px rgba(160, 255, 40, .8); }
 .m-suck-flecks i:nth-child(1) { left: 18%; animation: m-suck-fleck .7s linear infinite; }
 .m-suck-flecks i:nth-child(2) { left: 38%; animation: m-suck-fleck .7s .15s linear infinite; }

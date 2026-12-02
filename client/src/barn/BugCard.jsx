@@ -22,7 +22,8 @@ const GLYPH = { // 16 x 16, one filled path each
 };
 export const STAGES = ['', 'Stage II', 'Stage III'];
 const FROM = [1, PAUSED_AT + 1, STAGE_CAPS[1]]; // the level each stage starts at: hatched, evolved, rebuilt (EVOLVE_FROM and MECH_FROM in server/barn.js)
-const DOES = { strike: '', guard: 'and guards', venom: 'and poisons', pierce: 'through armour', heal: 'heals', weaken: 'and weakens', flourish: 'shows off. No damage' };
+const DOES = { strike: '', guard: 'and guards', venom: 'and poisons', pierce: 'through armour', heal: 'heals', weaken: 'and weakens', flourish: 'shows off. No damage',
+  drain: 'and drinks half back', bounce: 'sends the next hit back', spines: 'and raises spines', egg: 'and lays an egg', jam: 'and jams a move' };
 
 /** The types some species has that `type` beats, and the ones that beat it. */
 export const matchups = (type) => ({ beats: (TYPES[type]?.beats || []).filter((t) => LIVE_TYPES.includes(t)), weak: weakTo(type).filter((t) => LIVE_TYPES.includes(t)) });
@@ -85,7 +86,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
             <span className="bc-lv num" title={`Learned at level ${m.level}`}>{m.level}</span>
             <b>{m.name}</b>
             <small>{DOES[m.effect]}</small>
-            <span className="bc-pow num">{m.effect === 'heal' ? `+${m.heal}` : m.power}</span>
+            <span className="bc-pow num">{m.effect === 'heal' ? `+${m.heal}` : m.effect === 'bounce' ? '↩' : m.power}</span>
           </li>
         ))}
       </ul>

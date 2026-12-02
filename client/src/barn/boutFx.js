@@ -31,7 +31,8 @@ const BY_STYLE = {
 };
 export const STYLE_OF = Object.fromEntries(Object.entries(BY_STYLE).flatMap(([style, ids]) => ids.map((id) => [id, style])));
 export const styleOf = (species) => STYLE_OF[species] || 'charger';
-export const EFFECT_COLOR = { strike: '#ffe27a', pierce: '#9ff3ff', guard: '#ffcf5a', venom: '#8cff5a', heal: '#7dffb0', weaken: '#c58bff', flourish: '#ffd24a' };
+export const EFFECT_COLOR = { strike: '#ffe27a', pierce: '#9ff3ff', guard: '#ffcf5a', venom: '#8cff5a', heal: '#7dffb0', weaken: '#c58bff', flourish: '#ffd24a',
+  drain: '#ff7a9a', bounce: '#e8f0ff', spines: '#ffb040', egg: '#f4e8b0', jam: '#9fb4ff' };
 
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 export function rng(seed) {
@@ -54,26 +55,46 @@ export const introLine = (bout) => fill(pick(INTROS, `${seedOf(bout)}:intro`), b
 export const verdictLine = (bout) => fill(pick(VERDICTS[bout.result] || VERDICTS.draw, `${seedOf(bout)}:end`), bout);
 
 
-/** Timeline: one beat per round, with the statuses (guard, poison, weaken) the replay shows before and after it lands. */
+const DRINK = 620; // a drain holds on while it drinks
+/**
+ * Timeline: one beat per round, with the statuses the replay shows before and after it lands: guard, poison and
+ * weaken, a brace, raised spines, and how many of its own turns a bug's egg or jammed move has left.
+ */
 export function planBout(bout) {
   const fighters = [bout.you, bout.them], rounds = bout.rounds || [];
-  const status = [{ guard: false, poison: 0, weak: false }, { guard: false, poison: 0, weak: false }];
+  const status = [0, 1].map(() => ({ guard: false, poison: 0, weak: false, brace: false, spines: false, egg: 0, jam: 0 }));
   const copy = () => status.map((s) => ({ ...s }));
+  const clocks = { egg: [null, null], jam: [null, null] }; // on each side: [turns it runs for, the overall turn it began]
   const beats = []; let at = INTRO_MS;
   rounds.forEach((r, i) => {
     const special = r.type === 'move' && !!r.moveId && r.moveId !== 'basic';
-    const kind = r.type === 'venom' ? 'tick' : r.skipped ? 'skip' : r.effect === 'heal' ? 'heal' : r.effect === 'flourish' ? 'flourish' : 'attack';
+    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' ? 'brace' : r.effect === 'flourish' ? 'flourish' : 'attack';
+    const still = kind === 'tick' || kind === 'skip' || kind === 'hatch'; // nobody leaves their corner
     const charge = special ? (r.tier >= 4 ? 950 : 700) : 0;
-    const impactAt = kind === 'tick' || kind === 'skip' ? 220 : charge + (kind === 'heal' ? 320 : kind === 'flourish' ? 480 : STYLES[styleOf(fighters[r.by]?.species)].approach);
-    const stop = kind !== 'attack' || !r.hit || !(r.dmg > 0) ? 0 : r.critical ? 280 : special ? 120 : 70;
-    const dur = impactAt + stop + (kind === 'tick' || kind === 'skip' ? 520 : kind === 'flourish' ? 1100 : RECOVER + 160) + (r.critical ? 650 : 0) + BREATH;
+    const impactAt = kind === 'hatch' ? 420 : still ? 220 : charge + (kind === 'heal' ? 320 : kind === 'brace' ? 460 : kind === 'flourish' ? 480 : STYLES[styleOf(fighters[r.by]?.species)].approach);
+    const stop = kind !== 'attack' || !r.hit || !(r.dmg > 0) ? 0 : r.critical ? 280 : r.effect === 'drain' ? DRINK : special ? 120 : 70;
+    const dur = impactAt + stop + (still ? 520 : kind === 'flourish' ? 1100 : RECOVER + 160) + (r.critical ? 650 : 0) + BREATH;
     const before = copy(), me = r.by, foe = 1 - r.by;
-    if (kind === 'tick') { if (!r.pop) status[foe].poison = Math.max(0, status[foe].poison - 1); } // a venom round's `by` is the poisoner
-    else if (kind === 'attack') {
-      status[foe].guard = false; status[me].weak = false; // both are spent by any attack, hit or miss
-      if (r.effect === 'guard') status[me].guard = true;
-      if (r.hit && (r.effect === 'venom' || r.poisons)) status[foe].poison = 2; // a venom move, or any hit from a Toxic bug
-      if (r.hit && r.effect === 'weaken') status[foe].weak = true;
+    if (kind === 'hatch') clocks.egg[foe] = null; // like venom, an egg's round is `by` whoever laid it
+    else if (kind === 'tick') { if (!r.pop) status[foe].poison = Math.max(0, status[foe].poison - 1); } // a venom round's `by` is the poisoner
+    else if (r.type === 'move' && !r.skipped) {
+      status[foe].brace = false; // a brace covers one action of the other bug's, whatever it was
+      if (kind === 'brace') status[me].brace = true;
+      if (kind === 'attack') {
+        status[foe].guard = false; status[foe].spines = false; status[me].weak = false; // all spent by any attack, hit or miss
+        if (r.effect === 'guard') status[me].guard = true;
+        if (r.effect === 'spines') status[me].spines = true;
+        const landed = r.hit && !r.bounced; // nothing that rides on a hit gets past a brace
+        if (landed && (r.effect === 'venom' || r.poisons)) status[foe].poison = 2; // a venom move, or any hit from a Toxic bug
+        if (landed && r.effect === 'weaken') status[foe].weak = true;
+        if (r.laid) clocks.egg[foe] = [r.laid, r.turn];
+        if (r.jammed) clocks.jam[foe] = [r.jammed, r.turn];
+      }
+    }
+    // Bugs act in turn, so a clock loses one for every second overall turn. An egg stays put until its own round says it hatched.
+    for (const s of [0, 1]) for (const what of ['egg', 'jam']) {
+      const [n, since] = clocks[what][s] || [0, 0], left = Number.isFinite(r.turn) ? n - Math.ceil((r.turn - since) / 2) : n;
+      status[s][what] = !n ? 0 : what === 'egg' ? Math.max(1, left) : Math.max(0, left);
     }
     beats.push({ i, at, dur, charge, impactAt, stop, special, kind, r, before, after: copy() });
     at += dur;
@@ -142,13 +163,38 @@ function motion(style, lt, A, I, R) {
   }
 }
 
+/** Thrown back off a brace: past its own corner, tumbling, then onto its feet again. `k` runs 0 to 1 from the moment it met the steam. */
+function flung(style, k) {
+  const spray = style === 'sprayer', from = spray ? 0 : 1, e = ease.out(clamp01(k / 0.7)); // a sprayer never left its corner
+  return { f: k < 0.45 ? from - (from + 0.3) * ease.out(k / 0.45) : -0.3 * (1 - ease.inOut((k - 0.45) / 0.55)),
+    alt: (style === 'flyer' ? 0.08 + 0.12 * k : 0) + 0.3 * Math.sin(Math.PI * clamp01(k / 0.6)), spin: spray ? Math.PI * (1 + 3 * e) : Math.PI * 4 * e };
+}
+
+// A particle with a negative `age` waits that long before it appears.
 function spawn(fx, n, make) { for (let k = 0; k < n; k++) fx.parts.push({ age: 0, vx: 0, vy: 0, g: 0, drag: 1, ...make(k) }); }
 const R = Math.random;
+const snap = (v, u) => Math.round(v / u) * u;
+const EGG_AT = [0.03, -0.05]; // where a laid egg sits on a bug, in sprite sizes from its middle
+const STEAM = ['#ffffff', '#fff4d0', '#ffd9a0'];
 
-function impact(fx, beat, P, ST, size, u, tx, ty) {
+function impact(fx, beat, P, ST, F, size, u, tx, ty) {
   const r = beat.r, a = r.by, d = 1 - a, src = P[a], tgt = P[d], color = EFFECT_COLOR[r.effect] || EFFECT_COLOR.strike;
-  const font = Math.round(size * (r.critical ? 0.24 : 0.16));
-  const text = (txt, c, at, big = font) => spawn(fx, 1, () => ({ kind: 'text', text: txt, color: c, x: at.x, y: at.y - at.alt - size * 0.32, vy: -size * 0.5, life: 1000, size: big }));
+  const font = Math.round(size * (r.critical ? 0.24 : 0.16)), word = Math.round(size * 0.14);
+  const text = (txt, c, at, big = font, wait = 0, up = 0) => spawn(fx, 1, () => ({ kind: 'text', text: txt, color: c, x: at.x, y: at.y - at.alt - size * (0.32 + up * 0.17), vy: -size * 0.5, life: 1000, size: big, age: -wait })); // `up`: rows above the usual place
+  if (beat.kind === 'hatch') { // the egg on the other bug: shell everywhere, and what was in it goes straight down into its host
+    const ex = tgt.x + size * EGG_AT[0], ey = tgt.y - tgt.alt + size * EGG_AT[1];
+    spawn(fx, 20, (k) => ({ kind: 'px', color: R() < 0.7 ? '#f4e8b0' : '#ffffff', x: ex, y: ey, vx: (R() - 0.5) * size * 2, vy: -size * (0.5 + R() * 1.2), g: size * 3.4, life: 760, size: u * (k < 4 ? 5 : 2 + (R() * 2 | 0)) })); // (the first few are the big bits of shell)
+    spawn(fx, 1, () => ({ kind: 'star', color: '#fff4d0', x: ex, y: ey, life: 300, size: size * 0.2 }));
+    spawn(fx, 1, () => ({ kind: 'ring', color: EFFECT_COLOR.egg, x: ex, y: ey, life: 420, size: size * 0.42 }));
+    spawn(fx, 1, () => ({ kind: 'grub', x: ex, y: ey, life: 1050, size: u * 3 }));
+    text(`-${r.dmg}`, EFFECT_COLOR.egg, tgt); return;
+  }
+  if (beat.kind === 'brace') { // a bombardier's back end, now pointing at the other bug, comes up to pressure
+    const bx = src.x + tx * size * 0.3, by = src.y - src.alt + ty * size * 0.3;
+    spawn(fx, 10, () => ({ kind: 'puff', color: STEAM[R() * 3 | 0], x: bx, y: by, vx: (R() - 0.5) * size * 0.9, vy: -size * (0.2 + R() * 0.7), drag: 0.92, life: 500 + R() * 300, size: u * (2 + (R() * 2 | 0)) }));
+    spawn(fx, 1, () => ({ kind: 'ring', color, x: src.x, y: src.y - src.alt, life: 520, size: size * 0.6 }));
+    text('BRACED', color, src, word); return;
+  }
   if (beat.kind === 'tick') { // venom damage on the poisoned side
     spawn(fx, 12, () => ({ kind: 'px', color: R() < 0.5 ? '#8cff5a' : '#3c9a2a', x: tgt.x + (R() - 0.5) * size * 0.4, y: tgt.y - tgt.alt, vx: (R() - 0.5) * size, vy: -size * (0.6 + R()), g: size * 2.4, life: 600, size: u * 2 }));
     text(`-${r.dmg}`, '#8cff5a', tgt); return;
@@ -158,8 +204,15 @@ function impact(fx, beat, P, ST, size, u, tx, ty) {
     spawn(fx, 1, () => ({ kind: 'ring', color: '#7dffb0', x: src.x, y: src.y - src.alt, life: 600, size: size * 0.6 }));
     text(`+${r.healed}`, '#7dffb0', src); return;
   }
+  if (r.bounced) { // it met a brace: boiling steam in three quick pops, the way a bombardier fires, and the whole blow goes home
+    const bx = tgt.x - tx * size * 0.3, by = tgt.y - tgt.alt - ty * size * 0.3;
+    for (let pop = 0; pop < 3; pop++) spawn(fx, 16, () => { const v = size * (2.2 + R() * 3.4), turn = (R() - 0.5) * 0.8, c = Math.cos(turn), s = Math.sin(turn);
+      return { kind: 'puff', age: -pop * 85, color: STEAM[R() * 3 | 0], x: bx, y: by, vx: (-tx * c + ty * s) * v, vy: (-ty * c - tx * s) * v, drag: 0.93, life: 460 + R() * 320, size: u * (4 + (R() * 4 | 0)) }; });
+    spawn(fx, 1, () => ({ kind: 'star', color: '#fff4d0', x: bx, y: by, life: 380, size: size * 0.3 }));
+    text('BOUNCED', EFFECT_COLOR.bounce, tgt, word); text(`-${r.back}`, '#ff8a5a', src); return;
+  }
   if (!r.hit) {
-    text('MISS', '#d8d0c8', tgt, Math.round(size * 0.14));
+    text('MISS', '#d8d0c8', tgt, word);
     spawn(fx, 8, () => ({ kind: 'px', color: '#a08060', x: tgt.x, y: tgt.y, vx: (R() - 0.5) * size * 1.2, vy: -R() * size * 0.3, drag: 0.9, life: 450, size: u * 2 }));
     return;
   }
@@ -174,11 +227,78 @@ function impact(fx, beat, P, ST, size, u, tx, ty) {
   if (r.effect === 'weaken') spawn(fx, 1, () => ({ kind: 'spiral', color, x: tgt.x, y: tgt.y - tgt.alt - size * 0.1, life: 900, size: size * 0.32 }));
   if (r.effect === 'guard') spawn(fx, 1, () => ({ kind: 'ring', color, x: src.x, y: src.y - src.alt, life: 520, size: size * 0.65 }));
   text(String(r.dmg), r.critical ? '#ff5a3a' : '#fff4c8', tgt);
+  const sy = src.y - src.alt, ty0 = tgt.y - tgt.alt;
+  if (r.effect === 'drain') { // beads of the other bug, in its own colours, run up into the drinker while it holds on
+    const pal = BY_ID[F[d]?.species]?.look?.pal || [], tones = [pal[3], pal[4], pal[2], '#ff7a9a'].filter(Boolean);
+    const n = Math.max(8, Math.min(18, 6 + (r.healed || 0)));
+    spawn(fx, n, (k) => ({ kind: 'bead', age: -(k / n) * (DRINK - 330), color: tones[k % tones.length], x: tgt.x + tx * size * 0.1 + (R() - 0.5) * size * 0.34, y: ty0 + ty * size * 0.1 + (R() - 0.5) * size * 0.34,
+      x1: src.x + (R() - 0.5) * size * 0.1, y1: sy + (R() - 0.5) * size * 0.1, amp: (R() - 0.5) * size * 0.36, life: 280 + R() * 50, size: u * 3 }));
+    if (r.healed) text(`+${r.healed}`, color, src, font, DRINK - 160);
+  }
+  if (r.effect === 'jam') { // a tiger moth's clicks: rings of static over the other bug, in bursts
+    for (let click = 0; click < 3; click++) spawn(fx, 1, () => ({ kind: 'static', age: -click * 120, color, x: tgt.x, y: ty0, life: 560, size: size * 0.7, seed: click * 7 + beat.i }));
+    if (r.jammed) text('JAMMED', color, tgt, word, 120, 1);
+  }
+  if (r.laid) spawn(fx, 1, () => ({ kind: 'egg', x: src.x, y: sy, x1: tgt.x + size * EGG_AT[0], y1: ty0 + size * EGG_AT[1], amp: size * 0.34, life: LAY, size: u }));
+  if (r.back) { // it hit raised spines: a puncture where it went in, and it pays for it
+    const nx = src.x + tx * size * 0.2, ny = sy + ty * size * 0.2;
+    spawn(fx, 1, () => ({ kind: 'star', color: EFFECT_COLOR.spines, x: nx, y: ny, life: 320, size: size * 0.14 }));
+    spawn(fx, 9, () => ({ kind: 'px', color: R() < 0.6 ? '#ff5a3a' : '#c8202a', x: nx, y: ny, vx: -tx * size * (0.3 + R() * 0.9) + (R() - 0.5) * size * 0.6, vy: -size * (0.3 + R() * 0.8), g: size * 3, life: 620, size: u * (1 + (R() * 2 | 0)) }));
+    text(`-${r.back}`, EFFECT_COLOR.spines, src, font, 120);
+  }
+}
+
+// ---------- what the stranger moves leave on a bug: thorns, an egg, a back end at pressure, static ----------
+const LAY = 380; // ms an egg is in the air
+/** Raised spines round a bug: `k` 0 (flat) to 1 (up), past 1 as they jab. Drawn under the bug, so only the points show. */
+function drawThorns(x, p, size, u, t, k) {
+  const n = 14, cy = p.y - p.alt;
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2 + 0.22, c = Math.cos(ang), s = Math.sin(ang);
+    const r0 = size * 0.22, len = size * (0.17 + 0.025 * Math.sin(t / 170 + i * 2.4)) * k, steps = Math.max(2, Math.round(len / u));
+    for (let j = 0; j <= steps; j++) {
+      const q = j / steps, w = u * (q < 0.45 ? 3 : q < 0.8 ? 2 : 1), rr = r0 + len * q;
+      x.fillStyle = q >= 0.8 ? '#fff4c8' : q >= 0.45 ? '#ffb040' : '#9a5a16';
+      x.fillRect(snap(p.x + c * rr * 0.9 - w / 2, u), snap(cy + s * rr - w / 2, u), w, w);
+    }
+  }
+}
+const EGG = ['..###..', '.#####.', '.#####.', '#######', '#######', '#######', '#######', '.#####.', '..###..'];
+const CRACKS = [[], [[3, 3], [2, 4], [3, 5]], [[3, 1], [4, 2], [3, 3], [2, 4], [3, 5], [4, 6], [5, 3], [1, 5]]];
+/** A wasp's egg. `stage` 1 to 3 as its turns run out: it rocks now and then, then often and cracked, then without stopping. 4 is the moment before it hatches; 0 holds it still. */
+function drawEgg(x, cx, cy, u, t, stage) {
+  const e = u * 2, w = 7 * e, h = 9 * e;
+  const fit = (every, on) => Math.max(0, 1 - (t % every) / on); // a rock that dies away, every so often
+  const rock = stage >= 4 ? Math.sin(t / 20) * 0.5 : stage === 3 ? Math.sin(t / 42) * 0.3 : stage === 2 ? Math.sin(t / 60) * 0.3 * fit(1000, 560) : stage === 1 ? Math.sin(t / 90) * 0.2 * fit(2100, 620) : 0;
+  x.save(); x.translate(Math.round(cx), Math.round(cy + h / 2)); x.rotate(rock); x.translate(-w / 2, -h);
+  const cells = (paint) => EGG.forEach((row, rw) => [...row].forEach((ch, c) => { if (ch === '#') paint(c, rw); }));
+  x.fillStyle = '#2a1c08'; cells((c, rw) => x.fillRect(c * e - e / 2, rw * e - e / 2, e * 2, e * 2)); // an outline, half a cell wide
+  cells((c, rw) => { x.fillStyle = c >= 5 || rw >= 7 ? '#cdb878' : '#f4e8b0'; x.fillRect(c * e, rw * e, e, e); });
+  x.fillStyle = '#ffffff'; for (const [c, rw] of [[3, 1], [2, 2], [2, 3]]) x.fillRect(c * e, rw * e, e, e);
+  x.fillStyle = '#4a3410'; for (const [c, rw] of CRACKS[Math.max(0, Math.min(2, stage - 1))]) x.fillRect(c * e, rw * e, e, e);
+  x.restore();
+}
+/** The glow at a braced bombardier's back end. */
+function drawPressure(x, bx, by, size, t) {
+  const rr = size * (0.2 + 0.035 * Math.sin(t / 70)), gl = x.createRadialGradient(bx, by, rr * 0.1, bx, by, rr);
+  gl.addColorStop(0, 'rgba(255,246,214,.9)'); gl.addColorStop(0.45, 'rgba(255,150,60,.5)'); gl.addColorStop(1, 'rgba(255,120,40,0)');
+  x.fillStyle = gl; x.beginPath(); x.arc(bx, by, rr, 0, Math.PI * 2); x.fill();
+}
+/** Static round a jammed bug: short dashes that jump about, a new set every 70 ms. */
+function drawStatic(x, p, size, u, t, s) {
+  const rand = rng(`${Math.floor(t / 70)}:${s}`);
+  for (let i = 0; i < 14; i++) {
+    const ang = rand() * Math.PI * 2, rr = size * (0.24 + rand() * 0.2);
+    x.globalAlpha = 0.5 + rand() * 0.5; x.fillStyle = rand() < 0.5 ? '#9fb4ff' : '#ffffff';
+    x.fillRect(snap(p.x + Math.cos(ang) * rr, u), snap(p.y - p.alt + Math.sin(ang) * rr * 0.9, u), u * (2 + (rand() * 4 | 0)), u * (rand() < 0.3 ? 2 : 1));
+  }
+  x.globalAlpha = 1;
 }
 
 function drawParts(x, fx, dt, u) {
   fx.parts = fx.parts.filter((p) => (p.age += dt) < p.life);
   for (const p of fx.parts) {
+    if (p.age < 0) continue; // not yet
     const k = p.age / p.life, damp = p.drag ** (dt / 16);
     p.vy += (p.g * dt) / 1000; p.vx *= damp; p.vy *= damp; p.x += (p.vx * dt) / 1000; p.y += (p.vy * dt) / 1000;
     x.globalAlpha = p.kind === 'text' ? clamp01((1 - k) * 2.5) : 1 - k; x.fillStyle = x.strokeStyle = p.color;
@@ -194,6 +314,23 @@ function drawParts(x, fx, dt, u) {
         x.lineWidth = u * (i ? 2 : 3); x.strokeStyle = i ? p.color : '#ffffff'; x.beginPath(); x.moveTo(p.x - c * len / 2 - s * o, p.y - s * len / 2 + c * o); x.lineTo(p.x + c * len / 2 - s * o, p.y + s * len / 2 + c * o); x.stroke(); } break;
       case 'lance': x.lineCap = 'round'; x.lineWidth = p.size * (1 - k) + 1; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x1, p.y1); x.stroke(); x.strokeStyle = '#ffffff'; x.lineWidth = Math.max(1, p.size * 0.4 * (1 - k)); x.stroke(); break;
       case 'spiral': x.lineWidth = u * 1.5; x.beginPath(); for (let i = 0; i < 40; i++) { const ang = i * 0.45 + k * 8, rr = (i / 40) * p.size; x.lineTo(p.x + Math.cos(ang) * rr, p.y + Math.sin(ang) * rr * 0.5); } x.stroke(); break;
+      case 'puff': { const s = Math.max(u, snap(p.size * (0.7 + k * 1.4), u)); x.globalAlpha = (1 - k) * 0.9; x.fillRect(snap(p.x - s / 2, u), snap(p.y - s / 2, u), s, s); break; } // steam: a square that swells as it thins
+      case 'bead': { // from where it was drunk to who is drinking, on a slight curve
+        const q = ease.in(k), len = Math.hypot(p.x1 - p.x, p.y1 - p.y) || 1, bow = Math.sin(Math.PI * q) * p.amp;
+        const bx = snap(p.x + (p.x1 - p.x) * q - ((p.y1 - p.y) / len) * bow, u), by = snap(p.y + (p.y1 - p.y) * q + ((p.x1 - p.x) / len) * bow, u);
+        x.globalAlpha = 1; x.fillStyle = '#1a0a00'; x.fillRect(bx - u, by - u, p.size + u * 2, p.size + u * 2); x.fillStyle = p.color; x.fillRect(bx, by, p.size, p.size); x.fillStyle = '#ffffff'; x.fillRect(bx, by, u, u); break; }
+      case 'static': { // a ring of dashes with gaps that move, a new set every 45 ms
+        const rr = p.size * (0.2 + 0.8 * ease.out(k)), step = Math.floor(p.age / 45); x.globalAlpha = Math.min(1, (1 - k) * 1.8);
+        for (let i = 0; i < 44; i++) { const h = (Math.imul(step * 31 + i * 17 + p.seed * 101 + 7, 2654435761) >>> 9) % 60; if (h % 4 === 0) continue;
+          const ang = (i / 44) * Math.PI * 2; x.fillStyle = h % 3 ? p.color : '#ffffff'; x.fillRect(snap(p.x + Math.cos(ang) * rr, u), snap(p.y + Math.sin(ang) * rr * 0.82, u), u * (2 + (h % 3)), u * 2); }
+        break; }
+      case 'egg': { const q = k, ex = p.x + (p.x1 - p.x) * q, ey = p.y + (p.y1 - p.y) * q - Math.sin(Math.PI * q) * p.amp; x.globalAlpha = 1; drawEgg(x, ex, ey, p.size, 0, 0); break; } // laid: one short arc onto the other bug
+      case 'grub': { // out of the shell, one look round, and down into the bug it was laid on
+        const s = p.size, down = clamp01((k - 0.4) / 0.6); x.globalAlpha = 1;
+        for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 5; i++) { if ((i + 1) / 5 <= down) continue; // head first
+          const gx = snap(p.x + (i - 2) * s + Math.sin(k * 30 + i * 1.2) * s * 0.5, u), gy = snap(p.y - s * 2 * Math.sin(Math.PI * clamp01(k / 0.4)) * (1 - i / 6) + down * s * 2, u);
+          if (!pass) { x.fillStyle = '#2a1c08'; x.fillRect(gx - u, gy - u, s + u * 2, s + u * 2); } else { x.fillStyle = i ? (i % 2 ? '#fff8e0' : '#e8d8a8') : '#7a4a1a'; x.fillRect(gx, gy, s, s); } }
+        break; }
       default: break;
     }
   }
@@ -293,6 +430,7 @@ function drawFighter(x, f, p, size, face) {
     x.fillStyle = 'rgba(0,0,0,.32)';
     x.beginPath(); x.ellipse(0, s * 0.42, s * 0.22, s * 0.07, 0, 0, Math.PI * 2); x.fill();
   }
+  if (p.glitch) { x.globalAlpha = 0.6; x.drawImage(tinted(img, '#58e0ff'), -s / 2 - p.glitch, -s / 2, s, s); x.drawImage(tinted(img, '#ff58d0'), -s / 2 + p.glitch, -s / 2, s, s); x.globalAlpha = 1; } // jammed: it comes apart into two colours
   x.drawImage(p.flash ? tinted(img, p.flash) : img, -s / 2, -s / 2, s, s);
   if (p.tint) { x.globalAlpha = p.tint[1]; x.drawImage(tinted(img, p.tint[0]), -s / 2, -s / 2, s, s); }
   x.restore();
@@ -328,13 +466,17 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
   if (beat && !reduced) {
     const r = beat.r, A = beat.charge, I = beat.impactAt, Rr = I + beat.stop;
     if (beat.kind === 'tick') { const q = P[1 - r.by]; if (lt < 420) { q.x += Math.sin(lt / 18) * size * 0.02; q.flash = lt < 260 && Math.floor(lt / 60) % 2 ? (r.pop ? '#ffb040' : '#8cff5a') : null; } }
+    else if (beat.kind === 'hatch') { const q = P[1 - r.by], since = lt - I; // the egg does the shaking until it goes (see the statuses below), then its host does
+      if (since >= 0 && since < 460) { q.x += Math.sin(since / 16) * size * 0.03; q.flash = since < 300 && Math.floor(since / 60) % 2 ? EFFECT_COLOR.egg : null; shake = 5 * (u / 3) * (1 - since / 460); } }
     else if (beat.kind === 'skip') { if (lt < 520) P[r.by].rot += Math.sin(lt / 70) * 0.16 * (1 - lt / 520); }
     else {
       const a = r.by, d = 1 - a, p = P[a], q = P[d], [tx, ty] = toward(a); attacker = a;
       if (lt < A) { p.sy *= 0.92; p.x += (R() - 0.5) * size * 0.012; p.aura = clamp01(lt / 220); dim = 0.5 * clamp01(lt / 160) * clamp01((A - lt) / 160 + 0.2); }
       else if (beat.kind === 'heal' || beat.kind === 'flourish') { const k = clamp01((lt - A) / (I - A + 380)); p.alt += Math.sin(Math.PI * k) * size * 0.08; if (lt >= I && lt < I + 320) p.flash = Math.floor((lt - I) / 70) % 2 ? null : (beat.kind === 'flourish' ? '#ffd24a' : '#7dffb0'); }
+      else if (beat.kind === 'brace') { if (lt >= I && lt < I + 300) p.flash = Math.floor((lt - I) / 70) % 2 ? null : '#ffd9a0'; } // (the turn itself is with the statuses below)
       else {
-        const m = motion(ST[a], lt, A, I, Rr), reach = Math.max(0, dist - size * 0.62);
+        const thrown = r.bounced && lt >= I ? clamp01((lt - I) / 760) : -1; // off a brace: no walking back from that
+        const m = thrown >= 0 ? flung(ST[a], thrown) : motion(ST[a], lt, A, I, Rr), reach = Math.max(0, dist - size * 0.62);
         p.x += tx * reach * m.f; p.y += ty * reach * m.f; if (m.alt != null) p.alt = m.alt * size;
         p.spin = m.spin || 0; p.turn = m.turn || 0; p.sx *= m.sx || 1; p.sy *= m.sy || 1; p.rot += m.wig || 0;
         if (lt >= A && lt < I) { const app = (lt - A) / (I - A);
@@ -343,9 +485,26 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
           if (ST[a] === 'flyer' && R() < dt / 60) spawn(fx, 1, () => ({ kind: 'px', color: 'rgba(255,255,255,.5)', x: p.x, y: p.y - p.alt, life: 260, size: u }));
         }
         if (!r.hit) { const k = clamp01((lt - (I - 180)) / 460), side = beat.i % 2 ? 1 : -1, o = Math.sin(Math.PI * k) * size * 0.42 * side; q.x += -ty * o; q.y += tx * o; }
+        else if (thrown >= 0) { // scalded, and the bombardier kicks back like a small cannon
+          const since = lt - I, kick = size * 0.05 * Math.max(0, 1 - since / 200);
+          if (since < 300) p.flash = Math.floor(since / 55) % 2 ? '#ff8a5a' : '#ffffff'; else p.tint = ['#ff5a3a', 0.4 * (1 - thrown)];
+          q.x += tx * kick; q.y += ty * kick;
+          if (since < 380) shake = 9 * (u / 3) * (1 - since / 380);
+          if (since < 120) flash = 0.3 * (1 - since / 120);
+        }
         else if (r.dmg > 0 && lt >= I) {
           if (lt < Rr + 140) q.flash = Math.floor((lt - I) / 55) % 2 ? null : '#ffffff';
-          if (lt < Rr) q.x += (R() - 0.5) * size * 0.03;
+          if (r.effect === 'drain') { // it holds on and drinks: the drinker swells, the other bug is squeezed
+            const sip = clamp01((lt - I) / DRINK), full = 1 + 0.16 * ease.out(sip) * (1 - ease.inOut(clamp01((lt - Rr) / 500))), wring = 1 - 0.09 * Math.sin(Math.PI * sip);
+            p.sx *= full; p.sy *= full; q.sx *= wring; q.sy *= wring;
+            if (lt < Rr) { q.flash = null; q.tint = ['#ffffff', 0.35 * Math.sin(Math.PI * sip)]; p.tint = [EFFECT_COLOR.drain, 0.3 * sip]; q.x += (R() - 0.5) * size * 0.012; } else p.tint = [EFFECT_COLOR.drain, 0.3 * (1 - clamp01((lt - Rr) / 400))];
+          }
+          else if (lt < Rr) q.x += (R() - 0.5) * size * 0.03;
+          if (r.jammed && lt < I + 640) { const fade = 1 - (lt - I) / 640; q.glitch = u * 4 * fade * (Math.floor(lt / 50) % 3 ? 1 : 0.3); q.x += (Math.floor(lt / 40) % 2 ? 1 : -1) * u * 1.5 * fade; }
+          if (r.back) { // spines: it yelps, and leaves faster than it came
+            const since = lt - I; if (since < 320) { p.flash = Math.floor(since / 60) % 2 ? null : EFFECT_COLOR.spines; p.x += (R() - 0.5) * size * 0.04; }
+            p.alt += Math.sin(Math.PI * clamp01((lt - Rr) / 320)) * size * 0.14;
+          }
           const k = clamp01((lt - Rr) / 520), push = size * (0.08 + r.tier * 0.025) * (r.critical ? 2 : 1) * ease.out(clamp01(k * 4)) * (1 - ease.inOut(k));
           q.x += tx * push; q.y += ty * push;
           const since = lt - I; if (since < beat.stop + 320) shake = (r.critical ? 22 : beat.special ? 6 + r.tier * 3 : 4) * (u / 3) * (1 - since / (beat.stop + 320));
@@ -353,7 +512,7 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
         }
       }
     }
-    if (beat.kind !== 'skip' && lt >= I && !fx.fired.has(beat.i)) { fx.fired.add(beat.i); impact(fx, beat, P, ST, size, u, ...toward(beat.r.by)); }
+    if (beat.kind !== 'skip' && lt >= I && !fx.fired.has(beat.i)) { fx.fired.add(beat.i); impact(fx, beat, P, ST, F, size, u, ...toward(beat.r.by)); }
   }
 
   const ended = loc.phase === 'finish' || loc.phase === 'done';
@@ -371,6 +530,26 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
 
   const status = loc.phase === 'intro' || ended ? null : beat ? (lt >= beat.impactAt ? beat.after : beat.before) : plan.beats.length ? plan.beats[plan.beats.length - 1].after : null;
   if (status && !reduced) P.forEach((p, s) => { if (status[s].poison) { p.tint ||= ['#5aff3a', 0.22 + 0.12 * Math.sin(t / 180)]; if (R() < dt / 260) spawn(fx, 1, () => ({ kind: 'px', color: '#8cff5a', x: p.x + (R() - 0.5) * size * 0.4, y: p.y - p.alt, vy: -size * 0.35, life: 700, size: u * 2 })); } });
+  // What the stranger moves leave on a bug, and how each arrives and goes within the beat that changes it (statuses switch as the blow lands).
+  const worn = [0, 1].map(() => ({ thorns: 0, egg: 0, steam: 0, static: 0 }));
+  if (status && !reduced) P.forEach((p, s) => {
+    const [tx, ty] = toward(s), was = beat ? beat.before[s] : status[s], since = beat ? lt - beat.impactAt : 0, landed = !!beat && since >= 0, w = worn[s];
+    // a brace: the bombardier turns its back end to the other bug and holds it there, shaking; once the brace is spent it turns round again
+    const turn = beat?.kind === 'brace' && beat.r.by === s && !landed ? ease.inOut(clamp01((lt - beat.charge) / (beat.impactAt - beat.charge)))
+      : status[s].brace ? 1 : was.brace && landed ? 1 - ease.inOut(clamp01((since - 380) / 420)) : 0;
+    if (turn) { p.turn = (p.turn || 0) + Math.PI * turn; p.sy *= 1 - 0.08 * turn; }
+    if (status[s].brace) { w.steam = 1; p.x += (R() - 0.5) * u; if (R() < dt / 130) spawn(fx, 1, () => ({ kind: 'puff', color: STEAM[R() * 3 | 0], x: p.x + tx * size * 0.3 + (R() - 0.5) * size * 0.1, y: p.y - p.alt + ty * size * 0.3, vx: (R() - 0.5) * size * 0.2, vy: -size * (0.25 + R() * 0.3), life: 600, size: u * 2 })); }
+    // spines: out with a snap; they jab whatever lands on them and are shed, or fold away when the attack missed
+    if (status[s].spines) w.thorns = !was.spines && landed ? ease.out(clamp01(since / 150)) * (1 + 0.45 * Math.max(0, 1 - since / 340)) : 1;
+    else if (was.spines && landed) {
+      w.thorns = beat.r.back ? (since < 130 ? 1.7 : 1.7 * (1 - clamp01((since - 130) / 260))) : 1 - clamp01(since / 220);
+      if (beat.r.back && !fx.shed?.has(beat.i) && since >= 130) { (fx.shed ||= new Set()).add(beat.i); spawn(fx, 12, () => { const ang = R() * Math.PI * 2; return { kind: 'px', color: R() < 0.5 ? '#ffb040' : '#9a5a16', x: p.x + Math.cos(ang) * size * 0.34, y: p.y - p.alt + Math.sin(ang) * size * 0.34, vx: Math.cos(ang) * size * 0.5, vy: Math.sin(ang) * size * 0.5 - size * 0.3, g: size * 2.6, life: 600, size: u * 2 }; }); }
+    }
+    // an egg: it waits for the thrown one to land, rocks harder as its turns run out, and goes mad just before it hatches
+    if (status[s].egg && !(beat?.r.laid && !was.egg && since < LAY)) w.egg = beat?.kind === 'hatch' && beat.r.by !== s ? 4 : Math.max(1, Math.min(3, 4 - status[s].egg));
+    // a jammed bug: static round it, and now and then it comes apart for a moment
+    if (status[s].jam && !(landed && beat.r.jammed && !was.jam && since < 640)) { w.static = 1; if (t % 1900 < 140) p.glitch = u * 3; }
+  });
 
   x.save();
   if (shake) x.translate((R() - 0.5) * shake * 2, (R() - 0.5) * shake * 2);
@@ -384,7 +563,12 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
     if (p.aura) { const col = EFFECT_COLOR[beat.r.effect] || '#ffe27a', rr = size * (0.62 + 0.06 * Math.sin(t / 60)), gl = x.createRadialGradient(p.x, p.y - p.alt, rr * 0.2, p.x, p.y - p.alt, rr);
       gl.addColorStop(0, `${col}aa`); gl.addColorStop(1, `${col}00`); x.globalAlpha = p.aura; x.fillStyle = gl; x.beginPath(); x.arc(p.x, p.y - p.alt, rr, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
       if (R() < dt / 22) { const ang = R() * Math.PI * 2, d0 = size * 0.85; spawn(fx, 1, () => ({ kind: 'px', color: R() < 0.5 ? col : '#ffffff', x: p.x + Math.cos(ang) * d0, y: p.y - p.alt + Math.sin(ang) * d0, vx: -Math.cos(ang) * d0 * 3, vy: -Math.sin(ang) * d0 * 3, life: 300, size: u * 2 })); } }
+    const w = worn[s], [tx, ty] = toward(s);
+    if (w.thorns) drawThorns(x, p, size, u, t, w.thorns);
     drawFighter(x, F[s], p, size, face[s]);
+    if (w.steam) drawPressure(x, p.x + tx * size * 0.28, p.y - p.alt + ty * size * 0.28, size, t);
+    if (w.egg) drawEgg(x, p.x + size * EGG_AT[0], p.y - p.alt + size * EGG_AT[1], u, t, w.egg);
+    if (w.static) drawStatic(x, p, size, u, t, s);
     if (s === 1 && jar) drawJar(x, p, size, u, jar);
     if (status?.[s].guard && !reduced) { const rr = size * 0.5, a0 = t / 900; x.strokeStyle = '#ffcf5a'; x.globalAlpha = 0.55 + 0.2 * Math.sin(t / 150); x.lineWidth = u * 2; x.beginPath();
       for (let i = 0; i <= 6; i++) { const ang = a0 + (i / 6) * Math.PI * 2; x.lineTo(p.x + Math.cos(ang) * rr, p.y - p.alt + Math.sin(ang) * rr); } x.stroke(); x.globalAlpha = 0.08; x.fillStyle = '#ffcf5a'; x.fill(); x.globalAlpha = 1; }

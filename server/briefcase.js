@@ -1,8 +1,9 @@
-// The Briefcase: a read-only look at everything a player is holding.
+// The Briefcase: a look at everything a player is holding.
 // Sources: the General Store bag (shop.json), cigarettes bummed off mine NPCs (npcs.json),
 // and gym gear currently on a bug. Bugs themselves live in the Barn — we only link there.
-// Never moves money, never changes counts, never writes a document.
+// view() is read-only and never writes a document. Feeding or healing a bug from the page goes through the shop.
 import { ITEM } from './catalog/index.js';
+import { idOf } from './barn.js';
 import { GEAR, gearOn, gymReadyAt } from './engine/gym.js';
 
 /** Cigarettes pocketed from miners. A keepsake count in npcs.json, not a Smoke Shop item. */
@@ -44,8 +45,8 @@ export function groupOf(x) {
 export function usedFor(x) {
   if (x?.id === BUMMED.id) return BUMMED.used;
   if (x?.id === 'jar') return 'Throw it in the mines or on the circuit';
-  if (x?.use === 'heal') return 'Use in the mines or the barn';
-  if (x?.use === 'food') return 'Feed a bug in the Barn (packs a fight lunch)';
+  if (x?.use === 'food') return 'Feed to a bug';
+  if (x?.use === 'heal') return 'Heal a bug';
   if (x?.use === 'feeder') return 'Stock on a bug in the Barn (14d full needs)';
   if (x?.use) return 'Use in the barn';
   if (x?.kind === 'tobacco') {
@@ -84,6 +85,11 @@ function publicItem(x, count, extra = {}) {
     worn: !!extra.worn,
     wornBy: extra.wornBy || null,
     ...(extra.daysLeft != null ? { daysLeft: extra.daysLeft } : {}),
+    ...(x.use ? { use: x.use } : {}),
+    ...(x.food ? { food: x.food } : {}),
+    ...(x.heal ? { heal: x.heal } : {}),
+    ...(x.hp ? { hp: x.hp } : {}),
+    ...(x.days ? { days: x.days } : {}),
   };
 }
 
@@ -144,9 +150,10 @@ export class Briefcase {
     })).filter((g) => g.kinds > 0);
 
     const pens = this.pens(pid);
-    const bugs = pens.filter((pen) => pen.stage === 'creature').length;
+    const creatures = pens.filter((pen) => pen.stage === 'creature' && !pen.farmedAt).map((pen) => ({ id: idOf(pen), name: pen.name }));
+    const bugs = creatures.length;
 
-    return { total, kinds: items.length, items, groups, preview: previewOf(items), bugs, empty: items.length === 0 };
+    return { total, kinds: items.length, items, groups, preview: previewOf(items), bugs, creatures, empty: items.length === 0 };
   }
 
   pens(pid) {
@@ -189,5 +196,5 @@ export class Briefcase {
 }
 
 function emptyView() {
-  return { total: 0, kinds: 0, items: [], groups: [], preview: [], bugs: 0, empty: true };
+  return { total: 0, kinds: 0, items: [], groups: [], preview: [], bugs: 0, creatures: [], empty: true };
 }

@@ -242,3 +242,50 @@
 .app .bx-sd { top: 60px; }
 
 /* lobby card */
+
+/* ---------------------------------------------------------------- tutorial and bonuses */
+/* a control the coach is pointing at */
+.tut-hl { position: relative; z-index: 2; box-shadow: 0 0 0 3px #ffd23d, 0 0 16px 3px rgba(255,210,61,.75) !important; animation: tut-glow 1.1s ease-in-out infinite alternate; }
+.bx-turn.tut-hl, .bx-wind.tut-hl, .bx-fuse.tut-hl { border-radius: 14px; }
+.bx-wpn.tut-hl { border-radius: 12px; }
+@keyframes tut-glow { to { box-shadow: 0 0 0 3px #ffd23d, 0 0 4px 0 rgba(255,210,61,.3); } }
+/* the coach mark: one card, one instruction */
+.bx-tut { width: min(100%, 380px); display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 12px 9px; border-radius: 12px; background: #fff6e0; color: #1b120b; border: 2.5px solid #1b120b; box-shadow: 0 4px 0 #1b120b; animation: bx-pop .25s ease-out; }
+.bx-tut-h { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; font: 800 9.5px/1 Inter, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #b4561a; }
+.bx-tut-h button { background: none; border: 0; padding: 4px 2px; font: 700 11px/1 Inter, sans-serif; letter-spacing: 0; text-transform: none; color: rgba(27,18,11,.55); text-decoration: underline; }
+.bx-tut p { margin: 0; font: 500 13px/1.3 Inter, sans-serif; }
+.bx-tut p b { font-weight: 800; }
+.bx-tut .bx-btn { align-self: end; }
+/* reward cards (tutorial end, first win) */
+.bx-reward { display: grid; gap: 6px; padding: 10px 12px; border-radius: 14px; background: #1b120b; color: #fff6e0; text-align: left; }
+.bx-reward small { color: #ffd23d; }
+.bx-reward > div { display: flex; align-items: baseline; gap: 10px; }
+.bx-reward b { font: 400 26px/1 Anton, Impact, sans-serif; letter-spacing: .02em; color: #ffd23d; min-width: 92px; }
+.bx-reward span { font: 600 12.5px/1.25 Inter, sans-serif; min-width: 0; }
+.bx-reward .muted b { color: #9d927f; font-size: 18px; } .bx-reward .muted span { color: #bdb2a0; }
+.bx-reward.gold { background: linear-gradient(#ffd23d, #ffb020); color: #1b120b; border: 2.5px solid #1b120b; }
+.bx-reward.gold small { color: #7a3d00; }
+.bx-reward.gold b { color: #1b120b; }
+.bx-offer { display: grid; gap: 2px; padding: 8px 12px; border-radius: 12px; border: 2px dashed #b4561a; background: #fff1c9; }
+.bx-offer small { color: #b4561a; } .bx-offer b { font: 800 14px/1.2 Inter, sans-serif; } .bx-offer span { font: 400 20px/1.1 Anton, Impact, sans-serif; color: #c43a00; }
+/* the lobby */
+.bx-guide { display: grid; gap: 9px; background: var(--cream); border: 3px solid var(--ink); border-radius: 18px; padding: 14px; box-shadow: 0 5px 0 var(--ink); text-align: center; }
+.bx-guide small { font: 800 10.5px/1 Inter, sans-serif; letter-spacing: .2em; text-transform: uppercase; color: #b4561a; }
+.bx-guide h2 { margin: 0; font: 400 28px/1.05 Anton, Impact, sans-serif; }
+.bx-guide p { margin: 0; font-size: 13.5px; line-height: 1.35; }
+.bx-pay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bx-pay > div { display: grid; gap: 2px; padding: 8px 6px; border-radius: 12px; background: var(--ink); color: var(--cream); }
+.bx-pay b { font: 400 26px/1 Anton, Impact, sans-serif; color: #ffd23d; letter-spacing: .02em; }
+.bx-pay span { font: 600 11.5px/1.2 Inter, sans-serif; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bx-guide .bx-then { padding-top: 2px; font-size: 13px; }
+.bx-guide .bx-then b { background: #ffd23d; padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
+.bx-linkbtn { background: none; border: 0; padding: 4px 0; font: 700 12px/1.2 Inter, sans-serif; text-decoration: underline; color: rgba(27,18,11,.6); }
+.bx-ask { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; text-align: left; padding: 8px; border-radius: 12px; background: #fde2b8; }
+.bx-ask span { grid-column: 1 / -1; font: 600 12.5px/1.3 Inter, sans-serif; }
+.bx-banner-first { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 10px; padding: 7px 12px; border-radius: 12px; background: var(--ink); color: var(--cream); border: 2.5px solid var(--ink); }
+.bx-banner-first small { grid-row: 1 / 3; align-self: center; font: 800 10px/1 Inter, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #ffd23d; }
+.bx-banner-first b { font: 400 22px/1.05 Anton, Impact, sans-serif; color: #ffd23d; letter-spacing: .02em; }
+.bx-banner-first span { font: 600 11px/1.2 Inter, sans-serif; opacity: .75; }
+@media (max-height: 680px) { .bx-tut { padding: 6px 10px 7px; } .bx-tut p { font-size: 12.5px; } .bx-guide { gap: 6px; padding: 10px; } .bx-guide h2 { font-size: 24px; } }
+@media (prefers-reduced-motion: reduce) { .tut-hl, .bx-tut { animation: none; } }
+.bx-tut-tip { display: block; margin-top: 3px; font-style: normal; font-weight: 700; color: #b4561a; }

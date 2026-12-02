@@ -39,7 +39,7 @@ import DoorHall from './DoorHall.jsx';
 import Foreman from './Foreman.jsx';
 import TiltControls from './TiltControls.jsx';
 import { paidFarewell } from './paidFarewell.js';
-import { SHAFTS } from '../../../server/catalog/mine.js';
+import { SHAFTS, MINER_HP } from '../../../server/catalog/mine.js';
 import { DANCES, DANCE_BY_ID } from '../../../server/engine/dances.js';
 import { Crew, CREW, Flicker, ScareGate } from './horror.js';
 import JumpScare from './JumpScare.jsx';
@@ -129,6 +129,8 @@ const VISITOR_LINES = [
 // v79: the acid worms and the cave-ins get their own lines.
 const WORM_LINES = ['AN ACID WORM IS ON YOUR GOGGLES. IT IS LOOKING AT YOU.', 'WORM. FACE. KNIFE. IN THAT ORDER.', 'IT IS WARM AND IT IS WIGGLING. CUT IT OFF.', 'THE WORM WOULD LIKE TO BE FRIENDS. CUT IT OFF.'];
 const SUCK_LINE = "IT'S SUCKING YOUR ACID.";
+// Miner health (hurt in server/mines.js): what is taking a piece out of you right now. A cave-in has its own lines.
+const HURT_LINES = { worm: 'THE WORM HAS STARTED ON YOU. CUT IT OFF.', acid: 'YOU ARE STANDING IN THE ACID. IT IS NOT A HOT TUB. STEP BACK.' };
 const CUT_LINES = ['SHLICK. TWO WORMS NOW, BOTH LEAVING.', 'CLEAN CUT. THE FOREMAN WOULD BE PROUD. HE WOULD NOT SAY SO.', 'YOU BOWIE\'D IT.', 'WORM REMOVED. GOGGLES STILL STICKY.'];
 const CAVE_LINE = 'THE ROOF CAME DOWN HERE. GO AROUND.';
 // Horror Night (server/engine/horror.js decides when): once the lights go, the ticker changes its tune.
@@ -434,6 +436,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
             <ul className="m-finds">
               <li><b>ACID.</b> Buckets of it. This is the job.</li>
               <li><b>MUD.</b> Some days it is just mud.</li>
+              {open.length > 1 && <li data-test="mine-harm"><b>BELOW SHAFT 7.</b> The roof, the worms and the acid all take a piece of you. Run out of pieces and you wake up in the Foreman's office. The bucket stays down there.</li>}
               <li><b>???</b> Old-timers whisper about a motherlode, a well full of something shiny, and things that are not from here.</li>
             </ul>
             <p className="m-dim">Nobody knows the odds. Payroll will not say. Every shift pays something.</p>
@@ -663,11 +666,13 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       setStatus(pool?.quantity != null ? 'POOLS DRAINED. CLOCK OUT WITH YOUR HAUL.' : 'FIND THE ACID POOL');
     }
     if (state.spill && state.spill.poolId !== previous.spill?.poolId) {
-      setStatus('CAVE-IN.'); setLine('THE ROOF CAME DOWN. A QUARTER OF YOUR BUCKET IS NOW FLOOR. THE REST IS STILL YOURS.');
+      setStatus('CAVE-IN.'); setLine('THE ROOF CAME DOWN ON YOU AND THE BUCKET. A QUARTER OF IT IS NOW FLOOR. SO IS SOME OF YOU.');
+    } else if (state.hurtBy === 'cave' && state.hp < (previous.hp ?? MINER_HP) && state.caught === previous.caught) {
+      setStatus('CAVE-IN.'); setLine('THE ROOF CAME DOWN ON YOUR HEAD. THE BUCKET WAS EMPTY. LUCKY BUCKET.');
     }
     // mech parts (server/catalog/mine.js): what the bug's part just did
     const bugName = String(shift.bug?.name || 'YOUR BUG').toUpperCase();
-    if (state.caught && state.caught !== previous.caught) { setStatus('CAVE-IN.'); setLine(`THE ROOF CAME DOWN. ${bugName} HELD THE BUCKET UP OUT OF IT. NOT A DROP.`); }
+    if (state.caught && state.caught !== previous.caught) { setStatus('CAVE-IN.'); setLine(`THE ROOF CAME DOWN. ${bugName} HELD THE BUCKET UP OUT OF IT. NOBODY HELD YOU UP.`); }
     if (state.plunged && state.plunged !== previous.plunged) setLine(`NEARLY DRY. ${bugName} PLUNGED IT AND HALF A BUCKET CAME UP. DO NOT LOOK AT THE PLUNGER.`);
   };
   const fail = error => {
@@ -751,10 +756,13 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     }
     if (v.collected != null && bucketShift && !v.ended) {
       const prev = bucketRef.current;
-      if (v.collected !== prev.collected || !!v.sucking !== !!prev.sucking) {
-        const next = { ...prev, collected: v.collected, rich: v.rich ?? prev.rich, sucking: !!v.sucking, sucked: v.sucked };
+      // Health only goes down, and a cave-in is the pool's news (accept): a beat answered just before it must not undo or announce it.
+      const hit = v.hurtBy !== 'cave' && v.hp < (prev.hp ?? MINER_HP);
+      if (v.collected !== prev.collected || !!v.sucking !== !!prev.sucking || hit) {
+        const next = { ...prev, collected: v.collected, rich: v.rich ?? prev.rich, sucking: !!v.sucking, sucked: v.sucked, ...(hit ? { hp: v.hp, hurtBy: v.hurtBy } : {}) };
         bucketRef.current = next; setBucket(next);
         if (v.sucking && v.collected < prev.collected) setLine(SUCK_LINE);
+        if (hit) setLine(HURT_LINES[v.hurtBy]);
       }
     }
   };
@@ -1410,11 +1418,15 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
         {rod != null && <div className="m-rod" data-test="rod">ROD <b aria-label={['ahead', 'ahead and right', 'right', 'behind and right', 'behind', 'behind and left', 'left', 'ahead and left'][rod]}>{'↑↗→↘↓↙←↖'[rod]}</b></div>}
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
-        {bucketShift && <div className={`m-bucket-status${bucket.sucking ? ' sucking' : ''}`} data-test="bucket-status">
+        <div className="m-meters">{bucketShift && <div className={`m-bucket-status${bucket.sucking ? ' sucking' : ''}`} data-test="bucket-status">
           <span>{bucket.capacity > 100 ? 'HAUL' : 'BUCKET'} {Math.floor(bucket.collected)} / {bucket.capacity}{bucket.rich > 1.004 && <span className="m-rich" data-test="bucket-rich"> · ACID ×{bucket.rich.toFixed(2)}</span>}</span>
           <div className="m-bucket" role="progressbar" aria-label="Acid collected" aria-valuemin={0} aria-valuemax={bucket.capacity} aria-valuenow={bucket.collected}><div style={{ width: `${progress * 100}%` }} /></div>
           {bucket.sucking && <div className="m-suck-flecks" aria-hidden="true"><i /><i /><i /><i /></div>}
         </div>}
+        {bucket.hp < MINER_HP && <div className="m-bucket-status m-health" data-test="health">
+          <span>YOU {bucket.hp} / {MINER_HP}</span>
+          <div className="m-bucket" role="progressbar" aria-label="Your health" aria-valuemin={0} aria-valuemax={MINER_HP} aria-valuenow={bucket.hp}><div style={{ width: `${100 * bucket.hp / MINER_HP}%` }} /></div>
+        </div>}</div>
         <button className="m-link" disabled={clockingOut} onClick={() => clockOut()}>{clockingOut ? 'WEIGHING…' : 'CLOCK OUT'}</button>
         {dark && <button className="m-link m-flash-btn" data-test="flash-toggle" aria-pressed={lowFlash} onClick={toggleFlash}>{lowFlash ? 'FLASHING: LOW' : 'FLASHING: ON'}</button>}
         {!doom && !battle && <div className="m-tools">
@@ -1614,9 +1626,10 @@ function MovePad({ apply }) {
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     stick.current = { x, y }; setKnob({ x, y }); push();
   };
-  const end = () => { active.current = false; stick.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); push(); };
+  // A pointer that only passes over the pad (a mouse, beside a keyboard) has nothing to let go of: it must not stop a walk held on the keys.
+  const end = () => { if (!active.current) return; active.current = false; stick.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); push(); };
   const hold = (dir) => (e) => { e.preventDefault(); turn.current = dir; e.currentTarget.setPointerCapture?.(e.pointerId); push(); };
-  const release = () => { turn.current = 0; push(); };
+  const release = () => { if (!turn.current) return; turn.current = 0; push(); };
   return (
     <div className="m-pad" data-test="mine-pad">
       <button type="button" className="m-turn" aria-label="Turn left" data-test="mine-turn-l"

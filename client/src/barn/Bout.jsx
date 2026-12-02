@@ -14,28 +14,46 @@ import { TYPES, typeOf, edge, perkFor } from '../../../server/engine/bug-types.j
 import SteezeShow from './SteezeShow.jsx';
 import './barn.css';
 
-const EXTRA = { pierce: 'pierce', guard: 'guard', venom: 'venom', weaken: 'weaken' };
+const EXTRA = { pierce: 'pierce', guard: 'guard', venom: 'venom', weaken: 'weaken', drain: 'drain', spines: 'spines', jam: 'jam' };
 function landSound({ kind, r }) {
+  if (kind === 'hatch') return sfx.hatch();
   if (kind === 'tick') return sfx.venom();
+  if (kind === 'brace') return sfx.brace();
   if (kind === 'heal') return sfx.heal();
+  if (r.bounced) return sfx.bounce();
   if (!r.hit) return sfx.whiff();
   if (r.critical) return sfx.crit();
   sfx.whack(r.tier); if (EXTRA[r.effect]) sfx[EXTRA[r.effect]]();
+  if (r.laid) sfx.lay(); if (r.back) sfx.prick();
 }
-const STATUS = [['guard', 'Guarded'], ['poison', 'Poisoned'], ['weak', 'Weakened']];
-const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken' };
-const TAG = { guard: 'guard', venom: 'poison', pierce: 'pierce', weaken: 'weaken' };
+const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
+// What a bug has on it, in the order shown. An egg and a jam say how many of that bug's own turns they have left.
+const STATUS = [['guard', 'Guarded'], ['brace', 'Braced'], ['spines', 'Spines up'], ['poison', 'Poisoned'], ['egg', (n) => `Egg: ${turns(n)}`], ['jam', (n) => `Jammed: ${turns(n)}`], ['weak', 'Weakened']];
+const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace' };
+const TAG = { guard: 'guard', venom: 'poison', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam' };
 export const QUEUE_MAX = 3;
 const FAST = 3; // a replay's fast-forward: every blow and pause at three times the speed
 const pct = (n) => `${Math.round(n * 100)}%`;
 const span = ([lo, hi]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 /** A move's odds as the server last worked them out, short for its button and in full under the buttons. */
 const brief = (m) => (m.heal !== undefined ? `Heal ${m.heal}` : m.dmg ? `${pct(m.hit)} · ${span(m.dmg)}${TAG[m.effect] ? ` + ${TAG[m.effect]}` : m.venom ? ' + poison' : ''}` : DOES[m.effect]);
+const RIDERS = ['drain', 'spines', 'egg', 'jam'];
+/** What a stranger move adds to its hit, as things stand: the rest of the sentence that begins "N% to hit for N damage". */
+function rider(m, them) {
+  if (m.effect === 'drain') return m.drain[1] ? `, and drinks ${span(m.drain)} of it back as HP` : '. Nothing to drink back at full health';
+  if (m.effect === 'spines') return `, and the next hit to land on you costs ${them} ${pct(m.spines)} of its damage, even on a miss`;
+  if (m.effect === 'egg') return m.egg ? `, and lays an egg on ${them}: ${m.egg[0]} more on its ${['', 'next', 'second', 'third'][m.egg[1]] || 'last'} turn from now, through any guard` : `. ${them} is carrying an egg already`;
+  if (m.effect === 'jam') return m.jam[1] ? `, and keeps ${them}'s ${m.jam[1]} out of reach for ${turns(m.jam[0])}` : `. ${them} has used no special yet, so nothing to jam`;
+  return '';
+}
 function explain(m, them) {
   if (m.heal !== undefined) return `Heals ${m.heal} HP instead of attacking.${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
+  if (m.bounce) return `No attack. If ${them}'s next move is an attack that hits, it does nothing to you and ${m.bounce > 1 ? `${pct(m.bounce)}` : 'all'} of it goes back.${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
   if (!m.dmg) return m.description;
+  const poison = m.venom ? `, then ${m.venom[0]} poison a turn for ${m.venom[1]} turns` : '';
   return `${pct(m.hit)} to hit for ${span(m.dmg)} damage${
-    m.venom ? `, then ${m.venom[0]} poison a turn for ${m.venom[1]} turns` : m.weaken ? `, and takes ${pct(m.weaken)} off ${them}'s next attack` : m.guard ? `, and blocks ${pct(m.guard)} of the next hit on you, even on a miss` : m.effect === 'pierce' ? ', through armour and half a guard' : ''
+    RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}` // (a Toxic bug's hit poisons as well)
+    : m.venom ? poison : m.weaken ? `, and takes ${pct(m.weaken)} off ${them}'s next attack` : m.guard ? `, and blocks ${pct(m.guard)} of the next hit on you, even on a miss` : m.effect === 'pierce' ? ', through armour and half a guard' : ''
   }.${m.crit ? ` ${pct(m.crit)} chance to leave ${them} at 1 HP.` : ''}${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
 }
 
@@ -102,13 +120,13 @@ function Moves({ bout, onLine }) {
       </div>
       <div className="bout-moves" role="group" aria-label={`${bout.you.name}'s moves`}>
         {bout.moves.map((m) => (
-          <button key={m.id} className="bout-move" style={{ '--fx': EFFECT_COLOR[m.effect] }} aria-disabled={queue.length >= QUEUE_MAX} aria-label={`${m.name}. ${explain(m, bout.them.name)}`}
+          <button key={m.id} className={`bout-move${m.jammed ? ' jammed' : ''}`} style={{ '--fx': EFFECT_COLOR[m.jammed ? 'jam' : m.effect] }} aria-disabled={queue.length >= QUEUE_MAX} aria-label={`${m.name}. ${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`} data-jammed={m.jammed ? '1' : undefined}
             onClick={() => { setLook(m.id); line((q) => (q.length < QUEUE_MAX ? [...q, m.id] : null)); }} onMouseEnter={() => setLook(m.id)} onFocus={() => setLook(m.id)} data-test={`bout-move-${m.id}`}>
-            <b>{m.name}</b><small>{m.readyIn > 0 ? `ready in ${m.readyIn}` : brief(m)}</small>
+            <b>{m.name}</b><small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : brief(m)}</small>
           </button>
         ))}
       </div>
-      {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.name}.</b> {explain(shown, bout.them.name)}{shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
+      {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.name}.</b> {explain(shown, bout.them.name)}{shown.jammed ? ` ${bout.them.name} has it jammed for ${turns(shown.readyIn)}.` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
       {bout.trait && <p className="small muted bout-trait"><b>{bout.trait.name}.</b> {bout.trait.description}</p>}
       {perk && <p className="small muted bout-trait" data-test="bout-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}</p>}
     </div>
@@ -223,7 +241,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
               <div className={`barn-bar hp ${hidden ? 'dark' : pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''}`} role="progressbar" aria-label={hidden ? `${c.name} health: too dark to see` : `${c.name} health`} aria-valuemin={0} aria-valuemax={maxHp[i]} aria-valuenow={hidden ? undefined : hp[i]}>
                 <b className="ghost" style={{ width: `${pct}%` }} /><i style={{ width: `${pct}%` }} />
               </div>
-              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{fav === i && !(bout.dark && live) && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{label}</em>)}</span>
+              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{fav === i && !(bout.dark && live) && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
             </div>
           );
         })}

@@ -17,7 +17,7 @@ function fixture(t, { own = {}, payout = 20000, pool = 99999, cave = 99, twin = 
   const clock = { now: 1_800_000_000_000 };
   const store = new Store(dir); const accounts = new Accounts({ store, now: () => clock.now });
   const mines = new Mines({ store, accounts, now: () => clock.now, owned: () => own,
-    randInt: (n) => (n === 100000 ? payout : 0), scareInt: (n) => n - 1, poolInt: () => pool, caveInt: () => cave, twinInt: () => twin, vein: () => ({ veinMs: 60000, cells: 7 }) });
+    randInt: (n) => (n === 100000 ? payout : 0), scareInt: (n) => n - 1, poolInt: () => pool, caveInt: () => (typeof cave === 'function' ? cave() : cave), twinInt: () => twin, vein: () => ({ veinMs: 60000, cells: 7 }) });
   const player = store.players.miner = { id: 'miner', name: 'Miner' }; accounts.ensure(player);
   const call = (fn, s, extra) => mines[fn](player, s.shiftId, { ...version, poolId: s.currentPoolId, ...extra });
   /** Walk the chain, draining every pool, until the bucket settles. */
@@ -111,7 +111,8 @@ test('the dowsing rod does not change an acid fill roll', (t) => {
 test('permit shafts can cave in and spill a quarter of the bucket; Shaft 7 never does', (t) => {
   const safe = fixture(t, { cave: 0 }); let s = safe.start();
   assert.equal(safe.fill(s).result.amount, 80, 'Shaft 7 ignores the cave-in roll');
-  const f = fixture(t, { own: { 'mine-permit8': 1 }, cave: 0, pool: 30000 }); s = f.start({ shaft: '8' });
+  let rolls = 0; // the first two pools bring the roof down: a third would black the miner out (test/mines-health.test.js)
+  const f = fixture(t, { own: { 'mine-permit8': 1 }, cave: () => (rolls++ < 2 ? 0 : 99), pool: 30000 }); s = f.start({ shaft: '8' });
   assert.equal(s.capacity, 100);
   assert.doesNotMatch(JSON.stringify(s), /"cave"/, 'the trap is never sent to the client');
   s = f.call('probe', s);

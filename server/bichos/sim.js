@@ -60,7 +60,7 @@ export function newMatch(m, { seed, theme = 'granero', teams, water = false }) {
   for (const [ti, r] of order) {
     const def = teams[ti].bugs[r], p = spots[k++] || { x: 100 + k * 50, y: 60 };
     const b = { id: s.nextId++, team: ti, name: String(def.name || 'Bicho').slice(0, 18), sp: def.sp || null, style: def.style || null, level: def.level || null,
-      x: p.x, y: p.y, vx: 0, vy: 0, hp: HP0, alive: true, st: 'ground', face: p.x < W / 2 ? 1 : -1, hurt: false, knock: false };
+      x: p.x, y: p.y, vx: 0, vy: 0, hp: def.hp > 0 ? Math.min(def.hp, HP0) : HP0, max: def.hp > 0 ? Math.min(def.hp, HP0) : HP0, alive: true, st: 'ground', face: p.x < W / 2 ? 1 : -1, hurt: false, knock: false };
     s.bugs.push(b); s.teams[ti].bugs.push(b.id);
   }
   for (let i = 0; i < 6 && k < spots.length; i++) { const p = spots[k++]; s.objs.push({ id: s.nextId++, t: 'mine', x: p.x, y: p.y + R - 3, vx: 0, vy: 0, rest: false, fuse: -1, arm: 0 }); }

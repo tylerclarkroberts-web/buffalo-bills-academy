@@ -293,6 +293,44 @@ test('looks and battle gear belong to one bug: a second bug needs its own, or th
   assert.deepEqual(shop.view(player).bugEq, { [a]: { bughat: 'bugwear-tophat', defense: 'gear-shield' } });
 });
 
+
+test('food can be used on a named stall bug and returns a fed summary; omit the bug and it still feeds the partner', () => {
+  const { clock, barn, shop, player, pen, setNeeds, own } = setup();
+  barn.adopt(player.id, { wildId: 'wild-2', battleId: 'catch-2', species: pen.species, level: 1, health: 100 });
+  const stalled = barn.doc.bench[player.id][0];
+  setNeeds(10);
+  for (const stat of ['hunger', 'mood']) stalled.stats[stat] = { v: 10, at: clock.now };
+  own('food-crickets', 2);
+  const r = shop.use(player, 'food-crickets', { bug: idOf(stalled) });
+  const [partner, stall] = barn.view(player.id).stable.bugs;
+  assert.ok(!partner.lunch);
+  assert.deepEqual(stall.lunch, { name: 'Cricket Snacks', heal: 8 });
+  assert.equal(stall.needs.hunger, 60);
+  assert.equal(r.fed.name, stall.name);
+  assert.equal(r.fed.item, 'Cricket Snacks');
+  assert.equal(r.fed.food, 50);
+  assert.equal(r.fed.xp, 14);
+  assert.equal(r.fed.lunchKept, false);
+  assert.deepEqual(r.fed.lunch, stall.lunch);
+  clock.now += 15 * 60e3;
+  own('food-leaf');
+  const def = shop.use(player, 'food-leaf');
+  assert.equal(def.fed.id, partner.id);
+  assert.deepEqual(barn.view(player.id).stable.bugs[0].lunch, { name: 'Fresh Leaf Litter', heal: 3 });
+  assert.deepEqual(barn.view(player.id).stable.bugs[1].lunch, { name: 'Cricket Snacks', heal: 8 }, 'the stalled lunch is untouched');
+});
+
+test('feeding a smaller meal keeps the bigger lunch and says so', () => {
+  const { clock, barn, shop, player, own } = setup();
+  own('food-banquet'); own('food-leaf');
+  shop.use(player, 'food-banquet');
+  clock.now += 15 * 60e3;
+  const r = shop.use(player, 'food-leaf');
+  assert.equal(r.fed.lunchKept, true);
+  assert.deepEqual(r.fed.lunch, { name: 'Bug Banquet', heal: LUNCH_CAP });
+  assert.deepEqual(barn.view(player.id).pen.lunch, { name: 'Bug Banquet', heal: LUNCH_CAP });
+});
+
 test('food and feeders can target any stalled bug without disturbing the partner or its slow clock', () => {
   const { clock, barn, shop, player, pen, own } = setup();
   barn.adopt(player.id, { wildId: 'wild-stall', battleId: 'catch-stall', species: pen.species, level: 1 });

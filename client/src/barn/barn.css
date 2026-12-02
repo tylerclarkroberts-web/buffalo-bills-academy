@@ -91,6 +91,9 @@
 .bout-move small { font-size: 10.5px; color: var(--fx); }
 .bout-move:hover:not(:disabled), .bout-move:focus-visible { background: rgba(255,255,255,.1); }
 .bout-move:disabled, .bout-move[aria-disabled="true"] { opacity: .5; cursor: default; }
+/* a move the other bug has jammed: struck through, under static, until its turns run out */
+.bout-move.jammed { border-style: dashed; background: repeating-linear-gradient(0deg, rgba(159,180,255,.16) 0 2px, transparent 2px 5px), rgba(0,0,0,.5); }
+.bout-move.jammed b { text-decoration: line-through; text-decoration-thickness: 2px; color: rgba(255,255,255,.55); }
 .bout-detail { margin: 0; text-align: center; min-height: 1.4em; color: var(--paper-2); }
 .bout-trait { margin: 0; text-align: center; }
 @media (max-width: 760px) { .bout.live { height: calc(100dvh - 16px); } .bout-moves { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); } .bout-move b { font-size: 12px; } .bout-detail { min-height: 2.8em; } }
@@ -276,6 +279,7 @@ button.barn-heal { font-size: 10px; }
 .bout-legend { font: 700 10px/1 var(--mono); font-style: normal; text-transform: uppercase; letter-spacing: .1em; color: #2a1300; background: linear-gradient(90deg, #ff9ae0, #ffe9a0, #a8ffd0, #a8e2ff, #d6c2ff); border-radius: 999px; padding: 3px 7px; margin-right: 6px; }
 .bout.legendary { border-color: #d6c2ff; box-shadow: 0 0 0 2px rgba(180, 140, 255, .55), 0 0 40px rgba(106, 208, 255, .45); }
 .bout-chip.guard { color: #ffcf5a; } .bout-chip.poison { color: #8cff5a; } .bout-chip.weak { color: #c58bff; } .bout-chip.edge { color: #ffe27a; }
+.bout-chip.brace { color: #e8f0ff; } .bout-chip.spines { color: #ffb040; } .bout-chip.egg { color: #f4e8b0; } .bout-chip.jam { color: #9fb4ff; }
 .barn-card-tab { justify-items: center; padding: 4px 0 10px; }
 .barn-kind .bc-type, .barn-roster .bc-type, .barn-open-bouts .bc-type, .bout-side .bc-type, .barn-tab-content .bc-type { vertical-align: middle; }
 .bout-fx { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; display: grid; place-items: center; }
@@ -692,3 +696,22 @@ button.barn-heal { font-size: 10px; }
 .barn-dying .btn { flex: none; background: #ff4a4a; color: #fff; border-color: #ff8080; }
 @keyframes barn-dying { 50% { box-shadow: 0 0 14px rgba(255,74,74,.6); } }
 @media (prefers-reduced-motion: reduce) { .barn-warn.barn-dying { animation: none; } }
+
+.barn-meal { position: absolute; right: 8px; top: 34px; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(280px, calc(100% - 16px)); }
+.barn-meal-btn { min-height: 32px; padding: 2px 10px; border-radius: 999px; border: 1px solid rgba(246,241,216,.4); background: rgba(0,0,0,.55); color: #ffe9a0; font: 650 11px var(--mono); cursor: pointer; }
+.barn-meal-btn small { margin-left: 4px; font: 600 10px var(--mono); opacity: .85; }
+.barn-meal-btn:disabled { opacity: .5; }
+.barn-food-hint { display: grid; gap: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(16, 8, 4, .92); border: 1px solid #e6b85a; color: #f6f1d8; font-size: 12px; line-height: 1.3; text-align: left; }
+.barn-food-hint p { margin: 0; }
+.barn-meal-sheet { position: fixed; inset: 0; z-index: 120; display: grid; place-items: end center; padding: 8px; background: rgba(0,0,0,.45); }
+.barn-meal-sheet .panel { width: min(420px, 100%); display: grid; gap: 8px; margin: 0; padding: 14px 14px 16px; }
+.barn-meal-sheet h2 { margin: 0; font: 650 18px var(--display, inherit); color: var(--gold); }
+.barn-meal-pick { display: grid; gap: 4px; font: 600 11px var(--mono); color: var(--paper-2); }
+.barn-meal-pick select { min-height: 44px; }
+.barn-meal-effect, .barn-meal-result { margin: 0; line-height: 1.35; }
+.barn-meal-result { color: #ffe9a0; font-weight: 650; }
+.barn-supplies { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 4px 0 0; }
+.barn-supplies .barn-feeder { line-height: 1.3; }
+
+.barn-lunch-chip { position: absolute; left: 8px; right: 8px; bottom: 28px; z-index: 2; margin: 0; font: 650 10px var(--mono); color: #ffe9a0; line-height: 1.2; pointer-events: none; text-shadow: 0 1px 2px #000; }
+.barn-lunch-chip span + span { margin-left: 8px; }

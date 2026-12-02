@@ -114,7 +114,7 @@ export class Stalker {
     const toIt = Math.atan2(-(this.x - p.x), -(this.z - p.z)); // yaw that would face it
     this.seen = Math.abs(wrap(toIt - p.yaw)) < GAZE_RAD + Math.atan2(BODY_RADIUS, Math.max(dist, 0.1)) && lineOfSight(this.grid, p.x, p.z, this.x, this.z);
     const inSight = lineOfSight(this.grid, p.x, p.z, this.x, this.z) && Math.abs(wrap(toIt - p.yaw)) < 1.0;
-    this.shove = p.pushing ? this.shove + dt : 0;
+    this.shove = p.pushing ? this.shove + dt : Math.max(0, this.shove - dt); // letting go for a moment does not start the count again
     if (this.shove > SHOVE_RELOCATE_S) { this.relocateBehind(p); return; }
     const d = bfs(this.grid, ptx, pty);
     const [etx, ety] = tileOf(this.x, this.z);

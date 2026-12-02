@@ -1,7 +1,8 @@
 // Pure Texas Hold'em table engine. No I/O: time (ctx.now) and randomness (ctx.rng) are injected.
 // Every function mutates the `table` object it is given; the service layer clones before calling,
 // so a thrown error never leaves a half-applied change behind.
-import { newDeck, shuffle } from './cards.js';
+import { newDeck } from './cards.js';
+import { shuffle } from './shuffle.js';
 import { bestHand, compareScores } from './evaluator.js';
 import { buildPots, splitPot } from './pots.js';
 import * as F from './fight.js';
