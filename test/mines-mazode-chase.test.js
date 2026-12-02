@@ -14,7 +14,7 @@ import { Mines, SCARE_CHANCE, FAUN_CHANCE } from '../server/mines.js';
 import { MazodeChase, CAUGHT_LINES } from '../server/mazodeChase.js';
 import { shiftMaze } from '../server/engine/mine-tiers.js';
 import { WALK_SPEED } from '../server/engine/mine-movement.js';
-import { RIDDLES, TIERS, RIDDLE_BY_ID } from '../server/engine/mazode-riddles.js';
+import { RIDDLES, TIERS, RIDDLE_BY_ID, matchAnswer, normalizeAnswer } from '../server/engine/mazode-riddles.js';
 import { CEIL_MAX, PACE, CHASE_PACE, SLOW_PACE, CHASE_SPEED, HEAD_START, SLOW_AFTER_MS, SLOW_FACTOR, CHASE_MAX_MS, LOSE_MS, LEFT_MS, LAUGH_MS, BEAT_MS, RIDDLE_MS, ANSWER_GRACE_MS,
   FLEE_LAUGH_MS, FLEE_MS, FLEE_FACTOR, ROUTE_MIN, chaseRoute, chaseDistance, routePoint, mazodeAt, tunnelGap, bfsFrom } from '../server/engine/mazode-chase.js';
 
@@ -92,8 +92,11 @@ function fixture(t, { pose = true, randInt } = {}) {
   return f;
 }
 
-test('riddle pools: three tiers, 20+ each, four distinct short options, ids unique, nothing under client/ imports them', () => {
+test('riddle pools: three tiers, 20+ each, 30+ in all, four distinct short options, ids unique, nothing under client/ imports them', () => {
   assert.deepEqual(TIERS, ['easy', 'tad', 'medium']);
+  const total = TIERS.reduce((a, t) => a + RIDDLES[t].length, 0);
+  assert.ok(total >= 30, `pool has ${total}`);
+  const banned = /keys but|opens no locks|open no locks|four legs in the morning|walks on four legs|wetter (as|the more) it dries|thirty white horses|voiceless it cries/i;
   for (const tier of TIERS) {
     assert.ok(RIDDLES[tier].length >= 20, `${tier} has ${RIDDLES[tier].length}`);
     for (const r of RIDDLES[tier]) {
@@ -101,12 +104,40 @@ test('riddle pools: three tiers, 20+ each, four distinct short options, ids uniq
       assert.equal(new Set(r.options.map((o) => o.toLowerCase())).size, 4, r.id);
       assert.ok(r.options.every((o) => o.length <= 20), `${r.id} options fit a phone button`);
       assert.ok(r.q.length <= 90, `${r.id} question fits the card`);
+      assert.ok(!banned.test(r.q), `${r.id} is a famous chestnut: ${r.q}`);
+      assert.ok((r.answers || []).length >= 1, `${r.id} lists accepted answers`);
+      assert.equal(matchAnswer(r.options[0], r), true, `${r.id} correct option must match`);
+      for (const w of r.options.slice(1)) assert.equal(matchAnswer(w, r), false, `${r.id} distractor "${w}" must not match`);
     }
   }
-  assert.equal(Object.keys(RIDDLE_BY_ID).length, TIERS.reduce((a, t) => a + RIDDLES[t].length, 0));
+  assert.equal(Object.keys(RIDDLE_BY_ID).length, total);
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   const root = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'client');
   for (const file of walk(root).filter((p) => /\.(jsx?|mjs)$/.test(p))) assert.ok(!/(from|import)\s*\(?\s*['"][^'"]*(mazode-riddles|mazodeChase)/.test(fs.readFileSync(file, 'utf8')), `${file} must not import the answers`);
+});
+
+test('matchAnswer is robust to case, articles, and simple plurals, and accepts listed synonyms', () => {
+  assert.equal(normalizeAnswer('The Shadows!'), 'shadow');
+  assert.equal(normalizeAnswer('an artichoke'), 'artichoke');
+  assert.equal(normalizeAnswer('BOOKS'), 'book');
+  const coming = Object.values(RIDDLE_BY_ID).find((x) => /always coming/i.test(x.q));
+  assert.ok(coming);
+  assert.equal(matchAnswer('tomorrow', coming), true);
+  assert.equal(matchAnswer('TOMORROW', coming), true);
+  assert.equal(matchAnswer('the tomorrow', coming), true);
+  assert.equal(matchAnswer('a tomorrow', coming), true);
+  assert.equal(matchAnswer('tomorrows', coming), true);
+  assert.equal(matchAnswer('a train', coming), false);
+  const book = Object.values(RIDDLE_BY_ID).find((x) => /spine and many leaves/i.test(x.q));
+  assert.equal(matchAnswer('book', book), true);
+  assert.equal(matchAnswer('A BOOK', book), true);
+  assert.equal(matchAnswer('the books', book), true);
+  assert.equal(matchAnswer('a novel', book), true);
+  assert.equal(matchAnswer('a fern', book), false);
+  const seven = Object.values(RIDDLE_BY_ID).find((x) => /become even/i.test(x.q));
+  assert.equal(matchAnswer('7', seven), true);
+  assert.equal(matchAnswer('Seven', seven), true);
+  assert.equal(matchAnswer('nine', seven), false);
 });
 
 test('the route: one tile a step through open tunnel, long enough, the same for the same seed, ceiling only where it doubles back', () => {
@@ -264,6 +295,22 @@ test('three right answers hand the bug back, once; it cannot steal it again this
   assert.throws(() => f.steal(), /already gave your bug back/);
   assert.equal(f.store.players.miner.bankroll, before);
   assert.ok(!f.store.loadDoc('ledger', null) || true);
+});
+
+test('a typed synonym, with odd case or an article, still counts as right; a wrong word still fails', (t) => {
+  const f = fixture(t); f.begin(); f.steal(); const hit = f.catchIt(); assert.equal(hit.hit, true);
+  const id = f.shift().id;
+  const riddle = RIDDLE_BY_ID[f.shift().chase.riddles[0].id];
+  const typed = riddle.answers.find((a) => a.toLowerCase() !== riddle.options[0].toLowerCase()) || `the ${riddle.options[0]}`;
+  f.clock.now = hit.mazode.riddle.askedAt + 1000;
+  const r = f.chase.answer(f.player, id, 0, typed.toUpperCase());
+  assert.equal(r.mazode.last.ok, true);
+  assert.equal(r.mazode.phase, 'caught');
+  const g = fixture(t); g.begin(); g.steal(); const h2 = g.catchIt();
+  g.clock.now = h2.mazode.riddle.askedAt + 1000;
+  const miss = g.chase.answer(g.player, g.shift().id, 0, 'not a real answer');
+  assert.equal(miss.mazode.last.ok, false);
+  assert.equal(miss.mazode.phase, 'flee');
 });
 
 test('a wrong answer: it laughs, runs at triple pace for 15 s and is gone with the bug; the right answer is shown after', (t) => {
