@@ -168,7 +168,7 @@ export default function Foreman({ pending, sound, onDone }) {
     return <i key={i} className={cls}>{ch}</i>;
   });
   return (
-    <div className={`fm ${shake && !still ? 'shaking' : ''}${typingTest ? ' fm-mad' : ''}`} data-stage={stage} data-test={typingTest ? 'fm-typing' : undefined} role="dialog" aria-modal="true" aria-label="The foreman">
+    <div className={`fm ${shake && !still ? 'shaking' : ''}${typingTest ? ' fm-mad' : ''}${pending.reason === 'blackout' ? ' fm-wake' : ''}`} data-stage={stage} data-test={typingTest ? 'fm-typing' : undefined} role="dialog" aria-modal="true" aria-label="The foreman">
       <canvas ref={canvas} className="fm-stage" aria-hidden="true" onClick={stage === 'talk' ? next : undefined} />
       <div className="fm-box" onClick={stage === 'talk' ? next : undefined} onKeyDown={undefined}>
         <div className="fm-who">{who}{stage === 'talk' && <span className="fm-count">{idx + 1}/{lines.length}</span>}</div>

@@ -14,6 +14,10 @@
 .fm.shaking { animation: fm-shake .42s linear; }
 @keyframes fm-shake { 0%,100% { transform: none } 15% { transform: translate(-9px, 4px) } 30% { transform: translate(8px, -5px) } 45% { transform: translate(-6px, -3px) } 60% { transform: translate(5px, 4px) } 75% { transform: translate(-3px, 2px) } }
 @media (prefers-reduced-motion: reduce) { .fm.shaking { animation: none; } }
+/* After a blackout you come round in his office: black first, then him. */
+.fm-wake::after { content: ''; position: absolute; inset: 0; background: #000; pointer-events: none; animation: fm-wake 1.8s ease-out forwards; }
+@keyframes fm-wake { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fm-wake::after { display: none; } }
 @media (max-height: 420px) { .fm { flex-direction: row; } .fm-stage { flex: 1 1 0; min-width: 0; width: auto; height: 100%; } .fm-box { align-self: center; flex: 1.2 1 0; min-width: 0; margin: 0 10px 0 0; } .fm-line { min-height: 0; } }
 /* v48: longer lines and word problems wrap inside the box, never overflow */
 .fm-line { min-height: 3.9em; overflow-wrap: anywhere; }

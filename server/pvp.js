@@ -191,6 +191,7 @@ export class Pvp {
       slash: body.slash,
       hold: body.away === true,
     });
+    if (worms.hp === 0) { this.mines.stateFor(player); return this.ended(player, shiftId); } // blacked out: the shift is over and the Foreman has them
     // The Heeshee Mazode, if it has your bug and you are after it (server/mazodeChase.js): did you keep up?
     const mazode = this.mines.chase?.tick?.(player, { x: pr.x, y: pr.y, at: now }) || null;
     return { ...this.view(player, { snap, have: body.have }), ...worms, ...(mazode ? { mazode } : {}) };

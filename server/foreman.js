@@ -1,4 +1,4 @@
-// v45: the Foreman. Leave the mines with no acid (clock out early, or a shift of nothing but mud) and he storms in:
+// v45: the Foreman. Leave the mines with no acid (clock out early, a shift of nothing but mud, or a blackout) and he storms in:
 // a short visual-novel rant, then a mental-arithmetic problem. The server holds the problem and its answer, so the
 // client cannot skip it: until you answer right you cannot clock in again (Mines.start checks pending()).
 // Rule (keep it light): a wrong answer gets a fresh jab and a new problem, no money lost. Right on the first try
@@ -59,6 +59,17 @@ export const RANTS = {
     ['Great wobblin\' water trough!', 'That ain\'t a vein, that\'s a DITCH with ambitions!'],
     ['Son of a soggy biscuit!', 'Paid money for muck. The PIGS would haggle!'],
     ['Look at this muddy mess!', 'I coulda stayed upstairs and wrung out a DOORMAT!'],
+  ],
+  // The miner's health ran out down there (server/mines.js hurt): they wake up in his office with nothing.
+  blackout: [
+    ['WAKE UP, SPORT!', 'I hauled you up that lift over my GOOD shoulder and you drooled on it!'],
+    ['Well slap my mule, it LIVES!', 'You went down like a sack of feed corn and the bucket went WITH you!'],
+    ['Hold still, I ain\'t done wrappin\' that head!', 'That\'s my last roll of duct tape and you ain\'t WORTH a roll!'],
+    ['Great faintin\' goats!', 'You took a nap in MY mine and left every drop of acid on the FLOOR!'],
+    ['Dagnabbit, quit bleedin\' on my desk!', 'That\'s the payroll ledger, not a PILLOW!'],
+    ['Son of a biscuit-eatin\' hog, look who\'s awake!', 'I left a hot LUNCH to go peel you off the tunnel floor!'],
+    ['Jumpin\' Jehoshaphat, you\'re white as buttermilk!', 'The mine bites, sport. You\'re supposed to bite BACK!'],
+    ['Easy now. EASY. ...Alright, that\'s enough easy.', 'I got a mine to run and you got a bucket to go lose AGAIN!'],
   ],
 };
 export const ESCALATION = [
