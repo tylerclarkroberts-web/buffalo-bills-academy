@@ -50,6 +50,10 @@ Strategic differentiation also separates rarity, type and evolution stage (`serv
 - **Type chemistry (`CHEMISTRY`):** Special moves (not Basic, Duck & Counter or Cheap Shot) landed at a type advantage trigger bonus effects by attacker type (Fire superheats through guard, Water cleanses debuffs and dazes, Sonic adds 1 cooldown turn, Brawler strips guards/spines and weakens, Dazzle inflicts -10% aim, Flier gains +10% dodge, Shell gains 25% guard, Ambush hits harder below 75% HP, Toxic deals at least 3.5% max HP poison).
 - **Stage perks (`evoPerkFor`):** Stage I bugs get *Underfoot* (+8% dodge and +10% special damage against evolved foes); Stage II bugs get *Acid Carapace* (+6% special damage and 25% resistance to poison/weaken) plus Lv 15 move mastery (visual `variety` stays strictly cosmetic); Stage III bugs get *Donor Splice* (+10% damage to and -10% taken from types their sacrificed donor's type beats, or *Reinforced Frame* -6% direct hit damage taken) plus Lv 23 capstone mastery.
 
+### Sparring Ring (zero-risk practice & drills)
+
+The Barn's **Spar** room (`/barn?room=spar`, `client/src/barn/Spar.jsx` + `server/engine/spar.js`) lets players run the real battle engine locally with zero risk: no bug takes lasting HP damage or faints, no packed lunches are spent, and no XP, records or cash change. Fights pause after your moves by default (wait-for-you turns, with an optional live-clock toggle) alongside Coach Deb Pugh's five guided drills (`parry`, `interrupt`, `surge`, `pierce`, `bluff`), Coach Loaner bugs, custom matchup/level sliders, and an inline **Math** panel breaking down `favoured %` vs. live move odds.
+
 A special has one of eleven effects (`EFFECTS` in `server/engine/bug-combat.js`): guard, venom, pierce, heal and weaken, Steeze's flourish, and five that only a few species have, each from a fact on its sheet:
 
 | Effect | What it does | Who has it |
