@@ -191,3 +191,61 @@ test('classic 1.5s charge timing, charge cancellation, and AI charge spacing', (
     assert.equal(fire.f - chg.f, Math.round((fire.p || 100) * (CHARGE_F / 100)));
   }
 });
+
+test('parachute crates drift with wind, stay bounded, and settle to rest on land', () => {
+  const drop = (wind) => {
+    const m = flat();
+    const s = lonely(m, [{ x: 400, y: 500 - R - 1 }, { x: 900, y: 500 - R - 1 }]);
+    const w = new World(m, s); w.beginTurn();
+    s.wind = wind;
+    const c = { id: 900, t: 'crate', what: 'hp', x: 650, y: 120, vx: 0, vy: 0, rest: false, fuse: -1 };
+    s.objs.push(c);
+    let maxVx = 0;
+    for (let i = 0; i < 600 && !c.rest; i++) {
+      w.step([]);
+      maxVx = Math.max(maxVx, Math.abs(c.vx));
+    }
+    return { x: c.x, vx: c.vx, rest: c.rest, maxVx };
+  };
+  const calm = drop(0), right = drop(10), left = drop(-10);
+  assert.equal(calm.x, 650); assert.equal(calm.rest, true);
+  assert.ok(right.x > 650 + 50 && right.maxVx <= 0.75 && right.rest && right.vx === 0);
+  assert.ok(left.x < 650 - 50 && left.maxVx <= 0.75 && left.rest && left.vx === 0);
+});
+
+test('carve clears tiny disconnected crater crumbs while keeping anchored ground and matching build()', () => {
+  const m = flat();
+  // place a 3x3 floating speck strictly inside the crater sweep box, separated from the main floor
+  for (let y = 466; y < 469; y++) for (let x = 492; x < 495; x++) m[y * W + x] = 1;
+  carve(m, 470, 495, 24);
+  for (let y = 466; y < 469; y++) for (let x = 492; x < 495; x++) assert.equal(solidAt(m, x, y), false, 'tiny speck cleared');
+  assert.equal(solidAt(m, 430, 505), true, 'anchored terrain preserved');
+
+  // real map: carve + build(seed, theme, carves) match bit-for-bit
+  const m1 = generate(42, 'granero');
+  const m2 = build(42, 'granero', [[600, 380, 36], [630, 390, 28]]);
+  carve(m1, 600, 380, 36); carve(m1, 630, 390, 28);
+  assert.deepEqual(m1, m2);
+});
+
+test('escopeta gives a direct target punchier horizontal knockback and replays identically', () => {
+  const shotAt = (a) => {
+    const m = flat();
+    const s = lonely(m, [{ x: 400, y: 500 - R - 1 }, { x: 470, y: 500 - R - 1 }]);
+    const w = new World(m, s); w.beginTurn();
+    const me = w.active, foe = s.bugs.find((b) => b.alive && b.team !== me.team);
+    me.x = 400; me.y = 500 - R - 1; me.face = 1;
+    foe.x = 470; foe.y = 500 - R - 1;
+    const start = clone(s);
+    const ev = [{ f: 0, k: 'fire', w: 'escopeta', a, face: 1 }];
+    w.step(ev);
+    const vx1 = foe.vx;
+    w.runTurn([]);
+    const wRep = new World(flat(), clone(start));
+    wRep.runTurn(ev);
+    assert.equal(digest(s), digest(wRep.s));
+    return vx1;
+  };
+  const directVx = shotAt(0), groundVx = shotAt(-12);
+  assert.ok(directVx > groundVx && directVx > 2.2, `direct=${directVx}, ground=${groundVx}`);
+});
