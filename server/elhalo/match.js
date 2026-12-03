@@ -5,7 +5,7 @@
 import * as L from './rules.js';
 import { OPENINGS, BUILDINGS, ELOTE, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, FORT_DECK, fortRects,
   buildingAt, fortAt, terrain, groundAt, collide, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
-  inCanyon, clampInCanyon, canyonCollide } from './map.js';
+  inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
@@ -202,12 +202,15 @@ export class Match {
       const d = { x: (x - p.x) / dist, y: 0, z: (z - p.z) / dist };
       for (const h of [0.6, 1.3]) { const o = { x: p.x, y: Math.max(p.y, y) + h, z: p.z }; if (wallDist(o, d, dist + 0.1, true) < dist - 0.05) return reject(); }
     }
-    const rad = p.power?.id === 'gigante' ? P_RADIUS * L.CHILE.giganteRadius : P_RADIUS;
-    const q = { x, z }; collide(q, rad * 0.6, y, p.power?.id === 'gigante' ? 4.8 : 1.8);
+    const bulky = p.power?.id === 'gigante';
+    const rad = bulky ? P_RADIUS * L.CHILE.giganteRadius : P_RADIUS;
+    const tall = bulky ? L.CHILE.giganteHeight : 1.8;
+    const q = { x, z }; collide(q, rad * 0.6, y, tall);
+    if (bulky) sealIndoors(q, rad, y, tall); // the whole building is solid: a giant never walks in and gets stuck
     canyonCollide(q, rad); // full body radius against the rock face, even if building collide was looser
     const pushed = Math.hypot(q.x - x, q.z - z);
     if (pushed > 0.2) {
-      const was = { x: p.x, z: p.z }; collide(was, rad * 0.6, p.y, p.power?.id === 'gigante' ? 4.8 : 1.8); canyonCollide(was, rad); // already wedged somewhere? let them wriggle out
+      const was = { x: p.x, z: p.z }; collide(was, rad * 0.6, p.y, tall); if (bulky) sealIndoors(was, rad, p.y, tall); canyonCollide(was, rad); // already wedged somewhere? let them wriggle out
       if (Math.hypot(was.x - p.x, was.z - p.z) <= 0.2 || dist > 1.5) {
         // modest shove into the canyon face: take the clamped pose so you slide along the wall instead of melting in
         if (pushed < 1.2) { x = q.x; z = q.z; p.corr = [r2(x), r2(y), r2(z)]; }
@@ -1153,9 +1156,22 @@ export class Match {
     this.chile = null;
     this.grantPower(who, power);
   }
+  evacGigante(p) {
+    if (!p || p.seat) return false;
+    const r = P_RADIUS * L.CHILE.giganteRadius, h = L.CHILE.giganteHeight;
+    const spot = nearestOutdoor(p.x, p.z, p.y, r, h);
+    if (!spot.moved) return false;
+    const x0 = p.x, y0 = p.y, z0 = p.z;
+    p.x = spot.x; p.y = spot.y; p.z = spot.z;
+    p.groundY = p.y; p.airT = 0; p.hist = []; p.launched = false;
+    p.corr = [r2(p.x), r2(p.y), r2(p.z)];
+    this.ev('poof', p.id, r2(x0), r2(y0), r2(z0), r2(p.x), r2(p.y), r2(p.z));
+    return true;
+  }
   grantPower(p, id) {
     if (!p || !L.isChilePower(id)) return { error: 'bad power' };
     if (p.power) this.clearPower(p);
+    if (id === 'gigante') this.evacGigante(p); // out of the building (or off a rock) first, then grow, so the body never overlaps
     p.power = { id, until: this.t + L.CHILE.duration, swing: 0 };
     if (id === 'gigante') {
       p.hpMax = L.HEALTH.max * L.CHILE.giganteVitals;
@@ -1185,6 +1201,10 @@ export class Match {
     for (const p of this.players.values()) {
       if (!p.power) continue;
       if (this.t >= p.power.until || p.state !== 'alive') { this.clearPower(p); continue; }
+      if (p.power.id === 'gigante') { // if they somehow ended up indoors or wedged, pop them back into the open
+        const r = P_RADIUS * L.CHILE.giganteRadius, h = L.CHILE.giganteHeight;
+        if (!outdoorClear(p.x, p.z, p.y, r, h)) this.evacGigante(p);
+      }
       if (p.power.id === 'mazo') this.tickMazo(p, dt);
     }
     if (this.caballosUntil && this.t >= this.caballosUntil) this.caballosUntil = 0;

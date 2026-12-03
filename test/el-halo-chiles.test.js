@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'path';
 import { Match } from '../server/elhalo/match.js';
-import { BUILDINGS, CASES, buildingAt, groundAt, BOUNDS } from '../server/elhalo/map.js';
+import { BUILDINGS, CASES, buildingAt, fortAt, groundAt, terrain, collide, outdoorClear, nearestOutdoor, bodyClear, indoorAt, BOUNDS } from '../server/elhalo/map.js';
 import {
   CHILE, CHILE_SPOT, CHILE_POWERS, CHILE_IDS, CHILE_WINDOWS, CHILE_DURATION,
   pickChileAt, pickChileWindow, pickChilePower, isChilePower,
@@ -342,4 +342,124 @@ test('a wave cleared before its pepper time has no pepper: the truck clears the 
   m.queue = []; for (const e of m.enemies) e.dead = true; m.enemies = [];
   run(m, 0.3);
   assert.notEqual(m.phase, 'wave'); assert.equal(m.chileAt, null); assert.equal(m.chile, null);
+});
+
+
+const GIGANTE_R = 0.38 * CHILE.giganteRadius;
+const walkToward = (m, id, x, z, steps = 24) => {
+  const p = m.players.get(id);
+  p.inputs = 0; p.inWin = 0;
+  for (let i = 0; i < steps; i++) {
+    const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.12) break;
+    const step = Math.min(0.55, d);
+    p.lastIn = 0;
+    m.input(id, { p: [p.x + (dx / d) * step, p.y, p.z + (dz / d) * step], yaw: 0, ev: [] }, 40 * (i + 1));
+  }
+  return p;
+};
+
+test('GIGANTISMO: eating the pepper inside La Michoacana pops you outside first, then you grow', () => {
+  const m = setup(['t']);
+  const t = put(m, 't', CHILE_SPOT.x, CHILE_SPOT.z);
+  assert.equal(buildingAt(t.x, t.z)?.id, 'michoacana');
+  // mid-floor is clear of walls at normal size, but a giant cannot fit through the door (lintel at 2.4 m)
+  assert.ok(bodyClear(t.x, t.z, t.y, 0.38, 1.8), 'standing room at normal size');
+  m.grantPower(t, 'gigante');
+  assert.equal(t.power.id, 'gigante');
+  assert.ok(!buildingAt(t.x, t.z), `should be outdoors, got ${buildingAt(t.x, t.z)?.id} at ${t.x.toFixed(2)},${t.z.toFixed(2)}`);
+  assert.ok(!indoorAt(t.x, t.z, t.y), 'not in a fort either');
+  assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight), 'spot is clear for the big body');
+  const poof = evs(m, 'poof');
+  assert.equal(poof.length, 1);
+  assert.equal(poof[0][1], 't');
+  // from inside the shop, to the open spot
+  assert.equal(buildingAt(poof[0][2], poof[0][4])?.id, 'michoacana');
+  assert.ok(!buildingAt(poof[0][5], poof[0][7]));
+  assert.ok(t.corr, 'client is told to snap to the new pose');
+  assert.ok(Math.abs(t.corr[0] - t.x) < 0.02 && Math.abs(t.corr[2] - t.z) < 0.02);
+  // and they end up close to where they were (just outside, not across the canyon)
+  assert.ok(Math.hypot(t.x - CHILE_SPOT.x, t.z - CHILE_SPOT.z) < 12, `teleported too far: ${t.x}, ${t.z}`);
+});
+
+test('GIGANTISMO: already in the open, you just grow where you stand', () => {
+  const m = setup(['t']);
+  const t = put(m, 't', 0, 0);
+  const x0 = t.x, z0 = t.z, y0 = t.y;
+  m.grantPower(t, 'gigante');
+  assert.equal(t.power.id, 'gigante');
+  assert.ok(Math.abs(t.x - x0) < 1e-6 && Math.abs(t.z - z0) < 1e-6 && Math.abs(t.y - y0) < 1e-6);
+  assert.equal(evs(m, 'poof').length, 0);
+  assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight));
+});
+
+test('GIGANTISMO: other peppers inside the shop do not teleport you', () => {
+  const m = setup(['t']);
+  const t = put(m, 't', CHILE_SPOT.x, CHILE_SPOT.z);
+  m.grantPower(t, 'invis');
+  assert.equal(t.x, CHILE_SPOT.x);
+  assert.equal(t.z, CHILE_SPOT.z);
+  assert.equal(evs(m, 'poof').length, 0);
+  assert.equal(buildingAt(t.x, t.z)?.id, 'michoacana');
+});
+
+test('GIGANTISMO: growing against a wall or a rock pops you to clear ground first', () => {
+  const m = setup(['t']);
+  // tight against La Michoacana's west wall, just inside, where the giant body would overlap the wall
+  const t = put(m, 't', 9.6, 0);
+  assert.equal(buildingAt(t.x, t.z)?.id, 'michoacana');
+  const q = { x: t.x, z: t.z }; collide(q, GIGANTE_R, t.y, CHILE.giganteHeight);
+  assert.ok(Math.hypot(q.x - t.x, q.z - t.z) > 0.05, 'would overlap if they grew in place');
+  m.grantPower(t, 'gigante');
+  assert.ok(!buildingAt(t.x, t.z));
+  assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight));
+  assert.equal(evs(m, 'poof').length, 1);
+});
+
+test('GIGANTISMO: once big you cannot walk back into a building and get stuck', () => {
+  const m = setup(['t']);
+  const t = put(m, 't', 7.4, 3); // just outside the paletería door
+  m.grantPower(t, 'gigante');
+  assert.ok(!buildingAt(t.x, t.z));
+  t.corr = null;
+  walkToward(m, 't', 15.2, 2.8);
+  assert.ok(!buildingAt(t.x, t.z), `walked inside to ${t.x.toFixed(2)}, ${t.z.toFixed(2)}`);
+  assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight) || !indoorAt(t.x, t.z, t.y), 'still not stuck indoors');
+});
+
+test('GIGANTISMO: eating the pepper (not just grantPower) also pops you out, and the snapshot agrees', () => {
+  const m = setup(['t', 'j']);
+  const t = put(m, 't', CHILE_SPOT.x, CHILE_SPOT.z);
+  m.spawnChile('gigante');
+  run(m, 0.3);
+  assert.equal(t.power?.id, 'gigante');
+  assert.ok(!buildingAt(t.x, t.z));
+  const s = m.snapshot();
+  const poof = s.ev.filter((e) => e[0] === 'poof');
+  const eat = s.ev.filter((e) => e[0] === 'eat');
+  assert.equal(poof.length, 1);
+  assert.equal(eat[0][2], 'gigante');
+  // snapshot the other player would see: same pose, power listed
+  const row = s.pl.find((r) => r[0] === 't');
+  assert.ok(Math.abs(row[2] - t.x) < 0.02 && Math.abs(row[4] - t.z) < 0.02);
+  const pw = s.pw.find((r) => r[0] === 't');
+  assert.equal(pw[1], 'gigante');
+  const mine = m.personal('t');
+  assert.equal(mine.pw, 'gigante');
+  assert.ok(mine.corr, 'eater is snapped');
+});
+
+test('nearestOutdoor prefers a close clear patch and never lands you in a wall', () => {
+  const shop = nearestOutdoor(CHILE_SPOT.x, CHILE_SPOT.z, 1, GIGANTE_R, CHILE.giganteHeight);
+  assert.equal(shop.moved, true);
+  assert.ok(outdoorClear(shop.x, shop.z, shop.y, GIGANTE_R, CHILE.giganteHeight));
+  assert.ok(Math.abs(shop.y - terrain(shop.x, shop.z)) < 1.2, `landed on a roof at y=${shop.y}`);
+  assert.ok(Math.hypot(shop.x - CHILE_SPOT.x, shop.z - CHILE_SPOT.z) < 12);
+  const open = nearestOutdoor(0, 0, 2, GIGANTE_R, CHILE.giganteHeight);
+  assert.equal(open.moved, false);
+  assert.ok(Math.abs(open.x) < 1e-9 && Math.abs(open.z) < 1e-9);
+  // inside La Misión
+  const mis = nearestOutdoor(-15, -24, 1, GIGANTE_R, CHILE.giganteHeight);
+  assert.ok(mis.moved);
+  assert.ok(outdoorClear(mis.x, mis.z, mis.y, GIGANTE_R, CHILE.giganteHeight));
 });
