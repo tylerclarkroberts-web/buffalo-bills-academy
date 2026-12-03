@@ -100,6 +100,14 @@ export class NpcMiners {
     return this.result(player, shift, npc.id, { took: drop.count });
   }
 
+  /** Add smokes to a player's pocket (the home-screen bonus, server/installBonus.js): the same count the mine pickup grows. */
+  grantSmokes(playerId, n) {
+    const row = this.row(playerId);
+    row.smokes = Math.min(MAX_SMOKES, (row.smokes || 0) + Math.max(0, Math.floor(n)));
+    this.save();
+    return row.smokes;
+  }
+
   /** Hand one bummed smoke over (to Calhoun, server/calhoun.js). False when the pocket's empty. */
   spendSmoke(playerId) {
     const row = this.doc.by[playerId];

@@ -1,3 +1,4 @@
+import { InviteGate } from './NotifyCard.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { KingRat } from './slots/art.jsx';
 import { Paged, Tabs, useWide } from './ui.jsx';
@@ -159,7 +160,7 @@ export default function Home({ tab: tabProp }) {
   if (!wide) {
     return (
       <div className={`screen lobby5 narrow ${out ? 'out' : `tab-${tab}`} ${hb}`}>
-        {sign}{errBox}
+        {sign}{errBox}{me && <InviteGate me={me} path="/" />}
         {loading ? null : out ? (
           <div className="panel"><div className="panel-head"><span className="western">Pull up a chair</span></div><div className="panel-body"><SignIn compact next="/" /></div></div>
         ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{lobby}</>}
@@ -168,7 +169,7 @@ export default function Home({ tab: tabProp }) {
   }
   return (
     <div className={`screen lobby5 wide ${out ? 'out' : ''} ${hb}`}>
-      {sign}{errBox}
+      {sign}{errBox}{me && <InviteGate me={me} path="/" />}
       {me && <AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}{me && <HostBanner tables={tables} setErr={setErr} />}
       <div className="lb-grid">
         {out ? (

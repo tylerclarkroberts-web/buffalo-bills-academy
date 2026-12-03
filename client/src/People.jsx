@@ -1,3 +1,4 @@
+import { TurnAlertsCard } from './NotifyCard.jsx';
 import { voiceOn, setVoiceOn } from './table/Smoke.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, useSession, rename, signOut, changePassword, changeUsername, linkGoogleUrl, refreshSession } from './api.js';
@@ -34,7 +35,7 @@ export function Profile({ id }) {
   const renamePending = useRef(false), renameInput = useRef(null), renameButton = useRef(null), restoreRenameFocus = useRef(false);
   const [fitShop, setFitShop] = useState(null); // v36: the accessory fit editor (needs the shop view)
   const [name, setName] = useState('');
-  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).get('link') ? 'account' : 'overview'));
+  const [tab, setTab] = useState(() => { const q = new URLSearchParams(window.location.search); return q.get('link') ? 'account' : q.get('tab') === 'notify' ? 'notify' : 'overview'; });
   const self = !id || id === me?.id;
   useEffect(() => {
     if (loading) return;
@@ -70,7 +71,7 @@ export function Profile({ id }) {
   const pk = p.poker;
   const tabs = [['overview', 'Overview'], ['games', 'Games', pk.games.length || null], ['mines', 'Mines'], ['coins', 'Coins']];
   if (p.txns) tabs.push(['money', 'Money']);
-  if (self && me) tabs.push(['alerts', 'Settings'], ['account', 'Account']);
+  if (self && me) tabs.push(['notify', 'Alerts'], ['alerts', 'Settings'], ['account', 'Account']);
   const stats = [
     ['Net worth', money(w.total), `${money(w.bankroll)} cash · ${money(w.holdings)} coins · ${money(w.chips)} on tables${w.riskEscrow ? ` · ${money(w.riskEscrow)} Risk stakes` : ''}${w.barnEscrow ? ` · ${money(w.barnEscrow)} Barn stakes` : ''}`],
     ['Bankroll', money(w.bankroll), 'Spendable play money'],
@@ -120,6 +121,7 @@ export function Profile({ id }) {
       <Tabs label="Profile" value={tab} onChange={setTab} tabs={tabs} />
       <div className="pf-body">
         {tab === 'account' && me && <Account me={me} />}
+        {tab === 'notify' && me && <div className="pf-settings"><TurnAlertsCard /></div>}
         {tab === 'alerts' && me && <div className="pf-settings"><TableFun /><SlackAlerts me={me} /></div>}
         {tab === 'overview' && (
           <Paged items={stats} rowH={wide ? 92 : 64} gap={8} cols={wide ? 4 : 2} className={`stats ${wide ? 'grid4' : 'grid2'}`}

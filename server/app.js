@@ -38,6 +38,11 @@ import { cents } from './accounts.js';
 import { canonicalRedirect } from './canonical.js';
 import { verifyPassword } from './passwords.js';
 import { SlackClient, SlackAlerts } from './slack.js';
+import { createMailer } from './mailer.js';
+import { createPusher } from './push.js';
+import { TurnAlerts } from './turnAlerts.js';
+import { InstallBonus } from './installBonus.js';
+import { notePage } from './emailTemplate.js';
 import { TurnNudges } from './whoseTurn.js';
 import { cheapestBuyIn, isBroke as brokeCheck, bustedAndBroke } from './broke.js';
 import { Conquest, mountConquest } from './conquest.js';
@@ -53,7 +58,7 @@ import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { applyHtmlMeta } from './pageMeta.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
 
-export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
+export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
   const service = new PokerService({ dataDir, now });
   const config = authConfig(env);
   if (devLogin !== undefined) config.devLogin = devLogin;
@@ -161,16 +166,26 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const slack = new SlackAlerts({ service, publicUrl: env.PUBLIC_URL || 'https://buffalobillsacademy.com',
     client: new SlackClient({ token: env.SLACK_BOT_TOKEN, baseUrl: env.SLACK_API_URL || undefined, fetchImpl: slackFetch || fetchImpl || globalThis.fetch, retryDelayMs: slackRetryMs ?? 1500 }), ...(slackSendRetryMs ? { retryMs: slackSendRetryMs } : {}) });
   service.slack = slack;
-  service.onTableChanged = (t, actorId) => slack.tableChanged(t, actorId);
-  barn.onChallenge = (facts) => slack.challenged(facts);
+  // Turn alerts by email and web push (server/turnAlerts.js): beside Slack, same hooks, each channel a no-op without its key.
+  const publicUrl = env.PUBLIC_URL || 'https://buffalobillsacademy.com';
+  const mailer = createMailer({ env, fetchImpl: emailFetch || fetchImpl || globalThis.fetch });
+  const pusher = createPusher({ env, publicUrl, sendImpl: pushSend });
+  const installBonus = new InstallBonus({ store: service.store, accounts, npcs, now: service.now });
+  installBonus.reconcile(); // a home-screen bonus claimed just before a crash is finished once (never doubled)
+  const alerts = new TurnAlerts({ service, mailer, pusher, bonus: installBonus, publicUrl, ...(turnAlertGrace ? { grace: turnAlertGrace } : {}),
+    tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}) } });
+  service.alerts = alerts;
+  alerts.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
+  service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
+  barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   slack.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
   // v48: blackjack turn DMs (same opt-in, dedupe, reminders, retries as poker)
   slack.bjSource = { all: () => Object.values(bj.doc?.tables || {}) };
-  bj.onChange = (t, actorId) => slack.bjChanged(t, actorId);
+  bj.onChange = (t, actorId) => { slack.bjChanged(t, actorId); alerts.observe('bj', t, actorId); };
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
-  scum.onChange = (t, actorId) => slack.scumChanged(t, actorId);
+  scum.onChange = (t, actorId) => { slack.scumChanged(t, actorId); alerts.observe('scum', t, actorId); };
   slack.bichosSource = { all: () => Object.values(bichos.doc?.tables || {}) };
-  bichos.onChange = (t, actorId) => slack.bichosChanged(t, actorId);
+  bichos.onChange = (t, actorId) => { slack.bichosChanged(t, actorId); alerts.observe('bichos', t, actorId); };
   // Lobby "Whose turn" panel + send-your-bug Slack nudges (same Slack switch and opt-out as turn alerts).
   const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}) });
   service.turnNudges = turnNudges;
@@ -193,6 +208,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
   };
   api.use(auth);
+  api.use((req, res, next) => { if (req.player) alerts.touch(req.player.id); next(); }); // anyone active in the last 3 minutes is looking: no email or push
   api.use((req, res, next) => { try { telemetry.hit(req); } catch { /* never block a request */ } next(); });
 
   const netWorth = (p) => {
@@ -556,6 +572,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/me/slack', needPlayer, wrap((req) => slack.connect(req.player, req.body?.email)));
   api.delete('/me/slack', needPlayer, wrap((req) => slack.disconnect(req.player)));
   api.post('/me/slack/test', needPlayer, wrap((req) => slack.test(req.player)));
+  // Email + web push turn alerts: one set of switches (email, push, per game). See server/turnAlerts.js.
+  api.get('/me/notify', needPlayer, wrap((req) => alerts.status(req.player)));
+  api.post('/me/notify/prefs', needPlayer, wrap((req) => alerts.setPrefs(req.player, req.body)));
+  api.post('/me/notify/email', needPlayer, wrap((req) => alerts.setEmail(req.player, req.body?.email)));
+  api.delete('/me/notify/email', needPlayer, wrap((req) => alerts.clearEmail(req.player)));
+  api.post('/me/notify/test', needPlayer, wrap((req) => alerts.test(req.player, req.body?.channel === 'push' ? 'push' : 'email')));
+  api.post('/me/notify/push', needPlayer, wrap((req) => alerts.subscribe(req.player, { subscription: req.body?.subscription, standalone: req.body?.standalone === true })));
+  api.delete('/me/notify/push', needPlayer, wrap((req) => alerts.unsubscribePush(req.player, req.body?.endpoint)));
+  // The service worker's ack of a delivered push. No session: the one-use nonce that only a real push can carry is the proof.
+  api.post('/push/ack', wrap((req) => alerts.ack(req.body?.nonce, req.body?.standalone === true)));
 
   // ----- the General Store (play money only) -----
   // test hook (local dev server only, and only with SHOP_TEST_CASH=1): set your own play-money bankroll for the e2e
@@ -744,6 +770,31 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     stickDay: mines.stickDayInfo() }) });
   mountConquest({ app, api, conquest, auth, wrap });
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
+  // Links in the emails (public, signed tokens, no session). Unsubscribe is one click and has an undo; confirming an
+  // address takes a button press (so a mail scanner opening the link can't confirm it).
+  const page = (res, status, title, body, action) => res.status(status).set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).type('html').send(notePage({ title, body, action }));
+  const unsub = (req, res) => {
+    const p = alerts.unsubscribe(req.query.t, false);
+    if (!p) return page(res, 400, 'That link has expired', 'Open your email settings from your profile to change what you get.');
+    return page(res, 200, 'You are unsubscribed', 'No more turn emails. Push alerts and the other switches are untouched. Changed your mind?', { href: `/email/resubscribe?t=${encodeURIComponent(req.query.t)}`, label: 'Turn emails back on' });
+  };
+  app.get('/email/unsubscribe', unsub);
+  app.post('/email/unsubscribe', unsub); // RFC 8058 one-click (List-Unsubscribe-Post)
+  app.post('/email/resubscribe', (req, res) => alerts.unsubscribe(req.query.t, true)
+    ? page(res, 200, 'Turn emails are back on', 'We will email you when it is your turn, and never more than a few a day.')
+    : page(res, 400, 'That link has expired', 'Open your email settings from your profile to change what you get.'));
+  app.get('/email/confirm', (req, res) => alerts.verify(req.query.t, 'c')
+    ? page(res, 200, 'Email me at this address?', 'One tap and turn emails start going here.', { href: `/email/confirm?t=${encodeURIComponent(req.query.t)}`, label: 'Yes, email me' })
+    : page(res, 400, 'That link has expired', 'Ask for a new confirmation email from your profile.'));
+  app.post('/email/confirm', (req, res) => alerts.confirm(req.query.t)
+    ? page(res, 200, 'Confirmed', 'Turn emails are on for this address. You can switch them off any time from your profile.')
+    : page(res, 400, 'That link has expired', 'Ask for a new confirmation email from your profile.'));
+  app.get('/email/stop', (req, res) => alerts.verify(req.query.t, 's')
+    ? page(res, 200, 'Stop emailing this address?', 'We will not send it anything else from Buffalo Bill\u2019s Academy.', { href: `/email/stop?t=${encodeURIComponent(req.query.t)}`, label: 'Never email this address' })
+    : page(res, 400, 'That link has expired', 'Nothing was changed.'));
+  app.post('/email/stop', (req, res) => alerts.stop(req.query.t)
+    ? page(res, 200, 'Done', 'We will not email that address again.')
+    : page(res, 400, 'That link has expired', 'Nothing was changed.'));
   app.use('/api', api);
 
   app.get('/wanted/:id.png', (req, res) => {
@@ -810,12 +861,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       index: false,
       maxAge: '1h',
       // a direct /index.html (or any other .html) hit gets the same no-cache treatment as the shell
-      setHeaders: (res, file) => { if (file.endsWith('.html')) noCacheHtml(res); },
+      setHeaders: (res, file) => { if (file.endsWith('.html')) noCacheHtml(res); else if (/[\\/](sw\.js|manifest\.webmanifest)$/.test(file)) res.set('Cache-Control', 'no-cache'); }, // the service worker must update promptly
     }));
     app.get('/{*splat}', sendApp);
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos };
+  const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, alerts, installBonus, npcs };
 }
