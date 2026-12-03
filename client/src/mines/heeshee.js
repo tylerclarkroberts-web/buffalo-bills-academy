@@ -3,7 +3,7 @@
 // hatched bug guide. It never takes a bug the server has not already said is on this shift; the steal itself is
 // reported to the server. No bug hatched = it still wanders, but it has nothing to grab.
 import { bfs, tileOf, TILE } from './stalker.js';
-import { mazodeAt } from '../../../server/engine/mazode-chase.js';
+import { mazodeAt, routePoint, HEAD_START } from '../../../server/engine/mazode-chase.js';
 
 export const APPEAR_AFTER_MS = 5000; // they hear it first
 export const BODY_RADIUS = 0.55;
@@ -83,11 +83,16 @@ export class HeesheeMazode {
   }
   stepChase(dt, p) {
     const at = this.chaseNow(); if (!at) return;
-    const v = this.chase.view, tx = at.x * TILE, tz = at.y * TILE;
+    const v = this.chase.view;
     if (at.state === 'gone') { if (this.state !== 'gone') { this.ceiling = false; this.drop(); } return; }
-    // glide onto the server's spot (a snap only if it is far off, e.g. right after the steal)
-    const d = Math.hypot(tx - this.x, tz - this.z);
-    if (d > TILE * 2.5) { this.x = tx; this.z = tz; } else { const k = 1 - Math.exp(-dt * 14); this.x += (tx - this.x) * k; this.z += (tz - this.z) * k; }
+    // Glide onto the server's spot, but ALONG THE ROUTE, never in a straight line across the map: a straight glide cut
+    // every corner (and, when a late heartbeat threw the server's spot back a few tiles, ran it through the rock).
+    // `cd` is how far along the route we draw it; the route is made of open tiles, so wherever cd points is open floor.
+    // It snaps only if it is far off (a page reload mid-chase); a fresh steal starts it at the route's first tile.
+    if (this.cd == null) this.cd = at.d <= HEAD_START + 1 ? 0 : at.d;
+    if (Math.abs(at.d - this.cd) > 2.5) this.cd = at.d; else this.cd += (at.d - this.cd) * (1 - Math.exp(-dt * 14));
+    const here = routePoint(this.chase.route, this.cd);
+    this.x = here.x * TILE; this.z = here.y * TILE;
     this.ceiling = !!at.ceiling && at.state === 'chase';
     this.moving = at.speed > 0;
     const toYou = Math.atan2(p.x - this.x, p.z - this.z);
@@ -220,7 +225,12 @@ export class HeesheeMazode {
     const dx = x - this.x, dz = z - this.z, distance = Math.hypot(dx, dz);
     if (distance < 1e-5) return false;
     const step = Math.min(maxStep, distance);
-    this.x += dx * step / distance; this.z += dz * step / distance;
+    const nx = this.x + dx * step / distance, nz = this.z + dz * step / distance;
+    // Never into rock: the lunge heads straight for you, so round a corner it used to cut through the wall. Slide along it or stop.
+    const free = (x, z) => open(this.grid, ...tileOf(x, z));
+    if (free(nx, nz)) { this.x = nx; this.z = nz; }
+    else if (free(nx, this.z)) this.x = nx;
+    else if (free(this.x, nz)) this.z = nz;
     this.facing = Math.atan2(dx, dz); this.moving = true;
     return true;
   }
