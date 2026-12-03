@@ -166,6 +166,43 @@ export function bugSprite(sp, style) {
  * the body bobs and rocks, and its front, middle and back thirds step out of phase so the legs shuffle.
  */
 export const BUG_LEN = 36, BUG_TALL = 22;
+
+/** '#rgb' / '#rrggbb' to an rgba() string; anything else is returned as-is. */
+export function colorAlpha(c, a) {
+  const s = String(c || '#ffffff');
+  if (s[0] === '#' && (s.length === 7 || s.length === 4)) {
+    const n = s.length === 4 ? [...s.slice(1)].map((x) => x + x).join('') : s.slice(1);
+    return `rgba(${parseInt(n.slice(0, 2), 16)},${parseInt(n.slice(2, 4), 16)},${parseInt(n.slice(4, 6), 16)},${a})`;
+  }
+  return s;
+}
+
+/**
+ * Who's who on the islands: the viewing player's bugs get a clear team-color halo and outline; opponents get only
+ * a thin dark ring, so they never share that glow. Drawn under the body, on phones and during replays alike.
+ */
+export function drawTeamGlow(ctx, b, color, mark) {
+  if (!b || !b.alive || b.st === 'gone' || !mark) return;
+  ctx.save();
+  ctx.translate(Math.round(b.x), b.y + 3);
+  if (mark === 'ally') {
+    const g = ctx.createRadialGradient(0, -4, 3, 0, -2, 28);
+    g.addColorStop(0, colorAlpha(color, 0.62));
+    g.addColorStop(0.45, colorAlpha(color, 0.38));
+    g.addColorStop(1, colorAlpha(color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(0, -3, 28, 20, 0, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.ellipse(0, -4, 17, 13, 0, 0, 6.3); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.25;
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = 'rgba(12,8,5,.72)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(0, -4, 15, 11.5, 0, 0, 6.3); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawBugBody(ctx, b, team, { t, walk = 0, held = null } = {}) {
   const color = team.color;
   if (!b.alive) { drawGrave(ctx, b.x, b.y + R, color); return; }
@@ -244,7 +281,7 @@ export function layoutTags(ctx, bugs, view) {
   }
   return tops;
 }
-export function drawTags(ctx, b, color, box, alpha = 1) {
+export function drawTags(ctx, b, color, box, alpha = 1, { mine = false } = {}) {
   if (!box) return;
   const name = b.name, hp = String(Math.max(0, Math.round(b.hp)));
   ctx.save(); ctx.globalAlpha = alpha;
@@ -258,6 +295,11 @@ export function drawTags(ctx, b, color, box, alpha = 1) {
   ctx.fillStyle = 'rgba(14,10,8,.86)';
   roundRect(ctx, box.x - nw / 2, box.y, nw, 13, 3); ctx.fill();
   roundRect(ctx, box.x - hw / 2, box.y + 15, hw, 13, 3); ctx.fill();
+  if (mine) {
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    roundRect(ctx, box.x - nw / 2, box.y, nw, 13, 3); ctx.stroke();
+    roundRect(ctx, box.x - hw / 2, box.y + 15, hw, 13, 3); ctx.stroke();
+  }
   ctx.fillStyle = color; ctx.fillText(name, box.x, box.y + 7); ctx.fillText(hp, box.x, box.y + 22);
   ctx.restore();
 }
