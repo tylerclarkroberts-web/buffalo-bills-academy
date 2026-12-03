@@ -7,6 +7,8 @@ import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, idOf } from '../server/barn.js';
 import { Circuit, RIBBON_XP, PURSE, TRAINED, BOARD, rivalSpecies, scaled, AREAS, BOSSES, PRIZES, prizesOf, HOUSE } from '../server/circuit.js';
+import { BattleLog } from '../server/battles.js';
+import { readBarnUrl, barnUrl } from '../client/src/barn/circuitNav.js';
 import { Shop } from '../server/shop.js';
 import { WILD } from '../server/pvp.js';
 import { typeOf, edge } from '../server/engine/bug-types.js';
@@ -501,31 +503,107 @@ test('the judges: a repeated move lands softer, condition counts, a bare bug tak
   assert.ok(mid({ basic: o('pull') }) > mid({ basic: o() }) * 1.3); assert.ok(o('pull').hit < o().hit - 0.15);
 });
 
-test('beaten leaders and bosses offer free exhibition rematches with $0 purse and 0 XP, preserving ribbons and cards', (t) => {
-  const { barn, circuit, pid, hatch, store } = setup(t);
-  const a = hatch(10), me = circuit.me(pid);
+test('beaten leaders and bosses offer free rematches with $0 purse and normal battle XP, preserving ribbons and cards', (t) => {
+  const { clock, barn, circuit, pid, hatch, store } = setup(t);
+  const a = hatch(10), me = circuit.me(pid), xpOf = (pen) => barn.bugs(pid).find((p) => p.bornAt === pen.bornAt).xp;
   for (const id of ['foff', 'salad', 'landon', 'notacop', 'pugh', 'charlene']) me.done[id] = 1;
   me.ribbons[1] = 1;
   me.cards = { charlene: 1 };
-  const bankBefore = store.players[pid].bankroll, xpBefore = a.xp;
-  // Without exhibition: true, normal guard remains intact
+  const bankBefore = store.players[pid].bankroll, xpBefore = xpOf(a);
+  // Without rematch/exhibition, normal guard remains intact
   assert.throws(() => circuit.fight(pid, 'Tester', { stop: 'charlene' }), /hold that card already/);
   assert.throws(() => circuit.fight(pid, 'Tester', { stop: 'pugh' }), /ribbon is already yours/);
-  // Single-bug boss exhibition win: $0 purse, 0 XP, spoils say exhibition
+  // Single-bug boss rematch win: $0 purse, awards battle XP, spoils say Rematch · no purse
   const bossLive = circuit.fight(pid, 'Tester', { stop: 'charlene', exhibition: true }).live;
   const bossFight = barn.fights.get(bossLive);
   bossFight.S.hp = [50, 0]; barn.fights.finish(bossFight, 0);
   assert.equal(store.players[pid].bankroll, bankBefore);
-  assert.equal(a.xp, xpBefore);
-  assert.equal(bossFight.extra.xpEarned, undefined);
-  assert.deepEqual(bossFight.extra.spoils, ['Exhibition rematch · no purse']);
-  // Recover and run beaten leader gauntlet in exhibition mode (walk away or lose preserves ribbon)
+  assert.ok(xpOf(a) > xpBefore, 'rematch win awards battle XP');
+  assert.equal(bossFight.extra.xpEarned, xpOf(a) - xpBefore);
+  assert.deepEqual(bossFight.extra.spoils, ['Rematch · no purse']);
+  // Recover and run beaten leader gauntlet in rematch mode (lose or walk away preserves ribbon)
   barn.heal(pid, { bug: idOf(a), mode: 'heal' });
-  const view1 = circuit.fight(pid, 'Tester', { stop: 'pugh', exhibition: true });
+  const xpAfterBoss = xpOf(a);
+  const view1 = circuit.fight(pid, 'Tester', { stop: 'pugh', rematch: true });
   assert.equal(view1.run.exhibition, true);
   const pughR1 = barn.fights.get(view1.live);
   pughR1.S.hp = [0, 50]; barn.fights.finish(pughR1, 1);
-  assert.ok(me.done.pugh && me.ribbons[1], 'losing exhibition keeps ribbon and completion');
+  assert.ok(me.done.pugh && me.ribbons[1], 'losing rematch keeps ribbon and completion');
   assert.equal(store.players[pid].bankroll, bankBefore);
-  assert.equal(a.xp, xpBefore);
+  assert.equal(xpOf(a), xpAfterBoss, 'a loss awards no XP');
+  // Winning the leader gauntlet in rematch mode awards battle XP per round, no RIBBON_XP, and $0 purse
+  clock.now += 61 * 60e3;
+  barn.heal(pid, { bug: idOf(a), mode: 'heal' });
+  const view2 = circuit.fight(pid, 'Tester', { stop: 'pugh', rematch: true });
+  const r1 = barn.fights.get(view2.live); r1.S.hp = [70, 0]; barn.fights.finish(r1, 0);
+  const xpAfterR1 = xpOf(a);
+  assert.ok(xpAfterR1 > xpAfterBoss);
+  const r2 = barn.fights.get(circuit.fight(pid, 'Tester', { stop: 'pugh', rematch: true }).live);
+  r2.S.hp = [50, 0]; barn.fights.finish(r2, 0);
+  assert.equal(store.players[pid].bankroll, bankBefore);
+  assert.equal(r2.extra.xpEarned, xpOf(a) - xpAfterR1, 'no RIBBON_XP bonus on rematch');
+  assert.deepEqual(r2.extra.spoils, ['Rematch · no purse']);
+});
+
+test('all redoable circuit stops (trainers, rivals, tolls, leaders, bosses, judges) can be replayed with any bug for battle XP and $0 purse', (t) => {
+  const { barn, circuit, pid, hatch, store } = setup(t);
+  barn.battleLog = new BattleLog({ store, now: () => 1_800_000_000_000 });
+  const partner = hatch(10), second = hatch(10), third = hatch(10), xpOf = (pen) => barn.bugs(pid).find((p) => p.bornAt === pen.bornAt).xp;
+  const me = circuit.me(pid);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) me.ribbons[n] = 1;
+  for (const id of ['foff', 'salad', 'landon', 'notacop', 'pugh', 'nephew1', 'net', 'toll1', 'inspector', 'bmehl', 'ruperto', 'choir', 'concessions', 'nephew5', 'marjorie']) me.done[id] = 1;
+  me.tolls = { toll1: 'paid' };
+  me.cards = { choir: 1 };
+  // All done stops report purse: 0 in the view
+  const view = circuit.view(pid);
+  for (const stopId of ['salad', 'pugh', 'nephew1', 'toll1', 'concessions', 'choir', 'marjorie']) {
+    const found = view.areas.flatMap((a) => a.stops).find((s) => s.id === stopId);
+    assert.equal(found.purse, 0, `${stopId} reports $0 purse once done`);
+  }
+  const bankBefore = store.players[pid].bankroll;
+  const beatWith = (stopId, bug, rounds) => {
+    for (let k = 0; k < rounds; k++) {
+      const f = barn.fights.get(circuit.fight(pid, 'Tester', { stop: stopId, bug: idOf(bug), rematch: true }).live);
+      f.S.hp = [80, 0]; barn.fights.finish(f, 0);
+    }
+  };
+  const xp2Before = xpOf(second), xp3Before = xpOf(third);
+  beatWith('salad', second, 1); // single trainer
+  beatWith('nephew1', second, 1); // rival
+  beatWith('toll1', second, 1); // toll (even after paying it)
+  beatWith('concessions', third, 2); // multi-bug trainer
+  beatWith('choir', third, 3); // multi-bug boss
+  beatWith('marjorie', third, 3); // multi-bug judge
+  assert.equal(store.players[pid].bankroll, bankBefore, 'no purse paid on any rematch');
+  assert.ok(xpOf(second) > xp2Before, 'second bug earned battle XP across rematches');
+  assert.ok(xpOf(third) > xp3Before, 'third bug earned battle XP across rematches');
+  const entries = barn.battleLog.historyOf(pid, { type: 'circuit' });
+  assert.ok(entries.length >= 10 && entries.every((e) => !e.cash), 'battle log records $0 cash on rematches');
+  // Walking away mid-rematch gauntlet preserves done, cards, and ribbons
+  const vRun = circuit.fight(pid, 'Tester', { stop: 'pugh', bug: idOf(partner), rematch: true });
+  const r1 = barn.fights.get(vRun.live); r1.S.hp = [80, 0]; barn.fights.finish(r1, 0);
+  circuit.giveUp(pid);
+  assert.ok(me.done.pugh && me.ribbons[1] && me.cards.choir && me.run === null);
+});
+
+test('circuit URL helpers preserve room, area, and stop without clobbering defaults, and Circuit/Barn guard loading & popstate', () => {
+  assert.deepEqual(readBarnUrl(''), { room: 'stalls', tab: 'card', bug: null, pin: null, area: null, stop: null });
+  assert.deepEqual(readBarnUrl('?room=circuit&area=culvert&stop=toll1'), { room: 'circuit', tab: 'card', bug: null, pin: null, area: 'culvert', stop: 'toll1' });
+  assert.deepEqual(readBarnUrl('?room=bogus&tab=nope&bug=-3'), { room: 'stalls', tab: 'card', bug: null, pin: null, area: null, stop: null });
+  assert.equal(barnUrl({ room: 'stalls', tab: 'card' }), '/barn');
+  assert.equal(barnUrl({ room: 'circuit', area: 'back40', stop: 'pugh' }), '/barn?room=circuit&area=back40&stop=pugh');
+  assert.equal(barnUrl({ room: 'ring', area: 'back40', stop: 'pugh' }), '/barn?room=ring');
+
+  const circuitJsx = fs.readFileSync(new URL('../client/src/barn/Circuit.jsx', import.meta.url), 'utf8');
+  const barnJsx = fs.readFileSync(new URL('../client/src/barn/Barn.jsx', import.meta.url), 'utf8');
+  const centerJsx = fs.readFileSync(new URL('../client/src/bugcenter/BugCenter.jsx', import.meta.url), 'utf8');
+  assert.match(circuitJsx, /window\.addEventListener\('popstate'/);
+  assert.match(circuitJsx, /if \(!c \|\| !boutOpen\) load\(\)/);
+  assert.match(circuitJsx, /if \(!r\?\.areas\) throw new Error/);
+  assert.match(circuitJsx, /area\.id === 'starlite'/);
+  assert.ok(circuitJsx.indexOf('const [sel, setSel] = useState(null), [reply, setReply] = useState(null), [rematch, setRematch] = useState(false);') < circuitJsx.indexOf('const inExhibition ='), 'rematch state must be declared before inExhibition (no TDZ crash on beaten stops)');
+  assert.match(barnJsx, /window\.addEventListener\('popstate'/);
+  assert.match(barnJsx, /reloadQueued\.current/);
+  assert.match(barnJsx, /if \(!r\?\.stable\) throw new Error/);
+  assert.match(centerJsx, /partsEntry\.from === 'circuit'/);
 });

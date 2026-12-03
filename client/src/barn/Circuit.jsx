@@ -4,6 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { navigate } from '../App.jsx';
+import { readBarnUrl, barnUrl } from './circuitNav.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { typeOf, edge } from '../../../server/engine/bug-types.js';
 import { TypeChip } from './BugCard.jsx';
@@ -70,8 +71,8 @@ function Pick({ bugs, run, foe, sel, setSel }) {
 }
 
 const HEESHEE_NO_BATTLE = "You can't battle a bug, your bug is lost.";
-function Stop({ stop, c, b, busy, act: run0, setC, pin, next, onArea, afterName }) {
-  const onward = stop.done && next && next.id !== stop.id ? <button className="btn primary" onClick={() => pin(next.id)} data-test="circuit-next">On to {next.who}</button>
+function Stop({ stop, areaId, c, b, busy, act: run0, setC, pin, pick, next, onArea, afterName }) {
+  const onward = stop.done && next && next.id !== stop.id ? <button className="btn primary" onClick={() => pick(next.id)} data-test="circuit-next">On to {next.who}</button>
     : stop.done && (stop.kind === 'leader' || stop.kind === 'boss') && onArea ? <button className="btn primary" onClick={onArea} data-test="circuit-next-area">On to {afterName}</button> : null;
   const act = (work) => { pin(stop.id); return run0(work); }; // stay on this stop after acting, so its reply or result is seen
   const run = c.run?.stop === stop.id ? c.run : null;
@@ -79,15 +80,16 @@ function Stop({ stop, c, b, busy, act: run0, setC, pin, next, onArea, afterName 
   const foe = stop.bugs?.[run ? run.foe : 0];
   const lost = bugs.some((bug) => bug.heesheeHeld);
   const ready = lost ? [] : bugs.filter((bug) => !bug.fainted && !bug.heesheeHeld && !run?.out.includes(bug.id));
-  const leader = stop.kind === 'leader', boss = stop.kind === 'boss', wild = stop.kind === 'wild', judge = stop.kind === 'judge', champ = stop.kind === 'champion', many = stop.bugs?.length > 1;
-  const canRematch = !!stop.done && (leader || boss);
-  const inExhibition = canRematch && (rematch || !!run?.exhibition);
   const [sel, setSel] = useState(null), [reply, setReply] = useState(null), [rematch, setRematch] = useState(false);
+  const leader = stop.kind === 'leader', boss = stop.kind === 'boss', wild = stop.kind === 'wild', judge = stop.kind === 'judge', champ = stop.kind === 'champion', many = stop.bugs?.length > 1;
+  const canRematch = !!stop.done && ['trainer', 'rival', 'toll', 'leader', 'boss', 'judge'].includes(stop.kind);
+  const inExhibition = canRematch && (rematch || !!run?.exhibition);
   const chosen = ready.find((bug) => bug.id === sel) || ready.find((bug) => bug.partner) || ready[0] || null;
   useEffect(() => { setReply(null); setRematch(false); }, [stop.id]);
-  const fight = () => act(async () => setC(await api('POST', '/circuit/fight', { stop: stop.id, bug: chosen.id, ...(inExhibition ? { exhibition: true } : {}) })));
+  const fight = () => act(async () => setC(await api('POST', '/circuit/fight', { stop: stop.id, bug: chosen.id, ...(inExhibition ? { rematch: true, exhibition: true } : {}) })));
   const payToll = () => act(async () => { const r = await api('POST', '/circuit/toll', { stop: stop.id }); setReply(r.reply); setC(r); });
   const paid = c.tolls?.[stop.id] === 'paid';
+  const centerUrl = `/barn/center?from=circuit&area=${encodeURIComponent(areaId)}`;
   if (stop.kind === 'center') {
     const hurt = bugs.filter((bug) => bug.health > 0 && bug.health < 100 && !bug.fainted && !bug.sick && !bug.taken && !bug.heesheeHeld);
     const patchAll = () => act(async () => {
@@ -98,7 +100,7 @@ function Stop({ stop, c, b, busy, act: run0, setC, pin, next, onArea, afterName 
       <h3>{stop.who}</h3><Say who={stop.who} lines={stop.lines} />
       <div className="barn-row">
         {hurt.length > 0 && <button className="btn primary" disabled={busy || !!b.live} onClick={patchAll} data-test="circuit-patch">Patch up ({hurt.length === 1 ? hurt[0].name : `${hurt.length} bugs`}, free)</button>}
-        <button className={hurt.length > 0 ? 'btn ghost' : 'btn'} onClick={() => navigate('/barn/center')} data-test="circuit-center">Go in</button>
+        <button className={hurt.length > 0 ? 'btn ghost' : 'btn'} onClick={() => navigate(centerUrl)} data-test="circuit-center">Go in</button>
       </div>
     </div>;
   }
@@ -131,31 +133,65 @@ function Stop({ stop, c, b, busy, act: run0, setC, pin, next, onArea, afterName 
           <span><b>{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{foeHp ? <> · <span className="num">{foeHp}</span></> : null}</small>{BY_ID[bug.species]?.name !== bug.name && <small>{BY_ID[bug.species]?.name}</small>}</span>
         </div>; })}
     </div>
-    {stop.done && !inExhibition ? <><p className="small cc-done">{champ ? 'You are the Grand Champion until somebody takes it off you.' : leader ? `Ribbon ${c.ribbons.filter((r) => r.at).length} of ${c.ribbons.length} is yours.` : boss ? `You hold the “${stop.poster}” card.` : wild ? 'Caught. It has a stall in your barn.' : paid ? 'Paid. You are through.' : 'Beaten. They won\'t fight you again.'}</p>
-      {(onward || (canRematch && bugs.length > 0)) && <div className="barn-row">{onward}{canRematch && bugs.length > 0 && <button className="btn ghost" disabled={busy || !!b.live} onClick={() => setRematch(true)} data-test="circuit-rematch">Exhibition bout (no purse)</button>}</div>}</>
+    {stop.done && !inExhibition ? <><p className="small cc-done">{champ ? 'You are the Grand Champion until somebody takes it off you.' : leader ? `Ribbon ${c.ribbons.filter((r) => r.at).length} of ${c.ribbons.length} is yours.` : boss ? `You hold the “${stop.poster}” card.` : wild ? 'Caught. It has a stall in your barn.' : paid ? 'Paid. You are through.' : 'Beaten · purse paid.'}</p>
+      {(onward || (canRematch && bugs.length > 0)) && <div className="barn-row">{onward}{canRematch && bugs.length > 0 && <button className="btn ghost" disabled={busy || !!b.live} onClick={() => setRematch(true)} data-test="circuit-rematch">{paid ? 'Fight anyway (no purse)' : 'Fight again (no purse)'}</button>}</div>}</>
       : !stop.open ? <p className="small muted">Finish the stops before this one first.</p>
       : !bugs.length ? <p className="small muted">You need a hatched bug. The mines sometimes leave an egg behind.</p>
       : <>
-        <p className="small muted cc-send">{inExhibition ? (run ? 'Exhibition · send in' : `${many ? `${stop.bugs.length} rounds · ` : ''}Exhibition rematch (no purse, no XP)`) : many && !run ? `${stop.bugs.length} rounds for $${stop.purse}${leader ? ' and the ribbon' : boss ? ' and the card' : ''}. Health carries over; a beaten bug sits out.` : run ? 'Send in' : wild ? (c.jars ? 'Send in · knock it out, then jar it' : 'Send in · you have no jars: the General Store sells them') : champ ? `Send in · the rosette${stop.purse ? ` and $${stop.purse}` : ''}` : `Send in · $${stop.purse} purse${boss ? ' and its card' : ''}`}</p>
+        <p className="small muted cc-send">{inExhibition ? (run ? 'Rematch · send in' : `${many ? `${stop.bugs.length} rounds · ` : ''}Rematch · no purse`) : many && !run ? `${stop.bugs.length} rounds for $${stop.purse}${leader ? ' and the ribbon' : boss ? ' and the card' : ''}. Health carries over; a beaten bug sits out.` : run ? 'Send in' : wild ? (c.jars ? 'Send in · knock it out, then jar it' : 'Send in · you have no jars: the General Store sells them') : champ ? `Send in · the rosette${stop.purse ? ` and $${stop.purse}` : ''}` : `Send in · $${stop.purse} purse${boss ? ' and its card' : ''}`}</p>
         <Pick bugs={bugs} run={run} foe={foe} sel={chosen?.id} setSel={setSel} />
         <div className="barn-row cc-go">
           <button className="btn primary" disabled={busy || !chosen || !!b.live} onClick={fight} data-test="circuit-fight">{!chosen ? 'Nobody fit to fight' : b.live ? 'A fight is on' : `Send in ${chosen.name}`}</button>
-          {stop.kind === 'toll' && <button className="btn" disabled={busy || !!b.live || stop.toll > b.bankroll} onClick={payToll} data-test="circuit-toll">{stop.toll > b.bankroll ? `Need $${stop.toll}` : `Pay the $${stop.toll} toll`}</button>}
+          {!stop.done && stop.kind === 'toll' && <button className="btn" disabled={busy || !!b.live || stop.toll > b.bankroll} onClick={payToll} data-test="circuit-toll">{stop.toll > b.bankroll ? `Need $${stop.toll}` : `Pay the $${stop.toll} toll`}</button>}
           {run && <button className="btn ghost" disabled={busy || !!b.live} onClick={() => act(async () => { setRematch(false); setC(await api('POST', '/circuit/give-up')); })} data-test="circuit-giveup">Walk away</button>}
           {inExhibition && !run && <button className="btn ghost" disabled={busy} onClick={() => setRematch(false)}>Never mind</button>}
         </div>
         {lost && <p className="small" role="status" data-test="circuit-heeshee-no-battle">{HEESHEE_NO_BATTLE}</p>}
-        {!ready.length && !lost && bugs.some((bug) => bug.fainted) && <p className="small muted">Everyone's out cold. <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button></p>}
+        {!ready.length && !lost && bugs.some((bug) => bug.fainted) && <p className="small muted">Everyone's out cold. <button className="linklike" onClick={() => navigate(centerUrl)}>Bug Center</button></p>}
       </>}
   </div>;
 }
 
 export default function Circuit({ b, busy, act, boutOpen }) {
-  const [c, setC] = useState(null), [err, setErr] = useState(''), [sel, setSel] = useState(null), [areaId, setAreaId] = useState(null), detail = useRef(null);
-  // On a phone the stop sits under the trail: tapping one brings it up.
-  const pick = (id) => { setSel(id); requestAnimationFrame(() => { const el = detail.current; if (el && el.getBoundingClientRect().top > window.innerHeight * 0.6) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }); };
-  const load = () => api('GET', '/circuit').then((r) => { setC(r); setErr(''); }).catch((e) => setErr(e.message));
-  useEffect(() => { if (!boutOpen) load(); }, [b.live, boutOpen]); // a round just finished: the trail has moved on
+  const [c, setC] = useState(null);
+  const [err, setErr] = useState('');
+  const [sel, setSel] = useState(() => readBarnUrl(window.location.search).stop);
+  const [areaId, setAreaId] = useState(() => readBarnUrl(window.location.search).area);
+  const detail = useRef(null);
+  const reqSeq = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    const onPop = () => {
+      if (window.location.pathname.replace(/\/$/, '') !== '/barn') return;
+      const u = readBarnUrl(window.location.search);
+      if (u.room !== 'circuit') return;
+      setAreaId(u.area);
+      setSel(u.stop);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const takeC = (next) => {
+    if (!next?.areas) return;
+    reqSeq.current += 1;
+    setC(next);
+    setErr('');
+  };
+  const load = () => {
+    const seq = ++reqSeq.current;
+    if (!c) setErr('');
+    api('GET', '/circuit').then((r) => {
+      if (!mounted.current || seq !== reqSeq.current) return;
+      if (!r?.areas) throw new Error('Could not load the circuit.');
+      setC(r);
+      setErr('');
+    }).catch((e) => {
+      if (!mounted.current || seq !== reqSeq.current) return;
+      setErr(e.message);
+    });
+  };
+  useEffect(() => { if (!c || !boutOpen) load(); }, [b.live, boutOpen]); // load on mount, and reload once a round finishes
   if (!c) return <div className="cc-wrap barn-none">{err ? <><p role="alert">{err}</p><button className="btn" onClick={load}>Try again</button></> : <p className="muted">Unrolling the map…</p>}</div>;
   // The area on show: the one you picked, otherwise the furthest one that is open.
   const reached = c.areas.filter((a) => a.open), area = reached.find((a) => a.id === areaId) || reached.find((a) => a.stops.some((s) => !s.done && !['center', 'boss', 'wild', 'quest'].includes(s.kind))) || reached.at(-1) || c.areas[0];
@@ -163,12 +199,34 @@ export default function Circuit({ b, busy, act, boutOpen }) {
   // what to do next: the first stop the area is waiting on, then anything optional left (a rare, the boss)
   const todo = area.stops.filter((s) => s.open && !s.done && s.kind !== 'center'), next = todo.find((s) => !['wild', 'boss', 'quest'].includes(s.kind)) || todo[0] || area.stops.at(-1);
   const stop = area.stops.find((s) => s.id === sel) || next;
+  const goArea = (id) => {
+    setAreaId(id);
+    setSel(null);
+    navigate(barnUrl({ room: 'circuit', area: id }));
+  };
+  // On a phone the stop sits under the trail: tapping one brings it up.
+  const pick = (id) => {
+    setAreaId(area.id);
+    setSel(id);
+    navigate(barnUrl({ room: 'circuit', area: area.id, stop: id }));
+    requestAnimationFrame(() => {
+      const el = detail.current;
+      if (el && el.getBoundingClientRect().top > window.innerHeight * 0.6) {
+        el.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth' });
+      }
+    });
+  };
+  const pin = (id) => {
+    setAreaId(area.id);
+    setSel(id);
+    navigate(barnUrl({ room: 'circuit', area: area.id, stop: id }), { replace: true });
+  };
   const hatchedBugs = (b.stable?.bugs || []).filter((bug) => bug.stage === 'creature');
-  const stageOneHold = area.id === 'drive-in' && hatchedBugs.length > 0 && hatchedBugs.every((bug) => !(bug.evo || bug.style?.evo));
+  const stageOneHold = area.id === 'starlite' && hatchedBugs.length > 0 && hatchedBugs.every((bug) => !(bug.evo || bug.style?.evo));
   return <div className="cc-wrap" data-test="circuit">
     <div className="cc-top">
       <div><span className="cc-org">Tri-County Invertebrate Athletic Association</span>
-        {c.areas.length > 1 && <div className="cc-areas" role="group" aria-label="Areas">{c.areas.map((a) => <button key={a.id} className={`btn small${a.id === area.id ? ' on' : ' ghost'}`} aria-pressed={a.id === area.id} disabled={!a.open} title={a.open ? undefined : a.anyOrder ? 'Win ribbon 2 first' : a.ribbon > 8 ? 'Win all eight ribbons first' : `Win ribbon ${a.ribbon - 1} first`} onClick={() => { setAreaId(a.id); setSel(null); }} data-test="circuit-area">{a.ribbon > 8 ? '' : `${a.ribbon}. `}{a.short || a.name}{a.open ? (c.ribbons[a.ribbon - 1]?.at ? ' ✓' : '') : ' 🔒'}</button>)}</div>}
+        {c.areas.length > 1 && <div className="cc-areas" role="group" aria-label="Areas">{c.areas.map((a) => <button key={a.id} className={`btn small${a.id === area.id ? ' on' : ' ghost'}`} aria-pressed={a.id === area.id} disabled={!a.open} title={a.open ? undefined : a.anyOrder ? 'Win ribbon 2 first' : a.ribbon > 8 ? 'Win all eight ribbons first' : `Win ribbon ${a.ribbon - 1} first`} onClick={() => goArea(a.id)} data-test="circuit-area">{a.ribbon > 8 ? '' : `${a.ribbon}. `}{a.short || a.name}{a.open ? (c.ribbons[a.ribbon - 1]?.at ? ' ✓' : '') : ' 🔒'}</button>)}</div>}
         <h2>{area.name}</h2><p className="small muted">{area.blurb}{area.anyOrder ? ' Areas 3 to 6 can be won in any order; whoever you leave for later trains harder.' : ''}{stageOneHold ? ' If your bug has stalled at Lv 9, keep bringing it down the mine as your partner.' : ''}</p></div>
       <div className="cc-won">
         {c.prizes.length > 0 && <details className="cc-prizes" data-test="circuit-prizes"><summary>{c.prizes.length} {c.prizes.length === 1 ? 'prize' : 'prizes'}</summary><ul>{c.prizes.map((prize) => <li key={prize.id}><b>{prize.name}.</b> {prize.does}</li>)}</ul></details>}
@@ -186,7 +244,7 @@ export default function Circuit({ b, busy, act, boutOpen }) {
           </button>
         </li>)}
       </ol>
-      <div ref={detail} className="cc-detail"><Stop key={stop.id} stop={stop} c={c} b={b} busy={busy} act={act} setC={setC} pin={setSel} next={next} onArea={after?.open && area.stops.find((s) => s.kind === 'leader')?.done ? () => { setAreaId(after.id); setSel(null); } : null} afterName={after?.name} /></div>
+      <div ref={detail} className="cc-detail"><Stop key={stop.id} stop={stop} areaId={area.id} c={c} b={b} busy={busy} act={act} setC={takeC} pin={pin} pick={pick} next={next} onArea={after?.open && area.stops.find((s) => s.kind === 'leader')?.done ? () => goArea(after.id) : null} afterName={after?.name} /></div>
     </div>
   </div>;
 }

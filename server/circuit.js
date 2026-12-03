@@ -5,7 +5,7 @@
 // lives in memory, so a restart mid-round just calls that round off.
 //
 // XP: only a win pays (the mine's battle XP, by the line and the level beaten: fightXp); a loss pays nothing, so losing on
-// purpose earns nothing. A ribbon adds RIBBON_XP to every bug that won a round of it. A beaten trainer stays beaten.
+// purpose earns nothing. A ribbon adds RIBBON_XP to every bug that won a round of it, the first time. Beaten stops can be fought again for battle XP.
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { idOf, isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE, jarCatchLine } from './barn.js';
@@ -18,9 +18,10 @@ import { typeOf, rarityOf, weakTo } from './engine/bug-types.js';
 export const RIBBON_XP = 75;
 export const RIBBONS = 8;
 // One-time prize money, bigger every area: a trainer pays PURSE.trainer and a ribbon PURSE.ribbon, times the area's
-// ribbon number. Nothing can be beaten twice, so none of it can be farmed.
+// ribbon number. Purses, ribbons, prizes and cards pay the first time only; rematches pay battle XP and no purse.
 export const PURSE = { trainer: 75, ribbon: 750, boss: 300, judge: 250, champion: 1200 };
 const FIGHTS = ['trainer', 'rival', 'toll', 'leader', 'boss', 'wild', 'judge', 'champion']; // stops with somebody to beat
+export const REDOABLE = ['trainer', 'rival', 'toll', 'leader', 'boss', 'judge']; // stops that can be fought again once done (battle XP, $0 purse)
 const OPTIONAL = ['center', 'wild', 'boss', 'quest']; // stops nothing later waits on
 // Sidequests: an errand somebody on the trail wants run. Each is done when its check passes, and pays its reward once.
 const GLOWS = ['photuris', 'arachnocampa', 'phrixothrix'];
@@ -357,7 +358,7 @@ export class Circuit {
       ribbons: Array.from({ length: RIBBONS }, (_, k) => ({ n: k + 1, at: me.ribbons[k + 1] || null })),
       conceived: me.conceived || null,
       areas: AREAS.map((area) => ({ id: area.id, name: area.name, short: area.short, ribbon: area.ribbon, blurb: area.blurb, anyOrder: !!area.scale, open: areaOpen(me, area),
-        stops: area.stops.map((stop) => ({ ...stop, ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop).map((b) => ({ ...b, maxHp: Math.round(combatStats(b.level).maxHp * (1 + (stop.kind === 'wild' ? 0 : (stop.trained ?? TRAINED)))) })) } : {}), purse: purseOf(stop, area, Object.keys(me.ribbons).length),
+        stops: area.stops.map((stop) => ({ ...stop, ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop).map((b) => ({ ...b, maxHp: Math.round(combatStats(b.level).maxHp * (1 + (stop.kind === 'wild' ? 0 : (stop.trained ?? TRAINED)))) })) } : {}), purse: me.done[stop.id] ? 0 : purseOf(stop, area, Object.keys(me.ribbons).length),
           // the rosette is only ever held: `done` is holding it now, and its purse is paid the first time
           ...(stop.kind === 'champion' ? { done: this.champion().pid === pid ? this.champion().at : null, heldBy: this.champion().owner, since: this.champion().at || null, purse: me.done[stop.id] ? 0 : purseOf(stop, area) } : { done: me.done[stop.id] || null }), open: this.open(me, stop) })) })),
       trained: TRAINED, tolls: me.tolls || {},
@@ -388,12 +389,12 @@ export class Circuit {
     if (!FIGHTS.includes(stop.kind)) throw new GameError('There is nobody to fight here.', 409);
     if (champ && this.champion().pid === pid) throw new GameError('The rosette is yours. Your bug is the one sitting there.', 409);
     if (!this.open(me, stop)) throw new GameError('Not yet. Finish the stops before it.', 409);
-    const exhibition = body.exhibition === true && !!me.done[stop.id] && (stop.kind === 'leader' || stop.kind === 'boss');
-    if (me.done[stop.id] && !champ && !exhibition) throw new GameError(stop.kind === 'leader' ? 'That ribbon is already yours.' : stop.kind === 'boss' ? 'You hold that card already. It will not fight you twice.' : stop.kind === 'wild' ? 'You caught it. There was only the one.' : `${stop.who} has had enough for one lifetime.`, 409);
+    const rematch = (body.rematch === true || body.exhibition === true) && !!me.done[stop.id] && REDOABLE.includes(stop.kind);
+    if (me.done[stop.id] && !champ && !rematch) throw new GameError(stop.kind === 'leader' ? 'That ribbon is already yours.' : stop.kind === 'boss' ? 'You hold that card already. It will not fight you twice.' : stop.kind === 'wild' ? 'You caught it. There was only the one.' : `${stop.who} has had enough for one lifetime.`, 409);
     if (this.fights.fightOf(pid)) throw new GameError('One of your bugs is in the ring right now.', 409);
     const pen = this.barn.ready(pid, body.bug ?? undefined), id = idOf(pen);
-    let run = me.run?.stop === stop.id && !!me.run.exhibition === exhibition ? me.run : null;
-    if ((stop.kind === 'leader' || stop.bugs?.length > 1) && !run) run = { stop: stop.id, foe: 0, foeHp: null, out: [], hp: {}, won: [], live: null, lineup: this.bugsOf(pid, me, stop), ...(exhibition ? { exhibition: true } : {}) };
+    let run = me.run?.stop === stop.id && !!me.run.exhibition === rematch ? me.run : null;
+    if ((stop.kind === 'leader' || stop.bugs?.length > 1) && !run) run = { stop: stop.id, foe: 0, foeHp: null, out: [], hp: {}, won: [], live: null, lineup: this.bugsOf(pid, me, stop), ...(rematch ? { exhibition: true } : {}) };
     if (run?.out.includes(id)) throw new GameError(`${pen.name} is out of this one. Send in someone else.`, 409);
     if (me.run && me.run !== run) me.run = null; // walked off another leader's gauntlet: it starts again next time
     const k = run ? run.foe : 0, foe = (run?.lineup || this.bugsOf(pid, me, stop))[k], health = run?.hp[id];
@@ -410,7 +411,7 @@ export class Circuit {
       { species: foe.species, name: foe.name, level: foe.level, ...cpuSpec, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
         ...(run?.foeHp != null ? { health: run.foeHp } : {}), ...(lunch ? { lunch } : {}), ...(stop.rule ? { rule: stop.rule, tell: stop.tell } : {}) }];
     this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, bugs: [pen.bornAt, null], seed: `${this.now()}:${fightId}`, watching: [pid],
-      onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition }) });
+      onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition: rematch }) });
     if (run) { run.live = fightId; me.run = run; }
     this.save();
     return this.view(pid);
@@ -420,7 +421,8 @@ export class Circuit {
   settle(pid, stop, bug, foe, fight, { exhibition = false } = {}) {
     this.paidNow = 0;
     const me = this.me(pid), S = fight.S, forfeited = fight.over.reason === 'forfeit', won = !forfeited && fight.over.winner === 0, fainted = !forfeited && S.hp[0] === 0;
-    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted, noXp: exhibition || forfeited,
+    const firstClear = !me.done[stop.id];
+    const res = this.barn.battleResult(pid, { battleId: fight.id, bornAt: bug.bornAt, won, fought: false, fainted, noXp: forfeited,
       foeLevel: foe.level, foeName: stop.kind === 'wild' ? `a wild ${foe.name}` : `${stop.who}'s ${foe.name}`, odds: this.fights.lineOf(fight, 0), place: 'circuit' });
     const extra = { ...(res.xp ? { xpEarned: res.xp } : {}), levelBefore: res.levelBefore, levelAfter: res.levelAfter, ...(fainted ? { healthAfter: 0 } : {}) }; // a loss says nothing about XP: there is none
     const say = (line) => `${stop.who}: “${line}”`;
@@ -443,8 +445,8 @@ export class Circuit {
         }
         extra.verdict = won ? `The rosette is yours. ${fight.fighters[0].name} defends it from here, whether you are around or not.` : `${foe.name} keeps the rosette for ${stop.who}.`;
       } else {
-        if (exhibition) {
-          if (won) extra.spoils = ['Exhibition rematch · no purse'];
+        if (exhibition || !firstClear) {
+          if (won) extra.spoils = ['Rematch · no purse'];
         } else if (won) { me.done[stop.id] = this.now(); extra.spoils = stop.kind === 'boss' ? card() : [this.pay(pid, stop, area)]; }
         extra.verdict = say(won ? stop.won : stop.lost);
       }
@@ -458,10 +460,10 @@ export class Circuit {
         run.out.push(bug.id); run.foeHp = fight.over.winner === 1 ? pct(1) : run.foeHp;
       }
       const standing = this.barn.bugs(pid).filter((pen) => pen.stage === 'creature' && !pen.faintedAt && !isHeesheeHeld(pen) && !run.out.includes(idOf(pen)));
-      if (exhibition && run.foe >= (run.lineup || stop.bugs).length) {
+      if ((exhibition || !firstClear) && run.foe >= (run.lineup || stop.bugs).length) {
         me.run = null;
         extra.verdict = say(stop.won);
-        extra.spoils = ['Exhibition rematch · no purse'];
+        extra.spoils = ['Rematch · no purse'];
       } else if (run.foe >= (run.lineup || stop.bugs).length && stop.kind === 'boss') {
         me.done[stop.id] = this.now(); me.run = null;
         extra.verdict = say(stop.won); extra.spoils = card();
