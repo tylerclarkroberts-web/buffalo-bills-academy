@@ -8,7 +8,7 @@ import { buildWorld, terrain, PICADO } from './world.js';
 import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, makeNote, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell } from './models.js';
 import * as L from './logic.js';
-import { BOUNDS, ELOTE, BUFADORA, groundAt, collide, wallDist, creekX } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, BUFADORA, groundAt, collide, wallDist, creekX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -440,6 +440,20 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'bfl') { if (e[1] === myId) { vy = e[2] || 28; onGround = false; shake = Math.max(shake, 0.85); } }
     else if (k === 'bfe') { const en = ents.en.get(e[1]); if (en) emit(en.to.x, en.to.y + 0.4, en.to.z, 18, BLUE, { speed: 3, up: 8, life: 1.1, g: 6 }); }
     else if (k === 'chile') { /* pepper appears in La Michoacana; mesh comes from the snapshot */ }
+    else if (k === 'poof') {
+      // popped out of a building (or off a rock) so GIGANTISMO can land in the open
+      const [, id, x0, y0, z0, x1, y1, z1] = e;
+      emit(x0, y0 + 1.2, z0, 22, STEAM, { speed: 2.4, up: 3.2, life: 0.8, g: -0.4 });
+      emit(x1, y1 + 1.2, z1, 28, [...STEAM, ...GOLD], { speed: 3, up: 4, life: 0.9, g: -0.5 });
+      pop(x0, y0 + 1.4, z0, 0xfff4d0, 1.6, 0.18);
+      pop(x1, y1 + 1.6, z1, 0xffe08a, 2.2, 0.22);
+      if (id === myId) { pos.x = x1; pos.y = y1; pos.z = z1; vy = 0; lunge = null; shake = Math.max(shake, 0.35); }
+      else {
+        const pl = ents.pl.get(id);
+        if (pl) { pl.buf = []; lerpTo(pl, x1, y1, z1, pl.to?.yaw || 0, snap?.t || 0); }
+      }
+      if (near(x1, z1, 28) || near(x0, z0, 28)) sfx('whoosh');
+    }
     else if (k === 'eat') {
       const mine = e[1] === myId, spec = L.CHILE_BY_ID[e[2]];
       if (mine) {
@@ -1158,8 +1172,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
           if (d > 0.01) { pos.x += dx / d * step; pos.z += dz / d * step; }
           if (d - step <= lunge.stop + 0.05 || t >= lunge.until) land();
         } else { const spd = SPEED * (crouched ? CROUCH_SPEED : 1) * (myPower() === 'schnuttin' ? L.CHILE.schnuttinSpeed : 1); pos.x += (fx * mz + rx * mx) * spd * dt; pos.z += (fz * mz + rz * mx) * spd * dt; }
-        const rad = myPower() === 'gigante' ? RADIUS * L.CHILE.giganteRadius : RADIUS;
-        collide(pos, rad, pos.y, myPower() === 'gigante' ? 4.8 : crouched ? 1.2 : 1.8);
+        const bulky = myPower() === 'gigante';
+        const rad = bulky ? RADIUS * L.CHILE.giganteRadius : RADIUS;
+        collide(pos, rad, pos.y, bulky ? L.CHILE.giganteHeight : crouched ? 1.2 : 1.8);
+        if (bulky) sealIndoors(pos, rad, pos.y, L.CHILE.giganteHeight);
         const now = performance.now();
         for (const e of ents.en.values()) { const c = cur(e, now), dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), m = RADIUS + L.ENEMIES[e.type].radius * 0.9; if (d < m && d > 1e-4 && Math.abs(c.y - pos.y) < 1.5) { pos.x = c.x + dx / d * m; pos.z = c.z + dz / d * m; } }
         if (jeepObj && !veh) { const j = cur(jeepObj, now), dx = pos.x - j.x, dz = pos.z - j.z, d = Math.hypot(dx, dz); if (d < 2 && d > 1e-4 && Math.abs(j.y - pos.y) < 1.6) { pos.x = j.x + dx / d * 2; pos.z = j.z + dz / d * 2; } }

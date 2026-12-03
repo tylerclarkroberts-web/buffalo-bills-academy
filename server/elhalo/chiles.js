@@ -41,10 +41,12 @@ export const CHILE = {
   schnuttinSpeed: 4,
   schnuttinGravity: 0.5,
   schnuttinJump: 1.35,
-  // Visual scale is 3x; collision is a little shy of that so you can still
-  // leave the paletería after you eat the pepper inside it.
+  // Visual scale is 3x; collision is a little shy of that. A giant still cannot
+  // fit through a doorway (the lintel sits at 2.4 m), so grantPower first moves
+  // them to open ground, then grows them.
   giganteScale: 3,
   giganteRadius: 1.8,
+  giganteHeight: 4.8,
   giganteVitals: 5,
   mazoPeriod: 0.42,
   mazoReach: 4.4,

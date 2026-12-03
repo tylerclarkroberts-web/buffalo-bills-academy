@@ -328,6 +328,77 @@ export function wallDist(o, d, max, noGround = false) {
 const inBox = (p, c) => p.x > c.x0 && p.x < c.x1 && p.z > c.z0 && p.z < c.z1 && p.y > c.y0 && p.y < c.y1;
 export const insideSolid = (p) => SOLIDS.some((c) => (c.r ? (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r && p.y > c.y0 && p.y < c.y1 : inBox(p, c))) || CANYON_WALLS.some((c) => inBox(p, c));
 
+// A building floor or a fort interior (the roof deck is not “inside”).
+export function indoorAt(x, z, y) {
+  const b = buildingAt(x, z);
+  if (b) return b;
+  const f = fortAt(x, z, y);
+  return f && y < f.y + f.h - 0.15 ? f : null;
+}
+
+// Can a body of radius r and height h stand here without overlapping walls, rocks or the canyon face?
+export function bodyClear(x, z, y, r, h) {
+  if (![x, z, y, r, h].every(Number.isFinite) || !inCanyon(x, z, r)) return false;
+  const q = { x, z };
+  collide(q, r, y, h);
+  if (Math.hypot(q.x - x, q.z - z) > 1e-3) return false;
+  return !insideSolid({ x, y: y + Math.min(0.6, h * 0.25), z });
+}
+
+// Clear of solids and not inside a building or fort (the test a giant has to pass before they grow).
+export function outdoorClear(x, z, y, r, h) {
+  return !indoorAt(x, z, y) && bodyClear(x, z, y, r, h);
+}
+
+// While giant, the whole building (and fort) volume is solid, so you bounce off the outside and never walk in.
+export function sealIndoors(o, r, feet, height) {
+  for (const b of BUILDINGS) {
+    const q = pushOut(o.x, o.z, r, b);
+    if (q) { o.x = q.x; o.z = q.z; }
+  }
+  for (const f of fortRects) {
+    if (feet >= f.y + f.h - 0.15) continue; // already on the deck: stay up there
+    if (feet + height <= f.y) continue;
+    const q = pushOut(o.x, o.z, r, f);
+    if (q) { o.x = q.x; o.z = q.z; }
+  }
+}
+
+// Nearest patch of open ground that is clear for a body of radius r and height h. Used to
+// pop a player out of a building (or off a rock) before GIGANTISMO lands.
+export function nearestOutdoor(x, z, y, r, h) {
+  const here = groundAt(x, z, (Number.isFinite(y) ? y : 50) + 2);
+  if (outdoorClear(x, z, here, r, h)) return { x, z, y: here, moved: false };
+  let best = null, bestD = Infinity;
+  const take = (sx, sz) => {
+    if (!inCanyon(sx, sz, r)) return;
+    // stand on the ground (or a low rock you could step onto), never on a wall or roof:
+    // groundAt(..., 50) would put you on top of any tall box in that column
+    const sy = groundAt(sx, sz, terrain(sx, sz) + 1);
+    if (Math.abs(sy - terrain(sx, sz)) > 1.6) return;
+    if (!outdoorClear(sx, sz, sy, r, h)) return;
+    const d = Math.hypot(sx - x, sz - z);
+    if (d < bestD) { bestD = d; best = { x: sx, z: sz, y: sy, moved: true }; }
+  };
+  // a step past each door, so the body is clear of the lintel
+  for (const o of OPENINGS) take(o.out.x + o.nx * (r + 0.6), o.out.z + o.nz * (r + 0.6));
+  for (const d of MAP.doors) {
+    const ox = d.out.x - d.in.x, oz = d.out.z - d.in.z, len = Math.hypot(ox, oz) || 1;
+    take(d.out.x + (ox / len) * (r + 0.6), d.out.z + (oz / len) * (r + 0.6));
+  }
+  for (let rad = 0.8; rad <= 36; rad += 0.8) {
+    const n = Math.max(10, Math.round((Math.PI * 2 * rad) / 0.8));
+    for (let i = 0; i < n; i++) {
+      const a = ((i + 0.5) / n) * Math.PI * 2;
+      take(x + Math.cos(a) * rad, z + Math.sin(a) * rad);
+    }
+    if (best && bestD <= rad + 0.05) break;
+  }
+  if (!best) for (const [sx, sz] of PLAYER_SPAWNS) take(sx, sz);
+  return best || { x: 0, z: 0, y: groundAt(0, 0, 50), moved: true };
+}
+
+
 // Does the segment a→b (xz) cross rect r (padded by m)? Liang-Barsky.
 export function segHitsRect(a, b, r, m = 0) {
   let t0 = 0, t1 = 1; const dx = b.x - a.x, dz = b.z - a.z;
