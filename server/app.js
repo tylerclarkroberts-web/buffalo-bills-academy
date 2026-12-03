@@ -17,6 +17,7 @@ import { isPhoneRequest } from './foremanTyping.js';
 /** A phone, from the request itself (client hint or User-Agent), for the Foreman's temporary phone pace. */
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
 import { creditStall5Refunds } from './stallRefund.js';
+import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
 import { Trades } from './trades.js';
@@ -157,6 +158,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const refund = creditStall5Refunds({ store: service.store, accounts, foreman, now: service.now });
     if (refund.credited.length) console.log('[stall-refund]', refund.credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
   } catch (e) { console.error('[stall-refund]', e); }
+  try {
+    const { credited } = creditGearRefunds({ store: service.store, accounts, now: service.now });
+    if (credited.length) console.log('[gear-refund]', credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
+  } catch (e) { console.error('[gear-refund]', e); }
   const guestAllowed = config.allowGuest;
   const slack = new SlackAlerts({ service, publicUrl: env.PUBLIC_URL || 'https://buffalobillsacademy.com',
     client: new SlackClient({ token: env.SLACK_BOT_TOKEN, baseUrl: env.SLACK_API_URL || undefined, fetchImpl: slackFetch || fetchImpl || globalThis.fetch, retryDelayMs: slackRetryMs ?? 1500 }), ...(slackSendRetryMs ? { retryMs: slackSendRetryMs } : {}) });
@@ -462,6 +467,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/circuit/jar', needPlayer, wrap((req) => circuit.jar(req.player.id, req.body || {})));
   api.post('/circuit/toll', needPlayer, wrap((req) => circuit.payToll(req.player.id, req.body || {})));
   api.post('/circuit/give-up', needPlayer, wrap((req) => circuit.giveUp(req.player.id)));
+  api.post('/barn/bounty', needPlayer, wrap((req) => { barn.sellBounty(req.player.id, req.body?.bug); return trades.view(req.player.id); })); // the Foreman's bounty: one bug a day
   // The trading post. Cash offered is held from the offer until the trade closes (server/trades.js).
   api.get('/barn/trades', needPlayer, wrap((req) => trades.view(req.player.id, { seen: req.query.seen === '1' })));
   api.post('/barn/trades', needPlayer, wrap((req) => trades.propose(req.player.id, req.body || {})));

@@ -311,7 +311,7 @@ export class Trades {
       .sort((a, b) => a.name.localeCompare(b.name));
     const me = players[playerId];
     return { serverNow: now, bankroll: me?.bankroll ?? null, held: this.escrow(me), maxSide: MAX_SIDE, maxOpen: MAX_OPEN, openMs: TRADE_OPEN_MS,
-      mine: yours(playerId), room: this.barn.stalls(playerId) - this.barn.bugs(playerId).length, players: others,
+      bounty: this.barn.bounty(playerId), mine: yours(playerId), room: this.barn.stalls(playerId) - this.barn.bugs(playerId).length, players: others,
       incoming: mineAll.filter((t) => t.status === OPEN && t.to === playerId).map(show),
       outgoing: mineAll.filter((t) => t.status === OPEN && t.from === playerId).map(show),
       history: mineAll.filter((t) => t.status !== OPEN).sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0)).slice(0, 20).map(show) };

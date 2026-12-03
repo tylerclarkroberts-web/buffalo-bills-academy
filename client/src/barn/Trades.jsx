@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, refreshSession } from '../api.js';
 import { money } from '../util.js';
 import { TRADE_LORE, loreLine } from '../../../server/engine/lore.js';
+import { TYPES, RARITY } from '../../../server/engine/bug-types.js';
 import './trades.css';
 
 const left = (ms) => { const h = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h ? `${h}h` : `${Math.max(1, m)}m`; };
@@ -68,6 +69,25 @@ function Compose({ d, Thumb, busy, send, done }) {
   </form>;
 }
 
+/** The Foreman's bounty: one type a day, one bug a day. Tapping a bug asks first; it is not coming back. */
+function Bounty({ b, Thumb, busy, act }) {
+  const [pick, setPick] = useState(null), bug = b.bugs.find((x) => x.id === pick), kind = TYPES[b.type].name;
+  if (b.sold) return <section className="tr-bounty" data-test="bounty">
+    <p className="small"><b className="western">The Foreman</b> “{b.sold.name} is settling in fine. Do not call.”</p>
+    <p className="small muted">Tomorrow’s order: {TYPES[b.next].name}.</p>
+  </section>;
+  return <section className="tr-bounty" data-test="bounty">
+    <p className="small"><b className="western">Wanted: one {kind} bug</b> “Do not ask what for.” <span className="muted">The Foreman</span></p>
+    <p className="small muted num">{Object.entries(b.pays).map(([r, pay]) => `${RARITY[r].name} ${money(pay)}`).join(' · ')}</p>
+    {bug ? <><p className="small">{bug.name} is not coming back.</p><div className="barn-row">
+      <button className="btn primary small" disabled={busy} onClick={() => act('POST', '/barn/bounty', `Sold. ${money(bug.pay)} is in your bankroll.`, { bug: bug.id })} data-test="bounty-sell">Sell · {money(bug.pay)}</button>
+      <button className="btn ghost small" disabled={busy} onClick={() => setPick(null)} data-test="bounty-keep">Keep it</button>
+    </div></> : b.bugs.length ? <div className="tr-pick" role="group" aria-label={`Your ${kind} bugs`}>
+      {b.bugs.map((x) => <button key={x.id} type="button" className="tr-chip" onClick={() => setPick(x.id)} title={`${x.name} · Lv ${x.level}`} data-test="bounty-bug"><Thumb bug={x} /><small>{x.name}</small><span className="num">Lv {x.level}</span><b className="num">{money(x.pay)}</b></button>)}
+    </div> : <p className="small muted">You have none to spare. He won't take your partner, or anything rebuilt.</p>}
+  </section>;
+}
+
 export default function Trades({ meId, Thumb, onChange }) {
   const [d, setD] = useState(null), [pane, setPane] = useState('inbox'), [busy, setBusy] = useState(false), [msg, setMsg] = useState(''), [err, setErr] = useState('');
   const skew = useRef(0), lore = useMemo(() => loreLine(Math.random(), TRADE_LORE), []);
@@ -88,6 +108,7 @@ export default function Trades({ meId, Thumb, onChange }) {
       <span className="tr-held small num muted">{d.held ? `${money(d.held)} held` : ''}</span>
     </div>
     {(msg || err) && <p className={`small ${err ? 'barn-warn' : 'tr-ok'}`} role={err ? 'alert' : 'status'} data-test="trade-msg">{err || msg}</p>}
+    {pane === 'inbox' && <Bounty b={d.bounty} Thumb={Thumb} busy={busy} act={act} />}
     {pane === 'inbox' && (inbox.length
       ? <ul className="tr-list">{inbox.map((t) => <Offer key={t.id} t={t} meId={meId} Thumb={Thumb} busy={busy} act={act} now={now} />)}</ul>
       : <p className="small muted tr-empty">No offers. Make one: a bug for a bug, or cash for one you like.</p>)}
