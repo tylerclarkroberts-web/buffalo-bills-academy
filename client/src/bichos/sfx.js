@@ -1,8 +1,8 @@
 // Tiny synthesized sounds (no files). Off when muted; the switch is remembered on this device.
-let ctx = null;
+let ctx = null, chg = null;
 const KEY = 'bichos.mute';
 export const muted = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
-export const setMuted = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* private mode */ } };
+export const setMuted = (v) => { if (v) chargeStop(); try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* private mode */ } };
 function ac() {
   if (muted()) return null;
   try { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; } catch { return null; }
@@ -23,3 +23,32 @@ export function blip(freq = 520, dur = 0.08, type = 'square', vol = 0.08) {
 export function whoosh() { const c = ac(); if (!c) return; const s = noise(c, 0.25), f = c.createBiquadFilter(), g = c.createGain(); f.type = 'bandpass'; f.frequency.value = 1400; g.gain.value = 0.25; s.connect(f); f.connect(g); g.connect(c.destination); s.start(); }
 export function aleluya() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => blip(f, 0.9, 'sine', 0.07), i * 90)); }
 export function splash() { const c = ac(); if (!c) return; const s = noise(c, 0.4), f = c.createBiquadFilter(), g = c.createGain(); f.type = 'highpass'; f.frequency.value = 900; g.gain.value = 0.2; s.connect(f); f.connect(g); g.connect(c.destination); s.start(); }
+export function chargeStop(cancelled = false) {
+  if (chg) {
+    const { o, g, c } = chg; chg = null;
+    try {
+      const t = c.currentTime;
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+      o.stop(t + 0.035);
+    } catch { /* already stopped */ }
+  }
+  if (cancelled) blip(210, 0.06, 'sine', 0.05);
+}
+export function chargeStart(dur = 1.5) {
+  chargeStop();
+  const c = ac(); if (!c) return;
+  const t = c.currentTime, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(190, t);
+  o.frequency.exponentialRampToValueAtTime(680, t + dur);
+  f.type = 'lowpass'; f.frequency.value = 1400;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.06, t + 0.025);
+  g.gain.setValueAtTime(0.06, t + dur);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.04);
+  o.connect(f); f.connect(g); g.connect(c.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+  chg = { o, g, c };
+}

@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
 import { build, W, H } from '../../../server/bichos/terrain.js';
-import { World, clone, digest, TURN_F, FPS } from '../../../server/bichos/sim.js';
+import { World, clone, digest, TURN_F, FPS, CHARGE_F } from '../../../server/bichos/sim.js';
 import { WEAPONS, WEAPON_BY_ID } from '../../../server/bichos/weapons.js';
 import { TerrainArt, paintBackdrop, drawBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect, drawTeamGlow } from './render.js';
 import { LINES, WORDS, pick } from './lines.js';
@@ -16,6 +16,7 @@ import { STEPS, TOTAL, currentStep, stepNo, loadFlags, saveFlags } from './tutor
 import { replaySteps, replayBusy, REPLAY_PAUSE, REPLAY_BANNER_MS } from './replayPace.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const chargePct = (s) => (s.chg >= 0 ? clamp((s.frame - s.chg) / CHARGE_F * 100, 0, 100) : 0);
 const SPEED = { bugzooka: 11.5, granada: 10, pinata: 10, platano: 10, santa: 9 };
 const FX_WORD = { chancla: '¡LA CHANCLA!', cucaracha: '♪ La cucaracha ♪', santa: null, mosquitos: '¡Bzzzz!', agujero: '¡Puf!' };
 
@@ -48,13 +49,13 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const [coach, setCoach] = useState(false);
   const fireRef = useRef(null);
   // the first live go on this device opens a short how-to; the clock waits while it's up
-  const openCoach = () => { setMenu(false); setCoach(true); if (G.current) G.current.paused = true; };
+  const openCoach = () => { cancelCharge(); setMenu(false); setCoach(true); if (G.current) G.current.paused = true; };
   const closeCoach = () => { setCoach(false); try { localStorage.setItem('bichos.coach', '1'); } catch { /* private mode */ } if (G.current) G.current.paused = false; };
   const fuseRef = useRef(3); fuseRef.current = fuse;
   const weaponRef = useRef('bugzooka'); weaponRef.current = weapon;
   /** Tutorial: remember that the player did something. Flags only ever turn on, and survive a reload of the same go. */
   function tutFlag(k) { const g = G.current; if (!isTut || !g?.tut || g.tut.flags[k]) return; g.tut.flags[k] = true; saveFlags(g.v.code, g.tut.go, g.tut.flags); }
-  function tutSkip() { setSkipAsk(true); if (G.current) G.current.paused = true; }
+  function tutSkip() { cancelCharge(); setSkipAsk(true); if (G.current) G.current.paused = true; }
   function tutKeep() { setSkipAsk(false); if (G.current) G.current.paused = false; }
   async function tutLeave(forfeit) {
     try {
@@ -65,7 +66,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
     onExit();
   }
   async function tutReplay() { try { const x = await api('POST', '/bichos/tutorial'); navigate(`/bichos/${x.code}`); } catch (e) { setErr(e.message); } }
-  function askQuit() { setMore(false); setMenu(false); setCoach(false); setQuitAsk(true); if (G.current) G.current.paused = true; }
+  function askQuit() { cancelCharge(); setMore(false); setMenu(false); setCoach(false); setQuitAsk(true); if (G.current) G.current.paused = true; }
   function quitKeep() { if (quitting) return; setQuitAsk(false); if (G.current) G.current.paused = false; }
   async function quitConfirm() {
     if (quitting) return;
@@ -177,12 +178,35 @@ export default function Game({ view: view0, onExit, onRematch }) {
     }
     const art = reuse ? g.art : new TerrainArt(v.settings.theme, v.seed);
     if (!reuse) art.paint(m);
+    const lastByBug = g?.lastByBug ? new Map(g.lastByBug) : new Map();
+    let lastShot = g?.lastShot || 0;
+    if (v.me >= 0) {
+      for (const r of v.turns || []) {
+        const tm = r.team ?? r.start?.team;
+        if (tm !== v.me) continue;
+        for (const ev of r.events || []) {
+          if (ev.k === 'fire' && WEAPON_BY_ID[ev.w]?.charge && ev.p > 0) {
+            lastShot = ev.p;
+            if (r.start?.bug) lastByBug.set(r.start.bug, ev.p);
+          }
+        }
+      }
+      if (v.myTurn && v.pending?.length) {
+        for (const ev of v.pending) {
+          if (ev.k === 'fire' && WEAPON_BY_ID[ev.w]?.charge && ev.p > 0) {
+            lastShot = ev.p;
+            if (v.state?.bug) lastByBug.set(v.state.bug, ev.p);
+          }
+        }
+      }
+    }
     const ng = {
       ...(g || {}), v, m, art, reps, rep: 0, carveBase: reps.length ? reps[0].carveFrom : v.carves.length,
       world: null, log: [], queue: [], pause: 0, speed: g?.speed || 1,
       fx: g?.fx || [], parts: g?.parts || [], bubbles: g?.bubbles || new Map(), cam: g?.cam || { x: 0, y: 0, manualUntil: 0, init: false }, banner: g?.banner || null,
       backdrop: g?.backdrop && g.theme === v.settings.theme ? g.backdrop : null, theme: v.settings.theme, shake: 0,
-      aim: g?.aim ?? 30, aimDirty: false, aimSentAt: -99, charging: false, target: null, sent: false, mode: 'replay',
+      aim: g?.aim ?? 30, aimDirty: false, aimSentAt: -99, charging: false, cancelAim: false, target: null, sent: false, mode: 'replay',
+      lastByBug, lastShot, camPeek: null, peekIdx: g?.peekIdx || 0,
     };
     G.current = ng;
     ng.world = new World(m, clone(start), { onEvent });
@@ -192,6 +216,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
 
   function enterSteady(g) {
     const v = g.v;
+    g.charging = false; g.armed = false; g.cancelAim = false; sfx.chargeStop();
     if (digest(g.world.s) !== digest(v.state) || g.carveBase + g.world.carves.length !== v.carves.length) hardReset(g); // belt and braces: the server's board wins
     if (v.status === 'over' || g.world.s.phase === 'over') { g.mode = 'over'; return; }
     if (v.myTurn) {
@@ -256,19 +281,33 @@ export default function Game({ view: view0, onExit, onRematch }) {
   }, [load]);
 
   // ---------------------------------------------------------------- input
-  const push = (e) => { const g = G.current; if (g?.mode === 'live') g.queue.push(e); };
+  const push = (e) => {
+    const g = G.current; if (g?.mode !== 'live') return;
+    if (e.k === 'mv' || e.k === 'jp' || e.k === 'bf') { g.cam.manualUntil = 0; g.camPeek = null; }
+    g.queue.push(e);
+  };
+  const cancelCharge = () => {
+    const g = G.current; if (!g || g.mode !== 'live' || (!g.charging && !g.armed)) return;
+    const wasChg = g.charging || g.world?.s?.chg >= 0;
+    g.charging = false; g.armed = false; g.cancelAim = false;
+    if (wasChg) { push({ k: 'chg', off: 1 }); sfx.chargeStop(true); }
+    setHud(hudOf(g));
+  };
   const fireNow = () => {
     const g = G.current; if (!g || g.mode !== 'live') return;
     const s = g.world.s, me = g.world.active, w = WEAPON_BY_ID[weaponRef.current];
     if (!me || s.phase !== 'aim') return;
     if (w.target && !g.target) { flash('Tap the map to pick a spot.'); return; }
-    const p = w.charge ? clamp(Math.round(s.chg >= 0 ? (s.frame - s.chg) / FPS * 100 : 100), 5, 100) : 100;
+    sfx.chargeStop();
+    const p = w.charge ? clamp(Math.round(s.chg >= 0 ? chargePct(s) : 100), 5, 100) : 100;
     const e = { k: 'fire', w: w.id, a: g.aim, face: me.face, p, fu: fuseRef.current };
     if (w.target) { e.tx = Math.round(g.target.x); e.ty = Math.round(g.target.y); if (w.id === 'mosquitos') e.face = g.target.x >= me.x ? 1 : -1; }
-    g.charging = false; g.queue.push(e); g.target = null; g.wantProgress = true;
+    if (w.charge) { g.lastShot = p; g.lastByBug.set(me.id, p); }
+    g.charging = false; g.armed = false; g.cancelAim = false; g.cam.manualUntil = 0; g.camPeek = null;
+    g.queue.push(e); g.target = null; g.wantProgress = true;
   };
   const flash = (t) => { setToast(t); clearTimeout(flash.id); flash.id = setTimeout(() => setToast(''), 1800); };
-  const pickWeapon = (id) => { if (id === 'granada') tutFlag('picked'); setWeapon(id); setMenu(false); push({ k: 'w', w: id }); const g = G.current; if (g) g.target = null; if (WEAPON_BY_ID[id].target) flash('Tap the map to pick a spot.'); };
+  const pickWeapon = (id) => { cancelCharge(); if (id === 'granada') tutFlag('picked'); setWeapon(id); setMenu(false); push({ k: 'w', w: id }); const g = G.current; if (g) g.target = null; if (WEAPON_BY_ID[id].target) flash('Drag to pan · tap the map to pick a spot.'); };
   const fireDown = () => {
     const g = G.current; if (!g || g.mode !== 'live') return;
     const s0 = g.world.s;
@@ -277,7 +316,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
     if (s0.phase !== 'aim') return;
     const w = WEAPON_BY_ID[weaponRef.current];
     g.armed = true; // only a press that began as a fire can fire on release (a SOLTAR tap must not re-shoot the silk)
-    if (w.charge) { g.charging = true; push({ k: 'chg' }); }
+    if (w.charge) { g.cancelAim = false; g.charging = true; push({ k: 'chg' }); sfx.chargeStart(CHARGE_F / FPS); }
   };
   const fireUp = () => {
     const g = G.current; if (!g || g.mode !== 'live' || !g.armed) return; g.armed = false;
@@ -290,6 +329,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const keys = new Set();
     const down = (e) => {
       const g = G.current; if (!g || g.mode !== 'live' || g.paused || e.target?.tagName === 'INPUT') return;
+      if (e.code === 'Escape' && g.charging) { cancelCharge(); e.preventDefault(); return; }
       if (keys.has(e.code)) { if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); return; }
       keys.add(e.code);
       if (e.code === 'ArrowLeft') push({ k: 'mv', d: -1 }); else if (e.code === 'ArrowRight') push({ k: 'mv', d: 1 });
@@ -297,7 +337,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       else if (e.code === 'Enter') push({ k: 'jp' }); else if (e.code === 'Backspace') push({ k: 'bf' });
       else if (e.code === 'Space') fireDown();
       else if (e.code === 'KeyX') push({ k: 'act' });
-      else if (e.code === 'KeyW' || e.code === 'Tab') setMenu((x) => !x);
+      else if (e.code === 'KeyW' || e.code === 'Tab') { cancelCharge(); setMenu((x) => !x); }
       else if (/^Digit[1-5]$/.test(e.code)) setFuse(Number(e.code.slice(5)));
       else return;
       e.preventDefault();
@@ -309,13 +349,14 @@ export default function Game({ view: view0, onExit, onRematch }) {
       else if (e.code === 'Space') fireUp();
     };
     window.addEventListener('keydown', down); window.addEventListener('keyup', up);
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); sfx.chargeStop(); };
   }, []);
 
-  // canvas pointer: aim by dragging (your go), pick a target, or pan the camera
+  // canvas pointer: aim by dragging (your go), pick a target, or pan the camera (two fingers, right/middle/Shift-drag, wheel)
   useEffect(() => {
     const cv = canvasRef.current; if (!cv) return;
     let drag = null;
+    const ptrs = new Map();
     const world = (ev) => { const g = G.current, r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / g.view.s + g.view.x, y: (ev.clientY - r.top) / g.view.s + g.view.y, sx: ev.clientX, sy: ev.clientY }; };
     const aimAt = (p) => {
       const g = G.current, me = g.world.active; if (!me) return;
@@ -325,21 +366,62 @@ export default function Game({ view: view0, onExit, onRematch }) {
     };
     const down = (ev) => {
       const g = G.current; if (!g?.view) return;
-      const p = world(ev); cv.setPointerCapture?.(ev.pointerId);
+      ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      cv.setPointerCapture?.(ev.pointerId);
+      if (ptrs.size >= 2) {
+        const pts = [...ptrs.values()];
+        drag = { k: 'pinchPan', sx: (pts[0].x + pts[1].x) / 2, sy: (pts[0].y + pts[1].y) / 2, cx: g.cam.x, cy: g.cam.y };
+        return;
+      }
+      if (ev.button === 1 || ev.button === 2 || ev.shiftKey) {
+        drag = { k: 'pan', sx: ev.clientX, sy: ev.clientY, cx: g.cam.x, cy: g.cam.y };
+        return;
+      }
+      const p = world(ev);
       const live = g.mode === 'live' && g.world.s.phase === 'aim';
       const w = WEAPON_BY_ID[weaponRef.current];
-      if (live && w.target) { g.target = { x: p.x, y: p.y }; drag = { k: 'none' }; return; }
+      if (live && w.target) { drag = { k: 'targetOrPan', sx: ev.clientX, sy: ev.clientY, cx: g.cam.x, cy: g.cam.y, moved: false }; return; }
       if (live && w.aim) { drag = { k: 'aim' }; aimAt(p); return; }
       drag = { k: 'pan', sx: p.sx, sy: p.sy, cx: g.cam.x, cy: g.cam.y };
     };
     const move = (ev) => {
-      const g = G.current; if (!drag || !g) return;
-      if (drag.k === 'aim') aimAt(world(ev));
-      else if (drag.k === 'pan') { g.cam.x = drag.cx - (ev.clientX - drag.sx) / g.view.s; g.cam.y = drag.cy - (ev.clientY - drag.sy) / g.view.s; g.cam.manualUntil = performance.now() + 3500; }
+      const g = G.current;
+      if (ptrs.has(ev.pointerId)) ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (!drag || !g) return;
+      if (drag.k === 'pinchPan' && ptrs.size >= 2) {
+        const pts = [...ptrs.values()], mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+        g.cam.x = drag.cx - (mx - drag.sx) / g.view.s; g.cam.y = drag.cy - (my - drag.sy) / g.view.s;
+        g.cam.manualUntil = performance.now() + 4500; g.camPeek = null;
+      } else if (drag.k === 'aim') aimAt(world(ev));
+      else if (drag.k === 'targetOrPan') {
+        if (!drag.moved && Math.hypot(ev.clientX - drag.sx, ev.clientY - drag.sy) > 7) drag.moved = true;
+        if (drag.moved) { g.cam.x = drag.cx - (ev.clientX - drag.sx) / g.view.s; g.cam.y = drag.cy - (ev.clientY - drag.sy) / g.view.s; g.cam.manualUntil = performance.now() + 4500; g.camPeek = null; }
+      } else if (drag.k === 'pan') {
+        g.cam.x = drag.cx - (ev.clientX - drag.sx) / g.view.s; g.cam.y = drag.cy - (ev.clientY - drag.sy) / g.view.s;
+        g.cam.manualUntil = performance.now() + 4500; g.camPeek = null;
+      }
     };
-    const up = () => { drag = null; };
-    cv.addEventListener('pointerdown', down); window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
-    return () => { cv.removeEventListener('pointerdown', down); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    const up = (ev) => {
+      const g = G.current;
+      if (drag?.k === 'targetOrPan' && !drag.moved && g?.view && ptrs.size <= 1) { const p = world(ev); g.target = { x: p.x, y: p.y }; }
+      ptrs.delete(ev.pointerId);
+      if (ptrs.size < 2 && drag?.k === 'pinchPan') drag = null;
+      else if (ptrs.size === 0) drag = null;
+    };
+    const wheel = (ev) => {
+      const g = G.current; if (!g?.view) return;
+      ev.preventDefault();
+      g.cam.x += (ev.deltaX || (ev.shiftKey ? ev.deltaY : 0)) / g.view.s;
+      g.cam.y += (ev.shiftKey ? 0 : ev.deltaY) / g.view.s;
+      g.cam.manualUntil = performance.now() + 4000; g.camPeek = null;
+    };
+    const ctxMenu = (ev) => ev.preventDefault();
+    cv.addEventListener('pointerdown', down); cv.addEventListener('contextmenu', ctxMenu); cv.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    return () => {
+      cv.removeEventListener('pointerdown', down); cv.removeEventListener('contextmenu', ctxMenu); cv.removeEventListener('wheel', wheel);
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    };
   }, []);
 
   // ---------------------------------------------------------------- the loop
@@ -354,7 +436,12 @@ export default function Game({ view: view0, onExit, onRematch }) {
       const stepMs = 1000 / FPS;
       while (acc >= stepMs) { acc -= stepMs; if (g.mode === 'replay') replayAdvance(g); else simStep(g); }
       draw(g, cv, now);
-      if (fireRef.current) { const s = g.world.s; fireRef.current.style.setProperty('--p', g.mode === 'live' && s.chg >= 0 ? clamp((s.frame - s.chg) / FPS * 100, 0, 100).toFixed(1) : '0'); }
+      if (fireRef.current) {
+        const s = g.world.s, me = g.world.active, w = WEAPON_BY_ID[s.w];
+        const lp = g.mode === 'live' && s.phase === 'aim' && w?.charge && me ? (g.lastByBug?.get(me.id) || g.lastShot || 0) : 0;
+        fireRef.current.style.setProperty('--p', g.mode === 'live' && s.chg >= 0 ? chargePct(s).toFixed(1) : '0');
+        fireRef.current.style.setProperty('--lp', lp ? lp.toFixed(1) : '0');
+      }
       if (now - hudAt > 90) { hudAt = now; setHud(hudOf(g)); }
     };
     const replayAdvance = (g) => {
@@ -391,11 +478,15 @@ export default function Game({ view: view0, onExit, onRematch }) {
         // held aim buttons
         const ha = hold.current.aim;
         if (ha && s.phase === 'aim') { g.aimF = (g.aimF || 0) + 1; if (g.aimF % 2 === 0) { g.aim = clamp(g.aim + ha, -90, 90); g.aimDirty = true; } }
+        // auto-fire at full power (or on buzzer while holding charge)
+        if (g.charging && s.chg >= 0) {
+          if (s.frame - s.chg >= CHARGE_F) { if (g.cancelAim) cancelCharge(); else fireNow(); }
+          else if (s.timer <= 1 && !g.cancelAim) fireNow();
+        }
+        if (s.phase !== 'aim' && g.charging) { g.charging = false; g.armed = false; g.cancelAim = false; sfx.chargeStop(); }
         const evs = g.queue.splice(0).map((e) => ({ ...e, f: s.frame }));
         if (g.aimDirty && s.frame - g.aimSentAt >= 4) { const me = w.active; evs.push({ f: s.frame, k: 'aim', a: g.aim, face: g.faceWant || me?.face || 1 }); g.aimDirty = false; g.aimSentAt = s.frame; g.faceWant = 0; }
         g.log.push(...evs);
-        // auto-fire at full power
-        if (g.charging && s.chg >= 0 && s.frame - s.chg >= FPS) { g.charging = false; fireNow(); }
         w.step(evs);
         if (isTut) tutTrack(g, s, w);
         if (g.wantProgress && evs.some((e) => e.k === 'fire')) { g.wantProgress = false; api('POST', `/bichos/tables/${g.v.code}/progress`, { n: g.v.state.turn, events: g.log }).catch(() => {}); }
@@ -441,11 +532,16 @@ export default function Game({ view: view0, onExit, onRematch }) {
     let tx = me ? me.x : W / 2, ty = me ? me.y - 30 : H / 2;
     if (isTut && me && s.phase === 'aim' && g.mode === 'live') { const foe = s.bugs.find((b) => b.alive && b.st !== 'gone' && b.team !== me.team); if (foe) { tx = (me.x + foe.x) / 2; ty = Math.min(me.y, foe.y) - 20; } } // …and centre on the pair while you aim
     const held = g.camHold && now < g.camHold.until ? g.camHold : null;
-    if (flying) { tx = flying.x; ty = flying.y; } else if (held) { tx = held.x; ty = held.y; } else if (g.mode === 'idle' || g.mode === 'over') { /* stay */ }
+    const peek = !flying && !held && g.camPeek && now < g.camPeek.until ? g.camPeek : null;
+    if (flying) { tx = flying.x; ty = flying.y; } else if (held) { tx = held.x; ty = held.y; } else if (peek) { tx = peek.x; ty = peek.y; } else if (g.mode === 'idle' || g.mode === 'over') { /* stay */ }
     if (!g.cam.init) { g.cam.x = tx - vw / sc / 2; g.cam.y = ty - vh / sc * (s.phase === 'over' ? 0.2 : 0.5); g.cam.init = true; }
     if (g.camSnap) {
       g.cam.x = tx - vw / sc / 2; g.cam.y = ty - vh / sc * (s.phase === 'over' || g.menuOpen ? 0.24 : 0.55); g.camSnap = false;
-    } else if (now > g.cam.manualUntil) { g.cam.x += (tx - vw / sc / 2 - g.cam.x) * (flying ? 0.2 : held ? 0.15 : 0.07); g.cam.y += (ty - vh / sc * (s.phase === 'over' || g.menuOpen ? 0.24 : 0.55) - g.cam.y) * (flying ? 0.2 : held ? 0.15 : 0.07); }
+    } else if (flying || held || peek || now > g.cam.manualUntil) {
+      const k = flying ? 0.2 : held ? 0.15 : peek ? 0.14 : 0.07;
+      g.cam.x += (tx - vw / sc / 2 - g.cam.x) * k;
+      g.cam.y += (ty - vh / sc * (s.phase === 'over' || g.menuOpen ? 0.24 : 0.55) - g.cam.y) * k;
+    }
     const viewW = vw / sc, viewH = vh / sc;
     g.cam.x = viewW >= W + 200 ? (W - viewW) / 2 : clamp(g.cam.x, -100, W + 100 - viewW);
     g.cam.y = viewH >= H + 140 ? H + 40 - viewH : clamp(g.cam.y, -120, H + 40 - viewH);
@@ -503,7 +599,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
       if (s.phase === 'aim' && s.frame < 150) drawActiveArrow(ctx, me, s.teams[me.team].color, now, top);
       if (s.phase === 'aim' && w && (w.aim || w.charge) && me.st !== 'rope') {
         const face = g.mode === 'live' && g.faceWant ? g.faceWant : me.face;
-        const power = s.chg >= 0 ? clamp((s.frame - s.chg) / FPS * 100, 0, 100) : 0;
+        const power = s.chg >= 0 ? chargePct(s) : 0;
+        const lastPower = g.mode === 'live' && w.charge ? (g.lastByBug?.get(me.id) || g.lastShot || 0) : 0;
         const kind = w.id === 'seda' ? 'rope' : w.id === 'chancla' ? 'swat' : 'shot';
         let rope = null;
         if (kind === 'rope') { // where the silk would catch
@@ -511,7 +608,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
           rope = { x: me.x + dx * 320, y: me.y + dy * 320, hit: false };
           for (let t = 4; t < 320; t += 2) { const x = me.x + dx * t, y = me.y + dy * t; if (g.world.solid(x, y)) { rope = { x, y, hit: true }; break; } }
         }
-        drawAim(ctx, { ...me, face }, { a: aimA, power, kind, speed: SPEED[w.id] || 0, rope }, s.teams[me.team].color);
+        drawAim(ctx, { ...me, face }, { a: aimA, power, lastPower, chargeable: !!w.charge, kind, speed: SPEED[w.id] || 0, rope }, s.teams[me.team].color);
       }
     }
     for (const b of tagged) drawTags(ctx, b, s.teams[b.team].color, tops.get(b.id), 1, { mine: mineTeam >= 0 && b.team === mineTeam }); // over the aim guide, so names stay legible
@@ -583,6 +680,25 @@ export default function Game({ view: view0, onExit, onRematch }) {
       ctx.fillStyle = '#120c08'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(bub.text, b.x, by + 10);
     }
     drawWater(ctx, th, s.water, now, g.cam.x - 20, g.cam.x + viewW + 20, H + 300, true);
+    if (g.mode === 'live' && s.phase === 'aim' && !isTut) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const shownArrows = [];
+      for (const b of s.bugs) {
+        if (!b.alive || b.st === 'gone' || b.team === s.team) continue;
+        const sx = (b.x - g.cam.x) * sc, sy = (b.y - g.cam.y) * sc;
+        if (sx >= 12 && sx <= vw - 12 && sy >= 60 && sy <= vh - 44) continue;
+        const ix = clamp(sx, 16, vw - 16), iy = clamp(sy, 68, vh - 52);
+        if (shownArrows.some((p) => p.team === b.team && Math.hypot(p.x - ix, p.y - iy) < 22)) continue;
+        shownArrows.push({ team: b.team, x: ix, y: iy });
+        const ang = Math.atan2(sy - iy, sx - ix);
+        ctx.save(); ctx.translate(ix, iy); ctx.rotate(ang);
+        ctx.fillStyle = s.teams[b.team]?.color || '#ff4b4b';
+        ctx.strokeStyle = '#120c08'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -5); ctx.lineTo(-3, 0); ctx.lineTo(-5, 5); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+    }
   }
 
   function hudOf(g) {
@@ -598,7 +714,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
       teams: s.teams.map((t, i) => ({ name: t.name, color: t.color, hp: s.bugs.filter((b) => b.team === i && b.alive).reduce((a, b) => a + Math.max(0, b.hp), 0), alive: s.bugs.filter((b) => b.team === i && b.alive).length, max: s.bugs.filter((b) => b.team === i).reduce((a, b) => a + (b.max || 100), 0) })),
       ammo: team?.ammo || {}, w: s.w, mine: v.me, myTeam: v.me >= 0 ? s.teams[v.me] : null,
       roped: me?.st === 'rope', roach: s.objs.some((o) => o.t === 'roach' && o.team === s.team), shotsLeft: s.shotsLeft,
-      charging: s.chg >= 0, banner: g.banner && now < g.banner.until ? g.banner : null,
+      charging: s.chg >= 0, cancelAim: !!g.cancelAim, lastPower: live && WEAPON_BY_ID[s.w]?.charge && me ? (g.lastByBug?.get(me.id) || g.lastShot || 0) : 0,
+      banner: g.banner && now < g.banner.until ? g.banner : null,
       rep: rep ? { n: g.rep + 1, of: g.reps.length, timeout: rep.timeout } : null, speed: g.speed,
       deadline: v.deadline, waitingOn: v.seats?.[s.team]?.name, result: v.result || (s.over ? { winner: s.over.winner } : null),
       live, hasTarget: !!g.target, paused: !!g.paused, vsCpu: isVsCpuView(v),
@@ -619,15 +736,31 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const left = H2.deadline ? Math.max(0, H2.deadline - Date.now()) : 0;
   const leftTxt = left >= 3600e3 ? `${Math.floor(left / 3600e3)}h ${Math.floor((left % 3600e3) / 60e3)}m left` : left > 60e3 ? `${Math.floor(left / 60e3)}m left` : left > 0 ? 'under a minute left' : '';
   const special = H2.mode === 'live' && H2.roped ? 'rope' : H2.mode === 'live' && H2.roach && H2.phase !== 'over' ? 'roach' : null;
+  const tutStep = H2.tut ? STEPS.find((x) => x.id === H2.tut) : null;
+  const hl = (id) => (tutStep?.hl === id ? ' tut-hl' : '');
+  const windOff = H2.mode === 'live' && canAct && w && !w.wind && !hl('wind');
+  const peekTeam = (i) => {
+    const g = G.current; if (!g?.world) return;
+    const s = g.world.s, now = performance.now();
+    const bugs = s.bugs.filter((b) => b.team === i && b.alive && b.st !== 'gone');
+    if (!bugs.length) return;
+    if (g.mode === 'live' && i === s.team && (g.camPeek || now < g.cam.manualUntil)) { g.camPeek = null; g.cam.manualUntil = 0; return; }
+    const idx = ((g.peekIdx || 0) + (g.peekTeam === i ? 1 : 0)) % bugs.length;
+    g.peekTeam = i; g.peekIdx = idx;
+    const bug = bugs[idx];
+    g.camPeek = { x: bug.x, y: bug.y - 30, until: now + 3800 };
+    g.cam.manualUntil = 0;
+  };
   // what to do right now, in one line
   const next = H2.mode !== 'live' ? '' : special === 'rope' ? 'Swing ◀ ▶ · climb ▲ ▼ · SOLTAR to let go'
     : special === 'roach' ? 'La Cucaracha is loose. Tap ¡YA! to pop it'
-      : H2.phase === 'retreat' ? '¡Corre! Get to cover before the clock runs out'
-        : H2.phase !== 'aim' ? 'Watching it land…'
-          : w?.target ? (H2.hasTarget ? 'Target set. Tap FUEGO' : 'Tap the map to pick a spot')
-            : NEXT[w?.id] ? (H2.shotsLeft ? 'One more shot: aim and tap FUEGO' : NEXT[w.id]) : 'Drag to aim · hold FUEGO, let go to fire';
-  const fireLabel = special === 'rope' ? 'SOLTAR' : special === 'roach' ? '¡YA!' : !canAct && H2.phase === 'retreat' ? '¡CORRE!' : 'FUEGO';
-  const fireSub = special ? 'tap' : canAct ? (w?.charge ? 'hold' : 'tap') : '';
+      : H2.charging ? (H2.cancelAim ? 'Let go here to cancel' : 'Let go to fire · slide off or Esc to cancel')
+        : H2.phase === 'retreat' ? '¡Corre! Get to cover before the clock runs out'
+          : H2.phase !== 'aim' ? 'Watching it land…'
+            : w?.target ? (H2.hasTarget ? 'Target set. Tap FUEGO' : 'Drag to pan · tap the map to pick a spot')
+              : NEXT[w?.id] ? (H2.shotsLeft ? 'One more shot: aim and tap FUEGO' : NEXT[w.id]) : 'Drag to aim · hold FUEGO, let go to fire';
+  const fireLabel = special === 'rope' ? 'SOLTAR' : special === 'roach' ? '¡YA!' : H2.charging && H2.cancelAim ? 'CANCEL' : !canAct && H2.phase === 'retreat' ? '¡CORRE!' : 'FUEGO';
+  const fireSub = special ? 'tap' : H2.charging && H2.cancelAim ? 'let go' : canAct ? (w?.charge ? 'hold' : 'tap') : '';
   const fireOn = special ? true : canAct;
   const aimBtn = (d) => ({
     onPointerDown: () => { if (G.current?.world?.active?.st === 'rope') push({ k: 'rl', d: -d }); else holdAim(d); },
@@ -637,13 +770,11 @@ export default function Game({ view: view0, onExit, onRematch }) {
   });
   const mv = (d) => ({ onPointerDown: () => push({ k: 'mv', d }), onPointerUp: () => push({ k: 'mv', d: 0 }), onPointerLeave: () => push({ k: 'mv', d: 0 }), onPointerCancel: () => push({ k: 'mv', d: 0 }) });
   const chipTop = H2.mode === 'live' && H2.mineGo ? 'Your go' : H2.team?.name;
-  const tutStep = H2.tut ? STEPS.find((x) => x.id === H2.tut) : null;
-  const hl = (id) => (tutStep?.hl === id ? ' tut-hl' : '');
   const tutOk = () => { tutFlag(tutStep.flag); setHud(hudOf(G.current)); };
   const tut = H2.result?.tutorial, first = H2.result?.first;
 
   return (
-    <div className="bx-game" data-mode={H2.mode} data-test="bichos-game">
+    <div className="bx-game" data-mode={H2.mode} data-test="bichos-game" onContextMenu={(ev) => { if (G.current?.charging) { ev.preventDefault(); cancelCharge(); } }}>
       <div className="bx-stage" ref={stageRef}>
         <canvas ref={canvasRef} className="bx-canvas" data-test="bichos-canvas" />
         <div className="bx-top">
@@ -659,8 +790,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
             )}
           </div>
           <div className="bx-tr">
-            <div className={`bx-wind${hl('wind')}`} aria-label={`Wind ${H2.wind > 0 ? 'right' : H2.wind < 0 ? 'left' : 'calm'} ${Math.abs(H2.wind || 0)}`}>
-              <span>Wind</span>
+            <div className={`bx-wind${windOff ? ' off' : ''}${hl('wind')}`} aria-label={`Wind ${H2.wind > 0 ? 'right' : H2.wind < 0 ? 'left' : 'calm'} ${Math.abs(H2.wind || 0)}${windOff ? ` (ignored by ${w.name})` : ''}`}>
+              <span>{windOff ? 'No wind' : 'Wind'}</span>
               <div className="bx-wind-bar">
                 <i className="l" style={{ width: `${H2.wind < 0 ? -H2.wind * 5 : 0}%` }} />
                 <i className="r" style={{ width: `${H2.wind > 0 ? H2.wind * 5 : 0}%` }} />
@@ -722,11 +853,12 @@ export default function Game({ view: view0, onExit, onRematch }) {
               <small>How to play</small>
               <h3>One bug, one go, one big boom.</h3>
               <ol>
-                <li><i>◀ ▶</i><span><b>Walk</b> with the arrows. <b>Salto</b> hops forward, <b>Mortal</b> flips back.</span></li>
-                <li><i>☝</i><span><b>Aim:</b> drag anywhere on the map, or nudge with ▲ ▼.</span></li>
-                <li><i>⏺</i><span><b>Power:</b> hold <b>FUEGO</b>. Longer is harder. Let go to fire.</span></li>
-                <li><i>🎯</i><span><b>Weapons:</b> tap the weapon button. Mind the wind.</span></li>
+                <li><i>◀ ▶</i><span><b>Walk</b> with arrows. <b>Salto</b> hops, <b>Mortal</b> flips back.</span></li>
+                <li><i>☝</i><span><b>Aim &amp; look:</b> drag to aim (▲ ▼ nudges). Two fingers or tapping a team pans.</span></li>
+                <li><i>⏺</i><span><b>Power:</b> hold <b>FUEGO</b> (1.5s max). Slide off or <b>Esc</b> cancels; tick marks last shot.</span></li>
+                <li><i>🎯</i><span><b>Weapons:</b> tap weapon button. Wind only moves rockets &amp; strikes.</span></li>
               </ol>
+              <p className="bx-coach-keys"><b>Keys:</b> ← → walk · ↑ ↓ aim · Enter/⌫ jump · Space fire · 1–5 fuse · Tab weapons · Esc cancel</p>
               <p>45 seconds a go, then 5 to run for cover.</p>
               <button type="button" className="bx-btn primary" onClick={closeCoach} data-test="bichos-coach-ok">¡Vamos!</button>
             </div>
@@ -821,7 +953,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
         )}
       </div>
       <div className="bx-teams">{H2.teams?.map((t, i) => (
-        <div key={i} className={`bx-tb ${H2.team?.name === t.name && H2.phase !== 'over' ? 'now' : ''}${i === H2.mine ? ' mine' : ''}`} title={i === H2.mine ? `${t.name} (your team)` : t.name} style={{ '--c': t.color }}>
+        <div key={i} role="button" tabIndex={0} className={`bx-tb ${H2.team?.name === t.name && H2.phase !== 'over' ? 'now' : ''}${i === H2.mine ? ' mine' : ''}`} title={`${t.name}${i === H2.mine ? ' (your team)' : ''} · tap to look`} style={{ '--c': t.color }}
+          onClick={() => peekTeam(i)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); peekTeam(i); } }}>
           <span><b>{t.name}</b><em>{t.hp}</em></span>
           <i><i style={{ width: `${Math.min(100, t.max ? t.hp / t.max * 100 : 0)}%` }} /></i>
         </div>
@@ -834,7 +967,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
             <button type="button" className={`bx-k${hl('left')}`} disabled={!ctlNow} {...mv(-1)} aria-label={H2.roped ? 'Swing left' : 'Walk left'} data-test="bichos-left">◀</button>
             <button type="button" className={`bx-k${hl('right')}`} disabled={!ctlNow} {...mv(1)} aria-label={H2.roped ? 'Swing right' : 'Walk right'} data-test="bichos-right">▶</button>
           </div>
-          <button type="button" className={`bx-weapon${hl('weapon')}`} onClick={() => setMenu((x) => !x)} disabled={!canAct || H2.roped} data-test="bichos-weapon" aria-label={`Weapon: ${w?.name}. Tap to change`}>
+          <button type="button" className={`bx-weapon${hl('weapon')}`} onClick={() => { cancelCharge(); setMenu((x) => !x); }} disabled={!canAct || H2.roped} data-test="bichos-weapon" aria-label={`Weapon: ${w?.name}. Tap to change`}>
             <span className="bx-wi">{w?.icon}</span>
             <b>{w?.name}</b>
             <small>{H2.roped ? 'On the silk' : special === 'roach' ? 'On the loose' : ammoOf(weapon) === '∞' ? 'Tap to change' : `×${ammoOf(weapon)} left · change`}</small>
@@ -844,8 +977,11 @@ export default function Game({ view: view0, onExit, onRematch }) {
               <button type="button" className={`bx-k${hl('aim')}`} disabled={!ctlNow} {...aimBtn(1)} aria-label={H2.roped ? 'Climb' : 'Aim up'}>▲</button>
               <button type="button" className={`bx-k${hl('aim')}`} disabled={!ctlNow} {...aimBtn(-1)} aria-label={H2.roped ? 'Let out silk' : 'Aim down'}>▼</button>
             </div>
-            <button type="button" ref={fireRef} className={`bx-fire ${H2.charging ? 'charging' : ''} ${special ? 'special' : ''}${hl('fire')}`} disabled={!fireOn}
-              onPointerDown={fireDown} onPointerUp={fireUp} onPointerLeave={() => { if (G.current?.charging) fireUp(); }} data-test="bichos-fire">
+            <button type="button" ref={fireRef} className={`bx-fire ${H2.charging ? 'charging' : ''} ${H2.cancelAim ? 'cancel' : ''} ${H2.lastPower > 0 && canAct && w?.charge ? 'has-lp' : ''} ${special ? 'special' : ''}${hl('fire')}`} disabled={!fireOn}
+              onPointerDown={(ev) => { if (ev.button > 0) { if (G.current?.charging) cancelCharge(); return; } ev.currentTarget.setPointerCapture?.(ev.pointerId); fireDown(); }}
+              onPointerMove={(ev) => { const g = G.current; if (!g?.charging || !fireRef.current) return; const r = fireRef.current.getBoundingClientRect(); const d = Math.hypot(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2)); const out = d > Math.max(76, r.width * 0.9); if (out !== !!g.cancelAim) { g.cancelAim = out; setHud(hudOf(g)); } }}
+              onPointerUp={() => { if (G.current?.cancelAim) cancelCharge(); else fireUp(); }}
+              onPointerCancel={() => cancelCharge()} data-test="bichos-fire">
               <b>{fireLabel}</b>{fireSub && <small>{fireSub}</small>}
             </button>
           </div>

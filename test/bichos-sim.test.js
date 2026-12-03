@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sinD, cosD, aimVec } from '../server/bichos/core.js';
 import { generate, build, carve, solidAt, W, H, WATER0 } from '../server/bichos/terrain.js';
-import { newMatch, World, clone, digest, TURN_F, RETREAT_F, HP0, R, G } from '../server/bichos/sim.js';
+import { newMatch, World, clone, digest, cleanEvents, TURN_F, RETREAT_F, CHARGE_F, HP0, R, G } from '../server/bichos/sim.js';
 import { planTurn } from '../server/bichos/ai.js';
 import { WEAPONS } from '../server/bichos/weapons.js';
 
@@ -154,4 +154,40 @@ test('the CPU plays a whole match to a winner, quickly', { timeout: 120000 }, ()
   }
   assert.equal(s.phase, 'over'); assert.ok(n < 80);
   assert.ok(slow < 1500, `slowest CPU think ${slow}ms`);
+});
+
+test('classic 1.5s charge timing, charge cancellation, and AI charge spacing', () => {
+  assert.equal(CHARGE_F, 90);
+  const cleaned = cleanEvents([{ f: 10, k: 'chg' }, { f: 25, k: 'chg', off: 1 }]);
+  assert.deepEqual(cleaned, [{ f: 10, k: 'chg' }, { f: 25, k: 'chg', off: 1 }]);
+
+  const m = flat();
+  const sA = lonely(m, [{ x: 400, y: 500 - R - 1 }, { x: 700, y: 500 - R - 1 }]);
+  const wA = new World(m, sA); wA.beginTurn();
+  const sB = clone(sA);
+  const wB = new World(m, sB);
+
+  wA.runTurn([], { until: 10 });
+  wA.step([{ f: 10, k: 'chg' }]);
+  assert.equal(sA.chg, 10);
+  wA.runTurn([], { until: 25 });
+  wA.step([{ f: 25, k: 'chg', off: 1 }]);
+  assert.equal(sA.chg, -1);
+  wA.runTurn([{ f: 30, k: 'fire', w: 'bugzooka', a: 35, p: 50, face: 1 }]);
+
+  wB.runTurn([
+    { f: 10, k: 'chg' },
+    { f: 25, k: 'chg', off: 1 },
+    { f: 30, k: 'fire', w: 'bugzooka', a: 35, p: 50, face: 1 },
+  ]);
+  assert.equal(digest(sA), digest(sB));
+
+  const sAi = lonely(m, [{ x: 400, y: 500 - R - 1 }, { x: 650, y: 500 - R - 1 }]);
+  new World(m, sAi).beginTurn();
+  const aiEv = planTurn(m, sAi, { level: 'chingon', rnd: () => 0.5 });
+  const chg = aiEv.find((e) => e.k === 'chg');
+  const fire = aiEv.find((e) => e.k === 'fire');
+  if (chg && fire && fire.p !== undefined) {
+    assert.equal(fire.f - chg.f, Math.round((fire.p || 100) * (CHARGE_F / 100)));
+  }
 });

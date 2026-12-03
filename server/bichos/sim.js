@@ -7,6 +7,7 @@ import { W, H, WATER0, solidAt, carve, standingSpots } from './terrain.js';
 import { WEAPON_BY_ID, startAmmo, CRATE_POOL } from './weapons.js';
 
 export const FPS = 60;
+export const CHARGE_F = Math.round(FPS * 1.5); // 1.5s to full power, classic Worms timing
 export const TURN_F = 45 * FPS;       // aim time, like the classic 45 seconds
 export const RETREAT_F = 5 * FPS;     // after you fire
 export const SETTLE_MAX = 15 * FPS;   // waiting for things to stop moving, at most
@@ -166,7 +167,7 @@ export class World {
       case 'mv': if (!ctl) return; s.mv = e.d > 0 ? 1 : e.d < 0 ? -1 : 0; if (s.mv && b.st !== 'rope') b.face = s.mv; return;
       case 'aim': if (!ctl) return; s.aimA = clamp(Math.round(num(e.a, s.aimA)), -90, 90); if (e.face) b.face = e.face > 0 ? 1 : -1; return;
       case 'w': if (!ctl || s.phase !== 'aim' || s.shotsLeft) return; if (WEAPON_BY_ID[e.w]) { s.w = e.w; s.teams[s.team].w = e.w; } return;
-      case 'chg': if (ctl && s.phase === 'aim') s.chg = s.frame; return;
+      case 'chg': if (ctl && s.phase === 'aim') s.chg = e.off ? -1 : s.frame; return;
       case 'jp': case 'bf':
         if (!ctl || b.st !== 'ground') return;
         b.st = 'air'; b.knock = false;
@@ -530,7 +531,7 @@ export function cleanEvents(events) {
     if (!e || !KINDS.has(e.k)) continue;
     const f = Math.floor(Number(e.f)); if (!(f >= 0 && f < MAX_TURN_F)) continue;
     const c = { f, k: e.k };
-    for (const key of ['d', 'a', 'face', 'p', 'fu', 'tx', 'ty']) if (e[key] !== undefined && Number.isFinite(Number(e[key]))) c[key] = Number(e[key]);
+    for (const key of ['d', 'a', 'face', 'p', 'fu', 'tx', 'ty', 'off']) if (e[key] !== undefined && Number.isFinite(Number(e[key]))) c[key] = Number(e[key]);
     if (typeof e.w === 'string' && WEAPON_BY_ID[e.w]) c.w = e.w;
     out.push(c);
   }
