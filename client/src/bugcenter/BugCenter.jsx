@@ -6,7 +6,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, refreshSession, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import Dizzy from '../barn/Dizzy.jsx';
-import { NURSE, STEEZE_WHO, greeting, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
+import { NURSE, STEEZE_WHO, greeting, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
 import { healChime, podBlip, drill } from './chime.js';
 import { drawBug } from '../barn/sprite.js';
 import { BY_ID, STAGE_CAPS } from '../../../server/engine/creatures.js';
@@ -222,7 +222,7 @@ function Consent({ pen, c, onYes, onNo }) {
       <Still species={pen.species} style={pen.style} level={pen.level} size={112} plain label={k.name} />
       <h2 className="bc-consent-title" data-test="bc-consent-title">{k.title}</h2>
       {k.cost?.bill && <p className="bc-consent-cost" data-test="bc-consent-cost">The specialist takes half your cash: <b>{usd(k.cost.bill.took)}</b><small>You have {usd(k.cost.bill.had)}. No refunds.</small></p>}
-      {k.cost?.parts && <p className="bc-consent-cost" data-test="bc-consent-cost">He takes <b>{k.cost.parts.name}</b> for parts.<small>It does not come back. No cash.</small></p>}
+      {k.cost?.parts && <p className="bc-consent-cost" data-test="bc-consent-cost">He takes <b>{k.cost.parts.name}</b> for parts.<small>It does not come back. No cash.</small>{k.splice && <small className="bc-consent-splice" data-test="bc-consent-splice">{k.splice.line}</small>}</p>}
       {c.err && <p className="bc-consent-err" role="alert">{c.err}</p>}
       <div className="bc-consent-acts">
         <button className="bc-choice" onClick={onYes} disabled={c.busy} data-test="bc-consent-yes">{c.busy ? '…' : k.button}</button>
@@ -560,7 +560,10 @@ export default function BugCenter() {
               <p className="bc-line" aria-live="polite">{typed}{full && !line.ask && !line.pick && !line.choices && <span className="bc-next" aria-hidden="true">▼</span>}</p>
               {(en || line.both) && full && <p className="bc-en" lang="en">{line.en}</p>}
               {line.pick && full && <div className="bc-ask bc-pick" data-test="bc-pick">
-                {pen.donors.map((d) => <button key={d.id} className="bc-choice" lang="en" onClick={(e) => { e.stopPropagation(); setTalk(null); setConsent({ panels: PANELS2, donor: d }); }} data-test="bc-donor">{d.name} · Lv {d.level}</button>)}
+                {pen.donors.map((d) => {
+                  const sp = donorPreview(pen.species, d.species);
+                  return <button key={d.id} className="bc-choice bc-donor-btn" lang="en" onClick={(e) => { e.stopPropagation(); setTalk(null); setConsent({ panels: PANELS2, donor: d }); }} data-test="bc-donor"><span>{d.name} · Lv {d.level}</span>{sp && <small>{sp.short}</small>}</button>;
+                })}
                 <button className="bc-choice ghost" onClick={(e) => { e.stopPropagation(); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} data-test="bc-pick-no" title={PICK.not.en}>{PICK.not.ja}</button>
                 <p className="bc-pick-warn"><span lang="ja">{PICK.warn.ja}</span> <span lang="en">{PICK.warn.en}</span></p>
               </div>}

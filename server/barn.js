@@ -1200,7 +1200,7 @@ export class Barn {
     this.fights.sweep();
     const fight = this.fights.get(String(id || ''));
     if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) throw new GameError('That fight is over.', 409);
-    if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves)) throw new GameError('Line up to three of your bug\'s own moves.', 400);
+    if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves, { bluff: !!body.bluff })) throw new GameError('Line up to three of your bug\'s own moves.', 400);
     return { fight: this.fights.view(fight, playerId, body.have) };
   }
   /** Throw in the towel mid-fight: counts as a loss (loses stake if any), but saves your bug on its remaining HP instead of fainting. */

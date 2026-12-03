@@ -122,9 +122,12 @@ img.bc-panel { object-fit: cover; image-rendering: auto; }
 .bc-consent-cost { margin: 0; max-width: 34ch; }
 .bc-consent-cost b { color: #ffe36e; font-size: 1.15em; }
 .bc-consent-cost small { display: block; opacity: .8; font-size: .82em; }
+.bc-consent-splice { margin-top: 4px; color: #ffe36e; opacity: .95 !important; }
 .bc-consent-err { margin: 0; color: #ffb3bd; font-weight: 700; }
 .bc-consent-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .bc-consent .bc-choice { font: 700 clamp(14px, calc(var(--u) * 3.6), 18px) / 1.1 var(--mono, monospace); padding: 0 14px; }
+.bc-donor-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 5px 10px; font-size: 15px; }
+.bc-donor-btn small { font: 600 10.5px/1.15 var(--mono, monospace); opacity: .92; }
 
 /* The evolution moment: before → after, held a beat so a tap-through cannot skip it. */
 .bc-moment { position: relative; display: grid; justify-items: center; gap: calc(var(--u) * 1.6); color: #fff; text-align: center; font: 500 clamp(12px, calc(var(--u) * 3.2), 16px) / 1.35 var(--mono, ui-monospace, monospace); }

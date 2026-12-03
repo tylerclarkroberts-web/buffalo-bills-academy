@@ -1,4 +1,5 @@
 // v75: what Nurse Hikari (蛍野ヒカリ) says. All Japanese on screen; the English is the optional 訳 subtitle.
+import { TYPES, LIVE_TYPES, typeOf } from '../../../server/engine/bug-types.js';
 export const NURSE = { ja: '蛍野ヒカリ', kana: 'ほたるの ひかり', en: 'Nurse Hikari Hotaruno' };
 const L = (ja, en, extra = {}) => ({ ja, en, ...extra });
 
@@ -250,11 +251,29 @@ export function saveEn(storage, playerId, on) { try { storage?.setItem(enKey(pla
 
 /** Dollars and cents, with commas: $3,194.52. */
 export const usd = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Preview what handing over `donorSpecies` gives `patientSpecies` after parts surgery (never names stage or cap). */
+export function donorPreview(patientSpecies, donorSpecies) {
+  if (!donorSpecies) return null;
+  const myType = patientSpecies ? typeOf(patientSpecies) : null, donorType = typeOf(donorSpecies);
+  if (!donorType || !TYPES[donorType]) return null;
+  if (myType && donorType !== myType) {
+    const beats = TYPES[donorType].beats.filter((t) => LIVE_TYPES.includes(t)).map((t) => TYPES[t].name).join(', ');
+    return { kind: 'splice', type: donorType, typeName: TYPES[donorType].name,
+      short: `${TYPES[donorType].name} splice · ±10% vs ${beats}`,
+      line: `Donor Splice (${TYPES[donorType].name}): +10% damage to & −10% taken from ${beats}.` };
+  }
+  const tName = TYPES[donorType].name;
+  return { kind: 'frame', type: donorType, typeName: tName,
+    short: `${tName} · Reinforced Frame (−6% hit dmg)`,
+    line: `Same type (${tName}): Reinforced Frame (−6% hit damage taken).` };
+}
+
 /** The emergency-surgery screen's words: who, and exactly what it costs, before anything is taken. Deliberately silent on
  * what the surgery does: that is the reveal's job. `spec` is the barn view's `specialist`. */
 export function consentFor(pen, spec, donor = null) {
   if (!pen || !spec) return null;
   const cost = donor ? { parts: donor } : spec.bill ? { bill: spec.bill } : null;
-  return { name: pen.name, cost, title: `${pen.name} needs emergency surgery`,
+  const splice = donor?.species ? donorPreview(pen.species, donor.species) : null;
+  return { name: pen.name, cost, ...(splice ? { splice } : {}), title: `${pen.name} needs emergency surgery`,
     button: donor ? `Hand over ${donor.name} · Save it` : spec.bill ? `Pay ${usd(spec.bill.took)} · Save it` : 'Save it' };
 }

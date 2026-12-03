@@ -780,7 +780,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     } catch (e) { setLine(String(e.message || 'TOO LATE.').toUpperCase()); }
     finally { ambushBusy.current = false; }
   };
-  const battleMove = async (moves) => { const b = battleRef.current; if (!b) return; try { showBattle((await pvpMove(pvpSend, b.id, moves, b.rounds.length)).battle); } catch (e) { setLine(String(e.message).toUpperCase()); } };
+  const battleMove = async (moves, extra) => { const b = battleRef.current; if (!b) return; try { showBattle((await pvpMove(pvpSend, b.id, moves, b.rounds.length, extra)).battle); } catch (e) { setLine(String(e.message).toUpperCase()); } };
   // Throw a jar at the wild bug: true if it held, false if it got out, or the server's reason for refusing.
   /** `landed` resolves when the thrown jar has finished rocking: the result is not shown before then. */
   const battleJar = async (landed) => {

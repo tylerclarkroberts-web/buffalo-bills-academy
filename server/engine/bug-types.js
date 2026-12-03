@@ -141,7 +141,7 @@ export const RARE_TIER = 3;
 
 export const RARITY_PERK = {
   1: { name: 'Barn Scrapper', description: 'Store gear counts for 25% more, packed lunches add +1 Grit, +8% hit damage vs higher-level foes, and +2 Grit when first knocked below half HP.' },
-  2: { name: 'Specialist', description: 'Species specials hit and heal 8% harder, and Cheap Shot punishes earn +1 bonus Grit.' },
+  2: { name: 'Specialist', description: 'Species specials hit and heal 8% harder, Cheap Shot punishes earn +1 bonus Grit, and can Bluff once a fight (−15% foe aim + 1 Grit).' },
   3: { name: 'Apex Specimen', description: '+12% capstone power and healing; specials hit 10% harder below 35% HP.' },
   4: { name: 'Living Fossil', description: 'Takes 8% less direct damage above half HP; non-legendary challengers start with 1 Grit.' },
 };

@@ -2,7 +2,7 @@
 // each bug using the move its owner lined up (up to three ahead) or its own pick. Nobody is waited on: an owner who
 // is not looking just gets their bug's picks, and a fight nobody is watching runs straight to the end.
 // Memory only. What a fight costs or pays is its starter's business (`onFinish`); a restart ends it unpaid.
-import { startBout, stepBout, nextMove, cooldowns, odds, line, tellDue, intentOf, GRIT_MAX } from './engine/bout.js';
+import { startBout, stepBout, nextMove, cooldowns, odds, line, tellDue, intentOf, armBluff, GRIT_MAX } from './engine/bout.js';
 import { traitFor } from './engine/bug-combat.js';
 
 export const FIGHT = {
@@ -13,6 +13,7 @@ export const FIGHT = {
   critMs: 900,
   tickMs: 1600,    // a venom tick, a bombardier's pop or a packed lunch, shown as its own beat
   watchMs: 6000,   // an owner not heard from in this long is not watching
+  lockMs: 800,     // final-beat lock-in when both corners are actively coached
   keepMs: 60000,   // a finished fight stays readable for a minute
 };
 
@@ -38,15 +39,37 @@ export class Fights {
   /** Side `i`'s chance by the line the fight opened at. */
   lineOf(fight, i) { return i ? (100 - Math.round(fight.line * 100)) / 100 : fight.line; }
 
-  /** Line up to three moves for your bug's next actions. Sending a new list replaces the old one. */
-  line(fight, playerId, moves) {
+  /** Whether `side` has an active human coach right now. */
+  watchedBy(fight, side, now = this.now()) {
+    return Boolean(fight.players[side] && now - fight.seen[side] <= FIGHT.watchMs);
+  }
+
+  /** Line up to three moves for your bug's next actions. Sending a new list replaces the old one (or queues behind a locked beat). */
+  line(fight, playerId, moves, opts = {}) {
     const i = this.sideOf(fight, playerId);
     if (i < 0 || fight.over) return false;
-    const known = new Set([...fight.S.side[i].moves.filter(m => m.unlocked).map(m => m.id), ...fight.S.side[i].coachMoves.map(m => m.id)]);
-    const valid = (id) => typeof id === 'string' && (known.has(id) || (id.startsWith('surge:') && known.has(id.slice(6))));
-    if (!Array.isArray(moves) || moves.length > FIGHT.queueMax || moves.some(id => !valid(id))) return false;
-    fight.queue[i] = [...moves]; fight.seen[i] = this.now();
-    fight.S.queued[i] = fight.queue[i][0] || null;
+    const now = this.now();
+    if (opts?.bluff) {
+      const ok = armBluff(fight.S, i);
+      if (!ok && moves === undefined) return false;
+    } else if (moves === undefined) {
+      return false;
+    }
+    if (moves !== undefined) {
+      const known = new Set([...fight.S.side[i].moves.filter(m => m.unlocked).map(m => m.id), ...fight.S.side[i].coachMoves.map(m => m.id)]);
+      const valid = (id) => typeof id === 'string' && (known.has(id) || (id.startsWith('surge:') && known.has(id.slice(6))));
+      if (!Array.isArray(moves) || moves.length > FIGHT.queueMax || moves.some(id => !valid(id))) return false;
+      const foeWatched = this.watchedBy(fight, 1 - i, now);
+      const locked = foeWatched && fight.S.by === i && fight.nextAt - now <= FIGHT.lockMs;
+      if (locked) {
+        const head = fight.queue[i][0] || nextMove(fight.S, i).id;
+        fight.queue[i] = [head, ...moves.filter((m, idx) => !(idx === 0 && m === head))].slice(0, FIGHT.queueMax);
+      } else {
+        fight.queue[i] = [...moves];
+      }
+      fight.S.queued[i] = fight.queue[i][0] || null;
+    }
+    fight.seen[i] = now;
     return true;
   }
 
@@ -84,10 +107,18 @@ export class Fights {
     if (mine) fight.seen[i] = now;
     const turn = (pair) => (i ? [pair[1], pair[0]] : [...pair]);
     const from = Math.max(0, Math.min(S.rounds.length, Math.floor(Number(have)) || 0));
-    const ready = cooldowns(S, i), chance = mine && !fight.over ? odds(S, i, { coach: true }) : {}, winner = fight.over ? fight.over.winner : null;
-    const surgeChance = mine && !fight.over && S.side[i].grit >= GRIT_MAX ? odds(S, i, { surge: true, coach: true }) : null;
+    const ready = cooldowns(S, i), foeWatched = mine && !fight.over && this.watchedBy(fight, 1 - i, now);
+    const foeBluffed = !!S.side[1 - i].bluffArmed;
+    const chance = mine && !fight.over ? odds(S, i, { coach: true, maskFoeQueue: foeWatched, foeBluffed }) : {}, winner = fight.over ? fight.over.winner : null;
+    const surgeChance = mine && !fight.over && S.side[i].grit >= GRIT_MAX ? odds(S, i, { surge: true, coach: true, maskFoeQueue: foeWatched, foeBluffed }) : null;
     const jam = S.side[i].jam, jammed = jam && S.side[i].turn + 1 < jam.until ? jam.id : null; // the move the other bug has put out of reach, while it still is
     const dark = mine && fight.fighters[1 - i].rule === 'dark' && !fight.fighters[i].prizes?.includes('nightlight');
+    const msLeft = Math.max(0, fight.nextAt - now);
+    const locked = !!(foeWatched && S.by === i && msLeft <= FIGHT.lockMs);
+    const foeLocked = !!(foeWatched && S.by === 1 - i && msLeft <= FIGHT.lockMs);
+    const rawIntent = !mine || fight.over || dark ? null : intentOf(S, 1 - i, { maskQueue: foeWatched, bluffed: foeBluffed });
+    const intent = rawIntent ? (foeLocked ? { ...rawIntent, locked: true } : rawIntent) : null;
+    const canBluff = !!(S.side[i].rarity === 2 && S.side[i].t !== 'steeze' && !S.side[i].c.plain);
     return { id: fight.id, kind: fight.kind, live: !fight.over, you: fight.fighters[i], them: fight.fighters[1 - i], line: this.lineOf(fight, i), maxHp: turn(S.maxHp), startHp: turn(S.startHp),
       grit: turn([S.side[0].grit || 0, S.side[1].grit || 0]), gritMax: GRIT_MAX,
       from, rounds: S.rounds.slice(from).map(r => (i ? { ...r, by: 1 - r.by, hp: turn(r.hp) } : r)),
@@ -96,8 +127,9 @@ export class Fights {
       ...(fight.over && fight.extra ? fight.extra : {}), // what the starter's settling added: a circuit fight's XP, verdict and spoils
       ...(mine && !fight.over && tellDue(S, 1 - i) ? { tell: fight.fighters[1 - i].tell } : {}), // a circuit leader's big move is next
       ...(dark ? { dark: true } : {}), // the page keeps the other bug's health to itself
-      ...(mine && !fight.over ? { queue: fight.queue[i], next: nextMove(S, i, fight.queue[i][0]).id, yourTurn: S.by === i, msLeft: Math.max(0, fight.nextAt - now),
-        intent: dark ? null : intentOf(S, 1 - i),
+      ...(mine && !fight.over ? { queue: fight.queue[i], next: nextMove(S, i, fight.queue[i][0]).id, yourTurn: S.by === i, msLeft,
+        foeWatched, locked, ...(canBluff ? { bluff: { ready: !S.side[i].bluffUsed, active: !!S.side[i].bluffArmed } } : {}),
+        intent,
         trait: traitFor(fight.fighters[i].species),
         moves: S.side[i].moves.filter(m => m.unlocked).map(m => ({ id: m.id, name: m.name, effect: m.effect, description: m.description, cooldown: m.cooldown, readyIn: ready[m.id], ...(m.id === jammed ? { jammed: true } : {}), ...chance[m.id] })),
         tactics: S.side[i].coachMoves.map(m => ({ id: m.id, name: m.name, effect: m.effect, description: m.description, cooldown: m.cooldown, readyIn: ready[m.id], coach: true, ...chance[m.id] })),
