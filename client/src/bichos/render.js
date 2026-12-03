@@ -305,7 +305,7 @@ export function drawTeamGlow(ctx, b, color, mark) {
   ctx.restore();
 }
 
-export function drawBugBody(ctx, b, team, { t, walk = 0, held = null } = {}) {
+export function drawBugBody(ctx, b, team, { t, walk = 0, held = null, panic = false, dazed = false } = {}) {
   const color = team.color;
   if (!b.alive) { drawGrave(ctx, b.x, b.y + R, color); return; }
   const spr = bugSprite(b.sp, b.style);
@@ -323,7 +323,8 @@ export function drawBugBody(ctx, b, team, { t, walk = 0, held = null } = {}) {
   const ph = walk ? (Math.abs(b.x) / 7) * Math.PI : 0; // one step every 7 px
   const bob = ground ? (walk ? -Math.abs(Math.sin(ph)) * 2.2 : Math.sin(t / 380 + b.id) * 0.5) : 0;
   const rock = walk ? Math.sin(ph) * 0.07 : 0;
-  ctx.translate(Math.round(b.x), b.y + R - BUG_TALL / 2 + bob);
+  const jitter = panic && ground && !walk ? Math.sin(t / 28 + b.id) * 0.7 : 0;
+  ctx.translate(Math.round(b.x) + jitter, b.y + R - BUG_TALL / 2 + bob);
   if (b.st === 'air' && b.knock) ctx.rotate((t / 70) % (Math.PI * 2));
   else if (b.st === 'air') ctx.rotate(face * Math.max(-0.5, Math.min(0.5, (b.vy || 0) * 0.08)));
   ctx.rotate(rock);
@@ -334,6 +335,23 @@ export function drawBugBody(ctx, b, team, { t, walk = 0, held = null } = {}) {
   ctx.rotate(face * Math.PI / 2); // sprite head (up) -> facing side
   paintSprite(ctx, spr, color, walk ? ph : null, 0, 0);
   ctx.restore();
+  if (ground && panic) {
+    for (let i = 0; i < 2; i++) {
+      const sp = (t / 320 + b.id * 0.37 + i * 0.5) % 1;
+      const sx = b.x + (i ? 1 : -1) * (8 + sp * 7), sy = b.y - 8 - sp * 10;
+      ctx.save(); ctx.globalAlpha = 1 - sp;
+      ctx.fillStyle = '#8fdcff'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(sx, sy, 2.1, 0, 6.3); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+  } else if (ground && dazed) {
+    for (let i = 0; i < 2; i++) {
+      const a = t / 180 + i * Math.PI;
+      const sx = b.x + Math.cos(a) * 8, sy = b.y - 13 + Math.sin(a) * 2.5;
+      ctx.fillStyle = '#ffd23d'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(sx, sy, 2, 0, 6.3); ctx.fill(); ctx.stroke();
+    }
+  }
   if (held && ground) { // the weapon in hand, along the aim
     ctx.save(); ctx.translate(b.x + face * 13, b.y + R - 9);
     ctx.scale(face, 1); ctx.rotate(-(held.a || 0) * Math.PI / 180 * 0.6);
@@ -500,18 +518,22 @@ export function drawObj(ctx, o, t, team) {
   ctx.save(); ctx.translate(o.x, o.y);
   const ang = Math.atan2(o.vy || 0, o.vx || 1);
   const ink = (fill, r = 4) => { ctx.fillStyle = fill; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.3); ctx.fill(); ctx.stroke(); };
+  ctx.save();
   switch (o.t) {
     case 'shell': ctx.rotate(ang); ctx.fillStyle = '#3d4a3a'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(2, -3.5); ctx.lineTo(-7, -3.5); ctx.lineTo(-7, 3.5); ctx.lineTo(2, 3.5); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(-5, -2.5, 8, 1.2); ctx.fillStyle = '#ff5a2a'; ctx.fillRect(-7, -1.5, 3, 3); break;
     case 'gren': ink('#3f8a3a', 4.5); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.arc(-1.5, -1.5, 1.4, 0, 6.3); ctx.fill(); ctx.fillStyle = '#c9c9c9'; ctx.fillRect(-1.5, -7, 3, 3); break;
     case 'pinata': ctx.rotate(t / 120); for (let i = 0; i < 6; i++) { ctx.fillStyle = ['#ff3d8b', '#ffd23d', '#3ed4e0', '#8aff5a', '#c86bff', '#ff8a3d'][i]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 7, i * 1.047, i * 1.047 + 0.8); ctx.fill(); } ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, 5, 0, 6.3); ctx.stroke(); break;
     case 'candy': ink(['#ff3d8b', '#ffd23d', '#3ed4e0', '#8aff5a', '#c86bff'][o.id % 5], 3); break;
     case 'platano': case 'plat2': ctx.rotate(t / 90); ctx.strokeStyle = '#120c08'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, 2, 7, 3.6, 5.8); ctx.stroke(); ctx.strokeStyle = o.t === 'platano' ? '#ffd23d' : '#f6e05a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 2, 7, 3.6, 5.8); ctx.stroke(); break;
-    case 'santa': ctx.shadowColor = '#ffe680'; ctx.shadowBlur = 12; ink('#ffcf3a', 5.5); ctx.shadowBlur = 0; ctx.fillStyle = '#7a4a10'; ctx.fillRect(-1, -9, 2, 6); ctx.fillRect(-3, -7, 6, 2); break;
+    case 'santa': if (!o.rest) { ctx.strokeStyle = 'rgba(255,232,120,.28)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, 10, 0, 6.3); ctx.stroke(); } ctx.shadowColor = '#ffe680'; ctx.shadowBlur = 12; ink('#ffcf3a', 5.5); ctx.shadowBlur = 0; ctx.fillStyle = '#7a4a10'; ctx.fillRect(-1, -9, 2, 6); ctx.fillRect(-3, -7, 6, 2); break;
     case 'dyn': ctx.fillStyle = '#d02a2a'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.5; ctx.fillRect(-3, -8, 6, 12); ctx.strokeRect(-3, -8, 6, 12); ctx.strokeStyle = '#d8c8a8'; ctx.beginPath(); ctx.moveTo(0, -8); ctx.quadraticCurveTo(4, -12, 2, -14); ctx.stroke(); if ((t / 60 | 0) % 2) { ctx.fillStyle = '#ffd23d'; ctx.beginPath(); ctx.arc(2, -14, 2.5, 0, 6.3); ctx.fill(); } break;
     case 'mine': ctx.fillStyle = '#2a2a30'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(0, 1, 6, 3.5, 0, 0, 6.3); ctx.fill(); ctx.stroke(); ctx.fillStyle = o.fuse > 0 ? ((t / 80 | 0) % 2 ? '#ff3030' : '#300') : o.arm > 0 ? '#665' : ((t / 500 | 0) % 2 ? '#5aff7a' : '#1a5a2a'); ctx.beginPath(); ctx.arc(0, -1.5, 1.8, 0, 6.3); ctx.fill(); break;
     case 'drum': ctx.fillStyle = '#4ac04a'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 2; ctx.fillRect(-6, -8, 12, 16); ctx.strokeRect(-6, -8, 12, 16); ctx.fillStyle = '#1a3a1a'; ctx.fillRect(-6, -3, 12, 2); ctx.fillRect(-6, 2, 12, 2); ctx.fillStyle = '#ffe24a'; ctx.font = '8px system-ui'; ctx.textAlign = 'center'; ctx.fillText('☣', 0, -4); break;
     case 'crate': {
-      if (!o.rest) { ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-7, -7); ctx.lineTo(-14, -24); ctx.moveTo(7, -7); ctx.lineTo(14, -24); ctx.stroke(); ctx.fillStyle = o.what === 'hp' ? '#fff' : '#ff9a3d'; ctx.strokeStyle = '#120c08'; ctx.beginPath(); ctx.arc(0, -24, 16, Math.PI, 0); ctx.fill(); ctx.stroke(); }
+      if (!o.rest) {
+        ctx.rotate(Math.max(-0.28, Math.min(0.28, (o.vx || 0) * 0.18 + Math.sin(t / 240 + o.id) * 0.08)));
+        ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-7, -7); ctx.lineTo(-14, -24); ctx.moveTo(7, -7); ctx.lineTo(14, -24); ctx.stroke(); ctx.fillStyle = o.what === 'hp' ? '#fff' : '#ff9a3d'; ctx.strokeStyle = '#120c08'; ctx.beginPath(); ctx.arc(0, -24, 16, Math.PI, 0); ctx.fill(); ctx.stroke();
+      }
       ctx.fillStyle = o.what === 'hp' ? '#f4f0e8' : '#b07a3a'; ctx.strokeStyle = '#120c08'; ctx.lineWidth = 2; ctx.fillRect(-8, -8, 16, 16); ctx.strokeRect(-8, -8, 16, 16);
       if (o.what === 'hp') { ctx.fillStyle = '#e02a2a'; ctx.fillRect(-2, -6, 4, 12); ctx.fillRect(-6, -2, 12, 4); } else { ctx.strokeStyle = '#6a4418'; ctx.beginPath(); ctx.moveTo(-8, -8); ctx.lineTo(8, 8); ctx.moveTo(8, -8); ctx.lineTo(-8, 8); ctx.stroke(); ctx.font = '700 7px Inter'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText('?', 0, 3); }
       break;
@@ -542,6 +564,13 @@ export function drawObj(ctx, o, t, team) {
       break;
     }
     default: ink('#999', 3);
+  }
+  ctx.restore();
+  if (o.fuse > 0 && (o.t === 'gren' || o.t === 'pinata' || o.t === 'platano' || o.t === 'santa' || o.t === 'dyn' || o.t === 'mine')) {
+    const sec = Math.ceil(o.fuse / 60), fy = o.t === 'dyn' ? -19 : -12;
+    ctx.font = '800 9.5px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 2.8; ctx.strokeStyle = '#120c08'; ctx.strokeText(String(sec), 0, fy);
+    ctx.fillStyle = sec <= 1 ? '#ff5b4b' : '#fff6e0'; ctx.fillText(String(sec), 0, fy);
   }
   ctx.restore();
 }

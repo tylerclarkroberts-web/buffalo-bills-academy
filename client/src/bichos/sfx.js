@@ -52,3 +52,17 @@ export function chargeStart(dur = 1.5) {
   o.start(t); o.stop(t + dur + 0.05);
   chg = { o, g, c };
 }
+export function bounce(kind = 'gren') {
+  const c = ac(); if (!c) return;
+  const t = c.currentTime;
+  if (kind === 'platano' || kind === 'pinata') {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(440, t + 0.07);
+    g.gain.setValueAtTime(0.055, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.075);
+  } else if (kind === 'santa') {
+    blip(760, 0.08, 'triangle', 0.05);
+  } else {
+    blip(480 + Math.random() * 140, 0.045, 'triangle', 0.048);
+  }
+}
