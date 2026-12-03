@@ -340,7 +340,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         {live && !quit && (onLeave || !onForfeit) && <button className="btn ghost small" onClick={onLeave || onClose} data-test="bout-leave">Leave it to {bout.you.name}</button>}
         {live && onForfeit && !quit && <button className="btn ghost small" onClick={() => setQuit(true)} data-test="bout-run">{bout.wild ? 'Run' : 'Throw in towel'}</button>}
         {live && quit && <><button className="btn small" onClick={() => setQuit(false)}>Fight on</button><button className="btn ghost small" onClick={() => { setQuit(false); onForfeit(); }} data-test="bout-forfeit">{bout.wild ? 'Give up' : 'Towel in'}</button></>}
-        {done && fainted && <button className="btn small bout-center" onClick={() => { onClose(); navigate('/barn/center'); }} data-test="bout-fainted">{bout.you.name} fainted — visit the Bug Center →</button>}
+        {done && fainted && <button className="btn small bout-center" onClick={() => { onClose(); navigate(bout.kind === 'circuit' ? '/barn/center?from=circuit' : '/barn/center'); }} data-test="bout-fainted">{bout.you.name} fainted — visit the Bug Center →</button>}
         {done && <button ref={closeButton} className={`btn small${fainted ? ' ghost' : ''}`} onClick={onClose} data-test="bout-close">{fainted ? 'Later' : closeLabel}</button>}
       </div>
       {showFacts && <FactCard species={bout.them.species} bug={bout.them} caught name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}

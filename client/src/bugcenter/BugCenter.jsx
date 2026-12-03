@@ -5,6 +5,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, refreshSession, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
+import { barnUrl } from '../barn/circuitNav.js';
 import Dizzy from '../barn/Dizzy.jsx';
 import { NURSE, STEEZE_WHO, greeting, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
 import { healChime, podBlip, drill } from './chime.js';
@@ -385,7 +386,7 @@ export default function BugCenter() {
   const partsEntry = (() => {
     const q = new URLSearchParams(window.location.search);
     const bug = Number(q.get('bug'));
-    return { open: q.get('parts') === '1', bug: Number.isFinite(bug) && bug > 0 ? bug : null };
+    return { open: q.get('parts') === '1', bug: Number.isFinite(bug) && bug > 0 ? bug : null, from: q.get('from') || null, area: q.get('area') || null };
   })();
   const [counter, setCounter] = useState(partsEntry.open); // his parts counter is open
   const [pickedBugId, setPickedBugId] = useState(partsEntry.bug);
@@ -582,7 +583,7 @@ export default function BugCenter() {
         </div>
       </div>
       <nav className="bc-bar">
-        <button className="btn ghost small" onClick={() => navigate(partsEntry.open ? `/barn?tab=gear${pickedBugId ? `&bug=${pickedBugId}` : ''}` : '/barn')} title="Back to the Barn" data-test="bc-back">◀ 牧場へ{(en || partsEntry.open) && <small lang="en"> Barn</small>}</button>
+        <button className="btn ghost small" onClick={() => navigate(partsEntry.open ? `/barn?tab=gear${pickedBugId ? `&bug=${pickedBugId}` : ''}` : partsEntry.from === 'circuit' ? barnUrl({ room: 'circuit', area: partsEntry.area }) : '/barn')} title={partsEntry.from === 'circuit' ? 'Back to the Circuit' : 'Back to the Barn'} data-test="bc-back">◀ 牧場へ{(en || partsEntry.open) && <small lang="en"> Barn</small>}</button>
         <button className="btn ghost small" onClick={() => setCounter(!counter)} disabled={!!talk || !!op || !!cheer || !!consent} aria-pressed={counter} title="Parts counter" data-test="bc-parts">{COUNTER.title.ja}{(en || bugs.some((x) => x.evo > 0)) && <small lang="en"> {COUNTER.title.en}</small>}</button>
         <button className="btn" onClick={start} disabled={!!talk || !!op || !!cheer || !!consent || counter} title="Talk to the nurse" data-test="bc-talk">話しかける{en && <small lang="en"> Talk</small>}</button>
         <button className={`btn ghost small ${en ? 'on' : ''}`} onClick={() => setEn(!en)} aria-pressed={en} title="Show English" data-test="bc-en">訳</button>
