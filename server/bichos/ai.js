@@ -1,7 +1,7 @@
 // The CPU: tries a few hundred shots in its head (the real sim, dry: it stops at the first bang and never carves),
 // scores each by the damage it would do to the other teams minus its own, then plays the best one with a bit of
 // human wobble. Its output is just a list of inputs, like a person's turn, so replays and the server treat it the same.
-import { World, clone, R } from './sim.js';
+import { World, clone, R, CHARGE_F } from './sim.js';
 import { WEAPON_BY_ID } from './weapons.js';
 
 export const LEVELS = { facil: { ang: 9, pow: 14 }, normal: { ang: 4, pow: 7 }, chingon: { ang: 1.5, pow: 2.5 } };
@@ -96,7 +96,7 @@ export function planTurn(m, state, { level = 'normal', rnd = Math.random, walk =
   ev.push({ f, k: 'w', w: e.w });
   if (e.a !== undefined) ev.push({ f: f + 10, k: 'aim', a: e.a, face: e.face });
   f += 50;
-  if (WEAPON_BY_ID[e.w].charge) { ev.push({ f, k: 'chg' }); f += Math.round((e.p || 100) * 0.6); }
+  if (WEAPON_BY_ID[e.w].charge) { ev.push({ f, k: 'chg' }); f += Math.round((e.p || 100) * (CHARGE_F / 100)); }
   e.f = f; ev.push(e);
   if (e.w === 'escopeta') ev.push({ ...e, f: f + 50 });
   ev.push({ f: f + (e.w === 'escopeta' ? 120 : 70), k: 'end' });

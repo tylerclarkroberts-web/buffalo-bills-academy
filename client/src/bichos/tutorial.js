@@ -10,7 +10,7 @@ export const STEPS = [
   { id: 'jump', go: 1, flag: 'jumped', hl: 'jump', title: 'Jump', text: 'Tap Salto to hop. Mortal flips you backward.' },
   { id: 'aim', go: 1, flag: 'aimed', hl: 'aim', title: 'Aim', text: 'Lob it up and over: drag to a point above the enemy, or nudge with ▲ ▼.' },
   { id: 'wind', go: 1, flag: 'wind', hl: 'wind', title: 'Wind', text: 'It pushes the Bugzooka sideways. Aim a little into it.', ok: 'Got it' },
-  { id: 'power', go: 1, flag: 'charged', hl: 'fire', title: 'Power', text: 'Press and hold FUEGO for about half a second. Longer flies farther.' },
+  { id: 'power', go: 1, flag: 'charged', hl: 'fire', title: 'Power', text: 'Press and hold FUEGO for about a second. Longer flies farther.' },
   { id: 'fire', go: 1, flag: 'fired', hl: 'fire', title: 'Fire', text: 'Now let go.' },
   { id: 'retreat', go: 1, flag: 'retreated', hl: 'left', title: 'Retreat', text: 'After you fire you get 5 seconds to run for cover. Hold ◀.' },
   { id: 'turns', go: 2, flag: 'turns', hl: 'timer', title: 'Turns', text: 'You go, then the CPU. Each go is 45 seconds. With friends it is 24 hours a go, and the game pings you when it is yours.', ok: 'Got it' },

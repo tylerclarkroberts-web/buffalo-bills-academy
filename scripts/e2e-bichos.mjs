@@ -337,7 +337,7 @@ for (let tries = 0; tries < 2 && !boomed; tries++) {
     if (plan) ({ a, p: pw, face } = plan);
   } else { a = -35; pw = 45; face = await G(p, () => window.__bx.current.world.active.face); }
   await setAim(p, a, face); await wait(350);
-  const ms = Math.max(200, (pw || 70) * 10);
+  const ms = Math.max(200, (pw || 70) * 15);
   const up = await hold(p, '[data-test=bichos-fire]', ms * 0.72);
   if (tries === 0) await shot(p, 'phone-05-aiming.png');
   await wait(ms * 0.28 - 40); await up();

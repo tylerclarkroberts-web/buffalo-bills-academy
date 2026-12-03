@@ -417,7 +417,7 @@ export function drawActiveArrow(ctx, b, color, t, top) {
  * first stretch of the flight (no wind: reading the wind is still your job). `kind` changes the guide for the rope
  * (a silk line to where it would catch), the chancla (its reach) and plain aim.
  */
-export function drawAim(ctx, b, { a, power = 0, kind = 'shot', speed = 0, rope = null }, color) {
+export function drawAim(ctx, b, { a, power = 0, lastPower = 0, chargeable = false, kind = 'shot', speed = 0, rope = null }, color) {
   const rad = a * Math.PI / 180, dx = Math.cos(rad) * b.face, dy = -Math.sin(rad);
   const ox = b.x + dx * 11, oy = b.y + dy * 11;
   const dot = (x, y, r, fill = '#fff') => { ctx.beginPath(); ctx.arc(x, y, r + 1.2, 0, 6.3); ctx.fillStyle = 'rgba(18,12,8,.75)'; ctx.fill(); ctx.beginPath(); ctx.arc(x, y, r, 0, 6.3); ctx.fillStyle = fill; ctx.fill(); };
@@ -437,6 +437,23 @@ export function drawAim(ctx, b, { a, power = 0, kind = 'shot', speed = 0, rope =
   }
   // dotted guide to the crosshair
   for (let d = 18; d <= 46; d += 7) dot(b.x + dx * d, b.y + dy * d, 1.4, 'rgba(255,255,255,.9)');
+  if (chargeable && lastPower > 0) {
+    const t = Math.max(5, Math.min(100, lastPower)) / 100;
+    const idx = t * 15, dLast = 12 + idx * 3.4, rLast = 1.5 + idx * 0.32 + 1.5;
+    if (power === 0 && speed > 0) {
+      let x = ox, y = oy, vx = dx * speed * t, vy = dy * speed * t;
+      for (let f = 1; f <= 26; f++) {
+        vy += 0.13; x += vx; y += vy;
+        if (f % 3 === 0) {
+          ctx.beginPath(); ctx.arc(x, y, 1.3, 0, 6.3);
+          ctx.fillStyle = `rgba(255,246,200,${0.32 * (1 - f / 30)})`; ctx.fill();
+        }
+      }
+    }
+    const lx = b.x + dx * dLast, ly = b.y + dy * dLast;
+    ctx.lineWidth = 3; ctx.strokeStyle = '#120c08'; ctx.beginPath(); ctx.arc(lx, ly, rLast, 0, 6.3); ctx.stroke();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffe36b'; ctx.beginPath(); ctx.arc(lx, ly, rLast, 0, 6.3); ctx.stroke();
+  }
   if (power > 0) {
     const n = Math.round(power / 100 * 16); // the charge cone, fat end out
     for (let i = 0; i < n; i++) { const d = 12 + i * 3.4, r = 1.5 + i * 0.32; ctx.fillStyle = `hsl(${55 - i * 3.4}, 100%, ${58 - i}%)`; ctx.beginPath(); ctx.arc(b.x + dx * d, b.y + dy * d, r, 0, 6.3); ctx.fill(); }
@@ -444,6 +461,10 @@ export function drawAim(ctx, b, { a, power = 0, kind = 'shot', speed = 0, rope =
       let x = ox, y = oy, vx = dx * speed * power / 100, vy = dy * speed * power / 100;
       for (let f = 1; f <= 26; f++) { vy += 0.13; x += vx; y += vy; if (f % 3 === 0) dot(x, y, 1.6, `rgba(255,236,140,${1 - f / 30})`); }
     }
+    const pct = Math.round(power);
+    ctx.font = '800 11px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3; ctx.strokeStyle = '#120c08'; ctx.strokeText(`${pct}%`, b.x, b.y - 26);
+    ctx.fillStyle = pct > 90 ? '#ff6b5a' : '#ffe36b'; ctx.fillText(`${pct}%`, b.x, b.y - 26);
   }
   const cx = b.x + dx * 58, cy = b.y + dy * 58;
   ctx.strokeStyle = '#120c08'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 6.3); ctx.stroke();
