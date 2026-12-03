@@ -48,11 +48,19 @@ const VERDICTS = {
   lost: ['{b} wins. {a} will sulk about it.', '{b} wins. {a} says it slipped on some straw.', '{b} wins. {a} demands a rematch from the floor.'],
   draw: ['A draw. Both of them claim victory.', 'A draw. Nobody is happy. Someone is writing to the Foreman.'],
 };
+const VERDICTS_FORFEIT = {
+  won: ['{b}\'s corner throws in the towel. {a} wins!', '{a} wins by towel. {b} walks back to the stall in one piece.'],
+  lost: ['Towel in. {b} takes it, and {a} walks out standing.', 'Your corner throws the towel. {a} lives to sulk about it.'],
+};
 const MINE_SIGNS = ['DO NOT LICK THE WALLS', 'FOREMAN NOT LIABLE', 'ACID IS NOT A SNACK', 'NO REFUNDS UNDERGROUND', 'RING: 4 BOTTLE CAPS, BORROWED'];
 const SIGNS = ['NO REFUNDS', 'DO NOT FEED THE FIGHTERS', 'NOT LIABLE FOR STINGS', 'NO FLYING OVER THE ROPES', 'RING: 4 BOTTLE CAPS'];
 const seedOf = (bout) => bout.id || bout.seed || bout.at || 'bout';
 export const introLine = (bout) => fill(pick(INTROS, `${seedOf(bout)}:intro`), bout);
-export const verdictLine = (bout) => fill(pick(VERDICTS[bout.result] || VERDICTS.draw, `${seedOf(bout)}:end`), bout);
+export const verdictLine = (bout) => {
+  const forfeited = bout.reason === 'forfeit' || bout.over?.reason === 'forfeit';
+  const list = forfeited && VERDICTS_FORFEIT[bout.result] ? VERDICTS_FORFEIT[bout.result] : VERDICTS[bout.result] || VERDICTS.draw;
+  return fill(pick(list, `${seedOf(bout)}:end`), bout);
+};
 
 
 const DRINK = 620; // a drain holds on while it drinks
@@ -68,10 +76,10 @@ export function planBout(bout) {
   const beats = []; let at = INTRO_MS;
   rounds.forEach((r, i) => {
     const special = r.type === 'move' && !!r.moveId && r.moveId !== 'basic';
-    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' || r.effect === 'parry' ? 'brace' : r.effect === 'flourish' ? 'flourish' : 'attack';
+    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' ? 'brace' : r.effect === 'parry' ? 'parry' : r.effect === 'flourish' ? 'flourish' : 'attack';
     const still = kind === 'tick' || kind === 'skip' || kind === 'hatch'; // nobody leaves their corner
     const charge = special ? (r.tier >= 4 ? 950 : 700) : 0;
-    const impactAt = kind === 'hatch' ? 420 : still ? 220 : charge + (kind === 'heal' ? 320 : kind === 'brace' ? 460 : kind === 'flourish' ? 480 : STYLES[styleOf(fighters[r.by]?.species)].approach);
+    const impactAt = kind === 'hatch' ? 420 : still ? 220 : charge + (kind === 'heal' ? 320 : kind === 'parry' ? 420 : kind === 'brace' ? 460 : kind === 'flourish' ? 480 : STYLES[styleOf(fighters[r.by]?.species)].approach);
     const stop = kind !== 'attack' || !r.hit || !(r.dmg > 0) ? 0 : r.critical ? 280 : r.effect === 'drain' ? DRINK : special ? 120 : 70;
     const dur = impactAt + stop + (still ? 520 : kind === 'flourish' ? 1100 : RECOVER + 160) + (r.critical ? 650 : 0) + BREATH;
     const before = copy(), me = r.by, foe = 1 - r.by;
@@ -101,7 +109,7 @@ export function planBout(bout) {
     at += dur;
   });
   const last = rounds[rounds.length - 1];
-  return { beats, open: !!bout.live, intro: INTRO_MS, end: at, total: at + FINISH_MS, seed: seedOf(bout), ending: bout.reason === 'forfeit' || last?.forfeit ? 'forfeit' : last && last.hp.some((h) => h <= 0) ? 'ko' : 'time' };
+  return { beats, open: !!bout.live, intro: INTRO_MS, end: at, total: at + FINISH_MS, seed: seedOf(bout), ending: bout.reason === 'forfeit' || bout.over?.reason === 'forfeit' || last?.forfeit ? 'forfeit' : last && last.hp.some((h) => h <= 0) ? 'ko' : 'time' };
 }
 
 /** Where the replay is at time t: the intro, a beat (charging, moving in, landed), the finish, or done. */
@@ -182,6 +190,17 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
   const r = beat.r, a = r.by, d = 1 - a, src = P[a], tgt = P[d], color = EFFECT_COLOR[r.effect] || EFFECT_COLOR.strike;
   const font = Math.round(size * (r.critical ? 0.24 : 0.16)), word = Math.round(size * 0.14);
   const text = (txt, c, at, big = font, wait = 0, up = 0) => spawn(fx, 1, () => ({ kind: 'text', text: txt, color: c, x: at.x, y: at.y - at.alt - size * (0.32 + up * 0.17), vy: -size * 0.5, life: 1000, size: big, age: -wait })); // `up`: rows above the usual place
+  if (r.surged) {
+    spawn(fx, 1, () => ({ kind: 'ring', color: '#ffd84a', x: src.x, y: src.y - src.alt, life: 560, size: size * 0.85 }));
+    spawn(fx, 1, () => ({ kind: 'ring', age: -90, color: '#ffffff', x: src.x, y: src.y - src.alt, life: 480, size: size * 0.65 }));
+    spawn(fx, 18, () => ({ kind: 'px', color: R() < 0.6 ? '#ffd84a' : '#ffffff', x: src.x + (R() - 0.5) * size * 0.6, y: src.y - src.alt + (R() - 0.3) * size * 0.3, vx: (R() - 0.5) * size * 0.9, vy: -size * (0.8 + R() * 1.1), drag: 0.92, life: 620 + R() * 260, size: u * (2 + (R() * 2 | 0)) }));
+    text('SURGE!', '#ffd84a', src, word, 0, 1);
+  }
+  if (beat.kind === 'parry') {
+    spawn(fx, 1, () => ({ kind: 'ring', color: EFFECT_COLOR.parry, x: src.x, y: src.y - src.alt, life: 480, size: size * 0.56 }));
+    spawn(fx, 8, () => ({ kind: 'px', color: R() < 0.6 ? EFFECT_COLOR.parry : '#ffffff', x: src.x + (R() - 0.5) * size * 0.5, y: src.y - src.alt, vx: (R() - 0.5) * size * 0.8, vy: -size * (0.2 + R() * 0.4), drag: 0.9, life: 420, size: u * 2 }));
+    text('DUCKING', EFFECT_COLOR.parry, src, word); return;
+  }
   if (beat.kind === 'hatch') { // the egg on the other bug: shell everywhere, and what was in it goes straight down into its host
     const ex = tgt.x + size * EGG_AT[0], ey = tgt.y - tgt.alt + size * EGG_AT[1];
     spawn(fx, 20, (k) => ({ kind: 'px', color: R() < 0.7 ? '#f4e8b0' : '#ffffff', x: ex, y: ey, vx: (R() - 0.5) * size * 2, vy: -size * (0.5 + R() * 1.2), g: size * 3.4, life: 760, size: u * (k < 4 ? 5 : 2 + (R() * 2 | 0)) })); // (the first few are the big bits of shell)
@@ -213,8 +232,9 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
     text('BOUNCED', EFFECT_COLOR.bounce, tgt, word); text(`-${r.back}`, '#ff8a5a', src); return;
   }
   if (!r.hit) {
-    text('MISS', '#d8d0c8', tgt, word);
-    spawn(fx, 8, () => ({ kind: 'px', color: '#a08060', x: tgt.x, y: tgt.y, vx: (R() - 0.5) * size * 1.2, vy: -R() * size * 0.3, drag: 0.9, life: 450, size: u * 2 }));
+    text(r.bluffed ? 'BLUFFED!' : 'MISS', r.bluffed ? '#ffd84a' : '#d8d0c8', tgt, word);
+    if (r.bluffed) text('+GRIT', '#ffd84a', tgt, Math.round(word * 0.85), 90, 1);
+    spawn(fx, 8, () => ({ kind: 'px', color: r.bluffed ? '#c58bff' : '#a08060', x: tgt.x, y: tgt.y, vx: (R() - 0.5) * size * 1.2, vy: -R() * size * 0.3, drag: 0.9, life: 450, size: u * 2 }));
     return;
   }
   const hx = ST[a] === 'sprayer' ? tgt.x : tgt.x - tx * size * 0.24, hy = (ST[a] === 'sprayer' ? tgt.y : tgt.y - ty * size * 0.24) - tgt.alt;
@@ -224,6 +244,16 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
   if (ST[a] === 'striker') spawn(fx, 1, () => ({ kind: 'slash', color, x: hx, y: hy, rot: Math.atan2(ty, tx) + 0.9, life: 380, size: size * 0.5 }));
   else spawn(fx, 1, () => ({ kind: 'star', color, x: hx, y: hy, life: 420, size: size * (0.18 + r.tier * 0.05) * (r.critical ? 1.6 : 1) }));
   if (r.effect === 'pierce') spawn(fx, 1, () => ({ kind: 'lance', color, x: hx - tx * size * 0.9, y: hy - ty * size * 0.9, x1: hx + tx * size * 1.3, y1: hy + ty * size * 1.3, life: 380, size: u * 4 }));
+  if (r.shattered) {
+    spawn(fx, 16, () => { const ang = R() * Math.PI * 2, v = size * (1.1 + R() * 1.6);
+      return { kind: 'px', color: R() < 0.55 ? EFFECT_COLOR.pierce : '#ffd84a', x: hx, y: hy, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - size * 0.5, g: size * 3.2, life: 640, size: u * (2 + (R() * 2 | 0)) }; });
+    text('SHATTER!', EFFECT_COLOR.pierce, tgt, word, 40, 1);
+  }
+  if (r.interrupted) {
+    spawn(fx, 1, () => ({ kind: 'star', color: EFFECT_COLOR.interrupt, x: hx, y: hy, life: 360, size: size * 0.28 }));
+    text('BROKEN!', EFFECT_COLOR.interrupt, tgt, word, 60, 1);
+  }
+  if (r.bluffed) text('+GRIT', '#ffd84a', tgt, Math.round(word * 0.85), 90, 1);
   if (r.effect === 'venom' || r.poisons) spawn(fx, 14, () => ({ kind: 'px', color: R() < 0.5 ? '#8cff5a' : '#3c9a2a', x: hx, y: hy, vx: (R() - 0.5) * size * 1.4, vy: -size * (0.4 + R()), g: size * 3, life: 700, size: u * 2 }));
   if (r.effect === 'weaken') spawn(fx, 1, () => ({ kind: 'spiral', color, x: tgt.x, y: tgt.y - tgt.alt - size * 0.1, life: 900, size: size * 0.32 }));
   if (r.effect === 'guard') spawn(fx, 1, () => ({ kind: 'ring', color, x: src.x, y: src.y - src.alt, life: 520, size: size * 0.65 }));
@@ -241,11 +271,19 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
     if (r.jammed) text('JAMMED', color, tgt, word, 120, 1);
   }
   if (r.laid) spawn(fx, 1, () => ({ kind: 'egg', x: src.x, y: sy, x1: tgt.x + size * EGG_AT[0], y1: ty0 + size * EGG_AT[1], amp: size * 0.34, life: LAY, size: u }));
-  if (r.back) { // it hit raised spines: a puncture where it went in, and it pays for it
-    const nx = src.x + tx * size * 0.2, ny = sy + ty * size * 0.2;
-    spawn(fx, 1, () => ({ kind: 'star', color: EFFECT_COLOR.spines, x: nx, y: ny, life: 320, size: size * 0.14 }));
-    spawn(fx, 9, () => ({ kind: 'px', color: R() < 0.6 ? '#ff5a3a' : '#c8202a', x: nx, y: ny, vx: -tx * size * (0.3 + R() * 0.9) + (R() - 0.5) * size * 0.6, vy: -size * (0.3 + R() * 0.8), g: size * 3, life: 620, size: u * (1 + (R() * 2 | 0)) }));
-    text(`-${r.back}`, EFFECT_COLOR.spines, src, font, 120);
+  if (r.back) {
+    if (r.parried) {
+      const cx = src.x + tx * size * 0.18, cy = sy + ty * size * 0.18;
+      spawn(fx, 1, () => ({ kind: 'slash', color: EFFECT_COLOR.parry, x: cx, y: cy, rot: Math.atan2(ty, tx) - 0.75, life: 420, size: size * 0.58 }));
+      spawn(fx, 10, () => ({ kind: 'px', color: R() < 0.6 ? EFFECT_COLOR.parry : '#ffffff', x: cx, y: cy, vx: -tx * size * (0.5 + R() * 1.1) + (R() - 0.5) * size * 0.8, vy: -size * (0.3 + R() * 0.8), g: size * 2.8, life: 580, size: u * (1 + (R() * 2 | 0)) }));
+      text('COUNTER!', EFFECT_COLOR.parry, tgt, word, 40, 1);
+      text(`-${r.back}`, EFFECT_COLOR.parry, src, font, 110);
+    } else { // it hit raised spines: a puncture where it went in, and it pays for it
+      const nx = src.x + tx * size * 0.2, ny = sy + ty * size * 0.2;
+      spawn(fx, 1, () => ({ kind: 'star', color: EFFECT_COLOR.spines, x: nx, y: ny, life: 320, size: size * 0.14 }));
+      spawn(fx, 9, () => ({ kind: 'px', color: R() < 0.6 ? '#ff5a3a' : '#c8202a', x: nx, y: ny, vx: -tx * size * (0.3 + R() * 0.9) + (R() - 0.5) * size * 0.6, vy: -size * (0.3 + R() * 0.8), g: size * 3, life: 620, size: u * (1 + (R() * 2 | 0)) }));
+      text(`-${r.back}`, EFFECT_COLOR.spines, src, font, 120);
+    }
   }
 }
 
@@ -450,6 +488,25 @@ function drawJar(x, p, size, u, k) {
   x.restore();
 }
 
+/** A corner's white dish towel arcing onto the bottle-cap floor on a forfeit. */
+function drawTowel(x, home, forfeiter, [tx, ty], size, u, k) {
+  const sx = home[forfeiter][0] - tx * size * 0.45, sy = home[forfeiter][1] - ty * size * 0.45;
+  const ex = home[forfeiter][0] + tx * size * 0.42, ey = home[forfeiter][1] + ty * size * 0.42;
+  const cx = sx + (ex - sx) * k, cy = sy + (ey - sy) * k - Math.sin(Math.PI * k) * size * 0.68;
+  const w = Math.max(u * 8, size * 0.42), h = Math.max(u * 6, size * 0.28);
+  const rot = (1 - k) * 4.2 * (forfeiter === 0 ? 1 : -1) + (forfeiter === 0 ? 0.14 : -0.14);
+  x.save();
+  x.globalAlpha = Math.min(1, k * 3);
+  x.fillStyle = 'rgba(0,0,0,.32)';
+  x.beginPath(); x.ellipse(cx, cy + Math.sin(Math.PI * k) * size * 0.35 + h * 0.45, w * 0.45, h * 0.22, 0, 0, Math.PI * 2); x.fill();
+  x.translate(cx, cy); x.rotate(rot);
+  x.fillStyle = '#2a1c0e'; x.fillRect(-w / 2 - u, -h / 2 - u, w + u * 2, h + u * 2);
+  x.fillStyle = '#f7f3e8'; x.fillRect(-w / 2, -h / 2, w, h);
+  x.fillStyle = '#cfc5ae'; x.fillRect(-w / 2, h * 0.18, w, h * 0.32);
+  x.fillStyle = '#c8322a'; x.fillRect(-w / 2, -h * 0.26, w, Math.max(u, h * 0.14)); x.fillRect(-w / 2, h * 0.04, w, Math.max(u, h * 0.12));
+  x.restore();
+}
+
 /** Paints the ring at time t. `fx` carries particles and caches between frames; pass a fresh object per bout. */
 export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
   const L = layout(W, H), size = L.size, home = L.home, u = Math.max(1, Math.floor(size / SPRITE));
@@ -473,8 +530,9 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
     else {
       const a = r.by, d = 1 - a, p = P[a], q = P[d], [tx, ty] = toward(a); attacker = a;
       if (lt < A) { p.sy *= 0.92; p.x += (R() - 0.5) * size * 0.012; p.aura = clamp01(lt / 220); dim = 0.5 * clamp01(lt / 160) * clamp01((A - lt) / 160 + 0.2); }
-      else if (beat.kind === 'heal' || beat.kind === 'flourish') { const k = clamp01((lt - A) / (I - A + 380)); p.alt += Math.sin(Math.PI * k) * size * 0.08; if (lt >= I && lt < I + 320) p.flash = Math.floor((lt - I) / 70) % 2 ? null : (beat.kind === 'flourish' ? '#ffd24a' : '#7dffb0'); }
+      else if (beat.kind === 'heal' || beat.kind === 'flourish') { const k = clamp01((lt - A) / (I - A + 380)); p.alt += Math.sin(Math.PI * k) * size * 0.08; if (lt >= I && lt < I + 320) p.flash = Math.floor((lt - I) / 70) % 2 ? null : (beat.kind === 'flourish' ? '#ffd24a' : '#7dffb0'); if (r.surged && lt >= I && lt - I < 200) flash = Math.max(flash, 0.35 * (1 - (lt - I) / 200)); }
       else if (beat.kind === 'brace') { if (lt >= I && lt < I + 300) p.flash = Math.floor((lt - I) / 70) % 2 ? null : '#ffd9a0'; } // (the turn itself is with the statuses below)
+      else if (beat.kind === 'parry') { p.sy *= 0.76; p.sx *= 1.08; p.alt = 0; if (lt >= I && lt < I + 260) p.flash = Math.floor((lt - I) / 65) % 2 ? null : EFFECT_COLOR.parry; }
       else {
         const thrown = r.bounced && lt >= I ? clamp01((lt - I) / 760) : -1; // off a brace: no walking back from that
         const m = thrown >= 0 ? flung(ST[a], thrown) : motion(ST[a], lt, A, I, Rr), reach = Math.max(0, dist - size * 0.62);
@@ -502,14 +560,19 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
           }
           else if (lt < Rr) q.x += (R() - 0.5) * size * 0.03;
           if (r.jammed && lt < I + 640) { const fade = 1 - (lt - I) / 640; q.glitch = u * 4 * fade * (Math.floor(lt / 50) % 3 ? 1 : 0.3); q.x += (Math.floor(lt / 40) % 2 ? 1 : -1) * u * 1.5 * fade; }
-          if (r.back) { // spines: it yelps, and leaves faster than it came
+          if (r.parried && lt < I + 320) {
+            const sinceP = lt - I, jab = Math.sin(Math.PI * clamp01(sinceP / 260)) * size * 0.22;
+            q.x += -tx * jab; q.y += -ty * jab;
+            p.flash = Math.floor(sinceP / 55) % 2 ? EFFECT_COLOR.parry : '#ffffff';
+          } else if (r.back) { // spines: it yelps, and leaves faster than it came
             const since = lt - I; if (since < 320) { p.flash = Math.floor(since / 60) % 2 ? null : EFFECT_COLOR.spines; p.x += (R() - 0.5) * size * 0.04; }
             p.alt += Math.sin(Math.PI * clamp01((lt - Rr) / 320)) * size * 0.14;
           }
           const k = clamp01((lt - Rr) / 520), push = size * (0.08 + r.tier * 0.025) * (r.critical ? 2 : 1) * ease.out(clamp01(k * 4)) * (1 - ease.inOut(k));
           q.x += tx * push; q.y += ty * push;
           const since = lt - I; if (since < beat.stop + 320) shake = (r.critical ? 22 : beat.special ? 6 + r.tier * 3 : 4) * (u / 3) * (1 - since / (beat.stop + 320));
-          if (r.critical && since < 220) flash = 0.75 * (1 - since / 220); else if (r.tier >= 4 && since < 160) flash = 0.3 * (1 - since / 160);
+          if (r.surged && since < 200) flash = Math.max(flash, 0.4 * (1 - since / 200));
+          if (r.critical && since < 220) flash = 0.75 * (1 - since / 220); else if (r.tier >= 4 && since < 160) flash = Math.max(flash, 0.3 * (1 - since / 160));
         }
       }
     }
@@ -518,10 +581,11 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
 
   const ended = loc.phase === 'finish' || loc.phase === 'done';
   const endHp = ended ? bout.rounds.at(-1)?.hp : null;
-  let jar = 0; // a wild bug that was caught: how far the jar has come down over it
+  let jar = 0, towel = 0, forfeiter = 0; // a wild bug that was caught, or a corner's dish towel on a forfeit
   if (ended) {
     const q = reduced ? 1 : ease.out(clamp01((loc.phase === 'done' ? FINISH_MS : lt) / 700)), tt = reduced ? 0 : t;
     if (bout.over?.reason === 'jarred') { jar = q; const p = P[1]; p.alt = 0; p.sx *= 1 - 0.42 * q; p.sy *= 1 - 0.42 * q; if (!reduced && q === 1) p.rot += Math.sin(t / 90) * 0.12; }
+    if (plan.ending === 'forfeit') { towel = q; const fr = bout.rounds.at(-1); forfeiter = fr?.forfeit ? fr.by : bout.result === 'won' ? 1 : 0; }
     P.forEach((p, s) => {
       const [tx, ty] = toward(s);
       if (endHp?.[s] === 0) { p.rot += Math.PI * 0.85 * q; p.x -= tx * size * 0.16 * q; p.y -= ty * size * 0.16 * q; p.alt = 0; p.tint = ['#000000', 0.35 * q]; }
@@ -532,9 +596,10 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
   const status = loc.phase === 'intro' || ended ? null : beat ? (lt >= beat.impactAt ? beat.after : beat.before) : plan.beats.length ? plan.beats[plan.beats.length - 1].after : null;
   if (status && !reduced) P.forEach((p, s) => { if (status[s].poison) { p.tint ||= ['#5aff3a', 0.22 + 0.12 * Math.sin(t / 180)]; if (R() < dt / 260) spawn(fx, 1, () => ({ kind: 'px', color: '#8cff5a', x: p.x + (R() - 0.5) * size * 0.4, y: p.y - p.alt, vy: -size * 0.35, life: 700, size: u * 2 })); } });
   // What the stranger moves leave on a bug, and how each arrives and goes within the beat that changes it (statuses switch as the blow lands).
-  const worn = [0, 1].map(() => ({ thorns: 0, egg: 0, steam: 0, static: 0 }));
+  const worn = [0, 1].map(() => ({ thorns: 0, egg: 0, steam: 0, static: 0, parry: false }));
   if (status && !reduced) P.forEach((p, s) => {
     const [tx, ty] = toward(s), was = beat ? beat.before[s] : status[s], since = beat ? lt - beat.impactAt : 0, landed = !!beat && since >= 0, w = worn[s];
+    if (status[s].parry) { w.parry = true; p.sy *= 0.8; p.sx *= 1.06; }
     // a brace: the bombardier turns its back end to the other bug and holds it there, shaking; once the brace is spent it turns round again
     const turn = beat?.kind === 'brace' && beat.r.by === s && !landed ? ease.inOut(clamp01((lt - beat.charge) / (beat.impactAt - beat.charge)))
       : status[s].brace ? 1 : was.brace && landed ? 1 - ease.inOut(clamp01((since - 380) / 420)) : 0;
@@ -568,6 +633,7 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
     if (w.thorns) drawThorns(x, p, size, u, t, w.thorns);
     drawFighter(x, F[s], p, size, face[s]);
     if (w.steam) drawPressure(x, p.x + tx * size * 0.28, p.y - p.alt + ty * size * 0.28, size, t);
+    if (w.parry) { const a0 = Math.atan2(ty, tx); x.strokeStyle = EFFECT_COLOR.parry; x.globalAlpha = 0.65 + 0.25 * Math.sin(t / 110); x.lineWidth = u * 2; x.beginPath(); x.arc(p.x, p.y - p.alt, size * 0.46, a0 - 0.75, a0 + 0.75); x.stroke(); x.globalAlpha = 1; }
     if (w.egg) drawEgg(x, p.x + size * EGG_AT[0], p.y - p.alt + size * EGG_AT[1], u, t, w.egg);
     if (w.static) drawStatic(x, p, size, u, t, s);
     if (s === 1 && jar) drawJar(x, p, size, u, jar);
@@ -578,6 +644,7 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
     if (endHp?.[s] === 0) { const cx = p.x, cy = p.y - size * 0.32; for (let i = 0; i < 3; i++) { const ang = (reduced ? 0 : t / 260) + (i / 3) * Math.PI * 2, sx = cx + Math.cos(ang) * size * 0.22, sy = cy + Math.sin(ang) * size * 0.08;
       x.fillStyle = '#ffe27a'; x.fillRect(sx - u, sy - u * 3, u * 2, u * 6); x.fillRect(sx - u * 3, sy - u, u * 6, u * 2); } }
   });
+  if (towel) drawTowel(x, home, forfeiter, toward(forfeiter), size, u, towel);
   if (!reduced) drawParts(x, fx, dt, u);
   x.restore();
   if (flash) { x.fillStyle = `rgba(255,250,235,${flash})`; x.fillRect(0, 0, W, H); }

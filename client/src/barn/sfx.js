@@ -126,6 +126,13 @@ export const sfx = {
   lay() { tone(520, 180, 0.12, { wave: 'sine', vol: 0.08 }); noise(0.05, { vol: 0.06, lp: 900, at: 0.1 }); },
   jam() { for (let i = 0; i < 9; i++) { noise(0.03, { vol: 0.09, at: i * 0.045 + (i > 5 ? 0.08 : 0), lp: 9000 }); tone(3000 + (i % 3) * 700, 2600, 0.02, { wave: 'square', vol: 0.02, at: i * 0.045 }); } },
   crit() { noise(0.35, { vol: 0.22, lp: 2600 }); tone(220, 40, 0.4, { wave: 'square', vol: 0.09 }); noise(0.25, { vol: 0.07, at: 0.18, lp: 1200 }); },
+  parry() { noise(0.14, { vol: 0.05, lp: 3200 }); tone(660, 990, 0.12, { wave: 'triangle', vol: 0.06, at: 0.04 }); },
+  counter() { noise(0.08, { vol: 0.16, lp: 5500 }); tone(520, 1380, 0.16, { wave: 'square', vol: 0.07 }); tone(1040, 1560, 0.18, { wave: 'triangle', vol: 0.06, at: 0.07 }); },
+  interrupt() { tone(480, 140, 0.14, { wave: 'sawtooth', vol: 0.08 }); noise(0.09, { vol: 0.13, lp: 4200 }); },
+  shatter() { for (let i = 0; i < 4; i++) { noise(0.05, { vol: 0.12, at: i * 0.035, lp: 8500 }); tone(1800 - i * 260, 620, 0.09, { wave: 'square', vol: 0.04, at: i * 0.035 }); } },
+  surge() { [0, 4, 7, 12, 16].forEach((n, i) => tone(semi(330, n), semi(330, n) * 1.02, 0.28, { wave: 'triangle', vol: 0.055, at: i * 0.045 })); noise(0.25, { vol: 0.06, lp: 4500, swell: true }); },
+  towel() { noise(0.28, { vol: 0.08, lp: 1800, swell: true }); tone(140, 65, 0.16, { wave: 'sine', vol: 0.09, at: 0.24 }); tone(1320, 1300, 0.7, { wave: 'sine', vol: 0.06, at: 0.32 }); },
+  bluff() { tone(440, 660, 0.08, { wave: 'triangle', vol: 0.05 }); tone(660, 520, 0.1, { wave: 'triangle', vol: 0.05, at: 0.08 }); },
   ko() { tone(640, 70, 0.7, { wave: 'square', vol: 0.06 }); noise(0.2, { vol: 0.18, at: 0.62, lp: 600 }); tone(70, 40, 0.3, { wave: 'sine', vol: 0.14, at: 0.62 }); noise(1.4, { vol: 0.06, at: 0.7, lp: 1600, swell: true }); },
   fanfare() { [[0, 0], [4, 0.12], [7, 0.24], [12, 0.36], [7, 0.6], [12, 0.72]].forEach(([n, at], i) => tone(semi(392, n), semi(392, n), i > 4 ? 0.5 : 0.14, { wave: 'square', vol: 0.045, at })); },
   sulk() { [0, -1, -2, -3].forEach((n, i) => tone(semi(233, n), semi(233, n) * (i === 3 ? 0.92 : 0.99), i === 3 ? 0.8 : 0.3, { wave: 'sawtooth', vol: 0.045, at: i * 0.32 })); }, // wah wah wah waaah

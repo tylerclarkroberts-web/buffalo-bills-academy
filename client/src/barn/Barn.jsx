@@ -688,8 +688,8 @@ function BarnHome({ me }) {
   const circuitJar = async (landed) => {
     try { const r = await api('POST', '/circuit/jar', { fight: held.current?.id, have: held.current?.rounds.length || 0 }); Promise.resolve(landed).then(() => { held.current = mergeFight(held.current, r.fight); setBout(held.current); }); return r.held; } catch (e) { return e.message; }
   };
-  const lineUp = async (moves) => {
-    try { const { fight } = await api('POST', `/barn/fight/${liveId}/moves`, { moves, have: held.current?.rounds.length || 0 }); held.current = mergeFight(held.current, fight); setBout(held.current); } catch (e) { setErr(e.message); }
+  const lineUp = async (moves, extra) => {
+    try { const { fight } = await api('POST', `/barn/fight/${liveId}/moves`, { moves, ...(extra?.bluff ? { bluff: true } : {}), have: held.current?.rounds.length || 0 }); held.current = mergeFight(held.current, fight); setBout(held.current); } catch (e) { setErr(e.message); }
   };
   const forfeitFight = async () => {
     if (!liveId) return;

@@ -8,9 +8,12 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
 import { xpFor } from '../server/engine/creatures.js';
-import { startBout, stepBout, simulateBout, intentOf, cooldowns, odds, GRIT_MAX } from '../server/engine/bout.js';
+import { startBout, stepBout, simulateBout, intentOf, cooldowns, odds, armBluff, GRIT_MAX } from '../server/engine/bout.js';
 import { evoPerkFor } from '../server/engine/bug-combat.js';
 import { rarityPerkFor, chemistryFor } from '../server/engine/bug-types.js';
+import { FIGHT } from '../server/fights.js';
+import { planBout, drawBout, verdictLine } from '../client/src/barn/boutFx.js';
+import { donorPreview, consentFor } from '../client/src/bugcenter/script.js';
 
 const cents = (x) => Math.round(x * 100) / 100;
 
@@ -239,4 +242,125 @@ test('HP metadata is present across Barn, Ring roster/bouts/challenges, Farm, Ci
   assert.ok(trView.mine[0].hp > 0 && trView.mine[0].maxHp > 0, 'trade cards include hp/maxHp');
   const bobTr = trView.players.find((p) => p.id === bob.id);
   assert.ok(bobTr?.bugs[0]?.hp > 0 && bobTr?.bugs[0]?.maxHp > 0, 'partner trade cards include hp/maxHp');
+});
+
+test('PvP mind-games: live queue privacy, final-800ms lock-in, and Trickster Bluff', async (t) => {
+  // 1. Engine Bluff: reduces foe aim by 15% and grants +1 Grit on foe's action
+  const S = startBout({ species: 'empusa', name: 'Trickster', level: 10 }, { species: 'lamprima', name: 'Foe', level: 10 }, 'bluff:eng');
+  assert.equal(armBluff(S, 1), false, 'common bugs cannot Bluff');
+  const baseHit = odds(S, 1).basic.hit;
+  assert.equal(armBluff(S, 0), true, 'uncommon Specialist bug can Bluff once');
+  assert.equal(armBluff(S, 0), false, 'cannot arm Bluff twice');
+  assert.equal(intentOf(S, 0, { bluffed: true }).label, 'Winding up');
+  assert.equal(intentOf(S, 0, { bluffed: true }).bluffed, undefined, 'bluff never leaks in intent JSON');
+  assert.ok(odds(S, 1).basic.hit <= baseHit - 0.149 || baseHit <= 0.35, 'bluff drops foe aim by 15%');
+  S.by = 1;
+  const gritBefore = S.side[0].grit;
+  const res = stepBout(S, 'basic')[0];
+  assert.equal(res.bluffed, true, 'round records bluff trigger');
+  const expectedGain = (res.hit && res.dmg >= S.maxHp[0] * 0.18 ? 1 : 0) + 1;
+  assert.equal(S.side[0].grit, Math.min(GRIT_MAX, gritBefore + expectedGain), 'selling the bluff awards +1 Grit');
+  assert.equal(S.side[0].bluffArmed, false, 'bluff is spent after foe acts');
+
+  // 2. Live PvP Fights: masked queue, 800ms lock-in, and HTTP /moves { bluff: true }
+  const f = await appFixture(t);
+  const host = await f.login('PvpHost'), guest = await f.login('PvpGuest');
+  f.hatch(host.id, 10, 'empusa'); // Uncommon (rarity 2)
+  f.hatch(guest.id, 10, 'lamprima'); // Common (rarity 1)
+  const post = await host.api('POST', '/api/barn/bouts', { stake: 0 });
+  const id = post.body.openBout.id;
+  await guest.api('POST', `/api/barn/bouts/${id}/join`, { risk: 0 });
+
+  // Both corners poll so both are actively watched
+  const hInit = (await host.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  const gInit = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  assert.equal(hInit.foeWatched, true);
+  assert.equal(gInit.foeWatched, true);
+  assert.deepEqual(hInit.bluff, { ready: true, active: false });
+  assert.equal(gInit.bluff, undefined);
+
+  // Host queues 'basic', then 'capstone' — Guest's read stays Host's natural stance pick
+  const naturalLabel = gInit.intent.label;
+  const naturalMoveId = gInit.intent.moveId;
+  await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'] });
+  const gAfterBasic = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  assert.equal(gAfterBasic.intent.moveId, naturalMoveId, 'queued override is private in live PvP');
+  await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['capstone'] });
+  const gAfterCap = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  assert.equal(gAfterCap.intent.moveId, naturalMoveId);
+  assert.equal(gAfterCap.intent.label, naturalLabel);
+
+  // Host triggers Bluff: Guest's read flips to Winding up without exposing any telltale flag
+  const bluffRes = await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'], bluff: true });
+  assert.equal(bluffRes.status, 200);
+  assert.deepEqual(bluffRes.body.fight.bluff, { ready: false, active: true });
+  const gBluffed = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  assert.equal(gBluffed.intent.label, 'Winding up');
+  assert.equal('bluffed' in gBluffed.intent, false);
+  assert.equal((await host.api('POST', `/api/barn/fight/${id}/moves`, { bluff: true })).status, 400, 'once per fight');
+
+  // Inside the final 800ms before fight.nextAt, the acting corner's imminent move locks in
+  const fight = f.barn.fights.get(id);
+  const actingSide = fight.S.by;
+  const actor = actingSide === 0 ? host : guest;
+  const watcher = actingSide === 0 ? guest : host;
+  await actor.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['technique'] });
+  f.clock.now = fight.nextAt - (FIGHT.lockMs - 200);
+  const lockedView = (await actor.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  const watcherView = (await watcher.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  assert.equal(lockedView.locked, true, 'acting corner sees locked indicator in final 800ms');
+  assert.equal(watcherView.intent.locked, true, 'opponent sees locked indicator in final 800ms');
+  const swapRes = await actor.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'] });
+  assert.deepEqual(swapRes.body.fight.queue, ['technique', 'basic'], 'locked slot 0 stays committed and new move queues behind it');
+});
+
+test('boutFx draws parry crouch, shatter, interrupt, surge, bluff, and forfeit towel without errors', (t) => {
+  const context = () => new Proxy({}, {
+    get: (o, k) => (k in o ? o[k] : k === 'measureText' ? () => ({ width: 40 }) : k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => {}),
+    set: (o, k, v) => { o[k] = v; return true; },
+  });
+  class Canvas { constructor(w, h) { this.width = w; this.height = h; this.ctx = context(); } getContext() { return this.ctx; } }
+  const old = globalThis.OffscreenCanvas; globalThis.OffscreenCanvas = Canvas;
+  t.after(() => { if (old === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = old; });
+
+  const bout = {
+    id: 'fx-followups',
+    reason: 'forfeit',
+    result: 'lost',
+    you: { species: 'empusa', name: 'Trick', level: 10 },
+    them: { species: 'lamprima', name: 'Foe', level: 10 },
+    maxHp: [150, 150],
+    startHp: [150, 150],
+    rounds: [
+      { by: 0, type: 'move', effect: 'parry', moveId: 'parry', ability: 'Duck & Counter', tier: 1, hit: true, dmg: 0, healed: 0, hp: [150, 150], turn: 1, ownTurn: 1, line: 'Trick ducks.' },
+      { by: 1, type: 'move', effect: 'pierce', moveId: 'capstone', ability: 'Stag Slam', tier: 4, hit: true, dmg: 35, shattered: true, bluffed: true, surged: true, healed: 12, hp: [115, 150], turn: 2, ownTurn: 1, line: 'Foe shatters parry.' },
+      { by: 0, type: 'move', effect: 'interrupt', moveId: 'interrupt', ability: 'Cheap Shot', tier: 1, hit: true, dmg: 18, interrupted: 'Venom Spit', healed: 0, hp: [115, 132], turn: 3, ownTurn: 2, line: 'Trick breaks wind-up.' },
+      { by: 1, type: 'move', effect: 'strike', moveId: 'basic', ability: 'Cut', tier: 0, hit: true, dmg: 8, back: 14, parried: true, healed: 0, hp: [107, 118], turn: 4, ownTurn: 2, line: 'Counter.' },
+      { by: 0, type: 'move', skipped: true, forfeit: true, effect: 'strike', moveId: 'basic', ability: 'Towel', tier: 0, hit: false, dmg: 0, healed: 0, hp: [107, 118], turn: 5, ownTurn: 3, line: 'Towel thrown.' },
+    ],
+  };
+  const plan = planBout(bout);
+  assert.equal(plan.ending, 'forfeit');
+  assert.equal(plan.beats[0].kind, 'parry');
+  assert.match(verdictLine(bout), /towel/i);
+  for (const [W, H] of [[900, 420], [330, 520]]) {
+    const x = new Canvas(W, H).getContext(), fx = { parts: [], fired: new Set() };
+    for (let tt = 0; tt <= plan.total + 200; tt += 50) drawBout(x, { W, H, bout, plan, t: tt, reduced: false, fx });
+    assert.equal(fx.fired.size, plan.beats.filter((b) => b.kind !== 'skip').length);
+    drawBout(x, { W, H, bout, plan, t: plan.total + 1, reduced: true, fx: { parts: [], fired: new Set() } });
+  }
+});
+
+test('Bug Center donor Splice preview names type match without leaking stage/cap', () => {
+  const splice = donorPreview('lamprima', 'dytiscus');
+  assert.equal(splice.kind, 'splice');
+  assert.match(splice.line, /Donor Splice \(Water\).*Brawler, Toxic, Fire/);
+  const same = donorPreview('lamprima', 'manticora');
+  assert.equal(same.kind, 'frame');
+  assert.match(same.line, /Reinforced Frame/);
+  const k = consentFor({ id: 3, name: 'Chomper', species: 'lamprima', evo: 1 }, { from: 1, to: 2, parts: true }, { id: 9, name: 'Splash', species: 'dytiscus' });
+  assert.equal(k.splice.line, splice.line);
+  for (const txt of [splice.short, splice.line, same.short, same.line]) {
+    assert.doesNotMatch(txt, /evolv|stage|level cap/i);
+  }
 });
