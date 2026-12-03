@@ -252,7 +252,7 @@ export class World {
       const x = b.x + d.x * t, y = b.y + d.y * t;
       if (y > s.water || x < -20 || x > W + 20) return;
       const hit = s.bugs.find((q) => q !== b && q.st !== 'gone' && (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) < (R + 1) * (R + 1));
-      if (hit || this.solid(x, y)) { this.emit({ k: 'shot', x0: b.x, y0: b.y, x, y }); this.boom(x, y, 16, 25); return; }
+      if (hit || this.solid(x, y)) { this.emit({ k: 'shot', x0: b.x, y0: b.y, x, y }); this.boom(x, y, 16, 25); if (!this.dry && hit && hit.st !== 'gone') { hit.vx += d.x * 2.1; hit.vy += d.y * 0.9 - 0.5; } return; }
     }
   }
   chancla(b, d, face) {
@@ -466,7 +466,7 @@ export class World {
     }
     if (o.t === 'roach') { this.stepRoach(o); return; }
     if (o.rest) { if (this.grounded(o.x, o.y, K.r) || this.ptHits(o.x, o.y + 1, K.r)) return; o.rest = false; }
-    o.vy += G; if (K.chute && o.vy > 0.9) o.vy = 0.9;
+    o.vy += G; if (K.chute) { if (o.vy > 0.9) o.vy = 0.9; o.vx = (o.vx + s.wind * 0.006) * 0.92; }
     if (K.wind) o.vx += s.wind * WIND_K;
     const ox0 = o.x, oy0 = o.y;
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(o.vx), Math.abs(o.vy))));

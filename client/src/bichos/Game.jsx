@@ -136,14 +136,35 @@ export default function Game({ view: view0, onExit, onRematch }) {
         else placeText(g, { k: 'num', x: e.x, y: e.y - 54, text: `-${e.n}`, t0: now, life: 1400 });
         if (b) say(g, b.id, LINES.hurt, 0.45, 700); break; }
       case 'die': say(g, e.id, LINES.die); break;
-      case 'drown': say(g, e.id, LINES.drown); for (let i = 0; i < 12; i++) g.parts.push({ x: e.x, y: s.water, vx: (Math.random() - 0.5) * 3, vy: -2 - Math.random() * 3, life: 700, t0: now, c: g.art.th.waveHi, sz: 2 + Math.random() * 2 }); sfx.splash(); break;
-      case 'splash': for (let i = 0; i < 8; i++) g.parts.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 2.4, vy: -1.5 - Math.random() * 2.5, life: 600, t0: now, c: g.art.th.waveHi, sz: 2 }); sfx.splash(); break;
+      case 'drown': say(g, e.id, LINES.drown); for (let i = 0; i < 12; i++) g.parts.push({ x: e.x, y: s.water, vx: (Math.random() - 0.5) * 3, vy: -2 - Math.random() * 3, life: 700, t0: now, c: g.art.th.waveHi, sz: 2 + Math.random() * 2 }); g.fx.push({ k: 'ripple', x: e.x, y: s.water, r: 24, t0: now, life: 620 }); sfx.splash(); break;
+      case 'splash': for (let i = 0; i < 8; i++) g.parts.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 2.4, vy: -1.5 - Math.random() * 2.5, life: 600, t0: now, c: g.art.th.waveHi, sz: 2 }); g.fx.push({ k: 'ripple', x: e.x, y: s.water, r: 15, t0: now, life: 620 }); sfx.splash(); break;
       case 'fire': {
         const b = bug(e.id); if (b) say(g, b.id, LINES.fire, 0.35);
         if (g.mode === 'live') tutFlag('fired');
         if (FX_WORD[e.w]) placeText(g, { k: 'word', x: e.x, y: e.y - 70, text: FX_WORD[e.w], t0: now, life: 1100 });
+        const rad = (e.a || 0) * Math.PI / 180, dx = Math.cos(rad) * (e.face || 1), dy = -Math.sin(rad);
+        if (e.w === 'bugzooka') {
+          for (let i = 0; i < 5; i++) g.parts.push({ x: e.x - dx * 9, y: e.y - dy * 9, vx: -dx * (1.2 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.8, vy: -dy * (1.2 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.8, life: 360 + Math.random() * 220, t0: now, c: i < 2 ? 'spark' : 'smoke', sz: i < 2 ? 1.3 : 4 + Math.random() * 2, g: i < 2 ? 0.05 : -0.01 });
+        } else if (e.w === 'escopeta') {
+          for (let i = 0; i < 4; i++) g.parts.push({ x: e.x + dx * 13, y: e.y + dy * 13, vx: dx * (1.2 + Math.random()) + (Math.random() - 0.5) * 0.6, vy: dy * (1.2 + Math.random()) + (Math.random() - 0.5) * 0.6, life: 280 + Math.random() * 140, t0: now, c: 'smoke', sz: 3 + Math.random() * 2, g: -0.01 });
+          g.parts.push({ x: e.x, y: e.y - 2, vx: -(e.face || 1) * (1.1 + Math.random() * 0.7), vy: -2.2, life: 550, t0: now, c: '#d8342a', sz: 2.6, g: 0.16 });
+        }
         sfx.whoosh(); break;
       }
+      case 'bounce': {
+        const [sr, sg, sb] = g.art.th.soil;
+        for (let i = 0; i < 4; i++) g.parts.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * 1.8, vy: -0.8 - Math.random() * 1.4, life: 280 + Math.random() * 180, t0: now, c: `rgb(${sr + 20},${sg + 16},${sb + 10})`, sz: 1.6 + Math.random() * 1.2 });
+        sfx.bounce(e.t); break;
+      }
+      case 'land': {
+        const b = bug(e.id);
+        if (b) {
+          const [sr, sg, sb] = g.art.th.soil;
+          for (let i = 0; i < 4; i++) g.parts.push({ x: b.x + (Math.random() - 0.5) * 8, y: b.y + 6, vx: (Math.random() - 0.5) * 1.4, vy: -0.5 - Math.random() * 0.9, life: 260 + Math.random() * 160, t0: now, c: `rgb(${sr + 24},${sg + 18},${sb + 12})`, sz: 1.8 });
+        }
+        break;
+      }
+      case 'drop': sfx.blip(240, 0.12, 'sawtooth', 0.05); break;
       case 'swat': { const b = bug(e.id); if (b) g.fx.push({ k: 'swat', x: b.x, y: b.y, face: e.face || b.face, a: s.aimA || 0, t0: now, life: 320 }); sfx.blip(180, 0.12, 'sawtooth', 0.12); break; }
       case 'aleluya': placeText(g, { k: 'word', x: e.x, y: e.y - 60, text: '¡ALELUYA!', t0: now, life: 1500, gold: true }); sfx.aleluya(); break;
       case 'pick': { const b = bug(e.id); if (b) say(g, b.id, LINES.crate); placeText(g, { k: 'word', x: e.x, y: e.y - 30, text: e.what === 'hp' ? '+25' : `${WEAPON_BY_ID[e.what]?.icon || ''} ${WEAPON_BY_ID[e.what]?.name || ''}`, t0: now, life: 1400, small: true }); sfx.blip(880, 0.15, 'triangle'); break; }
@@ -551,6 +572,28 @@ export default function Game({ view: view0, onExit, onRematch }) {
     // sky and scenery (parallax)
     if (!g.backdrop || g.backdrop.h !== Math.ceil(vh) || g.backdrop.w !== Math.ceil(vw)) g.backdrop = paintBackdrop(g.theme, Math.ceil(vw), Math.ceil(vh), g.v.seed, Math.min(2, dpr));
     drawBackdrop(ctx, g.backdrop, (g.cam.x + 100) / (W + 200), vw);
+    const reduced = g.reduced ?? (g.reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    if (!reduced) {
+      if (!g.motes) g.motes = Array.from({ length: 20 }, () => ({ x: Math.random() * vw, y: Math.random() * vh, ph: Math.random() * 6.28, sz: 1.4 + Math.random() * 1.6 }));
+      const dt = Math.min(50, Math.max(0, now - (g.moteAt || now))) / 16.67; g.moteAt = now;
+      ctx.save();
+      for (const m of g.motes) {
+        const vx = s.wind * 0.36 + Math.sin(now / 600 + m.ph) * 0.22, vy = 0.26 + Math.abs(s.wind) * 0.03;
+        m.x = ((m.x + vx * dt) % vw + vw) % vw; m.y = (m.y + vy * dt) % vh;
+        if (g.theme === 'granero') {
+          ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(Math.atan2(vy, vx));
+          ctx.fillStyle = 'rgba(255,224,132,.62)'; ctx.fillRect(-m.sz * 1.3, -0.6, m.sz * 2.6, 1.2); ctx.restore();
+        } else if (g.theme === 'minas') {
+          ctx.fillStyle = 'rgba(130,255,155,.5)'; ctx.beginPath(); ctx.arc(m.x, m.y, m.sz * 0.85, 0, 6.3); ctx.fill();
+        } else if (g.theme === 'jardin') {
+          ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(now / 700 + m.ph);
+          ctx.fillStyle = 'rgba(255,232,242,.65)'; ctx.beginPath(); ctx.ellipse(0, 0, m.sz * 1.2, m.sz * 0.65, 0, 0, 6.3); ctx.fill(); ctx.restore();
+        } else {
+          ctx.fillStyle = 'rgba(255,224,168,.55)'; ctx.fillRect(m.x, m.y, m.sz, m.sz);
+        }
+      }
+      ctx.restore();
+    }
     const shake = g.shake > 0.3 ? (g.shake *= 0.88, g.shake) : 0;
     ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * (-g.cam.x * sc + (Math.random() - 0.5) * shake), dpr * (-g.cam.y * sc + (Math.random() - 0.5) * shake));
     drawWater(ctx, th, s.water - 10, now, g.cam.x - 20, g.cam.x + viewW + 20, H + 300, false);
@@ -582,12 +625,15 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const shown = s.bugs.filter((b) => b.st !== 'gone');
     for (const b of shown) if (b.st === 'rope') drawSilk(ctx, b);
     const mineTeam = g.v?.me;
+    const hazards = !reduced ? s.objs.filter((o) => !o.dead && (o.fuse > 0 || o.t === 'roach')) : [];
     for (const b of shown) {
       const isMe = b.id === active;
       const face = g.mode === 'live' && isMe && g.faceWant ? g.faceWant : b.face;
       const mark = mineTeam >= 0 ? (b.team === mineTeam ? 'ally' : 'foe') : null;
       if (mark) drawTeamGlow(ctx, b, s.teams[b.team].color, mark);
-      drawBugBody(ctx, { ...b, face }, s.teams[b.team], { t: now, walk: (g.walkTil.get(b.id) || 0) > now, held: isMe && s.phase === 'aim' && w ? { icon: w.icon, a: aimA } : null });
+      const panic = hazards.length > 0 && b.alive && b.st === 'ground' && hazards.some((o) => (o.x - b.x) ** 2 + (o.y - b.y) ** 2 < 78 * 78);
+      const dazed = !reduced && b.alive && b.hurt && b.st === 'ground' && s.phase === 'settle';
+      drawBugBody(ctx, { ...b, face }, s.teams[b.team], { t: now, walk: (g.walkTil.get(b.id) || 0) > now, held: isMe && s.phase === 'aim' && w ? { icon: w.icon, a: aimA } : null, panic, dazed });
     }
     // tags: the bug whose go it is drops its tag while aiming (the HUD carries its name and HP)
     const aiming = active !== null && s.phase === 'aim';
@@ -642,6 +688,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       const k = (now - f.t0) / f.life;
       if (f.k === 'flash') { ctx.globalCompositeOperation = 'lighter'; const gr = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 1.5); gr.addColorStop(0, `rgba(255,255,240,${1 - k})`); gr.addColorStop(0.3, `rgba(255,200,90,${0.85 * (1 - k)})`); gr.addColorStop(1, 'rgba(255,90,20,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.5, 0, 6.3); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
       else if (f.k === 'ring') { const rr = f.r * (0.6 + (1 - (1 - k) * (1 - k)) * 0.95); ctx.strokeStyle = `rgba(255,236,190,${0.9 * (1 - k)})`; ctx.lineWidth = 2.5 * (1 - k) + 0.6; ctx.beginPath(); ctx.arc(f.x, f.y, rr, 0, 6.3); ctx.stroke(); ctx.strokeStyle = `rgba(255,255,255,${0.5 * (1 - k)})`; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(f.x, f.y, rr * 0.82, 0, 6.3); ctx.stroke(); }
+      else if (f.k === 'ripple') { const rx = f.r * (0.35 + k * 1.15), ry = rx * 0.24; ctx.save(); ctx.globalAlpha = (1 - k) * 0.75; ctx.strokeStyle = g.art.th.waveHi; ctx.lineWidth = 1.6 * (1 - k) + 0.5; ctx.beginPath(); ctx.ellipse(f.x, s.water + 2, rx, ry, 0, 0, 6.3); ctx.stroke(); ctx.beginPath(); ctx.ellipse(f.x, s.water + 2, rx * 0.62, ry * 0.62, 0, 0, 6.3); ctx.stroke(); ctx.restore(); }
       else if (f.k === 'swat') { // the flip-flop sweeps through its arc
         const sweep = (-1.2 + k * 2.4), ang = -(f.a * Math.PI / 180) + sweep * 0.8;
         ctx.save(); ctx.translate(f.x, f.y); ctx.scale(f.face, 1); ctx.rotate(ang);

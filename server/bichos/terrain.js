@@ -71,7 +71,7 @@ export const solidAt = (m, x, y) => {
   return m[y * W + x] === 1;
 };
 
-/** Carve a crater. Returns the bounding box touched (for the renderer). */
+/** Carve a crater and sweep any tiny disconnected dust specks inside its box. Returns the bounding box touched. */
 export function carve(m, cx, cy, r) {
   cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
   const r2 = r * r;
@@ -80,6 +80,28 @@ export function carve(m, cx, cy, r) {
     for (let dx = -r; dx <= r; dx++) {
       const x = cx + dx; if (x < 0 || x >= W) continue;
       if (dx * dx + dy * dy <= r2) m[y * W + x] = 0;
+    }
+  }
+  const bx0 = Math.max(0, cx - r - 8), by0 = Math.max(0, cy - r - 8);
+  const bx1 = Math.min(W - 1, cx + r + 8), by1 = Math.min(H - 1, cy + r + 8);
+  const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+  if (bw > 2 && bh > 2) {
+    const seen = new Uint8Array(bw * bh), stack = new Int32Array(bw * bh);
+    for (let ly = 0; ly < bh; ly++) for (let lx = 0; lx < bw; lx++) {
+      const si = ly * bw + lx, p = (by0 + ly) * W + (bx0 + lx);
+      if (m[p] !== 1 || seen[si]) continue;
+      let sp = 0, anchored = false; const comp = [];
+      stack[sp++] = si; seen[si] = 1;
+      while (sp) {
+        const cur = stack[--sp], clx = cur % bw, cly = (cur / bw) | 0;
+        comp.push((by0 + cly) * W + (bx0 + clx));
+        if (clx === 0 || clx === bw - 1 || cly === 0 || cly === bh - 1) anchored = true;
+        if (clx > 0 && !seen[cur - 1] && m[(by0 + cly) * W + (bx0 + clx - 1)] === 1) { seen[cur - 1] = 1; stack[sp++] = cur - 1; }
+        if (clx < bw - 1 && !seen[cur + 1] && m[(by0 + cly) * W + (bx0 + clx + 1)] === 1) { seen[cur + 1] = 1; stack[sp++] = cur + 1; }
+        if (cly > 0 && !seen[cur - bw] && m[(by0 + cly - 1) * W + (bx0 + clx)] === 1) { seen[cur - bw] = 1; stack[sp++] = cur - bw; }
+        if (cly < bh - 1 && !seen[cur + bw] && m[(by0 + cly + 1) * W + (bx0 + clx)] === 1) { seen[cur + bw] = 1; stack[sp++] = cur + bw; }
+      }
+      if (!anchored && comp.length <= 24) for (const q of comp) m[q] = 0;
     }
   }
   return { x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r };
