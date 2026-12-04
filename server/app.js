@@ -95,6 +95,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const calhoun = new Calhoun({ shop, now: service.now }); // the cricket in the chair (server/calhoun.js)
   circuit.shop = shop; // jars for the circuit's wild bugs
   mines.owned = (id) => shop.doc.inv[id]?.own;
+  mines.shop = shop;
   const npcs = new NpcMiners({ store: service.store, mines, now: service.now }); // the old-timers down the mine
   mines.npcs = npcs;
   calhoun.npcs = npcs; // Calhoun takes the smokes you bummed off them
@@ -436,6 +437,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // ----- the Barn (v30) -----
   api.get('/barn', needPlayer, wrap((req) => barn.view(req.player.id, { seen: req.query.seen === '1' })));
   api.post('/barn/care', needPlayer, wrap((req) => barn.care(req.player.id, String(req.body?.action || ''), req.body?.bug)));
+  api.post('/barn/name', needPlayer, wrap((req) => barn.rename(req.player.id, req.body || {})));
   api.post('/barn/partner', needPlayer, wrap((req) => barn.setPartner(req.player.id, req.body?.bug))); // which bug comes with you
   api.post('/barn/stalls', needPlayer, wrap((req) => barn.buildStall(req.player.id)));
   // GFR Farms: send a stall bug to the farm, or bring one back (to a free stall, or swapped for `swap`, a stall bug)

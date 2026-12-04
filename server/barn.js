@@ -1705,6 +1705,29 @@ export class Barn {
     pen.feederUntil += ms; this.save();
     return this.view(playerId);
   }
+  /** Rename one kept bug (partner, stall, or GFR Farms). Unique across the Academy; fixedName species cannot be renamed. */
+  rename(playerId, { bug, name } = {}) {
+    const farmMatch = bug != null ? this.farmBugs(playerId).find((p) => idOf(p) === Number(bug)) : null;
+    const pen = (bug != null ? this.penOf(playerId, bug) : this.doc.pens[playerId]) || farmMatch;
+    if (!pen || pen.stage !== 'creature') throw new GameError('That bug is not in your barn.', 404);
+    if (BY_ID[pen.species]?.fixedName) throw new GameError('That name is set in stone.', 409);
+    const clean = String(name ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ');
+    if (clean.length < 1 || clean.length > 24) throw new GameError('Pick a nickname from 1 to 24 characters.', 400);
+    const key = clean.toLowerCase(), oldKey = String(pen.name || '').toLowerCase();
+    if (key !== oldKey && this.doc.names[key]) throw new GameError('Another bug in the Academy already answers to that name.', 409);
+    const nextName = givenName(pen.species, clean);
+    const names = { ...this.doc.names };
+    if (oldKey && names[oldKey] === playerId) delete names[oldKey];
+    names[key] = playerId;
+    const next = { ...pen, name: nextName };
+    if (farmMatch) {
+      const same = (other) => idOf(other) === idOf(pen);
+      this.commitDoc({ names, farm: { ...this.doc.farm, [playerId]: this.farmBugs(playerId).map((other) => (same(other) ? next : other)) } });
+    } else {
+      this.commitDoc({ names, ...this.slot(playerId, next) });
+    }
+    return { ok: true, bug: idOf(next), name: nextName };
+  }
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
     if (!this.has(playerId) && !this.doc.dex[playerId] && !this.farmBugs(playerId).length) return;
     delete this.doc.pens[playerId]; delete this.doc.bench[playerId]; delete this.doc.farm[playerId]; delete this.doc.stalls[playerId]; delete this.doc.graves[playerId]; delete this.doc.dex[playerId]; this.save();

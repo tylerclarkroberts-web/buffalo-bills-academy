@@ -136,5 +136,9 @@ export const sfx = {
   ko() { tone(640, 70, 0.7, { wave: 'square', vol: 0.06 }); noise(0.2, { vol: 0.18, at: 0.62, lp: 600 }); tone(70, 40, 0.3, { wave: 'sine', vol: 0.14, at: 0.62 }); noise(1.4, { vol: 0.06, at: 0.7, lp: 1600, swell: true }); },
   fanfare() { [[0, 0], [4, 0.12], [7, 0.24], [12, 0.36], [7, 0.6], [12, 0.72]].forEach(([n, at], i) => tone(semi(392, n), semi(392, n), i > 4 ? 0.5 : 0.14, { wave: 'square', vol: 0.045, at })); },
   shiny() { [12, 16, 19, 24].forEach((n, i) => tone(semi(523, n), semi(523, n), i === 3 ? 0.28 : 0.1, { wave: 'triangle', vol: 0.07, at: i * 0.075 })); },
+  jarThunk() { noise(0.08, { vol: 0.12, lp: 650 }); tone(190, 75, 0.14, { wave: 'triangle', vol: 0.1 }); },
+  jarWobble(step = 1) { const f = 220 + step * 55; tone(f, f * 1.18, 0.09, { wave: 'triangle', vol: 0.07 }); tone(f * 0.92, f * 1.25, 0.1, { wave: 'sine', vol: 0.06, at: 0.12 }); },
+  jarClick() { tone(1600, 900, 0.04, { wave: 'square', vol: 0.07 }); [0, 4, 7, 12].forEach((n, i) => tone(semi(523, n), semi(523, n), 0.16, { wave: 'triangle', vol: 0.06, at: 0.06 + i * 0.05 })); },
+  lidPop() { tone(260, 1450, 0.18, { wave: 'sawtooth', vol: 0.08 }); noise(0.14, { vol: 0.12, lp: 4500, at: 0.14 }); },
   sulk() { [0, -1, -2, -3].forEach((n, i) => tone(semi(233, n), semi(233, n) * (i === 3 ? 0.92 : 0.99), i === 3 ? 0.8 : 0.3, { wave: 'sawtooth', vol: 0.045, at: i * 0.32 })); }, // wah wah wah waaah
 };

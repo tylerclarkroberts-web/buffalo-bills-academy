@@ -58,6 +58,16 @@ Every combat species defines four base stats (`hp`, `atk`, `def`, `spd` in `serv
 - **Late Bloomers** (`lateBloomer: true` on `bocydium`, `helicopsyche`, `onymacris`, `pyrrhocoris`, `micronecta`) start with awkward Stage I stat totals (`8–9`) and gain `LATE_BLOOM_BONUS` (`+2` per stat at `evo >= 1`, `+3` at `evo >= 2`, up to `8`) upon evolving via purple acid or donor splice.
 - Every bug has a **1 in 64** chance (`SHINY_ODDS` in `server/engine/shiny.js`) to roll a purely cosmetic alternate **Shiny** palette, persisted on the pen (`shiny: true`) and never affecting combat math.
 
+## Parody Jars, Naming & Mine Cave-In Ambushes
+
+Wild and Circuit capture stays KO-first (`0 HP`), using four jar tiers in `server/engine/jars.js`:
+- **Rinsed Mayo Jar (`jar-mayo`, $40):** `0.65×` standard catch multiplier (capped at `85%`).
+- **Good Tupperware (`jar`, $150):** `1.0×` baseline (`60%` base on an even-level Common wild, capped at `95%`).
+- **Heavy-Duty Shop-Vac Canister (`jar-shopvac`, $450):** `1.35×` standard multiplier, rising to `2.2×` (`isShopVacBoosted`) against Fliers, `SPD 5+` speedsters, Rares/Legendaries, or inside deep shafts beyond Shaft 7 (`cap: 95%`), and `2.5×` on `dryococelus`.
+- **Crown Royal Velvet Bag (`jar-velvet`, earned only):** `100%` Master Jar awarded on first clear of Ribbon 8 or Grand Champion (`server/circuit.js`) and as a rare `Mines.probe` find (`VELVET_FIND_RATE` in `server/mines.js`).
+
+Failed jar throws roll `missShakes` (`1–3` wobbles) before popping the lid; in the mines, a furious wild bug lands a free swing against miner `shift.hp` (`jarSmack`, floored at `5` HP without damaging `pen.health`). Successful catches reveal a collector `FactCard` with inline renaming (`POST /api/barn/name` / `Barn.rename`). Mine shifts also roll hidden dead-end/alcove ambushes (`rollCaveAmbushes`) seeded outside `shift.pools`, concealed from `publicShift`/`wildsFor`, and enforced past the 15s elevator grace via `checkCaveAmbush`.
+
 A special has one of eleven effects (`EFFECTS` in `server/engine/bug-combat.js`): guard, venom, pierce, heal and weaken, Steeze's flourish, and five that only a few species have, each from a fact on its sheet:
 
 | Effect | What it does | Who has it |

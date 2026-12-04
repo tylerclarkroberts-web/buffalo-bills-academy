@@ -55,4 +55,4 @@ export const pvpForfeit = (send) => send('/mines/pvp/forfeit', {});
 export const pvpWild = (send, wildId, bug, at) => send('/mines/pvp/wild', { wildId, bug, at });
 /** A wild bug has come into view: it goes in your Bugdex. */
 export const pvpSaw = (send, wildId) => send('/mines/pvp/saw', { wildId });
-export const pvpJar =(send, battleId, have) => send('/mines/pvp/jar', { battleId, have });
+export const pvpJar = (send, battleId, have, jar) => send('/mines/pvp/jar', { battleId, have, ...(jar ? { jar } : {}) });

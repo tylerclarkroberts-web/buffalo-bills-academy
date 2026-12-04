@@ -12,6 +12,7 @@ import { TypeChip } from './BugCard.jsx';
 import FactCard from './FactCard.jsx';
 import { shouldShowCatchFacts } from '../../../server/engine/bug-facts.js';
 import { TYPES, typeOf, edge, perkFor, rarityOf, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
+import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { evoPerkFor } from '../../../server/engine/bug-combat.js';
 import SteezeShow from './SteezeShow.jsx';
 import './barn.css';
@@ -72,40 +73,141 @@ function explain(m, them) {
 /** Merge a page of a live fight (the server sends only the blows after `from`) into what the page already holds. */
 export const mergeFight = (held, page) => ({ ...page, rounds: [...(held?.id === page.id ? held.rounds : []).slice(0, page.from || 0), ...page.rounds] });
 
-const TOSS = { fly: 600, shake: 1300, after: 1300 }; // ms: the jar in the air, rocking on the bug, and the result on show
+const pauseMs = (ms) => new Promise((done) => setTimeout(done, ms));
 /**
- * A wild bug your bug has knocked out: throw a jar before it comes to. The jar flies across the ring and rocks on the
- * bug while the server decides; then it clicks shut or the bug squeezes out. Says what a throw is worth and how many are left.
+ * A wild bug your bug has knocked out: pick any carried jar tier and chuck it before the bug wakes.
+ * Plays 1–2–3 suspense wobbles zoomed onto the tunnel floor: *CLICK!* sparkles or a lid blowout + free swing.
  */
-function Jar({ jar, level, onJar, setToss, reduced }) {
+function Jar({ jar, jarOptions = null, level, onJar, setToss, reduced }) {
   const [said, setSaid] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { if (!said) return undefined; const id = setTimeout(() => setSaid(''), 2200); return () => clearTimeout(id); }, [said]);
-  const why = !jar.have ? 'No jars to catch it with' : !jar.room ? 'No free stall to keep it in' : '';
+  const ownedOpts = (jarOptions || []).filter((o) => o.have > 0);
+  const [pickedId, setPickedId] = useState(() => ownedOpts.find((o) => o.id === 'jar')?.id || ownedOpts[0]?.id || 'jar');
+  const activeId = ownedOpts.some((o) => o.id === pickedId) ? pickedId : (ownedOpts[0]?.id || 'jar');
+  const sel = (jarOptions || []).find((o) => o.id === activeId) || { id: activeId, short: JAR_TIERS[activeId]?.short || 'Jar', name: JAR_TIERS[activeId]?.name || 'Specimen Jar', chance: jar.chance, have: jar.have, boosted: false, master: false };
+  useEffect(() => { if (!said) return undefined; const id = setTimeout(() => setSaid(''), 3400); return () => clearTimeout(id); }, [said]);
+  const why = !jar.have ? 'No jars or bags to catch it with' : !jar.room ? 'No free stall to keep it in' : '';
   const throwIt = async () => {
-    setBusy(true); setToss(reduced ? 'shake' : 'fly'); sfx.whiff?.();
-    const rock = reduced ? null : setTimeout(() => setToss('shake'), TOSS.fly);
-    const landed = new Promise((done) => setTimeout(done, reduced ? 400 : TOSS.fly + TOSS.shake));
-    const out = await onJar(landed); // true (caught), false (it got out) or the server's reason for refusing; the catch is not shown before the jar lands
-    if (out !== true && out !== false) { clearTimeout(rock); setToss(null); setSaid(String(out)); setBusy(false); return; }
-    await landed;
-    setToss(out ? 'held' : 'miss'); if (out) sfx.fanfare?.(); else sfx.nope?.();
-    setTimeout(() => setToss(null), TOSS.after);
+    setBusy(true);
+    let finishReveal;
+    const landed = new Promise((done) => { finishReveal = done; });
+    setToss({ phase: reduced ? 'wobble' : 'fly', jar: activeId, step: 0, total: 3 });
+    if (!reduced) sfx.whiff?.();
+    const res = await onJar(landed, jarOptions ? activeId : undefined);
+    const held = typeof res === 'object' && res !== null ? res.held : res;
+    if (held !== true && held !== false) {
+      finishReveal?.();
+      setToss(null);
+      setSaid(String(held));
+      setBusy(false);
+      return;
+    }
+    const shakes = typeof res === 'object' && res !== null && res.shakes ? res.shakes : (held ? 3 : 2);
+    const usedJar = typeof res === 'object' && res !== null && res.jar ? res.jar : activeId;
+    const freeSwing = typeof res === 'object' && res !== null ? res.freeSwing : null;
+    if (reduced) {
+      await pauseMs(260);
+    } else {
+      await pauseMs(420);
+      sfx.jarThunk?.();
+      for (let s = 1; s <= shakes; s++) {
+        setToss({ phase: 'wobble', jar: usedJar, step: s, total: 3 });
+        sfx.jarWobble?.(s);
+        await pauseMs(380);
+        setToss({ phase: 'pause', jar: usedJar, step: s, total: 3 });
+        await pauseMs(420);
+      }
+    }
+    if (held) {
+      setToss({ phase: 'held', jar: usedJar, step: shakes, total: 3 });
+      sfx.jarClick?.();
+      sfx.fanfare?.();
+      await pauseMs(reduced ? 320 : 950);
+      finishReveal?.();
+      setToss(null);
+    } else {
+      setToss({ phase: 'miss', jar: usedJar, step: shakes, total: 3, freeSwing });
+      sfx.lidPop?.();
+      setTimeout(() => sfx.whack?.(2), reduced ? 40 : 180);
+      if (freeSwing?.line) setSaid(freeSwing.line);
+      await pauseMs(reduced ? 420 : 1350);
+      finishReveal?.();
+      setToss(null);
+    }
     setBusy(false);
   };
-  return <button className={`btn small bout-jar${why ? '' : ' ready'}`} onClick={throwIt} disabled={busy || !!why} data-test="bout-jar">
-    {said || why || `Throw a jar · ${pct(jar.chance)} to hold${jar.keeps < level ? ` · arrives Lv ${jar.keeps}` : ''}`}<small> · {jar.left} {jar.left === 1 ? 'throw' : 'throws'} left{jar.have > 0 ? `, ${jar.have} ${jar.have === 1 ? 'jar' : 'jars'}` : ''}{jar.farm ? ' · stalls full: to GFR Farms' : jar.bumped ? ` · stalls full: ${jar.bumped} to GFR Farms` : ''}</small>
-  </button>;
+  return (
+    <div className="bout-jar-wrap" data-test="bout-jar-wrap">
+      {jarOptions && ownedOpts.length > 0 && (
+        <div className="bout-jar-tiers" role="radiogroup" aria-label="Container tier" data-test="bout-jar-tiers">
+          {ownedOpts.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={o.id === activeId}
+              disabled={busy}
+              className={`bout-jar-opt${o.id === activeId ? ' on' : ''}${o.boosted ? ' boost' : ''}${o.master ? ' master' : ''}`}
+              onClick={() => setPickedId(o.id)}
+              data-test={`jar-opt-${o.id}`}
+            >
+              <span>{o.emoji} {o.short} ×{o.have}</span>
+              <small className="num">{o.master ? '100%' : pct(o.chance)}{o.boosted && !o.master ? ' ⚡' : ''}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      <button className={`btn small bout-jar${why ? '' : ' ready'}${sel.master ? ' master' : ''}`} onClick={throwIt} disabled={busy || !!why} data-test="bout-jar">
+        {said || why || `Throw ${jarOptions ? sel.short : 'a jar'} · ${sel.master ? '100% CATCH' : `${pct(sel.chance)} to hold`}${jar.keeps < level ? ` · arrives Lv ${jar.keeps}` : ''}`}
+        <small> · {jar.left} {jar.left === 1 ? 'throw' : 'throws'} left{jar.have > 0 ? `, ${jar.have} ${jar.have === 1 ? 'left' : 'total'}` : ''}{jar.farm ? ' · stalls full: to GFR Farms' : jar.bumped ? ` · stalls full: ${jar.bumped} to GFR Farms` : ''}</small>
+      </button>
+    </div>
+  );
 }
-/** The thrown jar, over the ring: `toss` is fly, shake, held or miss. */
+/** The thrown container over the ring: zooms on the tunnel floor through 1–2–3 wobbles, *CLICK!* sparkles, or lid blowout. */
 function Toss({ toss }) {
-  return <div className={`bout-toss ${toss}`} data-test="bout-toss" data-toss={toss}>
+  const phase = typeof toss === 'string' ? toss : toss?.phase;
+  const jar = (typeof toss === 'object' && toss?.jar) || 'jar';
+  const step = (typeof toss === 'object' && toss?.step) || 0;
+  const total = (typeof toss === 'object' && toss?.total) || 3;
+  const freeSwing = typeof toss === 'object' ? toss?.freeSwing : null;
+  const isVelvet = jar === 'jar-velvet', isVac = jar === 'jar-shopvac', isMayo = jar === 'jar-mayo';
+  return <div className={`bout-toss ${phase} ${jar}`} data-test="bout-toss" data-toss={phase} data-step={step}>
     <svg viewBox="0 0 40 54" aria-hidden="true">
-      <rect className="lid" x="9" y="2" width="22" height="7" rx="2" fill="#c8a04a" stroke="#5a421c" />
-      <path d="M11 9h18v4q6 3 6 10v22q0 6-6 6H11q-6 0-6-6V23q0-7 6-10z" fill="rgba(190,235,255,.4)" stroke="#e8fdff" strokeWidth="1.6" />
-      <path d="M11 20v22" stroke="rgba(255,255,255,.75)" strokeWidth="2" strokeLinecap="round" />
+      {isVelvet ? (
+        <>
+          <g className="lid">
+            <rect x="11" y="5" width="18" height="4" rx="1.5" fill="#ffd43b" stroke="#5a421c" />
+            <path d="M10 4 L15 9 M30 4 L25 9" stroke="#ffd43b" strokeWidth="2.2" strokeLinecap="round" />
+          </g>
+          <path d="M12 9h16l5 9-2 26q0 6-6 6H15q-6 0-6-6l-2-26z" fill="#63269c" stroke="#ffd43b" strokeWidth="1.6" />
+          <path d="M15 22 L20 17 L25 22 L20 27 Z" fill="#ffd43b" />
+        </>
+      ) : isVac ? (
+        <>
+          <g className="lid">
+            <rect x="12" y="2" width="16" height="5" rx="2" fill="#e03131" stroke="#3a0a0a" />
+            <rect x="8" y="6" width="24" height="5" rx="2" fill="#c92a2a" stroke="#3a0a0a" />
+          </g>
+          <rect x="8" y="11" width="24" height="34" rx="3" fill="#adb5bd" stroke="#2d3436" strokeWidth="1.6" />
+          <rect x="8" y="33" width="24" height="12" rx="2" fill="#495057" />
+          <path d="M12 15v16" stroke="#f8f9fa" strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <rect className="lid" x={isMayo ? '10' : '7'} y="2" width={isMayo ? '20' : '26'} height="7" rx="2" fill={isMayo ? '#2f6fb0' : '#339af0'} stroke="#183153" />
+          <path d="M11 9h18v4q6 3 6 10v22q0 6-6 6H11q-6 0-6-6V23q0-7 6-10z" fill={isMayo ? 'rgba(244,238,210,.58)' : 'rgba(180,235,255,.45)'} stroke="#e8fdff" strokeWidth="1.6" />
+          {isMayo && <rect x="11" y="22" width="18" height="12" rx="1.5" fill="#fff3bf" stroke="#c92a2a" strokeWidth="1.2" />}
+          <path d="M11 20v22" stroke="rgba(255,255,255,.78)" strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
     </svg>
-    {toss === 'held' && <strong className="bout-stamp end">CAUGHT!</strong>}
-    {toss === 'miss' && <strong className="bout-stamp crit">IT GOT OUT!</strong>}
+    {(phase === 'wobble' || phase === 'pause') && step > 0 && (
+      <span className="bout-shake-pips" aria-label={`Shake ${step} of ${total}`}>
+        {Array.from({ length: total }, (_, idx) => <i key={idx} className={idx < step ? 'on' : ''} />)}
+      </span>
+    )}
+    {phase === 'held' && <strong className="bout-stamp end">*CLICK!* CAUGHT!</strong>}
+    {phase === 'miss' && <strong className="bout-stamp crit">{freeSwing ? 'FREE SWING!' : 'IT BROKE OUT!'}</strong>}
   </div>;
 }
 
@@ -370,7 +472,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
           );
         })}
       </div>
-      <div className="bout-ring">
+      <div className={`bout-ring${toss && ['wobble', 'pause', 'held'].includes(typeof toss === 'object' ? toss.phase : toss) ? ' jar-zoom' : ''}${toss && (typeof toss === 'object' ? toss.phase : toss) === 'miss' ? ' miss-swing' : ''}`}>
         <canvas ref={ref} className="barn-canvas" data-test="bout-canvas" />
         <div className="bout-fx" aria-hidden="true">
           {(() => {
@@ -391,7 +493,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         </div>
         {toss && <Toss toss={toss} />}
         {done && bout.rage && <div className={`bout-rage${reduced ? ' still' : ''}`} role="alert" data-test="bout-rage"><strong>ROID RAGE</strong><span>{bout.you.name} went berserk</span><small>The {bout.rage.killed} is not getting up. Ever.</small></div>}
-        {done && bout.jar && onJar && <Jar jar={bout.jar} level={bout.them.level} onJar={onJar} setToss={setToss} reduced={reduced} />}
+        {done && bout.jar && onJar && <Jar jar={bout.jar} jarOptions={bout.jarOptions} level={bout.them.level} onJar={onJar} setToss={setToss} reduced={reduced} />}
       </div>
       <div className="bout-line" aria-live="polite" data-test="bout-line">{done ? <>
         <b>{bout.verdict || verdictLine(bout)}</b>
@@ -421,7 +523,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         {done && fainted && <button className="btn small bout-center" onClick={() => { onClose(); navigate(bout.kind === 'circuit' ? '/barn/center?from=circuit' : '/barn/center'); }} data-test="bout-fainted">{bout.you.name} fainted — visit the Bug Center →</button>}
         {done && <button ref={closeButton} className={`btn small${fainted ? ' ghost' : ''}`} onClick={onClose} data-test="bout-close">{fainted ? 'Later' : closeLabel}</button>}
       </div>
-      {showFacts && <FactCard species={bout.them.species} bug={bout.them} caught name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
+      {showFacts && <FactCard species={bout.them.species} bug={{ ...bout.them, ...(bout.over?.shiny ? { shiny: true, style: { ...(bout.them?.style || {}), shiny: true } } : {}) }} caught caughtId={bout.over?.caughtId} caughtJar={bout.over?.caughtJar} name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
     </dialog>
   );
 }

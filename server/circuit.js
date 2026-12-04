@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { idOf, isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE, jarCatchLine } from './barn.js';
 import { WILD as JAR, jarChance, caughtLevel } from './pvp.js';
+import { JAR_IDS, JAR_TIERS, jarChanceFor, missShakes } from './engine/jars.js';
 import { ROSTER, levelFor } from './engine/creatures.js';
 import { combatStats } from './engine/bug-combat.js';
 import { cents } from './accounts.js';
@@ -438,13 +439,14 @@ export class Circuit {
       if (won && S.hp[1] === 0) {
         const shiny = !!fight.fighters[1]?.style?.shiny;
         me.catch = { stop: stop.id, fight: fight.id, species: foe.species, name: foe.name, level: foe.level, by: fight.fighters[0].level, jars: JAR.throws, ...(shiny ? { shiny: true } : {}) };
-        extra.jar = this.jarOf(pid, me.catch); extra.verdict = `${foe.name} is out cold. Jar it before it comes to.`;
+        extra.jar = this.jarOf(pid, me.catch); extra.jarOptions = this.jarOptionsOf(pid, me.catch); extra.verdict = `${foe.name} is out cold. Jar it before it comes to.`;
       } else extra.verdict = won ? `${foe.name} is beaten on points and slips away. It will be back.` : `${foe.name} keeps its spot.`;
     } else if (!run) {
       if (stop.kind === 'champion') { // the rosette changes hands: a copy of the bug that took it sits there now
         if (won) {
           const first = !me.done[stop.id], { health: _health, lunch: _lunch, prizes: _prizes, ...snap } = fight.fighters[0];
-          extra.spoils = ['The Grand Champion rosette', ...(first ? [this.pay(pid, stop, area)] : [])];
+          const gotBag = first ? (this.shop?.grantItem?.(pid, 'jar-velvet', 1) || 0) : 0;
+          extra.spoils = ['The Grand Champion rosette', ...(first ? [this.pay(pid, stop, area), ...(gotBag ? ['Crown Royal Velvet Bag'] : [])] : [])];
           me.done[stop.id] ||= this.now();
           this.doc.champion = { pid, owner: fight.fighters[0].owner, bug: snap, at: this.now() };
         }
@@ -484,7 +486,8 @@ export class Circuit {
         }
         extra.verdict = say(stop.won);
         this.award(pid, AWARDS.ribbon);
-        extra.spoils = [`Ribbon ${area.ribbon} · ${area.name}`, ...(PRIZES[stop.id] ? [`Prize: ${PRIZES[stop.id].name}`] : []), this.pay(pid, stop, area), `+${RIBBON_XP} XP to every bug that won a round`];
+        const gotBag = area.ribbon === 8 ? (this.shop?.grantItem?.(pid, 'jar-velvet', 1) || 0) : 0;
+        extra.spoils = [`Ribbon ${area.ribbon} · ${area.name}`, ...(PRIZES[stop.id] ? [`Prize: ${PRIZES[stop.id].name}`] : []), this.pay(pid, stop, area), ...(gotBag ? ['Crown Royal Velvet Bag'] : []), `+${RIBBON_XP} XP to every bug that won a round`];
       } else if (!won && !standing.length) {
         me.run = null;
         extra.verdict = say(stop.lost);
@@ -531,6 +534,14 @@ export class Circuit {
     const farm = this.barn.catchGoesToFarm(pid, c.species), bumped = !farm && !this.barn.room(pid) ? this.barn.steezeTarget(pid)?.pen?.name : null;
     return { have: this.shop?.jars(pid) || 0, room: true, farm, ...(bumped ? { bumped } : {}), left: c.jars, chance: jarChance(rarityOf(c.species), c.level - c.by), keeps: caughtLevel(c.level, c.by) };
   }
+  jarOptionsOf(pid, c) {
+    const base = jarChance(rarityOf(c.species), c.level - c.by);
+    const own = this.shop?.jarsByKind?.(pid) || { jar: this.shop?.jars?.(pid) || 0 };
+    return JAR_IDS.map((id) => {
+      const t = JAR_TIERS[id], o = jarChanceFor(id, { species: c.species, baseChance: base, shaft: '7' });
+      return { id, name: t.name, short: t.short, price: t.price, emoji: t.emoji, pix: t.pix, award: !!t.award, have: own[id] || 0, chance: o.chance, boosted: !!o.boosted, master: !!o.master };
+    });
+  }
   /**
    * Throw a jar at the wild bug your bug has just knocked out on the circuit: the mine's rules (server/pvp.js), three
    * throws while the fight is still on the books. Caught, it takes a stall and its stop is done for good.
@@ -539,21 +550,34 @@ export class Circuit {
     const me = this.me(pid), c = me.catch, fight = c && this.fights.get(c.fight);
     if (!c || String(body.fight || '') !== c.fight) throw new GameError('It is gone.', 409);
     if (!fight) { me.catch = null; this.save(); throw new GameError('It came to and left. It will be back.', 409); }
-    // every stall taken is fine: a catch goes to GFR Farms (barn.placement), unless STEEZE claims a stall
-    const held = this.randInt(1000) < Math.round(jarChance(rarityOf(c.species), c.level - c.by) * 1000);
+    if (body.jar != null && !JAR_TIERS[String(body.jar)]) throw new GameError('No such jar.', 400);
+    const chosenJar = body.jar != null ? String(body.jar) : (this.shop.pickDefaultJar?.(pid) || 'jar');
+    if (!this.shop.jars(pid, chosenJar)) throw new GameError('You are out of jars. The General Store sells them.', 409);
+    const base = jarChance(rarityOf(c.species), c.level - c.by);
+    const tierOdds = jarChanceFor(chosenJar, { species: c.species, baseChance: base, shaft: '7' });
+    const held = tierOdds.master ? true : this.randInt(1000) < Math.round(tierOdds.chance * 1000);
     const wildId = `circuit:${c.stop}:${pid}:${c.fight}`;
-    if (!this.shop.takeJar(pid, held ? { wildId, battleId: c.fight } : null)) throw new GameError('You are out of jars. The General Store sells them.', 409);
+    if (!this.shop.takeJar(pid, held ? { wildId, battleId: c.fight } : null, chosenJar)) throw new GameError('You are out of jars. The General Store sells them.', 409);
+    let freeSwing = null, shakes = chosenJar === 'jar-velvet' ? 1 : 3;
     if (held) {
       const caught = this.barn.adopt(pid, { wildId, battleId: c.fight, species: c.species, level: caughtLevel(c.level, c.by), shiny: !!c.shiny });
       me.done[c.stop] = this.now(); me.catch = null;
       const bumped = this.barn.lastPlacement?.bumped;
-      Object.assign(fight.extra, { jar: undefined, over: { reason: 'jarred', caught: caught.name, ...(this.barn.whereIs(pid, caught) === 'farm' ? { farm: true } : {}), ...(bumped ? { bumped: bumped.name } : {}) }, verdict: jarCatchLine(caught.name, { farm: this.barn.whereIs(pid, caught) === 'farm', bumped: bumped?.name }) });
+      const caughtId = caught.eggAt || caught.bornAt;
+      Object.assign(fight.extra, { jar: undefined, jarOptions: undefined, over: { reason: 'jarred', caught: caught.name, caughtId, caughtJar: chosenJar, ...(caught.shiny ? { shiny: true } : {}), ...(this.barn.whereIs(pid, caught) === 'farm' ? { farm: true } : {}), ...(bumped ? { bumped: bumped.name } : {}) }, verdict: jarCatchLine(caught.name, { farm: this.barn.whereIs(pid, caught) === 'farm', bumped: bumped?.name }) });
     } else if (--c.jars <= 0) {
       me.catch = null;
-      Object.assign(fight.extra, { jar: undefined, verdict: `${c.name} comes to and is gone. It will be back.` });
-    } else fight.extra.jar = this.jarOf(pid, c);
+      shakes = missShakes(tierOdds.chance, (c.level * 0.13 + 0.29) % 1);
+      freeSwing = { dmg: 0, line: `The lid blasts into the rafters! Furious, ${c.name} snaps at your boot and bolts!` };
+      Object.assign(fight.extra, { jar: undefined, jarOptions: undefined, verdict: `${c.name} comes to and is gone. It will be back.` });
+    } else {
+      shakes = missShakes(tierOdds.chance, ((c.jars + 1) * 0.29 + c.level * 0.13) % 1);
+      freeSwing = { dmg: 0, line: `The lid shoots into the rafters! Furious, ${c.name} takes a free swipe at your boot before slumping dazed!` };
+      fight.extra.jar = this.jarOf(pid, c);
+      fight.extra.jarOptions = this.jarOptionsOf(pid, c);
+    }
     this.save();
-    return { held, fight: this.fights.view(fight, pid, body.have) };
+    return { held, shakes, jar: chosenJar, ...(freeSwing ? { freeSwing } : {}), fight: this.fights.view(fight, pid, body.have) };
   }
   /** Pay a toll stop's tribute instead of fighting: it lets you past, with no purse and no XP. */
   payToll(pid, body = {}) {
