@@ -6,15 +6,15 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { Barn } from '../server/barn.js';
 
-test('only an empty barn gets the 15% egg roll', () => {
-  let roll = 14999, calls = 0;
+test('an empty barn always gets an egg (100%), while any stall or farm occupant skips it', () => {
+  let roll = 0, calls = 0;
   const barn = new Barn({
     store: { loadDoc: (key, fallback) => fallback }, now: () => 1,
     eggInt: n => { assert.equal(n, 100000); calls++; return roll; },
   });
   assert.equal(barn.rollEgg('miner'), true);
-  roll = 15000;
-  assert.equal(barn.rollEgg('miner'), false);
+  roll = 99999;
+  assert.equal(barn.rollEgg('miner'), true);
   roll = 0;
   barn.doc.stalls.miner = 1;
   for (const stage of ['egg', 'creature', 'dead']) {
@@ -24,6 +24,9 @@ test('only an empty barn gets the 15% egg roll', () => {
   delete barn.doc.pens.miner;
   barn.doc.bench.miner = [{ stage: 'creature', eggAt: 2 }];
   assert.equal(barn.rollEgg('miner'), false, 'a benched bug occupies a stall');
+  delete barn.doc.bench.miner;
+  barn.doc.farm.miner = [{ stage: 'creature', species: 'pyrops', eggAt: 3 }];
+  assert.equal(barn.rollEgg('miner'), false, 'a bug at GFR Farms prevents another free egg');
   barn.forceEgg = true;
   assert.equal(barn.rollEgg('miner'), false);
   assert.equal(calls, 2, 'only an empty barn draws a random number');
@@ -63,14 +66,19 @@ async function fixture(t) {
 }
 
 test('resuming a shift keeps its original egg roll', async t => {
-  const { clock, random, login } = await fixture(t);
-  for (const [name, roll, egg] of [['lucky', 14999, true], ['unlucky', 15000, undefined]]) {
+  const { clock, random, service, login } = await fixture(t);
+  for (const [name, withBug, roll, egg] of [['emptyBarn', false, 99999, true], ['occupiedBarn', true, 0, undefined]]) {
     const user = await login(name);
+    if (withBug) service.barn.layEgg(user.id);
     random.roll = roll;
     const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
     assert.equal(start.status, 200);
     assert.equal(start.body.egg, egg);
     const calls = random.calls;
+    if (withBug) {
+      delete service.barn.doc.pens[user.id];
+      service.barn.save();
+    }
     random.roll = egg ? 99999 : 0;
     clock.now += 15000;
     const resume = await user.api('POST', '/api/mines/start', { rulesVersion: 2 });
