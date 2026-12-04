@@ -5,9 +5,9 @@ bug is drawn bare, exactly as its species' design, on every surface: no base, co
 tool. Its variety is still stored on the pen, and its ailments are still named in text on its stall and card (the base
 and tool lines are left off). `test/stage-two-art.test.js` checks it draws the same whatever its variety.
 
-**Otherwise only Stage II wears it.** Stage I (larvae and grown Stage I bugs) and Stage III are drawn exactly as they were
-before variety existed, pixel for pixel; `test/bug-variety.test.js` pins that with a fingerprint of every species at
-Lv 1, 3 and 10 on the 1x, 2x and 4x grids.
+**Stage I & Shinies.** Stage I monsters use dedicated 32×32 retro GBA/GBC-style front/3-quarter poses and punchy 5-tone palettes (`client/src/barn/stageOneArt.js`), switching from 6 hatchling `LARVAE` forms to full species silhouettes at level 3 while Stage II (`stageTwoArt.js`), botched Stage II, Stage III and `steeze` keep their existing designs. Every bug also has a 1-in-64 deterministic **Shiny** roll (`server/engine/shiny.js`, `shinyPal`): shinies swap palettes across Stage I, II and III, gleam with pixel star sparkles in sprites, cards, Barn stalls and mine billboards, chime when entering a bout, and remain strictly cosmetic.
+
+**Otherwise only Stage II wears it.** Stage I (larvae and grown Stage I bugs) and Stage III ignore `variety`, pixel for pixel; `test/bug-variety.test.js` pins the Stage I poses across Lv 1, 3 and 10 on the 1x, 2x and 4x grids and `test/stage-two-art.test.js` pins Stage II/III invariance.
 
 Every bug is still given its look once, from its id (`server/engine/variety.js`), stored on its pen as `pen.variety`,
 so a bug already has its look the day it evolves. When it is a botched Stage II bug it shows:

@@ -4,7 +4,7 @@
 // that evolved stage, at the strength it starts with.
 import React, { useEffect, useRef } from 'react';
 import { BY_ID, ROSTER, PAUSED_AT, STAGE_CAPS } from '../../../server/engine/creatures.js';
-import { movesFor, traitFor, combatStats, evoPerkFor } from '../../../server/engine/bug-combat.js';
+import { movesFor, traitFor, combatStats, evoPerkFor, effectiveStats, archetypeOf } from '../../../server/engine/bug-combat.js';
 import EvoBadge from './evoBadge.js';
 import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, perkFor, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
@@ -72,10 +72,13 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const record = bug?.record ? `${bug.record.w}–${bug.record.l}` : null;
   const stageTwo = bug ? bug.style?.evo === 1 : evo === 1; // only a Stage II bug has a base, quirks and a mining tool
   const bare = stageTwo && !(bug?.style?.botched) && species !== 'steeze'; // and only a botched one still shows the base and tool
-  const maxHp = bug?.maxHp || combatStats(bug?.level ?? FROM[evo]).maxHp;
+  const shiny = Boolean(bug?.shiny || bug?.style?.shiny);
+  const stats = effectiveStats(species, stage), arch = archetypeOf(species, stage);
+  const artStyle = bug ? (shiny && !bug.style?.shiny ? { ...bug.style, shiny: true } : bug.style) : evo === 1 ? { evo, variety: varietyFor(species, species) } : evo ? { evo } : null;
+  const maxHp = bug?.maxHp || combatStats(bug?.level ?? FROM[stage], species, stage).maxHp;
   const hpText = bug?.hp != null && bug.hp < maxHp ? `${bug.hp}/${maxHp}` : maxHp;
   return (
-    <article className={`bugcard r${rarityNum}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${bug?.name || b.name}${!bug && evo ? `, ${STAGES[evo]}` : ''}, ${TYPES[type]?.name} type`}>
+    <article className={`bugcard r${rarityNum}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${bug?.name || b.name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
       <header>
         <small>{b.order}{bug ? ` · ${b.name}` : ''}</small>
         <h3>{bug?.name || b.name}</h3>
@@ -83,8 +86,12 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
         <b className="bc-hp num" data-test="card-hp">{hpText}<i>HP</i></b>
         <TypeChip type={type} />
       </header>
-      <div className="bc-window"><Art bug={b} style={bug ? bug.style : evo === 1 ? { evo, variety: varietyFor(species, species) } : evo ? { evo } : null} level={level} /><i className="bc-foil" aria-hidden="true" /></div>
+      <div className="bc-window"><Art bug={b} style={artStyle} level={level} /><i className="bc-foil" aria-hidden="true" /></div>
       <p className="bc-strip"><i>{b.sci}{b.genus ? ' (genus)' : ''}</i>{b.size ? ` · ${b.size.replace(/\.$/, '')}` : ''}{bug ? ` · Lv ${level}${record ? ` · ${record}` : ''}` : evo ? ` · Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : ''}</p>
+      <div className="bc-stats num" data-test="card-stats">
+        <span><i>HP</i><b>{stats.hp}</b></span><span><i>ATK</i><b>{stats.atk}</b></span><span><i>DEF</i><b>{stats.def}</b></span><span><i>SPD</i><b>{stats.spd}</b></span>
+        <em className="bc-arch">{arch}{b.lateBloomer && stage === 0 ? ' · Late Bloomer' : ''}</em>
+      </div>
       <ul className="bc-moves">
         {moves.map((m) => (
           <li key={m.id} className={bug && level < m.level ? 'locked' : ''}>
@@ -105,7 +112,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
         <div><dt>beats</dt><dd>{beats.map((t) => <TypeChip key={t} type={t} small />)}</dd></div>
       </dl>
       <p className="bc-fact">{b.facts[(no * 7) % b.facts.length]}</p>
-      <footer><span>{rarity.mark} {rarity.name}</span><span className="num">{String(no).padStart(2, '0')}/{ROSTER.length}</span></footer>
+      <footer><span>{rarity.mark} {rarity.name}{shiny && <span className="bc-shiny" data-test="card-shiny">✦ Shiny</span>}</span><span className="num">{String(no).padStart(2, '0')}/{ROSTER.length}</span></footer>
     </article>
   );
 }

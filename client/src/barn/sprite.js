@@ -5,6 +5,8 @@
 import { MAX_LEVEL } from '../../../server/engine/creatures.js';
 import { drawEvolution, stageTwoBody, stageTwoHand } from './evolutionArt.js';
 import { STAGE_TWO, STAGE_TWO_PAL, celShade, drawStageTwo, stageTwoHandOf, upscale } from './stageTwoArt.js';
+import { STAGE_ONE, STAGE_ONE_PAL, drawStageOne } from './stageOneArt.js';
+import { shinyPal } from '../../../server/engine/shiny.js';
 import { cleanVariety, varietyKey } from '../../../server/engine/variety.js';
 import { drawBase, drawMarks, drawTool, shiftPal, survey, varietyRamps } from './varietyArt.js';
 import { toolFor } from '../../../server/engine/tools.js';
@@ -210,6 +212,7 @@ function spriteArt(L, fine, stage = 0, botched = false, capless = false, v = nul
       if (gbaStage(L, stage, botched)) drawStageTwo(c, L, { nolegs: NOLEGS, body: !!only });
       else if (only) stageTwoBody(c, botched, L, { draw, capless });
       else if (stage) drawEvolution(c, stage, botched, L, { draw, capless });
+      else if (!PHOTO.has(L.id) && STAGE_ONE[L.id]) drawStageOne(c, L);
       else draw(c, L);
     } finally { NOLEGS = false; }
     return c;
@@ -225,7 +228,11 @@ function spriteArt(L, fine, stage = 0, botched = false, capless = false, v = nul
 }
 /** A Stage II bug drawn as its own monster (stageTwoArt.js): native on a 64 or 128 grid, cel-shaded, scaled up crisp. */
 const gbaStage = (L, stage, botched) => stage === 1 && !botched && !!STAGE_TWO[L.id];
-const stagedLook = (L, stage, botched) => (gbaStage(L, stage, botched) ? { ...L, pal: STAGE_TWO_PAL[L.id] } : L);
+const stagedLook = (L, stage, botched) => (
+  gbaStage(L, stage, botched) ? { ...L, pal: STAGE_TWO_PAL[L.id] }
+  : stage === 0 && !PHOTO.has(L.id) && STAGE_ONE_PAL[L.id] ? { ...L, pal: STAGE_ONE_PAL[L.id] }
+  : L
+);
 /** The drawn materials and their colours, `fine` x 64 a side. */
 function render(L, fine, stage, botched, capless, v, frame, R) {
   if (!gbaStage(L, stage, botched)) { const art = spriteArt(L, fine, stage, botched, capless, v, frame); return { art, body: shade(art, R) }; }
@@ -233,15 +240,19 @@ function render(L, fine, stage, botched, capless, v, frame, R) {
   return { art, body: upscale(celShade(art, R), SPRITE * fine) };
 }
 const varietyOf = (style) => (style?.variety ? cleanVariety(style.variety) : null);
-const palFor = (L, style, v) => style?.bugskin?.pal ?? shiftPal(L.pal ?? DEFAULT_PAL, PHOTO.has(L.id) ? null : v); // a bought skin is worn as sold
+const palFor = (L, style, v, shiny = false) => {
+  if (style?.bugskin?.pal) return style.bugskin.pal; // a bought skin is worn as sold
+  const base = shiftPal(L.pal ?? DEFAULT_PAL, PHOTO.has(L.id) ? null : v);
+  return (shiny || style?.shiny) ? shinyPal(base, L.id) : base;
+};
 
 /**
  * Builds the natural sprite grid: rows of hex colours (or null for transparent), 64 x `fine` a side. `evo` (1 or 2)
  * gives the evolved body instead, `botched` the one that went wrong.
  */
-export function spriteGrid(bug, level, fine = 1, evo = 0, botched = false, variety = null, frame = 0) {
+export function spriteGrid(bug, level, fine = 1, evo = 0, botched = false, variety = null, frame = 0, shiny = false) {
   const L = stagedLook(lookOf(bug, evo ? undefined : level), evo, botched), v = variety && evo === 1 && !gbaStage(L, evo, botched) ? cleanVariety(variety) : null; // a botched Stage II only
-  return render(L, fine, evo, botched, false, v, frame, ramps(palFor(L, null, v), PHOTO.has(L.id) ? null : v)).body;
+  return render(L, fine, evo, botched, false, v, frame, ramps(palFor(L, null, v, shiny), PHOTO.has(L.id) ? null : v)).body;
 }
 
 const DEFAULT_PAL = ['#111111', '#333333', '#666666', '#999999', '#cc3333'];
@@ -629,7 +640,7 @@ export function spriteCanvas(bug, style, level, fine = 1, frame = 0) {
   const stage = style?.evo === 2 ? 2 : style?.evo === 1 ? 1 : 0;
   const botched = stage > 0 && !!style?.botched;
   const artLevel = stage ? undefined : level;
-  const key = `${bug.id}|${youngForm(bug, artLevel) || ''}|${style?.bugskin?.id || ''}|${style?.bughat?.shape || ''}|${style?.bugacc?.shape || ''}|${style?.gear?.shape || ''}|${style?.defense?.shape || ''}|${stage}|${botched}|${fine}|${stage === 1 ? varietyKey(varietyOf(style)) : ''}|${stage === 1 ? frame : 0}`;
+  const key = `${bug.id}|${youngForm(bug, artLevel) || ''}|${style?.bugskin?.id || ''}|${style?.bughat?.shape || ''}|${style?.bugacc?.shape || ''}|${style?.gear?.shape || ''}|${style?.defense?.shape || ''}|${stage}|${botched}|${fine}|${stage === 1 ? varietyKey(varietyOf(style)) : ''}|${stage === 1 ? frame : 0}|${style?.shiny ? 1 : 0}`;
   if (cache.has(key)) return cache.get(key);
   const L = stagedLook(lookOf(bug, artLevel), stage, botched), v = stage === 1 && !gbaStage(L, stage, botched) ? varietyOf(style) : null, R = ramps(palFor(L, style, v), PHOTO.has(L.id) ? null : v); // only a Stage II bug wears its variety
   if (v?.base !== 'rotor' || stage !== 1) frame = 0;
@@ -679,6 +690,20 @@ export function drawBug(ctx, bug, { w, h, t = 0, still = false, poke = 0, flip =
   if (flip) { ctx.translate(w, 0); ctx.scale(-1, 1); }
   const frame = still || style?.evo !== 1 || style?.variety?.base !== 'rotor' ? 0 : Math.floor(t / 90) % 2; // a Stage II rotor turns while it hovers
   ctx.drawImage(spriteCanvas(bug, style, level, fineFor(s), frame), ox, oy, s, s);
+  if (style?.shiny) {
+    const u = Math.max(1, Math.round(px * 1.4));
+    const phase = still ? 0 : t / 240;
+    for (let i = 0; i < 3; i++) {
+      const k = still ? 1 : 0.35 + 0.65 * Math.abs(Math.sin(phase + i * 2.1));
+      if (k < 0.45) continue;
+      const sx = Math.round(ox + s * [0.16, 0.84, 0.78][i]), sy = Math.round(oy + s * [0.22, 0.18, 0.74][i]);
+      ctx.fillStyle = i === 1 ? '#7af6ff' : '#fff6a0';
+      ctx.fillRect(sx - u, sy - u * 3, u * 2, u * 6);
+      ctx.fillRect(sx - u * 3, sy - u, u * 6, u * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(sx - u, sy - u, u * 2, u * 2);
+    }
+  }
   ctx.restore();
   return { px, s, ox, oy };
 }

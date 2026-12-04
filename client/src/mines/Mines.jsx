@@ -1072,7 +1072,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         setStickIntro({ wild, short });
         return;
       }
-      wildAskRef.current = { id: wild.id, species: wild.species, level: wild.level, stray: wild.stray, legendary: wild.legendary || wild.species === 'dryococelus', at: Date.now() + (scene.clockSkew || 0) }; setWildAsk(wildAskRef.current);
+      wildAskRef.current = { id: wild.id, species: wild.species, level: wild.level, shiny: !!wild.shiny, stray: wild.stray, legendary: wild.legendary || wild.species === 'dryococelus', at: Date.now() + (scene.clockSkew || 0) }; setWildAsk(wildAskRef.current);
     };
     const leaveWild = (retryMs) => {
       const ask = wildAskRef.current || stickIntroRef.current; if (!ask) return;
@@ -1547,10 +1547,10 @@ function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
     api('GET', '/barn').then((b) => show((b.stable?.bugs || []).filter((bug) => bug.stage === 'creature' && !bug.fainted))).catch(() => show([]));
     return () => { on = false; bugsRef.current = []; };
   }, [wild.id]);
-  const type = typeOf(wild.species), wildHp = combatStats(wild.level).maxHp;
+  const type = typeOf(wild.species), wildHp = combatStats(wild.level, wild.species).maxHp;
   return (
     <div className="m-dances m-orders m-wild" role="dialog" aria-label="A wild bug" data-test="wild-prompt">
-      <div className="m-wild-card" data-test="wild-card"><BugCard species={wild.species} bug={{ name: wild.stray?.name || BY_ID[wild.species]?.name, level: wild.level }} /></div>
+      <div className="m-wild-card" data-test="wild-card"><BugCard species={wild.species} bug={{ name: wild.stray?.name || BY_ID[wild.species]?.name, level: wild.level, shiny: !!wild.shiny, style: wild.shiny ? { shiny: true } : null }} /></div>
       <p className="m-wild-what">{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
       {(bugs || []).map((bug, i) => { const lean = edge(typeOf(bug.species), type); return (
         <button key={bug.id} type="button" className="m-dance" data-test="wild-send" onClick={() => onFight(bug.id)}>

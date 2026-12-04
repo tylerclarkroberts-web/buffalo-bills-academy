@@ -552,7 +552,7 @@ export class MineScene {
     }
     for (const wild of wilds) if (!this.wilds.has(wild.id)) {
       // by rarity, like its card: a rare glows a soft gold, a legendary shifts through the rainbow with sparks rising off it
-      const rarity = rarityOf(wild.species), legend = rarity === 4;
+      const rarity = rarityOf(wild.species), legend = rarity === 4, shiny = !!wild.shiny;
       const at = wildAt(wild, Date.now() + (this.clockSkew || 0));
       if (wild.species === 'steeze') {
         const steeze = buildSteeze();
@@ -569,8 +569,9 @@ export class MineScene {
         this.scene.add(stick.group);
         this.wilds.set(wild.id, { ...wild, ...at, group: stick.group, mesh: stick.hit, glow, sparks, stick, heading: 0 });
       } else {
-        const sprite = this.bugBillboard(BY_ID[wild.species], null, legend ? '#b48cff' : rarity === 3 ? '#ffd84a' : '#ff5a3a');
-        if (legend) sprite.sparks = this.legendSparks(sprite.group);
+        const glowColor = shiny ? '#7af6ff' : legend ? '#b48cff' : rarity === 3 ? '#ffd84a' : '#ff5a3a';
+        const sprite = this.bugBillboard(BY_ID[wild.species], shiny ? { shiny: true } : null, glowColor);
+        if (legend || shiny) sprite.sparks = this.legendSparks(sprite.group);
         if (rarity === 3) sprite.gold = true;
         sprite.group.position.set(at.x * TILE, 0, at.y * TILE);
         sprite.group.visible = true;

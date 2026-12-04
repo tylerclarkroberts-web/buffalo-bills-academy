@@ -15,6 +15,7 @@ import { HEESHEE_RETURN } from './foreman.js';
 import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
 import { heesheeAfraidLine } from './barn.js';
 import { STEEZE_ID, STEEZE_LEVEL, STEEZE_DAYS, isSteeze } from './engine/steeze.js';
+import { isShinySeed } from './engine/shiny.js';
 import { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, isTurkeyLouse, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration } from './engine/turkey-louse.js';
 export { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration };
 import { WormSwarm, suckUnits, wormPublic, WORM_SUCK_MAX_GAP_MS, WORM_SUCK_PER_SEC, WORM_TILE, WORM_MINE_REACH } from './engine/worms.js';
@@ -998,7 +999,7 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
   const loose = [];
   for (const stray of today) {
     if (!spots.length) break;
-    loose.push(route({ id: stray.id, species: stray.species, level: stray.level, stray: { name: stray.name, owner: stray.owner }, ...spotFor(stray.level) }));
+    loose.push(route({ id: stray.id, species: stray.species, level: stray.level, stray: { name: stray.name, owner: stray.owner }, ...(stray.shiny ? { shiny: true } : {}), ...spotFor(stray.level) }));
   }
   // The deeper shafts: one more bug for each permit shaft down to this one, rolled as if the day were that many tiers
   // rougher. Each has its own seed, so the bugs every shaft shares are the same whoever looks.
@@ -1025,7 +1026,7 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
     legends.push(route({ id: `steeze:${day}`, species: STEEZE_ID, level: STEEZE_LEVEL, ...spotFor(STEEZE_LEVEL) }));
   }
   // The Turkey Louse is not on the ordinary daily roster. wildsFor places the live generation near the lift.
-  return [...loose, ...out, ...deep, ...legends];
+  return [...loose, ...out, ...deep, ...legends].map((w) => (!w.stray && !isSteeze(w.species) && isShinySeed(`wild:${w.id}:${w.species}`) ? { ...w, shiny: true } : w));
 }
 
 /** A per-player forced stick: deepest open tile, its own path, never the day's shared id. */
@@ -1071,5 +1072,5 @@ function placeTurkeyLouse(shift, id) {
   spots.sort((a, b) => near(a) - near(b));
   const at = spots[0] || { x: start.x + (maze.grid[start.y]?.[start.x + 1] === 0 ? 2 : 0), y: start.y + (maze.grid[start.y]?.[start.x + 1] === 0 ? 0 : 2) };
   const pick = (n) => Math.floor(rng(daySeed(id))() * n);
-  return { id, species: TURKEY_LOUSE_ID, level: TURKEY_LOUSE_LEVEL, ...at, path: roamRoute({ ...at }, LOUSE_ROAM, (p) => walkable(p) && near(p) >= 1 && near(p) <= LOUSE_NEAR, pick) };
+  return { id, species: TURKEY_LOUSE_ID, level: TURKEY_LOUSE_LEVEL, ...at, ...(isShinySeed(`wild:${id}:${TURKEY_LOUSE_ID}`) ? { shiny: true } : {}), path: roamRoute({ ...at }, LOUSE_ROAM, (p) => walkable(p) && near(p) >= 1 && near(p) <= LOUSE_NEAR, pick) };
 }

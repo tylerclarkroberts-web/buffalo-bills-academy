@@ -2,7 +2,7 @@
 // move its owner lined up or, with nothing lined up, the one it picks for itself. Stored events replay without
 // running the fight or awarding XP again.
 import { BY_ID, LEVEL_CAP } from './creatures.js';
-import { battleFor, combatStats, movesFor, coachMovesFor, STANCES, TRAIT } from './bug-combat.js';
+import { battleFor, combatStats, effectiveStats, movesFor, coachMovesFor, STANCES, TRAIT } from './bug-combat.js';
 import { typeEdge, typeOf, rarityOf, edge, PERK, evadeStatOf, typeAimEdge, typeVenomEdge } from './bug-types.js';
 import { POWER_CAP } from './gym.js';
 
@@ -97,12 +97,12 @@ export function startBout(a, b, seed) {
     const evo = Number(c.evo) || 0;
     const rarity = c.plain ? 0 : rarityOf(c.species);
     const gearMult = rarity === 1 ? 1.25 : 1;
-    const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo), stats = combatStats(lvl), stance = STANCES[battle.stance];
+    const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo), stats = combatStats(lvl, c.species, c.plain ? 0 : evo), stance = STANCES[battle.stance];
     const startGrit = !c.plain && rarity > 0 && rarity < 4 && rarityOf(foe.species) === 4 && c.species !== 'steeze' ? 1 : 0;
     // `plain` (tests, balance runs) fights without the species trait, rarity perks or stage perks
     return { c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), rarity, evo: c.plain ? -1 : evo,
       donorTy: !c.plain && evo === 2 && c.donorSpecies ? typeOf(c.donorSpecies) : null,
-      st: BY_ID[c.species].stats, battle, stats, stance, moves: movesFor(c.species, lvl, c.legacyAbilities, evo), coachMoves: coachMovesFor(c.species),
+      st: effectiveStats(c.species, c.plain ? 0 : evo), battle, stats, stance, moves: movesFor(c.species, lvl, c.legacyAbilities, evo), coachMoves: coachMovesFor(c.species),
       boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * stats.damageMultiplier * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000) * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0)) * gearMult) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
       ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)) * gearMult, // defense gear: what is left of each hit it takes
       lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null, ate: false,
@@ -235,10 +235,10 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   const rawDLv = s.lvl - target.lvl;
   const caught = move.effect === 'interrupt' && interruptCaught(S, foe);
   const punchUp = !!(opts.surge || opts.ignoreLvPenalty || caught);
-  const atkRating = (20 + (s.st.atk - 3) * 0.85) * s.stats.statScale;
+  const atkRating = (20 + (s.st.atk - 3) * 1.15) * s.stats.statScale;
   const defStat = pierce && !shell ? Math.min(3, target.st.def) : target.st.def;
   const effDefScale = punchUp && target.lvl > s.lvl ? s.stats.statScale : target.stats.statScale;
-  const defRating = (20 + (defStat - 3) * 0.85) * effDefScale;
+  const defRating = (20 + (defStat - 3) * 1.15) * effDefScale;
   const dLv = opts.ignoreLvUp ? Math.min(0, rawDLv)
     : punchUp ? Math.max(0, rawDLv)
     : rawDLv;

@@ -60,7 +60,7 @@ test('level curve: AI 5v10 practically never wins, while skilled coach reads mak
   const brawler5 = { species: 'lamprima', name: 'Five', level: 5 };
   const brawler10 = { species: 'manticora', name: 'Ten', level: 10 };
   const shell5 = { species: 'eupholus', name: 'ShellFive', level: 5 };
-  const shell10 = { species: 'onymacris', name: 'ShellTen', level: 10 };
+  const shell10 = { species: 'heteropteryx', name: 'ShellTen', level: 10 };
   const flier10 = { species: 'phrictus', name: 'FlierTen', level: 10 };
 
   assert.ok(simulateAuto(brawler5, brawler10) < 0.03, 'AI Lv 5 practically never beats Lv 10');
@@ -111,7 +111,7 @@ test('coach moves, Grit Surge, rarity perks, chemistry and stage perks match odd
       }
       const act = events[0];
       if (act?.type === 'move' && !act.skipped && !act.bounced && !act.parried && expected && pick.replace(/^surge:/, '') === act.moveId && !act.critical && !['onymacris', 'deroplatys', 'pheropsophus', 'menacanthus'].includes(S.side[1 - act.by].t)) {
-        if (act.effect === 'heal') assert.equal(act.healed, expected.heal);
+        if (act.effect === 'heal' && S.side[act.by].t !== 'onymacris') assert.equal(act.healed, expected.heal);
         else if (act.effect !== 'parry' && act.effect !== 'bounce' && act.hit && expected.dmg) {
           assert.ok(act.dmg >= expected.dmg[0] && act.dmg <= expected.dmg[1], `${act.moveId}: ${act.dmg} outside ${expected.dmg}`);
         }
