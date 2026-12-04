@@ -1,0 +1,31 @@
+// What a turn alert says, shared by the email and the push: public facts only (never cards, begs or private info),
+// in the house voice, with a link that opens the exact table. Pure functions, no I/O.
+import { hoursLeft } from './slack.js';
+
+export const GAMES = { holdem: "Hold'em", bj: 'Blackjack', scum: 'Async Scum', bichos: 'Bichos', barn: 'Barn challenges' };
+const STREET = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+const BJ_NEED = { bet: 'Place your bet', insurance: 'The dealer shows an ace: insurance or not', play: 'Your hand is up' };
+const SCUM_NEED = { lead: 'You lead: play any set', play: 'Beat the pile or pass', tribute: 'Hand over your best cards', give: 'Pick the cards you give back' };
+const PATH = { holdem: (c) => `/t/${c}`, bj: (c) => `/bj/${c}`, scum: (c) => `/scum/${c}`, bichos: (c) => `/bichos/${c}` };
+const money = (n) => (Math.round(n * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const clock = (f) => (f.deadline && f.left != null ? `Act ${hoursLeft(f.left)}.` : '');
+
+/** One normalized turn fact in, { game, label, title, lines[], cta, path, tag } out. */
+export function describeTurn(f) {
+  if (f.game === 'barn') {
+    return { game: 'barn', label: GAMES.barn, title: `${f.from}'s bug has called out yours`, cta: 'Open the Barn', path: '/barn', tag: `barn:${f.id}`,
+      lines: [`${f.bug} challenges your ${f.yours}${f.stake > 0 ? ` for $${money(f.stake)}` : ''}. It stands for a day; nothing is held until you accept.`] };
+  }
+  const base = { game: f.game, label: GAMES[f.game], path: PATH[f.game](f.code), tag: `${f.game}:${f.code}` };
+  if (f.game === 'holdem') {
+    return { ...base, title: `Your turn at ${f.table}`, cta: 'Open the table',
+      lines: [`Hand #${f.hand} · ${STREET[f.street] || f.street} · pot ${money(f.pot)}`, `${f.toCall > 0 ? `${money(f.toCall)} to call (you have ${money(f.stack)})` : 'You can check'}. ${clock(f)}`.trim()] };
+  }
+  if (f.game === 'bj') {
+    return { ...base, title: `Your turn at blackjack ${f.table}`, cta: 'Open the table', lines: [`${BJ_NEED[f.phase] || 'Your turn'}.`, clock(f)].filter(Boolean) };
+  }
+  if (f.game === 'scum') {
+    return { ...base, title: `Your turn at Scum ${f.table}`, cta: 'Open the table', lines: [`${SCUM_NEED[f.phase] || 'Your turn'}.`, clock(f)].filter(Boolean) };
+  }
+  return { ...base, title: `Your go in Bichos ${f.table}`, cta: 'Open the match', lines: ['Aim, fire, run.', clock(f)].filter(Boolean) };
+}
