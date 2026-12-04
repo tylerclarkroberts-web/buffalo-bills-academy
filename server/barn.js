@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { ROSTER, BY_ID, givenName, levelFor, rawLevel, xpFor, formOf, PAUSED_AT, STAGE_CAPS, LEVEL_CAP } from './engine/creatures.js';
 import { Fights } from './fights.js';
-import { movesFor, battleFor, combatStats, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
+import { movesFor, battleFor, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
 import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES } from './engine/bug-types.js';
@@ -20,6 +20,7 @@ import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
 import { PATHS, GEAR, CREATINE_MS, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
+import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -202,7 +203,7 @@ export function strongestTrainers(barn, { players = barn?.store?.players, limit 
 }
 
 export class Barn {
-  constructor({ store, accounts, now, incubateMs, eggInt, evoInt, gymInt, forceEgg = false, startXp = 0, starveMs, fights } = {}) {
+  constructor({ store, accounts, now, incubateMs, eggInt, evoInt, gymInt, shinyInt = null, forceEgg = false, startXp = 0, starveMs, fights } = {}) {
     // starveMs: dev/e2e only (BARN_TEST_STARVE_MS), shrinks the whole neglect timeline proportionally
     this.starveMs = Number(starveMs) > 0 ? Number(starveMs) : STARVE_MS; this.k = this.starveMs / STARVE_MS;
     this.store = store; this.accounts = accounts; this.now = now; this.forceEgg = !!forceEgg; this.startXp = Math.max(0, Number(startXp) || 0);
@@ -210,6 +211,7 @@ export class Barn {
     this.eggInt = eggInt || ((n) => crypto.randomInt(n)); // its own random source: never the mine's pay or vein ones
     this.evoInt = evoInt || ((n) => crypto.randomInt(n)); // evolution's own source, for the same reason
     this.gymInt = gymInt || ((n) => crypto.randomInt(n)); // the sparring pit's
+    this.shinyInt = shinyInt;
     this.doc = store.loadDoc('barn', { pens: {}, names: {}, count: {} });
     this.doc.pens ||= {}; this.doc.names ||= {}; this.doc.count ||= {}; this.doc.graves ||= {};
     this.doc.challenges ||= []; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {};
@@ -535,7 +537,8 @@ export class Barn {
     const now = this.now();
     const commons = ROSTER.filter((bug) => rarityOf(bug.id) === 1); // an egg is always a common: the rest are met down the mine
     const species = commons[this.eggInt(commons.length)].id;
-    const egg = { stage: 'egg', species, eggAt: now, hatchAt: now + this.incubateMs, warmedAt: 0, variety: varietyFor(now, species) };
+    const shiny = !isSteeze(species) && (this.shinyInt ? this.shinyInt(SHINY_ODDS) === 0 : isShinySeed(`egg:${playerId}:${now}:${species}`));
+    const egg = { stage: 'egg', species, eggAt: now, hatchAt: now + this.incubateMs, warmedAt: 0, variety: varietyFor(now, species), ...(shiny ? { shiny: true } : {}) };
     this.commitPen(playerId, egg);
     return this.view(playerId);
   }
@@ -544,14 +547,14 @@ export class Barn {
     return battleId === undefined ? !!caught : caught === battleId;
   }
   /** A wild bug jarred in the mine takes a free stall at the level it was caught, at full health. */
-  adopt(playerId, { wildId, battleId, species, level, name = null }) { // `name`: a released stray keeps the one it had
+  adopt(playerId, { wildId, battleId, species, level, name = null, shiny = false }) { // `name`: a released stray keeps the one it had
     if (!wildId || !battleId || this.wildCaught(wildId)) throw new GameError('There is nothing wild here.', 409);
     const now = this.now();
     let at = now; while ([...this.bugs(playerId), ...this.farmBugs(playerId)].some((pen) => idOf(pen) === at || pen.bornAt === at)) at++; // its id, and the bornAt its fight receipts go by
     const changes = { names: { ...this.doc.names }, count: { ...this.doc.count }, wildCatches: { ...this.doc.wildCatches, [wildId]: battleId } };
     if (name) changes.names[name.toLowerCase()] = playerId;
     const pen = { stage: 'creature', species, name: givenName(species, name || this.newName(playerId, BY_ID[species], changes)), eggAt: at, bornAt: at, caughtAt: now, fedAt: now, xp: xpFor(level), dayXpAt: now, cool: {}, combatVersion: 1,
-      stats: Object.fromEntries(STATS.map((s) => [s, { v: 60, at: now }])), variety: varietyFor(at, species) };
+      stats: Object.fromEntries(STATS.map((s) => [s, { v: 60, at: now }])), variety: varietyFor(at, species), ...(shiny && !isSteeze(species) ? { shiny: true } : {}) };
     const placed = this.placement(playerId, pen, changes); // a free stall, GFR Farms when every stall is taken, or STEEZE bumping stall 4
     this.lastPlacement = placed;
     this.commitDoc(placed.changes); // ownership and removal from the mine survive a restart together
@@ -673,7 +676,7 @@ export class Barn {
     return { stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
       bugs: this.bugs(playerId).map((pen) => idOf(pen)).map((id) => ({ ...this.petView(playerId, id).pen, farmable: this.canTravel(playerId, this.penOf(playerId, id)) })),
       farm: this.farmBugs(playerId).map((pen) => { const lvl = levelFor(pen.xp, pen.cap); return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
-        evo: pen.evo || 0, style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) }; }) };
+        evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) }; }) };
   }
 
   /** The ring: every living bug, the caller's challenges and the recent fights. The same for a player with no bug. */
@@ -739,11 +742,11 @@ export class Barn {
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= (pen.cap || PAUSED_AT) ? null : xpFor(level + 1), cap: pen.cap || PAUSED_AT,
-      evo: pen.evo || 0, ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.parts ? { parts: pen.parts } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
+      evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.parts ? { parts: pen.parts } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
       needs: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, Math.round(v)])), cool,
       abilities: movesFor(c.id, level, pen.legacyAbilities || 0, pen.evo || 0), trait: traitFor(c.id),
       battle: battleFor(c.id, level, pen.legacyAbilities || 0, pen.battle, pen.evo || 0),
-      combat: { ...combatStats(level), stats: c.stats },
+      combat: { ...combatStats(level, c.id, pen.evo || 0), stats: effectiveStats(c.id, pen.evo || 0), archetype: archetypeOf(c.id, pen.evo || 0), lateBloomer: !!c.lateBloomer },
       arena: level >= BOUT_LEVEL, arenaLevel: BOUT_LEVEL, careXp: fadedXp(CARE_XP, level), mood: moodWord(needs), record: pen.record || { w: 0, l: 0, d: 0 },
       title: pen.record?.w >= 5 ? 'Barn Menace' : null,
       fainted: !!pen.faintedAt, ...(pen.faintedAt ? { recoverMs: Math.max(0, pen.faintedAt + RECOVER_MS - now), healCost: FAST_HEAL_COST, faintedAt: pen.faintedAt, faintedBy: pen.faintedBy || null, faintedIn: pen.faintedIn || 'mines' } : {}),
@@ -758,7 +761,7 @@ export class Barn {
 
   /** HP for display: percent, points out of the level's max, and whether a nurse visit would help. */
   hpOf(pen, level = levelFor(pen.xp, pen.cap)) {
-    const health = healthOf(pen), maxHp = combatStats(level).maxHp;
+    const health = healthOf(pen), maxHp = combatStats(level, pen?.species, pen?.evo || 0).maxHp;
     return { health, hp: health === 0 ? 0 : Math.max(1, Math.ceil((maxHp * health) / 100)), maxHp, hurt: health > 0 && health < 100 };
   }
   /**
@@ -995,7 +998,7 @@ export class Barn {
       if (!open) return [];
       const { petBornAt, ...shown } = open;
       const posted = this.bugs(p.id).find((kept) => kept.bornAt === petBornAt);
-      const hpMeta = posted ? this.hpOf(posted, open.fighter.level) : { health: open.fighter.health ?? 100, hp: combatStats(open.fighter.level).maxHp, maxHp: combatStats(open.fighter.level).maxHp, hurt: false };
+      const hpMeta = posted ? this.hpOf(posted, open.fighter.level) : { health: open.fighter.health ?? 100, hp: combatStats(open.fighter.level, open.fighter.species, open.fighter.evo || 0).maxHp, maxHp: combatStats(open.fighter.level, open.fighter.species, open.fighter.evo || 0).maxHp, hurt: false };
       const fighter = { ...open.fighter, ...hpMeta };
       // for someone else's bout: each of your bugs' chance against it, and what joining with that bug would cost
       const host = p.id !== playerId && corner.length && posted && { ...fighter, lunch: posted.lunch || null };
@@ -1600,6 +1603,7 @@ export class Barn {
     for (const k of ['gear', 'defense']) if (typeof st[k] === 'string' && st[k].startsWith('gear-')) o[k] = { id: st[k], shape: st[k].slice(5) };
     const evolved = pen || this.doc?.pens?.[playerId]; // an evolved bug's arm is part of how it looks, everywhere it is drawn
     if (evolved?.evo) { o.evo = evolved.evo; if (evolved.botched) o.botched = evolved.botched; }
+    if (evolved?.shiny && !isSteeze(evolved.species)) o.shiny = true;
     // its own base, ailments, faint fruit and colouring (engine/variety.js): stored, or what it would be given
     const variety = evolved && (cleanVariety(evolved.variety) || (idOf(evolved) && BY_ID[evolved.species] ? varietyFor(idOf(evolved), evolved.species) : null));
     if (variety) o.variety = variety;
@@ -1626,7 +1630,7 @@ export class Barn {
     if (pen.taken) throw new GameError(`${pen.name} is not here to let go.`, 409);
     if (rarityOf(pen.species) === LEGENDARY) throw new GameError('A legendary cannot be let go. There is only the one.', 409);
     if (isSteeze(pen.species)) throw new GameError(STEEZE_STUCK, 409);
-    const stray = { id: `stray:${playerId}:${pen.bornAt}`, species: pen.species, name: pen.name, level: levelFor(pen.xp, pen.cap), owner: this.store.players[playerId]?.name || 'Somebody', at: this.now() };
+    const stray = { id: `stray:${playerId}:${pen.bornAt}`, species: pen.species, name: pen.name, level: levelFor(pen.xp, pen.cap), owner: this.store.players[playerId]?.name || 'Somebody', at: this.now(), ...(pen.shiny ? { shiny: true } : {}) };
     const changes = { strays: [...(this.doc.strays || []), stray].slice(-STRAYS_KEPT) };
     if (pen === this.doc.pens[playerId]) { changes.pens = { ...this.doc.pens }; delete changes.pens[playerId]; }
     else changes.bench = { ...this.doc.bench, [playerId]: this.doc.bench[playerId].filter((kept) => kept !== pen) };

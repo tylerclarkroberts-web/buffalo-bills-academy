@@ -1,5 +1,5 @@
 /* A bug's trading card. The frame takes its type's colour (--tc); the paper and ink stay the same on every card. */
-.bugcard { --ink: #2a1a10; width: 300px; min-height: 468px; box-sizing: border-box; display: grid; grid-template-rows: auto auto auto 1fr auto auto auto auto; gap: 5px; padding: 12px 12px 8px;
+.bugcard { --ink: #2a1a10; width: 300px; min-height: 468px; box-sizing: border-box; display: grid; grid-template-rows: auto auto auto auto 1fr auto auto auto auto; gap: 5px; padding: 12px 12px 8px;
   border-radius: 14px; border: 7px solid var(--tc); color: var(--ink); font: 400 11px/1.3 var(--sans);
   background: radial-gradient(120% 70% at 20% 0%, rgba(255,255,255,.6), transparent 60%), linear-gradient(160deg, color-mix(in srgb, var(--tc) 28%, #f6ecd6), #efe2c4 55%, color-mix(in srgb, var(--tc) 18%, #e6d5b0));
   box-shadow: 0 0 0 2px #1a0e06, 0 8px 22px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.5); }
@@ -13,6 +13,11 @@
 .bc-window { border: 3px solid #b8964a; outline: 1px solid #5a421c; border-radius: 3px; background: radial-gradient(70% 80% at 50% 45%, color-mix(in srgb, var(--tc) 55%, #fff8e0), color-mix(in srgb, var(--tc) 55%, #2a1a10) 130%); box-shadow: inset 0 0 14px rgba(0,0,0,.35); aspect-ratio: 16 / 9; overflow: hidden; }
 .bc-art { width: 100%; height: 100%; display: block; image-rendering: pixelated; filter: drop-shadow(0 3px 0 rgba(0,0,0,.28)); }
 .bc-strip { margin: 0; padding: 2px 6px; text-align: center; font: 500 8.5px/1.25 var(--sans); background: linear-gradient(90deg, #c8a85a, #ecd690 30%, #ecd690 70%, #c8a85a); border-radius: 2px; color: #3a2a10; }
+.bc-stats { display: flex; align-items: center; gap: 6px; padding: 2px 4px; font: 600 9px/1.1 var(--mono); color: #3a2614; border-bottom: 1px solid rgba(42,26,16,.22); }
+.bc-stats span { display: inline-flex; align-items: baseline; gap: 2px; }
+.bc-stats i { font: 700 7.5px/1 var(--mono); opacity: .7; font-style: normal; }
+.bc-stats b { font: 700 10.5px/1 var(--mono); color: #1a0e06; }
+.bc-arch { margin-left: auto; font: 600 8.5px/1.1 var(--sans); font-style: italic; color: #5a3c1c; text-align: right; }
 .bc-moves { list-style: none; margin: 0; padding: 0; display: grid; align-content: space-evenly; }
 .bc-moves li { display: grid; grid-template-columns: 16px auto 1fr auto; align-items: baseline; gap: 6px; padding: 2px 0; border-bottom: 1px solid rgba(42,26,16,.22); }
 .bc-moves li.locked { opacity: .45; }
@@ -66,3 +71,9 @@
 .bc-quirk b { font-weight: 700; }
 .bc-quirk .bc-base { font-style: italic; opacity: .8; }
 .bc-tool { font-size: 8.5px; line-height: 1.25; background: rgba(220,230,240,.45); }
+.bc-shiny { margin-left: 6px; padding: 1px 5px; border-radius: 999px; background: #143642; color: #7af6ff; font: 700 8px/1.1 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.bugcard.shiny { box-shadow: 0 0 0 2px #1a0e06, 0 0 0 4px #7af6ff, 0 0 18px rgba(122,246,255,.55), 0 8px 22px rgba(0,0,0,.5); }
+.bugcard.shiny .bc-window { border-color: #7af6ff; }
+.bugcard.shiny .bc-foil { display: block; mix-blend-mode: screen; opacity: .75;
+  background: linear-gradient(125deg, transparent 22%, rgba(122,246,255,.55) 40%, rgba(255,244,160,.7) 50%, rgba(180,140,255,.5) 60%, transparent 78%);
+  background-size: 260% 100%; animation: bc-sheen 4s ease-in-out infinite; }

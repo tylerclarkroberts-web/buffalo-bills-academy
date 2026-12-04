@@ -248,10 +248,28 @@ export const traitFor = (species) => { const [name, text] = TRAITS[species] || [
 
 // What a level is worth: HP and move damage grow quadratically while Attack/Defense/Agility stats scale per level.
 export const GROWTH = { from: 1, hp: 6, hpCurve: 0.08, dmg: 0.04, dmgCurve: 0.0006, stat: 0.02 };
-export function combatStats(level) {
+export const LATE_BLOOM_BONUS = { 1: { hp: 2, atk: 3, def: 1, spd: 1 }, 2: { hp: 3, atk: 4, def: 1, spd: 1 } };
+const clampStat = (n) => Math.max(1, Math.min(8, Math.round(n)));
+export function effectiveStats(species, evo = 0) {
+  const bug = BY_ID[species];
+  const base = bug?.stats || { hp: 3, atk: 3, def: 3, spd: 3 };
+  const raw = { hp: base.hp ?? 3, atk: base.atk ?? 3, def: base.def ?? 3, spd: base.spd ?? 3 };
+  if (!bug?.lateBloomer || evo < 1) return raw;
+  const b = LATE_BLOOM_BONUS[evo >= 2 ? 2 : 1];
+  return { hp: clampStat(raw.hp + b.hp), atk: clampStat(raw.atk + b.atk), def: clampStat(raw.def + b.def), spd: clampStat(raw.spd + b.spd) };
+}
+export const statTotal = (stats) => (stats?.hp ?? 3) + (stats?.atk ?? 3) + (stats?.def ?? 3) + (stats?.spd ?? 3);
+export function archetypeOf(species, evo = 0) {
+  const bug = BY_ID[species];
+  if (bug?.lateBloomer && evo >= 1) return 'Awakened Titan';
+  return bug?.archetype || 'Scrapper';
+}
+export function combatStats(level, species = null, evo = 0) {
   const g = Math.max(0, Math.min(LEVEL_CAP, Number.isFinite(level) ? Math.floor(level) : 3) - GROWTH.from);
+  const baseHp = Math.round(100 + g * GROWTH.hp + g * g * GROWTH.hpCurve);
+  const hpMult = species && BY_ID[species] ? 1 + (effectiveStats(species, evo).hp - 3) * 0.10 : 1;
   return {
-    maxHp: Math.round(100 + g * GROWTH.hp + g * g * GROWTH.hpCurve),
+    maxHp: Math.max(1, Math.round(baseHp * hpMult)),
     damageMultiplier: Math.round((1 + g * GROWTH.dmg + g * g * GROWTH.dmgCurve) * 1000) / 1000,
     statScale: Math.round((1 + g * GROWTH.stat) * 1000) / 1000,
   };

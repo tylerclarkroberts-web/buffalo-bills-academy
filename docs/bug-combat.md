@@ -50,6 +50,14 @@ Strategic differentiation also separates rarity, type and evolution stage (`serv
 - **Type chemistry (`CHEMISTRY`):** Special moves (not Basic, Duck & Counter or Cheap Shot) landed at a type advantage trigger bonus effects by attacker type (Fire superheats through guard, Water cleanses debuffs and dazes, Sonic adds 1 cooldown turn, Brawler strips guards/spines and weakens, Dazzle inflicts -10% aim, Flier gains +10% dodge, Shell gains 25% guard, Ambush hits harder below 75% HP, Toxic deals at least 3.5% max HP poison).
 - **Stage perks (`evoPerkFor`):** Stage I bugs get *Underfoot* (+8% dodge and +10% special damage against evolved foes); Stage II bugs get *Acid Carapace* (+6% special damage and 25% resistance to poison/weaken) plus Lv 15 move mastery (visual `variety` stays strictly cosmetic); Stage III bugs get *Donor Splice* (+10% damage to and -10% taken from types their sacrificed donor's type beats, or *Reinforced Frame* -6% direct hit damage taken) plus Lv 23 capstone mastery.
 
+## Base Stats, Archetypes & Late Bloomers
+
+Every combat species defines four base stats (`hp`, `atk`, `def`, `spd` in `server/engine/bugs.js`, rated `1`–`7` at Stage I) plus an `archetype` label (*Speedster*, *Glass Cannon*, *Bruiser*, *Juggernaut*, *Wall*, *Late Bloomer*, etc.). Stat totals vary intentionally instead of flattening every species to a shared sum:
+- `hp` scales maximum HP cleanly via `combatStats(level, species, evo)` in `server/engine/bug-combat.js` (`1 + (hp - 3) * 0.10` around the baseline curve, so a `hp: 7` tank reaches ~`1.40×` standard HP while a `hp: 1` sprite is fragile).
+- `atk`, `def` and `spd` weight strike power, guard/evasion and initiative (`1.15` stat weight in `blow`, `server/engine/bout.js`).
+- **Late Bloomers** (`lateBloomer: true` on `bocydium`, `helicopsyche`, `onymacris`, `pyrrhocoris`, `micronecta`) start with awkward Stage I stat totals (`8–9`) and gain `LATE_BLOOM_BONUS` (`+2` per stat at `evo >= 1`, `+3` at `evo >= 2`, up to `8`) upon evolving via purple acid or donor splice.
+- Every bug has a **1 in 64** chance (`SHINY_ODDS` in `server/engine/shiny.js`) to roll a purely cosmetic alternate **Shiny** palette, persisted on the pen (`shiny: true`) and never affecting combat math.
+
 A special has one of eleven effects (`EFFECTS` in `server/engine/bug-combat.js`): guard, venom, pierce, heal and weaken, Steeze's flourish, and five that only a few species have, each from a fact on its sheet:
 
 | Effect | What it does | Who has it |
@@ -126,7 +134,7 @@ Each type also gives every bug in it one perk, whatever its species or level (`P
 
 The numbers were set by fighting every pairing at levels 1, 5 and 10 until each type's record sat within about five points of even, with the edge still worth 77% to 78%. Ambush is the low one at level 10, about 45%: more of the newer species are Toxic and Dazzle, which beat it. The move panel's odds count the perks: a Toxic bug's strike shows its poison, an Ambush bug's first strike shows 100%.
 
-A bug's type is on its card (the Barn's Card tab, with its moves, trait and what it beats), beside its name in the stall, the ring's roster and a fight, and in the mine's line when a wild bug is first seen. Each species is also Common, Uncommon or Rare (`rarityOf`). The uncommon ones are those whose own sheet says they are rare, threatened, barely known or a record holder. Eight are Rare, with one more stat point than everything else (10, not 9): the Asian Bombardier Beetle, Shrill Thorntree Cicada, Sea Skater, Diabolical Ironclad Beetle, New Zealand Glowworm, Black Beauty Stick Insect, Emerald Cockroach Wasp and Exploding Ant. An egg is always a common; uncommon and rare bugs are only met wild, and a rare only on a rough day (see [Acid Mines](acid-mines.md)).
+A bug's type is on its card (the Barn's Card tab, with its moves, trait, 4-stat archetype and what it beats), beside its name in the stall, the ring's roster and a fight, and in the mine's line when a wild bug is first seen. Each species is also Common, Uncommon, Rare or Legendary (`rarityOf`), with higher tiers and specialists carrying wider asymmetric 4-stat budgets (`hp`, `atk`, `def`, `spd` rather than a fixed 9/10/11 sum). An egg is always a common; uncommon and rare bugs are only met wild, and a rare only on a rough day (see [Acid Mines](acid-mines.md)).
 
 ## The ring, challenges and open bouts
 
