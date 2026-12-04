@@ -409,12 +409,13 @@ export class Circuit {
     const wildShiny = wild && !isSteeze(foe.species) && isShinySeed(`circuit:${fightId}:${stop.id}:${pid}`);
     const elite = stop.kind === 'judge' || stop.kind === 'champion', major = stop.kind === 'leader' || stop.kind === 'boss';
     const cpuSpec = elite ? { mood: 90, gear: 0.04, defense: 0.04 } : major ? { mood: 80, gear: 0.02, defense: 0.02 } : { mood: 70, gear: 0, defense: 0 };
-    const fighters = [{ ...this.barn.fighter(pid, pen), owner: ownerName, ...(prizes.length ? { prizes } : {}), ...(health != null ? { health } : {}), ...(stop.rule === 'tribute' ? { lunch: null } : {}) },
+    const lead = run ? { ...this.barn.fighter(pid, pen), owner: ownerName } : this.barn.squadFighters(pid, pen, { owner: ownerName }).lead;
+    const fighters = [{ ...lead, ...(prizes.length ? { prizes } : {}), ...(health != null ? { health } : {}), ...(stop.rule === 'tribute' ? { lunch: null } : {}) },
       wild ? { species: foe.species, name: foe.name, level: foe.level, wild: true, ...(wildShiny ? { style: { shiny: true } } : {}) } : // nobody's bug: no drilling, no gear
       { species: foe.species, name: foe.name, level: foe.level, ...cpuSpec, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
         ...(run?.foeHp != null ? { health: run.foeHp } : {}), ...(lunch ? { lunch } : {}), ...(stop.rule ? { rule: stop.rule, tell: stop.tell } : {}) }];
     this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, bugs: [pen.bornAt, null], seed: `${this.now()}:${fightId}`, watching: [pid],
-      onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition: rematch }) });
+      squadEnabled: [!run, false], onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition: rematch }) });
     if (run) { run.live = fightId; me.run = run; }
     this.save();
     return this.view(pid);

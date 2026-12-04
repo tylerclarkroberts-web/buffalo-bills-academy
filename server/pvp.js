@@ -302,13 +302,13 @@ export class Pvp {
     const pick = (pid) => (this.fights.fightOf(pid) ? { ...LOANER, loaner: true, ownerName: this.store.players[pid]?.name } : this.bugOf(pid));
     const fa = pick(a), fb = pick(b);
     const fighter = (f, pid) => (f.loaner ? { species: f.species, name: `${f.name} (on loan)`, level: f.level, owner: f.ownerName }
-      : { ...this.barn.fighter(pid, this.barn.doc.pens[pid]), owner: f.ownerName });
+      : this.barn.squadFighters(pid, this.barn.doc.pens[pid], { owner: f.ownerName }).lead);
     const battle = { id, a, b, startedAt: now, lastSeen: { [a]: now, [b]: now }, over: null,
       bugs: { a: fa.loaner ? null : { bornAt: fa.bornAt, xp: fa.xp, cap: fa.cap }, b: fb.loaner ? null : { bornAt: fb.bornAt, xp: fb.xp, cap: fb.cap } },
       benched: { a: fa.benched || null, b: fb.benched || null } };
     // The same fight the Barn runs (server/fights.js): one action a beat, each miner lining up moves or leaving it to the bug.
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, b], fighters: [fighter(fa, a), fighter(fb, b)], bugs: [fa.loaner ? null : fa.bornAt, fb.loaner ? null : fb.bornAt], seed: `${now}:${this.randInt(1e9)}`, watching: [a, b],
-      onFinish: (fight) => this.fought(battle, fight) });
+      squadEnabled: [!fa.loaner, !fb.loaner], onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id); this.inBattle.set(b, id);
     for (const pid of [a, b]) { this.mines.holds.delete(pid); const pr = this.presence.get(pid); if (pr) pr.lastBattle = id; }
     return battle;
@@ -353,8 +353,9 @@ export class Pvp {
     const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.shiny ? { shiny: true } : {}), ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
       bugs: { a: { bornAt: mine.bornAt, xp: mine.xp, cap: mine.cap }, b: null }, benched: { a: null, b: null },
       rage: this.barn.gymOf?.(this.barn.penOf(a, bug))?.rage || 0 }; // the Bug Gym: its roid rage chance, as it walked in
+    const myLead = this.barn.penOf(a, bug), leadFighter = this.barn.squadFighters(a, myLead, { owner: mine.ownerName }).lead;
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], bugs: [mine.bornAt, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
-      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
+      squadEnabled: [true, false], fighters: [leadFighter, { species, name: battle.wild.name, level, wild: true, ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
       onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id);
     this.mines.holds.delete(a); const pr = this.presence.get(a); if (pr) pr.lastBattle = id;
@@ -462,7 +463,7 @@ export class Pvp {
     return { ...this.fights.view(battle.fight, pid, have), benched: battle.benched?.[side] || null,
       // against a wild bug: how many jars you carry, whether a stall is free, and the chance one holds right now (0 until it is weak enough)
       // against a wild bug; once it is knocked out: how many jars you carry, whether a stall is free, the throws left, the chance one holds and the level it would arrive at
-      ...(battle.wild ? { wild: true, wildId: battle.wild.id, rarity: rarityOf(battle.wild.species), ...(wildJar ? { jar: wildJar } : {}) } : {}),
+      ...(battle.wild ? { wild: true, wildId: battle.wild.id, rarity: rarityOf(battle.wild.species), jarsHave: this.shop.jars(pid), ...(wildJar ? { jar: wildJar } : {}) } : {}),
       over: battle.over ? { won: battle.over.winner === side, reason: battle.over.reason, ...(battle.over.caught ? { caught: battle.over.caught } : {}), ...(battle.over.farm ? { farm: true } : {}), ...(battle.over.bumped ? { bumped: battle.over.bumped } : {}), ...(battle.over.awake ? { awake: true } : {}), ...(battle.over.rage ? { rage: battle.over.rage } : {}), raid: rec ? this.publicRaid(rec, pid) : null,
         // what happened to your own bug: XP (with the win bonus), level change, and whether it fainted
         bug: mine && !mine.skipped ? { xp: mine.xp || 0, bonus: mine.bonus || 0, fainted: !!mine.fainted, levelBefore: mine.levelBefore, levelAfter: mine.levelAfter, xpBar: this.xpBar((xpBefore || 0) + (mine.xp || 0), battle.bugs?.[side]?.cap) } : null,
@@ -473,7 +474,7 @@ export class Pvp {
     this.touch(player.id); this.sweep();
     const id = this.inBattle.get(player.id), battle = id && this.battles.get(id);
     if (!battle || battle.id !== String(body.battleId || '')) throw new GameError('That battle is over.', 409);
-    if (!this.fights.line(battle.fight, player.id, body.moves, { bluff: !!body.bluff })) throw new GameError('Your bug does not know that one.', 400);
+    if (!this.fights.line(battle.fight, player.id, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('Your bug does not know that one.', 400);
     return { battle: this.battleView(battle, player.id, body.have) };
   }
   /** Walking away from a battle (clocking out, closing the page for good) is a forfeit. */
@@ -490,7 +491,11 @@ export class Pvp {
     battle.over = { winner: winnerSide, reason, at: this.now(), raid: null, ...(caught ? { caught } : {}) };
     const fight = battle.fight, w = winnerSide === 'a' ? 0 : 1;
     this.fights.finish(fight, reason === 'draw' ? null : w, reason); // stops a fight that was walked out on; a no-op when it ran its course
-    for (const [k, i] of [['a', 0], ['b', 1]]) if (battle.bugs?.[k] && fight.S.side[i].ate) this.barn?.lunchEaten?.(battle[k], battle.bugs[k].bornAt); // a packed lunch eaten in the fight is gone, however it ended
+    for (const [k, i] of [['a', 0], ['b', 1]]) if (battle.bugs?.[k]) {
+      const party = fight.S.party?.[i] || [];
+      for (const entry of party) if (entry.entered && entry.state?.ate && entry.bornAt != null) this.barn?.lunchEaten?.(battle[k], entry.bornAt);
+      if (!party.length && fight.S.side[i].ate) this.barn?.lunchEaten?.(battle[k], battle.bugs[k].bornAt);
+    }
     if (battle.wild) { this.wildOver(battle, winnerSide, reason, fight); this.logBattle(battle, w, reason); return; }
     if (reason === 'abandoned') return; // nobody left to collect, and nobody to tell
     if (reason === 'draw') { this.logBattle(battle, null, reason); return; }

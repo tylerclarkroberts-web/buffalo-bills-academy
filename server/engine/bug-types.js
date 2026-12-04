@@ -159,3 +159,21 @@ export const CHEMISTRY = {
   dazzle: { name: 'Daze', description: 'Specials on a countered foe daze aim (−10% on its next swing).' },
 };
 export const chemistryFor = (type) => CHEMISTRY[type] || null;
+
+const IGNORE_EFF = new Set(['heal', 'bounce', 'parry', 'flourish', 'swap', 'snack']);
+/** Type matchup chip shown on move & squad buttons (honours fire ants rafting over Water). */
+export function matchupTag(attSpecies, defSpecies, effect = 'strike') {
+  if (!attSpecies || !defSpecies || attSpecies === 'steeze' || defSpecies === 'steeze') return null;
+  if (IGNORE_EFF.has(effect)) return null;
+  const at = typeOf(attSpecies), dt = typeOf(defSpecies);
+  if ((attSpecies === 'solenopsis' && dt === 'water') || (defSpecies === 'solenopsis' && at === 'water')) return null;
+  const e = edge(at, dt);
+  if (e > 0) return { edge: 1, label: '2× CRUSHES', tone: 'super' };
+  if (e < 0) return { edge: -1, label: '½× WEAK', tone: 'weak' };
+  return null;
+}
+
+/** Squad switch card matchup indicator against the active opponent. */
+export function squadMatchupTag(candidateSpecies, foeSpecies) {
+  return matchupTag(candidateSpecies, foeSpecies, 'strike') || { edge: 0, label: 'EVEN', tone: 'even' };
+}
