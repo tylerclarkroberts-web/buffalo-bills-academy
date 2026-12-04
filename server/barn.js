@@ -21,7 +21,7 @@ import { cents } from './accounts.js';
 import { PATHS, GEAR, CREATINE_MS, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
 
-export const EGG_CHANCE = 15000; // out of 100,000 shifts (15%) with an empty barn
+export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
 export const STALL_COSTS = [1500, 2000, 2000]; // the fourth, fifth and sixth stall (v149: the last two were $4,000 and $10,000)
 export const BENCH_SLOW = 5;                    // a stalled bug lives this many times slower than the partner
