@@ -43,6 +43,8 @@ export function classify(type, note = '') {
     case 'barn-heal': return { source: 'barn', sub: 'Expedited recovery' };
     case 'barn-evolve': return { source: 'barn', sub: 'Evolution bill' };
     case 'barn-stall': return { source: 'barn', sub: 'Built a stall' };
+    case 'shop-refund': return { source: 'store', sub: 'Price refund' };
+    case 'barn-bounty': return { source: 'barn', sub: 'Foreman bounty' };
     case 'barn-gym': return { source: 'barn', sub: 'Bug Gym' };
     case 'barn-trade': return { source: 'barn', sub: /held/.test(n) ? 'Trade offer held' : /returned/.test(n) ? 'Trade offer returned' : 'Bug sold in a trade' };
     case 'install-bonus': return { source: 'other', sub: 'Home-screen bonus' };

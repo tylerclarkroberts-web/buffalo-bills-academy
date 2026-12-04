@@ -14,7 +14,8 @@ import { Fights } from './fights.js';
 import { movesFor, battleFor, combatStats, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
-import { rarityOf, LEGENDARY } from './engine/bug-types.js';
+import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES } from './engine/bug-types.js';
+import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
 import { PATHS, GEAR, CREATINE_MS, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
@@ -52,6 +53,11 @@ export function bugLostToHeeshee(barn, playerId, mines = barn?.mines) {
   return !!(cur && !cur.settlement && cur.heesheeStolen);
 }
 
+// The Foreman's bounty: he wants one type of bug each mine day (Mountain time), the same for everyone and every type in
+// turn, and buys one a player a day. By rarity, a little over what the jars for a catch cost (about $250, $310 and $455),
+// so a spare bug is worth something but nobody can live off it. No price, no sale: that keeps legendaries out.
+export const BOUNTY = { 1: 300, 2: 400, 3: 550 };
+export const bountyType = (now) => LIVE_TYPES[(Date.parse(mineDay(now)) / (24 * 3600e3)) % LIVE_TYPES.length];
 const STRAYS_KEPT = 50;                         // released bugs loose in the mines at once; the oldest wander off for good
 /** What names one bug among its owner's: when its egg was picked up (rows from before stalls: when it hatched). */
 export const idOf = (pen) => pen.eggAt || pen.bornAt;
@@ -206,7 +212,7 @@ export class Barn {
     this.gymInt = gymInt || ((n) => crypto.randomInt(n)); // the sparring pit's
     this.doc = store.loadDoc('barn', { pens: {}, names: {}, count: {} });
     this.doc.pens ||= {}; this.doc.names ||= {}; this.doc.count ||= {}; this.doc.graves ||= {};
-    this.doc.challenges ||= []; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {};
+    this.doc.challenges ||= []; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {};
     this.fights = fights || new Fights({ now }); // the mine shares this one (server/app.js)
     let dirty = this.migrate() > 0;
     // The Bugdex. Every fight anywhere starts in `fights`, so that is where bugs are met, each in the form it fought in
@@ -477,6 +483,27 @@ export class Barn {
     if (this.fights.fightOf(playerId)) return 'Not while one of your bugs is in a fight.';
     if (this.store.players?.[playerId]?.barnBouts?.open?.petBornAt === pen.bornAt) return `${pen.name} has an open bout posted. Cancel it first.`;
     return 'It cannot go right now.';
+  }
+  /** What the Foreman wants today, which of this player's bugs he would take and for how much, and what he already bought. */
+  bounty(playerId) {
+    const now = this.now(), type = bountyType(now), row = this.doc.bounty[playerId];
+    const wanted = (pen) => typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
+    return { type, next: bountyType(now + DAY), pays: BOUNTY, sold: row?.day === mineDay(now) ? { name: row.name, paid: row.paid } : null,
+      bugs: [...(this.doc.bench[playerId] || []).filter((pen) => this.canTravel(playerId, pen)), ...this.farmBugs(playerId)].filter(wanted)
+        .map((pen) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, pay: BOUNTY[rarityOf(pen.species)] }))
+        .sort((a, b) => a.level - b.level) };
+  }
+  /** Sell him one. It does not come back. The bug and the day are written before the money, so a crash can never pay twice. */
+  sellBounty(playerId, bug) {
+    this.refresh(playerId);
+    const { sold, bugs } = this.bounty(playerId), it = bugs.find((x) => x.id === Number(bug));
+    if (sold) throw new GameError('The Foreman has had his bug for today.', 409);
+    if (!it) throw new GameError('That is not what the Foreman asked for.', 409);
+    const rest = (list) => (list || []).filter((pen) => idOf(pen) !== it.id), player = this.accounts.ensure(this.store.players[playerId]);
+    this.commitDoc({ bench: { ...this.doc.bench, [playerId]: rest(this.doc.bench[playerId]) }, farm: { ...this.doc.farm, [playerId]: rest(this.farmBugs(playerId)) },
+      bounty: { ...this.doc.bounty, [playerId]: { day: mineDay(this.now()), name: it.name, paid: it.pay } } });
+    this.accounts.change(player, it.pay, 'barn-bounty', `Foreman's bounty: ${it.name}`);
+    this.expireBouts(); // a challenge naming it can never start now
   }
   /** Champion plus runners-up for the leaderboard, from this barn's live pens and stalls. */
   strongestTrainers(opts) { return strongestTrainers(this, opts); }
@@ -1663,7 +1690,7 @@ export class Barn {
   }
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
     if (!this.has(playerId) && !this.doc.dex[playerId] && !this.farmBugs(playerId).length) return;
-    delete this.doc.pens[playerId]; delete this.doc.bench[playerId]; delete this.doc.farm[playerId]; delete this.doc.stalls[playerId]; delete this.doc.graves[playerId]; delete this.doc.dex[playerId]; this.save();
+    delete this.doc.pens[playerId]; delete this.doc.bench[playerId]; delete this.doc.farm[playerId]; delete this.doc.stalls[playerId]; delete this.doc.graves[playerId]; delete this.doc.dex[playerId]; delete this.doc.bounty[playerId]; this.save();
   }
 }
 function moodWord(n) {

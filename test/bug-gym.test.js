@@ -53,8 +53,8 @@ function winRate(a, b, n = 200) {
 test('every path exists with the agreed flavour', () => {
   assert.deepEqual(PATH_IDS, ['clean', 'spar', 'overwork', 'roids', 'cooldown']);
   assert.equal(PATHS.roids.needs.mood, -40, 'roids tank mood by 40');
-  assert.ok(PATHS.roids.roid * ROID_POWER >= 0.2, 'one vial is at least +20% damage');
-  assert.equal(POWER_CAP, FIT_CAP + 0.6);
+  assert.equal(PATHS.roids.roid * ROID_POWER, 0.12, 'one vial is +12% damage');
+  assert.equal(POWER_CAP, FIT_CAP + 0.3);
 });
 
 test('clean workout: modest power, mood up, zero unruliness, zero mine penalty, zero rage', (t) => {
@@ -100,14 +100,14 @@ test('steroids clearly tank mood and make the bug way stronger, with a heavy unr
   const r = f.train('roids').gym;
   assert.equal(r.delta.mood, -40, 'mood drops 40 points');
   assert.equal(r.before.needs.mood - r.after.needs.mood, 40);
-  assert.equal(r.after.power, 0.24, '+24% damage from one vial');
+  assert.equal(r.after.power, 0.12, '+12% damage from one vial');
   assert.ok(r.after.bulk > 0, 'and more health');
-  assert.equal(r.cost, 25); assert.equal(f.store.players.ann.bankroll, 2000 - 25);
+  assert.equal(r.cost, 250); assert.equal(f.store.players.ann.bankroll, 2000 - 250);
   assert.ok(r.after.unruly >= 25); assert.ok(r.after.mineSpeed <= 0.85); assert.ok(r.after.rage >= 0.2);
   assert.ok(f.bug().needs.mood < before.needs.mood - 35, 'the Barn mood meter shows it');
   f.train('roids');
   const g = f.bug().gym;
-  assert.ok(g.power >= 0.45, `two vials: ${g.power}`);
+  assert.ok(g.power >= 0.22, `two vials: ${g.power}`);
   assert.ok(g.rage >= 0.45, `rage ${g.rage}`);
   assert.ok(g.mineSpeed <= 0.7, `pace ${g.mineSpeed}`);
   assert.ok(f.bug().needs.mood <= 15, 'two vials: miserable');
@@ -119,9 +119,9 @@ test('steroid power is real in the ring: bigger hits, more HP, and it wins far m
   assert.equal(clean.gym, undefined, 'an untrained bug carries nothing extra');
   f.train('roids'); f.clock.now -= HOUR; f.train('roids');
   const juiced = f.barn.fighter('ann', f.barn.doc.pens.ann);
-  assert.ok(juiced.gym >= 0.45 && juiced.bulk > 0 && juiced.slow > 0);
+  assert.ok(juiced.gym >= 0.22 && juiced.bulk > 0 && juiced.slow > 0);
   const S0 = startBout(clean, clean, 'x'), S1 = startBout({ ...juiced, mood: clean.mood }, clean, 'x'); // same condition: the gym alone
-  assert.ok(S1.side[0].boost / S0.side[0].boost >= 1.45, 'damage multiplier');
+  assert.ok(S1.side[0].boost / S0.side[0].boost >= 1.22, 'damage multiplier');
   assert.ok(S1.maxHp[0] > S0.maxHp[0], 'more health');
   const even = winRate({ ...clean, mood: 90 }, { ...clean, mood: 90 });
   const roided = winRate({ ...juiced, mood: 90 }, { ...clean, mood: 90 });
@@ -293,14 +293,14 @@ test('one workout per bug per Pacific day: locked until midnight PT, blocked tri
   for (const path of PATH_IDS) {
     assert.throws(() => f.barn.train('ann', path), (e) => e.status === 409 && e.code === 'gym_cooldown' && e.data.readyAt === midnight && e.data.readyIn === left3 && e.message.includes(`Next workout in ${wait}`), path);
   }
-  assert.equal(f.store.players.ann.bankroll, cash, 'no $25 for a refused vial');
+  assert.equal(f.store.players.ann.bankroll, cash, 'no $250 for a refused vial');
   assert.deepEqual(f.barn.doc.pens.ann, pen, 'a refused try changes nothing on the bug');
   assert.equal(f.bug().gym.readyIn, left3);
   f.clock.now = midnight - 1;
   assert.throws(() => f.barn.train('ann', 'roids'), (e) => e.code === 'gym_cooldown' && e.data.readyIn === 1);
   f.clock.now = midnight;
   const r = f.barn.train('ann', 'roids');
-  assert.equal(r.gym.cost, 25);
+  assert.equal(r.gym.cost, 250);
   assert.equal(f.barn.doc.pens.ann.gymLastAt, midnight, 'a workout at midnight uses the new Pacific day');
   assert.equal(r.gym.after.readyAt, undefined, 'the result card numbers are the gym view only');
   assert.equal(f.bug().gym.readyAt, nextGymMidnight(midnight));

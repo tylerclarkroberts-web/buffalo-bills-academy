@@ -110,9 +110,9 @@ test('each piece of gear does its one job, inside the caps', () => {
   // sweatband: Cool Down flushes 50% more
   const cool = workout('cooldown', on('sweatband'), { roid: 80, strain: 80, at: 1000 }).gym;
   assert.equal(cool.roid, 50); assert.equal(cool.strain, 80 - 52);
-  // GLP-1: +5% HP (inside +20%), twice the fade, and it sulks
+  // GLP-1: +5% HP (inside +10%), twice the fade, and it sulks
   assert.equal(gymView({ gear: on('glp1') }, 0).bulk, 0.05);
-  assert.equal(gymView({ roid: 100, at: 0, gear: on('glp1') }, 0).bulk, 0.2, 'HP ceiling unchanged');
+  assert.equal(gymView({ roid: 100, at: 0, gear: on('glp1') }, 0).bulk, 0.1, 'HP ceiling unchanged');
   assert.equal(gymAt({ roid: 40, at: 1 }, 10 * HOUR + 1).roid, 32.5);
   assert.equal(gymAt({ roid: 40, at: 1, gear: { glp1: 1e15 } }, 10 * HOUR + 1).roid, 25);
   assert.equal(gymAt({ roid: 40, at: 1, gear: { glp1: 4 * HOUR + 1 } }, 10 * HOUR + 1).roid, 40 - 0.75 * 14, 'only while it was on');
