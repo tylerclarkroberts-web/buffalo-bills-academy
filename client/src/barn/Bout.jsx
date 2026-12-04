@@ -6,11 +6,13 @@ import { money } from '../util.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { planBout, locate, drawBout, styleOf, STYLES, EFFECT_COLOR, introLine, verdictLine } from './boutFx.js';
 import { voice, sfx, music, announce } from './sfx.js';
+import { spriteCanvas } from './sprite.js';
 import { navigate } from '../App.jsx';
 import { TypeChip } from './BugCard.jsx';
 import FactCard from './FactCard.jsx';
 import { shouldShowCatchFacts } from '../../../server/engine/bug-facts.js';
 import { TYPES, typeOf, edge, perkFor, rarityOf, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
+import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { evoPerkFor } from '../../../server/engine/bug-combat.js';
 import SteezeShow from './SteezeShow.jsx';
 import './barn.css';
@@ -71,62 +73,181 @@ function explain(m, them) {
 /** Merge a page of a live fight (the server sends only the blows after `from`) into what the page already holds. */
 export const mergeFight = (held, page) => ({ ...page, rounds: [...(held?.id === page.id ? held.rounds : []).slice(0, page.from || 0), ...page.rounds] });
 
-const TOSS = { fly: 600, shake: 1300, after: 1300 }; // ms: the jar in the air, rocking on the bug, and the result on show
+const pauseMs = (ms) => new Promise((done) => setTimeout(done, ms));
 /**
- * A wild bug your bug has knocked out: throw a jar before it comes to. The jar flies across the ring and rocks on the
- * bug while the server decides; then it clicks shut or the bug squeezes out. Says what a throw is worth and how many are left.
+ * A wild bug your bug has knocked out: pick any carried jar tier and chuck it before the bug wakes.
+ * Plays 1–2–3 suspense wobbles zoomed onto the tunnel floor: *CLICK!* sparkles or a lid blowout + free swing.
  */
-function Jar({ jar, level, onJar, setToss, reduced }) {
+function Jar({ jar, jarOptions = null, level, onJar, setToss, reduced }) {
   const [said, setSaid] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { if (!said) return undefined; const id = setTimeout(() => setSaid(''), 2200); return () => clearTimeout(id); }, [said]);
-  const why = !jar.have ? 'No jars to catch it with' : !jar.room ? 'No free stall to keep it in' : '';
+  const ownedOpts = (jarOptions || []).filter((o) => o.have > 0);
+  const [pickedId, setPickedId] = useState(() => ownedOpts.find((o) => o.id === 'jar')?.id || ownedOpts[0]?.id || 'jar');
+  const activeId = ownedOpts.some((o) => o.id === pickedId) ? pickedId : (ownedOpts[0]?.id || 'jar');
+  const sel = (jarOptions || []).find((o) => o.id === activeId) || { id: activeId, short: JAR_TIERS[activeId]?.short || 'Jar', name: JAR_TIERS[activeId]?.name || 'Specimen Jar', chance: jar.chance, have: jar.have, boosted: false, master: false };
+  useEffect(() => { if (!said) return undefined; const id = setTimeout(() => setSaid(''), 3400); return () => clearTimeout(id); }, [said]);
+  const why = !jar.have ? 'No jars or bags to catch it with' : !jar.room ? 'No free stall to keep it in' : '';
   const throwIt = async () => {
-    setBusy(true); setToss(reduced ? 'shake' : 'fly'); sfx.whiff?.();
-    const rock = reduced ? null : setTimeout(() => setToss('shake'), TOSS.fly);
-    const landed = new Promise((done) => setTimeout(done, reduced ? 400 : TOSS.fly + TOSS.shake));
-    const out = await onJar(landed); // true (caught), false (it got out) or the server's reason for refusing; the catch is not shown before the jar lands
-    if (out !== true && out !== false) { clearTimeout(rock); setToss(null); setSaid(String(out)); setBusy(false); return; }
-    await landed;
-    setToss(out ? 'held' : 'miss'); if (out) sfx.fanfare?.(); else sfx.nope?.();
-    setTimeout(() => setToss(null), TOSS.after);
+    setBusy(true);
+    let finishReveal;
+    const landed = new Promise((done) => { finishReveal = done; });
+    setToss({ phase: reduced ? 'wobble' : 'fly', jar: activeId, step: 0, total: 3 });
+    if (!reduced) sfx.whiff?.();
+    const res = await onJar(landed, jarOptions ? activeId : undefined);
+    const held = typeof res === 'object' && res !== null ? res.held : res;
+    if (held !== true && held !== false) {
+      finishReveal?.();
+      setToss(null);
+      setSaid(String(held));
+      setBusy(false);
+      return;
+    }
+    const shakes = typeof res === 'object' && res !== null && res.shakes ? res.shakes : (held ? 3 : 2);
+    const usedJar = typeof res === 'object' && res !== null && res.jar ? res.jar : activeId;
+    const freeSwing = typeof res === 'object' && res !== null ? res.freeSwing : null;
+    if (reduced) {
+      await pauseMs(260);
+    } else {
+      await pauseMs(420);
+      sfx.jarThunk?.();
+      for (let s = 1; s <= shakes; s++) {
+        setToss({ phase: 'wobble', jar: usedJar, step: s, total: 3 });
+        sfx.jarWobble?.(s);
+        await pauseMs(380);
+        setToss({ phase: 'pause', jar: usedJar, step: s, total: 3 });
+        await pauseMs(420);
+      }
+    }
+    if (held) {
+      setToss({ phase: 'held', jar: usedJar, step: shakes, total: 3 });
+      sfx.jarClick?.();
+      sfx.fanfare?.();
+      await pauseMs(reduced ? 320 : 950);
+      finishReveal?.();
+      setToss(null);
+    } else {
+      setToss({ phase: 'miss', jar: usedJar, step: shakes, total: 3, freeSwing });
+      sfx.lidPop?.();
+      setTimeout(() => sfx.whack?.(2), reduced ? 40 : 180);
+      if (freeSwing?.line) setSaid(freeSwing.line);
+      await pauseMs(reduced ? 420 : 1350);
+      finishReveal?.();
+      setToss(null);
+    }
     setBusy(false);
   };
-  return <button className={`btn small bout-jar${why ? '' : ' ready'}`} onClick={throwIt} disabled={busy || !!why} data-test="bout-jar">
-    {said || why || `Throw a jar · ${pct(jar.chance)} to hold${jar.keeps < level ? ` · arrives Lv ${jar.keeps}` : ''}`}<small> · {jar.left} {jar.left === 1 ? 'throw' : 'throws'} left{jar.have > 0 ? `, ${jar.have} ${jar.have === 1 ? 'jar' : 'jars'}` : ''}{jar.farm ? ' · stalls full: to GFR Farms' : jar.bumped ? ` · stalls full: ${jar.bumped} to GFR Farms` : ''}</small>
-  </button>;
+  return (
+    <div className="bout-jar-wrap" data-test="bout-jar-wrap">
+      {jarOptions && ownedOpts.length > 0 && (
+        <div className="bout-jar-tiers" role="radiogroup" aria-label="Container tier" data-test="bout-jar-tiers">
+          {ownedOpts.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={o.id === activeId}
+              disabled={busy}
+              className={`bout-jar-opt${o.id === activeId ? ' on' : ''}${o.boosted ? ' boost' : ''}${o.master ? ' master' : ''}`}
+              onClick={() => setPickedId(o.id)}
+              data-test={`jar-opt-${o.id}`}
+            >
+              <span>{o.emoji} {o.short} ×{o.have}</span>
+              <small className="num">{o.master ? '100%' : pct(o.chance)}{o.boosted && !o.master ? ' ⚡' : ''}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      <button className={`btn small bout-jar${why ? '' : ' ready'}${sel.master ? ' master' : ''}`} onClick={throwIt} disabled={busy || !!why} data-test="bout-jar">
+        {said || why || `Throw ${jarOptions ? sel.short : 'a jar'} · ${sel.master ? '100% CATCH' : `${pct(sel.chance)} to hold`}${jar.keeps < level ? ` · arrives Lv ${jar.keeps}` : ''}`}
+        <small> · {jar.left} {jar.left === 1 ? 'throw' : 'throws'} left{jar.have > 0 ? `, ${jar.have} ${jar.have === 1 ? 'left' : 'total'}` : ''}{jar.farm ? ' · stalls full: to GFR Farms' : jar.bumped ? ` · stalls full: ${jar.bumped} to GFR Farms` : ''}</small>
+      </button>
+    </div>
+  );
 }
-/** The thrown jar, over the ring: `toss` is fly, shake, held or miss. */
+/** The thrown container over the ring: zooms on the tunnel floor through 1–2–3 wobbles, *CLICK!* sparkles, or lid blowout. */
 function Toss({ toss }) {
-  return <div className={`bout-toss ${toss}`} data-test="bout-toss" data-toss={toss}>
+  const phase = typeof toss === 'string' ? toss : toss?.phase;
+  const jar = (typeof toss === 'object' && toss?.jar) || 'jar';
+  const step = (typeof toss === 'object' && toss?.step) || 0;
+  const total = (typeof toss === 'object' && toss?.total) || 3;
+  const freeSwing = typeof toss === 'object' ? toss?.freeSwing : null;
+  const isVelvet = jar === 'jar-velvet', isVac = jar === 'jar-shopvac', isMayo = jar === 'jar-mayo';
+  return <div className={`bout-toss ${phase} ${jar}`} data-test="bout-toss" data-toss={phase} data-step={step}>
     <svg viewBox="0 0 40 54" aria-hidden="true">
-      <rect className="lid" x="9" y="2" width="22" height="7" rx="2" fill="#c8a04a" stroke="#5a421c" />
-      <path d="M11 9h18v4q6 3 6 10v22q0 6-6 6H11q-6 0-6-6V23q0-7 6-10z" fill="rgba(190,235,255,.4)" stroke="#e8fdff" strokeWidth="1.6" />
-      <path d="M11 20v22" stroke="rgba(255,255,255,.75)" strokeWidth="2" strokeLinecap="round" />
+      {isVelvet ? (
+        <>
+          <g className="lid">
+            <rect x="11" y="5" width="18" height="4" rx="1.5" fill="#ffd43b" stroke="#5a421c" />
+            <path d="M10 4 L15 9 M30 4 L25 9" stroke="#ffd43b" strokeWidth="2.2" strokeLinecap="round" />
+          </g>
+          <path d="M12 9h16l5 9-2 26q0 6-6 6H15q-6 0-6-6l-2-26z" fill="#63269c" stroke="#ffd43b" strokeWidth="1.6" />
+          <path d="M15 22 L20 17 L25 22 L20 27 Z" fill="#ffd43b" />
+        </>
+      ) : isVac ? (
+        <>
+          <g className="lid">
+            <rect x="12" y="2" width="16" height="5" rx="2" fill="#e03131" stroke="#3a0a0a" />
+            <rect x="8" y="6" width="24" height="5" rx="2" fill="#c92a2a" stroke="#3a0a0a" />
+          </g>
+          <rect x="8" y="11" width="24" height="34" rx="3" fill="#adb5bd" stroke="#2d3436" strokeWidth="1.6" />
+          <rect x="8" y="33" width="24" height="12" rx="2" fill="#495057" />
+          <path d="M12 15v16" stroke="#f8f9fa" strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <rect className="lid" x={isMayo ? '10' : '7'} y="2" width={isMayo ? '20' : '26'} height="7" rx="2" fill={isMayo ? '#2f6fb0' : '#339af0'} stroke="#183153" />
+          <path d="M11 9h18v4q6 3 6 10v22q0 6-6 6H11q-6 0-6-6V23q0-7 6-10z" fill={isMayo ? 'rgba(244,238,210,.58)' : 'rgba(180,235,255,.45)'} stroke="#e8fdff" strokeWidth="1.6" />
+          {isMayo && <rect x="11" y="22" width="18" height="12" rx="1.5" fill="#fff3bf" stroke="#c92a2a" strokeWidth="1.2" />}
+          <path d="M11 20v22" stroke="rgba(255,255,255,.78)" strokeWidth="2" strokeLinecap="round" />
+        </>
+      )}
     </svg>
-    {toss === 'held' && <strong className="bout-stamp end">CAUGHT!</strong>}
-    {toss === 'miss' && <strong className="bout-stamp crit">IT GOT OUT!</strong>}
+    {(phase === 'wobble' || phase === 'pause') && step > 0 && (
+      <span className="bout-shake-pips" aria-label={`Shake ${step} of ${total}`}>
+        {Array.from({ length: total }, (_, idx) => <i key={idx} className={idx < step ? 'on' : ''} />)}
+      </span>
+    )}
+    {phase === 'held' && <strong className="bout-stamp end">*CLICK!* CAUGHT!</strong>}
+    {phase === 'miss' && <strong className="bout-stamp crit">{freeSwing ? 'FREE SWING!' : 'IT BROKE OUT!'}</strong>}
   </div>;
 }
 
-/** Under the ring while a fight is live: what your bug does next, and the buttons to decide that for it. */
-function Moves({ bout, onLine }) {
+function SquadIcon({ species, level, style }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const c = ref.current, bug = BY_ID[species]; if (!c || !bug) return;
+    c.width = 48; c.height = 48;
+    const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+    x.clearRect(0, 0, 48, 48);
+    x.drawImage(spriteCanvas(bug, style, level, 1), 0, 0, 48, 48);
+  }, [species, level, JSON.stringify(style || null)]);
+  return <canvas ref={ref} className="bout-squad-img" aria-hidden="true" />;
+}
+
+/** Under the ring while a fight is live: Game Boy parody command deck (Fight · Stalls · Bag · Run/Towel). */
+function Moves({ bout, onLine, onForfeit, quit, setQuit }) {
   const [mine, setMine] = useState(null); // what you just tapped, until the server answers
-  const [chain, setChain] = useState(false); // single-tap replaces by default; + Queue lets you chain up to 3
+  const [chain, setChain] = useState(false); // single-tap replaces/acts immediately; + Queue chains up to 3
   const [surgeOn, setSurgeOn] = useState(false);
+  const [deck, setDeck] = useState('fight'); // fight | stalls | bag
   const grit = bout.grit?.[0] || 0, gritMax = bout.gritMax || 3, gritFull = grit >= gritMax && !!bout.surge;
   const sent = JSON.stringify(bout.queue || []);
-  useEffect(() => { setMine(null); }, [sent]);
+  useEffect(() => { setMine(null); }, [sent, bout.rounds?.length]);
   useEffect(() => { if (!gritFull) setSurgeOn(false); }, [gritFull]);
   const allMoves = [...bout.moves, ...(bout.tactics || [])];
   const baseId = (id) => (typeof id === 'string' && id.startsWith('surge:') ? id.slice(6) : id);
   const name = (id) => {
+    if (id === 'snack') return `🍱 ${bout.bag?.lunch?.name || 'Snack'}`;
+    if (typeof id === 'string' && id.startsWith('swap:')) {
+      const slot = Number(id.slice(5)), mate = bout.party?.[slot];
+      return `↪ ${mate?.name || 'Switch'}`;
+    }
     const surged = typeof id === 'string' && id.startsWith('surge:');
     const found = allMoves.find((m) => m.id === baseId(id));
     return `${surged ? '⚡ ' : ''}${found?.name || id}`;
   };
   const queue = mine || bout.queue || [];
   const latest = useRef(queue); latest.current = queue; // two quick taps both count, even before the first one redraws
-  const line = (change) => { const next = change(latest.current); if (!next) return; latest.current = next; setMine(next); onLine(next); };
+  const line = (change, extra = {}) => { const next = change(latest.current); if (!next) return; latest.current = next; setMine(next); onLine(next, extra); };
   // The move spelled out under the buttons: the one you last touched, otherwise the one coming next.
   const [look, setLook] = useState(null);
   const preview = (m) => (m && surgeOn && bout.surge?.[m.id] ? { ...m, ...bout.surge[m.id], surged: true } : m);
@@ -144,10 +265,13 @@ function Moves({ bout, onLine }) {
       }
     }
   };
+  const party = bout.party || [], canSwapSquad = !!bout.canSwap && party.length > 1;
+  const aliveSquad = party.filter((p) => !p.fainted).length;
+  const secsLeft = bout.msLeft ? Math.max(1, Math.ceil(bout.msLeft / 1000)) : 0;
   return (
     <div className="bout-panel" data-test="bout-panel">
       <div className="bout-queue" aria-live="polite">
-        <span className={`bout-turn${bout.locked ? ' locked' : bout.yourTurn ? ' yours' : ''}`} data-test="bout-turn">{bout.locked ? '🔒 Locked in' : bout.yourTurn ? 'Your beat' : `${bout.them.name}'s beat`}</span>
+        <span className={`bout-turn${bout.locked ? ' locked' : bout.yourTurn ? ' yours' : ''}`} data-test="bout-turn">{bout.locked ? '🔒 Locked in' : bout.yourTurn ? (bout.turnMode && secsLeft ? `Your call · ${secsLeft}s` : 'Your call') : `${bout.them.name}'s move`}</span>
         <span className="small muted">{queue.length ? 'Next' : bout.foeWatched ? 'Stance' : `${bout.you.name} picks`}</span>
         {queue.length
           ? queue.map((id, k) => <button key={`${id}${k}`} className="bout-pick" onClick={() => line((q) => q.filter((_, j) => j !== k))} aria-label={`Remove ${name(id)}`} data-test="bout-queued">{k + 1}. {name(id)} <span aria-hidden="true">×</span></button>)
@@ -156,30 +280,78 @@ function Moves({ bout, onLine }) {
         {gritFull && <button type="button" className={`btn small bout-surge-btn${surgeOn ? ' on' : ''}`} aria-pressed={surgeOn} onClick={toggleSurge} data-test="bout-surge">⚡ Grit Surge</button>}
         <button type="button" className={`btn small ghost bout-chain-btn${chain ? ' on' : ''}`} aria-pressed={chain} onClick={() => setChain(!chain)} data-test="bout-chain" title="Queue up to 3 moves ahead">+ Queue</button>
       </div>
-      <div className="bout-moves" role="group" aria-label={`${bout.you.name}'s moves`}>
-        {allMoves.map((raw) => {
-          const m = preview(raw);
-          const counterHint = !bout.dark && bout.intent?.counters?.some((c) => c === m.id || (c === 'pierce' && m.effect === 'pierce')) && m.readyIn === 0;
-          const canSurgeMove = !!(surgeOn && bout.surge?.[m.id]);
-          const pickId = canSurgeMove ? `surge:${m.id}` : m.id;
-          return (
-            <button key={m.id} className={`bout-move${m.coach ? ' coach' : ''}${m.jammed ? ' jammed' : ''}${counterHint ? ' counter' : ''}${m.surged ? ' surged' : ''}`} style={{ '--fx': EFFECT_COLOR[m.jammed ? 'jam' : m.effect] }}
-              aria-disabled={chain && queue.length >= QUEUE_MAX}
-              aria-label={`${m.name}. ${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`}
-              data-jammed={m.jammed ? '1' : undefined}
-              onClick={() => {
-                setLook(m.id);
-                line((q) => (chain ? (q.length < QUEUE_MAX ? [...q, pickId] : null) : [pickId]));
-                if (canSurgeMove) setSurgeOn(false);
-              }}
-              onMouseEnter={() => setLook(m.id)} onFocus={() => setLook(m.id)} data-test={`bout-move-${m.id}`}>
-              <b>{m.name}</b>
-              <small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : <>{counterHint ? <em className="bout-hint-tag">{m.effect === 'pierce' ? '★ Shatter' : '★ Counter'} · </em> : null}{brief(m)}</>}</small>
-            </button>
-          );
-        })}
+      <div className="bout-deck-tabs" role="tablist" aria-label="Battle actions">
+        <button type="button" role="tab" aria-selected={deck === 'fight'} className={`bout-deck-tab${deck === 'fight' ? ' on' : ''}`} onClick={() => { setQuit(false); setDeck('fight'); }} data-test="bout-tab-fight">⚔ Fight</button>
+        <button type="button" role="tab" aria-selected={deck === 'stalls'} className={`bout-deck-tab${deck === 'stalls' ? ' on' : ''}`} onClick={() => { setQuit(false); setDeck('stalls'); }} data-test="bout-tab-stalls">🐞 Stalls{party.length > 1 ? ` ${aliveSquad}/${party.length}` : ''}</button>
+        <button type="button" role="tab" aria-selected={deck === 'bag'} className={`bout-deck-tab${deck === 'bag' ? ' on' : ''}`} onClick={() => { setQuit(false); setDeck('bag'); }} data-test="bout-tab-bag">🍱 Bag{bout.bag?.lunch ? ' · 1' : ''}</button>
+        {onForfeit && (
+          !quit
+            ? <button type="button" className="bout-deck-tab bail" onClick={() => setQuit(true)} data-test="bout-run">🏳 {bout.wild ? 'Run' : 'Towel'}</button>
+            : <><button type="button" className="bout-deck-tab on" onClick={() => setQuit(false)}>Fight on</button><button type="button" className="bout-deck-tab bail confirm" onClick={() => { setQuit(false); onForfeit(); }} data-test="bout-forfeit">{bout.wild ? 'Give up' : 'Towel in'}</button></>
+        )}
       </div>
-      {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.surged ? `⚡ ${shown.name}` : shown.name}.</b> {explain(shown, bout.them.name)}{shown.jammed ? ` ${bout.them.name} has it jammed for ${turns(shown.readyIn)}.` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
+      {deck === 'fight' && (
+        <>
+          <div className="bout-moves" role="group" aria-label={`${bout.you.name}'s moves`}>
+            {allMoves.map((raw) => {
+              const m = preview(raw);
+              const counterHint = !bout.dark && bout.intent?.counters?.some((c) => c === m.id || (c === 'pierce' && m.effect === 'pierce')) && m.readyIn === 0;
+              const canSurgeMove = !!(surgeOn && bout.surge?.[m.id]);
+              const pickId = canSurgeMove ? `surge:${m.id}` : m.id;
+              return (
+                <button key={m.id} className={`bout-move${m.coach ? ' coach' : ''}${m.jammed ? ' jammed' : ''}${counterHint ? ' counter' : ''}${m.surged ? ' surged' : ''}`} style={{ '--fx': EFFECT_COLOR[m.jammed ? 'jam' : m.effect] }}
+                  aria-disabled={chain && queue.length >= QUEUE_MAX}
+                  aria-label={`${m.name}. ${m.matchup ? `${m.matchup.label}. ` : ''}${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`}
+                  data-jammed={m.jammed ? '1' : undefined}
+                  onClick={() => {
+                    setLook(m.id);
+                    line((q) => (chain ? (q.length < QUEUE_MAX ? [...q, pickId] : null) : [pickId]), chain ? {} : { act: true });
+                    if (canSurgeMove) setSurgeOn(false);
+                  }}
+                  onMouseEnter={() => setLook(m.id)} onFocus={() => setLook(m.id)} data-test={`bout-move-${m.id}`}>
+                  <b>{m.name}{m.matchup && <em className={`bout-eff ${m.matchup.tone}`}>{m.matchup.label}</em>}</b>
+                  <small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : <>{counterHint ? <em className="bout-hint-tag">{m.effect === 'pierce' ? '★ Shatter' : '★ Counter'} · </em> : null}{brief(m)}</>}</small>
+                </button>
+              );
+            })}
+          </div>
+          {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.surged ? `⚡ ${shown.name}` : shown.name}.</b> {shown.matchup ? `[${shown.matchup.label}] ` : ''}{explain(shown, bout.them.name)}{shown.jammed ? ` ${bout.them.name} has it jammed for ${turns(shown.readyIn)}.` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
+        </>
+      )}
+      {deck === 'stalls' && (
+        <div className="bout-squad" role="group" aria-label="Your stall squad" data-test="bout-squad">
+          {party.map((p) => {
+            const pctHp = p.maxHp ? Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100)) : 0;
+            const disabled = p.active || p.fainted || !canSwapSquad;
+            return (
+              <button key={p.slot} type="button" className={`bout-squad-card${p.active ? ' active' : ''}${p.fainted ? ' fainted' : ''}`} disabled={disabled}
+                onClick={() => { setMine([`swap:${p.slot}`]); onLine([`swap:${p.slot}`], { swap: p.slot, act: true }); setDeck('fight'); }}
+                data-test={`bout-swap-${p.slot}`}>
+                <SquadIcon species={p.species} level={p.level} style={p.style} />
+                <span className="bout-squad-meta">
+                  <b>{p.name}</b>
+                  <small>Lv {p.level} <TypeChip type={typeOf(p.species)} small />{!bout.dark && p.matchup && p.matchup.tone !== 'even' && <em className={`bout-eff ${p.matchup.tone}`}>{p.matchup.label}</em>}</small>
+                  <span className="barn-bar hp"><i style={{ width: `${pctHp}%` }} /></span>
+                  <small className="num">{p.fainted ? 'Fainted' : p.active ? 'Active' : `${p.hp}/${p.maxHp} HP`}</small>
+                </span>
+              </button>
+            );
+          })}
+          {!canSwapSquad && <p className="small muted bout-squad-note">{party.length <= 1 ? 'Bring more level-1+ stall bugs to tag in.' : 'Staked wager bouts stay strict 1v1.'}</p>}
+        </div>
+      )}
+      {deck === 'bag' && (
+        <div className="bout-bag" data-test="bout-bag">
+          <div className="bout-bag-row">
+            <div>
+              <b>🍱 {bout.bag?.lunch ? bout.bag.lunch.name : 'No packed lunch'}</b>
+              <p className="small muted">{bout.bag?.lunch ? (bout.bag.lunch.canEat ? `Restores +${bout.bag.lunch.healHp} HP (${bout.bag.lunch.healPct}%) this turn.` : 'Already at full HP — auto-eats below half health.') : 'Feed a General Store meal before fighting to pack a lunch.'}</p>
+            </div>
+            {bout.bag?.lunch?.canEat && <button type="button" className="btn small" onClick={() => { setMine(['snack']); onLine(['snack'], { snack: true, act: true }); setDeck('fight'); }} data-test="bout-bag-snack">Eat (+{bout.bag.lunch.healHp} HP)</button>}
+          </div>
+          {bout.wild && <p className="small muted">🏺 Specimen Jars: <b>{bout.jarsHave ?? 0}</b> carried — knock out {bout.them.name} first, then chuck a jar.</p>}
+        </div>
+      )}
       {bout.trait && <p className="small muted bout-trait"><b>{bout.trait.name}.</b> {bout.trait.description}</p>}
       {perk && <p className="small muted bout-trait" data-test="bout-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}{chem ? ` · ${chem.name}: ${chem.description}` : ''}{rar ? ` · ${rar.name}: ${rar.description}` : ''}{evoPerk ? ` · ${evoPerk.name}` : ''}</p>}
     </div>
@@ -209,7 +381,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
   const [toss, setToss] = useState(null); // a jar in the air, rocking, shut or burst open
   const [factsDismissed, setFactsDismissed] = useState(false);
   const done = pos.phase === 'done', live = !!bout.live;
-  const fighters = [bout.you, bout.them];
+  const fighters = landed ? (beat?.fighters || [bout.you, bout.them]) : (beat?.fighters && pos.i >= 0 ? (plan.beats[pos.i - 1]?.fighters || bout.startFighters || [bout.you, bout.them]) : (bout.startFighters || [bout.you, bout.them]));
   // the line the fight opened at (your chance): named on the favourite's side, on neither when it is even
   const mine = Math.round((bout.line ?? 0.5) * 100), fav = mine === 50 ? -1 : mine > 50 ? 0 : 1;
   const skip = () => { clock.current.vt = plan.total + 1; };
@@ -268,7 +440,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
     return () => clearTimeout(id);
   }, [done]);
 
-  const maxHp = bout.maxHp || [100, 100];
+  const maxHp = (beat?.maxHp || bout.maxHp || [100, 100]);
   const landed = beat ? pos.phase === 'land' : pos.i >= plan.beats.length;
   const shown = beat ? (landed ? beat.r : bout.rounds[pos.i - 1]) : landed ? bout.rounds[bout.rounds.length - 1] : null;
   const hp = shown ? shown.hp : bout.startHp || maxHp;
@@ -288,9 +460,10 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         {fighters.map((c, i) => {
           const hidden = i === 1 && bout.dark && live; // too dark to see how hurt it is
           const pct = hidden ? 100 : Math.max(0, Math.min(100, (hp[i] / maxHp[i]) * 100));
+          const sq = bout.partyCounts?.[i];
           return (
             <div key={i} className={`bout-side s${i}`}>
-              <b>{c.name}</b><span className="small muted">{i === 1 && legendary ? <em className="bout-legend" data-test="bout-legendary">✦ legendary</em> : null}{c.wild ? 'wild · ' : c.stray ? 'stray · ' : ''}{c.owner ? `${c.owner} · ` : ''}Lv {c.level} <TypeChip type={typeOf(c.species)} small /></span>
+              <b>{c.name}</b><span className="small muted">{sq && sq.total > 1 ? <span className="bout-pips" aria-label={`${sq.alive} of ${sq.total} standing`}>{'●'.repeat(sq.alive)}{'○'.repeat(Math.max(0, sq.total - sq.alive))}</span> : null}{i === 1 && legendary ? <em className="bout-legend" data-test="bout-legendary">✦ legendary</em> : null}{c.wild ? 'wild · ' : c.stray ? 'stray · ' : ''}{c.owner ? `${c.owner} · ` : ''}Lv {c.level} <TypeChip type={typeOf(c.species)} small /></span>
               <div className={`barn-bar hp ${hidden ? 'dark' : pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''}`} role="progressbar" aria-label={hidden ? `${c.name} health: too dark to see` : `${c.name} health`} aria-valuemin={0} aria-valuemax={maxHp[i]} aria-valuenow={hidden ? undefined : hp[i]}>
                 <b className="ghost" style={{ width: `${pct}%` }} /><i style={{ width: `${pct}%` }} />
               </div>
@@ -299,7 +472,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
           );
         })}
       </div>
-      <div className="bout-ring">
+      <div className={`bout-ring${toss && ['wobble', 'pause', 'held'].includes(typeof toss === 'object' ? toss.phase : toss) ? ' jar-zoom' : ''}${toss && (typeof toss === 'object' ? toss.phase : toss) === 'miss' ? ' miss-swing' : ''}`}>
         <canvas ref={ref} className="barn-canvas" data-test="bout-canvas" />
         <div className="bout-fx" aria-hidden="true">
           {(() => {
@@ -320,7 +493,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         </div>
         {toss && <Toss toss={toss} />}
         {done && bout.rage && <div className={`bout-rage${reduced ? ' still' : ''}`} role="alert" data-test="bout-rage"><strong>ROID RAGE</strong><span>{bout.you.name} went berserk</span><small>The {bout.rage.killed} is not getting up. Ever.</small></div>}
-        {done && bout.jar && onJar && <Jar jar={bout.jar} level={bout.them.level} onJar={onJar} setToss={setToss} reduced={reduced} />}
+        {done && bout.jar && onJar && <Jar jar={bout.jar} jarOptions={bout.jarOptions} level={bout.them.level} onJar={onJar} setToss={setToss} reduced={reduced} />}
       </div>
       <div className="bout-line" aria-live="polite" data-test="bout-line">{done ? <>
         <b>{bout.verdict || verdictLine(bout)}</b>
@@ -332,18 +505,25 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         {replay && <p className="small muted">{bout.you.owner ? 'Seen from the rafters. No XP, no money.' : 'Replay only. No extra XP or money.'}</p>}
       </> : quit ? (bout.wild ? `Run, and it keeps the tunnel. ${bout.you.name} keeps ${hp[0]}/${maxHp[0]} HP.` : `Throw in the towel? Counts as a loss${bout.stake > 0 ? ` (${money(bout.stake)} stake lost)` : ''}, and ${bout.you.name} walks out on ${hp[0]}/${maxHp[0]} HP instead of fainting.`) : line}</div>
       {live && bout.tell && !quit && <p className="bout-tell" role="status" data-test="bout-tell">{bout.tell}</p>}
-      {live && bout.moves && !quit && <Moves bout={bout} onLine={onLine} />}
+      {live && bout.moves && !quit && <Moves bout={bout} onLine={onLine} onForfeit={onForfeit} quit={quit} setQuit={setQuit} />}
+      {live && bout.moves && quit && (
+        <div className="bout-panel" data-test="bout-panel">
+          <div className="bout-acts">
+            <button className="btn small" onClick={() => setQuit(false)}>Fight on</button>
+            <button className="btn ghost small" onClick={() => { setQuit(false); onForfeit(); }} data-test="bout-forfeit">{bout.wild ? 'Give up' : 'Towel in'}</button>
+          </div>
+        </div>
+      )}
       <div className="bout-acts">
         {onSound && <button className="btn ghost small" onClick={onSound} aria-pressed={!!sound} aria-label="Fight sounds" title="Fight sounds">{sound ? '🔊' : '🔈'}</button>}
         {!done && !live && <button className={`btn small${fast ? ' on' : ' ghost'}`} onClick={() => setFast(!fast)} aria-pressed={fast} data-test="bout-fast">⏩ {FAST}× speed</button>}
         {!done && !live && <button className="btn ghost small" onClick={skip} data-test="bout-skip">Skip to the end</button>}
         {live && !quit && (onLeave || !onForfeit) && <button className="btn ghost small" onClick={onLeave || onClose} data-test="bout-leave">Leave it to {bout.you.name}</button>}
-        {live && onForfeit && !quit && <button className="btn ghost small" onClick={() => setQuit(true)} data-test="bout-run">{bout.wild ? 'Run' : 'Throw in towel'}</button>}
-        {live && quit && <><button className="btn small" onClick={() => setQuit(false)}>Fight on</button><button className="btn ghost small" onClick={() => { setQuit(false); onForfeit(); }} data-test="bout-forfeit">{bout.wild ? 'Give up' : 'Towel in'}</button></>}
+        {live && onForfeit && !bout.moves && !quit && <button className="btn ghost small" onClick={() => setQuit(true)} data-test="bout-run">{bout.wild ? 'Run' : 'Throw in towel'}</button>}
         {done && fainted && <button className="btn small bout-center" onClick={() => { onClose(); navigate(bout.kind === 'circuit' ? '/barn/center?from=circuit' : '/barn/center'); }} data-test="bout-fainted">{bout.you.name} fainted — visit the Bug Center →</button>}
         {done && <button ref={closeButton} className={`btn small${fainted ? ' ghost' : ''}`} onClick={onClose} data-test="bout-close">{fainted ? 'Later' : closeLabel}</button>}
       </div>
-      {showFacts && <FactCard species={bout.them.species} bug={bout.them} caught name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
+      {showFacts && <FactCard species={bout.them.species} bug={{ ...bout.them, ...(bout.over?.shiny ? { shiny: true, style: { ...(bout.them?.style || {}), shiny: true } } : {}) }} caught caughtId={bout.over?.caughtId} caughtJar={bout.over?.caughtJar} name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
     </dialog>
   );
 }

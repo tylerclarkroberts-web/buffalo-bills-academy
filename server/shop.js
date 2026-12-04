@@ -10,6 +10,7 @@ import { GameError } from './engine/game.js';
 import { CATALOG, ITEM, TABS, AVATAR_SLOTS, BUG_SLOTS, GAG_RENAME, TOBACCO_NOTICE } from './catalog/index.js';
 import { GEAR_CAP } from './engine/bout.js';
 import { BOOST_XP, STALLS, STALL_COSTS, idOf } from './barn.js';
+import { JAR_IDS, JAR_TIERS } from './engine/jars.js';
 
 export const CONFIRM_OVER = 1000;          // purchases above this need { confirm: true }
 export const MAX_STACK = 20;               // consumables you can hold of one kind
@@ -198,13 +199,30 @@ export class Shop {
     used[x.use] = now; iv.used[x.use] = now; this.save();
     return fed ? { ...this.view(p), fed } : this.view(p);
   }
-  /** Specimen jars carried, and spending one on a throw in the mine (server/pvp.js). */
-  jars(pid) { this.settleJar(pid); return this.doc.inv[pid]?.own.jar || 0; }
-  writeJars(pid, count, pending) {
+  /** Specimen jars carried (total, or one specific jar tier), and spending one on a throw (server/pvp.js, circuit.js). */
+  jars(pid, jarId = null) {
+    this.settleJar(pid);
+    const own = this.doc.inv[pid]?.own;
+    if (!own) return 0;
+    if (jarId) return own[jarId] || 0;
+    return JAR_IDS.reduce((n, id) => n + (own[id] || 0), 0);
+  }
+  jarsByKind(pid) {
+    this.settleJar(pid);
+    const own = this.doc.inv[pid]?.own || {};
+    return Object.fromEntries(JAR_IDS.map((id) => [id, own[id] || 0]));
+  }
+  pickDefaultJar(pid) {
+    const own = this.jarsByKind(pid);
+    if (own.jar > 0) return 'jar';
+    for (const id of JAR_IDS) if (own[id] > 0) return id;
+    return 'jar';
+  }
+  writeJars(pid, count, pending, jarId = 'jar') {
     const iv = this.doc.inv[pid];
     const next = { ...iv, own: { ...iv.own } };
-    if (count) next.own.jar = count; else delete next.own.jar;
-    if (pending) next.pendingJar = pending; else delete next.pendingJar;
+    if (count) next.own[jarId] = count; else delete next.own[jarId];
+    if (pending) next.pendingJar = { ...pending, item: jarId }; else delete next.pendingJar;
     const doc = { ...this.doc, inv: { ...this.doc.inv, [pid]: next } };
     this.store.saveDoc('shop', doc); this.doc = doc;
   }
@@ -212,14 +230,27 @@ export class Shop {
   settleJar(pid) {
     const iv = this.doc.inv[pid], pending = iv?.pendingJar;
     if (!pending) return;
+    const item = pending.item || 'jar';
     const refund = this.barn.wildCaught(pending.wildId, pending.battleId) ? 0 : 1;
-    this.writeJars(pid, (iv.own.jar || 0) + refund);
+    this.writeJars(pid, (iv.own?.[item] || 0) + refund, null, item);
   }
-  takeJar(pid, pending) {
-    const count = this.jars(pid);
+  takeJar(pid, pending, jarId = null) {
+    const item = jarId || this.pickDefaultJar(pid);
+    if (!JAR_TIERS[item]) return false;
+    const count = this.jars(pid, item);
     if (!count) return false;
-    this.writeJars(pid, count - 1, pending);
-    return true;
+    this.writeJars(pid, count - 1, pending, item);
+    return item;
+  }
+  grantItem(pid, id, qty = 1) {
+    const x = ITEM[id];
+    if (!x || qty <= 0) return 0;
+    const iv = this.inv(pid);
+    const cur = iv.own[id] || 0, next = Math.min(MAX_STACK, cur + qty);
+    if (next === cur) return 0;
+    iv.own[id] = next;
+    this.save();
+    return next - cur;
   }
   setNoGags(p, on) { this.inv(p.id).noGags = !!on; this.save(); return this.view(p); }
   /** v37: don't show me tobacco moments at tables (default: shown). */

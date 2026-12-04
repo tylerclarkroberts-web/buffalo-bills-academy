@@ -88,37 +88,74 @@ const gainGrit = (S, i, n = 1) => {
   return s.grit - before;
 };
 
+function initCombatant(c, foe) {
+  const lvl = Math.max(1, Math.min(LEVEL_CAP, Number.isFinite(c.level) ? Math.floor(c.level) : 3));
+  const evo = Number(c.evo) || 0;
+  const rarity = c.plain ? 0 : rarityOf(c.species);
+  const gearMult = rarity === 1 ? 1.25 : 1;
+  const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo), stats = combatStats(lvl, c.species, c.plain ? 0 : evo), stance = STANCES[battle.stance];
+  const startGrit = !c.plain && rarity > 0 && rarity < 4 && rarityOf(foe.species) === 4 && c.species !== 'steeze' ? 1 : 0;
+  // `plain` (tests, balance runs) fights without the species trait, rarity perks or stage perks
+  const state = { c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), rarity, evo: c.plain ? -1 : evo,
+    donorTy: !c.plain && evo === 2 && c.donorSpecies ? typeOf(c.donorSpecies) : null,
+    st: effectiveStats(c.species, c.plain ? 0 : evo), battle, stats, stance, moves: movesFor(c.species, lvl, c.legacyAbilities, evo), coachMoves: coachMovesFor(c.species),
+    boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * stats.damageMultiplier * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000) * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0)) * gearMult) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
+    ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)) * gearMult, // defense gear: what is left of each hit it takes
+    lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null, ate: false,
+    turn: 0, readyAt: {}, usedAt: {}, guard: 0, guardLeft: 0, weaken: 1, venom: null, lastSpecial: null,
+    bounce: 0, parry: 0, spines: 0, egg: null, jam: null, updraft: 0, dazed: 0, grit: startGrit, halfGrit: false, bluffUsed: false, bluffArmed: false, // a brace, parry and raised spines, an egg laid on it, jammed move, chemistry, grit & bluff
+    attacks: 0, streak: 0, kick: false, blind: false, skip: false, damaged: false, mask: true, still: true, popped: false, flashed: false, spots: 0, regen: 0,
+    met: false, grip: false, sung: false, under: false, moulted: false, again: false, jumped: false, landed: 0, sprays: 0, burst: false };
+  const mHp = Math.round(stats.maxHp * (1 + trainedOf(c)) * (1 + bulkOf(c)) * (state.t === 'heteropteryx' ? 1 + TRAIT.heavy : 1));
+  const h = Number(c.health);
+  const curHp = Number.isFinite(h) && h < 100 ? Math.max(1, Math.ceil((mHp * Math.max(0, h)) / 100)) : mHp;
+  return { state, maxHp: mHp, hp: curHp };
+}
+
 /** Inputs include species, level, needs' minimum as mood, attack gear (`gear`), defense gear (`defense`), a packed `lunch` ({ name, heal }) and the saved stance. The state lives in memory only. */
 export function startBout(a, b, seed) {
   const R = mulberry32(hash(`${seed}`) ^ hash(a.species) ^ (hash(b.species) << 1));
-  const side = [a, b].map((c, idx) => {
-    const foe = idx === 0 ? b : a;
-    const lvl = Math.max(1, Math.min(LEVEL_CAP, Number.isFinite(c.level) ? Math.floor(c.level) : 3));
-    const evo = Number(c.evo) || 0;
-    const rarity = c.plain ? 0 : rarityOf(c.species);
-    const gearMult = rarity === 1 ? 1.25 : 1;
-    const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo), stats = combatStats(lvl, c.species, c.plain ? 0 : evo), stance = STANCES[battle.stance];
-    const startGrit = !c.plain && rarity > 0 && rarity < 4 && rarityOf(foe.species) === 4 && c.species !== 'steeze' ? 1 : 0;
-    // `plain` (tests, balance runs) fights without the species trait, rarity perks or stage perks
-    return { c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), rarity, evo: c.plain ? -1 : evo,
-      donorTy: !c.plain && evo === 2 && c.donorSpecies ? typeOf(c.donorSpecies) : null,
-      st: effectiveStats(c.species, c.plain ? 0 : evo), battle, stats, stance, moves: movesFor(c.species, lvl, c.legacyAbilities, evo), coachMoves: coachMovesFor(c.species),
-      boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * stats.damageMultiplier * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000) * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0)) * gearMult) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
-      ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)) * gearMult, // defense gear: what is left of each hit it takes
-      lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null, ate: false,
-      turn: 0, readyAt: {}, usedAt: {}, guard: 0, guardLeft: 0, weaken: 1, venom: null, lastSpecial: null,
-      bounce: 0, parry: 0, spines: 0, egg: null, jam: null, updraft: 0, dazed: 0, grit: startGrit, halfGrit: false, bluffUsed: false, bluffArmed: false, // a brace, parry and raised spines, an egg laid on it, jammed move, chemistry, grit & bluff
-      attacks: 0, streak: 0, kick: false, blind: false, skip: false, damaged: false, mask: true, still: true, popped: false, flashed: false, spots: 0, regen: 0,
-      met: false, grip: false, sung: false, under: false, moulted: false, again: false, jumped: false, landed: 0, sprays: 0, burst: false };
-  });
+  const init = [a, b].map((c, idx) => initCombatant(c, idx === 0 ? b : a));
+  const side = init.map((x) => x.state);
   for (const s of side) if (s.t === 'bocydium') { const k = ['atk', 'def', 'spd'][Math.floor(R() * 3)]; s.st = { ...s.st, [k]: s.st[k] + 1 }; s.globes = k; }
   // Fighter snapshots can specify a starting health percentage; otherwise they enter at full HP.
-  const maxHp = side.map(s => Math.round(s.stats.maxHp * (1 + trainedOf(s.c)) * (1 + bulkOf(s.c)) * (s.t === 'heteropteryx' ? 1 + TRAIT.heavy : 1)));
-  const hp = side.map((s, i) => { const h = Number(s.c.health); return Number.isFinite(h) && h < 100 ? Math.max(1, Math.ceil((maxHp[i] * Math.max(0, h)) / 100)) : maxHp[i]; });
+  const maxHp = init.map((x) => x.maxHp);
+  const hp = init.map((x) => x.hp);
   const initLv = Math.max(-LEVEL_DELTA.initCap, Math.min(LEVEL_DELTA.initCap, (side[0].lvl - side[1].lvl) * LEVEL_DELTA.initPerLevel));
   let by = R() < 0.5 + (side[0].st.spd - side[1].st.spd) * 0.03 + initLv - slowOf(a) + slowOf(b) ? 0 : 1;
   const quick = side.map(s => s.t === 'mantispa'); if (quick[0] !== quick[1]) by = quick[0] ? 0 : 1;
-  return { R, side, hp, maxHp, startHp: [...hp], by, turn: 0, queued: [null, null], rounds: [], over: false, winner: null };
+  // Initialize any extra squad members after lead RNG draws so 1v1 bouts stay identical bit-for-bit.
+  const party = [a, b].map((c, idx) => {
+    const rawList = Array.isArray(c.party) && c.party.length ? c.party.slice(0, 3) : [c];
+    const leadEntry = { slot: 0, state: side[idx], maxHp: maxHp[idx], hp: hp[idx], bornAt: rawList[0]?.bornAt ?? c.bornAt ?? null, id: rawList[0]?.id ?? c.id ?? null, fighter: { ...c, party: undefined }, entered: true };
+    const extras = rawList.slice(1).map((m, j) => {
+      const foe = idx === 0 ? b : a;
+      const built = initCombatant(m, foe);
+      if (built.state.t === 'bocydium') { const k = ['atk', 'def', 'spd'][Math.floor(R() * 3)]; built.state.st = { ...built.state.st, [k]: built.state.st[k] + 1 }; built.state.globes = k; }
+      return { slot: j + 1, state: built.state, maxHp: built.maxHp, hp: built.hp, bornAt: m.bornAt ?? null, id: m.id ?? null, fighter: { ...m, party: undefined }, entered: false };
+    });
+    return [leadEntry, ...extras];
+  });
+  return { R, side, hp, maxHp, startHp: [...hp], party, active: [0, 0], allowKoSwap: [false, false],
+    startFighters: [a, b].map((c) => ({ ...c, party: undefined })), by, turn: 0, queued: [null, null], rounds: [], over: false, winner: null };
+}
+
+/** Whether side `sideIdx` can swap in squad member `toSlot`. */
+export function canSwap(S, sideIdx, toSlot) {
+  const squad = S?.party?.[sideIdx];
+  if (!squad || !Number.isInteger(toSlot) || toSlot === S.active?.[sideIdx]) return false;
+  return !!(squad[toSlot] && squad[toSlot].hp > 0);
+}
+
+function performSwap(S, sideIdx, toSlot) {
+  const squad = S.party[sideIdx], cur = squad[S.active[sideIdx]], next = squad[toSlot];
+  cur.hp = Math.max(0, S.hp[sideIdx]);
+  Object.assign(cur.state, { guard: 0, guardLeft: 0, bounce: 0, parry: 0, spines: 0, weaken: 1, spots: 0, bluffArmed: false });
+  next.entered = true;
+  S.active[sideIdx] = toSlot;
+  S.side[sideIdx] = next.state;
+  S.hp[sideIdx] = next.hp;
+  S.maxHp[sideIdx] = next.maxHp;
 }
 
 const usable = (s, move, turnNo) => move.unlocked && (move.id === 'basic' || turnNo >= (s.readyAt[move.id] || 0));
@@ -448,6 +485,20 @@ export function stepBout(S, choice) {
   const rest = () => { for (const i of [by, foe]) { snack(i); moult(i); telepod(i); rewind(i); } };
   const done = () => {
     rest();
+    if (S.party) {
+      for (const k of [0, 1]) if (S.party[k]?.[S.active[k]]) S.party[k][S.active[k]].hp = Math.max(0, hp[k]);
+      for (const k of [0, 1]) if (hp[k] <= 0 && S.allowKoSwap?.[k]) {
+        const nextSlot = S.party[k].findIndex((entry, idx) => idx !== S.active[k] && entry.hp > 0);
+        if (nextSlot >= 0) {
+          const downName = S.side[k].c.name;
+          performSwap(S, k, nextSlot);
+          const ns = S.side[k];
+          rounds.push({ by: k, type: 'move', effect: 'swap', moveId: 'swap', ability: 'Next Up', koSwap: true, tier: 0, hit: true, critical: false, dmg: 0, healed: 0, swapTo: nextSlot,
+            fighter: { species: ns.c.species, name: ns.c.name, level: ns.lvl, evo: ns.c.evo || 0, style: ns.c.style || null },
+            hp: [...hp], maxHp: [...maxHp], turn, ownTurn: ns.turn, line: `${downName} went down! ${ns.c.name} scrambles in from the stalls!` });
+        }
+      }
+    }
     S.by = foe;
     if (hp[0] <= 0 || hp[1] <= 0 || S.turn >= MAX_ROUNDS) { const score = hp[0] * maxHp[1] - hp[1] * maxHp[0]; S.over = true; S.winner = score === 0 ? null : score > 0 ? 0 : 1; }
     return rounds.slice(from);
@@ -511,6 +562,29 @@ export function stepBout(S, choice) {
     return done();
   }
 
+  if (typeof choice === 'string' && choice.startsWith('swap:')) {
+    const toSlot = Number(choice.slice(5));
+    if (canSwap(S, by, toSlot)) {
+      target.bounce = 0; target.parry = 0;
+      const oldName = s.c.name;
+      performSwap(S, by, toSlot);
+      const ns = S.side[by];
+      rounds.push({ by, type: 'move', effect: 'swap', moveId: 'swap', ability: 'Tag In', tier: 0, hit: true, critical: false, dmg: 0, healed: 0, swapTo: toSlot,
+        fighter: { species: ns.c.species, name: ns.c.name, level: ns.lvl, evo: ns.c.evo || 0, style: ns.c.style || null },
+        hp: [...hp], maxHp: [...maxHp], turn, ownTurn: ns.turn, line: `Get back in the jar, ${oldName} — go, ${ns.c.name}!` });
+      return done();
+    }
+  }
+  if (choice === 'snack' && s.lunch && !s.ate && hp[by] > 0 && hp[by] < maxHp[by]) {
+    target.bounce = 0; target.parry = 0;
+    s.ate = true;
+    const healed = Math.min(maxHp[by] - hp[by], Math.max(1, Math.round((maxHp[by] * s.lunch.heal) / 100)));
+    hp[by] += healed;
+    if (s.rarity === 1) gainGrit(S, by, 1);
+    rounds.push({ by, type: 'move', effect: 'heal', moveId: 'snack', ability: s.lunch.name, tier: 0, hit: true, critical: false, dmg: 0, healed, hp: [...hp], turn, ownTurn: s.turn,
+      line: `${s.c.name} digs into its ${s.lunch.name}: ${healed} HP back.` });
+    return done();
+  }
   const wantSurge = typeof choice === 'string' && choice.startsWith('surge:');
   const rawChoice = wantSurge ? choice.slice(6) : choice;
   const picked = rawChoice ? findMove(s, rawChoice) : null;
@@ -672,7 +746,8 @@ export function stepBout(S, choice) {
   target.bounce = 0; target.parry = 0; // a brace or parry covers the other bug's very next action, whatever that was
   s.prev = move.id;
   if (encore && hit) detail += '; the judge has seen that one';
-  rounds.push({ by, type: 'move', effect: move.effect, moveId: move.id, ability: move.name, tier: move.tier, hit, critical, dmg, healed, hp: [...hp], turn, ownTurn: s.turn, ...(move.flourish ? { flourish: move.flourish } : {}), ...(poisons ? { poisons } : {}),
+  const eff = hit && !bounced && dmg > 0 && !s.c.plain && !target.c.plain && !raftNeutral(s, target) ? edge(s.ty, target.ty) : 0;
+  rounds.push({ by, type: 'move', effect: move.effect, moveId: move.id, ability: move.name, tier: move.tier, hit, critical, dmg, healed, hp: [...hp], turn, ownTurn: s.turn, ...(move.flourish ? { flourish: move.flourish } : {}), ...(eff ? { eff } : {}), ...(poisons ? { poisons } : {}),
     ...(back ? { back } : {}), ...(bounced ? { bounced } : {}), ...(parried ? { parried } : {}), ...(shattered ? { shattered } : {}), ...(bluffed ? { bluffed } : {}), ...(surged ? { surged } : {}), ...(interrupted ? { interrupted } : {}), ...(laid ? { laid } : {}), ...(jammed ? { jammed } : {}),
     line: `${s.c.name} ${surged ? 'SURGES with' : thrown ? 'throws a DODGEBALL with' : mulligan ? (s.c.rule === 'mulligan' ? 'takes a mulligan and uses' : 'says that one did not count, and retakes') : 'uses'} ${move.name}: ${detail}.${spots()}` });
   pop(foe); if (back) pop(by); bursts(); // (its own attack cost it health: a bombardier can pop on that too)

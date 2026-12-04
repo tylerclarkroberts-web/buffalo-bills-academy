@@ -131,7 +131,7 @@ const VISITOR_LINES = [
 const WORM_LINES = ['AN ACID WORM IS ON YOUR GOGGLES. IT IS LOOKING AT YOU.', 'WORM. FACE. KNIFE. IN THAT ORDER.', 'IT IS WARM AND IT IS WIGGLING. CUT IT OFF.', 'THE WORM WOULD LIKE TO BE FRIENDS. CUT IT OFF.'];
 const SUCK_LINE = "IT'S SUCKING YOUR ACID.";
 // Miner health (hurt in server/mines.js): what is taking a piece out of you right now. A cave-in has its own lines.
-const HURT_LINES = { worm: 'THE WORM HAS STARTED ON YOU. CUT IT OFF.', acid: 'YOU ARE STANDING IN THE ACID. IT IS NOT A HOT TUB. STEP BACK.' };
+const HURT_LINES = { worm: 'THE WORM HAS STARTED ON YOU. CUT IT OFF.', acid: 'YOU ARE STANDING IN THE ACID. IT IS NOT A HOT TUB. STEP BACK.', bug: 'THAT WILD BUG GOT A CHEAP SHOT IN BEFORE IT WENT BACK DOWN.' };
 const CUT_LINES = ['SHLICK. TWO WORMS NOW, BOTH LEAVING.', 'CLEAN CUT. THE FOREMAN WOULD BE PROUD. HE WOULD NOT SAY SO.', 'YOU BOWIE\'D IT.', 'WORM REMOVED. GOGGLES STILL STICKY.'];
 const CAVE_LINE = 'THE ROOF CAME DOWN HERE. GO AROUND.';
 // Horror Night (server/engine/horror.js decides when): once the lights go, the ticker changes its tune.
@@ -618,6 +618,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const darkRef = useRef(false);
   const [banner, setBanner] = useState(false);
   const [scare, setScare] = useState(0);
+  const [ambushFlash, setAmbushFlash] = useState(false);
   const scareRef = useRef(0);
   const [lowFlash, setLowFlash] = useState(readLowFlash);
   const lowFlashRef = useRef(lowFlash);
@@ -638,6 +639,13 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const pvp = useRef(null);
   const pvpSend = (path, body) => api('POST', path, { rulesVersion: 2, shiftId: shift.shiftId, ...body });
   const accept = state => {
+    if (state.ambushBug && canFightWild.current && !battleRef.current && !doomRef.current && !done.current) {
+      wildActs.current?.springAmbush?.(state.ambushBug);
+    }
+    if (state.velvetFound && state.velvetFound !== bucketRef.current?.velvetFound) {
+      audio?.chunk();
+      setLine('YOU PULLED A CROWN ROYAL VELVET BAG OUT OF THE MUCK! GUARANTEED CATCH ON ANY BUG.');
+    }
     if (state.result || Object.hasOwn(state, 'pending')) {
       done.current = true; hold(false); onComplete(state, surfaceExit.current); return;
     }
@@ -726,6 +734,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     }
     sceneRef.current?.setOthers(v.others || []); guideRef.current?.setOthers(v.others || []);
     if (Array.isArray(v.wilds)) sceneRef.current?.setWilds(v.wilds);
+    if (v.ambushBug && canFightWild.current && !battleRef.current && !doomRef.current && !done.current) {
+      wildActs.current?.springAmbush?.(v.ambushBug);
+    }
     if (v.mazode) mazodeActs.current?.sync(v.mazode); // the Heeshee chase: did you keep up?
     if (v.egg === false && eggRef.current === 'there') {
       eggRef.current = 'gone'; sceneRef.current?.removeEgg('sink'); setEggNear(false);
@@ -783,9 +794,19 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const battleMove = async (moves, extra) => { const b = battleRef.current; if (!b) return; try { showBattle((await pvpMove(pvpSend, b.id, moves, b.rounds.length, extra)).battle); } catch (e) { setLine(String(e.message).toUpperCase()); } };
   // Throw a jar at the wild bug: true if it held, false if it got out, or the server's reason for refusing.
   /** `landed` resolves when the thrown jar has finished rocking: the result is not shown before then. */
-  const battleJar = async (landed) => {
+  const battleJar = async (landed, jar) => {
     const b = battleRef.current; if (!b) return 'That fight is over.';
-    try { const r = await pvpJar(pvpSend, b.id, b.rounds.length); Promise.resolve(landed).then(() => showBattle(r.battle)); return r.held; } catch (e) { return e.message; }
+    try {
+      const r = await pvpJar(pvpSend, b.id, b.rounds.length, jar);
+      Promise.resolve(landed).then(() => {
+        if (r.freeSwing?.hpAfter != null) {
+          const next = { ...bucketRef.current, hp: r.freeSwing.hpAfter, hurtBy: 'bug' };
+          bucketRef.current = next; setBucket(next);
+        }
+        showBattle(r.battle);
+      });
+      return r;
+    } catch (e) { return e.message; }
   };
   const battleForfeit = async () => { try { await pvpForfeit(pvpSend); } catch { /* the next heartbeat tells */ } pvp.current?.beat(); };
   const battleDone = () => {
@@ -1072,7 +1093,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         setStickIntro({ wild, short });
         return;
       }
-      wildAskRef.current = { id: wild.id, species: wild.species, level: wild.level, shiny: !!wild.shiny, stray: wild.stray, legendary: wild.legendary || wild.species === 'dryococelus', at: Date.now() + (scene.clockSkew || 0) }; setWildAsk(wildAskRef.current);
+      wildAskRef.current = { id: wild.id, species: wild.species, level: wild.level, shiny: !!wild.shiny, ambush: !!wild.ambush, x: wild.x, y: wild.y, stray: wild.stray, legendary: wild.legendary || wild.species === 'dryococelus', at: Date.now() + (scene.clockSkew || 0) }; setWildAsk(wildAskRef.current);
     };
     const leaveWild = (retryMs) => {
       const ask = wildAskRef.current || stickIntroRef.current; if (!ask) return;
@@ -1095,6 +1116,15 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     wildActs.current = {
       fight: (bug) => { const ask = wildAskRef.current; if (!ask) return; wildAskRef.current = null; setWildAsk(null); meetWild(ask.id, bug, ask.at); },
       leave: () => leaveWild(10000), // long enough to walk on past it
+      springAmbush: (bug) => {
+        if (!bug || wildAskRef.current || battleRef.current || stickIntroRef.current) return;
+        audio?.rubbleAmbush?.();
+        if (sceneRef.current && !lowFlashRef.current) sceneRef.current.shake = 0.85;
+        setAmbushFlash(true);
+        setTimeout(() => setAmbushFlash(false), 520);
+        setLine(bug.shiny ? '★ SHINY! SOMETHING GLOWING BURST OUT OF THE CAVE-IN!' : 'THE RUBBLE SHIFTS — A WILD BUG SCRAMBLED OUT OF THE CAVE-IN!');
+        askWild({ ...bug, ambush: true });
+      },
       finishStickIntro: () => {
         const intro = stickIntroRef.current, held = intro && scene.wilds.get(intro.id);
         stickIntroRef.current = null; setStickIntro(null);
@@ -1286,8 +1316,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           const lean = shift.bug ? edge(typeOf(shift.bug.species), typeOf(sighting.species)) : 0; // your partner's type against its
           setLine(`${sighting.stray ? '' : 'A '}${wildWhat(sighting)} (${TYPES[typeOf(sighting.species)]?.name || 'BUG'}), LEVEL ${sighting.level}, IS IN THE TUNNEL.${lean > 0 ? ' YOUR BUG\'S TYPE BEATS IT.' : lean < 0 ? ' ITS TYPE BEATS YOUR BUG\'S.' : ''}`.toUpperCase());
         }
-        const asked = (wildAskRef.current && scene.wilds.get(wildAskRef.current.id)) || (stickIntroRef.current && scene.wilds.get(stickIntroRef.current.id));
-        if (wildAskRef.current || stickIntroRef.current) { if (!asked || Math.hypot(scene.pos.x / TILE - asked.x, scene.pos.y / TILE - asked.y) > 2.2) leaveWild(3000); } // walked off: that is a no
+        const asked = wildAskRef.current?.ambush ? wildAskRef.current : ((wildAskRef.current && scene.wilds.get(wildAskRef.current.id)) || (stickIntroRef.current && scene.wilds.get(stickIntroRef.current.id)));
+        if (wildAskRef.current || stickIntroRef.current) { if (!asked || Math.hypot(scene.pos.x / TILE - asked.x, scene.pos.y / TILE - asked.y) > (wildAskRef.current?.ambush ? 2.8 : 2.2)) leaveWild(3000); } // walked off: that is a no
         else if (tiles <= 1 && !askingWild && nowMs >= (wildRetryAt.get(wild.id) || 0)) {
           if (stolenRef.current || shift.bugStolen) {
             setLine(HEESHEE_NO_BATTLE); setStatus(HEESHEE_NO_BATTLE);
@@ -1493,6 +1523,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {horror && <div ref={horrorEl} className={`m-horror-veil${dark ? ' on' : ''}`} aria-hidden="true" />}
       {banner && <div className="m-horror-banner" role="status" data-test="horror-banner">The lights feel wrong tonight…</div>}
       {scare > 0 && <JumpScare key={scare} calm={lowFlash} />}
+      {ambushFlash && <div className={`m-ambush-flash${lowFlash ? ' calm' : ''}`} aria-hidden="true" />}
       {purple && <div className={`m-purple${lowFlash ? ' calm' : ''}`} role="status" data-test="purple"><p>{String(shift.bug?.name || 'Your bug').toUpperCase()} {[, 'IS DRINKING IT.', 'IS COMING BACK. SLOWLY.', 'HAS FALLEN OVER.'][purple]}</p></div>}
       {mapOpen && <MineMap maze={maze} explored={explored.current} pools={mapPools()} wilds={[...explored.current.wilds].map(id => sceneRef.current?.wilds.get(id)).filter(Boolean)}
         pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
@@ -1551,7 +1582,7 @@ function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
   return (
     <div className="m-dances m-orders m-wild" role="dialog" aria-label="A wild bug" data-test="wild-prompt">
       <div className="m-wild-card" data-test="wild-card"><BugCard species={wild.species} bug={{ name: wild.stray?.name || BY_ID[wild.species]?.name, level: wild.level, shiny: !!wild.shiny, style: wild.shiny ? { shiny: true } : null }} /></div>
-      <p className="m-wild-what">{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
+      <p className="m-wild-what">{wild.ambush && <span className="m-ambush-tag">⚡ OUT OF THE CAVE-IN! · </span>}{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
       {(bugs || []).map((bug, i) => { const lean = edge(typeOf(bug.species), type); return (
         <button key={bug.id} type="button" className="m-dance" data-test="wild-send" onClick={() => onFight(bug.id)}>
           <span className="m-dance-icon" aria-hidden="true">{lean > 0 ? '▲' : lean < 0 ? '▼' : '◆'}</span>

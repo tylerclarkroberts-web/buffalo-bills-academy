@@ -280,6 +280,7 @@ export class MineScene {
       p.rotation.x = -Math.PI / 2; p.position.set(x * TILE + (r() - 0.5), 0.015, y * TILE + (r() - 0.5)); this.scene.add(p);
       p.userData.tile = `${x},${y}`; this.puddleGlints.push(p);
     }
+    this.addLooseRubble(open, grid, r, acid, wallMat);
 
     if (this.stalker) { this.visitor = buildVisitor(); this.scene.add(this.visitor.group); this.fade = 0; this.flick = 0; this.nextFlick = 1; this.lastDread = -1; }
     if (this.faun) { this.faunMesh = buildFaun(); this.scene.add(this.faunMesh.group); }
@@ -316,6 +317,33 @@ export class MineScene {
       sign.rotation.z = (r() - 0.5) * 0.25; g.add(sign);
     }
     this.scene.add(g); return g;
+  }
+  /** Decorative loose scree + bioluminescent moss patches in dead-end alcoves so ambushes cannot be spotted by sight alone. */
+  addLooseRubble(open, grid, r, acid, wallMat) {
+    const alcoves = open.filter(([x, y]) => {
+      const exits = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => grid[y + dy]?.[x + dx] === 0).length;
+      return exits === 1 && (x !== 1 || y !== 1);
+    });
+    if (!alcoves.length) return;
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockMat = new THREE.MeshLambertMaterial({ map: wallMat.map, color: '#8f846f', emissive: '#110d08' });
+    const mossMat = new THREE.MeshBasicMaterial({ color: acid('#5ad848') });
+    let placed = 0;
+    for (const [x, y] of alcoves) {
+      if (placed >= 5 || r() >= 0.45) continue;
+      placed++;
+      const g = new THREE.Group(); g.position.set(x * TILE, 0, y * TILE);
+      for (let k = 0; k < 4; k++) {
+        const rad = 0.08 + r() * 0.14, m = new THREE.Mesh(rockGeo, rockMat);
+        m.scale.set(rad, rad * 0.65, rad);
+        m.position.set((r() - 0.5) * 0.9, rad * 0.3, (r() - 0.5) * 0.9);
+        g.add(m);
+      }
+      const moss = new THREE.Mesh(new THREE.CircleGeometry(0.16 + r() * 0.14, 7), mossMat);
+      moss.rotation.x = -Math.PI / 2; moss.position.set((r() - 0.5) * 0.5, 0.012, (r() - 0.5) * 0.5);
+      g.add(moss);
+      this.scene.add(g);
+    }
   }
   /**
    * v89: you, as the others see you. Hidden until you dance; then the camera swings round in front so you can watch

@@ -48,11 +48,11 @@ export function createPvpClient({ send, pose, onView, onError, path = '/mines/pv
 }
 
 /** Battle calls go straight through; the next heartbeat shows the result. */
-export const pvpMove = (send, battleId, moves, have, extra) => send('/mines/pvp/move', { battleId, moves, have, ...(extra?.bluff ? { bluff: true } : {}) });
+export const pvpMove = (send, battleId, moves, have, extra) => send('/mines/pvp/move', { battleId, moves, have, ...(extra?.bluff ? { bluff: true } : {}), ...(extra?.act ? { act: true } : {}), ...(extra?.swap !== undefined ? { swap: extra.swap } : {}), ...(extra?.snack ? { snack: true } : {}) });
 export const pvpAmbush = (send, target) => send('/mines/pvp/ambush', { target });
 export const pvpForfeit = (send) => send('/mines/pvp/forfeit', {});
 /** Fight the wild bug you walked up to with one of your bugs (`bug`, its Barn id); `at` is the server's time when you met it. */
 export const pvpWild = (send, wildId, bug, at) => send('/mines/pvp/wild', { wildId, bug, at });
 /** A wild bug has come into view: it goes in your Bugdex. */
 export const pvpSaw = (send, wildId) => send('/mines/pvp/saw', { wildId });
-export const pvpJar =(send, battleId, have) => send('/mines/pvp/jar', { battleId, have });
+export const pvpJar = (send, battleId, have, jar) => send('/mines/pvp/jar', { battleId, have, ...(jar ? { jar } : {}) });

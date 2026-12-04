@@ -744,17 +744,37 @@ export class Barn {
   keepHealth(fight) {
     const S = fight?.S; if (!S) return;
     let changes = null; // both corners in one barn write
+    const now = this.now(), foeName = (i) => fight.fighters?.[1 - i]?.name || null;
     for (const i of [0, 1]) {
-      const pid = fight.players?.[i], bornAt = fight.bugs?.[i];
-      if (!pid || bornAt == null || !(S.hp[i] > 0)) continue;
-      const pen = this.bugs(pid).find((kept) => kept.stage === 'creature' && kept.bornAt === bornAt);
-      if (!pen || pen.faintedAt) continue;
-      const pct = Math.max(1, Math.min(100, Math.round((S.hp[i] / S.maxHp[i]) * 100)));
-      if (pct === healthOf(pen) && (pct < 100 || pen.healthLeft == null)) continue; // nothing to write
-      const { healthLeft: _h, ...rest } = pen, next = pct >= 100 ? rest : { ...rest, healthLeft: pct };
-      const partner = (changes?.pens || this.doc.pens)[pid], same = (other) => other && idOf(other) === idOf(pen);
-      if (same(partner)) changes = { ...changes, pens: { ...(changes?.pens || this.doc.pens), [pid]: next } };
-      else { const all = changes?.bench || this.doc.bench; changes = { ...changes, bench: { ...all, [pid]: (all[pid] || []).map((other) => (same(other) ? next : other)) } }; }
+      const pid = fight.players?.[i];
+      if (!pid) continue;
+      const party = S.party?.[i], activeSlot = S.active?.[i] ?? 0;
+      if (party?.[activeSlot]) party[activeSlot].hp = Math.max(0, S.hp[i]);
+      const targets = party?.length
+        ? party.filter((entry) => entry.entered).map((entry) => ({
+            ...entry,
+            bornAt: entry.bornAt ?? (entry.slot === activeSlot ? fight.bugs?.[i] : null),
+          })).filter((entry) => entry.bornAt != null)
+        : fight.bugs?.[i] != null ? [{ slot: 0, bornAt: fight.bugs[i], hp: S.hp[i], maxHp: S.maxHp[i] }] : [];
+      for (const entry of targets) {
+        const pen = this.bugs(pid).find((kept) => kept.stage === 'creature' && kept.bornAt === entry.bornAt);
+        if (!pen || pen.faintedAt) continue;
+        if (entry.hp <= 0) {
+          if (fight.over?.reason === 'forfeit' || entry.bornAt === fight.bugs?.[i]) continue;
+          const { healthLeft: _h, ...rest } = pen;
+          const next = { ...rest, faintedAt: now, ...(foeName(i) ? { faintedBy: foeName(i) } : {}), faintedIn: fight.kind === 'circuit' ? 'circuit' : 'mines' };
+          const partner = (changes?.pens || this.doc.pens)[pid], same = (other) => other && idOf(other) === idOf(pen);
+          if (same(partner)) changes = { ...changes, pens: { ...(changes?.pens || this.doc.pens), [pid]: next } };
+          else { const all = changes?.bench || this.doc.bench; changes = { ...changes, bench: { ...all, [pid]: (all[pid] || []).map((other) => (same(other) ? next : other)) } }; }
+          continue;
+        }
+        const pct = Math.max(1, Math.min(100, Math.round((entry.hp / entry.maxHp) * 100)));
+        if (pct === healthOf(pen) && (pct < 100 || pen.healthLeft == null)) continue; // nothing to write
+        const { healthLeft: _h, ...rest } = pen, next = pct >= 100 ? rest : { ...rest, healthLeft: pct };
+        const partner = (changes?.pens || this.doc.pens)[pid], same = (other) => other && idOf(other) === idOf(pen);
+        if (same(partner)) changes = { ...changes, pens: { ...(changes?.pens || this.doc.pens), [pid]: next } };
+        else { const all = changes?.bench || this.doc.bench; changes = { ...changes, bench: { ...all, [pid]: (all[pid] || []).map((other) => (same(other) ? next : other)) } }; }
+      }
     }
     if (changes) this.commitDoc(changes);
   }
@@ -929,6 +949,15 @@ export class Barn {
       gear: this.styleOf?.(playerId, idOf(pen)).gearBonus || 0, defense: this.styleOf?.(playerId, idOf(pen)).defenseBonus || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen),
       legacyAbilities: pen.legacyAbilities || 0, ...(evo ? { evo } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), battle: battleFor(pen.species, level, pen.legacyAbilities || 0, pen.battle, evo), ...(pen.botched ? { botched: pen.botched } : {}),
       ...gymFighter(pen.gym, this.now()) };
+  }
+
+  /** Build up to `maxCount` (default 3) standing stall bugs for squad switching, lead bug first. */
+  squadFighters(playerId, leadPen, { maxCount = 3, owner } = {}) {
+    const now = this.now();
+    const fit = (pen) => pen && pen.stage === 'creature' && !pen.faintedAt && !pen.sick && !pen.taken && !isHeesheeHeld(pen) && levelFor(pen.xp, pen.cap) >= BOUT_LEVEL && now < this.deathAt(pen) && !isSteeze(pen.species);
+    const ordered = [leadPen, ...this.bugs(playerId).filter((pen) => pen && idOf(pen) !== idOf(leadPen) && fit(pen))].filter(Boolean).slice(0, maxCount);
+    const list = ordered.map((pen) => ({ ...this.fighter(playerId, pen), id: idOf(pen), bornAt: pen.bornAt, ...(owner ? { owner } : {}) }));
+    return { lead: { ...list[0], ...(list.length > 1 ? { party: list } : {}) }, list };
   }
 
   /** Alive, standing and old enough to fight: the partner, or the bug named. One fight at a time per owner. */
@@ -1136,9 +1165,13 @@ export class Barn {
     });
     this.store.commitPlayerDrafts(drafts);
     if (this.doc.challenges.some(c => c.id === id)) this.commitDoc({ challenges: this.doc.challenges.filter(c => c.id !== id) });
-    const entrants = sides.map(({ player, pen, fighter }) => ({ id: player.id, bornAt: pen.bornAt, fighter }));
+    const squadOk = (stakes?.[0] || 0) + (stakes?.[1] || 0) === 0;
+    const entrants = sides.map(({ player, pen, fighter }) => {
+      const f = squadOk ? this.squadFighters(player.id, pen).lead : fighter;
+      return { id: player.id, bornAt: pen.bornAt, fighter: { ...fighter, ...(f.party ? { party: f.party } : {}) } };
+    });
     this.fights.start({ id, kind: 'barn', players: entrants.map(e => e.id), fighters: entrants.map(e => e.fighter), bugs: entrants.map(e => e.bornAt), seed, watching: [watcher],
-      onFinish: (fight) => this.settle(fight, entrants, stakes, seed) });
+      squadEnabled: [squadOk, squadOk], onFinish: (fight) => this.settle(fight, entrants, stakes, seed) });
   }
 
   /**
@@ -1150,7 +1183,14 @@ export class Barn {
     const forfeited = fight.over?.reason === 'forfeit';
     const realMoves = rounds.filter((r) => !r.forfeit).length;
     const fighters = entrants.map(e => e.fighter);
-    entrants.forEach((e, side) => { if (fight.S.side[side].ate) this.lunchEaten(e.id, e.bornAt); });
+    entrants.forEach((e, side) => {
+      const party = fight.S.party?.[side] || [], activeSlot = fight.S.active?.[side] ?? 0;
+      for (const entry of party) {
+        const born = entry.bornAt ?? (entry.slot === activeSlot ? e.bornAt : null);
+        if (entry.entered && entry.state?.ate && born != null) this.lunchEaten(e.id, born);
+      }
+      if (!party.length && fight.S.side[side].ate) this.lunchEaten(e.id, e.bornAt);
+    });
     const drafts = entrants.flatMap((e, side) => {
       const p = this.store.players[e.id];
       if (!p) return []; // the account was deleted mid-fight
@@ -1192,19 +1232,19 @@ export class Barn {
   }
 
   /** The fight your bug is in (or just finished), from your corner. `have` is how many blows the page already holds. */
-  liveFight(playerId, id, have) {
+  liveFight(playerId, id, have, opts = {}) {
     this.fights.sweep();
     const fight = this.fights.get(String(id || '')) || this.fights.fightOf(playerId);
     if (!fight || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) return { fight: null };
-    return { fight: this.fights.view(fight, playerId, have) };
+    return { fight: this.fights.view(fight, playerId, have, opts) };
   }
-  /** Line up your bug's next moves (up to three). It picks for itself whenever the list is empty or a move is not ready. */
+  /** Line up your bug's next moves, swap squad members, or eat a snack. It picks for itself whenever the list is empty or a move is not ready. */
   lineUp(playerId, id, body) {
     this.fights.sweep();
     const fight = this.fights.get(String(id || ''));
     if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) throw new GameError('That fight is over.', 409);
-    if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves, { bluff: !!body.bluff })) throw new GameError('Line up to three of your bug\'s own moves.', 400);
-    return { fight: this.fights.view(fight, playerId, body.have) };
+    if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('That move or switch is not available.', 400);
+    return { fight: this.fights.view(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
   }
   /** Throw in the towel mid-fight: counts as a loss (loses stake if any), but saves your bug on its remaining HP instead of fainting. */
   forfeitFight(playerId, id, body = {}) {
@@ -1664,6 +1704,29 @@ export class Barn {
     if (!pen.feederUntil || pen.feederUntil < now) { pen.feederFrom = now; pen.feederUntil = now; }
     pen.feederUntil += ms; this.save();
     return this.view(playerId);
+  }
+  /** Rename one kept bug (partner, stall, or GFR Farms). Unique across the Academy; fixedName species cannot be renamed. */
+  rename(playerId, { bug, name } = {}) {
+    const farmMatch = bug != null ? this.farmBugs(playerId).find((p) => idOf(p) === Number(bug)) : null;
+    const pen = (bug != null ? this.penOf(playerId, bug) : this.doc.pens[playerId]) || farmMatch;
+    if (!pen || pen.stage !== 'creature') throw new GameError('That bug is not in your barn.', 404);
+    if (BY_ID[pen.species]?.fixedName) throw new GameError('That name is set in stone.', 409);
+    const clean = String(name ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().replace(/\s+/g, ' ');
+    if (clean.length < 1 || clean.length > 24) throw new GameError('Pick a nickname from 1 to 24 characters.', 400);
+    const key = clean.toLowerCase(), oldKey = String(pen.name || '').toLowerCase();
+    if (key !== oldKey && this.doc.names[key]) throw new GameError('Another bug in the Academy already answers to that name.', 409);
+    const nextName = givenName(pen.species, clean);
+    const names = { ...this.doc.names };
+    if (oldKey && names[oldKey] === playerId) delete names[oldKey];
+    names[key] = playerId;
+    const next = { ...pen, name: nextName };
+    if (farmMatch) {
+      const same = (other) => idOf(other) === idOf(pen);
+      this.commitDoc({ names, farm: { ...this.doc.farm, [playerId]: this.farmBugs(playerId).map((other) => (same(other) ? next : other)) } });
+    } else {
+      this.commitDoc({ names, ...this.slot(playerId, next) });
+    }
+    return { ok: true, bug: idOf(next), name: nextName };
   }
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
     if (!this.has(playerId) && !this.doc.dex[playerId] && !this.farmBugs(playerId).length) return;
