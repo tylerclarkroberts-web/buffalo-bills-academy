@@ -7,8 +7,8 @@ export const TURKEY_LOUSE_ID = 'menacanthus';
 export const TURKEY_LOUSE_LEVEL = 9;
 export const TURKEY_LOUSE_DATE = EVENT_DATE;
 export const TURKEY_LOUSE_TZ = EVENT_TZ;
-// After a hard fight, a fair catch: about 55% a throw, three throws.
-export const TURKEY_LOUSE_JAR_CHANCE = 0.55;
+// After a hard fight, the standard catch rate: 60% a throw, five throws.
+export const TURKEY_LOUSE_JAR_CHANCE = 0.6;
 export const TURKEY_LOUSE_JAR_SIDES = 10000;
 
 export const isTurkeyLouse = (id) => id === TURKEY_LOUSE_ID;
