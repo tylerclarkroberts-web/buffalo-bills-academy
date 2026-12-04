@@ -347,7 +347,7 @@ test('three misses and the rare comes to: the stop is still there to try again',
   const shop = circuit.shop = new Shop({ store, accounts: circuit.accounts, barn, now: () => 1_800_000_000_000 });
   circuit.randInt = () => 999;
   for (const id of ['foff', 'salad', 'landon', 'notacop']) me.done[id] = 1;
-  store.players[pid].bankroll = 5000; for (let k = 0; k < 3; k++) shop.buy(store.players[pid], 'jar');
+  store.players[pid].bankroll = 5000; for (let k = 0; k < WILD.throws; k++) shop.buy(store.players[pid], 'jar');
   const id = circuit.fight(pid, 'Tester', { stop: 'wild1' }).live, fight = barn.fights.get(id);
   fight.S.hp = [40, 0]; barn.fights.finish(fight, 0);
   let last; for (let k = 0; k < WILD.throws; k++) last = circuit.jar(pid, { fight: id });

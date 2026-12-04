@@ -664,8 +664,9 @@ export class Barn {
     })).sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
     // A challenge names both bugs (one sent before stalls means each owner's partner).
     const named = c => { const mine = this.penOf(c.from, c.fromBug), theirs = this.penOf(c.to, c.toBug);
-      // `line` is the challenger's chance as the two stand now; `risk` what the challenged would put up against the stake
-      const p = mine?.stage === 'creature' && theirs?.stage === 'creature' ? line(this.fighter(c.from, mine), this.fighter(c.to, theirs)) : null;
+      // `line` is the challenger's chance once both are fit to fight (a fainted bug must heal to 100% at the Bug Center first)
+      const fullIfFainted = (pid, pen) => { const f = this.fighter(pid, pen); return pen.faintedAt || !(f.health > 0) ? { ...f, health: 100 } : f; };
+      const p = mine?.stage === 'creature' && theirs?.stage === 'creature' ? line(fullIfFainted(c.from, mine), fullIfFainted(c.to, theirs)) : null;
       const wait = this.challengeWait(c);
       return { ...c, fromName: players[c.from]?.name || 'Someone', toName: players[c.to]?.name || 'Someone', fromBug: mine ? idOf(mine) : null, toBug: theirs ? idOf(theirs) : null, fromBugName: mine?.name || 'A bug', toBugName: theirs?.name || 'a bug',
         ...(mine?.stage === 'creature' ? { fromHp: this.hpOf(mine) } : {}), ...(theirs?.stage === 'creature' ? { toHp: this.hpOf(theirs) } : {}),
@@ -971,7 +972,7 @@ export class Barn {
       const hpMeta = posted ? this.hpOf(posted, open.fighter.level) : { health: open.fighter.health ?? 100, hp: combatStats(open.fighter.level).maxHp, maxHp: combatStats(open.fighter.level).maxHp, hurt: false };
       const fighter = { ...open.fighter, ...hpMeta };
       // for someone else's bout: each of your bugs' chance against it, and what joining with that bug would cost
-      const host = p.id !== playerId && corner.length && posted && { ...fighter, lunch: posted.lunch || null };
+      const host = p.id !== playerId && corner.length && posted && { ...fighter, ...(posted.faintedAt || !(fighter.health > 0) ? { health: 100 } : {}), lunch: posted.lunch || null };
       return [{ ...shown, fighter, hostName: p.name, ...(host ? { terms: Object.fromEntries(corner.map(([id, mine]) => { const q = line(host, mine); return [id, { win: (100 - Math.round(q * 100)) / 100, risk: riskFor(open.stake, q) }]; })) } : {}) }];
     }).sort((a, b) => a.openedAt - b.openedAt);
     return { bouts, openBout: bouts.find(bout => bout.hostId === playerId) || null,

@@ -89,7 +89,7 @@ export const AREAS = [{
       intro: ['Just a regular guy with a regular bug. Totally normal.', 'Do you have any… bugs… on you? Asking as a civilian.'],
       won: 'I\'m going to need you to… congratulations. As a civilian.', lost: 'Have a nice day, citizen. Citizen is a normal word.' },
     { id: 'wild1', kind: 'wild', who: 'Something Under the Old Tractor', bugs: [{ species: 'phloeodes', name: 'Diabolical Ironclad Beetle', level: 5 }],
-      intro: ['The tractor has not moved since 2019. Something under it has.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['The tractor has not moved since 2019. Something under it has.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'center', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['Anything that faints out here, I can fix. Free after an hour\'s rest ♡'] },
     { id: 'pugh', kind: 'leader', who: 'Coach Deb Pugh', title: 'Ribbon 1', rule: 'dodgeball', tell: 'Coach Pugh puts the whistle to her lips…',
       bugs: [{ species: 'manticora', name: 'Dodgeball', level: 4, stance: 'aggressive' }, { species: 'nemoptera', name: 'Hall Pass', level: 5 }],
@@ -122,7 +122,7 @@ export const AREAS = [{
       need: 'Get past Chopper & the Hoppers, then bring a living Flier bug of level 6 or more.',
       done: 'Hold still… magnificent. One bird! The Hoppers took one look and remembered somewhere else to be. Here is what they took off you, and then some.' },
     { id: 'wild2', kind: 'wild', who: 'Something on the Water', bugs: [{ species: 'halobates', name: 'Sea Skater', level: 7 }],
-      intro: ['It is standing on the water. It should be at sea.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['It is standing on the water. It should be at sea.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'center2', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['You are all a little damp. I have towels ♡'] },
     { id: 'gil', kind: 'leader', who: 'Gil', title: 'Ribbon 2', rule: 'flood', tell: 'Gil pats the water. “Feel that? That\'s give.”',
       bugs: [{ species: 'dytiscus', name: 'Queen Size', level: 6 }, { species: 'lethocerus', name: 'California King', level: 7, stance: 'aggressive' }],
@@ -144,7 +144,7 @@ export const AREAS = [{
       intro: ['Hey man. Just out here to have fun.', 'Nice and easy. Nothing to get upset about.'],
       won: 'Good game. Really. I SAID GOOD GAME.', lost: 'See? Calm wins.' },
     { id: 'wild3', kind: 'wild', who: 'A Light Under the Eaves', bugs: [{ species: 'arachnocampa', name: 'New Zealand Glowworm', level: 9 }],
-      intro: ['That is not the porch light.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['That is not the porch light.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'q-light', kind: 'quest', who: 'Nurse Hikari', title: 'The Night Light', reward: 600,
       intro: ['The Bug Center\'s night light went out. The little ones cannot sleep ♡', 'Could I borrow a bug that glows? Only for a minute. I will give it straight back.'],
       need: 'Own a living bug that makes its own light: a firefly, a glowworm or a railroad worm.',
@@ -170,7 +170,7 @@ export const AREAS = [{
       intro: ['How f***ing hard can it be.'],
       won: 'What the f***.', lost: 'F*** yes.' },
     { id: 'wild4', kind: 'wild', who: 'Something Behind the Fryer', bugs: [{ species: 'pheropsophus', name: 'Asian Bombardier Beetle', level: 9 }],
-      intro: ['Every so often there is a pop back here. It is not the fryer.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['Every so often there is a pop back here. It is not the fryer.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'center4', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['Please do not touch the fryer ♡'] },
     { id: 'ruperto', kind: 'leader', who: 'Ruperto', title: 'Ribbon 4', rule: 'grill', tell: 'Ruperto slams the bell. “ORDER UP!”',
       bugs: [{ species: 'solenopsis', name: 'Order 41', level: 8 }, { species: 'pyrrhocoris', name: 'Order 52', level: 9 }, { species: 'brachinus', name: 'Order 86', level: 10, from: 4 }],
@@ -193,7 +193,7 @@ export const AREAS = [{
       intro: ['Actually, most people get bug fighting completely wrong.', 'I read a thing.'],
       won: 'That\'s not what the article said would happen.', lost: 'Like I said. One article.' },
     { id: 'wild5', kind: 'wild', who: 'Something on the Wing Mirror', bugs: [{ species: 'peruphasma', name: 'Black Beauty Stick Insect', level: 9 }],
-      intro: ['Black, red wings, yellow eyes, perfectly still. It has been watching the van.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['Black, red wings, yellow eyes, perfectly still. It has been watching the van.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'center5', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['Please stay upwind of the van ♡'] },
     { id: 'voss', kind: 'leader', who: 'Aldine Voss', title: 'Ribbon 5', rule: 'linger', tell: 'Aldine Voss looks away. “I\'m so sorry about this next part.”',
       bugs: [{ species: 'sphaerocoris', name: 'Apology', level: 8 }, { species: 'platymeris', name: 'Regret', level: 9 }, { species: 'graphocephala', name: 'Remorse', level: 10, from: 4 }],
@@ -219,7 +219,7 @@ export const AREAS = [{
       need: 'Hold three feature presentation cards.',
       done: 'Dude. Weird as can be. Fun fact: the Lord Howe stick insect was gone for eighty years, then it wasn\'t. Keep going down. Deep as can be.' },
     { id: 'wild6', kind: 'wild', who: 'A Noise in the Dark', bugs: [{ species: 'brevisana', name: 'Shrill Thorntree Cicada', level: 9 }],
-      intro: ['You cannot see it. You can absolutely hear it.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['You cannot see it. You can absolutely hear it.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'center6', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['I brought a night light. Dwayne asked me to turn it off ♡'] },
     { id: 'dwayne', kind: 'leader', who: 'Dwayne', title: 'Ribbon 6', rule: 'dark', tell: 'Dwayne stops whispering.',
       bugs: [{ species: 'acanthaspis', name: 'Second Shift', level: 8 }, { species: 'deroplatys', name: 'Third Shift', level: 9 }, { species: 'myrmeleon', name: 'Graveyard', level: 10, from: 4 }],
@@ -244,7 +244,7 @@ export const AREAS = [{
       next: 'He started it. No, you started it.', sub: 'Go on, Honk Twice.',
       won: 'Fine. We\'ll watch the movie. Happy?', lost: 'Roll the window back up.' },
     { id: 'wild7', kind: 'wild', who: 'Something in the Speaker Post', bugs: [{ species: 'macrodontia', name: 'Sabertooth Longhorn', level: 15 }],
-      intro: ['Post 31 has not worked since 1987. Something is chewing inside it.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['Post 31 has not worked since 1987. Something is chewing inside it.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'center7', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['I set up in the snack bar. Please do not eat the bandages ♡'] },
     { id: 'ray', kind: 'leader', who: 'Reel Ray', title: 'Ribbon 7', rule: 'rewind', tell: 'Ray\'s hand is on the rewind.',
       bugs: [{ species: 'phanaeus', name: 'Coming Attraction', level: 15 }, { species: 'photuris', name: 'Feature Presentation', level: 15 }, { species: 'trachelophorus', name: 'The Late Show', level: 16 }],
@@ -268,7 +268,7 @@ export const AREAS = [{
       next: 'That one was a free sample.', sub: 'Exposure, you\'re up.',
       won: 'Can you tell him I did well? He asks.', lost: 'Code OFFTRACK. At checkout. There\'s no checkout.' },
     { id: 'wild8', kind: 'wild', who: 'A Light on the Tracks', bugs: [{ species: 'phrixothrix', name: 'Railroad Worm', level: 16 }],
-      intro: ['There is a train coming down the spur. It is an inch and a half long.', 'It is rare. Knock it out and you get three throws of a jar.'] },
+      intro: ['There is a train coming down the spur. It is an inch and a half long.', 'It is rare. Knock it out and you get five throws of a jar.'] },
     { id: 'center8', kind: 'center', who: 'Nurse Hikari', title: 'Bug Center', lines: ['He asked me to say this Bug Center is sponsored. It is not ♡'] },
     { id: 'jack', kind: 'leader', who: 'Off Track Jack', friend: true, title: 'Ribbon 8', rule: 'retake', tell: 'Jack checks the footage.',
       bugs: [{ species: 'heteropteryx', name: 'Run Over (Steeze\'s)', level: 16 }, { species: 'bertholdia', name: 'The Best Bug', level: 17 }, { species: 'lethocerus', name: 'The Brand', level: 18 }],
@@ -527,7 +527,7 @@ export class Circuit {
     return { have: this.shop?.jars(pid) || 0, room: true, farm, ...(bumped ? { bumped } : {}), left: c.jars, chance: jarChance(rarityOf(c.species), c.level - c.by), keeps: caughtLevel(c.level, c.by) };
   }
   /**
-   * Throw a jar at the wild bug your bug has just knocked out on the circuit: the mine's rules (server/pvp.js), three
+   * Throw a jar at the wild bug your bug has just knocked out on the circuit: the mine's rules (server/pvp.js), five
    * throws while the fight is still on the books. Caught, it takes a stall and its stop is done for good.
    */
   jar(pid, body = {}) {

@@ -245,15 +245,18 @@ test('three misses and it comes to and leaves; left alone, it does the same when
   assert.deepEqual(g.mines.stateFor(g.ann).wilds, s2.wilds.slice(1), 'nobody threw anything: it wakes and goes');
 });
 
-test('a rarer bug, or one above your level, is harder to jar, and arrives at most two levels up', () => {
+test('a jar uses a flat 60% per throw across rarities and levels, with five throws and +2 caught level cap', () => {
+  assert.equal(WILD.throws, 5);
   assert.equal(jarChance(1, 0), WILD.jarBase);
-  assert.ok(jarChance(2, 0) < jarChance(1, 0) && jarChance(3, 0) < jarChance(2, 0) && jarChance(4, 0) < jarChance(3, 0) / 2);
-  assert.ok(Math.abs(jarChance(1, 2) - WILD.jarBase * 0.6) < 1e-9);
-  assert.ok(Math.abs(jarChance(1, 9) - WILD.jarBase * WILD.jarLeast) < 1e-9);
+  assert.equal(jarChance(2, 0), WILD.jarBase);
+  assert.equal(jarChance(3, 0), WILD.jarBase);
+  assert.equal(jarChance(4, 0), WILD.jarBase);
+  assert.equal(jarChance(1, 2), WILD.jarBase);
+  assert.equal(jarChance(1, 9), WILD.jarBase);
   assert.equal(jarChance(1, -3), WILD.jarBase);
   assert.deepEqual([caughtLevel(10, 6), caughtLevel(7, 6), caughtLevel(3, 6)], [8, 7, 3]);
   const all = (p) => 1 - (1 - p) ** WILD.throws;
-  assert.ok(all(jarChance(1, 0)) > 0.9 && all(jarChance(4, 0)) < 0.35, 'a common is nearly certain over three throws, a legendary about one in three');
+  assert.ok(all(jarChance(1, 0)) > 0.98 && all(jarChance(4, 0)) > 0.98, 'five throws at 60% give >98% odds once knocked out');
 });
 
 test('miners can take turns fighting the same bug until one jars it for good', t => {
