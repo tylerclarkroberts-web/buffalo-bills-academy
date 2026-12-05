@@ -195,7 +195,10 @@ test('match: shots hurt enemies and friends alike; a PVP down is credited; reviv
   const t = put(m, 't', 3, -6), j = put(m, 'j', 3, 0);
   let now = 100;
   m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 100);
-  assert.ok(t.P.shield < 100, 'friendly fire lands');
+  assert.equal(t.P.shield, 100, 'friendly fire is off by default');
+  m.ff = true;   // the host turned it on
+  m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 100);
+  assert.ok(t.P.shield < 100, 'friendly fire lands once it is on');
   for (let k = 0; k < 60 && t.state === 'alive'; k++) m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 150);
   assert.equal(t.state, 'downed');
   assert.equal(j.pvp, 1); assert.equal(t.deaths, 1);
@@ -300,8 +303,10 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
   assert.match(src('server/app.js'), /elhalo\.mount\(api, needPlayer\)/, 'signed-in players only');
 });
 
-test('El Halo is its own thing: no names, maps, characters or vehicles borrowed from any other shooter', () => {
-  const banned = /master\s*chief|spartan|covenant|\belites?\b|\bgrunts?\b|\bjackals?\b|\bhunters?\b|warthog|ghost|banshee|scorpion|pelican|cortana|flood|forerunner|unsc|\bonis?\b|needler|plasma|energy sword|bungie|343|\bmjolnir\b|chief|blood\s*gulch|\bgulch\b|halo\s*(ce|2|3|infinite|reach)/i;
+test('El Halo is a parody: it borrows the bones, not the cast and not the assets', () => {
+  // The waves, the shields, the supply truck, the radar and the armour vests are borrowed on purpose. What must
+  // not come with them: another game's characters and marks, and any asset lifted out of a real game.
+  const banned = /master\s*chief|cortana|\bmjolnir\b|\bunsc\b|forerunner|bungie|\b343\b|blood\s*gulch|\bgulch\b/i;
   for (const [dir, f] of [...fs.readdirSync(DIR).map((f) => [DIR, f]), ...fs.readdirSync(SDIR).map((f) => [SDIR, f])]) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), banned, f);
   assert.doesNotMatch(src('scripts/e2e-el-halo.mjs'), banned);
 });

@@ -5,7 +5,7 @@
 // sounds and HUD. Free play: nothing here touches money.
 import * as THREE from 'three';
 import { buildWorld, terrain, PICADO } from './world.js';
-import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, makeNote, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
+import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle } from './models.js';
 import * as L from './logic.js';
 import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, sealIndoors } from '../../../../server/elhalo/map.js';
@@ -233,11 +233,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
     // notes, grenades, rockets and needles, pickups
-    syncSimple(ents.pj, s.pj, () => makeNote(), s.t);
+    syncSimple(ents.pj, s.pj, (kind) => makeEnemyShot(kind), s.t);
     syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => (kind === 1 ? makeSticky() : makePinata(PICADO[Math.floor(R() * PICADO.length)])), s.t);
     syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? makeRocket() : makeNeedle()), s.t);
     const seenK = new Set();
-    for (const [id, kind, x, y, z] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = makePickup(kind); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y }); } }
+    for (const [id, kind, x, y, z, w] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = makePickup(kind, w); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y, flat: kind === 'weapon' }); } }
     for (const [id, k] of ents.pk) if (!seenK.has(id)) { scene.remove(k.m); disposeTree(k.m); ents.pk.delete(id); }
     const brData = s.br || [3], brMask = brData[0] ?? 3;
     deckBarrels.forEach((m, i) => { m.visible = !!(brMask & (1 << i)); });
@@ -357,7 +357,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (seen) pop(mz.x, mz.y, mz.z, FLASH[id], 0.16 * F.flash, 0.05);
       heard(id, o.x, o.z);
-    } else if (k === 'hm') { if (e[1] === myId) { if (e[2]) { headMark = 0.35; hitMark = 0.2; sfx('headshot'); } else { hitMark = 0.15; sfx('hitmark'); } } }
+    } else if (k === 'hm') { if (e[1] === myId) { if (e[2]) { headMark = 0.35; hitMark = 0.2; sfx('headshot'); } else { hitMark = 0.15; sfx('hitmark'); } if (e[3]) { banner = { text: '¡POR LA ESPALDA!', until: t + 1.8 }; sfx('kill'); hitMark = Math.max(hitMark, 0.3); } } }
     else if (k === 'k') {
       const type = TYPES[e[2]];
       emit(e[3], e[4] + 1, e[5], 55, DEATH[type] || (type === 'padre' ? [...GOLD, ...MARIGOLD] : [...PICADO, ...MARIGOLD]), { speed: 5, up: 4, life: 1.6, g: DEATH[type] ? 2 : 7 });
@@ -413,7 +413,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         sfx('pickup');
       } else feed(`${nameOf(e[1])} SE COMPRÓ UN ELOTE`);
     }
-    else if (k === 'pk') { if (e[2] === myId) { sfx('pickup'); if (e[3] === 'sticky' || e[3] === 'frag') banner = { text: e[3] === 'sticky' ? '+1 PEGAJOSA' : '+1 PIÑATA', until: t + 1 }; } }
+    else if (k === 'pk') {
+      if (e[2] !== myId) return;
+      sfx('pickup');
+      if (e[3] === 'chaleco') banner = { text: '+CHALECO', until: t + 1.4 };
+      else if (e[3] === 'weapon') { // a gun on the ground: the server hands it over, we just say it out loud
+        const id = e[4], w = L.WEAPONS[id], slot = P.weapons[id];
+        banner = { text: w ? `¡${wname(id)}!` : '¡ARMA!', until: t + 1.8 };
+        if (slot && w) L.refillWeapon(P, id); // you already carry it: they topped it up, so we do the same
+      } else if (e[3] === 'sticky' || e[3] === 'frag') banner = { text: e[3] === 'sticky' ? '+1 PEGAJOSA' : '+1 PIÑATA', until: t + 1 };
+    }
     else if (k === 'wave') { banner = { text: `OLEADA ${e[1]}`, until: t + 2.4 }; sfx('wave'); }
     else if (k === 'clear') { banner = { text: `¡OLEADA ${e[1]} LIMPIA!`, until: t + 3 }; sfx('pickup'); }
     else if (k === 'over') { banner = { text: '', until: 0 }; sfx('death'); }
@@ -527,7 +536,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (!snap) return;
     const ro = roster();
     const i = { players: ro.length, names: ro.map((r) => r.name), roster: ro, wave: snap.wv, phase: snap.ph, cd: snap.cd, joined, st: me?.st, last: snap.last || null, myId, status,
-      ready: !!me?.ready, host: !!me?.host, hostName: ro.find((r) => r.host)?.name || null, look: me?.look || null, myColor: ro.find((r) => r.me)?.color ?? null, seat: me?.seat || null, night: !!snap.nt, bestWave: me?.bw || 0, streak: me?.sk || 0 };
+      ready: !!me?.ready, host: !!me?.host, hostName: ro.find((r) => r.host)?.name || null, look: me?.look || null, myColor: ro.find((r) => r.me)?.color ?? null, seat: me?.seat || null, night: !!snap.nt, bestWave: me?.bw || 0, streak: me?.sk || 0,
+      df: snap.df || 'normal', ff: snap.ff ? 1 : 0 };
     const key = JSON.stringify(i);
     if (key !== infoKey) { infoKey = key; onInfo(i); }
   }
@@ -1001,6 +1011,69 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const prev = {};
   const set = (k, prop, v) => { const key = k + prop; if (prev[key] === v || !H[k]) return; prev[key] = v; if (prop === 'text') H[k].textContent = v; else if (prop === 'w') H[k].style.transform = `scaleX(${v})`; else if (prop.startsWith('.')) H[k].classList.toggle(prop.slice(1), v); else if (prop === 'rot') H[k].style.transform = `rotate(${v}rad)`; else if (prop === 'op') H[k].style.opacity = v; else if (prop === 'data-w') H[k].setAttribute('data-w', v); else if (prop.startsWith('--')) H[k].style.setProperty(prop, v); };
 
+  // ---- the motion tracker: a small radar of the horde, halo style. It only draws; it never eats a click.
+  // The way you are looking is the top of the dial: every blip is placed by how far it is and which way it lies.
+  const RADAR_RANGE = 28, RADAR_BLIPS = 40;
+  const RADAR_ROLE = { melee: '#ffb14a', ranged: '#31c7c0', special: '#a06bff' };
+  let radarCtx = null, radarSized = false, radarSweep = 0, radarEl = null;
+  const radarCanvas = () => (H.radar && H.radar.isConnected ? H.radar : root.querySelector('[data-h="radar"]'));
+  function drawRadar(now, dt) {
+    const cv = radarCanvas(); if (!cv) return;
+    if (radarEl !== cv) { radarEl = cv; radarCtx = cv.getContext('2d'); radarSized = false; }
+    if (!radarCtx) radarCtx = cv.getContext('2d');
+    const ctx = radarCtx; if (!ctx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), size = cv.clientWidth || 104;
+    if (!radarSized || cv.width !== Math.round(size * dpr)) { cv.width = Math.round(size * dpr); cv.height = Math.round(size * dpr); radarSized = true; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    if (!joined) return; // not in a match: no radar
+    const cx = size / 2, cy = size / 2, rad = size / 2 - 3, k = rad / RADAR_RANGE;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,226,160,0.22)';
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,226,160,0.12)';
+    ctx.beginPath(); ctx.moveTo(cx - rad, cy); ctx.lineTo(cx + rad, cy); ctx.moveTo(cx, cy - rad); ctx.lineTo(cx, cy + rad); ctx.stroke();
+    if (!reduceMotion) { // the sweep: a slow hand going round the dial (no hand if the room wants no motion)
+      radarSweep = (radarSweep + dt * 1.15) % (Math.PI * 2);
+      const g = ctx.createLinearGradient(cx, cy, cx + Math.cos(radarSweep) * rad, cy + Math.sin(radarSweep) * rad);
+      g.addColorStop(0, 'rgba(255,214,120,0.3)'); g.addColorStop(1, 'rgba(255,214,120,0)');
+      ctx.strokeStyle = g; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(radarSweep) * rad, cy + Math.sin(radarSweep) * rad); ctx.stroke();
+    }
+    // the horde: one blip each, coloured by what it does, brighter when it just moved
+    const f = fwd(), fl = Math.hypot(f.x, f.z);
+    const fx = fl > 0.01 ? f.x / fl : -Math.sin(yaw), fz = fl > 0.01 ? f.z / fl : -Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw); // your right hand, on the dial
+    let blips = 0;
+    for (const e of ents.en.values()) {
+      if (blips >= RADAR_BLIPS) break;
+      const c = cur(e, now); if (!c) continue;
+      const dx = c.x - pos.x, dz = c.z - pos.z, d = Math.hypot(dx, dz);
+      if (d > RADAR_RANGE) continue;
+      const moved = e.lastX === undefined ? 0 : Math.hypot(c.x - e.lastX, c.z - e.lastZ);
+      e.lastX = c.x; e.lastZ = c.z;
+      e.hot = moved > 0.04 ? 1 : Math.max(0, (e.hot || 0) - dt * 1.5);
+      const sx = cx + (dx * rx + dz * rz) * k, sy = cy - (dx * fx + dz * fz) * k;
+      ctx.globalAlpha = Math.max(0.3, 1 - d / RADAR_RANGE) * (0.55 + 0.45 * e.hot);
+      ctx.fillStyle = RADAR_ROLE[L.ENEMIES[e.type]?.role || 'melee'] || RADAR_ROLE.melee;
+      ctx.beginPath(); ctx.arc(sx, sy, 1.5 + 1.3 * e.hot, 0, Math.PI * 2); ctx.fill();
+      blips++;
+    }
+    ctx.globalAlpha = 1;
+    // you: a little arrow in the middle, pointing where you look
+    ctx.fillStyle = '#fff0c8';
+    ctx.beginPath(); ctx.moveTo(cx, cy - 4.5); ctx.lineTo(cx + 3.2, cy + 3.5); ctx.lineTo(cx, cy + 1.4); ctx.lineTo(cx - 3.2, cy + 3.5); ctx.closePath(); ctx.fill();
+  }
+  // how hot the fight is: the horde on top of you, and the horde that is left. The music swells with it.
+  let tension = 0;
+  function tensionStep(dt) {
+    let close = 0, alive = 0;
+    for (const e of ents.en.values()) { alive++; const c = e.to; if (!c) continue; if (Math.hypot(c.x - pos.x, c.z - pos.z) < 20) close++; }
+    const want = Math.min(1, (close / 5) * 0.65 + Math.min(1, alive / 18) * 0.35);
+    tension += (want - tension) * Math.min(1, dt * 2.2);
+    if (audio && audio.setTension) audio.setTension(tension);
+  }
+
   function syncChile(s) {
     const ch = s.ch;
     if (!ch) {
@@ -1431,14 +1504,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       } else if (mal) { mal.visible = false; }
     }
     for (const [id, mal] of worldMazo) if (!ents.pl.has(id) || powerOf(id) !== 'mazo') { scene.remove(mal); disposeTree(mal); worldMazo.delete(id); }
-    for (const o of ents.pj.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; }
+    for (const o of ents.pj.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind === 2) { o.m.rotation.x = 0; o.m.rotation.y += dt * 5; } else { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } }
     for (const o of ents.gr.values()) { const c = cur(o, now); o.m.position.set(c.x, c.y, c.z); if (o.kind !== 1) { o.m.rotation.y += dt * 8; o.m.rotation.x += dt * 5; } else o.m.rotation.y += dt * 3; }
     for (const o of ents.pr.values()) {
       const c = cur(o, now, 0); o.m.position.set(c.x, c.y, c.z); // they fly straight: drawn where they are now, not a moment ago
       if (Math.hypot(o.to.x - o.from.x, o.to.y - o.from.y, o.to.z - o.from.z) > 0.01) o.m.lookAt(o.from.x, o.from.y, o.from.z);
       if (o.kind === 0 && R() < dt * 40) emit(c.x, c.y, c.z, 1, SMOKE, { speed: 0.4, up: 0.5, life: 0.8, g: -0.5 });
     }
-    let i = 0; for (const k of ents.pk.values()) { k.m.rotation.y += dt * 1.6; k.m.position.y = k.y + 0.15 + Math.sin(now / 330 + i++) * 0.08; }
+    let i = 0; for (const k of ents.pk.values()) { if (k.flat) { k.m.position.y = k.y + 0.05; continue; } k.m.rotation.y += dt * 1.6; k.m.position.y = k.y + 0.15 + Math.sin(now / 330 + i++) * 0.08; }
     if (chileMesh) { chileMesh.rotation.y += dt * 2.1; chileMesh.position.y = (chileMesh.userData.y || chileMesh.position.y) + 0.18 + Math.sin(now / 280) * 0.1; }
     tickEarSteam(dt);
     tickCaballos(dt, now);
@@ -1634,6 +1707,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (vmRig.visible && (mode === 'playing' || mode === 'paused')) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
     renderPreview(now);
     if (joined && (mode === 'playing' || mode === 'paused')) hud();
+    drawRadar(now, dt);
+    tensionStep(dt);
     frames++;
   }
   let W = 0, Hh = 0;
@@ -1680,6 +1755,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       enterPlay();
     },
     async ready(onOff) { const r = await post('/ready', { ready: !!onOff }).catch(() => null); return r?.ok; },
+    async setDifficulty(id) { const r = await post('/difficulty', { difficulty: id }).catch(() => null); return r?.ok; },
+    // the body carries both spellings of the flag: the server reads whichever one it knows
+    async setFriendlyFire(on) { const r = await post('/ff', { on: !!on, ff: !!on }).catch(() => null); return r?.ok; },
     async begin() { const r = await post('/begin').catch(() => null); return r?.ok ? true : (r?.data?.error || false); },
     async leaveLobby() { if (!joined) return; await leave().catch(() => {}); joined = false; setMode('title'); },
     async again() { const r = await post('/again').catch(() => null); return r?.ok ? true : (r?.data?.error || false); },

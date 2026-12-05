@@ -246,6 +246,26 @@ export function makeNote() {
   return new THREE.Mesh(mergeGeometries([painted(new THREE.SphereGeometry(0.12, 6, 4).scale(1.2, 0.9, 0.6), [1, 0.3, 0.75]),
     B(0.03, 0.34, 0.03, 0.12, 0.17, 0, [1, 0.3, 0.75]), B(0.14, 0.05, 0.03, 0.18, 0.32, 0, [1, 0.3, 0.75])]), new THREE.MeshBasicMaterial({ vertexColors: true }));
 }
+// what the horde throws at you: 0 a mariachi's note, 1 a granjero's pitchfork, 2 the padre's censer on its chain,
+// 3 a chupacabra's spit. Each one is about the size of the thing it came from.
+export function makeEnemyShot(kind) {
+  if (kind === 1) return new THREE.Mesh(mergeGeometries([ // the pitchfork, thrown handle first
+    painted(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 5).rotateX(Math.PI / 2).translate(0, 0, 0.12), [0.6, 0.42, 0.25]),
+    B(0.05, 0.05, 0.07, 0, 0, -0.33, [0.75, 0.76, 0.8]),
+    B(0.17, 0.025, 0.025, 0, 0, -0.38, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, -0.07, 0, -0.48, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, 0, 0, -0.48, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, 0.07, 0, -0.48, [0.75, 0.76, 0.8])]), mat());
+  if (kind === 2) return new THREE.Mesh(mergeGeometries([ // the swinging censer: a gold ball, its chain going up
+    painted(new THREE.OctahedronGeometry(0.12, 0), [1, 0.82, 0.25]),
+    painted(new THREE.TorusGeometry(0.085, 0.02, 4, 10).rotateX(Math.PI / 2), [1, 0.82, 0.25]),
+    painted(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 3).translate(0, 0.33, 0), [0.7, 0.7, 0.7])]), mat());
+  if (kind === 3) return new THREE.Mesh(mergeGeometries([ // the spit: dark, thin and already stinking
+    painted(new THREE.SphereGeometry(0.1, 6, 5).scale(1.15, 0.9, 1), [0.18, 0.07, 0.09]),
+    painted(new THREE.SphereGeometry(0.045, 5, 4).translate(0.08, 0.05, 0.02), [0.28, 0.09, 0.11]),
+    painted(new THREE.SphereGeometry(0.035, 5, 4).translate(-0.06, 0.06, -0.03), [0.28, 0.09, 0.11])]), mat());
+  return makeNote();
+}
 
 // Serape stripes, top to bottom.
 const SERAPE = [[0.85, 0.12, 0.2], [1, 0.55, 0.1], [1, 0.85, 0.2], [0.1, 0.6, 0.55], [0.3, 0.2, 0.6], [0.95, 0.35, 0.55], [1, 0.85, 0.2], [0.85, 0.12, 0.2]];
@@ -403,13 +423,27 @@ export function makePinata(color) { // the grenade: a little star piñata with p
   return new THREE.Mesh(mergeGeometries(g), mat());
 }
 
-export function makePickup(kind) {
+export function makePickup(kind, w) {
   if (kind === 'ammo') return new THREE.Mesh(mergeGeometries([B(0.5, 0.3, 0.32, 0, 0.15, 0, [0.1, 0.55, 0.55]), B(0.52, 0.06, 0.34, 0, 0.27, 0, [1, 0.8, 0.2]), B(0.12, 0.04, 0.34, 0, 0.31, 0, [0.95, 0.95, 0.95])]), mat());
   if (kind === 'health') return new THREE.Mesh(mergeGeometries([ // an agua fresca jug
     painted(new THREE.CylinderGeometry(0.2, 0.24, 0.44, 8).translate(0, 0.22, 0), [0.95, 0.45, 0.6]),
     painted(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8).translate(0, 0.46, 0), [0.4, 0.85, 0.35]),
     B(0.06, 0.06, 0.08, 0, 0.3, -0.26, [0.9, 0.9, 0.9])]), mat());
   if (kind === 'sticky') return makeSticky();
+  if (kind === 'chaleco') return new THREE.Mesh(mergeGeometries([ // a vest: chest plate, shoulders, a strap over it
+    B(0.42, 0.42, 0.15, 0, 0.3, 0, SERAPE[0]),
+    B(0.28, 0.24, 0.04, 0, 0.32, -0.09, SERAPE[2]),
+    B(0.15, 0.13, 0.19, -0.25, 0.45, 0, SERAPE[1]),
+    B(0.15, 0.13, 0.19, 0.25, 0.45, 0, SERAPE[1]),
+    B(0.06, 0.5, 0.03, 0.13, 0.3, 0.09, SERAPE[3]),
+    painted(new THREE.BoxGeometry(0.07, 0.56, 0.03).rotateZ(0.4).translate(-0.14, 0.3, 0.1), SERAPE[6]),
+    B(0.08, 0.06, 0.04, 0.06, 0.29, 0.11, [1, 0.85, 0.3])]), mat());
+  if (kind === 'weapon') { // a gun somebody dropped: the same model the truck shows, lying on the dirt
+    const o = makeWeaponDisplay(w || 'rifle'), g = o.children[0];
+    o.userData.shared = true; // the geometry belongs to the truck's gun: never disposed under it
+    if (g) { g.scale.setScalar(1); g.rotation.set(0, 0.55, Math.PI / 2); g.position.set(0, 0.06, 0); }
+    return o;
+  }
   return makePinata([1, 0.4, 0.7]);
 }
 

@@ -21,6 +21,9 @@ const ph = (i) => (!i ? '' : i.phase === 'wave' ? `OLEADA ${i.wave}` : i.phase =
 const LOOK_LABEL = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'BIGOTE', cuello: 'CUELLO', cuelloColor: 'COLOR', botas: 'BOTAS' };
 const rgb = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
 const DOTS = ['#1aa6a6', '#f2598c', '#ffbf26', '#8c66f2', '#66cc4d', '#ff8026', '#4d8cff', '#f2f2f2'];
+// the four ways to lose. Only the host picks.
+const DIFFS = [{ id: 'facil', label: 'FÁCIL' }, { id: 'normal', label: 'NORMAL' }, { id: 'dificil', label: 'DIFÍCIL' }, { id: 'heroico', label: 'HEROICO' }];
+const FF_LABEL = (on) => (on ? 'AMIGOS: SÍ LASTIMAR' : 'AMIGOS: NO LASTIMAR');
 
 // the touch pad's icons, and the one card that says what they are: shown by itself the first time
 // the pad appears on this device, and from CONTROLES in the menu after that
@@ -47,6 +50,10 @@ function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note }) 
   const joined = m === 'lobby';
   const running = info && !['lobby', 'idle', undefined].includes(info.phase);
   const roster = info?.roster || [];
+  const df = info?.df || 'normal';
+  const ff = !!info?.ff;
+  const isHost = !!info?.host;
+  const onlyHost = info?.hostName ? `Solo ${info.hostName} puede cambiar esto` : 'Solo el anfitrión puede cambiar esto';
   const [busy, setBusy] = useState(false);
   const act = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } finally { setBusy(false); } };
   const unlockedBest = Math.max(bestWave || 0, info?.bestWave || 0);
@@ -85,6 +92,16 @@ function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note }) 
           )) : <li className="empty">NADIE TODAVÍA</li>}
         </ul>
         <p className="elh-live" data-test="elhalo-live">{info ? (info.players ? `${info.players} EN LA CANCHA · ${ph(info)}` : 'NADIE TODAVÍA · YOU START IT') : 'CONECTANDO…'}</p>
+        <div className="elh-lb-diffs" role="group" aria-label="Dificultad">
+          {DIFFS.map((d) => (
+            <button key={d.id} type="button" className={`m-btn${df === d.id ? ' on' : ''}`} aria-pressed={df === d.id} disabled={!isHost} title={isHost ? undefined : onlyHost}
+              onClick={() => act(() => game()?.setDifficulty?.(d.id))} data-test={`elhalo-diff-${d.id}`}>{d.label}</button>
+          ))}
+        </div>
+        <p className="elh-set">
+          <button type="button" className={`elh-ff${ff ? ' on' : ''}`} aria-pressed={ff} disabled={!isHost} title={isHost ? undefined : onlyHost}
+            onClick={() => act(() => game()?.setFriendlyFire?.(!ff))} data-test="elhalo-ff">{FF_LABEL(ff)}</button>
+        </p>
         {note && <p className="elh-note" role="alert">{note}</p>}
         <div className="elh-lb-btns">
           {!joined && <button className="m-btn" onClick={() => act(() => game()?.start())} disabled={m === 'loading' || busy} data-test="elhalo-start">▸ {running ? '¡ENTRAR!' : 'UNIRME'}</button>}
@@ -306,6 +323,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
               <span className="elh-nades" data-h="nades" aria-label="Grenades: piñatas and stickies">✶2 ◆0</span>
             </div>
           </div>
+          <div className="elh-radar" data-test="elhalo-radar"><canvas data-h="radar" className="elh-radarcv" /></div>
           <div className="elh-feed" data-h="feed" data-test="elhalo-feed" />
           <div className="elh-scope" data-h="scope" data-test="elhalo-scope" />
           <div className="elh-reticle" data-h="reticle" data-test="elhalo-reticle"><span /></div>

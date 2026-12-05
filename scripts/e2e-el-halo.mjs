@@ -2,7 +2,8 @@
 // clocks three miners in (two desktops and a phone), walks each through the mine door and the hall into El Halo (the
 // lobby first; the host starts it), and checks: they share one world and see each other and the horde; every building is
 // open (no boards: you walk straight into La Michoacana); the elote man's heal works (the phone's ACCIÓN
-// button); the street dogs (and the stuck pair) are the same on every screen, fewer on the phone; friendly fire lands and scores a PVP down; a friend can
+// button); the street dogs (and the stuck pair) are the same on every screen, fewer on the phone; the host turns friendly fire on in the lobby and it
+// lands and scores a PVP down; a friend can
 // pick you back up; a late joiner gets the current wave as it stands; leaving takes you off everyone's screen; and
 // nothing but /api/elhalo is called from inside the room. No page errors.
 //   npm run build && PLAYWRIGHT_DIR=/path/with/playwright-core node scripts/e2e-el-halo.mjs   (OUT=dir for screenshots + video)
@@ -61,6 +62,9 @@ async function start(p) {
   await tap('[data-test=elhalo-start]');
   await until(p, () => ['lobby', 'playing'].includes(window.__elHalo.state().mode));
   if ((await st(p)).mode === 'lobby') { // in the lobby: the host starts it (or everyone gets ready)
+    // friendly fire is off until the host says so, and this run wants it on
+    const ff = p.locator('[data-test=elhalo-ff]');
+    if (await ff.count() && await ff.isEnabled()) { await tap('[data-test=elhalo-ff]'); await p.waitForTimeout(700); }
     if (await p.isVisible('[data-test=elhalo-begin]')) await tap('[data-test=elhalo-begin]'); else await tap('[data-test=elhalo-ready]');
   }
   return until(p, () => window.__elHalo.state().mode === 'playing' && window.__elHalo.state().joined && window.__elHalo.state().st === 'alive');
@@ -107,7 +111,7 @@ async function main() {
   await place(T, 15, 3, Math.PI / 2); await T.waitForTimeout(500); await T.evaluate(() => window.__elHalo.face(-Math.PI / 2, -0.12)); await T.waitForTimeout(300);
   await shot(T, '03-michoacana-inside');
 
-  // ---- friendly fire: Joe shoots Tyler in the open, then finishes him (a PVP down), then picks him back up
+  // ---- friendly fire (the host turned it on in the lobby): Joe shoots Tyler in the open, finishes him (a PVP down), then picks him back up
   await hook(T, { clear: true }); // nobody else in the line of fire
   await place(T, 3, -6, 0); await place(J, 3, 0, Math.PI);
   await sleep(600);
