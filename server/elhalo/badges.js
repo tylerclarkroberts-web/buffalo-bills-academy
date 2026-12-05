@@ -11,9 +11,10 @@ export const BADGES = [
   { id: 'nopal', name: 'Aguantó Como Nopal', stat: 'alive', dir: 'max', min: 1 },
   { id: 'bufadora', name: 'Se Lo Llevó el Agua', stat: 'launches', dir: 'max', min: 1 },
   { id: 'esponja', name: 'Esponja de Plomo', stat: 'dmg', dir: 'max', min: 1 },
+  { id: 'enchilado', name: 'Bien Enchilado', stat: 'traps', dir: 'max', min: 1 },
 ];
 
-export const BLANK_STATS = { kills: 0, pvp: 0, deaths: 0, heads: 0, score: 0, revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0 };
+export const BLANK_STATS = { kills: 0, pvp: 0, deaths: 0, heads: 0, score: 0, revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0 };
 
 function pickIds(rows, def) {
   if (!rows.length) return new Set();
@@ -30,7 +31,7 @@ function pickIds(rows, def) {
 
 export function buildEndBoard(players) {
   const rows = [...players]
-    .filter((p) => p && (p.joined || p.online || p.kills || p.deaths || p.revives || p.revived || p.score || p.melee || p.chiles || p.launches || p.dmg || p.alive))
+    .filter((p) => p && (p.joined || p.online || p.kills || p.deaths || p.revives || p.revived || p.score || p.melee || p.chiles || p.launches || p.dmg || p.alive || p.traps))
     .map((p) => ({
       id: p.id,
       name: p.name,
@@ -47,6 +48,7 @@ export function buildEndBoard(players) {
       launches: p.launches || 0,
       dmg: Math.round(p.dmg || 0),
       alive: Math.round((p.alive || 0) * 10) / 10,
+      traps: p.traps || 0,
       badges: [],
     }))
     .sort((a, b) => b.kills - a.kills || b.revives - a.revives || b.score - a.score || String(a.name).localeCompare(String(b.name)))

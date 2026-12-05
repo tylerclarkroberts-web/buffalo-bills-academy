@@ -183,31 +183,37 @@ test('every building is wide open: no boards, nothing to nail, shoot and climb t
 
 test('jumping off a roof deck is smooth: no fall damage, no snapping back', () => {
   const m = at(1); const f = fortRects[0], deck = f.y + FORT_DECK;
-  const p = put(m, 't', (f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2, deck);
+  const p = put(m, 't', -0.5, -49.8, deck);
   const hp = p.P.health + p.P.shield;
-  // walk to the edge and off it, falling like the client does
-  let x = p.x, y = deck, vy = 0;
-  for (let k = 0; k < 22; k++) {
-    x += 0.5; vy -= 16 * 0.1; y = Math.max(groundAt(x, p.z, y), y + vy * 0.1);
-    if (y <= groundAt(x, p.z, y) + 1e-6) vy = 0;
-    m.input('t', { p: [x, y, p.z] }, (clock += 100)); m.tick(0.1);
-    assert.ok(!m.personal('t').corr, `step ${k} accepted at y ${y.toFixed(2)}`);
+  // jump south over the parapet embrasure and drop to the canyon floor, falling like the client does
+  let z = p.z, y = deck, vy = 6.2;
+  for (let k = 0; k < 40; k++) {
+    z += 0.25; y += vy * 0.05; vy -= 16 * 0.05;
+    const gy = groundAt(p.x, z, y);
+    if (y <= gy) { y = gy; vy = 0; }
+    m.input('t', { p: [p.x, y, z] }, (clock += 50)); m.tick(0.05);
+    assert.ok(!m.personal('t').corr, `step ${k} accepted at z ${z.toFixed(2)} y ${y.toFixed(2)}`);
   }
   assert.ok(p.y < deck - 2, 'down on the ground'); assert.equal(p.P.health + p.P.shield, hp, 'no fall damage');
   // but you still can't fly up there
   m.input('t', { p: [p.x + 0.3, p.y + 4, p.z] }, (clock += 100)); assert.ok(m.personal('t').corr, 'no flying');
 });
 
-test('upstairs is no safe haven: walkers take the stairs, climbers come up the walls', () => {
-  for (const type of ['granjero', 'luchador', 'chupacabra', 'cucuy', 'nahual']) {
+test('upstairs is no safe haven: all ground enemies take the single staircase onto the fort deck', () => {
+  for (const type of ['granjero', 'luchador', 'chupacabra', 'cucuy', 'nahual', 'volador', 'gordo']) {
     for (const f of fortRects) {
       const m = at(4); m.calm = true;
       const p = put(m, 't', (f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2, f.y + FORT_DECK);
-      const e = foe(m, type, f.z0 < 0 ? 10 : 0, f.z0 < 0 ? -30 : 30, { spd: undefined });
+      const e = foe(m, type, f.z0 < 0 ? 10 : -10, f.z0 < 0 ? -30 : 30, { spd: undefined });
       e.spd = e.st.speed;
       let reached = false;
-      for (let s = 0; s < 45 && !reached; s += 0.1) { m.tick(0.1); p.x = (f.x0 + f.x1) / 2; p.z = (f.z0 + f.z1) / 2; p.y = f.y + FORT_DECK; reached = e.y > f.y + 2.5 && Math.hypot(e.x - p.x, e.z - p.z) < 3.5; }
-      assert.ok(reached, `${type} reached the ${f.id} deck (stuck at ${e.x.toFixed(1)}, ${e.y.toFixed(1)}, ${e.z.toFixed(1)})`);
+      for (let s = 0; s < 55 && !reached; s += 0.1) {
+        m.tick(0.1);
+        assert.ok(!e.climb, `${type} never climbs fort walls`);
+        p.x = (f.x0 + f.x1) / 2; p.z = (f.z0 + f.z1) / 2; p.y = f.y + FORT_DECK;
+        reached = e.y > f.y + 2.5 && Math.hypot(e.x - p.x, e.z - p.z) < 3.5;
+      }
+      assert.ok(reached, `${type} reached the ${f.id} deck via the stairs (stuck at ${e.x.toFixed(1)}, ${e.y.toFixed(1)}, ${e.z.toFixed(1)})`);
     }
   }
 });

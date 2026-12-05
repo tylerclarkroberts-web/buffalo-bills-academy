@@ -181,13 +181,13 @@ test('match: no boards anywhere: no nailing prompt, no board points, and the hor
   assert.equal(L.MATCH.buildSecs, undefined); assert.equal(L.MATCH.points.board, undefined);
   const far = m.spawn('granjero'); far.x = 0; far.z = 60; far.spd = 0; // keeps the wave open
   for (const op of OPENINGS) { put(m, 't', op.in.x, op.in.z); m.tick(0.1); assert.notEqual(m.personal('t').pr?.k, 'build', `no nailing at ${op.b} ${op.side}`); }
-  // a farmer outside La Michoacana reaches a player in the middle of the shop through a door or window
+  // a farmer outside La Michoacana's north window cannot climb through the window; he walks around to the front door
   const m2 = setup(['t']); toWave(m2, 1); m2.queue = []; m2.enemies = []; m2.calm = true;
   put(m2, 't', 15.5, 3);
   const op = OPENINGS.find((o) => o.b === 'michoacana' && o.side === 'n');
   const g = m2.spawn('granjero'); g.x = op.out.x; g.z = op.out.z - 3; g.y = groundAt(g.x, g.z, 50);
-  run(m2, 12);
-  assert.ok(Math.hypot(g.x - 15.5, g.z - 3) < 2.6, `the farmer came inside (${g.x.toFixed(1)}, ${g.z.toFixed(1)})`);
+  run(m2, 16);
+  assert.ok(Math.hypot(g.x - 15.5, g.z - 3) < 2.6, `the farmer came in through the doorway (${g.x.toFixed(1)}, ${g.z.toFixed(1)})`);
 });
 
 test('match: shots hurt enemies and friends alike; a PVP down is credited; revive with ACTION; game over when everyone is down', () => {
