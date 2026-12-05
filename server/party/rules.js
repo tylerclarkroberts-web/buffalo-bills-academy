@@ -294,15 +294,45 @@ export function teamsFor(g) {
   return { mode: 'ffa', teams: g.players.map((p) => [p.seat]) };
 }
 
-function startMinigame(g, force) {
+export function startMinigame(g, force) {
   const fresh = MINIGAMES.filter((m) => !g.played.includes(m.id));
   const pool = fresh.length ? fresh : MINIGAMES;
   const id = force || pick(g, pool).id;
   g.played = fresh.length ? [...g.played, id] : [id];
-  const { mode, teams } = teamsFor(g);
+  const m = MG[id];
+  let { mode, teams } = teamsFor(g);
+  if (m.ffa || m.boss) { mode = 'ffa'; teams = g.players.map((p) => [p.seat]); }
   g.phase = 'minigame';
   g.mg = { n: g.round, id, mode, teams, seed: 1 + ri(g, 2 ** 30), scores: {} };
-  push(g, { k: 'minigame', n: g.round, id, mode, teams });
+  if (id === 'spank') {
+    // The birthday kid: whoever has had the fewest birthdays so far (a tie is a coin toss), so it goes round.
+    g.bdays ||= {};
+    const least = Math.min(...g.players.map((p) => g.bdays[p.seat] || 0));
+    const kid = pick(g, g.players.filter((p) => (g.bdays[p.seat] || 0) === least)).seat;
+    g.bdays[kid] = (g.bdays[kid] || 0) + 1;
+    g.mg.bday = kid;
+  }
+  if (id === 'holly') { const b = g.players.find((p) => p.cast === 'breiden'); g.mg.breiden = b ? b.seat : null; }
+  if (id === 'keetch') {
+    // Everybody vs Connor. Connor at the table plays Connor (team B, alone); otherwise he's a CPU boss and the whole
+    // table is the posse (pick 1 on the bet slip is the boss).
+    const c = g.players.find((p) => p.cast === 'connor');
+    if (c && g.players.length >= 2) { g.mg.mode = 'boss'; g.mg.teams = [g.players.filter((p) => p !== c).map((p) => p.seat), [c.seat]]; g.mg.connor = c.seat; }
+    else { g.mg.mode = 'boss'; g.mg.teams = [g.players.map((p) => p.seat)]; g.mg.connor = null; g.mg.bossCpu = true; }
+  }
+  const extra = {}; for (const k of ['bday', 'breiden', 'connor', 'bossCpu']) if (g.mg[k] !== undefined) extra[k] = g.mg[k];
+  push(g, { k: 'minigame', n: g.round, id, mode: g.mg.mode, teams: g.mg.teams, ...extra });
+}
+
+/** The posse's chance of beating Connor: 60% when both sides play like a decent friend, nudged by how well they
+ *  actually played (each side's score against the game's usual spread), never below 45% or above 75%. */
+export const KEETCH_BASE = 0.6;
+export function keetchOdds(id, posseScores, connorScore = null) {
+  const [mean, sd] = MG[id].cpu;
+  const z = (v) => (v - mean) / sd;
+  const team = posseScores.length ? posseScores.reduce((a, b) => a + b, 0) / posseScores.length : mean;
+  const skill = 0.05 * (z(team) - (connorScore == null ? 0 : z(connorScore)));
+  return Math.max(0.45, Math.min(0.75, KEETCH_BASE + skill));
 }
 
 /** One player's score for this round's game. Once each. */
@@ -331,21 +361,54 @@ export function finishMinigame(g, fill = {}) {
   for (const p of g.players) if (mg.scores[p.seat] === undefined) mg.scores[p.seat] = fill[p.seat] ?? 0;
   const teamScores = mg.teams.map((t) => t.reduce((a, s) => a + mg.scores[s], 0) / t.length);
   const order = teamScores.map((v, i) => i).sort((a, b) => teamScores[b] - teamScores[a]);
-  const rankOf = teamScores.map((v) => 1 + teamScores.filter((x) => x > v).length);
+  let rankOf = teamScores.map((v) => 1 + teamScores.filter((x) => x > v).length);
   const awards = {};
   let winTeams = order.filter((i) => rankOf[i] === 1);
-  if (mg.mode === 'ffa') {
+  let story = null;
+  const allZero = teamScores.every((v) => v === 0);
+  if (mg.id === 'spank') {
+    // Birthday Spankings: the kid escapes by outlasting the best paddle (kid's score ≥ the best swatter's). Escaped:
+    // kid first, then the paddles by swats. Caught: the paddles by swats, the kid last.
+    const kidI = mg.teams.findIndex((t) => t[0] === mg.bday);
+    const best = Math.max(0, ...teamScores.filter((v, i) => i !== kidI));
+    const escaped = teamScores[kidI] >= best && !allZero;
+    rankOf = teamScores.map((v, i) => {
+      if (i === kidI) return escaped ? 1 : teamScores.length;
+      return (escaped ? 2 : 1) + teamScores.filter((x, j) => j !== kidI && x > v).length;
+    });
+    winTeams = allZero ? [] : rankOf.map((r, i) => (r === 1 ? i : -1)).filter((i) => i >= 0);
+    mg.teams.forEach((t, i) => { awards[t[0]] = allZero ? 0 : MG_PRIZE.ffa[rankOf[i] - 1] || 0; });
+    story = { kind: 'spank', bday: mg.bday, escaped };
+  } else if (mg.id === 'holly') {
+    // Shoot Your Shot: Holly walks off on everybody. Unless Breiden is here: he gets the guitar and the win. Nobody can
+    // bet on it (the ending is written in advance); the board payout is the winner's prize for Breiden, nothing else.
+    const b = mg.breiden ?? null;
+    rankOf = mg.teams.map((t) => (b == null ? teamScores.length : t[0] === b ? 1 : 2));
+    winTeams = b == null ? [] : [mg.teams.findIndex((t) => t[0] === b)];
+    mg.teams.forEach((t) => { awards[t[0]] = t[0] === b ? MG_PRIZE.ffa[0] : 0; });
+    story = { kind: 'holly', breiden: b, ending: ri(g, 6) };
+  } else if (mg.id === 'keetch') {
+    // Keetch Ball: one server-side roll (never sent anywhere before it happens) at the posse's odds.
+    const posse = mg.teams[0].map((s) => mg.scores[s]);
+    const odds = keetchOdds(mg.id, posse, mg.connor == null ? null : mg.scores[mg.connor]);
+    const posseWins = rand(g) < odds;
+    winTeams = [posseWins ? 0 : 1];
+    rankOf = mg.bossCpu ? [posseWins ? 1 : 2] : [posseWins ? 1 : 2, posseWins ? 2 : 1];
+    for (const s of mg.teams[0]) awards[s] = posseWins ? MG_PRIZE.team : 0;
+    if (!mg.bossCpu) awards[mg.connor] = posseWins ? 0 : MG_PRIZE.team;
+    story = { kind: 'keetch', connor: mg.connor ?? null, bossCpu: !!mg.bossCpu, odds: Math.round(odds * 1000) / 1000, posseWins };
+  } else if (mg.mode === 'ffa') {
     mg.teams.forEach((t, i) => { const prize = MG_PRIZE.ffa[rankOf[i] - 1] || 0; for (const s of t) awards[s] = prize; });
-    if (teamScores.every((v) => v === 0)) { winTeams = []; for (const k of Object.keys(awards)) awards[k] = 0; }
+    if (allZero) { winTeams = []; for (const k of Object.keys(awards)) awards[k] = 0; }
   } else {
     const tie = winTeams.length > 1;
     mg.teams.forEach((t, i) => { for (const s of t) awards[s] = rankOf[i] === 1 ? (tie ? MG_PRIZE.tie : MG_PRIZE.team) : 0; });
     if (tie) winTeams = [];
   }
   for (const [s, a] of Object.entries(awards)) if (a) addNuggets(g, Number(s), a);
-  const winners = winTeams.flatMap((i) => mg.teams[i]);
+  const winners = winTeams.flatMap((i) => mg.teams[i] || []);
   for (const s of winners) P(g, s).stats.mgWins += 1;
-  const result = { n: mg.n, id: mg.id, mode: mg.mode, teams: mg.teams, scores: { ...mg.scores }, teamScores, ranks: rankOf, winTeams, winners, awards };
+  const result = { n: mg.n, id: mg.id, mode: mg.mode, teams: mg.teams, scores: { ...mg.scores }, teamScores, ranks: rankOf, winTeams, winners, awards, ...(story ? { story } : {}) };
   g.mgDone.push(result);
   if (g.mgDone.length > 30) g.mgDone.shift();
   push(g, { k: 'mg-result', ...result });

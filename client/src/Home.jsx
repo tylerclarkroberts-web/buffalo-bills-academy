@@ -12,6 +12,7 @@ import { FoffCard, FoffPromo } from './foff/FoffCard.jsx';
 import { ScumCard, ScumPromo } from './scum/ScumCard.jsx';
 import { ElHaloCard, ElHaloPromo } from './mines/elhalo/ElHaloCard.jsx';
 import { BichosCard, BichosPromo } from './bichos/BichosCard.jsx';
+import { HoedownPromo } from './party/HoedownPromo.jsx';
 import { useModes } from './modes/Modes.jsx';
 import { displayTableName, familyHandle, familyShareText, FAMILY_GAME } from './modes/family.js';
 import { WhoseTurn, StartTableButton } from './turns/WhoseTurn.jsx';
@@ -354,7 +355,7 @@ function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, sta
       <Tabs label="Lobby" value={tabKey} onChange={setTab} tabs={[['tables', 'Your tables', mine], ['public', 'Public tables'], ...(!wide ? [['turns', 'Whose turn'], ['games', 'Games']] : [])]} />
       <div className={`panel-body ${['tables', 'public'].includes(tabKey) ? 'tables-tab' : tabKey === 'turns' ? 'turns-tab' : tabKey === 'games' ? 'games-tab' : ''}`}>
         {tabKey === 'public' ? <PublicTableList {...publicTables} startPublic={startPublic} />
-          : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games"><BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /></div>
+          : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games"><HoedownPromo /><BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /></div>
           : tabKey === 'turns' ? <><WhoseTurn /><StartTableButton /></>
           : <>
             <Tabs label="Your table games" className="table-games" value={game} onChange={setGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(openTables(games[key].tables).length) : '—'])} />

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { MG } from '../../../server/party/minigames.js';
 import { ITEMS } from '../../../server/party/rules.js';
 import { Head, BugPic, GameArt } from './bits.jsx';
+import { EXITS } from './games/holly.js';
 import { EVENT, WHEEL_LABEL, WHEEL_COLORS, BONUS_COPY, MODE_LABEL, ITEM_ICON, money, ordinal } from './copy.js';
 import { WHEEL } from '../../../server/party/rules.js';
 import { SEAT_COLORS, sfx, buzz } from './kit.js';
@@ -160,13 +161,34 @@ export function MgIntro({ id, mode, teams, people }) {
         <p className="hd-mgi-mode">{MODE_LABEL[mode]}</p>
         <div className="hd-mgi-teams">
           {teams.map((t, i) => <React.Fragment key={i}>{i > 0 && <span className="hd-vs">vs</span>}<div className="hd-mgi-team">{t.map((s) => <Head key={s} person={people[s]} size={40} hat={people[s].hat} />)}</div></React.Fragment>)}
+          {mode === 'boss' && teams.length === 1 && <><span className="hd-vs">vs</span><div className="hd-mgi-team"><span className="hd-mgi-cpu">Connor<small>CPU boss</small></span></div></>}
         </div>
       </div>
     </div>
   );
 }
 
+/** The headline and the one-line story for the special games (birthday, Holly, Connor). */
+export function storyOf(r, people, mySeat) {
+  const st = r.story; if (!st) return null;
+  const nm = (s) => (s === mySeat ? 'You' : first(people[s]));
+  if (st.kind === 'spank') return st.escaped
+    ? { title: `${nm(st.bday)} got away!`, line: `Birthday kid outlasted every paddle. Happy birthday${st.bday === mySeat ? ' to you' : ''}.` }
+    : { title: `${nm(st.bday)} got caught`, line: `Most swats wins. Happy birthday${st.bday === mySeat ? ', you poor thing' : ''}.` };
+  if (st.kind === 'holly') return st.breiden != null
+    ? { title: `${nm(st.breiden)} got the girl`, line: 'A guitar fell out of the rafters. He sang "Dear Holly." It was over before it started.' }
+    : { title: 'Holly walked off', line: EXITS[st.ending % EXITS.length] + ' Nobody wins this one.' };
+  if (st.kind === 'keetch') {
+    const pct = Math.round((st.odds || 0.6) * 100);
+    return st.posseWins
+      ? { title: 'The posse beat Connor!', line: `Posse had a ${pct}% shot this round and took it.${st.bossCpu ? ' (Connor was the CPU boss.)' : ''}` }
+      : { title: 'Connor wins. Again.', line: `Posse had a ${pct}% shot this round. Connor had the other ${100 - pct}%.` };
+  }
+  return null;
+}
+
 export function MgResults({ r, people, mySeat, bet, onNext }) {
+  const story = storyOf(r, people, mySeat);
   const m = MG[r.id];
   const rows = people.map((p, i) => ({ p, i, score: r.scores[i] ?? 0, award: r.awards[i] || 0, win: r.winners.includes(i), team: r.teams.findIndex((t) => t.includes(i)) })).sort((a, b) => (r.ranks[a.team] - r.ranks[b.team]) || b.score - a.score);
   const won = r.winners.includes(mySeat);
@@ -175,8 +197,10 @@ export function MgResults({ r, people, mySeat, bet, onNext }) {
     <div className="hd-scrim" data-test="hd-mgresults">
       <div className="hd-results">
         <p className="hd-kicker">Round {r.round ?? r.n} · {m.name}</p>
-        <h2 className="hd-results-title">{r.winners.length ? (r.mode === 'ffa' ? `${first(people[r.winners[0]])} wins!` : `${r.winners.map((s) => first(people[s])).join(' & ')} win!`) : 'Nobody scored'}</h2>
+        <h2 className="hd-results-title">{story ? story.title : r.winners.length ? (r.mode === 'ffa' ? `${first(people[r.winners[0]])} wins!` : `${r.winners.map((s) => first(people[s])).join(' & ')} win!`) : 'Nobody scored'}</h2>
+        {story && <p className="hd-results-story" data-test="hd-story">{story.line}</p>}
         <ol className="hd-results-list">
+          {r.story?.kind === 'keetch' && r.story.bossCpu && <li className={`hd-boss-row ${r.story.posseWins ? '' : 'win'}`} style={{ '--c': '#7b4a8f' }}><span className="hd-rank">{r.story.posseWins ? 'Out' : '1st'}</span><span className="hd-boss-dot">C</span><b className="hd-rname">Connor <small>CPU boss</small></b><span className="hd-rscore">{r.story.posseWins ? 'flattened' : 'undefeated'}</span><span className="hd-raward zero">—</span></li>}
           {rows.map(({ p, i, score, award, win }, k) => (
             <li key={i} className={`${win ? 'win' : ''} ${i === mySeat ? 'me' : ''}`} style={{ '--c': SEAT_COLORS[i], animationDelay: `${0.15 + k * 0.18}s` }}>
               <span className="hd-rank">{ordinal(r.ranks[r.teams.findIndex((t) => t.includes(i))])}</span>

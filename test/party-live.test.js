@@ -85,9 +85,9 @@ async function liveRound(t, { cpu = 0, people = 2, bets = true } = {}) {
   return { env, ps, code, tb, seatOf, here };
 }
 
-test('half the mini games are live, half play-anytime; the bug games are split one each', () => {
+test('about half the mini games are live, half play-anytime; the bug games are split one each', () => {
   const live = MINIGAMES.filter((m) => m.live).map((m) => m.id);
-  assert.equal(live.length, MINIGAMES.length / 2);
+  assert.ok(Math.abs(live.length - MINIGAMES.length / 2) <= 1, `${live.length} of ${MINIGAMES.length} live`);
   assert.ok(live.includes('derby') && !live.includes('jar'), 'one bug game of each kind');
 });
 

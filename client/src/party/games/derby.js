@@ -1,7 +1,7 @@
 // Roach Derby: your bug on a dirt track, twelve seconds, as far as it gets. Tap the left pad, then the right, then the
 // left… Each good step pushes it on; keep an even rhythm and the slipstream builds (up to ×1.6). The same pad twice
 // and it trips over its own legs. Score = distance in centimetres. Three pacers run beside you for company.
-import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp } from '../kit.js';
+import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, meter, pad } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
 
 const SECS = 12, STEP = 2.3, TRIP = 0.45;
@@ -59,17 +59,13 @@ export function create({ w, h, seed, me, juice: J }) {
     ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x, baseY + 30, 26, 8, 0, 0, TAU); ctx.fill();
     drawBug(ctx, me.bug, x, baseY, 74, -Math.PI / 2 + (g.trip ? Math.sin(g.t * 40) * 0.5 : 0), { t: g.legs, squash: g.trip ? 0.6 : 0 });
     ctx.fillStyle = PAL.ink; ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(me.bug?.name || 'Your bug', x, baseY + 52);
-    // the slipstream meter
-    ctx.fillStyle = 'rgba(29,19,12,.25)'; roundRect(ctx, 16, h * 0.7, w - 32, 8, 4); ctx.fill();
-    ctx.fillStyle = g.flow >= 1 ? PAL.gold : PAL.cream; roundRect(ctx, 16, h * 0.7, (w - 32) * g.flow, 8, 4); ctx.fill();
-    ctx.fillStyle = 'rgba(29,19,12,.6)'; ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('slipstream', 16, h * 0.7 - 6);
+    // the slipstream meter: a HUD strip up top, clear of the lanes' labels
+    ctx.save(); ctx.fillStyle = 'rgba(29,19,12,.72)'; roundRect(ctx, 16, h * 0.115, w - 32, 34, 12); ctx.fill(); ctx.restore();
+    meter(ctx, 28, h * 0.115 + 20, w - 56, 8, g.flow, { color: g.flow >= 1 ? PAL.gold : '#f4e9d4', label: g.flow >= 1 ? 'SLIPSTREAM ×1.6' : 'SLIPSTREAM · keep an even rhythm', track: 'rgba(255,255,255,.14)' });
     // the pads
     for (let i = 0; i < 2; i++) {
-      const px = i ? w * 0.53 : w * 0.05, pw = w * 0.42, ph = h * 0.13, k = g.pads[i];
       const nextOk = g.last === null || g.last !== i;
-      ctx.fillStyle = PAL.ink; roundRect(ctx, px, padY - ph / 2 + 4, pw, ph, 18); ctx.fill();
-      ctx.fillStyle = nextOk ? (i ? PAL.sage : PAL.clay) : '#8a7a68'; roundRect(ctx, px, padY - ph / 2 + k * 4, pw, ph - 2, 18); ctx.fill();
-      ctx.fillStyle = PAL.cream; ctx.font = `${Math.round(ph * 0.42)}px Anton, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(i ? 'R' : 'L', px + pw / 2, padY + k * 4); ctx.textBaseline = 'alphabetic';
+      pad(ctx, i ? w * 0.53 : w * 0.05, padY - (h * 0.13) / 2, w * 0.42, h * 0.13, { color: i ? PAL.sage : PAL.clay, label: i ? 'R' : 'L', sub: nextOk ? 'STEP' : 'OTHER FOOT', press: g.pads[i], dim: !nextOk });
     }
   };
   return g;

@@ -52,6 +52,7 @@ import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
 import { Party, partyTurns } from './party/index.js';
+import { loadCast } from './party/cast.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
@@ -150,7 +151,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const unregisterBichosTurns = registerTurnSource({ game: 'bichos', list: (player) => Object.values(bichos.doc.tables).flatMap((t) => bichosTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ code: t.code, name: t.name, path: `/bichos/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
   // Hoedown (party board with mini games; optional play-money buy-in and side bets). PARTY_TICK_MS=0 lets tests drive the clock.
-  const party = new Party({ store: service.store, accounts, barn, avatars, now: service.now, tickMs: env.PARTY_TICK_MS !== undefined ? Number(env.PARTY_TICK_MS) : 5000 });
+  const party = new Party({ store: service.store, accounts, barn, avatars, now: service.now, cast: loadCast(env), tickMs: env.PARTY_TICK_MS !== undefined ? Number(env.PARTY_TICK_MS) : 5000 });
   service.party = party;
   if (barnTest && Number(env.SLOTS_TEST_GAP_MS) >= 0 && env.SLOTS_TEST_GAP_MS) SLOTS.minGapMs = Number(env.SLOTS_TEST_GAP_MS); // e2e only: quicker API spins
   const market = new Market({ store: service.store, accounts, now: service.now, fetchImpl, sources: marketSources, snapshots: snapshots ?? (env.NODE_ENV === 'production' && !marketSources) });

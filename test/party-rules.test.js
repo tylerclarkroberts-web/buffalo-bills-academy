@@ -135,13 +135,13 @@ test('teams come from the colour of your last space; 2v2, 1v3 and free-for-all',
 test('mini game prizes: 10 / 5 / 2 free-for-all, 10 each to the winning team, ties share; a 1v3 compares the posse average', () => {
   const g = R.newGame({ seats: 4, rounds: 6, seed: 4 });
   while (g.phase === 'turn') R.autoTurn(g, R.turnSeat(g));
-  g.mg.mode = 'ffa'; g.mg.teams = [[0], [1], [2], [3]];
+  g.mg.id = 'lasso'; g.mg.mode = 'ffa'; g.mg.teams = [[0], [1], [2], [3]];
   const before = g.players.map((p) => p.nuggets);
   const res = R.finishMinigame(g, { 0: 500, 1: 900, 2: 900, 3: 100 });
   assert.deepEqual(res.winners, [1, 2]);
   assert.deepEqual(g.players.map((p, i) => p.nuggets - before[i]), [2, 10, 10, 0]);
   while (g.phase === 'turn') R.autoTurn(g, R.turnSeat(g));
-  g.mg.mode = '1v3'; g.mg.teams = [[0], [1, 2, 3]];
+  g.mg.id = 'lasso'; g.mg.mode = '1v3'; g.mg.teams = [[0], [1, 2, 3]];
   const b2 = g.players.map((p) => p.nuggets);
   const r2 = R.finishMinigame(g, { 0: 600, 1: 1000, 2: 500, 3: 0 }); // posse average 500 < 600
   assert.deepEqual(r2.winners, [0]);

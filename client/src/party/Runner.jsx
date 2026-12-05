@@ -3,12 +3,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MG } from '../../../server/party/minigames.js';
 import { GAMES } from './games/index.js';
-import { Juice, headSprite, sfx, buzz, SEAT_COLORS } from './kit.js';
+import { Juice, headSprite, sfx, buzz, SEAT_COLORS, vignette } from './kit.js';
 
-const ICON = { Tap: '👆', 'Tap L / R': '👣', 'Tap sides': '↔', Drag: '✋', 'Tap / hold': '⏫' };
+const ICON = { Tap: '👆', 'Tap L / R': '👣', 'Tap sides': '↔', Drag: '✋', 'Tap / hold': '⏫', 'Drag / tap': '✋', 'Hold L / R': '↔', 'Tap / swipe': '👆' };
 
-export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra = null, syncStart = null, rivals = null, onTick = null }) {
-  const m = MG[id];
+/** Heads for everyone a game puts on screen besides you (rivals, the birthday kid, Connor, your sidecar buddy). */
+function withHeads(world, redraw) {
+  if (!world) return {};
+  const head = (p) => (p ? { ...p, head: headSprite({ ...p, hatColor: p.hat || '#6b4426' }, redraw) } : p);
+  return { ...world, people: (world.people || []).map(head), boss: head(world.boss), partner: head(world.partner) };
+}
+
+export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra = null, syncStart = null, rivals = null, onTick = null, world = null }) {
+  const m = MG[id], role = world?.role && m.roles?.[world.role] ? m.roles[world.role] : null;
+  const how = role?.how || m.how, controls = role?.controls || m.controls;
   const wrap = useRef(null), cv = useRef(null), game = useRef(null), juice = useRef(null);
   const [stage, setStage] = useState('card'); // card | count | play | finish
   const [count, setCount] = useState(3);
@@ -23,9 +31,9 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
     const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     juice.current = new Juice();
     const head = headSprite({ ...me, hatColor: me.hat || '#6b4426' }, () => draw());
-    game.current = GAMES[id].create({ w, h, seed, me: { ...me, head, color: me.color || SEAT_COLORS[0] }, juice: juice.current });
+    game.current = GAMES[id].create({ w, h, seed, me: { ...me, head, color: me.color || SEAT_COLORS[0] }, juice: juice.current, world: withHeads(world, () => draw()) });
     let raf = 0, last = performance.now();
-    function draw() { const g = game.current, J = juice.current; ctx.clearRect(0, 0, w, h); J.begin(ctx); g.draw(ctx); J.end(ctx, w, h); }
+    function draw() { const g = game.current, J = juice.current; ctx.clearRect(0, 0, w, h); J.begin(ctx); g.draw(ctx); J.end(ctx, w, h); if (g.vignette !== 0) vignette(ctx, w, h, g.vignette ?? 1); }
     const loop = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const g = game.current, J = juice.current;
@@ -99,9 +107,9 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
         <div className="hd-howto" data-test="hd-howto">
           <p className="hd-kicker">{practice ? 'Practice' : extra?.kicker || 'Mini game'}</p>
           <h2 className="hd-howto-title">{m.name}</h2>
-          <p className="hd-howto-tag">{m.tag}</p>
-          <ol className="hd-howto-steps">{m.how.map((x, i) => <li key={i}>{x}</li>)}</ol>
-          <div className="hd-howto-meta"><span>{ICON[m.controls] || '👆'} {m.controls}</span><span>{m.stars === 'bug' ? `Starring ${me.bug?.name || 'your bug'}` : m.stars === 'bugs' ? 'Bugs everywhere' : `${m.secs}s`}</span></div>
+          <p className="hd-howto-tag">{extra?.tag || m.tag}</p>
+          <ol className="hd-howto-steps">{how.map((x, i) => <li key={i}>{x}</li>)}</ol>
+          <div className="hd-howto-meta"><span>{ICON[controls] || '👆'} {controls}</span><span>{m.stars === 'bug' ? `Starring ${me.bug?.name || 'your bug'}` : m.stars === 'bugs' ? 'Bugs everywhere' : `${m.secs}s`}</span></div>
           {extra?.note && <p className="hd-howto-note">{extra.note}</p>}
           {syncStart != null ? <div className="hd-sync" data-test="hd-sync">Everyone's in · starting in <b>{Math.max(0, Math.ceil(((syncLeft ?? (syncStart - Date.now())) - 2100) / 1000) + 3)}</b></div> : <>
             <button className="hd-btn hd-primary" data-test="hd-ready" onClick={() => { sfx.tap(); setStage('count'); }}>{practice ? 'Practice run' : 'Ready'}</button>

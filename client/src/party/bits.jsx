@@ -29,7 +29,8 @@ export function Head({ person, size = 40, hat, className = '' }) {
     const spr = headSprite({ ...person, hatColor: hat || person?.hat || '#6b4426' }, () => bump((n) => n + 1));
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); x.drawImage(spr, 0, 0, c.width, c.height);
   });
-  return <canvas ref={ref} width={128} height={147} className={`hd-head ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true" />;
+  const px = Math.min(320, Math.round(size * 3));
+  return <canvas ref={ref} width={px} height={Math.round(px * 1.15)} className={`hd-head ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true" />;
 }
 
 export function BugPic({ bug, size = 36, className = '' }) {

@@ -19,12 +19,25 @@ export default function PartyPage({ path }) {
   const [info, setInfo] = useState(null);
   useEffect(() => { if (me?.id) api('GET', '/party').then(setInfo).catch(() => setInfo({ tables: [] })); }, [me?.id, path]);
   if (!me) return <div className="hd hd-paper"><div className="hd-center"><Wordmark /><p className="hd-muted">Sign in to play.</p></div></div>;
-  if (m && MINIGAMES.some((g) => g.id === m[1])) return <Practice id={m[1]} me={me} bug={info?.bug} key={m[1]} />;
+  if (m && MINIGAMES.some((g) => g.id === m[1])) return <Practice id={m[1]} me={me} bug={info?.bug} role={info?.role} boss={info?.boss} key={m[1]} />;
   if (t) return <Suspense fallback={<div className="hd hd-paper" />}><Table code={t[1].toUpperCase()} me={me} key={t[1].toUpperCase()} /></Suspense>;
   return <Front me={me} info={info} />;
 }
 
-function Practice({ id, me, bug }) {
+/** Who a practice run puts on screen: you plus three CPU cousins; Breiden's guitar and Connor's own side when it's them. */
+export function practiceWorld(id, me, role, boss, run) {
+  const cousins = ['Cousin Earwig', 'Pecos Pill Bug', 'Mae Thistle'].map((n, i) => ({ id: n, name: n.split(' ')[0], avatar: { kind: 'gen', seed: n }, color: ['#3b82c4', '#f2b84b', '#57b85a'][i], hat: ['#2b2b33', '#c9b28a', '#7a2f2a'][i], seat: i + 1 }));
+  const people = [{ id: me.id, name: me.name, avatar: me.avatar, color: '#e0453a', hat: '#6b4426', seat: 0, me: true }, ...cousins];
+  const w = { people };
+  if (id === 'spank') { w.role = run % 2 ? 'chaser' : 'kid'; w.kid = run % 2 ? 1 : 0; }
+  if (id === 'holly') w.breiden = role === 'breiden';
+  if (id === 'keetch') { w.role = role === 'connor' ? 'connor' : 'posse'; w.boss = { ...(boss || { id: 'connor-boss', avatar: { kind: 'gen', seed: 'connor-keetch' } }), name: 'Connor', color: '#7b4a8f', hat: '#1d130c', seat: -1 }; }
+  if (id === 'vespa') w.partner = cousins[0];
+  return w;
+}
+
+function Practice({ id, me, bug, role, boss }) {
+  const flip = typeof location !== 'undefined' && new URLSearchParams(location.search).get('as') === 'chaser' ? 1 : 0;
   const [run, setRun] = useState(0), [score, setScore] = useState(null);
   const best = useMemo(() => { try { return Number(localStorage.getItem(`hoedown.best.${id}`)) || 0; } catch { return 0; } }, [id, score]);
   const meP = { id: me.id, name: me.name, avatar: me.avatar, bug, color: '#e0453a' };
@@ -49,7 +62,7 @@ function Practice({ id, me, bug }) {
   }
   return (
     <div className="hd hd-dark">
-      <Runner key={run} id={id} seed={(Date.now() & 0xffffff) + run} me={meP} practice onQuit={() => navigate('/party?tab=practice')}
+      <Runner key={run} id={id} seed={(Date.now() & 0xffffff) + run} me={meP} practice world={practiceWorld(id, me, role, boss, run + flip)} extra={id === 'spank' ? { tag: (run + flip) % 2 ? "It's Cousin's birthday. You have a paddle." : "It's your birthday. Run." } : null} onQuit={() => navigate('/party?tab=practice')}
         onDone={(s) => { try { if (s > best) localStorage.setItem(`hoedown.best.${id}`, String(s)); } catch { /* private mode */ } setScore(s); }} />
     </div>
   );

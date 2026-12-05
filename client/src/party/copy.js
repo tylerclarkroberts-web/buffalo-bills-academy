@@ -26,7 +26,7 @@ export const BONUS_COPY = {
   richest: { name: 'Richest Varmint', line: 'Most nuggets held at once.' },
   trouble: { name: 'Trouble Magnet', line: 'Landed on the most bulletins.' },
 };
-export const MODE_LABEL = { ffa: 'Free-for-all', '1v3': '1 vs 3', '2v2': '2 vs 2' };
+export const MODE_LABEL = { ffa: 'Free-for-all', '1v3': '1 vs 3', '2v2': '2 vs 2', boss: 'Everybody vs Connor' };
 export const ordinal = (n) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
 export const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 /** "23h 12m", "41m", "2m 05s": what is left on a clock. */

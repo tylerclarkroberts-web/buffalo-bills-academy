@@ -304,8 +304,8 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
     const meP = { id: me.id, name: me.name, avatar: me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
     return (
       <div className="hd hd-dark">
-        <Runner key={run.seed} id={run.id} seed={run.seed} me={meP} syncStart={run.syncStart}
-          extra={{ kicker: run.live ? `Live · round ${run.n} · everyone at once` : `Round ${run.n} · ${MODE_LABEL[g.mg?.mode] || ''}`, note: run.restarts === 0 ? 'This is your fresh start. Leave again and the run counts as 0.' : null }}
+        <Runner key={run.seed} id={run.id} seed={run.seed} me={meP} syncStart={run.syncStart} world={worldFor(g.mg, people, mySeat)}
+          extra={{ kicker: run.live ? `Live · round ${run.n} · everyone at once` : `Round ${run.n} · ${MODE_LABEL[g.mg?.mode] || ''}`, tag: tagFor(g.mg, people, mySeat), note: run.restarts === 0 ? 'This is your fresh start. Leave again and the run counts as 0.' : null }}
           rivals={run.live ? people.map((p, i) => ({ seat: i, name: p.name.split(' ')[0], color: SEAT_COLORS[i], ...(live?.rivals?.[i] || {}) })).filter((x) => x.seat !== mySeat && (live?.waitingOn || []).includes(x.seat)) : null}
           onTick={run.live ? (score, progress) => { tickRef.current = { score, progress }; } : null}
           onDone={async (score) => { tickRef.current = { score, progress: 1 }; const x = await act('score', { n: run.n, score }); setRun(null); tickRef.current = null; if (x) { sfx.coin(); } }} />
@@ -433,13 +433,36 @@ function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setShee
   return null;
 }
 
+/** Who this round's mini game puts on screen, and which side you're on (birthday kid, Connor, Breiden's guitar). */
+export function worldFor(mg, people, mySeat) {
+  if (!mg) return null;
+  const ppl = people.map((p, i) => ({ id: p.id, name: String(p.name || '').split(' ')[0], avatar: p.avatar, color: SEAT_COLORS[i], hat: HATS[i], seat: i, me: i === mySeat, bot: !!p.bot }));
+  const w = { people: ppl };
+  if (mg.id === 'spank') { w.role = mySeat === mg.bday ? 'kid' : 'chaser'; w.kid = mg.bday; }
+  if (mg.id === 'holly') w.breiden = mg.breiden != null && mg.breiden === mySeat;
+  if (mg.id === 'keetch') { w.role = mg.connor != null && mySeat === mg.connor ? 'connor' : 'posse'; w.boss = mg.connor != null ? ppl[mg.connor] : { ...(mg.boss || {}), name: 'Connor', color: '#7b4a8f', hat: '#1d130c', seat: -1 }; }
+  if (mg.id === 'vespa') { const others = ppl.filter((p) => !p.me); w.partner = others[(Math.max(0, mySeat) + mg.n) % Math.max(1, others.length)] || null; }
+  return w;
+}
+function tagFor(mg, people, mySeat) {
+  if (!mg) return null;
+  const first = (s) => String(people[s]?.name || 'Somebody').split(' ')[0];
+  if (mg.id === 'spank') return mySeat === mg.bday ? "It's your birthday. They have paddles. Run." : `It's ${first(mg.bday)}'s birthday. You have a paddle.`;
+  if (mg.id === 'holly' && mg.breiden === mySeat) return 'Somebody left a guitar up in the rafters…';
+  if (mg.id === 'keetch') return mg.connor === mySeat ? 'Everybody vs you. You are enormous.' : 'Everybody vs Connor. Connor is enormous.';
+  return null;
+}
+
 function MgDock({ v, g, people, mySeat, busy, act, startRun, live, skew }) {
   const mg = g.mg, m = MG[mg.id], played = mg.played.includes(mySeat), started = mg.started.includes(mySeat);
   const lobby = live && ['gathering', 'countdown', 'running'].includes(live.state);
   const [pick, setPick] = useState(null), [amt, setAmt] = useState(v.betSizes?.[0] || 10), [open, setOpen] = useState(false);
   const humans = people.filter((p) => !p.bot).length;
   const betsOn = v.settings.bets && humans >= 2 && mySeat >= 0;
-  const label = (i) => mg.mode === 'ffa' ? people[mg.teams[i][0]].name.split(' ')[0] : mg.teams[i].map((s) => people[s].name.split(' ')[0]).join(' & ');
+  const picks = mg.picks || mg.teams.map((t) => ({ seats: t, label: t.map((s) => people[s].name.split(' ')[0]).join(' & ') }));
+  const label = (i) => mg.mode === 'ffa' ? String(picks[i]?.label || '').split(' ')[0] : picks[i]?.label || '';
+  const bossP = mg.connor != null ? people[mg.connor] : mg.boss ? { ...mg.boss, name: 'Connor', hat: '#1d130c' } : null;
+  const pickHeads = (pk) => pk.boss && bossP ? [<Head key="boss" person={bossP} size={26} hat="#1d130c" />] : pk.seats.map((s) => <Head key={s} person={people[s]} size={26} hat={people[s].hat} />);
   const waiting = people.map((p, i) => ({ p, i })).filter(({ p, i }) => !p.left && !mg.played.includes(i));
   return (
     <div className="hd-mgdock" data-test="hd-mgdock">
@@ -451,15 +474,21 @@ function MgDock({ v, g, people, mySeat, busy, act, startRun, live, skew }) {
           <p className="hd-mg-tag">{m.tag}</p>
         </div>
       </div>
-      {mg.mode !== 'ffa' && <div className="hd-teams">{mg.teams.map((t, i) => <div key={i} className="hd-team">{t.map((s) => <Head key={s} person={people[s]} size={22} hat={people[s].hat} />)}<span>{i === 0 ? 'Team A' : 'Team B'}</span></div>)}</div>}
-      {betsOn && !played && !started && !(lobby && live.state !== 'gathering') && (mg.bets?.mine ? (
+      {mg.mode === 'boss' && <div className="hd-teams">
+        <div className="hd-team">{mg.teams[0].map((s) => <Head key={s} person={people[s]} size={22} hat={people[s].hat} />)}<span>The posse</span></div>
+        <div className="hd-team hd-team-boss">{bossP && <Head person={bossP} size={30} hat="#1d130c" />}<span>Connor{mg.bossCpu ? ' (CPU boss)' : ''}</span></div>
+      </div>}
+      {mg.odds && <p className="hd-odds" data-test="hd-odds"><b>Odds:</b> {mg.odds.note}</p>}
+      {mg.noBets && betsOn && <p className="hd-nobets" data-test="hd-nobets">No bets on this one.</p>}
+      {mg.mode !== 'ffa' && mg.mode !== 'boss' && <div className="hd-teams">{mg.teams.map((t, i) => <div key={i} className="hd-team">{t.map((s) => <Head key={s} person={people[s]} size={22} hat={people[s].hat} />)}<span>{i === 0 ? 'Team A' : 'Team B'}</span></div>)}</div>}
+      {betsOn && !mg.noBets && !played && !started && !(lobby && live.state !== 'gathering') && (mg.bets?.mine ? (
         <div className="hd-betslip placed" data-test="hd-bet-placed"><span>Your side bet</span><b>{money(mg.bets.mine.amount)} on {label(mg.bets.mine.pick)}</b><small>Pool {money(mg.bets.total)}</small></div>
       ) : open ? (
         <div className="hd-betslip" data-test="hd-betslip">
           <p className="hd-dock-ask">Back a winner <small>Pool {money(mg.bets?.total || 0)} · winners split it</small></p>
-          <div className="hd-bet-picks">{mg.teams.map((t, i) => (
+          <div className="hd-bet-picks">{picks.map((pk, i) => (
             <button key={i} className={pick === i ? 'on' : ''} onClick={() => setPick(i)}>
-              <span className="hd-bet-heads">{t.map((s) => <Head key={s} person={people[s]} size={26} hat={people[s].hat} />)}</span>
+              <span className="hd-bet-heads">{pickHeads(pk)}</span>
               <b>{label(i)}</b><small>{money(mg.bets?.byPick?.[i] || 0)} on</small>
             </button>))}</div>
           <div className="hd-chips">{v.betSizes.map((b) => <button key={b} className={amt === b ? 'on' : ''} onClick={() => setAmt(b)}>{money(b)}</button>)}</div>

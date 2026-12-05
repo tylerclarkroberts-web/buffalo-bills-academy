@@ -14,6 +14,7 @@ import { BY_ID, ROSTER, givenName } from '../engine/creatures.js';
 import * as R from './rules.js';
 import { MG, MINIGAMES } from './minigames.js';
 import { BOARD } from './board.js';
+import { loadCast, roleOf } from './cast.js';
 import { PartyMoney, TYPES, BUY_INS, BET_SIZES, SHARES, splitPot, splitBets, toC, fromC } from './money.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -75,8 +76,8 @@ export function partyTurns(t, now) {
 }
 
 export class Party {
-  constructor({ store, accounts, barn = null, avatars = null, now = () => Date.now(), tickMs = 5000, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1) }) {
-    Object.assign(this, { store, accounts, barn, avatars, now, seedFn });
+  constructor({ store, accounts, barn = null, avatars = null, now = () => Date.now(), tickMs = 5000, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1), cast = loadCast() }) {
+    Object.assign(this, { store, accounts, barn, avatars, now, seedFn, cast });
     this.doc = store.loadDoc('party', { tables: {} }); this.doc.tables ||= {};
     this.money = new PartyMoney({ store, accounts, save: () => this.save() });
     this.onChange = null;
@@ -154,6 +155,7 @@ export class Party {
     }
     if (t.status !== 'playing') throw new GameError('That Hoedown is over.', 409);
     t.seats[i].left = true; t.seats[i].leftAt = this.now();
+    if (t.g?.players[i]) delete t.g.players[i].cast;
     this.afterSeatChange(t);
     this.save(); this.changed(t, p.id);
     return { ok: true };
@@ -187,6 +189,8 @@ export class Party {
     t.startHumans = humans;
     if (humans < 2) t.settings.bets = false;
     t.g = R.newGame({ seats: t.seats.length, rounds: t.settings.rounds, seed: this.seedFn() });
+    // Breiden and Connor, by account (see cast.js): a CPU is never either of them.
+    t.seats.forEach((s, i) => { const role = human(s) ? roleOf(this.cast, s.id) : null; if (role) t.g.players[i].cast = role; });
     t.status = 'playing'; t.startedAt = this.now(); t.plays = {};
     this.clockOn(t);
     this.advance(t);
@@ -255,18 +259,35 @@ export class Party {
     const { t, seat } = this.mine(p, code), g = t.g;
     if (!t.settings.bets) throw new GameError('Side bets are off at this Hoedown.', 409);
     if (g.phase !== 'minigame' || !g.mg) throw new GameError('Bets open when the mini game is picked.', 409);
+    if (MG[g.mg.id].noBets) throw new GameError('No bets on this one.', 409);
     const n = g.mg.n, pool = `bet:${n}`;
     if (t.plays?.[n]?.[seat]) throw new GameError('Bets close once you start your run.', 409);
     if (t.live?.n === n && ['countdown', 'running', 'done'].includes(t.live.state)) throw new GameError('Bets locked: the live game is starting.', 409);
     if (this.money.poolMoves(t, pool).some((m) => m.pid === p.id && m.type === TYPES.bet)) throw new GameError('One bet per mini game.', 409);
     const amount = Number(body.amount), pick = Math.floor(Number(body.pick));
     if (!BET_SIZES.includes(amount)) throw new GameError(`Bet $${BET_SIZES.join(', $')}.`, 400);
-    if (!(pick >= 0 && pick < g.mg.teams.length)) throw new GameError('Pick who you are backing.', 400);
+    const picks = this.picksOf(t);
+    if (!(pick >= 0 && pick < picks.length)) throw new GameError('Pick who you are backing.', 400);
     this.accounts.requireFunds(p, amount, 'that bet');
-    const who = g.mg.mode === 'ffa' ? t.seats[g.mg.teams[pick][0]].name : g.mg.teams[pick].map((s) => t.seats[s].name).join(' & ');
+    const who = picks[pick].label;
     this.money.move(t, { key: `HD:${t.code}:bet:${n}:${p.id}`, pid: p.id, amount: -amount, type: TYPES.bet, note: `Hoedown side bet: ${MG[g.mg.id].name} on ${who} (${t.code})`, pool, meta: { n, pick } });
     this.changed(t, p.id);
     return this.viewOf(t, p.id);
+  }
+
+  /** Connor's look for Keetch Ball when he's the CPU boss (his own account's avatar, as everyone sees it in the Academy). */
+  bossLook() {
+    const id = (this.cast.connor || [])[0], pl = id && this.store.players[id];
+    let avatar = null; try { avatar = pl ? this.avatars?.info?.(pl) || null : null; } catch { avatar = null; }
+    return { id: pl ? id : 'connor-boss', name: 'Connor', avatar: avatar || { kind: 'gen', seed: 'connor-keetch' } };
+  }
+  /** What you can back on the bet slip: a player (free-for-all), a team, or for Keetch Ball the posse vs Connor. */
+  picksOf(t) {
+    const g = t.g, mg = g?.mg; if (!mg) return [];
+    const first = (s) => String(t.seats[s]?.name || 'Somebody').split(' ')[0];
+    if (mg.mode === 'boss') return [{ label: 'The posse', seats: mg.teams[0] }, { label: 'Connor', seats: mg.bossCpu ? [] : mg.teams[1], boss: true }];
+    if (mg.mode === 'ffa') return mg.teams.map((tm) => ({ label: t.seats[tm[0]].name, seats: tm }));
+    return mg.teams.map((tm) => ({ label: tm.map(first).join(' & '), seats: tm }));
   }
 
   // ------------------------------------------------------------------ the engine room
@@ -489,10 +510,13 @@ export class Party {
     const out = { code: t.code, name: t.name, status: t.status, hostId: t.hostId, isHost: t.hostId === pid, me, settings: t.settings, seats, now, deadline: t.deadline, turnAt: t.turnAt, board: BOARD.id,
       pot: this.money.balance(t, 'pot'), bankroll: this.store.players[pid]?.bankroll ?? null, betSizes: BET_SIZES, shares: SHARES[Math.min(4, Math.max(1, seats.filter((s) => !s.bot && !s.left).length))] };
     if (g) {
-      const mg = g.mg ? { n: g.mg.n, id: g.mg.id, mode: g.mg.mode, teams: g.mg.teams, played: Object.keys(g.mg.scores).map(Number), started: Object.keys(t.plays?.[g.mg.n] || {}).map(Number) } : null;
+      const mg = g.mg ? { n: g.mg.n, id: g.mg.id, mode: g.mg.mode, teams: g.mg.teams, played: Object.keys(g.mg.scores).map(Number), started: Object.keys(t.plays?.[g.mg.n] || {}).map(Number), bday: g.mg.bday, breiden: g.mg.breiden, connor: g.mg.connor, bossCpu: g.mg.bossCpu, noBets: !!MG[g.mg.id].noBets } : null;
       if (mg) {
         const pool = `bet:${mg.n}`, bets = this.money.poolMoves(t, pool).filter((m) => m.type === TYPES.bet);
-        mg.bets = { total: fromC(bets.reduce((a, m) => a - toC(m.amount), 0)), byPick: mg.teams.map((tm, i) => fromC(bets.filter((m) => m.meta.pick === i).reduce((a, m) => a - toC(m.amount), 0))), count: bets.length,
+        mg.picks = this.picksOf(t).map(({ label, seats, boss }) => ({ label, seats, ...(boss ? { boss } : {}) }));
+        if (g.mg.id === 'keetch' && g.mg.bossCpu) mg.boss = this.bossLook();
+        if (g.mg.id === 'keetch') mg.odds = { posse: R.keetchOdds('keetch', []), note: 'The posse beats Connor 60% of the time when both sides play an average game; better play moves it, from 45% to 75%.' };
+        mg.bets = { total: fromC(bets.reduce((a, m) => a - toC(m.amount), 0)), byPick: mg.picks.map((pk, i) => fromC(bets.filter((m) => m.meta.pick === i).reduce((a, m) => a - toC(m.amount), 0))), count: bets.length,
           mine: (() => { const b = bets.find((m) => m.pid === pid); return b ? { pick: b.meta.pick, amount: -b.amount } : null; })() };
         if (me >= 0) mg.myScore = g.mg.scores[me] ?? null;
       }
@@ -511,7 +535,7 @@ export class Party {
 
   mount(api, needPlayer, wrap) {
     const P = (req) => this.accounts.ensure(req.player);
-    api.get('/party', needPlayer, wrap((req) => ({ tables: this.list(req.player), bug: this.bugOf(req.player.id), bankroll: P(req).bankroll, options: { rounds: ROUNDS, buyIns: BUY_INS, clocks: CLOCKS, betSizes: BET_SIZES, maxSeats: MAX_SEATS }, minigames: MINIGAMES.map(({ id, name, tag }) => ({ id, name, tag })) })));
+    api.get('/party', needPlayer, wrap((req) => ({ tables: this.list(req.player), bug: this.bugOf(req.player.id), role: roleOf(this.cast, req.player.id), boss: this.bossLook(), bankroll: P(req).bankroll, options: { rounds: ROUNDS, buyIns: BUY_INS, clocks: CLOCKS, betSizes: BET_SIZES, maxSeats: MAX_SEATS }, minigames: MINIGAMES.map(({ id, name, tag }) => ({ id, name, tag })) })));
     api.post('/party/tables', needPlayer, wrap((req) => this.create(P(req), req.body || {})));
     api.get('/party/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code)));
     const post = (path, fn) => api.post(`/party/tables/:code/${path}`, needPlayer, wrap((req) => fn(P(req), req.params.code, req.body || {})));

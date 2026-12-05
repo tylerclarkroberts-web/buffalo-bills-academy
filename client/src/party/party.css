@@ -442,3 +442,14 @@
 .hd-rivals span { display: inline-flex; align-items: center; gap: 5px; background: rgba(29, 19, 12, .72); color: #fff8ea; border-radius: 999px; padding: 4px 9px 4px 6px; font: 600 11px/1 Inter, sans-serif; }
 .hd-rivals i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .hd-rivals b { font: 400 14px/1 Anton, sans-serif; margin-left: 2px; }
+
+/* Everybody vs Connor, and the games you can't bet on */
+.hd-team-boss { border-color: rgba(123, 74, 143, .55); background: linear-gradient(135deg, rgba(123, 74, 143, .12), rgba(123, 74, 143, .02)); }
+.hd-team-boss span { color: #7b4a8f; opacity: .9; }
+.hd-odds { margin: 0; font: 500 11.5px/1.4 Inter, sans-serif; color: var(--ink); opacity: .78; border-left: 3px solid #7b4a8f; padding: 2px 0 2px 8px; }
+.hd-odds b { font-weight: 700; }
+.hd-nobets { margin: 0; text-align: center; font: 600 10.5px/1 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: .12em; padding: 10px; border: 1px dashed var(--rule); border-radius: 12px; opacity: .75; }
+.hd-results-story { margin: -4px 0 10px; text-align: center; font: 500 12.5px/1.45 Inter, sans-serif; opacity: .78; }
+.hd-mgi-cpu { display: flex; flex-direction: column; align-items: center; font: 400 22px/1 Rye, serif; color: #c8a2ff; } .hd-mgi-cpu small { font: 600 9px/1.6 'JetBrains Mono', monospace; letter-spacing: .14em; text-transform: uppercase; opacity: .7; }
+.hd-boss-dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #a77bbd, #7b4a8f 60%, #4f2a5e); color: #fff; font: 400 16px/1 Anton, Impact, sans-serif; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.hd-boss-row .hd-rname small { font: 600 9px/1 'JetBrains Mono', monospace; letter-spacing: .1em; text-transform: uppercase; opacity: .6; }

@@ -9,5 +9,10 @@ import * as jar from './jar.js';
 import * as tumble from './tumble.js';
 import * as bottles from './bottles.js';
 import * as chili from './chili.js';
+import * as cowmilk from './cowmilk.js';
+import * as spank from './spank.js';
+import * as holly from './holly.js';
+import * as vespa from './vespa.js';
+import * as keetch from './keetch.js';
 
-export const GAMES = { quickdraw, lasso, derby, minecart, smoke, whack, jar, tumble, bottles, chili };
+export const GAMES = { quickdraw, lasso, derby, minecart, smoke, whack, jar, tumble, bottles, chili, cowmilk, spank, holly, vespa, keetch };
