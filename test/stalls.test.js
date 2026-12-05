@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, STALLS, STALL_COSTS, BENCH_SLOW, CARE_XP, DAY_XP, DECAY_PER_HOUR, STARVE_MS, BOUT_XP } from '../server/barn.js';
+import { Barn, STALLS, STALL_COSTS, BENCH_SLOW, CARE_XP, DAY_XP, DECAY_PER_HOUR, STARVE_MS, BOUT_XP, STALL_HEAL_PER_HOUR, STALL_HEAL_FED_BONUS, STALL_HEAL_FED_MIN } from '../server/barn.js';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 function fixture(t) {
@@ -122,4 +122,91 @@ test('any standing bug can be sent to a bout, and the fight\'s XP and record lan
   clock.now += 10 * 60e3;
   const again = barn.view(ann).stable.bugs[1].record;
   assert.equal(again.w + again.l + again.d, 2);
+});
+
+test('injured stall bugs recover 10%/hr base, 20%/hr when fed >= 70, and pause at 0% fed', t => {
+  const { barn, clock, player, hatch, catchWild } = fixture(t), ann = player('ann');
+  hatch(ann);
+  catchWild(ann);
+  // Injure both bugs: partner at 40%, stalled at 40% with hunger at 50 (below STALL_HEAL_FED_MIN).
+  barn.doc.pens[ann].healthLeft = 40;
+  const stalled = barn.doc.bench[ann][0];
+  stalled.healthLeft = 40;
+  stalled.healthAt = clock.now;
+  stalled.stats.hunger = { v: 50, at: barn.own(stalled, clock.now) };
+  barn.save();
+
+  let view = barn.view(ann).stable.bugs;
+  assert.equal(view[0].stallHeal, undefined, 'partner does not passively recover');
+  assert.deepEqual(view[1].stallHeal, { rate: STALL_HEAL_PER_HOUR, wellFed: false, paused: false });
+
+  // After 2 hours: partner stays at 40%, stalled recovers 20% -> 60%.
+  clock.now += 2 * HOUR;
+  view = barn.view(ann).stable.bugs;
+  assert.equal(view[0].health, 40);
+  assert.equal(view[1].health, 60);
+
+  // Feed the stalled bug above 70: rate doubles to 20%/hr.
+  barn.care(ann, 'feed', view[1].id);
+  view = barn.view(ann).stable.bugs;
+  assert.ok(view[1].needs.hunger >= STALL_HEAL_FED_MIN);
+  assert.deepEqual(view[1].stallHeal, { rate: STALL_HEAL_PER_HOUR * STALL_HEAL_FED_BONUS, wellFed: true, paused: false });
+
+  // After 1 hour: recovers 20% -> 80%. After 2 more hours: caps at 100% and clears stallHeal/healthLeft.
+  clock.now += HOUR;
+  assert.equal(barn.view(ann).stable.bugs[1].health, 80);
+  clock.now += 2 * HOUR;
+  const full = barn.view(ann).stable.bugs[1];
+  assert.equal(full.health, 100);
+  assert.equal(full.stallHeal, undefined);
+  assert.equal(barn.doc.bench[ann][0].healthLeft, undefined);
+  assert.equal(barn.doc.bench[ann][0].healthAt, undefined);
+
+  // At 0% hunger, recovery pauses and feeding later does not retroactively heal.
+  const raw = barn.doc.bench[ann][0];
+  raw.healthLeft = 30;
+  raw.healthAt = clock.now;
+  raw.stats.hunger = { v: 0, at: barn.own(raw, clock.now) };
+  barn.save();
+  assert.deepEqual(barn.view(ann).stable.bugs[1].stallHeal, { rate: 0, wellFed: false, paused: true });
+  clock.now += 5 * HOUR;
+  assert.equal(barn.view(ann).stable.bugs[1].health, 30);
+  barn.care(ann, 'feed', raw.id);
+  assert.equal(barn.view(ann).stable.bugs[1].health, 30, 'feeding does not retroactively heal paused time');
+});
+
+test('stall recovery excludes fainted bugs and open bouts, and settles on partner swap', t => {
+  const { barn, clock, player, hatch, catchWild } = fixture(t), ann = player('ann');
+  hatch(ann);
+  catchWild(ann);
+  // Fainted bug in stall does not recover.
+  const stalled = barn.doc.bench[ann][0];
+  stalled.faintedAt = clock.now;
+  stalled.healthLeft = 0;
+  barn.save();
+  clock.now += 3 * HOUR;
+  assert.equal(barn.view(ann).stable.bugs[1].health, 0);
+  assert.equal(barn.view(ann).stable.bugs[1].stallHeal, undefined);
+
+  // Heal it, injure it, and post it in an open bout: paused while waiting in the ring.
+  delete stalled.faintedAt;
+  stalled.healthLeft = 50;
+  stalled.healthAt = clock.now;
+  barn.save();
+  barn.openBout(ann, { stake: 0, bug: stalled.bornAt });
+  assert.equal(barn.view(ann).stable.bugs[1].stallHeal, undefined);
+  clock.now += 30 * 60e3;
+  assert.equal(barn.view(ann).stable.bugs[1].health, 50);
+  barn.cancelBout(ann);
+
+  // Swap an injured partner into a stall, rest 1 hour, then swap it back to partner.
+  const partner = barn.doc.pens[ann];
+  partner.healthLeft = 50;
+  partner.stats.hunger = { v: 80, at: clock.now };
+  barn.save();
+  barn.setPartner(ann, stalled.bornAt);
+  clock.now += HOUR;
+  const afterRest = barn.setPartner(ann, partner.eggAt || partner.bornAt);
+  assert.equal(afterRest.pen.health, 70, 'partner swap settles 20%/hr well-fed recovery');
+  assert.equal(barn.doc.pens[ann].healthAt, undefined);
 });
