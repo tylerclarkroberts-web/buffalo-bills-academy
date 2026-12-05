@@ -8,7 +8,7 @@ import { Store } from '../server/store.js';
 import { xpFor } from '../server/engine/creatures.js';
 import { defaultShelves, roomFinishes, defaultWallDisplays, defaultFurniture, ROOM_FLOOR_SCALE as S } from '../server/catalog/room.js';
 // The couch is put away where a test needs the open back-left wall.
-const visitorWorth = ({ barnEscrow: _privateStake, ...worth }) => worth;
+const visitorWorth = ({ barnEscrow: _privateStake, partyEscrow: _privatePot, ...worth }) => worth;
 const noCouch = () => ({ ...defaultFurniture(), couch: { ...defaultFurniture().couch, off: true } });
 
 async function fixture(t, gunnarPlayerId) {
