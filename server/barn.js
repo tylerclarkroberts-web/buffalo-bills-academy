@@ -94,6 +94,9 @@ export const BATTLE_XP = 15;
 export const WIN_BONUS_XP = 22;
 export const RECOVER_MS = 60 * 60e3;
 export const FAST_HEAL_COST = 50;
+export const STALL_HEAL_PER_HOUR = 10; // % max HP recovered per real hour while resting in a stall
+export const STALL_HEAL_FED_BONUS = 2; // double speed (20%/hr) while Fed >= STALL_HEAL_FED_MIN
+export const STALL_HEAL_FED_MIN = 70;  // matches moodWord's 'thriving' threshold
 // Evolution. A partner whose XP has reached EVOLVE_FROM may find purple acid on a mine shift: one shift in four at
 // first, certain by EVOLVE_BY. It comes home sick, and the Bug Center visit that follows rebuilds it for BILL_SHARE of
 // its owner's cash. One rebuild in BOTCH_ODDS goes wrong: the bug still evolves, with one of the QUIRKS (engine/bout.js) for good.
@@ -329,7 +332,7 @@ export class Barn {
   /** Leaving a stall: the slow clock is settled into its times, so its needs carry on from where they are. */
   unstall(pen) {
     if (!pen.benchedAt) return pen;
-    const now = this.now(), late = now - this.own(pen, now), { benchedAt: _benchedAt, ...out } = structuredClone(pen);
+    const now = this.now(), late = now - this.own(pen, now), { benchedAt: _benchedAt, healthAt: _healthAt, ...out } = structuredClone(pen);
     for (const s of STATS) out.stats[s].at += late;
     out.fedAt += late; out.dayXpAt += late;
     return out;
@@ -343,10 +346,10 @@ export class Barn {
   freeze(pen, now = this.now()) { const { benchedAt: _b, ...rest } = pen.benchedAt ? this.unstall(pen) : pen; return { ...rest, farmedAt: now }; }
   /** Back from the farm: every clock it has moves on by the time it was away, so it is exactly as it left. `stalled`: to a stall, not the partner's place. */
   thaw(pen, stalled, now = this.now()) {
-    const late = Math.max(0, now - (pen.farmedAt || now)), { farmedAt: _f, ...out } = structuredClone(pen);
+    const late = Math.max(0, now - (pen.farmedAt || now)), { farmedAt: _f, healthAt: _ha, ...out } = structuredClone(pen);
     for (const st of STATS) if (out.stats?.[st]) out.stats[st].at += late;
     for (const k of ['fedAt', 'dayXpAt', 'feederFrom', 'feederUntil']) if (out[k]) out[k] += late;
-    return stalled ? { ...out, benchedAt: now } : out;
+    return stalled ? { ...out, benchedAt: now, ...(Number(out.healthLeft) < 100 && !out.faintedAt ? { healthAt: now } : {}) } : out;
   }
   /** Whether this stall bug can go to the farm now: hatched and living, not the partner, not away, sick, fainted or in a bout. */
   canTravel(playerId, pen, { boot = false } = {}) {
@@ -408,7 +411,8 @@ export class Barn {
    * stall bug was sent out for him.
    */
   placement(playerId, pen, base = {}) {
-    const now = this.now(), { benchedAt: _b, farmedAt: _f, ...bug } = pen;
+    const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, ...bug } = pen;
+    const stallMeta = Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
     // `base` is the in-progress barn write (trades accept both sides in one commit). Count room against it, not the last saved doc.
     const pens = base.pens ?? this.doc.pens, bench = base.bench ?? this.doc.bench, farm = base.farm ?? this.doc.farm ?? {};
     const cap = STALLS + ((base.stalls ?? this.doc.stalls ?? {})[playerId] || 0);
@@ -421,7 +425,7 @@ export class Barn {
           // An existing stall bug keeps its clocks settled (`freeze`); a brand-new catch on the farm only needs farmedAt.
           const frozen = this.freeze(target.pen, now);
           const nextBench = [...(bench[playerId] || [])];
-          nextBench.splice(target.benchIndex, 1, { ...bug, benchedAt: now });
+          nextBench.splice(target.benchIndex, 1, { ...bug, ...stallMeta });
           changes.bench = { ...bench, [playerId]: nextBench };
           changes.farm = { ...farm, [playerId]: [...(farm[playerId] || []), frozen] };
           return { changes, where: 'stall', bumped: frozen };
@@ -431,7 +435,7 @@ export class Barn {
       return { changes, where: 'farm' };
     }
     if (!pens[playerId]) { changes.pens = { ...pens, [playerId]: bug }; return { changes, where: 'partner' }; }
-    changes.bench = { ...bench, [playerId]: [...(bench[playerId] || []), { ...bug, benchedAt: now }] };
+    changes.bench = { ...bench, [playerId]: [...(bench[playerId] || []), { ...bug, ...stallMeta }] };
     return { changes, where: 'stall' };
   }
   /** For trades and gifts: put a ready-made bug (stage 'creature', its own eggAt/bornAt) in this barn, routed as placement does, and write it. */
@@ -580,7 +584,8 @@ export class Barn {
     if (!pen || pen.stage !== 'creature') throw new GameError('Only a hatched, living bug can be your partner.', 409);
     if (pen === partner) return this.view(playerId);
     if (this.fights.fightOf(playerId)) throw new GameError('Not while one of your bugs is in a fight.', 409);
-    const stalled = partner.stage === 'creature' ? { ...partner, benchedAt: this.now() } : partner;
+    const now = this.now();
+    const stalled = partner.stage === 'creature' ? { ...partner, benchedAt: now, ...(Number(partner.healthLeft) < 100 && !partner.faintedAt ? { healthAt: now } : {}) } : partner;
     this.commitDoc({ pens: { ...this.doc.pens, [playerId]: this.unstall(pen) }, bench: { ...this.doc.bench, [playerId]: this.doc.bench[playerId].map((other) => (other === pen ? stalled : other)) } });
     return this.view(playerId);
   }
@@ -634,6 +639,87 @@ export class Barn {
       if ((pen.feederUntil || 0) >= pen.dayXpAt && (pen.feederFrom || 0) < pen.dayXpAt) pen.xp += fadedXp(FEEDER_DAY_XP, level);
     }
   }
+  isBusyInBout(playerId, pen) {
+    if (!pen?.bornAt) return false;
+    const fight = this.fights?.fightOf?.(playerId);
+    if (fight?.bugs?.includes(pen.bornAt)) return true;
+    return this.store.players?.[playerId]?.barnBouts?.open?.petBornAt === pen.bornAt;
+  }
+  /** Wall-clock ms spent in a stall at >= STALL_HEAL_FED_MIN hunger (`fedMs`) vs below it while > 0 (`baseMs`). */
+  stallRecoverySegments(pen, from, until) {
+    if (until <= from) return { baseMs: 0, fedMs: 0 };
+    if (isSteeze(pen?.species)) {
+      const h = pen.stats?.hunger?.v ?? 100;
+      if (h <= 0) return { baseMs: 0, fedMs: 0 };
+      const ms = until - from;
+      return h >= STALL_HEAL_FED_MIN ? { baseMs: 0, fedMs: ms } : { baseMs: ms, fedMs: 0 };
+    }
+    const own0 = this.own(pen, from), own1 = this.own(pen, until);
+    const cuts = [own0, own1];
+    const f0 = pen.feederFrom || 0, f1 = pen.feederUntil || 0;
+    if (f1 > f0) {
+      if (f0 > own0 && f0 < own1) cuts.push(f0);
+      if (f1 > own0 && f1 < own1) cuts.push(f1);
+    }
+    cuts.sort((a, b) => a - b);
+    let baseMs = 0, fedMs = 0;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const a = cuts[i], b = cuts[i + 1];
+      if (b <= a) continue;
+      const wallMs = (b - a) * BENCH_SLOW;
+      const hA = this.needsAt(pen, a).hunger;
+      if (hA <= 0) continue;
+      if (f1 > f0 && a >= f0 && b <= f1) {
+        if (hA >= STALL_HEAL_FED_MIN) fedMs += wallMs;
+        else baseMs += wallMs;
+        continue;
+      }
+      const drop = ((b - a) * DECAY_PER_HOUR.hunger) / 3600e3;
+      if (drop <= 0) {
+        if (hA >= STALL_HEAL_FED_MIN) fedMs += wallMs;
+        else baseMs += wallMs;
+      } else {
+        const fracFed = Math.max(0, Math.min(1, (hA - STALL_HEAL_FED_MIN) / drop));
+        const fracAlive = Math.max(0, Math.min(1, hA / drop));
+        fedMs += wallMs * fracFed;
+        baseMs += wallMs * Math.max(0, fracAlive - fracFed);
+      }
+    }
+    return { baseMs, fedMs };
+  }
+  /** Injured bugs resting in a stall slowly recover HP (double speed when Fed >= STALL_HEAL_FED_MIN, paused at 0% Fed or in a bout). */
+  recoverInStall(playerId, pen, now) {
+    if (!pen.benchedAt || pen.stage !== 'creature' || pen.faintedAt || pen.sick || pen.taken || isHeesheeHeld(pen)) return false;
+    const h = Number(pen.healthLeft);
+    if (!Number.isFinite(h) || h >= 100) {
+      if (pen.healthAt == null) return false;
+      delete pen.healthAt;
+      return true;
+    }
+    const until = Math.min(now, pen.diedAt || Infinity);
+    const from = pen.healthAt ?? pen.benchedAt;
+    if (until <= from) {
+      if (pen.healthAt == null) { pen.healthAt = from; return true; }
+      return false;
+    }
+    if (this.isBusyInBout(playerId, pen)) {
+      if (pen.healthAt === until) return false;
+      pen.healthAt = until;
+      return true;
+    }
+    const { baseMs, fedMs } = this.stallRecoverySegments(pen, from, until);
+    const gain = (fedMs / 3600e3) * STALL_HEAL_PER_HOUR * STALL_HEAL_FED_BONUS + (baseMs / 3600e3) * STALL_HEAL_PER_HOUR;
+    const next = Math.min(100, h + gain);
+    if (next >= 100) {
+      delete pen.healthLeft;
+      delete pen.healthAt;
+      return true;
+    }
+    if (gain <= 0 && pen.healthAt === until) return false;
+    pen.healthLeft = next;
+    pen.healthAt = until;
+    return true;
+  }
   /** Bring one bug up to date (the partner, or the one named) and hand it back. */
   refresh(playerId, bug) {
     this.applyBoutReward(playerId);
@@ -649,6 +735,7 @@ export class Barn {
       const before = pen.xp; const dies = this.deathAt(pen);
       if (!isSteeze(pen.species) && now >= dies) { pen.diedAt = dies; }
       this.accrue(pen, now, this.styleOf?.(playerId, idOf(pen)).toyXp || 0); dirty ||= pen.xp !== before;
+      if (this.recoverInStall(playerId, pen, now)) dirty = true;
       if (pen.diedAt && !isSteeze(pen.species)) { pen.stage = 'dead'; dirty = true; }
     }
     if (dirty) this.save();
@@ -752,6 +839,10 @@ export class Barn {
       fainted: !!pen.faintedAt, ...(pen.faintedAt ? { recoverMs: Math.max(0, pen.faintedAt + RECOVER_MS - now), healCost: FAST_HEAL_COST, faintedAt: pen.faintedAt, faintedBy: pen.faintedBy || null, faintedIn: pen.faintedIn || 'mines' } : {}),
       ...(isHeesheeHeld(pen) ? { heesheeHeld: true, heesheeHeldAt: pen.heesheeHeldAt || null } : (this.heesheeHolds(playerId).length ? { heesheeAfraid: true } : {})),
       ...this.hpOf(pen, level),
+      ...(pen !== this.doc.pens[playerId] && !pen.faintedAt && !pen.sick && !pen.taken && !isHeesheeHeld(pen) && healthOf(pen) < 100 && !this.isBusyInBout(playerId, pen)
+        ? { stallHeal: { rate: needs.hunger <= 0 ? 0 : needs.hunger >= STALL_HEAL_FED_MIN ? STALL_HEAL_PER_HOUR * STALL_HEAL_FED_BONUS : STALL_HEAL_PER_HOUR,
+            wellFed: needs.hunger >= STALL_HEAL_FED_MIN, paused: needs.hunger <= 0 } }
+        : {}),
       mineRecord: pen.mineRecord || { w: 0, l: 0 },
       gym: { ...gymView(pen.gym, now), readyAt: gymReadyAt(pen.gymLastAt, pen.gymShort), readyIn: Math.max(0, gymReadyAt(pen.gymLastAt, pen.gymShort) - now),
         creatine: !!pen.gymCreatine, short: !!pen.gymShort && gymReadyAt(pen.gymLastAt, true) > now },
@@ -771,6 +862,7 @@ export class Barn {
   keepHealth(fight) {
     const S = fight?.S; if (!S) return;
     let changes = null; // both corners in one barn write
+    const now = this.now();
     for (const i of [0, 1]) {
       const pid = fight.players?.[i], bornAt = fight.bugs?.[i];
       if (!pid || bornAt == null || !(S.hp[i] > 0)) continue;
@@ -778,7 +870,7 @@ export class Barn {
       if (!pen || pen.faintedAt) continue;
       const pct = Math.max(1, Math.min(100, Math.round((S.hp[i] / S.maxHp[i]) * 100)));
       if (pct === healthOf(pen) && (pct < 100 || pen.healthLeft == null)) continue; // nothing to write
-      const { healthLeft: _h, ...rest } = pen, next = pct >= 100 ? rest : { ...rest, healthLeft: pct };
+      const { healthLeft: _h, healthAt: _ha, ...rest } = pen, next = pct >= 100 ? rest : { ...rest, healthLeft: pct, ...(pen.benchedAt ? { healthAt: now } : {}) };
       const partner = (changes?.pens || this.doc.pens)[pid], same = (other) => other && idOf(other) === idOf(pen);
       if (same(partner)) changes = { ...changes, pens: { ...(changes?.pens || this.doc.pens), [pid]: next } };
       else { const all = changes?.bench || this.doc.bench; changes = { ...changes, bench: { ...all, [pid]: (all[pid] || []).map((other) => (same(other) ? next : other)) } }; }
@@ -790,7 +882,7 @@ export class Barn {
    * fainted bug (that is the Bug Center's job), nor reach one mid-fight or with the Heeshee. Throws before anything is spent.
    */
   healBy(playerId, bug, amount) {
-    const pen = this.penOf(playerId, bug);
+    const pen = this.refresh(playerId, bug);
     if (!pen || pen.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
     if (pen.faintedAt) throw new GameError(`${pen.name} fainted. Only the Bug Center can wake it.`, 409);
     if (isHeesheeHeld(pen)) throw new GameError(`${pen.name} is not here to take it.`, 409);
@@ -799,8 +891,8 @@ export class Barn {
     const before = healthOf(pen);
     if (before >= 100) throw new GameError(`${pen.name} is already at full health.`, 409);
     const health = Math.min(100, before + Math.max(0, Math.round(amount)));
-    const { healthLeft: _h, ...rest } = pen;
-    this.commitPen(playerId, health >= 100 ? rest : { ...rest, healthLeft: health });
+    const { healthLeft: _h, healthAt: _ha, ...rest } = pen;
+    this.commitPen(playerId, health >= 100 ? rest : { ...rest, healthLeft: health, ...(pen.benchedAt ? { healthAt: this.now() } : {}) });
     const after = this.penOf(playerId, idOf(pen));
     return { id: idOf(after), name: after.name, before, ...this.hpOf(after) };
   }
