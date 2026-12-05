@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { splitPot, splitBets, TYPES } from '../server/party/money.js';
-import { partyTurns, TURN_SECS, REMIND_BEFORE_MS, MAX_MISSES } from '../server/party/index.js';
+import { partyTurns, TURN_SECS, REMIND_BEFORE_MS, MAX_MISSES, LIVE_WAIT_MS, PRESENT_MS, COUNTDOWN_MS, LIVE_GRACE_MS } from '../server/party/index.js';
 import { MG } from '../server/party/minigames.js';
 import { describeTurn, GAMES } from '../server/turnCopy.js';
 
@@ -47,6 +47,15 @@ async function drive(env, players, code, { until = () => false, bet = null, scor
       const seat = g.order[g.turnIdx], who = players.find((p) => p.id === t.seats[seat].id);
       const r = g.pending ? await who.api.post(`/party/tables/${code}/decide`, { choice: g.pending.kind === 'fork' ? g.pending.options[0] : g.pending.kind === 'buckle' }) : await who.api.post(`/party/tables/${code}/roll`);
       assert.equal(r.status, 200, JSON.stringify(r.body));
+    } else if (g.phase === 'minigame' && t.live?.n === g.mg.n && t.live.state !== 'async') {
+      // A live round: bets first, then everyone into the lobby, the countdown, and everyone's run at once.
+      const live = players.filter((p) => { const seat = t.seats.findIndex((s) => s.id === p.id); return seat >= 0 && !t.seats[seat].left && !t.seats[seat].away; });
+      if (bet) for (const p of live) await bet(p, t);
+      for (const p of live) await p.api.post(`/party/tables/${code}/here`);
+      env.advance(COUNTDOWN_MS + 1);
+      const go = await live[0].api.post(`/party/tables/${code}/here`); assert.equal(go.body.state, 'running', JSON.stringify(go.body));
+      env.advance(MG[g.mg.id].minMs + 10);
+      for (const p of live) { const seat = t.seats.findIndex((s) => s.id === p.id); const sc = await p.api.post(`/party/tables/${code}/score`, { n: g.mg.n, score: Math.min(MG[g.mg.id].max, score(p, seat, g)) }); assert.equal(sc.status, 200, JSON.stringify(sc.body)); }
     } else if (g.phase === 'minigame') {
       for (const p of players) {
         const seat = t.seats.findIndex((s) => s.id === p.id);
@@ -61,6 +70,8 @@ async function drive(env, players, code, { until = () => false, bet = null, scor
   }
   throw new Error('game did not finish');
 }
+/** Turn this round's mini game into a play-anytime one (for tests about async runs). */
+function asyncRound(env, tb) { if (MG[tb.g.mg.id].live) { tb.g.mg.id = 'minecart'; tb.live = null; env.party.clockOn(tb); } return tb; }
 const totalMoney = (app, ps) => ps.reduce((a, p) => a + bank(app, p), 0) + ps.reduce((a, p) => a + app.party.escrow(app.service.store.players[p.id]), 0);
 
 test('pot and bet splits are whole cents and always add up to exactly what was put in', () => {
@@ -198,7 +209,7 @@ test('mini game scores: once each, start first, not impossibly fast, never above
   const { body: { code } } = await ps[0].api.post('/party/tables', { rounds: 6 });
   await ps[1].api.post(`/party/tables/${code}/join`);
   await ps[0].api.post(`/party/tables/${code}/start`);
-  const tb = await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' });
+  const tb = asyncRound(env, await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' }));
   const n = tb.g.mg.n, m = MG[tb.g.mg.id], A = ps[0];
   assert.equal((await A.api.post(`/party/tables/${code}/score`, { n, score: 10 })).status, 409);
   const st = await A.api.post(`/party/tables/${code}/play`, { n });
@@ -216,7 +227,7 @@ test('a run gets one fresh start on a new course (a dropped connection); a third
   const { body: { code } } = await ps[0].api.post('/party/tables', { rounds: 6 });
   await ps[1].api.post(`/party/tables/${code}/join`);
   await ps[0].api.post(`/party/tables/${code}/start`);
-  const tb = await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' });
+  const tb = asyncRound(env, await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' }));
   const n = tb.g.mg.n, A = ps[0], seat = tb.seats.findIndex((s) => s.id === A.id);
   const first = (await A.api.post(`/party/tables/${code}/play`, { n })).body;
   const again = (await A.api.post(`/party/tables/${code}/play`, { n })).body;
@@ -249,7 +260,7 @@ test('the 24-hour clock: a missed roll is rolled for you (no items spent), a mis
   assert.ok(!tb.g.feed.some((e) => e.k === 'item' && e.seat === seat), 'timeouts never spend your items');
   assert.ok(tb.g.feed.some((e) => e.k === 'roll' && e.seat === seat));
   // Bob moves; then the mini game: Ann plays, Bob sleeps through it
-  await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' });
+  await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' }); asyncRound(env, tb);
   const n = tb.g.mg.n, A = ps.find((p) => p.id === s.id), other = tb.seats.findIndex((x) => x.id !== s.id && !x.bot);
   await A.api.post(`/party/tables/${code}/play`, { n }); env.advance(MG[tb.g.mg.id].minMs + 1);
   await A.api.post(`/party/tables/${code}/score`, { n, score: 100 });

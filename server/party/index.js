@@ -25,6 +25,11 @@ export const REMIND_BEFORE_MS = 4 * 3600e3;                // one reminder (emai
 export const MAX_MISSES = 3;                                // timeouts in a row before autopilot takes your seat
 export const RESTARTS = 1;                                  // fresh starts on a mini game run (a dropped connection), then it counts as 0
 export const ONLINE_MS = 30e3;
+// Live mini games: a lobby that waits up to 48 hours for the whole table, then starts by itself.
+export const LIVE_WAIT_MS = 48 * 3600e3;                   // after this the round turns into a play-anytime run (24h clock)
+export const PRESENT_MS = 12e3;                              // a lobby heartbeat older than this means you are not there
+export const COUNTDOWN_MS = 4e3;                             // 3-2-1 once everyone is in; anyone dropping cancels it
+export const LIVE_GRACE_MS = 60e3;                           // after the run's own length, how long a live score may still arrive
 export const CPU_NAMES = ['Cousin Earwig', 'Pecos Pill Bug', 'Ma Mantis', 'Doc Weevil', 'Lil Cicada'];
 const clean = (v, n = 28) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const human = (s) => s && !s.bot;
@@ -52,9 +57,18 @@ export function partyTurns(t, now) {
   if (g.phase === 'turn') {
     const seat = R.turnSeat(g), s = t.seats[seat];
     if (human(s) && !s.left && !s.away) out.push({ ...base, playerId: s.id, seat, phase: 'turn', round: g.round, key: `${t.code}:r${g.round}:${seat}${tail}` });
+  } else if (g.phase === 'minigame' && g.mg && t.live?.n === g.mg.n && t.live.state !== 'async') {
+    // A live lobby: nudge whoever is not in it yet, again each time someone else walks in (the count is in the key).
+    if (t.live.state !== 'gathering') return out;
+    const people = t.seats.map((s, i) => [s, i]).filter(([s]) => human(s) && !s.left && !s.away);
+    const here = people.filter(([, i]) => now - (t.live.seen[i] || 0) < PRESENT_MS);
+    people.forEach(([s, seat]) => {
+      if (here.some(([, i]) => i === seat)) return;
+      out.push({ ...base, playerId: s.id, seat, phase: 'lobby', mg: MG[g.mg.id]?.name, round: g.round, here: here.length, of: people.length, hereNames: here.map(([x]) => x.name), key: `${t.code}:mg${g.mg.n}:lobby${here.length}:${seat}${tail}` });
+    });
   } else if (g.phase === 'minigame' && g.mg) {
     t.seats.forEach((s, seat) => {
-      if (human(s) && !s.left && !s.away && g.mg.scores[seat] === undefined) out.push({ ...base, playerId: s.id, seat, phase: 'minigame', mg: MG[g.mg.id]?.name, round: g.round, key: `${t.code}:mg${g.mg.n}:${seat}${tail}` });
+      if (human(s) && !s.left && !s.away && g.mg.scores[seat] === undefined) out.push({ ...base, playerId: s.id, seat, phase: 'minigame', mg: MG[g.mg.id]?.name, round: g.round, ...(t.live?.n === g.mg.n ? { fallback: true } : {}), key: `${t.code}:mg${g.mg.n}${t.live?.n === g.mg.n ? ':async' : ''}:${seat}${tail}` });
     });
   }
   return out;
@@ -207,6 +221,7 @@ export class Party {
     const { t, seat } = this.mine(p, code), g = t.g;
     if (g.phase !== 'minigame' || !g.mg || Number(body.n) !== g.mg.n) throw new GameError('That mini game is over.', 409);
     if (g.mg.scores[seat] !== undefined) throw new GameError('You already played this one.', 409);
+    if (MG[g.mg.id].live && t.live?.n === g.mg.n && t.live.state !== 'async') throw new GameError('This one is live: it starts by itself once everyone is in the lobby.', 409);
     const runs = (t.plays[g.mg.n] ||= {}), tries = ((t.tries ||= {})[g.mg.n] ||= {});
     // A dropped connection gets one fresh start (on a new course, so peeking does not help). After that the run counts as 0.
     if (runs[seat]) {
@@ -227,6 +242,7 @@ export class Party {
     const started = t.plays?.[g.mg.n]?.[seat];
     if (!started) throw new GameError('Start the game first.', 409);
     if (this.now() - started < MG[g.mg.id].minMs) throw new GameError('That was quick. Suspiciously quick.', 409);
+    if (t.live?.n === g.mg.n && t.live.state === 'running' && this.now() > t.live.runEnds) throw new GameError('The live run is over.', 409);
     try { R.submitScore(g, seat, body.score); } catch (e) { if (e instanceof R.RuleError) throw new GameError(e.message, 409); throw e; }
     t.seats[seat].misses = 0;
     this.afterMove(t);
@@ -241,6 +257,7 @@ export class Party {
     if (g.phase !== 'minigame' || !g.mg) throw new GameError('Bets open when the mini game is picked.', 409);
     const n = g.mg.n, pool = `bet:${n}`;
     if (t.plays?.[n]?.[seat]) throw new GameError('Bets close once you start your run.', 409);
+    if (t.live?.n === n && ['countdown', 'running', 'done'].includes(t.live.state)) throw new GameError('Bets locked: the live game is starting.', 409);
     if (this.money.poolMoves(t, pool).some((m) => m.pid === p.id && m.type === TYPES.bet)) throw new GameError('One bet per mini game.', 409);
     const amount = Number(body.amount), pick = Math.floor(Number(body.pick));
     if (!BET_SIZES.includes(amount)) throw new GameError(`Bet $${BET_SIZES.join(', $')}.`, 400);
@@ -263,6 +280,71 @@ export class Party {
     const before = `${t.g.phase}:${t.g.round}:${t.g.turnIdx}`;
     this.advance(t);
     if (`${t.g.phase}:${t.g.round}:${t.g.turnIdx}` !== before) this.clockOn(t);
+    this.syncLive(t);
+  }
+
+  // ------------------------------------------------------------------ live mini games
+  /**
+   * Move a live mini game's lobby along. gathering (up to 48h, waiting for every active person) → countdown (4s; anyone
+   * dropping sends it back) → running (everyone's run is stamped at the same start; scores close a minute after the
+   * game's own length; a missing score is 0) → done. If the table never gathers, the round becomes 'async': the usual
+   * play-anytime score attack on a fresh 24-hour clock, so the board never stalls. Returns true if anything changed.
+   */
+  syncLive(t) {
+    const g = t.g, now = this.now();
+    if (t.status !== 'playing' || g?.phase !== 'minigame' || !g.mg || !MG[g.mg.id]?.live) { if (t.live && t.live.n !== g?.mg?.n) t.live = null; return false; }
+    let L = t.live?.n === g.mg.n ? t.live : null;
+    if (!L) {
+      L = t.live = { n: g.mg.n, state: 'gathering', opened: now, until: now + LIVE_WAIT_MS, seen: {}, startAt: null, runEnds: null, rivals: {} };
+      t.turnAt = now; t.deadline = L.until; t.remindedFor = null;
+      return true;
+    }
+    const people = this.active(t).filter((i) => g.mg.scores[i] === undefined || L.state === 'running');
+    const here = people.filter((i) => now - (L.seen[i] || 0) < PRESENT_MS);
+    if (L.state === 'gathering') {
+      if (now >= L.until) { L.state = 'async'; L.fellBack = now; t.turnAt = now; t.deadline = now + t.settings.clock * 1000; return true; }
+      if (people.length && here.length === people.length) { L.state = 'countdown'; L.startAt = now + COUNTDOWN_MS; return true; }
+      return false;
+    }
+    if (L.state === 'countdown') {
+      if (here.length < people.length) { L.state = 'gathering'; L.startAt = null; L.cancelled = (L.cancelled || 0) + 1; return true; }
+      if (now < L.startAt) return false;
+      const runs = (t.plays[g.mg.n] ||= {});
+      for (const i of people) runs[i] = L.startAt;
+      L.state = 'running'; L.players = people; L.runEnds = L.startAt + MG[g.mg.id].secs * 1000 + LIVE_GRACE_MS; t.deadline = L.runEnds;
+      return true;
+    }
+    if (L.state === 'running' && now >= L.runEnds) {
+      for (const i of L.players || []) if (g.mg.scores[i] === undefined) R.submitScore(g, i, 0); // dropped mid-run: 0, not a missed turn
+      L.state = 'done';
+      this.advance(t); this.clockOn(t);
+      return true;
+    }
+    return false;
+  }
+  /** Lobby heartbeat (and, while running, your live score for the others to watch). `gone`: you closed the page. */
+  here(p, code, body = {}) {
+    const { t, seat } = this.mine(p, code);
+    let changed = this.syncLive(t);
+    const L = t.live, g = t.g;
+    if (L && L.n === g.mg?.n) {
+      const was = this.now() - (L.seen[seat] || 0) < PRESENT_MS;
+      if (body.gone) L.seen[seat] = 0; else L.seen[seat] = this.now();
+      if (L.state === 'running' && body.score != null) L.rivals[seat] = { score: Math.max(0, Math.floor(Number(body.score) || 0)), progress: Math.max(0, Math.min(1, Number(body.progress) || 0)), at: this.now() };
+      if (this.syncLive(t)) changed = true;
+      if (!was && !body.gone && L.state === 'gathering') changed = true; // someone walked in: the others may get a nudge
+    }
+    if (changed) { this.save(); this.changed(t, p.id); }
+    return this.liveView(t, seat);
+  }
+  liveView(t, seat) {
+    const L = t.live, g = t.g, now = this.now();
+    if (!L || L.n !== g?.mg?.n) return { state: null, now };
+    const people = this.active(t);
+    const out = { n: L.n, id: g.mg.id, state: L.state, until: L.until, startAt: L.startAt, runEnds: L.runEnds, now, present: people.filter((i) => now - (L.seen[i] || 0) < PRESENT_MS), waitingOn: people, cancelled: L.cancelled || 0 };
+    if ((L.state === 'countdown' || L.state === 'running') && people.includes(seat)) out.seed = g.mg.seed;
+    if (L.state === 'running') out.rivals = L.rivals;
+    return out;
   }
   /** Everyone who still counts: a person in their seat who has not gone missing. */
   active(t) { return t.seats.map((s, i) => [s, i]).filter(([s]) => human(s) && !s.left && !s.away).map(([, i]) => i); }
@@ -355,6 +437,7 @@ export class Party {
   tick() {
     const now = this.now();
     for (const t of Object.values(this.doc.tables)) {
+      if (t.status === 'playing' && this.syncLive(t)) { this.save(); this.changed(t, null); }
       if (t.status === 'playing' && t.deadline && now < t.deadline && now >= t.deadline - REMIND_BEFORE_MS && t.remindedFor !== t.deadline) {
         t.remindedFor = t.deadline; this.save(); this.changed(t, null); // turn alerts see the ':remind' facts and send once
       }
@@ -398,7 +481,7 @@ export class Party {
     return mineOrOpen.map((t) => ({ code: t.code, name: t.name, status: t.status, seats: t.seats.map((s) => ({ name: s.name, bot: !!s.bot })), settings: t.settings, mine: this.seatOf(t, p.id) >= 0,
       myTurn: partyTurns(t, this.now()).some((f) => f.playerId === p.id), round: t.g?.round || 0 }));
   }
-  view(p, code) { const t = this.table(code); const i = this.seatOf(t, p.id); if (i >= 0) t.seats[i].seen = this.now(); return this.viewOf(t, p.id); }
+  view(p, code) { const t = this.table(code); const i = this.seatOf(t, p.id); if (i >= 0) t.seats[i].seen = this.now(); if (this.syncLive(t)) { this.save(); this.changed(t, null); } return this.viewOf(t, p.id); }
   viewOf(t, pid) {
     const now = this.now(), me = this.seatOf(t, pid), g = t.g;
     const avatarOf = (s) => { if (s.bot) return s.avatar; try { return this.avatars?.info?.(this.store.players[s.id]) || null; } catch { return null; } };
@@ -419,6 +502,7 @@ export class Party {
       out.betResults = g.mgDone.slice(-6).map((r) => { const pool = `bet:${r.n}`, ms = this.money.poolMoves(t, pool); const mineIn = ms.filter((m) => m.pid === pid && m.type === TYPES.bet).reduce((a, m) => a - m.amount, 0); const mineOut = ms.filter((m) => m.pid === pid && m.amount > 0).reduce((a, m) => a + m.amount, 0); return { n: r.n, staked: mineIn, back: mineOut, pool: fromC(ms.filter((m) => m.type === TYPES.bet).reduce((a, m) => a - toC(m.amount), 0)) }; });
       out.myTurn = t.status === 'playing' && me >= 0 && ((g.phase === 'turn' && R.turnSeat(g) === me) || (g.phase === 'minigame' && g.mg?.scores[me] === undefined));
     }
+    if (g?.mg && t.live?.n === g.mg.n) out.live = this.liveView(t, me);
     if (t.payouts) out.payouts = t.payouts.map((x) => ({ seat: t.seats.findIndex((s) => s.id === x.pid), amount: x.amount }));
     if (t.status === 'abandoned') out.abandoned = t.abandoned;
     if (me >= 0) out.myEscrow = this.heldFor(t, pid);
@@ -443,6 +527,7 @@ export class Party {
     post('play', (p, c, b) => this.play(p, c, b));
     post('score', (p, c, b) => this.score(p, c, b));
     post('back', (p, c) => this.back(p, c));
+    post('here', (p, c, b) => this.here(p, c, b));
   }
 }
 const ordinal = (n) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;

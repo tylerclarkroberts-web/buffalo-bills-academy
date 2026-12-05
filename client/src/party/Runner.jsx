@@ -7,7 +7,7 @@ import { Juice, headSprite, sfx, buzz, SEAT_COLORS } from './kit.js';
 
 const ICON = { Tap: '👆', 'Tap L / R': '👣', 'Tap sides': '↔', Drag: '✋', 'Tap / hold': '⏫' };
 
-export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra = null }) {
+export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra = null, syncStart = null, rivals = null, onTick = null }) {
   const m = MG[id];
   const wrap = useRef(null), cv = useRef(null), game = useRef(null), juice = useRef(null);
   const [stage, setStage] = useState('card'); // card | count | play | finish
@@ -56,9 +56,30 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
     return () => { c.removeEventListener('pointerdown', dn); c.removeEventListener('pointermove', mv); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); };
   }, []);
 
+  // A live run: the card shows until 2.1 seconds before the shared start, then 3-2-1 on the shared clock, GO at the start.
+  const [syncLeft, setSyncLeft] = useState(null);
+  useEffect(() => {
+    if (syncStart == null) return undefined;
+    const iv = setInterval(() => {
+      const left = syncStart - Date.now(); setSyncLeft(left);
+      if (left > 2100) return;
+      const n = left > 1400 ? 3 : left > 700 ? 2 : left > 0 ? 1 : 0;
+      if (stageRef.current === 'card') setStage('count');
+      setCount((c) => { if (c !== n) { sfx.count(n); buzz(n ? 8 : 30); } return n; });
+      if (left <= 0 && stageRef.current === 'count') { setStage('play'); clearInterval(iv); }
+    }, 50);
+    return () => clearInterval(iv);
+  }, [syncStart]);
+  // Live scores out to the table while it runs.
+  const tickFn = useRef(onTick); tickFn.current = onTick;
+  useEffect(() => {
+    if (!onTick || stage !== 'play') return undefined;
+    const iv = setInterval(() => { const g2 = game.current; tickFn.current?.(Math.floor(g2.score), g2.time != null && m.secs ? Math.min(1, 1 - g2.time / m.secs) : 0); }, 500);
+    return () => clearInterval(iv);
+  }, [stage]);
   // 3, 2, 1, GO
   useEffect(() => {
-    if (stage !== 'count') return;
+    if (stage !== 'count' || syncStart != null) return;
     let n = 3; setCount(3); sfx.count(3);
     const iv = setInterval(() => { n -= 1; setCount(n); sfx.count(n); buzz(n ? 8 : 30); if (n <= 0) { clearInterval(iv); setTimeout(() => setStage('play'), 450); } }, 700);
     return () => clearInterval(iv);
@@ -82,10 +103,13 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
           <ol className="hd-howto-steps">{m.how.map((x, i) => <li key={i}>{x}</li>)}</ol>
           <div className="hd-howto-meta"><span>{ICON[m.controls] || '👆'} {m.controls}</span><span>{m.stars === 'bug' ? `Starring ${me.bug?.name || 'your bug'}` : m.stars === 'bugs' ? 'Bugs everywhere' : `${m.secs}s`}</span></div>
           {extra?.note && <p className="hd-howto-note">{extra.note}</p>}
-          <button className="hd-btn hd-primary" data-test="hd-ready" onClick={() => { sfx.tap(); setStage('count'); }}>{practice ? 'Practice run' : 'Ready'}</button>
-          {onQuit && <button className="hd-btn hd-ghost" onClick={onQuit}>{practice ? 'Back' : 'Not yet'}</button>}
+          {syncStart != null ? <div className="hd-sync" data-test="hd-sync">Everyone's in · starting in <b>{Math.max(0, Math.ceil(((syncLeft ?? (syncStart - Date.now())) - 2100) / 1000) + 3)}</b></div> : <>
+            <button className="hd-btn hd-primary" data-test="hd-ready" onClick={() => { sfx.tap(); setStage('count'); }}>{practice ? 'Practice run' : 'Ready'}</button>
+            {onQuit && <button className="hd-btn hd-ghost" onClick={onQuit}>{practice ? 'Back' : 'Not yet'}</button>}
+          </>}
         </div>
       </div>}
+      {rivals?.length > 0 && stage !== 'card' && <div className="hd-rivals" data-test="hd-rivals">{rivals.map((r) => <span key={r.seat} style={{ '--c': r.color }}><i />{r.name}<b>{(r.score || 0).toLocaleString()}</b></span>)}</div>}
       {stage === 'count' && <div className="hd-count" key={count}>{count > 0 ? count : 'GO!'}</div>}
       {stage === 'finish' && <div className="hd-finish"><span>FINISH!</span><b>{Math.floor(hud.score).toLocaleString()}</b></div>}
     </div>

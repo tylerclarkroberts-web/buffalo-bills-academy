@@ -59,7 +59,7 @@ export function create({ w, h, seed, me, juice: J }) {
       const ang = b.state === 'reel' ? Math.atan2(hand.y - b.y, hand.x - b.x) + Math.PI : b.dir > 0 ? 0 : Math.PI;
       ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(b.x, b.y + 14, 22, 6, 0, 0, TAU); ctx.fill();
       if (b.gold || b.mine) { ctx.strokeStyle = PAL.gold; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, 27 + Math.sin(g.t * 8) * 2, 0, TAU); ctx.stroke(); }
-      drawBug(ctx, b.mine ? me.bug : { sp: b.sp }, b.x, b.y, 50, ang, { t: g.t + b.wig });
+      drawBug(ctx, b.mine ? me.bug : { sp: b.sp }, b.x, b.y, 64, ang, { t: g.t + b.wig });
       if (b.mine && b.state === 'run') { ctx.fillStyle = PAL.ink; ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(me.bug.name, b.x, b.y - 32); }
     }
     // the rope and the loop

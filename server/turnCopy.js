@@ -29,8 +29,12 @@ export function describeTurn(f) {
   }
   if (f.game === 'party') {
     const r = f.remind ? 'Reminder: ' : '';
+    if (f.phase === 'lobby') {
+      const who = f.hereNames?.length ? `${f.hereNames.join(' and ')} ${f.hereNames.length === 1 ? 'is' : 'are'} in the lobby` : 'The lobby is open';
+      return { ...base, title: `${r}Live mini game at ${f.table}`, cta: 'Join the lobby', lines: [`${f.mg || 'A mini game'} is live: everyone plays at once. ${who} (${f.here} of ${f.of}). It starts the moment everyone is there.`, clock(f)].filter(Boolean) };
+    }
     return f.phase === 'minigame'
-      ? { ...base, title: `${r}Mini game time at ${f.table}`, cta: 'Play your run', lines: [`${f.mg || 'A mini game'} is up. Everyone plays their own run.`, clock(f)].filter(Boolean) }
+      ? { ...base, title: `${r}Mini game time at ${f.table}`, cta: 'Play your run', lines: [f.fallback ? `Not everyone made the live lobby, so ${f.mg || 'the mini game'} is play-anytime now. Everyone plays their own run.` : `${f.mg || 'A mini game'} is up. Everyone plays their own run.`, clock(f)].filter(Boolean) }
       : { ...base, title: `${r}Your roll at ${f.table}`, cta: 'Open the board', lines: [`Round ${f.round}. The board is waiting on you.`, clock(f)].filter(Boolean) };
   }
   return { ...base, title: `Your go in Bichos ${f.table}`, cta: 'Open the match', lines: ['Aim, fire, run.', clock(f)].filter(Boolean) };

@@ -361,7 +361,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const port = market.portfolio(p);
     const unrealized = Object.values(port.holdings).reduce((a, h) => a + (h.unrealized || 0), 0);
     const worth = netWorth(p);
-    if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; }
+    if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; delete worth.partyEscrow; }
     return {
       id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), kind: p.kind || 'guest', since: p.createdAt,
       ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since } } : {}),
@@ -394,7 +394,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const rows = Object.values(service.store.players)
       .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? (p.google || p.login) : true))
       .map((p) => {
-        const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, ...worth } = netWorth(p);
+        const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, partyEscrow: _privatePartyEscrow, ...worth } = netWorth(p);
         const blackjack = bj.earnings(p.id);
         const slotLife = slots.doc.players[p.id]?.life;
         const earnings = {

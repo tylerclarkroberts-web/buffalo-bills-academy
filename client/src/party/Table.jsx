@@ -1,7 +1,7 @@
 // /party/CODE: one Hoedown. The lobby, then the board. Everything that happened since you last looked plays back as
 // animation from the game's feed (dice, hops, bulletins, the wheel, the buckle), then the controls come back to you.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api, getLegacy } from '../api.js';
 import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
 import { BOARD } from '../../../server/party/board.js';
@@ -257,7 +257,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   }
 
   // ---- what you can do right now
-  const live = !playing && disp;
+  const idle = !playing && disp;
   const turnSeat = g.turnSeat, myTurn = g.phase === 'turn' && turnSeat === mySeat && mySeat >= 0;
   const pend = g.pending && g.pending.seat === mySeat ? g.pending : null;
   const deadlineLeft = v.deadline ? v.deadline - now : null;
@@ -267,12 +267,48 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   const focus = playing ? actor : (g.phase === 'turn' ? turnSeat : mySeat >= 0 ? mySeat : null);
   const show = disp || truth;
 
+  // ---- live mini games: the lobby heartbeat, the synced start, and live scores while it runs
+  const [live, setLive] = useState(v.live || null);
+  useEffect(() => { setLive(v.live || null); }, [v.live?.n, v.live?.state, (v.live?.present || []).join(',')]);
+  const myScored = g.mg && mySeat >= 0 && g.mg.played.includes(mySeat);
+  const liveOn = !done && g.phase === 'minigame' && !!live && ['gathering', 'countdown', 'running'].includes(live.state) && mySeat >= 0 && (live.waitingOn || []).includes(mySeat) && !(myScored && live.state !== 'running');
+  const tickRef = useRef(null), liveOnRef = useRef(false); liveOnRef.current = liveOn;
+  const bye = useCallback(() => { try { const lg = getLegacy(); fetch(`/api/party/tables/${v.code}/here`, { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'content-type': 'application/json', ...(lg?.token ? { authorization: `Bearer ${lg.token}` } : {}) }, body: JSON.stringify({ gone: true }) }); } catch { /* closing anyway */ } }, [v.code]);
+  useEffect(() => {
+    if (!liveOn) return undefined;
+    let dead = false;
+    const beat = async () => {
+      try {
+        const r = await api('POST', `/party/tables/${v.code}/here`, tickRef.current || {});
+        if (dead) return; skew.current = r.now - Date.now(); setLive(r);
+        if (!r.state || r.state === 'done' || r.state === 'async') load();
+      } catch { /* next beat */ }
+    };
+    beat();
+    const iv = setInterval(beat, live.state === 'running' ? 700 : 1500);
+    const vis = () => { if (document.visibilityState === 'hidden') bye(); else beat(); };
+    window.addEventListener('pagehide', bye); document.addEventListener('visibilitychange', vis);
+    return () => { dead = true; clearInterval(iv); window.removeEventListener('pagehide', bye); document.removeEventListener('visibilitychange', vis); };
+  }, [liveOn, live?.state]);
+  useEffect(() => () => { if (liveOnRef.current) bye(); }, []); // leaving the page counts as leaving the lobby
+  // Everyone's in: start the run in sync. Someone dropped during the countdown: back to the lobby.
+  useEffect(() => {
+    if (!live || !g.mg || myScored) return;
+    if (!run && live.seed != null && (live.state === 'countdown' || (live.state === 'running' && Date.now() + skew.current < live.startAt + 10e3))) {
+      sfx.fanfare(); buzz([30, 50, 30]);
+      setRun({ seed: live.seed, id: g.mg.id, n: live.n, live: true, syncStart: live.startAt - skew.current });
+    } else if (run?.live && live.state === 'gathering') { setRun(null); tickRef.current = null; sfx.bad(); }
+  }, [live?.state, live?.seed, myScored]);
+
   if (run) {
     const meP = { id: me.id, name: me.name, avatar: me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
     return (
       <div className="hd hd-dark">
-        <Runner key={run.seed} id={run.id} seed={run.seed} me={meP} extra={{ kicker: `Round ${run.n} · ${MODE_LABEL[g.mg?.mode] || ''}`, note: run.restarts === 0 ? 'This is your fresh start. Leave again and the run counts as 0.' : null }}
-          onDone={async (score) => { const x = await act('score', { n: run.n, score }); setRun(null); if (x) { sfx.coin(); } }} />
+        <Runner key={run.seed} id={run.id} seed={run.seed} me={meP} syncStart={run.syncStart}
+          extra={{ kicker: run.live ? `Live · round ${run.n} · everyone at once` : `Round ${run.n} · ${MODE_LABEL[g.mg?.mode] || ''}`, note: run.restarts === 0 ? 'This is your fresh start. Leave again and the run counts as 0.' : null }}
+          rivals={run.live ? people.map((p, i) => ({ seat: i, name: p.name.split(' ')[0], color: SEAT_COLORS[i], ...(live?.rivals?.[i] || {}) })).filter((x) => x.seat !== mySeat && (live?.waitingOn || []).includes(x.seat)) : null}
+          onTick={run.live ? (score, progress) => { tickRef.current = { score, progress }; } : null}
+          onDone={async (score) => { tickRef.current = { score, progress: 1 }; const x = await act('score', { n: run.n, score }); setRun(null); tickRef.current = null; if (x) { sfx.coin(); } }} />
       </div>
     );
   }
@@ -288,8 +324,8 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
       </div>
       <div className="hd-stagewrap">
         <Board disp={show} people={people} focus={focus} overview={overview} activeSeat={playing ? actor : turnSeat} hops={hops} bumps={bumps}
-          highlight={live && pend?.kind === 'fork' ? null : null}>
-          {live && pend?.kind === 'fork' && pend.options.map((to, i) => (
+          highlight={null}>
+          {idle && pend?.kind === 'fork' && pend.options.map((to, i) => (
             <button key={to} className="hd-forkarrow" style={{ transform: `translate(${SPACES[to].x}px, ${SPACES[to].y}px)` }} onClick={() => { sfx.tap(); act('decide', { choice: to }); }} disabled={busy} data-test="hd-fork">
               <span>{SPACES[to].route === 'mine' ? 'Mine' : 'Road'}</span>
             </button>
@@ -309,9 +345,9 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
       </div>
       <Strip people={people} disp={show} turnSeat={playing ? actor : turnSeat} mySeat={mySeat} />
       {/* controls */}
-      {live && !done && <Controls v={v} g={g} people={people} mySeat={mySeat} myTurn={myTurn} pend={pend} busy={busy} act={act} disp={show} setSheet={setSheet} sheet={sheet}
+      {idle && !done && <Controls v={v} g={g} people={people} mySeat={mySeat} myTurn={myTurn} pend={pend} busy={busy} act={act} disp={show} setSheet={setSheet} sheet={sheet} live={live} skew={skew}
         startRun={async () => { const r = await act('play', { n: g.mg.n }); if (r?.forfeit) { await load(); return; } if (r?.seed != null) setRun({ seed: r.seed, id: r.id, n: r.n, restarts: r.restarts }); }} />}
-      {live && done && <Finale v={v} g={g} people={people} mySeat={mySeat} />}
+      {idle && done && <Finale v={v} g={g} people={people} mySeat={mySeat} />}
       {err && <p className="hd-toast" role="alert">{err}</p>}
     </div>
   );
@@ -344,7 +380,7 @@ function Strip({ people, disp, turnSeat, mySeat }) {
   );
 }
 
-function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setSheet, sheet, startRun }) {
+function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setSheet, sheet, startRun, live, skew }) {
   const me = mySeat >= 0 ? g.players[mySeat] : null;
   const [loadedN, setLoadedN] = useState(6);
   if (g.phase === 'turn') {
@@ -393,12 +429,13 @@ function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setShee
       </div>
     );
   }
-  if (g.phase === 'minigame' && g.mg) return <MgDock v={v} g={g} people={people} mySeat={mySeat} busy={busy} act={act} startRun={startRun} />;
+  if (g.phase === 'minigame' && g.mg) return <MgDock v={v} g={g} people={people} mySeat={mySeat} busy={busy} act={act} startRun={startRun} live={live} skew={skew} />;
   return null;
 }
 
-function MgDock({ v, g, people, mySeat, busy, act, startRun }) {
+function MgDock({ v, g, people, mySeat, busy, act, startRun, live, skew }) {
   const mg = g.mg, m = MG[mg.id], played = mg.played.includes(mySeat), started = mg.started.includes(mySeat);
+  const lobby = live && ['gathering', 'countdown', 'running'].includes(live.state);
   const [pick, setPick] = useState(null), [amt, setAmt] = useState(v.betSizes?.[0] || 10), [open, setOpen] = useState(false);
   const humans = people.filter((p) => !p.bot).length;
   const betsOn = v.settings.bets && humans >= 2 && mySeat >= 0;
@@ -409,13 +446,13 @@ function MgDock({ v, g, people, mySeat, busy, act, startRun }) {
       <div className="hd-mg-head">
         <GameArt id={mg.id} />
         <div>
-          <p className="hd-kicker">Mini game · {MODE_LABEL[mg.mode]}</p>
+          <p className="hd-kicker">{m.live ? (live?.state === 'async' ? 'Play anytime' : 'Live') : 'Mini game'} · {MODE_LABEL[mg.mode]}</p>
           <h3>{m.name}</h3>
           <p className="hd-mg-tag">{m.tag}</p>
         </div>
       </div>
       {mg.mode !== 'ffa' && <div className="hd-teams">{mg.teams.map((t, i) => <div key={i} className="hd-team">{t.map((s) => <Head key={s} person={people[s]} size={22} hat={people[s].hat} />)}<span>{i === 0 ? 'Team A' : 'Team B'}</span></div>)}</div>}
-      {betsOn && !played && !started && (mg.bets?.mine ? (
+      {betsOn && !played && !started && !(lobby && live.state !== 'gathering') && (mg.bets?.mine ? (
         <div className="hd-betslip placed" data-test="hd-bet-placed"><span>Your side bet</span><b>{money(mg.bets.mine.amount)} on {label(mg.bets.mine.pick)}</b><small>Pool {money(mg.bets.total)}</small></div>
       ) : open ? (
         <div className="hd-betslip" data-test="hd-betslip">
@@ -430,8 +467,41 @@ function MgDock({ v, g, people, mySeat, busy, act, startRun }) {
           <p className="hd-fine">Play money from your bank. Bets close when you start your run. If nobody backed the winner, every bet comes back.</p>
         </div>
       ) : <button className="hd-betbtn" onClick={() => setOpen(true)} data-test="hd-open-bet"><span>Side bet</span><b>Back a winner</b><small>Pool {money(mg.bets?.total || 0)}</small></button>)}
-      {mySeat >= 0 && !played && <button className="hd-btn hd-primary hd-wide hd-play" disabled={busy} onClick={startRun} data-test="hd-play">{started ? 'Resume your run' : 'Play your run'}</button>}
-      {played && <div className="hd-waiting"><p>Your score: <b>{(mg.myScore ?? 0).toLocaleString()}</b></p><p className="hd-fine">Scores stay hidden until everyone plays. {waiting.length ? `Waiting on ${waiting.map(({ p }) => p.name.split(' ')[0]).join(', ')}.` : ''}</p></div>}
+      {lobby && <LiveLobby live={live} people={people} mySeat={mySeat} skew={skew} played={played} />}
+      {live?.state === 'async' && <p className="hd-fallback">Not everyone made the live lobby in 48 hours, so this one is play-anytime now.</p>}
+      {mySeat >= 0 && !played && !lobby && <button className="hd-btn hd-primary hd-wide hd-play" disabled={busy} onClick={startRun} data-test="hd-play">{started ? 'Resume your run' : 'Play your run'}</button>}
+      {played && !lobby && <div className="hd-waiting"><p>Your score: <b>{(mg.myScore ?? 0).toLocaleString()}</b></p><p className="hd-fine">Scores stay hidden until everyone plays. {waiting.length ? `Waiting on ${waiting.map(({ p }) => p.name.split(' ')[0]).join(', ')}.` : ''}</p></div>}
+    </div>
+  );
+}
+
+/** The live lobby: who's here (live), how long it stays open, and what happens if the table never gathers. */
+function LiveLobby({ live, people, mySeat, skew, played }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const iv = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(iv); }, []);
+  const now = Date.now() + skew.current, who = live.waitingOn || [], here = new Set(live.present || []);
+  const starting = live.state === 'countdown', running = live.state === 'running';
+  return (
+    <div className={`hd-lobby-live ${starting ? 'go' : ''}`} data-test="hd-live-lobby" data-state={live.state}>
+      <div className="hd-live-head">
+        <span className="hd-live-dot" />
+        <b>{running ? (played ? 'Live run in progress' : 'Live run') : starting ? `Everyone's in. Starting in ${Math.max(0, Math.ceil((live.startAt - now) / 1000))}` : `Live lobby · ${here.size} of ${who.length} here`}</b>
+      </div>
+      <div className="hd-live-seats">
+        {who.map((i) => {
+          const p = people[i], on = here.has(i) || starting || running, r = live.rivals?.[i];
+          return (
+            <div key={i} className={`hd-live-seat ${on ? 'on' : ''}`} style={{ '--c': SEAT_COLORS[i] }}>
+              <Head person={p} size={34} hat={p.hat} />
+              <span>{i === mySeat ? 'You' : p.name.split(' ')[0]}</span>
+              <small>{running && r ? r.score.toLocaleString() : on ? 'here' : 'away'}</small>
+            </div>
+          );
+        })}
+        {people.map((p, i) => (p.bot ? <div key={`b${i}`} className="hd-live-seat on cpu" style={{ '--c': SEAT_COLORS[i] }}><Head person={p} size={34} hat={p.hat} /><span>{p.name.split(' ')[0]}</span><small>CPU</small></div> : null))}
+      </div>
+      {!starting && !running && <p className="hd-fine">Everyone plays at the same moment. It starts by itself as soon as the whole table is here, so keep this open. Lobby closes in {left(live.until - now)}; after that it turns into a play-anytime run.</p>}
+      {running && played && <p className="hd-fine">Scores show when everyone finishes.</p>}
     </div>
   );
 }

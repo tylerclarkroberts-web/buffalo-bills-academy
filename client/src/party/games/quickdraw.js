@@ -87,7 +87,8 @@ export function create({ w, h, seed, me, juice: J }) {
       ctx.fillStyle = PAL.cream; ctx.font = `${Math.round(h * 0.085)}px Anton, Impact, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(g.sign, 0, 4);
       ctx.restore();
     } else if (g.phase === 'wait' || g.phase === 'ready') {
-      ctx.fillStyle = 'rgba(29,19,12,.55)'; ctx.font = `${Math.round(h * 0.03)}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.fillText(g.phase === 'ready' ? p.foe.name : 'Steady…', w / 2, h * 0.24);
+      { const label = (g.phase === 'ready' ? `vs ${p.foe.name}` : 'steady…').toUpperCase(); ctx.font = `600 ${Math.round(h * 0.018)}px "JetBrains Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(label).width + 26, ty = h * 0.24; ctx.fillStyle = 'rgba(29,19,12,.82)'; roundRect(ctx, w / 2 - tw / 2, ty - 14, tw, 28, 14); ctx.fill(); ctx.fillStyle = PAL.cream; ctx.fillText(label, w / 2, ty + 1); }
     }
     // the duel tally
     for (let i = 0; i < ROUNDS; i++) { const x = w / 2 + (i - 2) * 26, y = h * 0.93, v = g.results[i]; ctx.fillStyle = v === undefined ? 'rgba(29,19,12,.18)' : v > 0 ? PAL.gold : PAL.clay; ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fill(); }
