@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, ENEMY_SPAWNS, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { GROUNDED } from './models.js';
@@ -81,7 +81,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       if (b.k === 'wall' || b.k === 'lintel') box(b.x0 - 0.06, b.x1 + 0.06, b.y1 - 0.28, b.y1, b.z0 - 0.06, b.z1 + 0.06, MWHITE);
       continue;
     }
-    const col = b.k === 'roof' ? C.roof : b.k === 'step' ? tint(base, 0.85) : b.k === 'deck' ? tint(base, 0.92) : b.k === 'sill' ? tint(base, 0.9) : b.k === 'lintel' ? tint(base, 0.95) : base;
+    const col = b.k === 'roof' ? C.roof : b.k === 'step' ? tint(base, 0.85) : b.k === 'deck' ? tint(base, 0.92) : b.k === 'parapet' ? tint(base, 0.96) : b.k === 'sill' ? tint(base, 0.9) : b.k === 'lintel' ? tint(base, 0.95) : base;
     if (b.k === 'roof') { tiled(b.x0 - 0.16, b.x1 + 0.16, b.y0, b.y1, b.z0 - 0.16, b.z1 + 0.16, [1, 0.96, 0.92]); continue; }
     if (b.k === 'deck') { box(b.x0 + 0.02, b.x1 - 0.02, b.y0, b.y1, b.z0 + 0.02, b.z1 - 0.02, col); continue; } // a hair inside the walls: its edge in their plane would flicker
     const band = (b.k === 'wall' || b.k === 'sill') && DADO[b.b] ? floorOf(b.b) + DADO_H : -Infinity;
@@ -171,10 +171,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       box(-20.4, -19.4, y, y + 0.9, 24, 26.5, [0.55, 0.15, 0.25]); box(-15.5, -13.5, y, y + 0.75, 27, 29, C.wood); // sofa, table
     }
   }
-  // fort dressing: merlons round the deck, a flagpole
+  // fort dressing: a flagpole (battlements and stair walls are built in MAP.boxes with full server collision)
   for (const f of fortRects) {
-    for (let x = f.x0; x < f.x1; x += 1.2) { box(x, x + 0.6, f.y + f.h, f.y + f.h + 0.55, f.z0, f.z0 + 0.4, WALL[f.id]); box(x, x + 0.6, f.y + f.h, f.y + f.h + 0.55, f.z1 - 0.4, f.z1, WALL[f.id]); }
-    for (let z = f.z0; z < f.z1; z += 1.2) { box(f.x0, f.x0 + 0.4, f.y + f.h, f.y + f.h + 0.55, z, z + 0.6, WALL[f.id]); box(f.x1 - 0.4, f.x1, f.y + f.h, f.y + f.h + 0.55, z, z + 0.6, WALL[f.id]); }
     const fx = (f.x0 + f.x1) / 2, fz = (f.z0 + f.z1) / 2;
     cyl(fx, fz, 0.06, 0.05, f.y + f.h, f.y + f.h + 5, C.dark, 5);
     const flag = f.id === 'norte' ? [0.1, 0.62, 0.62] : [0.95, 0.3, 0.5];
@@ -199,6 +197,12 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     } else { // dry shrub
       const g = new THREE.IcosahedronGeometry(0.5 + R() * 0.4, 0); g.scale(1, 0.6, 1); g.translate(x, y + 0.2, z); parts.push(paint(g, [0.55, 0.5, 0.28]));
     }
+  }
+
+  // barrel chocks at each fort's stair top
+  for (const b of FORT_BARRELS) {
+    box(b.x - 0.48, b.x - 0.34, b.y, b.y + 0.16, b.z - 0.3, b.z + 0.3, C.wood);
+    box(b.x + 0.34, b.x + 0.48, b.y, b.y + 0.16, b.z - 0.3, b.z + 0.3, C.wood);
   }
 
   const tex = buildTextures(lowEnd ? 256 : 512);
@@ -348,16 +352,17 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const plankMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const shop = buildShop(scene);
 
-  // ---- wall crates: buy ammo or piñatas with points
+  // ---- wall crates: buy ammo, piñatas or salsa with points
   const stations = STATIONS.map((s) => {
     const g = new THREE.Group(); g.position.set(s.x, s.y, s.z);
-    const crate = new THREE.Mesh(paint(new THREE.BoxGeometry(0.9, 0.7, 0.6), s.kind === 'ammo' ? [0.1, 0.55, 0.55] : [0.95, 0.35, 0.6]), plankMat); crate.position.y = 0.35; g.add(crate); solid.push(crate);
+    const col = s.kind === 'ammo' ? [0.1, 0.55, 0.55] : s.kind === 'salsa' ? [0.9, 0.18, 0.08] : [0.95, 0.35, 0.6];
+    const crate = new THREE.Mesh(paint(new THREE.BoxGeometry(0.9, 0.7, 0.6), col), plankMat); crate.position.y = 0.35; g.add(crate); solid.push(crate);
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const x = cv.getContext('2d');
     x.fillStyle = '#2a1420'; x.fillRect(0, 0, 256, 96); x.strokeStyle = '#ffc23a'; x.lineWidth = 6; x.strokeRect(4, 4, 248, 88);
     x.fillStyle = '#ffc23a'; x.font = 'bold 40px VT323, monospace'; x.textAlign = 'center'; x.fillText(s.label, 128, 46); x.fillStyle = '#fff'; x.font = '30px VT323, monospace'; x.fillText(`${s.cost} PTS`, 128, 80);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.45), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) }));
     sign.position.y = 1.5;
-    const b = BUILDINGS.find((q) => q.id === s.b);
+    const b = BUILDINGS.find((q) => q.id === s.b) || fortRects.find((q) => q.id === s.b);
     const d = [[s.x - b.x0, Math.PI / 2], [b.x1 - s.x, -Math.PI / 2], [s.z - b.z0, 0], [b.z1 - s.z, Math.PI]].sort((p, q) => p[0] - q[0])[0];
     sign.rotation.y = d[1]; g.add(sign); scene.add(g);
     return g;
@@ -368,7 +373,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     [[-9.6, 4.1, -27], [-3, 3.6, -27]], [[-9.6, 4.1, -21], [-3, 3.6, -21]],
     [[6.5, 3.8, -1.5], [6.5, 3.8, 8]], [[8.9, 4.1, 0], [3, 3.5, 4]],
     [[-7.4, 4.4, 23], [-2, 3.7, 26]], [[-7.4, 4.4, 33], [-2, 3.7, 30]],
-    [[-6, 4.6, -48], [6, 4.6, -48]], [[-6, 4.6, 48], [6, 4.6, 48]],
+    [[-6, 5.1, -48], [6, 5.1, -48]], [[-6, 5.1, 48], [6, 5.1, 48]],
   ].map(([a, b]) => [[a[0], a[1] + terrain(a[0], a[2]), a[2]], [b[0], b[1] + terrain(b[0], b[2]), b[2]]]));
   scene.add(picado); picado.castShadow = shadows !== 'baked';
 

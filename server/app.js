@@ -511,8 +511,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/pvp/saw', needPlayer, wrap((req) => pvp.sawWild(req.player, req.body || {}))); // caught sight of a wild bug: one for the Bugdex
   api.post('/mines/pvp/jar', needPlayer, wrap((req) => pvp.jar(accounts.ensure(req.player), req.body || {}))); // a jar thrown at the wild bug you are fighting
   api.post('/mines/pvp/forfeit', needPlayer, wrap((req) => { const b = pvp.forfeit(req.player.id); return b ? { battle: pvp.battleView(b, req.player.id) } : { battle: null }; }));
-  // EL HALO (Hall of Doors): the shared horde match. Free play; it never touches accounts.
-  const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, testHooks: barnTest, store: service.store });
+  // EL HALO (Hall of Doors): the shared horde match (free to play; daily wave cash + partner bug XP + saved look).
+  const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, now: service.now, testHooks: barnTest, store: service.store, accounts: service.accounts, barn });
   elhalo.mount(api, needPlayer);
   bichos.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));

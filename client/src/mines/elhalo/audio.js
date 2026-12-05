@@ -220,6 +220,22 @@ export function createAudio() {
       api._mazoOn = false;
       if (api._mazoTimer) { clearTimeout(api._mazoTimer); api._mazoTimer = null; }
     },
+    barrelKick() {
+      const t = ctx.currentTime;
+      tone(sfx, t, 0.16, 130, { f2: 65, type: 'triangle', v: 0.5 });
+      nz(sfx, t, 0.22, { f: 500, f2: 240, q: 1.4, v: 0.38 });
+    },
+    barrelBoom() {
+      const t = ctx.currentTime;
+      tone(sfx, t, 0.4, 110, { f2: 36, type: 'triangle', v: 0.8 });
+      nz(sfx, t, 0.45, { type: 'bandpass', f: 950, f2: 220, q: 0.9, v: 0.75 });
+      for (let k = 0; k < 4; k++) tone(sfx, t + 0.04 + k * 0.04, 0.09, 680 + k * 190, { type: 'triangle', v: 0.09 });
+    },
+    salsaPour() {
+      const t = ctx.currentTime;
+      nz(sfx, t, 0.35, { type: 'highpass', f: 1900, f2: 3600, v: 0.25 });
+      for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.06, 0.09, 260 + k * 55, { f2: 180, type: 'sine', v: 0.16 });
+    },
     close() { api.mazoStop(); if (el) { el.pause(); el.src = ''; } ctx.close().catch(() => {}); },
   };
   return api;

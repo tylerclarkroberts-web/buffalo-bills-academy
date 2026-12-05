@@ -4,8 +4,8 @@ import './elhalo.css';
 import { createGame } from './game.js';
 import { isCoarse, watchCoarse, needsRotatePrompt, loadSettings, saveSettings, DEFAULT_SETTINGS, canHaptic, GP_HINT } from './controls.js';
 import { PAD_ICONS, ICON_SIZE, iconPath } from './padIcons.js';
-import { getLook, saveLook } from './net.js';
-import { LOOK, LOOK_KEYS, DEFAULT_LOOK, cleanLook } from './logic.js';
+import { getLookMeta, saveLook } from './net.js';
+import { LOOK, LOOK_KEYS, DEFAULT_LOOK, cleanLook, lookNeedWave, lookUnlocked } from './logic.js';
 import { MUSIC_LEVELS } from './audio.js';
 import { LOOK_SWATCH } from './models.js';
 import { setElHaloActive } from '../../modes/store.js';
@@ -43,12 +43,13 @@ function PadHelp({ onClose }) {
 }
 
 // the lobby: who's here and ready, your look with a live turntable preview, and the button that gets you in
-function Lobby({ m, info, touch, gpad, look, setLookAt, game, note }) {
+function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note }) {
   const joined = m === 'lobby';
   const running = info && !['lobby', 'idle', undefined].includes(info.phase);
   const roster = info?.roster || [];
   const [busy, setBusy] = useState(false);
   const act = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } finally { setBusy(false); } };
+  const unlockedBest = Math.max(bestWave || 0, info?.bestWave || 0);
   return (
     <div className="elh-lobby" data-test="elhalo-lobby">
       <div className="elh-lb-head">
@@ -60,7 +61,9 @@ function Lobby({ m, info, touch, gpad, look, setLookAt, game, note }) {
         <div className="elh-lb-looks" data-test="elhalo-looks">
           {LOOK_KEYS.map((k, i) => {
             const opts = LOOK[k], v = look[i] ?? 0, o = opts[v];
-            const name = typeof o === 'string' ? o : o?.name ?? String(v);
+            const rawName = typeof o === 'string' ? o : o?.name ?? String(v);
+            const need = lookNeedWave(k, v), ok = lookUnlocked(k, v, unlockedBest);
+            const name = ok ? rawName : `🔒 ${rawName} (OL.${need})`;
             const sw = LOOK_SWATCH[k]?.[v] || null;
             return (
               <div className="elh-sel" key={k} data-test={`look-${k}`}>
@@ -129,6 +132,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   const [info, setInfo] = useState(null);
   const [board, setBoard] = useState(null); // rows while the scoreboard is open
   const [look, setLook] = useState(DEFAULT_LOOK);
+  const [bestWave, setBestWave] = useState(0);
   const [music, setMusic] = useState(() => Math.max(0, Math.min(MUSIC_LEVELS.length - 1, +(localStorage.getItem('bba.elhalo.music') || 0) || 0)));
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState(() => loadSettings());
@@ -175,7 +179,12 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         onMode: (m, extra) => setMode({ mode: m, ...extra }), onInfo: setInfo, onBoard: (on) => setBoard(on ? game.current?.board() : null) });
     } catch (err) { setMode({ mode: 'error', msg: String(err?.message || err) }); return () => { document.title = prevTitle; }; }
     game.current = g; window.__elHalo = g;
-    getLook().then((l) => { if (l && game.current === g) { const c = cleanLook(l); setLook(c); g.setLook(c); } });
+    getLookMeta().then((meta) => {
+      if (!meta || game.current !== g) return;
+      const bw = meta.bestWave || 0;
+      setBestWave(bw);
+      if (meta.look) { const c = cleanLook(meta.look, bw); setLook(c); g.setLook(c); }
+    });
     const onKey = (e) => {
       if (e.key === 'Tab' && g.mode === 'playing') { e.preventDefault(); if (e.type === 'keydown') setBoard(g.board()); else setBoard(null); return; }
       if (e.type !== 'keydown' || e.key !== 'Escape') return;
@@ -189,9 +198,11 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   useEffect(() => { if (info?.myColor !== null && info?.myColor !== undefined) game.current?.setLook(look, info.myColor); }, [info?.myColor]);
   useEffect(() => { game.current?.setPadMode(touch); }, [touch]);
   const setLookAt = (i, v) => {
+    const bw = Math.max(bestWave, info?.bestWave || 0);
     setLook((cur) => {
       const next = cur.slice(); next[i] = v; game.current?.setLook(next, info?.myColor ?? undefined);
-      clearTimeout(saveT.current); saveT.current = setTimeout(() => saveLook(next), 250); // the server keeps it on your profile
+      const saved = cleanLook(next, bw);
+      clearTimeout(saveT.current); saveT.current = setTimeout(() => saveLook(saved), 250); // locked previews stay local until unlocked
       return next;
     });
   };
@@ -332,7 +343,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         )}
         {board && m === 'playing' && <Board rows={board} touch={touch} onClose={() => setBoard(null)} />}
         {(m === 'title' || m === 'loading' || m === 'lobby') && (
-          <Lobby m={m} info={info} touch={touch} gpad={gpad} look={look} setLookAt={setLookAt} game={() => game.current} note={mode.note} />
+          <Lobby m={m} info={info} touch={touch} gpad={gpad} look={look} bestWave={bestWave} setLookAt={setLookAt} game={() => game.current} note={mode.note} />
         )}
         {m === 'paused' && !over && !collapseBar && (
           <div className="elh-card" data-test="elhalo-paused">
