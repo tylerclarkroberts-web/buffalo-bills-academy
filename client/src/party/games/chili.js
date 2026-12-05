@@ -1,0 +1,65 @@
+// Chili Cook-off: a bowl the size of a hubcap. Tap to eat. Every spoonful heats you up; the heat cools off when you
+// pause. Hit the top of the thermometer and you blow (steam, ears on fire) and lose three seconds. Score: spoonfuls.
+import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, ease } from '../kit.js';
+
+const SECS = 20, HEAT_PER = 0.085, COOL = 0.34, BLOW = 3;
+
+export function create({ w, h, seed, me, juice: J }) {
+  const r = rng(seed);
+  const g = { score: 0, over: false, time: SECS, label: 'spoonfuls', t: 0, heat: 0, blown: 0, spoon: 0, bowl: 0, bowls: 0, sweat: [], peppers: Array.from({ length: 7 }, () => ({ x: r(), y: r(), a: r() * TAU })) };
+  const cx = w / 2, headY = h * 0.42, hs = Math.min(w * 0.5, h * 0.28);
+  g.update = (dt) => {
+    g.t += dt; g.time = Math.max(0, SECS - g.t); if (g.time <= 0) { g.over = true; return; }
+    g.spoon = Math.max(0, g.spoon - dt * 5);
+    if (g.blown > 0) { g.blown -= dt; if (Math.random() < 0.6) J.burst(cx + (Math.random() < 0.5 ? -1 : 1) * hs * 0.45, headY - hs * 0.15, { n: 2, colors: ['#ff7a2a', '#ffd23a', '#fff'], speed: 120, gravity: -300, life: 0.5 }); if (g.blown <= 0) g.heat = 0.35; return; }
+    g.heat = Math.max(0, g.heat - COOL * dt);
+    if (g.heat > 0.6 && Math.random() < g.heat * 0.08) g.sweat.push({ x: cx + (Math.random() - 0.5) * hs * 0.6, y: headY - hs * 0.2, t: 0 });
+    for (const s of g.sweat) { s.t += dt; s.y += 60 * dt; }
+    g.sweat = g.sweat.filter((s) => s.t < 0.8);
+  };
+  g.down = () => {
+    if (g.blown > 0 || g.over) return;
+    g.score += 1; g.spoon = 1; g.bowl += 1; g.heat += HEAT_PER * (1 + g.heat * 0.6);
+    sfx.slurp(); buzz(5);
+    if (g.bowl >= 12) { g.bowl = 0; g.bowls += 1; sfx.coin(); J.pop(cx, h * 0.75, `BOWL ${g.bowls + 1}`, { c: PAL.gold, size: 26 }); }
+    if (g.heat >= 1) { g.blown = BLOW; g.heat = 1; sfx.bang(); sfx.sizzle(); buzz([80, 40, 80, 40, 120]); J.shake(14, 0.4); J.flash('#ff6a2a', 0.12); J.pop(cx, headY - hs * 0.9, 'TOO HOT', { c: '#ffd23a', size: 40 }); }
+  };
+  g.draw = (ctx) => {
+    // a tablecloth contest booth
+    ctx.fillStyle = '#f3e3c4'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#c8553a'; for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.moveTo(i * w / 9 - w / 18, 0); ctx.lineTo(i * w / 9, h * 0.08); ctx.lineTo(i * w / 9 + w / 18, 0); ctx.fill(); }
+    ctx.fillStyle = '#2a1a10'; ctx.font = `${Math.round(h * 0.035)}px Rye, Georgia, serif`; ctx.textAlign = 'center'; ctx.fillText('CHILI COOK-OFF', cx, h * 0.15);
+    // table with a gingham cloth
+    const ty = h * 0.62; ctx.fillStyle = '#fff'; ctx.fillRect(0, ty, w, h - ty);
+    ctx.fillStyle = 'rgba(200,85,58,.35)'; for (let x = 0; x < w; x += 28) ctx.fillRect(x, ty, 14, h - ty); for (let y = ty; y < h; y += 28) ctx.fillRect(0, y, w, 14);
+    // stacked empty bowls
+    for (let i = 0; i < Math.min(g.bowls, 8); i++) { ctx.fillStyle = '#d9c6a2'; ctx.beginPath(); ctx.ellipse(w * 0.14, ty + 20 - i * 9, 30, 10, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = '#9c7a4a'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    // you, getting redder
+    const heat = g.blown > 0 ? 1 : g.heat, bob = g.spoon * 6;
+    ctx.save(); ctx.translate(cx, headY + bob);
+    ctx.drawImage(me.head, -hs / 2, -hs * 0.6, hs, hs * 1.15);
+    ctx.globalAlpha = heat * 0.55; ctx.fillStyle = '#ff2a1a'; ctx.beginPath(); ctx.ellipse(0, hs * 0.12, hs * 0.34, hs * 0.38, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    if (g.blown > 0) { for (const sx of [-1, 1]) { const f = 1 + Math.sin(g.t * 30) * 0.15; ctx.fillStyle = '#ff7a2a'; ctx.beginPath(); ctx.moveTo(sx * hs * 0.38, -hs * 0.0); ctx.quadraticCurveTo(sx * hs * 0.62, -hs * 0.25 * f, sx * hs * 0.5, -hs * 0.5 * f); ctx.quadraticCurveTo(sx * hs * 0.42, -hs * 0.2, sx * hs * 0.36, -hs * 0.02); ctx.fill(); } }
+    ctx.restore();
+    for (const s of g.sweat) { ctx.fillStyle = '#7cc7ff'; ctx.beginPath(); ctx.arc(s.x, s.y, 3.5, 0, TAU); ctx.fill(); }
+    if (g.blown > 0) { for (let i = 0; i < 6; i++) { const a = g.t * 2 + i; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(cx + Math.sin(a) * hs * 0.5, headY - hs * 0.8 - ((g.t * 80 + i * 30) % 90), 10 + i, 0, TAU); ctx.fill(); } }
+    // the bowl, emptying as you go
+    const by = ty + h * 0.08, bw = w * 0.5, fill = 1 - g.bowl / 12;
+    ctx.fillStyle = '#7a3a1a'; ctx.beginPath(); ctx.ellipse(cx, by - 8 + (1 - fill) * 14, bw * 0.43, bw * 0.12, 0, 0, TAU); ctx.fill();
+    for (const p of g.peppers) if (p.y < fill) { ctx.fillStyle = '#e0453a'; ctx.save(); ctx.translate(cx + (p.x - 0.5) * bw * 0.6, by - 8 + (1 - fill) * 14 + (p.y - 0.5) * 12); ctx.rotate(p.a); ctx.fillRect(-6, -2, 12, 4); ctx.restore(); }
+    ctx.fillStyle = '#e8d8b8'; ctx.beginPath(); ctx.ellipse(cx, by - 10, bw / 2, bw * 0.14, 0, Math.PI, 0, true); ctx.lineTo(cx + bw * 0.38, by + bw * 0.22); ctx.lineTo(cx - bw * 0.38, by + bw * 0.22); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c8553a'; ctx.fillRect(cx - bw * 0.42, by + 4, bw * 0.84, 6);
+    // the spoon going to your mouth
+    const k = ease.out(g.spoon), sx = cx + bw * 0.3 - k * bw * 0.25, sy = by - 20 - k * (by - headY - hs * 0.05);
+    ctx.strokeStyle = '#9aa0a6'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 50, sy + 50 - k * 20); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.fillStyle = '#9aa0a6'; ctx.beginPath(); ctx.ellipse(sx, sy, 12, 8, -0.6, 0, TAU); ctx.fill(); if (g.spoon > 0.2) { ctx.fillStyle = '#7a3a1a'; ctx.beginPath(); ctx.ellipse(sx, sy - 1, 8, 5, -0.6, 0, TAU); ctx.fill(); }
+    // thermometer
+    const tx = w - 34, t0 = h * 0.22, t1 = h * 0.58;
+    ctx.fillStyle = '#fff'; roundRect(ctx, tx - 12, t0 - 6, 24, t1 - t0 + 22, 12); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2; ctx.stroke();
+    const hh = (t1 - t0) * clamp(heat, 0, 1); const col = heat > 0.8 ? '#e0453a' : heat > 0.5 ? '#f28b3a' : '#f2b84b';
+    ctx.fillStyle = col; roundRect(ctx, tx - 6, t1 - hh, 12, hh + 6, 6); ctx.fill(); ctx.beginPath(); ctx.arc(tx, t1 + 10, 13, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.stroke();
+    ctx.fillStyle = PAL.ink; ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'right'; ctx.fillText('HOT', tx - 16, t0 + 6);
+    if (g.blown > 0) { ctx.fillStyle = PAL.clay; ctx.font = `${Math.round(h * 0.03)}px Anton, sans-serif`; ctx.textAlign = 'center'; ctx.fillText(`cooling off… ${Math.ceil(g.blown)}`, cx, h * 0.6); }
+  };
+  return g;
+}

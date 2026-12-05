@@ -61,9 +61,16 @@ export function newGame({ seats, rounds = 10, seed = 1 }) {
   return g;
 }
 
+/** Where everyone stands right now (pos, nuggets, buckles, items) and where the buckle is: lets the browser start an
+ *  animation from any point in the feed. */
+export function snap(g) { return { pos: g.players.map((p) => p.pos), nug: g.players.map((p) => p.nuggets), buc: g.players.map((p) => p.buckles), items: g.players.map((p) => [...p.items]), bk: g.bucklePos, traps: { ...g.traps } }; }
+const SNAP = new Set(['start', 'turn-end', 'mg-result', 'minigame', 'finale']);
 function push(g, ev) {
+  if (SNAP.has(ev.k)) ev = { ...ev, snap: snap(g) };
   g.seq += 1;
-  g.feed.push({ n: g.seq, ...ev });
+  // `n` in the feed is the event's sequence number; an event's own round number (mini games) moves to `round`.
+  const { n, ...rest } = ev;
+  g.feed.push({ ...rest, ...(n !== undefined ? { round: n } : {}), n: g.seq });
   if (g.feed.length > FEED_KEEP) g.feed.splice(0, g.feed.length - FEED_KEEP);
   return ev;
 }
@@ -103,7 +110,7 @@ export function useItem(g, seat, itemId, arg) {
   else if (itemId === 'loaded') {
     const n = Math.floor(Number(arg));
     if (!(n >= 1 && n <= 6)) throw new RuleError('Pick a number from 1 to 6.');
-    g.turn.fixed = n; ev.n = n;
+    g.turn.fixed = n; ev.pick = n;
   } else if (itemId === 'lasso') {
     const t = Math.floor(Number(arg));
     if (!(t >= 0 && t < g.players.length) || t === seat) throw new RuleError('Pick a rival to lasso.');

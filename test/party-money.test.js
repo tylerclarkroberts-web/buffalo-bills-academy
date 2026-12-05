@@ -210,6 +210,24 @@ test('mini game scores: once each, start first, not impossibly fast, never above
   assert.equal((await A.api.post(`/party/tables/${code}/score`, { n, score: 10 })).status, 409);
 });
 
+test('a run gets one fresh start on a new course (a dropped connection); a third start counts as 0', async (t) => {
+  const env = await setup(t);
+  const ps = [await env.mk('Ann'), await env.mk('Bob')];
+  const { body: { code } } = await ps[0].api.post('/party/tables', { rounds: 6 });
+  await ps[1].api.post(`/party/tables/${code}/join`);
+  await ps[0].api.post(`/party/tables/${code}/start`);
+  const tb = await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' });
+  const n = tb.g.mg.n, A = ps[0], seat = tb.seats.findIndex((s) => s.id === A.id);
+  const first = (await A.api.post(`/party/tables/${code}/play`, { n })).body;
+  const again = (await A.api.post(`/party/tables/${code}/play`, { n })).body;
+  assert.notEqual(again.seed, first.seed, 'a restart is a different course');
+  assert.equal(again.restarts, 0);
+  const third = await A.api.post(`/party/tables/${code}/play`, { n });
+  assert.equal(third.status, 200); assert.equal(third.body.forfeit, true);
+  assert.equal(env.party.table(code).g.mg.scores[seat], 0);
+  assert.equal((await A.api.post(`/party/tables/${code}/score`, { n, score: 10 })).status, 409, 'no score after the forfeit');
+});
+
 test('the 24-hour clock: a missed roll is rolled for you (no items spent), a missed run scores 0, a reminder goes out 4 hours before', async (t) => {
   const env = await setup(t); const { app } = env;
   const ps = [await env.mk('Ann'), await env.mk('Bob')];

@@ -1,0 +1,93 @@
+// One mini game run, start to finish: the instructions card (over the frozen first frame), 3-2-1-GO, the game itself
+// with a slim HUD, then FINISH and the score. The game modules live in ./games; each draws on one canvas.
+import React, { useEffect, useRef, useState } from 'react';
+import { MG } from '../../../server/party/minigames.js';
+import { GAMES } from './games/index.js';
+import { Juice, headSprite, sfx, buzz, SEAT_COLORS } from './kit.js';
+
+const ICON = { Tap: '👆', 'Tap L / R': '👣', 'Tap sides': '↔', Drag: '✋', 'Tap / hold': '⏫' };
+
+export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra = null }) {
+  const m = MG[id];
+  const wrap = useRef(null), cv = useRef(null), game = useRef(null), juice = useRef(null);
+  const [stage, setStage] = useState('card'); // card | count | play | finish
+  const [count, setCount] = useState(3);
+  const [hud, setHud] = useState({ score: 0, time: null, progress: null });
+  const stageRef = useRef(stage); stageRef.current = stage;
+
+  // Build the game once the canvas has a size.
+  useEffect(() => {
+    const el = wrap.current, c = cv.current; if (!el || !c) return;
+    const w = el.clientWidth, h = el.clientHeight, dpr = Math.min(3, window.devicePixelRatio || 1);
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = `${w}px`; c.style.height = `${h}px`;
+    const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    juice.current = new Juice();
+    const head = headSprite({ ...me, hatColor: me.hat || '#6b4426' }, () => draw());
+    game.current = GAMES[id].create({ w, h, seed, me: { ...me, head, color: me.color || SEAT_COLORS[0] }, juice: juice.current });
+    let raf = 0, last = performance.now();
+    function draw() { const g = game.current, J = juice.current; ctx.clearRect(0, 0, w, h); J.begin(ctx); g.draw(ctx); J.end(ctx, w, h); }
+    const loop = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const g = game.current, J = juice.current;
+      if (stageRef.current === 'play') {
+        g.update(dt);
+        if (g.over) { setStage('finish'); sfx.whoosh(); buzz([20, 30, 60]); }
+      } else if (stageRef.current === 'finish') g.idle?.(dt);
+      J.update(dt);
+      draw();
+      setHud((o) => (o.score !== g.score || Math.ceil(g.time ?? -1) !== Math.ceil(o.time ?? -1) || o.progress !== g.progress ? { score: g.score, time: g.time, progress: g.progress } : o));
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    if (window.__hoedownTest) window.__hoedown = { game: game.current, juice: juice.current, setStage };
+    return () => cancelAnimationFrame(raf);
+  }, [id, seed]);
+
+  // Pointer input → the game (only while playing).
+  useEffect(() => {
+    const c = cv.current; if (!c) return;
+    const pos = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const dn = (e) => { if (stageRef.current !== 'play') return; e.preventDefault(); c.setPointerCapture?.(e.pointerId); game.current?.down?.(...pos(e), e.pointerId); };
+    const mv = (e) => { if (stageRef.current !== 'play') return; game.current?.move?.(...pos(e), e.pointerId); };
+    const up = (e) => { if (stageRef.current !== 'play') return; game.current?.up?.(...pos(e), e.pointerId); };
+    c.addEventListener('pointerdown', dn); c.addEventListener('pointermove', mv); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    const key = (e) => { if (stageRef.current !== 'play' || e.repeat) return; game.current?.key?.(e.key, e.type === 'keydown'); };
+    window.addEventListener('keydown', key); window.addEventListener('keyup', key);
+    return () => { c.removeEventListener('pointerdown', dn); c.removeEventListener('pointermove', mv); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); };
+  }, []);
+
+  // 3, 2, 1, GO
+  useEffect(() => {
+    if (stage !== 'count') return;
+    let n = 3; setCount(3); sfx.count(3);
+    const iv = setInterval(() => { n -= 1; setCount(n); sfx.count(n); buzz(n ? 8 : 30); if (n <= 0) { clearInterval(iv); setTimeout(() => setStage('play'), 450); } }, 700);
+    return () => clearInterval(iv);
+  }, [stage]);
+  useEffect(() => { if (stage === 'finish') { const t = setTimeout(() => onDone?.(Math.max(0, Math.min(m.max, Math.floor(game.current.score)))), 1500); return () => clearTimeout(t); } }, [stage]);
+
+  const t = hud.time;
+  return (
+    <div className={`hd-run stage-${stage}`} data-test="hd-run" data-game={id}>
+      <div className="hd-run-canvas" ref={wrap}><canvas ref={cv} /></div>
+      {stage !== 'card' && <div className="hd-hud">
+        <span className="hd-hud-name">{m.name}</span>
+        <span className="hd-hud-mid">{t != null ? <span className={`hd-clock ${t < 5 ? 'low' : ''}`}>{Math.max(0, Math.ceil(t))}</span> : hud.progress}</span>
+        <span className="hd-hud-score" data-test="hd-score">{Math.floor(hud.score).toLocaleString()}</span>
+      </div>}
+      {stage === 'card' && <div className="hd-card-scrim">
+        <div className="hd-howto" data-test="hd-howto">
+          <p className="hd-kicker">{practice ? 'Practice' : extra?.kicker || 'Mini game'}</p>
+          <h2 className="hd-howto-title">{m.name}</h2>
+          <p className="hd-howto-tag">{m.tag}</p>
+          <ol className="hd-howto-steps">{m.how.map((x, i) => <li key={i}>{x}</li>)}</ol>
+          <div className="hd-howto-meta"><span>{ICON[m.controls] || '👆'} {m.controls}</span><span>{m.stars === 'bug' ? `Starring ${me.bug?.name || 'your bug'}` : m.stars === 'bugs' ? 'Bugs everywhere' : `${m.secs}s`}</span></div>
+          {extra?.note && <p className="hd-howto-note">{extra.note}</p>}
+          <button className="hd-btn hd-primary" data-test="hd-ready" onClick={() => { sfx.tap(); setStage('count'); }}>{practice ? 'Practice run' : 'Ready'}</button>
+          {onQuit && <button className="hd-btn hd-ghost" onClick={onQuit}>{practice ? 'Back' : 'Not yet'}</button>}
+        </div>
+      </div>}
+      {stage === 'count' && <div className="hd-count" key={count}>{count > 0 ? count : 'GO!'}</div>}
+      {stage === 'finish' && <div className="hd-finish"><span>FINISH!</span><b>{Math.floor(hud.score).toLocaleString()}</b></div>}
+    </div>
+  );
+}

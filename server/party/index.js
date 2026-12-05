@@ -23,6 +23,7 @@ export const TURN_SECS = 86400;                             // every move gets a
 export const CLOCKS = [TURN_SECS];
 export const REMIND_BEFORE_MS = 4 * 3600e3;                // one reminder (email/push) when 4 hours are left
 export const MAX_MISSES = 3;                                // timeouts in a row before autopilot takes your seat
+export const RESTARTS = 1;                                  // fresh starts on a mini game run (a dropped connection), then it counts as 0
 export const ONLINE_MS = 30e3;
 export const CPU_NAMES = ['Cousin Earwig', 'Pecos Pill Bug', 'Ma Mantis', 'Doc Weevil', 'Lil Cicada'];
 const clean = (v, n = 28) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -94,9 +95,10 @@ export class Party {
     const settings = cleanSettings(body);
     const code = this.newCode();
     const t = { code, name: clean(body.name, 32) || `${clean(p.name, 18) || 'Somebody'}'s Hoedown`, hostId: p.id, status: 'lobby', createdAt: this.now(), settings, seats: [], g: null, deadline: null, money: { moves: [] } };
-    for (let i = 0; i < settings.cpu; i++) t.seats.push(this.cpuSeat(t));
     this.doc.tables[code] = t;
     try { this.sit(t, p); } catch (e) { delete this.doc.tables[code]; this.save(); throw e; }
+    for (let i = 0; i < settings.cpu && t.seats.length < MAX_SEATS; i++) t.seats.push(this.cpuSeat(t)); // the host sits first
+    if (settings.cpu) this.save();
     return this.viewOf(t, p.id);
   }
   cpuSeat(t) {
@@ -205,10 +207,19 @@ export class Party {
     const { t, seat } = this.mine(p, code), g = t.g;
     if (g.phase !== 'minigame' || !g.mg || Number(body.n) !== g.mg.n) throw new GameError('That mini game is over.', 409);
     if (g.mg.scores[seat] !== undefined) throw new GameError('You already played this one.', 409);
-    const runs = (t.plays[g.mg.n] ||= {});
-    runs[seat] ||= this.now();
+    const runs = (t.plays[g.mg.n] ||= {}), tries = ((t.tries ||= {})[g.mg.n] ||= {});
+    // A dropped connection gets one fresh start (on a new course, so peeking does not help). After that the run counts as 0.
+    if (runs[seat]) {
+      tries[seat] = (tries[seat] || 0) + 1;
+      if (tries[seat] > RESTARTS) {
+        R.submitScore(g, seat, 0); t.seats[seat].misses = 0;
+        this.afterMove(t); this.save(); this.changed(t, p.id);
+        return { n: g.mg.n, id: g.mg.id, forfeit: true };
+      }
+    }
+    runs[seat] = this.now();
     this.save();
-    return { n: g.mg.n, id: g.mg.id, seed: g.mg.seed, mode: g.mg.mode, teams: g.mg.teams, startedAt: runs[seat] };
+    return { n: g.mg.n, id: g.mg.id, seed: (g.mg.seed + (tries[seat] || 0) * 7919) >>> 0, mode: g.mg.mode, teams: g.mg.teams, startedAt: runs[seat], restarts: RESTARTS - (tries[seat] || 0) };
   }
   score(p, code, body = {}) {
     const { t, seat } = this.mine(p, code), g = t.g;

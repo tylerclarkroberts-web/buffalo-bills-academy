@@ -164,3 +164,22 @@ test('last call: the final three rounds pay double on blue and red', () => {
   assert.equal(g.lastCall, true);
   assert.ok(g.feed.some((e) => e.k === 'last-call'));
 });
+
+test('the feed: sequence numbers only go up (a mini game keeps its round as `round`), and snapshots match the state', () => {
+  const g = R.newGame({ seats: 4, rounds: 6, seed: 99 });
+  let last = 0, checked = 0;
+  const watch = () => { for (const e of g.feed) { if (e.n > last) { assert.ok(e.n === last + 1, `seq ${e.n} after ${last}`); last = e.n; } } };
+  while (g.phase !== 'done') {
+    if (g.phase === 'turn') R.autoTurn(g, R.turnSeat(g));
+    else {
+      const ev = g.feed.findLast((e) => e.k === 'minigame');
+      assert.equal(ev.round, g.mg.n); assert.deepEqual(ev.snap.pos, g.players.map((p) => p.pos)); checked++;
+      const f = {}; g.players.forEach((p) => { f[p.seat] = R.cpuScore(g, p.seat); }); R.finishMinigame(g, f);
+      const res = g.feed.findLast((e) => e.k === 'mg-result'); assert.equal(res.round, ev.round);
+    }
+    watch();
+  }
+  assert.equal(checked, 6);
+  const fin = g.feed.findLast((e) => e.k === 'finale');
+  assert.deepEqual(fin.snap.buc, g.players.map((p) => p.buckles));
+});
