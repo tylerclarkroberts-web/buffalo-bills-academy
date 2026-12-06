@@ -1,0 +1,10 @@
+/* THE GFR Party card on Home, in the P5 look (only this card; the rest of Home keeps its own style). */
+.slots-promo.hd-promo { position: relative; background: #0b0b0d !important; color: #fff; border: 3px solid #fff !important; border-radius: 0 !important; box-shadow: 6px 6px 0 #e5161d; overflow: hidden; }
+.slots-promo.hd-promo::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 70px; background: #e5161d; clip-path: polygon(0 0, 100% 0, 70% 100%, 0 100%); pointer-events: none; }
+.slots-promo.hd-promo::after { content: ''; position: absolute; right: 0; top: 0; width: 45%; height: 100%; background: radial-gradient(circle, rgba(229, 22, 29, .55) 1.2px, transparent 1.6px) 0 0 / 7px 7px; -webkit-mask: linear-gradient(-120deg, #000, transparent 70%); mask: linear-gradient(-120deg, #000, transparent 70%); pointer-events: none; }
+.slots-promo.hd-promo > * { position: relative; }
+.slots-promo.hd-promo .hd-promo-art { border: 2px solid #fff; border-radius: 0; transform: rotate(-4deg); }
+.slots-promo.hd-promo .western { font-size: 1.35em; font-family: Anton, Impact, sans-serif; font-style: italic; text-transform: uppercase; letter-spacing: .02em; color: #fff !important; text-shadow: 3px 3px 0 #e5161d !important; -webkit-text-fill-color: #fff; background: none !important;}
+.slots-promo.hd-promo .sp-desc { color: #e9e9ea; opacity: 1; }
+.slots-promo.hd-promo .sp-go { background: #e5161d !important; color: #fff !important; border: 2px solid #fff !important; box-shadow: 3px 3px 0 #0b0b0d !important; border-radius: 0 !important; transform: skewX(-10deg); font-weight: 900; font-style: italic; letter-spacing: 0; white-space: nowrap; font-size: 11px !important; padding-inline: 4px !important; justify-content: center; }
+.slots-promo.hd-promo .sp-go .arrow { display: none; }

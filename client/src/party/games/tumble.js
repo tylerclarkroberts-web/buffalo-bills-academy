@@ -32,25 +32,25 @@ export function create({ w, h, seed, me, juice: J }) {
   g.up = () => { g.holding = false; };
   g.key = (k, down) => { if (k === ' ' || k === 'ArrowUp') { g.holding = down; if (down) jump(); } };
   g.draw = (ctx) => {
-    desert(ctx, w, h, { horizon: 0.62, seed: 31 });
+    desert(ctx, w, h, { horizon: 0.62, seed: 31, kind: 'mesa', sunX: 0.3 });
     // parallax mesas strip
-    ctx.fillStyle = 'rgba(200,85,58,.35)'; const off = (g.dist * 0.15) % (w * 0.6);
+    ctx.fillStyle = 'rgba(11,11,13,.55)'; const off = (g.dist * 0.15) % (w * 0.6);
     for (let i = -1; i < 3; i++) { const x = i * w * 0.6 - off; ctx.beginPath(); ctx.moveTo(x, h * 0.62); ctx.lineTo(x + w * 0.08, h * 0.55); ctx.lineTo(x + w * 0.3, h * 0.55); ctx.lineTo(x + w * 0.38, h * 0.62); ctx.fill(); }
     // ground band with pebbles moving
-    ctx.fillStyle = '#c99a5e'; ctx.fillRect(0, ground, w, h - ground);
-    ctx.fillStyle = '#b58650'; ctx.fillRect(0, ground, w, 4);
-    const po = g.dist % 80; ctx.fillStyle = 'rgba(90,52,32,.35)'; for (let x = -po; x < w; x += 80) { ctx.fillRect(x, ground + 14, 10, 3); ctx.fillRect(x + 37, ground + 34, 6, 3); }
+    ctx.fillStyle = PAL.ink; ctx.fillRect(0, ground, w, h - ground);
+    ctx.fillStyle = PAL.red; ctx.fillRect(0, ground, w, 4); ctx.fillStyle = PAL.cream; ctx.fillRect(0, ground + 4, w, 1.5);
+    const po = g.dist % 80; ctx.fillStyle = 'rgba(255,255,255,.35)'; for (let x = -po; x < w; x += 80) { ctx.beginPath(); ctx.moveTo(x, ground + 14); ctx.lineTo(x + 26, ground + 14); ctx.lineTo(x + 20, ground + 17); ctx.lineTo(x - 6, ground + 17); ctx.fill(); ctx.fillRect(x + 37, ground + 34, 14, 2); }
     // obstacles
     for (const o of obs) {
       const ox = px + (o.d - g.dist); if (ox < -80 || ox > w + 80) continue;
-      if (o.kind === 'cactus') cactus(ctx, ox, ground, o.size, '#3d8a57');
-      else if (o.kind === 'snake') { ctx.strokeStyle = '#8a6a2a'; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i <= 10; i++) { const sx = ox - o.size * 0.8 + i * o.size * 0.16, sy = ground - 5 - Math.sin(i * 0.9 + g.t * 8) * 4; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); } ctx.stroke(); ctx.fillStyle = '#6a4a1a'; ctx.beginPath(); ctx.arc(ox + o.size * 0.85, ground - 8, 6, 0, TAU); ctx.fill(); ctx.strokeStyle = '#d33'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox + o.size * 0.9, ground - 8); ctx.lineTo(ox + o.size * 0.9 + 9 + Math.sin(g.t * 20) * 2, ground - 8); ctx.stroke(); ctx.lineCap = 'butt'; }
-      else if (o.kind === 'skull') { ctx.fillStyle = '#f2ead8'; ctx.beginPath(); ctx.ellipse(ox, ground - 10, 12, 10, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = '#f2ead8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ox - 10, ground - 16); ctx.quadraticCurveTo(ox - 22, ground - 26, ox - 20, ground - 32); ctx.moveTo(ox + 10, ground - 16); ctx.quadraticCurveTo(ox + 22, ground - 26, ox + 20, ground - 32); ctx.stroke(); ctx.fillStyle = '#3a2a1a'; ctx.beginPath(); ctx.arc(ox - 4, ground - 12, 2.5, 0, TAU); ctx.arc(ox + 4, ground - 12, 2.5, 0, TAU); ctx.fill(); }
-      else { const oy = ground - 16 - Math.abs(Math.sin(g.dist / 90 + o.ph)) * 60; ctx.save(); ctx.translate(ox, oy); ctx.rotate(-g.dist / 30); ctx.strokeStyle = '#a07a40'; ctx.lineWidth = 2; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(0, 0, 8 + i * 1.6, i, i + 4); ctx.stroke(); } ctx.restore(); }
+      if (o.kind === 'cactus') { ctx.save(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 0; ctx.restore(); cactus(ctx, ox, ground, o.size); ctx.fillStyle = PAL.cream; ctx.fillRect(ox - o.size * 0.02, ground - o.size * 0.95, o.size * 0.04, o.size * 0.9); }
+      else if (o.kind === 'snake') { ctx.strokeStyle = PAL.cream; ctx.lineWidth = 12; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i <= 10; i++) { const sx = ox - o.size * 0.8 + i * o.size * 0.16, sy = ground - 5 - Math.sin(i * 0.9 + g.t * 8) * 4; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); } ctx.stroke(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i <= 10; i++) { const sx = ox - o.size * 0.8 + i * o.size * 0.16, sy = ground - 5 - Math.sin(i * 0.9 + g.t * 8) * 4; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); } ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(ox + o.size * 0.85, ground - 8, 7, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.arc(ox + o.size * 0.88, ground - 10, 2, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.red; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox + o.size * 0.9, ground - 8); ctx.lineTo(ox + o.size * 0.9 + 9 + Math.sin(g.t * 20) * 2, ground - 8); ctx.stroke(); ctx.lineCap = 'butt'; }
+      else if (o.kind === 'skull') { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(ox, ground - 10, 12, 10, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ox - 10, ground - 16); ctx.quadraticCurveTo(ox - 22, ground - 26, ox - 20, ground - 32); ctx.moveTo(ox + 10, ground - 16); ctx.quadraticCurveTo(ox + 22, ground - 26, ox + 20, ground - 32); ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(ox - 4, ground - 12, 2.5, 0, TAU); ctx.arc(ox + 4, ground - 12, 2.5, 0, TAU); ctx.fill(); }
+      else { const oy = ground - 16 - Math.abs(Math.sin(g.dist / 90 + o.ph)) * 60; ctx.save(); ctx.translate(ox, oy); ctx.rotate(-g.dist / 30); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(0, 0, 19, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(0, 0, 8 + i * 1.6, i, i + 4); ctx.stroke(); } ctx.restore(); }
     }
     // you
     const air = g.y < -1;
-    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(px, ground + 2, 22 * (1 + g.y / 400), 5, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(229,22,29,.5)'; ctx.beginPath(); ctx.ellipse(px, ground + 2, 22 * (1 + g.y / 400), 5, 0, 0, TAU); ctx.fill();
     cowpoke(ctx, me.head, px, ground + g.y, h * 0.17, me.color, { legs: air ? 1.1 : g.legs, arm: air ? 2.4 : 0.9 + Math.sin(g.legs) * 0.4, lean: g.dead ? -1.2 * Math.min(1, g.deadT * 4) : 0.08 });
   };
   return g;

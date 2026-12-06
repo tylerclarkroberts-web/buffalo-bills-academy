@@ -4,8 +4,9 @@
 // lanes before he gets there. Flattened = a second and a half on the ground. Score = 90 per hit, 160 per head shot,
 // +40 a hit while on a streak. Connor side (when the account is Connor's): you are the juggernaut; tap the posse to
 // bulldoze them, shrug off the balls. Score = 120 per toss. The match itself is a server roll at 60% for the posse.
-import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, softShadow, cowpoke, headSprite, SEAT_COLORS } from '../kit.js';
-import { juggernaut, chibi } from './art.js';
+import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, softShadow, cowpoke, headSprite, SEAT_COLORS, star } from '../kit.js';
+import { juggernaut, chibi, arena } from './art.js';
+import { P5, hazard, shout } from '../p5/style.js';
 
 const SECS = 25;
 
@@ -114,53 +115,39 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
 
   g.draw = (ctx) => {
     bg ||= offscreen(w, h, (x) => {
-      // a dusty schoolyard field at sunset: sky, bleachers with a crowd, a chain-link backstop, chalk lanes
-      const hy = h * 0.42;
-      const sky = x.createLinearGradient(0, 0, 0, hy); sky.addColorStop(0, '#3b3a78'); sky.addColorStop(0.5, '#d46a7e'); sky.addColorStop(1, '#ffc187'); x.fillStyle = sky; x.fillRect(0, 0, w, hy);
-      const sun = x.createRadialGradient(w * 0.2, hy * 0.85, 4, w * 0.2, hy * 0.85, w * 0.5); sun.addColorStop(0, 'rgba(255,240,200,.95)'); sun.addColorStop(0.12, 'rgba(255,200,150,.45)'); sun.addColorStop(1, 'rgba(255,200,150,0)'); x.fillStyle = sun; x.fillRect(0, 0, w, hy);
-      // bleachers
-      const bt = hy * 0.55; x.fillStyle = '#6d7684'; for (let i = 0; i < 6; i++) { const yy = bt + i * ((hy - bt) / 6); x.fillStyle = i % 2 ? '#8a93a1' : '#a3acba'; x.fillRect(w * 0.08, yy, w * 0.84, (hy - bt) / 6 - 2); }
-      const rr = rng(12); const shirts = ['#e0453a', '#3b82c4', '#f2b84b', '#57b85a', '#7b4a8f', '#fff4dc'];
-      for (let i = 0; i < 6; i++) for (let cx = w * 0.1 + (i % 2) * 6; cx < w * 0.9; cx += 12 + rr() * 6) { if (rr() < 0.25) continue; const yy = bt + i * ((hy - bt) / 6) - 2; x.fillStyle = shirts[Math.floor(rr() * shirts.length)]; roundRect(x, cx - 4, yy - 8, 8, 9, 3); x.fill(); x.fillStyle = '#e1b48c'; x.beginPath(); x.arc(cx, yy - 11, 3.2, 0, TAU); x.fill(); }
-      // chain link fence
-      x.strokeStyle = 'rgba(210,215,225,.35)'; x.lineWidth = 1; for (let px = -hy; px < w + hy; px += 9) { x.beginPath(); x.moveTo(px, hy * 0.62); x.lineTo(px + hy * 0.4, hy); x.stroke(); x.beginPath(); x.moveTo(px + hy * 0.4, hy * 0.62); x.lineTo(px, hy); x.stroke(); }
-      x.fillStyle = '#7d8592'; for (let px = 0; px <= w; px += w / 6) x.fillRect(px - 2, hy * 0.6, 4, hy * 0.4);
-      // the field: dirt with grass edges, chalk lane lines
-      const dirt = x.createLinearGradient(0, hy, 0, h); dirt.addColorStop(0, '#c58a59'); dirt.addColorStop(1, '#9c6338'); x.fillStyle = dirt; x.fillRect(0, hy, w, h - hy);
-      x.fillStyle = '#6aa04a'; x.fillRect(0, hy, w, 12); x.fillStyle = 'rgba(0,0,0,.12)'; x.fillRect(0, hy + 12, w, 4);
-      for (let i = 0; i < 800; i++) { const yy = hy + rr() * (h - hy); x.fillStyle = rr() < 0.5 ? 'rgba(80,40,15,.16)' : 'rgba(255,220,180,.12)'; x.fillRect(rr() * w, yy, 1.4, 1); }
-      x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 2.5; x.setLineDash([16, 10]);
+      // the schoolyard as a house-style stadium: red sky, ink stands, a dark field with chalk lanes
+      const hy = arena(x, w, h, { seed: 12, horizon: 0.42 });
+      x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 2.5; x.setLineDash([16, 10]);
       for (const ly of [h * 0.505, h * 0.615, h * 0.725, h * 0.835]) { x.beginPath(); x.moveTo(0, ly); x.lineTo(w, ly); x.stroke(); }
       x.setLineDash([]);
-      x.fillStyle = 'rgba(255,255,255,.8)'; x.font = '700 10px "JetBrains Mono", monospace'; x.textAlign = 'right'; x.fillText('KEETCH BALL · EVERYBODY vs CONNOR', w - 10, hy + 28);
+      x.fillStyle = 'rgba(255,255,255,.85)'; x.font = '700 10px "JetBrains Mono", monospace'; x.textAlign = 'right'; x.fillText('KEETCH BALL · EVERYBODY vs CONNOR', w - 10, hy + 52);
     });
     ctx.drawImage(bg, 0, 0, w, h);
     // lane highlight for you
-    if (!asConnor) { const ly = lanesY[g.lane], lg = ctx.createLinearGradient(0, 0, w * 0.6, 0); lg.addColorStop(0, g.flat ? 'rgba(224,69,58,.2)' : 'rgba(255,248,234,.16)'); lg.addColorStop(1, 'rgba(255,248,234,0)'); ctx.fillStyle = lg; ctx.beginPath(); ctx.ellipse(0, ly - 12, w * 0.6, 30, 0, 0, TAU); ctx.fill(); }
+    if (!asConnor) { const ly = lanesY[g.lane], lg = ctx.createLinearGradient(0, 0, w * 0.6, 0); lg.addColorStop(0, g.flat ? 'rgba(23,214,230,.25)' : 'rgba(229,22,29,.35)'); lg.addColorStop(1, 'rgba(229,22,29,0)'); ctx.fillStyle = lg; ctx.beginPath(); ctx.ellipse(0, ly - 12, w * 0.6, 30, 0, 0, TAU); ctx.fill(); }
     // the charge warning
-    if (boss.warn && !asConnor) { const ly = lanesY[boss.lane]; ctx.save(); ctx.globalAlpha = 0.5 + Math.sin(g.t * 30) * 0.3; const wg = ctx.createLinearGradient(w, 0, 0, 0); wg.addColorStop(0, 'rgba(224,69,58,.75)'); wg.addColorStop(1, 'rgba(224,69,58,0)'); ctx.fillStyle = wg; ctx.fillRect(0, ly - 42, w, 58); ctx.restore(); plate(ctx, w * 0.42, ly - 50, '⚠ HE IS CHARGING THIS LANE', { size: 12, bg: 'rgba(224,69,58,.95)' }); }
+    if (boss.warn && !asConnor) { const ly = lanesY[boss.lane]; ctx.save(); ctx.globalAlpha = 0.5 + Math.sin(g.t * 30) * 0.3; hazard(ctx, 0, ly - 30, w, 8, {}); hazard(ctx, 0, ly + 14, w, 8, {}); ctx.restore(); plate(ctx, w * 0.42, ly - 46, '⚠ HE IS CHARGING THIS LANE', { size: 12, bg: P5.gold }); }
     // everyone, back (top lane) to front
     const items = [];
     for (const b of balls) items.push({ y: lanesY[b.lane] + 6, f: () => ball(ctx, b.x, lanesY[b.lane] + 6, 13, b.spin) });
     for (const m of mates) items.push({ y: lanesY[m.lane], f: () => cowpoke(ctx, m.head, m.x, lanesY[m.lane], 92, m.color, { arm: 1.6, legs: m.kick * 2, lean: m.flat ? -1.3 : m.kick * -0.2 }) });
-    if (!asConnor) items.push({ y: lanesY[g.lane] + 0.5, f: () => { cowpoke(ctx, me.head, you.x, lanesY[g.lane], 106, me.color, { arm: 1.4, legs: you.kick * 2.5, lean: g.flat ? -1.4 : you.kick * -0.25 }); if (g.flat) { for (let i = 0; i < 3; i++) { const a = g.t * 6 + (i * TAU) / 3; ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.arc(you.x + Math.cos(a) * 26, lanesY[g.lane] - 70 + Math.sin(a) * 8, 4, 0, TAU); ctx.fill(); } } ctx.save(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.ellipse(you.x, lanesY[g.lane] + 2, 26, 8, 0, 0, TAU); ctx.stroke(); ctx.restore(); } });
+    if (!asConnor) items.push({ y: lanesY[g.lane] + 0.5, f: () => { cowpoke(ctx, me.head, you.x, lanesY[g.lane], 106, me.color, { arm: 1.4, legs: you.kick * 2.5, lean: g.flat ? -1.4 : you.kick * -0.25 }); if (g.flat) { for (let i = 0; i < 3; i++) { const a = g.t * 6 + (i * TAU) / 3; ctx.fillStyle = PAL.cream; star(ctx, you.x + Math.cos(a) * 26, lanesY[g.lane] - 70 + Math.sin(a) * 8, 6, 2.5); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.5; ctx.stroke(); } } ctx.save(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.ellipse(you.x, lanesY[g.lane] + 2, 26, 8, 0, 0, TAU); ctx.stroke(); ctx.restore(); } });
     items.push({ y: boss.y, f: () => juggernaut(ctx, bossHead, boss.x, boss.y, 230, { t: g.t, flinch: boss.flinch, charge: boss.charge ? 1 : 0, face: -1, hp: g.hp }) });
     for (const q of runners) items.push({ y: q.fly ? q.y + 40 : lanesY[q.lane], f: () => { if (q.fly) { ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.fly * 10); chibi(ctx, q.head, 0, 0, 70, q.color, { dizzy: 1, t: g.t }); ctx.restore(); } else chibi(ctx, q.head, q.x, lanesY[q.lane], 76, q.color, { moving: true, t: q.t }); } });
     items.sort((a, b) => a.y - b.y).forEach((i) => i.f());
     for (const f of flying) if (!f.done || f.t < 1.25) { const k = Math.min(1, f.t); if (k < 1) { softShadow(ctx, f.x, lanesY[f.lane] + 4, 12, 4, 0.3); ball(ctx, f.x, f.y, 13 + Math.sin(k * Math.PI) * 4, f.t * 20); } }
     // Connor's health bar, big and dramatic
     const bx = w * 0.08, bw2 = w * 0.84, by = h * 0.115;
-    ctx.save(); ctx.fillStyle = 'rgba(15,8,4,.6)'; roundRect(ctx, bx - 6, by - 22, bw2 + 12, 38, 12); ctx.fill();
-    ctx.fillStyle = '#c8a2ff'; ctx.font = '13px Anton, Impact, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(asConnor ? 'YOU · CONNOR · THE JUGGERNAUT' : 'CONNOR · THE JUGGERNAUT', bx, by - 6);
-    ctx.restore();
-    meter(ctx, bx, by, bw2, 10, asConnor ? 1 : g.hp, { color: '#8e5bb0' });
-    if (!asConnor) plate(ctx, w / 2, h * 0.93, g.flat ? 'Flattened…' : 'Tap a ball to boot it · swipe to dodge', { size: 12, bg: g.flat ? 'rgba(224,69,58,.9)' : 'rgba(29,19,12,.72)' });
-    else plate(ctx, w / 2, h * 0.93, 'Tap the posse to bulldoze them', { size: 12, bg: 'rgba(110,63,143,.92)' });
+    ctx.save(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.moveTo(bx - 2, by - 26); ctx.lineTo(bx + bw2 + 10, by - 30); ctx.lineTo(bx + bw2 + 4, by + 18); ctx.lineTo(bx - 8, by + 18); ctx.closePath(); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+    shout(ctx, asConnor ? 'YOU · CONNOR · THE JUGGERNAUT' : 'CONNOR · THE JUGGERNAUT', bx + 4, by - 11, 15, { align: 'left', rot: -0.02 });
+    meter(ctx, bx, by, bw2, 10, asConnor ? 1 : g.hp, { color: PAL.red });
+    if (!asConnor) plate(ctx, w / 2, h * 0.93, g.flat ? 'Flattened…' : 'Tap a ball to boot it · swipe to dodge', { size: 12, bg: g.flat ? PAL.teal : PAL.ink });
+    else plate(ctx, w / 2, h * 0.93, 'Tap the posse to bulldoze them', { size: 12, bg: PAL.red });
   };
   function ball(ctx, x, y, R, spin) {
-    const bg2 = ctx.createRadialGradient(x - R * 0.35, y - R * 0.4, R * 0.1, x, y, R); bg2.addColorStop(0, '#ff8a7a'); bg2.addColorStop(0.6, '#e0453a'); bg2.addColorStop(1, '#9c2a20');
-    ctx.fillStyle = bg2; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(120,20,10,.5)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(x, y, R * Math.abs(Math.cos(spin)), R, 0, 0, TAU); ctx.stroke();
+    const bg2 = ctx.createRadialGradient(x - R * 0.35, y - R * 0.4, R * 0.1, x, y, R); bg2.addColorStop(0, '#ff4b55'); bg2.addColorStop(0.6, '#e5161d'); bg2.addColorStop(0.61, '#a90d13'); bg2.addColorStop(1, '#a90d13');
+    ctx.fillStyle = bg2; ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.ellipse(x, y, R * Math.abs(Math.cos(spin)), R, 0, 0, TAU); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(x - R * 0.35, y - R * 0.4, R * 0.25, R * 0.16, -0.6, 0, TAU); ctx.fill();
   }
   return g;

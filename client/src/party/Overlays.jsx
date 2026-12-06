@@ -5,10 +5,12 @@ import { MG } from '../../../server/party/minigames.js';
 import { ITEMS } from '../../../server/party/rules.js';
 import { Head, BugPic, GameArt } from './bits.jsx';
 import { EXITS } from './games/holly.js';
-import { EVENT, WHEEL_LABEL, WHEEL_COLORS, BONUS_COPY, MODE_LABEL, ITEM_ICON, money, ordinal } from './copy.js';
+import { EVENT, WHEEL_LABEL, BONUS_COPY, MODE_LABEL, ITEM_ICON, money, ordinal } from './copy.js';
 import { WHEEL } from '../../../server/party/rules.js';
 import { SEAT_COLORS, sfx, buzz } from './kit.js';
 import { navigate } from '../App.jsx';
+import { calhounSrc } from './p5/calhoun.js';
+import { AllOut } from './p5/Flourish.jsx';
 
 const first = (p) => p?.name?.split(' ')[0] || 'Somebody';
 
@@ -63,7 +65,7 @@ export function EventCard({ ev, who, people }) {
       <div className={`hd-event ev-${ev.id}`}>
         <div className="hd-event-top"><span className="hd-event-stamp">Bulletin</span><span className="hd-event-who">{e.who}</span></div>
         <div className="hd-event-art">
-          {e.art ? <img src={e.art} alt="" className={ev.id === 'faun' ? 'faun' : 'pix'} /> : <EventGlyph id={ev.id} />}
+          {e.art ? <img src={calhounSrc(e.art.replace('cal:', ''))} alt="" className="cal" /> : <EventGlyph id={ev.id} />}
         </div>
         <h3>{e.title}</h3>
         <p>{line}</p>
@@ -73,13 +75,13 @@ export function EventCard({ ev, who, people }) {
   );
 }
 function EventGlyph({ id }) {
-  if (id === 'heeshee') return <svg viewBox="-50 -50 100 100" width="120" height="120"><path d="M-30,40 C-34,-10 -20,-38 0,-38 C20,-38 34,-10 30,40Z" fill="#2b1d33" /><g fill="#fff4dc"><path d="M-14,-12 l-6,-14 l10,8z M14,-12 l6,-14 l-10,8z" /></g><circle cx="-11" cy="-4" r="5" fill="#f2b84b" /><circle cx="11" cy="-4" r="5" fill="#f2b84b" /><circle cx="-11" cy="-4" r="2" fill="#1d130c" /><circle cx="11" cy="-4" r="2" fill="#1d130c" /></svg>;
-  if (id === 'foreman') return <svg viewBox="-50 -50 100 100" width="120" height="120"><rect x="-26" y="-6" width="52" height="46" rx="8" fill="#5a6a7a" /><circle cx="0" cy="-16" r="18" fill="#e3b48c" /><path d="M-24,-22 Q0,-48 24,-22 L28,-18 H-28Z" fill="#f2b84b" stroke="#1d130c" strokeWidth="2" /><path d="M-8,-12 h5 M3,-12 h5" stroke="#1d130c" strokeWidth="2.5" strokeLinecap="round" /><path d="M-6,-3 h12" stroke="#1d130c" strokeWidth="2" /><rect x="-10" y="10" width="20" height="24" fill="#fff4dc" /><path d="M-6,16 h12 M-6,22 h12 M-6,28 h8" stroke="#1d130c" strokeWidth="1.5" /></svg>;
-  if (id === 'tumbleweed') return <svg viewBox="-50 -50 100 100" width="120" height="120" className="hd-spin-slow"><g fill="none" stroke="#8a6234" strokeWidth="3"><circle r="34" /><path d="M-30,-14 Q0,30 30,-14 M-26,20 Q0,-30 26,20 M-34,0 Q0,12 34,0 M0,-34 Q-10,0 0,34" /></g></svg>;
-  if (id === 'stampede') return <svg viewBox="-60 -40 120 80" width="150" height="100"><g fill="#5a3a24"><ellipse cx="-10" cy="6" rx="34" ry="18" /><circle cx="26" cy="-4" r="13" /><rect x="-36" y="14" width="7" height="22" /><rect x="-20" y="16" width="7" height="20" /><rect x="6" y="16" width="7" height="20" /><rect x="18" y="14" width="7" height="22" /></g><path d="M18,-12 Q4,-30 -4,-24 M34,-12 Q48,-30 56,-24" stroke="#fff4dc" strokeWidth="4" fill="none" strokeLinecap="round" /><circle cx="30" cy="-6" r="2" fill="#fff" /></svg>;
-  if (id === 'acid') return <svg viewBox="-50 -50 100 100" width="120" height="120"><path d="M-18,-36 h36 v8 h-6 v18 l22,40 q4,10 -8,10 h-56 q-12,0 -8,-10 l22,-40 v-18 h-6z" fill="#fff4dc" stroke="#1d130c" strokeWidth="2.5" /><path d="M-25,16 h50 l9,16 q2,8 -6,8 h-56 q-8,0 -6,-8z" fill="#9b4dff" /><circle cx="-6" cy="22" r="4" fill="#d6b4ff" /><circle cx="8" cy="30" r="3" fill="#d6b4ff" /></svg>;
-  if (id === 'charity') return <svg viewBox="-50 -50 100 100" width="120" height="120"><circle r="34" fill="#f2b84b" stroke="#1d130c" strokeWidth="3" /><text y="13" textAnchor="middle" fontFamily="Anton, sans-serif" fontSize="38" fill="#1d130c">+10</text></svg>;
-  return <svg viewBox="-50 -50 100 100" width="120" height="120"><circle r="30" fill="#f2b84b" /><text y="16" textAnchor="middle" fontFamily="Anton, sans-serif" fontSize="44" fill="#1d130c">!</text></svg>;
+  if (id === 'heeshee') return <svg viewBox="-50 -50 100 100" width="120" height="120"><path d="M-30,40 C-34,-10 -20,-38 0,-38 C20,-38 34,-10 30,40Z" fill="#0b0b0d" /><g fill="#ffffff"><path d="M-14,-12 l-6,-14 l10,8z M14,-12 l6,-14 l-10,8z" /></g><circle cx="-11" cy="-4" r="5" fill="#ffd21f" /><circle cx="11" cy="-4" r="5" fill="#ffd21f" /><circle cx="-11" cy="-4" r="2" fill="#0b0b0d" /><circle cx="11" cy="-4" r="2" fill="#0b0b0d" /></svg>;
+  if (id === 'foreman') return <svg viewBox="-50 -50 100 100" width="120" height="120"><rect x="-26" y="-6" width="52" height="46" rx="8" fill="#e5161d" /><circle cx="0" cy="-16" r="18" fill="#e3b48c" /><path d="M-24,-22 Q0,-48 24,-22 L28,-18 H-28Z" fill="#ffd21f" stroke="#0b0b0d" strokeWidth="2" /><path d="M-8,-12 h5 M3,-12 h5" stroke="#0b0b0d" strokeWidth="2.5" strokeLinecap="round" /><path d="M-6,-3 h12" stroke="#0b0b0d" strokeWidth="2" /><rect x="-10" y="10" width="20" height="24" fill="#ffffff" /><path d="M-6,16 h12 M-6,22 h12 M-6,28 h8" stroke="#0b0b0d" strokeWidth="1.5" /></svg>;
+  if (id === 'tumbleweed') return <svg viewBox="-50 -50 100 100" width="120" height="120" className="hd-spin-slow"><g fill="none" stroke="#0b0b0d" strokeWidth="3"><circle r="34" /><path d="M-30,-14 Q0,30 30,-14 M-26,20 Q0,-30 26,20 M-34,0 Q0,12 34,0 M0,-34 Q-10,0 0,34" /></g></svg>;
+  if (id === 'stampede') return <svg viewBox="-60 -40 120 80" width="150" height="100"><g fill="#0b0b0d"><ellipse cx="-10" cy="6" rx="34" ry="18" /><circle cx="26" cy="-4" r="13" /><rect x="-36" y="14" width="7" height="22" /><rect x="-20" y="16" width="7" height="20" /><rect x="6" y="16" width="7" height="20" /><rect x="18" y="14" width="7" height="22" /></g><path d="M18,-12 Q4,-30 -4,-24 M34,-12 Q48,-30 56,-24" stroke="#ffffff" strokeWidth="4" fill="none" strokeLinecap="round" /><circle cx="30" cy="-6" r="2" fill="#fff" /></svg>;
+  if (id === 'acid') return <svg viewBox="-50 -50 100 100" width="120" height="120"><path d="M-18,-36 h36 v8 h-6 v18 l22,40 q4,10 -8,10 h-56 q-12,0 -8,-10 l22,-40 v-18 h-6z" fill="#ffffff" stroke="#0b0b0d" strokeWidth="2.5" /><path d="M-25,16 h50 l9,16 q2,8 -6,8 h-56 q-8,0 -6,-8z" fill="#17d6e6" /><circle cx="-6" cy="22" r="4" fill="#bff6fb" /><circle cx="8" cy="30" r="3" fill="#bff6fb" /></svg>;
+  if (id === 'charity') return <svg viewBox="-50 -50 100 100" width="120" height="120"><circle r="34" fill="#ffd21f" stroke="#0b0b0d" strokeWidth="3" /><text y="13" textAnchor="middle" fontFamily="Anton, sans-serif" fontSize="38" fill="#0b0b0d">+10</text></svg>;
+  return <svg viewBox="-50 -50 100 100" width="120" height="120"><rect x="-28" y="-28" width="56" height="56" transform="translate(4,5) rotate(45)" fill="#e5161d" /><rect x="-28" y="-28" width="56" height="56" transform="rotate(45)" fill="#0b0b0d" stroke="#fff" strokeWidth="3" /><text y="17" textAnchor="middle" fontFamily="Anton, sans-serif" fontSize="46" fill="#fff" fontStyle="italic">!</text></svg>;
 }
 
 export function Wheel({ slot, out, item, who, spinning, seat }) {
@@ -91,7 +93,7 @@ export function Wheel({ slot, out, item, who, spinning, seat }) {
       <div className="hd-wheel-card">
         <p className="hd-kicker">Calhoun's wheel · {who}</p>
         <div className="hd-wheel-box">
-          <img src="/calhoun/point.png" alt="" className="hd-wheel-cal" />
+          <img src={calhounSrc('point')} alt="" className="hd-wheel-cal" />
           <div className="hd-wheel-pointer" />
           <svg viewBox="-110 -110 220 220" className="hd-wheel" style={{ transform: `rotate(${target}deg)` }}>
             {WHEEL.map((k, i) => {
@@ -99,14 +101,14 @@ export function Wheel({ slot, out, item, who, spinning, seat }) {
               const mid = ((i + 0.5) * seg - 90) * Math.PI / 180;
               return (
                 <g key={i}>
-                  <path d={`M0,0 L${Math.cos(a0) * 100},${Math.sin(a0) * 100} A100,100 0 0 1 ${Math.cos(a1) * 100},${Math.sin(a1) * 100}Z`} fill={WHEEL_COLORS[i % WHEEL_COLORS.length]} stroke="#1d130c" strokeWidth="2" />
-                  <text x={Math.cos(mid) * 66} y={Math.sin(mid) * 66 + 6} textAnchor="middle" fontFamily="Anton, sans-serif" fontSize="19" fill="#fff8ea" transform={`rotate(${(i + 0.5) * seg} ${Math.cos(mid) * 66} ${Math.sin(mid) * 66})`}>{label(k)}</text>
+                  <path d={`M0,0 L${Math.cos(a0) * 100},${Math.sin(a0) * 100} A100,100 0 0 1 ${Math.cos(a1) * 100},${Math.sin(a1) * 100}Z`} fill={k === 'swap' ? '#e5161d' : k === 'item' ? '#ffffff' : i % 2 ? '#f2a900' : '#ffd21f'} stroke="#0b0b0d" strokeWidth="3" />
+                  <text x={Math.cos(mid) * 66} y={Math.sin(mid) * 66 + 6} textAnchor="middle" fontFamily="Anton, sans-serif" fontSize="20" fontStyle="italic" fill={k === 'swap' ? '#fff' : '#0b0b0d'} transform={`rotate(${(i + 0.5) * seg} ${Math.cos(mid) * 66} ${Math.sin(mid) * 66})`}>{label(k)}</text>
                 </g>
               );
             })}
-            <circle r="100" fill="none" stroke="#1d130c" strokeWidth="5" />
-            {WHEEL.map((k, i) => { const a = (i * seg - 90) * Math.PI / 180; return <circle key={i} cx={Math.cos(a) * 100} cy={Math.sin(a) * 100} r="4" fill="#f2b84b" stroke="#1d130c" strokeWidth="1.5" />; })}
-            <circle r="18" fill="#1d130c" /><circle r="9" fill="#f2b84b" />
+            <circle r="100" fill="none" stroke="#0b0b0d" strokeWidth="6" /><circle r="104" fill="none" stroke="#fff" strokeWidth="2" />
+            {WHEEL.map((k, i) => { const a = (i * seg - 90) * Math.PI / 180; return <circle key={i} cx={Math.cos(a) * 100} cy={Math.sin(a) * 100} r="4" fill="#fff" stroke="#0b0b0d" strokeWidth="1.5" />; })}
+            <circle r="18" fill="#0b0b0d" /><circle r="9" fill="#e5161d" />
           </svg>
         </div>
         <div className={`hd-wheel-out ${spinning ? '' : 'show'}`}>{out === 'item' ? (item ? <>{ITEM_ICON[item]} {ITEMS[item].name}</> : 'Bag full · paid in nuggets') : out === 'swap' ? 'Swap nuggets with the richest' : `${label(out)} nuggets`}</div>
@@ -116,13 +118,13 @@ export function Wheel({ slot, out, item, who, spinning, seat }) {
 }
 
 export function BuckleParty({ person }) {
-  const bits = useMemo(() => Array.from({ length: 36 }, (_, i) => ({ x: Math.random() * 100, d: Math.random() * 0.6, r: Math.random() * 360, c: ['#f2b84b', '#e0453a', '#3b82c4', '#57b85a', '#fff8ea'][i % 5] })), []);
+  const bits = useMemo(() => Array.from({ length: 36 }, (_, i) => ({ x: Math.random() * 100, d: Math.random() * 0.6, r: Math.random() * 360, c: ['#e5161d', '#ffffff', '#0b0b0d', '#e5161d', '#ffd21f'][i % 5] })), []);
   return (
     <div className="hd-scrim gold" data-test="hd-buckle-party">
       {bits.map((b, i) => <i key={i} className="hd-confetti" style={{ left: `${b.x}%`, animationDelay: `${b.d}s`, background: b.c, transform: `rotate(${b.r}deg)` }} />)}
       <div className="hd-bp">
         <div className="hd-bp-rays" />
-        <svg viewBox="-30 -22 60 44" width="190" height="140" className="hd-bp-buckle"><rect x="-28" y="-20" width="56" height="40" rx="12" fill="#c98a1b" stroke="#1d130c" strokeWidth="2" /><rect x="-21" y="-13" width="42" height="26" rx="7" fill="#f2b84b" /><path d="M0,-10 L2.9,-3.6 L9.8,-3.1 L4.6,1.4 L6.2,8.2 L0,4.6 L-6.2,8.2 L-4.6,1.4 L-9.8,-3.1 L-2.9,-3.6Z" fill="#fff4dc" stroke="#1d130c" strokeWidth="1" /></svg>
+        <svg viewBox="-30 -22 60 44" width="190" height="140" className="hd-bp-buckle"><rect x="-28" y="-20" width="56" height="40" rx="5" fill="#0b0b0d" stroke="#fff" strokeWidth="2.5" /><rect x="-21" y="-13" width="42" height="26" rx="3" fill="#ffd21f" stroke="#0b0b0d" strokeWidth="1.6" /><path d="M0,-10 L2.9,-3.6 L9.8,-3.1 L4.6,1.4 L6.2,8.2 L0,4.6 L-6.2,8.2 L-4.6,1.4 L-9.8,-3.1 L-2.9,-3.6Z" fill="#e5161d" stroke="#0b0b0d" strokeWidth="1.2" /></svg>
         <div className="hd-bp-head"><Head person={person} size={84} hat={person.hat} /></div>
         <h2>{first(person)} got a Gold Buckle!</h2>
       </div>
@@ -193,8 +195,10 @@ export function MgResults({ r, people, mySeat, bet, onNext }) {
   const rows = people.map((p, i) => ({ p, i, score: r.scores[i] ?? 0, award: r.awards[i] || 0, win: r.winners.includes(i), team: r.teams.findIndex((t) => t.includes(i)) })).sort((a, b) => (r.ranks[a.team] - r.ranks[b.team]) || b.score - a.score);
   const won = r.winners.includes(mySeat);
   useEffect(() => { if (won) { sfx.fanfare(); buzz([30, 40, 80]); } }, []);
+  const [allOut, setAllOut] = useState(won && (r.awards[mySeat] || 0) > 0);
   return (
     <div className="hd-scrim" data-test="hd-mgresults">
+      {allOut && <AllOut people={r.winners.map((s) => ({ ...people[s], hatColor: people[s]?.hat }))} title="ALL-OUT PARTY!" sub={`+${r.awards[mySeat]} TO YOU`} onDone={() => setAllOut(false)} />}
       <div className="hd-results">
         <p className="hd-kicker">Round {r.round ?? r.n} · {m.name}</p>
         <h2 className="hd-results-title">{story ? story.title : r.winners.length ? (r.mode === 'ffa' ? `${first(people[r.winners[0]])} wins!` : `${r.winners.map((s) => first(people[s])).join(' & ')} win!`) : 'Nobody scored'}</h2>
@@ -232,7 +236,7 @@ export function Finale({ v, g, people, mySeat }) {
   const champ = res.standings[0];
   return (
     <div className={`hd-scrim ${step >= 4 ? 'dark' : ''}`} data-test="hd-finale" data-step={step}>
-      {step === 0 && <div className="hd-fin-card"><img src="/calhoun/sit-hat-tip.png" alt="" className="hd-fin-cal" /><p className="hd-kicker">That's the last round</p><h2 className="hd-fin-title">Bonus buckles</h2><p className="hd-fin-line">Calhoun has three more to hand out.</p><button className="hd-btn hd-gold hd-wide" onClick={next} data-test="hd-fin-next">Hand them out</button></div>}
+      {step === 0 && <div className="hd-fin-card"><img src={calhounSrc('hat-tip')} alt="" className="hd-fin-cal" /><p className="hd-kicker">That's the last round</p><h2 className="hd-fin-title">Bonus buckles</h2><p className="hd-fin-line">Calhoun has three more to hand out.</p><button className="hd-btn hd-gold hd-wide" onClick={next} data-test="hd-fin-next">Hand them out</button></div>}
       {b && <div className="hd-fin-card" key={step}>
         <p className="hd-kicker">Bonus {step} of 3</p>
         <h2 className="hd-fin-title">{BONUS_COPY[b.id].name}</h2>
@@ -240,6 +244,7 @@ export function Finale({ v, g, people, mySeat }) {
         <div className="hd-fin-who">{b.seats.length ? b.seats.map((s) => <div key={s} className="hd-fin-person" style={{ '--c': SEAT_COLORS[s] }}><Head person={people[s]} size={72} hat={people[s].hat} /><b>{s === mySeat ? 'You' : first(people[s])}</b><span>+1 buckle · {b.value}</span></div>) : <p className="hd-fine">Nobody earned it.</p>}</div>
         <button className="hd-btn hd-gold hd-wide" onClick={next} data-test="hd-fin-next">{step < 3 ? 'Next' : 'And the winner is…'}</button>
       </div>}
+      {step === 4 && champ && <ChampAllOut person={people[champ.seat]} me={champ.seat === mySeat} />}
       {step === 4 && <div className="hd-podium-wrap" data-test="hd-podium">
         <div className="hd-rays" />
         <p className="hd-kicker light">GFR Party champion</p>
@@ -270,4 +275,9 @@ export function Finale({ v, g, people, mySeat }) {
       </div>}
     </div>
   );
+}
+
+function ChampAllOut({ person, me }) {
+  const [on, setOn] = useState(true);
+  return on ? <AllOut people={[{ ...person, hatColor: person?.hat }]} title={me ? 'YOU WIN!' : 'CHAMPION!'} sub={me ? 'ALL-OUT PARTY' : (person?.name || '').split(' ')[0].toUpperCase()} onDone={() => setOn(false)} /> : null;
 }

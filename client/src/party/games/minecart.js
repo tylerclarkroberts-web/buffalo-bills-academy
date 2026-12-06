@@ -2,6 +2,7 @@
 // track. Nuggets 10, gems 50. A rock wrecks your streak and slows you down; purple acid eats 30 points. Faster and
 // faster. The course is laid out by distance from the seed, so everybody rides the same mine.
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp } from '../kit.js';
+import { floor } from '../p5/style.js';
 
 const SECS = 30;
 
@@ -48,18 +49,17 @@ export function create({ w, h, seed, me, juice: J }) {
   g.key = (k, down) => { if (!down) return; if (k === 'ArrowLeft' || k === 'a') shift(-1); if (k === 'ArrowRight' || k === 'd') shift(1); };
   g.draw = (ctx) => {
     // tunnel: dark rock walls, a lit floor
-    const gr = ctx.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#120d10'); gr.addColorStop(0.35, '#2a1e1a'); gr.addColorStop(1, '#3b2a20'); ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#4a3528'; ctx.fillRect(w * 0.06, 0, w * 0.88, h);
+    ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); floor(ctx, w, h, { kind: 'ink', seed: 13 });
     const wallOff = (g.d * 1.0) % 140;
     // beams crossing the tunnel
-    for (let y = -140 + wallOff; y < h; y += 140) { ctx.fillStyle = '#5c3a22'; ctx.fillRect(0, y, w, 12); ctx.fillStyle = '#7a4e2c'; ctx.fillRect(0, y, w, 3); ctx.fillStyle = '#5c3a22'; ctx.fillRect(0, y, w * 0.06, 140); ctx.fillRect(w * 0.94, y, w * 0.06, 140);
+    for (let y = -140 + wallOff; y < h; y += 140) { ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y - 10); ctx.lineTo(w, y + 2); ctx.lineTo(0, y + 12); ctx.closePath(); ctx.fill(); ctx.fillStyle = PAL.cream; ctx.fillRect(0, y, w * 0.06, 140); ctx.fillRect(w * 0.94, y - 10, w * 0.06, 140); ctx.fillStyle = PAL.ink; ctx.fillRect(w * 0.06 - 3, y, 3, 140); ctx.fillRect(w * 0.94, y - 10, 3, 140);
       // lantern
-      ctx.fillStyle = 'rgba(255,190,90,.12)'; ctx.beginPath(); ctx.arc(w * 0.06, y + 40, 60, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffcc66'; ctx.fillRect(w * 0.06 - 4, y + 34, 8, 12); }
+      ctx.fillStyle = 'rgba(229,22,29,.18)'; ctx.beginPath(); ctx.arc(w * 0.06, y + 40, 60, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.red; ctx.fillRect(w * 0.06 - 4, y + 34, 8, 12); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2; ctx.strokeRect(w * 0.06 - 4, y + 34, 8, 12); }
     // rails and ties
     const tieOff = g.d % 30;
     for (const lx of lanesX) {
-      for (let y = -30 + tieOff; y < h; y += 30) { ctx.fillStyle = '#3a2416'; ctx.fillRect(lx - 30, y, 60, 9); }
-      ctx.fillStyle = '#9aa0a6'; ctx.fillRect(lx - 22, 0, 4, h); ctx.fillRect(lx + 18, 0, 4, h);
+      for (let y = -30 + tieOff; y < h; y += 30) { ctx.fillStyle = '#26262c'; ctx.fillRect(lx - 30, y, 60, 9); }
+      ctx.fillStyle = PAL.cream; ctx.fillRect(lx - 22, 0, 4, h); ctx.fillRect(lx + 18, 0, 4, h);
       ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(lx - 22, 0, 1.5, h); ctx.fillRect(lx + 18, 0, 1.5, h);
     }
     // things on the track
@@ -71,10 +71,10 @@ export function create({ w, h, seed, me, juice: J }) {
       row.forEach((thing, k) => {
         if (!thing || g.done.has(`${i}:${k}`)) return;
         const x = lanesX[k];
-        if (thing === 'rock') { ctx.fillStyle = '#6e6258'; ctx.beginPath(); ctx.moveTo(x - 26, y + 14); ctx.lineTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x + 22, y - 8); ctx.lineTo(x + 26, y + 14); ctx.fill(); ctx.fillStyle = '#8c8076'; ctx.beginPath(); ctx.moveTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x - 2, y); ctx.fill(); }
-        else if (thing === 'acid') { const p = 1 + Math.sin(g.t * 6 + i) * 0.06; ctx.fillStyle = 'rgba(176,76,255,.35)'; ctx.beginPath(); ctx.ellipse(x, y, 34 * p, 16 * p, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#a64dff'; ctx.beginPath(); ctx.ellipse(x, y, 24 * p, 10 * p, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#e6b8ff'; ctx.beginPath(); ctx.arc(x - 7, y - 2, 3, 0, TAU); ctx.fill(); }
+        if (thing === 'rock') { ctx.fillStyle = PAL.ink; ctx.strokeStyle = PAL.cream; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 26, y + 14); ctx.lineTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x + 22, y - 8); ctx.lineTo(x + 26, y + 14); ctx.closePath(); ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.moveTo(x - 26, y + 14); ctx.lineTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x + 22, y - 8); ctx.lineTo(x + 26, y + 14); ctx.fill(); ctx.fillStyle = '#3a3a42'; ctx.beginPath(); ctx.moveTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x - 2, y); ctx.fill(); }
+        else if (thing === 'acid') { const p = 1 + Math.sin(g.t * 6 + i) * 0.06; ctx.fillStyle = 'rgba(23,214,230,.3)'; ctx.beginPath(); ctx.ellipse(x, y, 34 * p, 16 * p, 0, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.teal; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(x, y, 24 * p, 10 * p, 0, 0, TAU); ctx.fill(); ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.fillRect(x - 7, y - 1.5, 14, 3); }
         else if (thing === 'nug') { ctx.fillStyle = PAL.gold2; ctx.beginPath(); ctx.moveTo(x - 10, y + 6); ctx.lineTo(x - 7, y - 6); ctx.lineTo(x + 5, y - 9); ctx.lineTo(x + 11, y + 3); ctx.lineTo(x + 3, y + 9); ctx.fill(); ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(x - 7, y - 6); ctx.lineTo(x + 5, y - 9); ctx.lineTo(x + 1, y + 1); ctx.fill(); }
-        else if (thing === 'gem') { const s = 1 + Math.sin(g.t * 8) * 0.1; ctx.fillStyle = '#4fc3f7'; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 11 * s, y - 2); ctx.lineTo(x, y + 12 * s); ctx.lineTo(x - 11 * s, y - 2); ctx.fill(); ctx.fillStyle = '#d6f5ff'; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 5, y - 2); ctx.lineTo(x - 5, y - 2); ctx.fill(); }
+        else if (thing === 'gem') { const s = 1 + Math.sin(g.t * 8) * 0.1; ctx.fillStyle = PAL.red; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 11 * s, y - 2); ctx.lineTo(x, y + 12 * s); ctx.lineTo(x - 11 * s, y - 2); ctx.closePath(); ctx.stroke(); ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 11 * s, y - 2); ctx.lineTo(x, y + 12 * s); ctx.lineTo(x - 11 * s, y - 2); ctx.fill(); ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 5, y - 2); ctx.lineTo(x - 5, y - 2); ctx.fill(); }
       });
     }
     // the cart, with you in it
@@ -82,13 +82,13 @@ export function create({ w, h, seed, me, juice: J }) {
     ctx.save(); ctx.translate(g.x + shake, cartY);
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0, 26, 40, 9, 0, 0, TAU); ctx.fill();
     const hs = 62; ctx.drawImage(me.head, -hs / 2, -hs * 1.15 - 6, hs, hs * 1.15);
-    ctx.fillStyle = '#5b5f66'; roundRect(ctx, -36, -18, 72, 40, 7); ctx.fill();
-    ctx.fillStyle = '#7d828a'; ctx.fillRect(-36, -18, 72, 6); ctx.fillStyle = '#3e4146'; for (const rx of [-26, 0, 26]) { ctx.beginPath(); ctx.arc(rx, 2, 3, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = PAL.ink; roundRect(ctx, -36, -18, 72, 40, 7); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = PAL.red; ctx.fillRect(-36, -18, 72, 6); ctx.fillStyle = PAL.cream; for (const rx of [-26, 0, 26]) { ctx.beginPath(); ctx.arc(rx, 2, 3, 0, TAU); ctx.fill(); }
     ctx.fillStyle = me.color; ctx.fillRect(-36, 10, 72, 5);
     ctx.restore();
-    if (g.speed > 380) { ctx.strokeStyle = 'rgba(255,220,160,.25)'; ctx.lineWidth = 2; for (let i = 0; i < 8; i++) { const x = (i * 97 + g.d * 0.3) % w, y = (i * 53 + g.d * 1.7) % h; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 30); ctx.stroke(); } }
+    if (g.speed > 380) { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; for (let i = 0; i < 8; i++) { const x = (i * 97 + g.d * 0.3) % w, y = (i * 53 + g.d * 1.7) % h; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 30); ctx.stroke(); } }
     // vignette
-    const v = ctx.createRadialGradient(w / 2, h * 0.65, h * 0.2, w / 2, h * 0.6, h * 0.8); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)'); ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
+    const v = ctx.createRadialGradient(w / 2, h * 0.65, h * 0.2, w / 2, h * 0.6, h * 0.8); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.4)'); ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
   };
   return g;
 }

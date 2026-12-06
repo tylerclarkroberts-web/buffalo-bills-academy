@@ -5,6 +5,7 @@
 // Pure slapstick: paddles, stars, OOF. Who wins is decided on the server: the kid escapes by outscoring every paddle.
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, softShadow, SEAT_COLORS, headSprite } from '../kit.js';
 import { chibi, cake, balloon } from './art.js';
+import { P5, floor, halftone } from '../p5/style.js';
 
 const SECS = 25, SWAT_R = 46, KID_V = 175, CHASE_V = 150;
 
@@ -106,24 +107,19 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
 
   g.draw = (ctx) => {
     bg ||= offscreen(w, h, (x) => {
-      // a ranch backyard from above: mown grass stripes, a picket fence, string of lights, picnic table
-      const gg = x.createLinearGradient(0, 0, 0, h); gg.addColorStop(0, '#7fbf5e'); gg.addColorStop(1, '#4f9a45'); x.fillStyle = gg; x.fillRect(0, 0, w, h);
-      for (let i = 0; i < 12; i++) { x.fillStyle = i % 2 ? 'rgba(255,255,255,.06)' : 'rgba(0,40,0,.05)'; x.fillRect(0, fieldTop + i * (h - fieldTop) / 12, w, (h - fieldTop) / 12); }
-      const rr = rng(seed + 3); for (let i = 0; i < 500; i++) { x.strokeStyle = rr() < 0.5 ? 'rgba(30,80,20,.25)' : 'rgba(200,255,170,.18)'; x.lineWidth = 1; const px = rr() * w, py = fieldTop + rr() * (h - fieldTop); x.beginPath(); x.moveTo(px, py); x.lineTo(px + (rr() - 0.5) * 3, py - 4); x.stroke(); }
-      // farmhouse porch strip at the top
-      const pg = x.createLinearGradient(0, 0, 0, fieldTop); pg.addColorStop(0, '#c98a5a'); pg.addColorStop(1, '#a86a3f'); x.fillStyle = pg; x.fillRect(0, 0, w, fieldTop);
-      for (let px = 0; px < w; px += 18) { x.fillStyle = 'rgba(70,35,15,.25)'; x.fillRect(px, 0, 1.5, fieldTop); }
-      x.fillStyle = '#fbf3e4'; for (let px = 6; px < w; px += 16) { roundRect(x, px, fieldTop - 26, 9, 30, 3); x.fill(); } x.fillRect(0, fieldTop - 16, w, 4); x.fillRect(0, fieldTop - 6, w, 4);
-      x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(0, fieldTop + 4, w, 6);
-      // string lights
-      x.strokeStyle = 'rgba(40,25,10,.6)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, fieldTop + 12); x.quadraticCurveTo(w / 2, fieldTop + 44, w, fieldTop + 12); x.stroke();
-      for (let k = 0; k < 13; k++) { const t = (k + 0.5) / 13, lx = t * w, ly = (1 - t) * (1 - t) * (fieldTop + 12) + 2 * (1 - t) * t * (fieldTop + 44) + t * t * (fieldTop + 12) + 5; const gl = x.createRadialGradient(lx, ly, 0, lx, ly, 14); gl.addColorStop(0, 'rgba(255,236,170,.9)'); gl.addColorStop(1, 'rgba(255,236,170,0)'); x.fillStyle = gl; x.beginPath(); x.arc(lx, ly, 14, 0, TAU); x.fill(); x.fillStyle = '#fff6cf'; x.beginPath(); x.arc(lx, ly, 2.6, 0, TAU); x.fill(); }
-      // picnic table with a checked cloth
+      // the backyard as a house-style party floor: ink lawn with red halftone, a red porch band with a paper rail,
+      // ink string lights with paper bulbs, a picnic table in red-and-ink check
+      floor(x, w, h, { kind: 'ink', seed: seed + 3 });
+      for (let i = 0; i < 12; i++) { x.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,0)'; x.fillRect(0, fieldTop + i * (h - fieldTop) / 12, w, (h - fieldTop) / 12); }
+      x.fillStyle = P5.red; x.fillRect(0, 0, w, fieldTop); halftone(x, 0, 0, w, fieldTop, { color: P5.red2, gap: 8, max: 2.4, min: 0.3, dir: 'down', alpha: 0.8 });
+      x.fillStyle = P5.paper; for (let px = 6; px < w; px += 16) { x.fillRect(px, fieldTop - 26, 8, 30); } x.fillRect(0, fieldTop - 16, w, 4); x.fillRect(0, fieldTop - 6, w, 4);
+      x.fillStyle = P5.ink; x.fillRect(0, fieldTop + 4, w, 4);
+      x.strokeStyle = P5.paper; x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, fieldTop + 12); x.quadraticCurveTo(w / 2, fieldTop + 44, w, fieldTop + 12); x.stroke();
+      for (let k = 0; k < 13; k++) { const t = (k + 0.5) / 13, lx = t * w, ly = (1 - t) * (1 - t) * (fieldTop + 12) + 2 * (1 - t) * t * (fieldTop + 44) + t * t * (fieldTop + 12) + 5; x.fillStyle = k % 3 ? P5.paper : P5.red; x.strokeStyle = P5.ink; x.lineWidth = 1.5; x.beginPath(); x.arc(lx, ly, 4, 0, TAU); x.fill(); x.stroke(); }
       const tx = w * 0.72, ty = fieldBot - 30;
-      x.fillStyle = 'rgba(0,0,0,.2)'; roundRect(x, tx - 44, ty - 14, 96, 42, 8); x.fill();
-      x.fillStyle = '#fff'; roundRect(x, tx - 48, ty - 22, 96, 40, 6); x.fill();
-      x.fillStyle = '#e0453a'; for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) x.fillRect(tx - 48 + i * 12, ty - 22 + j * 10, 12, 10);
-      x.strokeStyle = 'rgba(29,19,12,.6)'; x.lineWidth = 1.5; roundRect(x, tx - 48, ty - 22, 96, 40, 6); x.stroke();
+      x.fillStyle = P5.paper; roundRect(x, tx - 48, ty - 22, 96, 40, 4); x.fill();
+      x.fillStyle = P5.red; for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) x.fillRect(tx - 48 + i * 12, ty - 22 + j * 10, 12, 10);
+      x.strokeStyle = P5.ink; x.lineWidth = 3; roundRect(x, tx - 48, ty - 22, 96, 40, 4); x.stroke();
     });
     ctx.drawImage(bg, 0, 0, w, h);
     for (const b of balloons) balloon(ctx, b.x, b.y, 22, b.c, g.t);

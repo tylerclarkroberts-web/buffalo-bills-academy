@@ -2,7 +2,7 @@
 // with a slim HUD, then FINISH and the score. The game modules live in ./games; each draws on one canvas.
 import React, { useEffect, useRef, useState } from 'react';
 import { MG } from '../../../server/party/minigames.js';
-import { GAMES } from './games/index.js';
+import { loadGame } from './games/index.js';
 import { Juice, headSprite, sfx, buzz, SEAT_COLORS, vignette } from './kit.js';
 
 const ICON = { Tap: '👆', 'Tap L / R': '👣', 'Tap sides': '↔', Drag: '✋', 'Tap / hold': '⏫', 'Drag / tap': '✋', 'Hold L / R': '↔', 'Tap / swipe': '👆' };
@@ -26,13 +26,17 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
   // Build the game once the canvas has a size.
   useEffect(() => {
     const el = wrap.current, c = cv.current; if (!el || !c) return;
+    let raf = 0, dead = false;
+    loadGame(id).then((mod) => { if (!dead) start(mod); });
+    return () => { dead = true; cancelAnimationFrame(raf); };
+    function start(mod) {
     const w = el.clientWidth, h = el.clientHeight, dpr = Math.min(3, window.devicePixelRatio || 1);
     c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = `${w}px`; c.style.height = `${h}px`;
     const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     juice.current = new Juice();
     const head = headSprite({ ...me, hatColor: me.hat || '#6b4426' }, () => draw());
-    game.current = GAMES[id].create({ w, h, seed, me: { ...me, head, color: me.color || SEAT_COLORS[0] }, juice: juice.current, world: withHeads(world, () => draw()) });
-    let raf = 0, last = performance.now();
+    game.current = mod.create({ w, h, seed, me: { ...me, head, color: me.color || SEAT_COLORS[0] }, juice: juice.current, world: withHeads(world, () => draw()) });
+    let last = performance.now();
     function draw() { const g = game.current, J = juice.current; ctx.clearRect(0, 0, w, h); J.begin(ctx); g.draw(ctx); J.end(ctx, w, h); if (g.vignette !== 0) vignette(ctx, w, h, g.vignette ?? 1); }
     const loop = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -48,7 +52,7 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
     };
     raf = requestAnimationFrame(loop);
     if (window.__hoedownTest) window.__hoedown = { game: game.current, juice: juice.current, setStage };
-    return () => cancelAnimationFrame(raf);
+    }
   }, [id, seed]);
 
   // Pointer input → the game (only while playing).

@@ -9,15 +9,15 @@ export const SPACE = {
 };
 export const ITEM_ICON = { dice2: '🎲', loaded: '🎯', lasso: '➰', trap: '🌾', whistle: '📯' };
 export const EVENT = {
-  faun: { who: 'The faun', title: 'A wooden box', line: 'He leaves it on the path and walks off without a word. Eight nuggets inside.', art: '/fawn/tumnus.png' },
+  faun: { who: 'The faun', title: 'A wooden box', line: 'He leaves it on the path and walks off without a word. Eight nuggets inside.', art: null },
   foreman: { who: 'The Foreman', title: 'Docked for loitering', line: '"This is a place of work." It is not. Six nuggets, gone.', art: null },
   tumbleweed: { who: 'The wind', title: 'Tumbleweed express', line: 'A tumbleweed scoops you up and drops you three spaces on.', art: null },
   heeshee: { who: 'The Heeshee Mazode', title: 'Something in the dark', line: 'It takes an item and does not explain itself. No items? Five nuggets.', art: null },
-  calhoun: { who: 'Calhoun', title: 'Bums a smoke', line: 'He bums one off everybody else, then pays you for the trouble. Three each.', art: '/calhoun/exhale.png' },
+  calhoun: { who: 'Calhoun', title: 'Bums a smoke', line: 'He bums one off everybody else, then pays you for the trouble. Three each.', art: 'cal:smoke' },
   stampede: { who: 'The cattle', title: 'Stampede', line: 'Everyone else gets shoved back two spaces. You were not in the way.', art: null },
   acid: { who: 'The mine', title: 'Purple acid leak', line: 'Your nuggets fizz. A quarter of them, gone.', art: null },
   charity: { who: 'Buffalo Bill', title: 'Charity, briefly', line: 'Bill hands ten nuggets to whoever has the fewest, then regrets it.', art: null },
-  buckle: { who: 'Calhoun', title: 'The buckle moved', line: 'He picks it up, looks at it, and puts it somewhere else.', art: '/calhoun/walk.png' },
+  buckle: { who: 'Calhoun', title: 'The buckle moved', line: 'He picks it up, looks at it, and puts it somewhere else.', art: 'cal:walk' },
 };
 export const WHEEL_LABEL = { n3: '+3', n5: '+5', n10: '+10', n15: '+15', item: 'Item', swap: 'Swap' };
 export const WHEEL_COLORS = ['#e0453a', '#f2b84b', '#3b82c4', '#57b85a', '#c8553a', '#7b4a8f', '#2f8f83', '#d98a2b'];

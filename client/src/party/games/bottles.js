@@ -1,7 +1,8 @@
 // Bottle Shoot: bottles on the fence and bottles Calhoun lobs from the side. Tap to shoot; six in the cylinder, then a
 // spin to reload (or tap the gun). Hits in a row raise the multiplier (up to ×5). Shoot the Foreman's hat and he
 // docks you 300 and the multiplier.
-import { PAL, TAU, rng, roundRect, sfx, buzz, desert, img, ready } from '../kit.js';
+import { PAL, TAU, rng, roundRect, sfx, buzz, desert, plate } from '../kit.js';
+import { calhoun } from '../p5/calhoun.js';
 
 const SECS = 25, RELOAD = 0.75;
 const KINDS = { brown: { c: '#7a4a1e', pts: 100, r: 13 }, green: { c: '#3e8a4a', pts: 150, r: 12 }, blue: { c: '#3b6fc4', pts: 300, r: 9 } };
@@ -9,7 +10,6 @@ const KINDS = { brown: { c: '#7a4a1e', pts: 100, r: 13 }, green: { c: '#3e8a4a',
 export function create({ w, h, seed, me, juice: J }) {
   const r = rng(seed);
   const fenceY = h * 0.56;
-  const cal = img('/calhoun/sit-revolver.png');
   const sched = []; let at = 0.2;
   while (at < SECS) {
     const roll = r();
@@ -46,23 +46,24 @@ export function create({ w, h, seed, me, juice: J }) {
   };
   const bottle = (ctx, x, y, kind, rot = 0) => { const k = KINDS[kind], s = k.r / 13; ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = k.c; roundRect(ctx, -9 * s, -10 * s, 18 * s, 30 * s, 5 * s); ctx.fill(); ctx.fillRect(-4 * s, -24 * s, 8 * s, 16 * s); ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillRect(-6 * s, -6 * s, 3 * s, 20 * s); ctx.fillStyle = '#e8d8b8'; ctx.fillRect(-7 * s, 0, 14 * s, 9 * s); ctx.restore(); };
   g.draw = (ctx) => {
-    desert(ctx, w, h, { horizon: 0.5, seed: 41 });
+    desert(ctx, w, h, { horizon: 0.5, seed: 41, kind: 'barn' });
     // fence
-    ctx.fillStyle = '#7a4a2a'; ctx.fillRect(0, fenceY, w, 10); ctx.fillRect(0, fenceY + 32, w, 8); for (let x = 10; x < w; x += w / 4) { ctx.fillStyle = '#5e381f'; ctx.fillRect(x, fenceY - 6, 10, 70); }
-    ctx.fillStyle = '#9a6238'; ctx.fillRect(0, fenceY, w, 2);
-    if (ready(cal)) { const ch = h * 0.16, cw = ch * cal.naturalWidth / cal.naturalHeight; ctx.drawImage(cal, w - cw - 4, h * 0.73 - ch, cw, ch); }
-    for (const hl of holes) { ctx.fillStyle = 'rgba(29,19,12,.55)'; ctx.beginPath(); ctx.arc(hl.x, hl.y, 3, 0, TAU); ctx.fill(); }
+    // an ink fence with a paper top edge and a red underline
+    ctx.fillStyle = PAL.ink; ctx.fillRect(0, fenceY, w, 12); ctx.fillRect(0, fenceY + 32, w, 9); for (let x = 10; x < w; x += w / 4) ctx.fillRect(x, fenceY - 6, 10, 70);
+    ctx.fillStyle = PAL.cream; ctx.fillRect(0, fenceY, w, 2.5); for (let x = 10; x < w; x += w / 4) ctx.fillRect(x, fenceY - 6, 2.5, 70); ctx.fillStyle = PAL.red; ctx.fillRect(0, fenceY + 12, w, 2);
+    calhoun(ctx, w - h * 0.06, h * 0.73, h * 0.11, 'revolver', { t: g.t || 0, flip: true });
+    for (const hl of holes) { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(hl.x, hl.y, 4, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(hl.x, hl.y, 2.2, 0, TAU); ctx.fill(); }
     for (const o of things) {
-      if (o.type === 'fence') bottle(ctx, o.x, o.y + (1 - o.rise) * 30, o.kind);
-      else if (o.type === 'lob') bottle(ctx, o.x, o.y, o.kind, o.spin);
-      else { ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.spin * 0.6); ctx.fillStyle = '#c9b07a'; ctx.beginPath(); ctx.ellipse(0, 0, 28, 7, 0, 0, TAU); ctx.fill(); ctx.fillRect(-14, -16, 28, 16); ctx.fillStyle = '#3a2a1a'; ctx.fillRect(-14, -5, 28, 4); ctx.restore(); }
+      if (o.type === 'fence') { const by = o.y + (1 - o.rise) * 30; ctx.save(); ctx.translate(o.x, by + 14); ctx.scale(1.35, 1.35); bottle(ctx, 0, -14, o.kind); ctx.restore(); }
+      else if (o.type === 'lob') { ctx.save(); ctx.translate(o.x, o.y); ctx.scale(1.35, 1.35); bottle(ctx, 0, 0, o.kind, o.spin); ctx.restore(); }
+      else { ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.spin * 0.6); ctx.fillStyle = PAL.cream; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(0, 0, 28, 7, 0, 0, TAU); ctx.fill(); ctx.stroke(); ctx.fillRect(-14, -16, 28, 16); ctx.strokeRect(-14, -16, 28, 16); ctx.fillStyle = PAL.red; ctx.fillRect(-14, -6, 28, 5); ctx.restore(); }
     }
     // the gun and the cylinder
     const gx = w * 0.82, gy = h * 0.93;
     ctx.save(); ctx.translate(gx, gy - g.kick * 10); ctx.rotate(-0.3 - g.kick * 0.3);
-    ctx.fillStyle = '#2b2b30'; roundRect(ctx, -10, -60, 20, 64, 4); ctx.fill(); ctx.fillStyle = '#6b4426'; roundRect(ctx, -14, 0, 28, 36, 8); ctx.fill(); ctx.restore();
-    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + (g.reload > 0 ? g.t * 20 : 0), cx = w * 0.12 + Math.cos(a) * 16, cy = h * 0.93 + Math.sin(a) * 16; ctx.fillStyle = i < g.ammo ? PAL.gold : 'rgba(29,19,12,.35)'; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.fill(); }
-    ctx.fillStyle = PAL.ink; ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(g.reload > 0 ? 'reloading…' : `×${g.mult}`, w * 0.12 + 26, h * 0.93 + 4);
+    ctx.fillStyle = PAL.ink; roundRect(ctx, -10, -60, 20, 64, 4); ctx.fill(); ctx.fillStyle = '#9aa0aa'; ctx.fillRect(-10, -60, 4, 62); ctx.fillStyle = PAL.red; roundRect(ctx, -14, 0, 28, 36, 8); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
+    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + (g.reload > 0 ? g.t * 20 : 0), cx = w * 0.12 + Math.cos(a) * 16, cy = h * 0.93 + Math.sin(a) * 16; ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, TAU); ctx.fill(); ctx.fillStyle = i < g.ammo ? PAL.cream : '#3a3a40'; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, TAU); ctx.fill(); }
+    plate(ctx, w * 0.12 + 28, h * 0.93, g.reload > 0 ? 'reloading…' : `×${g.mult}`, { size: 12, align: 'left', bg: g.reload > 0 ? PAL.ink : PAL.red });
   };
   return g;
 }

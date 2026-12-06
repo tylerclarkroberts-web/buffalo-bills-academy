@@ -13,6 +13,8 @@ import { Head, BugPic, Mute, Wordmark, GameArt } from './bits.jsx';
 import { Dice, EventCard, Wheel, Banner, Intro, MgIntro, MgResults, Finale, BuckleParty, Sheet } from './Overlays.jsx';
 import { ITEM_ICON, EVENT, MODE_LABEL, money, left, ordinal, SPACE } from './copy.js';
 import { sfx, buzz, SEAT_COLORS } from './kit.js';
+import { calhounSrc } from './p5/calhoun.js';
+import { TurnCutIn, Wipe } from './p5/Flourish.jsx';
 
 export const HATS = ['#6b4426', '#2b2b33', '#c9b28a', '#7a2f2a'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -300,6 +302,11 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
     } else if (run?.live && live.state === 'gathering') { setRun(null); tickRef.current = null; sfx.bad(); }
   }, [live?.state, live?.seed, myScored]);
 
+  // IT'S YOUR TURN! — once per turn, when the board hands you the dice
+  const cutKey = myTurn && idle && !pend && !done ? `${g.round}:${turnSeat}` : null;
+  const [cut, setCut] = useState(null), seenCut = useRef('');
+  useEffect(() => { if (cutKey && seenCut.current !== cutKey) { seenCut.current = cutKey; setCut(cutKey); } }, [cutKey]);
+
   if (run) {
     const meP = { id: me.id, name: me.name, avatar: me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
     return (
@@ -349,6 +356,8 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         startRun={async () => { const r = await act('play', { n: g.mg.n }); if (r?.forfeit) { await load(); return; } if (r?.seed != null) setRun({ seed: r.seed, id: r.id, n: r.n, restarts: r.restarts }); }} />}
       {idle && done && <Finale v={v} g={g} people={people} mySeat={mySeat} />}
       {err && <p className="hd-toast" role="alert">{err}</p>}
+      {cut && <TurnCutIn person={{ ...people[mySeat], hatColor: people[mySeat]?.hat }} onDone={() => setCut(null)} />}
+      <Wipe k={fx?.t === 'mgintro' || fx?.t === 'mgresult' || fx?.t === 'buckle' ? fx.t : done ? 'done' : 'board'} />
     </div>
   );
 }
@@ -386,7 +395,7 @@ function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setShee
   if (g.phase === 'turn') {
     if (!myTurn) return <div className="hd-dock quiet"><p><b>{people[g.turnSeat]?.name}</b> is up. You'll get an alert when it's your move.</p></div>;
     if (pend?.kind === 'buckle') return (
-      <Sheet title="The Gold Buckle" kicker="Calhoun's got it" art={<img src="/calhoun/sit-hat-tip.png" alt="" className="hd-sheet-cal" />} data-test="hd-buckle-offer">
+      <Sheet title="The Gold Buckle" kicker="Calhoun's got it" art={<img src={calhounSrc('hat-tip')} alt="" className="hd-sheet-cal" />} data-test="hd-buckle-offer">
         <p className="hd-sheet-line">Buy it for <b>{pend.price} nuggets</b>? You have {me.nuggets}. Buckles decide the winner.</p>
         <div className="hd-row"><button className="hd-btn hd-gold" disabled={busy} onClick={() => act('decide', { choice: true })} data-test="hd-buy-buckle">Buy the buckle</button><button className="hd-btn hd-ghost" disabled={busy} onClick={() => act('decide', { choice: false })}>Walk on</button></div>
       </Sheet>

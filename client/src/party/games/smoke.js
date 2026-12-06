@@ -1,15 +1,16 @@
 // Smoke Signals: four campfires on the mesa at dusk. Calhoun's fires puff a sequence; tap the fires back in the same
 // order. Every round adds one puff and plays a touch faster. One wrong fire and the smoke says it all.
 // Score: 10 a correct tap, plus 40 × length for every sequence you finish.
-import { PAL, TAU, rng, roundRect, sfx, buzz, img, ready } from '../kit.js';
+import { PAL, TAU, rng, roundRect, sfx, buzz, desert } from '../kit.js';
+import { halftone, shout } from '../p5/style.js';
+import { calhoun } from '../p5/calhoun.js';
 
 const SECS = 60;
-const FIRES = [{ c: '#e0453a', name: 'red' }, { c: '#3b82c4', name: 'blue' }, { c: '#f2b84b', name: 'gold' }, { c: '#57b85a', name: 'green' }];
+const FIRES = [{ c: '#e5161d', name: 'red' }, { c: '#22a6ff', name: 'blue' }, { c: '#ffd21f', name: 'gold' }, { c: '#36e08a', name: 'green' }];
 
 export function create({ w, h, seed, juice: J }) {
   const r = rng(seed);
   const seq = Array.from({ length: 40 }, () => Math.floor(r() * 4));
-  const cal = img('/calhoun/sit-smoke.png');
   const g = { score: 0, over: false, time: SECS, label: 'points', t: 0, len: 2, phase: 'show', showI: 0, showT: -0.6, input: 0, lit: [0, 0, 0, 0], clouds: [], wrong: null, progress: 'Watch' };
   const cx = w / 2, cy = h * 0.6, gap = Math.min(w * 0.24, h * 0.14);
   const pos = [[cx - gap, cy - gap * 0.75], [cx + gap, cy - gap * 0.75], [cx - gap, cy + gap * 0.95], [cx + gap, cy + gap * 0.95]];
@@ -37,32 +38,33 @@ export function create({ w, h, seed, juice: J }) {
     } else { g.phase = 'wrong'; g.wrong = k; g.showT = 0; sfx.bad(); buzz([60, 40, 60]); J.shake(8); J.pop(pos[k][0], pos[k][1] - R, 'WRONG FIRE', { c: PAL.clay, size: 26 }); g.progress = 'Smoked'; }
   };
   g.draw = (ctx) => {
-    const sky = ctx.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#1b1230'); sky.addColorStop(0.45, '#5b2f55'); sky.addColorStop(0.7, '#c8553a'); sky.addColorStop(1, '#3a2030'); ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255,240,210,.8)'; const st = rng(5); for (let i = 0; i < 45; i++) ctx.fillRect(st() * w, st() * h * 0.4, 1.4, 1.4);
+    desert(ctx, w, h, { horizon: 0.38, seed: 5, night: true, sunX: 0.2 });
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; const st = rng(5); for (let i = 0; i < 40; i++) { const sx = st() * w, sy = st() * h * 0.34, z = 1 + st() * 2; ctx.fillRect(sx - z, sy - 0.5, z * 2, 1); ctx.fillRect(sx - 0.5, sy - z, 1, z * 2); }
     // the mesa top
-    ctx.fillStyle = '#2c1a26'; ctx.beginPath(); ctx.moveTo(0, h * 0.4); ctx.lineTo(w * 0.15, h * 0.36); ctx.lineTo(w * 0.85, h * 0.36); ctx.lineTo(w, h * 0.4); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
-    ctx.fillStyle = '#3a2433'; ctx.fillRect(0, h * 0.4, w, h * 0.6);
+    ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(0, h * 0.4 - 3); ctx.lineTo(w * 0.15, h * 0.36 - 3); ctx.lineTo(w * 0.85, h * 0.36 - 3); ctx.lineTo(w, h * 0.4 - 3); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+    ctx.fillStyle = '#141418'; ctx.beginPath(); ctx.moveTo(0, h * 0.4); ctx.lineTo(w * 0.15, h * 0.36); ctx.lineTo(w * 0.85, h * 0.36); ctx.lineTo(w, h * 0.4); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
+    halftone(ctx, 0, h * 0.4, w, h * 0.6, { color: PAL.red, gap: 9, max: 0.2, min: 2.2, dir: 'down', alpha: 0.35 });
     // Calhoun on his rock, keeping time
-    if (ready(cal)) { const ch = h * 0.2, cw = ch * cal.naturalWidth / cal.naturalHeight; ctx.drawImage(cal, cx - cw / 2, h * 0.37 - ch, cw, ch); }
+    calhoun(ctx, cx, h * 0.37, h * 0.14, 'smoke', { t: g.t || 0 });
     // fires
     pos.forEach(([x, y], k) => {
       const f = FIRES[k], lit = g.lit[k], wrong = g.phase === 'wrong' && g.wrong === k;
       ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x, y + R * 0.55, R * 1.05, R * 0.3, 0, 0, TAU); ctx.fill();
       if (lit) { const gl = ctx.createRadialGradient(x, y, 0, x, y, R * 2.2); gl.addColorStop(0, f.c + 'aa'); gl.addColorStop(1, f.c + '00'); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, R * 2.2, 0, TAU); ctx.fill(); }
       // ring of stones
-      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; ctx.fillStyle = i % 2 ? '#6e5a50' : '#82706a'; ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * R * 0.9, y + R * 0.35 + Math.sin(a) * R * 0.28, R * 0.18, R * 0.12, 0, 0, TAU); ctx.fill(); }
+      for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU; ctx.fillStyle = i % 2 ? '#3a3a42' : '#55555e'; ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * R * 0.9, y + R * 0.35 + Math.sin(a) * R * 0.28, R * 0.18, R * 0.12, 0, 0, TAU); ctx.fill(); }
       // logs
-      ctx.fillStyle = '#5a3420'; ctx.save(); ctx.translate(x, y + R * 0.35); ctx.rotate(0.35); ctx.fillRect(-R * 0.6, -4, R * 1.2, 8); ctx.rotate(-0.7); ctx.fillRect(-R * 0.6, -4, R * 1.2, 8); ctx.restore();
+      ctx.fillStyle = PAL.ink; ctx.save(); ctx.translate(x, y + R * 0.35); ctx.rotate(0.35); ctx.fillRect(-R * 0.6, -4, R * 1.2, 8); ctx.rotate(-0.7); ctx.fillRect(-R * 0.6, -4, R * 1.2, 8); ctx.restore();
       // flame
       const fl = 0.75 + lit * 0.6 + Math.sin(g.t * 14 + k) * 0.05;
       const flame = (s, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x - R * 0.35 * s, y + R * 0.3); ctx.quadraticCurveTo(x - R * 0.45 * s, y - R * 0.3 * s, x, y - R * 0.95 * s); ctx.quadraticCurveTo(x + R * 0.45 * s, y - R * 0.3 * s, x + R * 0.35 * s, y + R * 0.3); ctx.fill(); };
-      flame(fl, wrong ? '#555' : f.c); flame(fl * 0.6, wrong ? '#888' : '#fff2c0');
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3; flame(fl, wrong ? '#555' : f.c); ctx.stroke(); flame(fl * 0.6, wrong ? '#888' : '#ffffff');
     });
     // smoke clouds in the fire's colour
     for (const c of g.clouds) { const k = c.t / 1.8, s = R * (0.5 + k * 1.1); ctx.globalAlpha = 0.8 * (1 - k); ctx.fillStyle = FIRES[c.k].c; for (const [ox, oy, rr] of [[-0.4, 0, 0.55], [0.35, -0.1, 0.6], [0, -0.35, 0.65], [0, 0.15, 0.5]]) { ctx.beginPath(); ctx.arc(c.x + ox * s, c.y + oy * s, rr * s, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1; }
     // the sequence so far
-    const n = g.len; for (let i = 0; i < n; i++) { const x = cx + (i - (n - 1) / 2) * 16, y = h * 0.9; const done = g.phase === 'input' ? i < g.input : g.phase === 'show' ? i < g.showI : true; ctx.fillStyle = done ? PAL.cream : 'rgba(255,248,234,.25)'; ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill(); }
-    ctx.fillStyle = PAL.cream; ctx.font = `${Math.round(h * 0.03)}px Anton, sans-serif`; ctx.textAlign = 'center'; ctx.fillText(g.phase === 'input' ? 'YOUR TURN' : g.phase === 'show' ? 'WATCH THE SMOKE' : '', cx, h * 0.86);
+    const n = g.len; for (let i = 0; i < n; i++) { const x = cx + (i - (n - 1) / 2) * 16, y = h * 0.9; const done = g.phase === 'input' ? i < g.input : g.phase === 'show' ? i < g.showI : true; ctx.save(); ctx.translate(x, y); ctx.rotate(0.785); ctx.fillStyle = done ? PAL.cream : '#3a3a40'; ctx.fillRect(-4.5, -4.5, 9, 9); ctx.restore(); }
+    if (g.phase === 'input' || g.phase === 'show') shout(ctx, g.phase === 'input' ? 'YOUR TURN!' : 'WATCH THE SMOKE', cx, h * 0.85, h * 0.04, { rot: -0.04 });
   };
   return g;
 }

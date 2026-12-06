@@ -1,18 +1,26 @@
 // Every Hoedown mini game, by catalogue id (server/party/minigames.js).
-import * as quickdraw from './quickdraw.js';
-import * as lasso from './lasso.js';
-import * as derby from './derby.js';
-import * as minecart from './minecart.js';
-import * as smoke from './smoke.js';
-import * as whack from './whack.js';
-import * as jar from './jar.js';
-import * as tumble from './tumble.js';
-import * as bottles from './bottles.js';
-import * as chili from './chili.js';
-import * as cowmilk from './cowmilk.js';
-import * as spank from './spank.js';
-import * as holly from './holly.js';
-import * as vespa from './vespa.js';
-import * as keetch from './keetch.js';
-
-export const GAMES = { quickdraw, lasso, derby, minecart, smoke, whack, jar, tumble, bottles, chili, cowmilk, spank, holly, vespa, keetch };
+// Each game is its own chunk, fetched the first time it is needed (the practice grid fetches them as cards scroll in).
+const LOAD = {
+  quickdraw: () => import('./quickdraw.js'),
+  lasso: () => import('./lasso.js'),
+  derby: () => import('./derby.js'),
+  minecart: () => import('./minecart.js'),
+  smoke: () => import('./smoke.js'),
+  whack: () => import('./whack.js'),
+  jar: () => import('./jar.js'),
+  tumble: () => import('./tumble.js'),
+  bottles: () => import('./bottles.js'),
+  chili: () => import('./chili.js'),
+  cowmilk: () => import('./cowmilk.js'),
+  spank: () => import('./spank.js'),
+  holly: () => import('./holly.js'),
+  vespa: () => import('./vespa.js'),
+  keetch: () => import('./keetch.js'),
+};
+export const GAME_IDS = Object.keys(LOAD);
+const cache = new Map();
+/** Resolve a game module by id (cached). */
+export function loadGame(id) {
+  if (!cache.has(id)) cache.set(id, (LOAD[id] || (() => Promise.reject(new Error(`unknown game ${id}`))))().catch((e) => { cache.delete(id); throw e; }));
+  return cache.get(id);
+}

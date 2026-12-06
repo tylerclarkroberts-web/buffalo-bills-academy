@@ -10,6 +10,9 @@ import { GameArt, Head, Mute, Wordmark } from './bits.jsx';
 import { money } from './copy.js';
 import { sfx } from './kit.js';
 import './party.css';
+import './p5/p5.css';
+import { calhounSrc } from './p5/calhoun.js';
+import { Wipe } from './p5/Flourish.jsx';
 
 const Table = lazy(() => import('./Table.jsx'));
 
@@ -19,9 +22,11 @@ export default function PartyPage({ path }) {
   const [info, setInfo] = useState(null);
   useEffect(() => { if (me?.id) api('GET', '/party').then(setInfo).catch(() => setInfo({ tables: [] })); }, [me?.id, path]);
   if (!me) return <div className="hd hd-paper"><div className="hd-center"><Wordmark /><p className="hd-muted">Sign in to play.</p></div></div>;
-  if (m && MINIGAMES.some((g) => g.id === m[1])) return <Practice id={m[1]} me={me} bug={info?.bug} role={info?.role} boss={info?.boss} key={m[1]} />;
-  if (t) return <Suspense fallback={<div className="hd hd-paper" />}><Table code={t[1].toUpperCase()} me={me} key={t[1].toUpperCase()} /></Suspense>;
-  return <Front me={me} info={info} />;
+  let body;
+  if (m && MINIGAMES.some((g) => g.id === m[1])) body = <Practice id={m[1]} me={me} bug={info?.bug} role={info?.role} boss={info?.boss} key={m[1]} />;
+  else if (t) body = <Suspense fallback={<div className="hd hd-paper" />}><Table code={t[1].toUpperCase()} me={me} key={t[1].toUpperCase()} /></Suspense>;
+  else body = <Front me={me} info={info} />;
+  return <>{body}<Wipe k={path} /></>;
 }
 
 /** Who a practice run puts on screen: you plus three CPU cousins; Breiden's guitar and Connor's own side when it's them. */
@@ -77,7 +82,7 @@ function Front({ me, info }) {
     <div className="hd hd-paper" data-test="hd-front">
       <div className="hd-top"><button className="hd-link" onClick={() => navigate('/')}>← Lobby</button><span className="hd-bank">{info ? money(info.bankroll) : ''}</span><Mute /></div>
       <header className="hd-hero">
-        <img className="hd-hero-cal" src="/calhoun/point.png" alt="" />
+        <img className="hd-hero-cal" src={calhounSrc('point')} alt="" />
         <Wordmark />
         <p className="hd-hero-sub">The Good Fun Rendezvous Party</p>
       </header>

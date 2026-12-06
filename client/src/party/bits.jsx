@@ -1,8 +1,9 @@
 // Small shared pieces: the wordmark, the mute toggle, a player's hatted head, a bug portrait, and a game's
 // thumbnail (the game's own first second, drawn small, so the art always matches the real thing).
 import React, { useEffect, useRef, useState } from 'react';
-import { GAMES } from './games/index.js';
+import { loadGame } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
+import { bugSticker } from './p5/bug.js';
 
 export function Wordmark({ small = false }) {
   return <h1 className={`hd-word ${small ? 'small' : ''}`}><small>THE</small><span>GFR</span><span>Party</span></h1>;
@@ -37,10 +38,10 @@ export function BugPic({ bug, size = 36, className = '' }) {
   const ref = useRef(null);
   useEffect(() => {
     const c = ref.current; if (!c) return; const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
-    const spr = bugSprite(bug); x.imageSmoothingEnabled = false;
-    if (spr) x.drawImage(spr, 0, 0, c.width, c.height);
+    // the house-style vector bug, coloured from the species' sprite
+    x.drawImage(bugSticker(bug, bugSprite(bug), 96), 0, 0, c.width, c.height);
   }, [bug?.sp, bug?.style?.evo, bug?.style?.variety]);
-  return <canvas ref={ref} width={64} height={64} className={`hd-bugpic ${className}`} style={{ width: size, height: size }} aria-hidden="true" />;
+  return <canvas ref={ref} width={Math.round(size * 3)} height={Math.round(size * 3)} className={`hd-bugpic ${className}`} style={{ width: size, height: size }} aria-hidden="true" />;
 }
 
 const thumbCache = new Map();
@@ -50,15 +51,18 @@ export function GameArt({ id, big = false }) {
   const ref = useRef(null);
   useEffect(() => {
     const c = ref.current; if (!c) return;
-    const draw = () => {
+    let dead = false;
+    const draw = async () => {
       let url = thumbCache.get(id);
+      const mod = url ? null : await loadGame(id).catch(() => null);
+      if (dead) return;
       if (!url) {
         const W = 360, H = 300, off = document.createElement('canvas'); off.width = W * 2; off.height = H * 2;
         const ctx = off.getContext('2d'); ctx.scale(2, 2);
         hush.on = true;
         try {
           const juice = new Juice(), head = headSprite({ ...THUMB_ME, hatColor: '#6b4426' });
-          const g = GAMES[id].create({ w: W, h: H, seed: 7, me: { ...THUMB_ME, head }, juice, thumb: true });
+          const g = mod.create({ w: W, h: H, seed: 7, me: { ...THUMB_ME, head }, juice, thumb: true });
           for (let i = 0; i < 24; i++) { g.update(1 / 30); if (g.over) break; }
           juice.begin(ctx); g.draw(ctx); juice.end(ctx, W, H);
         } catch { ctx.fillStyle = '#d9b47a'; ctx.fillRect(0, 0, W, H); } finally { hush.on = false; }
@@ -67,7 +71,7 @@ export function GameArt({ id, big = false }) {
       const im = new Image(); im.onload = () => { const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); }; im.src = url;
     };
     const t = setTimeout(draw, 30);
-    return () => clearTimeout(t);
+    return () => { dead = true; clearTimeout(t); };
   }, [id]);
   return <canvas ref={ref} width={360} height={300} className={`hd-art ${big ? 'big' : ''}`} aria-hidden="true" />;
 }

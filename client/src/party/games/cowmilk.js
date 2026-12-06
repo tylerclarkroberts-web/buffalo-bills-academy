@@ -4,6 +4,7 @@
 // back to the judge for a bonus and the next cow comes in. Score = 2 per ml + 200 per mug + 400 per bottle judged.
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, cowpoke, offscreen, pad, plate, meter, softShadow } from '../kit.js';
 import { cow, cowPatches, arena } from './art.js';
+import { rays, slab, hazard } from '../p5/style.js';
 
 const SECS = 30, FULL = 500, REACH = 46;
 
@@ -99,7 +100,7 @@ export function create({ w, h, seed, me, juice: J }) {
     if (g.phase === 'chase' || g.phase === 'judge') {
       // the rope's reach ring around you, glowing when she's inside it
       const inReach = Math.hypot(c.x - hero.x, (c.y - hero.y) * 0.6) < REACH + 30 && g.phase === 'chase';
-      ctx.save(); ctx.strokeStyle = inReach ? PAL.gold : 'rgba(255,248,234,.55)'; ctx.lineWidth = inReach ? 4 : 2; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -g.t * 30;
+      ctx.save(); ctx.strokeStyle = inReach ? PAL.red : 'rgba(255,255,255,.6)'; ctx.lineWidth = inReach ? 4 : 2; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -g.t * 30;
       ctx.beginPath(); ctx.ellipse(hero.x, hero.y - 6, REACH + 30, (REACH + 30) * 0.42, 0, 0, TAU); ctx.stroke(); ctx.restore();
       const order = c.y < hero.y ? ['cow', 'hero'] : ['hero', 'cow'];
       for (const o of order) {
@@ -107,12 +108,12 @@ export function create({ w, h, seed, me, juice: J }) {
         else cowpoke(ctx, me.head, hero.x, hero.y, 118, me.color, { legs: g.t * 12, arm: g.lunge ? 0.2 : 1.6, lean: g.lunge * 0.4 * (c.x > hero.x ? 1 : -1), flip: c.x < hero.x });
       }
       if (g.phase === 'judge') { plate(ctx, w / 2, h * 0.18, `Bottle ${g.bottles} judged · next cow`, { size: 13 }); }
-      else plate(ctx, w / 2, h * 0.9, inReach ? 'NOW! Tap to mug her' : 'Tap when she runs into your rope', { size: 13, bg: inReach ? 'rgba(201,138,27,.92)' : 'rgba(29,19,12,.72)' });
+      else plate(ctx, w / 2, h * 0.9, inReach ? 'NOW! Tap to mug her' : 'Tap when she runs into your rope', { size: 13, bg: inReach ? PAL.red : PAL.ink });
     } else {
       // milking: a close-up. The cow stands side-on, you're crouched at the flank, the bottle catches the stream.
-      ctx.save(); ctx.fillStyle = 'rgba(29,19,12,.18)'; ctx.fillRect(0, 0, w, h); ctx.restore();
+      ctx.save(); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(0, 0, w, h); ctx.restore();
       // a spotlight on the action
-      const sl = ctx.createRadialGradient(w * 0.45, h * 0.58, 10, w * 0.45, h * 0.58, w * 0.7); sl.addColorStop(0, 'rgba(255,236,200,.22)'); sl.addColorStop(1, 'rgba(255,236,200,0)'); ctx.fillStyle = sl; ctx.fillRect(0, 0, w, h);
+      const sl = ctx.createRadialGradient(w * 0.45, h * 0.58, 10, w * 0.45, h * 0.58, w * 0.7); sl.addColorStop(0, 'rgba(229,22,29,.28)'); sl.addColorStop(1, 'rgba(229,22,29,0)'); ctx.fillStyle = sl; ctx.fillRect(0, 0, w, h); rays(ctx, w * 0.45, h * 0.58, w, { n: 16, a: 'rgba(255,255,255,.05)', b: 'rgba(255,255,255,0)', spin: g.t * 0.1 });
       const cs = w * 0.58, cx = w * 0.46, cy = h * 0.64, u = cs / 100;
       cow(ctx, cx, cy, cs, { patches: c.patches, legs: 0, buck: c.buck, kick: c.kick, tail: c.tail, eyes: g.temper > 0.7 ? 'mad' : 'open', head: c.head });
       const bx = cx - 10 * u, by = cy + 18, teatY = cy - 13 * u;
@@ -123,16 +124,16 @@ export function create({ w, h, seed, me, juice: J }) {
       // temper meter: green, amber, red, with a needle
       const mx = w * 0.12, my = h * 0.17, mw = w * 0.76;
       ctx.save();
-      ctx.fillStyle = 'rgba(22,14,9,.78)'; roundRect(ctx, w * 0.06, h * 0.125, w * 0.88, h * 0.165, 16); ctx.fill(); ctx.strokeStyle = 'rgba(255,240,215,.12)'; ctx.lineWidth = 1; ctx.stroke();
-      const tg = ctx.createLinearGradient(mx, 0, mx + mw, 0); tg.addColorStop(0, '#57b85a'); tg.addColorStop(0.62, '#f2b84b'); tg.addColorStop(0.78, '#e0453a'); tg.addColorStop(1, '#a52c23');
+      slab(ctx, w * 0.06, h * 0.125, w * 0.88, h * 0.165, { skew: 10, fill: PAL.ink, stroke: PAL.cream, lw: 2, shadow: PAL.red });
+      const tg = ctx.createLinearGradient(mx, 0, mx + mw, 0); tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.55, '#ffffff'); tg.addColorStop(0.7, '#ff9f1c'); tg.addColorStop(0.78, '#ff9f1c');
       ctx.fillStyle = 'rgba(29,19,12,.55)'; roundRect(ctx, mx - 4, my - 4, mw + 8, 22, 11); ctx.fill();
-      ctx.fillStyle = tg; roundRect(ctx, mx, my, mw, 14, 7); ctx.fill();
+      ctx.fillStyle = tg; roundRect(ctx, mx, my, mw, 14, 7); ctx.fill(); ctx.save(); roundRect(ctx, mx, my, mw, 14, 7); ctx.clip(); hazard(ctx, mx + mw * 0.78, my, mw * 0.22, 14, {}); ctx.restore();
       ctx.fillStyle = 'rgba(255,255,255,.35)'; roundRect(ctx, mx + 2, my + 1.5, mw - 4, 4, 2); ctx.fill();
       const nx = mx + mw * g.temper; ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(nx, my + 16); ctx.lineTo(nx - 7, my + 28); ctx.lineTo(nx + 7, my + 28); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.5; ctx.stroke();
-      ctx.fillStyle = PAL.cream; ctx.font = '700 11px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('HER TEMPER', mx, my - 9); ctx.textAlign = 'right'; ctx.fillText(g.bucks ? 'ONE MORE BUCK AND SHE BOLTS' : 'stay out of the red', mx + mw, my - 9);
+      ctx.fillStyle = PAL.cream; ctx.font = '700 11px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('HER TEMPER', mx, my - 9); ctx.textAlign = 'right'; ctx.fillText(g.bucks ? 'ONE MORE BUCK AND SHE BOLTS' : 'STAY OUT OF THE STRIPES', mx + mw, my - 9);
       ctx.restore();
-      meter(ctx, w * 0.12, h * 0.255, w * 0.76, 10, g.ml / FULL, { color: '#f4f8fb', label: `Bottle ${g.bottles + 1} · ${Math.round(g.ml)} / ${FULL} ml`, track: 'rgba(255,255,255,.14)' });
-      for (let i = 0; i < 2; i++) pad(ctx, i ? w * 0.53 : w * 0.05, h * 0.8, w * 0.42, h * 0.13, { color: i ? PAL.sage : PAL.clay, label: i ? 'R' : 'L', sub: 'SQUEEZE', press: g.pads[i], dim: g.last === i });
+      meter(ctx, w * 0.12, h * 0.255, w * 0.76, 10, g.ml / FULL, { color: PAL.cream, label: `Bottle ${g.bottles + 1} · ${Math.round(g.ml)} / ${FULL} ml`, track: 'rgba(255,255,255,.14)' });
+      for (let i = 0; i < 2; i++) pad(ctx, i ? w * 0.53 : w * 0.05, h * 0.8, w * 0.42, h * 0.13, { color: i ? PAL.cream : PAL.clay, label: i ? 'R' : 'L', sub: 'SQUEEZE', press: g.pads[i], dim: g.last === i });
     }
     for (const s of g.spill) { ctx.globalAlpha = 1 - s.t; ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.ellipse(s.x, h * 0.67, 30 + s.t * 50, 6 + s.t * 6, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; }
   };

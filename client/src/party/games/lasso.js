@@ -1,7 +1,8 @@
 // Bug Wrangler: bugs bolt across the corral; tap where one will be and your loop lands there. Catch = 100 (a gold-rim
 // bug 200), plus 25 for every catch in a row. A miss costs you a beat to coil the rope back up.
-import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp } from '../kit.js';
+import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
+import { floor, shout } from '../p5/style.js';
 
 const SECS = 30, LOOP_R = 34, FLY = 0.32, COIL = 0.45;
 
@@ -49,32 +50,31 @@ export function create({ w, h, seed, me, juice: J }) {
   };
   g.draw = (ctx) => {
     // the corral: packed dirt, rails, a water trough, hoof marks
-    const gr = ctx.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#e9cf9c'); gr.addColorStop(1, '#d6ac6b'); ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(156,59,39,.07)'; const rr = rng(77); for (let i = 0; i < 70; i++) { ctx.beginPath(); ctx.ellipse(rr() * w, rr() * h, 3 + rr() * 5, 2, rr() * 3, 0, TAU); ctx.fill(); }
-    const rail = (y) => { ctx.fillStyle = '#7a4a2a'; ctx.fillRect(0, y, w, 7); ctx.fillStyle = '#9a6238'; ctx.fillRect(0, y, w, 2); };
+    floor(ctx, w, h, { kind: 'ink', seed: 77 });
+    const rail = (y) => { ctx.fillStyle = PAL.cream; ctx.fillRect(0, y, w, 7); ctx.fillStyle = PAL.red; ctx.fillRect(0, y + 7, w, 2); };
     rail(top - 18); rail(top - 6); rail(bot + 14); rail(bot + 26);
-    for (let x = 12; x < w; x += w / 5) { ctx.fillStyle = '#5e381f'; ctx.fillRect(x, top - 26, 9, 30); ctx.fillRect(x, bot + 8, 9, 30); }
+    for (let x = 12; x < w; x += w / 5) { ctx.fillStyle = PAL.cream; ctx.fillRect(x, top - 26, 9, 30); ctx.fillRect(x, bot + 8, 9, 30); }
     // bugs
     for (const b of bugs) {
       const ang = b.state === 'reel' ? Math.atan2(hand.y - b.y, hand.x - b.x) + Math.PI : b.dir > 0 ? 0 : Math.PI;
-      ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(b.x, b.y + 14, 22, 6, 0, 0, TAU); ctx.fill();
-      if (b.gold || b.mine) { ctx.strokeStyle = PAL.gold; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(b.x, b.y, 27 + Math.sin(g.t * 8) * 2, 0, TAU); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.beginPath(); ctx.ellipse(b.x, b.y + 14, 22, 6, 0, 0, TAU); ctx.fill();
+      if (b.gold || b.mine) { ctx.strokeStyle = b.mine ? PAL.red : PAL.gold; ctx.lineWidth = 3; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.arc(b.x, b.y, 27 + Math.sin(g.t * 8) * 2, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
       drawBug(ctx, b.mine ? me.bug : { sp: b.sp }, b.x, b.y, 64, ang, { t: g.t + b.wig });
-      if (b.mine && b.state === 'run') { ctx.fillStyle = PAL.ink; ctx.font = '11px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(me.bug.name, b.x, b.y - 32); }
+      if (b.mine && b.state === 'run') plate(ctx, b.x, b.y - 38, me.bug.name, { size: 10, bg: PAL.red });
     }
     // the rope and the loop
     if (g.rope) {
       const k = Math.min(1, g.rope.t / FLY), lx = hand.x + (g.rope.x - hand.x) * k, ly = hand.y + (g.rope.y - hand.y) * k - Math.sin(k * Math.PI) * 60;
       const tx = g.rope.got ? g.rope.got.x : lx, ty = g.rope.got ? g.rope.got.y : ly;
-      ctx.strokeStyle = '#c9a26a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(hand.x, hand.y - 30); ctx.quadraticCurveTo((hand.x + tx) / 2, Math.min(hand.y, ty) - 50, tx, ty); ctx.stroke();
+      ctx.strokeStyle = PAL.cream; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(hand.x, hand.y - 30); ctx.quadraticCurveTo((hand.x + tx) / 2, Math.min(hand.y, ty) - 50, tx, ty); ctx.stroke();
       const rad = g.rope.done ? (g.rope.got ? 20 : LOOP_R * (1 + (g.rope.t - FLY) * 2)) : LOOP_R * (0.5 + k * 0.5);
-      ctx.strokeStyle = '#e2c084'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(tx, ty, rad, rad * 0.62, 0, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 8; ctx.beginPath(); ctx.ellipse(tx, ty, rad, rad * 0.62, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = PAL.red; ctx.lineWidth = 4; ctx.stroke();
     }
     // you, behind the rail, rope over the shoulder
     const hs = Math.min(w, h) * 0.2; ctx.drawImage(me.head, hand.x - hs / 2, h - hs * 1.05, hs, hs * 1.15);
-    if (!g.rope) { ctx.strokeStyle = g.coil > 0 ? 'rgba(201,162,106,.5)' : '#c9a26a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(hand.x + hs * 0.55, h - hs * 0.45, 16, 11, 0.4, 0, TAU); ctx.stroke(); }
-    if (g.streak >= 2) { ctx.fillStyle = PAL.ink; ctx.font = '16px Anton, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(`×${g.streak}`, 14, h - 18); }
+    if (!g.rope) { ctx.strokeStyle = g.coil > 0 ? 'rgba(229,22,29,.4)' : PAL.red; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(hand.x + hs * 0.55, h - hs * 0.45, 16, 11, 0.4, 0, TAU); ctx.stroke(); }
+    if (g.streak >= 2) shout(ctx, `×${g.streak}`, 30, h - 30, 28, { align: 'left' });
   };
   return g;
 }
