@@ -5,6 +5,8 @@
 import crypto from 'node:crypto';
 import { GameError } from '../engine/game.js';
 import { BY_ID, givenName, levelFor } from '../engine/creatures.js';
+import { BUG_ITEMS } from '../catalog/bug.js';
+import { shinyPal } from '../engine/shiny.js';
 import { newGame, apply, forfeit, viewFor, sawEvent, scrubEvent, RuleError, TRIBES, SIZES, WIN_MODES } from './rules.js';
 import { playTurn } from './ai.js';
 
@@ -33,6 +35,7 @@ export class Colonia {
     Object.assign(this, { store, barn, now, seedFn });
     this.doc = store.loadDoc('colonia', { tables: {} }); this.doc.tables ||= {}; this.doc.xpDays ||= {};
     this.onChange = null;
+    this.reconcileXp();
     if (tickMs) { this.timer = setInterval(() => { try { this.tick(); } catch (e) { console.error('[colonia] tick', e); } }, tickMs); this.timer.unref?.(); }
   }
   stop() { clearInterval(this.timer); }
@@ -56,10 +59,25 @@ export class Colonia {
       if (!pen) return null;
       let st = null;
       try { st = this.barn.looksOf?.(p.id, pen) || null; } catch { /* plain look */ }
-      const style = st ? { evo: st.evo || 0, botched: !!st.botched, variety: st.variety || null, bugskin: st.bugskin || null, shiny: !!st.shiny,
-        bughat: st.bughat || null, bugacc: st.bugacc || null, gear: st.gear || null, defense: st.defense || null } : null;
-      return { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species, level: levelFor(pen.xp || 0, pen.cap), style };
+      const skinPal = st?.bugskin ? BUG_ITEMS.find((it) => it.id === st.bugskin)?.pal : null;
+      const rawPal = skinPal || BY_ID[pen.species]?.look?.pal || null;
+      const pal = rawPal && st?.shiny ? shinyPal(rawPal, pen.species) : rawPal;
+      const variety = st?.variety ? { hue: st.variety.hue || 0, tone: st.variety.tone || 0, morph: st.variety.morph || 'none' } : null;
+      return { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species, level: levelFor(pen.xp || 0, pen.cap),
+        pal, shiny: !!st?.shiny, bughat: st?.bughat || null, variety };
     } catch { return null; }
+  }
+  publicHero(h) {
+    if (!h) return null;
+    return {
+      name: h.name,
+      sp: h.sp,
+      level: h.level,
+      pal: h.pal || null,
+      shiny: !!(h.shiny ?? h.style?.shiny),
+      bughat: h.bughat ?? h.style?.bughat ?? null,
+      variety: h.variety ?? h.style?.variety ?? null,
+    };
   }
   list(p) {
     return Object.values(this.doc.tables).filter((t) => t.status !== 'closed' && this.seatOf(t, p) >= 0)
@@ -132,27 +150,62 @@ export class Colonia {
     return rows;
   }
   walkOff(t, seat) { forfeit(t.state, seat); this.record(t, [{ k: 'left', p: seat }]); this.afterTurn(t); }
-  awardWin(t) {
+  dailyRow(pid, day = denverDay(this.now())) {
+    const days = (this.doc.xpDays ||= {});
+    days[pid] = days[pid]?.day === day ? days[pid] : { day, cpu: 0, friends: 0 };
+    return days[pid];
+  }
+  prepareWinXp(t) {
     const w = t.result?.winner;
-    if (!(w >= 0) || t.result.xp) return;
+    if (!(w >= 0) || t.result.xp || t.result.xpPending) return;
     const seat = t.seats[w];
     if (!seat || seat.bot || !seat.played || !seat.hero?.bornAt || typeof this.barn?.grantXp !== 'function') return;
     const vsCpu = t.seats.some((s) => s.bot), kind = vsCpu ? 'cpu' : 'friends', cap = vsCpu ? CPU_WIN_XP_PER_DAY : FRIEND_WIN_XP_PER_DAY;
-    const day = denverDay(this.now()), days = (this.doc.xpDays ||= {});
-    const row = days[seat.id] = days[seat.id]?.day === day ? days[seat.id] : { day, cpu: 0, friends: 0 };
+    const day = denverDay(this.now()), row = this.dailyRow(seat.id, day);
     if (row[kind] >= cap) { t.result.xp = { name: seat.hero.name, sp: seat.hero.sp, xp: 0, capped: true, cap, kind }; return; }
+    t.result.xpPending = { pid: seat.id, bornAt: seat.hero.bornAt, name: seat.hero.name, sp: seat.hero.sp, kind, day };
+  }
+  settlePendingXp(t) {
+    const p = t?.result?.xpPending;
+    if (!p || typeof this.barn?.grantXp !== 'function') return false;
+    let got;
     try {
-      const got = this.barn.grantXp(seat.id, seat.hero.bornAt, WIN_XP);
-      if (got) { row[kind]++; t.result.xp = { name: seat.hero.name, sp: seat.hero.sp, xp: WIN_XP, levelBefore: got.levelBefore, levelAfter: got.levelAfter }; }
-    } catch (e) { console.error('[colonia] win xp', t.code, e.message); }
+      got = this.barn.grantXp(p.pid, p.bornAt, WIN_XP, `colonia:${t.code}`);
+    } catch (e) {
+      console.error('[colonia] win xp', t.code, e.message);
+      return false;
+    }
+    if (!got) {
+      delete t.result.xpPending;
+      this.save();
+      return true;
+    }
+    if (!got.repeat) {
+      const row = this.dailyRow(p.pid, p.day);
+      row[p.kind] = (row[p.kind] || 0) + 1;
+    }
+    t.result.xp = { name: p.name, sp: p.sp, xp: WIN_XP, levelBefore: got.levelBefore, levelAfter: got.levelAfter };
+    delete t.result.xpPending;
+    this.save();
+    return true;
+  }
+  reconcileXp() {
+    for (const t of Object.values(this.doc.tables)) {
+      if (t?.status === 'over' && t.result?.xpPending) this.settlePendingXp(t);
+    }
   }
   /** Whoever is up next: CPU colonies play at once; a human gets a fresh day. */
   afterTurn(t) {
     const s = t.state;
     for (let guard = 0; !s.over && t.seats[s.up].bot && guard < 400; guard++) this.record(t, playTurn(s, s.up));
     t.turnAt = this.now(); t.seq++;
-    if (s.over) { t.status = 'over'; t.deadline = null; t.endedAt = this.now(); t.result = { ...s.over, at: this.now() }; this.awardWin(t); }
-    else t.deadline = this.now() + TURN_SECS * 1000;
+    if (s.over) {
+      t.status = 'over'; t.deadline = null; t.endedAt = this.now();
+      t.result = { ...s.over, at: this.now() };
+      this.prepareWinXp(t);
+      this.save();
+      this.settlePendingXp(t);
+    } else t.deadline = this.now() + TURN_SECS * 1000;
   }
   /** One action from the player whose go it is. "end" passes the go. */
   act(p, code, action = {}) {
@@ -168,7 +221,8 @@ export class Colonia {
     const passed = t.state.up !== i || !!t.state.over;
     if (passed) this.afterTurn(t); else t.seq++;
     this.save(); if (passed) this.changed(t, p.id);
-    return { ...this.viewOf(t, p.id), did }; // `did`: what your action just caused, for the board to act out
+    const cleanDid = t.state.over ? did : did.map((e) => scrubEvent(t.state, i, e)).filter(Boolean);
+    return { ...this.viewOf(t, p.id), did: cleanDid }; // `did`: what your action just caused, for the board to act out
   }
   seen(p, code, { n } = {}) {
     const t = this.table(code), i = this.seatOf(t, p);
@@ -193,20 +247,25 @@ export class Colonia {
   }
 
   // ---------------------------------------------------------------- views
-  view(p, code) { return this.viewOf(this.table(code), p.id); }
+  view(p, code) {
+    const t = this.table(code);
+    if (t.result?.xpPending) this.settlePendingXp(t);
+    return this.viewOf(t, p.id);
+  }
   viewOf(t, pid) {
     const me = t.seats.findIndex((s) => s && s.id === pid); // a colony that walked off can still watch its own fog
     const base = { code: t.code, name: t.name, mode: t.mode, status: t.status, isHost: t.hostId === pid, settings: t.settings, seq: t.seq, me, now: this.now(),
-      seats: t.seats.map((s) => ({ name: s.name, bot: !!s.bot, left: !!s.left, tribe: s.tribe, hero: s.hero ? { name: s.hero.name, sp: s.hero.sp, level: s.hero.level, style: s.hero.style } : null })) };
+      seats: t.seats.map((s) => ({ name: s.name, bot: !!s.bot, left: !!s.left, tribe: s.tribe, hero: this.publicHero(s.hero) })) };
     if (!t.state || me < 0) return base;
     const seen = t.seats[me].seen || 0;
-    return { ...base, game: viewFor(t.state, me), myTurn: t.status === 'playing' && t.state.up === me && !t.seats[me].left, deadline: t.deadline, turnAt: t.turnAt, result: t.result,
+    const result = t.result ? (({ xpPending: _xpPending, ...rest }) => rest)(t.result) : t.result;
+    return { ...base, game: viewFor(t.state, me), myTurn: t.status === 'playing' && t.state.up === me && !t.seats[me].left, deadline: t.deadline, turnAt: t.turnAt, result,
       news: t.log.filter((e) => e.n > seen && e.p !== me && (t.state.over || sawEvent(t.state, me, e)))
         .map((e) => (t.state.over ? e : scrubEvent(t.state, me, e))).filter(Boolean).slice(-40) };
   }
 
   mount(api, needPlayer, wrap) {
-    api.get('/colonia', needPlayer, wrap((req) => ({ tables: this.list(req.player), hero: this.heroOf(req.player) })));
+    api.get('/colonia', needPlayer, wrap((req) => ({ tables: this.list(req.player), hero: this.publicHero(this.heroOf(req.player)) })));
     api.post('/colonia/tables', needPlayer, wrap((req) => this.create(req.player, req.body || {})));
     api.get('/colonia/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code)));
     api.post('/colonia/tables/:code/join', needPlayer, wrap((req) => this.join(req.player, req.params.code, req.body || {})));

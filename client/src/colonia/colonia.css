@@ -621,6 +621,10 @@
 .co-zoom button {
   width: 40px;
   height: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  line-height: 1;
   border-radius: 50%;
   border: 1.5px solid rgba(255, 255, 255, 0.35);
   background: rgba(11, 16, 28, 0.72);

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { PICK, dist, isSieged, maxHp } from '../../../server/colonia/rules.js';
 import {
-  CHUNK_SIZE, CLOUD_GEO, COLORS, MAT_CLOUD, MAT_SOLID,
+  CHUNK_SIZE, CLOUD_GEO, COLORS, MAT_CLOUD, MAT_SOLID, MAT_WATER,
   buildBasePedestal, buildChunkMeshes, buildCityGroup, chunkSignature, cityName, citySignature, hash2, unitStandTransform,
 } from './meshes3d.js';
 import { buildUnitGroup } from './units3d.js';
@@ -103,13 +103,15 @@ function evaluateTimeline(tl, t, isCalm = false) {
           const bomb = e.type === 'bomber';
           const hitAt = bomb ? 0.4 : 0.32;
           if (p < hitAt) {
-            const q = p / hitAt;
-            shots.push({
-              x: mix(sx0, tx0, q),
-              y: mix(sy0, ty0, q),
-              arc: isCalm ? 0.2 : Math.sin(Math.PI * q) * (bomb ? 1.1 : 0.52),
-              kind: bomb ? 'bomb' : 'spit',
-            });
+            if (hasFx && hasTo) {
+              const q = p / hitAt;
+              shots.push({
+                x: mix(sx0, tx0, q),
+                y: mix(sy0, ty0, q),
+                arc: isCalm ? 0.2 : Math.sin(Math.PI * q) * (bomb ? 1.1 : 0.52),
+                kind: bomb ? 'bomb' : 'spit',
+              });
+            }
           } else if (bomb && p < 0.72 && hasTo) {
             const bp = (p - hitAt) / 0.32;
             blasts.push({ x: tx0, y: ty0, p: bp });
@@ -187,13 +189,13 @@ function evaluateTimeline(tl, t, isCalm = false) {
   const ghosts = [];
   for (const [id, d] of dead) {
     const p = (t - d.s.at) / d.s.dur;
-    if (p >= 1 || p < 0) continue;
+    if (p >= 1) continue;
     ghosts.push({
       id,
       type: d.type,
       owner: d.owner,
       ...(pos.get(id) || d),
-      alpha: p > 0.55 ? Math.max(0, 1 - (p - 0.55) / 0.45) : 1,
+      alpha: p < 0 ? 1 : p > 0.55 ? Math.max(0, 1 - (p - 0.55) / 0.45) : 1,
     });
   }
 
@@ -240,6 +242,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const stageMats = {
+    solid: MAT_SOLID.clone(),
+    water: MAT_WATER.clone(),
+    cloud: MAT_CLOUD.clone(),
+  };
 
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 80);
@@ -327,6 +335,11 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
 
   const zoomLimits = () => ({ min: 2.2, max: Math.max(6.0, (game?.size || 15) * 0.65) });
 
+  function requestRender() {
+    dirty = true;
+    if (!disposed && !rafId) rafId = requestAnimationFrame(tick);
+  }
+
   function clampPan(gx, gz) {
     const lim = game ? (game.size - 1) / 2 + 0.5 : 7;
     return [Math.max(-lim, Math.min(lim, gx)), Math.max(-lim, Math.min(lim, gz))];
@@ -342,6 +355,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     const d = 24;
     camera.position.set(targetX + d + shake, d * 0.92, targetZ + d - shake * 0.5);
     camera.lookAt(targetX + shake, 0, targetZ - shake * 0.5);
+    camera.updateMatrixWorld();
   }
 
   function resize() {
@@ -350,7 +364,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     width = Math.max(100, Math.round(rect.width));
     height = Math.max(100, Math.round(rect.height));
     renderer.setSize(width, height, false);
-    dirty = true;
+    requestRender();
   }
 
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
@@ -408,7 +422,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
         terrainGroup.remove(pedestalMesh);
         pedestalMesh.geometry.dispose();
       }
-      pedestalMesh = buildBasePedestal(S);
+      pedestalMesh = buildBasePedestal(S, stageMats);
       terrainGroup.add(pedestalMesh);
 
       for (const ch of chunkMap.values()) {
@@ -418,7 +432,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       chunkMap.clear();
 
       if (cloudInst) cloudGroup.remove(cloudInst);
-      cloudInst = new THREE.InstancedMesh(CLOUD_GEO, MAT_CLOUD, S * S);
+      cloudInst = new THREE.InstancedMesh(CLOUD_GEO, stageMats.cloud, S * S);
       cloudInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       cloudInst.receiveShadow = true;
       cloudGroup.add(cloudInst);
@@ -441,7 +455,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
           if (cur.solid) { terrainGroup.remove(cur.solid); cur.solid.geometry.dispose(); }
           if (cur.water) { terrainGroup.remove(cur.water); cur.water.geometry.dispose(); }
         }
-        const built = buildChunkMeshes(game, cx, cy);
+        const built = buildChunkMeshes(game, cx, cy, stageMats);
         if (built.solidMesh) terrainGroup.add(built.solidMesh);
         if (built.waterMesh) terrainGroup.add(built.waterMesh);
         chunkMap.set(key, { sig, solid: built.solidMesh, water: built.waterMesh });
@@ -463,7 +477,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
         cityGroup.remove(cur.group);
         disposeGroup(cur.group);
       }
-      const grp = buildCityGroup(m, tile.c || 'ants', m.owner);
+      const grp = buildCityGroup(m, tile.c || 'ants', m.owner, stageMats);
       grp.position.set(m.x - half, 0, m.y - half);
       cityGroup.add(grp);
       cityMap.set(mi, { sig, group: grp });
@@ -486,8 +500,13 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       const seat = seats[u.owner];
       const uHero = u.owner === me ? hero : seat?.hero || null;
       const isWarship = !!(u.warship || (game.players[u.owner]?.techs || []).includes('warship'));
-      const styleTag = u.type === 'giant' && uHero?.style ? JSON.stringify(uHero.style) : '';
-      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isWarship ? 1 : 0}|${uHero?.sp || ''}|${styleTag}`;
+      const hPal = Array.isArray(uHero?.pal) ? uHero.pal.join(',') : '';
+      const hShiny = uHero?.shiny ?? uHero?.style?.shiny ? 1 : 0;
+      const hHat = uHero?.bughat ?? uHero?.style?.bughat ?? '';
+      const hVar = uHero?.variety ?? uHero?.style?.variety;
+      const hVarKey = hVar ? `${hVar.hue || 0},${hVar.tone || 0},${hVar.morph || ''}` : '';
+      const styleTag = u.type === 'giant' && uHero ? `${uHero.sp || ''}:${hPal}:${hShiny}:${hHat}:${hVarKey}` : '';
+      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
       const isReady = myTurn && u.owner === me && readyIds.has(u.id);
 
       let entry = unitMap.get(u.id);
@@ -506,6 +525,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
           warship: isWarship,
           hero: uHero,
           spent: !isReady,
+          solidMat: stageMats.solid,
         });
         grp.userData = { unitId: u.id, tx: u.x, ty: u.y };
         unitGroup.add(grp);
@@ -530,12 +550,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     const a = Math.max(0, Math.min(1, alpha ?? 1));
     if (a >= 0.99) {
       entry.group.traverse((o) => {
-        if (o.isMesh && o.material !== MAT_SOLID) o.material = MAT_SOLID;
+        if (o.isMesh && o.material !== stageMats.solid) o.material = stageMats.solid;
       });
       return;
     }
     if (!entry.fadeMat) {
-      entry.fadeMat = MAT_SOLID.clone();
+      entry.fadeMat = stageMats.solid.clone();
       entry.fadeMat.transparent = true;
     }
     entry.fadeMat.opacity = a;
@@ -653,7 +673,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       let entry = ghostMap.get(g.id);
       if (!entry) {
         const tribe = game.players[g.owner]?.tribe || 'ants';
-        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, spent: true });
+        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, spent: true, solidMat: stageMats.solid });
         ghostGroup.add(grp);
         entry = { group: grp, fadeMat: null };
         ghostMap.set(g.id, entry);
@@ -748,11 +768,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   }
 
   function tick() {
+    rafId = 0;
     if (disposed) return;
     if (dirty) renderFrame();
-    rafId = requestAnimationFrame(tick);
+    if (dirty && !disposed) rafId = requestAnimationFrame(tick);
   }
-  rafId = requestAnimationFrame(tick);
+  requestRender();
 
   const raycaster = new THREE.Raycaster();
   const hitVec = new THREE.Vector3();
@@ -802,6 +823,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   let dragMoved = 0;
   let lastDrag = null;
   let pinchDist = null;
+  let multiTouch = false;
 
   const panByScreen = (dx, dy) => {
     const worldPerPx = (viewHalfH * 2) / Math.max(1, height);
@@ -813,17 +835,18 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     goalZ = cz;
     targetX = cx;
     targetZ = cz;
-    dirty = true;
+    requestRender();
   };
 
   const onDown = (e) => {
     canvas.setPointerCapture?.(e.pointerId);
     activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (activePtrs.size === 1) {
+    if (activePtrs.size === 1 && !multiTouch) {
       dragMoved = 0;
       lastDrag = { x: e.clientX, y: e.clientY };
       pinchDist = null;
-    } else if (activePtrs.size === 2) {
+    } else if (activePtrs.size >= 2) {
+      multiTouch = true;
       const [a, b] = [...activePtrs.values()];
       pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
       lastDrag = null;
@@ -833,7 +856,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   const onMove = (e) => {
     if (activePtrs.has(e.pointerId)) {
       activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activePtrs.size === 2 && pinchDist != null) {
+      if (activePtrs.size >= 2 && pinchDist != null) {
         const [a, b] = [...activePtrs.values()];
         const nd = Math.hypot(a.x - b.x, a.y - b.y);
         if (nd > 5) {
@@ -841,11 +864,11 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
           goalHalfH = Math.max(min, Math.min(max, goalHalfH * (pinchDist / nd)));
           viewHalfH = goalHalfH;
           pinchDist = nd;
-          dirty = true;
+          requestRender();
         }
         return;
       }
-      if (lastDrag) {
+      if (!multiTouch && lastDrag) {
         const dx = e.clientX - lastDrag.x;
         const dy = e.clientY - lastDrag.y;
         dragMoved += Math.hypot(dx, dy);
@@ -862,24 +885,36 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   const onUp = (e) => {
     activePtrs.delete(e.pointerId);
     if (activePtrs.size < 2) pinchDist = null;
-    if ((e.button === 0 || e.pointerType !== 'mouse') && dragMoved < 8) {
+    if (!multiTouch && (e.button === 0 || e.pointerType !== 'mouse') && dragMoved < 8) {
       const t = pickTile(e.clientX, e.clientY);
       if (t && onTap) onTap(t);
     }
-    if (activePtrs.size === 0) lastDrag = null;
+    if (activePtrs.size === 0) {
+      lastDrag = null;
+      multiTouch = false;
+    }
+  };
+
+  const onCancel = (e) => {
+    activePtrs.delete(e.pointerId);
+    if (activePtrs.size < 2) pinchDist = null;
+    if (activePtrs.size === 0) {
+      lastDrag = null;
+      multiTouch = false;
+    }
   };
 
   const onWheel = (e) => {
     e.preventDefault();
     const { min, max } = zoomLimits();
     goalHalfH = Math.max(min, Math.min(max, goalHalfH * (e.deltaY > 0 ? 1.1 : 0.91)));
-    dirty = true;
+    requestRender();
   };
 
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('pointercancel', onCancel);
   canvas.addEventListener('wheel', onWheel, { passive: false });
 
   return {
@@ -901,20 +936,20 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       if (game !== prevGame || boardSize !== game?.size) syncTerrainChunks();
       syncUnits();
       syncHighlights();
-      dirty = true;
+      requestRender();
     },
     setAnim(nextAnim) {
       anim = nextAnim;
-      dirty = true;
+      requestRender();
     },
     setCursor(nextCursor) {
       cursor = nextCursor;
       syncHighlights();
-      dirty = true;
+      requestRender();
     },
     setProjectHandler(fn) {
       projectCb = fn;
-      dirty = true;
+      requestRender();
     },
     panToTile(tx, ty, snap = false) {
       if (!game) return;
@@ -926,7 +961,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
         targetX = goalX;
         targetZ = goalZ;
       }
-      dirty = true;
+      requestRender();
     },
     ensureTileVisible(tx, ty, bottomInsetPx = 0) {
       if (!game) return;
@@ -947,12 +982,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
         targetX = goalX;
         targetZ = goalZ;
       }
-      dirty = true;
+      requestRender();
     },
     zoomBy(factor) {
       const { min, max } = zoomLimits();
       goalHalfH = Math.max(min, Math.min(max, goalHalfH * factor));
-      dirty = true;
+      requestRender();
     },
     dispose() {
       disposed = true;
@@ -962,7 +997,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
-      canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('pointercancel', onCancel);
       canvas.removeEventListener('wheel', onWheel);
 
       for (const entry of unitMap.values()) {
@@ -982,8 +1017,17 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       chunkMap.clear();
       for (const c of cityMap.values()) disposeGroup(c.group);
       cityMap.clear();
+      while (fxGroup.children.length) {
+        const c = fxGroup.children[0];
+        fxGroup.remove(c);
+        if (c.material) c.material.dispose();
+      }
+      if (cloudInst) cloudInst.dispose();
       if (pedestalMesh) pedestalMesh.geometry.dispose();
 
+      stageMats.solid.dispose();
+      stageMats.water.dispose();
+      stageMats.cloud.dispose();
       ringGeo.dispose();
       dotGeo.dispose();
       selGeo.dispose();

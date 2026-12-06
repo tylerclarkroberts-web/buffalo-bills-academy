@@ -221,9 +221,10 @@ function generate(seed, tribes, size, win = 'score') {
     let k = 0;
     around(s, x, y, 1, (_x, _y, i) => { if (tiles[i].t === 'water' || tiles[i].t === 'rock') tiles[i] = { t: 'field' }; if (k++ < 2) tiles[i] = { t: 'field', res: 'crumb' }; });
     found(x, y, p);
+    const capMi = s.mounds.length - 1;
     const L = TRIBES[tribes[p]].land; // the country this tribe comes from, just past its borders
     around(s, x, y, 3, (xx, yy, i) => { if (dist(x, y, xx, yy) > 1 && r() < L.p) tiles[i] = r() < 0.5 ? { t: L.t, res: L.res } : { t: L.t }; });
-    tiles[(y + 1) * size + x + 1] = { t: L.t, res: L.res }; tiles[(y + 1) * size + x - 1] = { t: L.t }; // and two tiles of it inside the borders: one to gather, one bare to build on
+    tiles[(y + 1) * size + x + 1] = { t: L.t, res: L.res, own: capMi }; tiles[(y + 1) * size + x - 1] = { t: L.t, own: capMi }; // and two tiles of it inside the borders: one to gather, one bare to build on
     const u = { id: s.nextId++, type: 'grunt', owner: p, x, y, hp: UNITS.grunt.hp, moved: false, acted: false };
     s.units.push(u); reveal(s, p, x, y, 2);
   });
@@ -357,11 +358,28 @@ function endTurn(s) {
   s.up = q;
   if (!settle(s)) startTurn(s);
 }
+const feedMound = (m, pop) => { m.pop += pop; while (m.pop >= m.level + 1) { m.pop -= m.level + 1; m.level++; (m.picks ||= []).push(m.level); } };
+export function syncAllLinks(s) {
+  const evs = [];
+  for (let q = 0; q < s.players.length; q++) {
+    if (!s.players[q].alive) continue;
+    const linked = connectedMounds(s, q), cap = s.mounds.find((m) => m && m.cap === q && m.owner === q);
+    for (const [mi, m] of s.mounds.entries()) {
+      if (!m || m.owner !== q || m.cap === q) continue;
+      if (linked.has(mi)) {
+        m.connected = true;
+        if (!m.linked) { m.linked = true; feedMound(m, 1); if (cap) feedMound(cap, 1); evs.push({ k: 'link', p: q, x: m.x, y: m.y, ...(cap ? { cx: cap.x, cy: cap.y } : {}) }); }
+      } else delete m.connected;
+    }
+  }
+  return evs;
+}
 /** A player walks away (or is walked off by the clock): their mounds go wild, their bugs go home. */
 export function forfeit(s, p) {
   if (s.over || !s.players[p].alive) return;
   for (const m of s.mounds) if (m.owner === p) m.owner = -1;
   settle(s);
+  if (!s.over) syncAllLinks(s);
   if (!s.over && s.up === p) endTurn(s);
 }
 
@@ -372,19 +390,9 @@ export function apply(s, p, a) {
   const P = s.players[p], k = a?.k, x = Number(a?.x), y = Number(a?.y);
   const mine = () => s.units.find((v) => v.id === Number(a.id) && v.owner === p) || fail('That is not your bug.');
   const pay = (n) => { if (P.sugar < n) fail('Not enough sugar.'); P.sugar -= n; };
-  const feed = (m, pop) => { m.pop += pop; while (m.pop >= m.level + 1) { m.pop -= m.level + 1; m.level++; (m.picks ||= []).push(m.level); } };
+  const feed = feedMound;
   const beside = (xx, yy, what) => { let n = 0; around(s, xx, yy, 1, (_x, _y, i) => { if (s.tiles[i].b === what) n++; }); return n; };
-  const syncLinks = () => {
-    const linked = connectedMounds(s, p), cap = s.mounds.find((m) => m && m.cap === p && m.owner === p), evs = [];
-    for (const [mi, m] of s.mounds.entries()) {
-      if (!m || m.owner !== p || m.cap === p) continue;
-      if (linked.has(mi)) {
-        m.connected = true;
-        if (!m.linked) { m.linked = true; feed(m, 1); if (cap) feed(cap, 1); evs.push({ k: 'link', p, x: m.x, y: m.y, ...(cap ? { cx: cap.x, cy: cap.y } : {}) }); }
-      } else delete m.connected;
-    }
-    return evs;
-  };
+  const syncLinks = () => syncAllLinks(s);
   if (k === 'end') { endTurn(s); return [{ k, p }]; }
   if (k === 'move') {
     const u = mine(), dest = reachable(s, u).find((t) => t.x === x && t.y === y) || fail('It cannot walk there.');
@@ -406,6 +414,7 @@ export function apply(s, p, a) {
       const pool = RUIN_NOTES[reward], note = pool[Math.abs(s.seed + x * 13 + y * 7) % pool.length];
       evs.push({ k: 'ruin', p, x, y, reward, note, ...(reward === 'tech' ? { tech } : {}) });
     }
+    evs.push(...syncLinks());
     return evs;
   }
   if (k === 'attack') {
@@ -440,7 +449,7 @@ export function apply(s, p, a) {
       else { u.acted = true; delete u.chain; }
     } else delete u.chain;
     if (!ev.died && !u.chain && skilled(s, u, 'escape')) { u.moved = false; u.esc = true; }
-    return [ev];
+    return [ev, ...syncLinks()];
   }
   if (k === 'heal') {
     const u = mine();
@@ -512,7 +521,7 @@ export function apply(s, p, a) {
     if (c === 'park') m.parks = (m.parks || 0) + 1;
     if (c === 'giant') s.units.push({ id: s.nextId++, type: 'giant', owner: p, x: m.x, y: m.y, hp: UNITS.giant.hp, moved: true, acted: true });
     if (c === 'grow') feed(m, 3);
-    return [{ k, p, choice: c, x: m.x, y: m.y, ...(c === 'giant' ? { id: s.nextId - 1, type: 'giant' } : {}) }, ...(c === 'borders' ? syncLinks() : [])];
+    return [{ k, p, choice: c, x: m.x, y: m.y, ...(c === 'giant' ? { id: s.nextId - 1, type: 'giant' } : {}) }, ...(c === 'borders' || c === 'scout' ? syncLinks() : [])];
   }
   if (k === 'research') {
     const T = TECHS[a.tech];
@@ -537,33 +546,55 @@ export function viewFor(s, p) {
 export function sawEvent(s, p, e) {
   if (e.p === p || e.foe === p || e.from === p || e.k === 'end' || e.k === 'left') return true;
   if (e.x === undefined) return false;
-  const seen = s.players[p].seen;
-  return !!seen[e.y * s.size + e.x] || (e.fx !== undefined && !!seen[e.fy * s.size + e.fx]);
+  const seen = s.players[p].seen, see = (x, y) => x !== undefined && y !== undefined && !!seen[y * s.size + x];
+  if (e.k === 'attack') return see(e.fx, e.fy) || see(e.x, e.y) || !!(e.splash?.some((v) => see(v.x, v.y)));
+  if (e.k === 'move') return see(e.fx, e.fy) || see(e.x, e.y) || !!(e.path?.some(([px, py]) => see(px, py)));
+  if (e.k === 'link') return see(e.x, e.y) || see(e.cx, e.cy);
+  return see(e.x, e.y) || see(e.fx, e.fy);
 }
-/** Strip unexplored fog coords from rival events so hidden origins do not leak and move replays enter smoothly. */
+/** Strip unexplored fog coords and hidden identities from events so neither did nor news leaks fogged info. */
 export function scrubEvent(s, p, e) {
-  if (!e || e.p === p || !s.players[p]?.seen) return e;
-  const seen = s.players[p].seen, vis = (x, y) => !!seen[y * s.size + x];
+  if (!e || s.over || !s.players[p]?.seen) return e;
+  const seen = s.players[p].seen, vis = (x, y) => x !== undefined && y !== undefined && !!seen[y * s.size + x];
+  if (e.p === p) {
+    if (e.k === 'attack' && e.splash) {
+      const sp = e.splash.filter((v) => vis(v.x, v.y));
+      const copy = { ...e };
+      if (sp.length) copy.splash = sp; else delete copy.splash;
+      return copy;
+    }
+    return e;
+  }
   const copy = { ...e }; delete copy.opened;
+  if (copy.k === 'link') {
+    const seeM = vis(copy.x, copy.y), seeC = vis(copy.cx, copy.cy);
+    if (!seeM && !seeC) return null;
+    if (!seeM) { copy.x = copy.cx; copy.y = copy.cy; delete copy.cx; delete copy.cy; }
+    else if (!seeC) { delete copy.cx; delete copy.cy; }
+    return copy;
+  }
   if (copy.cx !== undefined && !vis(copy.cx, copy.cy)) { delete copy.cx; delete copy.cy; }
   if (copy.k === 'attack') {
-    if (copy.fx !== undefined && !vis(copy.fx, copy.fy)) { delete copy.fx; delete copy.fy; copy.fromFog = true; }
-    if (copy.x !== undefined && !vis(copy.x, copy.y)) { delete copy.x; delete copy.y; delete copy.foeId; copy.toFog = true; }
-    if (copy.fromFog && copy.toFog) return null;
+    const seeFrom = vis(copy.fx, copy.fy), seeTo = vis(copy.x, copy.y);
+    const sp = (copy.splash || []).filter((v) => vis(v.x, v.y));
+    if (!seeFrom && !seeTo && !sp.length) return null;
+    if (!seeFrom) { delete copy.fx; delete copy.fy; delete copy.id; delete copy.type; copy.p = -1; copy.fromFog = true; }
+    if (!seeTo) { delete copy.x; delete copy.y; delete copy.foeId; delete copy.foeType; copy.foe = -1; copy.toFog = true; }
+    if (sp.length) copy.splash = sp; else delete copy.splash;
+    return copy;
   }
   if (copy.k === 'move') {
     const pts = [[copy.fx, copy.fy], ...(copy.path || [[copy.x, copy.y]])];
-    const first = pts.findIndex(([x, y]) => vis(x, y));
-    if (first < 0) return null;
-    let last = first;
-    for (let i = first; i < pts.length; i++) if (vis(pts[i][0], pts[i][1])) last = i;
-    const sIdx = Math.max(0, first - 1), eIdx = Math.min(pts.length - 1, last + 1);
-    copy.fx = pts[sIdx][0]; copy.fy = pts[sIdx][1];
-    copy.x = pts[eIdx][0]; copy.y = pts[eIdx][1];
-    copy.path = pts.slice(sIdx + 1, eIdx + 1);
-    if (first > 0) copy.fromFog = true;
-    if (last < pts.length - 1) copy.toFog = true;
+    const visPts = pts.filter(([px, py]) => vis(px, py));
+    if (!visPts.length) return null;
+    if (!vis(pts[0][0], pts[0][1])) copy.fromFog = true;
+    if (!vis(pts[pts.length - 1][0], pts[pts.length - 1][1])) copy.toFog = true;
+    copy.fx = visPts[0][0]; copy.fy = visPts[0][1];
+    copy.x = visPts[visPts.length - 1][0]; copy.y = visPts[visPts.length - 1][1];
+    copy.path = visPts.slice(1).length ? visPts.slice(1) : [[copy.x, copy.y]];
+    return copy;
   }
+  if ((copy.k === 'gather' || copy.k === 'build') && !vis(copy.mx, copy.my)) { copy.mx = copy.x; copy.my = copy.y; }
   if (copy.splash) copy.splash = copy.splash.filter((v) => vis(v.x, v.y));
   return copy;
 }

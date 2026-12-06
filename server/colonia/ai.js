@@ -7,8 +7,9 @@
 import { maxHp, statsOf, apply, reachable, targets, strike, canCapture, canHeal, dist, unitAt, unitCost, UNITS, TECHS, GATHER, BUILD, canBuild, canUse, picksFor, has, techCost, landlord, moundsOf } from './rules.js';
 
 /** Steps to (gx, gy) from every tile this colony can walk or sail from, ignoring bugs in the way. */
-function stepsTo(s, p, gx, gy) {
-  const d = new Map([[gy * s.size + gx, 0]]), q = [[gx, gy]], climb = has(s, p, 'climb'), sail = has(s, p, 'raft');
+function stepsTo(s, p, gx, gy, canSail = false) {
+  const climb = has(s, p, 'climb'), sail = canSail || has(s, p, 'raft') || s.tiles.some((o, idx) => o.b === 'port' && landlord(s, p, idx % s.size, Math.floor(idx / s.size)));
+  const d = new Map([[gy * s.size + gx, 0]]), q = [[gx, gy]];
   while (q.length) {
     const [x, y] = q.shift(), cur = s.tiles[y * s.size + x], n = d.get(y * s.size + x) + 1;
     const fromWater = cur.t === 'water', fromPort = cur.b === 'port' && landlord(s, p, x, y);
@@ -24,6 +25,24 @@ function stepsTo(s, p, gx, gy) {
   return (x, y) => d.get(y * s.size + x) ?? Infinity;
 }
 
+/** Forward steps from (sx, sy) to every reachable tile, allowing boarding via friendly docks. */
+function stepsFrom(s, p, sx, sy, afloat = false) {
+  const climb = has(s, p, 'climb');
+  const d = new Map([[sy * s.size + sx, 0]]), q = [[sx, sy, afloat]];
+  while (q.length) {
+    const [x, y, onWater] = q.shift(), n = d.get(y * s.size + x) + 1;
+    for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) {
+      if (xx < 0 || yy < 0 || xx >= s.size || yy >= s.size) continue;
+      const i = yy * s.size + xx, t = s.tiles[i];
+      if (d.has(i) || (t.t === 'rock' && !climb)) continue;
+      const wet = t.t === 'water';
+      if (wet && !onWater && !(t.b === 'port' && landlord(s, p, xx, yy))) continue;
+      d.set(i, n); q.push([xx, yy, wet]);
+    }
+  }
+  return (x, y) => d.get(y * s.size + x) ?? Infinity;
+}
+
 export function playTurn(s, p) {
   const out = [];
   const act = (a) => { try { out.push(...apply(s, p, a)); return true; } catch { return false; } };
@@ -31,7 +50,7 @@ export function playTurn(s, p) {
   const nudge = (x, y) => ((Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(p + 1, 83492791) ^ s.seed) >>> 0) % 997 / 1000;
   const hit = (u) => {
     const best = targets(s, u).map((d) => ({ d, ...strike(s, u, d) })).sort((a, b) => (b.dmg >= b.d.hp) - (a.dmg >= a.d.hp) || b.dmg - a.dmg)[0];
-    return !!best && best.back < u.hp && act({ k: 'attack', id: u.id, x: best.d.x, y: best.d.y });
+    return !!best && (best.back < u.hp || (s.turn >= 25 && best.dmg >= best.d.hp)) && act({ k: 'attack', id: u.id, x: best.d.x, y: best.d.y });
   };
   const swing = (u) => { let did = false; for (let k = 0; k < 12 && s.units.includes(u) && hit(u); k++) did = true; return did; };
   for (const u of s.units.filter((v) => v.owner === p)) {
@@ -49,15 +68,16 @@ export function playTurn(s, p) {
     let goal = fights && shaky.filter((m) => !unitAt(s, m.x, m.y) && dist(u.x, u.y, m.x, m.y) <= 4).sort(near)[0];
     if (!goal && ruin) { act({ k: 'move', id: u.id, x: ruin.x, y: ruin.y }); if (s.units.includes(u)) swing(u); continue; }
     if (fights && !goal && u.hp <= maxHp(u) * 0.5 && canHeal(s, u)) { act({ k: 'heal', id: u.id }); continue; }
+    const capBonus = s.win === 'might' || s.turn >= 25 ? 4 : 1.5;
     if (u.type === 'nurse') goal = s.units.filter((v) => v.owner === p && UNITS[v.type].atk).sort((a, b) => (b.hp < maxHp(b)) - (a.hp < maxHp(a)) || near(a, b))[0]; // to whoever is hurt
     else if (fights) goal ||= s.mounds.filter((m) => m.owner !== p && seen[m.y * s.size + m.x] && !taken(m))
-      .sort((a, b) => (dist(u.x, u.y, a.x, a.y) - (a.cap >= 0 ? 1.5 : 0) + nudge(a.x, a.y)) - (dist(u.x, u.y, b.x, b.y) - (b.cap >= 0 ? 1.5 : 0) + nudge(b.x, b.y)))[0]; // a Scout only explores
-    if (!goal) { // nothing in sight: the nearest fog it can walk to
-      const from = stepsTo(s, p, u.x, u.y); let best = Infinity;
+      .sort((a, b) => (dist(u.x, u.y, a.x, a.y) - (a.cap >= 0 ? capBonus : 0) + nudge(a.x, a.y)) - (dist(u.x, u.y, b.x, b.y) - (b.cap >= 0 ? capBonus : 0) + nudge(b.x, b.y)))[0]; // a Scout only explores
+    if (!goal) { // nothing in sight: the nearest fog it can walk or sail to
+      const from = stepsFrom(s, p, u.x, u.y, !!u.raft); let best = Infinity;
       seen.forEach((v, i) => { const x = i % s.size, y = Math.floor(i / s.size), d = v ? Infinity : from(x, y) + nudge(x, y); if (d < best) { best = d; goal = { x, y }; } });
     }
     if (!goal) continue;
-    const far = stepsTo(s, p, goal.x, goal.y), step = reach.sort((a, b) => far(a.x, a.y) + nudge(a.x, a.y) - far(b.x, b.y) - nudge(b.x, b.y))[0];
+    const far = stepsTo(s, p, goal.x, goal.y, !!u.raft), step = reach.sort((a, b) => far(a.x, a.y) + nudge(a.x, a.y) - far(b.x, b.y) - nudge(b.x, b.y))[0];
     if (step && far(step.x, step.y) < far(u.x, u.y)) act({ k: 'move', id: u.id, x: step.x, y: step.y });
     if (s.units.includes(u)) swing(u);
   }

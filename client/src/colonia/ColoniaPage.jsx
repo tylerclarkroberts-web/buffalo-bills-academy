@@ -31,6 +31,39 @@ const TECH_ICON = {
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+function useDialogFocusTrap(open, dialogRef, restoreRef) {
+  useEffect(() => {
+    if (!open || !dialogRef.current) return undefined;
+    const node = dialogRef.current;
+    const prevFocused = document.activeElement;
+    const focusables = () => [...node.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+    const first = focusables()[0];
+    if (first) first.focus();
+    const onKeyDown = (e) => {
+      if (e.key !== 'Tab') return;
+      const items = focusables();
+      if (!items.length) { e.preventDefault(); return; }
+      const f = items[0];
+      const l = items[items.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === f || !node.contains(document.activeElement)) {
+          e.preventDefault();
+          l.focus();
+        }
+      } else if (document.activeElement === l || !node.contains(document.activeElement)) {
+        e.preventDefault();
+        f.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      if (prevFocused && typeof prevFocused.focus === 'function' && document.contains(prevFocused)) prevFocused.focus();
+      else restoreRef?.current?.focus?.();
+    };
+  }, [open, dialogRef, restoreRef]);
+}
+
 function BugFace({ type, tribe, owner = 0, hero = null }) {
   const src = useMemo(() => unitThumbUrl(type, tribe, owner, hero), [type, tribe, owner, hero]);
   return src
@@ -230,9 +263,13 @@ function Colonies({ v }) {
 
 function newsLine(e, v) {
   const own = (n) => `${n}'${n.endsWith('s') ? '' : 's'}`;
-  const who = v.seats[e.p]?.name || 'Someone';
-  const U = (t) => UNITS[t]?.name.toLowerCase();
-  if (e.k === 'attack') return `${own(who)} ${U(e.type)} hit ${e.foe === v.me ? 'your' : own(v.seats[e.foe]?.name || 'someone')} ${U(e.foeType)} for ${e.dmg}${e.killed ? ' (KO)' : e.died ? ' and died' : ''}.`;
+  const who = e.p >= 0 ? (v.seats[e.p]?.name || 'Someone') : 'Something in the fog';
+  const U = (t) => UNITS[t]?.name.toLowerCase() || 'bug';
+  if (e.k === 'attack') {
+    const atk = e.fromFog || e.p < 0 ? 'Something in the fog' : `${own(who)} ${U(e.type)}`;
+    const def = e.toFog || e.foe < 0 ? 'something in the fog' : `${e.foe === v.me ? 'your' : own(v.seats[e.foe]?.name || 'someone')} ${U(e.foeType)}`;
+    return `${atk} hit ${def} for ${e.dmg}${e.killed ? ' (KO)' : e.died ? ' and died' : ''}.`;
+  }
   if (e.k === 'capture') return `${who} took ${e.from === v.me ? 'your mound' : 'a mound'}.`;
   if (e.k === 'left') return `${who} walked off.`;
   if (e.k === 'train') return `${who} trained a ${U(e.type)}.`;
@@ -401,6 +438,8 @@ function Game({ v, setV }) {
 
   const hostRef = useRef(null);
   const stageRef = useRef(null);
+  const sheetRef = useRef(null);
+  const techRef = useRef(null);
   const anim = useRef(null);
   const played = useRef(0);
   const seenSent = useRef(0);
@@ -415,6 +454,7 @@ function Game({ v, setV }) {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [err, setErr] = useState('');
   const [glErr, setGlErr] = useState('');
+  const [glRetry, setGlRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const [tech, setTech] = useState(false);
   const [pickTech, setPickTech] = useState(null);
@@ -424,6 +464,9 @@ function Game({ v, setV }) {
   const [replayingRival, setReplayingRival] = useState(false);
   const [newsSeen, setNewsSeen] = useState(0);
   const [sound, setSnd] = useState(soundOn);
+
+  useDialogFocusTrap(!!sheet, sheetRef, hostRef);
+  useDialogFocusTrap(tech, techRef, hostRef);
 
   const unit = sel ? unitAt(g, sel.x, sel.y) : null;
   const mine = unit && unit.owner === me && my ? unit : null;
@@ -470,6 +513,7 @@ function Game({ v, setV }) {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
+    setGlErr('');
     const stage = createBoardStage(host, {
       onTap: (t) => tapHandlerRef.current?.(t.x, t.y),
       onHover: (t) => hoverHandlerRef.current?.(t),
@@ -485,7 +529,7 @@ function Game({ v, setV }) {
       stageRef.current = null;
       setStageState(null);
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [glRetry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     stageRef.current?.setState({
@@ -650,6 +694,15 @@ function Game({ v, setV }) {
     setSel({ x: u.x, y: u.y });
   };
 
+  const recenterCamera = () => {
+    const target = sel
+      || g.mounds.find((m) => m && m.cap === me)
+      || g.mounds.find((m) => m && m.owner === me)
+      || g.units.find((u) => u.owner === me)
+      || { x: Math.floor(g.size / 2), y: Math.floor(g.size / 2) };
+    stageRef.current?.panToTile(target.x, target.y, calm());
+  };
+
   const endClick = () => {
     if (my && (due || ready.length > 0) && !confirmEnd) {
       setConfirmEnd(true);
@@ -739,7 +792,10 @@ function Game({ v, setV }) {
           <div className="co-over" role="alert">
             <b>3D View Unavailable</b>
             <span>{glErr}</span>
-            <button type="button" className="co-btn primary" onClick={() => navigate('/colonia')}>Back to Colonia</button>
+            <div className="co-over-actions">
+              <button type="button" className="co-btn primary" onClick={() => { setGlErr(''); setGlRetry((n) => n + 1); }}>Retry 3D</button>
+              <button type="button" className="co-btn" onClick={() => navigate('/colonia')}>Back to Colonia</button>
+            </div>
           </div>
         )}
 
@@ -782,6 +838,7 @@ function Game({ v, setV }) {
         <div className="co-zoom">
           <button type="button" onClick={() => stageRef.current?.zoomBy(0.8)} aria-label="Zoom in">+</button>
           <button type="button" onClick={() => stageRef.current?.zoomBy(1.25)} aria-label="Zoom out">−</button>
+          <button type="button" onClick={recenterCamera} aria-label="Recenter camera" title="Recenter camera">◎</button>
         </div>
 
         {(replayingRival || (!my && v.status === 'playing') || news.length > 0) && (
@@ -998,33 +1055,45 @@ function Game({ v, setV }) {
       {/* Colony Stats / System Menu Modal */}
       {sheet && (
         <div className="co-sheet-backdrop" onClick={() => setSheet(null)}>
-          <div className="co-sheet" role="dialog" aria-label={sheet === 'stats' ? 'Game Stats' : 'Menu'} data-test="colonia-sheet" onClick={(e) => e.stopPropagation()}>
+          <div ref={sheetRef} className="co-sheet" role="dialog" aria-modal="true" aria-label={sheet === 'stats' ? 'Game Stats' : 'Menu'} data-test="colonia-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="co-sheet-top">
               <b>{sheet === 'stats' ? 'Colony Standings' : v.name}</b>
               <button type="button" className="co-btn small" onClick={() => setSheet(null)}>Close</button>
             </div>
-            <Colonies v={v} />
-            <p className="co-perk"><b>{TRIBES[tribeOf(me)]?.name}:</b> {TRIBES[tribeOf(me)]?.blurb} {TRIBES[tribeOf(me)]?.kit}</p>
-            {v.status === 'playing' && hoursLeft && (
-              <p className="co-perk">{my ? `Your turn expires in about ${hoursLeft} h.` : `${waiting} has about ${hoursLeft} h left.`}</p>
-            )}
-            {quit ? (
-              <div className="co-sheet-actions">
-                <span className="co-who">Resign? Your mounds turn neutral.</span>
-                <button type="button" className="co-btn small" onClick={() => setQuit(false)}>Keep playing</button>
-                <button type="button" className="co-btn small danger" onClick={giveUp}>Give up</button>
-              </div>
+            {sheet === 'stats' ? (
+              <>
+                <Colonies v={v} />
+                <p className="co-perk"><b>{WIN_MODES[g.win || 'score']}:</b> {g.win === 'might' ? 'Capture every rival capital to win.' : `Highest score after ${g.maxTurns} turns wins.`}</p>
+                <p className="co-perk"><b>{TRIBES[tribeOf(me)]?.name}:</b> {TRIBES[tribeOf(me)]?.blurb} {TRIBES[tribeOf(me)]?.kit}</p>
+                <div className="co-sheet-actions">
+                  <button type="button" className="co-btn small" onClick={() => setSheet('menu')}>Menu</button>
+                </div>
+              </>
             ) : (
-              <div className="co-sheet-actions">
-                <button type="button" className="co-btn small" onClick={() => navigate('/colonia')}>All games</button>
-                <button type="button" className="co-btn small" aria-pressed={sound} onClick={() => { setSound(!sound); setSnd(!sound); }}>
-                  Sound {sound ? 'on' : 'off'}
-                </button>
-                <span className="co-grow" />
-                {v.status === 'playing' && !v.seats[me]?.left && (
-                  <button type="button" className="co-btn small" onClick={() => setQuit(true)}>Give up</button>
+              <>
+                <p className="co-perk">Drag to pan · Pinch or wheel to zoom · Tap a bug, then a blue dot or red ring.</p>
+                {v.status === 'playing' && hoursLeft && (
+                  <p className="co-perk">{my ? `Your turn expires in about ${hoursLeft} h.` : `${waiting} has about ${hoursLeft} h left.`}</p>
                 )}
-              </div>
+                {quit ? (
+                  <div className="co-sheet-actions">
+                    <span className="co-who">Resign? Your mounds turn neutral.</span>
+                    <button type="button" className="co-btn small" onClick={() => setQuit(false)}>Keep playing</button>
+                    <button type="button" className="co-btn small danger" onClick={giveUp}>Give up</button>
+                  </div>
+                ) : (
+                  <div className="co-sheet-actions">
+                    <button type="button" className="co-btn small" onClick={() => navigate('/colonia')}>All games</button>
+                    <button type="button" className="co-btn small" aria-pressed={sound} onClick={() => { setSound(!sound); setSnd(!sound); }}>
+                      Sound {sound ? 'on' : 'off'}
+                    </button>
+                    <span className="co-grow" />
+                    {v.status === 'playing' && !v.seats[me]?.left && (
+                      <button type="button" className="co-btn small" onClick={() => setQuit(true)}>Give up</button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1032,7 +1101,7 @@ function Game({ v, setV }) {
 
       {/* Full-Screen Starry 5-Spoke Radial Polytopia Tech Tree */}
       {tech && (
-        <div className="co-tech-screen" role="dialog" aria-label="Tech Tree">
+        <div ref={techRef} className="co-tech-screen" role="dialog" aria-modal="true" aria-label="Tech Tree">
           <div className="co-tech-top">
             <button type="button" className="co-pill-btn" onClick={() => setTech(false)}>✕ Back</button>
             <b>Tech Tree</b>
@@ -1079,17 +1148,13 @@ function Game({ v, setV }) {
               const cost = techCost(g, me, n.key);
               const selected = pickTech === n.key;
               const canBuy = !own && open && P.sugar >= cost;
-              const click = () => {
-                if (selected && canBuy && !busy) act({ k: 'research', tech: n.key });
-                else setPickTech(n.key);
-              };
               return (
                 <button
                   key={n.key}
                   type="button"
                   className={`co-rad-node ${own ? 'own' : canBuy ? 'buy' : open ? 'open' : 'lock'} ${selected ? 'sel' : ''}`}
                   style={{ left: `${(n.x / 560) * 100}%`, top: `${(n.y / 680) * 100}%` }}
-                  onClick={click}
+                  onClick={() => setPickTech(n.key)}
                   title={`${n.T.name} (${own ? 'Researched' : `🍬${cost}`})`}
                 >
                   <span className="co-rad-ico" aria-hidden="true">{TECH_ICON[n.key] || '✦'}</span>
