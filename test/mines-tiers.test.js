@@ -230,3 +230,14 @@ test('the pool chain still has enough acid spots on every tier', () => {
     assert.deepEqual(bucketChain(maze, seed).map((p) => [p.x, p.y]), chain.map((p) => [p.x, p.y]));
   }
 });
+
+test('a shift maze is built once and handed back after that, the same as a fresh build', () => {
+  const shift = { seed: 424242, cells: 17, tier: 5 };
+  const first = shiftMaze(shift), again = shiftMaze({ ...shift });
+  assert.equal(again, first, 'the worm tick gets the kept maze, not a rebuild');
+  const t = tierInfo(5), area = (17 / t.cells) ** 2;
+  const fresh = makeMaze(shift.seed, 17, FIRST_POOL_STEPS, { loops: Math.round(t.loops * area), caves: Math.round(t.caves * area) });
+  assert.deepEqual(first.grid, fresh.grid);
+  assert.notEqual(shiftMaze({ ...shift, seed: 424243 }), first, 'another seed is another maze');
+  assert.notEqual(shiftMaze({ ...shift, tier: 4 }), first, 'and so is another tier');
+});

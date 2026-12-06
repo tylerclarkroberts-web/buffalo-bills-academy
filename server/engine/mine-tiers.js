@@ -29,11 +29,19 @@ export function dayTier(seed) {
 }
 
 /** The one maze builder for a shift (server, PvP and browser): seed, size and tier in, the same tunnels out. */
+// A shift's maze never changes and nothing edits one once built, but the worm tick asks for it about four times a
+// second per miner (6-8 ms each for a deep shaft), so the last few are kept.
+const mazes = new Map();
 export function shiftMaze({ seed, cells, tier }) {
-  const c = validCells(cells) ? cells : 7, t = tierInfo(tier);
+  const c = validCells(cells) ? cells : 7, t = tierInfo(tier), key = `${seed}:${c}:${t ? tier | 0 : ''}`;
+  const kept = mazes.get(key);
+  if (kept) return kept;
   // A shaft bigger than the tier's own size gets its loops and cave-ins by area, so a deep shaft is as tangled as a shallow one.
   const area = t && c > t.cells ? (c / t.cells) ** 2 : 1;
-  return makeMaze(seed, c, firstPoolSteps(c), t ? { loops: Math.round(t.loops * area), caves: Math.round(t.caves * area) } : null);
+  const maze = makeMaze(seed, c, firstPoolSteps(c), t ? { loops: Math.round(t.loops * area), caves: Math.round(t.caves * area) } : null);
+  mazes.set(key, maze);
+  if (mazes.size > 32) mazes.delete(mazes.keys().next().value);
+  return maze;
 }
 
 /** Never so dark that a pool in reach is lost in the fog (reach is 1.9 m; the fog starts at 2.5 m). */

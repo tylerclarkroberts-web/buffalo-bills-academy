@@ -51,17 +51,15 @@ async function boot(t) {
 
 test('tableBugOf is empty without a living hatched bug', () => {
   assert.equal(tableBugOf(null, 'p1'), null);
-  assert.equal(tableBugOf({ view: () => ({}) }, 'p1'), null);
-  assert.equal(tableBugOf({ view: () => ({ pen: { stage: 'egg' } }) }, 'p1'), null);
-  assert.equal(tableBugOf({ view: () => ({ pen: { stage: 'dead', species: 'ceroplophana' } }) }, 'p1'), null);
-  assert.equal(tableBugOf({ view: () => { throw new Error('corrupt'); } }, 'p1'), null);
+  assert.equal(tableBugOf({ seatBug: () => null }, 'p1'), null);
+  assert.equal(tableBugOf({ seatBug: () => ({ stage: 'egg' }) }, 'p1'), null);
+  assert.equal(tableBugOf({ seatBug: () => ({ stage: 'dead', species: 'ceroplophana' }) }, 'p1'), null);
+  assert.equal(tableBugOf({ seatBug: () => { throw new Error('corrupt'); } }, 'p1'), null);
 });
 
 test('tableBugOf returns the public look of a living hatched bug', () => {
   const barn = {
-    view: (id) => id === 'p1' ? {
-      pen: { stage: 'creature', species: 'ceroplophana', speciesName: 'Modigliani\'s Horned Chafer', name: 'Gus', level: 4, style: { bughat: { id: 'bughat-tophat', shape: 'tophat' } } },
-    } : { pen: null },
+    seatBug: (id) => id === 'p1' ? { stage: 'creature', species: 'ceroplophana', speciesName: 'Modigliani\'s Horned Chafer', name: 'Gus', level: 4, style: { bughat: { id: 'bughat-tophat', shape: 'tophat' } } } : null,
   };
   assert.deepEqual(tableBugOf(barn, 'p1'), {
     species: 'ceroplophana',
@@ -95,7 +93,7 @@ test('showTableBug and massage timing helpers', () => {
 
 test('attachSeatBugs hangs a bug only on humans who hatched one, and skips bots', () => {
   const barn = {
-    view: (id) => id === 'p1' ? { pen: { stage: 'creature', species: 'phrictus', speciesName: 'Dragon-headed Bug', name: 'Dot', level: 2 } } : { pen: null },
+    seatBug: (id) => id === 'p1' ? { stage: 'creature', species: 'phrictus', speciesName: 'Dragon-headed Bug', name: 'Dot', level: 2 } : null,
   };
   const seats = [
     { playerId: 'p1', name: 'Ann' },
