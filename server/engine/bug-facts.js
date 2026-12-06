@@ -628,14 +628,3 @@ export function factCard(id, { evo = 0, botched = null } = {}) {
     lore,
   };
 }
-
-/** @deprecated use factCard; kept as a thin wrapper for older tests. */
-export function factPages(id, opts = {}) {
-  const c = factCard(id, opts);
-  if (!c) return [];
-  return [
-    { key: 'about', kind: c.kind, found: c.found, eats: c.eats, foundLabel: c.foundLabel, eatsLabel: c.eatsLabel },
-    ...c.facts.map((text, i) => ({ key: `fact${i}`, kind: c.kind, fact: text, label: c.factsLabel })),
-    ...c.lore.map((l) => ({ key: l.key, kind: 'lore', fact: l.text, label: l.label })),
-  ];
-}

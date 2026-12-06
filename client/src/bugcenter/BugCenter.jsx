@@ -7,7 +7,7 @@ import { api, refreshSession, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { barnUrl } from '../barn/circuitNav.js';
 import Dizzy from '../barn/Dizzy.jsx';
-import { NURSE, STEEZE_WHO, greeting, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
+import { NURSE, STEEZE_WHO, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
 import { healChime, podBlip, drill } from './chime.js';
 import { drawBug } from '../barn/sprite.js';
 import { uncannyOf } from '../barn/botchedArt.js';
