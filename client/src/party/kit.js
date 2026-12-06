@@ -4,6 +4,7 @@
 import { looks, shade } from '../avatar/genbust.js';
 import { animeHead } from './p5/anime.js';
 import { bugFrame, planOf, colourOf } from './p5/bug.js';
+import { paintedBug } from './p5/art.js';
 import { backdrop, P5, shout } from './p5/style.js';
 import { spriteCanvas } from '../barn/sprite.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
@@ -118,6 +119,10 @@ export function drawBug(ctx, bug, x, y, size, angle = 0, { t = 0, squash = 0 } =
   ctx.save(); ctx.translate(x, y); ctx.rotate(angle + Math.PI / 2);
   const wob = Math.sin(t * 22) * 0.04;
   ctx.scale(1 + wob - squash * 0.2, 1 - wob + squash * 0.2);
+  // The painted species art when it has loaded (legs and feelers included, so it draws a little bigger), else the
+  // inked vector plan.
+  const pb = paintedBug(plan, col, size * 1.3);
+  if (pb) { const S = size * 1.3; ctx.rotate(Math.sin(t * 30) * 0.05); ctx.drawImage(pb, -S / 2, -S / 2, S, S); ctx.restore(); return; }
   const f = bugFrame(plan, col, size * 0.92, t), k = (size * 0.92) / (Math.max(8, Math.round((size * 0.92) / 6) * 6));
   ctx.drawImage(f.c, (-f.s / 2) * k, (-f.s / 2) * k, f.s * k, f.s * k);
   ctx.restore();

@@ -1,6 +1,7 @@
 // Acid Express: a runaway cart on three tracks down the Acid Mines. Tap the left or right half (or swipe) to switch
 // track. Nuggets 10, gems 50. A rock wrecks your streak and slows you down; purple acid eats 30 points. Faster and
 // faster. The course is laid out by distance from the seed, so everybody rides the same mine.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp } from '../kit.js';
 import { floor } from '../p5/style.js';
 
@@ -49,7 +50,7 @@ export function create({ w, h, seed, me, juice: J }) {
   g.key = (k, down) => { if (!down) return; if (k === 'ArrowLeft' || k === 'a') shift(-1); if (k === 'ArrowRight' || k === 'd') shift(1); };
   g.draw = (ctx) => {
     // tunnel: dark rock walls, a lit floor
-    ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); floor(ctx, w, h, { kind: 'ink', seed: 13 });
+    if (!paintBg(ctx, 'minecart', w, h, { dim: 0.2 })) { ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); floor(ctx, w, h, { kind: 'ink', seed: 13 }); }
     const wallOff = (g.d * 1.0) % 140;
     // beams crossing the tunnel
     for (let y = -140 + wallOff; y < h; y += 140) { ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y - 10); ctx.lineTo(w, y + 2); ctx.lineTo(0, y + 12); ctx.closePath(); ctx.fill(); ctx.fillStyle = PAL.cream; ctx.fillRect(0, y, w * 0.06, 140); ctx.fillRect(w * 0.94, y - 10, w * 0.06, 140); ctx.fillStyle = PAL.ink; ctx.fillRect(w * 0.06 - 3, y, 3, 140); ctx.fillRect(w * 0.94, y - 10, 3, 140);

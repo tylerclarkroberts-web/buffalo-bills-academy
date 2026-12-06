@@ -1,6 +1,7 @@
 // Smoke Signals: four campfires on the mesa at dusk. Calhoun's fires puff a sequence; tap the fires back in the same
 // order. Every round adds one puff and plays a touch faster. One wrong fire and the smoke says it all.
 // Score: 10 a correct tap, plus 40 × length for every sequence you finish.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, desert } from '../kit.js';
 import { halftone, shout } from '../p5/style.js';
 import { calhoun } from '../p5/calhoun.js';
@@ -38,8 +39,10 @@ export function create({ w, h, seed, juice: J }) {
     } else { g.phase = 'wrong'; g.wrong = k; g.showT = 0; sfx.bad(); buzz([60, 40, 60]); J.shake(8); J.pop(pos[k][0], pos[k][1] - R, 'WRONG FIRE', { c: PAL.clay, size: 26 }); g.progress = 'Smoked'; }
   };
   g.draw = (ctx) => {
-    desert(ctx, w, h, { horizon: 0.38, seed: 5, night: true, sunX: 0.2 });
-    ctx.fillStyle = 'rgba(255,255,255,.85)'; const st = rng(5); for (let i = 0; i < 40; i++) { const sx = st() * w, sy = st() * h * 0.34, z = 1 + st() * 2; ctx.fillRect(sx - z, sy - 0.5, z * 2, 1); ctx.fillRect(sx - 0.5, sy - z, 1, z * 2); }
+    if (!paintBg(ctx, 'smoke', w, h, { fy: 0.2, dim: 0.1 })) {
+      desert(ctx, w, h, { horizon: 0.38, seed: 5, night: true, sunX: 0.2 });
+      ctx.fillStyle = 'rgba(255,255,255,.85)'; const st = rng(5); for (let i = 0; i < 40; i++) { const sx = st() * w, sy = st() * h * 0.34, z = 1 + st() * 2; ctx.fillRect(sx - z, sy - 0.5, z * 2, 1); ctx.fillRect(sx - 0.5, sy - z, 1, z * 2); }
+    }
     // the mesa top
     ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(0, h * 0.4 - 3); ctx.lineTo(w * 0.15, h * 0.36 - 3); ctx.lineTo(w * 0.85, h * 0.36 - 3); ctx.lineTo(w, h * 0.4 - 3); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();
     ctx.fillStyle = '#141418'; ctx.beginPath(); ctx.moveTo(0, h * 0.4); ctx.lineTo(w * 0.15, h * 0.36); ctx.lineTo(w * 0.85, h * 0.36); ctx.lineTo(w, h * 0.4); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill();

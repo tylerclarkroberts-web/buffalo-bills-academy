@@ -1,5 +1,6 @@
 // Whack-a-Mazode: nine holes in the mine floor. Heeshee Mazodes (feathers where the eyes go) pop up: bonk them, 100
 // each, more as the combo builds. A golden one is 300. The faun pokes his head up too; bonk him and it costs you 200.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, ease } from '../kit.js';
 import { animeHead } from '../p5/anime.js';
 import { floor, ransom, shout } from '../p5/style.js';
@@ -50,7 +51,7 @@ export function create({ w, h, seed, me, juice: J }) {
     if (gold) { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(x - s * 0.22, y - s * 0.85, s * 0.05, 0, TAU); ctx.fill(); }
   };
   g.draw = (ctx) => {
-    floor(ctx, w, h, { kind: 'ink', seed: 9 });
+    if (!paintBg(ctx, 'whack', w, h, { dim: 0.22 })) floor(ctx, w, h, { kind: 'ink', seed: 9 });
     // a sign: SHAFT 9
     ransom(ctx, 'SHAFT NINE', w / 2, top - h * 0.095, h * 0.03, { seed: 9 });
     for (const o of holes) {

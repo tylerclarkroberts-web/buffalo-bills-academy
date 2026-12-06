@@ -1,6 +1,7 @@
 // Roach Derby: your bug on a dirt track, twelve seconds, as far as it gets. Tap the left pad, then the right, then the
 // left… Each good step pushes it on; keep an even rhythm and the slipstream builds (up to ×1.6). The same pad twice
 // and it trips over its own legs. Score = distance in centimetres. Three pacers run beside you for company.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, meter, pad, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
 import { halftone } from '../p5/style.js';
@@ -44,7 +45,7 @@ export function create({ w, h, seed, me, juice: J }) {
   g.key = (k, down) => { if (!down) return; if (k === 'ArrowLeft' || k === 'a' || k === 'f') press(0); if (k === 'ArrowRight' || k === 'd' || k === 'j') press(1); };
   g.draw = (ctx) => {
     const camY = g.dist * 2.2; // px per cm scrolled
-    ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h);
+    if (!paintBg(ctx, 'derby', w, h, { dim: 0.3 })) { ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); }
     // the track: lanes of raked dirt, chalk lines, distance boards every metre
     for (let i = 0; i < lanes; i++) { ctx.fillStyle = i === myLane ? '#2a0f12' : i % 2 ? '#18181c' : '#141418'; ctx.fillRect(i * laneW, 0, laneW, h); }
     halftone(ctx, myLane * laneW, 0, laneW, h, { color: PAL.red, gap: 9, max: 2.4, min: 0.3, dir: 'up', alpha: 0.35 });

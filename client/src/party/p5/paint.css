@@ -1,0 +1,67 @@
+/* THE GFR Party — painted art layer: the painted map, head chips, painted event cards, cut-ins and finale art.
+   Sits on top of p5.css. */
+
+/* ---- the map */
+.hd-board { touch-action: none; cursor: grab; }
+.hd-board.free .hd-world { transition: none; }
+.hd-land { position: absolute; left: 0; top: 0; }
+.hd-map { position: absolute; left: 0; top: 0; width: 900px; height: 1600px; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.hd-map.hi { opacity: 0; transition: opacity .5s ease; }
+.hd-map.hi.on { opacity: 1; }
+.hd-trails { position: absolute; left: 0; top: 0; pointer-events: none; }
+.hd-zone-tag { position: absolute; left: 10px; top: 10px; z-index: 5; pointer-events: none; padding: 5px 12px 4px; background: var(--ink, #0b0b0d); color: #fff; border: 2px solid #fff;
+  font: 400 15px/1 Anton, Impact, sans-serif; letter-spacing: .06em; text-transform: uppercase; transform: skewX(-12deg); box-shadow: 4px 4px 0 var(--red, #e5161d); }
+.hd-recenter { position: absolute; right: 10px; bottom: 10px; z-index: 5; padding: 8px 14px; background: var(--red, #e5161d); color: #fff; border: 2px solid #fff; font: 400 16px/1 Anton, Impact, sans-serif;
+  letter-spacing: .05em; text-transform: uppercase; transform: skewX(-12deg); box-shadow: 4px 4px 0 #0b0b0d; }
+
+/* ---- pieces: painted head chips on a seat-coloured slab */
+.hd-piece.p5 .hd-piece-base { left: -22px; top: 4px; width: 44px; height: 16px; }
+.hd-piece.p5 .hd-piece-body { left: -32px; top: -68px; width: 64px; filter: drop-shadow(3px 4px 0 rgba(0, 0, 0, .75)); }
+.hd-piece.riding { transition: transform .17s linear; }
+.hd-pchip { display: block; width: 64px; height: 64px; overflow: hidden; background: #0b0b0d; border: 3px solid #fff; outline: 3px solid var(--c, #e5161d);
+  clip-path: polygon(8% 0, 100% 6%, 92% 100%, 0 94%); }
+.hd-pchip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hd-piece.active .hd-pchip { outline-color: #fff; border-color: var(--red, #e5161d); }
+
+/* ---- the Head component: a painted chip */
+.p5-chip { display: inline-block; position: relative; overflow: hidden; background: #0b0b0d; border: 2px solid #fff; box-shadow: 3px 3px 0 var(--red, #e5161d);
+  clip-path: polygon(6% 0, 100% 5%, 94% 100%, 0 95%); vertical-align: middle; }
+.p5-chip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+
+/* ---- painted event / hazard cards */
+.hd-event-art.painted { height: 200px; margin: 6px -18px 8px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 100% 88%, 0 100%); border-top: 3px solid #0b0b0d; border-bottom: 0; background: #0b0b0d; }
+.hd-event-art.painted img.paint { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hd-event-stamp.hz { background: #ffd21f !important; color: #0b0b0d !important; border-color: #0b0b0d !important; }
+
+/* ---- dock contrast: choices on the dark dock read as white slabs */
+.hd-dock .hd-btn:not(.hd-primary):not(.hd-ghost) { background: #fff; color: var(--ink, #0b0b0d); border-color: #fff; box-shadow: 4px 4px 0 var(--red, #e5161d); }
+.hd-dock .hd-ghost { color: #fff; border-color: rgba(255, 255, 255, .7); }
+/* the active scoreboard chip keeps both numbers inside its slab */
+.hd-chip.on .hd-chip-txt span { font-size: 12.5px; gap: 1px; }
+.hd-chip.on { padding-right: 3px; }
+
+/* ---- painted cut-in portrait */
+.p5-cutin-bust.painted { top: 12%; width: 60%; max-width: 320px; aspect-ratio: 3 / 4; object-fit: cover; clip-path: polygon(12% 0, 100% 3%, 94% 100%, 0 95%); filter: none;
+  border-left: 6px solid #fff; }
+
+/* ---- finale podium over the painted finale */
+.hd-scrim.painted-fin { background: linear-gradient(180deg, rgba(11, 11, 13, .35), rgba(11, 11, 13, .8) 70%), url(/party-art/bg/finale-bg.webp) center 30% / cover no-repeat, #0b0b0d; }
+.hd-fin-person .p5-chip { border-radius: 0; padding: 0; background: #0b0b0d; box-shadow: 4px 4px 0 var(--c); }
+
+/* ---- title key art: the painted cast behind the wordmark (front page and lobby) */
+.hd-hero { min-height: 200px; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 16px 12px; margin: 0 0 4px;
+  background: linear-gradient(180deg, rgba(11, 11, 13, 0) 35%, rgba(11, 11, 13, .82) 88%), url(/party-art/title.webp) center 36% / cover no-repeat, var(--red, #e5161d);
+  border-bottom: 4px solid #fff; box-shadow: 0 5px 0 var(--red, #e5161d); }
+.hd-hero .hd-hero-cal { display: none; }
+.hd-hero .hd-word { max-width: 100%; filter: drop-shadow(3px 3px 0 #000); }
+.hd-hero .hd-hero-sub { align-self: flex-start; }
+/* 'THE' sits clear of the GFR slab */
+.hd-word small { margin-right: .42em; position: relative; top: -.5em; }
+.hd-lobby-head { background: linear-gradient(90deg, rgba(11, 11, 13, .92) 40%, rgba(11, 11, 13, .25)), url(/party-art/title.webp) 70% 34% / cover no-repeat; padding: 16px; margin: 0 0 8px; border-bottom: 4px solid #fff; }
+.hd-lobby-head .hd-title, .hd-lobby-head .hd-kicker { color: #fff; text-shadow: 2px 2px 0 #000; }
+
+/* ---- mini game intro over its painted background; Connor / Breiden + Holly get their portraits */
+.hd-scrim.painted-mgi { background: linear-gradient(180deg, rgba(11, 11, 13, .55), rgba(11, 11, 13, .85)), var(--mgbg-hi), var(--mgbg), #0b0b0d; background-size: cover, cover, cover; background-position: center; }
+.hd-mgi-star { display: flex; justify-content: center; gap: 0; margin: 4px auto 6px; }
+.hd-mgi-star img { width: 150px; height: 190px; object-fit: cover; object-position: 50% 15%; border: 3px solid #fff; box-shadow: 5px 5px 0 var(--red, #e5161d); clip-path: polygon(8% 0, 100% 3%, 92% 100%, 0 97%); }
+.hd-mgi-star img + img { margin-left: -14px; transform: rotate(4deg); }

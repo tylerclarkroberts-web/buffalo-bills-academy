@@ -1,6 +1,7 @@
 // Bottle Shoot: bottles on the fence and bottles Calhoun lobs from the side. Tap to shoot; six in the cylinder, then a
 // spin to reload (or tap the gun). Hits in a row raise the multiplier (up to ×5). Shoot the Foreman's hat and he
 // docks you 300 and the multiplier.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, desert, plate } from '../kit.js';
 import { calhoun } from '../p5/calhoun.js';
 
@@ -46,7 +47,7 @@ export function create({ w, h, seed, me, juice: J }) {
   };
   const bottle = (ctx, x, y, kind, rot = 0) => { const k = KINDS[kind], s = k.r / 13; ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = k.c; roundRect(ctx, -9 * s, -10 * s, 18 * s, 30 * s, 5 * s); ctx.fill(); ctx.fillRect(-4 * s, -24 * s, 8 * s, 16 * s); ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillRect(-6 * s, -6 * s, 3 * s, 20 * s); ctx.fillStyle = '#e8d8b8'; ctx.fillRect(-7 * s, 0, 14 * s, 9 * s); ctx.restore(); };
   g.draw = (ctx) => {
-    desert(ctx, w, h, { horizon: 0.5, seed: 41, kind: 'barn' });
+    if (!paintBg(ctx, 'bottles', w, h, { fy: 0.35, dim: 0.1 })) desert(ctx, w, h, { horizon: 0.5, seed: 41, kind: 'barn' });
     // fence
     // an ink fence with a paper top edge and a red underline
     ctx.fillStyle = PAL.ink; ctx.fillRect(0, fenceY, w, 12); ctx.fillRect(0, fenceY + 32, w, 9); for (let x = 10; x < w; x += w / 4) ctx.fillRect(x, fenceY - 6, 10, 70);

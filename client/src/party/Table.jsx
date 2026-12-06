@@ -7,19 +7,22 @@ import { refreshTurns } from '../turns/useTurns.js';
 import { BOARD } from '../../../server/party/board.js';
 import { MG } from '../../../server/party/minigames.js';
 import { ITEMS, BUCKLE_PRICE } from '../../../server/party/rules.js';
-import { Board, SPACES } from './Board.jsx';
+import { Board, SPACES, RIDES, DETOUR } from './Board.jsx';
+import { castTable } from './p5/art.js';
 import { Runner } from './Runner.jsx';
 import { Head, BugPic, Mute, Wordmark, GameArt } from './bits.jsx';
 import { Dice, EventCard, Wheel, Banner, Intro, MgIntro, MgResults, Finale, BuckleParty, Sheet } from './Overlays.jsx';
-import { ITEM_ICON, EVENT, MODE_LABEL, money, left, ordinal, SPACE } from './copy.js';
+import { ITEM_ICON, EVENT, MODE_LABEL, money, left, ordinal, SPACE, FORK_LABEL } from './copy.js';
 import { sfx, buzz, SEAT_COLORS } from './kit.js';
 import { calhounSrc } from './p5/calhoun.js';
 import { TurnCutIn, Wipe } from './p5/Flourish.jsx';
 
 export const HATS = ['#6b4426', '#2b2b33', '#c9b28a', '#7a2f2a'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const truthOf = (g) => ({ pos: g.players.map((p) => p.pos), nug: g.players.map((p) => p.nuggets), buc: g.players.map((p) => p.buckles), items: g.players.map((p) => [...p.items]), bk: g.bucklePos, traps: { ...g.traps } });
-const clone = (d) => ({ pos: [...d.pos], nug: [...d.nug], buc: [...d.buc], items: d.items.map((x) => [...x]), bk: d.bk, traps: { ...d.traps } });
+const truthOf = (g) => ({ pos: g.players.map((p) => p.pos), nug: g.players.map((p) => p.nuggets), buc: g.players.map((p) => p.buckles), items: g.players.map((p) => [...p.items]), bk: g.bucklePos, traps: { ...g.traps }, gates: { bridge: true, ...g.gates } });
+const clone = (d) => ({ pos: [...d.pos], nug: [...d.nug], buc: [...d.buc], items: d.items.map((x) => [...x]), bk: d.bk, traps: { ...d.traps }, gates: { bridge: true, ...d.gates }, at: d.at ? { ...d.at } : undefined });
+/** A fork option's name: which route it starts (the landing's east option is the detour over the ford). */
+const forkName = (to) => (to === DETOUR ? 'East ford' : FORK_LABEL[SPACES[to].route] || 'Main trail');
 const SEEN = (code, id) => `hoedown.seen.${code}.${id}`;
 
 export default function Table({ code, me }) {
@@ -37,7 +40,8 @@ export default function Table({ code, me }) {
     try { const x = await api('POST', `/party/tables/${code}/${path}`, body); if (x?.code) take(x); else await load(); refreshTurns(); return x; } catch (e) { setErr(e.message); sfx.bad(); return null; } finally { setBusy(false); }
   }, [code, take, load]);
   if (!v) return <div className="hd hd-paper"><div className="hd-center">{err ? <><p className="hd-err">{err}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back</button></> : <Wordmark />}</div></div>;
-  const people = v.seats.map((s, i) => ({ ...s, hat: HATS[i], color: SEAT_COLORS[i] }));
+  const seated = v.seats.map((s, i) => ({ ...s, hat: HATS[i], color: SEAT_COLORS[i] })); const casts = castTable(seated);
+  const people = seated.map((p, i) => ({ ...p, cast: casts[i] }));
   const ctx = { v, me, people, act, busy, err, setErr, skew, load };
   if (v.status === 'lobby') return <Lobby {...ctx} />;
   if (v.status === 'cancelled') return <Ended title="Called off" line="Everyone's buy-in went back to their bank." />;
@@ -99,7 +103,7 @@ function useClock(skew) { const [, set] = useState(0); useEffect(() => { const i
 function Game({ v, me, people, act, busy, err, skew, load }) {
   const g = v.game, mySeat = v.me;
   const now = useClock(skew);
-  const truth = useMemo(() => truthOf(g), [g.seq, g.bucklePos, JSON.stringify(g.players.map((p) => [p.pos, p.nuggets, p.buckles, p.items]))]);
+  const truth = useMemo(() => truthOf(g), [g.seq, g.bucklePos, g.gates?.bridge, JSON.stringify(g.players.map((p) => [p.pos, p.nuggets, p.buckles, p.items]))]);
   // ---- playback state
   const [disp, setDisp] = useState(null);
   const dispRef = useRef(null); const put = (d) => { dispRef.current = d; setDisp(d); };
@@ -192,6 +196,26 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         if (!quick) { sfx.step(); setFx((f) => (f?.t === 'dice-mini' ? { ...f, total: ev.left } : f)); }
         await wait(ms(260)); return;
       case 'fork-pick': setActor(ev.seat); await wait(ms(150)); return;
+      case 'gate-shut': if (!quick) { setFx({ t: 'banner', title: 'Bridge flooded', sub: `${name(ev.seat)} takes the east ford`, small: true }); await wait(1000); setFx((f) => (f?.t === 'banner' ? null : f)); } return;
+      case 'ride': {
+        setActor(ev.seat);
+        const path = RIDES[ev.via] || [];
+        if (!quick) { setFx({ t: 'banner', title: ev.via === 'rails' ? 'All aboard!' : 'Raft ride!', sub: `${name(ev.seat)} rides the ${ev.via === 'rails' ? 'minecart up the mine' : 'river downstream'}`, small: true }); sfx.whoosh(); }
+        if (!quick) for (const pt of path) { d.at = { ...(d.at || {}), [ev.seat]: pt }; put(clone(d)); await wait(170); }
+        if (d.at) delete d.at[ev.seat];
+        d.pos[ev.seat] = ev.to; put(clone(d)); hop(ev.seat);
+        await wait(ms(500)); setFx(null); return;
+      }
+      case 'hazard': {
+        setActor(ev.seat);
+        if (!quick) { setFx({ t: 'card', ev: { ...ev, hazard: true }, who: name(ev.seat), people }); sfx.bad(); buzz([30, 30, 30]); await wait(2600); }
+        if (ev.delta) { d.nug[ev.seat] += ev.delta; bump(ev.seat, ev.delta); }
+        if (ev.item) d.items[ev.seat] = d.items[ev.seat].filter((x, i, a) => i !== a.indexOf(ev.item));
+        if (ev.bridge === false) d.gates = { ...(d.gates || {}), bridge: false };
+        put(clone(d));
+        if (ev.path) for (const p of ev.path) { d.pos[ev.seat] = p; put(clone(d)); hop(ev.seat); if (!quick) sfx.step(); await wait(ms(220)); }
+        await wait(ms(500)); setFx(null); return;
+      }
       case 'fork': await wait(ms(200)); return;
       case 'buckle-offer': await wait(ms(300)); return;
       case 'buckle-broke': setFx({ t: 'banner', title: 'Gold Buckle', sub: `${name(ev.seat)} can't afford it (${ev.price} nuggets)`, small: true }); await wait(ms(1200)); setFx(null); return;
@@ -220,6 +244,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         if (ev.id === 'stampede') for (const [s, m] of Object.entries(ev.moved || {})) { d.pos[s] = m.to; hop(Number(s)); }
         if (ev.id === 'heeshee' && ev.item) d.items[ev.seat] = d.items[ev.seat].filter((x, i, a) => i !== a.indexOf(ev.item));
         if (ev.id === 'buckle') d.bk = ev.next;
+        if (ev.bridge === true) d.gates = { ...(d.gates || {}), bridge: true };
         put(clone(d)); if (!quick && (ev.delta || 0) !== 0) (ev.delta > 0 ? sfx.coin : sfx.bad)();
         await wait(ms(700)); setFx(null); return;
       }
@@ -334,7 +359,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
           highlight={null}>
           {idle && pend?.kind === 'fork' && pend.options.map((to, i) => (
             <button key={to} className="hd-forkarrow" style={{ transform: `translate(${SPACES[to].x}px, ${SPACES[to].y}px)` }} onClick={() => { sfx.tap(); act('decide', { choice: to }); }} disabled={busy} data-test="hd-fork">
-              <span>{SPACES[to].route === 'mine' ? 'Mine' : 'Road'}</span>
+              <span>{forkName(to)}</span>
             </button>
           ))}
         </Board>
@@ -411,7 +436,7 @@ function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setShee
         <button className="hd-btn hd-ghost hd-wide" disabled={busy} onClick={() => act('decide', { choice: null })}>Just looking</button>
       </Sheet>
     );
-    if (pend?.kind === 'fork') return <div className="hd-dock"><p className="hd-dock-ask">Fork in the trail. <b>Main road</b> or <b>through the mine</b>?</p><div className="hd-row">{pend.options.map((to) => <button key={to} className="hd-btn" disabled={busy} onClick={() => act('decide', { choice: to })}>{SPACES[to].route === 'mine' ? 'Through the mine' : 'Main road'}</button>)}</div></div>;
+    if (pend?.kind === 'fork') return <div className="hd-dock" data-test="hd-fork-dock"><p className="hd-dock-ask">Fork in the trail. Which way, partner?</p><div className="hd-row">{pend.options.map((to) => <button key={to} className="hd-btn" disabled={busy} onClick={() => act('decide', { choice: to })}>{forkName(to)}</button>)}</div></div>;
     if (g.turn?.rolled) return <div className="hd-dock quiet"><p>…</p></div>;
     const used = g.turn?.used;
     return (

@@ -1,5 +1,6 @@
 // Cactus Hop: run east. Tap to hop, hold for a higher one. Cacti, rattlesnakes, cow skulls and tumbleweeds that bounce
 // back at you. One bump ends the run. Score: distance (a point every 10 cm or so), faster the longer you last.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, cowpoke, cactus, sfx, buzz, desert } from '../kit.js';
 
 const SECS = 45, GRAV = 2600, JUMP = 780, HOLD = 1500;
@@ -32,7 +33,7 @@ export function create({ w, h, seed, me, juice: J }) {
   g.up = () => { g.holding = false; };
   g.key = (k, down) => { if (k === ' ' || k === 'ArrowUp') { g.holding = down; if (down) jump(); } };
   g.draw = (ctx) => {
-    desert(ctx, w, h, { horizon: 0.62, seed: 31, kind: 'mesa', sunX: 0.3 });
+    if (!paintBg(ctx, 'tumble', w, h, { dim: 0.08 })) desert(ctx, w, h, { horizon: 0.62, seed: 31, kind: 'mesa', sunX: 0.3 });
     // parallax mesas strip
     ctx.fillStyle = 'rgba(11,11,13,.55)'; const off = (g.dist * 0.15) % (w * 0.6);
     for (let i = -1; i < 3; i++) { const x = i * w * 0.6 - off; ctx.beginPath(); ctx.moveTo(x, h * 0.62); ctx.lineTo(x + w * 0.08, h * 0.55); ctx.lineTo(x + w * 0.3, h * 0.55); ctx.lineTo(x + w * 0.38, h * 0.62); ctx.fill(); }

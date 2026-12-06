@@ -4,6 +4,7 @@
 // lanes before he gets there. Flattened = a second and a half on the ground. Score = 90 per hit, 160 per head shot,
 // +40 a hit while on a streak. Connor side (when the account is Connor's): you are the juggernaut; tap the posse to
 // bulldoze them, shrug off the balls. Score = 120 per toss. The match itself is a server roll at 60% for the posse.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, softShadow, cowpoke, headSprite, SEAT_COLORS, star } from '../kit.js';
 import { juggernaut, chibi, arena } from './art.js';
 import { P5, hazard, shout } from '../p5/style.js';
@@ -122,7 +123,7 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
       x.setLineDash([]);
       x.fillStyle = 'rgba(255,255,255,.85)'; x.font = '700 10px "JetBrains Mono", monospace'; x.textAlign = 'right'; x.fillText('KEETCH BALL · EVERYBODY vs CONNOR', w - 10, hy + 52);
     });
-    ctx.drawImage(bg, 0, 0, w, h);
+    if (!paintBg(ctx, 'keetch', w, h, { fy: 0.4, dim: 0.15 })) ctx.drawImage(bg, 0, 0, w, h);
     // lane highlight for you
     if (!asConnor) { const ly = lanesY[g.lane], lg = ctx.createLinearGradient(0, 0, w * 0.6, 0); lg.addColorStop(0, g.flat ? 'rgba(23,214,230,.25)' : 'rgba(229,22,29,.35)'); lg.addColorStop(1, 'rgba(229,22,29,0)'); ctx.fillStyle = lg; ctx.beginPath(); ctx.ellipse(0, ly - 12, w * 0.6, 30, 0, 0, TAU); ctx.fill(); }
     // the charge warning

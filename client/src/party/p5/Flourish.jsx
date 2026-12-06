@@ -1,7 +1,8 @@
 // The house-style flourishes: a slanted wipe between screens, the "IT'S YOUR TURN!" cut-in with the player's anime
 // bust, and an ALL-OUT finish for big wins (the winners' busts slashed across a red/ink/paper burst with ransom type).
 import { useEffect, useRef, useState } from 'react';
-import { animeBust, animeHead } from './anime.js';
+import { animeBust } from './anime.js';
+import { ART, castOf, img } from './art.js';
 import { P5, TAU, ransom, shout, burst, rays, halftone } from './style.js';
 
 const DPR = () => Math.min(3, window.devicePixelRatio || 1);
@@ -25,24 +26,34 @@ function useCanvas(draw, deps) {
   return ref;
 }
 
-/** IT'S YOUR TURN! — slides in for ~1.7 s, then calls onDone. */
+/** Where the eyes sit in each painted portrait (fraction of its height), for the cut-in's eye strip. */
+const EYE_Y = { connor: 0.2, breiden: 0.22 };
+
+/** IT'S YOUR TURN! — slides in for ~1.7 s, then calls onDone. The player's painted portrait, and their eyes in a strip. */
 export function TurnCutIn({ person, onDone, line = "IT'S YOUR TURN!" }) {
   useEffect(() => { const t = setTimeout(() => onDone?.(), 1800); return () => clearTimeout(t); }, []);
-  const bust = useRef(null);
-  useEffect(() => { const c = bust.current; if (!c) return; const src = animeBust(person, 220, 264, { mood: 'shout' }); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); }, [person?.id]);
+  const key = castOf(person), url = ART.cast(key);
   const text = useCanvas((x, w, h) => { ransom(x, line, w / 2, h / 2, Math.min(h * 0.42, w / (line.length * 0.62)), { seed: 5, rot: 0, maxW: w * 0.92 }); }, [line]);
-  const eyes = useCanvas((x, w, h) => {
-    // the eye strip: the player's eyes, big, cropped from their head
-    const hd = animeHead(person, { mood: 'mad' }), S = w * 0.9, k = S / 100;
-    x.save(); x.beginPath(); x.rect(0, 0, w, h); x.clip(); x.drawImage(hd, w * 0.05, h / 2 - 59.5 * k, S, S * 1.15); x.restore();
-    x.fillStyle = 'rgba(229,22,29,.25)'; x.fillRect(0, 0, w, h);
-  }, [person?.id]);
+  const eyes = useRef(null);
+  useEffect(() => {
+    const c = eyes.current; if (!c) return undefined; let live = true;
+    const im = img(url);
+    im.ready.then(() => {
+      if (!live || !im.ok) return;
+      const d = DPR(), r = c.getBoundingClientRect(), w = r.width, h = r.height; c.width = Math.round(w * d); c.height = Math.round(h * d);
+      const x = c.getContext('2d'); x.scale(d, d);
+      const S = w * 0.95, ih = S * (im.naturalHeight / im.naturalWidth), ey = (EYE_Y[key] ?? 0.31) * ih;
+      x.drawImage(im, (w - S) / 2, h / 2 - ey, S, ih);
+      x.fillStyle = 'rgba(229,22,29,.22)'; x.fillRect(0, 0, w, h);
+    });
+    return () => { live = false; };
+  }, [url]);
   if (reduced()) return null;
   return (
     <div className="p5-cutin" aria-live="polite" data-test="p5-cutin">
       <div className="p5-cutin-eyes"><canvas ref={eyes} /></div>
       <div className="p5-cutin-band" />
-      <canvas ref={bust} className="p5-cutin-bust" aria-hidden="true" />
+      <img src={url} alt="" className="p5-cutin-bust painted" decoding="async" />
       <canvas ref={text} className="p5-cutin-text" style={{ height: 96 }} role="img" aria-label={line} />
       <div className="p5-cutin-name">{person?.name || 'You'}</div>
     </div>
@@ -53,22 +64,32 @@ export function TurnCutIn({ person, onDone, line = "IT'S YOUR TURN!" }) {
  * ALL-OUT finish: a 2.6 s canvas animation. The winners' busts burst in from slanted panels over spinning rays,
  * shards fly, then the title slams in ransom type. `people` = the winners.
  */
-export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone }) {
+export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone, bg = 'allout-bg' }) {
   const ref = useRef(null);
   useEffect(() => {
     if (reduced()) { onDone?.(); return undefined; }
     const c = ref.current; if (!c) return undefined;
     const d = DPR(), r = c.getBoundingClientRect(), w = r.width, h = r.height; c.width = Math.round(w * d); c.height = Math.round(h * d);
     const x = c.getContext('2d'); x.scale(d, d);
-    const busts = people.slice(0, 4).map((p) => animeBust(p, 200, 240, { mood: 'shout' }));
+    // painted portraits (vector busts until they load) over the painted ALL-OUT background
+    const busts = people.slice(0, 4).map((p) => ({ vec: animeBust(p, 200, 240, { mood: 'shout' }), pic: img(ART.cast(castOf(p))) }));
+    const back = img(ART.bg(bg)), backLo = img(ART.bgLo(bg));
     const shards = Array.from({ length: 46 }, (_, i) => ({ a: (i / 46) * TAU + Math.random() * 0.2, v: 300 + Math.random() * 700, s: 6 + Math.random() * 22, c: [P5.red, P5.paper, P5.ink][i % 3], r: Math.random() * TAU }));
     let raf = 0; const t0 = performance.now();
     const frame = (now) => {
       const t = (now - t0) / 1000;
       x.setTransform(d, 0, 0, d, 0, 0);
       x.fillStyle = P5.red; x.fillRect(0, 0, w, h);
-      rays(x, w / 2, h * 0.45, Math.max(w, h) * 1.2, { n: 18, a: P5.ink, b: P5.red, spin: t * 0.6 });
-      halftone(x, 0, 0, w, h, { color: 'rgba(0,0,0,.5)', gap: 10, max: 0, min: 3, dir: 'radial', cx: 0.5, cy: 0.45 });
+      const bk = back.ok ? back : backLo.ok ? backLo : null;
+      if (bk) {
+        // slow push-in on the painting, with the rays turning faintly on top
+        const z = 1.04 + t * 0.03, s2 = Math.max(w / bk.naturalWidth, h / bk.naturalHeight) * z, dw = bk.naturalWidth * s2, dh = bk.naturalHeight * s2;
+        x.drawImage(bk, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        x.save(); x.globalAlpha = 0.18; rays(x, w / 2, h * 0.45, Math.max(w, h) * 1.2, { n: 18, a: P5.ink, b: 'rgba(0,0,0,0)', spin: t * 0.6 }); x.restore();
+      } else {
+        rays(x, w / 2, h * 0.45, Math.max(w, h) * 1.2, { n: 18, a: P5.ink, b: P5.red, spin: t * 0.6 });
+        halftone(x, 0, 0, w, h, { color: 'rgba(0,0,0,.5)', gap: 10, max: 0, min: 3, dir: 'radial', cx: 0.5, cy: 0.45 });
+      }
       // slanted panels with the busts
       const n = Math.max(1, busts.length), pw = w / n;
       busts.forEach((b, i) => {
@@ -76,7 +97,10 @@ export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone
         x.save(); x.translate(0, off);
         x.beginPath(); x.moveTo(i * pw + 24, h * 0.16); x.lineTo((i + 1) * pw + 24, h * 0.12); x.lineTo((i + 1) * pw - 24, h * 0.7); x.lineTo(i * pw - 24, h * 0.74); x.closePath();
         x.fillStyle = i % 2 ? P5.paper : P5.ink; x.fill(); x.lineWidth = 6; x.strokeStyle = i % 2 ? P5.ink : P5.paper; x.stroke();
-        x.save(); x.clip(); const bw = Math.min(pw * 1.25, h * 0.5), bh = bw * 1.2; x.drawImage(b, i * pw + pw / 2 - bw / 2, h * 0.7 - bh, bw, bh); x.restore();
+        x.save(); x.clip();
+        if (b.pic.ok) { const bh = h * 0.62, bw = bh * (b.pic.naturalWidth / b.pic.naturalHeight); x.drawImage(b.pic, i * pw + pw / 2 - bw / 2, h * 0.1, bw, bh); }
+        else { const bw = Math.min(pw * 1.25, h * 0.5), bh = bw * 1.2; x.drawImage(b.vec, i * pw + pw / 2 - bw / 2, h * 0.7 - bh, bw, bh); }
+        x.restore();
         x.restore();
       });
       // shards

@@ -3,6 +3,7 @@
 // hairpins, guardrails and chevrons. A pseudo-3D road (segments projected from a chase camera). Hold the left or right
 // half to steer. Hold into a tight corner at speed to drift: points pile up while you hold it and bank when you
 // straighten out. Off the road, bales and cows cost speed. Score = metres / 10 + drift points.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, headSprite } from '../kit.js';
 import { vespa, cow, cowPatches } from './art.js';
 import { P5, rays, halftone, shout } from '../p5/style.js';
@@ -154,8 +155,12 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
 
   g.draw = (ctx) => {
     if (!skyL) mk();
-    ctx.drawImage(skyL, 0, 0, w, horizon + 4);
-    tile(ctx, farL, g.sky * 0.5, horizon - farL.height / (farL.width / (w * 3)) + 2);
+    // the painted sky and mountains above the horizon (the vector sky until it loads), drifting with the corners
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, horizon + 4); ctx.clip();
+    ctx.translate(-w * 0.075 + Math.sin(g.sky / w) * w * 0.07, 0);
+    const painted = paintBg(ctx, 'vespa', w * 1.15, h, { fx: 0.5, fy: 0.42, dim: 0.05 });
+    ctx.restore();
+    if (!painted) { ctx.drawImage(skyL, 0, 0, w, horizon + 4); tile(ctx, farL, g.sky * 0.5, horizon - farL.height / (farL.width / (w * 3)) + 2); }
     tile(ctx, nearL, g.sky, horizon - nearL.height / (nearL.width / (w * 3)) + 2);
     const base = findSeg(g.pos), basePct = (g.pos % SEG) / SEG, playerZ = CAM_H * CAM_D;
     const pseg = findSeg(g.pos + playerZ), ppct = ((g.pos + playerZ) % SEG) / SEG;

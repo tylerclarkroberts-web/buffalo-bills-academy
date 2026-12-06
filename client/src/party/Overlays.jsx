@@ -5,7 +5,8 @@ import { MG } from '../../../server/party/minigames.js';
 import { ITEMS } from '../../../server/party/rules.js';
 import { Head, BugPic, GameArt } from './bits.jsx';
 import { EXITS } from './games/holly.js';
-import { EVENT, WHEEL_LABEL, BONUS_COPY, MODE_LABEL, ITEM_ICON, money, ordinal } from './copy.js';
+import { EVENT, HAZARD, WHEEL_LABEL, BONUS_COPY, MODE_LABEL, ITEM_ICON, money, ordinal } from './copy.js';
+import { ART, EV_ART, portraitOf, preloadBg } from './p5/art.js';
 import { WHEEL } from '../../../server/party/rules.js';
 import { SEAT_COLORS, sfx, buzz } from './kit.js';
 import { navigate } from '../App.jsx';
@@ -55,17 +56,21 @@ export function Dice({ dice, rolling, color }) {
 }
 
 export function EventCard({ ev, who, people }) {
-  const e = EVENT[ev.id] || { title: 'Bulletin', line: '' };
+  const e = (ev.hazard ? HAZARD[ev.id] : EVENT[ev.id]) || { title: 'Bulletin', line: '' };
+  const paint = EV_ART[ev.id];
   const delta = ev.id === 'charity' ? null : ev.delta;
   let line = e.line;
   if (ev.id === 'charity') line = `Bill hands ten nuggets to ${first(people[ev.to])}, then regrets it.`;
   if (ev.id === 'heeshee' && ev.item) line = `It takes ${who}'s ${ITEMS[ev.item]?.name || 'item'} and does not explain itself.`;
+  if (ev.hazard && ev.id === 'flood' && ev.bridge !== false) line = 'Three nuggets wash away. The bridge was already under water.';
+  if (ev.id === 'foreman' && ev.bridge) line = '"This is a place of work." Six nuggets, and his crew rebuilds the flooded bridge with them.';
   return (
     <div className="hd-scrim" data-test="hd-event">
       <div className={`hd-event ev-${ev.id}`}>
-        <div className="hd-event-top"><span className="hd-event-stamp">Bulletin</span><span className="hd-event-who">{e.who}</span></div>
-        <div className="hd-event-art">
-          {e.art ? <img src={calhounSrc(e.art.replace('cal:', ''))} alt="" className="cal" /> : <EventGlyph id={ev.id} />}
+        <div className="hd-event-top"><span className={`hd-event-stamp ${ev.hazard ? 'hz' : ''}`}>{ev.hazard ? 'Hazard' : 'Bulletin'}</span><span className="hd-event-who">{e.who}</span></div>
+        <div className={`hd-event-art ${paint ? 'painted' : ''}`}>
+          {paint ? <img src={ART.ev(paint)} alt="" className="paint" decoding="async" />
+            : e.art ? <img src={calhounSrc(e.art.replace('cal:', ''))} alt="" className="cal" /> : <EventGlyph id={ev.id} />}
         </div>
         <h3>{e.title}</h3>
         <p>{line}</p>
@@ -154,11 +159,14 @@ export function Intro({ people, order, rolls }) {
 
 export function MgIntro({ id, mode, teams, people }) {
   const m = MG[id];
+  preloadBg(id);
+  const star = id === 'keetch' ? ['connor'] : id === 'holly' ? ['breiden', 'holly'] : null;
   return (
-    <div className="hd-scrim dark" data-test="hd-mgintro">
+    <div className="hd-scrim dark painted-mgi" data-test="hd-mgintro" style={{ '--mgbg': `url(${ART.bgLo(id)})`, '--mgbg-hi': `url(${ART.bg(id)})` }}>
       <div className="hd-mgi">
         <p className="hd-mgi-kicker">Mini game!</p>
-        <div className="hd-mgi-art"><GameArt id={id} big /></div>
+        {star ? <div className="hd-mgi-star">{star.map((k) => <img key={k} src={ART.cast(k)} alt="" decoding="async" />)}</div>
+          : <div className="hd-mgi-art"><GameArt id={id} big /></div>}
         <h2>{m.name}</h2>
         <p className="hd-mgi-mode">{MODE_LABEL[mode]}</p>
         <div className="hd-mgi-teams">
@@ -235,7 +243,7 @@ export function Finale({ v, g, people, mySeat }) {
   const b = res.bonuses[step - 1];
   const champ = res.standings[0];
   return (
-    <div className={`hd-scrim ${step >= 4 ? 'dark' : ''}`} data-test="hd-finale" data-step={step}>
+    <div className={`hd-scrim ${step >= 4 ? 'dark painted-fin' : ''}`} data-test="hd-finale" data-step={step}>
       {step === 0 && <div className="hd-fin-card"><img src={calhounSrc('hat-tip')} alt="" className="hd-fin-cal" /><p className="hd-kicker">That's the last round</p><h2 className="hd-fin-title">Bonus buckles</h2><p className="hd-fin-line">Calhoun has three more to hand out.</p><button className="hd-btn hd-gold hd-wide" onClick={next} data-test="hd-fin-next">Hand them out</button></div>}
       {b && <div className="hd-fin-card" key={step}>
         <p className="hd-kicker">Bonus {step} of 3</p>
@@ -279,5 +287,5 @@ export function Finale({ v, g, people, mySeat }) {
 
 function ChampAllOut({ person, me }) {
   const [on, setOn] = useState(true);
-  return on ? <AllOut people={[{ ...person, hatColor: person?.hat }]} title={me ? 'YOU WIN!' : 'CHAMPION!'} sub={me ? 'ALL-OUT PARTY' : (person?.name || '').split(' ')[0].toUpperCase()} onDone={() => setOn(false)} /> : null;
+  return on ? <AllOut people={[{ ...person, hatColor: person?.hat }]} title={me ? 'YOU WIN!' : 'CHAMPION!'} sub={me ? 'ALL-OUT PARTY' : (person?.name || '').split(' ')[0].toUpperCase()} onDone={() => setOn(false)} bg="finale-bg" /> : null;
 }

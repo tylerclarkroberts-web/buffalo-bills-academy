@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { loadGame } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
-import { bugSticker } from './p5/bug.js';
+import { bugSticker, planOf, colourOf } from './p5/bug.js';
+import { paintedBug, img, ART, headOf } from './p5/art.js';
 
 export function Wordmark({ small = false }) {
   return <h1 className={`hd-word ${small ? 'small' : ''}`}><small>THE</small><span>GFR</span><span>Party</span></h1>;
@@ -21,8 +22,13 @@ export function Mute() {
   );
 }
 
-/** A player's head with their hat, from the same sprite the mini games use. */
-export function Head({ person, size = 40, hat, className = '' }) {
+/** A player's head: their painted cast portrait, cropped to the face, in a slanted ink frame. */
+export function Head({ person, size = 40, hat, className = '', vector = false }) {
+  if (!vector) return <span className={`hd-head p5-chip ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true"><img src={headOf(person)} alt="" draggable="false" decoding="async" /></span>;
+  return <VectorHead person={person} size={size} hat={hat} className={className} />;
+}
+/** The inked vector head (the mini games' sprite), for places that need a canvas. */
+function VectorHead({ person, size = 40, hat, className = '' }) {
   const ref = useRef(null);
   const [, bump] = useState(0);
   useEffect(() => {
@@ -38,8 +44,10 @@ export function BugPic({ bug, size = 36, className = '' }) {
   const ref = useRef(null);
   useEffect(() => {
     const c = ref.current; if (!c) return; const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
-    // the house-style vector bug, coloured from the species' sprite
-    x.drawImage(bugSticker(bug, bugSprite(bug), 96), 0, 0, c.width, c.height);
+    // the painted species art tinted to the species' sprite colour (the inked vector bug until it loads)
+    const sprite = bugSprite(bug), plan = planOf(bug?.sp), col = colourOf(bug, sprite);
+    const draw = () => { const pb = paintedBug(plan, col, 96); x.clearRect(0, 0, c.width, c.height); if (pb) x.drawImage(pb, 0, 0, c.width, c.height); else x.drawImage(bugSticker(bug, sprite, 96), 0, 0, c.width, c.height); return !!pb; };
+    if (!draw()) img(ART.bug(plan)).ready.then(() => { if (ref.current === c) draw(); });
   }, [bug?.sp, bug?.style?.evo, bug?.style?.variety]);
   return <canvas ref={ref} width={Math.round(size * 3)} height={Math.round(size * 3)} className={`hd-bugpic ${className}`} style={{ width: size, height: size }} aria-hidden="true" />;
 }

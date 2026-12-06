@@ -11,6 +11,7 @@ import { money } from './copy.js';
 import { sfx } from './kit.js';
 import './party.css';
 import './p5/p5.css';
+import './p5/paint.css';
 import { calhounSrc } from './p5/calhoun.js';
 import { Wipe } from './p5/Flourish.jsx';
 

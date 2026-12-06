@@ -1,5 +1,6 @@
 // Quick Draw: five duels on Main Street. Calhoun holds the hankie; when the sign says DRAW, tap. Tap on a decoy
 // (DRAWERS, DRAMA…) or too early and you shoot your own boot. Each duel is worth up to 600 (600 minus your ms).
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, desert, cowpoke, ease, sfx, buzz, cactus, plate, star } from '../kit.js';
 import { shout, ransom } from '../p5/style.js';
 import { calhoun } from '../p5/calhoun.js';
@@ -51,10 +52,12 @@ export function create({ w, h, seed, me, juice: J }) {
     }
   };
   g.draw = (ctx) => {
-    desert(ctx, w, h, { horizon: 0.62, seed: 11, kind: 'town', sunX: 0.5 });
-    // the street, receding: white perspective rails into the sun
-    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(w * 0.46, h * 0.62); ctx.lineTo(w * 0.08, h); ctx.moveTo(w * 0.54, h * 0.62); ctx.lineTo(w * 0.92, h); ctx.stroke();
-    cactus(ctx, w * 0.64, h * 0.63, h * 0.07);
+    if (!paintBg(ctx, 'quickdraw', w, h, { fy: 0.45, dim: 0.08 })) {
+      desert(ctx, w, h, { horizon: 0.62, seed: 11, kind: 'town', sunX: 0.5 });
+      // the street, receding: white perspective rails into the sun
+      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(w * 0.46, h * 0.62); ctx.lineTo(w * 0.08, h); ctx.moveTo(w * 0.54, h * 0.62); ctx.lineTo(w * 0.92, h); ctx.stroke();
+      cactus(ctx, w * 0.64, h * 0.63, h * 0.07);
+    }
     // Calhoun holding the hankie, small in the distance
     calhoun(ctx, w * 0.5, h * 0.63, h * 0.11, 'point', { t: g.t });
     const p = plan[Math.min(g.round, ROUNDS - 1)];

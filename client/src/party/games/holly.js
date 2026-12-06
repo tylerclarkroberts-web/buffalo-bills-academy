@@ -3,6 +3,7 @@
 // climbs… and then she walks off anyway, with a different excuse every time. Unless you are Breiden: a guitar drops
 // from the rafters, you strum "Dear Holly", her meter goes off the chart, she swoons. Score = charm points; who wins
 // is settled on the server (Breiden, by his account, or nobody).
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, cowpoke, heart } from '../kit.js';
 import { holly, guitar } from './art.js';
 import { P5, rays, halftone, ransom, slab } from '../p5/style.js';
@@ -94,7 +95,7 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
       halftone(x, 0, floorY, w, h - floorY, { color: P5.red, gap: 10, max: 2, min: 0, dir: 'down', alpha: 0.28 });
       for (const [bx, by, bs] of [[w * 0.86, floorY + 8, 1], [w * 0.95, floorY - 22, 0.8], [w * 0.05, floorY + 14, 0.9]]) { const bw = 70 * bs, bh = 38 * bs; x.fillStyle = P5.ink; roundRect(x, bx - bw / 2, by - bh, bw, bh, 4); x.fill(); x.strokeStyle = P5.paper; x.lineWidth = 2; x.stroke(); x.fillStyle = P5.red; x.fillRect(bx - bw * 0.25, by - bh, 3, bh); x.fillRect(bx + bw * 0.2, by - bh, 3, bh); }
     });
-    ctx.drawImage(bg, 0, 0, w, h);
+    if (!paintBg(ctx, 'holly', w, h, { fy: 0.4, dim: 0.12 })) ctx.drawImage(bg, 0, 0, w, h);
     // string lights sway with bokeh glow
     for (let row = 0; row < 2; row++) {
       const y0 = h * (0.14 + row * 0.06), sag = 26 + row * 10;

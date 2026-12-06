@@ -2,6 +2,7 @@
 // mug her. Then milk: squeeze left, right, left (alternate pads) while the temper needle stays out of the red. Squeeze
 // in the red and she bucks: milk spills, and the second buck in a row shakes you off. A full bottle (500 ml) is run
 // back to the judge for a bonus and the next cow comes in. Score = 2 per ml + 200 per mug + 400 per bottle judged.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, cowpoke, offscreen, pad, plate, meter, softShadow } from '../kit.js';
 import { cow, cowPatches, arena } from './art.js';
 import { rays, slab, hazard } from '../p5/style.js';
@@ -95,8 +96,7 @@ export function create({ w, h, seed, me, juice: J }) {
   };
 
   g.draw = (ctx) => {
-    bg ||= offscreen(w, h, (x) => arena(x, w, h, { seed: 5 }));
-    ctx.drawImage(bg, 0, 0, w, h);
+    if (!paintBg(ctx, 'cowmilk', w, h, { dim: 0.12 })) { bg ||= offscreen(w, h, (x) => arena(x, w, h, { seed: 5 })); ctx.drawImage(bg, 0, 0, w, h); }
     if (g.phase === 'chase' || g.phase === 'judge') {
       // the rope's reach ring around you, glowing when she's inside it
       const inReach = Math.hypot(c.x - hero.x, (c.y - hero.y) * 0.6) < REACH + 30 && g.phase === 'chase';

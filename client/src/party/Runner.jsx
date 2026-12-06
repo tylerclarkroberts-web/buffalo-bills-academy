@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MG } from '../../../server/party/minigames.js';
 import { loadGame } from './games/index.js';
+import { preloadBg } from './p5/art.js';
 import { Juice, headSprite, sfx, buzz, SEAT_COLORS, vignette } from './kit.js';
 
 const ICON = { Tap: '👆', 'Tap L / R': '👣', 'Tap sides': '↔', Drag: '✋', 'Tap / hold': '⏫', 'Drag / tap': '✋', 'Hold L / R': '↔', 'Tap / swipe': '👆' };
@@ -27,6 +28,7 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
   useEffect(() => {
     const el = wrap.current, c = cv.current; if (!el || !c) return;
     let raf = 0, dead = false;
+    preloadBg(id);
     loadGame(id).then((mod) => { if (!dead) start(mod); });
     return () => { dead = true; cancelAnimationFrame(raf); };
     function start(mod) {

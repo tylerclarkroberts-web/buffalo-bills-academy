@@ -3,6 +3,7 @@
 // the cake burn down. Kid score: 60 a second still running + 120 per slice, minus 140 per swat taken. Paddle: drag to
 // chase, tap (or just bump into them) to swat when close. Paddle score: 120 per swat landed, more for a swat streak.
 // Pure slapstick: paddles, stars, OOF. Who wins is decided on the server: the kid escapes by outscoring every paddle.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, softShadow, SEAT_COLORS, headSprite } from '../kit.js';
 import { chibi, cake, balloon } from './art.js';
 import { P5, floor, halftone } from '../p5/style.js';
@@ -121,7 +122,7 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
       x.fillStyle = P5.red; for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) x.fillRect(tx - 48 + i * 12, ty - 22 + j * 10, 12, 10);
       x.strokeStyle = P5.ink; x.lineWidth = 3; roundRect(x, tx - 48, ty - 22, 96, 40, 4); x.stroke();
     });
-    ctx.drawImage(bg, 0, 0, w, h);
+    if (!paintBg(ctx, 'spank', w, h, { dim: 0.12 })) ctx.drawImage(bg, 0, 0, w, h);
     for (const b of balloons) balloon(ctx, b.x, b.y, 22, b.c, g.t);
     // the cake (the clock): candles burn down as time runs
     cake(ctx, w * 0.2, fieldTop + 64, 72, { burn: 1 - g.time / SECS, t: g.t });

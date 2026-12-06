@@ -1,5 +1,6 @@
 // Chili Cook-off: a bowl the size of a hubcap. Tap to eat. Every spoonful heats you up; the heat cools off when you
 // pause. Hit the top of the thermometer and you blow (steam, ears on fire) and lose three seconds. Score: spoonfuls.
+import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, ease, plate } from '../kit.js';
 import { P5, halftone, rays, ransom, shout } from '../p5/style.js';
 
@@ -27,8 +28,10 @@ export function create({ w, h, seed, me, juice: J }) {
   };
   g.draw = (ctx) => {
     // a tablecloth contest booth
-    ctx.fillStyle = PAL.red; ctx.fillRect(0, 0, w, h); rays(ctx, cx, h * 0.34, h, { n: 18, a: 'rgba(0,0,0,.18)', b: 'rgba(0,0,0,0)', spin: g.t * 0.05 });
-    halftone(ctx, 0, 0, w, h * 0.62, { color: P5.red2, gap: 10, max: 2.6, min: 0.2, dir: 'down', alpha: 0.6 });
+    if (!paintBg(ctx, 'chili', w, h, { dim: 0.12 })) {
+      ctx.fillStyle = PAL.red; ctx.fillRect(0, 0, w, h); rays(ctx, cx, h * 0.34, h, { n: 18, a: 'rgba(0,0,0,.18)', b: 'rgba(0,0,0,0)', spin: g.t * 0.05 });
+      halftone(ctx, 0, 0, w, h * 0.62, { color: P5.red2, gap: 10, max: 2.6, min: 0.2, dir: 'down', alpha: 0.6 });
+    }
     ctx.fillStyle = PAL.ink; for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.moveTo(i * w / 9 - w / 18, 0); ctx.lineTo(i * w / 9, h * 0.07); ctx.lineTo(i * w / 9 + w / 18, 0); ctx.fill(); }
     ransom(ctx, 'CHILI COOK-OFF', cx, h * 0.14, h * 0.034, { seed: 4 });
     // table with a gingham cloth
