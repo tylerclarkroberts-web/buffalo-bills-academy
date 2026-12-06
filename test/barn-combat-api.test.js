@@ -481,6 +481,24 @@ test('the ring lists every living bug of a visible owner, even to a player with 
   assert.deepEqual(view.challenges, { incoming: [], outgoing: [] }); assert.deepEqual(view.fights, []);
   assert.equal((await watcher.api('POST', '/api/barn/challenges', { to: owner.id, stake: 0 })).status, 404, 'no bug, no challenge');
 });
+test('the ring prices one bug at a time: GET /api/barn carries no odds, GET /api/barn/odds those of the picked bug', async t => {
+  const f = await fixture(t); const { owner, other, barn, service, hatch, login } = f;
+  const hiddenOne = await login('HiddenRancher'), knocked = await login('KnockedRancher');
+  const mine = hatch(owner.id, 5), theirs = hatch(other.id, 5), idOf = (pen) => pen.eggAt || pen.bornAt; hatch(hiddenOne.id, 5); hatch(knocked.id, 5);
+  service.getPlayer(hiddenOne.id).hidden = true;
+  barn.doc.pens[knocked.id].faintedAt = f.clock.now; barn.save();
+  const view = (await owner.api('GET', '/api/barn')).body;
+  assert.ok(view.roster.length >= 3 && view.roster.every((bug) => !('line' in bug)), 'the poll never runs a line');
+  const odds = (await owner.api('GET', `/api/barn/odds?bug=${idOf(mine)}`)).body;
+  assert.equal(String(odds.bug), String(idOf(mine)));
+  assert.deepEqual(Object.keys(odds.lines), [`${other.id}:${idOf(theirs)}`], 'only bugs it could call out: not its own, nor a hidden owner nor a fainted one');
+  const win = odds.lines[`${other.id}:${idOf(theirs)}`];
+  assert.ok(win >= 0.1 && win <= 0.9);
+  const back = (await other.api('GET', `/api/barn/odds?bug=${idOf(theirs)}`)).body.lines[`${owner.id}:${idOf(mine)}`];
+  assert.equal(Math.round((win + back) * 100), 100, 'the same line from either corner');
+  assert.deepEqual((await owner.api('GET', '/api/barn/odds?bug=12345')).body, { bug: null, lines: {} }, 'not one of yours: nothing');
+  assert.equal((await f.anon('GET', `/api/barn/odds?bug=${idOf(mine)}`)).status, 401);
+});
 
 test('a challenge holds no money, needs a living bug on both sides and can be withdrawn, declined or left to lapse', async t => {
   const f = await fixture(t); const { anon, owner, other, barn, hatch, login, clock } = f;

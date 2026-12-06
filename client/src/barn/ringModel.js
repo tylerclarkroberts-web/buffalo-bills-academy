@@ -43,7 +43,7 @@ export function edgeNote(mineSpecies, theirSpecies) {
  * Everyone you could fight, as rows. Open bouts come first (they start the moment you join), then every other
  * player's bug you can call out. A bug already posted in an open bout is listed once, as the bout.
  */
-export function opponents({ b, meId, mine }) {
+export function opponents({ b, meId, mine, odds = null }) {
   const rows = [], posted = new Set();
   for (const entry of b?.bouts || []) {
     if (entry.hostId === meId) continue;
@@ -59,10 +59,16 @@ export function opponents({ b, meId, mine }) {
     const sent = outgoing.find((c) => c.to === bug.ownerId && c.toBug === bug.id) || null;
     const why = bug.heesheeHeld ? 'lost to the Heeshee' : !bug.fights ? 'too young' : bug.fainted ? 'fainted' : '';
     calls.push({ key: `call:${bug.ownerId}:${bug.id}`, kind: 'call', ownerId: bug.ownerId, owner: bug.owner, bug,
-      win: mine && bug.line?.[mine.id] != null ? bug.line[mine.id] : null, sent, can: !why, why, busy: !!bug.inRing });
+      win: winOf(odds, mine, bug), sent, can: !why, why, busy: !!bug.inRing });
   }
   calls.sort((x, y) => Number(y.can) - Number(x.can)); // stable: the server's level order holds within each group
   return [...rows, ...calls];
+}
+
+/** Your picked bug's chance against `bug`, from GET /api/barn/odds (`odds`); null until that bug's odds are in. */
+export function winOf(odds, mine, bug) {
+  if (!mine || !odds || String(odds.bug) !== String(mine.id)) return null;
+  return odds.lines?.[`${bug.ownerId}:${bug.id}`] ?? null;
 }
 
 /** Incoming challenges, from your corner: your chance is the other side of the challenger's line. */

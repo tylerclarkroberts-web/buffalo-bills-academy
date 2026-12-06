@@ -94,7 +94,12 @@ export default function Trades({ meId, Thumb, onChange }) {
   const take = (r) => { skew.current = r.serverNow - Date.now(); setD(r); };
   const load = () => api('GET', '/barn/trades?seen=1').then(take).catch((e) => setErr(e.message));
   // the first look marks answered offers read: the Barn's Trade count follows (onChange reloads the Barn)
-  useEffect(() => { load().then(() => onChange?.()); const id = setInterval(load, 8000); return () => clearInterval(id); }, []);
+  useEffect(() => {
+    load().then(() => onChange?.());
+    const ask = () => { if (!document.hidden) load(); };
+    const id = setInterval(ask, 8000); document.addEventListener('visibilitychange', ask);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', ask); };
+  }, []);
   const act = async (method, url, done, body) => {
     setBusy(true); setErr(''); setMsg('');
     try { take(await api(method, url, body)); setMsg(done); await refreshSession(); onChange?.(); return true; } catch (e) { setErr(e.message); return false; } finally { setBusy(false); }

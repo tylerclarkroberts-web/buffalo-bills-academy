@@ -41,8 +41,9 @@ export default function Multi({ wanted = [] }) {
       setCodes((c) => c ?? pickTables(t, wanted));
     }).catch(() => {});
     load();
-    const id = setInterval(load, 30000);
-    return () => { stop = true; clearInterval(id); };
+    const ask = () => { if (!document.hidden) load(); };
+    const id = setInterval(ask, 30000); document.addEventListener('visibilitychange', ask);
+    return () => { stop = true; clearInterval(id); document.removeEventListener('visibilitychange', ask); };
   }, [me?.id]);
   const open = codes || [];
   useEffect(() => { if (codes) navigate(`/multi${codes.length ? `?t=${codes.join(',')}` : ''}`, { replace: true }); }, [codes?.join(',')]);

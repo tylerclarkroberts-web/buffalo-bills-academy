@@ -470,6 +470,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/npc/pickup', needPlayer, wrap((req) => npcs.pickup(accounts.ensure(req.player), req.body?.shiftId, req.body?.npc)));
   // ----- the Barn (v30) -----
   api.get('/barn', needPlayer, wrap((req) => barn.view(req.player.id, { seen: req.query.seen === '1' })));
+  api.get('/barn/odds', needPlayer, wrap((req) => barn.odds(req.player.id, String(req.query.bug || ''))));
   api.post('/barn/care', needPlayer, wrap((req) => barn.care(req.player.id, String(req.body?.action || ''), req.body?.bug)));
   api.post('/barn/partner', needPlayer, wrap((req) => barn.setPartner(req.player.id, req.body?.bug))); // which bug comes with you
   api.post('/barn/stalls', needPlayer, wrap((req) => barn.buildStall(req.player.id)));
