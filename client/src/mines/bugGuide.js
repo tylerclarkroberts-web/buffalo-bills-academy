@@ -2,7 +2,7 @@
 // Pure logic (no three.js) so node --test can drive it. Only active when the player brought a living
 // hatched barn bug. It waits if you fall behind, settles when you reach the current acid, and leads on again when the vein moves to the next pool.
 // It also takes orders (the BUG menu): come to heel, lead to the acid, lead to the nearest other miner, lead back to the lift.
-import { bfs, tileOf, TILE } from './stalker.js';
+import { bfs, tileOf, TILE, DIRS, open } from './stalker.js';
 import { WALK_SPEED } from './controls.js';
 
 export const APPEAR_AFTER_MS = 0; // with the miner on the first frame of the shift
@@ -15,9 +15,6 @@ export const ORDERS = ['acid', 'come', 'someone', 'lift'];
 // seconds on the move, stops dead for BALK_S with chance gym.balk. A clean bug has no gym and walks as before.
 export const BALK_EVERY_S = 5;
 export const BALK_S = 1.6;
-
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const open = (g, x, y) => g[y]?.[x] === 0;
 
 /** Reconstruct one step from `from` toward the goal using a distance field rooted at the goal. */
 export function stepToward(dist, fromX, fromY) {

@@ -2,23 +2,13 @@
 // a blink or head tilt), each player slightly out of step with the others. Photo avatars are the stylized
 // low-poly image the player made at sign-in; everyone else gets an original generated bust.
 import React, { useId, useMemo } from 'react';
-import { headParts, looks, shade, hashSeed } from './genbust.js';
+import { headParts, looks, shade, hashSeed, shoulderPaths } from './genbust.js';
 import { HeadWear, BodyWear, shirtOf, PHOTO_FIT } from './wear.js';
 import { useEventTheme } from '../themes/event-store.js';
 import { WristWatch } from './RolyPolyex.jsx';
 
-function Shoulders({ shirt, seed }) {
-  const polys = useMemo(() => {
-    const P = [[6, 110], [16, 88], [30, 79], [42, 76], [50, 82], [58, 76], [70, 79], [84, 88], [94, 110]];
-    const mid = [[50, 110], [30, 98], [70, 98], [50, 92]];
-    const out = [];
-    const add = (a, b, c, f) => out.push({ d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${c[0]} ${c[1]}Z`, fill: shade(shirt, f) });
-    add(P[0], P[1], mid[1], -0.18); add(P[1], P[2], mid[1], -0.05); add(P[2], P[3], mid[1], 0.08); add(P[3], mid[3], mid[1], 0.02);
-    add(mid[1], mid[3], mid[0], -0.1); add(P[0], mid[1], mid[0], -0.25);
-    add(P[8], P[7], mid[2], -0.3); add(P[7], P[6], mid[2], -0.16); add(P[6], P[5], mid[2], -0.06); add(P[5], mid[3], mid[2], -0.1);
-    add(mid[2], mid[3], mid[0], -0.2); add(P[8], mid[2], mid[0], -0.34);
-    return out;
-  }, [shirt, seed]);
+function Shoulders({ shirt }) {
+  const polys = useMemo(() => shoulderPaths(shirt), [shirt]);
   return polys.map((p, i) => <path key={i} d={p.d} fill={p.fill} />);
 }
 
@@ -90,7 +80,7 @@ export function Bust({ id, avatar, size = 64, state = '', still = false, relaxed
   const wid = `rpw${useId().replace(/[^\w]/g, '')}`;
   return (
     <div className={`bust ${still ? 'still' : ''} ${state}${relaxed ? ' relaxed' : ''}${festive ? ' pilgrim' : ''}${avatar?.watch ? (avatar.watch === 'cicada' ? ' has-watch has-cicada' : avatar.watch === 'roach' ? ' has-watch has-roach' : ' has-watch') : ''}`} style={style} title={title} aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined} aria-label={title}>
-      <svg viewBox="0 0 100 110" className="b-body"><rect x="42" y="62" width="16" height="22" fill={shade(L.skin, -0.25)} /><Shoulders shirt={shirtOf(avatar?.wear, L.shirt)} seed={seed} /><BodyWear wear={avatar?.wear} />{avatar?.watch && <WristWatch uid={wid} kind={avatar.watch === 'cicada' || avatar.watch === 'roach' ? avatar.watch : 'roly'} />}{festive && <PilgrimCoat />}</svg>
+      <svg viewBox="0 0 100 110" className="b-body"><rect x="42" y="62" width="16" height="22" fill={shade(L.skin, -0.25)} /><Shoulders shirt={shirtOf(avatar?.wear, L.shirt)} /><BodyWear wear={avatar?.wear} />{avatar?.watch && <WristWatch uid={wid} kind={avatar.watch === 'cicada' || avatar.watch === 'roach' ? avatar.watch : 'roly'} />}{festive && <PilgrimCoat />}</svg>
       <div className="b-head">
         {src ? <img src={src} alt="" draggable="false" className="b-photo" /> : <GenHead seed={seed} skinTone={skinTone} />}
         <HeadWear wear={avatar?.wear} photo={!!src} />

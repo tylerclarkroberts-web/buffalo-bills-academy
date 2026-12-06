@@ -7,10 +7,9 @@
 //    Caught square in a working headlamp, close enough, they are gone (and come back later, somewhere else).
 //  - They stop a couple of metres short, have no body (you walk through them) and never stand in the acid.
 //  - At most `max` at once: 3 on a desktop, 2 on a phone.
-import { bfs, lineOfSight } from './stalker.js';
+import { bfs, lineOfSight, DIRS } from './stalker.js';
 
 export const TILE = 2.2;
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const tileOf = (x, z) => [Math.round(x / TILE), Math.round(z / TILE)];
 const between = (rand, [a, b]) => a + (b - a) * rand();

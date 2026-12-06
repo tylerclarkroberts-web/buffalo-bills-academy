@@ -5,6 +5,8 @@ import { LEVEL_CAP } from './creatures.js';
 import { battleFor, combatStats, effectiveStats, movesFor, coachMovesFor, STANCES, TRAIT } from './bug-combat.js';
 import { typeEdge, typeOf, rarityOf, edge, PERK, evadeStatOf, typeAimEdge, typeVenomEdge } from './bug-types.js';
 import { POWER_CAP } from './gym.js';
+import { rng as mulberry32 } from './maze.js';
+import { seedOf as hash } from './fight.js';
 
 export const GRIT_MAX = 3;
 
@@ -68,10 +70,6 @@ export const tellDue = (S, i) => { const q = S.side[i], rule = q.c.rule;
     || (rule === 'flicker' && (S.turn + 1) % RULES.flicker.every === 0) || (rule === 'grill' && (q.turn + 1) % RULES.grill.every === 0)
     || (rule === 'linger' && !S.side[1 - i].venom) || (rule === 'telepod' && !q.podded && S.hp[i] / S.maxHp[i] < RULES.telepod.at + 0.15) || (rule === 'rewind' && !q.rewound && S.hp[i] / S.maxHp[i] < RULES.rewind.at + 0.15) || (rule === 'dark' && S.by === i && nextMove(S, i).effect === 'pierce'); };
 
-function mulberry32(a) {
-  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const PRIORITY = { aggressive: ['pierce', 'venom', 'egg', 'drain', 'jam', 'weaken', 'spines', 'guard', 'bounce', 'heal'], defensive: ['heal', 'bounce', 'guard', 'spines', 'drain', 'weaken', 'jam', 'egg', 'venom', 'pierce'] };
 /** Moves that throw nothing at the other bug, so there is nothing to miss, guard against or send back. */
 const STILL = ['heal', 'bounce', 'parry'];

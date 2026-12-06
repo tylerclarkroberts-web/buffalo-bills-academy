@@ -1,27 +1,10 @@
 // Shiny bugs (1 in 64): deterministic, purely cosmetic alternate colour palettes and sparkles.
 // Curated palettes cover headline chase monsters, late bloomers, and iconic species; the rest get a
 // deterministic high-contrast hue shift with boosted saturation and a complementary gold/cyan accent.
+import { rng as mulberry32 } from './maze.js';
+import { seedOf as hash32 } from './fight.js';
 
 export const SHINY_ODDS = 64;
-
-function hash32(s) {
-  let h = 2166136261;
-  for (const ch of String(s)) {
-    h ^= ch.charCodeAt(0);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Deterministic 1-in-64 roll from a domain-separated seed key. */
 export function isShinySeed(key) {

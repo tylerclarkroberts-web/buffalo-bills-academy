@@ -2,6 +2,8 @@
 // clock) and stamps the shift at clock-in, so every miner on shift in the window gets the same night. Pure: no
 // I/O, so node --test can drive it. What it looks and sounds like lives in client/src/mines/horror.js.
 
+import { seedOf } from './fight.js';
+
 /** When it happens. Change these and nothing else. weekday: 0 = Sunday ... 6 = Saturday; hours are local to timeZone, endHour 24 = midnight. */
 export const HORROR_SCHEDULE = Object.freeze({ timeZone: 'America/Chicago', weekday: 5, startHour: 21, endHour: 24 });
 /** Each horror shift starts normal; the lights cut out somewhere in this range (ms after clock-in). */
@@ -39,8 +41,7 @@ export function horrorWindow(ms, s = HORROR_SCHEDULE) {
 }
 /** Where in LIGHTS_OUT_MS this shift's lights go: from its id, so it costs no randomness and a resumed shift keeps it. */
 export function lightsOutMs(shiftId) {
-  let h = 2166136261;
-  for (const ch of String(shiftId)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const h = seedOf(shiftId);
   const [lo, hi] = LIGHTS_OUT_MS;
   return lo + (h % (hi - lo + 1));
 }
