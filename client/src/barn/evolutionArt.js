@@ -3,6 +3,7 @@
 // a breastplate (and its wings, if it has them) on a frame built for its kind. Its head and colours come along.
 // `kit.draw(target, look, 'body' | 'head')` is the species' own drawing (sprite.js).
 import { outfitOf } from './evolutionWear.js';
+import { armOf, uncannyOf } from './botchedArt.js';
 
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
@@ -327,7 +328,24 @@ function stageThree(c, L, kit, flip) {
   }
 }
 
-function crookedFrame(c) {
+/**
+ * A botched Stage II rebuild's left forearm, on backwards: it bends the wrong way at the elbow and ends in a porcelain
+ * hand whose fingers point back up the arm and whose thumb is on the wrong side. `swing` turns it on the elbow (haywire:
+ * it moves on its own). Drawn with the rest of the machine, so it is shaded like it.
+ */
+function backwardsArm(c, swing) {
+  const ex = 22, ey = 32, cs = Math.cos(swing), sn = Math.sin(swing), R = ([x, y]) => [ex + (x - ex) * cs - (y - ey) * sn, ey + (x - ex) * sn + (y - ey) * cs];
+  const seg = (a, b, m, w) => { const [x0, y0] = R(a), [x1, y1] = R(b); c.line(x0, y0, x1, y1, m, w, false); };
+  c.ell(ex, ey, 2, 2, 'J', false);
+  seg([22, 32], [25, 38], 'M', 3); // the elbow folds the other way, in toward the body
+  const [kx, ky] = R([25, 38.5]); c.ell(kx, ky, 1.6, 1.6, 'J', false);
+  seg([25, 38.5], [18, 44], 'M', 2); // and the forearm doubles back out
+  const [hx, hy] = R([17, 45]); c.ell(hx, hy, 3, 2.6, 'P', false); // the hand
+  for (const [a, b, x, y] of [[-2, -2.5, -2.4, -6], [-0.6, -3, -0.8, -6.6], [1, -3, 1.6, -6.4], [2.4, -1.8, 3.8, -4.6]]) { const [x0, y0] = R([17 + a, 45 + b]), [x1, y1] = R([17 + x, 45 + y]); c.line(x0, y0, x1, y1, 'P', 1, false); }
+  const [t0x, t0y] = R([14.6, 46.4]), [t1x, t1y] = R([13, 49.4]); c.line(t0x, t0y, t1x, t1y, 'P', 2, false); // the thumb, pointing down: wrong
+}
+
+function crookedFrame(c, quirk, beat) {
   c.line(30, 37, 23, 49, 'M', 4, false);
   c.ell(23, 49, 3.5, 3, 'J', false);
   c.line(23, 50, 23, 57, 'M', 4, false);
@@ -341,10 +359,12 @@ function crookedFrame(c) {
   c.line(36, 26, 35, 37, 'J', 3, false);
   c.poly([[27, 34], [37, 36], [39, 40], [29, 42], [26, 39]], 'B', false);
   c.line(29, 24, 22, 32, 'M', 4, false);
+  if (uncannyOf(quirk)) { backwardsArm(c, armOf(quirk, beat)); } else {
   c.line(22, 32, 19, 39, 'M', 3, false);
   c.ell(22, 32, 2, 2, 'J', false);
   c.line(19, 39, 16, 43, 'D', 2, false);
   c.line(19, 40, 20, 44, 'M', 2, false);
+  }
   c.line(37, 24, 46, 31, 'M', 5, false);
   c.ell(46, 31, 3.5, 3, 'J', false);
   c.line(46, 32, 49, 43, 'M', 6, false);
@@ -371,7 +391,7 @@ function porcelainHead(c) {
 /** `L` is the species' look (with its `id`); a botched rebuild has its arms on the wrong sides and a porcelain face over its own. */
 export function drawEvolution(c, stage, botched, L, kit) {
   if (stage === 2) stageThree(c, L, kit, botched);
-  else if (botched) { ownBody(c, L, kit, { w: 40, h: 30, mid: 33, limb: 'none', most: 0.7 }); crookedFrame(c); } // it still carries its old shell on its back
+  else if (botched) { ownBody(c, L, kit, { w: 40, h: 30, mid: 33, limb: 'none', most: 0.7 }); crookedFrame(c, botched, kit.beat); } // it still carries its old shell on its back
   else stageTwo(c, L, kit, false);
   const seat = seatHead(c, L, kit); // under the porcelain its feelers and horns still show
   if (botched) porcelainHead(c);
