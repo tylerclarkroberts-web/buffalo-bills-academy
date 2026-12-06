@@ -100,3 +100,66 @@
 .hd-practice-res .hd-row { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
 .hd-practice-res .hd-row .hd-btn { background: #fff !important; color: #111 !important; border: 2px solid #111 !important; flex: 1; }
 .hd-practice-res .hd-fine { color: #cfcfd4; }
+
+/* =====================================================================================================
+   Shell: one centered column for every party page (top bar, banner, tabs, body share it), a calmer stripe,
+   and buttons whose text is actually visible (".hd button { color: inherit }" had turned white-on-white).
+   Phone: 480px column. Desktop (>= 820px wide): 880px column, form and lists in two columns. ===================================================================================================== */
+.hd { --col: 480px; --pad: 20px; }
+@media (min-width: 820px) { .hd { --col: 880px; } }
+.hd > * { max-width: var(--col); }
+.hd > .hd-top, .hd > .hd-hero, .hd > .hd-tabs, .hd > .hd-panel, .hd > .hd-lobby-head { margin-left: auto; margin-right: auto; width: 100%; }
+.hd > .hd-top { padding-left: var(--pad); padding-right: var(--pad); }
+.hd > .hd-hero { padding-left: var(--pad); padding-right: var(--pad); margin-bottom: 0; }
+.hd > .hd-tabs { margin-top: 10px; margin-bottom: 0; }
+.hd-panel { padding-left: var(--pad); padding-right: var(--pad); }
+/* the stripe frames the page: a slim band along the bottom edge, never behind a control */
+.hd-paper { background-image: linear-gradient(177deg, transparent 0 94.5%, var(--red) 94.5% 97.5%, transparent 97.5%), var(--dots), linear-gradient(180deg, #141418, #0b0b0d); background-size: 100% 100%, 9px 9px, 100% 100%; }
+/* top bar: back link left; how-to, balance and speaker grouped right on the same baseline */
+.hd-top { gap: 12px; }
+.hd-top .hd-link, .hd-top .hd-how-btn, .hd-top .hd-bank { line-height: 1; }
+.hd-top .hd-how-btn { margin: 0 0 0 auto; padding: 6px 10px; box-shadow: 2px 2px 0 var(--red); font-size: 11px; }
+.hd-top .hd-how-btn + .hd-bank { margin-left: 0; }
+.hd-top .hd-link + .hd-mute, .hd-top .hd-bank { margin-left: auto; }
+.hd-top .hd-how-btn + .hd-bank, .hd-top .hd-how-btn + .hd-mute { margin-left: 0; }
+.hd-top .hd-mute { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+/* text colours on white cards that are buttons */
+.hd button.hd-game, .hd button.hd-tile, .hd button.hd-how-game, .hd button.hd-how-btn, .hd button.hd-shop-item, .hd button.hd-pips { color: var(--ink); }
+.hd button.hd-how-btn { background: #fff; border: 2px solid var(--ink); }
+.hd-how-btn { font-size: 11px; }
+/* a short or wide screen gets a slim banner so the form fits without scrolling */
+.hd-hero { min-height: 200px; }
+@media (max-height: 760px), (min-width: 820px) {
+  .hd-hero { min-height: 104px; padding-bottom: 8px; background-position: center 28%; }
+  .hd-hero .hd-word { font-size: 34px; }
+  .hd-hero .hd-hero-sub { margin-top: 8px; padding: 4px 8px; }
+  .hd-tabs button { padding: 10px 0 8px; }
+  .hd-panel { padding-top: 12px; padding-bottom: 12px; }
+}
+/* New game: two columns on desktop, stacked on a phone; the side-bet and cousin boxes share the grid */
+.hd-form { display: grid; grid-template-columns: 1fr; gap: 0; }
+.hd-form-col { min-width: 0; }
+.hd-form .hd-split { margin-top: 0; }
+.hd-form .hd-fine { margin: 10px 0; }
+.hd-form .hd-label { margin-top: 12px; }
+.hd-form .hd-form-col:first-child .hd-label:first-child { margin-top: 0; }
+.hd-toggle, .hd-stepper { min-height: 56px; }
+@media (min-width: 820px) {
+  .hd-form { grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; }
+  .hd-form .hd-fine { margin: 12px 0; }
+  .hd-chips { grid-template-columns: repeat(3, 1fr); }
+  .hd-chips button { padding: 12px 0; }
+  /* lists and the practice grid use the width instead of one tall strip */
+  .hd-list { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px; align-content: start; }
+  .hd-list > .hd-label, .hd-list > .hd-empty { grid-column: 1 / -1; }
+  .hd-grid { grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .hd-tile .hd-art { aspect-ratio: 16 / 9; margin-bottom: 4px; }
+  .hd-how section { margin-left: 0; margin-right: 0; }
+}
+@media (max-width: 819px) { .hd-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; } .hd-tile .hd-art { aspect-ratio: 1 / 1; } .hd-tile-name { font-size: 13px; } .hd-tile-tag { font-size: 9px; letter-spacing: .06em; } }
+.hd-tile { padding: 4px 4px 6px; gap: 1px; }
+.hd-tile-name { padding: 0 2px; }
+@media (min-width: 820px) { .hd-hero { background: linear-gradient(90deg, rgba(11, 11, 13, .94) 0, rgba(11, 11, 13, .94) 34%, rgba(11, 11, 13, 0) 58%), url(/party-art/title.webp) 100% 61% / 64% auto no-repeat, var(--red, #e5161d); } }
+@media (min-width: 820px) and (min-height: 720px) { .hd-hero { min-height: 168px; } .hd-hero .hd-word { font-size: 44px; } }
+.hd-stepper span b, .hd-toggle span b { white-space: nowrap; }
+.hd-stepper small { white-space: normal; line-height: 1.2; }

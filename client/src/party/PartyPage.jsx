@@ -107,12 +107,11 @@ function Front({ me, info }) {
   useEffect(() => { if (info && !q.get('tab')) setTab(mine.length ? 'games' : 'new'); }, [!!info]);
   return (
     <div className="hd hd-paper" data-test="hd-front">
-      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/')}>← Lobby</button><span className="hd-bank">{info ? money(info.bankroll) : ''}</span><Mute /></div>
+      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/')}>← Lobby</button><button className="hd-how-btn" onClick={() => { sfx.tap(); navigate('/party/how'); }} data-test="hd-how-link">How it works</button><span className="hd-bank">{info ? money(info.bankroll) : ''}</span><Mute /></div>
       <header className="hd-hero">
         <img className="hd-hero-cal" src={calhounSrc('point')} alt="" />
         <Wordmark />
         <p className="hd-hero-sub">The Good Fun Rendezvous Party</p>
-        <button className="hd-how-btn" onClick={() => { sfx.tap(); navigate('/party/how'); }} data-test="hd-how-link">How it works</button>
       </header>
       <nav className="hd-tabs" role="tablist">
         {[['games', 'Your games'], ['new', 'New game'], ['practice', 'Practice']].map(([k, l]) => (
@@ -156,17 +155,21 @@ function NewGame({ info }) {
   const short = info && buyIn > info.bankroll;
   return (
     <div className="hd-form" data-test="hd-new">
-      <label className="hd-label">Rounds</label>
-      <div className="hd-seg">{o.rounds.map((r) => <button key={r} className={rounds === r ? 'on' : ''} onClick={() => setRounds(r)}>{r}<small>{r === 6 ? 'quick' : r === 10 ? 'classic' : 'long'}</small></button>)}</div>
-      <label className="hd-label">Buy-in <span className="hd-hint">winner takes most of the pot</span></label>
-      <div className="hd-chips">{o.buyIns.map((b) => <button key={b} className={buyIn === b ? 'on' : ''} onClick={() => setBuyIn(b)}>{b ? money(b) : 'Free'}</button>)}</div>
-      <div className="hd-split">
-        <label className="hd-toggle"><input type="checkbox" checked={bets} onChange={(e) => setBets(e.target.checked)} /><span><b>Side bets</b><small>Back a mini game winner</small></span></label>
-        <div className="hd-stepper"><span><b>CPU cousins</b><small>fill empty seats</small></span><button onClick={() => setCpus(Math.max(0, cpus - 1))} aria-label="fewer">−</button><b>{cpus}</b><button onClick={() => setCpus(Math.min(3, cpus + 1))} aria-label="more">+</button></div>
+      <div className="hd-form-col">
+        <label className="hd-label">Rounds</label>
+        <div className="hd-seg">{o.rounds.map((r) => <button key={r} className={rounds === r ? 'on' : ''} onClick={() => setRounds(r)}>{r}<small>{r === 6 ? 'quick' : r === 10 ? 'classic' : 'long'}</small></button>)}</div>
+        <label className="hd-label">Buy-in <span className="hd-hint">winner takes most of the pot</span></label>
+        <div className="hd-chips">{o.buyIns.map((b) => <button key={b} className={buyIn === b ? 'on' : ''} onClick={() => setBuyIn(b)}>{b ? money(b) : 'Free'}</button>)}</div>
       </div>
-      <p className="hd-fine">24 hours a move. A reminder goes out 4 hours before the clock runs out; miss it and the board rolls for you. Play money only.</p>
-      {err && <p className="hd-err">{err}</p>}
-      <button className="hd-btn hd-primary hd-wide" disabled={busy || short} onClick={go} data-test="hd-create">{short ? 'Not enough in the bank' : busy ? 'Saddling up…' : buyIn ? `Start · ${money(buyIn)} in` : 'Start a GFR Party'}</button>
+      <div className="hd-form-col">
+        <div className="hd-split">
+          <label className="hd-toggle"><input type="checkbox" checked={bets} onChange={(e) => setBets(e.target.checked)} /><span><b>Side bets</b><small>Back a mini game winner</small></span></label>
+          <div className="hd-stepper"><span><b>CPU cousins</b><small>fill empty seats</small></span><button onClick={() => setCpus(Math.max(0, cpus - 1))} aria-label="fewer">−</button><b>{cpus}</b><button onClick={() => setCpus(Math.min(3, cpus + 1))} aria-label="more">+</button></div>
+        </div>
+        <p className="hd-fine">24 hours a move. A reminder goes out 4 hours before the clock runs out; miss it and the board rolls for you. Play money only.</p>
+        {err && <p className="hd-err">{err}</p>}
+        <button className="hd-btn hd-primary hd-wide" disabled={busy || short} onClick={go} data-test="hd-create">{short ? 'Not enough in the bank' : busy ? 'Saddling up…' : buyIn ? `Start · ${money(buyIn)} in` : 'Start a GFR Party'}</button>
+      </div>
     </div>
   );
 }
