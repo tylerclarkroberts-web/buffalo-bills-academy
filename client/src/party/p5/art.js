@@ -20,7 +20,7 @@ export const ART = {
 export const BG_GAMES = ['quickdraw', 'lasso', 'derby', 'minecart', 'smoke', 'whack', 'jar', 'tumble', 'bottles', 'chili', 'cowmilk', 'spank', 'holly', 'vespa', 'keetch'];
 /** Event card art by event id (and the hazards). */
 export const EV_ART = { faun: 'faun', foreman: 'foreman', tumbleweed: 'tumbleweed', heeshee: 'heeshee', calhoun: 'calhoun', stampede: 'stampede',
-  acid: 'acid', charity: 'charity', flood: 'flood', buckle: null };
+  acid: 'acid', charity: 'charity', flood: 'flood', buckle: 'calhoun' };
 
 const lum = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); if (Number.isNaN(n)) return 0.5; return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };

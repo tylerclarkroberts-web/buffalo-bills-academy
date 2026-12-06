@@ -98,10 +98,10 @@ const PLATES = [
   { x: LANDMARKS.mesa.x, y: 150, label: 'Squatch Mesa', rot: -4 },
   { x: LANDMARKS.mine.x - 20, y: 355, label: 'Acid Mine', rot: 5 },
   { x: LANDMARKS.canyon.x - 50, y: 520, label: 'Stampede Canyon', rot: -8, small: true },
-  { x: 250, y: 975, label: 'Muddy River', rot: -6, small: true },
+  { x: 232, y: 868, label: 'Muddy River', rot: -12, small: true, fixed: true },
   { x: LANDMARKS.barn.x + 20, y: 800, label: 'The Barn', rot: 4 },
   { x: LANDMARKS.saloon.x - 40, y: 1300, label: 'Academy Town', rot: -4, small: true },
-].map((pl) => { const [x, y] = freeSpot(pl.x, pl.y, plateW(pl.label, pl.small), (pl.small ? 15 : 19) + 18); return { ...pl, x, y }; });
+].map((pl) => { if (pl.fixed) { placed.push({ x: pl.x, y: pl.y, w: plateW(pl.label, pl.small), h: 34 }); const { fixed, ...rest } = pl; return rest; } const [x, y] = freeSpot(pl.x, pl.y, plateW(pl.label, pl.small), (pl.small ? 15 : 19) + 18); return { ...pl, x, y }; });
 const GATE_AT = (() => { const s = S[BOARD.bridge], l = S[BOARD.landing]; return freeSpot((s.x + l.x) / 2 - 80, (s.y + l.y) / 2, 110, 34); })();
 
 function Gate({ open }) {

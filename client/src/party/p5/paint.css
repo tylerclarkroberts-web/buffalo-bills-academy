@@ -65,3 +65,6 @@
 .hd-mgi-star { display: flex; justify-content: center; gap: 0; margin: 4px auto 6px; }
 .hd-mgi-star img { width: 150px; height: 190px; object-fit: cover; object-position: 50% 15%; border: 3px solid #fff; box-shadow: 5px 5px 0 var(--red, #e5161d); clip-path: polygon(8% 0, 100% 3%, 92% 100%, 0 97%); }
 .hd-mgi-star img + img { margin-left: -14px; transform: rotate(4deg); }
+.hd-chip.on { gap: 3px; }
+.hd-chip.on .p5-chip { width: 25px !important; height: 29px !important; }
+.hd-chip .hd-chip-txt span i { margin-left: 2px; }
