@@ -7,17 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { client } from './helpers.js';
 import * as R from '../server/party/rules.js';
 import { MG } from '../server/party/minigames.js';
 import { CAST, loadCast, roleOf } from '../server/party/cast.js';
 
-function client(base, token) {
-  const call = async (method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { get: (u) => call('GET', u), post: (u, b) => call('POST', u, b || {}) };
-}
 async function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'party-special-'));
   let clock = Date.UTC(2026, 11, 5, 18, 0, 0);

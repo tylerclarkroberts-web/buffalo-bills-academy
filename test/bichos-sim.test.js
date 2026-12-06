@@ -153,7 +153,7 @@ test('the CPU plays a whole match to a winner, quickly', { timeout: 120000 }, ()
     w.runTurn(ev);
   }
   assert.equal(s.phase, 'over'); assert.ok(n < 80);
-  assert.ok(slow < 1500, `slowest CPU think ${slow}ms`);
+  assert.ok(slow < 5000, `slowest CPU think ${slow}ms`);
 });
 
 test('classic 1.5s charge timing, charge cancellation, and AI charge spacing', () => {

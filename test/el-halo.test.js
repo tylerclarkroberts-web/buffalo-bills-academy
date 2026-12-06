@@ -7,14 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BUILDINGS, OPENINGS, BOUNDS, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, terrain, creekX, insideSolid } from '../server/elhalo/map.js';
+import { BUILDINGS, OPENINGS, BOUNDS, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, terrain, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
 import { HALL_DOORS } from '../client/src/mines/doorHall.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'client/src/mines/elhalo');
 const SDIR = path.join(ROOT, 'server/elhalo');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 
 // a match with players already standing where we want them (and past the lobby: the host hit start)
 function setup(names = ['t', 'j'], seed = 7, { lobby = false } = {}) {
@@ -102,10 +101,10 @@ test('the horde: luchadors rush, mariachis shoot, farmers soak, priests bless; w
   assert.ok(L.ENEMIES.mariachi.note, 'mariachis shoot notes');
   assert.ok(L.ENEMIES.granjero.hp > 2 * L.ENEMIES.luchador.hp, 'farmers are tanky');
   assert.ok(L.ENEMIES.padre.bless, 'priests heal and hurry the others');
-  assert.deepEqual([...new Set(L.waveRoster(1, 1, seeded()))].sort(), ['granjero', 'luchador', 'volador']);
-  assert.ok(L.waveRoster(2, 1, seeded()).includes('mariachi') && !L.waveRoster(3, 1, seeded()).includes('padre'));
-  assert.ok(L.waveRoster(4, 1, seeded()).includes('padre'));
-  assert.ok(!L.waveRoster(4, 1, seeded()).includes('chupacabra') && L.waveRoster(5, 1, seeded()).includes('chupacabra'), 'chupacabras from wave 5');
+  assert.deepEqual([...new Set(L.waveRoster(1, 1, seeded(7)))].sort(), ['granjero', 'luchador', 'volador']);
+  assert.ok(L.waveRoster(2, 1, seeded(7)).includes('mariachi') && !L.waveRoster(3, 1, seeded(7)).includes('padre'));
+  assert.ok(L.waveRoster(4, 1, seeded(7)).includes('padre'));
+  assert.ok(!L.waveRoster(4, 1, seeded(7)).includes('chupacabra') && L.waveRoster(5, 1, seeded(7)).includes('chupacabra'), 'chupacabras from wave 5');
   for (let n = 1; n < 20; n++) {
     assert.ok(L.waveSize(n + 1) > L.waveSize(n) || L.waveSize(n) === 90, `wave ${n + 1} is bigger (until the cap)`);
     assert.ok(L.waveScale(n + 1).hp > L.waveScale(n).hp, `wave ${n + 1} is tougher`);
@@ -117,7 +116,7 @@ test('the horde: luchadors rush, mariachis shoot, farmers soak, priests bless; w
   assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 2)), [10, 28, 63]);
   assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 4)), [12, 33, 74]);
   assert.equal(L.waveSize(20, 8), 90);
-  assert.equal(L.waveRoster(6, 2, seeded()).length, L.waveSize(6, 2));
+  assert.equal(L.waveRoster(6, 2, seeded(7)).length, L.waveSize(6, 2));
   assert.ok(L.killPoints('luchador', 'melee') > L.killPoints('luchador', 'gun'));
   assert.equal(L.waveBonus(3), 150);
 });

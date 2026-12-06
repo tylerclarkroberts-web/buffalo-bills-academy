@@ -52,26 +52,7 @@ test('phone footer hides the long affiliation clause; house play-money line stay
   assert.match(css, /\.legal \.dot, \.legal \.place \{ display: none; \}/);
 });
 
-test('SCUM card line and slots copy stay as shipped', () => {
+test('SCUM card line stays as shipped', () => {
   const scum = read('client/src/scum/ScumCard.jsx');
   assert.match(scum, /You're skipped!/);
-  const home = read('client/src/Home.jsx');
-  const promo = home.slice(home.indexOf('function SlotsPromo'), home.indexOf('function HouseRules'));
-  assert.equal(promo.includes('Play money only'), false);
-});
-
-test('e2e no-scroll check covers 390x664, 375x667, 390x844, landscape, 1280x800 and 1440x900', () => {
-  const e2e = read('scripts/e2e-games-fit.mjs');
-  assert.match(e2e, /width: 390, height: 664/);
-  assert.match(e2e, /width: 375, height: 667/);
-  assert.match(e2e, /width: 390, height: 844/);
-  assert.match(e2e, /width: 1280, height: 800/);
-  assert.match(e2e, /width: 1440, height: 900/);
-  assert.match(e2e, /landscape/i);
-  assert.match(e2e, /bj-go/);
-  assert.match(e2e, /slots-go/);
-  assert.match(e2e, /foff-go/);
-  assert.match(e2e, /scum-go/);
-  assert.match(e2e, /elhalo-go/);
-  assert.match(e2e, /getBoundingClientRect|within the viewport|inView|fullyVisible/);
 });

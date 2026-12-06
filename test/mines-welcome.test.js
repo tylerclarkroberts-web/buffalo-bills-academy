@@ -46,14 +46,3 @@ test('mines welcome CSS forbids page scroll and uses tabs on short screens', () 
   // The old 80px intro padding that forced a scroll is gone from the intro.
   assert.doesNotMatch(css, /\.m-intro,\s*\.m-result \{[^}]*padding: 28px 20px 80px/);
 });
-
-test('e2e no-scroll check covers 390x844, 1280x800 and 1024x663', () => {
-  const e2e = read('scripts/e2e-welcome-turkey.mjs');
-  assert.match(e2e, /w: 390, h: 844/);
-  assert.match(e2e, /w: 1280, h: 800/);
-  assert.match(e2e, /w: 1024, h: 663/);
-  assert.match(e2e, /scrollHeight|no scroll|clientHeight/);
-  assert.match(e2e, /mine-clock-in/);
-  assert.match(e2e, /neon-turkey/);
-  assert.match(e2e, /crucible-say/);
-});

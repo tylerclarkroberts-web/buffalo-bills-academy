@@ -25,3 +25,12 @@ export function act(t, name, type, amount, now = 2000) {
   const s = t.seats.find((x) => x && x.name === name);
   G.act(t, s.playerId, { type, amount }, { now });
 }
+
+/** JSON client for a running test server; a non-JSON body comes back as null. */
+export function client(base, token) {
+  const call = async (method, url, body) => {
+    const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  return { get: (u) => call('GET', u), post: (u, b) => call('POST', u, b || {}) };
+}

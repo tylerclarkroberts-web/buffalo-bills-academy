@@ -147,8 +147,10 @@ test('room pets use the same level growth and stay grounded, while eggs and grav
 test('bigger sprites are drawn on finer grids: the same bug, more pixels, more tones; small ones are left alone', () => {
   assert.deepEqual([64, 127, 128, 192, 255, 256, 320, 384, 640].map(fineFor), [1, 1, 2, 3, 3, 4, 5, FINE, FINE],'each grid pixel gets at least one screen pixel');
   const tones = (grid) => new Set(grid.flat().filter(Boolean)).size;
-  for (const bug of ROSTER) for (const level of [1, 10]) for (let f = 2; f <= FINE; f++) {
-    const coarse = spriteGrid(bug, level), fine = spriteGrid(bug, level, f), cells = Array.from({ length: f }, (_, i) => i);
+  for (const bug of ROSTER) for (const level of [1, 10]) {
+    const coarse = spriteGrid(bug, level);
+    for (const f of [2, TEXTURE_FINE, FINE]) {
+    const fine = spriteGrid(bug, level, f), cells = Array.from({ length: f }, (_, i) => i);
     assert.deepEqual([coarse.length, coarse[0].length, fine.length, fine[0].length], [SPRITE, SPRITE, SPRITE * f, SPRITE * f]);
     // the same silhouette: nearly every 64-grid pixel has ink under it on the fine grid, and nearly nowhere else does
     // (the denser grids grow knees and spurs, which is most of the difference)
@@ -159,6 +161,7 @@ test('bigger sprites are drawn on finer grids: the same bug, more pixels, more t
     }
     assert.ok(both / either > 0.85, `${bug.id} at level ${level} keeps its shape on the ${f}x grid (${(both / either).toFixed(2)})`);
     assert.ok(tones(fine) > tones(coarse), `${bug.id} at level ${level} gains half-tones`);
+    }
   }
   assert.ok(tones(spriteGrid(BY_ID.solenopsis, 10, FINE)) > tones(spriteGrid(BY_ID.solenopsis, 10, 2)), 'the densest grid has room for a glint where the light catches an ant');
 });

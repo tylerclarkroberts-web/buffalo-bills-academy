@@ -8,23 +8,15 @@ import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
 import { ElHalo } from '../server/elhalo/index.js';
-import { groundAt } from '../server/elhalo/map.js';
+import { groundAt, rng as seeded } from '../server/elhalo/map.js';
 import { createApp } from '../server/app.js';
+import { client } from './helpers.js';
 import { levelFor } from '../server/engine/creatures.js';
 import { classify } from '../server/admin/report.js';
 
-const seeded = (seed = 19) => { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 const toWave = (m, n) => { m.wave = n - 1; m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1); assert.equal(m.wave, n); };
 const finishWave = (m) => { m.emptyWave = false; m.queue = []; for (const e of m.enemies) e.dead = true; m.tick(0.1); if (m.phase === 'wave') m.tick(0.1); };
-
-function client(base, token) {
-  const call = async (method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { get: (u) => call('GET', u), post: (u, b) => call('POST', u, b || {}) };
-}
 
 test('daily cash and bug XP scale up by wave, with modest bug XP and higher cash', () => {
   for (let w = 1; w <= 15; w++) {
@@ -44,7 +36,7 @@ test('daily cash and bug XP scale up by wave, with modest bug XP and higher cash
 });
 
 test('in-match wave rewards: reserve top-up, RACHA SIN CAER perks (2/4/6), highlights, and reset when downed', () => {
-  const m = new Match({ rnd: seeded() });
+  const m = new Match({ rnd: seeded(19) });
   m.join('t', { name: 'T', nowMs: 0 });
   m.join('j', { name: 'J', nowMs: 0 });
   m.begin('t');
