@@ -164,6 +164,9 @@ test('INTOCABLE: the horde deals no damage, but another player still can', () =>
   assert.equal(t.P.health, 100);
   assert.equal(t.P.shield, 100);
   m.hurtPlayer(t, 40, { x: j.x, z: j.z }, j, 'gun');
+  assert.equal(t.P.shield, 100, 'friendly fire is off by default');
+  m.ff = true;
+  m.hurtPlayer(t, 40, { x: j.x, z: j.z }, j, 'gun');
   assert.ok(t.P.shield < 100, 'PVP still hurts');
 });
 
@@ -287,6 +290,7 @@ test('a power lasts 30 seconds and ends if you go down', () => {
   // a player-sourced hit bypasses invuln and can down you, which strips the power
   assert.ok(m.join('j', { name: 'J', nowMs: 0 }).ok);
   const jj = put(m, 'j', 1, 0);
+  m.ff = true;
   m.hurtPlayer(t, 999, { x: 1, z: 0 }, jj, 'gun');
   assert.ok(t.state === 'downed' || t.P.dead);
   // tick clears the power once you are not alive

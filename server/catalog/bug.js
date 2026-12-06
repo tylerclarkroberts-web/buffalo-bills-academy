@@ -81,7 +81,7 @@ for (const [id, name, price, slot] of WEAR) add({ id: `bugwear-${id}`, name, pri
 add({ id: 'feeder', name: 'Automatic Feeder (14 days)', price: 600, emoji: '🥣', cat: 'bugcare', slot: null, use: 'feeder', days: 14,
   desc: 'A bowl and a recording of you saying "good bug". Keeps Fed and Mood full for 14 days, so your bug stays in top fighting condition while you are away, and adds 9 XP a day. Use another to add 14 days, up to 60 days ahead.' });
 add({ id: 'jar', name: 'Specimen Jar', price: 150, emoji: '🫙', cat: 'bugcare', slot: null, use: 'jar',
-  desc: 'Single use, down the mine. Knock a wild bug out, then throw this: you get three tries before it comes to. A common holds 60% of the time; a rarer one, or one above your bug\'s level, less. Held or not, the jar is spent. With every stall full, the catch goes to GFR Farms. Air holes are your problem.' });
+  desc: 'Single use, down the mine or on a Circuit rare. Knock the wild bug out first, then throw up to 5 times before it wakes: 60% per throw (30% on the Stick Insect, 90% on STEEZE). Held or not, the jar is spent. Arrives at most +2 levels above your bug; goes to GFR Farms if stalls are full.' });
 // retired: each did less than the free button beside it
 add({ id: 'mister', name: 'Auto-Mister', price: 150, emoji: '💧', cat: 'bugcare', slot: null, use: 'clean', retired: true, desc: 'The shopkeeper pulled these after the barn retired the hose. Yours still works: +40 Mood and 6 XP.' });
 add({ id: 'heatlamp', name: 'Cosy Heat Lamp', price: 90, emoji: '💡', cat: 'bugcare', slot: null, use: 'mood', retired: true, desc: 'The shopkeeper pulled these after someone noticed Play is free and better. Yours still works: +40 Mood and 6 XP.' });

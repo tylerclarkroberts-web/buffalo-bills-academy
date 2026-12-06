@@ -25,6 +25,8 @@ const rightOf = (yaw) => ({ x: Math.cos(yaw), z: -Math.sin(yaw) });
 export class Match {
   constructor({ rnd = Math.random, looks = null, onWaveClear = null, bestWave = null } = {}) {
     this.rnd = rnd; this.looks = looks; this.onWaveClear = onWaveClear; this.bestWave = bestWave; // looks: (playerId) => saved look array, or null
+    this.diff = L.DEFAULT_DIFF;   // how hard the match bites; the host sets it in the lobby
+    this.ff = false;              // friendly fire: off by default, so a stray grenade is not a friendship test
     this.players = new Map(); // id -> record (kept for the scoreboard until the match resets)
     this.reset(true);
   }
@@ -95,6 +97,27 @@ export class Match {
     if (!on.some((p) => p.id === this.host)) this.host = on[0]?.id || null;
   }
   setLook(id, look) { const p = this.players.get(id); if (p) p.look = L.cleanLook(look); return p ? p.look : L.cleanLook(look); }
+  // The lobby's two knobs. Only the host may turn them and only before the match starts.
+  setDifficulty(id, diff) {
+    if (this.phase !== 'lobby') return { error: 'the match already started', status: 409 };
+    if (this.host && this.host !== id) return { error: 'only the host can change it', status: 403 };
+    const d = L.DIFF_IDS.includes(diff) ? diff : L.DEFAULT_DIFF;
+    if (d === this.diff) return { ok: true, diff: this.diff };
+    this.diff = d;
+    this.ev('df', d);
+    return { ok: true, diff: d };
+  }
+  setFriendlyFire(id, on) {
+    if (this.phase !== 'lobby') return { error: 'the match already started', status: 409 };
+    if (this.host && this.host !== id) return { error: 'only the host can change it', status: 403 };
+    const v = !!on;
+    if (v === this.ff) return { ok: true, ff: this.ff };
+    this.ff = v;
+    this.ev('ff', v ? 1 : 0);
+    return { ok: true, ff: this.ff };
+  }
+  // how many of them may press an attack at the same time
+  get shooters() { return L.diffOf(this.diff).shooters; }
 
   // ---- the lobby: everyone ready (or the host says go) starts a short countdown
   setReady(id, on) {
@@ -399,14 +422,25 @@ export class Match {
   melee(p) {
     if (!L.tryMelee(p.P, this.t)) return;
     this.ev('ml', p.id);
-    this.cone(p, L.MELEE.range, L.MELEE.damage, 'melee');
+    this.cone(p, L.MELEE.range, L.MELEE.damage, 'melee', true);
   }
-  cone(p, range, dmg, how) {
+  // Is the attacker behind them? The fist does three times the damage from behind.
+  behind(tx, tz, tyaw, ax, az) {
+    const dx = ax - tx, dz = az - tz, l = Math.hypot(dx, dz) || 1;
+    return (dx / l) * -Math.sin(tyaw) + (dz / l) * -Math.cos(tyaw) < -0.35;
+  }
+  cone(p, range, dmg, how, back = false) {
     const f = fwdOf(p.yaw);
     const inCone = (x, z, y, r) => { const dx = x - p.x, dz = z - p.z, dd = Math.hypot(dx, dz); return dd < range + r && Math.abs(y - p.y) < 8 && (dx * f.x + dz * f.z) / (dd || 1) > 0.45; };
     let n = 0;
-    for (const e of this.enemies) if (!e.dead && inCone(e.x, e.z, this.lift(e) + (e.st.fly ? -0.6 : 0), e.st.radius)) { this.hurtEnemy(e, dmg, how, p, p); n++; }
-    for (const q of this.players.values()) if (q !== p && q.joined && q.online && q.state === 'alive' && !q.seat && inCone(q.x, q.z, q.y, P_RADIUS)) { this.hurtPlayer(q, dmg, { x: p.x, z: p.z }, p, how); n++; }
+    for (const e of this.enemies) if (!e.dead && inCone(e.x, e.z, this.lift(e) + (e.st.fly ? -0.6 : 0), e.st.radius)) {
+      const b = back && this.behind(e.x, e.z, e.yaw, p.x, p.z);
+      this.hurtEnemy(e, b ? dmg * L.MELEE.back : dmg, how, p, p, { back: b }); n++;
+    }
+    for (const q of this.players.values()) if (q !== p && q.joined && q.online && q.state === 'alive' && !q.seat && inCone(q.x, q.z, q.y, P_RADIUS)) {
+      const b = back && this.behind(q.x, q.z, q.yaw, p.x, p.z);
+      this.hurtPlayer(q, b ? dmg * L.MELEE.back : dmg, { x: p.x, z: p.z }, p, how, false, b); n++;
+    }
     return n;
   }
   // the machete slices what's in front of you; the hammer slams the ground and throws everything round you
@@ -434,7 +468,7 @@ export class Match {
     this.blast(n, G.radius, G.damage, by, n.kind, 'grenade', 0.5, L.SHOVE[n.kind]);
   }
 
-  hurtEnemy(e, dmg, how, by, from, { head = false, stun = 0, push, quietHit = false } = {}) {
+  hurtEnemy(e, dmg, how, by, from, { head = false, stun = 0, push, quietHit = false, back = false } = {}) {
     if (e.dead) return;
     if (by && by.power) {
       if (by.power.id === 'instakill' && (how === 'gun' || how === 'head')) dmg = Math.max(dmg, e.hp);
@@ -442,6 +476,9 @@ export class Match {
     }
     e.hp -= dmg; e.flash = 1;
     if (stun) e.stunUntil = this.t + stun;
+    // a hit spoils their aim: the shot you land while they are lining you up is worth taking
+    if (e.aiming && this.rnd() < 0.7) { e.aiming = false; e.aimT = 0; e.burstLeft = 0; e.ncool = Math.max(e.ncool, 0.4); }
+    else if (dmg > 0 && this.rnd() < 0.18) e.stunUntil = Math.max(e.stunUntil, this.t + 0.14);
     if (from && !e.st.etereo) { // shoved back from where it came, stepped so big shoves stop at walls and windows instead of passing through
       const k = (push ?? (how === 'melee' ? L.SHOVE.melee : how === 'grenade' ? 0.8 : L.SHOVE.gun)) * (e.st.heavy ? 0.2 : 1) * (e.leapS?.ph === 'air' ? 0 : 1); const dx = e.x - from.x, dz = e.z - from.z, dd = Math.hypot(dx, dz) || 1;
       if (e.st.fly) { e.x += dx / dd * k; e.z += dz / dd * k; canyonCollide(e, e.st.radius); }
@@ -453,7 +490,7 @@ export class Match {
         e.y = groundAt(e.x, e.z, e.y);
       }
     }
-    if (by) { by.pts += MATCH.points.hit + (head ? MATCH.points.head : 0); by.score += MATCH.points.hit + (head ? MATCH.points.head : 0); if (!quietHit) this.ev('hm', by.id, head ? 1 : 0); }
+    if (by) { by.pts += MATCH.points.hit + (head ? MATCH.points.head : 0); by.score += MATCH.points.hit + (head ? MATCH.points.head : 0); if (!quietHit) this.ev('hm', by.id, head ? 1 : 0, back ? 1 : 0); }
     if (e.hp > 0) return;
     e.dead = true;
     if (this.phase === 'wave' && by?.id) this.lastWaveKiller = by.id;
@@ -461,20 +498,28 @@ export class Match {
     if (by) { by.kills++; by.pts += pts; by.score += pts; if (head) by.heads++; if (how === 'melee') by.melee = (by.melee || 0) + 1; }
     this.ev('k', e.id, TYPE_IDX[e.type], r2(e.x), r2(this.lift(e)), r2(e.z), by ? by.id : null, how);
     const roll = this.rnd();
-    const kind = roll < 0.18 ? 'ammo' : roll < 0.26 ? 'health' : roll < 0.3 ? 'frag' : roll < 0.33 ? 'sticky' : null;
+    const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
     if (kind && this.pickups.length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
+    // the big ones leave their gun behind: a wave 10 kill is worth walking into
+    const drop = L.WEAPON_DROPS[e.type];
+    if (drop && this.pickups.length < 16) this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: 60 });
   }
 
-  hurtPlayer(q, amount, from, by, how, head = false) {
+  hurtPlayer(q, amount, from, by, how, head = false, back = false) {
     if (q.state !== 'alive') return;
     if (this.calm && !(by && by.id)) return; // test hook: the horde is all bark
-    // INTOCABLE stops horde damage only. Other players can still hurt you in PVP.
     const fromPlayer = by && by.id && this.players.has(by.id);
+    // Friendly fire is off by default: a stray grenade should not end a friendship. The host can turn it on.
+    if (fromPlayer && by !== q && !this.ff) {
+      if (this.t - (q.ffT || -Infinity) > 1.5) { q.ffT = this.t; this.ev('ffb', q.id); }
+      return;
+    }
+    // INTOCABLE stops horde damage only. Other players can still hurt you in PVP.
     if (q.power?.id === 'invuln' && !fromPlayer) { this.ev('blk', q.id); return; }
     const r = L.applyDamage(q.P, amount, this.t);
     q.dmg = (q.dmg || 0) + r.toShield + r.toHealth;
     this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);
-    if (by && by.id && by !== q) this.ev('hm', by.id, head ? 1 : 0);
+    if (by && by.id && by !== q) this.ev('hm', by.id, head ? 1 : 0, back ? 1 : 0);
     if (!r.dead) return;
     this.exitJeep(q, true);
     q.state = 'downed'; q.until = this.t + MATCH.downedSecs; q.deaths++; q.act = false;
@@ -533,9 +578,11 @@ export class Match {
       if (who) {
         if (k.kind === 'ammo') { who.ammo++; took = true; }
         else if (k.kind === 'health' && who.P.health < L.HEALTH.max) { L.heal(who.P, 40); took = true; }
+        else if (k.kind === 'chaleco') { const max = who.shMax || L.SHIELD.max; if (who.P.shield < max) { who.P.shield = Math.min(max, who.P.shield + L.ARMOR.amount); took = true; } }
         else if (k.kind === 'frag' || k.kind === 'sticky') took = L.addGrenade(who.P, 1, k.kind, L.streakTier(who.streak)?.extraNade || 0) > 0;
+        else if (k.kind === 'weapon' && k.w) took = this.takeWeapon(who, k.w);
       }
-      if (took) this.ev('pk', k.id, who.id, k.kind);
+      if (took) this.ev('pk', k.id, who.id, k.kind, k.w);
       if (took || k.life <= 0) this.pickups.splice(i, 1);
     }
     for (const e of this.enemies) if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 6);
@@ -574,7 +621,7 @@ export class Match {
       this.ev('wave', this.wave); return;
     }
     if (this.phase === 'wave') {
-      const sc = L.waveScale(this.wave);
+      const sc = L.waveScale(this.wave, this.diff);
       if (this.queue.length && t >= this.spawnT && this.enemies.length < MATCH.maxAlive) {
         const i = this.queue.findIndex((ty) => !ENEMIES[ty].cap || this.enemies.filter((e) => e.type === ty).length < ENEMIES[ty].cap);
         if (i >= 0) { this.spawn(this.queue.splice(i, 1)[0], sc); this.spawnT = t + sc.gap; }
@@ -640,7 +687,23 @@ export class Match {
     p.wv++; this.ev('tg', p.id, id, r);
   }
 
-  spawn(type, sc = L.waveScale(this.wave || 1)) {
+  // A gun off the ground goes into the other hand. If you already carry it, it just tops up.
+  takeWeapon(p, id) {
+    if (!L.WEAPONS[id] || !p.slots.length) return false;
+    if (p.P.weapons[id]) { L.refillWeapon(p.P, id); p.P.current = p.w; p.wv++; return true; }
+    const other = p.slots.find((s) => s !== p.w) ?? p.slots[0];
+    const i = p.slots.indexOf(other);
+    if (i >= 0) p.slots[i] = id;
+    const keep = {};
+    for (const s of p.slots) keep[s] = p.P.weapons[s] || L.loadout(s);
+    if (p.P.weapons.torreta) keep.torreta = p.P.weapons.torreta;
+    p.P.weapons = keep;
+    p.P.current = p.w;
+    p.wv++;
+    return true;
+  }
+
+  spawn(type, sc = L.waveScale(this.wave || 1, this.diff)) {
     const ps = this.alive();
     const opts = ENEMY_SPAWNS.map(([x, z]) => ({ x, z, d: ps.length ? Math.min(...ps.map((p) => Math.hypot(p.x - x, p.z - z))) : 99 }));
     let pool = opts.filter((o) => o.d > 22); if (!pool.length) pool = opts.sort((a, b) => b.d - a.d).slice(0, 3);
@@ -650,6 +713,7 @@ export class Match {
       hp: Math.round(st.hp * sc.hp), maxHp: Math.round(st.hp * sc.hp), spd: st.speed * sc.speed * (0.92 + this.rnd() * 0.16), dmg: sc.damage,
       cool: 0.8 + this.rnd(), tcool: 1 + this.rnd() * 2, tackle: 0, tdir: null, ncool: 1 + this.rnd(), bcool: 2, haste: 0, state: 'walk', act: 0,
       target: null, retarget: 0, route: null, hist: [], chk: { x: 0, z: 0, t: 0 }, detour: null, los: false, losT: 0, flash: 0, strafe: this.rnd() < 0.5 ? 1 : -1, strafeT: 0, dead: false,
+      side: this.rnd() < 0.5 ? 1 : -1, hold: false, aiming: false, aimT: 0, burstLeft: 0, burstT: 0, repos: null, reposT: 2 + this.rnd() * 3,
       stunUntil: 0, jit: 0, jx: 0, jz: 0, wolf: false, shiftT: st.shift ? st.shift.every * this.rnd() : 0, wailT: st.wail ? 3 + this.rnd() * 3 : 0, blinkT: st.blink ? st.blink.every : 0,
       climb: null, swoop: 0, rise: 0, fortRoute: null, leapS: null, lcool: st.leap ? 1.5 + this.rnd() * 2 : 0, grabT: 0, recover: 0 };
     e.y = groundAt(e.x, e.z, 50);
@@ -662,6 +726,7 @@ export class Match {
   // ---- enemy brains
   ai(dt) {
     const t = this.t, ps = this.alive();
+    this.assignTokens(ps);
     for (const e of this.enemies) {
       if (e.dead) continue;
       if (e.fling) { this.tickFling(e, dt); continue; }
@@ -673,7 +738,9 @@ export class Match {
         else continue; // in the air off La Bufadora: no walking or leaping this tick
       }
       const st = e.st;
-      e.cool -= dt; e.tcool -= dt; e.ncool -= dt; e.bcool -= dt; e.strafeT -= dt; e.lcool -= dt; if (e.act > 0) e.act -= dt;
+      e.cool -= dt; e.tcool -= dt; e.ncool -= dt; e.bcool -= dt; e.strafeT -= dt; e.lcool -= dt;
+      e.aimT -= dt; e.burstT -= dt; e.reposT -= dt;   // the tell, the burst and the search for cover
+      if (e.act > 0) e.act -= dt;
       e.retarget -= dt;
       if (e.retarget <= 0 || !e.target || e.target.state !== 'alive' || !e.target.online || !e.target.joined || e.target.power?.id === 'invis') {
         e.retarget = 1; e.target = null; let bd = Infinity;
@@ -695,11 +762,12 @@ export class Match {
       if (e.grabT > 0) { this.grabStep(e, tg, dt); continue; }
       if (st.fly) { this.flyer(e, tg, spd, dt); continue; }
       if (st.etereo) { this.etereo(e, tg, spd, dt, ps); continue; }
+      if (st.role === 'ranged') { this.aiRanged(e, tg, spd, dt); continue; }
       const goal = this.goalFor(e, tg, dt);
       let dx = goal.x - e.x, dz = goal.z - e.z; const gd = Math.hypot(dx, dz) || 1; dx /= gd; dz /= gd;
       const tdx = tg.x - e.x, tdz = tg.z - e.z, d = Math.hypot(tdx, tdz) || 1;
       const direct = goal.direct;
-      if (e.losT <= 0) { e.losT = 0.4; const o = { x: e.x, y: e.y + st.height * 0.85, z: e.z }, to = { x: tg.x - o.x, y: tg.y + 1.2 - o.y, z: tg.z - o.z }; const l = Math.hypot(to.x, to.y, to.z) || 1; e.los = wallDist(o, { x: to.x / l, y: to.y / l, z: to.z / l }, l) >= l - 0.4; } else e.losT -= dt;
+      this.updateLos(e, tg, dt);
       const close = d < st.reach && Math.abs(tg.y - e.y) < 1.6;
       let vx = 0, vz = 0;
       if (st.leap && e.lcool <= 0 && direct && e.los && d >= st.leap.min && d <= st.leap.range && Math.abs(tg.y - e.y) < (st.leap.dy || 3.5) && this.leapOk(e, tg)) {
@@ -717,24 +785,169 @@ export class Match {
       } else if (st.tackle && direct && e.los && d < st.tackle.range && d > 2.2 && e.tcool <= 0 && (!st.shift || e.wolf)) {
         e.tackle = st.tackle.time; e.tcool = st.tackle.cool; e.tdir = { x: tdx / d, z: tdz / d }; e.state = 'tackle'; this.ev('tk', e.id);
         vx = e.tdir.x; vz = e.tdir.z; spd = e.spd * st.tackle.speed;
-      } else if (e.type === 'mariachi' && direct && e.los && d < st.note.range) {
-        const keep = st.note.keep;
-        if (e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = 1.4 + this.rnd() * 1.8; }
-        if (d > keep + 3) { vx = dx; vz = dz; } else if (d < keep - 4) { vx = -tdx / d * 0.8; vz = -tdz / d * 0.8; } else { vx = -tdz / d * e.strafe * 0.7; vz = tdx / d * e.strafe * 0.7; }
-        if (e.ncool <= 0) { e.ncool = st.note.every * (0.8 + this.rnd() * 0.5); e.state = 'shoot'; e.act = 0.35; this.note(e, tg); }
-      } else if (e.type === 'padre' && direct && d < st.keep && e.los) {
-        if (e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = 2 + this.rnd() * 2; }
-        vx = -tdz / d * e.strafe * 0.5; vz = tdx / d * e.strafe * 0.5;
       } else { vx = dx; vz = dz; }
+      // they come round you instead of piling into the same spot: the horde spreads out and closes in
+      if (d < 8 && direct && e.state !== 'hit' && e.state !== 'tackle') {
+        // the closer they get the less they push off, so they still arrive: they spread out, they do not orbit
+        const ring = Math.max(0, Math.min(1, (d - st.reach) / 5));
+        const tan = { x: -tdz / d * e.side, z: tdx / d * e.side };
+        vx = vx * (1 - 0.5 * ring) + tan.x * 0.5 * ring; vz = vz * (1 - 0.5 * ring) + tan.z * 0.5 * ring;
+      }
+      // a farmer throws his pitchfork on the way in and a chupacabra spits: they still keep coming
+      const lob = this.projOf(e);
+      if (lob) this.fireProjectile(e, tg, lob, !e.hold && e.los && d > st.reach + 0.8 && d < lob.range);
       // the chupacabra never moves in a straight line for long: little sideways jerks
       if (st.jitter && e.state === 'walk') { e.jit -= dt; if (e.jit <= 0) { e.jit = 0.2 + this.rnd() * 0.45; const a = (this.rnd() - 0.5) * 1.6; e.jx = -vz * a; e.jz = vx * a; } vx += e.jx; vz += e.jz; }
-      if (e.type === 'padre' && e.bcool <= 0) {
-        e.bcool = st.bless.every; let n = 0;
-        for (const o of this.enemies) { if (o.dead || Math.hypot(o.x - e.x, o.z - e.z) > st.bless.radius) continue; o.hp = Math.min(o.maxHp, o.hp + o.maxHp * st.bless.heal); if (o !== e) { o.haste = t + st.bless.time; n++; } }
-        if (n) { e.state = 'bless'; e.act = 0.6; this.ev('bl', e.id); }
-      }
+      this.blessFoes(e);
       this.stepEnemy(e, vx, vz, spd, dt, tg);
     }
+  }
+  // What it throws or fires, if it throws or fires anything at all.
+  projOf(e) { return e.st.proj || e.st.note || null; }
+
+  // The padre blesses the ones around him: they heal up and hurry along.
+  blessFoes(e) {
+    if (e.type !== 'padre' || e.bcool > 0) return;
+    const t = this.t, st = e.st;
+    e.bcool = st.bless.every; let n = 0;
+    for (const o of this.enemies) { if (o.dead || Math.hypot(o.x - e.x, o.z - e.z) > st.bless.radius) continue; o.hp = Math.min(o.maxHp, o.hp + o.maxHp * st.bless.heal); if (o !== e) { o.haste = t + st.bless.time; n++; } }
+    if (n) { e.state = 'bless'; e.act = 0.6; this.ev('bl', e.id); }
+  }
+
+  // The horde is not a firing squad. Only so many of them may press an attack at the same time, per player:
+  // the rest circle, shout and wait their turn. Without this, wave 8 is a wall of bullets and nobody has a chance.
+  assignTokens(ps) {
+    const cap = this.shooters;
+    const per = new Map(ps.map((p) => [p.id, 0]));
+    const cands = [];
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const p = e.target;
+      if (!p || p.state !== 'alive' || !p.joined) { e.hold = false; continue; }
+      const d = Math.hypot(e.x - p.x, e.z - p.z);
+      if (d > 48) { e.hold = false; continue; }
+      cands.push({ e, p, d, shooter: !!this.projOf(e) });
+    }
+    // the ones who can shoot from far away go first; the rest of the queue is by how close they are
+    cands.sort((a, b) => (b.shooter - a.shooter) || (a.d - b.d));
+    for (const c of cands) {
+      if (!c.shooter) { c.e.hold = false; continue; }
+      const n = per.get(c.p.id) || 0;
+      if (n >= cap) { c.e.hold = true; continue; }
+      per.set(c.p.id, n + 1);
+      c.e.hold = false;
+    }
+  }
+  // Does the straight line from a to b run into a wall or the rock? A thing moving faster than the tick
+  // would otherwise step straight through a thin wall.
+  segBlocked(a, b) {
+    if (insideSolid(b)) return true;
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz);
+    if (l <= 1e-6) return false;
+    return wallDist(a, { x: dx / l, y: dy / l, z: dz / l }, l, true) < l - 1e-6;
+  }
+  // Does it have a clear line on the player? Checked a few times a second, not every frame.
+  updateLos(e, tg, dt) {
+    if (e.losT > 0) { e.losT -= dt; return e.los; }
+    e.losT = 0.4;
+    const st = e.st;
+    const o = { x: e.x, y: e.y + st.height * 0.85, z: e.z };
+    const to = { x: tg.x - o.x, y: tg.y + 1.2 - o.y, z: tg.z - o.z };
+    const l = Math.hypot(to.x, to.y, to.z) || 1;
+    e.los = wallDist(o, { x: to.x / l, y: to.y / l, z: to.z / l }, l) >= l - 0.4;
+    return e.los;
+  }
+  // A shooter does not come at you. It holds its distance, slides sideways, breaks the line when you have had a
+  // good look at it, and fires in bursts with a tell in front of every volley.
+  aiRanged(e, tg, spd, dt) {
+    const pr = this.projOf(e);
+    const dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
+    this.updateLos(e, tg, dt);
+    let vx = 0, vz = 0;
+    if (e.hold) {
+      // no shot this round: it hangs back at the edge of the fight and waits its turn
+      const g = this.around(e, { x: tg.x - dx / d * (pr.keep + 7), z: tg.z - dz / d * (pr.keep + 7) }, null);
+      vx = g.x - e.x; vz = g.z - e.z;
+      e.state = 'idle';
+    } else if (!e.los) {
+      // no line on you: come round until there is one
+      e.repos = null;
+      const g = this.around(e, tg, null);
+      vx = g.x - e.x; vz = g.z - e.z;
+      e.state = 'walk';
+    } else if (e.repos) {
+      vx = e.repos.x - e.x; vz = e.repos.z - e.z;
+      if (Math.hypot(vx, vz) < 1.2) e.repos = null;
+      e.state = 'walk';
+    } else if (d < pr.keep * 0.7) { vx = -dx / d; vz = -dz / d; e.state = 'walk'; }     // too close: back off
+    else if (d > pr.keep * 1.25) { vx = dx / d; vz = dz / d; e.state = 'walk'; }          // too far: come in
+    else {
+      if (e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = 1.1 + this.rnd() * 1.7; }
+      vx = -dz / d * e.strafe; vz = dx / d * e.strafe;
+      e.state = 'walk';
+    }
+    // every so often it goes looking for a corner the player cannot see it from
+    if (e.reposT <= 0) { e.reposT = 6 + this.rnd() * 5; e.repos = this.pickCover(e, tg, pr); }
+    e.yaw = Math.atan2(-dx, -dz);   // it always faces you, so the tell reads
+    this.blessFoes(e);
+    this.fireProjectile(e, tg, pr, !e.hold && e.los && d < pr.range);
+    this.stepEnemy(e, vx, vz, spd, dt, tg);
+  }
+  // Somewhere out of the player's sight: off to one side, round a corner.
+  pickCover(e, tg, pr) {
+    const dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
+    const px = -dz / d, pz = dx / d;
+    const R = pr.keep * (1 + this.rnd() * 0.6);
+    let best = null, score = -Infinity;
+    for (const s of [-1, 1]) for (const rr of [R, R * 1.5]) {
+      const x = tg.x + px * s * rr, z = tg.z + pz * s * rr;
+      if (!inCanyon(x, z, 0.8)) continue;
+      const o = { x, y: groundAt(x, z, 50) + 1.5, z };
+      const to = { x: tg.x - o.x, y: tg.y + 1.2 - o.y, z: tg.z - o.z };
+      const l = Math.hypot(to.x, to.y, to.z) || 1;
+      const hidden = wallDist(o, { x: to.x / l, y: to.y / l, z: to.z / l }, l) < l - 0.5;
+      const sc = (hidden ? 2 : 0) - Math.hypot(x - e.x, z - e.z) / 60;
+      if (sc > score) { score = sc; best = { x, z }; }
+    }
+    return best;
+  }
+  // A volley, with a tell: it stops and lines you up, then fires. A hit in the middle of the aim spoils it.
+  fireProjectile(e, tg, pr, allow) {
+    if (e.burstLeft > 0) {
+      if (e.burstT <= 0) { this.shootAt(e, tg, pr); e.burstLeft--; e.burstT = pr.burstGap || 0.18; }
+      return;
+    }
+    if (e.aiming) {
+      e.state = 'shoot'; e.act = 0.25;
+      if (e.aimT <= 0) { e.aiming = false; e.burstLeft = Math.max(1, pr.burst || 1); e.burstT = 0; }
+      return;
+    }
+    if (!allow || e.ncool > 0) return;
+    e.aiming = true;
+    e.aimT = Math.max(0.15, pr.aim || 0.4);   // the tell
+    e.ncool = pr.every * (0.85 + this.rnd() * 0.4);
+  }
+  // One shot. The spread grows with the distance: the first of a volley is the wildest.
+  shootAt(e, tg, pr) {
+    const o = { x: e.x, y: this.lift(e) + e.st.height * 0.8, z: e.z };
+    const dx = tg.x - o.x, dz = tg.z - o.z;
+    let vx = dx, vy = tg.y + 1.0 - o.y, vz = dz;
+    if (pr.grav) {
+      // lobbed: the low arc that lands on you
+      const L = Math.hypot(dx, dz) || 0.001, H = (tg.y + 1.0) - o.y, g = pr.grav, v = pr.speed, v2 = v * v;
+      const disc = v2 * v2 - g * (g * L * L + 2 * H * v2);
+      if (disc > 0) {
+        const ang = Math.atan2(v2 - Math.sqrt(disc), g * L);
+        vx = Math.cos(ang) * v * (dx / L); vz = Math.cos(ang) * v * (dz / L); vy = Math.sin(ang) * v;
+      }
+    }
+    const l = Math.hypot(vx, vy, vz) || 1;
+    const sp = (pr.spread || 0.04) * (1 + l / 35);
+    vx = vx / l + (this.rnd() - 0.5) * sp; vy = vy / l + (this.rnd() - 0.5) * sp * 0.7; vz = vz / l + (this.rnd() - 0.5) * sp;
+    const n = Math.hypot(vx, vy, vz) || 1;
+    this.notes.push({ id: this.nextId++, x: o.x, y: o.y, z: o.z, vx: vx / n * pr.speed, vy: vy / n * pr.speed, vz: vz / n * pr.speed,
+      life: 3.4, dmg: pr.damage * e.dmg, fx: e.x, fz: e.z, kind: pr.kind || 0, grav: pr.grav || 0, spin: (this.rnd() - 0.5) * 9 });
+    this.ev('nt', e.id);
   }
   // ---- the big jumps: the luchador volador's eagle dive (long and high) and the gordo's belly flop (short and heavy).
   // Telegraphed: a crouch and a shout first ('ag'), then the landing spot is fixed where the target stood at take-off and
@@ -972,22 +1185,17 @@ export class Match {
     return { x: p.x, z: p.z };
   }
 
-  note(e, tg) {
-    const o = { x: e.x - Math.sin(e.yaw) * 0.4, y: e.y + 1.45, z: e.z - Math.cos(e.yaw) * 0.4 };
-    const aim = { x: tg.x + (this.rnd() - 0.5) * 1.2 - o.x, y: tg.y + 1.1 + (this.rnd() - 0.5) * 0.6 - o.y, z: tg.z + (this.rnd() - 0.5) * 1.2 - o.z };
-    const l = Math.hypot(aim.x, aim.y, aim.z) || 1, sp = e.st.note.speed;
-    this.notes.push({ id: this.nextId++, ...o, vx: aim.x / l * sp, vy: aim.y / l * sp, vz: aim.z / l * sp, life: 2.6, dmg: e.st.note.damage * e.dmg, fx: e.x, fz: e.z });
-    this.ev('nt', e.id);
-  }
   projectiles(dt) {
     const ps = this.alive();
     for (let i = this.notes.length - 1; i >= 0; i--) {
       const n = this.notes[i]; n.life -= dt; let gone = n.life <= 0;
       for (let s = 0; s < 3 && !gone; s++) {
+        if (n.grav) n.vy -= n.grav * (dt / 3);
+        const was = { x: n.x, y: n.y, z: n.z };
         n.x += n.vx * dt / 3; n.y += n.vy * dt / 3; n.z += n.vz * dt / 3;
         const hit = ps.find((p) => Math.hypot(n.x - p.x, (n.y - p.y - 1.0) * 0.8, n.z - p.z) < 0.65);
         if (hit) { this.hurtPlayer(hit, n.dmg, { x: n.fx, z: n.fz }, null, 'note'); gone = true; }
-        else if (n.y < terrain(n.x, n.z) || insideSolid(n)) gone = true;
+        else if (n.y < terrain(n.x, n.z) || this.segBlocked(was, n)) gone = true;
       }
       if (gone) this.notes.splice(i, 1);
     }
@@ -1502,10 +1710,11 @@ export class Match {
     const s = {
       t: r2(this.t), ph: this.phase, wv: this.wave, cd: ['break', 'over', 'truck'].includes(this.phase) ? Math.max(0, Math.ceil(this.phaseUntil - this.t)) : 0,
       left: this.queue.length + this.enemies.filter((e) => !e.dead).length, pl, en, host: this.host, nt: this.night ? 1 : 0,
+      df: this.diff, ff: this.ff ? 1 : 0,
       dg: dogsAt(this.t).map((d) => [r2(d.x), r2(d.z), r2(d.yaw), d.gait]), el: eloteShout(this.t),
-      pj: this.notes.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z)]), gr: this.nades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z), NADE_IDX[g.kind], g.on ? 1 : 0]),
+      pj: this.notes.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z), n.kind || 0]), gr: this.nades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z), NADE_IDX[g.kind], g.on ? 1 : 0]),
       pr: this.shots.map((q) => [q.id, q.kind === 'rocket' ? 0 : 1, r2(q.x), r2(q.y), r2(q.z)]),
-      pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z)]),
+      pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || 0]),
       tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0] : 0,
       jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.ty), r2(j.tp)] : 0,
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],

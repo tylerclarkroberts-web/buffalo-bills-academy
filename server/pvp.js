@@ -48,18 +48,17 @@ export const PVP = {
 export const WILD = {
   reach: 1.6,   // tiles, by the server's copy of where the miner is: this close and it goes for your bug (the page asks at about one)
   holdMs: 30e3, // it stands its ground while a miner decides: the fight can start from where it was up to this long ago
-  throws: 3,    // jars you can throw at a knocked-out bug before it comes to and is gone
-  jarBase: 0.6, // the chance one throw holds a common bug no higher than yours
-  jarRarity: { 1: 1, 2: 0.8, 3: 0.55, 4: 0.2 }, // an uncommon, a rare and a legendary are each harder to keep in a jar
-  jarPerLevel: 0.2, jarLeast: 0.3, // so is a wild bug above your bug's level
-  keepAbove: 2,                    // and it arrives at most this many levels above the bug that beat it
+  throws: 5,    // jars you can throw at a knocked-out bug before it comes to and is gone
+  jarBase: 0.6, // flat 60% per throw for ordinary wild bugs, rarities and level gaps once you earn the knockout
+  keepAbove: 2, // and it arrives at most this many levels above the bug that beat it
 };
-/** The chance one throw holds: by how rare it is and how many levels (`above`) it has on the bug that knocked it out. */
-export const jarChance = (rarity = 1, above = 0) => WILD.jarBase * (WILD.jarRarity[rarity] ?? 1) * Math.max(WILD.jarLeast, 1 - WILD.jarPerLevel * Math.max(0, above));
+/** The chance one throw holds: flat WILD.jarBase (knocking out a tougher or rarer bug is already the hard part). */
+export const jarChance = (_rarity = 1, _above = 0) => WILD.jarBase;
 /** The level a caught bug arrives at: its own, but no more than WILD.keepAbove over the bug that caught it. */
 export const caughtLevel = (wildLevel, catcherLevel) => Math.min(wildLevel, catcherLevel + WILD.keepAbove);
-// The Lord Howe Island stick insect, once knocked out, is a flat 1% a throw. Own stream (jarInt), never randInt.
-export const STICK_ID = 'dryococelus', STICK_JAR_CHANCE = 0.01, STICK_JAR_SIDES = 10000;
+// The Lord Howe Island stick insect: a Stage III level-30 raid boss in the tunnels, with 30% jar odds once downed. Own stream (jarInt), never randInt.
+export const STICK_ID = 'dryococelus', STICK_JAR_CHANCE = 0.3, STICK_JAR_SIDES = 10000;
+export const STICK_BOSS = { evo: 2, mood: 100, gear: 0.06, defense: 0.06, trained: 0.5, lunch: { name: 'Melaleuca Leaf', heal: 15 }, battle: { stance: 'guarded' } };
 
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const LOANER = { species: 'onymacris', name: 'Gerald', level: 1 }; // the Foreman's lunchbox beetle
@@ -354,7 +353,7 @@ export class Pvp {
       bugs: { a: { bornAt: mine.bornAt, xp: mine.xp, cap: mine.cap }, b: null }, benched: { a: null, b: null },
       rage: this.barn.gymOf?.(this.barn.penOf(a, bug))?.rage || 0 }; // the Bug Gym: its roid rage chance, as it walked in
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], bugs: [mine.bornAt, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
-      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
+      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(this.isStick(wild) ? STICK_BOSS : {}), ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
       onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id);
     this.mines.holds.delete(a); const pr = this.presence.get(a); if (pr) pr.lastBattle = id;

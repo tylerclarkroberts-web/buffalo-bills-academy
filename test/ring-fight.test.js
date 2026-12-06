@@ -195,3 +195,20 @@ test('a restart mid-fight calls it off: both stakes go back and nobody is paid o
   assert.deepEqual([cash(host), cash(guest)], start);
   assert.deepEqual(view.pen.record, { w: 0, l: 0, d: 0 });
 });
+
+test('incoming challenge odds preview against full HP if the challenger later fainted', async t => {
+  const f = await fixture(t), { host, guest, hatch } = f;
+  hatch(host.id, 4); hatch(guest.id, 2);
+  f.barn.doc.pens[host.id].species = 'nemoptera';
+  f.barn.doc.pens[guest.id].species = 'macrodontia';
+  f.barn.save();
+  assert.equal((await host.api('POST', '/api/barn/challenges', { to: guest.id, stake: 0 })).status, 200);
+  // Challenger is later knocked out and has 0 HP while waiting on Bug Center recovery
+  f.barn.doc.pens[host.id].faintedAt = f.clock.now;
+  delete f.barn.doc.pens[host.id].healthLeft;
+  f.barn.save();
+  const inc = (await guest.api('GET', '/api/barn')).body.challenges.incoming[0];
+  assert.equal(inc.fromHp.hp, 0);
+  assert.ok(inc.wait);
+  assert.equal(Math.round((1 - inc.line) * 100), 10, 'previews post-Bug-Center odds instead of treating fainted foe as 1 HP');
+});

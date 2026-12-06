@@ -42,9 +42,9 @@ export const CAST = [
     look: { hat: '#c0392b', shirt: '#2f5d50', skin: '#c68a64', hair: '#2a1a14', beard: null, bulk: 0.9, hunch: 0.05, face: 'patch' },
     hello: ['Got a light? No? Then listen.', 'Lost the first lung to a jar of something purple. Ask away.', 'Speak up, hon. The left ear\'s in a jar too.'],
     tips: [
-      'A jar holds a common bug six times in ten, if it\'s no higher level than yours. You get three throws before it comes to and walks off.',
-      'Uncommons are harder to keep. Rares harder yet. A legendary holds about one throw in eight. Bring patience. Bring three jars.',
-      'Every level the wild bug\'s got on yours knocks a fifth off your jar. It never drops below three tenths of the usual, though.',
+      'A jar holds a wild bug six times in ten, whatever its rarity or level. You get five throws before it comes to and walks off.',
+      'Knocking out a tough or rare bug is the hard part. Once it is out cold, a Specimen Jar has the same sixty percent chance on every throw.',
+      'Only exceptions are STEEZE at ninety percent and that giant Level 30 Stick Insect boss deep down — thirty percent a jar if you can drop it.',
       'A bug you jar shows up at most two levels over the one that caught it. Caught a level 9 with a level 3? Congratulations on your level 5.',
       'Every miner today\'s chasing the same five to eight wild bugs. Jar one and it\'s gone for everybody. Early bird gets the beetle.',
       'Fight a wild bug, win or lose, and it leaves your shift. Lose and it\'s still out there for the next fella.',

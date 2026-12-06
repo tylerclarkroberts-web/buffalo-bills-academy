@@ -27,16 +27,17 @@ function setup(t) {
   return { clock, store, accounts, barn, keep, of, type, cash: () => store.players.a.bankroll };
 }
 
-test('the bounty takes every type in turn and pays a little over the jars a catch costs', () => {
+test('the bounty takes every type in turn, pays over the jars a catch costs, and more for rarer bugs', () => {
   const start = Date.parse('2031-06-15T18:00:00Z');
   assert.equal(new Set(LIVE_TYPES.map((_, i) => bountyType(start + i * DAY))).size, LIVE_TYPES.length);
   const jar = BUG_ITEMS.find((x) => x.id === 'jar').price;
   for (const [rarity, pay] of Object.entries(BOUNTY)) {
     const cost = jar / jarChance(Number(rarity)); // the jars one catch takes on average, at no more than your bug's level
-    assert.ok(pay > cost && pay < cost * 1.4, `rarity ${rarity}: pays ${pay}, costs ${Math.round(cost)}`);
+    assert.ok(pay > cost && pay < cost * 2.5, `rarity ${rarity}: pays ${pay}, costs ${Math.round(cost)}`);
   }
+  assert.ok(BOUNTY[1] < BOUNTY[2] && BOUNTY[2] < BOUNTY[3]);
   assert.equal(BOUNTY[LEGENDARY], undefined);
-  assert.equal(WILD.throws, 3);
+  assert.equal(WILD.throws, 5);
 });
 
 test('he buys one bug a day, from a stall or the farm, and pays once', (t) => {
