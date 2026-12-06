@@ -31,7 +31,6 @@ export const CHILE_POWERS = [
 
 export const CHILE_IDS = CHILE_POWERS.map((p) => p.id);
 export const CHILE_BY_ID = Object.fromEntries(CHILE_POWERS.map((p) => [p.id, p]));
-export const CHILE_IDX = Object.fromEntries(CHILE_IDS.map((id, i) => [id, i]));
 
 export const CHILE = {
   duration: CHILE_DURATION,

@@ -8,7 +8,7 @@
 // with the ball; tap the posse as they swarm you to bulldoze them out of the way, and do not let three get on you at once.
 // Score = 120 per runner bulldozed. The match itself is a server roll at 60% for the posse.
 import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, sfx, buzz, clamp, offscreen, plate, meter, softShadow, cowpoke, headSprite, SEAT_COLORS, star } from '../kit.js';
+import { PAL, TAU, rng, sfx, buzz, clamp, offscreen, plate, meter, cowpoke, headSprite, SEAT_COLORS, star } from '../kit.js';
 import { juggernaut, chibi, arena } from './art.js';
 import { P5, hazard, shout } from '../p5/style.js';
 

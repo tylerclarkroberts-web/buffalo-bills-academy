@@ -146,10 +146,6 @@ function scriptAt(state) {
   return PREVIEW_HANDS[state.handIndex % PREVIEW_HANDS.length];
 }
 
-function cuesDue(script, elapsed, fromCue) {
-  return script.cues.filter((c) => c.at <= elapsed).length > fromCue ? script.cues.slice(0, script.cues.filter((c) => c.at <= elapsed).length) : script.cues.filter((c, i) => i < fromCue);
-}
-
 function appliedCueCount(state) {
   return state._cuesApplied || 0;
 }

@@ -1,6 +1,5 @@
 // General Store catalog (v34), part 1: things you wear. Data only: every item is { id, name, cat, slot, price, desc, look }.
 // `look.shape` picks a drawing in client/src/avatar/wear.js; `c`/`c2` are its colours. All cosmetic.
-const T = { cheap: [25, 60, 90, 120, 150], medium: [300, 450, 600, 750, 900], expensive: [1500, 2500, 4000, 6000], crazy: [20000] };
 const items = [];
 const add = (o) => items.push({ kind: 'avatar', ...o });
 
@@ -115,4 +114,3 @@ const ACC = [
 for (const [shape, name, c, price, desc] of ACC) add({ id: `acc-${shape}`, name, cat: 'extras', slot: 'acc', price, desc, look: { shape, c } });
 
 export const AVATAR_ITEMS = items;
-export { T as PRICE_TIERS };

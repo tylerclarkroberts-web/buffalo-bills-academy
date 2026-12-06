@@ -15,7 +15,6 @@ import { PUSH_FOLD_MAX_BB, SOURCES, classIx, topPct } from './preflop-charts.js'
 export const ADVICE_TRIALS = 10000; // ~±1% at 95%; about 20 ms even nine-handed
 const CARD = /^[2-9TJQKA][shdc]$/;
 const FULL = []; for (const s of SUITS) for (const r of RANKS) FULL.push(r + s);
-const RANK_WORD = { 2: 'Deuce', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine', 10: 'Ten', 11: 'Jack', 12: 'Queen', 13: 'King', 14: 'Ace' };
 const pct = (x) => Math.round(x * 100);
 const round = (x) => Math.round(x);
 

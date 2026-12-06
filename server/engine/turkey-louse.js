@@ -1,12 +1,11 @@
 // The Turkey Louse: a one-day Thanksgiving wild bug (2026-11-26, America/Phoenix).
 // Same calendar check as the Desert Resort Night theme (event-theme.js). It only
 // appears and can only be jarred that day; a caught specimen is kept like any other bug.
-import { EVENT_DATE, EVENT_TZ, phoenixDate } from './event-theme.js';
+import { EVENT_DATE, phoenixDate } from './event-theme.js';
 
 export const TURKEY_LOUSE_ID = 'menacanthus';
 export const TURKEY_LOUSE_LEVEL = 9;
 export const TURKEY_LOUSE_DATE = EVENT_DATE;
-export const TURKEY_LOUSE_TZ = EVENT_TZ;
 // After a hard fight, the standard catch rate: 60% a throw, five throws.
 export const TURKEY_LOUSE_JAR_CHANCE = 0.6;
 export const TURKEY_LOUSE_JAR_SIDES = 10000;

@@ -9,7 +9,6 @@ export const TABLE_NAMES = [
   'The Late Shift', 'Graveyard Game', 'Neon Room', 'High Desert Hold\'em', 'Toana Vista Table', 'Wendover Nights',
   'Back Room', 'Main Street Game', 'Midnight Buffet', 'The Academy Table', 'Pilot Peak Poker', 'Lucky Seven',
 ];
-export const DISCLAIMER = "Buffalo Bill's Academy is a play-money card room for friends. No real money, nothing to buy, nothing to cash out. Not affiliated with any casino, resort or golf course.";
 export const TOANA = 'Finish your hand, then play the back nine at Toana Vista.';
 
 // ---------- Neon Bill ----------

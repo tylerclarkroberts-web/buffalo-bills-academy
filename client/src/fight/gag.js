@@ -3,7 +3,6 @@
 // BONK (ceiling mallet drives him into the felt like a nail, then he bursts into poker chips) and FULL OF HOT AIR
 // (balloon head, table flip, confetti cannon, pop). Purely cosmetic: it runs after the money is settled.
 // Gore off = no blood at all. Reduced motion = one still frame per gag (plus the DOM banners).
-export const GAG_KINDS = ['show', 'hammer', 'balloon'];
 export const GAG_MS = 4600;
 const CHIP = ['#c4203a', '#1f5fbf', '#1d8a4a', '#1a1a1a', '#f2c65a'];
 const CONF = ['#ff3d8b', '#2ee6d6', '#f2c65a', '#7cff6b', '#9f7bff', '#ffffff'];

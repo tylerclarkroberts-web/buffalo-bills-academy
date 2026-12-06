@@ -56,7 +56,6 @@
 .sd-acts { display: flex; gap: 8px; flex-wrap: wrap; } .sd-acts .btn { flex: 1 1 auto; }
 .sd-hello { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 14px; }
 .sd-hello p { margin: 0; }
-.store-optout { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .store-msg { margin: auto 0 0; min-height: 1.3em; font-size: 13px; text-align: center; } .store-msg .err { color: #ff9a8a; }
 .store-ask { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .store-ask .panel { max-width: 380px; padding: 18px; border-radius: 14px; } .store-ask h2 { margin: 0 0 6px; color: var(--gold); font-family: var(--display); }
@@ -87,7 +86,6 @@
   .sd-pic { min-height: 70px; } .sd-text h2 { font-size: 18px; } .sd-desc { font-size: 12.5px; }
   .sd-hello .bust { display: none; }
 }
-.store-optout input { width: 18px; height: 18px; flex: none; margin: 0; }
 /* v36: pixel-art icons */
 .st-pix { margin: auto; }
 /* v37 tobacco: the adult notice on the tab, each card and the counter */

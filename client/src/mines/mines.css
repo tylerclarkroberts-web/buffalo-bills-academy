@@ -47,7 +47,7 @@ body.in-mines { background: #020402; }
 .m-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
 .m-table td { padding: 6px 4px; border-bottom: 1px dashed var(--g3); }
 .m-table .r { text-align: right; }
-@media (max-width: 800px) { .m-cols { grid-template-columns: 1fr; } .mines { font-size: 20px; } .m-dim.brand-tail { display: none; } }
+@media (max-width: 800px) { .m-cols { grid-template-columns: 1fr; } .mines { font-size: 20px; } }
 
 /* Tight, one-screen welcome: no page scroll on phone (390x844) or desktop (1280x800, 1024x663). */
 .mines:has(.m-intro) { overflow: hidden; display: flex; flex-direction: column; }

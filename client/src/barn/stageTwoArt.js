@@ -66,7 +66,6 @@ export const STAGE_TWO_PAL = {
   meganeura: ['#04140a', '#0e6030', '#20a050', '#a0ffc0', '#ffcc3a'],
   menacanthus: ['#1a1004', '#8a6416', '#e0b440', '#fff0b0', '#e02a1a'],
 };
-export const stageTwoPal = (id) => STAGE_TWO_PAL[id] || null;
 
 // ---- the drawing kit ----
 const M = 31.5; // the middle column

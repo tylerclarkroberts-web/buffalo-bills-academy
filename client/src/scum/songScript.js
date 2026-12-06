@@ -79,40 +79,9 @@ export function dialogAt(ms, script = _script) {
   return cur;
 }
 
-/**
- * Current lyric. If audioSec is a number, it is audio.currentTime (seconds into
- * song.mp3 / the song) and that clock wins. Otherwise elapsed ms from scene start.
- */
-export function lyricAt(ms, script = _script, audioSec = null) {
-  if (!script) return null;
-  let t;
-  if (audioSec != null && Number.isFinite(audioSec)) t = audioSec * 1000;
-  else {
-    if (ms < script.songStart) return null;
-    t = ms - script.songStart;
-  }
-  let cur = null, i = -1;
-  for (let k = 0; k < script.lyrics.length; k++) {
-    if (t >= script.lyrics[k].at) { cur = script.lyrics[k]; i = k; }
-  }
-  return cur ? { ...cur, i } : null;
-}
-
 export function phaseAt(ms, script = _script) {
   if (!script) return 'talk';
   return ms >= script.songStart ? 'song' : 'talk';
-}
-
-// Compatibility names used by tests/e2e when a script has already been set, or
-// when callers pass the parsed public file themselves.
-export function scriptFields(script = _script) {
-  return {
-    SONG_DIALOG: script?.dialogue || [],
-    SONG_LYRICS: script?.lyrics || [],
-    SONG_START: script?.songStart ?? 0,
-    SONG_HOLD: script?.hold ?? 2200,
-    SONG_MS: songDurationMs(script),
-  };
 }
 
 // Original flute line (Hz), offsets from the start of the song. Used only when

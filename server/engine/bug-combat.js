@@ -2,7 +2,6 @@ import { BY_ID, ABILITY_LEVELS, LEVEL_CAP } from './creatures.js';
 import { TYPES, typeOf } from './bug-types.js';
 
 export const MOVE_IDS = ['basic', 'technique', 'signature', 'tactic', 'capstone'];
-export const COACH_MOVE_IDS = ['parry', 'interrupt'];
 export const STANCES = {
   balanced: { id: 'balanced', name: 'Balanced', description: 'Left alone, it rotates through its specials as they come ready. Normal damage and defence.', damage: 1, taken: 1 },
   aggressive: { id: 'aggressive', name: 'Aggressive', description: 'Left alone, it reaches for piercing and venom first. Deal and take 8% more direct attack damage.', damage: 1.08, taken: 1.08 },

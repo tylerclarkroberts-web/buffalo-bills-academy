@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { looks, shade, headParts } from '../avatar/genbust.js';
 import { shirtOf } from '../avatar/wear.js';
-import { gestureFromLog, gestureDuration, revealDelay, samplePose, REST, easeInOut, easeOutBack, easeOutCubic } from './povGestures.js';
+import { gestureFromLog, gestureDuration, revealDelay, samplePose, REST, easeInOut, easeOutCubic } from './povGestures.js';
 import { seatAvatar, seatsInOrder, seatFigureKey, isAway, seatLayout, SEAT_R, CARD_R, CHIP_R } from './povSeats.js';
 
 export const FELT_Y = 0.78;

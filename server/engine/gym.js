@@ -39,7 +39,6 @@ export const GEAR = {
   glp1: { name: 'GLP-1', emoji: '🖊️', days: 28, fadeMult: 2, bulk: 0.05, sulk: -3 }, // loads fade twice as fast, +5% HP; it sulks (-3 mood a workout)
   sweatband: { name: 'Sweatband', emoji: '🎽', days: 14, flush: 1.5 },     // Cool Down & Stretch flushes 50% more
 };
-export const GEAR_IDS = Object.keys(GEAR);
 /** The gear still working on this bug at `now`: { id: msLeft }. */
 export function gearOn(gym, now) {
   const out = {};

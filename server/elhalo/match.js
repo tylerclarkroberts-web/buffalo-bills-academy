@@ -3,7 +3,7 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { OPENINGS, BUILDINGS, ELOTE, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, FORT_DECK, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
+import { OPENINGS, BUILDINGS, ELOTE, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
   buildingAt, fortAt, onFortDeck, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
   inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';

@@ -3,7 +3,7 @@
 // A turn is the saved state at its start plus a list of inputs stamped with the frame they happened on
 // ({ f, k, ... }); 60 frames a second. Same state + same inputs = the same turn, pixel for pixel.
 import { aimVec, rngNext, rngInt } from './core.js';
-import { W, H, WATER0, solidAt, carve, standingSpots } from './terrain.js';
+import { W, WATER0, solidAt, carve, standingSpots } from './terrain.js';
 import { WEAPON_BY_ID, startAmmo, CRATE_POOL } from './weapons.js';
 
 export const FPS = 60;

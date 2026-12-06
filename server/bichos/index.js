@@ -28,7 +28,6 @@ const BOT_BUGS = [['Chapulín', 'Pancho', 'Lupita', 'El Flaco'], ['Torito', 'Mos
 const GENERIC = ['Bicho', 'Bichito', 'Don Bicho', 'Bichote'];
 const clean = (v, n = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const denverDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(ms);
-const isBot = (id) => typeof id === 'string' && id.startsWith('bichobot-');
 
 export function cleanSettings(s = {}) {
   return {

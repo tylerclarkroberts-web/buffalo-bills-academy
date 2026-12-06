@@ -14,7 +14,6 @@ const money = (n) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigi
 const FILL = ['acorn', 'shroom', 'cone', 'berry', 'straw', 'sticks', 'stone', 'pip', 'bramble', 'boulder', 'W', 'G', 'S'];
 const rand = () => FILL[Math.floor(Math.random() * FILL.length)];
 const START = ['acorn', 'pip', 'straw', 'shroom', 'bramble', 'sticks', 'cone', 'W', 'stone', 'berry', 'boulder', 'acorn', 'shroom', 'pip', 'straw'];
-const HOUSES = ['straw', 'sticks', 'stone'];
 const LEVEL_NAME = ['', 'Huts', 'Stone lodges', "Bramble's place", 'MANSIONS'];
 const NAMES = { acorn: 'Acorn', shroom: 'Toadstool', cone: 'Pinecone', berry: 'Frankfurter', straw: 'Straw hut', sticks: 'Stick cabin', stone: 'Stone lodge', pip: 'Pip', bramble: 'Bramble', boulder: 'Boulder' };
 

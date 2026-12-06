@@ -43,7 +43,6 @@
 .fx-card p, .fx-card li { font-size: clamp(11.5px, 1.9vmin, 14px); line-height: 1.35; margin: 0 0 6px; }
 .fx-card ul { margin: 0 0 6px; padding-left: 18px; }
 .fx-card li { margin-bottom: 3px; break-inside: avoid; }
-.fx-stakes { color: var(--gold); }
 .fx-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .fx-row .btn { min-height: 44px; }
 .fx-result { text-align: center; }
@@ -87,7 +86,6 @@
   .fx-btns { grid-template-columns: repeat(4, 56px); grid-template-rows: 56px; }
   .fx-hud { padding: 10px 24px 6px; } .fx-bar { height: 18px; } .fx-bar.big { height: 22px; }
 }
-@media (hover: none) { .hide-touch { display: none; } }
 @keyframes fx-pop { from { transform: translate(-50%, -50%) scale(2.2); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
 @keyframes fx-shake { 0%, 100% { margin-left: 0; } 25% { margin-left: -4px; } 75% { margin-left: 4px; } }
 @keyframes fx-glow { from { box-shadow: 0 0 4px #2ee6d6; } to { box-shadow: 0 0 16px #2ee6d6; } }

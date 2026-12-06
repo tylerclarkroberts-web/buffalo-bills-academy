@@ -52,10 +52,6 @@ export function zoneAt(x, y) {
   if (x >= 540 && y < 1240 && y >= 900) return 'barn';
   return 'town';
 }
-export const ZONES = {
-  town: { label: "Academy Town" }, barn: { label: 'The Barn' }, river: { label: 'Muddy River' },
-  mine: { label: 'Acid Mine' }, mesa: { label: 'Squatch Mesa' }, canyon: { label: 'Stampede Canyon' },
-};
 /** What each zone's hazard space does (the rules read `HAZARDS[zone]`). */
 export const HAZARDS = { canyon: 'stampede', river: 'flood', mine: 'heeshee', mesa: 'heeshee', town: 'stampede', barn: 'stampede' };
 
@@ -144,7 +140,6 @@ function build() {
 }
 
 export const BOARD = build();
-export const spaceAt = (id) => BOARD.spaces[id];
 /** Landmarks on the painted map (for labels, event copy and the camera tour). */
 export const LANDMARKS = {
   academy: { x: 460, y: 1215, label: "Buffalo Bill's Academy" },

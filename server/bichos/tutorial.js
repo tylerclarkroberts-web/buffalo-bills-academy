@@ -2,7 +2,7 @@
 // CPU bug on the right, a good stiff wind on the first go. Everything else is the real engine: the same sim, the same
 // server re-run, the same replays. The CPU bug is a feather lighter (TUTOR_FOE_HP) so a first-timer's first good
 // bugzooka hit ends it, and the CPU (ai.js 'tutor') stands still and fires well wide.
-import { build, solidAt, W } from './terrain.js';
+import { build, solidAt } from './terrain.js';
 import { newMatch } from './sim.js';
 
 export const TUTOR_SEED = 76;
@@ -27,4 +27,3 @@ export function tutorialMatch(m, teams) {
   for (const id of Object.keys(s.teams[1].ammo)) if (id !== 'bugzooka') s.teams[1].ammo[id] = 0;
   return s;
 }
-export const tutorialSpotsOk = (m) => SPOTS.every((x) => x > 0 && x < W && surfaceAt(m, x).y < 600);

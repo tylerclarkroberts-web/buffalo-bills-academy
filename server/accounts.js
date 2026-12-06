@@ -52,10 +52,6 @@ export class Accounts {
     return p.bankroll;
   }
 
-  touchMining(p, patch) {
-    this.ensure(p);
-    this.store.commitPlayerDrafts([{ ...p, mining: { ...p.mining, ...patch } }]);
-  }
   recordShift(p, r) {
     this.ensure(p);
     if (r.shiftId && p.mining.lastSettlement?.shiftId === r.shiftId) return p.mining.lastSettlement;

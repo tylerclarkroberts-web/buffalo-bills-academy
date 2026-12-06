@@ -7,7 +7,6 @@ import * as G from '../engine/game.js';
 import { decide } from './brain.js';
 import { BOT_CAST, MAX_BOTS } from './names.js';
 
-export const isBotId = (id) => typeof id === 'string' && id.startsWith('bot-');
 const rand = () => crypto.randomInt(2 ** 30) / 2 ** 30;
 
 export class BotDriver {

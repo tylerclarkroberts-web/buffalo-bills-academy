@@ -1,7 +1,7 @@
 // Cactus Hop: run east. Tap to hop, hold for a higher one. Cacti, rattlesnakes, cow skulls and tumbleweeds that bounce
 // back at you. One bump ends the run. Score: distance (a point every 10 cm or so), faster the longer you last.
 import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, cowpoke, cactus, sfx, buzz, desert } from '../kit.js';
+import { PAL, TAU, rng, cowpoke, cactus, sfx, buzz, desert } from '../kit.js';
 
 const SECS = 45, GRAV = 2600, JUMP = 780, HOLD = 1500;
 

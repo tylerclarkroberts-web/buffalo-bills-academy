@@ -8,13 +8,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
-import { POSE_FRAMES, FRAME_SIZE, REF_H, ADVICE_SEQ, EVENT_MS, GIFT_MS, basePose, watching, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox, watchPose, watchSays, watchLine, watchTotalMs, WATCH_TOTAL_MS } from './calhounPose.js';
+import { POSE_FRAMES, FRAME_SIZE, REF_H, ADVICE_SEQ, EVENT_MS, GIFT_MS, basePose, watching, eventPose, fidgetPose, pickPose, advicePose, giveLabel, crispScale, crispBox, watchPose, watchSays, watchLine, watchTotalMs } from './calhounPose.js';
 import './calhoun.css';
 
 const ART = (k) => `/calhoun/${k}.png`;
 export const CALHOUN_FRAMES = POSE_FRAMES;
 const SMOKE_SEQ = ADVICE_SEQ;
-export const SMOKE_MS = SMOKE_SEQ.reduce((a, [, ms]) => a + ms, 0);
 
 /** Somebody handed him a cigarette (the SSE 'bba-calhoun' push): he sits back and smokes it for a while. */
 function useGiftPose(at) {

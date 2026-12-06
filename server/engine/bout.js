@@ -1,14 +1,13 @@
 // Server-decided fights, one action at a time. The Barn and the mine both run this: each bug acts in turn, using the
 // move its owner lined up or, with nothing lined up, the one it picks for itself. Stored events replay without
 // running the fight or awarding XP again.
-import { BY_ID, LEVEL_CAP } from './creatures.js';
+import { LEVEL_CAP } from './creatures.js';
 import { battleFor, combatStats, effectiveStats, movesFor, coachMovesFor, STANCES, TRAIT } from './bug-combat.js';
 import { typeEdge, typeOf, rarityOf, edge, PERK, evadeStatOf, typeAimEdge, typeVenomEdge } from './bug-types.js';
 import { POWER_CAP } from './gym.js';
 
 export const GRIT_MAX = 3;
 
-export const BOUT_HP = 100;
 export const MAX_ROUNDS = 32; // actions; venom and a bombardier's pop can add events around an action
 export const GEAR_CAP = 0.06;
 export const LEVEL_DELTA = {

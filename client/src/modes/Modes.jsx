@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { getModes, loadModes, setFamily as setFamilyStore, setWork as setWorkStore, subscribeModes, subscribeElHaloActive, handleWorkHotkey, isElHaloImmersive } from './store.js';
-import { displayTableName, familyHandle, familyMask } from './family.js';
+import { loadModes, setFamily as setFamilyStore, setWork as setWorkStore, subscribeModes, subscribeElHaloActive, handleWorkHotkey, isElHaloImmersive } from './store.js';
 import './modes.css';
 
 const ModesCtx = createContext({
@@ -49,21 +48,6 @@ export function useElHaloImmersive() {
     };
   }, []);
   return on;
-}
-
-export function useTableLabel(code, rawName) {
-  const { safe } = useModes();
-  return displayTableName(code, rawName, safe);
-}
-
-export function useSafeText(text) {
-  const { safe } = useModes();
-  return safe ? familyMask(text) : text;
-}
-
-export function useSafeHandle(name, fallback = 'Player') {
-  const { safe } = useModes();
-  return safe ? familyHandle(name, { fallback }) : name;
 }
 
 /** Compact Family / Work toggles for the main-page header (and the work masthead). */
@@ -116,6 +100,3 @@ export function ModeRail({ always = false } = {}) {
     </div>
   );
 }
-
-// Re-export helpers so call sites can import from one module when they already have the flag.
-export { displayTableName, familyHandle, familyMask, getModes };

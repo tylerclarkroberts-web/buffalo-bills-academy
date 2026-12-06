@@ -1,8 +1,7 @@
 // Public table history and browser-local replay progress. Never reconstruct private hands.
 const KEY = 'bba.fx';
 // One public timeline drives the felt both live and when catching up.
-export const REPLAY_ON = true;
-export function replayEnabled() { if (!REPLAY_ON) return false; try { return JSON.parse(localStorage.getItem(KEY) || '{}').replay !== false; } catch { return true; } }
+export function replayEnabled() { try { return JSON.parse(localStorage.getItem(KEY) || '{}').replay !== false; } catch { return true; } }
 export function setReplayEnabled(on) { try { const p = JSON.parse(localStorage.getItem(KEY) || '{}'); p.replay = !!on; localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* ignore */ } }
 const seenKey = (code, playerId) => `bba.replay.${code}.${playerId || 'spectator'}`;
 export function seenSeq(code, playerId) { try { return Number(localStorage.getItem(seenKey(code, playerId))) || 0; } catch { return 0; } }

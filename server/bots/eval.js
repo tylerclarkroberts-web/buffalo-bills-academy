@@ -3,7 +3,6 @@
 import { RANKS, SUITS } from '../engine/cards.js';
 
 export const cardInt = (c) => RANKS.indexOf(c[0]) * 4 + SUITS.indexOf(c[1]);
-export const intCard = (n) => RANKS[n >> 2] + SUITS[n & 3];
 
 function straightHigh(m) { // m: 13-bit rank mask; returns the high rank index or -1
   const w = (m << 1) | ((m >> 12) & 1); // bit 0 = the ace played low

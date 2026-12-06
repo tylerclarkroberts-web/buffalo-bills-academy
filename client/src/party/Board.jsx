@@ -2,7 +2,7 @@
 // SVG for the trails, rides, gate and spaces, then the Gold Buckle, traps and the players' pieces (painted head
 // chips) on top. The map is bigger than the phone: the camera follows whoever is moving, the ⌖ button shows it all,
 // and you can drag to look around or pinch to zoom.
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BOARD, W, H, SPACE_R, LANDMARKS, RAILS, RIVER_RIDE, riverY } from '../../../server/party/board.js';
 import { SEAT_COLORS } from './kit.js';
 import { ART, headOf } from './p5/art.js';

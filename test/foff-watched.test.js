@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { FILM_MIN_MS, FILM_MS, FILM_SLACK_MS, Foff, NEED_FILM, PRIZE } from '../server/foff.js';
-import { cacheKey, createPlayClock, FILM_MIN_MS as CLIENT_MIN, FILM_MS as CLIENT_MS, FILM_SLACK_MS as CLIENT_SLACK, playedEnough, watchedEnough, WATCHED_THRESHOLD } from '../client/src/foff/trailer.js';
+import { createPlayClock, FILM_MIN_MS as CLIENT_MIN, FILM_MS as CLIENT_MS, FILM_SLACK_MS as CLIENT_SLACK, playedEnough, watchedEnough, WATCHED_THRESHOLD } from '../client/src/foff/trailer.js';
 
 function memStore(initial) {
   let doc = initial;
@@ -25,7 +25,6 @@ test('client and server agree on the film length, and watchedEnough / playedEnou
   assert.equal(playedEnough(FILM_MIN_MS), true);
   assert.equal(playedEnough(FILM_MIN_MS - 1), false);
   assert.equal(playedEnough('x'), false);
-  assert.equal(cacheKey('p1'), 'bba.foff.watched.p1');
 });
 
 test('play clock only counts time spent in the playing state', () => {

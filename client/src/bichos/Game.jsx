@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
 import { build, W, H } from '../../../server/bichos/terrain.js';
-import { World, clone, digest, TURN_F, FPS, CHARGE_F } from '../../../server/bichos/sim.js';
+import { World, clone, digest, FPS, CHARGE_F } from '../../../server/bichos/sim.js';
 import { WEAPONS, WEAPON_BY_ID } from '../../../server/bichos/weapons.js';
 import { TerrainArt, paintBackdrop, drawBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect, drawTeamGlow } from './render.js';
 import { LINES, WORDS, pick } from './lines.js';

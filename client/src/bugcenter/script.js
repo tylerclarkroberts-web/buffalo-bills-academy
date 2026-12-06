@@ -130,7 +130,6 @@ export const PICK = { warn: L('渡した子は、戻ってきません。', 'The
 export const RECEIPT = { title: L('領収書', 'Receipt'), copy: L('控え', 'Copy · Already paid'), arm: L('腕 ×1', 'Arm (1)'), labour: L('技術料', 'Labour'), hush: L('口止め料', 'Not asking questions'),
   wrong: L('部品ちがい', 'Wrong part'), free: L('無料', 'no charge'), parts: L('部品', 'Parts'), included: L('込み', 'included'), body: L('ボディ ×1', 'Body (1)'), total: L('合計', 'Total'), had: L('お預かり', 'You had'), left: L('残高', 'You have'), foot: L('返品不可', 'No returns.') };
 export const BACK = (n) => L(`${n}ちゃんが帰ってきた。`, `${n} is back.`);
-export const STAGE = (botched, stage = 1) => { const n = stage === 2 ? 'III' : 'II'; return botched ? L(`ステージ ${n}（だいたい）`, `Stage ${n}, more or less`) : L(`ステージ ${n}`, `Stage ${n}`); };
 /** What else is wrong with a botched bug (server/engine/bout.js, QUIRKS), as the nurse puts it. */
 const QUIRK_LINE = {
   lazy: L('それと……とても、ねむそうです。ずっと。', 'Also... it seems very sleepy. Permanently.', { both: true }),
