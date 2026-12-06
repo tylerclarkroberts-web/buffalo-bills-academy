@@ -616,7 +616,7 @@ export function factCard(id, { evo = 0, botched = null } = {}) {
   if (botched) {
     lore.push({
       key: 'botched',
-      text: `This one came back from the Bug Center botched (${botched}): a porcelain face and an arm on the wrong side. That is a rebuild gone wrong, not natural history.`,
+      text: `This one came back from the Bug Center botched (${botched}): a too-human face and an arm on the wrong side. That is a rebuild gone wrong, not natural history.`,
       label: 'Academy lore',
     });
   }

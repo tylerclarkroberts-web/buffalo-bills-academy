@@ -106,7 +106,7 @@ const bugCache = new Map();
 /** The bug's real Barn sprite (species + evolution look) as a canvas, or null. Head points up. */
 export function bugSprite(bug) {
   if (!bug?.sp) return null;
-  const key = `${bug.sp}|${bug.style?.evo || 0}|${bug.style?.botched ? 1 : 0}|${bug.style?.variety || ''}`;
+  const key = `${bug.sp}|${bug.style?.evo || 0}|${bug.style?.botched || 0}|${bug.style?.variety || ''}`;
   if (bugCache.has(key)) return bugCache.get(key);
   let c = null; try { const kind = BY_ID[bug.sp]; if (kind && bug.sp !== 'steeze') c = spriteCanvas(kind, bug.style || null, undefined, 2); } catch { c = null; }
   bugCache.set(key, c);
