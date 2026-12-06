@@ -14,6 +14,8 @@ import { RUN_SPEED } from '../server/engine/mine-movement.js';
 import { makeMaze, FIRST_POOL_STEPS } from '../server/engine/maze.js';
 import { sees, behind, touching, lineOfSight, bearing, onTunnel, TOUCH_TILES, SIGHT_TILES } from '../server/engine/pvp-geometry.js';
 import { createApp } from '../server/app.js';
+import { shiftMaze } from '../server/engine/mine-tiers.js';
+const shiftMazeOf = (s) => shiftMaze({ seed: s.seed, cells: s.cells, tier: s.tier }); // the cached maze the server itself uses
 
 const V = { rulesVersion: 2 };
 const EAST = -Math.PI / 2, WEST = Math.PI / 2; // facing +x / -x in tile coordinates
@@ -445,4 +447,79 @@ test('v89 dances do not touch acid, money or the bucket', (t) => {
   const before = JSON.stringify([f.ann.bankroll, f.bob.bankroll, f.mines.doc.active.ann.collected, f.ann.txns?.length]);
   for (let i = 0; i < 20; i++) { f.clock.now += 500; f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST }, { dance: ['robot', 'tuktuk', 'swing'][i % 3] }); f.tick(f.bob, b, { x: at.x + 2.5, y: at.y, yaw: EAST }); }
   assert.equal(JSON.stringify([f.ann.bankroll, f.bob.bankroll, f.mines.doc.active.ann.collected, f.ann.txns?.length]), before);
+});
+
+// ----- idle shifts (the heartbeat stops from a hidden tab; the server clocks out a shift nobody is at) -----
+const freezeMaze = (m) => { for (const rows of [m.grid, m.dist]) { rows.forEach((r) => Object.freeze(r)); Object.freeze(rows); } Object.freeze(m.start); return m; };
+const IDLE = PVP.idleShiftMs;
+
+test('a shift with no heartbeat for 10 minutes is clocked out the way quitting does it, and the receipt waits for the miner', (t) => {
+  const f = fixture(t);
+  const a = f.clockIn(f.ann), b = f.clockIn(f.bob);
+  const maze = freezeMaze(shiftMazeOf(a)); // nothing here may write to the cached maze
+  f.tick(f.ann, a, { x: 1, y: 1, yaw: 0, fresh: true }); f.tick(f.bob, b, { x: 1, y: 1, yaw: 0, fresh: true });
+  f.collect(f.ann, a, 12); f.collect(f.bob, b, 12);
+  // Bob keeps reporting, Ann goes quiet (a hidden tab).
+  for (let i = 0; i < 12; i++) { f.clock.now += 60000; f.tick(f.bob, b, { x: 1, y: 1, yaw: 0 }); f.pvp.sweep(); if (i < 8) assert.ok(f.mines.doc.active.ann, `still on shift after ${i + 1} min`); }
+  assert.ok(!f.mines.doc.active.ann, 'ann clocked out');
+  assert.ok(f.mines.doc.active.bob, 'bob, still reporting, is not');
+  assert.equal(f.mines.doc.completed.ann.shiftId, a.shiftId);
+  assert.ok(f.mines.doc.completed.ann.result, 'what she had in the bucket is settled, not thrown away');
+  // Exactly what clocking out by hand pays: the same settle() on the same bucket.
+  const quit = f.mines.quit(f.bob, b.shiftId, V);
+  assert.equal(quit.result.collected, 12);
+  assert.equal(f.mines.doc.completed.ann.result.amount, quit.result.amount, 'same pay as a manual clock-out');
+  assert.equal(f.mines.doc.completed.ann.result.collected, 12);
+  // her page comes back: the heartbeat says the shift ended and carries the receipt
+  const back = f.tick(f.ann, a, { x: 1, y: 1, yaw: 0 });
+  assert.equal(back.ended, true); assert.equal(back.result.collected, 12);
+  // a second look pays nothing more
+  const bal = f.ann.bankroll; f.clock.now += IDLE; f.pvp.sweep(); f.pvp.sweep();
+  assert.equal(f.ann.bankroll, bal);
+  assert.equal(shiftMazeOf(a), maze, 'the cached maze is the one that was frozen, and nothing threw writing to it');
+});
+
+test('idle clock-out leaves an empty bucket empty-handed, and a miner who keeps reporting is never clocked out', (t) => {
+  const f = fixture(t);
+  const a = f.clockIn(f.ann); f.tick(f.ann, a, { x: 1, y: 1, yaw: 0, fresh: true });
+  const before = JSON.stringify([f.ann.bankroll, f.ann.txns]);
+  for (let i = 0; i < 20; i++) { f.clock.now += 20000; f.tick(f.ann, a, { x: 1, y: 1, yaw: 0 }); f.pvp.sweep(); }
+  assert.ok(f.mines.doc.active.ann || f.mines.doc.completed?.ann, 'reporting every 20 s for 6+ minutes');
+  f.clock.now = a.startedAt + 29 * 60000; f.tick(f.ann, a, { x: 1, y: 1, yaw: 0 }); // 30 minutes would end it on its own, so stop just short
+  f.clock.now += IDLE + 1; f.pvp.sweep();
+  assert.ok(!f.mines.doc.active.ann);
+  assert.equal(f.mines.doc.completed.ann.result, null, 'nothing mined, nothing paid');
+  assert.equal(JSON.stringify([f.ann.bankroll, f.ann.txns]), before, 'no money moved');
+});
+
+test('idle clock-out waits out a bug battle and the El Halo room, and a restart gives everyone a fresh ten minutes', (t) => {
+  const f = fixture(t);
+  const a = f.clockIn(f.ann); f.tick(f.ann, a, { x: 1, y: 1, yaw: 0, fresh: true });
+  f.collect(f.ann, a, 5);
+  f.pvp.exempt = (id) => id === 'ann';
+  f.clock.now += IDLE * 2; f.pvp.sweep();
+  assert.ok(f.mines.doc.active.ann, 'in the El Halo room: not idle');
+  f.pvp.exempt = () => false; f.pvp.idleCheckedAt = -Infinity;
+  f.pvp.inBattle.set('ann', 'x');
+  f.pvp.sweep();
+  assert.ok(f.mines.doc.active.ann, 'in a battle: the battle has its own disconnect rule');
+  f.pvp.inBattle.delete('ann'); f.pvp.idleCheckedAt = -Infinity;
+  // a restart: a new Pvp does not know when anyone was last heard, so it starts the clock when it boots
+  f.pvp = new Pvp({ store: f.store, accounts: f.accounts, mines: f.mines, shop: f.shop, barn: f.barn, avatars: null, now: () => f.clock.now, randInt: (n) => f.rand(n) });
+  f.pvp.sweep();
+  assert.ok(f.mines.doc.active.ann, 'just booted: not yet');
+  f.clock.now += IDLE - 1000; f.pvp.sweep();
+  assert.ok(f.mines.doc.active.ann, 'not yet');
+  f.clock.now += PVP.idleCheckMs + 2000; f.pvp.sweep();
+  assert.ok(!f.mines.doc.active.ann, 'ten minutes after the boot');
+});
+
+test('the idle sweep is cheap: it looks at most every 30 seconds', (t) => {
+  const f = fixture(t);
+  const a = f.clockIn(f.ann); f.tick(f.ann, a, { x: 1, y: 1, yaw: 0, fresh: true });
+  f.clock.now += IDLE + 1; f.pvp.idleCheckedAt = f.clock.now - 1000;
+  f.pvp.sweep();
+  assert.ok(f.mines.doc.active.ann, 'checked a second ago');
+  f.clock.now += PVP.idleCheckMs; f.pvp.sweep();
+  assert.ok(!f.mines.doc.active.ann);
 });

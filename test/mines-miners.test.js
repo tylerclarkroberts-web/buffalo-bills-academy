@@ -208,3 +208,21 @@ test('scene cleanup disposes the self model once and preserves shared name-tag g
   assert.equal(state.self, null); assert.equal(scene.children.length, 0);
   assert.equal(rendererDisposals, 1); assert.equal(spriteDisposals, 0);
 });
+
+test('other miners walk in a straight line between reports, so a report every half second looks smooth', t => {
+  canvases(t);
+  const miners = new OtherMiners(new THREE.Scene()), bob = who('bob'), at = (x) => ({ ...bob, x, y: 3 });
+  t.after(() => miners.dispose());
+  miners.set([at(2)]);
+  const m = miners.map.get('bob'), xs = [];
+  for (let report = 1; report <= 4; report++) {
+    miners.update(.001, 0, 0); // a frame at the start of the interval, then the next report lands half a second later
+    for (let f = 0; f < 30; f++) { miners.update(1 / 60, 0, 0); xs.push(m.x / 2.2); }
+    miners.set([at(2 + report * 0.6)]); // 1.2 tiles a second
+  }
+  const steps = xs.slice(40).map((x, i) => x - xs.slice(40)[i - 1]).slice(1);
+  assert.ok(steps.every((s) => s > 0.005 && s < 0.03), `no stops and no lurches: ${steps.map((s) => s.toFixed(3)).join(' ')}`);
+  assert.ok(Math.abs(Math.max(...steps) - Math.min(...steps)) < 0.012, 'one steady pace');
+  miners.set([at(2 + 4 * 0.6 + 9)]); miners.update(1 / 60, 0, 0);
+  assert.equal(m.x, (2 + 4 * 0.6 + 9) * 2.2, 'a jump of more than three tiles shows at once');
+});

@@ -41,6 +41,8 @@ export const PVP = {
   keepOverMs: 60000,        // a finished battle stays readable for a minute
   maxVisible: 12,
   danceGapMs: 400,          // v89: starting or switching a dance at most every 0.4 s (stopping is always allowed)
+  idleShiftMs: 10 * 60e3,   // a shift nobody has touched (no heartbeat, no battle call) for this long is clocked out, as if they had quit
+  idleCheckMs: 30e3,        // ...checked at most this often
 };
 
 // Wild bugs share the day's tunnels. A miner's own standing bug can fight one. Knock it out and it lies there for a
@@ -74,6 +76,10 @@ export class Pvp {
     this.presence = new Map(); // playerId -> { shiftId, key, x, y, yaw, at, startedAt, seen: Map(otherId -> at), notice }
     this.battles = new Map();  // battleId -> battle (memory only: a restart mid-battle ends it with no spoils)
     this.inBattle = new Map(); // playerId -> battleId
+    this.alive = new Map();    // playerId -> when the server last heard from their page (memory only)
+    this.bootAt = this.now();  // after a restart nobody has been heard yet: the idle clock starts here, not at the shift's start
+    this.idleCheckedAt = -Infinity;
+    this.exempt = () => false; // set by the app: true for a miner whose page is busy elsewhere (the El Halo room holds the heartbeat)
     this.mazes = new Map();
     mines.busy = (id) => this.inBattle.has(id);
     this.recover();
@@ -147,7 +153,7 @@ export class Pvp {
   }
 
   /**
-   * The browser reports where its miner is about four times a second. Returns who else is down here, whether there is
+   * The browser reports where its miner is about twice a second (four times in a bug battle or a Heeshee chase), and not at all from a hidden tab. Returns who else is down here, whether there is
    * someone to ambush, and the battle this miner is in (if any). A position that is inside rock or further than anyone
    * can run since the last report is refused and the miner is put back (`snap`).
    */
@@ -442,7 +448,7 @@ export class Pvp {
     this.finish(battle, winner === 1 ? 'b' : 'a', reason);
   }
   /** Hearing from a battler at all keeps them in the fight (before the sweep decides who has gone quiet). */
-  touch(pid) { const b = this.battles.get(this.inBattle.get(pid)); if (b && !b.over) b.lastSeen[pid] = this.now(); }
+  touch(pid) { this.alive.set(pid, this.now()); const b = this.battles.get(this.inBattle.get(pid)); if (b && !b.over) b.lastSeen[pid] = this.now(); }
   sideOf(battle, pid) { return battle.a === pid ? 'a' : battle.b === pid ? 'b' : null; }
   /** The ring's view of the fight from this miner's corner, plus what the mine adds: the spoils and the bug's XP. */
   battleView(battle, pid, have = 0) {
@@ -534,8 +540,30 @@ export class Pvp {
       if (goneA && goneB) { this.finish(battle, 'a', 'abandoned'); continue; } // nobody left to collect: no spoils
       if (goneA || goneB) this.finish(battle, goneA ? 'b' : 'a', 'disconnect');
     }
+    this.endIdle(now);
     // Forget miners whose shift is over (a battle loser keeps theirs until their page hears how it went).
     for (const [pid, pr] of this.presence) if (this.shiftOf(pid)?.id !== pr.shiftId && !(pr.lastBattle && this.battles.has(pr.lastBattle)) && !this.inBattle.has(pid)) this.presence.delete(pid);
+    for (const pid of this.alive.keys()) if (!this.shiftOf(pid)) this.alive.delete(pid);
+  }
+
+  /**
+   * Clock out shifts nobody is at any more (a closed laptop, a phone in a pocket: the page stops its heartbeat when it is hidden).
+   * It is the Foreman's own `Mines.settle`, exactly what POST /mines/quit and the 30-minute time-out run: the bucket pays as it
+   * would have when they came back, a blackout or an empty bucket pays nothing, and the receipt waits for their next visit.
+   * Nothing here pays, refunds or moves money by itself. Not while they are in a bug battle (that has its own 15 s disconnect).
+   */
+  endIdle(now = this.now()) {
+    if (now - this.idleCheckedAt < PVP.idleCheckMs) return;
+    this.idleCheckedAt = now;
+    for (const [pid, shift] of Object.entries(this.mines.doc.active || {})) {
+      if (!shift || shift.rulesVersion !== 2 || shift.settlement || this.inBattle.has(pid)) continue;
+      if (now - Math.max(shift.startedAt || 0, this.bootAt, this.alive.get(pid) || 0) < PVP.idleShiftMs) continue;
+      try {
+        if (this.exempt(pid)) continue;
+        const player = this.store.players[pid]; if (!player) continue;
+        this.mines.settle(this.accounts.ensure(player), shift);
+      } catch (e) { console.error('[pvp] idle clock-out', pid, e); }
+    }
   }
 
   // ----- the spoils -----
