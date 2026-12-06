@@ -23,10 +23,10 @@ export const SALSA = {
 // How hard the match bites. The host picks one in the lobby. It scales the horde, how fast it comes out of the
 // ground and how many of them may press an attack at the same time.
 export const DIFFICULTIES = {
-  facil: { id: 'facil', name: 'FÁCIL', hp: 0.8, spd: 0.92, dmg: 0.7, gap: 1.25, shooters: 4 },
-  normal: { id: 'normal', name: 'NORMAL', hp: 1, spd: 1, dmg: 1, gap: 1, shooters: 3 },
-  dificil: { id: 'dificil', name: 'DIFÍCIL', hp: 1.25, spd: 1.06, dmg: 1.3, gap: 0.85, shooters: 2 },
-  heroico: { id: 'heroico', name: 'HEROICO', hp: 1.55, spd: 1.12, dmg: 1.7, gap: 0.72, shooters: 2 },
+  facil: { id: 'facil', name: 'FÁCIL', en: 'EASY', hp: 0.8, spd: 0.92, dmg: 0.7, gap: 1.25, shooters: 4 },
+  normal: { id: 'normal', name: 'NORMAL', en: 'NORMAL', hp: 1, spd: 1, dmg: 1, gap: 1, shooters: 3 },
+  dificil: { id: 'dificil', name: 'DIFÍCIL', en: 'HARD', hp: 1.25, spd: 1.06, dmg: 1.3, gap: 0.85, shooters: 2 },
+  heroico: { id: 'heroico', name: 'HEROICO', en: 'HEROIC', hp: 1.55, spd: 1.12, dmg: 1.7, gap: 0.72, shooters: 2 },
 };
 export const DIFF_IDS = Object.keys(DIFFICULTIES);
 export const DEFAULT_DIFF = 'normal';
@@ -41,20 +41,20 @@ export const ARMOR = { amount: 50 };
 //   head: headshot multiplier. Precision guns hit hardest; explosives and melee weapons get nothing extra.
 //   tier: the order the supply truck hands them out (0 = what you start with).
 export const WEAPONS = {
-  pistol: { id: 'pistol', name: 'PISTOLA', mag: 10, reserve: 60, rate: 4, damage: 24, spread: 0.006, reload: 1.2, auto: false, range: 80, head: 2, tier: 0 },
-  rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', mag: 32, reserve: 192, rate: 10, damage: 8, spread: 0.022, reload: 1.6, auto: true, range: 60, head: 1.5, tier: 0 },
-  chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8, tier: 1 },
-  agujas: { id: 'agujas', name: 'AGUJAS', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.8, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
-  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.07, damage: 15, spread: 0.004, reload: 1.8, auto: false, range: 95, head: 2, tier: 3 },
-  escopeta: { id: 'escopeta', name: 'ESCOPETA', mag: 6, reserve: 36, rate: 1.15, pellets: 9, damage: 16, spread: 0.075, reload: 2.4, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 4 },
-  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', mag: 5, reserve: 30, rate: 2.2, pellets: 6, damage: 15, spread: 0.095, reload: 1.6, auto: false, range: 9, head: 1.5, kind: 'pellets', tier: 5 },
-  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 2.2, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
-  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', mag: 12, reserve: 0, rate: 1.7, damage: 160, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
-  laser: { id: 'laser', name: 'CAÑÓN LÁSER', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.6, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
-  cohetes: { id: 'cohetes', name: 'LANZACOHETES', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.8, auto: false, head: 1, kind: 'rocket', tier: 9 },
-  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', mag: 10, reserve: 0, rate: 0.95, damage: 210, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
+  pistol: { id: 'pistol', name: 'PISTOLA', en: 'HANDGUN', mag: 10, reserve: 60, rate: 4, damage: 24, spread: 0.006, reload: 1.2, auto: false, range: 80, head: 2, tier: 0 },
+  rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', en: 'ASSAULT RIFLE', mag: 32, reserve: 192, rate: 10, damage: 8, spread: 0.022, reload: 1.6, auto: true, range: 60, head: 1.5, tier: 0 },
+  chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', en: 'SPARK PISTOL', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8, tier: 1 },
+  agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.8, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
+  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.07, damage: 15, spread: 0.004, reload: 1.8, auto: false, range: 95, head: 2, tier: 3 },
+  escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 6, reserve: 36, rate: 1.15, pellets: 9, damage: 16, spread: 0.075, reload: 2.4, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 4 },
+  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE LITTLE SHOTGUN', mag: 5, reserve: 30, rate: 2.2, pellets: 6, damage: 15, spread: 0.095, reload: 1.6, auto: false, range: 9, head: 1.5, kind: 'pellets', tier: 5 },
+  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 2.2, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
+  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 160, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
+  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.6, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
+  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.8, auto: false, head: 1, kind: 'rocket', tier: 9 },
+  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 210, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
   // the jeep's mounted gun: endless belt, it just gets hot
-  torreta: { id: 'torreta', name: 'AMETRALLADORA', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
+  torreta: { id: 'torreta', name: 'AMETRALLADORA', en: 'MACHINE GUN', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const HAND_WEAPONS = WEAPON_IDS.filter((id) => !WEAPONS[id].mounted);
@@ -167,6 +167,16 @@ export const LOOK = {
   cuello: ['NINGUNO', 'PALIACATE', 'SARAPE'],
   cuelloColor: ['ROJO', 'AZUL', 'NEGRO', 'MORADO', 'VERDE', 'NARANJA'],
   botas: ['CAFÉ', 'NEGRAS', 'PITÓN', 'ORO'],
+};
+// The English behind each look option, index for index, so the lobby can explain the clothes.
+export const LOOK_EN = {
+  poncho: ['ROSE', 'TURQUOISE', 'MARIGOLD', 'BLACK', 'RAINBOW', 'ZIGZAG'],
+  sombrero: ['CHARRO', 'RANCHERO', 'BIG SOMBRERO', 'NONE', 'WRESTLER MASK', 'DOÑA CROWN', 'BULL HORNS'],
+  hatColor: ['STRAW', 'BLACK', 'WHITE', 'RED', 'GREEN', 'BLUE'],
+  bigote: ['HANDLEBAR', 'HORSESHOE', 'PENCIL', 'NONE', 'SKULL'],
+  cuello: ['NONE', 'NECKERCHIEF', 'SARAPE'],
+  cuelloColor: ['RED', 'BLUE', 'BLACK', 'PURPLE', 'GREEN', 'ORANGE'],
+  botas: ['BROWN', 'BLACK', 'GOAD', 'GOLD'],
 };
 export const LOOK_KEYS = Object.keys(LOOK);
 export const DEFAULT_LOOK = [0, 0, 0, 0, 1, 0, 0];

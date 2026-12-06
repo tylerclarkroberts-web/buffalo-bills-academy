@@ -869,3 +869,16 @@ export function makeSalsaPuddle(radius = 1.75) {
   root.userData.mats = root.children.map((c) => ({ mat: c.material, op: c.material.opacity }));
   return root;
 }
+
+// A chunk of what used to be somebody: three blocks at odd angles, with the colour baked into the vertices.
+// Cheap enough to throw eight of them at a time when an enemy comes apart.
+export function makeGib(color = [0.8, 0.3, 0.2], size = 0.22, seed = 0) {
+  const lit = color.map((v) => Math.min(1, v * 1.3 + 0.04)), dark = color.map((v) => v * 0.55);
+  const a = seed * 1.9, b = seed * 2.7;
+  const g = [
+    painted(new THREE.BoxGeometry(size, size * 0.72, size * 0.86).rotateY(a).rotateX(b), color),
+    painted(new THREE.BoxGeometry(size * 0.64, size * 0.5, size * 0.68).rotateZ(a * 1.4).translate(size * 0.38, size * 0.24, -size * 0.18), lit),
+    painted(new THREE.BoxGeometry(size * 0.52, size * 0.42, size * 0.44).rotateY(-b * 1.2).translate(-size * 0.34, -size * 0.2, size * 0.3), dark),
+  ];
+  return new THREE.Mesh(mergeGeometries(g), mat());
+}

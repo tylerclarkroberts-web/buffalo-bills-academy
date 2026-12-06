@@ -67,6 +67,9 @@
 .elh-vig.pink { opacity: 1; box-shadow: inset 0 0 80px rgba(255,80,180,.45); }
 .elh-vig.down { opacity: 1; box-shadow: inset 0 0 110px 10px rgba(255,30,60,.6); animation: elh-pulse 1s ease-in-out infinite; }
 @keyframes elh-pulse { 50% { opacity: .5; } }
+/* low health: a red edge that beats like a heart. The middle stays clear, so the horde and the reticle still read. */
+.elh-vig.low { opacity: 1; background: radial-gradient(ellipse at center, transparent 55%, rgba(255,24,58,.45) 100%); animation: elh-low 1.15s ease-in-out infinite; }
+@keyframes elh-low { 0%, 100% { opacity: .4; } 10% { opacity: 1; } 22% { opacity: .5; } 32% { opacity: .85; } 48% { opacity: .4; } }
 .elh-dir { position: absolute; left: 50%; top: 50%; width: 180px; height: 180px; margin: -90px 0 0 -90px; opacity: 0; }
 .elh-dir span { position: absolute; left: 50%; top: 0; width: 0; height: 0; margin-left: -14px; border: 14px solid transparent; border-bottom: 18px solid rgba(255,40,70,.85); border-top: 0; }
 
@@ -163,7 +166,7 @@
   .elh-feed { top: 96px; font-size: 14px; } .elh-count { display: none; } .elh-prompt { top: calc(50% + 30px); font-size: 16px; } .elh-pbar { top: calc(50% + 54px); }
 }
 @media (max-width: 480px) { .elh-feed { top: 108px; font-size: 14px; } .elh-prompt { font-size: 16px; } .elh-top { grid-template-columns: auto 1fr auto; } .elh-bars { width: auto; } .elh-score b { font-size: 24px; } .elh-ammo .elh-ammo-read { font-size: 30px; } .elh-ammo .elh-wname { font-size: 11px; } .elh-ammo .elh-slots { display: none; } }
-@media (prefers-reduced-motion: reduce) { .elh-bars.down .elh-shield, .elh-vig.down, .elh-ammo.reloading b, .elh-ammo.low .elh-ammo-read, .elh-ammo.empty .elh-ammo-read { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .elh-bars.down .elh-shield, .elh-vig.down, .elh-vig.low, .elh-tip, .elh-ammo.reloading b, .elh-ammo.low .elh-ammo-read, .elh-ammo.empty .elh-ammo-read { animation: none; } }
 
 /* in-match pause / rotate / settings; safe-area on the HUD */
 .m-elh.elh-inmatch .elh-top { top: max(8px, var(--safe-t)); padding-left: var(--safe-l); padding-right: var(--safe-r); }
@@ -194,6 +197,14 @@
 .elh-rotate p { margin: 0; font-size: 22px; letter-spacing: .06em; max-width: 18em; }
 .elh-rotate button { font: inherit; font-size: 18px; letter-spacing: .1em; color: #2a1420; background: var(--sun); border: 0; border-radius: 8px; padding: 8px 16px; min-height: 44px; }
 .elh-rotate.slim { inset: auto 8px auto 8px; top: max(52px, calc(var(--safe-t) + 46px)); background: rgba(20,8,24,.84); border: 1px solid rgba(255,194,58,.4); border-radius: 10px; padding: 8px 12px; grid-auto-flow: column; justify-content: center; }
+
+/* the English behind the Spanish: a small panel over the canyon. It never takes the mouse, so the game keeps it. */
+.elh-tip { position: fixed; z-index: 200; max-width: min(260px, 78vw); padding: 3px 9px 4px; border: 1px solid rgba(255,194,58,.55); border-radius: 6px;
+  background: rgba(20,8,24,.92); color: #ffe9d0; font-family: 'VT323', monospace; font-size: 16px; line-height: 1.2; letter-spacing: .06em; text-align: center;
+  overflow-wrap: break-word; box-shadow: 0 4px 14px rgba(0,0,0,.55); pointer-events: none; user-select: none; -webkit-user-select: none;
+  animation: elh-tip-in .12s ease-out; }
+.elh-tip[hidden] { display: none; }
+@keyframes elh-tip-in { from { opacity: 0; transform: translateY(3px); } }
 
 /* ---- v2 HUD bits: second gun, grenade type, sniper scope, headshot pop, bleed-out ring, extra pad buttons */
 .elh-ammo .elh-slots { grid-column: 1 / -1; font-size: 13px; letter-spacing: .08em; opacity: .65; }
