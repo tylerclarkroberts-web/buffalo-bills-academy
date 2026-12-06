@@ -2,11 +2,11 @@
 // in the house voice, with a link that opens the exact table. Pure functions, no I/O.
 import { hoursLeft } from './slack.js';
 
-export const GAMES = { holdem: "Hold'em", bj: 'Blackjack', scum: 'Async Scum', bichos: 'Bichos', party: 'THE GFR Party', barn: 'Barn challenges' };
+export const GAMES = { holdem: "Hold'em", bj: 'Blackjack', scum: 'Async Scum', bichos: 'Bichos', colonia: 'Colonia', party: 'THE GFR Party', barn: 'Barn challenges' };
 const STREET = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const BJ_NEED = { bet: 'Place your bet', insurance: 'The dealer shows an ace: insurance or not', play: 'Your hand is up' };
 const SCUM_NEED = { lead: 'You lead: play any set', play: 'Beat the pile or pass', tribute: 'Hand over your best cards', give: 'Pick the cards you give back' };
-const PATH = { holdem: (c) => `/t/${c}`, bj: (c) => `/bj/${c}`, scum: (c) => `/scum/${c}`, bichos: (c) => `/bichos/${c}`, party: (c) => `/party/${c}` };
+const PATH = { holdem: (c) => `/t/${c}`, bj: (c) => `/bj/${c}`, scum: (c) => `/scum/${c}`, bichos: (c) => `/bichos/${c}`, colonia: (c) => `/colonia/${c}`, party: (c) => `/party/${c}` };
 const money = (n) => (Math.round(n * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const clock = (f) => (f.deadline && f.left != null ? `Act ${hoursLeft(f.left)}.` : '');
 
@@ -27,6 +27,7 @@ export function describeTurn(f) {
   if (f.game === 'scum') {
     return { ...base, title: `Your turn at Scum ${f.table}`, cta: 'Open the table', lines: [`${SCUM_NEED[f.phase] || 'Your turn'}.`, clock(f)].filter(Boolean) };
   }
+  if (f.game === 'colonia') return { ...base, title: `Your go in Colonia ${f.table}`, cta: 'Open the game', lines: ['March, gather, take a mound.', clock(f)].filter(Boolean) };
   if (f.game === 'party') {
     const r = f.remind ? 'Reminder: ' : '';
     if (f.phase === 'lobby') {
