@@ -51,10 +51,11 @@ export function create({ w, h, seed, me, juice: J }) {
   };
   g.draw = (ctx) => {
     // the corral: packed dirt, rails, a water trough, hoof marks
-    if (!paintBg(ctx, 'lasso', w, h, { dim: 0.18 })) floor(ctx, w, h, { kind: 'ink', seed: 77 });
+    const painted = paintBg(ctx, 'lasso', w, h, { dim: 0.18 });
+    if (!painted) floor(ctx, w, h, { kind: 'ink', seed: 77 });
     const rail = (y) => { ctx.fillStyle = PAL.cream; ctx.fillRect(0, y, w, 7); ctx.fillStyle = PAL.red; ctx.fillRect(0, y + 7, w, 2); };
-    rail(top - 18); rail(top - 6); rail(bot + 14); rail(bot + 26);
-    for (let x = 12; x < w; x += w / 5) { ctx.fillStyle = PAL.cream; ctx.fillRect(x, top - 26, 9, 30); ctx.fillRect(x, bot + 8, 9, 30); }
+    if (!painted) { rail(top - 18); rail(top - 6); rail(bot + 14); rail(bot + 26); }
+    if (!painted) for (let x = 12; x < w; x += w / 5) { ctx.fillStyle = PAL.cream; ctx.fillRect(x, top - 26, 9, 30); ctx.fillRect(x, bot + 8, 9, 30); }
     // bugs
     for (const b of bugs) {
       const ang = b.state === 'reel' ? Math.atan2(hand.y - b.y, hand.x - b.x) + Math.PI : b.dir > 0 ? 0 : Math.PI;

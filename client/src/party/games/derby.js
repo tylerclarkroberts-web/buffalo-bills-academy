@@ -45,9 +45,10 @@ export function create({ w, h, seed, me, juice: J }) {
   g.key = (k, down) => { if (!down) return; if (k === 'ArrowLeft' || k === 'a' || k === 'f') press(0); if (k === 'ArrowRight' || k === 'd' || k === 'j') press(1); };
   g.draw = (ctx) => {
     const camY = g.dist * 2.2; // px per cm scrolled
-    if (!paintBg(ctx, 'derby', w, h, { dim: 0.3 })) { ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); }
-    // the track: lanes of raked dirt, chalk lines, distance boards every metre
-    for (let i = 0; i < lanes; i++) { ctx.fillStyle = i === myLane ? '#2a0f12' : i % 2 ? '#18181c' : '#141418'; ctx.fillRect(i * laneW, 0, laneW, h); }
+    const painted = paintBg(ctx, 'derby', w, h, { dim: 0.2 });
+    if (!painted) { ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); }
+    // the track: lanes of raked dirt, chalk lines, distance boards every metre (glazed over the painting when it is there)
+    for (let i = 0; i < lanes; i++) { ctx.fillStyle = i === myLane ? (painted ? 'rgba(60,8,14,.55)' : '#2a0f12') : painted ? (i % 2 ? 'rgba(11,11,13,.45)' : 'rgba(11,11,13,.3)') : i % 2 ? '#18181c' : '#141418'; ctx.fillRect(i * laneW, 0, laneW, h); }
     halftone(ctx, myLane * laneW, 0, laneW, h, { color: PAL.red, gap: 9, max: 2.4, min: 0.3, dir: 'up', alpha: 0.35 });
     ctx.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 1; i < lanes; i++) ctx.fillRect(i * laneW - 1, 0, 2, h);
     const off = camY % 40; ctx.fillStyle = 'rgba(255,255,255,.05)'; for (let y = -40 + off; y < h; y += 40) for (let i = 0; i < lanes; i++) ctx.fillRect(i * laneW + 8, y, laneW - 16, 2);
