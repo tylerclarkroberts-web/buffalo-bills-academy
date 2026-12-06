@@ -388,7 +388,7 @@ function porcelainHead(c) {
   for (const x of [31, 35]) c.put(x, 19, 'P');
 }
 
-/** `L` is the species' look (with its `id`); a botched rebuild has its arms on the wrong sides and a porcelain face over its own. */
+/** `L` is the species' look (with its `id`); a botched rebuild has its arms on the wrong sides and, in the legacy art, a porcelain face over its own (a quirk word draws a human one instead: botchedArt.js). */
 export function drawEvolution(c, stage, botched, L, kit) {
   if (stage === 2) stageThree(c, L, kit, botched);
   else if (botched) { ownBody(c, L, kit, { w: 40, h: 30, mid: 33, limb: 'none', most: 0.7 }); crookedFrame(c, botched, kit.beat); } // it still carries its old shell on its back

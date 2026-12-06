@@ -103,3 +103,25 @@ test('the photo bug is never drawn with a quirk', () => {
   const s = ROSTER.find((b) => b.id === 'steeze');
   for (const q of QUIRK_ART) assert.deepEqual(spriteGrid(s, undefined, 2, 1, q), spriteGrid(s, undefined, 2, 1, true), q);
 });
+
+test('it reads as a GBA sprite: a small palette, no dither noise, no pure black', () => {
+  for (const b of pick('brevisana', 'empusa', 'meganeura', 'dytiscus', 'arachnocampa')) for (const q of QUIRK_ART) for (const beat of [0, 3, 5]) {
+    const g = spriteGrid(b, undefined, 2, evoOf(q), q, evoOf(q) === 1 ? varietyFor(7, b.id) : null, beat << 1);
+    const colours = new Set(); let n = 0, lone = 0;
+    g.forEach((row, y) => row.forEach((c, x) => {
+      if (!c) return; colours.add(c); n++;
+      const l = g[y][x - 1], r = g[y][x + 1], u = g[y - 1]?.[x], d = g[y + 1]?.[x];
+      if (l && l === r && l === u && l === d && l !== c) lone++; // a pixel its four neighbours all disagree with: what a dither is made of
+    }));
+    assert.ok(colours.size <= 64, `${b.id} ${q}: ${colours.size} colours`);
+    assert.ok(lone / n < 0.015, `${b.id} ${q}: ${lone} lone pixels of ${n}`);
+    assert.ok(!colours.has('#000000'), `${b.id} ${q}: pure black outline`);
+  }
+});
+
+test('the breathe moves whole rows: two beats of one quirk differ only by a one-cell shift of the head, never a resample', () => {
+  const [b] = pick('brevisana');
+  const a = spriteGrid(b, undefined, 2, 2, 'polite', null, 0), c = spriteGrid(b, undefined, 2, 2, 'polite', null, 3 << 1); // beat 3 is the nod
+  assert.notDeepEqual(a, c);
+  assert.deepEqual(a.slice(2 * 40), c.slice(2 * 40), 'below the waist nothing moves');
+});

@@ -239,9 +239,9 @@ const stagedLook = (L, stage, botched) => (
 /** The drawn materials and their colours, `fine` x 64 a side. */
 function render(L, fine, stage, botched, capless, v, frame, R) {
   const quirk = PHOTO.has(L.id) ? null : uncannyOf(botched); // the photo bug is never touched
-  if (quirk) { // a botched rebuild: 32-bit, on a 64 or 128 grid, scaled up crisp (botchedArt.js)
+  if (quirk) { // a botched rebuild: cel-shaded like Stage II, on a 64 or 128 grid, scaled up crisp (botchedArt.js)
     const art = spriteArt(L, Math.min(2, fine), stage, botched, capless, v, frame);
-    return { art, body: upscale(uncanny(shade(art, R), { quirk, stage, beat: frame >> 1 }), SPRITE * fine) };
+    return { art, body: upscale(uncanny(celShade(art, R), { quirk, beat: frame >> 1 }), SPRITE * fine) };
   }
   if (!gbaStage(L, stage, botched)) { const art = spriteArt(L, fine, stage, botched, capless, v, frame); return { art, body: shade(art, R) }; }
   const art = spriteArt(L, Math.min(2, fine), stage, botched, capless, v, frame);

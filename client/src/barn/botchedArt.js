@@ -1,11 +1,12 @@
-// Botched rebuilds, drawn the way a 1998 console would have drawn something that should not be alive.
+// Botched rebuilds, drawn like a Pokémon FireRed/LeafGreen battle sprite that should not exist.
 //
 // A bug that came back from the Bug Center wrong (`style.botched`, one of lazy / berserk / haywire at Stage II, or polite /
-// salaried / squeamish at Stage III, where it thinks it is a man) keeps its machine body but gets a new face and a
-// 32-bit treatment on top of its shaded sprite: a too-human face painted over the porcelain mask, a head a little too big,
-// PlayStation-style vertex wobble, dithered gouraud-ish shading, a sickly colour grade and a quirk-specific idle that
-// loops over BEATS poses. Cartoon creepy, nothing gory. Only a bug whose `botched` is one of those six words is touched:
-// every clean bug, and the old `botched: true` shape the tests still pin, is drawn exactly as before.
+// salaried / squeamish at Stage III, where it thinks it is a man) keeps its machine body, cel-shaded like the clean Stage II
+// art (flat tones, a dark coloured 1px outline, one highlight), but gets a too-human face painted over the porcelain
+// mask, hand-placed pixel by pixel, with a tell of its own and a small GBA-style idle: a two-frame breathe plus the tell as a
+// frame swap (a blink, a glance, a sweat drop, a forearm in one of three poses). No dithering, no wobble, no glitch:
+// the uncanny is in the drawing. Only a bug whose `botched` is one of those six words is touched: every clean bug, and
+// the old `botched: true` shape the tests still pin, is drawn exactly as before.
 //
 // Everything is written in the sprite's 64-grid coordinates and sampled onto whatever grid it is given (64 or 128).
 
@@ -15,19 +16,19 @@ export const uncannyOf = (botched) => (typeof botched === 'string' && QUIRK_ART.
 /** Idle poses in a loop. Beat 0 is the rest pose, which is also what a still picture shows. */
 export const BEATS = 8;
 /** How long each beat lasts: the lazy ones drag, the berserk one will not hold still. */
-export const BEAT_MS = { lazy: 460, berserk: 95, haywire: 150, polite: 380, salaried: 360, squeamish: 210 };
+export const BEAT_MS = { lazy: 480, berserk: 110, haywire: 220, polite: 400, salaried: 380, squeamish: 240 };
 export const beatOf = (botched, t) => { const q = uncannyOf(botched); return q ? Math.floor(Math.max(0, t) / BEAT_MS[q]) % BEATS : 0; };
 
 const at8 = (a, b) => a[((b % BEATS) + BEATS) % BEATS];
-/** Everything that changes from beat to beat. */
+/** Everything that changes from beat to beat. `squash`: the head and shoulders settle one cell (the breathe). `dx`: a jitter, in grid pixels. */
 export function poseOf(q, b = 0) {
   switch (q) {
-    case 'lazy': return { lidL: at8([0.5, 0.5, 0.6, 0.78, 1, 1, 0.8, 0.55], b), lidR: at8([0.16, 0.16, 0.2, 0.3, 0.45, 0.7, 0.85, 0.4], b), dy: at8([0, 0.5, 1, 1.5, 2, 2, 1.5, 0.8], b), drip: at8([1, 1.5, 2, 3, 4, 4, 3, 2], b), look: [0, 0.6], arm: at8([0, 0.04, 0.08, 0.1, 0.12, 0.1, 0.06, 0.02], b), tilt: -0.5 };
-    case 'berserk': return { dx: at8([0, 0.5, -0.5, 0.5, -0.5, 0.5, 0, -0.5], b), dy: at8([0, -0.5, 0, 0.5, 0, -0.5, 0, 0.5], b), flush: at8([0.5, 0.7, 0.9, 1, 0.8, 0.6, 0.8, 1], b), look: [0, 0], arm: at8([0, 0.06, -0.05, 0.08, -0.06, 0.05, 0, -0.04], b), tilt: 0.4 };
-    case 'haywire': return { arm: at8([0, 0.45, 0.9, 0.55, -0.2, -0.75, -0.45, 0.1], b), slice: b === 2 ? [31, 3, 3] : b === 6 ? [42, 3, -3] : b === 5 ? [18, 2, -2] : null, spin: b, look: at8([[0, 0], [0.6, 0.3], [-0.7, -0.4], [0.2, 0.8], [-0.5, 0], [0.7, -0.5], [0, 0.4], [-0.3, -0.7]], b), tilt: 1.2, dx: at8([0, 0, 0.5, 0, 0, -0.5, 0, 0], b) };
-    case 'polite': return { dy: at8([0, 0, 0.5, 1, 0.5, 0, 0, 0], b), blink: b === 6, look: [0, 0], arm: 0, tilt: 0.3 };
-    case 'salaried': return { look: at8([[0, 0], [0, 0], [-0.8, 0.7], [-0.8, 0.7], [-0.8, 0.7], [0, 0], [0, 0], [0, 0]], b), blink: b === 5, dy: at8([0, 0, 0, 0.5, 0.5, 0.5, 0, 0], b), arm: 0, tilt: -0.3 };
-    case 'squeamish': return { s: at8([1, 1, 0.975, 0.95, 0.975, 1, 1, 1], b), look: at8([[0, 0], [0.8, -0.3], [0.8, -0.3], [0, 0], [-0.8, -0.3], [-0.8, -0.3], [0, 0], [0, 0]], b), drop: b, arm: 0, tilt: 0 };
+    case 'lazy': return { squash: at8([0, 0, 1, 1, 0, 0, 1, 1], b), lidL: at8([0.5, 0.5, 0.5, 0.5, 1, 1, 0.75, 0.5], b), lidR: at8([0.16, 0.16, 0.16, 0.16, 0.5, 0.7, 0.85, 0.3], b), drip: at8([1, 1, 2, 2, 3, 3, 4, 2], b), look: [0, 0.6], arm: 0 };
+    case 'berserk': return { squash: at8([0, 1, 0, 1, 0, 1, 0, 1], b), dx: at8([0, 1, 0, -1, 0, 1, 0, -1], b), arm: 0, look: [0, 0] };
+    case 'haywire': return { squash: at8([0, 0, 1, 1, 0, 0, 1, 1], b), arm: at8([0, 0, 0.6, 0.6, 0, -0.6, -0.6, 0], b), spin: at8([0, 0, 2, 2, 4, 4, 6, 6], b), look: at8([[0, 0], [0, 0], [0.6, 0.3], [0.6, 0.3], [-0.7, -0.4], [-0.7, -0.4], [0.2, 0.8], [0.2, 0.8]], b) };
+    case 'polite': return { squash: at8([0, 0, 0, 1, 1, 0, 0, 0], b), blink: b === 6, look: [0, 0], arm: 0 };
+    case 'salaried': return { squash: at8([0, 0, 0, 0, 1, 1, 0, 0], b), look: at8([[0, 0], [0, 0], [-0.8, 0.7], [-0.8, 0.7], [-0.8, 0.7], [0, 0], [0, 0], [0, 0]], b), blink: b === 5, arm: 0 };
+    case 'squeamish': return { squash: at8([0, 1, 0, 1, 0, 1, 0, 1], b), look: at8([[0, 0], [0.8, -0.3], [0.8, -0.3], [0, 0], [-0.8, -0.3], [-0.8, -0.3], [0, 0], [0, 0]], b), drop: b, arm: 0 };
     default: return { look: [0, 0], arm: 0 };
   }
 }
@@ -39,7 +40,12 @@ const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), pa
 const toHex = (r, g, b) => '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 const mix = (a, b, t) => { const x = hex(a), y = hex(b); return toHex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t); };
 
-const SKIN = { hi: '#f8eedd', base: '#e8d5bd', sh: '#bda48f', deep: '#8c7566', line: '#241619', blush: '#e59a98', lip: '#b5545e', white: '#f6f1ea', teeth: '#fffaf0' };
+// Three skin tones each (light, base, shade) and a deep one for the nose: a warm one for most, and a colour of its own where the quirk has one.
+const TONES = { lazy: ['#eee4ec', '#d8c8d6', '#a898b4', '#74607c'], berserk: ['#fbd8c0', '#f0b496', '#c47c6a', '#8c4a44'], haywire: ['#f8eedd', '#e8d5bd', '#bda48f', '#8c7566'],
+  polite: ['#fff0dc', '#f6dcc0', '#d0a890', '#8c6a5c'], salaried: ['#ece4d0', '#d6caae', '#a89c84', '#6e6454'], squeamish: ['#e4f2c8', '#c4dca4', '#8cac7c', '#58744c'] };
+const skinOf = (q) => { const [hi, base, sh, deep] = TONES[q]; return { hi, base, sh, deep, line: '#2a1a24', blush: '#e88c94', lip: '#b5545e', white: '#f6f1ea', teeth: '#fffaf0' }; };
+let SKIN = skinOf('haywire'); // the face being drawn (drawFace sets it; drawing is synchronous)
+let PX = 1; // one grid pixel, in 64-grid units: the outline's width
 
 /** A drawing layer over a colour grid, in 64-grid coordinates: a pixel's centre is its 64-grid index, as in sprite.js. */
 function layer(g) {
@@ -51,6 +57,7 @@ function layer(g) {
   };
   const paint = (X, Y, x, y, col) => put(X, Y, typeof col === 'function' ? col(x, y) : col);
   return {
+    f,
     ell(cx, cy, rx, ry, col) { each(cx - rx, cy - ry, cx + rx, cy + ry, (X, Y, x, y) => { const u = (x - cx) / rx, v = (y - cy) / ry; if (u * u + v * v <= 1) paint(X, Y, x, y, col); }); },
     poly(pts, col) {
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -71,11 +78,11 @@ function layer(g) {
 }
 
 // ---- the face ----
-const faceSkin = (x, y) => { const d = ((x - 32.5) / 8.6) * 0.6 + ((y - 14.8) / 8.4) * 0.8; return d > 0.62 ? SKIN.sh : d < -0.55 ? SKIN.hi : SKIN.base; };
+const faceSkin = (x, y) => { const d = ((x - 32.5) / 8.6) * 0.6 + ((y - 14.8) / 8.4) * 0.8; return d > 0.7 ? SKIN.sh : d < -0.62 ? SKIN.hi : SKIN.base; }; // a flat shadow crescent low right, a lit patch high left
 
 /** One eye. `o`: lid (0 open .. 1 shut), look [x, y], iris colour, ir/pr radii, red veins, angry slant (+1 left eye, -1 right), spiral beat. */
 function eye(L, cx, cy, rx, ry, o = {}) {
-  L.ell(cx, cy, rx + 0.7, ry + 0.7, o.rim || '#5a3e44');
+  L.ell(cx, cy, rx + PX, ry + PX, o.rim || '#5a3e44');
   L.ell(cx, cy, rx, ry, SKIN.white);
   if (o.red) for (const [a, b] of [[-0.6, -0.15], [0.55, 0.3], [-0.2, 0.62], [0.35, -0.6], [0.0, 0.2]]) L.rect(Math.round(cx + a * rx), Math.round(cy + b * ry), 1, 1, '#cf3434');
   const [lx, ly] = o.look || [0, 0];
@@ -101,11 +108,13 @@ const drop = (L, x, y) => { L.ell(x, y, 0.9, 1.2, '#bfeaff'); L.rect(Math.round(
 
 /** A human face where the porcelain mask was (the old one sat inside x 25–40, y 7–22), too big, too round, ears and all. */
 function drawFace(L, q, p) {
-  L.ell(32.5, 14.7, 9.6, 9.3, SKIN.line); // outline
-  L.ell(23.6, 14.6, 1.9, 2.6, SKIN.line); L.ell(41.4, 14.6, 1.9, 2.6, SKIN.line); // ears
-  L.ell(23.7, 14.6, 1.3, 2.0, faceSkin); L.ell(41.3, 14.6, 1.3, 2.0, faceSkin); L.rect(23, 14, 1, 1, SKIN.deep); L.rect(41, 14, 1, 1, SKIN.deep);
+  SKIN = skinOf(q); PX = 1 / L.f;
+  L.ell(32.5, 14.7, 8.6 + PX, 8.4 + PX, SKIN.line); // a one-pixel outline round everything
+  L.ell(23.6, 14.6, 1.5 + PX, 2.3 + PX, SKIN.line); L.ell(41.4, 14.6, 1.5 + PX, 2.3 + PX, SKIN.line); // ears
+  L.poly([[26.4, 19.4], [32.5, 24.2], [38.6, 19.4]], SKIN.line);
+  L.ell(23.7, 14.6, 1.5, 2.3, faceSkin); L.ell(41.3, 14.6, 1.5, 2.3, faceSkin); L.rect(23, 14, 1, 1, SKIN.deep); L.rect(41, 14, 1, 1, SKIN.deep);
   L.ell(32.5, 14.7, 8.6, 8.4, faceSkin);
-  L.poly([[27, 20], [32.5, 24], [38, 20]], SKIN.line); L.poly([[27.8, 19.4], [32.5, 23], [37.2, 19.4]], faceSkin); // a jaw a size too long
+  L.poly([[27.4, 19.6], [32.5, 23.4], [37.6, 19.6]], faceSkin); // a jaw a size too long
   L.rect(32, 15, 1, 2, SKIN.sh); L.rect(31, 17, 3, 1, SKIN.deep); L.rect(33, 16, 1, 1, SKIN.deep); // a nose that is nearly not there
   const look = p.look || [0, 0];
   if (q === 'lazy') {
@@ -119,8 +128,8 @@ function drawFace(L, q, p) {
     L.ell(29.2, 12.8, 3.3, 2.5, '#d8564e'); L.ell(35.8, 12.8, 3.3, 2.5, '#d8564e');
     eye(L, 29.2, 12.6, 2.3, 1.7, { slant: 1, red: true, iris: '#e0701a', pr: 0.55, ir: 1.3 });
     eye(L, 35.8, 12.6, 2.3, 1.7, { slant: -1, red: true, iris: '#e0701a', pr: 0.55, ir: 1.3 });
-    brow(L, [[25.8, 7.4], [28.6, 8.4], [31.8, 10.2]], '#2a1416', 2); brow(L, [[39.2, 7.4], [36.4, 8.4], [33.2, 10.2]], '#2a1416', 2);
-    eye(L, 32.5, 7.2, 1.6, 0.9, { iris: '#ffcf3a', pr: 0.4, ir: 0.8, red: false }); // a third eye, small, awake
+    brow(L, [[26, 8.4], [28.8, 9.2], [31.8, 10.8]], '#5a1e22'); brow(L, [[39, 8.4], [36.2, 9.2], [33.2, 10.8]], '#5a1e22');
+    eye(L, 32.5, 6.6, 1.7, 1.0, { iris: '#ffcf3a', pr: 0.4, ir: 0.8, red: false }); // a third eye, small, awake
     for (const [x, y] of [[34.5, 4.8], [35.5, 5.8], [35.5, 6.8], [36.5, 5], [34, 6.4]]) L.rect(Math.round(x), Math.round(y), 1, 1, '#c8505a'); // a vein
     L.poly([[27.2, 18], [32.5, 17.2], [37.8, 18], [37, 21.8], [32.5, 22.6], [28, 21.8]], SKIN.line);
     for (let x = 28; x <= 37; x++) { if (x % 2 === 0) L.rect(x, 18, 1, 2, SKIN.teeth); else L.rect(x, 20, 1, 2, SKIN.teeth); }
@@ -165,56 +174,30 @@ function drawFace(L, q, p) {
   }
 }
 
-// ---- 32-bit-ness: wobble, big head, tint, dither ----
-const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-const GRADE = { lazy: ['#6a78b8', 0.16, -0.15], berserk: ['#ff2a2a', 0.13, 0.1], haywire: ['#c040ff', 0.07, 0.2], polite: ['#ffd8c0', 0.09, 0], salaried: ['#9a9488', 0.16, -0.35], squeamish: ['#90c070', 0.18, -0.1] };
-const WOBBLE = { lazy: 0.35, berserk: 0.55, haywire: 0.8, polite: 0.3, salaried: 0.3, squeamish: 0.5 };
+// ---- the GBA finish: a mild tint, and the idle ----
+const GRADE = { lazy: ['#7080c0', 0.07], berserk: ['#ff3030', 0.07], haywire: ['#c060ff', 0.05], polite: ['#ffe0c8', 0.05], salaried: ['#a09a90', 0.1], squeamish: ['#98c878', 0.09] };
 
-/** The sprite's own shaded grid `src` (64 or 128 a side) given the uncanny treatment for quirk `q` on beat `beat`. A new grid; `src` is not touched. */
-export function uncanny(src, { quirk: q, stage = 1, beat = 0 }) {
+/**
+ * The sprite's own cel-shaded grid `src` (64 or 128 a side) with the face painted on, the idle pose for `beat` and a mild
+ * tint for quirk `q`. A new grid; `src` is not touched. Poses only ever move whole rows or whole pixels, so it stays crisp pixel art.
+ */
+export function uncanny(src, { quirk: q, beat = 0 }) {
   beat = ((beat % BEATS) + BEATS) % BEATS;
   const N = src.length, f = N / 64, p = poseOf(q, beat);
   const g = src.map((row) => row.slice());
   drawFace(layer(g), q, p);
 
-  // vertex wobble and a head a size too big: sample the sprite backwards through a warp
-  const out = Array.from({ length: N }, () => new Array(N).fill(null));
-  const amp = WOBBLE[q], s = p.s || 1, big = 1.13, snap = (v) => Math.round(v * f) / f;
-  const ph = beat * 0.8 + (q.length * 1.7), rowShift = new Float64Array(N);
-  for (let Y = 0; Y < N; Y++) { const y = (Y + 0.5) / f - 0.5; rowShift[Y] = snap(amp * Math.sin(y * 0.52 + ph) * (y < 26 ? 1 : 0.6) + (p.dx || 0) * (y < 40 ? 1 : 0.4) + (p.tilt || 0) * 0.05 * (30 - y)); }
-  const slice = p.slice;
-  for (let Y = 0; Y < N; Y++) {
-    const y = (Y + 0.5) / f - 0.5, head = y < 26 ? Math.min(1, (26 - y) / 8) : 0; // 1 across the head, easing to 0 at the neck
-    const sy = y - (p.dy || 0) * (0.25 + head * 0.75) - (stage === 1 ? 0 : 0);
-    const SY = Math.round((sy + 0.5) * f - 0.5); if (SY < 0 || SY >= N) continue;
-    let shift = rowShift[Y]; if (slice && y >= slice[0] && y < slice[0] + slice[1]) shift += slice[2];
-    let lo = -1, hi = -1; for (let X = 0; X < N; X++) if (g[SY][X]) { if (lo < 0) lo = X; hi = X; }
-    if (lo >= 0) shift = Math.max(-lo / f, Math.min((N - 1 - hi) / f, shift)); // never wobbled out of the frame
-    for (let X = 0; X < N; X++) {
-      let x = (X + 0.5) / f - 0.5;
-      const ax = Math.abs(x - 32), wide = ax < 11 ? 1 : ax > 15 ? 0 : (15 - ax) / 4; // only the head itself swells, not wings out to the side
-      const k = 1 + (big - 1) * head * wide; x = 32 + (x - shift - 32) / k; // the head is wider than its neck
-      if (s !== 1) x = 32 + (x - 32) / s;
-      const SX = Math.round((x + 0.5) * f - 0.5);
-      if (SX >= 0 && SX < N) out[Y][X] = g[SY][SX];
-    }
+  // the breathe: the head and shoulders settle one cell, the row at the waist is dropped so the feet stay put
+  const cut = 33 * f, move = p.squash ? f : 0;
+  const out = Array.from({ length: N }, (_, Y) => { const S = move && Y < cut ? Y - move : Y; return S >= 0 ? g[S].slice() : new Array(N).fill(null); });
+  // a jitter: the whole sprite one grid pixel to the side (never out of the frame)
+  if (p.dx) {
+    let lo = N, hi = -1; for (const row of out) for (let X = 0; X < N; X++) if (row[X]) { lo = Math.min(lo, X); hi = Math.max(hi, X); }
+    const d = Math.max(-lo, Math.min(N - 1 - hi, p.dx));
+    if (d) for (const row of out) { const was = row.slice(); for (let X = 0; X < N; X++) row[X] = was[X - d] ?? null; }
   }
 
-  // colour grade, gouraud-ish light from the top left, ordered dither, and 15-bit colour
-  const [tint, amt, sat] = GRADE[q], flush = q === 'berserk' ? 0.55 + 0.45 * p.flush : 1;
-  for (let Y = 0; Y < N; Y++) for (let X = 0; X < N; X++) {
-    let c = out[Y][X]; if (!c) continue;
-    const x = X / f, y = Y / f;
-    c = mix(c, tint, amt * flush);
-    if (sat) { const [r, gg, b] = hex(c), l = 0.3 * r + 0.59 * gg + 0.11 * b; c = toHex(l + (r - l) * (1 + sat), l + (gg - l) * (1 + sat), l + (b - l) * (1 + sat)); }
-    const light = (0.5 - y / 64) * 0.55 + (0.5 - x / 64) * 0.3 + (BAYER[Y & 3][X & 3] / 16 - 0.47) * 0.32;
-    c = light > 0.2 ? mix(c, '#ffffff', 0.12) : light < -0.2 ? mix(c, '#0a0614', 0.2) : c;
-    const [r, gg, b] = hex(c); out[Y][X] = toHex(r & 0xf8 | r >> 5, gg & 0xf8 | gg >> 5, b & 0xf8 | b >> 5); // five bits a channel
-  }
-  if (q === 'haywire') { // the picture does not line up with its own colours: red on the left edge, cyan on the right
-    const o2 = out.map((row) => row.slice()), d = Math.max(1, Math.round(f)), on = (x, y) => !!out[y]?.[x];
-    for (let Y = 0; Y < N; Y++) for (let X = 0; X < N; X++) { if (!out[Y][X]) continue; if (!on(X - d, Y) && !on(X - d - 1, Y)) o2[Y][X] = mix(out[Y][X], '#ff3040', 0.6); else if (!on(X + d, Y) && !on(X + d + 1, Y)) o2[Y][X] = mix(out[Y][X], '#30e0ff', 0.6); }
-    return o2;
-  }
+  const [tint, amt] = GRADE[q];
+  for (const row of out) for (let X = 0; X < N; X++) if (row[X]) row[X] = mix(row[X], tint, amt);
   return out;
 }
