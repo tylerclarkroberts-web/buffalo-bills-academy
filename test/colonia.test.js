@@ -7,8 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import { newGame, apply, viewFor, reachable, strike, income, unitCost, unitCap, RuleError, UNITS } from '../server/colonia/rules.js';
+import { newGame, apply, viewFor, sawEvent, scrubEvent, reachable, strike, income, unitCost, unitCap, canBuild, RuleError, UNITS, TRIBES } from '../server/colonia/rules.js';
 import { playTurn } from '../server/colonia/ai.js';
+import { buildBoardMeshes, buildChunkMeshes, buildCityGroup, buildCloudPuff, cityName, unitStandTransform } from '../client/src/colonia/meshes3d.js';
+import { buildUnitGroup, unitThumbUrl } from '../client/src/colonia/units3d.js';
 
 const game = (seed = 7, tribes = ['ants', 'ironclads']) => newGame({ seed, tribes });
 const put = (s, owner, x, y, type = 'grunt') => { const u = { id: s.nextId++, type, owner, x, y, hp: UNITS[type].hp, moved: false, acted: false }; s.units.push(u); return u; };
@@ -265,4 +267,237 @@ test('counters, and what each colony has of its own', async () => {
   apply(s, 0, { k: 'build', what: 'brood', x: home.x - 1, y: home.y });
   assert.equal(unitCap(s, 0), cap0 + 2);
   assert.throws(() => apply(s, 0, { k: 'build', what: 'brood', x: home.x + 1, y: home.y }), RuleError, 'one to a mound');
+});
+
+test('Might capitals, sieges, trail/dock links, Reaper persist, Bomber splash, heal and openings', async () => {
+  const R = await import('../server/colonia/rules.js');
+  // Capital conquest ends immediately even with secondary mounds still held; Might ignores turn limit
+  const mGame = newGame({ seed: 11, tribes: ['ants', 'ironclads'], size: 11, win: 'might' });
+  mGame.turn = mGame.maxTurns + 5;
+  apply(mGame, 0, { k: 'end' });
+  assert.equal(mGame.over, null, 'Might does not end on score at maxTurns');
+  pass(mGame);
+  const p1Extra = mGame.mounds.find((m) => m.owner === -1);
+  p1Extra.owner = 1;
+  const p1Cap = mGame.mounds[1];
+  mGame.units = mGame.units.filter((u) => u.owner !== 1);
+  const capturer = put(mGame, 0, p1Cap.x, p1Cap.y);
+  apply(mGame, 0, { k: 'capture', id: capturer.id });
+  assert.deepEqual(mGame.over, { winner: 0, reason: 'conquest' }, 'holding all capitals wins at once');
+
+  // Sieged mound pays 0 income (including its Sulphur works)
+  const sg = newGame({ seed: 7, tribes: ['bombardiers', 'ants'], size: 11 });
+  sg.players[0].sugar = 50;
+  const cap0 = sg.mounds[0];
+  sg.tiles[(cap0.y + 1) * sg.size + cap0.x] = { t: 'field', own: 0 };
+  apply(sg, 0, { k: 'build', what: 'vent', x: cap0.x, y: cap0.y + 1 });
+  const baseInc = income(sg, 0);
+  assert.ok(baseInc >= 4);
+  sg.units = sg.units.filter((u) => u.x !== cap0.x || u.y !== cap0.y);
+  put(sg, 1, cap0.x, cap0.y);
+  assert.equal(R.isSieged(sg, cap0), true);
+  assert.equal(income(sg, 0), 0, 'sieged mound and its vent yield zero income');
+
+  // Trail and dock capital links grant +1 food to both mounds once
+  const lg = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11 });
+  lg.players[0].sugar = 99; lg.players[0].techs = Object.keys(R.TECHS); lg.players[0].seen.fill(1);
+  lg.tiles.forEach((t, i) => { if (t.m === undefined) lg.tiles[i] = { t: 'field', ...(t.own !== undefined ? { own: t.own } : {}) }; });
+  const c0 = lg.mounds[0], m2 = { x: c0.x + 3, y: c0.y, owner: 0, level: 1, pop: 0, cap: -1 };
+  const m2Idx = lg.mounds.length; lg.mounds.push(m2);
+  lg.tiles[m2.y * lg.size + m2.x] = { t: 'field', m: m2Idx, own: m2Idx };
+  apply(lg, 0, { k: 'road', x: c0.x + 1, y: c0.y });
+  const linkEvs = apply(lg, 0, { k: 'road', x: c0.x + 2, y: c0.y });
+  assert.ok(linkEvs.some((e) => e.k === 'link'), 'connecting by trail emits link');
+  assert.equal(m2.linked, true); assert.equal(m2.pop, 1); assert.equal(c0.pop, 1);
+
+  // Port-to-port sea link
+  const m3 = { x: c0.x, y: c0.y + 4, owner: 0, level: 1, pop: 0, cap: -1 };
+  const m3Idx = lg.mounds.length; lg.mounds.push(m3);
+  lg.tiles[m3.y * lg.size + m3.x] = { t: 'field', m: m3Idx, own: m3Idx };
+  lg.tiles[(c0.y + 1) * lg.size + c0.x] = { t: 'water', own: 0 };
+  lg.tiles[(c0.y + 2) * lg.size + c0.x] = { t: 'water' };
+  lg.tiles[(c0.y + 3) * lg.size + c0.x] = { t: 'water', own: m3Idx };
+  apply(lg, 0, { k: 'build', what: 'port', x: c0.x, y: c0.y + 1 });
+  const seaEvs = apply(lg, 0, { k: 'build', what: 'port', x: c0.x, y: c0.y + 3 });
+  assert.ok(seaEvs.some((e) => e.k === 'link' && e.x === m3.x && e.y === m3.y), 'dock link connects across water');
+  assert.equal(m3.linked, true);
+
+  // Reaper persist chains kills; Bomber splashes adjacent; explicit heal restores +4 on own land
+  const cg = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11 });
+  cg.players[0].seen.fill(1); cg.units = [];
+  cg.tiles.forEach((t, i) => { if (t.m === undefined) cg.tiles[i] = { t: 'field', ...(t.own !== undefined ? { own: t.own } : {}) }; });
+  const reap = put(cg, 0, 4, 4, 'reaper');
+  const f1 = put(cg, 1, 5, 4); f1.hp = 1;
+  const f2 = put(cg, 1, 6, 4); f2.hp = 1;
+  const [r1] = apply(cg, 0, { k: 'attack', id: reap.id, x: 5, y: 4 });
+  assert.equal(r1.killed, true); assert.equal(r1.chain, true); assert.equal(reap.acted, false);
+  const [r2] = apply(cg, 0, { k: 'attack', id: reap.id, x: 6, y: 4 });
+  assert.equal(r2.killed, true); assert.equal(reap.acted, true);
+
+  const bom = put(cg, 0, 2, 6, 'bomber');
+  const bMain = put(cg, 1, 5, 6), bAdj = put(cg, 1, 5, 7);
+  const [bev] = apply(cg, 0, { k: 'attack', id: bom.id, x: 5, y: 6 });
+  assert.equal(bev.splash.length, 1);
+  assert.equal(bev.splash[0].dmg, Math.max(1, Math.floor(bev.dmg * 0.4)));
+  assert.equal(bAdj.hp, 10 - bev.splash[0].dmg);
+
+  const hurt = put(cg, 0, cg.mounds[0].x, cg.mounds[0].y); hurt.hp = 4;
+  const [hev] = apply(cg, 0, { k: 'heal', id: hurt.id });
+  assert.equal(hev.hp, 4); assert.equal(hurt.hp, 8); assert.equal(hurt.acted, true);
+
+  // Turn-1 Stick Canopy Farm & Bombardier Sulphur Works balance
+  assert.equal(R.BUILD.canopy.cost, 5);
+  assert.equal(R.BUILD.vent.pop, 1);
+});
+
+test('fog scrubEvent, HTTP /seen, and Barn partner Behemoth + win XP', async (t) => {
+  const { scrubEvent } = await import('../server/colonia/rules.js');
+  const s = game();
+  s.players[0].seen.fill(0);
+  s.players[0].seen[5 * s.size + 5] = 1;
+  s.players[0].seen[5 * s.size + 6] = 1;
+  const scrubbed = scrubEvent(s, 0, { k: 'move', p: 1, id: 9, fx: 2, fy: 5, x: 6, y: 5, path: [[3, 5], [4, 5], [5, 5], [6, 5]], opened: [[2, 4]] });
+  assert.equal(scrubbed.opened, undefined);
+  assert.equal(scrubbed.fromFog, true);
+  assert.equal(scrubbed.fx, 4, 'clamps hidden origin to fog edge');
+  assert.equal(scrubEvent(s, 0, { k: 'move', p: 1, id: 9, fx: 0, fy: 0, x: 1, y: 0, path: [[1, 0]] }), null);
+
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'colonia-xp-'));
+  let clock = Date.UTC(2026, 11, 2, 18, 0, 0);
+  const app = createApp({ dataDir, env: { ...process.env, COLONIA_TICK_MS: '0', BICHOS_TICK_MS: '0', SLACK_BOT_TOKEN: '' }, now: () => clock });
+  const server = await new Promise((r) => { const srv = app.app.listen(0, () => r(srv)); });
+  t.after(async () => { app.shutdown?.(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}/api`, anon = client(base);
+  const mk = async (name) => { const r = await anon.post('/players', { name }); return { ...r.body, api: client(base, r.body.token) }; };
+  const ty = await mk('Tyler'), sam = await mk('Sam');
+  app.service.barn.adopt(ty.id, { wildId: 'w-col-1', battleId: 'b-col-1', species: 'manticora', level: 3 });
+
+  const front = (await ty.api.get('/colonia')).body;
+  assert.equal(front.hero.sp, 'manticora');
+
+  // /seen persists across reload for friends game
+  const f = (await ty.api.post('/colonia/tables', { mode: 'friends', win: 'might' })).body;
+  await sam.api.post(`/colonia/tables/${f.code}/join`);
+  await ty.api.post(`/colonia/tables/${f.code}/start`);
+  await ty.api.post(`/colonia/tables/${f.code}/act`, { k: 'end' });
+  const samView1 = (await sam.api.get(`/colonia/tables/${f.code}`)).body;
+  assert.equal(samView1.seats[0].hero.sp, 'manticora');
+  const tbl = app.colonia.doc.tables[f.code];
+  tbl.log.push({ n: ++tbl.logN, k: 'train', p: 0, id: 99, type: 'grunt', x: tbl.state.mounds[0].x, y: tbl.state.mounds[0].y });
+  tbl.state.players[1].seen[tbl.state.mounds[0].y * tbl.state.size + tbl.state.mounds[0].x] = 1;
+  const samView2 = (await sam.api.get(`/colonia/tables/${f.code}`)).body;
+  assert.ok(samView2.news.length > 0);
+  await sam.api.post(`/colonia/tables/${f.code}/seen`, { n: tbl.logN });
+  const samView3 = (await sam.api.get(`/colonia/tables/${f.code}`)).body;
+  assert.equal(samView3.news.length, 0, '/seen clears replayed news across reloads');
+
+  // Winning grants +30 XP to Barn partner
+  const cpuGame = (await ty.api.post('/colonia/tables', { mode: 'cpu', win: 'might' })).body;
+  const ct = app.colonia.doc.tables[cpuGame.code];
+  const cpuCap = ct.state.mounds[1];
+  ct.state.units = ct.state.units.filter((u) => u.owner !== 1);
+  const finisher = { id: ct.state.nextId++, type: 'grunt', owner: 0, x: cpuCap.x, y: cpuCap.y, hp: 10, moved: false, acted: false };
+  ct.state.units.push(finisher);
+  const xpBefore = app.service.barn.bugs(ty.id)[0].xp || 0;
+  const won = (await ty.api.post(`/colonia/tables/${cpuGame.code}/act`, { k: 'capture', id: finisher.id })).body;
+  assert.equal(won.status, 'over');
+  assert.equal(won.result.xp.xp, 30);
+  assert.equal(app.service.barn.bugs(ty.id)[0].xp, xpBefore + 30);
+});
+
+test('3D mesh builders construct valid vertex-colored geometry for units, cities, clouds, and boards in Node', () => {
+  const countVerts = (obj) => {
+    let n = 0;
+    obj.traverse((o) => {
+      if (o.isMesh && o.geometry) {
+        const pos = o.geometry.getAttribute('position');
+        const col = o.geometry.getAttribute('color');
+        assert.ok(pos && pos.count > 0);
+        assert.ok(col && col.count === pos.count);
+        n += pos.count;
+      }
+    });
+    return n;
+  };
+
+  for (const tribe of Object.keys(TRIBES)) {
+    for (const type of Object.keys(UNITS)) {
+      const grp = buildUnitGroup({ type, tribe, owner: 1, vet: true, raft: type === 'scout', warship: true, hero: { sp: 'solenopsis', style: { shiny: true, bughat: 'crown' } } });
+      assert.ok(countVerts(grp) > 30, `${tribe}/${type} has 3D geometry`);
+    }
+  }
+  assert.equal(unitThumbUrl('grunt', 'ants', 0), '', 'browser-only thumb renderer safely no-ops in Node');
+
+  const c1 = countVerts(buildCityGroup({ x: 2, y: 2, level: 1 }, 'ants', 0));
+  const c5 = countVerts(buildCityGroup({ x: 2, y: 2, level: 5, wall: true, shop: true, parks: 1 }, 'ants', 0));
+  assert.ok(c5 > c1, 'higher level citadels grow more towers and fortifications');
+  assert.equal(cityName(42, 3, 4, 'ants', true), cityName(42, 3, 4, 'ants', true));
+  assert.notEqual(cityName(42, 2, 2, 'ants', true), cityName(42, 2, 2, 'ants', false));
+
+  const moundStand = unitStandTransform({ t: 'field', m: 0 }, { x: 2, y: 2, wall: true }, 0, false);
+  const rockStand = unitStandTransform({ t: 'rock' }, null, 12, false);
+  assert.ok(moundStand.oy > 0 && moundStand.oz > 0, 'mound garrison stands in front courtyard on plinth');
+  assert.ok(rockStand.oy > 0.3, 'mountain unit perches atop truncated summit');
+
+  const s = game(11, ['ants', 'sticks']);
+  s.nameSeed = 9999;
+  s.players[1].techs.push('warship');
+  const raftEnemy = { id: s.nextId++, type: 'grunt', owner: 1, x: 2, y: 3, hp: 10, raft: true, moved: false, acted: false };
+  s.units.push(raftEnemy);
+  s.players[0].seen[3 * s.size + 2] = 1;
+
+  const fogView = viewFor(s, 0);
+  assert.equal(fogView.nameSeed, 9999);
+  assert.equal(fogView.seed, undefined, 'real map seed never sent to clients');
+  assert.equal(fogView.players[1].techs.length, 0, 'rival techs stay hidden');
+  const seenRaft = fogView.units.find((u) => u.id === raftEnemy.id);
+  assert.equal(seenRaft.warship, true, 'visible enemy war rafts carry warship flag');
+  const ownedTile = fogView.tiles.find((t) => t && t.own === 0);
+  assert.equal(ownedTile.owner, 0, 'explored claimed tile includes owner for border/trail rendering');
+
+  const { terrainMesh, cities, clouds } = buildBoardMeshes(fogView);
+  assert.ok(countVerts(terrainMesh) > 100);
+  assert.ok(cities.length >= 1);
+  assert.ok(clouds.size > 0);
+  assert.ok(countVerts(buildCloudPuff(5)) > 20);
+  const chunk = buildChunkMeshes(fogView, 0, 0);
+  assert.ok(countVerts(chunk.solidMesh) > 20);
+
+  const owned = fogView.tiles.findIndex((t) => t && t.own === 0 && t.m === undefined && t.t === 'field' && !t.res && !t.b);
+  assert.ok(owned >= 0, 'seed 11 ants capital has at least one empty field');
+  assert.equal(canBuild(fogView, owned % s.size, Math.floor(owned / s.size), 'brood'), true);
+  assert.ok(income(fogView, 0) >= 1);
+  assert.ok(unitCap(fogView, 0) >= 2);
+});
+
+test('ranged fog attack reveals attacker tile to victim while scrubEvent strips unseen attacker and link coordinates', () => {
+  const s = newGame({ seed: 7, tribes: ['ants', 'bombardiers', 'sticks'], size: 11 });
+  s.players[0].seen.fill(0);
+  s.players[1].seen.fill(0);
+  s.players[2].seen.fill(0);
+
+  // Attacker (1) sees (5,5); Victim (0) & third party (2) see (5,5) but NOT attacker's origin (3,5)
+  s.players[0].seen[5 * s.size + 5] = 1;
+  s.players[1].seen[5 * s.size + 5] = 1;
+  s.players[2].seen[5 * s.size + 5] = 1;
+  const victim = put(s, 0, 5, 5, 'shield');
+  const attacker = put(s, 1, 3, 5, 'spitter'); // range 2 from unseen (3,5)
+  s.up = 1;
+
+  const [ev] = apply(s, 1, { k: 'attack', id: attacker.id, x: victim.x, y: victim.y });
+  assert.equal(s.players[0].seen[5 * s.size + 3], 1, 'attacking out of fog reveals attacker origin to victim');
+
+  // Observer 2 saw (5,5) get hit from unseen (3,5): scrubEvent must strip fx, fy
+  assert.equal(sawEvent(s, 2, ev), true);
+  const scrubbedAttack = scrubEvent(s, 2, ev);
+  assert.equal(scrubbedAttack.fx, undefined);
+  assert.equal(scrubbedAttack.fy, undefined);
+  assert.equal(scrubbedAttack.fromFog, true);
+
+  // Link event: observer sees mound (5,5) but NOT rival capital (2,2)
+  const linkEv = { k: 'link', p: 1, x: 5, y: 5, cx: 2, cy: 2 };
+  const scrubbedLink = scrubEvent(s, 2, linkEv);
+  assert.equal(scrubbedLink.x, 5);
+  assert.equal(scrubbedLink.cx, undefined);
+  assert.equal(scrubbedLink.cy, undefined);
 });

@@ -4,7 +4,8 @@
 // "end". Out of time: the go ends where it stands. Three timeouts in a row and the colony walks off.
 import crypto from 'node:crypto';
 import { GameError } from '../engine/game.js';
-import { newGame, apply, forfeit, viewFor, sawEvent, RuleError, TRIBES, SIZES } from './rules.js';
+import { BY_ID, givenName, levelFor } from '../engine/creatures.js';
+import { newGame, apply, forfeit, viewFor, sawEvent, scrubEvent, RuleError, TRIBES, SIZES, WIN_MODES } from './rules.js';
 import { playTurn } from './ai.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -12,8 +13,12 @@ export const TURN_SECS = 86400;
 export const MAX_PLAYERS = 4;
 export const MAX_MISSES = 3;
 export const KEEP_LOG = 300;
+export const WIN_XP = 30;
+export const CPU_WIN_XP_PER_DAY = 3;
+export const FRIEND_WIN_XP_PER_DAY = 10;
 const TRIBE_IDS = Object.keys(TRIBES);
 const clean = (v, n = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const denverDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(ms);
 
 /** Who a Colonia game is waiting on (humans only), for turn lists and alerts. */
 export function coloniaTurns(t, now) {
@@ -24,13 +29,19 @@ export function coloniaTurns(t, now) {
 }
 
 export class Colonia {
-  constructor({ store, now = () => Date.now(), tickMs = 30000, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1) }) {
-    Object.assign(this, { store, now, seedFn });
-    this.doc = store.loadDoc('colonia', { tables: {} }); this.doc.tables ||= {};
+  constructor({ store, barn = null, now = () => Date.now(), tickMs = 30000, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1) }) {
+    Object.assign(this, { store, barn, now, seedFn });
+    this.doc = store.loadDoc('colonia', { tables: {} }); this.doc.tables ||= {}; this.doc.xpDays ||= {};
     this.onChange = null;
     if (tickMs) { this.timer = setInterval(() => { try { this.tick(); } catch (e) { console.error('[colonia] tick', e); } }, tickMs); this.timer.unref?.(); }
   }
   stop() { clearInterval(this.timer); }
+  prune() {
+    for (const [c, row] of Object.entries(this.doc.tables)) if (!row || row.status === 'closed') delete this.doc.tables[c];
+    const overs = Object.entries(this.doc.tables).filter(([, row]) => row.status === 'over')
+      .sort((a, b) => (b[1].endedAt || b[1].turnAt || 0) - (a[1].endedAt || a[1].turnAt || 0));
+    for (const [c] of overs.slice(40)) delete this.doc.tables[c];
+  }
   save() { this.store.saveDoc('colonia', this.doc); }
   changed(t, actorId = null) { try { this.onChange?.(t, actorId); } catch { /* alerts never break play */ } }
   table(code) { const t = this.doc.tables[String(code || '').toUpperCase()]; if (!t || t.status === 'closed') throw new GameError('No Colonia game with that code.', 404); return t; }
@@ -38,6 +49,18 @@ export class Colonia {
   humansLeft(t) { return t.seats.filter((s) => !s.bot && !s.left).length; }
 
   // ---------------------------------------------------------------- lobby
+  heroOf(p) {
+    if (!p?.id || !this.barn) return null;
+    try {
+      const pen = (this.barn.bugs?.(p.id) || []).find((b) => b?.species && BY_ID[b.species] && b.species !== 'steeze' && b.bornAt && b.stage === 'creature' && !b.diedAt);
+      if (!pen) return null;
+      let st = null;
+      try { st = this.barn.looksOf?.(p.id, pen) || null; } catch { /* plain look */ }
+      const style = st ? { evo: st.evo || 0, botched: !!st.botched, variety: st.variety || null, bugskin: st.bugskin || null, shiny: !!st.shiny,
+        bughat: st.bughat || null, bugacc: st.bugacc || null, gear: st.gear || null, defense: st.defense || null } : null;
+      return { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species, level: levelFor(pen.xp || 0, pen.cap), style };
+    } catch { return null; }
+  }
   list(p) {
     return Object.values(this.doc.tables).filter((t) => t.status !== 'closed' && this.seatOf(t, p) >= 0)
       .sort((a, b) => (b.turnAt || b.createdAt || 0) - (a.turnAt || a.createdAt || 0)).slice(0, 20)
@@ -50,11 +73,13 @@ export class Colonia {
   create(p, body = {}) {
     const mode = body.mode === 'friends' ? 'friends' : 'cpu';
     const cpu = Math.max(mode === 'cpu' ? 1 : 0, Math.min(MAX_PLAYERS - 1, Math.floor(Number(body.cpu) || 0)));
+    const win = body.win === 'might' ? 'might' : 'score';
     // one quick CPU game at a time: an old one is closed
     if (mode === 'cpu') for (const t of Object.values(this.doc.tables)) if (t.mode === 'cpu' && t.hostId === p.id && t.status !== 'closed') t.status = 'closed';
+    this.prune();
     let code; do { code = Array.from({ length: 6 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join(''); } while (this.doc.tables[code]);
     const t = { code, mode, name: clean(body.name, 32) || (mode === 'cpu' ? `${p.name} vs CPU` : `${p.name}'s Colonia`), hostId: p.id, hostName: p.name, createdAt: this.now(),
-      status: 'lobby', settings: { cpu, size: SIZES[body.size] ? body.size : null }, seats: [], state: null, log: [], logN: 0, deadline: null, turnAt: null, result: null, seq: 0 };
+      status: 'lobby', settings: { cpu, size: SIZES[body.size] ? body.size : null, win: WIN_MODES[win] ? win : 'score' }, seats: [], state: null, log: [], logN: 0, deadline: null, turnAt: null, result: null, seq: 0 };
     this.doc.tables[code] = t;
     this.sit(t, p, body.tribe);
     if (mode === 'cpu') return this.start(p, code);
@@ -66,7 +91,7 @@ export class Colonia {
   sit(t, p, tribe) {
     if (this.seatOf(t, p) >= 0) return;
     if (t.seats.length >= MAX_PLAYERS) throw new GameError('Four colonies is the max.', 409);
-    t.seats.push({ id: p.id, name: clean(p.name, 24) || 'Player', tribe: this.freeTribe(t, tribe), skips: 0, seen: 0 });
+    t.seats.push({ id: p.id, name: clean(p.name, 24) || 'Player', tribe: this.freeTribe(t, tribe), hero: this.heroOf(p), skips: 0, seen: 0 });
   }
   join(p, code, body = {}) {
     const t = this.table(code);
@@ -79,9 +104,11 @@ export class Colonia {
     if (t.hostId !== p.id) throw new GameError('Only the host can start.', 403);
     if (t.status !== 'lobby') throw new GameError('Already started.', 409);
     if (body.cpu !== undefined) t.settings.cpu = Math.max(0, Math.min(MAX_PLAYERS - 1, Math.floor(Number(body.cpu) || 0)));
+    for (const s of t.seats) if (!s.bot) s.hero = this.heroOf({ id: s.id }) || s.hero || null;
     for (let k = 0; k < t.settings.cpu && t.seats.length < MAX_PLAYERS; k++) { const tribe = this.freeTribe(t); t.seats.push({ id: `coloniabot-${k}`, name: `CPU ${TRIBES[tribe].name}`, bot: true, tribe, skips: 0, seen: 0 }); }
     if (t.seats.length < 2) throw new GameError('Colonia needs two colonies. Add a CPU or wait for a friend.', 409);
-    t.state = newGame({ seed: this.seedFn(), tribes: t.seats.map((s) => s.tribe), size: SIZES[t.settings.size] }); // no size picked: 11 for two colonies, 15 for more
+    t.state = newGame({ seed: this.seedFn(), tribes: t.seats.map((s) => s.tribe), size: SIZES[t.settings.size], win: t.settings.win || 'score' }); // no size picked: 11 for two colonies, 15 for more
+    t.state.nameSeed = this.seedFn();
     t.status = 'playing'; t.startedAt = this.now();
     this.afterTurn(t);
     this.save(); this.changed(t, p.id);
@@ -93,7 +120,7 @@ export class Colonia {
     if (t.status === 'lobby') { if (t.hostId === p.id) t.status = 'closed'; else t.seats.splice(i, 1); }
     else if (t.status === 'playing') { t.seats[i].left = true; this.walkOff(t, i); if (this.humansLeft(t) === 0) t.status = 'closed'; }
     else if (t.mode === 'cpu') t.status = 'closed';
-    t.seq++; this.save(); this.changed(t, p.id);
+    t.seq++; this.prune(); this.save(); this.changed(t, p.id);
     return { ok: true };
   }
 
@@ -105,12 +132,26 @@ export class Colonia {
     return rows;
   }
   walkOff(t, seat) { forfeit(t.state, seat); this.record(t, [{ k: 'left', p: seat }]); this.afterTurn(t); }
+  awardWin(t) {
+    const w = t.result?.winner;
+    if (!(w >= 0) || t.result.xp) return;
+    const seat = t.seats[w];
+    if (!seat || seat.bot || !seat.played || !seat.hero?.bornAt || typeof this.barn?.grantXp !== 'function') return;
+    const vsCpu = t.seats.some((s) => s.bot), kind = vsCpu ? 'cpu' : 'friends', cap = vsCpu ? CPU_WIN_XP_PER_DAY : FRIEND_WIN_XP_PER_DAY;
+    const day = denverDay(this.now()), days = (this.doc.xpDays ||= {});
+    const row = days[seat.id] = days[seat.id]?.day === day ? days[seat.id] : { day, cpu: 0, friends: 0 };
+    if (row[kind] >= cap) { t.result.xp = { name: seat.hero.name, sp: seat.hero.sp, xp: 0, capped: true, cap, kind }; return; }
+    try {
+      const got = this.barn.grantXp(seat.id, seat.hero.bornAt, WIN_XP);
+      if (got) { row[kind]++; t.result.xp = { name: seat.hero.name, sp: seat.hero.sp, xp: WIN_XP, levelBefore: got.levelBefore, levelAfter: got.levelAfter }; }
+    } catch (e) { console.error('[colonia] win xp', t.code, e.message); }
+  }
   /** Whoever is up next: CPU colonies play at once; a human gets a fresh day. */
   afterTurn(t) {
     const s = t.state;
     for (let guard = 0; !s.over && t.seats[s.up].bot && guard < 400; guard++) this.record(t, playTurn(s, s.up));
     t.turnAt = this.now(); t.seq++;
-    if (s.over) { t.status = 'over'; t.deadline = null; t.endedAt = this.now(); t.result = { ...s.over, at: this.now() }; }
+    if (s.over) { t.status = 'over'; t.deadline = null; t.endedAt = this.now(); t.result = { ...s.over, at: this.now() }; this.awardWin(t); }
     else t.deadline = this.now() + TURN_SECS * 1000;
   }
   /** One action from the player whose go it is. "end" passes the go. */
@@ -122,11 +163,19 @@ export class Colonia {
     let events;
     try { events = apply(t.state, i, action); } catch (e) { if (e instanceof RuleError) throw new GameError(e.message, 409); throw e; }
     seat.skips = 0; seat.seen = before; // what happened before your move, you have now seen
+    if (action?.k && action.k !== 'end') seat.played = true;
     const did = this.record(t, events);
     const passed = t.state.up !== i || !!t.state.over;
     if (passed) this.afterTurn(t); else t.seq++;
     this.save(); if (passed) this.changed(t, p.id);
     return { ...this.viewOf(t, p.id), did }; // `did`: what your action just caused, for the board to act out
+  }
+  seen(p, code, { n } = {}) {
+    const t = this.table(code), i = this.seatOf(t, p);
+    if (i < 0) return { ok: true };
+    const v = Math.max(t.seats[i].seen || 0, Math.min(Number(n) || 0, t.logN || 0));
+    if (v !== t.seats[i].seen) { t.seats[i].seen = v; this.save(); }
+    return { ok: true };
   }
   /** The clock: a go that runs out of its day ends where it stands. */
   tick() {
@@ -140,7 +189,7 @@ export class Colonia {
       if (this.humansLeft(t) === 0 && t.status === 'playing') t.status = 'closed';
       dirty = true; this.changed(t, null);
     }
-    if (dirty) this.save();
+    if (dirty) { this.prune(); this.save(); }
   }
 
   // ---------------------------------------------------------------- views
@@ -148,20 +197,22 @@ export class Colonia {
   viewOf(t, pid) {
     const me = t.seats.findIndex((s) => s && s.id === pid); // a colony that walked off can still watch its own fog
     const base = { code: t.code, name: t.name, mode: t.mode, status: t.status, isHost: t.hostId === pid, settings: t.settings, seq: t.seq, me, now: this.now(),
-      seats: t.seats.map((s) => ({ name: s.name, bot: !!s.bot, left: !!s.left, tribe: s.tribe })) };
+      seats: t.seats.map((s) => ({ name: s.name, bot: !!s.bot, left: !!s.left, tribe: s.tribe, hero: s.hero ? { name: s.hero.name, sp: s.hero.sp, level: s.hero.level, style: s.hero.style } : null })) };
     if (!t.state || me < 0) return base;
     const seen = t.seats[me].seen || 0;
     return { ...base, game: viewFor(t.state, me), myTurn: t.status === 'playing' && t.state.up === me && !t.seats[me].left, deadline: t.deadline, turnAt: t.turnAt, result: t.result,
-      news: t.log.filter((e) => e.n > seen && e.p !== me && (t.state.over || sawEvent(t.state, me, e))).slice(-40) };
+      news: t.log.filter((e) => e.n > seen && e.p !== me && (t.state.over || sawEvent(t.state, me, e)))
+        .map((e) => (t.state.over ? e : scrubEvent(t.state, me, e))).filter(Boolean).slice(-40) };
   }
 
   mount(api, needPlayer, wrap) {
-    api.get('/colonia', needPlayer, wrap((req) => ({ tables: this.list(req.player) })));
+    api.get('/colonia', needPlayer, wrap((req) => ({ tables: this.list(req.player), hero: this.heroOf(req.player) })));
     api.post('/colonia/tables', needPlayer, wrap((req) => this.create(req.player, req.body || {})));
     api.get('/colonia/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code)));
     api.post('/colonia/tables/:code/join', needPlayer, wrap((req) => this.join(req.player, req.params.code, req.body || {})));
     api.post('/colonia/tables/:code/start', needPlayer, wrap((req) => this.start(req.player, req.params.code, req.body || {})));
     api.post('/colonia/tables/:code/leave', needPlayer, wrap((req) => this.leave(req.player, req.params.code)));
     api.post('/colonia/tables/:code/act', needPlayer, wrap((req) => this.act(req.player, req.params.code, req.body || {})));
+    api.post('/colonia/tables/:code/seen', needPlayer, wrap((req) => this.seen(req.player, req.params.code, req.body || {})));
   }
 }
