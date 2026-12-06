@@ -1,0 +1,85 @@
+// The CPU colony: takes its whole go at once, through the same apply() a player uses.
+// ponytail: greedy, one bug at a time, no plan between them. Each bug heads for the nearest mound it has SEEN and
+// does not own; with none in sight it walks to the nearest unexplored tile. It keeps a bug on any mound of its own
+// with an enemy two tiles off, and sends the nearest spare bug back to one left empty. It picks up ruins on the way.
+// It trains a mix: whatever is worth most for what it can see (Stingers against fast bugs, Borers against held mounds,
+// a Shield for a mound under threat), less of whatever it already has, one Nurse behind a real army, one early Scout.
+// It never sails or lays trails, and its route-finding knows the land under the fog (only its goals respect
+// the fog). Give it real threat maps and raft routes if it ever needs to be more than a decent sparring partner.
+import { maxHp, statsOf, apply, reachable, targets, strike, canCapture, dist, unitAt, unitCost, UNITS, TECHS, GATHER, BUILD, canBuild, canUse, picksFor, has, techCost, landlord, moundsOf } from './rules.js';
+
+/** Steps to (gx, gy) from every tile this colony can walk on, ignoring bugs in the way. */
+function stepsTo(s, p, gx, gy) {
+  const d = new Map([[gy * s.size + gx, 0]]), q = [[gx, gy]], climb = has(s, p, 'climb');
+  while (q.length) {
+    const [x, y] = q.shift(), n = d.get(y * s.size + x) + 1;
+    for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) {
+      const i = yy * s.size + xx, t = xx >= 0 && yy >= 0 && xx < s.size && yy < s.size ? s.tiles[i].t : 'water';
+      if (d.has(i) || t === 'water' || (t === 'rock' && !climb)) continue;
+      d.set(i, n); q.push([xx, yy]);
+    }
+  }
+  return (x, y) => d.get(y * s.size + x) ?? Infinity;
+}
+
+export function playTurn(s, p) {
+  const out = [];
+  const act = (a) => { try { out.push(...apply(s, p, a)); return true; } catch { return false; } };
+  // a small steady nudge per tile and colony, so equal choices do not all break toward the top-left corner
+  const nudge = (x, y) => ((Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.imul(p + 1, 83492791) ^ s.seed) >>> 0) % 997 / 1000;
+  const hit = (u) => {
+    const best = targets(s, u).map((d) => ({ d, ...strike(s, u, d) })).sort((a, b) => (b.dmg >= b.d.hp) - (a.dmg >= a.d.hp) || b.dmg - a.dmg)[0];
+    return !!best && best.back < u.hp && act({ k: 'attack', id: u.id, x: best.d.x, y: best.d.y });
+  };
+  for (const u of s.units.filter((v) => v.owner === p)) {
+    if (s.over) return out;
+    if (!s.units.includes(u)) continue;
+    if (canCapture(s, u) && act({ k: 'capture', id: u.id })) continue;
+    if (hit(u)) continue;
+    const seen = s.players[p].seen, near = (a, b) => dist(u.x, u.y, a.x, a.y) + nudge(a.x, a.y) - dist(u.x, u.y, b.x, b.y) - nudge(b.x, b.y);
+    const foes = s.units.filter((v) => v.owner !== p && seen[v.y * s.size + v.x]);
+    const shaky = moundsOf(s, p).filter((m) => foes.some((v) => dist(v.x, v.y, m.x, m.y) <= 2)); // my mounds with company
+    if (shaky.some((m) => m.x === u.x && m.y === u.y)) continue; // somebody has to stay home
+    const taken = (m) => s.units.some((v) => v !== u && v.owner === p && v.x === m.x && v.y === m.y);
+    const reach = reachable(s, u), ruin = reach.find((t) => s.tiles[t.y * s.size + t.x].ruin);
+    const fights = !!UNITS[u.type].atk;
+    let goal = fights && shaky.filter((m) => !unitAt(s, m.x, m.y) && dist(u.x, u.y, m.x, m.y) <= 4).sort(near)[0];
+    if (!goal && ruin) { act({ k: 'move', id: u.id, x: ruin.x, y: ruin.y }); if (s.units.includes(u)) hit(u); continue; }
+    if (u.type === 'nurse') goal = s.units.filter((v) => v.owner === p && UNITS[v.type].atk).sort((a, b) => (b.hp < maxHp(b)) - (a.hp < maxHp(a)) || near(a, b))[0]; // to whoever is hurt
+    else if (fights) goal ||= s.mounds.filter((m) => m.owner !== p && seen[m.y * s.size + m.x] && !taken(m)).sort(near)[0]; // a Scout only explores
+    if (!goal) { // nothing in sight: the nearest fog it can walk to
+      const from = stepsTo(s, p, u.x, u.y); let best = Infinity;
+      seen.forEach((v, i) => { const x = i % s.size, y = Math.floor(i / s.size), d = v ? Infinity : from(x, y) + nudge(x, y); if (d < best) { best = d; goal = { x, y }; } });
+    }
+    if (!goal) continue;
+    const far = stepsTo(s, p, goal.x, goal.y), step = reach.sort((a, b) => far(a.x, a.y) + nudge(a.x, a.y) - far(b.x, b.y) - nudge(b.x, b.y))[0];
+    if (step && far(step.x, step.y) < far(u.x, u.y)) act({ k: 'move', id: u.id, x: step.x, y: step.y });
+    if (s.units.includes(u)) hit(u);
+  }
+  if (s.over) return out;
+  const P = s.players[p];
+  // growth rewards: the giant when it is on offer, otherwise whatever pays (the first of each pair)
+  const choose = () => { for (const m of moundsOf(s, p)) while (m.picks?.length) { const o = picksFor(m.picks[0]); if (!act({ k: 'pick', mound: s.mounds.indexOf(m), choice: o.includes('giant') ? 'giant' : o[0] }) && !act({ k: 'pick', mound: s.mounds.indexOf(m), choice: o[0] })) break; } };
+  choose();
+  s.tiles.forEach((t, i) => {
+    const x = i % s.size, y = Math.floor(i / s.size);
+    if (!landlord(s, p, x, y)) return;
+    if (GATHER[t.res] && has(s, p, GATHER[t.res].tech)) act({ k: 'gather', x, y });
+    for (const what of Object.keys(BUILD).reverse()) if (what !== 'port' && canUse(s, p, what) && P.sugar >= BUILD[what].cost + 2 && canBuild(s, x, y, what) === true) act({ k: 'build', what, x, y }); // boosters first, or gardens take every field; keeps 2 back for a grunt
+  });
+  choose();
+  for (const m of moundsOf(s, p)) {
+    const seen = P.seen, mine = s.units.filter((v) => v.owner === p), n = (t) => mine.filter((v) => v.type === t).length;
+    const foes = s.units.filter((v) => v.owner !== p && seen[v.y * s.size + v.x]);
+    const fast = foes.some((v) => statsOf(s, v).move >= 3), held = s.mounds.some((o) => o.owner >= 0 && o.owner !== p && seen[o.y * s.size + o.x] && unitAt(s, o.x, o.y));
+    const pressed = foes.some((v) => dist(v.x, v.y, m.x, m.y) <= 2), army = mine.filter((v) => UNITS[v.type].atk).length;
+    const worth = { grunt: 1, shield: pressed ? 2.5 : 1, spitter: 2, stinger: fast ? 3 : 1.2, hopper: 2.5, borer: held ? 3 : 1.2, bomber: 3,
+      nurse: army >= 4 && !n('nurse') ? 2.5 : 0, scout: s.turn <= 10 && !n('scout') && seen.filter(Boolean).length < seen.length * 0.6 ? 2 : 0 };
+    const type = Object.keys(worth).filter((k) => worth[k] && has(s, p, UNITS[k].tech) && unitCost(s, p, k) <= P.sugar).sort((a, b) => worth[b] / (1 + n(b)) - worth[a] / (1 + n(a)))[0];
+    if (type) act({ k: 'train', mound: s.mounds.indexOf(m), type });
+  }
+  const tech = Object.keys(TECHS).filter((k) => !P.techs.includes(k) && has(s, p, TECHS[k].needs)).sort((a, b) => techCost(s, p, a) - techCost(s, p, b))[0];
+  if (tech) act({ k: 'research', tech });
+  act({ k: 'end' });
+  return out;
+}
