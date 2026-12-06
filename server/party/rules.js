@@ -6,6 +6,10 @@
 // A round: every seat takes a turn (use an item, roll, walk, land), then everyone plays the same mini game. Each turn
 // leaves a list of events (roll, step, land…) in g.feed so the browser can animate what happened while you were away.
 import { BOARD, KINDS } from './board.js';
+
+const gateOpen = (g, id) => { const sp = BOARD.spaces[id]; return !sp.needs || (g.gates?.[sp.needs] ?? true); };
+/** Where you can go from a space right now (a flooded bridge is off the menu). */
+export function exits(g, id) { const n = BOARD.spaces[id].next.filter((to) => gateOpen(g, to)); return n.length ? n : [BOARD.spaces[id].next[0]]; }
 import { MINIGAMES, MG, cleanScore } from './minigames.js';
 
 export const START_NUGGETS = 10;
@@ -49,7 +53,7 @@ const pick = (g, arr) => arr[ri(g, arr.length)];
 /** A fresh game for `n` seats (2–4). */
 export function newGame({ seats, rounds = 10, seed = 1 }) {
   const g = { v: 1, rng: seed | 0 || 1, round: 1, rounds, phase: 'turn', order: [], turnIdx: 0, turn: null, pending: null,
-    players: [], bucklePos: null, traps: {}, feed: [], seq: 0, mg: null, mgDone: [], played: [], result: null, lastCall: false };
+    players: [], bucklePos: null, traps: {}, gates: { bridge: true }, feed: [], seq: 0, mg: null, mgDone: [], played: [], result: null, lastCall: false };
   for (let i = 0; i < seats; i++) g.players.push({ seat: i, nuggets: START_NUGGETS, buckles: 0, items: [], pos: BOARD.start, color: null,
     stats: { peak: START_NUGGETS, mgWins: 0, events: 0, reds: 0, blues: 0, moved: 0, bought: 0 } });
   // Turn order: a roll-off, highest first (ties keep seat order).
@@ -63,7 +67,7 @@ export function newGame({ seats, rounds = 10, seed = 1 }) {
 
 /** Where everyone stands right now (pos, nuggets, buckles, items) and where the buckle is: lets the browser start an
  *  animation from any point in the feed. */
-export function snap(g) { return { pos: g.players.map((p) => p.pos), nug: g.players.map((p) => p.nuggets), buc: g.players.map((p) => p.buckles), items: g.players.map((p) => [...p.items]), bk: g.bucklePos, traps: { ...g.traps } }; }
+export function snap(g) { return { pos: g.players.map((p) => p.pos), nug: g.players.map((p) => p.nuggets), buc: g.players.map((p) => p.buckles), items: g.players.map((p) => [...p.items]), bk: g.bucklePos, traps: { ...g.traps }, gates: { bridge: true, ...g.gates } }; }
 const SNAP = new Set(['start', 'turn-end', 'mg-result', 'minigame', 'finale']);
 function push(g, ev) {
   if (SNAP.has(ev.k)) ev = { ...ev, snap: snap(g) };
@@ -142,12 +146,12 @@ export function roll(g, seat) {
 function walk(g, seat, left, chosen) {
   const p = P(g, seat);
   while (left > 0) {
-    const here = BOARD.spaces[p.pos];
-    let to = here.next[0];
-    if (here.next.length > 1) {
-      if (chosen == null) { g.pending = { kind: 'fork', seat, left, options: [...here.next] }; push(g, { k: 'fork', seat, at: p.pos, options: here.next }); return; }
+    const opts = exits(g, p.pos);
+    let to = opts[0];
+    if (opts.length > 1) {
+      if (chosen == null) { g.pending = { kind: 'fork', seat, left, options: [...opts] }; push(g, { k: 'fork', seat, at: p.pos, options: [...opts] }); return; }
       to = chosen; chosen = null;
-    }
+    } else if (BOARD.spaces[p.pos].next.length > opts.length) push(g, { k: 'gate-shut', seat, at: p.pos, gate: 'bridge' });
     p.pos = to; left -= 1; p.stats.moved += 1;
     push(g, { k: 'step', seat, to, left });
     if (p.pos === g.bucklePos) {
@@ -222,6 +226,14 @@ function land(g, seat) {
   } else if (kind === 'lucky') {
     push(g, { k: 'land', seat, at: p.pos, kind, delta: 0 });
     spin(g, seat);
+  } else if (kind === 'hazard') {
+    p.stats.reds += 1;
+    push(g, { k: 'land', seat, at: p.pos, kind, delta: 0 });
+    hazard(g, seat, sp);
+  } else if (kind === 'cart' || kind === 'raft') {
+    push(g, { k: 'land', seat, at: p.pos, kind, delta: 0 });
+    const from = p.pos; p.pos = sp.ride.to; p.stats.moved += 1;
+    push(g, { k: 'ride', seat, from, to: p.pos, via: sp.ride.via });
   } else if (kind === 'shop') {
     push(g, { k: 'land', seat, at: p.pos, kind, delta: 0 });
     const offers = shuffle(g, [...ITEM_IDS]).slice(0, 3);
@@ -232,13 +244,37 @@ function land(g, seat) {
   endTurn(g);
 }
 
+/** A hazard space: what it does depends on the zone. Stampede (canyon): trampled for 5 and shoved back 2. Flash
+ * flood (river): washed for 3 and the bridge floods shut. Heeshee (mine, mesa): steals an item, or 5 nuggets. */
+function hazard(g, seat, sp) {
+  const p = P(g, seat), id = sp.hazard || 'stampede', ev = { k: 'hazard', seat, at: p.pos, id, zone: sp.zone };
+  const mult = g.lastCall ? 2 : 1;
+  if (id === 'stampede') {
+    ev.delta = addNuggets(g, seat, -5 * mult);
+    let pos = p.pos; const path = [];
+    for (let i = 0; i < 2; i++) { pos = BOARD.prev[pos].find((x) => BOARD.spaces[x].route === BOARD.spaces[pos].route) ?? BOARD.prev[pos][0]; path.push(pos); }
+    p.pos = pos; ev.path = path;
+  } else if (id === 'flood') {
+    ev.delta = addNuggets(g, seat, -3 * mult);
+    if (!g.gates) g.gates = { bridge: true };
+    if (g.gates.bridge !== false) { g.gates.bridge = false; ev.bridge = false; }
+  } else {
+    if (p.items.length) { const i = ri(g, p.items.length); ev.item = p.items.splice(i, 1)[0]; } else ev.delta = addNuggets(g, seat, -5 * mult);
+  }
+  push(g, ev);
+}
+
 function shuffle(g, a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(g, i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 function runEvent(g, seat) {
   const id = pick(g, EVENTS), p = P(g, seat), ev = { k: 'event', seat, id };
   const rivals = g.players.filter((q) => q.seat !== seat);
   if (id === 'faun') ev.delta = addNuggets(g, seat, 8);
-  else if (id === 'foreman') ev.delta = addNuggets(g, seat, -6);
+  else if (id === 'foreman') {
+    ev.delta = addNuggets(g, seat, -6);
+    // The foreman's crew rebuilds a flooded bridge (you paid for the lumber).
+    if (g.gates && g.gates.bridge === false) { g.gates.bridge = true; ev.bridge = true; }
+  }
   else if (id === 'tumbleweed') {
     let pos = p.pos; const path = [];
     for (let i = 0; i < 3; i++) { pos = BOARD.spaces[pos].next[0]; path.push(pos); }

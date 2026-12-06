@@ -520,7 +520,7 @@ export class Party {
           mine: (() => { const b = bets.find((m) => m.pid === pid); return b ? { pick: b.meta.pick, amount: -b.amount } : null; })() };
         if (me >= 0) mg.myScore = g.mg.scores[me] ?? null;
       }
-      out.game = { round: g.round, rounds: g.rounds, phase: g.phase, order: g.order, turnSeat: R.turnSeat(g), turn: g.turn, pending: g.pending, bucklePos: g.bucklePos, traps: g.traps, lastCall: g.lastCall,
+      out.game = { round: g.round, rounds: g.rounds, phase: g.phase, order: g.order, turnSeat: R.turnSeat(g), turn: g.turn, pending: g.pending, bucklePos: g.bucklePos, traps: g.traps, gates: { bridge: true, ...g.gates }, lastCall: g.lastCall,
         players: g.players, seq: g.seq, feed: g.feed, mg, mgDone: g.mgDone.slice(-6), result: g.result };
       // Bet results for the finished mini games, from the ledger moves (what you staked and what came back).
       out.betResults = g.mgDone.slice(-6).map((r) => { const pool = `bet:${r.n}`, ms = this.money.poolMoves(t, pool); const mineIn = ms.filter((m) => m.pid === pid && m.type === TYPES.bet).reduce((a, m) => a - m.amount, 0); const mineOut = ms.filter((m) => m.pid === pid && m.amount > 0).reduce((a, m) => a + m.amount, 0); return { n: r.n, staked: mineIn, back: mineOut, pool: fromC(ms.filter((m) => m.type === TYPES.bet).reduce((a, m) => a - toC(m.amount), 0)) }; });

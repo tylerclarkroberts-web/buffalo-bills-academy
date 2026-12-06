@@ -11,7 +11,7 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { splitPot, splitBets, TYPES } from '../server/party/money.js';
 import { partyTurns, TURN_SECS, REMIND_BEFORE_MS, MAX_MISSES, LIVE_WAIT_MS, PRESENT_MS, COUNTDOWN_MS, LIVE_GRACE_MS } from '../server/party/index.js';
-import { MG } from '../server/party/minigames.js';
+import { MG, MINIGAMES } from '../server/party/minigames.js';
 import { describeTurn, GAMES } from '../server/turnCopy.js';
 
 const DAY = 86400e3;
@@ -173,6 +173,9 @@ test('side bets: one per game, only listed sizes, closed once you start your run
   const { body: { code } } = await ps[0].api.post('/party/tables', { rounds: 6, cpu: 1 });
   await ps[1].api.post(`/party/tables/${code}/join`);
   await ps[0].api.post(`/party/tables/${code}/start`);
+  // This case is about an async round (bets close when you start your own run); live rounds close at the countdown
+  // and have their own test. So keep the first mini game off the live list, whatever the board walk rolled.
+  env.party.table(code).g.played = MINIGAMES.filter((m) => m.live).map((m) => m.id);
   const tb = await drive(env, ps, code, { until: (x) => x.g.phase === 'minigame' });
   const n = tb.g.mg.n, cpuSeat = tb.seats.findIndex((s) => s.bot);
   const A = ps[0], B = ps[1];
