@@ -44,7 +44,7 @@ import { NextTablePill } from './turns/TurnsPill.jsx';
 import { FightScreen, useFightWatchPill } from './fight/FightScreen.jsx';
 import { FightOffer } from './fight/FightOffer.jsx';
 import { SayBox, SayBubble } from './table/Say.jsx';
-import { useActiveTheme, TEA_NOW } from './themes/store.js';
+import { useActiveTheme, TEA_NOW, reducedMotion } from './themes/store.js';
 import { emotesFor, teaDue, THEMES } from './themes/theme-core.js';
 import { Emotes, GeishaTea, FeltConsoles } from './themes/decor.jsx';
 
@@ -697,7 +697,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
           const seated = view.seats[bit.seat]?.playerId === bit.playerId;
           const loser = { ...bit, ...(seated ? xy(bit.seat) : { x: geo.cx, y: 100 }) };
           const punchers = view.seats.map((s, i) => (s && s.playerId !== bit.playerId ? { playerId: s.playerId, name: handle(s.name), ...xy(i) } : null)).filter(Boolean);
-          const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const reduced = reducedMotion();
           return <AllInBit key={`${bit.number}:${bit.seat}`} loser={loser} punchers={punchers} stage={{ x: geo.cx, y: geo.cy + geo.fry * 0.72 }} w={w} h={h} size={bust} avatars={view.avatars} reduced={reduced} onDone={() => setBit(null)} />;
         })()}
         {sweep && !bit && (() => {
@@ -705,7 +705,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
             const seated = p.seat >= 0 && view.seats[p.seat]?.playerId === p.playerId;
             return seated ? xy(p.seat) : { x: geo.cx, y: 88 };
           };
-          const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const reduced = reducedMotion();
           const winner = { ...view.sweep.winner, ...posOf(view.sweep.winner) };
           const victims = (view.sweep.victims || []).map((v) => ({ ...v, ...posOf(v) }));
           return <TableSweep key={sweep.id} mode={sweep.mode} winner={winner} victims={victims} focusId={sweep.focusId} avatars={view.avatars} w={w} h={h} size={bust} reduced={reduced} onDone={finishSweep} />;

@@ -14,6 +14,18 @@ export function shade(hex, f) {
   const ch = (v) => Math.max(0, Math.min(255, Math.round(f >= 0 ? v + (255 - v) * f : v * (1 + f))));
   return `rgb(${ch(n >> 16)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
 }
+/** Bust shoulders (viewBox 0 0 100 110): faceted shirt triangles. */
+export function shoulderPaths(shirt) {
+  const P = [[6, 110], [16, 88], [30, 79], [42, 76], [50, 82], [58, 76], [70, 79], [84, 88], [94, 110]];
+  const mid = [[50, 110], [30, 98], [70, 98], [50, 92]];
+  const out = [];
+  const add = (a, b, c, f) => out.push({ d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${c[0]} ${c[1]}Z`, fill: shade(shirt, f) });
+  add(P[0], P[1], mid[1], -0.18); add(P[1], P[2], mid[1], -0.05); add(P[2], P[3], mid[1], 0.08); add(P[3], mid[3], mid[1], 0.02);
+  add(mid[1], mid[3], mid[0], -0.1); add(P[0], mid[1], mid[0], -0.25);
+  add(P[8], P[7], mid[2], -0.3); add(P[7], P[6], mid[2], -0.16); add(P[6], P[5], mid[2], -0.06); add(P[5], mid[3], mid[2], -0.1);
+  add(mid[2], mid[3], mid[0], -0.2); add(P[8], mid[2], mid[0], -0.34);
+  return out;
+}
 export function looks(seed, skinTone) {
   const r = rng(seed);
   const pick = (a) => a[Math.floor(r() * a.length)];

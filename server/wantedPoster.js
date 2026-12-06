@@ -9,7 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { headParts, shade } from './avatar/genbust.js';
+import { headParts, shade, shoulderPaths } from './avatar/genbust.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -84,18 +84,6 @@ function encodePng(width, height, rgba) {
 function svgPaths(parts, stroke = true) {
   const sw = stroke ? ' stroke="currentColor" stroke-width=".3" style="stroke:inherit"' : '';
   return parts.map((p) => `<path d="${p.d}" fill="${p.fill}" ${stroke ? `stroke="${p.fill}" stroke-width=".3"` : ''}/>`).join('');
-}
-
-function shoulderPaths(shirt) {
-  const P = [[6, 110], [16, 88], [30, 79], [42, 76], [50, 82], [58, 76], [70, 79], [84, 88], [94, 110]];
-  const mid = [[50, 110], [30, 98], [70, 98], [50, 92]];
-  const out = [];
-  const add = (a, b, c, f) => out.push({ d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}L${c[0]} ${c[1]}Z`, fill: shade(shirt, f) });
-  add(P[0], P[1], mid[1], -0.18); add(P[1], P[2], mid[1], -0.05); add(P[2], P[3], mid[1], 0.08); add(P[3], mid[3], mid[1], 0.02);
-  add(mid[1], mid[3], mid[0], -0.1); add(P[0], mid[1], mid[0], -0.25);
-  add(P[8], P[7], mid[2], -0.3); add(P[7], P[6], mid[2], -0.16); add(P[6], P[5], mid[2], -0.06); add(P[5], mid[3], mid[2], -0.1);
-  add(mid[2], mid[3], mid[0], -0.2); add(P[8], mid[2], mid[0], -0.34);
-  return out;
 }
 
 /** The same generated bust the client draws, as a standalone SVG (no cosmetics). */

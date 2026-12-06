@@ -5,7 +5,7 @@ import { isMuted } from './Gags.jsx';
 import { smokeSound } from './Smoke.jsx';
 export { ReplayLayer } from './ReplayLayer.jsx';
 
-const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+import { reducedMotion } from '../themes/store.js';
 
 // shown: the felt is on screen. busy: something covers it for a moment (the showdown, the say box).
 // showdown: the hand whose showdown the cinematic plays, so the felt leaves it alone.

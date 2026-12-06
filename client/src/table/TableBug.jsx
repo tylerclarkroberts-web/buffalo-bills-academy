@@ -10,11 +10,7 @@ import {
   MASSAGE_ANIM_MS, MASSAGE_RETRY_MS, canStartMassage, initialMassageDelay,
   nextMassageDelay, showTableBug,
 } from './tableBug.js';
-
-function prefersReducedMotion() {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
+import { reducedMotion as prefersReducedMotion } from '../themes/store.js';
 
 function useBugSprite(bug) {
   const [url, setUrl] = useState(null);
