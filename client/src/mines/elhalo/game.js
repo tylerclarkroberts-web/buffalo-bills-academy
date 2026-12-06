@@ -1776,11 +1776,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     aimK += ((zoom && st === 'alive' ? 1 : 0) - aimK) * Math.min(1, dt * 14);
     if (st !== 'alive' || scoped()) return;
     vmRig.visible = true;
-    const c = P.current, home = vm.home[c] || vm.home.rifle, F = L.feelOf(c), W = L.WEAPONS[c];
+    const c = P.current;
     const swingingMazo = myPower() === 'mazo';
     if (vmKick > 0.9) swapK = 1; // you fired: the gun in your hands is the one you fired
     const dropping = swapK < 0.4 && swapFrom && vm.guns[swapFrom] && !swingingMazo ? swapFrom : null; // the old gun, on its way down
     vmLast = dropping || c;
+    const home = vm.home[vmLast] || vm.home.rifle, F = L.feelOf(vmLast), W = L.WEAPONS[vmLast];
     for (const [id, g] of Object.entries(vm.guns)) g.visible = !swingingMazo && id === vmLast;
     mazoVm.visible = swingingMazo;
     if (swingingMazo) {
@@ -1794,15 +1795,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     //   draw   a gun just swapped to, coming up from below; thr: the off hand throwing a grenade
     //   cyc    the pump or the bolt being worked after a round
     //   spr.*  the kick (back, rise, roll, twist) and the gun's weight (swx/swy trail the view, lean, dip)
-    const ws = P.weapons[c];
-    const rl = L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / (W.reload || 1)) : { away: 0, jolt: 0, rack: 0 };
+    const ws = P.weapons[vmLast];
+    const rl = !dropping && L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / (W.reload || 1)) : { away: 0, jolt: 0, rack: 0 };
     let sw = 0; if (swing >= 0) { swing += dt; const k = Math.min(1, swing / 0.3); sw = k < 0.3 ? Math.sin((k / 0.3) * Math.PI / 2) : 0.5 + 0.5 * Math.cos(((k - 0.3) / 0.7) * Math.PI); if (swing > 0.3) swing = -1; }
-    const melee = W.kind === 'melee', hammer = c === 'martillo', lg = lunge ? 1 : 0;
+    const melee = W.kind === 'melee', hammer = vmLast === 'martillo', lg = lunge ? 1 : 0;
     const chg = charging !== null ? Math.min(1, (t - charging) / (W.charge || 1)) : 0;
     const out = dropping ? swapK / 0.4 : Math.min(1, Math.max(0, 1 - (swapK - 0.4) / 0.6)), draw = out * out, thr = Math.sin((gf.throwT / 0.3) * Math.PI); // a swap: the old gun down and out, then the new one up
-    const cyc = gf.firedId === c ? L.cyclePose(F.cycle, gf.since) : 0, bolt = F.cycle?.[0] === 'bolt';
+    const cyc = gf.firedId === vmLast ? L.cyclePose(F.cycle, gf.since) : 0, bolt = F.cycle?.[0] === 'bolt';
     const idle = reduceMotion ? 0 : 1 - Math.min(1, rl.away + draw); // breathing, when nothing else is going on
-    const g = vm.guns[c];
+    const g = vm.guns[vmLast];
     g.position.set(
       home.x * (1 - 0.6 * aimK) + bx * 0.5 + spr.swx.x - sw * (melee ? 0.25 : 0.12) + (R() - 0.5) * chg * 0.01 - rl.away * 0.01 - thr * 0.05 + Math.sin(t * 0.9) * 0.0018 * idle,
       home.y + 0.03 * aimK + by * 0.5 + spr.swy.x + spr.dip.x - rl.away * 0.12 + rl.jolt * 0.02 - draw * 0.34 + lg * 0.08 - thr * 0.1 - (hammer ? sw * 0.12 : 0) + Math.sin(t * 1.7) * 0.0022 * idle,
@@ -1811,14 +1812,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       spr.rise.x + rl.away * 0.3 + rl.jolt * 0.05 - sw * (hammer ? 1.5 : melee ? 1.2 : 0.4) + lg * 0.5 - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
       0.06 + sw * (melee ? 1.0 : 0.6) + spr.twist.x - spr.swx.x * 2 + rl.away * 0.3,
       spr.roll.x + spr.lean.x + rl.away * (F.reload === 'shells' ? 0.7 : 0.35) + (melee ? sw * (hammer ? 0.3 : 0.9) : 0) + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
-    const parts = vm.parts[c];
+    const parts = vm.parts[vmLast];
     if (parts?.pump) parts.pump.position.z = Math.min(1, cyc + rl.rack) * 0.09;
     if (parts?.bolt) { parts.bolt.rotation.z = Math.min(1, cyc * 2.2 + rl.rack * 2) * 0.7; parts.bolt.position.z = Math.max(0, Math.min(1, cyc * 1.6 - 0.6 + rl.rack)) * 0.06; }
     // the flash: two or three frames of it, a new size and angle every round, and a light on the gun; the laser glows as it charges
-    const fl = vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[c] || 0xffd060;
+    const fl = vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[vmLast] || 0xffd060;
     vm.flash.visible = fl || chg > 0.05; vm.glow.intensity = fl ? 0.7 * F.flash : chg * 0.5;
     if (vm.flash.visible) {
-      g.updateMatrix(); vm.flash.position.copy(vm.muzzle[c]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, fl ? gf.flashRoll : t * 9);
+      g.updateMatrix(); vm.flash.position.copy(vm.muzzle[vmLast]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, fl ? gf.flashRoll : t * 9);
       vm.flash.scale.setScalar(fl ? gf.flashK * (0.3 + vmKick * 0.25) : chg * 0.9); vm.flashMat.color.setHex(col); vm.glow.color.setHex(col); vm.glow.position.copy(vm.flash.position);
     }
   }
