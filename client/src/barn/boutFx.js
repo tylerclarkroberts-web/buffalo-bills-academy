@@ -3,6 +3,7 @@
 // locate() are pure (and tested); drawBout() paints one frame for a time. Nothing here can change a result.
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { spriteCanvas, bugScale, fineFor, SPRITE } from './sprite.js';
+import { beatOf } from './botchedArt.js';
 
 export const INTRO_MS = 2600, FINISH_MS = 1800;
 const RECOVER = 440;
@@ -429,7 +430,7 @@ function steezePhoto() {
   }
   return steezePhotos.img;
 }
-function drawFighter(x, f, p, size, face) {
+function drawFighter(x, f, p, size, face, t = 0) {
   const bug = BY_ID[f?.species]; if (!bug) return;
   if (bug.id === 'steeze') {
     const photo = steezePhoto();
@@ -456,7 +457,7 @@ function drawFighter(x, f, p, size, face) {
     x.restore();
     return;
   }
-  const px = Math.max(1, Math.floor(size / SPRITE)), grown = px * SPRITE * bugScale(f.level, f.species), img = spriteCanvas(bug, f.style, f.level, fineFor(grown));
+  const px = Math.max(1, Math.floor(size / SPRITE)), grown = px * SPRITE * bugScale(f.level, f.species), img = spriteCanvas(bug, f.style, f.level, fineFor(grown), beatOf(f.style?.botched, t) << 1); // a botched bug's face keeps idling
   const s = grown * (1 + (p.alt / size) * 0.25);
   x.save(); x.translate(p.x, p.y - p.alt); x.rotate(face + p.rot + (p.turn || 0) + (p.spin || 0)); x.scale(p.sx, p.sy); x.imageSmoothingEnabled = false;
   if (bug.id === 'dryococelus') {
@@ -642,7 +643,7 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
       if (R() < dt / 22) { const ang = R() * Math.PI * 2, d0 = size * 0.85; spawn(fx, 1, () => ({ kind: 'px', color: R() < 0.5 ? col : '#ffffff', x: p.x + Math.cos(ang) * d0, y: p.y - p.alt + Math.sin(ang) * d0, vx: -Math.cos(ang) * d0 * 3, vy: -Math.sin(ang) * d0 * 3, life: 300, size: u * 2 })); } }
     const w = worn[s], [tx, ty] = toward(s);
     if (w.thorns) drawThorns(x, p, size, u, t, w.thorns);
-    drawFighter(x, F[s], p, size, face[s]);
+    drawFighter(x, F[s], p, size, face[s], t);
     if (w.steam) drawPressure(x, p.x + tx * size * 0.28, p.y - p.alt + ty * size * 0.28, size, t);
     if (w.parry) { const a0 = Math.atan2(ty, tx); x.strokeStyle = EFFECT_COLOR.parry; x.globalAlpha = 0.65 + 0.25 * Math.sin(t / 110); x.lineWidth = u * 2; x.beginPath(); x.arc(p.x, p.y - p.alt, size * 0.46, a0 - 0.75, a0 + 0.75); x.stroke(); x.globalAlpha = 1; }
     if (w.egg) drawEgg(x, p.x + size * EGG_AT[0], p.y - p.alt + size * EGG_AT[1], u, t, w.egg);

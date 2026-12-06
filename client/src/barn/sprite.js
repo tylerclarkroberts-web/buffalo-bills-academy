@@ -10,6 +10,7 @@ import { shinyPal } from '../../../server/engine/shiny.js';
 import { cleanVariety, varietyKey } from '../../../server/engine/variety.js';
 import { drawBase, drawMarks, drawTool, shiftPal, survey, varietyRamps } from './varietyArt.js';
 import { toolFor } from '../../../server/engine/tools.js';
+import { beatOf, uncanny, uncannyOf } from './botchedArt.js';
 export const SPRITE = 64;
 // Bigger sprites are drawn on a denser grid, up to FINE times: the same shapes, written in the same 64-grid coordinates,
 // with smoother edges, a thinner outline and two more tones of shading. From three times up there is room for detail:
@@ -205,13 +206,15 @@ function under(c, u) {
  */
 function spriteArt(L, fine, stage = 0, botched = false, capless = false, v = null, frame = 0) {
   if (stage !== 1 || PHOTO.has(L.id) || gbaStage(L, stage, botched)) v = null; // the new Stage II art is drawn bare: no base, marks, colouring or tool
+  if (PHOTO.has(L.id) && botched) botched = true; // the photo bug is never given a quirk
+  const beat = uncannyOf(botched) ? frame >> 1 : 0; frame &= 1; // a botched bug's idle beat rides above the rotor bit (botchedArt.js)
   const tool = v ? toolFor(L.id) : null;
   const paint = (f, only) => {
     const c = canvas(f); NOLEGS = !!v;
     try {
       if (gbaStage(L, stage, botched)) drawStageTwo(c, L, { nolegs: NOLEGS, body: !!only });
       else if (only) stageTwoBody(c, botched, L, { draw, capless });
-      else if (stage) drawEvolution(c, stage, botched, L, { draw, capless });
+      else if (stage) drawEvolution(c, stage, botched, L, { draw, capless, beat });
       else if (!PHOTO.has(L.id) && STAGE_ONE[L.id]) drawStageOne(c, L);
       else draw(c, L);
     } finally { NOLEGS = false; }
@@ -235,6 +238,11 @@ const stagedLook = (L, stage, botched) => (
 );
 /** The drawn materials and their colours, `fine` x 64 a side. */
 function render(L, fine, stage, botched, capless, v, frame, R) {
+  const quirk = PHOTO.has(L.id) ? null : uncannyOf(botched); // the photo bug is never touched
+  if (quirk) { // a botched rebuild: 32-bit, on a 64 or 128 grid, scaled up crisp (botchedArt.js)
+    const art = spriteArt(L, Math.min(2, fine), stage, botched, capless, v, frame);
+    return { art, body: upscale(uncanny(shade(art, R), { quirk, stage, beat: frame >> 1 }), SPRITE * fine) };
+  }
   if (!gbaStage(L, stage, botched)) { const art = spriteArt(L, fine, stage, botched, capless, v, frame); return { art, body: shade(art, R) }; }
   const art = spriteArt(L, Math.min(2, fine), stage, botched, capless, v, frame);
   return { art, body: upscale(celShade(art, R), SPRITE * fine) };
@@ -250,7 +258,7 @@ const palFor = (L, style, v, shiny = false) => {
  * Builds the natural sprite grid: rows of hex colours (or null for transparent), 64 x `fine` a side. `evo` (1 or 2)
  * gives the evolved body instead, `botched` the one that went wrong.
  */
-export function spriteGrid(bug, level, fine = 1, evo = 0, botched = false, variety = null, frame = 0, shiny = false) {
+export function spriteGrid(bug, level, fine = 1, evo = 0, botched = false, variety = null, frame = 0, shiny = false) { // `botched`: the quirk word (drawn uncannily, botchedArt.js), or true for the plain old botched shape
   const L = stagedLook(lookOf(bug, evo ? undefined : level), evo, botched), v = variety && evo === 1 && !gbaStage(L, evo, botched) ? cleanVariety(variety) : null; // a botched Stage II only
   return render(L, fine, evo, botched, false, v, frame, ramps(palFor(L, null, v, shiny), PHOTO.has(L.id) ? null : v)).body;
 }
@@ -638,12 +646,12 @@ function paintWear(ctx, wear, body, outline) {
  */
 export function spriteCanvas(bug, style, level, fine = 1, frame = 0) {
   const stage = style?.evo === 2 ? 2 : style?.evo === 1 ? 1 : 0;
-  const botched = stage > 0 && !!style?.botched;
+  const botched = stage > 0 && style?.botched ? style.botched : false; // the quirk word
   const artLevel = stage ? undefined : level;
-  const key = `${bug.id}|${youngForm(bug, artLevel) || ''}|${style?.bugskin?.id || ''}|${style?.bughat?.shape || ''}|${style?.bugacc?.shape || ''}|${style?.gear?.shape || ''}|${style?.defense?.shape || ''}|${stage}|${botched}|${fine}|${stage === 1 ? varietyKey(varietyOf(style)) : ''}|${stage === 1 ? frame : 0}|${style?.shiny ? 1 : 0}`;
+  const key = `${bug.id}|${youngForm(bug, artLevel) || ''}|${style?.bugskin?.id || ''}|${style?.bughat?.shape || ''}|${style?.bugacc?.shape || ''}|${style?.gear?.shape || ''}|${style?.defense?.shape || ''}|${stage}|${botched}|${fine}|${stage === 1 ? varietyKey(varietyOf(style)) : ''}|${stage === 1 || uncannyOf(botched) ? frame : 0}|${style?.shiny ? 1 : 0}`;
   if (cache.has(key)) return cache.get(key);
   const L = stagedLook(lookOf(bug, artLevel), stage, botched), v = stage === 1 && !gbaStage(L, stage, botched) ? varietyOf(style) : null, R = ramps(palFor(L, style, v), PHOTO.has(L.id) ? null : v); // only a Stage II bug wears its variety
-  if (v?.base !== 'rotor' || stage !== 1) frame = 0;
+  frame = (v?.base === 'rotor' && stage === 1 ? frame & 1 : 0) | (uncannyOf(botched) ? (frame >> 1) << 1 : 0);
   const capless = !!style?.bughat?.shape || style?.gear?.shape === 'helmet' || style?.defense?.shape === 'helmet'; // one hat at a time: a bought one goes on instead of its own
   const { body } = render(L, fine, stage, botched, capless, v, frame, R), N = SPRITE * fine;
   const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(N, N) : Object.assign(document.createElement('canvas'), { width: N, height: N });
@@ -655,7 +663,7 @@ export function spriteCanvas(bug, style, level, fine = 1, frame = 0) {
   }
   // overlays write 64-grid pixels: straight onto the 64 canvas, or onto a layer the fine canvas then redraws
   const coarse = spriteArt(L, 1, stage, botched, capless, v, frame);
-  const grid = fine === 1 ? body : gbaStage(L, stage, botched) ? celShade(coarse, R) : shade(coarse, R);
+  const grid = fine === 1 ? body : uncannyOf(botched) ? render(L, 1, stage, botched, capless, v, frame, R).body : gbaStage(L, stage, botched) ? celShade(coarse, R) : shade(coarse, R);
   const wear = Array.from({ length: SPRITE }, () => new Array(SPRITE).fill(null)); let ink = null;
   const x = fine === 1 ? ctx : { set fillStyle(v) { ink = v; }, fillRect(px, py, w, h) { for (let r = py; r < py + h; r++) for (let q = px; q < px + w; q++) if (r >= 0 && r < SPRITE && q >= 0 && q < SPRITE) wear[r][q] = ink; } };
   if (style?.defense?.shape) gearOverlay(x, grid, style.defense.shape, stage); // defense gear goes on first, the attack item over it
@@ -688,7 +696,8 @@ export function drawBug(ctx, bug, { w, h, t = 0, still = false, poke = 0, flip =
   ctx.beginPath(); ctx.ellipse(w / 2, (h + adultSize) / 2 + h * 0.02, s * 0.36 * (1 - hop / (s || 1)), s * 0.07, 0, 0, Math.PI * 2); ctx.fill();
   ctx.imageSmoothingEnabled = false;
   if (flip) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-  const frame = still || style?.evo !== 1 || style?.variety?.base !== 'rotor' ? 0 : Math.floor(t / 90) % 2; // a Stage II rotor turns while it hovers
+  const rotor = still || style?.evo !== 1 || style?.variety?.base !== 'rotor' ? 0 : Math.floor(t / 90) % 2; // a Stage II rotor turns while it hovers
+  const frame = rotor | (still || !style?.evo ? 0 : beatOf(style.botched, t) << 1); // and a botched bug's face does its idle
   ctx.drawImage(spriteCanvas(bug, style, level, fineFor(s), frame), ox, oy, s, s);
   if (style?.shiny) {
     const u = Math.max(1, Math.round(px * 1.4));

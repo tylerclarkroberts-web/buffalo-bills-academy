@@ -31,6 +31,18 @@ so a bug already has its look the day it evolves. When it is a botched Stage II 
 The Bugdex's Stage II tile and card show a sample look for the species. Stall quirk lines and card notes appear only on
 a Stage II bug. The photo bug (steeze) is never changed.
 
+**Botched rebuilds look wrong on purpose** (`client/src/barn/botchedArt.js`). A bug whose `style.botched` is one of the six
+quirk words keeps its machine body but is drawn 32-bit and uncanny on every surface (stall, card, ring, bout, mine,
+Bug Center reveal): a human face where the porcelain mask was (ears, a jaw a size too long), a head a size too big,
+PlayStation-style vertex wobble, ordered-dither shading, 15-bit colour and a sickly grade per quirk. Each has a tell and an
+8-beat idle loop (`poseOf`): lazy has half-lidded eyes, one that opens wrong, and drool; berserk has red eyes, a small
+third eye, a vein and a snarl, and shakes; haywire has spiral and extra eyes, glitch slices, colour fringing and a forearm
+that swings on its own; the Stage III men are polite (neat hair, too-wide smile, bow tie), salaried (comb-over, glasses,
+tie and badge) and squeamish (huge eyes, sweat, green). A Stage II botched bug also has its forearm on backwards, ending
+in a porcelain hand with the thumb on the wrong side (`backwardsArm` in `evolutionArt.js`). It is cosmetic only. The
+frame's idle beat rides above the rotor bit in `spriteCanvas`'s `frame` (`frame = rotor | beat << 1`). Any other value of
+`botched` (including the old `true`) and every clean bug draw exactly as before; `test/botched-art.test.js` pins that.
+
 None of it is read by fights, the gym or the mines. Live bugs are assigned on the next boot (`Barn.migrate`), with
 exactly the look the formula gives, and nothing else on the pen changes; a stored variety always wins over the formula
 after that. Drawing is in `client/src/barn/varietyArt.js`, called from `sprite.js` (`spriteArt`, Stage II only), and
