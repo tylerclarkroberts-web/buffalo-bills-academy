@@ -720,6 +720,17 @@ export class Barn {
     pen.healthAt = until;
     return true;
   }
+  /**
+   * The partner as a seat at a table shows it, read straight off the pen: no Barn view, no refresh and no save. Null
+   * unless it is hatched, alive and not held by the Heeshee. An egg that is due hatches first, as the Barn would.
+   */
+  seatBug(playerId) {
+    let pen = this.doc.pens[playerId];
+    if (pen?.stage === 'egg' && this.now() >= pen.hatchAt) pen = this.refresh(playerId);
+    if (!pen || pen.stage !== 'creature' || isHeesheeHeld(pen) || this.now() >= this.deathAt(pen) || !BY_ID[pen.species]) return null;
+    return { stage: 'creature', species: pen.species, speciesName: BY_ID[pen.species].name, name: givenName(pen.species, pen.name),
+      level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, fainted: !!pen.faintedAt };
+  }
   /** Bring one bug up to date (the partner, or the one named) and hand it back. */
   refresh(playerId, bug) {
     this.applyBoutReward(playerId);
@@ -735,7 +746,9 @@ export class Barn {
       const before = pen.xp; const dies = this.deathAt(pen);
       if (!isSteeze(pen.species) && now >= dies) { pen.diedAt = dies; }
       this.accrue(pen, now, this.styleOf?.(playerId, idOf(pen)).toyXp || 0); dirty ||= pen.xp !== before;
-      if (this.recoverInStall(playerId, pen, now)) dirty = true;
+      // Stall healing is brought up to date in memory on every look but saved with the next real change: from the stored
+      // healthAt it works out the same after a restart, and a read no longer rewrites barn.json while a bug heals.
+      this.recoverInStall(playerId, pen, now);
       if (pen.diedAt && !isSteeze(pen.species)) { pen.stage = 'dead'; dirty = true; }
     }
     if (dirty) this.save();

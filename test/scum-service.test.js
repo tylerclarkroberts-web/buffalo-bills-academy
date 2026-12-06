@@ -157,7 +157,7 @@ test('nothing in your hand goes on the pile: you are passed at once, and so is e
 });
 
 test('a hatched Barn bug is named when it covers your turn', () => {
-  const barn = { view: (id) => (id === 'a' ? { pen: { stage: 'creature', species: 'beetle', name: 'Gus', speciesName: 'Beetle', level: 2 } } : { pen: null }) };
+  const barn = { seatBug: (id) => (id === 'a' ? { stage: 'creature', species: 'beetle', name: 'Gus', speciesName: 'Beetle', level: 2 } : null) };
   const { s, P, clock } = svc({ barn });
   const v = s.create(P.a, { settings: { bots: 0, turnSec: 30 } }); s.join(P.b, v.code); s.join(P.c, v.code); s.start(P.a, v.code);
   const t = s.table(v.code);

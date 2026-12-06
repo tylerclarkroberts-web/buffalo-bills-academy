@@ -388,7 +388,7 @@ for (const outcome of ['decision', 'draw', 'forfeit']) {
 
 test('Scum: a fainted bug is at the Bug Center, so a stray covers the missed turn', () => {
   const pens = { p1: { stage: 'creature', species: 'manticora', name: 'Manticora I', fainted: true }, p2: { stage: 'creature', species: 'manticora', name: 'Sagra', fainted: false } };
-  const fake = { barn: { view: (id) => ({ pen: pens[id] || null }) } };
+  const fake = { barn: { seatBug: (id) => pens[id] || null } };
   const t = { seats: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }] };
   const sick = Scum.prototype.bugOf.call(fake, t, 0);
   assert.deepEqual(sick, { name: 'a stray bug', generic: true, benched: 'Manticora I' });
