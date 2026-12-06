@@ -1,5 +1,5 @@
-// The house dealer, Guntrad the Pit Boss: Tyler's low-poly artwork (server/assets/dealer.png, built by
-// scripts/make-dealer.py), standing behind the felt. Small idle movements: breathing and a slow nod.
+// The house dealer, Guntrad the Pit Boss: Tyler's low-poly artwork (server/assets/dealer.png),
+// standing behind the felt. Small idle movements: breathing and a slow nod.
 // v23 themes dress him up without ever touching his face (the face is the untouched image, clipped as before):
 //   anime  = spiky anime hair (above the brow) and a kimono with an obi;
 //   arcade = a tuxedo, plus android parts (metal arm, chest panel, jaw bolts) and the odd robot move.

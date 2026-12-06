@@ -13,6 +13,7 @@ backups/
 *.db-*
 *.sqlite-*
 *.log
+.claude/
 *.tmp
 .DS_Store
 
