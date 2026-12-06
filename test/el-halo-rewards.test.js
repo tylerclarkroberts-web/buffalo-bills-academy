@@ -107,6 +107,7 @@ test('in-match wave rewards: reserve top-up, RACHA SIN CAER perks (2/4/6), highl
   // Friendly fire downs T -> streak resets cleanly and st0 fires
   toWave(m, 7); m.emptyWave = true; m.events = [];
   t.P.shield = 0;
+  m.ff = true;   // friendly fire is off until the host turns it on; this bit is about the PVP down
   m.hurtPlayer(t, 999, { x: j.x, z: j.z }, j, 'gun');
   assert.equal(t.streak, 0);
   assert.equal(t.shMax, L.SHIELD.max);
