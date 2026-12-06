@@ -9,7 +9,7 @@
 // so a server restart can't cause or skip one. A dead bug occupies its stall until its gravestone is laid to rest.
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
-import { ROSTER, BY_ID, givenName, levelFor, rawLevel, xpFor, formOf, PAUSED_AT, STAGE_CAPS, LEVEL_CAP } from './engine/creatures.js';
+import { ROSTER, BY_ID, givenName, levelFor, rawLevel, xpFor, formOf, STAGE_CAPS, LEVEL_CAP, EVOLVE_FROM, EVOLVE_BY, MECH_FROM, MECH_BY } from './engine/creatures.js';
 import { Fights } from './fights.js';
 import { movesFor, battleFor, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
@@ -97,15 +97,16 @@ export const FAST_HEAL_COST = 50;
 export const STALL_HEAL_PER_HOUR = 10; // % max HP recovered per real hour while resting in a stall
 export const STALL_HEAL_FED_BONUS = 2; // double speed (20%/hr) while Fed >= STALL_HEAL_FED_MIN
 export const STALL_HEAL_FED_MIN = 70;  // matches moodWord's 'thriving' threshold
+export { EVOLVE_FROM, EVOLVE_BY, MECH_FROM, MECH_BY };
 // Evolution. A partner whose XP has reached EVOLVE_FROM may find purple acid on a mine shift: one shift in four at
 // first, certain by EVOLVE_BY. It comes home sick, and the Bug Center visit that follows rebuilds it for BILL_SHARE of
 // its owner's cash. One rebuild in BOTCH_ODDS goes wrong: the bug still evolves, with one of the QUIRKS (engine/bout.js) for good.
-export const EVOLVE_FROM = 10, EVOLVE_BY = 13, BILL_SHARE = 0.5, BOTCH_ODDS = 15;
+export const BILL_SHARE = 0.5, BOTCH_ODDS = 15;
 // The second evolution. A stage two partner with the XP for MECH_FROM may leave a mine shift with the specialist:
 // one shift in four at first, certain by MECH_BY. It is gone until its owner claims it at the Bug Center, where the
 // rebuild costs one of their other bugs for parts (or BILL_SHARE of their cash if they keep no other). Same odds of a botch.
-export const MECH_FROM = 23, MECH_BY = 26;
 const RANGES = [[EVOLVE_FROM, EVOLVE_BY], [MECH_FROM, MECH_BY]];
+const capOf = (pen) => isSteeze(pen.species) ? LEVEL_CAP : (STAGE_CAPS[pen.evo || 0] ?? STAGE_CAPS[0]);
 // A one-time recap for the first Stage II rebuild, which ran from a stale heal tab and skipped the specialist's
 // panels. Matched only on this Empusa: no barn.json edit is required on deploy, and nobody else is offered the news.
 export const EVO_NEWS_PLAYER = '9dbf29cf-9704-44e7-bdf3-b6d5cd241853';
@@ -274,11 +275,14 @@ export class Barn {
       if (!pen || !['egg', 'creature'].includes(pen.stage) || !BY_ID[pen.species] || !idOf(pen) || cleanVariety(pen.variety)) continue;
       pen.variety = varietyFor(idOf(pen), pen.species); n++;
     }
-    // Backfill donorSpecies on existing Stage III bugs from their graveyard record when parts was saved without it.
+    // Update the cap before live bugs are read outside the Barn. Backfill Stage III donor species from the graveyard.
     for (const pid of new Set([...Object.keys(this.doc.pens), ...Object.keys(this.doc.bench), ...Object.keys(this.doc.farm || {})])) {
       const graves = this.doc.graves[pid] || [];
       for (const pen of [...(this.doc.pens[pid] ? [this.doc.pens[pid]] : []), ...(this.doc.bench[pid] || []), ...(this.doc.farm?.[pid] || [])]) {
-        if (!pen || pen.stage !== 'creature' || pen.evo !== 2 || !pen.parts || pen.donorSpecies) continue;
+        if (!pen || pen.stage !== 'creature') continue;
+        const cap = capOf(pen);
+        if (pen.cap !== cap) { pen.cap = cap; n++; }
+        if (pen.evo !== 2 || !pen.parts || pen.donorSpecies) continue;
         const g = graves.find((entry) => entry.name === pen.parts && entry.parts === pen.name && entry.species);
         if (g) { pen.donorSpecies = g.species; n++; }
       }
@@ -559,6 +563,7 @@ export class Barn {
     if (name) changes.names[name.toLowerCase()] = playerId;
     const pen = { stage: 'creature', species, name: givenName(species, name || this.newName(playerId, BY_ID[species], changes)), eggAt: at, bornAt: at, caughtAt: now, fedAt: now, xp: xpFor(level), dayXpAt: now, cool: {}, combatVersion: 1,
       stats: Object.fromEntries(STATS.map((s) => [s, { v: 60, at: now }])), variety: varietyFor(at, species), ...(shiny && !isSteeze(species) ? { shiny: true } : {}) };
+    pen.cap = capOf(pen);
     const placed = this.placement(playerId, pen, changes); // a free stall, GFR Farms when every stall is taken, or STEEZE bumping stall 4
     this.lastPlacement = placed;
     this.commitDoc(placed.changes); // ownership and removal from the mine survive a restart together
@@ -740,8 +745,8 @@ export class Barn {
     const now = this.now();
     let dirty = this.hatchIfDue(playerId, pen, now, pen !== this.doc.pens[playerId]);
     dirty = this.saw(playerId, formsOf(pen)) || dirty; // the Bugdex: hatched, caught or evolved, its owner has met it
-    // the top level it can show, by its stage: held at PAUSED_AT until it evolves. Stamped here so every level lookup can read it off the bug.
-    const cap = isSteeze(pen.species) ? LEVEL_CAP : (STAGE_CAPS[pen.evo || 0] ?? PAUSED_AT); if (pen.cap !== cap) { pen.cap = cap; dirty = true; }
+    const cap = capOf(pen);
+    if (pen.stage === 'creature' && pen.cap !== cap) { pen.cap = cap; dirty = true; }
     if (pen.stage === 'creature' && !isHeesheeHeld(pen)) {
       const before = pen.xp; const dies = this.deathAt(pen);
       if (!isSteeze(pen.species) && now >= dies) { pen.diedAt = dies; }
@@ -844,7 +849,7 @@ export class Barn {
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
-      level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= (pen.cap || PAUSED_AT) ? null : xpFor(level + 1), cap: pen.cap || PAUSED_AT,
+      level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,
       evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.parts ? { parts: pen.parts } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
       needs: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, Math.round(v)])), cool,
       abilities: movesFor(c.id, level, pen.legacyAbilities || 0, pen.evo || 0), trait: traitFor(c.id),
@@ -1471,7 +1476,7 @@ export class Barn {
     const stage = pen.evo || 0, bankroll = this.store.players?.[playerId]?.bankroll || 0;
     const donors = stage === 1 ? this.donors(playerId, pen).length : 0, money = !donors ? billOf(bankroll) : null;
     if (pen.sick || pen.taken) return { specialist: { from: stage, to: stage + 1, capBefore: STAGE_CAPS[stage], capAfter: STAGE_CAPS[stage + 1], ...(money ? { bill: money } : { parts: true }) } };
-    if (stage > 1 || rawLevel(pen.xp || 0) < RANGES[stage][0]) return {};
+    if (pen.faintedAt || isHeesheeHeld(pen) || stage > 1 || rawLevel(pen.xp || 0) < RANGES[stage][0]) return {};
     return { evolveReady: { from: stage, to: stage + 1, chance: purpleChance(pen.xp, stage, pen.species), partner: pen === this.doc.pens[playerId], capBefore: STAGE_CAPS[stage], capAfter: STAGE_CAPS[stage + 1],
       ...(money ? { bill: money.took } : { parts: true }) } };
   }

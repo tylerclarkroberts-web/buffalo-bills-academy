@@ -84,6 +84,7 @@ export function newsAsEvolved(news) {
   if (!news) return null;
   return {
     id: news.id, name: news.name, species: news.species, botched: news.botched || null, stage: news.stage ?? 1, copy: true,
+    capBefore: 9, // the cap when this surgery happened
     levelBefore: news.levelBefore, levelAfter: news.levelAfter, bill: news.bill ? { ...news.bill } : undefined,
   };
 }

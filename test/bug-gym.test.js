@@ -10,6 +10,7 @@ import { Barn } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
 import { Mines } from '../server/mines.js';
 import { Pvp, WILD } from '../server/pvp.js';
+import { xpFor } from '../server/engine/creatures.js';
 import { startBout, line, simulateBout } from '../server/engine/bout.js';
 import { PATHS, PATH_IDS, FIT_CAP, ROID_POWER, POWER_CAP, gymAt, gymEffects, gymView, gymFighter, trainStep, STRAIN_LIMIT, gymReadyAt, nextGymMidnight } from '../server/engine/gym.js';
 import { BugGuide, BALK_S } from '../client/src/mines/bugGuide.js';
@@ -31,7 +32,7 @@ function fixture(t, { gymInt, rageInt } = {}) {
   const player = store.players.ann = { id: 'ann', name: 'ANN', kind: 'password', login: { username: 'ann' }, createdAt: clock.now - 30 * 86400e3 };
   accounts.ensure(player); player.bankroll = 2000; store.savePlayers();
   barn.layEgg('ann'); clock.now += 2000; barn.view('ann');
-  barn.doc.pens.ann.xp = 40 * (12 - 1) ** 2; // level 12
+  barn.doc.pens.ann.xp = xpFor(9); // compare Gym effects at the original level-9 matchup
   for (const k of ['hunger', 'mood', 'clean']) barn.doc.pens.ann.stats[k] = { v: 90, at: clock.now };
   barn.save();
   const bug = () => barn.view('ann').pen;

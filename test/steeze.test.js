@@ -9,7 +9,7 @@ import { Barn, STALLS, STALL_COSTS, FARM_NAME, jarCatchLine, idOf, STARVE_MS, pu
 import { Shop } from '../server/shop.js';
 import { Mines, STEEZE_ID, STEEZE_LEVEL, STEEZE_DAYS, steezeToday } from '../server/mines.js';
 import { Pvp } from '../server/pvp.js';
-import { BY_ID, xpFor, LEVEL_CAP, PAUSED_AT } from '../server/engine/creatures.js';
+import { BY_ID, xpFor, LEVEL_CAP, STAGE_CAPS } from '../server/engine/creatures.js';
 import { movesFor } from '../server/engine/bug-combat.js';
 import { startBout, stepBout } from '../server/engine/bout.js';
 import { wildAt } from '../server/engine/wild-roam.js';
@@ -438,7 +438,7 @@ test('purpleChance is zero for STEEZE, and no mine shift starts a first or secon
   assert.equal(pen.cap, LEVEL_CAP);
   assert.equal(pen.evo || 0, 0);
   assert.equal(pen.xpNext, null);
-  assert.ok(pen.level > PAUSED_AT);
+  assert.ok(pen.level > STAGE_CAPS[0]);
   assert.equal(f.barn.due('ann'), null);
   assert.equal(f.barn.due('ann', 1), null);
   assert.equal(f.barn.rollPurple('ann'), false);

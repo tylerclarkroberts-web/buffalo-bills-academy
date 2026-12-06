@@ -386,7 +386,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
   const clockIn = (
     <div className="m-go">
       {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
-      {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady)}</p>}
+      {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady, p?.level)}</p>}
       {p && !office?.heesheeHold?.alone && (
         <div className="m-partner" data-test="mine-partner">
           <span><button type="button" className="m-link" onClick={() => navigate(`/barn?tab=gear${p.id ? `&bug=${p.id}` : ''}`)}>★ {p.name}</button> Lv {p.level} · {p.sick ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>DYING (BUG CENTER ►)</button> : p.taken ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>COLLECTED (BUG CENTER ►)</button> : p.fainted ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>FAINTED (BUG CENTER ►)</button> : `HP ${p.hp}/${p.maxHp}`}</span>

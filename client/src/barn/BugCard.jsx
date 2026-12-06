@@ -3,7 +3,7 @@
 // and what it is wearing. Without one it is the species' card, at level 1 strength; with `evo` (1 or 2), the card of
 // that evolved stage, at the strength it starts with.
 import React, { useEffect, useRef } from 'react';
-import { BY_ID, ROSTER, PAUSED_AT, STAGE_CAPS } from '../../../server/engine/creatures.js';
+import { BY_ID, ROSTER, EVOLVE_FROM, MECH_FROM, STAGE_CAPS } from '../../../server/engine/creatures.js';
 import { movesFor, traitFor, combatStats, evoPerkFor, effectiveStats, archetypeOf } from '../../../server/engine/bug-combat.js';
 import EvoBadge from './evoBadge.js';
 import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, perkFor, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
@@ -21,7 +21,7 @@ const GLYPH = { // 16 x 16, one filled path each
   water: 'M1 5q3.5-4 7 0t7 0v3q-3.5-4-7 0t-7 0zM1 10q3.5-4 7 0t7 0v3q-3.5-4-7 0t-7 0z',
 };
 export const STAGES = ['', 'Stage II', 'Stage III'];
-const FROM = [1, PAUSED_AT + 1, STAGE_CAPS[1]]; // the level each stage starts at: hatched, evolved, rebuilt (EVOLVE_FROM and MECH_FROM in server/barn.js)
+const FROM = [1, EVOLVE_FROM, MECH_FROM];
 const DOES = { strike: '', guard: 'and guards', venom: 'and poisons', pierce: 'through armour', heal: 'heals', weaken: 'and weakens', flourish: 'shows off. No damage',
   drain: 'and drinks half back', bounce: 'sends the next hit back', spines: 'and raises spines', egg: 'and lays an egg', jam: 'and jams a move' };
 

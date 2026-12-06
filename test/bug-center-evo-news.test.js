@@ -265,6 +265,7 @@ test('Bug Center client: healRequest and greetingFor prefer care over news, and 
     id: 99, name: 'Empusa', species: 'empusa', botched: null, stage: 1, copy: true,
     levelBefore: 9, levelAfter: 10, bill: EVO_NEWS_BILL,
   });
+  assert.equal(news.capBefore, 9, 'the recap keeps the cap at the time of the surgery');
   const view = { pen: { id: 1, name: 'Halobates', stage: 'creature' }, evoNews: news, stable: { bugs: [{ id: 1, name: 'Halobates', stage: 'creature' }, { id: 99, name: 'Empusa', species: 'empusa', stage: 'creature', evo: 1 }] } };
   const g = greetingFor(view);
   assert.equal(g.kind, 'news');

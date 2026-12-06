@@ -5,14 +5,14 @@ import os from 'os';
 import path from 'path';
 import { createApp } from '../server/app.js';
 import { strengthOf, strongestTrainers, BUG_TRAINER_TOP } from '../server/barn.js';
-import { xpFor, levelFor, BY_ID } from '../server/engine/creatures.js';
+import { xpFor, levelFor, BY_ID, STAGE_CAPS } from '../server/engine/creatures.js';
 
 const creature = (over = {}) => ({
   stage: 'creature',
   species: 'empusa',
   name: 'Empusa',
   xp: xpFor(5),
-  cap: 9,
+  cap: STAGE_CAPS[0],
   record: { w: 0, l: 0, d: 0 },
   bornAt: 1,
   ...over,
@@ -32,11 +32,9 @@ test('strengthOf counts only living hatched bugs and uses the displayed combat l
   assert.equal(strengthOf(null), null);
   assert.equal(strengthOf({ stage: 'egg', xp: 9999, species: 'empusa' }), null);
   assert.equal(strengthOf({ stage: 'dead', xp: 9999, species: 'empusa', name: 'Gone' }), null);
-  const s = strengthOf(creature({ xp: 3301, cap: 9, record: { w: 1, l: 0, d: 0 } }));
-  assert.equal(s.level, 9);
-  assert.equal(s.level, levelFor(3301, 9));
-  assert.ok(levelFor(3301, 30) > 9, 'uncapped XP would already be past the pause');
-  assert.equal(s.xp, 3301);
+  const s = strengthOf(creature({ xp: xpFor(15), record: { w: 1, l: 0, d: 0 } }));
+  assert.equal(s.level, 13);
+  assert.equal(s.xp, xpFor(15));
   assert.equal(s.speciesName, BY_ID.empusa.name);
   assert.deepEqual(s.record, { w: 1, l: 0, d: 0 });
 });
@@ -44,11 +42,11 @@ test('strengthOf counts only living hatched bugs and uses the displayed combat l
 test('the highlight names the trainer whose living bug is highest level, then XP, then wins', () => {
   const barn = barnWith({
     ada: [
-      creature({ name: 'Phrixothrix', species: 'phrixothrix', xp: 3022, cap: 9, record: { w: 7, l: 4, d: 0 } }),
-      creature({ name: 'Empusa', species: 'empusa', xp: 3301, cap: 9, record: { w: 1, l: 0, d: 0 } }),
+      creature({ name: 'Phrixothrix', species: 'phrixothrix', xp: 3022, record: { w: 7, l: 4, d: 0 } }),
+      creature({ name: 'Empusa', species: 'empusa', xp: 3301, record: { w: 1, l: 0, d: 0 } }),
     ],
-    bess: [creature({ name: 'Pyrops', species: 'pyrops', xp: 2221, cap: 9, record: { w: 12, l: 7, d: 0 } })],
-    cy: [creature({ name: 'Lamprima', species: 'lamprima', xp: 1653, cap: 9, record: { w: 2, l: 10, d: 0 } })],
+    bess: [creature({ name: 'Pyrops', species: 'pyrops', xp: 2221, record: { w: 12, l: 7, d: 0 } })],
+    cy: [creature({ name: 'Lamprima', species: 'lamprima', xp: 1653, record: { w: 2, l: 10, d: 0 } })],
     eggOnly: [{ stage: 'egg', species: 'onymacris', eggAt: 1, hatchAt: 2 }],
     late: [creature({ stage: 'dead', name: 'Late', species: 'manticora', xp: 8000, cap: 23, record: { w: 20, l: 0, d: 0 } })],
   });
@@ -62,18 +60,18 @@ test('the highlight names the trainer whose living bug is highest level, then XP
   assert.equal(BUG_TRAINER_TOP, 3);
   assert.deepEqual(top.map((r) => r.name), ['Ada', 'Bess', 'Cy']);
   assert.equal(top[0].bug.name, 'Empusa', 'a stalled bug can outrank the partner');
-  assert.equal(top[0].bug.level, 9);
+  assert.equal(top[0].bug.level, 10);
   assert.equal(top[1].bug.name, 'Pyrops');
-  assert.equal(top[1].bug.level, levelFor(2221, 9));
+  assert.equal(top[1].bug.level, levelFor(2221, STAGE_CAPS[0]));
   assert.equal(top[2].bug.name, 'Lamprima');
   assert.ok(!top.some((r) => r.id === 'hidden' || r.id === 'eggOnly' || r.id === 'late'));
 });
 
 test('equal levels break on XP, then wins, then name, and eligible filters match the board', () => {
   const barn = barnWith({
-    zed: [creature({ name: 'A', species: 'empusa', xp: 2560, cap: 9, record: { w: 2, l: 0, d: 0 } })],
-    amy: [creature({ name: 'B', species: 'pyrops', xp: 2560, cap: 9, record: { w: 1, l: 0, d: 0 } })],
-    moe: [creature({ name: 'C', species: 'lamprima', xp: 3000, cap: 9, record: { w: 0, l: 0, d: 0 } })],
+    zed: [creature({ name: 'A', species: 'empusa', xp: 2560, record: { w: 2, l: 0, d: 0 } })],
+    amy: [creature({ name: 'B', species: 'pyrops', xp: 2560, record: { w: 1, l: 0, d: 0 } })],
+    moe: [creature({ name: 'C', species: 'lamprima', xp: 3000, record: { w: 0, l: 0, d: 0 } })],
   });
   const names = strongestTrainers(barn).map((r) => r.name);
   assert.deepEqual(names, ['Moe', 'Zed', 'Amy']);
@@ -111,10 +109,10 @@ test('the leaderboard highlights the strongest trainer and hides XP, eggs and gr
   const egg = player('Egg Only');
   const late = player('Late');
   const barn = service.barn;
-  barn.doc.pens[ada.id] = creature({ name: 'Phrixothrix', species: 'phrixothrix', xp: 3022, cap: 9, record: { w: 7, l: 4, d: 0 } });
-  barn.doc.bench[ada.id] = [creature({ name: 'Empusa', species: 'empusa', xp: 3301, cap: 9, record: { w: 1, l: 0, d: 0 }, bornAt: 2 })];
-  barn.doc.pens[bess.id] = creature({ name: 'Pyrops', species: 'pyrops', xp: 2221, cap: 9, record: { w: 12, l: 7, d: 0 } });
-  barn.doc.pens[cy.id] = creature({ name: 'Lamprima', species: 'lamprima', xp: 1653, cap: 9, record: { w: 2, l: 10, d: 0 } });
+  barn.doc.pens[ada.id] = creature({ name: 'Phrixothrix', species: 'phrixothrix', xp: 3022, record: { w: 7, l: 4, d: 0 } });
+  barn.doc.bench[ada.id] = [creature({ name: 'Empusa', species: 'empusa', xp: 3301, record: { w: 1, l: 0, d: 0 }, bornAt: 2 })];
+  barn.doc.pens[bess.id] = creature({ name: 'Pyrops', species: 'pyrops', xp: 2221, record: { w: 12, l: 7, d: 0 } });
+  barn.doc.pens[cy.id] = creature({ name: 'Lamprima', species: 'lamprima', xp: 1653, record: { w: 2, l: 10, d: 0 } });
   barn.doc.pens[egg.id] = { stage: 'egg', species: 'onymacris', eggAt: 1, hatchAt: 2 };
   barn.doc.pens[late.id] = creature({ stage: 'dead', name: 'Late', species: 'manticora', xp: 8000, cap: 23, record: { w: 20, l: 0, d: 0 } });
   barn.save();
@@ -127,7 +125,7 @@ test('the leaderboard highlights the strongest trainer and hides XP, eggs and gr
   assert.equal(body.bugTrainers[0].bug.name, 'Empusa');
   assert.equal(body.bugTrainers[0].bug.species, 'empusa');
   assert.equal(body.bugTrainers[0].bug.speciesName, BY_ID.empusa.name);
-  assert.equal(body.bugTrainers[0].bug.level, 9);
+  assert.equal(body.bugTrainers[0].bug.level, 10);
   assert.deepEqual(body.bugTrainers[0].bug.record, { w: 1, l: 0, d: 0 });
   assert.equal(Object.hasOwn(body.bugTrainers[0].bug, 'xp'), false);
   assert.ok(!JSON.stringify(body.bugTrainers).includes('3301'));
@@ -140,8 +138,8 @@ test('signed-in-only boards still hide guest trainers from the bug highlight', a
   const guest = player('Guest');
   const member = player('Member');
   member.record.login = { username: 'member' };
-  service.barn.doc.pens[guest.id] = creature({ name: 'Onymacris', species: 'onymacris', xp: 4000, cap: 9, record: { w: 5, l: 0, d: 0 } });
-  service.barn.doc.pens[member.id] = creature({ name: 'Phrictus', species: 'phrictus', xp: 200, cap: 9, record: { w: 0, l: 0, d: 0 } });
+  service.barn.doc.pens[guest.id] = creature({ name: 'Onymacris', species: 'onymacris', xp: 4000, record: { w: 5, l: 0, d: 0 } });
+  service.barn.doc.pens[member.id] = creature({ name: 'Phrictus', species: 'phrictus', xp: 200, record: { w: 0, l: 0, d: 0 } });
   service.barn.save();
   const board = (await get('?sort=earnings')).body;
   assert.equal(board.googleOnly, true);

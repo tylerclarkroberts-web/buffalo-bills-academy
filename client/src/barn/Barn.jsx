@@ -7,7 +7,7 @@ import { api, refreshSession, useSession } from '../api.js';
 import { money } from '../util.js';
 import { SignIn } from '../Home.jsx';
 import { goToMines } from '../App.jsx';
-import { BY_ID, formOf } from '../../../server/engine/creatures.js';
+import { BY_ID, LEVEL_CAP, formOf } from '../../../server/engine/creatures.js';
 import { STANCES, evoPerkFor, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
 import { drawEgg } from './draw.js';
 import { drawBug, drawGrave, youngForm, spriteGrid } from './sprite.js';
@@ -530,7 +530,7 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
     {pen.sick && <div className="barn-warn barn-dying" role="alert" data-test="barn-sick"><p>{dyingLine(pen.name)}</p><button className="btn small" onClick={() => navigate('/barn/center')} data-test="barn-dying-go">Bug Center</button></div>}
     {pen.taken && <p className="barn-warn small" role="status" data-test="barn-taken">{pen.name} left with someone at the mine lift. There is a ticket in its stall. Take it to the <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button>.</p>}
     {pen.fainted && !pen.sick && !pen.taken && <p className="barn-warn small" role="status" data-test="barn-fainted">Fainted {WHERE[pen.faintedIn] || 'in the mines'}{pen.faintedBy ? `, beaten by ${pen.faintedBy}` : ''}. The <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button> fixes it free in an hour, or now for ${pen.healCost}.</p>}
-    {pen.evolveReady && <p className="barn-warn barn-ready small" role="status" data-test="barn-ready">{readyLine(pen.name, pen.evolveReady)}{!pen.evolveReady.partner ? ' Make it your partner to bring it down the mine.' : ''}</p>}
+    {pen.evolveReady && <p className="barn-warn barn-ready small" role="status" data-test="barn-ready">{readyLine(pen.name, pen.evolveReady, pen.level)}</p>}
     {pen.heesheeHeld && !b.heesheeHold && <p className="barn-warn small" role="status" data-test="barn-heeshee-held">Your bug is nowhere to be found. The Heeshee Mazode took it.</p>}
     {pen.starving > 0 && <p className={`barn-warn w${pen.starving} small`} role="status" data-test="barn-warn">{pen.name} {WARN[pen.starving]}</p>}
     <div className="bs-grid">
@@ -560,7 +560,7 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
           {(isSteeze(pen.species) ? ['feed', 'play', 'clean'] : Object.keys(ACT)).map((k) => { const cd = Math.max(0, b.serverNow + (pen.cool[k] || 0) - now); return <button key={k} className="btn" disabled={busy || cd > 0 || pen.sick || pen.taken || pen.heesheeHeld} onClick={() => care(k)} data-test={`act-${k}`}>{careLabel(k, pen.species)}<small>{cd > 0 ? left(cd) : k === 'play' && pen.toyMood > 0 ? `+${pen.careXp} XP · +${pen.toyMood} mood` : `+${pen.careXp} XP`}</small></button>; })}
         </div>
         <div className="bs-xp">
-          <span className="small num">{pen.xp.toLocaleString()} XP{pen.xpNext ? ` · ${(pen.xpNext - pen.xp).toLocaleString()} to level ${pen.level + 1}` : isSteeze(pen.species) ? ' · top level' : ' · top level, for now'}</span>
+          <span className="small num">{pen.xp.toLocaleString()} XP{pen.xpNext ? ` · ${(pen.xpNext - pen.xp).toLocaleString()} to level ${pen.level + 1}` : pen.cap >= LEVEL_CAP ? ' · top level' : ' · XP carries forward'}</span>
           <div className="barn-bar xp" role="progressbar" aria-label={`Level ${pen.level} progress`} aria-valuemin={0} aria-valuemax={pen.xpNext ? pen.xpNext - pen.xpThis : 1} aria-valuenow={pen.xpNext ? pen.xp - pen.xpThis : 1}><i style={{ width: `${pen.xpNext ? ((pen.xp - pen.xpThis) / (pen.xpNext - pen.xpThis)) * 100 : 100}%` }} /></div>
           {next && <span className="small muted">Learns {next.name} at level {next.level}</span>}
         </div>

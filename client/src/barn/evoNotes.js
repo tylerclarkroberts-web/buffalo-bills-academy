@@ -7,14 +7,21 @@ const NEW_FORM_MS = 7 * 86400e3; // a fresh evolution stays pinned at the top of
 
 /** The Barn card's warning for a bug the purple acid (or the specialist) is about to find (`ready` is the view's
  * evolveReady). Ominous on purpose: before the surgery nothing names what is coming. */
-export function readyLine(name, ready) {
+export function readyLine(name, ready, level) {
   if (!ready) return '';
-  return ready.from === 0 ? `${name} has started staring at the purple acid in the mines. Watch out for it.` : `${name} keeps looking toward the lift. Somebody down there has been asking about it.`;
+  if (ready.from === 0 && level >= ready.capBefore) {
+    return ready.partner
+      ? `Take ${name} on an Acid Mines shift. It keeps staring at the purple acid.`
+      : `Make ${name} your partner, then take it to the Acid Mines. It keeps staring at the purple acid.`;
+  }
+  const line = ready.from === 0 ? `${name} has started staring at the purple acid in the mines. Watch out for it.` : `${name} keeps looking toward the lift. Somebody down there has been asking about it.`;
+  return ready.partner ? line : `${line} Make it your partner to bring it down the mine.`;
 }
 
 /** Clock-in's one line: the same warning, shorter. */
-export function clockInLine(ready) {
+export function clockInLine(ready, level) {
   if (!ready) return '';
+  if (ready.from === 0 && level >= ready.capBefore) return `CLOCK IN WITH ${ready.name.toUpperCase()}. IT KEEPS STARING AT THE PURPLE ACID.`;
   return ready.from === 0 ? `WATCH OUT FOR THE PURPLE ACID. ${ready.name.toUpperCase()} HAS BEEN STARING AT IT.` : `${ready.name.toUpperCase()} KEEPS LOOKING AT THE LIFT. KEEP AN EYE ON IT.`;
 }
 

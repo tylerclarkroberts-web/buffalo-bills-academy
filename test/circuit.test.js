@@ -14,7 +14,7 @@ import { WILD } from '../server/pvp.js';
 import { typeOf, edge } from '../server/engine/bug-types.js';
 import { RULES } from '../server/engine/bout.js';
 import { simulateBout } from '../server/engine/bout.js';
-import { xpFor, levelFor } from '../server/engine/creatures.js';
+import { xpFor, STAGE_CAPS } from '../server/engine/creatures.js';
 import { combatStats } from '../server/engine/bug-combat.js';
 import { startBout, stepBout, tellDue, odds } from '../server/engine/bout.js';
 
@@ -120,16 +120,15 @@ test('a beaten trainer pays its purse once, and a ribbon pays more but no longer
   circuit.settle(pid, salad, { id: idOf(a), bornAt: a.bornAt }, salad.bugs[0], fake('t1', 0, [50, 0]));
   assert.equal(store.players[pid].bankroll, 100 + PURSE.trainer);
   assert.throws(() => circuit.fight(pid, 'Tester', { stop: 'salad' }), /Not yet|enough for one lifetime/);
-  assert.equal(barn.view(pid).pen.cap, 9);
+  assert.equal(barn.view(pid).pen.cap, STAGE_CAPS[0]);
   me.run = { stop: 'pugh', foe: 1, foeHp: null, out: [], hp: {}, won: [], live: null };
   circuit.settle(pid, pugh, { id: idOf(a), bornAt: a.bornAt }, pugh.bugs[1], fake('r9', 0, [30, 0]));
   assert.equal(store.players[pid].bankroll, 100 + PURSE.trainer + PURSE.ribbon);
   const pen = barn.view(pid).pen;
-  assert.equal(pen.cap, 9); // a bug's stage sets its ceiling (9 until it evolves), not its owner's ribbons
+  assert.equal(pen.cap, STAGE_CAPS[0]);
   barn.doc.pens[pid].xp = xpFor(15);
-  assert.equal(barn.view(pid).pen.level, 9, 'XP past the hold is kept for when it lifts');
+  assert.equal(barn.view(pid).pen.level, STAGE_CAPS[0], 'XP past the cap is kept for evolution');
   assert.equal(barn.doc.pens[pid].xp, xpFor(15));
-  assert.equal(levelFor(xpFor(15)), 9);
 });
 
 test('circuit bugs are lightly drilled: a level below loses often, while a level 9 with a type edge dominates a level 5', () => {
@@ -446,7 +445,7 @@ test('a trainer with two bugs is a gauntlet that pays its purse and no ribbon', 
   assert.deepEqual([!!me.done.concessions, me.ribbons[7], me.run, store.players[pid].bankroll - before], [true, undefined, null, PURSE.trainer * 7]);
 });
 
-test('the Fairgrounds: four judges in a row lift the cap to 20, and the rosette passes to whoever beats the bug holding it', (t) => {
+test('the Fairgrounds: four judges open the champion bout, and the rosette passes to whoever beats the bug holding it', (t) => {
   const { barn, circuit, pid, hatch, store, clock } = setup(t);
   const sp = hatch(18).species, me = circuit.me(pid);
   const fair = () => circuit.view(pid).areas[8];
