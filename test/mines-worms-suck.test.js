@@ -11,6 +11,7 @@ import { Pvp } from '../server/pvp.js';
 import { Barn } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
 import { dailyLayout, mineDay } from '../server/engine/daily-maze.js';
+import { WormSwarm } from '../server/engine/worms.js';
 import { suckUnits, wormIsSucking, WORM_SUCK_DELAY_MS, WORM_SUCK_PER_SEC, WORM_SUCK_MAX_GAP_MS } from '../client/src/mines/worms.js';
 
 const V = { rulesVersion: 2 };
@@ -280,4 +281,24 @@ test('a worm that empties a small bucket keeps no remainder once it is cut', (t)
   v = f.mines.tickWorms(f.ann, { pose });
   assert.equal(v.collected, 10);
   assert.equal(v.sucked, 3);
+});
+
+test('worm speed is time, not beats: drinking and landings are the same at two beats a second as at four', (t) => {
+  const drained = (beatMs) => {
+    const f = fixture(t), s = f.start(f.ann), pose = farPose(s);
+    f.fill(f.ann, 50); f.clock.now += 8000; f.mines.tickWorms(f.ann, { pose, spawn: true });
+    for (let ms = 0; ms < 20000; ms += beatMs) { f.clock.now += beatMs; f.mines.tickWorms(f.ann, { pose }); }
+    return f.mines.doc.active.ann.collected;
+  };
+  assert.equal(drained(500), drained(250), 'one worm for 20 s drinks the same');
+  assert.equal(drained(500), 50000 - 2 * 19000, '2 a second after the 1 s pause');
+  // landings: the chance per beat scales with the beat's length, so a long game lands as many either way
+  const landings = (beatMs, seed) => {
+    let a = seed; const rand = () => { a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+    const sw = new WormSwarm({ worms: 6, wormSize: 0.3, wormMax: 1e9 }, rand); let n = 0;
+    for (let ms = 0; ms < 3600e3; ms += beatMs) if (sw.tick(beatMs)) n++;
+    return n;
+  };
+  const slow = landings(500, 7), quick = landings(250, 7);
+  assert.ok(Math.abs(slow - 6 * 60 * 0.97) < 40 && Math.abs(quick - slow) < 30, `an hour of 6 a minute: ${slow} at 500 ms, ${quick} at 250 ms`);
 });

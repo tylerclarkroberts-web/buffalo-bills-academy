@@ -529,6 +529,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // EL HALO (Hall of Doors): the shared horde match (free to play; daily wave cash + partner bug XP + saved look).
   const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, now: service.now, testHooks: barnTest, store: service.store, accounts: service.accounts, barn });
   elhalo.mount(api, needPlayer);
+  pvp.exempt = (pid) => elhalo.current.has(pid); // in the El Halo room the mine heartbeat is held on purpose: not idle
   bichos.mount(api, needPlayer, wrap);
   api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
   party.mount(api, needPlayer, wrap);
