@@ -59,7 +59,7 @@ test('headshots: per-gun multipliers, checked on the server against every enemy 
     if (gun === 'pistol' && yaw === 0) { const s = m.snapshot(); assert.ok(s.ev.some((x) => x[0] === 'hm' && x[1] === 't' && x[2] === 1), 'a headshot marker goes to the shooter'); }
   }
   // players too
-  const m = at(2, ['t', 'j']); const t = put(m, 't', 0, 4), j = put(m, 'j', 0, -4); t.w = 'pistol'; t.tokens = 3;
+  const m = at(2, ['t', 'j']); m.ff = true; const t = put(m, 't', 0, 4), j = put(m, 'j', 0, -4); t.w = 'pistol'; t.tokens = 3;
   send(m, 't', { ev: [aimAt(t, j.x, j.y + 1.62, j.z)] }); const head = 200 - (j.P.shield + j.P.health);
   j.P = L.createPlayer(j.slots); t.tokens = 3;
   send(m, 't', { ev: [aimAt(t, j.x, j.y + 0.9, j.z)] }); const body = 200 - (j.P.shield + j.P.health);

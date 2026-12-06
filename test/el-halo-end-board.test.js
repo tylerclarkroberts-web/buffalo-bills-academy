@@ -77,7 +77,7 @@ test('buildEndBoard skips empty and unspread badges; ties share a badge', () => 
 });
 
 test('the match counts revives, melee, chiles, launches, damage taken and time alive, then puts them on last.board', () => {
-  const m = setup(['t', 'j']); toWave(m, 2); m.queue = []; m.enemies = []; m.calm = true;
+  const m = setup(['t', 'j']); toWave(m, 2); m.queue = []; m.enemies = []; m.calm = true; m.ff = true;
   const t = put(m, 't', 3, -6), j = put(m, 'j', 3, 0);
   // time alive ticks up while standing
   const a0 = t.alive;

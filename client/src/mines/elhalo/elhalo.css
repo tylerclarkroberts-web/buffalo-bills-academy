@@ -67,6 +67,9 @@
 .elh-vig.pink { opacity: 1; box-shadow: inset 0 0 80px rgba(255,80,180,.45); }
 .elh-vig.down { opacity: 1; box-shadow: inset 0 0 110px 10px rgba(255,30,60,.6); animation: elh-pulse 1s ease-in-out infinite; }
 @keyframes elh-pulse { 50% { opacity: .5; } }
+/* low health: a red edge that beats like a heart. The middle stays clear, so the horde and the reticle still read. */
+.elh-vig.low { opacity: 1; background: radial-gradient(ellipse at center, transparent 55%, rgba(255,24,58,.45) 100%); animation: elh-low 1.15s ease-in-out infinite; }
+@keyframes elh-low { 0%, 100% { opacity: .4; } 10% { opacity: 1; } 22% { opacity: .5; } 32% { opacity: .85; } 48% { opacity: .4; } }
 .elh-dir { position: absolute; left: 50%; top: 50%; width: 180px; height: 180px; margin: -90px 0 0 -90px; opacity: 0; }
 .elh-dir span { position: absolute; left: 50%; top: 0; width: 0; height: 0; margin-left: -14px; border: 14px solid transparent; border-bottom: 18px solid rgba(255,40,70,.85); border-top: 0; }
 
@@ -88,6 +91,11 @@
 .elh-feed div { background: rgba(20,8,24,.5); padding: 0 6px; animation: elh-in .2s ease-out; }
 .elh-feed div.me { color: var(--sun); } .elh-feed div.pvp { color: var(--rosa); }
 @keyframes elh-in { from { transform: translateX(10px); opacity: 0; } }
+/* the motion-tracker: a little radar dish under the score, in the top-left gutter. It never takes input. */
+.elh-radar { position: absolute; left: 10px; top: 68px; width: 104px; height: 104px; border-radius: 50%; z-index: 1; pointer-events: none;
+  border: 1px solid rgba(255,194,58,.35); background: rgba(20,8,24,.28); }
+.elh-radarcv { display: block; width: 100%; height: 100%; border-radius: 50%; }
+@media (max-width: 480px) { .elh-radar { left: 8px; top: 60px; width: 84px; height: 84px; } }
 .elh-reticle.hit { box-shadow: 0 0 0 3px rgba(255,255,255,.9); }
 .elh-prompt { position: absolute; left: 50%; top: calc(50% + 44px); transform: translateX(-50%); font-size: 20px; letter-spacing: .08em; color: #fff; background: rgba(20,8,24,.55); padding: 2px 10px; white-space: nowrap; opacity: 0; transition: opacity .15s; }
 .elh-prompt.on { opacity: 1; }
@@ -158,7 +166,7 @@
   .elh-feed { top: 96px; font-size: 14px; } .elh-count { display: none; } .elh-prompt { top: calc(50% + 30px); font-size: 16px; } .elh-pbar { top: calc(50% + 54px); }
 }
 @media (max-width: 480px) { .elh-feed { top: 108px; font-size: 14px; } .elh-prompt { font-size: 16px; } .elh-top { grid-template-columns: auto 1fr auto; } .elh-bars { width: auto; } .elh-score b { font-size: 24px; } .elh-ammo .elh-ammo-read { font-size: 30px; } .elh-ammo .elh-wname { font-size: 11px; } .elh-ammo .elh-slots { display: none; } }
-@media (prefers-reduced-motion: reduce) { .elh-bars.down .elh-shield, .elh-vig.down, .elh-ammo.reloading b, .elh-ammo.low .elh-ammo-read, .elh-ammo.empty .elh-ammo-read { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .elh-bars.down .elh-shield, .elh-vig.down, .elh-vig.low, .elh-tip, .elh-ammo.reloading b, .elh-ammo.low .elh-ammo-read, .elh-ammo.empty .elh-ammo-read { animation: none; } }
 
 /* in-match pause / rotate / settings; safe-area on the HUD */
 .m-elh.elh-inmatch .elh-top { top: max(8px, var(--safe-t)); padding-left: var(--safe-l); padding-right: var(--safe-r); }
@@ -189,6 +197,14 @@
 .elh-rotate p { margin: 0; font-size: 22px; letter-spacing: .06em; max-width: 18em; }
 .elh-rotate button { font: inherit; font-size: 18px; letter-spacing: .1em; color: #2a1420; background: var(--sun); border: 0; border-radius: 8px; padding: 8px 16px; min-height: 44px; }
 .elh-rotate.slim { inset: auto 8px auto 8px; top: max(52px, calc(var(--safe-t) + 46px)); background: rgba(20,8,24,.84); border: 1px solid rgba(255,194,58,.4); border-radius: 10px; padding: 8px 12px; grid-auto-flow: column; justify-content: center; }
+
+/* the English behind the Spanish: a small panel over the canyon. It never takes the mouse, so the game keeps it. */
+.elh-tip { position: fixed; z-index: 200; max-width: min(260px, 78vw); padding: 3px 9px 4px; border: 1px solid rgba(255,194,58,.55); border-radius: 6px;
+  background: rgba(20,8,24,.92); color: #ffe9d0; font-family: 'VT323', monospace; font-size: 16px; line-height: 1.2; letter-spacing: .06em; text-align: center;
+  overflow-wrap: break-word; box-shadow: 0 4px 14px rgba(0,0,0,.55); pointer-events: none; user-select: none; -webkit-user-select: none;
+  animation: elh-tip-in .12s ease-out; }
+.elh-tip[hidden] { display: none; }
+@keyframes elh-tip-in { from { opacity: 0; transform: translateY(3px); } }
 
 /* ---- v2 HUD bits: second gun, grenade type, sniper scope, headshot pop, bleed-out ring, extra pad buttons */
 .elh-ammo .elh-slots { grid-column: 1 / -1; font-size: 13px; letter-spacing: .08em; opacity: .65; }
@@ -238,6 +254,17 @@
 .elh-lb-btns { display: flex; gap: 8px; justify-content: center; }
 .elh-lb-btns .m-btn { background: var(--sun); color: #2a1420; box-shadow: 0 0 18px rgba(255,194,58,.4), inset 0 -4px 0 rgba(0,0,0,.25); min-width: 130px; }
 .elh-lb-btns .m-btn.on { background: #57e08a; } .elh-lb-btns .m-btn.alt { background: var(--rosa); color: #fff; }
+/* the match settings: one line of truth (difficulty + friendly fire) and the host's four-way difficulty picker */
+.elh-lb-panel .elh-set { margin: 0; font-size: 15px; letter-spacing: .08em; color: var(--tq); display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
+.elh-ff { font: inherit; font-size: 15px; line-height: 1.2; letter-spacing: .06em; color: var(--sun); background: rgba(20,8,24,.55); border: 1px solid rgba(255,194,58,.4); border-radius: 6px; padding: 2px 7px; cursor: pointer; touch-action: manipulation; }
+.elh-ff:hover:not(:disabled), .elh-ff:focus-visible:not(:disabled) { background: var(--sun); color: #2a1420; }
+.elh-ff.on { background: var(--rosa); border-color: var(--rosa); color: #fff; }
+.elh-ff:disabled { opacity: .5; cursor: default; }
+.elh-lb-diffs { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.elh-lb-diffs .m-btn { font-size: 15px; letter-spacing: .06em; padding: 4px 8px; border-radius: 6px; box-shadow: none; color: var(--sun); background: rgba(20,8,24,.55); border: 1px solid rgba(255,194,58,.4); }
+.elh-lb-diffs .m-btn:hover:not(:disabled), .elh-lb-diffs .m-btn:focus-visible:not(:disabled) { background: var(--sun); color: #2a1420; }
+.elh-lb-diffs .m-btn.on { background: var(--sun); color: #2a1420; border-color: var(--sun); }
+.elh-lb-diffs .m-btn:disabled { opacity: .5; cursor: default; }
 /* phones, portrait: preview on top, looks + roster below, all in one screen */
 @media (max-aspect-ratio: 1/1) {
   .elh-lobby { grid-template-columns: 1fr; grid-template-rows: auto minmax(110px, 1fr) auto; grid-template-areas: 'head' 'pv' 'panel'; padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); gap: 4px;
@@ -246,6 +273,8 @@
   .elh-lb-panel { gap: 5px; }
   .elh-sel { grid-template-rows: auto 26px; } .elh-sel button { height: 26px; } .elh-sel span { font-size: 15px; }
   .elh-roster { font-size: 15px; }
+  .elh-lb-panel .elh-set { font-size: 13px; } .elh-ff { font-size: 13px; padding: 1px 6px; }
+  .elh-lb-diffs .m-btn { font-size: 13px; padding: 3px 6px; letter-spacing: .04em; }
 }
 /* phones, landscape: very little height */
 @media (max-height: 460px) {
@@ -255,6 +284,8 @@
   .elh-lb-looks { gap: 2px 6px; } .elh-sel { grid-template-rows: auto 22px; padding: 1px 3px 2px; } .elh-sel button { height: 22px; font-size: 18px; } .elh-sel span { font-size: 14px; } .elh-sel small { font-size: 10px; }
   .elh-roster { font-size: 14px; } .elh-lb-panel .elh-live { font-size: 14px; } .elh-lb-panel .elh-keys { display: none; }
   .elh-lb-btns .m-btn { padding-top: 4px; padding-bottom: 4px; }
+  .elh-lb-panel .elh-set { font-size: 13px; } .elh-ff { font-size: 13px; padding: 1px 5px; }
+  .elh-lb-diffs .m-btn { font-size: 13px; padding: 2px 6px; letter-spacing: .04em; }
 }
 
 /* chili power timer + the big schnuttin title. Kept out of the bottom pad on phones. */

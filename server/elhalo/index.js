@@ -166,6 +166,8 @@ export class ElHalo {
       res.json({ ok: true, look, bestWave });
     });
     api.post('/elhalo/ready', needPlayer, (req, res) => { const r = this.match.setReady(req.player.id, !!req.body?.ready); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
+    api.post('/elhalo/difficulty', needPlayer, (req, res) => { const r = this.match.setDifficulty(req.player.id, req.body?.difficulty); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
+    api.post('/elhalo/ff', needPlayer, (req, res) => { const r = this.match.setFriendlyFire(req.player.id, !!req.body?.on); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/begin', needPlayer, (req, res) => { const r = this.match.begin(req.player.id); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/leave', needPlayer, (req, res) => { this.match.leave(req.player.id); res.json({ ok: true }); });
     api.post('/elhalo/again', needPlayer, (req, res) => { const r = this.match.again(req.player.id); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
