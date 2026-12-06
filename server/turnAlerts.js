@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { turnFacts, bjTurns, scumTurns, tableHasBots } from './slack.js';
 import { bichosTurns } from './bichos/index.js';
+import { partyTurns } from './party/index.js';
 import { describeTurn, GAMES } from './turnCopy.js';
 import { turnEmail, confirmEmail, testEmail } from './emailTemplate.js';
 import { cleanSubscription, endpointId, MAX_SUBS } from './push.js';
@@ -37,11 +38,13 @@ const SOURCES = {
   bj: (t, now) => bjTurns(t, now),
   scum: (t, now) => scumTurns(t, now),
   bichos: (t, now) => (tableHasBots(t) ? [] : bichosTurns(t, now)),
+  party: (t, now) => partyTurns(t, now), // CPU cousins are fine; a table with fewer than two people never alerts
 };
 export const factsOf = (game, t, now) => { try { return (SOURCES[game](t, now) || []).map((f) => ({ ...f, game })); } catch { return []; } };
 
 export class TurnAlerts {
-  constructor({ service, mailer, pusher, bonus = null, tables = {}, publicUrl = 'https://buffalobillsacademy.com', log = console, grace = GRACE_MS }) {
+  constructor({ service, mailer, pusher, bonus = null, allowGame = null, tables = {}, publicUrl = 'https://buffalobillsacademy.com', log = console, grace = GRACE_MS }) {
+    this.allowGame = allowGame || (() => true);
     this.service = service; this.mailer = mailer; this.pusher = pusher; this.bonus = bonus; this.log = log; this.grace = grace;
     this.publicUrl = String(publicUrl || 'https://buffalobillsacademy.com').replace(/\/+$/, '');
     this.tables = { holdem: () => [...service.store.tables.values()], ...tables };
@@ -96,7 +99,7 @@ export class TurnAlerts {
   subs(p) { return p?.notify?.subs || []; }
   gameOn(p, game) { return p?.notify?.games?.[game] !== false; }
   wants(p, channel, game) {
-    if (!p || p.hidden || !this.gameOn(p, game)) return false;
+    if (!p || p.hidden || !this.allowGame(p, game) || !this.gameOn(p, game)) return false;
     if (channel === 'email') return p.notify?.email !== false && this.mailer.enabled && !!this.emailTarget(p);
     return p.notify?.push !== false && this.pusher.enabled && this.subs(p).length > 0;
   }
@@ -221,7 +224,7 @@ export class TurnAlerts {
     return {
       email: { available: this.mailer.enabled, on: n.email !== false, address: t?.address || null, source: t?.source || null, pending: n.pending?.email || null, candidate: this.candidate(p) },
       push: { available: this.pusher.enabled, key: this.pusher.publicKey, on: n.push !== false, devices: subs.length, standalone: subs.some((s) => s.standalone) },
-      games: Object.fromEntries(Object.entries(GAMES).map(([k, label]) => [k, { label, on: this.gameOn(p, k) }])),
+      games: Object.fromEntries(Object.entries(GAMES).filter(([k]) => this.allowGame(p, k)).map(([k, label]) => [k, { label, on: this.gameOn(p, k) }])),
       bonus: this.bonus ? { state: this.bonus.status(p), cash: 1000, smokes: 10 } : null,
     };
   }
