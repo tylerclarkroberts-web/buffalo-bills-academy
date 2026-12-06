@@ -19,8 +19,8 @@ import { WhoseTurn, StartTableButton } from './turns/WhoseTurn.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { GrandCicada } from './avatar/GrandCicada.jsx';
 import { CasiRoach } from './avatar/CasiRoach.jsx';
+import { SatireAds } from './ads/SatireAds.jsx';
 const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
-
 
 export function SignIn({ compact = false, next }) {
   const { config } = useSession();
@@ -166,6 +166,7 @@ export default function Home({ tab: tabProp }) {
         {loading ? null : out ? (
           <div className="panel"><div className="panel-head"><span className="western">Pull up a chair</span></div><div className="panel-body"><SignIn compact next="/" /></div></div>
         ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{lobby}</>}
+        <SatireAds />
       </div>
     );
   }
@@ -174,11 +175,14 @@ export default function Home({ tab: tabProp }) {
       {sign}{errBox}{me && <InviteGate me={me} path="/" />}
       {me && <AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}{me && <HostBanner tables={tables} setErr={setErr} />}
       <div className="lb-grid">
-        {out ? (
-          <Card title="Pull up a chair" sub="Sign in to take a seat"><SignIn compact next="/" /></Card>
-        ) : (
-          lobby
-        )}
+        <div className="lobby-with-ad">
+          {out ? (
+            <Card title="Pull up a chair" sub="Sign in to take a seat"><SignIn compact next="/" /></Card>
+          ) : (
+            lobby
+          )}
+          <SatireAds />
+        </div>
         {me ? <Card title="Whose turn" className="turn-card"><WhoseTurn /><StartTableButton /></Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
         {me ? (
           <div className="lb-col lb-games-col">
