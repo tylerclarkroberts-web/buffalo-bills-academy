@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { turnFacts, bjTurns, scumTurns, tableHasBots } from './slack.js';
 import { bichosTurns } from './bichos/index.js';
+import { coloniaTurns } from './colonia/index.js';
 import { describeTurn, GAMES } from './turnCopy.js';
 import { turnEmail, confirmEmail, testEmail } from './emailTemplate.js';
 import { cleanSubscription, endpointId, MAX_SUBS } from './push.js';
@@ -37,6 +38,7 @@ const SOURCES = {
   bj: (t, now) => bjTurns(t, now),
   scum: (t, now) => scumTurns(t, now),
   bichos: (t, now) => (tableHasBots(t) ? [] : bichosTurns(t, now)),
+  colonia: (t, now) => (tableHasBots(t) ? [] : coloniaTurns(t, now)),
 };
 export const factsOf = (game, t, now) => { try { return (SOURCES[game](t, now) || []).map((f) => ({ ...f, game })); } catch { return []; } };
 

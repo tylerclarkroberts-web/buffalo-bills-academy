@@ -45,7 +45,7 @@ const HIDE = `
   [data-test="fawn"], .fn { display: none !important; visibility: hidden !important; }
 `;
 
-const GO = ['bj-go', 'slots-go', 'foff-go', 'scum-go', 'elhalo-go', 'bichos-go'];
+const GO = ['bj-go', 'slots-go', 'foff-go', 'scum-go', 'elhalo-go', 'bichos-go', 'colonia-go'];
 
 async function startServer(dataDir) {
   const srv = spawn(process.execPath, ['server/index.js'], {

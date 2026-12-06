@@ -51,6 +51,7 @@ import { Rooms } from './rooms.js';
 import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
+import { Colonia, coloniaTurns } from './colonia/index.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
@@ -178,7 +179,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const installBonus = new InstallBonus({ store: service.store, accounts, npcs, now: service.now });
   installBonus.reconcile(); // a home-screen bonus claimed just before a crash is finished once (never doubled)
   const alerts = new TurnAlerts({ service, mailer, pusher, bonus: installBonus, publicUrl, ...(turnAlertGrace ? { grace: turnAlertGrace } : {}),
-    tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}) } });
+    tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}), colonia: () => Object.values(colonia.doc?.tables || {}) } });
   service.alerts = alerts;
   alerts.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
@@ -189,10 +190,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   bj.onChange = (t, actorId) => { slack.bjChanged(t, actorId); alerts.observe('bj', t, actorId); };
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
   scum.onChange = (t, actorId) => { slack.scumChanged(t, actorId); alerts.observe('scum', t, actorId); };
+  // Colonia (free grid conquest; 24-hour goes). COLONIA_TICK_MS=0 lets tests drive the clock.
+  const colonia = new Colonia({ store: service.store, now: service.now, tickMs: env.COLONIA_TICK_MS !== undefined ? Number(env.COLONIA_TICK_MS) : 30000 });
+  const unregisterColoniaTurns = registerTurnSource({ game: 'colonia', list: (player) => Object.values(colonia.doc.tables).flatMap((t) => (t.seats.some((x) => x.bot) ? [] : coloniaTurns(t, service.now())).filter((f) => f.playerId === player.id)
+    .map((f) => ({ code: t.code, name: t.name, path: `/colonia/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
+  slack.coloniaSource = { all: () => Object.values(colonia.doc?.tables || {}) };
+  colonia.onChange = (t, actorId) => { slack.coloniaChanged(t, actorId); alerts.observe('colonia', t, actorId); };
   slack.bichosSource = { all: () => Object.values(bichos.doc?.tables || {}) };
   bichos.onChange = (t, actorId) => { slack.bichosChanged(t, actorId); alerts.observe('bichos', t, actorId); };
   // Lobby "Whose turn" panel + send-your-bug Slack nudges (same Slack switch and opt-out as turn alerts).
-  const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}) });
+  const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}), coloniaTables: () => Object.values(colonia.doc?.tables || {}) });
   service.turnNudges = turnNudges;
   const wanted = new WantedShame({ service, slack, env });
   slack.wanted = wanted;
@@ -515,6 +522,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, now: service.now, testHooks: barnTest, store: service.store, accounts: service.accounts, barn });
   elhalo.mount(api, needPlayer);
   bichos.mount(api, needPlayer, wrap);
+  colonia.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
   api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
   api.post('/mines/foreman/typing/start', needPlayer, wrap((req) => foreman.startTyping(accounts.ensure(req.player), String(req.body?.id || ''), { phone: phoneOf(req) })));
@@ -873,6 +881,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, alerts, installBonus, npcs };
+  const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, alerts, installBonus, npcs };
 }

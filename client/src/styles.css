@@ -1586,8 +1586,8 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
   .lb-col .lb-slots .sp-txt { gap: 2px; }
   .lb-col .lb-slots .sp-desc { font-size: 12px; line-height: 1.2; }
 }
-@media (min-width: 900px) and (max-height: 800px) {
-  /* 1280×800: tighter still, but keep the one-line blurb (El Halo's line is long). */
+@media (min-width: 900px) and (max-height: 920px) {
+  /* Seven cards (through Colonia): 1440×900 needs the tight sizes too; 1280×800 also loses the blurb (below). */
   .lb-col { gap: 6px; }
   .lb-col .lb-slots .sp-art, .lb-col .lb-slots .bj-promo-art, .lb-col .lb-slots .elh-promo-art { width: 40px; height: 40px; }
   .lb-col .lb-slots .bj-promo-art { transform: scale(.72); transform-origin: left center; }
@@ -1598,6 +1598,7 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
   .lb-col .lb-slots .sp-desc { font-size: 11px; line-height: 1.2; }
   .lb-col .lb-slots .sp-go { padding: 3px 8px; font-size: 12px; }
 }
+@media (min-width: 900px) and (max-height: 800px) { .lb-col .lb-slots .sp-desc { display: none; } }
 @media (min-width: 900px) and (max-height: 620px) {
   .lb-col .lb-slots .panel-head { display: none; }
   .lb-col .lb-slots .panel-body { padding: 6px 10px; }

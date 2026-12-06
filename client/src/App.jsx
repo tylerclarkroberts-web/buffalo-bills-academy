@@ -26,6 +26,7 @@ const PovPreview = lazy(() => import('./bj/PovPreviewPage.jsx'));
 const MinePreview = lazy(() => import('./mines/MinePreviewPage.jsx'));
 const ElHalo = lazy(() => import('./mines/elhalo/ElHaloPage.jsx'));
 const Bichos = lazy(() => import('./bichos/BichosPage.jsx'));
+const Colonia = lazy(() => import('./colonia/ColoniaPage.jsx'));
 
 export function navigate(path, { replace = false } = {}) {
   if (path === window.location.pathname + window.location.search) return;
@@ -75,6 +76,7 @@ export default function App() {
   if (path === '/foff') page = <Suspense fallback={<div className="screen" style={{ background: '#0b1c13' }} />}><Foff /></Suspense>;
   else if (path === '/elhalo' || path === '/elhalo/') page = <Suspense fallback={<div className="screen" style={{ background: '#1d0f24' }} />}><ElHalo /></Suspense>;
   else if (bx) page = <Suspense fallback={<div className="screen" style={{ background: '#2a1a3a' }} />}><Bichos code={bx[1] ? bx[1].toUpperCase() : null} /></Suspense>;
+  else if (path === '/colonia' || path.startsWith('/colonia/')) page = <Suspense fallback={<div className="screen" style={{ background: '#2a2233' }} />}><Colonia code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
   else if (path.startsWith('/welcome') || path.startsWith('/profile/face')) {
     const next = safeNext(query.get('next') || (path.startsWith('/profile') ? '/profile' : '/'));
     page = <Suspense fallback={<div className="screen" />}><AvatarMaker next={next} retake={path.startsWith('/profile')} /></Suspense>;
