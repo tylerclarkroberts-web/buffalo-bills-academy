@@ -757,3 +757,31 @@ button.barn-heal { font-size: 10px; }
 .stall-hp { font-size: 10px; color: var(--paper-2); opacity: .9; }
 .barn-stall-pick.out { opacity: .72; }
 @media (max-height: 500px) { .stall-hp-bar { display: none; } }
+
+/* Coach Deb Pugh's Sparring Ring (/barn?room=spar) */
+.spar { display: grid; gap: 14px; }
+.spar-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+.spar-title { margin: 0; font: 700 18px/1.2 var(--display, inherit); color: var(--gold); }
+.spar-head p { margin: 3px 0 0; }
+.spar-section { display: grid; gap: 8px; }
+.spar-kicker { margin: 0; font: 700 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--paper-2); }
+.spar-drills { display: grid; gap: 6px; }
+.spar-drill { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: rgba(0,0,0,.22); }
+.spar-drill.done { border-color: rgba(125, 255, 176, .3); }
+.spar-drill-copy { display: grid; gap: 2px; min-width: 0; }
+.spar-lab { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.spar-col { display: grid; gap: 8px; align-content: start; padding: 10px; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; background: rgba(0,0,0,.2); }
+.spar-col > label { display: grid; gap: 4px; color: var(--paper-2); }
+.spar-col select, .spar-row-inline input[type="number"] { min-height: 36px; }
+.spar-row-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.spar-row-inline input[type="number"] { width: 58px; margin-left: 5px; }
+.spar-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; min-height: 36px; }
+.spar-launch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 2px; }
+.spar-preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.spar-coach { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid rgba(255, 216, 74, .45); border-radius: 8px; background: rgba(255, 216, 74, .09); font-size: 12.5px; line-height: 1.35; }
+.spar-coach.done { border-color: rgba(125, 255, 176, .5); background: rgba(125, 255, 176, .1); }
+.spar-math { display: grid; gap: 3px; padding: 7px 10px; border: 1px dashed rgba(255,255,255,.22); border-radius: 8px; background: rgba(0,0,0,.32); line-height: 1.35; color: var(--paper-2); }
+.spar-target { outline: 2px solid #ffd84a; outline-offset: 1px; box-shadow: 0 0 12px rgba(255, 216, 74, .45); }
+@media (max-width: 560px) {
+  .spar-drill { align-items: flex-start; flex-direction: column; }
+}

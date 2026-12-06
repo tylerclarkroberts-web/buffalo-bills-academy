@@ -98,7 +98,7 @@ function Line({ win, note }) {
 }
 
 /** The ring. `go` handlers resolve true once the server took it. `onFight` plays the FIGHT moment. */
-export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post, join, cancel, call, accept, drop, watch, onFight }) {
+export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post, join, cancel, call, accept, drop, watch, onFight, onSpar }) {
   const fighters = fightersOf(b), [withId, setWithId] = useState(null);
   const mine = pickMine(fighters, withId);
   const rows = opponents({ b, meId, mine }), calls = incoming(b);
@@ -166,7 +166,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
 
   return <div className="barn-ring rs" data-test="barn-ring">
     <section className="rs-corner" aria-label="Your corner">
-      <div className="rs-corner-head"><span className="rs-kicker">Your corner</span><span className="small num muted">{money(b.bankroll)} to play with</span></div>
+      <div className="rs-corner-head"><span className="rs-kicker">Your corner</span><span className="small num muted">{money(b.bankroll)} to play with{onSpar ? <>{' · '}<button type="button" className="btn small ghost" onClick={onSpar} data-test="ring-spar">Practice spar</button></> : null}</span></div>
       {fighters.length > 0 && <div className="rs-mine" role="radiogroup" aria-label="Fight with">
         {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-pick${bug.id === mine?.id ? ' on' : ''}${bug.fainted ? ' out' : ''}`} onClick={() => setWithId(bug.id)} data-test="ring-with">
           <Thumb bug={bug} /><span><b>{bug.name}</b><small className="num">Lv {bug.level} · {bug.fainted ? `0/${bug.maxHp} HP · fainted` : `${bug.hp}/${bug.maxHp} HP`}{bug.lunch ? ' · 🍱' : ''}{(bug.gearBonus || bug.defenseBonus) ? ' · ⚔️' : ''}</small></span>

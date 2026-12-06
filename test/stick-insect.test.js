@@ -78,13 +78,13 @@ test('at level 30 the stick insect has 341 HP and compounds over a hatchling', (
   assert.ok(Math.abs(s.statScale - 1.58) < 1e-9);
 });
 
-test('once knocked out, each jar is exactly 1% on its own stream, never the payout roll', (t) => {
+test('once knocked out, each jar is 30% on its own stream and the wild stick fights as a Stage III raid boss', (t) => {
   let day = null;
   for (let n = 0; n < 400 && !day; n++) if (stickToday(dayOf(n), 5)) day = dayOf(n);
   assert.ok(day);
   const layout = () => dailyLayout(day, 5, SHAFTS[0]);
   const caught = [];
-  for (const roll of [0, 99, 100]) {
+  for (const roll of [0, 2999, 3000]) {
     const f = fixture(t, { layout, jarInt: (n) => (f.sides = n, roll) });
     f.partner(30);
     const s = f.mines.start(f.ann, V);
@@ -94,6 +94,8 @@ test('once knocked out, each jar is exactly 1% on its own stream, never the payo
     Object.assign(f.pvp.presence.get('ann'), wildAt(stick, f.clock.now));
     f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: stick.id });
     const battle = f.pvp.battles.get(f.pvp.inBattle.get('ann'));
+    assert.equal(battle.fight.S.maxHp[1], 716, 'raid boss 716 HP (Stage III, and hp: 7 on its stat sheet)');
+    assert.equal(battle.fight.S.side[1].evo, 2, 'Stage III mastery');
     assert.equal(f.pvp.jarOdds(battle).chance, STICK_JAR_CHANCE);
     battle.fight.S.hp[1] = 0; f.pvp.fights.finish(battle.fight, 0);
     f.shop.buy(f.ann, 'jar');
@@ -103,7 +105,7 @@ test('once knocked out, each jar is exactly 1% on its own stream, never the payo
     assert.equal(f.rolls.pay.length, beforePay, 'the payout stream is not read');
     caught.push(result.held);
   }
-  assert.deepEqual(caught, [true, true, false], '0 and 99 of 10000 hold; 100 misses');
+  assert.deepEqual(caught, [true, true, false], '0 and 2999 of 10000 hold; 3000 misses');
 });
 
 test('a force-spawned stick is only for that miner and cannot be jarred', (t) => {
@@ -151,9 +153,9 @@ test('the admin report shows whether today is a legendary day, plus sightings, b
   assert.equal(empty.stickSightings, 0);
 });
 
-test('other legendaries still use the old chance formula, not the stick insect\'s 1%', () => {
-  assert.ok(jarChance(4, 0) > 0.1);
-  assert.equal(STICK_JAR_CHANCE, 0.01);
+test('ordinary wilds use flat 60%, not the stick insect\'s 30%', () => {
+  assert.equal(jarChance(4, 0), 0.6);
+  assert.equal(STICK_JAR_CHANCE, 0.3);
   assert.ok(jarChance(4, 0) !== STICK_JAR_CHANCE);
 });
 
