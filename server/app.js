@@ -52,10 +52,13 @@ import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
 import { Colonia, coloniaTurns } from './colonia/index.js';
+import { Party, partyTurns } from './party/index.js';
+import { loadCast } from './party/cast.js';
+import { partyGate } from './party/gate.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
-import { listTurns, registerTurnSource, scumSource } from './turns.js';
+import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { applyHtmlMeta } from './pageMeta.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
@@ -149,6 +152,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.bichos = bichos;
   const unregisterBichosTurns = registerTurnSource({ game: 'bichos', list: (player) => Object.values(bichos.doc.tables).flatMap((t) => bichosTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ code: t.code, name: t.name, path: `/bichos/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
+  // Hoedown (party board with mini games; optional play-money buy-in and side bets). PARTY_TICK_MS=0 lets tests drive the clock.
+  const party = new Party({ store: service.store, accounts, barn, avatars, now: service.now, cast: loadCast(env), tickMs: env.PARTY_TICK_MS !== undefined ? Number(env.PARTY_TICK_MS) : 5000 });
+  service.party = party;
+  const partyOk = partyGate(env.PARTY_ALLOWLIST === undefined && config.devLogin ? { PARTY_ALLOWLIST: '*' } : env); // private testing: everyone else gets 404s and never hears of it
+  service.partyOk = partyOk;
   if (barnTest && Number(env.SLOTS_TEST_GAP_MS) >= 0 && env.SLOTS_TEST_GAP_MS) SLOTS.minGapMs = Number(env.SLOTS_TEST_GAP_MS); // e2e only: quicker API spins
   const market = new Market({ store: service.store, accounts, now: service.now, fetchImpl, sources: marketSources, snapshots: snapshots ?? (env.NODE_ENV === 'production' && !marketSources) });
   service.market = market; service.mines = mines; service.pvp = pvp; service.barn = barn; service.trades = trades; service.circuit = circuit; service.sessions = sessions;
@@ -179,7 +187,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const installBonus = new InstallBonus({ store: service.store, accounts, npcs, now: service.now });
   installBonus.reconcile(); // a home-screen bonus claimed just before a crash is finished once (never doubled)
   const alerts = new TurnAlerts({ service, mailer, pusher, bonus: installBonus, publicUrl, ...(turnAlertGrace ? { grace: turnAlertGrace } : {}),
-    tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}), colonia: () => Object.values(colonia.doc?.tables || {}) } });
+    allowGame: (p, game) => game !== 'party' || partyOk.can(p),
+    tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}), colonia: () => Object.values(colonia.doc?.tables || {}), party: () => Object.values(party.doc?.tables || {}) } });
   service.alerts = alerts;
   alerts.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
@@ -198,6 +207,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   colonia.onChange = (t, actorId) => { slack.coloniaChanged(t, actorId); alerts.observe('colonia', t, actorId); };
   slack.bichosSource = { all: () => Object.values(bichos.doc?.tables || {}) };
   bichos.onChange = (t, actorId) => { slack.bichosChanged(t, actorId); alerts.observe('bichos', t, actorId); };
+  party.onChange = (t, actorId) => alerts.observe('party', t, actorId); // email/push only: Hoedown never posts to Slack
   // Lobby "Whose turn" panel + send-your-bug Slack nudges (same Slack switch and opt-out as turn alerts).
   const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}), coloniaTables: () => Object.values(colonia.doc?.tables || {}) });
   service.turnNudges = turnNudges;
@@ -229,7 +239,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const chips = service.chipsInPlay(p.id);
     const riskEscrow = conquest.escrow(p);
     const barnEscrow = barn.escrow(p);
-    return { bankroll: p.bankroll, holdings, chips, riskEscrow, barnEscrow, total: cents(p.bankroll + holdings + chips + riskEscrow + barnEscrow) };
+    const partyEscrow = party.escrow(p);
+    return { bankroll: p.bankroll, holdings, chips, riskEscrow, barnEscrow, partyEscrow, total: cents(p.bankroll + holdings + chips + riskEscrow + barnEscrow + partyEscrow) };
   };
   const rooms = new Rooms({ store: service.store, shop, barn, avatars, netWorth, gunnarPlayerId: env.GUNNAR_ROOM_PLAYER_ID?.trim() });
   service.rooms = rooms;
@@ -244,7 +255,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
-  const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p), minBuyIn: minBuyIn() });
+  const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
   // Adds `me.broke` to a table view: busted here, can't afford a rebuy, nothing left anywhere.
   const tableView = (code, p) => {
     const v = service.view(code, p);
@@ -252,7 +263,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     let broke = false;
     if (p && s) {
       accounts.ensure(p);
-      broke = bustedAndBroke({ busted: s.busted, econ: v.econ, bankroll: p.bankroll, holdings: market.holdingsValue(p), buyIn: v.settings.buyIn, otherChips: service.chipsInPlay(p.id, v.code) + barn.escrow(p) });
+      broke = bustedAndBroke({ busted: s.busted, econ: v.econ, bankroll: p.bankroll, holdings: market.holdingsValue(p), buyIn: v.settings.buyIn, otherChips: service.chipsInPlay(p.id, v.code) + barn.escrow(p) + party.escrow(p) });
     }
     v.me = { ...v.me, broke };
     Object.assign(v, shop.tableInfo(v.code, p?.id));
@@ -286,7 +297,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     accounts.ensure(legacy); accounts.save();
     return { merged: true, me: meView(legacy) };
   }));
-  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}) })));
+  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}) })));
   api.patch('/me', needPlayer, wrap((req) => {
     const b = req.body || {};
     if (b.username != null) service.changeUsername(req.player, b.username);
@@ -297,7 +308,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/my-tables', needPlayer, wrap((req) => service.tablesFor(req.player)));
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
   api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
-  api.get('/turns', needPlayer, wrap((req) => ({ turns: listTurns({ player: req.player, service, bj, now: service.now() }) })));
+  // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.
+  const partyQueue = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables)).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id)
+    .map((f) => ({ game: 'party', code: t.code, name: t.name, path: `/party/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline ?? null })));
+  api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]) })));
   api.get('/public-tables', needPlayer, wrap((req) => service.publicTables(req.player)));
   api.post('/tables', needPlayer, wrap((req) => {
     const t = service.createTable(req.player, req.body || {});
@@ -359,7 +373,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const port = market.portfolio(p);
     const unrealized = Object.values(port.holdings).reduce((a, h) => a + (h.unrealized || 0), 0);
     const worth = netWorth(p);
-    if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; }
+    if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; delete worth.partyEscrow; }
     return {
       id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), kind: p.kind || 'guest', since: p.createdAt,
       ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since } } : {}),
@@ -392,7 +406,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const rows = Object.values(service.store.players)
       .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? (p.google || p.login) : true))
       .map((p) => {
-        const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, ...worth } = netWorth(p);
+        const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, partyEscrow: _privatePartyEscrow, ...worth } = netWorth(p);
         const blackjack = bj.earnings(p.id);
         const slotLife = slots.doc.players[p.id]?.life;
         const earnings = {
@@ -523,6 +537,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   elhalo.mount(api, needPlayer);
   bichos.mount(api, needPlayer, wrap);
   colonia.mount(api, needPlayer, wrap);
+  api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
+  party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
   api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
   api.post('/mines/foreman/typing/start', needPlayer, wrap((req) => foreman.startTyping(accounts.ensure(req.player), String(req.body?.id || ''), { phone: phoneOf(req) })));
@@ -817,6 +833,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     res.type('image/png').end(png);
   });
+  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback.
+  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
   if (staticDir && fs.existsSync(path.join(staticDir, 'index.html'))) {
@@ -881,6 +899,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, alerts, installBonus, npcs };
+  const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, party, alerts, installBonus, npcs };
 }

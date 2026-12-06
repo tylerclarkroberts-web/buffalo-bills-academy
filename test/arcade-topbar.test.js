@@ -22,7 +22,7 @@ test('App renders Bichos, El Halo, and Foff inside Shell instead of bypassing it
 
 test('Shell keeps arcade mode distraction-free and isolated under the topbar', () => {
   const shell = read('client/src/Shell.jsx');
-  assert.ok(shell.includes("const arcade = /^\\/(bichos|colonia|elhalo|foff)(\\/|$)/.test(path);"));
+  assert.ok(shell.includes("const arcade = /^\\/(bichos|colonia|elhalo|foff|party)(\\/|$)/.test(path);"));
   assert.match(shell, /className=\{`app\$\{arcade \? ' arcade' : ''\}`\}/);
   assert.match(shell, /\{!arcade && <Fawn \/>\}/);
   const css = read('client/src/styles.css');
