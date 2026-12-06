@@ -150,8 +150,10 @@ export function mountTooltips(root) {
   host.setAttribute('role', 'tooltip');
   host.id = 'elh-tip-' + Math.random().toString(36).slice(2, 8);
   host.hidden = true;
-  document.body.appendChild(host);   // on the body: React never owns it, so no re-render can take it away
-  let current = null, touchTimer = 0;
+  // Inside the room, not on the body: the room paints over anything the page puts beside it (a tooltip on the
+  // body sat under the game and never showed). React does not own this node; the cleanup below takes it away.
+  (root.appendChild ? root : document.body).appendChild(host);
+  let current = null, touchTimer = 0, touchHeld = false; // touchHeld: a tap is showing it, and only its timer may take it away
 
   const place = (el) => {
     const r = el.getBoundingClientRect();
@@ -161,8 +163,10 @@ export function mountTooltips(root) {
     let x = r.left + r.width / 2 - w / 2;
     let y = r.top - h - 8;
     if (y < 2) y = r.top + r.height + 8;   // no room above: put it under
-    host.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, x)) + 'px';
-    host.style.top = Math.max(2, y) + 'px';
+    x = Math.max(4, Math.min(window.innerWidth - w - 4, x)); y = Math.max(2, y);
+    const box = host.offsetParent ? host.offsetParent.getBoundingClientRect() : { left: 0, top: 0 }; // its offsets are the room's, not the page's
+    host.style.left = (x - box.left) + 'px';
+    host.style.top = (y - box.top) + 'px';
     host.style.visibility = 'visible';
   };
   const show = (el) => {
@@ -175,21 +179,25 @@ export function mountTooltips(root) {
     place(el);
   };
   const hide = () => {
+    touchHeld = false; clearTimeout(touchTimer);
     if (current) current.removeAttribute('aria-describedby');
     current = null;
     host.hidden = true;
     host.textContent = '';
   };
-  const over = (e) => { const el = e.target.closest?.('[data-en]'); if (el) show(el); else if (!e.relatedTarget?.closest?.('[data-en]')) hide(); };
-  const out = (e) => { if (current && !current.contains(e.relatedTarget)) hide(); };
+  // A finger fires over, down, up and out in one go: the out would take away what the tap just showed, so a touch
+  // pointer never hides anything. Only its timer (or a scroll) does.
+  const over = (e) => { if (e.pointerType === 'touch' || touchHeld) return; const el = e.target.closest?.('[data-en]'); if (el) show(el); else if (!e.relatedTarget?.closest?.('[data-en]')) hide(); };
+  const out = (e) => { if (e.pointerType === 'touch' || touchHeld) return; if (current && !current.contains(e.relatedTarget)) hide(); };
   const focus = (e) => { const el = e.target.closest?.('[data-en]'); if (el) show(el); };
-  const blur = (e) => { if (current && current.contains(e.target)) hide(); };
+  const blur = (e) => { if (touchHeld) return; if (current && current.contains(e.target)) hide(); };
   // on a phone there is no hover: a tap shows it for a couple of seconds. No preventDefault here:
   // the game's own touch controls must never be blocked by a tooltip.
   const tap = (e) => {
     if (e.pointerType === 'mouse') return;
     const el = e.target.closest?.('[data-en]');
     if (!el) return;
+    touchHeld = true;
     show(el);
     clearTimeout(touchTimer);
     touchTimer = setTimeout(hide, 2600);

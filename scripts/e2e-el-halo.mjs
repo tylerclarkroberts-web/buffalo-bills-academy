@@ -7,15 +7,21 @@
 // pick you back up; a late joiner gets the current wave as it stands; leaving takes you off everyone's screen; and
 // nothing but /api/elhalo is called from inside the room. No page errors.
 //   npm run build && PLAYWRIGHT_DIR=/path/with/playwright-core node scripts/e2e-el-halo.mjs   (OUT=dir for screenshots + video)
+//   CHROME=/path/to/chrome when it is not /usr/bin/google-chrome; NO_VIDEO=1 skips the recording; E2E_DESKTOP=640x360 shrinks the two
+//   desktop windows for a box with no GPU (software GL runs the game clock slow, and the checks wait on the game, not the wall clock).
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { OPENINGS } from '../server/elhalo/map.js';
 
 const req = createRequire(process.env.PLAYWRIGHT_DIR ? path.join(process.env.PLAYWRIGHT_DIR, 'x.js') : import.meta.url);
 const { chromium } = req('playwright-core');
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.env.OUT;
+// A box with no GPU draws in software and crawls, and the game slows its own clock when frames run long. E2E_DESKTOP=640x360
+// shrinks the two desktop windows so a GPU-less machine can keep up; the default is the real 1280x720.
+const DESK = (process.env.E2E_DESKTOP || '1280x720').split('x').map(Number);
 const PORT = 3980 + Math.floor(Math.random() * 9);
 const B = `http://localhost:${PORT}`;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-e2e-elhalo-'));
@@ -32,39 +38,77 @@ const noScroll = (p) => p.evaluate(() => { const de = document.documentElement; 
 const inView = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length).every((el) => { const r = el.getBoundingClientRect(); return r.width > 10 && r.height > 10 && r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }), sel);
 const st = (p) => p.evaluate(() => window.__elHalo.state());
 const hook = (p, body) => p.evaluate((b) => fetch('/api/elhalo/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), body);
-const until = async (p, fn, arg, ms = 8000) => { try { await p.waitForFunction(fn, arg, { timeout: ms, polling: 100 }); return true; } catch { return false; } };
+const until = async (p, fn, arg, ms = 20000) => { try { await p.waitForFunction(fn, arg, { timeout: ms, polling: 100 }); return true; } catch { return false; } };
 const board = (p) => p.evaluate(() => window.__elHalo.board());
 
 async function open(browser, sid, s) {
-  const ctx = await browser.newContext({ viewport: { width: s.w, height: s.h }, isMobile: !!s.m, hasTouch: !!s.m, ...(s.video ? { recordVideo: { dir: vidDir, size: { width: s.w, height: s.h } } } : {}) });
+  const ctx = await browser.newContext({ viewport: { width: s.w, height: s.h }, isMobile: !!s.m, hasTouch: !!s.m, ...(s.video && process.env.NO_VIDEO !== '1' ? { recordVideo: { dir: vidDir, size: { width: s.w, height: s.h } } } : {}) });
   await ctx.addCookies([{ name: 'bba_sid', value: sid, url: B }]);
+  // every fetch, with whether the El Halo room was up when it went out (so a page that leaves the room is not blamed on it)
+  await ctx.addInitScript(() => {
+    window.__reqLog = [];
+    const f = window.fetch;
+    window.fetch = function (...a) {
+      const url = typeof a[0] === 'string' ? a[0] : (a[0] && a[0].url) || '';
+      window.__reqLog.push({ url, method: (a[1] && a[1].method) || 'GET', room: document.documentElement.classList.contains('elh-active') });
+      return f.apply(this, a);
+    };
+  });
   const p = await ctx.newPage(); p.errs = []; p.n = s.n; p.m = !!s.m; p.ctx = ctx;
   p.on('pageerror', (e) => p.errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) p.errs.push('console: ' + m.text()); });
   p.reqs = []; p.on('request', (r) => p.reqs.push({ url: r.url(), method: r.method(), t: Date.now() }));
-  await p.goto(`${B}/mines`); await p.click('text=[ CLOCK IN ]'); await p.waitForSelector('.m-canvas');
+  await p.goto(`${B}/mines`); await p.click('text=[ CLOCK IN ]'); await p.waitForSelector('.m-canvas', { timeout: 90000 }); // three software-GL browsers on one box are slow to draw
   await p.waitForFunction(() => !!window.__acidMine); await p.waitForTimeout(800);
   await p.evaluate(() => { const m = window.__acidMine, d = m.door.group.position; m.yaw = Math.atan2(-(d.x - m.pos.x), -(d.z - m.pos.y)); });
   await p.waitForSelector('[data-test=door-prompt]', { timeout: 5000 }).catch(() => null);
   if (s.m) await p.tap('[data-test=door-open]'); else await p.keyboard.press('f');
   await p.waitForSelector('[data-test=door-hall]', { timeout: 5000 });
   check(!p.reqs.some((r) => /ElHaloRoom/.test(r.url)), `${s.n}: El Halo chunk not loaded in the hall`);
-  p.tIn = Date.now();
   if (s.m) await p.tap('[data-test=hall-door-elhalo]'); else await p.click('[data-test=hall-door-elhalo]');
   const skip = p.getByRole('button', { name: 'Skip for now' });
   const lobby = p.locator('[data-test=elhalo-lobby]');
-  await skip.or(lobby).first().waitFor({ timeout: 30000 });
-  if (await skip.count()) { await skip.click(); await lobby.waitFor({ timeout: 20000 }); }
+  await skip.or(lobby).first().waitFor({ timeout: 90000 });
+  if (await skip.count()) { await skip.click(); await lobby.waitFor({ timeout: 60000 }); }
   await p.waitForFunction(() => !!window.__elHalo && window.__elHalo.mode === 'title', null, { timeout: 10000 });
   return p;
+}
+// Friendly fire is off until the host says so, and this run wants it on. The lobby button drops a click while the
+// join is still in flight, so keep asking until the switch itself says it is on.
+async function friendlyFireOn(p) {
+  const ff = p.locator('[data-test=elhalo-ff]');
+  for (let i = 0; i < 30; i++) {
+    if (!(await ff.count()) || !(await ff.isEnabled())) { await p.waitForTimeout(400); continue; }
+    if ((await ff.getAttribute('aria-pressed')) === 'true') return true;
+    await ff.click(); await p.waitForTimeout(500);
+  }
+  return false;
+}
+// The English tooltip has to be painted over the game, not merely be in the page: it used to sit on the body, under
+// the room, so it was never visible. Force it hit-testable for a moment and ask what is really on top of its middle.
+async function tipOnTop(p, sel) {
+  await p.mouse.move(4, 4); await p.waitForTimeout(120);
+  await p.hover(sel); await p.waitForTimeout(200);
+  return p.evaluate((s) => {
+    const el = document.querySelector(s), h = document.querySelector('.elh-tip');
+    if (!el || !h || h.hidden || !h.textContent) return { ok: false, why: 'no tooltip' };
+    const r = h.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const under = document.elementFromPoint(cx, cy); // with pointer-events: none the game is what is under it
+    h.style.pointerEvents = 'auto';
+    const top = document.elementFromPoint(cx, cy);
+    h.style.pointerEvents = '';
+    return { ok: top === h && under !== h && h.textContent === el.getAttribute('data-en'), text: h.textContent, under: under ? String(under.className || under.tagName) : null };
+  }, sel);
 }
 async function start(p) {
   const tap = (sel) => (p.m ? p.tap(sel) : p.click(sel));
   await tap('[data-test=elhalo-start]');
   await until(p, () => ['lobby', 'playing'].includes(window.__elHalo.state().mode));
   if ((await st(p)).mode === 'lobby') { // in the lobby: the host starts it (or everyone gets ready)
-    // friendly fire is off until the host says so, and this run wants it on
-    const ff = p.locator('[data-test=elhalo-ff]');
-    if (await ff.count() && await ff.isEnabled()) { await tap('[data-test=elhalo-ff]'); await p.waitForTimeout(700); }
+    if (p.n === 'tyler-1280x720') {
+      check(await friendlyFireOn(p), 'Tyler: friendly fire switched on in the lobby');
+      const tip = await tipOnTop(p, '[data-test=elhalo-ff]');
+      check(tip.ok, `Tyler: the English tooltip is painted over the game, not under it (${tip.text || tip.why})`);
+    }
     if (await p.isVisible('[data-test=elhalo-begin]')) await tap('[data-test=elhalo-begin]'); else await tap('[data-test=elhalo-ready]');
   }
   return until(p, () => window.__elHalo.state().mode === 'playing' && window.__elHalo.state().joined && window.__elHalo.state().st === 'alive');
@@ -81,7 +125,7 @@ async function main() {
   const [sT, sJ, sK] = [await login('Tyler', 'tyler.elhalo@example.com'), await login('Joe', 'joe.elhalo@example.com'), await login('Kash', 'kash.elhalo@example.com')];
 
   // ---- Tyler opens the door to an empty canyon and starts it
-  const T = await open(browser, sT, { w: 1280, h: 720, n: 'tyler-1280x720' });
+  const T = await open(browser, sT, { w: DESK[0], h: DESK[1], n: 'tyler-1280x720' });
   await until(T, () => /NADIE|EN LA CANCHA/.test(document.querySelector('[data-test=elhalo-live]')?.textContent || ''));
   check(/NADIE/.test(await T.textContent('[data-test=elhalo-live]')), `Tyler: lobby says the canyon is empty (${await T.textContent('[data-test=elhalo-live]')})`);
   await shot(T, '01-title-spectating');
@@ -91,10 +135,11 @@ async function main() {
   check(a.phase === 'break' && a.health === 100 && a.shield === 100, `Tyler: alive in the intermission before wave 1 (${a.phase}, ${a.shield}/${a.health})`);
 
   // ---- Joe sees Tyler on the title (live), joins, and they see each other
-  const J = await open(browser, sJ, { w: 1280, h: 720, n: 'joe-1280x720', video: true });
+  const J = await open(browser, sJ, { w: DESK[0], h: DESK[1], n: 'joe-1280x720', video: true });
   await until(J, () => /1 EN LA CANCHA/.test(document.querySelector('[data-test=elhalo-live]')?.textContent || ''));
   check(/1 EN LA CANCHA/.test(await J.textContent('[data-test=elhalo-live]')), `Joe: title shows the live match (${await J.textContent('[data-test=elhalo-live]')})`);
   check(await start(J), 'Joe: joins the same match');
+  console.log(`     fps with two browsers: Tyler ${(await st(T)).fps}, Joe ${(await st(J)).fps}`);
   check(await until(T, () => window.__elHalo.state().others.includes('Joe')) && await until(J, () => window.__elHalo.state().others.includes('Tyler')), 'Tyler and Joe see each other');
 
   // ---- no boards anywhere: walk in the front door of La Michoacana; no build prompt at any window
@@ -102,7 +147,7 @@ async function main() {
   await place(T, door.out.x + door.nx * 2, door.out.z + door.nz * 2, yawTo(door.out, door.in));
   await T.waitForTimeout(300);
   await T.evaluate(([x, z]) => window.__elHalo.walkTo(x, z), [15, 3]);
-  check(await until(T, () => { const p = window.__elHalo.state().pos; return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5; }, null, 8000), `Tyler: walks straight into La Michoacana, nothing boarded (${JSON.stringify((await st(T)).pos)})`);
+  check(await until(T, () => { const p = window.__elHalo.state().pos; return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5; }, null, 30000), `Tyler: walks straight into La Michoacana, nothing boarded (${JSON.stringify((await st(T)).pos)})`);
   a = await st(T);
   check(a.shop >= 4 && !('bars' in a), `Tyler: the shop's sign, logos and case glass are up (${a.shop}), no boards in the state`);
   let prompts = 0;
@@ -113,24 +158,37 @@ async function main() {
 
   // ---- friendly fire (the host turned it on in the lobby): Joe shoots Tyler in the open, finishes him (a PVP down), then picks him back up
   await hook(T, { clear: true }); // nobody else in the line of fire
+  await hook(T, { clearChile: true, strip: true }); // and no pepper: GIGANTISMO multiplies a shield by five and the duel would outlast the run
   await place(T, 3, -6, 0); await place(J, 3, 0, Math.PI);
   await sleep(600);
+  check((await st(T)).shield <= 100 && (await st(J)).shield <= 100, `duel starts even (Tyler ${(await st(T)).shield}, Joe ${(await st(J)).shield})`);
+  await hook(J, { give: 'rifle' }); // the truck hands out whatever is next on its list, and a semi-auto in the middle of a duel changes what this check means
+  check(await until(J, () => window.__elHalo.state().weapon === 'rifle', null, 8000), `Joe: holds the rifle for the duel (${(await st(J)).weapon})`);
   await J.evaluate(() => window.__elHalo.aimAtPlayer('Tyler'));
   await J.evaluate(() => window.__elHalo.fire(true)); await J.waitForTimeout(500); await J.evaluate(() => window.__elHalo.fire(false));
-  check(await until(T, () => window.__elHalo.state().shield < 100, null, 3000), `PVP: Joe's rifle takes Tyler's shield down (${(await st(T)).shield})`);
-  for (let k = 0; k < 14 && (await st(T)).st === 'alive'; k++) { await J.evaluate(() => window.__elHalo.aimAtPlayer('Tyler')); await J.evaluate(() => window.__elHalo.fire(true)); await J.waitForTimeout(900); await J.evaluate(() => window.__elHalo.fire(false)); if ((await st(J)).mag < 8) { await J.keyboard.press('KeyR'); await J.waitForTimeout(2200); } }
-  check(await until(T, () => window.__elHalo.state().st === 'downed', null, 3000), `PVP: Tyler goes down (${(await st(T)).st})`);
-  check(await until(T, () => /CAÍSTE/.test(document.querySelector('[data-test=elhalo-down]').textContent)), 'Tyler: downed notice on screen');
+  check(await until(T, () => window.__elHalo.state().shield < 100, null, 15000), `PVP: Joe's rifle takes Tyler's shield down (${(await st(T)).shield})`);
+  // software GL on a box with no GPU runs the game clock slow, so hold the trigger and wait for the outcome instead of counting bursts
+  for (const pvpT0 = Date.now(); (await st(T)).st === 'alive' && Date.now() - pvpT0 < 120000;) {
+    await J.evaluate(() => window.__elHalo.aimAtPlayer('Tyler'));
+    await J.evaluate(() => window.__elHalo.fire(true));
+    await J.waitForTimeout(700);
+    await J.evaluate(() => window.__elHalo.fire(false)); // let go between pulls: a semi-auto needs a fresh one
+    await J.waitForTimeout(150);
+    if ((await st(J)).mag < 8) { await J.keyboard.press('KeyR'); await J.waitForTimeout(2200); }
+  }
+  await J.evaluate(() => window.__elHalo.fire(false));
+  check(await until(T, () => window.__elHalo.state().st === 'downed', null, 8000), `PVP: Tyler goes down (${(await st(T)).st})`);
+  check(await until(T, () => /CAÍSTE/.test(document.querySelector('[data-test=elhalo-down]')?.textContent || '')), 'Tyler: downed notice on screen');
   const jb = (await board(J)).find((r) => r.name === 'Joe');
   check(jb && jb.pvp >= 1, `scoreboard: Joe has a PVP down (${JSON.stringify(jb)})`);
-  check(await until(J, () => [...document.querySelectorAll('[data-test=elhalo-feed] div')].some((d) => /JOE|TÚ ➜ TYLER|➜/.test(d.textContent)), null, 2000), 'kill feed shows the PVP down');
+  check(await until(J, () => [...document.querySelectorAll('[data-test=elhalo-feed] div')].some((d) => /JOE|TÚ ➜ TYLER|➜/.test(d.textContent)), null, 8000), 'kill feed shows the PVP down');
   await J.keyboard.down('Tab'); await J.waitForTimeout(250);
   check(await J.isVisible('[data-test=elhalo-board]'), 'Tab shows the scoreboard'); await shot(J, '05-scoreboard');
   await J.keyboard.up('Tab');
   await place(J, 3, -4.8, Math.PI);
-  await until(J, () => window.__elHalo.state().prompt?.k === 'revive', null, 3000);
-  await holdKey(J, 'KeyE', 3600);
-  check(await until(T, () => window.__elHalo.state().st === 'alive', null, 3000), `revive: Joe holds E and Tyler's back up (${(await st(T)).st})`);
+  await until(J, () => window.__elHalo.state().prompt?.k === 'revive', null, 15000);
+  await holdKey(J, 'KeyE', 6000); // a slow page delivers the hold in fewer, later messages: give the pick-up time to register
+  check(await until(T, () => window.__elHalo.state().st === 'alive', null, 15000), `revive: Joe holds E and Tyler's back up (${(await st(T)).st})`);
 
   // ---- a few rounds in: wave 3, real enemies on the move
   await hook(T, { wave: 3 });
@@ -155,11 +213,11 @@ async function main() {
   const el = (await st(K)).elote;
   await place(K, el.x + 1.2, el.z - 0.6, yawTo({ x: el.x + 1.2, z: el.z - 0.6 }, el));
   await until(K, () => window.__elHalo.state().prompt?.k === 'elote', null, 4000);
-  const ready = await until(K, () => document.querySelector('[data-test=pad-act]').classList.contains('ready'), null, 3000);
+  const ready = await until(K, () => document.querySelector('[data-test=pad-act]')?.classList.contains('ready') === true, null, 10000); // the pad can be mid-remount when React re-renders
   check(ready, `Kash: ACCIÓN lights up at the elote cart (${JSON.stringify((await st(K)).prompt)} / ${await K.getAttribute('[data-test=pad-act]', 'class')})`);
   await holdPad(K, 'act', 400);
-  check(await until(K, () => window.__elHalo.state().health >= 70, null, 3000), `Kash: ACCIÓN buys an elote, +30 health (45 → ${(await st(K)).health})`);
-  check(await until(K, () => /Ya comiste este round/.test(window.__elHalo.state().prompt?.label || ''), null, 2000), `Kash: already ate this wave (${JSON.stringify((await st(K)).prompt)})`);
+  check(await until(K, () => window.__elHalo.state().health >= 70, null, 10000), `Kash: ACCIÓN buys an elote, +30 health (45 → ${(await st(K)).health})`);
+  check(await until(K, () => /Ya comiste este round/.test(window.__elHalo.state().prompt?.label || ''), null, 8000), `Kash: already ate this wave (${JSON.stringify((await st(K)).prompt)})`);
   await K.evaluate(() => window.__elHalo.face(Math.PI * 0.75, -0.05));
   await K.waitForTimeout(400); await shot(K, '07-mobile-playing');
   await K.tap('[data-test=elhalo-pause]'); await K.tap('[data-test=elhalo-board-btn]'); await K.waitForTimeout(300);
@@ -187,8 +245,8 @@ async function main() {
   console.log(`     fps (software GL, three browsers on one box): Tyler ${fps.T}, Kash ${fps.K}`);
 
   for (const p of [T, J, K]) {
-    const odd = p.reqs.filter((r) => r.t >= p.tIn && r.url.includes('/api/') && !r.url.includes('/api/elhalo/'));
-    check(odd.length === 0, `${p.n}: only /api/elhalo from inside the room (${odd.map((w) => w.method + ' ' + w.url.replace(B, '')).slice(0, 4).join(', ')})`);
+    const odd = await p.evaluate(() => (window.__reqLog || []).filter((r) => r.room && r.url.includes('/api/') && !r.url.includes('/api/elhalo/')));
+    check(odd.length === 0, `${p.n}: only /api/elhalo while the room is up (${odd.map((w) => w.method + ' ' + w.url).slice(0, 4).join(', ')})`);
     check(p.errs.length === 0, `${p.n}: no page errors ${p.errs.slice(0, 3).join(' | ')}`);
   }
   const idx = fs.readdirSync(path.join(ROOT, 'dist/assets')).filter((n) => /^(index|Mines)-.*\.js$/.test(n)).map((n) => fs.readFileSync(path.join(ROOT, 'dist/assets', n), 'utf8')).join('');
