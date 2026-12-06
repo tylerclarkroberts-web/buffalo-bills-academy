@@ -145,7 +145,8 @@
 .elh-pad .act { border-radius: 999px; font-size: 22px; letter-spacing: .1em; background: rgba(31,199,192,.6); border-color: #9ffff4; opacity: 0; pointer-events: none; }
 .elh-pad .act.ready { opacity: 1; pointer-events: auto; }
 /* the controls card: by itself the first time (it never takes a touch), from CONTROLES in the menu after that */
-.elh-help { position: absolute; z-index: 5; top: max(56px, calc(var(--safe-t) + 50px)); left: max(8px, var(--safe-l)); max-width: min(400px, calc(100% - 16px)); padding: 7px 12px 9px;
+/* it sits beside the radar and under the wave line: for its twelve seconds it may cover the kill feed, never the tracker or the countdown */
+.elh-help { position: absolute; z-index: 5; top: max(72px, calc(var(--safe-t) + 66px)); left: calc(max(8px, var(--safe-l)) + 114px); max-width: min(400px, calc(100% - 130px)); padding: 7px 12px 9px;
   display: grid; gap: 6px; font-family: 'VT323', monospace; color: #ffe9d0; background: rgba(20,8,24,.8); border: 1px solid rgba(255,194,58,.5); pointer-events: none; animation: elh-help-in .25s ease-out; }
 .elh-help.open { z-index: 7; background: rgba(20,8,24,.92); pointer-events: auto; }
 .elh-help p { margin: 0; font-size: 17px; line-height: 1.1; letter-spacing: .03em; }
@@ -154,12 +155,13 @@
 .elh-help li .elh-ico { width: 18px; height: 18px; flex: none; }
 .elh-help li i { width: 18px; font-style: normal; text-align: center; color: var(--rosa); }
 .elh-help .m-link { justify-self: start; min-height: 44px; padding: 0 12px 0 0; font-family: inherit; font-size: 18px; letter-spacing: .08em; color: var(--sun); }
-@media (max-width: 480px) { .elh-help ul { grid-template-columns: repeat(3, auto); } }
+@media (max-width: 480px) { .elh-help ul { grid-template-columns: repeat(3, auto); } .elh-help { left: calc(max(8px, var(--safe-l)) + 92px); max-width: calc(100% - 108px); } }
 @keyframes elh-help-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (prefers-reduced-motion: reduce) { .elh-help { animation: none; } }
 
 /* phones in landscape: shorter, tighter */
 @media (max-height: 460px) {
+  .elh-help { left: max(8px, var(--safe-l)); right: max(8px, var(--safe-r)); margin: 0 auto; max-width: min(400px, calc(100% - 240px)); } /* between the two thumbs */
   .elh-top { top: 4px; } .elh-score b { font-size: 24px; } .elh-ammo .elh-ammo-read { font-size: 24px; } .elh-ammo .elh-wname { font-size: 11px; }
   .elh-pad .act { font-size: 20px; }
   .elh-title { padding-bottom: 14px; gap: 6px; } .elh-title p { font-size: 17px; } .elh-logo { font-size: 52px; }

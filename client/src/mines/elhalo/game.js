@@ -1809,9 +1809,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+    const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now; // a long frame slows the game clock instead of tunnelling through walls
     t += dt; drawOff = easeClock(drawOff, clockOff, dt);
-    fpsT += dt; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
+    // measured in real time: the scale governor has to be able to see a slow machine (a clamped step can never read under 20)
+    fpsT += raw; fpsN++; if (fpsT >= 1) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; if (gov.tick(fps) !== renderer.getPixelRatio()) renderer.setPixelRatio(gov.scale); }
     pollPad(dt);
     if (joined && (mode === 'playing' || mode === 'paused')) { if (mode === 'playing') update(dt); else if (!me?.seat) { vy -= GRAV * dt; pos.y += vy * dt; const gy = groundAt(pos.x, pos.z, pos.y); if (pos.y <= gy) { pos.y = gy; vy = 0; } } sendInput(now); }
     else if (joined && mode === 'lobby') sendInput(now);

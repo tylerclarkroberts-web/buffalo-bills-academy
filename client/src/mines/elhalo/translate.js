@@ -151,7 +151,7 @@ export function mountTooltips(root) {
   host.id = 'elh-tip-' + Math.random().toString(36).slice(2, 8);
   host.hidden = true;
   document.body.appendChild(host);   // on the body: React never owns it, so no re-render can take it away
-  let current = null, touchTimer = 0;
+  let current = null, touchTimer = 0, touchHeld = false; // touchHeld: a tap is showing it, and only its timer may take it away
 
   const place = (el) => {
     const r = el.getBoundingClientRect();
@@ -175,21 +175,25 @@ export function mountTooltips(root) {
     place(el);
   };
   const hide = () => {
+    touchHeld = false; clearTimeout(touchTimer);
     if (current) current.removeAttribute('aria-describedby');
     current = null;
     host.hidden = true;
     host.textContent = '';
   };
-  const over = (e) => { const el = e.target.closest?.('[data-en]'); if (el) show(el); else if (!e.relatedTarget?.closest?.('[data-en]')) hide(); };
-  const out = (e) => { if (current && !current.contains(e.relatedTarget)) hide(); };
+  // A finger fires over, down, up and out in one go: the out would take away what the tap just showed, so a touch
+  // pointer never hides anything. Only its timer (or a scroll) does.
+  const over = (e) => { if (e.pointerType === 'touch' || touchHeld) return; const el = e.target.closest?.('[data-en]'); if (el) show(el); else if (!e.relatedTarget?.closest?.('[data-en]')) hide(); };
+  const out = (e) => { if (e.pointerType === 'touch' || touchHeld) return; if (current && !current.contains(e.relatedTarget)) hide(); };
   const focus = (e) => { const el = e.target.closest?.('[data-en]'); if (el) show(el); };
-  const blur = (e) => { if (current && current.contains(e.target)) hide(); };
+  const blur = (e) => { if (touchHeld) return; if (current && current.contains(e.target)) hide(); };
   // on a phone there is no hover: a tap shows it for a couple of seconds. No preventDefault here:
   // the game's own touch controls must never be blocked by a tooltip.
   const tap = (e) => {
     if (e.pointerType === 'mouse') return;
     const el = e.target.closest?.('[data-en]');
     if (!el) return;
+    touchHeld = true;
     show(el);
     clearTimeout(touchTimer);
     touchTimer = setTimeout(hide, 2600);
