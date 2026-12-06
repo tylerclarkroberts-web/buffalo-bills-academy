@@ -25,7 +25,7 @@ function client(base, token) {
 async function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'party-money-'));
   let clock = Date.UTC(2026, 11, 5, 18, 0, 0);
-  const app = createApp({ dataDir, env: { ...process.env, PARTY_TICK_MS: '0', BICHOS_TICK_MS: '0', SLACK_BOT_TOKEN: '' }, now: () => clock });
+  const app = createApp({ dataDir, env: { ...process.env, PARTY_TICK_MS: '0', BICHOS_TICK_MS: '0', SLACK_BOT_TOKEN: '', PARTY_ALLOWLIST: '*' }, now: () => clock });
   const server = await new Promise((r) => { const s = app.app.listen(0, () => r(s)); });
   t.after(async () => { app.shutdown?.(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}/api`, anon = client(base);

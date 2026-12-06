@@ -53,6 +53,7 @@ import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
 import { Party, partyTurns } from './party/index.js';
 import { loadCast } from './party/cast.js';
+import { partyGate } from './party/gate.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
@@ -153,6 +154,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Hoedown (party board with mini games; optional play-money buy-in and side bets). PARTY_TICK_MS=0 lets tests drive the clock.
   const party = new Party({ store: service.store, accounts, barn, avatars, now: service.now, cast: loadCast(env), tickMs: env.PARTY_TICK_MS !== undefined ? Number(env.PARTY_TICK_MS) : 5000 });
   service.party = party;
+  const partyOk = partyGate(env.PARTY_ALLOWLIST === undefined && config.devLogin ? { PARTY_ALLOWLIST: '*' } : env); // private testing: everyone else gets 404s and never hears of it
+  service.partyOk = partyOk;
   if (barnTest && Number(env.SLOTS_TEST_GAP_MS) >= 0 && env.SLOTS_TEST_GAP_MS) SLOTS.minGapMs = Number(env.SLOTS_TEST_GAP_MS); // e2e only: quicker API spins
   const market = new Market({ store: service.store, accounts, now: service.now, fetchImpl, sources: marketSources, snapshots: snapshots ?? (env.NODE_ENV === 'production' && !marketSources) });
   service.market = market; service.mines = mines; service.pvp = pvp; service.barn = barn; service.trades = trades; service.circuit = circuit; service.sessions = sessions;
@@ -183,6 +186,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const installBonus = new InstallBonus({ store: service.store, accounts, npcs, now: service.now });
   installBonus.reconcile(); // a home-screen bonus claimed just before a crash is finished once (never doubled)
   const alerts = new TurnAlerts({ service, mailer, pusher, bonus: installBonus, publicUrl, ...(turnAlertGrace ? { grace: turnAlertGrace } : {}),
+    allowGame: (p, game) => game !== 'party' || partyOk.can(p),
     tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}), party: () => Object.values(party.doc?.tables || {}) } });
   service.alerts = alerts;
   alerts.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
@@ -286,7 +290,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     accounts.ensure(legacy); accounts.save();
     return { merged: true, me: meView(legacy) };
   }));
-  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}) })));
+  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}) })));
   api.patch('/me', needPlayer, wrap((req) => {
     const b = req.body || {};
     if (b.username != null) service.changeUsername(req.player, b.username);
@@ -298,7 +302,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
   api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
   // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.
-  const partyQueue = (player) => Object.values(party.doc.tables).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id)
+  const partyQueue = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables)).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ game: 'party', code: t.code, name: t.name, path: `/party/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline ?? null })));
   api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]) })));
   api.get('/public-tables', needPlayer, wrap((req) => service.publicTables(req.player)));
@@ -525,6 +529,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, testHooks: barnTest, store: service.store });
   elhalo.mount(api, needPlayer);
   bichos.mount(api, needPlayer, wrap);
+  api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
   party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
   api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
@@ -820,6 +825,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     res.type('image/png').end(png);
   });
+  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback.
+  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
   if (staticDir && fs.existsSync(path.join(staticDir, 'index.html'))) {

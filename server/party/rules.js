@@ -510,3 +510,17 @@ export function autoTurn(g, seat, { plain = false } = {}) {
     } else break;
   }
 }
+
+/** A practice run vs three CPU cousins: your score at seat 0, the cousins' CPU scores at 1-3, settled exactly the way a
+ *  board round settles (birthday kid, Holly, Keetch's roll and all). Nothing is saved, paid or counted. */
+export function practiceResult(id, myScore, { seed = 1, kid = null, breiden = false, connor = false } = {}) {
+  const g = newGame({ seats: 4, rounds: 10, seed: seed | 0 || 1 });
+  if (breiden) g.players[0].cast = 'breiden';
+  if (connor) g.players[0].cast = 'connor';
+  startMinigame(g, id);
+  if (id === 'spank' && kid != null) g.mg.bday = kid;
+  const mine = cleanScore(id, myScore);
+  g.mg.scores[0] = mine ?? 0;
+  const fill = {}; for (let s = 1; s < 4; s++) fill[s] = cpuScore(g, s);
+  return finishMinigame(g, fill);
+}

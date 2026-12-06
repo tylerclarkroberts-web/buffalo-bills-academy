@@ -4,11 +4,15 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
-import { MINIGAMES } from '../../../server/party/minigames.js';
+import { MINIGAMES, MG } from '../../../server/party/minigames.js';
+import { practiceResult } from '../../../server/party/rules.js';
+import { MgResults } from './Overlays.jsx';
+import { HowItWorks } from './HowItWorks.jsx';
+import { castTable } from './p5/art.js';
 import { Runner } from './Runner.jsx';
 import { GameArt, Head, Mute, Wordmark } from './bits.jsx';
 import { money } from './copy.js';
-import { sfx } from './kit.js';
+import { sfx, SEAT_COLORS } from './kit.js';
 import './party.css';
 import './p5/p5.css';
 import './p5/paint.css';
@@ -24,7 +28,8 @@ export default function PartyPage({ path }) {
   useEffect(() => { if (me?.id) api('GET', '/party').then(setInfo).catch(() => setInfo({ tables: [] })); }, [me?.id, path]);
   if (!me) return <div className="hd hd-paper"><div className="hd-center"><Wordmark /><p className="hd-muted">Sign in to play.</p></div></div>;
   let body;
-  if (m && MINIGAMES.some((g) => g.id === m[1])) body = <Practice id={m[1]} me={me} bug={info?.bug} role={info?.role} boss={info?.boss} key={m[1]} />;
+  if (m && MINIGAMES.some((g) => g.id === m[1])) { const as = new URLSearchParams(window.location.search).get('as'); body = <Practice id={m[1]} me={me} bug={info?.bug} role={as === 'breiden' || as === 'connor' ? as : info?.role} boss={info?.boss} key={`${m[1]}.${as || ''}`} />; }
+  else if (/^\/party\/how\/?$/.test(path)) body = <HowItWorks />;
   else if (t) body = <Suspense fallback={<div className="hd hd-paper" />}><Table code={t[1].toUpperCase()} me={me} key={t[1].toUpperCase()} /></Suspense>;
   else body = <Front me={me} info={info} />;
   return <>{body}<Wipe k={path} /></>;
@@ -42,34 +47,55 @@ export function practiceWorld(id, me, role, boss, run) {
   return w;
 }
 
+/** A practice run vs three CPU cousins. Live games open a practice lobby the cousins fill at once, run on a shared
+ *  3-2-1 with their scores ticking up beside yours, like the real thing; the rest are play-anytime runs. Either way the
+ *  results settle exactly like a board round (practiceResult in rules.js). Nothing counts, costs or pays. */
 function Practice({ id, me, bug, role, boss }) {
+  const m = MG[id];
   const flip = typeof location !== 'undefined' && new URLSearchParams(location.search).get('as') === 'chaser' ? 1 : 0;
-  const [run, setRun] = useState(0), [score, setScore] = useState(null);
+  const [run, setRun] = useState(0), [res, setRes] = useState(null), [score, setScore] = useState(null);
+  const [lobbyIn, setLobbyIn] = useState(0), [syncStart, setSyncStart] = useState(null), [prog, setProg] = useState(0);
+  const seed = useMemo(() => (Date.now() & 0xffffff) + run, [run]);
+  const world = useMemo(() => practiceWorld(id, me, role, boss, run + flip), [id, me?.id, role, run, flip]);
+  const opts = { seed, kid: world.kid ?? null, breiden: id === 'holly' && role === 'breiden', connor: id === 'keetch' && role === 'connor' };
+  const cpu = useMemo(() => practiceResult(id, 0, opts).scores, [id, seed, run]);
+  const people = useMemo(() => { const ps = world.people.map((p, i) => ({ ...p, color: SEAT_COLORS[i] })); const c = castTable(ps); return ps.map((p, i) => ({ ...p, cast: c[i] })); }, [world]);
   const best = useMemo(() => { try { return Number(localStorage.getItem(`hoedown.best.${id}`)) || 0; } catch { return 0; } }, [id, score]);
+  const t0 = useRef(0), timers = useRef([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const meP = { id: me.id, name: me.name, avatar: me.avatar, bug, color: '#e0453a' };
-  if (score != null) {
-    const m = MINIGAMES.find((g) => g.id === id), isBest = score >= best && score > 0;
+  const again = () => { setRes(null); setScore(null); setLobbyIn(0); setSyncStart(null); setProg(0); t0.current = 0; setRun((r) => r + 1); };
+  const joinLobby = () => {
+    // The cousins are already waiting: everyone's in at once, then the same 4-second 3-2-1 a real live round uses.
+    [1, 2, 3].forEach((k) => timers.current.push(setTimeout(() => { setLobbyIn(k); sfx.tap(); }, 180 * k)));
+    timers.current.push(setTimeout(() => setSyncStart(Date.now() + 4000), 650));
+  };
+  if (res) {
+    const isBest = score >= best && score > 0;
     return (
-      <div className="hd hd-paper" data-test="hd-practice-done">
-        <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
-        <div className="hd-result-solo">
-          <GameArt id={id} big />
-          <p className="hd-kicker">Practice · {m.name}</p>
-          <div className="hd-bigscore">{score.toLocaleString()}</div>
-          <p className={`hd-best ${isBest ? 'new' : ''}`}>{isBest ? 'New personal best' : `Best ${best.toLocaleString()}`}</p>
+      <div className="hd hd-dark hd-practice-res" data-test="hd-practice-done">
+        <MgResults r={res} people={people} mySeat={0} onNext={again} nextLabel="Again" kicker={`Practice vs CPU cousins · ${m.name}`}>
+          <p className={`hd-best ${isBest ? 'new' : ''}`} data-test="hd-practice-best">{isBest ? 'New personal best' : `Your best ${best.toLocaleString()}`}</p>
           <div className="hd-row">
-            <button className="hd-btn hd-primary" onClick={() => { setScore(null); setRun((r) => r + 1); }}>Again</button>
             <button className="hd-btn hd-ghost" onClick={() => navigate('/party?tab=practice')}>Other games</button>
+            <button className="hd-btn hd-ghost" onClick={() => navigate('/party/how')}>How it works</button>
           </div>
-          <p className="hd-fine">Practice runs never count, cost or pay anything.</p>
-        </div>
+          <p className="hd-fine">Practice never counts, costs or pays. Nugget prizes show what a board round would give.</p>
+        </MgResults>
       </div>
     );
   }
+  const rivals = m.live && syncStart ? people.slice(1).map((p, k) => ({ seat: k + 1, name: p.name, color: SEAT_COLORS[k + 1], score: Math.round((cpu[k + 1] || 0) * prog) })) : null;
   return (
     <div className="hd hd-dark">
-      <Runner key={run} id={id} seed={(Date.now() & 0xffffff) + run} me={meP} practice world={practiceWorld(id, me, role, boss, run + flip)} extra={id === 'spank' ? { tag: (run + flip) % 2 ? "It's Cousin's birthday. You have a paddle." : "It's your birthday. Run." } : null} onQuit={() => navigate('/party?tab=practice')}
-        onDone={(s) => { try { if (s > best) localStorage.setItem(`hoedown.best.${id}`, String(s)); } catch { /* private mode */ } setScore(s); }} />
+      <Runner key={run} id={id} seed={seed} me={meP} practice world={world}
+        extra={{ ...(id === 'spank' ? { tag: (run + flip) % 2 ? "It's Cousin's birthday. You have a paddle." : "It's your birthday. Run." } : {}), kicker: m.live ? 'Practice · live game vs 3 CPU cousins' : 'Practice · vs 3 CPU cousins' }}
+        onReady={m.live ? joinLobby : null} syncStart={syncStart}
+        lobby={m.live && (lobbyIn > 0 || syncStart) ? [{ name: 'You', color: SEAT_COLORS[0], in: true }, ...people.slice(1).map((p, k) => ({ name: p.name, color: SEAT_COLORS[k + 1], in: lobbyIn > k }))] : null}
+        rivals={rivals}
+        onTick={m.live ? () => { if (!t0.current) t0.current = Date.now(); setProg(Math.min(1, (Date.now() - t0.current) / (m.secs * 1000))); } : null}
+        onQuit={() => navigate('/party?tab=practice')}
+        onDone={(s) => { try { if (s > best) localStorage.setItem(`hoedown.best.${id}`, String(s)); } catch { /* private mode */ } setScore(s); setRes(practiceResult(id, s, opts)); }} />
     </div>
   );
 }
@@ -86,6 +112,7 @@ function Front({ me, info }) {
         <img className="hd-hero-cal" src={calhounSrc('point')} alt="" />
         <Wordmark />
         <p className="hd-hero-sub">The Good Fun Rendezvous Party</p>
+        <button className="hd-how-btn" onClick={() => { sfx.tap(); navigate('/party/how'); }} data-test="hd-how-link">How it works</button>
       </header>
       <nav className="hd-tabs" role="tablist">
         {[['games', 'Your games'], ['new', 'New game'], ['practice', 'Practice']].map(([k, l]) => (
@@ -151,7 +178,7 @@ function PracticeGrid() {
         <button key={g.id} className="hd-tile" onClick={() => { sfx.tap(); navigate(`/party/practice/${g.id}`); }} data-test={`hd-tile-${g.id}`}>
           <GameArt id={g.id} />
           <span className="hd-tile-name">{g.name}</span>
-          <span className="hd-tile-tag">{g.stars === 'bug' ? 'Your bug' : g.stars === 'bugs' ? 'Bugs' : 'You'}</span>
+          <span className="hd-tile-tag">{g.live ? <b className="hd-live-tag">LIVE</b> : null}{g.stars === 'bug' ? 'Your bug' : g.stars === 'bugs' ? 'Bugs' : 'You'}</span>
         </button>
       ))}
     </div>

@@ -23,7 +23,7 @@ function client(base, token) {
 async function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'party-money-'));
   let clock = Date.UTC(2026, 11, 5, 18, 0, 0);
-  const app = createApp({ dataDir, env: { ...process.env, PARTY_TICK_MS: '0', BICHOS_TICK_MS: '0', SLACK_BOT_TOKEN: '' }, now: () => clock });
+  const app = createApp({ dataDir, env: { ...process.env, PARTY_TICK_MS: '0', BICHOS_TICK_MS: '0', SLACK_BOT_TOKEN: '', PARTY_ALLOWLIST: '*' }, now: () => clock });
   const server = await new Promise((r) => { const s = app.app.listen(0, () => r(s)); });
   t.after(async () => { app.shutdown?.(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}/api`, anon = client(base);
@@ -194,4 +194,30 @@ test('side bets on a live game still settle and conserve money', async (t) => {
   await B.api.post(`/party/tables/${code}/score`, { n: tb.g.mg.n, score: 100 });
   assert.equal(bank(env.app, A) - a0, 25, 'Ann backed herself, won, and takes the whole pool');
   assert.equal(bank(env.app, B) - b0, -25);
+});
+
+test('solo vs 3 CPU cousins: a 15-round game plays every one of the 15 mini games, and each live one starts the moment you walk into its lobby', async (t) => {
+  const env = await setup(t);
+  const A = await env.mk('Tyler');
+  const { body: { code } } = await A.api.post('/party/tables', { rounds: 15, buyIn: 0, bets: false, cpu: 3 });
+  assert.equal((await A.api.post(`/party/tables/${code}/start`)).status, 200);
+  const starts = [];
+  for (let guard = 0; guard < 2000; guard++) {
+    const tb = env.party.table(code);
+    if (tb.status !== 'playing') break;
+    const g = tb.g;
+    if (g.phase === 'minigame' && tb.live?.n === g.mg.n && tb.live.state === 'gathering' && !starts.includes(g.mg.n)) {
+      // only the human is ever waited on: the cousins are already in
+      const r = await A.api.post(`/party/tables/${code}/here`);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.ok(['countdown', 'running'].includes(r.body.state), `${g.mg.id} lobby: ${r.body.state}`);
+      starts.push(g.mg.n);
+    }
+    await drive(env, [A], code, { until: (x) => x.g.phase === 'minigame' && x.live?.n === x.g.mg.n && x.live.state === 'gathering' && !starts.includes(x.g.mg.n) });
+  }
+  const tb = env.party.table(code);
+  assert.equal(tb.status, 'done');
+  const played = tb.g.mgDone.map((r) => r.id);
+  assert.deepEqual([...new Set(played)].sort(), MINIGAMES.map((m) => m.id).sort(), 'all 15 games came up once');
+  assert.equal(starts.length, MINIGAMES.filter((m) => m.live).length, 'every live game opened a lobby');
 });

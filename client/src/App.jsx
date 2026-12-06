@@ -76,7 +76,7 @@ export default function App() {
   if (path === '/foff') page = <Suspense fallback={<div className="screen" style={{ background: '#0b1c13' }} />}><Foff /></Suspense>;
   else if (path === '/elhalo' || path === '/elhalo/') page = <Suspense fallback={<div className="screen" style={{ background: '#1d0f24' }} />}><ElHalo /></Suspense>;
   else if (bx) page = <Suspense fallback={<div className="screen" style={{ background: '#2a1a3a' }} />}><Bichos code={bx[1] ? bx[1].toUpperCase() : null} /></Suspense>;
-  else if (path === '/party' || path.startsWith('/party/')) page = <Suspense fallback={<div className="screen" style={{ background: '#f6ecd9' }} />}><Party path={path} /></Suspense>;
+  else if ((path === '/party' || path.startsWith('/party/')) && me?.party) page = <Suspense fallback={<div className="screen" style={{ background: '#f6ecd9' }} />}><Party path={path} /></Suspense>;
   else if (path.startsWith('/welcome') || path.startsWith('/profile/face')) {
     const next = safeNext(query.get('next') || (path.startsWith('/profile') ? '/profile' : '/'));
     page = <Suspense fallback={<div className="screen" />}><AvatarMaker next={next} retake={path.startsWith('/profile')} /></Suspense>;

@@ -68,3 +68,35 @@
 .hd-chip.on { gap: 3px; }
 .hd-chip.on .p5-chip { width: 25px !important; height: 29px !important; }
 .hd-chip .hd-chip-txt span i { margin-left: 2px; }
+
+/* ---- How to play: full rules on every game card, the practice lobby, the How it works page ---- */
+.hd-howto-rules { margin: 8px 0 4px; text-align: left; font-size: 12.5px; line-height: 1.35; color: #1d1d22; }
+.hd-howto-rules p { margin: 0 0 5px; }
+.hd-howto-rules b { display: inline-block; min-width: 54px; margin-right: 6px; padding: 1px 6px; background: #111; color: #fff; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; clip-path: polygon(0 0, 100% 0, 92% 100%, 0 100%); }
+.hd-howto-more { background: none; border: 0; padding: 2px 0; color: #d7141d; font-weight: 800; font-size: 12.5px; cursor: pointer; text-decoration: underline; }
+.hd-lobby-fill { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0 2px; }
+.hd-lobby-fill span { padding: 3px 9px; border: 2px solid #111; background: #fff; color: #555; font-weight: 800; font-size: 12px; transform: skewX(-8deg); }
+.hd-lobby-fill span.in { background: var(--c, #111); color: #fff; border-color: #111; }
+.hd-live-tag { display: inline-block; margin-right: 5px; padding: 0 5px; background: #ffd21f; color: #111; border: 1.5px solid #111; font-size: 10px; letter-spacing: .08em; font-weight: 900; }
+.hd-how-btn { margin-top: 8px; padding: 6px 14px; background: #fff; color: #111; border: 2px solid #111; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; font-size: 12px; transform: skewX(-8deg); cursor: pointer; box-shadow: 3px 3px 0 #111; }
+.hd-hero .hd-how-btn { position: relative; z-index: 2; }
+.hd-how { overflow-y: auto; padding-bottom: 32px; }
+.hd-how section { margin: 12px 12px 0; padding: 12px 14px; background: #fff; border: 2px solid #111; box-shadow: 4px 4px 0 #d7141d; }
+.hd-how h3 { margin: 0 0 6px; font-family: inherit; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .02em; color: #d7141d; }
+.hd-how p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; color: #1d1d22; }
+.hd-how-head { text-align: center; padding: 8px 0 0; }
+.hd-how-spaces, .hd-how-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hd-how-spaces li, .hd-how-items li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.35; }
+.hd-how-spaces i, .hd-how-items i { flex: 0 0 26px; height: 26px; display: grid; place-items: center; border: 2px solid #111; border-radius: 50%; font-style: normal; font-weight: 900; color: #111; background: #fff; }
+.hd-how-games { display: grid; gap: 6px; margin: 4px 0 10px; }
+.hd-how-game { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; align-items: center; text-align: left; padding: 6px; background: #f6f1e8; border: 2px solid #111; cursor: pointer; color: #111; }
+.hd-how-game .hd-art { width: 52px; height: 52px; }
+.hd-how-game b { display: block; font-size: 14px; }
+.hd-how-game small { display: block; font-size: 12px; color: #444; }
+.hd-how-game small.hd-how-win { color: #111; margin-top: 2px; }
+.hd-how-game i { font-style: normal; font-weight: 900; color: #d7141d; font-size: 12px; }
+.hd-practice-res .hd-best { text-align: center; margin: 8px 0 4px; color: #fff; }
+.hd-practice-res .hd-results .hd-best { color: #111; }
+.hd-practice-res .hd-row { display: flex; gap: 8px; justify-content: center; margin-top: 6px; }
+.hd-practice-res .hd-row .hd-btn { background: #fff !important; color: #111 !important; border: 2px solid #111 !important; flex: 1; }
+.hd-practice-res .hd-fine { color: #cfcfd4; }

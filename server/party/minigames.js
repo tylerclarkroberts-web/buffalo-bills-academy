@@ -40,3 +40,27 @@ export function cleanScore(id, score) {
   if (!g || !Number.isFinite(n) || n < 0) return null;
   return Math.min(n, g.max) === n ? n : null;
 }
+
+// How to play, in full: what scores, how you win, and the house rules. Shown on every game's card (practice and
+// board) and on the "How THE GFR Party works" page. `win` is the default free-for-all; team rounds (2v2, 1v3) rank
+// by team average instead, and the specials (spank, holly, keetch) say how theirs work.
+export const PLAY = {
+  quickdraw: { score: 'Five draws. Each one scores 600 minus your reaction in milliseconds (a 200 ms draw = 400). Tap before DRAW and that draw scores 0.', win: 'Highest total wins.' },
+  lasso: { score: '100 a bug roped, 200 for gold-rimmed bugs and your own. Every catch in a row adds 25 more.', win: 'Most points when the 30 seconds run out wins.' },
+  derby: { score: 'Your score is how far your bug runs in 12 seconds. Alternate L and R; a steady rhythm builds a slipstream boost, the same foot twice trips you.', win: 'Furthest bug wins.' },
+  minecart: { score: '10 a nugget, 50 a gem. A rock or acid costs 30 and your streak.', win: 'Most points before the line ends (30 seconds) wins.' },
+  smoke: { score: '10 a fire repeated right, plus a bonus every round you clear. Rounds get longer.', win: 'One wrong fire ends your run. Highest score wins.' },
+  whack: { score: '100 a Mazode, 300 for the gold Heeshee, +10 per hit in a row (up to +100). Bonking the faun costs 200.', win: 'Most points in 30 seconds wins.' },
+  jar: { score: '10 a bug caught, 30 for your own bug, +50 every 10 in a row. Purple acid costs 30 and cracks the jar.', win: 'Most points in 30 seconds wins.' },
+  tumble: { score: 'Distance: one point every 10 paces you survive.', win: 'One bump ends it. Furthest run wins.' },
+  bottles: { score: 'Each bottle has a value; every 3 hits in a row raises your multiplier (up to x5). Shooting the Foreman\'s hat costs 300.', win: 'Most points in 25 seconds wins.' },
+  chili: { score: 'One point a spoonful. Overheat and you blow: three seconds lost.', win: 'Most spoonfuls in 20 seconds wins.' },
+  cowmilk: { score: '400 for roping the cow, then milk by squeezing L-R-L in rhythm (quick squeezes add more). A buck spills milk.', win: 'Most milk (points) in the time wins.' },
+  spank: { score: 'Birthday kid: points for every second you last, plus cake. Paddles: points for every swat landed.', win: 'The kid escapes and wins if their score beats the best paddle; then the paddles rank by swats. Caught: best paddle wins and the kid comes last.', note: 'One player is the birthday kid each time it comes up: whoever has had the fewest birthdays so far, so it goes round the table.' },
+  holly: { score: 'Pick lines and dance on the beat to fill Holly\'s heart meter.', win: 'Holly walks off on everybody. Unless Breiden is at the table: he gets his guitar, sings "Dear Holly", and wins (first prize). Your score never changes the ending.', note: 'Side bets are off for this one: the ending is written in advance.' },
+  vespa: { score: 'Distance on the mountain road plus every drift you bank. Hay bales and cows cost speed.', win: 'Most points at the end of the run wins.' },
+  keetch: { score: 'Boot balls into Connor for points; getting bulldozed costs 60.', win: 'Everybody vs Connor. The posse has about a 60% chance to win as a team (each side\'s scores nudge it, 45% to 75%). One roll decides it: every posse player gets the team prize, or Connor does.', note: 'If Connor is at the table he plays Connor (tap the posse to bulldoze them); otherwise he is a CPU boss.' },
+};
+
+/** The prize for a mini game: free-for-all 10 / 5 / 2 nuggets for 1st / 2nd / 3rd, a winning team 10 each, a team tie 3. */
+export const PRIZE_LINE = 'Prize on the board: 10 / 5 / 2 nuggets for 1st / 2nd / 3rd (a winning team: 10 each).';

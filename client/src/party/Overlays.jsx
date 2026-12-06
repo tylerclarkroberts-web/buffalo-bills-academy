@@ -197,7 +197,7 @@ export function storyOf(r, people, mySeat) {
   return null;
 }
 
-export function MgResults({ r, people, mySeat, bet, onNext }) {
+export function MgResults({ r, people, mySeat, bet, onNext, kicker = null, nextLabel = 'Back to the board', children = null }) {
   const story = storyOf(r, people, mySeat);
   const m = MG[r.id];
   const rows = people.map((p, i) => ({ p, i, score: r.scores[i] ?? 0, award: r.awards[i] || 0, win: r.winners.includes(i), team: r.teams.findIndex((t) => t.includes(i)) })).sort((a, b) => (r.ranks[a.team] - r.ranks[b.team]) || b.score - a.score);
@@ -208,7 +208,7 @@ export function MgResults({ r, people, mySeat, bet, onNext }) {
     <div className="hd-scrim" data-test="hd-mgresults">
       {allOut && <AllOut people={r.winners.map((s) => ({ ...people[s], hatColor: people[s]?.hat }))} title="ALL-OUT PARTY!" sub={`+${r.awards[mySeat]} TO YOU`} onDone={() => setAllOut(false)} />}
       <div className="hd-results">
-        <p className="hd-kicker">Round {r.round ?? r.n} · {m.name}</p>
+        <p className="hd-kicker">{kicker || `Round ${r.round ?? r.n} · ${m.name}`}</p>
         <h2 className="hd-results-title">{story ? story.title : r.winners.length ? (r.mode === 'ffa' ? `${first(people[r.winners[0]])} wins!` : `${r.winners.map((s) => first(people[s])).join(' & ')} win!`) : 'Nobody scored'}</h2>
         {story && <p className="hd-results-story" data-test="hd-story">{story.line}</p>}
         <ol className="hd-results-list">
@@ -224,7 +224,8 @@ export function MgResults({ r, people, mySeat, bet, onNext }) {
           ))}
         </ol>
         {bet && bet.staked > 0 && <div className={`hd-betresult ${bet.back > bet.staked ? 'up' : bet.back > 0 ? 'even' : 'down'}`} data-test="hd-bet-result"><span>Side bet</span><b>{bet.back > 0 ? `${money(bet.back)} back` : `${money(bet.staked)} lost`}</b><small>you put in {money(bet.staked)} · pool {money(bet.pool)}</small></div>}
-        <button className="hd-btn hd-primary hd-wide" onClick={onNext} data-test="hd-results-next">Back to the board</button>
+        <button className="hd-btn hd-primary hd-wide" onClick={onNext} data-test="hd-results-next">{nextLabel}</button>
+        {children}
       </div>
     </div>
   );

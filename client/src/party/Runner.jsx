@@ -1,7 +1,7 @@
 // One mini game run, start to finish: the instructions card (over the frozen first frame), 3-2-1-GO, the game itself
 // with a slim HUD, then FINISH and the score. The game modules live in ./games; each draws on one canvas.
 import React, { useEffect, useRef, useState } from 'react';
-import { MG } from '../../../server/party/minigames.js';
+import { MG, PLAY, PRIZE_LINE } from '../../../server/party/minigames.js';
 import { loadGame } from './games/index.js';
 import { preloadBg } from './p5/art.js';
 import { Juice, headSprite, sfx, buzz, SEAT_COLORS, vignette } from './kit.js';
@@ -15,7 +15,7 @@ function withHeads(world, redraw) {
   return { ...world, people: (world.people || []).map(head), boss: head(world.boss), partner: head(world.partner) };
 }
 
-export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra = null, syncStart = null, rivals = null, onTick = null, world = null }) {
+export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra = null, syncStart = null, rivals = null, onTick = null, world = null, onReady = null, lobby = null }) {
   const m = MG[id], role = world?.role && m.roles?.[world.role] ? m.roles[world.role] : null;
   const how = role?.how || m.how, controls = role?.controls || m.controls;
   const wrap = useRef(null), cv = useRef(null), game = useRef(null), juice = useRef(null);
@@ -116,9 +116,11 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
           <p className="hd-howto-tag">{extra?.tag || m.tag}</p>
           <ol className="hd-howto-steps">{how.map((x, i) => <li key={i}>{x}</li>)}</ol>
           <div className="hd-howto-meta"><span>{ICON[controls] || '👆'} {controls}</span><span>{m.stars === 'bug' ? `Starring ${me.bug?.name || 'your bug'}` : m.stars === 'bugs' ? 'Bugs everywhere' : `${m.secs}s`}</span></div>
+          <HowRules id={id} />
           {extra?.note && <p className="hd-howto-note">{extra.note}</p>}
+          {lobby && <div className="hd-lobby-fill" data-test="hd-practice-lobby">{lobby.map((x) => <span key={x.name} className={x.in ? 'in' : ''} style={{ '--c': x.color }}>{x.in ? '✓ ' : ''}{x.name}</span>)}</div>}
           {syncStart != null ? <div className="hd-sync" data-test="hd-sync">Everyone's in · starting in <b>{Math.max(0, Math.ceil(((syncLeft ?? (syncStart - Date.now())) - 2100) / 1000) + 3)}</b></div> : <>
-            <button className="hd-btn hd-primary" data-test="hd-ready" onClick={() => { sfx.tap(); setStage('count'); }}>{practice ? 'Practice run' : 'Ready'}</button>
+            <button className="hd-btn hd-primary" data-test="hd-ready" onClick={() => { sfx.tap(); if (onReady) onReady(); else setStage('count'); }}>{practice ? (m.live ? 'Join the live lobby' : 'Practice run') : 'Ready'}</button>
             {onQuit && <button className="hd-btn hd-ghost" onClick={onQuit}>{practice ? 'Back' : 'Not yet'}</button>}
           </>}
         </div>
@@ -126,6 +128,24 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
       {rivals?.length > 0 && stage !== 'card' && <div className="hd-rivals" data-test="hd-rivals">{rivals.map((r) => <span key={r.seat} style={{ '--c': r.color }}><i />{r.name}<b>{(r.score || 0).toLocaleString()}</b></span>)}</div>}
       {stage === 'count' && <div className="hd-count" key={count}>{count > 0 ? count : 'GO!'}</div>}
       {stage === 'finish' && <div className="hd-finish"><span>FINISH!</span><b>{Math.floor(hud.score).toLocaleString()}</b></div>}
+    </div>
+  );
+}
+
+/** The full rules under the steps: what scores, how you win, live or play-anytime, any house rule, and the prize. */
+export function HowRules({ id, open = false }) {
+  const m = MG[id], p = PLAY[id];
+  const [more, setMore] = useState(open);
+  if (!p) return null;
+  return (
+    <div className="hd-howto-rules" data-test="hd-howto-rules">
+      <p><b>{m.live ? 'Live' : 'Anytime'}</b>{m.live ? 'On the board everyone plays at the same moment. The lobby waits up to 48 hours and starts the second the whole table is in.' : 'On the board everyone plays their own run, any time before the 24-hour clock runs out.'}</p>
+      <p><b>Win</b>{p.win}</p>
+      {more ? <>
+        <p><b>Score</b>{p.score}</p>
+        {p.note && <p><b>Rule</b>{p.note}</p>}
+        <p><b>Prize</b>{PRIZE_LINE.replace('Prize on the board: ', '')}</p>
+      </> : <button type="button" className="hd-howto-more" onClick={() => setMore(true)} data-test="hd-howto-more">Scoring{p.note ? ' & house rules' : ''} ›</button>}
     </div>
   );
 }
