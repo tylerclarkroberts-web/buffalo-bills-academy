@@ -87,7 +87,7 @@ test('pot and bet splits are whole cents and always add up to exactly what was p
 
 test('24-hour turns, and Hoedown is an alert game with its own reminder copy', () => {
   assert.equal(TURN_SECS, 86400);
-  assert.equal(GAMES.party, 'Hoedown');
+  assert.equal(GAMES.party, 'THE GFR Party');
   const d = describeTurn({ game: 'party', code: 'ABCDE', table: 'T', phase: 'minigame', mg: 'Quick Draw', deadline: 1, left: 3600e3, remind: true });
   assert.match(d.title, /^Reminder: Mini game time/); assert.equal(d.path, '/party/ABCDE');
 });

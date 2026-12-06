@@ -2,7 +2,7 @@
 // in the house voice, with a link that opens the exact table. Pure functions, no I/O.
 import { hoursLeft } from './slack.js';
 
-export const GAMES = { holdem: "Hold'em", bj: 'Blackjack', scum: 'Async Scum', bichos: 'Bichos', party: 'Hoedown', barn: 'Barn challenges' };
+export const GAMES = { holdem: "Hold'em", bj: 'Blackjack', scum: 'Async Scum', bichos: 'Bichos', party: 'THE GFR Party', barn: 'Barn challenges' };
 const STREET = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const BJ_NEED = { bet: 'Place your bet', insurance: 'The dealer shows an ace: insurance or not', play: 'Your hand is up' };
 const SCUM_NEED = { lead: 'You lead: play any set', play: 'Beat the pile or pass', tribute: 'Hand over your best cards', give: 'Pick the cards you give back' };

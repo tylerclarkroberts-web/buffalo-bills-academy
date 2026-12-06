@@ -45,7 +45,7 @@ function Practice({ id, me, bug, role, boss }) {
     const m = MINIGAMES.find((g) => g.id === id), isBest = score >= best && score > 0;
     return (
       <div className="hd hd-paper" data-test="hd-practice-done">
-        <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← Hoedown</button><Mute /></div>
+        <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
         <div className="hd-result-solo">
           <GameArt id={id} big />
           <p className="hd-kicker">Practice · {m.name}</p>
@@ -79,7 +79,7 @@ function Front({ me, info }) {
       <header className="hd-hero">
         <img className="hd-hero-cal" src="/calhoun/point.png" alt="" />
         <Wordmark />
-        <p className="hd-hero-sub">Party board · Dead Bug Gulch</p>
+        <p className="hd-hero-sub">The Good Fun Rendezvous Party</p>
       </header>
       <nav className="hd-tabs" role="tablist">
         {[['games', 'Your games'], ['new', 'New game'], ['practice', 'Practice']].map(([k, l]) => (
@@ -106,7 +106,7 @@ function Games({ mine, open, onNew }) {
   );
   return (
     <div className="hd-list">
-      {mine.length ? mine.map(row) : <div className="hd-empty"><p>No games going.</p><button className="hd-btn hd-primary" onClick={onNew}>Start a Hoedown</button></div>}
+      {mine.length ? mine.map(row) : <div className="hd-empty"><p>No games going.</p><button className="hd-btn hd-primary" onClick={onNew}>Start a GFR Party</button></div>}
       {open.length > 0 && <><p className="hd-label">Open lobbies</p>{open.slice(0, 4).map(row)}</>}
     </div>
   );
@@ -133,7 +133,7 @@ function NewGame({ info }) {
       </div>
       <p className="hd-fine">24 hours a move. A reminder goes out 4 hours before the clock runs out; miss it and the board rolls for you. Play money only.</p>
       {err && <p className="hd-err">{err}</p>}
-      <button className="hd-btn hd-primary hd-wide" disabled={busy || short} onClick={go} data-test="hd-create">{short ? 'Not enough in the bank' : busy ? 'Saddling up…' : buyIn ? `Start · ${money(buyIn)} in` : 'Start a Hoedown'}</button>
+      <button className="hd-btn hd-primary hd-wide" disabled={busy || short} onClick={go} data-test="hd-create">{short ? 'Not enough in the bank' : busy ? 'Saddling up…' : buyIn ? `Start · ${money(buyIn)} in` : 'Start a GFR Party'}</button>
     </div>
   );
 }

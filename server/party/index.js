@@ -87,7 +87,7 @@ export class Party {
   stop() { clearInterval(this.timer); }
   save() { this.store.saveDoc('party', this.doc); }
   changed(t, actorId = null) { try { this.onChange?.(t, actorId); } catch { /* alerts never break play */ } }
-  table(code) { const t = this.doc.tables[String(code || '').toUpperCase()]; if (!t) throw new GameError('No Hoedown with that code.', 404); return t; }
+  table(code) { const t = this.doc.tables[String(code || '').toUpperCase()]; if (!t) throw new GameError('No GFR Party with that code.', 404); return t; }
   seatOf(t, pid) { return t.seats.findIndex((s) => human(s) && !s.left && s.id === pid); }
   player(pid) { const p = this.store.players[pid]; if (!p) throw new GameError('Who are you?', 404); return p; }
   humansAtStart(t) { return t.startHumans ?? t.seats.filter(human).length; }
@@ -109,7 +109,7 @@ export class Party {
   create(p, body = {}) {
     const settings = cleanSettings(body);
     const code = this.newCode();
-    const t = { code, name: clean(body.name, 32) || `${clean(p.name, 18) || 'Somebody'}'s Hoedown`, hostId: p.id, status: 'lobby', createdAt: this.now(), settings, seats: [], g: null, deadline: null, money: { moves: [] } };
+    const t = { code, name: clean(body.name, 32) || `${clean(p.name, 18) || 'Somebody'}'s GFR Party`, hostId: p.id, status: 'lobby', createdAt: this.now(), settings, seats: [], g: null, deadline: null, money: { moves: [] } };
     this.doc.tables[code] = t;
     try { this.sit(t, p); } catch (e) { delete this.doc.tables[code]; this.save(); throw e; }
     for (let i = 0; i < settings.cpu && t.seats.length < MAX_SEATS; i++) t.seats.push(this.cpuSeat(t)); // the host sits first
@@ -124,18 +124,18 @@ export class Party {
   }
 
   sit(t, p) {
-    if (t.status !== 'lobby') throw new GameError('That Hoedown already started.', 409);
+    if (t.status !== 'lobby') throw new GameError('That GFR Party already started.', 409);
     if (this.seatOf(t, p.id) >= 0) return;
     if (t.seats.length >= MAX_SEATS) {
       const bot = t.seats.findIndex((s) => s.bot);
-      if (bot < 0) throw new GameError('That Hoedown is full.', 409);
+      if (bot < 0) throw new GameError('That GFR Party is full.', 409);
       t.seats.splice(bot, 1); // a person bumps a CPU
     }
     const { buyIn } = t.settings;
     if (buyIn > 0) {
       this.accounts.requireFunds(p, buyIn, 'the buy-in');
       const k = this.money.moves(t).filter((m) => m.pid === p.id && m.type === TYPES.buyin).length;
-      this.money.move(t, { key: `HD:${t.code}:buyin:${p.id}:${k}`, pid: p.id, amount: -buyIn, type: TYPES.buyin, note: `Hoedown buy-in (${t.code})`, pool: 'pot' });
+      this.money.move(t, { key: `HD:${t.code}:buyin:${p.id}:${k}`, pid: p.id, amount: -buyIn, type: TYPES.buyin, note: `GFR Party buy-in (${t.code})`, pool: 'pot' });
     }
     t.seats.push({ id: p.id, name: clean(p.name, 18) || 'Somebody', bot: false, left: false, misses: 0, away: false, seen: this.now(), bug: this.bugOf(p.id) });
     this.save();
@@ -144,16 +144,16 @@ export class Party {
 
   leave(p, code) {
     const t = this.table(code), i = this.seatOf(t, p.id);
-    if (i < 0) throw new GameError('You are not at that Hoedown.', 409);
+    if (i < 0) throw new GameError('You are not at that GFR Party.', 409);
     if (t.status === 'lobby') {
-      this.money.refundOne(t, 'pot', p.id, `Hoedown: left the lobby, buy-in returned (${t.code})`, `HD:${t.code}:leave:${p.id}:${this.money.moves(t).filter((m) => m.pid === p.id && m.type === TYPES.refund).length}`);
+      this.money.refundOne(t, 'pot', p.id, `GFR Party: left the lobby, buy-in returned (${t.code})`, `HD:${t.code}:leave:${p.id}:${this.money.moves(t).filter((m) => m.pid === p.id && m.type === TYPES.refund).length}`);
       t.seats.splice(i, 1);
       if (!t.seats.some(human)) { t.status = 'cancelled'; t.endedAt = this.now(); }
       else if (t.hostId === p.id) t.hostId = t.seats.find(human).id;
       this.save(); this.changed(t, p.id);
       return { ok: true };
     }
-    if (t.status !== 'playing') throw new GameError('That Hoedown is over.', 409);
+    if (t.status !== 'playing') throw new GameError('That GFR Party is over.', 409);
     t.seats[i].left = true; t.seats[i].leftAt = this.now();
     if (t.g?.players[i]) delete t.g.players[i].cast;
     this.afterSeatChange(t);
@@ -164,7 +164,7 @@ export class Party {
     const t = this.table(code);
     if (t.hostId !== p.id) throw new GameError('Only the host can call it off.', 403);
     if (t.status !== 'lobby') throw new GameError('It already started; leave instead.', 409);
-    this.money.refundPool(t, 'pot', `Hoedown called off (${t.code})`, (pid) => `HD:${t.code}:cancel:${pid}`);
+    this.money.refundPool(t, 'pot', `GFR Party called off (${t.code})`, (pid) => `HD:${t.code}:cancel:${pid}`);
     t.status = 'cancelled'; t.endedAt = this.now(); this.save(); this.changed(t, p.id);
     return { ok: true };
   }
@@ -201,8 +201,8 @@ export class Party {
   // ------------------------------------------------------------------ play
   mine(p, code) {
     const t = this.table(code), seat = this.seatOf(t, p.id);
-    if (t.status !== 'playing') throw new GameError('This Hoedown is not running.', 409);
-    if (seat < 0) throw new GameError('You are not playing at this Hoedown.', 403);
+    if (t.status !== 'playing') throw new GameError('This GFR Party is not running.', 409);
+    if (seat < 0) throw new GameError('You are not playing at this GFR Party.', 403);
     const s = t.seats[seat]; s.seen = this.now();
     if (s.away) { s.away = false; s.misses = 0; }
     return { t, seat, s };
@@ -257,7 +257,7 @@ export class Party {
   /** A side bet on this round's mini game. One per player per game, before you start your own run. */
   bet(p, code, body = {}) {
     const { t, seat } = this.mine(p, code), g = t.g;
-    if (!t.settings.bets) throw new GameError('Side bets are off at this Hoedown.', 409);
+    if (!t.settings.bets) throw new GameError('Side bets are off at this GFR Party.', 409);
     if (g.phase !== 'minigame' || !g.mg) throw new GameError('Bets open when the mini game is picked.', 409);
     if (MG[g.mg.id].noBets) throw new GameError('No bets on this one.', 409);
     const n = g.mg.n, pool = `bet:${n}`;
@@ -270,7 +270,7 @@ export class Party {
     if (!(pick >= 0 && pick < picks.length)) throw new GameError('Pick who you are backing.', 400);
     this.accounts.requireFunds(p, amount, 'that bet');
     const who = picks[pick].label;
-    this.money.move(t, { key: `HD:${t.code}:bet:${n}:${p.id}`, pid: p.id, amount: -amount, type: TYPES.bet, note: `Hoedown side bet: ${MG[g.mg.id].name} on ${who} (${t.code})`, pool, meta: { n, pick } });
+    this.money.move(t, { key: `HD:${t.code}:bet:${n}:${p.id}`, pid: p.id, amount: -amount, type: TYPES.bet, note: `GFR Party side bet: ${MG[g.mg.id].name} on ${who} (${t.code})`, pool, meta: { n, pick } });
     this.changed(t, p.id);
     return this.viewOf(t, p.id);
   }
@@ -405,8 +405,8 @@ export class Party {
     const winners = res.mode === 'ffa' ? res.teams.map((tm, i) => i).filter((i) => res.winners.includes(res.teams[i][0])) : res.winTeams;
     const split = splitBets(bets, winners);
     const name = MG[res.id]?.name || 'mini game';
-    if (!split) { this.money.refundPool(t, pool, `Hoedown: nobody backed the winner of ${name}, bet returned (${t.code})`, (pid) => `HD:${t.code}:betback:${n}:${pid}`); return; }
-    for (const [pid, c] of split) if (c > 0) this.money.move(t, { key: `HD:${t.code}:betwin:${n}:${pid}`, pid, amount: fromC(c), type: TYPES.betWin, note: `Hoedown: won the side bet on ${name} (${t.code})`, pool });
+    if (!split) { this.money.refundPool(t, pool, `GFR Party: nobody backed the winner of ${name}, bet returned (${t.code})`, (pid) => `HD:${t.code}:betback:${n}:${pid}`); return; }
+    for (const [pid, c] of split) if (c > 0) this.money.move(t, { key: `HD:${t.code}:betwin:${n}:${pid}`, pid, amount: fromC(c), type: TYPES.betWin, note: `GFR Party: won the side bet on ${name} (${t.code})`, pool });
   }
 
   /** The game is over: pay the pot by standing among the people still seated. Safe to call again. */
@@ -423,11 +423,11 @@ export class Party {
       const split = splitPot(potC, groups.map((x) => x.ids), shares);
       for (const [pid, c] of split) {
         if (c <= 0) continue;
-        this.money.move(t, { key: `HD:${t.code}:win:${pid}`, pid, amount: fromC(c), type: TYPES.win, note: `Hoedown: ${ordinal(eligible.find((r) => t.seats[r.seat].id === pid).place)} place, pot share (${t.code})`, pool: 'pot' });
+        this.money.move(t, { key: `HD:${t.code}:win:${pid}`, pid, amount: fromC(c), type: TYPES.win, note: `GFR Party: ${ordinal(eligible.find((r) => t.seats[r.seat].id === pid).place)} place, pot share (${t.code})`, pool: 'pot' });
         payouts.push({ pid, amount: fromC(c) });
       }
     } else if (potC > 0) {
-      this.money.refundPool(t, 'pot', `Hoedown: nobody left to win, buy-in returned (${t.code})`, (pid) => `HD:${t.code}:back:${pid}`);
+      this.money.refundPool(t, 'pot', `GFR Party: nobody left to win, buy-in returned (${t.code})`, (pid) => `HD:${t.code}:back:${pid}`);
     }
     t.status = 'done'; t.endedAt = this.now(); t.deadline = null; t.payouts = payouts;
     this.save();
@@ -435,8 +435,8 @@ export class Party {
 
   /** Nobody is playing any more: every dollar goes back where it came from. */
   abandon(t, why) {
-    if (t.g?.mg) this.money.refundPool(t, `bet:${t.g.mg.n}`, `Hoedown: game abandoned, bet returned (${t.code})`, (pid) => `HD:${t.code}:betback:${t.g.mg.n}:${pid}`);
-    this.money.refundPool(t, 'pot', `Hoedown: game abandoned, buy-in returned (${t.code})`, (pid) => `HD:${t.code}:back:${pid}`);
+    if (t.g?.mg) this.money.refundPool(t, `bet:${t.g.mg.n}`, `GFR Party: game abandoned, bet returned (${t.code})`, (pid) => `HD:${t.code}:betback:${t.g.mg.n}:${pid}`);
+    this.money.refundPool(t, 'pot', `GFR Party: game abandoned, buy-in returned (${t.code})`, (pid) => `HD:${t.code}:back:${pid}`);
     t.status = 'abandoned'; t.endedAt = this.now(); t.deadline = null; t.abandoned = why;
     this.save();
   }
@@ -480,7 +480,7 @@ export class Party {
     for (const t of Object.values(this.doc.tables)) {
       this.money.reconcile(t);
       if (t.status === 'lobby') { // a buy-in with no seat behind it (crash between the two) goes back
-        for (const m of this.money.poolMoves(t, 'pot')) if (m.type === TYPES.buyin && !t.seats.some((s) => s.id === m.pid) && this.money.heldBy(t, 'pot', m.pid) > 0) this.money.refundPool(t, 'pot', `Hoedown: buy-in returned (${t.code})`, (pid) => `HD:${t.code}:orphan:${pid}`);
+        for (const m of this.money.poolMoves(t, 'pot')) if (m.type === TYPES.buyin && !t.seats.some((s) => s.id === m.pid) && this.money.heldBy(t, 'pot', m.pid) > 0) this.money.refundPool(t, 'pot', `GFR Party: buy-in returned (${t.code})`, (pid) => `HD:${t.code}:orphan:${pid}`);
       }
       if (t.status === 'settling') this.settle(t);
     }

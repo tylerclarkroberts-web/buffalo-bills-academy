@@ -43,7 +43,7 @@ export default function Table({ code, me }) {
 }
 
 function Ended({ title, line }) {
-  return <div className="hd hd-paper"><div className="hd-center hd-ended"><p className="hd-kicker">Hoedown</p><h2>{title}</h2><p>{line}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back to Hoedown</button></div></div>;
+  return <div className="hd hd-paper"><div className="hd-center hd-ended"><p className="hd-kicker">THE GFR Party</p><h2>{title}</h2><p>{line}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back to THE GFR Party</button></div></div>;
 }
 
 // ------------------------------------------------------------------ lobby
@@ -54,7 +54,7 @@ function Lobby({ v, me, people, act, busy, err }) {
   const canStart = v.isHost && v.seats.length >= 2 && (!v.settings.buyIn || humans >= 2);
   return (
     <div className="hd hd-paper" data-test="hd-lobby">
-      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← Hoedown</button><Mute /></div>
+      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
       <header className="hd-lobby-head">
         <p className="hd-kicker">Lobby · {v.code}</p>
         <h2 className="hd-title">{v.name}</h2>
@@ -82,7 +82,7 @@ function Lobby({ v, me, people, act, busy, err }) {
         {!mine && <button className="hd-btn hd-primary hd-wide" disabled={busy || (v.settings.buyIn > (v.bankroll ?? 0))} onClick={() => act('join').then((x) => x && sfx.coin())} data-test="hd-join">{v.settings.buyIn ? `Join · ${money(v.settings.buyIn)} buy-in` : 'Join'}</button>}
         {mine && <button className="hd-btn hd-wide hd-invite" onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* no clipboard */ } }}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
         {v.isHost && <div className="hd-row hd-cpu-row"><button className="hd-btn hd-ghost" disabled={busy || !v.seats.some((s) => s.bot)} onClick={() => act('cpu', { add: false })}>− CPU</button><button className="hd-btn hd-ghost" disabled={busy || v.seats.length >= 4} onClick={() => act('cpu', { add: true })} data-test="hd-add-cpu">+ CPU</button></div>}
-        {v.isHost && <button className="hd-btn hd-primary hd-wide" disabled={busy || !canStart} onClick={() => act('start').then((x) => x && sfx.fanfare())} data-test="hd-start">{v.seats.length < 2 ? 'Needs one more seat' : v.settings.buyIn && humans < 2 ? 'A buy-in needs two people' : 'Start the Hoedown'}</button>}
+        {v.isHost && <button className="hd-btn hd-primary hd-wide" disabled={busy || !canStart} onClick={() => act('start').then((x) => x && sfx.fanfare())} data-test="hd-start">{v.seats.length < 2 ? 'Needs one more seat' : v.settings.buyIn && humans < 2 ? 'A buy-in needs two people' : 'Start the party'}</button>}
         {mine && !v.isHost && <p className="hd-fine hd-center-text">Waiting on the host to start.</p>}
         {err && <p className="hd-err">{err}</p>}
         {mine && <button className="hd-link hd-leave" onClick={() => act(v.isHost ? 'cancel' : 'leave').then(() => navigate('/party'))}>{v.isHost ? 'Call it off' : 'Leave'}{v.settings.buyIn ? ' (buy-in comes back)' : ''}</button>}

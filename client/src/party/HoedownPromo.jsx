@@ -35,9 +35,9 @@ export function HoedownPromo() {
     <div className="slots-promo hd-promo" data-test="hoedown-card">
       <Badge />
       <div className="sp-txt">
-        <b className="western">The Hoedown</b>
-        <span className="small sp-desc">A party board game for four. Roll, buy buckles, play 15 mini games, bet play money on who wins.</span>
-        <button className="btn small sp-go" onClick={() => navigate('/party')} data-test="hoedown-go">Play Hoedown <span className="arrow">→</span></button>
+        <b className="western">THE GFR Party</b>
+        <span className="small sp-desc">The Good Fun Rendezvous Party: a board game for four. Roll, buy buckles, play 15 mini games, bet play money on who wins.</span>
+        <button className="btn small sp-go" onClick={() => navigate('/party')} data-test="hoedown-go">Play GFR Party <span className="arrow">→</span></button>
       </div>
     </div>
   );

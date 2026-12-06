@@ -5,7 +5,7 @@ import { GAMES } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
 
 export function Wordmark({ small = false }) {
-  return <h1 className={`hd-word ${small ? 'small' : ''}`}><span>Hoe</span><span>down</span></h1>;
+  return <h1 className={`hd-word ${small ? 'small' : ''}`}><small>THE</small><span>GFR</span><span>Party</span></h1>;
 }
 
 export function Mute() {

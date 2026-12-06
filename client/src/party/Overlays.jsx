@@ -225,7 +225,7 @@ export function Finale({ v, g, people, mySeat }) {
   const maxStep = 4 + (v.payouts?.length ? 1 : 0);
   useEffect(() => { if (step === 0) sfx.drum(); else if (step <= 3) sfx.coin(); else if (step === 4) { sfx.fanfare(); buzz([40, 60, 120]); } else sfx.win(); }, [step]);
   if (v.status === 'abandoned') return (
-    <div className="hd-scrim" data-test="hd-abandoned"><div className="hd-results"><p className="hd-kicker">Hoedown</p><h2 className="hd-results-title">Everyone wandered off</h2><p className="hd-fine">Nobody was around to finish it, so every buy-in and open side bet went back to its owner.</p><button className="hd-btn hd-primary hd-wide" onClick={() => navigate('/party')}>Back to Hoedown</button></div></div>
+    <div className="hd-scrim" data-test="hd-abandoned"><div className="hd-results"><p className="hd-kicker">THE GFR Party</p><h2 className="hd-results-title">Everyone wandered off</h2><p className="hd-fine">Nobody was around to finish it, so every buy-in and open side bet went back to its owner.</p><button className="hd-btn hd-primary hd-wide" onClick={() => navigate('/party')}>Back to THE GFR Party</button></div></div>
   );
   const next = () => setStep((s) => Math.min(maxStep, s + 1));
   const b = res.bonuses[step - 1];
@@ -242,7 +242,7 @@ export function Finale({ v, g, people, mySeat }) {
       </div>}
       {step === 4 && <div className="hd-podium-wrap" data-test="hd-podium">
         <div className="hd-rays" />
-        <p className="hd-kicker light">Hoedown champion</p>
+        <p className="hd-kicker light">GFR Party champion</p>
         <h2 className="hd-champ">{champ ? (champ.seat === mySeat ? 'You win!' : `${first(people[champ.seat])} wins!`) : ''}</h2>
         <div className="hd-podium">
           {[1, 0, 2].map((k) => { const st = res.standings[k]; if (!st) return <div key={k} className="hd-step empty" />; return (
@@ -254,7 +254,7 @@ export function Finale({ v, g, people, mySeat }) {
             </div>); })}
         </div>
         {res.standings[3] && <p className="hd-fourth">{ordinal(res.standings[3].place)}: {first(people[res.standings[3].seat])} · {res.standings[3].buckles} buckles · {res.standings[3].nuggets} nuggets</p>}
-        {maxStep > 4 ? <button className="hd-btn hd-gold hd-wide" onClick={next} data-test="hd-fin-next">The pot</button> : <button className="hd-btn hd-gold hd-wide" onClick={() => navigate('/party')}>Back to Hoedown</button>}
+        {maxStep > 4 ? <button className="hd-btn hd-gold hd-wide" onClick={next} data-test="hd-fin-next">The pot</button> : <button className="hd-btn hd-gold hd-wide" onClick={() => navigate('/party')}>Back to THE GFR Party</button>}
       </div>}
       {step === 5 && <div className="hd-fin-card hd-payout" data-test="hd-payouts">
         <p className="hd-kicker">The pot · {money(v.payouts.reduce((a, x) => a + x.amount, 0))}</p>
@@ -266,7 +266,7 @@ export function Finale({ v, g, people, mySeat }) {
             </li>))}
         </ol>
         <p className="hd-fine">Paid into each bank as play money. Side bets were settled after each mini game.</p>
-        <button className="hd-btn hd-primary hd-wide" onClick={() => navigate('/party')}>Back to Hoedown</button>
+        <button className="hd-btn hd-primary hd-wide" onClick={() => navigate('/party')}>Back to THE GFR Party</button>
       </div>}
     </div>
   );
