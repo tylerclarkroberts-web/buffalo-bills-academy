@@ -110,7 +110,7 @@ export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone
         const k = Math.min(1, (t - 0.75) / 0.18), sc = 1 + (1 - k) * 1.4;
         x.save(); x.translate(w / 2, h * 0.82); x.scale(sc, sc); x.rotate(-0.08);
         x.fillStyle = P5.paper; burst(x, 0, 0, w * 0.55, w * 0.38, 16, 7); x.fill(); x.lineWidth = 5; x.strokeStyle = P5.ink; x.stroke();
-        ransom(x, title, 0, -8, Math.min(46, w / (title.length * 0.58)), { seed: 11, rot: 0, maxW: w * 0.9 });
+        ransom(x, title, 0, -8, Math.min(46, w / (title.length * 0.8)), { seed: 11, rot: 0, maxW: w * 0.84 });
         if (sub) shout(x, sub, 0, 40, 18, { fill: P5.ink, shadow: P5.red, stroke: P5.paper, rot: 0 });
         x.restore();
       }
