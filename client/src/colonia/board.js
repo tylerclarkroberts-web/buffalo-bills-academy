@@ -1,316 +1,1007 @@
-// Colonia's board: flat-shaded diamonds on a 2D canvas, with the Barn's own bug sprites standing on them, and a
-// small timeline that acts out what just happened (walks, blows, deaths, captures) on top of the settled state.
-import { TRIBES, PICK, maxHp } from '../../../server/colonia/rules.js';
-import { BY_ID } from '../../../server/engine/creatures.js';
-import { spriteCanvas } from '../barn/sprite.js';
+// Three.js Orthographic 3D board stage: 4x4 chunked terrain diffing, instanced soft fog clouds,
+// per-unit & per-city diffing, death ghosts / fog fades, smart picking, and zero-rerender projection.
 
-export const TW = 76, TH = 38;
-export const COLORS = ['#e8543a', '#3a8fe8', '#e8b93a', '#a866e8'];
-const INK = '#1b120b';
-const LAND = { // top, left face, right face (rgb), and how high the tile stands
-  field: [[165, 216, 96], [111, 156, 58], [91, 132, 48], 0],
-  forest: [[120, 190, 86], [79, 138, 56], [66, 117, 47], 0],
-  rock: [[196, 188, 174], [141, 133, 119], [119, 112, 99], 7],
-  water: [[92, 195, 238], [58, 143, 192], [47, 122, 168], -4],
-};
-const DEPTH = 12;
-// the ground each tribe's land takes on: red clay, slate, deep moss, sulphur
-const SOIL = { ants: '#d9623a', ironclads: '#8a8ea6', sticks: '#1f7a3a', bombardiers: '#e0b528' };
-/** The sprite of the Barn species that plays this unit for this tribe (cached by the Barn), or null if it cannot be drawn. */
-export function unitSprite(type, tribe) { try { return spriteCanvas(BY_ID[(TRIBES[tribe] || TRIBES.ants).cast[type]], null, undefined, 2); } catch { return null; } }
+import * as THREE from 'three';
+import { PICK, dist, isSieged, maxHp } from '../../../server/colonia/rules.js';
+import {
+  CHUNK_SIZE, CLOUD_GEO, COLORS, MAT_CLOUD, MAT_SOLID,
+  buildBasePedestal, buildChunkMeshes, buildCityGroup, chunkSignature, cityName, citySignature, hash2, unitStandTransform,
+} from './meshes3d.js';
+import { buildUnitGroup } from './units3d.js';
 
-/** Top corner of a tile's diamond, before the camera. Works for the in-between places a walking bug passes through. */
-export const toScreen = (x, y) => [(x - y) * TW / 2, (x + y) * TH / 2];
-/** The tile under a point (camera already taken off). */
-export const toTile = (px, py) => { const u = px / (TW / 2), v = py / (TH / 2); return [Math.floor((u + v) / 2), Math.floor((v - u) / 2)]; };
+export { COLORS };
 
-/** A steady 0..1 for a tile, so its tufts and trees sit in the same place every frame. */
-function hash(x, y, k = 0) { let n = (x * 374761393 + y * 668265263 + k * 1442695041) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }
-const rgb = ([r, g, b], f = 1) => `rgb(${Math.min(255, r * f) | 0},${Math.min(255, g * f) | 0},${Math.min(255, b * f) | 0})`;
-function diamond(c, sx, sy) { c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + TW / 2, sy + TH / 2); c.lineTo(sx, sy + TH); c.lineTo(sx - TW / 2, sy + TH / 2); c.closePath(); }
-function poly(c, pts, fill, stroke) { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = 1.2; c.stroke(); } }
-function label(c, text, x, y, size, fill, stroke) {
-  c.font = `800 ${size}px Inter, system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-  if (stroke) { c.lineWidth = 3; c.strokeStyle = stroke; c.lineJoin = 'round'; c.strokeText(text, x, y); }
-  c.fillStyle = fill; c.fillText(text, x, y);
+// ---------------------------------------------------------------- event timeline
+const QUIET = new Set(['end', 'research', 'left']);
+const ease = (p) => p * p * (3 - 2 * p);
+const mix = (a, b, p) => a + (b - a) * p;
+
+function eventDur(e) {
+  if (e.k === 'move') return Math.min(560, Math.max(220, (e.path?.length || 1) * 135));
+  if (e.k === 'attack') return 580;
+  return 340;
 }
 
-function tree(c, x, y, s) {
-  c.fillStyle = '#6b4526'; c.fillRect(x - 1.5, y - 3, 3, 5);
-  for (const [dy, w] of [[-3, 1], [-3 - s * 0.55, 0.72]]) {
-    poly(c, [[x, y + dy - s], [x + s * 0.62 * w, y + dy], [x - s * 0.62 * w, y + dy]], '#2f6b2a');
-    poly(c, [[x, y + dy - s], [x, y + dy], [x - s * 0.62 * w, y + dy]], '#3f8736'); // the lit side
-  }
-}
-function bush(c, x, y, r) { // a round-topped tree, so the woods are not all pines
-  c.fillStyle = '#6b4526'; c.fillRect(x - 1.5, y - 4, 3, 6);
-  c.beginPath(); c.arc(x, y - 4 - r * 0.8, r, 0, 7); c.fillStyle = '#2f6b2a'; c.fill();
-  c.beginPath(); c.arc(x - r * 0.25, y - 4 - r, r * 0.68, 0, 7); c.fillStyle = '#4c9a3f'; c.fill();
-}
-function decor(c, t, x, y, sx, cy) {
-  const f = hash(x, y, 22) < 0.5 ? -1 : 1; // half the tiles are mirrored
-  if (t.t === 'field' && !t.res && !t.b && !t.road && t.m === undefined) {
-    const flowers = hash(x, y, 20) < 0.3;
-    c.strokeStyle = 'rgba(60,110,35,.55)'; c.lineWidth = 1.2;
-    for (let k = 0; k < 3; k++) {
-      const gx = sx + (hash(x, y, k) - 0.5) * 34, gy = cy + (hash(x, y, k + 9) - 0.5) * 12;
-      if (flowers) { c.fillStyle = ['#fff6e0', '#ffd23a', '#ff9ac2'][k]; c.fillRect(gx - 1.5, gy - 1.5, 3, 3); }
-      else { c.beginPath(); c.moveTo(gx - 2.5, gy - 3.5); c.lineTo(gx, gy); c.lineTo(gx + 2.5, gy - 3.5); c.stroke(); }
-    }
-  }
-  if (t.t === 'forest') {
-    const v = Math.floor(hash(x, y, 21) * 3); // all pines, a round tree at the back, or round trees in front
-    [[11, -3, 14], [-15, 1, 12], [-1, 7, 11]].forEach(([dx, dy, s], k) => {
-      const tx = sx + f * dx + (hash(x, y, k) - 0.5) * 5, ts = s + hash(x, y, k + 5) * 3;
-      if ((v === 1 && !k) || (v === 2 && k)) bush(c, tx, cy + dy, ts * 0.55); else tree(c, tx, cy + dy, ts);
-    });
-  }
-  if (t.t === 'rock') {
-    const X = (d) => sx + f * d, [lit, dark, lit2, dark2] = f > 0 ? ['#b8af9f', '#8f8779', '#aaa192', '#857d70'] : ['#8f8779', '#b8af9f', '#857d70', '#aaa192']; // the light stays on the left
-    poly(c, [[X(-3), cy - 21], [X(-3), cy + 5], [X(-20), cy + 4]], lit); poly(c, [[X(-3), cy - 21], [X(15), cy + 3], [X(-3), cy + 5]], dark);
-    if (hash(x, y, 23) < 0.7) { poly(c, [[X(12), cy - 9], [X(12), cy + 6], [X(3), cy + 6]], lit2); poly(c, [[X(12), cy - 9], [X(21), cy + 5], [X(12), cy + 6]], dark2); }
-  }
-  if (t.t === 'water') { c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1.5; [[-10, -2], [8, 4]].forEach(([dx, dy], k) => { const wx = sx + f * dx + (hash(x, y, k) - 0.5) * 8; c.beginPath(); c.moveTo(wx - 6, cy + dy); c.quadraticCurveTo(wx, cy + dy - 3, wx + 6, cy + dy); c.stroke(); }); }
-  if (t.res === 'crumb') {
-    c.beginPath(); c.ellipse(sx, cy + 3, 8, 6.5, 0, 0, 7); c.fillStyle = '#dba55c'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.3; c.stroke();
-    c.fillStyle = '#6b3d1e'; for (const [dx, dy] of [[-3, 1], [2, 5], [3, 0]]) c.fillRect(sx + dx - 1, cy + dy, 2, 2);
-  }
-  if (t.res === 'aphid') for (const [dx, dy] of [[-4, 11], [7, 12], [1, 16]]) {
-    c.beginPath(); c.ellipse(sx + dx, cy + dy - 4, 4.5, 3.2, 0, 0, 7); c.fillStyle = '#c8f56a'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.1; c.stroke();
-    c.fillStyle = INK; c.fillRect(sx + dx + 2, cy + dy - 5, 1.2, 1.2);
-  }
-  if (t.res === 'fish') for (const [dx, dy, f] of [[-8, 1, 1], [7, 7, -1]]) {
-    poly(c, [[sx + dx - 7 * f, cy + dy], [sx + dx - 12 * f, cy + dy - 4], [sx + dx - 12 * f, cy + dy + 4]], '#ff9d4d', INK);
-    c.beginPath(); c.ellipse(sx + dx, cy + dy, 7.5, 4, 0, 0, 7); c.fillStyle = '#ffb36b'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke();
-    c.fillStyle = INK; c.fillRect(sx + dx + 3.5 * f - 0.6, cy + dy - 1.5, 1.3, 1.3);
-  }
-  if (t.b === 'port') { // a short pier on posts
-    c.fillStyle = '#6b4526'; for (const dx of [-12, 0, 12]) c.fillRect(sx + dx - 1.5, cy + 2, 3, 9);
-    c.fillStyle = '#c08a4e'; c.strokeStyle = INK; c.lineWidth = 1.3; c.beginPath(); c.roundRect(sx - 16, cy - 3, 32, 8, 2); c.fill(); c.stroke();
-    c.strokeStyle = 'rgba(27,18,11,.45)'; c.lineWidth = 1; for (const dx of [-8, 0, 8]) { c.beginPath(); c.moveTo(sx + dx, cy - 3); c.lineTo(sx + dx, cy + 5); c.stroke(); }
-  }
-  if (t.ruin) { // two broken pillars and a glint
-    c.fillStyle = '#d6d0c2'; c.strokeStyle = INK; c.lineWidth = 1.3;
-    for (const [dx, h] of [[-8, 15], [6, 9]]) { c.beginPath(); c.rect(sx + dx - 4, cy + 8 - h, 8, h); c.fill(); c.stroke(); c.beginPath(); c.rect(sx + dx - 5.5, cy + 6, 11, 3.5); c.fill(); c.stroke(); }
-    label(c, '✦', sx + 1, cy - 12, 12, '#fff36b', INK);
-  }
-  if (t.res === 'quartz') for (const [dx, h] of [[-9, 11], [0, 16], [8, 9]]) {
-    poly(c, [[sx + dx, cy + 9 - h], [sx + dx + 4, cy + 12 - h], [sx + dx + 4, cy + 9], [sx + dx - 4, cy + 9], [sx + dx - 4, cy + 12 - h]], '#7fe3ff', INK);
-    poly(c, [[sx + dx, cy + 9 - h], [sx + dx + 4, cy + 12 - h], [sx + dx + 4, cy + 9], [sx + dx, cy + 9]], '#3fb6e0');
-  }
-  const blob = (dx, dy, rx, ry, fill) => { c.beginPath(); c.ellipse(sx + dx, cy + dy, rx, ry, 0, Math.PI, 0); c.closePath(); c.fillStyle = fill; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.3; c.stroke(); };
-  if (t.b === 'mine') { // a pit with a prop and the quartz it has dug
-    c.beginPath(); c.ellipse(sx, cy + 6, 11, 5.5, 0, 0, 7); c.fillStyle = INK; c.fill();
-    c.strokeStyle = '#6b4526'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(sx - 11, cy + 6); c.lineTo(sx - 9, cy - 5); c.lineTo(sx + 9, cy - 5); c.lineTo(sx + 11, cy + 6); c.stroke();
-    poly(c, [[sx + 13, cy + 9], [sx + 16, cy + 1], [sx + 19, cy + 9]], '#7fe3ff', INK);
-  }
-  if (t.b === 'tap') { c.fillStyle = '#c9c2b4'; c.strokeStyle = INK; c.lineWidth = 1.2; c.beginPath(); c.roundRect(sx - 4, cy + 4, 9, 8, 2); c.fill(); c.stroke(); c.fillStyle = '#f0a92b'; c.fillRect(sx - 2.5, cy + 5.5, 6, 2.5); }
-  if (t.b === 'compost') { blob(0, 10, 14, 11, '#6b4a2a'); c.fillStyle = '#7fd43a'; for (const [dx, dy] of [[-6, 3], [2, 1], [6, 6], [-1, 6]]) c.fillRect(sx + dx, cy + dy, 2.5, 2.5); }
-  if (t.b === 'works') { c.fillStyle = '#a8692f'; c.strokeStyle = INK; c.lineWidth = 1.4; c.beginPath(); c.roundRect(sx - 9, cy - 6, 18, 17, 4); c.fill(); c.stroke(); c.fillStyle = '#f0a92b'; c.fillRect(sx - 9, cy - 1, 18, 3); c.fillRect(sx - 9, cy + 5, 18, 2); }
-  if (t.b === 'kiln') { blob(0, 11, 13, 16, '#b5533a'); c.beginPath(); c.ellipse(sx, cy + 11, 5, 6, 0, Math.PI, 0); c.closePath(); c.fillStyle = '#ffb23a'; c.fill(); c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.arc(sx + 3, cy - 12, 3.5, 0, 7); c.arc(sx + 7, cy - 18, 2.5, 0, 7); c.fill(); }
-  if (t.b === 'brood') for (const [dx, dy] of [[-8, 6], [0, 2], [8, 6], [-3, 10], [5, 11]]) { c.beginPath(); c.ellipse(sx + dx, cy + dy, 4.5, 6, 0, 0, 7); c.fillStyle = '#fff6e0'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke(); }
-  if (t.b === 'stone') { c.fillStyle = '#d6d0c2'; c.strokeStyle = INK; c.lineWidth = 1.3; for (const [dx, dy, w] of [[-12, 4, 24], [-8, -3, 16], [-4, -10, 8]]) { c.beginPath(); c.rect(sx + dx, cy + dy, w, 7); c.fill(); c.stroke(); } }
-  if (t.b === 'canopy') { c.strokeStyle = '#6b4526'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(sx - 9, cy + 10); c.lineTo(sx - 9, cy - 4); c.moveTo(sx + 9, cy + 10); c.lineTo(sx + 9, cy - 4); c.stroke(); c.fillStyle = '#c08a4e'; c.strokeStyle = INK; c.lineWidth = 1.3; c.beginPath(); c.roundRect(sx - 14, cy - 7, 28, 6, 2); c.fill(); c.stroke(); blob(0, -7, 12, 8, '#7fd43a'); }
-  if (t.b === 'vent') { blob(0, 11, 13, 10, '#e0b528'); c.beginPath(); c.ellipse(sx, cy + 2, 5, 2.5, 0, 0, 7); c.fillStyle = INK; c.fill(); c.fillStyle = 'rgba(255,255,255,.6)'; c.beginPath(); c.arc(sx - 2, cy - 7, 4, 0, 7); c.arc(sx + 3, cy - 14, 3, 0, 7); c.fill(); }
-  if (t.b === 'garden') for (const [dx, dy, r] of [[-7, 4, 7], [7, 7, 5.5]]) {
-    c.fillStyle = '#f3e7c8'; c.fillRect(sx + dx - 1.5, cy + dy - 2, 3, 7);
-    c.beginPath(); c.ellipse(sx + dx, cy + dy - 2, r, r * 0.75, 0, Math.PI, 0); c.closePath(); c.fillStyle = '#d8402f'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke();
-    c.fillStyle = '#fff'; c.fillRect(sx + dx - 3, cy + dy - 5, 2, 2); c.fillRect(sx + dx + 1.5, cy + dy - 4, 1.5, 1.5);
-  }
-}
-/** A mound grows with its level: a wider dome, then side chambers, with its owner's flag and level beside it. */
-const HILL = { ants: '#c4613c', ironclads: '#aeaaa0', sticks: '#93703f', bombardiers: '#d8b03a' }; // clay, stone, twigs, sulphur
-function mound(c, m, sx, cy, tribe) {
-  const L = Math.min(m.level, 5), R = 21 + L * 2.2, base = cy + 9;
-  const dome = (x, r) => { c.beginPath(); c.ellipse(x, base, r, r * 0.82, 0, Math.PI, 0); c.closePath(); c.fillStyle = HILL[tribe] || '#b9824f'; c.fill(); c.strokeStyle = INK; c.lineWidth = 2; c.stroke(); };
-  const rim = (a, k) => [sx + Math.cos(a) * R * k, base + Math.sin(a) * R * 0.82 * k]; // a point on the big dome, k of the way out
-  if (L >= 2) dome(sx - R * 0.72, R * 0.5);
-  if (L >= 3) dome(sx + R * 0.72, R * 0.5);
-  dome(sx, R);
-  c.beginPath(); c.ellipse(sx - R * 0.28, base - R * 0.42, R * 0.34, R * 0.2, -0.5, 0, 7); c.fillStyle = 'rgba(255,225,170,.35)'; c.fill();
-  if (tribe === 'ants') { c.fillStyle = '#7d3220'; for (const [a, k] of [[-2.6, 0.7], [-1.9, 0.5], [-1.2, 0.75], [-0.6, 0.6], [-0.3, 0.85]]) { const [px, py] = rim(a, k); c.fillRect(px - 1.5, py - 1.5, 3, 3); } }
-  if (tribe === 'ironclads') { // laid stone: courses and joints
-    c.strokeStyle = 'rgba(27,18,11,.4)'; c.lineWidth = 1.2;
-    for (const k of [0.5, 0.78]) { c.beginPath(); c.ellipse(sx, base, R * k, R * 0.82 * k, 0, Math.PI, 0); c.stroke(); }
-    for (const a of [-2.5, -1.9, -1.2, -0.6]) { c.beginPath(); c.moveTo(...rim(a, 0.78)); c.lineTo(...rim(a, 1)); c.stroke(); }
-  }
-  if (tribe === 'sticks') for (const [a, l] of [[-2.4, 9], [-1.85, 14], [-1.3, 12], [-0.75, 9]]) { // twigs poke out of the pile
-    const [px, py] = rim(a, 0.85), ex = px + Math.cos(a) * l, ey = py + Math.sin(a) * l;
-    c.strokeStyle = '#5a3a1c'; c.lineWidth = 2.4; c.lineCap = 'round'; c.beginPath(); c.moveTo(px, py); c.lineTo(ex, ey); c.stroke();
-    c.fillStyle = '#4c9a3f'; c.fillRect(ex - 2, ey - 2, 4, 4);
-  }
-  if (tribe === 'bombardiers') { // a crater that smokes
-    c.beginPath(); c.ellipse(sx, base - R * 0.78, R * 0.3, R * 0.09, 0, 0, 7); c.fillStyle = INK; c.fill();
-    c.fillStyle = 'rgba(255,255,255,.65)'; c.beginPath(); c.arc(sx + 2, base - R * 0.78 - 9, 5, 0, 7); c.arc(sx + 7, base - R * 0.78 - 18, 3.5, 0, 7); c.fill();
-  }
-  c.beginPath(); c.ellipse(sx, base, 7.5, 7, 0, Math.PI, 0); c.closePath(); c.fillStyle = INK; c.fill();
-  const fx = sx - R * 0.55, fy = base - R * 0.6; // the flag flies on the left; a bug's health sits on the right
-  c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(fx, fy + 6); c.lineTo(fx, fy - 20); c.stroke();
-  c.fillStyle = m.owner >= 0 ? COLORS[m.owner] : '#efe6d0'; c.lineWidth = 1.5; c.beginPath(); c.roundRect(fx - 21, fy - 21, 21, 14, 2); c.fill(); c.stroke();
-  label(c, `${m.cap >= 0 ? '★' : ''}${m.level}`, fx - 10.5, fy - 13.5, 11, m.owner >= 0 ? '#fff' : INK);
-  if (m.wall) { c.fillStyle = '#a9a294'; c.strokeStyle = INK; c.lineWidth = 1.4; for (let k = -3; k <= 3; k++) { const wx = sx + k * (R / 3.2), wy = base + 5 - Math.abs(k) * 1.6; c.beginPath(); c.roundRect(wx - 5, wy - 4, 10, 8, 1.5); c.fill(); c.stroke(); } }
-  if (m.picks?.length) label(c, '!', sx + R * 0.7, base - R * 0.9, 18, '#fff36b', INK);
-}
-/** A mark for each kind of bug, drawn around (0,0), so they can be told apart at board size. Grunts go without. */
-export const BADGE = {
-  shield: (c) => poly(c, [[-4, -4.5], [4, -4.5], [4, 1], [0, 5], [-4, 1]], '#8fb7e8', INK),
-  spitter: (c) => { poly(c, [[0, -5.5], [3.4, 0.5], [-3.4, 0.5]], '#4fae2a'); c.beginPath(); c.arc(0, 1.5, 3.6, 0, 7); c.fill(); },
-  hopper: (c) => { c.strokeStyle = INK; c.lineWidth = 1.8; for (const d of [-3.5, 0.5]) { c.beginPath(); c.moveTo(d, -4); c.lineTo(d + 4, 0); c.lineTo(d, 4); c.stroke(); } },
-  bomber: (c) => { c.beginPath(); c.arc(-0.5, 1, 4, 0, 7); c.fillStyle = INK; c.fill(); c.fillStyle = '#ff7a2b'; c.fillRect(2, -5.5, 3, 3); },
-  scout: (c) => { c.beginPath(); c.ellipse(0, 0, 5.2, 3.3, 0, 0, 7); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke(); c.beginPath(); c.arc(0, 0, 1.8, 0, 7); c.fillStyle = INK; c.fill(); },
-  stinger: (c) => poly(c, [[0, -6], [3, 4], [-3, 4]], '#ffd23a', INK),
-  borer: (c) => { poly(c, [[-4.5, -4], [4.5, -4], [0, 5.5]], '#b9b3a6', INK); c.beginPath(); c.moveTo(-2.8, -1); c.lineTo(2.8, -1); c.stroke(); },
-  nurse: (c) => { c.fillStyle = '#e23b3b'; c.fillRect(-1.7, -5, 3.4, 10); c.fillRect(-5, -1.7, 10, 3.4); },
-  giant: (c) => poly(c, [[-5, 4], [-5, -3], [-2.5, 0], [0, -5], [2.5, 0], [5, -3], [5, 4]], '#ffd23a', INK),
-};
-function bug(c, u, sx, uy, alpha, hot, tribe, lean = 0) {
-  const big = u.type === 'giant' ? 1.5 : u.type === 'scout' ? 0.8 : 1;
-  if (u.hp === undefined) c.globalAlpha = alpha; // a dying bug's disc goes with it
-  if (u.raft) { c.fillStyle = '#a8692f'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.roundRect(sx - 25, uy + 3, 50, 15, 5); c.fill(); c.stroke(); c.strokeStyle = 'rgba(27,18,11,.4)'; c.lineWidth = 1; for (const dx of [-12, 0, 12]) { c.beginPath(); c.moveTo(sx + dx, uy + 4); c.lineTo(sx + dx, uy + 17); c.stroke(); } }
-  c.beginPath(); c.ellipse(sx, uy + 9, 17 * big, 9 * big, 0, 0, 7); c.fillStyle = COLORS[u.owner]; c.fill(); c.strokeStyle = INK; c.lineWidth = 2; c.stroke(); // team colour underfoot
-  const spr = unitSprite(u.type, tribe);
-  c.globalAlpha = alpha; // only the bug fades (spent, or dying); its team colour stays readable
-  if (spr) { c.imageSmoothingEnabled = false; c.save(); c.translate(sx, uy + 9); c.rotate(lean); c.drawImage(spr, -18 * big, 4 - 36 * big, 36 * big, 36 * big); c.restore(); }
-  c.globalAlpha = 1;
-  if (u.hp !== undefined) {
-    c.fillStyle = INK; c.beginPath(); c.roundRect(sx + 8, uy + 5, 21, 13, 4); c.fill(); // beside the bug, where the bug in front cannot cover it
-    label(c, String(u.hp), sx + 18.5, uy + 12, 10, u.hp <= maxHp(u) / 2 ? '#ff9a8a' : '#fff');
-    if (u.vet) label(c, '★', sx - 15, uy - 12, 13, '#ffd23a', INK);
-    if (BADGE[u.type]) { // its kind, on the other side from its health
-      c.beginPath(); c.arc(sx - 19, uy + 11, 8.5, 0, 7); c.fillStyle = '#fff6e0'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke();
-      c.save(); c.translate(sx - 19, uy + 11); BADGE[u.type](c); c.restore();
-    }
-  }
-  if (hot) { c.beginPath(); c.arc(sx, uy - 3, 23, 0, 7); c.strokeStyle = '#ff2b2b'; c.lineWidth = 3; c.stroke(); }
-}
-
-// ---------------------------------------------------------------- acting out events
-const DUR = { move: 240, attack: 520 }, QUIET = new Set(['end', 'research', 'left']);
-const ease = (p) => p * p * (3 - 2 * p), mix = (a, b, p) => a + (b - a) * p;
-/** Lay the events end to end. `end` is when the last one finishes (ms). */
 export function makeTimeline(events) {
   let at = 0;
-  const slots = events.filter((e) => !QUIET.has(e.k)).map((e) => { const s = { e, at, dur: DUR[e.k] || 340 }; at += s.dur; return s; });
+  const slots = (events || [])
+    .filter((e) => !QUIET.has(e.k))
+    .map((e) => {
+      const s = { e, at, dur: eventDur(e) };
+      at += s.dur;
+      return s;
+    });
   return { slots, end: at };
 }
-/**
- * Where everything is `t` ms into a timeline: bugs that have yet to walk wait where they started, the one whose
- * turn it is moves, and bugs that die in it stay on the board until their blow lands.
- */
-function scene(tl, t) {
-  const pos = new Map(), unborn = new Set(), dead = new Map(), marks = [];
+
+function evaluateTimeline(tl, t, isCalm = false) {
+  const pos = new Map();
+  const unborn = new Set();
+  const dead = new Map();
+  const marks = [];
+  const opening = new Map();
+  const rings = [];
+  const shots = [];
+  const blasts = [];
+  const bursts = [];
+  let shake = 0;
+
   const hold = (id, x, y) => { if (!pos.has(id)) pos.set(id, { x, y }); };
+
   for (const s of tl.slots) {
-    const e = s.e, p = (t - s.at) / s.dur, now = p >= 0 && p < 1, later = p < 0;
-    if (e.k === 'move') { // a walk bobs, and leans the way it is going
-      if (now) { const d = Math.sin(Math.PI * p); pos.set(e.id, { x: mix(e.fx, e.x, ease(p)), y: mix(e.fy, e.y, ease(p)), bob: d, lean: Math.sign(e.x - e.fx - e.y + e.fy) * d * 0.2 }); } else if (later) hold(e.id, e.fx, e.fy);
-    }
-    if (e.k === 'attack') {
-      if (e.killed) dead.set(e.foeId, { type: e.foeType, owner: e.foe, x: e.x, y: e.y, s });
-      if (e.died) dead.set(e.id, { type: e.type, owner: e.p, x: e.fx, y: e.fy, s });
-      if (later) { hold(e.id, e.fx, e.fy); hold(e.foeId, e.x, e.y); }
+    const e = s.e;
+    const p = (t - s.at) / s.dur;
+    const now = p >= 0 && p < 1;
+    const later = p < 0;
+
+    if (e.k === 'move') {
+      if ((now || later) && e.opened) {
+        const op = later ? 0 : p;
+        for (const [ox, oy] of e.opened) opening.set(`${ox},${oy}`, op);
+      }
       if (now) {
-        if (Math.max(Math.abs(e.x - e.fx), Math.abs(e.y - e.fy)) > 1) { // from range a shot flies and the shooter stays put
-          pos.set(e.id, { x: e.fx, y: e.fy });
-          if (p < 0.3) marks.push({ shot: Math.sin(Math.PI * p / 0.3), x: mix(e.fx, e.x, p / 0.3), y: mix(e.fy, e.y, p / 0.3) });
-        } else {
-          const q = e.took && p > 0.5 ? 0.35 + 0.65 * ease((p - 0.5) * 2) : 0.35 * Math.sin(Math.PI * p); // lunge, then back (or on in, if it took the ground)
-          pos.set(e.id, { x: mix(e.fx, e.x, q), y: mix(e.fy, e.y, q) });
-        }
-        pos.set(e.foeId, { x: e.x + (p > 0.3 && p < 0.6 ? Math.sin(p * 60) * 0.06 : 0), y: e.y });
-        if (p > 0.3) marks.push({ text: `-${e.dmg}`, x: e.x, y: e.y, p: (p - 0.3) / 0.7, color: '#ff5a4a' });
-        if (p > 0.45 && e.back) marks.push({ text: `-${e.back}`, x: e.fx, y: e.fy, p: (p - 0.45) / 0.55, color: '#ffb23a' });
-        if (p > 0.5 && e.killed) marks.push({ dust: (p - 0.5) * 2, x: e.x, y: e.y });
-        if (p > 0.5 && e.died) marks.push({ dust: (p - 0.5) * 2, x: e.fx, y: e.fy });
+        const pts = [[e.fx, e.fy], ...(e.path || [[e.x, e.y]])];
+        const segs = Math.max(1, pts.length - 1);
+        const idx = Math.min(segs - 1, Math.floor(p * segs));
+        const sp = p * segs - idx;
+        const a = pts[idx];
+        const b = pts[idx + 1] || a;
+        const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+        const alpha = e.fromFog ? Math.min(1, p / 0.35) : e.toFog && p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1;
+        pos.set(e.id, {
+          x: mix(a[0], b[0], ease(sp)),
+          y: mix(a[1], b[1], ease(sp)),
+          hop: isCalm ? 0 : Math.sin(Math.PI * sp) * 0.32,
+          yaw,
+          alpha,
+        });
+      } else if (later) {
+        hold(e.id, e.fx, e.fy);
       }
     }
-    if (e.k === 'train' || e.choice === 'giant') { if (later) unborn.add(e.id); if (now) marks.push({ ring: COLORS[e.p], x: e.x, y: e.y, p }); }
-    if (e.k === 'pick' && now) marks.push({ text: PICK[e.choice].name, x: e.x, y: e.y, p, color: '#fff36b' });
-    if (e.k === 'ruin' && now) marks.push({ text: e.reward === 'sugar' ? '+8 sugar' : e.reward === 'tech' ? 'A tech!' : '★ Veteran', x: e.x, y: e.y, p, color: '#fff36b' });
-    if (e.k === 'road' && now) marks.push({ ring: '#e2c58f', x: e.x, y: e.y, p });
-    if (e.vet && p > 0.6 && now) marks.push({ text: '★ Veteran', x: e.x, y: e.y, p: (p - 0.6) / 0.4, color: '#ffd23a' });
-    if (e.k === 'capture' && now) { marks.push({ ring: COLORS[e.p], x: e.x, y: e.y, p }); marks.push({ text: 'Taken!', x: e.x, y: e.y, p, color: '#fff', size: 24 }); }
-    if ((e.k === 'gather' || e.k === 'build') && now) { marks.push({ ring: '#fff', x: e.x, y: e.y, p }); marks.push({ text: `+${e.pop}`, x: e.mx, y: e.my, p, color: '#b8ff7a' }); }
+
+    if (e.k === 'attack') {
+      const hasFx = e.fx !== undefined && e.fy !== undefined;
+      const hasTo = e.x !== undefined && e.y !== undefined;
+      if (e.killed && hasTo && e.foeId !== undefined) dead.set(e.foeId, { type: e.foeType, owner: e.foe, x: e.x, y: e.y, s });
+      if (e.died && hasFx && e.id !== undefined) dead.set(e.id, { type: e.type, owner: e.p, x: e.fx, y: e.fy, s });
+      for (const sp of e.splash || []) if (sp.killed) dead.set(sp.id, { type: sp.type, owner: sp.owner, x: sp.x, y: sp.y, s });
+      if (later) {
+        if (hasFx && e.id !== undefined) hold(e.id, e.fx, e.fy);
+        if (hasTo && e.foeId !== undefined) hold(e.foeId, e.x, e.y);
+      }
+      if (now) {
+        const sx0 = hasFx ? e.fx : (hasTo ? e.x - 1 : 0);
+        const sy0 = hasFx ? e.fy : (hasTo ? e.y - 1 : 0);
+        const tx0 = hasTo ? e.x : sx0 + 1;
+        const ty0 = hasTo ? e.y : sy0 + 1;
+        const range = dist(sx0, sy0, tx0, ty0);
+        const yaw = Math.atan2(tx0 - sx0, ty0 - sy0);
+
+        if (range > 1 || e.fromFog || e.toFog) {
+          if (hasFx && e.id !== undefined) pos.set(e.id, { x: sx0, y: sy0, yaw });
+          const bomb = e.type === 'bomber';
+          const hitAt = bomb ? 0.4 : 0.32;
+          if (p < hitAt) {
+            const q = p / hitAt;
+            shots.push({
+              x: mix(sx0, tx0, q),
+              y: mix(sy0, ty0, q),
+              arc: isCalm ? 0.2 : Math.sin(Math.PI * q) * (bomb ? 1.1 : 0.52),
+              kind: bomb ? 'bomb' : 'spit',
+            });
+          } else if (bomb && p < 0.72 && hasTo) {
+            const bp = (p - hitAt) / 0.32;
+            blasts.push({ x: tx0, y: ty0, p: bp });
+            if (!isCalm) shake = Math.sin(bp * 28) * (1 - bp) * 0.14;
+          } else if (!bomb && p < 0.56 && hasTo) {
+            rings.push({ x: tx0, y: ty0, p: (p - hitAt) / 0.24, color: 0x9cf55b });
+          }
+          if (hasTo && e.foeId !== undefined) {
+            pos.set(e.foeId, {
+              x: tx0 + (!isCalm && p > hitAt && p < 0.65 ? Math.sin(p * 60) * 0.07 : 0),
+              y: ty0,
+              yaw: yaw + Math.PI,
+            });
+          }
+        } else {
+          let q = 0;
+          if (p < 0.32) q = isCalm ? 0.2 : 0.44 * ease(p / 0.32);
+          else if (p < 0.44) {
+            q = isCalm ? 0.2 : 0.44;
+            rings.push({ x: tx0, y: ty0, p: (p - 0.32) / 0.12, color: 0xffffff });
+          } else {
+            q = e.took ? 0.44 + 0.56 * ease((p - 0.44) / 0.56) : (isCalm ? 0.2 : 0.44) * (1 - ease((p - 0.44) / 0.36));
+          }
+          if (e.id !== undefined) pos.set(e.id, { x: mix(sx0, tx0, q), y: mix(sy0, ty0, q), yaw });
+          let dq = 0;
+          if (e.back && !e.killed && p > 0.5 && p < 0.78 && !isCalm) dq = 0.28 * Math.sin((Math.PI * (p - 0.5)) / 0.28);
+          if (e.foeId !== undefined) {
+            pos.set(e.foeId, {
+              x: mix(tx0, sx0, dq) + (!isCalm && p > 0.34 && p < 0.52 ? Math.sin(p * 65) * 0.06 : 0),
+              y: mix(ty0, sy0, dq),
+              yaw: yaw + Math.PI,
+            });
+          }
+        }
+        if (p > 0.36 && hasTo) marks.push({ text: `-${e.dmg}`, x: tx0, y: ty0, p: (p - 0.36) / 0.64, color: '#ff5a4a' });
+        if (p > 0.38) {
+          for (const sp of e.splash || []) {
+            marks.push({ text: `-${sp.dmg}`, x: sp.x, y: sp.y, p: (p - 0.38) / 0.62, color: '#ffb23a' });
+            if (p > 0.55 && sp.killed) bursts.push({ x: sp.x, y: sp.y, p: (p - 0.55) / 0.45, color: COLORS[sp.owner % COLORS.length] });
+          }
+        }
+        if (p > 0.54 && e.back && hasFx) marks.push({ text: `-${e.back}`, x: sx0, y: sy0, p: (p - 0.54) / 0.46, color: '#ffb23a' });
+        if (p > 0.55 && e.killed && hasTo) bursts.push({ x: tx0, y: ty0, p: (p - 0.55) / 0.45, color: COLORS[e.foe % COLORS.length] });
+        if (p > 0.55 && e.died && hasFx) bursts.push({ x: sx0, y: sy0, p: (p - 0.55) / 0.45, color: COLORS[e.p % COLORS.length] });
+      }
+    }
+
+    if (e.k === 'heal' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0x5be36b });
+      marks.push({ text: `+${e.hp} hp`, x: e.x, y: e.y, p, color: '#8eff9c' });
+    }
+    if (e.k === 'link' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xffd23a });
+      if (e.cx !== undefined) rings.push({ x: e.cx, y: e.cy, p, color: 0xffd23a });
+      marks.push({ text: 'Linked +1', x: e.x, y: e.y, p, color: '#ffd23a' });
+    }
+    if ((e.k === 'train' || e.choice === 'giant') && e.id !== undefined) {
+      if (later) unborn.add(e.id);
+      if (now) rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(COLORS[e.p % COLORS.length]).getHex() });
+    }
+    if (e.k === 'pick' && now) marks.push({ text: PICK[e.choice]?.name || e.choice, x: e.x, y: e.y, p, color: '#fff36b' });
+    if (e.k === 'ruin' && now) marks.push({ text: e.note || (e.reward === 'sugar' ? '+8 sugar' : e.reward === 'tech' ? 'A tech!' : '★ Veteran'), x: e.x, y: e.y, p, color: '#fff36b' });
+    if (e.k === 'road' && now) rings.push({ x: e.x, y: e.y, p, color: 0xe2c58f });
+    if (e.vet && p > 0.6 && now && e.x !== undefined) marks.push({ text: '★ Veteran', x: e.x, y: e.y, p: (p - 0.6) / 0.4, color: '#ffd23a' });
+    if (e.k === 'capture' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(COLORS[e.p % COLORS.length]).getHex() });
+      marks.push({ text: 'Taken!', x: e.x, y: e.y, p, color: '#ffffff' });
+    }
+    if ((e.k === 'gather' || e.k === 'build') && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xffffff });
+      marks.push({ text: `+${e.pop}`, x: e.mx, y: e.my, p, color: '#b8ff7a' });
+    }
   }
+
   const ghosts = [];
   for (const [id, d] of dead) {
-    const p = (t - d.s.at) / d.s.dur; if (p >= 1) continue;
-    ghosts.push({ id, type: d.type, owner: d.owner, ...(pos.get(id) || d), alpha: p > 0.5 ? 1 - (p - 0.5) * 2 : 1 });
+    const p = (t - d.s.at) / d.s.dur;
+    if (p >= 1 || p < 0) continue;
+    ghosts.push({
+      id,
+      type: d.type,
+      owner: d.owner,
+      ...(pos.get(id) || d),
+      alpha: p > 0.55 ? Math.max(0, 1 - (p - 0.55) / 0.45) : 1,
+    });
   }
-  return { pos, unborn, ghosts, marks };
+
+  return { pos, unborn, ghosts, marks, opening, rings, shots, blasts, bursts, shake };
 }
 
-export function draw(c, g, { ox, oy, w, h, sel, moves = [], hits = [], me, anim = null, hop = 1 }) {
-  c.clearRect(0, 0, w, h);
-  const at = (list, x, y) => list.some((t) => t.x === x && t.y === y);
-  const tile = (x, y) => (x >= 0 && y >= 0 && x < g.size && y < g.size ? g.tiles[y * g.size + x] : null);
-  const ownerAt = (x, y) => { const t = tile(x, y), m = t && t.own !== undefined ? g.mounds[t.own] : null; return m ? m.owner : -1; };
-  for (let y = 0; y < g.size; y++) for (let x = 0; x < g.size; x++) {
-    const t = tile(x, y), [bx, by] = toScreen(x, y), sx = bx + ox;
-    if (sx < -TW || sx > w + TW || by + oy < -TH * 3 || by + oy > h + TH) continue;
-    if (!t) { // unexplored: cloud cover
-      diamond(c, sx, by + oy); c.fillStyle = rgb([196, 190, 214], 0.9 + hash(x, y) * 0.14); c.fill();
-      c.fillStyle = 'rgba(236,232,246,.85)';
-      for (let k = 0; k < 2; k++) { c.beginPath(); c.ellipse(sx + (hash(x, y, k) - 0.5) * 30, by + oy + TH / 2 + (hash(x, y, k + 3) - 0.5) * 10, 15 + hash(x, y, k + 6) * 7, 7.5, 0, 0, 7); c.fill(); }
-      continue;
+function disposeGroup(group) {
+  group.traverse((o) => {
+    if (o.isMesh && o.geometry) o.geometry.dispose();
+    if (o.isSprite && o.material && !o.material.userData?.shared) o.material.dispose();
+  });
+}
+
+const GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } = {}) {
+  const isCanvas = hostEl?.tagName === 'CANVAS';
+  const canvas = isCanvas ? hostEl : document.createElement('canvas');
+  if (!isCanvas && hostEl) {
+    canvas.className = 'co-canvas';
+    canvas.setAttribute('data-test', 'colonia-canvas');
+    hostEl.prepend(canvas);
+  }
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  } catch (e) {
+    if (!isCanvas) canvas.remove();
+    onError?.(e?.message || 'WebGL is unavailable on this device.');
+    return {
+      setState() {},
+      setAnim() {},
+      setCursor() {},
+      setProjectHandler() {},
+      panToTile() {},
+      ensureTileVisible() {},
+      zoomBy() {},
+      dispose() {},
+    };
+  }
+
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 80);
+
+  const hemi = new THREE.HemisphereLight(0xd9f2ff, 0x263142, 1.15);
+  scene.add(hemi);
+
+  const sun = new THREE.DirectionalLight(0xfff4dd, 1.48);
+  sun.position.set(14, 22, 10);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 2;
+  sun.shadow.camera.far = 55;
+  sun.shadow.bias = -0.0005;
+  scene.add(sun);
+
+  const rim = new THREE.DirectionalLight(0x8ec5ff, 0.35);
+  rim.position.set(-12, 9, -12);
+  scene.add(rim);
+
+  const terrainGroup = new THREE.Group();
+  const cityGroup = new THREE.Group();
+  const cloudGroup = new THREE.Group();
+  const markerGroup = new THREE.Group();
+  const unitGroup = new THREE.Group();
+  const ghostGroup = new THREE.Group();
+  const fxGroup = new THREE.Group();
+  scene.add(terrainGroup, cityGroup, markerGroup, unitGroup, ghostGroup, cloudGroup, fxGroup);
+
+  const ringGeo = new THREE.RingGeometry(0.32, 0.42, 24);
+  ringGeo.rotateX(-Math.PI / 2);
+  const dotGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.03, 16);
+  const selGeo = new THREE.RingGeometry(0.41, 0.48, 4);
+  selGeo.rotateX(-Math.PI / 2);
+  selGeo.rotateY(Math.PI / 4);
+  const curGeo = new THREE.RingGeometry(0.46, 0.51, 4);
+  curGeo.rotateX(-Math.PI / 2);
+  curGeo.rotateY(Math.PI / 4);
+  const torusGeo = new THREE.TorusGeometry(0.45, 0.055, 8, 24);
+  torusGeo.rotateX(Math.PI / 2);
+  const orbGeo = new THREE.IcosahedronGeometry(0.12, 1);
+  const cubeGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+
+  const matSel = new THREE.MeshBasicMaterial({ color: 0xfff36b, side: THREE.DoubleSide });
+  const matCur = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+  const matMove = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 });
+  const matHit = new THREE.MeshBasicMaterial({ color: 0xff3b5c, side: THREE.DoubleSide });
+  const matAim = new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide });
+
+  let projectCb = onProject || null;
+  let game = null;
+  let seats = [];
+  let hero = null;
+  let sel = null;
+  let aim = null;
+  let cursor = null;
+  let moves = [];
+  let hits = [];
+  let me = -1;
+  let myTurn = false;
+  let readyIds = new Set();
+  let anim = null;
+  let isCalm = false;
+
+  let pedestalMesh = null;
+  let boardSize = 0;
+  const chunkMap = new Map();
+  const cityMap = new Map();
+  const unitMap = new Map();
+  const ghostMap = new Map();
+  let cloudInst = null;
+  const dummy = new THREE.Object3D();
+
+  let targetX = 0;
+  let targetZ = 0;
+  let goalX = 0;
+  let goalZ = 0;
+  let viewHalfH = 3.6;
+  let goalHalfH = 3.6;
+  let width = 800;
+  let height = 600;
+  let dirty = true;
+  let disposed = false;
+  let rafId = 0;
+
+  const zoomLimits = () => ({ min: 2.2, max: Math.max(6.0, (game?.size || 15) * 0.65) });
+
+  function clampPan(gx, gz) {
+    const lim = game ? (game.size - 1) / 2 + 0.5 : 7;
+    return [Math.max(-lim, Math.min(lim, gx)), Math.max(-lim, Math.min(lim, gz))];
+  }
+
+  function updateCamera(shake = 0) {
+    const aspect = Math.max(0.3, width / Math.max(1, height));
+    camera.left = -viewHalfH * aspect;
+    camera.right = viewHalfH * aspect;
+    camera.top = viewHalfH;
+    camera.bottom = -viewHalfH;
+    camera.updateProjectionMatrix();
+    const d = 24;
+    camera.position.set(targetX + d + shake, d * 0.92, targetZ + d - shake * 0.5);
+    camera.lookAt(targetX + shake, 0, targetZ - shake * 0.5);
+  }
+
+  function resize() {
+    if (disposed) return;
+    const rect = canvas.parentElement?.getBoundingClientRect() || canvas.getBoundingClientRect();
+    width = Math.max(100, Math.round(rect.width));
+    height = Math.max(100, Math.round(rect.height));
+    renderer.setSize(width, height, false);
+    dirty = true;
+  }
+
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+  if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+  window.addEventListener('resize', resize);
+  resize();
+
+  function syncHighlights() {
+    while (markerGroup.children.length) markerGroup.remove(markerGroup.children[0]);
+    if (!game) return;
+    const S = game.size;
+    const half = (S - 1) / 2;
+    const yAt = (tx, ty) => {
+      const t = game.tiles[ty * S + tx];
+      return t?.t === 'water' ? -0.02 : t?.t === 'rock' ? 0.44 : 0.045;
+    };
+
+    if (cursor) {
+      const m = new THREE.Mesh(curGeo, matCur);
+      m.position.set(cursor.x - half, yAt(cursor.x, cursor.y) + 0.015, cursor.y - half);
+      markerGroup.add(m);
     }
-    const [top, left, right, lift] = LAND[t.t], sy = by + oy - lift, cy = sy + TH / 2;
-    poly(c, [[sx - TW / 2, cy], [sx, sy + TH], [sx, sy + TH + DEPTH + lift], [sx - TW / 2, cy + DEPTH + lift]], rgb(left));
-    poly(c, [[sx + TW / 2, cy], [sx, sy + TH], [sx, sy + TH + DEPTH + lift], [sx + TW / 2, cy + DEPTH + lift]], rgb(right));
-    diamond(c, sx, sy); c.fillStyle = rgb(top, 0.95 + hash(x, y) * 0.1); c.fill(); c.strokeStyle = 'rgba(27,18,11,.1)'; c.lineWidth = 1; c.stroke();
-    const o = ownerAt(x, y);
-    if (o >= 0) {
-      diamond(c, sx, sy); c.globalAlpha = t.t === 'water' ? 0.1 : 0.24; c.fillStyle = SOIL[g.players[o]?.tribe] || COLORS[o]; c.fill(); c.globalAlpha = 1;
-      // a border wherever the land next door is not this colony's
-      const P = [[sx, sy + 3], [sx + TW / 2 - 6, cy], [sx, sy + TH - 3], [sx - TW / 2 + 6, cy]];
-      c.strokeStyle = COLORS[o]; c.lineWidth = 2.5; c.lineCap = 'round';
-      [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy], k) => { if (ownerAt(x + dx, y + dy) !== o) { c.beginPath(); c.moveTo(...P[k]); c.lineTo(...P[(k + 1) % 4]); c.stroke(); } });
+    if (sel) {
+      const m = new THREE.Mesh(selGeo, matSel);
+      m.position.set(sel.x - half, yAt(sel.x, sel.y) + 0.01, sel.y - half);
+      markerGroup.add(m);
     }
-    if (t.road) { // a worn patch, with a spur to every trail or mound next door
-      c.strokeStyle = '#e2c58f'; c.lineWidth = 7; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(sx - 3, cy); c.lineTo(sx + 3, cy); c.stroke();
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const n = (dx || dy) && tile(x + dx, y + dy); if (n && (n.road || n.m !== undefined)) { c.beginPath(); c.moveTo(sx, cy); c.lineTo(sx + (dx - dy) * TW / 4, cy + (dx + dy) * TH / 4); c.stroke(); } }
+    for (const mv of moves) {
+      const t = game.tiles[mv.y * S + mv.x];
+      const y = t?.t === 'water' ? -0.02 : 0.04;
+      const d = new THREE.Mesh(dotGeo, matMove);
+      d.position.set(mv.x - half, y, mv.y - half);
+      markerGroup.add(d);
     }
-    if (t.t === 'water') { // sand and a line of foam wherever the next tile is dry land
-      const P = [[sx, sy], [sx + TW / 2, cy], [sx, sy + TH], [sx - TW / 2, cy]], inn = ([px, py]) => [mix(px, sx, 0.2), mix(py, cy, 0.2)];
-      [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy], k) => {
-        const n = tile(x + dx, y + dy); if (!n || n.t === 'water') return;
-        const a = P[k], b = P[(k + 1) % 4], a2 = inn(a), b2 = inn(b);
-        poly(c, [a, b, b2, a2], '#ecdca6'); c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(...a2); c.lineTo(...b2); c.stroke();
+    for (const h of hits) {
+      const aimed = aim && aim.x === h.x && aim.y === h.y;
+      const t = game.tiles[h.y * S + h.x];
+      const y = t?.t === 'water' ? -0.01 : 0.05;
+      const r = new THREE.Mesh(ringGeo, aimed ? matAim : matHit);
+      r.position.set(h.x - half, y, h.y - half);
+      r.scale.setScalar(aimed ? 1.15 : 1);
+      markerGroup.add(r);
+    }
+  }
+
+  function syncTerrainChunks() {
+    if (!game) return;
+    const S = game.size;
+    const half = (S - 1) / 2;
+    const nChunks = Math.ceil(S / CHUNK_SIZE);
+
+    if (boardSize !== S) {
+      boardSize = S;
+      if (pedestalMesh) {
+        terrainGroup.remove(pedestalMesh);
+        pedestalMesh.geometry.dispose();
+      }
+      pedestalMesh = buildBasePedestal(S);
+      terrainGroup.add(pedestalMesh);
+
+      for (const ch of chunkMap.values()) {
+        if (ch.solid) { terrainGroup.remove(ch.solid); ch.solid.geometry.dispose(); }
+        if (ch.water) { terrainGroup.remove(ch.water); ch.water.geometry.dispose(); }
+      }
+      chunkMap.clear();
+
+      if (cloudInst) cloudGroup.remove(cloudInst);
+      cloudInst = new THREE.InstancedMesh(CLOUD_GEO, MAT_CLOUD, S * S);
+      cloudInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      cloudInst.receiveShadow = true;
+      cloudGroup.add(cloudInst);
+
+      const r = S * 0.78;
+      sun.shadow.camera.left = -r;
+      sun.shadow.camera.right = r;
+      sun.shadow.camera.top = r;
+      sun.shadow.camera.bottom = -r;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+
+    for (let cy = 0; cy < nChunks; cy++) {
+      for (let cx = 0; cx < nChunks; cx++) {
+        const key = `${cx},${cy}`;
+        const sig = chunkSignature(game, cx, cy);
+        const cur = chunkMap.get(key);
+        if (cur && cur.sig === sig) continue;
+        if (cur) {
+          if (cur.solid) { terrainGroup.remove(cur.solid); cur.solid.geometry.dispose(); }
+          if (cur.water) { terrainGroup.remove(cur.water); cur.water.geometry.dispose(); }
+        }
+        const built = buildChunkMeshes(game, cx, cy);
+        if (built.solidMesh) terrainGroup.add(built.solidMesh);
+        if (built.waterMesh) terrainGroup.add(built.waterMesh);
+        chunkMap.set(key, { sig, solid: built.solidMesh, water: built.waterMesh });
+      }
+    }
+
+    // Diff cities by mound index
+    const seenMounds = new Set();
+    for (let mi = 0; mi < game.mounds.length; mi++) {
+      const m = game.mounds[mi];
+      if (!m) continue;
+      const tile = game.tiles[m.y * S + m.x];
+      if (!tile) continue;
+      seenMounds.add(mi);
+      const sig = citySignature(m, tile);
+      const cur = cityMap.get(mi);
+      if (cur && cur.sig === sig) continue;
+      if (cur) {
+        cityGroup.remove(cur.group);
+        disposeGroup(cur.group);
+      }
+      const grp = buildCityGroup(m, tile.c || 'ants', m.owner);
+      grp.position.set(m.x - half, 0, m.y - half);
+      cityGroup.add(grp);
+      cityMap.set(mi, { sig, group: grp });
+    }
+    for (const [mi, entry] of cityMap) {
+      if (!seenMounds.has(mi)) {
+        cityGroup.remove(entry.group);
+        disposeGroup(entry.group);
+        cityMap.delete(mi);
+      }
+    }
+  }
+
+  function syncUnits() {
+    if (!game) return;
+    const liveIds = new Set();
+    for (const u of game.units) {
+      liveIds.add(u.id);
+      const ownerTribe = game.players[u.owner]?.tribe || 'ants';
+      const seat = seats[u.owner];
+      const uHero = u.owner === me ? hero : seat?.hero || null;
+      const isWarship = !!(u.warship || (game.players[u.owner]?.techs || []).includes('warship'));
+      const styleTag = u.type === 'giant' && uHero?.style ? JSON.stringify(uHero.style) : '';
+      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isWarship ? 1 : 0}|${uHero?.sp || ''}|${styleTag}`;
+      const isReady = myTurn && u.owner === me && readyIds.has(u.id);
+
+      let entry = unitMap.get(u.id);
+      if (!entry || entry.sig !== sig) {
+        if (entry) {
+          unitGroup.remove(entry.group);
+          if (entry.fadeMat) entry.fadeMat.dispose();
+          disposeGroup(entry.group);
+        }
+        const grp = buildUnitGroup({
+          type: u.type,
+          tribe: ownerTribe,
+          owner: u.owner,
+          vet: !!u.vet,
+          raft: !!u.raft,
+          warship: isWarship,
+          hero: uHero,
+          spent: !isReady,
+        });
+        grp.userData = { unitId: u.id, tx: u.x, ty: u.y };
+        unitGroup.add(grp);
+        const glow = grp.getObjectByName('ready-glow') || null;
+        entry = { sig, group: grp, glow, fadeMat: null };
+        unitMap.set(u.id, entry);
+      }
+      if (entry.glow) entry.glow.visible = isReady;
+    }
+
+    for (const [id, entry] of unitMap) {
+      if (!liveIds.has(id)) {
+        unitGroup.remove(entry.group);
+        if (entry.fadeMat) entry.fadeMat.dispose();
+        disposeGroup(entry.group);
+        unitMap.delete(id);
+      }
+    }
+  }
+
+  function setGroupAlpha(entry, alpha) {
+    const a = Math.max(0, Math.min(1, alpha ?? 1));
+    if (a >= 0.99) {
+      entry.group.traverse((o) => {
+        if (o.isMesh && o.material !== MAT_SOLID) o.material = MAT_SOLID;
       });
+      return;
     }
-    decor(c, t, x, y, sx, cy);
-    if (t.m !== undefined && g.mounds[t.m]) mound(c, g.mounds[t.m], sx, cy, g.players[g.mounds[t.m].owner]?.tribe);
-    if (sel && sel.x === x && sel.y === y) { diamond(c, sx, sy); c.strokeStyle = '#fff36b'; c.lineWidth = 3; c.stroke(); }
-    if (at(moves, x, y)) { c.beginPath(); c.arc(sx, cy, 7, 0, 7); c.fillStyle = 'rgba(255,255,255,.9)'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke(); }
-  }
-  // the bugs go on last, back to front, so one caught mid-walk is never half under a tile
-  const sc = anim ? scene(anim.tl, anim.t) : null;
-  const cast = g.units.filter((u) => !sc?.unborn.has(u.id)).map((u) => ({ ...u, ...(sc?.pos.get(u.id) || {}), alpha: u.owner === me && g.up === me && u.acted && !u.esc && !sc ? 0.45 : 1 }));
-  if (sc) cast.push(...sc.ghosts.filter((d) => !g.units.some((u) => u.id === d.id)));
-  const spot = (x, y) => { const rx = Math.round(x), ry = Math.round(y), t = tile(rx, ry), [bx, by] = toScreen(x, y); return t && { sx: bx + ox, cy: by + oy + TH / 2 - LAND[t.t][3], onMound: t.m !== undefined }; };
-  const previews = [];
-  for (const u of cast.sort((a, b) => a.x + a.y - b.x - b.y)) {
-    const s = spot(u.x, u.y); if (!s) continue; // nothing is drawn in the fog
-    const lift = !sc && hop < 1 && sel && sel.x === u.x && sel.y === u.y ? Math.sin(Math.PI * hop) * 9 : (u.bob || 0) * 7; // a picked bug hops once; a walking one bobs
-    const uy = s.cy - (s.onMound ? 28 : 9) - lift, hit = !sc && hits.find((d) => d.x === u.x && d.y === u.y);
-    bug(c, u, s.sx, uy, u.alpha, !!hit, g.players[u.owner]?.tribe, u.lean);
-    if (hit && hit.dmg !== undefined) previews.push([s.sx, uy - 34, hit]);
-  }
-  for (const [px, py, d] of previews) { // what the blow would do, written on the target
-    const a = `-${Math.min(d.dmg, d.hp)}`, b = d.dmg >= d.hp ? 'KO' : d.back ? `you -${d.back}` : '';
-    c.font = '800 12px Inter, system-ui, sans-serif'; const wa = c.measureText(a).width, wb = b ? c.measureText(b).width : 0, W = wa + wb + (b ? 20 : 14);
-    c.fillStyle = INK; c.beginPath(); c.roundRect(px - W / 2, py - 10, W, 20, 6); c.fill();
-    label(c, a, px - W / 2 + 7 + wa / 2, py, 12, '#ff8a7a'); if (b) label(c, b, px + W / 2 - 7 - wb / 2, py, 12, '#ffd08a');
-  }
-  for (const m of sc?.marks || []) {
-    const s = spot(m.x, m.y); if (!s) continue;
-    if (m.ring) { c.globalAlpha = 1 - m.p; c.beginPath(); c.ellipse(s.sx, s.cy, 14 + m.p * 30, 7 + m.p * 15, 0, 0, 7); c.strokeStyle = m.ring; c.lineWidth = 4; c.stroke(); c.globalAlpha = 1; }
-    if (m.text) { c.globalAlpha = Math.min(1, 2.2 - m.p * 2.2); label(c, m.text, s.sx, s.cy - 34 - m.p * 22, m.size || 17, m.color, INK); c.globalAlpha = 1; }
-    if (m.shot !== undefined) { c.beginPath(); c.arc(s.sx, s.cy - 14 - m.shot * 24, 5, 0, 7); c.fillStyle = '#c8f56a'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke(); }
-    if (m.dust !== undefined) { // a bug that dies goes in a puff
-      c.fillStyle = `rgba(222,208,178,${1 - m.dust})`;
-      for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(s.sx + Math.cos(k * 1.05) * (8 + m.dust * 20), s.cy - 8 + Math.sin(k * 1.05) * (4 + m.dust * 9) - m.dust * 8, 6 - m.dust * 3, 0, 7); c.fill(); }
+    if (!entry.fadeMat) {
+      entry.fadeMat = MAT_SOLID.clone();
+      entry.fadeMat.transparent = true;
     }
+    entry.fadeMat.opacity = a;
+    entry.group.traverse((o) => {
+      if (o.isMesh) o.material = entry.fadeMat;
+    });
   }
+
+  function projectToScreen(wx, wy, wz) {
+    const v = new THREE.Vector3(wx, wy, wz);
+    v.project(camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * width,
+      y: (-v.y * 0.5 + 0.5) * height,
+      inView: v.x >= -1.25 && v.x <= 1.25 && v.y >= -1.25 && v.y <= 1.25,
+    };
+  }
+
+  function renderFrame() {
+    if (disposed || !game) return;
+    const S = game.size;
+    const half = (S - 1) / 2;
+
+    const camMoving = Math.abs(targetX - goalX) > 0.004 || Math.abs(targetZ - goalZ) > 0.004 || Math.abs(viewHalfH - goalHalfH) > 0.004;
+    if (camMoving) {
+      targetX += (goalX - targetX) * 0.22;
+      targetZ += (goalZ - targetZ) * 0.22;
+      viewHalfH += (goalHalfH - viewHalfH) * 0.22;
+    }
+
+    const sc = anim ? evaluateTimeline(anim.tl, anim.t, isCalm) : null;
+    updateCamera(sc?.shake || 0);
+
+    // Update InstancedMesh fog clouds in one GPU buffer update
+    if (cloudInst) {
+      for (let i = 0; i < S * S; i++) {
+        const x = i % S;
+        const y = Math.floor(i / S);
+        const tile = game.tiles[i];
+        let s = tile ? 0 : 1;
+        const openP = sc?.opening.get(`${x},${y}`);
+        if (openP !== undefined) s = openP < 0.62 ? 1 : Math.max(0, 1 - (openP - 0.62) / 0.38);
+        if (s <= 0.02) {
+          dummy.scale.setScalar(0.0001);
+          dummy.position.set(x - half, -10, y - half);
+        } else {
+          dummy.position.set(x - half, 0.14 + (1 - s) * 0.12, y - half);
+          dummy.rotation.set(0, hash2(x, y, 17) * Math.PI * 2, 0);
+          dummy.scale.setScalar(s);
+        }
+        dummy.updateMatrix();
+        cloudInst.setMatrixAt(i, dummy.matrix);
+      }
+      cloudInst.instanceMatrix.needsUpdate = true;
+    }
+
+    while (fxGroup.children.length) {
+      const c = fxGroup.children[0];
+      fxGroup.remove(c);
+      if (c.material) c.material.dispose();
+    }
+
+    // Position live units & project overlays
+    const unitScreen = [];
+    for (const u of game.units) {
+      const entry = unitMap.get(u.id);
+      if (!entry) continue;
+      if (sc?.unborn.has(u.id)) {
+        entry.group.visible = false;
+        continue;
+      }
+      entry.group.visible = true;
+      const mv = sc?.pos.get(u.id);
+      const ux = mv ? mv.x : u.x;
+      const uy = mv ? mv.y : u.y;
+      const rIdx = Math.round(uy) * S + Math.round(ux);
+      const tile = game.tiles[rIdx];
+      const mound = tile?.m !== undefined ? game.mounds[tile.m] : null;
+      const { ox, oy, oz } = unitStandTransform(tile, mound, rIdx, !!u.raft);
+      const hop = mv?.hop || 0;
+      const wx = ux - half + ox;
+      const wz = uy - half + oz;
+      entry.group.position.set(wx, oy + hop, wz);
+      if (mv?.yaw !== undefined) entry.group.rotation.y = mv.yaw;
+      else if (u.dir) entry.group.rotation.y = u.dir > 0 ? 0.3 : -0.3;
+      entry.group.userData.tx = Math.round(ux);
+      entry.group.userData.ty = Math.round(uy);
+      setGroupAlpha(entry, mv?.alpha ?? 1);
+
+      const pt = projectToScreen(wx, oy + hop + (u.type === 'giant' ? 0.92 : 0.68), wz);
+      if (pt.inView) {
+        const mHp = maxHp(u);
+        const hot = hits.some((h) => h.x === u.x && h.y === u.y);
+        const aimed = !!(aim && aim.x === u.x && aim.y === u.y);
+        unitScreen.push({
+          id: u.id,
+          type: u.type,
+          owner: u.owner,
+          hp: u.hp,
+          maxHp: mHp,
+          hurt: u.hp < mHp,
+          vet: !!u.vet,
+          x: pt.x,
+          y: pt.y,
+          hot,
+          aimed,
+        });
+      }
+    }
+
+    // Sync dying unit ghosts (tilted & fading out cleanly)
+    const activeGhosts = new Set();
+    for (const g of sc?.ghosts || []) {
+      activeGhosts.add(g.id);
+      let entry = ghostMap.get(g.id);
+      if (!entry) {
+        const tribe = game.players[g.owner]?.tribe || 'ants';
+        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, spent: true });
+        ghostGroup.add(grp);
+        entry = { group: grp, fadeMat: null };
+        ghostMap.set(g.id, entry);
+      }
+      const rIdx = Math.round(g.y) * S + Math.round(g.x);
+      const tile = game.tiles[rIdx];
+      const mound = tile?.m !== undefined ? game.mounds[tile.m] : null;
+      const { ox, oy, oz } = unitStandTransform(tile, mound, rIdx, false);
+      entry.group.position.set(g.x - half + ox, oy - (1 - g.alpha) * 0.14, g.y - half + oz);
+      entry.group.rotation.z = (1 - g.alpha) * 1.15;
+      setGroupAlpha(entry, g.alpha);
+    }
+    for (const [id, entry] of ghostMap) {
+      if (!activeGhosts.has(id)) {
+        ghostGroup.remove(entry.group);
+        if (entry.fadeMat) entry.fadeMat.dispose();
+        disposeGroup(entry.group);
+        ghostMap.delete(id);
+      }
+    }
+
+    // Add transient shots, blasts, rings, bursts
+    if (sc) {
+      for (const s of sc.shots) {
+        const mesh = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: s.kind === 'bomb' ? 0x1e293b : 0xa3e635 }));
+        mesh.position.set(s.x - half, 0.25 + s.arc, s.y - half);
+        mesh.scale.setScalar(s.kind === 'bomb' ? 1.15 : 0.85);
+        fxGroup.add(mesh);
+      }
+      for (const b of sc.blasts) {
+        const ring = new THREE.Mesh(torusGeo, new THREE.MeshBasicMaterial({ color: 0xff7b00, transparent: true, opacity: 1 - b.p }));
+        ring.position.set(b.x - half, 0.08, b.y - half);
+        ring.scale.setScalar(0.35 + b.p * 2.2);
+        fxGroup.add(ring);
+      }
+      for (const r of sc.rings) {
+        const ring = new THREE.Mesh(torusGeo, new THREE.MeshBasicMaterial({ color: r.color, transparent: true, opacity: 1 - r.p }));
+        ring.position.set(r.x - half, 0.06, r.y - half);
+        ring.scale.setScalar(0.4 + r.p * 1.15);
+        fxGroup.add(ring);
+      }
+      for (const bu of sc.bursts) {
+        for (let k = 0; k < 5; k++) {
+          const a = (k / 5) * Math.PI * 2 + bu.p;
+          const cube = new THREE.Mesh(cubeGeo, new THREE.MeshBasicMaterial({ color: bu.color, transparent: true, opacity: 1 - bu.p }));
+          cube.position.set(bu.x - half + Math.cos(a) * bu.p * 0.45, 0.2 + Math.sin(bu.p * Math.PI) * 0.35, bu.y - half + Math.sin(a) * bu.p * 0.45);
+          cube.rotation.set(bu.p * 4, k, bu.p * 3);
+          fxGroup.add(cube);
+        }
+      }
+    }
+
+    renderer.render(scene, camera);
+
+    if (projectCb) {
+      const cityScreen = [];
+      for (let mi = 0; mi < game.mounds.length; mi++) {
+        const m = game.mounds[mi];
+        if (!m) continue;
+        const tile = game.tiles[m.y * S + m.x];
+        if (!tile) continue;
+        const pt = projectToScreen(m.x - half, -0.04, m.y - half + 0.44);
+        if (!pt.inView) continue;
+        cityScreen.push({
+          idx: mi,
+          name: cityName(game.nameSeed || 1, m.x, m.y, tile.c || 'ants', m.cap >= 0),
+          level: m.level || 1,
+          pop: m.pop || 0,
+          cap: m.cap >= 0,
+          owner: m.owner,
+          sieged: isSieged(game, m),
+          x: pt.x,
+          y: pt.y,
+        });
+      }
+
+      const markScreen = (sc?.marks || []).map((mk) => {
+        const pt = projectToScreen(mk.x - half, 0.65 + mk.p * 0.55, mk.y - half);
+        return { text: mk.text, color: mk.color, p: mk.p, x: pt.x, y: pt.y };
+      });
+
+      let aimScreen = null;
+      if (aim) {
+        const pt = projectToScreen(aim.x - half, 0.92, aim.y - half);
+        aimScreen = { x: pt.x, y: pt.y, tx: aim.x, ty: aim.y };
+      }
+
+      projectCb({ cities: cityScreen, units: unitScreen, marks: markScreen, aim: aimScreen });
+    }
+
+    dirty = camMoving || !!anim;
+  }
+
+  function tick() {
+    if (disposed) return;
+    if (dirty) renderFrame();
+    rafId = requestAnimationFrame(tick);
+  }
+  rafId = requestAnimationFrame(tick);
+
+  const raycaster = new THREE.Raycaster();
+  const hitVec = new THREE.Vector3();
+
+  function pickTile(clientX, clientY) {
+    if (!game) return null;
+    const S = game.size;
+    const half = (S - 1) / 2;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, camera);
+
+    // Intersect actual 3D terrain chunks first so mountains/walls hit accurately
+    let terrainTile = null;
+    const tHits = raycaster.intersectObjects(terrainGroup.children, true);
+    if (tHits.length) {
+      const p = tHits[0].point;
+      const tx = Math.round(p.x + half);
+      const ty = Math.round(p.z + half);
+      if (tx >= 0 && ty >= 0 && tx < S && ty < S) terrainTile = { x: tx, y: ty };
+    } else if (raycaster.ray.intersectPlane(GROUND_PLANE, hitVec)) {
+      const tx = Math.round(hitVec.x + half);
+      const ty = Math.round(hitVec.z + half);
+      if (tx >= 0 && ty >= 0 && tx < S && ty < S) terrainTile = { x: tx, y: ty };
+    }
+
+    // If terrain tile under cursor is a move or attack target, keep it so tall foreground units cannot steal taps
+    if (terrainTile && (moves.some((m) => m.x === terrainTile.x && m.y === terrainTile.y) || hits.some((h) => h.x === terrainTile.x && h.y === terrainTile.y))) {
+      return terrainTile;
+    }
+
+    const uHits = raycaster.intersectObjects(unitGroup.children, true);
+    if (uHits.length) {
+      let obj = uHits[0].object;
+      while (obj && obj.parent !== unitGroup) obj = obj.parent;
+      if (obj?.userData?.tx !== undefined) return { x: obj.userData.tx, y: obj.userData.ty };
+    }
+
+    return terrainTile;
+  }
+
+  const activePtrs = new Map();
+  let dragMoved = 0;
+  let lastDrag = null;
+  let pinchDist = null;
+
+  const panByScreen = (dx, dy) => {
+    const worldPerPx = (viewHalfH * 2) / Math.max(1, height);
+    const inv = Math.SQRT1_2 * worldPerPx;
+    const wx = -dx * inv - dy * inv * 1.15;
+    const wz = dx * inv - dy * inv * 1.15;
+    const [cx, cz] = clampPan(goalX + wx, goalZ + wz);
+    goalX = cx;
+    goalZ = cz;
+    targetX = cx;
+    targetZ = cz;
+    dirty = true;
+  };
+
+  const onDown = (e) => {
+    canvas.setPointerCapture?.(e.pointerId);
+    activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePtrs.size === 1) {
+      dragMoved = 0;
+      lastDrag = { x: e.clientX, y: e.clientY };
+      pinchDist = null;
+    } else if (activePtrs.size === 2) {
+      const [a, b] = [...activePtrs.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      lastDrag = null;
+    }
+  };
+
+  const onMove = (e) => {
+    if (activePtrs.has(e.pointerId)) {
+      activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePtrs.size === 2 && pinchDist != null) {
+        const [a, b] = [...activePtrs.values()];
+        const nd = Math.hypot(a.x - b.x, a.y - b.y);
+        if (nd > 5) {
+          const { min, max } = zoomLimits();
+          goalHalfH = Math.max(min, Math.min(max, goalHalfH * (pinchDist / nd)));
+          viewHalfH = goalHalfH;
+          pinchDist = nd;
+          dirty = true;
+        }
+        return;
+      }
+      if (lastDrag) {
+        const dx = e.clientX - lastDrag.x;
+        const dy = e.clientY - lastDrag.y;
+        dragMoved += Math.hypot(dx, dy);
+        lastDrag = { x: e.clientX, y: e.clientY };
+        if (dragMoved > 5) panByScreen(dx, dy);
+      }
+      return;
+    }
+    if (e.pointerType === 'mouse' && onHover) {
+      onHover(pickTile(e.clientX, e.clientY));
+    }
+  };
+
+  const onUp = (e) => {
+    activePtrs.delete(e.pointerId);
+    if (activePtrs.size < 2) pinchDist = null;
+    if ((e.button === 0 || e.pointerType !== 'mouse') && dragMoved < 8) {
+      const t = pickTile(e.clientX, e.clientY);
+      if (t && onTap) onTap(t);
+    }
+    if (activePtrs.size === 0) lastDrag = null;
+  };
+
+  const onWheel = (e) => {
+    e.preventDefault();
+    const { min, max } = zoomLimits();
+    goalHalfH = Math.max(min, Math.min(max, goalHalfH * (e.deltaY > 0 ? 1.1 : 0.91)));
+    dirty = true;
+  };
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+
+  return {
+    setState(next) {
+      const prevGame = game;
+      game = next.game;
+      seats = next.seats || [];
+      hero = next.hero || null;
+      sel = next.sel || null;
+      aim = next.aim || null;
+      moves = next.moves || [];
+      hits = next.hits || [];
+      me = next.me ?? -1;
+      myTurn = !!next.myTurn;
+      readyIds = next.readyIds || new Set();
+      anim = next.anim || null;
+      isCalm = !!next.calm;
+
+      if (game !== prevGame || boardSize !== game?.size) syncTerrainChunks();
+      syncUnits();
+      syncHighlights();
+      dirty = true;
+    },
+    setAnim(nextAnim) {
+      anim = nextAnim;
+      dirty = true;
+    },
+    setCursor(nextCursor) {
+      cursor = nextCursor;
+      syncHighlights();
+      dirty = true;
+    },
+    setProjectHandler(fn) {
+      projectCb = fn;
+      dirty = true;
+    },
+    panToTile(tx, ty, snap = false) {
+      if (!game) return;
+      const half = (game.size - 1) / 2;
+      const [cx, cz] = clampPan(tx - half, ty - half);
+      goalX = cx;
+      goalZ = cz;
+      if (snap || isCalm) {
+        targetX = goalX;
+        targetZ = goalZ;
+      }
+      dirty = true;
+    },
+    ensureTileVisible(tx, ty, bottomInsetPx = 0) {
+      if (!game) return;
+      const half = (game.size - 1) / 2;
+      const pt = projectToScreen(tx - half, 0, ty - half);
+      const topLim = 95;
+      const botLim = Math.max(topLim + 60, height - bottomInsetPx);
+      const marginX = Math.min(90, width * 0.14);
+      if (pt.x >= marginX && pt.x <= width - marginX && pt.y >= topLim && pt.y <= botLim) return;
+
+      // Bias camera center downward in world space so tile shifts upward above drawer
+      const worldOffsetY = ((bottomInsetPx * 0.42) / Math.max(1, height)) * viewHalfH * 2;
+      const inv = Math.SQRT1_2;
+      const [cx, cz] = clampPan(tx - half + worldOffsetY * inv, ty - half + worldOffsetY * inv);
+      goalX = cx;
+      goalZ = cz;
+      if (isCalm) {
+        targetX = goalX;
+        targetZ = goalZ;
+      }
+      dirty = true;
+    },
+    zoomBy(factor) {
+      const { min, max } = zoomLimits();
+      goalHalfH = Math.max(min, Math.min(max, goalHalfH * factor));
+      dirty = true;
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', resize);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('wheel', onWheel);
+
+      for (const entry of unitMap.values()) {
+        if (entry.fadeMat) entry.fadeMat.dispose();
+        disposeGroup(entry.group);
+      }
+      unitMap.clear();
+      for (const entry of ghostMap.values()) {
+        if (entry.fadeMat) entry.fadeMat.dispose();
+        disposeGroup(entry.group);
+      }
+      ghostMap.clear();
+      for (const ch of chunkMap.values()) {
+        if (ch.solid) ch.solid.geometry.dispose();
+        if (ch.water) ch.water.geometry.dispose();
+      }
+      chunkMap.clear();
+      for (const c of cityMap.values()) disposeGroup(c.group);
+      cityMap.clear();
+      if (pedestalMesh) pedestalMesh.geometry.dispose();
+
+      ringGeo.dispose();
+      dotGeo.dispose();
+      selGeo.dispose();
+      curGeo.dispose();
+      torusGeo.dispose();
+      orbGeo.dispose();
+      cubeGeo.dispose();
+      matSel.dispose();
+      matCur.dispose();
+      matMove.dispose();
+      matHit.dispose();
+      matAim.dispose();
+
+      try {
+        renderer.dispose();
+        renderer.forceContextLoss?.();
+      } catch { /* context already lost */ }
+      if (!isCanvas) canvas.remove();
+    },
+  };
 }
