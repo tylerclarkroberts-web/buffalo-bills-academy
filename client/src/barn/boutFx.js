@@ -519,6 +519,17 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
   const P = [0, 1].map((s) => ({ x: home[s][0], y: home[s][1], alt: 0, rot: 0, sx: 1, sy: 1, flash: null, tint: null, aura: 0 }));
   P.forEach((p, s) => idle(p, ST[s], t + s * 640, size, reduced));
   if (loc.phase === 'intro' && !reduced) P.forEach((p, s) => { const [tx, ty] = toward(s); enter(p, ST[s], lt - 300 - s * 350, tx * dist, ty * dist, size); });
+  if (loc.phase === 'intro' && !reduced && lt >= 750 && !fx.shinyFired) {
+    fx.shinyFired = true;
+    F.forEach((f, s) => {
+      if (!f?.style?.shiny) return;
+      const [cx, cy] = home[s];
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2;
+        spawn(fx, 1, () => ({ kind: 'star', color: k % 2 ? '#7af6ff' : '#fff6a0', x: cx + Math.cos(ang) * size * 0.2, y: cy + Math.sin(ang) * size * 0.2, vx: Math.cos(ang) * size * 0.75, vy: Math.sin(ang) * size * 0.75 - size * 0.2, drag: 0.92, life: 780, size: size * 0.16, age: -(k * 35) }));
+      }
+    });
+  }
 
   let shake = 0, flash = 0, dim = 0, attacker = -1;
   if (beat && !reduced) {

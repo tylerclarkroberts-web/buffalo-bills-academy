@@ -1,3 +1,4 @@
+import { registerWorker } from './push.js';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 // Self-hosted, SIL Open Font License fonts (bundled by Vite from @fontsource)
@@ -60,4 +61,5 @@ window.addEventListener('pointerdown', unlock, { passive: true });
 window.addEventListener('touchstart', unlock, { passive: true });
 window.addEventListener('keydown', unlock);
 
+registerWorker(); // the service worker (web push only; it never caches)
 createRoot(document.getElementById('root')).render(<ModesProvider><WorkShell><App /></WorkShell></ModesProvider>);

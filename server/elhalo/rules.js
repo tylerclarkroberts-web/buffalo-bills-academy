@@ -1,5 +1,7 @@
 // EL HALO rules, shared by the server match (server/elhalo/match.js) and the client (client/src/mines/elhalo).
-// No three.js and no DOM, so node:test drives them. Times are seconds. An original game; nothing borrowed.
+// No three.js and no DOM, so node:test drives them. Times are seconds.
+// This is a parody and it borrows: the bones (waves, a shield, a supply truck, a radar, armour vests, a difficulty
+// ladder, a horde that shoots back) come straight out of classic sci-fi shooters. The canyon and the cast are ours.
 export * from './chiles.js';
 export * from './badges.js';
 
@@ -9,7 +11,28 @@ export const HEALTH = { max: 100 };                         // health never refi
 export const GRENADES = { start: 2, max: 3, fuse: 1.7, radius: 5.5, damage: 120, speed: 15, lift: 4.5 };
 export const STICKY = { start: 0, max: 2, fuse: 2.4, stuckFuse: 1.1, radius: 4.6, damage: 170, speed: 14, lift: 4, grab: 0.75 };
 export const NADE_KINDS = ['frag', 'sticky'];
-export const MELEE = { damage: 60, range: 2.6, cooldown: 0.75 };
+export const MELEE = { damage: 60, range: 2.6, cooldown: 0.75, back: 3 };   // from behind: three times the damage
+export const BARREL = {
+  cost: 250, speed: 9.5, radius: 1.15, damage: 190,
+  splashRadius: 3.8, splashDamage: 110, push: 5.2, heavyPush: 3.4, stun: 1.4, range: 2.2,
+};
+export const SALSA = {
+  start: 1, max: 3, pack: 2, cost: 300,
+  radius: 1.75, duration: 18, slow: 0.38, tickSecs: 0.5, tickDamage: 8, donaMult: 1.5, placeRange: 2.1, maxActive: 8,
+};
+// How hard the match bites. The host picks one in the lobby. It scales the horde, how fast it comes out of the
+// ground and how many of them may press an attack at the same time.
+export const DIFFICULTIES = {
+  facil: { id: 'facil', name: 'FÁCIL', en: 'EASY', hp: 0.8, spd: 0.92, dmg: 0.7, gap: 1.25, shooters: 4 },
+  normal: { id: 'normal', name: 'NORMAL', en: 'NORMAL', hp: 1, spd: 1, dmg: 1, gap: 1, shooters: 3 },
+  dificil: { id: 'dificil', name: 'DIFÍCIL', en: 'HARD', hp: 1.25, spd: 1.06, dmg: 1.3, gap: 0.85, shooters: 2 },
+  heroico: { id: 'heroico', name: 'HEROICO', en: 'HEROIC', hp: 1.55, spd: 1.12, dmg: 1.7, gap: 0.72, shooters: 2 },
+};
+export const DIFF_IDS = Object.keys(DIFFICULTIES);
+export const DEFAULT_DIFF = 'normal';
+export const diffOf = (id) => DIFFICULTIES[id] || DIFFICULTIES[DEFAULT_DIFF];
+// An armour vest: +50 shield, once, and only worth walking into the horde for.
+export const ARMOR = { amount: 50 };
 
 // The armory. Every gun is an original low-poly design that plays like a familiar archetype.
 //   kind: hitscan (default) | pellets (server spreads the pellets) | needle (homing crystals, server projectiles)
@@ -18,20 +41,20 @@ export const MELEE = { damage: 60, range: 2.6, cooldown: 0.75 };
 //   head: headshot multiplier. Precision guns hit hardest; explosives and melee weapons get nothing extra.
 //   tier: the order the supply truck hands them out (0 = what you start with).
 export const WEAPONS = {
-  pistol: { id: 'pistol', name: 'PISTOLA', mag: 10, reserve: 60, rate: 4, damage: 24, spread: 0.006, reload: 1.2, auto: false, range: 80, head: 2, tier: 0 },
-  rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', mag: 32, reserve: 192, rate: 10, damage: 8, spread: 0.022, reload: 1.6, auto: true, range: 60, head: 1.5, tier: 0 },
-  chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8, tier: 1 },
-  agujas: { id: 'agujas', name: 'AGUJAS', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.8, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
-  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.07, damage: 15, spread: 0.004, reload: 1.8, auto: false, range: 95, head: 2, tier: 3 },
-  escopeta: { id: 'escopeta', name: 'ESCOPETA', mag: 6, reserve: 36, rate: 1.15, pellets: 9, damage: 16, spread: 0.075, reload: 2.4, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 4 },
-  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', mag: 5, reserve: 30, rate: 2.2, pellets: 6, damage: 15, spread: 0.095, reload: 1.6, auto: false, range: 9, head: 1.5, kind: 'pellets', tier: 5 },
-  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 2.2, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
-  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', mag: 12, reserve: 0, rate: 1.7, damage: 160, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
-  laser: { id: 'laser', name: 'CAÑÓN LÁSER', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.6, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
-  cohetes: { id: 'cohetes', name: 'LANZACOHETES', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.8, auto: false, head: 1, kind: 'rocket', tier: 9 },
-  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', mag: 10, reserve: 0, rate: 0.95, damage: 210, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
+  pistol: { id: 'pistol', name: 'PISTOLA', en: 'HANDGUN', mag: 10, reserve: 60, rate: 4, damage: 24, spread: 0.006, reload: 1.2, auto: false, range: 80, head: 2, tier: 0 },
+  rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', en: 'ASSAULT RIFLE', mag: 32, reserve: 192, rate: 10, damage: 8, spread: 0.022, reload: 1.6, auto: true, range: 60, head: 1.5, tier: 0 },
+  chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', en: 'SPARK PISTOL', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8, tier: 1 },
+  agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.8, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
+  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.07, damage: 15, spread: 0.004, reload: 1.8, auto: false, range: 95, head: 2, tier: 3 },
+  escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 6, reserve: 36, rate: 1.15, pellets: 9, damage: 16, spread: 0.075, reload: 2.4, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 4 },
+  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE LITTLE SHOTGUN', mag: 5, reserve: 30, rate: 2.2, pellets: 6, damage: 15, spread: 0.095, reload: 1.6, auto: false, range: 9, head: 1.5, kind: 'pellets', tier: 5 },
+  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 2.2, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
+  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 160, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
+  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.6, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
+  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.8, auto: false, head: 1, kind: 'rocket', tier: 9 },
+  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 210, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
   // the jeep's mounted gun: endless belt, it just gets hot
-  torreta: { id: 'torreta', name: 'AMETRALLADORA', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
+  torreta: { id: 'torreta', name: 'AMETRALLADORA', en: 'MACHINE GUN', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const HAND_WEAPONS = WEAPON_IDS.filter((id) => !WEAPONS[id].mounted);
@@ -62,6 +85,11 @@ export function falloff(id, dist) {
 }
 
 // The horde. Cartoon party-crashers at first; from wave 5 the canyon gets uglier, and from wave 10 it gets dark.
+//   role: melee (it comes at you), ranged (it keeps its distance and shoots), special (its own kind of trouble)
+//   proj: what it throws or fires. damage per shot, every = seconds between volleys, speed m/s, keep = the
+//         distance it likes to fight from, range = how far it will throw, burst = shots per volley,
+//         burstGap = seconds between them, aim = the tell before the first shot, spread = how badly it aims,
+//         kind = which thing it is throwing (the client draws it)
 //   luchador   fast, grabby, tackles from a few metres out
 //   mariachi   keeps their distance and lobs musical notes
 //   granjero   a farmer with a pitchfork: slow, tanky
@@ -71,31 +99,33 @@ export function falloff(id, dist) {
 //              Belly-flops on you from a few metres out (and shouts ¡TORTA! when she lands), or wraps you in a bear hug up close.
 //              Both wind up first, so you can get out of the way
 //   padre      blesses nearby foes (heals them, hurries them along), weak in a scrap
-//   chupacabra (wave 5+) gaunt, spiny and horribly fast, twitchy, pounces, climbs the fort walls
+//   chupacabra (wave 5+) gaunt, spiny and horribly fast, twitchy, pounces, takes the fort stairs
 //   llorona    (wave 10+) floats, weeps, drifts through walls, wails, appears behind you
 //   cucuy      (wave 10+) a hulking thing from under the bed: slow, huge hits
 //   nahual     (wave 10+) a shapeshifter: a cloaked man that drops onto all fours as a wolf and runs you down
 //   lechuza    (wave 10+) an owl-witch that circles high over the canyon and dives at your head
 // head: where the head hitbox sits (height above the feet, radius, how far forward of the middle).
 export const ENEMIES = {
-  luchador: { hp: 70, speed: 4.9, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, tackle: { range: 7, speed: 2.3, time: 0.6, damage: 22, cool: 4 }, points: 100, climb: true, head: { y: 1.8, r: 0.3, f: 0 } },
-  mariachi: { hp: 60, speed: 3.1, radius: 0.42, height: 1.85, hit: 7, every: 1.0, reach: 1.5, note: { damage: 10, every: 1.9, speed: 16, keep: 11, range: 30 }, points: 120, head: { y: 1.8, r: 0.3, f: 0 } },
-  granjero: { hp: 170, speed: 2.5, radius: 0.5, height: 1.95, hit: 20, every: 1.3, reach: 2.1, points: 130, head: { y: 1.82, r: 0.3, f: 0 } },
-  padre: { hp: 120, speed: 2.7, radius: 0.46, height: 1.95, hit: 8, every: 1.1, reach: 1.5, bless: { every: 3.5, radius: 8, heal: 0.3, haste: 1.25, time: 3 }, keep: 6, points: 160, head: { y: 1.82, r: 0.3, f: 0 } },
-  chupacabra: { hp: 55, speed: 9.2, radius: 0.42, height: 1.15, hit: 13, every: 0.5, reach: 1.5, tackle: { range: 7.5, speed: 2.2, time: 0.45, damage: 20, cool: 2.6 }, points: 150, climb: true, jitter: true, head: { y: 0.95, r: 0.25, f: 0.55 } },
-  llorona: { hp: 420, speed: 2.6, radius: 0.45, height: 2.1, hit: 18, every: 1.2, reach: 1.8, float: 0.55, etereo: true, wail: { every: 7, radius: 10, damage: 8 }, blink: { every: 10, dist: 6, min: 11 }, points: 500, cap: 2, head: { y: 1.85, r: 0.28, f: 0 } },
-  cucuy: { hp: 320, speed: 3.4, radius: 0.62, height: 2.65, hit: 34, every: 1.4, reach: 2.3, points: 350, cap: 3, head: { y: 2.38, r: 0.36, f: 0.05 } },
-  nahual: { hp: 120, speed: 6.6, radius: 0.5, height: 1.4, hit: 16, every: 0.7, reach: 1.7, tackle: { range: 8, speed: 2.1, time: 0.5, damage: 22, cool: 3.2 }, shift: { man: 0.55, wolf: 1.2, every: 4.5 }, points: 200, climb: true, cap: 6, head: { y: 1.1, r: 0.27, f: 0.6 } },
+  luchador: { role: 'melee', hp: 70, speed: 4.9, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, tackle: { range: 7, speed: 2.3, time: 0.6, damage: 22, cool: 4 }, points: 100, head: { y: 1.8, r: 0.3, f: 0 } },
+  mariachi: { role: 'ranged', hp: 60, speed: 3.1, radius: 0.42, height: 1.85, hit: 7, every: 1.0, reach: 1.5, note: { damage: 10, every: 1.9, speed: 16, keep: 11, range: 30, kind: 0, burst: 3, burstGap: 0.16, aim: 0.45, spread: 0.035 }, points: 120, head: { y: 1.8, r: 0.3, f: 0 } },
+  granjero: { role: 'melee', hp: 170, speed: 2.5, radius: 0.5, height: 1.95, hit: 20, every: 1.3, reach: 2.1, proj: { damage: 18, every: 3.1, speed: 17, keep: 7, range: 17, kind: 1, burst: 1, aim: 0.7, spread: 0.05, grav: 9 }, points: 130, head: { y: 1.82, r: 0.3, f: 0 } },
+  padre: { role: 'ranged', hp: 120, speed: 2.7, radius: 0.46, height: 1.95, hit: 8, every: 1.1, reach: 1.5, bless: { every: 3.5, radius: 8, heal: 0.3, haste: 1.25, time: 3 }, keep: 6, proj: { damage: 11, every: 3.6, speed: 14, keep: 10, range: 20, kind: 2, burst: 2, burstGap: 0.3, aim: 0.8, spread: 0.04, grav: 6 }, points: 160, head: { y: 1.82, r: 0.3, f: 0 } },
+  chupacabra: { role: 'melee', hp: 55, speed: 9.2, radius: 0.42, height: 1.15, hit: 13, every: 0.5, reach: 1.5, tackle: { range: 7.5, speed: 2.2, time: 0.45, damage: 20, cool: 2.6 }, proj: { damage: 8, every: 2.6, speed: 26, keep: 8, range: 15, kind: 3, burst: 2, burstGap: 0.2, aim: 0.35, spread: 0.06, grav: 4 }, points: 150, jitter: true, head: { y: 0.95, r: 0.25, f: 0.55 } },
+  llorona: { role: 'special', hp: 420, speed: 2.6, radius: 0.45, height: 2.1, hit: 18, every: 1.2, reach: 1.8, float: 0.55, etereo: true, wail: { every: 7, radius: 10, damage: 8 }, blink: { every: 10, dist: 6, min: 11 }, points: 500, cap: 2, head: { y: 1.85, r: 0.28, f: 0 } },
+  cucuy: { role: 'special', hp: 320, speed: 3.4, radius: 0.62, height: 2.65, hit: 34, every: 1.4, reach: 2.3, points: 350, cap: 3, head: { y: 2.38, r: 0.36, f: 0.05 } },
+  nahual: { role: 'melee', hp: 120, speed: 6.6, radius: 0.5, height: 1.4, hit: 16, every: 0.7, reach: 1.7, tackle: { range: 8, speed: 2.1, time: 0.5, damage: 22, cool: 3.2 }, shift: { man: 0.55, wolf: 1.2, every: 4.5 }, points: 200, cap: 6, head: { y: 1.1, r: 0.27, f: 0.6 } },
   // leap: min/range to start it, windup (the tell), air time, apex height, landing radius, damage at the middle, cooldown,
   // knockback (m), recover (stands there after landing), dy (most height difference it will jump)
-  volador: { hp: 85, speed: 4.6, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, leap: { min: 6, range: 17, windup: 0.8, air: 1.15, apex: 5.5, radius: 2.5, damage: 42, cool: 7, push: 2.2, recover: 0.7, dy: 3.5 }, points: 180, climb: true, head: { y: 1.8, r: 0.3, f: 0 } },
+  volador: { role: 'melee', hp: 85, speed: 4.6, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, leap: { min: 6, range: 17, windup: 0.8, air: 1.15, apex: 5.5, radius: 2.5, damage: 42, cool: 7, push: 2.2, recover: 0.7, dy: 3.5 }, points: 180, head: { y: 1.8, r: 0.3, f: 0 } },
   // ten luchadors' worth of health; heavy (barely shoved by hits) and only fits through doors
-  gordo: { hp: 700, speed: 2.1, radius: 0.78, height: 2.15, hit: 0, every: 1, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
+  gordo: { role: 'melee', hp: 700, speed: 2.1, radius: 0.78, height: 2.15, hit: 0, every: 1, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
     leap: { min: 2.6, range: 6.5, windup: 1.1, air: 0.6, apex: 1.5, radius: 2.8, damage: 115, cool: 4.5, push: 2.8, recover: 1.0, dy: 1.0 }, heavy: true, doors: true, points: 800, cap: 3, head: { y: 2.0, r: 0.33, f: 0.05 } },
-  lechuza: { hp: 70, speed: 7.5, radius: 0.5, height: 1.0, hit: 15, every: 1.5, reach: 1.7, fly: { cruise: 7, swoop: 11, near: 9 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
+  lechuza: { role: 'special', hp: 70, speed: 7.5, radius: 0.5, height: 1.0, hit: 15, every: 1.5, reach: 1.7, fly: { cruise: 7, swoop: 11, near: 9 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
 };
 export const ENEMY_TYPES = Object.keys(ENEMIES);
 export const FOLKLORE = ['llorona', 'cucuy', 'nahual', 'lechuza'];
+// What the big ones leave behind when they go down. A wave 10 kill should be worth walking into.
+export const WEAPON_DROPS = { gordo: 'martillo', llorona: 'laser', cucuy: 'cohetes', lechuza: 'agujas', nahual: 'chispas' };
 // where an enemy's head is, given its pose (yaw: facing (-sin, -cos) like everything else; lift for floaters/flyers)
 export function headOf(type, x, y, z, yaw = 0) {
   const h = ENEMIES[type].head;
@@ -113,25 +143,62 @@ export const MATCH = {
   lobbyCountdown: 5, truck: { grab: 3.4, reach: 5 }, chupaWave: 5, nightWave: 10, jeepWave: 15, gordoWave: 3, voladorEvery: 5,
   jeep: { enter: 3.2, maxSpeed: 19, runOver: 260, hp: 1200 },
   spots: { ammoEvery: 18, nadeEvery: 26, maxAmmo: 4, maxNades: 3 },
-  points: { hit: 5, revive: 60, pvpKill: 100, head: 5 },
+  points: { hit: 5, revive: 60, pvpKill: 100, head: 5, highlight: 150 },
 };
+
+export const STREAK = {
+  paradoAt: 2, paradoDelay: 2.4,
+  plataAt: 4, plataShield: 40,
+  meromeroAt: 6, extraNade: 1, reloadK: 0.85,
+};
+export function streakTier(streak = 0) {
+  if (streak >= STREAK.meromeroAt) return { id: 'meromero', name: 'EL MEROMERO', delay: STREAK.paradoDelay, shieldBonus: STREAK.plataShield, extraNade: STREAK.extraNade, reloadK: STREAK.reloadK };
+  if (streak >= STREAK.plataAt) return { id: 'plata', name: 'ESCUDO DE PLATA', delay: STREAK.paradoDelay, shieldBonus: STREAK.plataShield, extraNade: 0, reloadK: 1 };
+  if (streak >= STREAK.paradoAt) return { id: 'parado', name: 'BIEN PARADO', delay: STREAK.paradoDelay, shieldBonus: 0, extraNade: 0, reloadK: 1 };
+  return null;
+}
 
 // ---- your look: picked in the lobby, saved to your profile, worn in the match. Each slot is an option index.
 export const LOOK = {
   poncho: ['ROSA', 'TURQUESA', 'MARIGOLD', 'NEGRO', 'ARCOÍRIS', 'ZIGZAG'],
-  sombrero: ['CHARRO', 'RANCHERO', 'SOMBRERÓN', 'NINGUNO'],
+  sombrero: ['CHARRO', 'RANCHERO', 'SOMBRERÓN', 'NINGUNO', 'LUCHADOR', 'CORONA DOÑA', 'CUERNOS TORO'],
   hatColor: ['PAJA', 'NEGRO', 'BLANCO', 'ROJO', 'VERDE', 'AZUL'],
-  bigote: ['MANUBRIO', 'HERRADURA', 'LÁPIZ', 'NINGUNO'],
+  bigote: ['MANUBRIO', 'HERRADURA', 'LÁPIZ', 'NINGUNO', 'CALAVERA'],
   cuello: ['NINGUNO', 'PALIACATE', 'SARAPE'],
   cuelloColor: ['ROJO', 'AZUL', 'NEGRO', 'MORADO', 'VERDE', 'NARANJA'],
-  botas: ['CAFÉ', 'NEGRAS', 'PITÓN'],
+  botas: ['CAFÉ', 'NEGRAS', 'PITÓN', 'ORO'],
+};
+// The English behind each look option, index for index, so the lobby can explain the clothes.
+export const LOOK_EN = {
+  poncho: ['ROSE', 'TURQUOISE', 'MARIGOLD', 'BLACK', 'RAINBOW', 'ZIGZAG'],
+  sombrero: ['CHARRO', 'RANCHERO', 'BIG SOMBRERO', 'NONE', 'WRESTLER MASK', 'DOÑA CROWN', 'BULL HORNS'],
+  hatColor: ['STRAW', 'BLACK', 'WHITE', 'RED', 'GREEN', 'BLUE'],
+  bigote: ['HANDLEBAR', 'HORSESHOE', 'PENCIL', 'NONE', 'SKULL'],
+  cuello: ['NONE', 'NECKERCHIEF', 'SARAPE'],
+  cuelloColor: ['RED', 'BLUE', 'BLACK', 'PURPLE', 'GREEN', 'ORANGE'],
+  botas: ['BROWN', 'BLACK', 'GOAD', 'GOLD'],
 };
 export const LOOK_KEYS = Object.keys(LOOK);
 export const DEFAULT_LOOK = [0, 0, 0, 0, 1, 0, 0];
-// anything that came off the wire, made into a valid look (unknowns fall back to the default)
-export function cleanLook(a) {
+export const LOOK_UNLOCKS = {
+  sombrero: { 4: 5, 5: 10, 6: 15 },
+  bigote: { 4: 10 },
+  botas: { 3: 15 },
+};
+export const MILESTONE_NAMES = {
+  5: 'MÁSCARA DE LUCHADOR',
+  10: 'CORONA DOÑA · CALAVERA',
+  15: 'CUERNOS TORO · BOTAS DE ORO',
+};
+export const lookNeedWave = (key, idx) => LOOK_UNLOCKS[key]?.[idx] || 0;
+export const lookUnlocked = (key, idx, bestWave = 0) => bestWave >= lookNeedWave(key, idx);
+// anything that came off the wire, made into a valid look (unknowns or locked items fall back to the default)
+export function cleanLook(a, bestWave = Infinity) {
   const src = typeof a === 'string' ? [...a].map(Number) : Array.isArray(a) ? a : [];
-  return LOOK_KEYS.map((k, i) => { const v = Math.floor(Number(src[i])); return Number.isFinite(v) && v >= 0 && v < LOOK[k].length ? v : DEFAULT_LOOK[i]; });
+  return LOOK_KEYS.map((k, i) => {
+    const v = Math.floor(Number(src[i]));
+    return Number.isFinite(v) && v >= 0 && v < LOOK[k].length && lookUnlocked(k, v, bestWave) ? v : DEFAULT_LOOK[i];
+  });
 }
 export const lookStr = (a) => cleanLook(a).join('');
 
@@ -161,8 +228,8 @@ export function applyDamage(p, amount, now) {
 }
 
 // Returns 'charging' while it refills, 'full' on the tick it tops off, otherwise null.
-export function tickShield(p, now, dt, max = SHIELD.max) {
-  if (p.dead || p.shield >= max || now - p.lastHit < SHIELD.delay) return null;
+export function tickShield(p, now, dt, max = SHIELD.max, delay = SHIELD.delay) {
+  if (p.dead || p.shield >= max || now - p.lastHit < delay) return null;
   p.shield = Math.min(max, p.shield + SHIELD.rate * dt);
   return p.shield >= max ? 'full' : 'charging';
 }
@@ -172,20 +239,20 @@ export function reloading(p, now) { return (p.weapons[p.current]?.reloadUntil ||
 
 // One trigger pull. Returns true if a round left the barrel. An empty magazine starts a reload by itself.
 // Melee weapons spend one charge per swing and never reload.
-export function tryFire(p, now) {
+export function tryFire(p, now, reloadK = 1) {
   const s = p.weapons[p.current], w = WEAPONS[s.id];
   if (p.dead || s.reloadUntil > now || now < s.nextShot) return false;
-  if (s.mag <= 0) { startReload(p, now); return false; }
+  if (s.mag <= 0) { startReload(p, now, reloadK); return false; }
   s.mag -= 1; s.nextShot = now + 1 / w.rate;
-  if (s.mag === 0) startReload(p, now);
+  if (s.mag === 0) startReload(p, now, reloadK);
   return true;
 }
-export function startReload(p, now) {
+export function startReload(p, now, reloadK = 1) {
   const s = p.weapons[p.current], w = WEAPONS[s.id];
   if (s.reloadUntil > now || s.mag >= w.mag) return false;
-  if (w.mounted) { s.reloadUntil = now + w.reload; return true; } // the belt cools down instead
+  if (w.mounted) { s.reloadUntil = now + w.reload * reloadK; return true; } // the belt cools down instead
   if (s.reserve <= 0) return false;
-  s.reloadUntil = now + w.reload;
+  s.reloadUntil = now + w.reload * reloadK;
   return true;
 }
 export function tickReload(p, now) {
@@ -214,8 +281,8 @@ export function refillWeapon(p, id) {
 }
 // one ammo box: about a third of a full reserve for each gun you carry (melee charges don't come in boxes)
 export const ammoPack = (id) => Math.ceil((WEAPONS[id]?.reserve || 0) / 3);
-export function addGrenade(p, n = 1, kind = 'frag') {
-  const cap = kind === 'sticky' ? STICKY.max : GRENADES.max;
+export function addGrenade(p, n = 1, kind = 'frag', extraCap = 0) {
+  const cap = (kind === 'sticky' ? STICKY.max : GRENADES.max) + extraCap;
   const before = p.nades[kind] || 0; p.nades[kind] = Math.min(cap, before + n); return p.nades[kind] - before;
 }
 export function throwGrenade(p, kind = 'frag') { if (p.dead || !(p.nades[kind] > 0)) return false; p.nades[kind] -= 1; return true; }
@@ -229,8 +296,14 @@ export function waveSize(n, players = 1) {
   const base = 6 + 2.6 * n + 0.25 * n * n;
   return Math.min(90, Math.round(base * (1 + 0.1 * (Math.max(1, players) - 1)))); // each extra player: 10% more
 }
-export function waveScale(n) {
-  return { hp: 1 + 0.15 * (n - 1), speed: Math.min(1.45, 1 + 0.035 * (n - 1)), damage: Math.min(1.8, 1 + 0.05 * (n - 1)), gap: Math.max(0.35, 1.5 - 0.08 * n) };
+export function waveScale(n, diff = DEFAULT_DIFF) {
+  const d = diffOf(diff);
+  return {
+    hp: (1 + 0.15 * (n - 1)) * d.hp,
+    speed: Math.min(1.45, 1 + 0.035 * (n - 1)) * d.spd,
+    damage: Math.min(1.8, 1 + 0.05 * (n - 1)) * d.dmg,
+    gap: Math.max(0.35, (1.5 - 0.08 * n) * d.gap),
+  };
 }
 export function waveMix(n) { // shares of each type for round n
   const mariachi = n < 2 ? 0 : Math.min(0.3, 0.12 + 0.025 * n);
@@ -266,7 +339,13 @@ export function waveRoster(n, players = 1, rnd = Math.random) {
   return out;
 }
 export const waveBonus = (n) => 50 * n;
-export const killPoints = (type, how) => Math.round(ENEMIES[type].points * (how === 'melee' ? 1.6 : how === 'grenade' ? 1.25 : how === 'head' ? 1.3 : 1));
+// Once per day per wave cleared: modest partner bug XP (1 -> 2 -> ... -> 20), higher cash ($20 -> $50 -> $90 -> ... -> $1,500).
+export const waveBugXp = (n) => Math.min(20, Math.max(1, Math.floor(Number(n) || 1)));
+export const waveCash = (n) => {
+  const w = Math.max(1, Math.floor(Number(n) || 1));
+  return Math.min(1500, 15 * w + 5 * w * w);
+};
+export const killPoints = (type, how) => Math.round(ENEMIES[type].points * (how === 'melee' ? 1.6 : how === 'barrel' ? 1.35 : how === 'grenade' || how === 'salsa' ? 1.25 : how === 'head' ? 1.3 : 1));
 
 // Ray (origin o, unit direction d) against a sphere: distance to the hit or Infinity.
 export function raySphere(o, d, c, r) {

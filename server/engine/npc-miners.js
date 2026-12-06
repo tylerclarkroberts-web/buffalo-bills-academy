@@ -89,7 +89,7 @@ export const CAST = [
       'Thirty minutes a shift, that\'s your lot. Then the Foreman wants his bucket back.',
       'First fifteen seconds of a shift, nobody can touch you, and the lift landing is safe ground. After that, watch your back.',
       'Same two miners can only rob each other once every two hours. And nobody loses cash more than three times a day. Your acid and your Smoke Shop stash, though? Fair game.',
-      'Empty barn? Look sharp near the lift the first thirty seconds. Sometimes there\'s an egg. It\'s warm. It kicks.',
+      'Empty barn? Look sharp near the lift the first thirty seconds. There\'s an egg waiting. It\'s warm. It kicks.',
     ],
   },
   { id: 'hollis', name: 'PASTOR HOLLIS', title: 'DEFROCKED. RE-FROCKED. DEFROCKED AGAIN.', smoker: false,

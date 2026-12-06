@@ -39,12 +39,27 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `PUBLIC_URL` | Public origin for redirects and OAuth. Leave unset for ordinary local testing. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` | Optional Google login requires all three, a random session secret and the configured callback. |
 | `SLACK_BOT_TOKEN` | Optional Slack integration; leave unset when testing without Slack. |
+| `RESEND_API_KEY` / `POSTMARK_SERVER_TOKEN` / `SENDGRID_API_KEY` | Turn-alert email. Whichever one is set picks the provider (`EMAIL_PROVIDER=resend\|postmark\|sendgrid\|none` forces one). None set = email is off and nothing is sent. |
+| `EMAIL_FROM` | Sender, e.g. `Buffalo Bill's Academy <turns@buffalobillsacademy.com>`. The domain must be verified with the provider. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Turn-alert web push. Both keys are required (else push is off); the subject is `mailto:you@example.com` or an https URL (defaults to `PUBLIC_URL`). |
 | `DEV_LOGIN` | `1` enables development sign-in and test hooks. Leave unset outside local testing. |
 | `ALLOW_GUEST` | `0` disables guest creation. Username accounts need no Google setup. |
 | `CONQUESTK_URL`, `CONQUESTK_SERVICE_TOKEN` | Optional ConquestK origin and dedicated server credential; see [integration setup and recovery](conquest-integration.md). |
 | `CONQUESTK_BETTING_ENABLED`, `CONQUESTK_PILOT_PLAYER_IDS` | New-bet switch (disabled by default) and optional player allowlist. Existing-bet recovery stays enabled. |
 | `ADMIN_PLAYER_IDS`, `ADMIN_EMAILS` | Who may open `/admin` (comma-separated player ids; Google-verified emails). Nobody by default. A JSON list of ids in `<DATA_DIR>/admins.json` also works. |
 | `ADMIN_GEO` | `0` turns off the admin page's IP location lookups (ip-api.com, server-side, cached in `geo.json`). |
+
+### Turn alerts: email and web push
+
+When it becomes a player's move (Hold'em, Blackjack, Async Scum, Bichos) or a Barn challenge arrives, `server/turnAlerts.js` can email them and push to their phone. Each channel is a no-op until its key is set, and tests and local dev never send anything real (the senders are injected). Players choose email, push, both or neither, plus which games, on **Profile > Alerts**; every email has a one-click unsubscribe.
+
+One-time setup (nothing is generated or set for you):
+
+1. **Email.** Make a [Resend](https://resend.com) account, verify the sending domain (DNS records), then `fly secrets set RESEND_API_KEY=... EMAIL_FROM="Buffalo Bill's Academy <turns@buffalobillsacademy.com>"`. Postmark or SendGrid work the same way with their own key variable.
+2. **Push.** Generate a keypair once, on your own machine: `npx web-push generate-vapid-keys`. Then `fly secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:you@example.com`. Keep the private key secret and never change the pair later (every device would have to re-subscribe).
+3. Deploy. Players tap **Notify me** (Calhoun's invite on the lobby, or Profile > Alerts). iPhones must add the site to the Home Screen first; Calhoun shows the steps.
+
+The home-screen bonus ($1,000 play money plus 10 smokes, once per player) is paid by `server/installBonus.js` after the first push is delivered and acknowledged by the installed app; see the header of that file for exactly how it is written to the ledger and how double grants are prevented.
 
 Google OAuth's callback is `<PUBLIC_URL>/auth/google/callback`; when `PUBLIC_URL` is unset, it uses the request origin.
 

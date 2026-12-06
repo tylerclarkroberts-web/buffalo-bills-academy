@@ -5,20 +5,102 @@
 //   POST /api/elhalo/leave   step out (your score stays on the board until the match resets)
 //   GET  /api/elhalo/look    your saved look (poncho, sombrero, mustache...); POST it to change and save it
 //   POST /api/elhalo/ready   in the lobby: ready or not; POST /api/elhalo/begin  the host starts the countdown
-// The sim only runs while someone has the stream open. Free play: no stakes; the only thing saved is your look.
+// The sim only runs while someone has the stream open. Free to play (no buy-in): looks and daily wave bonuses are saved per player.
 import { Match } from './match.js';
-import { MATCH, cleanLook, DEFAULT_LOOK } from './rules.js';
+import { MATCH, cleanLook, DEFAULT_LOOK, waveCash, waveBugXp, MILESTONE_NAMES } from './rules.js';
 import { groundAt } from './map.js';
 import { dogsAt } from './critters.js';
+import { BY_ID, givenName } from '../engine/creatures.js';
+
+const clean = (v, n = 18) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const denverDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 
 export class ElHalo {
-  constructor({ tickMs = 1000 / MATCH.tickHz, now = () => Date.now(), rnd, testHooks = false, store = null } = {}) {
-    // looks live in their own little doc on disk (player id -> look), so they survive deploys and new matches
-    this.store = store; this.lookDoc = store ? store.loadDoc('elhalo-looks', {}) : {};
-    this.match = new Match({ rnd, looks: (id) => this.lookDoc[id] || DEFAULT_LOOK }); this.tickMs = tickMs; this.now = now; this.testHooks = testHooks;
+  constructor({ tickMs = 1000 / MATCH.tickHz, now = () => Date.now(), rnd, testHooks = false, store = null, accounts = null, barn = null } = {}) {
+    // looks and daily wave progress live in their own docs on disk (keyed by player id), so they survive deploys and new matches
+    this.store = store; this.accounts = accounts; this.barn = barn;
+    this.lookDoc = store ? store.loadDoc('elhalo-looks', {}) : {};
+    this.progDoc = store ? store.loadDoc('elhalo-rewards', { days: {}, best: {}, pending: {} }) : { days: {}, best: {}, pending: {} };
+    this.progDoc.days ||= {}; this.progDoc.best ||= {}; this.progDoc.pending ||= {};
+    this.tickMs = tickMs; this.now = now; this.testHooks = testHooks;
+    try { this.reconcile(); } catch (e) { console.error('[elhalo] reconcile', e.message); }
+    this.match = new Match({
+      rnd,
+      looks: (id) => cleanLook(this.lookDoc[id] || DEFAULT_LOOK, this.bestWaveOf(id)),
+      bestWave: (id) => this.bestWaveOf(id),
+      onWaveClear: (wave, survivors) => this.awardWave(wave, survivors),
+    });
     this.streams = new Map(); // connection id -> { res, pid }
     this.current = new Map(); // player id -> connection id
     this.timer = null; this.stoppedAt = 0; this.lastTick = 0; this.nextConn = 1;
+  }
+  saveProg() { if (this.store) this.store.saveDoc('elhalo-rewards', this.progDoc); }
+  bestWaveOf(pid) { return this.progDoc.best?.[pid] || 0; }
+  todayWavesOf(pid) {
+    const day = denverDay(this.now()), row = this.progDoc.days?.[pid];
+    return row?.day === day ? Object.keys(row.waves || {}).map(Number).sort((a, b) => a - b) : [];
+  }
+  leadBug(pid) {
+    try {
+      const pen = (this.barn?.bugs?.(pid) || []).find((b) => b?.species && BY_ID[b.species] && b.species !== 'steeze' && b.bornAt && b.stage === 'creature' && !b.diedAt);
+      return pen ? { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species } : null;
+    } catch { return null; }
+  }
+  // Claim a cleared wave once per Denver day per player: higher cash by wave, modest XP to their Barn partner bug.
+  claimWave(pid, wave) {
+    const w = Math.max(1, Math.floor(Number(wave) || 1));
+    const prevBest = this.progDoc.best[pid] || 0;
+    const nextBest = Math.max(prevBest, w);
+    this.progDoc.best[pid] = nextBest;
+    const unlocked = [5, 10, 15].filter((m) => prevBest < m && nextBest >= m).map((m) => MILESTONE_NAMES[m]).join(' · ');
+    const day = denverDay(this.now());
+    const row = this.progDoc.days[pid] = this.progDoc.days[pid]?.day === day ? this.progDoc.days[pid] : { day, waves: {} };
+    if (row.waves[w]) {
+      if (nextBest > prevBest) this.saveProg();
+      return { pid, wave: w, already: true, cash: 0, xp: 0, bugName: '', leveledUp: 0, bestWave: nextBest, unlocked };
+    }
+    const cash = waveCash(w), xp = waveBugXp(w), noteTag = `${day}:w${w}`, pendKey = `${pid}:${noteTag}`;
+    const player = this.store?.players?.[pid];
+    row.waves[w] = { at: this.now(), cash: 0, xp: 0 };
+    if (cash && this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: w, cash, tag: noteTag, at: this.now() };
+    this.saveProg(); // write the claim before paying out so a crash never pays twice
+    let paidCash = 0;
+    if (cash && this.accounts && player) {
+      try {
+        this.accounts.change(player, cash, 'elhalo', `El Halo: wave ${w} [${noteTag}]`);
+        delete this.progDoc.pending[pendKey];
+        paidCash = cash;
+      } catch (e) { console.error('[elhalo] wave cash', pid, w, e.message); }
+    }
+    let paidXp = 0, bugName = '', leveledUp = 0;
+    const bug = this.leadBug(pid);
+    if (xp && bug && typeof this.barn?.grantXp === 'function') {
+      try {
+        const got = this.barn.grantXp(pid, bug.bornAt, xp);
+        if (got) { paidXp = xp; bugName = bug.name; if (got.levelAfter > got.levelBefore) leveledUp = got.levelAfter; }
+      } catch (e) { console.error('[elhalo] wave xp', pid, w, e.message); }
+    }
+    row.waves[w] = { at: this.now(), cash: paidCash, xp: paidXp };
+    this.saveProg();
+    return { pid, wave: w, already: false, cash: paidCash, xp: paidXp, bugName, leveledUp, bestWave: nextBest, unlocked };
+  }
+  awardWave(wave, survivors) {
+    return (survivors || []).map((p) => this.claimWave(p.id, wave));
+  }
+  reconcile() {
+    if (!this.accounts || !this.store?.players) return;
+    let dirty = false;
+    for (const [pendKey, item] of Object.entries(this.progDoc.pending || {})) {
+      const player = this.store.players[item.pid];
+      if (!player || !item?.cash) continue;
+      const tag = item.tag || pendKey;
+      if (!(player.txns || []).some((x) => x.type === 'elhalo' && String(x.note).includes(`[${tag}]`))) {
+        this.accounts.change(player, item.cash, 'elhalo', `El Halo: wave ${item.wave} [${tag}]`);
+      }
+      delete this.progDoc.pending[pendKey];
+      dirty = true;
+    }
+    if (dirty) this.saveProg();
   }
   start() {
     if (this.timer || !this.tickMs) return;
@@ -71,15 +153,21 @@ export class ElHalo {
       if (!this.current.has(id)) this.match.setOnline(id, false); // joined without a stream: shows up once it connects
       res.json({ ok: true, me: this.match.personal(id) });
     });
-    api.get('/elhalo/look', needPlayer, (req, res) => res.json({ look: cleanLook(this.lookDoc[req.player.id] || DEFAULT_LOOK) }));
+    api.get('/elhalo/look', needPlayer, (req, res) => {
+      const pid = req.player.id, bestWave = this.bestWaveOf(pid);
+      res.json({ look: cleanLook(this.lookDoc[pid] || DEFAULT_LOOK, bestWave), bestWave, todayWaves: this.todayWavesOf(pid) });
+    });
     api.post('/elhalo/look', needPlayer, (req, res) => {
-      const look = cleanLook(req.body?.look);
-      this.lookDoc[req.player.id] = look;
+      const pid = req.player.id, bestWave = this.bestWaveOf(pid);
+      const look = cleanLook(req.body?.look, bestWave);
+      this.lookDoc[pid] = look;
       if (this.store) this.store.saveDoc('elhalo-looks', this.lookDoc);
-      this.match.setLook(req.player.id, look);
-      res.json({ ok: true, look });
+      this.match.setLook(pid, look);
+      res.json({ ok: true, look, bestWave });
     });
     api.post('/elhalo/ready', needPlayer, (req, res) => { const r = this.match.setReady(req.player.id, !!req.body?.ready); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
+    api.post('/elhalo/difficulty', needPlayer, (req, res) => { const r = this.match.setDifficulty(req.player.id, req.body?.difficulty); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
+    api.post('/elhalo/ff', needPlayer, (req, res) => { const r = this.match.setFriendlyFire(req.player.id, !!req.body?.on); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/begin', needPlayer, (req, res) => { const r = this.match.begin(req.player.id); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/leave', needPlayer, (req, res) => { this.match.leave(req.player.id); res.json({ ok: true }); });
     api.post('/elhalo/again', needPlayer, (req, res) => { const r = this.match.again(req.player.id); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
@@ -102,13 +190,14 @@ export class ElHalo {
       if (b.wave) { if (m.phase === 'lobby' || m.phase === 'idle') m.countdown(); m.truck = null; m.wave = (b.wave | 0) - 1; m.phase = 'break'; m.phaseUntil = m.t; m.queue = []; for (const e of m.enemies) e.dead = true; if (b.keepQueue === false) m.queue = []; }
       if (b.empty !== undefined) m.emptyWave = !!b.empty; // (with wave) the wave's queue is dropped on the next tick, for quiet checks
       if (b.clear) { m.queue = []; for (const e of m.enemies) e.dead = true; }
-      if (b.truck) { if (m.phase === 'lobby') m.countdown(); if (!m.wave) m.wave = Math.max(1, b.truck | 0); else if (typeof b.truck === 'number') m.wave = b.truck; m.startTruck(); }
+      if (b.truck) { if (m.phase === 'lobby') m.countdown(); if (!m.wave) m.wave = Math.max(1, b.truck | 0); else if (typeof b.truck === 'number') m.wave = b.truck; m.startTruck({ skipExternal: true }); }
       if (b.truckT !== undefined && m.truck) { m.truck.t = +b.truckT; m.truck.at = m.t; }
       if (b.spawn) for (const s of [].concat(b.spawn)) { const e = m.spawn(s.type || 'luchador'); e.x = +s.x; e.z = +s.z; e.y = groundAt(e.x, e.z, 50) + (e.st.fly ? (s.fly ?? e.st.fly.cruise) : 0); if (s.y !== undefined) e.y = +s.y; if (s.still) e.spd = 0; if (s.lcool !== undefined) e.lcool = +s.lcool; if (s.hp) { e.hp = +s.hp; e.maxHp = Math.max(e.maxHp, e.hp); } if (s.yaw !== undefined) e.yaw = +s.yaw; e.hist = []; }
       if (b.calm !== undefined) m.calm = !!b.calm;
       if (b.night !== undefined) { m.forceNight = b.night === null ? null : !!b.night; m.night = m.forceNight ?? m.wave >= MATCH.nightWave; }
       if (b.give && p) { p.truckGot = -1; m.truck = m.truck || null; const save = m.truck; m.truck = { weapon: b.give, n: -99 }; m.gift(p); m.truck = save; }
       if (b.nades && p) { p.P.nades.frag = b.nades[0] | 0; p.P.nades.sticky = b.nades[1] | 0; }
+      if (b.salsa !== undefined && p) p.salsa = +b.salsa;
       if (b.jeep) { if (!m.jeep) m.spawnJeep(); if (b.jeep.x !== undefined) { m.jeep.x = +b.jeep.x; m.jeep.z = +b.jeep.z; m.jeep.y = groundAt(m.jeep.x, m.jeep.z, 50); m.jeep.yaw = +(b.jeep.yaw || 0); } }
       if (b.enter && p) m.enterJeep(p);
       if (b.down && p) { p.P.shield = 0; m.hurtPlayer(p, 999, null, { id: 'test' }, 'test'); }
@@ -129,7 +218,7 @@ export class ElHalo {
         for (const q of m.online()) if (q.state === 'alive') { q.state = 'downed'; q.until = m.t + 99; }
         m.endMatch();
       }
-      res.json({ ok: true, list: b.peek ? m.enemies.filter((e) => !e.dead).map((e) => ({ id: e.id, type: e.type, hp: Math.round(e.hp), maxHp: e.maxHp, state: e.state, leap: e.leapS ? e.leapS.ph : null, x: +e.x.toFixed(2), y: +e.y.toFixed(2), z: +e.z.toFixed(2) })) : undefined, wave: m.wave, phase: m.phase, t: m.t, dogs: b.dogs ? dogsAt(m.t) : undefined, enemies: m.enemies.length, truck: m.truck ? { t: m.truck.t, weapon: m.truck.weapon } : null, jeep: m.jeep ? { x: m.jeep.x, z: m.jeep.z, driver: m.jeep.driver, gunner: m.jeep.gunner } : null, last: m.last || null, me: p ? { id: p.id, x: p.x, y: p.y, z: p.z, st: p.state, slots: p.slots, seat: p.seat, nades: p.P.nades, hp: p.P.health, sh: p.P.shield, pw: p.power?.id || null, pwl: p.power ? Math.max(0, p.power.until - m.t) : 0 } : null, chile: m.chile ? { id: m.chile.id, power: m.chile.power, x: m.chile.x, y: m.chile.y, z: m.chile.z } : null });
+      res.json({ ok: true, list: b.peek ? m.enemies.filter((e) => !e.dead).map((e) => ({ id: e.id, type: e.type, hp: Math.round(e.hp), maxHp: e.maxHp, state: e.state, leap: e.leapS ? e.leapS.ph : null, x: +e.x.toFixed(2), y: +e.y.toFixed(2), z: +e.z.toFixed(2) })) : undefined, wave: m.wave, phase: m.phase, t: m.t, dogs: b.dogs ? dogsAt(m.t) : undefined, enemies: m.enemies.length, truck: m.truck ? { t: m.truck.t, weapon: m.truck.weapon } : null, jeep: m.jeep ? { x: m.jeep.x, z: m.jeep.z, driver: m.jeep.driver, gunner: m.jeep.gunner } : null, last: m.last || null, salsas: m.salsas.length, barrels: m.barrels.map((q) => q.ready), me: p ? { id: p.id, x: p.x, y: p.y, z: p.z, st: p.state, slots: p.slots, seat: p.seat, nades: p.P.nades, salsa: p.salsa || 0, hp: p.P.health, sh: p.P.shield, pw: p.power?.id || null, pwl: p.power ? Math.max(0, p.power.until - m.t) : 0 } : null, chile: m.chile ? { id: m.chile.id, power: m.chile.power, x: m.chile.x, y: m.chile.y, z: m.chile.z } : null });
     });
   }
 }

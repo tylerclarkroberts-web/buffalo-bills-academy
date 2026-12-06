@@ -44,6 +44,24 @@ export function createAudio() {
     vib.start(t); vib.stop(t + dur + 0.1); lp.connect(out).connect(music);
   };
 
+  // The tension layer: a low pulse under the music that swells when the fight is hot. It is generated here,
+  // like everything else, and it rides the music bus so the volume slider and MUTE take it with them.
+  let tension = 0, tensionNodes = null;
+  function ensureTension() {
+    if (tensionNodes) return tensionNodes;
+    const g = ctx.createGain(); g.gain.value = 0;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 7;
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 48;
+    const o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = 36;
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 1.6;   // the heartbeat
+    const lfoG = ctx.createGain(); lfoG.gain.value = 240;
+    lfo.connect(lfoG).connect(lp.frequency);
+    o.connect(lp); o2.connect(lp); lp.connect(g).connect(music);
+    o.start(); o2.start(); lfo.start();
+    tensionNodes = { g, o, lfo };
+    return tensionNodes;
+  }
+
   let muted = false, playing = false, level = 0, el = null;
   function ensureEl() {
     if (el || typeof Audio === 'undefined') return el;
@@ -64,6 +82,18 @@ export function createAudio() {
     setMusicLevel(i) { level = ((i % MUSIC_LEVELS.length) + MUSIC_LEVELS.length) % MUSIC_LEVELS.length; applyMusic(); return level; },
     get musicLevel() { return level; },
     get musicPlaying() { return !!el && !el.paused; },
+    // 0 = quiet street, 1 = the whole canyon is on top of you. The caller smooths it; this just follows.
+    setTension(x) {
+      const v = Math.max(0, Math.min(1, Number(x) || 0));
+      tension = v;
+      if (!v) { if (tensionNodes) tensionNodes.g.gain.value = 0; return 0; }
+      const n = ensureTension(), t = ctx.currentTime;
+      n.g.gain.setTargetAtTime(0.3 * v, t, 0.4);
+      n.lfo.frequency.setTargetAtTime(1.5 + 2.8 * v, t, 0.7);
+      n.o.frequency.setTargetAtTime(44 + 20 * v, t, 0.9);
+      return v;
+    },
+    get tension() { return tension; },
     empty() { tone(sfx, ctx.currentTime, 0.04, 1800, { type: 'square', v: 0.12 }); },
     swap() { nz(sfx, ctx.currentTime, 0.08, { f: 2500, q: 3, v: 0.25 }); },
     throw() { nz(sfx, ctx.currentTime, 0.2, { f: 600, f2: 2000, q: 1, v: 0.25 }); },
@@ -219,6 +249,22 @@ export function createAudio() {
     mazoStop() {
       api._mazoOn = false;
       if (api._mazoTimer) { clearTimeout(api._mazoTimer); api._mazoTimer = null; }
+    },
+    barrelKick() {
+      const t = ctx.currentTime;
+      tone(sfx, t, 0.16, 130, { f2: 65, type: 'triangle', v: 0.5 });
+      nz(sfx, t, 0.22, { f: 500, f2: 240, q: 1.4, v: 0.38 });
+    },
+    barrelBoom() {
+      const t = ctx.currentTime;
+      tone(sfx, t, 0.4, 110, { f2: 36, type: 'triangle', v: 0.8 });
+      nz(sfx, t, 0.45, { type: 'bandpass', f: 950, f2: 220, q: 0.9, v: 0.75 });
+      for (let k = 0; k < 4; k++) tone(sfx, t + 0.04 + k * 0.04, 0.09, 680 + k * 190, { type: 'triangle', v: 0.09 });
+    },
+    salsaPour() {
+      const t = ctx.currentTime;
+      nz(sfx, t, 0.35, { type: 'highpass', f: 1900, f2: 3600, v: 0.25 });
+      for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.06, 0.09, 260 + k * 55, { f2: 180, type: 'sine', v: 0.16 });
     },
     close() { api.mazoStop(); if (el) { el.pause(); el.src = ''; } ctx.close().catch(() => {}); },
   };

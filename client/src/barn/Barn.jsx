@@ -8,9 +8,9 @@ import { money } from '../util.js';
 import { SignIn } from '../Home.jsx';
 import { goToMines } from '../App.jsx';
 import { BY_ID, formOf } from '../../../server/engine/creatures.js';
-import { movesFor, STANCES, evoPerkFor } from '../../../server/engine/bug-combat.js';
+import { movesFor, STANCES, evoPerkFor, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
 import { drawEgg } from './draw.js';
-import { drawBug, drawGrave, youngForm } from './sprite.js';
+import { drawBug, drawGrave, youngForm, spriteGrid } from './sprite.js';
 import { voice, sfx, setSound, soundOn } from './sfx.js';
 import Bout, { mergeFight } from './Bout.jsx';
 import Ring from './Ring.jsx';
@@ -153,6 +153,23 @@ function BugThumb({ bug }) {
   return <canvas ref={ref} className="barn-thumb" aria-hidden="true" />;
 }
 
+function SilhouetteThumb({ species, evo }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const c = ref.current, kind = BY_ID[species]; if (!c || !kind) return;
+    const grid = spriteGrid(kind, 10, 1, evo);
+    c.width = 64; c.height = 64;
+    const x = c.getContext('2d'); x.clearRect(0, 0, 64, 64);
+    x.fillStyle = '#120905';
+    for (let y = 0; y < grid.length; y++) {
+      for (let xx = 0; xx < grid[y].length; xx++) {
+        if (grid[y][xx]) x.fillRect(xx, y, 1, 1);
+      }
+    }
+  }, [species, evo]);
+  return <canvas ref={ref} className="barn-thumb dex-sil" aria-hidden="true" />;
+}
+
 /** Your stalls: every bug you keep, the partner starred. Picking one shows it below; the last slot builds another. */
 function Stalls({ stable, sel, onPick }) {
   return <div className="barn-stalls" role="group" aria-label="Your stalls" data-test="barn-stalls">
@@ -161,7 +178,7 @@ function Stalls({ stable, sel, onPick }) {
       return <button key={bug.id} className={`barn-stall-pick${bug.id === sel ? ' on' : ''}${bug.fainted ? ' out' : ''}`} aria-pressed={bug.id === sel} onClick={() => onPick(bug.id)} data-test="stall">
         {bug.stage === 'creature' ? <BugThumb bug={bug} /> : <span className="barn-stall-glyph" aria-hidden="true">{bug.stage === 'egg' ? '🥚' : '🪦'}</span>}
         <span className="stall-meta">
-          <span className="small">{bug.partner && <b aria-label="Partner">★ </b>}{bug.stage === 'egg' ? 'Egg' : bug.name}</span>
+          <span className="small">{bug.partner && <b aria-label="Partner">★ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}{bug.stage === 'egg' ? 'Egg' : bug.name}</span>
           {bug.stage === 'creature' && bug.maxHp > 0 && <span className="stall-hp-wrap"><span className={`stall-hp-bar${bug.fainted || pct <= 25 ? ' low' : pct <= 50 ? ' mid' : ''}`} aria-hidden="true"><i style={{ width: `${bug.fainted ? 0 : pct}%` }} /></span><small className="num stall-hp" data-test="stall-hp">{bug.fainted ? 'Fainted' : `${bug.hp}/${bug.maxHp} HP`}</small></span>}
         </span>
       </button>;
@@ -193,7 +210,7 @@ function Farm({ stable, busy, act, take, setMsg }) {
     {stable.farm?.length ? <ul className="farm-list">
       {stable.farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
         <BugThumb bug={bug} />
-        <span className="farm-name"><b>{bug.name}</b><span className="small muted">Lv {bug.level}{bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · {bug.speciesName}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} small />}</span>
+        <span className="farm-name"><b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{bug.name}</b><span className="small muted">Lv {bug.level}{bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · {bug.speciesName}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} small />}</span>
         <button className="btn small" onClick={() => back(bug)} disabled={busy || (full && pickOut == null)} data-test="farm-back">{full ? 'Swap in' : 'Bring back'}</button>
       </li>)}
     </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken, new bugs come here. Or send one from its stall.</p>}
@@ -202,7 +219,7 @@ function Farm({ stable, busy, act, take, setMsg }) {
 
 /** What the ? button says in each room: the rules the screens themselves no longer spell out. */
 const HELP = {
-  stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'Fed and Mood count in a fight: the lower one is its condition. Unruly comes from Gym strain or roids and slows mine pace.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Store food packs a lunch (heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Stance is how it fights when you leave the moves to it. Attack, defense and HP compound with level, and hit avoidance draws on agility or defense depending on the bug\'s type.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
+  stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'Fed and Mood count in a fight: the lower one is its condition. Unruly comes from Gym strain or roids and slows mine pace.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Injured bugs resting in a stall recover 10% HP an hour (20% while Fed is 70+); starvation pauses rest.', 'Store food packs a lunch (heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Stance is how it fights when you leave the moves to it. Attack, defense and HP compound with level, and hit avoidance draws on agility or defense depending on the bug\'s type.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
   gym: ['Cardio and sparring are honest: a little power for good, no side effects.', 'A Double Shift builds power faster but drains mood and adds strain. Strain makes a bug unruly.', 'Roids make a bug far stronger and wreck its mood. The power fades as the roid load wears off.', 'Unruly bugs drag their feet in the mines and balk. A juiced bug may go into a roid rage and kill a wild bug it knocks out before you can jar it.', 'Cool Down & Stretch flushes roid load and strain faster. Both fade on their own, slowly.'],
   ring: ['Accept a challenge, challenge someone, or post a bout.', 'One fight at a time. A challenge waits if they are already in the ring.', 'The winner takes the pot. A knockout goes to the Bug Center.'],
   spar: ['Zero-risk practice under Coach Deb Pugh: no bug faints, no lunches are spent, and no XP or money changes hands.', 'Fights pause after your moves by default so you can read ⚡ Winding up telegraphs, test Duck & Counter vs Cheap Shot, and inspect Math.', '⚡ Grit (3 pips) unlocks Grit Surge (100% hit, +45% dmg, +20% HP). Favoured % simulates 400 auto bouts; move % includes your live bonuses and level scaling.'],
@@ -226,7 +243,7 @@ function Bugdex({ seen, pin = [] }) {
       ? <button key={key} className={`dex-tile${evo ? ' evo' : ''}`} onClick={() => setOpen(key)} aria-label={evo ? `${bug.name}, ${STAGES[evo]}` : undefined} data-test="dex-met">
         <span className="num">{evo ? STAGES[evo].slice(6) : no}</span><BugThumb bug={{ species: bug.id, level: 10, style: evo === 1 ? { evo, variety: varietyFor(bug.id, bug.id) } : evo ? { evo } : null }} />{!evo && <b>{bug.name}</b>}{kind}
       </button>
-      : <span key={key} role="img" className={`dex-tile unmet${evo ? ' evo' : ''}`} aria-label={`Number ${no}${evo ? `, ${STAGES[evo]}` : ''}: not met yet. ${RARITY[rarity].name} ${type}.`} data-test="dex-unmet"><span className="num">{evo ? STAGES[evo].slice(6) : no}</span><i aria-hidden="true">?</i>{kind}</span>;
+      : <span key={key} role="img" className={`dex-tile unmet${evo ? ' evo' : ''}`} aria-label={`Number ${no}${evo ? `, ${STAGES[evo]}` : ''}: not met yet. ${RARITY[rarity].name} ${type}.`} data-test="dex-unmet"><span className="num">{evo ? STAGES[evo].slice(6) : no}</span>{evo ? <SilhouetteThumb species={bug.id} evo={evo} /> : null}<i aria-hidden="true">?</i>{kind}</span>;
   };
   return <div className="dex" data-test="bugdex">
     <p className="small dex-count" data-test="dex-count"><b className="num">{met.length} of {FORMS.length}</b> met{!met.length ? '. They turn up in fights and down the mine.' : met.length === FORMS.length ? '. That is all of them. They would like some privacy now.' : ''}</p>
@@ -377,13 +394,16 @@ function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear }
     <dl className="bs-stats">
       {[
         ['HP', `${pen.hp}/${c.maxHp}`],
+        ['Archetype', c.archetype || archetypeOf(pen.species, pen.evo || 0)],
         ['Level dmg', `+${Math.round((c.damageMultiplier - 1) * 100)}%`],
         ['Condition', `${cond}%`],
         ['Gear', gearSummary],
         ...(gymDmg || gymHp ? [['Gym', `${gymDmg ? `+${gymDmg}% dmg` : ''}${gymDmg && gymHp ? ' · ' : ''}${gymHp ? `+${gymHp}% HP` : ''}`]] : []),
-        ['Attack', `${c.stats.atk}/5`],
-        ['Defense', `${c.stats.def}/5`],
-        ['Speed', `${c.stats.spd}/5`],
+        ['Base HP', `${c.stats.hp}/7`],
+        ['Attack', `${c.stats.atk}/7`],
+        ['Defense', `${c.stats.def}/7`],
+        ['Speed', `${c.stats.spd}/7`],
+        ['Stat total', `${statTotal(c.stats)}`],
       ].map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{v}</dd></div>)}
     </dl>
     <p className="small muted bs-combat-note">
@@ -503,6 +523,7 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
       {pen.gym?.juiced ? <span className="bs-gym" data-test="barn-juiced" title={`Unruly ${pen.gym.unruly} · mine pace ${Math.round(pen.gym.mineSpeed * 100)}% · roid rage ${Math.round(pen.gym.rage * 100)}%`}>💉 JUICED · RAGE {Math.round(pen.gym.rage * 100)}%</span>
         : pen.gym?.strain >= 40 ? <span className="bs-gym strain" data-test="barn-overworked">OVERWORKED</span> : null}
       {pen.evo > 0 && <EvoBadge evo={pen.evo} botched={pen.botched} test="barn-evo" />}
+      {pen.shiny && <span className="bs-shiny" data-test="barn-shiny">✦ SHINY</span>}
       {stable.bugs.length > 1 && (pen.partner ? <span className="bs-partner small" data-test="barn-partner">★ Partner</span>
         : <button className="btn small ghost" onClick={makePartner} disabled={busy || !!b.live} data-test="make-partner">Make partner</button>)}
     </div>
@@ -543,7 +564,8 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
           <div className="barn-bar xp" role="progressbar" aria-label={`Level ${pen.level} progress`} aria-valuemin={0} aria-valuemax={pen.xpNext ? pen.xpNext - pen.xpThis : 1} aria-valuenow={pen.xpNext ? pen.xp - pen.xpThis : 1}><i style={{ width: `${pen.xpNext ? ((pen.xp - pen.xpThis) / (pen.xpNext - pen.xpThis)) * 100 : 100}%` }} /></div>
           {next && <span className="small muted">Learns {next.name} at level {next.level}</span>}
         </div>
-        {(pen.feederUntil > b.serverNow || pen.lunch || atkItem || defItem || toyItem || partItem || jarCount > 0 || pen.gym?.power > 0 || pen.gym?.unruly > 0) && <p className="small barn-supplies">
+        {(pen.stallHeal || pen.feederUntil > b.serverNow || pen.lunch || atkItem || defItem || toyItem || partItem || jarCount > 0 || pen.gym?.power > 0 || pen.gym?.unruly > 0) && <p className="small barn-supplies">
+          {pen.stallHeal && <span className="barn-feeder" data-test="barn-stall-heal">{pen.stallHeal.paused ? '🛏️ Rest paused · feed it to recover' : `🛏️ Resting · +${pen.stallHeal.rate}% HP/hr${pen.stallHeal.wellFed ? ' (well-fed)' : ''}`}</span>}
           {pen.feederUntil > b.serverNow && <span className="barn-feeder" data-test="barn-feeder">🥣 Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · keeps needs full + 9 XP/d</span>}
           {pen.lunch && <span className="barn-feeder" data-test="barn-lunch">{lunchLabel(pen.lunch)}</span>}
           {(pen.gym?.power > 0 || pen.gym?.unruly > 0) && <button type="button" className="barn-feeder barn-feeder-btn" onClick={onGym} data-test="barn-gym-summary">💪 Gym +{+(pen.gym.power * 100).toFixed(1)}% dmg · {Math.round(pen.gym.mineSpeed * 100)}% mine pace</button>}

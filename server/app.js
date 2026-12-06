@@ -17,6 +17,7 @@ import { isPhoneRequest } from './foremanTyping.js';
 /** A phone, from the request itself (client hint or User-Agent), for the Foreman's temporary phone pace. */
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
 import { creditStall5Refunds } from './stallRefund.js';
+import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
 import { Trades } from './trades.js';
@@ -38,6 +39,11 @@ import { cents } from './accounts.js';
 import { canonicalRedirect } from './canonical.js';
 import { verifyPassword } from './passwords.js';
 import { SlackClient, SlackAlerts } from './slack.js';
+import { createMailer } from './mailer.js';
+import { createPusher } from './push.js';
+import { TurnAlerts } from './turnAlerts.js';
+import { InstallBonus } from './installBonus.js';
+import { notePage } from './emailTemplate.js';
 import { TurnNudges } from './whoseTurn.js';
 import { cheapestBuyIn, isBroke as brokeCheck, bustedAndBroke } from './broke.js';
 import { Conquest, mountConquest } from './conquest.js';
@@ -45,15 +51,18 @@ import { Rooms } from './rooms.js';
 import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
+import { Party, partyTurns } from './party/index.js';
+import { loadCast } from './party/cast.js';
+import { partyGate } from './party/gate.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
-import { listTurns, registerTurnSource, scumSource } from './turns.js';
+import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { applyHtmlMeta } from './pageMeta.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
 
-export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
+export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
   const service = new PokerService({ dataDir, now });
   const config = authConfig(env);
   if (devLogin !== undefined) config.devLogin = devLogin;
@@ -142,6 +151,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.bichos = bichos;
   const unregisterBichosTurns = registerTurnSource({ game: 'bichos', list: (player) => Object.values(bichos.doc.tables).flatMap((t) => bichosTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ code: t.code, name: t.name, path: `/bichos/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
+  // Hoedown (party board with mini games; optional play-money buy-in and side bets). PARTY_TICK_MS=0 lets tests drive the clock.
+  const party = new Party({ store: service.store, accounts, barn, avatars, now: service.now, cast: loadCast(env), tickMs: env.PARTY_TICK_MS !== undefined ? Number(env.PARTY_TICK_MS) : 5000 });
+  service.party = party;
+  const partyOk = partyGate(env.PARTY_ALLOWLIST === undefined && config.devLogin ? { PARTY_ALLOWLIST: '*' } : env); // private testing: everyone else gets 404s and never hears of it
+  service.partyOk = partyOk;
   if (barnTest && Number(env.SLOTS_TEST_GAP_MS) >= 0 && env.SLOTS_TEST_GAP_MS) SLOTS.minGapMs = Number(env.SLOTS_TEST_GAP_MS); // e2e only: quicker API spins
   const market = new Market({ store: service.store, accounts, now: service.now, fetchImpl, sources: marketSources, snapshots: snapshots ?? (env.NODE_ENV === 'production' && !marketSources) });
   service.market = market; service.mines = mines; service.pvp = pvp; service.barn = barn; service.trades = trades; service.circuit = circuit; service.sessions = sessions;
@@ -157,20 +171,36 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const refund = creditStall5Refunds({ store: service.store, accounts, foreman, now: service.now });
     if (refund.credited.length) console.log('[stall-refund]', refund.credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
   } catch (e) { console.error('[stall-refund]', e); }
+  try {
+    const { credited } = creditGearRefunds({ store: service.store, accounts, now: service.now });
+    if (credited.length) console.log('[gear-refund]', credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
+  } catch (e) { console.error('[gear-refund]', e); }
   const guestAllowed = config.allowGuest;
   const slack = new SlackAlerts({ service, publicUrl: env.PUBLIC_URL || 'https://buffalobillsacademy.com',
     client: new SlackClient({ token: env.SLACK_BOT_TOKEN, baseUrl: env.SLACK_API_URL || undefined, fetchImpl: slackFetch || fetchImpl || globalThis.fetch, retryDelayMs: slackRetryMs ?? 1500 }), ...(slackSendRetryMs ? { retryMs: slackSendRetryMs } : {}) });
   service.slack = slack;
-  service.onTableChanged = (t, actorId) => slack.tableChanged(t, actorId);
-  barn.onChallenge = (facts) => slack.challenged(facts);
+  // Turn alerts by email and web push (server/turnAlerts.js): beside Slack, same hooks, each channel a no-op without its key.
+  const publicUrl = env.PUBLIC_URL || 'https://buffalobillsacademy.com';
+  const mailer = createMailer({ env, fetchImpl: emailFetch || fetchImpl || globalThis.fetch });
+  const pusher = createPusher({ env, publicUrl, sendImpl: pushSend });
+  const installBonus = new InstallBonus({ store: service.store, accounts, npcs, now: service.now });
+  installBonus.reconcile(); // a home-screen bonus claimed just before a crash is finished once (never doubled)
+  const alerts = new TurnAlerts({ service, mailer, pusher, bonus: installBonus, publicUrl, ...(turnAlertGrace ? { grace: turnAlertGrace } : {}),
+    allowGame: (p, game) => game !== 'party' || partyOk.can(p),
+    tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}), party: () => Object.values(party.doc?.tables || {}) } });
+  service.alerts = alerts;
+  alerts.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
+  service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
+  barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   slack.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
   // v48: blackjack turn DMs (same opt-in, dedupe, reminders, retries as poker)
   slack.bjSource = { all: () => Object.values(bj.doc?.tables || {}) };
-  bj.onChange = (t, actorId) => slack.bjChanged(t, actorId);
+  bj.onChange = (t, actorId) => { slack.bjChanged(t, actorId); alerts.observe('bj', t, actorId); };
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
-  scum.onChange = (t, actorId) => slack.scumChanged(t, actorId);
+  scum.onChange = (t, actorId) => { slack.scumChanged(t, actorId); alerts.observe('scum', t, actorId); };
   slack.bichosSource = { all: () => Object.values(bichos.doc?.tables || {}) };
-  bichos.onChange = (t, actorId) => slack.bichosChanged(t, actorId);
+  bichos.onChange = (t, actorId) => { slack.bichosChanged(t, actorId); alerts.observe('bichos', t, actorId); };
+  party.onChange = (t, actorId) => alerts.observe('party', t, actorId); // email/push only: Hoedown never posts to Slack
   // Lobby "Whose turn" panel + send-your-bug Slack nudges (same Slack switch and opt-out as turn alerts).
   const turnNudges = new TurnNudges({ service, slack, barn, avatars, scumTables: () => Object.values(scum.doc?.tables || {}), bichosTables: () => Object.values(bichos.doc?.tables || {}) });
   service.turnNudges = turnNudges;
@@ -193,6 +223,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
   };
   api.use(auth);
+  api.use((req, res, next) => { if (req.player) alerts.touch(req.player.id); next(); }); // anyone active in the last 3 minutes is looking: no email or push
   api.use((req, res, next) => { try { telemetry.hit(req); } catch { /* never block a request */ } next(); });
 
   const netWorth = (p) => {
@@ -201,7 +232,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const chips = service.chipsInPlay(p.id);
     const riskEscrow = conquest.escrow(p);
     const barnEscrow = barn.escrow(p);
-    return { bankroll: p.bankroll, holdings, chips, riskEscrow, barnEscrow, total: cents(p.bankroll + holdings + chips + riskEscrow + barnEscrow) };
+    const partyEscrow = party.escrow(p);
+    return { bankroll: p.bankroll, holdings, chips, riskEscrow, barnEscrow, partyEscrow, total: cents(p.bankroll + holdings + chips + riskEscrow + barnEscrow + partyEscrow) };
   };
   const rooms = new Rooms({ store: service.store, shop, barn, avatars, netWorth, gunnarPlayerId: env.GUNNAR_ROOM_PLAYER_ID?.trim() });
   service.rooms = rooms;
@@ -216,7 +248,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       signedIn: !!(p.google || p.login), bankroll: p.bankroll, worth: netWorth(p), broke: isBroke(p), minBuyIn: minBuyIn(), avatar: avatars.info(p), hasAvatar: !!p.avatar, slack: slack.status(p), foffWatched: foff.watched(p), barnChallenges: barn.challengeCount(p.id), ...(evoNews ? { evoNews } : {}), ...(dying ? { dying } : {}), watch: watchOf(p), ...(foreman.noteOf(p.id) ? { foremanNote: foreman.noteOf(p.id) } : {}) };
   };
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
-  const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p), minBuyIn: minBuyIn() });
+  const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
   // Adds `me.broke` to a table view: busted here, can't afford a rebuy, nothing left anywhere.
   const tableView = (code, p) => {
     const v = service.view(code, p);
@@ -224,7 +256,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     let broke = false;
     if (p && s) {
       accounts.ensure(p);
-      broke = bustedAndBroke({ busted: s.busted, econ: v.econ, bankroll: p.bankroll, holdings: market.holdingsValue(p), buyIn: v.settings.buyIn, otherChips: service.chipsInPlay(p.id, v.code) + barn.escrow(p) });
+      broke = bustedAndBroke({ busted: s.busted, econ: v.econ, bankroll: p.bankroll, holdings: market.holdingsValue(p), buyIn: v.settings.buyIn, otherChips: service.chipsInPlay(p.id, v.code) + barn.escrow(p) + party.escrow(p) });
     }
     v.me = { ...v.me, broke };
     Object.assign(v, shop.tableInfo(v.code, p?.id));
@@ -258,7 +290,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     accounts.ensure(legacy); accounts.save();
     return { merged: true, me: meView(legacy) };
   }));
-  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}) })));
+  api.get('/me', needPlayer, wrap((req) => ({ ...meView(req.player), ...(isAdmin(req, adminCfg) ? { admin: true } : {}), ...(partyOk.can(req.player) ? { party: true } : {}) })));
   api.patch('/me', needPlayer, wrap((req) => {
     const b = req.body || {};
     if (b.username != null) service.changeUsername(req.player, b.username);
@@ -269,7 +301,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/my-tables', needPlayer, wrap((req) => service.tablesFor(req.player)));
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
   api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
-  api.get('/turns', needPlayer, wrap((req) => ({ turns: listTurns({ player: req.player, service, bj, now: service.now() }) })));
+  // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.
+  const partyQueue = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables)).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id)
+    .map((f) => ({ game: 'party', code: t.code, name: t.name, path: `/party/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline ?? null })));
+  api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]) })));
   api.get('/public-tables', needPlayer, wrap((req) => service.publicTables(req.player)));
   api.post('/tables', needPlayer, wrap((req) => {
     const t = service.createTable(req.player, req.body || {});
@@ -331,7 +366,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const port = market.portfolio(p);
     const unrealized = Object.values(port.holdings).reduce((a, h) => a + (h.unrealized || 0), 0);
     const worth = netWorth(p);
-    if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; }
+    if (!self) { delete worth.riskEscrow; delete worth.barnEscrow; delete worth.partyEscrow; }
     return {
       id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), kind: p.kind || 'guest', since: p.createdAt,
       ...(pokerBoard.isHolder(p.id) ? { rolyPolyex: { since: pokerBoard.doc.since } } : {}),
@@ -364,7 +399,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const rows = Object.values(service.store.players)
       .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? (p.google || p.login) : true))
       .map((p) => {
-        const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, ...worth } = netWorth(p);
+        const { riskEscrow: _privateRiskEscrow, barnEscrow: _privateBarnEscrow, partyEscrow: _privatePartyEscrow, ...worth } = netWorth(p);
         const blackjack = bj.earnings(p.id);
         const slotLife = slots.doc.players[p.id]?.life;
         const earnings = {
@@ -462,6 +497,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/circuit/jar', needPlayer, wrap((req) => circuit.jar(req.player.id, req.body || {})));
   api.post('/circuit/toll', needPlayer, wrap((req) => circuit.payToll(req.player.id, req.body || {})));
   api.post('/circuit/give-up', needPlayer, wrap((req) => circuit.giveUp(req.player.id)));
+  api.post('/barn/bounty', needPlayer, wrap((req) => { barn.sellBounty(req.player.id, req.body?.bug); return trades.view(req.player.id); })); // the Foreman's bounty: one bug a day
   // The trading post. Cash offered is held from the offer until the trade closes (server/trades.js).
   api.get('/barn/trades', needPlayer, wrap((req) => trades.view(req.player.id, { seen: req.query.seen === '1' })));
   api.post('/barn/trades', needPlayer, wrap((req) => trades.propose(req.player.id, req.body || {})));
@@ -489,10 +525,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/pvp/saw', needPlayer, wrap((req) => pvp.sawWild(req.player, req.body || {}))); // caught sight of a wild bug: one for the Bugdex
   api.post('/mines/pvp/jar', needPlayer, wrap((req) => pvp.jar(accounts.ensure(req.player), req.body || {}))); // a jar thrown at the wild bug you are fighting
   api.post('/mines/pvp/forfeit', needPlayer, wrap((req) => { const b = pvp.forfeit(req.player.id); return b ? { battle: pvp.battleView(b, req.player.id) } : { battle: null }; }));
-  // EL HALO (Hall of Doors): the shared horde match. Free play; it never touches accounts.
-  const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, testHooks: barnTest, store: service.store });
+  // EL HALO (Hall of Doors): the shared horde match (free to play; daily wave cash + partner bug XP + saved look).
+  const elhalo = new ElHalo({ tickMs: env.ELHALO_TICK_MS !== undefined ? Number(env.ELHALO_TICK_MS) : undefined, now: service.now, testHooks: barnTest, store: service.store, accounts: service.accounts, barn });
   elhalo.mount(api, needPlayer);
   bichos.mount(api, needPlayer, wrap);
+  api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
+  party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
   api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
   api.post('/mines/foreman/typing/start', needPlayer, wrap((req) => foreman.startTyping(accounts.ensure(req.player), String(req.body?.id || ''), { phone: phoneOf(req) })));
@@ -556,6 +594,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/me/slack', needPlayer, wrap((req) => slack.connect(req.player, req.body?.email)));
   api.delete('/me/slack', needPlayer, wrap((req) => slack.disconnect(req.player)));
   api.post('/me/slack/test', needPlayer, wrap((req) => slack.test(req.player)));
+  // Email + web push turn alerts: one set of switches (email, push, per game). See server/turnAlerts.js.
+  api.get('/me/notify', needPlayer, wrap((req) => alerts.status(req.player)));
+  api.post('/me/notify/prefs', needPlayer, wrap((req) => alerts.setPrefs(req.player, req.body)));
+  api.post('/me/notify/email', needPlayer, wrap((req) => alerts.setEmail(req.player, req.body?.email)));
+  api.delete('/me/notify/email', needPlayer, wrap((req) => alerts.clearEmail(req.player)));
+  api.post('/me/notify/test', needPlayer, wrap((req) => alerts.test(req.player, req.body?.channel === 'push' ? 'push' : 'email')));
+  api.post('/me/notify/push', needPlayer, wrap((req) => alerts.subscribe(req.player, { subscription: req.body?.subscription, standalone: req.body?.standalone === true })));
+  api.delete('/me/notify/push', needPlayer, wrap((req) => alerts.unsubscribePush(req.player, req.body?.endpoint)));
+  // The service worker's ack of a delivered push. No session: the one-use nonce that only a real push can carry is the proof.
+  api.post('/push/ack', wrap((req) => alerts.ack(req.body?.nonce, req.body?.standalone === true)));
 
   // ----- the General Store (play money only) -----
   // test hook (local dev server only, and only with SHOP_TEST_CASH=1): set your own play-money bankroll for the e2e
@@ -744,6 +792,31 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     stickDay: mines.stickDayInfo() }) });
   mountConquest({ app, api, conquest, auth, wrap });
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
+  // Links in the emails (public, signed tokens, no session). Unsubscribe is one click and has an undo; confirming an
+  // address takes a button press (so a mail scanner opening the link can't confirm it).
+  const page = (res, status, title, body, action) => res.status(status).set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }).type('html').send(notePage({ title, body, action }));
+  const unsub = (req, res) => {
+    const p = alerts.unsubscribe(req.query.t, false);
+    if (!p) return page(res, 400, 'That link has expired', 'Open your email settings from your profile to change what you get.');
+    return page(res, 200, 'You are unsubscribed', 'No more turn emails. Push alerts and the other switches are untouched. Changed your mind?', { href: `/email/resubscribe?t=${encodeURIComponent(req.query.t)}`, label: 'Turn emails back on' });
+  };
+  app.get('/email/unsubscribe', unsub);
+  app.post('/email/unsubscribe', unsub); // RFC 8058 one-click (List-Unsubscribe-Post)
+  app.post('/email/resubscribe', (req, res) => alerts.unsubscribe(req.query.t, true)
+    ? page(res, 200, 'Turn emails are back on', 'We will email you when it is your turn, and never more than a few a day.')
+    : page(res, 400, 'That link has expired', 'Open your email settings from your profile to change what you get.'));
+  app.get('/email/confirm', (req, res) => alerts.verify(req.query.t, 'c')
+    ? page(res, 200, 'Email me at this address?', 'One tap and turn emails start going here.', { href: `/email/confirm?t=${encodeURIComponent(req.query.t)}`, label: 'Yes, email me' })
+    : page(res, 400, 'That link has expired', 'Ask for a new confirmation email from your profile.'));
+  app.post('/email/confirm', (req, res) => alerts.confirm(req.query.t)
+    ? page(res, 200, 'Confirmed', 'Turn emails are on for this address. You can switch them off any time from your profile.')
+    : page(res, 400, 'That link has expired', 'Ask for a new confirmation email from your profile.'));
+  app.get('/email/stop', (req, res) => alerts.verify(req.query.t, 's')
+    ? page(res, 200, 'Stop emailing this address?', 'We will not send it anything else from Buffalo Bill\u2019s Academy.', { href: `/email/stop?t=${encodeURIComponent(req.query.t)}`, label: 'Never email this address' })
+    : page(res, 400, 'That link has expired', 'Nothing was changed.'));
+  app.post('/email/stop', (req, res) => alerts.stop(req.query.t)
+    ? page(res, 200, 'Done', 'We will not email that address again.')
+    : page(res, 400, 'That link has expired', 'Nothing was changed.'));
   app.use('/api', api);
 
   app.get('/wanted/:id.png', (req, res) => {
@@ -752,6 +825,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     res.type('image/png').end(png);
   });
+  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback.
+  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
   if (staticDir && fs.existsSync(path.join(staticDir, 'index.html'))) {
@@ -810,12 +885,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       index: false,
       maxAge: '1h',
       // a direct /index.html (or any other .html) hit gets the same no-cache treatment as the shell
-      setHeaders: (res, file) => { if (file.endsWith('.html')) noCacheHtml(res); },
+      setHeaders: (res, file) => { if (file.endsWith('.html')) noCacheHtml(res); else if (/[\\/](sw\.js|manifest\.webmanifest)$/.test(file)) res.set('Cache-Control', 'no-cache'); }, // the service worker must update promptly
     }));
     app.get('/{*splat}', sendApp);
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos };
+  const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, party, alerts, installBonus, npcs };
 }

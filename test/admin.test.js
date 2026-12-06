@@ -325,7 +325,7 @@ test('report: money sources, blackjack side and sneak bets, mines, usage in Denv
 });
 
 test('classify knows every money type the game writes', () => {
-  const src = fs.readFileSync(new URL('../server/accounts.js', import.meta.url), 'utf8') + ['slots/index.js', 'fawn.js', 'mines.js', 'market.js', 'shop.js', 'service.js', 'foff.js', 'foreman.js', 'barn.js', 'pvp.js', 'blackjack/index.js', 'conquest.js']
+  const src = fs.readFileSync(new URL('../server/accounts.js', import.meta.url), 'utf8') + ['slots/index.js', 'fawn.js', 'mines.js', 'market.js', 'shop.js', 'service.js', 'foff.js', 'foreman.js', 'barn.js', 'pvp.js', 'blackjack/index.js', 'conquest.js', 'elhalo/index.js']
     .map((f) => fs.readFileSync(new URL(`../server/${f}`, import.meta.url), 'utf8')).join('\n');
   const types = new Set([...src.matchAll(/\.change\([^,]+,[^,]+,\s*'([a-z_-]+)'/g)].map((m) => m[1]));
   types.add('risk_stake'); types.add('risk_refund');

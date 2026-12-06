@@ -181,13 +181,13 @@ test('match: no boards anywhere: no nailing prompt, no board points, and the hor
   assert.equal(L.MATCH.buildSecs, undefined); assert.equal(L.MATCH.points.board, undefined);
   const far = m.spawn('granjero'); far.x = 0; far.z = 60; far.spd = 0; // keeps the wave open
   for (const op of OPENINGS) { put(m, 't', op.in.x, op.in.z); m.tick(0.1); assert.notEqual(m.personal('t').pr?.k, 'build', `no nailing at ${op.b} ${op.side}`); }
-  // a farmer outside La Michoacana reaches a player in the middle of the shop through a door or window
+  // a farmer outside La Michoacana's north window cannot climb through the window; he walks around to the front door
   const m2 = setup(['t']); toWave(m2, 1); m2.queue = []; m2.enemies = []; m2.calm = true;
   put(m2, 't', 15.5, 3);
   const op = OPENINGS.find((o) => o.b === 'michoacana' && o.side === 'n');
   const g = m2.spawn('granjero'); g.x = op.out.x; g.z = op.out.z - 3; g.y = groundAt(g.x, g.z, 50);
-  run(m2, 12);
-  assert.ok(Math.hypot(g.x - 15.5, g.z - 3) < 2.6, `the farmer came inside (${g.x.toFixed(1)}, ${g.z.toFixed(1)})`);
+  run(m2, 16);
+  assert.ok(Math.hypot(g.x - 15.5, g.z - 3) < 2.6, `the farmer came in through the doorway (${g.x.toFixed(1)}, ${g.z.toFixed(1)})`);
 });
 
 test('match: shots hurt enemies and friends alike; a PVP down is credited; revive with ACTION; game over when everyone is down', () => {
@@ -195,7 +195,10 @@ test('match: shots hurt enemies and friends alike; a PVP down is credited; reviv
   const t = put(m, 't', 3, -6), j = put(m, 'j', 3, 0);
   let now = 100;
   m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 100);
-  assert.ok(t.P.shield < 100, 'friendly fire lands');
+  assert.equal(t.P.shield, 100, 'friendly fire is off by default');
+  m.ff = true;   // the host turned it on
+  m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 100);
+  assert.ok(t.P.shield < 100, 'friendly fire lands once it is on');
   for (let k = 0; k < 60 && t.state === 'alive'; k++) m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 150);
   assert.equal(t.state, 'downed');
   assert.equal(j.pvp, 1); assert.equal(t.deaths, 1);
@@ -300,8 +303,10 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
   assert.match(src('server/app.js'), /elhalo\.mount\(api, needPlayer\)/, 'signed-in players only');
 });
 
-test('El Halo is its own thing: no names, maps, characters or vehicles borrowed from any other shooter', () => {
-  const banned = /master\s*chief|spartan|covenant|\belites?\b|\bgrunts?\b|\bjackals?\b|\bhunters?\b|warthog|ghost|banshee|scorpion|pelican|cortana|flood|forerunner|unsc|\bonis?\b|needler|plasma|energy sword|bungie|343|\bmjolnir\b|chief|blood\s*gulch|\bgulch\b|halo\s*(ce|2|3|infinite|reach)/i;
+test('El Halo is a parody: it borrows the bones, not the cast and not the assets', () => {
+  // The waves, the shields, the supply truck, the radar and the armour vests are borrowed on purpose. What must
+  // not come with them: another game's characters and marks, and any asset lifted out of a real game.
+  const banned = /master\s*chief|cortana|\bmjolnir\b|\bunsc\b|forerunner|bungie|\b343\b|blood\s*gulch|\bgulch\b/i;
   for (const [dir, f] of [...fs.readdirSync(DIR).map((f) => [DIR, f]), ...fs.readdirSync(SDIR).map((f) => [SDIR, f])]) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), banned, f);
   assert.doesNotMatch(src('scripts/e2e-el-halo.mjs'), banned);
 });

@@ -52,16 +52,16 @@ function creekCut(x, z, h) {
 
 // ---- buildings. Openings: side n|s|e|w, u = metres from the low corner along that side, w = width.
 export const BUILDINGS = [
-  { id: 'mision', name: 'LA MISIÓN', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
+  { id: 'mision', name: 'LA MISIÓN', en: 'THE MISSION', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
     openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 5, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.3 }],
-    buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', cost: 500 } },
+    buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // La Michoacana: a pink-and-white paletería. The storefront (two wide windows either side of the door) faces the creek.
-  { id: 'michoacana', name: 'LA MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
+  { id: 'michoacana', name: 'LA MICHOACANA', en: 'THE MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
     openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 10.5, w: 1.3 }],
-    buy: { kind: 'ammo', x: 12, z: -1.2, label: 'PARQUE', cost: 500 } },
-  { id: 'mansion', name: 'LA MANSIÓN', x0: -21, x1: -8, z0: 22, z1: 34, h: 5.2, wall: 0.45, open: true,
+    buy: { kind: 'ammo', x: 12, z: -1.2, label: 'PARQUE', en: 'PARK', cost: 500 } },
+  { id: 'mansion', name: 'LA MANSIÓN', en: 'THE MANSION', x0: -21, x1: -8, z0: 22, z1: 34, h: 5.2, wall: 0.45, open: true,
     openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.6, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 }],
-    buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', cost: 750 } },
+    buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', en: 'PIÑATAS', cost: 750 } },
 ];
 // La Michoacana's freezer cases: a long one on the back wall, a glass-front one along the south wall (solid, waist high)
 export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: 'top' }, { x0: 11.5, x1: 16.5, z0: 6.65, z1: 7.5, h: 1.15, glass: 'front' }];
@@ -69,8 +69,8 @@ export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: '
 export const ELOTE = { x: 7.5, z: 11, yaw: Math.PI * 0.75, range: 2.4 };
 // forts at each end (cover, a roof deck you reach by an outside stair; no boards). s=+1 north, s=-1 south (turned round).
 export const FORTS = [
-  { id: 'norte', name: 'FORTÍN NORTE', s: 1 },
-  { id: 'sur', name: 'FORTÍN SUR', s: -1 },
+  { id: 'norte', name: 'FORTÍN NORTE', en: 'NORTH FORT', s: 1 },
+  { id: 'sur', name: 'FORTÍN SUR', en: 'SOUTH FORT', s: -1 },
 ];
 const FORT = { x0: -6, x1: 6, z0: -58, z1: -48, h: 3.2, wall: 0.5 };
 const fortRect = (f) => (f.s > 0 ? { x0: FORT.x0, x1: FORT.x1, z0: FORT.z0, z1: FORT.z1 } : { x0: -FORT.x1, x1: -FORT.x0, z0: -FORT.z1, z1: -FORT.z0 });
@@ -78,7 +78,7 @@ const fortRect = (f) => (f.s > 0 ? { x0: FORT.x0, x1: FORT.x1, z0: FORT.z0, z1: 
 // flattened pads under everything you build on
 const PADS = [
   ...BUILDINGS.map((b) => ({ x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
-  ...FORTS.map((f) => { const r = fortRect(f); return { x0: r.x0 - 2, x1: r.x1 + 2, z0: r.z0, z1: r.z1 }; }),
+  ...FORTS.map((f) => { const r = fortRect(f); return { x0: r.x0 - 2.6, x1: r.x1 + 2.6, z0: r.z0, z1: r.z1 }; }),
 ].map((p) => ({ ...p, y: Math.round(hills((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2) * 4) / 4 }));
 const padOf = (r) => PADS.find((p) => p.x0 <= r.x0 && p.x1 >= r.x1 && p.z0 <= r.z0 && p.z1 >= r.z1);
 
@@ -134,11 +134,11 @@ function buildStatic() {
     for (const side of ['n', 's', 'e', 'w']) {
       const ops = bd.openings.filter((o) => o.side === side);
       const len = sideLen(bd, side);
-      for (const [a, b] of sideSegs(len, ops)) add(sideBox(bd, side, a, b, y - 0.6, y + bd.h, t), 'wall', bd.id);
+      for (const [a, b] of sideSegs(len, ops)) add(sideBox(bd, side, a, b, y - 0.6, y + bd.h, t), 'wall', bd.id, true, { noStand: true });
       for (const o of ops) {
-        const top = o.door ? 2.4 : 2.1, sill = o.door ? 0 : 0.9;
-        if (sill) add(sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y - 0.6, y + sill, t), 'sill', bd.id, true, { sill: true });
-        add(sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y + top, y + bd.h, t), 'lintel', bd.id);
+        const top = o.door ? 2.4 : 2.1, sill = o.door ? 0 : 0.95;
+        if (sill) add(sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y - 0.6, y + sill, t), 'sill', bd.id, true, { sill: true, windowTop: y + top, noStand: true });
+        add(sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y + top, y + bd.h, t), 'lintel', bd.id, true, { noStand: true });
         const bar = sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y + sill, y + top, t);
         const cx = (bar.x0 + bar.x1) / 2, cz = (bar.z0 + bar.z1) / 2;
         const nx = side === 'e' ? 1 : side === 'w' ? -1 : 0, nz = side === 's' ? 1 : side === 'n' ? -1 : 0; // outward normal
@@ -148,32 +148,49 @@ function buildStatic() {
     }
     add({ x0: bd.x0 - 0.3, x1: bd.x1 + 0.3, z0: bd.z0 - 0.3, z1: bd.z1 + 0.3, y0: y + bd.h, y1: y + bd.h + 0.3 }, 'roof', bd.id, false);
     if (bd.id === 'mision') { // bell tower at the front corner, solid
-      add({ x0: -12.6, x1: -9.4, z0: -33.6, z1: -30.4, y0: y - 0.6, y1: y + 8.6 }, 'tower', bd.id);
+      add({ x0: -12.6, x1: -9.4, z0: -33.6, z1: -30.4, y0: y - 0.6, y1: y + 8.6 }, 'tower', bd.id, true, { noStand: true });
     }
     if (bd.id === 'michoacana') for (const c of CASES) add({ ...c, y0: y - 0.6, y1: y + c.h }, 'case', bd.id, true, { glass: c.glass });
   }
   for (const f of FORTS) {
     const r = fortRect(f), pad = padOf(r), y = pad.y, t = FORT.wall, s = f.s;
+    const orient = (b) => (s > 0 ? b : { x0: -b.x1, x1: -b.x0, z0: -b.z1, z1: -b.z0, y0: b.y0, y1: b.y1 });
     // doorways: two facing the canyon, one facing the end wall
     const facing = s > 0 ? 's' : 'n', back = s > 0 ? 'n' : 's';
     const ops = { [facing]: [{ u: 3, w: 1.8 }, { u: 9, w: 1.8 }], [back]: [{ u: 6, w: 1.8 }], e: [], w: [] };
     for (const side of ['n', 's', 'e', 'w']) {
-      for (const [a, b] of sideSegs(sideLen(r, side), ops[side])) add(sideBox(r, side, a, b, y - 0.6, y + FORT.h, t), 'fortwall', f.id);
+      for (const [a, b] of sideSegs(sideLen(r, side), ops[side])) add(sideBox(r, side, a, b, y - 0.6, y + FORT.h, t), 'fortwall', f.id, true, { noStand: true });
       for (const o of ops[side]) {
-        add(sideBox(r, side, o.u - o.w / 2, o.u + o.w / 2, y + 2.4, y + FORT.h, t), 'lintel', f.id);
+        add(sideBox(r, side, o.u - o.w / 2, o.u + o.w / 2, y + 2.4, y + FORT.h, t), 'lintel', f.id, true, { noStand: true });
         const b = sideBox(r, side, o.u - o.w / 2, o.u + o.w / 2, 0, 1, t), cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
         const nx = side === 'e' ? 1 : side === 'w' ? -1 : 0, nz = side === 's' ? 1 : side === 'n' ? -1 : 0;
         doors.push({ f: f.id, x: cx, z: cz, out: { x: cx + nx * 1.3, z: cz + nz * 1.3 }, in: { x: cx - nx * 1.3, z: cz - nz * 1.3 } });
       }
     }
-    add({ x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, y0: y + FORT.h - 0.2, y1: y + FORT.h + 0.05 }, 'deck', f.id);
-    // two outside stairs up to the deck, one along each side wall: 8 steps of 0.4 (the horde uses them too)
-    for (const side of [1, -1]) {
-      for (let i = 0; i < 8; i++) {
-        const za = -48.6 - (i + 1) * 1.1, zb = -48.6 - i * 1.1, xa = 6, xb = 7.5;
-        const st0 = side > 0 ? { x0: xa, x1: xb } : { x0: -xb, x1: -xa };
-        const st = s > 0 ? { ...st0, z0: za, z1: zb } : { x0: -st0.x1, x1: -st0.x0, z0: -zb, z1: -za };
-        add({ ...st, y0: y - 0.6, y1: y + (i + 1) * 0.4 }, 'step', f.id);
+    const deckY = y + FORT.h + 0.05, paraH = 0.95, merlonH = 1.45, pt = 0.42;
+    add({ x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1, y0: y + FORT.h - 0.2, y1: deckY }, 'deck', f.id);
+    // one outside staircase per fort (2.0 m clear tread so even La Doña climbs cleanly), guarded on the outer and back edges
+    for (let i = 0; i < 7; i++) {
+      const za = -48.4 - (i + 1) * 1.05, zb = -48.4 - i * 1.05, topY = y + (i + 1) * 0.41;
+      add(orient({ x0: 6.0, x1: 8.0, z0: za, z1: zb, y0: y - 0.6, y1: topY }), 'step', f.id);
+      add(orient({ x0: 8.0, x1: 8.4, z0: za, z1: zb, y0: y - 0.6, y1: Math.min(deckY + merlonH, topY + 1.25) }), 'parapet', f.id, true, { noStand: true });
+    }
+    // level top stair landing and its outer + back walls
+    add(orient({ x0: 6.0, x1: 8.0, z0: -58.0, z1: -55.75, y0: y - 0.6, y1: deckY }), 'step', f.id);
+    add(orient({ x0: 8.0, x1: 8.4, z0: -58.0, z1: -55.75, y0: y - 0.6, y1: deckY + merlonH }), 'parapet', f.id, true, { noStand: true });
+    add(orient({ x0: 6.0 - pt, x1: 8.4, z0: -58.4, z1: -58.0, y0: y - 0.6, y1: deckY + merlonH }), 'parapet', f.id, true, { noStand: true });
+    // higher solid battlements on top of the deck: 0.95 m breastwork + 1.45 m merlons, open at the 2.25 m stair landing
+    const paraRuns = [
+      { axis: 'x', fix0: -48 - pt, fix1: -48, u0: -6, u1: 6 },
+      { axis: 'x', fix0: -58, fix1: -58 + pt, u0: -6, u1: 6 - pt },
+      { axis: 'z', fix0: -6, fix1: -6 + pt, u0: -58 + pt, u1: -48 - pt },
+      { axis: 'z', fix0: 6 - pt, fix1: 6, u0: -55.75, u1: -48 - pt },
+    ];
+    for (const run of paraRuns) {
+      const mk = (a, b, y0, y1) => orient(run.axis === 'x' ? { x0: a, x1: b, z0: run.fix0, z1: run.fix1, y0, y1 } : { x0: run.fix0, x1: run.fix1, z0: a, z1: b, y0, y1 });
+      add(mk(run.u0, run.u1, y + FORT.h, deckY + paraH), 'parapet', f.id, true, { noStand: true });
+      for (let u = run.u0; u + 0.6 <= run.u1; u += 2.4) {
+        add(mk(u, Math.min(run.u1, u + 1.4), deckY + paraH, deckY + merlonH), 'parapet', f.id, true, { noStand: true });
       }
     }
   }
@@ -230,19 +247,50 @@ export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 
 export const MAP = buildStatic();
 export const OPENINGS = MAP.openings;
 export const SOLIDS = [...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...MAP.stops];
-export const STATIONS = BUILDINGS.map((b, i) => ({ i, b: b.id, ...b.buy, y: padOf(b).y }));
-export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
 export const fortRects = FORTS.map((f) => ({ id: f.id, ...fortRect(f), y: padOf(fortRect(f)).y, h: FORT.h, doors: MAP.doors.filter((d) => d.f === f.id) }));
+export const STATIONS = [
+  ...BUILDINGS.map((b, i) => ({ i, b: b.id, ...b.buy, y: padOf(b).y })),
+  { i: 3, b: 'norte', kind: 'salsa', x: -5.1, z: -53, label: 'SALSA BRAVA', cost: 300, y: fortRects[0].y },
+  { i: 4, b: 'sur', kind: 'salsa', x: 5.1, z: 53, label: 'SALSA BRAVA', cost: 300, y: fortRects[1].y },
+];
+export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
 // inside a fort, down on its floor (not up on the deck)
 export const fortAt = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && (y === undefined || y < f.y + 2.4)) || null;
 // obstacle rects (slightly padded) enemies walk round when they are not trying to get in
-export const OBSTACLES = [...BUILDINGS.map((b) => ({ id: b.id, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })), ...fortRects.map((f) => ({ id: f.id, x0: f.x0 - 1.5, x1: f.x1 + 1.5, z0: f.z0, z1: f.z1 }))];
-// the ways up a fort: bottom of a stair, its top, then onto the deck (one stair on each side)
+export const OBSTACLES = [
+  ...BUILDINGS.map((b) => ({ id: b.id, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
+  { id: 'mision_tower', x0: -12.6, x1: -9.4, z0: -33.6, z1: -30.4 },
+  ...fortRects.map((f) => (f.id === 'norte' ? { id: f.id, x0: f.x0, x1: f.x1 + 2.4, z0: f.z0 - 0.4, z1: f.z1 } : { id: f.id, x0: f.x0 - 2.4, x1: f.x1, z0: f.z0, z1: f.z1 + 0.4 })),
+];
+// the single way up each fort: bottom of the stair, its top landing, then onto the deck
 export const FORT_ROUTES = Object.fromEntries(fortRects.map((f) => {
   const s = f.id === 'norte' ? 1 : -1;
-  return [f.id, [1, -1].map((side) => [{ x: 6.75 * side, z: -47.4 * s }, { x: 6.75 * side, z: -57.2 * s }, { x: 4.5 * side, z: -56 * s }])];
+  return [f.id, [[{ x: 7.0 * s, z: -46.8 * s }, { x: 7.0 * s, z: -56.85 * s }, { x: 4.2 * s, z: -56.85 * s }]]];
 }));
 export const FORT_DECK = FORT.h + 0.05; // deck surface above the fort's pad
+// one kickable tepache barrel perched at the top landing of each fort's staircase
+export const FORT_BARRELS = fortRects.map((f, i) => {
+  const s = f.id === 'norte' ? 1 : -1, deckY = f.y + FORT_DECK;
+  return {
+    i, f: f.id, s,
+    x: 5.45 * s, z: -55.95 * s, y: deckY,
+    startX: 7.0 * s, startZ: -56.1 * s, startY: deckY,
+    endZ: -42.5 * s,
+  };
+});
+// choke points where a player can pour Salsa Brava: every doorway and each fort's single staircase
+export const CHOKE_SPOTS = [
+  ...OPENINGS.filter((o) => o.door).map((o) => ({ id: `door_${o.b}_${o.i}`, kind: 'door', x: o.x, z: o.z, y: o.y })),
+  ...MAP.doors.map((d, i) => ({ id: `fdoor_${d.f}_${i}`, kind: 'door', x: d.x, z: d.z, y: fortRects.find((f) => f.id === d.f).y })),
+  ...fortRects.flatMap((f) => {
+    const s = f.id === 'norte' ? 1 : -1;
+    const x = 7.0 * s, zBot = -48.6 * s, zMid = -52.6 * s;
+    return [
+      { id: `stair_bot_${f.id}`, kind: 'stair', x, z: zBot, y: groundAt(x, zBot, f.y + 2) },
+      { id: `stair_mid_${f.id}`, kind: 'stair', x, z: zMid, y: groundAt(x, zMid, f.y + 4) },
+    ];
+  }),
+];
 
 export const TRUCK_STOPS = [{ at: 3, secs: 4 }, { at: 6, secs: 4 }]; // stop at these path points
 export const TRUCK_SPEED = 11;
@@ -271,6 +319,7 @@ export function truckAt(t) {
 export function groundAt(x, z, feet) {
   let h = terrain(x, z);
   for (const c of SOLIDS) {
+    if (c.noStand) continue;
     if (c.r) { if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r && c.y1 <= feet + STEP && c.y1 > h) h = c.y1; }
     else if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y1 <= feet + STEP && c.y1 > h) h = c.y1;
   }
@@ -288,15 +337,56 @@ export function pushOut(x, z, r, b) {
   return { x: x + opts[0][0], z: z + opts[0][1] };
 }
 
-// Move o {x,z} out of everything solid for a body of radius r standing at `feet`, `height` tall. skipSills: enemies climb through windows.
-export function collide(o, r, feet, height, skipSills = false) {
-  for (const c of SOLIDS) {
-    if (c.over || c.y1 <= feet + STEP || c.y0 >= feet + height) continue;
-    if (skipSills && c.sill) continue;
-    if (c.r) { const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-6) { o.x = c.x + dx / d * m; o.z = c.z + dz / d * m; } }
-    else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
+// Move o {x,z} out of everything solid for a body of radius r standing at `feet`, `height` tall. enemy: windows stay closed.
+export function collide(o, r, feet, height, enemy = false) {
+  const h = enemy ? Math.min(height, 2.35) : height; // tall enemies (el cucuy) stoop through 2.4m doorways
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of SOLIDS) {
+      const y1 = enemy && c.windowTop ? c.windowTop : c.y1;
+      if (c.over || y1 <= feet + STEP || c.y0 >= feet + h) continue;
+      if (c.r) { const dx = o.x - c.x, dz = o.z - c.z, d = Math.hypot(dx, dz), m = c.r + r; if (d < m && d > 1e-6) { o.x = c.x + dx / d * m; o.z = c.z + dz / d * m; } }
+      else { const q = pushOut(o.x, o.z, r, c); if (q) { o.x = q.x; o.z = q.z; } }
+    }
+    canyonCollide(o, r);
   }
-  canyonCollide(o, r);
+}
+
+// Sub-step horizontal displacement (dx, dz) so fast sprints, lunges, or knockbacks cannot tunnel through thin walls.
+export function stepBody(o, dx, dz, r, feet, height, enemy = false) {
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.18));
+  for (let i = 0; i < n; i++) {
+    o.x += dx / n;
+    o.z += dz / n;
+    collide(o, r, feet, height, enemy);
+  }
+  return o;
+}
+
+// Lowest underside of a solid box above the body at (x, z), or Infinity.
+export function ceilingAt(x, z, feet, height) {
+  let ceil = Infinity;
+  for (const c of SOLIDS) {
+    if (c.r || c.over) continue;
+    if (x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1 && c.y0 >= feet + height - 0.15 && c.y0 < ceil) ceil = c.y0;
+  }
+  return ceil;
+}
+
+export const onFortDeck = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && y > f.y + 2.4) || null;
+function onFortLanding(f, x, z, y) {
+  if (y < f.y + f.h - 0.65) return false;
+  return f.id === 'norte' ? x >= 5.2 && x <= 8.2 && z >= -58.2 && z <= -55.5 : x >= -8.2 && x <= -5.2 && z >= 55.5 && z <= 58.2;
+}
+// Keep anyone outside a fort deck from landing on top of it without climbing the stairs; anyone already on the deck can drop off.
+export function fortStairOnly(o, prevX, prevZ, prevY, r, y) {
+  for (const f of fortRects) {
+    if (y < f.y + f.h - 0.35) continue;
+    const wasOnDeck = prevX > f.x0 && prevX < f.x1 && prevZ > f.z0 && prevZ < f.z1 && prevY >= f.y + f.h - 0.5;
+    if (wasOnDeck || onFortLanding(f, prevX, prevZ, prevY)) continue;
+    const q = pushOut(o.x, o.z, r, f);
+    if (q) { o.x = q.x; o.z = q.z; }
+  }
+  return o;
 }
 
 // Ray against an axis-aligned box {x0,x1,y0,y1,z0,z1}: entry distance or Infinity (slab method).

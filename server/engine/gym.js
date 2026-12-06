@@ -10,8 +10,8 @@
 // Load and strain make a bug unruly: slower and balky as a mine guide, slower off the mark in a fight, and liable to
 // roid rage, which in the mine means it finishes off a knocked-out wild bug before anyone can jar it (server/pvp.js).
 export const FIT_CAP = 0.2;             // clean work tops out at +20% damage
-export const ROID_POWER = 0.006;        // damage per point of roid load: +60% at a full load
-export const ROID_BULK = 0.002;         // and health: +20% at a full load
+export const ROID_POWER = 0.003;        // damage per point of roid load: +30% at a full load
+export const ROID_BULK = 0.001;         // and health: +10% at a full load
 export const POWER_CAP = FIT_CAP + 100 * ROID_POWER;
 export const DECAY_PER_HOUR = { roid: 0.75, strain: 1.5 }; // a full load is gone in about five and a half days, strain in under three
 export const STRAIN_LIMIT = 90;         // past this it will not lift for overtime
@@ -28,7 +28,7 @@ export const CREATINE_MS = 12 * 3600e3; // creatine: unlock at lastAt+12h if tha
  * Gym gear (sold in the General Store, catalog/bug.js). Worn by one bug for `days`; stored on the bug as
  * `gym.gear = { id: untilMs }` and dead the moment `untilMs` passes. Every boost stays inside the existing caps:
  * clean conditioning still tops out at FIT_CAP (+20% damage) and the GLP-1 health bonus counts toward the same
- * +20% HP ceiling the roids share. Creatine is not here: it is one dose, kept on the bug (server/barn.js).
+ * +10% HP ceiling the roids share. Creatine is not here: it is one dose, kept on the bug (server/barn.js).
  */
 export const GEAR = {
   salts: { name: 'Smelling Salts', emoji: '🧂', days: 14, sharpOdds: 85 },          // the Sparring Pit: 60% sharp bouts -> 85%
@@ -98,7 +98,7 @@ export const PATHS = {
     rough: { xp: 8, fit: 0.01, needs: { mood: -6 } } }, // a rough scrap
   overwork: { name: 'Double Shift', blurb: 'Past the safe limit. The coach is not licensed.', cooldownMs: 15 * 60e3, cost: 0, xp: 12,
     fit: 0.035, needs: { mood: -20, hunger: -12 }, strain: 30 },
-  roids: { name: 'Back-Alley Roids', blurb: 'A vial from a man behind the feed shed. Do not ask what is in it.', cooldownMs: 60 * 60e3, cost: 25, xp: 0,
+  roids: { name: 'Back-Alley Roids', blurb: 'A vial from a man behind the feed shed. Do not ask what is in it.', cooldownMs: 60 * 60e3, cost: 250, xp: 0,
     needs: { mood: -40 }, roid: 40 },
   cooldown: { name: 'Cool Down & Stretch', blurb: 'Ice bath, long stretch, a talk about feelings.', cooldownMs: 30 * 60e3, cost: 0, xp: 0,
     needs: { mood: 4 }, roid: -20, strain: -35 },

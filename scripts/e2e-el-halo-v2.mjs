@@ -176,23 +176,23 @@ async function main() {
 
   // ================= ROOF JUMP, NO FALL DAMAGE =================
   const f = fortRects[0], deckY = f.y + FORT_DECK;
-  await place(T, 0, (f.z0 + f.z1) / 2, Math.PI / 2, deckY);
+  await place(T, -0.5, -49.8, Math.PI, deckY);
   await T.waitForTimeout(500);
   const hp0 = await st(T);
   check(Math.abs(hp0.pos.y - deckY) < 0.3, `on the fort deck (y ${hp0.pos.y})`);
-  await T.evaluate(([x, z]) => window.__elHalo.walkTo(x, z), [-14, (f.z0 + f.z1) / 2]);
+  await T.evaluate(([x, z]) => window.__elHalo.walkTo(x, z), [-0.5, -40]);
   await T.keyboard.press('Space');
-  let minX = 0, snapped = false; const t0 = Date.now();
-  while (Date.now() - t0 < 6000) { const s = await st(T); if (s.pos.x > minX + 0.8) snapped = true; minX = Math.min(minX, s.pos.x); if (s.pos.x < -11 && s.onGround) break; await T.waitForTimeout(80); }
+  let maxZ = -49.8, snapped = false; const t0 = Date.now();
+  while (Date.now() - t0 < 6000) { const s = await st(T); if (s.pos.z < maxZ - 0.8) snapped = true; maxZ = Math.max(maxZ, s.pos.z); if (s.pos.z > -43 && s.onGround) break; await T.waitForTimeout(80); }
   const hp1 = await st(T);
-  check(hp1.pos.x < -9 && hp1.pos.y < deckY - 1.5, `walked/jumped off the deck and landed below (x ${hp1.pos.x}, y ${hp1.pos.y})`);
+  check(hp1.pos.z > -45 && hp1.pos.y < deckY - 1.5, `walked/jumped off the deck and landed below (z ${hp1.pos.z}, y ${hp1.pos.y})`);
   check(hp1.health === hp0.health && hp1.shield === hp0.shield, `no fall damage (${hp0.shield}/${hp0.health} → ${hp1.shield}/${hp1.health})`);
   check(!snapped, 'no snapping back to the roof');
 
   // ================= STAIRS =================
   mark('stairs');
   await place(T, 0, -53, Math.PI, deckY);
-  await hook(T, { calm: true, spawn: [{ type: 'granjero', x: 6.75, z: -45 }, { type: 'luchador', x: -6.75, z: -45 }] });
+  await hook(T, { calm: true, spawn: [{ type: 'granjero', x: 7.0, z: -45 }, { type: 'luchador', x: 7.0, z: -43 }] });
   const climbed = await (async () => { const t1 = Date.now(); while (Date.now() - t1 < 20000) { const r = await hook(T, { peek: true }); if ((r.list || []).some((e) => e.y > deckY - 0.4)) return true; await sleep(300); } return false; })();
   check(climbed, 'the horde climbs the fort stairs onto the deck');
   await place(J, 16, -42, 0); await J.waitForTimeout(400); await J.evaluate(() => window.__elHalo.aimAt(6.5, 3, -52)); await J.waitForTimeout(300); await shot(J, 'stairs-climb');

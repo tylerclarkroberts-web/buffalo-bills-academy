@@ -136,7 +136,7 @@ export const PLAYER_COLORS = [[0.1, 0.65, 0.65], [0.95, 0.35, 0.55], [1, 0.75, 0
 const PONCHO = [[[0.95, 0.35, 0.55], [1, 0.85, 0.2]], [[0.1, 0.68, 0.66], [0.95, 0.95, 0.9]], [[1, 0.65, 0.1], [0.85, 0.15, 0.2]], [[0.12, 0.1, 0.12], [0.9, 0.2, 0.3]], null, [[0.95, 0.9, 0.8], [0.3, 0.2, 0.6]]];
 const HAT = [[0.93, 0.8, 0.5], [0.12, 0.1, 0.12], [0.96, 0.95, 0.9], [0.8, 0.15, 0.2], [0.2, 0.55, 0.3], [0.2, 0.35, 0.8]];
 const NECK = [[0.85, 0.12, 0.2], [0.2, 0.4, 0.85], [0.12, 0.1, 0.12], [0.55, 0.25, 0.75], [0.25, 0.65, 0.3], [1, 0.55, 0.1]];
-const BOOT = [[0.42, 0.25, 0.13], [0.1, 0.09, 0.1], [0.72, 0.62, 0.35]];
+const BOOT = [[0.42, 0.25, 0.13], [0.1, 0.09, 0.1], [0.72, 0.62, 0.35], [1, 0.8, 0.22]];
 export const LOOK_SWATCH = { poncho: [[0.95, 0.35, 0.55], [0.1, 0.68, 0.66], [1, 0.65, 0.1], [0.12, 0.1, 0.12], [0.62, 0.36, 0.95], [0.95, 0.9, 0.8]], hatColor: HAT, cuelloColor: NECK, botas: BOOT };
 // the outfit as merged geometry: poncho over the armour, a sombrero, a mustache on the visor, a bandana or serape
 export function outfitGeoms(look, c) {
@@ -152,7 +152,7 @@ export function outfitGeoms(look, c) {
   }
   for (let i = 0; i < 10; i++) g.push(B(0.03, 0.1, 0.03, -0.45 + i * 0.1, 1.27, -0.27, pc ? pc[1] : SERAPE[i % SERAPE.length]), B(0.03, 0.1, 0.03, -0.45 + i * 0.1, 1.27, 0.27, pc ? pc[1] : SERAPE[i % SERAPE.length]));
   g.push(B(0.2, 0.06, 0.6, 0, 1.94, 0, pc ? pc[1] : [1, 0.85, 0.2])); // neck hole edge
-  // sombrero
+  // sombrero (plus Wave 5 / 10 / 15 milestone crowns & masks)
   if (hat === 0) { // charro: wide brim with a rolled edge, tall crown, trim
     g.push(painted(new THREE.CylinderGeometry(0.62, 0.64, 0.05, 16).translate(0, 2.34, 0), hc));
     g.push(painted(new THREE.TorusGeometry(0.62, 0.04, 4, 18).rotateX(Math.PI / 2).translate(0, 2.38, 0), hc));
@@ -166,12 +166,37 @@ export function outfitGeoms(look, c) {
     g.push(painted(new THREE.CylinderGeometry(0.86, 0.88, 0.05, 18).translate(0, 2.34, 0), hc));
     g.push(painted(new THREE.ConeGeometry(0.26, 0.5, 10).translate(0, 2.6, 0), hc));
     for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; g.push(painted(new THREE.SphereGeometry(0.035, 4, 3).translate(Math.cos(a) * 0.86, 2.3, Math.sin(a) * 0.86), BRIGHT[i % BRIGHT.length])); }
+  } else if (hat === 4) { // lucha mask crest + angled eye wings (Wave 5 unlock)
+    g.push(B(0.46, 0.44, 0.48, 0, 2.09, 0, hc));
+    g.push(B(0.06, 0.26, 0.52, 0, 2.32, 0, trim));
+    for (const s of [-1, 1]) {
+      g.push(painted(new THREE.BoxGeometry(0.16, 0.09, 0.04).rotateZ(s * 0.35).translate(s * 0.11, 2.15, -0.25), trim));
+      g.push(painted(new THREE.ConeGeometry(0.05, 0.18, 4).rotateZ(s * 1.1).translate(s * 0.26, 2.24, 0), trim));
+    }
+  } else if (hat === 5) { // corona de flores de La Doña (Wave 10 unlock)
+    g.push(painted(new THREE.TorusGeometry(0.24, 0.055, 5, 14).rotateX(Math.PI / 2).translate(0, 2.32, 0), [0.12, 0.08, 0.06]));
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      g.push(painted(new THREE.DodecahedronGeometry(0.075, 0).translate(Math.cos(a) * 0.26, 2.36 + (i % 2) * 0.03, Math.sin(a) * 0.26), BRIGHT[i % BRIGHT.length]));
+    }
+  } else if (hat === 6) { // cuernos de El Toro (Wave 15 unlock)
+    g.push(B(0.46, 0.09, 0.48, 0, 2.26, 0, [0.85, 0.15, 0.2]));
+    g.push(B(0.14, 0.11, 0.06, 0, 2.26, -0.25, [1, 0.82, 0.2]));
+    for (const s of [-1, 1]) {
+      g.push(painted(new THREE.CylinderGeometry(0.045, 0.065, 0.28, 7).rotateZ(s * -1.3).translate(s * 0.3, 2.28, -0.02), [0.95, 0.9, 0.78]));
+      g.push(painted(new THREE.ConeGeometry(0.045, 0.28, 7).rotateZ(s * -0.45).translate(s * 0.44, 2.42, -0.05), [0.95, 0.9, 0.78]));
+    }
   } else g.push(B(0.06, 0.18, 0.4, 0, 2.32, 0, c)); // no hat: the helmet ridge shows
-  // mustache, on the front of the visor
+  // mustache or calavera visor grin
   const mc = [0.18, 0.1, 0.05], z = -0.245;
   if (stache === 0) { g.push(B(0.22, 0.045, 0.03, 0, 1.97, z, mc)); for (const s of [-1, 1]) g.push(B(0.05, 0.12, 0.03, s * 0.13, 2.02, z, mc)); }
   else if (stache === 1) { g.push(B(0.22, 0.05, 0.03, 0, 1.97, z, mc)); for (const s of [-1, 1]) g.push(B(0.045, 0.2, 0.03, s * 0.11, 1.88, z, mc)); }
   else if (stache === 2) g.push(B(0.2, 0.018, 0.03, 0, 1.97, z, mc));
+  else if (stache === 4) { // sugar-skull grin + marigold cheek dots (Wave 10 unlock)
+    g.push(B(0.26, 0.09, 0.03, 0, 1.93, z, [0.97, 0.96, 0.92]));
+    for (let k = -2; k <= 2; k++) g.push(B(0.02, 0.07, 0.034, k * 0.05, 1.93, z, [0.12, 0.08, 0.1]));
+    for (const s of [-1, 1]) g.push(B(0.05, 0.05, 0.032, s * 0.16, 2.02, z, [1, 0.68, 0.15]));
+  }
   // around the neck
   const nc = NECK[neckC] || NECK[0];
   if (neck === 1) { g.push(painted(new THREE.ConeGeometry(0.22, 0.26, 3).rotateX(Math.PI).rotateY(Math.PI / 6).scale(1, 1, 0.35).translate(0, 1.76, -0.3), nc)); g.push(B(0.46, 0.06, 0.46, 0, 1.93, 0, nc)); }
@@ -220,6 +245,26 @@ export function makeNameTag(name, c = [1, 1, 1]) {
 export function makeNote() {
   return new THREE.Mesh(mergeGeometries([painted(new THREE.SphereGeometry(0.12, 6, 4).scale(1.2, 0.9, 0.6), [1, 0.3, 0.75]),
     B(0.03, 0.34, 0.03, 0.12, 0.17, 0, [1, 0.3, 0.75]), B(0.14, 0.05, 0.03, 0.18, 0.32, 0, [1, 0.3, 0.75])]), new THREE.MeshBasicMaterial({ vertexColors: true }));
+}
+// what the horde throws at you: 0 a mariachi's note, 1 a granjero's pitchfork, 2 the padre's censer on its chain,
+// 3 a chupacabra's spit. Each one is about the size of the thing it came from.
+export function makeEnemyShot(kind) {
+  if (kind === 1) return new THREE.Mesh(mergeGeometries([ // the pitchfork, thrown handle first
+    painted(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 5).rotateX(Math.PI / 2).translate(0, 0, 0.12), [0.6, 0.42, 0.25]),
+    B(0.05, 0.05, 0.07, 0, 0, -0.33, [0.75, 0.76, 0.8]),
+    B(0.17, 0.025, 0.025, 0, 0, -0.38, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, -0.07, 0, -0.48, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, 0, 0, -0.48, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, 0.07, 0, -0.48, [0.75, 0.76, 0.8])]), mat());
+  if (kind === 2) return new THREE.Mesh(mergeGeometries([ // the swinging censer: a gold ball, its chain going up
+    painted(new THREE.OctahedronGeometry(0.12, 0), [1, 0.82, 0.25]),
+    painted(new THREE.TorusGeometry(0.085, 0.02, 4, 10).rotateX(Math.PI / 2), [1, 0.82, 0.25]),
+    painted(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 3).translate(0, 0.33, 0), [0.7, 0.7, 0.7])]), mat());
+  if (kind === 3) return new THREE.Mesh(mergeGeometries([ // the spit: dark, thin and already stinking
+    painted(new THREE.SphereGeometry(0.1, 6, 5).scale(1.15, 0.9, 1), [0.18, 0.07, 0.09]),
+    painted(new THREE.SphereGeometry(0.045, 5, 4).translate(0.08, 0.05, 0.02), [0.28, 0.09, 0.11]),
+    painted(new THREE.SphereGeometry(0.035, 5, 4).translate(-0.06, 0.06, -0.03), [0.28, 0.09, 0.11])]), mat());
+  return makeNote();
 }
 
 // Serape stripes, top to bottom.
@@ -378,13 +423,27 @@ export function makePinata(color) { // the grenade: a little star piñata with p
   return new THREE.Mesh(mergeGeometries(g), mat());
 }
 
-export function makePickup(kind) {
+export function makePickup(kind, w) {
   if (kind === 'ammo') return new THREE.Mesh(mergeGeometries([B(0.5, 0.3, 0.32, 0, 0.15, 0, [0.1, 0.55, 0.55]), B(0.52, 0.06, 0.34, 0, 0.27, 0, [1, 0.8, 0.2]), B(0.12, 0.04, 0.34, 0, 0.31, 0, [0.95, 0.95, 0.95])]), mat());
   if (kind === 'health') return new THREE.Mesh(mergeGeometries([ // an agua fresca jug
     painted(new THREE.CylinderGeometry(0.2, 0.24, 0.44, 8).translate(0, 0.22, 0), [0.95, 0.45, 0.6]),
     painted(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8).translate(0, 0.46, 0), [0.4, 0.85, 0.35]),
     B(0.06, 0.06, 0.08, 0, 0.3, -0.26, [0.9, 0.9, 0.9])]), mat());
   if (kind === 'sticky') return makeSticky();
+  if (kind === 'chaleco') return new THREE.Mesh(mergeGeometries([ // a vest: chest plate, shoulders, a strap over it
+    B(0.42, 0.42, 0.15, 0, 0.3, 0, SERAPE[0]),
+    B(0.28, 0.24, 0.04, 0, 0.32, -0.09, SERAPE[2]),
+    B(0.15, 0.13, 0.19, -0.25, 0.45, 0, SERAPE[1]),
+    B(0.15, 0.13, 0.19, 0.25, 0.45, 0, SERAPE[1]),
+    B(0.06, 0.5, 0.03, 0.13, 0.3, 0.09, SERAPE[3]),
+    painted(new THREE.BoxGeometry(0.07, 0.56, 0.03).rotateZ(0.4).translate(-0.14, 0.3, 0.1), SERAPE[6]),
+    B(0.08, 0.06, 0.04, 0.06, 0.29, 0.11, [1, 0.85, 0.3])]), mat());
+  if (kind === 'weapon') { // a gun somebody dropped: the same model the truck shows, lying on the dirt
+    const o = makeWeaponDisplay(w || 'rifle'), g = o.children[0];
+    o.userData.shared = true; // the geometry belongs to the truck's gun: never disposed under it
+    if (g) { g.scale.setScalar(1); g.rotation.set(0, 0.55, Math.PI / 2); g.position.set(0, 0.06, 0); }
+    return o;
+  }
   return makePinata([1, 0.4, 0.7]);
 }
 
@@ -767,4 +826,59 @@ export function makeRiverSwell(length = 80, width = 8) {
   const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x2a88dd, transparent: true, opacity: 0.45, depthWrite: false }));
   m.userData.shared = false;
   return m;
+}
+
+// Oak tepache barrel lying sideways along X so rotating around X rolls it down the stairs along Z.
+export function makeBarrel() {
+  const wood = [0.56, 0.34, 0.16], darkWood = [0.4, 0.22, 0.1], iron = [0.16, 0.16, 0.19], froth = [0.98, 0.8, 0.22], crown = [0.22, 0.65, 0.24];
+  const g = [
+    painted(new THREE.CylinderGeometry(0.42, 0.42, 0.96, 12).rotateZ(Math.PI / 2), wood),
+    painted(new THREE.CylinderGeometry(0.38, 0.38, 1.0, 12).rotateZ(Math.PI / 2), darkWood),
+    painted(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 12).rotateZ(Math.PI / 2).translate(-0.34, 0, 0), iron),
+    painted(new THREE.CylinderGeometry(0.44, 0.44, 0.08, 12).rotateZ(Math.PI / 2).translate(0.34, 0, 0), iron),
+    painted(new THREE.CylinderGeometry(0.08, 0.08, 0.09, 8).translate(0, 0.42, 0), froth),
+    painted(new THREE.ConeGeometry(0.07, 0.18, 5).translate(0, 0.52, 0), crown),
+  ];
+  const root = grounded(new THREE.Group(), 0.55);
+  root.add(new THREE.Mesh(mergeGeometries(g), mat()));
+  return root;
+}
+
+// Thick molten Salsa Valentina puddle painted across a doorway or staircase step.
+export function makeSalsaPuddle(radius = 1.75) {
+  const mk = (r, color, opacity, y) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(r, 18).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
+    m.position.y = y;
+    m.renderOrder = 2;
+    return m;
+  };
+  const root = new THREE.Group();
+  const base = mk(radius, 0xb8160c, 0.84, 0.04);
+  const core = mk(radius * 0.68, 0xee3b12, 0.9, 0.05);
+  const rim = new THREE.Mesh(new THREE.RingGeometry(radius * 0.86, radius, 18).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xff6a1a, transparent: true, opacity: 0.72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
+  rim.position.y = 0.045; rim.renderOrder = 2;
+  root.add(base, core, rim);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3, d = radius * (0.28 + (i % 3) * 0.18);
+    const seed = mk(0.08, 0xffd24a, 0.9, 0.055);
+    seed.position.x = Math.cos(a) * d; seed.position.z = Math.sin(a) * d;
+    root.add(seed);
+  }
+  root.userData.mats = root.children.map((c) => ({ mat: c.material, op: c.material.opacity }));
+  return root;
+}
+
+// A chunk of what used to be somebody: three blocks at odd angles, with the colour baked into the vertices.
+// Cheap enough to throw eight of them at a time when an enemy comes apart.
+export function makeGib(color = [0.8, 0.3, 0.2], size = 0.22, seed = 0) {
+  const lit = color.map((v) => Math.min(1, v * 1.3 + 0.04)), dark = color.map((v) => v * 0.55);
+  const a = seed * 1.9, b = seed * 2.7;
+  const g = [
+    painted(new THREE.BoxGeometry(size, size * 0.72, size * 0.86).rotateY(a).rotateX(b), color),
+    painted(new THREE.BoxGeometry(size * 0.64, size * 0.5, size * 0.68).rotateZ(a * 1.4).translate(size * 0.38, size * 0.24, -size * 0.18), lit),
+    painted(new THREE.BoxGeometry(size * 0.52, size * 0.42, size * 0.44).rotateY(-b * 1.2).translate(-size * 0.34, -size * 0.2, size * 0.3), dark),
+  ];
+  return new THREE.Mesh(mergeGeometries(g), mat());
 }

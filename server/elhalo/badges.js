@@ -1,19 +1,20 @@
 // End-of-round superlatives for EL HALO. Funny, local names; only awarded when the
 // underlying stat was actually tracked this match. Times are seconds.
 export const BADGES = [
-  { id: 'plomo', name: 'Puro Plomo', stat: 'kills', dir: 'max', min: 1 },
-  { id: 'turista', name: 'Vino a Ver', stat: 'kills', dir: 'min', spread: true },
-  { id: 'samaritan', name: 'Nadie se Queda', stat: 'revives', dir: 'max', min: 1 },
-  { id: 'piso', name: 'Siempre en el Piso', stat: 'revived', dir: 'max', min: 1 },
-  { id: 'iguana', name: 'Cae Como Iguana', stat: 'deaths', dir: 'max', min: 1 },
-  { id: 'machete', name: 'A Machete Limpio', stat: 'melee', dir: 'max', min: 1 },
-  { id: 'chile', name: 'Se Comió el Chile', stat: 'chiles', dir: 'max', min: 1 },
-  { id: 'nopal', name: 'Aguantó Como Nopal', stat: 'alive', dir: 'max', min: 1 },
-  { id: 'bufadora', name: 'Se Lo Llevó el Agua', stat: 'launches', dir: 'max', min: 1 },
-  { id: 'esponja', name: 'Esponja de Plomo', stat: 'dmg', dir: 'max', min: 1 },
+  { id: 'plomo', name: 'Puro Plomo', en: 'Pure Lead', stat: 'kills', dir: 'max', min: 1 },
+  { id: 'turista', name: 'Vino a Ver', en: 'Came to Watch', stat: 'kills', dir: 'min', spread: true },
+  { id: 'samaritan', name: 'Nadie se Queda', en: 'Nobody Gets Left Behind', stat: 'revives', dir: 'max', min: 1 },
+  { id: 'piso', name: 'Siempre en el Piso', en: 'Always on the Floor', stat: 'revived', dir: 'max', min: 1 },
+  { id: 'iguana', name: 'Cae Como Iguana', en: 'Falls Like an Iguana', stat: 'deaths', dir: 'max', min: 1 },
+  { id: 'machete', name: 'A Machete Limpio', en: 'A Clean Machete', stat: 'melee', dir: 'max', min: 1 },
+  { id: 'chile', name: 'Se Comió el Chile', en: 'Ate the Chili', stat: 'chiles', dir: 'max', min: 1 },
+  { id: 'nopal', name: 'Aguantó Como Nopal', en: 'Held On Like a Cactus', stat: 'alive', dir: 'max', min: 1 },
+  { id: 'bufadora', name: 'Se Lo Llevó el Agua', en: 'The Water Took Him', stat: 'launches', dir: 'max', min: 1 },
+  { id: 'esponja', name: 'Esponja de Plomo', en: 'Sponge of Lead', stat: 'dmg', dir: 'max', min: 1 },
+  { id: 'enchilado', name: 'Bien Enchilado', en: 'Nicely Chilli-Covered', stat: 'traps', dir: 'max', min: 1 },
 ];
 
-export const BLANK_STATS = { kills: 0, pvp: 0, deaths: 0, heads: 0, score: 0, revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0 };
+export const BLANK_STATS = { kills: 0, pvp: 0, deaths: 0, heads: 0, score: 0, revives: 0, revived: 0, melee: 0, chiles: 0, launches: 0, dmg: 0, alive: 0, traps: 0 };
 
 function pickIds(rows, def) {
   if (!rows.length) return new Set();
@@ -30,7 +31,7 @@ function pickIds(rows, def) {
 
 export function buildEndBoard(players) {
   const rows = [...players]
-    .filter((p) => p && (p.joined || p.online || p.kills || p.deaths || p.revives || p.revived || p.score || p.melee || p.chiles || p.launches || p.dmg || p.alive))
+    .filter((p) => p && (p.joined || p.online || p.kills || p.deaths || p.revives || p.revived || p.score || p.melee || p.chiles || p.launches || p.dmg || p.alive || p.traps))
     .map((p) => ({
       id: p.id,
       name: p.name,
@@ -47,6 +48,7 @@ export function buildEndBoard(players) {
       launches: p.launches || 0,
       dmg: Math.round(p.dmg || 0),
       alive: Math.round((p.alive || 0) * 10) / 10,
+      traps: p.traps || 0,
       badges: [],
     }))
     .sort((a, b) => b.kills - a.kills || b.revives - a.revives || b.score - a.score || String(a.name).localeCompare(String(b.name)))

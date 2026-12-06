@@ -9,7 +9,7 @@ export const STALL5_REFUND_TYPE = 'barn-stall-refund';
 export const STALL5_REFUND_NOTE = "Stall prices dropped. Here's $2,000 back. —The Foreman";
 export const STALL5_OLD_COST = 4000;
 
-function readLedger(dir) {
+export function readLedger(dir) {
   const file = path.join(dir, 'ledger.jsonl');
   if (!fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').split('\n').flatMap((line) => {

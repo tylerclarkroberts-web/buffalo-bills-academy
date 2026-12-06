@@ -80,9 +80,7 @@ test('it is level 9, a rare, named Turkey Louse, and its XP matches the formula'
   assert.equal(xpFor(9), 2560);
   assert.equal(rawLevel(2560), 9);
   assert.equal(rawLevel(2559), 8);
-  assert.equal(bug.stats.atk + bug.stats.def + bug.stats.spd, 10);
-  assert.equal(bug.stats.atk, 5);
-  assert.equal(bug.stats.def, 4);
+  assert.deepEqual(bug.stats, { hp: 2, atk: 5, def: 4, spd: 5 });
   assert.equal(rarityOf(TURKEY_LOUSE_ID), 3);
   assert.equal(bug.look.kind, 'louse');
   assert.ok(bugScale(9, 'menacanthus') < 0.5);

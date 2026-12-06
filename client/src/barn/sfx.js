@@ -135,5 +135,6 @@ export const sfx = {
   bluff() { tone(440, 660, 0.08, { wave: 'triangle', vol: 0.05 }); tone(660, 520, 0.1, { wave: 'triangle', vol: 0.05, at: 0.08 }); },
   ko() { tone(640, 70, 0.7, { wave: 'square', vol: 0.06 }); noise(0.2, { vol: 0.18, at: 0.62, lp: 600 }); tone(70, 40, 0.3, { wave: 'sine', vol: 0.14, at: 0.62 }); noise(1.4, { vol: 0.06, at: 0.7, lp: 1600, swell: true }); },
   fanfare() { [[0, 0], [4, 0.12], [7, 0.24], [12, 0.36], [7, 0.6], [12, 0.72]].forEach(([n, at], i) => tone(semi(392, n), semi(392, n), i > 4 ? 0.5 : 0.14, { wave: 'square', vol: 0.045, at })); },
+  shiny() { [12, 16, 19, 24].forEach((n, i) => tone(semi(523, n), semi(523, n), i === 3 ? 0.28 : 0.1, { wave: 'triangle', vol: 0.07, at: i * 0.075 })); },
   sulk() { [0, -1, -2, -3].forEach((n, i) => tone(semi(233, n), semi(233, n) * (i === 3 ? 0.92 : 0.99), i === 3 ? 0.8 : 0.3, { wave: 'sawtooth', vol: 0.045, at: i * 0.32 })); }, // wah wah wah waaah
 };

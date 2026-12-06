@@ -94,7 +94,7 @@ test('once knocked out, each jar is 30% on its own stream and the wild stick fig
     Object.assign(f.pvp.presence.get('ann'), wildAt(stick, f.clock.now));
     f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: stick.id });
     const battle = f.pvp.battles.get(f.pvp.inBattle.get('ann'));
-    assert.equal(battle.fight.S.maxHp[1], 512, 'raid boss 512 HP');
+    assert.equal(battle.fight.S.maxHp[1], 716, 'raid boss 716 HP (Stage III, and hp: 7 on its stat sheet)');
     assert.equal(battle.fight.S.side[1].evo, 2, 'Stage III mastery');
     assert.equal(f.pvp.jarOdds(battle).chance, STICK_JAR_CHANCE);
     battle.fight.S.hp[1] = 0; f.pvp.fights.finish(battle.fight, 0);

@@ -85,7 +85,7 @@ test('through real fights with the seven stranger bugs, the replay shows exactly
 test('the stranger moves draw without errors, wide and tall: steam, thorns, beads, an egg and static', (t) => {
   const Canvas = mockCanvas(t), drawn = new Set();
   // a drain into spines; an egg laid, braced against and hatched; a jam; and a sprayer and a flier each thrown back off a brace
-  for (const [x1, x2, seed] of [['platymeris', 'umbonia', 'a'], ['ampulex', 'brachinus', 'f'], ['bertholdia', 'heteropteryx', 'd'], ['brachinus', 'peruphasma', 'f'], ['brachinus', 'megachile', 'b']]) {
+  for (const [x1, x2, seed] of [['platymeris', 'umbonia', 'a'], ['ampulex', 'brachinus', 'i'], ['bertholdia', 'heteropteryx', 'd'], ['brachinus', 'peruphasma', 'f'], ['brachinus', 'megachile', 'b']]) {
     const b = bout(fighter(x1), fighter(x2), `strange:${seed}`), plan = planBout(b);
     for (const [W, H] of [[900, 420], [330, 520]]) {
       const x = new Canvas(W, H).getContext(), fx = { parts: [], fired: new Set() };

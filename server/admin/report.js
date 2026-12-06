@@ -16,7 +16,7 @@ export function denverHour(t) {
 
 export const SOURCES = {
   start: 'Starting bankroll', poker: 'Poker', blackjack: 'Blackjack', mines: 'Acid Mines', pvp: 'Mine PvP', fawn: 'Faun gifts', circuit: 'Bug Circuit purses', golf: 'Foff golf',
-  slots: 'Slots', scum: 'SCUM', store: 'General Store', invest: 'Investing', barn: 'Barn bouts', risk: 'Risk bets', admin: 'Admin / dev grants', other: 'Other',
+  elhalo: 'El Halo', slots: 'Slots', scum: 'SCUM', store: 'General Store', invest: 'Investing', barn: 'Barn bouts', risk: 'Risk bets', admin: 'Admin / dev grants', other: 'Other',
 };
 /** Where a bankroll change came from: { source, sub } from its type and note. */
 export function classify(type, note = '') {
@@ -32,6 +32,7 @@ export function classify(type, note = '') {
     case 'fawn': return { source: 'fawn', sub: "Faun's wooden box" };
     case 'circuit': return { source: 'circuit', sub: /errand/.test(n) ? 'Errand reward' : /tribute/.test(n) ? 'Toll paid' : /ribbon/.test(n) ? 'Ribbon purse' : 'Trainer purse' };
     case 'foff': return { source: 'golf', sub: /Medal/.test(n) ? 'Medal of Freedom' : 'Bachelor party quest' };
+    case 'elhalo': return { source: 'elhalo', sub: 'Wave clear bonus' };
     case 'slots': return { source: 'slots', sub: 'Spin result' };
     case 'scum': return { source: 'scum', sub: /from Scum to King/.test(n) ? 'Scum to King haul' : /dethroned/.test(n) ? 'Dethroned King paid out' : /King payout/.test(n) ? 'King payout' : /Queen payout/.test(n) ? 'Queen payout' : /Baby Scum dues/.test(n) ? 'Baby Scum dues' : /Scum dues/.test(n) ? 'Scum dues' : 'Other' };
     case 'shop': return { source: 'store', sub: 'Purchase' };
@@ -43,8 +44,11 @@ export function classify(type, note = '') {
     case 'barn-heal': return { source: 'barn', sub: 'Expedited recovery' };
     case 'barn-evolve': return { source: 'barn', sub: 'Evolution bill' };
     case 'barn-stall': return { source: 'barn', sub: 'Built a stall' };
+    case 'shop-refund': return { source: 'store', sub: 'Price refund' };
+    case 'barn-bounty': return { source: 'barn', sub: 'Foreman bounty' };
     case 'barn-gym': return { source: 'barn', sub: 'Bug Gym' };
     case 'barn-trade': return { source: 'barn', sub: /held/.test(n) ? 'Trade offer held' : /returned/.test(n) ? 'Trade offer returned' : 'Bug sold in a trade' };
+    case 'install-bonus': return { source: 'other', sub: 'Home-screen bonus' };
     case 'dev': return { source: 'admin', sub: 'Dev/test cash' };
     default: return /^risk/.test(type || '') ? { source: 'risk', sub: type.replace(/^risk_?/, '') || 'Risk' } : { source: 'other', sub: type || '?' };
   }
@@ -225,7 +229,7 @@ export function buildReport(ctx) {
   const worthTotals = players.reduce((o, p) => { const w = ctx.worth ? ctx.worth(p) : { bankroll: p.bankroll, total: p.bankroll }; for (const k of ['bankroll', 'holdings', 'chips', 'riskEscrow', 'barnEscrow', 'total']) o[k] = r2((o[k] || 0) + (w[k] || 0)); return o; }, {});
   let bjChips = 0, bjBanks = 0;
   for (const t of Object.values(docs.blackjack?.tables || {})) { if (t.status === 'closed' || t.paidOut) continue; for (const s of t.seats || []) if (s && !s.bot && !s.left) bjChips += s.chips || 0; if (t.house?.mode === 'player' && t.house.staked) bjBanks += t.house.bank || 0; }
-  const faucets = ['start', 'mines', 'fawn', 'golf', 'circuit'].reduce((a, k) => a + (sourceTotals[k]?.net || 0), 0) + (sourceTotals.poker.subs['Guntrad fight won']?.net || 0) + (sourceTotals.poker.subs['Guntrad fight lost']?.net || 0);
+  const faucets = ['start', 'mines', 'fawn', 'golf', 'circuit', 'elhalo'].reduce((a, k) => a + (sourceTotals[k]?.net || 0), 0) + (sourceTotals.poker.subs['Guntrad fight won']?.net || 0) + (sourceTotals.poker.subs['Guntrad fight lost']?.net || 0);
   const today = denverDay(now);
   const todayNet = {}; for (const x of ledger) if (denverDay(x.t) === today && x.source !== 'start') todayNet[x.p] = r2((todayNet[x.p] || 0) + (Number(x.amt) || 0));
 

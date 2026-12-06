@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { InviteGate } from './NotifyCard.jsx';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { KingRat } from './slots/art.jsx';
 import { Paged, Tabs, useWide } from './ui.jsx';
 import { showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
@@ -17,6 +18,7 @@ import { WhoseTurn, StartTableButton } from './turns/WhoseTurn.jsx';
 import { RolyPolyex } from './avatar/RolyPolyex.jsx';
 import { GrandCicada } from './avatar/GrandCicada.jsx';
 import { CasiRoach } from './avatar/CasiRoach.jsx';
+const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
 
 
 export function SignIn({ compact = false, next }) {
@@ -159,7 +161,7 @@ export default function Home({ tab: tabProp }) {
   if (!wide) {
     return (
       <div className={`screen lobby5 narrow ${out ? 'out' : `tab-${tab}`} ${hb}`}>
-        {sign}{errBox}
+        {sign}{errBox}{me && <InviteGate me={me} path="/" />}
         {loading ? null : out ? (
           <div className="panel"><div className="panel-head"><span className="western">Pull up a chair</span></div><div className="panel-body"><SignIn compact next="/" /></div></div>
         ) : <><AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} /><HostBanner tables={tables} setErr={setErr} />{lobby}</>}
@@ -168,7 +170,7 @@ export default function Home({ tab: tabProp }) {
   }
   return (
     <div className={`screen lobby5 wide ${out ? 'out' : ''} ${hb}`}>
-      {sign}{errBox}
+      {sign}{errBox}{me && <InviteGate me={me} path="/" />}
       {me && <AfkBanner t={afkT} setErr={setErr} onHide={() => setAfkTick((x) => x + 1)} />}{me && <HostBanner tables={tables} setErr={setErr} />}
       <div className="lb-grid">
         {out ? (
@@ -342,6 +344,7 @@ function PublicTableList({ tables, loading, error, startPublic }) {
 }
 
 function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, startPublic }) {
+  const partyOk = !!useSession().me?.party; // THE GFR Party is allowlist-only while Tyler tests it
   const { safe: family } = useModes();
   const mine = Object.values(games).every((g) => g.loaded) ? Object.values(games).reduce((n, g) => n + openTables(g.tables).length, 0) || null : '—';
   // v51: Join-by-code gone; Games tab holds blackjack, slots, Foff's Bachelor Party, Async Scum and El Halo.
@@ -353,7 +356,7 @@ function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, sta
       <Tabs label="Lobby" value={tabKey} onChange={setTab} tabs={[['tables', 'Your tables', mine], ['public', 'Public tables'], ...(!wide ? [['turns', 'Whose turn'], ['games', 'Games']] : [])]} />
       <div className={`panel-body ${['tables', 'public'].includes(tabKey) ? 'tables-tab' : tabKey === 'turns' ? 'turns-tab' : tabKey === 'games' ? 'games-tab' : ''}`}>
         {tabKey === 'public' ? <PublicTableList {...publicTables} startPublic={startPublic} />
-          : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games"><BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /></div>
+          : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games">{partyOk && <Suspense fallback={null}><HoedownPromo /></Suspense>}<BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /></div>
           : tabKey === 'turns' ? <><WhoseTurn /><StartTableButton /></>
           : <>
             <Tabs label="Your table games" className="table-games" value={game} onChange={setGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(openTables(games[key].tables).length) : '—'])} />

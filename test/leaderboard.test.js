@@ -47,7 +47,7 @@ test('leaderboard reports source profits without counting principal, practice, g
   assert.equal(body.rows[0].blackjackPartial, false);
   assert.equal((await get()).body.rows[0].id, rich.id, 'wealth remains the default ranking');
   const serialized = JSON.stringify(body);
-  for (const secret of [table.code, bj.code, 'Secret poker night', 'Secret blackjack', 'PRACTICE', 'txns', 'riskEscrow', 'barnEscrow', 'tokenHash']) {
+  for (const secret of [table.code, bj.code, 'Secret poker night', 'Secret blackjack', 'PRACTICE', 'txns', 'riskEscrow', 'barnEscrow', 'partyEscrow', 'tokenHash']) {
     assert.ok(!serialized.includes(secret), secret);
   }
   raw.hand.players[0].playerId = rich.id;

@@ -12,7 +12,7 @@ const home = fs.readFileSync(path.join(root, 'client/src/Home.jsx'), 'utf8');
 
 test('unlocked Foff lobby tile uses the same card chrome and CTA as blackjack and slots', () => {
   assert.match(home, /<div className="lb-games"><BlackjackCard \/><SlotsCard \/><FoffCard \/><ScumCard \/><ElHaloCard \/><BichosCard \/><\/div>/);
-  assert.match(home, /<div className="promo-pair" data-test="lobby-games"><BlackjackPromo \/><SlotsPromo \/><FoffPromo \/><ScumPromo \/><ElHaloPromo \/><BichosPromo \/><\/div>/);
+  assert.match(home, /<div className="promo-pair" data-test="lobby-games">\{partyOk && <Suspense fallback=\{null\}><HoedownPromo \/><\/Suspense>\}<BlackjackPromo \/><SlotsPromo \/><FoffPromo \/><ScumPromo \/><ElHaloPromo \/><BichosPromo \/><\/div>/);
   assert.match(jsx, /className="panel lb-card lb-slots lb-foff"/);
   assert.match(jsx, /className=\{`slots-promo foff-promo /);
   assert.match(jsx, /Go on the trip/);

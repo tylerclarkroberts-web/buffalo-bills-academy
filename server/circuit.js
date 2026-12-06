@@ -14,6 +14,8 @@ import { ROSTER, levelFor } from './engine/creatures.js';
 import { combatStats } from './engine/bug-combat.js';
 import { cents } from './accounts.js';
 import { typeOf, rarityOf, weakTo } from './engine/bug-types.js';
+import { isShinySeed } from './engine/shiny.js';
+import { isSteeze } from './engine/steeze.js';
 
 export const RIBBON_XP = 75;
 export const RIBBONS = 8;
@@ -358,7 +360,7 @@ export class Circuit {
       ribbons: Array.from({ length: RIBBONS }, (_, k) => ({ n: k + 1, at: me.ribbons[k + 1] || null })),
       conceived: me.conceived || null,
       areas: AREAS.map((area) => ({ id: area.id, name: area.name, short: area.short, ribbon: area.ribbon, blurb: area.blurb, anyOrder: !!area.scale, open: areaOpen(me, area),
-        stops: area.stops.map((stop) => ({ ...stop, ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop).map((b) => ({ ...b, maxHp: Math.round(combatStats(b.level).maxHp * (1 + (stop.kind === 'wild' ? 0 : (stop.trained ?? TRAINED)))) })) } : {}), purse: me.done[stop.id] ? 0 : purseOf(stop, area, Object.keys(me.ribbons).length),
+        stops: area.stops.map((stop) => ({ ...stop, ...(FIGHTS.includes(stop.kind) ? { bugs: this.bugsOf(pid, me, stop).map((b) => ({ ...b, maxHp: Math.round(combatStats(b.level, b.species).maxHp * (1 + (stop.kind === 'wild' ? 0 : (stop.trained ?? TRAINED)))) })) } : {}), purse: me.done[stop.id] ? 0 : purseOf(stop, area, Object.keys(me.ribbons).length),
           // the rosette is only ever held: `done` is holding it now, and its purse is paid the first time
           ...(stop.kind === 'champion' ? { done: this.champion().pid === pid ? this.champion().at : null, heldBy: this.champion().owner, since: this.champion().at || null, purse: me.done[stop.id] ? 0 : purseOf(stop, area) } : { done: me.done[stop.id] || null }), open: this.open(me, stop) })) })),
       trained: TRAINED, tolls: me.tolls || {},
@@ -404,10 +406,11 @@ export class Circuit {
     const fightId = crypto.randomBytes(9).toString('base64url');
     const wild = stop.kind === 'wild', prizes = prizesOf(me).map((prize) => prize.id);
     if (wild) me.catch = null; // a new fight: whatever was lying there has gone
+    const wildShiny = wild && !isSteeze(foe.species) && isShinySeed(`circuit:${fightId}:${stop.id}:${pid}`);
     const elite = stop.kind === 'judge' || stop.kind === 'champion', major = stop.kind === 'leader' || stop.kind === 'boss';
     const cpuSpec = elite ? { mood: 90, gear: 0.04, defense: 0.04 } : major ? { mood: 80, gear: 0.02, defense: 0.02 } : { mood: 70, gear: 0, defense: 0 };
     const fighters = [{ ...this.barn.fighter(pid, pen), owner: ownerName, ...(prizes.length ? { prizes } : {}), ...(health != null ? { health } : {}), ...(stop.rule === 'tribute' ? { lunch: null } : {}) },
-      wild ? { species: foe.species, name: foe.name, level: foe.level, wild: true } : // nobody's bug: no drilling, no gear
+      wild ? { species: foe.species, name: foe.name, level: foe.level, wild: true, ...(wildShiny ? { style: { shiny: true } } : {}) } : // nobody's bug: no drilling, no gear
       { species: foe.species, name: foe.name, level: foe.level, ...cpuSpec, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
         ...(run?.foeHp != null ? { health: run.foeHp } : {}), ...(lunch ? { lunch } : {}), ...(stop.rule ? { rule: stop.rule, tell: stop.tell } : {}) }];
     this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, bugs: [pen.bornAt, null], seed: `${this.now()}:${fightId}`, watching: [pid],
@@ -432,7 +435,8 @@ export class Circuit {
     const card = () => { (me.cards ||= {})[stop.id] = this.now(); this.award(pid, AWARDS.card); return [`Feature presentation card · “${stop.poster}”`, this.pay(pid, stop, area)]; };
     if (stop.kind === 'wild') { // knocked out, it lies there for the jar; anything else and it is back in the grass until next time
       if (won && S.hp[1] === 0) {
-        me.catch = { stop: stop.id, fight: fight.id, species: foe.species, name: foe.name, level: foe.level, by: fight.fighters[0].level, jars: JAR.throws };
+        const shiny = !!fight.fighters[1]?.style?.shiny;
+        me.catch = { stop: stop.id, fight: fight.id, species: foe.species, name: foe.name, level: foe.level, by: fight.fighters[0].level, jars: JAR.throws, ...(shiny ? { shiny: true } : {}) };
         extra.jar = this.jarOf(pid, me.catch); extra.verdict = `${foe.name} is out cold. Jar it before it comes to.`;
       } else extra.verdict = won ? `${foe.name} is beaten on points and slips away. It will be back.` : `${foe.name} keeps its spot.`;
     } else if (!run) {
@@ -539,7 +543,7 @@ export class Circuit {
     const wildId = `circuit:${c.stop}:${pid}:${c.fight}`;
     if (!this.shop.takeJar(pid, held ? { wildId, battleId: c.fight } : null)) throw new GameError('You are out of jars. The General Store sells them.', 409);
     if (held) {
-      const caught = this.barn.adopt(pid, { wildId, battleId: c.fight, species: c.species, level: caughtLevel(c.level, c.by) });
+      const caught = this.barn.adopt(pid, { wildId, battleId: c.fight, species: c.species, level: caughtLevel(c.level, c.by), shiny: !!c.shiny });
       me.done[c.stop] = this.now(); me.catch = null;
       const bumped = this.barn.lastPlacement?.bumped;
       Object.assign(fight.extra, { jar: undefined, over: { reason: 'jarred', caught: caught.name, ...(this.barn.whereIs(pid, caught) === 'farm' ? { farm: true } : {}), ...(bumped ? { bumped: bumped.name } : {}) }, verdict: jarCatchLine(caught.name, { farm: this.barn.whereIs(pid, caught) === 'farm', bumped: bumped?.name }) });

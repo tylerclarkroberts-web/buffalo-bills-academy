@@ -1,0 +1,46 @@
+/* Turn alerts card and Calhoun's invite. Phone first: the card and the sheet each fit one screen without scrolling. */
+.ntf-card { display: grid; gap: 10px; padding: 14px; }
+.ntf-head { display: grid; gap: 2px; }
+.ntf-title { margin: 0; font-size: 22px; line-height: 1; }
+.ntf-sec { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ntf-sec p { margin: 0; }
+.ntf-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; cursor: pointer; }
+.ntf-name { font: 700 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--paper-2); }
+.ntf-sw { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; border-radius: 99px; background: var(--ink-4); border: 1px solid var(--line-2); position: relative; cursor: pointer; transition: background .15s; }
+.ntf-sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 22px; height: 22px; border-radius: 50%; background: var(--paper); transition: transform .15s; }
+.ntf-sw:checked { background: var(--teal); border-color: var(--teal); }
+.ntf-sw:checked::after { transform: translateX(18px); background: var(--ink); }
+.ntf-sw:disabled { opacity: .45; cursor: default; }
+.ntf-sw:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ntf-form { display: flex; gap: 8px; }
+.ntf-form input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; font-size: 16px; color: var(--paper); background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 8px; }
+.ntf-addr { display: flex; align-items: baseline; gap: 12px; }
+.ntf-addr b { flex: 1; min-width: 0; font-weight: 600; }
+.ntf-link { border: 0; background: none; padding: 4px 0; color: var(--teal); font: inherit; text-decoration: underline; cursor: pointer; }
+.ntf-link:disabled { opacity: .5; }
+.ntf-notify { display: flex; align-items: center; gap: 10px; }
+.ntf-games { display: flex; flex-wrap: wrap; gap: 6px; }
+.ntf-chip { height: 34px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line-2); background: transparent; color: var(--mute); font: 600 13px/1 var(--sans); cursor: pointer; }
+.ntf-chip.on { background: rgba(46, 230, 214, .14); border-color: var(--teal); color: var(--paper); }
+.ntf-fine { margin: 0; }
+
+/* Calhoun's invite: reuses the Calhoun sheet (.ch-scrim / .ch-panel / .ch-offer) from table/calhoun.css */
+.ntf-invite { gap: 8px; }
+.ntf-invite .ch-big { height: 156px; }
+.ntf-invite .ch-offer-r h3 { font-size: 32px; }
+.ntf-invite .ch-say { font-size: 14px; }
+.ntf-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ntf-steps li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; background: rgba(251, 244, 234, .06); border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; line-height: 1.25; }
+.ntf-steps b { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--ink); font: 700 12px/1 var(--mono); }
+.ntf-steps u { text-decoration: none; color: var(--gold); font-weight: 600; }
+.ntf-steps svg { vertical-align: -3px; color: var(--teal); }
+.ntf-btns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
+.ntf-btns .btn:only-child { grid-column: 1 / -1; }
+.ntf-never { align-self: center; border: 0; background: none; color: var(--mute); font: 500 12px/1 var(--sans); padding: 4px 8px; text-decoration: underline; cursor: pointer; }
+
+/* nine profile tabs no longer fit a phone: let the bar slide sideways instead of squeezing the labels */
+@media (max-width: 560px) {
+  .screen.profile .tabs { overflow-x: auto; scrollbar-width: none; }
+  .screen.profile .tabs::-webkit-scrollbar { display: none; }
+  .screen.profile .tabs button { flex: 0 0 auto; min-width: auto; overflow: visible; text-overflow: clip; padding: 8px 10px; font-size: 13px; }
+}

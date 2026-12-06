@@ -1,0 +1,17 @@
+{
+  "name": "Buffalo Bill's Academy",
+  "short_name": "Buffalo Bill's",
+  "description": "Take-your-time Texas Hold'em with friends. Play money only.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#170812",
+  "theme_color": "#170812",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

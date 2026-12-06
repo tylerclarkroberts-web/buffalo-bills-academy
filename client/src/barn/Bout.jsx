@@ -262,7 +262,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
 
   const beat = pos.i >= 0 && pos.i < plan.beats.length ? plan.beats[pos.i] : null;
   useEffect(() => {
-    if (pos.phase === 'intro') { sfx.intro(); announce('intro'); }
+    if (pos.phase === 'intro') { sfx.intro(); announce('intro'); if (bout.you?.style?.shiny || bout.them?.style?.shiny) setTimeout(() => sfx.shiny?.(), 750); }
     else if (beat && pos.phase === 'charge') sfx.charge(beat.r.tier);
     else if (beat && pos.phase === 'act' && beat.kind === 'attack') sfx[STYLES[styleOf(fighters[beat.r.by]?.species)].sound]();
     else if (beat && pos.phase === 'land') { landSound(beat); if (beat.r.critical) announce('crit', false); }

@@ -281,6 +281,7 @@ export class Pvp {
         view.style = { evo: pen.evo };
         if (pen.botched) view.style.botched = pen.botched;
       }
+      if (pen.shiny && !isSteeze(pen.species)) view.style = { ...view.style, shiny: true };
       const variety = cleanVariety(pen.variety); if (variety) view.style = { ...view.style, variety }; // its own look (engine/variety.js)
       return view;
     }
@@ -348,11 +349,11 @@ export class Pvp {
     const now = this.now(), id = crypto.randomBytes(9).toString('base64url'), { species, level } = wild;
     if (isTurkeyLouse(species) && !wild.force && !turkeyLouseLive(now)) return null;
     // a stray (a released bug) fights under its own name and says whose it was
-    const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
+    const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.shiny ? { shiny: true } : {}), ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
       bugs: { a: { bornAt: mine.bornAt, xp: mine.xp, cap: mine.cap }, b: null }, benched: { a: null, b: null },
       rage: this.barn.gymOf?.(this.barn.penOf(a, bug))?.rage || 0 }; // the Bug Gym: its roid rage chance, as it walked in
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], bugs: [mine.bornAt, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
-      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(this.isStick(wild) ? STICK_BOSS : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
+      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(this.isStick(wild) ? STICK_BOSS : {}), ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
       onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id);
     this.mines.holds.delete(a); const pr = this.presence.get(a); if (pr) pr.lastBattle = id;
@@ -416,7 +417,7 @@ export class Pvp {
     const wildId = battle.wild.id, battleId = battle.id;
     if (!this.shop.takeJar(player.id, held ? { wildId, battleId } : null)) throw new GameError('You are out of jars. The General Store sells them.', 409);
     if (held) {
-      const caught = this.barn.adopt(player.id, { wildId, battleId, species: battle.wild.species, level: keeps, name: battle.wild.stray?.name });
+      const caught = this.barn.adopt(player.id, { wildId, battleId, species: battle.wild.species, level: keeps, name: battle.wild.stray?.name, shiny: !!battle.wild.shiny });
       const bumped = this.barn.lastPlacement?.bumped;
       Object.assign(battle.over, { jars: 0, reason: 'jarred', caught: caught.name,
         ...(this.barn.whereIs(player.id, caught) === 'farm' ? { farm: true } : {}),

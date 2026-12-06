@@ -43,13 +43,13 @@ for (const [id, name, price, emoji, hp, cat, joke] of HEAL_ITEMS) add({ id: `hea
 // Play also lifts Mood a little more (`mood`, capped at 20).
 const TOYS = [
   ['twig', 'Climbing Twig', 25, '🪵', 4, 2, 'It climbs it. It comes down. That is the whole show.'],
-  ['pebble', 'Shiny Pebble', 60, '🪨', 5, 3, 'It cannot tell you why it loves the pebble.'],
-  ['ball', 'Tiny Dung Ball', 90, '⚽', 6, 4, 'Regulation size. Do not ask which regulations.'],
-  ['maze', 'Leaf Maze', 300, '🌀', 8, 5, 'It solved it on day one. It pretends it has not.'],
-  ['mirror', 'Little Mirror', 450, '🪞', 10, 6, 'It has met a handsome stranger and they are not speaking.'],
-  ['wheel', 'Bug Wheel', 900, '🎡', 12, 8, 'Goes nowhere, quickly.'],
-  ['castle', 'Bark Castle', 2500, '🏰', 15, 11, 'Comes with a moat. The moat is a jar lid.'],
-  ['disco', 'Disco Ball (tiny)', 6000, '🪩', 20, 15, 'The barn has complained about the noise. There is no noise.'],
+  ['pebble', 'Shiny Pebble', 50, '🪨', 5, 3, 'It cannot tell you why it loves the pebble.'],
+  ['ball', 'Tiny Dung Ball', 75, '⚽', 6, 4, 'Regulation size. Do not ask which regulations.'],
+  ['maze', 'Leaf Maze', 150, '🌀', 8, 5, 'It solved it on day one. It pretends it has not.'],
+  ['mirror', 'Little Mirror', 250, '🪞', 10, 6, 'It has met a handsome stranger and they are not speaking.'],
+  ['wheel', 'Bug Wheel', 400, '🎡', 12, 8, 'Goes nowhere, quickly.'],
+  ['castle', 'Bark Castle', 800, '🏰', 15, 11, 'Comes with a moat. The moat is a jar lid.'],
+  ['disco', 'Disco Ball (tiny)', 1500, '🪩', 20, 15, 'The barn has complained about the noise. There is no noise.'],
 ];
 for (const [id, name, price, emoji, mood, xp, joke] of TOYS) add({ id: `toy-${id}`, name, price, emoji,
   desc: `${joke} Left alone with it, your bug earns ${xp} XP a day. Play also gives +${mood} extra Mood. One toy out at a time.`,
@@ -78,7 +78,7 @@ for (const [id, name, price, slot] of WEAR) add({ id: `bugwear-${id}`, name, pri
 
 // the automatic feeder: consumable. Each one fills Fed and Mood, keeps both full and pauses the starvation
 // clock for 14 days, and adds 9 XP at each daily checkpoint it covers.
-add({ id: 'feeder', name: 'Automatic Feeder (14 days)', price: 2500, emoji: '🥣', cat: 'bugcare', slot: null, use: 'feeder', days: 14,
+add({ id: 'feeder', name: 'Automatic Feeder (14 days)', price: 600, emoji: '🥣', cat: 'bugcare', slot: null, use: 'feeder', days: 14,
   desc: 'A bowl and a recording of you saying "good bug". Keeps Fed and Mood full for 14 days, so your bug stays in top fighting condition while you are away, and adds 9 XP a day. Use another to add 14 days, up to 60 days ahead.' });
 add({ id: 'jar', name: 'Specimen Jar', price: 150, emoji: '🫙', cat: 'bugcare', slot: null, use: 'jar',
   desc: 'Single use, down the mine or on a Circuit rare. Knock the wild bug out first, then throw up to 5 times before it wakes: 60% per throw (30% on the Stick Insect, 90% on STEEZE). Held or not, the jar is spent. Arrives at most +2 levels above your bug; goes to GFR Farms if stalls are full.' });
@@ -91,9 +91,9 @@ add({ id: 'heatlamp', name: 'Cosy Heat Lamp', price: 90, emoji: '💡', cat: 'bu
 // Attack gear raises the damage of the bug's hits; defense gear lowers the damage of the hits it takes. The bonus is
 // stored under the slot's own name. Gear is never wagered; a bout's stake is money (server/barn.js).
 const GEAR = [
-  ['claws', 'Claw Sharpener', 600, 'gear', 0.02], ['boots', 'Six Tiny Boots', 900, 'gear', 0.025], ['mandibles', 'Gilded Mandibles', 6000, 'gear', 0.05],
-  ['bandage', 'Lucky Bandage', 60, 'defense', 0.01], ['shell', 'Polished Shell Wax', 300, 'defense', 0.015], ['helmet', 'Acorn Helmet', 1500, 'defense', 0.03],
-  ['shield', 'Leaf Shield', 2500, 'defense', 0.04], ['armor', 'Beetle Plate Armour', 20000, 'defense', 0.06],
+  ['claws', 'Claw Sharpener', 300, 'gear', 0.02], ['boots', 'Six Tiny Boots', 450, 'gear', 0.025], ['mandibles', 'Gilded Mandibles', 2000, 'gear', 0.05],
+  ['bandage', 'Lucky Bandage', 60, 'defense', 0.01], ['shell', 'Polished Shell Wax', 150, 'defense', 0.015], ['helmet', 'Acorn Helmet', 600, 'defense', 0.03],
+  ['shield', 'Leaf Shield', 1200, 'defense', 0.04], ['armor', 'Beetle Plate Armour', 4000, 'defense', 0.06],
 ];
 const BOUT_COPY = 'It goes on one bug, which wears one attack item and one defense item at a time. A second bug needs its own, or move this one across. Any hatched bug can fight. A bout awards 23 XP for a win and 15 for a loss or draw, and is fought for free or for a matched stake of up to $10,000. No effect on poker.';
 for (const [id, name, price, slot, bonus] of GEAR) {
@@ -110,7 +110,7 @@ const GYM = [
   ['mask', 'Breathing Mask', 2800, '😷', 'A restriction mask that simulates altitude. Wendover is already at altitude. It does not care.', '+50% XP from every workout, and Cardio & Drills gives +1.5% power instead of +1%.'],
   ['banana', 'Banana', 1200, '🍌', 'One banana, flown in. The shopkeeper says that is what bananas cost now.', 'Workouts cost half the mood. Not the vial: nothing fixes the vial.'],
   ['brace', 'Knee Brace', 2400, '🦵', 'Six knees, one brace, a lot of velcro.', 'Double Shift adds +18 strain instead of +30, and it will lift all the way to 100 strain.'],
-  ['glp1', 'GLP-1', 6000, '🖊️', 'A pen from a clinic in Elko. Your bug now talks about "food noise".', 'Roid load and strain fade twice as fast, +5% HP in fights (inside the +20% ceiling). Side effect: it sulks, -3 mood a workout.'],
+  ['glp1', 'GLP-1', 6000, '🖊️', 'A pen from a clinic in Elko. Your bug now talks about "food noise".', 'Roid load and strain fade twice as fast, +5% HP in fights (inside the +10% ceiling). Side effect: it sulks, -3 mood a workout.'],
   ['sweatband', 'Sweatband', 1500, '🎽', 'Terrycloth, lime green. It came with a VHS tape.', 'Cool Down & Stretch flushes 50% more roid load and strain.'],
 ];
 for (const [gym, name, price, , joke, what] of GYM) add({ id: `gym-${gym}`, name, price, emoji: GYM_GEAR[gym].emoji, gpix: gym, cat: 'gymgear', slot: null, gym, days: GYM_GEAR[gym].days,
