@@ -31,18 +31,23 @@ so a bug already has its look the day it evolves. When it is a botched Stage II 
 The Bugdex's Stage II tile and card show a sample look for the species. Stall quirk lines and card notes appear only on
 a Stage II bug. The photo bug (steeze) is never changed.
 
-**Botched rebuilds look wrong on purpose** (`client/src/barn/botchedArt.js`). A bug whose `style.botched` is one of the six
-quirk words keeps its machine body, cel-shaded like Stage II (flat tones, dark coloured 1px outline, one highlight, no
-dithering), but wears a too-human face painted over the porcelain mask, in the style of a Pokémon FireRed battle sprite,
-on every surface (stall, card, ring, bout, mine, Bug Center reveal). Each has a tell and a small GBA-style idle over 8 beats
-(`poseOf`): a two-frame breathe plus the tell as a frame swap. Lazy has half-lidded eyes, one that opens wrong, and drool;
-berserk has red eyes, a small third eye, a vein and a snarl, and jitters a pixel; haywire has spiral and extra eyes and a
-forearm that swings between three poses; the Stage III men are polite (neat hair, too-wide smile, bow tie), salaried
-(comb-over, glasses, tie and badge) and squeamish (huge eyes, sweat, green). A mild tint per quirk is the only grade. A
-Stage II botched bug also has its forearm on backwards, ending in a porcelain hand with the thumb on the wrong side
-(`backwardsArm` in `evolutionArt.js`). It is cosmetic only. The idle beat rides above the rotor bit in `spriteCanvas`'s
-`frame` (`frame = rotor | beat << 1`). Any other value of `botched` (including the old `true`) and every clean bug draw
-exactly as before; `test/botched-art.test.js` pins that.
+**Botched rebuilds look wrong on purpose.** A bug whose `style.botched` is one of the six quirk words is drawn as a cute
+monster gone wrong (direction A), on every surface (stall, pen, card, ring, bout, mine, Bug Center reveal, bichos and party).
+Each species gets one clean 64x64 GBA base sprite of its own (`client/src/barn/botchedSprites.js`, at most 16 colours,
+used **only** for a botched bug: a clean bug keeps its own art), with anchor spots marked on it: the eyes, mouth, brow,
+crown, neck, the backwards forearm (elbow, wrist), the other forearm, the feeler tips and the waist. The quirks are a
+shared parts system (`client/src/barn/botchedParts.js`) placed by those anchors and painted from one small quirk palette
+(`QUIRK_PAL`): lazy has heavy lids and drool; berserk has slanted red eyes, a cluster of extra red eyes, a split grin and
+one swollen, veined forearm; haywire has a red spiral eye and a pinprick one and sparking feelers; and the Stage III men
+believe they are people: polite (round glasses, bow tie, little moustache, neat parting), salaried (comb-over, long
+necktie, bags under the eyes) and squeamish (wide pinprick eyes, a cowlick, sweat). Every one keeps the tell: one
+forearm on backwards, ending in a pale human hand with the thumb on the wrong side. The idle is a GBA one over 8 beats:
+odd beats breathe (everything above the waist settles one pixel) and beats 6-7 swap in the quirk's tell frame (a blink
+and a Z, the extra eyes all looking, the eyes swapping, a blink and a wave, a glance and a sweat drop, darting pupils).
+The beat rides above the rotor bit in `spriteCanvas`'s `frame` (`frame = rotor | beat << 1`). A species with no base yet
+keeps the earlier drawing (`client/src/barn/botchedArt.js`: its machine body with a too-human face). It is cosmetic
+only. Any other value of `botched` (including the old `true`) and every clean bug draw exactly as before;
+`test/botched-art.test.js` and `test/botched-parts.test.js` pin that.
 
 None of it is read by fights, the gym or the mines. Live bugs are assigned on the next boot (`Barn.migrate`), with
 exactly the look the formula gives, and nothing else on the pen changes; a stored variety always wins over the formula

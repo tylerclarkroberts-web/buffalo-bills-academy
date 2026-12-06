@@ -1,4 +1,5 @@
-// Botched rebuilds, drawn like a Pokémon FireRed/LeafGreen battle sprite that should not exist.
+// Botched rebuilds, drawn like a Pokémon FireRed/LeafGreen battle sprite that should not exist. This is the fallback for a
+// species with no base sprite of its own yet: one with a base is drawn by botchedParts.js instead (sprite.js, render).
 //
 // A bug that came back from the Bug Center wrong (`style.botched`, one of lazy / berserk / haywire at Stage II, or polite /
 // salaried / squeamish at Stage III, where it thinks it is a man) keeps its machine body, cel-shaded like the clean Stage II

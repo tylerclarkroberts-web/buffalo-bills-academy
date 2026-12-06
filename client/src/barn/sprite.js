@@ -11,6 +11,7 @@ import { cleanVariety, varietyKey } from '../../../server/engine/variety.js';
 import { drawBase, drawMarks, drawTool, shiftPal, survey, varietyRamps } from './varietyArt.js';
 import { toolFor } from '../../../server/engine/tools.js';
 import { beatOf, uncanny, uncannyOf } from './botchedArt.js';
+import { botchedEyeSpot, botchedGrid, hasBotchedBase } from './botchedParts.js';
 export const SPRITE = 64;
 // Bigger sprites are drawn on a denser grid, up to FINE times: the same shapes, written in the same 64-grid coordinates,
 // with smoother edges, a thinner outline and two more tones of shading. From three times up there is room for detail:
@@ -239,7 +240,10 @@ const stagedLook = (L, stage, botched) => (
 /** The drawn materials and their colours, `fine` x 64 a side. */
 function render(L, fine, stage, botched, capless, v, frame, R) {
   const quirk = PHOTO.has(L.id) ? null : uncannyOf(botched); // the photo bug is never touched
-  if (quirk) { // a botched rebuild: cel-shaded like Stage II, on a 64 or 128 grid, scaled up crisp (botchedArt.js)
+  if (quirk && hasBotchedBase(L.id)) { // a botched rebuild with a base of its own: a cute monster gone wrong, its quirk's parts on it (botchedParts.js)
+    return { art: null, body: upscale(botchedGrid(L.id, quirk, frame >> 1), SPRITE * fine) };
+  }
+  if (quirk) { // a botched rebuild with no base yet: cel-shaded like Stage II, on a 64 or 128 grid, scaled up crisp (botchedArt.js)
     const art = spriteArt(L, Math.min(2, fine), stage, botched, capless, v, frame);
     return { art, body: upscale(uncanny(celShade(art, R), { quirk, beat: frame >> 1 }), SPRITE * fine) };
   }
@@ -668,7 +672,7 @@ export function spriteCanvas(bug, style, level, fine = 1, frame = 0) {
   const x = fine === 1 ? ctx : { set fillStyle(v) { ink = v; }, fillRect(px, py, w, h) { for (let r = py; r < py + h; r++) for (let q = px; q < px + w; q++) if (r >= 0 && r < SPRITE && q >= 0 && q < SPRITE) wear[r][q] = ink; } };
   if (style?.defense?.shape) gearOverlay(x, grid, style.defense.shape, stage); // defense gear goes on first, the attack item over it
   if (style?.gear?.shape) gearOverlay(x, grid, style.gear.shape, stage);
-  if (style?.bugacc?.shape) overlay(x, grid, style.bugacc.shape, eyeSpot(coarse.g));
+  if (style?.bugacc?.shape) overlay(x, grid, style.bugacc.shape, uncannyOf(botched) && !PHOTO.has(L.id) && hasBotchedBase(L.id) ? botchedEyeSpot(L.id) : eyeSpot(coarse.g));
   if (style?.bughat?.shape) overlay(x, grid, style.bughat.shape);
   if (fine !== 1) paintWear(ctx, wear, body, R.o);
   cache.set(key, c);

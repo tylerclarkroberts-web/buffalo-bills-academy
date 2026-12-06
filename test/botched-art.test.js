@@ -8,6 +8,7 @@ import { QUIRKS, MAN_QUIRKS } from '../server/engine/bout.js';
 import { varietyFor } from '../server/engine/variety.js';
 import { spriteGrid, spriteCanvas } from '../client/src/barn/sprite.js';
 import { BEATS, BEAT_MS, QUIRK_ART, armOf, beatOf, poseOf, uncannyOf } from '../client/src/barn/botchedArt.js';
+import { hasBotchedBase } from '../client/src/barn/botchedParts.js';
 
 const bugs = ROSTER.filter((b) => b.id !== 'steeze');
 const evoOf = (q) => (MAN_QUIRKS.includes(q) ? 2 : 1); // a man is a Stage III rebuild
@@ -44,11 +45,13 @@ test('every species draws every quirk on every grid, on every beat, inside the f
 
 test('a quirk changes the art: far from the old botched shape, and each quirk from the other five', () => {
   for (const b of pick('brevisana', 'empusa', 'meganeura', 'dytiscus', 'gromphadorhina')) {
+    // a species with a base of its own wears every quirk on one body, so its quirks differ by their parts (botched-parts.test.js)
+    const apart = hasBotchedBase(b.id) ? 4 * 40 : 500;
     for (const evo of [1, 2]) {
       const old = spriteGrid(b, undefined, 2, evo, true);
       const qs = QUIRK_ART.filter((q) => evoOf(q) === evo || true), grids = qs.map((q) => spriteGrid(b, undefined, 2, evo, q));
       grids.forEach((g, i) => assert.ok(differ(g, old) > 1200, `${b.id} ${qs[i]} (evo ${evo}) vs the old art: ${differ(g, old)}`));
-      for (let i = 0; i < grids.length; i++) for (let j = i + 1; j < grids.length; j++) assert.ok(differ(grids[i], grids[j]) > 500, `${b.id} evo ${evo}: ${qs[i]} vs ${qs[j]} look alike`);
+      for (let i = 0; i < grids.length; i++) for (let j = i + 1; j < grids.length; j++) assert.ok(differ(grids[i], grids[j]) > apart, `${b.id} evo ${evo}: ${qs[i]} vs ${qs[j]} look alike`);
     }
   }
 });
@@ -120,7 +123,8 @@ test('it reads as a GBA sprite: a small palette, no dither noise, no pure black'
 });
 
 test('the breathe moves whole rows: two beats of one quirk differ only by a one-cell shift of the head, never a resample', () => {
-  const [b] = pick('brevisana');
+  const [b] = pick('meganeura'); // a species still drawn by botchedArt.js; one with a base breathes in botched-parts.test.js
+  assert.ok(!hasBotchedBase(b.id));
   const a = spriteGrid(b, undefined, 2, 2, 'polite', null, 0), c = spriteGrid(b, undefined, 2, 2, 'polite', null, 3 << 1); // beat 3 is the nod
   assert.notDeepEqual(a, c);
   assert.deepEqual(a.slice(2 * 40), c.slice(2 * 40), 'below the waist nothing moves');
