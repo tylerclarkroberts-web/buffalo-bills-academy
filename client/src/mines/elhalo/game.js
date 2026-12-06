@@ -250,9 +250,27 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // ---- local state
   let mode = 'loading', t = 0, raf = 0, last = performance.now(), frames = 0, fps = 60, fpsT = 0, fpsN = 0;
   let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
-  let banner = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, swapAnim = 0, hurtFlash = 0, shieldFlash = 0, alarmT = 0, dirHit = null, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
-  // a banner carries its English too: the room reads it back for the tooltip
-  const say = (text, until, en) => { banner = { text, en: en ?? TR(text), until }; };
+  let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, alarmT = 0, dirHit = null, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
+  // the gun in your hands: a swap drops the old one out of view first, then brings the new one up
+  let vmLast = null, swapFrom = null, swapK = 1;
+  const beginSwap = () => { if (reduceMotion) { swapFrom = null; swapK = 1; return; } swapFrom = vmLast || P.current; swapK = 0; };
+  // ---- the announcer. A banner carries its English too: the room reads it back for the tooltip.
+  // Big lines (a wave, the truck, the bull) hold the banner until they are read; small ones (a pickup, a wrong
+  // turn) never push a big line off, they wait their turn. A big line cuts in front of a small one.
+  const showBanner = (b) => { banner = { text: b.text, en: b.en ?? TR(b.text), sub: b.sub || '', subEn: b.sub ? (b.subEn ?? TR(b.sub)) : null, until: t + b.dur, big: !!b.big }; };
+  const announce = (b) => {
+    if (!b.text) { banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }; bannerQ.length = 0; return; }
+    const live = !!banner.text && t < banner.until;
+    if (b.big) { if (live && banner.big) { if (bannerQ.length < 3) bannerQ.push(b); } else { bannerQ.length = 0; showBanner(b); } }
+    else if (live && banner.big) { if (bannerQ.length < 3) bannerQ.push(b); }
+    else showBanner(b);
+  };
+  const say = (text, until, en) => announce({ text, en, dur: Math.max(0.5, until - t) });
+  const big = (text, dur, en, sub, subEn) => announce({ text, en, sub, subEn, dur, big: true });
+  // the announcer's medals, in our own words: a second and a third kill in a hurry, then it is just a tanda
+  let runN = 0, runAt = -9;
+  const medalSay = (text, dur, en) => { medal = { text, en: en ?? TR(text), until: t + dur }; };
+  const medalFor = () => { runN = t - runAt < 3.2 ? runN + 1 : 1; runAt = t; if (runN === 2) medalSay('¡DOBLE!', 1.6); else if (runN === 3) medalSay('¡TRIPLE!', 1.6); else if (runN > 3) medalSay('¡TANDA!', 1.6); };
   // Right mouse held: the sniper looks down its scope; every other gun comes up toward the eye for a closer, steadier look.
   const zoomOf = (id) => { const w = L.WEAPONS[id]; return w?.zoom || (w && w.kind !== 'melee' ? 1.35 : 0); }, scoped = () => zoom && !!L.WEAPONS[P.current]?.zoom;
   let aimK = 0; // 0..1: how far the gun has come up
@@ -466,7 +484,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       emit(e[3], e[4] + 1, e[5], 55, DEATH[type] || (type === 'padre' ? [...GOLD, ...MARIGOLD] : [...PICADO, ...MARIGOLD]), { speed: 5, up: 4, life: 1.6, g: DEATH[type] ? 2 : 7 });
       if (near(e[3], e[5], 40) && gibs.length < 90) spawnGibs(type, e[3], e[4] + 0.7, e[5]); // it comes apart in pieces
       if (near(e[3], e[5], 40)) sfx('die', type === 'luchador' ? 'beast' : 'x');
-      if (e[6] === myId) { sfx('kill'); hitMark = Math.max(hitMark, 0.28); } // yours: the reticle holds its flash a beat longer
+      if (e[6] === myId) { sfx('kill'); hitMark = Math.max(hitMark, 0.28); medalFor(); } // yours: the reticle holds its flash a beat longer
       const how = e[7] === 'melee' ? ' (¡ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (¡TEPACHE!)' : e[7] === 'salsa' ? ' (¡ENCHILADO!)' : e[7] === 'head' ? ' (¡CABEZA!)' : e[7] === 'jeep' ? ' (¡ATROPELLADO!)' : '';
       const howEn = e[7] === 'melee' ? ' (ZAS!)' : e[7] === 'grenade' ? ' (PIÑATA)' : e[7] === 'barrel' ? ' (TEPACHE!)' : e[7] === 'salsa' ? ' (ENCHILADO!)' : e[7] === 'head' ? ' (HEAD!)' : e[7] === 'jeep' ? ' (RUN OVER!)' : '';
       if (e[6]) feed(`${e[6] === myId ? 'TÚ' : nameOf(e[6])} ✶ ${NAME[type]}${how}`, e[6] === myId, '', `${whoEn(e[6])} ✶ ${NAME_EN[type] || L.ENEMIES[type]?.en || NAME[type]}${howEn}`);
@@ -528,21 +546,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (slot && w) L.refillWeapon(P, id); // you already carry it: they topped it up, so we do the same
       } else if (e[3] === 'sticky' || e[3] === 'frag') say(e[3] === 'sticky' ? '+1 PEGAJOSA' : '+1 PIÑATA', t + 1);
     }
-    else if (k === 'wave') { say(`OLEADA ${e[1]}`, t + 2.4); sfx('wave'); }
-    else if (k === 'clear') { say(`¡OLEADA ${e[1]} LIMPIA!`, t + 3); sfx('pickup'); }
+    else if (k === 'wave') { big(`OLEADA ${e[1]}`, 2.4); sfx('wave'); }
+    else if (k === 'clear') { big(`¡OLEADA ${e[1]} LIMPIA!`, 3); sfx('pickup'); }
     else if (k === 'over') { say('', 0); sfx('death'); }
-    else if (k === 'new') { say('OTRA RONDA', t + 2); }
-    else if (k === 'go') { say('¡VÁMONOS!', t + 2); sfx('beep', true); }
-    else if (k === 'tr') { say(`¡LLEGÓ LA TROCA! · ${wname(e[1])}`, t + 3, `${TR('¡LLEGÓ LA TROCA!') || 'THE TRUCK IS HERE!'} · ${L.WEAPONS[e[1]]?.en || wname(e[1])}`); sfx('honk'); }
+    else if (k === 'new') { big('OTRA RONDA', 2); }
+    else if (k === 'go') { big('¡VÁMONOS!', 2); sfx('beep', true); }
+    else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfx('honk'); }
     else if (k === 'tg') {
-      if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); swapAnim = 1; }
+      if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
       else feed(`${nameOf(e[1])} AGARRÓ ${wname(e[2])}`, false, '', `${nameOf(e[1])} TOOK ${L.WEAPONS[e[2]]?.en || wname(e[2])}`);
     }
-    else if (k === 'tg0') { say('SE VA LA TROCA', t + 1.6); sfx('honk'); }
-    else if (k === 'jp') { say('¡LLEGÓ EL TORO!', t + 2.4); feed('EL TORO TE ESPERA EN EL CENTRO'); sfx('engine'); }
+    else if (k === 'tg0') { big('SE VA LA TROCA', 1.6); sfx('honk'); }
+    else if (k === 'jp') { big('¡LLEGÓ EL TORO!', 2.4); feed('EL TORO TE ESPERA EN EL CENTRO'); sfx('engine'); }
     else if (k === 'je') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ${e[2] === 'd' ? 'MANEJA EL TORO' : 'A LA TORRETA'}`, e[1] === myId, '', `${whoEn(e[1])} ${e[2] === 'd' ? 'DRIVE EL TORO' : 'AT THE GUN'}`); if (e[1] === myId) { sfx('engine'); zoom = false; } }
     else if (k === 'jx') { if (e[1] === myId) sfx('swap'); }
-    else if (k === 'night') { say('CAE LA NOCHE…', t + 3); sfx('night'); }
+    else if (k === 'night') { big('CAE LA NOCHE…', 3); sfx('night'); }
     else if (k === 'sh') { const en = ents.en.get(e[1]); if (en && near(en.to.x, en.to.z, 60)) sfx(en.type === 'chupacabra' ? 'shriek' : en.type === 'lechuza' ? 'screech' : 'wail'); }
     else if (k === 'wl') { const en = ents.en.get(e[1]); if (en) { const c = en.to; if (near(c.x, c.z, 40)) { sfx('wail'); if (near(c.x, c.z, 10)) shake = Math.max(shake, 0.25); } emit(c.x, c.y + 1.6, c.z, 24, WISP, { speed: 3, up: 1, life: 1.4, g: -1, drag: 2 }); } }
     else if (k === 'bk') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 1, c.z, 30, WISP, { speed: 2, up: 2, life: 1, g: -2 }); if (near(c.x, c.z, 20)) sfx('wail'); } }
@@ -560,7 +578,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'buy') { if (e[1] === myId) { sfx('pickup'); const msg = e[2] === 'ammo' ? '¡PARQUE!' : e[2] === 'salsa' ? '¡SALSA BRAVA!' : e[2] === 'barrel' ? '¡OTRO BARRIL!' : '¡PIÑATAS!'; say(msg, t + 1.2); } }
     else if (k === 'broke') { if (e[1] === myId) { sfx('empty'); say('NO TE ALCANZA', t + 1.2); } }
     else if (k === 'bfw') {
-      say('LA BUFADORA…', t + 2.2);
+      big('LA BUFADORA…', 2.2);
       if (near(BUFADORA.x, BUFADORA.z, 40)) { sfx('rumble'); sfx('gurgle'); shake = Math.max(shake, 0.28); }
     }
     else if (k === 'bfb') {
@@ -625,7 +643,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const [, , wave, cash, xp, bug, lvl, unlocked, already] = e;
       if (cash > 0) feed(`¡OLEADA ${wave}! +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (¡NV.${lvl}!)` : ''}` : ''}`, true, '', `WAVE ${wave}! +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (LV.${lvl}!)` : ''}` : ''}`);
       else if (already) feed(`OLEADA ${wave} · BONO DE HOY YA COBRADO`, false, '', `WAVE ${wave} · TODAY'S BONUS ALREADY PAID`);
-      if (unlocked) { feed(`¡DESBLOQUEADO: ${unlocked}!`, true, '', `UNLOCKED: ${unlocked}!`); say(`¡NUEVO LOOK: ${unlocked}!`, t + 2.8); }
+      if (unlocked) { feed(`¡DESBLOQUEADO: ${unlocked}!`, true, '', `UNLOCKED: ${unlocked}!`); big(`¡NUEVO LOOK: ${unlocked}!`, 2.8); }
     }
   }
   function feed(text, mine = false, cls = '', en) {
@@ -773,7 +791,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // every frame: the springs, the pump and the bolt, brass in the air, tracers in flight, pops and marks
   function gunFx(dt) {
     const id = P.current, F = L.feelOf(id), calm = reduceMotion ? 0 : 1, lim = (v, m) => Math.max(-m, Math.min(m, v));
-    gf.since += dt; gf.pulse = Math.max(0, gf.pulse - dt * 9); vmKick = Math.max(0, vmKick - dt * 14); swapAnim = Math.max(0, swapAnim - dt * 4); gf.throwT = Math.max(0, gf.throwT - dt);
+    gf.since += dt; gf.pulse = Math.max(0, gf.pulse - dt * 9); vmKick = Math.max(0, vmKick - dt * 14); swapK = Math.min(1, swapK + dt / 0.34); if (swapK >= 1) swapFrom = null; gf.throwT = Math.max(0, gf.throwT - dt);
     gf.ret = L.reticleScale(aimS, id, { air: !onGround && !me?.seat, pulse: gf.pulse });
     if (mode !== 'playing') gf.turnP = gf.turnY = gf.mx = 0;
     // the gun's weight: it comes home on its spring, trails the view when you turn, leans when you strafe, floats when you fall and thumps when you land
@@ -1326,7 +1344,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('left', 'text', leftEs, TR(leftEs));
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
     set('count', 'text', countEs, TR(countEs));
-    set('banner', 'text', t < banner.until ? banner.text : '', t < banner.until ? banner.en : null); set('banner', '.on', t < banner.until);
+    if (banner.text && t >= banner.until) { const nx = bannerQ.shift(); if (nx) showBanner(nx); else banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }; }
+    const bLive = !!banner.text && t < banner.until;
+    set('banner', 'text', bLive ? banner.text : '', bLive ? banner.en : null); set('bannerwrap', '.on', bLive);
+    set('bannersub', 'text', bLive ? banner.sub : '', bLive ? banner.subEn : null);
+    set('medal', 'text', t < medal.until ? medal.text : '', t < medal.until ? medal.en : null); set('medal', '.on', t < medal.until);
     const pw = myPower(), pwl = me?.pwl || 0, spec = pw && L.CHILE_BY_ID[pw];
     set('chile', '.on', !!spec && pwl > 0);
     set('chilename', 'text', spec ? spec.name : '', spec ? spec.en : null);
@@ -1459,7 +1481,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (input.edges.has('KeyR') || input.edges.has('reload')) { if (L.startReload(P, t, reloadK)) { charging = null; burstQ = 0; } }
       if (!seat && (input.edges.has('KeyQ') || input.edges.has('Digit1') || input.edges.has('Digit2') || input.edges.has('Swap') || input.edges.has('swap'))) {
         const ws = me?.ws || [], want = input.edges.has('Digit1') ? ws[0] : input.edges.has('Digit2') ? ws[1] : null;
-        if ((!want || want !== P.current) && P.other && P.weapons[P.other]) { L.swapWeapon(P); swapAnim = 1; sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; aimS.heat = 0; aimS.run = 0; gf.firedId = null; gf.ejectAt = -1; }
+        if ((!want || want !== P.current) && P.other && P.weapons[P.other]) { L.swapWeapon(P); beginSwap(); sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; aimS.heat = 0; aimS.run = 0; gf.firedId = null; gf.ejectAt = -1; }
       }
       if (!seat && (input.edges.has('KeyT') || input.edges.has('nadekind'))) { nadeKind = nadeKind === 'frag' ? 'sticky' : 'frag'; sfx('swap'); }
       if (!seat && (input.edges.has('KeyG') || input.edges.has('grenade'))) throwNade();
@@ -1532,6 +1554,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const c = cur(e, now), m = e.m, ty = e.type;
       if (e.arc) { const k = (now - e.arc.t0) / e.arc.dur; if (k >= 0 && k < 1) { const A = e.arc; c.x = A.from.x + (A.to.x - A.from.x) * k; c.z = A.from.z + (A.to.z - A.from.z) * k; c.y = A.from.y + (A.to.y - A.from.y) * k + A.apex * 4 * k * (1 - k); } else if (k >= 1.3) e.arc = null; }
       const moved = Math.hypot(e.to.x - e.from.x, e.to.z - e.from.z) / (e.dur / 1000);
+      if (moved < 0.5) e.stillFor = (e.stillFor || 0) + dt; else { if ((e.stillFor || 0) > 0.6 && moved > 1.5 && !(e.startle > 0)) e.startle = 0.35; e.stillFor = 0; } // stood still, then set off: it noticed you
       m.root.position.set(c.x, c.y, c.z); m.root.rotation.y = c.yaw;
       e.phase += dt * Math.min(ty === 'chupacabra' ? 18 : 9, moved * 2.2 + 0.3);
       const sw = Math.sin(e.phase) * Math.min(ty === 'chupacabra' ? 1.1 : 0.8, moved * 0.25);
@@ -1561,7 +1584,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       else if (st === 'bless') { m.arms[0].rotation.x = -2.7; m.arms[1].rotation.x = -2.7; }
       else if (st === 'tackle') { m.arms[0].rotation.x = -1.6; m.arms[1].rotation.x = -1.6; }
       else if (ty === 'mariachi' && moved < 0.5) { m.arms[1].rotation.x = -1.2 + Math.sin(tt * 3 + e.seed) * 0.15; m.arms[0].rotation.x = -0.4; }
+      else if (moved < 0.5) { // standing about: it shifts its weight, picks at nothing, keeps an eye on you
+        const a = Math.sin(tt * 1.3 + e.seed), b = Math.sin(tt * 0.7 + e.seed * 2);
+        m.arms[0].rotation.x = -0.25 + a * 0.18; m.arms[1].rotation.x = -0.25 - a * 0.18; m.root.rotation.z = b * 0.06;
+      }
       else { m.arms[0].rotation.x = -sw * 0.8; m.arms[1].rotation.x = ty === 'granjero' ? -0.5 : ty === 'cucuy' ? -0.6 - sw * 0.5 : sw * 0.8; }
+      if (e.startle > 0 && (st === 'walk' || !st)) { const q = e.startle / 0.35; e.startle = Math.max(0, e.startle - dt); m.root.position.y += Math.sin(q * Math.PI) * 0.2; m.root.rotation.x -= Math.sin(q * Math.PI) * 0.16; } // the hop of one that has just seen you
       if (ty === 'padre') m.arms[0].rotation.z = Math.sin(tt * 2 + e.seed) * 0.3; // the censer swings
       if (ty === 'chupacabra') { // jerky: every so often it twitches, snaps its head round, freezes
         e.jt -= dt; if (e.jt <= 0) { e.jt = 0.12 + R() * 0.5; e.jx = (R() - 0.5) * 0.5; e.jz = (R() - 0.5) * 0.35; }
@@ -1748,9 +1776,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     aimK += ((zoom && st === 'alive' ? 1 : 0) - aimK) * Math.min(1, dt * 14);
     if (st !== 'alive' || scoped()) return;
     vmRig.visible = true;
-    const c = P.current, home = vm.home[c] || vm.home.rifle, F = L.feelOf(c), W = L.WEAPONS[c];
+    const c = P.current;
     const swingingMazo = myPower() === 'mazo';
-    for (const [id, g] of Object.entries(vm.guns)) g.visible = !swingingMazo && id === c;
+    if (vmKick > 0.9) swapK = 1; // you fired: the gun in your hands is the one you fired
+    const dropping = swapK < 0.4 && swapFrom && vm.guns[swapFrom] && !swingingMazo ? swapFrom : null; // the old gun, on its way down
+    vmLast = dropping || c;
+    const home = vm.home[vmLast] || vm.home.rifle, F = L.feelOf(vmLast), W = L.WEAPONS[vmLast];
+    for (const [id, g] of Object.entries(vm.guns)) g.visible = !swingingMazo && id === vmLast;
     mazoVm.visible = swingingMazo;
     if (swingingMazo) {
       const sw = Math.sin(t * 16);
@@ -1763,15 +1795,15 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     //   draw   a gun just swapped to, coming up from below; thr: the off hand throwing a grenade
     //   cyc    the pump or the bolt being worked after a round
     //   spr.*  the kick (back, rise, roll, twist) and the gun's weight (swx/swy trail the view, lean, dip)
-    const ws = P.weapons[c];
-    const rl = L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / (W.reload || 1)) : { away: 0, jolt: 0, rack: 0 };
+    const ws = P.weapons[vmLast];
+    const rl = !dropping && L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / (W.reload || 1)) : { away: 0, jolt: 0, rack: 0 };
     let sw = 0; if (swing >= 0) { swing += dt; const k = Math.min(1, swing / 0.3); sw = k < 0.3 ? Math.sin((k / 0.3) * Math.PI / 2) : 0.5 + 0.5 * Math.cos(((k - 0.3) / 0.7) * Math.PI); if (swing > 0.3) swing = -1; }
-    const melee = W.kind === 'melee', hammer = c === 'martillo', lg = lunge ? 1 : 0;
+    const melee = W.kind === 'melee', hammer = vmLast === 'martillo', lg = lunge ? 1 : 0;
     const chg = charging !== null ? Math.min(1, (t - charging) / (W.charge || 1)) : 0;
-    const draw = swapAnim * swapAnim, thr = Math.sin((gf.throwT / 0.3) * Math.PI);
-    const cyc = gf.firedId === c ? L.cyclePose(F.cycle, gf.since) : 0, bolt = F.cycle?.[0] === 'bolt';
+    const out = dropping ? swapK / 0.4 : Math.min(1, Math.max(0, 1 - (swapK - 0.4) / 0.6)), draw = out * out, thr = Math.sin((gf.throwT / 0.3) * Math.PI); // a swap: the old gun down and out, then the new one up
+    const cyc = gf.firedId === vmLast ? L.cyclePose(F.cycle, gf.since) : 0, bolt = F.cycle?.[0] === 'bolt';
     const idle = reduceMotion ? 0 : 1 - Math.min(1, rl.away + draw); // breathing, when nothing else is going on
-    const g = vm.guns[c];
+    const g = vm.guns[vmLast];
     g.position.set(
       home.x * (1 - 0.6 * aimK) + bx * 0.5 + spr.swx.x - sw * (melee ? 0.25 : 0.12) + (R() - 0.5) * chg * 0.01 - rl.away * 0.01 - thr * 0.05 + Math.sin(t * 0.9) * 0.0018 * idle,
       home.y + 0.03 * aimK + by * 0.5 + spr.swy.x + spr.dip.x - rl.away * 0.12 + rl.jolt * 0.02 - draw * 0.34 + lg * 0.08 - thr * 0.1 - (hammer ? sw * 0.12 : 0) + Math.sin(t * 1.7) * 0.0022 * idle,
@@ -1780,14 +1812,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       spr.rise.x + rl.away * 0.3 + rl.jolt * 0.05 - sw * (hammer ? 1.5 : melee ? 1.2 : 0.4) + lg * 0.5 - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
       0.06 + sw * (melee ? 1.0 : 0.6) + spr.twist.x - spr.swx.x * 2 + rl.away * 0.3,
       spr.roll.x + spr.lean.x + rl.away * (F.reload === 'shells' ? 0.7 : 0.35) + (melee ? sw * (hammer ? 0.3 : 0.9) : 0) + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
-    const parts = vm.parts[c];
+    const parts = vm.parts[vmLast];
     if (parts?.pump) parts.pump.position.z = Math.min(1, cyc + rl.rack) * 0.09;
     if (parts?.bolt) { parts.bolt.rotation.z = Math.min(1, cyc * 2.2 + rl.rack * 2) * 0.7; parts.bolt.position.z = Math.max(0, Math.min(1, cyc * 1.6 - 0.6 + rl.rack)) * 0.06; }
     // the flash: two or three frames of it, a new size and angle every round, and a light on the gun; the laser glows as it charges
-    const fl = vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[c] || 0xffd060;
+    const fl = vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[vmLast] || 0xffd060;
     vm.flash.visible = fl || chg > 0.05; vm.glow.intensity = fl ? 0.7 * F.flash : chg * 0.5;
     if (vm.flash.visible) {
-      g.updateMatrix(); vm.flash.position.copy(vm.muzzle[c]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, fl ? gf.flashRoll : t * 9);
+      g.updateMatrix(); vm.flash.position.copy(vm.muzzle[vmLast]).applyMatrix4(g.matrix); vm.flash.rotation.set(0, g.rotation.y, fl ? gf.flashRoll : t * 9);
       vm.flash.scale.setScalar(fl ? gf.flashK * (0.3 + vmKick * 0.25) : chg * 0.9); vm.flashMat.color.setHex(col); vm.glow.color.setHex(col); vm.glow.position.copy(vm.flash.position);
     }
   }
@@ -1917,7 +1949,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     setZoom(onOff) { zoom = !!onOff && !!zoomOf(P.current); },
     overview(onOff) { overview = !!onOff; },
     // e2e / screenshot hook: force magazine state, a reload bar, a +N toast or a banner
-    setAmmo({ mag, reserve, weapon, reload, toast, banner: bn } = {}) {
+    setAmmo({ mag, reserve, weapon, reload, toast, banner: bn, sub, subEn, small, medal: md, medalEn: mdEn } = {}) {
       if (weapon && L.WEAPONS[weapon]) {
         if (!P.weapons[weapon]) P.weapons[weapon] = L.loadout(weapon);
         P.current = weapon;
@@ -1931,7 +1963,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       if (toast) ammoToast = { n: toast, until: t + 2.2 };
       else if (toast === 0 || toast === false) ammoToast = { n: 0, until: 0 };
-      if (bn) say(bn, t + 2.2);
+      if (bn) big(bn, 2.2, undefined, sub, subEn); else if (bn === '' || bn === false) announce({ text: '' });
+      if (small) say(small, t + 1.4);
+      if (md) medalSay(md, 1.6, mdEn);
       hud();
     },
     setControls(partial) { controls = saveSettings({ ...controls, ...partial }); return { ...controls }; },

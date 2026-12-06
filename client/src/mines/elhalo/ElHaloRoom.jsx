@@ -344,7 +344,10 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <span className="elh-chiletime" data-h="chiletime" data-test="elhalo-chile-time" />
             <i className="elh-chilebar"><em data-h="chilebar" /></i>
           </div>
-          <div className="elh-banner" data-h="banner" role="status" />
+          <div className="elh-announce">
+            <div className="elh-banner" data-h="bannerwrap" role="status"><span className="elh-banner-main" data-h="banner" /><span className="elh-banner-sub" data-h="bannersub" /></div>
+            <div className="elh-medal" data-h="medal" role="status" />
+          </div>
           <div className="elh-schnuttin" data-h="schnuttin" data-test="elhalo-schnuttin" role="status" />
           <div className="elh-prompt" data-h="prompt" data-test="elhalo-prompt" />
           <div className="elh-pbar" data-h="pbar"><i data-h="promptbar" /></div>

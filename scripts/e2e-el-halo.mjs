@@ -134,6 +134,18 @@ async function main() {
   let a = await st(T);
   check(a.phase === 'break' && a.health === 100 && a.shield === 100, `Tyler: alive in the intermission before wave 1 (${a.phase}, ${a.shield}/${a.health})`);
 
+  // ---- the announcer: a big line holds the banner, a small one waits behind it, and the medal line sits under it
+  const ann = await T.evaluate(() => { // set and read back in one step: the medal line is only up for a moment
+    window.__elHalo.setAmmo({ banner: '' }); // clear whatever the match has just announced, queue and all
+    window.__elHalo.setAmmo({ banner: 'OLEADA 7', sub: 'RIFLE DE ASALTO', subEn: 'ASSAULT RIFLE', medal: '¡DOBLE!' });
+    const b = document.querySelector('[data-h=banner]'), s = document.querySelector('[data-h=bannersub]'), m = document.querySelector('[data-h=medal]'), w = document.querySelector('[data-h=bannerwrap]');
+    return { ok: !!b && !!s && !!m && !!w && b.textContent === 'OLEADA 7' && s.textContent === 'RIFLE DE ASALTO' && m.textContent === '¡DOBLE!' && w.classList.contains('on'), got: [b && b.textContent, s && s.textContent, m && m.textContent, w && w.className] };
+  });
+  check(ann.ok, `Tyler: the announcer shows the line, its smaller second line and the medal under it (${JSON.stringify(ann.got)})`);
+  const behind = await T.evaluate(() => { window.__elHalo.setAmmo({ banner: '' }); window.__elHalo.setAmmo({ banner: 'OLEADA 7' }); window.__elHalo.setAmmo({ small: '+CHALECO' }); return document.querySelector('[data-h=banner]')?.textContent; });
+  check(behind === 'OLEADA 7', `Tyler: a small line waits behind the big one instead of wiping it (${behind})`);
+  await T.evaluate(() => window.__elHalo.setAmmo({ banner: '' }));
+
   // ---- Joe sees Tyler on the title (live), joins, and they see each other
   const J = await open(browser, sJ, { w: DESK[0], h: DESK[1], n: 'joe-1280x720', video: true });
   await until(J, () => /1 EN LA CANCHA/.test(document.querySelector('[data-test=elhalo-live]')?.textContent || ''));
