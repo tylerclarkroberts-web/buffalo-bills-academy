@@ -52,16 +52,16 @@ function creekCut(x, z, h) {
 
 // ---- buildings. Openings: side n|s|e|w, u = metres from the low corner along that side, w = width.
 export const BUILDINGS = [
-  { id: 'mision', name: 'LA MISIÓN', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
+  { id: 'mision', name: 'LA MISIÓN', en: 'THE MISSION', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
     openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 5, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.3 }],
-    buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', cost: 500 } },
+    buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // La Michoacana: a pink-and-white paletería. The storefront (two wide windows either side of the door) faces the creek.
-  { id: 'michoacana', name: 'LA MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
+  { id: 'michoacana', name: 'LA MICHOACANA', en: 'THE MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
     openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 10.5, w: 1.3 }],
-    buy: { kind: 'ammo', x: 12, z: -1.2, label: 'PARQUE', cost: 500 } },
-  { id: 'mansion', name: 'LA MANSIÓN', x0: -21, x1: -8, z0: 22, z1: 34, h: 5.2, wall: 0.45, open: true,
+    buy: { kind: 'ammo', x: 12, z: -1.2, label: 'PARQUE', en: 'PARK', cost: 500 } },
+  { id: 'mansion', name: 'LA MANSIÓN', en: 'THE MANSION', x0: -21, x1: -8, z0: 22, z1: 34, h: 5.2, wall: 0.45, open: true,
     openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.6, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 }],
-    buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', cost: 750 } },
+    buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', en: 'PIÑATAS', cost: 750 } },
 ];
 // La Michoacana's freezer cases: a long one on the back wall, a glass-front one along the south wall (solid, waist high)
 export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: 'top' }, { x0: 11.5, x1: 16.5, z0: 6.65, z1: 7.5, h: 1.15, glass: 'front' }];
@@ -69,8 +69,8 @@ export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: '
 export const ELOTE = { x: 7.5, z: 11, yaw: Math.PI * 0.75, range: 2.4 };
 // forts at each end (cover, a roof deck you reach by an outside stair; no boards). s=+1 north, s=-1 south (turned round).
 export const FORTS = [
-  { id: 'norte', name: 'FORTÍN NORTE', s: 1 },
-  { id: 'sur', name: 'FORTÍN SUR', s: -1 },
+  { id: 'norte', name: 'FORTÍN NORTE', en: 'NORTH FORT', s: 1 },
+  { id: 'sur', name: 'FORTÍN SUR', en: 'SOUTH FORT', s: -1 },
 ];
 const FORT = { x0: -6, x1: 6, z0: -58, z1: -48, h: 3.2, wall: 0.5 };
 const fortRect = (f) => (f.s > 0 ? { x0: FORT.x0, x1: FORT.x1, z0: FORT.z0, z1: FORT.z1 } : { x0: -FORT.x1, x1: -FORT.x0, z0: -FORT.z1, z1: -FORT.z0 });

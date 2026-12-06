@@ -21,7 +21,7 @@ Open http://localhost:3000. Stop with Ctrl+C. On Windows, use `npm.cmd` if Power
 | `npm run dev` | Watched API server on 3000 and Vite on 5173; see the login limitation below. |
 | `npm test` | Runs `test/*.test.js` with Node's native test runner. |
 
-Many historical `e2e:*` aliases name scripts omitted from this snapshot. Check that the script exists before using an alias. There is no separate lint command.
+There is no separate lint command.
 
 ### Development authentication on port 5173
 
@@ -37,6 +37,7 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `DATA_DIR` | Local data directory; repository `data/`. |
 | `STATIC_DIR` | Built frontend directory; repository `dist/`. |
 | `PUBLIC_URL` | Public origin for redirects and OAuth. Leave unset for ordinary local testing. |
+| `REDIRECT_HOSTS` | Comma-separated extra hostnames that 301-redirect to `PUBLIC_URL`. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` | Optional Google login requires all three, a random session secret and the configured callback. |
 | `SLACK_BOT_TOKEN` | Optional Slack integration; leave unset when testing without Slack. |
 | `RESEND_API_KEY` / `POSTMARK_SERVER_TOKEN` / `SENDGRID_API_KEY` | Turn-alert email. Whichever one is set picks the provider (`EMAIL_PROVIDER=resend\|postmark\|sendgrid\|none` forces one). None set = email is off and nothing is sent. |
@@ -48,15 +49,18 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `CONQUESTK_BETTING_ENABLED`, `CONQUESTK_PILOT_PLAYER_IDS` | New-bet switch (disabled by default) and optional player allowlist. Existing-bet recovery stays enabled. |
 | `ADMIN_PLAYER_IDS`, `ADMIN_EMAILS` | Who may open `/admin` (comma-separated player ids; Google-verified emails). Nobody by default. A JSON list of ids in `<DATA_DIR>/admins.json` also works. |
 | `ADMIN_GEO` | `0` turns off the admin page's IP location lookups (ip-api.com, server-side, cached in `geo.json`). |
+| `PARTY_ALLOWLIST` | Who can see THE GFR Party: comma-separated player ids, `*` for everyone, empty for nobody. Unset, it is the built-in testers, or everyone with `DEV_LOGIN`. |
+| `SCUM_PAYOUTS` | `0` turns off Async Scum title payouts. |
+| `NSKT_MINT` | Overrides the Nisket Coin mint address. |
 
 ### Turn alerts: email and web push
 
-When it becomes a player's move (Hold'em, Blackjack, Async Scum, Bichos) or a Barn challenge arrives, `server/turnAlerts.js` can email them and push to their phone. Each channel is a no-op until its key is set, and tests and local dev never send anything real (the senders are injected). Players choose email, push, both or neither, plus which games, on **Profile > Alerts**; every email has a one-click unsubscribe.
+When it becomes a player's move (Hold'em, Blackjack, Async Scum, Bichos, THE GFR Party) or a Barn challenge arrives, `server/turnAlerts.js` can email them and push to their phone. Each channel is a no-op until its key is set, and tests and local dev never send anything real (the senders are injected). Players choose email, push, both or neither, plus which games, on **Profile > Alerts**; every email has a one-click unsubscribe.
 
 One-time setup (nothing is generated or set for you):
 
-1. **Email.** Make a [Resend](https://resend.com) account, verify the sending domain (DNS records), then `fly secrets set RESEND_API_KEY=... EMAIL_FROM="Buffalo Bill's Academy <turns@buffalobillsacademy.com>"`. Postmark or SendGrid work the same way with their own key variable.
-2. **Push.** Generate a keypair once, on your own machine: `npx web-push generate-vapid-keys`. Then `fly secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:you@example.com`. Keep the private key secret and never change the pair later (every device would have to re-subscribe).
+1. **Email.** Make a [Resend](https://resend.com) account, verify the sending domain (DNS records), then set `RESEND_API_KEY` and `EMAIL_FROM` (e.g. `Buffalo Bill's Academy <turns@buffalobillsacademy.com>`) in the deployment environment. Postmark or SendGrid work the same way with their own key variable.
+2. **Push.** Generate a keypair once, on your own machine: `npx web-push generate-vapid-keys`. Then set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (e.g. `mailto:you@example.com`) the same way. Keep the private key secret and never change the pair later (every device would have to re-subscribe).
 3. Deploy. Players tap **Notify me** (Calhoun's invite on the lobby, or Profile > Alerts). iPhones must add the site to the Home Screen first; Calhoun shows the steps.
 
 The home-screen bonus ($1,000 play money plus 10 smokes, once per player) is paid by `server/installBonus.js` after the first push is delivered and acknowledged by the installed app; see the header of that file for exactly how it is written to the ledger and how double grants are prevented.
@@ -119,16 +123,14 @@ Exercise actual HTTP requests, invalid input and old saved records when changing
 
 - Show-card requests to `POST /api/tables/:code/show` should include the original `handNumber`; stale requests are rejected before affecting a later hand. `which: "none"` saves dismissal without revealing more cards. Keep the legacy omitted-hand behavior covered by `test/showcards.test.js`.
 - Mine tilt controls are opt-in and require a secure context (normally HTTPS, not a phone-accessible HTTP LAN address). Sensor data stays local and unsaved; touch fallback remains available. See `client/src/mines/tilt.js` and `test/mines-tilt.test.js`; real-phone comfort and Safari support remain unverified.
-- Bucket shifts require versioned probe/extraction requests and server-confirmed collection. The [Mines API and checks](acid-mines.md#api-and-compatibility) cover immediate deposit availability, late responses, stop/retry, expiry, legacy saves and settlement recovery. `npm run sim:mines -- 5000` compares unguided and ideal-route timings on daily mazes using the fixed fill rolls and extraction rate, including incomplete buckets when deposits run out; it does not verify human play or the deployed bug guide.
+- Bucket shifts require versioned probe/extraction requests and server-confirmed collection. The [Mines API and checks](acid-mines.md#api-and-compatibility) cover immediate deposit availability, late responses, stop/retry, expiry, legacy saves and settlement recovery. `npm run sim:mines -- 5000` compares unguided and ideal-route timings on daily mazes using the fixed fill rolls and extraction rate, including incomplete buckets when deposits run out; it does not verify human play.
 
 Windows temporary-file renames can fail with `EPERM`. Retry with `TEMP` and `TMP` pointing to a writable workspace-local temporary directory excluded from commits. Record the actual rerun result; an environment failure proves neither a code regression nor a passing check.
 
-The suite has no known failures: the Doom Windows path errors and the Slack stale-turn timing race recorded in [PR #33](https://github.com/tylerclarkroberts-web/buffalo-bills-academy/pull/33) are fixed. Treat any failure as new. Put per-change commands, results and browser evidence in the PR; keep only actionable known limitations here.
+Treat any failure as new. Put per-change commands, results and browser evidence in the PR; keep only actionable known limitations here.
 
 ## Selfie avatar checks
 
 Run `node --test test/avatar-mask.test.js test/selfie-framing.test.js test/cutout-brush.test.js test/head-segmenter.test.js test/avatar-upload.test.js test/facegate.test.js`, then build. Use synthetic or explicitly authorized test photos.
 
 Check camera/upload, framing, automatic removal, manual fallback, brush/keyboard edits, preview, save retry, cancel and page exit. Inspect actual network traffic: the model/runtime must load from this origin, only the finished PNG should upload on save, and the only third-party request should be MediaPipe's metrics post to `odml.pa.googleapis.com`. Original photos, masks and worker input stay local; leaving or successful save clears editing copies. Verify real inference, not just a model download. Preserve model notices and recheck the hash/outbound requests when upgrading; see [Selfie avatars](selfie-avatars.md#model-licensing-and-maintenance).
-
-The live deployment setup is outside this public snapshot. Building, pushing or merging does not deploy the site. Follow [Contributing](../CONTRIBUTING.md) for review and separate release coordination.

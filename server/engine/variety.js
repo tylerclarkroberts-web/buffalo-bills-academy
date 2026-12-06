@@ -8,6 +8,8 @@
 //   hue, tone, morph: its colouring: anywhere round the colour wheel, and sometimes two-tone, inverted, dark, pale or vivid
 //   pat:     a bold shell pattern: stripes, spots, chevrons, camo, checker, bands or freckles (or none)
 //   metal:   what its machine body is plated in: iron, brass, copper, gunmetal, or painted
+import { rng } from './maze.js';
+import { seedOf as hash } from './fight.js';
 export const VARIETY_VERSION = 2;
 
 export const BASES = {
@@ -46,11 +48,6 @@ export const METALS = ['iron', 'brass', 'copper', 'gunmetal', 'red', 'teal', 'ol
 const MORPH_ODDS = [['none', 34], ['twotone', 18], ['inverted', 10], ['melanic', 12], ['pale', 12], ['vivid', 14]];
 const PAT_ODDS = [['plain', 6], ['freckles', 12], ['banded', 14], ['stripes', 14], ['spots', 14], ['chevrons', 14], ['camo', 13], ['checker', 13]];
 
-const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
 const pick = (R, list) => list[Math.floor(R() * list.length) % list.length];
 const weighted = (R, odds) => { let roll = R() * odds.reduce((n, [, w]) => n + w, 0); for (const [k, w] of odds) { if (roll < w) return k; roll -= w; } return odds[0][0]; };
 

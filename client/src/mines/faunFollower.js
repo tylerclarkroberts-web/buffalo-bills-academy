@@ -1,5 +1,5 @@
 // Tumnus lingers in the tunnels until the miner gets well ahead. If approached, he makes room at the wall.
-import { bfs, tileOf, TILE } from './stalker.js';
+import { bfs, tileOf, TILE, DIRS, open } from './stalker.js';
 
 export const APPEAR_AFTER_MS = 2500;
 export const FOLLOW_GAP = 2 * TILE;
@@ -11,9 +11,6 @@ export const BODY_RADIUS = 0.42;
 const BLEAT_MIN_S = 12, BLEAT_MAX_S = 24;
 export const MOON_SECONDS = 3;
 export const MOON_MIN_S = 18, MOON_MAX_S = 40;
-
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const open = (g, x, y) => g[y]?.[x] === 0;
 
 function neighbors(grid, tx, ty) {
   return DIRS.filter(([dx, dy]) => open(grid, tx + dx, ty + dy)).map(([dx, dy]) => [tx + dx, ty + dy]);

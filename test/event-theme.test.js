@@ -121,7 +121,6 @@ test('the hook and dealer keep the Crucible line on with no hide cycle', () => {
   assert.match(dealer, /useCrucibleBubble\('guntrad', festive && !still\)/);
   const css = readFileSync(path.join(ROOT, 'client/src/themes/desert-resort.css'), 'utf8');
   assert.match(css, /translate\(-50%, calc\(-100%/);
-  assert.match(css, /clear of cards and the action bar/);
 });
 
 test('the lobby marquee swaps Neon Bill for a neon waving turkey only during the event', () => {

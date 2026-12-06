@@ -41,6 +41,8 @@ export const PVP = {
   keepOverMs: 60000,        // a finished battle stays readable for a minute
   maxVisible: 12,
   danceGapMs: 400,          // v89: starting or switching a dance at most every 0.4 s (stopping is always allowed)
+  idleShiftMs: 10 * 60e3,   // a shift nobody has touched (no heartbeat, no battle call) for this long is clocked out, as if they had quit
+  idleCheckMs: 30e3,        // ...checked at most this often
 };
 
 // Wild bugs share the day's tunnels. A miner's own standing bug can fight one. Knock it out and it lies there for a
@@ -48,18 +50,17 @@ export const PVP = {
 export const WILD = {
   reach: 1.6,   // tiles, by the server's copy of where the miner is: this close and it goes for your bug (the page asks at about one)
   holdMs: 30e3, // it stands its ground while a miner decides: the fight can start from where it was up to this long ago
-  throws: 3,    // jars you can throw at a knocked-out bug before it comes to and is gone
-  jarBase: 0.6, // the chance one throw holds a common bug no higher than yours
-  jarRarity: { 1: 1, 2: 0.8, 3: 0.55, 4: 0.2 }, // an uncommon, a rare and a legendary are each harder to keep in a jar
-  jarPerLevel: 0.2, jarLeast: 0.3, // so is a wild bug above your bug's level
-  keepAbove: 2,                    // and it arrives at most this many levels above the bug that beat it
+  throws: 5,    // jars you can throw at a knocked-out bug before it comes to and is gone
+  jarBase: 0.6, // flat 60% per throw for ordinary wild bugs, rarities and level gaps once you earn the knockout
+  keepAbove: 2, // and it arrives at most this many levels above the bug that beat it
 };
-/** The chance one throw holds: by how rare it is and how many levels (`above`) it has on the bug that knocked it out. */
-export const jarChance = (rarity = 1, above = 0) => WILD.jarBase * (WILD.jarRarity[rarity] ?? 1) * Math.max(WILD.jarLeast, 1 - WILD.jarPerLevel * Math.max(0, above));
+/** The chance one throw holds: flat WILD.jarBase (knocking out a tougher or rarer bug is already the hard part). */
+export const jarChance = (_rarity = 1, _above = 0) => WILD.jarBase;
 /** The level a caught bug arrives at: its own, but no more than WILD.keepAbove over the bug that caught it. */
 export const caughtLevel = (wildLevel, catcherLevel) => Math.min(wildLevel, catcherLevel + WILD.keepAbove);
-// The Lord Howe Island stick insect, once knocked out, is a flat 1% a throw. Own stream (jarInt), never randInt.
-export const STICK_ID = 'dryococelus', STICK_JAR_CHANCE = 0.01, STICK_JAR_SIDES = 10000;
+// The Lord Howe Island stick insect: a Stage III level-30 raid boss in the tunnels, with 30% jar odds once downed. Own stream (jarInt), never randInt.
+export const STICK_ID = 'dryococelus', STICK_JAR_CHANCE = 0.3, STICK_JAR_SIDES = 10000;
+export const STICK_BOSS = { evo: 2, mood: 100, gear: 0.06, defense: 0.06, trained: 0.5, lunch: { name: 'Melaleuca Leaf', heal: 15 }, battle: { stance: 'guarded' } };
 
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const LOANER = { species: 'onymacris', name: 'Gerald', level: 1 }; // the Foreman's lunchbox beetle
@@ -75,6 +76,10 @@ export class Pvp {
     this.presence = new Map(); // playerId -> { shiftId, key, x, y, yaw, at, startedAt, seen: Map(otherId -> at), notice }
     this.battles = new Map();  // battleId -> battle (memory only: a restart mid-battle ends it with no spoils)
     this.inBattle = new Map(); // playerId -> battleId
+    this.alive = new Map();    // playerId -> when the server last heard from their page (memory only)
+    this.bootAt = this.now();  // after a restart nobody has been heard yet: the idle clock starts here, not at the shift's start
+    this.idleCheckedAt = -Infinity;
+    this.exempt = () => false; // set by the app: true for a miner whose page is busy elsewhere (the El Halo room holds the heartbeat)
     this.mazes = new Map();
     mines.busy = (id) => this.inBattle.has(id);
     this.recover();
@@ -148,7 +153,7 @@ export class Pvp {
   }
 
   /**
-   * The browser reports where its miner is about four times a second. Returns who else is down here, whether there is
+   * The browser reports where its miner is about twice a second (four times in a bug battle or a Heeshee chase), and not at all from a hidden tab. Returns who else is down here, whether there is
    * someone to ambush, and the battle this miner is in (if any). A position that is inside rock or further than anyone
    * can run since the last report is refused and the miner is put back (`snap`).
    */
@@ -354,7 +359,7 @@ export class Pvp {
       bugs: { a: { bornAt: mine.bornAt, xp: mine.xp, cap: mine.cap }, b: null }, benched: { a: null, b: null },
       rage: this.barn.gymOf?.(this.barn.penOf(a, bug))?.rage || 0 }; // the Bug Gym: its roid rage chance, as it walked in
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], bugs: [mine.bornAt, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
-      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
+      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(this.isStick(wild) ? STICK_BOSS : {}), ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
       onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id);
     this.mines.holds.delete(a); const pr = this.presence.get(a); if (pr) pr.lastBattle = id;
@@ -443,7 +448,7 @@ export class Pvp {
     this.finish(battle, winner === 1 ? 'b' : 'a', reason);
   }
   /** Hearing from a battler at all keeps them in the fight (before the sweep decides who has gone quiet). */
-  touch(pid) { const b = this.battles.get(this.inBattle.get(pid)); if (b && !b.over) b.lastSeen[pid] = this.now(); }
+  touch(pid) { this.alive.set(pid, this.now()); const b = this.battles.get(this.inBattle.get(pid)); if (b && !b.over) b.lastSeen[pid] = this.now(); }
   sideOf(battle, pid) { return battle.a === pid ? 'a' : battle.b === pid ? 'b' : null; }
   /** The ring's view of the fight from this miner's corner, plus what the mine adds: the spoils and the bug's XP. */
   battleView(battle, pid, have = 0) {
@@ -535,8 +540,30 @@ export class Pvp {
       if (goneA && goneB) { this.finish(battle, 'a', 'abandoned'); continue; } // nobody left to collect: no spoils
       if (goneA || goneB) this.finish(battle, goneA ? 'b' : 'a', 'disconnect');
     }
+    this.endIdle(now);
     // Forget miners whose shift is over (a battle loser keeps theirs until their page hears how it went).
     for (const [pid, pr] of this.presence) if (this.shiftOf(pid)?.id !== pr.shiftId && !(pr.lastBattle && this.battles.has(pr.lastBattle)) && !this.inBattle.has(pid)) this.presence.delete(pid);
+    for (const pid of this.alive.keys()) if (!this.shiftOf(pid)) this.alive.delete(pid);
+  }
+
+  /**
+   * Clock out shifts nobody is at any more (a closed laptop, a phone in a pocket: the page stops its heartbeat when it is hidden).
+   * It is the Foreman's own `Mines.settle`, exactly what POST /mines/quit and the 30-minute time-out run: the bucket pays as it
+   * would have when they came back, a blackout or an empty bucket pays nothing, and the receipt waits for their next visit.
+   * Nothing here pays, refunds or moves money by itself. Not while they are in a bug battle (that has its own 15 s disconnect).
+   */
+  endIdle(now = this.now()) {
+    if (now - this.idleCheckedAt < PVP.idleCheckMs) return;
+    this.idleCheckedAt = now;
+    for (const [pid, shift] of Object.entries(this.mines.doc.active || {})) {
+      if (!shift || shift.rulesVersion !== 2 || shift.settlement || this.inBattle.has(pid)) continue;
+      if (now - Math.max(shift.startedAt || 0, this.bootAt, this.alive.get(pid) || 0) < PVP.idleShiftMs) continue;
+      try {
+        if (this.exempt(pid)) continue;
+        const player = this.store.players[pid]; if (!player) continue;
+        this.mines.settle(this.accounts.ensure(player), shift);
+      } catch (e) { console.error('[pvp] idle clock-out', pid, e); }
+    }
   }
 
   // ----- the spoils -----

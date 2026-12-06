@@ -109,12 +109,3 @@ export function CasiRoach({ size = 120, strap = true, glint = true, mini = false
     </svg>
   );
 }
-
-/** Drawn on a Bust's body (viewBox 100 x 110): a wrist raised at the lower right, the watch turned a little toward you. */
-export function WristRoach({ uid = 'crw' }) {
-  return (
-    <g className="b-watch b-watch-roach" data-test="avatar-roach" transform="translate(52 72) rotate(-16 20 26) scale(.2)">
-      <CasiRoachArt mini glint uid={uid} />
-    </g>
-  );
-}

@@ -1,7 +1,8 @@
 // One-time: when bug gear, toys and the feeder got cheaper, everyone who had paid an old price gets the difference back,
 // for every copy they bought. Quietly: no note or banner, just the line in their history. Once per player: the refund's own
 // ledger type and migrations.json each say it is done.
-import { readLedger } from './stallRefund.js';
+import path from 'node:path';
+import { readJsonl } from './admin/telemetry.js';
 
 export const GEAR_REFUND_ID = 'bug gear price cut';
 export const GEAR_REFUND_TYPE = 'shop-refund';
@@ -24,7 +25,7 @@ const owed = (row) => {
 
 /** Safe to call on every boot. */
 export function creditGearRefunds({ store, accounts, now = () => Date.now() } = {}) {
-  const ledger = readLedger(store.dir), credited = [];
+  const ledger = readJsonl(path.join(store.dir, 'ledger.jsonl')), credited = [];
   const doc = store.loadDoc('migrations', { done: {} }), prev = doc.done[GEAR_REFUND_ID] || {}, paid = new Set(prev.ids || []);
   for (const player of Object.values(store.players || {})) {
     if (!player?.id || paid.has(player.id)) continue;

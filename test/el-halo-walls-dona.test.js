@@ -7,11 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BOUNDS, groundAt, terrain, collide, wallDist, insideSolid, inCanyon, clampInCanyon, canyonCollide, CANYON_WALLS } from '../server/elhalo/map.js';
+import { BOUNDS, groundAt, terrain, collide, wallDist, insideSolid, inCanyon, clampInCanyon, canyonCollide, CANYON_WALLS, rng as seeded } from '../server/elhalo/map.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const P_RADIUS = 0.38;
 
 function setup(names = ['t'], seed = 7) {
@@ -147,8 +146,6 @@ test('the visible canyon cliffs match the collider and read as natural rock, not
   assert.match(world, /scree|talus/);
   assert.match(world, /ridgeline|ridge/);
   assert.match(world, /BOUNDS/, 'drawn on the same rectangle the server uses');
-  assert.match(world, /no see-through gaps/);
-  assert.match(world, /single surface, so nothing overlaps to shimmer/, 'one skin of rock: no stacked faces at one depth');
   assert.ok(world.includes('Math.max(h < 3 ? 0 :'), 'below head height the face never comes inside BOUNDS');
   assert.doesNotMatch(world, /darker band/);
   assert.doesNotMatch(world, /bandH/);

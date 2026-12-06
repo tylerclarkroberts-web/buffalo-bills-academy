@@ -48,7 +48,6 @@ const ART = {
 };
 /** Where the ember is, as fractions of the icon (for the lighter + smoke at the table). */
 export const TIP = { cig: [0.78, 0.22], filtered: [0.78, 0.22], cheroot: [0.81, 0.22], cigarillo: [0.81, 0.19], corncob: [0.62, 0.23], briar: [0.62, 0.26], cigar: [0.84, 0.19], churchwarden: [0.78, 0.36], meerschaum: [0.62, 0.23], grand: [0.87, 0.13] };
-export const ART_NAMES = Object.keys(ART);
 const cache = {};
 export function lowpolyUrl(art) {
   if (!ART[art]) return null;

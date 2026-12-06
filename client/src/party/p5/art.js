@@ -23,7 +23,6 @@ export const EV_ART = { faun: 'faun', foreman: 'foreman', tumbleweed: 'tumblewee
   acid: 'acid', charity: 'charity', flood: 'flood', buckle: 'calhoun' };
 
 const lum = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); if (Number.isNaN(n)) return 0.5; return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
-const hash = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 /** The cast cell for a person: 'L1'..'D6' (or a bespoke key). */
 export function castOf(person) {
@@ -61,8 +60,7 @@ export function castTable(people) {
   }
   return out;
 }
-/** Portrait (3:4) and head-chip URLs for a person. */
-export const portraitOf = (person) => ART.cast(castOf(person));
+/** Head-chip URL for a person. */
 export const headOf = (person) => ART.head(castOf(person));
 
 // ---------------------------------------------------------------- image cache (canvas use)
@@ -124,5 +122,3 @@ export function paintedBug(plan, col, size) {
   if (bugCache.size > 200) bugCache.delete(bugCache.keys().next().value);
   return c;
 }
-export function preloadBugs() { for (const p of ['beetle', 'roach', 'ant', 'wing', 'long']) img(ART.bug(p)); }
-export const _hash = hash;

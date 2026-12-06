@@ -55,8 +55,8 @@ export function bugLostToHeeshee(barn, playerId, mines = barn?.mines) {
 }
 
 // The Foreman's bounty: he wants one type of bug each mine day (Mountain time), the same for everyone and every type in
-// turn, and buys one a player a day. By rarity, a little over what the jars for a catch cost (about $250, $310 and $455),
-// so a spare bug is worth something but nobody can live off it. No price, no sale: that keeps legendaries out.
+// turn, and buys one a player a day. A little over the jars a catch costs (about $250 at a flat 60% a throw), more for
+// a rarer bug since it is harder to find, so a spare bug is worth something but nobody can live off it. No price, no sale: that keeps legendaries out.
 export const BOUNTY = { 1: 300, 2: 400, 3: 550 };
 export const bountyType = (now) => LIVE_TYPES[(Date.parse(mineDay(now)) / (24 * 3600e3)) % LIVE_TYPES.length];
 const STRAYS_KEPT = 50;                         // released bugs loose in the mines at once; the oldest wander off for good
@@ -720,6 +720,17 @@ export class Barn {
     pen.healthAt = until;
     return true;
   }
+  /**
+   * The partner as a seat at a table shows it, read straight off the pen: no Barn view, no refresh and no save. Null
+   * unless it is hatched, alive and not held by the Heeshee. An egg that is due hatches first, as the Barn would.
+   */
+  seatBug(playerId) {
+    let pen = this.doc.pens[playerId];
+    if (pen?.stage === 'egg' && this.now() >= pen.hatchAt) pen = this.refresh(playerId);
+    if (!pen || pen.stage !== 'creature' || isHeesheeHeld(pen) || this.now() >= this.deathAt(pen) || !BY_ID[pen.species]) return null;
+    return { stage: 'creature', species: pen.species, speciesName: BY_ID[pen.species].name, name: givenName(pen.species, pen.name),
+      level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, fainted: !!pen.faintedAt };
+  }
   /** Bring one bug up to date (the partner, or the one named) and hand it back. */
   refresh(playerId, bug) {
     this.applyBoutReward(playerId);
@@ -735,7 +746,9 @@ export class Barn {
       const before = pen.xp; const dies = this.deathAt(pen);
       if (!isSteeze(pen.species) && now >= dies) { pen.diedAt = dies; }
       this.accrue(pen, now, this.styleOf?.(playerId, idOf(pen)).toyXp || 0); dirty ||= pen.xp !== before;
-      if (this.recoverInStall(playerId, pen, now)) dirty = true;
+      // Stall healing is brought up to date in memory on every look but saved with the next real change: from the stored
+      // healthAt it works out the same after a restart, and a read no longer rewrites barn.json while a bug heals.
+      this.recoverInStall(playerId, pen, now);
       if (pen.diedAt && !isSteeze(pen.species)) { pen.stage = 'dead'; dirty = true; }
     }
     if (dirty) this.save();
@@ -766,23 +779,26 @@ export class Barn {
         evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) }; }) };
   }
 
-  /** The ring: every living bug, the caller's challenges and the recent fights. The same for a player with no bug. */
+  /**
+   * The ring: every living bug, the caller's challenges and the recent fights. The same for a player with no bug.
+   * No odds here: a line is 400 simulated fights, so the ring asks `odds` for the one bug it has picked, when it is open.
+   */
   ring(playerId) {
-    const now = this.now(), players = this.store.players || {}, corner = this.corner(playerId);
+    const now = this.now(), players = this.store.players || {};
     const roster = Object.keys(this.doc.pens).flatMap((ownerId) => this.bugs(ownerId).flatMap((pen) => {
       const owner = players[ownerId];
       if (!owner || owner.hidden || pen.stage !== 'creature' || now >= this.deathAt(pen)) return [];
-      const level = levelFor(pen.xp, pen.cap), theirs = ownerId !== playerId && !pen.faintedAt && !isHeesheeHeld(pen) && level >= BOUT_LEVEL && corner.length ? this.fighter(ownerId, pen) : null;
+      const level = levelFor(pen.xp, pen.cap);
       // What a visitor to the owner's room could already see, plus the record: never needs, XP or care history.
       return [{ id: idOf(pen), ownerId, owner: owner.name, name: pen.name, species: pen.species, level, style: this.looksOf(ownerId, pen) || null,
         record: pen.record || { w: 0, l: 0, d: 0 }, fights: level >= BOUT_LEVEL && !isHeesheeHeld(pen), ...this.hpOf(pen, level), fainted: !!pen.faintedAt, ...(isHeesheeHeld(pen) ? { heesheeHeld: true } : {}),
-        ...(this.fights.fightOf(ownerId) ? { inRing: true } : {}),
-        ...(theirs ? { line: Object.fromEntries(corner.map(([id, mine]) => [id, line(mine, theirs)])) } : {}) }];
+        ...(this.fights.fightOf(ownerId) ? { inRing: true } : {}) }];
     })).sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
     // A challenge names both bugs (one sent before stalls means each owner's partner).
     const named = c => { const mine = this.penOf(c.from, c.fromBug), theirs = this.penOf(c.to, c.toBug);
-      // `line` is the challenger's chance as the two stand now; `risk` what the challenged would put up against the stake
-      const p = mine?.stage === 'creature' && theirs?.stage === 'creature' ? line(this.fighter(c.from, mine), this.fighter(c.to, theirs)) : null;
+      // `line` is the challenger's chance once both are fit to fight (a fainted bug must heal to 100% at the Bug Center first)
+      const fullIfFainted = (pid, pen) => { const f = this.fighter(pid, pen); return pen.faintedAt || !(f.health > 0) ? { ...f, health: 100 } : f; };
+      const p = mine?.stage === 'creature' && theirs?.stage === 'creature' ? line(fullIfFainted(c.from, mine), fullIfFainted(c.to, theirs)) : null;
       const wait = this.challengeWait(c);
       return { ...c, fromName: players[c.from]?.name || 'Someone', toName: players[c.to]?.name || 'Someone', fromBug: mine ? idOf(mine) : null, toBug: theirs ? idOf(theirs) : null, fromBugName: mine?.name || 'A bug', toBugName: theirs?.name || 'a bug',
         ...(mine?.stage === 'creature' ? { fromHp: this.hpOf(mine) } : {}), ...(theirs?.stage === 'creature' ? { toHp: this.hpOf(theirs) } : {}),
@@ -1069,6 +1085,24 @@ export class Barn {
   escrow(player) { return cents((player?.barnBouts?.open?.stake || 0) + (player?.barnBouts?.live?.stake || 0) + (this.trades?.escrow(player) || 0)); }
 
   /** The caller's bugs that could step into the ring now, as the ring would take them: what each line on the board is worked out against. */
+  /**
+   * The ring's odds for one of the caller's bugs: its line against every other owner's bug it could call out, keyed
+   * `ownerId:bugId`. Empty when that bug cannot fight.
+   */
+  odds(playerId, bug) {
+    const now = this.now(), players = this.store.players || {};
+    const [id, mine] = this.corner(playerId).find(([own]) => String(own) === String(bug)) || [];
+    if (!mine) return { bug: null, lines: {} };
+    const lines = {};
+    for (const ownerId of Object.keys(this.doc.pens)) {
+      if (ownerId === playerId || !players[ownerId] || players[ownerId].hidden) continue;
+      for (const pen of this.bugs(ownerId)) {
+        if (pen.stage !== 'creature' || pen.faintedAt || isHeesheeHeld(pen) || now >= this.deathAt(pen) || levelFor(pen.xp, pen.cap) < BOUT_LEVEL) continue;
+        lines[`${ownerId}:${idOf(pen)}`] = line(mine, this.fighter(ownerId, pen));
+      }
+    }
+    return { bug: id, lines };
+  }
   corner(playerId) {
     const now = this.now();
     return this.bugs(playerId).filter((pen) => pen.stage === 'creature' && !pen.faintedAt && !isHeesheeHeld(pen) && levelFor(pen.xp, pen.cap) >= BOUT_LEVEL && now < this.deathAt(pen)).map((pen) => [idOf(pen), this.fighter(playerId, pen)]);
@@ -1093,7 +1127,7 @@ export class Barn {
       const hpMeta = posted ? this.hpOf(posted, open.fighter.level) : { health: open.fighter.health ?? 100, hp: combatStats(open.fighter.level, open.fighter.species, open.fighter.evo || 0).maxHp, maxHp: combatStats(open.fighter.level, open.fighter.species, open.fighter.evo || 0).maxHp, hurt: false };
       const fighter = { ...open.fighter, ...hpMeta };
       // for someone else's bout: each of your bugs' chance against it, and what joining with that bug would cost
-      const host = p.id !== playerId && corner.length && posted && { ...fighter, lunch: posted.lunch || null };
+      const host = p.id !== playerId && corner.length && posted && { ...fighter, ...(posted.faintedAt || !(fighter.health > 0) ? { health: 100 } : {}), lunch: posted.lunch || null };
       return [{ ...shown, fighter, hostName: p.name, ...(host ? { terms: Object.fromEntries(corner.map(([id, mine]) => { const q = line(host, mine); return [id, { win: (100 - Math.round(q * 100)) / 100, risk: riskFor(open.stake, q) }]; })) } : {}) }];
     }).sort((a, b) => a.openedAt - b.openedAt);
     return { bouts, openBout: bouts.find(bout => bout.hostId === playerId) || null,

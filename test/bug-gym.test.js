@@ -9,7 +9,7 @@ import { Accounts } from '../server/accounts.js';
 import { Barn } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
 import { Mines } from '../server/mines.js';
-import { Pvp } from '../server/pvp.js';
+import { Pvp, WILD } from '../server/pvp.js';
 import { startBout, line, simulateBout } from '../server/engine/bout.js';
 import { PATHS, PATH_IDS, FIT_CAP, ROID_POWER, POWER_CAP, gymAt, gymEffects, gymView, gymFighter, trainStep, STRAIN_LIMIT, gymReadyAt, nextGymMidnight } from '../server/engine/gym.js';
 import { BugGuide, BALK_S } from '../client/src/mines/bugGuide.js';
@@ -244,7 +244,7 @@ test('roid rage misses on a high roll, and a clean bug never rolls: the jar work
   high.train('roids');
   const a = wildFight(high).battle;
   a.fight.S.hp[1] = 0; high.pvp.fights.finish(a.fight, 0);
-  assert.equal(a.over.rage, undefined); assert.equal(a.over.jars, 3);
+  assert.equal(a.over.rage, undefined); assert.equal(a.over.jars, WILD.throws);
 
   let rolled = 0;
   const clean = fixture(t, { rageInt: () => (rolled++, 0) });
@@ -253,7 +253,7 @@ test('roid rage misses on a high roll, and a clean bug never rolls: the jar work
   assert.equal(b.rage, 0, '0% for a clean bug');
   b.fight.S.hp[1] = 0; clean.pvp.fights.finish(b.fight, 0);
   assert.equal(rolled, 0, 'never even rolled');
-  assert.equal(b.over.rage, undefined); assert.equal(b.over.jars, 3);
+  assert.equal(b.over.rage, undefined); assert.equal(b.over.jars, WILD.throws);
   clean.shop.buy(clean.player, 'jar');
   const r = clean.pvp.jar(clean.player, { battleId: b.id });
   assert.equal(r.held, true, 'caught as usual');

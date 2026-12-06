@@ -33,7 +33,7 @@ export default function Invest() {
   const [msg, setMsg] = useState('');
   const [sym, setSym] = useState('DOGE');
   const load = () => api('GET', '/market').then(setM).catch((e) => setErr(e.message));
-  useEffect(() => { document.title = "Invest · Buffalo Bill's Academy"; load(); const id = setInterval(load, 60000); return () => clearInterval(id); }, [me?.id]);
+  useEffect(() => { document.title = "Invest · Buffalo Bill's Academy"; load(); const ask = () => { if (!document.hidden) load(); }; const id = setInterval(ask, 60000); document.addEventListener('visibilitychange', ask); return () => { clearInterval(id); document.removeEventListener('visibilitychange', ask); }; }, [me?.id]);
   const trade = async (path, body) => {
     setErr(''); setMsg('');
     try {

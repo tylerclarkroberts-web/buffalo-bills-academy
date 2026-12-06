@@ -89,16 +89,3 @@ export function rasterize({ width: W, height: H, tris }, scale = 1, light = null
   }
   return { width: w, height: h, data: buf };
 }
-
-/** Simple faceted lighting: each triangle is brightened or darkened by how its centre sits on a dome. */
-export function domeLight(cx, cy, rx, ry, strength = 0.22) {
-  return (tris, t) => {
-    const mx = (tris[t] + tris[t + 2] + tris[t + 4]) / 3, my = (tris[t + 1] + tris[t + 3] + tris[t + 5]) / 3;
-    // facet normal approximated from the triangle's orientation on an ellipsoid
-    const nx = (mx - cx) / rx, ny = (my - cy) / ry;
-    const nz = Math.sqrt(Math.max(0, 1 - Math.min(1, nx * nx + ny * ny)));
-    const d = (-0.45 * nx - 0.55 * ny + 0.7 * nz);
-    const jitter = (((t * 2654435761) >>> 0) % 1000) / 1000 - 0.5;
-    return 1 + strength * (d - 0.4) + jitter * 0.08;
-  };
-}

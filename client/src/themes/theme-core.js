@@ -41,7 +41,6 @@ export function nextTurn(codes, turns, focus) {
  * fold = sweat drop, win = sparkles (+ blush on a big pot), showdown loss or bust = anger vein,
  * all-in = speed lines, a big pot still in play = shock lines for everyone still in it.
  */
-export const EMOTES = ['sweat', 'anger', 'sparkle', 'blush', 'shock', 'speed'];
 export function emotesFor(view) {
   const out = {};
   if (!view) return out;

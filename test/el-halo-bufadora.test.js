@@ -7,13 +7,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Match } from '../server/elhalo/match.js';
-import { BUFADORA, creekX, terrain, groundAt, BOUNDS } from '../server/elhalo/map.js';
+import { BUFADORA, creekX, terrain, groundAt, BOUNDS, rng as seeded } from '../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../server/elhalo/rules.js';
 import { createApp } from '../server/app.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 
 function setup(names = ['t', 'j'], seed = 7, { lobby = false } = {}) {
   const m = new Match({ rnd: seeded(seed) });

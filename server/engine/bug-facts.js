@@ -616,7 +616,7 @@ export function factCard(id, { evo = 0, botched = null } = {}) {
   if (botched) {
     lore.push({
       key: 'botched',
-      text: `This one came back from the Bug Center botched (${botched}): a porcelain face and an arm on the wrong side. That is a rebuild gone wrong, not natural history.`,
+      text: `This one came back from the Bug Center botched (${botched}): a too-human face and an arm on the wrong side. That is a rebuild gone wrong, not natural history.`,
       label: 'Academy lore',
     });
   }
@@ -627,15 +627,4 @@ export function factCard(id, { evo = 0, botched = null } = {}) {
     factsLabel: f.kind === 'lore' ? 'Academy lore' : 'Factoids',
     lore,
   };
-}
-
-/** @deprecated use factCard; kept as a thin wrapper for older tests. */
-export function factPages(id, opts = {}) {
-  const c = factCard(id, opts);
-  if (!c) return [];
-  return [
-    { key: 'about', kind: c.kind, found: c.found, eats: c.eats, foundLabel: c.foundLabel, eatsLabel: c.eatsLabel },
-    ...c.facts.map((text, i) => ({ key: `fact${i}`, kind: c.kind, fact: text, label: c.factsLabel })),
-    ...c.lore.map((l) => ({ key: l.key, kind: 'lore', fact: l.text, label: l.label })),
-  ];
 }

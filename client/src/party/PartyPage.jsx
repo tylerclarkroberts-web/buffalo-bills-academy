@@ -10,7 +10,7 @@ import { MgResults } from './Overlays.jsx';
 import { HowItWorks } from './HowItWorks.jsx';
 import { castTable } from './p5/art.js';
 import { Runner } from './Runner.jsx';
-import { GameArt, Head, Mute, Wordmark } from './bits.jsx';
+import { GameArt, Mute, Wordmark } from './bits.jsx';
 import { money } from './copy.js';
 import { sfx, SEAT_COLORS } from './kit.js';
 import './party.css';
@@ -28,7 +28,7 @@ export default function PartyPage({ path }) {
   useEffect(() => { if (me?.id) api('GET', '/party').then(setInfo).catch(() => setInfo({ tables: [] })); }, [me?.id, path]);
   if (!me) return <div className="hd hd-paper"><div className="hd-center"><Wordmark /><p className="hd-muted">Sign in to play.</p></div></div>;
   let body;
-  if (m && MINIGAMES.some((g) => g.id === m[1])) { const as = new URLSearchParams(window.location.search).get('as'); body = <Practice id={m[1]} me={me} bug={info?.bug} role={as === 'breiden' || as === 'connor' ? as : info?.role} boss={info?.boss} key={`${m[1]}.${as || ''}`} />; }
+  if (m && MINIGAMES.some((g) => g.id === m[1])) { const as = new URLSearchParams(window.location.search).get('as'); body = <Practice id={m[1]} me={me} bug={info?.bug} role={as === 'breiden' || as === 'connor' || as === 'driver' || as === 'sidecar' ? as : info?.role} boss={info?.boss} key={`${m[1]}.${as || ''}`} />; }
   else if (/^\/party\/how\/?$/.test(path)) body = <HowItWorks />;
   else if (t) body = <Suspense fallback={<div className="hd hd-paper" />}><Table code={t[1].toUpperCase()} me={me} key={t[1].toUpperCase()} /></Suspense>;
   else body = <Front me={me} info={info} />;
@@ -43,7 +43,7 @@ export function practiceWorld(id, me, role, boss, run) {
   if (id === 'spank') { w.role = run % 2 ? 'chaser' : 'kid'; w.kid = run % 2 ? 1 : 0; }
   if (id === 'holly') w.breiden = role === 'breiden';
   if (id === 'keetch') { w.role = role === 'connor' ? 'connor' : 'posse'; w.boss = { ...(boss || { id: 'connor-boss', avatar: { kind: 'gen', seed: 'connor-keetch' } }), name: 'Connor', color: '#7b4a8f', hat: '#1d130c', seat: -1 }; }
-  if (id === 'vespa') w.partner = cousins[0];
+  if (id === 'vespa') { w.role = role === 'sidecar' || role === 'driver' ? role : run % 2 ? 'sidecar' : 'driver'; w.partner = cousins[0]; }
   return w;
 }
 
@@ -89,7 +89,7 @@ function Practice({ id, me, bug, role, boss }) {
   return (
     <div className="hd hd-dark">
       <Runner key={run} id={id} seed={seed} me={meP} practice world={world}
-        extra={{ ...(id === 'spank' ? { tag: (run + flip) % 2 ? "It's Cousin's birthday. You have a paddle." : "It's your birthday. Run." } : {}), kicker: m.live ? 'Practice · live game vs 3 CPU cousins' : 'Practice · vs 3 CPU cousins' }}
+        extra={{ ...(id === 'vespa' ? { tag: world.role === 'sidecar' ? 'You + Cousin vs Pecos + Mae. You are the sidecar. Run again to drive.' : 'You + Cousin vs Pecos + Mae. You drive. Run again to ride the sidecar.' } : {}), ...(id === 'spank' ? { tag: (run + flip) % 2 ? "It's Cousin's birthday. You have a paddle." : "It's your birthday. Run." } : {}), kicker: id === 'vespa' ? 'Practice · 2v2 live game vs CPU cousins' : m.live ? 'Practice · live game vs 3 CPU cousins' : 'Practice · vs 3 CPU cousins' }}
         onReady={m.live ? joinLobby : null} syncStart={syncStart}
         lobby={m.live && (lobbyIn > 0 || syncStart) ? [{ name: 'You', color: SEAT_COLORS[0], in: true }, ...people.slice(1).map((p, k) => ({ name: p.name, color: SEAT_COLORS[k + 1], in: lobbyIn > k }))] : null}
         rivals={rivals}
@@ -107,12 +107,11 @@ function Front({ me, info }) {
   useEffect(() => { if (info && !q.get('tab')) setTab(mine.length ? 'games' : 'new'); }, [!!info]);
   return (
     <div className="hd hd-paper" data-test="hd-front">
-      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/')}>← Lobby</button><span className="hd-bank">{info ? money(info.bankroll) : ''}</span><Mute /></div>
+      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/')}>← Lobby</button><button className="hd-how-btn" onClick={() => { sfx.tap(); navigate('/party/how'); }} data-test="hd-how-link">How it works</button><span className="hd-bank">{info ? money(info.bankroll) : ''}</span><Mute /></div>
       <header className="hd-hero">
         <img className="hd-hero-cal" src={calhounSrc('point')} alt="" />
         <Wordmark />
         <p className="hd-hero-sub">The Good Fun Rendezvous Party</p>
-        <button className="hd-how-btn" onClick={() => { sfx.tap(); navigate('/party/how'); }} data-test="hd-how-link">How it works</button>
       </header>
       <nav className="hd-tabs" role="tablist">
         {[['games', 'Your games'], ['new', 'New game'], ['practice', 'Practice']].map(([k, l]) => (
@@ -156,17 +155,21 @@ function NewGame({ info }) {
   const short = info && buyIn > info.bankroll;
   return (
     <div className="hd-form" data-test="hd-new">
-      <label className="hd-label">Rounds</label>
-      <div className="hd-seg">{o.rounds.map((r) => <button key={r} className={rounds === r ? 'on' : ''} onClick={() => setRounds(r)}>{r}<small>{r === 6 ? 'quick' : r === 10 ? 'classic' : 'long'}</small></button>)}</div>
-      <label className="hd-label">Buy-in <span className="hd-hint">winner takes most of the pot</span></label>
-      <div className="hd-chips">{o.buyIns.map((b) => <button key={b} className={buyIn === b ? 'on' : ''} onClick={() => setBuyIn(b)}>{b ? money(b) : 'Free'}</button>)}</div>
-      <div className="hd-split">
-        <label className="hd-toggle"><input type="checkbox" checked={bets} onChange={(e) => setBets(e.target.checked)} /><span><b>Side bets</b><small>Back a mini game winner</small></span></label>
-        <div className="hd-stepper"><span><b>CPU cousins</b><small>fill empty seats</small></span><button onClick={() => setCpus(Math.max(0, cpus - 1))} aria-label="fewer">−</button><b>{cpus}</b><button onClick={() => setCpus(Math.min(3, cpus + 1))} aria-label="more">+</button></div>
+      <div className="hd-form-col">
+        <label className="hd-label">Rounds</label>
+        <div className="hd-seg">{o.rounds.map((r) => <button key={r} className={rounds === r ? 'on' : ''} onClick={() => setRounds(r)}>{r}<small>{r === 6 ? 'quick' : r === 10 ? 'classic' : 'long'}</small></button>)}</div>
+        <label className="hd-label">Buy-in <span className="hd-hint">winner takes most of the pot</span></label>
+        <div className="hd-chips">{o.buyIns.map((b) => <button key={b} className={buyIn === b ? 'on' : ''} onClick={() => setBuyIn(b)}>{b ? money(b) : 'Free'}</button>)}</div>
       </div>
-      <p className="hd-fine">24 hours a move. A reminder goes out 4 hours before the clock runs out; miss it and the board rolls for you. Play money only.</p>
-      {err && <p className="hd-err">{err}</p>}
-      <button className="hd-btn hd-primary hd-wide" disabled={busy || short} onClick={go} data-test="hd-create">{short ? 'Not enough in the bank' : busy ? 'Saddling up…' : buyIn ? `Start · ${money(buyIn)} in` : 'Start a GFR Party'}</button>
+      <div className="hd-form-col">
+        <div className="hd-split">
+          <label className="hd-toggle"><input type="checkbox" checked={bets} onChange={(e) => setBets(e.target.checked)} /><span><b>Side bets</b><small>Back a mini game winner</small></span></label>
+          <div className="hd-stepper"><span><b>CPU cousins</b><small>fill empty seats</small></span><button onClick={() => setCpus(Math.max(0, cpus - 1))} aria-label="fewer">−</button><b>{cpus}</b><button onClick={() => setCpus(Math.min(3, cpus + 1))} aria-label="more">+</button></div>
+        </div>
+        <p className="hd-fine">24 hours a move. A reminder goes out 4 hours before the clock runs out; miss it and the board rolls for you. Play money only.</p>
+        {err && <p className="hd-err">{err}</p>}
+        <button className="hd-btn hd-primary hd-wide" disabled={busy || short} onClick={go} data-test="hd-create">{short ? 'Not enough in the bank' : busy ? 'Saddling up…' : buyIn ? `Start · ${money(buyIn)} in` : 'Start a GFR Party'}</button>
+      </div>
     </div>
   );
 }

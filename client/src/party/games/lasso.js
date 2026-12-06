@@ -1,7 +1,7 @@
 // Bug Wrangler: bugs bolt across the corral; tap where one will be and your loop lands there. Catch = 100 (a gold-rim
 // bug 200), plus 25 for every catch in a row. A miss costs you a beat to coil the rope back up.
 import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, plate } from '../kit.js';
+import { PAL, TAU, rng, drawBug, sfx, buzz, clamp, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
 import { floor, shout } from '../p5/style.js';
 

@@ -99,7 +99,7 @@ function useTables(me, path) {
     const resume = () => { if (!document.hidden) load(); };
     reload.current = load;
     load();
-    const id = setInterval(load, 15000);
+    const id = setInterval(resume, 15000);
     window.addEventListener('focus', resume);
     document.addEventListener('visibilitychange', resume);
     return () => {

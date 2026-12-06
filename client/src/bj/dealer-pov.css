@@ -44,9 +44,7 @@
 @keyframes pov-card { 0% { opacity: 0; transform: translateY(10px) rotate(0); } 35% { opacity: 1; transform: translateY(-40px) rotate(-12deg); } 100% { opacity: 0; transform: translateY(-90px) rotate(-20deg); } }
 .bj-pov.rm .bj-arm, .bj-pov.rm .bj-flick-card { animation: none; }
 
-.bj-pov-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: rgba(6, 12, 8, .72); border-top: 1px solid rgba(242,198,90,.2); }
 .bj-auto { display: flex; align-items: center; gap: 6px; font: 600 12px var(--sans, sans-serif); color: #f4efe4; cursor: pointer; }
-.bj-pov-prompt { flex: 1; min-width: 0; font: 500 12px/1.2 var(--sans, sans-serif); color: #d9c6a0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .bj-tips { display: flex; align-items: center; gap: 6px; position: relative; }
 .bj-chat { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
@@ -111,7 +109,6 @@
   .pit-fig { width: 70px; height: 130px; }
   .pit-line span { font-size: 14px; }
   .bj-chat-log { display: none; }
-  .bj-pov-bar { gap: 6px; }
 }
 
 /* 3D canvas fills the felt; controls stay a tight overlay. */
@@ -121,8 +118,6 @@
 .bj-pov[data-engine="css"] .bj-pov-canvas { display: none; }
 .bj-pov[data-engine="pending"] .bj-pov-canvas { display: block; }
 .bj-pov-stage { z-index: 1; }
-.bj-pov-bar { position: relative; z-index: 8; pointer-events: auto; }
-.bj-pov.gl .bj-pov-bar { position: relative; z-index: 8; }
 .bj-pov.gl .bj-thanks, .bj-pov.gl .pit-layer { z-index: 5; }
 .pit-layer.gl .pit-fig { display: none; }
 .bj-pov-fps { margin-left: auto; font: 500 10px var(--mono, monospace); color: rgba(217,198,160,.55); }

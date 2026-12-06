@@ -7,14 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BUILDINGS, OPENINGS, BOUNDS, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, terrain, creekX, insideSolid } from '../server/elhalo/map.js';
+import { BUILDINGS, OPENINGS, BOUNDS, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, TRUCK, groundAt, terrain, creekX, insideSolid, rng as seeded } from '../server/elhalo/map.js';
 import { HALL_DOORS } from '../client/src/mines/doorHall.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'client/src/mines/elhalo');
 const SDIR = path.join(ROOT, 'server/elhalo');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 
 // a match with players already standing where we want them (and past the lobby: the host hit start)
 function setup(names = ['t', 'j'], seed = 7, { lobby = false } = {}) {
@@ -102,10 +101,10 @@ test('the horde: luchadors rush, mariachis shoot, farmers soak, priests bless; w
   assert.ok(L.ENEMIES.mariachi.note, 'mariachis shoot notes');
   assert.ok(L.ENEMIES.granjero.hp > 2 * L.ENEMIES.luchador.hp, 'farmers are tanky');
   assert.ok(L.ENEMIES.padre.bless, 'priests heal and hurry the others');
-  assert.deepEqual([...new Set(L.waveRoster(1, 1, seeded()))].sort(), ['granjero', 'luchador', 'volador']);
-  assert.ok(L.waveRoster(2, 1, seeded()).includes('mariachi') && !L.waveRoster(3, 1, seeded()).includes('padre'));
-  assert.ok(L.waveRoster(4, 1, seeded()).includes('padre'));
-  assert.ok(!L.waveRoster(4, 1, seeded()).includes('chupacabra') && L.waveRoster(5, 1, seeded()).includes('chupacabra'), 'chupacabras from wave 5');
+  assert.deepEqual([...new Set(L.waveRoster(1, 1, seeded(7)))].sort(), ['granjero', 'luchador', 'volador']);
+  assert.ok(L.waveRoster(2, 1, seeded(7)).includes('mariachi') && !L.waveRoster(3, 1, seeded(7)).includes('padre'));
+  assert.ok(L.waveRoster(4, 1, seeded(7)).includes('padre'));
+  assert.ok(!L.waveRoster(4, 1, seeded(7)).includes('chupacabra') && L.waveRoster(5, 1, seeded(7)).includes('chupacabra'), 'chupacabras from wave 5');
   for (let n = 1; n < 20; n++) {
     assert.ok(L.waveSize(n + 1) > L.waveSize(n) || L.waveSize(n) === 90, `wave ${n + 1} is bigger (until the cap)`);
     assert.ok(L.waveScale(n + 1).hp > L.waveScale(n).hp, `wave ${n + 1} is tougher`);
@@ -117,7 +116,7 @@ test('the horde: luchadors rush, mariachis shoot, farmers soak, priests bless; w
   assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 2)), [10, 28, 63]);
   assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 4)), [12, 33, 74]);
   assert.equal(L.waveSize(20, 8), 90);
-  assert.equal(L.waveRoster(6, 2, seeded()).length, L.waveSize(6, 2));
+  assert.equal(L.waveRoster(6, 2, seeded(7)).length, L.waveSize(6, 2));
   assert.ok(L.killPoints('luchador', 'melee') > L.killPoints('luchador', 'gun'));
   assert.equal(L.waveBonus(3), 150);
 });
@@ -195,7 +194,10 @@ test('match: shots hurt enemies and friends alike; a PVP down is credited; reviv
   const t = put(m, 't', 3, -6), j = put(m, 'j', 3, 0);
   let now = 100;
   m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 100);
-  assert.ok(t.P.shield < 100, 'friendly fire lands');
+  assert.equal(t.P.shield, 100, 'friendly fire is off by default');
+  m.ff = true;   // the host turned it on
+  m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 100);
+  assert.ok(t.P.shield < 100, 'friendly fire lands once it is on');
   for (let k = 0; k < 60 && t.state === 'alive'; k++) m.input('j', { p: [j.x, j.y, j.z], ev: [shotAt(j, t)] }, now += 150);
   assert.equal(t.state, 'downed');
   assert.equal(j.pvp, 1); assert.equal(t.deaths, 1);
@@ -300,8 +302,10 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
   assert.match(src('server/app.js'), /elhalo\.mount\(api, needPlayer\)/, 'signed-in players only');
 });
 
-test('El Halo is its own thing: no names, maps, characters or vehicles borrowed from any other shooter', () => {
-  const banned = /master\s*chief|spartan|covenant|\belites?\b|\bgrunts?\b|\bjackals?\b|\bhunters?\b|warthog|ghost|banshee|scorpion|pelican|cortana|flood|forerunner|unsc|\bonis?\b|needler|plasma|energy sword|bungie|343|\bmjolnir\b|chief|blood\s*gulch|\bgulch\b|halo\s*(ce|2|3|infinite|reach)/i;
+test('El Halo is a parody: it borrows the bones, not the cast and not the assets', () => {
+  // The waves, the shields, the supply truck, the radar and the armour vests are borrowed on purpose. What must
+  // not come with them: another game's characters and marks, and any asset lifted out of a real game.
+  const banned = /master\s*chief|cortana|\bmjolnir\b|\bunsc\b|forerunner|bungie|\b343\b|blood\s*gulch|\bgulch\b/i;
   for (const [dir, f] of [...fs.readdirSync(DIR).map((f) => [DIR, f]), ...fs.readdirSync(SDIR).map((f) => [SDIR, f])]) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), banned, f);
   assert.doesNotMatch(src('scripts/e2e-el-halo.mjs'), banned);
 });

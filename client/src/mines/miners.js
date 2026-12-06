@@ -1,5 +1,6 @@
-// v71: the other miners on today's shift. The server says where they are (about four times a second);
-// this draws each one as a little hard-hat miner with their own face, eases them toward the latest report,
+// v71: the other miners on today's shift. The server says where they are (about twice a second);
+// this draws each one as a little hard-hat miner with their own face, walks them along a straight line from where they
+// stood to the latest report (one report behind, so a slow beat still looks smooth),
 // and labels them. Their front is +z like the faun; from behind you see a hard hat and the back of a head.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,6 +12,7 @@ import { resetPose, danceStep } from './dance.js';
 import { isEventThemeOn, liveEventOpts } from '../themes/event-theme.js';
 
 const TILE = 2.2;
+const REPORT_MIN_S = 0.12, REPORT_MAX_S = 0.8; // how long one walk between reports may take
 const mat = (color, extras = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extras });
 const canvas = (w, h) => (typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : null);
 
@@ -198,9 +200,12 @@ export class OtherMiners {
       const key = `${o.avatar?.kind || ''}:${o.avatar?.seed || o.id}:${o.avatar?.skinTone || ''}:${o.avatar?.v || 0}:${o.bug?.species || ''}:${style?.evo || 0}:${style?.botched || ''}:${o.name}:${festive ? 'p' : ''}`;
       if (m && m.key !== key) { this.remove(o.id); m = null; }
       if (!m) {
-        m = { ...buildMiner({ ...o, festive }), key, x: o.x * TILE, z: o.y * TILE, yaw: o.yaw, walk: 0 };
+        m = { ...buildMiner({ ...o, festive }), key, x: o.x * TILE, z: o.y * TILE, yaw: o.yaw, walk: 0, age: 1, dur: 1 };
         this.scene.add(m.group); this.map.set(o.id, m);
       }
+      // Walk from where they are drawn now to this report, taking as long as this report took to arrive (so back to back
+      // reports join up with no stop between). The first report, and a jump of more than three tiles, show at once.
+      m.fx = m.x; m.fz = m.z; m.fyaw = m.yaw; m.dur = Math.min(REPORT_MAX_S, Math.max(REPORT_MIN_S, m.age)); m.age = 0;
       m.tx = o.x * TILE; m.tz = o.y * TILE; m.tyaw = o.yaw; m.shield = o.shield; m.cooling = o.cooling;
       const d = danceId(o.dance); if (d !== (m.dance || null)) { m.dance = d; m.danceT = 0; }
     }
@@ -218,11 +223,12 @@ export class OtherMiners {
     this.map.delete(id);
   }
   update(dt, now, cameraYaw) {
-    const k = 1 - Math.exp(-dt * 9);
     for (const m of this.map.values()) {
-      const dx = m.tx - m.x, dz = m.tz - m.z, far = Math.hypot(dx, dz);
-      if (far > TILE * 3) { m.x = m.tx; m.z = m.tz; } else { m.x += dx * k; m.z += dz * k; }
-      let dy = m.tyaw - m.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); m.yaw += dy * k;
+      m.age += dt;
+      const u = Math.min(1, m.age / m.dur), jump = Math.hypot(m.tx - m.fx, m.tz - m.fz) > TILE * 3;
+      if (jump) { m.x = m.tx; m.z = m.tz; } else { m.x = m.fx + (m.tx - m.fx) * u; m.z = m.fz + (m.tz - m.fz) * u; }
+      m.yaw = m.fyaw + Math.atan2(Math.sin(m.tyaw - m.fyaw), Math.cos(m.tyaw - m.fyaw)) * u;
+      const far = jump ? 0 : Math.hypot(m.tx - m.x, m.tz - m.z);
       m.group.position.set(m.x, 0, m.z); m.group.rotation.y = m.yaw + Math.PI;
       const moving = far > 0.05;
       m.walk += moving && !this.reduce ? dt * 9 : 0;

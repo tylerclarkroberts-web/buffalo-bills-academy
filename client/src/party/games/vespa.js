@@ -1,8 +1,13 @@
-// Vespa Touge: a pink Vespa with a sidecar buddy, flat out along the farm roads of Draper's Akagi farms at dusk:
-// alfalfa and wheat, white fences, red barns, round bales, the Wasatch front behind, and a mountain-pass section with
-// hairpins, guardrails and chevrons. A pseudo-3D road (segments projected from a chase camera). Hold the left or right
-// half to steer. Hold into a tight corner at speed to drift: points pile up while you hold it and bank when you
-// straighten out. Off the road, bales and cows cost speed. Score = metres / 10 + drift points.
+// Vespa Touge, 2v2: two to a pink Vespa along the farm roads of Draper's Akagi farms at dusk (alfalfa and wheat, white
+// fences, red barns, round bales, the Wasatch front behind, then the mountain pass with hairpins and guardrails). A
+// pseudo-3D road from a chase camera. Two roles on the same seeded course:
+//   DRIVER: hold the left or right half to steer; hold into a tight corner at speed to drift (drift points bank when you
+//   straighten out); hold both halves to brake. Hay bales and cows cost speed.
+//   SIDECAR: the driver is on autopilot; YOU lean the passenger. Hold the side of each turn as it arrives (the cue shows
+//   it coming). A late or wrong lean spins the bike out: about a second and a half lost. Clean leans bank points.
+// The other seat of your Vespa is a person (live) or a CPU (practice, or fewer than four players): the driver's run feels
+// a CPU-style sidecar that misses a lean now and then, and the sidecar's run has a CPU driver that sometimes clips a bale.
+// Score: driver = metres/10 + drift points; sidecar = metres/10 + clean-lean points. Team score = the pair's average.
 import { paintBg } from '../p5/art.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, headSprite } from '../kit.js';
 import { vespa, cow, cowPatches } from './art.js';
@@ -14,6 +19,7 @@ const MAX_V = SEG * 55, ACCEL = MAX_V / 4, BRAKE = -MAX_V, DECEL = -MAX_V / 6, O
 
 export function create({ w, h, seed, me, juice: J, world = {} }) {
   const r = rng(seed);
+  const role = world.role === 'sidecar' ? 'sidecar' : 'driver', side = role === 'sidecar';
   const buddyHead = world.partner?.head || headSprite({ id: 'sidecar', avatar: { kind: 'gen', seed: 'Cousin Earwig' }, hatColor: '#2b2b33' });
   const segs = [];
   const lastY = () => (segs.length ? segs[segs.length - 1].p2.world.y : 0);
@@ -34,6 +40,13 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
   for (let k = 0; k < 4; k++) road(25, 40 + Math.floor(r() * 30), 25, (r() < 0.5 ? -1 : 1) * (2 + r() * 3), (r() - 0.5) * 30);
   road(30, 60, 30, 0, 0);
   const total = segs.length * SEG;
+  // every real turn on the course (|curve| above a floor, same direction): the lean has to match it. + = right.
+  const corners = []; { let cur = null; segs.forEach((sg, n) => { const d = Math.abs(sg.curve) > 1.1 ? Math.sign(sg.curve) : 0; if (d && cur && cur.dir === d) { cur.z1 = (n + 1) * SEG; cur.peak = Math.max(cur.peak, Math.abs(sg.curve)); } else { if (cur && cur.z1 - cur.z0 >= 12 * SEG) corners.push(cur); cur = d ? { dir: d, z0: n * SEG, z1: (n + 1) * SEG, peak: Math.abs(sg.curve) } : null; } }); if (cur && cur.z1 - cur.z0 >= 12 * SEG) corners.push(cur); }
+  const rc = rng(seed + 4242);
+  for (const c of corners) { c.hair = c.peak >= 5; c.miss = rc() < (c.hair ? 0.2 : 0.1) ? (rc() < 0.5 ? 'late' : 'wrong') : null; }
+  const cornerAt = (i) => { const c = corners[i % corners.length], off = Math.floor(i / corners.length) * total; return { c, z0: c.z0 + off, z1: c.z1 + off }; };
+  const cn = { cur: 0, okT: 0, badT: 0, tot: 0, checked: false, failed: false };
+  const GRACE = 0.42; // seconds into a turn to have the right side held
   // roadside scenery
   const patches = cowPatches(seed);
   segs.forEach((s, n) => {
@@ -45,7 +58,7 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
       if (n % 29 === 7) s.sprites.push({ k: 'tree', x: (r() < 0.5 ? -1 : 1) * (1.8 + r() * 2.5) });
       if (n % 53 === 11) s.sprites.push({ k: 'cow', x: (r() < 0.5 ? -1 : 1) * (1.7 + r() * 1.2), flip: r() < 0.5 });
       if (n % 41 === 20) s.sprites.push({ k: 'pole', x: -1.6 });
-      if (n > 60 && n % 61 === 13) s.sprites.push({ k: 'bale', x: (r() - 0.5) * 1.1, hit: true });
+      if (n > 60 && n % 61 === 13) s.sprites.push({ k: 'bale', x: (r() - 0.5) * 1.1, hit: true, cpuMiss: r() < 0.22 });
     } else {
       if (Math.abs(s.curve) > 4 && n % 3 === 0) s.sprites.push({ k: 'chevron', x: s.curve > 0 ? 1.35 : -1.35, dir: Math.sign(s.curve) });
       if (n % 2 === 0) { s.sprites.push({ k: 'rail', x: -1.18 }); s.sprites.push({ k: 'rail', x: 1.18 }); }
@@ -53,34 +66,94 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
     }
   });
   segs[8].sprites.push({ k: 'sign', x: -1.7 });
-  const g = { score: 0, over: false, time: SECS, t: 0, pos: 0, v: 0, x: 0, steer: 0, drift: 0, driftPts: 0, sky: 0, bump: 0, metres: 0, lean: 0 };
+  const g = { role, score: 0, over: false, time: SECS, t: 0, odo: 0, spin: 0, spinA: 0, streak: 0, cleans: 0, spins: 0, cueDir: 0, cueIn: 9, cpuLean: 0, vis: 0, flash: 0, pos: 0, v: 0, x: 0, steer: 0, drift: 0, driftPts: 0, sky: 0, bump: 0, metres: 0, lean: 0 };
   const keys = { l: false, r: false };
   const ptrs = new Map();
   const findSeg = (z) => segs[Math.floor(z / SEG) % segs.length];
+  const spinOut = (why, who) => {
+    if (g.spin > 0) return;
+    g.spin = 1.4; g.spinA = 0; g.spins += 1; g.streak = 0; cn.failed = true; g.v *= 0.15; g.driftPts = 0; g.drift = 0;
+    sfx.bad(); sfx.thud(); buzz([60, 40, 80]); J.shake(14); J.flash('#ffffff', 0.1);
+    J.pop(w / 2, h * 0.42, why, { c: PAL.red, size: 30 }); if (who) J.pop(w / 2, h * 0.5, who, { c: PAL.cream, size: 14 });
+    J.burst(w / 2, h * 0.8, { n: 22, colors: ['rgba(240,240,240,.8)', '#c9c4ba'], speed: 220, size: 11, life: 0.9, shape: 'ci' });
+  };
+  // The partner's lean when it is a CPU: on time most turns; now and then late or the wrong way (seeded, so it is the same each run).
+  const cpuLeanFor = (A, carZ, v) => {
+    const lead = Math.max(v, 4000) * 0.15;
+    if (carZ < A.z0 - lead || carZ > A.z1) return 0;
+    if (!A.c.miss) return A.c.dir;
+    if (A.c.miss === 'wrong') return -A.c.dir;
+    return carZ > A.z0 + Math.max(v, 4000) * (GRACE + 0.3) ? A.c.dir : 0; // late: gets there after the window
+  };
+  const cornerStep = (dt, lean, carZ, v) => {
+    const A = cornerAt(cn.cur);
+    g.cueDir = A.c.dir; g.cueIn = Math.max(0, (A.z0 - carZ) / Math.max(v, 4000)); g.cueHair = A.c.hair;
+    if (carZ < A.z0) return;
+    g.cueIn = 0; cn.tot += dt;
+    if (lean === A.c.dir) cn.okT += dt; else if (lean === -A.c.dir) cn.badT += dt;
+    if (!cn.checked && cn.tot >= GRACE) { cn.checked = true; if (cn.okT < 0.12 && !cn.failed) { const wrong = cn.badT > 0.12; spinOut(wrong ? 'WRONG WAY!' : 'LATE LEAN!', side ? null : `${(world.partner?.name || 'Your sidecar')} ${wrong ? 'leaned the wrong way' : 'was late'}`); } }
+    if (carZ >= A.z1) {
+      if (!cn.failed) {
+        if (cn.tot > 0 && cn.okT / cn.tot >= 0.7 && cn.badT < 0.35) {
+          g.streak += 1; g.cleans += 1;
+          const pts = (A.c.hair ? 80 : 40) + Math.min(6, g.streak) * 8;
+          if (side) g.bonus += pts; g.flash = 1; sfx.coin(); buzz(12);
+          J.pop(w / 2, h * 0.4, side ? `CLEAN LEAN +${pts}` : (A.c.hair ? 'HAIRPIN CLEARED' : 'CLEAN'), { c: PAL.gold, size: side ? 26 : 18 });
+        } else if (!(g.spin > 0)) spinOut('LEAN DROPPED!', side ? null : `${(world.partner?.name || 'Your sidecar')} dropped it`);
+      }
+      cn.cur += 1; cn.okT = cn.badT = cn.tot = 0; cn.checked = false; cn.failed = false;
+    }
+  };
+  const input = () => {
+    const L = keys.l || [...ptrs.values()].some((p) => p < w / 2), R = keys.r || [...ptrs.values()].some((p) => p >= w / 2);
+    return { L, R, steer: (L ? -1 : 0) + (R ? 1 : 0), brake: L && R };
+  };
   g.update = (dt) => {
     g.t += dt; g.time = Math.max(0, SECS - g.t); if (g.time <= 0) { bank(); g.over = true; return; }
-    g.bump = Math.max(0, g.bump - dt);
+    g.bump = Math.max(0, g.bump - dt); g.flash = Math.max(0, g.flash - dt * 2.5);
     const playerZ = CAM_H * CAM_D, seg = findSeg(g.pos + playerZ), sp = g.v / MAX_V, dx = dt * 2 * sp;
-    const steer = (keys.l || [...ptrs.values()].some((p) => p < w / 2) ? -1 : 0) + (keys.r || [...ptrs.values()].some((p) => p >= w / 2) ? 1 : 0);
-    g.steer += (steer - g.steer) * Math.min(1, dt * 10);
-    // drifting: steering into a tight corner at speed
-    const into = steer !== 0 && Math.sign(seg.curve) === steer && Math.abs(seg.curve) > 3 && sp > 0.62;
-    if (into) { if (!g.drift) { g.drift = 0.01; sfx.whoosh(); } g.drift = Math.min(1, g.drift + dt * 3); g.driftPts += dt * sp * Math.abs(seg.curve) * 26; if (Math.random() < 0.7) J.burst(w / 2 + (Math.random() - 0.5) * 60, h * 0.86, { n: 1, colors: ['rgba(240,240,240,.7)', 'rgba(220,220,225,.6)'], speed: 60, gravity: -40, size: 10, life: 0.8, shape: 'ci' }); }
-    else if (g.drift) { g.drift = Math.max(0, g.drift - dt * 4); if (!g.drift) bank(); }
-    g.x += dx * steer * (g.drift ? 1.25 : 1);
-    g.x -= dx * sp * seg.curve * CENTRI * (g.drift ? 0.55 : 1);
-    g.v += ACCEL * dt;
+    const inp = input();
+    let steer = side ? 0 : inp.steer;
+    if (g.spin > 0) { g.spin -= dt; g.spinA += dt / 1.1 * TAU; steer = 0; g.v *= Math.pow(0.04, dt); if (g.spin <= 0) g.spinA = 0; }
+    // the lean that counts: yours as the sidecar, the CPU partner's when you drive
+    const leanIn = side ? (inp.brake ? 0 : inp.steer) : g.cpuLean;
+    if (g.spin > 0) { if (!side) g.cpuLean = 0; }
+    else cornerStep(dt, leanIn, g.odo + playerZ, g.v);
+    if (!side) { const A = cornerAt(cn.cur); g.cpuLean = g.spin > 0 ? 0 : cpuLeanFor(A, g.odo + playerZ, g.v); }
+    if (side) {
+      // CPU driver on autopilot: holds the line, slows for the pass, swerves round most hay bales
+      let tgt = Math.sin(g.t * 0.9) * 0.12;
+      for (let k = 0; k < 16; k++) { const sg = segs[(seg.i + k) % segs.length]; for (const q of sg.sprites) if (q.hit && !q.done && !q.cpuMiss && Math.abs(q.x - g.x) < 0.6) tgt = q.x >= 0 ? q.x - 0.62 : q.x + 0.62; }
+      if (g.spin <= 0) {
+        const auto = clamp(sp * seg.curve * CENTRI + (tgt - g.x) * 3, -1, 1); g.x += dx * auto; 
+        const want = MAX_V * (Math.abs(seg.curve) > 3 ? 0.78 : Math.abs(seg.curve) > 1.1 ? 0.88 : 0.97);
+        g.v += (g.v < want ? ACCEL : -MAX_V / 3) * dt;
+        g.vis = Math.abs(seg.curve) > 3 && g.v > MAX_V * 0.6 ? Math.min(1, g.vis + dt * 3) : Math.max(0, g.vis - dt * 4);
+      }
+      g.x -= dx * sp * seg.curve * CENTRI;
+    } else {
+      // drifting: steering into a tight corner at speed
+      const into = steer !== 0 && Math.sign(seg.curve) === steer && Math.abs(seg.curve) > 3 && sp > 0.62;
+      if (into) { if (!g.drift) { g.drift = 0.01; sfx.whoosh(); } g.drift = Math.min(1, g.drift + dt * 3); g.driftPts += dt * sp * Math.abs(seg.curve) * 26; if (Math.random() < 0.7) J.burst(w / 2 + (Math.random() - 0.5) * 60, h * 0.86, { n: 1, colors: ['rgba(240,240,240,.7)', 'rgba(220,220,225,.6)'], speed: 60, gravity: -40, size: 10, life: 0.8, shape: 'ci' }); }
+      else if (g.drift) { g.drift = Math.max(0, g.drift - dt * 4); if (!g.drift) bank(); }
+      g.x += dx * steer * (g.drift ? 1.25 : 1);
+      g.x -= dx * sp * seg.curve * CENTRI * (g.drift ? 0.55 : 1);
+      if (g.spin <= 0) g.v += (inp.brake ? BRAKE * 0.6 : ACCEL) * dt;
+    }
     if (Math.abs(g.x) > 1.05) { if (g.v > OFF_LIMIT) g.v += OFF_DECEL * dt; if (Math.random() < 0.4) J.dust(w / 2 + (Math.random() - 0.5) * 80, h * 0.9, 1); }
     // obstacles in this segment
     for (const s of seg.sprites) if (s.hit && !s.done && Math.abs(g.x - s.x) < 0.3) { s.done = true; g.v *= 0.35; g.bump = 0.5; g.driftPts = 0; g.drift = 0; sfx.thud(); buzz([40, 30, 40]); J.shake(10); J.pop(w / 2, h * 0.5, 'HAY BALE!', { c: PAL.gold, size: 28 }); J.burst(w / 2, h * 0.7, { n: 24, colors: ['#f1d27c', '#c49a3e', '#e8c25a'], speed: 300, size: 6 }); }
     g.x = clamp(g.x, -2.2, 2.2);
     g.v = clamp(g.v, 0, MAX_V);
-    g.pos = (g.pos + g.v * dt) % total;
+    g.pos = (g.pos + g.v * dt) % total; g.odo += g.v * dt;
     g.metres += g.v * dt / 20; // 20 world units ≈ a metre
     g.sky -= seg.curve * sp * dt * 0.012;
-    g.lean += ((steer + g.drift * Math.sign(seg.curve)) - g.lean) * Math.min(1, dt * 6);
-    g.score = Math.floor(g.metres / 10) + g.banked;
+    const showLean = side ? leanIn : g.cpuLean;
+    g.lean += (((side ? 0 : steer) + g.drift * Math.sign(seg.curve) + (side ? g.vis * Math.sign(seg.curve) : 0)) - g.lean) * Math.min(1, dt * 6);
+    g.sideLean = (g.sideLean || 0) + (showLean - (g.sideLean || 0)) * Math.min(1, dt * 9);
+    g.score = Math.floor(g.metres / 10) + g.banked + g.bonus;
   };
+  g.bonus = 0;
   g.banked = 0;
   function bank() { if (g.driftPts >= 15) { const p = Math.round(g.driftPts); g.banked += p; sfx.coin(); buzz(15); J.pop(w / 2, h * 0.42, `DRIFT +${p}`, { c: '#ff6fae', size: Math.min(44, 22 + p / 20) }); } g.driftPts = 0; }
   g.down = (x, y, id) => { ptrs.set(id ?? 0, x); };
@@ -198,15 +271,38 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
     }
     // you, the Vespa and your buddy
     const bob = Math.sin(g.t * 30) * (g.v / MAX_V) * 1.2 + (g.bump ? Math.sin(g.t * 60) * 4 : 0);
-    vespa(ctx, { head: me.head, color: me.color }, buddyHead, w / 2 - 14, h * 0.9 + bob, w * 0.42, { lean: g.lean, drift: g.drift * Math.sign(pseg.curve), t: g.t, brake: g.bump > 0 });
+    const rider = side ? { head: buddyHead, color: world.partner?.color || '#2b2b33' } : { head: me.head, color: me.color };
+    ctx.save(); if (g.spin > 0) { ctx.translate(w / 2, h * 0.9 + bob); ctx.rotate(g.spinA); ctx.translate(-w / 2, -(h * 0.9 + bob)); }
+    vespa(ctx, rider, side ? me.head : buddyHead, w / 2 - 14, h * 0.9 + bob, w * 0.42, { lean: g.lean, drift: (g.drift || g.vis) * Math.sign(pseg.curve), t: g.t, brake: g.bump > 0 || g.spin > 0, sideLean: g.sideLean || 0, you: role });
+    ctx.restore();
     // speed lines at the edges when flat out
     const spd = g.v / MAX_V; if (spd > 0.8) { ctx.strokeStyle = `rgba(255,255,255,${(spd - 0.8) * 1.5})`; ctx.lineWidth = 2; for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU + g.t * 3, rr = w * 0.55 + ((g.t * 900 + i * 97) % 120); const cx2 = w / 2 + Math.cos(a) * rr, cy2 = h * 0.55 + Math.sin(a) * rr * 0.8; ctx.beginPath(); ctx.moveTo(cx2, cy2); ctx.lineTo(cx2 + Math.cos(a) * 30, cy2 + Math.sin(a) * 24); ctx.stroke(); } }
     // HUD: speed, drift counter
     const kmh = Math.round(spd * 68);
     shout(ctx, String(kmh), 20, h * 0.135, 36, { align: 'left', rot: -0.05 }); ctx.save(); ctx.font = '36px Anton, Impact, sans-serif'; const kw = ctx.measureText(String(kmh)).width; ctx.restore(); plate(ctx, 30 + kw, h * 0.14, 'MPH', { size: 10, align: 'left', bg: PAL.red });
     meter(ctx, 16, h * 0.17, w * 0.32, 6, spd, { color: '#ff6fae' });
-    if (g.drift && g.driftPts > 3) plate(ctx, w / 2, h * 0.3, `DRIFT ${Math.round(g.driftPts)}`, { size: 18, bg: '#ff6fae', font: 'Anton', weight: 400 });
-    if (g.t < 2.5) plate(ctx, w / 2, h * 0.62, 'Hold left / right to steer · hold into hairpins to drift', { size: 12 });
+    if (!side && g.drift && g.driftPts > 3) plate(ctx, w / 2, h * 0.3, `DRIFT ${Math.round(g.driftPts)}`, { size: 18, bg: '#ff6fae', font: 'Anton', weight: 400 });
+    if (g.t < 3) plate(ctx, w / 2, h * 0.5, side ? 'You are the SIDECAR: hold the side of each turn' : 'Hold left / right to steer · hold both to brake', { size: 12 });
+    // the lean cue (sidecar) or the partner's lean (driver)
+    if (side) {
+      const soon = g.cueIn < 0.8, arrow = g.cueDir > 0 ? 'LEAN RIGHT ▶' : '◀ LEAN LEFT', on = g.cueIn <= 0;
+      const mine = g.sideLean > 0.4 ? 1 : g.sideLean < -0.4 ? -1 : 0, ok = mine === g.cueDir;
+      const col = g.spin > 0 ? PAL.red : on ? (ok ? '#17d6e6' : PAL.red) : soon ? P5.gold : PAL.ink;
+      if (g.spin <= 0) plate(ctx, w / 2, h * 0.215, on ? arrow + (ok ? '  ✓' : '  !') : `${arrow}  ${g.cueIn.toFixed(1)}s`, { size: soon || on ? 17 : 13, bg: col, font: 'Anton', weight: 400 });
+      else plate(ctx, w / 2, h * 0.215, 'SPUN OUT… hang on', { size: 15, bg: PAL.red });
+      // a lean gauge across the bottom: the knob is you, the notch is the side you need
+      const gx = w * 0.3, gw = w * 0.4, gy = h * 0.965; ctx.save(); ctx.fillStyle = 'rgba(11,11,13,.8)'; roundRect(ctx, gx, gy - 6, gw, 12, 6); ctx.fill(); ctx.strokeStyle = P5.paper; ctx.lineWidth = 1.5; ctx.stroke();
+      if (g.cueIn < 1.2) { ctx.fillStyle = g.cueDir > 0 ? 'rgba(255,212,0,.9)' : 'rgba(255,212,0,.9)'; const nx = g.cueDir > 0 ? gx + gw * 0.82 : gx + gw * 0.04; ctx.fillRect(nx, gy - 6, gw * 0.14, 12); }
+      ctx.fillStyle = ok && on ? '#17d6e6' : P5.paper; ctx.beginPath(); ctx.arc(gx + gw * (0.5 + g.sideLean * 0.42), gy, 9, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+      if (g.cueIn > 0 && g.cueIn < 1.8 && g.spin <= 0) { // a big arrow on the side the turn is coming from
+        const a = 0.25 + 0.35 * Math.abs(Math.sin(g.t * 9)) * (g.cueIn < 0.9 ? 1 : 0.5), cx = g.cueDir > 0 ? w * 0.84 : w * 0.16, cy = h * 0.45, sz = w * 0.09 * (1 + (1.8 - g.cueIn) * 0.1);
+        ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = P5.gold; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3; ctx.beginPath(); const d = g.cueDir; ctx.moveTo(cx + d * sz, cy); ctx.lineTo(cx - d * sz * 0.3, cy - sz); ctx.lineTo(cx - d * sz * 0.3, cy - sz * 0.4); ctx.lineTo(cx - d * sz, cy - sz * 0.4); ctx.lineTo(cx - d * sz, cy + sz * 0.4); ctx.lineTo(cx - d * sz * 0.3, cy + sz * 0.4); ctx.lineTo(cx - d * sz * 0.3, cy + sz); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+      }
+      if (g.streak > 1) plate(ctx, w * 0.82, h * 0.3, `x${g.streak} CLEAN`, { size: 11, bg: '#ff6fae' });
+    } else {
+      const pn = world.partner?.name || 'Sidecar';
+      plate(ctx, w * 0.2, h * 0.255, `${pn.toUpperCase()} LEANS ${g.cpuLean > 0 ? 'RIGHT ▶' : g.cpuLean < 0 ? '◀ LEFT' : '· READY'}`, { size: 10, bg: g.spin > 0 ? PAL.red : PAL.ink });
+    }
     const prog = (g.pos / total);
     meter(ctx, w * 0.6, h * 0.17, w * 0.34, 6, prog, { color: PAL.cream, label: segs[Math.floor(g.pos / SEG)]?.kind === 'pass' ? 'THE PASS' : 'THE FARMS' });
   };

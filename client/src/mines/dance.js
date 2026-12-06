@@ -11,8 +11,6 @@ const ease = (x) => x * x * (3 - 2 * x);
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 /** 1 on the beat, falling to 0 by `width` of a beat later: a hit. */
 const hit = (b, width = 0.35) => { const f = b - Math.floor(b); return f < width ? 1 - ease(f / width) : 0; };
-/** Smooth 0..1..0 over each beat. */
-const bounce = (b) => Math.abs(Math.sin(b * PI));
 /** Blend between keyframe values: keys are evenly spaced per beat, `snap` holds then jumps (robot). */
 function keys(list, b, snap = 0) {
   const n = list.length, i = Math.floor(b) % n, f = b - Math.floor(b);

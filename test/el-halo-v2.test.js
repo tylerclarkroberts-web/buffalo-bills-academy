@@ -5,9 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { OPENINGS, TRUCK, TRUCK_PATH, truckAt, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon } from '../server/elhalo/map.js';
+import { OPENINGS, TRUCK, TRUCK_PATH, truckAt, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded } from '../server/elhalo/map.js';
 
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 // a match past the lobby, at the start of wave n, nobody spawning unless we say so
 function at(n = 1, names = ['t'], { quiet = true, seed = 7 } = {}) {
@@ -59,7 +58,7 @@ test('headshots: per-gun multipliers, checked on the server against every enemy 
     if (gun === 'pistol' && yaw === 0) { const s = m.snapshot(); assert.ok(s.ev.some((x) => x[0] === 'hm' && x[1] === 't' && x[2] === 1), 'a headshot marker goes to the shooter'); }
   }
   // players too
-  const m = at(2, ['t', 'j']); const t = put(m, 't', 0, 4), j = put(m, 'j', 0, -4); t.w = 'pistol'; t.tokens = 3;
+  const m = at(2, ['t', 'j']); m.ff = true; const t = put(m, 't', 0, 4), j = put(m, 'j', 0, -4); t.w = 'pistol'; t.tokens = 3;
   send(m, 't', { ev: [aimAt(t, j.x, j.y + 1.62, j.z)] }); const head = 200 - (j.P.shield + j.P.health);
   j.P = L.createPlayer(j.slots); t.tokens = 3;
   send(m, 't', { ev: [aimAt(t, j.x, j.y + 0.9, j.z)] }); const body = 200 - (j.P.shield + j.P.health);

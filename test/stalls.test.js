@@ -175,6 +175,38 @@ test('injured stall bugs recover 10%/hr base, 20%/hr when fed >= 70, and pause a
   assert.equal(barn.view(ann).stable.bugs[1].health, 30, 'feeding does not retroactively heal paused time');
 });
 
+test('looking at a healing stall bug heals it without rewriting barn.json, and a restart works out the same health', t => {
+  const { barn, clock, store, player, hatch, catchWild } = fixture(t), ann = player('ann');
+  hatch(ann); catchWild(ann);
+  const stalled = barn.doc.bench[ann][0];
+  stalled.healthLeft = 40; stalled.healthAt = clock.now; barn.save();
+  let saves = 0; const save = store.saveDoc.bind(store);
+  store.saveDoc = (name, data) => { if (name === 'barn') saves++; return save(name, data); };
+  clock.now += 2 * HOUR;
+  assert.equal(barn.view(ann).stable.bugs[1].health, 60, 'two hours at 10%/hr');
+  clock.now += 30 * 60e3;
+  assert.equal(barn.view(ann).stable.bugs[1].health, 65);
+  assert.equal(saves, 0, 'reads never wrote');
+  store.saveDoc = save;
+  const again = new Barn({ store: new Store(store.dir), accounts: new Accounts({ store, now: () => clock.now }), now: () => clock.now, incubateMs: 1000, eggInt: () => 0 });
+  assert.equal(again.view(ann).stable.bugs[1].health, 65, 'from the saved healthAt it comes out the same');
+});
+
+test('a table seat reads the partner straight off the pen: no Barn view and no save', t => {
+  const { barn, store, player, hatch } = fixture(t), ann = player('ann'), bob = player('bob');
+  hatch(ann);
+  let views = 0, saves = 0; const view = barn.view.bind(barn), save = store.saveDoc.bind(store);
+  barn.view = (...a) => { views++; return view(...a); };
+  store.saveDoc = (name, data) => { if (name === 'barn') saves++; return save(name, data); };
+  const pen = barn.doc.pens[ann], seat = barn.seatBug(ann);
+  assert.deepEqual(Object.keys(seat).sort(), ['fainted', 'level', 'name', 'species', 'speciesName', 'stage', 'style']);
+  assert.equal(seat.species, pen.species); assert.equal(seat.fainted, false);
+  assert.equal(views + saves, 0);
+  assert.equal(barn.seatBug(bob), null, 'nobody home');
+  pen.faintedAt = Date.now(); assert.equal(barn.seatBug(ann).fainted, true);
+  pen.heesheeHeld = true; assert.equal(barn.seatBug(ann), null, 'held by the Heeshee: not at the table');
+});
+
 test('stall recovery excludes fainted bugs and open bouts, and settles on partner swap', t => {
   const { barn, clock, player, hatch, catchWild } = fixture(t), ann = player('ann');
   hatch(ann);

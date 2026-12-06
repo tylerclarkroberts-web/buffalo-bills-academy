@@ -55,7 +55,7 @@ The production Academy origin is `https://buffalobillsacademy.com`. Set `PUBLIC_
 
 An unconfigured link request returns 503 before writing a pending link nonce, so it does not block otherwise eligible account deletion.
 
-Release both applications with new betting disabled, verify linked-account and market reads, then use a small pilot allowlist before enabling everyone. Preserve a fresh copy of Academy's data directory and a ConquestK backup before rollout. Stopping new betting is a kill switch, not a refund or settlement shutdown. Publishing or merging the public Academy repository does not deploy the live site; its maintainer must perform and verify that release separately.
+Release both applications with new betting disabled, verify linked-account and market reads, then use a small pilot allowlist before enabling everyone. Preserve a fresh copy of Academy's data directory and a ConquestK backup before rollout. Stopping new betting is a kill switch, not a refund or settlement shutdown.
 
 ## Persistence and recovery
 

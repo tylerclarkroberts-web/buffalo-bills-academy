@@ -82,23 +82,11 @@ export class Juice {
   }
 }
 
-// ------------------------------------------------------------------ heads and hats
+// ------------------------------------------------------------------ heads
 /** The player's head as a canvas: their anime character (see p5/anime.js). */
 export function headSprite(person, onReady) { // eslint-disable-line no-unused-vars
   // Everyone is drawn as their anime character (traits from their own avatar); photos are never painted into games.
   return animeHead(person);
-}
-export function drawHat(ctx, x, y, w, color = '#6b4426', band = '#1d130c') {
-  const dark = shade(color, -0.28), lite = shade(color, 0.18);
-  ctx.save(); ctx.translate(x, y);
-  // brim
-  ctx.fillStyle = dark; ctx.beginPath(); ctx.ellipse(0, 0, w * 0.56, w * 0.12, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-w * 0.56, -w * 0.02); ctx.quadraticCurveTo(-w * 0.5, w * 0.1, 0, w * 0.08); ctx.quadraticCurveTo(w * 0.5, w * 0.1, w * 0.56, -w * 0.02); ctx.quadraticCurveTo(w * 0.62, -w * 0.12, w * 0.5, -w * 0.08); ctx.quadraticCurveTo(0, w * 0.02, -w * 0.5, -w * 0.08); ctx.quadraticCurveTo(-w * 0.62, -w * 0.12, -w * 0.56, -w * 0.02); ctx.fill();
-  // crown
-  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-w * 0.27, -w * 0.02); ctx.quadraticCurveTo(-w * 0.31, -w * 0.3, -w * 0.18, -w * 0.38); ctx.quadraticCurveTo(0, -w * 0.3, w * 0.18, -w * 0.38); ctx.quadraticCurveTo(w * 0.31, -w * 0.3, w * 0.27, -w * 0.02); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = lite; ctx.beginPath(); ctx.moveTo(-w * 0.2, -w * 0.06); ctx.quadraticCurveTo(-w * 0.24, -w * 0.28, -w * 0.15, -w * 0.34); ctx.lineTo(-w * 0.1, -w * 0.08); ctx.fill();
-  ctx.fillStyle = band; ctx.fillRect(-w * 0.27, -w * 0.1, w * 0.54, w * 0.07);
-  ctx.restore();
 }
 
 // ------------------------------------------------------------------ bugs
@@ -106,7 +94,7 @@ const bugCache = new Map();
 /** The bug's real Barn sprite (species + evolution look) as a canvas, or null. Head points up. */
 export function bugSprite(bug) {
   if (!bug?.sp) return null;
-  const key = `${bug.sp}|${bug.style?.evo || 0}|${bug.style?.botched ? 1 : 0}|${bug.style?.variety || ''}`;
+  const key = `${bug.sp}|${bug.style?.evo || 0}|${bug.style?.botched || 0}|${bug.style?.variety || ''}`;
   if (bugCache.has(key)) return bugCache.get(key);
   let c = null; try { const kind = BY_ID[bug.sp]; if (kind && bug.sp !== 'steeze') c = spriteCanvas(kind, bug.style || null, undefined, 2); } catch { c = null; }
   bugCache.set(key, c);

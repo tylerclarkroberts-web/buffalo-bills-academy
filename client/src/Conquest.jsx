@@ -56,8 +56,9 @@ export default function Conquest() {
   useEffect(() => {
     document.title = "Risk bets · Buffalo Bill's Academy";
     refresh().catch((e) => setError(e.message));
-    const timer = setInterval(() => { refresh().catch(() => {}); }, 5000);
-    return () => clearInterval(timer);
+    const ask = () => { if (!document.hidden) refresh().catch(() => {}); };
+    const timer = setInterval(ask, 5000); document.addEventListener('visibilitychange', ask);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', ask); };
   }, [refresh, me?.id]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now() + offset), 1000); return () => clearInterval(timer); }, [offset]);
   useEffect(() => { if (quote) { reviewBox.current?.focus(); reviewBox.current?.scrollIntoView({ block: 'nearest' }); } }, [quote]);

@@ -10,7 +10,7 @@ import { chips } from '../util.js';
 import * as music from './music.js';
 import './showdown.css';
 
-const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+import { reducedMotion } from '../themes/store.js';
 
 // ---- sound: tiny Web Audio synth (heartbeat, drumroll, ta-da); silent when the table's ♪ is off ----
 let ac = null;

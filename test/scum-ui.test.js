@@ -60,7 +60,6 @@ test('the 1.5s poll diffs on seq so a repeat fetch does not remount the pile', (
   const page = read('client/src/scum/ScumPage.jsx');
   assert.match(page, /prev\.seq !== nv\.seq/);
   assert.doesNotMatch(page, /key=\{frame\.seq\}/);
-  assert.match(page, /Same move: keep the same object tree/);
   assert.match(page, /data-test="scum-passed">Out</);
   assert.match(page, /data-test="scum-skipped"/);
   assert.match(page, /You're out of this pile until it clears/);

@@ -246,43 +246,29 @@ export function makeNote() {
   return new THREE.Mesh(mergeGeometries([painted(new THREE.SphereGeometry(0.12, 6, 4).scale(1.2, 0.9, 0.6), [1, 0.3, 0.75]),
     B(0.03, 0.34, 0.03, 0.12, 0.17, 0, [1, 0.3, 0.75]), B(0.14, 0.05, 0.03, 0.18, 0.32, 0, [1, 0.3, 0.75])]), new THREE.MeshBasicMaterial({ vertexColors: true }));
 }
+// what the horde throws at you: 0 a mariachi's note, 1 a granjero's pitchfork, 2 the padre's censer on its chain,
+// 3 a chupacabra's spit. Each one is about the size of the thing it came from.
+export function makeEnemyShot(kind) {
+  if (kind === 1) return new THREE.Mesh(mergeGeometries([ // the pitchfork, thrown handle first
+    painted(new THREE.CylinderGeometry(0.03, 0.03, 0.86, 5).rotateX(Math.PI / 2).translate(0, 0, 0.12), [0.6, 0.42, 0.25]),
+    B(0.05, 0.05, 0.07, 0, 0, -0.33, [0.75, 0.76, 0.8]),
+    B(0.17, 0.025, 0.025, 0, 0, -0.38, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, -0.07, 0, -0.48, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, 0, 0, -0.48, [0.75, 0.76, 0.8]),
+    B(0.02, 0.02, 0.26, 0.07, 0, -0.48, [0.75, 0.76, 0.8])]), mat());
+  if (kind === 2) return new THREE.Mesh(mergeGeometries([ // the swinging censer: a gold ball, its chain going up
+    painted(new THREE.OctahedronGeometry(0.12, 0), [1, 0.82, 0.25]),
+    painted(new THREE.TorusGeometry(0.085, 0.02, 4, 10).rotateX(Math.PI / 2), [1, 0.82, 0.25]),
+    painted(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 3).translate(0, 0.33, 0), [0.7, 0.7, 0.7])]), mat());
+  if (kind === 3) return new THREE.Mesh(mergeGeometries([ // the spit: dark, thin and already stinking
+    painted(new THREE.SphereGeometry(0.1, 6, 5).scale(1.15, 0.9, 1), [0.18, 0.07, 0.09]),
+    painted(new THREE.SphereGeometry(0.045, 5, 4).translate(0.08, 0.05, 0.02), [0.28, 0.09, 0.11]),
+    painted(new THREE.SphereGeometry(0.035, 5, 4).translate(-0.06, 0.06, -0.03), [0.28, 0.09, 0.11])]), mat());
+  return makeNote();
+}
 
 // Serape stripes, top to bottom.
 const SERAPE = [[0.85, 0.12, 0.2], [1, 0.55, 0.1], [1, 0.85, 0.2], [0.1, 0.6, 0.55], [0.3, 0.2, 0.6], [0.95, 0.35, 0.55], [1, 0.85, 0.2], [0.85, 0.12, 0.2]];
-
-export function makeHero() {
-  const armor = [0.78, 0.45, 0.28], armor2 = [0.55, 0.3, 0.2], under = [0.2, 0.18, 0.2], gold = [1, 0.78, 0.25], teal = [0.1, 0.65, 0.65];
-  const g = [];
-  g.push(B(0.62, 0.36, 0.36, 0, 1.2, 0, under));                // waist
-  g.push(B(0.72, 0.55, 0.42, 0, 1.6, 0, armor));                // chest plate
-  g.push(B(0.5, 0.18, 0.06, 0, 1.68, -0.23, teal));             // chest inlay
-  g.push(B(0.2, 0.2, 0.05, 0, 1.68, -0.27, gold));
-  for (const s of [-1, 1]) {
-    g.push(B(0.3, 0.2, 0.45, s * 0.48, 1.86, 0, armor2));       // shoulder pads
-    g.push(B(0.17, 0.55, 0.17, s * 0.48, 1.45, 0, under));      // arms
-    g.push(B(0.2, 0.25, 0.2, s * 0.48, 1.15, 0, armor));        // gauntlets
-    g.push(B(0.21, 0.06, 0.21, s * 0.48, 1.25, 0, SERAPE[s > 0 ? 3 : 1]));
-    g.push(B(0.22, 0.5, 0.24, s * 0.16, 0.75, 0, under));       // thighs
-    g.push(B(0.24, 0.42, 0.28, s * 0.16, 0.3, 0, armor));       // boots
-    g.push(B(0.25, 0.08, 0.34, s * 0.16, 0.05, -0.03, armor2));
-  }
-  g.push(B(0.42, 0.4, 0.44, 0, 2.08, 0, armor));                // helmet
-  g.push(B(0.36, 0.14, 0.05, 0, 2.08, -0.22, gold));            // amber visor
-  g.push(B(0.06, 0.18, 0.4, 0, 2.32, 0, teal));                 // crown ridge
-  // the crest: a wide sombrero brim tilted back over the helmet, with a zig-zag edge, which is the "halo"
-  g.push(painted(new THREE.CylinderGeometry(0.58, 0.6, 0.04, 16).rotateX(0.32).translate(0, 2.38, 0.08), gold));
-  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; g.push(painted(new THREE.ConeGeometry(0.035, 0.07, 3).translate(Math.cos(a) * 0.6, 2.38 - Math.sin(a) * 0.6 * Math.sin(0.32), 0.08 + Math.sin(a) * 0.6 * Math.cos(0.32)), i % 2 ? [0.85, 0.12, 0.2] : teal)); }
-  g.push(painted(new THREE.CylinderGeometry(0.17, 0.21, 0.2, 10).rotateX(0.32).translate(0, 2.48, 0.05), gold));
-  // serape cape: stripes hanging off the shoulders, with fringe
-  for (let i = 0; i < SERAPE.length; i++) g.push(painted(new THREE.BoxGeometry(0.86, 0.13, 0.04).translate(0, -0.065 - i * 0.13, 0).rotateX(-0.12).translate(0, 1.95, 0.28), SERAPE[i]));
-  for (let i = 0; i < 9; i++) g.push(B(0.025, 0.12, 0.025, -0.4 + i * 0.1, 0.84, 0.42, [0.95, 0.9, 0.8]));
-  // rifle held across the chest
-  g.push(B(0.12, 0.14, 0.9, 0.18, 1.32, -0.35, [0.82, 0.68, 0.48]));
-  g.push(B(0.14, 0.04, 0.5, 0.18, 1.41, -0.35, teal));
-  g.push(B(0.08, 0.22, 0.12, 0.18, 1.18, -0.38, [0.3, 0.28, 0.3]));
-  const root = new THREE.Group(); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
-  return root;
-}
 
 // A gun shape from the open model packs (baked by scripts/el-halo-guns.mjs), in our colours: `len` long with its muzzle
 // at `at`. `wide` fattens a slim model so it reads in the hand. `colors` maps the pack's material names to ours.
@@ -403,13 +389,27 @@ export function makePinata(color) { // the grenade: a little star piñata with p
   return new THREE.Mesh(mergeGeometries(g), mat());
 }
 
-export function makePickup(kind) {
+export function makePickup(kind, w) {
   if (kind === 'ammo') return new THREE.Mesh(mergeGeometries([B(0.5, 0.3, 0.32, 0, 0.15, 0, [0.1, 0.55, 0.55]), B(0.52, 0.06, 0.34, 0, 0.27, 0, [1, 0.8, 0.2]), B(0.12, 0.04, 0.34, 0, 0.31, 0, [0.95, 0.95, 0.95])]), mat());
   if (kind === 'health') return new THREE.Mesh(mergeGeometries([ // an agua fresca jug
     painted(new THREE.CylinderGeometry(0.2, 0.24, 0.44, 8).translate(0, 0.22, 0), [0.95, 0.45, 0.6]),
     painted(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8).translate(0, 0.46, 0), [0.4, 0.85, 0.35]),
     B(0.06, 0.06, 0.08, 0, 0.3, -0.26, [0.9, 0.9, 0.9])]), mat());
   if (kind === 'sticky') return makeSticky();
+  if (kind === 'chaleco') return new THREE.Mesh(mergeGeometries([ // a vest: chest plate, shoulders, a strap over it
+    B(0.42, 0.42, 0.15, 0, 0.3, 0, SERAPE[0]),
+    B(0.28, 0.24, 0.04, 0, 0.32, -0.09, SERAPE[2]),
+    B(0.15, 0.13, 0.19, -0.25, 0.45, 0, SERAPE[1]),
+    B(0.15, 0.13, 0.19, 0.25, 0.45, 0, SERAPE[1]),
+    B(0.06, 0.5, 0.03, 0.13, 0.3, 0.09, SERAPE[3]),
+    painted(new THREE.BoxGeometry(0.07, 0.56, 0.03).rotateZ(0.4).translate(-0.14, 0.3, 0.1), SERAPE[6]),
+    B(0.08, 0.06, 0.04, 0.06, 0.29, 0.11, [1, 0.85, 0.3])]), mat());
+  if (kind === 'weapon') { // a gun somebody dropped: the same model the truck shows, lying on the dirt
+    const o = makeWeaponDisplay(w || 'rifle'), g = o.children[0];
+    o.userData.shared = true; // the geometry belongs to the truck's gun: never disposed under it
+    if (g) { g.scale.setScalar(1); g.rotation.set(0, 0.55, Math.PI / 2); g.position.set(0, 0.06, 0); }
+    return o;
+  }
   return makePinata([1, 0.4, 0.7]);
 }
 
@@ -834,4 +834,17 @@ export function makeSalsaPuddle(radius = 1.75) {
   }
   root.userData.mats = root.children.map((c) => ({ mat: c.material, op: c.material.opacity }));
   return root;
+}
+
+// A chunk of what used to be somebody: three blocks at odd angles, with the colour baked into the vertices.
+// Cheap enough to throw eight of them at a time when an enemy comes apart.
+export function makeGib(color = [0.8, 0.3, 0.2], size = 0.22, seed = 0) {
+  const lit = color.map((v) => Math.min(1, v * 1.3 + 0.04)), dark = color.map((v) => v * 0.55);
+  const a = seed * 1.9, b = seed * 2.7;
+  const g = [
+    painted(new THREE.BoxGeometry(size, size * 0.72, size * 0.86).rotateY(a).rotateX(b), color),
+    painted(new THREE.BoxGeometry(size * 0.64, size * 0.5, size * 0.68).rotateZ(a * 1.4).translate(size * 0.38, size * 0.24, -size * 0.18), lit),
+    painted(new THREE.BoxGeometry(size * 0.52, size * 0.42, size * 0.44).rotateY(-b * 1.2).translate(-size * 0.34, -size * 0.2, size * 0.3), dark),
+  ];
+  return new THREE.Mesh(mergeGeometries(g), mat());
 }

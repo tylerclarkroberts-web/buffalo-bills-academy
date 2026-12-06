@@ -2,7 +2,7 @@
 // left… Each good step pushes it on; keep an even rhythm and the slipstream builds (up to ×1.6). The same pad twice
 // and it trips over its own legs. Score = distance in centimetres. Three pacers run beside you for company.
 import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, meter, pad, plate } from '../kit.js';
+import { PAL, TAU, rng, drawBug, sfx, buzz, clamp, meter, pad, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
 import { halftone } from '../p5/style.js';
 

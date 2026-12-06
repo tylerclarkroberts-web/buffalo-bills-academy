@@ -12,17 +12,20 @@ const board = (extra = {}) => ({
   stable: { bugs: [bug(1), bug(2, { species: 'phanaeus' })] },
   bouts: [{ id: 'b1', hostId: 'bess', hostName: 'Bess', stake: 50, expiresAt: 5000, fighter: { name: 'Halobates', species: 'halobates', level: 6 }, terms: { 1: { win: 0.4, risk: 33 }, 2: { win: 0.3, risk: 50 } } }],
   roster: [
-    { id: 7, ownerId: 'ada', owner: 'Ada', name: 'Lamprima', species: 'lamprima', level: 8, fights: true, line: { 1: 0.4, 2: 0.25 } },
+    { id: 7, ownerId: 'ada', owner: 'Ada', name: 'Lamprima', species: 'lamprima', level: 8, fights: true },
     { id: 8, ownerId: 'ada', owner: 'Ada', name: 'Pyrops', species: 'pyrops', level: 4, fights: true, fainted: true },
-    { id: 9, ownerId: 'bess', owner: 'Bess', name: 'Halobates', species: 'halobates', level: 6, fights: true, line: { 1: 0.4 } },
+    { id: 9, ownerId: 'bess', owner: 'Bess', name: 'Halobates', species: 'halobates', level: 6, fights: true },
     { id: 1, ownerId: 'me', owner: 'Me', name: 'Bug1', species: 'manticora', level: 5, fights: true },
   ],
   challenges: { incoming: [], outgoing: [] },
   ...extra,
 });
 
+// What GET /api/barn/odds sends for each of my bugs: its line against every bug it could call out.
+const ODDS = { 1: { bug: 1, lines: { 'ada:7': 0.4, 'bess:9': 0.4 } }, 2: { bug: 2, lines: { 'ada:7': 0.25 } } };
+
 test('ring: open bouts come first, a posted bug is listed once, your own bugs never', () => {
-  const b = board(), rows = opponents({ b, meId: 'me', mine: b.stable.bugs[0] });
+  const b = board(), rows = opponents({ b, meId: 'me', mine: b.stable.bugs[0], odds: ODDS[1] });
   assert.deepEqual(rows.map((r) => r.key), ['bout:b1', 'call:ada:7', 'call:ada:8']);
   assert.equal(rows[0].win, 0.4); assert.equal(rows[0].risk, 33);
   assert.equal(rows[1].win, 0.4);
@@ -31,9 +34,12 @@ test('ring: open bouts come first, a posted bug is listed once, your own bugs ne
 
 test('ring: the line follows the bug you fight with', () => {
   const b = board();
-  const rows = opponents({ b, meId: 'me', mine: b.stable.bugs[1] });
+  const rows = opponents({ b, meId: 'me', mine: b.stable.bugs[1], odds: ODDS[2] });
   assert.equal(rows[0].win, 0.3); assert.equal(rows[0].risk, 50);
   assert.equal(rows[1].win, 0.25);
+  // odds still in flight for the last bug picked are never shown against the new one
+  assert.equal(opponents({ b, meId: 'me', mine: b.stable.bugs[1], odds: ODDS[1] })[1].win, null);
+  assert.equal(opponents({ b, meId: 'me', mine: b.stable.bugs[1] })[1].win, null, 'nothing until the odds are in');
 });
 
 test('ring: a bug you already called out carries the challenge', () => {

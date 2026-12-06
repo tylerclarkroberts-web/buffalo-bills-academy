@@ -29,7 +29,7 @@ function fixture(t, { avatars, barn } = {}) {
 }
 
 const fakeAvatars = { info: (p) => (p.id === 'house' ? { kind: 'photo', v: 3 } : { kind: 'gen', seed: p.id }) };
-const fakeBarn = { view: (id) => (id === 'house' ? { pen: { stage: 'creature', species: 'ceroplophana', name: 'Sir Pinch', level: 4 } } : {}) };
+const fakeBarn = { seatBug: (id) => (id === 'house' ? { stage: 'creature', species: 'ceroplophana', name: 'Sir Pinch', level: 4 } : null) };
 
 for (const continuous of [false, true]) {
   const mode = continuous ? 'continuous' : 'normal';
@@ -48,7 +48,7 @@ for (const continuous of [false, true]) {
 }
 
 test('a player house without a photo or bug still gets a generated avatar (never blank)', (t) => {
-  const f = fixture(t, { avatars: { info: (p) => ({ kind: 'gen', seed: p.id }) }, barn: { view: () => ({ pen: { stage: 'egg' } }) } });
+  const f = fixture(t, { avatars: { info: (p) => ({ kind: 'gen', seed: p.id }) }, barn: { seatBug: () => null } });
   const v = f.bj.view(f.P.ann, f.open({ house: 'me' }));
   assert.deepEqual(v.house.avatar, { kind: 'gen', seed: 'house' });
   assert.equal(v.house.bug, undefined);

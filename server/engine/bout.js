@@ -1,14 +1,15 @@
 // Server-decided fights, one action at a time. The Barn and the mine both run this: each bug acts in turn, using the
 // move its owner lined up or, with nothing lined up, the one it picks for itself. Stored events replay without
 // running the fight or awarding XP again.
-import { BY_ID, LEVEL_CAP } from './creatures.js';
+import { LEVEL_CAP } from './creatures.js';
 import { battleFor, combatStats, effectiveStats, movesFor, coachMovesFor, STANCES, TRAIT } from './bug-combat.js';
 import { typeEdge, typeOf, rarityOf, edge, PERK, evadeStatOf, typeAimEdge, typeVenomEdge } from './bug-types.js';
 import { POWER_CAP } from './gym.js';
+import { rng as mulberry32 } from './maze.js';
+import { seedOf as hash } from './fight.js';
 
 export const GRIT_MAX = 3;
 
-export const BOUT_HP = 100;
 export const MAX_ROUNDS = 32; // actions; venom and a bombardier's pop can add events around an action
 export const GEAR_CAP = 0.06;
 export const LEVEL_DELTA = {
@@ -69,10 +70,6 @@ export const tellDue = (S, i) => { const q = S.side[i], rule = q.c.rule;
     || (rule === 'flicker' && (S.turn + 1) % RULES.flicker.every === 0) || (rule === 'grill' && (q.turn + 1) % RULES.grill.every === 0)
     || (rule === 'linger' && !S.side[1 - i].venom) || (rule === 'telepod' && !q.podded && S.hp[i] / S.maxHp[i] < RULES.telepod.at + 0.15) || (rule === 'rewind' && !q.rewound && S.hp[i] / S.maxHp[i] < RULES.rewind.at + 0.15) || (rule === 'dark' && S.by === i && nextMove(S, i).effect === 'pierce'); };
 
-function mulberry32(a) {
-  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const PRIORITY = { aggressive: ['pierce', 'venom', 'egg', 'drain', 'jam', 'weaken', 'spines', 'guard', 'bounce', 'heal'], defensive: ['heal', 'bounce', 'guard', 'spines', 'drain', 'weaken', 'jam', 'egg', 'venom', 'pierce'] };
 /** Moves that throw nothing at the other bug, so there is nothing to miss, guard against or send back. */
 const STILL = ['heal', 'bounce', 'parry'];
@@ -688,6 +685,14 @@ export function simulateBout(a, b, seed) {
 
 export const LINE = { fights: 200, min: 10, max: 90, step: 5 }; // percent
 const lines = new Map();
+// What the line is worked out at: health to 5 points, mood to 10 and the gym's fading boost to 0.01. Each moves the odds
+// by less than their 5% steps, and without it every point of drift (mood decays, health creeps back) is 400 new fights.
+const step = (v, by) => Math.round(v / by) * by;
+const settled = (c) => {
+  const h = Number(c.health), out = { ...c, health: Number.isFinite(h) && h < 100 ? Math.max(1, step(Math.max(0, h), 5)) : 100, mood: step(Math.max(0, Math.min(100, c.mood ?? 60)), 10) };
+  for (const k of ['gym', 'bulk', 'slow']) if (Number(c[k])) out[k] = step(Number(c[k]), 0.01);
+  return out;
+};
 const lineKey = (c) => JSON.stringify([c.botched || 0, Number(c.evo) || 0, c.donorSpecies || null, c.species, c.level, c.legacyAbilities || 0, c.battle || null, c.mood ?? 60, c.gear || 0, c.defense || 0, c.lunch?.heal || 0, c.health ?? 100, !!c.plain, c.rule || null, c.trained || 0, (c.prizes || []).join(), c.gym || 0, c.bulk || 0, c.slow || 0]);
 /**
  * The line: how often `a` beats `b` with both bugs left to themselves, as they stand (level, health, mood, attack and
@@ -696,11 +701,12 @@ const lineKey = (c) => JSON.stringify([c.botched || 0, Number(c.evo) || 0, c.don
  * the moves can beat it. Stakes and win XP follow this number (riskFor, upsetXp).
  */
 export function line(a, b) {
+  a = settled(a); b = settled(b);
   const ka = lineKey(a), kb = lineKey(b);
   if (ka > kb) return (100 - Math.round(line(b, a) * 100)) / 100;
   const key = `${ka}|${kb}`;
   if (!lines.has(key)) {
-    if (lines.size >= 5000) lines.clear(); // ponytail: the whole cache at once; a line costs 3 ms, so evict properly only if that ever shows
+    if (lines.size >= 5000) lines.clear(); // ponytail: the whole cache at once; a line costs about 25 ms, so evict properly only if that ever shows
     let won = 0;
     for (let k = 0; k < LINE.fights; k++) {
       const x = simulateBout(a, b, `line:${k}`).winner, y = simulateBout(b, a, `line:${k}`).winner;

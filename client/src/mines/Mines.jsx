@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Bout, { mergeFight } from '../barn/Bout.jsx';
 import BugCard from '../barn/BugCard.jsx';
 import { createPvpClient, minerHint, pvpAmbush, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
+import { isElHaloActive } from '../modes/store.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { combatStats } from '../../../server/engine/bug-combat.js';
 import { api, useSession, refreshSession } from '../api.js';
@@ -558,7 +559,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     finally { healBusy.current = false; }
   };
   const done = useRef(false);
-  const maze = useRef(shiftMaze(shift)).current; // v79: the day's tier decides the size and the cave-ins
+  const maze = useRef({ ...shiftMaze(shift) }).current; // v79: the day's tier decides the size and the cave-ins. A copy: shiftMaze keeps the one it built, and this page moves `pool` as the vein goes on (grid and dist are shared and never written)
   const tier = tierInfo(shift.tier);
   // v79: acid worms (none on the easy days). They hold off while acid is in reach, in a battle or behind the door.
   // After a second on your goggles they drink from the bucket (the server decides how much).
@@ -1117,6 +1118,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (bucketShift) {
       pvp.current = createPvpClient({
         send: pvpSend, onView: onPvp,
+        paused: () => isElHaloActive(), // the hall's rooms call no mine API: hold the heartbeat while El Halo is up
+        fast: () => (!!battleRef.current && !battleRef.current.over) || mazodeRef.current?.phase === 'chase', // a bug battle and the Heeshee chase play off the heartbeat: keep it quick, even in a background tab
         pose: () => (done.current ? null : { x: scene.pos.x / TILE, y: scene.pos.y / TILE, yaw: scene.yaw, have: battleRef.current?.rounds.length || 0, dance: danceRef.current,
           ...(doomRef.current || document.hidden ? { away: true } : {}),
           ...(pendingSlash.current.length ? { slash: pendingSlash.current.slice() } : {}) }),

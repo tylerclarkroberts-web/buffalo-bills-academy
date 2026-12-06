@@ -5,11 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { groundAt, BUFADORA } from '../server/elhalo/map.js';
+import { groundAt, BUFADORA, rng as seeded } from '../server/elhalo/map.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 function setup(names = ['t', 'j'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });
   for (const n of names) assert.ok(m.join(n, { name: n.toUpperCase(), nowMs: 0 }).ok);
@@ -77,7 +76,7 @@ test('buildEndBoard skips empty and unspread badges; ties share a badge', () => 
 });
 
 test('the match counts revives, melee, chiles, launches, damage taken and time alive, then puts them on last.board', () => {
-  const m = setup(['t', 'j']); toWave(m, 2); m.queue = []; m.enemies = []; m.calm = true;
+  const m = setup(['t', 'j']); toWave(m, 2); m.queue = []; m.enemies = []; m.calm = true; m.ff = true;
   const t = put(m, 't', 3, -6), j = put(m, 'j', 3, 0);
   // time alive ticks up while standing
   const a0 = t.alive;

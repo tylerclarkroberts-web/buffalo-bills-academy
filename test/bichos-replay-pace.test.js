@@ -80,8 +80,6 @@ test('a typical turn: the new playback is much quicker, and the result matches a
   assert.ok(newSec < 8, `new typical turn is ${newSec}s (under 8, with the think skipped)`);
   assert.ok(next.displayFrames < legacy.displayFrames * 0.45, `cut from ${legacy.displayFrames} ticks to ${next.displayFrames}`);
   assert.ok(next.skippedIdle >= 17 * FPS, `skipped about 18s of idle, got ${next.skippedIdle} frames`);
-  // stash numbers for the report
-  console.log(`typical turn: ${oldSec}s before -> ${newSec}s after (sim ${next.simFrames} frames, skipped idle ${next.skippedIdle})`);
 });
 
 test('a go with no thinking delay still plays its walk and shot, and still matches runTurn', () => {

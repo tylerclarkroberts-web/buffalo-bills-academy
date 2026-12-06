@@ -6,14 +6,6 @@ export const YT_THUMB = `https://i.ytimg.com/vi/${VIDEO_ID}/hqdefault.jpg`;
 // Matches server/foff.js (a test keeps the two in step). 1:34 bagpipe film, minus a few seconds of slack.
 export const FILM_MS = 93_000, FILM_SLACK_MS = 5_000, FILM_MIN_MS = FILM_MS - FILM_SLACK_MS;
 
-export const cacheKey = (playerId) => `bba.foff.watched.${playerId || 'anon'}`;
-export function readCache(playerId) {
-  try { return localStorage.getItem(cacheKey(playerId)) === '1'; } catch { return false; }
-}
-export function writeCache(playerId) {
-  try { localStorage.setItem(cacheKey(playerId), '1'); } catch { /* private mode */ }
-}
-
 /** True once the film has ended, or the playhead has reached 95% of its duration. */
 export function watchedEnough(current, duration, ended = false) {
   if (ended) return true;

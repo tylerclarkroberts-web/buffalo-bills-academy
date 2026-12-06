@@ -65,7 +65,7 @@ A guided 1-on-1: **one of your bugs against one gentle CPU bug**, instant (no 24
 ## Bonus money rules
 - Both rewards are claimed in `Bichos.claim`: the claim is written to `bichos.json` (`bonus[playerId].tutorial|firstWin`) **before** any money or XP moves, so a crash can only underpay, never pay twice. Reloads, replays, a second request, a race (the server is single-threaded and the claim is synchronous) and restarts all find the claim and pay nothing.
 - Cash goes through `accounts.change` with the ledger reasons **`bichos_tutorial`** and **`bichos_first_win`**: the player's txn line and the append-only BBA ledger line (`ledger.jsonl`) are written together, so the last ledger balance equals the bankroll and backups' continuity checks stay valid. A claim whose money never landed (crash between the two writes) is paid once at the next boot (`reconcile`), after checking the player's txns for it.
-- Endpoints: `GET /bichos/bonus` (what is on offer), `POST /bichos/tutorial` (start or resume), `POST /bichos/tutorial/skip`.
+- Endpoints: `GET /api/bichos/bonus` (what is on offer), `POST /api/bichos/tutorial` (start or resume), `POST /api/bichos/tutorial/skip`.
 
 ## Code
 - `server/bichos/`: `core.js` (trig table, PRNG), `terrain.js`, `weapons.js`, `sim.js` (the engine), `ai.js` (CPU), `index.js` (tables, routes, clock).

@@ -253,7 +253,7 @@ export function drawBackdrop(ctx, bd, t, vw) {
 // ------------------------------------------------------------------ bugs
 const spriteCache = new Map();
 export function bugSprite(sp, style) {
-  const key = `${sp}|${style?.evo || 0}|${style?.botched ? 1 : 0}`;
+  const key = `${sp}|${style?.evo || 0}|${style?.botched || 0}`;
   if (spriteCache.has(key)) return spriteCache.get(key);
   let c = null;
   try { const kind = BY_ID[sp]; if (kind && sp !== 'steeze') c = spriteCanvas(kind, style || null, undefined, 2); } catch { c = null; }

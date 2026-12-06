@@ -47,11 +47,6 @@ const NORMAL_LINES = [
 ];
 const TOTAL = OUTCOMES.reduce((a, o) => a + o.odds, 0); // 100000
 
-/** Expected value per full plain bucket, in dollars. */
-export function expectedPayout() {
-  return OUTCOMES.reduce((a, o) => a + (o.odds / TOTAL) * (o.amount ?? (o.min + o.max) / 2), 0);
-}
-
 /** Roll one shift. `randInt(n)` returns an integer in [0, n). */
 export function rollOutcome(randInt = (n) => crypto.randomInt(n)) {
   let r = randInt(TOTAL);

@@ -7,9 +7,10 @@ import { api, refreshSession, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { barnUrl } from '../barn/circuitNav.js';
 import Dizzy from '../barn/Dizzy.jsx';
-import { NURSE, STEEZE_WHO, greeting, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
+import { NURSE, STEEZE_WHO, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
 import { healChime, podBlip, drill } from './chime.js';
 import { drawBug } from '../barn/sprite.js';
+import { uncannyOf } from '../barn/botchedArt.js';
 import { BY_ID, STAGE_CAPS } from '../../../server/engine/creatures.js';
 import EvoBadge, { stageName } from '../barn/evoBadge.js';
 import './bugcenter.css';
@@ -209,7 +210,12 @@ function Still({ species, style, level, size = 128, plain = false, label }) {
     const c = ref.current, bug = BY_ID[species]; if (!c || !bug) return;
     const { evo: _e, variety: _v, botched: _b, ...rest } = style || {};
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
-    drawBug(x, bug, { w: c.width, h: c.height, still: true, fill: 0.9, style: plain ? rest : style, level });
+    const draw = (t, still) => { x.clearRect(0, 0, c.width, c.height); drawBug(x, bug, { w: c.width, h: c.height, t, still, fill: 0.9, style: plain ? rest : style, level }); };
+    // a botched rebuild does not hold still: its face idles (barn/botchedArt.js), unless the player asked for less motion
+    const idle = !plain && uncannyOf(style?.botched) && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (!idle) { draw(0, true); return undefined; }
+    let raf = 0; const loop = (t) => { draw(t, false); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
   }, [species, style, level, plain]);
   return <canvas ref={ref} width={size} height={size} role="img" aria-label={label} />;
 }
@@ -245,7 +251,7 @@ function Moment({ evolved, before, after, held }) {
       <div className="bc-moment-pair">
         <figure><Still species={evolved.species} style={(before || after)?.style} level={evolved.levelBefore} plain label={`${evolved.name} before`} /><figcaption>{stageName(from)}</figcaption></figure>
         <span className="bc-moment-arrow" aria-hidden="true">→</span>
-        <figure className="now"><Still species={evolved.species} style={after?.style || before?.style} level={evolved.levelAfter} label={`${evolved.name}, ${stageName(to)}`} /><figcaption>{stageName(to)}</figcaption></figure>
+        <figure className="now"><Still species={evolved.species} style={evolved.botched ? { ...(after?.style || before?.style), evo: to, botched: evolved.botched } : after?.style || before?.style} level={evolved.levelAfter} label={`${evolved.name}, ${stageName(to)}`} /><figcaption>{stageName(to)}</figcaption></figure>
       </div>
       <p className="bc-moment-name"><span lang="ja">{back.ja}</span><small>{back.en}</small></p>
       <dl className="bc-moment-stats" data-test="bc-moment-stats">

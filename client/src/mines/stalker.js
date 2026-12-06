@@ -30,8 +30,8 @@ export const RELOCATE_AFTER_S = 7;   // out of sight and far (> RELOCATE_TILES p
 export const RELOCATE_TILES = 8;
 export const SHOVE_RELOCATE_S = 2.2;
 
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const open = (g, x, y) => g[y]?.[x] === 0;
+export const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+export const open = (g, x, y) => g[y]?.[x] === 0;
 export const tileOf = (x, z) => [Math.round(x / TILE), Math.round(z / TILE)];
 
 /** A corner (two open sides at right angles) or a junction (three or four open sides). */

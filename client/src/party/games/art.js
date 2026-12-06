@@ -244,7 +244,7 @@ function hollyHead() {
 
 // ------------------------------------------------------------------ Connor the juggernaut
 /** Connor as a giant: shoulder pads, a #1 KEETCH jersey, tree-trunk arms, his own head (hat on) on top. (x, y) = feet. */
-export function juggernaut(ctx, head, x, y, s, { t = 0, flinch = 0, charge = 0, face = -1, hp = 1 } = {}) {
+export function juggernaut(ctx, head, x, y, s, { t = 0, flinch = 0, charge = 0, face = -1, hp = 1, ball = false, swat = 0 } = {}) {
   softShadow(ctx, x, y, s * 0.34, s * 0.07, 0.45);
   ctx.save(); ctx.translate(x, y); ctx.scale(face < 0 ? -1 : 1, 1); const u = s / 100;
   ctx.rotate(-flinch * 0.18 + charge * 0.12);
@@ -266,6 +266,14 @@ export function juggernaut(ctx, head, x, y, s, { t = 0, flinch = 0, charge = 0, 
     ctx.fillStyle = '#f0b98e'; ctx.beginPath(); ctx.arc(0, 46 * u, 10 * u, 0, TAU); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
+  // THE ball: the only one on the field, clutched under his arm (swung out when he swats)
+  if (ball) {
+    const bx = (-26 + swat * -40) * u, by = (-56 - swat * 8) * u, R = 17 * u;
+    const bg2 = ctx.createRadialGradient(bx - R * 0.35, by - R * 0.4, R * 0.1, bx, by, R); bg2.addColorStop(0, '#ff4b55'); bg2.addColorStop(0.6, '#e5161d'); bg2.addColorStop(0.61, '#a90d13'); bg2.addColorStop(1, '#a90d13');
+    ctx.fillStyle = bg2; ctx.beginPath(); ctx.arc(bx, by, R, 0, TAU); ctx.fill(); ctx.strokeStyle = P5.ink; ctx.lineWidth = 2.5 * u; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.4 * u; ctx.beginPath(); ctx.ellipse(bx, by, R * 0.5, R, 0.3, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#f0b98e'; ctx.beginPath(); ctx.arc(bx + R * 0.8, by + R * 0.45, 7 * u, 0, TAU); ctx.fill(); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.6 * u; ctx.stroke();
+  }
   // head
   const hw = 46 * u; if (head) ctx.drawImage(head, -hw / 2, -92 * u - hw * 1.05, hw, hw * 1.15);
   // steam when he's charging
@@ -275,7 +283,7 @@ export function juggernaut(ctx, head, x, y, s, { t = 0, flinch = 0, charge = 0, 
 
 // ------------------------------------------------------------------ the pink Vespa with a sidecar, from behind
 /** Rider and sidecar buddy on a pink Vespa, seen from behind. (x, y) = road contact; s = width; lean −1..1; drift. */
-export function vespa(ctx, me, buddy, x, y, s, { lean = 0, drift = 0, t = 0, brake = false } = {}) {
+export function vespa(ctx, me, buddy, x, y, s, { lean = 0, drift = 0, t = 0, brake = false, sideLean = 0, you = 'driver' } = {}) {
   ctx.save(); ctx.translate(x, y); const u = s / 100;
   softShadow(ctx, 8 * u, 0, 62 * u, 9 * u, 0.5);
   ctx.rotate(lean * 0.12 + drift * 0.08);
@@ -284,7 +292,13 @@ export function vespa(ctx, me, buddy, x, y, s, { lean = 0, drift = 0, t = 0, bra
   ctx.fillStyle = '#1b1b1f'; roundRect(ctx, 50 * u, -18 * u, 12 * u, 18 * u, 4 * u); ctx.fill();
   ctx.fillStyle = pink; ctx.beginPath(); ctx.moveTo(30 * u, -12 * u); ctx.quadraticCurveTo(30 * u, -46 * u, 58 * u, -48 * u); ctx.quadraticCurveTo(88 * u, -46 * u, 86 * u, -14 * u); ctx.quadraticCurveTo(58 * u, -4 * u, 30 * u, -12 * u); ctx.fill(); ln(ctx, 1.6 * u); ctx.stroke();
   ctx.strokeStyle = chrome(-50 * u, -40 * u); ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(32 * u, -40 * u); ctx.quadraticCurveTo(58 * u, -54 * u, 84 * u, -40 * u); ctx.stroke();
-  if (buddy) { const hw = 34 * u; ctx.drawImage(buddy, 58 * u - hw / 2, -50 * u - hw * 1.05, hw, hw * 1.15); }
+  if (buddy) {
+    // the passenger: shoulders in the tub, leaning with the corner (sideLean -1..1); a gold ring marks you when you are the sidecar
+    const hw = 34 * u; ctx.save(); ctx.translate(58 * u, -44 * u); ctx.rotate(sideLean * 0.34);
+    ctx.fillStyle = '#2b2b33'; roundRect(ctx, -15 * u, -22 * u, 30 * u, 26 * u, 10 * u); ctx.fill(); ln(ctx, 1.4 * u); ctx.stroke();
+    if (you === 'sidecar') { ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 2.5 * u; ctx.setLineDash([5 * u, 4 * u]); ctx.beginPath(); ctx.ellipse(0, -hw * 0.95, hw * 0.78, hw * 0.88, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.drawImage(buddy, -hw / 2, -22 * u - hw * 1.05, hw, hw * 1.15); ctx.restore();
+  }
   // rear wheel and mudguard
   ctx.fillStyle = '#141418'; roundRect(ctx, -8 * u, -22 * u, 16 * u, 24 * u, 6 * u); ctx.fill();
   // body: the round Vespa rear cowl

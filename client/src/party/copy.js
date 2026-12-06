@@ -31,7 +31,6 @@ export const HAZARD = {
 export const ZONE_TAG = { town: 'Academy Town', barn: 'The Barn', river: 'Muddy River', mine: 'Acid Mine', mesa: 'Squatch Mesa', canyon: 'Stampede Canyon' };
 export const FORK_LABEL = { loop: 'Main trail', street: 'Main Street', bridge: 'Over the bridge', canyon: 'Canyon slide (one way)' };
 export const WHEEL_LABEL = { n3: '+3', n5: '+5', n10: '+10', n15: '+15', item: 'Item', swap: 'Swap' };
-export const WHEEL_COLORS = ['#e0453a', '#f2b84b', '#3b82c4', '#57b85a', '#c8553a', '#7b4a8f', '#2f8f83', '#d98a2b'];
 export const BONUS_COPY = {
   gunslinger: { name: 'Fastest Gun', line: 'Most mini games won.' },
   richest: { name: 'Richest Varmint', line: 'Most nuggets held at once.' },

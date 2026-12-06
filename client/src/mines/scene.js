@@ -1,7 +1,7 @@
 // three.js renderer for one Acid Mines shift: low-res first-person tunnels, headlamp, glowing pool, drips.
 import * as THREE from 'three';
 import { rng, distFrom, pathSteps, geigerFacing, RUBBLE } from '../../../server/engine/maze.js';
-import { MIN_GAP, lineOfSight } from './stalker.js';
+import { lineOfSight } from './stalker.js';
 import { buildFaun, trotFaun } from './faunMesh.js';
 import { buildHeeshee, poseHeeshee } from './heesheeMesh.js';
 import { buildStick, poseStick } from './stickMesh.js';

@@ -53,10 +53,6 @@ export function isSweepVictim(sweep, playerId) {
   return !!sweep && sweep.victims.some((v) => v.playerId === playerId) && !sweep.seen?.[playerId];
 }
 
-export function isSweepWinner(sweep, playerId) {
-  return !!sweep && sweep.winner.playerId === playerId;
-}
-
 /** What one player may see. `seen` is only their own flag. */
 export function sweepView(t, playerId) {
   const s = t?.sweep;

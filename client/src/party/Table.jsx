@@ -4,15 +4,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, getLegacy } from '../api.js';
 import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
-import { BOARD } from '../../../server/party/board.js';
 import { MG } from '../../../server/party/minigames.js';
-import { ITEMS, BUCKLE_PRICE } from '../../../server/party/rules.js';
+import { ITEMS } from '../../../server/party/rules.js';
 import { Board, SPACES, RIDES, DETOUR } from './Board.jsx';
 import { castTable } from './p5/art.js';
 import { Runner } from './Runner.jsx';
 import { Head, BugPic, Mute, Wordmark, GameArt } from './bits.jsx';
 import { Dice, EventCard, Wheel, Banner, Intro, MgIntro, MgResults, Finale, BuckleParty, Sheet } from './Overlays.jsx';
-import { ITEM_ICON, EVENT, MODE_LABEL, money, left, ordinal, SPACE, FORK_LABEL } from './copy.js';
+import { ITEM_ICON, MODE_LABEL, money, left, ordinal, FORK_LABEL } from './copy.js';
 import { sfx, buzz, SEAT_COLORS } from './kit.js';
 import { calhounSrc } from './p5/calhoun.js';
 import { TurnCutIn, Wipe } from './p5/Flourish.jsx';
@@ -475,7 +474,13 @@ export function worldFor(mg, people, mySeat) {
   if (mg.id === 'spank') { w.role = mySeat === mg.bday ? 'kid' : 'chaser'; w.kid = mg.bday; }
   if (mg.id === 'holly') w.breiden = mg.breiden != null && mg.breiden === mySeat;
   if (mg.id === 'keetch') { w.role = mg.connor != null && mySeat === mg.connor ? 'connor' : 'posse'; w.boss = mg.connor != null ? ppl[mg.connor] : { ...(mg.boss || {}), name: 'Connor', color: '#7b4a8f', hat: '#1d130c', seat: -1 }; }
-  if (mg.id === 'vespa') { const others = ppl.filter((p) => !p.me); w.partner = others[(Math.max(0, mySeat) + mg.n) % Math.max(1, others.length)] || null; }
+  if (mg.id === 'vespa') {
+    // 2v2: your Vespa mate is the other seat on your team (first seat drives, second rides the sidecar); alone, a CPU sidecar
+    w.role = mg.vroles?.[mySeat] || 'driver';
+    const team = (mg.teams || []).find((t) => t.includes(mySeat)) || [];
+    const mate = team.length === 2 ? team.find((s) => s !== mySeat) : null;
+    w.partner = mate != null ? ppl[mate] : null;
+  }
   return w;
 }
 function tagFor(mg, people, mySeat) {

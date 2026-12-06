@@ -85,11 +85,6 @@ html.work-mode, html.work-mode body { overflow: hidden; height: 100%; }
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   pointer-events: none;
 }
-html.work-mode .work-exhibit-frame .app,
-html.work-mode .work-exhibit-frame .stage {
-  height: 100%; max-height: 100%; min-height: 0; background: transparent;
-}
-html.work-mode .work-exhibit-frame .stage { padding: 0; overflow: auto; }
 
 /* Hide the western chrome; the memo masthead is the header now. */
 html.work-mode .topbar, html.work-mode .legal, html.work-mode .evo-news-banner { display: none !important; }
@@ -126,17 +121,6 @@ html.work-mode .t-name { color: #111; }
 }
 
 
-/* ---------- Work Mode game / lobby exhibit: editorial dashboard, no casino chrome ---------- */
-html.work-mode .work-exhibit-frame,
-html.work-mode .work-exhibit-frame .app,
-html.work-mode .work-exhibit-frame .stage,
-html.work-mode .work-exhibit-frame .screen {
-  background: #fffdf8 !important;
-  color: #161616;
-  font-family: 'Source Sans 3', 'Source Sans Pro', 'Helvetica Neue', Helvetica, Arial, sans-serif;
-}
-html.work-mode .work-exhibit-frame .screen { overflow: hidden; padding: 8px 12px; gap: 8px; }
-
 /* Hide western neon, Guntrad art, avatars, fight/smoke spectacle. */
 html.work-mode .mq-bill,
 html.work-mode .neonbill,
@@ -152,13 +136,11 @@ html.work-mode .felt,
 html.work-mode .felt-logo,
 html.work-mode .smoke-moment,
 html.work-mode [data-test="smoke-fx"],
-html.work-mode .gag-layer,
 html.work-mode [data-test="gag-fx"],
 html.work-mode .fo-backdrop,
 html.work-mode .fo-portrait,
 html.work-mode .stack-chips svg,
 html.work-mode .chip,
-html.work-mode .chip-stack,
 html.work-mode .tb-bug {
   display: none !important;
 }
@@ -346,21 +328,9 @@ html.work-mode .card.red, html.work-mode .card.red .rank, html.work-mode .card.r
   .work-dash-seats tr.open { display: none; }
   .work-dash-seats th, .work-dash-seats td { padding: 5px 6px; font-size: 12px; }
   .work-face { min-width: 32px; height: 28px; font-size: 12px; }
-  html.work-mode .work-exhibit-frame .screen { padding: 4px 8px; gap: 4px; }
   html.work-mode .tp-head h1, html.work-mode .tp-title h1 { font-size: 22px !important; }
   html.work-mode .tp-bottom, html.work-mode .bar, html.work-mode .actionbar { gap: 4px; padding: 6px 8px; flex: none; }
   html.work-mode .lobbybar, html.work-mode .bar { flex: none; position: relative; z-index: 2; }
   html.work-mode .actionbar .card { --w: 28px; }
   html.work-mode .work-exhibit { min-height: 0; overflow: hidden; }
-  html.work-mode .work-exhibit-frame { min-height: 0; }
-}
-
-
-html.work-mode .work-exhibit-frame .bar,
-html.work-mode .work-exhibit-frame .actionbar,
-html.work-mode .work-exhibit-frame .turnbar,
-html.work-mode .work-exhibit-frame .lobbybar {
-  flex: none !important;
-  background: #fffdf8 !important;
-  box-shadow: 0 -10px 12px 4px #fffdf8;
 }
