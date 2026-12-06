@@ -210,7 +210,7 @@ export function stickSurface(grid, tileX, tileY, now = 0) {
 }
 
 const _fwd = new THREE.Vector3(), _up = new THREE.Vector3(), _right = new THREE.Vector3();
-const _mat = new THREE.Matrix4(), _quat = new THREE.Quaternion(), _target = new THREE.Quaternion();
+const _mat = new THREE.Matrix4(), _target = new THREE.Quaternion();
 
 /**
  * Place the insect on the floor, a wall or the ceiling of its current cell, feet into the rock,

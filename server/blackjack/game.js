@@ -1,7 +1,7 @@
 // v44 Blackjack table engine. Pure state machine over a plain JSON table (persisted by ./index.js).
 // Every function takes `now` (ms) and `rng(n)` explicitly; the server passes Date.now and crypto.randomInt.
 // Money here is table chips; ./index.js moves bankroll money in and out (buy-in, cash-out, a human house's bank).
-import { freshDeck, shuffle, handValue, isBlackjack, basicStrategy, royalHit, rankVal, tenish } from './rules.js';
+import { freshDeck, shuffle, handValue, isBlackjack, basicStrategy, royalHit, tenish } from './rules.js';
 import { GameError } from '../engine/game.js';
 import { STALL_MS, isManual, buildDealQueue } from './pace.js';
 
@@ -87,7 +87,6 @@ function draw(t, now, rng) {
   return t.deck.pop();
 }
 
-export const houseCanPay = (t) => t.house.mode === 'guntrad' || t.house.bank > 0;
 /** A human house that cannot cover the minimum bet (Guntrad is never broke). */
 export function houseBroke(t) {
   return t.house.mode !== 'guntrad' && (t.house.bank <= 0 || t.house.bank < t.limits.min || maxBetNow(t) < t.limits.min);

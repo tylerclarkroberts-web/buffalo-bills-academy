@@ -7,7 +7,6 @@ import { makeSayer } from './guntrad-core.js';
 import { activeTheme } from './themes/store.js';
 
 export const LINES = BANK;
-export const LINES_JA = BANK_JA;
 export const bankFor = (theme = activeTheme()) => (theme === 'anime' ? BANK_JA : BANK);
 const en = makeSayer(BANK), ja = makeSayer(BANK_JA);
 /** Next line from a set ('lines', 'fightIntro', 'fightHit', 'fightBreak', 'fightWin', 'fightLose', 'bust', 'offer'). */

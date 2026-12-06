@@ -2,7 +2,7 @@
 // order. Every round adds one puff and plays a touch faster. One wrong fire and the smoke says it all.
 // Score: 10 a correct tap, plus 40 × length for every sequence you finish.
 import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, sfx, buzz, desert } from '../kit.js';
+import { PAL, TAU, rng, sfx, buzz, desert } from '../kit.js';
 import { halftone, shout } from '../p5/style.js';
 import { calhoun } from '../p5/calhoun.js';
 

@@ -20,11 +20,6 @@ export function daySeed(day) {
   return (h >>> 0) % 2 ** 31;
 }
 
-/** v79: the size comes from the day's tier (engine/mine-tiers.js), 20% each, from tiny to enormous. */
-export function dayCells(seed) {
-  return tierInfo(dayTier(seed)).cells;
-}
-
 /** A whole day shares one maze, so a day with only two or three dead ends would short everyone all day: redig. */
 export const MIN_DAY_POOLS = 5;
 

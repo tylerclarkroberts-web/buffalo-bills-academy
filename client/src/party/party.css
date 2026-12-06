@@ -84,10 +84,7 @@
 .hd-row { display: flex; gap: 10px; justify-content: center; }
 
 /* practice result */
-.hd-result-solo { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 24px 40px; }
 .hd-kicker { margin: 0; font: 600 11px/1 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: .16em; opacity: .62; }
-.hd-result-solo .hd-kicker { margin-top: 26px; }
-.hd-bigscore { font: 400 96px/1 Anton, sans-serif; margin: 8px 0 6px; letter-spacing: .01em; animation: hd-pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
 .hd-best { margin: 0 0 26px; font-weight: 600; font-size: 14px; opacity: .7; }
 .hd-best.new { color: var(--clay); opacity: 1; }
 
@@ -175,12 +172,7 @@
 .hd-board { position: absolute; inset: 0; overflow: hidden; background: #e2bf86; }
 .hd-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .7s cubic-bezier(.3, .9, .3, 1); will-change: transform; }
 .hd-land { display: block; }
-.hd-mill { animation: hd-spin 6s linear infinite; transform-origin: 0 -32px; transform-box: view-box; }
-.hd-glow { animation: hd-glow 2.4s ease-in-out infinite alternate; }
-.hd-ripple { animation: hd-ripple 3s linear infinite; }
 @keyframes hd-spin { to { transform: rotate(360deg); } }
-@keyframes hd-glow { from { opacity: .3; } to { opacity: .75; } }
-@keyframes hd-ripple { to { stroke-dashoffset: -64; } }
 .hd-piece { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .24s cubic-bezier(.3, .7, .4, 1); }
 .hd-piece-base { position: absolute; left: -17px; top: 3px; width: 34px; height: 14px; border-radius: 50%; background: var(--c); border: 2px solid #1d130c; box-shadow: 0 3px 0 rgba(29, 19, 12, .3); }
 .hd-piece-body { position: absolute; left: -22px; top: -42px; width: 44px; animation: hd-hop .26s ease-out; filter: drop-shadow(0 2px 0 rgba(29, 19, 12, .35)); }
@@ -196,7 +188,6 @@
 .hd-buckle { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .hd-buckle-ring { position: absolute; left: -30px; top: -30px; width: 60px; height: 60px; border-radius: 50%; border: 3px solid var(--gold); animation: hd-ring 1.6s ease-out infinite; }
 .hd-buckle-gem { position: absolute; left: -23px; top: -66px; animation: hd-float 1.8s ease-in-out infinite; filter: drop-shadow(0 6px 0 rgba(29, 19, 12, .25)) drop-shadow(0 0 10px rgba(242, 184, 75, .8)); }
-.hd-buckle-cal { position: absolute; left: 14px; top: -62px; height: 64px; image-rendering: pixelated; }
 @keyframes hd-ring { 0% { transform: scale(.7); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
 @keyframes hd-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 .hd-trap { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; pointer-events: none; animation: hd-spin 8s linear infinite; }

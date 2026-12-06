@@ -6,7 +6,7 @@ import { ITEMS } from '../../../server/party/rules.js';
 import { Head, BugPic, GameArt } from './bits.jsx';
 import { EXITS } from './games/holly.js';
 import { EVENT, HAZARD, WHEEL_LABEL, BONUS_COPY, MODE_LABEL, ITEM_ICON, money, ordinal } from './copy.js';
-import { ART, EV_ART, portraitOf, preloadBg } from './p5/art.js';
+import { ART, EV_ART, preloadBg } from './p5/art.js';
 import { WHEEL } from '../../../server/party/rules.js';
 import { SEAT_COLORS, sfx, buzz } from './kit.js';
 import { navigate } from '../App.jsx';

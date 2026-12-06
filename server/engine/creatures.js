@@ -1,12 +1,10 @@
 // The Barn: the roster. Since v33 the residents are real, little-known bugs (server/engine/bugs.js); the v30
-// cryptid x historical-figure hybrids are retired. Their ids are kept only so old barn rows can be migrated.
+// cryptid x historical-figure hybrids are retired; server/barn.js migrates any barn row whose species is not on the roster.
 import { BUGS, BUG_BY_ID, givenName } from './bugs.js';
 export { givenName };
 
 export const ROSTER = BUGS;
 export const BY_ID = BUG_BY_ID;
-/** The retired v30 hybrid ids (for the one-time migration in server/barn.js). */
-export const LEGACY_IDS = ['brauenfrost', 'skizzenmott', 'schwerkrall', 'glimmhuf', 'donnersohl', 'schlangkron', 'spulgreif', 'rechenhals', 'tintenbard', 'klecksbock', 'bartsumpf', 'sternglotz', 'schleierhops', 'notenschlurf', 'rabenmief', 'drachenbrill', 'wolkenknautsch', 'perlenuhu', 'schollenschlang', 'wogenteller', 'schnauzdampf', 'erbsenzottel', 'druckglubsch', 'wannenbrumm'];
 export const ABILITY_LEVELS = [1, 1, 4, 7, 10]; // strike and technique from the start, so a fight always has a choice
 export const MAX_LEVEL = 10; // full size, and the level the last move unlocks at
 export const LEVEL_CAP = 30; // as far as any bug goes

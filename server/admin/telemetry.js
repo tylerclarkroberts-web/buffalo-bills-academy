@@ -48,7 +48,7 @@ export function clientIp(req) {
   return String(raw).replace(/^::ffff:/, '').slice(0, 64) || 'unknown';
 }
 
-function readJsonl(file) {
+export function readJsonl(file) {
   if (!fs.existsSync(file)) return [];
   const out = [];
   for (const line of fs.readFileSync(file, 'utf8').split('\n')) {

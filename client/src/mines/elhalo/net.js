@@ -28,7 +28,6 @@ export async function post(path, body) {
 }
 export const join = () => post('/join');
 export const leave = () => post('/leave');
-export async function getLook() { try { const r = await fetch(`${BASE}/look`, { credentials: 'same-origin' }); return r.ok ? (await r.json()).look : null; } catch { return null; } }
 export async function getLookMeta() { try { const r = await fetch(`${BASE}/look`, { credentials: 'same-origin' }); return r.ok ? await r.json() : null; } catch { return null; } }
 export const saveLook = (look) => post('/look', { look });
 // the host's two levers on the match: how hard it hits, and whether the friends shoot each other

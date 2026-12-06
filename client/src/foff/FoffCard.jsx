@@ -3,7 +3,7 @@ import { FAMILY_GAME } from '../modes/family.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, refreshSession, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
-import { createPlayClock, loadYoutubeApi, playedEnough, VIDEO_ID, VIDEO_URL, watchedEnough, writeCache, YT_THUMB } from './trailer.js';
+import { createPlayClock, loadYoutubeApi, playedEnough, VIDEO_ID, VIDEO_URL, watchedEnough, YT_THUMB } from './trailer.js';
 import './foff-card.css';
 
 const CONFETTI = [
@@ -17,14 +17,13 @@ function useUnlocked(me) {
   const [on, setOn] = useState(() => !!me?.foffWatched);
   const [reveal, setReveal] = useState(false);
   useEffect(() => {
-    if (me?.foffWatched) { if (id) writeCache(id); setOn(true); }
+    if (me?.foffWatched) setOn(true);
     else setOn(false);
   }, [id, me?.foffWatched]);
   const unlock = useCallback(async () => {
     if (!id) return false;
     try {
       await api('POST', '/foff/watched');
-      writeCache(id);
       setOn((was) => { if (!was) setReveal(true); return true; });
       await refreshSession();
       return true;

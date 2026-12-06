@@ -43,9 +43,3 @@ export default function SteezeShow({ move }) {
   }
   return null;
 }
-
-export const FLOURISH_OF = {
-  wealth: 'wealth', golf: 'golf', calves: 'calves', chicken: 'chicken',
-  'Hoard wealth': 'wealth', 'Horde wealth': 'wealth', Golf: 'golf', 'Flex his big calves': 'calves',
-  'Order chicken fingers at a restaurant': 'chicken', 'Strike a pose': 'pose',
-};

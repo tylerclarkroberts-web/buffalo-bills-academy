@@ -11,7 +11,6 @@ import { homesteadLandscape, groundLevel } from './landscape.js';
 import { RoomActivity, residentPose, faunPose } from './activity.js';
 import { TASK_LINES, TROUGH_LINES } from './dialogue.js';
 import { setupRoomLighting, configureShadowObjects, animateRoomLighting } from './lighting.js';
-import { pixGrid } from '../store/pixart.js';
 import { bugTexture, drawGrave, bugScale } from '../barn/sprite.js';
 import { drawEgg } from '../barn/draw.js';
 import { headParts, looks, shade as tint } from '../avatar/genbust.js';
@@ -89,12 +88,6 @@ function billTextures() {
     ctx.fillStyle = '#9fae8b'; for (let y = 0; y < 32; y += 4) ctx.fillRect(0, y, 8, 1);
   });
   return { face, edge };
-}
-function pixelTexture(name) {
-  const grid = pixGrid(name);
-  return paintedTexture(grid.w, grid.h, ctx => grid.px.forEach((color, i) => {
-    if (color) { ctx.fillStyle = color; ctx.fillRect(i % grid.w, Math.floor(i / grid.w), 1, 1); }
-  }), true);
 }
 function disposeObjects(root) {
   const geometry = new Set(), materials = new Set(), textures = new Set();

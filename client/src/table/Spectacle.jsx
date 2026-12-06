@@ -7,7 +7,6 @@ import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 
-export const SHOW_STEP_MS = 5600, SHOW_STILL_MS = 2600;
 const money = (n) => `$${Number(n).toLocaleString('en-US')}`;
 /** Same layout every render (and on every screen) for a given show: cheap seeded jitter, no Math.random. */
 const jit = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
@@ -50,7 +49,6 @@ function GoldRush() {
   return <Particles n={48} render={(i) => <i key={i} className="sw-nugget" style={{ left: `${jit(i, 1) * 98}%`, '--d': `${jit(i, 2) * 2.4}s`, '--s': `${0.6 + jit(i, 3) * 0.9}`, '--r': `${jit(i, 4) * 360}deg` }} />} />;
 }
 const FX = { balloons: Balloons, fireworks: Fireworks, blimp: Blimp, stampede: Stampede, ufo: Ufo, goldrush: GoldRush };
-export const SHOW_FX = Object.keys(FX);
 
 /** The full-screen show. Reduced motion: a still badge; its controller announces the event. */
 export function SpectacleFx({ fx, who, emoji, reduced, paused = false }) {

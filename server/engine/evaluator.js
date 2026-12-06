@@ -5,10 +5,6 @@ export const CATEGORY = {
   HIGH_CARD: 0, PAIR: 1, TWO_PAIR: 2, TRIPS: 3, STRAIGHT: 4,
   FLUSH: 5, FULL_HOUSE: 6, QUADS: 7, STRAIGHT_FLUSH: 8,
 };
-export const CATEGORY_NAMES = [
-  'High Card', 'One Pair', 'Two Pair', 'Three of a Kind', 'Straight',
-  'Flush', 'Full House', 'Four of a Kind', 'Straight Flush',
-];
 
 /** Returns a score array [category, tiebreak1, tiebreak2, ...]; compare with compareScores. */
 export function evaluate5(cards) {

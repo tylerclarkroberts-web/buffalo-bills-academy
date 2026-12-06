@@ -1,7 +1,6 @@
 /* Neon Bill: glass tubes on a night sky. */
 .neonbill { display: block; max-width: 100%; max-height: 100%; height: 100%; width: auto; overflow: visible; margin: 0 auto; }
 .neonbill path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.neonbill .nb-backing { fill: #0b0c12; stroke: #1a1c26; stroke-width: 2; opacity: .85; }
 .neonbill .nt-glow { opacity: .55; filter: var(--glow); }
 .neonbill .nt-glass { opacity: .96; }
 .neonbill .nt-core { stroke: #fffaf0; opacity: .78; }

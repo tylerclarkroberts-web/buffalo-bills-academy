@@ -72,10 +72,3 @@ export function Paged({ items, rowH, render, empty = null, className = '', gap =
     </div>
   );
 }
-
-/** Fit a box of aspect ratio `ratio` (w/h) inside the measured element. */
-export function useFit(ref, ratio) {
-  const { w, h } = useSize(ref);
-  if (!w || !h) return { w: 0, h: 0 };
-  return w / h > ratio ? { w: h * ratio, h } : { w, h: w / ratio };
-}

@@ -1,8 +1,6 @@
 // Map table-log actions to dealer-POV hand signals. Pure data: no WebGL, no game rules.
 // The gesture plays first; the card or chip change should land about halfway through so it reads like a real table.
 
-export const GESTURE_KINDS = ['hit', 'stand', 'double', 'split', 'surrender', 'insurance'];
-
 const LOG_KIND = { hit: 'hit', stand: 'stand', double: 'double', split: 'split', surrender: 'surrender', ins: 'insurance' };
 
 export const GESTURE_MS = { hit: 1400, stand: 1300, double: 1500, split: 1500, surrender: 1100, insurance: 1100 };
@@ -40,7 +38,6 @@ export const REST = {
 };
 
 export function easeInOut(t) { const x = Math.max(0, Math.min(1, t)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
-export function easeOutBack(t) { const x = Math.max(0, Math.min(1, t)); const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); }
 export function easeOutCubic(t) { const x = Math.max(0, Math.min(1, t)); return 1 - Math.pow(1 - x, 3); }
 
 const KEYS = {

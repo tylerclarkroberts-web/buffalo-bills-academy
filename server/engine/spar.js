@@ -1,11 +1,9 @@
 // Shared client/server Tutorial & Practice Spar engine: zero risk, zero real damage, zero imports from `node:*`.
 import { BY_ID, ROSTER, LEVEL_CAP } from './creatures.js';
-import { COACH_MOVES, battleFor, combatStats, evoPerkFor, traitFor } from './bug-combat.js';
+import { battleFor, evoPerkFor, traitFor } from './bug-combat.js';
 import {
   TYPES,
-  TYPE_EDGE,
   EVADE_DEF_WEIGHT,
-  PERK,
   edge,
   evadeStatOf,
   typeOf,
@@ -20,7 +18,6 @@ import {
   GRIT_MAX,
   GEAR_CAP,
   LUNCH_CAP,
-  LEVEL_DELTA,
   startBout,
   stepBout,
   nextMove,

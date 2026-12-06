@@ -209,7 +209,6 @@ const ART = {
     ' SSSSSSSS    ',
   ], 1, 3),
 };
-export const GYM_PIX = Object.keys(ART);
 const grids = new Map();
 export function gymPixGrid(name) {
   if (!ART[name]) return null;

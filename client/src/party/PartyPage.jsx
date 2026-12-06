@@ -10,7 +10,7 @@ import { MgResults } from './Overlays.jsx';
 import { HowItWorks } from './HowItWorks.jsx';
 import { castTable } from './p5/art.js';
 import { Runner } from './Runner.jsx';
-import { GameArt, Head, Mute, Wordmark } from './bits.jsx';
+import { GameArt, Mute, Wordmark } from './bits.jsx';
 import { money } from './copy.js';
 import { sfx, SEAT_COLORS } from './kit.js';
 import './party.css';

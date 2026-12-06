@@ -12,7 +12,6 @@ import { createRequire } from 'node:module';
 import { headParts, shade } from './avatar/genbust.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..');
 
 export const POSTER_W = 768;
 export const POSTER_H = 1024;
@@ -82,7 +81,6 @@ function encodePng(width, height, rgba) {
 }
 
 function svgPaths(parts, stroke = true) {
-  const sw = stroke ? ' stroke="currentColor" stroke-width=".3" style="stroke:inherit"' : '';
   return parts.map((p) => `<path d="${p.d}" fill="${p.fill}" ${stroke ? `stroke="${p.fill}" stroke-width=".3"` : ''}/>`).join('');
 }
 

@@ -12,7 +12,7 @@ import * as C from './continuous.js';
 import { GUNTRAD_RULES, RULE_CHOICES, LIMITS, ROYAL } from './rules.js';
 import { attachSeatBugs, tableBugOf } from '../tableBug.js';
 import * as Kash from './kash.js';
-import { isManual, dealerPrompt } from './pace.js';
+import { dealerPrompt } from './pace.js';
 import * as Tips from './tips.js';
 import * as Pit from './pitboss.js';
 import { isPovDisabled, setPovEnabled } from './povFlag.js';

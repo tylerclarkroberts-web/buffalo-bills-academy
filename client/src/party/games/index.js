@@ -17,7 +17,6 @@ const LOAD = {
   vespa: () => import('./vespa.js'),
   keetch: () => import('./keetch.js'),
 };
-export const GAME_IDS = Object.keys(LOAD);
 const cache = new Map();
 /** Resolve a game module by id (cached). */
 export function loadGame(id) {

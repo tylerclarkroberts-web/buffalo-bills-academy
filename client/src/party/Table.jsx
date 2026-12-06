@@ -4,15 +4,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, getLegacy } from '../api.js';
 import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
-import { BOARD } from '../../../server/party/board.js';
 import { MG } from '../../../server/party/minigames.js';
-import { ITEMS, BUCKLE_PRICE } from '../../../server/party/rules.js';
+import { ITEMS } from '../../../server/party/rules.js';
 import { Board, SPACES, RIDES, DETOUR } from './Board.jsx';
 import { castTable } from './p5/art.js';
 import { Runner } from './Runner.jsx';
 import { Head, BugPic, Mute, Wordmark, GameArt } from './bits.jsx';
 import { Dice, EventCard, Wheel, Banner, Intro, MgIntro, MgResults, Finale, BuckleParty, Sheet } from './Overlays.jsx';
-import { ITEM_ICON, EVENT, MODE_LABEL, money, left, ordinal, SPACE, FORK_LABEL } from './copy.js';
+import { ITEM_ICON, MODE_LABEL, money, left, ordinal, FORK_LABEL } from './copy.js';
 import { sfx, buzz, SEAT_COLORS } from './kit.js';
 import { calhounSrc } from './p5/calhoun.js';
 import { TurnCutIn, Wipe } from './p5/Flourish.jsx';

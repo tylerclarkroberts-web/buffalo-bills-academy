@@ -10,7 +10,6 @@ export const HEALTH = { max: 100 };                         // health never refi
 // Grenades. Piñatas (frags) bounce and go off on a timer; pegajosas stick to whatever they touch first.
 export const GRENADES = { start: 2, max: 3, fuse: 1.7, radius: 5.5, damage: 120, speed: 15, lift: 4.5 };
 export const STICKY = { start: 0, max: 2, fuse: 2.4, stuckFuse: 1.1, radius: 4.6, damage: 170, speed: 14, lift: 4, grab: 0.75 };
-export const NADE_KINDS = ['frag', 'sticky'];
 export const MELEE = { damage: 60, range: 2.6, cooldown: 0.75, back: 3 };   // from behind: three times the damage
 export const BARREL = {
   cost: 250, speed: 9.5, radius: 1.15, damage: 190,
