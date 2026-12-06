@@ -4,9 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BOUNDS, fortRects, groundAt, insideSolid } from '../server/elhalo/map.js';
+import { BOUNDS, fortRects, groundAt, insideSolid, rng as seeded } from '../server/elhalo/map.js';
 
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const FRAME = 1 / 60;
 // hold the trigger for `secs`, then let go and wait `rest`: returns where the view ended up and the highest it got
 function fire(id, secs, rest = 0, { k = 1, steer = null } = {}) {

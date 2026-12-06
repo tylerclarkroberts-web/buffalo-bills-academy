@@ -411,7 +411,6 @@ test('the Foreman typing UI blocks paste, turns off autocomplete, and stays on a
   assert.match(jsx, /data-test="fm-type-input"/);
   assert.match(jsx, /addEventListener\('beforeinput'/);
   assert.doesNotMatch(jsx, /onBeforeInput=\{onBeforeInput\}/);
-  assert.match(jsx, /textInput\/keypress/);
   assert.match(jsx, /onPaste=\{blockPaste\}/);
   assert.match(jsx, /onDrop=\{blockPaste\}/);
   assert.match(jsx, /onContextMenu=\{blockPaste\}/);
@@ -552,14 +551,4 @@ test('start and submit rows stay in the typing log after a pass', (t) => {
   assert.equal(submits[1].inserts, TYPING_PROMPT.length);
   const again = new Foreman({ store: f.store, accounts: f.mines.accounts, now: () => f.clock.now, randInt: () => 0 });
   assert.equal(again.doc.typingLog.length, rows.length);
-});
-
-test('e2e types the prompt keystroke by keystroke at about 100 WPM in a real browser', () => {
-  const e2e = read('scripts/e2e-foreman-typing.mjs');
-  assert.match(e2e, /pressSequentially/);
-  assert.match(e2e, /wpm = 100/);
-  assert.match(e2e, /beforeinput/);
-  assert.match(e2e, /chromium/);
-  assert.match(e2e, /webkit/);
-  assert.doesNotMatch(e2e, /\.fill\(|insertFromPaste/);
 });

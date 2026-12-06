@@ -9,19 +9,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { client } from './helpers.js';
 import { splitPot, splitBets, TYPES } from '../server/party/money.js';
 import { partyTurns, TURN_SECS, REMIND_BEFORE_MS, MAX_MISSES, LIVE_WAIT_MS, PRESENT_MS, COUNTDOWN_MS, LIVE_GRACE_MS } from '../server/party/index.js';
 import { MG, MINIGAMES } from '../server/party/minigames.js';
 import { describeTurn, GAMES } from '../server/turnCopy.js';
 
 const DAY = 86400e3;
-function client(base, token) {
-  const call = async (method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { get: (u) => call('GET', u), post: (u, b) => call('POST', u, b || {}) };
-}
 async function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'party-money-'));
   let clock = Date.UTC(2026, 11, 5, 18, 0, 0);

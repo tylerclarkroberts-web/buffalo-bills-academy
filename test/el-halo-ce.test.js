@@ -4,9 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match } from '../server/elhalo/match.js';
-import { groundAt } from '../server/elhalo/map.js';
+import { groundAt, rng as seeded } from '../server/elhalo/map.js';
 
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 
 function setup(names = ['t', 'j'], seed = 7, { lobby = false } = {}) {
   const m = new Match({ rnd: seeded(seed) });

@@ -7,16 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { client } from './helpers.js';
 import { build } from '../server/bichos/terrain.js';
 import { World, clone, digest } from '../server/bichos/sim.js';
 
-function client(base, token) {
-  const call = async (method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { get: (u) => call('GET', u), post: (u, b) => call('POST', u, b || {}) };
-}
 /** Watch every kept turn the way the browser does: rebuild the map to the turn's first crater, run its inputs. */
 function replayAll(v) {
   for (let i = 0; i < v.turns.length; i++) {

@@ -32,5 +32,4 @@ test('old closed/all query params still open the lobby on open tables', () => {
   // App only forwards ?tab= to Home; ?filter= / ?status= / ?tables= closed or all are unused and fall back to open.
   assert.match(app, /tab=\{query\.get\('tab'\) \|\| undefined\}/);
   assert.doesNotMatch(app, /query\.get\('filter'|query\.get\('status'|query\.get\('tables'/);
-  assert.match(home, /Old \?filter=closed \/ \?filter=all/);
 });

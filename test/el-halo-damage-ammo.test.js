@@ -5,11 +5,10 @@ import fs from 'node:fs';
 import path from 'path';
 import * as L from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { ELOTE, FORTS, FORT_DECK, MAP, groundAt, terrain, insideSolid, wallDist, fortRects } from '../server/elhalo/map.js';
+import { ELOTE, FORTS, FORT_DECK, MAP, groundAt, terrain, insideSolid, wallDist, fortRects, rng as seeded } from '../server/elhalo/map.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 function at(n = 1, names = ['t'], { calm = true } = {}) {
   const m = new Match({ rnd: seeded(7) });

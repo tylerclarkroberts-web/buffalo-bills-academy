@@ -3,9 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { FORT_BARRELS, CHOKE_SPOTS, STATIONS, OPENINGS, fortRects, FORT_DECK, groundAt, buildingAt } from '../server/elhalo/map.js';
+import { FORT_BARRELS, CHOKE_SPOTS, STATIONS, OPENINGS, fortRects, FORT_DECK, groundAt, buildingAt, rng as seeded } from '../server/elhalo/map.js';
 
-const seeded = (seed = 11) => { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 function setup(names = ['t'], wave = 1) {
   const m = new Match({ rnd: seeded(11) });

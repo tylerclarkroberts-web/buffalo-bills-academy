@@ -5,10 +5,9 @@ import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
 import {
   BUILDINGS, OPENINGS, MAP, FORT_ROUTES, FORT_DECK, fortRects,
-  terrain, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, insideSolid, buildingAt,
+  terrain, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, insideSolid, buildingAt, rng as seeded,
 } from '../server/elhalo/map.js';
 
-const seeded = (seed = 7) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 function at(n = 2, names = ['t'], { calm = true } = {}) {
   const m = new Match({ rnd: seeded(7) });

@@ -8,19 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { client } from './helpers.js';
 import { Bichos, WIN_XP, TUTORIAL_CASH, TUTORIAL_XP, FIRST_WIN_CASH, FIRST_WIN_XP, TUTORIAL_TYPE, FIRST_WIN_TYPE } from '../server/bichos/index.js';
 import { levelFor } from '../server/engine/creatures.js';
 import { tutorialMap, tutorialMatch, TUTOR_FOE_HP } from '../server/bichos/tutorial.js';
 import { World } from '../server/bichos/sim.js';
 import { planTurn } from '../server/bichos/ai.js';
 
-function client(base, token) {
-  const call = async (method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    return { status: r.status, body: await r.json().catch(() => null) };
-  };
-  return { get: (u) => call('GET', u), post: (u, b) => call('POST', u, b || {}) };
-}
 async function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bichos-bonus-'));
   let clock = Date.UTC(2026, 11, 2, 18, 0, 0);

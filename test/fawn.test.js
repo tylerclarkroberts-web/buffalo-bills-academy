@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { Shop } from '../server/shop.js';
+import { Fawn } from '../server/fawn.js';
 
 async function boot(now) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-fawn-'));
@@ -36,26 +37,24 @@ test('status: available once, claimed after; second claim same day is a no-op', 
   } finally { s.stop(); }
 });
 
-test('odds across many players roughly match the brief (cash ~50%, cig ~10%, moon ~38%, jackpots rare)', async () => {
-  const s = await boot(Date.UTC(2026, 10, 6, 18));
-  try {
-    const tallies = { cash: 0, cig: 0, moon: 0, jackpot: 0, rare: 0, common: 0 };
-    for (let i = 0; i < 400; i++) {
-      const ck = await s.login(`P${i}`);
-      const c = await s.call(ck, 'POST', '/api/fawn/claim');
-      tallies[c.body.gift.kind]++;
-      if (c.body.gift.rarity === 'jackpot') tallies.jackpot++;
-      if (c.body.gift.rarity === 'rare') tallies.rare++;
-      if (c.body.gift.rarity === 'common') tallies.common++;
-      if (c.body.gift.kind === 'cash') {
-        assert.ok([1000, 500].includes(c.body.gift.amount) || (c.body.gift.amount >= 35 && c.body.gift.amount <= 62));
-      }
+test('odds across many players roughly match the brief (cash ~50%, cig ~10%, moon ~38%, jackpots rare)', () => {
+  // the roll is pure (sha256 of player+day), so skip HTTP and claim straight from a stubbed Fawn
+  const fawn = new Fawn({ store: { loadDoc: (n, d) => d, saveDoc() {} }, accounts: { ensure() {}, change() {} }, shop: { inv: () => ({ own: {} }), save() {} }, now: () => Date.UTC(2026, 10, 6, 18) });
+  const tallies = { cash: 0, cig: 0, moon: 0, jackpot: 0, rare: 0, common: 0 };
+  for (let i = 0; i < 400; i++) {
+    const { gift } = fawn.claim({ id: `P${i}` });
+    tallies[gift.kind]++;
+    if (gift.rarity === 'jackpot') tallies.jackpot++;
+    if (gift.rarity === 'rare') tallies.rare++;
+    if (gift.rarity === 'common') tallies.common++;
+    if (gift.kind === 'cash') {
+      assert.ok([1000, 500].includes(gift.amount) || (gift.amount >= 35 && gift.amount <= 62));
     }
-    assert.ok(tallies.cash > 160 && tallies.cash < 240, `cash ${tallies.cash}`);
-    assert.ok(tallies.cig > 20 && tallies.cig < 70, `cig ${tallies.cig}`);
-    assert.ok(tallies.moon > 100 && tallies.moon < 200, `moon ${tallies.moon}`);
-    assert.ok(tallies.jackpot + tallies.rare < 30, `rares ${tallies.jackpot}+${tallies.rare}`);
-  } finally { s.stop(); }
+  }
+  assert.ok(tallies.cash > 160 && tallies.cash < 240, `cash ${tallies.cash}`);
+  assert.ok(tallies.cig > 20 && tallies.cig < 70, `cig ${tallies.cig}`);
+  assert.ok(tallies.moon > 100 && tallies.moon < 200, `moon ${tallies.moon}`);
+  assert.ok(tallies.jackpot + tallies.rare < 30, `rares ${tallies.jackpot}+${tallies.rare}`);
 });
 
 test('the cigarette lands in the Smoke Shop stash as a real, usable catalog item', async () => {
