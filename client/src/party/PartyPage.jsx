@@ -28,7 +28,7 @@ export default function PartyPage({ path }) {
   useEffect(() => { if (me?.id) api('GET', '/party').then(setInfo).catch(() => setInfo({ tables: [] })); }, [me?.id, path]);
   if (!me) return <div className="hd hd-paper"><div className="hd-center"><Wordmark /><p className="hd-muted">Sign in to play.</p></div></div>;
   let body;
-  if (m && MINIGAMES.some((g) => g.id === m[1])) { const as = new URLSearchParams(window.location.search).get('as'); body = <Practice id={m[1]} me={me} bug={info?.bug} role={as === 'breiden' || as === 'connor' ? as : info?.role} boss={info?.boss} key={`${m[1]}.${as || ''}`} />; }
+  if (m && MINIGAMES.some((g) => g.id === m[1])) { const as = new URLSearchParams(window.location.search).get('as'); body = <Practice id={m[1]} me={me} bug={info?.bug} role={as === 'breiden' || as === 'connor' || as === 'driver' || as === 'sidecar' ? as : info?.role} boss={info?.boss} key={`${m[1]}.${as || ''}`} />; }
   else if (/^\/party\/how\/?$/.test(path)) body = <HowItWorks />;
   else if (t) body = <Suspense fallback={<div className="hd hd-paper" />}><Table code={t[1].toUpperCase()} me={me} key={t[1].toUpperCase()} /></Suspense>;
   else body = <Front me={me} info={info} />;
@@ -43,7 +43,7 @@ export function practiceWorld(id, me, role, boss, run) {
   if (id === 'spank') { w.role = run % 2 ? 'chaser' : 'kid'; w.kid = run % 2 ? 1 : 0; }
   if (id === 'holly') w.breiden = role === 'breiden';
   if (id === 'keetch') { w.role = role === 'connor' ? 'connor' : 'posse'; w.boss = { ...(boss || { id: 'connor-boss', avatar: { kind: 'gen', seed: 'connor-keetch' } }), name: 'Connor', color: '#7b4a8f', hat: '#1d130c', seat: -1 }; }
-  if (id === 'vespa') w.partner = cousins[0];
+  if (id === 'vespa') { w.role = role === 'sidecar' || role === 'driver' ? role : run % 2 ? 'sidecar' : 'driver'; w.partner = cousins[0]; }
   return w;
 }
 
@@ -89,7 +89,7 @@ function Practice({ id, me, bug, role, boss }) {
   return (
     <div className="hd hd-dark">
       <Runner key={run} id={id} seed={seed} me={meP} practice world={world}
-        extra={{ ...(id === 'spank' ? { tag: (run + flip) % 2 ? "It's Cousin's birthday. You have a paddle." : "It's your birthday. Run." } : {}), kicker: m.live ? 'Practice · live game vs 3 CPU cousins' : 'Practice · vs 3 CPU cousins' }}
+        extra={{ ...(id === 'vespa' ? { tag: world.role === 'sidecar' ? 'You + Cousin vs Pecos + Mae. You are the sidecar. Run again to drive.' : 'You + Cousin vs Pecos + Mae. You drive. Run again to ride the sidecar.' } : {}), ...(id === 'spank' ? { tag: (run + flip) % 2 ? "It's Cousin's birthday. You have a paddle." : "It's your birthday. Run." } : {}), kicker: id === 'vespa' ? 'Practice · 2v2 live game vs CPU cousins' : m.live ? 'Practice · live game vs 3 CPU cousins' : 'Practice · vs 3 CPU cousins' }}
         onReady={m.live ? joinLobby : null} syncStart={syncStart}
         lobby={m.live && (lobbyIn > 0 || syncStart) ? [{ name: 'You', color: SEAT_COLORS[0], in: true }, ...people.slice(1).map((p, k) => ({ name: p.name, color: SEAT_COLORS[k + 1], in: lobbyIn > k }))] : null}
         rivals={rivals}

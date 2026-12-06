@@ -348,6 +348,16 @@ export function startMinigame(g, force) {
     g.bdays[kid] = (g.bdays[kid] || 0) + 1;
     g.mg.bday = kid;
   }
+  if (id === 'vespa') {
+    // Two to a Vespa: with four players the table splits into two bikes (driver first, sidecar second); fewer than
+    // four and everybody drives with a CPU sidecar. Teammates run the same seeded course on their own devices; the team
+    // score is the average of the two (the existing team rule).
+    if (g.players.length === 4) {
+      const t = teams.length === 2 && teams.every((x) => x.length === 2) ? teams : [[g.players[0].seat, g.players[1].seat], [g.players[2].seat, g.players[3].seat]];
+      g.mg.mode = '2v2'; g.mg.teams = t; g.mg.vroles = {};
+      for (const pair of t) { g.mg.vroles[pair[0]] = 'driver'; g.mg.vroles[pair[1]] = 'sidecar'; }
+    } else { g.mg.mode = 'ffa'; g.mg.teams = g.players.map((p) => [p.seat]); g.mg.vroles = {}; for (const p of g.players) g.mg.vroles[p.seat] = 'driver'; }
+  }
   if (id === 'holly') { const b = g.players.find((p) => p.cast === 'breiden'); g.mg.breiden = b ? b.seat : null; }
   if (id === 'keetch') {
     // Everybody vs Connor. Connor at the table plays Connor (team B, alone); otherwise he's a CPU boss and the whole
@@ -356,7 +366,7 @@ export function startMinigame(g, force) {
     if (c && g.players.length >= 2) { g.mg.mode = 'boss'; g.mg.teams = [g.players.filter((p) => p !== c).map((p) => p.seat), [c.seat]]; g.mg.connor = c.seat; }
     else { g.mg.mode = 'boss'; g.mg.teams = [g.players.map((p) => p.seat)]; g.mg.connor = null; g.mg.bossCpu = true; }
   }
-  const extra = {}; for (const k of ['bday', 'breiden', 'connor', 'bossCpu']) if (g.mg[k] !== undefined) extra[k] = g.mg[k];
+  const extra = {}; for (const k of ['bday', 'breiden', 'connor', 'bossCpu', 'vroles']) if (g.mg[k] !== undefined) extra[k] = g.mg[k];
   push(g, { k: 'minigame', n: g.round, id, mode: g.mg.mode, teams: g.mg.teams, ...extra });
 }
 

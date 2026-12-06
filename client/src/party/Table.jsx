@@ -475,7 +475,13 @@ export function worldFor(mg, people, mySeat) {
   if (mg.id === 'spank') { w.role = mySeat === mg.bday ? 'kid' : 'chaser'; w.kid = mg.bday; }
   if (mg.id === 'holly') w.breiden = mg.breiden != null && mg.breiden === mySeat;
   if (mg.id === 'keetch') { w.role = mg.connor != null && mySeat === mg.connor ? 'connor' : 'posse'; w.boss = mg.connor != null ? ppl[mg.connor] : { ...(mg.boss || {}), name: 'Connor', color: '#7b4a8f', hat: '#1d130c', seat: -1 }; }
-  if (mg.id === 'vespa') { const others = ppl.filter((p) => !p.me); w.partner = others[(Math.max(0, mySeat) + mg.n) % Math.max(1, others.length)] || null; }
+  if (mg.id === 'vespa') {
+    // 2v2: your Vespa mate is the other seat on your team (first seat drives, second rides the sidecar); alone, a CPU sidecar
+    w.role = mg.vroles?.[mySeat] || 'driver';
+    const team = (mg.teams || []).find((t) => t.includes(mySeat)) || [];
+    const mate = team.length === 2 ? team.find((s) => s !== mySeat) : null;
+    w.partner = mate != null ? ppl[mate] : null;
+  }
   return w;
 }
 function tagFor(mg, people, mySeat) {

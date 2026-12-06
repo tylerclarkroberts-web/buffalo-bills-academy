@@ -510,7 +510,7 @@ export class Party {
     const out = { code: t.code, name: t.name, status: t.status, hostId: t.hostId, isHost: t.hostId === pid, me, settings: t.settings, seats, now, deadline: t.deadline, turnAt: t.turnAt, board: BOARD.id,
       pot: this.money.balance(t, 'pot'), bankroll: this.store.players[pid]?.bankroll ?? null, betSizes: BET_SIZES, shares: SHARES[Math.min(4, Math.max(1, seats.filter((s) => !s.bot && !s.left).length))] };
     if (g) {
-      const mg = g.mg ? { n: g.mg.n, id: g.mg.id, mode: g.mg.mode, teams: g.mg.teams, played: Object.keys(g.mg.scores).map(Number), started: Object.keys(t.plays?.[g.mg.n] || {}).map(Number), bday: g.mg.bday, breiden: g.mg.breiden, connor: g.mg.connor, bossCpu: g.mg.bossCpu, noBets: !!MG[g.mg.id].noBets } : null;
+      const mg = g.mg ? { n: g.mg.n, id: g.mg.id, mode: g.mg.mode, teams: g.mg.teams, played: Object.keys(g.mg.scores).map(Number), started: Object.keys(t.plays?.[g.mg.n] || {}).map(Number), bday: g.mg.bday, breiden: g.mg.breiden, connor: g.mg.connor, bossCpu: g.mg.bossCpu, vroles: g.mg.vroles, noBets: !!MG[g.mg.id].noBets } : null;
       if (mg) {
         const pool = `bet:${mg.n}`, bets = this.money.poolMoves(t, pool).filter((m) => m.type === TYPES.bet);
         mg.picks = this.picksOf(t).map(({ label, seats, boss }) => ({ label, seats, ...(boss ? { boss } : {}) }));
