@@ -201,7 +201,7 @@
 .elh-rotate.slim { inset: auto 8px auto 8px; top: max(52px, calc(var(--safe-t) + 46px)); background: rgba(20,8,24,.84); border: 1px solid rgba(255,194,58,.4); border-radius: 10px; padding: 8px 12px; grid-auto-flow: column; justify-content: center; }
 
 /* the English behind the Spanish: a small panel over the canyon. It never takes the mouse, so the game keeps it. */
-.elh-tip { position: fixed; z-index: 200; max-width: min(260px, 78vw); padding: 3px 9px 4px; border: 1px solid rgba(255,194,58,.55); border-radius: 6px;
+.elh-tip { position: absolute; z-index: 30; max-width: min(260px, 78vw); padding: 3px 9px 4px; border: 1px solid rgba(255,194,58,.55); border-radius: 6px;
   background: rgba(20,8,24,.92); color: #ffe9d0; font-family: 'VT323', monospace; font-size: 16px; line-height: 1.2; letter-spacing: .06em; text-align: center;
   overflow-wrap: break-word; box-shadow: 0 4px 14px rgba(0,0,0,.55); pointer-events: none; user-select: none; -webkit-user-select: none;
   animation: elh-tip-in .12s ease-out; }

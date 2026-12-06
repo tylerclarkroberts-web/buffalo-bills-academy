@@ -150,7 +150,9 @@ export function mountTooltips(root) {
   host.setAttribute('role', 'tooltip');
   host.id = 'elh-tip-' + Math.random().toString(36).slice(2, 8);
   host.hidden = true;
-  document.body.appendChild(host);   // on the body: React never owns it, so no re-render can take it away
+  // Inside the room, not on the body: the room paints over anything the page puts beside it (a tooltip on the
+  // body sat under the game and never showed). React does not own this node; the cleanup below takes it away.
+  (root.appendChild ? root : document.body).appendChild(host);
   let current = null, touchTimer = 0, touchHeld = false; // touchHeld: a tap is showing it, and only its timer may take it away
 
   const place = (el) => {
@@ -161,8 +163,10 @@ export function mountTooltips(root) {
     let x = r.left + r.width / 2 - w / 2;
     let y = r.top - h - 8;
     if (y < 2) y = r.top + r.height + 8;   // no room above: put it under
-    host.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, x)) + 'px';
-    host.style.top = Math.max(2, y) + 'px';
+    x = Math.max(4, Math.min(window.innerWidth - w - 4, x)); y = Math.max(2, y);
+    const box = host.offsetParent ? host.offsetParent.getBoundingClientRect() : { left: 0, top: 0 }; // its offsets are the room's, not the page's
+    host.style.left = (x - box.left) + 'px';
+    host.style.top = (y - box.top) + 'px';
     host.style.visibility = 'visible';
   };
   const show = (el) => {

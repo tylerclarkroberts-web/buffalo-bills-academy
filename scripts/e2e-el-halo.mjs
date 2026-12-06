@@ -83,12 +83,32 @@ async function friendlyFireOn(p) {
   }
   return false;
 }
+// The English tooltip has to be painted over the game, not merely be in the page: it used to sit on the body, under
+// the room, so it was never visible. Force it hit-testable for a moment and ask what is really on top of its middle.
+async function tipOnTop(p, sel) {
+  await p.mouse.move(4, 4); await p.waitForTimeout(120);
+  await p.hover(sel); await p.waitForTimeout(200);
+  return p.evaluate((s) => {
+    const el = document.querySelector(s), h = document.querySelector('.elh-tip');
+    if (!el || !h || h.hidden || !h.textContent) return { ok: false, why: 'no tooltip' };
+    const r = h.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const under = document.elementFromPoint(cx, cy); // with pointer-events: none the game is what is under it
+    h.style.pointerEvents = 'auto';
+    const top = document.elementFromPoint(cx, cy);
+    h.style.pointerEvents = '';
+    return { ok: top === h && under !== h && h.textContent === el.getAttribute('data-en'), text: h.textContent, under: under ? String(under.className || under.tagName) : null };
+  }, sel);
+}
 async function start(p) {
   const tap = (sel) => (p.m ? p.tap(sel) : p.click(sel));
   await tap('[data-test=elhalo-start]');
   await until(p, () => ['lobby', 'playing'].includes(window.__elHalo.state().mode));
   if ((await st(p)).mode === 'lobby') { // in the lobby: the host starts it (or everyone gets ready)
-    if (p.n === 'tyler-1280x720') check(await friendlyFireOn(p), 'Tyler: friendly fire switched on in the lobby');
+    if (p.n === 'tyler-1280x720') {
+      check(await friendlyFireOn(p), 'Tyler: friendly fire switched on in the lobby');
+      const tip = await tipOnTop(p, '[data-test=elhalo-ff]');
+      check(tip.ok, `Tyler: the English tooltip is painted over the game, not under it (${tip.text || tip.why})`);
+    }
     if (await p.isVisible('[data-test=elhalo-begin]')) await tap('[data-test=elhalo-begin]'); else await tap('[data-test=elhalo-ready]');
   }
   return until(p, () => window.__elHalo.state().mode === 'playing' && window.__elHalo.state().joined && window.__elHalo.state().st === 'alive');
