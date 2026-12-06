@@ -19,3 +19,6 @@ backups/
 
 # STEEZE portrait is a private overlay, never committed.
 server/assets/steeze.png
+
+# Satire ad art shows real-looking faces; private overlay, never committed.
+client/public/billboards/
