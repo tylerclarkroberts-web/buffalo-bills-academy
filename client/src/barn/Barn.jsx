@@ -722,8 +722,10 @@ function BarnHome({ me }) {
     document.title = "The Barn · Buffalo Bill's Academy";
     seenBout.current = undefined; wallet.current = undefined; setB(null); setBout(null); setBattleDraft(null); setErr('');
     if (me) load();
-    const id = setInterval(() => me && load(), 5000), t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => { mutation.current += 1; clearInterval(id); clearInterval(t); };
+    const id = setInterval(() => me && !document.hidden && load(), 5000), t = setInterval(() => tick((n) => n + 1), 1000);
+    const back = () => { if (me && !document.hidden) load(); };
+    document.addEventListener('visibilitychange', back);
+    return () => { mutation.current += 1; clearInterval(id); clearInterval(t); document.removeEventListener('visibilitychange', back); };
   }, [me?.id]);
   // The stall on show: the one you picked ('build' is the slot that sells another), otherwise your partner.
   const [sel, setSel] = useState(() => readBarnUrl(window.location.search).bug);

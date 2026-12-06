@@ -3,6 +3,7 @@
 // big button. The server still checks and decides everything; ringModel.js arranges what GET /api/barn sent.
 import React, { useEffect, useRef, useState } from 'react';
 import { money } from '../util.js';
+import { api } from '../api.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { TYPES, typeOf } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
@@ -97,11 +98,32 @@ function Line({ win, note }) {
   </div>;
 }
 
+/**
+ * The odds for the picked bug, asked for only while the ring is open: each is 400 simulated fights on the server, so
+ * they are not part of the Barn's poll. Asked again when the bug changes, the field changes, and every 30 s in sight.
+ */
+function useOdds(mine, roster) {
+  const [odds, setOdds] = useState(null);
+  const field = (roster || []).map((r) => `${r.ownerId}:${r.id}:${r.level}:${r.fainted ? 0 : Math.round((r.health ?? 100) / 5)}`).join();
+  const me = mine ? `${mine.id}:${mine.level}:${Math.round((mine.health ?? 100) / 5)}` : '';
+  useEffect(() => {
+    if (!mine) { setOdds(null); return undefined; }
+    let live = true;
+    const ask = () => { if (!document.hidden) api('GET', `/barn/odds?bug=${encodeURIComponent(mine.id)}`).then((o) => { if (live) setOdds(o); }).catch(() => {}); };
+    ask();
+    const id = setInterval(ask, 30000);
+    document.addEventListener('visibilitychange', ask);
+    return () => { live = false; clearInterval(id); document.removeEventListener('visibilitychange', ask); };
+  }, [me, field]); // eslint-disable-line react-hooks/exhaustive-deps
+  return odds;
+}
+
 /** The ring. `go` handlers resolve true once the server took it. `onFight` plays the FIGHT moment. */
 export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post, join, cancel, call, accept, drop, watch, onFight, onSpar }) {
   const fighters = fightersOf(b), [withId, setWithId] = useState(null);
   const mine = pickMine(fighters, withId);
-  const rows = opponents({ b, meId, mine }), calls = incoming(b);
+  const odds = useOdds(mine, b.roster);
+  const rows = opponents({ b, meId, mine, odds }), calls = incoming(b);
   const [pane, setPane] = useState('fight'), [step, setStep] = useState(null), [stamp, setStamp] = useState('');
   const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
   const lost = (b.stable?.bugs || []).some((bug) => bug.heesheeHeld);

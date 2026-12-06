@@ -93,6 +93,14 @@ test('BARN_TEST_XP only works with dev login', async () => {
   }
 });
 
+test('the line is worked out at rounded health, mood and gym boost, so small drift does not run it again', () => {
+  const a = { species: 'manticora', name: 'A', level: 5 }, b = { species: 'phanaeus', name: 'B', level: 5 };
+  assert.equal(line({ ...a, health: 92, mood: 63 }, b), line({ ...a, health: 90, mood: 60 }, b));
+  assert.equal(line({ ...a, gym: 0.0712 }, b), line({ ...a, gym: 0.07 }, b));
+  assert.equal(line({ ...a, health: 1 }, b), line({ ...a, health: 2 }, b), 'a sliver of health stays a sliver, never zero');
+  assert.equal(Math.round((line(a, { ...b, health: 47 }) + line({ ...b, health: 47 }, a)) * 100), 100, 'still the same line from either corner');
+});
+
 test('the line counts defense gear and a packed lunch, not only attack gear', () => {
   assert.equal(line(A, { ...A }), 0.5, 'a mirror match is even');
   assert.ok(line({ ...A, gear: 0.05 }, A) > 0.5);

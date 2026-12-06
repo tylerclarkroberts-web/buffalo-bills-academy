@@ -766,18 +766,20 @@ export class Barn {
         evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) }; }) };
   }
 
-  /** The ring: every living bug, the caller's challenges and the recent fights. The same for a player with no bug. */
+  /**
+   * The ring: every living bug, the caller's challenges and the recent fights. The same for a player with no bug.
+   * No odds here: a line is 400 simulated fights, so the ring asks `odds` for the one bug it has picked, when it is open.
+   */
   ring(playerId) {
-    const now = this.now(), players = this.store.players || {}, corner = this.corner(playerId);
+    const now = this.now(), players = this.store.players || {};
     const roster = Object.keys(this.doc.pens).flatMap((ownerId) => this.bugs(ownerId).flatMap((pen) => {
       const owner = players[ownerId];
       if (!owner || owner.hidden || pen.stage !== 'creature' || now >= this.deathAt(pen)) return [];
-      const level = levelFor(pen.xp, pen.cap), theirs = ownerId !== playerId && !pen.faintedAt && !isHeesheeHeld(pen) && level >= BOUT_LEVEL && corner.length ? this.fighter(ownerId, pen) : null;
+      const level = levelFor(pen.xp, pen.cap);
       // What a visitor to the owner's room could already see, plus the record: never needs, XP or care history.
       return [{ id: idOf(pen), ownerId, owner: owner.name, name: pen.name, species: pen.species, level, style: this.looksOf(ownerId, pen) || null,
         record: pen.record || { w: 0, l: 0, d: 0 }, fights: level >= BOUT_LEVEL && !isHeesheeHeld(pen), ...this.hpOf(pen, level), fainted: !!pen.faintedAt, ...(isHeesheeHeld(pen) ? { heesheeHeld: true } : {}),
-        ...(this.fights.fightOf(ownerId) ? { inRing: true } : {}),
-        ...(theirs ? { line: Object.fromEntries(corner.map(([id, mine]) => [id, line(mine, theirs)])) } : {}) }];
+        ...(this.fights.fightOf(ownerId) ? { inRing: true } : {}) }];
     })).sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
     // A challenge names both bugs (one sent before stalls means each owner's partner).
     const named = c => { const mine = this.penOf(c.from, c.fromBug), theirs = this.penOf(c.to, c.toBug);
@@ -1070,6 +1072,24 @@ export class Barn {
   escrow(player) { return cents((player?.barnBouts?.open?.stake || 0) + (player?.barnBouts?.live?.stake || 0) + (this.trades?.escrow(player) || 0)); }
 
   /** The caller's bugs that could step into the ring now, as the ring would take them: what each line on the board is worked out against. */
+  /**
+   * The ring's odds for one of the caller's bugs: its line against every other owner's bug it could call out, keyed
+   * `ownerId:bugId`. Empty when that bug cannot fight.
+   */
+  odds(playerId, bug) {
+    const now = this.now(), players = this.store.players || {};
+    const [id, mine] = this.corner(playerId).find(([own]) => String(own) === String(bug)) || [];
+    if (!mine) return { bug: null, lines: {} };
+    const lines = {};
+    for (const ownerId of Object.keys(this.doc.pens)) {
+      if (ownerId === playerId || !players[ownerId] || players[ownerId].hidden) continue;
+      for (const pen of this.bugs(ownerId)) {
+        if (pen.stage !== 'creature' || pen.faintedAt || isHeesheeHeld(pen) || now >= this.deathAt(pen) || levelFor(pen.xp, pen.cap) < BOUT_LEVEL) continue;
+        lines[`${ownerId}:${idOf(pen)}`] = line(mine, this.fighter(ownerId, pen));
+      }
+    }
+    return { bug: id, lines };
+  }
   corner(playerId) {
     const now = this.now();
     return this.bugs(playerId).filter((pen) => pen.stage === 'creature' && !pen.faintedAt && !isHeesheeHeld(pen) && levelFor(pen.xp, pen.cap) >= BOUT_LEVEL && now < this.deathAt(pen)).map((pen) => [idOf(pen), this.fighter(playerId, pen)]);
