@@ -16,6 +16,7 @@ export const TURN_SECS = 86400;
 export const MAX_PLAYERS = 4;
 export const MAX_MISSES = 3;
 export const KEEP_LOG = 300;
+export const LOBBY_DAYS = 14;
 export const WIN_XP = 30;
 export const CPU_WIN_XP_PER_DAY = 3;
 export const FRIEND_WIN_XP_PER_DAY = 10;
@@ -46,7 +47,9 @@ export class Colonia {
   }
   stop() { clearInterval(this.timer); }
   prune() {
-    for (const [c, row] of Object.entries(this.doc.tables)) if (!row || row.status === 'closed') delete this.doc.tables[c];
+    // a lobby holds only seats and settings (no money), so one nobody started in two weeks is just a dead invite link
+    const stale = this.now() - LOBBY_DAYS * 86400e3;
+    for (const [c, row] of Object.entries(this.doc.tables)) if (!row || row.status === 'closed' || (row.status === 'lobby' && row.createdAt < stale)) delete this.doc.tables[c];
     const overs = Object.entries(this.doc.tables).filter(([, row]) => row.status === 'over')
       .sort((a, b) => (b[1].endedAt || b[1].turnAt || 0) - (a[1].endedAt || a[1].turnAt || 0));
     for (const [c] of overs.slice(40)) delete this.doc.tables[c];

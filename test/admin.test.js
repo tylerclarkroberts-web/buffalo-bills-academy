@@ -63,6 +63,7 @@ test('only the owner gets the admin API; everyone else gets 403', async (t) => {
   assert.equal(r.headers.get('cache-control'), 'no-store');
   for (const k of ['overview', 'players', 'money', 'mines', 'usage', 'anomalies']) assert.ok(r.body[k], k);
   assert.equal(r.body._detail, undefined, 'internal detail never leaves the server');
+  assert.ok(r.body.overview.files.some((x) => x.name === 'players.json' && x.bytes > 0), 'data file sizes, owner only');
   assert.equal((await owner.get('/api/admin/players/' + OWNER)).body.profile.name, 'Tyler');
   assert.equal((await owner.get('/api/admin/players/nope')).status, 404);
 });

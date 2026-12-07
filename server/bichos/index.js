@@ -52,6 +52,7 @@ export class Bichos {
     this.doc = store.loadDoc('bichos', { tables: {} }); this.doc.tables ||= {}; this.doc.bonus ||= {};
     try { this.reconcile(); } catch (e) { console.error('[bichos] bonus reconcile', e.message); }
     this.maps = new Map(); // code -> { m, n } terrain carved up to n craters (memory only; rebuilt from seed + craters)
+    if (this.prune()) this.save(); // then hourly from tick()
     this.onChange = null;
     if (tickMs) { this.timer = setInterval(() => { try { this.tick(); } catch (e) { console.error('[bichos] tick', e); } }, tickMs); this.timer.unref?.(); }
   }
@@ -156,7 +157,7 @@ export class Bichos {
   createTutorial(p) {
     const open = Object.values(this.doc.tables).find((t) => t.mode === 'tutorial' && t.hostId === p.id && t.status === 'playing');
     if (open) return this.viewOf(open, p.id);
-    for (const t of Object.values(this.doc.tables)) if (t.mode === 'tutorial' && t.hostId === p.id && t.status !== 'closed') t.status = 'closed';
+    for (const t of Object.values(this.doc.tables)) if (t.mode === 'tutorial' && t.hostId === p.id && t.status !== 'closed') { t.status = 'closed'; t.closedAt = this.now(); }
     let code; do { code = Array.from({ length: 6 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join(''); } while (this.doc.tables[code]);
     const pays = !this.doc.bonus[p.id]?.tutorial;
     const mine = this.squad(p)[0], foe = this.botTeam(0).bugs[0];
@@ -180,7 +181,7 @@ export class Bichos {
   skipTutorial(p) {
     const row = (this.doc.bonus[p.id] ||= {});
     if (!row.tutorial) { row.tutorial = { at: this.now(), skipped: true }; }
-    for (const t of Object.values(this.doc.tables)) if (t.mode === 'tutorial' && t.hostId === p.id && t.status === 'playing') t.status = 'closed';
+    for (const t of Object.values(this.doc.tables)) if (t.mode === 'tutorial' && t.hostId === p.id && t.status === 'playing') { t.status = 'closed'; t.closedAt = this.now(); }
     this.save();
     return this.bonusOf(p);
   }
@@ -219,7 +220,7 @@ export class Bichos {
     const st = cleanSettings(body);
     if (mode === 'cpu') st.cpu = Math.max(1, st.cpu || 1);
     // one quick CPU match at a time: an old unfinished one is closed
-    if (mode === 'cpu') for (const t of Object.values(this.doc.tables)) if (t.mode === 'cpu' && t.hostId === p.id && t.status !== 'closed') t.status = 'closed';
+    if (mode === 'cpu') for (const t of Object.values(this.doc.tables)) if (t.mode === 'cpu' && t.hostId === p.id && t.status !== 'closed') { t.status = 'closed'; t.closedAt = this.now(); }
     let code; do { code = Array.from({ length: 6 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join(''); } while (this.doc.tables[code]);
     const t = { code, mode, name: clean(body.name, 32) || (mode === 'cpu' ? `${p.name} vs CPU` : `${p.name}'s Bichos`), hostId: p.id, hostName: p.name, createdAt: this.now(),
       status: 'lobby', settings: st, seats: [], seed: 0, carves: [], state: null, turns: [], deadline: null, turnAt: null, pending: null, result: null, seq: 0 };
@@ -282,6 +283,7 @@ export class Bichos {
       t.status = 'closed';
     }
     if (t.status === 'closed') {
+      t.closedAt = this.now();
       t.deadline = null;
       t.pending = null;
       this.maps.delete(t.code);
@@ -409,10 +411,26 @@ export class Bichos {
       const pend = t.pending?.n === t.state.turn ? t.pending.events : [];
       const last = pend.length ? pend[pend.length - 1].f : -1;
       try { this.runTurn(t, [...pend, { f: last + 1, k: 'end' }], { timeout: true }); } catch (e) { console.error('[bichos] timeout', t.code, e.message); t.deadline = now + 3600e3; }
-      if (this.humansLeft(t) === 0 && t.status === 'playing') t.status = 'closed';
+      if (this.humansLeft(t) === 0 && t.status === 'playing') { t.status = 'closed'; t.closedAt = now; }
       dirty = true; this.changed(t, null);
     }
+    if (now - this.prunedAt >= 3600e3 && this.prune()) dirty = true;
     if (dirty) this.save();
+  }
+  /**
+   * The whole file is rewritten on every save, so old matches go: a closed one a day after closing, a finished tutorial
+   * a day after it ended, any other finished match after 30 days. Lobbies and live matches are never touched.
+   * Not called from leave() or save(): a second "leave" on a just-closed match still has to find it.
+   */
+  prune() {
+    const now = this.now(), DAY = 86400e3; let gone = 0;
+    for (const [code, t] of Object.entries(this.doc.tables)) {
+      const keep = t.status === 'closed' || (t.status === 'over' && t.mode === 'tutorial') ? DAY : t.status === 'over' ? 30 * DAY : Infinity;
+      const at = (t.status === 'closed' ? t.closedAt : t.endedAt) || t.turnAt || t.createdAt || 0; // older saves have no closedAt
+      if (now - at > keep) { delete this.doc.tables[code]; this.maps.delete(code); gone++; }
+    }
+    this.prunedAt = now;
+    return gone;
   }
 
   // ---------------------------------------------------------------- views

@@ -141,6 +141,9 @@ function Overview({ data, pick }) {
         <Panel title="Latest money" className="bo-wide">
           <ul className="bo-feed">{o.recent.map((x, i) => <li key={i} onClick={() => pick(x.p)}><span className="muted num">{when(x.t)}</span><span className="ell"><b>{x.name}</b> · {SRC[x.source]}: {x.sub}</span><Sg v={x.amt} /></li>)}</ul>
         </Panel>
+        {o.files?.length ? <Panel title="Data files" right={<small className="muted">on disk now</small>}>
+          <Grid compact rowKey={(r) => r.name} rows={o.files} cols={[{ k: 'name', label: 'File', fmt: (v, r) => r.n != null ? `${v} (${r.n})` : v }, { k: 'bytes', label: 'Size', r: 1, fmt: (v) => v >= 1e6 ? `${(v / 1e6).toFixed(1)} MB` : v >= 1e3 ? `${(v / 1e3).toFixed(1)} KB` : `${v} B` }]} />
+        </Panel> : null}
       </div>
     </div>
   );

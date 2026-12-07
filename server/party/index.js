@@ -32,6 +32,8 @@ export const PRESENT_MS = 12e3;                              // a lobby heartbea
 export const COUNTDOWN_MS = 4e3;                             // 3-2-1 once everyone is in; anyone dropping cancels it
 export const LIVE_GRACE_MS = 60e3;                           // after the run's own length, how long a live score may still arrive
 export const CPU_NAMES = ['Cousin Earwig', 'Pecos Pill Bug', 'Ma Mantis', 'Doc Weevil', 'Lil Cicada'];
+export const KEEP_ENDED_MS = 30 * 86400e3;                  // a finished game is forgotten a month after it ended
+const OPEN = ['lobby', 'playing', 'settling'];             // statuses whose pools may still hold someone's money
 const clean = (v, n = 28) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const human = (s) => s && !s.bot;
 
@@ -457,6 +459,7 @@ export class Party {
 
   tick() {
     const now = this.now();
+    if (now - (this.prunedAt || 0) >= 3600e3) this.prune(); // hourly is plenty for month-old games
     for (const t of Object.values(this.doc.tables)) {
       if (t.status === 'playing' && this.syncLive(t)) { this.save(); this.changed(t, null); }
       if (t.status === 'playing' && t.deadline && now < t.deadline && now >= t.deadline - REMIND_BEFORE_MS && t.remindedFor !== t.deadline) {
@@ -484,14 +487,27 @@ export class Party {
       }
       if (t.status === 'settling') this.settle(t);
     }
+    this.prune();
+  }
+
+  /** Finished games a month old go, but only once every money move on them has landed (a pending one is boot's to finish). */
+  prune() {
+    const cut = this.now() - KEEP_ENDED_MS; let n = 0;
+    this.prunedAt = this.now();
+    for (const [code, t] of Object.entries(this.doc.tables)) {
+      if (!['done', 'cancelled', 'abandoned'].includes(t.status) || !(t.endedAt < cut) || !(t.money?.moves || []).every((m) => m.state === 'done')) continue;
+      delete this.doc.tables[code]; n++;
+    }
+    if (n) this.save();
+    return n;
   }
 
   // ------------------------------------------------------------------ money views
   /** Money of yours a Hoedown is holding (buy-ins of unfinished games, open bets). Counts toward net worth. */
-  escrow(p) { if (!p) return 0; let c = 0; for (const t of Object.values(this.doc.tables)) if (t.money?.moves?.some((m) => m.pid === p.id)) c += toC(this.heldFor(t, p.id)); return fromC(c); }
+  escrow(p) { if (!p) return 0; let c = 0; for (const t of Object.values(this.doc.tables)) if (OPEN.includes(t.status) && t.money?.moves?.some((m) => m.pid === p.id)) c += toC(this.heldFor(t, p.id)); return fromC(c); }
   /** Open pools only: a finished game's pools are settled (winners' gains are already in their bankroll). */
   heldFor(t, pid) {
-    if (!['lobby', 'playing', 'settling'].includes(t.status)) return 0;
+    if (!OPEN.includes(t.status)) return 0;
     return this.money.escrow(t, pid, ['pot', ...(t.g?.mg ? [`bet:${t.g.mg.n}`] : [])]);
   }
 

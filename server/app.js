@@ -56,6 +56,7 @@ import { partyGate } from './party/gate.js';
 import { Telemetry, watchBlackjack } from './admin/telemetry.js';
 import { Geo } from './admin/geo.js';
 import { adminConfig, isAdmin, mountAdmin } from './admin/index.js';
+import { dataFiles } from './admin/report.js';
 import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { applyHtmlMeta } from './pageMeta.js';
@@ -213,6 +214,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   slack.wanted = wanted;
   service.wanted = wanted;
   watchBlackjack(bj, telemetry);
+  bj.prune(); // after watchBlackjack, so telemetry forgets each pruned code too
   telemetry.backfill(service.store.players);
   mines.onShiftStart = (id, s, fare) => telemetry.shiftStart(id, s, fare);
   mines.onShiftEnd = (id, s, receipt) => telemetry.shiftEnd(id, s, receipt);
@@ -797,7 +799,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   mountAdmin({ api, wrap, telemetry, geo, cfg: adminCfg, mines, getCtx: () => ({
     now: service.now(), players: service.store.players, ledger: telemetry.readLedger(), events: telemetry.readEvents(), access: telemetry.doc, worth: netWorth,
     docs: { mines: mines.doc, pvp: pvp.doc, fawn: fawn.doc, foff: foff.doc, slots: slots.doc, blackjack: bj.doc, sessions: sessions.doc },
-    stickDay: mines.stickDayInfo() }) });
+    stickDay: mines.stickDayInfo(), files: dataFiles(service.store.dir) }) });
   mountConquest({ app, api, conquest, auth, wrap });
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
   // Links in the emails (public, signed tokens, no session). Unsubscribe is one click and has an undo; confirming an
