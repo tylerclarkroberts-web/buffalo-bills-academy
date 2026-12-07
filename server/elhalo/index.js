@@ -7,7 +7,7 @@
 //   POST /api/elhalo/ready   in the lobby: ready or not; POST /api/elhalo/begin  the host starts the countdown
 // The sim only runs while someone has the stream open. Free to play (no buy-in): looks and daily wave bonuses are saved per player.
 import { Match } from './match.js';
-import { MATCH, cleanLook, DEFAULT_LOOK, waveCash, waveBugXp, MILESTONE_NAMES } from './rules.js';
+import { MATCH, cleanLook, DEFAULT_LOOK, waveCash, waveBugXp, MILESTONE_NAMES, diffOf } from './rules.js';
 import { groundAt } from './map.js';
 import { dogsAt } from './critters.js';
 import { BY_ID, givenName } from '../engine/creatures.js';
@@ -28,7 +28,7 @@ export class ElHalo {
       rnd,
       looks: (id) => cleanLook(this.lookDoc[id] || DEFAULT_LOOK, this.bestWaveOf(id)),
       bestWave: (id) => this.bestWaveOf(id),
-      onWaveClear: (wave, survivors) => this.awardWave(wave, survivors),
+      onWaveClear: (wave, survivors, diff) => this.awardWave(wave, survivors, diff),
     });
     this.streams = new Map(); // connection id -> { res, pid }
     this.current = new Map(); // player id -> connection id
@@ -46,28 +46,43 @@ export class ElHalo {
       return pen ? { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species } : null;
     } catch { return null; }
   }
-  // Claim a cleared wave once per Denver day per player: higher cash by wave, modest XP to their Barn partner bug.
-  claimWave(pid, wave) {
+  // Claim a cleared wave once per Denver day per player: higher cash by wave and difficulty, modest XP to their Barn partner bug.
+  // Replaying the same or easier difficulty on the same day pays nothing; stepping up to a harder tier pays the positive difference.
+  claimWave(pid, wave, diff = 'normal') {
     const w = Math.max(1, Math.floor(Number(wave) || 1));
+    const d = diffOf(diff).id;
     const prevBest = this.progDoc.best[pid] || 0;
     const nextBest = Math.max(prevBest, w);
     this.progDoc.best[pid] = nextBest;
     const unlocked = [5, 10, 15].filter((m) => prevBest < m && nextBest >= m).map((m) => MILESTONE_NAMES[m]).join(' · ');
     const day = denverDay(this.now());
     const row = this.progDoc.days[pid] = this.progDoc.days[pid]?.day === day ? this.progDoc.days[pid] : { day, waves: {} };
-    if (row.waves[w]) {
+    const prev = row.waves[w];
+    const wantCash = waveCash(w, d), wantXp = waveBugXp(w, d);
+    const prevClaimedCash = prev ? (prev.targetCash ?? prev.cash ?? 0) : 0;
+    const prevClaimedXp = prev ? (prev.targetXp ?? prev.xp ?? 0) : 0;
+    const cash = Math.max(0, wantCash - prevClaimedCash);
+    const xp = Math.max(0, wantXp - prevClaimedXp);
+    if (prev && cash === 0 && xp === 0) {
       if (nextBest > prevBest) this.saveProg();
-      return { pid, wave: w, already: true, cash: 0, xp: 0, bugName: '', leveledUp: 0, bestWave: nextBest, unlocked };
+      return { pid, wave: w, diff: d, already: true, cash: 0, xp: 0, bugName: '', leveledUp: 0, bestWave: nextBest, unlocked };
     }
-    const cash = waveCash(w), xp = waveBugXp(w), noteTag = `${day}:w${w}`, pendKey = `${pid}:${noteTag}`;
+    const noteTag = prev ? `${day}:w${w}:${d}` : `${day}:w${w}`, pendKey = `${pid}:${noteTag}`;
     const player = this.store?.players?.[pid];
-    row.waves[w] = { at: this.now(), cash: 0, xp: 0 };
-    if (cash && this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: w, cash, tag: noteTag, at: this.now() };
+    row.waves[w] = {
+      at: this.now(),
+      cash: prev?.cash || 0,
+      xp: prev?.xp || 0,
+      targetCash: Math.max(prevClaimedCash, wantCash),
+      targetXp: Math.max(prevClaimedXp, wantXp),
+      diff: d,
+    };
+    if (cash && this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: w, diff: d, cash, tag: noteTag, at: this.now() };
     this.saveProg(); // write the claim before paying out so a crash never pays twice
     let paidCash = 0;
     if (cash && this.accounts && player) {
       try {
-        this.accounts.change(player, cash, 'elhalo', `El Halo: wave ${w} [${noteTag}]`);
+        this.accounts.change(player, cash, 'elhalo', `El Halo: wave ${w}${d === 'normal' ? '' : ` (${d})`} [${noteTag}]`);
         delete this.progDoc.pending[pendKey];
         paidCash = cash;
       } catch (e) { console.error('[elhalo] wave cash', pid, w, e.message); }
@@ -80,12 +95,19 @@ export class ElHalo {
         if (got) { paidXp = xp; bugName = bug.name; if (got.levelAfter > got.levelBefore) leveledUp = got.levelAfter; }
       } catch (e) { console.error('[elhalo] wave xp', pid, w, e.message); }
     }
-    row.waves[w] = { at: this.now(), cash: paidCash, xp: paidXp };
+    row.waves[w] = {
+      at: this.now(),
+      cash: (prev?.cash || 0) + paidCash,
+      xp: (prev?.xp || 0) + paidXp,
+      targetCash: Math.max(prevClaimedCash, wantCash),
+      targetXp: Math.max(prevClaimedXp, wantXp),
+      diff: d,
+    };
     this.saveProg();
-    return { pid, wave: w, already: false, cash: paidCash, xp: paidXp, bugName, leveledUp, bestWave: nextBest, unlocked };
+    return { pid, wave: w, diff: d, already: false, cash: paidCash, xp: paidXp, bugName, leveledUp, bestWave: nextBest, unlocked };
   }
-  awardWave(wave, survivors) {
-    return (survivors || []).map((p) => this.claimWave(p.id, wave));
+  awardWave(wave, survivors, diff = 'normal') {
+    return (survivors || []).map((p) => this.claimWave(p.id, wave, diff));
   }
   reconcile() {
     if (!this.accounts || !this.store?.players) return;

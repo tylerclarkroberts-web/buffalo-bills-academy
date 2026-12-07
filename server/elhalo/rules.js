@@ -22,10 +22,10 @@ export const SALSA = {
 // How hard the match bites. The host picks one in the lobby. It scales the horde, how fast it comes out of the
 // ground and how many of them may press an attack at the same time.
 export const DIFFICULTIES = {
-  facil: { id: 'facil', name: 'FÁCIL', en: 'EASY', hp: 0.8, spd: 0.92, dmg: 0.7, gap: 1.25, shooters: 4 },
-  normal: { id: 'normal', name: 'NORMAL', en: 'NORMAL', hp: 1, spd: 1, dmg: 1, gap: 1, shooters: 3 },
-  dificil: { id: 'dificil', name: 'DIFÍCIL', en: 'HARD', hp: 1.25, spd: 1.06, dmg: 1.3, gap: 0.85, shooters: 2 },
-  heroico: { id: 'heroico', name: 'HEROICO', en: 'HEROIC', hp: 1.55, spd: 1.12, dmg: 1.7, gap: 0.72, shooters: 2 },
+  facil: { id: 'facil', name: 'FÁCIL', en: 'EASY', hp: 0.8, spd: 0.92, dmg: 0.7, gap: 1.25, shooters: 2, pay: 0.6 },
+  normal: { id: 'normal', name: 'NORMAL', en: 'NORMAL', hp: 1, spd: 1, dmg: 1, gap: 1, shooters: 3, pay: 1 },
+  dificil: { id: 'dificil', name: 'DIFÍCIL', en: 'HARD', hp: 1.25, spd: 1.06, dmg: 1.3, gap: 0.85, shooters: 4, pay: 1.4 },
+  heroico: { id: 'heroico', name: 'HEROICO', en: 'HEROIC', hp: 1.55, spd: 1.12, dmg: 1.7, gap: 0.72, shooters: 5, pay: 2 },
 };
 export const DIFF_IDS = Object.keys(DIFFICULTIES);
 export const DEFAULT_DIFF = 'normal';
@@ -117,7 +117,7 @@ export const ENEMIES = {
   // knockback (m), recover (stands there after landing), dy (most height difference it will jump)
   volador: { role: 'melee', hp: 85, speed: 4.6, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, leap: { min: 6, range: 17, windup: 0.8, air: 1.15, apex: 5.5, radius: 2.5, damage: 42, cool: 7, push: 2.2, recover: 0.7, dy: 3.5 }, points: 180, head: { y: 1.8, r: 0.3, f: 0 } },
   // ten luchadors' worth of health; heavy (barely shoved by hits) and only fits through doors
-  gordo: { role: 'melee', hp: 700, speed: 2.1, radius: 0.78, height: 2.15, hit: 0, every: 1, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
+  gordo: { role: 'melee', hp: 700, speed: 2.1, radius: 0.78, height: 2.15, hit: 24, every: 1.3, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
     leap: { min: 2.6, range: 6.5, windup: 1.1, air: 0.6, apex: 1.5, radius: 2.8, damage: 115, cool: 4.5, push: 2.8, recover: 1.0, dy: 1.0 }, heavy: true, doors: true, points: 800, cap: 3, head: { y: 2.0, r: 0.33, f: 0.05 } },
   lechuza: { role: 'special', hp: 70, speed: 7.5, radius: 0.5, height: 1.0, hit: 15, every: 1.5, reach: 1.7, fly: { cruise: 7, swoop: 11, near: 9 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
 };
@@ -337,12 +337,16 @@ export function waveRoster(n, players = 1, rnd = Math.random) {
   for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
   return out;
 }
-export const waveBonus = (n) => 50 * n;
-// Once per day per wave cleared: modest partner bug XP (1 -> 2 -> ... -> 20), higher cash ($20 -> $50 -> $90 -> ... -> $1,500).
-export const waveBugXp = (n) => Math.min(20, Math.max(1, Math.floor(Number(n) || 1)));
-export const waveCash = (n) => {
+export const waveBonus = (n, diff = DEFAULT_DIFF) => Math.round(50 * n * diffOf(diff).pay);
+// Once per day per wave cleared: modest partner bug XP (1 -> 2 -> ... -> 20), higher cash ($20 -> $50 -> $90 -> ... -> $1,500), scaled by difficulty.
+export const waveBugXp = (n, diff = DEFAULT_DIFF) => {
+  const w = Math.min(20, Math.max(1, Math.floor(Number(n) || 1)));
+  const pay = diffOf(diff).pay;
+  return Math.max(1, pay > 1 ? Math.ceil(w * pay) : Math.round(w * pay));
+};
+export const waveCash = (n, diff = DEFAULT_DIFF) => {
   const w = Math.max(1, Math.floor(Number(n) || 1));
-  return Math.min(1500, 15 * w + 5 * w * w);
+  return Math.round(Math.min(1500, 15 * w + 5 * w * w) * diffOf(diff).pay);
 };
 export const killPoints = (type, how) => Math.round(ENEMIES[type].points * (how === 'melee' ? 1.6 : how === 'barrel' ? 1.35 : how === 'grenade' || how === 'salsa' ? 1.25 : how === 'head' ? 1.3 : 1));
 

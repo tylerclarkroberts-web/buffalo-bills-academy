@@ -2,11 +2,12 @@
 // data tables it reads can be checked here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { t } from '../client/src/mines/elhalo/translate.js';
+import { t, ENGLISH_KEY, loadEnglish, saveEnglish } from '../client/src/mines/elhalo/translate.js';
 import * as L from '../server/elhalo/rules.js';
 import { BADGES } from '../server/elhalo/badges.js';
 import { CHILE_POWERS } from '../server/elhalo/chiles.js';
 import { BUILDINGS, FORTS } from '../server/elhalo/map.js';
+import { ELOTE_LINES } from '../server/elhalo/critters.js';
 
 test('every name the game puts on screen has an English behind it', () => {
   for (const [id, w] of Object.entries(L.WEAPONS)) assert.ok(w.en, `${id} needs an English`);
@@ -46,4 +47,26 @@ test('nothing to say means no tooltip, not a wrong one', () => {
   assert.equal(t(undefined), null);
   assert.equal(t(null), null);
   assert.equal(t(42), null);
+});
+
+test('hidden English mode persistence and runtime weapon/elote/prompt translations', () => {
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  assert.equal(loadEnglish(storage), false);
+  assert.equal(saveEnglish(true, storage), true);
+  assert.equal(store.get(ENGLISH_KEY), '1');
+  assert.equal(loadEnglish(storage), true);
+  assert.equal(saveEnglish(false, storage), false);
+  assert.equal(loadEnglish(storage), false);
+
+  for (const [id, w] of Object.entries(L.WEAPONS)) {
+    assert.ok(t(w.name), `runtime translator knows weapon ${id} (${w.name})`);
+  }
+  for (const line of ELOTE_LINES) {
+    assert.ok(t(line), `runtime translator knows elote line ${line}`);
+  }
+  assert.equal(t('E · CAMBIAR POR ESCOPETA'), 'E · SWAP FOR SHOTGUN');
+  assert.equal(t('E · AGARRAR PISTOLA'), 'E · PICK UP HANDGUN');
+  assert.equal(t('SOLTASTE RIFLE DE ASALTO'), 'DROPPED ASSAULT RIFLE');
+  assert.equal(t('ÚLTIMA ARMA'), 'LAST GUN');
 });

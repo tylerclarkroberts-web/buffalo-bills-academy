@@ -203,6 +203,11 @@
 .elh-settings label { display: grid; grid-template-columns: 1fr; gap: 2px; letter-spacing: .08em; }
 .elh-settings label.check { grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
 .elh-settings input[type=range] { width: 100%; }
+.elh-lang-secret { justify-self: start; background: none; border: 0; padding: 6px 2px 2px; font: inherit; font-size: 13px; letter-spacing: .06em; color: rgba(255,233,208,.28); cursor: pointer; text-align: left; }
+.elh-lang-secret:hover, .elh-lang-secret:focus-visible { color: rgba(255,233,208,.75); }
+.elh-lang-secret.on { color: rgba(49,199,192,.7); }
+.elh-lb-head .elh-sub { user-select: none; -webkit-user-select: none; }
+.elh-pay { font-size: 13px; letter-spacing: .08em; color: rgba(255,233,208,.7); }
 .elh-rotate { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; align-content: center; gap: 14px; background: rgba(20,8,24,.88); color: #ffe9d0; font-family: 'VT323', monospace; text-align: center; padding: 20px; pointer-events: auto; }
 .elh-rotate p { margin: 0; font-size: 22px; letter-spacing: .06em; max-width: 18em; }
 .elh-rotate button { font: inherit; font-size: 18px; letter-spacing: .1em; color: #2a1420; background: var(--sun); border: 0; border-radius: 8px; padding: 8px 16px; min-height: 44px; }

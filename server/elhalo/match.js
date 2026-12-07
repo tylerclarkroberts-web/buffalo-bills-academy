@@ -4,7 +4,7 @@
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
 import { OPENINGS, BUILDINGS, ELOTE, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
-  buildingAt, fortAt, onFortDeck, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
+  buildingAt, fortAt, onFortDeck, onFortStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
   inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -172,6 +172,14 @@ export class Match {
     if (finite(msg.pitch)) p.pitch = Math.max(-1.5, Math.min(1.5, msg.pitch));
     if (typeof msg.w === 'string' && (msg.wv === undefined || msg.wv === p.wv) && (p.slots.includes(msg.w) || (msg.w === 'torreta' && p.seat === 'g'))) p.w = msg.w;
     if (p.seat !== 'g' && p.w === 'torreta') p.w = p.slots[0];
+    if (!p.seat && p.state === 'alive' && (msg.wv === undefined || msg.wv === p.wv) && Array.isArray(msg.am) && msg.am.length === 2 && finite(msg.am[0], msg.am[1])) {
+      const slot = p.P.weapons[p.w], curW = WEAPONS[p.w];
+      if (slot && curW && !curW.mounted) {
+        const mag = Math.max(0, Math.min(curW.mag, Math.floor(msg.am[0])));
+        const res = Math.max(0, Math.min((curW.reserve || 0) * 2, Math.floor(msg.am[1])));
+        if (mag + res <= slot.mag + slot.reserve) { slot.mag = mag; slot.reserve = res; }
+      }
+    }
     p.act = !!msg.act;
     const evs = Array.isArray(msg.ev) ? msg.ev.slice(0, 24) : [];
     // a lunge arrives with the first fast step: open the window before the move is checked
@@ -193,6 +201,7 @@ export class Match {
       if (e[0] === 's' && e.length >= 7 && finite(...e.slice(1, 7))) this.shot(p, { x: e[1], y: e[2], z: e[3] }, { x: e[4], y: e[5], z: e[6] });
       else if (e[0] === 'g' && e.length >= 4 && finite(...e.slice(1, 4)) && !p.seat) this.throwNade(p, { x: e[1], y: e[2], z: e[3] }, e[4] === 'sticky' ? 'sticky' : 'frag');
       else if (e[0] === 'm' && !p.seat) { if (e[1] === 'w' && WEAPONS[p.w].kind === 'melee') this.weaponMelee(p); else this.melee(p); }
+      else if (e[0] === 'd' && !p.seat) this.dropWeapon(p);
     }
     return { ok: true };
   }
@@ -370,6 +379,11 @@ export class Match {
     if (p.tokens < 1) return; p.tokens -= 1;
     const id = p.w, w = WEAPONS[id]; p.firing = 2;
     if (!w || w.kind === 'melee') return;
+    const slot = p.P.weapons[id];
+    if (slot && !w.mounted) {
+      if (slot.mag > 0) slot.mag--;
+      else if (slot.reserve > 0) slot.reserve--;
+    }
     if (w.kind === 'rocket') { this.launch(p, o, d, 'rocket'); return; }
     if (w.kind === 'needle') { this.launch(p, o, d, 'needle'); return; }
     if (w.kind === 'pellets') {
@@ -499,10 +513,10 @@ export class Match {
     this.ev('k', e.id, TYPE_IDX[e.type], r2(e.x), r2(this.lift(e)), r2(e.z), by ? by.id : null, how);
     const roll = this.rnd();
     const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
-    if (kind && this.pickups.length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
+    if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
     // the big ones leave their gun behind: a wave 10 kill is worth walking into
     const drop = L.WEAPON_DROPS[e.type];
-    if (drop && this.pickups.length < 16) this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: 60 });
+    if (drop && this.pickups.filter((k) => k.kind === 'weapon').length < 16) this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: 60 });
   }
 
   hurtPlayer(q, amount, from, by, how, head = false, back = false) {
@@ -576,11 +590,14 @@ export class Match {
       const who = online.find((p) => p.state === 'alive' && !p.seat && Math.hypot(p.x - k.x, p.z - k.z) < 1.4 && Math.abs(p.y - k.y) < 1.8);
       let took = false;
       if (who) {
-        if (k.kind === 'ammo') { who.ammo++; took = true; }
+        if (k.kind === 'ammo') { who.ammo++; for (const wid of Object.keys(who.P.weapons)) L.addAmmo(who.P, wid, L.ammoPack(wid)); took = true; }
         else if (k.kind === 'health' && who.P.health < L.HEALTH.max) { L.heal(who.P, 40); took = true; }
         else if (k.kind === 'chaleco') { const max = who.shMax || L.SHIELD.max; if (who.P.shield < max) { who.P.shield = Math.min(max, who.P.shield + L.ARMOR.amount); took = true; } }
         else if (k.kind === 'frag' || k.kind === 'sticky') took = L.addGrenade(who.P, 1, k.kind, L.streakTier(who.streak)?.extraNade || 0) > 0;
-        else if (k.kind === 'weapon' && k.w) took = this.takeWeapon(who, k.w);
+        else if (k.kind === 'weapon' && k.w) {
+          if (k.by === who.id && this.t - (k.at || 0) < 1.2) continue;
+          if (who.slots.includes(k.w) || who.slots.length < 2) took = this.takeWeapon(who, k.w, k.dropped ? { mag: k.mag, reserve: k.reserve } : null);
+        }
       }
       if (took) this.ev('pk', k.id, who.id, k.kind, k.w);
       if (took || k.life <= 0) this.pickups.splice(i, 1);
@@ -636,7 +653,8 @@ export class Match {
     for (const p of this.online()) {
       if (p.state === 'alive') {
         survivors.push(p);
-        p.pts += L.waveBonus(this.wave); p.score += L.waveBonus(this.wave);
+        const wb = L.waveBonus(this.wave, this.diff);
+        p.pts += wb; p.score += wb;
         // Reserve top-up on clear so rooftop defenders can replenish
         p.ammo++; for (const wid of Object.keys(p.P.weapons)) L.addAmmo(p.P, wid, L.ammoPack(wid));
         if (!p.downedWave) {
@@ -662,11 +680,11 @@ export class Match {
     if (trp) { trp.pts += MATCH.points.highlight; trp.score += MATCH.points.highlight; this.ev('hi', trp.id, 'trampero', MATCH.points.highlight); }
     this.ev('clear', this.wave);
     if (!skipExternal && this.onWaveClear && survivors.length) {
-      const rewards = this.onWaveClear(this.wave, survivors) || [];
+      const rewards = this.onWaveClear(this.wave, survivors, this.diff) || [];
       for (const r of rewards) {
         const sp = this.players.get(r.pid);
         if (sp) sp.bestWave = Math.max(sp.bestWave || 0, r.bestWave || 0);
-        this.ev('rw', r.pid, this.wave, r.cash || 0, r.xp || 0, r.bugName || '', r.leveledUp || 0, r.unlocked || '', r.already ? 1 : 0);
+        this.ev('rw', r.pid, this.wave, r.cash || 0, r.xp || 0, r.bugName || '', r.leveledUp || 0, r.unlocked || '', r.already ? 1 : 0, r.diff || this.diff);
       }
     }
     for (const e of this.enemies) e.dead = true; // anything left (test waves) is held off: the canyon goes quiet
@@ -675,31 +693,166 @@ export class Match {
     this.truck = { n: this.wave, at: t, t: 0, weapon: L.truckWeapon(this.wave, this.rnd) };
     this.ev('tr', this.truck.weapon);
   }
+  spawnWeaponPickup(w, p, slot = null, { offset = 0.55, at = null } = {}) {
+    if (!WEAPONS[w] || WEAPONS[w].mounted) return null;
+    let q;
+    if (at) {
+      q = { x: at.x, z: at.z };
+    } else {
+      const f = fwdOf(p.yaw);
+      q = { x: p.x, z: p.z };
+      stepBody(q, f.x * offset, f.z * offset, P_RADIUS, p.y, 1.8);
+    }
+    const y = at?.y !== undefined ? at.y : groundAt(q.x, q.z, p.y + 0.6);
+    const wDrops = this.pickups.filter((k) => k.kind === 'weapon');
+    if (wDrops.length >= 16) {
+      const idx = this.pickups.indexOf(wDrops[0]);
+      if (idx >= 0) this.pickups.splice(idx, 1);
+    }
+    const base = WEAPONS[w];
+    const pk = {
+      id: this.nextId++,
+      kind: 'weapon',
+      w,
+      mag: slot && Number.isFinite(slot.mag) ? Math.max(0, Math.floor(slot.mag)) : base.mag,
+      reserve: slot && Number.isFinite(slot.reserve) ? Math.max(0, Math.floor(slot.reserve)) : (base.reserve || 0),
+      dropped: true,
+      by: p?.id || null,
+      at: this.t,
+      x: q.x,
+      z: q.z,
+      y,
+      life: 180,
+    };
+    this.pickups.push(pk);
+    return pk;
+  }
   gift(p) {
     const id = this.truck.weapon; p.truckGot = this.truck.n;
-    // the gun in hand is the one that gets swapped out; anything not in a slot is long gone
+    // the gun in hand is the one that gets swapped out and left on the ground with its ammo
     const held = p.w === 'torreta' || !p.slots.includes(p.w) ? p.slots[0] : p.w;
     for (const k of Object.keys(p.P.weapons)) if (!p.slots.includes(k) && k !== 'torreta') delete p.P.weapons[k];
+    if (p.slots.includes(id)) {
+      L.refillWeapon(p.P, id);
+      p.P.current = id;
+      if (!p.seat) p.w = id;
+      p.wv++; this.ev('tg', p.id, id, 'refill');
+      return;
+    }
+    if (p.slots.length < 2) {
+      p.slots.push(id);
+      p.P.weapons[id] = L.loadout(id);
+      p.P.other = p.slots.find((s) => s !== id) || id;
+      p.P.current = id;
+      if (!p.seat) p.w = id;
+      p.wv++; this.ev('tg', p.id, id, 'new');
+      return;
+    }
+    const oldSlot = p.P.weapons[held] ? { ...p.P.weapons[held] } : L.loadout(held);
+    this.spawnWeaponPickup(held, p, oldSlot, { offset: 0.45 });
     p.P.current = held;
     const r = L.giveWeapon(p.P, id);
     if (r === 'new') { const i = p.slots.indexOf(held); p.slots[i >= 0 ? i : 0] = id; }
-    if (!p.seat) p.w = id; // you're holding what you just got (topped up if you already had it)
+    p.P.other = p.slots.find((s) => s !== id) || id;
+    if (!p.seat) p.w = id; // you're holding what you just got
     p.wv++; this.ev('tg', p.id, id, r);
   }
+  dropWeapon(p) {
+    if (!p || p.state !== 'alive' || p.seat || p.slots.length < 2) return false;
+    const held = p.slots.includes(p.w) ? p.w : p.slots[0];
+    const oldSlot = p.P.weapons[held] ? { ...p.P.weapons[held] } : L.loadout(held);
+    this.spawnWeaponPickup(held, p, oldSlot, { offset: 0.75 });
+    p.slots = p.slots.filter((s) => s !== held);
+    delete p.P.weapons[held];
+    p.w = p.slots[0];
+    p.P.current = p.w;
+    p.P.other = p.slots[1] || p.w;
+    p.wv++;
+    this.ev('dr', p.id, held);
+    return true;
+  }
 
-  // A gun off the ground goes into the other hand. If you already carry it, it just tops up.
-  takeWeapon(p, id) {
+  // Pick up a weapon from the ground into an open slot, swap with the held gun, or scavenge ammo if already carried.
+  takeWeapon(p, id, ammo = null) {
     if (!L.WEAPONS[id] || !p.slots.length) return false;
-    if (p.P.weapons[id]) { L.refillWeapon(p.P, id); p.P.current = p.w; p.wv++; return true; }
-    const other = p.slots.find((s) => s !== p.w) ?? p.slots[0];
-    const i = p.slots.indexOf(other);
+    if (p.P.weapons[id]) {
+      const slot = p.P.weapons[id], w = WEAPONS[id];
+      if (ammo && (ammo.mag !== undefined || ammo.reserve !== undefined)) {
+        let pool = Math.max(0, ammo.mag || 0) + Math.max(0, ammo.reserve || 0);
+        const beforeMag = slot.mag, beforeRes = slot.reserve;
+        if (slot.mag < w.mag && pool > 0) { const take = Math.min(w.mag - slot.mag, pool); slot.mag += take; pool -= take; }
+        if (w.reserve && slot.reserve < w.reserve * 2 && pool > 0) { const take = Math.min(w.reserve * 2 - slot.reserve, pool); slot.reserve += take; pool -= take; }
+        if (slot.mag === beforeMag && slot.reserve === beforeRes) return false;
+      } else {
+        L.refillWeapon(p.P, id);
+      }
+      p.P.current = p.w; p.wv++; return true;
+    }
+    const makeSlot = () => {
+      const ld = L.loadout(id), w = WEAPONS[id];
+      if (ammo) {
+        if (Number.isFinite(ammo.mag)) ld.mag = Math.max(0, Math.min(w.mag, Math.floor(ammo.mag)));
+        if (Number.isFinite(ammo.reserve)) ld.reserve = Math.max(0, Math.min((w.reserve || 0) * 2, Math.floor(ammo.reserve)));
+      }
+      return ld;
+    };
+    if (p.slots.length < 2) {
+      p.slots.push(id);
+      p.P.weapons[id] = makeSlot();
+      p.w = id;
+      p.P.current = p.w;
+      p.P.other = p.slots.find((s) => s !== p.w) || p.w;
+      p.wv++;
+      return true;
+    }
+    const held = p.slots.includes(p.w) ? p.w : p.slots[0];
+    const oldSlot = p.P.weapons[held] ? { ...p.P.weapons[held] } : L.loadout(held);
+    this.spawnWeaponPickup(held, p, oldSlot, { offset: 0.45 });
+    const i = p.slots.indexOf(held);
     if (i >= 0) p.slots[i] = id;
     const keep = {};
-    for (const s of p.slots) keep[s] = p.P.weapons[s] || L.loadout(s);
+    for (const s of p.slots) keep[s] = s === id ? makeSlot() : (p.P.weapons[s] || L.loadout(s));
     if (p.P.weapons.torreta) keep.torreta = p.P.weapons.torreta;
     p.P.weapons = keep;
+    p.w = id;
     p.P.current = p.w;
+    p.P.other = p.slots.find((s) => s !== p.w) || p.w;
     p.wv++;
+    return true;
+  }
+  pickupOrSwapGround(p, wpk) {
+    const idx = this.pickups.indexOf(wpk);
+    if (idx < 0 || !wpk.w || !WEAPONS[wpk.w]) return false;
+    const ammo = { mag: wpk.mag, reserve: wpk.reserve };
+    if (p.slots.includes(wpk.w)) {
+      const took = this.takeWeapon(p, wpk.w, wpk.dropped ? ammo : null);
+      if (took) { this.pickups.splice(idx, 1); this.ev('pk', wpk.id, p.id, 'weapon', wpk.w); }
+      return took;
+    }
+    if (p.slots.length < 2) {
+      this.pickups.splice(idx, 1);
+      this.takeWeapon(p, wpk.w, wpk.dropped ? ammo : null);
+      this.ev('pk', wpk.id, p.id, 'weapon', wpk.w);
+      return true;
+    }
+    const held = p.slots.includes(p.w) ? p.w : p.slots[0];
+    const oldSlot = p.P.weapons[held] ? { ...p.P.weapons[held] } : L.loadout(held);
+    this.pickups.splice(idx, 1);
+    this.spawnWeaponPickup(held, p, oldSlot, { at: { x: wpk.x, y: wpk.y, z: wpk.z } });
+    const i = p.slots.indexOf(held);
+    if (i >= 0) p.slots[i] = wpk.w;
+    const ld = L.loadout(wpk.w), w = WEAPONS[wpk.w];
+    if (wpk.dropped || wpk.mag !== undefined || wpk.reserve !== undefined) {
+      if (Number.isFinite(wpk.mag)) ld.mag = Math.max(0, Math.min(w.mag, Math.floor(wpk.mag)));
+      if (Number.isFinite(wpk.reserve)) ld.reserve = Math.max(0, Math.min((w.reserve || 0) * 2, Math.floor(wpk.reserve)));
+    }
+    p.P.weapons[wpk.w] = ld;
+    if (held !== wpk.w) delete p.P.weapons[held];
+    p.w = wpk.w;
+    p.P.current = p.w;
+    p.P.other = p.slots.find((s) => s !== p.w) || p.w;
+    p.wv++;
+    this.ev('pk', wpk.id, p.id, 'weapon', wpk.w);
     return true;
   }
 
@@ -711,9 +864,9 @@ export class Match {
     const st = ENEMIES[type];
     const e = { id: this.nextId++, type, st, x: s.x + (this.rnd() - 0.5) * 2, z: s.z + (this.rnd() - 0.5) * 2, y: 0, yaw: 0,
       hp: Math.round(st.hp * sc.hp), maxHp: Math.round(st.hp * sc.hp), spd: st.speed * sc.speed * (0.92 + this.rnd() * 0.16), dmg: sc.damage,
-      cool: 0.8 + this.rnd(), tcool: 1 + this.rnd() * 2, tackle: 0, tdir: null, ncool: 1 + this.rnd(), bcool: 2, haste: 0, state: 'walk', act: 0,
+      cool: 0.8 + this.rnd(), tcool: 1 + this.rnd() * 2, gcool: 0, tackle: 0, tdir: null, ncool: 1 + this.rnd(), bcool: 2, haste: 0, state: 'walk', act: 0,
       target: null, retarget: 0, route: null, hist: [], chk: { x: 0, z: 0, t: 0 }, detour: null, los: false, losT: 0, flash: 0, strafe: this.rnd() < 0.5 ? 1 : -1, strafeT: 0, dead: false,
-      side: this.rnd() < 0.5 ? 1 : -1, hold: false, aiming: false, aimT: 0, burstLeft: 0, burstT: 0, repos: null, reposT: 2 + this.rnd() * 3,
+      side: this.rnd() < 0.5 ? 1 : -1, hold: false, aiming: false, aimT: 0, burstLeft: 0, burstT: 0, repos: null, reposT: 2 + this.rnd() * 3, reposLeft: 0,
       stunUntil: 0, jit: 0, jx: 0, jz: 0, wolf: false, shiftT: st.shift ? st.shift.every * this.rnd() : 0, wailT: st.wail ? 3 + this.rnd() * 3 : 0, blinkT: st.blink ? st.blink.every : 0,
       climb: null, swoop: 0, rise: 0, fortRoute: null, leapS: null, lcool: st.leap ? 1.5 + this.rnd() * 2 : 0, grabT: 0, recover: 0 };
     e.y = groundAt(e.x, e.z, 50);
@@ -739,6 +892,8 @@ export class Match {
       }
       const st = e.st;
       e.cool -= dt; e.tcool -= dt; e.ncool -= dt; e.bcool -= dt; e.strafeT -= dt; e.lcool -= dt;
+      if (e.gcool > 0) e.gcool -= dt;
+      if (e.reposLeft > 0) e.reposLeft -= dt;
       e.aimT -= dt; e.burstT -= dt; e.reposT -= dt;   // the tell, the burst and the search for cover
       if (e.act > 0) e.act -= dt;
       e.retarget -= dt;
@@ -763,6 +918,7 @@ export class Match {
       if (st.fly) { this.flyer(e, tg, spd, dt); continue; }
       if (st.etereo) { this.etereo(e, tg, spd, dt, ps); continue; }
       if (st.role === 'ranged') { this.aiRanged(e, tg, spd, dt); continue; }
+      const eStair = onFortStair(e.x, e.z, e.y);
       const goal = this.goalFor(e, tg, dt);
       let dx = goal.x - e.x, dz = goal.z - e.z; const gd = Math.hypot(dx, dz) || 1; dx /= gd; dz /= gd;
       const tdx = tg.x - e.x, tdz = tg.z - e.z, d = Math.hypot(tdx, tdz) || 1;
@@ -773,33 +929,44 @@ export class Match {
       if (st.leap && e.lcool <= 0 && direct && e.los && d >= st.leap.min && d <= st.leap.range && Math.abs(tg.y - e.y) < (st.leap.dy || 3.5) && this.leapOk(e, tg)) {
         e.leapS = { ph: 'wind', t: st.leap.windup }; e.state = 'windup'; e.yaw = Math.atan2(-tdx, -tdz); this.ev('ag', e.id); this.stepEnemy(e, 0, 0, 0, dt, tg); continue;
       }
-      if (st.grab && close && e.cool <= 0) { e.grabT = st.grab.windup; e.state = 'grab'; this.ev('gb', e.id); this.stepEnemy(e, 0, 0, 0, dt, tg); continue; }
+      if (st.grab && close && e.cool <= 0 && e.gcool <= 0) { e.grabT = st.grab.windup; e.state = 'grab'; this.ev('gb', e.id); this.stepEnemy(e, 0, 0, 0, dt, tg); continue; }
       if (e.tackle > 0) { // the tackle / pounce
         e.tackle -= dt; e.state = 'tackle';
         vx = e.tdir.x; vz = e.tdir.z; spd = e.spd * st.tackle.speed;
         for (const p of ps) if (Math.hypot(p.x - e.x, p.z - e.z) < st.reach + 0.3 && Math.abs(p.y - e.y) < 1.6) { this.hurtPlayer(p, st.tackle.damage * e.dmg, e, null, 'tackle'); e.tackle = 0; e.cool = st.every; break; }
-      } else if (close && st.grab) { e.state = 'idle';
       } else if (close) {
         e.state = 'hit';
-        if (e.cool <= 0) { e.cool = st.every; e.act = 0.3; this.hurtPlayer(tg, st.hit * e.dmg, e, null, e.type); }
-      } else if (st.tackle && direct && e.los && d < st.tackle.range && d > 2.2 && e.tcool <= 0 && (!st.shift || e.wolf)) {
+        if (e.cool <= 0 && st.hit > 0) { e.cool = st.every; e.act = 0.3; this.hurtPlayer(tg, st.hit * e.dmg, e, null, e.type); }
+      } else if (st.tackle && direct && e.los && !eStair && Math.abs(tg.y - e.y) < 1.1 && d < st.tackle.range && d > 2.2 && e.tcool <= 0 && (!st.shift || e.wolf)
+        && wallDist({ x: e.x, y: e.y + 0.55, z: e.z }, { x: tdx / d, y: 0, z: tdz / d }, Math.min(d, 3.2), true) >= Math.min(d, 3.2) - 0.15) {
         e.tackle = st.tackle.time; e.tcool = st.tackle.cool; e.tdir = { x: tdx / d, z: tdz / d }; e.state = 'tackle'; this.ev('tk', e.id);
         vx = e.tdir.x; vz = e.tdir.z; spd = e.spd * st.tackle.speed;
       } else { vx = dx; vz = dz; }
       // they come round you instead of piling into the same spot: the horde spreads out and closes in
-      if (d < 8 && direct && e.state !== 'hit' && e.state !== 'tackle') {
+      const deckHere = onFortDeck(e.x, e.z, e.y);
+      if (d < 8 && direct && !eStair && e.state !== 'hit' && e.state !== 'tackle') {
         // the closer they get the less they push off, so they still arrive: they spread out, they do not orbit
-        const ring = Math.max(0, Math.min(1, (d - st.reach) / 5));
-        const tan = { x: -tdz / d * e.side, z: tdx / d * e.side };
+        let ring = Math.max(0, Math.min(1, (d - st.reach) / 5));
+        let tan = { x: -tdz / d * e.side, z: tdx / d * e.side };
+        if (deckHere) {
+          const sx = e.x + tan.x * 1.1, sz = e.z + tan.z * 1.1;
+          if (Math.abs(sx) > 4.9 || sz < deckHere.z0 + 0.9 || sz > deckHere.z1 - 0.9) {
+            e.side = -e.side;
+            tan = { x: -tan.x, z: -tan.z };
+            ring *= 0.45;
+          }
+        }
         vx = vx * (1 - 0.5 * ring) + tan.x * 0.5 * ring; vz = vz * (1 - 0.5 * ring) + tan.z * 0.5 * ring;
       }
       // a farmer throws his pitchfork on the way in and a chupacabra spits: they still keep coming
       const lob = this.projOf(e);
       if (lob) this.fireProjectile(e, tg, lob, !e.hold && e.los && d > st.reach + 0.8 && d < lob.range);
-      // the chupacabra never moves in a straight line for long: little sideways jerks
-      if (st.jitter && e.state === 'walk') { e.jit -= dt; if (e.jit <= 0) { e.jit = 0.2 + this.rnd() * 0.45; const a = (this.rnd() - 0.5) * 1.6; e.jx = -vz * a; e.jz = vx * a; } vx += e.jx; vz += e.jz; }
+      // the chupacabra never moves in a straight line for long: little sideways jerks (only in the open, never on stairs)
+      if (st.jitter && direct && !eStair && e.state === 'walk') { e.jit -= dt; if (e.jit <= 0) { e.jit = 0.2 + this.rnd() * 0.45; const a = (this.rnd() - 0.5) * 1.6; e.jx = -vz * a; e.jz = vx * a; } vx += e.jx; vz += e.jz; }
       this.blessFoes(e);
+      const xBefore = e.x, zBefore = e.z;
       this.stepEnemy(e, vx, vz, spd, dt, tg);
+      if (e.tackle > 0 && Math.hypot(e.x - xBefore, e.z - zBefore) < spd * dt * 0.25) e.tackle = 0;
     }
   }
   // What it throws or fires, if it throws or fires anything at all.
@@ -815,7 +982,7 @@ export class Match {
   }
 
   // The horde is not a firing squad. Only so many of them may press an attack at the same time, per player:
-  // the rest circle, shout and wait their turn. Without this, wave 8 is a wall of bullets and nobody has a chance.
+  // the rest still stalk, flank and close in until a slot opens.
   assignTokens(ps) {
     const cap = this.shooters;
     const per = new Map(ps.map((p) => [p.id, 0]));
@@ -826,12 +993,15 @@ export class Match {
       if (!p || p.state !== 'alive' || !p.joined) { e.hold = false; continue; }
       const d = Math.hypot(e.x - p.x, e.z - p.z);
       if (d > 48) { e.hold = false; continue; }
-      cands.push({ e, p, d, shooter: !!this.projOf(e) });
+      const pr = this.projOf(e);
+      if (!pr) { e.hold = false; continue; }
+      const active = e.aiming || e.burstLeft > 0 ? 1 : 0;
+      const ready = e.los && d < (pr.range || 40) ? 1 : 0;
+      cands.push({ e, p, d, active, ready });
     }
-    // the ones who can shoot from far away go first; the rest of the queue is by how close they are
-    cands.sort((a, b) => (b.shooter - a.shooter) || (a.d - b.d));
+    // active/LOS shooters get tokens first; blocked or distant shooters don't hog firing slots
+    cands.sort((a, b) => (b.active - a.active) || (b.ready - a.ready) || (a.d - b.d));
     for (const c of cands) {
-      if (!c.shooter) { c.e.hold = false; continue; }
       const n = per.get(c.p.id) || 0;
       if (n >= cap) { c.e.hold = true; continue; }
       per.set(c.p.id, n + 1);
@@ -857,27 +1027,47 @@ export class Match {
     e.los = wallDist(o, { x: to.x / l, y: to.y / l, z: to.z / l }, l) >= l - 0.4;
     return e.los;
   }
-  // A shooter does not come at you. It holds its distance, slides sideways, breaks the line when you have had a
-  // good look at it, and fires in bursts with a tell in front of every volley.
+  // A shooter holds an aggressive vantage, exits under-fort blind spots, stalks while waiting its turn,
+  // flanks to new open sightlines, and fires in bursts with a clear tell.
   aiRanged(e, tg, spd, dt) {
     const pr = this.projOf(e);
     const dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
     this.updateLos(e, tg, dt);
+    const needRoute = buildingAt(e.x, e.z) !== buildingAt(tg.x, tg.z)
+      || !!fortAt(e.x, e.z, e.y)
+      || !!onFortStair(e.x, e.z, e.y)
+      || (!!onFortDeck(e.x, e.z, e.y) && !onFortDeck(tg.x, tg.z, tg.y));
     let vx = 0, vz = 0;
-    if (e.hold) {
-      // no shot this round: it hangs back at the edge of the fight and waits its turn
-      const g = this.around(e, { x: tg.x - dx / d * (pr.keep + 7), z: tg.z - dz / d * (pr.keep + 7) }, null);
-      vx = g.x - e.x; vz = g.z - e.z;
-      e.state = 'idle';
-    } else if (!e.los) {
-      // no line on you: come round until there is one
+    if (needRoute || !e.los) {
+      // under a fort, across a doorway, or blocked by cover: route around/up to get a real attack angle
       e.repos = null;
-      const g = this.around(e, tg, null);
+      const g = this.goalFor(e, tg, dt);
       vx = g.x - e.x; vz = g.z - e.z;
       e.state = 'walk';
-    } else if (e.repos) {
-      vx = e.repos.x - e.x; vz = e.repos.z - e.z;
-      if (Math.hypot(vx, vz) < 1.2) e.repos = null;
+    } else if (e.hold) {
+      // token queue full: still stalk, flank, and melee up close — never go idle
+      if (d < e.st.reach && Math.abs(tg.y - e.y) < 1.6) {
+        e.state = 'hit';
+        if (e.cool <= 0 && e.st.hit > 0) { e.cool = e.st.every; e.act = 0.3; this.hurtPlayer(tg, e.st.hit * e.dmg, e, null, e.type); }
+      } else {
+        e.state = 'walk';
+        if (d > pr.keep * 1.15) {
+          const g = this.around(e, tg, null);
+          vx = g.x - e.x; vz = g.z - e.z;
+        } else if (d < pr.keep * 0.65) {
+          const g = this.around(e, { x: tg.x - (dx / d) * pr.keep, z: tg.z - (dz / d) * pr.keep }, null);
+          vx = g.x - e.x; vz = g.z - e.z;
+        } else {
+          if (e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = 1.1 + this.rnd() * 1.6; }
+          const sx = (-dz / d) * e.strafe + (dx / d) * 0.25, sz = (dx / d) * e.strafe + (dz / d) * 0.25;
+          const g = this.around(e, { x: e.x + sx * 3, z: e.z + sz * 3 }, null);
+          vx = g.x - e.x; vz = g.z - e.z;
+        }
+      }
+    } else if (e.repos && e.reposLeft > 0) {
+      const g = this.around(e, e.repos, null);
+      vx = g.x - e.x; vz = g.z - e.z;
+      if (Math.hypot(e.repos.x - e.x, e.repos.z - e.z) < 1.2) e.repos = null;
       e.state = 'walk';
     } else if (d < pr.keep * 0.7) { vx = -dx / d; vz = -dz / d; e.state = 'walk'; }     // too close: back off
     else if (d > pr.keep * 1.25) { vx = dx / d; vz = dz / d; e.state = 'walk'; }          // too far: come in
@@ -886,27 +1076,31 @@ export class Match {
       vx = -dz / d * e.strafe; vz = dx / d * e.strafe;
       e.state = 'walk';
     }
-    // every so often it goes looking for a corner the player cannot see it from
-    if (e.reposT <= 0) { e.reposT = 6 + this.rnd() * 5; e.repos = this.pickCover(e, tg, pr); }
+    if (e.repos && e.reposLeft <= 0) e.repos = null;
+    // every so often pick an open flanking vantage with line of sight (never hiding behind walls or under forts)
+    if (e.reposT <= 0) { e.reposT = 6 + this.rnd() * 5; e.repos = this.pickCover(e, tg, pr); if (e.repos) e.reposLeft = 2.5; }
     e.yaw = Math.atan2(-dx, -dz);   // it always faces you, so the tell reads
     this.blessFoes(e);
     this.fireProjectile(e, tg, pr, !e.hold && e.los && d < pr.range);
     this.stepEnemy(e, vx, vz, spd, dt, tg);
   }
-  // Somewhere out of the player's sight: off to one side, round a corner.
+  // Open flanking vantage with clear LOS onto the player (never inside solids, buildings, or under forts).
   pickCover(e, tg, pr) {
     const dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
     const px = -dz / d, pz = dx / d;
-    const R = pr.keep * (1 + this.rnd() * 0.6);
+    const R = pr.keep * (0.85 + this.rnd() * 0.45);
     let best = null, score = -Infinity;
-    for (const s of [-1, 1]) for (const rr of [R, R * 1.5]) {
+    for (const s of [-1, 1]) for (const rr of [R, R * 1.25]) {
       const x = tg.x + px * s * rr, z = tg.z + pz * s * rr;
-      if (!inCanyon(x, z, 0.8)) continue;
-      const o = { x, y: groundAt(x, z, 50) + 1.5, z };
+      if (!inCanyon(x, z, 1.0) || buildingAt(x, z) || fortAt(x, z)) continue;
+      const gy = groundAt(x, z, 50);
+      if (!outdoorClear(x, z, gy, e.st.radius, Math.min(e.st.height, 2.2))) continue;
+      const o = { x, y: gy + e.st.height * 0.85, z };
       const to = { x: tg.x - o.x, y: tg.y + 1.2 - o.y, z: tg.z - o.z };
       const l = Math.hypot(to.x, to.y, to.z) || 1;
-      const hidden = wallDist(o, { x: to.x / l, y: to.y / l, z: to.z / l }, l) < l - 0.5;
-      const sc = (hidden ? 2 : 0) - Math.hypot(x - e.x, z - e.z) / 60;
+      const clearShot = wallDist(o, { x: to.x / l, y: to.y / l, z: to.z / l }, l) >= l - 0.5;
+      if (!clearShot) continue;
+      const sc = 2 - Math.hypot(x - e.x, z - e.z) / 50;
       if (sc > score) { score = sc; best = { x, z }; }
     }
     return best;
@@ -1011,7 +1205,7 @@ export class Match {
     if (tg) e.yaw = Math.atan2(-(tg.x - e.x), -(tg.z - e.z));
     this.stepEnemy(e, 0, 0, 0, dt, tg);
     if (e.grabT > 0) return;
-    e.grabT = 0; e.cool = g.cool; e.act = 0.5;
+    e.grabT = 0; e.gcool = g.cool; e.cool = e.st.every; e.act = 0.5;
     const hit = tg && tg.state === 'alive' && !tg.seat && Math.hypot(tg.x - e.x, tg.z - e.z) < g.reach && Math.abs(tg.y - e.y) < 1.6;
     if (hit) this.hurtPlayer(tg, g.damage * e.dmg, e, null, 'abrazo');
     this.ev('gs', e.id, hit ? 1 : 0);
@@ -1038,11 +1232,13 @@ export class Match {
     e.y += Math.max(-2 * dt, Math.min(1.6 * dt, want - e.y)); if (e.y < floor) e.y = floor;
     e.yaw = Math.atan2(-dx, -dz);
   }
-  // La Lechuza circles high, then dives at your head when she can see you out in the open
+  // La Lechuza circles high, dives at open targets, and swoops down to doorways when players camp indoors
   flyer(e, tg, spd, dt) {
     const st = e.st, dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
-    const ground = terrain(e.x, e.z), cruise = Math.max(ground, tg.y) + st.fly.cruise;
-    const indoors = !!buildingAt(tg.x, tg.z) || !!fortAt(tg.x, tg.z, tg.y);
+    const ground = terrain(e.x, e.z);
+    const tb = buildingAt(tg.x, tg.z), tf = fortAt(tg.x, tg.z, tg.y);
+    const indoors = !!tb || !!tf;
+    let cruise = Math.max(ground, tg.y) + st.fly.cruise;
     let vx = dx / d, vz = dz / d, vy = 0;
     if (e.swoop > 0) {
       e.swoop -= dt; e.state = 'swoop';
@@ -1053,8 +1249,20 @@ export class Match {
       if (insideSolid({ x: nx, y: ny, z: nz })) { e.swoop = 0; e.rise = 1; } else { e.x = nx; e.y = ny; e.z = nz; }
     } else {
       if (e.rise > 0) e.rise -= dt;
-      if (d < st.fly.near && !indoors && e.rise <= 0 && e.cool <= 0) { e.swoop = 1.6; this.ev('sh', e.id); }
-      if (d < 5 && e.swoop <= 0) { vx = -dz / d; vz = dx / d; } // circle overhead
+      if (d < st.fly.near && e.rise <= 0 && e.cool <= 0) {
+        if (!indoors) { e.swoop = 1.6; this.ev('sh', e.id); }
+        else {
+          const ops = tb ? OPENINGS.filter((o) => o.b === tb.id && o.door) : (tf?.doors || []);
+          const door = ops.slice().sort((a, b) => Math.hypot(a.out.x - e.x, a.out.z - e.z) - Math.hypot(b.out.x - e.x, b.out.z - e.z))[0];
+          if (door) {
+            const tx = door.out.x, tz = door.out.z, dd = Math.hypot(tx - e.x, tz - e.z) || 1;
+            vx = (tx - e.x) / dd; vz = (tz - e.z) / dd;
+            cruise = tg.y + 1.25;
+            if (Math.hypot(door.out.x - e.x, door.out.z - e.z) < 3.5 && Math.abs(e.y - cruise) < 1.8) { e.swoop = 1.4; this.ev('sh', e.id); }
+          }
+        }
+      }
+      if (d < 5 && !indoors && e.swoop <= 0) { vx = -dz / d; vz = dx / d; } // circle overhead
       e.x += vx * spd * dt; e.z += vz * spd * dt;
       e.y += Math.max(-4 * dt, Math.min(5 * dt, cruise - e.y));
     }
@@ -1067,8 +1275,17 @@ export class Match {
     if (e.detour && (vx || vz)) { e.detour.t -= dt; vx = e.detour.x; vz = e.detour.z; if (e.detour.t <= 0) e.detour = null; }
     const vl = Math.hypot(vx, vz); if (vl > 1) { vx /= vl; vz /= vl; }
     const px = e.x, pz = e.z, py = e.y;
+    const onStairBefore = onFortStair(px, pz, py);
     e.x += vx * spd * dt; e.z += vz * spd * dt;
-    for (const o of this.enemies) { if (o === e || o.dead || o.st.fly || o.st.etereo) continue; const ox = e.x - o.x, oz = e.z - o.z, od = Math.hypot(ox, oz), mm = (st.radius + o.st.radius) * 0.9; if (od < mm && od > 1e-4 && Math.abs(o.y - e.y) < 1.5) { e.x += ox / od * (mm - od) * 0.5; e.z += oz / od * (mm - od) * 0.5; } }
+    for (const o of this.enemies) {
+      if (o === e || o.dead || o.st.fly || o.st.etereo) continue;
+      const ox = e.x - o.x, oz = e.z - o.z, od = Math.hypot(ox, oz), mm = (st.radius + o.st.radius) * 0.9;
+      if (od < mm && od > 1e-4 && Math.abs(o.y - e.y) < 1.5) {
+        const pushK = onStairBefore ? 0.15 : 0.5;
+        const pushX = onStairBefore && o.st.heavy ? 0 : ox / od * (mm - od) * pushK;
+        e.x += pushX; e.z += oz / od * (mm - od) * pushK;
+      }
+    }
     for (const p of this.players.values()) { if (!p.joined || !p.online || p.state === 'dead' || p.seat) continue; const ox = e.x - p.x, oz = e.z - p.z, od = Math.hypot(ox, oz), mm = st.radius + P_RADIUS * 0.9; if (od < mm && od > 1e-4 && Math.abs(p.y - e.y) < 1.5) { e.x = p.x + ox / od * mm; e.z = p.z + oz / od * mm; } }
     const dx = e.x - px, dz = e.z - pz;
     e.x = px; e.z = pz;
@@ -1081,7 +1298,27 @@ export class Match {
     e.chk.t += dt;
     if (e.chk.t > 0.8) {
       const moved = Math.hypot(e.x - e.chk.x, e.z - e.chk.z);
-      if (moved < 0.35 && vl > 0.3 && !e.detour && e.state === 'walk') { const sgn = this.rnd() < 0.5 ? 1 : -1; e.detour = { x: -vz * sgn, z: vx * sgn, t: 0.9 }; e.stuck = (e.stuck || 0) + 1; } else if (moved > 1) e.stuck = 0;
+      if (moved < 0.35 && vl > 0.3 && !e.detour && e.state === 'walk') {
+        const stairNow = onFortStair(e.x, e.z, e.y);
+        if (stairNow) {
+          const cx = stairNow.id === 'norte' ? 7.0 : -7.0;
+          const nudge = Math.sign(cx - e.x) || 1;
+          e.detour = { x: nudge * 0.35, z: vz >= 0 ? 0.9 : -0.9, t: 0.45 };
+        } else {
+          const org = { x: e.x, y: e.y + 0.55, z: e.z };
+          const lFree = wallDist(org, { x: -vz, y: 0, z: vx }, 2.2, true);
+          const rFree = wallDist(org, { x: vz, y: 0, z: -vx }, 2.2, true);
+          const sgn = lFree > rFree + 0.1 ? 1 : rFree > lFree + 0.1 ? -1 : (this.rnd() < 0.5 ? 1 : -1);
+          e.detour = { x: -vz * sgn, z: vx * sgn, t: 0.9 };
+        }
+        e.stuck = (e.stuck || 0) + 1;
+        if (e.stuck >= 2) { e.route = null; e.door = null; e.repos = null; e.side = -e.side; e.strafe = -e.strafe; }
+        if (e.stuck >= 4 && !buildingAt(e.x, e.z) && !fortAt(e.x, e.z, e.y)) {
+          const esc = nearestOutdoor(e.x, e.z, e.y, st.radius, Math.min(st.height, 2.2));
+          if (esc.moved) { e.x = esc.x; e.y = esc.y; e.z = esc.z; e.fortRoute = null; e.detour = null; }
+          e.stuck = 0;
+        }
+      } else if (moved > 1) e.stuck = 0;
       e.chk = { x: e.x, z: e.z, t: 0 };
     }
   }
@@ -1112,31 +1349,55 @@ export class Match {
       return to;
     }
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
+    const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
+    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id);
     const doorStep = (f, out) => {
-      if (!e.door || e.door.f !== f.id || e.door.out !== out) { const dd = f.doors.map((d) => ({ d, k: Math.hypot((out ? d.in : d.out).x - e.x, (out ? d.in : d.out).z - e.z) })).sort((a, b) => a.k - b.k)[0].d; e.door = { f: f.id, out, d: dd, stage: 0 }; }
+      const dest = out ? (fort?.id === f.id ? FORT_ROUTES[f.id][0][0] : tg) : null;
+      if (!e.door || e.door.f !== f.id || e.door.out !== out) {
+        const dd = f.doors.map((d) => ({
+          d,
+          k: Math.hypot((out ? d.in : d.out).x - e.x, (out ? d.in : d.out).z - e.z)
+            + (out && dest ? 0.85 * Math.hypot(dest.x - d.out.x, dest.z - d.out.z) : 0),
+        })).sort((a, b) => a.k - b.k)[0].d;
+        e.door = { f: f.id, out, d: dd, stage: 0 };
+      }
       const a = out ? e.door.d.in : e.door.d.out, b = out ? e.door.d.out : e.door.d.in;
       if (e.door.stage === 1 && !near(a, 1.8)) e.door.stage = 0;
       if (e.door.stage === 0 && near(a, 0.9)) e.door.stage = 1;
       if (e.door.stage === 0) return out ? a : this.around(e, a, null);
       return b;
     };
-    // inside a fort's ground floor and target isn't in that same ground floor: step out through a doorway first
+    // inside a fort's ground floor and target isn't in that same ground floor: step out through the nearest useful doorway first
     if (ef && ef !== tf) { e.fortRoute = null; e.fortDown = null; return doorStep(ef, true); }
-    // a player up on a fort deck: climb the fort's single staircase
-    const fort = fortRects.find((f) => tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5);
-    const upTop = fort && e.y > fort.y + 2.4 && e.x > fort.x0 && e.x < fort.x1 && e.z > fort.z0 && e.z < fort.z1;
+    // both on the same staircase: chase straight up or down the tread
+    if (tgStair && eStair?.id === tgStair.id) {
+      e.door = null; e.fortDown = null;
+      return { x: tgStair.id === 'norte' ? 7.0 : -7.0, z: tg.z, direct: false };
+    }
+    // a player up on a fort deck or staircase: climb the fort's single staircase
+    const clearX = e.fortRoute?.f === fort?.id ? 5.05 : 5.55;
+    const upTop = fort && e.y > fort.y + 2.5 && e.x > fort.x0 && e.x < fort.x1 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1;
     if (fort && !upTop) {
       e.door = null; e.fortDown = null;
       const way = FORT_ROUTES[fort.id][0];
       if (!e.fortRoute || e.fortRoute.f !== fort.id) {
-        const hi = e.y - fort.y; // already partway up the stair: carry on from there
-        e.fortRoute = { f: fort.id, way, step: hi > 3 ? 2 : hi > 0.3 ? 1 : 0 };
+        const hi = e.y - fort.y;
+        const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
+        e.fortRoute = { f: fort.id, way, step: onTopLanding ? 2 : hi > 0.3 ? 1 : 0 };
       }
       const fr = e.fortRoute;
-      if (fr.step < way.length && near(way[fr.step], fr.step === 0 ? 1.1 : 0.9)) fr.step++;
-      if (fr.step >= way.length) fr.step = way.length - 1; // keep stepping onto the deck until we're actually on it
+      if (fr.step === 0) {
+        const alignTol = Math.max(0.45, 0.85 - Math.max(0, e.st.radius - 0.45));
+        if (near(way[0], 1.0) && Math.abs(e.x - way[0].x) <= alignTol) fr.step = 1;
+      } else if (fr.step < way.length && near(way[fr.step], 0.9)) {
+        fr.step++;
+      }
+      if (fr.step >= way.length) fr.step = way.length - 1; // keep stepping onto the deck until clear of the battlement
       if (fr.step === 1 && e.y < fort.y + 0.3 && !near(way[0], 2.5)) fr.step = 0; // knocked off the bottom: go round again
-      if (fr.step < way.length) { if (fr.step === 0) { const g = this.around(e, way[0], null); g.direct = false; return g; } return { x: way[fr.step].x, z: way[fr.step].z, direct: false }; }
+      if (fr.step < way.length) {
+        if (fr.step === 0) { const g = this.around(e, way[0], null); g.direct = false; return g; }
+        return { x: way[fr.step].x, z: way[fr.step].z, direct: false };
+      }
     } else e.fortRoute = null;
     // on top of a fort (or high on its stair) while the target is down below: walk back down the staircase
     const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6);
@@ -1175,9 +1436,10 @@ export class Match {
       let best = null, bd = Infinity;
       for (const c of cs) {
         if (Math.hypot(c.x - e.x, c.z - e.z) < 0.6) continue;
+        const blockedCorner = insideSolid({ x: c.x, y: groundAt(c.x, c.z, 50) + 0.6, z: c.z });
         const cost = Math.hypot(c.x - e.x, c.z - e.z) + Math.hypot(p.x - c.x, p.z - c.z)
           + (segHitsRect(e, c, r, r.rock ? 0.05 : 0.3) ? 40 : 0) + (segHitsRect(c, p, r, 0.3) ? 20 : 0)
-          + (hitObs(c, r) || (r.rock && segHitObs(e, c)) ? 80 : 0);
+          + (hitObs(c, r) || (r.rock && segHitObs(e, c)) || blockedCorner ? 80 : 0);
         if (cost < bd) { bd = cost; best = c; }
       }
       if (best) return { x: best.x, z: best.z, via: true };
@@ -1323,8 +1585,24 @@ export class Match {
       p.actWas = p.act; return;
     }
     p.rev = 0; p.revOf = null;
+    // a ground gun: press ACTION to swap with your held gun (or pick up into open slot)
+    let wpk = null, wpkDist = Infinity;
+    for (const k of this.pickups) {
+      if (k.kind !== 'weapon' || !k.w || p.slots.includes(k.w)) continue;
+      const d = Math.hypot(k.x - p.x, k.z - p.z);
+      if (d < 2.1 && Math.abs(k.y - p.y) < 1.8 && d < wpkDist) { wpk = k; wpkDist = d; }
+    }
     // the elote man: a heal plus a full refill of the gun in hand, once per wave per player (server-authoritative)
-    if (Math.hypot(ELOTE.x - p.x, ELOTE.z - p.z) < ELOTE.range && Math.abs(p.y - terrain(ELOTE.x, ELOTE.z)) < 1.6) {
+    const atElote = Math.hypot(ELOTE.x - p.x, ELOTE.z - p.z) < ELOTE.range && Math.abs(p.y - terrain(ELOTE.x, ELOTE.z)) < 1.6;
+    const stn = STATIONS.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < MATCH.buyRange && Math.abs(p.y - s.y) < 1.6);
+    const br = this.barrels.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < L.BARREL.range && Math.abs(b.y - p.y) < 1.35);
+    const activeBr = br && !this.rollingBarrels.some((r) => r.f === br.f) ? br : null;
+    if (wpk && (wpkDist < 1.25 || (!atElote && !stn && !activeBr))) {
+      if (edge) this.pickupOrSwapGround(p, wpk);
+      else p.prompt = { k: p.slots.length < 2 ? 'pickup' : 'swap', label: WEAPONS[wpk.w].name, w: wpk.w };
+      p.actWas = p.act; return;
+    }
+    if (atElote) {
       const used = p.eloteWave === this.wave, full = p.P.health >= L.HEALTH.max;
       if (edge && !used) {
         if (!full) L.heal(p.P, MATCH.elote.heal);
@@ -1336,7 +1614,6 @@ export class Match {
       p.prompt = { k: 'elote', label: used ? 'Ya comiste este round' : 'ELOTE Y BALAS', ready: !used };
       p.actWas = p.act; return;
     }
-    const stn = STATIONS.find((s) => Math.hypot(s.x - p.x, s.z - p.z) < MATCH.buyRange && Math.abs(p.y - s.y) < 1.6);
     if (stn) {
       if (stn.kind === 'salsa') {
         const full = (p.salsa || 0) >= L.SALSA.max;
@@ -1353,21 +1630,21 @@ export class Match {
       if (edge) {
         if (p.pts >= stn.cost) {
           p.pts -= stn.cost;
-          if (stn.kind === 'ammo') p.ammo++; else L.addGrenade(p.P, 2, 'frag', L.streakTier(p.streak)?.extraNade || 0);
+          if (stn.kind === 'ammo') { p.ammo++; for (const wid of Object.keys(p.P.weapons)) L.addAmmo(p.P, wid, L.ammoPack(wid)); }
+          else L.addGrenade(p.P, 2, 'frag', L.streakTier(p.streak)?.extraNade || 0);
           this.ev('buy', p.id, stn.kind);
         } else this.ev('broke', p.id);
       }
       p.prompt = { k: 'buy', label: stn.label, cost: stn.cost };
       p.actWas = p.act; return;
     }
-    const br = this.barrels.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < L.BARREL.range && Math.abs(b.y - p.y) < 1.35);
-    if (br && !this.rollingBarrels.some((r) => r.f === br.f)) {
-      if (br.ready) {
-        if (edge) this.kickBarrel(p, br);
+    if (activeBr) {
+      if (activeBr.ready) {
+        if (edge) this.kickBarrel(p, activeBr);
         p.prompt = { k: 'barrel', label: 'PATEAR BARRIL', ready: true };
       } else {
         if (edge) {
-          if (p.pts >= L.BARREL.cost) { p.pts -= L.BARREL.cost; br.ready = true; this.ev('buy', p.id, 'barrel'); }
+          if (p.pts >= L.BARREL.cost) { p.pts -= L.BARREL.cost; activeBr.ready = true; this.ev('buy', p.id, 'barrel'); }
           else this.ev('broke', p.id);
         }
         p.prompt = { k: 'buy', label: 'OTRO BARRIL', cost: L.BARREL.cost };
@@ -1732,7 +2009,7 @@ export class Match {
     const p = this.players.get(id);
     if (!p || !p.joined) return { id, in: false, look: p ? L.lookStr(p.look) : undefined };
     const me = { id, in: true, st: p.state, sh: Math.round(p.P.shield), hp: Math.round(p.P.health), nd: [p.P.nades.frag, p.P.nades.sticky], sl: p.salsa || 0, pts: p.pts, ag: p.ammo,
-      cd: p.state === 'downed' ? Math.max(0, Math.ceil(p.until - this.t)) : 0, pr: p.prompt, ws: p.slots.slice(), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
+      cd: p.state === 'downed' ? Math.max(0, Math.ceil(p.until - this.t)) : 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
       pw: p.power?.id || null, pwl: p.power ? r2(Math.max(0, p.power.until - this.t)) : 0, hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
     if (p.corr) { me.corr = p.corr; p.corr = null; }
     if (p.seat === 'd' && this.jeep?.corr) { me.vc = this.jeep.corr; this.jeep.corr = null; }
