@@ -14,7 +14,6 @@ import { Foreman } from './foreman.js';
 import { isPhoneRequest } from './foremanTyping.js';
 /** A phone, from the request itself (client hint or User-Agent), for the Foreman's temporary phone pace. */
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
-import { creditStall5Refunds } from './stallRefund.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
@@ -168,10 +167,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
   } catch (e) { console.error('[battles] backfill', e); }
-  try {
-    const refund = creditStall5Refunds({ store: service.store, accounts, foreman, now: service.now });
-    if (refund.credited.length) console.log('[stall-refund]', refund.credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
-  } catch (e) { console.error('[stall-refund]', e); }
   try {
     const { credited } = creditGearRefunds({ store: service.store, accounts, now: service.now });
     if (credited.length) console.log('[gear-refund]', credited.map((c) => `${c.name} +$${c.amount}`).join(', '));
