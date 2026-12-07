@@ -154,6 +154,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let bmNext = 0;
   const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24);
   const blasts = [];
+  // Blast flashes and rings come back to a pool per look and are never disposed mid-fight: freeing the last material
+  // of a kind lets three drop its shader, and the next blast would link it all over again. Spares wait hidden in the scene.
+  const BLAST_LOOK = { add: { blending: THREE.AdditiveBlending, fog: false }, addBoth: { blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }, plain: { side: THREE.DoubleSide } };
+  const blastPool = { add: [], addBoth: [], plain: [] };
+  function blastMesh(look, geo, color, op, x, y, z) {
+    let m = blastPool[look].pop();
+    if (!m) { m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...BLAST_LOOK[look] })); m.userData.look = look; scene.add(m); }
+    m.geometry = geo; m.material.color.setHex(color); m.material.opacity = op;
+    m.position.set(x, y, z); m.rotation.set(0, 0, 0); m.scale.setScalar(1); m.renderOrder = 0; m.visible = true; // rotation.set resets the quaternion too
+    return m;
+  }
   // one real light flashes with each blast; it is always in the scene (dark) so lighting it compiles nothing mid-fight
   const blastLight = gfxTier === 'low' ? null : new THREE.PointLight(0xffc070, 0, 20, 1.5);
   if (blastLight) scene.add(blastLight);
@@ -206,8 +217,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.visible = true; m.position.set(pos.x, pos.y + 1.2, pos.z); m.rotation.set(R() * 3, R() * 3, R() * 3); m.material.opacity = 0.9;
       shards.push({ m, vx: Math.cos(a) * Math.cos(e) * sp, vy: Math.sin(e) * sp + 3, vz: Math.sin(a) * Math.cos(e) * sp, sx: (R() - 0.5) * 30 * spin, sy: (R() - 0.5) * 30 * spin, sz: (R() - 0.5) * 30 * spin, life: 0.55 });
     }
-    const rg = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: hexOf(SHIELD_COL), transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
-    rg.position.set(pos.x, pos.y + 1.2, pos.z); rg.quaternion.copy(camera.quaternion); scene.add(rg);
+    const rg = blastMesh('addBoth', ringGeo, hexOf(SHIELD_COL), 0.9, pos.x, pos.y + 1.2, pos.z); rg.quaternion.copy(camera.quaternion);
     blasts.push({ m: rg, life: 0.35, dur: 0.35, big: 2.2, op: 0.9 });
   }
   function tickShards(dt) {
@@ -224,14 +234,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // a round that lands: a hot flash, a few sparks and a thin ring, in the colour of whatever it hit
   const AXIS_Z = new THREE.Vector3(0, 0, 1);
   function plasmaBurst(x, y, z, color, dir, size = 1) {
-    const fl = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    fl.position.set(x, y, z); fl.rotation.set(R() * 3, R() * 3, R() * 3); scene.add(fl);
+    const fl = blastMesh('add', flashGeo, color, 1, x, y, z); fl.rotation.set(R() * 3, R() * 3, R() * 3);
     blasts.push({ m: fl, life: 0.14, dur: 0.14, big: 1.5 * size, op: 0.95, ease: true });
     if (!reduceMotion) { // the ring races out along the shot; without motion it stays a flash
-      const rg = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
-      rg.position.set(x, y, z);
+      const rg = blastMesh('addBoth', ringGeo, color, 0.7, x, y, z);
       if (dir) rg.quaternion.setFromUnitVectors(AXIS_Z, new THREE.Vector3(dir.x, dir.y, dir.z).normalize());
-      scene.add(rg); blasts.push({ m: rg, life: 0.3, dur: 0.3, big: 2.4 * size, op: 0.7 });
+      blasts.push({ m: rg, life: 0.3, dur: 0.3, big: 2.4 * size, op: 0.7 });
     }
     emit(x, y, z, reduceMotion ? 3 : 8, [[1, 0.95, 0.75], [1, 0.78, 0.35]], { speed: 9, up: 2.5, life: 0.35, g: 12, drag: 2.4, look: 'spark' });
   }
@@ -342,7 +350,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
     }
-    for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
+    for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
     // players (yourself is the camera, not a model)
     const seenP = new Set();
     for (const r of s.pl) {
@@ -355,11 +363,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
     // notes, grenades, rockets and needles, pickups
-    syncSimple(ents.pj, s.pj, (kind) => makeEnemyShot(kind), s.t);
-    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => (kind === 1 ? makeSticky() : makePinata(PICADO[Math.floor(R() * PICADO.length)])), s.t);
-    syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? makeRocket() : makeNeedle()), s.t);
+    syncSimple(ents.pj, s.pj, (kind) => shapeOf(`pj${kind}`, () => makeEnemyShot(kind)), s.t);
+    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => { if (kind === 1) return shapeOf('sticky', makeSticky); const c = Math.floor(R() * PICADO.length); return shapeOf(`pinata${c}`, () => makePinata(PICADO[c])); }, s.t);
+    syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? shapeOf('rocket', makeRocket) : shapeOf('needle', makeNeedle)), s.t);
     const seenK = new Set();
-    for (const [id, kind, x, y, z, w] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = makePickup(kind, w); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y, flat: kind === 'weapon' }); } }
+    for (const [id, kind, x, y, z, w] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = kind === 'weapon' ? makePickup(kind, w) : shapeOf(`pk${kind}`, () => makePickup(kind)); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y, flat: kind === 'weapon' }); } }
     for (const [id, k] of ents.pk) if (!seenK.has(id)) { scene.remove(k.m); disposeTree(k.m); ents.pk.delete(id); }
     const brData = s.br || [3], brMask = brData[0] ?? 3;
     deckBarrels.forEach((m, i) => { m.visible = !!(brMask & (1 << i)); });
@@ -469,6 +477,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     P.nades = { frag: me.nd ? me.nd[0] : 0, sticky: me.nd ? me.nd[1] : 0 };
     return syncedFromWa;
   }
+  // projectiles and loot: each kind is built once and handed out as clones sharing its geometry and material (nothing
+  // recolours them per instance), so disposeTree leaves them be; the originals go at teardown
+  const shapes = new Map();
+  function shapeOf(key, make) { let o = shapes.get(key); if (!o) shapes.set(key, o = make()); const c = o.clone(); c.userData.shared = true; return c; }
   function syncSimple(map, rows, make, st) {
     const seen = new Set();
     for (const [id, x, y, z, kind] of rows) { seen.add(id); let o = map.get(id); if (!o) { o = { m: make(kind), kind }; o.m.position.set(x, y, z); scene.add(o.m); map.set(id, o); } lerpTo(o, x, y, z, 0, st); }
@@ -478,8 +490,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const wname = (id) => L.WEAPONS[id]?.name || id;
   // the English name of whoever did it: "you" is the only word the dictionary cannot fix on its own
   const whoEn = (id) => (id === myId ? (TR('TÚ') || 'YOU') : nameOf(id));
+  // A hidden tab has no frame loop, but the stream keeps coming: anything only drawn or heard would pile up for the
+  // paused loop and play back all at once on return. These kinds are looks and sounds only ('lp' keeps its leap path).
+  const tabHidden = () => typeof document !== 'undefined' && document.hidden;
+  const SHOW_ONLY = new Set(['s', 'sg', 'x', 'lx', 'ag']);
   function event(e) {
     const k = e[0];
+    if (SHOW_ONLY.has(k) && tabHidden()) return;
     if (k === 's') { // somebody else's round: a flash at their muzzle, a streak to where it went, and what it did there
       if (e[1] === myId) return;
       const id = WIDS[e[9]] || 'rifle', F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, b = { x: e[5], y: e[6], z: e[7] };
@@ -535,12 +552,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (near(en.to.x, en.to.z, 45)) sfx(gordo ? 'huff' : 'aguila'); if (!gordo && near(en.to.x, en.to.z, 22)) feed('¡UN VOLADOR! ¡MUÉVETE!'); }
     }
     else if (k === 'lp') { const en = ents.en.get(e[1]); if (en) en.arc = { from: { x: e[8], y: e[9] + (L.ENEMIES[en.type]?.float || 0), z: e[10] }, to: { x: e[2], y: e[3], z: e[4] }, t0: performance.now(), dur: e[5] * 1000, apex: e[7] || 0 };
+      if (tabHidden()) return;
       const m = makeLandRing(ents.en.get(e[1])?.type === 'gordo' ? 0xffa020 : 0xff3040); m.position.set(e[2], e[3] + 0.06, e[4]); m.scale.setScalar(e[6] || 2.5); scene.add(m); rings.push({ m, life: e[5] + 0.25, dur: e[5] + 0.25 }); }
     else if (k === 'lx') { // the landing: dust ring, a thud and the ground shakes (harder for La Doña, who also shouts ¡TORTA!)
       const big = !!e[5], dd = Math.hypot(e[1] - pos.x, e[3] - pos.z);
       emit(e[1], e[2] + 0.2, e[3], touch ? 60 : 110, DUST, { speed: big ? 8 : 6, up: 2, life: 1.2, g: 6, drag: 1.4 });
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: big ? 0xd8b080 : 0xffe0b0, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
-      ring.position.set(e[1], e[2] + 0.15, e[3]); ring.rotation.x = -Math.PI / 2; scene.add(ring); blasts.push({ m: ring, life: 0.3, big: (e[4] || 2.5) * 3 });
+      const ring = blastMesh('plain', ringGeo, big ? 0xd8b080 : 0xffe0b0, 0.9, e[1], e[2] + 0.15, e[3]);
+      ring.rotation.x = -Math.PI / 2; blasts.push({ m: ring, life: 0.3, big: (e[4] || 2.5) * 3 });
       shake = Math.max(shake, Math.max(0, (big ? 1.0 : 0.6) - dd / (big ? 18 : 14)));
       if (near(e[1], e[3], 50)) sfx('thud', big);
       if (big) { // La Doña's slam: a huge floating ¡TORTA! and a synthesized shout
@@ -926,12 +944,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     emit(x, y + 0.2, z, touch ? 110 : 170, cols, { speed: kind === 4 ? 7 : 9, up: kind === 4 ? 2 : 5, life: 2, g: 5, drag: 1.2 });
     const color = kind === 1 ? 0x7fe8ff : kind === 3 ? 0xff6ad0 : kind === 4 ? 0xd8b080 : 0xffd27a;
     const gy = terrain(Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z)));
-    const flash = (geo, opts, at, life, big, op) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, ...opts })); m.position.set(x, at, z); scene.add(m); blasts.push({ m, life, dur: life, big, op, ease: true }); return m; };
-    if (kind === 4) { flash(ringGeo, {}, gy + 0.15, 0.3, 16, 0.8).rotation.x = -Math.PI / 2; return; }
+    const flash = (geo, look, col, at, life, big, op) => { const m = blastMesh(look, geo, col, op, x, at, z); blasts.push({ m, life, dur: life, big, op, ease: true }); return m; };
+    if (kind === 4) { flash(ringGeo, 'plain', color, gy + 0.15, 0.3, 16, 0.8).rotation.x = -Math.PI / 2; return; }
     // a white-hot core that snaps out, the coloured fireball after it, sparks, smoke, and a ring racing along the ground
-    flash(coreGeo, { color: 0xfff6dc, blending: THREE.AdditiveBlending, fog: false }, y, 0.16, 18, 1).rotation.set(R() * 3, R() * 3, 0);
-    flash(flashGeo, {}, y, 0.3, 12, 0.6);
-    if (y - gy < 2.5) flash(ringGeo, {}, gy + 0.12, 0.42, 15, 0.7).rotation.x = -Math.PI / 2;
+    flash(coreGeo, 'addBoth', 0xfff6dc, y, 0.16, 18, 1).rotation.set(R() * 3, R() * 3, 0);
+    flash(flashGeo, 'plain', color, y, 0.3, 12, 0.6).renderOrder = 1; // over the core, as when each blast was new (pooled ids no longer say which came first)
+    if (y - gy < 2.5) flash(ringGeo, 'plain', color, gy + 0.12, 0.42, 15, 0.7).rotation.x = -Math.PI / 2;
     emit(x, y + 0.3, z, touch ? 10 : 24, [[1, 0.92, 0.55], [1, 0.72, 0.25]], { speed: 14, up: 5, life: 0.5, g: 14, drag: 2.5, look: 'spark' });
     if (kind !== 1) emit(x, y + 0.5, z, touch ? 6 : 14, SMOKE, { speed: 2.4, up: 2.2, life: 2.2, g: -1.1, drag: 1.5 });
     if (blastLight && dd < 45) { blastLight.color.setHex(color); blastLight.position.set(x, y + 0.8, z); blastLight.intensity = 70; }
@@ -1670,7 +1688,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (e.extra & 8 && R() < dt * 10) emit(c.x, c.y + 0.25, c.z, 1, [[0.95, 0.25, 0.08], [1, 0.6, 0.1]], { speed: 1.2, up: 1.8, life: 0.5, g: 3 });
       if (e.haste && R() < dt * 6) emit(c.x, c.y + 1.2, c.z, 1, GOLD, { speed: 0.5, up: 1, life: 0.6, g: -1 });
       if (e.flash === 1 || e.hitK > 0) hitReact(e, m, c, dt);
-      if (e.flash > 0) { e.flash = Math.max(0, e.flash - dt * 6); for (const mt of m.mats) mt.emissive.setScalar(e.flash * 0.6); }
+      if (e.flash > 0) { // the hit flash, then back to its own glow (La Llorona's is not black)
+        e.flash = Math.max(0, e.flash - dt * 6);
+        for (const mt of m.mats) { mt.userData.glow ??= mt.emissive.getHex(); if (e.flash > 0) mt.emissive.setScalar(e.flash * 0.6); else mt.emissive.setHex(mt.userData.glow); }
+      }
       if (m.eyes && nightK > 0.3 && R() < dt * 0.3) m.eyes.visible = false; else if (m.eyes && !m.eyes.visible && R() < dt * 8) m.eyes.visible = true; // they blink
     }
     for (let i = shouts.length - 1; i >= 0; i--) { const sh = shouts[i]; sh.life -= dt; sh.b.material.opacity = Math.min(1, sh.life * 3); if (sh.life <= 0 || (sh.en && !ents.en.has(sh.en.id))) { if (sh.en?.m) sh.en.m.root.remove(sh.b); else scene.remove(sh.b); sh.b.material.map.dispose(); sh.b.material.dispose(); shouts.splice(i, 1); } }
@@ -1803,7 +1824,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (let i = blasts.length - 1; i >= 0; i--) { // each flash swells and fades over its own short life (the fast ones ease out)
       const b = blasts[i]; b.life -= dt; const dur = b.dur || 0.3, q = Math.max(0, b.life / dur);
       b.m.scale.setScalar(1 + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
-      if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); blasts.splice(i, 1); }
+      if (b.life <= 0) { b.m.visible = false; blastPool[b.m.userData.look].push(b.m); blasts.splice(i, 1); }
     }
     if (blastLight && blastLight.intensity > 0) blastLight.intensity = Math.max(0, blastLight.intensity - dt * 300);
     tickGibs(dt); tickShards(dt);
@@ -2065,7 +2086,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (document.pointerLockElement === canvas) document.exitPointerLock?.();
       if (audio) { try { audio.mazoStop(); } catch {} audio.close(); }
       if (truckGun) truck.show.remove(truckGun);
-      for (const sc of [scene, vmScene, pvScene]) sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.map?.dispose(); x.dispose(); }); });
+      for (const sc of [scene, vmScene, pvScene, ...shapes.values()]) sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.map?.dispose(); x.dispose(); }); });
       renderer.dispose();
     },
   };

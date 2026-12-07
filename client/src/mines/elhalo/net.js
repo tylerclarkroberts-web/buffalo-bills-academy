@@ -3,6 +3,7 @@
 // Free play: these endpoints never touch money.
 const BASE = '/api/elhalo';
 
+// The stream stays open in a hidden tab: closing it drops you from the match after 20 s (and can clock out a mine shift).
 export function connect({ onSnap, onStatus = () => {} }) {
   let es = null, closed = false, retry = 0, timer = 0;
   const open = () => {
