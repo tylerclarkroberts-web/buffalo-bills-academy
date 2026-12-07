@@ -266,7 +266,7 @@ export function archetypeOf(species, evo = 0) {
 export function combatStats(level, species = null, evo = 0) {
   const g = Math.max(0, Math.min(LEVEL_CAP, Number.isFinite(level) ? Math.floor(level) : 3) - GROWTH.from);
   const baseHp = Math.round(100 + g * GROWTH.hp + g * g * GROWTH.hpCurve);
-  const hpMult = species && BY_ID[species] ? 1 + (effectiveStats(species, evo).hp - 3) * 0.10 : 1;
+  const hpMult = species && BY_ID[species] ? 1 + (effectiveStats(species, evo).hp - 3) * 0.06 : 1;
   return {
     maxHp: Math.max(1, Math.round(baseHp * hpMult)),
     damageMultiplier: Math.round((1 + g * GROWTH.dmg + g * g * GROWTH.dmgCurve) * 1000) / 1000,
