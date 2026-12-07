@@ -14,7 +14,7 @@ import { MAX_SHIFT_MS } from './mines.js';
 import { RUN_SPEED } from './engine/mine-movement.js';
 import { sees, touching, behind, onTunnel, lineOfSight } from './engine/pvp-geometry.js';
 import { wildAt } from './engine/wild-roam.js';
-import { BY_ID, levelFor, xpFor, PAUSED_AT } from './engine/creatures.js';
+import { BY_ID, levelFor, xpFor, LEGACY_LEVEL_CAP } from './engine/creatures.js';
 import { rarityOf } from './engine/bug-types.js';
 import { isSteeze, STEEZE_JAR_CHANCE, STEEZE_JAR_SIDES } from './engine/steeze.js';
 import { isTurkeyLouse, turkeyLouseLive, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_JAR_CHANCE, TURKEY_LOUSE_JAR_SIDES } from './engine/turkey-louse.js';
@@ -295,10 +295,10 @@ export class Pvp {
     return { ...view, level, loaner: false, ownerName: p?.name, bornAt: pen.bornAt, xp, cap: pen.cap, health: healthOf(pen) };
   }
   /** Own-side XP bar numbers for the battle screen (null for a loaner). */
-  xpBar(xp, cap = PAUSED_AT) {
+  xpBar(xp, cap = LEGACY_LEVEL_CAP) {
     if (xp == null) return null;
     const level = levelFor(xp, cap);
-    return { xp, level, from: xpFor(level), to: level >= (cap || PAUSED_AT) ? null : xpFor(level + 1) };
+    return { xp, level, from: xpFor(level), to: level >= (cap || LEGACY_LEVEL_CAP) ? null : xpFor(level + 1) };
   }
   startBattle(a, b) {
     if (this.bugLost(a) || this.bugLost(b)) return null;

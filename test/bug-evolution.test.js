@@ -8,9 +8,9 @@ import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, purpleChance, EVOLVE_FROM, EVOLVE_BY, BOTCH_ODDS } from '../server/barn.js';
-import { Mines, purpleSpot } from '../server/mines.js';
+import { Mines, purpleSpot, wildLevel } from '../server/mines.js';
 import { shiftMaze } from '../server/engine/mine-tiers.js';
-import { xpFor, levelFor, PAUSED_AT } from '../server/engine/creatures.js';
+import { xpFor, levelFor } from '../server/engine/creatures.js';
 import { line, simulateBout, QUIRKS } from '../server/engine/bout.js';
 
 const V = { rulesVersion: 2 };
@@ -36,7 +36,11 @@ test('purple acid is for a partner with the XP for level 10: one shift in four, 
   assert.equal(f.mines.start(f.ann, V).purple, undefined, 'a level 9 is not due');
   f.mines.quit(f.ann, f.mines.doc.active.ann.id, V);
   f.barn.doc.pens.ann.xp = xpFor(10);
-  assert.equal(f.barn.view('ann').pen.level, PAUSED_AT, 'it still shows 9');
+  const pen = f.barn.view('ann').pen;
+  assert.deepEqual([pen.evo, pen.level, pen.cap, pen.xpNext], [0, 10, 13, xpFor(11)]);
+  assert.ok(pen.abilities.find((move) => move.id === 'capstone').unlocked);
+  assert.equal(f.barn.fighter('ann', f.barn.doc.pens.ann).level, 10);
+  assert.equal(wildLevel(15, () => 0), 9, 'a deep shaft still caps natural wild rolls at 9');
   const shift = f.mines.start(f.ann, { ...V, afterShiftId: f.mines.doc.completed.ann.shiftId });
   assert.ok(shift.purple.afterMs >= 45000, 'a roll under 250 in 1000 finds it');
   f.mines.quit(f.ann, shift.shiftId, V);
@@ -58,22 +62,40 @@ test('however a purple shift ends the bug comes home sick, with no lecture, and 
   assert.equal(f.mines.start(f.ann, { ...V, afterShiftId: shift.shiftId }).purple, undefined, 'a sick bug stays home');
 });
 
-test('the Bug Center rebuilds it at once for half the owner\'s cash, and it leaves the level 9 hold', (t) => {
+test('the first rebuild takes half the owner\'s cash and applies XP banked past level 13', (t) => {
   const f = fixture(t);
-  f.partner(12);
+  f.partner(14);
   f.mines.quit(f.ann, f.mines.start(f.ann, V).shiftId, V);
   const out = f.barn.heal('ann', { confirmEvolve: true });
   assert.deepEqual(out.evolved.bill, { had: 1001, took: 500.5, left: 500.5 });
   assert.equal(f.ann.bankroll, 500.5);
-  assert.deepEqual([out.evolved.botched, out.evolved.levelBefore, out.evolved.levelAfter], [null, 9, 12], 'the XP it was holding counts at once');
+  assert.deepEqual([out.evolved.botched, out.evolved.levelBefore, out.evolved.levelAfter], [null, 13, 14], 'the XP it was holding counts at once');
   const pen = out.pen;
-  assert.deepEqual([pen.evo, pen.sick, pen.fainted, pen.level, pen.cap], [1, undefined, false, 12, 23]);
-  assert.ok(pen.abilities[4].unlocked, 'the level 10 move comes with it');
+  assert.deepEqual([pen.evo, pen.sick, pen.fainted, pen.level, pen.cap], [1, undefined, false, 14, 23]);
   f.barn.doc.pens.ann.xp = xpFor(29);
   assert.equal(f.barn.view('ann').pen.level, 23, 'and it holds again at 23, with no ribbons asked for');
   assert.equal(f.barn.heal('ann').evolved, undefined, 'once');
   assert.equal(f.ann.bankroll, 500.5);
   assert.equal(f.mines.start(f.ann, { ...V, afterShiftId: f.mines.doc.completed.ann.shiftId }).purple, undefined, 'and never purple again');
+});
+
+test('living old Stage I records upgrade on restart before the ring or farm reads them', (t) => {
+  const f = fixture(t);
+  const partner = f.partner(15);
+  partner.cap = 9;
+  f.barn.doc.stalls.ann = 1;
+  f.barn.doc.bench.ann = [{ ...structuredClone(partner), bornAt: partner.bornAt - 1, benchedAt: f.clock.now, xp: xpFor(11) }];
+  f.barn.doc.farm.ann = [{ ...structuredClone(partner), bornAt: partner.bornAt - 2, farmedAt: f.clock.now, xp: xpFor(12) }];
+  f.barn.save();
+
+  const barn = new Barn({ store: f.store, accounts: f.accounts, now: () => f.clock.now });
+  assert.deepEqual(barn.ring('ann').roster.map((bug) => bug.level), [13, 11]);
+  const { pen, stable } = barn.view('ann');
+  assert.deepEqual([pen.level, pen.cap, pen.xp, pen.xpNext], [13, 13, xpFor(15), null]);
+  assert.equal(stable.farm[0].level, 12);
+  assert.equal(f.store.loadDoc('barn').pens.ann.cap, 13);
+  assert.equal(levelFor(xpFor(15), 9), 9, 'stored historical cap still applies to snapshots');
+  assert.equal(levelFor(xpFor(15)), 9, 'unstamped historical snapshots retain the old fallback');
 });
 
 test('one rebuild in fifteen is botched: same bill, and a quirk for good', (t) => {
@@ -95,7 +117,6 @@ test('one rebuild in fifteen is botched: same bill, and a quirk for good', (t) =
   const pct = (a, p) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * p)], wild = hits('haywire', 0), usual = hits(undefined, 0);
   assert.ok(pct(wild, 0.9) > pct(usual, 0.9) * 1.2 && pct(wild, 0.1) < pct(usual, 0.1), 'a haywire bug hits anywhere from a tap to a wallop');
   for (const quirk of QUIRKS) { const p = line({ ...clean, botched: quirk }, clean); assert.ok(p > 0.2 && p < 0.6, `${quirk} is a handicap or a gamble, never a gift: ${p}`); }
-  assert.equal(levelFor(xpFor(15)), PAUSED_AT, 'a bug nobody has stamped is held like any other');
 });
 
 test('the purple pool is on everybody\'s way to the first acid, the same tile for all of them', (t) => {

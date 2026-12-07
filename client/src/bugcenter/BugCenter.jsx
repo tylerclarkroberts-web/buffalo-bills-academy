@@ -255,7 +255,7 @@ function Moment({ evolved, before, after, held }) {
       </div>
       <p className="bc-moment-name"><span lang="ja">{back.ja}</span><small>{back.en}</small></p>
       <dl className="bc-moment-stats" data-test="bc-moment-stats">
-        <div><dt>Level cap</dt><dd>{STAGE_CAPS[from]} → {STAGE_CAPS[to]}</dd></div>
+        <div><dt>Level cap</dt><dd>{evolved.capBefore ?? STAGE_CAPS[from]} → {STAGE_CAPS[to]}</dd></div>
         <div><dt>Level</dt><dd>{evolved.levelBefore} → {evolved.levelAfter}</dd></div>
         {hp && <div><dt>HP</dt><dd>{hp[0]} → {hp[1]}</dd></div>}
         {learned.length > 0 && <div><dt>New move</dt><dd>{learned.join(', ')}</dd></div>}

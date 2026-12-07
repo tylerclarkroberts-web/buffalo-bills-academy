@@ -12,6 +12,7 @@ import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, BOTCH_ODDS, EVO_NEWS_SINCE, billOf } from '../server/barn.js';
+import { Mines } from '../server/mines.js';
 import { xpFor } from '../server/engine/creatures.js';
 import { consentFor, healRequest, loadEn, saveEn, enKey, greeting, after } from '../client/src/bugcenter/script.js';
 import EvoBadge, { evoBadgeText, stageName } from '../client/src/barn/evoBadge.js';
@@ -49,7 +50,7 @@ test('no charge before consent: a bare heal, the ordinary heal button and a stal
   assert.throws(() => f.barn.heal('kash', { pay: true }), (e) => e.code === 'specialist_required');
   const spec = f.barn.view('kash').pen.specialist;
   assert.deepEqual(spec.bill, { had: 6389.04, took: 3194.52, left: 3194.52 }, 'the consent screen quotes the exact bill');
-  assert.deepEqual([spec.from, spec.to, spec.capBefore, spec.capAfter], [0, 1, 9, 23]);
+  assert.deepEqual([spec.from, spec.to, spec.capBefore, spec.capAfter], [0, 1, 13, 23]);
   f.player.bankroll = 7000; // a payout lands while the consent screen is up
   assert.throws(() => f.barn.heal('kash', { confirmEvolve: true, quote: 3194.52 }), (e) => e.code === 'bill_changed' && /3500\.00/.test(e.message));
   assert.equal(f.player.bankroll, 7000);
@@ -105,9 +106,9 @@ test('HTTP: /barn/heal on a sick bug is 409 without confirmEvolve and moves no m
 
 test('ready to evolve: the Barn and the mine office warn, ominously, without naming it, odds or bill', (t) => {
   const f = fixture(t);
-  const ready = f.barn.view('kash').pen.evolveReady;
-  assert.deepEqual(ready, { from: 0, to: 1, chance: 0.25, partner: true, capBefore: 9, capAfter: 23, bill: 3194.52 }, 'the server still knows; the words do not say');
-  const barn = readyLine('Pheropsophus II', ready), office = clockInLine({ name: 'Pheropsophus II', ...ready });
+  const { evolveReady: ready, level, name } = f.barn.view('kash').pen;
+  assert.deepEqual(ready, { from: 0, to: 1, chance: 0.25, partner: true, capBefore: 13, capAfter: 23, bill: 3194.52 }, 'the server still knows; the words do not say');
+  const barn = readyLine(name, ready, level), office = clockInLine({ name, ...ready }, level);
   assert.equal(barn, 'Pheropsophus II has started staring at the purple acid in the mines. Watch out for it.');
   assert.equal(office, 'WATCH OUT FOR THE PURPLE ACID. PHEROPSOPHUS II HAS BEEN STARING AT IT.');
   const second = { from: 1, to: 2, chance: 0.5, partner: true, capBefore: 23, capAfter: 30, parts: true };
@@ -118,6 +119,37 @@ test('ready to evolve: the Barn and the mine office warn, ominously, without nam
   assert.equal(f.barn.view('kash').pen.evolveReady, undefined, 'not before level 10');
   f.sicken();
   assert.equal(f.barn.view('kash').pen.evolveReady, undefined, 'and not once it has drunk it');
+});
+
+test('a bug at level 13 gets an actionable mine hint while its XP carries forward', (t) => {
+  const f = fixture(t);
+  f.barn.doc.pens.kash.xp = xpFor(14);
+  f.barn.save();
+  const { evolveReady: ready, level, name, xp, xpNext, abilities } = f.barn.view('kash').pen;
+  assert.deepEqual([level, xp, xpNext], [13, xpFor(14), null]);
+  assert.ok(abilities.find((move) => move.id === 'capstone')?.unlocked);
+  const partner = readyLine(name, ready, level);
+  const stall = readyLine(name, { ...ready, partner: false }, level);
+  const mine = clockInLine({ name, ...ready }, level);
+  assert.equal(partner, 'Take Pheropsophus II on an Acid Mines shift. It keeps staring at the purple acid.');
+  assert.equal(stall, 'Make Pheropsophus II your partner, then take it to the Acid Mines. It keeps staring at the purple acid.');
+  assert.equal(mine, 'CLOCK IN WITH PHEROPSOPHUS II. IT KEEPS STARING AT THE PURPLE ACID.');
+  for (const line of [partner, stall, mine]) assert.doesNotMatch(line, SECRET);
+});
+
+test('the mine hint waits until a level 13 bug can come along', (t) => {
+  const { barn, accounts, store, clock } = fixture(t);
+  const mines = new Mines({ barn, accounts, store, now: () => clock.now, randInt: () => 0 });
+  const ready = () => [Boolean(barn.view('kash').pen.evolveReady), Boolean(mines.evolveReadyOf('kash').evolveReady)];
+  Object.assign(barn.doc.pens.kash, { xp: xpFor(13), faintedAt: clock.now });
+  barn.save();
+  assert.deepEqual(ready(), [false, false], 'fainted');
+  barn.heal('kash', { pay: true });
+  assert.deepEqual(ready(), [true, true], 'back from the Bug Center');
+  barn.holdHeeshee('kash');
+  assert.deepEqual(ready(), [false, false], 'held by the Heeshee');
+  barn.releaseHeeshee('kash');
+  assert.deepEqual(ready(), [true, true], 'back from the Heeshee');
 });
 
 test('a bug that drank the purple acid is dying: the urgent line, and a banner elsewhere until it is treated', (t) => {
@@ -139,7 +171,7 @@ test('before the surgery the player never reads evolve, stage or level cap', () 
   const pen = { id: 3, stage: 'creature', name: 'Pheropsophus II', evo: 0, sick: true };
   const lines = [...greeting(pen), ...greeting({ ...pen, sick: false, taken: true, donors: [{ name: 'Spare' }] }), ...greeting({ ...pen, sick: false, taken: true, donors: [] })];
   for (const line of lines) assert.doesNotMatch(line.en, SECRET, line.en);
-  const k = consentFor(pen, { from: 0, to: 1, capBefore: 9, capAfter: 23, bill: { had: 6389.04, took: 3194.52, left: 3194.52 } });
+  const k = consentFor(pen, { from: 0, to: 1, capBefore: 13, capAfter: 23, bill: { had: 6389.04, took: 3194.52, left: 3194.52 } });
   for (const text of [k.title, k.button]) assert.doesNotMatch(text, SECRET);
   const src = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
   const consent = src('../client/src/bugcenter/BugCenter.jsx').match(/function Consent\([\s\S]*?\n}\n/)[0];
@@ -195,7 +227,7 @@ test('the money and evolution lines are always in English too', () => {
 
 test('the emergency-surgery screen names the exact cost; the button names the price', () => {
   const pen = { id: 3, name: 'Pheropsophus II', evo: 0 };
-  const k = consentFor(pen, { from: 0, to: 1, capBefore: 9, capAfter: 23, bill: { had: 6389.04, took: 3194.52, left: 3194.52 } });
+  const k = consentFor(pen, { from: 0, to: 1, capBefore: 13, capAfter: 23, bill: { had: 6389.04, took: 3194.52, left: 3194.52 } });
   assert.deepEqual(k, { name: 'Pheropsophus II', cost: { bill: { had: 6389.04, took: 3194.52, left: 3194.52 } }, title: 'Pheropsophus II needs emergency surgery', button: 'Pay $3,194.52 · Save it' });
   const parts = consentFor({ ...pen, evo: 1 }, { from: 1, to: 2, capBefore: 23, capAfter: 30, parts: true }, { id: 9, name: 'Spare' });
   assert.equal(parts.button, 'Hand over Spare · Save it');

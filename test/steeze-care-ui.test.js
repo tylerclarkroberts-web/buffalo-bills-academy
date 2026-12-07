@@ -25,7 +25,7 @@ test('the Bugdex and XP line do not hint that STEEZE can evolve', () => {
   assert.match(barn, /isSteeze\(bug.id\) \? \[0\]/);
   assert.match(barn, /dex-solo/);
   assert.match(barn, /!isSteeze\(bug.id\) && <div className="dex-evos">/);
-  assert.match(barn, /isSteeze\(pen.species\) \? ' · top level' : ' · top level, for now'/);
+  assert.match(barn, /pen\.cap >= LEVEL_CAP \? ' · top level' : ' · XP carries forward'/);
   assert.match(css, /\.dex-fam\.dex-solo/);
   assert.doesNotMatch(barn, /evolution progress|can evolve|will evolve/i);
 });

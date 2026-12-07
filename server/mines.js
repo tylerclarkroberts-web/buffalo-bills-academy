@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { bucketChain, rng, farthest } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
-import { ROSTER, PAUSED_AT } from './engine/creatures.js';
+import { ROSTER } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM } from './catalog/mine.js';
 import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
@@ -920,7 +920,8 @@ export class Mines {
 export const WILD_STRONG = 8; // one wild bug in this many is a strong one
 /** A wild bug's level on a day of tier `at` (deeper shafts count as rougher days). Most are low: 1 to 3 on a calm day, 3 to 5 on the
  *  roughest. A strong one is `at` + 3 to 5, so a level past 5 is a lucky find, not the usual. */
-export const wildLevel = (at, pick) => Math.min(PAUSED_AT, pick(WILD_STRONG) === 0 ? at + 3 + pick(3) : 1 + Math.floor((at - 1) / 2) + pick(3));
+const WILD_LEVEL_CAP = 9;
+export const wildLevel = (at, pick) => Math.min(WILD_LEVEL_CAP, pick(WILD_STRONG) === 0 ? at + 3 + pick(3) : 1 + Math.floor((at - 1) / 2) + pick(3));
 export const WILDS_A_DAY = [3, 5]; // fewest and most ordinary wilds in a window, all of them out at once
 // One window in five (WILD_EMPTY) has no ordinary wilds, including the extra a deeper permit shaft would usually add.
 // Specials (strays, legendaries, the stick insect, STEEZE, the Turkey Louse) still appear on their own rolls.
