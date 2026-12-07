@@ -38,18 +38,18 @@ const BUILD_ICON = {
 };
 const GATHER_ICON = { crumb: '🍏', aphid: '🐛', fish: '🐟', amber: '🟡' };
 const TECH_ICON = {
-  forage: '🍏', garden: '🍄', compost: '🔥', strategy: '🛡', diplomacy: '🗡',
-  climb: '⛰', quarry: '⛏', smithery: '⚒', meditation: '🧘', philosophy: '📖',
-  fish: '🐟', raft: '⛵', warship: '⚓', ramming: '🪵', aquatism: '🌊',
-  ranch: '🐛', spit: '🏹', spiritualism: '🌱', forestry: '🪓', blast: '💣',
-  scout: '🐎', trail: '🪨', trade: '👑', wings: '🕊', frenzy: '⚔',
+  forage: '🍏', garden: '🍄', compost: '🌿', strategy: '🛡', diplomacy: '🗡',
+  climb: '⛰', quarry: '⛏', smithery: '🔥', meditation: '🧘', philosophy: '🧠',
+  fish: '🐟', raft: '🛶', warship: '⚓', ramming: '🪵', aquatism: '🌊',
+  ranch: '🐛', spit: '🧪', spiritualism: '🌱', forestry: '🪓', blast: '⚗',
+  scout: '🔭', trail: '🪨', trade: '👑', wings: '🦋', frenzy: '⚔',
 };
 const TECH_SECONDARY_ICON = {
   garden: '🍄', compost: '🔥', strategy: '🕊', diplomacy: '🏛',
-  climb: '🏔', quarry: '💎', smithery: '🔥', meditation: '👑', philosophy: '📜',
+  climb: '🏔', quarry: '💎', smithery: '💎', meditation: '👑', philosophy: '✨',
   fish: '🫧', raft: '🟡', warship: '💥', ramming: '🛡', aquatism: '🔱',
-  ranch: '🌲', spit: '🌲', spiritualism: '🌲', forestry: '🍯', blast: '⚗',
-  scout: '🗺', trail: '🌉', trade: '👑', wings: '🏛', frenzy: '💥',
+  ranch: '🌲', spit: '🌲', spiritualism: '🌲', forestry: '🍯', blast: '💥',
+  scout: '🗺', trail: '🌉', trade: '👑', wings: '🛕', frenzy: '💥',
 };
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1440,7 +1440,7 @@ function Game({ v, setV }) {
                     </button>
                   ))}
                   {mine && canDisband(g, mine) && (
-                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'disband', id: mine.id }, () => setSel(null))} {...tipProps({ title: 'Disband Bug', statsLine: `Refunds +${disbandRefund(g, mine)} 🍬 sugar`, lines: ['Free Spirit lets an unacted bug disband into sugar.'] })}>
+                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'disband', id: mine.id }, () => setSel(null))} {...tipProps({ title: 'Disband Bug', statsLine: `Refunds +${disbandRefund(g, mine)} 🍬 sugar`, lines: ['Wings lets an unacted bug scatter back into sugar.'] })}>
                       Disband (+🍬{disbandRefund(g, mine)})
                     </button>
                   )}
@@ -1522,7 +1522,7 @@ function Game({ v, setV }) {
                   {!unit && <button type="button" className="co-btn small ghost" aria-label="Close selection drawer" onClick={() => setSel(null)}>✕</button>}
                 </div>
                 {t.t === 'forest' && t.res === 'aphid' && !t.b && (
-                  <small className="co-subnote">Golden honeydew aphids in a sunlit forest clearing. Gather (+2 food, Aphid Ranching); leaves Empty Woods behind.</small>
+                  <small className="co-subnote">Golden honeydew aphids in a sunlit forest clearing. Gather (+2 food, Ranching); leaves Empty Woods behind.</small>
                 )}
                 {!G && !t.b && !t.ruin && (
                   <small className="co-subnote">
@@ -1537,10 +1537,10 @@ function Game({ v, setV }) {
                     `+${AMBER_SUGAR} 🍬`,
                     0,
                     TRIBES[P.tribe]?.perk === 'skater' || has(g, me, 'raft'),
-                    'Rafts',
+                    'Rafting',
                     () => act({ k: 'gather', x: sel.x, y: sel.y }),
                     <span className="co-med-emoji">🟡</span>,
-                    { title: 'Collect Sunken Amber', badge: 'Free', statsLine: `+${AMBER_SUGAR} 🍬 sugar`, lines: ['Harvests this amber nodule into your stash. Requires Rafts or Skater Fleet.'] },
+                    { title: 'Collect Sunken Amber', badge: 'Free', statsLine: `+${AMBER_SUGAR} 🍬 sugar`, lines: ['Harvests this amber nodule into your stash. Requires Rafting or Skater Fleet.'] },
                   )}
                   {myLand && G && canGather(g, me) && (() => {
                     const gDesc = describeGatherCard(g, me, sel.x, sel.y);
@@ -1583,7 +1583,7 @@ function Game({ v, setV }) {
                   {canRoad && medallionCard('road', ROAD.name, 'Link +½ move', ROAD.cost, true, '', () => act({ k: 'road', x: sel.x, y: sel.y }), <TrailSvg />, describeRoadCard(g, me))}
                   {canClearWoods && medallionCard('clear_forest', 'Clear Woods', '+1 🍬 sugar', 0, true, '', () => act({ k: 'clear_forest', x: sel.x, y: sel.y }), <span className="co-med-emoji">🪓</span>, { title: 'Clear Woods', badge: 'Free', statsLine: '+1 🍬 sugar', lines: ['Chops these woods into flat field (+1 🍬, removes aphids).'] })}
                   {canBurnWoods && medallionCard('burn_forest', 'Burn Woods', '+1 food', 3, true, '', () => act({ k: 'burn_forest', x: sel.x, y: sel.y }), <span className="co-med-emoji">🔥</span>, { title: 'Burn Woods', badge: '🍬3', statsLine: '+1 food to mound', lines: ['Turns these woods into fertile ash field (+1 food to this mound).'] })}
-                  {canGrowWoods && medallionCard('grow_forest', 'Grow Woods', 'Plant trees', 5, true, '', () => act({ k: 'grow_forest', x: sel.x, y: sel.y }), <WoodsSvg />, { title: 'Grow Woods', badge: '🍬5', statsLine: 'Plants pine forest', lines: ['Grows empty woods on bare field (+50% Archers cover or Forest temple site).'] })}
+                  {canGrowWoods && medallionCard('grow_forest', 'Grow Woods', 'Plant trees', 5, true, '', () => act({ k: 'grow_forest', x: sel.x, y: sel.y }), <WoodsSvg />, { title: 'Grow Woods', badge: '🍬5', statsLine: 'Plants pine forest', lines: ['Grows empty woods on bare field (+50% Acid Spit cover or Forest temple site).'] })}
                   {canDestroyBldg && medallionCard('destroy', 'Destroy', 'Tear down', 0, true, '', () => act({ k: 'destroy', x: sel.x, y: sel.y }), <span className="co-med-emoji">💥</span>, { title: `Destroy ${BUILD[t.b]?.name}`, badge: 'Free', statsLine: 'Removes building & its food', lines: ['Clears this tile so you can build something else.'] })}
                 </div>
               </div>
@@ -1653,7 +1653,7 @@ function Game({ v, setV }) {
                   <b>Terrain & Combat</b>
                   <small>Mountain: +50% Def, +1 Sight, stops walk (needs Climbing).</small>
                   <small>Empty Woods: dark evergreen pine grove; stops walk without a Trail (Stick Cult gets fast walk & +50% Def).</small>
-                  <small>Wild Aphids: golden-amber honeydew bugs in a sunlit clearing (+2 food with Aphid Ranching; leaves Empty Woods behind).</small>
+                  <small>Wild Aphids: golden-amber honeydew bugs in a sunlit clearing (+2 food with Ranching; leaves Empty Woods behind).</small>
                   <small>Skills: {Object.values(SKILL_DETAIL).slice(0, 5).join(' ')}</small>
                 </div>
                 <div className="co-guide-sec">
@@ -1703,7 +1703,7 @@ function Game({ v, setV }) {
               <span><small>Turn</small><b>{g.win === 'might' ? g.turn : `${Math.min(g.turn, g.maxTurns)}/${g.maxTurns}`}</b></span>
             </div>
             <div className="co-tech-discounts">
-              {has(g, me, 'philosophy') && <span className="co-tech-lit">Literacy −33%</span>}
+              {has(g, me, 'philosophy') && <span className="co-tech-lit">Hive Mind −33%</span>}
               {TRIBES[P.tribe]?.cheap >= 0 && <span className="co-tech-disc">{BRANCHES[TRIBES[P.tribe].cheap]} −30%</span>}
             </div>
           </div>
@@ -1793,7 +1793,7 @@ function Game({ v, setV }) {
             </div>
           )}
 
-          <p className="co-tech-foot">Tech costs rise by +1 per owned mound. Research Philosophy (Literacy) to cut all tech prices by 33%!</p>
+          <p className="co-tech-foot">Tech costs rise by +1 per owned mound. Research Hive Mind to cut all tech prices by 33%!</p>
         </div>
       )}
 

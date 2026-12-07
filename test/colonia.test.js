@@ -1562,7 +1562,7 @@ test('Diplomacy branch: Strategy peace treaties, break penalty, Embassies, Cloak
 });
 
 test('25-tech tree: Literacy, Rammer/WarRaft, Woods/Water defense, Mystic convert, Disband, Woods ops, Destroy, Temples, Market & Monuments', () => {
-  // 1. Structural invariants: 25 techs, 5 tier-1, 10 tier-2, 10 tier-3, 5 per branch 0..4
+  // 1. Structural invariants: 25 techs, 5 tier-1, 10 tier-2, 10 tier-3, 5 per branch 0..4, compact bug-flavored names (<= 10 chars)
   const keys = Object.keys(TECHS);
   assert.equal(keys.length, 25);
   assert.equal(keys.filter((k) => TECHS[k].tier === 1).length, 5);
@@ -1571,19 +1571,29 @@ test('25-tech tree: Literacy, Rammer/WarRaft, Woods/Water defense, Mystic conver
   for (let bi = 0; bi < 5; bi++) {
     assert.equal(keys.filter((k) => TECHS[k].branch === bi).length, 5, `branch ${bi} has 5 techs`);
   }
+  for (const k of keys) {
+    assert.ok(TECHS[k].name.length <= 10, `${k} name "${TECHS[k].name}" fits inside circle (<= 10 chars)`);
+  }
+  assert.deepEqual(
+    [TECHS.forage.name, TECHS.garden.name, TECHS.compost.name, TECHS.smithery.name, TECHS.philosophy.name, TECHS.raft.name, TECHS.ranch.name, TECHS.spit.name, TECHS.spiritualism.name, TECHS.blast.name, TECHS.scout.name, TECHS.trail.name, TECHS.wings.name, TECHS.frenzy.name, BUILD.tomb.name],
+    ['Foraging', 'Mycology', 'Composting', 'Kilnwork', 'Hive Mind', 'Rafting', 'Ranching', 'Acid Spit', 'Symbiosis', 'Chemistry', 'Scouting', 'Trails', 'Wings', 'Frenzy', 'Queen’s Tomb'],
+  );
 
   const s = newGame({ seed: 7, tribes: ['picasso', 'ironclads'], size: 14, mapType: 'drylands' });
   s.units = []; s.players[0].sugar = 500; s.players[1].sugar = 500;
   s.players[0].seen.fill(1); s.players[1].seen.fill(1);
   s.tiles.forEach((t, i) => { if (t.m === undefined) s.tiles[i] = { t: 'field', ...(t.own !== undefined ? { own: t.own } : {}) }; });
 
-  // 2. Literacy (-33% tech cost via Philosophy)
+  // 2. Hive Mind (-33% tech cost via philosophy) + describeTechNode reflection
   const preCost = techCost(s, 0, 'trade');
   apply(s, 0, { k: 'research', tech: 'climb' });
   apply(s, 0, { k: 'research', tech: 'meditation' });
   apply(s, 0, { k: 'research', tech: 'philosophy' });
-  assert.ok(techCost(s, 0, 'trade') < preCost, 'Philosophy (Literacy) reduces tech cost by 33%');
+  assert.ok(techCost(s, 0, 'trade') < preCost, 'Hive Mind reduces tech cost by 33%');
   assert.equal(techCost(s, 0, 'trade'), Math.ceil(preCost * (2 / 3)));
+  const hmDesc = describeTechNode(s, 0, 'trade');
+  assert.ok(hmDesc.lines.some((l) => l.includes('Hive Mind −33%')), 'describeTechNode reflects Hive Mind discount');
+  assert.ok(hmDesc.lines.some((l) => l.includes('Queen’s Tomb')) || hmDesc.lines.some((l) => l.includes('Wealth task')), 'describeTechNode reflects Wealth task');
 
   // 3. Archery woods defense, Aquatism water defense & Ramming 3-move Rammer + client viewFor strike parity
   const baseDef = put(s, 1, 5, 5, 'grunt'); baseDef.moved = true;

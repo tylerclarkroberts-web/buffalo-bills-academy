@@ -174,36 +174,36 @@ const skilled = (s, u, k) => statsOf(s, u).skills.includes(k);
 // Base tech price is tier × your mounds + 4 (Philosophy/Literacy −33%, colony branch discount −30%).
 export const BRANCHES = ['Food', 'Ground', 'Army', 'Water', 'Roaming'];
 export const TECHS = {
-  // Spoke 0: Organization spoke
-  forage: { name: 'Organization', branch: 0, tier: 1, needs: null, gives: 'Gather crumbs' },
-  garden: { name: 'Farming', branch: 0, tier: 2, needs: 'forage', gives: 'Fungus gardens & Nurses' },
-  compost: { name: 'Construction', branch: 0, tier: 3, needs: 'garden', gives: 'Compost heaps & Burn Woods' },
+  // Spoke 0: Foraging spoke
+  forage: { name: 'Foraging', branch: 0, tier: 1, needs: null, gives: 'Gather crumbs' },
+  garden: { name: 'Mycology', branch: 0, tier: 2, needs: 'forage', gives: 'Fungus gardens & Nurses' },
+  compost: { name: 'Composting', branch: 0, tier: 3, needs: 'garden', gives: 'Compost heaps & Burn Woods' },
   strategy: { name: 'Strategy', branch: 2, tier: 2, needs: 'forage', gives: 'Shields & Peace treaties' },
   diplomacy: { name: 'Diplomacy', branch: 2, tier: 3, needs: 'strategy', gives: 'Cloaks, Embassies & Capital Vision' },
   // Spoke 1: Climbing spoke
   climb: { name: 'Climbing', branch: 1, tier: 1, needs: null, gives: 'Walk & defend on mountains' },
   quarry: { name: 'Mining', branch: 1, tier: 2, needs: 'climb', gives: 'Quartz pits' },
-  smithery: { name: 'Smithery', branch: 1, tier: 3, needs: 'quarry', gives: 'Borers & Kilns' },
+  smithery: { name: 'Kilnwork', branch: 1, tier: 3, needs: 'quarry', gives: 'Borers & Kilns' },
   meditation: { name: 'Meditation', branch: 1, tier: 2, needs: 'climb', gives: 'Mountain Temples & Pacifist task' },
-  philosophy: { name: 'Philosophy', branch: 1, tier: 3, needs: 'meditation', gives: 'Mystics, Literacy (−33% tech) & Genius task' },
+  philosophy: { name: 'Hive Mind', branch: 1, tier: 3, needs: 'meditation', gives: 'Mystics, −33% tech cost & Genius task' },
   // Spoke 2: Fishing spoke
   fish: { name: 'Fishing', branch: 3, tier: 1, needs: null, gives: 'Catch fish' },
-  raft: { name: 'Sailing', branch: 3, tier: 2, needs: 'fish', gives: 'Docks, ocean sailing & amber' },
+  raft: { name: 'Rafting', branch: 3, tier: 2, needs: 'fish', gives: 'Docks, ocean rafts & amber' },
   warship: { name: 'Navigation', branch: 3, tier: 3, needs: 'raft', gives: 'Ranged splash War Rafts' },
   ramming: { name: 'Ramming', branch: 3, tier: 2, needs: 'fish', gives: 'Fast 3-move Rammer rafts' },
   aquatism: { name: 'Aquatism', branch: 3, tier: 3, needs: 'ramming', gives: 'Water Temples & water defense' },
-  // Spoke 3: Hunting spoke
-  ranch: { name: 'Hunting', branch: 0, tier: 1, needs: null, gives: 'Milk wild aphids in woods' },
-  spit: { name: 'Archery', branch: 2, tier: 2, needs: 'ranch', gives: 'Spitters & woods defense' },
-  spiritualism: { name: 'Spiritualism', branch: 2, tier: 3, needs: 'spit', gives: 'Forest Temples & Grow Woods' },
+  // Spoke 3: Ranching spoke
+  ranch: { name: 'Ranching', branch: 0, tier: 1, needs: null, gives: 'Milk wild aphids in woods' },
+  spit: { name: 'Acid Spit', branch: 2, tier: 2, needs: 'ranch', gives: 'Spitters & woods defense' },
+  spiritualism: { name: 'Symbiosis', branch: 2, tier: 3, needs: 'spit', gives: 'Forest Temples & Grow Woods' },
   forestry: { name: 'Forestry', branch: 0, tier: 2, needs: 'ranch', gives: 'Sap taps, Clear Woods & Stingers' },
-  blast: { name: 'Mathematics', branch: 2, tier: 3, needs: 'forestry', gives: 'Bombers & Sap works' },
-  // Spoke 4: Riding spoke
-  scout: { name: 'Riding', branch: 4, tier: 1, needs: null, gives: 'Train Scouts' },
-  trail: { name: 'Roads', branch: 4, tier: 2, needs: 'scout', gives: 'Trails, Bridges & Network task' },
+  blast: { name: 'Chemistry', branch: 2, tier: 3, needs: 'forestry', gives: 'Bombers & Sap works' },
+  // Spoke 4: Scouting spoke
+  scout: { name: 'Scouting', branch: 4, tier: 1, needs: null, gives: 'Train Scouts' },
+  trail: { name: 'Trails', branch: 4, tier: 2, needs: 'scout', gives: 'Trails, Bridges & Network task' },
   trade: { name: 'Trade', branch: 4, tier: 3, needs: 'trail', gives: 'Markets & Wealth task' },
-  wings: { name: 'Free Spirit', branch: 4, tier: 2, needs: 'scout', gives: 'Hoppers, Temples & Disband' },
-  frenzy: { name: 'Chivalry', branch: 4, tier: 3, needs: 'wings', gives: 'Reapers & Destroy buildings' },
+  wings: { name: 'Wings', branch: 4, tier: 2, needs: 'scout', gives: 'Hoppers, Temples & Disband' },
+  frenzy: { name: 'Frenzy', branch: 4, tier: 3, needs: 'wings', gives: 'Reapers & Destroy buildings' },
 };
 
 // What a tile's resource costs to gather (once) and how much it feeds the mound that owns the tile.
@@ -231,7 +231,7 @@ export const BUILD = {
   altar: { name: 'Altar of Peace', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'pacifist' },
   wisdom: { name: 'Tower of Wisdom', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'genius' },
   bazaar: { name: 'Grand Bazaar', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'network' },
-  tomb: { name: 'Emperor’s Tomb', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'wealth' },
+  tomb: { name: 'Queen’s Tomb', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'wealth' },
   // one colony each, from the first turn; `one` = one to a mound
   brood: { name: 'Brood chamber', tech: null, cost: 5, pop: 0, on: 'field', one: true, cap: 2, tribe: 'ants' },
   stone: { name: 'Stoneworks', tech: null, cost: 4, pop: 3, on: 'rock', tribe: 'ironclads' },
@@ -1478,7 +1478,7 @@ export function apply(s, p, a) {
     if (u.acted) fail('That bug has already acted.');
     const t = s.tiles[u.y * s.size + u.x];
     if (!t || t.res !== 'amber') fail('No sunken amber here.');
-    if (!perk(s, p, 'skater') && !has(s, p, 'raft')) fail('Needs Rafts to haul amber.');
+    if (!perk(s, p, 'skater') && !has(s, p, 'raft')) fail('Needs Rafting to haul amber.');
     delete t.res;
     P.sugar += AMBER_SUGAR;
     u.moved = u.acted = true;
@@ -1595,7 +1595,7 @@ export function apply(s, p, a) {
   }
   if (k === 'disband') {
     const u = mine();
-    if (!canDisband(s, u)) fail('Free Spirit is required before this bug acts to disband.');
+    if (!canDisband(s, u)) fail('Wings is required before this bug acts to disband.');
     const refund = disbandRefund(s, u);
     s.units.splice(s.units.indexOf(u), 1);
     P.sugar += refund;
@@ -1637,7 +1637,7 @@ export function apply(s, p, a) {
     if (t?.ruin) fail('Examine the ruin first.');
     if (t?.res === 'amber') {
       const m = landlord(s, p, x, y) || fail('That is not your land.');
-      if (!perk(s, p, 'skater') && !has(s, p, 'raft')) fail('Needs Rafts to collect amber.');
+      if (!perk(s, p, 'skater') && !has(s, p, 'raft')) fail('Needs Rafting to collect amber.');
       delete t.res; P.sugar += AMBER_SUGAR;
       syncTasks(s);
       return [{ k: 'collect', p, x, y, mx: m.x, my: m.y, sugar: AMBER_SUGAR }];
@@ -1706,7 +1706,7 @@ export function apply(s, p, a) {
   }
   if (k === 'burn_forest') {
     if (!inside(s, x, y)) fail('Nothing there.');
-    if (!has(s, p, 'compost')) fail('Research Construction first.');
+    if (!has(s, p, 'compost')) fail('Research Composting first.');
     if (!canGather(s, p) || perk(s, p, 'omniscient')) fail('This colony cannot burn woods for food.');
     const t = s.tiles[y * s.size + x], m = landlord(s, p, x, y) || fail('That is not your land.');
     if (!P.seen[y * s.size + x]) fail('Explore that tile first.');
@@ -1724,7 +1724,7 @@ export function apply(s, p, a) {
   }
   if (k === 'grow_forest') {
     if (!inside(s, x, y)) fail('Nothing there.');
-    if (!has(s, p, 'spiritualism')) fail('Research Spiritualism first.');
+    if (!has(s, p, 'spiritualism')) fail('Research Symbiosis first.');
     if (perk(s, p, 'omniscient')) fail('This colony does not grow woods.');
     const t = s.tiles[y * s.size + x];
     if (!P.seen[y * s.size + x]) fail('Explore that tile first.');
@@ -1736,7 +1736,7 @@ export function apply(s, p, a) {
   }
   if (k === 'destroy') {
     if (!inside(s, x, y)) fail('Nothing there.');
-    if (!has(s, p, 'frenzy')) fail('Research Chivalry first.');
+    if (!has(s, p, 'frenzy')) fail('Research Frenzy first.');
     if (perk(s, p, 'omniscient')) fail('This colony does not destroy buildings.');
     const t = s.tiles[y * s.size + x], m = landlord(s, p, x, y) || fail('That is not your land.');
     if (!t || !t.b || t.ruin) fail('Nothing to tear down there.');
