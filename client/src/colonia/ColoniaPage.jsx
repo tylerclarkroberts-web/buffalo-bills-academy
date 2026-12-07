@@ -234,7 +234,8 @@ function Front() {
         </div>
 
         <p className="co-note">{win === 'might' ? 'Take every capital to win.' : 'Highest score after the turn limit (or take every capital).'}</p>
-        {hero && <p className="co-note co-hero-note">Level-5 mounds summon <b>{hero.name}</b> · Wins give +30 XP.</p>}
+        <p className="co-note">A win pays your bankroll: $200 against the CPU, $600 with friends.</p>
+        {hero && <p className="co-note co-hero-note">Level-5 mounds summon <b>{hero.name}</b> · Wins give it +30 XP.</p>}
         {mode === 'cpu' && hasActiveCpu && <p className="co-note">Starting a new solo game replaces your current CPU game.</p>}
         {err && <p className="co-err">{err}</p>}
 
@@ -1036,6 +1037,9 @@ function Game({ v, setV }) {
             {v.result.xp && (v.result.xp.xp > 0
               ? <span className="co-xp">+{v.result.xp.xp} XP for <b>{v.result.xp.name}</b>{v.result.xp.levelAfter > v.result.xp.levelBefore ? ` (Lv ${v.result.xp.levelBefore} → ${v.result.xp.levelAfter}!)` : ''}</span>
               : v.result.xp.capped && <span className="co-xp">Daily XP cap reached for {v.result.xp.name}.</span>)}
+            {v.result.cash && (v.result.cash.cash > 0
+              ? <span className="co-xp">+${v.result.cash.cash} to <b>{v.result.cash.name}</b>'s bankroll</span>
+              : v.result.cash.capped && <span className="co-xp">Daily cash cap reached for {v.result.cash.name}.</span>)}
             <Colonies v={v} />
             <div className="co-over-actions">
               <button type="button" className="co-btn primary" onClick={() => navigate('/colonia')}>New game</button>
