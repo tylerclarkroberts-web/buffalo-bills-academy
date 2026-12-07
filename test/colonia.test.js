@@ -9,7 +9,8 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import {
   newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap,
-  canBuild, canUse, canGather, canResearch, canCapture, canExamine, canInfiltrate, atPeace, hasMet, dist,
+  canBuild, canUse, canGather, canResearch, canCapture, canExamine, canInfiltrate, canConvert, canDisband,
+  disbandRefund, atPeace, hasMet, dist, techCost, statsOf, templeLevel, templeScore, marketSugar,
   gatherPop, buildCost, buildPop, score, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
 } from '../server/colonia/rules.js';
 import { BY_ID } from '../server/engine/creatures.js';
@@ -99,7 +100,7 @@ test('each tribe plays differently', () => {
   const s = newGame({ seed: 7, tribes: ['ants', 'ironclads', 'sticks', 'bombardiers'] });
   assert.equal(unitCost(s, 0, 'grunt'), 1); assert.equal(unitCost(s, 1, 'grunt'), 2);
   assert.equal(unitCap(s, 0), 3, 'ants: a mound feeds one more'); assert.equal(unitCap(s, 1), 2);
-  assert.deepEqual(s.players[3].techs, ['shell', 'spit'], 'bombardiers start with spitters, and what spitting needs');
+  assert.deepEqual(s.players[3].techs, ['ranch', 'spit'], 'bombardiers start with spitters, and what archery needs');
   // ironclads on their own land (not on the mound itself) are harder to hurt
   const cap = s.mounds[1], home = put(s, 1, cap.x + 1, cap.y), raider = put(s, 0, cap.x + 2, cap.y);
   s.tiles[cap.y * s.size + cap.x + 2].t = 'field'; // open ground, so only the perk is in play
@@ -1176,9 +1177,9 @@ test('3D model overhaul: species chassis, cached unit geometry, 20 bug-architect
   const chassisSamples = ['ants', 'weevils', 'sticks', 'globeheads', 'skaters', 'caddis', 'grotto', 'steeze'].map((t) => meshVerts(buildUnitGroup({ type: 'grunt', tribe: t, owner: 0 })));
   assert.ok(new Set(chassisSamples).size >= 6, `expected diverse grunt silhouettes across casts, got [${chassisSamples.join(', ')}]`);
 
-  // 3. All 11 unit roles produce distinct geometry within a tribe
+  // 3. All 13 unit roles produce distinct geometry within a tribe
   const roleVerts = Object.keys(UNITS).map((type) => meshVerts(buildUnitGroup({ type, tribe: 'ants', owner: 0 })));
-  assert.ok(new Set(roleVerts).size >= 9, `expected distinct role kits across 11 units, got [${roleVerts.join(', ')}]`);
+  assert.ok(new Set(roleVerts).size >= 10, `expected distinct role kits across 13 units, got [${roleVerts.join(', ')}]`);
 
   // 4. All 20 colony mound styles grow monotonically from Lv.1 to Lv.5 and with fortifications
   for (const id of Object.keys(TRIBES)) {
@@ -1450,7 +1451,7 @@ test('all 7 Ruin rewards and Amber collection work faithfully', () => {
     if (rev.reward === 'tech') assert.equal(rg.players[0].techs.length, techBefore + 1);
     if (rev.reward === 'pop') assert.ok(cap.pop + cap.level * 100 > popBefore);
     if (rev.reward === 'recruit') assert.ok(rg.units.some((v) => v.type === 'borer' && v.vet));
-    if (rev.reward === 'warraft') assert.ok(rg.units.some((v) => v.rammer && v.vet && v.raft));
+    if (rev.reward === 'warraft') assert.ok(rg.units.some((v) => v.warship && v.vet && v.raft));
   }
   for (const r of ['sugar', 'tech', 'pop', 'explorer', 'recruit', 'warraft']) {
     assert.ok(seenRewards.has(r), `observed ruin reward ${r}`);
@@ -1482,7 +1483,6 @@ test('Diplomacy branch: Strategy peace treaties, break penalty, Embassies, Cloak
   const c0 = s.mounds[0], c1 = s.mounds[1];
 
   // Research Strategy -> step within sight of c1 to discover Ironclads -> Diplomacy grants Capital Vision
-  apply(s, 0, { k: 'research', tech: 'shell' });
   apply(s, 0, { k: 'research', tech: 'strategy' });
   assert.equal(hasMet(s, 0, 1), false);
   const sx = c1.x - 2, sy = c1.y;
@@ -1559,4 +1559,170 @@ test('Diplomacy branch: Strategy peace treaties, break penalty, Embassies, Cloak
     for (let n = 0; !cg.over && n < cg.maxTurns * 4 + 10; n++) playTurn(cg, cg.up);
     assert.ok(cg.over, `CPU game on ${mapType} finishes cleanly`);
   }
+});
+
+test('25-tech tree: Literacy, Rammer/WarRaft, Woods/Water defense, Mystic convert, Disband, Woods ops, Destroy, Temples, Market & Monuments', () => {
+  // 1. Structural invariants: 25 techs, 5 tier-1, 10 tier-2, 10 tier-3, 5 per branch 0..4
+  const keys = Object.keys(TECHS);
+  assert.equal(keys.length, 25);
+  assert.equal(keys.filter((k) => TECHS[k].tier === 1).length, 5);
+  assert.equal(keys.filter((k) => TECHS[k].tier === 2).length, 10);
+  assert.equal(keys.filter((k) => TECHS[k].tier === 3).length, 10);
+  for (let bi = 0; bi < 5; bi++) {
+    assert.equal(keys.filter((k) => TECHS[k].branch === bi).length, 5, `branch ${bi} has 5 techs`);
+  }
+
+  const s = newGame({ seed: 7, tribes: ['picasso', 'ironclads'], size: 14, mapType: 'drylands' });
+  s.units = []; s.players[0].sugar = 500; s.players[1].sugar = 500;
+  s.players[0].seen.fill(1); s.players[1].seen.fill(1);
+  s.tiles.forEach((t, i) => { if (t.m === undefined) s.tiles[i] = { t: 'field', ...(t.own !== undefined ? { own: t.own } : {}) }; });
+
+  // 2. Literacy (-33% tech cost via Philosophy)
+  const preCost = techCost(s, 0, 'trade');
+  apply(s, 0, { k: 'research', tech: 'climb' });
+  apply(s, 0, { k: 'research', tech: 'meditation' });
+  apply(s, 0, { k: 'research', tech: 'philosophy' });
+  assert.ok(techCost(s, 0, 'trade') < preCost, 'Philosophy (Literacy) reduces tech cost by 33%');
+  assert.equal(techCost(s, 0, 'trade'), Math.ceil(preCost * (2 / 3)));
+
+  // 3. Archery woods defense, Aquatism water defense & Ramming 3-move Rammer + client viewFor strike parity
+  const baseDef = put(s, 1, 5, 5, 'grunt'); baseDef.moved = true;
+  const attacker = put(s, 0, 5, 4, 'grunt');
+  s.tiles[5 * s.size + 5] = { t: 'forest' };
+  const dmgNoArch = strike(s, attacker, baseDef).dmg;
+  s.players[1].techs.push('ranch', 'spit');
+  const dmgWithArch = strike(s, attacker, baseDef).dmg;
+  assert.ok(dmgWithArch < dmgNoArch, 'Archery grants 1.5x defense cover in woods');
+  const fv1 = viewFor(s, 0);
+  assert.deepEqual(strike(fv1, fv1.units.find((u) => u.id === attacker.id), fv1.units.find((u) => u.id === baseDef.id)), strike(s, attacker, baseDef), 'viewFor matches Archery woods cover');
+
+  s.tiles[5 * s.size + 5] = { t: 'water' };
+  const dmgNoAq = strike(s, attacker, baseDef).dmg;
+  s.players[1].techs.push('fish', 'ramming', 'aquatism');
+  const dmgWithAq = strike(s, attacker, baseDef).dmg;
+  assert.ok(dmgWithAq < dmgNoAq, 'Aquatism grants 1.5x defense cover on water');
+  baseDef.raft = true;
+  assert.equal(statsOf(s, baseDef).name, 'Rammer');
+  assert.equal(statsOf(s, baseDef).move, 3);
+  const fv2 = viewFor(s, 0);
+  assert.deepEqual(strike(fv2, fv2.units.find((u) => u.id === attacker.id), fv2.units.find((u) => u.id === baseDef.id)), strike(s, attacker, baseDef), 'viewFor matches Aquatism + Rammer');
+
+  // War Raft navigation splash
+  s.players[0].techs.push('fish', 'raft', 'warship');
+  s.tiles[6 * s.size + 7] = { t: 'water' }; s.tiles[6 * s.size + 8] = { t: 'water' }; s.tiles[7 * s.size + 8] = { t: 'water' };
+  const ship = put(s, 0, 7, 6, 'grunt'); ship.raft = true;
+  assert.equal(statsOf(s, ship).name, 'War raft');
+  assert.ok(statsOf(s, ship).skills.includes('splash'));
+
+  // 4. Mystic convert + Disband refund
+  const mys = put(s, 0, 8, 8, 'mystic');
+  const foe = put(s, 1, 9, 8, 'grunt');
+  assert.equal(canConvert(s, mys, foe.x, foe.y), true);
+  apply(s, 0, { k: 'convert', id: mys.id, x: foe.x, y: foe.y });
+  assert.equal(foe.owner, 0, 'Mystic converts adjacent enemy to your colony');
+  assert.equal(foe.acted, true);
+
+  apply(s, 0, { k: 'research', tech: 'scout' });
+  apply(s, 0, { k: 'research', tech: 'wings' });
+  const disp = put(s, 0, 3, 3, 'hopper');
+  const sBefore = s.players[0].sugar;
+  assert.equal(canDisband(s, disp), true);
+  const ref = disbandRefund(s, disp);
+  apply(s, 0, { k: 'disband', id: disp.id });
+  assert.ok(!s.units.includes(disp));
+  assert.equal(s.players[0].sugar, sBefore + ref);
+
+  // 5. Clear Woods, Burn Woods, Grow Woods & Destroy (including pop subtraction!)
+  const cap = s.mounds[0];
+  apply(s, 0, { k: 'research', tech: 'ranch' });
+  apply(s, 0, { k: 'research', tech: 'forestry' });
+  apply(s, 0, { k: 'research', tech: 'spit' });
+  apply(s, 0, { k: 'research', tech: 'spiritualism' });
+  apply(s, 0, { k: 'research', tech: 'forage' });
+  apply(s, 0, { k: 'research', tech: 'garden' });
+  apply(s, 0, { k: 'research', tech: 'compost' });
+  apply(s, 0, { k: 'research', tech: 'frenzy' });
+
+  const wx = cap.x + 1, wy = cap.y;
+  s.tiles[wy * s.size + wx] = { t: 'forest', res: 'aphid', own: 0 };
+  const sug0 = s.players[0].sugar;
+  apply(s, 0, { k: 'clear_forest', x: wx, y: wy });
+  assert.equal(s.tiles[wy * s.size + wx].t, 'field');
+  assert.equal(s.tiles[wy * s.size + wx].res, undefined);
+  assert.equal(s.players[0].sugar, sug0 + 1);
+
+  apply(s, 0, { k: 'grow_forest', x: wx, y: wy });
+  assert.equal(s.tiles[wy * s.size + wx].t, 'forest');
+  const capPopPre = cap.pop + cap.level * 100;
+  apply(s, 0, { k: 'burn_forest', x: wx, y: wy });
+  assert.equal(s.tiles[wy * s.size + wx].t, 'field');
+  assert.ok(cap.pop + cap.level * 100 > capPopPre, 'Burn Woods feeds +1 food');
+
+  // Build Fungus garden (+2 pop), then Destroy it and check pop loss prevents infinite farming
+  const gx = cap.x - 1, gy = cap.y;
+  s.tiles[gy * s.size + gx] = { t: 'field', own: 0 };
+  apply(s, 0, { k: 'build', what: 'garden', x: gx, y: gy });
+  const popAfterGarden = cap.pop;
+  apply(s, 0, { k: 'destroy', x: gx, y: gy });
+  assert.equal(s.tiles[gy * s.size + gx].b, undefined);
+  assert.equal(cap.pop, popAfterGarden - 2);
+
+  // 6. All 4 Temples + Market + all 4 Task Monuments
+  s.players[0].techs = Object.keys(TECHS);
+  const t1 = { t: 'field', own: 0 }, t2 = { t: 'forest', own: 0 }, t3 = { t: 'rock', own: 0 }, t4 = { t: 'water', own: 0 };
+  const coords = [[cap.x + 1, cap.y + 1, t1, 'temple'], [cap.x - 1, cap.y - 1, t2, 'foresttemple'], [cap.x, cap.y - 1, t3, 'mtntemple'], [cap.x, cap.y + 1, t4, 'watertemple']];
+  for (const [bx, by, tileObj, bKey] of coords) {
+    s.tiles[by * s.size + bx] = tileObj;
+    apply(s, 0, { k: 'build', what: bKey, x: bx, y: by });
+    assert.equal(templeLevel(s, s.tiles[by * s.size + bx]), 1);
+    assert.equal(templeScore(s, s.tiles[by * s.size + bx]), 100);
+  }
+  const scBeforeTemplesGrow = score(s, 0);
+  s.turn += 3;
+  assert.equal(templeLevel(s, s.tiles[(cap.y + 1) * s.size + cap.x + 1]), 2);
+  assert.equal(score(s, 0), scBeforeTemplesGrow + 4 * 50, '4 Temples each grow +50 pts after 3 turns');
+
+  // Market adjacent to Compost Heap (+2 sugar/t)
+  s.tiles[(cap.y - 1) * s.size + (cap.x + 1)] = { t: 'field', b: 'compost', own: 0 };
+  s.tiles[cap.y * s.size + (cap.x + 1)] = { t: 'field', own: 0 };
+  const incPreMkt = income(s, 0);
+  apply(s, 0, { k: 'build', what: 'market', x: cap.x + 1, y: cap.y });
+  assert.equal(marketSugar(s, cap.x + 1, cap.y), 2);
+  assert.equal(income(s, 0), incPreMkt + 2);
+
+  // Genius task (all techs) + Wealth task (>=100 sugar) + Pacifist task (5 peaceful turns) -> build Wisdom, Tomb, Altar
+  s.players[0].sugar = 120;
+  s.up = 1; pass(s); // triggers startTurn for p=0 which calls syncTasks
+  assert.equal(s.players[0].tasks.genius, true, 'Genius task unlocked');
+  assert.equal(s.players[0].tasks.wealth, true, 'Wealth task unlocked');
+  assert.equal(canUse(s, 0, 'wisdom'), true);
+  assert.equal(canUse(s, 0, 'tomb'), true);
+
+  s.players[0].peaceTurns = 5;
+  s.up = 1; pass(s);
+  assert.equal(s.players[0].tasks.pacifist, true, 'Pacifist task unlocked after 5 peaceful turns');
+  assert.equal(canUse(s, 0, 'altar'), true);
+
+  // Network task (5 connected non-capital mounds) -> Bazaar
+  for (const [mx, my] of [[cap.x + 2, cap.y], [cap.x + 4, cap.y], [cap.x + 6, cap.y], [cap.x, cap.y + 2], [cap.x + 2, cap.y + 2]]) {
+    const mIdx = s.mounds.length;
+    s.mounds.push({ x: mx, y: my, owner: 0, level: 1, pop: 0, cap: -1 });
+    s.tiles[my * s.size + mx] = { t: 'field', m: mIdx, own: mIdx };
+  }
+  for (let x = cap.x; x <= cap.x + 6; x++) {
+    for (let y = cap.y; y <= cap.y + 2; y++) {
+      if (s.tiles[y * s.size + x].m === undefined) s.tiles[y * s.size + x] = { t: 'field', own: 0, road: true };
+    }
+  }
+  s.up = 1; pass(s);
+  assert.equal(s.players[0].tasks.network, true, 'Network task unlocked with 5 connected mounds');
+  assert.equal(canUse(s, 0, 'bazaar'), true);
+
+  // Place Grand Bazaar (+400 score) and verify one-per-colony limit
+  const bzX = cap.x - 1, bzY = cap.y;
+  s.tiles[bzY * s.size + bzX] = { t: 'field', own: 0 };
+  const scBeforeBazaar = score(s, 0);
+  apply(s, 0, { k: 'build', what: 'bazaar', x: bzX, y: bzY });
+  assert.equal(score(s, 0), scBeforeBazaar + 400);
+  assert.equal(canUse(s, 0, 'bazaar'), false, 'each monument builds only once per colony');
 });

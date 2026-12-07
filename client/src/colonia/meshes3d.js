@@ -539,6 +539,15 @@ const BUILD_MARKER_Y = {
   stone: 0.38,
   port: 0.34,
   bridge: 0.16,
+  temple: 0.38,
+  foresttemple: 0.38,
+  mtntemple: 0.38,
+  watertemple: 0.34,
+  market: 0.40,
+  altar: 0.42,
+  wisdom: 0.46,
+  bazaar: 0.42,
+  tomb: 0.44,
 };
 
 // Elevation-aware perch for move bullseyes so they sit atop mountains (+ any rock building), ruins, forests, bridges, and city courtyards
@@ -1346,6 +1355,85 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew')
       mapColor: () => 0x7dd3fc,
     });
     parts.push([xf(ICO0, x, 0.16, z, 0, 0, 0, 0.055, 0.055, 0.055), 0x38bdf8]);
+  } else if (b === 'temple') {
+    addBox(parts, 0.56, 0.05, 0.56, x, 0.025, z, 0xcbd5e1);
+    addBox(parts, 0.4, 0.06, 0.4, x, 0.08, z, 0xe2e8f0);
+    for (const [ox, oz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) {
+      addCyl(parts, 0.032, 0.18, x + ox, 0.14, z + oz, 0xf8fafc, 6);
+    }
+    addCone(parts, 0.16, 0.15, x, 0.25, z, accentHex, 4);
+    parts.push([xf(OCTA, x, 0.32, z, 0, 0.4, 0, 0.05, 0.06, 0.05), 0xfde047]);
+  } else if (b === 'foresttemple') {
+    addBox(parts, 0.52, 0.045, 0.52, x, 0.022, z, 0x5c3e24);
+    addBox(parts, 0.36, 0.11, 0.36, x, 0.1, z, 0x78350f);
+    addCone(parts, 0.28, 0.14, x, 0.21, z, 0x16a34a, 4);
+    addCone(parts, 0.18, 0.11, x, 0.3, z, 0x22c55e, 4);
+    for (const [ox, oz] of [[-0.18, 0.18], [0.18, -0.18]]) {
+      addCyl(parts, 0.025, 0.12, x + ox, 0.1, z + oz, 0xfacc15, 6);
+    }
+  } else if (b === 'mtntemple') {
+    addBox(parts, 0.44, 0.04, 0.44, x, my + 0.02, z, 0x94a3b8);
+    for (const [ox, oz] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
+      addCyl(parts, 0.028, 0.16, x + ox, my + 0.12, z + oz, 0xe2e8f0, 6);
+    }
+    addDome(parts, 0.14, 0.14, 0.14, x, my + 0.2, z, 0xf59e0b);
+    parts.push([xf(OCTA, x, my + 0.32, z, 0, 0, 0, 0.04, 0.055, 0.04), 0xfef08a]);
+  } else if (b === 'watertemple') {
+    addCyl(parts, 0.28, 0.12, x, -0.02, z, 0x0ea5e9, 8);
+    addCyl(parts, 0.22, 0.05, x, 0.06, z, 0xe0f2fe, 8);
+    for (const [ox, oz] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]]) {
+      addCyl(parts, 0.024, 0.16, x + ox, 0.16, z + oz, 0xf8fafc, 6);
+    }
+    addDome(parts, 0.14, 0.12, 0.14, x, 0.22, z, 0x38bdf8);
+    parts.push([xf(ICO0, x, 0.29, z, 0, 0, 0, 0.045, 0.045, 0.045), 0xfde047]);
+  } else if (b === 'market') {
+    addBox(parts, 0.56, 0.036, 0.52, x, 0.018, z, 0x78350f);
+    stampMesh(parts, 'bldg_market', {
+      x: x - 0.04,
+      y: 0.034,
+      z: z - 0.02,
+      scale: 0.42,
+      mapColor: recolorBldg(0xf59e0b, accentHex),
+    });
+    addBox(parts, 0.11, 0.09, 0.11, x + 0.17, 0.08, z + 0.14, 0xfbbf24);
+  } else if (b === 'altar') {
+    addCyl(parts, 0.3, 0.045, x, 0.022, z, 0xf8fafc, 8);
+    addCyl(parts, 0.2, 0.045, x, 0.065, z, 0xe2e8f0, 8);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      addCyl(parts, 0.026, 0.16, x + Math.cos(a) * 0.16, 0.15, z + Math.sin(a) * 0.16, 0xffffff, 6);
+    }
+    parts.push([xf(OCTA, x, 0.27, z, 0, 0.4, 0, 0.07, 0.095, 0.07), 0x4ade80]);
+  } else if (b === 'wisdom') {
+    addCyl(parts, 0.26, 0.05, x, 0.025, z, 0x475569, 8);
+    addCyl(parts, 0.14, 0.28, x, 0.19, z, 0xf8fafc, 8);
+    addCone(parts, 0.16, 0.14, x, 0.38, z, 0x0ea5e9, 8);
+    for (const [ox, oz] of [[-0.16, 0.12], [0.16, -0.12]]) {
+      parts.push([xf(OCTA, x + ox, 0.2, z + oz, 0, 0, 0, 0.04, 0.05, 0.04), 0x38bdf8]);
+    }
+  } else if (b === 'bazaar') {
+    addBox(parts, 0.62, 0.042, 0.58, x, 0.021, z, 0x92400e);
+    stampMesh(parts, 'bldg_market', {
+      x: x - 0.1,
+      y: 0.04,
+      z: z - 0.06,
+      scale: 0.34,
+      mapColor: recolorBldg(0xfbbf24, accentHex),
+    });
+    stampMesh(parts, 'prop_obelisk', {
+      x: x + 0.15,
+      y: 0.04,
+      z: z + 0.12,
+      scale: 0.3,
+      mapColor: (hex, idx) => (idx === 0 ? 0xfacc15 : 0x38bdf8),
+    });
+  } else if (b === 'tomb') {
+    addBox(parts, 0.58, 0.05, 0.58, x, 0.025, z, 0x78350f);
+    addCone(parts, 0.26, 0.34, x, 0.22, z, 0xfbbf24, 4, Math.PI / 4);
+    for (const [ox, oz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) {
+      addCyl(parts, 0.03, 0.15, x + ox, 0.12, z + oz, 0xfde047, 4);
+    }
+    parts.push([xf(OCTA, x, 0.39, z, 0, 0.4, 0, 0.045, 0.055, 0.045), 0xf43f5e]);
   }
 }
 
