@@ -694,6 +694,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     try { await client.current.probe(bucketRef.current.currentPoolId); } catch { /* keep the recovery control visible */ }
   };
   const freeze = (stopMining = true) => { stopDance(); showPicker(false); showBugMenu(false); if (stopMining) release(); keys.clear(); const s = sceneRef.current; if (s) { s.input.f = s.input.s = s.input.t = 0; s.input.run = false; s.mining = false; } };
+  useEffect(() => { if (sceneRef.current) sceneRef.current.covered = !!battle || mapOpen; }, [battle, mapOpen]);
   const showMap = (open) => {
     if (open) { freeze(); chart(); }
     mapRef.current = open; setMapOpen(open);
