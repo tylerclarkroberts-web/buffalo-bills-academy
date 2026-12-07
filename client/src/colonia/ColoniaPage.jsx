@@ -8,7 +8,8 @@ import {
   unitCost, UNITS, TECHS, GATHER, BUILD, ROAD, PICK, SKILLS, BRANCHES,
   armyCount, atPeace, hasMet, buildCost, buildPop, canGather, canResearch, gatherPop,
   statsOf, unitOf, canUse, picksFor, canBuild, maxHp, reachable, targets, strike,
-  canCapture, canExamine, canInfiltrate, canHeal, healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
+  canCapture, canExamine, canInfiltrate, canConvert, convertTargets, canDisband, disbandRefund,
+  canHeal, healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
 } from '../../../server/colonia/rules.js';
 import { COLORS, DEFAULT_YAW, createBoardStage, makeTimeline, screenDirToGridDelta } from './board.js';
 import { cityName } from './meshes3d.js';
@@ -28,6 +29,8 @@ const LAND_NAME = { field: 'Field', forest: 'Woods', rock: 'Mountain', water: 'W
 const TECH_UNIT = Object.fromEntries(Object.entries(UNITS).filter(([, U]) => U.tech && U.tech !== 'never').map(([k, U]) => [U.tech, k]));
 const BUILD_ICON = {
   garden: '🍄', tap: '🍯', mine: '💎', port: '⚓', bridge: '🌉', compost: '🌿', works: '⚗️', kiln: '🔥',
+  temple: '🛕', foresttemple: '🌲', mtntemple: '⛩', watertemple: '🔱', market: '🏪',
+  altar: '🕊', wisdom: '🏛', bazaar: '🎪', tomb: '⚱',
   brood: '🥚', stone: '🪨', canopy: '🏡', vent: '🌋',
   granary: '🌾', midden: '🪵', gallery: '🖼', gall: '🔮', weir: '🧺', gravel: '🪨',
   aphidary: '🌱', lamproom: '🏮', twignursery: '🪹', scalestore: '🦋', sawmill: '🪚',
@@ -35,11 +38,18 @@ const BUILD_ICON = {
 };
 const GATHER_ICON = { crumb: '🍏', aphid: '🐛', fish: '🐟', amber: '🟡' };
 const TECH_ICON = {
-  forage: '🍏', ranch: '🐛', garden: '🍄', compost: '🌿',
-  climb: '⛰', quarry: '💎', blast: '💣',
-  shell: '🛡', spit: '🧪', wings: '🦋', frenzy: '⚔', strategy: '🕊', diplomacy: '🗡',
-  fish: '🐟', raft: '⛵', warship: '⚓',
-  scout: '🔭', trail: '🪨', ambush: '🦂',
+  forage: '🍏', garden: '🍄', compost: '🔥', strategy: '🛡', diplomacy: '🗡',
+  climb: '⛰', quarry: '⛏', smithery: '⚒', meditation: '🧘', philosophy: '📖',
+  fish: '🐟', raft: '⛵', warship: '⚓', ramming: '🪵', aquatism: '🌊',
+  ranch: '🐛', spit: '🏹', spiritualism: '🌱', forestry: '🪓', blast: '💣',
+  scout: '🐎', trail: '🪨', trade: '👑', wings: '🕊', frenzy: '⚔',
+};
+const TECH_SECONDARY_ICON = {
+  garden: '🍄', compost: '🔥', strategy: '🕊', diplomacy: '🏛',
+  climb: '🏔', quarry: '💎', smithery: '🔥', meditation: '👑', philosophy: '📜',
+  fish: '🫧', raft: '🟡', warship: '💥', ramming: '🛡', aquatism: '🔱',
+  ranch: '🌲', spit: '🌲', spiritualism: '🌲', forestry: '🍯', blast: '⚗',
+  scout: '🗺', trail: '🌉', trade: '👑', wings: '🏛', frenzy: '💥',
 };
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -511,66 +521,61 @@ function newsLine(e, v) {
   return null;
 }
 
-// Alternating spoke zig-zag layout in a 560x680 viewBox (including Strategy -> Diplomacy fork off Thick Shells)
-const SPOKE_SPECS = [
-  { base: -Math.PI / 2, lbl: [312, 12] },
-  { base: -0.28, lbl: [232, -32] },
-  { base: 1.04, lbl: [256, 32] },
-  { base: Math.PI - 0.96, lbl: [256, 34] },
-  { base: Math.PI + 0.18, lbl: [228, 34] },
-];
+// Pure straight-spoke 25-tech radial layout in an 800x800 viewBox (5 spokes × [1 T1 + 2 T2 + 2 T3])
+const SPOKE_BASE = [0, (72 * Math.PI) / 180, (144 * Math.PI) / 180, (-144 * Math.PI) / 180, (-72 * Math.PI) / 180];
+const FORK_RAD = (18 * Math.PI) / 180;
+const RAD_T1 = 114;
+const RAD_T2 = 216;
+const RAD_T3 = 326;
 
-const TECH_POS = {
-  forage: [-Math.PI / 2, 102, 0, 'bot'],
-  ranch: [-Math.PI / 2, 180, -18, 'top'],
-  garden: [-Math.PI / 2, 242, 16, 'top'],
-  compost: [-Math.PI / 2, 296, -12, 'top'],
-  climb: [-0.28, 104, 0, 'bot'],
-  quarry: [-0.28, 184, -18, 'top'],
-  blast: [-0.28, 258, 12, 'bot'],
-  shell: [1.04, 102, 0, 'top'],
-  spit: [1.04, 182, 18, 'bot'],
-  wings: [1.04, 242, -4, 'bot'],
-  frenzy: [1.04, 296, 16, 'bot'],
-  strategy: [1.04, 176, -36, 'top'],
-  diplomacy: [1.04, 246, -38, 'top'],
-  fish: [Math.PI - 0.96, 102, 0, 'top'],
-  raft: [Math.PI - 0.96, 180, -16, 'bot'],
-  warship: [Math.PI - 0.96, 254, 14, 'bot'],
-  scout: [Math.PI + 0.18, 104, 0, 'bot'],
-  trail: [Math.PI + 0.18, 184, 18, 'top'],
-  ambush: [Math.PI + 0.18, 258, -12, 'bot'],
+const TECH_SLOT = {
+  forage: [0, RAD_T1, 0],
+  garden: [0, RAD_T2, -1],
+  compost: [0, RAD_T3, -1],
+  strategy: [0, RAD_T2, 1],
+  diplomacy: [0, RAD_T3, 1],
+  climb: [1, RAD_T1, 0],
+  quarry: [1, RAD_T2, 1],
+  smithery: [1, RAD_T3, 1],
+  meditation: [1, RAD_T2, -1],
+  philosophy: [1, RAD_T3, -1],
+  fish: [2, RAD_T1, 0],
+  raft: [2, RAD_T2, -1],
+  warship: [2, RAD_T3, -1],
+  ramming: [2, RAD_T2, 1],
+  aquatism: [2, RAD_T3, 1],
+  ranch: [3, RAD_T1, 0],
+  spit: [3, RAD_T2, -1],
+  spiritualism: [3, RAD_T3, -1],
+  forestry: [3, RAD_T2, 1],
+  blast: [3, RAD_T3, 1],
+  scout: [4, RAD_T1, 0],
+  trail: [4, RAD_T2, -1],
+  trade: [4, RAD_T3, -1],
+  wings: [4, RAD_T2, 1],
+  frenzy: [4, RAD_T3, 1],
 };
 
 function radialTechLayout() {
-  const cx = 280;
-  const cy = 340;
+  const cx = 400;
+  const cy = 400;
   const posOf = {};
   const nodes = [];
   const edges = [];
 
   for (const [key, T] of Object.entries(TECHS)) {
-    const [base, rad, deg, capSide] = TECH_POS[key];
-    const a = base + (deg * Math.PI) / 180;
-    const x = cx + Math.cos(a) * rad * 0.9;
-    const y = cy + Math.sin(a) * rad * 1.05;
+    const [spoke, rad, side] = TECH_SLOT[key];
+    const a = SPOKE_BASE[spoke] + side * FORK_RAD;
+    const x = cx + Math.cos(a) * rad;
+    const y = cy + Math.sin(a) * rad;
     posOf[key] = { x, y };
-    nodes.push({ key, T, x, y, bi: T.branch, capSide });
+    nodes.push({ key, T, x, y, bi: T.branch });
   }
   for (const [key, T] of Object.entries(TECHS)) {
     const to = posOf[key];
     const from = T.needs && posOf[T.needs] ? posOf[T.needs] : { x: cx, y: cy };
     edges.push({ fromKey: T.needs || null, toKey: key, x1: from.x, y1: from.y, x2: to.x, y2: to.y, needs: T.needs });
   }
-  for (let bi = 0; bi < BRANCHES.length; bi++) {
-    const spec = SPOKE_SPECS[bi];
-    const [lRad, lDeg] = spec.lbl;
-    const la = spec.base + (lDeg * Math.PI) / 180;
-    nodes.push({ labelOnly: true, bi, name: BRANCHES[bi], x: cx + Math.cos(la) * lRad * 0.9, y: cy + Math.sin(la) * lRad * 1.05 });
-  }
-  // Sub-branch label for Strategy -> Diplomacy
-  const dipAngle = 1.04 + (-24 * Math.PI) / 180;
-  nodes.push({ labelOnly: true, bi: 2, name: 'Diplomacy', x: cx + Math.cos(dipAngle) * 296 * 0.9, y: cy + Math.sin(dipAngle) * 296 * 1.05 });
   return { nodes, edges };
 }
 const RADIAL_LAYOUT = radialTechLayout();
@@ -823,9 +828,10 @@ function Game({ v, setV }) {
   const mine = unit && unit.owner === me && my ? unit : null;
   const moves = useMemo(() => (mine ? reachable(g, mine) : []), [g, mine]);
   const hits = useMemo(() => (mine ? targets(g, mine).map((d) => ({ ...d, ...strike(g, mine, d) })) : []), [g, mine]);
+  const converts = useMemo(() => (mine ? convertTargets(g, mine) : []), [g, mine]);
   const ready = useMemo(() => (my ? g.units.filter((u) => {
     if (u.owner !== me) return false;
-    if (reachable(g, u).length > 0 || targets(g, u).length > 0 || canCapture(g, u) || canExamine(g, u)) return true;
+    if (reachable(g, u).length > 0 || targets(g, u).length > 0 || convertTargets(g, u).length > 0 || canCapture(g, u) || canExamine(g, u)) return true;
     if (u.type === 'cloak' && !u.acted) {
       return g.mounds.some((m) => m && canInfiltrate(g, u, m.x, m.y));
     }
@@ -1033,6 +1039,10 @@ function Game({ v, setV }) {
       act({ k: 'infiltrate', id: mine.id, x, y }, () => setSel(null));
       return;
     }
+    if (mine && mine.type === 'mystic' && canConvert(g, mine, x, y)) {
+      act({ k: 'convert', id: mine.id, x, y }, () => setSel(null));
+      return;
+    }
     if (sel && sel.x === x && sel.y === y) {
       aimLocked.current = false;
       setAim(null);
@@ -1068,6 +1078,11 @@ function Game({ v, setV }) {
     ? Object.keys(BUILD).filter((k) => (k === 'bridge' ? (landOwner === me || landOwner === -1) : !!myLand) && canUse(g, me, k) && canBuild(g, sel.x, sel.y, k) === true)
     : [];
   const canRoad = my && t && !mound && !t.ruin && !t.road && (t.t === 'field' || t.t === 'forest') && has(g, me, ROAD.tech) && (landOwner === me || landOwner === -1);
+  const notSteeze = TRIBES[P.tribe]?.perk !== 'omniscient';
+  const canClearWoods = my && myLand && notSteeze && t && !mound && !t.b && !t.ruin && t.t === 'forest' && has(g, me, 'forestry');
+  const canBurnWoods = my && myLand && notSteeze && t && !mound && !t.b && !t.ruin && t.t === 'forest' && has(g, me, 'compost') && canGather(g, me);
+  const canGrowWoods = my && myLand && notSteeze && t && !mound && !t.b && !t.res && !t.ruin && t.t === 'field' && has(g, me, 'spiritualism');
+  const canDestroyBldg = my && myLand && notSteeze && t && !mound && !!t.b && !t.ruin && has(g, me, 'frenzy');
   const tribeOf = (p) => g.players[p]?.tribe;
   const isMoundLinked = useMemo(
     () => !!(mound && mound.owner >= 0 && t?.m !== undefined && connectedMounds(g, mound.owner).has(t.m)),
@@ -1419,6 +1434,16 @@ function Game({ v, setV }) {
                       Infiltrate {cityName(g.nameSeed || 1, m.x, m.y, g.tiles[m.y * g.size + m.x]?.c || 'ants', m.cap >= 0)}
                     </button>
                   ))}
+                  {mine && converts.map((v) => (
+                    <button key={`conv-${v.id}`} type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'convert', id: mine.id, x: v.x, y: v.y }, () => setSel(null))} {...tipProps({ title: 'Convert Enemy Bug', statsLine: `Claims ${unitOf(tribeOf(v.owner), v.type).name} for your colony`, lines: ['Uses this Mystic’s move and action for the turn.'] })}>
+                      Convert {unitOf(tribeOf(v.owner), v.type).name}
+                    </button>
+                  ))}
+                  {mine && canDisband(g, mine) && (
+                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'disband', id: mine.id }, () => setSel(null))} {...tipProps({ title: 'Disband Bug', statsLine: `Refunds +${disbandRefund(g, mine)} 🍬 sugar`, lines: ['Free Spirit lets an unacted bug disband into sugar.'] })}>
+                      Disband (+🍬{disbandRefund(g, mine)})
+                    </button>
+                  )}
                   {mine && canHeal(g, mine) && (
                     <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'heal', id: mine.id })} {...tipProps({ title: 'Rest & Heal', statsLine: `Restores +${healAmount(g, mine)} HP`, lines: ['Uses this bug’s move and attack for the turn. (+4 HP inside your borders, +2 HP outside.)'] })}>
                       Rest +{healAmount(g, mine)} HP
@@ -1556,6 +1581,10 @@ function Game({ v, setV }) {
                     );
                   })}
                   {canRoad && medallionCard('road', ROAD.name, 'Link +½ move', ROAD.cost, true, '', () => act({ k: 'road', x: sel.x, y: sel.y }), <TrailSvg />, describeRoadCard(g, me))}
+                  {canClearWoods && medallionCard('clear_forest', 'Clear Woods', '+1 🍬 sugar', 0, true, '', () => act({ k: 'clear_forest', x: sel.x, y: sel.y }), <span className="co-med-emoji">🪓</span>, { title: 'Clear Woods', badge: 'Free', statsLine: '+1 🍬 sugar', lines: ['Chops these woods into flat field (+1 🍬, removes aphids).'] })}
+                  {canBurnWoods && medallionCard('burn_forest', 'Burn Woods', '+1 food', 3, true, '', () => act({ k: 'burn_forest', x: sel.x, y: sel.y }), <span className="co-med-emoji">🔥</span>, { title: 'Burn Woods', badge: '🍬3', statsLine: '+1 food to mound', lines: ['Turns these woods into fertile ash field (+1 food to this mound).'] })}
+                  {canGrowWoods && medallionCard('grow_forest', 'Grow Woods', 'Plant trees', 5, true, '', () => act({ k: 'grow_forest', x: sel.x, y: sel.y }), <WoodsSvg />, { title: 'Grow Woods', badge: '🍬5', statsLine: 'Plants pine forest', lines: ['Grows empty woods on bare field (+50% Archers cover or Forest temple site).'] })}
+                  {canDestroyBldg && medallionCard('destroy', 'Destroy', 'Tear down', 0, true, '', () => act({ k: 'destroy', x: sel.x, y: sel.y }), <span className="co-med-emoji">💥</span>, { title: `Destroy ${BUILD[t.b]?.name}`, badge: 'Free', statsLine: 'Removes building & its food', lines: ['Clears this tile so you can build something else.'] })}
                 </div>
               </div>
             )}
@@ -1663,20 +1692,27 @@ function Game({ v, setV }) {
         </div>
       )}
 
-      {/* Full-Screen Starry 5-Spoke Radial Polytopia Tech Tree */}
+      {/* Full-Screen Straight-Spoke Polytopia Tech Tree */}
       {tech && (
         <div ref={techRef} className="co-tech-screen" role="dialog" aria-modal="true" aria-label="Tech Tree">
           <div className="co-tech-top">
             <button type="button" className="co-pill-btn" onClick={() => { clearTip(); setTech(false); }}>✕ Back</button>
-            <b>Tech Tree</b>
-            <span className="co-tech-sugar">🍬 {P.sugar}</span>
+            <div className="co-tech-hud" aria-label="Colony totals">
+              <span><small>Score</small><b>{P.score.toLocaleString()}</b></span>
+              <span><small>Sugar (+{P.income})</small><b>🍬 {P.sugar}</b></span>
+              <span><small>Turn</small><b>{g.win === 'might' ? g.turn : `${Math.min(g.turn, g.maxTurns)}/${g.maxTurns}`}</b></span>
+            </div>
+            <div className="co-tech-discounts">
+              {has(g, me, 'philosophy') && <span className="co-tech-lit">Literacy −33%</span>}
+              {TRIBES[P.tribe]?.cheap >= 0 && <span className="co-tech-disc">{BRANCHES[TRIBES[P.tribe].cheap]} −30%</span>}
+            </div>
           </div>
 
           <div className="co-radial-wrap">
-            <svg viewBox="0 0 560 680" className="co-radial-svg" aria-hidden="true">
+            <svg viewBox="0 0 800 800" className="co-radial-svg" aria-hidden="true">
               {RADIAL_LAYOUT.edges.map((ed) => {
                 const ownedTo = P.techs.includes(ed.toKey);
-                const openTo = has(g, me, ed.needs);
+                const openTo = has(g, me, ed.needs) && canResearch(g, me, ed.toKey);
                 return (
                   <line
                     key={ed.toKey}
@@ -1695,18 +1731,6 @@ function Game({ v, setV }) {
             </div>
 
             {RADIAL_LAYOUT.nodes.map((n) => {
-              if (n.labelOnly) {
-                const cheap = TRIBES[P.tribe]?.cheap === n.bi;
-                return (
-                  <div
-                    key={`lbl-${n.bi}-${n.name}`}
-                    className={`co-branch-tag ${cheap ? 'cheap' : ''}`}
-                    style={{ left: `${(n.x / 560) * 100}%`, top: `${(n.y / 680) * 100}%` }}
-                  >
-                    {n.name}{cheap ? ' −30%' : ''}
-                  </div>
-                );
-              }
               const own = P.techs.includes(n.key);
               const allowed = canResearch(g, me, n.key);
               const open = allowed && has(g, me, n.T.needs);
@@ -1714,27 +1738,42 @@ function Game({ v, setV }) {
               const selected = pickTech === n.key;
               const canBuy = !own && open && P.sugar >= cost;
               const tDesc = describeTechNode(g, me, n.key);
+              const unitType = TECH_UNIT[n.key];
+              const subIco = TECH_SECONDARY_ICON[n.key];
               return (
                 <button
                   key={n.key}
                   type="button"
+                  aria-pressed={selected}
                   className={`co-rad-node ${own ? 'own' : canBuy ? 'buy' : open ? 'open' : 'lock'} ${selected ? 'sel' : ''}`}
-                  style={{ left: `${(n.x / 560) * 100}%`, top: `${(n.y / 680) * 100}%` }}
-                  onClick={() => setPickTech(n.key)}
+                  style={{ left: `${(n.x / 800) * 100}%`, top: `${(n.y / 800) * 100}%` }}
+                  onClick={() => {
+                    if (selected && canBuy && !busy) act({ k: 'research', tech: n.key });
+                    else setPickTech(n.key);
+                  }}
                   {...tipProps(tDesc)}
                 >
-                  <span className="co-rad-ico" aria-hidden="true">
-                    {n.key === 'ranch' ? <AphidSvg /> : n.key === 'trail' ? <TrailSvg /> : (TECH_ICON[n.key] || '✦')}
+                  <span className="co-rad-vis" aria-hidden="true">
+                    {unitType ? (
+                      <span className="co-rad-mini"><BugFace type={unitType} tribe={P.tribe} owner={me} /></span>
+                    ) : n.key === 'ranch' ? (
+                      <AphidSvg className="co-rad-svg-ico" />
+                    ) : n.key === 'trail' ? (
+                      <TrailSvg className="co-rad-svg-ico" />
+                    ) : (
+                      <span className="co-rad-ico">{TECH_ICON[n.key] || '✦'}</span>
+                    )}
+                    {subIco && <span className="co-rad-sub">{subIco}</span>}
                   </span>
-                  <em className="co-rad-badge">{own ? '✓' : open ? cost : '🔒'}</em>
-                  <span className={`co-rad-cap ${n.capSide || 'bot'}`}>{n.T.name}</span>
+                  <span className="co-rad-name">{n.T.name}</span>
+                  <em className="co-rad-badge">{own ? '✓' : !allowed ? '✕' : open ? cost : '🔒'}</em>
                 </button>
               );
             })}
           </div>
 
           {selTech && (
-            <div className="co-tech-inspector">
+            <div className="co-tech-inspector" data-test="colonia-tech-inspector">
               <div className="co-tech-info">
                 {TECH_UNIT[pickTech] && (
                   <span className="co-face-ring" style={{ borderColor: COLORS[me % COLORS.length] }}>
@@ -1742,8 +1781,8 @@ function Game({ v, setV }) {
                   </span>
                 )}
                 <div>
-                  <b>{selTech.name}</b>
-                  <small>{selTechInfo?.lines?.join(' · ') || selTech.gives}{!selOwn && !selAllowed ? ' · Unavailable' : !selOwn && !selOpen ? ` · Requires ${TECHS[selTech.needs].name}` : ''}</small>
+                  <b>{selTech.name} {selOwn ? '· Researched ✓' : !selAllowed ? '· Unavailable' : selOpen ? (P.sugar >= selCost ? `· Ready (🍬${selCost})` : `· Need 🍬${selCost}`) : `· Needs ${TECHS[selTech.needs].name}`}</b>
+                  <small>{selTechInfo?.lines?.join(' · ') || selTech.gives}</small>
                 </div>
               </div>
               {!selOwn && (
@@ -1753,6 +1792,8 @@ function Game({ v, setV }) {
               )}
             </div>
           )}
+
+          <p className="co-tech-foot">Tech costs rise by +1 per owned mound. Research Philosophy (Literacy) to cut all tech prices by 33%!</p>
         </div>
       )}
 

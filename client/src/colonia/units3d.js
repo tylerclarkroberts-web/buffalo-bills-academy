@@ -370,6 +370,19 @@ function addRoleKit(p, { type, spId, box, look, teamHex, baseY, s, hero, shiny }
       z: 0.03 * s,
       scale: 0.32 * s,
     });
+  } else if (type === 'mystic') {
+    stampMesh(p, 'gear_staff', {
+      x: flankR * 0.9,
+      y: baseY + 0.01 * s,
+      z: 0.02 * s,
+      scale: 0.33 * s,
+      mapColor: (hex, i) => (i === 0 ? 0xa855f7 : hex),
+    });
+    addOrb(p, 0.04 * s, 0.04 * s, 0.04 * s, flankR * 0.9, Math.min(0.58, topY + 0.12 * s), 0.02 * s, 0xc084fc);
+    for (const sx of [-1, 1]) {
+      addBox(p, 0.04 * s, 0.055 * s, 0.07 * s, clampX(sx * 0.12 * s), midY + 0.03 * s, -0.02 * s, 0x38bdf8);
+    }
+    addOrb(p, 0.032 * s, 0.032 * s, 0.032 * s, 0, Math.min(0.58, box.headTopY + 0.03 * s), clampZ(box.maxZ * 0.35), 0xa855f7);
   } else if (type === 'bomber') {
     stampMesh(p, 'gear_mortar', {
       x: 0,
@@ -462,7 +475,7 @@ function addRoleKit(p, { type, spId, box, look, teamHex, baseY, s, hero, shiny }
 
 const UNIT_GEO_CACHE = new Map();
 
-function buildUnitGeometry({ type, tribe, teamHex, vet, raft, warship, hero }) {
+function buildUnitGeometry({ type, tribe, teamHex, vet, raft, rammer, warship, hero }) {
   const spId = speciesOfUnit(tribe, type, hero);
   const spLook = BY_ID[spId]?.look;
   const baseLook = TRIBE_LOOK[tribe] || TRIBE_LOOK.ants;
@@ -495,6 +508,14 @@ function buildUnitGeometry({ type, tribe, teamHex, vet, raft, warship, hero }) {
       addBox(parts, 0.03, 0.065, 0.34, 0.22, 0.14, 0, teamHex);
       addCyl(parts, 0.018, 0.38, -0.15, 0.26, -0.06, 0x5c3a1d, 6);
       addBox(parts, 0.02, 0.17, 0.22, -0.15, 0.34, -0.06, teamHex);
+    } else if (rammer && type !== 'cloak') {
+      stampMesh(parts, 'boat_raft', { x: 0, y: 0, z: 0, scale: 0.6 });
+      // Iron battering ram prow + team shields
+      addCone(parts, 0.068, 0.14, 0, 0.075, 0.28, 0x94a3b8, 4, 0, Math.PI / 2);
+      addBox(parts, 0.026, 0.055, 0.28, -0.2, 0.11, 0, teamHex);
+      addBox(parts, 0.026, 0.055, 0.28, 0.2, 0.11, 0, teamHex);
+      addCyl(parts, 0.016, 0.32, -0.14, 0.23, -0.06, 0x5c3a1d, 6);
+      addBox(parts, 0.018, 0.14, 0.19, -0.14, 0.29, -0.06, teamHex);
     } else {
       stampMesh(parts, 'boat_raft', { x: 0, y: 0, z: 0, scale: 0.58 });
       addCyl(parts, 0.015, 0.3, -0.14, 0.22, -0.06, 0x5c3a1d, 6);
@@ -527,7 +548,7 @@ function buildUnitGeometry({ type, tribe, teamHex, vet, raft, warship, hero }) {
 
 function pOrParts(parts) { return parts; }
 
-export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet = false, raft = false, warship = false, hero = null, spent = false, solidMat = MAT_SOLID } = {}) {
+export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet = false, raft = false, rammer = false, warship = false, hero = null, spent = false, solidMat = MAT_SOLID } = {}) {
   const group = new THREE.Group();
   group.name = `unit-${type}-${owner ?? 'self'}`;
 
@@ -535,11 +556,11 @@ export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet 
   const heroKey = type === 'giant' && hero
     ? `${hero.sp || ''}:${Array.isArray(hero.pal) ? hero.pal.join(',') : ''}:${hero.shiny ?? hero.style?.shiny ? 1 : 0}:${hero.bughat ?? hero.style?.bughat ?? ''}:${hero.variety || hero.style?.variety ? JSON.stringify(hero.variety || hero.style?.variety) : ''}`
     : '';
-  const cacheKey = `${type}|${tribe}|${teamHex}|${vet ? 1 : 0}|${raft ? 1 : 0}|${warship ? 1 : 0}|${heroKey}`;
+  const cacheKey = `${type}|${tribe}|${teamHex}|${vet ? 1 : 0}|${raft ? 1 : 0}|${rammer ? 1 : 0}|${warship ? 1 : 0}|${heroKey}`;
 
   let geo = UNIT_GEO_CACHE.get(cacheKey);
   if (!geo) {
-    geo = buildUnitGeometry({ type, tribe, teamHex, vet, raft, warship, hero });
+    geo = buildUnitGeometry({ type, tribe, teamHex, vet, raft, rammer, warship, hero });
     UNIT_GEO_CACHE.set(cacheKey, geo);
   }
 

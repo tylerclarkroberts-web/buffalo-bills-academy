@@ -4,7 +4,7 @@
 // It keeps a bug on any mound of its own with an enemy two tiles off, and sends the nearest spare bug back to one
 // left empty. It picks up ruins, chains Reaper kills, builds docks to cross lakes, and lays short trails to its
 // capital. Its route-finding knows the land under the fog (only its goals respect the fog).
-import { maxHp, statsOf, apply, reachable, targets, strike, canCapture, canExamine, canInfiltrate, canHeal, dist, unitAt, unitCost, unitCap, UNITS, TECHS, GATHER, BUILD, TRIBES, EMBASSY_COST, atPeace, hasMet, canBuild, canUse, canGather, canResearch, buildCost, canSeeUnit, visibleUnitAt, picksFor, has, techCost, landlord, moundsOf } from './rules.js';
+import { maxHp, statsOf, apply, reachable, targets, strike, canCapture, canExamine, canInfiltrate, canConvert, convertTargets, canHeal, dist, unitAt, unitCost, unitCap, UNITS, TECHS, GATHER, BUILD, TRIBES, EMBASSY_COST, atPeace, hasMet, canBuild, canUse, canGather, canResearch, buildCost, canSeeUnit, visibleUnitAt, picksFor, has, techCost, landlord, moundsOf } from './rules.js';
 
 /** Steps to (gx, gy) from every tile this colony can walk or sail from, ignoring bugs in the way. */
 function stepsTo(s, p, gx, gy, canSail = false) {
@@ -79,6 +79,10 @@ export function playTurn(s, p) {
       const targetMound = s.mounds.find((m) => m && m.owner >= 0 && m.owner !== p && canInfiltrate(s, u, m.x, m.y));
       if (targetMound && act({ k: 'infiltrate', id: u.id, x: targetMound.x, y: targetMound.y })) continue;
     }
+    if (u.type === 'mystic') {
+      const conv = convertTargets(s, u)[0];
+      if (conv && act({ k: 'convert', id: u.id, x: conv.x, y: conv.y })) continue;
+    }
     const curTile = s.tiles[u.y * s.size + u.x];
     if (curTile?.res === 'amber' && (TRIBES[P.tribe]?.perk === 'skater' || has(s, p, 'raft')) && act({ k: 'collect', id: u.id })) continue;
     if (swing(u) && !u.esc) continue;
@@ -94,6 +98,7 @@ export function playTurn(s, p) {
     if (fights && !goal && u.hp <= maxHp(u) * 0.5 && canHeal(s, u)) { act({ k: 'heal', id: u.id }); continue; }
     const capBonus = s.win === 'might' || s.turn >= 25 ? 4 : 1.5;
     if (u.type === 'cloak') goal = s.mounds.filter((m) => m && m.owner >= 0 && m.owner !== p && !atPeace(s, p, m.owner) && seen[m.y * s.size + m.x]).sort(near)[0];
+    else if (u.type === 'mystic') goal = foes.sort(near)[0] || s.units.filter((v) => v.owner === p && UNITS[v.type].atk).sort((a, b) => (b.hp < maxHp(b)) - (a.hp < maxHp(a)) || near(a, b))[0];
     else if (u.type === 'nurse') goal = s.units.filter((v) => v.owner === p && UNITS[v.type].atk).sort((a, b) => (b.hp < maxHp(b)) - (a.hp < maxHp(a)) || near(a, b))[0]; // to whoever is hurt
     else if (fights) goal ||= s.mounds.filter((m) => m.owner !== p && (m.owner < 0 || (!atPeace(s, p, m.owner) && !P.brokePeace?.[m.owner])) && seen[m.y * s.size + m.x] && !taken(m))
       .sort((a, b) => (dist(u.x, u.y, a.x, a.y) - (a.cap >= 0 ? capBonus : 0) + nudge(a.x, a.y)) - (dist(u.x, u.y, b.x, b.y) - (b.cap >= 0 ? capBonus : 0) + nudge(b.x, b.y)))[0]; // a Scout only explores
@@ -132,8 +137,10 @@ export function playTurn(s, p) {
         }
         if (!anyFog) continue;
       }
+      if (BUILD[what].temple && (s.win === 'might' || P.sugar < cost + 6 || s.tiles.some((o) => o.own === t.own && BUILD[o.b]?.temple))) continue;
       if (BUILD[what].cap && !BUILD[what].one && s.units.filter((v) => v.owner === p).length + 1 < unitCap(s, p)) continue;
-      if (P.sugar >= cost + reserve && canBuild(s, x, y, what) === true) act({ k: 'build', what, x, y }); // boosters first, or gardens take every field; keeps reserve back for a grunt
+      const spendReserve = BUILD[what].monument ? 0 : reserve;
+      if (P.sugar >= cost + spendReserve && canBuild(s, x, y, what) === true) act({ k: 'build', what, x, y }); // boosters first, or gardens take every field; keeps reserve back for a grunt
     }
   });
   const cap = moundsOf(s, p).find((m) => m.cap === p);
@@ -164,7 +171,8 @@ export function playTurn(s, p) {
     const fast = foes.some((v) => statsOf(s, v).move >= 3), held = s.mounds.some((o) => o.owner >= 0 && o.owner !== p && !atPeace(s, p, o.owner) && seen[o.y * s.size + o.x] && visibleUnitAt(s, p, o.x, o.y));
     const pressed = foes.some((v) => dist(v.x, v.y, m.x, m.y) <= 2), army = mine.filter((v) => UNITS[v.type].atk).length;
     const worth = { grunt: 1, shield: pressed ? 2.5 : 1, spitter: 2, stinger: fast ? 3 : 1.2, hopper: 2.5, borer: held ? 3 : 1.2, bomber: 3,
-      reaper: army >= 2 ? 3.2 : 1.5, nurse: army >= 4 && !n('nurse') ? 2.5 : 0, scout: s.turn <= 10 && !n('scout') && seen.filter(Boolean).length < seen.length * 0.6 ? 2 : 0,
+      reaper: army >= 2 ? 3.2 : 1.5, nurse: army >= 4 && !n('nurse') ? 2.5 : 0, mystic: has(s, p, 'philosophy') && !n('mystic') && foes.length ? 2.2 : 0,
+      scout: s.turn <= 10 && !n('scout') && seen.filter(Boolean).length < seen.length * 0.6 ? 2 : 0,
       cloak: has(s, p, 'diplomacy') && !n('cloak') && army >= 2 ? 1.5 : 0 };
     const type = Object.keys(worth).filter((k) => worth[k] && has(s, p, UNITS[k].tech) && unitCost(s, p, k) <= P.sugar).sort((a, b) => worth[b] / (1 + n(b)) - worth[a] / (1 + n(a)))[0];
     if (type) act({ k: 'train', mound: s.mounds.indexOf(m), type });

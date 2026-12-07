@@ -249,6 +249,30 @@ function evaluateTimeline(tl, t, isCalm = false) {
       rings.push({ x: e.x, y: e.y, p, color: 0xef4444 });
       marks.push({ text: `Riot! +${e.loot || 1} 🍬`, x: e.x, y: e.y, p, color: '#fca5a5' });
     }
+    if (e.k === 'convert' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xa855f7 });
+      marks.push({ text: 'Converted!', x: e.x, y: e.y, p, color: '#e9d5ff' });
+    }
+    if (e.k === 'disband' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xfacc15 });
+      marks.push({ text: `+${e.sugar || 1} 🍬`, x: e.x, y: e.y, p, color: '#fde047' });
+    }
+    if (e.k === 'clear_forest' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xd97706 });
+      marks.push({ text: '+1 🍬', x: e.x, y: e.y, p, color: '#fde047' });
+    }
+    if (e.k === 'burn_forest' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xf97316 });
+      if (e.mx !== undefined) marks.push({ text: '+1 food', x: e.mx, y: e.my, p, color: '#b8ff7a' });
+    }
+    if (e.k === 'grow_forest' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0x22c55e });
+      marks.push({ text: 'Woods +1', x: e.x, y: e.y, p, color: '#86efac' });
+    }
+    if (e.k === 'destroy' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xf87171 });
+      marks.push({ text: 'Torn down', x: e.x, y: e.y, p, color: '#fca5a5' });
+    }
     if (e.k === 'embassy' && now) {
       rings.push({ x: e.x, y: e.y, p, color: 0xfacc15 });
       marks.push({ text: 'Embassy!', x: e.x, y: e.y, p, color: '#fde68a' });
@@ -712,13 +736,14 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const seat = seats[u.owner];
       const uHero = u.owner === me ? hero : seat?.hero || null;
       const isWarship = !!(u.warship || (game.players[u.owner]?.techs || []).includes('warship'));
+      const isRammer = !!(u.rammer || (game.players[u.owner]?.techs || []).includes('ramming'));
       const hPal = Array.isArray(uHero?.pal) ? uHero.pal.join(',') : '';
       const hShiny = uHero?.shiny ?? uHero?.style?.shiny ? 1 : 0;
       const hHat = uHero?.bughat ?? uHero?.style?.bughat ?? '';
       const hVar = uHero?.variety ?? uHero?.style?.variety;
       const hVarKey = hVar ? `${hVar.hue || 0},${hVar.tone || 0},${hVar.morph || ''}` : '';
       const styleTag = u.type === 'giant' && uHero ? `${uHero.sp || ''}:${hPal}:${hShiny}:${hHat}:${hVarKey}` : '';
-      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
+      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isRammer ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
       const isReady = myTurn && u.owner === me && readyIds.has(u.id);
 
       let entry = unitMap.get(u.id);
@@ -734,6 +759,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           owner: u.owner,
           vet: !!u.vet,
           raft: !!u.raft,
+          rammer: isRammer,
           warship: isWarship,
           hero: uHero,
           spent: !isReady,
@@ -959,7 +985,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           idx: mi,
           name: cityName(game.nameSeed || 1, m.x, m.y, tile.c || 'ants', m.cap >= 0),
           level: m.level || 1,
-          pop: m.pop || 0,
+          pop: Math.max(0, m.pop || 0),
           cap: m.cap >= 0,
           isMineCap: m.cap >= 0 && m.owner === me,
           connected: !!m.connected,
