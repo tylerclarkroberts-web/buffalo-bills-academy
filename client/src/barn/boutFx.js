@@ -620,16 +620,6 @@ function arena(fx, W, H, seed, kind) {
   }
   for (let i = 0; i < 90; i++) { const sx = rand() * W, sy = rand() * H, len = u * (3 + rand() * 7), ang = rand() * Math.PI;
     g.strokeStyle = mine ? (rand() < 0.3 ? '#8cff5a' : '#2a2d30') : rand() < 0.5 ? '#d8b860' : '#a8843a'; g.lineWidth = u; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len); g.stroke(); }
-  const L = layout(W, H), cx = (L.home[0][0] + L.home[1][0]) / 2, cy = (L.home[0][1] + L.home[1][1]) / 2;
-  g.setLineDash([u * 4, u * 3]); g.strokeStyle = 'rgba(240,232,210,.26)'; g.lineWidth = u * 1.5; g.beginPath();
-  g.ellipse(cx, cy, L.tall ? W * 0.42 : W * 0.38, L.tall ? H * 0.4 : H * 0.36, 0, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
-  [0, 1].forEach((side) => {
-    const [px, py] = L.home[side], rx = L.size * (side === 0 ? 0.56 : 0.44), ry = rx * 0.3;
-    g.fillStyle = mine ? 'rgba(20, 32, 16, .65)' : 'rgba(64, 38, 18, .62)';
-    g.beginPath(); g.ellipse(px, py + L.size * 0.08, rx, ry, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = mine ? 'rgba(130, 210, 90, .42)' : 'rgba(218, 178, 96, .48)';
-    g.lineWidth = Math.max(1.5, u * 1.2); g.beginPath(); g.ellipse(px, py + L.size * 0.08, rx, ry, 0, 0, Math.PI * 2); g.stroke();
-  });
   const ix = W * 0.05, top = H * 0.09, bot = H * 0.95, caps = [[ix, top], [W - ix, top], [W - ix, bot], [ix, bot]], cr = u * 7;
   const twine = (a, b, sag) => { for (const [off, col] of [[u, '#3a2410'], [0, '#c8a870']]) { g.strokeStyle = col; g.lineWidth = u * 1.5; g.beginPath(); g.moveTo(a[0], a[1] + off); g.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag + off, b[0], b[1] + off); g.stroke(); } };
   twine(caps[0], caps[1], u * 4); twine(caps[1], caps[2], 0); twine(caps[3], caps[0], 0); twine(caps[3], caps[2], u * 4);
@@ -700,7 +690,6 @@ function drawFighter(x, f, p, size, sideIdx, t = 0) {
     const glow = x.createRadialGradient(0, 0, s * 0.18, 0, 0, s * 0.62);
     glow.addColorStop(0, 'rgba(232, 196, 96, 0.28)'); glow.addColorStop(0.55, 'rgba(200, 150, 50, 0.1)'); glow.addColorStop(1, 'rgba(200, 150, 50, 0)');
     x.fillStyle = glow; x.beginPath(); x.ellipse(0, 0, s * 0.38, s * 0.58, 0, 0, Math.PI * 2); x.fill();
-    x.fillStyle = 'rgba(0,0,0,.32)'; x.beginPath(); x.ellipse(0, s * 0.42, s * 0.22, s * 0.07, 0, 0, Math.PI * 2); x.fill();
   }
   if (p.glitch) { x.globalAlpha = 0.6; x.drawImage(tinted(img, '#58e0ff'), -s / 2 - p.glitch, -s / 2, s, s); x.drawImage(tinted(img, '#ff58d0'), -s / 2 + p.glitch, -s / 2, s, s); x.globalAlpha = 1; }
   x.drawImage(p.flash ? tinted(img, p.flash) : img, -s / 2, -s / 2, s, s);
@@ -896,10 +885,29 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
   }
   if (cam.zoom !== 1) { x.translate(W / 2, H / 2); x.scale(cam.zoom, cam.zoom); x.translate(-cam.cx, -cam.cy); }
   x.drawImage(arena(fx, W, H, plan.seed, bout.kind), 0, 0);
-  P.forEach((p) => {
-    const k = clamp01(p.alt / size);
-    x.fillStyle = `rgba(0,0,0,${0.38 * (1 - k * 0.55) * (p.alpha ?? 1)})`;
-    x.beginPath(); x.ellipse(p.x, p.y + size * 0.04, size * 0.34 * (1 - k * 0.35), size * 0.13 * (1 - k * 0.35), 0, 0, Math.PI * 2); x.fill();
+  P.forEach((p, s) => {
+    const f = F[s];
+    if (!f || f.species === 'steeze') return;
+    const fs = size * scale[s];
+    const px = Math.max(1, Math.floor(fs / SPRITE));
+    const grown = px * SPRITE * bugScale(f.level, f.species);
+    const k = clamp01(p.alt / fs);
+    const rx = grown * 0.36 * (1 - k * 0.35);
+    const ry = grown * 0.09 * (1 - k * 0.35);
+    const a = 0.4 * (1 - k * 0.6) * (p.alpha ?? 1);
+    if (a <= 0.01 || rx <= 1 || ry <= 0.5) return;
+    x.save();
+    x.translate(p.x, p.y + grown * 0.42);
+    x.scale(1, ry / rx);
+    const sh = x.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+    sh.addColorStop(0, `rgba(0,0,0,${a})`);
+    sh.addColorStop(0.6, `rgba(0,0,0,${a * 0.5})`);
+    sh.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = sh;
+    x.beginPath();
+    x.arc(0, 0, rx, 0, Math.PI * 2);
+    x.fill();
+    x.restore();
   });
   const order = [0, 1].sort((s0, s1) => (s0 === attacker ? 1 : s1 === attacker ? -1 : P[s0].y - P[s1].y));
   order.forEach((s) => {
