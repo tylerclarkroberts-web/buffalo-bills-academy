@@ -7,13 +7,15 @@ import { api } from '../api.js';
 import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
 import { build, W, H } from '../../../server/bichos/terrain.js';
-import { World, clone, digest, FPS, CHARGE_F } from '../../../server/bichos/sim.js';
+import { World, clone, digest, FPS, CHARGE_F, TURN_F, RETREAT_F } from '../../../server/bichos/sim.js';
 import { WEAPONS, WEAPON_BY_ID } from '../../../server/bichos/weapons.js';
 import { TerrainArt, paintBackdrop, drawBackdrop, drawBugBody, drawTags, layoutTags, drawActiveArrow, drawAim, drawSilk, drawObj, drawWater, roundRect, drawTeamGlow } from './render.js';
 import { LINES, WORDS, pick } from './lines.js';
 import * as sfx from './sfx.js';
 import { STEPS, TOTAL, currentStep, stepNo, loadFlags, saveFlags } from './tutorial.js';
 import { replaySteps, replayBusy, REPLAY_PAUSE, REPLAY_BANNER_MS } from './replayPace.js';
+import { holdPress, holdRelease, holdAbort, holdTick, holdPower, longPressMenu, shotMark, afterShot, retryDue } from './fireHold.js';
+import { buzz } from './haptics.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const chargePct = (s) => (s.chg >= 0 ? clamp((s.frame - s.chg) / CHARGE_F * 100, 0, 100) : 0);
@@ -36,6 +38,8 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const dprNow = () => Math.min(dprCap.current, window.devicePixelRatio || 1);
   // e2e/screenshot hook: with localStorage 'bichos.debug' set, window.__bx points at the live game (read-only use).
   useEffect(() => { try { if (localStorage.getItem('bichos.debug')) window.__bx = G; } catch { /* private mode */ } }, []);
+  // a match is full screen on phones: the site's top bar steps aside (⋯ has the way back)
+  useEffect(() => { const el = document.documentElement; el.classList.add('bx-match'); return () => el.classList.remove('bx-match'); }, []);
   const [hud, setHud] = useState({ mode: 'loading' });
   const [menu, setMenu] = useState(false);
   useEffect(() => { if (G.current) G.current.menuOpen = menu; }, [menu]);
@@ -237,11 +241,12 @@ export default function Game({ view: view0, onExit, onRematch }) {
 
   function enterSteady(g) {
     const v = g.v;
-    g.charging = false; g.armed = false; g.cancelAim = false; sfx.chargeStop();
+    g.charging = false; g.armed = false; g.cancelAim = false; g.retry = null; g.holdF = 0; sfx.chargeStop();
     if (digest(g.world.s) !== digest(v.state) || g.carveBase + g.world.carves.length !== v.carves.length) hardReset(g); // belt and braces: the server's board wins
     if (v.status === 'over' || g.world.s.phase === 'over') { g.mode = 'over'; return; }
     if (v.myTurn) {
-      g.mode = 'live'; g.log = [];
+      if (g.mode !== 'live') buzz('turn');
+      g.mode = 'live'; g.log = []; g.clockBuzz = 0;
       const me = g.world.active; g.aim = g.world.s.aimA ?? 30;
       { const tm = g.world.s.teams[g.world.s.team]; g.banner = { text: tm.name, sub: me ? me.name : '', color: tm.color, until: performance.now() + 1800 }; }
       if (v.pending?.length) { // a reload mid-go: pick it up exactly where it was
@@ -307,12 +312,18 @@ export default function Game({ view: view0, onExit, onRematch }) {
     if (e.k === 'mv' || e.k === 'jp' || e.k === 'bf') { g.cam.manualUntil = 0; g.camPeek = null; }
     g.queue.push(e);
   };
-  const cancelCharge = () => {
-    const g = G.current; if (!g || g.mode !== 'live' || (!g.charging && !g.armed)) return;
-    const wasChg = g.charging || g.world?.s?.chg >= 0;
-    g.charging = false; g.armed = false; g.cancelAim = false;
-    if (wasChg) { push({ k: 'chg', off: 1 }); sfx.chargeStop(true); }
+  /** The meter goes back to empty: tell the sim, play the little cancel blip and buzz. */
+  const chargeOff = (g) => {
+    if (g.world?.s?.chg >= 0) push({ k: 'chg', off: 1 });
+    sfx.chargeStop(true); buzz('cancel');
     setHud(hudOf(g));
+  };
+  /** The player cancelled on purpose (Esc, right-click, a menu). Never called for a browser gesture. */
+  const cancelCharge = () => {
+    const g = G.current; if (!g || g.mode !== 'live') return;
+    const wasChg = g.charging || g.world?.s?.chg >= 0;
+    if (!holdAbort(g) && !wasChg) return;
+    if (wasChg) chargeOff(g); else setHud(hudOf(g));
   };
   const fireNow = () => {
     const g = G.current; if (!g || g.mode !== 'live') return;
@@ -320,29 +331,45 @@ export default function Game({ view: view0, onExit, onRematch }) {
     if (!me || s.phase !== 'aim') return;
     if (w.target && !g.target) { flash('Tap the map to pick a spot.'); return; }
     sfx.chargeStop();
-    const p = w.charge ? clamp(Math.round(s.chg >= 0 ? chargePct(s) : 100), 5, 100) : 100;
+    const p = w.charge ? clamp(Math.round(s.chg >= 0 ? chargePct(s) : (holdPower(g) || 100)), 5, 100) : 100;
     const e = { k: 'fire', w: w.id, a: g.aim, face: me.face, p, fu: fuseRef.current };
     if (w.target) { e.tx = Math.round(g.target.x); e.ty = Math.round(g.target.y); if (w.id === 'mosquitos') e.face = g.target.x >= me.x ? 1 : -1; }
     if (w.charge) { g.lastShot = p; g.lastByBug.set(me.id, p); }
     g.charging = false; g.armed = false; g.cancelAim = false; g.cam.manualUntil = 0; g.camPeek = null;
-    g.queue.push(e); g.target = null; g.wantProgress = true;
+    g.queue.push(e); g.target = null; g.wantProgress = true; g.holdQ = 0;
+    buzz('fire');
   };
   const flash = (t) => { setToast(t); clearTimeout(flash.id); flash.id = setTimeout(() => setToast(''), 1800); };
-  const pickWeapon = (id) => { cancelCharge(); if (id === 'granada') tutFlag('picked'); setWeapon(id); setMenu(false); push({ k: 'w', w: id }); const g = G.current; if (g) g.target = null; if (WEAPON_BY_ID[id].target) flash('Drag to pan · tap the map to pick a spot.'); };
-  const fireDown = () => {
+  const pickWeapon = (id) => { cancelCharge(); buzz('step'); if (id === 'granada') tutFlag('picked'); setWeapon(id); setMenu(false); push({ k: 'w', w: id }); const g = G.current; if (g) g.target = null; if (WEAPON_BY_ID[id].target) flash('Drag to pan · tap the map to pick a spot.'); };
+  // FUEGO: see fireHold.js. A press arms it; the release fires (or cancels if the finger slid off); a held charge
+  // auto-launches at full power or just before the buzzer. Browser gestures (long-press menu, pointercancel) never cancel.
+  const fireDown = (by = 'touch') => {
     const g = G.current; if (!g || g.mode !== 'live') return;
     const s0 = g.world.s;
     g.armed = false;
-    if (g.world.active?.st === 'rope' || s0.objs.some((o) => o.t === 'roach' && o.team === s0.team)) { push({ k: 'act' }); return; } // SOLTAR / ¡YA!
+    if (g.world.active?.st === 'rope' || s0.objs.some((o) => o.t === 'roach' && o.team === s0.team)) { push({ k: 'act' }); buzz('press'); return; } // SOLTAR / ¡YA!
     if (s0.phase !== 'aim') return;
     const w = WEAPON_BY_ID[weaponRef.current];
-    g.armed = true; // only a press that began as a fire can fire on release (a SOLTAR tap must not re-shoot the silk)
-    if (w.charge) { g.cancelAim = false; g.charging = true; push({ k: 'chg' }); sfx.chargeStart(CHARGE_F / FPS); }
+    // only a press that began as a fire can fire on release (a SOLTAR tap must not re-shoot the silk)
+    if (holdPress(g, w.charge, by)) { g.holdQ = 0; push({ k: 'chg' }); sfx.chargeStart(CHARGE_F / FPS); }
+    buzz('press');
   };
   const fireUp = () => {
-    const g = G.current; if (!g || g.mode !== 'live' || !g.armed) return; g.armed = false;
-    const w = WEAPON_BY_ID[weaponRef.current]; if (w.charge && !g.charging) return; fireNow();
+    const g = G.current; if (!g || g.mode !== 'live') return;
+    const r = holdRelease(g);
+    if (r === 'fire') fireNow(); else if (r === 'cancel') chargeOff(g);
   };
+  // the release can arrive anywhere once the browser has taken the touch away from the button: listen on the window too
+  const holdEnd = useRef(null), touchId = useRef(undefined);
+  const watchRelease = (pointerId) => {
+    holdEnd.current?.();
+    const up = (ev) => { if (ev.pointerId !== undefined && ev.pointerId !== pointerId) return; done(); fireUp(); };
+    const tEnd = (ev) => { const t = touchId.current; if (t !== undefined && ![...(ev.changedTouches || [])].some((x) => x.identifier === t)) return; done(); fireUp(); };
+    const done = () => { window.removeEventListener('pointerup', up, true); window.removeEventListener('touchend', tEnd, true); holdEnd.current = null; };
+    window.addEventListener('pointerup', up, true); window.addEventListener('touchend', tEnd, true);
+    holdEnd.current = done;
+  };
+  useEffect(() => () => holdEnd.current?.(), []);
   const hold = useRef({});
   const holdAim = (d) => { hold.current.aim = d; };
 
@@ -356,7 +383,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       if (e.code === 'ArrowLeft') push({ k: 'mv', d: -1 }); else if (e.code === 'ArrowRight') push({ k: 'mv', d: 1 });
       else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { const d = e.code === 'ArrowUp' ? 1 : -1; if (g.world.active?.st === 'rope') push({ k: 'rl', d: -d }); else holdAim(d); }
       else if (e.code === 'Enter') push({ k: 'jp' }); else if (e.code === 'Backspace') push({ k: 'bf' });
-      else if (e.code === 'Space') fireDown();
+      else if (e.code === 'Space') fireDown('key');
       else if (e.code === 'KeyX') push({ k: 'act' });
       else if (e.code === 'KeyW' || e.code === 'Tab') { cancelCharge(); setMenu((x) => !x); }
       else if (/^Digit[1-5]$/.test(e.code)) setFuse(Number(e.code.slice(5)));
@@ -460,7 +487,9 @@ export default function Game({ view: view0, onExit, onRematch }) {
       if (fireRef.current) {
         const s = g.world.s, me = g.world.active, w = WEAPON_BY_ID[s.w];
         const lp = g.mode === 'live' && s.phase === 'aim' && w?.charge && me ? (g.lastByBug?.get(me.id) || g.lastShot || 0) : 0;
-        fireRef.current.style.setProperty('--p', g.mode === 'live' && s.chg >= 0 ? chargePct(s).toFixed(1) : '0');
+        const pct = g.mode === 'live' && s.chg >= 0 ? chargePct(s) : g.charging ? holdPower(g) : 0;
+        fireRef.current.style.setProperty('--p', pct.toFixed(1));
+        fireRef.current.style.setProperty('--pi', String(Math.round(pct)));
         fireRef.current.style.setProperty('--lp', lp ? lp.toFixed(1) : '0');
       }
       if (now - hudAt > 90) { hudAt = now; setHud(hudOf(g)); }
@@ -499,16 +528,22 @@ export default function Game({ view: view0, onExit, onRematch }) {
         // held aim buttons
         const ha = hold.current.aim;
         if (ha && s.phase === 'aim') { g.aimF = (g.aimF || 0) + 1; if (g.aimF % 2 === 0) { g.aim = clamp(g.aim + ha, -90, 90); g.aimDirty = true; } }
-        // auto-fire at full power (or on buzzer while holding charge)
-        if (g.charging && s.chg >= 0) {
-          if (s.frame - s.chg >= CHARGE_F) { if (g.cancelAim) cancelCharge(); else fireNow(); }
-          else if (s.timer <= 1 && !g.cancelAim) fireNow();
-        }
-        if (s.phase !== 'aim' && g.charging) { g.charging = false; g.armed = false; g.cancelAim = false; sfx.chargeStop(); }
+        // a held charge: haptic ticks at each quarter, then it launches by itself at full power or just before the buzzer
+        const wasCharging = g.charging;
+        const act = holdTick(g, s);
+        if (g.charging) { const q = Math.min(4, Math.floor(g.holdF / (CHARGE_F / 4))); if (q > (g.holdQ || 0)) { g.holdQ = q; buzz(q >= 4 ? 'full' : 'tick'); } }
+        if (act === 'fire') fireNow(); else if (act === 'cancel') chargeOff(g);
+        else if (wasCharging && !g.charging) sfx.chargeStop();
+        // the last five seconds of your go: one small tap each
+        if (s.phase === 'aim' && !isTut) { const sec = Math.ceil(s.timer / FPS); if (sec <= 5 && sec >= 1 && sec !== g.clockBuzz) { g.clockBuzz = sec; buzz('clock'); } }
+        const again = retryDue(g, s); if (again) g.queue.push(again);
         const evs = g.queue.splice(0).map((e) => ({ ...e, f: s.frame }));
         if (g.aimDirty && s.frame - g.aimSentAt >= 4) { const me = w.active; evs.push({ f: s.frame, k: 'aim', a: g.aim, face: g.faceWant || me?.face || 1 }); g.aimDirty = false; g.aimSentAt = s.frame; g.faceWant = 0; }
         g.log.push(...evs);
+        const mark = shotMark(s), shot = evs.find((e) => e.k === 'fire' && WEAPON_BY_ID[e.w]?.charge);
         w.step(evs);
+        // a power shot the sim refused (the bug was mid-hop): keep re-sending it until it goes; if it never can, clear the meter
+        if (!afterShot(g, s, mark, shot) && shot && s.phase === 'aim' && shotMark(s) === mark) chargeOff(g);
         if (isTut) tutTrack(g, s, w);
         if (g.wantProgress && evs.some((e) => e.k === 'fire')) { g.wantProgress = false; api('POST', `/bichos/tables/${g.v.code}/progress`, { n: g.v.state.turn, events: g.log }).catch(() => {}); }
         if (s.phase === 'done' || s.phase === 'over') submit();
@@ -753,9 +788,10 @@ export default function Game({ view: view0, onExit, onRematch }) {
     const team = s.teams[s.team];
     const live = g.mode === 'live';
     const secs = s.phase === 'aim' || s.phase === 'retreat' ? Math.ceil(s.timer / FPS) : null;
+    const tf = s.phase === 'aim' ? s.timer / TURN_F : s.phase === 'retreat' ? s.timer / RETREAT_F : 0; // the clock ring
     const rep = g.mode === 'replay' ? g.reps[g.rep] : null;
     return {
-      mode: g.mode, phase: s.phase, secs, retreat: s.phase === 'retreat', wind: s.wind, turn: s.turn, sd: s.sd,
+      mode: g.mode, phase: s.phase, secs, tf, retreat: s.phase === 'retreat', wind: s.wind, turn: s.turn, sd: s.sd,
       team: team ? { name: team.name, color: team.color } : null, bug: me?.name, bugHp: me ? Math.max(0, Math.round(me.hp)) : null,
       mineGo: s.team === v.me,
       teams: s.teams.map((t, i) => ({ name: t.name, color: t.color, hp: s.bugs.filter((b) => b.team === i && b.alive).reduce((a, b) => a + Math.max(0, b.hp), 0), alive: s.bugs.filter((b) => b.team === i && b.alive).length, max: s.bugs.filter((b) => b.team === i).reduce((a, b) => a + (b.max || 100), 0) })),
@@ -801,7 +837,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
   // what to do right now, in one line
   const next = H2.mode !== 'live' ? '' : special === 'rope' ? 'Swing ◀ ▶ · climb ▲ ▼ · SOLTAR to let go'
     : special === 'roach' ? 'La Cucaracha is loose. Tap ¡YA! to pop it'
-      : H2.charging ? (H2.cancelAim ? 'Let go here to cancel' : 'Let go to fire · slide off or Esc to cancel')
+      : H2.charging ? (H2.cancelAim ? 'Let go here to cancel' : 'Let go to fire · slide off to cancel')
         : H2.phase === 'retreat' ? '¡Corre! Get to cover before the clock runs out'
           : H2.phase !== 'aim' ? 'Watching it land…'
             : w?.target ? (H2.hasTarget ? 'Target set. Tap FUEGO' : 'Drag to pan · tap the map to pick a spot')
@@ -821,12 +857,16 @@ export default function Game({ view: view0, onExit, onRematch }) {
   const tut = H2.result?.tutorial, first = H2.result?.first;
 
   return (
-    <div className="bx-game" data-mode={H2.mode} data-test="bichos-game" onContextMenu={(ev) => { if (G.current?.charging) { ev.preventDefault(); cancelCharge(); } }}>
+    <div className="bx-game" data-mode={H2.mode} data-test="bichos-game" onContextMenu={(ev) => {
+      // a phone's long-press fires contextmenu ~0.5 s into a held FUEGO: swallow it. Only a real right-click cancels.
+      ev.preventDefault();
+      if (G.current?.charging && !longPressMenu(G.current)) cancelCharge();
+    }}>
       <div className="bx-stage" ref={stageRef}>
         <canvas ref={canvasRef} className="bx-canvas" data-test="bichos-canvas" />
         <div className="bx-top">
           <div className={`bx-turn${hl('timer')}`} style={{ '--tc': H2.team?.color || '#fff' }}>
-            <div className={`bx-timer ${H2.retreat ? 'retreat' : ''} ${H2.secs !== null && H2.secs <= 5 && !H2.retreat ? 'low' : ''}`} style={{ visibility: H2.phase === 'over' ? 'hidden' : undefined }} aria-label="Turn timer">
+            <div className={`bx-timer ${H2.retreat ? 'retreat' : ''} ${H2.secs !== null && H2.secs <= 5 && !H2.retreat ? 'low' : ''}`} style={{ visibility: H2.phase === 'over' ? 'hidden' : undefined, '--tf': (H2.tf || 0).toFixed(3) }} aria-label="Turn timer" role="timer">
               {H2.secs !== null ? H2.secs : '…'}
             </div>
             {H2.phase !== 'over' && H2.team && (
@@ -1017,7 +1057,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
           <button type="button" className={`bx-weapon${hl('weapon')}`} onClick={() => { cancelCharge(); setMenu((x) => !x); }} disabled={!canAct || H2.roped} data-test="bichos-weapon" aria-label={`Weapon: ${w?.name}. Tap to change`}>
             <span className="bx-wi">{w?.icon}</span>
             <b>{w?.name}</b>
-            <small>{H2.roped ? 'On the silk' : special === 'roach' ? 'On the loose' : ammoOf(weapon) === '∞' ? 'Tap to change' : `×${ammoOf(weapon)} left · change`}</small>
+            <small>{H2.roped ? 'On the silk' : special === 'roach' ? 'On the loose' : ammoOf(weapon) === '∞' ? 'Change' : `×${ammoOf(weapon)} left`}</small>
           </button>
           <div className="bx-shoot">
             <div className="bx-aimk">
@@ -1025,11 +1065,15 @@ export default function Game({ view: view0, onExit, onRematch }) {
               <button type="button" className={`bx-k${hl('aim')}`} disabled={!ctlNow} {...aimBtn(-1)} aria-label={H2.roped ? 'Let out silk' : 'Aim down'}>▼</button>
             </div>
             <button type="button" ref={fireRef} className={`bx-fire ${H2.charging ? 'charging' : ''} ${H2.cancelAim ? 'cancel' : ''} ${H2.lastPower > 0 && canAct && w?.charge ? 'has-lp' : ''} ${special ? 'special' : ''}${hl('fire')}`} disabled={!fireOn}
-              onPointerDown={(ev) => { if (ev.button > 0) { if (G.current?.charging) cancelCharge(); return; } ev.currentTarget.setPointerCapture?.(ev.pointerId); fireDown(); }}
+              onPointerDown={(ev) => { if (ev.button > 0) { if (G.current?.charging) cancelCharge(); return; } try { ev.currentTarget.setPointerCapture?.(ev.pointerId); } catch { /* already gone */ } fireDown(ev.pointerType || 'touch'); watchRelease(ev.pointerId); }}
+              onTouchStart={(ev) => { touchId.current = ev.changedTouches?.[0]?.identifier; }}
               onPointerMove={(ev) => { const g = G.current; if (!g?.charging || !fireRef.current) return; const r = fireRef.current.getBoundingClientRect(); const d = Math.hypot(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2)); const out = d > Math.max(76, r.width * 0.9); if (out !== !!g.cancelAim) { g.cancelAim = out; setHud(hudOf(g)); } }}
-              onPointerUp={() => { if (G.current?.cancelAim) cancelCharge(); else fireUp(); }}
-              onPointerCancel={() => cancelCharge()} data-test="bichos-fire">
-              <b>{fireLabel}</b>{fireSub && <small>{fireSub}</small>}
+              onPointerUp={() => { holdEnd.current?.(); fireUp(); }}
+              onPointerCancel={() => { /* the browser took the touch (scroll, long-press, system gesture): keep charging; the window hears the release, or it auto-launches */ }}
+              onContextMenu={(ev) => ev.preventDefault()} data-test="bichos-fire">
+              {H2.charging && !H2.cancelAim && !special
+                ? <><b className="bx-pw" aria-label="Power" /><small>let go</small></>
+                : <><b>{fireLabel}</b>{fireSub && <small>{fireSub}</small>}</>}
             </button>
           </div>
         </div>
