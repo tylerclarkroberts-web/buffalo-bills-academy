@@ -28,7 +28,7 @@ function barnWith(bug) {
   const pens = { miner: row };
   const penOf = (id) => pens[id] || pens.miner;
   return {
-    view: (id = 'miner') => ({ pen: penOf(id) ? { ...penOf(id) } : null }),
+    petView: (id = 'miner') => ({ pen: penOf(id) ? { ...penOf(id) } : null }),
     isHeesheeHeld: (pen) => !!(pen && (pen.heesheeHeld || pen.heesheeHeldAt)),
     heesheeHoldOf(id = 'miner') {
       const pen = penOf(id);

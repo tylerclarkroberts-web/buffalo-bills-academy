@@ -21,7 +21,7 @@ function fixture(t) {
   let pen = { stage: 'creature', species: 'bocydium', speciesName: 'Brazilian Treehopper', name: 'Basil', level: 13,
     xp: 5760, fedAt: 123, cool: { feed: 999 }, starving: 2, diesInMs: 444,
     style: { evo: 1, botched: 'haywire', bughat: { id: 'bughat-cowboy', shape: 'cowboy', secret: 'not appearance' } } };
-  const barn = { view: () => ({ pen, serverNow: 987654321 }) };
+  const barn = { petView: () => ({ pen, serverNow: 987654321 }) };
   const avatars = { info: p => ({ kind: 'gen', seed: p.id }) };
   let total = 12000;
   const options = { store, shop, barn, avatars, netWorth: () => ({ total, bankroll: 142.87, chips: 100, holdings: 11707.13, riskEscrow: 50, privateNote: 'secret' }) };
