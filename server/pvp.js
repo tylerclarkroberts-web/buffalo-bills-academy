@@ -19,6 +19,7 @@ import { rarityOf } from './engine/bug-types.js';
 import { isSteeze, STEEZE_JAR_CHANCE, STEEZE_JAR_SIDES } from './engine/steeze.js';
 import { isTurkeyLouse, turkeyLouseLive, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_JAR_CHANCE, TURKEY_LOUSE_JAR_SIDES } from './engine/turkey-louse.js';
 import { ITEM } from './catalog/index.js';
+import { JAR_IDS, JAR_TIERS, jarChanceFor, missShakes } from './engine/jars.js';
 import { isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE } from './barn.js';
 import { danceId } from './engine/dances.js';
 import { cents } from './accounts.js';
@@ -199,7 +200,12 @@ export class Pvp {
     if (worms.hp === 0) { this.mines.stateFor(player); return this.ended(player, shiftId); } // blacked out: the shift is over and the Foreman has them
     // The Heeshee Mazode, if it has your bug and you are after it (server/mazodeChase.js): did you keep up?
     const mazode = this.mines.chase?.tick?.(player, { x: pr.x, y: pr.y, at: now }) || null;
-    return { ...this.view(player, { snap, have: body.have }), ...worms, ...(mazode ? { mazode } : {}) };
+    const canFight = !this.bugLost(player.id) && !this.fights.fightOf(player.id) && (!!this.bugOf(player.id, false) || (this.barn?.bugs?.(player.id) || []).some((pen) => this.fit(pen)));
+    const ambushBug = !this.inBattle.has(player.id) && body.away !== true && canFight
+      ? (this.mines.checkCaveAmbush?.(player.id, shiftId, pr.x, pr.y, now) || null)
+      : null;
+    if (ambushBug && this.barn?.saw?.(player.id, ambushBug.species)) this.barn.save();
+    return { ...this.view(player, { snap, have: body.have }), ...worms, ...(mazode ? { mazode } : {}), ...(ambushBug ? { ambushBug } : {}) };
   }
 
   /**
@@ -307,13 +313,13 @@ export class Pvp {
     const pick = (pid) => (this.fights.fightOf(pid) ? { ...LOANER, loaner: true, ownerName: this.store.players[pid]?.name } : this.bugOf(pid));
     const fa = pick(a), fb = pick(b);
     const fighter = (f, pid) => (f.loaner ? { species: f.species, name: `${f.name} (on loan)`, level: f.level, owner: f.ownerName }
-      : { ...this.barn.fighter(pid, this.barn.doc.pens[pid]), owner: f.ownerName });
+      : this.barn.squadFighters(pid, this.barn.doc.pens[pid], { owner: f.ownerName }).lead);
     const battle = { id, a, b, startedAt: now, lastSeen: { [a]: now, [b]: now }, over: null,
       bugs: { a: fa.loaner ? null : { bornAt: fa.bornAt, xp: fa.xp, cap: fa.cap }, b: fb.loaner ? null : { bornAt: fb.bornAt, xp: fb.xp, cap: fb.cap } },
       benched: { a: fa.benched || null, b: fb.benched || null } };
     // The same fight the Barn runs (server/fights.js): one action a beat, each miner lining up moves or leaving it to the bug.
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, b], fighters: [fighter(fa, a), fighter(fb, b)], bugs: [fa.loaner ? null : fa.bornAt, fb.loaner ? null : fb.bornAt], seed: `${now}:${this.randInt(1e9)}`, watching: [a, b],
-      onFinish: (fight) => this.fought(battle, fight) });
+      squadEnabled: [!fa.loaner, !fb.loaner], onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id); this.inBattle.set(b, id);
     for (const pid of [a, b]) { this.mines.holds.delete(pid); const pr = this.presence.get(pid); if (pr) pr.lastBattle = id; }
     return battle;
@@ -331,9 +337,11 @@ export class Pvp {
     const wilds = shift?.id === body.shiftId ? this.wildsFor(shift, player.id) : [];
     const now = this.now(), met = Math.min(now, Math.max(now - WILD.holdMs, Number(body.at) || now));
     const distance = (bug) => { const at = wildAt(bug, met); return pr ? Math.hypot(pr.x - at.x, pr.y - at.y) : Infinity; }; // where it had roamed to when they met
-    const wild = body.wildId == null ? wilds.toSorted((a, b) => distance(a) - distance(b))[0] : wilds.find(bug => bug.id === body.wildId);
+    const ambush = String(body.wildId || '').startsWith('ambush:') ? this.mines.ambushWild?.(shift, String(body.wildId)) : null;
+    const wild = ambush || (body.wildId == null ? wilds.toSorted((a, b) => distance(a) - distance(b))[0] : wilds.find(bug => bug.id === body.wildId));
     if (!wild) throw new GameError('There is nothing wild here.', 409);
-    if (distance(wild) > WILD.reach) throw new GameError('It is further off than that.', 409);
+    const maxReach = wild.ambush ? 2.8 : WILD.reach;
+    if (distance(wild) > maxReach) throw new GameError('It is further off than that.', 409);
     for (const battle of this.battles.values()) {
       if (battle.wild?.id === wild.id && (!battle.over || battle.over.jars)) throw new GameError('Another miner is fighting this bug.', 409);
     }
@@ -355,11 +363,12 @@ export class Pvp {
     const now = this.now(), id = crypto.randomBytes(9).toString('base64url'), { species, level } = wild;
     if (isTurkeyLouse(species) && !wild.force && !turkeyLouseLive(now)) return null;
     // a stray (a released bug) fights under its own name and says whose it was
-    const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.shiny ? { shiny: true } : {}), ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
+    const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.shiny ? { shiny: true } : {}), ...(wild.ambush ? { ambush: true } : {}), ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
       bugs: { a: { bornAt: mine.bornAt, xp: mine.xp, cap: mine.cap }, b: null }, benched: { a: null, b: null },
       rage: this.barn.gymOf?.(this.barn.penOf(a, bug))?.rage || 0 }; // the Bug Gym: its roid rage chance, as it walked in
+    const myLead = this.barn.penOf(a, bug), leadFighter = this.barn.squadFighters(a, myLead, { owner: mine.ownerName }).lead;
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], bugs: [mine.bornAt, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
-      fighters: [{ ...this.barn.fighter(a, this.barn.penOf(a, bug)), owner: mine.ownerName }, { species, name: battle.wild.name, level, wild: true, ...(this.isStick(wild) ? STICK_BOSS : {}), ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
+      squadEnabled: [true, false], fighters: [leadFighter, { species, name: battle.wild.name, level, wild: true, ...(this.isStick(wild) ? STICK_BOSS : {}), ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
       onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id);
     this.mines.holds.delete(a); const pr = this.presence.get(a); if (pr) pr.lastBattle = id;
@@ -390,13 +399,24 @@ export class Pvp {
     const chance = Math.max(0, Math.min(1, Number(battle.rage) || 0));
     return chance > 0 && this.rageInt(10000) < Math.round(chance * 10000);
   }
-  jarOdds(battle) {
+  jarOdds(battle, jarId = 'jar', shaft = '7') {
     const mine = battle.fight.fighters[0].level;
     const keeps = isTurkeyLouse(battle.wild.species) ? TURKEY_LOUSE_LEVEL : caughtLevel(battle.wild.level, mine);
-    if (this.isStick(battle.wild)) return { chance: STICK_JAR_CHANCE, keeps };
-    if (isSteeze(battle.wild.species)) return { chance: STEEZE_JAR_CHANCE, keeps };
-    if (isTurkeyLouse(battle.wild.species)) return { chance: TURKEY_LOUSE_JAR_CHANCE, keeps };
-    return { chance: jarChance(rarityOf(battle.wild.species), battle.wild.level - mine), keeps };
+    const base = this.isStick(battle.wild) ? STICK_JAR_CHANCE
+      : isSteeze(battle.wild.species) ? STEEZE_JAR_CHANCE
+      : isTurkeyLouse(battle.wild.species) ? TURKEY_LOUSE_JAR_CHANCE
+      : jarChance(rarityOf(battle.wild.species), battle.wild.level - mine);
+    if (jarId === 'jar') return { chance: base, keeps };
+    const tier = jarChanceFor(jarId, { species: battle.wild.species, baseChance: base, shaft });
+    return { chance: tier.chance, keeps, boosted: tier.boosted, master: tier.master };
+  }
+  jarOptions(battle, pid) {
+    const shaft = this.shiftOf(pid)?.shaft || '7';
+    const own = this.shop?.jarsByKind?.(pid) || { jar: this.shop?.jars?.(pid) || 0 };
+    return JAR_IDS.map((id) => {
+      const t = JAR_TIERS[id], o = this.jarOdds(battle, id, shaft);
+      return { id, name: t.name, short: t.short, price: t.price, emoji: t.emoji, pix: t.pix, award: !!t.award, have: own[id] || 0, chance: o.chance, boosted: !!o.boosted, master: !!o.master };
+    });
   }
   /**
    * Throw a jar at the wild bug your bug has just knocked out. You need a jar (General Store) and a free stall, and you
@@ -411,27 +431,36 @@ export class Pvp {
     if (battle?.wild?.force) throw new GameError('This one is only here for you to see. It cannot be jarred.', 409);
     if (battle?.wild && battle.a === player.id && battle.over?.rage) throw new GameError(`There is nothing left to jar. Your bug went berserk and crushed the ${battle.wild.name}.`, 409);
     if (!battle?.wild || battle.a !== player.id || !battle.over?.jars) throw new GameError(battle?.wild && battle.a === player.id && !battle.over ? 'Knock it out first. It is far too lively for a jar.' : 'It is gone.', 409);
-    // every stall taken is fine: a catch goes to GFR Farms (barn.placement), unless STEEZE claims a stall
-    const { chance, keeps } = this.jarOdds(battle);
-    const held = this.isStick(battle.wild)
-      ? this.jarInt(STICK_JAR_SIDES) < Math.round(STICK_JAR_CHANCE * STICK_JAR_SIDES)
-      : isSteeze(battle.wild.species)
-        ? this.jarInt(STEEZE_JAR_SIDES) < Math.round(STEEZE_JAR_CHANCE * STEEZE_JAR_SIDES)
-        : isTurkeyLouse(battle.wild.species)
-          ? this.jarInt(TURKEY_LOUSE_JAR_SIDES) < Math.round(TURKEY_LOUSE_JAR_CHANCE * TURKEY_LOUSE_JAR_SIDES)
-          : this.randInt(1000) < Math.round(chance * 1000);
+    if (body.jar != null && !JAR_TIERS[String(body.jar)]) throw new GameError('No such jar.', 400);
+    const chosenJar = body.jar != null ? String(body.jar) : (this.shop.pickDefaultJar?.(player.id) || 'jar');
+    if (!this.shop.jars(player.id, chosenJar)) throw new GameError('You are out of jars. The General Store sells them.', 409);
+    const shaft = this.shiftOf(player.id)?.shaft || '7';
+    const { chance, keeps, master } = this.jarOdds(battle, chosenJar, shaft);
+    const held = master ? true
+      : this.isStick(battle.wild)
+        ? this.jarInt(STICK_JAR_SIDES) < Math.round(chance * STICK_JAR_SIDES)
+        : isSteeze(battle.wild.species)
+          ? this.jarInt(STEEZE_JAR_SIDES) < Math.round(chance * STEEZE_JAR_SIDES)
+          : isTurkeyLouse(battle.wild.species)
+            ? this.jarInt(TURKEY_LOUSE_JAR_SIDES) < Math.round(chance * TURKEY_LOUSE_JAR_SIDES)
+            : this.randInt(1000) < Math.round(chance * 1000);
     const wildId = battle.wild.id, battleId = battle.id;
-    if (!this.shop.takeJar(player.id, held ? { wildId, battleId } : null)) throw new GameError('You are out of jars. The General Store sells them.', 409);
+    if (!this.shop.takeJar(player.id, held ? { wildId, battleId } : null, chosenJar)) throw new GameError('You are out of jars. The General Store sells them.', 409);
     if (held) {
       const caught = this.barn.adopt(player.id, { wildId, battleId, species: battle.wild.species, level: keeps, name: battle.wild.stray?.name, shiny: !!battle.wild.shiny });
       const bumped = this.barn.lastPlacement?.bumped;
-      Object.assign(battle.over, { jars: 0, reason: 'jarred', caught: caught.name,
+      const caughtId = caught.eggAt || caught.bornAt;
+      Object.assign(battle.over, { jars: 0, reason: 'jarred', caught: caught.name, caughtId, caughtJar: chosenJar, shiny: !!caught.shiny,
         ...(this.barn.whereIs(player.id, caught) === 'farm' ? { farm: true } : {}),
         ...(bumped ? { bumped: bumped.name } : {}) });
       if (this.isStick(battle.wild)) this.legend(player.id, 'catch', { wildId, battleId });
-    } else if (--battle.over.jars <= 0) this.wildAwake(battle);
+      return { held: true, shakes: chosenJar === 'jar-velvet' ? 1 : 3, jar: chosenJar, battle: this.battleView(battle, player.id, body.have) };
+    }
+    if (--battle.over.jars <= 0) this.wildAwake(battle);
     else if (this.isStick(battle.wild)) this.legend(player.id, 'miss', { wildId, battleId, left: battle.over.jars });
-    return { held, battle: this.battleView(battle, player.id, body.have) };
+    const shakes = missShakes(chance, ((battle.over.jars + 1) * 0.29 + battle.wild.level * 0.13) % 1);
+    const freeSwing = this.mines.jarSmack?.(player.id, battle.shiftId, battle.wild.name, battle.over.jars <= 0) || null;
+    return { held: false, shakes, jar: chosenJar, ...(freeSwing ? { freeSwing } : {}), battle: this.battleView(battle, player.id, body.have) };
   }
   /** Out of throws, or nobody came back to it: it comes to and leaves the shift. */
   wildAwake(battle) {
@@ -467,8 +496,8 @@ export class Pvp {
     return { ...this.fights.view(battle.fight, pid, have), benched: battle.benched?.[side] || null,
       // against a wild bug: how many jars you carry, whether a stall is free, and the chance one holds right now (0 until it is weak enough)
       // against a wild bug; once it is knocked out: how many jars you carry, whether a stall is free, the throws left, the chance one holds and the level it would arrive at
-      ...(battle.wild ? { wild: true, wildId: battle.wild.id, rarity: rarityOf(battle.wild.species), ...(wildJar ? { jar: wildJar } : {}) } : {}),
-      over: battle.over ? { won: battle.over.winner === side, reason: battle.over.reason, ...(battle.over.caught ? { caught: battle.over.caught } : {}), ...(battle.over.farm ? { farm: true } : {}), ...(battle.over.bumped ? { bumped: battle.over.bumped } : {}), ...(battle.over.awake ? { awake: true } : {}), ...(battle.over.rage ? { rage: battle.over.rage } : {}), raid: rec ? this.publicRaid(rec, pid) : null,
+      ...(battle.wild ? { wild: true, wildId: battle.wild.id, rarity: rarityOf(battle.wild.species), jarsHave: this.shop.jars(pid), ...(wildJar ? { jar: wildJar, jarOptions: this.jarOptions(battle, pid) } : {}) } : {}),
+      over: battle.over ? { won: battle.over.winner === side, reason: battle.over.reason, ...(battle.over.caught ? { caught: battle.over.caught } : {}), ...(battle.over.caughtId ? { caughtId: battle.over.caughtId } : {}), ...(battle.over.caughtJar ? { caughtJar: battle.over.caughtJar } : {}), ...(battle.over.shiny ? { shiny: true } : {}), ...(battle.over.farm ? { farm: true } : {}), ...(battle.over.bumped ? { bumped: battle.over.bumped } : {}), ...(battle.over.awake ? { awake: true } : {}), ...(battle.over.rage ? { rage: battle.over.rage } : {}), raid: rec ? this.publicRaid(rec, pid) : null,
         // what happened to your own bug: XP (with the win bonus), level change, and whether it fainted
         bug: mine && !mine.skipped ? { xp: mine.xp || 0, bonus: mine.bonus || 0, fainted: !!mine.fainted, levelBefore: mine.levelBefore, levelAfter: mine.levelAfter, xpBar: this.xpBar((xpBefore || 0) + (mine.xp || 0), battle.bugs?.[side]?.cap) } : null,
         foeFainted: battle.over.winner === side && !!rec?.barn?.loser?.fainted } : null };
@@ -478,7 +507,7 @@ export class Pvp {
     this.touch(player.id); this.sweep();
     const id = this.inBattle.get(player.id), battle = id && this.battles.get(id);
     if (!battle || battle.id !== String(body.battleId || '')) throw new GameError('That battle is over.', 409);
-    if (!this.fights.line(battle.fight, player.id, body.moves, { bluff: !!body.bluff })) throw new GameError('Your bug does not know that one.', 400);
+    if (!this.fights.line(battle.fight, player.id, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('Your bug does not know that one.', 400);
     return { battle: this.battleView(battle, player.id, body.have) };
   }
   /** Walking away from a battle (clocking out, closing the page for good) is a forfeit. */
@@ -495,7 +524,11 @@ export class Pvp {
     battle.over = { winner: winnerSide, reason, at: this.now(), raid: null, ...(caught ? { caught } : {}) };
     const fight = battle.fight, w = winnerSide === 'a' ? 0 : 1;
     this.fights.finish(fight, reason === 'draw' ? null : w, reason); // stops a fight that was walked out on; a no-op when it ran its course
-    for (const [k, i] of [['a', 0], ['b', 1]]) if (battle.bugs?.[k] && fight.S.side[i].ate) this.barn?.lunchEaten?.(battle[k], battle.bugs[k].bornAt); // a packed lunch eaten in the fight is gone, however it ended
+    for (const [k, i] of [['a', 0], ['b', 1]]) if (battle.bugs?.[k]) {
+      const party = fight.S.party?.[i] || [];
+      for (const entry of party) if (entry.entered && entry.state?.ate && entry.bornAt != null) this.barn?.lunchEaten?.(battle[k], entry.bornAt);
+      if (!party.length && fight.S.side[i].ate) this.barn?.lunchEaten?.(battle[k], battle.bugs[k].bornAt);
+    }
     if (battle.wild) { this.wildOver(battle, winnerSide, reason, fight); this.logBattle(battle, w, reason); return; }
     if (reason === 'abandoned') return; // nobody left to collect, and nobody to tell
     if (reason === 'draw') { this.logBattle(battle, null, reason); return; }
@@ -530,7 +563,8 @@ export class Pvp {
     for (const battle of this.battles.values()) {
       if (!battle.wild || battle.over) continue;
       const shift = this.shiftOf(battle.a);
-      if (shift?.id !== battle.shiftId || !this.wildsFor(shift, battle.a).some(bug => bug.id === battle.wild.id)) this.finish(battle, 'b', 'forfeit');
+      const present = battle.wild.ambush ? !!this.mines.ambushWild?.(shift, battle.wild.id) : this.wildsFor(shift, battle.a).some(bug => bug.id === battle.wild.id);
+      if (shift?.id !== battle.shiftId || !present) this.finish(battle, 'b', 'forfeit');
       else if (now - battle.lastSeen[battle.a] > PVP.disconnectMs) this.finish(battle, 'b', 'disconnect');
     }
     this.fights.sweep();
