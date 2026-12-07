@@ -1,7 +1,7 @@
 // The Acid Mines: the only faucet in the closed economy. The server decides every payout.
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
-import { bucketChain, rng, farthest } from './engine/maze.js';
+import { bucketChain, rng, farthest, RUBBLE } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { ROSTER } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM } from './catalog/mine.js';
@@ -162,9 +162,48 @@ function reloadRequired() {
   error.code = 'mine_reload'; return error;
 }
 
+export const VELVET_FIND_RATE = { '7': 0.004, '8': 0.008, '12': 0.015, earl: 0.025 };
+export const AMBUSH_SHIFT_CHANCE = { '7': 0.35, '8': 0.5, '12': 0.65, earl: 0.75 };
+
+/** Isolated seed-only roll for hidden cave-in / alcove ambushes; never touches payout, pool, cave-in, or scare RNG. */
+export function rollCaveAmbushes(shift, maze) {
+  const shaft = String(shift?.shaft || '7');
+  const rand = rng(daySeed(`ambush:${shift.id}:${shift.seed}`));
+  const pick = (n) => Math.floor(rand() * n);
+  const chance = AMBUSH_SHIFT_CHANCE[shaft] ?? 0.35;
+  if (rand() >= chance) return [];
+  const pool = (p) => (shift.pools || []).some((q) => q.x === p.x && q.y === p.y);
+  const rubbleAdj = [], alcoves = [];
+  for (let y = 1; y < maze.size - 1; y++) for (let x = 1; x < maze.size - 1; x++) {
+    if (maze.grid[y][x] !== 0 || maze.dist[y][x] < 5 || pool({ x, y })) continue;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    if (dirs.some(([dx, dy]) => maze.grid[y + dy]?.[x + dx] === RUBBLE)) rubbleAdj.push({ x, y });
+    else if (maze.dist[y][x] >= 6 && dirs.filter(([dx, dy]) => maze.grid[y + dy]?.[x + dx] === 0).length === 1) alcoves.push({ x, y });
+  }
+  const spots = rubbleAdj.length ? rubbleAdj : alcoves;
+  if (!spots.length) return [];
+  const count = (shaft === '12' || shaft === 'earl') && spots.length > 1 && rand() < 0.2 ? 2 : 1;
+  const tier = Math.min(5, (shift.tier || 1) + depthOf(shaft) + 1);
+  const odds = wildOdds(tier);
+  const out = [];
+  for (let k = 0; k < count && spots.length; k++) {
+    const pos = spots.splice(pick(spots.length), 1)[0];
+    const open = [1, 2, 3].filter((r) => odds[r] > 0 && ROSTER.some((b) => rarityOf(b.id) === r && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID));
+    let roll = rand() * open.reduce((s, r) => s + odds[r], 0);
+    const rarity = open.find((r) => (roll -= odds[r]) < 0) ?? open[0];
+    const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID);
+    const sp = poolSp[pick(poolSp.length)].id;
+    const level = wildLevel(Math.max(1, tier - 1), pick);
+    const shiny = pick(32) === 0;
+    out.push({ id: `ambush:${shift.id}:${k}`, x: pos.x, y: pos.y, species: sp, level, ...(shiny ? { shiny: true } : {}), sprung: false, done: false });
+  }
+  return out;
+}
+
 export class Mines {
-  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, vein, barn, foreman, owned, layout }) {
+  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, vein, barn, shop, foreman, owned, layout }) {
     this.owned = owned || (() => ({})); // player id -> General Store items they own (wired to the shop in app.js)
+    this.shop = shop || null;
     this.foreman = foreman || null; // v45
     this.store = store; this.accounts = accounts; this.now = now; this.randInt = randInt;
     this.barn = barn || null; // v30: eggs (its own random source; see barn.js)
@@ -360,6 +399,8 @@ export class Mines {
     if (shaft.fare) this.accounts.change(draft, -shaft.fare, 'mine', `Acid Mines: elevator fare, ${shaft.name.toLowerCase()}`, { save: false });
     this.store.commitPlayerDrafts([draft]);
     if (this.wildsFor(shift).some((w) => w.species === STICK_ID)) shift.stick = true;
+    const ambushes = rollCaveAmbushes(shift, maze);
+    if (ambushes.length) shift.caveAmbushes = ambushes;
     const guide = alone ? null : this.guideBug(player.id);
     if (shift.heeshee && this.livingGuide(player.id, guide)) shift.heesheeHadBug = true;
     this.commit(player.id, shift); this.holds.delete(player.id);
@@ -504,7 +545,7 @@ export class Mines {
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
     return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
-      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, rod: !!s.rod, ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
+      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, rod: !!s.rod, ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
         ...(this.npcs ? { npcs: this.npcs.view(s, playerId), smokes: this.npcs.smokes(playerId) } : {}) } : {}) }; // the old-timers (server/npcMiners.js)
@@ -545,11 +586,26 @@ export class Mines {
         const more = Math.min(cap(next) * PLUNGER.gives, cap(next) - next.collected);
         if (more > pool.quantity) { pool.quantity = pool.remaining = more; next.plunged = pool.id; }
       }
+      if (!next.velvetFound && this.shop?.grantItem && rng(daySeed(`velvet:${next.id}:${pool.id}`))() < (VELVET_FIND_RATE[next.shaft || '7'] || 0.004)) {
+        if (this.shop.grantItem(player.id, 'jar-velvet', 1) > 0) next.velvetFound = pool.id;
+      }
+      let ambushBug = null;
+      if (pool.cave && next.hp > 0 && this.barn?.bugs?.(player.id)?.some((p) => p.stage === 'creature' && !p.faintedAt) && rng(daySeed(`poolcave:${next.id}:${pool.id}`))() < 0.25) {
+        const tier = Math.min(5, (next.tier || 1) + depthOf(next.shaft || '7') + 1);
+        const r = rng(daySeed(`poolcavebug:${next.id}:${pool.id}`)), pick = (n) => Math.floor(r() * n);
+        const odds = wildOdds(tier), open = [1, 2, 3].filter((x) => odds[x] > 0 && ROSTER.some((b) => rarityOf(b.id) === x && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID));
+        let roll = r() * open.reduce((s, x) => s + odds[x], 0);
+        const rarity = open.find((x) => (roll -= odds[x]) < 0) ?? open[0];
+        const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID);
+        const sp = poolSp[pick(poolSp.length)].id;
+        ambushBug = { id: `ambush:${next.id}:${pool.id}`, x: pool.x, y: pool.y, species: sp, level: wildLevel(Math.max(1, tier - 1), pick), ...(pick(32) === 0 ? { shiny: true } : {}), ambush: true, sprung: true, done: false };
+        next.caveAmbushes = [...(next.caveAmbushes || []), ambushBug];
+      }
       this.advance(next); this.commit(player.id, next);
       if (next.hp === 0) return this.settle(player, next);
       // the shift is already saved, so a barn hiccup costs the bug 2 XP, not the miner a pool
       if (pool.quantity > 0) try { this.barn?.foundAcid?.(player.id); } catch { /* XP only */ }
-      return this.publicShift(next, true, player.id);
+      return { ...this.publicShift(next, true, player.id), ...(ambushBug ? { ambushBug } : {}) };
     }
     return { flowing: true, seeping: false };
   }
@@ -658,9 +714,48 @@ export class Mines {
     else this.stickForce.delete(playerId);
     return { force: this.stickForce.has(playerId) ? this.stickForce.get(playerId) : null, ...this.stickDayInfo() };
   }
+  /** Spring an un-triggered cave-in / alcove ambush when the miner steps within reach after elevator grace. */
+  checkCaveAmbush(playerId, shiftId, x, y, now = this.now()) {
+    const cur = this.doc.active[playerId];
+    if (!cur || cur.id !== shiftId || cur.settlement || !cur.caveAmbushes?.length) return null;
+    if (now - cur.startedAt < 15000) return null;
+    const hit = cur.caveAmbushes.find((a) => !a.sprung && !a.done && !this.barn?.wildCaught?.(a.id) && Math.hypot(x - a.x, y - a.y) <= 1.75);
+    if (!hit) return null;
+    const next = { ...cur, caveAmbushes: cur.caveAmbushes.map((a) => (a.id === hit.id ? { ...a, sprung: true } : a)) };
+    this.commit(playerId, next);
+    return { id: hit.id, species: hit.species, level: hit.level, ...(hit.shiny ? { shiny: true } : {}), x: hit.x, y: hit.y, ambush: true };
+  }
+  ambushWild(shift, wildId) {
+    const found = (shift?.caveAmbushes || []).find((a) => a.id === wildId && !a.done && !this.barn?.wildCaught?.(a.id));
+    return found ? { ...found, ambush: true } : null;
+  }
+  /** Furious wild bug breaks out of a jar and nicks the miner's knuckles (never fatal so catches stay fair). */
+  jarSmack(playerId, shiftId, wildName, escaped = false) {
+    const cur = this.doc.active[playerId];
+    let dmg = 0, hpAfter = null;
+    if (cur && cur.id === shiftId && cur.rulesVersion === 2 && !cur.settlement) {
+      const prev = cur.hp ?? MINER_HP;
+      const nextHp = Math.max(5, prev - 5);
+      dmg = prev - nextHp;
+      hpAfter = nextHp;
+      if (dmg > 0) this.commit(playerId, { ...cur, hp: nextHp, hurtBy: 'bug' });
+    }
+    return {
+      dmg,
+      ...(hpAfter != null ? { hpAfter } : {}),
+      line: escaped
+        ? `The lid rockets into the ceiling! Furious, ${wildName} cracks your knuckles and bolts into the dark!`
+        : `The lid shoots into the ceiling! Furious, ${wildName} gets a free swing at you before slumping back dazed!`,
+    };
+  }
   wildGone(playerId, shiftId, wildId) {
     const cur = this.doc.active[playerId];
-    if (cur?.id === shiftId && this.wildsFor(cur).some(({ id }) => id === wildId)) {
+    if (!cur || cur.id !== shiftId) return;
+    if (cur.caveAmbushes?.some((a) => a.id === wildId)) {
+      this.commit(playerId, { ...cur, caveAmbushes: cur.caveAmbushes.map((a) => (a.id === wildId ? { ...a, done: true } : a)) });
+      return;
+    }
+    if (this.wildsFor(cur).some(({ id }) => id === wildId)) {
       this.commit(playerId, { ...cur, wildsGone: [...(cur.wildsGone || []), wildId] });
     }
   }

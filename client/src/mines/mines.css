@@ -624,3 +624,9 @@ body.in-mines { background: #020402; }
 .m-btn.urgent:hover, .m-btn.urgent:focus-visible { background: #ff7a7a; }
 @keyframes m-urgent { 50% { box-shadow: 0 0 18px rgba(255,74,74,.6); } }
 @media (prefers-reduced-motion: reduce) { .m-urgent { animation: none; } }
+
+.m-ambush-flash { position: absolute; inset: 0; z-index: 34; pointer-events: none; background: radial-gradient(circle, rgba(255,244,180,.85), rgba(140,255,70,.45)); animation: m-ambush-flash .52s ease-out forwards; }
+.m-ambush-flash.calm { background: rgba(140,255,70,.24); animation: none; opacity: .8; }
+@keyframes m-ambush-flash { 0% { opacity: 1; } 35% { opacity: .65; } 100% { opacity: 0; } }
+.m-ambush-tag { color: #ffd84a; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .m-ambush-flash { animation: none; opacity: .25; } }

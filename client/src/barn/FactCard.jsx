@@ -2,8 +2,13 @@
 // all on one sheet, the most striking fact first. Opens once after a catch, and from a bug's stall.
 // STEEZE, Stage II barn names and botched rebuilds are labelled Academy lore, never as science.
 import React, { useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { factCard } from '../../../server/engine/bug-facts.js';
+import { RARITY, rarityOf, typeOf } from '../../../server/engine/bug-types.js';
+import { effectiveStats, archetypeOf } from '../../../server/engine/bug-combat.js';
+import { JAR_TIERS } from '../../../server/engine/jars.js';
+import { TypeChip } from './BugCard.jsx';
 import { drawBug } from './sprite.js';
 import './factcard.css';
 
@@ -22,18 +27,50 @@ function Art({ bug, style, level }) {
   return <div className="bf-window" aria-hidden="true"><canvas ref={ref} className="bf-art" /></div>;
 }
 
-export default function FactCard({ species, bug = null, caught = false, name = '', onClose, reduced = false }) {
+export default function FactCard({ species, bug = null, caught = false, caughtId = null, caughtJar = null, name = '', onClose, reduced = false }) {
   const card = factCard(species, { evo: bug?.evo ?? bug?.style?.evo ?? 0, botched: bug?.botched || null });
   const spec = BY_ID[species];
   const dialog = useRef(null);
   const closeBtn = useRef(null);
   const still = reduced || (typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const [curName, setCurName] = useState(name || '');
+  const [draft, setDraft] = useState(name || '');
+  const [saving, setSaving] = useState(false);
+  const [nickMsg, setNickMsg] = useState('');
+  const [nickErr, setNickErr] = useState('');
   useEffect(() => { dialog.current?.showModal(); closeBtn.current?.focus(); }, []);
+  useEffect(() => { setCurName(name || ''); setDraft(name || ''); }, [name]);
   if (!card || !spec) return null;
+
+  const evo = bug?.evo ?? bug?.style?.evo ?? 0;
+  const st = effectiveStats(species, evo);
+  const arch = archetypeOf(species, evo);
+  const rare = RARITY[rarityOf(species)] || RARITY[1];
+  const shiny = !!(bug?.shiny || bug?.style?.shiny);
+  const canRename = !!(caught && caughtId && !spec.fixedName && !bug?.stray);
+  const jarLabel = caughtJar && JAR_TIERS[caughtJar] ? JAR_TIERS[caughtJar].short : null;
+
+  const saveNick = async (e) => {
+    e?.preventDefault?.();
+    const clean = draft.trim();
+    if (!clean || saving) return;
+    setSaving(true); setNickErr(''); setNickMsg('');
+    try {
+      const r = await api('POST', '/barn/name', { bug: caughtId, name: clean });
+      setCurName(r.name);
+      setDraft(r.name);
+      setNickMsg(`Answers to "${r.name}" now.`);
+    } catch (err) {
+      setNickErr(err.message || 'Could not save nickname.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <dialog
       ref={dialog}
-      className={`bf-card${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}`}
+      className={`bf-card${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}`}
       data-test="fact-card"
       data-species={species}
       aria-labelledby="bf-title"
@@ -41,11 +78,43 @@ export default function FactCard({ species, bug = null, caught = false, name = '
       onClick={(e) => { if (e.target === dialog.current) onClose(); }}
     >
       <div className="bf-sheet" data-test="fact-sheet">
-        {caught && <p className="bf-kicker" data-test="fact-caught">Caught</p>}
+        {caught && (
+          <div className="bf-collector-top" data-test="fact-collector">
+            <span className="bf-kicker" data-test="fact-caught">✦ Caught{jarLabel ? ` · ${jarLabel}` : ''}</span>
+            <span className="bf-badges">
+              <span className={`bf-rarity r${rarityOf(species)}`}>{rare.name}</span>
+              {shiny && <span className="bf-shiny">★ SHINY 1/64</span>}
+              <TypeChip type={typeOf(species)} small />
+            </span>
+          </div>
+        )}
         <Art bug={spec} style={bug?.style} level={bug?.level ?? 10} />
         <h3 id="bf-title">{card.name}</h3>
-        {caught && name && name !== card.name && <p className="bf-aka">Now in the stall as {name}</p>}
-        <p className="bf-sci"><i>{card.sci}{card.genus ? ' (genus)' : ''}</i>{card.order ? ` · ${card.order}` : ''}</p>
+        {caught && curName && curName !== card.name && <p className="bf-aka">Now in the stall as <b>{curName}</b></p>}
+        <p className="bf-sci"><i>{card.sci}{card.genus ? ' (genus)' : ''}</i>{card.order ? ` · ${card.order}` : ''}{caught && bug?.level ? ` · Lv ${bug.level}` : ''}</p>
+        {caught && (
+          <p className="bf-stats num" data-test="fact-stats">
+            <span>{arch}</span> · HP {st.hp} · ATK {st.atk} · DEF {st.def} · SPD {st.spd}
+          </p>
+        )}
+        {canRename && (
+          <form className="bf-nick" onSubmit={saveNick} data-test="fact-nick-form">
+            <input
+              type="text"
+              maxLength={24}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Give it a nickname"
+              aria-label="Bug nickname"
+              data-test="fact-nick-input"
+            />
+            <button type="submit" className="btn small ghost" disabled={saving || !draft.trim() || draft.trim() === curName} data-test="fact-nick-save">
+              {saving ? '…' : 'Name it'}
+            </button>
+          </form>
+        )}
+        {nickMsg && <p className="bf-nick-ok" data-test="fact-nick-ok">{nickMsg}</p>}
+        {nickErr && <p className="bf-nick-err" role="alert" data-test="fact-nick-err">{nickErr}</p>}
         <div className="bf-body" data-test="fact-body">
           <p className="bf-dt">{card.foundLabel}</p>
           <p className="bf-dd">{card.found}</p>

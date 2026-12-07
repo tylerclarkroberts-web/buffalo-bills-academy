@@ -70,21 +70,30 @@ const DRINK = 620; // a drain holds on while it drinks
  * weaken, a brace, raised spines, and how many of its own turns a bug's egg or jammed move has left.
  */
 export function planBout(bout) {
-  const fighters = [bout.you, bout.them], rounds = bout.rounds || [];
+  const startF = bout.startFighters || [bout.you, bout.them], rounds = bout.rounds || [];
+  const curF = [startF[0], startF[1]], curMaxHp = [...(bout.maxHp || [100, 100])];
   const status = [0, 1].map(() => ({ guard: false, poison: 0, weak: false, brace: false, parry: false, spines: false, egg: 0, jam: 0 }));
   const copy = () => status.map((s) => ({ ...s }));
   const clocks = { egg: [null, null], jam: [null, null] }; // on each side: [turns it runs for, the overall turn it began]
   const beats = []; let at = INTRO_MS;
   rounds.forEach((r, i) => {
-    const special = r.type === 'move' && !!r.moveId && r.moveId !== 'basic';
-    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' ? 'brace' : r.effect === 'parry' ? 'parry' : r.effect === 'flourish' ? 'flourish' : 'attack';
-    const still = kind === 'tick' || kind === 'skip' || kind === 'hatch'; // nobody leaves their corner
+    const special = r.type === 'move' && !!r.moveId && r.moveId !== 'basic' && r.moveId !== 'swap' && r.moveId !== 'snack';
+    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : (r.type === 'swap' || r.effect === 'swap') ? 'swap' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' ? 'brace' : r.effect === 'parry' ? 'parry' : r.effect === 'flourish' ? 'flourish' : 'attack';
+    let prevFighter = null;
+    if (kind === 'swap') {
+      prevFighter = curF[r.by];
+      if (r.fighter) curF[r.by] = r.fighter;
+      if (r.maxHp) { curMaxHp[0] = r.maxHp[0]; curMaxHp[1] = r.maxHp[1]; }
+    }
+    const still = kind === 'tick' || kind === 'skip' || kind === 'hatch' || kind === 'swap'; // nobody leaves their corner
     const charge = special ? (r.tier >= 4 ? 950 : 700) : 0;
-    const impactAt = kind === 'hatch' ? 420 : still ? 220 : charge + (kind === 'heal' ? 320 : kind === 'parry' ? 420 : kind === 'brace' ? 460 : kind === 'flourish' ? 480 : STYLES[styleOf(fighters[r.by]?.species)].approach);
-    const stop = kind !== 'attack' || !r.hit || !(r.dmg > 0) ? 0 : r.critical ? 280 : r.effect === 'drain' ? DRINK : special ? 120 : 70;
-    const dur = impactAt + stop + (still ? 520 : kind === 'flourish' ? 1100 : RECOVER + 160) + (r.critical ? 650 : 0) + BREATH;
+    const impactAt = kind === 'swap' ? 260 : kind === 'hatch' ? 420 : still ? 220 : charge + (kind === 'heal' ? 320 : kind === 'parry' ? 420 : kind === 'brace' ? 460 : kind === 'flourish' ? 480 : STYLES[styleOf(curF[r.by]?.species)].approach);
+    const stop = kind === 'swap' ? 60 : kind !== 'attack' || !r.hit || !(r.dmg > 0) ? 0 : (r.critical ? 280 : r.effect === 'drain' ? DRINK : special ? 120 : 70) + (r.eff > 0 ? 50 : 0);
+    const dur = impactAt + stop + (kind === 'swap' ? 1320 : still ? 520 : kind === 'flourish' ? 1100 : RECOVER + 160) + (r.critical ? 650 : 0) + BREATH;
     const before = copy(), me = r.by, foe = 1 - r.by;
-    if (kind === 'hatch') clocks.egg[foe] = null; // like venom, an egg's round is `by` whoever laid it
+    if (kind === 'swap') {
+      status[me].guard = false; status[me].brace = false; status[me].parry = false; status[me].spines = false; status[me].weak = false;
+    } else if (kind === 'hatch') clocks.egg[foe] = null; // like venom, an egg's round is `by` whoever laid it
     else if (kind === 'tick') { if (!r.pop) status[foe].poison = Math.max(0, status[foe].poison - 1); } // a venom round's `by` is the poisoner
     else if (r.type === 'move' && !r.skipped) {
       status[foe].brace = false; status[foe].parry = false; // a brace or parry covers one action of the other bug's, whatever it was
@@ -106,7 +115,7 @@ export function planBout(bout) {
       const [n, since] = clocks[what][s] || [0, 0], left = Number.isFinite(r.turn) ? n - Math.ceil((r.turn - since) / 2) : n;
       status[s][what] = !n ? 0 : what === 'egg' ? Math.max(1, left) : Math.max(0, left);
     }
-    beats.push({ i, at, dur, charge, impactAt, stop, special, kind, r, before, after: copy() });
+    beats.push({ i, at, dur, charge, impactAt, stop, special, kind, r, before, after: copy(), fighters: [curF[0], curF[1]], maxHp: [curMaxHp[0], curMaxHp[1]], ...(prevFighter ? { prevFighter } : {}) });
     at += dur;
   });
   const last = rounds[rounds.length - 1];
@@ -135,8 +144,9 @@ function tinted(img, color) {
 
 export function layout(W, H) {
   const tall = H > W * 1.1;
-  return { tall, home: tall ? [[W * 0.33, H * 0.72], [W * 0.67, H * 0.3]] : [[W * 0.26, H * 0.57], [W * 0.74, H * 0.57]],
-    size: tall ? Math.min(W * 0.6, H * 0.34) : Math.min(H * 0.64, W * 0.3) };
+  return { tall, home: tall ? [[W * 0.28, H * 0.73], [W * 0.72, H * 0.29]] : [[W * 0.25, H * 0.71], [W * 0.74, H * 0.34]],
+    scale: tall ? [1.14, 0.9] : [1.15, 0.9],
+    size: tall ? Math.min(W * 0.56, H * 0.32) : Math.min(H * 0.58, W * 0.28) };
 }
 
 function idle(p, style, t, size, still) {
@@ -197,6 +207,11 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
     spawn(fx, 18, () => ({ kind: 'px', color: R() < 0.6 ? '#ffd84a' : '#ffffff', x: src.x + (R() - 0.5) * size * 0.6, y: src.y - src.alt + (R() - 0.3) * size * 0.3, vx: (R() - 0.5) * size * 0.9, vy: -size * (0.8 + R() * 1.1), drag: 0.92, life: 620 + R() * 260, size: u * (2 + (R() * 2 | 0)) }));
     text('SURGE!', '#ffd84a', src, word, 0, 1);
   }
+  if (beat.kind === 'swap') {
+    spawn(fx, 1, () => ({ kind: 'ring', color: '#7af6ff', x: src.x, y: src.y - src.alt, life: 520, size: size * 0.72 }));
+    spawn(fx, 12, (k) => { const ang = (k / 12) * Math.PI * 2; return { kind: 'px', color: k % 2 ? '#7af6ff' : '#ffd84a', x: src.x, y: src.y - src.alt, vx: Math.cos(ang) * size * 1.1, vy: Math.sin(ang) * size * 0.7 - size * 0.3, drag: 0.9, life: 540, size: u * 2 }; });
+    text('GO!', '#7af6ff', src, word); return;
+  }
   if (beat.kind === 'parry') {
     spawn(fx, 1, () => ({ kind: 'ring', color: EFFECT_COLOR.parry, x: src.x, y: src.y - src.alt, life: 480, size: size * 0.56 }));
     spawn(fx, 8, () => ({ kind: 'px', color: R() < 0.6 ? EFFECT_COLOR.parry : '#ffffff', x: src.x + (R() - 0.5) * size * 0.5, y: src.y - src.alt, vx: (R() - 0.5) * size * 0.8, vy: -size * (0.2 + R() * 0.4), drag: 0.9, life: 420, size: u * 2 }));
@@ -255,6 +270,8 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
     text('BROKEN!', EFFECT_COLOR.interrupt, tgt, word, 60, 1);
   }
   if (r.bluffed) text('+GRIT', '#ffd84a', tgt, Math.round(word * 0.85), 90, 1);
+  if (r.eff > 0) text('SUPER EFFECTIVE!', '#ffd84a', tgt, Math.round(word * 0.92), 60, 1);
+  else if (r.eff < 0) text('½× WEAK', '#b8c8dc', tgt, Math.round(word * 0.86), 60, 1);
   if (r.effect === 'venom' || r.poisons) spawn(fx, 14, () => ({ kind: 'px', color: R() < 0.5 ? '#8cff5a' : '#3c9a2a', x: hx, y: hy, vx: (R() - 0.5) * size * 1.4, vy: -size * (0.4 + R()), g: size * 3, life: 700, size: u * 2 }));
   if (r.effect === 'weaken') spawn(fx, 1, () => ({ kind: 'spiral', color, x: tgt.x, y: tgt.y - tgt.alt - size * 0.1, life: 900, size: size * 0.32 }));
   if (r.effect === 'guard') spawn(fx, 1, () => ({ kind: 'ring', color, x: src.x, y: src.y - src.alt, life: 520, size: size * 0.65 }));
@@ -393,8 +410,16 @@ function arena(fx, W, H, seed, kind) {
   for (let i = 0; i < 90; i++) { const sx = rand() * W, sy = rand() * H, len = u * (3 + rand() * 7), ang = rand() * Math.PI;
     g.strokeStyle = mine ? (rand() < 0.3 ? '#8cff5a' : '#2a2d30') : rand() < 0.5 ? '#d8b860' : '#a8843a'; g.lineWidth = u; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len); g.stroke(); }
   const L = layout(W, H), cx = (L.home[0][0] + L.home[1][0]) / 2, cy = (L.home[0][1] + L.home[1][1]) / 2;
-  g.setLineDash([u * 4, u * 3]); g.strokeStyle = 'rgba(240,232,210,.3)'; g.lineWidth = u * 1.5; g.beginPath();
+  g.setLineDash([u * 4, u * 3]); g.strokeStyle = 'rgba(240,232,210,.26)'; g.lineWidth = u * 1.5; g.beginPath();
   g.ellipse(cx, cy, L.tall ? W * 0.42 : W * 0.38, L.tall ? H * 0.4 : H * 0.36, 0, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+  // Grounded oval battle pads at both diagonal corners for clear foreground/background depth.
+  [0, 1].forEach((side) => {
+    const [px, py] = L.home[side], rx = L.size * (side === 0 ? 0.56 : 0.44), ry = rx * 0.3;
+    g.fillStyle = mine ? 'rgba(20, 32, 16, .65)' : 'rgba(64, 38, 18, .62)';
+    g.beginPath(); g.ellipse(px, py + L.size * 0.08, rx, ry, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = mine ? 'rgba(130, 210, 90, .42)' : 'rgba(218, 178, 96, .48)';
+    g.lineWidth = Math.max(1.5, u * 1.2); g.beginPath(); g.ellipse(px, py + L.size * 0.08, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+  });
   const ix = W * 0.05, top = H * 0.09, bot = H * 0.95, caps = [[ix, top], [W - ix, top], [W - ix, bot], [ix, bot]], cr = u * 7;
   const twine = (a, b, sag) => { for (const [off, col] of [[u, '#3a2410'], [0, '#c8a870']]) { g.strokeStyle = col; g.lineWidth = u * 1.5; g.beginPath(); g.moveTo(a[0], a[1] + off); g.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + sag + off, b[0], b[1] + off); g.stroke(); } };
   twine(caps[0], caps[1], u * 4); twine(caps[1], caps[2], 0); twine(caps[3], caps[0], 0); twine(caps[3], caps[2], u * 4);
@@ -430,17 +455,15 @@ function steezePhoto() {
   }
   return steezePhotos.img;
 }
-function drawFighter(x, f, p, size, face, t = 0) {
+function drawFighter(x, f, p, size, sideIdx, t = 0) {
   const bug = BY_ID[f?.species]; if (!bug) return;
+  const inward = (sideIdx === 0 ? -1 : 1) * (p.turn ? (Math.cos(p.turn) < 0 ? -1 : 1) : 1);
   if (bug.id === 'steeze') {
     const photo = steezePhoto();
     const s = size * (1 + (p.alt / size) * 0.12);
-    // Billboard: always upright in the ring, feet on the boards, a contact shadow, a slight
-    // inward face. Ignore the top-down `face` rotation that laid the standing photo flat.
-    const inward = face > Math.PI / 2 && face < Math.PI * 1.5 ? -1 : 1;
     x.save();
     x.translate(p.x, p.y);
-    x.scale((p.sx || 1) * inward, p.sy || 1);
+    x.scale((p.sx || 1) * (sideIdx === 0 ? 1 : -1), p.sy || 1);
     const h = Math.min(s * 1.02, Math.max(48, p.y - 10));
     const aspect = photo ? (photo.width / photo.height) : 0.48;
     const w = h * aspect;
@@ -459,7 +482,7 @@ function drawFighter(x, f, p, size, face, t = 0) {
   }
   const px = Math.max(1, Math.floor(size / SPRITE)), grown = px * SPRITE * bugScale(f.level, f.species), img = spriteCanvas(bug, f.style, f.level, fineFor(grown), beatOf(f.style?.botched, t) << 1); // a botched bug's face keeps idling
   const s = grown * (1 + (p.alt / size) * 0.25);
-  x.save(); x.translate(p.x, p.y - p.alt); x.rotate(face + p.rot + (p.turn || 0) + (p.spin || 0)); x.scale(p.sx, p.sy); x.imageSmoothingEnabled = false;
+  x.save(); x.translate(p.x, p.y - p.alt); x.rotate((p.rot || 0) + (p.spin || 0)); x.scale((p.sx || 1) * inward, p.sy || 1); x.imageSmoothingEnabled = false;
   if (bug.id === 'dryococelus') {
     const glow = x.createRadialGradient(0, 0, s * 0.18, 0, 0, s * 0.62);
     glow.addColorStop(0, 'rgba(232, 196, 96, 0.28)');
@@ -510,16 +533,30 @@ function drawTowel(x, home, forfeiter, [tx, ty], size, u, k) {
 
 /** Paints the ring at time t. `fx` carries particles and caches between frames; pass a fresh object per bout. */
 export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
-  const L = layout(W, H), size = L.size, home = L.home, u = Math.max(1, Math.floor(size / SPRITE));
+  const L = layout(W, H), size = L.size, home = L.home, scale = L.scale || [1, 1], u = Math.max(1, Math.floor(size / SPRITE));
   const loc = locate(plan, t), beat = loc.i >= 0 && loc.i < plan.beats.length ? plan.beats[loc.i] : null, lt = loc.lt;
-  const F = [bout.you, bout.them], ST = F.map((f) => styleOf(f?.species));
+  const baseF = loc.phase === 'intro' ? (bout.startFighters || [bout.you, bout.them])
+    : beat ? beat.fighters
+    : plan.beats.length ? plan.beats[plan.beats.length - 1].fighters : [bout.you, bout.them];
+  const F = [baseF[0], baseF[1]];
+  const ST = F.map((f) => styleOf(f?.species));
   const dt = fx.last == null || t < fx.last ? 16 : Math.min(80, t - fx.last); fx.last = t;
   const vx = home[1][0] - home[0][0], vy = home[1][1] - home[0][1], dist = Math.hypot(vx, vy), ux = vx / dist, uy = vy / dist;
   const toward = (s) => (s === 0 ? [ux, uy] : [-ux, -uy]);
-  const face = [Math.atan2(uy, ux) + Math.PI / 2, Math.atan2(-uy, -ux) + Math.PI / 2];
   const P = [0, 1].map((s) => ({ x: home[s][0], y: home[s][1], alt: 0, rot: 0, sx: 1, sy: 1, flash: null, tint: null, aura: 0 }));
   P.forEach((p, s) => idle(p, ST[s], t + s * 640, size, reduced));
   if (loc.phase === 'intro' && !reduced) P.forEach((p, s) => { const [tx, ty] = toward(s); enter(p, ST[s], lt - 300 - s * 350, tx * dist, ty * dist, size); });
+  if (beat?.kind === 'swap' && !reduced) {
+    const s = beat.r.by, I = beat.impactAt;
+    if (lt < I && beat.prevFighter) {
+      F[s] = beat.prevFighter;
+      const k = 1 - ease.in(clamp01(lt / I));
+      P[s].sx *= Math.max(0.15, k); P[s].sy *= Math.max(0.15, k); P[s].alt += (1 - k) * size * 0.14;
+    } else if (lt >= I) {
+      const k = ease.out(clamp01((lt - I) / 320));
+      P[s].sx *= 0.25 + 0.75 * k; P[s].sy *= 0.25 + 0.75 * k; P[s].alt += Math.sin(Math.PI * k) * size * 0.14;
+    }
+  }
   if (loc.phase === 'intro' && !reduced && lt >= 750 && !fx.shinyFired) {
     fx.shinyFired = true;
     F.forEach((f, s) => {
@@ -642,8 +679,8 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
       gl.addColorStop(0, `${col}aa`); gl.addColorStop(1, `${col}00`); x.globalAlpha = p.aura; x.fillStyle = gl; x.beginPath(); x.arc(p.x, p.y - p.alt, rr, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
       if (R() < dt / 22) { const ang = R() * Math.PI * 2, d0 = size * 0.85; spawn(fx, 1, () => ({ kind: 'px', color: R() < 0.5 ? col : '#ffffff', x: p.x + Math.cos(ang) * d0, y: p.y - p.alt + Math.sin(ang) * d0, vx: -Math.cos(ang) * d0 * 3, vy: -Math.sin(ang) * d0 * 3, life: 300, size: u * 2 })); } }
     const w = worn[s], [tx, ty] = toward(s);
-    if (w.thorns) drawThorns(x, p, size, u, t, w.thorns);
-    drawFighter(x, F[s], p, size, face[s], t);
+    if (w.thorns) drawThorns(x, p, size * scale[s], u, t, w.thorns);
+    drawFighter(x, F[s], p, size * scale[s], s, t);
     if (w.steam) drawPressure(x, p.x + tx * size * 0.28, p.y - p.alt + ty * size * 0.28, size, t);
     if (w.parry) { const a0 = Math.atan2(ty, tx); x.strokeStyle = EFFECT_COLOR.parry; x.globalAlpha = 0.65 + 0.25 * Math.sin(t / 110); x.lineWidth = u * 2; x.beginPath(); x.arc(p.x, p.y - p.alt, size * 0.46, a0 - 0.75, a0 + 0.75); x.stroke(); x.globalAlpha = 1; }
     if (w.egg) drawEgg(x, p.x + size * EGG_AT[0], p.y - p.alt + size * EGG_AT[1], u, t, w.egg);

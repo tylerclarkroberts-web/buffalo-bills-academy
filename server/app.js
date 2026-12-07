@@ -104,6 +104,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const calhoun = new Calhoun({ shop, now: service.now }); // the cricket in the chair (server/calhoun.js)
   circuit.shop = shop; // jars for the circuit's wild bugs
   mines.owned = (id) => shop.doc.inv[id]?.own;
+  mines.shop = shop;
   const npcs = new NpcMiners({ store: service.store, mines, now: service.now }); // the old-timers down the mine
   mines.npcs = npcs;
   calhoun.npcs = npcs; // Calhoun takes the smokes you bummed off them
@@ -487,6 +488,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/barn', needPlayer, wrap((req) => barn.view(req.player.id, { seen: req.query.seen === '1' })));
   api.get('/barn/odds', needPlayer, wrap((req) => barn.odds(req.player.id, String(req.query.bug || ''))));
   api.post('/barn/care', needPlayer, wrap((req) => barn.care(req.player.id, String(req.body?.action || ''), req.body?.bug)));
+  api.post('/barn/name', needPlayer, wrap((req) => barn.rename(req.player.id, req.body || {})));
   api.post('/barn/partner', needPlayer, wrap((req) => barn.setPartner(req.player.id, req.body?.bug))); // which bug comes with you
   api.post('/barn/stalls', needPlayer, wrap((req) => barn.buildStall(req.player.id)));
   // GFR Farms: send a stall bug to the farm, or bring one back (to a free stall, or swapped for `swap`, a stall bug)
@@ -501,7 +503,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/challenges', needPlayer, wrap((req) => barn.challenge(req.player.id, req.body)));
   api.post('/barn/challenges/:id/accept', needPlayer, wrap((req) => barn.acceptChallenge(req.player.id, req.params.id, req.body)));
   api.delete('/barn/challenges/:id', needPlayer, wrap((req) => barn.dropChallenge(req.player.id, req.params.id)));
-  api.get('/barn/fight', needPlayer, wrap((req) => barn.liveFight(req.player.id, req.query.id, req.query.have)));
+  api.get('/barn/fight', needPlayer, wrap((req) => barn.liveFight(req.player.id, req.query.id, req.query.have, { turnMode: req.query.turn === '1' })));
   api.post('/barn/fight/:id/moves', needPlayer, wrap((req) => barn.lineUp(req.player.id, req.params.id, req.body)));
   api.post('/barn/fight/:id/forfeit', needPlayer, wrap((req) => barn.forfeitFight(req.player.id, req.params.id, req.body || {})));
   api.get('/barn/fights/:id', needPlayer, wrap((req) => barn.fight(req.params.id)));

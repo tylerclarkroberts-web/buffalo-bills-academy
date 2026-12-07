@@ -44,7 +44,7 @@ export function groupOf(x) {
 /** Where the player actually uses this, in a short line. */
 export function usedFor(x) {
   if (x?.id === BUMMED.id) return BUMMED.used;
-  if (x?.id === 'jar') return 'Throw it in the mines or on the circuit';
+  if (x?.use === 'jar') return 'Throw it in the mines or on the circuit';
   if (x?.use === 'food') return 'Feed to a bug';
   if (x?.use === 'heal') return 'Heal a bug';
   if (x?.use === 'feeder') return 'Stock on a bug in the Barn (14d full needs)';
@@ -95,7 +95,7 @@ function publicItem(x, count, extra = {}) {
 
 /** Up to three highlights for the account menu: smokes and jars first. */
 export function previewOf(items) {
-  const prefer = (it) => (it.id === BUMMED.id || it.kind === 'tobacco' ? 0 : it.id === 'jar' ? 1 : it.kind === 'mine' ? 2 : 3);
+  const prefer = (it) => (it.id === BUMMED.id || it.kind === 'tobacco' ? 0 : it.use === 'jar' ? 1 : it.kind === 'mine' ? 2 : 3);
   return [...items].sort((a, b) => prefer(a) - prefer(b) || b.count - a.count || a.name.localeCompare(b.name))
     .slice(0, 3)
     .map((it) => ({ id: it.id, name: it.name, count: it.count, emoji: it.emoji }));
