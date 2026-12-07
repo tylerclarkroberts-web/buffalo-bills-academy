@@ -559,7 +559,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     finally { healBusy.current = false; }
   };
   const done = useRef(false);
-  const maze = useRef({ ...shiftMaze(shift) }).current; // v79: the day's tier decides the size and the cave-ins. A copy: shiftMaze keeps the one it built, and this page moves `pool` as the vein goes on (grid and dist are shared and never written)
+  const [maze] = useState(() => ({ ...shiftMaze(shift) })); // v79: the day's tier decides the size and the cave-ins. A copy: shiftMaze keeps the one it built, and this page moves `pool` as the vein goes on (grid and dist are shared and never written)
   const tier = tierInfo(shift.tier);
   // v79: acid worms (none on the easy days). They hold off while acid is in reach, in a battle or behind the door.
   // After a second on your goggles they drink from the bucket (the server decides how much).
@@ -576,8 +576,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (swarm.current.cuts % 3 === 1) setLine(CUT_LINES[swarm.current.cuts % CUT_LINES.length]);
     if (bucketShift) { pendingSlash.current.push(w.id); pvp.current?.beat(); }
   };
-  const eggLocation = useRef(eggSpot(maze, shift.seed)).current;
-  const chain = useRef(veinChain(maze, shift.seed)).current;
+  const [eggLocation] = useState(() => eggSpot(maze, shift.seed)); // worked out once, not on every render
+  const [chain] = useState(() => veinChain(maze, shift.seed));
   const vein = useRef(null); if (!vein.current) vein.current = new VeinTracker();
   const mapPools = () => bucketShift ? bucketRef.current.pools : chain.map((p, i) => ({ ...p, id: `legacy-${i}`, quantity: null, remaining: i === 0 && vein.current.flowing ? 1 : 0 }));
   const explored = useRef(null);
@@ -752,7 +752,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       pendingSlash.current = pending.filter((id) => v.worms.some((w) => w.id === id));
       const before = new Set(swarm.current.worms.map((w) => w.id));
       swarm.current.sync(list);
-      setWorms([...swarm.current.worms]);
+      setWorms((old) => (old.length || swarm.current.worms.length ? [...swarm.current.worms] : old)); // no worms then or now: no re-render
       const landed = swarm.current.worms.find((w) => !before.has(w.id));
       if (landed) { audio?.splat(); setLine(WORM_LINES[landed.id % WORM_LINES.length]); }
     }
@@ -1230,7 +1230,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     const caveSeen = new Set(); let caveHold = 0; // the cave-in line stays up a few seconds before the chatter returns
     const tick = setInterval(() => {
       if (!doomRef.current && !done.current && !document.hidden) chart();
-      setElapsed(Date.now() - shift.localStart);
+      setElapsed(Math.floor((Date.now() - shift.localStart) / 1000) * 1000); // whole seconds: the clock shows no more, and the same value does not re-render the page
       // The purple pool. Everybody passes it; only a bug on a purple shift goes in, when its miner walks by or the backstop runs out.
       const pp = shift.purplePool;
       if (pp && !purpleRef.current && !battleRef.current && !doomRef.current && !done.current) {

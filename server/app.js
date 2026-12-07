@@ -2,8 +2,6 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
-import crypto from 'node:crypto';
 import { GameError, recordTableMoment } from './engine/game.js';
 import { BUGS, givenName } from './engine/bugs.js';
 import { PokerService } from './service.js';
@@ -840,48 +838,37 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
   if (staticDir && fs.existsSync(path.join(staticDir, 'index.html'))) {
-    // The mine door's game files (v27) are big and Fly's proxy doesn't compress: gzip them once, keep them in memory,
-    // and serve them with a size hint for the progress bar. Only these fixed names; anything else falls through.
-    const doomDir = path.join(staticDir, 'doom');
+    // Fly's proxy doesn't compress, so vite.config.js gzips the big files at build time and writes <file>.gz next to
+    // each one: the Hall of Doors' Doom and Nanosaur builds and the app's own bundles. These routes stream the .gz from
+    // disk (nothing held in this small machine's memory, nothing compressed while people wait), with a size hint for
+    // the doors' progress bars. Fixed names or types only; without a .gz (dev) or gzip support it falls through to the
+    // plain static file.
+    const gzFrom = (dir, typeOf, cacheControl) => {
+      const meta = new Map();
+      return (req, res, next) => {
+        const type = typeOf(req.params.file);
+        if (!type || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
+        let hit = meta.get(req.params.file);
+        if (!hit) {
+          const f = path.join(dir, req.params.file), gz = `${f}.gz`;
+          if (!fs.existsSync(f) || !fs.existsSync(gz)) return next();
+          const raw = fs.statSync(f), z = fs.statSync(gz);
+          hit = { gz, gzSize: z.size, size: raw.size, etag: `"n${raw.size.toString(36)}-${Math.floor(raw.mtimeMs).toString(36)}-${z.size.toString(36)}"` };
+          meta.set(req.params.file, hit);
+        }
+        if (req.headers['if-none-match'] === hit.etag) return res.status(304).end();
+        res.set({ 'Content-Type': type, 'Content-Encoding': 'gzip', 'Content-Length': hit.gzSize, 'X-Bba-Size': hit.size, ETag: hit.etag, Vary: 'Accept-Encoding', 'Cache-Control': cacheControl });
+        if (req.method === 'HEAD') return res.end();
+        fs.createReadStream(hit.gz).on('error', () => res.destroy()).pipe(res);
+      };
+    };
     const DOOM_GZ = { 'websockets-doom.wasm': 'application/wasm', 'websockets-doom.js': 'text/javascript; charset=utf-8', 'freedoom1.wad': 'application/octet-stream' };
-    const doomCache = new Map();
-    app.get('/doom/:file', (req, res, next) => {
-      const type = DOOM_GZ[req.params.file];
-      if (!type || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
-      let hit = doomCache.get(req.params.file);
-      if (!hit) {
-        const f = path.join(doomDir, req.params.file);
-        if (!fs.existsSync(f)) return next();
-        const raw = fs.readFileSync(f);
-        hit = { gz: zlib.gzipSync(raw, { level: 9 }), size: raw.length, etag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` };
-        doomCache.set(req.params.file, hit);
-      }
-      if (req.headers['if-none-match'] === hit.etag) return res.status(304).end();
-      res.set({ 'Content-Type': type, 'Content-Encoding': 'gzip', 'Content-Length': hit.gz.length, 'X-Bba-Size': hit.size, ETag: hit.etag, Vary: 'Accept-Encoding', 'Cache-Control': 'public, max-age=86400' });
-      res.end(hit.gz);
-    });
-    // The Hall of Doors' Nanosaur build (~20 MB) is gzipped at build time (vite.config.js writes <file>.gz next to
-    // each one) and streamed from disk, so none of it sits in this small machine's memory. Fixed names only; without
-    // a .gz (dev) or without gzip support it falls through to the plain static file.
-    const nanoDir = path.join(staticDir, 'nanosaur');
     const NANO_GZ = { 'Nanosaur.data': 'application/octet-stream', 'Nanosaur.wasm': 'application/wasm', 'Nanosaur.js': 'text/javascript; charset=utf-8' };
-    const nanoMeta = new Map();
-    app.get('/nanosaur/:file', (req, res, next) => {
-      const type = NANO_GZ[req.params.file];
-      if (!type || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return next();
-      let hit = nanoMeta.get(req.params.file);
-      if (!hit) {
-        const f = path.join(nanoDir, req.params.file), gz = `${f}.gz`;
-        if (!fs.existsSync(f) || !fs.existsSync(gz)) return next();
-        const raw = fs.statSync(f), z = fs.statSync(gz);
-        hit = { gz, gzSize: z.size, size: raw.size, etag: `"n${raw.size.toString(36)}-${Math.floor(raw.mtimeMs).toString(36)}-${z.size.toString(36)}"` };
-        nanoMeta.set(req.params.file, hit);
-      }
-      if (req.headers['if-none-match'] === hit.etag) return res.status(304).end();
-      res.set({ 'Content-Type': type, 'Content-Encoding': 'gzip', 'Content-Length': hit.gzSize, 'X-Bba-Size': hit.size, ETag: hit.etag, Vary: 'Accept-Encoding', 'Cache-Control': 'public, max-age=86400' });
-      if (req.method === 'HEAD') return res.end();
-      fs.createReadStream(hit.gz).on('error', () => res.destroy()).pipe(res);
-    });
+    const ASSET_GZ = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', wasm: 'application/wasm', svg: 'image/svg+xml' };
+    app.get('/doom/:file', gzFrom(path.join(staticDir, 'doom'), (f) => Object.hasOwn(DOOM_GZ, f) && DOOM_GZ[f], 'public, max-age=86400'));
+    app.get('/nanosaur/:file', gzFrom(path.join(staticDir, 'nanosaur'), (f) => Object.hasOwn(NANO_GZ, f) && NANO_GZ[f], 'public, max-age=86400'));
+    // Vite names these by content hash, so a new build means a new name: cache them for good.
+    app.get('/assets/:file', gzFrom(path.join(staticDir, 'assets'), (f) => /^[\w.-]+$/.test(f) && ASSET_GZ[f.split('.').pop()], 'public, max-age=31536000, immutable'));
     const appHtml = () => fs.readFileSync(path.join(staticDir, 'index.html'), 'utf8');
     // The SPA shell names this deploy's hashed bundles, so it must never be cached: a stale
     // index.html on iOS Safari/Chrome would keep loading the previous deploy's JS.
@@ -895,7 +882,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       index: false,
       maxAge: '1h',
       // a direct /index.html (or any other .html) hit gets the same no-cache treatment as the shell
-      setHeaders: (res, file) => { if (file.endsWith('.html')) noCacheHtml(res); else if (/[\\/](sw\.js|manifest\.webmanifest)$/.test(file)) res.set('Cache-Control', 'no-cache'); }, // the service worker must update promptly
+      setHeaders: (res, file) => {
+        if (file.endsWith('.html')) noCacheHtml(res);
+        else if (/[\\/](sw\.js|manifest\.webmanifest)$/.test(file)) res.set('Cache-Control', 'no-cache'); // the service worker must update promptly
+        else if (file.startsWith(path.resolve(staticDir, 'assets') + path.sep)) res.set('Cache-Control', 'public, max-age=31536000, immutable'); // Vite names these by content hash: a new build means a new name
+      },
     }));
     app.get('/{*splat}', sendApp);
   } else {

@@ -39,14 +39,18 @@ test('the door is client-only: the mine server knows nothing about it', () => {
   assert.doesNotMatch(mines, /doom/i);
 });
 
-test('/doom game files: gzip once, size hint, ETag/304, fixed allowlist', async (t) => {
+test('/doom game files and app bundles: build-time .gz streamed, size hint, ETag/304, fixed allowlist', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-doom-'));
   const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-doom-static-'));
   fs.writeFileSync(path.join(staticDir, 'index.html'), '<!doctype html><title>x</title>');
   fs.mkdirSync(path.join(staticDir, 'doom'));
   const wasm = Buffer.alloc(50000, 7); wasm.write('\0asm', 0);
   fs.writeFileSync(path.join(staticDir, 'doom', 'websockets-doom.wasm'), wasm);
+  fs.writeFileSync(path.join(staticDir, 'doom', 'websockets-doom.wasm.gz'), zlib.gzipSync(wasm)); // vite.config.js writes these
   fs.writeFileSync(path.join(staticDir, 'doom', 'secret.txt'), 'nope');
+  fs.mkdirSync(path.join(staticDir, 'assets'));
+  const js = Buffer.from('console.log("hi");'.repeat(200));
+  fs.writeFileSync(path.join(staticDir, 'assets', 'index-AbC12345.js'), js); fs.writeFileSync(path.join(staticDir, 'assets', 'index-AbC12345.js.gz'), zlib.gzipSync(js));
   const { app, shutdown } = createApp({ dataDir, staticDir });
   const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
   t.after(async () => { shutdown(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(staticDir, { recursive: true, force: true }); });
@@ -75,6 +79,12 @@ test('/doom game files: gzip once, size hint, ETag/304, fixed allowlist', async 
   // missing allowlisted file falls through (SPA index, never a crash)
   const miss = await get('/doom/freedoom1.wad', { 'accept-encoding': 'gzip' });
   assert.equal(miss.headers['x-bba-size'], undefined);
+  // the app's hashed bundles: gzipped when asked, cached for good either way
+  const bundle = await get('/assets/index-AbC12345.js', { 'accept-encoding': 'gzip' });
+  assert.equal(bundle.headers['content-encoding'], 'gzip'); assert.match(bundle.headers['content-type'], /javascript/);
+  assert.deepEqual(zlib.gunzipSync(bundle.body), js); assert.match(bundle.headers['cache-control'], /immutable/);
+  const raw = await get('/assets/index-AbC12345.js', { 'accept-encoding': 'identity' });
+  assert.equal(raw.headers['content-encoding'], undefined); assert.deepEqual(raw.body, js); assert.match(raw.headers['cache-control'], /immutable/);
 });
 
 test('v27b: the door drops straight into E1M1: no launcher, no PLAY button, no file picker, no WAD or computer wording', () => {

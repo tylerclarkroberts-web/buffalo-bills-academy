@@ -226,3 +226,22 @@ test('other miners walk in a straight line between reports, so a report every ha
   miners.set([at(2 + 4 * 0.6 + 9)]); miners.update(1 / 60, 0, 0);
   assert.equal(m.x, (2 + 4 * 0.6 + 9) * 2.2, 'a jump of more than three tiles shows at once');
 });
+
+test('a walking miner keeps walking when your beat is quicker than theirs (the same report twice)', t => {
+  canvases(t);
+  const miners = new OtherMiners(new THREE.Scene()), bob = who('bob'), at = (x) => ({ ...bob, x, y: 3 });
+  t.after(() => miners.dispose());
+  miners.set([at(2)]);
+  const m = miners.map.get('bob');
+  let still = 0;
+  for (let report = 1; report <= 6; report++) { // they report every 500 ms; you hear every 250 ms (a battle or a chase)
+    for (let half = 0; half < 2; half++) {
+      miners.set([at(2 + report * 0.6)]);
+      for (let f = 0; f < 15; f++) { const w = m.walk; miners.update(1 / 60, 0, 0); if (report > 1 && m.walk === w) still++; }
+    }
+  }
+  assert.equal(still, 0, 'never drops to the standing pose mid-walk');
+  for (let f = 0; f < 60; f++) miners.update(1 / 60, 0, 0);
+  const w = m.walk; miners.update(1 / 60, 0, 0);
+  assert.equal(m.walk, w, 'stands once they stop');
+});
