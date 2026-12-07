@@ -410,6 +410,13 @@ function addRoleKit(p, { type, spId, box, look, teamHex, baseY, s, hero, shiny }
       scale: 0.14 * s,
       mapColor: (hex, i) => (i === 2 ? 0xfef08a : hex),
     });
+  } else if (type === 'cloak') {
+    // Dark stealth cowl + cape cloak + twin curved chitin daggers
+    addCone(p, 0.095 * s, 0.15 * s, 0, Math.min(0.56, box.headTopY + 0.045 * s), clampZ(box.maxZ * 0.25), 0x1e293b);
+    addBox(p, 0.14 * s, 0.13 * s, 0.065 * s, 0, midY + 0.02 * s, clampZ(box.minZ + 0.02 * s), 0x0f172a, 0.28);
+    addBox(p, 0.12 * s, 0.028 * s, 0.04 * s, 0, midY + 0.075 * s, clampZ(box.minZ + 0.03 * s), teamHex, 0.28);
+    stampMesh(p, 'gear_sword', { x: flankR * 0.85, y: baseY + 0.02 * s, z: clampZ(0.04 * s), rx: 0.5, scale: 0.19 * s });
+    stampMesh(p, 'gear_sword', { x: flankL * 0.85, y: baseY + 0.02 * s, z: clampZ(0.04 * s), rx: 0.5, ry: Math.PI, scale: 0.19 * s });
   } else if (type === 'giant') {
     stampMesh(p, 'gear_halberd', {
       x: flankR * 0.85,
@@ -480,7 +487,7 @@ function buildUnitGeometry({ type, tribe, teamHex, vet, raft, warship, hero }) {
   let baseY = 0.022;
 
   if (raft) {
-    if (warship) {
+    if (warship && type !== 'cloak') {
       stampMesh(pOrParts(parts), 'boat_warship', { x: 0, y: 0, z: 0, scale: 0.64 });
       stampMesh(parts, 'gear_cannon', { x: 0, y: 0.11, z: 0.17, scale: 0.16 });
       // Team heraldry bulwark & mast banner

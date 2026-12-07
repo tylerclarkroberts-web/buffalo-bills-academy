@@ -3,7 +3,7 @@
 
 import {
   BRANCHES, BUILD, GATHER, PICK, ROAD, TECHS, TRIBES, UNITS,
-  boosterPer, buildCost, buildPop, canGather, canResearch, countsForBooster,
+  armyCount, boosterPer, buildCost, buildPop, canGather, canResearch, countsForBooster,
   dist, gatherPop, has, income, isSieged, landlord, maxHp, moundsOf, picksFor, score,
   statsOf, techCost, unitAt, unitCap, unitCost, unitOf,
 } from '../../../server/colonia/rules.js';
@@ -21,6 +21,9 @@ export const SKILL_DETAIL = {
   mend: 'Mend: heals friendly bugs beside it +3 HP at end of turn.',
   persist: 'Frenzy: killing a foe lets it immediately strike again.',
   splash: 'Blast: splashes 40% damage to other foes beside the target.',
+  creep: 'Stealth: stays invisible in fog, ignores enemy zones, and crosses water.',
+  infiltrate: 'Infiltrate: sneaks into a rival mound, steals sugar, sparks a riot & raises rebels.',
+  surprise: 'Surprise: enemies cannot counter-attack.',
 };
 
 export const UNIT_FLAVOR = {
@@ -34,6 +37,7 @@ export const UNIT_FLAVOR = {
   bomber: 'Heavy lobbed blast. Needs to plant its feet first.',
   reaper: 'Chains kills as long as targets keep lining up.',
   scout: 'All eyes, fast legs, allergic to fistfights.',
+  cloak: 'Quiet wings, sharp steel, terrible houseguest.',
   giant: 'An absolute unit raised from your level-5 mound.',
 };
 
@@ -195,6 +199,7 @@ export function describeBuildCard(g, me, x, y, what) {
     if (B.score) lines.push(`Worth +${B.score} Glory score.`);
     if (B.reveal) lines.push(`Reveals the land ${B.reveal} tiles around it when built.`);
     if (what === 'port') lines.push('Bugs stepping here launch onto Rafts (Move 2). Links mounds across up to 5 water tiles.');
+    if (what === 'bridge') lines.push('Crosses shallow water as dry Trail between two opposite land tiles — no Dock or Raft needed.');
     if (what === 'buoy') lines.push('Links mounds across up to 5 water tiles.');
     if (what === 'snare') lines.push('Stops any enemy bug that walks onto this woods tile.');
     if (what === 'midden') lines.push('Counts as a garden for Compost heaps and Sap works beside it.');
@@ -213,6 +218,7 @@ export function describeBuildCard(g, me, x, y, what) {
       B.reveal ? `Sight +${B.reveal}` : null,
       what === 'snare' ? 'Stops foes' : null,
       what === 'buoy' ? 'Sea link' : null,
+      what === 'bridge' ? 'Dry crossing · ½ step' : null,
       growsTo ? `⬆ Lv.${growsTo}!` : null,
     ].filter(Boolean).join(' · ') || 'Colony building',
     lines,
@@ -251,7 +257,7 @@ export function describePickChoice(choice, hero = null, occupied = false) {
     park: ['Builds a golden monument: +1 🍬 sugar every turn and +250 Glory score.'],
     giant: [
       `Summons a free ${hero?.name || 'Behemoth'} (40 HP · Atk 5 · Def 4) on this mound.`,
-      'Bypasses unit cap and training cost. Cannot spawn while another bug stands on the mound.',
+      occupied ? 'Pushes the bug standing here onto an adjacent open tile.' : 'Bypasses unit cap and training cost.',
     ],
   };
   return {
@@ -259,7 +265,7 @@ export function describePickChoice(choice, hero = null, occupied = false) {
     title: P.name,
     summary: P.gives,
     lines: details[choice] || [P.gives],
-    disabledWhy: choice === 'giant' && occupied ? 'Move the bug standing on this mound first so the Behemoth has room.' : '',
+    disabledWhy: '',
   };
 }
 
@@ -290,8 +296,11 @@ export function describeTechNode(g, me, techKey) {
     }
   }
   if (techKey === 'climb') lines.push('Lets bugs walk onto Mountains (+50% Def, +1 Sight).');
-  if (techKey === 'trail') lines.push(`Unlocks ${ROAD.name}s (🍬${ROAD.cost}) for half-cost travel & Capital links.`);
+  if (techKey === 'trail') lines.push(`Unlocks ${ROAD.name}s (🍬${ROAD.cost}) & Bridges (🍬5) for half-cost travel & Capital links.`);
+  if (techKey === 'raft') lines.push('Allows collecting Sunken Amber on water (+8 🍬 sugar).');
   if (techKey === 'warship') lines.push('All Rafts upgrade to War Rafts (Atk 3 · Def 2 · Range 2).');
+  if (techKey === 'strategy') lines.push('Lets you send Peace Treaties to discovered colonies.');
+  if (techKey === 'diplomacy') lines.push('Reveals discovered capitals (Capital Vision), unlocks Embassies (🍬5, +2/+4 🍬/t), Cloaks, and world treaty statuses.');
   if (cheap) lines.push(`${TRIBES[P.tribe].short} discount: ${BRANCHES[T.branch]} techs cost 30% less.`);
 
   let disabledWhy = '';
@@ -364,13 +373,15 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   const badges = [];
   const details = [];
 
-  let title = TERRAIN_INFO[t.t]?.name || 'Ground';
+  let title = t.t === 'water' ? (t.deep ? 'Deep Ocean' : 'Shallow Water') : (TERRAIN_INFO[t.t]?.name || 'Ground');
   if (mound) {
     const mName = cityName(g.nameSeed || 1, mound.x, mound.y, t.c || 'ants', mound.cap >= 0);
-    title = `${mName} (${mound.cap >= 0 ? 'Capital' : 'Mound'} Lv.${mound.level})`;
+    title = `${mName} (${mound.cap >= 0 ? (mound.owner === me ? 'Your Capital' : 'Capital') : 'Mound'} Lv.${mound.level})`;
     badges.push(`Food ${mound.pop}/${mound.level + 1}`);
-    if (mound.owner >= 0) badges.push(isSieged(g, mound) ? 'Sieged (0 🍬)' : `+${moundIncome(g, mound)} 🍬/t`);
+    if (mound.owner >= 0) badges.push(mound.rioting ? 'Rioting (0 🍬)' : isSieged(g, mound) ? 'Sieged (0 🍬)' : `+${moundIncome(g, mound)} 🍬/t`);
+    if (mound.owner === me && mound.cap !== me && mound.connected) badges.push('Connected');
     if (mound.wall) badges.push('Walled');
+    if (mound.embassies?.length) badges.push(`Embassy ×${mound.embassies.length}`);
     if (mound.picks?.length && mound.owner === me) badges.push('Reward ready!');
   } else if (B) {
     title = B.name;
@@ -379,6 +390,9 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
     if (B.cap) badges.push(`+${B.cap} cap`);
     if (B.sugar) badges.push(`+${B.sugar} 🍬/t`);
     if (B.score) badges.push(`+${B.score} pts`);
+  } else if (t.res === 'amber') {
+    title = 'Sunken Amber';
+    badges.push('Haul for +8 🍬 sugar');
   } else if (t.t === 'forest' && t.res === 'aphid') {
     title = 'Wild Aphids (Woods)';
     badges.push(canGather(g, me) ? `Gather 🍬${G.cost} → +${gatherPop(g, me, t.res)} food` : 'Cannot gather');
@@ -391,14 +405,14 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
     title = 'Quartz Mountain';
     badges.push('Needs Quarrying for pit');
   } else if (t.ruin) {
-    title = 'Ancient Ruin';
-    badges.push('Walk onto for reward');
+    title = 'Ancient Husk Ruin';
+    badges.push('Start turn here to Examine');
   } else if (t.cleared) {
     title = 'Cleared Ground';
     badges.push('Chewed flat');
   }
 
-  if (t.road) badges.push('Trail');
+  if (t.road && t.b !== 'bridge') badges.push('Trail');
   const subtitle = mound
     ? (mound.owner < 0 ? 'Neutral mound — stand here a turn to claim it' : `${ownerIdx === me ? 'Your' : `${ownerSeat?.name || 'Rival'}’s`} territory`)
     : ownerIdx >= 0
@@ -414,7 +428,9 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
     details.push(`${who} ${unit.vet ? '★ ' : ''}${uName} · ${unit.hp}/${maxHp(unit)} HP · ${U.atk ? `Atk ${U.atk}` : 'No Atk'}/Def ${U.def} · Move ${U.move}`);
   }
 
-  if (t.ruin) details.push('First bug here claims +8 🍬 sugar, a free tech, or ★ Veteran armor.');
+  if (t.ruin) details.push('Start a turn on this Ancient Husk and tap Examine for a relic (+10 🍬, free tech, +3 pop, Scout Fly, Veteran, or Sunken Hive).');
+  else if (t.res === 'amber') details.push('Ancient amber nodule on water. Move a unit here (or Gather inside your borders once Rafts is researched) for +8 🍬 sugar.');
+  else if (t.b === 'bridge') details.push('Spans shallow water as a dry Trail (½ move cost, links mounds without Docks).');
   else if (B?.near) details.push(`Boosts nearby ${BUILD[B.near].name.toLowerCase()}s (+${boosterPer(g, me, t.b)} food each).`);
   else if (B?.nearCleared) details.push(`Feeds +${B.per} food per cleared tile beside it.`);
   else if (t.b === 'port') details.push('Friendly bugs step here to board a Raft and link mounds across water.');
@@ -432,9 +448,10 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   if (mv) {
     const skater = TRIBES[g.players[me]?.tribe]?.perk === 'skater';
     const notes = [`Click to move (${mv.path.length} step${mv.path.length === 1 ? '' : 's'})`];
-    if (t.ruin) notes.push('Claims Ruin!');
-    if (!skater && t.t === 'water' && !mineUnit.raft) notes.push('Boards Raft');
-    if (!skater && t.t !== 'water' && mineUnit.raft) notes.push('Lands ashore');
+    if (t.ruin) notes.push('Stand to Examine next turn');
+    if (t.res === 'amber') notes.push('Sunken Amber (+8 🍬)');
+    if (!skater && t.t === 'water' && t.b !== 'bridge' && !mineUnit.raft) notes.push('Boards Raft');
+    if (!skater && (t.t !== 'water' || t.b === 'bridge') && mineUnit.raft) notes.push('Lands ashore');
     if (mound && mound.owner !== me) notes.push('Can capture next turn');
     moveHint = notes.join(' · ');
   }
@@ -491,7 +508,7 @@ export function describeHudStat(kind, g, seats, me) {
     };
   }
   if (kind === 'army') {
-    const count = g.units.filter((u) => u.owner === me).length;
+    const count = armyCount(g, me);
     const cap = unitCap(g, me);
     return {
       title: `Army Cap: ${count}/${cap} bugs`,

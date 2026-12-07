@@ -7,7 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import { newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap, canBuild, canUse, canGather, canResearch, gatherPop, buildCost, buildPop, score, RuleError, UNITS, TRIBES, BUILD, TECHS } from '../server/colonia/rules.js';
+import {
+  newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap,
+  canBuild, canUse, canGather, canResearch, canCapture, canExamine, canInfiltrate, atPeace, hasMet, dist,
+  gatherPop, buildCost, buildPop, score, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
+} from '../server/colonia/rules.js';
 import { BY_ID } from '../server/engine/creatures.js';
 import { playTurn } from '../server/colonia/ai.js';
 import {
@@ -32,7 +36,7 @@ test('a new map is repeatable, fair and fogged', () => {
   assert.equal(huge.size, 23); assert.equal(huge.maxTurns, 60, 'a bigger map gets a longer game'); assert.ok(huge.mounds.length > 12);
   for (let seed = 1; seed < 40; seed++) {
     const s = newGame({ seed, tribes: ['ants', 'ironclads', 'sticks', 'bombardiers'] });
-    assert.equal(s.size, 15); assert.equal(s.mounds.filter((m) => m.cap >= 0).length, 4);
+    assert.equal(s.size, 16); assert.equal(s.mounds.filter((m) => m.cap >= 0).length, 4);
     assert.ok(s.mounds.length > 6, 'villages to fight over');
     for (const P of s.players) assert.equal(P.seen.filter(Boolean).length, 25, 'everyone starts seeing 5×5');
   }
@@ -141,7 +145,7 @@ test('Colonia over HTTP', { timeout: 60000 }, async (t) => {
   const ty = await mk('Tyler'), joe = await mk('Joe'), sam = await mk('Sam');
 
   // vs CPU: starts at once, the CPU answers the moment you end your go
-  assert.equal((await ty.api.post('/colonia/tables', { size: 'large' })).body.game.size, 19, 'you can ask for a bigger map');
+  assert.equal((await ty.api.post('/colonia/tables', { size: 'large' })).body.game.size, 18, 'you can ask for a bigger map');
   let v = (await ty.api.post('/colonia/tables', { tribe: 'ironclads' })).body;
   assert.equal(v.status, 'playing'); assert.equal(v.myTurn, true); assert.equal(v.seats[0].tribe, 'ironclads');
   assert.ok(v.game.tiles.includes(null), 'fog');
@@ -240,8 +244,13 @@ test('growth rewards, buildings, trails, enemy zones, skills and veterans', asyn
   apply(s, 0, { k: 'move', id: sailor.id, x: cap.x, y: cap.y }); assert.ok(!sailor.raft);
   const sc = put(s, 0, 5, 5, 'scout'); put(s, 1, 6, 5); assert.equal(targets(s, sc).length, 0, 'scouts do not fight');
   s.units = []; const finder = put(s, 0, 8, 2); at(9, 2).ruin = true; const had = P.sugar, techs = P.techs.length;
-  const evs = apply(s, 0, { k: 'move', id: finder.id, x: 9, y: 2 });
-  assert.equal(evs[1].k, 'ruin'); assert.ok(!at(9, 2).ruin); assert.ok(P.sugar > had || finder.vet || P.techs.length > techs);
+  apply(s, 0, { k: 'move', id: finder.id, x: 9, y: 2 });
+  assert.ok(at(9, 2).ruin, 'walking onto a ruin does not open it immediately');
+  assert.throws(() => apply(s, 0, { k: 'examine', id: finder.id }), RuleError, 'must start the turn on a ruin');
+  pass(s); pass(s);
+  const evs = apply(s, 0, { k: 'examine', id: finder.id });
+  assert.equal(evs[evs.length - 1].k, 'ruin'); assert.ok(!at(9, 2).ruin);
+  assert.ok(P.sugar >= had || P.techs.length > techs || s.mounds[0].pop > 0 || s.units.some((u) => u.vet));
 });
 
 test('counters, and what each colony has of its own', async () => {
@@ -721,9 +730,10 @@ test('descriptions module and mound level-up grew flag produce accurate gameplay
 
   const uFull = describeUnitCard(s, 0, 'grunt', unitCap(s, 0));
   assert.ok(uFull.disabledWhy.includes('Army full'));
-  const pickBlocked = describePickChoice('giant', { name: 'Barnaby' }, true);
-  assert.ok(pickBlocked.disabledWhy.includes('Move the bug'));
-  assert.ok(pickBlocked.lines.some((l) => l.includes('Barnaby')));
+  const pickPush = describePickChoice('giant', { name: 'Barnaby' }, true);
+  assert.equal(pickPush.disabledWhy, '');
+  assert.ok(pickPush.lines.some((l) => l.includes('Pushes')));
+  assert.ok(pickPush.lines.some((l) => l.includes('Barnaby')));
 
   const rCard = describeRoadCard(s, 0);
   assert.ok(rCard.statsLine.includes('step'));
@@ -1283,5 +1293,270 @@ test('3D non-clipping, bounds, rock building grounding, and license attribution'
     const minMkY = def.on === 'water' ? 0.02 : b.max.y - 0.02;
     assert.ok(mk.oy >= minMkY, `marker for ${bKey} clears rooftop (${mk.oy.toFixed(3)} >= ${minMkY.toFixed(3)})`);
     geo.dispose();
+  }
+});
+
+test('six Polytopia map sizes, six map types, dist<=2 resources, water collectibles, and ruin rules', () => {
+  assert.deepEqual(SIZES, { tiny: 11, small: 14, normal: 16, large: 18, huge: 20, massive: 30 });
+  const expectedRuins = { tiny: 4, small: 5, normal: 7, large: 9, huge: 11, massive: 23 };
+  for (const [key, sz] of Object.entries(SIZES)) {
+    const g = newGame({ seed: 101, tribes: ['ants', 'ironclads'], size: sz, mapType: 'continents' });
+    assert.equal(g.size, sz);
+    assert.equal(g.tiles.length, sz * sz);
+    const ruins = g.tiles.filter((t) => t.ruin);
+    assert.equal(ruins.length, expectedRuins[key], `${key} has ${expectedRuins[key]} ruins`);
+  }
+
+  for (const mapType of Object.keys(MAP_TYPES)) {
+    const g = newGame({ seed: 42, tribes: ['diving', 'picasso', 'ants', 'sticks'], size: SIZES.normal, mapType });
+    assert.equal(g.mapType, mapType);
+    assert.equal(g.mounds.filter((m) => m.cap >= 0).length, 4);
+    const waterTiles = g.tiles.filter((t) => t.t === 'water');
+    // Resources other than amber only spawn within dist <= 2 of mounds
+    g.tiles.forEach((t, i) => {
+      const x = i % g.size, y = Math.floor(i / g.size);
+      const minD = Math.min(...g.mounds.map((m) => Math.max(Math.abs(m.x - x), Math.abs(m.y - y))));
+      if (t.res && t.res !== 'amber') {
+        assert.ok(minD <= 2, `${mapType} resource ${t.res} at (${x},${y}) exceeds dist 2`);
+      }
+      if (t.ruin) {
+        assert.ok(!(t.t === 'water' && !t.deep), `${mapType} ruin never on shallow water`);
+        assert.ok(minD >= 2, `${mapType} ruin never adjacent to mound`);
+      }
+    });
+    if (mapType === 'drylands') {
+      assert.ok(waterTiles.length <= 6, 'drylands only places fish puddles by water capitals');
+      for (const p of [0, 1]) {
+        const cap = g.mounds[p];
+        let adjFish = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const t = g.tiles[(cap.y + dy) * g.size + cap.x + dx];
+          if (t?.t === 'water' && t.res === 'fish') adjFish++;
+        }
+        assert.equal(adjFish, 2, 'water/picasso drylands capitals have 2 adjacent fish tiles');
+      }
+    }
+    if (mapType === 'lakes') {
+      // Map border forms a dry land bridge
+      for (let i = 0; i < g.size; i++) {
+        assert.notEqual(g.tiles[i].t, 'water');
+        assert.notEqual(g.tiles[(g.size - 1) * g.size + i].t, 'water');
+        assert.notEqual(g.tiles[i * g.size].t, 'water');
+        assert.notEqual(g.tiles[i * g.size + g.size - 1].t, 'water');
+      }
+      const waterRuins = g.tiles.filter((t) => t.ruin && t.t === 'water').length;
+      assert.ok(waterRuins <= Math.floor(7 / 3));
+    }
+    if (mapType === 'waterworld') {
+      assert.ok(waterTiles.length / g.tiles.length > 0.75, 'waterworld is predominantly water');
+    }
+  }
+
+  // Ruin masks hidden resource in viewFor and blocks build/gather/road until examined
+  const rs = newGame({ seed: 11, tribes: ['ants', 'ironclads'], size: 11, mapType: 'drylands' });
+  const c0 = rs.mounds[0];
+  const rx = c0.x + 1, ry = c0.y;
+  rs.tiles[ry * rs.size + rx] = { t: 'field', own: 0, res: 'crumb', ruin: true, c: 'ants' };
+  const view = viewFor(rs, 0);
+  assert.equal(view.tiles[ry * rs.size + rx].res, undefined, 'underlying resource stays hidden under unexamined ruin');
+  assert.throws(() => apply(rs, 0, { k: 'gather', x: rx, y: ry }), RuleError, 'cannot gather under ruin');
+  assert.throws(() => apply(rs, 0, { k: 'build', what: 'garden', x: rx, y: ry }), RuleError, 'cannot build on ruin');
+});
+
+test('Knight disembark attack from raft, Behemoth spawn push, and bridges', () => {
+  // 1. Reaper on a raft/war-raft kills an enemy on shore, lands without raft, and chains persist!
+  const s = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11, mapType: 'drylands' });
+  s.units = [];
+  s.players[0].techs = Object.keys(TECHS);
+  s.players[0].seen.fill(1);
+  s.tiles[5 * s.size + 4] = { t: 'water' };
+  s.tiles[5 * s.size + 5] = { t: 'field' };
+  s.tiles[5 * s.size + 6] = { t: 'field' };
+  const r = put(s, 0, 4, 5, 'reaper'); r.raft = true;
+  const f1 = put(s, 1, 5, 5); f1.hp = 1;
+  const f2 = put(s, 1, 6, 5); f2.hp = 1;
+  const [ev1] = apply(s, 0, { k: 'attack', id: r.id, x: 5, y: 5 });
+  assert.equal(ev1.killed, true);
+  assert.equal(ev1.took, true);
+  assert.equal(ev1.landed, true);
+  assert.equal(r.x, 5); assert.equal(r.y, 5);
+  assert.equal(r.raft, undefined, 'landing sheds the raft immediately');
+  assert.equal(ev1.chain, true, 'shedding raft restores Reaper persist so it chains kills ashore');
+  const [ev2] = apply(s, 0, { k: 'attack', id: r.id, x: 6, y: 5 });
+  assert.equal(ev2.killed, true); assert.equal(r.x, 6);
+
+  // 2. Spawning Behemoth pushes occupying unit off the mound into an adjacent open tile
+  const cap = s.mounds[0];
+  cap.level = 5; cap.picks = [5];
+  const occ = put(s, 0, cap.x, cap.y, 'grunt');
+  const pickEvs = apply(s, 0, { k: 'pick', mound: 0, choice: 'giant' });
+  assert.ok(pickEvs.some((e) => e.pushed && e.id === occ.id));
+  assert.equal(Math.max(Math.abs(occ.x - cap.x), Math.abs(occ.y - cap.y)), 1, 'occupant pushed to adjacent tile');
+  const giant = s.units.find((u) => u.type === 'giant');
+  assert.ok(giant && giant.x === cap.x && giant.y === cap.y);
+
+  // 3. Bridge spans shallow water between two land tiles without boarding a raft & connects mounds
+  const bg = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11, mapType: 'drylands' });
+  bg.units = []; bg.players[0].sugar = 50; bg.players[0].techs.push('scout', 'trail');
+  bg.players[0].seen.fill(1);
+  bg.tiles.forEach((t, i) => { if (t.m === undefined) bg.tiles[i] = { t: 'field', ...(t.own !== undefined ? { own: t.own } : {}) }; });
+  const c0 = bg.mounds[0];
+  bg.tiles[c0.y * bg.size + c0.x + 1] = { t: 'water' }; // shallow water canal (no deep flag)
+  const m2 = { x: c0.x + 2, y: c0.y, owner: 0, level: 1, pop: 0, cap: -1 };
+  const m2Idx = bg.mounds.length; bg.mounds.push(m2);
+  bg.tiles[m2.y * bg.size + m2.x] = { t: 'field', m: m2Idx, own: m2Idx };
+  assert.equal(canBuild(bg, c0.x + 1, c0.y, 'bridge'), true);
+  const bEvs = apply(bg, 0, { k: 'build', what: 'bridge', x: c0.x + 1, y: c0.y });
+  assert.equal(bg.tiles[c0.y * bg.size + c0.x + 1].b, 'bridge');
+  assert.equal(bg.tiles[c0.y * bg.size + c0.x + 1].bridgeDir, 'ew');
+  assert.equal(m2.connected, true, 'bridge links mound across water');
+  assert.ok(bEvs.some((e) => e.k === 'link'));
+  const walker = put(bg, 0, c0.x, c0.y, 'grunt');
+  assert.ok(reachable(bg, walker).some((m) => m.x === c0.x + 2 && m.y === c0.y), 'walks 2 steps across bridge road');
+  apply(bg, 0, { k: 'move', id: walker.id, x: c0.x + 1, y: c0.y });
+  assert.equal(walker.raft, undefined, 'crossing a bridge never boards a raft');
+});
+
+test('all 7 Ruin rewards and Amber collection work faithfully', () => {
+  // Amber collection on water
+  const s = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11, mapType: 'drylands' });
+  s.units = []; s.players[0].techs.push('fish', 'raft'); s.players[0].seen.fill(1);
+  const c0 = s.mounds[0];
+  s.tiles[c0.y * s.size + c0.x + 1] = { t: 'water', res: 'amber', own: 0 };
+  const s0 = s.players[0].sugar;
+  apply(s, 0, { k: 'gather', x: c0.x + 1, y: c0.y });
+  assert.equal(s.players[0].sugar, s0 + AMBER_SUGAR);
+
+  // Sample many seeds/coords on examine to hit sugar (+10), tech, pop (+3 to capital), explorer, recruit, and warraft
+  const seenRewards = new Set();
+  for (let seed = 1; seed <= 80; seed++) {
+    const isWater = seed > 60;
+    const rg = newGame({ seed, tribes: ['picasso', 'ants'], size: 14, mapType: 'drylands' });
+    rg.units = [];
+    const cap = rg.mounds[0];
+    const rx = Math.min(11, cap.x + 4), ry = cap.y;
+    rg.tiles[ry * rg.size + rx] = { t: isWater ? 'water' : 'field', ruin: true, ...(isWater ? { deep: true } : {}) };
+    rg.players[0].seen.fill(1);
+    if (!isWater && seed % 2 === 0) rg.players[0].seen[ry * rg.size + (rx + 1)] = 0; // enable explorer in 5x5
+    const u = put(rg, 0, rx, ry, 'grunt');
+    const popBefore = cap.pop + cap.level * 100;
+    const sugarBefore = rg.players[0].sugar;
+    const techBefore = rg.players[0].techs.length;
+    const evs = apply(rg, 0, { k: 'examine', id: u.id });
+    const rev = evs.find((e) => e.k === 'ruin');
+    assert.ok(rev);
+    seenRewards.add(rev.reward);
+    if (rev.reward === 'sugar') assert.equal(rg.players[0].sugar, sugarBefore + RUIN_SUGAR);
+    if (rev.reward === 'tech') assert.equal(rg.players[0].techs.length, techBefore + 1);
+    if (rev.reward === 'pop') assert.ok(cap.pop + cap.level * 100 > popBefore);
+    if (rev.reward === 'recruit') assert.ok(rg.units.some((v) => v.type === 'borer' && v.vet));
+    if (rev.reward === 'warraft') assert.ok(rg.units.some((v) => v.rammer && v.vet && v.raft));
+  }
+  for (const r of ['sugar', 'tech', 'pop', 'explorer', 'recruit', 'warraft']) {
+    assert.ok(seenRewards.has(r), `observed ruin reward ${r}`);
+  }
+
+  // Skater Fleet (Aquarion) on deep ocean ruin raises Lv.3 walled Lost Hive + 4 shallow fish tiles
+  const sk = newGame({ seed: 5, tribes: ['skaters', 'ants'], size: 14, mapType: 'waterworld' });
+  sk.units = [];
+  sk.tiles[6 * sk.size + 6] = { t: 'water', deep: true, ruin: true };
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) sk.tiles[(6 + dy) * sk.size + (6 + dx)] = { t: 'water', deep: true };
+  const su = put(sk, 0, 6, 6, 'grunt');
+  const [skEv] = apply(sk, 0, { k: 'examine', id: su.id });
+  assert.equal(skEv.reward, 'lostcity');
+  const lostM = sk.mounds[sk.tiles[6 * sk.size + 6].m];
+  assert.equal(lostM.level, 3);
+  assert.equal(lostM.wall, true);
+  assert.equal(lostM.owner, 0);
+  let shallowFish = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const nt = sk.tiles[(6 + dy) * sk.size + (6 + dx)];
+    if (nt.t === 'water' && !nt.deep && nt.res === 'fish') shallowFish++;
+  }
+  assert.equal(shallowFish, 4, 'Lost Hive creates 4 adjacent shallow fish tiles');
+});
+
+test('Diplomacy branch: Strategy peace treaties, break penalty, Embassies, Cloaks, and Capital Vision', () => {
+  const s = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 14, mapType: 'drylands' });
+  s.units = []; s.players[0].sugar = 50; s.players[1].sugar = 50;
+  const c0 = s.mounds[0], c1 = s.mounds[1];
+
+  // Research Strategy -> step within sight of c1 to discover Ironclads -> Diplomacy grants Capital Vision
+  apply(s, 0, { k: 'research', tech: 'shell' });
+  apply(s, 0, { k: 'research', tech: 'strategy' });
+  assert.equal(hasMet(s, 0, 1), false);
+  const sx = c1.x - 2, sy = c1.y;
+  s.tiles[sy * s.size + sx] = { t: 'field' };
+  s.tiles[sy * s.size + (sx + 1)] = { t: 'field' };
+  s.players[0].seen[sy * s.size + sx] = 1;
+  s.players[0].seen[sy * s.size + (sx + 1)] = 1;
+  const scout = put(s, 0, sx, sy, 'scout');
+  apply(s, 0, { k: 'move', id: scout.id, x: sx + 1, y: sy });
+  assert.equal(hasMet(s, 0, 1), true);
+
+  // Peace Treaty: Ants (with Strategy) offers; Ironclads (NO Strategy!) can accept
+  apply(s, 0, { k: 'peace_offer', to: 1 });
+  pass(s);
+  apply(s, 1, { k: 'peace_respond', from: 0, accept: true });
+  assert.equal(atPeace(s, 0, 1), true);
+
+  // While at peace: cannot attack or capture each other, ZOC ignored
+  const a0 = put(s, 0, c1.x, c1.y, 'grunt');
+  put(s, 1, c1.x + 1, c1.y, 'grunt');
+  assert.equal(canCapture(s, a0), false, 'cannot capture ally mound while at peace');
+  assert.equal(targets(s, a0).length, 0, 'cannot target ally while at peace');
+  pass(s);
+
+  // Research Diplomacy -> Capital Vision reveals c1 automatically + Embassy pays +4/turn while at peace (+2 normally)
+  s.players[0].seen[c1.y * s.size + c1.x] = 0;
+  apply(s, 0, { k: 'research', tech: 'diplomacy' });
+  assert.equal(s.players[0].seen[c1.y * s.size + c1.x], 1, 'Capital Vision reveals discovered rival capital');
+  const incBefore = income(s, 0);
+  apply(s, 0, { k: 'embassy', target: 1 });
+  assert.equal(income(s, 0), incBefore + 4, 'embassy pays +4 sugar/turn during peace');
+
+  // Cloak stealth, bump reveal, and mound infiltration
+  const spy = put(s, 0, 5, 5, 'cloak'); spy.cloaked = true;
+  assert.equal(viewFor(s, 1).units.some((u) => u.id === spy.id), false, 'cloaked Cloak is hidden from rival');
+  pass(s);
+  const s1Tiles = s.players[1].seen; s1Tiles.fill(1);
+  const bumper = put(s, 1, 6, 5, 'grunt');
+  s.tiles[5 * s.size + 5] = { t: 'field' };
+  const [bumpEv] = apply(s, 1, { k: 'move', id: bumper.id, x: 5, y: 5 });
+  assert.equal(bumpEv.revealedId, spy.id);
+  assert.equal(viewFor(s, 1).units.some((u) => u.id === spy.id), true, 'bumping reveals the Cloak');
+  pass(s);
+
+  // Break Peace: drops income bonus, freezes units outside enemy borders, disbands units INSIDE enemy borders, bans attack this turn
+  const inAllyTerritory = put(s, 0, c1.x + 1, c1.y + 1, 'grunt');
+  s.tiles[(c1.y + 1) * s.size + c1.x + 1].own = 1;
+  const outsider = put(s, 0, c0.x + 1, c0.y, 'grunt');
+  const [brkEv] = apply(s, 0, { k: 'peace_break', with: 1 });
+  assert.equal(atPeace(s, 0, 1), false);
+  assert.ok(brkEv.disbanded.includes(inAllyTerritory.id), 'unit inside rival borders disbanded');
+  assert.ok(!s.units.includes(inAllyTerritory));
+  assert.equal(outsider.moved, true); assert.equal(outsider.acted, true, 'all active units frozen after breaking peace');
+  assert.equal(targets(s, outsider).length, 0);
+  assert.equal(income(s, 0), incBefore + 2, 'embassy drops to +2 sugar/turn without peace');
+
+  // Next turn Ants can infiltrate c1 with a fresh Cloak: steals sugar, triggers riot (0 income), spawns rebel Daggers
+  pass(s); pass(s);
+  const infiltrator = put(s, 0, c1.x, c1.y + 1, 'cloak');
+  const c1UnitsAround = s.units.filter((u) => dist(u.x, u.y, c1.x, c1.y) <= 1 && u.id !== infiltrator.id);
+  s.units = s.units.filter((u) => !c1UnitsAround.includes(u)); // ensure adjacent tiles empty
+  const sugarPre = s.players[0].sugar;
+  assert.equal(canInfiltrate(s, infiltrator, c1.x, c1.y), true);
+  const [infEv] = apply(s, 0, { k: 'infiltrate', id: infiltrator.id, x: c1.x, y: c1.y });
+  assert.ok(!s.units.includes(infiltrator), 'cloak consumed on infiltration');
+  assert.equal(s.players[0].sugar, sugarPre + c1.level);
+  assert.equal(c1.rioting, true);
+  assert.equal(income(s, 1), 0, 'rioting capital pays 0 income until cleared on owner turn');
+  assert.ok(infEv.rebels.length >= 2, 'rebel Daggers spawn around infiltrated mound');
+
+  // CPU games finish cleanly across all 6 map types
+  for (const mapType of Object.keys(MAP_TYPES)) {
+    const cg = newGame({ seed: 19, tribes: ['ants', 'diving', 'sticks', 'skaters'], size: SIZES.normal, mapType });
+    for (let n = 0; !cg.over && n < cg.maxTurns * 4 + 10; n++) playTurn(cg, cg.up);
+    assert.ok(cg.over, `CPU game on ${mapType} finishes cleanly`);
   }
 });
