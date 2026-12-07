@@ -1,6 +1,6 @@
 # Colonia
 
-Turn-based bug conquest at `/colonia`: a square map, fog, mounds to take, one go a day. The names, numbers, art and code are our own. Playing is free: no buy-in, no bets, no payouts.
+Turn-based bug conquest at `/colonia`: a square map, fog, mounds to take, one go a day. The names, numbers, art and code are our own. Playing is free: no buy-in, no bets. A win pays a prize: cash to the winner's bankroll and XP to their Barn bug.
 
 ## Playing
 - Each colony starts with one mound, one grunt and 5 sugar. Mounds pay sugar every turn; an enemy standing on your mound sieges it (0 income while occupied).
@@ -8,7 +8,7 @@ Turn-based bug conquest at `/colonia`: a square map, fog, mounds to take, one go
 - A bug that starts its go on a mound that is not yours can take it.
 - **Win modes:** **Might** (hold every original capital, no turn limit) or **Glory** (highest score at the turn limit, or hold every capital first).
 - Food grows a mound: gather crumbs, aphids or fish once, build something that stays, or connect a mound to your capital with trails and docks (+1 food to both once).
-- Every time a mound grows it offers one of two rewards, and waits for your pick: Workshop or Scouts (level 2), Wall or Hoard (3), Feast or Wider borders (4), Statue or a free Behemoth (5 and every level after). Level-5 mounds summon your Barn partner bug as the Behemoth, and wins give it +30 XP (daily caps match Bichos).
+- Every time a mound grows it offers one of two rewards, and waits for your pick: Workshop or Scouts (level 2), Wall or Hoard (3), Feast or Wider borders (4), Statue or a free Behemoth (5 and every level after). Level-5 mounds summon your Barn partner bug as the Behemoth, and wins give it +30 XP (daily caps match Bichos). A win also pays cash to the winner's bankroll: $200 against the CPU (one a day per player) or $600 against friends (three a day), counted by Denver day. The winner must have played a go, and so must somebody else at the table, so a table somebody walked out of pays nothing.
 - Woods and rocks end a bug's walk. So does stepping next to an enemy. A step along a trail costs half; mounds join the trails that reach them.
 - Three kills make a veteran: 5 more hp, and healed on the spot.
 - Water: a bug that steps onto its own dock sails off on a raft (attack 1, guard 1, 2 tiles a turn), and lands on any shore. War Rafts makes every raft hit for 3 from 2 tiles away.
@@ -65,6 +65,6 @@ A fight is worked out before the blow lands, so the board can show the damage bo
 ## Code map
 - `server/colonia/rules.js`: the whole game as pure functions. The server is the authority; the client imports the same file to light up legal moves. Attacking out of fog reveals your square to the defender; `viewFor` and `scrubEvent` withhold unexplored tiles, hidden attacker/link coordinates, and the map seed.
 - `server/colonia/ai.js`: the CPU. It plays through the same `apply` a player does, chains Reaper kills, heals garrisoned or wounded bugs, builds docks, and lays trails toward its capital.
-- `server/colonia/index.js`: tables, seats, clocks, routes, `/seen`, pruning, and Barn partner XP.
+- `server/colonia/index.js`: tables, seats, clocks, routes, `/seen`, pruning, Barn partner XP and the win prize.
 - `client/src/colonia/`: `meshes3d.js` and `units3d.js` build chunked low-poly Three.js terrain and bug figurines, `board.js` runs the orthographic 3D stage and animations, `ColoniaPage.jsx` is the lobby, HUD, and radial Tech Tree, and `ColoniaCard.jsx` is the Games card.
 - `test/colonia.test.js` covers the rules, the CPU and the HTTP service.

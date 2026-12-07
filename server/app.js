@@ -200,7 +200,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
   scum.onChange = (t, actorId) => { slack.scumChanged(t, actorId); alerts.observe('scum', t, actorId); };
   // Colonia (free grid conquest; 24-hour goes). COLONIA_TICK_MS=0 lets tests drive the clock.
-  const colonia = new Colonia({ store: service.store, barn, now: service.now, tickMs: env.COLONIA_TICK_MS !== undefined ? Number(env.COLONIA_TICK_MS) : 30000 });
+  const colonia = new Colonia({ store: service.store, barn, accounts: service.accounts, now: service.now, tickMs: env.COLONIA_TICK_MS !== undefined ? Number(env.COLONIA_TICK_MS) : 30000 });
   const unregisterColoniaTurns = registerTurnSource({ game: 'colonia', list: (player) => Object.values(colonia.doc.tables).flatMap((t) => (t.seats.some((x) => x.bot) ? [] : coloniaTurns(t, service.now())).filter((f) => f.playerId === player.id)
     .map((f) => ({ code: t.code, name: t.name, path: `/colonia/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
   slack.coloniaSource = { all: () => Object.values(colonia.doc?.tables || {}) };

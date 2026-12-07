@@ -1,5 +1,6 @@
 // Colonia service: games in colonia.json, invite links (/colonia/CODE), 24-hour goes like Scum and Bichos.
-// Free to play: nobody's money moves. The server holds the whole map; a player is only ever sent the tiles they
+// Free to play: no buy-in and no bets. A win pays a cash prize to the winner's bankroll and XP to their Barn bug.
+// The server holds the whole map; a player is only ever sent the tiles they
 // have explored (rules.js viewFor). A go is many small actions, each checked and applied here one at a time, then
 // "end". Out of time: the go ends where it stands. Three timeouts in a row and the colony walks off.
 import crypto from 'node:crypto';
@@ -18,6 +19,10 @@ export const KEEP_LOG = 300;
 export const WIN_XP = 30;
 export const CPU_WIN_XP_PER_DAY = 3;
 export const FRIEND_WIN_XP_PER_DAY = 10;
+export const WIN_CASH = { cpu: 200, friends: 600 };   // a won table pays this to the winner's bankroll
+export const CPU_WIN_CASH_PER_DAY = 1;                 // anti-farming: vs-CPU wins that pay cash, per player per Denver day
+export const FRIEND_WIN_CASH_PER_DAY = 3;             // backstop against two accounts trading wins
+export const WIN_CASH_TYPE = 'colonia_win';            // bankroll ledger reason
 const TRIBE_IDS = Object.keys(TRIBES);
 const clean = (v, n = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const denverDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(ms);
@@ -31,11 +36,12 @@ export function coloniaTurns(t, now) {
 }
 
 export class Colonia {
-  constructor({ store, barn = null, now = () => Date.now(), tickMs = 30000, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1) }) {
-    Object.assign(this, { store, barn, now, seedFn });
-    this.doc = store.loadDoc('colonia', { tables: {} }); this.doc.tables ||= {}; this.doc.xpDays ||= {};
+  constructor({ store, barn = null, accounts = null, now = () => Date.now(), tickMs = 30000, seedFn = () => crypto.randomInt(1, 2 ** 31 - 1) }) {
+    Object.assign(this, { store, barn, accounts, now, seedFn });
+    this.doc = store.loadDoc('colonia', { tables: {} }); this.doc.tables ||= {}; this.doc.xpDays ||= {}; this.doc.cashDays ||= {};
     this.onChange = null;
     this.reconcileXp();
+    this.reconcileCash();
     if (tickMs) { this.timer = setInterval(() => { try { this.tick(); } catch (e) { console.error('[colonia] tick', e); } }, tickMs); this.timer.unref?.(); }
   }
   stop() { clearInterval(this.timer); }
@@ -194,6 +200,55 @@ export class Colonia {
       if (t?.status === 'over' && t.result?.xpPending) this.settlePendingXp(t);
     }
   }
+  dailyCashRow(pid, day = denverDay(this.now())) {
+    const days = (this.doc.cashDays ||= {});
+    days[pid] = days[pid]?.day === day ? days[pid] : { day, cpu: 0, friends: 0 };
+    return days[pid];
+  }
+  /**
+   * A win also pays cash to the winner's bankroll, on top of the Barn XP above: $200 against the CPU (once a day per
+   * player) or $600 against friends (three a day), by Denver day. The winner must have played a go, and so must
+   * somebody else at the table, so a table somebody walked out of pays nothing. The intent is written to the table
+   * before any money moves, so a crash can only underpay; settlePendingCash finishes it exactly once.
+   */
+  prepareWinCash(t) {
+    const w = t.result?.winner;
+    if (!(w >= 0) || t.result.cash || t.result.cashPending) return;
+    const seat = t.seats[w];
+    if (!seat || seat.bot || !seat.played || typeof this.accounts?.change !== 'function') return;
+    if (!t.seats.some((s) => s !== seat && (s.bot || s.played))) return; // a walkover pays nothing
+    if (!this.store.players?.[seat.id]) return; // no wallet, no prize
+    const vsCpu = t.seats.some((s) => s.bot), kind = vsCpu ? 'cpu' : 'friends', cap = vsCpu ? CPU_WIN_CASH_PER_DAY : FRIEND_WIN_CASH_PER_DAY;
+    const day = denverDay(this.now()), row = this.dailyCashRow(seat.id, day);
+    if (row[kind] >= cap) { t.result.cash = { name: seat.name, cash: 0, capped: true, cap, kind }; return; }
+    t.result.cashPending = { pid: seat.id, name: seat.name, kind, day, cash: WIN_CASH[kind] };
+  }
+  settlePendingCash(t) {
+    const p = t?.result?.cashPending;
+    if (!p || typeof this.accounts?.change !== 'function') return false;
+    const player = this.store.players?.[p.pid];
+    if (!player) { delete t.result.cashPending; this.save(); return true; }
+    try {
+      // the ledger line is the receipt: if it is already there (a crash between paying and saving) do not pay again
+      if (!(player.txns || []).some((x) => x.type === WIN_CASH_TYPE && String(x.note).includes(`[${t.code}]`))) {
+        this.accounts.change(player, p.cash, WIN_CASH_TYPE, `Colonia: won a table [${t.code}]`);
+      }
+    } catch (e) {
+      console.error('[colonia] win cash', t.code, e.message);
+      return false;
+    }
+    const row = this.dailyCashRow(p.pid, p.day); // the cap was already checked when the intent was written
+    row[p.kind] = (row[p.kind] || 0) + 1;
+    t.result.cash = { name: p.name, cash: p.cash, kind: p.kind };
+    delete t.result.cashPending;
+    this.save();
+    return true;
+  }
+  reconcileCash() {
+    for (const t of Object.values(this.doc.tables)) {
+      if (t?.status === 'over' && t.result?.cashPending) this.settlePendingCash(t);
+    }
+  }
   /** Whoever is up next: CPU colonies play at once; a human gets a fresh day. */
   afterTurn(t) {
     const s = t.state;
@@ -203,8 +258,10 @@ export class Colonia {
       t.status = 'over'; t.deadline = null; t.endedAt = this.now();
       t.result = { ...s.over, at: this.now() };
       this.prepareWinXp(t);
+      this.prepareWinCash(t);
       this.save();
       this.settlePendingXp(t);
+      this.settlePendingCash(t);
     } else t.deadline = this.now() + TURN_SECS * 1000;
   }
   /** One action from the player whose go it is. "end" passes the go. */
@@ -250,6 +307,7 @@ export class Colonia {
   view(p, code) {
     const t = this.table(code);
     if (t.result?.xpPending) this.settlePendingXp(t);
+    if (t.result?.cashPending) this.settlePendingCash(t);
     return this.viewOf(t, p.id);
   }
   viewOf(t, pid) {
@@ -258,7 +316,7 @@ export class Colonia {
       seats: t.seats.map((s) => ({ name: s.name, bot: !!s.bot, left: !!s.left, tribe: s.tribe, hero: this.publicHero(s.hero) })) };
     if (!t.state || me < 0) return base;
     const seen = t.seats[me].seen || 0;
-    const result = t.result ? (({ xpPending: _xpPending, ...rest }) => rest)(t.result) : t.result;
+    const result = t.result ? (({ xpPending: _xpPending, cashPending: _cashPending, ...rest }) => rest)(t.result) : t.result;
     return { ...base, game: viewFor(t.state, me), myTurn: t.status === 'playing' && t.state.up === me && !t.seats[me].left, deadline: t.deadline, turnAt: t.turnAt, result,
       news: t.log.filter((e) => e.n > seen && e.p !== me && (t.state.over || sawEvent(t.state, me, e)))
         .map((e) => (t.state.over ? e : scrubEvent(t.state, me, e))).filter(Boolean).slice(-40) };
