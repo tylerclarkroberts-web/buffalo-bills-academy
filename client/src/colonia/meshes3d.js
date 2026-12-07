@@ -183,6 +183,69 @@ export function mountainHeight(idx, hasBuilding = false) {
   return (0.42 + hash2(idx, 5, 13) * 0.12) * (hasBuilding ? 0.68 : 1);
 }
 
+// Ground-level Y for 1x1 tile perimeter frames so selection/cursor squares wrap around tiles instead of floating
+export function tileFrameY(tile) {
+  return tile?.t === 'water' ? -0.025 : 0.012;
+}
+
+const BUILD_MARKER_Y = {
+  canopy: 0.36,
+  kiln: 0.36,
+  vent: 0.30,
+  brood: 0.28,
+  compost: 0.26,
+  tap: 0.22,
+  works: 0.22,
+  garden: 0.19,
+};
+
+// Elevation-aware perch for move bullseyes so they sit atop mountains, ruins, forests, and city aprons
+export function markerTransform(tile, mound = null, idx = 0) {
+  if (!tile) return { ox: 0, oy: 0.04, oz: 0 };
+  if (tile.t === 'water') return { ox: 0, oy: tile.b === 'port' ? 0.052 : -0.015, oz: 0 };
+  if (mound) return { ox: 0.16, oy: (mound.wall ? 0.12 : 0.04) + 0.028, oz: 0.18 };
+  if (tile.t === 'rock') return { ox: 0, oy: mountainHeight(idx, tile.b === 'mine' || tile.b === 'stone') + 0.028, oz: 0 };
+  if (tile.ruin) return { ox: 0, oy: 0.31, oz: 0 };
+  if (tile.b) return { ox: 0, oy: BUILD_MARKER_Y[tile.b] ?? 0.14, oz: 0 };
+  if (tile.t === 'forest') return { ox: 0, oy: 0.18, oz: 0 };
+  return { ox: 0, oy: 0.042, oz: 0 };
+}
+
+// Builds either a full 1x1 perimeter frame (cornerLen <= 0) or 4 corner brackets (cornerLen > 0)
+export function buildTileFrameGeometry({ outer = 0.495, band = 0.062, height = 0.036, cornerLen = 0 } = {}) {
+  const segs = [];
+  const y = height / 2;
+  const pushBox = (w, h, d, x, py, z) => {
+    const g = xf(BOX, x, py, z, 0, 0, 0, w, h, d);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
+    if (nonIdx.getAttribute('uv')) nonIdx.deleteAttribute('uv');
+    if (!nonIdx.getAttribute('normal')) nonIdx.computeVertexNormals();
+    segs.push(nonIdx);
+  };
+
+  if (cornerLen <= 0) {
+    const side = Math.max(0.02, (outer - band) * 2);
+    pushBox(outer * 2, height, band, 0, y, outer - band / 2);
+    pushBox(outer * 2, height, band, 0, y, -(outer - band / 2));
+    pushBox(band, height, side, outer - band / 2, y, 0);
+    pushBox(band, height, side, -(outer - band / 2), y, 0);
+  } else {
+    const armZ = Math.max(0.01, cornerLen - band);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        pushBox(cornerLen, height, band, sx * (outer - cornerLen / 2), y, sz * (outer - band / 2));
+        pushBox(band, height, armZ, sx * (outer - band / 2), y, sz * (outer - band - armZ / 2));
+      }
+    }
+  }
+
+  const merged = mergeGeometries(segs, false);
+  for (const s of segs) s.dispose();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 // Where a unit stands on a tile so it perches clearly in front of cities or atop mountains instead of burying inside
 export function unitStandTransform(tile, mound, idx, isRaft = false) {
   if (!tile) return { ox: 0, oy: 0, oz: 0 };
@@ -199,7 +262,7 @@ export function citySignature(m, tile) {
   return `${m.owner}:${m.level}:${m.wall ? 1 : 0}:${m.shop ? 1 : 0}:${m.parks || 0}:${tile.c || ''}`;
 }
 
-// Modular multi-tower low-poly citadel; towers sit slightly back (-z) to leave front apron clear for a garrison bug
+// Modular multi-tower low-poly citadel; scales visibly across levels 1..5+ while keeping front-right apron clear
 export function buildCityGroup(m, tribe = 'ants', ownerIdx = null) {
   const group = new THREE.Group();
   group.name = `city-${m.x}-${m.y}`;
@@ -218,28 +281,33 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null) {
     addBox(parts, 0.8, 0.07, 0.8, 0, 0.035, 0, wallDark);
     addBox(parts, 0.72, 0.04, 0.72, 0, 0.09, 0, wallStone);
   } else {
-    addBox(parts, 0.62, 0.03, 0.62, 0, 0.015, 0, wallDark);
+    const plinthSize = [0.46, 0.54, 0.62, 0.69, 0.76][Math.min(4, lvl - 1)];
+    addBox(parts, plinthSize, 0.03, plinthSize, -0.03, 0.015, -0.03, wallDark);
+    if (lvl >= 3) {
+      addBox(parts, plinthSize * 0.74, 0.024, plinthSize * 0.74, -0.04, 0.042, -0.06, wallStone);
+    }
   }
 
-  const lvlCap = Math.min(lvl, 6);
+  const lvlExtra = Math.min(3, Math.max(0, lvl - 5));
+  const keepH = lvl === 1 ? 0.19 : lvl === 2 ? 0.25 : lvl === 3 ? 0.31 : lvl === 4 ? 0.37 : 0.43 + lvlExtra * 0.03;
   const towers = [
-    { x: -0.06, z: -0.1, w: 0.18, h: 0.24 + lvlCap * 0.032, roof: 0.14, spire: lvl >= 3 },
-    { x: -0.2, z: 0.04, w: 0.14, h: 0.19 + lvlCap * 0.015, roof: 0.11 },
-    { x: 0.08, z: -0.02, w: 0.14, h: 0.21 + lvlCap * 0.018, roof: 0.12 },
+    { x: -0.06, z: -0.1, w: 0.16 + Math.min(4, lvl - 1) * 0.012, h: keepH, roof: 0.11 + Math.min(4, lvl - 1) * 0.012, spire: lvl >= 3, flag: lvl >= 3 },
+    { x: -0.18, z: 0.02, w: 0.11 + Math.min(3, lvl - 1) * 0.01, h: 0.13 + Math.min(4, lvl - 1) * 0.022, roof: 0.08 + Math.min(3, lvl - 1) * 0.01 },
   ];
   if (lvl >= 2) {
-    towers.push({ x: -0.19, z: -0.18, w: 0.13, h: 0.23, roof: 0.11 });
-    towers.push({ x: 0.09, z: -0.19, w: 0.14, h: 0.2, roof: 0.11 });
+    towers.push({ x: 0.09, z: -0.04, w: 0.14, h: 0.2, roof: 0.11 });
+    towers.push({ x: -0.19, z: -0.17, w: 0.13, h: 0.21, roof: 0.11 });
   }
   if (lvl >= 3) {
-    towers.push({ x: -0.05, z: 0.1, w: 0.13, h: 0.18, roof: 0.1 });
+    towers.push({ x: 0.1, z: -0.19, w: 0.14, h: 0.24, roof: 0.11 });
   }
   if (lvl >= 4) {
-    towers.push({ x: -0.25, z: -0.07, w: 0.12, h: 0.27, roof: 0.11 });
+    towers.push({ x: -0.25, z: -0.06, w: 0.12, h: 0.27, roof: 0.11 });
+    towers.push({ x: -0.05, z: -0.24, w: 0.13, h: 0.3, roof: 0.12, spire: true });
   }
   if (lvl >= 5) {
-    towers.push({ x: 0.21, z: -0.12, w: 0.13, h: 0.3, roof: 0.12, spire: true });
-    towers.push({ x: -0.06, z: -0.25, w: 0.14, h: 0.33, roof: 0.13, spire: true });
+    towers.push({ x: 0.22, z: -0.13, w: 0.14, h: 0.34, roof: 0.13, spire: true });
+    towers.push({ x: -0.24, z: -0.22, w: 0.12, h: 0.29, roof: 0.11 });
   }
 
   for (let i = 0; i < towers.length; i++) {
@@ -253,7 +321,11 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null) {
       addBox(parts, 0.03, 0.036, 0.014, t.x + t.w * 0.22, baseY + t.h * 0.65, t.z + t.w / 2 + 0.004, 0xffe680);
     }
     if (t.spire) {
-      addBox(parts, 0.022, 0.06, 0.022, t.x, baseY + t.h + t.roof + 0.02, t.z, gold);
+      addBox(parts, 0.024, 0.065, 0.024, t.x, baseY + t.h + t.roof + 0.022, t.z, gold);
+    }
+    if (t.flag) {
+      addBox(parts, 0.014, 0.11, 0.014, t.x, baseY + t.h + t.roof + 0.075, t.z, 0x5c3a1d);
+      addBox(parts, 0.09, 0.048, 0.014, t.x + 0.045, baseY + t.h + t.roof + 0.105, t.z, accent);
     }
   }
 
@@ -279,9 +351,12 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null) {
     addCone(parts, 0.1, 0.075, -0.24, baseY + 0.145, -0.22, gold, 6);
   }
 
-  if (m.parks > 0) {
-    addBox(parts, 0.1, 0.07, 0.1, 0.25, baseY + 0.035, -0.24, wallStone);
-    addCone(parts, 0.055, 0.18, 0.25, baseY + 0.16, -0.24, gold, 4, Math.PI / 4);
+  const parkCount = Math.min(3, m.parks || 0);
+  const parkSpots = [[0.25, -0.24], [-0.26, 0.16], [0.26, 0.03]];
+  for (let i = 0; i < parkCount; i++) {
+    const [px, pz] = parkSpots[i];
+    addBox(parts, 0.1, 0.07, 0.1, px, baseY + 0.035, pz, wallStone);
+    addCone(parts, 0.055, 0.18, px, baseY + 0.16, pz, gold, 4, Math.PI / 4);
   }
 
   const mesh = new THREE.Mesh(paint(parts), MAT_SOLID);
@@ -322,24 +397,55 @@ function addMountain(parts, cli, x, z, seed, hasBuilding = false) {
   parts.push([xf(MTN_SNOW, x, h * 0.78 + 0.002, z, 0, ry, 0, r, h * 0.44, r), cli.snow]);
 }
 
-function addForest(parts, cli, x, z, seed, dense = true) {
-  const count = dense ? 10 + Math.floor(hash2(seed, 2, 31) * 4) : 4;
-  for (let i = 0; i < count; i++) {
-    const gx = (i % 3) / 2 - 0.5;
-    const gz = Math.floor(i / 3) / 3 - 0.5;
-    const ox = gx * 0.58 + (hash2(seed + i, 1, 7) - 0.5) * 0.22;
-    const oz = gz * 0.58 + (hash2(seed + i, 2, 11) - 0.5) * 0.22;
-    const th = 0.14 + hash2(seed + i, 3, 19) * 0.13;
-    const tr = 0.055 + hash2(seed + i, 4, 29) * 0.028;
-    const col = i % 2 === 0 ? cli.treeA : cli.treeB;
+function addForest(parts, cli, x, z, seed, opts = true) {
+  const { dense = true, hasAphids = false, hasRoad = false } = typeof opts === 'boolean' ? { dense: opts } : (opts || {});
+  const darkA = 0x146c2e;
+  const darkB = 0x1b8036;
+  const darkC = 0x0f5624;
 
-    addCyl(parts, 0.018, th * 0.45, x + ox, th * 0.22, z + oz, cli.trunk, 4);
+  if (hasAphids) {
+    // Frame the back/outer rim so the sunlit central clearing showcases the golden aphids
+    const rim = [
+      [-0.31, -0.28, 0.24, 0.072],
+      [0.3, -0.29, 0.23, 0.07],
+      [-0.34, 0.16, 0.19, 0.062],
+      [0.34, 0.14, 0.2, 0.064],
+    ];
+    rim.forEach(([ox, oz, th, tr], i) => {
+      const col = i % 2 === 0 ? darkA : darkB;
+      addCyl(parts, 0.018, th * 0.45, x + ox, th * 0.22, z + oz, cli.trunk, 4);
+      addCone(parts, tr * 1.15, th * 0.65, x + ox, th * 0.58, z + oz, col, 5, i * 0.6);
+      addCone(parts, tr * 0.82, th * 0.55, x + ox, th * 0.88, z + oz, darkC, 5, i * 0.9);
+    });
+    return;
+  }
+
+  const count = dense ? 7 : 4;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + hash2(seed + i, 1, 7) * 0.6;
+    const rad = dense ? 0.22 + hash2(seed + i, 2, 11) * 0.16 : 0.28 + hash2(seed + i, 2, 11) * 0.08;
+    let ox = Math.cos(a) * rad;
+    let oz = Math.sin(a) * rad;
+    if (hasRoad && Math.hypot(ox, oz) < 0.24) {
+      const sc = 0.26 / Math.max(0.05, Math.hypot(ox, oz));
+      ox *= sc;
+      oz *= sc;
+    }
+    const th = 0.18 + hash2(seed + i, 3, 19) * 0.12;
+    const tr = 0.062 + hash2(seed + i, 4, 29) * 0.025;
+    const col = i % 3 === 0 ? darkC : i % 2 === 0 ? darkA : darkB;
+
+    addCyl(parts, 0.02, th * 0.45, x + ox, th * 0.22, z + oz, cli.trunk, 4);
     if (cli.style === 'ironclads' && i % 3 === 0) {
       parts.push([xf(DOD0, x + ox, th * 0.72, z + oz, 0, i, 0, tr * 1.15, tr * 0.9, tr * 1.15), col]);
     } else {
       addCone(parts, tr * 1.15, th * 0.65, x + ox, th * 0.58, z + oz, col, 5, i * 0.6);
-      addCone(parts, tr * 0.82, th * 0.55, x + ox, th * 0.88, z + oz, i % 3 === 0 ? 0x2fd347 : col, 5, i * 0.9);
+      addCone(parts, tr * 0.82, th * 0.55, x + ox, th * 0.88, z + oz, i % 2 === 0 ? darkB : col, 5, i * 0.9);
     }
+  }
+  if (dense && !hasRoad) {
+    // Fallen mossy log so plain woods read clearly as timberland
+    addBox(parts, 0.18, 0.045, 0.05, x + 0.04, 0.022, z + 0.16, cli.trunk, 0.35);
   }
 }
 
@@ -352,9 +458,27 @@ function addResource(parts, res, x, z) {
       parts.push([xf(DOD0, x + ox, 0.09, z + oz, 0.2, i, 0, 0.075, 0.075, 0.075), i === 1 ? 0xffe44d : 0x8ef729]);
     }
   } else if (res === 'aphid') {
-    addBox(parts, 0.16, 0.02, 0.12, x - 0.12, 0.01, z + 0.12, 0x45cc2d, 0.4);
-    parts.push([xf(ICO0, x - 0.12, 0.06, z + 0.12, 0, 0.3, 0, 0.065, 0.05, 0.08), 0xb8ff7a]);
-    parts.push([xf(ICO0, x + 0.14, 0.055, z - 0.08, 0, 1.1, 0, 0.06, 0.048, 0.075), 0xa2f564]);
+    // Broad emerald host leaves in the clearing topped with 3 golden-amber honeydew aphids
+    addBox(parts, 0.28, 0.02, 0.2, x - 0.06, 0.015, z + 0.05, 0x22a84a, 0.35);
+    addBox(parts, 0.26, 0.02, 0.18, x + 0.07, 0.018, z - 0.04, 0x2ecc71, -0.45);
+    const bugs = [
+      [-0.13, 0.08, 0.3, 0xff9f1c],
+      [0.13, 0.04, -0.5, 0xffb703],
+      [-0.01, -0.1, 0.9, 0xff9f1c],
+    ];
+    for (const [ox, oz, ry, col] of bugs) {
+      const bx = x + ox;
+      const bz = z + oz;
+      parts.push([xf(ICO0, bx, 0.088, bz, 0, ry, 0, 0.095, 0.078, 0.12), col]);
+      const hx = bx + Math.sin(ry) * 0.09;
+      const hz = bz + Math.cos(ry) * 0.09;
+      parts.push([xf(ICO0, hx, 0.085, hz, 0, ry, 0, 0.046, 0.042, 0.048), 0x451a03]);
+      addBox(parts, 0.014, 0.014, 0.06, hx - 0.018, 0.11, hz + 0.02, 0x451a03, ry + 0.4);
+      addBox(parts, 0.014, 0.014, 0.06, hx + 0.018, 0.11, hz + 0.02, 0x451a03, ry - 0.4);
+      const gx = bx - Math.sin(ry) * 0.06;
+      const gz = bz - Math.cos(ry) * 0.06;
+      parts.push([xf(ICO0, gx, 0.145, gz, 0, 0, 0, 0.044, 0.044, 0.044), 0xfff6a1]);
+    }
   } else if (res === 'fish') {
     addCyl(parts, 0.15, 0.015, x, -0.055, z, 0xc7f4ff, 6);
     parts.push([xf(ICO0, x - 0.02, -0.01, z, 0.3, 0.5, 0.4, 0.05, 0.035, 0.1), 0x88e5ff]);
@@ -426,21 +550,56 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed) {
   }
 }
 
+export function roadLinksFor(g, x, y) {
+  const S = g.size;
+  const tile = x >= 0 && y >= 0 && x < S && y < S ? g.tiles[y * S + x] : null;
+  if (!tile || (!tile.road && tile.m == null && tile.b !== 'port')) return [];
+  const tAt = (nx, ny) => (nx >= 0 && ny >= 0 && nx < S && ny < S ? g.tiles[ny * S + nx] : null);
+  const isNet = (nt) => !!nt && (nt.road || nt.m != null || nt.b === 'port');
+  const links = [];
+
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dz === 0) continue;
+      const nt = tAt(x + dx, y + dz);
+      if (!isNet(nt)) continue;
+      const connects = tile.road || nt.road || (tile.m != null && nt.b === 'port') || (tile.b === 'port' && nt.m != null);
+      if (!connects) continue;
+      if (dx === 0 || dz === 0) {
+        links.push([dx, dz]);
+      } else {
+        const touchesHub = tile.m != null || nt.m != null || tile.b === 'port' || nt.b === 'port';
+        if (touchesHub || (!isNet(tAt(x + dx, y)) && !isNet(tAt(x, y + dz)))) {
+          links.push([dx, dz]);
+        }
+      }
+    }
+  }
+  return links;
+}
+
 function addRoad(parts, g, x, y, wx, wz) {
   const S = g.size;
   const tile = g.tiles[y * S + x];
-  if (!tile || (!tile.road && tile.m == null)) return;
-  const hasNet = (nx, ny) => {
-    if (nx < 0 || ny < 0 || nx >= S || ny >= S) return false;
-    const nt = g.tiles[ny * S + nx];
-    return nt && (nt.road || nt.m != null || nt.b === 'port');
-  };
+  if (!tile) return;
+  const links = roadLinksFor(g, x, y);
+  if (!tile.road && links.length === 0) return;
+
+  const curb = 0x8c7254;
+  const top = 0xe6d5b8;
+
   if (tile.road) {
-    addBox(parts, 0.16, 0.025, 0.16, wx, 0.012, wz, 0xb8a384);
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (hasNet(x + dx, y + dz)) {
-        addBox(parts, dx ? 0.42 : 0.12, 0.022, dz ? 0.42 : 0.12, wx + dx * 0.26, 0.011, wz + dz * 0.26, 0xa79272);
-      }
+    addBox(parts, 0.19, 0.018, 0.19, wx, 0.009, wz, curb);
+    addBox(parts, 0.15, 0.024, 0.15, wx, 0.014, wz, top);
+  }
+  for (const [dx, dz] of links) {
+    if (dx === 0 || dz === 0) {
+      addBox(parts, dx ? 0.51 : 0.19, 0.018, dz ? 0.51 : 0.19, wx + dx * 0.255, 0.009, wz + dz * 0.255, curb);
+      addBox(parts, dx ? 0.51 : 0.14, 0.024, dz ? 0.51 : 0.14, wx + dx * 0.255, 0.014, wz + dz * 0.255, top);
+    } else {
+      const ry = dx === dz ? Math.PI / 4 : -Math.PI / 4;
+      addBox(parts, 0.18, 0.018, 0.73, wx + dx * 0.255, 0.009, wz + dz * 0.255, curb, ry);
+      addBox(parts, 0.135, 0.024, 0.73, wx + dx * 0.255, 0.014, wz + dz * 0.255, top, ry);
     }
   }
 }
@@ -467,6 +626,7 @@ function addTileBorders(parts, g, x, y, wx, wz) {
   const owner = ownerOfTile(g, tile);
   const col = owner != null && owner >= 0 ? COLORS[owner % COLORS.length] : '#e2e8f0';
   const tAt = (nx, ny) => (nx >= 0 && ny >= 0 && nx < S && ny < S ? g.tiles[ny * S + nx] : null);
+  const links = roadLinksFor(g, x, y);
   const edges = [
     [0, -1, 0, -0.47, true],
     [0, 1, 0, 0.47, true],
@@ -476,7 +636,15 @@ function addTileBorders(parts, g, x, y, wx, wz) {
   for (const [dx, dy, ex, ez, horiz] of edges) {
     const nb = tAt(x + dx, y + dy);
     if (nb && nb.own === tile.own) continue;
+    const orthoGate = links.some(([lx, lz]) => lx === dx && lz === dy);
     for (let k = -2; k <= 2; k++) {
+      if (orthoGate && k === 0) continue;
+      if (Math.abs(k) === 2) {
+        const cornerGate = links.some(([lx, lz]) => (horiz
+          ? (lz === dy && ((k === 2 && lx === 1) || (k === -2 && lx === -1)))
+          : (lx === dx && ((k === 2 && lz === 1) || (k === -2 && lz === -1)))));
+        if (cornerGate) continue;
+      }
       const step = k * 0.18;
       const px = wx + ex + (horiz ? step : 0);
       const pz = wz + ez + (horiz ? 0 : step);
@@ -504,8 +672,13 @@ export function chunkSignature(g, cx, cy) {
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       out += tileSig(g, x, y);
-      // Border pickets & road stubs depend on orthogonal neighbors
-      out += `/${tileSig(g, x + 1, y)}/${tileSig(g, x - 1, y)}/${tileSig(g, x, y + 1)}/${tileSig(g, x, y - 1)}|`;
+      // Border pickets & orthogonal/diagonal road stubs depend on all 8 neighbors
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx || dy) out += `/${tileSig(g, x + dx, y + dy)}`;
+        }
+      }
+      out += '|';
     }
   }
   return out;
@@ -563,7 +736,11 @@ export function buildChunkMeshes(g, cx, cy) {
       if (tile.t === 'rock') {
         addMountain(solidParts, cli, wx, wz, idx, tile.b === 'mine' || tile.b === 'stone');
       } else if (tile.t === 'forest' && tile.b !== 'canopy') {
-        addForest(solidParts, cli, wx, wz, idx, tile.b !== 'tap');
+        addForest(solidParts, cli, wx, wz, idx, {
+          dense: tile.b !== 'tap',
+          hasAphids: tile.res === 'aphid' && !tile.b,
+          hasRoad: !!tile.road,
+        });
       }
 
       if (tile.res && !tile.b) addResource(solidParts, tile.res, wx, wz);

@@ -8,7 +8,13 @@ import {
   statsOf, unitOf, canUse, picksFor, canBuild, maxHp, reachable, targets, strike, canCapture, canHeal,
   healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
 } from '../../../server/colonia/rules.js';
-import { COLORS, createBoardStage, makeTimeline } from './board.js';
+import { COLORS, DEFAULT_YAW, createBoardStage, makeTimeline, screenDirToGridDelta } from './board.js';
+import { cityName } from './meshes3d.js';
+import {
+  SKILL_DETAIL, combatModifiers, describeBuildCard, describeGatherCard, describeHudStat,
+  describePickChoice, describeRoadCard, describeTechNode, describeTileHover, describeUnitCard,
+  moundIncome,
+} from './descriptions.js';
 import { unitThumbUrl } from './units3d.js';
 import { play, soundOn, setSound } from './sfx.js';
 import './colonia.css';
@@ -30,6 +36,47 @@ const TECH_ICON = {
 };
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function AphidSvg({ className = 'co-svg-ico' }) {
+  return (
+    <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+      <ellipse cx="18" cy="26" rx="12" ry="5.5" fill="#22a84a" transform="rotate(-10 18 26)" />
+      <path d="M9 26 Q18 24 27 25" stroke="#15803d" strokeWidth="1.4" fill="none" />
+      <path d="M13 22 L11 26 M18 23 L17 27 M23 22 L24 26" stroke="#78350f" strokeWidth="1.6" strokeLinecap="round" />
+      <ellipse cx="17" cy="18" rx="7.2" ry="5.5" fill="#ff9f1c" />
+      <ellipse cx="16.2" cy="16.5" rx="4.5" ry="2.6" fill="#fbbf24" />
+      <circle cx="25" cy="17.5" r="3.2" fill="#451a03" />
+      <path d="M27 15.5 L31 12 M27.5 17 L32 16" stroke="#451a03" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="11.5" cy="12" r="3.1" fill="#fff6a1" stroke="#f59e0b" strokeWidth="1" />
+    </svg>
+  );
+}
+
+function WoodsSvg({ className = 'co-svg-ico' }) {
+  return (
+    <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+      <rect x="9.5" y="24" width="3" height="6" rx="1" fill="#7c4a21" />
+      <rect x="23.5" y="24" width="3" height="6" rx="1" fill="#7c4a21" />
+      <polygon points="11,9 4,25 18,25" fill="#15803d" />
+      <polygon points="25,9 18,25 32,25" fill="#15803d" />
+      <rect x="16.5" y="23" width="3" height="8" rx="1" fill="#5c3618" />
+      <polygon points="18,6 10,20 26,20" fill="#22c55e" />
+      <polygon points="18,12 9,25 27,25" fill="#16a34a" />
+    </svg>
+  );
+}
+
+function TrailSvg({ className = 'co-svg-ico' }) {
+  return (
+    <svg viewBox="0 0 36 36" className={className} aria-hidden="true">
+      <path d="M6 29 C11 22, 24 22, 30 7" stroke="#8c7254" strokeWidth="8" strokeLinecap="round" fill="none" />
+      <path d="M6 29 C11 22, 24 22, 30 7" stroke="#e6d5b8" strokeWidth="5" strokeLinecap="round" fill="none" />
+      <circle cx="11" cy="25.5" r="1.4" fill="#c7b293" />
+      <circle cx="18.5" cy="21" r="1.4" fill="#c7b293" />
+      <circle cx="25.5" cy="14" r="1.4" fill="#c7b293" />
+    </svg>
+  );
+}
 
 function BugFace({ type, tribe, owner = 0, hero = null }) {
   const src = useMemo(() => unitThumbUrl(type, tribe, owner, hero), [type, tribe, owner, hero]);
@@ -289,7 +336,7 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
   useEffect(() => {
     if (!stage) return undefined;
     stage.setProjectHandler((next) => {
-      const cSig = next.cities.map((c) => `${c.idx}:${c.name}:${c.level}:${c.pop}:${c.owner}:${c.sieged ? 1 : 0}:${c.cap ? 1 : 0}`).join('|');
+      const cSig = next.cities.map((c) => `${c.idx}:${c.name}:${c.level}:${c.pop}:${c.owner}:${c.sieged ? 1 : 0}:${c.cap ? 1 : 0}:${c.hasPick ? 1 : 0}`).join('|');
       const uSig = next.units.map((u) => `${u.id}:${u.hp}:${u.hurt ? 1 : 0}:${u.vet ? 1 : 0}:${u.hot ? 1 : 0}:${u.aimed ? 1 : 0}`).join('|');
       const mSig = next.marks.map((m, i) => `${i}:${m.text}`).join('|');
       const aSig = next.aim ? `${next.aim.tx},${next.aim.ty}` : '';
@@ -332,13 +379,14 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
           <div
             key={c.idx}
             ref={(el) => { if (el) cityRefs.current.set(c.idx, el); else cityRefs.current.delete(c.idx); }}
-            className="co-city-tag"
+            className={`co-city-tag ${c.hasPick ? 'pick' : ''}`}
             style={{ transform: `translate3d(${c.x}px, ${c.y}px, 0) translate(-50%, 0)` }}
           >
             <div className="co-city-name">
               {c.cap && <span className="co-star">★</span>}
               <span>{c.name}</span>
               <em>{c.level}</em>
+              {c.hasPick && <span className="co-pick-pip">🎁</span>}
               {c.sieged && <span className="co-siege" title="Sieged">⚔</span>}
             </div>
             <div className="co-pop-bar" style={{ borderColor: tCol }}>
@@ -393,6 +441,63 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
   );
 });
 
+function HoverTip({ tip }) {
+  if (!tip?.data || typeof window === 'undefined') return null;
+  const { rect, data } = tip;
+  const maxW = 270;
+  const pad = 8;
+  const vw = window.innerWidth || 800;
+  const vh = window.innerHeight || 600;
+  const cx = rect.left + rect.width / 2;
+  const left = Math.max(pad, Math.min(vw - maxW - pad, cx - maxW / 2));
+  const placeAbove = rect.top > 170;
+  const style = placeAbove
+    ? { left, bottom: Math.max(pad, vh - rect.top + 8) }
+    : { left, top: Math.min(vh - 120, rect.bottom + 8) };
+
+  return (
+    <div className="co-tip-pop" role="tooltip" style={style} data-test="colonia-tooltip">
+      <div className="co-tip-head">
+        <b>{data.title}</b>
+        {data.badge && <span className="co-tip-badge">{data.badge}</span>}
+      </div>
+      {data.statsLine && <div className="co-tip-stats">{data.statsLine}</div>}
+      {data.lines?.map((line, i) => <div key={i} className="co-tip-line">{line}</div>)}
+      {data.disabledWhy && <div className="co-tip-why">{data.disabledWhy}</div>}
+      {data.flavor && <div className="co-tip-flavor">{data.flavor}</div>}
+    </div>
+  );
+}
+
+function BoardHoverCard({ info }) {
+  if (!info) return null;
+  return (
+    <aside className="co-hover-card" aria-live="polite" data-test="colonia-hover-card">
+      <div className="co-hover-head">
+        <b>{info.title}</b>
+        <span>{info.subtitle}</span>
+      </div>
+      {info.badges?.length > 0 && (
+        <div className="co-hover-badges">
+          {info.badges.map((b, i) => <span key={i}>{b}</span>)}
+        </div>
+      )}
+      {info.details?.map((d, i) => d && <div key={i} className="co-hover-line">{d}</div>)}
+      {info.moveHint && <div className="co-hover-move">{info.moveHint}</div>}
+      {info.strikeHint && (
+        <div className="co-hover-strike">
+          <b>{info.strikeHint.summary}</b>
+          {info.strikeHint.mods?.length > 0 && (
+            <div className="co-mod-chips">
+              {info.strikeHint.mods.map((m, i) => <span key={i}>{m}</span>)}
+            </div>
+          )}
+        </div>
+      )}
+    </aside>
+  );
+}
+
 function Game({ v, setV }) {
   const g = v.game;
   const me = v.me;
@@ -407,11 +512,15 @@ function Game({ v, setV }) {
   const raf = useRef(0);
   const tapHandlerRef = useRef(null);
   const hoverHandlerRef = useRef(null);
+  const cancelHandlerRef = useRef(null);
+  const aimLocked = useRef(false);
 
   const [sel, setSel] = useState(null);
   const [stageState, setStageState] = useState(null);
   const [aim, setAim] = useState(null);
   const [kbCur, setKbCur] = useState(null);
+  const [hoverTile, setHoverTile] = useState(null);
+  const [tip, setTip] = useState(null);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [err, setErr] = useState('');
   const [glErr, setGlErr] = useState('');
@@ -424,6 +533,23 @@ function Game({ v, setV }) {
   const [replayingRival, setReplayingRival] = useState(false);
   const [newsSeen, setNewsSeen] = useState(0);
   const [sound, setSnd] = useState(soundOn);
+
+  const clearTip = () => setTip(null);
+  const showTip = (e, data) => {
+    if (!data) return;
+    if (e.type === 'pointerenter' && e.pointerType !== 'mouse') return;
+    if (e.type === 'focus') {
+      try { if (!e.currentTarget?.matches(':focus-visible')) return; } catch { return; }
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    setTip({ rect, data });
+  };
+  const tipProps = (data) => (data ? {
+    onPointerEnter: (e) => showTip(e, data),
+    onPointerLeave: clearTip,
+    onFocus: (e) => showTip(e, data),
+    onBlur: clearTip,
+  } : {});
 
   const unit = sel ? unitAt(g, sel.x, sel.y) : null;
   const mine = unit && unit.owner === me && my ? unit : null;
@@ -439,10 +565,13 @@ function Game({ v, setV }) {
     [g, me, my, P.techs, P.sugar],
   );
 
-  useEffect(() => { setAim(null); }, [sel?.x, sel?.y, mine?.id]);
+  useEffect(() => { aimLocked.current = false; setAim(null); }, [sel?.x, sel?.y, mine?.id]);
   useEffect(() => {
     if (sel) stageRef.current?.ensureTileVisible(sel.x, sel.y, 225);
   }, [sel?.x, sel?.y]);
+  useEffect(() => {
+    if (due) stageRef.current?.ensureTileVisible(due.x, due.y, 260);
+  }, [dueAt, due?.x, due?.y, due?.picks?.[0]]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!confirmEnd) return undefined;
     const id = setTimeout(() => setConfirmEnd(false), 4000);
@@ -451,9 +580,10 @@ function Game({ v, setV }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') {
+        clearTip();
         if (tech) setTech(false);
         else if (sheet) setSheet(null);
-        else if (aim) setAim(null);
+        else if (aim) { aimLocked.current = false; setAim(null); }
         else if (sel) { setSel(null); setKbCur(null); stageRef.current?.setCursor(null); }
       }
     };
@@ -473,6 +603,7 @@ function Game({ v, setV }) {
     const stage = createBoardStage(host, {
       onTap: (t) => tapHandlerRef.current?.(t.x, t.y),
       onHover: (t) => hoverHandlerRef.current?.(t),
+      onCancelSelect: () => cancelHandlerRef.current?.(),
       onError: (msg) => setGlErr(msg),
     });
     stageRef.current = stage;
@@ -565,6 +696,7 @@ function Game({ v, setV }) {
     setBusy(true);
     setErr('');
     setConfirmEnd(false);
+    clearTip();
     try {
       const x = await api('POST', `/colonia/tables/${v.code}/act`, a);
       setV(x);
@@ -572,6 +704,7 @@ function Game({ v, setV }) {
       if (a.k === 'research') play({ k: 'research' });
       if (a.k === 'end') {
         setSel(null);
+        aimLocked.current = false;
         setAim(null);
         refreshTurns();
       }
@@ -585,11 +718,21 @@ function Game({ v, setV }) {
   const fireAttack = (x, y) => act({ k: 'attack', id: mine.id, x, y }, (res) => {
     const chained = res?.did?.some((ev) => ev.chain);
     const nextUnit = chained ? res.game?.units?.find((u) => u.id === mine.id) : null;
+    aimLocked.current = false;
     setAim(null);
     setSel(nextUnit ? { x: nextUnit.x, y: nextUnit.y } : null);
   });
 
+  cancelHandlerRef.current = () => {
+    aimLocked.current = false;
+    setAim(null);
+    setSel(null);
+    setKbCur(null);
+    stageRef.current?.setCursor(null);
+  };
+
   tapHandlerRef.current = (x, y) => {
+    clearTip();
     if (anim.current?.rival) {
       skipReplay();
       return;
@@ -602,21 +745,31 @@ function Game({ v, setV }) {
       return;
     }
     if (mine && hits.some((t) => t.x === x && t.y === y)) {
-      if (aim && aim.x === x && aim.y === y) fireAttack(x, y);
-      else setAim({ x, y });
+      if (aim && aim.x === x && aim.y === y && aimLocked.current) fireAttack(x, y);
+      else {
+        aimLocked.current = true;
+        setAim({ x, y });
+      }
       return;
     }
+    aimLocked.current = false;
     setAim(null);
     setSel(g.tiles[y * g.size + x] ? { x, y } : null);
   };
 
   hoverHandlerRef.current = (t) => {
+    stageRef.current?.setHover(t);
+    setHoverTile((cur) => (cur?.x === t?.x && cur?.y === t?.y ? cur : (t || null)));
     if (!mine || !hits.length || anim.current) {
-      if (aim) setAim(null);
+      if (aim && !aimLocked.current) setAim(null);
       return;
     }
     const h = t && hits.find((x) => x.x === t.x && x.y === t.y);
-    setAim((cur) => (h ? (cur?.x === h.x && cur?.y === h.y ? cur : { x: h.x, y: h.y }) : cur));
+    if (h) {
+      setAim((cur) => (cur?.x === h.x && cur?.y === h.y ? cur : { x: h.x, y: h.y }));
+    } else if (!aimLocked.current) {
+      setAim(null);
+    }
   };
 
   const t = sel ? g.tiles[sel.y * g.size + sel.x] : null;
@@ -632,15 +785,18 @@ function Game({ v, setV }) {
     [g, mound, t?.m],
   );
 
-  const medallionCard = (key, title, sub, cost, ok, why, onClick, iconNode) => (
-    <button key={key} type="button" className="co-med-btn" disabled={busy || !ok || P.sugar < cost} onClick={onClick}>
-      <span className="co-med-disc">
-        {iconNode}
-        <em className={`co-med-cost ${ok && P.sugar >= cost ? '' : 'no'}`}>{ok ? `★${cost}` : why}</em>
-      </span>
-      <b>{title}</b>
-      <small>{sub}</small>
-    </button>
+  const medallionCard = (key, title, sub, cost, ok, why, onClick, iconNode, tipData = null, tag = '') => (
+    <span key={key} className="co-tip-anchor" {...tipProps(tipData)}>
+      <button type="button" className="co-med-btn" disabled={busy || !ok || P.sugar < cost} onClick={onClick}>
+        <span className="co-med-disc">
+          {iconNode}
+          <em className={`co-med-cost ${ok && P.sugar >= cost ? '' : 'no'}`}>{ok ? `★${cost}` : why}</em>
+          {tag && <em className="co-med-up">{tag}</em>}
+        </span>
+        <b>{title}</b>
+        <small>{sub}</small>
+      </button>
+    </span>
   );
 
   const nextBug = () => {
@@ -648,6 +804,16 @@ function Game({ v, setV }) {
     const u = ready[(ready.findIndex((x) => sel && x.x === sel.x && x.y === sel.y) + 1) % ready.length];
     stageRef.current?.panToTile(u.x, u.y, calm());
     setSel({ x: u.x, y: u.y });
+  };
+
+  const recenterCamera = (resetRot = false) => {
+    const target = sel
+      || g.mounds.find((m) => m && m.cap === me)
+      || g.mounds.find((m) => m && m.owner === me)
+      || g.units.find((u) => u.owner === me)
+      || { x: Math.floor(g.size / 2), y: Math.floor(g.size / 2) };
+    stageRef.current?.panToTile(target.x, target.y, calm());
+    if (resetRot) stageRef.current?.resetYaw();
   };
 
   const endClick = () => {
@@ -659,6 +825,7 @@ function Game({ v, setV }) {
   };
 
   const openTech = () => {
+    clearTip();
     const first = Object.entries(TECHS).find(([k, T]) => !P.techs.includes(k) && has(g, me, T.needs) && P.sugar >= techCost(g, me, k))?.[0]
       || Object.entries(TECHS).find(([k, T]) => !P.techs.includes(k) && has(g, me, T.needs))?.[0]
       || 'forage';
@@ -669,13 +836,7 @@ function Game({ v, setV }) {
   const onBoardKey = (e) => {
     if (tech || sheet || e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return;
-    const dirs = {
-      ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0],
-      ArrowRight: [1, 0], d: [1, 0], D: [1, 0],
-      ArrowUp: [0, -1], w: [0, -1], W: [0, -1],
-      ArrowDown: [0, 1], s: [0, 1], S: [0, 1],
-    };
-    const delta = dirs[e.key];
+    const delta = screenDirToGridDelta(e.key, stageRef.current?.getYaw() ?? DEFAULT_YAW);
     if (delta) {
       e.preventDefault();
       const base = kbCur || sel || g.mounds.find((m) => m && m.cap === me) || { x: Math.floor(g.size / 2), y: Math.floor(g.size / 2) };
@@ -697,6 +858,9 @@ function Game({ v, setV }) {
     if (e.key === 'n' || e.key === 'N') { e.preventDefault(); nextBug(); }
     else if ((e.key === 't' || e.key === 'T') && my) { e.preventDefault(); openTech(); }
     else if ((e.key === 'e' || e.key === 'E') && my) { e.preventDefault(); endClick(); }
+    else if (e.key === 'q' || e.key === 'Q' || e.key === '[') { e.preventDefault(); stageRef.current?.rotateStep(1); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === ']') { e.preventDefault(); stageRef.current?.rotateStep(-1); }
+    else if (e.key === 'c' || e.key === 'C') { e.preventDefault(); recenterCamera(e.shiftKey); }
     else if (e.key === '+' || e.key === '=') stageRef.current?.zoomBy(0.8);
     else if (e.key === '-' || e.key === '_') stageRef.current?.zoomBy(1.25);
   };
@@ -717,22 +881,33 @@ function Game({ v, setV }) {
   const news = (v.news || []).map((e) => ({ n: e.n, text: newsLine(e, v) })).filter((e) => e.text && e.n > newsSeen);
   const waiting = v.seats[g.up]?.name;
   const aimHit = aim ? hits.find((h) => h.x === aim.x && h.y === aim.y) : null;
+  const aimMods = useMemo(() => (mine && aimHit ? combatModifiers(g, mine, aimHit) : []), [g, mine, aimHit]);
   const unitHero = unit?.type === 'giant' ? v.seats[unit.owner]?.hero || null : null;
   const unitLabel = unit ? (unitHero?.name || unitOf(tribeOf(unit.owner), unit.type).name) : '';
 
+  const hoverInfo = useMemo(
+    () => (hoverTile ? describeTileHover(g, v.seats, me, hoverTile.x, hoverTile.y, { mineUnit: mine, moves, hits }) : null),
+    [g, v.seats, me, hoverTile, mine, moves, hits],
+  );
+  const dueTile = due ? g.tiles[due.y * g.size + due.x] : null;
+  const dueName = due ? cityName(g.nameSeed || 1, due.x, due.y, dueTile?.c || 'ants', due.cap >= 0) : '';
+  const dueBlocker = due ? unitAt(g, due.x, due.y) : null;
+  const moundName = mound ? cityName(g.nameSeed || 1, mound.x, mound.y, t?.c || 'ants', mound.cap >= 0) : '';
+
   const selTech = pickTech && TECHS[pickTech] ? TECHS[pickTech] : null;
+  const selTechInfo = pickTech ? describeTechNode(g, me, pickTech) : null;
   const selOwn = selTech && P.techs.includes(pickTech);
   const selOpen = selTech && has(g, me, selTech.needs);
   const selCost = selTech ? techCost(g, me, pickTech) : 0;
 
   return (
-    <div className="co-game" data-test="colonia-game">
+    <div className="co-game" data-test="colonia-game" onPointerDown={() => clearTip()}>
       <div
         ref={hostRef}
         className="co-board"
         tabIndex={0}
         role="application"
-        aria-label="Colonia 3D board. Arrow keys move cursor, Enter selects or acts, N next bug, T tech tree, E end turn."
+        aria-label="Colonia 3D board. Arrow keys move cursor, Enter selects or acts, Q and R rotate map, N next bug, T tech tree, E end turn."
         onKeyDown={onBoardKey}
       >
         {glErr && (
@@ -747,23 +922,24 @@ function Game({ v, setV }) {
 
         {/* Borderless top-center Polytopia Score / Sugar / Turn HUD */}
         <header className="co-top-hud">
-          <div className="co-hud-col">
+          <div className="co-hud-col" tabIndex={0} {...tipProps(describeHudStat('score', g, v.seats, me))}>
             <small>Score</small>
             <b>{P.score.toLocaleString()}</b>
           </div>
-          <div className="co-hud-col">
+          <div className="co-hud-col" tabIndex={0} {...tipProps(describeHudStat('sugar', g, v.seats, me))}>
             <small>Sugar (+{P.income})</small>
             <b key={P.sugar} className="co-pop">🍬 {P.sugar}</b>
           </div>
-          <div className="co-hud-col">
+          <div className="co-hud-col" tabIndex={0} {...tipProps(describeHudStat('turn', g, v.seats, me))}>
             <small>Turn</small>
             <b>{g.win === 'might' ? g.turn : `${Math.min(g.turn, g.maxTurns)}/${g.maxTurns}`}</b>
           </div>
           <button
             type="button"
             className="co-hud-meta"
-            onClick={() => { setSheet('stats'); setQuit(false); }}
+            onClick={() => { clearTip(); setSheet('stats'); setQuit(false); }}
             aria-label="Open colony standings and turn order"
+            {...tipProps(describeHudStat('army', g, v.seats, me))}
           >
             <span className={`co-cap-chip ${myUnitCount >= P.unitCap ? 'full' : ''}`}>🐛 {myUnitCount}/{P.unitCap}</span>
             <span className="co-pips">
@@ -779,9 +955,14 @@ function Game({ v, setV }) {
           </button>
         </header>
 
+        {!tech && !sheet && hoverInfo && <BoardHoverCard info={hoverInfo} />}
+
         <div className="co-zoom">
-          <button type="button" onClick={() => stageRef.current?.zoomBy(0.8)} aria-label="Zoom in">+</button>
-          <button type="button" onClick={() => stageRef.current?.zoomBy(1.25)} aria-label="Zoom out">−</button>
+          <button type="button" onClick={() => stageRef.current?.zoomBy(0.8)} aria-label="Zoom in" {...tipProps({ title: 'Zoom in', statsLine: 'Shortcut: + or mouse wheel' })}>+</button>
+          <button type="button" onClick={() => stageRef.current?.zoomBy(1.25)} aria-label="Zoom out" {...tipProps({ title: 'Zoom out', statsLine: 'Shortcut: − or mouse wheel' })}>−</button>
+          <button type="button" onClick={() => stageRef.current?.rotateStep(1)} aria-label="Rotate map left" data-test="colonia-rot-left" {...tipProps({ title: 'Rotate map left (90°)', statsLine: 'Shortcut: Q · Right-drag or twist to free-rotate' })}>↺</button>
+          <button type="button" onClick={() => stageRef.current?.rotateStep(-1)} aria-label="Rotate map right" data-test="colonia-rot-right" {...tipProps({ title: 'Rotate map right (90°)', statsLine: 'Shortcut: R · Right-drag or twist to free-rotate' })}>↻</button>
+          <button type="button" onClick={(e) => recenterCamera(e.shiftKey)} aria-label="Recenter camera" data-test="colonia-recenter" {...tipProps({ title: 'Recenter camera', statsLine: 'Shortcut: C · Shift-click resets map angle' })}>◎</button>
         </div>
 
         {(replayingRival || (!my && v.status === 'playing') || news.length > 0) && (
@@ -833,17 +1014,40 @@ function Game({ v, setV }) {
         )}
 
         {due && (
-          <div className="co-drawer" data-test="colonia-pick">
+          <div className="co-drawer co-pick-drawer" data-test="colonia-pick">
             <div className="co-drawer-head">
-              <b>{due.cap >= 0 ? 'Capital' : 'Mound'} reached Level {due.picks[0]}! Choose a reward:</b>
+              <b>★ {dueName} reached Level {due.picks[0]}! Choose a reward:</b>
+              <button type="button" className="co-btn small ghost" onClick={() => stageRef.current?.panToTile(due.x, due.y, calm())}>◎ Focus</button>
             </div>
             <div className="co-drawer-picks">
-              {picksFor(due.picks[0]).map((c) => (
-                <button key={c} type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'pick', mound: dueAt, choice: c })}>
-                  <b>{PICK[c].name}</b> <small>{PICK[c].gives}</small>
-                </button>
-              ))}
+              {picksFor(due.picks[0]).map((c) => {
+                const blocked = c === 'giant' && !!dueBlocker;
+                const info = describePickChoice(c, v.seats[me]?.hero, blocked);
+                return (
+                  <span key={c} className="co-tip-anchor co-pick-wrap" {...tipProps(info)}>
+                    <button
+                      type="button"
+                      className="co-pick-card"
+                      disabled={busy || blocked}
+                      onClick={() => act({ k: 'pick', mound: dueAt, choice: c })}
+                    >
+                      <span className="co-pick-ico" aria-hidden="true">{info?.icon}</span>
+                      <span className="co-pick-txt">
+                        <b>{info?.title}</b>
+                        <small>{blocked ? `Move ${unitOf(tribeOf(dueBlocker.owner), dueBlocker.type).name} off ${dueName} first` : info?.summary}</small>
+                      </span>
+                    </button>
+                  </span>
+                );
+              })}
             </div>
+            {dueBlocker && dueBlocker.owner === me && picksFor(due.picks[0]).includes('giant') && (
+              <div className="co-drawer-actions">
+                <button type="button" className="co-btn small" onClick={() => { stageRef.current?.panToTile(due.x, due.y, calm()); setSel({ x: due.x, y: due.y }); }}>
+                  Select bug on {dueName}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -855,7 +1059,7 @@ function Game({ v, setV }) {
           </div>
         )}
 
-        {(aimHit || unit || mound || t) && !due && (
+        {(aimHit || unit || (!due && (mound || t))) && (
           <div className="co-drawer">
             {aimHit && mine && (
               <div className="co-drawer-row">
@@ -866,13 +1070,18 @@ function Game({ v, setV }) {
                   <span>
                     <b>Strike {unitOf(tribeOf(aimHit.owner), aimHit.type).name}</b> ({aimHit.hp} HP)
                     <small>Deal <b>{aimHit.dmg}</b>{aimHit.dmg >= aimHit.hp ? ' (KO!)' : aimHit.back ? ` · Take ${aimHit.back} counter` : ' · No counter'}</small>
+                    {aimMods.length > 0 && (
+                      <span className="co-mod-chips">
+                        {aimMods.map((m, i) => <span key={i}>{m}</span>)}
+                      </span>
+                    )}
                   </span>
                 </span>
                 <div className="co-drawer-actions">
                   <button type="button" className="co-btn small danger" disabled={busy} onClick={() => fireAttack(aimHit.x, aimHit.y)}>
                     Strike -{Math.min(aimHit.dmg, aimHit.hp)}
                   </button>
-                  <button type="button" className="co-btn small" onClick={() => setAim(null)}>Cancel</button>
+                  <button type="button" className="co-btn small" onClick={() => { aimLocked.current = false; setAim(null); }}>Cancel</button>
                 </div>
               </div>
             )}
@@ -895,25 +1104,37 @@ function Game({ v, setV }) {
                 </span>
                 <div className="co-drawer-actions">
                   {mine?.chain && <span className="co-chain">Chain kill!</span>}
-                  {mine && canHeal(g, mine) && <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'heal', id: mine.id })}>Rest +{healAmount(g, mine)} HP</button>}
-                  {mine && canCapture(g, mine) && <button type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'capture', id: mine.id })}>Capture</button>}
+                  {mine && canHeal(g, mine) && (
+                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'heal', id: mine.id })} {...tipProps({ title: 'Rest & Heal', statsLine: `Restores +${healAmount(g, mine)} HP`, lines: ['Uses this bug’s move and attack for the turn. (+4 HP inside your borders, +2 HP outside.)'] })}>
+                      Rest +{healAmount(g, mine)} HP
+                    </button>
+                  )}
+                  {mine && canCapture(g, mine) && (
+                    <button type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'capture', id: mine.id })} {...tipProps({ title: 'Capture Mound', statsLine: 'Claims this mound and its borders', lines: ['Only available when a bug begins your turn on an enemy or neutral mound.'] })}>
+                      Capture
+                    </button>
+                  )}
                   {mine && ready.length > 1 && <button type="button" className="co-btn small" onClick={nextBug}>Next bug</button>}
                   <button type="button" className="co-btn small ghost" aria-label="Close selection drawer" onClick={() => setSel(null)}>✕</button>
                 </div>
               </div>
             )}
 
-            {mound && !aimHit && (
+            {mound && !aimHit && !due && (
               <div className="co-drawer-col">
                 <div className="co-drawer-head">
                   <span>
-                    <b>{mound.cap >= 0 ? 'Capital' : 'Mound'} Lv.{mound.level}</b> · {mound.pop}/{mound.level + 1} pop
-                    {mound.wall ? ' · Walled' : ''}{isMoundLinked ? ' · Linked' : ''}{isSieged(g, mound) ? ' · Sieged (0 income)' : ''}
+                    <b>{moundName} ({mound.cap >= 0 ? 'Capital' : 'Mound'} Lv.{mound.level})</b> · {mound.pop}/{mound.level + 1} food
+                    {mound.owner >= 0 ? (isSieged(g, mound) ? ' · Sieged (0 🍬)' : ` · +${moundIncome(g, mound)} 🍬/t`) : ''}
+                    {mound.wall ? ' · Walled' : ''}{mound.shop ? ' · Workshop' : ''}{mound.parks ? ` · Statue ×${mound.parks}` : ''}{isMoundLinked ? ' · Linked' : ''}
                   </span>
                   {!unit && <button type="button" className="co-btn small ghost" aria-label="Close selection drawer" onClick={() => setSel(null)}>✕</button>}
                 </div>
+                <small className="co-subnote">
+                  Next at Lv.{mound.level + 1}: {picksFor(mound.level + 1).map((k) => PICK[k].name).join(' or ')}
+                </small>
                 {my && mound.owner === me && (unit
-                  ? <small className="co-subnote">Move the bug off this mound to train another.</small>
+                  ? <small className="co-subnote">Move the bug off {moundName} to train another.</small>
                   : (
                     <div className="co-cards">
                       {Object.entries(UNITS).filter(([, U]) => has(g, me, U.tech)).map(([k]) => {
@@ -927,6 +1148,7 @@ function Game({ v, setV }) {
                           'Full',
                           () => act({ k: 'train', mound: t.m, type: k }),
                           <BugFace type={k} tribe={tribeOf(me)} owner={me} />,
+                          describeUnitCard(g, me, k, myUnitCount),
                         );
                       })}
                     </div>
@@ -934,33 +1156,76 @@ function Game({ v, setV }) {
               </div>
             )}
 
-            {t && !mound && !aimHit && (
+            {t && !mound && !aimHit && !due && (
               <div className="co-drawer-col">
                 <div className="co-drawer-head">
-                  <span>
-                    <b>{t.b ? BUILD[t.b].name : G ? G.name : t.res === 'quartz' ? 'Quartz Mountain' : t.ruin ? 'Ancient Ruin' : LAND_NAME[t.t]}</b>
-                    {G ? ` · +${G.pop} pop` : ''}{t.road ? ' · Trail' : ''}{t.ruin ? ' · Walk a bug here' : ''}{t.b === 'port' ? ' · Step on to sail' : ''}
+                  <span className="co-tile-head">
+                    {t.t === 'forest' && !t.b && (
+                      <span className="co-tile-badge" aria-hidden="true">
+                        {t.res === 'aphid' ? <AphidSvg /> : <WoodsSvg />}
+                      </span>
+                    )}
+                    <span>
+                      <b>
+                        {t.b ? BUILD[t.b].name
+                          : t.t === 'forest' && t.res === 'aphid' ? 'Wild Aphids (Woods)'
+                            : t.t === 'forest' ? 'Empty Woods'
+                              : G ? G.name
+                                : t.res === 'quartz' ? 'Quartz Mountain'
+                                  : t.ruin ? 'Ancient Ruin'
+                                    : LAND_NAME[t.t]}
+                      </b>
+                      {G ? ` · +${G.pop} food` : ''}{t.road ? ' · Trail' : ''}{t.ruin ? ' · Walk a bug here' : ''}{t.b === 'port' ? ' · Step on to sail' : ''}
+                    </span>
                   </span>
                   {!unit && <button type="button" className="co-btn small ghost" aria-label="Close selection drawer" onClick={() => setSel(null)}>✕</button>}
                 </div>
-                {my && G && !myLand && <small className="co-subnote">Outside your borders.</small>}
+                {t.t === 'forest' && t.res === 'aphid' && !t.b && (
+                  <small className="co-subnote">Golden honeydew aphids in a sunlit forest clearing. Gather (+2 food, Aphid Ranching); leaves Empty Woods behind.</small>
+                )}
+                {!G && !t.b && !t.ruin && (
+                  <small className="co-subnote">
+                    {t.t === 'rock' ? '+50% Def · +1 Sight · Stops walk' : t.t === 'forest' ? (TRIBES[tribeOf(me)]?.perk === 'woodwise' ? 'Dense pines (no aphids) · Fast walk & +50% Def (Stick Cult)' : 'Dense pines (no aphids) · Stops walk unless on a Trail') : t.t === 'water' ? 'Board a Raft from your Dock' : 'Open ground'}
+                  </small>
+                )}
+                {my && G && !myLand && <small className="co-subnote">Outside your borders — capture or grow a nearby mound to claim it.</small>}
                 <div className="co-cards">
-                  {myLand && G && medallionCard(
-                    'gather',
-                    'Gather',
-                    `+${G.pop} pop`,
-                    G.cost,
-                    has(g, me, G.tech),
-                    TECHS[G.tech].name,
-                    () => act({ k: 'gather', x: sel.x, y: sel.y }),
-                    <span className="co-med-emoji">{GATHER_ICON[t.res] || '🍎'}</span>,
-                  )}
+                  {myLand && G && (() => {
+                    const gDesc = describeGatherCard(g, me, sel.x, sel.y);
+                    const gIcon = t.res === 'aphid'
+                      ? <AphidSvg />
+                      : <span className="co-med-emoji">{GATHER_ICON[t.res] || '🍎'}</span>;
+                    return medallionCard(
+                      'gather',
+                      'Gather',
+                      `+${G.pop} food`,
+                      G.cost,
+                      has(g, me, G.tech),
+                      TECHS[G.tech].name,
+                      () => act({ k: 'gather', x: sel.x, y: sel.y }),
+                      gIcon,
+                      gDesc,
+                      gDesc?.growsTo ? `Lv.${gDesc.growsTo}!` : '',
+                    );
+                  })()}
                   {builds.map((k) => {
                     const B = BUILD[k];
-                    const sub = B.near ? `+${B.per}/${BUILD[B.near].name.split(' ')[0].toLowerCase()}` : B.cap ? `+${B.cap} cap` : B.sugar ? `+${B.pop || 0}p +${B.sugar}🍬` : `+${B.pop} pop`;
-                    return medallionCard(k, B.name, sub, B.cost, true, '', () => act({ k: 'build', what: k, x: sel.x, y: sel.y }), <span className="co-med-emoji">{BUILD_ICON[k] || '🏗'}</span>);
+                    const bDesc = describeBuildCard(g, me, sel.x, sel.y, k);
+                    const sub = B.near ? `+${bDesc?.popNow ?? 0} food` : B.cap ? `+${B.cap} cap` : B.sugar ? `+${B.pop || 0}p +${B.sugar}🍬` : `+${B.pop} food`;
+                    return medallionCard(
+                      k,
+                      B.name,
+                      sub,
+                      B.cost,
+                      true,
+                      '',
+                      () => act({ k: 'build', what: k, x: sel.x, y: sel.y }),
+                      <span className="co-med-emoji">{BUILD_ICON[k] || '🏗'}</span>,
+                      bDesc,
+                      bDesc?.growsTo ? `Lv.${bDesc.growsTo}!` : '',
+                    );
                   })}
-                  {canRoad && medallionCard('road', ROAD.name, 'Link +½ move', ROAD.cost, true, '', () => act({ k: 'road', x: sel.x, y: sel.y }), <span className="co-med-emoji">🪨</span>)}
+                  {canRoad && medallionCard('road', ROAD.name, 'Link +½ move', ROAD.cost, true, '', () => act({ k: 'road', x: sel.x, y: sel.y }), <TrailSvg />, describeRoadCard(g, me))}
                 </div>
               </div>
             )}
@@ -969,25 +1234,25 @@ function Game({ v, setV }) {
 
         {/* Iconic 4 Circular Polytopia Bottom Dock Buttons */}
         <nav className="co-dock" aria-label="Game controls">
-          <button type="button" className="co-orb-btn" onClick={() => { setSheet('menu'); setQuit(false); }} data-test="colonia-menu">
+          <button type="button" className="co-orb-btn" onClick={() => { clearTip(); setSheet('menu'); setQuit(false); }} data-test="colonia-menu" {...tipProps({ title: 'Menu & Field Guide', statsLine: 'Controls, sound, and game rules' })}>
             <span className="co-orb dark">☰</span>
             <span className="co-orb-lbl">Menu</span>
           </button>
 
-          <button type="button" className="co-orb-btn" onClick={() => { setSheet('stats'); setQuit(false); }}>
+          <button type="button" className="co-orb-btn" onClick={() => { clearTip(); setSheet('stats'); setQuit(false); }} {...tipProps({ title: 'Colony Standings', statsLine: 'Scores, turn order, and tribe perks' })}>
             <span className="co-orb blue">🏆</span>
             <span className="co-orb-lbl">Game Stats</span>
           </button>
 
           {my && (
-            <button type="button" className={`co-orb-btn ${anyAffordableTech ? 'ready' : ''}`} onClick={openTech}>
+            <button type="button" className={`co-orb-btn ${anyAffordableTech ? 'ready' : ''}`} onClick={openTech} {...tipProps({ title: 'Tech Tree (T)', statsLine: anyAffordableTech ? 'New tech affordable now!' : 'Research techs to unlock units & buildings' })}>
               <span className="co-orb azure">🧪</span>
               <span className="co-orb-lbl">Tech Tree</span>
             </button>
           )}
 
           {my && (
-            <button type="button" className={`co-orb-btn ${confirmEnd ? 'warn' : !ready.length ? 'ready' : ''}`} disabled={busy} onClick={endClick} data-test="colonia-end">
+            <button type="button" className={`co-orb-btn ${confirmEnd ? 'warn' : !ready.length ? 'ready' : ''}`} disabled={busy} onClick={endClick} data-test="colonia-end" {...tipProps({ title: 'End Turn (E)', statsLine: due ? 'Pick your mound reward first' : ready.length ? `${ready.length} bug${ready.length > 1 ? 's' : ''} still ready` : 'All bugs acted — pass turn' })}>
               <span className={`co-orb ${confirmEnd ? 'amber' : 'dark'}`}>✓</span>
               <span className="co-orb-lbl">{confirmEnd ? 'End?' : 'Next Turn'}</span>
             </button>
@@ -995,36 +1260,74 @@ function Game({ v, setV }) {
         </nav>
       </footer>
 
-      {/* Colony Stats / System Menu Modal */}
+      {/* Colony Stats / Field Guide / System Menu Modal */}
       {sheet && (
         <div className="co-sheet-backdrop" onClick={() => setSheet(null)}>
-          <div className="co-sheet" role="dialog" aria-label={sheet === 'stats' ? 'Game Stats' : 'Menu'} data-test="colonia-sheet" onClick={(e) => e.stopPropagation()}>
+          <div className="co-sheet" role="dialog" aria-modal="true" aria-label={sheet === 'stats' ? 'Game Stats' : sheet === 'guide' ? 'Field Guide' : 'Menu'} data-test="colonia-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="co-sheet-top">
-              <b>{sheet === 'stats' ? 'Colony Standings' : v.name}</b>
+              <b>{sheet === 'stats' ? 'Colony Standings' : sheet === 'guide' ? 'Field Guide' : v.name}</b>
               <button type="button" className="co-btn small" onClick={() => setSheet(null)}>Close</button>
             </div>
-            <Colonies v={v} />
-            <p className="co-perk"><b>{TRIBES[tribeOf(me)]?.name}:</b> {TRIBES[tribeOf(me)]?.blurb} {TRIBES[tribeOf(me)]?.kit}</p>
-            {v.status === 'playing' && hoursLeft && (
-              <p className="co-perk">{my ? `Your turn expires in about ${hoursLeft} h.` : `${waiting} has about ${hoursLeft} h left.`}</p>
+            <div className="co-seg co-seg-3" role="tablist">
+              <button type="button" role="tab" aria-selected={sheet === 'stats'} className={sheet === 'stats' ? 'on' : ''} onClick={() => setSheet('stats')}>Standings</button>
+              <button type="button" role="tab" aria-selected={sheet === 'guide'} className={sheet === 'guide' ? 'on' : ''} onClick={() => setSheet('guide')}>Field Guide</button>
+              <button type="button" role="tab" aria-selected={sheet === 'menu'} className={sheet === 'menu' ? 'on' : ''} onClick={() => setSheet('menu')}>Menu</button>
+            </div>
+            {sheet === 'stats' && (
+              <>
+                <Colonies v={v} />
+                <p className="co-perk"><b>{WIN_MODES[g.win || 'score']}:</b> {g.win === 'might' ? 'Capture every rival capital to win.' : `Highest score after ${g.maxTurns} turns wins.`}</p>
+                <p className="co-perk"><b>{TRIBES[tribeOf(me)]?.name}:</b> {TRIBES[tribeOf(me)]?.blurb} {TRIBES[tribeOf(me)]?.kit}</p>
+              </>
             )}
-            {quit ? (
-              <div className="co-sheet-actions">
-                <span className="co-who">Resign? Your mounds turn neutral.</span>
-                <button type="button" className="co-btn small" onClick={() => setQuit(false)}>Keep playing</button>
-                <button type="button" className="co-btn small danger" onClick={giveUp}>Give up</button>
+            {sheet === 'guide' && (
+              <div className="co-guide">
+                <div className="co-guide-sec">
+                  <b>Growing Cities & Rewards</b>
+                  <small>Gather food, build inside borders, or link mounds to your Capital with Trails/Docks (+1 food each). Every level-up offers a pair of rewards:</small>
+                  <small>Lv.2: Workshop (+1 🍬/t) or Scouts (11×11 sight)</small>
+                  <small>Lv.3: Wall (3× Def) or Hoard (+5 🍬 now)</small>
+                  <small>Lv.4: Feast (+3 food) or Wider borders (5×5 land)</small>
+                  <small>Lv.5+: Statue (+1 🍬/t, +250 pts) or free Behemoth (40 HP)</small>
+                </div>
+                <div className="co-guide-sec">
+                  <b>Terrain & Combat</b>
+                  <small>Mountain: +50% Def, +1 Sight, stops walk (needs Climbing).</small>
+                  <small>Empty Woods: dark evergreen pine grove; stops walk without a Trail (Stick Cult gets fast walk & +50% Def).</small>
+                  <small>Wild Aphids: golden-amber honeydew bugs in a sunlit clearing (+2 food with Aphid Ranching; leaves Empty Woods behind).</small>
+                  <small>Skills: {Object.values(SKILL_DETAIL).slice(0, 5).join(' ')}</small>
+                </div>
+                <div className="co-guide-sec">
+                  <b>Map Controls</b>
+                  <small>Drag to pan · Wheel or pinch to zoom · ↺ / ↻, Q / R, right-drag, or 2-finger twist to rotate · ◎ or C to recenter.</small>
+                </div>
               </div>
-            ) : (
-              <div className="co-sheet-actions">
-                <button type="button" className="co-btn small" onClick={() => navigate('/colonia')}>All games</button>
-                <button type="button" className="co-btn small" aria-pressed={sound} onClick={() => { setSound(!sound); setSnd(!sound); }}>
-                  Sound {sound ? 'on' : 'off'}
-                </button>
-                <span className="co-grow" />
-                {v.status === 'playing' && !v.seats[me]?.left && (
-                  <button type="button" className="co-btn small" onClick={() => setQuit(true)}>Give up</button>
+            )}
+            {sheet === 'menu' && (
+              <>
+                <p className="co-perk">Drag to pan · Wheel or pinch to zoom · ↺/↻, Q/R, right-drag, or twist to rotate · Tap a bug, then a blue bullseye or red ring.</p>
+                {v.status === 'playing' && hoursLeft && (
+                  <p className="co-perk">{my ? `Your turn expires in about ${hoursLeft} h.` : `${waiting} has about ${hoursLeft} h left.`}</p>
                 )}
-              </div>
+                {quit ? (
+                  <div className="co-sheet-actions">
+                    <span className="co-who">Resign? Your mounds turn neutral.</span>
+                    <button type="button" className="co-btn small" onClick={() => setQuit(false)}>Keep playing</button>
+                    <button type="button" className="co-btn small danger" onClick={giveUp}>Give up</button>
+                  </div>
+                ) : (
+                  <div className="co-sheet-actions">
+                    <button type="button" className="co-btn small" onClick={() => navigate('/colonia')}>All games</button>
+                    <button type="button" className="co-btn small" aria-pressed={sound} onClick={() => { setSound(!sound); setSnd(!sound); }}>
+                      Sound {sound ? 'on' : 'off'}
+                    </button>
+                    <span className="co-grow" />
+                    {v.status === 'playing' && !v.seats[me]?.left && (
+                      <button type="button" className="co-btn small" onClick={() => setQuit(true)}>Give up</button>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1032,9 +1335,9 @@ function Game({ v, setV }) {
 
       {/* Full-Screen Starry 5-Spoke Radial Polytopia Tech Tree */}
       {tech && (
-        <div className="co-tech-screen" role="dialog" aria-label="Tech Tree">
+        <div className="co-tech-screen" role="dialog" aria-modal="true" aria-label="Tech Tree">
           <div className="co-tech-top">
-            <button type="button" className="co-pill-btn" onClick={() => setTech(false)}>✕ Back</button>
+            <button type="button" className="co-pill-btn" onClick={() => { clearTip(); setTech(false); }}>✕ Back</button>
             <b>Tech Tree</b>
             <span className="co-tech-sugar">🍬 {P.sugar}</span>
           </div>
@@ -1079,6 +1382,7 @@ function Game({ v, setV }) {
               const cost = techCost(g, me, n.key);
               const selected = pickTech === n.key;
               const canBuy = !own && open && P.sugar >= cost;
+              const tDesc = describeTechNode(g, me, n.key);
               const click = () => {
                 if (selected && canBuy && !busy) act({ k: 'research', tech: n.key });
                 else setPickTech(n.key);
@@ -1090,9 +1394,11 @@ function Game({ v, setV }) {
                   className={`co-rad-node ${own ? 'own' : canBuy ? 'buy' : open ? 'open' : 'lock'} ${selected ? 'sel' : ''}`}
                   style={{ left: `${(n.x / 560) * 100}%`, top: `${(n.y / 680) * 100}%` }}
                   onClick={click}
-                  title={`${n.T.name} (${own ? 'Researched' : `🍬${cost}`})`}
+                  {...tipProps(tDesc)}
                 >
-                  <span className="co-rad-ico" aria-hidden="true">{TECH_ICON[n.key] || '✦'}</span>
+                  <span className="co-rad-ico" aria-hidden="true">
+                    {n.key === 'ranch' ? <AphidSvg /> : n.key === 'trail' ? <TrailSvg /> : (TECH_ICON[n.key] || '✦')}
+                  </span>
                   <em className="co-rad-badge">{own ? '✓' : open ? cost : '🔒'}</em>
                   <span className={`co-rad-cap ${n.capSide || 'bot'}`}>{n.T.name}</span>
                 </button>
@@ -1110,7 +1416,7 @@ function Game({ v, setV }) {
                 )}
                 <div>
                   <b>{selTech.name}</b>
-                  <small>{selTech.gives}{!selOwn && !selOpen ? ` · Requires ${TECHS[selTech.needs].name}` : ''}</small>
+                  <small>{selTechInfo?.lines?.join(' · ') || selTech.gives}{!selOwn && !selOpen ? ` · Requires ${TECHS[selTech.needs].name}` : ''}</small>
                 </div>
               </div>
               {!selOwn && (
@@ -1122,6 +1428,8 @@ function Game({ v, setV }) {
           )}
         </div>
       )}
+
+      <HoverTip tip={tip} />
     </div>
   );
 }
