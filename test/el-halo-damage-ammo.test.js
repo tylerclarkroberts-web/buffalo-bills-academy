@@ -294,3 +294,60 @@ test('the ammo HUD is a clear mag / reserve readout with low-ammo, reload and pi
   assert.match(css, /max-width: 480px[\s\S]*elh-ammo-read/);
   assert.ok(L.refillWeapon(L.createPlayer(), 'rifle'));
 });
+
+test('directional damage indicators: screen-edge flashes, multi-hit arcs, camera turning, and stereo hit audio', () => {
+  const hits = [];
+  // Player at origin facing north (yaw = 0 -> forward is -z, right is +x)
+  L.pushDamageHit(hits, { px: 0, pz: 0, x: -8, z: 0, amount: 18, onShield: true });
+  let st = L.damageHudState(0, 0, 0, hits);
+  assert.ok(st.left > 0.5 && st.right === 0 && st.bottom === 0 && st.top === 0, 'hit from the left flashes only the left screen edge');
+  assert.equal(st.arcs.length, 1);
+  assert.ok(Math.abs(st.arcs[0].angle + Math.PI / 2) < 1e-6);
+
+  // Turning right (yaw = -PI/2) puts the same west attacker directly behind the player -> bottom edge flashes!
+  st = L.damageHudState(0, 0, -Math.PI / 2, hits);
+  assert.ok(st.bottom > 0.5 && st.left < 1e-6 && st.top === 0, 'turning away shifts the world hit to the bottom edge');
+  assert.ok(Math.abs(Math.abs(st.arcs[0].angle) - Math.PI) < 1e-6);
+
+  // Repeated hit from nearly the same angle merges rather than cluttering; distinct right/rear hits track separately up to 4
+  L.pushDamageHit(hits, { px: 0, pz: 0, x: -7.5, z: -0.2, amount: 20, onShield: false });
+  assert.equal(hits.length, 1, 'same-angle follow-up shot merges');
+  assert.equal(hits[0].flesh, true, 'flesh hit upgrades indicator intensity');
+
+  L.pushDamageHit(hits, { px: 0, pz: 0, x: 8, z: 0, amount: 25, onShield: true });
+  L.pushDamageHit(hits, { px: 0, pz: 0, x: 0, z: 8, amount: 25, onShield: false });
+  L.pushDamageHit(hits, { px: 0, pz: 0, x: 6, z: -6, amount: 15, onShield: true });
+  assert.equal(hits.length, 4, 'multi-angle crossfire retains distinct threats');
+  st = L.damageHudState(0, 0, 0, hits);
+  assert.ok(st.left > 0 && st.right > 0 && st.bottom > 0 && st.top > 0, 'diagonal and multi-side crossfire lights all corresponding edges');
+  assert.equal(st.arcs.length, 4);
+
+  // Decay over time clears expired hits cleanly
+  L.tickDamageHits(hits, 2.0);
+  assert.equal(hits.length, 0);
+
+  // Omnidirectional (null coords) flashes all four edges
+  L.pushDamageHit(hits, { px: 0, pz: 0, x: null, z: null, amount: 30, onShield: false, shieldBroke: true });
+  st = L.damageHudState(0, 0, 0, hits);
+  assert.ok(st.top > 0.4 && st.right > 0.4 && st.bottom > 0.4 && st.left > 0.4, 'non-directional damage washes all four edges');
+  assert.equal(st.flesh, true);
+
+  // Stereo pan sign matches screen side: right attacker -> positive pan (+right ear), left -> negative (-left ear)
+  assert.ok(L.hitRelative(0, 0, 0, 8, 0).pan > 0.5);
+  assert.ok(L.hitRelative(0, 0, 0, -8, 0).pan < -0.5);
+
+  // DOM, CSS, game loop, and stereo WebAudio wiring checks
+  const jsx = src('client/src/mines/elhalo/ElHaloRoom.jsx');
+  const css = src('client/src/mines/elhalo/elhalo.css');
+  const js = src('client/src/mines/elhalo/game.js');
+  const audio = src('client/src/mines/elhalo/audio.js');
+  for (const attr of ['elhalo-dmg-edges', 'dmgT', 'dmgR', 'dmgB', 'dmgL', 'dir0', 'dir1', 'dir2', 'dir3']) {
+    assert.ok(jsx.includes(attr), `ElHaloRoom mounts ${attr}`);
+  }
+  assert.match(css, /\.elh-dmg-edges \.left/);
+  assert.match(css, /\.elh-dmg-edges \.bottom/);
+  assert.match(css, /\.elh-hud\.is-over[\s\S]*\.elh-dmg-edges/);
+  assert.match(js, /pushDamageHit/);
+  assert.match(js, /damageHudState/);
+  assert.match(audio, /createStereoPanner/);
+});

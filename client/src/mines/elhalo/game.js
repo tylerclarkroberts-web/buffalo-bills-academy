@@ -250,7 +250,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // ---- local state
   let mode = 'loading', t = 0, raf = 0, last = performance.now(), frames = 0, fps = 60, fpsT = 0, fpsN = 0;
   let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
-  let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, alarmT = 0, dirHit = null, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
+  let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, alarmT = 0, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
+  const dmgHits = [];
   // the gun in your hands: a swap drops the old one out of view first, then brings the new one up
   let vmLast = null, swapFrom = null, swapK = 1;
   const beginSwap = () => { if (reduceMotion) { swapFrom = null; swapK = 1; return; } swapFrom = vmLast || P.current; swapK = 0; };
@@ -426,12 +427,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (me.st === 'dead') say('TE DESANGRASTE', t + 2.5);
         if (me.st === 'alive' && prevSt !== 'alive') { say(prevSt === 'downed' ? '¡DE PIE!' : '¡OTRA VEZ!', t + 1.6); sfx('pickup'); }
       }
+      if (me.st !== 'alive') dmgHits.length = 0;
       prevSt = me.st;
       if (!joined && !joining) joined = true;
       // the lobby hands over to the match (and the match, when it ends, back to the lobby)
       if (mode === 'lobby' && s.ph !== 'lobby') enterPlay();
       else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby') { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
-    } else if (joined && !joining) { joined = false; prevSt = null; veh = null; if (mode !== 'title') setMode('title'); }
+    } else if (joined && !joining) { joined = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
     for (const e of s.ev) event(e);
     nightTarget = s.nt ? 1 : 0;
     if (mode === 'loading') setMode('title');
@@ -520,9 +522,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'bn') { const g = ents.gr.get(e[1]); if (g && near(g.to.x, g.to.z, 40)) { sfx('bounce', e[2] ?? 0.5); emit(g.to.x, g.to.y, g.to.z, 4, DUST, { speed: 1.5, up: 1.5, life: 0.5, g: 5 }); } } // a piñata off the ground or a wall
     else if (k === 'h') {
       if (e[1] !== myId) return;
-      if (e[5]) { shieldFlash = 1; sfx('shieldHit'); } else { hurtFlash = 1; sfx('hurt'); }
-      if (e[6]) { sfx('shieldDown'); shatterShield(); }
-      if (e[2] !== null) dirHit = { a: Math.atan2(e[2] - pos.x, e[3] - pos.z), life: 1 };
+      const [, , hx, hz, amt = 12, onSh = 0, broke = 0] = e;
+      const hit = L.pushDamageHit(dmgHits, { px: pos.x, pz: pos.z, x: hx, z: hz, amount: amt, onShield: !!onSh, shieldBroke: !!broke });
+      const rel = L.hitRelative(pos.x, pos.z, yaw, hx, hz);
+      if (onSh && !broke) { shieldFlash = 1; sfx('shieldHit', rel.pan, hit.weight); }
+      else { hurtFlash = 1; if (onSh) shieldFlash = 1; sfx('hurt', rel.pan, hit.weight); }
+      if (broke) { sfx('shieldDown'); shatterShield(); }
+      if (!reduceMotion) {
+        shake = Math.max(shake, (hit.flesh ? 0.22 : 0.09) * hit.weight);
+        if (!rel.omni) spr.roll.v += rel.side * (hit.flesh ? 1.5 : 0.75);
+      }
+      if (PAD) tick(broke ? 28 : hit.flesh ? 18 : 10);
     }
     else if (k === 'pvp') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ➜ ${e[2] === myId ? 'TÚ' : nameOf(e[2])}${e[3] === 'head' ? ' (¡CABEZA!)' : ''}`, e[1] === myId || e[2] === myId, 'pvp', `${whoEn(e[1])} ➜ ${whoEn(e[2])}${e[3] === 'head' ? ' (HEAD!)' : ''}`);
     else if (k === 'dn') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} CAYÓ`, e[1] === myId, '', `${whoEn(e[1])} FELL`);
@@ -1413,7 +1423,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const st = me?.st || 'alive';
     set('vig', '.hurt', hurtFlash > 0.15); set('vig', '.shield', shieldFlash > 0.15 && hurtFlash <= 0.15); set('vig', '.down', (down && st === 'alive') || st === 'downed');
     set('vig', '.low', st === 'alive' && P.health < hpMax * 0.35); // running out of blood: the edges go red
-    set('dir', 'op', dirHit ? dirHit.life.toFixed(2) : '0'); if (dirHit) set('dir', 'rot', (yaw - dirHit.a + Math.PI).toFixed(2));
+    const dmg = st === 'alive' && dmgHits.length ? L.damageHudState(pos.x, pos.z, yaw, dmgHits) : { top: 0, right: 0, bottom: 0, left: 0, flesh: false, arcs: [] };
+    set('dmgedges', '.flesh', dmg.flesh);
+    set('dmgT', 'op', dmg.top.toFixed(2));
+    set('dmgR', 'op', dmg.right.toFixed(2));
+    set('dmgB', 'op', dmg.bottom.toFixed(2));
+    set('dmgL', 'op', dmg.left.toFixed(2));
+    for (let i = 0; i < 4; i++) {
+      const a = dmg.arcs[i], dk = `dir${i}`;
+      set(dk, 'op', a ? a.op.toFixed(2) : '0');
+      set(dk, '.flesh', !!(a && a.flesh));
+      if (a) set(dk, 'rot', a.angle.toFixed(2));
+    }
     set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
     set('reticle', '.wide', w.kind === 'pellets'); set('reticle', '.melee', melee); set('reticle', '.off', driving || scoped());
     set('reticle', '--charge', charging !== null ? Math.min(1, (t - charging) / (w.charge || 1)).toFixed(2) : '0');
@@ -1586,7 +1607,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     input.edges.clear();
     if (P.shield <= 0.5 && alive && t > alarmT) { sfx('alarm'); alarmT = t + 0.6; }
     hurtFlash = Math.max(0, hurtFlash - dt * 2.5); shieldFlash = Math.max(0, shieldFlash - dt * 3); hitMark = Math.max(0, hitMark - dt); headMark = Math.max(0, headMark - dt);
-    if (dirHit) { dirHit.life -= dt; if (dirHit.life <= 0) dirHit = null; }
+    L.tickDamageHits(dmgHits, dt);
   }
   // EL TORO, from the driver's seat: arcade handling, checked by the server like your feet are
   function drive(dt, throttle, steer) {
@@ -2007,7 +2028,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       foes: [...ents.en.values()].map((e) => { const c = cur(e, performance.now()); return { id: e.id, type: e.type, st: e.st, hp: e.hp, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; }), rings: rings.length,
       dogs: dogs.map((d) => ({ i: d.i, x: +d.m.root.position.x.toFixed(2), z: +d.m.root.position.z.toFixed(2), yaw: +d.m.root.rotation.y.toFixed(2), pair: d.pair || null })), dogT: +dogT.toFixed(3), shop: world.shop?.children.length || 0,
       elote: { x: ELOTE.x, z: ELOTE.z, say: eloteSay, line: eloteSay >= 0 ? ELOTE_LINES[eloteSay] : null },
-      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: !!(river && river.visible), last: snap?.last || null }),
+      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: !!(river && river.visible),
+      dmgEdges: (() => { const d = L.damageHudState(pos.x, pos.z, yaw, dmgHits); return { top: +d.top.toFixed(2), right: +d.right.toFixed(2), bottom: +d.bottom.toFixed(2), left: +d.left.toFixed(2), arcs: d.arcs.length }; })(),
+      last: snap?.last || null }),
     aimAt(x, y, z) { const o = eye(); yaw = Math.atan2(-(x - o.x), -(z - o.z)); pitch = Math.atan2(y - o.y, Math.hypot(x - o.x, z - o.z)); },
     aimAtNearest(head = false) { const now = performance.now(); const e = [...ents.en.values()].sort((a, b) => Math.hypot(a.to.x - pos.x, a.to.z - pos.z) - Math.hypot(b.to.x - pos.x, b.to.z - pos.z))[0]; if (!e) return false; const c = head ? enemyHead(e, now) : enemyCenter(e, now); api.aimAt(c.x, c.y, c.z); return true; },
     aimAtPlayer(name, head = false) { const p = [...ents.pl.values()].find((q) => q.name === name); if (!p) return false; const c = cur(p, performance.now()); api.aimAt(c.x, c.y + (head ? 1.62 : 1), c.z); return true; },

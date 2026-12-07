@@ -31,6 +31,15 @@ export function createAudio() {
     if (far > 0) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6000 - 5200 * Math.min(1, far); g.connect(lp).connect(sfx); } else g.connect(sfx);
     return g;
   };
+  // Stereo panning helper for directional incoming hits.
+  const panBus = (pan = 0) => {
+    const p = Math.max(-0.9, Math.min(0.9, Number(pan) || 0));
+    if (!p || !ctx.createStereoPanner) return sfx;
+    const sp = ctx.createStereoPanner();
+    sp.pan.value = p;
+    sp.connect(sfx);
+    return sp;
+  };
   const horn = (t, n, dur, v) => {
     const f = midi(n), out = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 2;
     lp.frequency.setValueAtTime(600, t); lp.frequency.linearRampToValueAtTime(2600, t + 0.05); lp.frequency.linearRampToValueAtTime(1700, t + dur);
@@ -104,9 +113,26 @@ export function createAudio() {
     hitBot() { const t = ctx.currentTime; tone(sfx, t, 0.12, 1300 + Math.random() * 400, { type: 'square', v: 0.07 }); tone(sfx, t, 0.15, 2100, { type: 'triangle', v: 0.06 }); },
     die(kind) { const t = ctx.currentTime; if (kind === 'luchabot') { for (let k = 0; k < 4; k++) tone(sfx, t + k * 0.05, 0.15, 1600 - k * 300, { type: 'square', v: 0.08 }); nz(sfx, t, 0.3, { f: 3000, q: 2, v: 0.25 }); } else { tone(sfx, t, 0.3, 900, { f2: 1500, type: 'triangle', v: 0.25 }); nz(sfx, t + 0.05, 0.3, { type: 'highpass', f: 4000, v: 0.2 }); } },
     bolt() { tone(sfx, ctx.currentTime, 0.18, 600, { f2: 1400, type: 'sawtooth', v: 0.06 }); },
-    shieldHit() { tone(sfx, ctx.currentTime, 0.12, 1900, { f2: 1200, type: 'sine', v: 0.22 }); },
-    hurt() { nz(sfx, ctx.currentTime, 0.12, { f: 300, q: 1, v: 0.5 }); },
-    shieldDown() { const t = ctx.currentTime; for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.16, 0.1, 880, { type: 'square', v: 0.12 }); },
+    shieldHit(pan = 0, k = 0.6) {
+      const t = ctx.currentTime, out = panBus(pan), amp = 0.65 + 0.35 * Math.max(0, Math.min(1, k));
+      tone(out, t, 0.14, 2100, { f2: 820, type: 'sawtooth', v: 0.16 * amp });
+      tone(out, t, 0.13, 1450, { f2: 560, type: 'sine', v: 0.22 * amp });
+      nz(out, t, 0.06, { type: 'highpass', f: 2400, v: 0.28 * amp });
+      tone(out, t, 0.1, 150, { f2: 56, type: 'triangle', v: 0.26 * amp });
+    },
+    hurt(pan = 0, k = 0.7) {
+      const t = ctx.currentTime, out = panBus(pan), amp = 0.7 + 0.35 * Math.max(0, Math.min(1, k));
+      tone(out, t, 0.16, 135, { f2: 40, type: 'sine', v: 0.45 * amp });
+      tone(out, t, 0.14, 210, { f2: 72, type: 'triangle', v: 0.28 * amp });
+      nz(out, t, 0.14, { type: 'bandpass', f: 480, q: 1.1, v: 0.55 * amp });
+      nz(out, t, 0.06, { f: 1850, q: 1.5, v: 0.35 * amp });
+    },
+    shieldDown() {
+      const t = ctx.currentTime;
+      for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.14, 0.09, 880, { type: 'square', v: 0.16 });
+      nz(sfx, t, 0.32, { type: 'bandpass', f: 2400, f2: 320, q: 1.4, v: 0.38 });
+      tone(sfx, t, 0.3, 620, { f2: 140, type: 'sawtooth', v: 0.18 });
+    },
     alarm() { tone(sfx, ctx.currentTime, 0.08, 1100, { type: 'square', v: 0.07 }); },
     recharge() { tone(sfx, ctx.currentTime, 1.1, 300, { f2: 1600, type: 'sine', v: 0.18, a: 0.08 }); },
     pickup() { const t = ctx.currentTime; tone(sfx, t, 0.08, 1320, { type: 'triangle', v: 0.2 }); tone(sfx, t + 0.07, 0.12, 1760, { type: 'triangle', v: 0.2 }); },

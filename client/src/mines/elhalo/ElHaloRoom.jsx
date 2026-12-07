@@ -329,7 +329,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         <canvas ref={canvas} className="elh-canvas" data-test="elhalo-canvas" />
         <div className={`elh-hud${over ? ' is-over' : ''}`} aria-hidden={m !== 'playing' || over}>
           <div className="elh-vig" data-h="vig" />
-          <div className="elh-dir" data-h="dir"><span /></div>
+          <div className="elh-dmg-edges" data-h="dmgedges" data-test="elhalo-dmg-edges"><i className="top" data-h="dmgT" /><i className="right" data-h="dmgR" /><i className="bottom" data-h="dmgB" /><i className="left" data-h="dmgL" /></div>
+          <div className="elh-dir" data-h="dir" data-test="elhalo-dmg-dir"><span data-h="dir0" /><span data-h="dir1" /><span data-h="dir2" /><span data-h="dir3" /></div>
           <div className="elh-top">
             <div className="elh-score"><b data-h="score" data-test="elhalo-pts">0</b><small data-en="WAVE">{english ? 'WAVE' : 'OLEADA'} <span data-h="wave">1</span></small><small className="elh-left" data-h="left" /></div>
             <div className="elh-bars" data-h="bars" data-test="elhalo-shield">

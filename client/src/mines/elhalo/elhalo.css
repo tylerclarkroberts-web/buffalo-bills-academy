@@ -78,8 +78,23 @@
 /* low health: a red edge that beats like a heart. The middle stays clear, so the horde and the reticle still read. */
 .elh-vig.low { opacity: 1; background: radial-gradient(ellipse at center, transparent 55%, rgba(255,24,58,.45) 100%); animation: elh-low 1.15s ease-in-out infinite; }
 @keyframes elh-low { 0%, 100% { opacity: .4; } 10% { opacity: 1; } 22% { opacity: .5; } 32% { opacity: .85; } 48% { opacity: .4; } }
-.elh-dir { position: absolute; left: 50%; top: 50%; width: 180px; height: 180px; margin: -90px 0 0 -90px; opacity: 0; }
-.elh-dir span { position: absolute; left: 50%; top: 0; width: 0; height: 0; margin-left: -14px; border: 14px solid transparent; border-bottom: 18px solid rgba(255,40,70,.85); border-top: 0; }
+.elh-dir { position: absolute; left: 50%; top: 50%; width: min(216px, 50vmin); height: min(216px, 50vmin); transform: translate(-50%, -50%); pointer-events: none; }
+.elh-dir span { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.elh-dir span::before { content: ''; position: absolute; left: 50%; top: 0; width: 62px; height: 20px; margin-left: -31px;
+  border-top: 4px solid rgba(255,38,66,.92); border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  filter: drop-shadow(0 0 6px rgba(255,18,48,.75)); }
+.elh-dir span.flesh::before { border-top-width: 5px; border-top-color: #ff1a40; }
+.elh-dmg-edges { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.elh-dmg-edges i { position: absolute; opacity: 0; pointer-events: none; will-change: opacity; }
+.elh-dmg-edges .left { left: 0; top: 0; bottom: 0; width: min(22vw, 155px);
+  background: radial-gradient(ellipse 100% 78% at 0% 50%, rgba(255,24,52,.84) 0%, rgba(255,18,46,.38) 50%, transparent 100%); }
+.elh-dmg-edges .right { right: 0; top: 0; bottom: 0; width: min(22vw, 155px);
+  background: radial-gradient(ellipse 100% 78% at 100% 50%, rgba(255,24,52,.84) 0%, rgba(255,18,46,.38) 50%, transparent 100%); }
+.elh-dmg-edges .bottom { left: 0; right: 0; bottom: 0; height: min(25vh, 170px);
+  background: radial-gradient(ellipse 82% 100% at 50% 100%, rgba(255,22,50,.88) 0%, rgba(255,18,46,.42) 52%, transparent 100%); }
+.elh-dmg-edges .top { left: 0; right: 0; top: 0; height: min(19vh, 130px);
+  background: radial-gradient(ellipse 78% 100% at 50% 0%, rgba(255,28,56,.75) 0%, rgba(255,20,48,.32) 48%, transparent 100%); }
+.elh-dmg-edges.flesh { filter: saturate(1.18); }
 
 .elh-card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; color: #ffe9d0; background: radial-gradient(ellipse at center, rgba(29,15,36,.25), rgba(29,15,36,.75)); }
 .elh-title { justify-content: flex-end; padding-bottom: max(6vh, 24px); background: linear-gradient(180deg, rgba(29,15,36,0) 40%, rgba(29,15,36,.8)); }
@@ -326,7 +341,7 @@
 
 /* end-of-round leaderboard: tight, no scroll, sits above the pad on phones */
 .elh-hud.is-over .elh-down, .elh-hud.is-over .elh-reticle, .elh-hud.is-over .elh-bleed,
-.elh-hud.is-over .elh-prompt, .elh-hud.is-over .elh-pbar, .elh-hud.is-over .elh-dir { opacity: 0 !important; visibility: hidden; }
+.elh-hud.is-over .elh-prompt, .elh-hud.is-over .elh-pbar, .elh-hud.is-over .elh-dir, .elh-hud.is-over .elh-dmg-edges { opacity: 0 !important; visibility: hidden; }
 .elh-over { z-index: 6; pointer-events: auto; gap: 6px; padding: 10px 12px max(12px, var(--safe-b));
   background: radial-gradient(ellipse at center, rgba(29,15,36,.88), rgba(29,15,36,.96)); justify-content: center; overflow: hidden; }
 .elh-over .elh-logo.sm { font-size: clamp(22px, 6.4vw, 44px); }
