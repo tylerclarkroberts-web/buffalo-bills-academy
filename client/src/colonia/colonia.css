@@ -319,11 +319,38 @@
 
 .co-opt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.co-opt-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.co-opt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.co-opt-head small {
+  font-size: 12px;
+  color: #93c5fd;
+  font-weight: 700;
+}
+
+.co-map-desc {
+  font-size: 12px;
+  font-weight: 500;
+  color: #94a3b8;
+  line-height: 1.3;
 }
 
 .co-mini {
@@ -331,14 +358,19 @@
   gap: 6px;
 }
 
+.co-mini-wrap {
+  flex-wrap: wrap;
+}
+
 .co-mini button {
   min-width: 40px;
   min-height: 40px;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border-radius: 9px;
   border: 1px solid rgba(148, 163, 184, 0.3);
   background: rgba(15, 23, 42, 0.85);
   color: #cbd5e1;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -507,15 +539,60 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: rgba(8, 12, 22, 0.72);
+  padding: 2px 7px 2px 4px;
+  border-radius: 8px;
+  background: rgba(8, 12, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   color: #ffffff;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.01em;
   text-shadow: 0 1px 3px #000;
   white-space: nowrap;
+}
+
+.co-city-tag.my-cap .co-city-name {
+  border: 1.5px solid #facc15;
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.94), rgba(15, 23, 42, 0.96));
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.4);
+}
+
+.co-cbadge {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  color: #fde047;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.co-cbadge.cap.mine {
+  border-color: #fde047;
+  box-shadow: 0 0 6px rgba(250, 204, 21, 0.7);
+}
+
+.co-cbadge.net {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.co-cbadge-svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
+
+.co-home-tag {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #facc15;
+  color: #0f172a;
+  font-size: 9px;
+  font-weight: 900;
+  text-shadow: none;
+  letter-spacing: 0.03em;
 }
 
 .co-city-name em {
@@ -1059,6 +1136,7 @@
 }
 
 .co-orb {
+  position: relative;
   width: clamp(46px, 12vw, 58px);
   height: clamp(46px, 12vw, 58px);
   border-radius: 50%;
@@ -1180,25 +1258,118 @@
   flex: 1;
 }
 
+.co-colonies-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .co-colonies {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.co-colonies > div {
-  display: grid;
-  grid-template-columns: 12px 1fr auto auto auto;
-  align-items: center;
-  gap: 8px;
+.co-col-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding: 7px 10px;
   border-radius: 10px;
-  background: rgba(30, 41, 59, 0.6);
+  background: rgba(30, 41, 59, 0.65);
   font-size: 13px;
 }
 
-.co-colonies > div.out {
+.co-col-row.out {
   opacity: 0.45;
+}
+
+.co-col-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.co-col-main > b:last-child {
+  margin-left: auto;
+}
+
+.co-col-turn {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.co-col-dip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 18px;
+}
+
+.co-rel-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.co-rel-pill.peace {
+  background: rgba(34, 197, 94, 0.2);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  color: #86efac;
+}
+
+.co-rel-pill.war {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+.co-dip-warn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.co-dip-warn small {
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.co-other-treaties {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.co-dip-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: min(520px, 94vw);
+  background: rgba(15, 23, 42, 0.94);
+  border: 1.5px solid #4ade80;
+  color: #f8fafc;
+}
+
+.co-orb-pip {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #4ade80;
+  border: 2px solid #090d16;
 }
 
 .co-colonies i {

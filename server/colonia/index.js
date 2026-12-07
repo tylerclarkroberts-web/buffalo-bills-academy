@@ -8,7 +8,7 @@ import { GameError } from '../engine/game.js';
 import { BY_ID, givenName, levelFor } from '../engine/creatures.js';
 import { BUG_ITEMS } from '../catalog/bug.js';
 import { shinyPal } from '../engine/shiny.js';
-import { newGame, apply, forfeit, viewFor, sawEvent, scrubEvent, RuleError, TRIBES, SIZES, WIN_MODES } from './rules.js';
+import { newGame, apply, forfeit, viewFor, sawEvent, scrubEvent, RuleError, TRIBES, SIZES, MAP_TYPES, WIN_MODES } from './rules.js';
 import { playTurn } from './ai.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -105,8 +105,10 @@ export class Colonia {
     if (mode === 'cpu') for (const t of Object.values(this.doc.tables)) if (t.mode === 'cpu' && t.hostId === p.id && t.status !== 'closed') t.status = 'closed';
     this.prune();
     let code; do { code = Array.from({ length: 6 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join(''); } while (this.doc.tables[code]);
+    const sizeKey = SIZES[body.size] ? body.size : (body.size === 'medium' ? 'normal' : null);
+    const mapType = MAP_TYPES[body.mapType] ? body.mapType : 'lakes';
     const t = { code, mode, name: clean(body.name, 32) || (mode === 'cpu' ? `${p.name} vs CPU` : `${p.name}'s Colonia`), hostId: p.id, hostName: p.name, createdAt: this.now(),
-      status: 'lobby', settings: { cpu, size: SIZES[body.size] ? body.size : null, win: WIN_MODES[win] ? win : 'score' }, seats: [], state: null, log: [], logN: 0, deadline: null, turnAt: null, result: null, seq: 0 };
+      status: 'lobby', settings: { cpu, size: sizeKey, mapType, win: WIN_MODES[win] ? win : 'score' }, seats: [], state: null, log: [], logN: 0, deadline: null, turnAt: null, result: null, seq: 0 };
     this.doc.tables[code] = t;
     this.sit(t, p, body.tribe);
     if (mode === 'cpu') return this.start(p, code);
@@ -139,7 +141,9 @@ export class Colonia {
     for (const s of t.seats) if (!s.bot) s.hero = this.heroOf({ id: s.id }) || s.hero || null;
     for (let k = 0; k < t.settings.cpu && t.seats.length < MAX_PLAYERS; k++) { const tribe = this.freeTribe(t, null, true); t.seats.push({ id: `coloniabot-${k}`, name: `CPU ${TRIBES[tribe].name}`, bot: true, tribe, skips: 0, seen: 0 }); }
     if (t.seats.length < 2) throw new GameError('Colonia needs two colonies. Add a CPU or wait for a friend.', 409);
-    t.state = newGame({ seed: this.seedFn(), tribes: t.seats.map((s) => s.tribe), size: SIZES[t.settings.size], win: t.settings.win || 'score' }); // no size picked: 11 for two colonies, 15 for more
+    const sizeVal = SIZES[t.settings.size] || (t.settings.size === 'medium' ? SIZES.normal : undefined);
+    const mapType = MAP_TYPES[t.settings.mapType] ? t.settings.mapType : 'lakes';
+    t.state = newGame({ seed: this.seedFn(), tribes: t.seats.map((s) => s.tribe), size: sizeVal, win: t.settings.win || 'score', mapType });
     t.state.nameSeed = this.seedFn();
     t.status = 'playing'; t.startedAt = this.now();
     this.afterTurn(t);

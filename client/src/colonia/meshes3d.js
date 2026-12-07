@@ -508,7 +508,7 @@ export function mountainHeight(idx, hasBuilding = false) {
 
 // Ground-level Y for 1x1 tile perimeter frames so selection/cursor squares wrap around tiles instead of floating
 export function tileFrameY(tile) {
-  return tile?.t === 'water' ? -0.025 : 0.012;
+  return tile?.t === 'water' && tile?.b !== 'bridge' ? -0.025 : 0.012;
 }
 
 const BUILD_MARKER_Y = {
@@ -538,12 +538,17 @@ const BUILD_MARKER_Y = {
   mine: 0.44,
   stone: 0.38,
   port: 0.34,
+  bridge: 0.16,
 };
 
-// Elevation-aware perch for move bullseyes so they sit atop mountains (+ any rock building), ruins, forests, and city courtyards
+// Elevation-aware perch for move bullseyes so they sit atop mountains (+ any rock building), ruins, forests, bridges, and city courtyards
 export function markerTransform(tile, mound = null, idx = 0) {
   if (!tile) return { ox: 0, oy: 0.04, oz: 0 };
-  if (tile.t === 'water') return { ox: 0, oy: (tile.b === 'port' || tile.b === 'buoy') ? 0.055 : (tile.b ? (BUILD_MARKER_Y[tile.b] ?? 0.14) : -0.015), oz: 0 };
+  if (tile.t === 'water') {
+    if (tile.b === 'bridge') return { ox: 0, oy: BUILD_MARKER_Y.bridge, oz: 0 };
+    if (tile.ruin) return { ox: 0, oy: 0.34, oz: 0 };
+    return { ox: 0, oy: (tile.b === 'port' || tile.b === 'buoy') ? 0.055 : (tile.b ? (BUILD_MARKER_Y[tile.b] ?? 0.14) : -0.015), oz: 0 };
+  }
   if (mound) return { ox: 0.21, oy: (mound.wall ? 0.115 : 0.035) + 0.028, oz: 0.21 };
   if (tile.t === 'rock') return { ox: 0, oy: mountainHeight(idx, !!tile.b) + (tile.b ? (BUILD_MARKER_Y[tile.b] ?? 0.34) : 0.028), oz: 0 };
   if (tile.ruin) return { ox: 0, oy: 0.34, oz: 0 };
@@ -587,10 +592,10 @@ export function buildTileFrameGeometry({ outer = 0.495, band = 0.062, height = 0
   return merged;
 }
 
-// Where a unit stands on a tile so it perches clearly on the front-right courtyard of cities or atop mountains without clipping
+// Where a unit stands on a tile so it perches clearly on the front-right courtyard of cities, atop mountains, or on bridges
 export function unitStandTransform(tile, mound, idx, isRaft = false) {
   if (!tile) return { ox: 0, oy: 0, oz: 0 };
-  if (tile.t === 'water') return { ox: 0, oy: -0.05, oz: 0 };
+  if (tile.t === 'water') return { ox: 0, oy: tile.b === 'bridge' && !isRaft ? 0.055 : -0.05, oz: 0 };
   if (mound && !isRaft) return { ox: 0.21, oy: mound.wall ? 0.115 : 0.035, oz: 0.21 };
   if (tile.t === 'rock' && !isRaft) {
     return { ox: 0, oy: mountainHeight(idx, !!tile.b), oz: 0 };
@@ -600,7 +605,7 @@ export function unitStandTransform(tile, mound, idx, isRaft = false) {
 
 export function citySignature(m, tile) {
   if (!m || !tile) return '';
-  return `${m.owner}:${m.level}:${m.wall ? 1 : 0}:${m.shop ? 1 : 0}:${m.parks || 0}:${tile.c || ''}`;
+  return `${m.owner}:${m.cap >= 0 ? 1 : 0}:${m.level}:${m.wall ? 1 : 0}:${m.shop ? 1 : 0}:${m.parks || 0}:${m.embassies?.length || 0}:${tile.c || ''}`;
 }
 
 const mixA = new THREE.Color();
@@ -678,8 +683,9 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null) 
   const wingScale = 0.22 + Math.min(4, lvl - 1) * 0.022;
 
   // All structures placed in non-overlapping back-left slots keeping >=0.30 clearance from (0.21, 0.21)
+  const isCap = m.cap >= 0 && m.owner >= 0;
   const nodes = [
-    { kind: 'keep', x: -0.17, z: -0.18, s: keepScale, flag: lvl >= 2 },
+    { kind: 'keep', x: -0.17, z: -0.18, s: keepScale, flag: lvl >= 2 || isCap, crown: isCap },
     { kind: 'wing', x: -0.29, z: 0.02, s: wingScale, ry: 0.4 },
   ];
   if (lvl >= 2) {
@@ -801,8 +807,15 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null) 
         }
       }
       const poleY = keepTopY - 0.015;
-      addCyl(parts, 0.011, 0.11, nd.x, poleY + 0.055, nd.z, 0x5c3a1d, 4);
-      addBox(parts, 0.085, 0.045, 0.014, nd.x + 0.04, poleY + 0.09, nd.z, accentHex);
+      if (nd.crown) {
+        addCyl(parts, 0.014, 0.2, nd.x, poleY + 0.1, nd.z, gold, 6);
+        addBox(parts, 0.125, 0.065, 0.016, nd.x + 0.06, poleY + 0.145, nd.z, accentHex);
+        addCyl(parts, 0.032, 0.03, nd.x, poleY + 0.215, nd.z, gold, 6);
+        parts.push([xf(OCTA, nd.x, poleY + 0.255, nd.z, 0, 0, 0, 0.028, 0.034, 0.028), gold]);
+      } else {
+        addCyl(parts, 0.011, 0.11, nd.x, poleY + 0.055, nd.z, 0x5c3a1d, 4);
+        addBox(parts, 0.085, 0.045, 0.014, nd.x + 0.04, poleY + 0.09, nd.z, accentHex);
+      }
     }
   }
 
@@ -850,6 +863,16 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null) 
       z: pz,
       scale: 0.21,
       mapColor: (hex, idx) => (idx === 0 ? gold : 0x94a3b8),
+    });
+  }
+
+  if (m.embassies?.length) {
+    stampMesh(parts, 'bldg_market', {
+      x: 0.28,
+      y: baseY,
+      z: -0.32,
+      scale: 0.18,
+      mapColor: recolorCastle(0xf8fafc, gold),
     });
   }
 
@@ -1017,6 +1040,12 @@ function addResource(parts, res, x, z) {
       scale: 0.17,
       mapColor: (hex, idx) => (idx % 2 === 0 ? 0x7dd3fc : 0xfde047),
     });
+  } else if (res === 'amber') {
+    // Gleaming sunken fossilized amber pearl resting on a coral-shell cradle
+    addCyl(parts, 0.18, 0.016, x, -0.046, z, 0x94a3b8, 8);
+    addDome(parts, 0.11, 0.045, 0.11, x, -0.04, z, 0xd97706);
+    parts.push([xf(OCTA, x, 0.02, z, 0.3, 0.5, 0, 0.085, 0.095, 0.085), 0xfbbf24]);
+    parts.push([xf(ICO0, x + 0.07, -0.02, z + 0.05, 0, 0, 0, 0.036, 0.036, 0.036), 0xfef08a]);
   } else if (res === 'quartz') {
     addCyl(parts, 0.2, 0.036, x, 0.018, z + 0.12, 0x64748b, 6);
     stampMesh(parts, 'prop_crystal', {
@@ -1029,7 +1058,7 @@ function addResource(parts, res, x, z) {
   }
 }
 
-export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed) {
+export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew') {
   const accent = ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#f59e0b';
   const accentHex = new THREE.Color(accent).getHex();
   // Rock buildings perch flush atop the truncated mountain peak instead of sinking at y=0.25
@@ -1090,6 +1119,17 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed) {
     stampMesh(parts, 'bldg_dock', { x, y: -0.055, z, scale: 0.62 });
     addCyl(parts, 0.02, 0.3, x + 0.18, 0.16, z - 0.12, 0x5c3a1d, 6);
     addBox(parts, 0.15, 0.095, 0.02, x + 0.11, 0.26, z - 0.12, accentHex);
+  } else if (b === 'bridge') {
+    const ns = dir === 'ns';
+    // Masonry piers + arched timber plank deck + team-trimmed side rails fitting inside 1x1 tile
+    for (const [px, pz] of ns ? [[-0.2, -0.34], [0.2, -0.34], [-0.2, 0.34], [0.2, 0.34]] : [[-0.34, -0.2], [-0.34, 0.2], [0.34, -0.2], [0.34, 0.2]]) {
+      addBox(parts, 0.08, 0.14, 0.08, x + px, -0.02, z + pz, 0x475569);
+    }
+    addBox(parts, ns ? 0.44 : 0.9, 0.04, ns ? 0.9 : 0.44, x, 0.03, z, 0x78350f);
+    addBox(parts, ns ? 0.36 : 0.88, 0.035, ns ? 0.88 : 0.36, x, 0.055, z, 0xd6a670);
+    for (const sgn of [-1, 1]) {
+      addBox(parts, ns ? 0.045 : 0.88, 0.065, ns ? 0.88 : 0.045, x + (ns ? sgn * 0.2 : 0), 0.085, z + (ns ? 0 : sgn * 0.2), accentHex);
+    }
   } else if (b === 'compost') {
     addBox(parts, 0.56, 0.045, 0.56, x, 0.022, z, 0x6c4c29);
     for (const [px, pz, w, d] of [[0, 0.24, 0.5, 0.045], [0, -0.24, 0.5, 0.045], [-0.24, 0, 0.045, 0.5], [0.24, 0, 0.045, 0.5]]) {
@@ -1313,9 +1353,9 @@ export function roadLinksFor(g, x, y) {
   const S = g.size;
   const tile = x >= 0 && y >= 0 && x < S && y < S ? g.tiles[y * S + x] : null;
   const isSeaHub = (nt) => !!nt && (nt.b === 'port' || nt.b === 'buoy');
-  if (!tile || (!tile.road && tile.m == null && !isSeaHub(tile))) return [];
+  if (!tile || (!tile.road && tile.b !== 'bridge' && tile.m == null && !isSeaHub(tile))) return [];
   const tAt = (nx, ny) => (nx >= 0 && ny >= 0 && nx < S && ny < S ? g.tiles[ny * S + nx] : null);
-  const isNet = (nt) => !!nt && (nt.road || nt.m != null || isSeaHub(nt));
+  const isNet = (nt) => !!nt && (nt.road || nt.b === 'bridge' || nt.m != null || isSeaHub(nt));
   const links = [];
 
   for (let dz = -1; dz <= 1; dz++) {
@@ -1323,7 +1363,7 @@ export function roadLinksFor(g, x, y) {
       if (dx === 0 && dz === 0) continue;
       const nt = tAt(x + dx, y + dz);
       if (!isNet(nt)) continue;
-      const connects = tile.road || nt.road || (tile.m != null && isSeaHub(nt)) || (isSeaHub(tile) && nt.m != null);
+      const connects = tile.road || tile.b === 'bridge' || nt.road || nt.b === 'bridge' || (tile.m != null && isSeaHub(nt)) || (isSeaHub(tile) && nt.m != null);
       if (!connects) continue;
       if (dx === 0 || dz === 0) {
         links.push([dx, dz]);
@@ -1364,13 +1404,23 @@ function addRoad(parts, g, x, y, wx, wz) {
   }
 }
 
-function addRuin(parts, x, z) {
-  addBox(parts, 0.46, 0.04, 0.46, x, 0.02, z, 0x6b7280);
-  addBox(parts, 0.34, 0.022, 0.34, x, 0.05, z, 0x4b5563);
-  stampMesh(parts, 'prop_ruin_col', { x: x - 0.13, y: 0.06, z, scale: 0.26, mapColor: () => 0x9ca3af });
-  stampMesh(parts, 'prop_ruin_col', { x: x + 0.13, y: 0.06, z, ry: 1.4, scale: 0.24, mapColor: () => 0x9ca3af });
-  addBox(parts, 0.38, 0.055, 0.1, x, 0.31, z, 0x8b95a8, 0.06);
-  parts.push([xf(OCTA, x, 0.16, z, 0, 0.4, 0, 0.065, 0.085, 0.065), 0xfde047]);
+function addRuin(parts, x, z, onWater = false) {
+  // Bug-themed Ancient Husk Shrine: weathered stone & coral base + bleached chitin mandible arches + glowing amber relic cocoon
+  if (onWater) {
+    addCyl(parts, 0.31, 0.08, x, -0.01, z, 0x334155, 8);
+    addCyl(parts, 0.25, 0.045, x, 0.04, z, 0x475569, 8);
+  }
+  const dy = onWater ? 0.055 : 0;
+  addBox(parts, 0.48, 0.04, 0.48, x, dy + 0.02, z, 0x57534e);
+  addBox(parts, 0.36, 0.024, 0.36, x, dy + 0.05, z, 0x44403c);
+  // Four curved ivory-chitin fossilized carapace ribs leaning inward into a mandible arch
+  for (const [ox, oz, rz, rx] of [[-0.14, -0.09, -0.28, 0.12], [0.14, -0.09, 0.28, 0.12], [-0.14, 0.09, -0.28, -0.12], [0.14, 0.09, 0.28, -0.12]]) {
+    addBox(parts, 0.062, 0.24, 0.062, x + ox, dy + 0.15, z + oz, 0xd6d3d1, rx, 0, rz);
+  }
+  addBox(parts, 0.24, 0.048, 0.22, x, dy + 0.27, z, 0xa8a29e, 0.05);
+  // Glowing fossilized amber chrysalis core
+  parts.push([xf(OCTA, x, dy + 0.15, z, 0.1, 0.45, 0, 0.072, 0.095, 0.072), 0xfbbf24]);
+  parts.push([xf(ICO0, x, dy + 0.15, z, 0, 0, 0, 0.046, 0.046, 0.046), 0xfef08a]);
 }
 
 function ownerOfTile(g, tile) {
@@ -1420,7 +1470,7 @@ function tileSig(g, x, y) {
   const t = g.tiles[y * S + x];
   if (!t) return '.';
   const own = ownerOfTile(g, t);
-  return `${t.t.slice(0, 2)}${t.cleared ? 'x' : ''}${t.res || ''}${t.b || ''}${t.road ? 'r' : ''}${t.ruin ? 'u' : ''}${t.m ?? ''}${t.own ?? ''}:${own ?? ''}${t.c || ''}`;
+  return `${t.t.slice(0, 2)}${t.deep ? 'd' : ''}${t.cleared ? 'x' : ''}${t.res || ''}${t.b || ''}${t.bridgeDir || ''}${t.road ? 'r' : ''}${t.ruin ? 'u' : ''}${t.m ?? ''}${t.own ?? ''}:${own ?? ''}${t.c || ''}`;
 }
 
 export function chunkSignature(g, cx, cy) {
@@ -1458,8 +1508,6 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
   const half = (S - 1) / 2;
   const solidParts = [];
   const waterParts = [];
-  const tAt = (x, y) => (x >= 0 && y >= 0 && x < S && y < S ? g.tiles[y * S + x] : null);
-  const isLand = (t) => t && t.t !== 'water';
 
   const x0 = cx * CHUNK_SIZE;
   const y0 = cy * CHUNK_SIZE;
@@ -1482,11 +1530,13 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
       const checker = (x + y) % 2 === 0;
 
       if (tile.t === 'water') {
-        const nearLand = [tAt(x + 1, y), tAt(x - 1, y), tAt(x, y + 1), tAt(x, y - 1)].some(isLand);
-        addBox(solidParts, 1.0, 0.12, 1.0, wx, -0.22, wz, nearLand ? 0x1f628e : 0x123e61);
-        addBox(waterParts, 1.0, 0.11, 1.0, wx, -0.09, wz, nearLand ? cli.shallow : cli.deep);
-        if (tile.res === 'fish' && !tile.b) addResource(solidParts, 'fish', wx, wz);
-        if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, ownerOfTile(g, tile), idx);
+        const shallow = !tile.deep;
+        addBox(solidParts, 1.0, 0.12, 1.0, wx, -0.22, wz, shallow ? 0x1f628e : 0x123e61);
+        addBox(waterParts, 1.0, 0.11, 1.0, wx, -0.09, wz, shallow ? cli.shallow : cli.deep);
+        if ((tile.res === 'fish' || tile.res === 'amber') && !tile.b && !tile.ruin) addResource(solidParts, tile.res, wx, wz);
+        if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, ownerOfTile(g, tile), idx, tile.bridgeDir || 'ew');
+        if (tile.ruin) addRuin(solidParts, wx, wz, true);
+        if (tile.road && tile.b !== 'bridge') addRoad(solidParts, g, x, y, wx, wz);
         addTileBorders(solidParts, g, x, y, wx, wz);
         continue;
       }

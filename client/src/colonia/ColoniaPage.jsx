@@ -4,10 +4,11 @@ import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
 import {
-  TRIBES, SIZES, WIN_MODES, unitCost, UNITS, TECHS, GATHER, BUILD, ROAD, PICK, SKILLS, BRANCHES,
-  buildCost, buildPop, canGather, canResearch, gatherPop,
-  statsOf, unitOf, canUse, picksFor, canBuild, maxHp, reachable, targets, strike, canCapture, canHeal,
-  healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
+  TRIBES, SIZES, MAP_TYPES, WIN_MODES, EMBASSY_COST, AMBER_SUGAR,
+  unitCost, UNITS, TECHS, GATHER, BUILD, ROAD, PICK, SKILLS, BRANCHES,
+  armyCount, atPeace, hasMet, buildCost, buildPop, canGather, canResearch, gatherPop,
+  statsOf, unitOf, canUse, picksFor, canBuild, maxHp, reachable, targets, strike,
+  canCapture, canExamine, canInfiltrate, canHeal, healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
 } from '../../../server/colonia/rules.js';
 import { COLORS, DEFAULT_YAW, createBoardStage, makeTimeline, screenDirToGridDelta } from './board.js';
 import { cityName } from './meshes3d.js';
@@ -23,20 +24,20 @@ import './colonia.css';
 const TRIBE_IDS = Object.keys(TRIBES);
 const REGULAR_IDS = TRIBE_IDS.filter((id) => !TRIBES[id].special);
 const SPECIAL_IDS = TRIBE_IDS.filter((id) => TRIBES[id].special);
-const LAND_NAME = { field: 'Field', forest: 'Woods', rock: 'Mountain', water: 'Ocean' };
+const LAND_NAME = { field: 'Field', forest: 'Woods', rock: 'Mountain', water: 'Water' };
 const TECH_UNIT = Object.fromEntries(Object.entries(UNITS).filter(([, U]) => U.tech && U.tech !== 'never').map(([k, U]) => [U.tech, k]));
 const BUILD_ICON = {
-  garden: '🍄', tap: '🍯', mine: '💎', port: '⚓', compost: '🌿', works: '⚗️', kiln: '🔥',
+  garden: '🍄', tap: '🍯', mine: '💎', port: '⚓', bridge: '🌉', compost: '🌿', works: '⚗️', kiln: '🔥',
   brood: '🥚', stone: '🪨', canopy: '🏡', vent: '🌋',
   granary: '🌾', midden: '🪵', gallery: '🖼', gall: '🔮', weir: '🧺', gravel: '🪨',
   aphidary: '🌱', lamproom: '🏮', twignursery: '🪹', scalestore: '🦋', sawmill: '🪚',
   buoy: '🛟', hostel: '🛏', larder: '🧀', snare: '🕸',
 };
-const GATHER_ICON = { crumb: '🍏', aphid: '🐛', fish: '🐟' };
+const GATHER_ICON = { crumb: '🍏', aphid: '🐛', fish: '🐟', amber: '🟡' };
 const TECH_ICON = {
   forage: '🍏', ranch: '🐛', garden: '🍄', compost: '🌿',
   climb: '⛰', quarry: '💎', blast: '💣',
-  shell: '🛡', spit: '🧪', wings: '🦋', frenzy: '⚔',
+  shell: '🛡', spit: '🧪', wings: '🦋', frenzy: '⚔', strategy: '🕊', diplomacy: '🗡',
   fish: '🐟', raft: '⛵', warship: '⚓',
   scout: '🔭', trail: '🪨', ambush: '🦂',
 };
@@ -113,6 +114,26 @@ function TrailSvg({ className = 'co-svg-ico' }) {
       <circle cx="11" cy="25.5" r="1.4" fill="#c7b293" />
       <circle cx="18.5" cy="21" r="1.4" fill="#c7b293" />
       <circle cx="25.5" cy="14" r="1.4" fill="#c7b293" />
+    </svg>
+  );
+}
+
+function CrownBadgeSvg() {
+  return (
+    <svg viewBox="0 0 16 16" className="co-cbadge-svg" aria-hidden="true">
+      <path d="M2 12 L2.5 5.5 L5.5 8 L8 3.5 L10.5 8 L13.5 5.5 L14 12 Z" fill="currentColor" stroke="#0f172a" strokeWidth="0.9" strokeLinejoin="round" />
+      <rect x="2.5" y="12" width="11" height="1.8" rx="0.7" fill="currentColor" />
+    </svg>
+  );
+}
+
+function NetworkBadgeSvg() {
+  return (
+    <svg viewBox="0 0 16 16" className="co-cbadge-svg" aria-hidden="true">
+      <path d="M8 4 L4 11.5 L12 11.5 Z" stroke="currentColor" strokeWidth="1.5" fill="none" />
+      <circle cx="8" cy="4" r="2.1" fill="#ffffff" />
+      <circle cx="4" cy="11.5" r="2.1" fill="#ffffff" />
+      <circle cx="12" cy="11.5" r="2.1" fill="#ffffff" />
     </svg>
   );
 }
@@ -195,6 +216,7 @@ function Front() {
   const [tribe, setTribe] = useState(TRIBE_IDS[0]);
   const [cpu, setCpu] = useState(1);
   const [size, setSize] = useState('small');
+  const [mapType, setMapType] = useState('lakes');
   const [win, setWin] = useState('might');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -221,7 +243,7 @@ function Front() {
     setBusy(true);
     setErr('');
     try {
-      const v = await api('POST', '/colonia/tables', { mode, tribe, size, win, cpu: mode === 'cpu' ? cpu : 0 });
+      const v = await api('POST', '/colonia/tables', { mode, tribe, size, mapType, win, cpu: mode === 'cpu' ? cpu : 0 });
       refreshTurns();
       navigate(`/colonia/${v.code}`);
     } catch (e) {
@@ -275,12 +297,29 @@ function Front() {
         )}
 
         <div className="co-opt">
-          <span>Map</span>
-          <span className="co-mini">
+          <span>Map size</span>
+          <span className="co-mini co-mini-wrap">
             {Object.keys(SIZES).map((k) => (
-              <button key={k} type="button" className={size === k ? 'on' : ''} onClick={() => setSize(k)} aria-label={`${k} map, ${SIZES[k]} by ${SIZES[k]}`}>{SIZES[k]}</button>
+              <button key={k} type="button" className={size === k ? 'on' : ''} onClick={() => setSize(k)} aria-label={`${k} map, ${SIZES[k]} by ${SIZES[k]}`}>
+                {k[0].toUpperCase() + k.slice(1)} · {SIZES[k]}
+              </button>
             ))}
           </span>
+        </div>
+
+        <div className="co-opt co-opt-col">
+          <div className="co-opt-head">
+            <span>Map type</span>
+            <small>{MAP_TYPES[mapType]?.name}</small>
+          </div>
+          <span className="co-mini co-mini-wrap" role="radiogroup" aria-label="Map type">
+            {Object.entries(MAP_TYPES).map(([k, M]) => (
+              <button key={k} type="button" role="radio" aria-checked={mapType === k} className={mapType === k ? 'on' : ''} onClick={() => setMapType(k)}>
+                {M.short}
+              </button>
+            ))}
+          </span>
+          <small className="co-map-desc">{MAP_TYPES[mapType]?.desc}</small>
         </div>
 
         <div className="co-opt">
@@ -323,7 +362,7 @@ function Lobby({ v, act, busy, err }) {
       </div>
       <h2 className="co-room-name">{v.name}</h2>
       <section className="co-setup">
-        <p className="co-note">{WIN_MODES[v.settings?.win || 'score']} · {v.settings?.size ? `${SIZES[v.settings.size]}×${SIZES[v.settings.size]}` : 'Auto map'}</p>
+        <p className="co-note">{WIN_MODES[v.settings?.win || 'score']} · {MAP_TYPES[v.settings?.mapType || 'lakes']?.name} · {v.settings?.size ? `${SIZES[v.settings.size] || 16}×${SIZES[v.settings.size] || 16}` : 'Auto map'}</p>
         {v.seats.map((s, i) => (
           <div key={i} className="co-seat">
             <i style={{ background: COLORS[i] }} />
@@ -357,22 +396,95 @@ function Lobby({ v, act, busy, err }) {
   );
 }
 
-function Colonies({ v }) {
+function Colonies({ v, my = false, busy = false, onAct = null }) {
+  const [confirmBreak, setConfirmBreak] = useState(null);
   const g = v.game;
+  const me = v.me;
+  const P = g.players[me];
+  const hasStrategy = my && has(g, me, 'strategy');
+  const hasDip = my && has(g, me, 'diplomacy');
+  const capOf = (p) => g.mounds.find((m) => m && m.owner === p && m.cap >= 0);
+
   return (
-    <div className="co-colonies">
-      {v.seats.map((s, i) => (
-        <div key={i} className={g.players[i].alive ? '' : 'out'}>
-          <i style={{ background: COLORS[i] }} />
-          <b>{s.name}{i === v.me ? ' (you)' : ''}</b>
-          <span className="co-seat-tribe">
-            <i className="co-swatch" style={{ background: TRIBES[s.tribe]?.color }} />
-            {TRIBES[s.tribe]?.short}
-          </span>
-          <span>{s.left ? 'walked off' : !g.players[i].alive ? 'wiped out' : v.status === 'playing' && g.up === i ? (i === v.me ? 'your go' : 'their go') : ''}</span>
-          <b>{g.players[i].score.toLocaleString()}</b>
+    <div className="co-colonies-wrap">
+      <div className="co-colonies">
+        {v.seats.map((s, i) => {
+          const pl = g.players[i];
+          const isMe = i === me;
+          const met = isMe || !!pl.met || !!g.over;
+          const peace = !isMe && atPeace(g, me, i);
+          const inOffer = !isMe && (g.offers || []).some((o) => o.from === i && o.to === me);
+          const outOffer = !isMe && (g.offers || []).some((o) => o.from === me && o.to === i);
+          const rivalCap = capOf(i);
+          const hasEmbassy = !!rivalCap?.embassies?.includes(me);
+          return (
+            <div key={i} className={`co-col-row ${pl.alive ? '' : 'out'}`}>
+              <div className="co-col-main">
+                <i style={{ background: COLORS[i] }} />
+                <b>{s.name}{isMe ? ' (you)' : ''}</b>
+                <span className="co-seat-tribe">
+                  <i className="co-swatch" style={{ background: TRIBES[s.tribe]?.color }} />
+                  {TRIBES[s.tribe]?.short}
+                </span>
+                {!isMe && pl.alive && met && (
+                  <span className={`co-rel-pill ${peace ? 'peace' : 'war'}`}>{peace ? 'Peace' : 'At War'}</span>
+                )}
+                <span className="co-col-turn">
+                  {s.left ? 'walked off' : !pl.alive ? 'wiped out' : !met ? 'unmet' : v.status === 'playing' && g.up === i ? (isMe ? 'your go' : 'their go') : ''}
+                </span>
+                <b>{pl.score.toLocaleString()}</b>
+              </div>
+              {onAct && my && !isMe && pl.alive && met && !g.over && (
+                <div className="co-col-dip">
+                  {inOffer && (
+                    <>
+                      <button type="button" className="co-btn small primary" disabled={busy} onClick={() => onAct({ k: 'peace_respond', from: i, accept: true })}>Accept Peace</button>
+                      <button type="button" className="co-btn small" disabled={busy} onClick={() => onAct({ k: 'peace_respond', from: i, accept: false })}>Decline</button>
+                    </>
+                  )}
+                  {!inOffer && peace && (
+                    confirmBreak === i ? (
+                      <span className="co-dip-warn">
+                        <small>Freezes your bugs & disbands units in their borders!</small>
+                        <button type="button" className="co-btn small danger" disabled={busy} onClick={() => { setConfirmBreak(null); onAct({ k: 'peace_break', with: i }); }}>Confirm Break</button>
+                        <button type="button" className="co-btn small" onClick={() => setConfirmBreak(null)}>Cancel</button>
+                      </span>
+                    ) : (
+                      <button type="button" className="co-btn small danger" disabled={busy} onClick={() => setConfirmBreak(i)}>Break Peace</button>
+                    )
+                  )}
+                  {!inOffer && !peace && (
+                    outOffer
+                      ? <span className="co-subnote">Peace offered</span>
+                      : hasStrategy && !P?.brokePeace?.[i] && (
+                        <button type="button" className="co-btn small" disabled={busy} onClick={() => onAct({ k: 'peace_offer', to: i })}>Offer Peace</button>
+                      )
+                  )}
+                  {hasDip && rivalCap && (
+                    hasEmbassy
+                      ? <span className="co-subnote">Embassy (+{peace ? 4 : 2} 🍬/t)</span>
+                      : (
+                        <button type="button" className="co-btn small" disabled={busy || P.sugar < EMBASSY_COST} onClick={() => onAct({ k: 'embassy', target: i })}>
+                          Embassy · 🍬{EMBASSY_COST}
+                        </button>
+                      )
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {(has(g, me, 'diplomacy') || g.over) && (g.treaties || []).some(([a, b]) => a !== me && b !== me) && (
+        <div className="co-other-treaties">
+          <small>World treaties:</small>
+          {(g.treaties || []).filter(([a, b]) => a !== me && b !== me).map(([a, b]) => (
+            <span key={`${a}-${b}`} className="co-rel-pill peace">
+              {v.seats[a]?.name} 🤝 {v.seats[b]?.name}
+            </span>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -387,6 +499,11 @@ function newsLine(e, v) {
     return `${atk} hit ${def} for ${e.dmg}${e.killed ? ' (KO)' : e.died ? ' and died' : ''}.`;
   }
   if (e.k === 'capture') return `${who} took ${e.from === v.me ? 'your mound' : 'a mound'}.`;
+  if (e.k === 'infiltrate') return `${who} sparked a rebel riot in ${e.foe === v.me ? 'your mound' : 'a mound'}!`;
+  if (e.k === 'embassy') return `${who} opened an embassy in ${e.foe === v.me ? 'your capital' : `${own(v.seats[e.foe]?.name || 'a rival')} capital`}.`;
+  if (e.k === 'peace_offer') return `${who} offered ${e.foe === v.me ? 'you' : v.seats[e.foe]?.name || 'someone'} a Peace Treaty.`;
+  if (e.k === 'peace_respond') return `${who} ${e.accept ? 'accepted' : 'declined'} ${e.from === v.me ? 'your' : `${own(v.seats[e.from]?.name || 'a')}`} Peace Treaty.`;
+  if (e.k === 'peace_break') return `${who} broke Peace Treaty with ${e.foe === v.me ? 'you' : v.seats[e.foe]?.name || 'someone'}!`;
   if (e.k === 'left') return `${who} walked off.`;
   if (e.k === 'train') return `${who} ${e.brood ? 'hatched' : 'trained'} a ${U(e.type)}.`;
   if (e.k === 'clear') return `${who} cleared a tile.`;
@@ -394,39 +511,66 @@ function newsLine(e, v) {
   return null;
 }
 
-// Alternating spoke zig-zag layout in a 560x680 viewBox: guarantees zero orb/caption collisions even at 375x667
+// Alternating spoke zig-zag layout in a 560x680 viewBox (including Strategy -> Diplomacy fork off Thick Shells)
 const SPOKE_SPECS = [
-  { base: -Math.PI / 2, nodes: [[102, 0, 'bot'], [180, -18, 'top'], [242, 16, 'top'], [296, -12, 'top']], lbl: [312, 12] },
-  { base: -0.18, nodes: [[104, 0, 'bot'], [184, -18, 'top'], [258, 12, 'bot']], lbl: [228, -34] },
-  { base: 0.96, nodes: [[102, 0, 'top'], [180, 16, 'bot'], [242, -16, 'bot'], [292, 12, 'bot']], lbl: [248, -34] },
-  { base: Math.PI - 0.96, nodes: [[102, 0, 'top'], [180, -16, 'bot'], [254, 14, 'bot']], lbl: [256, 34] },
-  { base: Math.PI + 0.18, nodes: [[104, 0, 'bot'], [184, 18, 'top'], [258, -12, 'bot']], lbl: [228, 34] },
+  { base: -Math.PI / 2, lbl: [312, 12] },
+  { base: -0.28, lbl: [232, -32] },
+  { base: 1.04, lbl: [256, 32] },
+  { base: Math.PI - 0.96, lbl: [256, 34] },
+  { base: Math.PI + 0.18, lbl: [228, 34] },
 ];
+
+const TECH_POS = {
+  forage: [-Math.PI / 2, 102, 0, 'bot'],
+  ranch: [-Math.PI / 2, 180, -18, 'top'],
+  garden: [-Math.PI / 2, 242, 16, 'top'],
+  compost: [-Math.PI / 2, 296, -12, 'top'],
+  climb: [-0.28, 104, 0, 'bot'],
+  quarry: [-0.28, 184, -18, 'top'],
+  blast: [-0.28, 258, 12, 'bot'],
+  shell: [1.04, 102, 0, 'top'],
+  spit: [1.04, 182, 18, 'bot'],
+  wings: [1.04, 242, -4, 'bot'],
+  frenzy: [1.04, 296, 16, 'bot'],
+  strategy: [1.04, 176, -36, 'top'],
+  diplomacy: [1.04, 246, -38, 'top'],
+  fish: [Math.PI - 0.96, 102, 0, 'top'],
+  raft: [Math.PI - 0.96, 180, -16, 'bot'],
+  warship: [Math.PI - 0.96, 254, 14, 'bot'],
+  scout: [Math.PI + 0.18, 104, 0, 'bot'],
+  trail: [Math.PI + 0.18, 184, 18, 'top'],
+  ambush: [Math.PI + 0.18, 258, -12, 'bot'],
+};
 
 function radialTechLayout() {
   const cx = 280;
   const cy = 340;
+  const posOf = {};
   const nodes = [];
   const edges = [];
+
+  for (const [key, T] of Object.entries(TECHS)) {
+    const [base, rad, deg, capSide] = TECH_POS[key];
+    const a = base + (deg * Math.PI) / 180;
+    const x = cx + Math.cos(a) * rad * 0.9;
+    const y = cy + Math.sin(a) * rad * 1.05;
+    posOf[key] = { x, y };
+    nodes.push({ key, T, x, y, bi: T.branch, capSide });
+  }
+  for (const [key, T] of Object.entries(TECHS)) {
+    const to = posOf[key];
+    const from = T.needs && posOf[T.needs] ? posOf[T.needs] : { x: cx, y: cy };
+    edges.push({ fromKey: T.needs || null, toKey: key, x1: from.x, y1: from.y, x2: to.x, y2: to.y, needs: T.needs });
+  }
   for (let bi = 0; bi < BRANCHES.length; bi++) {
     const spec = SPOKE_SPECS[bi];
-    const items = Object.entries(TECHS).filter(([, T]) => T.branch === bi).sort((a, b) => a[1].tier - b[1].tier);
-    let prev = { x: cx, y: cy, key: null };
-    items.forEach(([key, T], idx) => {
-      const [rad, deg, capSide] = spec.nodes[idx];
-      const a = spec.base + (deg * Math.PI) / 180;
-      const x = cx + Math.cos(a) * rad * 0.9;
-      const y = cy + Math.sin(a) * rad * 1.05;
-      nodes.push({ key, T, x, y, bi, capSide });
-      edges.push({ fromKey: prev.key, toKey: key, x1: prev.x, y1: prev.y, x2: x, y2: y, needs: T.needs });
-      prev = { x, y, key };
-    });
     const [lRad, lDeg] = spec.lbl;
     const la = spec.base + (lDeg * Math.PI) / 180;
-    const lx = cx + Math.cos(la) * lRad * 0.9;
-    const ly = cy + Math.sin(la) * lRad * 1.05;
-    nodes.push({ labelOnly: true, bi, name: BRANCHES[bi], x: lx, y: ly });
+    nodes.push({ labelOnly: true, bi, name: BRANCHES[bi], x: cx + Math.cos(la) * lRad * 0.9, y: cy + Math.sin(la) * lRad * 1.05 });
   }
+  // Sub-branch label for Strategy -> Diplomacy
+  const dipAngle = 1.04 + (-24 * Math.PI) / 180;
+  nodes.push({ labelOnly: true, bi: 2, name: 'Diplomacy', x: cx + Math.cos(dipAngle) * 296 * 0.9, y: cy + Math.sin(dipAngle) * 296 * 1.05 });
   return { nodes, edges };
 }
 const RADIAL_LAYOUT = radialTechLayout();
@@ -443,7 +587,7 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
   useEffect(() => {
     if (!stage) return undefined;
     stage.setProjectHandler((next) => {
-      const cSig = next.cities.map((c) => `${c.idx}:${c.name}:${c.level}:${c.pop}:${c.owner}:${c.sieged ? 1 : 0}:${c.cap ? 1 : 0}:${c.hasPick ? 1 : 0}`).join('|');
+      const cSig = next.cities.map((c) => `${c.idx}:${c.name}:${c.level}:${c.pop}:${c.owner}:${c.sieged ? 1 : 0}:${c.cap ? 1 : 0}:${c.isMineCap ? 1 : 0}:${c.connected ? 1 : 0}:${c.rioting ? 1 : 0}:${c.hasPick ? 1 : 0}`).join('|');
       const uSig = next.units.map((u) => `${u.id}:${u.hp}:${u.hurt ? 1 : 0}:${u.vet ? 1 : 0}:${u.hot ? 1 : 0}:${u.aimed ? 1 : 0}`).join('|');
       const mSig = next.marks.map((m, i) => `${i}:${m.text}`).join('|');
       const aSig = next.aim ? `${next.aim.tx},${next.aim.ty}` : '';
@@ -486,14 +630,25 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
           <div
             key={c.idx}
             ref={(el) => { if (el) cityRefs.current.set(c.idx, el); else cityRefs.current.delete(c.idx); }}
-            className={`co-city-tag ${c.hasPick ? 'pick' : ''}`}
+            className={`co-city-tag ${c.hasPick ? 'pick' : ''} ${c.isMineCap ? 'my-cap' : ''}`}
             style={{ transform: `translate3d(${c.x}px, ${c.y}px, 0) translate(-50%, 0)` }}
           >
             <div className="co-city-name">
-              {c.cap && <span className="co-star">★</span>}
+              {c.cap && (
+                <span className={`co-cbadge cap ${c.isMineCap ? 'mine' : ''}`} style={{ background: tCol }} title={c.isMineCap ? 'Your Capital' : 'Capital'}>
+                  <CrownBadgeSvg />
+                </span>
+              )}
+              {!c.cap && c.owner >= 0 && c.connected && (
+                <span className="co-cbadge net" style={{ background: tCol }} title="Connected to Capital">
+                  <NetworkBadgeSvg />
+                </span>
+              )}
               <span>{c.name}</span>
               <em>{c.level}</em>
+              {c.isMineCap && <span className="co-home-tag">CAP</span>}
               {c.hasPick && <span className="co-pick-pip">🎁</span>}
+              {c.rioting && <span className="co-siege" title="Riot">🔥</span>}
               {c.sieged && <span className="co-siege" title="Sieged">⚔</span>}
             </div>
             <div className="co-pop-bar" style={{ borderColor: tCol }}>
@@ -668,9 +823,17 @@ function Game({ v, setV }) {
   const mine = unit && unit.owner === me && my ? unit : null;
   const moves = useMemo(() => (mine ? reachable(g, mine) : []), [g, mine]);
   const hits = useMemo(() => (mine ? targets(g, mine).map((d) => ({ ...d, ...strike(g, mine, d) })) : []), [g, mine]);
-  const ready = useMemo(() => (my ? g.units.filter((u) => u.owner === me && (reachable(g, u).length > 0 || targets(g, u).length > 0 || canCapture(g, u))) : []), [g, me, my]);
+  const ready = useMemo(() => (my ? g.units.filter((u) => {
+    if (u.owner !== me) return false;
+    if (reachable(g, u).length > 0 || targets(g, u).length > 0 || canCapture(g, u) || canExamine(g, u)) return true;
+    if (u.type === 'cloak' && !u.acted) {
+      return g.mounds.some((m) => m && canInfiltrate(g, u, m.x, m.y));
+    }
+    return false;
+  }) : []), [g, me, my]);
   const readyIds = useMemo(() => new Set(ready.map((u) => u.id)), [ready]);
-  const myUnitCount = useMemo(() => g.units.filter((u) => u.owner === me).length, [g.units, me]);
+  const myUnitCount = useMemo(() => P.army ?? armyCount(g, me), [g, me, P.army]);
+  const incomingOffers = useMemo(() => (my ? (g.offers || []).filter((o) => o.to === me) : []), [g.offers, me, my]);
   const dueAt = my ? g.mounds.findIndex((m) => m && m.owner === me && m.picks?.length) : -1;
   const due = g.mounds[dueAt];
   const anyAffordableTech = useMemo(
@@ -854,16 +1017,26 @@ function Game({ v, setV }) {
     setConfirmEnd(false);
     setKbCur({ x, y });
     stageRef.current?.setCursor(null);
-    if (mine && moves.some((t) => t.x === x && t.y === y)) {
+    if (mine && moves.some((mv) => mv.x === x && mv.y === y)) {
       act({ k: 'move', id: mine.id, x, y }, () => setSel({ x, y }));
       return;
     }
-    if (mine && hits.some((t) => t.x === x && t.y === y)) {
+    if (mine && hits.some((ht) => ht.x === x && ht.y === y)) {
       if (aim && aim.x === x && aim.y === y && aimLocked.current) fireAttack(x, y);
       else {
         aimLocked.current = true;
         setAim({ x, y });
       }
+      return;
+    }
+    if (mine && mine.type === 'cloak' && canInfiltrate(g, mine, x, y)) {
+      act({ k: 'infiltrate', id: mine.id, x, y }, () => setSel(null));
+      return;
+    }
+    if (sel && sel.x === x && sel.y === y) {
+      aimLocked.current = false;
+      setAim(null);
+      setSel(null);
       return;
     }
     aimLocked.current = false;
@@ -890,9 +1063,11 @@ function Game({ v, setV }) {
   const mound = t && t.m !== undefined ? g.mounds[t.m] : null;
   const myLand = sel && my ? landlord(g, me, sel.x, sel.y) : null;
   const G = t?.res ? GATHER[t.res] : null;
-  const builds = myLand && !mound ? Object.keys(BUILD).filter((k) => canUse(g, me, k) && canBuild(g, sel.x, sel.y, k) === true) : [];
   const landOwner = t ? (t.owner ?? (t.own !== undefined ? g.mounds[t.own]?.owner : -1)) : -1;
-  const canRoad = my && t && !mound && !t.road && (t.t === 'field' || t.t === 'forest') && has(g, me, ROAD.tech) && (landOwner === me || landOwner === -1);
+  const builds = sel && my && !mound
+    ? Object.keys(BUILD).filter((k) => (k === 'bridge' ? (landOwner === me || landOwner === -1) : !!myLand) && canUse(g, me, k) && canBuild(g, sel.x, sel.y, k) === true)
+    : [];
+  const canRoad = my && t && !mound && !t.ruin && !t.road && (t.t === 'field' || t.t === 'forest') && has(g, me, ROAD.tech) && (landOwner === me || landOwner === -1);
   const tribeOf = (p) => g.players[p]?.tribe;
   const isMoundLinked = useMemo(
     () => !!(mound && mound.owner >= 0 && t?.m !== undefined && connectedMounds(g, mound.owner).has(t.m)),
@@ -1128,6 +1303,16 @@ function Game({ v, setV }) {
           </div>
         )}
 
+        {incomingOffers.length > 0 && (
+          <div className="co-toast co-dip-banner" data-test="colonia-peace-offer">
+            <span>🕊 <b>{v.seats[incomingOffers[0].from]?.name}</b> offers a Peace Treaty</span>
+            <span className="co-drawer-actions">
+              <button type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'peace_respond', from: incomingOffers[0].from, accept: true })}>Accept</button>
+              <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'peace_respond', from: incomingOffers[0].from, accept: false })}>Decline</button>
+            </span>
+          </div>
+        )}
+
         {v.status === 'over' && peek && (
           <div className="co-next-wrap">
             <button type="button" className="co-next-pill" onClick={() => setPeek(false)}>Victory summary</button>
@@ -1142,33 +1327,26 @@ function Game({ v, setV }) {
             </div>
             <div className="co-drawer-picks">
               {picksFor(due.picks[0]).map((c) => {
-                const blocked = c === 'giant' && !!dueBlocker;
-                const info = describePickChoice(c, v.seats[me]?.hero, blocked);
+                const pushed = c === 'giant' && !!dueBlocker;
+                const info = describePickChoice(c, v.seats[me]?.hero, pushed);
                 return (
                   <span key={c} className="co-tip-anchor co-pick-wrap" {...tipProps(info)}>
                     <button
                       type="button"
                       className="co-pick-card"
-                      disabled={busy || blocked}
+                      disabled={busy}
                       onClick={() => act({ k: 'pick', mound: dueAt, choice: c })}
                     >
                       <span className="co-pick-ico" aria-hidden="true">{info?.icon}</span>
                       <span className="co-pick-txt">
                         <b>{info?.title}</b>
-                        <small>{blocked ? `Move ${unitOf(tribeOf(dueBlocker.owner), dueBlocker.type).name} off ${dueName} first` : info?.summary}</small>
+                        <small>{pushed ? `Pushes ${unitOf(tribeOf(dueBlocker.owner), dueBlocker.type).name} aside` : info?.summary}</small>
                       </span>
                     </button>
                   </span>
                 );
               })}
             </div>
-            {dueBlocker && dueBlocker.owner === me && picksFor(due.picks[0]).includes('giant') && (
-              <div className="co-drawer-actions">
-                <button type="button" className="co-btn small" onClick={() => { stageRef.current?.panToTile(due.x, due.y, calm()); setSel({ x: due.x, y: due.y }); }}>
-                  Select bug on {dueName}
-                </button>
-              </div>
-            )}
           </div>
         )}
 
@@ -1225,6 +1403,22 @@ function Game({ v, setV }) {
                 </span>
                 <div className="co-drawer-actions">
                   {mine?.chain && <span className="co-chain">Chain kill!</span>}
+                  {mine?.rebel && <span className="co-chain">Rebel</span>}
+                  {mine && canExamine(g, mine) && (
+                    <button type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'examine', id: mine.id })} {...tipProps({ title: 'Examine Ancient Husk', statsLine: 'Claims 10 🍬, free tech, +3 pop, Scout Fly, or Veteran', lines: ['Consumes this bug’s move and attack for the turn.'] })}>
+                      Examine Ruin
+                    </button>
+                  )}
+                  {mine && t?.res === 'amber' && (TRIBES[P.tribe]?.perk === 'skater' || has(g, me, 'raft')) && (
+                    <button type="button" className="co-btn small primary" disabled={busy || mine.acted} onClick={() => act({ k: 'collect', id: mine.id })}>
+                      Collect +{AMBER_SUGAR} 🍬
+                    </button>
+                  )}
+                  {mine && mine.type === 'cloak' && !mine.acted && g.mounds.filter((m) => m && canInfiltrate(g, mine, m.x, m.y)).map((m) => (
+                    <button key={`inf-${m.x}-${m.y}`} type="button" className="co-btn small danger" disabled={busy} onClick={() => act({ k: 'infiltrate', id: mine.id, x: m.x, y: m.y }, () => setSel(null))}>
+                      Infiltrate {cityName(g.nameSeed || 1, m.x, m.y, g.tiles[m.y * g.size + m.x]?.c || 'ants', m.cap >= 0)}
+                    </button>
+                  ))}
                   {mine && canHeal(g, mine) && (
                     <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'heal', id: mine.id })} {...tipProps({ title: 'Rest & Heal', statsLine: `Restores +${healAmount(g, mine)} HP`, lines: ['Uses this bug’s move and attack for the turn. (+4 HP inside your borders, +2 HP outside.)'] })}>
                       Rest +{healAmount(g, mine)} HP
@@ -1289,14 +1483,15 @@ function Game({ v, setV }) {
                     <span>
                       <b>
                         {t.b ? BUILD[t.b].name
-                          : t.t === 'forest' && t.res === 'aphid' ? 'Wild Aphids (Woods)'
-                            : t.t === 'forest' ? 'Empty Woods'
-                              : G ? G.name
-                                : t.res === 'quartz' ? 'Quartz Mountain'
-                                  : t.ruin ? 'Ancient Ruin'
-                                    : LAND_NAME[t.t]}
+                          : t.res === 'amber' ? 'Sunken Amber'
+                            : t.t === 'forest' && t.res === 'aphid' ? 'Wild Aphids (Woods)'
+                              : t.t === 'forest' ? 'Empty Woods'
+                                : G ? G.name
+                                  : t.res === 'quartz' ? 'Quartz Mountain'
+                                    : t.ruin ? 'Ancient Husk Ruin'
+                                      : (t.t === 'water' ? (t.deep ? 'Deep Ocean' : 'Shallow Water') : LAND_NAME[t.t])}
                       </b>
-                      {G ? ` · +${gatherPop(g, me, t.res)} food` : ''}{t.road ? ' · Trail' : ''}{t.ruin ? ' · Walk a bug here' : ''}{(t.b === 'port' || t.b === 'buoy') ? ' · Sea link' : ''}
+                      {G ? ` · +${gatherPop(g, me, t.res)} food` : ''}{t.res === 'amber' ? ` · +${AMBER_SUGAR} 🍬` : ''}{t.road && t.b !== 'bridge' ? ' · Trail' : ''}{t.b === 'bridge' ? ' · Dry crossing' : ''}{t.ruin ? ' · Start turn here to Examine' : ''}{(t.b === 'port' || t.b === 'buoy') ? ' · Sea link' : ''}
                     </span>
                   </span>
                   {!unit && <button type="button" className="co-btn small ghost" aria-label="Close selection drawer" onClick={() => setSel(null)}>✕</button>}
@@ -1311,6 +1506,17 @@ function Game({ v, setV }) {
                 )}
                 {my && G && !myLand && <small className="co-subnote">Outside your borders — capture or grow a nearby mound to claim it.</small>}
                 <div className="co-cards">
+                  {myLand && t.res === 'amber' && !unit && medallionCard(
+                    'amber',
+                    'Collect Amber',
+                    `+${AMBER_SUGAR} 🍬`,
+                    0,
+                    TRIBES[P.tribe]?.perk === 'skater' || has(g, me, 'raft'),
+                    'Rafts',
+                    () => act({ k: 'gather', x: sel.x, y: sel.y }),
+                    <span className="co-med-emoji">🟡</span>,
+                    { title: 'Collect Sunken Amber', badge: 'Free', statsLine: `+${AMBER_SUGAR} 🍬 sugar`, lines: ['Harvests this amber nodule into your stash. Requires Rafts or Skater Fleet.'] },
+                  )}
                   {myLand && G && canGather(g, me) && (() => {
                     const gDesc = describeGatherCard(g, me, sel.x, sel.y);
                     const gPop = gatherPop(g, me, t.res);
@@ -1335,7 +1541,7 @@ function Game({ v, setV }) {
                     const bDesc = describeBuildCard(g, me, sel.x, sel.y, k);
                     const bCost = buildCost(g, me, k);
                     const bPop = buildPop(g, me, k);
-                    const sub = (B.near || B.nearCleared) ? `+${bDesc?.popNow ?? 0} food` : B.cap ? `+${B.cap} cap` : B.sugar ? `+${bPop}p +${B.sugar}🍬` : B.score ? `+${B.score} pts` : B.reveal ? `Sight +${B.reveal}` : k === 'snare' ? 'Stops foes' : `+${bPop} food`;
+                    const sub = (B.near || B.nearCleared) ? `+${bDesc?.popNow ?? 0} food` : B.cap ? `+${B.cap} cap` : B.sugar ? `+${bPop}p +${B.sugar}🍬` : B.score ? `+${B.score} pts` : B.reveal ? `Sight +${B.reveal}` : k === 'bridge' ? 'Dry crossing' : k === 'snare' ? 'Stops foes' : `+${bPop} food`;
                     return medallionCard(
                       k,
                       B.name,
@@ -1363,9 +1569,9 @@ function Game({ v, setV }) {
             <span className="co-orb-lbl">Menu</span>
           </button>
 
-          <button type="button" className="co-orb-btn" onClick={() => { clearTip(); setSheet('stats'); setQuit(false); }} {...tipProps({ title: 'Colony Standings', statsLine: 'Scores, turn order, and tribe perks' })}>
-            <span className="co-orb blue">🏆</span>
-            <span className="co-orb-lbl">Game Stats</span>
+          <button type="button" className={`co-orb-btn ${incomingOffers.length ? 'ready' : ''}`} onClick={() => { clearTip(); setSheet('stats'); setQuit(false); }} {...tipProps({ title: 'Colony Standings & Diplomacy', statsLine: incomingOffers.length ? 'Peace treaty offer waiting!' : 'Scores, treaties, embassies, and tribe perks' })}>
+            <span className="co-orb blue">🏆{incomingOffers.length > 0 && <em className="co-orb-pip" />}</span>
+            <span className="co-orb-lbl">Stats{incomingOffers.length ? ' •' : ''}</span>
           </button>
 
           {my && (
@@ -1399,7 +1605,7 @@ function Game({ v, setV }) {
             </div>
             {sheet === 'stats' && (
               <>
-                <Colonies v={v} />
+                <Colonies v={v} my={my} busy={busy} onAct={act} />
                 <p className="co-perk"><b>{WIN_MODES[g.win || 'score']}:</b> {g.win === 'might' ? 'Capture every rival capital to win.' : `Highest score after ${g.maxTurns} turns wins.`}</p>
                 <p className="co-perk"><b>{TRIBES[tribeOf(me)]?.name}:</b> {TRIBES[tribeOf(me)]?.blurb} {TRIBES[tribeOf(me)]?.kit}</p>
               </>
@@ -1493,7 +1699,7 @@ function Game({ v, setV }) {
                 const cheap = TRIBES[P.tribe]?.cheap === n.bi;
                 return (
                   <div
-                    key={`lbl-${n.bi}`}
+                    key={`lbl-${n.bi}-${n.name}`}
                     className={`co-branch-tag ${cheap ? 'cheap' : ''}`}
                     style={{ left: `${(n.x / 560) * 100}%`, top: `${(n.y / 680) * 100}%` }}
                   >
