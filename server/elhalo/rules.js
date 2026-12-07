@@ -363,3 +363,101 @@ export function raySphere(o, d, c, r) {
   return t2 >= 0 ? 0 : Infinity;
 }
 export { rayBox, pushOut } from './map.js';
+
+// Directional hit indicators: relative angle, stereo pan, multi-hit merging, decay, and screen-edge intensities.
+export function hitRelative(px, pz, yaw, hx, hz) {
+  if (hx === null || hx === undefined || hz === null || hz === undefined) {
+    return { front: 0, side: 0, angle: 0, pan: 0, omni: true };
+  }
+  const dx = hx - px, dz = hz - pz, d = Math.hypot(dx, dz);
+  if (d < 0.08) return { front: 0, side: 0, angle: 0, pan: 0, omni: true };
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  const ux = dx / d, uz = dz / d;
+  const front = ux * fx + uz * fz, side = ux * rx + uz * rz;
+  return { front, side, angle: Math.atan2(side, front), pan: Math.max(-0.85, Math.min(0.85, side)), omni: false };
+}
+
+export function pushDamageHit(hits, { px = 0, pz = 0, x = null, z = null, amount = 12, onShield = false, shieldBroke = false } = {}, maxHits = 4) {
+  const flesh = !onShield || !!shieldBroke;
+  const caliber = Math.max(0.45, Math.min(1, 0.35 + (Number(amount) || 12) / 45));
+  const weight = Math.min(1, caliber + (flesh ? 0.2 : 0));
+  const dur = shieldBroke ? 1.15 : flesh ? 0.95 : 0.75;
+  const dx = x !== null && x !== undefined ? x - px : 0;
+  const dz = z !== null && z !== undefined ? z - pz : 0;
+  const dist = Math.hypot(dx, dz);
+  const omni = x === null || x === undefined || z === null || z === undefined || dist < 0.08;
+
+  if (!omni) {
+    const ux = dx / dist, uz = dz / dist;
+    for (const h of hits) {
+      if (h.omni) continue;
+      const hx = h.x - px, hz = h.z - pz, hd = Math.hypot(hx, hz);
+      if (hd >= 0.08 && (hx / hd) * ux + (hz / hd) * uz > 0.88) {
+        h.x = x; h.z = z;
+        h.weight = Math.min(1, Math.max(h.weight, weight) + 0.18);
+        h.dur = Math.max(h.dur, dur);
+        h.life = h.dur;
+        h.flesh = h.flesh || flesh;
+        return h;
+      }
+    }
+  } else {
+    for (const h of hits) {
+      if (!h.omni) continue;
+      h.weight = Math.min(1, Math.max(h.weight, weight) + 0.18);
+      h.dur = Math.max(h.dur, dur);
+      h.life = h.dur;
+      h.flesh = h.flesh || flesh;
+      return h;
+    }
+  }
+
+  const entry = { x, z, omni, weight, dur, life: dur, flesh };
+  if (hits.length >= maxHits) {
+    let minIdx = 0;
+    for (let i = 1; i < hits.length; i++) {
+      if (hits[i].life * hits[i].weight < hits[minIdx].life * hits[minIdx].weight) minIdx = i;
+    }
+    hits[minIdx] = entry;
+  } else {
+    hits.push(entry);
+  }
+  return entry;
+}
+
+export function tickDamageHits(hits, dt) {
+  for (let i = hits.length - 1; i >= 0; i--) {
+    hits[i].life -= dt;
+    if (hits[i].life <= 0) hits.splice(i, 1);
+  }
+}
+
+export function damageHudState(px, pz, yaw, hits) {
+  let top = 0, right = 0, bottom = 0, left = 0, flesh = false;
+  const arcs = [];
+  for (const h of hits) {
+    if (h.life <= 0) continue;
+    if (h.flesh) flesh = true;
+    const fade = Math.pow(Math.max(0, Math.min(1, h.life / h.dur)), 0.75);
+    const w = h.weight * fade;
+    const rel = h.omni ? { omni: true } : hitRelative(px, pz, yaw, h.x, h.z);
+    if (rel.omni) {
+      top += 0.65 * w; right += 0.65 * w; bottom += 0.65 * w; left += 0.65 * w;
+    } else {
+      left += Math.max(0, -rel.side) * w;
+      right += Math.max(0, rel.side) * w;
+      bottom += Math.max(0, -rel.front) * 1.12 * w;
+      top += Math.max(0, rel.front) * 0.72 * w;
+      arcs.push({ angle: rel.angle, op: Math.min(1, w * 1.05), flesh: !!h.flesh });
+    }
+  }
+  arcs.sort((a, b) => b.op - a.op);
+  return {
+    top: Math.min(1, top),
+    right: Math.min(1, right),
+    bottom: Math.min(1, bottom),
+    left: Math.min(1, left),
+    flesh,
+    arcs: arcs.slice(0, 4),
+  };
+}
