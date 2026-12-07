@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { BY_ID } from '../../../server/engine/creatures.js';
+import { shiftPal } from '../barn/varietyArt.js';
 import { COLORS, MAT_SOLID, paint } from './meshes3d.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
@@ -81,20 +82,23 @@ function addHead(parts, x, y, z, r, look, teamHex, eyeCol = 0x111827) {
   }
 }
 
-export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet = false, raft = false, warship = false, hero = null, spent = false } = {}) {
+export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet = false, raft = false, warship = false, hero = null, spent = false, solidMat = MAT_SOLID } = {}) {
   const group = new THREE.Group();
   group.name = `unit-${type}-${owner}`;
   const parts = [];
 
   const teamHex = COLORS[Math.abs(owner || 0) % COLORS.length];
   const baseLook = TRIBE_LOOK[tribe] || TRIBE_LOOK.ants;
-  const heroPal = type === 'giant' && hero?.sp && BY_ID[hero.sp]?.look?.pal;
-  const shiny = type === 'giant' && !!hero?.style?.shiny;
+  const rawPal = type === 'giant' ? (hero?.pal || (hero?.sp && BY_ID[hero.sp]?.look?.pal) || null) : null;
+  const variety = hero?.variety ?? hero?.style?.variety ?? null;
+  const heroPal = rawPal ? (variety ? shiftPal(rawPal, variety) : rawPal) : null;
+  const shiny = type === 'giant' && !!(hero?.shiny ?? hero?.style?.shiny);
   const look = heroPal
     ? {
-        shell: shiny ? 0xfacc15 : (heroPal[2] || baseLook.shell),
         dark: heroPal[1] || baseLook.dark,
-        light: shiny ? 0x67e8f9 : (heroPal[3] || baseLook.light),
+        shell: heroPal[2] || baseLook.shell,
+        light: heroPal[3] || baseLook.light,
+        accent: heroPal[4] || heroPal[3] || 0xfde047,
         crest: baseLook.crest,
       }
     : baseLook;
@@ -213,13 +217,19 @@ export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet 
     addOrb(parts, 0.18 * s, 0.15 * s, 0.16 * s, 0, riderY + 0.31 * s, 0.06 * s, teamHex);
     addHead(parts, 0, riderY + 0.41 * s, 0.14 * s, 0.14 * s, look, look.light);
     // Giant rhinoceros beetle horn + massive war hammer (+ Barn partner hat/crown when styled)
-    addCone(parts, 0.065 * s, 0.32 * s, 0, riderY + 0.56 * s, 0.22 * s, shiny ? 0x67e8f9 : 0xfde047, 4, 0.65);
+    addCone(parts, 0.065 * s, 0.32 * s, 0, riderY + 0.56 * s, 0.22 * s, look.accent || (shiny ? 0x67e8f9 : 0xfde047), 4, 0.65);
     addBox(parts, 0.05 * s, 0.34 * s, 0.05 * s, 0.24 * s, riderY + 0.3 * s, 0.12 * s, 0x5c3a1d);
     addBox(parts, 0.14 * s, 0.12 * s, 0.18 * s, 0.24 * s, riderY + 0.46 * s, 0.12 * s, look.dark);
-    if (hero?.style?.bughat) {
-      const hatName = String(hero.style.bughat);
+    const hat = hero?.bughat ?? hero?.style?.bughat;
+    if (hat) {
+      const hatName = String(hat);
       if (hatName.includes('crown')) {
         addCyl(parts, 0.13 * s, 0.08 * s, 0, riderY + 0.58 * s, 0.12 * s, 0xfacc15, 6);
+      } else if (hatName.includes('cowboy')) {
+        addCyl(parts, 0.21 * s, 0.03 * s, 0, riderY + 0.55 * s, 0.14 * s, 0x78350f, 6);
+        addBox(parts, 0.18 * s, 0.1 * s, 0.2 * s, 0, riderY + 0.61 * s, 0.14 * s, 0x92400e);
+      } else if (hatName.includes('party')) {
+        addCone(parts, 0.12 * s, 0.24 * s, 0, riderY + 0.67 * s, 0.14 * s, 0xf43f5e, 6);
       } else if (hatName.includes('hard')) {
         addBox(parts, 0.24 * s, 0.05 * s, 0.24 * s, 0, riderY + 0.56 * s, 0.14 * s, 0xfbbf24);
       } else {
@@ -234,9 +244,10 @@ export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet 
     addCyl(parts, 0.11 * s, 0.04, 0, riderY + (type === 'giant' ? 0.72 : 0.52), 0.11 * s, 0xfacc15, 6);
   }
 
-  const mesh = new THREE.Mesh(paint(parts), MAT_SOLID);
+  const mesh = new THREE.Mesh(paint(parts), solidMat);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  mesh.scale.setScalar(type === 'giant' ? 1 : (raft ? 1.05 : 1.12));
   group.add(mesh);
 
   // Ready glow halo attached with visible toggle so board.js flips spent/ready in O(1) without rebuilding geometry
@@ -269,6 +280,7 @@ const THUMB_CACHE = new Map();
 function releaseThumbCtx() {
   if (!thumbCtx) return;
   try {
+    thumbCtx.mat?.dispose();
     thumbCtx.renderer.dispose();
     thumbCtx.renderer.forceContextLoss?.();
   } catch { /* context already released */ }
@@ -277,7 +289,12 @@ function releaseThumbCtx() {
 
 export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null) {
   if (typeof document === 'undefined') return '';
-  const styleKey = type === 'giant' ? `${hero?.sp || ''}:${hero?.style ? JSON.stringify(hero.style) : ''}` : '';
+  const hPal = Array.isArray(hero?.pal) ? hero.pal.join(',') : '';
+  const hShiny = hero?.shiny ?? hero?.style?.shiny ? 1 : 0;
+  const hHat = hero?.bughat ?? hero?.style?.bughat ?? '';
+  const hVar = hero?.variety ?? hero?.style?.variety;
+  const hVarKey = hVar ? `${hVar.hue || 0},${hVar.tone || 0},${hVar.morph || ''}` : '';
+  const styleKey = type === 'giant' ? `${hero?.sp || ''}:${hPal}:${hShiny}:${hHat}:${hVarKey}` : '';
   const key = `${type}|${tribe}|${owner}|${styleKey}`;
   const hit = THUMB_CACHE.get(key);
   if (hit) return hit;
@@ -296,14 +313,14 @@ export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null) {
       const keyLight = new THREE.DirectionalLight(0xfff8e6, 1.5);
       keyLight.position.set(3, 5, 2.5);
       scene.add(keyLight);
-      thumbCtx = { canvas, renderer, scene, cam };
+      thumbCtx = { canvas, renderer, scene, cam, mat: MAT_SOLID.clone() };
     } catch {
       return '';
     }
   }
 
   clearTimeout(thumbIdle);
-  const group = buildUnitGroup({ type, tribe, owner, hero, spent: true });
+  const group = buildUnitGroup({ type, tribe, owner, hero, spent: true, solidMat: thumbCtx.mat });
   group.rotation.y = 0.25;
   thumbCtx.scene.add(group);
   thumbCtx.renderer.render(thumbCtx.scene, thumbCtx.cam);

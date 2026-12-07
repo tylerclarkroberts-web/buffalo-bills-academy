@@ -263,7 +263,7 @@ export function citySignature(m, tile) {
 }
 
 // Modular multi-tower low-poly citadel; scales visibly across levels 1..5+ while keeping front-right apron clear
-export function buildCityGroup(m, tribe = 'ants', ownerIdx = null) {
+export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null) {
   const group = new THREE.Group();
   group.name = `city-${m.x}-${m.y}`;
   const parts = [];
@@ -359,7 +359,7 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null) {
     addCone(parts, 0.055, 0.18, px, baseY + 0.16, pz, gold, 4, Math.PI / 4);
   }
 
-  const mesh = new THREE.Mesh(paint(parts), MAT_SOLID);
+  const mesh = new THREE.Mesh(paint(parts), mats?.solid || MAT_SOLID);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   group.add(mesh);
@@ -380,8 +380,8 @@ export function buildCloudGeometry() {
 
 export const CLOUD_GEO = buildCloudGeometry();
 
-export function buildCloudPuff(seed = 1) {
-  const mesh = new THREE.Mesh(CLOUD_GEO.clone(), MAT_CLOUD);
+export function buildCloudPuff(seed = 1, mats = null) {
+  const mesh = new THREE.Mesh(CLOUD_GEO.clone(), mats?.cloud || MAT_CLOUD);
   mesh.rotation.y = (hash2(seed, 3, 19) * Math.PI) * 2;
   mesh.castShadow = false;
   mesh.receiveShadow = true;
@@ -684,15 +684,15 @@ export function chunkSignature(g, cx, cy) {
   return out;
 }
 
-export function buildBasePedestal(S) {
+export function buildBasePedestal(S, mats = null) {
   const parts = [];
   addBox(parts, S + 0.06, 0.24, S + 0.06, 0, -0.34, 0, 0x161b26);
-  const mesh = new THREE.Mesh(paint(parts), MAT_SOLID);
+  const mesh = new THREE.Mesh(paint(parts), mats?.solid || MAT_SOLID);
   mesh.receiveShadow = true;
   return mesh;
 }
 
-export function buildChunkMeshes(g, cx, cy) {
+export function buildChunkMeshes(g, cx, cy, mats = null) {
   const S = g.size;
   const half = (S - 1) / 2;
   const solidParts = [];
@@ -751,12 +751,12 @@ export function buildChunkMeshes(g, cx, cy) {
     }
   }
 
-  const solidMesh = solidParts.length ? new THREE.Mesh(paint(solidParts), MAT_SOLID) : null;
+  const solidMesh = solidParts.length ? new THREE.Mesh(paint(solidParts), mats?.solid || MAT_SOLID) : null;
   if (solidMesh) {
     solidMesh.castShadow = true;
     solidMesh.receiveShadow = true;
   }
-  const waterMesh = waterParts.length ? new THREE.Mesh(paint(waterParts), MAT_WATER) : null;
+  const waterMesh = waterParts.length ? new THREE.Mesh(paint(waterParts), mats?.water || MAT_WATER) : null;
   if (waterMesh) waterMesh.receiveShadow = true;
 
   return { solidMesh, waterMesh };

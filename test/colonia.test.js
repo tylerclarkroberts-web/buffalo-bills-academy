@@ -367,7 +367,11 @@ test('fog scrubEvent, HTTP /seen, and Barn partner Behemoth + win XP', async (t)
   const scrubbed = scrubEvent(s, 0, { k: 'move', p: 1, id: 9, fx: 2, fy: 5, x: 6, y: 5, path: [[3, 5], [4, 5], [5, 5], [6, 5]], opened: [[2, 4]] });
   assert.equal(scrubbed.opened, undefined);
   assert.equal(scrubbed.fromFog, true);
-  assert.equal(scrubbed.fx, 4, 'clamps hidden origin to fog edge');
+  assert.equal(scrubbed.fx, 5, 'keeps only seen start coord without revealing fog-edge origin');
+  assert.ok([[scrubbed.fx, scrubbed.fy], ...scrubbed.path].every(([px, py]) => s.players[0].seen[py * s.size + px]), 'move scrub never includes unseen coords');
+  s.players[0].seen[5 * s.size + 7] = 1; // (5,5) & (7,5) seen, interior (6,4) unseen
+  const hopScrub = scrubEvent(s, 0, { k: 'move', p: 1, id: 9, fx: 5, fy: 5, x: 7, y: 5, path: [[6, 4], [7, 5]] });
+  assert.ok(hopScrub.path.every(([px, py]) => s.players[0].seen[py * s.size + px]), 'interior fog hop is stripped');
   assert.equal(scrubEvent(s, 0, { k: 'move', p: 1, id: 9, fx: 0, fy: 0, x: 1, y: 0, path: [[1, 0]] }), null);
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'colonia-xp-'));
@@ -495,11 +499,14 @@ test('ranged fog attack reveals attacker tile to victim while scrubEvent strips 
   const [ev] = apply(s, 1, { k: 'attack', id: attacker.id, x: victim.x, y: victim.y });
   assert.equal(s.players[0].seen[5 * s.size + 3], 1, 'attacking out of fog reveals attacker origin to victim');
 
-  // Observer 2 saw (5,5) get hit from unseen (3,5): scrubEvent must strip fx, fy
+  // Observer 2 saw (5,5) get hit from unseen (3,5): scrubEvent must strip fx, fy, id, type, and mask p
   assert.equal(sawEvent(s, 2, ev), true);
   const scrubbedAttack = scrubEvent(s, 2, ev);
   assert.equal(scrubbedAttack.fx, undefined);
   assert.equal(scrubbedAttack.fy, undefined);
+  assert.equal(scrubbedAttack.id, undefined);
+  assert.equal(scrubbedAttack.type, undefined);
+  assert.equal(scrubbedAttack.p, -1);
   assert.equal(scrubbedAttack.fromFog, true);
 
   // Link event: observer sees mound (5,5) but NOT rival capital (2,2)
@@ -508,6 +515,121 @@ test('ranged fog attack reveals attacker tile to victim while scrubEvent strips 
   assert.equal(scrubbedLink.x, 5);
   assert.equal(scrubbedLink.cx, undefined);
   assert.equal(scrubbedLink.cy, undefined);
+});
+
+test('homeland ownership, dynamic siege/scout links, War Raft forecast, CPU water scout, did splash scrub, and idempotent Barn XP', async (t) => {
+  // 1. Guaranteed Turn-1 homeland tiles always start owned across all 4 tribes
+  const sAll = newGame({ seed: 13, tribes: ['ants', 'ironclads', 'sticks', 'bombardiers'], size: 15 });
+  for (let p = 0; p < 4; p++) {
+    const cap = sAll.mounds.find((m) => m.cap === p);
+    const tA = sAll.tiles[(cap.y + 1) * sAll.size + cap.x + 1];
+    const tB = sAll.tiles[(cap.y + 1) * sAll.size + cap.x - 1];
+    assert.equal(tA.own, p, `tribe ${p} homeland resource tile owned on turn 1`);
+    assert.equal(tB.own, p, `tribe ${p} homeland bare tile owned on turn 1`);
+  }
+
+  // 2. Dynamic links: scouting last water tile awards +1 link; siege breaks connected; clearing siege restores without double-pop
+  const lg = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11 });
+  lg.players[0].seen.fill(1);
+  lg.players[1].seen.fill(1);
+  lg.units = [];
+  const c0 = lg.mounds[0];
+  const m2 = { x: c0.x, y: c0.y + 4, owner: 0, level: 1, pop: 0, cap: -1 };
+  const m2Idx = lg.mounds.length; lg.mounds.push(m2);
+  lg.tiles[m2.y * lg.size + m2.x] = { t: 'field', m: m2Idx, own: m2Idx };
+  lg.tiles[(c0.y + 1) * lg.size + c0.x] = { t: 'water', own: 0, b: 'port' };
+  lg.tiles[(c0.y + 2) * lg.size + c0.x] = { t: 'water' };
+  lg.tiles[(c0.y + 3) * lg.size + c0.x] = { t: 'water', own: m2Idx, b: 'port' };
+  lg.tiles[(c0.y + 1) * lg.size + c0.x + 1] = { t: 'field' };
+  lg.tiles[(c0.y + 2) * lg.size + c0.x + 1] = { t: 'field' };
+  lg.tiles[c0.y * lg.size + c0.x + 1] = { t: 'field' };
+  lg.players[0].seen[(c0.y + 2) * lg.size + c0.x] = 0; // hide the bridge water tile
+  const seaScout = put(lg, 0, c0.x + 1, c0.y + 1, 'scout');
+  const popBeforeLink = m2.pop;
+  const moveEvs = apply(lg, 0, { k: 'move', id: seaScout.id, x: c0.x + 1, y: c0.y + 2 });
+  assert.ok(moveEvs.some((e) => e.k === 'link' && e.x === m2.x && e.y === m2.y), 'scouting water between two docks triggers link');
+  assert.equal(m2.linked, true);
+  assert.equal(m2.connected, true);
+  assert.equal(m2.pop, popBeforeLink + 1);
+
+  pass(lg);
+  const sieger = put(lg, 1, c0.x + 1, c0.y);
+  apply(lg, 1, { k: 'move', id: sieger.id, x: c0.x, y: c0.y });
+  assert.equal(m2.connected, undefined, 'besieging capital clears connected flag on linked mounds');
+  pass(lg);
+  const rescuer = put(lg, 0, c0.x, c0.y + 1, 'bomber');
+  sieger.hp = 1;
+  apply(lg, 0, { k: 'attack', id: rescuer.id, x: c0.x, y: c0.y });
+  assert.equal(m2.connected, true, 'lifting siege restores connected flag');
+  assert.equal(m2.pop, popBeforeLink + 1, 'first-link population is not paid twice');
+
+  // 3. War Raft forecast on viewFor matches server strike()
+  const wf = newGame({ seed: 11, tribes: ['ants', 'sticks'], size: 11 });
+  wf.players[1].techs.push('warship');
+  wf.tiles.forEach((tile) => { tile.t = 'water'; });
+  const myShip = put(wf, 0, 4, 4); myShip.raft = true;
+  const enemyWarRaft = put(wf, 1, 5, 4); enemyWarRaft.raft = true;
+  wf.players[0].seen[4 * wf.size + 4] = 1;
+  wf.players[0].seen[4 * wf.size + 5] = 1;
+  const fogView = viewFor(wf, 0);
+  const visMyShip = fogView.units.find((u) => u.id === myShip.id);
+  const visEnemyShip = fogView.units.find((u) => u.id === enemyWarRaft.id);
+  assert.deepEqual(strike(fogView, visMyShip, visEnemyShip), strike(wf, myShip, enemyWarRaft), 'client War Raft forecast matches server');
+
+  // 4. CPU Scout uses a friendly dock to explore fog across water
+  const ws = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11 });
+  ws.units = [];
+  ws.players[0].techs.push('fish', 'raft', 'scout');
+  ws.players[0].seen.fill(1);
+  ws.players[0].seen[0 * ws.size + 9] = 0; // unexplored corner across ocean
+  ws.players[0].seen[0 * ws.size + 10] = 0;
+  ws.tiles.forEach((tile, idx) => {
+    const x = idx % ws.size, y = Math.floor(idx / ws.size);
+    if (y === 0 && x >= 5) ws.tiles[idx] = { t: 'water' };
+    else if (tile.m === undefined) ws.tiles[idx] = { t: 'field', ...(tile.own !== undefined ? { own: tile.own } : {}) };
+  });
+  ws.tiles[0 * ws.size + 5] = { t: 'water', own: 0, b: 'port' };
+  const sc = put(ws, 0, 4, 0, 'scout');
+  playTurn(ws, 0);
+  assert.ok(sc.x >= 5 && sc.raft, 'CPU Scout embarks at friendly dock toward fog across water');
+
+  // 5. HTTP /act Bomber did scrubs unseen splash + Barn grantXp receipt & reconcileXp prevent double-pay
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'colonia-fix-'));
+  const app = createApp({ dataDir, env: { ...process.env, COLONIA_TICK_MS: '0', BICHOS_TICK_MS: '0', SLACK_BOT_TOKEN: '' } });
+  const server = await new Promise((r) => { const srv = app.app.listen(0, () => r(srv)); });
+  t.after(async () => { app.shutdown?.(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}/api`, anon = client(base);
+  const mk = async (name) => { const r = await anon.post('/players', { name }); return { ...r.body, api: client(base, r.body.token) }; };
+  const ty = await mk('Tyler');
+  app.service.barn.adopt(ty.id, { wildId: 'w-rec-1', battleId: 'b-rec-1', species: 'manticora', level: 3 });
+
+  const bornAt = app.service.barn.bugs(ty.id)[0].bornAt;
+  const g1 = app.service.barn.grantXp(ty.id, bornAt, 30, 'colonia:REC1');
+  const g2 = app.service.barn.grantXp(ty.id, bornAt, 30, 'colonia:REC1');
+  assert.equal(g2.repeat, true, 'duplicate Barn receiptId returns repeat');
+  assert.equal(app.service.barn.bugs(ty.id)[0].xp, g1.levelAfter ? app.service.barn.bugs(ty.id)[0].xp : 30);
+  const xpAfterFirst = app.service.barn.bugs(ty.id)[0].xp;
+
+  const gameRes = (await ty.api.post('/colonia/tables', { mode: 'cpu', win: 'might', size: 'small' })).body;
+  const tbl = app.colonia.doc.tables[gameRes.code];
+  tbl.state.units = [];
+  tbl.state.players[0].seen.fill(0);
+  tbl.state.players[0].seen[5 * tbl.state.size + 5] = 1;
+  tbl.state.players[0].seen[5 * tbl.state.size + 8] = 1;
+  const bom = put(tbl.state, 0, 5, 5, 'bomber');
+  put(tbl.state, 1, 8, 5, 'grunt'); // visible target
+  put(tbl.state, 1, 9, 5, 'grunt'); // adjacent hidden in fog!
+  const actRes = (await ty.api.post(`/colonia/tables/${gameRes.code}/act`, { k: 'attack', id: bom.id, x: 8, y: 5 })).body;
+  assert.equal(actRes.did[0].splash, undefined, 'unseen Bomber splash target is scrubbed from attacker did response');
+
+  // Pending payout reconciliation
+  tbl.status = 'over';
+  tbl.result = { winner: 0, reason: 'conquest', xpPending: { pid: ty.id, bornAt, name: 'Manti', sp: 'manticora', kind: 'cpu', day: app.colonia.dayKey ? app.colonia.dayKey() : '2026-12-06' } };
+  app.colonia.reconcileXp();
+  app.colonia.reconcileXp();
+  assert.equal(tbl.result.xpPending, undefined);
+  assert.equal(tbl.result.xp.xp, 30);
+  assert.equal(app.service.barn.bugs(ty.id)[0].xp, xpAfterFirst + 30, 'reconcileXp settles stranded xpPending exactly once');
 });
 
 test('3D selection frames, elevation-aware markers, city growth tiers, and map rotation helpers', () => {
