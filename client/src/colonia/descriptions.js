@@ -50,7 +50,7 @@ const TERRAIN_INFO = {
   },
   forest: {
     name: 'Woods',
-    rules: 'Ends a bug’s walk unless linked by a Trail (Stick Cult walks right through and gets +50% Def).',
+    rules: 'Ends a bug’s walk unless linked by a Trail (+50% Def with Acid Spit).',
   },
   rock: {
     name: 'Mountain',
@@ -102,8 +102,7 @@ export function tileOwner(g, t) {
 
 export function moundIncome(g, m) {
   if (!m || m.owner < 0 || isSieged(g, m)) return 0;
-  const ownerPerk = TRIBES[g.players[m.owner]?.tribe]?.perk;
-  let total = m.level + (m.cap >= 0 ? 1 : 0) + (m.shop || 0) + (m.parks || 0) * (ownerPerk === 'patron' ? 2 : 1);
+  let total = m.level + (m.cap >= 0 ? 1 : 0) + (m.shop || 0) + (m.parks || 0);
   const mi = g.mounds.indexOf(m);
   if (mi >= 0) {
     for (let i = 0; i < g.tiles.length; i++) {
@@ -121,13 +120,13 @@ export function describeUnitCard(g, me, type, myUnitCount = 0) {
   const U = unitOf(P.tribe, type);
   const cost = unitCost(g, me, type);
   const cap = unitCap(g, me);
-  const triage = TRIBES[P.tribe]?.perk === 'triage';
   const statsLine = `${U.atk ? `Atk ${U.atk}` : 'No Atk'} · Def ${U.def} · Move ${U.move}${U.atk ? ` · Range ${U.range}` : ''} · ${U.hp} HP`;
-  const lines = U.skills.map((k) => (k === 'mend' && triage ? 'Mend: heals friendly bugs beside it +5 HP at end of turn.' : SKILL_DETAIL[k])).filter(Boolean);
+  const lines = U.skills.map((k) => SKILL_DETAIL[k]).filter(Boolean);
   let disabledWhy = '';
   if (myUnitCount >= cap) {
-    const capB = TRIBES[P.tribe]?.perk === 'parasite' ? 'Hostel' : 'Brood chamber';
-    disabledWhy = `Army full (${myUnitCount}/${cap}) — grow or capture a mound, or build a ${capB}.`;
+    disabledWhy = TRIBES[P.tribe]?.perk === 'parasite'
+      ? `Army full (${myUnitCount}/${cap}) — grow or capture a mound, or build a Hostel.`
+      : `Army full (${myUnitCount}/${cap}) — grow or capture a mound.`;
   } else if (P.sugar < cost) {
     disabledWhy = `Need 🍬${cost} sugar (you have 🍬${P.sugar}).`;
   }
@@ -376,14 +375,9 @@ export function combatModifiers(g, a, d) {
   const inMound = t.m !== undefined && home;
   const far = dist(a.x, a.y, d.x, d.y) > 1;
   const breach = A.skills.includes('breach');
-  const dPerk = TRIBES[g.players[d.owner]?.tribe]?.perk;
-  const aPerk = TRIBES[g.players[a.owner]?.tribe]?.perk;
 
   if (A.skills.includes('brace') && D.move >= 3) mods.push('Brace 2× vs fast');
   if (A.skills.includes('chase') && D.range > 1) mods.push('Chase 1.5× vs ranged');
-  if (far && aPerk === 'hotshot') mods.push('Hotshot +1 dmg');
-  if (dPerk === 'decoys' && !d.decoyed) mods.push('Decoys -1 dmg');
-  if (far && dPerk === 'jamming') mods.push('Jamming -1 dmg');
   if (A.skills.includes('splash')) mods.push('Splash 40%');
   if (far && D.skills.includes('shell')) mods.push('Shell 1.5× vs shots');
 
@@ -395,9 +389,7 @@ export function combatModifiers(g, a, d) {
     mods.push('Mound 1.5× Def');
   } else if (t.t === 'rock') {
     mods.push('Mountain 1.5× Def');
-  } else if (home && dPerk === 'homeguard') {
-    mods.push('Homeguard 1.5× Def');
-  } else if (t.t === 'forest' && (dPerk === 'woodwise' || d.woodGuard || has(g, d.owner, 'spit'))) {
+  } else if (t.t === 'forest' && (d.woodGuard || has(g, d.owner, 'spit'))) {
     mods.push('Woods 1.5× Def');
   } else if (t.t === 'water' && t.b !== 'bridge' && (d.waterGuard || has(g, d.owner, 'aquatism'))) {
     mods.push('Water 1.5× Def');
@@ -568,7 +560,7 @@ export function describeHudStat(kind, g, seats, me) {
       title: `Army Cap: ${count}/${cap} bugs`,
       statsLine: 'Click to open Colony Standings.',
       lines: [
-        'Each mound feeds (Level + 1) bugs (+1 extra for Fire Ants, +2 per Brood chamber or Hostel).',
+        'Each mound feeds (Level + 1) bugs (+2 per Hostel).',
         ...seats.map((s, i) => `${s.name}: ${g.players[i]?.score?.toLocaleString() || 0} pts${g.up === i ? ' (active)' : ''}`),
       ],
     };

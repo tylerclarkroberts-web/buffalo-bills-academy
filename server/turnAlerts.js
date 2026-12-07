@@ -39,7 +39,7 @@ const SOURCES = {
   bj: (t, now) => bjTurns(t, now),
   scum: (t, now) => scumTurns(t, now),
   bichos: (t, now) => (tableHasBots(t) ? [] : bichosTurns(t, now)),
-  colonia: (t, now) => (tableHasBots(t) ? [] : coloniaTurns(t, now)),
+  colonia: (t, now) => coloniaTurns(t, now),
   party: (t, now) => partyTurns(t, now), // CPU cousins are fine; a table with fewer than two people never alerts
 };
 export const factsOf = (game, t, now) => { try { return (SOURCES[game](t, now) || []).map((f) => ({ ...f, game })); } catch { return []; } };

@@ -8,7 +8,7 @@ import { GameError } from '../engine/game.js';
 import { BY_ID, givenName, levelFor } from '../engine/creatures.js';
 import { BUG_ITEMS } from '../catalog/bug.js';
 import { shinyPal } from '../engine/shiny.js';
-import { newGame, apply, forfeit, viewFor, sawEvent, scrubEvent, RuleError, TRIBES, SIZES, MAP_TYPES, WIN_MODES } from './rules.js';
+import { newGame, apply, forfeit, viewFor, sawEvent, scrubEvent, RuleError, TRIBES, SIZES, MAP_TYPES, WIN_MODES, assignPlayerColors } from './rules.js';
 import { playTurn } from './ai.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -28,9 +28,14 @@ const TRIBE_IDS = Object.keys(TRIBES);
 const clean = (v, n = 24) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const denverDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver' }).format(ms);
 
-/** Who a Colonia game is waiting on (humans only), for turn lists and alerts. */
+/** True when a Colonia game has at least two active human players (not solo vs CPU). */
+export function coloniaHasFriends(t) {
+  return (t?.seats || []).filter((s) => s && !s.bot && !s.left).length >= 2;
+}
+
+/** Who a Colonia game is waiting on (humans only, in 2+ human games), for turn lists and alerts. */
 export function coloniaTurns(t, now) {
-  if (!t || t.status !== 'playing' || !t.state || !t.deadline) return [];
+  if (!t || t.status !== 'playing' || !t.state || !t.deadline || !coloniaHasFriends(t)) return [];
   const seat = t.state.up, s = t.seats[seat];
   if (!s || s.bot || s.left) return [];
   return [{ game: 'colonia', code: t.code, table: t.name, playerId: s.id, seat, deadline: t.deadline, turnStart: t.turnAt ?? null, left: t.deadline - now, key: `${t.code}:${t.state.turn}:${seat}` }];
@@ -108,19 +113,20 @@ export class Colonia {
     const sizeKey = SIZES[body.size] ? body.size : (body.size === 'medium' ? 'normal' : null);
     const mapType = MAP_TYPES[body.mapType] ? body.mapType : 'lakes';
     const t = { code, mode, name: clean(body.name, 32) || (mode === 'cpu' ? `${p.name} vs CPU` : `${p.name}'s Colonia`), hostId: p.id, hostName: p.name, createdAt: this.now(),
-      status: 'lobby', settings: { cpu, size: sizeKey, mapType, win: WIN_MODES[win] ? win : 'score' }, seats: [], state: null, log: [], logN: 0, deadline: null, turnAt: null, result: null, seq: 0 };
+      status: 'lobby', settings: { cpu, mirror: !!body.mirror, size: sizeKey, mapType, win: WIN_MODES[win] ? win : 'score' }, seats: [], state: null, log: [], logN: 0, deadline: null, turnAt: null, result: null, seq: 0 };
     this.doc.tables[code] = t;
     this.sit(t, p, body.tribe);
     if (mode === 'cpu') return this.start(p, code);
     this.save();
     return this.viewOf(t, p.id);
   }
-  /** The tribe you asked for if nobody has it, else the first (or a random) free one. */
+  /** The tribe you asked for (mirror picks allowed), else the first (or a random) free one. */
   freeTribe(t, want, random = false) {
+    if (TRIBES[want]) return want;
     const used = new Set(t.seats.map((s) => s.tribe));
-    if (TRIBES[want] && !used.has(want)) return want;
     const free = TRIBE_IDS.filter((k) => !used.has(k));
-    return random && free.length ? free[Math.abs(this.seedFn()) % free.length] : free[0];
+    const pool = free.length ? free : TRIBE_IDS;
+    return random ? pool[Math.abs(this.seedFn()) % pool.length] : pool[0];
   }
   sit(t, p, tribe) {
     if (this.seatOf(t, p) >= 0) return;
@@ -138,8 +144,15 @@ export class Colonia {
     if (t.hostId !== p.id) throw new GameError('Only the host can start.', 403);
     if (t.status !== 'lobby') throw new GameError('Already started.', 409);
     if (body.cpu !== undefined) t.settings.cpu = Math.max(0, Math.min(MAX_PLAYERS - 1, Math.floor(Number(body.cpu) || 0)));
+    if (body.mirror !== undefined) t.settings.mirror = !!body.mirror;
     for (const s of t.seats) if (!s.bot) s.hero = this.heroOf({ id: s.id }) || s.hero || null;
-    for (let k = 0; k < t.settings.cpu && t.seats.length < MAX_PLAYERS; k++) { const tribe = this.freeTribe(t, null, true); t.seats.push({ id: `coloniabot-${k}`, name: `CPU ${TRIBES[tribe].name}`, bot: true, tribe, skips: 0, seen: 0 }); }
+    const mirrorTribe = t.settings.mirror && TRIBES[t.seats[0]?.tribe] ? t.seats[0].tribe : null;
+    for (let k = 0; k < t.settings.cpu && t.seats.length < MAX_PLAYERS; k++) {
+      const tribe = mirrorTribe || this.freeTribe(t, null, true);
+      const dupes = t.seats.filter((s) => s.tribe === tribe).length;
+      const name = dupes ? `CPU ${TRIBES[tribe].short} ${dupes + 1}` : `CPU ${TRIBES[tribe].name}`;
+      t.seats.push({ id: `coloniabot-${k}`, name, bot: true, tribe, skips: 0, seen: 0 });
+    }
     if (t.seats.length < 2) throw new GameError('Colonia needs two colonies. Add a CPU or wait for a friend.', 409);
     const sizeVal = SIZES[t.settings.size] || (t.settings.size === 'medium' ? SIZES.normal : undefined);
     const mapType = MAP_TYPES[t.settings.mapType] ? t.settings.mapType : 'lakes';
@@ -324,8 +337,14 @@ export class Colonia {
   }
   viewOf(t, pid) {
     const me = t.seats.findIndex((s) => s && s.id === pid); // a colony that walked off can still watch its own fog
+    const lobbyColors = assignPlayerColors(t.seats.map((s) => s.tribe));
     const base = { code: t.code, name: t.name, mode: t.mode, status: t.status, isHost: t.hostId === pid, settings: t.settings, seq: t.seq, me, now: this.now(),
-      seats: t.seats.map((s) => ({ name: s.name, bot: !!s.bot, left: !!s.left, tribe: s.tribe, hero: this.publicHero(s.hero) })) };
+      seats: t.seats.map((s, i) => ({
+        name: s.name, bot: !!s.bot, left: !!s.left, tribe: s.tribe,
+        color: t.state?.players?.[i]?.color || lobbyColors[i]?.color || TRIBES[s.tribe]?.color,
+        altColor: !!(t.state?.players?.[i]?.altColor ?? lobbyColors[i]?.altColor),
+        hero: this.publicHero(s.hero),
+      })) };
     if (!t.state || me < 0) return base;
     const seen = t.seats[me].seen || 0;
     const result = t.result ? (({ xpPending: _xpPending, cashPending: _cashPending, ...rest }) => rest)(t.result) : t.result;

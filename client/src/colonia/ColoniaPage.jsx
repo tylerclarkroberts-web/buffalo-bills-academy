@@ -11,7 +11,7 @@ import {
   canCapture, canExamine, canInfiltrate, canConvert, convertTargets, canDisband, disbandRefund,
   canHeal, healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
 } from '../../../server/colonia/rules.js';
-import { COLORS, DEFAULT_YAW, createBoardStage, makeTimeline, screenDirToGridDelta } from './board.js';
+import { COLORS, DEFAULT_YAW, createBoardStage, makeTimeline, playerColor, screenDirToGridDelta } from './board.js';
 import { cityName } from './meshes3d.js';
 import {
   SKILL_DETAIL, combatModifiers, describeBuildCard, describeGatherCard, describeHudStat,
@@ -148,14 +148,14 @@ function NetworkBadgeSvg() {
   );
 }
 
-function BugFace({ type, tribe, owner = 0, hero = null }) {
-  const src = useMemo(() => unitThumbUrl(type, tribe, owner, hero), [type, tribe, owner, hero]);
+function BugFace({ type, tribe, owner = 0, hero = null, color = null, altColor = false }) {
+  const src = useMemo(() => unitThumbUrl(type, tribe, owner, hero, color, altColor), [type, tribe, owner, hero, color, altColor]);
   return src
     ? <img src={src} alt="" className="co-thumb" draggable={false} aria-hidden="true" />
     : <span className="co-thumb-fallback" aria-hidden="true">🪲</span>;
 }
 
-function ColonyPicker({ tribe, setTribe, taken = null }) {
+function ColonyPicker({ tribe, setTribe }) {
   const [tab, setTab] = useState(() => (TRIBES[tribe]?.special ? 'special' : 'regular'));
   const list = tab === 'special' ? SPECIAL_IDS : REGULAR_IDS;
   const selT = TRIBES[tribe] || TRIBES[TRIBE_IDS[0]];
@@ -175,7 +175,6 @@ function ColonyPicker({ tribe, setTribe, taken = null }) {
       <div className="co-tribes" role="radiogroup" aria-label="Tribe">
         {list.map((id) => {
           const T = TRIBES[id];
-          const isTaken = !!taken?.has(id);
           return (
             <button
               key={id}
@@ -183,11 +182,10 @@ function ColonyPicker({ tribe, setTribe, taken = null }) {
               role="radio"
               aria-checked={tribe === id}
               className={tribe === id ? 'on' : ''}
-              disabled={isTaken}
               onClick={() => setTribe(id)}
             >
               <span className="co-tribe-pic" style={{ borderColor: T.color }}>
-                <BugFace type={T.start || 'grunt'} tribe={id} owner={null} />
+                <BugFace type={T.start || 'grunt'} tribe={id} owner={null} color={T.color} />
               </span>
               <span className="co-tribe-name">
                 <i className="co-swatch" style={{ background: T.color }} />
@@ -225,6 +223,7 @@ function Front() {
   const [mode, setMode] = useState('cpu');
   const [tribe, setTribe] = useState(TRIBE_IDS[0]);
   const [cpu, setCpu] = useState(1);
+  const [mirror, setMirror] = useState(false);
   const [size, setSize] = useState('small');
   const [mapType, setMapType] = useState('lakes');
   const [win, setWin] = useState('might');
@@ -253,7 +252,7 @@ function Front() {
     setBusy(true);
     setErr('');
     try {
-      const v = await api('POST', '/colonia/tables', { mode, tribe, size, mapType, win, cpu: mode === 'cpu' ? cpu : 0 });
+      const v = await api('POST', '/colonia/tables', { mode, tribe, size, mapType, win, cpu: mode === 'cpu' ? cpu : 0, mirror: mode === 'cpu' ? mirror : false });
       refreshTurns();
       navigate(`/colonia/${v.code}`);
     } catch (e) {
@@ -298,12 +297,21 @@ function Front() {
         <ColonyPicker tribe={tribe} setTribe={setTribe} />
 
         {mode === 'cpu' && (
-          <div className="co-opt">
-            <span>CPU colonies</span>
-            <span className="co-mini">
-              {[1, 2, 3].map((n) => <button key={n} type="button" className={cpu === n ? 'on' : ''} onClick={() => setCpu(n)}>{n}</button>)}
-            </span>
-          </div>
+          <>
+            <div className="co-opt">
+              <span>CPU colonies</span>
+              <span className="co-mini">
+                {[1, 2, 3].map((n) => <button key={n} type="button" className={cpu === n ? 'on' : ''} onClick={() => setCpu(n)}>{n}</button>)}
+              </span>
+            </div>
+            <div className="co-opt">
+              <span>CPU tribes</span>
+              <span className="co-mini">
+                <button type="button" className={!mirror ? 'on' : ''} onClick={() => setMirror(false)}>Random</button>
+                <button type="button" className={mirror ? 'on' : ''} onClick={() => setMirror(true)}>Mirror</button>
+              </span>
+            </div>
+          </>
         )}
 
         <div className="co-opt">
@@ -358,9 +366,9 @@ function Front() {
 
 function Lobby({ v, act, busy, err }) {
   const [cpu, setCpu] = useState(0);
+  const [mirror, setMirror] = useState(false);
   const [copied, setCopied] = useState(false);
-  const taken = useMemo(() => new Set(v.seats.map((s) => s.tribe)), [v.seats]);
-  const [joinTribe, setJoinTribe] = useState(() => TRIBE_IDS.find((id) => !taken.has(id)) || TRIBE_IDS[0]);
+  const [joinTribe, setJoinTribe] = useState(() => TRIBE_IDS.find((id) => !v.seats.some((s) => s.tribe === id)) || TRIBE_IDS[0]);
   const url = `${window.location.origin}/colonia/${v.code}`;
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* shown inline */ }
@@ -373,31 +381,45 @@ function Lobby({ v, act, busy, err }) {
       <h2 className="co-room-name">{v.name}</h2>
       <section className="co-setup">
         <p className="co-note">{WIN_MODES[v.settings?.win || 'score']} · {MAP_TYPES[v.settings?.mapType || 'lakes']?.name} · {v.settings?.size ? `${SIZES[v.settings.size] || 16}×${SIZES[v.settings.size] || 16}` : 'Auto map'}</p>
-        {v.seats.map((s, i) => (
-          <div key={i} className="co-seat">
-            <i style={{ background: COLORS[i] }} />
-            <b>{s.name}</b>
-            <span className="co-seat-tribe">
-              <i className="co-swatch" style={{ background: TRIBES[s.tribe]?.color }} />
-              {TRIBES[s.tribe]?.short}
-            </span>
-          </div>
-        ))}
+        {v.seats.map((s, i) => {
+          const sCol = s.color || playerColor(null, i, v.seats);
+          return (
+            <div key={i} className="co-seat">
+              <i style={{ background: sCol }} />
+              <b>{s.name}</b>
+              <span className="co-seat-tribe">
+                <i className="co-swatch" style={{ background: sCol }} />
+                {TRIBES[s.tribe]?.short}
+              </span>
+            </div>
+          );
+        })}
         <button type="button" className="co-link" onClick={copy}>{copied ? 'Copied!' : url.replace(/^https?:\/\//, '')}</button>
         {v.isHost && (
-          <div className="co-opt">
-            <span>Add CPU colonies</span>
-            <span className="co-mini">
-              {[0, 1, 2, 3].filter((n) => n + v.seats.length <= 4).map((n) => (
-                <button key={n} type="button" className={cpu === n ? 'on' : ''} onClick={() => setCpu(n)}>{n}</button>
-              ))}
-            </span>
-          </div>
+          <>
+            <div className="co-opt">
+              <span>Add CPU colonies</span>
+              <span className="co-mini">
+                {[0, 1, 2, 3].filter((n) => n + v.seats.length <= 4).map((n) => (
+                  <button key={n} type="button" className={cpu === n ? 'on' : ''} onClick={() => setCpu(n)}>{n}</button>
+                ))}
+              </span>
+            </div>
+            {cpu > 0 && (
+              <div className="co-opt">
+                <span>CPU tribes</span>
+                <span className="co-mini">
+                  <button type="button" className={!mirror ? 'on' : ''} onClick={() => setMirror(false)}>Random</button>
+                  <button type="button" className={mirror ? 'on' : ''} onClick={() => setMirror(true)}>Mirror</button>
+                </span>
+              </div>
+            )}
+          </>
         )}
-        {!v.isHost && v.me < 0 && <ColonyPicker tribe={joinTribe} setTribe={setJoinTribe} taken={taken} />}
+        {!v.isHost && v.me < 0 && <ColonyPicker tribe={joinTribe} setTribe={setJoinTribe} />}
         {err && <p className="co-err">{err}</p>}
         {v.isHost
-          ? <button type="button" className="co-btn primary wide" disabled={busy || v.seats.length + cpu < 2} onClick={() => act('start', { cpu })}>Start</button>
+          ? <button type="button" className="co-btn primary wide" disabled={busy || v.seats.length + cpu < 2} onClick={() => act('start', { cpu, mirror })}>Start</button>
           : v.me < 0
             ? <button type="button" className="co-btn primary wide" disabled={busy} onClick={() => act('join', { tribe: joinTribe })}>Join</button>
             : <p className="co-note">Waiting for the host to start.</p>}
@@ -427,13 +449,14 @@ function Colonies({ v, my = false, busy = false, onAct = null }) {
           const outOffer = !isMe && (g.offers || []).some((o) => o.from === me && o.to === i);
           const rivalCap = capOf(i);
           const hasEmbassy = !!rivalCap?.embassies?.includes(me);
+          const sCol = playerColor(g, i, v.seats);
           return (
             <div key={i} className={`co-col-row ${pl.alive ? '' : 'out'}`}>
               <div className="co-col-main">
-                <i style={{ background: COLORS[i] }} />
+                <i style={{ background: sCol }} />
                 <b>{s.name}{isMe ? ' (you)' : ''}</b>
                 <span className="co-seat-tribe">
-                  <i className="co-swatch" style={{ background: TRIBES[s.tribe]?.color }} />
+                  <i className="co-swatch" style={{ background: sCol }} />
                   {TRIBES[s.tribe]?.short}
                 </span>
                 {!isMe && pl.alive && met && (
@@ -592,8 +615,8 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
   useEffect(() => {
     if (!stage) return undefined;
     stage.setProjectHandler((next) => {
-      const cSig = next.cities.map((c) => `${c.idx}:${c.name}:${c.level}:${c.pop}:${c.owner}:${c.sieged ? 1 : 0}:${c.cap ? 1 : 0}:${c.isMineCap ? 1 : 0}:${c.connected ? 1 : 0}:${c.rioting ? 1 : 0}:${c.hasPick ? 1 : 0}`).join('|');
-      const uSig = next.units.map((u) => `${u.id}:${u.hp}:${u.hurt ? 1 : 0}:${u.vet ? 1 : 0}:${u.hot ? 1 : 0}:${u.aimed ? 1 : 0}`).join('|');
+      const cSig = next.cities.map((c) => `${c.idx}:${c.name}:${c.level}:${c.pop}:${c.owner}:${c.color || ''}:${c.sieged ? 1 : 0}:${c.cap ? 1 : 0}:${c.isMineCap ? 1 : 0}:${c.connected ? 1 : 0}:${c.rioting ? 1 : 0}:${c.hasPick ? 1 : 0}`).join('|');
+      const uSig = next.units.map((u) => `${u.id}:${u.color || ''}:${u.hp}:${u.hurt ? 1 : 0}:${u.vet ? 1 : 0}:${u.hot ? 1 : 0}:${u.aimed ? 1 : 0}`).join('|');
       const mSig = next.marks.map((m, i) => `${i}:${m.text}`).join('|');
       const aSig = next.aim ? `${next.aim.tx},${next.aim.ty}` : '';
       const fullSig = `${cSig}#${uSig}#${mSig}#${aSig}`;
@@ -630,7 +653,7 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
       {snap.cities.map((c) => {
         const need = c.level + 1;
         const segs = Array.from({ length: Math.min(8, need) }, (_, i) => i < c.pop);
-        const tCol = c.owner != null && c.owner >= 0 ? COLORS[c.owner % COLORS.length] : '#94a3b8';
+        const tCol = c.color || (c.owner != null && c.owner >= 0 ? COLORS[c.owner % COLORS.length] : '#94a3b8');
         return (
           <div
             key={c.idx}
@@ -673,7 +696,7 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
           {u.vet && <span className="co-u-vet">★</span>}
           <span
             className={`co-u-hp ${u.hurt || u.hot || u.aimed ? 'pill' : 'flat'} ${u.hp <= u.maxHp / 2 ? 'low' : ''}`}
-            style={u.hurt || u.hot || u.aimed ? { borderColor: COLORS[u.owner % COLORS.length] } : undefined}
+            style={u.hurt || u.hot || u.aimed ? { borderColor: u.color || COLORS[u.owner % COLORS.length] } : undefined}
           >
             {u.hp}
           </span>
@@ -1084,6 +1107,8 @@ function Game({ v, setV }) {
   const canGrowWoods = my && myLand && notSteeze && t && !mound && !t.b && !t.res && !t.ruin && t.t === 'field' && has(g, me, 'spiritualism');
   const canDestroyBldg = my && myLand && notSteeze && t && !mound && !!t.b && !t.ruin && has(g, me, 'frenzy');
   const tribeOf = (p) => g.players[p]?.tribe;
+  const seatCol = (idx) => playerColor(g, idx, v.seats);
+  const isAlt = (idx) => !!(g.players[idx]?.altColor || v.seats[idx]?.altColor);
   const isMoundLinked = useMemo(
     () => !!(mound && mound.owner >= 0 && t?.m !== undefined && connectedMounds(g, mound.owner).has(t.m)),
     [g, mound, t?.m],
@@ -1255,7 +1280,7 @@ function Game({ v, setV }) {
                 <i
                   key={i}
                   className={`${g.up === i && v.status === 'playing' ? 'up' : ''} ${!g.players[i].alive || s.left ? 'out' : ''}`}
-                  style={{ background: COLORS[i] }}
+                  style={{ background: seatCol(i) }}
                   title={s.name}
                 />
               ))}
@@ -1378,8 +1403,8 @@ function Game({ v, setV }) {
             {aimHit && mine && (
               <div className="co-drawer-row">
                 <span className="co-who">
-                  <span className="co-face-ring" style={{ borderColor: COLORS[aimHit.owner % COLORS.length] }}>
-                    <BugFace type={aimHit.type} tribe={tribeOf(aimHit.owner)} owner={aimHit.owner} hero={aimHit.type === 'giant' ? v.seats[aimHit.owner]?.hero : null} />
+                  <span className="co-face-ring" style={{ borderColor: seatCol(aimHit.owner) }}>
+                    <BugFace type={aimHit.type} tribe={tribeOf(aimHit.owner)} owner={aimHit.owner} color={seatCol(aimHit.owner)} altColor={isAlt(aimHit.owner)} hero={aimHit.type === 'giant' ? v.seats[aimHit.owner]?.hero : null} />
                   </span>
                   <span>
                     <b>Strike {unitOf(tribeOf(aimHit.owner), aimHit.type).name}</b> ({aimHit.hp} HP)
@@ -1403,8 +1428,8 @@ function Game({ v, setV }) {
             {unit && !aimHit && (
               <div className="co-drawer-row">
                 <span className="co-who">
-                  <span className="co-face-ring" style={{ borderColor: COLORS[unit.owner % COLORS.length] }}>
-                    <BugFace type={unit.type} tribe={tribeOf(unit.owner)} owner={unit.owner} hero={unitHero} />
+                  <span className="co-face-ring" style={{ borderColor: seatCol(unit.owner) }}>
+                    <BugFace type={unit.type} tribe={tribeOf(unit.owner)} owner={unit.owner} color={seatCol(unit.owner)} altColor={isAlt(unit.owner)} hero={unitHero} />
                   </span>
                   <span>
                     <b>{unit.vet ? '★ ' : ''}{unitLabel}{unit.raft ? ` on ${statsOf(g, unit).name}` : ''} · {unit.hp}/{maxHp(unit)} HP</b>
@@ -1487,7 +1512,7 @@ function Game({ v, setV }) {
                           myUnitCount < P.unitCap,
                           'Full',
                           () => act({ k: 'train', mound: t.m, type: k }),
-                          <BugFace type={k} tribe={tribeOf(me)} owner={me} />,
+                          <BugFace type={k} tribe={tribeOf(me)} owner={me} color={seatCol(me)} altColor={isAlt(me)} />,
                           describeUnitCard(g, me, k, myUnitCount),
                         );
                       })}
@@ -1726,8 +1751,8 @@ function Game({ v, setV }) {
               })}
             </svg>
 
-            <div className="co-radial-core" style={{ borderColor: COLORS[me % COLORS.length] }}>
-              <BugFace type={TRIBES[P.tribe]?.start || 'grunt'} tribe={P.tribe} owner={me} />
+            <div className="co-radial-core" style={{ borderColor: seatCol(me) }}>
+              <BugFace type={TRIBES[P.tribe]?.start || 'grunt'} tribe={P.tribe} owner={me} color={seatCol(me)} altColor={isAlt(me)} />
             </div>
 
             {RADIAL_LAYOUT.nodes.map((n) => {
@@ -1755,7 +1780,7 @@ function Game({ v, setV }) {
                 >
                   <span className="co-rad-vis" aria-hidden="true">
                     {unitType ? (
-                      <span className="co-rad-mini"><BugFace type={unitType} tribe={P.tribe} owner={me} /></span>
+                      <span className="co-rad-mini"><BugFace type={unitType} tribe={P.tribe} owner={me} color={seatCol(me)} altColor={isAlt(me)} /></span>
                     ) : n.key === 'ranch' ? (
                       <AphidSvg className="co-rad-svg-ico" />
                     ) : n.key === 'trail' ? (
@@ -1776,8 +1801,8 @@ function Game({ v, setV }) {
             <div className="co-tech-inspector" data-test="colonia-tech-inspector">
               <div className="co-tech-info">
                 {TECH_UNIT[pickTech] && (
-                  <span className="co-face-ring" style={{ borderColor: COLORS[me % COLORS.length] }}>
-                    <BugFace type={TECH_UNIT[pickTech]} tribe={P.tribe} owner={me} />
+                  <span className="co-face-ring" style={{ borderColor: seatCol(me) }}>
+                    <BugFace type={TECH_UNIT[pickTech]} tribe={P.tribe} owner={me} color={seatCol(me)} altColor={isAlt(me)} />
                   </span>
                 )}
                 <div>

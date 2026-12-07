@@ -23,103 +23,134 @@ export const AMBER_SUGAR = 8;
 const WATER_HOMELAND = new Set(['diving', 'skaters', 'bombardiers', 'picasso']);
 
 export const SPAWN_MODS = {
-  ants:        { crumb: 1.4, rock: 0.8 },
-  ironclads:   { rock: 1.5, quartz: 1.5 },
-  sticks:      { rock: 0.5, forest: 1.5, aphid: 1.3 },
-  bombardiers: { rock: 1.2, fish: 1.5 },
-  weevils:     { rock: 0.7, forest: 0.7, crumb: 1.6 },
-  cleanup:     { forest: 0.9, crumb: 1.5 },
+  ants:        { crumb: 1.5, aphid: 0.6, rock: 0.8 },
+  ironclads:   { crumb: 1.1, rock: 1.2, quartz: 0.6 },
+  sticks:      { rock: 0.7, forest: 1.4, aphid: 0.85 },
+  bombardiers: { forest: 1.2, aphid: 0.85, rock: 0.9 },
+  weevils:     { forest: 0.6, rock: 0.6, crumb: 0.8 },
+  cleanup:     { forest: 1.1, aphid: 0.9, crumb: 0.8 },
   picasso:     {},
-  globeheads:  { rock: 0.5, forest: 1.4, aphid: 1.2 },
+  globeheads:  { rock: 1.4, forest: 1.1, quartz: 0.7 },
   diving:      { rock: 0.5, fish: 1.5 },
-  caddis:      { rock: 1.5, quartz: 1.4 },
-  lacewings:   { forest: 1.1, crumb: 1.4 },
-  lanterns:    { rock: 1.5, aphid: 0.5, crumb: 0.8 },
-  cicadas:     { rock: 0.6, forest: 1.4, aphid: 1.2 },
-  bertholdia:  { rock: 0.7, forest: 1.3, aphid: 1.2 },
-  longhorns:   { rock: 1.5, forest: 1.1, quartz: 1.4 },
-  steeze:      { rock: 1.5, quartz: 1.6, crumb: 0.5, aphid: 0.5 },
-  skaters:     { forest: 0.5, fish: 1.5 },
+  caddis:      { rock: 1.2, quartz: 1.6, crumb: 1.3 },
+  lacewings:   { forest: 0.8, crumb: 1.4 },
+  lanterns:    { forest: 0.6, rock: 0.8, crumb: 1.3 },
+  cicadas:     { crumb: 1.4, forest: 0.8, rock: 0.6 },
+  bertholdia:  { rock: 1.5, quartz: 1.6 },
+  longhorns:   { rock: 1.4, quartz: 1.5, crumb: 0.9, aphid: 0.8 },
+  steeze:      { rock: 0.5, crumb: 1.8, aphid: 1.4 },
+  skaters:     { forest: 0.5, fish: 1.2 },
   lice:        { rock: 0.8, crumb: 1.2 },
   clearing:    { rock: 0.6, forest: 1.5, aphid: 1.2 },
-  grotto:      { rock: 1.2, forest: 1.2, crumb: 0.6 },
+  grotto:      { rock: 0.9, forest: 1.3, aphid: 1.2, crumb: 1.1 },
 };
 
-// Twenty bug colonies (16 regular + 4 rule-bending specials). Each has a head-start tech (`tech`), starting unit
-// (`start`), starting sugar (`sugar`), picker/label `color`, one `perk`, a `cast` (Barn species IDs in bugs.js),
-// `land` around their capital, optional `unique` bug override (never hp), own building (`BUILD` with `tribe`),
-// `cheap` tech branch index, and `kit` summary.
+// Polytopia-style distinct mirror/fallback colors when 2+ colonies pick the same tribe or near-identical shades.
+export const MIRROR_PALETTE = [
+  '#e11d48', '#2563eb', '#16a34a', '#eab308',
+  '#9333ea', '#06b6d4', '#ea580c', '#ec4899',
+  '#84cc16', '#f43f5e', '#38bdf8', '#cbd5e1',
+];
+function hexToRgb(hex) {
+  const n = parseInt(String(hex || '#888888').replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function colorDist(a, b) {
+  const [r1, g1, b1] = hexToRgb(a), [r2, g2, b2] = hexToRgb(b);
+  return Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+}
+export function assignPlayerColors(tribes) {
+  const assigned = [];
+  const seenTribes = new Set();
+  for (const tribe of tribes) {
+    const base = TRIBES[tribe]?.color || '#e11d48';
+    const sameTribe = seenTribes.has(tribe);
+    const clashes = assigned.some((a) => colorDist(base, a.color) < 65);
+    seenTribes.add(tribe);
+    if (!sameTribe && !clashes) {
+      assigned.push({ color: base, altColor: false });
+    } else {
+      let best = MIRROR_PALETTE[0], bestMinD = -1;
+      for (const cand of MIRROR_PALETTE) {
+        const dAll = assigned.length ? Math.min(...assigned.map((a) => colorDist(cand, a.color))) : 999;
+        const dBase = sameTribe ? colorDist(cand, base) : 999;
+        const scoreD = Math.min(dAll, dBase);
+        if (scoreD > bestMinD) { bestMinD = scoreD; best = cand; }
+      }
+      assigned.push({ color: best, altColor: sameTribe });
+    }
+  }
+  return assigned;
+}
+
+// Twenty bug colonies (16 regular + 4 rule-bending specials). Regular colonies differ by head-start tech, starter unit,
+// starting sugar/capital level, and homeland terrain; STEEZE keeps its full anomaly kit; the 4 specials bend one rule each.
 export const TRIBES = {
-  ants: { name: 'Fire Ant Syndicate', short: 'Ants', color: '#c8371f', tech: 'forage', start: 'grunt', sugar: 5, perk: 'swarm', blurb: 'Grunts cost 1. Every mound feeds one more bug.',
+  ants: { name: 'Fire Ant Syndicate', short: 'Ants', color: '#c8371f', tech: 'forage', start: 'grunt', sugar: 5, blurb: 'Organized foragers with fields full of crumbs right outside the hill.',
     cast: { grunt: 'solenopsis', shield: 'colobopsis', spitter: 'odontomachus', hopper: 'dasymutilla', bomber: 'ampulex', scout: 'acanthaspis', giant: 'megachile', stinger: 'platymeris', nurse: 'graphocephala', borer: 'gryllotalpa', reaper: 'mantispa', cloak: 'acanthaspis', mystic: 'nemoptera' }, land: { t: 'field', res: 'crumb', p: 0.45 },
-    unique: { type: 'hopper', name: 'Raider', cost: 4 }, cheap: 3, kit: 'Raiders: Hoppers for 4. Brood chambers hold 2 more bugs. Water techs cost less.' },
-  ironclads: { name: 'Ironclad Order', short: 'Ironclads', color: '#5d6673', tech: 'strategy', start: 'grunt', sugar: 5, perk: 'homeguard', blurb: 'Half again as hard to hurt anywhere on their own land.',
-    cast: { grunt: 'onymacris', shield: 'phloeodes', spitter: 'manticora', hopper: 'sagra', bomber: 'macrodontia', scout: 'gyrinus', giant: 'lamprima', stinger: 'ceroplophana', nurse: 'phanaeus', borer: 'trachelophorus', reaper: 'dytiscus', cloak: 'arachnocampa', mystic: 'phanaeus' }, land: { t: 'rock', res: 'quartz', p: 0.25 },
-    unique: { type: 'shield', name: 'Bulwark', def: 4 }, cheap: 1, kit: 'Bulwarks: Shields that guard 4. Stoneworks feed from bare rock. Ground techs cost less.' },
-  sticks: { name: 'Stick Cult', short: 'Sticks', color: '#3c7a35', tech: 'climb', start: 'grunt', sugar: 5, perk: 'woodwise', blurb: 'Woods never slow them, and hide them: cover among the trees.',
+    kit: 'Starts with Foraging and a Grunt.' },
+  ironclads: { name: 'Ironclad Order', short: 'Ironclads', color: '#5d6673', tech: 'strategy', start: 'shield', sugar: 4, blurb: 'Patient carapace wardens ready to parry sieges and sign peace from turn one.',
+    cast: { grunt: 'onymacris', shield: 'phloeodes', spitter: 'manticora', hopper: 'sagra', bomber: 'macrodontia', scout: 'gyrinus', giant: 'lamprima', stinger: 'ceroplophana', nurse: 'phanaeus', borer: 'trachelophorus', reaper: 'dytiscus', cloak: 'arachnocampa', mystic: 'phanaeus' }, land: { t: 'field', res: 'crumb', p: 0.45 },
+    kit: 'Starts with Strategy (+Foraging), 4 sugar, and a Shield.' },
+  sticks: { name: 'Stick Cult', short: 'Sticks', color: '#3c7a35', tech: 'forestry', start: 'stinger', sugar: 3, blurb: 'Timber-carvers patrolling dense canopy beside a sharp-kneed Stinger.',
     cast: { grunt: 'peruphasma', shield: 'heteropteryx', spitter: 'empusa', hopper: 'pseudocreobotra', bomber: 'deroplatys', scout: 'dryococelus', giant: 'meganeura', stinger: 'umbonia', nurse: 'nemoptera', borer: 'myrmeleon', reaper: 'phrictus', cloak: 'pseudocreobotra', mystic: 'empusa' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
-    unique: { type: 'spitter', name: 'Lurker', atk: 3 }, cheap: 4, kit: 'Lurkers: Spitters that hit 3. Canopy farms feed 2 from any woods. Roaming techs cost less.' },
-  bombardiers: { name: 'Bombardier Union', short: 'Bombardiers', color: '#d8a621', tech: 'spit', start: 'grunt', sugar: 5, perk: 'hotshot', blurb: 'Spitters from the first turn. Shots from range hit 1 harder.',
-    cast: { grunt: 'brachinus', shield: 'chrysochroa', spitter: 'pheropsophus', hopper: 'polyphylla', bomber: 'phrixothrix', scout: 'photuris', giant: 'melanophila', stinger: 'pyrrhocoris', nurse: 'pyrops', borer: 'eupholus', reaper: 'pachyrhynchus', cloak: 'photuris', mystic: 'pyrops' }, land: { t: 'water', res: 'fish', p: 0.25 },
-    unique: { type: 'bomber', name: 'Grenadier', cost: 6 }, cheap: 2, kit: 'Grenadiers: Bombers for 6. Sulphur works feed 1 and pay 2 sugar a turn. Army techs cost less.' },
-  weevils: { name: 'Weevil Co-op', short: 'Weevils', color: '#2f6fb5', tech: 'forage', start: 'grunt', sugar: 5, perk: 'weevil', blurb: 'Their crumbs feed 2.',
+    kit: 'Starts with Forestry (+Ranching), 3 sugar, and a Stinger.' },
+  bombardiers: { name: 'Bombardier Union', short: 'Bombardiers', color: '#d8a621', tech: 'spit', start: 'spitter', sugar: 3, blurb: 'Caustic sharpshooters defending leafy woodlands from range.',
+    cast: { grunt: 'brachinus', shield: 'chrysochroa', spitter: 'pheropsophus', hopper: 'polyphylla', bomber: 'phrixothrix', scout: 'photuris', giant: 'melanophila', stinger: 'pyrrhocoris', nurse: 'pyrops', borer: 'eupholus', reaper: 'pachyrhynchus', cloak: 'photuris', mystic: 'pyrops' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
+    kit: 'Starts with Acid Spit (+Ranching), 3 sugar, and a Spitter.' },
+  weevils: { name: 'Weevil Co-op', short: 'Weevils', color: '#2f6fb5', tech: 'garden', start: 'grunt', sugar: 4, blurb: 'Soil-tilling agrarians who already know how to plant Fungus Gardens.',
     cast: { grunt: 'pachyrhynchus', shield: 'ceroplophana', spitter: 'eupholus', hopper: 'sagra', bomber: 'macrodontia', scout: 'gyrinus', giant: 'lamprima', stinger: 'trachelophorus', nurse: 'graphocephala', borer: 'gryllotalpa', reaper: 'manticora', cloak: 'acanthaspis', mystic: 'eupholus' }, land: { t: 'field', res: 'crumb', p: 0.45 },
-    unique: { type: 'stinger', name: 'Billbug', cost: 2 }, cheap: 0, kit: 'Billbugs: Stingers for 2. Granaries feed 1 and pay 1 sugar a turn. Food techs cost less.' },
-  cleanup: { name: 'Cleanup Crew', short: 'Cleanup', color: '#7a4a2b', tech: 'forage', start: 'grunt', sugar: 5, perk: 'composter', blurb: 'Compost heaps feed 2 per garden beside them.',
-    cast: { grunt: 'phanaeus', shield: 'phloeodes', spitter: 'pyrrhocoris', hopper: 'polyphylla', bomber: 'macrodontia', scout: 'acanthaspis', giant: 'lamprima', stinger: 'ceroplophana', nurse: 'graphocephala', borer: 'gryllotalpa', reaper: 'manticora', cloak: 'arachnocampa', mystic: 'arachnocampa' }, land: { t: 'field', res: 'crumb', p: 0.45 },
-    unique: { type: 'grunt', name: 'Dung Roller', def: 3 }, cheap: 0, kit: 'Dung Rollers: Grunts that guard 3. Middens feed 1 and count as gardens for heaps and works. Food techs cost less.' },
-  picasso: { name: 'Picasso Assembly', short: 'Picasso', color: '#d6457f', tech: null, start: 'scout', sugar: 10, perk: 'patron', blurb: 'Starts with 10 sugar and no tech. Statues pay 2 sugar a turn.',
+    kit: 'Starts with Mycology (+Foraging), 4 sugar, and a Grunt.' },
+  cleanup: { name: 'Cleanup Crew', short: 'Cleanup', color: '#7a4a2b', tech: 'ranch', start: 'grunt', sugar: 3, blurb: 'Forest wranglers who herd wild honeydew aphids from turn one.',
+    cast: { grunt: 'phanaeus', shield: 'phloeodes', spitter: 'pyrrhocoris', hopper: 'polyphylla', bomber: 'macrodontia', scout: 'acanthaspis', giant: 'lamprima', stinger: 'ceroplophana', nurse: 'graphocephala', borer: 'gryllotalpa', reaper: 'manticora', cloak: 'arachnocampa', mystic: 'arachnocampa' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
+    kit: 'Starts with Ranching, 3 sugar, and a Grunt.' },
+  picasso: { name: 'Picasso Assembly', short: 'Picasso', color: '#d6457f', tech: null, start: 'grunt', sugar: 4, capLevel: 2, blurb: 'Starts wealthy-walled in a Level-2 Capital (+3 sugar a turn), no tech.',
     cast: { grunt: 'sphaerocoris', shield: 'chrysochroa', spitter: 'pyrops', hopper: 'pseudocreobotra', bomber: 'eupholus', scout: 'pachyrhynchus', giant: 'lamprima', stinger: 'umbonia', nurse: 'nemoptera', borer: 'trachelophorus', reaper: 'mantispa', cloak: 'bertholdia', mystic: 'chrysochroa' }, land: { t: 'field', res: 'crumb', p: 0.45 },
-    unique: { type: 'scout', name: 'Critic', cost: 2 }, cheap: 0, kit: 'Critics: Scouts for 2. Galleries pay +1 sugar a turn and +300 score. Food techs cost less.' },
-  globeheads: { name: 'Globe-head Society', short: 'Globe-heads', color: '#8a5cc2', tech: 'scout', start: 'shield', sugar: 5, perk: 'decoys', blurb: 'Decoys: the first blow a bug takes each turn does 1 less.',
+    kit: 'Starts with a Level-2 Capital, 4 sugar, and a Grunt.' },
+  globeheads: { name: 'Globe-head Society', short: 'Globe-heads', color: '#8a5cc2', tech: 'meditation', start: 'grunt', sugar: 5, blurb: 'Peak-dwelling contemplatives already halfway to Mountain Temples.',
     cast: { grunt: 'umbonia', shield: 'bocydium', spitter: 'graphocephala', hopper: 'phrictus', bomber: 'deroplatys', scout: 'dryococelus', giant: 'meganeura', stinger: 'platymeris', nurse: 'nemoptera', borer: 'myrmeleon', reaper: 'mantispa', cloak: 'bertholdia', mystic: 'bocydium' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
-    unique: { type: 'shield', name: 'Knobhead', cost: 2 }, cheap: 2, kit: 'Knobheads: Shields for 2 (start with one). Gall nurseries feed 2 on empty woods. Army techs cost less.' },
-  diving: { name: 'Diving Club', short: 'Divers', color: '#1f9aa8', tech: 'fish', start: 'grunt', sugar: 5, perk: 'divers', blurb: 'Docks cost 2 and feed 2.',
+    kit: 'Starts with Meditation (+Climbing) and a Grunt.' },
+  diving: { name: 'Diving Club', short: 'Divers', color: '#1f9aa8', tech: 'fish', start: 'grunt', sugar: 5, blurb: 'Coastal swimmers whose shallow waters teem with fish.',
     cast: { grunt: 'dytiscus', shield: 'lethocerus', spitter: 'notonecta', hopper: 'gyrinus', bomber: 'phrixothrix', scout: 'micronecta', giant: 'meganeura', stinger: 'platymeris', nurse: 'graphocephala', borer: 'trachelophorus', reaper: 'manticora', cloak: 'micronecta', mystic: 'micronecta' }, land: { t: 'water', res: 'fish', p: 0.25 },
-    unique: { type: 'spitter', name: 'Backswimmer', cost: 2 }, cheap: 3, kit: 'Backswimmers: Spitters for 2. Fish weirs feed 2 on water. Water techs cost less.' },
-  caddis: { name: 'Caddis Bureau', short: 'Caddis', color: '#9a8f7a', tech: 'climb', start: 'grunt', sugar: 5, perk: 'masonry', blurb: 'Gravel works count as quartz pits for kilns beside them.',
+    kit: 'Starts with Fishing and a Grunt.' },
+  caddis: { name: 'Caddis Bureau', short: 'Caddis', color: '#9a8f7a', tech: 'climb', start: 'grunt', sugar: 5, blurb: 'Alpine masons nested among steep crags rich in quartz.',
     cast: { grunt: 'helicopsyche', shield: 'phloeodes', spitter: 'onymacris', hopper: 'sagra', bomber: 'macrodontia', scout: 'gyrinus', giant: 'lamprima', stinger: 'ceroplophana', nurse: 'phanaeus', borer: 'trachelophorus', reaper: 'dytiscus', cloak: 'phloeodes', mystic: 'gyrinus' }, land: { t: 'rock', res: 'quartz', p: 0.25 },
-    unique: { type: 'borer', name: 'Case-cutter', cost: 4 }, cheap: 1, kit: 'Case-cutters: Borers for 4. Gravel works feed 2 on bare rock. Ground techs cost less.' },
-  lacewings: { name: 'Lacewing Fellowship', short: 'Lacewings', color: '#7ec242', tech: 'garden', start: 'nurse', sugar: 4, perk: 'triage', blurb: 'Nurses cost 2 and heal 5.',
+    kit: 'Starts with Climbing and a Grunt.' },
+  lacewings: { name: 'Lacewing Fellowship', short: 'Lacewings', color: '#7ec242', tech: 'wings', start: 'hopper', sugar: 6, blurb: 'Swift aerial raiders leaping out of the nest from the very first turn.',
     cast: { grunt: 'graphocephala', shield: 'chrysochroa', spitter: 'pyrops', hopper: 'pseudocreobotra', bomber: 'ampulex', scout: 'photuris', giant: 'megachile', stinger: 'umbonia', nurse: 'nemoptera', borer: 'myrmeleon', reaper: 'mantispa', cloak: 'nemoptera', mystic: 'mantispa' }, land: { t: 'field', res: 'crumb', p: 0.45 },
-    unique: { type: 'nurse', name: 'Lacewing', cost: 2 }, cheap: 0, kit: 'Lacewings: Nurses for 2 (start with one). Aphidaries feed 2 on fields. Food techs cost less.' },
-  lanterns: { name: 'Lantern Trust', short: 'Lanterns', color: '#f08a24', tech: 'scout', start: 'scout', sugar: 5, perk: 'lamps', blurb: 'Lamps: every bug sees a tile further.',
-    cast: { grunt: 'melanophila', shield: 'phloeodes', spitter: 'pyrops', hopper: 'polyphylla', bomber: 'phrixothrix', scout: 'photuris', giant: 'lamprima', stinger: 'pyrrhocoris', nurse: 'graphocephala', borer: 'trachelophorus', reaper: 'manticora', cloak: 'photuris', mystic: 'photuris' }, land: { t: 'rock', res: 'quartz', p: 0.25 },
-    unique: { type: 'scout', name: 'Lampwright', cost: 2 }, cheap: 4, kit: 'Lampwrights: Scouts for 2 (start with one). Lamp rooms reveal 3 tiles around bare rock. Roaming techs cost less.' },
-  cicadas: { name: 'Cicada Choir', short: 'Cicadas', color: '#4f5d2f', tech: 'trail', start: 'grunt', sugar: 5, perk: 'brood', blurb: 'Brood: every fifth turn each mound hatches a free Grunt.',
-    cast: { grunt: 'brevisana', shield: 'umbonia', spitter: 'phrictus', hopper: 'bocydium', bomber: 'deroplatys', scout: 'dryococelus', giant: 'meganeura', stinger: 'platymeris', nurse: 'nemoptera', borer: 'gryllotalpa', reaper: 'mantispa', cloak: 'bertholdia', mystic: 'umbonia' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
-    unique: { type: 'scout', name: 'Chorister', cost: 1 }, cheap: 4, kit: 'Choristers: Scouts for 1. Twig nurseries feed 1 on empty woods. Roaming techs cost less.' },
-  bertholdia: { name: 'Bertholdia Society', short: 'Bertholdia', color: '#a33d5c', tech: 'scout', start: 'spitter', sugar: 5, perk: 'jamming', blurb: 'Jamming: shots from two tiles or more do 1 less to them.',
-    cast: { grunt: 'pyrops', shield: 'chrysochroa', spitter: 'bertholdia', hopper: 'brevisana', bomber: 'phrixothrix', scout: 'photuris', giant: 'meganeura', stinger: 'umbonia', nurse: 'graphocephala', borer: 'eupholus', reaper: 'mantispa', cloak: 'bertholdia', mystic: 'bertholdia' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
-    unique: { type: 'spitter', name: 'Jammer', cost: 2 }, cheap: 2, kit: 'Jammers: Spitters for 2 (start with one). Scale stores feed 2 on fields. Army techs cost less.' },
-  longhorns: { name: 'Longhorn Guild', short: 'Longhorns', color: '#3a3f4a', tech: 'climb', start: 'grunt', sugar: 4, perk: 'borers', blurb: 'Borers cost 4.',
+    kit: 'Starts with Wings (+Scouting), 6 sugar, and a Hopper.' },
+  lanterns: { name: 'Lantern Trust', short: 'Lanterns', color: '#f08a24', tech: 'scout', start: 'scout', sugar: 7, blurb: 'Bright-eyed pathfinders opening the map early with 7 sugar and a Scout.',
+    cast: { grunt: 'melanophila', shield: 'phloeodes', spitter: 'pyrops', hopper: 'polyphylla', bomber: 'phrixothrix', scout: 'photuris', giant: 'lamprima', stinger: 'pyrrhocoris', nurse: 'graphocephala', borer: 'trachelophorus', reaper: 'manticora', cloak: 'photuris', mystic: 'photuris' }, land: { t: 'field', res: 'crumb', p: 0.45 },
+    kit: 'Starts with Scouting, 7 sugar, and a Scout.' },
+  cicadas: { name: 'Cicada Choir', short: 'Cicadas', color: '#4f5d2f', tech: 'trail', start: 'grunt', sugar: 5, blurb: 'Road-laying tunnelers who link their mounds early across open fields.',
+    cast: { grunt: 'brevisana', shield: 'umbonia', spitter: 'phrictus', hopper: 'bocydium', bomber: 'deroplatys', scout: 'dryococelus', giant: 'meganeura', stinger: 'platymeris', nurse: 'nemoptera', borer: 'gryllotalpa', reaper: 'mantispa', cloak: 'bertholdia', mystic: 'umbonia' }, land: { t: 'field', res: 'crumb', p: 0.45 },
+    kit: 'Starts with Trails (+Scouting) and a Grunt.' },
+  bertholdia: { name: 'Bertholdia Society', short: 'Bertholdia', color: '#a33d5c', tech: 'quarry', start: 'grunt', sugar: 5, blurb: 'Highland prospectors who tap sparkling quartz veins from turn one.',
+    cast: { grunt: 'pyrops', shield: 'chrysochroa', spitter: 'bertholdia', hopper: 'brevisana', bomber: 'phrixothrix', scout: 'photuris', giant: 'meganeura', stinger: 'umbonia', nurse: 'graphocephala', borer: 'eupholus', reaper: 'mantispa', cloak: 'bertholdia', mystic: 'bertholdia' }, land: { t: 'rock', res: 'quartz', p: 0.35 },
+    kit: 'Starts with Mining (+Climbing) and a Grunt.' },
+  longhorns: { name: 'Longhorn Guild', short: 'Longhorns', color: '#3a3f4a', tech: 'smithery', start: 'borer', sugar: 6, blurb: 'Armored siegesmiths marching out with a heavy Borer on bare stone.',
     cast: { grunt: 'macrodontia', shield: 'phloeodes', spitter: 'onymacris', hopper: 'ceroplophana', bomber: 'melanophila', scout: 'gyrinus', giant: 'lamprima', stinger: 'trachelophorus', nurse: 'phanaeus', borer: 'eupholus', reaper: 'manticora', cloak: 'arachnocampa', mystic: 'phloeodes' }, land: { t: 'rock', res: 'quartz', p: 0.25 },
-    unique: { type: 'grunt', name: 'Sawyer', atk: 3, cost: 3 }, cheap: 1, kit: 'Sawyers: Grunts that hit 3 for 3 (start with one). Sawmills feed 2 on bare rock. Ground techs cost less.' },
+    kit: 'Starts with Kilnwork (+Climbing/Mining), 6 sugar, and a Borer.' },
   steeze: { name: 'STEEZE', short: 'STEEZE', color: '#101010', tech: null, start: 'grunt', sugar: 9, perk: 'omniscient', blurb: 'Nobody knows how it got here: sees the whole map from turn one.',
     cast: { grunt: 'steeze', shield: 'phloeodes', spitter: 'arachnocampa', hopper: 'gryllotalpa', bomber: 'melanophila', scout: 'photuris', giant: 'steeze', stinger: 'platymeris', nurse: 'nemoptera', borer: 'myrmeleon', reaper: 'manticora', cloak: 'steeze', mystic: 'steeze' }, land: { t: 'field', res: 'crumb', p: 0.45 },
     unique: { type: 'grunt', name: 'Steeze', cost: 1 }, cheap: 4, kit: 'Steezes: Grunts for 1. Builds nothing at all. Roaming techs cost less.' },
   // Four special colonies: each bends one rule.
-  skaters: { name: 'Skater Fleet', short: 'Skaters', color: '#7fd6e8', special: true, tech: 'fish', start: 'grunt', sugar: 5, perk: 'skater', blurb: 'Walks on water like open field. No docks, no rafts, no climbing rocks.',
+  skaters: { name: 'Skater Fleet', short: 'Skaters', color: '#7fd6e8', special: true, tech: 'fish', start: 'grunt', sugar: 4, perk: 'skater', blurb: 'Walks on water like open field. No docks, no rafts, no climbing rocks.',
     cast: { grunt: 'halobates', shield: 'lethocerus', spitter: 'notonecta', hopper: 'micronecta', bomber: 'dytiscus', scout: 'gyrinus', giant: 'meganeura', stinger: 'platymeris', nurse: 'graphocephala', borer: 'trachelophorus', reaper: 'manticora', cloak: 'micronecta', mystic: 'gyrinus' }, land: { t: 'water', res: 'fish', p: 0.35 },
-    unique: { type: 'grunt', name: 'Skimmer', move: 3, atk: 2, def: 1, cost: 3 }, cheap: 3, kit: 'Skimmers: walk 3, hit 2 for 3. Buoys feed 1 on water and link mounds. Water techs cost less.' },
-  lice: { name: 'Louse Delegation', short: 'Lice', color: '#e8d9b0', special: true, tech: 'garden', start: 'grunt', sugar: 5, perk: 'parasite', blurb: 'Cannot gather or build food. Blows pay 1 sugar; kills grow your nearest mound by 1.',
+    unique: { type: 'grunt', name: 'Skimmer', move: 2, atk: 2, def: 1, cost: 3 }, cheap: 3, kit: 'Skimmers: walk 2 across land & water, hit 2 for 3. Buoys feed 1 and link mounds. Water techs cost less.' },
+  lice: { name: 'Louse Delegation', short: 'Lice', color: '#e8d9b0', special: true, tech: 'wings', start: 'grunt', sugar: 6, perk: 'parasite', blurb: 'Cannot gather or build food. Blows pay 1 sugar; kills grow your nearest mound by 2.',
     cast: { grunt: 'menacanthus', shield: 'colobopsis', spitter: 'odontomachus', hopper: 'dasymutilla', bomber: 'ampulex', scout: 'acanthaspis', giant: 'megachile', stinger: 'platymeris', nurse: 'menacanthus', borer: 'gryllotalpa', reaper: 'mantispa', cloak: 'acanthaspis', mystic: 'menacanthus' }, land: { t: 'field', res: 'crumb', p: 0.45 },
     unique: { type: 'nurse', name: 'Louse', cost: 1 }, cheap: 2, kit: 'Lice: Nurses for 1. Hostels raise bug cap by 2 on fields. Army techs cost less.' },
   clearing: { name: 'The Clearing', short: 'Hissers', color: '#6e5a3a', special: true, tech: 'climb', start: 'shield', sugar: 5, perk: 'devour', blurb: 'A bug ending its go on woods or bare rock eats it into open field.',
     cast: { grunt: 'gromphadorhina', shield: 'gromphadorhina', spitter: 'empusa', hopper: 'pseudocreobotra', bomber: 'deroplatys', scout: 'dryococelus', giant: 'meganeura', stinger: 'umbonia', nurse: 'nemoptera', borer: 'myrmeleon', reaper: 'phrictus', cloak: 'dryococelus', mystic: 'dryococelus' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
     unique: { type: 'shield', name: 'Hisser', atk: 2 }, cheap: 2, kit: 'Hissers: Shields that hit 2 (start with one). Larders feed 1 per cleared tile beside them. Army techs cost less.' },
-  grotto: { name: 'Glowworm Grotto', short: 'Glowworms', color: '#243a6b', special: true, tech: 'scout', start: 'spitter', sugar: 5, perk: 'grotto', blurb: 'Hidden beyond 2 tiles, and sees 2 tiles further in the dark.',
+  grotto: { name: 'Glowworm Grotto', short: 'Glowworms', color: '#243a6b', special: true, tech: 'forage', start: 'spitter', sugar: 6, perk: 'grotto', blurb: 'Hidden beyond 2 tiles, and sees 2 tiles further in the dark.',
     cast: { grunt: 'arachnocampa', shield: 'phloeodes', spitter: 'arachnocampa', hopper: 'phrictus', bomber: 'phrixothrix', scout: 'photuris', giant: 'meganeura', stinger: 'umbonia', nurse: 'nemoptera', borer: 'myrmeleon', reaper: 'mantispa', cloak: 'arachnocampa', mystic: 'arachnocampa' }, land: { t: 'forest', res: 'aphid', p: 0.45 },
-    unique: { type: 'spitter', name: 'Glowworm', atk: 3 }, cheap: 2, kit: 'Glowworms: Spitters that hit 3 (start with one). Snares on woods stop enemies cold. Army techs cost less.' },
+    unique: { type: 'spitter', name: 'Glowworm', atk: 3 }, cheap: 2, kit: 'Glowworms: Spitters that hit 3 (start with one). Snares feed 1 on woods & stop enemies cold. Army techs cost less.' },
 };
 const perk = (s, p, name) => TRIBES[s.players[p]?.tribe]?.perk === name;
 /** What this colony pays for a unit. */
-export const unitCost = (s, p, type) => (
-  type === 'grunt' && perk(s, p, 'swarm') ? 1
-    : type === 'borer' && perk(s, p, 'borers') ? 4
-      : type === 'nurse' && perk(s, p, 'triage') ? 2
-        : unitOf(s.players[p].tribe, type).cost
-);
+export const unitCost = (s, p, type) => unitOf(s.players[p].tribe, type).cost;
 
 // Skills: dash = may hit after walking; escape = may walk again after hitting; dig = cover when it has stood still;
 // far = sees a tile further. The counters: brace = double against fast bugs (walk 3 or more); chase = half again
@@ -232,26 +263,11 @@ export const BUILD = {
   wisdom: { name: 'Tower of Wisdom', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'genius' },
   bazaar: { name: 'Grand Bazaar', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'network' },
   tomb: { name: 'Queen’s Tomb', tech: null, cost: 0, pop: 3, score: 400, on: 'field', monument: 'wealth' },
-  // one colony each, from the first turn; `one` = one to a mound
-  brood: { name: 'Brood chamber', tech: null, cost: 5, pop: 0, on: 'field', one: true, cap: 2, tribe: 'ants' },
-  stone: { name: 'Stoneworks', tech: null, cost: 4, pop: 3, on: 'rock', tribe: 'ironclads' },
-  canopy: { name: 'Canopy farm', tech: null, cost: 5, pop: 2, on: 'forest', tribe: 'sticks' },
-  vent: { name: 'Sulphur works', tech: null, cost: 5, pop: 1, on: 'field', one: true, sugar: 2, tribe: 'bombardiers' },
-  granary: { name: 'Granary', tech: null, cost: 4, pop: 1, on: 'field', one: true, sugar: 1, tribe: 'weevils' },
-  midden: { name: 'Midden', tech: null, cost: 4, pop: 1, on: 'field', tribe: 'cleanup' },
-  gallery: { name: 'Gallery', tech: null, cost: 6, pop: 0, on: 'field', one: true, sugar: 1, score: 300, tribe: 'picasso' },
-  gall: { name: 'Gall nursery', tech: null, cost: 5, pop: 2, on: 'forest', tribe: 'globeheads' },
-  weir: { name: 'Fish weir', tech: null, cost: 4, pop: 2, on: 'water', tribe: 'diving' },
-  gravel: { name: 'Gravel works', tech: null, cost: 3, pop: 2, on: 'rock', tribe: 'caddis' },
-  aphidary: { name: 'Aphidary', tech: null, cost: 4, pop: 2, on: 'field', tribe: 'lacewings' },
-  lamproom: { name: 'Lamp room', tech: null, cost: 4, pop: 0, on: 'rock', reveal: 3, tribe: 'lanterns' },
-  twignursery: { name: 'Twig nursery', tech: null, cost: 4, pop: 1, on: 'forest', one: true, tribe: 'cicadas' },
-  scalestore: { name: 'Scale store', tech: null, cost: 4, pop: 2, on: 'field', tribe: 'bertholdia' },
-  sawmill: { name: 'Sawmill', tech: null, cost: 4, pop: 2, on: 'rock', tribe: 'longhorns' },
-  buoy: { name: 'Buoy', tech: null, cost: 3, pop: 1, on: 'water', tribe: 'skaters' },
+  // four special-colony buildings
+  buoy: { name: 'Buoy', tech: null, cost: 4, pop: 1, on: 'water', tribe: 'skaters' },
   hostel: { name: 'Hostel', tech: null, cost: 4, pop: 0, on: 'field', cap: 2, tribe: 'lice' },
   larder: { name: 'Larder', tech: null, cost: 4, pop: 0, on: 'field', one: true, nearCleared: true, per: 1, tribe: 'clearing' },
-  snare: { name: 'Snare', tech: null, cost: 4, pop: 0, on: 'forest', tribe: 'grotto' },
+  snare: { name: 'Snare', tech: null, cost: 3, pop: 1, on: 'forest', tribe: 'grotto' },
 };
 export const ROAD = { name: 'Trail', tech: 'trail', cost: 2 };
 export const RUIN_SUGAR = 10;
@@ -288,11 +304,11 @@ export const atPeace = (s, a, b) => a >= 0 && b >= 0 && a !== b && !!(s.treaties
 export const hasMet = (s, a, b) => a === b || !!(s.players[a]?.met?.includes(b));
 export const armyCount = (s, p) => s.units.filter((v) => v.owner === p && !v.rebel).length;
 export const canGather = (s, p) => !perk(s, p, 'parasite');
-export const gatherPop = (s, p, res) => (res === 'crumb' && perk(s, p, 'weevil') ? 2 : (GATHER[res]?.pop ?? 0));
-export const buildCost = (s, p, what) => (what === 'port' && perk(s, p, 'divers') ? 2 : (BUILD[what]?.cost ?? 0));
-export const buildPop = (s, p, what) => (what === 'port' && perk(s, p, 'divers') ? 2 : (BUILD[what]?.pop ?? 0));
-export const boosterPer = (s, p, what) => (what === 'compost' && perk(s, p, 'composter') ? 2 : (BUILD[what]?.per ?? 0));
-export const countsForBooster = (boosterKey, b) => !!b && (b === BUILD[boosterKey]?.near || (b === 'midden' && (boosterKey === 'compost' || boosterKey === 'works')) || (b === 'gravel' && boosterKey === 'kiln'));
+export const gatherPop = (_s, _p, res) => GATHER[res]?.pop ?? 0;
+export const buildCost = (_s, _p, what) => BUILD[what]?.cost ?? 0;
+export const buildPop = (_s, _p, what) => BUILD[what]?.pop ?? 0;
+export const boosterPer = (_s, _p, what) => BUILD[what]?.per ?? 0;
+export const countsForBooster = (boosterKey, b) => !!b && b === BUILD[boosterKey]?.near;
 export const templeLevel = (s, t) => (!t || !BUILD[t.b]?.temple ? 0 : Math.min(4, 1 + Math.floor(Math.max(0, (s.turn || 1) - (t.builtTurn ?? (s.turn || 1))) / 3)));
 export const templeScore = (s, t) => (BUILD[t?.b]?.temple ? 50 + templeLevel(s, t) * 50 : 0);
 export function marketSugar(s, x, y) {
@@ -326,10 +342,10 @@ export function canUse(s, p, what) {
 export function isSieged(s, m) {
   return !!(m && m.owner >= 0 && s.units.some((u) => u.x === m.x && u.y === m.y && u.owner !== m.owner && !atPeace(s, u.owner, m.owner)));
 }
-export const income = (s, p) => moundsOf(s, p).reduce((n, m) => n + (isSieged(s, m) || m.rioting ? 0 : m.level + (m.cap >= 0 ? 1 : 0) + (m.shop || 0) + (m.parks || 0) * (perk(s, p, 'patron') ? 2 : 1)), 0)
+export const income = (s, p) => moundsOf(s, p).reduce((n, m) => n + (isSieged(s, m) || m.rioting ? 0 : m.level + (m.cap >= 0 ? 1 : 0) + (m.shop || 0) + (m.parks || 0)), 0)
   + s.tiles.reduce((n, t, i) => n + (t && (BUILD[t.b]?.sugar || BUILD[t.b]?.market) && s.mounds[t.own]?.owner === p && !isSieged(s, s.mounds[t.own]) && !s.mounds[t.own]?.rioting ? (BUILD[t.b].sugar || 0) + (BUILD[t.b].market ? marketSugar(s, i % s.size, Math.floor(i / s.size)) : 0) : 0), 0)
   + s.mounds.reduce((n, m) => n + (m && m.cap >= 0 && m.owner >= 0 && m.owner !== p && m.embassies?.includes(p) && !isSieged(s, m) && !m.rioting ? (atPeace(s, p, m.owner) ? 4 : 2) : 0), 0);
-export const unitCap = (s, p) => moundsOf(s, p).reduce((n, m) => n + m.level + 1 + (perk(s, p, 'swarm') ? 1 : 0), 0)
+export const unitCap = (s, p) => moundsOf(s, p).reduce((n, m) => n + m.level + 1, 0)
   + s.tiles.reduce((n, t) => n + (t && BUILD[t.b]?.cap && s.mounds[t.own]?.owner === p ? BUILD[t.b].cap : 0), 0);
 /** Indices of non-capital mounds of colony p connected to p's capital via trails, bridges, owned mounds, or ports/buoys across explored water. */
 export function connectedMounds(s, p) {
@@ -387,7 +403,7 @@ function around(s, x, y, r, fn) {
 function reveal(s, p, x, y, r) { const seen = s.players[p].seen; around(s, x, y, r, (_x, _y, i) => { seen[i] = 1; }); }
 function claim(s, mi, r) { const m = s.mounds[mi]; around(s, m.x, m.y, r, (_x, _y, i) => { if (s.tiles[i].own === undefined) s.tiles[i].own = mi; }); }
 function sightRange(s, u) {
-  return (s.tiles[u.y * s.size + u.x].t === 'rock' ? 2 : 1) + (skilled(s, u, 'far') ? 1 : 0) + (perk(s, u.owner, 'lamps') ? 1 : 0) + (perk(s, u.owner, 'grotto') ? 2 : 0);
+  return (s.tiles[u.y * s.size + u.x].t === 'rock' ? 2 : 1) + (skilled(s, u, 'far') ? 1 : 0) + (perk(s, u.owner, 'grotto') ? 2 : 0);
 }
 function look(s, u) { reveal(s, u.owner, u.x, u.y, sightRange(s, u)); }
 export function canSeeUnit(s, viewer, u) {
@@ -903,17 +919,22 @@ function generate(seed, tribes, size, win = 'score', mapType = 'lakes') {
     });
   }
 
+  const pColors = assignPlayerColors(tribes);
   const s = {
     size, seed, mapType: mt, win: win === 'might' ? 'might' : 'score', maxTurns,
     turn: 1, up: 0, tiles, mounds: [], units: [], nextId: 1, over: null, treaties: [], offers: [],
-    players: tribes.map((tribe) => ({ tribe, sugar: TRIBES[tribe].sugar ?? START_SUGAR, techs: withNeeds(TRIBES[tribe].tech), seen: Array(size * size).fill(0), alive: true, met: [] })),
+    players: tribes.map((tribe, idx) => ({
+      tribe, color: pColors[idx].color, altColor: pColors[idx].altColor,
+      sugar: TRIBES[tribe].sugar ?? START_SUGAR, techs: withNeeds(TRIBES[tribe].tech), seen: Array(size * size).fill(0), alive: true, met: [],
+    })),
   };
 
   for (const m of mounds) {
     const mi = s.mounds.length;
     delete m._ci;
+    const capLvl = m.cap >= 0 ? (TRIBES[tribes[m.cap]]?.capLevel || 1) : 1;
     tiles[at(m.x, m.y)] = { t: 'field', m: mi, own: mi, c: tiles[at(m.x, m.y)].c };
-    s.mounds.push({ x: m.x, y: m.y, owner: m.owner, level: 1, pop: 0, cap: m.cap });
+    s.mounds.push({ x: m.x, y: m.y, owner: m.owner, level: capLvl, pop: 0, cap: m.cap });
     claim(s, mi, 1);
   }
 
@@ -971,7 +992,7 @@ function generate(seed, tribes, size, win = 'score', mapType = 'lakes') {
       if (inside(s, c.x + 1, c.y + 1) && tiles[iRes].m === undefined) tiles[iRes] = { t: L.t, res: L.res, own: p, c: tribes[p] };
       if (inside(s, c.x - 1, c.y + 1) && tiles[iBare].m === undefined) tiles[iBare] = { t: L.t, own: p, c: tribes[p] };
     }
-    if (TRIBES[tribes[p]].tech === 'forage' || tribes[p] === 'ants') {
+    if (TRIBES[tribes[p]].tech === 'forage' || tribes[p] === 'ants' || tribes[p] === 'steeze') {
       let crumbCnt = 0, empties = [];
       around(s, c.x, c.y, 1, (xx, yy, idx) => {
         if (tiles[idx].own !== p || tiles[idx].m !== undefined) return;
@@ -1111,7 +1132,7 @@ function pushUnitOffTile(s, occ, mx, my) {
 export function reachable(s, u) {
   if (u.moved || u.chain || (u.acted && !u.esc)) return [];
   const seen = s.players[u.owner].seen, skater = perk(s, u.owner, 'skater');
-  const climb = !skater && has(s, u.owner, 'climb'), woodwise = perk(s, u.owner, 'woodwise'), afloat = !!u.raft;
+  const climb = !skater && has(s, u.owner, 'climb'), afloat = !!u.raft;
   const creep = skilled(s, u, 'creep');
   const foes = creep ? [] : s.units.filter((v) => v.owner !== u.owner && !atPeace(s, u.owner, v.owner) && canSeeUnit(s, u.owner, v));
   const start = u.y * s.size + u.x;
@@ -1128,7 +1149,7 @@ export function reachable(s, u) {
       const trail = roadUsable(s, u.owner, from) && roadUsable(s, u.owner, t);
       const snare = t.b === 'snare' && s.mounds[t.own]?.owner !== u.owner && !atPeace(s, u.owner, s.mounds[t.own]?.owner);
       const shoreStop = !skater && !creep && wet !== afloat;
-      const stop = snare || shoreStop || (!trail && ((t.t === 'forest' && !woodwise) || t.t === 'rock')) || foes.some((v) => dist(v.x, v.y, xx, yy) <= 1);
+      const stop = snare || shoreStop || (!trail && (t.t === 'forest' || t.t === 'rock')) || foes.some((v) => dist(v.x, v.y, xx, yy) <= 1);
       const rest = stop ? 0 : Math.max(0, m - (trail ? 1 : 2));
       if (left.has(i) && left.get(i) >= rest) return;
       if (!left.has(i)) dests.push([xx, yy, i]);
@@ -1174,14 +1195,12 @@ export function strike(s, a, d) {
   const home = t.own !== undefined && s.mounds[t.own]?.owner === d.owner, inMound = t.m !== undefined && home;
   const far = dist(a.x, a.y, d.x, d.y) > 1, breach = skilled(s, a, 'breach') || (raftLanding && baseA.skills.includes('breach'));
   const edge = (skilled(s, a, 'brace') && D.move >= 3 ? 2 : 1) * (skilled(s, a, 'chase') && D.range > 1 ? 1.5 : 1);
-  const woodCov = t.t === 'forest' && (perk(s, d.owner, 'woodwise') || d.woodGuard || has(s, d.owner, 'spit'));
+  const woodCov = t.t === 'forest' && (d.woodGuard || has(s, d.owner, 'spit'));
   const waterCov = t.t === 'water' && t.b !== 'bridge' && (d.waterGuard || has(s, d.owner, 'aquatism'));
   const cover = (far && skilled(s, d, 'shell') ? 1.5 : 1) * (inMound && breach ? 1 : inMound && s.mounds[t.m].wall ? 3
-    : inMound || t.t === 'rock' || (home && perk(s, d.owner, 'homeguard')) || woodCov || waterCov || (skilled(s, d, 'dig') && !d.moved) ? 1.5 : 1);
+    : inMound || t.t === 'rock' || woodCov || waterCov || (skilled(s, d, 'dig') && !d.moved) ? 1.5 : 1);
   const af = atkVal * a.hp / maxHp(a), df = D.def * d.hp / maxHp(d) * cover;
-  const rawDmg = Math.max(1, Math.round(af / (af + df) * atkVal * 4.5 * edge)) + (far && perk(s, a.owner, 'hotshot') ? 1 : 0);
-  const cut = (perk(s, d.owner, 'decoys') && !d.decoyed ? 1 : 0) + (far && perk(s, d.owner, 'jamming') ? 1 : 0);
-  const dmg = Math.max(0, rawDmg - cut);
+  const dmg = Math.max(1, Math.round(af / (af + df) * atkVal * 4.5 * edge));
   const surprise = skilled(s, a, 'surprise');
   const back = surprise || dmg >= d.hp || dist(a.x, a.y, d.x, d.y) > D.range ? 0 : Math.round(df / (af + df) * D.def * 4.5);
   return { dmg, back };
@@ -1240,27 +1259,17 @@ function syncTasks(s) {
 
 // ---------------------------------------------------------------- turns
 function startTurn(s) {
-  const p = s.up, evs = [];
+  const p = s.up;
   delete s.players[p].brokePeace;
   delete s.players[p].attackedThisTurn;
   s.players[p].sugar += income(s, p);
   syncTasks(s);
   for (const m of moundsOf(s, p)) delete m.rioting;
   for (const u of s.units) {
-    delete u.decoyed;
     if (u.owner === p) { u.moved = false; u.acted = false; delete u.esc; delete u.chain; }
   }
-  if (s.turn > 1 && s.turn % 5 === 0 && perk(s, p, 'brood')) {
-    for (const m of moundsOf(s, p)) {
-      if (!unitAt(s, m.x, m.y)) {
-        const nu = { id: s.nextId++, type: 'grunt', owner: p, x: m.x, y: m.y, hp: UNITS.grunt.hp, moved: false, acted: false };
-        s.units.push(nu);
-        evs.push({ k: 'train', p, id: nu.id, type: 'grunt', x: m.x, y: m.y, brood: true });
-      }
-    }
-  }
   syncTasks(s);
-  return evs;
+  return [];
 }
 function settle(s) {
   for (const [p, P] of s.players.entries()) if (P.alive && !moundsOf(s, p).length) { P.alive = false; s.units = s.units.filter((u) => u.owner !== p); }
@@ -1274,8 +1283,7 @@ function settle(s) {
 }
 function endTurn(s) {
   const p = s.up, evs = [];
-  const mendHp = perk(s, p, 'triage') ? 5 : 3;
-  for (const n of s.units) if (n.owner === p && skilled(s, n, 'mend')) for (const u of s.units) if (u !== n && u.owner === p && dist(u.x, u.y, n.x, n.y) <= 1) u.hp = Math.min(maxHp(u), u.hp + mendHp);
+  for (const n of s.units) if (n.owner === p && skilled(s, n, 'mend')) for (const u of s.units) if (u !== n && u.owner === p && dist(u.x, u.y, n.x, n.y) <= 1) u.hp = Math.min(maxHp(u), u.hp + 3);
   for (const u of s.units) if (u.owner === p && !u.moved && !u.acted) u.hp = Math.min(maxHp(u), u.hp + (landlord(s, p, u.x, u.y) ? 4 : 2)); // a quiet turn heals
   if (perk(s, p, 'devour')) {
     for (const u of s.units) if (u.owner === p) {
@@ -1430,7 +1438,7 @@ export function apply(s, p, a) {
       extra.mx = cap.x; extra.my = cap.y; extra.pop = 3;
     } else if (reward === 'explorer') {
       let ex = ux, ey = uy;
-      const expPath = [[ex, ey]], expR = 1 + (perk(s, p, 'lamps') ? 1 : 0);
+      const expPath = [[ex, ey]], expR = 1;
       reveal(s, p, ex, ey, expR);
       for (let step = 0; step < 15; step++) {
         const opts = [];
@@ -1491,7 +1499,6 @@ export function apply(s, p, a) {
     const fx = u.x, fy = u.y, sx = (x - y) - (fx - fy); if (sx !== 0) u.dir = sx > 0 ? 1 : -1;
     if (s.players[d.owner]?.seen && (!perk(s, p, 'grotto') || dist(fx, fy, x, y) <= 2)) s.players[d.owner].seen[fy * s.size + fx] = 1; // attacking out of fog reveals your square
     const { dmg, back } = strike(s, u, d), ev = { k, p, id: u.id, type: u.type, fx, fy, x, y, foe: d.owner, foeId: d.id, foeType: d.type, dmg, back };
-    if (perk(s, d.owner, 'decoys') && !d.decoyed) d.decoyed = true;
     d.hp -= dmg; u.moved = u.acted = true;
     if (d.hp <= 0) {
       s.units.splice(s.units.indexOf(d), 1); ev.killed = true;
@@ -1532,11 +1539,12 @@ export function apply(s, p, a) {
       if (dmg > 0) { P.sugar += 1; ev.parasiteSugar = 1; }
       const kills = (ev.killed ? 1 : 0) + (ev.splash?.filter((v) => v.killed).length || 0);
       if (kills > 0) {
+        const fedPop = kills * 2;
         const nearest = moundsOf(s, p).sort((m1, m2) => dist(m1.x, m1.y, x, y) - dist(m2.x, m2.y, x, y))[0];
         if (nearest) {
           const prevLvl = nearest.level;
-          feed(nearest, kills);
-          ev.fedMound = { mx: nearest.x, my: nearest.y, pop: kills, level: nearest.level, grew: nearest.level > prevLvl };
+          feed(nearest, fedPop);
+          ev.fedMound = { mx: nearest.x, my: nearest.y, pop: fedPop, level: nearest.level, grew: nearest.level > prevLvl };
         }
       }
     }
@@ -1900,7 +1908,7 @@ export function viewFor(s, p) {
         : u;
     }),
     players: s.players.map((P, i) => ({
-      tribe: P.tribe, alive: P.alive, score: score(s, i), met: hasMet(s, p, i),
+      tribe: P.tribe, color: P.color || TRIBES[P.tribe]?.color, altColor: !!P.altColor, alive: P.alive, score: score(s, i), met: hasMet(s, p, i),
       ...(i === p ? { sugar: P.sugar, techs: P.techs, income: income(s, i), unitCap: unitCap(s, i), army: armyCount(s, i), metList: P.met || [], brokePeace: P.brokePeace || null, tasks: P.tasks || {}, builtMonuments: P.builtMonuments || {}, peaceTurns: P.peaceTurns || 0 } : { techs: [] }),
     })),
   };

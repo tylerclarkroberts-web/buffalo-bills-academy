@@ -13,7 +13,7 @@
 import { GameError } from './engine/game.js';
 import { fmt, cents } from './accounts.js';
 import { bichosTurns } from './bichos/index.js';
-import { coloniaTurns } from './colonia/index.js';
+import { coloniaTurns, coloniaHasFriends } from './colonia/index.js';
 
 const SLACK_API = 'https://slack.com/api';
 const RETRYABLE = new Set(['ratelimited', 'internal_error', 'fatal_error', 'service_unavailable', 'request_timeout', 'network_error', 'http_error']);
@@ -511,7 +511,8 @@ export class SlackAlerts {
   coloniaChanged(t, actorId = null) { this.dayGameChanged('colonia', t, actorId); }
   dayGameChanged(game, t, actorId = null) {
     try {
-      if (!this.enabled || tableHasBots(t)) return;
+      const skipBots = game === 'colonia' ? !coloniaHasFriends(t) : tableHasBots(t);
+      if (!this.enabled || skipBots) return;
       const pre = `${game}:${t.code}:`; let dirty = false;
       const turns = DAY_GAMES[game](t, this.service.now()).map((f) => ({ ...f, game })); const live = new Set(turns.map((f) => pre + f.seat));
       for (const m of [this.state.pinged, this.state.reminded]) for (const k of Object.keys(m)) if (k.startsWith(pre) && (t.status !== 'playing' || !live.has(k))) { delete m[k]; dirty = true; }
@@ -534,7 +535,7 @@ export class SlackAlerts {
     const out = [];
     const all = [...this.bjTables().map((t) => [t, bjTurns(t, now), 'bj']), ...this.scumTables().map((t) => [t, scumTurns(t, now), 'scum']),
       ...this.bichosTables().filter((t) => !tableHasBots(t)).map((t) => [t, bichosTurns(t, now), 'bichos']),
-      ...this.coloniaTables().filter((t) => !tableHasBots(t)).map((t) => [t, coloniaTurns(t, now), 'colonia'])];
+      ...this.coloniaTables().filter((t) => coloniaHasFriends(t)).map((t) => [t, coloniaTurns(t, now), 'colonia'])];
     for (const [t, turns, game] of all) for (const f of turns) {
       if (!f.deadline) continue;
       const rk = `${game}:${t.code}:${f.seat}`, rv = `${f.key}:${f.deadline}`;

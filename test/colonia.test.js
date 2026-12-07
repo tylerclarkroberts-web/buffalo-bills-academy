@@ -11,8 +11,10 @@ import {
   newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap,
   canBuild, canUse, canGather, canResearch, canCapture, canExamine, canInfiltrate, canConvert, canDisband,
   disbandRefund, atPeace, hasMet, dist, techCost, statsOf, templeLevel, templeScore, marketSugar,
-  gatherPop, buildCost, buildPop, score, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
+  gatherPop, buildCost, buildPop, score, assignPlayerColors, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
 } from '../server/colonia/rules.js';
+import { coloniaTurns, coloniaHasFriends } from '../server/colonia/index.js';
+import { factsOf } from '../server/turnAlerts.js';
 import { BY_ID } from '../server/engine/creatures.js';
 import { playTurn } from '../server/colonia/ai.js';
 import {
@@ -96,25 +98,26 @@ test('mounds: gather to grow, start a turn on one to take it, lose them all and 
   assert.equal(viewFor(s, 1).tiles.filter((t) => t === null).length, 0, 'the fog lifts when it is over');
 });
 
-test('each tribe plays differently', () => {
+test('each tribe has distinct Polytopia-style starting archetypes', () => {
   const s = newGame({ seed: 7, tribes: ['ants', 'ironclads', 'sticks', 'bombardiers'] });
-  assert.equal(unitCost(s, 0, 'grunt'), 1); assert.equal(unitCost(s, 1, 'grunt'), 2);
-  assert.equal(unitCap(s, 0), 3, 'ants: a mound feeds one more'); assert.equal(unitCap(s, 1), 2);
-  assert.deepEqual(s.players[3].techs, ['ranch', 'spit'], 'bombardiers start with spitters, and what archery needs');
-  // ironclads on their own land (not on the mound itself) are harder to hurt
-  const cap = s.mounds[1], home = put(s, 1, cap.x + 1, cap.y), raider = put(s, 0, cap.x + 2, cap.y);
-  s.tiles[cap.y * s.size + cap.x + 2].t = 'field'; // open ground, so only the perk is in play
-  assert.equal(strike(s, raider, home).dmg, 4); assert.equal(strike(s, home, raider).dmg, 5);
-  // a bombardier's shot from range hits one harder than anyone else's
-  const far = put(s, 0, 7, 7), a = put(s, 3, 9, 7, 'spitter'), b = put(s, 1, 7, 9, 'spitter');
-  assert.equal(strike(s, a, far).dmg, strike(s, b, far).dmg + 1);
-  // sticks walk through woods; everyone else stops at the first tree
-  const t = newGame({ seed: 7, tribes: ['sticks', 'ants'] });
+  assert.deepEqual(s.players[0].techs, ['forage'], 'ants start with Foraging');
+  assert.deepEqual(s.players[1].techs, ['forage', 'strategy'], 'ironclads start with Strategy + Shield');
+  assert.equal(s.units.find((u) => u.owner === 1).type, 'shield');
+  assert.deepEqual(s.players[2].techs, ['ranch', 'forestry'], 'sticks start with Forestry + Stinger');
+  assert.equal(s.units.find((u) => u.owner === 2).type, 'stinger');
+  assert.deepEqual(s.players[3].techs, ['ranch', 'spit'], 'bombardiers start with Acid Spit + Spitter');
+  assert.equal(s.units.find((u) => u.owner === 3).type, 'spitter');
+  // regular colonies share universal unit costs and standard cap without passive stacked perks
+  assert.equal(unitCost(s, 0, 'grunt'), 2);
+  assert.equal(unitCost(s, 1, 'grunt'), 2);
+  assert.equal(unitCap(s, 0), 2);
+  assert.equal(unitCap(s, 1), 2);
+  // woods require Trails to cross and Acid Spit still grants +50% cover in woods
+  const t = newGame({ seed: 7, tribes: ['bombardiers', 'ants'] });
   t.tiles.forEach((x) => { x.t = 'forest'; }); t.players.forEach((P) => P.seen.fill(1));
-  const stick = put(t, 0, 5, 5, 'hopper'), ant = put(t, 1, 8, 5, 'hopper');
-  assert.ok(reachable(t, stick).some((x) => x.x === 5 && x.y === 8), 'three tiles of woods in one go');
-  assert.ok(reachable(t, ant).every((x) => Math.max(Math.abs(x.x - 8), Math.abs(x.y - 5)) === 1));
-  assert.equal(strike(t, ant, stick).dmg < strike(t, stick, ant).dmg, true, 'and the trees cover them');
+  const bom = put(t, 0, 5, 5, 'hopper'), ant = put(t, 1, 8, 5, 'hopper');
+  assert.ok(reachable(t, ant).every((x) => Math.max(Math.abs(x.x - 8), Math.abs(x.y - 5)) === 1), 'woods stop bugs without a trail');
+  assert.equal(strike(t, ant, bom).dmg < strike(t, bom, ant).dmg, true, 'Acid Spit gives woods defense cover');
 });
 
 test('CPU colonies always finish a game', () => {
@@ -145,8 +148,16 @@ test('Colonia over HTTP', { timeout: 60000 }, async (t) => {
   const mk = async (name) => { const r = await anon.post('/players', { name }); return { ...r.body, api: client(base, r.body.token) }; };
   const ty = await mk('Tyler'), joe = await mk('Joe'), sam = await mk('Sam');
 
-  // vs CPU: starts at once, the CPU answers the moment you end your go
+  // vs CPU: starts at once, solo vs CPU stays silent in turn notifications, and optional mirror CPUs get distinct alt colors
   assert.equal((await ty.api.post('/colonia/tables', { size: 'large' })).body.game.size, 18, 'you can ask for a bigger map');
+  const mirrorCpu = (await ty.api.post('/colonia/tables', { tribe: 'ants', cpu: 2, mirror: true })).body;
+  assert.equal(mirrorCpu.seats.length, 3);
+  assert.ok(mirrorCpu.seats.every((s) => s.tribe === 'ants'), 'mirror mode spawns duplicate CPU tribes');
+  assert.equal(new Set(mirrorCpu.seats.map((s) => s.color)).size, 3, 'all 3 mirror ants receive distinct colors');
+  assert.equal(mirrorCpu.seats[0].altColor, false);
+  assert.equal(mirrorCpu.seats[1].altColor, true);
+  assert.equal(coloniaTurns(colonia.doc.tables[mirrorCpu.code], clock).length, 0, 'solo vs CPU never emits turn alerts');
+
   let v = (await ty.api.post('/colonia/tables', { tribe: 'ironclads' })).body;
   assert.equal(v.status, 'playing'); assert.equal(v.myTurn, true); assert.equal(v.seats[0].tribe, 'ironclads');
   assert.ok(v.game.tiles.includes(null), 'fog');
@@ -155,11 +166,26 @@ test('Colonia over HTTP', { timeout: 60000 }, async (t) => {
   assert.equal(v.game.turn, 2); assert.equal(v.myTurn, true, 'the CPU already went');
   assert.equal((await joe.api.get(`/colonia/tables/${v.code}`)).body.game, undefined, 'a stranger gets no map');
 
-  // friends: invite code, a day a go, Up Next
+  // mixed friends + CPU: 2+ humans with an optional CPU still notify human friends in Up Next, TurnAlerts, and WhoseTurn
+  const mix = (await ty.api.post('/colonia/tables', { mode: 'friends', tribe: 'diving' })).body;
+  await joe.api.post(`/colonia/tables/${mix.code}/join`, { tribe: 'diving' });
+  await ty.api.post(`/colonia/tables/${mix.code}/start`, { cpu: 1 });
+  const mixRow = colonia.doc.tables[mix.code];
+  assert.equal(coloniaHasFriends(mixRow), true);
+  assert.equal(coloniaTurns(mixRow, clock).length, 1, 'mixed friends+CPU emits active human turn');
+  assert.equal(factsOf('colonia', mixRow, clock).length, 1, 'TurnAlerts observes mixed friends+CPU Colonia');
+  assert.ok(JSON.stringify((await ty.api.get('/turns')).body).includes(`/colonia/${mix.code}`), 'mixed friends+CPU shows in Up Next');
+  const wtJoe = (await joe.api.get('/whose-turn')).body.people.find((p) => p.tables.some((x) => x.code === mix.code));
+  assert.ok(wtJoe && wtJoe.nudge, 'human co-player is listed in Whose Turn for mixed table');
+
+  // friends mirror match: invite code, same-tribe mirror join gets distinct Polytopia color, a day a go, Up Next
   const f = (await ty.api.post('/colonia/tables', { mode: 'friends' })).body;
   assert.equal(f.status, 'lobby');
   assert.equal((await joe.api.post(`/colonia/tables/${f.code}/start`)).status, 403);
-  assert.equal((await joe.api.post(`/colonia/tables/${f.code}/join`, { tribe: f.seats[0].tribe })).body.seats[1].tribe !== f.seats[0].tribe, true, 'no two colonies share a tribe');
+  const joeJoined = (await joe.api.post(`/colonia/tables/${f.code}/join`, { tribe: f.seats[0].tribe })).body;
+  assert.equal(joeJoined.seats[1].tribe, f.seats[0].tribe, 'mirror match allows picking the same tribe');
+  assert.notEqual(joeJoined.seats[1].color, joeJoined.seats[0].color, 'mirror seat gets a distinct alternate color');
+  assert.equal(joeJoined.seats[1].altColor, true);
   await sam.api.post(`/colonia/tables/${f.code}/join`);
   v = (await ty.api.post(`/colonia/tables/${f.code}/start`)).body;
   assert.equal(v.myTurn, true); assert.equal(v.deadline, clock + 86400e3);
@@ -275,18 +301,17 @@ test('counters, and what each colony has of its own', async () => {
   // a nurse heals the bugs beside it when its side ends the turn
   s.units = []; const hurt = put(s, 0, 4, 4); hurt.hp = 2; hurt.moved = true; put(s, 0, 5, 4, 'nurse'); apply(s, 0, { k: 'end' });
   assert.equal(hurt.hp, 5);
-  // each colony: its own bug, its own building, a cheaper branch
-  assert.equal(unitCost(s, 0, 'hopper'), 4); assert.equal(unitCost(s, 1, 'hopper'), 5);
-  assert.equal(R.statsOf(s, put(s, 1, 9, 9, 'shield')).name, 'Bulwark'); assert.equal(R.statsOf(s, put(s, 2, 9, 10, 'spitter')).atk, 3);
-  assert.equal(unitCost(s, 3, 'bomber'), 6);
-  for (const P of s.players) P.techs = [];
-  assert.ok(R.techCost(s, 0, 'fish') < R.techCost(s, 1, 'fish'), 'ants learn water for less');
-  assert.ok(R.canUse(s, 0, 'brood') && !R.canUse(s, 1, 'brood'));
-  s.up = 0; const home = s.mounds[0], cap0 = unitCap(s, 0);
-  assert.throws(() => apply(s, 0, { k: 'build', what: 'stone', x: home.x - 1, y: home.y }), RuleError, "not another colony's building");
-  apply(s, 0, { k: 'build', what: 'brood', x: home.x - 1, y: home.y });
-  assert.equal(unitCap(s, 0), cap0 + 2);
-  assert.throws(() => apply(s, 0, { k: 'build', what: 'brood', x: home.x + 1, y: home.y }), RuleError, 'one to a mound');
+  // each colony: standard unit costs/stats & universal tech pricing for regular colonies; specials + STEEZE keep uniques/discounts
+  assert.equal(unitCost(s, 0, 'hopper'), 5); assert.equal(unitCost(s, 1, 'hopper'), 5);
+  assert.equal(R.statsOf(s, put(s, 1, 9, 9, 'shield')).name, 'Shield');
+  assert.equal(unitCost(s, 3, 'bomber'), 8);
+  const spec = newGame({ seed: 5, tribes: ['steeze', 'skaters', 'ants'], size: 15 });
+  assert.equal(unitCost(spec, 0, 'grunt'), 1, 'STEEZE retains 1-sugar Steeze');
+  assert.ok(R.techCost(spec, 1, 'fish') < R.techCost(spec, 2, 'fish'), 'skaters retain -30% water branch discount');
+  assert.ok(R.canUse(spec, 1, 'buoy') && !R.canUse(spec, 2, 'buoy'));
+  s.up = 0; const home = s.mounds[0];
+  assert.throws(() => apply(s, 0, { k: 'build', what: 'buoy', x: home.x - 1, y: home.y }), RuleError, "not another colony's building");
+  assert.ok(!R.BUILD.brood, 'regular-tribe unique buildings retired under Option B');
 });
 
 test('Might capitals, sieges, trail/dock links, Reaper persist, Bomber splash, heal and openings', async () => {
@@ -305,18 +330,20 @@ test('Might capitals, sieges, trail/dock links, Reaper persist, Bomber splash, h
   apply(mGame, 0, { k: 'capture', id: capturer.id });
   assert.deepEqual(mGame.over, { winner: 0, reason: 'conquest' }, 'holding all capitals wins at once');
 
-  // Sieged mound pays 0 income (including its Sulphur works)
-  const sg = newGame({ seed: 7, tribes: ['bombardiers', 'ants'], size: 11 });
+  // Sieged mound pays 0 income (including its Market)
+  const sg = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11 });
   sg.players[0].sugar = 50;
+  sg.players[0].techs = Object.keys(R.TECHS);
   const cap0 = sg.mounds[0];
   sg.tiles[(cap0.y + 1) * sg.size + cap0.x] = { t: 'field', own: 0 };
-  apply(sg, 0, { k: 'build', what: 'vent', x: cap0.x, y: cap0.y + 1 });
+  sg.tiles[(cap0.y + 1) * sg.size + (cap0.x + 1)] = { t: 'field', b: 'compost', own: 0 };
+  apply(sg, 0, { k: 'build', what: 'market', x: cap0.x, y: cap0.y + 1 });
   const baseInc = income(sg, 0);
   assert.ok(baseInc >= 4);
   sg.units = sg.units.filter((u) => u.x !== cap0.x || u.y !== cap0.y);
   put(sg, 1, cap0.x, cap0.y);
   assert.equal(R.isSieged(sg, cap0), true);
-  assert.equal(income(sg, 0), 0, 'sieged mound and its vent yield zero income');
+  assert.equal(income(sg, 0), 0, 'sieged mound and its market yield zero income');
 
   // Trail and dock capital links grant +1 food to both mounds once
   const lg = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11 });
@@ -364,10 +391,6 @@ test('Might capitals, sieges, trail/dock links, Reaper persist, Bomber splash, h
   const hurt = put(cg, 0, cg.mounds[0].x, cg.mounds[0].y); hurt.hp = 4;
   const [hev] = apply(cg, 0, { k: 'heal', id: hurt.id });
   assert.equal(hev.hp, 4); assert.equal(hurt.hp, 8); assert.equal(hurt.acted, true);
-
-  // Turn-1 Stick Canopy Farm & Bombardier Sulphur Works balance
-  assert.equal(R.BUILD.canopy.cost, 5);
-  assert.equal(R.BUILD.vent.pop, 1);
 });
 
 test('fog scrubEvent, HTTP /seen, and Barn partner Behemoth + win XP', async (t) => {
@@ -489,7 +512,8 @@ test('3D mesh builders construct valid vertex-colored geometry for units, cities
 
   const owned = fogView.tiles.findIndex((t) => t && t.own === 0 && t.m === undefined && t.t === 'field' && !t.res && !t.b);
   assert.ok(owned >= 0, 'seed 11 ants capital has at least one empty field');
-  assert.equal(canBuild(fogView, owned % s.size, Math.floor(owned / s.size), 'brood'), true);
+  fogView.players[0].techs.push('garden');
+  assert.equal(canBuild(fogView, owned % s.size, Math.floor(owned / s.size), 'garden'), true);
   assert.ok(income(fogView, 0) >= 1);
   assert.ok(unitCap(fogView, 0) >= 2);
 });
@@ -721,12 +745,13 @@ test('descriptions module and mound level-up grew flag produce accurate gameplay
   assert.equal(ev2.grew, true, 'gather event marks grew when mound levels up');
   assert.equal(cap.level, 2);
 
-  // Live booster adjacency count in build description
+  // Live build description (Temple / Hostel) and discount tag (STEEZE roaming -30%)
   const emptyFields = s.tiles.map((t, i) => ({ t, x: i % s.size, y: Math.floor(i / s.size) }))
     .filter(({ t }) => t && t.own === 0 && t.m === undefined && t.t === 'field' && !t.res && !t.b);
   assert.ok(emptyFields.length >= 1);
   const bf = emptyFields[0];
-  const bCard = describeBuildCard(s, 0, bf.x, bf.y, 'brood');
+  s.players[0].techs.push('garden');
+  const bCard = describeBuildCard(s, 0, bf.x, bf.y, 'garden');
   assert.ok(bCard.lines.some((l) => l.includes('+2')));
 
   const uFull = describeUnitCard(s, 0, 'grunt', unitCap(s, 0));
@@ -738,8 +763,9 @@ test('descriptions module and mound level-up grew flag produce accurate gameplay
 
   const rCard = describeRoadCard(s, 0);
   assert.ok(rCard.statsLine.includes('step'));
-  const tNode = describeTechNode(s, 0, 'raft');
-  assert.ok(tNode.statsLine.includes('30%'), 'ants get 30% discount note on water branch');
+  const stGame = newGame({ seed: 7, tribes: ['steeze', 'ants'] });
+  const tNode = describeTechNode(stGame, 0, 'scout');
+  assert.ok(tNode.statsLine.includes('30%'), 'STEEZE retains -30% Roaming discount');
 
   // Combat modifiers & tile hover
   cap.wall = true;
@@ -840,176 +866,71 @@ test('all 20 colonies: schema, cast in BY_ID, colors, 3D climates, buildings, an
   }
 });
 
-test('12 new regular colonies: starters, perks, unique bugs, and unique buildings', () => {
-  // #1 Weevil Co-op: crumbs feed 2, Billbug for 2, Granary feeds 1 & +1 sugar/turn (one a mound)
+test('16 regular colonies (Polytopia archetypes + STEEZE anomaly) and mirror-color carapaces', () => {
+  // Mirror-match color assignment & altColor carapace tinting
+  const mColors = assignPlayerColors(['ants', 'ants', 'ants', 'ants']);
+  assert.equal(new Set(mColors.map((c) => c.color)).size, 4, '4-way mirror match gives 4 distinct colors');
+  assert.equal(mColors[0].altColor, false);
+  assert.equal(mColors[1].altColor, true);
+
+  const gNatural = buildUnitGroup({ type: 'grunt', tribe: 'ants', owner: 0, color: mColors[0].color, altColor: false });
+  const gMirror = buildUnitGroup({ type: 'grunt', tribe: 'ants', owner: 1, color: mColors[1].color, altColor: true });
+  const pos0 = gNatural.children[0].geometry.getAttribute('position');
+  const pos1 = gMirror.children[0].geometry.getAttribute('position');
+  const col0 = gNatural.children[0].geometry.getAttribute('color');
+  const col1 = gMirror.children[0].geometry.getAttribute('color');
+  assert.equal(pos0.count, pos1.count, 'mirror tint preserves exact vertex count & geometry bounds');
+  let diffVerts = 0;
+  for (let i = 0; i < col0.count; i++) {
+    if (Math.abs(col0.getX(i) - col1.getX(i)) > 0.05 || Math.abs(col0.getY(i) - col1.getY(i)) > 0.05 || Math.abs(col0.getZ(i) - col1.getZ(i)) > 0.05) diffVerts++;
+  }
+  assert.ok(diffVerts > 50, 'mirror altColor distinctly repaints the 3D bug carapace');
+
+  // Polytopia-style starting archetypes across the 15 simplified regular colonies
   {
-    const s = newGame({ seed: 7, tribes: ['weevils', 'ants'] });
-    const cap = s.mounds[0];
-    const crumbs = s.tiles.flatMap((t, i) => (t.res === 'crumb' && t.own === 0 ? [{ x: i % s.size, y: Math.floor(i / s.size) }] : []));
-    const [ev] = apply(s, 0, { k: 'gather', ...crumbs[0] });
-    assert.equal(ev.pop, 2);
-    assert.equal(gatherPop(s, 0, 'crumb'), 2);
-    assert.equal(unitCost(s, 0, 'stinger'), 2);
-    assert.equal(RName(s, 0, 'stinger'), 'Billbug');
-    s.players[0].sugar = 20;
-    const fx = cap.x - 1, fy = cap.y;
-    s.tiles[fy * s.size + fx] = { t: 'field', own: 0 };
-    const inc0 = income(s, 0);
-    apply(s, 0, { k: 'build', what: 'granary', x: fx, y: fy });
-    assert.equal(income(s, 0), inc0 + 1);
-    s.tiles[fy * s.size + (cap.x + 1)] = { t: 'field', own: 0 };
-    assert.notEqual(canBuild(s, cap.x + 1, fy, 'granary'), true, 'one granary per mound');
+    const w = newGame({ seed: 7, tribes: ['weevils', 'picasso'] });
+    assert.deepEqual(w.players[0].techs, ['forage', 'garden']);
+    assert.equal(w.players[0].sugar, 4);
+    // Picasso Assembly: Lv.2 capital from turn 1 (+3 income, 3 army cap), no tech
+    assert.deepEqual(w.players[1].techs, []);
+    assert.equal(w.players[1].sugar, 4);
+    assert.equal(w.mounds[1].level, 2);
+    assert.equal(income(w, 1), 3);
+    assert.equal(unitCap(w, 1), 3);
+  }
+  {
+    const a = newGame({ seed: 7, tribes: ['lanterns', 'lacewings'] });
+    assert.deepEqual(a.players[0].techs, ['scout']);
+    assert.equal(a.units[0].type, 'scout');
+    assert.equal(a.players[0].sugar, 7);
+    assert.deepEqual(a.players[1].techs, ['scout', 'wings']);
+    assert.equal(a.units[1].type, 'hopper');
+    assert.equal(a.players[1].sugar, 6);
+  }
+  {
+    const b = newGame({ seed: 7, tribes: ['bertholdia', 'longhorns'] });
+    assert.deepEqual(b.players[0].techs, ['climb', 'quarry']);
+    assert.deepEqual(b.players[1].techs, ['climb', 'quarry', 'smithery']);
+    assert.equal(b.units[1].type, 'borer');
+    assert.equal(b.players[1].sugar, 6);
+  }
+  {
+    const c = newGame({ seed: 7, tribes: ['cleanup', 'globeheads', 'cicadas', 'caddis'] });
+    assert.deepEqual(c.players[0].techs, ['ranch']);
+    assert.deepEqual(c.players[1].techs, ['climb', 'meditation']);
+    assert.deepEqual(c.players[2].techs, ['scout', 'trail']);
+    assert.deepEqual(c.players[3].techs, ['climb']);
   }
 
-  // #2 Cleanup Crew: compost heaps feed 2 per garden/midden beside them; Dung Roller guards 3
-  {
-    const s = newGame({ seed: 7, tribes: ['cleanup', 'ants'] });
-    const cap = s.mounds[0];
-    assert.equal(strike(s, put(s, 1, cap.x + 1, cap.y), put(s, 0, cap.x + 2, cap.y)).dmg, 4, 'Dung Roller def 3 takes 4 from Grunt');
-    s.players[0].sugar = 50; s.players[0].techs = Object.keys(TECHS);
-    s.tiles[cap.y * s.size + (cap.x - 1)] = { t: 'field', own: 0 };
-    s.tiles[(cap.y - 1) * s.size + (cap.x - 1)] = { t: 'field', own: 0 };
-    s.tiles[(cap.y - 1) * s.size + cap.x] = { t: 'field', own: 0 };
-    apply(s, 0, { k: 'build', what: 'midden', x: cap.x - 1, y: cap.y });
-    const [evCompost] = apply(s, 0, { k: 'build', what: 'compost', x: cap.x - 1, y: cap.y - 1 });
-    assert.equal(evCompost.pop, 2, 'Compost heap feeds 2 per midden/garden beside it');
-    const [evWorks] = apply(s, 0, { k: 'build', what: 'works', x: cap.x, y: cap.y - 1 });
-    assert.equal(evWorks.pop, 1, 'Midden counts for Sap works beside it');
-  }
-
-  // #3 Picasso Assembly: 10 sugar, no tech, starts with Critic (scout for 2); Statues pay 2; Gallery +1 sugar & +300 score
-  {
-    const s = newGame({ seed: 7, tribes: ['picasso', 'ants'] });
-    assert.equal(s.players[0].sugar, 10);
-    assert.deepEqual(s.players[0].techs, []);
-    assert.equal(s.units[0].type, 'scout');
-    assert.equal(unitCost(s, 0, 'scout'), 2);
-    const cap = s.mounds[0];
-    cap.parks = 1;
-    assert.equal(income(s, 0), 4, 'base 2 + 2 from Statue');
-    s.tiles[cap.y * s.size + (cap.x - 1)] = { t: 'field', own: 0 };
-    const scBefore = score(s, 0);
-    apply(s, 0, { k: 'build', what: 'gallery', x: cap.x - 1, y: cap.y });
-    assert.equal(income(s, 0), 5);
-    assert.equal(score(s, 0), scBefore + 300);
-  }
-
-  // #4 Globe-head Society: starts with Knobhead (shield for 2); Decoys reduce first blow each turn by 1
-  {
-    const s = newGame({ seed: 7, tribes: ['globeheads', 'ants'] });
-    assert.equal(s.units[0].type, 'shield');
-    assert.equal(unitCost(s, 0, 'shield'), 2);
-    s.units = [];
-    s.players[1].seen.fill(1);
-    const kh = put(s, 0, 5, 5, 'grunt');
-    const a1 = put(s, 1, 6, 5, 'grunt');
-    const a2 = put(s, 1, 5, 6, 'grunt');
-    s.up = 1;
-    const firstPreview = strike(s, a1, kh).dmg;
-    apply(s, 1, { k: 'attack', id: a1.id, x: 5, y: 5 });
-    assert.equal(kh.decoyed, true);
-    kh.hp = 10;
-    assert.equal(strike(s, a2, kh).dmg, firstPreview + 1, 'second blow in same turn is full damage');
-    apply(s, 1, { k: 'end' });
-    assert.equal(kh.decoyed, undefined, 'decoy resets on startTurn');
-  }
-
-  // #5 Diving Club: Docks cost 2 and feed 2; Backswimmer costs 2; Fish weir builds on water for 4 and feeds 2
-  {
-    const s = newGame({ seed: 7, tribes: ['diving', 'ants'] });
-    assert.equal(unitCost(s, 0, 'spitter'), 2);
-    assert.equal(buildCost(s, 0, 'port'), 2);
-    assert.equal(buildPop(s, 0, 'port'), 2);
-    s.players[0].sugar = 30; s.players[0].techs.push('raft');
-    const cap = s.mounds[0];
-    s.tiles[cap.y * s.size + (cap.x - 1)] = { t: 'water', own: 0 };
-    s.tiles[cap.y * s.size + (cap.x + 1)] = { t: 'water', own: 0 };
-    const [dEv] = apply(s, 0, { k: 'build', what: 'port', x: cap.x - 1, y: cap.y });
-    assert.equal(dEv.pop, 2);
-    const [wEv] = apply(s, 0, { k: 'build', what: 'weir', x: cap.x + 1, y: cap.y });
-    assert.equal(wEv.pop, 2);
-  }
-
-  // #6 Caddis Bureau: Case-cutter costs 4; Gravel works on bare rock feeds 2 and counts as quartz pit for Kiln
-  {
-    const s = newGame({ seed: 7, tribes: ['caddis', 'ants'] });
-    assert.equal(unitCost(s, 0, 'borer'), 4);
-    s.players[0].sugar = 30; s.players[0].techs = Object.keys(TECHS);
-    const cap = s.mounds[0];
-    s.tiles[cap.y * s.size + (cap.x - 1)] = { t: 'rock', own: 0 };
-    s.tiles[(cap.y - 1) * s.size + (cap.x - 1)] = { t: 'field', own: 0 };
-    apply(s, 0, { k: 'build', what: 'gravel', x: cap.x - 1, y: cap.y });
-    assert.equal(canBuild(s, cap.x - 1, cap.y - 1, 'kiln'), true);
-    const [kEv] = apply(s, 0, { k: 'build', what: 'kiln', x: cap.x - 1, y: cap.y - 1 });
-    assert.equal(kEv.pop, 2);
-  }
-
-  // #7 Lacewing Fellowship: 4 sugar, Lacewing starter (nurse for 2), heals +5 at endTurn, Aphidary feeds 2
-  {
-    const s = newGame({ seed: 7, tribes: ['lacewings', 'ants'] });
-    assert.equal(s.players[0].sugar, 4);
-    assert.equal(s.units[0].type, 'nurse');
-    assert.equal(unitCost(s, 0, 'nurse'), 2);
-    const hurt = put(s, 0, s.mounds[0].x + 1, s.mounds[0].y, 'grunt');
-    hurt.hp = 2; hurt.moved = true;
-    apply(s, 0, { k: 'end' });
-    assert.equal(hurt.hp, 7, 'Lacewing heals +5 HP');
-  }
-
-  // #8 Lantern Trust: Lampwright starter, every bug sees +1 further, Lamp room reveals 3 tiles around
-  {
-    const s = newGame({ seed: 7, tribes: ['lanterns', 'ants'], size: 15 });
-    assert.equal(s.units[0].type, 'scout');
-    assert.equal(s.players[0].seen.filter(Boolean).length, 36, 'Lampwright radius 3 around (2,2) reveals 6x6 corner from turn 1');
-    s.players[0].sugar = 30;
-    const cap = s.mounds[0];
-    s.tiles[cap.y * s.size + (cap.x + 1)] = { t: 'rock', own: 0 };
-    s.players[0].seen[5 * s.size + 6] = 0;
-    const [bEv] = apply(s, 0, { k: 'build', what: 'lamproom', x: cap.x + 1, y: cap.y });
-    assert.equal(s.players[0].seen[5 * s.size + 6], 1, 'Lamp room reveals 3 tiles around it');
-    assert.ok(bEv.opened?.length >= 1);
-  }
-
-  // #9 Cicada Choir: starts with Trail Blazing, Chorister costs 1, Brood hatches free Grunt every 5th turn
-  {
-    const s = newGame({ seed: 7, tribes: ['cicadas', 'ants'] });
-    assert.deepEqual(s.players[0].techs, ['scout', 'trail']);
-    assert.equal(unitCost(s, 0, 'scout'), 1);
-    s.units = []; // free capital mound
-    s.turn = 4; s.up = 1;
-    const evs = apply(s, 1, { k: 'end' });
-    assert.equal(s.turn, 5);
-    assert.equal(s.units.filter((u) => u.owner === 0 && u.type === 'grunt').length, 1);
-    assert.ok(evs.some((e) => e.k === 'train' && e.brood));
-  }
-
-  // #10 Bertholdia Society: Jammer starter (spitter for 2), Jamming reduces shots from 2+ tiles by 1
-  {
-    const s = newGame({ seed: 7, tribes: ['bertholdia', 'bombardiers'] });
-    assert.equal(s.units[0].type, 'spitter');
-    assert.equal(unitCost(s, 0, 'spitter'), 2);
-    const target = put(s, 0, 5, 5, 'grunt');
-    const adj = put(s, 1, 6, 5, 'spitter');
-    const far = put(s, 1, 7, 5, 'spitter');
-    assert.equal(strike(s, far, target).dmg, strike(s, adj, target).dmg, 'Hotshot +1 canceled by Jamming -1 at range');
-  }
-
-  // #11 Longhorn Guild: 4 sugar, Sawyer starter (grunt atk 3 for 3), Borers cost 4
-  {
-    const s = newGame({ seed: 7, tribes: ['longhorns', 'ants'] });
-    assert.equal(s.players[0].sugar, 4);
-    assert.equal(unitCost(s, 0, 'grunt'), 3);
-    assert.equal(unitCost(s, 0, 'borer'), 4);
-    assert.ok(strike(s, s.units[0], put(s, 1, 3, 3)).dmg >= 6, 'Sawyer hits harder than normal Grunt');
-  }
-
-  // #12 STEEZE: 9 sugar, full map seen from turn 1, 1-sugar Steeze, builds nothing
+  // STEEZE keeps ALL of its signature abilities: 9 sugar, full map seen turn 1, 1-sugar Steeze, builds nothing, roaming -30%
   {
     const s = newGame({ seed: 7, tribes: ['steeze', 'ants'] });
     assert.equal(s.players[0].sugar, 9);
     assert.equal(s.players[0].seen.filter(Boolean).length, s.size * s.size, 'sees whole map turn 1');
     assert.equal(unitCost(s, 0, 'grunt'), 1);
+    assert.equal(RName(s, 0, 'grunt'), 'Steeze');
     assert.equal(canUse(s, 0, 'garden'), false);
+    assert.ok(techCost(s, 0, 'wings') < techCost(s, 1, 'wings'), 'STEEZE keeps roaming branch discount');
     assert.throws(() => apply(s, 0, { k: 'build', what: 'garden', x: 1, y: 2 }), RuleError);
   }
 });
@@ -1019,9 +940,10 @@ function RName(s, p, type) {
 }
 
 test('4 special colonies: Skater Fleet, Louse Delegation, The Clearing, and Glowworm Grotto', () => {
-  // 1. Skater Fleet: walks on water without rafts, cannot climb rocks or research climb/raft/warship, Buoy links
+  // 1. Skater Fleet: walks 2 on water without rafts, cannot climb rocks or research climb/raft/warship, Buoy links
   {
     const s = newGame({ seed: 7, tribes: ['skaters', 'ants'], size: 11 });
+    assert.equal(statsOf(s, s.units[0]).move, 2, 'Skimmer toned to Move 2');
     assert.equal(canResearch(s, 0, 'climb'), false);
     assert.equal(canResearch(s, 0, 'raft'), false);
     assert.equal(canUse(s, 0, 'port'), false);
@@ -1042,9 +964,11 @@ test('4 special colonies: Skater Fleet, Louse Delegation, The Clearing, and Glow
     assert.equal(atk.took, true, 'melee kill takes water tile');
   }
 
-  // 2. Louse Delegation: no gather, no food build, Hostel +2 cap, +1 sugar on hit, +1 food to nearest mound on kill
+  // 2. Louse Delegation: starts with Wings & 6 sugar, no gather, no food build, Hostel +2 cap, +1 sugar on hit, +2 food to nearest mound on kill
   {
     const s = newGame({ seed: 7, tribes: ['lice', 'ants'], size: 11 });
+    assert.deepEqual(s.players[0].techs, ['scout', 'wings']);
+    assert.equal(s.players[0].sugar, 6);
     assert.equal(canGather(s, 0), false);
     assert.equal(canUse(s, 0, 'garden'), false);
     assert.equal(canResearch(s, 0, 'compost'), false);
@@ -1054,13 +978,13 @@ test('4 special colonies: Skater Fleet, Louse Delegation, The Clearing, and Glow
     s.tiles[cap.y * s.size + (cap.x - 1)] = { t: 'field', own: 0 };
     apply(s, 0, { k: 'build', what: 'hostel', x: cap.x - 1, y: cap.y });
     assert.equal(unitCap(s, 0), capBefore + 2);
-    const sugarBefore = s.players[0].sugar, popBefore = cap.pop;
+    const sugarBefore = s.players[0].sugar, lvlBefore = cap.level;
     const foe = put(s, 1, cap.x + 1, cap.y); foe.hp = 1;
     const [ev] = apply(s, 0, { k: 'attack', id: s.units[0].id, x: foe.x, y: foe.y });
     assert.equal(s.players[0].sugar, sugarBefore + 1);
-    assert.equal(cap.pop, popBefore + 1);
     assert.equal(ev.parasiteSugar, 1);
-    assert.equal(ev.fedMound.pop, 1);
+    assert.equal(ev.fedMound.pop, 2);
+    assert.equal(cap.level, lvlBefore + 1, '+2 food levels Lv.1 mound immediately');
   }
 
   // 3. The Clearing: ending turn on woods or bare rock clears it to field, updates chunkSignature, feeds Larder
@@ -1126,13 +1050,14 @@ test('4 special colonies: Skater Fleet, Louse Delegation, The Clearing, and Glow
       s.tiles[(cap0.y + dy) * s.size + (cap0.x + 2)] = { t: 'water' };
     }
     s.tiles[cap0.y * s.size + (cap0.x + 1)] = { t: 'forest', own: 0 };
-    apply(s, 0, { k: 'build', what: 'snare', x: cap0.x + 1, y: cap0.y });
+    const [snEv] = apply(s, 0, { k: 'build', what: 'snare', x: cap0.x + 1, y: cap0.y });
+    assert.equal(snEv.pop, 1, 'Snare feeds +1 food');
     s.tiles[cap0.y * s.size + (cap0.x + 2)] = { t: 'forest' };
     s.tiles[cap0.y * s.size + (cap0.x + 3)] = { t: 'forest' };
     const hop = put(s, 1, cap0.x, cap0.y, 'hopper');
     const hopMoves = reachable(s, hop);
     assert.ok(hopMoves.some((m) => m.x === cap0.x + 1 && m.y === cap0.y));
-    assert.ok(!hopMoves.some((m) => m.x === cap0.x + 2 && m.y === cap0.y), 'Snare stops Stick hopper');
+    assert.ok(!hopMoves.some((m) => m.x === cap0.x + 2 && m.y === cap0.y), 'Snare stops enemy hopper');
   }
 });
 
@@ -1193,7 +1118,7 @@ test('3D model overhaul: species chassis, cached unit geometry, 20 bug-architect
     assert.ok(walled > prev, `${id} walled + workshop + monument exceeds Lv.5 base`);
   }
 
-  // 5. All 26 buildings build multi-part diorama meshes with valid elevated markers
+  // 5. All BUILD entries have multi-part diorama meshes with valid elevated markers
   for (const bKey of Object.keys(BUILD)) {
     const parts = [];
     addBuildingMeshParts(parts, bKey, 0, 0, 0, 7);
@@ -1279,7 +1204,7 @@ test('3D non-clipping, bounds, rock building grounding, and license attribution'
     }
   }
 
-  // 4. All 26 BUILD buildings fit inside 1x1 tile, rock buildings sit above summit, and markers clear rooftops
+  // 4. All BUILD buildings fit inside 1x1 tile, rock buildings sit above summit, and markers clear rooftops
   for (const [bKey, def] of Object.entries(BUILD)) {
     const parts = [];
     addBuildingMeshParts(parts, bKey, 0, 0, 0, 7);
@@ -1731,8 +1656,9 @@ test('25-tech tree: Literacy, Rammer/WarRaft, Woods/Water defense, Mystic conver
   // Place Grand Bazaar (+400 score) and verify one-per-colony limit
   const bzX = cap.x - 1, bzY = cap.y;
   s.tiles[bzY * s.size + bzX] = { t: 'field', own: 0 };
+  const capLevelPre = cap.level;
   const scBeforeBazaar = score(s, 0);
   apply(s, 0, { k: 'build', what: 'bazaar', x: bzX, y: bzY });
-  assert.equal(score(s, 0), scBeforeBazaar + 400);
+  assert.equal(score(s, 0), scBeforeBazaar + 400 + (cap.level - capLevelPre) * 100);
   assert.equal(canUse(s, 0, 'bazaar'), false, 'each monument builds only once per colony');
 });
