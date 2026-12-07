@@ -47,13 +47,15 @@ export function screenDirToGridDelta(dirKey, yaw = DEFAULT_YAW) {
 }
 
 // ---------------------------------------------------------------- event timeline
-const QUIET = new Set(['end', 'research', 'left']);
+const QUIET = new Set(['end', 'left', 'peace_offer', 'peace_respond', 'peace_break']);
 const ease = (p) => p * p * (3 - 2 * p);
 const mix = (a, b, p) => a + (b - a) * p;
 
 function eventDur(e) {
   if (e.k === 'move') return Math.min(560, Math.max(220, (e.path?.length || 1) * 135));
   if (e.k === 'attack') return 580;
+  if (e.k === 'ruin' && e.explorerPath?.length > 1) return 1100;
+  if (e.k === 'research') return e.opened?.length ? 360 : 120;
   return 340;
 }
 
@@ -214,7 +216,67 @@ function evaluateTimeline(tl, t, isCalm = false) {
       if (now) rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(COLORS[e.p % COLORS.length]).getHex() });
     }
     if (e.k === 'pick' && now) marks.push({ text: PICK[e.choice]?.name || e.choice, x: e.x, y: e.y, p, color: '#fff36b' });
-    if (e.k === 'ruin' && now) marks.push({ text: e.note || (e.reward === 'sugar' ? '+8 sugar' : e.reward === 'tech' ? 'A tech!' : '★ Veteran'), x: e.x, y: e.y, p, color: '#fff36b' });
+    if (e.k === 'ruin') {
+      if ((now || later) && e.opened) {
+        const op = later ? 0 : p;
+        for (const [ox, oy] of e.opened) opening.set(`${ox},${oy}`, op);
+      }
+      if (now) {
+        rings.push({ x: e.x, y: e.y, p, color: 0xfde047 });
+        marks.push({ text: e.note || (e.reward === 'sugar' ? '+10 sugar' : e.reward === 'tech' ? 'A tech!' : 'Relic!'), x: e.x, y: e.y, p, color: '#fff36b' });
+        if (e.explorerPath?.length > 1) {
+          const pts = e.explorerPath;
+          const segs = pts.length - 1;
+          const idx = Math.min(segs - 1, Math.floor(p * segs));
+          const sp = p * segs - idx;
+          shots.push({
+            x: mix(pts[idx][0], pts[idx + 1][0], ease(sp)),
+            y: mix(pts[idx][1], pts[idx + 1][1], ease(sp)),
+            arc: 0.45 + Math.sin(p * Math.PI * 6) * 0.12,
+            kind: 'explorer',
+          });
+        }
+      }
+    }
+    if (e.k === 'research' && e.opened) {
+      for (const [ox, oy] of e.opened) opening.set(`${ox},${oy}`, later ? 0 : p);
+    }
+    if (e.k === 'collect' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xfbbf24 });
+      marks.push({ text: `+${e.sugar || 8} sugar`, x: e.x, y: e.y, p, color: '#fde047' });
+    }
+    if (e.k === 'infiltrate' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xef4444 });
+      marks.push({ text: `Riot! +${e.loot || 1} 🍬`, x: e.x, y: e.y, p, color: '#fca5a5' });
+    }
+    if (e.k === 'convert' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xa855f7 });
+      marks.push({ text: 'Converted!', x: e.x, y: e.y, p, color: '#e9d5ff' });
+    }
+    if (e.k === 'disband' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xfacc15 });
+      marks.push({ text: `+${e.sugar || 1} 🍬`, x: e.x, y: e.y, p, color: '#fde047' });
+    }
+    if (e.k === 'clear_forest' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xd97706 });
+      marks.push({ text: '+1 🍬', x: e.x, y: e.y, p, color: '#fde047' });
+    }
+    if (e.k === 'burn_forest' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xf97316 });
+      if (e.mx !== undefined) marks.push({ text: '+1 food', x: e.mx, y: e.my, p, color: '#b8ff7a' });
+    }
+    if (e.k === 'grow_forest' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0x22c55e });
+      marks.push({ text: 'Woods +1', x: e.x, y: e.y, p, color: '#86efac' });
+    }
+    if (e.k === 'destroy' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xf87171 });
+      marks.push({ text: 'Torn down', x: e.x, y: e.y, p, color: '#fca5a5' });
+    }
+    if (e.k === 'embassy' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xfacc15 });
+      marks.push({ text: 'Embassy!', x: e.x, y: e.y, p, color: '#fde68a' });
+    }
     if (e.k === 'road' && now) rings.push({ x: e.x, y: e.y, p, color: 0xe2c58f });
     if (e.vet && p > 0.6 && now && e.x !== undefined) marks.push({ text: '★ Veteran', x: e.x, y: e.y, p: (p - 0.6) / 0.4, color: '#ffd23a' });
     if (e.k === 'capture' && now) {
@@ -312,7 +374,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
   };
 
   const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 80);
+  const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 140);
 
   const hemi = new THREE.HemisphereLight(0xd9f2ff, 0x263142, 1.15);
   scene.add(hemi);
@@ -615,6 +677,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       sun.shadow.camera.right = r;
       sun.shadow.camera.top = r;
       sun.shadow.camera.bottom = -r;
+      sun.shadow.camera.far = Math.max(65, S * 2.6);
       sun.shadow.camera.updateProjectionMatrix();
     }
 
@@ -673,13 +736,14 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const seat = seats[u.owner];
       const uHero = u.owner === me ? hero : seat?.hero || null;
       const isWarship = !!(u.warship || (game.players[u.owner]?.techs || []).includes('warship'));
+      const isRammer = !!(u.rammer || (game.players[u.owner]?.techs || []).includes('ramming'));
       const hPal = Array.isArray(uHero?.pal) ? uHero.pal.join(',') : '';
       const hShiny = uHero?.shiny ?? uHero?.style?.shiny ? 1 : 0;
       const hHat = uHero?.bughat ?? uHero?.style?.bughat ?? '';
       const hVar = uHero?.variety ?? uHero?.style?.variety;
       const hVarKey = hVar ? `${hVar.hue || 0},${hVar.tone || 0},${hVar.morph || ''}` : '';
       const styleTag = u.type === 'giant' && uHero ? `${uHero.sp || ''}:${hPal}:${hShiny}:${hHat}:${hVarKey}` : '';
-      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
+      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isRammer ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
       const isReady = myTurn && u.owner === me && readyIds.has(u.id);
 
       let entry = unitMap.get(u.id);
@@ -695,6 +759,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           owner: u.owner,
           vet: !!u.vet,
           raft: !!u.raft,
+          rammer: isRammer,
           warship: isWarship,
           hero: uHero,
           spent: !isReady,
@@ -818,7 +883,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       else if (u.dir) entry.group.rotation.y = u.dir > 0 ? 0.3 : -0.3;
       entry.group.userData.tx = Math.round(ux);
       entry.group.userData.ty = Math.round(uy);
-      setGroupAlpha(entry, mv?.alpha ?? 1);
+      setGroupAlpha(entry, mv?.alpha ?? (u.cloaked && u.owner === me ? 0.68 : 1));
 
       const pt = projectToScreen(wx, oy + hop + (u.type === 'giant' ? 0.92 : 0.68), wz);
       if (pt.inView) {
@@ -875,9 +940,9 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
     // Add transient shots, blasts, rings, bursts
     if (sc) {
       for (const s of sc.shots) {
-        const mesh = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: s.kind === 'bomb' ? 0x1e293b : 0xa3e635 }));
+        const mesh = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: s.kind === 'bomb' ? 0x1e293b : s.kind === 'explorer' ? 0xfde047 : 0xa3e635 }));
         mesh.position.set(s.x - half, 0.25 + s.arc, s.y - half);
-        mesh.scale.setScalar(s.kind === 'bomb' ? 1.15 : 0.85);
+        mesh.scale.setScalar(s.kind === 'bomb' ? 1.15 : s.kind === 'explorer' ? 0.95 : 0.85);
         fxGroup.add(mesh);
       }
       for (const b of sc.blasts) {
@@ -920,8 +985,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           idx: mi,
           name: cityName(game.nameSeed || 1, m.x, m.y, tile.c || 'ants', m.cap >= 0),
           level: m.level || 1,
-          pop: m.pop || 0,
+          pop: Math.max(0, m.pop || 0),
           cap: m.cap >= 0,
+          isMineCap: m.cap >= 0 && m.owner === me,
+          connected: !!m.connected,
+          embassies: m.embassies || [],
+          rioting: !!m.rioting,
           owner: m.owner,
           sieged: isSieged(game, m),
           hasPick: !!(m.owner === me && m.picks?.length),
