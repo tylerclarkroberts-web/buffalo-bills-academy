@@ -6,11 +6,11 @@ import { PICK, dist, isSieged, maxHp } from '../../../server/colonia/rules.js';
 import {
   CHUNK_SIZE, CLOUD_GEO, COLORS, MAT_CLOUD, MAT_SOLID, MAT_WATER,
   buildBasePedestal, buildChunkMeshes, buildCityGroup, buildTileFrameGeometry,
-  chunkSignature, cityName, citySignature, hash2, markerTransform, tileFrameY, unitStandTransform,
+  chunkSignature, cityName, citySignature, hash2, markerTransform, playerColor, tileFrameY, unitStandTransform,
 } from './meshes3d.js';
 import { buildUnitGroup } from './units3d.js';
 
-export { COLORS };
+export { COLORS, playerColor };
 
 export const DEFAULT_YAW = Math.PI / 4;
 
@@ -71,7 +71,7 @@ export function makeTimeline(events) {
   return { slots, end: at };
 }
 
-function evaluateTimeline(tl, t, isCalm = false) {
+function evaluateTimeline(tl, t, isCalm = false, game = null, seats = null) {
   const pos = new Map();
   const unborn = new Set();
   const dead = new Map();
@@ -193,12 +193,12 @@ function evaluateTimeline(tl, t, isCalm = false) {
         if (p > 0.38) {
           for (const sp of e.splash || []) {
             marks.push({ text: `-${sp.dmg}`, x: sp.x, y: sp.y, p: (p - 0.38) / 0.62, color: '#ffb23a' });
-            if (p > 0.55 && sp.killed) bursts.push({ x: sp.x, y: sp.y, p: (p - 0.55) / 0.45, color: COLORS[sp.owner % COLORS.length] });
+            if (p > 0.55 && sp.killed) bursts.push({ x: sp.x, y: sp.y, p: (p - 0.55) / 0.45, color: playerColor(game, sp.owner, seats) });
           }
         }
         if (p > 0.54 && e.back && hasFx) marks.push({ text: `-${e.back}`, x: sx0, y: sy0, p: (p - 0.54) / 0.46, color: '#ffb23a' });
-        if (p > 0.55 && e.killed && hasTo) bursts.push({ x: tx0, y: ty0, p: (p - 0.55) / 0.45, color: COLORS[e.foe % COLORS.length] });
-        if (p > 0.55 && e.died && hasFx) bursts.push({ x: sx0, y: sy0, p: (p - 0.55) / 0.45, color: COLORS[e.p % COLORS.length] });
+        if (p > 0.55 && e.killed && hasTo) bursts.push({ x: tx0, y: ty0, p: (p - 0.55) / 0.45, color: playerColor(game, e.foe, seats) });
+        if (p > 0.55 && e.died && hasFx) bursts.push({ x: sx0, y: sy0, p: (p - 0.55) / 0.45, color: playerColor(game, e.p, seats) });
       }
     }
 
@@ -213,7 +213,7 @@ function evaluateTimeline(tl, t, isCalm = false) {
     }
     if ((e.k === 'train' || e.choice === 'giant') && e.id !== undefined) {
       if (later) unborn.add(e.id);
-      if (now) rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(COLORS[e.p % COLORS.length]).getHex() });
+      if (now) rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(playerColor(game, e.p, seats)).getHex() });
     }
     if (e.k === 'pick' && now) marks.push({ text: PICK[e.choice]?.name || e.choice, x: e.x, y: e.y, p, color: '#fff36b' });
     if (e.k === 'ruin') {
@@ -280,7 +280,7 @@ function evaluateTimeline(tl, t, isCalm = false) {
     if (e.k === 'road' && now) rings.push({ x: e.x, y: e.y, p, color: 0xe2c58f });
     if (e.vet && p > 0.6 && now && e.x !== undefined) marks.push({ text: '★ Veteran', x: e.x, y: e.y, p: (p - 0.6) / 0.4, color: '#ffd23a' });
     if (e.k === 'capture' && now) {
-      rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(COLORS[e.p % COLORS.length]).getHex() });
+      rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(playerColor(game, e.p, seats)).getHex() });
       marks.push({ text: 'Taken!', x: e.x, y: e.y, p, color: '#ffffff' });
     }
     if (e.k === 'clear' && now) {
@@ -706,14 +706,15 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const tile = game.tiles[m.y * S + m.x];
       if (!tile) continue;
       seenMounds.add(mi);
-      const sig = citySignature(m, tile);
+      const ownerCol = m.owner >= 0 ? playerColor(game, m.owner, seats) : '';
+      const sig = citySignature(m, tile, ownerCol);
       const cur = cityMap.get(mi);
       if (cur && cur.sig === sig) continue;
       if (cur) {
         cityGroup.remove(cur.group);
         disposeGroup(cur.group);
       }
-      const grp = buildCityGroup(m, tile.c || 'ants', m.owner, stageMats);
+      const grp = buildCityGroup(m, tile.c || 'ants', m.owner, stageMats, ownerCol || null);
       grp.position.set(m.x - half, 0, m.y - half);
       cityGroup.add(grp);
       cityMap.set(mi, { sig, group: grp });
@@ -743,7 +744,9 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const hVar = uHero?.variety ?? uHero?.style?.variety;
       const hVarKey = hVar ? `${hVar.hue || 0},${hVar.tone || 0},${hVar.morph || ''}` : '';
       const styleTag = u.type === 'giant' && uHero ? `${uHero.sp || ''}:${hPal}:${hShiny}:${hHat}:${hVarKey}` : '';
-      const sig = `${u.type}|${ownerTribe}|${u.owner}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isRammer ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
+      const uColor = playerColor(game, u.owner, seats);
+      const uAlt = !!(game.players[u.owner]?.altColor || seats[u.owner]?.altColor);
+      const sig = `${u.type}|${ownerTribe}|${u.owner}|${uColor}|${uAlt ? 1 : 0}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isRammer ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
       const isReady = myTurn && u.owner === me && readyIds.has(u.id);
 
       let entry = unitMap.get(u.id);
@@ -757,6 +760,8 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           type: u.type,
           tribe: ownerTribe,
           owner: u.owner,
+          color: uColor,
+          altColor: uAlt,
           vet: !!u.vet,
           raft: !!u.raft,
           rammer: isRammer,
@@ -826,7 +831,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       camYaw += yawDiff * 0.22;
     }
 
-    const sc = anim ? evaluateTimeline(anim.tl, anim.t, isCalm) : null;
+    const sc = anim ? evaluateTimeline(anim.tl, anim.t, isCalm, game, seats) : null;
     updateCamera(sc?.shake || 0);
 
     // Update InstancedMesh fog clouds in one GPU buffer update
@@ -894,6 +899,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           id: u.id,
           type: u.type,
           owner: u.owner,
+          color: playerColor(game, u.owner, seats),
           hp: u.hp,
           maxHp: mHp,
           hurt: u.hp < mHp,
@@ -914,7 +920,9 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       let entry = ghostMap.get(g.id);
       if (!entry) {
         const tribe = game.players[g.owner]?.tribe || 'ants';
-        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, spent: true, solidMat: stageMats.solid });
+        const gCol = playerColor(game, g.owner, seats);
+        const gAlt = !!(game.players[g.owner]?.altColor || seats[g.owner]?.altColor);
+        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, color: gCol, altColor: gAlt, spent: true, solidMat: stageMats.solid });
         ghostGroup.add(grp);
         entry = { group: grp, fadeMat: null };
         ghostMap.set(g.id, entry);
@@ -992,6 +1000,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           embassies: m.embassies || [],
           rioting: !!m.rioting,
           owner: m.owner,
+          color: playerColor(game, m.owner, seats),
           sieged: isSieged(game, m),
           hasPick: !!(m.owner === me && m.picks?.length),
           x: pt.x,
@@ -1231,6 +1240,8 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       readyIds = next.readyIds || new Set();
       anim = next.anim || null;
       isCalm = !!next.calm;
+
+      for (let i = 0; i < matTerr.length; i++) matTerr[i].color.set(playerColor(game, i, seats));
 
       if (game !== prevGame || boardSize !== game?.size) syncTerrainChunks();
       syncUnits();

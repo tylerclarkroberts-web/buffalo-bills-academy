@@ -475,7 +475,7 @@ function addRoleKit(p, { type, spId, box, look, teamHex, baseY, s, hero, shiny }
 
 const UNIT_GEO_CACHE = new Map();
 
-function buildUnitGeometry({ type, tribe, teamHex, vet, raft, rammer, warship, hero }) {
+function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, rammer, warship, hero }) {
   const spId = speciesOfUnit(tribe, type, hero);
   const spLook = BY_ID[spId]?.look;
   const baseLook = TRIBE_LOOK[tribe] || TRIBE_LOOK.ants;
@@ -493,6 +493,16 @@ function buildUnitGeometry({ type, tribe, teamHex, vet, raft, rammer, warship, h
         crest: baseLook.crest,
       }
     : { ...baseLook, accent: baseLook.light };
+
+  if (altColor && !(type === 'giant' && hero?.pal)) {
+    const teamNum = new THREE.Color(teamHex).getHex();
+    const darkTarget = mixHex(teamNum, 0x0f172a, 0.45);
+    const lightTarget = mixHex(teamNum, 0xffffff, 0.35);
+    look.dark = mixHex(look.dark, darkTarget, 0.75);
+    look.shell = mixHex(look.shell, teamNum, 0.78);
+    look.light = mixHex(look.light, lightTarget, 0.74);
+    look.accent = mixHex(teamNum, 0xffffff, 0.48);
+  }
 
   const parts = [];
   const baseS = type === 'giant' ? 1.28 : 1.0;
@@ -548,19 +558,19 @@ function buildUnitGeometry({ type, tribe, teamHex, vet, raft, rammer, warship, h
 
 function pOrParts(parts) { return parts; }
 
-export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet = false, raft = false, rammer = false, warship = false, hero = null, spent = false, solidMat = MAT_SOLID } = {}) {
+export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, color = null, altColor = false, vet = false, raft = false, rammer = false, warship = false, hero = null, spent = false, solidMat = MAT_SOLID } = {}) {
   const group = new THREE.Group();
   group.name = `unit-${type}-${owner ?? 'self'}`;
 
-  const teamHex = owner == null ? (TRIBES[tribe]?.color || COLORS[0]) : COLORS[Math.abs(owner) % COLORS.length];
+  const teamHex = color || (owner == null ? (TRIBES[tribe]?.color || COLORS[0]) : COLORS[Math.abs(owner) % COLORS.length]);
   const heroKey = type === 'giant' && hero
     ? `${hero.sp || ''}:${Array.isArray(hero.pal) ? hero.pal.join(',') : ''}:${hero.shiny ?? hero.style?.shiny ? 1 : 0}:${hero.bughat ?? hero.style?.bughat ?? ''}:${hero.variety || hero.style?.variety ? JSON.stringify(hero.variety || hero.style?.variety) : ''}`
     : '';
-  const cacheKey = `${type}|${tribe}|${teamHex}|${vet ? 1 : 0}|${raft ? 1 : 0}|${rammer ? 1 : 0}|${warship ? 1 : 0}|${heroKey}`;
+  const cacheKey = `${type}|${tribe}|${teamHex}|${altColor ? 1 : 0}|${vet ? 1 : 0}|${raft ? 1 : 0}|${rammer ? 1 : 0}|${warship ? 1 : 0}|${heroKey}`;
 
   let geo = UNIT_GEO_CACHE.get(cacheKey);
   if (!geo) {
-    geo = buildUnitGeometry({ type, tribe, teamHex, vet, raft, rammer, warship, hero });
+    geo = buildUnitGeometry({ type, tribe, teamHex, altColor, vet, raft, rammer, warship, hero });
     UNIT_GEO_CACHE.set(cacheKey, geo);
   }
 
@@ -607,15 +617,16 @@ function releaseThumbCtx() {
   thumbCtx = null;
 }
 
-export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null) {
+export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null, color = null, altColor = false) {
   if (typeof document === 'undefined') return '';
+  const teamHex = color || (owner == null ? (TRIBES[tribe]?.color || COLORS[0]) : COLORS[Math.abs(owner) % COLORS.length]);
   const hPal = Array.isArray(hero?.pal) ? hero.pal.join(',') : '';
   const hShiny = hero?.shiny ?? hero?.style?.shiny ? 1 : 0;
   const hHat = hero?.bughat ?? hero?.style?.bughat ?? '';
   const hVar = hero?.variety ?? hero?.style?.variety;
   const hVarKey = hVar ? `${hVar.hue || 0},${hVar.tone || 0},${hVar.morph || ''}` : '';
   const styleKey = type === 'giant' ? `${hero?.sp || ''}:${hPal}:${hShiny}:${hHat}:${hVarKey}` : '';
-  const key = `${type}|${tribe}|${owner ?? 'self'}|${styleKey}`;
+  const key = `${type}|${tribe}|${owner ?? 'self'}|${teamHex}|${altColor ? 1 : 0}|${styleKey}`;
   const hit = THUMB_CACHE.get(key);
   if (hit) return hit;
 
@@ -643,7 +654,7 @@ export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null) {
   }
 
   clearTimeout(thumbIdle);
-  const group = buildUnitGroup({ type, tribe, owner, hero, spent: true, solidMat: thumbCtx.mat });
+  const group = buildUnitGroup({ type, tribe, owner, color: teamHex, altColor, hero, spent: true, solidMat: thumbCtx.mat });
   group.rotation.y = 0.25;
   thumbCtx.scene.add(group);
   thumbCtx.renderer.render(thumbCtx.scene, thumbCtx.cam);

@@ -9,6 +9,13 @@ import { COLONIA_Q, COLONIA_MESHES } from './coloniaMeshesData.js';
 export const COLORS = ['#ff3b5c', '#2994ff', '#ffaa1d', '#a838f0'];
 export const CHUNK_SIZE = 4;
 
+export function playerColor(g, ownerIdx, seats = null) {
+  if (ownerIdx == null || ownerIdx < 0) return '#94a3b8';
+  return g?.players?.[ownerIdx]?.color
+    || seats?.[ownerIdx]?.color
+    || COLORS[Math.abs(ownerIdx) % COLORS.length];
+}
+
 export const CLIMATE_3D = {
   ants: {
     grassA: 0x7ad618,
@@ -612,9 +619,9 @@ export function unitStandTransform(tile, mound, idx, isRaft = false) {
   return { ox: 0, oy: 0, oz: 0 };
 }
 
-export function citySignature(m, tile) {
+export function citySignature(m, tile, ownerColor = '') {
   if (!m || !tile) return '';
-  return `${m.owner}:${m.cap >= 0 ? 1 : 0}:${m.level}:${m.wall ? 1 : 0}:${m.shop ? 1 : 0}:${m.parks || 0}:${m.embassies?.length || 0}:${tile.c || ''}`;
+  return `${m.owner}:${ownerColor}:${m.cap >= 0 ? 1 : 0}:${m.level}:${m.wall ? 1 : 0}:${m.shop ? 1 : 0}:${m.parks || 0}:${m.embassies?.length || 0}:${tile.c || ''}`;
 }
 
 const mixA = new THREE.Color();
@@ -641,12 +648,12 @@ export const MOUND_STYLE = {
 };
 
 // Sculpted bug-architecture mounds with strict back-left footprint so front-right garrison court (0.21, 0.21) never clips
-export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null) {
+export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null, ownerColor = null) {
   const group = new THREE.Group();
   group.name = `city-${m.x}-${m.y}`;
   const parts = [];
 
-  const accent = ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#94a3b8';
+  const accent = ownerColor || (ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#94a3b8');
   const accentHex = new THREE.Color(accent).getHex();
   const accentDark = new THREE.Color(accent).multiplyScalar(0.72).getHex();
   const style = MOUND_STYLE[tribe] || 'anthill';
@@ -1067,8 +1074,8 @@ function addResource(parts, res, x, z) {
   }
 }
 
-export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew') {
-  const accent = ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#f59e0b';
+export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed, dir = 'ew', ownerColor = null) {
+  const accent = ownerColor || (ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#f59e0b');
   const accentHex = new THREE.Color(accent).getHex();
   // Rock buildings perch flush atop the truncated mountain peak instead of sinking at y=0.25
   const my = mountainHeight(seed, true) - 0.004;
@@ -1523,7 +1530,7 @@ function addTileBorders(parts, g, x, y, wx, wz) {
   const tile = g.tiles[y * S + x];
   if (!tile || tile.own == null) return;
   const owner = ownerOfTile(g, tile);
-  const col = owner != null && owner >= 0 ? COLORS[owner % COLORS.length] : '#e2e8f0';
+  const col = owner != null && owner >= 0 ? playerColor(g, owner) : '#e2e8f0';
   const tAt = (nx, ny) => (nx >= 0 && ny >= 0 && nx < S && ny < S ? g.tiles[ny * S + nx] : null);
   const links = roadLinksFor(g, x, y);
   const edges = [
@@ -1558,7 +1565,8 @@ function tileSig(g, x, y) {
   const t = g.tiles[y * S + x];
   if (!t) return '.';
   const own = ownerOfTile(g, t);
-  return `${t.t.slice(0, 2)}${t.deep ? 'd' : ''}${t.cleared ? 'x' : ''}${t.res || ''}${t.b || ''}${t.bridgeDir || ''}${t.road ? 'r' : ''}${t.ruin ? 'u' : ''}${t.m ?? ''}${t.own ?? ''}:${own ?? ''}${t.c || ''}`;
+  const col = own != null && own >= 0 ? playerColor(g, own) : '';
+  return `${t.t.slice(0, 2)}${t.deep ? 'd' : ''}${t.cleared ? 'x' : ''}${t.res || ''}${t.b || ''}${t.bridgeDir || ''}${t.road ? 'r' : ''}${t.ruin ? 'u' : ''}${t.m ?? ''}${t.own ?? ''}:${own ?? ''}:${col}${t.c || ''}`;
 }
 
 export function chunkSignature(g, cx, cy) {
@@ -1619,10 +1627,12 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
 
       if (tile.t === 'water') {
         const shallow = !tile.deep;
+        const own = ownerOfTile(g, tile);
+        const ownCol = own != null && own >= 0 ? playerColor(g, own) : null;
         addBox(solidParts, 1.0, 0.12, 1.0, wx, -0.22, wz, shallow ? 0x1f628e : 0x123e61);
         addBox(waterParts, 1.0, 0.11, 1.0, wx, -0.09, wz, shallow ? cli.shallow : cli.deep);
         if ((tile.res === 'fish' || tile.res === 'amber') && !tile.b && !tile.ruin) addResource(solidParts, tile.res, wx, wz);
-        if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, ownerOfTile(g, tile), idx, tile.bridgeDir || 'ew');
+        if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, own, idx, tile.bridgeDir || 'ew', ownCol);
         if (tile.ruin) addRuin(solidParts, wx, wz, true);
         if (tile.road && tile.b !== 'bridge') addRoad(solidParts, g, x, y, wx, wz);
         addTileBorders(solidParts, g, x, y, wx, wz);
@@ -1647,7 +1657,11 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
         stampMesh(solidParts, 'prop_stump', { x: wx + 0.18, y: 0, z: wz - 0.12, ry: 1.1, scale: 0.1, mapColor: () => cli.trunk });
       }
       if (tile.res && !tile.b) addResource(solidParts, tile.res, wx, wz);
-      if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, ownerOfTile(g, tile), idx);
+      if (tile.b) {
+        const own = ownerOfTile(g, tile);
+        const ownCol = own != null && own >= 0 ? playerColor(g, own) : null;
+        addBuildingMeshParts(solidParts, tile.b, wx, wz, own, idx, 'ew', ownCol);
+      }
       if (tile.ruin) addRuin(solidParts, wx, wz);
       addRoad(solidParts, g, x, y, wx, wz);
       addTileBorders(solidParts, g, x, y, wx, wz);
@@ -1697,7 +1711,7 @@ export function buildBoardMeshes(g) {
         clouds.set(idx, cloud);
       } else if (tile.m != null && g.mounds[tile.m]) {
         const m = g.mounds[tile.m];
-        const city = buildCityGroup(m, tile.c || 'ants', m.owner);
+        const city = buildCityGroup(m, tile.c || 'ants', m.owner, null, m.owner >= 0 ? playerColor(g, m.owner) : null);
         city.position.set(wx, 0, wz);
         cities.push(city);
       }

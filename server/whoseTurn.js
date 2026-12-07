@@ -9,7 +9,7 @@ import { BY_ID, givenName, levelFor } from './engine/creatures.js';
 import { isHeesheeHeld } from './barn.js';
 import { tableHasBots, isBotPlayerId, scumTurns } from './slack.js';
 import { bichosTurns } from './bichos/index.js';
-import { coloniaTurns } from './colonia/index.js';
+import { coloniaTurns, coloniaHasFriends } from './colonia/index.js';
 
 export const NUDGE_COOLDOWN_MS = 3600e3;   // the same target at the same table: at most one an hour, even across turns
 export const NUDGE_SENDER_MAX = 10;        // and nobody sends more than this many in an hour
@@ -118,14 +118,14 @@ export class TurnNudges {
       const f = bichosTurns(t, now)[0];
       if (!f) continue;
       out.push({ game: 'bichos', code: t.code, name: t.name, path: `/bichos/${t.code}`, actorId: f.playerId, actorName: t.seats[f.seat]?.name || 'Someone',
-        since: f.turnStart ?? null, deadline: f.deadline ?? null, key: f.key, bots: tableHasBots(t) });
+        since: f.turnStart ?? null, deadline: f.deadline ?? null, key: f.key, bots: !coloniaHasFriends(t) });
     }
     for (const t of this.coloniaTables() || []) {
       if (t.status !== 'playing' || !(t.seats || []).some((s) => s && !s.left && s.id === viewer.id)) continue;
       const f = coloniaTurns(t, now)[0];
       if (!f) continue;
       out.push({ game: 'colonia', code: t.code, name: t.name, path: `/colonia/${t.code}`, actorId: f.playerId, actorName: t.seats[f.seat]?.name || 'Someone',
-        since: f.turnStart ?? null, deadline: f.deadline ?? null, key: f.key, bots: tableHasBots(t) });
+        since: f.turnStart ?? null, deadline: f.deadline ?? null, key: f.key, bots: !coloniaHasFriends(t) });
     }
     return out.sort((a, b) => (b.actorId === viewer.id) - (a.actorId === viewer.id) || (a.since ?? Infinity) - (b.since ?? Infinity));
   }

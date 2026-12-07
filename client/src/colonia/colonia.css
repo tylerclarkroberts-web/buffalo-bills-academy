@@ -406,6 +406,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
 
 .co-seat span {
@@ -774,7 +775,8 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  opacity: 0.5;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  opacity: 0.6;
 }
 
 .co-pips i.up {
@@ -1289,6 +1291,10 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 8px;
+}
+
+.co-col-main > i {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
 
 .co-col-main > b:last-child {
