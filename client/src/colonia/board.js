@@ -94,6 +94,7 @@ function evaluateTimeline(tl, t, isCalm = false) {
         const op = later ? 0 : p;
         for (const [ox, oy] of e.opened) opening.set(`${ox},${oy}`, op);
       }
+      if (e.toFog && e.id !== undefined) dead.set(e.id, { type: e.type, owner: e.p, x: e.x, y: e.y, s, walking: true, fromFog: !!e.fromFog });
       if (now) {
         const pts = [[e.fx, e.fy], ...(e.path || [[e.x, e.y]])];
         const segs = Math.max(1, pts.length - 1);
@@ -102,7 +103,7 @@ function evaluateTimeline(tl, t, isCalm = false) {
         const a = pts[idx];
         const b = pts[idx + 1] || a;
         const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
-        const alpha = e.fromFog ? Math.min(1, p / 0.35) : e.toFog && p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1;
+        const alpha = (e.fromFog && p < 0.35 ? p / 0.35 : 1) * (e.toFog && p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1);
         pos.set(e.id, {
           x: mix(a[0], b[0], ease(sp)),
           y: mix(a[1], b[1], ease(sp)),
@@ -182,6 +183,11 @@ function evaluateTimeline(tl, t, isCalm = false) {
           }
         }
         if (p > 0.36 && hasTo) marks.push({ text: `-${e.dmg}`, x: tx0, y: ty0, p: (p - 0.36) / 0.64, color: '#ff5a4a' });
+        if (p > 0.42 && e.parasiteSugar && hasFx) marks.push({ text: `+${e.parasiteSugar} 🍬`, x: sx0, y: sy0, p: (p - 0.42) / 0.58, color: '#fde047' });
+        if (p > 0.45 && e.fedMound) {
+          marks.push({ text: `+${e.fedMound.pop}`, x: e.fedMound.mx, y: e.fedMound.my, p: (p - 0.45) / 0.55, color: '#b8ff7a' });
+          if (e.fedMound.grew) rings.push({ x: e.fedMound.mx, y: e.fedMound.my, p: (p - 0.45) / 0.55, color: 0xfde047 });
+        }
         if (p > 0.38) {
           for (const sp of e.splash || []) {
             marks.push({ text: `-${sp.dmg}`, x: sp.x, y: sp.y, p: (p - 0.38) / 0.62, color: '#ffb23a' });
@@ -215,26 +221,38 @@ function evaluateTimeline(tl, t, isCalm = false) {
       rings.push({ x: e.x, y: e.y, p, color: new THREE.Color(COLORS[e.p % COLORS.length]).getHex() });
       marks.push({ text: 'Taken!', x: e.x, y: e.y, p, color: '#ffffff' });
     }
+    if (e.k === 'clear' && now) {
+      rings.push({ x: e.x, y: e.y, p, color: 0xd97706 });
+      marks.push({ text: 'Cleared!', x: e.x, y: e.y, p, color: '#fde68a' });
+    }
     if ((e.k === 'gather' || e.k === 'build') && now) {
+      if (e.opened && e.k === 'build') {
+        for (const [ox, oy] of e.opened) opening.set(`${ox},${oy}`, p);
+      }
       rings.push({ x: e.x, y: e.y, p, color: 0xffffff });
-      marks.push({ text: `+${e.pop}`, x: e.mx, y: e.my, p, color: '#b8ff7a' });
+      if (e.pop) marks.push({ text: `+${e.pop}`, x: e.mx, y: e.my, p, color: '#b8ff7a' });
       if (e.grew) {
         rings.push({ x: e.mx, y: e.my, p, color: 0xfde047 });
         if (p > 0.2) marks.push({ text: `⬆ Level ${e.level}!`, x: e.mx, y: e.my, p: (p - 0.2) / 0.8, color: '#fde047' });
       }
+    }
+    if (e.k === 'build' && later && e.opened) {
+      for (const [ox, oy] of e.opened) opening.set(`${ox},${oy}`, 0);
     }
   }
 
   const ghosts = [];
   for (const [id, d] of dead) {
     const p = (t - d.s.at) / d.s.dur;
-    if (p >= 1) continue;
+    if (p >= 1 || (d.walking && d.fromFog && p < 0)) continue;
+    const mv = pos.get(id);
     ghosts.push({
       id,
       type: d.type,
       owner: d.owner,
-      ...(pos.get(id) || d),
-      alpha: p < 0 ? 1 : p > 0.55 ? Math.max(0, 1 - (p - 0.55) / 0.45) : 1,
+      walking: !!d.walking,
+      ...(mv || d),
+      alpha: p < 0 ? 1 : d.walking ? (mv?.alpha ?? 1) : (p > 0.55 ? Math.max(0, 1 - (p - 0.55) / 0.45) : 1),
     });
   }
 
@@ -823,9 +841,10 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       }
     }
 
-    // Sync dying unit ghosts (tilted & fading out cleanly)
+    // Sync dying or vanishing-into-fog unit ghosts
     const activeGhosts = new Set();
     for (const g of sc?.ghosts || []) {
+      if (g.walking && game.units.some((u) => u.id === g.id)) continue;
       activeGhosts.add(g.id);
       let entry = ghostMap.get(g.id);
       if (!entry) {
@@ -839,8 +858,9 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const tile = game.tiles[rIdx];
       const mound = tile?.m !== undefined ? game.mounds[tile.m] : null;
       const { ox, oy, oz } = unitStandTransform(tile, mound, rIdx, false);
-      entry.group.position.set(g.x - half + ox, oy - (1 - g.alpha) * 0.14, g.y - half + oz);
-      entry.group.rotation.z = (1 - g.alpha) * 1.15;
+      entry.group.position.set(g.x - half + ox, oy + (g.walking ? (g.hop || 0) : -(1 - g.alpha) * 0.14), g.y - half + oz);
+      if (g.yaw !== undefined) entry.group.rotation.y = g.yaw;
+      entry.group.rotation.z = g.walking ? 0 : (1 - g.alpha) * 1.15;
       setGroupAlpha(entry, g.alpha);
     }
     for (const [id, entry] of ghostMap) {

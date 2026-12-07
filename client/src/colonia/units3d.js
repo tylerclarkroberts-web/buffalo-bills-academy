@@ -2,6 +2,7 @@
 // buildUnitGroup is pure Node-safe; unitThumbUrl uses a single cached 96x96 offscreen WebGLRenderer in browsers.
 
 import * as THREE from 'three';
+import { TRIBES } from '../../../server/colonia/rules.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { COLORS, MAT_SOLID, paint } from './meshes3d.js';
@@ -30,11 +31,27 @@ const addCone = (p, r, h, x, y, z, c, sides = 5, rx = 0, ry = 0, rz = 0) => p.pu
 const addCyl = (p, r, h, x, y, z, c, sides = 6, rx = 0, ry = 0, rz = 0) => p.push([xf(sides === 4 ? CYL4 : CYL6, x, y, z, rx, ry, rz, r, h, r), c]);
 const addOrb = (p, rxS, ryS, rzS, x, y, z, c, rx = 0, ry = 0, rz = 0) => p.push([xf(ICO0, x, y, z, rx, ry, rz, rxS, ryS, rzS), c]);
 
-const TRIBE_LOOK = {
+export const TRIBE_LOOK = {
   ants: { shell: 0xc2410c, dark: 0x7c2d12, light: 0xfb923c, crest: 'horn' },
   ironclads: { shell: 0x475569, dark: 0x1e293b, light: 0x94a3b8, crest: 'plate' },
   sticks: { shell: 0x6b4423, dark: 0x3f6212, light: 0x84cc16, crest: 'leaf' },
   bombardiers: { shell: 0x334155, dark: 0x0f172a, light: 0xfacc15, crest: 'goggle' },
+  weevils: { shell: 0x2563eb, dark: 0x1e3a8a, light: 0x93c5fd, crest: 'snout' },
+  cleanup: { shell: 0x7a4a2b, dark: 0x451a03, light: 0xa3e635, crest: 'plate' },
+  picasso: { shell: 0xd6457f, dark: 0x831843, light: 0xfde047, crest: 'beret' },
+  globeheads: { shell: 0x7c3aed, dark: 0x4c1d95, light: 0xd8b4fe, crest: 'globes' },
+  diving: { shell: 0x0e7490, dark: 0x164e63, light: 0x67e8f9, crest: 'fin' },
+  caddis: { shell: 0x78716c, dark: 0x44403c, light: 0xd6d3d1, crest: 'plate' },
+  lacewings: { shell: 0x65a30d, dark: 0x365314, light: 0xd9f99d, crest: 'wing' },
+  lanterns: { shell: 0xea580c, dark: 0x7c2d12, light: 0xfef08a, crest: 'lantern' },
+  cicadas: { shell: 0x4f5d2f, dark: 0x2a3318, light: 0xbef264, crest: 'antenna' },
+  bertholdia: { shell: 0x9f1239, dark: 0x4c0519, light: 0xfda4af, crest: 'wing' },
+  longhorns: { shell: 0x334155, dark: 0x0f172a, light: 0xf59e0b, crest: 'horn' },
+  steeze: { shell: 0x111827, dark: 0x030712, light: 0x64748b, crest: 'void' },
+  skaters: { shell: 0x0891b2, dark: 0x155e75, light: 0xa5f3fc, crest: 'fin' },
+  lice: { shell: 0xd6c79c, dark: 0x786c4d, light: 0xfef9c3, crest: 'antenna' },
+  clearing: { shell: 0x6e5a3a, dark: 0x3f301b, light: 0xd97706, crest: 'horn' },
+  grotto: { shell: 0x1e3a8a, dark: 0x172554, light: 0x38bdf8, crest: 'lantern' },
 };
 
 let glowTex = null;
@@ -76,6 +93,25 @@ function addHead(parts, x, y, z, r, look, teamHex, eyeCol = 0x111827) {
     addBox(parts, r * 1.4, r * 0.38, r * 1.3, x, y + r * 0.72, z, teamHex);
   } else if (look.crest === 'leaf') {
     addCone(parts, r * 0.35, r * 0.9, x, y + r * 0.95, z, look.light, 4, -0.25);
+  } else if (look.crest === 'snout') {
+    addCyl(parts, r * 0.24, r * 1.15, x, y - r * 0.05, z + r * 1.05, look.shell, 6, Math.PI / 2.2);
+  } else if (look.crest === 'beret') {
+    addCyl(parts, r * 0.95, r * 0.32, x - r * 0.12, y + r * 0.72, z, teamHex, 6, 0.15, 0, 0.25);
+  } else if (look.crest === 'globes') {
+    addOrb(parts, r * 0.42, r * 0.42, r * 0.42, x - r * 0.48, y + r * 0.95, z, look.light);
+    addOrb(parts, r * 0.42, r * 0.42, r * 0.42, x + r * 0.48, y + r * 0.95, z, look.light);
+  } else if (look.crest === 'fin') {
+    addBox(parts, r * 0.22, r * 0.95, r * 1.1, x, y + r * 0.88, z - r * 0.1, look.light, -0.25);
+  } else if (look.crest === 'wing') {
+    addBox(parts, r * 0.9, r * 0.16, r * 0.45, x - r * 0.7, y + r * 0.85, z - r * 0.1, look.light, 0, 0, 0.45);
+    addBox(parts, r * 0.9, r * 0.16, r * 0.45, x + r * 0.7, y + r * 0.85, z - r * 0.1, look.light, 0, 0, -0.45);
+  } else if (look.crest === 'lantern') {
+    addOrb(parts, r * 0.38, r * 0.38, r * 0.38, x, y + r * 1.0, z + r * 0.35, look.light);
+  } else if (look.crest === 'antenna') {
+    addBox(parts, r * 0.16, r * 0.95, r * 0.16, x - r * 0.4, y + r * 0.9, z + r * 0.2, look.light, 0.35, 0, 0.25);
+    addBox(parts, r * 0.16, r * 0.95, r * 0.16, x + r * 0.4, y + r * 0.9, z + r * 0.2, look.light, 0.35, 0, -0.25);
+  } else if (look.crest === 'void') {
+    addBox(parts, r * 1.25, r * 0.22, r * 0.4, x, y + r * 0.2, z + r * 0.75, 0xfef08a);
   } else {
     addCyl(parts, r * 0.36, 0.06, x - r * 0.4, y + r * 0.15, z + r * 0.78, 0xfef08a, 6, Math.PI / 2);
     addCyl(parts, r * 0.36, 0.06, x + r * 0.4, y + r * 0.15, z + r * 0.78, 0xfef08a, 6, Math.PI / 2);
@@ -84,10 +120,10 @@ function addHead(parts, x, y, z, r, look, teamHex, eyeCol = 0x111827) {
 
 export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, vet = false, raft = false, warship = false, hero = null, spent = false, solidMat = MAT_SOLID } = {}) {
   const group = new THREE.Group();
-  group.name = `unit-${type}-${owner}`;
+  group.name = `unit-${type}-${owner ?? 'self'}`;
   const parts = [];
 
-  const teamHex = COLORS[Math.abs(owner || 0) % COLORS.length];
+  const teamHex = owner == null ? (TRIBES[tribe]?.color || COLORS[0]) : COLORS[Math.abs(owner) % COLORS.length];
   const baseLook = TRIBE_LOOK[tribe] || TRIBE_LOOK.ants;
   const rawPal = type === 'giant' ? (hero?.pal || (hero?.sp && BY_ID[hero.sp]?.look?.pal) || null) : null;
   const variety = hero?.variety ?? hero?.style?.variety ?? null;
@@ -295,7 +331,7 @@ export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null) {
   const hVar = hero?.variety ?? hero?.style?.variety;
   const hVarKey = hVar ? `${hVar.hue || 0},${hVar.tone || 0},${hVar.morph || ''}` : '';
   const styleKey = type === 'giant' ? `${hero?.sp || ''}:${hPal}:${hShiny}:${hHat}:${hVarKey}` : '';
-  const key = `${type}|${tribe}|${owner}|${styleKey}`;
+  const key = `${type}|${tribe}|${owner ?? 'self'}|${styleKey}`;
   const hit = THUMB_CACHE.get(key);
   if (hit) return hit;
 

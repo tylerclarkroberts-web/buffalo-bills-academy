@@ -61,6 +61,214 @@ export const CLIMATE_3D = {
     deep: 0x1680c4,
     style: 'bombardiers',
   },
+  weevils: {
+    grassA: 0x9bd64e,
+    grassB: 0x8cc742,
+    soil: 0x6c5132,
+    treeA: 0x379430,
+    treeB: 0x4fb344,
+    trunk: 0x694726,
+    rock: 0x7b98aa,
+    snow: 0xe6f9ff,
+    shallow: 0x3dc4ed,
+    deep: 0x1a75b8,
+    style: 'weevils',
+  },
+  cleanup: {
+    grassA: 0x8ca642,
+    grassB: 0x7e9638,
+    soil: 0x4f3622,
+    treeA: 0x3e6e29,
+    treeB: 0x528a36,
+    trunk: 0x4d321c,
+    rock: 0x758591,
+    snow: 0xdbe6ec,
+    shallow: 0x3baec9,
+    deep: 0x1a688a,
+    style: 'cleanup',
+  },
+  picasso: {
+    grassA: 0xd8b25a,
+    grassB: 0xc9a34c,
+    soil: 0x734936,
+    treeA: 0x8f3f6c,
+    treeB: 0xb84f86,
+    trunk: 0x593424,
+    rock: 0x9d86a8,
+    snow: 0xfff0f6,
+    shallow: 0x49c6e8,
+    deep: 0x236eb8,
+    style: 'picasso',
+  },
+  globeheads: {
+    grassA: 0x62b85c,
+    grassB: 0x54a84e,
+    soil: 0x554337,
+    treeA: 0x4b4899,
+    treeB: 0x675fc2,
+    trunk: 0x4f392c,
+    rock: 0x7f7ba6,
+    snow: 0xede9fe,
+    shallow: 0x4cb8eb,
+    deep: 0x2867b2,
+    style: 'globeheads',
+  },
+  diving: {
+    grassA: 0x52c4a0,
+    grassB: 0x44b390,
+    soil: 0x4e4a38,
+    treeA: 0x158a73,
+    treeB: 0x21a68c,
+    trunk: 0x4e3c28,
+    rock: 0x679ca8,
+    snow: 0xe0fbff,
+    shallow: 0x2de0f0,
+    deep: 0x117ca8,
+    style: 'diving',
+  },
+  caddis: {
+    grassA: 0xa69e82,
+    grassB: 0x979075,
+    soil: 0x635542,
+    treeA: 0x5c7542,
+    treeB: 0x728f52,
+    trunk: 0x5a4834,
+    rock: 0x8f8a7c,
+    snow: 0xf1efe8,
+    shallow: 0x46b3c7,
+    deep: 0x226b87,
+    style: 'caddis',
+  },
+  lacewings: {
+    grassA: 0x8ee053,
+    grassB: 0x7ecf45,
+    soil: 0x614e2e,
+    treeA: 0x3aa832,
+    treeB: 0x58c94b,
+    trunk: 0x5c4223,
+    rock: 0x7ea69b,
+    snow: 0xecffe8,
+    shallow: 0x47d4e6,
+    deep: 0x1c84a8,
+    style: 'lacewings',
+  },
+  lanterns: {
+    grassA: 0xa38e4d,
+    grassB: 0x948042,
+    soil: 0x523d28,
+    treeA: 0x8f5622,
+    treeB: 0xb87228,
+    trunk: 0x4a2f1a,
+    rock: 0x6f738a,
+    snow: 0xfff3d6,
+    shallow: 0x45b5d9,
+    deep: 0x1e6091,
+    style: 'lanterns',
+  },
+  cicadas: {
+    grassA: 0x78963c,
+    grassB: 0x6b8732,
+    soil: 0x574429,
+    treeA: 0x3b5c22,
+    treeB: 0x4e752e,
+    trunk: 0x4f371e,
+    rock: 0x74857a,
+    snow: 0xeaf2e1,
+    shallow: 0x3bb5c9,
+    deep: 0x196985,
+    style: 'cicadas',
+  },
+  bertholdia: {
+    grassA: 0x6da856,
+    grassB: 0x5e9649,
+    soil: 0x593a44,
+    treeA: 0x7a2b46,
+    treeB: 0x9c385a,
+    trunk: 0x4d2a33,
+    rock: 0x7c6f8a,
+    snow: 0xfce7f3,
+    shallow: 0x40b2d6,
+    deep: 0x205d94,
+    style: 'bertholdia',
+  },
+  longhorns: {
+    grassA: 0x948f7c,
+    grassB: 0x85806e,
+    soil: 0x47413c,
+    treeA: 0x445c3c,
+    treeB: 0x57734d,
+    trunk: 0x3d2e22,
+    rock: 0x626b7a,
+    snow: 0xe2e8f0,
+    shallow: 0x449ec2,
+    deep: 0x1f567d,
+    style: 'longhorns',
+  },
+  steeze: {
+    grassA: 0x363b47,
+    grassB: 0x2c303b,
+    soil: 0x16181f,
+    treeA: 0x1f2937,
+    treeB: 0x334155,
+    trunk: 0x111827,
+    rock: 0x475569,
+    snow: 0xcbd5e1,
+    shallow: 0x274059,
+    deep: 0x0f1b2b,
+    style: 'steeze',
+  },
+  skaters: {
+    grassA: 0x72d6cf,
+    grassB: 0x62c4bd,
+    soil: 0x3d5c63,
+    treeA: 0x20948b,
+    treeB: 0x32b5aa,
+    trunk: 0x3f4e4f,
+    rock: 0x76b4c7,
+    snow: 0xe6ffff,
+    shallow: 0x5ef2ff,
+    deep: 0x1b96c4,
+    style: 'skaters',
+  },
+  lice: {
+    grassA: 0xd6c79c,
+    grassB: 0xc7b88d,
+    soil: 0x6e5942,
+    treeA: 0x8a7d4a,
+    treeB: 0xa3955a,
+    trunk: 0x614b34,
+    rock: 0x9e9585,
+    snow: 0xfbf8ef,
+    shallow: 0x58bdd4,
+    deep: 0x287899,
+    style: 'lice',
+  },
+  clearing: {
+    grassA: 0x9c8256,
+    grassB: 0x8c7349,
+    soil: 0x543c24,
+    treeA: 0x596b2b,
+    treeB: 0x708538,
+    trunk: 0x4a3119,
+    rock: 0x857869,
+    snow: 0xf5ebd6,
+    shallow: 0x49adc2,
+    deep: 0x216582,
+    style: 'clearing',
+  },
+  grotto: {
+    grassA: 0x3e638c,
+    grassB: 0x34557a,
+    soil: 0x202b45,
+    treeA: 0x1d406e,
+    treeB: 0x2a5791,
+    trunk: 0x22273d,
+    rock: 0x4b5e85,
+    snow: 0xdbeafe,
+    shallow: 0x3b82f6,
+    deep: 0x172554,
+    style: 'grotto',
+  },
 };
 
 export const MAT_SOLID = new THREE.MeshStandardMaterial({
@@ -86,18 +294,50 @@ export const MAT_CLOUD = new THREE.MeshLambertMaterial({
   depthWrite: true,
 });
 
-const CAP_NAMES = {
+export const CAP_NAMES = {
   ants: ['Shaft 4', 'Big Crumb', 'Breakroom', 'Picnic', 'Sugar Shack'],
   ironclads: ['Scrap Yard', 'Anvil', 'Hardhat', 'Tool Shed', 'Deep Quarry'],
   sticks: ['Thick Brush', 'Hollow Log', 'Moss Bank', 'Dry Twig', 'Tall Pine'],
   bombardiers: ['Dew Pond', 'Sulphur Pit', 'Hot Kettle', 'Fizz Creek', 'Shaft 9'],
+  weevils: ['Flour Bin', 'Oat Silo', 'Cracker Box', 'Biscuit Tin', 'Dry Pantry'],
+  cleanup: ['Old Dump', 'Grease Trap', 'Mulch Yard', 'Back Alley', 'Compost Bay'],
+  picasso: ['Salon', 'Easel Hall', 'Red Frame', 'Paint Vat', 'Studio B'],
+  globeheads: ['Horn Knob', 'Oak Gall', 'Bulb Yard', 'Odd Twig', 'Crown Sap'],
+  diving: ['Deep End', 'Pier 3', 'Reef Dock', 'High Dive', 'Tide Pool'],
+  caddis: ['Pebble Works', 'Slate Mill', 'Creek Bed', 'Grit Pit', 'Gravel Yard'],
+  lacewings: ['Gauze Ward', 'Triage Tent', 'Mint Patch', 'Splint Shed', 'Clean Bed'],
+  lanterns: ['Beacon Rock', 'Wick House', 'Glow Ridge', 'Torch Post', 'Spark Hall'],
+  cicadas: ['Bark Choir', 'Husk Yard', 'July Oak', 'Shell Grove', 'Buzz Hollow'],
+  bertholdia: ['Sonar Loft', 'Echo Barn', 'Static Post', 'Chirp Ridge', 'Moth Tower'],
+  longhorns: ['Saw Pit', 'Timber Mill', 'Bore Yard', 'Lumber Shed', 'Chip Heap'],
+  steeze: ['Somehow', 'The Lift', 'Shaft Zero', 'Just Here', 'Sublevel'],
+  skaters: ['Glass Pond', 'Surf Line', 'Flat Calm', 'Wake Point', 'Ripple'],
+  lice: ['Warm Collar', 'Coop 4', 'Fluff Bed', 'Feather Hall', 'Roost'],
+  clearing: ['Stump Yard', 'Bare Patch', 'Chewed Log', 'Flat Earth', 'Open Lot'],
+  grotto: ['Damp Cave', 'Blue Drip', 'Dark Hollow', 'Spore Arch', 'Grotto'],
 };
 
-const TOWN_NAMES = {
+export const TOWN_NAMES = {
   ants: ['Crumbton', 'Pantry', 'Lunchbox', 'Ant Hill B', 'Tile 9', 'Snickers', 'West Mound', 'Overflow'],
   ironclads: ['Slag Heap', 'Billet', 'Bolt', 'Gravel Pit', 'Rivet', 'Sump', 'Ore Cart', 'Ditch'],
   sticks: ['Leaf Pile', 'Sapling', 'Backwoods', 'Stump', 'Bark', 'Shrub', 'Timber', 'Thicket'],
   bombardiers: ['Vent', 'Smokestack', 'Fizz', 'Brine', 'Stew', 'Sump Pump', 'Boil', 'Ashbank'],
+  weevils: ['Grainery', 'Wheat', 'Bran', 'Rye', 'Snoutville', 'Mealworm', 'Cereal', 'Husk'],
+  cleanup: ['Sweep', 'Bucket', 'Scrub', 'Rags', 'Mop Head', 'Drain', 'Trash Bin', 'Bin 4'],
+  picasso: ['Sketch', 'Canvas', 'Plinth', 'Palette', 'Critic Row', 'Bust', 'Gouache', 'Gallery B'],
+  globeheads: ['Knob', 'Bough', 'Stem', 'Leaf Node', 'Galls', 'Bump', 'Branch', 'Sprout'],
+  diving: ['Buoy', 'Shoal', 'Eddy', 'Wake', 'Puddle', 'Jetty', 'Cove', 'Weir'],
+  caddis: ['Shale', 'Flint', 'Grit', 'Mortar', 'Cobble', 'Silt', 'Bank', 'Quarry B'],
+  lacewings: ['Bandage', 'Gauze', 'Salve', 'Poultice', 'Cot', 'Ward 2', 'Balm', 'Wing'],
+  lanterns: ['Wick', 'Sconce', 'Oil Pot', 'Flint', 'Glimmer', 'Bulb', 'Matchbox', 'Spark'],
+  cicadas: ['Husk', 'Chime', 'Drone', 'Trill', 'Molting', 'Brood II', 'Chirp', 'Hum'],
+  bertholdia: ['Static', 'Ping', 'Noise', 'Click', 'Fuzz', 'Hiss', 'Scale', 'Chaff'],
+  longhorns: ['Plank', 'Kerf', 'Sawdust', 'Splinter', 'Joint', 'Plane', 'Bore', 'Logjam'],
+  steeze: ['Corner', 'Pipe', 'Crate', 'Shaft 2', 'Floor', 'Lamp', 'Vent', 'Wall'],
+  skaters: ['Film', 'Skim', 'Drift', 'Plash', 'Slick', 'Crest', 'Pool', 'Trough'],
+  lice: ['Nook', 'Plume', 'Down', 'Quill', 'Seam', 'Bunk', 'Cot', 'Perch'],
+  clearing: ['Mulch', 'Chip', 'Sod', 'Dirt', 'Flat', 'Scrape', 'Lawn', 'Dust'],
+  grotto: ['Glow', 'Drip', 'Shadow', 'Silt', 'Ledge', 'Silk', 'Snare', 'Echo'],
 };
 
 export function hash2(x, y, salt = 0) {
@@ -197,14 +437,29 @@ const BUILD_MARKER_Y = {
   tap: 0.22,
   works: 0.22,
   garden: 0.19,
+  granary: 0.30,
+  midden: 0.25,
+  gallery: 0.32,
+  gall: 0.28,
+  weir: 0.16,
+  gravel: 0.22,
+  aphidary: 0.26,
+  lamproom: 0.34,
+  twignursery: 0.28,
+  scalestore: 0.28,
+  sawmill: 0.26,
+  buoy: 0.26,
+  hostel: 0.28,
+  larder: 0.26,
+  snare: 0.20,
 };
 
 // Elevation-aware perch for move bullseyes so they sit atop mountains, ruins, forests, and city aprons
 export function markerTransform(tile, mound = null, idx = 0) {
   if (!tile) return { ox: 0, oy: 0.04, oz: 0 };
-  if (tile.t === 'water') return { ox: 0, oy: tile.b === 'port' ? 0.052 : -0.015, oz: 0 };
+  if (tile.t === 'water') return { ox: 0, oy: (tile.b === 'port' || tile.b === 'buoy') ? 0.052 : (tile.b ? (BUILD_MARKER_Y[tile.b] ?? 0.14) : -0.015), oz: 0 };
   if (mound) return { ox: 0.16, oy: (mound.wall ? 0.12 : 0.04) + 0.028, oz: 0.18 };
-  if (tile.t === 'rock') return { ox: 0, oy: mountainHeight(idx, tile.b === 'mine' || tile.b === 'stone') + 0.028, oz: 0 };
+  if (tile.t === 'rock') return { ox: 0, oy: mountainHeight(idx, !!tile.b) + 0.028, oz: 0 };
   if (tile.ruin) return { ox: 0, oy: 0.31, oz: 0 };
   if (tile.b) return { ox: 0, oy: BUILD_MARKER_Y[tile.b] ?? 0.14, oz: 0 };
   if (tile.t === 'forest') return { ox: 0, oy: 0.18, oz: 0 };
@@ -252,7 +507,7 @@ export function unitStandTransform(tile, mound, idx, isRaft = false) {
   if (tile.t === 'water') return { ox: 0, oy: -0.05, oz: 0 };
   if (mound && !isRaft) return { ox: 0.16, oy: mound.wall ? 0.12 : 0.04, oz: 0.18 };
   if (tile.t === 'rock' && !isRaft) {
-    return { ox: 0, oy: mountainHeight(idx, tile.b === 'mine' || tile.b === 'stone'), oz: 0 };
+    return { ox: 0, oy: mountainHeight(idx, !!tile.b), oz: 0 };
   }
   return { ox: 0, oy: 0, oz: 0 };
 }
@@ -270,7 +525,11 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null) 
 
   const accent = ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#94a3b8';
   const accentDark = new THREE.Color(accent).multiplyScalar(0.72).getHex();
-  const cream = tribe === 'ironclads' ? 0xd9dde6 : tribe === 'sticks' ? 0xd9c7a6 : 0xf4e8c8;
+  const cream = (tribe === 'ironclads' || tribe === 'caddis' || tribe === 'longhorns') ? 0xd9dde6
+    : (tribe === 'sticks' || tribe === 'cicadas' || tribe === 'clearing') ? 0xd9c7a6
+      : tribe === 'steeze' ? 0x334155
+        : tribe === 'grotto' ? 0xc7d2fe
+          : 0xf4e8c8;
   const wallStone = 0x8b95a8;
   const wallDark = 0x677082;
   const gold = 0xf8c630;
@@ -547,15 +806,86 @@ export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed) {
   } else if (b === 'vent') {
     addCone(parts, 0.26, 0.24, x, 0.12, z, 0xca8a04, 6);
     addCone(parts, 0.14, 0.14, x, 0.23, z, 0xfef08a, 6);
+  } else if (b === 'granary') {
+    addCyl(parts, 0.2, 0.22, x, 0.11, z, 0xb47b3c, 6);
+    addCone(parts, 0.23, 0.14, x, 0.27, z, 0xfbbf24, 6);
+    addBox(parts, 0.1, 0.1, 0.04, x, 0.05, z + 0.19, 0x451a03);
+  } else if (b === 'midden') {
+    addBox(parts, 0.54, 0.05, 0.54, x, 0.025, z, 0x5c3e24);
+    addCone(parts, 0.24, 0.16, x - 0.04, 0.11, z, 0x6b4c2e, 6);
+    addCone(parts, 0.14, 0.12, x + 0.12, 0.09, z + 0.1, 0x65a30d, 5);
+  } else if (b === 'gallery') {
+    addBox(parts, 0.62, 0.06, 0.56, x, 0.03, z, 0xe2e8f0);
+    addBox(parts, 0.44, 0.2, 0.06, x, 0.16, z - 0.14, 0xf8fafc);
+    addBox(parts, 0.34, 0.13, 0.075, x, 0.17, z - 0.14, 0xd6457f);
+    addBox(parts, 0.12, 0.1, 0.12, x + 0.14, 0.11, z + 0.12, 0xfde047);
+  } else if (b === 'gall') {
+    addBox(parts, 0.44, 0.04, 0.44, x, 0.02, z, 0x55361d);
+    parts.push([xf(ICO0, x - 0.1, 0.14, z + 0.04, 0, 0.2, 0, 0.12, 0.12, 0.12), 0xa855f7]);
+    parts.push([xf(ICO0, x + 0.12, 0.12, z - 0.06, 0, 0.7, 0, 0.1, 0.1, 0.1), 0xfbbf24]);
+  } else if (b === 'weir') {
+    for (const [ox, oz, ry] of [[-0.14, 0, 0.45], [0.14, 0, -0.45]]) {
+      addBox(parts, 0.05, 0.18, 0.46, x + ox, 0.01, z + oz, 0x8d5f35, ry);
+    }
+    addCyl(parts, 0.11, 0.18, x, 0.02, z - 0.12, 0xd97706, 6);
+  } else if (b === 'gravel') {
+    const my = 0.24;
+    addBox(parts, 0.36, 0.08, 0.32, x, my + 0.04, z, 0x9ca3af);
+    addCone(parts, 0.16, 0.15, x + 0.06, my + 0.14, z + 0.04, 0xd6d3d1, 5);
+    addBox(parts, 0.14, 0.1, 0.14, x - 0.1, my + 0.11, z - 0.04, 0x64748b);
+  } else if (b === 'aphidary') {
+    addBox(parts, 0.56, 0.04, 0.5, x, 0.02, z, 0x5c3e24);
+    addBox(parts, 0.44, 0.16, 0.38, x, 0.12, z, 0xa7f3d0);
+    addBox(parts, 0.48, 0.04, 0.42, x, 0.21, z, 0x854d0e);
+    parts.push([xf(ICO0, x - 0.1, 0.25, z + 0.08, 0, 0, 0, 0.06, 0.05, 0.06), 0xfbbf24]);
+  } else if (b === 'lamproom') {
+    const my = 0.24;
+    addCyl(parts, 0.18, 0.14, x, my + 0.07, z, 0x475569, 6);
+    addCyl(parts, 0.13, 0.11, x, my + 0.18, z, 0xfef08a, 6);
+    addCone(parts, 0.17, 0.1, x, my + 0.28, z, 0xf08a24, 6);
+  } else if (b === 'twignursery') {
+    addBox(parts, 0.46, 0.04, 0.46, x, 0.02, z, 0x4a321a);
+    addBox(parts, 0.34, 0.05, 0.06, x, 0.09, z + 0.06, 0x854d0e, 0.35);
+    addBox(parts, 0.34, 0.05, 0.06, x, 0.09, z - 0.06, 0x854d0e, -0.35);
+    parts.push([xf(ICO0, x, 0.14, z, 0, 0.2, 0, 0.09, 0.07, 0.12), 0xa3e635]);
+  } else if (b === 'scalestore') {
+    addBox(parts, 0.56, 0.04, 0.52, x, 0.02, z, 0x593a44);
+    addBox(parts, 0.4, 0.18, 0.32, x, 0.13, z, 0x9f1239);
+    addCone(parts, 0.26, 0.13, x, 0.28, z, 0xfda4af, 4, Math.PI / 4);
+  } else if (b === 'sawmill') {
+    const my = 0.24;
+    addBox(parts, 0.4, 0.1, 0.3, x, my + 0.05, z, 0x78350f);
+    addCyl(parts, 0.14, 0.03, x, my + 0.14, z, 0xcbd5e1, 6);
+    addCyl(parts, 0.05, 0.24, x - 0.14, my + 0.11, z + 0.12, 0x92400e, 6);
+  } else if (b === 'buoy') {
+    addCyl(parts, 0.18, 0.08, x, -0.02, z, accent, 6);
+    addCyl(parts, 0.04, 0.22, x, 0.11, z, 0xe2e8f0, 6);
+    parts.push([xf(OCTA, x, 0.24, z, 0, 0, 0, 0.07, 0.08, 0.07), 0x67e8f9]);
+  } else if (b === 'hostel') {
+    addBox(parts, 0.54, 0.04, 0.48, x, 0.02, z, 0x6b4e34);
+    addBox(parts, 0.42, 0.18, 0.34, x, 0.13, z, 0xe8d9b0);
+    addCone(parts, 0.28, 0.14, x, 0.29, z, 0x92400e, 4, Math.PI / 4);
+    addBox(parts, 0.09, 0.07, 0.03, x - 0.1, 0.14, z + 0.17, 0xfef08a);
+    addBox(parts, 0.09, 0.07, 0.03, x + 0.1, 0.14, z + 0.17, 0xfef08a);
+  } else if (b === 'larder') {
+    addBox(parts, 0.56, 0.05, 0.52, x, 0.025, z, 0x6b7280);
+    addBox(parts, 0.4, 0.14, 0.36, x, 0.12, z, 0x854d0e);
+    addBox(parts, 0.44, 0.05, 0.4, x, 0.21, z, 0xd6d3d1);
+  } else if (b === 'snare') {
+    addBox(parts, 0.44, 0.03, 0.44, x, 0.015, z, 0x1e293b);
+    addBox(parts, 0.38, 0.025, 0.04, x, 0.08, z, 0x7dd3fc, 0.65);
+    addBox(parts, 0.38, 0.025, 0.04, x, 0.08, z, 0x7dd3fc, -0.65);
+    parts.push([xf(ICO0, x, 0.12, z, 0, 0, 0, 0.075, 0.075, 0.075), 0x38bdf8]);
   }
 }
 
 export function roadLinksFor(g, x, y) {
   const S = g.size;
   const tile = x >= 0 && y >= 0 && x < S && y < S ? g.tiles[y * S + x] : null;
-  if (!tile || (!tile.road && tile.m == null && tile.b !== 'port')) return [];
+  const isSeaHub = (nt) => !!nt && (nt.b === 'port' || nt.b === 'buoy');
+  if (!tile || (!tile.road && tile.m == null && !isSeaHub(tile))) return [];
   const tAt = (nx, ny) => (nx >= 0 && ny >= 0 && nx < S && ny < S ? g.tiles[ny * S + nx] : null);
-  const isNet = (nt) => !!nt && (nt.road || nt.m != null || nt.b === 'port');
+  const isNet = (nt) => !!nt && (nt.road || nt.m != null || isSeaHub(nt));
   const links = [];
 
   for (let dz = -1; dz <= 1; dz++) {
@@ -563,12 +893,12 @@ export function roadLinksFor(g, x, y) {
       if (dx === 0 && dz === 0) continue;
       const nt = tAt(x + dx, y + dz);
       if (!isNet(nt)) continue;
-      const connects = tile.road || nt.road || (tile.m != null && nt.b === 'port') || (tile.b === 'port' && nt.m != null);
+      const connects = tile.road || nt.road || (tile.m != null && isSeaHub(nt)) || (isSeaHub(tile) && nt.m != null);
       if (!connects) continue;
       if (dx === 0 || dz === 0) {
         links.push([dx, dz]);
       } else {
-        const touchesHub = tile.m != null || nt.m != null || tile.b === 'port' || nt.b === 'port';
+        const touchesHub = tile.m != null || nt.m != null || isSeaHub(tile) || isSeaHub(nt);
         if (touchesHub || (!isNet(tAt(x + dx, y)) && !isNet(tAt(x, y + dz)))) {
           links.push([dx, dz]);
         }
@@ -659,7 +989,7 @@ function tileSig(g, x, y) {
   const t = g.tiles[y * S + x];
   if (!t) return '.';
   const own = ownerOfTile(g, t);
-  return `${t.t[0]}${t.res || ''}${t.b || ''}${t.road ? 'r' : ''}${t.ruin ? 'u' : ''}${t.m ?? ''}${t.own ?? ''}:${own ?? ''}${t.c || ''}`;
+  return `${t.t.slice(0, 2)}${t.cleared ? 'x' : ''}${t.res || ''}${t.b || ''}${t.road ? 'r' : ''}${t.ruin ? 'u' : ''}${t.m ?? ''}${t.own ?? ''}:${own ?? ''}${t.c || ''}`;
 }
 
 export function chunkSignature(g, cx, cy) {
@@ -734,15 +1064,19 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
       addBox(solidParts, 1.0, 0.06, 1.0, wx, -0.03, wz, checker ? cli.grassA : cli.grassB);
 
       if (tile.t === 'rock') {
-        addMountain(solidParts, cli, wx, wz, idx, tile.b === 'mine' || tile.b === 'stone');
+        addMountain(solidParts, cli, wx, wz, idx, !!tile.b);
       } else if (tile.t === 'forest' && tile.b !== 'canopy') {
         addForest(solidParts, cli, wx, wz, idx, {
-          dense: tile.b !== 'tap',
+          dense: !tile.b,
           hasAphids: tile.res === 'aphid' && !tile.b,
           hasRoad: !!tile.road,
         });
       }
 
+      if (tile.cleared && !tile.b && tile.m == null) {
+        addCyl(solidParts, 0.055, 0.045, wx - 0.16, 0.02, wz + 0.14, cli.trunk, 5);
+        addCyl(solidParts, 0.045, 0.035, wx + 0.18, 0.015, wz - 0.12, cli.trunk, 5);
+      }
       if (tile.res && !tile.b) addResource(solidParts, tile.res, wx, wz);
       if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, ownerOfTile(g, tile), idx);
       if (tile.ruin) addRuin(solidParts, wx, wz);

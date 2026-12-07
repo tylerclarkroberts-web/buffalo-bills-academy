@@ -5,6 +5,7 @@ import { navigate } from '../App.jsx';
 import { refreshTurns } from '../turns/useTurns.js';
 import {
   TRIBES, SIZES, WIN_MODES, unitCost, UNITS, TECHS, GATHER, BUILD, ROAD, PICK, SKILLS, BRANCHES,
+  buildCost, buildPop, canGather, canResearch, gatherPop,
   statsOf, unitOf, canUse, picksFor, canBuild, maxHp, reachable, targets, strike, canCapture, canHeal,
   healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
 } from '../../../server/colonia/rules.js';
@@ -20,11 +21,16 @@ import { play, soundOn, setSound } from './sfx.js';
 import './colonia.css';
 
 const TRIBE_IDS = Object.keys(TRIBES);
+const REGULAR_IDS = TRIBE_IDS.filter((id) => !TRIBES[id].special);
+const SPECIAL_IDS = TRIBE_IDS.filter((id) => TRIBES[id].special);
 const LAND_NAME = { field: 'Field', forest: 'Woods', rock: 'Mountain', water: 'Ocean' };
 const TECH_UNIT = Object.fromEntries(Object.entries(UNITS).filter(([, U]) => U.tech && U.tech !== 'never').map(([k, U]) => [U.tech, k]));
 const BUILD_ICON = {
   garden: '🍄', tap: '🍯', mine: '💎', port: '⚓', compost: '🌿', works: '⚗️', kiln: '🔥',
   brood: '🥚', stone: '🪨', canopy: '🏡', vent: '🌋',
+  granary: '🌾', midden: '🪵', gallery: '🖼', gall: '🔮', weir: '🧺', gravel: '🪨',
+  aphidary: '🌱', lamproom: '🏮', twignursery: '🪹', scalestore: '🦋', sawmill: '🪚',
+  buoy: '🛟', hostel: '🛏', larder: '🧀', snare: '🕸',
 };
 const GATHER_ICON = { crumb: '🍏', aphid: '🐛', fish: '🐟' };
 const TECH_ICON = {
@@ -118,6 +124,69 @@ function BugFace({ type, tribe, owner = 0, hero = null }) {
     : <span className="co-thumb-fallback" aria-hidden="true">🪲</span>;
 }
 
+function ColonyPicker({ tribe, setTribe, taken = null }) {
+  const [tab, setTab] = useState(() => (TRIBES[tribe]?.special ? 'special' : 'regular'));
+  const list = tab === 'special' ? SPECIAL_IDS : REGULAR_IDS;
+  const selT = TRIBES[tribe] || TRIBES[TRIBE_IDS[0]];
+  const startUnit = unitOf(tribe, selT.start || 'grunt');
+
+  return (
+    <div className="co-picker">
+      <div className="co-seg co-picker-tabs" role="tablist" aria-label="Colony group">
+        <button type="button" role="tab" aria-selected={tab === 'regular'} className={tab === 'regular' ? 'on' : ''} onClick={() => setTab('regular')}>
+          Regular ({REGULAR_IDS.length})
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'special'} className={tab === 'special' ? 'on' : ''} onClick={() => setTab('special')}>
+          Special ({SPECIAL_IDS.length})
+        </button>
+      </div>
+
+      <div className="co-tribes" role="radiogroup" aria-label="Tribe">
+        {list.map((id) => {
+          const T = TRIBES[id];
+          const isTaken = !!taken?.has(id);
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={tribe === id}
+              className={tribe === id ? 'on' : ''}
+              disabled={isTaken}
+              onClick={() => setTribe(id)}
+            >
+              <span className="co-tribe-pic" style={{ borderColor: T.color }}>
+                <BugFace type={T.start || 'grunt'} tribe={id} owner={null} />
+              </span>
+              <span className="co-tribe-name">
+                <i className="co-swatch" style={{ background: T.color }} />
+                <b>{T.name}</b>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="co-tribe-detail">
+        <div className="co-tribe-detail-head">
+          <span className="co-tribe-name">
+            <i className="co-swatch" style={{ background: selT.color }} />
+            <b>{selT.name}</b>
+            {selT.special && <em className="co-special-tag">Special</em>}
+          </span>
+          <span className="co-tribe-kit-pills">
+            <span>🍬{selT.sugar ?? 5}</span>
+            <span>{selT.tech ? TECHS[selT.tech].name : 'No tech'}</span>
+            <span>{startUnit.name}</span>
+          </span>
+        </div>
+        <p className="co-tribe-blurb">{selT.blurb}</p>
+        <small className="co-tribe-kit">{selT.kit}</small>
+      </div>
+    </div>
+  );
+}
+
 function Front() {
   const { me } = useSession();
   const [tables, setTables] = useState(null);
@@ -194,17 +263,7 @@ function Front() {
           <button type="button" role="tab" aria-selected={mode === 'friends'} className={mode === 'friends' ? 'on' : ''} onClick={() => setMode('friends')}>With friends</button>
         </div>
 
-        <div className="co-tribes" role="radiogroup" aria-label="Tribe">
-          {TRIBE_IDS.map((id, i) => (
-            <button key={id} type="button" role="radio" aria-checked={tribe === id} className={tribe === id ? 'on' : ''} onClick={() => setTribe(id)}>
-              <span className="co-tribe-pic"><BugFace type="grunt" tribe={id} owner={i} /></span>
-              <b>{TRIBES[id].name}</b>
-              <small>{TRIBES[id].blurb}</small>
-            </button>
-          ))}
-        </div>
-
-        <p className="co-note">{TRIBES[tribe].kit}</p>
+        <ColonyPicker tribe={tribe} setTribe={setTribe} />
 
         {mode === 'cpu' && (
           <div className="co-opt">
@@ -251,6 +310,8 @@ function Front() {
 function Lobby({ v, act, busy, err }) {
   const [cpu, setCpu] = useState(0);
   const [copied, setCopied] = useState(false);
+  const taken = useMemo(() => new Set(v.seats.map((s) => s.tribe)), [v.seats]);
+  const [joinTribe, setJoinTribe] = useState(() => TRIBE_IDS.find((id) => !taken.has(id)) || TRIBE_IDS[0]);
   const url = `${window.location.origin}/colonia/${v.code}`;
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* shown inline */ }
@@ -267,7 +328,10 @@ function Lobby({ v, act, busy, err }) {
           <div key={i} className="co-seat">
             <i style={{ background: COLORS[i] }} />
             <b>{s.name}</b>
-            <span>{TRIBES[s.tribe]?.short}</span>
+            <span className="co-seat-tribe">
+              <i className="co-swatch" style={{ background: TRIBES[s.tribe]?.color }} />
+              {TRIBES[s.tribe]?.short}
+            </span>
           </div>
         ))}
         <button type="button" className="co-link" onClick={copy}>{copied ? 'Copied!' : url.replace(/^https?:\/\//, '')}</button>
@@ -281,11 +345,12 @@ function Lobby({ v, act, busy, err }) {
             </span>
           </div>
         )}
+        {!v.isHost && v.me < 0 && <ColonyPicker tribe={joinTribe} setTribe={setJoinTribe} taken={taken} />}
         {err && <p className="co-err">{err}</p>}
         {v.isHost
           ? <button type="button" className="co-btn primary wide" disabled={busy || v.seats.length + cpu < 2} onClick={() => act('start', { cpu })}>Start</button>
           : v.me < 0
-            ? <button type="button" className="co-btn primary wide" disabled={busy} onClick={() => act('join')}>Join</button>
+            ? <button type="button" className="co-btn primary wide" disabled={busy} onClick={() => act('join', { tribe: joinTribe })}>Join</button>
             : <p className="co-note">Waiting for the host to start.</p>}
       </section>
     </div>
@@ -300,7 +365,10 @@ function Colonies({ v }) {
         <div key={i} className={g.players[i].alive ? '' : 'out'}>
           <i style={{ background: COLORS[i] }} />
           <b>{s.name}{i === v.me ? ' (you)' : ''}</b>
-          <span>{TRIBES[s.tribe]?.short}</span>
+          <span className="co-seat-tribe">
+            <i className="co-swatch" style={{ background: TRIBES[s.tribe]?.color }} />
+            {TRIBES[s.tribe]?.short}
+          </span>
           <span>{s.left ? 'walked off' : !g.players[i].alive ? 'wiped out' : v.status === 'playing' && g.up === i ? (i === v.me ? 'your go' : 'their go') : ''}</span>
           <b>{g.players[i].score.toLocaleString()}</b>
         </div>
@@ -320,7 +388,8 @@ function newsLine(e, v) {
   }
   if (e.k === 'capture') return `${who} took ${e.from === v.me ? 'your mound' : 'a mound'}.`;
   if (e.k === 'left') return `${who} walked off.`;
-  if (e.k === 'train') return `${who} trained a ${U(e.type)}.`;
+  if (e.k === 'train') return `${who} ${e.brood ? 'hatched' : 'trained'} a ${U(e.type)}.`;
+  if (e.k === 'clear') return `${who} cleared a tile.`;
   if (e.choice === 'giant') return `${who} raised ${v.seats[e.p]?.hero?.name || 'a behemoth'}.`;
   return null;
 }
@@ -605,7 +674,7 @@ function Game({ v, setV }) {
   const dueAt = my ? g.mounds.findIndex((m) => m && m.owner === me && m.picks?.length) : -1;
   const due = g.mounds[dueAt];
   const anyAffordableTech = useMemo(
-    () => my && Object.entries(TECHS).some(([k, T]) => !P.techs.includes(k) && has(g, me, T.needs) && P.sugar >= techCost(g, me, k)),
+    () => my && Object.entries(TECHS).some(([k, T]) => !P.techs.includes(k) && canResearch(g, me, k) && has(g, me, T.needs) && P.sugar >= techCost(g, me, k)),
     [g, me, my, P.techs, P.sugar],
   );
 
@@ -871,8 +940,8 @@ function Game({ v, setV }) {
 
   const openTech = () => {
     clearTip();
-    const first = Object.entries(TECHS).find(([k, T]) => !P.techs.includes(k) && has(g, me, T.needs) && P.sugar >= techCost(g, me, k))?.[0]
-      || Object.entries(TECHS).find(([k, T]) => !P.techs.includes(k) && has(g, me, T.needs))?.[0]
+    const first = Object.entries(TECHS).find(([k, T]) => !P.techs.includes(k) && canResearch(g, me, k) && has(g, me, T.needs) && P.sugar >= techCost(g, me, k))?.[0]
+      || Object.entries(TECHS).find(([k, T]) => !P.techs.includes(k) && canResearch(g, me, k) && has(g, me, T.needs))?.[0]
       || 'forage';
     setPickTech(first);
     setTech(true);
@@ -942,7 +1011,8 @@ function Game({ v, setV }) {
   const selTech = pickTech && TECHS[pickTech] ? TECHS[pickTech] : null;
   const selTechInfo = pickTech ? describeTechNode(g, me, pickTech) : null;
   const selOwn = selTech && P.techs.includes(pickTech);
-  const selOpen = selTech && has(g, me, selTech.needs);
+  const selAllowed = selTech && canResearch(g, me, pickTech);
+  const selOpen = selAllowed && has(g, me, selTech.needs);
   const selCost = selTech ? techCost(g, me, pickTech) : 0;
 
   return (
@@ -1226,7 +1296,7 @@ function Game({ v, setV }) {
                                   : t.ruin ? 'Ancient Ruin'
                                     : LAND_NAME[t.t]}
                       </b>
-                      {G ? ` · +${G.pop} food` : ''}{t.road ? ' · Trail' : ''}{t.ruin ? ' · Walk a bug here' : ''}{t.b === 'port' ? ' · Step on to sail' : ''}
+                      {G ? ` · +${gatherPop(g, me, t.res)} food` : ''}{t.road ? ' · Trail' : ''}{t.ruin ? ' · Walk a bug here' : ''}{(t.b === 'port' || t.b === 'buoy') ? ' · Sea link' : ''}
                     </span>
                   </span>
                   {!unit && <button type="button" className="co-btn small ghost" aria-label="Close selection drawer" onClick={() => setSel(null)}>✕</button>}
@@ -1236,20 +1306,21 @@ function Game({ v, setV }) {
                 )}
                 {!G && !t.b && !t.ruin && (
                   <small className="co-subnote">
-                    {t.t === 'rock' ? '+50% Def · +1 Sight · Stops walk' : t.t === 'forest' ? (TRIBES[tribeOf(me)]?.perk === 'woodwise' ? 'Dense pines (no aphids) · Fast walk & +50% Def (Stick Cult)' : 'Dense pines (no aphids) · Stops walk unless on a Trail') : t.t === 'water' ? 'Board a Raft from your Dock' : 'Open ground'}
+                    {t.t === 'rock' ? '+50% Def · +1 Sight · Stops walk' : t.t === 'forest' ? (TRIBES[tribeOf(me)]?.perk === 'woodwise' ? 'Dense pines (no aphids) · Fast walk & +50% Def (Stick Cult)' : 'Dense pines (no aphids) · Stops walk unless on a Trail') : t.t === 'water' ? (TRIBES[tribeOf(me)]?.perk === 'skater' ? 'Open water · Skater Fleet walks across' : 'Board a Raft from your Dock') : t.cleared ? 'Cleared ground (chewed flat)' : 'Open ground'}
                   </small>
                 )}
                 {my && G && !myLand && <small className="co-subnote">Outside your borders — capture or grow a nearby mound to claim it.</small>}
                 <div className="co-cards">
-                  {myLand && G && (() => {
+                  {myLand && G && canGather(g, me) && (() => {
                     const gDesc = describeGatherCard(g, me, sel.x, sel.y);
+                    const gPop = gatherPop(g, me, t.res);
                     const gIcon = t.res === 'aphid'
                       ? <AphidSvg />
                       : <span className="co-med-emoji">{GATHER_ICON[t.res] || '🍎'}</span>;
                     return medallionCard(
                       'gather',
                       'Gather',
-                      `+${G.pop} food`,
+                      `+${gPop} food`,
                       G.cost,
                       has(g, me, G.tech),
                       TECHS[G.tech].name,
@@ -1262,12 +1333,14 @@ function Game({ v, setV }) {
                   {builds.map((k) => {
                     const B = BUILD[k];
                     const bDesc = describeBuildCard(g, me, sel.x, sel.y, k);
-                    const sub = B.near ? `+${bDesc?.popNow ?? 0} food` : B.cap ? `+${B.cap} cap` : B.sugar ? `+${B.pop || 0}p +${B.sugar}🍬` : `+${B.pop} food`;
+                    const bCost = buildCost(g, me, k);
+                    const bPop = buildPop(g, me, k);
+                    const sub = (B.near || B.nearCleared) ? `+${bDesc?.popNow ?? 0} food` : B.cap ? `+${B.cap} cap` : B.sugar ? `+${bPop}p +${B.sugar}🍬` : B.score ? `+${B.score} pts` : B.reveal ? `Sight +${B.reveal}` : k === 'snare' ? 'Stops foes' : `+${bPop} food`;
                     return medallionCard(
                       k,
                       B.name,
                       sub,
-                      B.cost,
+                      bCost,
                       true,
                       '',
                       () => act({ k: 'build', what: k, x: sel.x, y: sel.y }),
@@ -1412,7 +1485,7 @@ function Game({ v, setV }) {
             </svg>
 
             <div className="co-radial-core" style={{ borderColor: COLORS[me % COLORS.length] }}>
-              <BugFace type="grunt" tribe={P.tribe} owner={me} />
+              <BugFace type={TRIBES[P.tribe]?.start || 'grunt'} tribe={P.tribe} owner={me} />
             </div>
 
             {RADIAL_LAYOUT.nodes.map((n) => {
@@ -1429,7 +1502,8 @@ function Game({ v, setV }) {
                 );
               }
               const own = P.techs.includes(n.key);
-              const open = has(g, me, n.T.needs);
+              const allowed = canResearch(g, me, n.key);
+              const open = allowed && has(g, me, n.T.needs);
               const cost = techCost(g, me, n.key);
               const selected = pickTech === n.key;
               const canBuy = !own && open && P.sugar >= cost;
@@ -1463,7 +1537,7 @@ function Game({ v, setV }) {
                 )}
                 <div>
                   <b>{selTech.name}</b>
-                  <small>{selTechInfo?.lines?.join(' · ') || selTech.gives}{!selOwn && !selOpen ? ` · Requires ${TECHS[selTech.needs].name}` : ''}</small>
+                  <small>{selTechInfo?.lines?.join(' · ') || selTech.gives}{!selOwn && !selAllowed ? ' · Unavailable' : !selOwn && !selOpen ? ` · Requires ${TECHS[selTech.needs].name}` : ''}</small>
                 </div>
               </div>
               {!selOwn && (

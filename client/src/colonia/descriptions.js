@@ -3,7 +3,8 @@
 
 import {
   BRANCHES, BUILD, GATHER, PICK, ROAD, TECHS, TRIBES, UNITS,
-  dist, has, income, isSieged, landlord, maxHp, moundsOf, picksFor, score,
+  boosterPer, buildCost, buildPop, canGather, canResearch, countsForBooster,
+  dist, gatherPop, has, income, isSieged, landlord, maxHp, moundsOf, picksFor, score,
   statsOf, techCost, unitAt, unitCap, unitCost, unitOf,
 } from '../../../server/colonia/rules.js';
 import { cityName } from './meshes3d.js';
@@ -66,11 +67,21 @@ export const PICK_ICON = {
   giant: '🪲',
 };
 
-const adjacentCount = (g, x, y, what) => {
+const adjacentCount = (g, x, y, boosterKey) => {
   let n = 0;
   for (let yy = y - 1; yy <= y + 1; yy++) {
     for (let xx = x - 1; xx <= x + 1; xx++) {
-      if (xx >= 0 && yy >= 0 && xx < g.size && yy < g.size && g.tiles[yy * g.size + xx]?.b === what) n++;
+      if (xx >= 0 && yy >= 0 && xx < g.size && yy < g.size && countsForBooster(boosterKey, g.tiles[yy * g.size + xx]?.b)) n++;
+    }
+  }
+  return n;
+};
+
+const adjacentCleared = (g, x, y) => {
+  let n = 0;
+  for (let yy = y - 1; yy <= y + 1; yy++) {
+    for (let xx = x - 1; xx <= x + 1; xx++) {
+      if (xx >= 0 && yy >= 0 && xx < g.size && yy < g.size && g.tiles[yy * g.size + xx]?.cleared) n++;
     }
   }
   return n;
@@ -85,11 +96,12 @@ export function tileOwner(g, t) {
 
 export function moundIncome(g, m) {
   if (!m || m.owner < 0 || isSieged(g, m)) return 0;
-  let total = m.level + (m.cap >= 0 ? 1 : 0) + (m.shop || 0) + (m.parks || 0);
+  const ownerPerk = TRIBES[g.players[m.owner]?.tribe]?.perk;
+  let total = m.level + (m.cap >= 0 ? 1 : 0) + (m.shop || 0) + (m.parks || 0) * (ownerPerk === 'patron' ? 2 : 1);
   const mi = g.mounds.indexOf(m);
   if (mi >= 0) {
     for (const t of g.tiles) {
-      if (t && t.own === mi && t.b === 'vent') total += BUILD.vent.sugar;
+      if (t && t.own === mi && BUILD[t.b]?.sugar) total += BUILD[t.b].sugar;
     }
   }
   return total;
@@ -100,11 +112,13 @@ export function describeUnitCard(g, me, type, myUnitCount = 0) {
   const U = unitOf(P.tribe, type);
   const cost = unitCost(g, me, type);
   const cap = unitCap(g, me);
+  const triage = TRIBES[P.tribe]?.perk === 'triage';
   const statsLine = `${U.atk ? `Atk ${U.atk}` : 'No Atk'} · Def ${U.def} · Move ${U.move}${U.atk ? ` · Range ${U.range}` : ''} · ${U.hp} HP`;
-  const lines = U.skills.map((k) => SKILL_DETAIL[k]).filter(Boolean);
+  const lines = U.skills.map((k) => (k === 'mend' && triage ? 'Mend: heals friendly bugs beside it +5 HP at end of turn.' : SKILL_DETAIL[k])).filter(Boolean);
   let disabledWhy = '';
   if (myUnitCount >= cap) {
-    disabledWhy = `Army full (${myUnitCount}/${cap}) — grow or capture a mound, or build a Brood chamber.`;
+    const capB = TRIBES[P.tribe]?.perk === 'parasite' ? 'Hostel' : 'Brood chamber';
+    disabledWhy = `Army full (${myUnitCount}/${cap}) — grow or capture a mound, or build a ${capB}.`;
   } else if (P.sugar < cost) {
     disabledWhy = `Need 🍬${cost} sugar (you have 🍬${P.sugar}).`;
   }
@@ -123,22 +137,25 @@ export function describeGatherCard(g, me, x, y) {
   const t = g.tiles[y * g.size + x];
   const G = t?.res ? GATHER[t.res] : null;
   if (!G) return null;
+  const pop = gatherPop(g, me, t.res);
   const m = landlord(g, me, x, y);
   const needTech = !has(g, me, G.tech);
-  const growsTo = m && (m.pop + G.pop >= m.level + 1) ? m.level + 1 : null;
+  const blocked = !canGather(g, me);
+  const growsTo = !blocked && m && (m.pop + pop >= m.level + 1) ? m.level + 1 : null;
   let disabledWhy = '';
-  if (needTech) disabledWhy = `Research ${TECHS[G.tech].name} first.`;
+  if (blocked) disabledWhy = 'Louse Delegation cannot gather food.';
+  else if (needTech) disabledWhy = `Research ${TECHS[G.tech].name} first.`;
   else if (P.sugar < G.cost) disabledWhy = `Need 🍬${G.cost} sugar (you have 🍬${P.sugar}).`;
   const lines = [
     G.name === 'Aphids'
-      ? `Milks the golden honeydew aphids (+${G.pop} food), leaving Empty Woods you can still tap for sap or pave with a Trail.`
-      : `Adds +${G.pop} food to ${m ? cityName(g.nameSeed || 1, m.x, m.y, g.tiles[m.y * g.size + m.x]?.c || 'ants', m.cap >= 0) : 'this mound'} once.`,
+      ? `Milks the golden honeydew aphids (+${pop} food), leaving Empty Woods you can still tap for sap or pave with a Trail.`
+      : `Adds +${pop} food to ${m ? cityName(g.nameSeed || 1, m.x, m.y, g.tiles[m.y * g.size + m.x]?.c || 'ants', m.cap >= 0) : 'this mound'} once.`,
     ...(growsTo ? [`Levels up mound to Lv.${growsTo} and unlocks a reward choice!`] : []),
   ];
   return {
     title: `Gather ${G.name}`,
     badge: `🍬${G.cost}`,
-    statsLine: `+${G.pop} food${growsTo ? ` · ⬆ Lv.${growsTo}!` : ''}`,
+    statsLine: `+${pop} food${growsTo ? ` · ⬆ Lv.${growsTo}!` : ''}`,
     lines,
     disabledWhy,
     growsTo,
@@ -150,38 +167,54 @@ export function describeBuildCard(g, me, x, y, what) {
   const B = BUILD[what];
   if (!B) return null;
   const m = landlord(g, me, x, y);
-  let popNow = B.pop || 0;
-  if (B.near) popNow = B.per * adjacentCount(g, x, y, B.near);
+  const cost = buildCost(g, me, what);
+  let popNow = buildPop(g, me, what);
+  if (B.near) popNow = boosterPer(g, me, what) * adjacentCount(g, x, y, what);
+  else if (B.nearCleared) popNow = B.per * adjacentCleared(g, x, y);
   else if (m) {
     for (let yy = y - 1; yy <= y + 1; yy++) {
       for (let xx = x - 1; xx <= x + 1; xx++) {
         const nt = xx >= 0 && yy >= 0 && xx < g.size && yy < g.size ? g.tiles[yy * g.size + xx] : null;
-        if (nt?.b && BUILD[nt.b]?.near === what) popNow += BUILD[nt.b].per;
+        if (nt?.b && BUILD[nt.b]?.near && countsForBooster(nt.b, what)) popNow += boosterPer(g, me, nt.b);
       }
     }
   }
   const growsTo = m && popNow > 0 && (m.pop + popNow >= m.level + 1) ? m.level + 1 : null;
   const lines = [];
   if (B.near) {
-    lines.push(`Feeds +${B.per} food per adjacent ${BUILD[B.near].name.toLowerCase()} (and updates as more go up).`);
+    const per = boosterPer(g, me, what);
+    lines.push(`Feeds +${per} food per adjacent ${BUILD[B.near].name.toLowerCase()} (and updates as more go up).`);
+    lines.push(`Grants +${popNow} food right now. Limit 1 per mound.`);
+  } else if (B.nearCleared) {
+    lines.push(`Feeds +${B.per} food per cleared tile beside it (and updates as more are eaten).`);
     lines.push(`Grants +${popNow} food right now. Limit 1 per mound.`);
   } else {
     if (popNow > 0) lines.push(`Feeds +${popNow} food toward this mound's next level.`);
-    if (B.cap) lines.push(`Raises your colony's army cap by +${B.cap} bugs. Limit 1 per mound.`);
-    if (B.sugar) lines.push(`Pays +${B.sugar} 🍬 sugar every turn unless the mound is sieged. Limit 1 per mound.`);
+    if (B.cap) lines.push(`Raises your colony's army cap by +${B.cap} bugs.${B.one ? ' Limit 1 per mound.' : ''}`);
+    if (B.sugar) lines.push(`Pays +${B.sugar} 🍬 sugar every turn unless the mound is sieged.${B.one ? ' Limit 1 per mound.' : ''}`);
+    if (B.score) lines.push(`Worth +${B.score} Glory score.`);
+    if (B.reveal) lines.push(`Reveals the land ${B.reveal} tiles around it when built.`);
     if (what === 'port') lines.push('Bugs stepping here launch onto Rafts (Move 2). Links mounds across up to 5 water tiles.');
+    if (what === 'buoy') lines.push('Links mounds across up to 5 water tiles.');
+    if (what === 'snare') lines.push('Stops any enemy bug that walks onto this woods tile.');
+    if (what === 'midden') lines.push('Counts as a garden for Compost heaps and Sap works beside it.');
+    if (what === 'gravel') lines.push('Counts as a quartz pit for Kilns beside it.');
   }
   if (growsTo) lines.push(`Levels up mound to Lv.${growsTo} and unlocks a reward choice!`);
-  const disabledWhy = P.sugar < B.cost ? `Need 🍬${B.cost} sugar (you have 🍬${P.sugar}).` : '';
+  const disabledWhy = P.sugar < cost ? `Need 🍬${cost} sugar (you have 🍬${P.sugar}).` : '';
   return {
     title: B.name,
-    badge: `🍬${B.cost}`,
+    badge: `🍬${cost}`,
     statsLine: [
       popNow > 0 ? `+${popNow} food` : null,
       B.cap ? `+${B.cap} bug cap` : null,
       B.sugar ? `+${B.sugar} 🍬/turn` : null,
+      B.score ? `+${B.score} pts` : null,
+      B.reveal ? `Sight +${B.reveal}` : null,
+      what === 'snare' ? 'Stops foes' : null,
+      what === 'buoy' ? 'Sea link' : null,
       growsTo ? `⬆ Lv.${growsTo}!` : null,
-    ].filter(Boolean).join(' · '),
+    ].filter(Boolean).join(' · ') || 'Colony building',
     lines,
     disabledWhy,
     popNow,
@@ -235,7 +268,8 @@ export function describeTechNode(g, me, techKey) {
   if (!T) return null;
   const P = g.players[me];
   const own = P.techs.includes(techKey);
-  const open = has(g, me, T.needs);
+  const allowed = canResearch(g, me, techKey);
+  const open = allowed && has(g, me, T.needs);
   const cost = techCost(g, me, techKey);
   const cheap = TRIBES[P.tribe]?.cheap === T.branch;
 
@@ -246,10 +280,13 @@ export function describeTechNode(g, me, techKey) {
       lines.push(`Unlocks ${U.name} (🍬${unitCost(g, me, uk)} · ${U.atk ? `Atk ${U.atk}` : 'No Atk'}/Def ${U.def} · Move ${U.move}${U.range > 1 ? ` · Range ${U.range}` : ''}).`);
     }
   }
-  for (const B of Object.values(BUILD)) {
+  for (const [bKey, B] of Object.entries(BUILD)) {
     if (B.tech === techKey && (!B.tribe || B.tribe === P.tribe)) {
-      const bonus = B.near ? `+${B.per} food per nearby ${BUILD[B.near].name.toLowerCase()}` : `+${B.pop} food`;
-      lines.push(`Unlocks ${B.name} (🍬${B.cost} · ${bonus} on ${B.on === 'forest' ? 'woods' : B.on}).`);
+      const bCost = buildCost(g, me, bKey);
+      const bPop = buildPop(g, me, bKey);
+      const bPer = boosterPer(g, me, bKey);
+      const bonus = B.near ? `+${bPer} food per nearby ${BUILD[B.near].name.toLowerCase()}` : `+${bPop} food`;
+      lines.push(`Unlocks ${B.name} (🍬${bCost} · ${bonus} on ${B.on === 'forest' ? 'woods' : B.on}).`);
     }
   }
   if (techKey === 'climb') lines.push('Lets bugs walk onto Mountains (+50% Def, +1 Sight).');
@@ -258,12 +295,14 @@ export function describeTechNode(g, me, techKey) {
   if (cheap) lines.push(`${TRIBES[P.tribe].short} discount: ${BRANCHES[T.branch]} techs cost 30% less.`);
 
   let disabledWhy = '';
-  if (!own && !open) disabledWhy = `Requires ${TECHS[T.needs].name} first.`;
+  if (!own && !allowed) {
+    disabledWhy = TRIBES[P.tribe]?.perk === 'skater' ? 'Skater Fleet cannot climb rocks or use docks.' : 'Louse Delegation does not build food.';
+  } else if (!own && !open) disabledWhy = `Requires ${TECHS[T.needs].name} first.`;
   else if (!own && P.sugar < cost) disabledWhy = `Need 🍬${cost} sugar (you have 🍬${P.sugar}).`;
 
   return {
     title: T.name,
-    badge: own ? 'Researched' : `🍬${cost}`,
+    badge: own ? 'Researched' : !allowed ? 'Blocked' : `🍬${cost}`,
     statsLine: `${BRANCHES[T.branch]} Tier ${T.tier}${cheap ? ' · −30% tribe discount' : ''}`,
     lines,
     disabledWhy,
@@ -287,6 +326,8 @@ export function combatModifiers(g, a, d) {
   if (A.skills.includes('brace') && D.move >= 3) mods.push('Brace 2× vs fast');
   if (A.skills.includes('chase') && D.range > 1) mods.push('Chase 1.5× vs ranged');
   if (far && aPerk === 'hotshot') mods.push('Hotshot +1 dmg');
+  if (dPerk === 'decoys' && !d.decoyed) mods.push('Decoys -1 dmg');
+  if (far && dPerk === 'jamming') mods.push('Jamming -1 dmg');
   if (A.skills.includes('splash')) mods.push('Splash 40%');
   if (far && D.skills.includes('shell')) mods.push('Shell 1.5× vs shots');
 
@@ -333,15 +374,17 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
     if (mound.picks?.length && mound.owner === me) badges.push('Reward ready!');
   } else if (B) {
     title = B.name;
-    if (B.pop) badges.push(`+${B.pop} food`);
+    const bPop = buildPop(g, me, t.b);
+    if (bPop) badges.push(`+${bPop} food`);
     if (B.cap) badges.push(`+${B.cap} cap`);
     if (B.sugar) badges.push(`+${B.sugar} 🍬/t`);
+    if (B.score) badges.push(`+${B.score} pts`);
   } else if (t.t === 'forest' && t.res === 'aphid') {
     title = 'Wild Aphids (Woods)';
-    badges.push(`Gather 🍬${G.cost} → +${G.pop} food`);
+    badges.push(canGather(g, me) ? `Gather 🍬${G.cost} → +${gatherPop(g, me, t.res)} food` : 'Cannot gather');
   } else if (G) {
     title = `${G.name} on ${title}`;
-    badges.push(`Gather 🍬${G.cost} → +${G.pop} food`);
+    badges.push(canGather(g, me) ? `Gather 🍬${G.cost} → +${gatherPop(g, me, t.res)} food` : 'Cannot gather');
   } else if (t.t === 'forest') {
     title = 'Empty Woods';
   } else if (t.res === 'quartz') {
@@ -350,6 +393,9 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   } else if (t.ruin) {
     title = 'Ancient Ruin';
     badges.push('Walk onto for reward');
+  } else if (t.cleared) {
+    title = 'Cleared Ground';
+    badges.push('Chewed flat');
   }
 
   if (t.road) badges.push('Trail');
@@ -369,8 +415,12 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   }
 
   if (t.ruin) details.push('First bug here claims +8 🍬 sugar, a free tech, or ★ Veteran armor.');
-  else if (B?.near) details.push(`Boosts nearby ${BUILD[B.near].name.toLowerCase()}s (+${B.per} food each).`);
+  else if (B?.near) details.push(`Boosts nearby ${BUILD[B.near].name.toLowerCase()}s (+${boosterPer(g, me, t.b)} food each).`);
+  else if (B?.nearCleared) details.push(`Feeds +${B.per} food per cleared tile beside it.`);
   else if (t.b === 'port') details.push('Friendly bugs step here to board a Raft and link mounds across water.');
+  else if (t.b === 'buoy') details.push('Links mounds across up to 5 water tiles.');
+  else if (t.b === 'snare') details.push('Stops any rival bug that walks onto this woods tile.');
+  else if (t.b === 'lamproom') details.push(`Reveals the land ${B.reveal} tiles around it.`);
   else if (t.t === 'forest' && t.res === 'aphid' && !t.b) {
     details.push('Golden honeydew aphids in a forest clearing. Gather once (+2 food, needs Aphid Ranching); leaves Woods behind. Ends a bug’s walk without a Trail.');
   } else if (t.t === 'forest' && !t.res && !t.b) {
@@ -380,10 +430,11 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   let moveHint = null;
   const mv = mineUnit ? moves.find((m) => m.x === x && m.y === y) : null;
   if (mv) {
+    const skater = TRIBES[g.players[me]?.tribe]?.perk === 'skater';
     const notes = [`Click to move (${mv.path.length} step${mv.path.length === 1 ? '' : 's'})`];
     if (t.ruin) notes.push('Claims Ruin!');
-    if (t.t === 'water' && !mineUnit.raft) notes.push('Boards Raft');
-    if (t.t !== 'water' && mineUnit.raft) notes.push('Lands ashore');
+    if (!skater && t.t === 'water' && !mineUnit.raft) notes.push('Boards Raft');
+    if (!skater && t.t !== 'water' && mineUnit.raft) notes.push('Lands ashore');
     if (mound && mound.owner !== me) notes.push('Can capture next turn');
     moveHint = notes.join(' · ');
   }
@@ -408,14 +459,15 @@ export function describeHudStat(kind, g, seats, me) {
 
   if (kind === 'score') {
     const moundPts = myMounds.reduce((n, m) => n + m.level * 100, 0);
-    const parkPts = myMounds.reduce((n, m) => n + (m.parks || 0) * 250, 0);
+    const parkPts = myMounds.reduce((n, m) => n + (m.parks || 0) * 250, 0)
+      + g.tiles.reduce((n, t) => n + (t && BUILD[t.b]?.score && g.mounds[t.own]?.owner === me ? BUILD[t.b].score : 0), 0);
     const techPts = P.techs.length * 50;
     const unitPts = g.units.reduce((n, u) => n + (u.owner === me ? unitCost(g, me, u.type) * 10 : 0), 0);
     return {
       title: `Score: ${score(g, me).toLocaleString()}`,
       statsLine: g.win === 'might' ? 'Win mode: Might (hold every capital)' : `Win mode: Glory (highest at turn ${g.maxTurns})`,
       lines: [
-        `Mounds: ${moundPts} (Lv × 100) · Statues: ${parkPts}`,
+        `Mounds: ${moundPts} (Lv × 100) · Statues & Galleries: ${parkPts}`,
         `Techs: ${techPts} (50 each) · Bugs: ${unitPts} (cost × 10)`,
       ],
     };
@@ -426,7 +478,7 @@ export function describeHudStat(kind, g, seats, me) {
       title: `Sugar: 🍬${P.sugar} (+${income(g, me)}/turn)`,
       statsLine: 'Spent to gather, build, train bugs, and research techs.',
       lines: [
-        `Income = mound levels (+1 for your Capital) + Workshops + Statues + Sulphur works.`,
+        'Income = mound levels (+1 for your Capital) + Workshops + Statues + income buildings.',
         ...(sieged ? [`${sieged} mound${sieged > 1 ? 's' : ''} currently sieged (0 income until cleared).`] : []),
       ],
     };
@@ -445,7 +497,7 @@ export function describeHudStat(kind, g, seats, me) {
       title: `Army Cap: ${count}/${cap} bugs`,
       statsLine: 'Click to open Colony Standings.',
       lines: [
-        'Each mound feeds (Level + 1) bugs (+1 extra for Fire Ants, +2 per Brood chamber).',
+        'Each mound feeds (Level + 1) bugs (+1 extra for Fire Ants, +2 per Brood chamber or Hostel).',
         ...seats.map((s, i) => `${s.name}: ${g.players[i]?.score?.toLocaleString() || 0} pts${g.up === i ? ' (active)' : ''}`),
       ],
     };
