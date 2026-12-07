@@ -110,8 +110,13 @@ export class Colonia {
     this.save();
     return this.viewOf(t, p.id);
   }
-  /** The tribe you asked for if nobody has it, else the first one free. */
-  freeTribe(t, want) { const used = new Set(t.seats.map((s) => s.tribe)); return TRIBES[want] && !used.has(want) ? want : TRIBE_IDS.find((k) => !used.has(k)); }
+  /** The tribe you asked for if nobody has it, else the first (or a random) free one. */
+  freeTribe(t, want, random = false) {
+    const used = new Set(t.seats.map((s) => s.tribe));
+    if (TRIBES[want] && !used.has(want)) return want;
+    const free = TRIBE_IDS.filter((k) => !used.has(k));
+    return random && free.length ? free[Math.abs(this.seedFn()) % free.length] : free[0];
+  }
   sit(t, p, tribe) {
     if (this.seatOf(t, p) >= 0) return;
     if (t.seats.length >= MAX_PLAYERS) throw new GameError('Four colonies is the max.', 409);
@@ -129,7 +134,7 @@ export class Colonia {
     if (t.status !== 'lobby') throw new GameError('Already started.', 409);
     if (body.cpu !== undefined) t.settings.cpu = Math.max(0, Math.min(MAX_PLAYERS - 1, Math.floor(Number(body.cpu) || 0)));
     for (const s of t.seats) if (!s.bot) s.hero = this.heroOf({ id: s.id }) || s.hero || null;
-    for (let k = 0; k < t.settings.cpu && t.seats.length < MAX_PLAYERS; k++) { const tribe = this.freeTribe(t); t.seats.push({ id: `coloniabot-${k}`, name: `CPU ${TRIBES[tribe].name}`, bot: true, tribe, skips: 0, seen: 0 }); }
+    for (let k = 0; k < t.settings.cpu && t.seats.length < MAX_PLAYERS; k++) { const tribe = this.freeTribe(t, null, true); t.seats.push({ id: `coloniabot-${k}`, name: `CPU ${TRIBES[tribe].name}`, bot: true, tribe, skips: 0, seen: 0 }); }
     if (t.seats.length < 2) throw new GameError('Colonia needs two colonies. Add a CPU or wait for a friend.', 409);
     t.state = newGame({ seed: this.seedFn(), tribes: t.seats.map((s) => s.tribe), size: SIZES[t.settings.size], win: t.settings.win || 'score' }); // no size picked: 11 for two colonies, 15 for more
     t.state.nameSeed = this.seedFn();

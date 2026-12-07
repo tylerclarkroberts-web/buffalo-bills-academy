@@ -3,7 +3,7 @@
 Turn-based bug conquest at `/colonia`: a square map, fog, mounds to take, one go a day. The names, numbers, art and code are our own. Playing is free: no buy-in, no bets. A win pays a prize: cash to the winner's bankroll and XP to their Barn bug.
 
 ## Playing
-- Each colony starts with one mound, one grunt and 5 sugar. Mounds pay sugar every turn; an enemy standing on your mound sieges it (0 income while occupied).
+- Each colony starts with one mound, its starting bug (`Grunt` by default, or its own starter) and its starting sugar (`5` by default). Mounds pay sugar every turn; an enemy standing on your mound sieges it (0 income while occupied).
 - A go: move, fight or **Rest** with each bug, gather food next to your mounds, train bugs, research, then **End turn**.
 - A bug that starts its go on a mound that is not yours can take it.
 - **Win modes:** **Might** (hold every original capital, no turn limit) or **Glory** (highest score at the turn limit, or hold every capital first).
@@ -13,7 +13,7 @@ Turn-based bug conquest at `/colonia`: a square map, fog, mounds to take, one go
 - Three kills make a veteran: 5 more hp, and healed on the spot.
 - Water: a bug that steps onto its own dock sails off on a raft (attack 1, guard 1, 2 tiles a turn), and lands on any shore. War Rafts makes every raft hit for 3 from 2 tiles away.
 - Ruins go to the first bug to walk onto them: 8 sugar, the next tech, or old armour that makes it a veteran.
-- Every colony's capital sits in its own climate: ochre fields for the Ants, alpine rocks for the Ironclads, emerald woods for the Sticks, sulphur shore for the Bombardiers.
+- Every colony's capital sits in its own climate.
 - Maps: small 11, medium 15, large 19, huge 23 tiles a side.
 
 | Bug | Cost | HP | Hit / Guard | Walk | Reach | Needs | Knack |
@@ -45,14 +45,37 @@ A heap, works or kiln needs at least one of its buildings beside it, keeps count
 
 Research runs in five lines: Foraging → Aphid Ranching → Fungus Gardens → Composting (food), Climbing → Quarrying → Hot Chemistry (ground), Thick Shells → Spitting → Wings → Frenzy (army), Fishing → Rafts → War Rafts (water), Scouting → Trail Blazing → Ambush (roaming). Fish are gathered once, like crumbs (2 sugar, feeds 1). A tech costs more the more mounds you hold.
 
+### Regular colonies (16)
+
 | Colony | Starts with | Perk | Its own bug | Its own building | Cheap techs |
 |---|---|---|---|---|---|
-| Fire Ant Syndicate | Forage | Grunts cost 1, and each mound holds one more bug | Raider: a Hopper for 4 | Brood chamber (field, 5): 2 more bugs, one a mound | Water |
-| Ironclad Order | Shell | Guard ×1.5 on their own land | Bulwark: a Shield that guards 4 | Stoneworks (bare rock, 4): feeds 3 | Ground |
-| Stick Cult | Climb | Woods do not slow them, and they take cover in woods | Lurker: a Spitter that hits 3 | Canopy farm (empty woods, 5): feeds 2 | Roaming |
-| Bombardier Union | Spit | +1 damage at range | Grenadier: a Bomber for 6 | Sulphur works (field, 5): feeds 1, 2 sugar a turn, one a mound | Army |
+| Fire Ant Syndicate | Forage, Grunt, 5 | Grunts cost 1, and each mound feeds one more bug | Raider: a Hopper for 4 | Brood chamber (field, 5): 2 more bugs, one a mound | Water |
+| Ironclad Order | Shell, Grunt, 5 | Guard ×1.5 on their own land | Bulwark: a Shield that guards 4 | Stoneworks (bare rock, 4): feeds 3 | Ground |
+| Stick Cult | Climb, Grunt, 5 | Woods do not slow them, and they take cover in woods | Lurker: a Spitter that hits 3 | Canopy farm (empty woods, 5): feeds 2 | Roaming |
+| Bombardier Union | Spit, Grunt, 5 | +1 damage at range | Grenadier: a Bomber for 6 | Sulphur works (field, 5): feeds 1, 2 sugar a turn, one a mound | Army |
+| Weevil Co-op | Forage, Grunt, 5 | Crumbs feed 2 | Billbug: a Stinger for 2 | Granary (field, 4): feeds 1, 1 sugar a turn, one a mound | Food |
+| Cleanup Crew | Forage, Grunt, 5 | Compost heaps feed 2 per garden beside them | Dung Roller: a Grunt that guards 3 | Midden (field, 4): feeds 1, counts as a garden for heaps and works | Food |
+| Picasso Assembly | No tech, Critic, 10 | Statues pay 2 sugar a turn | Critic: a Scout for 2 | Gallery (field, 6): +1 sugar a turn, +300 score, one a mound | Food |
+| Globe-head Society | Scouting, Knobhead, 5 | Decoys: first blow a bug takes each turn does 1 less | Knobhead: a Shield for 2 | Gall nursery (empty woods, 5): feeds 2 | Army |
+| Diving Club | Fishing, Grunt, 5 | Docks cost 2 and feed 2 | Backswimmer: a Spitter for 2 | Fish weir (water, 4): feeds 2 | Water |
+| Caddis Bureau | Climbing, Grunt, 5 | Gravel works count as quartz pits for kilns | Case-cutter: a Borer for 4 | Gravel works (bare rock, 3): feeds 2 | Ground |
+| Lacewing Fellowship | Fungus Gardens, Lacewing, 4 | Nurses cost 2 and heal 5 | Lacewing: a Nurse for 2 | Aphidary (field, 4): feeds 2 | Food |
+| Lantern Trust | Scouting, Lampwright, 5 | Lamps: every bug sees a tile further | Lampwright: a Scout for 2 | Lamp room (bare rock, 4): shows land 3 tiles around it | Roaming |
+| Cicada Choir | Trail Blazing, Grunt, 5 | Brood: every 5th turn each mound hatches a free Grunt | Chorister: a Scout for 1 | Twig nursery (empty woods, 4): feeds 1, one a mound | Roaming |
+| Bertholdia Society | Scouting, Jammer, 5 | Jamming: shots from 2+ tiles do 1 less to them | Jammer: a Spitter for 2 | Scale store (field, 4): feeds 2 | Army |
+| Longhorn Guild | Climbing, Sawyer, 4 | Borers cost 4 | Sawyer: a Grunt that hits 3 for 3 | Sawmill (bare rock, 4): feeds 2 | Ground |
+| STEEZE | No tech, Steeze, 9 | Sees the whole map from turn one | Steeze: a Grunt for 1 | None (does not build) | Roaming |
 
-A colony's own building needs no tech. Its cheap branch costs 30% less. Every capital starts with two tiles of its own country inside its borders: one to gather, one bare to build on.
+### Special colonies (4)
+
+| Colony | Starts with | Rule bend | Its own bug | Its own building | Cheap techs |
+|---|---|---|---|---|---|
+| Skater Fleet | Fishing, Skimmer, 5 | Walks on water like open field; no docks, rafts, or rock climbing | Skimmer: walks 3, hits 2, guards 1 for 3 | Buoy (water, 3): feeds 1, links mounds | Water |
+| Louse Delegation | Fungus Gardens, Grunt, 5 | Cannot gather or build food; blows pay 1 sugar, kills feed nearest mound +1 | Louse: a Nurse for 1 | Hostel (field, 4): +2 bug cap | Army |
+| The Clearing | Climbing, Hisser, 5 | Ending a turn on woods or bare rock clears it to field | Hisser: a Shield that hits 2 | Larder (field, 4): feeds 1 per cleared tile beside it, one a mound | Army |
+| Glowworm Grotto | Scouting, Glowworm, 5 | Hidden beyond 2 tiles; sees 2 tiles further | Glowworm: a Spitter that hits 3 | Snare (empty woods, 4): stops enemy movement | Army |
+
+A colony's own building needs no tech (except STEEZE, which builds nothing). Its cheap branch costs 30% less. Every capital starts with two tiles of its own country inside its borders: one to gather, one bare to build on.
 
 A fight is worked out before the blow lands, so the board can show the damage both ways before you commit.
 
