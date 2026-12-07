@@ -656,7 +656,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
   if (barnTest) api.post('/dev/legend', needPlayer, wrap((req) => mines.forceStick(req.player.id, req.body?.on)));
   if (barnTest) api.post('/dev/steeze', needPlayer, wrap((req) => mines.forceSteeze(req.player.id, req.body?.on)));
-  if (barnTest) api.post('/dev/turkey-louse', needPlayer, wrap((req) => mines.forceTurkeyLouse(req.player.id, req.body?.on)));
   if (barnTest) api.post('/dev/heeshee', needPlayer, wrap((req) => {
     const v = req.body?.on; mines.heesheeForce = v === true || v === false ? v : null;
     let bug = null;
@@ -675,7 +674,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     }
     return { force: mines.heesheeForce, bug };
   }));
-  if (barnTest) api.post('/dev/slots-force', needPlayer, wrap((req) => { const f = String(req.body?.force || ''); slots.force = ['toot', 'stash', 'free'].includes(f) ? f : null; slots.lastAt.clear(); return { force: slots.force }; }));
   if (barnTest) api.post('/dev/holdem-rig', needPlayer, wrap((req) => {
     const deck = req.body?.deck;
     service.rigDeck(String(req.body?.code || '').toUpperCase(), req.player, deck);
@@ -695,7 +693,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/shop/equip', needPlayer, wrap((req) => shop.equip(req.player, { id: req.body?.id == null ? null : String(req.body.id), slot: String(req.body?.slot || ''), bug: req.body?.bug ?? null })));
   api.post('/shop/use', needPlayer, wrap((req) => shop.use(req.player, String(req.body?.id || ''), { bug: req.body?.bug ?? null })));
   api.post('/shop/fit', needPlayer, wrap((req) => { const b = req.body || {}; return shop.setFit(req.player, { id: String(b.id || ''), x: b.x, y: b.y, s: b.s, reset: b.reset === true }); }));
-  // v36: gags (formerly pranks). The old /pranks routes stay as aliases for clients still open from before.
+  // v36: gags (formerly pranks).
   const optOut = wrap((req) => shop.setNoGags(req.player, req.body?.optOut === true));
   const fireGag = wrap((req) => {
     const t = service.getTable(req.params.code);
@@ -740,9 +738,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     service.push(t.code, { smokeOff: req.body?.off === true });
     return tableView(t.code, req.player);
   }));
-  api.post('/me/gags', needPlayer, optOut); api.post('/me/pranks', needPlayer, optOut);
-  api.post('/tables/:code/gag', needPlayer, fireGag); api.post('/tables/:code/prank', needPlayer, fireGag);
-  api.post('/tables/:code/gags', needPlayer, hostGags); api.post('/tables/:code/pranks', needPlayer, hostGags);
+  api.post('/me/gags', needPlayer, optOut);
+  api.post('/tables/:code/gag', needPlayer, fireGag);
+  api.post('/tables/:code/gags', needPlayer, hostGags);
 
   // ----- avatars -----
   api.post('/me/avatar', needPlayer, wrap((req) => ({ avatar: avatars.setAvatar(req.player, req.body || {}) })));

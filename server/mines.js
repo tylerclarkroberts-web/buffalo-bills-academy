@@ -195,7 +195,6 @@ export class Mines {
     // Per-player only: a forced stick insect never joins the shared daily roster.
     this.stickForce = new Map();
     this.steezeForce = new Map();
-    this.turkeyLouseForce = new Map();
   }
   /** Is it Horror Night right now? Cosmetic only: nothing that pays, times or rolls a shift reads it. */
   horrorOn(now = this.now()) { return this.horrorForce ?? inHorrorWindow(now); }
@@ -617,8 +616,8 @@ export class Mines {
     if (playerId && this.steezeForce.get(playerId) === false) list = list.filter((w) => w.species !== STEEZE_ID);
     // Turkey Louse: Thanksgiving only (America/Phoenix). A shared instance is out near the lift; a catch is atomic
     // (wildCaught on that id) and does not retire the species. The next generation appears at once for every miner,
-    // including the catcher, unlimited today. After the day it leaves, even mid-shift. Force stays for shots.
-    list = list.filter((w) => !isTurkeyLouse(w.species) || w.force);
+    // including the catcher, unlimited today. After the day it leaves, even mid-shift.
+    list = list.filter((w) => !isTurkeyLouse(w.species));
     if (turkeyLouseOnDay(day) && turkeyLouseLive(this.now())) {
       const gen = turkeyLouseGeneration(this.barn?.doc?.wildCatches, day);
       const id = louseWildId(day, gen);
@@ -626,10 +625,6 @@ export class Mines {
         list = [...list, placeTurkeyLouse({ ...shift, day }, id)];
       }
     }
-    if (playerId && this.turkeyLouseForce.get(playerId) === true && !list.some((w) => w.species === TURKEY_LOUSE_ID)) {
-      list = [...list, { ...placeTurkeyLouse(shift, `louse:force:${playerId}`), force: true }];
-    }
-    if (playerId && this.turkeyLouseForce.get(playerId) === false) list = list.filter((w) => w.species !== TURKEY_LOUSE_ID);
     return list;
   }
   /** Dev/admin screenshot hook: only this miner sees STEEZE. Unlike the stick, he can still be jarred. */
@@ -637,12 +632,6 @@ export class Mines {
     if (on === true || on === false) this.steezeForce.set(playerId, on);
     else this.steezeForce.delete(playerId);
     return { force: this.steezeForce.has(playerId) ? this.steezeForce.get(playerId) : null };
-  }
-  /** Dev/admin screenshot hook: only this miner sees the Turkey Louse. It can still be jarred. */
-  forceTurkeyLouse(playerId, on) {
-    if (on === true || on === false) this.turkeyLouseForce.set(playerId, on);
-    else this.turkeyLouseForce.delete(playerId);
-    return { force: this.turkeyLouseForce.has(playerId) ? this.turkeyLouseForce.get(playerId) : null };
   }
   /** Today's stick-insect roll: hard days only, 50%, its own seed. Does not look at a per-player force. */
   stickDayInfo(today = null) {

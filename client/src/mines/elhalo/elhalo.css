@@ -97,14 +97,13 @@
 .elh-dmg-edges.flesh { filter: saturate(1.18); }
 
 .elh-card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; color: #ffe9d0; background: radial-gradient(ellipse at center, rgba(29,15,36,.25), rgba(29,15,36,.75)); }
-.elh-title { justify-content: flex-end; padding-bottom: max(6vh, 24px); background: linear-gradient(180deg, rgba(29,15,36,0) 40%, rgba(29,15,36,.8)); }
 .elh-logo { margin: 0; font-family: 'Rye', serif; font-weight: 400; font-size: clamp(48px, 12vw, 96px); line-height: .95; color: var(--sun); letter-spacing: .04em;
   text-shadow: 0 4px 0 #b4234f, 0 8px 0 #4a1238, 0 0 30px rgba(255,140,60,.5); }
 .elh-logo.sm { font-size: clamp(34px, 9vw, 64px); }
 .elh-card p { margin: 0; max-width: 34em; font-family: 'VT323', monospace; font-size: 20px; line-height: 1.15; }
 .elh-card .m-btn { background: var(--sun); box-shadow: 0 0 18px rgba(255,194,58,.5), inset 0 -4px 0 rgba(0,0,0,.25); }
 .elh-card .m-btn:hover, .elh-card .m-btn:focus-visible { background: var(--rosa); color: #fff; }
-.elh-keys { font-size: 16px !important; opacity: .75; } .elh-best { color: var(--tq); letter-spacing: .1em; }
+.elh-keys { font-size: 16px !important; opacity: .75; }
 .elh-final b { font-size: 34px; color: var(--sun); font-weight: 400; }
 
 /* horde HUD: wave/left, players online, kill feed, the ACTION prompt, downed notice, scoreboard */
@@ -135,8 +134,6 @@
 .elh-sub { font-family: 'Rye', serif !important; color: var(--tq); letter-spacing: .14em; font-size: 18px !important; }
 .elh-live { color: var(--sun); letter-spacing: .1em; }
 .elh-note { color: var(--rosa); }
-.elh-top3 { margin: 0; padding: 0; list-style: none; font-family: 'VT323', monospace; font-size: 20px; line-height: 1.2; }
-.elh-top3 li:first-child { color: var(--sun); }
 
 /* touch pad: left-thumb stick, right-half look, the right thumb's buttons on arcs around FIRE, ACCIÓN above the
    stick. Every spot and size comes from thumbPockets() in controls.js: the pockets as --stick-* / --rest-* on the
@@ -187,7 +184,7 @@
   .elh-help { left: max(8px, var(--safe-l)); right: max(8px, var(--safe-r)); margin: 0 auto; max-width: min(400px, calc(100% - 240px)); } /* between the two thumbs */
   .elh-top { top: 4px; } .elh-score b { font-size: 24px; } .elh-ammo .elh-ammo-read { font-size: 24px; } .elh-ammo .elh-wname { font-size: 11px; }
   .elh-pad .act { font-size: 20px; }
-  .elh-title { padding-bottom: 14px; gap: 6px; } .elh-title p { font-size: 17px; } .elh-logo { font-size: 52px; }
+  .elh-logo { font-size: 52px; }
   .elh-feed { top: 96px; font-size: 14px; } .elh-count { display: none; } .elh-prompt { top: calc(50% + 30px); font-size: 16px; } .elh-pbar { top: calc(50% + 54px); }
 }
 @media (max-width: 480px) { .elh-feed { top: 108px; font-size: 14px; } .elh-prompt { font-size: 16px; } .elh-top { grid-template-columns: auto 1fr auto; } .elh-bars { width: auto; } .elh-score b { font-size: 24px; } .elh-ammo .elh-ammo-read { font-size: 30px; } .elh-ammo .elh-wname { font-size: 11px; } .elh-ammo .elh-slots { display: none; } }
