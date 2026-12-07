@@ -501,5 +501,14 @@ export class MineAudio {
     const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 2.3);
   }
+  /** Cave-in rubble shift: rock rumble and a startled chitter. */
+  rubbleAmbush() {
+    this.noise(0.38, 320, 75, 0.85, 'lowpass');
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime + 0.08, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(1180, t + 0.14);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.14, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.22);
+  }
   dispose() { clearInterval(this.danceTimer); clearTimeout(this.dripTimer); try { this._heeDrone?.oscs.forEach((o) => o.stop()); this.ctx?.close(); } catch { /* ignore */ } }
 }

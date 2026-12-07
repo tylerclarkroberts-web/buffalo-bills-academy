@@ -497,7 +497,7 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
   const defItem = pen.kit?.defense ? shopById[pen.kit.defense] : null;
   const toyItem = pen.kit?.toy ? shopById[pen.kit.toy] : null;
   const partItem = pen.evo > 0 && pen.kit?.part ? shopById[pen.kit.part] : null;
-  const jarCount = shop?.own?.jar || 0;
+  const jarCount = Object.entries(shop?.own || {}).filter(([id, n]) => n > 0 && (id === 'jar' || shopById[id]?.use === 'jar' || id.startsWith('jar-'))).reduce((s, [, n]) => s + n, 0);
   const kitSlots = ['gear', 'defense', 'toy', 'bugskin', 'bughat', 'bugacc', ...(pen.evo > 0 && !isSteeze(pen.species) ? ['part'] : [])];
   const equippedCount = kitSlots.filter((s) => !!pen.kit?.[s]).length;
   const useCooldownMs = (x) => {
@@ -740,7 +740,7 @@ function BarnHome({ me }) {
     let off = false; held.current = null;
     const pull = async () => {
       try {
-        const { fight } = await api('GET', `/barn/fight?id=${encodeURIComponent(liveId)}&have=${held.current?.rounds.length || 0}`);
+        const { fight } = await api('GET', `/barn/fight?id=${encodeURIComponent(liveId)}&have=${held.current?.rounds.length || 0}&turn=1`);
         if (off || !fight) return;
         held.current = mergeFight(held.current, fight); setReplay(false); setBout(held.current);
         if (!fight.live) { off = true; load(); }
@@ -750,11 +750,11 @@ function BarnHome({ me }) {
     return () => { off = true; clearInterval(id); };
   }, [liveId]);
   /** A jar at the wild bug your bug has just knocked out on the circuit. `landed` resolves when the thrown jar has finished rocking. */
-  const circuitJar = async (landed) => {
-    try { const r = await api('POST', '/circuit/jar', { fight: held.current?.id, have: held.current?.rounds.length || 0 }); Promise.resolve(landed).then(() => { held.current = mergeFight(held.current, r.fight); setBout(held.current); }); return r.held; } catch (e) { return e.message; }
+  const circuitJar = async (landed, jar) => {
+    try { const r = await api('POST', '/circuit/jar', { fight: held.current?.id, have: held.current?.rounds.length || 0, ...(jar ? { jar } : {}) }); Promise.resolve(landed).then(() => { held.current = mergeFight(held.current, r.fight); setBout(held.current); }); return r; } catch (e) { return e.message; }
   };
   const lineUp = async (moves, extra) => {
-    try { const { fight } = await api('POST', `/barn/fight/${liveId}/moves`, { moves, ...(extra?.bluff ? { bluff: true } : {}), have: held.current?.rounds.length || 0 }); held.current = mergeFight(held.current, fight); setBout(held.current); } catch (e) { setErr(e.message); }
+    try { const { fight } = await api('POST', `/barn/fight/${liveId}/moves`, { moves, ...(extra?.bluff ? { bluff: true } : {}), ...(extra?.act ? { act: true } : {}), ...(extra?.swap !== undefined ? { swap: extra.swap } : {}), ...(extra?.snack ? { snack: true } : {}), have: held.current?.rounds.length || 0 }); held.current = mergeFight(held.current, fight); setBout(held.current); } catch (e) { setErr(e.message); }
   };
   const forfeitFight = async () => {
     if (!liveId) return;
