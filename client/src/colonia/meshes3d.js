@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { COLONIA_Q, COLONIA_MESHES } from './coloniaMeshesData.js';
 
 export const COLORS = ['#ff3b5c', '#2994ff', '#ffaa1d', '#a838f0'];
 export const CHUNK_SIZE = 4;
@@ -392,31 +393,113 @@ function xf(geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz
   return g;
 }
 
+const BAKED_SLICE_CACHE = new Map();
+
+function decodeB64(b64, TypedArray) {
+  if (typeof Buffer !== 'undefined') {
+    const buf = Buffer.from(b64, 'base64');
+    return new TypedArray(buf.buffer, buf.byteOffset, buf.byteLength / TypedArray.BYTES_PER_ELEMENT);
+  }
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TypedArray(bytes.buffer);
+}
+
+function getBakedSlices(id) {
+  let slices = BAKED_SLICE_CACHE.get(id);
+  if (slices) return slices;
+  const entry = COLONIA_MESHES[id];
+  if (!entry) throw new Error(`Unknown baked mesh: ${id}`);
+  const verts = decodeB64(entry.v, Int16Array);
+  const idx = decodeB64(entry.i, Uint16Array);
+  slices = [];
+  let cursor = 0;
+  for (const [hex, triCount] of entry.m) {
+    const count = triCount * 3;
+    const pos = new Float32Array(count * 3);
+    for (let k = 0; k < count; k++) {
+      const vi = idx[cursor + k] * 3;
+      pos[k * 3] = verts[vi] / COLONIA_Q;
+      pos[k * 3 + 1] = verts[vi + 1] / COLONIA_Q;
+      pos[k * 3 + 2] = verts[vi + 2] / COLONIA_Q;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    slices.push({ geo, hex });
+    cursor += count;
+  }
+  BAKED_SLICE_CACHE.set(id, slices);
+  return slices;
+}
+
+export function bakedBox(id) {
+  return COLONIA_MESHES[id]?.box || [1, 1, 1];
+}
+
+export function bakedColors(id) {
+  return COLONIA_MESHES[id]?.m || [];
+}
+
+/** Stamp a baked GLB model from coloniaMeshesData into parts (minY = 0, centered X/Z, facing +Z). */
+export function stampMesh(parts, id, {
+  x = 0, y = 0, z = 0,
+  rx = 0, ry = 0, rz = 0,
+  scale = 1, sx = 1, sy = 1, sz = 1,
+  mapColor = null,
+} = {}) {
+  const slices = getBakedSlices(id);
+  const ux = scale * sx;
+  const uy = scale * sy;
+  const uz = scale * sz;
+  for (let i = 0; i < slices.length; i++) {
+    const sl = slices[i];
+    const col = mapColor ? mapColor(sl.hex, i, slices.length) : sl.hex;
+    if (col === null || col === undefined) continue;
+    const g = sl.geo.clone();
+    if (ux !== 1 || uy !== 1 || uz !== 1) g.scale(ux, uy, uz);
+    if (rx) g.rotateX(rx);
+    if (ry) g.rotateY(ry);
+    if (rz) g.rotateZ(rz);
+    if (x || y || z) g.translate(x, y, z);
+    parts.push([g, col]);
+  }
+}
+
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const CYL4 = new THREE.CylinderGeometry(1, 1, 1, 4);
+const CYL5 = new THREE.CylinderGeometry(1, 1, 1, 5);
 const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6);
+const CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8);
 const CONE4 = new THREE.ConeGeometry(1, 1, 4);
 const CONE5 = new THREE.ConeGeometry(1, 1, 5);
 const CONE6 = new THREE.ConeGeometry(1, 1, 6);
+const CONE8 = new THREE.ConeGeometry(1, 1, 8);
 const ICO0 = new THREE.IcosahedronGeometry(1, 0);
 const DOD0 = new THREE.DodecahedronGeometry(1, 0);
 const OCTA = new THREE.OctahedronGeometry(1, 0);
+const DOME = new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.56);
 const SPHERE_SOFT = new THREE.SphereGeometry(1, 10, 8);
 const MTN_BASE = new THREE.CylinderGeometry(0.28, 1, 1, 5);
 const MTN_SNOW = new THREE.CylinderGeometry(0.28, 0.56, 1, 5);
 
-function addBox(parts, w, h, d, x, y, z, col, ry = 0) {
-  parts.push([xf(BOX, x, y, z, 0, ry, 0, w, h, d), col]);
+function addBox(parts, w, h, d, x, y, z, col, ry = 0, rx = 0, rz = 0) {
+  parts.push([xf(BOX, x, y, z, rx, ry, rz, w, h, d), col]);
 }
 
-function addCone(parts, r, h, x, y, z, col, sides = 4, ry = 0) {
-  const base = sides === 5 ? CONE5 : sides === 6 ? CONE6 : CONE4;
-  parts.push([xf(base, x, y, z, 0, ry, 0, r, h, r), col]);
+function addCone(parts, r, h, x, y, z, col, sides = 4, ry = 0, rx = 0, rz = 0) {
+  const base = sides === 5 ? CONE5 : sides === 6 ? CONE6 : sides === 8 ? CONE8 : CONE4;
+  parts.push([xf(base, x, y, z, rx, ry, rz, r, h, r), col]);
 }
 
-function addCyl(parts, r, h, x, y, z, col, sides = 6) {
-  const base = sides === 4 ? CYL4 : CYL6;
-  parts.push([xf(base, x, y, z, 0, 0, 0, r, h, r), col]);
+function addCyl(parts, r, h, x, y, z, col, sides = 6, ry = 0, rx = 0, rz = 0) {
+  const base = sides === 4 ? CYL4 : sides === 5 ? CYL5 : sides === 8 ? CYL8 : CYL6;
+  parts.push([xf(base, x, y, z, rx, ry, rz, r, h, r), col]);
+}
+
+function addDome(parts, rxS, ryS, rzS, x, y, z, col) {
+  parts.push([xf(DOME, x, y, z, 0, 0, 0, rxS, ryS, rzS), col]);
 }
 
 export function mountainHeight(idx, hasBuilding = false) {
@@ -429,40 +512,43 @@ export function tileFrameY(tile) {
 }
 
 const BUILD_MARKER_Y = {
-  canopy: 0.36,
-  kiln: 0.36,
-  vent: 0.30,
-  brood: 0.28,
-  compost: 0.26,
-  tap: 0.22,
-  works: 0.22,
-  garden: 0.19,
-  granary: 0.30,
-  midden: 0.25,
-  gallery: 0.32,
-  gall: 0.28,
-  weir: 0.16,
-  gravel: 0.22,
-  aphidary: 0.26,
-  lamproom: 0.34,
-  twignursery: 0.28,
-  scalestore: 0.28,
-  sawmill: 0.26,
-  buoy: 0.26,
-  hostel: 0.28,
-  larder: 0.26,
-  snare: 0.20,
+  canopy: 0.46,
+  kiln: 0.46,
+  vent: 0.45,
+  brood: 0.34,
+  compost: 0.32,
+  tap: 0.39,
+  works: 0.39,
+  garden: 0.37,
+  granary: 0.45,
+  midden: 0.33,
+  gallery: 0.40,
+  gall: 0.36,
+  weir: 0.22,
+  gravel: 0.30,
+  aphidary: 0.32,
+  lamproom: 0.42,
+  twignursery: 0.30,
+  scalestore: 0.34,
+  sawmill: 0.34,
+  buoy: 0.34,
+  hostel: 0.42,
+  larder: 0.44,
+  snare: 0.39,
+  mine: 0.44,
+  stone: 0.38,
+  port: 0.34,
 };
 
-// Elevation-aware perch for move bullseyes so they sit atop mountains, ruins, forests, and city aprons
+// Elevation-aware perch for move bullseyes so they sit atop mountains (+ any rock building), ruins, forests, and city courtyards
 export function markerTransform(tile, mound = null, idx = 0) {
   if (!tile) return { ox: 0, oy: 0.04, oz: 0 };
-  if (tile.t === 'water') return { ox: 0, oy: (tile.b === 'port' || tile.b === 'buoy') ? 0.052 : (tile.b ? (BUILD_MARKER_Y[tile.b] ?? 0.14) : -0.015), oz: 0 };
-  if (mound) return { ox: 0.16, oy: (mound.wall ? 0.12 : 0.04) + 0.028, oz: 0.18 };
-  if (tile.t === 'rock') return { ox: 0, oy: mountainHeight(idx, !!tile.b) + 0.028, oz: 0 };
-  if (tile.ruin) return { ox: 0, oy: 0.31, oz: 0 };
-  if (tile.b) return { ox: 0, oy: BUILD_MARKER_Y[tile.b] ?? 0.14, oz: 0 };
-  if (tile.t === 'forest') return { ox: 0, oy: 0.18, oz: 0 };
+  if (tile.t === 'water') return { ox: 0, oy: (tile.b === 'port' || tile.b === 'buoy') ? 0.055 : (tile.b ? (BUILD_MARKER_Y[tile.b] ?? 0.14) : -0.015), oz: 0 };
+  if (mound) return { ox: 0.21, oy: (mound.wall ? 0.115 : 0.035) + 0.028, oz: 0.21 };
+  if (tile.t === 'rock') return { ox: 0, oy: mountainHeight(idx, !!tile.b) + (tile.b ? (BUILD_MARKER_Y[tile.b] ?? 0.34) : 0.028), oz: 0 };
+  if (tile.ruin) return { ox: 0, oy: 0.34, oz: 0 };
+  if (tile.b) return { ox: 0, oy: BUILD_MARKER_Y[tile.b] ?? 0.28, oz: 0 };
+  if (tile.t === 'forest') return { ox: 0, oy: 0.22, oz: 0 };
   return { ox: 0, oy: 0.042, oz: 0 };
 }
 
@@ -501,11 +587,11 @@ export function buildTileFrameGeometry({ outer = 0.495, band = 0.062, height = 0
   return merged;
 }
 
-// Where a unit stands on a tile so it perches clearly in front of cities or atop mountains instead of burying inside
+// Where a unit stands on a tile so it perches clearly on the front-right courtyard of cities or atop mountains without clipping
 export function unitStandTransform(tile, mound, idx, isRaft = false) {
   if (!tile) return { ox: 0, oy: 0, oz: 0 };
   if (tile.t === 'water') return { ox: 0, oy: -0.05, oz: 0 };
-  if (mound && !isRaft) return { ox: 0.16, oy: mound.wall ? 0.12 : 0.04, oz: 0.18 };
+  if (mound && !isRaft) return { ox: 0.21, oy: mound.wall ? 0.115 : 0.035, oz: 0.21 };
   if (tile.t === 'rock' && !isRaft) {
     return { ox: 0, oy: mountainHeight(idx, !!tile.b), oz: 0 };
   }
@@ -517,105 +603,254 @@ export function citySignature(m, tile) {
   return `${m.owner}:${m.level}:${m.wall ? 1 : 0}:${m.shop ? 1 : 0}:${m.parks || 0}:${tile.c || ''}`;
 }
 
-// Modular multi-tower low-poly citadel; scales visibly across levels 1..5+ while keeping front-right apron clear
+const mixA = new THREE.Color();
+const mixB = new THREE.Color();
+function mixHexRgb(a, b, t = 0.5) {
+  mixA.set(a);
+  mixB.set(b);
+  return mixA.lerp(mixB, t).getHex();
+}
+
+function mapTreeColor(cli, i) {
+  const leaf = i % 2 === 0 ? cli.treeA : cli.treeB;
+  return (hex) => ((hex & 0xff) >= ((hex >> 16) & 0xff) ? leaf : cli.trunk);
+}
+
+export const MOUND_STYLE = {
+  ants: 'anthill', weevils: 'anthill', cleanup: 'anthill', lice: 'anthill',
+  sticks: 'timber', globeheads: 'timber', lacewings: 'timber', cicadas: 'timber', bertholdia: 'timber', clearing: 'timber',
+  ironclads: 'carapace', caddis: 'carapace', longhorns: 'carapace', bombardiers: 'carapace',
+  diving: 'aquatic', skaters: 'aquatic',
+  grotto: 'grotto', lanterns: 'grotto',
+  picasso: 'atelier',
+  steeze: 'monolith',
+};
+
+// Sculpted bug-architecture mounds with strict back-left footprint so front-right garrison court (0.21, 0.21) never clips
 export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null) {
   const group = new THREE.Group();
   group.name = `city-${m.x}-${m.y}`;
   const parts = [];
 
   const accent = ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#94a3b8';
+  const accentHex = new THREE.Color(accent).getHex();
   const accentDark = new THREE.Color(accent).multiplyScalar(0.72).getHex();
-  const cream = (tribe === 'ironclads' || tribe === 'caddis' || tribe === 'longhorns') ? 0xd9dde6
-    : (tribe === 'sticks' || tribe === 'cicadas' || tribe === 'clearing') ? 0xd9c7a6
-      : tribe === 'steeze' ? 0x334155
-        : tribe === 'grotto' ? 0xc7d2fe
-          : 0xf4e8c8;
-  const wallStone = 0x8b95a8;
-  const wallDark = 0x677082;
+  const style = MOUND_STYLE[tribe] || 'anthill';
+  const cli = CLIMATE_3D[tribe] || CLIMATE_3D.ants;
   const gold = 0xf8c630;
   const lvl = Math.max(1, m.level || 1);
 
-  const baseY = m.wall ? 0.11 : 0.03;
+  const pal = style === 'anthill'
+    ? { base: 0x7a4f2d, wall: 0x9c6b3d, alt: 0xb9834e, roof: accentHex, trim: 0x451a03, light: 0xfde68a }
+    : style === 'timber'
+      ? { base: 0x4d341f, wall: 0x6b4728, alt: 0x855a34, roof: cli.treeB, trim: accentHex, light: 0xd9f99d }
+      : style === 'carapace'
+        ? { base: 0x475569, wall: 0x64748b, alt: 0x94a3b8, roof: accentHex, trim: 0x1e293b, light: 0xfef08a }
+        : style === 'aquatic'
+          ? { base: 0x3f4e4f, wall: 0x8d5f35, alt: 0xd6d3d1, roof: accentHex, trim: 0x155e75, light: 0x67e8f9 }
+          : style === 'grotto'
+            ? { base: 0x334155, wall: 0x4b5e85, alt: 0x64748b, roof: tribe === 'lanterns' ? 0xf59e0b : 0x38bdf8, trim: accentHex, light: tribe === 'lanterns' ? 0xfef08a : 0x67e8f9 }
+            : style === 'atelier'
+              ? { base: 0x9d86a8, wall: 0xf1f5f9, alt: 0xffe4f2, roof: accentHex, trim: 0xd6457f, light: 0xfde047 }
+              : { base: 0x334155, wall: 0x475569, alt: 0x64748b, roof: accentHex, trim: 0x1e293b, light: 0xfef08a };
+
+  const baseY = m.wall ? 0.11 : 0.032;
   if (m.wall) {
-    addBox(parts, 0.8, 0.07, 0.8, 0, 0.035, 0, wallDark);
-    addBox(parts, 0.72, 0.04, 0.72, 0, 0.09, 0, wallStone);
+    addBox(parts, 0.86, 0.075, 0.86, 0, 0.0375, 0, pal.base);
+    addBox(parts, 0.78, 0.04, 0.78, 0, 0.095, 0, pal.wall);
   } else {
-    const plinthSize = [0.46, 0.54, 0.62, 0.69, 0.76][Math.min(4, lvl - 1)];
-    addBox(parts, plinthSize, 0.03, plinthSize, -0.03, 0.015, -0.03, wallDark);
+    const plinthSize = [0.64, 0.68, 0.72, 0.76, 0.8][Math.min(4, lvl - 1)];
+    if (style === 'aquatic') {
+      addBox(parts, plinthSize, 0.028, plinthSize, 0, 0.014, 0, pal.wall);
+      for (const [sx, sz] of [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]]) {
+        addCyl(parts, 0.026, 0.055, sx, -0.01, sz, pal.base, 6);
+      }
+    } else {
+      addBox(parts, plinthSize, 0.032, plinthSize, 0, 0.016, 0, pal.base);
+    }
     if (lvl >= 3) {
-      addBox(parts, plinthSize * 0.74, 0.024, plinthSize * 0.74, -0.04, 0.042, -0.06, wallStone);
+      addBox(parts, 0.4, 0.022, 0.36, -0.2, 0.038, -0.2, pal.wall);
     }
   }
 
   const lvlExtra = Math.min(3, Math.max(0, lvl - 5));
-  const keepH = lvl === 1 ? 0.19 : lvl === 2 ? 0.25 : lvl === 3 ? 0.31 : lvl === 4 ? 0.37 : 0.43 + lvlExtra * 0.03;
-  const towers = [
-    { x: -0.06, z: -0.1, w: 0.16 + Math.min(4, lvl - 1) * 0.012, h: keepH, roof: 0.11 + Math.min(4, lvl - 1) * 0.012, spire: lvl >= 3, flag: lvl >= 3 },
-    { x: -0.18, z: 0.02, w: 0.11 + Math.min(3, lvl - 1) * 0.01, h: 0.13 + Math.min(4, lvl - 1) * 0.022, roof: 0.08 + Math.min(3, lvl - 1) * 0.01 },
+  const keepScale = 0.36 + Math.min(4, lvl - 1) * 0.042 + lvlExtra * 0.02;
+  const wingScale = 0.22 + Math.min(4, lvl - 1) * 0.022;
+
+  // All structures placed in non-overlapping back-left slots keeping >=0.30 clearance from (0.21, 0.21)
+  const nodes = [
+    { kind: 'keep', x: -0.17, z: -0.18, s: keepScale, flag: lvl >= 2 },
+    { kind: 'wing', x: -0.29, z: 0.02, s: wingScale, ry: 0.4 },
   ];
   if (lvl >= 2) {
-    towers.push({ x: 0.09, z: -0.04, w: 0.14, h: 0.2, roof: 0.11 });
-    towers.push({ x: -0.19, z: -0.17, w: 0.13, h: 0.21, roof: 0.11 });
+    nodes.push({ kind: 'wing', x: 0.09, z: -0.27, s: wingScale * 1.05, ry: -0.35 });
+    nodes.push({ kind: 'sub', x: -0.29, z: -0.14, s: wingScale * 0.92, ry: 0.2 });
   }
   if (lvl >= 3) {
-    towers.push({ x: 0.1, z: -0.19, w: 0.14, h: 0.24, roof: 0.11 });
+    nodes.push({ kind: 'spire', x: -0.07, z: -0.3, s: wingScale * 1.08, ry: 0.5 });
   }
   if (lvl >= 4) {
-    towers.push({ x: -0.25, z: -0.06, w: 0.12, h: 0.27, roof: 0.11 });
-    towers.push({ x: -0.05, z: -0.24, w: 0.13, h: 0.3, roof: 0.12, spire: true });
+    nodes.push({ kind: 'wing', x: 0.23, z: -0.28, s: wingScale * 1.05, ry: -0.6 });
+    nodes.push({ kind: 'spire', x: -0.18, z: -0.29, s: wingScale * 1.12, ry: 0.1 });
   }
   if (lvl >= 5) {
-    towers.push({ x: 0.22, z: -0.13, w: 0.14, h: 0.34, roof: 0.13, spire: true });
-    towers.push({ x: -0.24, z: -0.22, w: 0.12, h: 0.29, roof: 0.11 });
+    nodes.push({ kind: 'sub', x: -0.29, z: 0.17, s: wingScale * 1.02, ry: 0.8 });
+    nodes.push({ kind: 'spire', x: 0.05, z: -0.32, s: wingScale * 1.16, ry: -0.2 });
   }
 
-  for (let i = 0; i < towers.length; i++) {
-    const t = towers[i];
-    addBox(parts, t.w, t.h, t.w, t.x, baseY + t.h / 2, t.z, i % 2 === 0 ? cream : 0xead8b1);
-    addBox(parts, t.w + 0.018, 0.026, t.w + 0.018, t.x, baseY + t.h - 0.013, t.z, accentDark);
-    addCone(parts, t.w * 0.86, t.roof, t.x, baseY + t.h + t.roof / 2, t.z, accent, 4, Math.PI / 4);
-    addBox(parts, t.w * 0.3, 0.06, 0.018, t.x, baseY + 0.03, t.z + t.w / 2 + 0.004, 0x3b2618);
-    if (t.h > 0.2) {
-      addBox(parts, 0.03, 0.036, 0.014, t.x - t.w * 0.22, baseY + t.h * 0.65, t.z + t.w / 2 + 0.004, 0xffe680);
-      addBox(parts, 0.03, 0.036, 0.014, t.x + t.w * 0.22, baseY + t.h * 0.65, t.z + t.w / 2 + 0.004, 0xffe680);
+  const recolorCastle = (colBase, colRoof) => (hex, i, n) => {
+    const r = (hex >> 16) & 255;
+    const b = hex & 255;
+    if (b > r + 25) return colRoof;
+    return i >= n - 2 ? pal.base : colBase;
+  };
+
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    const bodyCol = i % 2 === 0 ? pal.wall : pal.alt;
+    const nodeStartIdx = parts.length;
+    if (style === 'anthill') {
+      const id = nd.kind === 'wing' ? 'mound_brood' : nd.kind === 'sub' ? 'mound_cocoon' : 'mound_termite';
+      const sc = nd.kind === 'wing' ? nd.s * 0.82 : nd.s;
+      stampMesh(parts, id, {
+        x: nd.x,
+        y: baseY,
+        z: nd.z,
+        ry: nd.ry || 0,
+        scale: sc,
+        sy: nd.kind === 'keep' ? 1.18 : 1.05,
+        mapColor: (hex, idx, n) => (idx === n - 1 ? accentHex : mixHexRgb(hex, bodyCol, 0.45)),
+      });
+    } else if (style === 'timber') {
+      const id = nd.kind === 'keep' ? 'bldg_mushroom_hut' : nd.kind === 'spire' ? 'mound_wasp' : 'mound_beehive';
+      stampMesh(parts, id, {
+        x: nd.x,
+        y: baseY,
+        z: nd.z,
+        ry: nd.ry || 0,
+        scale: nd.s * (nd.kind === 'keep' ? 0.92 : 0.85),
+        mapColor: (hex, idx) => (idx === 0 ? pal.roof : mixHexRgb(hex, bodyCol, 0.35)),
+      });
+    } else if (style === 'carapace') {
+      const id = nd.kind === 'keep' ? 'bldg_castle' : 'bldg_tower';
+      stampMesh(parts, id, {
+        x: nd.x,
+        y: baseY,
+        z: nd.z,
+        ry: nd.ry || 0,
+        scale: nd.s * (nd.kind === 'keep' ? 0.95 : 0.88),
+        mapColor: recolorCastle(bodyCol, accentHex),
+      });
+    } else if (style === 'aquatic') {
+      const id = nd.kind === 'keep' ? 'bldg_tower' : nd.kind === 'sub' ? 'bldg_dock' : 'mound_beehive';
+      stampMesh(parts, id, {
+        x: nd.x,
+        y: baseY,
+        z: nd.z,
+        ry: nd.ry || 0,
+        scale: nd.s * 0.88,
+        mapColor: id === 'bldg_tower' ? recolorCastle(pal.alt, accentHex) : (hex, idx) => (idx === 0 ? accentHex : hex),
+      });
+    } else if (style === 'grotto') {
+      const id = nd.kind === 'keep' ? 'prop_crystal_col' : nd.kind === 'spire' ? 'prop_crystal' : 'prop_mushroom_glow';
+      stampMesh(parts, id, {
+        x: nd.x,
+        y: baseY,
+        z: nd.z,
+        ry: nd.ry || 0,
+        scale: nd.s * (nd.kind === 'keep' ? 1.05 : 0.92),
+        mapColor: (hex, idx) => {
+          if (idx === 0) return pal.roof;
+          if (idx === 1) return tribe === 'lanterns' ? 0xfbbf24 : accentHex;
+          return mixHexRgb(hex, pal.wall, 0.55);
+        },
+      });
+    } else if (style === 'monolith') {
+      const id = nd.kind === 'keep' ? 'bldg_headframe' : nd.kind === 'spire' ? 'bldg_tower' : 'bldg_smelter';
+      stampMesh(parts, id, {
+        x: nd.x,
+        y: baseY,
+        z: nd.z,
+        ry: nd.ry || 0,
+        scale: nd.s * (nd.kind === 'keep' ? 1.02 : 0.88),
+        mapColor: id === 'bldg_headframe'
+          ? (hex, idx) => (idx === 0 ? accentHex : mixHexRgb(hex, bodyCol, 0.4))
+          : recolorCastle(bodyCol, accentHex),
+      });
+    } else {
+      // Atelier (Picasso): crisp cubist studio pavilion & painted towers
+      const id = nd.kind === 'keep' ? 'bldg_market' : 'bldg_tower';
+      stampMesh(parts, id, {
+        x: nd.x,
+        y: baseY,
+        z: nd.z,
+        ry: nd.ry || 0.25,
+        scale: nd.s * (nd.kind === 'keep' ? 0.96 : 0.88),
+        mapColor: recolorCastle(i % 2 === 0 ? 0xf8fafc : 0xffe4f2, accentHex),
+      });
     }
-    if (t.spire) {
-      addBox(parts, 0.024, 0.065, 0.024, t.x, baseY + t.h + t.roof + 0.022, t.z, gold);
-    }
-    if (t.flag) {
-      addBox(parts, 0.014, 0.11, 0.014, t.x, baseY + t.h + t.roof + 0.075, t.z, 0x5c3a1d);
-      addBox(parts, 0.09, 0.048, 0.014, t.x + 0.045, baseY + t.h + t.roof + 0.105, t.z, accent);
+
+    if (nd.flag) {
+      let keepTopY = baseY + nd.s * 0.6;
+      for (let pi = nodeStartIdx; pi < parts.length; pi++) {
+        const pAttr = parts[pi][0]?.getAttribute('position');
+        if (!pAttr) continue;
+        for (let vi = 0; vi < pAttr.count; vi++) {
+          const py = pAttr.getY(vi);
+          if (py > keepTopY) keepTopY = py;
+        }
+      }
+      const poleY = keepTopY - 0.015;
+      addCyl(parts, 0.011, 0.11, nd.x, poleY + 0.055, nd.z, 0x5c3a1d, 4);
+      addBox(parts, 0.085, 0.045, 0.014, nd.x + 0.04, poleY + 0.09, nd.z, accentHex);
     }
   }
 
-  addCone(parts, 0.048, 0.095, -0.23, baseY + 0.045, 0.19, 0x1aa433, 5);
-  if (lvl >= 3) addCone(parts, 0.045, 0.09, 0.23, baseY + 0.045, -0.02, 0x22b83e, 5);
+  // Framing tree outside all mound & courtyard slots
+  stampMesh(parts, 'tree_cone', {
+    x: -0.33,
+    y: baseY,
+    z: -0.06,
+    scale: 0.15,
+    mapColor: mapTreeColor(cli, 0),
+  });
 
   if (m.wall) {
-    const wy = 0.09;
-    const wh = 0.13;
-    addBox(parts, 0.84, wh, 0.06, 0, wy + wh / 2, 0.4, wallStone);
-    addBox(parts, 0.84, wh, 0.06, 0, wy + wh / 2, -0.4, wallStone);
-    addBox(parts, 0.06, wh, 0.84, -0.4, wy + wh / 2, 0, wallStone);
-    addBox(parts, 0.06, wh, 0.84, 0.4, wy + wh / 2, 0, wallStone);
-    for (const cx of [-0.4, 0.4]) {
-      for (const cz of [-0.4, 0.4]) {
-        addBox(parts, 0.11, wh + 0.05, 0.11, cx, wy + (wh + 0.05) / 2, cz, wallDark);
-      }
+    // Fortified outer parapet leaving front-right courtyard opening (x > -0.04 && z > -0.04) clear even for Giants
+    const wy = 0.095;
+    const wh = 0.125;
+    const rCol = pal.wall;
+    const bCol = accentDark;
+    addBox(parts, 0.84, wh, 0.055, 0, wy + wh / 2, -0.4, rCol);
+    addBox(parts, 0.055, wh, 0.84, -0.4, wy + wh / 2, 0, rCol);
+    addBox(parts, 0.055, wh, 0.31, 0.4, wy + wh / 2, -0.245, rCol);
+    addBox(parts, 0.31, wh, 0.055, -0.245, wy + wh / 2, 0.4, rCol);
+    for (const [cx, cz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, -0.075], [-0.075, 0.4]]) {
+      addBox(parts, 0.09, wh + 0.045, 0.09, cx, wy + (wh + 0.045) / 2, cz, bCol);
     }
   }
 
   if (m.shop) {
-    addBox(parts, 0.14, 0.11, 0.14, -0.24, baseY + 0.055, -0.22, 0xc78942);
-    addCone(parts, 0.1, 0.075, -0.24, baseY + 0.145, -0.22, gold, 6);
+    stampMesh(parts, 'bldg_smelter', {
+      x: -0.29,
+      y: baseY,
+      z: -0.29,
+      scale: 0.2,
+      mapColor: recolorCastle(0xc78942, gold),
+    });
   }
 
   const parkCount = Math.min(3, m.parks || 0);
-  const parkSpots = [[0.25, -0.24], [-0.26, 0.16], [0.26, 0.03]];
+  const parkSpots = [[0.31, -0.14], [-0.15, 0.29], [-0.3, 0.3]];
   for (let i = 0; i < parkCount; i++) {
     const [px, pz] = parkSpots[i];
-    addBox(parts, 0.1, 0.07, 0.1, px, baseY + 0.035, pz, wallStone);
-    addCone(parts, 0.055, 0.18, px, baseY + 0.16, pz, gold, 4, Math.PI / 4);
+    stampMesh(parts, 'prop_obelisk', {
+      x: px,
+      y: baseY,
+      z: pz,
+      scale: 0.21,
+      mapColor: (hex, idx) => (idx === 0 ? gold : 0x94a3b8),
+    });
   }
 
   const mesh = new THREE.Mesh(paint(parts), mats?.solid || MAT_SOLID);
@@ -656,33 +891,63 @@ function addMountain(parts, cli, x, z, seed, hasBuilding = false) {
   parts.push([xf(MTN_SNOW, x, h * 0.78 + 0.002, z, 0, ry, 0, r, h * 0.44, r), cli.snow]);
 }
 
+function addTreeShape(parts, cli, wx, wz, th, tr, i) {
+  const st = cli.style;
+  if (st === 'grotto' || st === 'lanterns') {
+    const mushroomCol = i % 2 === 0 ? cli.treeA : cli.treeB;
+    stampMesh(parts, 'prop_mushroom_glow', {
+      x: wx,
+      y: 0,
+      z: wz,
+      ry: i * 0.9,
+      scale: th * 1.02,
+      sx: 1.1,
+      sz: 1.1,
+      mapColor: (hex, idx) => (idx === 0 ? mushroomCol : idx === 1 ? cli.snow : cli.trunk),
+    });
+    return;
+  }
+  const treeId = st === 'diving' || st === 'skaters'
+    ? 'tree_palm'
+    : st === 'picasso'
+      ? 'tree_cone'
+      : (st === 'sticks' || st === 'cicadas' || st === 'bertholdia' || st === 'clearing' || st === 'weevils' || st === 'cleanup')
+        ? 'tree_oak'
+        : (st === 'ironclads' && i % 2 === 0 ? 'tree_oak' : 'tree_pine');
+  const scale = treeId === 'tree_palm' ? th * 0.95 : th * 1.12;
+  stampMesh(parts, treeId, {
+    x: wx,
+    y: 0,
+    z: wz,
+    ry: i * 0.85,
+    scale,
+    sx: 0.92 + tr * 2.5,
+    sz: 0.92 + tr * 2.5,
+    mapColor: mapTreeColor(cli, i),
+  });
+}
+
 function addForest(parts, cli, x, z, seed, opts = true) {
   const { dense = true, hasAphids = false, hasRoad = false } = typeof opts === 'boolean' ? { dense: opts } : (opts || {});
-  const darkA = 0x146c2e;
-  const darkB = 0x1b8036;
-  const darkC = 0x0f5624;
 
   if (hasAphids) {
-    // Frame the back/outer rim so the sunlit central clearing showcases the golden aphids
+    // Frame the outer rim so the sunlit clearing showcases sculpted wild aphids
     const rim = [
-      [-0.31, -0.28, 0.24, 0.072],
-      [0.3, -0.29, 0.23, 0.07],
-      [-0.34, 0.16, 0.19, 0.062],
-      [0.34, 0.14, 0.2, 0.064],
+      [-0.31, -0.28, 0.25, 0.06],
+      [0.3, -0.29, 0.24, 0.06],
+      [-0.34, 0.18, 0.21, 0.05],
+      [0.34, 0.16, 0.22, 0.05],
     ];
     rim.forEach(([ox, oz, th, tr], i) => {
-      const col = i % 2 === 0 ? darkA : darkB;
-      addCyl(parts, 0.018, th * 0.45, x + ox, th * 0.22, z + oz, cli.trunk, 4);
-      addCone(parts, tr * 1.15, th * 0.65, x + ox, th * 0.58, z + oz, col, 5, i * 0.6);
-      addCone(parts, tr * 0.82, th * 0.55, x + ox, th * 0.88, z + oz, darkC, 5, i * 0.9);
+      addTreeShape(parts, cli, x + ox, z + oz, th, tr, i);
     });
     return;
   }
 
-  const count = dense ? 7 : 4;
+  const count = dense ? 6 : 4;
   for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + hash2(seed + i, 1, 7) * 0.6;
-    const rad = dense ? 0.22 + hash2(seed + i, 2, 11) * 0.16 : 0.28 + hash2(seed + i, 2, 11) * 0.08;
+    const a = (i / count) * Math.PI * 2 + hash2(seed + i, 1, 7) * 0.55;
+    const rad = dense ? 0.21 + hash2(seed + i, 2, 11) * 0.14 : 0.26 + hash2(seed + i, 2, 11) * 0.07;
     let ox = Math.cos(a) * rad;
     let oz = Math.sin(a) * rad;
     if (hasRoad && Math.hypot(ox, oz) < 0.24) {
@@ -690,192 +955,357 @@ function addForest(parts, cli, x, z, seed, opts = true) {
       ox *= sc;
       oz *= sc;
     }
-    const th = 0.18 + hash2(seed + i, 3, 19) * 0.12;
-    const tr = 0.062 + hash2(seed + i, 4, 29) * 0.025;
-    const col = i % 3 === 0 ? darkC : i % 2 === 0 ? darkA : darkB;
-
-    addCyl(parts, 0.02, th * 0.45, x + ox, th * 0.22, z + oz, cli.trunk, 4);
-    if (cli.style === 'ironclads' && i % 3 === 0) {
-      parts.push([xf(DOD0, x + ox, th * 0.72, z + oz, 0, i, 0, tr * 1.15, tr * 0.9, tr * 1.15), col]);
-    } else {
-      addCone(parts, tr * 1.15, th * 0.65, x + ox, th * 0.58, z + oz, col, 5, i * 0.6);
-      addCone(parts, tr * 0.82, th * 0.55, x + ox, th * 0.88, z + oz, i % 2 === 0 ? darkB : col, 5, i * 0.9);
-    }
+    const th = 0.2 + hash2(seed + i, 3, 19) * 0.1;
+    const tr = 0.04 + hash2(seed + i, 4, 29) * 0.025;
+    addTreeShape(parts, cli, x + ox, z + oz, th, tr, i);
   }
   if (dense && !hasRoad) {
-    // Fallen mossy log so plain woods read clearly as timberland
-    addBox(parts, 0.18, 0.045, 0.05, x + 0.04, 0.022, z + 0.16, cli.trunk, 0.35);
+    stampMesh(parts, 'prop_log', {
+      x: x + 0.03,
+      y: 0,
+      z: z + 0.14,
+      ry: 0.45,
+      scale: 0.22,
+      mapColor: () => cli.trunk,
+    });
   }
 }
 
 function addResource(parts, res, x, z) {
   if (res === 'crumb') {
-    const offs = [[-0.14, 0.1], [0.15, -0.09], [-0.02, -0.18]];
-    for (let i = 0; i < offs.length; i++) {
-      const [ox, oz] = offs[i];
-      addCyl(parts, 0.015, 0.06, x + ox, 0.03, z + oz, 0x56391d, 4);
-      parts.push([xf(DOD0, x + ox, 0.09, z + oz, 0.2, i, 0, 0.075, 0.075, 0.075), i === 1 ? 0xffe44d : 0x8ef729]);
-    }
+    // Sculpted pastry crumbs & wild blackberry treat on a leaf platter
+    addCyl(parts, 0.17, 0.018, x, 0.009, z, 0x5c3e24, 8);
+    stampMesh(parts, 'prop_croissant', { x: x - 0.07, y: 0.018, z: z + 0.05, ry: 0.5, scale: 0.2 });
+    stampMesh(parts, 'prop_berry', { x: x + 0.09, y: 0.018, z: z - 0.05, ry: -0.4, scale: 0.16 });
   } else if (res === 'aphid') {
-    // Broad emerald host leaves in the clearing topped with 3 golden-amber honeydew aphids
-    addBox(parts, 0.28, 0.02, 0.2, x - 0.06, 0.015, z + 0.05, 0x22a84a, 0.35);
-    addBox(parts, 0.26, 0.02, 0.18, x + 0.07, 0.018, z - 0.04, 0x2ecc71, -0.45);
+    // Broad emerald host leaves topped with 3 sculpted golden-amber honeydew aphids
+    addBox(parts, 0.28, 0.02, 0.2, x - 0.05, 0.015, z + 0.05, 0x22a84a, 0.35);
+    addBox(parts, 0.26, 0.02, 0.18, x + 0.06, 0.018, z - 0.04, 0x2ecc71, -0.45);
     const bugs = [
-      [-0.13, 0.08, 0.3, 0xff9f1c],
-      [0.13, 0.04, -0.5, 0xffb703],
-      [-0.01, -0.1, 0.9, 0xff9f1c],
+      [-0.12, 0.08, 0.3, 0xff9f1c, 0x78350f],
+      [0.12, 0.04, -0.5, 0xffb703, 0x78350f],
+      [-0.01, -0.09, 0.9, 0xfacc15, 0x713f12],
     ];
-    for (const [ox, oz, ry, col] of bugs) {
-      const bx = x + ox;
-      const bz = z + oz;
-      parts.push([xf(ICO0, bx, 0.088, bz, 0, ry, 0, 0.095, 0.078, 0.12), col]);
-      const hx = bx + Math.sin(ry) * 0.09;
-      const hz = bz + Math.cos(ry) * 0.09;
-      parts.push([xf(ICO0, hx, 0.085, hz, 0, ry, 0, 0.046, 0.042, 0.048), 0x451a03]);
-      addBox(parts, 0.014, 0.014, 0.06, hx - 0.018, 0.11, hz + 0.02, 0x451a03, ry + 0.4);
-      addBox(parts, 0.014, 0.014, 0.06, hx + 0.018, 0.11, hz + 0.02, 0x451a03, ry - 0.4);
-      const gx = bx - Math.sin(ry) * 0.06;
-      const gz = bz - Math.cos(ry) * 0.06;
-      parts.push([xf(ICO0, gx, 0.145, gz, 0, 0, 0, 0.044, 0.044, 0.044), 0xfff6a1]);
+    for (const [ox, oz, ry, col, legCol] of bugs) {
+      stampMesh(parts, 'bug_aphid', {
+        x: x + ox,
+        y: 0.024,
+        z: z + oz,
+        ry,
+        scale: 0.16,
+        mapColor: (hex, idx) => (idx === 0 ? col : idx === 1 ? 0xfff6a1 : legCol),
+      });
     }
   } else if (res === 'fish') {
-    addCyl(parts, 0.15, 0.015, x, -0.055, z, 0xc7f4ff, 6);
-    parts.push([xf(ICO0, x - 0.02, -0.01, z, 0.3, 0.5, 0.4, 0.05, 0.035, 0.1), 0x88e5ff]);
+    addCyl(parts, 0.19, 0.014, x, -0.052, z, 0xc7f4ff, 8);
+    addCyl(parts, 0.11, 0.016, x, -0.044, z, 0xe0f2fe, 8);
+    stampMesh(parts, 'prop_fish', {
+      x: x - 0.04,
+      y: -0.045,
+      z: z + 0.02,
+      ry: 0.55,
+      rz: 0.35,
+      scale: 0.22,
+      mapColor: (hex, idx) => (idx % 2 === 0 ? 0x38bdf8 : 0xfb923c),
+    });
+    stampMesh(parts, 'prop_fish', {
+      x: x + 0.07,
+      y: -0.052,
+      z: z - 0.04,
+      ry: -0.7,
+      rz: 0.2,
+      scale: 0.17,
+      mapColor: (hex, idx) => (idx % 2 === 0 ? 0x7dd3fc : 0xfde047),
+    });
   } else if (res === 'quartz') {
-    const cols = [0xff5cd6, 0xc76bff, 0x6cecff];
-    for (let i = 0; i < 3; i++) {
-      const ox = (i - 1) * 0.14;
-      const oz = i === 1 ? 0.24 : 0.16;
-      parts.push([xf(CONE4, x + ox, 0.12, z + oz, 0.25, i * 0.8, (i - 1) * 0.35, 0.055, 0.18, 0.055), cols[i]]);
-    }
+    addCyl(parts, 0.2, 0.036, x, 0.018, z + 0.12, 0x64748b, 6);
+    stampMesh(parts, 'prop_crystal', {
+      x,
+      y: 0.032,
+      z: z + 0.12,
+      scale: 0.34,
+      mapColor: (hex, idx) => ([0xe879f9, 0x6cecff, 0xc084fc, 0xf0abfc][idx % 4]),
+    });
   }
 }
 
 export function addBuildingMeshParts(parts, b, x, z, ownerIdx, seed) {
   const accent = ownerIdx != null && ownerIdx >= 0 ? COLORS[ownerIdx % COLORS.length] : '#f59e0b';
+  const accentHex = new THREE.Color(accent).getHex();
+  // Rock buildings perch flush atop the truncated mountain peak instead of sinking at y=0.25
+  const my = mountainHeight(seed, true) - 0.004;
+  const recolorBldg = (wallCol, roofCol) => (hex, idx, n) => {
+    const r = (hex >> 16) & 255;
+    const bl = hex & 255;
+    if (bl > r + 25) return roofCol;
+    return idx >= n - 2 ? 0x64748b : wallCol;
+  };
+
   if (b === 'garden') {
-    addBox(parts, 0.62, 0.04, 0.62, x, 0.02, z, 0x5c3e24);
-    for (const [ox, oz, s, c] of [[-0.15, -0.1, 1.0, 0x9b5de5], [0.16, 0.08, 0.85, 0xf15bb5], [0.02, 0.18, 0.72, 0xfee440]]) {
-      addCyl(parts, 0.035 * s, 0.12 * s, x + ox, 0.08 * s, z + oz, 0xf4ecd8, 6);
-      addCone(parts, 0.1 * s, 0.08 * s, x + ox, 0.15 * s, z + oz, c, 6);
-    }
+    addBox(parts, 0.62, 0.038, 0.62, x, 0.019, z, 0x5c3e24);
+    addBox(parts, 0.5, 0.025, 0.5, x, 0.044, z, 0x3b2a19);
+    stampMesh(parts, 'prop_mushroom_clust', {
+      x: x - 0.08,
+      y: 0.054,
+      z: z - 0.04,
+      scale: 0.3,
+      mapColor: (hex, idx) => (idx % 3 === 0 ? 0x9b5de5 : idx % 3 === 1 ? 0xf15bb5 : 0xf4ecd8),
+    });
+    stampMesh(parts, 'prop_mushroom_glow', {
+      x: x + 0.14,
+      y: 0.054,
+      z: z + 0.11,
+      scale: 0.24,
+      mapColor: (hex, idx) => (idx === 0 ? 0xfee440 : 0xf4ecd8),
+    });
   } else if (b === 'tap') {
-    addCyl(parts, 0.07, 0.22, x - 0.06, 0.11, z - 0.04, 0x724923, 6);
-    addCone(parts, 0.2, 0.22, x - 0.06, 0.28, z - 0.04, 0x1ea838, 6);
-    addCyl(parts, 0.075, 0.11, x + 0.14, 0.055, z + 0.12, 0xbd7a2c, 6);
-    addBox(parts, 0.12, 0.03, 0.03, x + 0.04, 0.1, z + 0.04, 0xffc633);
+    addBox(parts, 0.56, 0.03, 0.52, x, 0.015, z, 0x4d341f);
+    stampMesh(parts, 'tree_oak', {
+      x: x - 0.08,
+      y: 0.028,
+      z: z - 0.05,
+      scale: 0.34,
+      mapColor: (hex) => ((hex & 0xff) >= ((hex >> 16) & 0xff) ? 0x1ea838 : 0x724923),
+    });
+    addCyl(parts, 0.075, 0.115, x + 0.14, 0.08, z + 0.11, 0xbd7a2c, 6);
+    addCyl(parts, 0.082, 0.02, x + 0.14, 0.125, z + 0.11, 0x475569, 6);
+    addBox(parts, 0.12, 0.026, 0.026, x + 0.04, 0.115, z + 0.04, 0xffc633, -0.7);
   } else if (b === 'mine') {
-    addBox(parts, 0.34, 0.04, 0.24, x, 0.02, z + 0.24, 0x6b4728);
-    addBox(parts, 0.05, 0.22, 0.05, x - 0.14, 0.11, z + 0.26, 0x8d5f35);
-    addBox(parts, 0.05, 0.22, 0.05, x + 0.14, 0.11, z + 0.26, 0x8d5f35);
-    addBox(parts, 0.34, 0.05, 0.06, x, 0.22, z + 0.26, 0x9e6c3d);
-    addBox(parts, 0.14, 0.09, 0.12, x, 0.07, z + 0.3, 0x4b5563);
-    addBox(parts, 0.1, 0.04, 0.09, x, 0.12, z + 0.3, 0xe879f9);
+    addBox(parts, 0.44, 0.032, 0.42, x, my + 0.016, z, 0x6b4728);
+    stampMesh(parts, 'bldg_headframe', {
+      x: x - 0.03,
+      y: my + 0.03,
+      z: z - 0.02,
+      scale: 0.38,
+      mapColor: (hex, idx) => (idx === 0 ? 0x92400e : hex),
+    });
+    stampMesh(parts, 'prop_crystal', {
+      x: x + 0.11,
+      y: my + 0.03,
+      z: z + 0.1,
+      scale: 0.16,
+      mapColor: (hex, idx) => (idx % 2 === 0 ? 0xe879f9 : 0x6cecff),
+    });
   } else if (b === 'port') {
-    addBox(parts, 0.56, 0.05, 0.42, x, 0.01, z, 0x9e6835);
-    for (const [px, pz] of [[-0.24, -0.18], [0.24, -0.18], [-0.24, 0.18], [0.24, 0.18]]) {
-      addCyl(parts, 0.035, 0.2, x + px, -0.02, z + pz, 0x69421f, 6);
-    }
-    addCyl(parts, 0.022, 0.3, x + 0.18, 0.15, z - 0.1, 0x5c3a1d, 4);
-    addBox(parts, 0.14, 0.1, 0.02, x + 0.11, 0.24, z - 0.1, accent);
+    stampMesh(parts, 'bldg_dock', { x, y: -0.055, z, scale: 0.62 });
+    addCyl(parts, 0.02, 0.3, x + 0.18, 0.16, z - 0.12, 0x5c3a1d, 6);
+    addBox(parts, 0.15, 0.095, 0.02, x + 0.11, 0.26, z - 0.12, accentHex);
   } else if (b === 'compost') {
-    addBox(parts, 0.54, 0.06, 0.54, x, 0.03, z, 0x6c4c29);
-    addCone(parts, 0.25, 0.18, x, 0.12, z, 0x4f772d, 6);
-    addCone(parts, 0.16, 0.12, x, 0.21, z, 0x90be6d, 5);
+    addBox(parts, 0.56, 0.045, 0.56, x, 0.022, z, 0x6c4c29);
+    for (const [px, pz, w, d] of [[0, 0.24, 0.5, 0.045], [0, -0.24, 0.5, 0.045], [-0.24, 0, 0.045, 0.5], [0.24, 0, 0.045, 0.5]]) {
+      addBox(parts, w, 0.1, d, x + px, 0.085, z + pz, 0x854d0e);
+    }
+    addDome(parts, 0.21, 0.17, 0.21, x, 0.045, z, 0x4f772d);
+    stampMesh(parts, 'prop_mushroom_clust', { x: x + 0.04, y: 0.14, z, scale: 0.16 });
   } else if (b === 'works') {
-    addBox(parts, 0.58, 0.04, 0.5, x, 0.02, z, 0x7c5832);
-    addCyl(parts, 0.13, 0.18, x - 0.12, 0.11, z, 0xd98a2b, 6);
-    addCyl(parts, 0.11, 0.15, x + 0.14, 0.095, z + 0.06, 0xffca3a, 6);
+    addBox(parts, 0.58, 0.035, 0.52, x, 0.017, z, 0x7c5832);
+    stampMesh(parts, 'bldg_mill', {
+      x: x - 0.05,
+      y: 0.032,
+      z: z - 0.02,
+      scale: 0.44,
+      mapColor: recolorBldg(0xd98a2b, 0xffca3a),
+    });
+    addCyl(parts, 0.085, 0.14, x + 0.17, 0.1, z + 0.12, 0xfbbf24, 6);
   } else if (b === 'kiln') {
-    addCyl(parts, 0.24, 0.16, x, 0.08, z, 0xb54b2c, 6);
-    addCone(parts, 0.24, 0.18, x, 0.22, z, 0x8f371e, 6);
-    addCyl(parts, 0.07, 0.18, x, 0.32, z, 0x4b5563, 6);
-    addBox(parts, 0.12, 0.09, 0.04, x, 0.06, z + 0.22, 0xff922b);
+    addBox(parts, 0.56, 0.038, 0.54, x, 0.019, z, 0x57534e);
+    stampMesh(parts, 'bldg_kiln', {
+      x,
+      y: 0.036,
+      z,
+      scale: 0.4,
+      mapColor: (hex, idx) => (idx === 2 ? 0xff922b : hex),
+    });
   } else if (b === 'brood') {
-    addCone(parts, 0.28, 0.24, x, 0.12, z, 0xd97706, 6);
-    addBox(parts, 0.14, 0.1, 0.06, x, 0.05, z + 0.22, 0x451a03);
-    parts.push([xf(ICO0, x - 0.15, 0.07, z + 0.18, 0, 0, 0, 0.07, 0.05, 0.07), 0xfde68a]);
+    addCyl(parts, 0.28, 0.036, x, 0.018, z, 0x7c2d12, 8);
+    stampMesh(parts, 'mound_brood', {
+      x: x - 0.03,
+      y: 0.034,
+      z: z - 0.02,
+      scale: 0.42,
+      mapColor: (hex, idx) => (idx === 0 ? 0xd97706 : hex),
+    });
+    stampMesh(parts, 'mound_cocoon', { x: x + 0.14, y: 0.034, z: z + 0.12, ry: 0.5, scale: 0.18, mapColor: () => 0xfde68a });
+    stampMesh(parts, 'mound_cocoon', { x: x - 0.14, y: 0.034, z: z + 0.15, ry: -0.3, scale: 0.16, mapColor: () => 0xfbbf24 });
   } else if (b === 'stone') {
-    addBox(parts, 0.62, 0.09, 0.62, x, 0.045, z, 0x8b95a8);
-    addBox(parts, 0.44, 0.1, 0.44, x, 0.14, z, 0xa8b3c7);
-    addBox(parts, 0.22, 0.12, 0.22, x, 0.24, z, 0xcbd5e1);
+    addBox(parts, 0.46, 0.036, 0.46, x, my + 0.018, z, 0x64748b);
+    stampMesh(parts, 'bldg_castle', {
+      x,
+      y: my + 0.034,
+      z,
+      scale: 0.42,
+      mapColor: recolorBldg(0xcbd5e1, accentHex),
+    });
   } else if (b === 'canopy') {
     addForest(parts, CLIMATE_3D.sticks, x, z, seed, false);
-    addBox(parts, 0.48, 0.05, 0.48, x, 0.18, z, 0xa1622e);
-    addCone(parts, 0.24, 0.16, x, 0.28, z, 0x22c55e, 4, Math.PI / 4);
+    addBox(parts, 0.44, 0.036, 0.44, x, 0.14, z, 0xa1622e);
+    stampMesh(parts, 'bldg_mushroom_hut', {
+      x,
+      y: 0.156,
+      z,
+      scale: 0.3,
+      mapColor: (hex, idx) => (idx === 0 ? 0x22c55e : hex),
+    });
   } else if (b === 'vent') {
-    addCone(parts, 0.26, 0.24, x, 0.12, z, 0xca8a04, 6);
-    addCone(parts, 0.14, 0.14, x, 0.23, z, 0xfef08a, 6);
+    addCyl(parts, 0.28, 0.036, x, 0.018, z, 0x44403c, 8);
+    stampMesh(parts, 'mound_termite', {
+      x: x - 0.03,
+      y: 0.034,
+      z: z - 0.02,
+      scale: 0.4,
+      mapColor: (hex, idx) => (idx === 0 ? 0xca8a04 : idx === 2 ? 0xfef08a : 0x57534e),
+    });
+    addCyl(parts, 0.06, 0.13, x + 0.16, 0.09, z + 0.12, 0xf59e0b, 6);
   } else if (b === 'granary') {
-    addCyl(parts, 0.2, 0.22, x, 0.11, z, 0xb47b3c, 6);
-    addCone(parts, 0.23, 0.14, x, 0.27, z, 0xfbbf24, 6);
-    addBox(parts, 0.1, 0.1, 0.04, x, 0.05, z + 0.19, 0x451a03);
+    addBox(parts, 0.48, 0.034, 0.46, x, 0.017, z, 0x78350f);
+    stampMesh(parts, 'bldg_granary', {
+      x: x - 0.02,
+      y: 0.032,
+      z,
+      scale: 0.4,
+    });
+    stampMesh(parts, 'prop_croissant', { x: x + 0.16, y: 0.032, z: z + 0.12, ry: 0.4, scale: 0.14 });
   } else if (b === 'midden') {
-    addBox(parts, 0.54, 0.05, 0.54, x, 0.025, z, 0x5c3e24);
-    addCone(parts, 0.24, 0.16, x - 0.04, 0.11, z, 0x6b4c2e, 6);
-    addCone(parts, 0.14, 0.12, x + 0.12, 0.09, z + 0.1, 0x65a30d, 5);
+    addBox(parts, 0.56, 0.04, 0.56, x, 0.02, z, 0x5c3e24);
+    addDome(parts, 0.2, 0.15, 0.2, x - 0.04, 0.04, z - 0.02, 0x6b4c2e);
+    stampMesh(parts, 'prop_log', { x: x + 0.05, y: 0.04, z: z + 0.13, ry: 0.45, scale: 0.28 });
+    stampMesh(parts, 'prop_mushroom_clust', { x: x + 0.06, y: 0.11, z: z - 0.03, scale: 0.2 });
   } else if (b === 'gallery') {
-    addBox(parts, 0.62, 0.06, 0.56, x, 0.03, z, 0xe2e8f0);
-    addBox(parts, 0.44, 0.2, 0.06, x, 0.16, z - 0.14, 0xf8fafc);
-    addBox(parts, 0.34, 0.13, 0.075, x, 0.17, z - 0.14, 0xd6457f);
-    addBox(parts, 0.12, 0.1, 0.12, x + 0.14, 0.11, z + 0.12, 0xfde047);
+    addBox(parts, 0.6, 0.045, 0.56, x, 0.022, z, 0xe2e8f0);
+    stampMesh(parts, 'bldg_market', {
+      x: x - 0.05,
+      y: 0.044,
+      z: z - 0.04,
+      scale: 0.4,
+      mapColor: recolorBldg(0xf8fafc, 0xd6457f),
+    });
+    stampMesh(parts, 'prop_obelisk', {
+      x: x + 0.17,
+      y: 0.044,
+      z: z + 0.13,
+      scale: 0.24,
+      mapColor: (hex, idx) => (idx === 0 ? 0xfde047 : 0x94a3b8),
+    });
   } else if (b === 'gall') {
-    addBox(parts, 0.44, 0.04, 0.44, x, 0.02, z, 0x55361d);
-    parts.push([xf(ICO0, x - 0.1, 0.14, z + 0.04, 0, 0.2, 0, 0.12, 0.12, 0.12), 0xa855f7]);
-    parts.push([xf(ICO0, x + 0.12, 0.12, z - 0.06, 0, 0.7, 0, 0.1, 0.1, 0.1), 0xfbbf24]);
+    addBox(parts, 0.48, 0.036, 0.48, x, 0.018, z, 0x55361d);
+    stampMesh(parts, 'prop_stump', { x, y: 0.034, z, scale: 0.22, mapColor: () => 0x6b4423 });
+    stampMesh(parts, 'mound_wasp', { x: x - 0.08, y: 0.07, z: z + 0.04, scale: 0.22, mapColor: () => 0xa855f7 });
+    stampMesh(parts, 'mound_beehive', { x: x + 0.1, y: 0.06, z: z - 0.05, scale: 0.2, mapColor: () => 0xfbbf24 });
   } else if (b === 'weir') {
-    for (const [ox, oz, ry] of [[-0.14, 0, 0.45], [0.14, 0, -0.45]]) {
-      addBox(parts, 0.05, 0.18, 0.46, x + ox, 0.01, z + oz, 0x8d5f35, ry);
+    for (const [ox, oz, ry] of [[-0.15, 0, 0.45], [0.15, 0, -0.45]]) {
+      addBox(parts, 0.05, 0.16, 0.46, x + ox, 0.01, z + oz, 0x8d5f35, ry);
     }
-    addCyl(parts, 0.11, 0.18, x, 0.02, z - 0.12, 0xd97706, 6);
+    stampMesh(parts, 'mound_beehive', { x, y: -0.02, z: z - 0.1, scale: 0.2, mapColor: () => 0xd97706 });
+    stampMesh(parts, 'prop_fish', { x, y: 0.02, z: z + 0.09, ry: 0.3, scale: 0.18, mapColor: () => 0x38bdf8 });
   } else if (b === 'gravel') {
-    const my = 0.24;
-    addBox(parts, 0.36, 0.08, 0.32, x, my + 0.04, z, 0x9ca3af);
-    addCone(parts, 0.16, 0.15, x + 0.06, my + 0.14, z + 0.04, 0xd6d3d1, 5);
-    addBox(parts, 0.14, 0.1, 0.14, x - 0.1, my + 0.11, z - 0.04, 0x64748b);
+    addBox(parts, 0.44, 0.034, 0.42, x, my + 0.017, z, 0x9ca3af);
+    stampMesh(parts, 'bldg_smelter', {
+      x: x - 0.03,
+      y: my + 0.032,
+      z,
+      scale: 0.36,
+      mapColor: recolorBldg(0xd6d3d1, 0x64748b),
+    });
+    addCone(parts, 0.12, 0.13, x + 0.13, my + 0.09, z + 0.08, 0xd6d3d1, 5);
   } else if (b === 'aphidary') {
-    addBox(parts, 0.56, 0.04, 0.5, x, 0.02, z, 0x5c3e24);
-    addBox(parts, 0.44, 0.16, 0.38, x, 0.12, z, 0xa7f3d0);
-    addBox(parts, 0.48, 0.04, 0.42, x, 0.21, z, 0x854d0e);
-    parts.push([xf(ICO0, x - 0.1, 0.25, z + 0.08, 0, 0, 0, 0.06, 0.05, 0.06), 0xfbbf24]);
+    addBox(parts, 0.56, 0.036, 0.52, x, 0.018, z, 0x5c3e24);
+    addBox(parts, 0.44, 0.12, 0.38, x, 0.095, z, 0xa7f3d0);
+    addBox(parts, 0.48, 0.035, 0.42, x, 0.165, z, 0x854d0e);
+    stampMesh(parts, 'bug_aphid', {
+      x: x - 0.08,
+      y: 0.18,
+      z: z + 0.04,
+      ry: 0.4,
+      scale: 0.16,
+      mapColor: (hex, idx) => (idx === 0 ? 0x84cc16 : 0xfef08a),
+    });
+    stampMesh(parts, 'bug_aphid', {
+      x: x + 0.09,
+      y: 0.18,
+      z: z - 0.05,
+      ry: -0.6,
+      scale: 0.15,
+      mapColor: (hex, idx) => (idx === 0 ? 0xfbbf24 : 0xfff6a1),
+    });
   } else if (b === 'lamproom') {
-    const my = 0.24;
-    addCyl(parts, 0.18, 0.14, x, my + 0.07, z, 0x475569, 6);
-    addCyl(parts, 0.13, 0.11, x, my + 0.18, z, 0xfef08a, 6);
-    addCone(parts, 0.17, 0.1, x, my + 0.28, z, 0xf08a24, 6);
+    addBox(parts, 0.42, 0.03, 0.42, x, my + 0.015, z, 0x475569);
+    stampMesh(parts, 'gear_lantern', {
+      x,
+      y: my + 0.028,
+      z,
+      scale: 0.34,
+      mapColor: (hex, idx) => (idx === 2 ? 0xfef08a : idx === 0 ? 0xf08a24 : 0x334155),
+    });
   } else if (b === 'twignursery') {
-    addBox(parts, 0.46, 0.04, 0.46, x, 0.02, z, 0x4a321a);
-    addBox(parts, 0.34, 0.05, 0.06, x, 0.09, z + 0.06, 0x854d0e, 0.35);
-    addBox(parts, 0.34, 0.05, 0.06, x, 0.09, z - 0.06, 0x854d0e, -0.35);
-    parts.push([xf(ICO0, x, 0.14, z, 0, 0.2, 0, 0.09, 0.07, 0.12), 0xa3e635]);
+    addBox(parts, 0.48, 0.036, 0.48, x, 0.018, z, 0x4a321a);
+    stampMesh(parts, 'prop_log', { x: x - 0.02, y: 0.032, z: z + 0.04, ry: 0.4, scale: 0.32 });
+    stampMesh(parts, 'prop_log', { x: x + 0.02, y: 0.038, z: z - 0.04, ry: -0.8, scale: 0.32 });
+    stampMesh(parts, 'mound_cocoon', { x, y: 0.09, z, scale: 0.22, mapColor: () => 0xa3e635 });
   } else if (b === 'scalestore') {
-    addBox(parts, 0.56, 0.04, 0.52, x, 0.02, z, 0x593a44);
-    addBox(parts, 0.4, 0.18, 0.32, x, 0.13, z, 0x9f1239);
-    addCone(parts, 0.26, 0.13, x, 0.28, z, 0xfda4af, 4, Math.PI / 4);
+    addBox(parts, 0.56, 0.036, 0.52, x, 0.018, z, 0x593a44);
+    stampMesh(parts, 'bldg_market', {
+      x,
+      y: 0.034,
+      z,
+      scale: 0.42,
+      mapColor: recolorBldg(0x9f1239, 0xfda4af),
+    });
   } else if (b === 'sawmill') {
-    const my = 0.24;
-    addBox(parts, 0.4, 0.1, 0.3, x, my + 0.05, z, 0x78350f);
-    addCyl(parts, 0.14, 0.03, x, my + 0.14, z, 0xcbd5e1, 6);
-    addCyl(parts, 0.05, 0.24, x - 0.14, my + 0.11, z + 0.12, 0x92400e, 6);
+    addBox(parts, 0.44, 0.034, 0.4, x, my + 0.017, z, 0x78350f);
+    stampMesh(parts, 'bldg_mill', {
+      x: x - 0.03,
+      y: my + 0.032,
+      z: z - 0.02,
+      scale: 0.34,
+      mapColor: recolorBldg(0x92400e, 0xd97706),
+    });
+    stampMesh(parts, 'prop_log', { x: x + 0.1, y: my + 0.032, z: z + 0.1, ry: 0.5, scale: 0.2 });
+    addCyl(parts, 0.08, 0.02, x + 0.09, my + 0.11, z + 0.02, 0xcbd5e1, 8, 0, 0, Math.PI / 2);
   } else if (b === 'buoy') {
-    addCyl(parts, 0.18, 0.08, x, -0.02, z, accent, 6);
-    addCyl(parts, 0.04, 0.22, x, 0.11, z, 0xe2e8f0, 6);
-    parts.push([xf(OCTA, x, 0.24, z, 0, 0, 0, 0.07, 0.08, 0.07), 0x67e8f9]);
+    stampMesh(parts, 'bldg_buoy', {
+      x,
+      y: -0.04,
+      z,
+      scale: 0.36,
+      mapColor: (hex) => {
+        const r = (hex >> 16) & 255;
+        const bl = hex & 255;
+        if (r > bl + 35) return accentHex;
+        return 0xf8fafc;
+      },
+    });
   } else if (b === 'hostel') {
-    addBox(parts, 0.54, 0.04, 0.48, x, 0.02, z, 0x6b4e34);
-    addBox(parts, 0.42, 0.18, 0.34, x, 0.13, z, 0xe8d9b0);
-    addCone(parts, 0.28, 0.14, x, 0.29, z, 0x92400e, 4, Math.PI / 4);
-    addBox(parts, 0.09, 0.07, 0.03, x - 0.1, 0.14, z + 0.17, 0xfef08a);
-    addBox(parts, 0.09, 0.07, 0.03, x + 0.1, 0.14, z + 0.17, 0xfef08a);
+    addBox(parts, 0.56, 0.036, 0.5, x, 0.018, z, 0x6b4e34);
+    stampMesh(parts, 'bldg_mushroom_hut', {
+      x,
+      y: 0.034,
+      z,
+      scale: 0.38,
+      mapColor: (hex, idx) => (idx === 0 ? 0x92400e : idx === 1 ? 0xe8d9b0 : hex),
+    });
   } else if (b === 'larder') {
-    addBox(parts, 0.56, 0.05, 0.52, x, 0.025, z, 0x6b7280);
-    addBox(parts, 0.4, 0.14, 0.36, x, 0.12, z, 0x854d0e);
-    addBox(parts, 0.44, 0.05, 0.4, x, 0.21, z, 0xd6d3d1);
+    addBox(parts, 0.56, 0.04, 0.52, x, 0.02, z, 0x6b7280);
+    stampMesh(parts, 'bldg_granary', {
+      x,
+      y: 0.038,
+      z,
+      scale: 0.38,
+      mapColor: (hex, idx) => (idx % 3 === 0 ? 0xd6d3d1 : 0x854d0e),
+    });
   } else if (b === 'snare') {
-    addBox(parts, 0.44, 0.03, 0.44, x, 0.015, z, 0x1e293b);
-    addBox(parts, 0.38, 0.025, 0.04, x, 0.08, z, 0x7dd3fc, 0.65);
-    addBox(parts, 0.38, 0.025, 0.04, x, 0.08, z, 0x7dd3fc, -0.65);
-    parts.push([xf(ICO0, x, 0.12, z, 0, 0, 0, 0.075, 0.075, 0.075), 0x38bdf8]);
+    addBox(parts, 0.48, 0.028, 0.48, x, 0.014, z, 0x1e293b);
+    for (const [px, pz] of [[-0.2, 0.06], [0.2, -0.06]]) {
+      addCyl(parts, 0.022, 0.24, x + px, 0.13, z + pz, 0x475569, 6);
+    }
+    stampMesh(parts, 'bldg_web', {
+      x,
+      y: 0.025,
+      z,
+      ry: -0.28,
+      scale: 0.34,
+      mapColor: () => 0x7dd3fc,
+    });
+    parts.push([xf(ICO0, x, 0.16, z, 0, 0, 0, 0.055, 0.055, 0.055), 0x38bdf8]);
   }
 }
 
@@ -935,11 +1365,12 @@ function addRoad(parts, g, x, y, wx, wz) {
 }
 
 function addRuin(parts, x, z) {
-  addBox(parts, 0.46, 0.05, 0.46, x, 0.025, z, 0x6b7280);
-  addBox(parts, 0.09, 0.25, 0.09, x - 0.14, 0.15, z, 0x9ca3af, 0.12);
-  addBox(parts, 0.09, 0.22, 0.09, x + 0.14, 0.14, z, 0x9ca3af, -0.08);
-  addBox(parts, 0.4, 0.08, 0.11, x, 0.28, z, 0x8b95a8, 0.08);
-  parts.push([xf(OCTA, x, 0.15, z, 0, 0.4, 0, 0.075, 0.09, 0.075), 0xfde047]);
+  addBox(parts, 0.46, 0.04, 0.46, x, 0.02, z, 0x6b7280);
+  addBox(parts, 0.34, 0.022, 0.34, x, 0.05, z, 0x4b5563);
+  stampMesh(parts, 'prop_ruin_col', { x: x - 0.13, y: 0.06, z, scale: 0.26, mapColor: () => 0x9ca3af });
+  stampMesh(parts, 'prop_ruin_col', { x: x + 0.13, y: 0.06, z, ry: 1.4, scale: 0.24, mapColor: () => 0x9ca3af });
+  addBox(parts, 0.38, 0.055, 0.1, x, 0.31, z, 0x8b95a8, 0.06);
+  parts.push([xf(OCTA, x, 0.16, z, 0, 0.4, 0, 0.065, 0.085, 0.065), 0xfde047]);
 }
 
 function ownerOfTile(g, tile) {
@@ -1074,8 +1505,8 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
       }
 
       if (tile.cleared && !tile.b && tile.m == null) {
-        addCyl(solidParts, 0.055, 0.045, wx - 0.16, 0.02, wz + 0.14, cli.trunk, 5);
-        addCyl(solidParts, 0.045, 0.035, wx + 0.18, 0.015, wz - 0.12, cli.trunk, 5);
+        stampMesh(solidParts, 'prop_stump', { x: wx - 0.16, y: 0, z: wz + 0.14, scale: 0.12, mapColor: () => cli.trunk });
+        stampMesh(solidParts, 'prop_stump', { x: wx + 0.18, y: 0, z: wz - 0.12, ry: 1.1, scale: 0.1, mapColor: () => cli.trunk });
       }
       if (tile.res && !tile.b) addResource(solidParts, tile.res, wx, wz);
       if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, ownerOfTile(g, tile), idx);

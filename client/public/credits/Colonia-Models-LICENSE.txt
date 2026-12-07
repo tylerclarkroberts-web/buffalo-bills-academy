@@ -1,0 +1,61 @@
+Colonia 3D low-poly models (client/src/colonia/coloniaMeshesData.js) are baked from two free
+3D asset libraries by scripts/colonia-models.mjs. Every mesh was normalized, rescaled, vertex-clustered,
+recolored where needed to match Colonia species/colony palettes, and packed into vertex-colored geometry.
+
+=== 1. Polyfork 3D Models (CC BY 4.0) ===
+License: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/)
+Attribution required for each Polyfork asset listed below (only .glb mesh files used; no Polyfork .mjs files):
+
+- "Wood Ant" by Polyfork (https://polyfork.dev/asset/wood-ant-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Ant Queen" by Polyfork (https://polyfork.dev/asset/ant-queen-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Honeybee" by Polyfork (https://polyfork.dev/asset/honeybee-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Stag Beetle" by Polyfork (https://polyfork.dev/asset/stag-beetle-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Seven-Spot Ladybird" by Polyfork (https://polyfork.dev/asset/seven-spot-ladybird-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Firefly" by Polyfork (https://polyfork.dev/asset/firefly-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Pill Woodlouse" by Polyfork (https://polyfork.dev/asset/pill-woodlouse-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Praying Mantis" by Polyfork (https://polyfork.dev/asset/praying-mantis-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Meadow Grasshopper" by Polyfork (https://polyfork.dev/asset/meadow-grasshopper-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Pond Skater" by Polyfork (https://polyfork.dev/asset/pond-skater-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Swallowtail Caterpillar" by Polyfork (https://polyfork.dev/asset/swallowtail-caterpillar-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Honey Moth" by Polyfork (https://polyfork.dev/asset/honey-moth-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Butterfly" by Polyfork (https://polyfork.dev/asset/butterfly-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Snail" by Polyfork (https://polyfork.dev/asset/snail-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Green Aphid" by Polyfork (https://polyfork.dev/asset/green-aphid-base), CC BY 4.0 — rescaled, recolored, and baked
+- "Arming Sword" by Polyfork (https://polyfork.dev/asset/arming-sword-401972), CC BY 4.0 — rescaled, recolored, and baked
+- "Yari Spear" by Polyfork (https://polyfork.dev/asset/yari-spear-e72c1f), CC BY 4.0 — rescaled, recolored, and baked
+- "Ji Halberd" by Polyfork (https://polyfork.dev/asset/ji-halberd-1257ef), CC BY 4.0 — rescaled, recolored, and baked
+- "Heater Shield" by Polyfork (https://polyfork.dev/asset/heater-shield-c51b76), CC BY 4.0 — rescaled, recolored, and baked
+- "Infantry Mortar" by Polyfork (https://polyfork.dev/asset/infantry-mortar-5b6799), CC BY 4.0 — rescaled, recolored, and baked
+- "Mining Pickaxe" by Polyfork (https://polyfork.dev/asset/mining-pickaxe-90bdf6), CC BY 4.0 — rescaled, recolored, and baked
+- "Living-Wood Druid Staff" by Polyfork (https://polyfork.dev/asset/living-wood-druid-staff-fd83c1), CC BY 4.0 — rescaled, recolored, and baked
+- "Miner Lantern" by Polyfork (https://polyfork.dev/asset/miner-lantern-c13511), CC BY 4.0 — rescaled, recolored, and baked
+- "Nobori Banner" by Polyfork (https://polyfork.dev/asset/nobori-banner-ae4d88), CC BY 4.0 — rescaled, recolored, and baked
+- "Termite Mound" by Polyfork (https://polyfork.dev/asset/termite-mound-9bc94b), CC BY 4.0 — rescaled, recolored, and baked
+- "Brood Nest" by Polyfork (https://polyfork.dev/asset/brood-nest-1d3e6b), CC BY 4.0 — rescaled, recolored, and baked
+- "Ant Pupa Cocoon" by Polyfork (https://polyfork.dev/asset/ant-pupa-cocoon-3e6ebd), CC BY 4.0 — rescaled, recolored, and baked
+- "Wasp Paper Nest" by Polyfork (https://polyfork.dev/asset/wasp-paper-nest-68a6c0), CC BY 4.0 — rescaled, recolored, and baked
+- "Beehive" by Polyfork (https://polyfork.dev/asset/beehive-2e70bf), CC BY 4.0 — rescaled, recolored, and baked
+- "Mushroom Cottage" by Polyfork (https://polyfork.dev/asset/mushroom-cottage-1135d1), CC BY 4.0 — rescaled, recolored, and baked
+- "Glowing Bonnet Mushroom" by Polyfork (https://polyfork.dev/asset/glowing-bonnet-mushroom-13f518), CC BY 4.0 — rescaled, recolored, and baked
+- "Mushroom Cluster" by Polyfork (https://polyfork.dev/asset/mushroom-cluster-18dc1d), CC BY 4.0 — rescaled, recolored, and baked
+- "Crystal Cluster" by Polyfork (https://polyfork.dev/asset/crystal-cluster-624138), CC BY 4.0 — rescaled, recolored, and baked
+- "Glowing Crystal Cluster" by Polyfork (https://polyfork.dev/asset/lair-crystal-column-877d1a), CC BY 4.0 — rescaled, recolored, and baked
+- "Mine Headframe" by Polyfork (https://polyfork.dev/asset/mine-headframe-735cf4), CC BY 4.0 — rescaled, recolored, and baked
+- "Pottery Kiln" by Polyfork (https://polyfork.dev/asset/pottery-kiln-44f24b), CC BY 4.0 — rescaled, recolored, and baked
+- "Stilted Granary" by Polyfork (https://polyfork.dev/asset/stilted-granary-3e7d7d), CC BY 4.0 — rescaled, recolored, and baked
+- "Orb Web" by Polyfork (https://polyfork.dev/asset/orb-web-133aba), CC BY 4.0 — rescaled, recolored, and baked
+- "Fallen Blackberry" by Polyfork (https://polyfork.dev/asset/fallen-blackberry-27dc5a), CC BY 4.0 — rescaled, recolored, and baked
+
+=== 2. Kenney 3D Starter Kits (CC0 1.0 Universal) ===
+Created/distributed by Kenney (https://www.kenney.nl)
+License: Creative Commons Zero v1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)
+Kits and models used (rescaled, recolored, and baked):
+
+- 3d/mini-characters: character-male-a.glb
+- 3d/minigolf: club-blue.glb
+- 3d/pirate: boat-row-small.glb, boat-row-large.glb, cannon.glb, structure-platform-dock-small.glb
+- 3d/food: croissant.glb
+- 3d/survival: fish.glb
+- 3d/watercraft: buoy-flag.glb
+- 3d/hexagon: building-mill.glb, building-smelter.glb, building-tower.glb, building-castle.glb, building-market.glb
+- 3d/nature: statue_columnDamaged.glb, statue_obelisk.glb, tree_pineDefaultA.glb, tree_oak.glb, tree_cone.glb, tree_palmShort.glb, stump_roundDetailed.glb, log.glb

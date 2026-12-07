@@ -11,11 +11,11 @@ import { newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, stri
 import { BY_ID } from '../server/engine/creatures.js';
 import { playTurn } from '../server/colonia/ai.js';
 import {
-  CLIMATE_3D, CAP_NAMES, TOWN_NAMES, addBuildingMeshParts,
+  CLIMATE_3D, CAP_NAMES, MOUND_STYLE, TOWN_NAMES, addBuildingMeshParts,
   buildBoardMeshes, buildChunkMeshes, buildCityGroup, buildCloudPuff, buildTileFrameGeometry,
-  chunkSignature, cityName, markerTransform, mountainHeight, roadLinksFor, tileFrameY, unitStandTransform,
+  chunkSignature, cityName, markerTransform, mountainHeight, paint, roadLinksFor, tileFrameY, unitStandTransform,
 } from '../client/src/colonia/meshes3d.js';
-import { TRIBE_LOOK, buildUnitGroup, unitThumbUrl } from '../client/src/colonia/units3d.js';
+import { TRIBE_LOOK, buildUnitGroup, speciesOfUnit, unitThumbUrl } from '../client/src/colonia/units3d.js';
 import { DEFAULT_YAW, cameraPanDelta, screenDirToGridDelta } from '../client/src/colonia/board.js';
 import {
   combatModifiers, describeBuildCard, describeGatherCard, describeHudStat,
@@ -1132,5 +1132,156 @@ test('CPU colonies across all 20 tribes always finish a game', () => {
     const s = newGame({ seed: 21 + i, tribes: batch, size: 15 });
     for (let n = 0; !s.over && n < s.maxTurns * 4 + 8; n++) playTurn(s, s.up);
     assert.ok(s.over, `CPU game for [${batch.join(', ')}] ends cleanly`);
+  }
+});
+
+test('3D model overhaul: species chassis, cached unit geometry, 20 bug-architecture mounds, biome trees, and 26 buildings', () => {
+  const meshVerts = (obj) => {
+    let n = 0;
+    obj.traverse((o) => { if (o.isMesh && o.geometry) n += o.geometry.getAttribute('position').count; });
+    return n;
+  };
+  const firstMesh = (obj) => {
+    let found = null;
+    obj.traverse((o) => { if (!found && o.isMesh) found = o; });
+    return found;
+  };
+
+  // 1. Every colony x role maps to a real Barn species, builds valid cached geometry
+  for (const id of Object.keys(TRIBES)) {
+    assert.ok(MOUND_STYLE[id], `${id} has a MOUND_STYLE`);
+    for (const type of Object.keys(UNITS)) {
+      const sp = speciesOfUnit(id, type);
+      assert.ok(BY_ID[sp], `${id}/${type} maps to valid species ${sp}`);
+      const a = buildUnitGroup({ type, tribe: id, owner: 0 });
+      const b = buildUnitGroup({ type, tribe: id, owner: 0 });
+      const mA = firstMesh(a), mB = firstMesh(b);
+      assert.equal(mA.geometry.userData?.shared, true, `${id}/${type} geometry marked shared`);
+      assert.equal(mA.geometry, mB.geometry, `${id}/${type} reuses cached template geometry`);
+    }
+    assert.equal(speciesOfUnit(id, 'giant', { sp: 'dryococelus' }), 'dryococelus');
+  }
+
+  // 2. Species chassis produce distinct geometry across families on the same role
+  const chassisSamples = ['ants', 'weevils', 'sticks', 'globeheads', 'skaters', 'caddis', 'grotto', 'steeze'].map((t) => meshVerts(buildUnitGroup({ type: 'grunt', tribe: t, owner: 0 })));
+  assert.ok(new Set(chassisSamples).size >= 6, `expected diverse grunt silhouettes across casts, got [${chassisSamples.join(', ')}]`);
+
+  // 3. All 11 unit roles produce distinct geometry within a tribe
+  const roleVerts = Object.keys(UNITS).map((type) => meshVerts(buildUnitGroup({ type, tribe: 'ants', owner: 0 })));
+  assert.ok(new Set(roleVerts).size >= 9, `expected distinct role kits across 11 units, got [${roleVerts.join(', ')}]`);
+
+  // 4. All 20 colony mound styles grow monotonically from Lv.1 to Lv.5 and with fortifications
+  for (const id of Object.keys(TRIBES)) {
+    let prev = 0;
+    for (let level = 1; level <= 5; level++) {
+      const v = meshVerts(buildCityGroup({ x: 2, y: 2, level }, id, 0));
+      assert.ok(v > prev, `${id} mound Lv.${level} (${v}) > Lv.${level - 1} (${prev})`);
+      prev = v;
+    }
+    const walled = meshVerts(buildCityGroup({ x: 2, y: 2, level: 5, wall: true, shop: true, parks: 1 }, id, 0));
+    assert.ok(walled > prev, `${id} walled + workshop + monument exceeds Lv.5 base`);
+  }
+
+  // 5. All 26 buildings build multi-part diorama meshes with valid elevated markers
+  for (const bKey of Object.keys(BUILD)) {
+    const parts = [];
+    addBuildingMeshParts(parts, bKey, 0, 0, 0, 7);
+    assert.ok(parts.length >= 4, `${bKey} diorama has >= 4 parts (got ${parts.length})`);
+    const onType = BUILD[bKey].on || 'field';
+    const mk = markerTransform({ t: onType, b: bKey }, null, 7);
+    assert.ok(mk.oy > 0, `${bKey} on ${onType} keeps positive markerTransform height (${mk.oy})`);
+  }
+});
+
+test('3D non-clipping, bounds, rock building grounding, and license attribution', () => {
+  // 1. Credits file attributes both Polyfork (CC BY 4.0) and Kenney (CC0 1.0)
+  const creditsPath = path.join(import.meta.dirname, '..', 'client', 'public', 'credits', 'Colonia-Models-LICENSE.txt');
+  assert.ok(fs.existsSync(creditsPath), 'Colonia-Models-LICENSE.txt exists');
+  const creditsText = fs.readFileSync(creditsPath, 'utf8');
+  assert.ok(creditsText.includes('CC BY 4.0') && creditsText.includes('Polyfork'), 'credits attribute Polyfork CC BY 4.0');
+  assert.ok(creditsText.includes('CC0 1.0') && creditsText.includes('Kenney'), 'credits attribute Kenney CC0 1.0');
+
+  const unitStats = (obj) => {
+    let r = 0, minY = Infinity, maxY = -Infinity, hasNaN = false;
+    obj.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const pos = o.geometry.getAttribute('position');
+      const col = o.geometry.getAttribute('color');
+      assert.ok(pos && col && pos.count === col.count && pos.count > 0);
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) hasNaN = true;
+        r = Math.max(r, Math.hypot(x, z));
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    });
+    return { r, minY, maxY, hasNaN };
+  };
+
+  // 2. All 220 unit combinations (+ vet, raft, warship) stay grounded, finite, and within footprint bounds
+  for (const id of Object.keys(TRIBES)) {
+    for (const type of Object.keys(UNITS)) {
+      const s = unitStats(buildUnitGroup({ type, tribe: id, owner: 0 }));
+      assert.equal(s.hasNaN, false, `${id}/${type} has finite vertices`);
+      assert.ok(s.minY >= -0.01, `${id}/${type} grounded (minY=${s.minY.toFixed(3)})`);
+      const maxLim = type === 'giant' ? 0.29 : 0.225;
+      assert.ok(s.r <= maxLim, `${id}/${type} compact radial footprint (${s.r.toFixed(3)} <= ${maxLim})`);
+      assert.ok(s.maxY <= (type === 'giant' ? 0.9 : 0.66), `${id}/${type} clears HP badge (${s.maxY.toFixed(3)})`);
+    }
+  }
+  const raftStats = unitStats(buildUnitGroup({ type: 'grunt', tribe: 'ants', owner: 0, raft: true, vet: true }));
+  assert.ok(raftStats.r <= 0.43, `raft radial bounds <= 0.43 (got ${raftStats.r.toFixed(3)})`);
+  const shipStats = unitStats(buildUnitGroup({ type: 'grunt', tribe: 'ants', owner: 1, raft: true, warship: true, vet: true }));
+  assert.ok(shipStats.r <= 0.43, `warship radial bounds <= 0.43 (got ${shipStats.r.toFixed(3)})`);
+
+  // 3. Garrisoned units never intersect upper mound geometry at Lv.5 with walls, shop & 3 parks across all 20 colonies
+  for (const id of Object.keys(TRIBES)) {
+    for (const wall of [false, true]) {
+      const m = { x: 2, y: 2, level: 5, wall, shop: true, parks: 3, owner: 0 };
+      const city = buildCityGroup(m, id, 0);
+      const stand = unitStandTransform({ t: 'field', m: 0 }, m, 0, false);
+      const cutY = stand.oy + 0.012;
+      const pos = city.children[0].geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        assert.ok(Math.abs(pos.getX(i)) <= 0.49 && Math.abs(pos.getZ(i)) <= 0.49, `${id} city wall=${wall} fits inside 1x1 tile`);
+      }
+      for (const type of ['grunt', 'spitter', 'scout', 'giant']) {
+        const ug = buildUnitGroup({ type, tribe: id, owner: 0 });
+        const uPos = ug.children[0].geometry.getAttribute('position');
+        let uR = 0, uMaxY = -Infinity;
+        for (let i = 0; i < uPos.count; i++) {
+          uR = Math.max(uR, Math.hypot(uPos.getX(i), uPos.getZ(i)));
+          uMaxY = Math.max(uMaxY, stand.oy + uPos.getY(i));
+        }
+        for (let t = 0; t < pos.count; t += 3) {
+          const ys = [pos.getY(t), pos.getY(t + 1), pos.getY(t + 2)];
+          if (Math.max(...ys) <= cutY || Math.min(...ys) > uMaxY) continue;
+          const minDist = Math.min(
+            Math.hypot(pos.getX(t) - stand.ox, pos.getZ(t) - stand.oz),
+            Math.hypot(pos.getX(t + 1) - stand.ox, pos.getZ(t + 1) - stand.oz),
+            Math.hypot(pos.getX(t + 2) - stand.ox, pos.getZ(t + 2) - stand.oz),
+          );
+          assert.ok(minDist >= uR - 0.005, `${id} Lv.5 wall=${wall} clipped ${type} (dist=${minDist.toFixed(3)} < r=${uR.toFixed(3)})`);
+        }
+      }
+    }
+  }
+
+  // 4. All 26 BUILD buildings fit inside 1x1 tile, rock buildings sit above summit, and markers clear rooftops
+  for (const [bKey, def] of Object.entries(BUILD)) {
+    const parts = [];
+    addBuildingMeshParts(parts, bKey, 0, 0, 0, 7);
+    const geo = paint(parts);
+    geo.computeBoundingBox();
+    const b = geo.boundingBox;
+    assert.ok(Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z) <= 0.48, `${bKey} fits inside tile X/Z`);
+    if (def.on === 'rock') {
+      assert.ok(b.min.y >= mountainHeight(7, true) - 0.03, `rock building ${bKey} sits atop summit (${b.min.y.toFixed(3)})`);
+    }
+    const mk = markerTransform({ t: def.on || 'field', b: bKey }, null, 7);
+    const minMkY = def.on === 'water' ? 0.02 : b.max.y - 0.02;
+    assert.ok(mk.oy >= minMkY, `marker for ${bKey} clears rooftop (${mk.oy.toFixed(3)} >= ${minMkY.toFixed(3)})`);
+    geo.dispose();
   }
 });

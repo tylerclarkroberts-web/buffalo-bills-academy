@@ -261,7 +261,7 @@ function evaluateTimeline(tl, t, isCalm = false) {
 
 function disposeGroup(group) {
   group.traverse((o) => {
-    if (o.isMesh && o.geometry) o.geometry.dispose();
+    if (o.isMesh && o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
     if (o.isSprite && o.material && !o.material.userData?.shared) o.material.dispose();
   });
 }
