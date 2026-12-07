@@ -16,6 +16,7 @@ const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LIMITS = { turnSecs: [30, 120, 600, 3600, 86400], maxSeats: [3, 4, 5, 6, 7], bots: [0, 1, 2, 3, 4, 5, 6] };
 const BOT_NAMES = ['Dusty', 'Slim', 'Ma Barker', 'Two-Toes', 'Deacon', 'Lil Ruth'];
 const HERE_MS = 6000;
+const HOUR = 3600e3, DAY = 24 * HOUR;
 const PLACE = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 const pick = (v, opts, def) => (opts.includes(Number(v)) ? Number(v) : def);
 export function cleanSettings(s = {}) {
@@ -33,6 +34,7 @@ export class Scum {
     this.doc = store.loadDoc('scum', { tables: {} }); this.doc.tables ||= {};
     this.seen = new Map(); // `${code}:${playerId}` -> last time their table page was in front (memory only)
     this.sayLog = new Map(); // playerId -> recent bubble timestamps (10 a minute, memory only)
+    this.prunedAt = this.now(); if (this.prune()) this.save();
     if (tickMs) { this.timer = setInterval(() => this.tick(), tickMs); this.timer.unref?.(); }
   }
   stop() { clearInterval(this.timer); }
@@ -51,7 +53,24 @@ export class Scum {
       const seq = t.seq; try { this.advance(t); } catch { /* keep ticking */ }
       if (t.seq !== seq) changed.push(t);
     }
-    if (changed.length) { this.save(); for (const t of changed) this.changed(t, null); }
+    let pruned = 0;
+    if (this.now() - this.prunedAt >= HOUR) { this.prunedAt = this.now(); pruned = this.prune(); }
+    if (changed.length || pruned) this.save();
+    for (const t of changed) this.changed(t, null);
+  }
+  /**
+   * scum.json is rewritten whole on every change, so finished tables can't pile up in it forever. Closed tables go a
+   * day after closing, finished games after 30 days (long enough to look back at the last round). Money settles every
+   * round and nothing reads seat stats elsewhere, so nothing is lost. Lobby and playing tables are never touched.
+   */
+  prune() {
+    let n = 0;
+    for (const [c, t] of Object.entries(this.doc.tables)) {
+      const keep = t?.status === 'closed' ? DAY : t?.status === 'over' ? 30 * DAY : null;
+      // old closed tables have no closedAt (and lobby closes have no endedAt either)
+      if (keep && this.now() - (t.closedAt || t.endedAt || t.log?.at(-1)?.t || t.createdAt || 0) >= keep) { delete this.doc.tables[c]; n++; }
+    }
+    return n;
   }
   log(t, text, e = null, vis = null) {
     t.seq = (t.seq || 0) + 1;
@@ -350,14 +369,14 @@ export class Scum {
         }
       }
       if (t.hostId === p.id) { const h = t.seats.find((x) => x && !x.left && !x.bot); if (h) { t.hostId = h.id; t.hostName = h.name; } }
-      if (t.status === 'lobby' && !t.seats.some((x) => x)) t.status = 'closed';
+      if (t.status === 'lobby' && !t.seats.some((x) => x)) { t.status = 'closed'; t.closedAt = this.now(); }
       return t.status === 'closed' ? { closed: true } : null;
     });
   }
   close(p, code) {
     const t = this.table(code);
     if (t.hostId !== p.id) throw new GameError('Only the host can close the table.', 403);
-    return this.mutate(t, p.id, () => { if (t.status === 'playing') this.endGame(t, 'The host closed the table.'); t.status = 'closed'; return { closed: true }; });
+    return this.mutate(t, p.id, () => { if (t.status === 'playing') this.endGame(t, 'The host closed the table.'); t.status = 'closed'; t.closedAt = this.now(); return { closed: true }; });
   }
   seatedOpen(pid) { return Object.values(this.doc.tables).some((t) => ['lobby', 'playing'].includes(t.status) && t.seats.some((s) => s && !s.left && s.id === pid)); }
 

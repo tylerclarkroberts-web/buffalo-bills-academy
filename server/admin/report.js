@@ -1,5 +1,7 @@
 // Builds every number on the admin dashboard from the game's own files plus the admin telemetry.
-// Pure: give it the data, get plain JSON back (tests feed it fixtures directly).
+// Pure: give it the data, get plain JSON back (tests feed it fixtures directly). dataFiles() is the one disk read.
+import fs from 'node:fs';
+import path from 'node:path';
 import { deviceOf, mobileDevice } from './telemetry.js';
 import { geoLabel } from './geo.js';
 
@@ -56,10 +58,19 @@ export function classify(type, note = '') {
 
 const median = (xs) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const sum = (xs) => xs.reduce((a, b) => a + (Number(b) || 0), 0);
+/** Sizes of the data folder, largest first: the owners can't see the production disk. Poker tables count as one row. */
+export function dataFiles(dir) {
+  const size = (f) => { try { return fs.statSync(f).size; } catch { return 0; } }; // a file can vanish mid-rename
+  const out = fs.readdirSync(dir).filter((f) => /\.jsonl?$/.test(f)).map((f) => ({ name: f, bytes: size(path.join(dir, f)) }));
+  const td = path.join(dir, 'tables');
+  const tables = fs.existsSync(td) ? fs.readdirSync(td).filter((f) => f.endsWith('.json')) : [];
+  out.push({ name: 'tables/', n: tables.length, bytes: sum(tables.map((f) => size(path.join(td, f)))) });
+  return out.sort((a, b) => b.bytes - a.bytes);
+}
 function lastNDays(now, n) { const out = []; for (let i = n - 1; i >= 0; i--) out.push(denverDay(now - i * DAY)); return [...new Set(out)]; }
 
 /**
- * ctx: { now, players, ledger, events, access, docs: { mines, pvp, fawn, foff, slots, blackjack, sessions }, pokerTables, worth(p), geo(ip) }
+ * ctx: { now, players, ledger, events, access, docs: { mines, pvp, fawn, foff, slots, blackjack, sessions }, pokerTables, worth(p), geo(ip), files (dataFiles) }
  */
 export function buildReport(ctx) {
   const now = ctx.now;
@@ -137,11 +148,19 @@ export function buildReport(ctx) {
   for (const e of events) if (e.k === 'bj-royal' && e.sneak && e.p && !sneakKeys.has(`${key(e)}|${e.bet}`)) { const b = bjp(e.p); b.sneakN += 1; b.sneakWins += 1; b.sneakWon += Number(e.amt) || 0; b[e.bet] += Number(e.amt) || 0; b.sneakUnknownStake = true; }
   for (const b of Object.values(bj)) for (const k of Object.keys(b)) if (typeof b[k] === 'number') b[k] = r2(b[k]);
   const bjEarnings = docs.blackjack?.earnings || {};
-  const bjSeat = {}; // lifetime seat stats summed over every table still on disk
-  for (const t of Object.values(docs.blackjack?.tables || {})) for (const s of t.seats || []) {
-    if (!s || s.bot || !s.id) continue;
-    const o = (bjSeat[s.id] ||= { tables: new Set(), rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0 });
-    o.tables.add(t.code); o.rounds += s.stats?.rounds || 0; o.wagered += s.stats?.wagered || 0; o.won += s.stats?.won || 0; o.lost += s.stats?.lost || 0; o.bj += s.stats?.bj || 0;
+  // lifetime seat stats: totals folded in from pruned tables (blackjack prune) plus every table still on disk
+  const bjSeat = {};
+  const seatRow = (id) => (bjSeat[id] ||= { tables: 0, rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0 });
+  const SEAT_STATS = ['rounds', 'wagered', 'won', 'lost', 'bj'];
+  for (const [id, x] of Object.entries(docs.blackjack?.seatTotals || {})) { const o = seatRow(id); o.tables += x.tables || 0; for (const k of SEAT_STATS) o[k] += x[k] || 0; }
+  for (const t of Object.values(docs.blackjack?.tables || {})) {
+    const counted = new Set();
+    for (const s of t.seats || []) {
+      if (!s || s.bot || !s.id) continue;
+      const o = seatRow(s.id);
+      if (!counted.has(s.id)) { counted.add(s.id); o.tables += 1; }
+      for (const k of SEAT_STATS) o[k] += s.stats?.[k] || 0;
+    }
   }
 
   // ---------- mines ----------
@@ -245,6 +264,7 @@ export function buildReport(ctx) {
     today: Object.entries(todayNet).sort((a, b) => b[1] - a[1]).map(([id, net]) => ({ id, name: nameOf(id), net })),
     dau: dau.slice(-14),
     recent: ledger.slice(-8).reverse().map((x) => ({ t: x.t, p: x.p, name: nameOf(x.p), amt: x.amt, source: x.source, sub: x.sub })),
+    files: ctx.files || [],
   };
 
   const money = {
@@ -374,7 +394,7 @@ export function playerDetail(report, ctx, id, { limit = 400 } = {}) {
     worth: ctx.worth ? ctx.worth(p) : { bankroll: p.bankroll, total: p.bankroll },
     ips, timeline, areas: a.areas || {}, devices: Object.entries(a.devices || {}).map(([k, v]) => ({ device: k, ...v })).sort((x, y) => y.last - x.last),
     sources: d.perPlayerSource[id] || {}, ledger: ledger.slice(-limit).reverse(), ledgerTotal: ledger.length, partial: row?.partial || false,
-    mines: d.minesFor(p), poker: p.stats || {}, bj: d.bj[id] || null, bjSeat: d.bjSeat[id] ? { ...d.bjSeat[id], tables: d.bjSeat[id].tables.size } : null, bjLifetime: ctx.docs.blackjack?.earnings?.[id] || 0,
+    mines: d.minesFor(p), poker: p.stats || {}, bj: d.bj[id] || null, bjSeat: d.bjSeat[id] || null, bjLifetime: ctx.docs.blackjack?.earnings?.[id] || 0,
     slots: slot, fawn: fawnToday, holdings: p.holdings || {}, invest: p.invest || {},
   };
 }

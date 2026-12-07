@@ -21,11 +21,13 @@ const edgeSummary = (t) => { const e = tableEdge(t); return { main: { edge: e.ma
 export const cryptoRng = (n) => crypto.randomInt(n);
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const stats0 = () => ({ rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0, biggest: 0 });
+const HOUR = 3600e3, PRUNE_AFTER = 30 * 24 * HOUR;
+const SEAT_STATS = ['rounds', 'wagered', 'won', 'lost', 'bj']; // what the admin report sums per player
 
 export class Blackjack {
   constructor({ store, accounts, getPlayer, now, rng = cryptoRng, tickMs = 1000, avatars = null, barn = null }) {
     Object.assign(this, { store, accounts, getPlayer, now, rng, avatars, barn });
-    this.doc = store.loadDoc('blackjack', { tables: {} }); this.doc.tables ||= {};
+    this.doc = store.loadDoc('blackjack', { tables: {} }); this.doc.tables ||= {}; this.doc.seatTotals ||= {};
     if (!this.doc.earnings) {
       this.doc.earnings = {};
       // Older tables reused seats without a ledger, so only their surviving cash-outs can be recovered.
@@ -49,12 +51,37 @@ export class Blackjack {
     const now = this.now(); let dirty = false;
     for (const t of Object.values(this.doc.tables)) {
       if (t.status !== 'playing') continue;
-      const seq = t.seq; try { if (C.isContinuous(t)) C.advanceAll(t, now, this.rng); else G.advance(t, now, this.rng); } catch { /* keep ticking */ }
+      const seq = t.seq, visit = t.pit?.visit || null; try { if (C.isContinuous(t)) C.advanceAll(t, now, this.rng); else G.advance(t, now, this.rng); } catch { /* keep ticking */ }
       try { Pit.tickPit(t, now, this.rng, { lastViews: t.watchers }); } catch { /* flavor must never break play */ }
-      if (t.seq !== seq || t.pit?.visit) { this.settleMoney(t); dirty = true; (this._tickChanged ||= []).push(t); }
+      // Brisk's visit is served from memory (pitView); save when he arrives or leaves, not every second he stands there.
+      if (t.seq !== seq || (t.pit?.visit || null) !== visit) { this.settleMoney(t); dirty = true; (this._tickChanged ||= []).push(t); }
     }
     if (dirty) this.save();
     for (const t of this._tickChanged || []) this.changed(t, null); this._tickChanged = null;
+    if (now - (this.prunedAt || 0) >= HOUR) this.prune();
+  }
+  /** blackjack.json is rewritten whole on every change, so finished tables go 30 days after their last move (the
+   *  table page polls closed tables, hence the wait). Earnings already live in doc.earnings; seat stats fold into
+   *  doc.seatTotals so the admin numbers never drop. A table still holding anyone's money is never touched.
+   *  onPrune(code) runs right after each delete: telemetry forgets the code before it can be reused. */
+  prune() {
+    const now = this.now(); this.prunedAt = now; let n = 0;
+    for (const [code, t] of Object.entries(this.doc.tables)) {
+      if (t.status !== 'closed' && !(t.status === 'over' && t.paidOut)) continue;
+      if (t.house?.staked || t.seats.some((s) => s && !s.bot && !s.left && s.chips > 0)) continue;
+      if (now - (t.log?.at(-1)?.t ?? t.startedAt ?? t.createdAt ?? 0) <= PRUNE_AFTER) continue;
+      const counted = new Set();
+      for (const s of t.seats) {
+        if (!s || s.bot || !s.id) continue;
+        const o = (this.doc.seatTotals[s.id] ||= { tables: 0, rounds: 0, wagered: 0, won: 0, lost: 0, bj: 0 });
+        if (!counted.has(s.id)) { counted.add(s.id); o.tables += 1; }
+        for (const k of SEAT_STATS) o[k] = cents(o[k] + (s.stats?.[k] || 0));
+      }
+      delete this.doc.tables[code]; n++;
+      try { this.onPrune?.(code); } catch { /* admin stats only */ }
+    }
+    if (n) this.save();
+    return n;
   }
   /** When a game ends, every chip goes back to its owner's bankroll, once. */
   settleMoney(t) {

@@ -70,7 +70,11 @@ export class Telemetry {
     this.trim();
   }
   save() { this.store.saveDoc('access', this.doc); this.dirty = false; }
-  flush() { if (this.dirty) { try { this.save(); } catch (e) { console.error('[admin] access save', e.message); } } }
+  flush() {
+    if (this.dirty) { try { this.save(); } catch (e) { console.error('[admin] access save', e.message); } }
+    // the server can stay up for weeks, so the 30 s timer also trims once a day, not just at startup
+    if (this.now() - this.trimmedAt >= 86400e3) { try { this.trim(); } catch (e) { console.error('[admin] trim', e.message); } }
+  }
   shutdown() { clearInterval(this.timer); this.flush(); }
 
   /** One-time: copy players' surviving transaction history into the ledger, marked reconstructed. */
@@ -95,8 +99,9 @@ export class Telemetry {
   readLedger() { return readJsonl(this.ledgerFile); }
   readEvents() { return readJsonl(this.eventsFile); }
 
-  /** Drop JSONL lines and visits older than the retention window. Runs at startup. */
+  /** Drop JSONL lines and visits older than the retention window. Runs at startup and then daily from flush(). */
   trim() {
+    this.trimmedAt = this.now();
     const cut = this.now() - this.retentionMs;
     for (const f of [this.ledgerFile, this.eventsFile]) {
       if (!fs.existsSync(f)) continue;
@@ -107,7 +112,7 @@ export class Telemetry {
       fs.writeFileSync(tmp, keep.map((x) => JSON.stringify(x)).join('\n') + (keep.length ? '\n' : ''));
       fs.renameSync(tmp, f);
     }
-    for (const a of Object.values(this.doc.players)) a.visits = (a.visits || []).filter((v) => v.e >= cut);
+    for (const a of Object.values(this.doc.players)) { const n = a.visits?.length || 0; a.visits = (a.visits || []).filter((v) => v.e >= cut); if (a.visits.length < n) this.dirty = true; }
   }
 
   rec(playerId) {
@@ -198,6 +203,8 @@ export function watchBlackjack(bj, telemetry) {
   for (const t of Object.values(bj.doc.tables || {})) { try { telemetry.bjScan(t); } catch { /* skip a bad table */ } }
   const prev = bj.onChange;
   bj.onChange = (t, actorId) => { try { telemetry.bjScan(t); } catch { /* admin stats only */ } prev?.(t, actorId); };
+  // A pruned code can be reused by a new table; a stale bjSeen would skip that table's first lines.
+  bj.onPrune = (code) => { delete telemetry.doc.bjSeen[code]; telemetry.dirty = true; };
   const sneak = bj.sneak.bind(bj);
   bj.sneak = (p, code, body) => {
     const t0 = bj.table(code); const seat = t0.seats.findIndex((s) => s && s.id === p.id && !s.left);

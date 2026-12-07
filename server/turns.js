@@ -231,11 +231,11 @@ export function collectTurns({ player, now, sources }) {
   return sortTurns(rows);
 }
 
-/** Built-in Hold'em + blackjack sources, plus anything registered (Scum via registerTurnSource). */
-export function listTurns({ player, service, bj, now, sources } = {}) {
-  const src = sources || [holdemSource(service), blackjackSource(bj), sweepSource(service), ...extra];
-  // Blackjack stays out of the Your turns / Up Next queue: it is almost always your turn there.
-  // collectTurns() and blackjackSource() are unchanged so other callers can still list a BJ action.
+/** Built-in Hold'em sources, plus anything registered (Scum via registerTurnSource). */
+export function listTurns({ player, service, now, sources } = {}) {
+  const src = sources || [holdemSource(service), sweepSource(service), ...extra];
+  // Blackjack stays out of the Your turns / Up Next queue: it is almost always your turn there, so its rows are not
+  // even built here (every tab polls this). blackjackSource() stays for callers that pass it in; the filter catches those.
   return collectTurns({ player, now, sources: src }).filter((row) => row.game !== 'blackjack');
 }
 
