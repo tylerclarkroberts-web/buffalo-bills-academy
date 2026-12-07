@@ -5,7 +5,6 @@
 import { MAX_LEVEL } from '../../../server/engine/creatures.js';
 import { drawEvolution, stageTwoBody, stageTwoHand } from './evolutionArt.js';
 import { STAGE_TWO, STAGE_TWO_PAL, celShade, drawStageTwo, stageTwoHandOf, upscale } from './stageTwoArt.js';
-import { STAGE_ONE, STAGE_ONE_PAL, drawStageOne } from './stageOneArt.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
 import { cleanVariety, varietyKey } from '../../../server/engine/variety.js';
 import { drawBase, drawMarks, drawTool, shiftPal, survey, varietyRamps } from './varietyArt.js';
@@ -216,7 +215,6 @@ function spriteArt(L, fine, stage = 0, botched = false, capless = false, v = nul
       if (gbaStage(L, stage, botched)) drawStageTwo(c, L, { nolegs: NOLEGS, body: !!only });
       else if (only) stageTwoBody(c, botched, L, { draw, capless });
       else if (stage) drawEvolution(c, stage, botched, L, { draw, capless, beat });
-      else if (!PHOTO.has(L.id) && STAGE_ONE[L.id]) drawStageOne(c, L);
       else draw(c, L);
     } finally { NOLEGS = false; }
     return c;
@@ -232,11 +230,7 @@ function spriteArt(L, fine, stage = 0, botched = false, capless = false, v = nul
 }
 /** A Stage II bug drawn as its own monster (stageTwoArt.js): native on a 64 or 128 grid, cel-shaded, scaled up crisp. */
 const gbaStage = (L, stage, botched) => stage === 1 && !botched && !!STAGE_TWO[L.id];
-const stagedLook = (L, stage, botched) => (
-  gbaStage(L, stage, botched) ? { ...L, pal: STAGE_TWO_PAL[L.id] }
-  : stage === 0 && !PHOTO.has(L.id) && STAGE_ONE_PAL[L.id] ? { ...L, pal: STAGE_ONE_PAL[L.id] }
-  : L
-);
+const stagedLook = (L, stage, botched) => (gbaStage(L, stage, botched) ? { ...L, pal: STAGE_TWO_PAL[L.id] } : L);
 /** The drawn materials and their colours, `fine` x 64 a side. */
 function render(L, fine, stage, botched, capless, v, frame, R) {
   const quirk = PHOTO.has(L.id) ? null : uncannyOf(botched); // the photo bug is never touched
