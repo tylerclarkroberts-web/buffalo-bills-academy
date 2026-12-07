@@ -13,13 +13,14 @@
 .bc-window { border: 3px solid #b8964a; outline: 1px solid #5a421c; border-radius: 3px; background: radial-gradient(70% 80% at 50% 45%, color-mix(in srgb, var(--tc) 55%, #fff8e0), color-mix(in srgb, var(--tc) 55%, #2a1a10) 130%); box-shadow: inset 0 0 14px rgba(0,0,0,.35); aspect-ratio: 16 / 9; overflow: hidden; }
 .bc-art { width: 100%; height: 100%; display: block; image-rendering: pixelated; filter: drop-shadow(0 3px 0 rgba(0,0,0,.28)); }
 .bc-strip { margin: 0; padding: 2px 6px; text-align: center; font: 500 8.5px/1.25 var(--sans); background: linear-gradient(90deg, #c8a85a, #ecd690 30%, #ecd690 70%, #c8a85a); border-radius: 2px; color: #3a2a10; }
-.bc-stats { display: flex; align-items: center; gap: 6px; padding: 2px 4px; font: 600 9px/1.1 var(--mono); color: #3a2614; border-bottom: 1px solid rgba(42,26,16,.22); }
+.bc-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 2px 4px; font: 600 9px/1.1 var(--mono); color: #3a2614; border-bottom: 1px solid rgba(42,26,16,.22); }
 .bc-stats span { display: inline-flex; align-items: baseline; gap: 2px; }
+.bc-stats .bc-tot { padding: 1px 4px; border-radius: 4px; background: rgba(42,26,16,.1); }
 .bc-stats i { font: 700 7.5px/1 var(--mono); opacity: .7; font-style: normal; }
 .bc-stats b { font: 700 10.5px/1 var(--mono); color: #1a0e06; }
 .bc-arch { margin-left: auto; font: 600 8.5px/1.1 var(--sans); font-style: italic; color: #5a3c1c; text-align: right; }
 .bc-moves { list-style: none; margin: 0; padding: 0; display: grid; align-content: space-evenly; }
-.bc-moves li { display: grid; grid-template-columns: 16px auto 1fr auto; align-items: baseline; gap: 6px; padding: 2px 0; border-bottom: 1px solid rgba(42,26,16,.22); }
+.bc-moves li { display: grid; grid-template-columns: 16px auto auto 1fr auto; align-items: center; gap: 5px; padding: 3px 0; border-bottom: 1px solid rgba(42,26,16,.22); }
 .bc-moves li.locked { opacity: .45; }
 .bc-lv { align-self: center; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: #2a1a10; color: #f6ecd6; font: 700 8.5px/1 var(--mono); }
 .bc-moves b { font: 700 11.5px/1.2 var(--sans); } .bc-moves small { font-size: 9px; color: #5a4630; }

@@ -77,96 +77,35 @@ export const edge = (a, b) => (TYPES[a]?.beats.includes(b) ? 1 : TYPES[b]?.beats
 /** The types that beat `type`, by key. */
 export const weakTo = (type) => Object.keys(TYPES).filter((other) => TYPES[other].beats.includes(type));
 
-// What an edge is worth to each hit, plus per-type matchup bonuses (extra hit damage, accuracy/dodge or stronger venom).
-// Over every pairing at equal level with both bugs left to themselves, the type that beats the other wins ~92-93% of bouts.
-export const EDGE = { strong: 1.18, weak: 0.84 };
-export const TYPE_EDGE = {
-  brawler: { strong: 1.22, weak: 0.84 },
-  fire:    { strong: 1.21, weak: 0.84 },
-  ambush:  { strong: 1.18, weak: 0.85, aim: 0.04 },
-  flier:   { strong: 1.17, weak: 0.85, dodge: 0.045 },
-  water:   { strong: 1.17, weak: 0.84, dodge: 0.04 },
-  dazzle:  { strong: 1.20, weak: 0.83, dodge: 0.055 },
-  shell:   { strong: 1.15, weak: 0.83 },
-  toxic:   { strong: 1.17, weak: 0.84, venom: 1.25 },
-  sonic:   { strong: 1.19, weak: 0.84, aim: 0.04 },
-};
-// How much hit avoidance leans on Defense vs. Agility (`spd`), by defending type (`pierce` ignores Defense deflection and checks `spd`).
-export const EVADE_DEF_WEIGHT = {
-  shell: 0.65, brawler: 0.55, ambush: 0.45, toxic: 0.45,
-  fire: 0.3, sonic: 0.2, water: 0.15, dazzle: 0.1, flier: 0.1,
-};
-export function evadeStatOf(type, stats, pierce = false) {
-  if (!type || pierce) return stats.spd;
-  const w = EVADE_DEF_WEIGHT[type] ?? 0;
-  return w * stats.def + (1 - w) * stats.spd;
-}
-// What every bug of a type gets, whatever its species or level. The numbers were set the same way as the traits:
-// every pairing fought at level 5 until each type's record sat within about five points of even, with the
-// edge still worth about nine fights in ten. `toxin` is poison damage a turn; the rest are shares.
-export const PERK = { quick: 0.06, heavy: 0.05, armour: 0.09, toxin: 2, strike: 0.4, startle: 0.5, flare: 0.1, loud: 0.35, dive: 0.06 };
-const pct = (x) => `${Math.round(x * 100)}%`;
-const PERKS = {
-  flier: ['Quick', () => `Attacks are ${pct(PERK.quick)} less likely to hit it.`],
-  brawler: ['Heavy', () => `Every hit it lands is ${pct(PERK.heavy)} harder.`],
-  shell: ['Armour', () => `Takes ${pct(PERK.armour)} less from every hit that is not a pierce.`],
-  toxic: ['Taint', () => `Every hit it lands poisons a target that is not poisoned already: ${PERK.toxin} a turn for two turns.`],
-  ambush: ['First strike', () => `Its first attack cannot miss and hits ${pct(PERK.strike)} harder.`],
-  dazzle: ['Startle', () => `The first time it drops below half health it flashes, and the opponent's next attack does ${pct(PERK.startle)} less.`],
-  fire: ['Flare-up', () => `Below half health, every hit it lands is ${pct(PERK.flare)} harder.`],
-  sonic: ['Loud', () => (PERK.loud >= 1 ? 'A guard does not block its hits.' : `A guard blocks ${pct(PERK.loud)} less of its hits.`)],
-  water: ['Dive', () => `After a hit lands on it, the next attack against it is ${pct(PERK.dive)} less likely to hit.`],
-};
-/** A type's perk as the cards and the Combat tab say it. */
-export const perkFor = (type) => { const [name, text] = PERKS[type] || []; return name ? { name, description: text() } : null; };
+// What an edge is worth to each hit: true 2x / 0.5x type effectiveness with zero hidden multipliers.
+export const EDGE = { strong: 2, weak: 0.5 };
 
-/** What a hit from `attacker` (a species) is multiplied by against `target`. A bug with no type (none, or a plain test fighter) has no edge. */
-export const typeEdge = (attacker, target) => {
-  const at = typeOf(attacker), dt = typeOf(target), e = edge(at, dt);
-  return e > 0 ? (TYPE_EDGE[at]?.strong ?? EDGE.strong) : e < 0 ? (TYPE_EDGE[dt]?.weak ?? EDGE.weak) : 1;
+/** What a hit of `moveType` is multiplied by against a target of `targetType` (honours Fire Ant rafting vs Water). */
+export const moveTypeEdge = (moveType, targetType, { attSpecies = null, defSpecies = null } = {}) => {
+  if (!moveType || !targetType || attSpecies === 'steeze' || defSpecies === 'steeze') return 1;
+  if ((attSpecies === 'solenopsis' && targetType === 'water') || (defSpecies === 'solenopsis' && moveType === 'water')) return 1;
+  const e = edge(moveType, targetType);
+  return e > 0 ? EDGE.strong : e < 0 ? EDGE.weak : 1;
 };
-export const typeAimEdge = (attackerType, targetType) => {
-  if (!attackerType || !targetType) return 0;
-  const e = edge(attackerType, targetType);
-  return e > 0 ? (TYPE_EDGE[attackerType]?.aim || 0) : e < 0 ? -(TYPE_EDGE[targetType]?.dodge || 0) : 0;
-};
-export const typeVenomEdge = (attackerType, targetType) => (
-  attackerType && targetType && edge(attackerType, targetType) > 0 ? (TYPE_EDGE[attackerType]?.venom || 1) : 1
-);
+
+/** What a species-typed hit from `attacker` is multiplied by against `target`. */
+export const typeEdge = (attacker, target) => moveTypeEdge(typeOf(attacker), typeOf(target), { attSpecies: attacker, defSpecies: target });
 
 // How often a common, an uncommon and a rare turn up, to each other: as a wild bug in the mine on any day (rares
 // only from RARE_TIER up), and in an egg, which is always a common.
 export const WILD_ODDS = { 1: 10, 2: 4, 3: 1 };
 export const RARE_TIER = 3;
 
-export const RARITY_PERK = {
-  1: { name: 'Barn Scrapper', description: 'Store gear counts for 25% more, packed lunches add +1 Grit, +8% hit damage vs higher-level foes, and +2 Grit when first knocked below half HP.' },
-  2: { name: 'Specialist', description: 'Species specials hit and heal 8% harder, Cheap Shot punishes earn +1 bonus Grit, and can Bluff once a fight (−15% foe aim + 1 Grit).' },
-  3: { name: 'Apex Specimen', description: '+12% capstone power and healing; specials hit 10% harder below 35% HP.' },
-  4: { name: 'Living Fossil', description: 'Takes 8% less direct damage above half HP; non-legendary challengers start with 1 Grit.' },
-};
-export const rarityPerkFor = (rarity) => RARITY_PERK[rarity] || RARITY_PERK[1];
-
-export const CHEMISTRY = {
-  fire: { name: 'Superheat', description: 'Specials on a countered foe strip guard and scorch for 2 turns.' },
-  water: { name: 'Washout', description: 'Specials on a countered foe cleanse venom/weaken and soak aim (−8%).' },
-  sonic: { name: 'Resonance', description: 'Specials on a countered foe echo for +10% damage and add 1 turn cooldown to its last special.' },
-  toxic: { name: 'Acid Rot', description: 'Venom on a countered foe bites for at least 3.5% of its max HP a turn.' },
-  brawler: { name: 'Shellcrack', description: 'Specials on a countered foe shatter guard/spines and stagger (−18% next attack).' },
-  shell: { name: 'Bunker', description: 'Specials on a countered foe raise a 25% shell guard.' },
-  flier: { name: 'Updraft', description: 'Specials on a countered foe lift clear (+10% dodge on the next incoming attack).' },
-  ambush: { name: 'Vital Gap', description: 'Specials on a countered foe below 75% HP hit 12% harder.' },
-  dazzle: { name: 'Daze', description: 'Specials on a countered foe daze aim (−10% on its next swing).' },
-};
-export const chemistryFor = (type) => CHEMISTRY[type] || null;
-
 const IGNORE_EFF = new Set(['heal', 'bounce', 'parry', 'flourish', 'swap', 'snack']);
-/** Type matchup chip shown on move & squad buttons (honours fire ants rafting over Water). */
-export function matchupTag(attSpecies, defSpecies, effect = 'strike') {
-  if (!attSpecies || !defSpecies || attSpecies === 'steeze' || defSpecies === 'steeze') return null;
+/** Type matchup chip shown on move & squad buttons (accepts move type OR species; honours fire ants rafting over Water). */
+export function matchupTag(moveOrAttSpecies, defSpecies, effect = 'strike', attSpecies = null) {
+  if (!moveOrAttSpecies || !defSpecies || moveOrAttSpecies === 'steeze' || defSpecies === 'steeze' || attSpecies === 'steeze') return null;
   if (IGNORE_EFF.has(effect)) return null;
-  const at = typeOf(attSpecies), dt = typeOf(defSpecies);
-  if ((attSpecies === 'solenopsis' && dt === 'water') || (defSpecies === 'solenopsis' && at === 'water')) return null;
+  const at = TYPES[moveOrAttSpecies] ? moveOrAttSpecies : typeOf(moveOrAttSpecies);
+  const att = TYPES[moveOrAttSpecies] ? attSpecies : moveOrAttSpecies;
+  const dt = typeOf(defSpecies);
+  if (!at || !dt) return null;
+  if ((att === 'solenopsis' && dt === 'water') || (defSpecies === 'solenopsis' && at === 'water')) return null;
   const e = edge(at, dt);
   if (e > 0) return { edge: 1, label: '2× CRUSHES', tone: 'super' };
   if (e < 0) return { edge: -1, label: '½× WEAK', tone: 'weak' };

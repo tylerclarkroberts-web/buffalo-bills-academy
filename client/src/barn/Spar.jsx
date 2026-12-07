@@ -2,11 +2,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BY_ID, ROSTER, LEVEL_CAP } from '../../../server/engine/creatures.js';
 import { TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
+import { LOADOUT_MAX, battleFor, movesFor, coachMovesFor } from '../../../server/engine/bug-combat.js';
 import { line as fightLine } from '../../../server/engine/bout.js';
 import {
   LOANERS,
   SPAR_LESSONS,
-  armSparBluff,
   buildSparBoutView,
   createSparSession,
   fighterFromPen,
@@ -37,7 +37,16 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
 
   const [doneDrills, setDoneDrills] = useState(loadDone);
   const [youId, setYouId] = useState(() => defaultBugId && pool.some((p) => p.id === defaultBugId) ? defaultBugId : (realBugs[0]?.id || LOANERS[0].id));
-  const pickedPen = useMemo(() => pool.find((p) => p.id === youId) || LOANERS[0], [pool, youId]);
+  const sparPool = useMemo(() => ROSTER.filter((x) => x.id !== 'steeze'), []);
+  const pickedPen = useMemo(() => {
+    const found = pool.find((p) => p.id === youId);
+    if (found) return found;
+    if (typeof youId === 'string' && youId.startsWith('sp:')) {
+      const sp = BY_ID[youId.slice(3)];
+      if (sp) return { id: youId, species: sp.id, name: sp.name, level: 8, health: 100, condition: 85, gearBonus: 0, defenseBonus: 0, evo: 0, battle: battleFor(sp.id, 8, 0) };
+    }
+    return LOANERS[0];
+  }, [pool, youId]);
 
   const [youLevel, setYouLevel] = useState(() => pickedPen.level || 7);
   useEffect(() => { setYouLevel(pickedPen.level || 7); }, [pickedPen.id, pickedPen.level]);
@@ -47,6 +56,41 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
 
   const [startGrit, setStartGrit] = useState(false);
   const [autoClock, setAutoClock] = useState(false);
+
+  const cornerMoves = useMemo(
+    () => [...movesFor(pickedPen.species, youLevel, pickedPen.legacyAbilities || 0, pickedPen.evo || 0), ...coachMovesFor(pickedPen.species)],
+    [pickedPen.species, youLevel, pickedPen.legacyAbilities, pickedPen.evo],
+  );
+  const defaultCornerMoves = useMemo(
+    () => battleFor(pickedPen.species, youLevel, pickedPen.legacyAbilities || 0, pickedPen.battle, pickedPen.evo || 0).moves,
+    [pickedPen.species, youLevel, pickedPen.legacyAbilities, pickedPen.battle, pickedPen.evo],
+  );
+  const [customMoves, setCustomMoves] = useState(() => defaultCornerMoves);
+  const prevPenRef = useRef(pickedPen.id);
+  useEffect(() => {
+    const allowed = new Set(cornerMoves.filter((m) => m.unlocked).map((m) => m.id));
+    const reset = prevPenRef.current !== pickedPen.id;
+    prevPenRef.current = pickedPen.id;
+    setCustomMoves((prev) => {
+      if (reset) return defaultCornerMoves;
+      const kept = prev.filter((id) => allowed.has(id)).slice(0, LOADOUT_MAX);
+      if (kept.length >= Math.min(LOADOUT_MAX, allowed.size)) return kept;
+      const merged = [...kept];
+      for (const id of defaultCornerMoves) {
+        if (merged.length >= LOADOUT_MAX) break;
+        if (allowed.has(id) && !merged.includes(id)) merged.push(id);
+      }
+      return merged.length ? merged : defaultCornerMoves;
+    });
+  }, [pickedPen.id, cornerMoves, defaultCornerMoves]);
+  const toggleCornerMove = (id) => {
+    const allowed = new Set(cornerMoves.filter((m) => m.unlocked).map((m) => m.id));
+    if (!allowed.has(id)) return;
+    setCustomMoves((prev) => {
+      if (prev.includes(id)) return prev.length > 1 ? prev.filter((x) => x !== id) : prev;
+      return prev.length < LOADOUT_MAX ? [...prev, id] : prev;
+    });
+  };
 
   const [dummySpec, setDummySpec] = useState(() => pickDummyFor(pickedPen.species, 'even', pickedPen.level || 7).species);
   const [dummyLevel, setDummyLevel] = useState(() => pickedPen.level || 7);
@@ -77,7 +121,8 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
   const youPreview = useMemo(() => fighterFromPen(pickedPen, {
     level: youLevel,
     lunch: testLunch ? (pickedPen.lunch || { name: 'Sugarcane Nub', heal: 12 }) : null,
-  }), [pickedPen, youLevel, testLunch]);
+    battle: { ...(pickedPen.battle || {}), moves: customMoves },
+  }), [pickedPen, youLevel, testLunch, customMoves]);
 
   const dummyPreview = useMemo(() => fighterFromPen({
     species: dummySpec,
@@ -125,14 +170,10 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
     syncView(cur);
   };
 
-  const handleLine = (moves, extra) => {
+  const handleLine = (moves) => {
     const cur = sessionRef.current;
     if (!cur || cur.S.over) return;
-    if (extra?.bluff) {
-      if (armSparBluff(cur)) syncView(cur);
-      return;
-    }
-    cur.queue = Array.isArray(moves) ? moves.slice(0, 3) : [];
+    cur.queue = Array.isArray(moves) ? moves.slice(0, 1) : [];
     syncView(cur);
   };
 
@@ -159,7 +200,6 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
     : null;
   const hasMoreDrills = !!(session?.drill && SPAR_LESSONS.findIndex((d) => d.id === session.drill) < SPAR_LESSONS.length - 1);
 
-  const sparPool = useMemo(() => ROSTER.filter((x) => x.id !== 'steeze'), []);
   const relEdge = edge(typeOf(youPreview.species), typeOf(dummyPreview.species));
 
   return (
@@ -167,7 +207,7 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
       <div className="spar-head">
         <div>
           <h2 className="spar-title">Sparring Ring · Coach Deb Pugh</h2>
-          <p className="small muted">Real combat math, zero stakes. No bug faints, no lunches are spent, and wait-for-you beats hold until you click.</p>
+          <p className="small muted">Zero stakes — test matchups and mechanics at full HP.</p>
         </div>
         <span className="small num muted" data-test="spar-progress">{doneDrills.length}/{SPAR_LESSONS.length} drills</span>
       </div>
@@ -200,7 +240,7 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
               Your corner
               <select value={youId} onChange={(e) => setYouId(e.target.value)} data-test="spar-you">
                 {realBugs.length > 0 && (
-                  <optgroup label="Your Barn (100% HP in spar)">
+                  <optgroup label="Your Barn">
                     {realBugs.map((bug) => (
                       <option key={bug.id} value={bug.id}>
                         {bug.name} · Lv {bug.level} {TYPES[typeOf(bug.species)]?.name}{bug.fainted ? ' (fainted in stall)' : ''}
@@ -215,6 +255,13 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
                     </option>
                   ))}
                 </optgroup>
+                <optgroup label="Full Roster">
+                  {sparPool.map((sp) => (
+                    <option key={`sp:${sp.id}`} value={`sp:${sp.id}`}>
+                      {sp.name} · {TYPES[typeOf(sp.id)]?.name}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </label>
             <div className="spar-row-inline">
@@ -225,6 +272,30 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
               <label className="small spar-check"><input type="checkbox" checked={testLunch} onChange={(e) => setTestLunch(e.target.checked)} data-test="spar-lunch-toggle" /> Lunch</label>
               <label className="small spar-check"><input type="checkbox" checked={startGrit} onChange={(e) => setStartGrit(e.target.checked)} data-test="spar-grit-toggle" /> 3/3 ⚡</label>
               <label className="small spar-check" title="Let turns tick automatically every 1.5s like PvP"><input type="checkbox" checked={autoClock} onChange={(e) => setAutoClock(e.target.checked)} data-test="spar-clock-toggle" /> Live clock</label>
+            </div>
+            <div className="spar-deck" data-test="spar-deck">
+              <div className="spar-deck-head small">
+                <span>Ring deck ({customMoves.length}/{LOADOUT_MAX})</span>
+              </div>
+              <div className="spar-deck-pills" role="group" aria-label="Practice ring deck">
+                {cornerMoves.map((m) => {
+                  const active = customMoves.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={!m.unlocked}
+                      aria-pressed={active}
+                      onClick={() => toggleCornerMove(m.id)}
+                      className={`btn small spar-move-pill${active ? ' on' : ' ghost'}${m.coach ? ' coach' : ''}`}
+                      data-test={`spar-deck-${m.id}`}
+                      title={m.unlocked ? m.description : `Unlocks at level ${m.level}`}
+                    >
+                      {m.name}{!m.unlocked ? ` · Lv ${m.level}` : ''}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

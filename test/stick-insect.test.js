@@ -70,12 +70,12 @@ test('the Bug Ledger entry for the stick insect uses the verified history', () =
   assert.match(bug.size, /12 to 15 cm/);
 });
 
-test('at level 30 the stick insect has 341 HP and compounds over a hatchling', () => {
+test('at level 30 the stick insect has 311 base HP and compounds over a hatchling', () => {
   assert.equal(STICK_LEVEL, 30);
   const s = combatStats(30);
-  assert.equal(s.maxHp, 341);
-  assert.ok(Math.abs(s.damageMultiplier - 2.665) < 1e-9);
-  assert.ok(Math.abs(s.statScale - 1.58) < 1e-9);
+  assert.equal(s.maxHp, 311);
+  assert.ok(Math.abs(s.damageMultiplier - 2.438) < 1e-9);
+  assert.ok(Math.abs(s.statScale - 1.435) < 1e-9);
 });
 
 test('once knocked out, each jar is 30% on its own stream and the wild stick fights as a Stage III raid boss', (t) => {
@@ -94,7 +94,7 @@ test('once knocked out, each jar is 30% on its own stream and the wild stick fig
     Object.assign(f.pvp.presence.get('ann'), wildAt(stick, f.clock.now));
     f.pvp.meetWild(f.ann, { shiftId: s.shiftId, wildId: stick.id });
     const battle = f.pvp.battles.get(f.pvp.inBattle.get('ann'));
-    assert.equal(battle.fight.S.maxHp[1], 716, 'raid boss 716 HP (Stage III, and hp: 7 on its stat sheet)');
+    assert.equal(battle.fight.S.maxHp[1], 672, 'raid boss 672 HP (Stage III, and hp: 7 on its stat sheet)');
     assert.equal(battle.fight.S.side[1].evo, 2, 'Stage III mastery');
     assert.equal(f.pvp.jarOdds(battle).chance, STICK_JAR_CHANCE);
     battle.fight.S.hp[1] = 0; f.pvp.fights.finish(battle.fight, 0);

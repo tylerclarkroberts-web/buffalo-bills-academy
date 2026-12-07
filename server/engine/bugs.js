@@ -904,7 +904,7 @@ export const BUGS = [
       'It is found wherever chickens and turkeys are kept, on every continent that keeps them.',
     ],
     sources: [W('Menacanthus_stramineus')],
-    stats: { hp: 2, atk: 5, def: 4, spd: 5 }, archetype: 'Holiday Menace',
+    stats: { hp: 3, atk: 5, def: 4, spd: 5 }, archetype: 'Holiday Menace',
     abilities: ['Nip', 'Feather Cling', 'Host Hold'],
     look: { kind: 'louse', pal: ['#1a1008', '#5a3814', '#c4a04a', '#f0dc9a', '#c02818'] },
     voice: { wave: 'square', base: 420, glide: 80, pattern: [0, 5, 0] } },

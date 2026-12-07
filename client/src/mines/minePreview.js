@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import { buildStick, poseStick, STICK_TILE, STICK_WALL_H } from './stickMesh.js';
 import { buildSteeze } from './steezeMesh.js';
-import { movesFor, combatStats } from '../../../server/engine/bug-combat.js';
+import { battleFor, movesFor, coachMovesFor, traitFor } from '../../../server/engine/bug-combat.js';
+import { matchupTag } from '../../../server/engine/bug-types.js';
+import { GRIT_MAX, startBout, nextMove, cooldowns, odds } from '../../../server/engine/bout.js';
 
 export const MINE_PREVIEW_PATH = '/admin/mine-preview';
 export const MINE_PREVIEW_API = '/admin/mine-preview';
@@ -300,22 +302,37 @@ export function mountMinePreview(canvas, { shot = 'stick-wall', onReady } = {}) 
 export function previewBout(kind) {
   const you = {
     species: 'lamprima', name: 'Lamprima', level: 8, mood: 80, gear: 0,
-    battle: { stance: 'balanced', specials: ['technique', 'signature'] },
+    battle: battleFor('lamprima', 8, 3, { stance: 'balanced' }),
   };
   const them = kind === 'steeze'
-    ? { species: 'steeze', name: 'STEEZE', level: 5, mood: 80, gear: 0, battle: { stance: 'balanced', specials: ['technique', 'signature', 'tactic', 'capstone'] } }
-    : { species: 'dryococelus', name: 'Lord Howe Island Stick Insect', level: 30, mood: 80, gear: 0, battle: { stance: 'balanced', specials: ['technique', 'signature', 'tactic', 'capstone'] } };
-  const ys = combatStats(you.level), ts = combatStats(them.level);
+    ? { species: 'steeze', name: 'STEEZE', level: 5, mood: 80, gear: 0, battle: battleFor('steeze', 5, 3, { stance: 'balanced' }) }
+    : { species: 'dryococelus', name: 'Lord Howe Island Stick Insect', level: 30, mood: 80, gear: 0, battle: battleFor('dryococelus', 30, 3, { stance: 'balanced' }) };
+  const S = startBout(you, them, `preview:${kind}`);
+  const chance = odds(S, 0, { coach: true });
+  const ready = cooldowns(S, 0);
+  const allMoves = [...movesFor(you.species, you.level, 3), ...coachMovesFor(you.species)];
+  const activeMoves = (you.battle.moves || []).map((id) => allMoves.find((m) => m.id === id)).filter(Boolean);
   return {
     id: `preview:${kind}`,
     live: true,
     preview: true,
     you, them,
-    maxHp: [ys.maxHp, ts.maxHp],
+    maxHp: [...S.maxHp],
+    hp: [...S.hp],
+    grit: [S.side[0].grit || 0, S.side[1].grit || 0],
+    gritMax: GRIT_MAX,
+    round: 1,
     line: kind === 'steeze' ? 0.72 : 0.18,
     rounds: [],
-    moves: movesFor(you.species, you.level, 3),
-    next: 'basic',
+    trait: traitFor(you.species),
+    moves: activeMoves.map((m) => ({
+      id: m.id, name: m.name, moveType: m.moveType || you.species, anim: m.anim, priority: m.priority || 0,
+      effect: m.effect, power: m.power, description: m.description, cooldown: m.cooldown,
+      readyIn: ready[m.id] || 0, ...(m.coach ? { coach: true } : {}),
+      matchup: matchupTag(m.moveType || you.species, them.species, m.effect, you.species),
+      ...chance[m.id],
+    })),
+    next: nextMove(S, 0, you.battle.moves[0]).id,
     queue: [],
     jar: kind === 'steeze' ? { chance: 0.9 } : { chance: 0.01 },
   };

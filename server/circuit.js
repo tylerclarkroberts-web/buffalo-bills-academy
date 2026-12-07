@@ -43,7 +43,7 @@ export const PRIZES = {
   dale: { id: 'nightlight', name: 'The Night Light', does: 'You can see how hurt a bug is, however dark the shaft.' },
   ruperto: { id: 'mitt', name: 'The Oven Mitt', does: 'Fire bugs\' hits on your bug do 10% less.' },
   voss: { id: 'antidote', name: 'The Antidote', does: 'Poison does half damage to your bug, and always wears off.' },
-  dwayne: { id: 'nighteyes', name: 'Night Eyes', does: 'An Ambush bug\'s first strike can miss your bug.' },
+  dwayne: { id: 'nighteyes', name: 'Night Eyes', does: 'An Ambush bug\'s first strike is 15% easier to dodge.' },
   ray: { id: 'popcorn', name: 'Bottomless Popcorn', does: 'Your bug gets 2 HP back at the start of each of its turns.' },
   jack: { id: 'retake', name: 'The Retake', does: 'Once a fight, your bug takes a missed attack again.' },
 };

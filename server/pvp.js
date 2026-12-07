@@ -507,7 +507,7 @@ export class Pvp {
     this.touch(player.id); this.sweep();
     const id = this.inBattle.get(player.id), battle = id && this.battles.get(id);
     if (!battle || battle.id !== String(body.battleId || '')) throw new GameError('That battle is over.', 409);
-    if (!this.fights.line(battle.fight, player.id, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('Your bug does not know that one.', 400);
+    if (!this.fights.line(battle.fight, player.id, body.moves, { act: !!body.act, swap: body.swap })) throw new GameError('Your bug does not know that one.', 400);
     return { battle: this.battleView(battle, player.id, body.have) };
   }
   /** Walking away from a battle (clocking out, closing the page for good) is a forfeit. */

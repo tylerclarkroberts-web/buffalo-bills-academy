@@ -24,14 +24,13 @@ test('every species has a trait, and a fight left alone is the same fight every 
 
 test('a lined-up move is used when it is ready; one still recovering falls back to the bug\'s own pick', () => {
   const S = startBout(bug('lamprima'), bug('sagra'), 'pick'), me = S.by;
-  assert.equal(stepBout(S, 'capstone').find(r => r.type === 'move').moveId, 'capstone');
-  stepBout(S); // the other bug
-  const again = stepBout(S, 'capstone').find(r => r.type === 'move');
-  assert.equal(again.by, me);
+  const r1 = stepBout(S, me === 0 ? 'capstone' : 'basic', me === 1 ? 'capstone' : 'basic');
+  assert.equal(r1.find(r => r.by === me && r.type === 'move').moveId, 'capstone');
+  const again = stepBout(S, me === 0 ? 'capstone' : 'basic', me === 1 ? 'capstone' : 'basic').find(r => r.by === me && r.type === 'move');
   assert.notEqual(again.moveId, 'capstone', 'still recovering');
   assert.equal(nextMove(S, me, 'not-a-move').id, nextMove(S, me).id);
   const young = startBout(bug('lamprima', { level: 1 }), bug('sagra', { level: 1 }), 'young');
-  assert.notEqual(stepBout(young, 'capstone').find(r => r.type === 'move').moveId, 'capstone', 'not learned yet');
+  assert.notEqual(stepBout(young, 'capstone', 'basic').find(r => r.by === 0 && r.type === 'move').moveId, 'capstone', 'not learned yet');
 });
 
 test('the odds shown for a move are what the fight then does with it', () => {
@@ -39,43 +38,45 @@ test('the odds shown for a move are what the fight then does with it', () => {
   ROSTER.forEach((b, n) => {
     const S = startBout(bug(b.id, { health: 60 }), bug(ROSTER[(n * 7 + 3) % ROSTER.length].id), `odds:${n}`);
     while (!S.over) {
-      const by = S.by, shown = odds(S, by);
-      for (const o of Object.values(shown)) {
+      const shownBy = [odds(S, 0), odds(S, 1)];
+      for (const by of [0, 1]) for (const o of Object.values(shownBy[by])) {
         if ('heal' in o) { assert.ok(o.heal >= 0 && o.heal <= S.maxHp[by] - S.hp[by]); continue; }
         if (o.flourish) { assert.deepEqual(o.dmg, [0, 0]); assert.equal(o.hit, 1); continue; }
-        if ('bounce' in o) { assert.equal(o.bounce, 1); continue; } // a brace throws nothing
+        if ('bounce' in o) { assert.equal(o.bounce, 1); continue; }
         assert.ok(o.hit >= 0 && o.hit <= 1 && o.dmg[0] >= 1 && o.dmg[0] <= o.dmg[1], JSON.stringify(o));
       }
-      const events = stepBout(S), act = events[0];
-      // Venom, a sip of fog or a mantis lying still change the sum after it was shown; every other action must match it.
-      if (act.type !== 'move' || act.skipped || act.critical || S.side.some(s => ['onymacris', 'deroplatys', 'pheropsophus'].includes(s.t))) continue; // (a bombardier can come back up at 1 HP)
-      const o = shown[act.moveId]; checked++;
-      if (act.effect === 'heal') assert.equal(act.healed, o.heal, `${b.id} heal`);
-      else if (act.bounced) assert.equal(act.dmg, 0, `${b.id} ${act.moveId} met a brace`);
-      else if (act.effect === 'bounce') assert.ok(o.bounce);
-      else if (act.hit) assert.ok(act.dmg >= o.dmg[0] && act.dmg <= o.dmg[1], `${b.id} ${act.moveId}: ${act.dmg} outside ${o.dmg}`);
-      if (act.effect === 'drain' && act.hit && !act.bounced) assert.ok(act.healed >= o.drain[0] && act.healed <= o.drain[1], `${b.id} drain: ${act.healed} outside ${o.drain}`);
+      const events = stepBout(S);
+      const firstMove = events.find((e) => e.type === 'move');
+      if (!firstMove || firstMove.skipped || firstMove.critical || firstMove.parried || S.side.some(s => ['onymacris', 'deroplatys', 'pheropsophus', 'menacanthus', 'dasymutilla'].includes(s.t))) continue;
+      const o = shownBy[firstMove.by][firstMove.moveId];
+      if (!o) continue;
+      checked++;
+      if (firstMove.effect === 'heal') assert.equal(firstMove.healed, o.heal, `${b.id} heal`);
+      else if (firstMove.bounced) assert.equal(firstMove.dmg, 0, `${b.id} ${firstMove.moveId} met a brace`);
+      else if (firstMove.effect === 'bounce') assert.ok(o.bounce);
+      else if (firstMove.hit) assert.ok(firstMove.dmg >= o.dmg[0] && firstMove.dmg <= o.dmg[1], `${b.id} ${firstMove.moveId}: ${firstMove.dmg} outside ${o.dmg}`);
+      if (firstMove.effect === 'drain' && firstMove.hit && !firstMove.bounced) assert.ok(firstMove.healed >= o.drain[0] && firstMove.healed <= o.drain[1], `${b.id} drain: ${firstMove.healed} outside ${o.drain}`);
     }
   });
   assert.ok(checked > 300, `only ${checked} actions checked`);
 });
 
-test('a watched fight takes one action a beat and uses the lined-up moves; an unwatched one runs straight through', () => {
+test('a watched simultaneous fight accepts one locked pick per corner and uses it on resolution', () => {
   let now = 1000, finished = 0;
   const fights = new Fights({ now: () => now });
   const fight = fights.start({ id: 'f1', kind: 'barn', players: ['a', 'b'], fighters: [bug('lamprima'), bug('sagra')], seed: 's', watching: ['a'], onFinish: () => finished++ });
-  assert.equal(fights.line(fight, 'a', ['capstone', 'basic', 'technique', 'tactic']), false, 'three at most');
+  assert.equal(fights.line(fight, 'a', ['capstone', 'basic']), false, 'one pick per simultaneous round');
   assert.equal(fights.line(fight, 'a', ['not-a-move']), false);
   assert.equal(fights.line(fight, 'c', ['basic']), false, 'not their fight');
-  assert.ok(fights.line(fight, 'a', ['capstone', 'basic']));
+  assert.ok(fights.line(fight, 'a', ['capstone']));
   fights.sweep();
   assert.equal(fight.S.turn, 0, 'the entrance comes first');
-  for (let i = 0; i < 4; i++) { now = fight.nextAt; fights.view(fight, 'a'); const before = fight.S.turn; fights.sweep(); assert.equal(fight.S.turn, before + 1); }
-  assert.deepEqual(fight.S.rounds.filter(r => r.type === 'move' && r.by === 0).map(r => r.moveId), ['capstone', 'basic']);
+  now = fight.nextAt; fights.view(fight, 'a'); fights.sweep();
+  assert.equal(fight.S.rounds.find(r => r.type === 'move' && r.by === 0).moveId, 'capstone');
   assert.deepEqual(fights.view(fight, 'a').queue, []);
-  const theirs = fights.view(fight, 'b', 2);
-  assert.equal(theirs.you.species, 'sagra'); assert.equal(theirs.from, 2);
-  assert.deepEqual(theirs.rounds[0].hp, [...fight.S.rounds[2].hp].reverse(), 'turned to their corner');
+  const theirs = fights.view(fight, 'b', 1);
+  assert.equal(theirs.you.species, 'sagra'); assert.equal(theirs.from, 1);
+  assert.deepEqual(theirs.rounds[0].hp, [...fight.S.rounds[1].hp].reverse(), 'turned to their corner');
   now += FIGHT.watchMs + 1; fights.sweep();
   assert.ok(fight.over); assert.equal(finished, 1); assert.equal(fights.fightOf('a'), null);
   assert.ok(['won', 'lost', 'draw'].includes(fights.view(fight, 'a').result));
@@ -143,8 +144,8 @@ test('joining a bout holds both stakes, plays live and pays the pot when it ends
   assert.equal((await guest.api('POST', '/api/barn/bouts', { stake: 0 })).status, 409, 'one ring at a time');
   const live = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
   assert.equal(live.line, terms.win, 'the ring names the same line the board did');
-  assert.equal(live.live, true); assert.deepEqual(live.moves.map(m => m.id), ['basic', 'technique', 'signature']);
-  assert.deepEqual((await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['technique', 'basic'] })).body.fight.queue, ['technique', 'basic']);
+  assert.equal(live.live, true); assert.deepEqual(live.moves.map(m => m.id), ['basic', 'coverage', 'technique', 'parry']);
+  assert.deepEqual((await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['technique'] })).body.fight.queue, ['technique']);
   assert.equal((await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['capstone'] })).status, 400, 'not learned at level 4');
   assert.equal((await host.api('GET', '/api/barn/waiting')).body.challenges, 1, 'the host\'s Barn button says their bug is fighting');
   clock.now += 10_000; f.barn.fights.sweep(); // nobody has looked for a while: it runs to the end

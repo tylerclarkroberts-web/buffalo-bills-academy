@@ -1,12 +1,10 @@
-// A bug's trading card: what it is, what it does, what beats it. Everything on it comes from the species' sheet and
-// the fight rules (server/engine); nothing is typed in here. Pass `bug` for one of your own: its name, level, record
-// and what it is wearing. Without one it is the species' card, at level 1 strength; with `evo` (1 or 2), the card of
-// that evolved stage, at the strength it starts with.
+// A bug's trading card: what it is, what it does, what beats it. Everything on it is visible — stats, stat total,
+// typed 4-move species kit (with Lv 4 off-type coverage), one Species Trait, and type chart.
 import React, { useEffect, useRef } from 'react';
 import { BY_ID, ROSTER, EVOLVE_FROM, MECH_FROM, STAGE_CAPS } from '../../../server/engine/creatures.js';
-import { movesFor, traitFor, combatStats, evoPerkFor, effectiveStats, archetypeOf } from '../../../server/engine/bug-combat.js';
+import { movesFor, traitFor, combatStats, evoPerkFor, effectiveStats, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
 import EvoBadge from './evoBadge.js';
-import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, perkFor, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
+import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { varietyLabels } from '../../../server/engine/variety.js';
 import { toolFor } from '../../../server/engine/tools.js';
@@ -22,8 +20,8 @@ const GLYPH = { // 16 x 16, one filled path each
 };
 export const STAGES = ['', 'Stage II', 'Stage III'];
 const FROM = [1, EVOLVE_FROM, MECH_FROM];
-const DOES = { strike: '', guard: 'and guards', venom: 'and poisons', pierce: 'through armour', heal: 'heals', weaken: 'and weakens', flourish: 'shows off. No damage',
-  drain: 'and drinks half back', bounce: 'sends the next hit back', spines: 'and raises spines', egg: 'and lays an egg', jam: 'and jams a move' };
+const DOES = { strike: '', guard: 'and guards', venom: 'and poisons', pierce: 'pierces DEF', heal: 'heals', weaken: 'and weakens', flourish: 'shows off',
+  drain: 'drinks half back', bounce: 'sends hit back', spines: 'raises spines', egg: 'lays an egg', jam: 'jams a move' };
 
 /** The types some species has that `type` beats, and the ones that beat it. */
 export const matchups = (type) => ({ beats: (TYPES[type]?.beats || []).filter((t) => LIVE_TYPES.includes(t)), weak: weakTo(type).filter((t) => LIVE_TYPES.includes(t)) });
@@ -52,8 +50,6 @@ function Art({ bug, style, level }) {
   return <canvas ref={ref} className="bc-art" aria-hidden="true" />;
 }
 
-/** One bug's own quirks (server/engine/variety.js): its ailments, each with a line, and what it gets about on. */
-// `bare`: a clean Stage II bug, drawn without its base or tool (stageTwoArt.js), so only its ailments are named.
 export function VarietyNote({ variety, short = false, bare = false }) {
   const v = varietyLabels(variety); if (!v) return null;
   if (bare) { if (!v.ail.length) return null; v.base = { id: 'legs' }; }
@@ -66,14 +62,13 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const stage = bug ? (bug.evo ?? bug.style?.evo ?? 0) : evo;
   const rarityNum = rarityOf(species);
   const type = typeOf(species), rarity = RARITY[rarityNum], level = bug?.level ?? 10, { beats, weak } = matchups(type);
-  const moves = movesFor(species, Math.max(10, bug?.level ?? FROM[stage] ?? 10), bug?.legacyAbilities || 0, stage), trait = traitFor(species), perk = perkFor(type), no = ROSTER.indexOf(b) + 1;
-  const rarPerk = rarityPerkFor(rarityNum), chem = chemistryFor(type);
+  const moves = movesFor(species, Math.max(10, bug?.level ?? FROM[stage] ?? 10), bug?.legacyAbilities || 0, stage), trait = traitFor(species), no = ROSTER.indexOf(b) + 1;
   const evoPerk = evoPerkFor({ evo: stage, donorSpecies: bug?.donorSpecies || null, species });
   const record = bug?.record ? `${bug.record.w}–${bug.record.l}` : null;
-  const stageTwo = bug ? bug.style?.evo === 1 : evo === 1; // only a Stage II bug has a base, quirks and a mining tool
-  const bare = stageTwo && !(bug?.style?.botched) && species !== 'steeze'; // and only a botched one still shows the base and tool
+  const stageTwo = bug ? bug.style?.evo === 1 : evo === 1;
+  const bare = stageTwo && !(bug?.style?.botched) && species !== 'steeze';
   const shiny = Boolean(bug?.shiny || bug?.style?.shiny);
-  const stats = effectiveStats(species, stage), arch = archetypeOf(species, stage);
+  const stats = effectiveStats(species, stage), total = statTotal(stats), arch = archetypeOf(species, stage);
   const artStyle = bug ? (shiny && !bug.style?.shiny ? { ...bug.style, shiny: true } : bug.style) : evo === 1 ? { evo, variety: varietyFor(species, species) } : evo ? { evo } : null;
   const maxHp = bug?.maxHp || combatStats(bug?.level ?? FROM[stage], species, stage).maxHp;
   const hpText = bug?.hp != null && bug.hp < maxHp ? `${bug.hp}/${maxHp}` : maxHp;
@@ -89,7 +84,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
       <div className="bc-window"><Art bug={b} style={artStyle} level={level} /><i className="bc-foil" aria-hidden="true" /></div>
       <p className="bc-strip"><i>{b.sci}{b.genus ? ' (genus)' : ''}</i>{b.size ? ` · ${b.size.replace(/\.$/, '')}` : ''}{bug ? ` · Lv ${level}${record ? ` · ${record}` : ''}` : evo ? ` · Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : ''}</p>
       <div className="bc-stats num" data-test="card-stats">
-        <span><i>HP</i><b>{stats.hp}</b></span><span><i>ATK</i><b>{stats.atk}</b></span><span><i>DEF</i><b>{stats.def}</b></span><span><i>SPD</i><b>{stats.spd}</b></span>
+        <span><i>HP</i><b>{stats.hp}</b></span><span><i>ATK</i><b>{stats.atk}</b></span><span><i>DEF</i><b>{stats.def}</b></span><span><i>SPD</i><b>{stats.spd}</b></span><span className="bc-tot"><i>TOT</i><b>{total}</b></span>
         <em className="bc-arch">{arch}{b.lateBloomer && stage === 0 ? ' · Late Bloomer' : ''}</em>
       </div>
       <ul className="bc-moves">
@@ -97,6 +92,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
           <li key={m.id} className={bug && level < m.level ? 'locked' : ''}>
             <span className="bc-lv num" title={`Learned at level ${m.level}`}>{m.level}</span>
             <b>{m.name}</b>
+            <TypeChip type={m.moveType} small />
             <small>{DOES[m.effect]}</small>
             <span className="bc-pow num">{m.effect === 'heal' ? `+${m.heal}` : m.effect === 'bounce' ? '↩' : m.power}</span>
           </li>
@@ -105,8 +101,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
       {trait && <p className="bc-trait"><b>{trait.name}.</b> {trait.description}</p>}
       {stageTwo && !bare && toolFor(species) && <p className="bc-trait bc-tool" data-test="bug-tool" title={toolFor(species).line}><b>Tool: {toolFor(species).name}.</b> {toolFor(species).line}</p>}
       {stageTwo && bug?.style?.variety && <VarietyNote variety={bug.style.variety} bare={bare} />}
-      {perk && <p className="bc-trait bc-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}{chem ? ` ${chem.name}: ${chem.description}` : ''}</p>}
-      {(rarPerk || evoPerk) && <p className="bc-trait bc-meta">{rarPerk && <><b>{rarPerk.name}.</b> {rarPerk.description} </>}{evoPerk && <><b>{evoPerk.name}.</b> {evoPerk.description}</>}</p>}
+      {evoPerk && <p className="bc-trait bc-meta"><b>{evoPerk.name}.</b> {evoPerk.description}</p>}
       <dl className="bc-match">
         <div><dt>weak to</dt><dd>{weak.map((t) => <TypeChip key={t} type={t} small />)}</dd></div>
         <div><dt>beats</dt><dd>{beats.map((t) => <TypeChip key={t} type={t} small />)}</dd></div>

@@ -280,11 +280,12 @@ function ringBout(f) {
   return f.barn.fights.get(id);
 }
 
-// Put two standing bugs just before the bell, with the last attacker stunned so the score is deterministic.
+// Put two standing bugs just before the bell, with both stunned so the score is deterministic.
 function ringBell(fights, fight, hp) {
-  fight.S.hp = hp;
-  fight.S.turn = MAX_ROUNDS - 1;
-  fight.S.side[fight.S.by].skip = true;
+  fight.S.hp = [...hp];
+  fight.S.turn = MAX_ROUNDS - 2;
+  fight.S.side[0].skip = true;
+  fight.S.side[1].skip = true;
   fights.advance(fight);
 }
 
@@ -300,14 +301,14 @@ test('simulateBout records explicit starting HP and defaults to full health', ()
 
 test('barn knockout: the survivor keeps its damage into its next bout while the loser must see the nurse', (t) => {
   const f = fixture(t), fight = ringBout(f);
-  fight.S.by = 0;
+  fight.picked = ['basic', 'basic'];
   fight.S.hp = [60, 1];
   fight.S.R = () => 0.1;
   f.barn.fights.advance(fight);
   const win = f.barn.view('ann').pen, lose = f.barn.view('bob').pen;
   const expectedHealth = Math.round((100 * 60) / win.maxHp);
   assert.deepEqual(win.lastBout.rounds.at(-1).hp, [60, 0], 'replay shows the actual finishing blow');
-  assert.deepEqual([win.lastBout.healthAfter, win.health, win.hp, win.fainted], [expectedHealth, expectedHealth, 60, false], 'winning does not top it back up');
+  assert.deepEqual([win.lastBout.healthAfter, win.health, win.hp, win.fainted], [expectedHealth, expectedHealth, Math.round((win.maxHp * expectedHealth) / 100), false], 'winning does not top it back up');
   assert.deepEqual([lose.lastBout.healthAfter, lose.hp, lose.fainted, lose.faintedIn, lose.faintedBy], [0, 0, true, 'ring', 'ANN']);
   assert.equal(f.barn.openBout('ann', { stake: 0 }).openBout.fighter.health, expectedHealth);
   const patched = f.barn.heal('ann', { pay: true });
@@ -323,6 +324,7 @@ for (const draw of [false, true]) {
   test(`barn bell: both bugs keep their damage after a ${draw ? 'draw' : 'decision'} and the replay keeps the final HP`, (t) => {
     const f = fixture(t);
     f.barn.doc.pens.bob.xp = f.barn.doc.pens.ann.xp;
+    if (draw) { f.barn.doc.pens.bob.species = f.barn.doc.pens.ann.species; f.barn.save(); }
     const fight = ringBout(f);
     const hp = [draw ? 40 : 60, 40];
     ringBell(f.barn.fights, fight, hp);
@@ -360,6 +362,7 @@ for (const outcome of ['decision', 'draw', 'forfeit']) {
   test(`mine ${outcome}: both standing bugs keep their damage and nobody is reported as fainted`, (t) => {
     const f = fixture(t);
     f.barn.doc.pens.bob.xp = f.barn.doc.pens.ann.xp;
+    if (outcome === 'draw') { f.barn.doc.pens.bob.species = f.barn.doc.pens.ann.species; f.barn.save(); }
     const { battle } = f.meet();
     if (outcome === 'forfeit') {
       battle.fight.S.hp = [60, 40];
