@@ -10,7 +10,6 @@ import { Accounts } from '../server/accounts.js';
 import { Barn } from '../server/barn.js';
 import { SHINY_ODDS, SHINY_PALS, isShinySeed, shinyPal } from '../server/engine/shiny.js';
 import { ROSTER, BY_ID } from '../server/engine/creatures.js';
-import { STAGE_ONE_PAL } from '../client/src/barn/stageOneArt.js';
 import { STAGE_TWO_PAL } from '../client/src/barn/stageTwoArt.js';
 import { drawBug } from '../client/src/barn/sprite.js';
 import { simulateBout } from '../server/engine/bout.js';
@@ -54,7 +53,7 @@ test('shinyPal shifts palettes across species and leaves steeze alone', () => {
       assert.deepEqual(shinyPal(['#111111', '#222222', '#333333', '#444444', '#555555'], 'steeze'), ['#111111', '#222222', '#333333', '#444444', '#555555']);
       continue;
     }
-    const pal1 = STAGE_ONE_PAL[b.id];
+    const pal1 = b.look.pal;
     const pal2 = STAGE_TWO_PAL[b.id];
     const s1 = shinyPal(pal1, b.id);
     const s2 = shinyPal(pal2, b.id);

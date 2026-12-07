@@ -27,8 +27,8 @@ test('clean bugs and the old botched shape are drawn exactly as before', () => {
     for (const lvl of [1, 10]) h.update(JSON.stringify(spriteGrid(b, lvl, fine, 0)));
     for (const evo of [1, 2]) { const v = varietyFor(5, b.id); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, false, v))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, true, v))); }
   }
-  // the art from main before this change (c830c1c); if any of it is ever changed on purpose, this is the line to update
-  assert.equal(h.digest('hex'), '9be656d4a14ae6f05ca9156d72c50f167a94ad11bbc9a36aa25274767686c2ea');
+  // Stage I is the original pre-retro art; Stage II, the old botched shape, and Stage III match main before #314. If any of that is ever changed on purpose, this is the line to update
+  assert.equal(h.digest('hex'), '4377b19adfa13e4c0ad5a9e0da4ce9491847d0fd668a50e4aaec0bb8300ce778');
 });
 
 test('every species draws every quirk on every grid, on every beat, inside the frame', () => {
