@@ -329,7 +329,7 @@ export function describeTechNode(g, me, techKey) {
   }
   if (techKey === 'trade') {
     lines.push('Markets pay +2 🍬/turn per adjacent Compost heap, Sap works, or Kiln (max 8/t).');
-    lines.push(`Wealth task: ${Math.min(100, P.sugar)}/100 🍬 held${P.tasks?.wealth ? ' (Ready: Emperor’s Tomb!)' : ''}.`);
+    lines.push(`Wealth task: ${Math.min(100, P.sugar)}/100 🍬 held${P.tasks?.wealth ? ' (Ready: Queen’s Tomb!)' : ''}.`);
   }
   if (techKey === 'wings') lines.push('Disband ability: dismiss a ready bug before acting for +50% 🍬 refund.');
   if (techKey === 'frenzy') lines.push('Destroy ability: tear down a building inside your borders.');
@@ -339,14 +339,14 @@ export function describeTechNode(g, me, techKey) {
   if (techKey === 'philosophy') {
     const avail = Object.keys(TECHS).filter((tk) => canResearch(g, me, tk));
     const learned = avail.filter((tk) => P.techs.includes(tk)).length;
-    lines.push('Literacy: permanently cuts all remaining tech costs by 33%.');
+    lines.push('Shared instinct: permanently cuts all remaining tech costs by 33%.');
     lines.push(`Genius task: ${learned}/${avail.length} techs learned${P.tasks?.genius ? ' (Ready: Tower of Wisdom!)' : ''}.`);
   }
   if (techKey === 'strategy') lines.push('Lets you send Peace Treaties to discovered colonies.');
   if (techKey === 'diplomacy') lines.push('Reveals discovered capitals (Capital Vision), unlocks Embassies (🍬5, +2/+4 🍬/t), Cloaks & treaties.');
   if (!lines.length) lines.push(T.gives);
   const discounts = [];
-  if (has(g, me, 'philosophy')) discounts.push('Literacy −33%');
+  if (has(g, me, 'philosophy')) discounts.push('Hive Mind −33%');
   if (cheap) discounts.push(`${TRIBES[P.tribe].short} −30%`);
   if (discounts.length) lines.push(`Discounts applied: ${discounts.join(' · ')}.`);
 
@@ -454,7 +454,7 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
     title = 'Empty Woods';
   } else if (t.res === 'quartz') {
     title = 'Quartz Mountain';
-    badges.push('Needs Quarrying for pit');
+    badges.push('Needs Mining for pit');
   } else if (t.ruin) {
     title = 'Ancient Husk Ruin';
     badges.push('Start turn here to Examine');
@@ -480,7 +480,7 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   }
 
   if (t.ruin) details.push('Start a turn on this Ancient Husk and tap Examine for a relic (+10 🍬, free tech, +3 pop, Scout Fly, Veteran, or Sunken Hive).');
-  else if (t.res === 'amber') details.push('Ancient amber nodule on water. Move a unit here (or Gather inside your borders once Sailing is researched) for +8 🍬 sugar.');
+  else if (t.res === 'amber') details.push('Ancient amber nodule on water. Move a unit here (or Gather inside your borders once Rafting is researched) for +8 🍬 sugar.');
   else if (t.b === 'bridge') details.push('Spans shallow water as a dry Trail (½ move cost, links mounds without Docks).');
   else if (B?.temple) details.push(`Temple: grows 1 level every 3 turns up to Lv.4 (+250 pts). Currently +${templeScore(g, t)} pts.`);
   else if (B?.market) details.push(`Market: pays +2 🍬 sugar per adjacent Compost heap, Sap works, or Kiln (max 8/t).`);
@@ -492,7 +492,7 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   else if (t.b === 'snare') details.push('Stops any rival bug that walks onto this woods tile.');
   else if (t.b === 'lamproom') details.push(`Reveals the land ${B.reveal} tiles around it.`);
   else if (t.t === 'forest' && t.res === 'aphid' && !t.b) {
-    details.push('Golden honeydew aphids in a forest clearing. Gather once (+2 food, needs Hunting); leaves Woods behind. Ends a bug’s walk without a Trail.');
+    details.push('Golden honeydew aphids in a forest clearing. Gather once (+2 food, needs Ranching); leaves Woods behind. Ends a bug’s walk without a Trail.');
   } else if (t.t === 'forest' && !t.res && !t.b) {
     details.push('Dense evergreen pines (no aphids). Ends a bug’s walk unless paved with a Trail. Can build a Sap tap or Clear Woods (Forestry).');
   } else if (!mound) details.push(TERRAIN_INFO[t.t]?.rules || '');
