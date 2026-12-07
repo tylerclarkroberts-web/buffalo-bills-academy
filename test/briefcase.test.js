@@ -34,7 +34,7 @@ function setup(doc = {}, smokes = 0) {
   const players = { ann: { id: 'ann', name: 'Ann' }, bob: { id: 'bob', name: 'Bob' } };
   const store = { players, loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, d) => docs.set(id, d) };
   const accounts = { ensure() {}, requireFunds() {}, change() {} };
-  const barn = { view: () => ({}), bugs: () => [], farmBugs: () => [], penOf: () => null };
+  const barn = { petView: () => ({}), bugs: () => [], farmBugs: () => [], penOf: () => null };
   const shop = new Shop({ store, accounts, barn, now: () => 0 });
   const npcs = { smokes: (pid) => (pid === 'ann' ? smokes : 0) };
   const bag = new Briefcase({ shop, npcs, barn, now: () => 0 });
@@ -95,7 +95,7 @@ test('gym gear currently on a bug is listed, even though it is not in the store 
   const now = 1_000_000;
   const docs = new Map([['shop', { inv: { ann: { own: {} } } }]]);
   const store = { players: {}, loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, d) => docs.set(id, d) };
-  const shop = new Shop({ store, accounts: { ensure() {} }, barn: { view: () => ({}) }, now: () => now });
+  const shop = new Shop({ store, accounts: { ensure() {} }, barn: { petView: () => ({}) }, now: () => now });
   const pen = { stage: 'creature', name: 'Lamprima', gym: { gear: { banana: now + 14 * 86400e3 } } };
   const barn = { bugs: (pid) => (pid === 'ann' ? [pen] : []), farmBugs: () => [], penOf: () => pen };
   const v = new Briefcase({ shop, npcs: { smokes: () => 0 }, barn, now: () => now }).view({ id: 'ann' });
@@ -195,7 +195,7 @@ test('GET /api/briefcase does not change balances, the ledger, or item counts', 
 test('bug food lists a Feed to a bug use, and hatched stall bugs are named for picking', () => {
   const docs = new Map([['shop', { inv: { ann: { own: { 'food-crickets': 2, 'heal-jerky': 1 } } } }]]);
   const store = { players: {}, loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, d) => docs.set(id, d) };
-  const shop = new Shop({ store, accounts: { ensure() {} }, barn: { view: () => ({}) }, now: () => 0 });
+  const shop = new Shop({ store, accounts: { ensure() {} }, barn: { petView: () => ({}) }, now: () => 0 });
   const partner = { stage: 'creature', name: 'Manticora', bornAt: 100 };
   const stalled = { stage: 'creature', name: 'Phanaeus', bornAt: 200 };
   const farmed = { stage: 'creature', name: 'Farmer', bornAt: 300, farmedAt: 9 };

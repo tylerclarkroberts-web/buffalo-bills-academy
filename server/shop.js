@@ -80,7 +80,7 @@ export class Shop {
   }
   save() { this.store.saveDoc('shop', this.doc); }
   inv(pid) { this.settleJar(pid); const iv = (this.doc.inv[pid] ||= { own: {}, eq: {}, used: {}, bugUsed: {}, fit: {}, noGags: false }); iv.fit ||= {}; iv.bugEq ||= {}; iv.bugUsed ||= {}; return iv; }
-  hatched(pid) { return this.barn.view(pid).pen?.stage === 'creature'; }
+  hatched(pid) { return this.barn.petView(pid).pen?.stage === 'creature'; }
   /** What each living bug has on, by bug id: { slot: item id }. A buried bug's things are back in the bag. */
   worn(pid) {
     const iv = this.doc.inv[pid], bugs = (this.barn?.bugs?.(pid) || []).filter((pen) => pen.stage === 'creature').map(idOf);

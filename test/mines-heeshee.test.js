@@ -39,7 +39,7 @@ function barnWith(bug) {
   const pens = { miner: row };
   const penOf = (id) => pens[id] || pens.miner;
   return {
-    view: (id = 'miner') => {
+    petView: (id = 'miner') => {
       const pen = penOf(id);
       return { pen: pen ? { ...pen } : null };
     },
@@ -142,9 +142,9 @@ test('the Heeshee only steals a living hatched guide, and only on a Heeshee shif
   const again = yes.mines.stealBug(yes.player, s.shiftId);
   assert.equal(again.bugStolen.name, 'Pip');
   assert.equal(again.bugStolen.line, HEESHEE_GONE);
-  assert.equal(yes.mines.barn.view().pen.stage, 'creature');
-  assert.equal(yes.mines.barn.view().pen.name, 'Pip');
-  assert.equal(yes.mines.barn.view().pen.heesheeHeld, true);
+  assert.equal(yes.mines.barn.petView().pen.stage, 'creature');
+  assert.equal(yes.mines.barn.petView().pen.name, 'Pip');
+  assert.equal(yes.mines.barn.petView().pen.heesheeHeld, true);
   assert.equal(yes.mines.barn.heesheeHoldOf('miner').name, 'Pip');
 });
 
@@ -156,9 +156,9 @@ test('quitting mid-shift after a steal does not hand the bug back free', (t) => 
   // empty bucket: no pay slip, no Foreman heeshee scene, and the bug stays held in the barn (never deleted)
   assert.equal(done.result, undefined);
   assert.equal(done.bugReturned, undefined);
-  assert.equal(f.mines.barn.view().pen.stage, 'creature');
-  assert.equal(f.mines.barn.view().pen.name, 'Pip');
-  assert.equal(f.mines.barn.view().pen.heesheeHeld, true);
+  assert.equal(f.mines.barn.petView().pen.stage, 'creature');
+  assert.equal(f.mines.barn.petView().pen.name, 'Pip');
+  assert.equal(f.mines.barn.petView().pen.heesheeHeld, true);
   assert.equal(f.mines.doc.active[f.player.id], undefined);
   assert.equal(f.mines.shakenUntil(f.player.id), false, 'no free restore, so no shaken twitch yet');
   assert.ok(f.mines.foreman.pending(f.player.id));
@@ -175,15 +175,15 @@ test('quitting mid-shift after a steal does not hand the bug back free', (t) => 
   assert.ok(body.result, JSON.stringify(body));
   assert.equal(body.result.bugReturned, true);
   assert.equal(body.result.foreman.reason, 'heeshee');
-  assert.equal(f.mines.barn.view().pen.heesheeHeld, undefined);
-  assert.equal(f.mines.barn.view().pen.name, 'Pip');
+  assert.equal(f.mines.barn.petView().pen.heesheeHeld, undefined);
+  assert.equal(f.mines.barn.petView().pen.name, 'Pip');
 });
 
 test('finding acid after a steal on the same shift brings the bug back in the Foreman farewell', (t) => {
   const f = fixture(t, { scareInt: () => SCARE_CHANCE + FAUN_CHANCE, bug: { species: 'candela', name: 'Pip' } });
   const s = f.start();
   f.mines.stealBug(f.player, s.shiftId);
-  assert.equal(f.mines.barn.view().pen.heesheeHeld, true);
+  assert.equal(f.mines.barn.petView().pen.heesheeHeld, true);
   const body = mineAcid(f, s.shiftId);
   assert.ok(body.result, JSON.stringify(body));
   assert.equal(body.result.bugReturned, true);
@@ -193,8 +193,8 @@ test('finding acid after a steal on the same shift brings the bug back in the Fo
   assert.deepEqual(body.result.foreman.lines, HEESHEE_RETURN);
   assert.match(HEESHEE_RETURN.join(' '), /wrestle that Heeshee Mazode/i);
   assert.match(HEESHEE_RETURN.join(' '), /cigarettes/i);
-  assert.equal(f.mines.barn.view().pen.stage, 'creature');
-  assert.equal(f.mines.barn.view().pen.heesheeHeld, undefined, 'the hold is released on the same shift');
+  assert.equal(f.mines.barn.petView().pen.stage, 'creature');
+  assert.equal(f.mines.barn.petView().pen.heesheeHeld, undefined, 'the hold is released on the same shift');
   // the farewell does not block the next clock-in
   assert.equal(f.mines.foreman.pending(f.player.id), null);
 });

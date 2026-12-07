@@ -1014,10 +1014,12 @@ export class MineScene {
     }
     this.stepEgg(now);
     this.onNear?.(this.distanceToPool(), this.pathToPool(), this.facingToPool());
-    this.renderer.render(this.scene, this.camera);
+    // Under a bug battle or the map only the dimmed edges show: keep them alive at about 10 frames a second, not 144.
+    const draw = !this.covered || now - (this.drawnAt || 0) >= 100;
+    if (draw) { this.drawnAt = now; this.renderer.render(this.scene, this.camera); }
     if (this.hands) {
       stepMineHands(this.hands, dt, { distance: Math.hypot(this.pos.x - startX, this.pos.y - startY), mining: this.mining, hidden: !!this.dance || this.danceBlend > .001 || !!this.hideHands, reduce: this.reduce });
-      if (this.hands.group.visible) {
+      if (draw && this.hands.group.visible) {
         drawMineHands(this.hands, this.renderer);
       }
     }

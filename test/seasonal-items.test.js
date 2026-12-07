@@ -8,7 +8,7 @@ function setup(when) {
   const dale = { id: 'dale', name: 'Dale', bankroll: 10000 };
   const store = { players: { dale }, loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, d) => docs.set(id, d) };
   const accounts = { ensure() {}, requireFunds(p, n) { if (p.bankroll < n) throw Object.assign(new Error('broke'), { status: 402 }); }, change(p, n) { p.bankroll += n; } };
-  const shop = new Shop({ store, accounts, barn: { view: () => ({}) }, now: () => now });
+  const shop = new Shop({ store, accounts, barn: { petView: () => ({}) }, now: () => now });
   return { shop, dale, at: (next) => { now = Date.parse(next); } };
 }
 const seasonal = (view) => view.items.filter((x) => x.cat === 'seasonal').map((x) => x.id);

@@ -229,7 +229,7 @@ export class Mines {
   /** Partner readiness summary shown on the clock-in screen (safely omitted for minimal barn mocks). */
   partnerView(playerId) {
     try {
-      const pen = typeof this.barn?.view === 'function' ? this.barn.view(playerId)?.pen : null;
+      const pen = typeof this.barn?.petView === 'function' ? this.barn.petView(playerId)?.pen : null;
       if (pen?.stage !== 'creature') return null;
       const own = this.owned(playerId) || {};
       return {
@@ -370,10 +370,10 @@ export class Mines {
   guideBug(playerId) {
     if (!this.barn) return null;
     try {
-      // Prefer the public view (hatches eggs, applies style). Fall back to the raw pen if view throws on a corrupt row.
+      // Prefer the partner's view (hatches eggs, applies style). Fall back to the raw pen if view throws on a corrupt row.
       let pen = null, style = null;
       try {
-        const v = this.barn.view(playerId);
+        const v = this.barn.petView(playerId); // the partner alone: view() also sweeps fights and prices every open bout
         pen = v?.pen || null;
         style = pen?.style || null;
       } catch {
