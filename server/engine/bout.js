@@ -119,7 +119,7 @@ export function startBout(a, b, seed) {
   const maxHp = init.map((x) => x.maxHp);
   const hp = init.map((x) => x.hp);
   const initLv = Math.max(-LEVEL_DELTA.initCap, Math.min(LEVEL_DELTA.initCap, (side[0].lvl - side[1].lvl) * LEVEL_DELTA.initPerLevel));
-  let by = R() < 0.5 + (side[0].st.spd - side[1].st.spd) * 0.03 + initLv - slowOf(a) + slowOf(b) ? 0 : 1;
+  let by = R() < 0.5 + (side[0].st.spd - side[1].st.spd) * 0.018 + initLv - slowOf(a) + slowOf(b) ? 0 : 1;
   const quick = side.map(s => s.t === 'mantispa'); if (quick[0] !== quick[1]) by = quick[0] ? 0 : 1;
   // Initialize any extra squad members after lead RNG draws so 1v1 bouts stay identical bit-for-bit.
   const party = [a, b].map((c, idx) => {
@@ -228,9 +228,9 @@ function aim(S, by, move, attacks, turnNo = S.turn, opts = {}) {
   const foe = 1 - by, s = S.side[by], target = S.side[foe];
   if (opts.surge) return 1;
   const pierce = move.effect === 'pierce', shell = target.t === 'pachyrhynchus';
-  let evade = (evadeStatOf(target.ty, target.st, pierce && !shell) - 3) * 0.032;
+  let evade = (evadeStatOf(target.ty, target.st, pierce && !shell) - 3) * 0.019;
   if (s.t === 'polyphylla') evade = Math.min(0, evade) - TRAIT.fan;
-  const precision = (s.st.spd - 3) * 0.014 + (s.st.atk - 3) * 0.004;
+  const precision = (s.st.spd - 3) * 0.008 + (s.st.atk - 3) * 0.0025;
   const rawDLv = s.lvl - target.lvl;
   const dLv = move.effect === 'interrupt' && interruptCaught(S, foe) ? Math.max(0, rawDLv) : rawDLv;
   const lvAim = dLv >= 0 ? Math.min(LEVEL_DELTA.aimUpCap, dLv * LEVEL_DELTA.aimUp) : Math.max(LEVEL_DELTA.aimDownFloor, dLv * LEVEL_DELTA.aimDown);
@@ -269,10 +269,10 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   const rawDLv = s.lvl - target.lvl;
   const caught = move.effect === 'interrupt' && interruptCaught(S, foe);
   const punchUp = !!(opts.surge || opts.ignoreLvPenalty || caught);
-  const atkRating = (20 + (s.st.atk - 3) * 1.15) * s.stats.statScale;
+  const atkRating = (20 + (s.st.atk - 3) * 0.7) * s.stats.statScale;
   const defStat = pierce && !shell ? Math.min(3, target.st.def) : target.st.def;
   const effDefScale = punchUp && target.lvl > s.lvl ? s.stats.statScale : target.stats.statScale;
-  const defRating = (20 + (defStat - 3) * 1.15) * effDefScale;
+  const defRating = (20 + (defStat - 3) * 0.7) * effDefScale;
   const dLv = opts.ignoreLvUp ? Math.min(0, rawDLv)
     : punchUp ? Math.max(0, rawDLv)
     : rawDLv;

@@ -73,7 +73,8 @@ test('level curve: AI 5v10 practically never wins, while skilled coach reads mak
 
   assert.ok(neutralCoach >= 0.35 && neutralCoach <= 0.75, `neutral skilled Lv 5 vs 10 should be doable (${neutralCoach})`);
   assert.ok(edgeCoach >= neutralCoach + 0.15, `type advantage helps punch up (${edgeCoach} vs ${neutralCoach})`);
-  assert.ok(weakCoach <= neutralCoach - 0.15, `type disadvantage punishes punching up (${weakCoach} vs ${neutralCoach})`);
+  // a bad matchup still costs a skilled coach, but no longer shuts them out (about 35% against 42% neutral; it was 9%)
+  assert.ok(weakCoach <= neutralCoach - 0.04, `type disadvantage punishes punching up (${weakCoach} vs ${neutralCoach})`);
 });
 
 test('coach moves, Grit Surge, rarity perks, chemistry and stage perks match odds() and preserve HP accounting', () => {

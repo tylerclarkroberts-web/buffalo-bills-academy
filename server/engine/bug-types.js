@@ -78,18 +78,20 @@ export const edge = (a, b) => (TYPES[a]?.beats.includes(b) ? 1 : TYPES[b]?.beats
 export const weakTo = (type) => Object.keys(TYPES).filter((other) => TYPES[other].beats.includes(type));
 
 // What an edge is worth to each hit, plus per-type matchup bonuses (extra hit damage, accuracy/dodge or stronger venom).
-// Over every pairing at equal level with both bugs left to themselves, the type that beats the other wins ~92-93% of bouts.
-export const EDGE = { strong: 1.18, weak: 0.84 };
+// Over every pairing at equal level with both bugs left to themselves, the type that beats the other wins about four
+// fights in five between bugs of equal stat total. Chemistry and the type perks alone are worth about 60%, so these
+// multipliers are small on purpose: at 1.18 / 0.84 the edge decided 94% of fights.
+export const EDGE = { strong: 1.07, weak: 0.94 };
 export const TYPE_EDGE = {
-  brawler: { strong: 1.22, weak: 0.84 },
-  fire:    { strong: 1.21, weak: 0.84 },
-  ambush:  { strong: 1.18, weak: 0.85, aim: 0.04 },
-  flier:   { strong: 1.17, weak: 0.85, dodge: 0.045 },
-  water:   { strong: 1.17, weak: 0.84, dodge: 0.04 },
-  dazzle:  { strong: 1.20, weak: 0.83, dodge: 0.055 },
-  shell:   { strong: 1.15, weak: 0.83 },
-  toxic:   { strong: 1.17, weak: 0.84, venom: 1.25 },
-  sonic:   { strong: 1.19, weak: 0.84, aim: 0.04 },
+  brawler: { strong: 1.09, weak: 0.94 },
+  fire:    { strong: 1.08, weak: 0.94 },
+  ambush:  { strong: 1.07, weak: 0.94, aim: 0.015 },
+  flier:   { strong: 1.07, weak: 0.94, dodge: 0.02 },
+  water:   { strong: 1.07, weak: 0.94, dodge: 0.015 },
+  dazzle:  { strong: 1.08, weak: 0.93, dodge: 0.02 },
+  shell:   { strong: 1.06, weak: 0.93 },
+  toxic:   { strong: 1.07, weak: 0.94, venom: 1.1 },
+  sonic:   { strong: 1.08, weak: 0.94, aim: 0.015 },
 };
 // How much hit avoidance leans on Defense vs. Agility (`spd`), by defending type (`pierce` ignores Defense deflection and checks `spd`).
 export const EVADE_DEF_WEIGHT = {
@@ -103,7 +105,7 @@ export function evadeStatOf(type, stats, pierce = false) {
 }
 // What every bug of a type gets, whatever its species or level. The numbers were set the same way as the traits:
 // every pairing fought at level 5 until each type's record sat within about five points of even, with the
-// edge still worth about nine fights in ten. `toxin` is poison damage a turn; the rest are shares.
+// edge still worth about four fights in five. `toxin` is poison damage a turn; the rest are shares.
 export const PERK = { quick: 0.06, heavy: 0.05, armour: 0.09, toxin: 2, strike: 0.4, startle: 0.5, flare: 0.1, loud: 0.35, dive: 0.06 };
 const pct = (x) => `${Math.round(x * 100)}%`;
 const PERKS = {
