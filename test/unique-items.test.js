@@ -9,7 +9,7 @@ function setup(doc) {
   const players = { dale: { id: 'dale', name: 'Dale', bankroll: 9e6 }, earl: { id: 'earl', name: 'Earl', bankroll: 9e6, hidden: true } };
   const store = { players, loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, d) => docs.set(id, d) };
   const accounts = { ensure() {}, requireFunds(p, n) { if (p.bankroll < n) throw Object.assign(new Error('broke'), { status: 402 }); }, change(p, n) { p.bankroll += n; } };
-  const shop = new Shop({ store, accounts, barn: { view: () => ({}) }, now: () => 0 });
+  const shop = new Shop({ store, accounts, barn: { petView: () => ({}) }, now: () => 0 });
   return { shop, ...players };
 }
 

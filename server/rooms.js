@@ -77,7 +77,7 @@ export class Rooms {
     return !!player && !player.hidden && signedIn(player);
   }
   pet(pid) {
-    const pen = this.barn.view(pid).pen;
+    const { pen, serverNow } = this.barn.petView(pid);
     if (!pen) return null;
     if (pen.stage === 'egg') return { stage: 'egg' };
     if (!['creature', 'dead'].includes(pen.stage)) return null;
@@ -99,7 +99,7 @@ export class Rooms {
       // The terrarium shows the toy and battle gear in use, a running feeder and a one-word temper; never care timing.
       const kit = this.shop.bugStyle?.(pid) || {};
       for (const slot of ['toy', 'gear', 'defense']) if (typeof kit[slot] === 'string') out[slot] = kit[slot];
-      if (pen.feederUntil > this.barn.view(pid).serverNow) out.feeder = true;
+      if (pen.feederUntil > serverNow) out.feeder = true;
       if (typeof pen.mood === 'string') out.mood = pen.mood;
     }
     return out;

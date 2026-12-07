@@ -1567,10 +1567,12 @@ function Room({ code }) {
 
   useEffect(() => { if (me) load(); }, [code, me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const idle = v && (v.status === 'lobby' || (v.status === 'playing' && !v.myTurn));
-  useEffect(() => {
+  useEffect(() => { // a hidden tab waits, and catches up the moment it is shown
     if (!idle) return undefined;
-    const id = setInterval(load, 4000);
-    return () => clearInterval(id);
+    const ask = () => { if (!document.hidden) load(); };
+    const id = setInterval(ask, 4000);
+    document.addEventListener('visibilitychange', ask);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', ask); };
   }, [idle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!me) {

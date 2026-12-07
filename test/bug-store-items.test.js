@@ -246,7 +246,7 @@ test('looks and gear worn before stalls go on the partner, each in the slot it i
   } }]]);
   const pens = { helmet: { stage: 'creature', eggAt: 11 }, claws: { stage: 'creature', eggAt: 12 }, both: { stage: 'creature', eggAt: 13 } };
   const store = { loadDoc: (id, fallback) => docs.get(id) || fallback, saveDoc: (id, doc) => docs.set(id, structuredClone(doc)) };
-  const boot = () => new Shop({ store, accounts: { ensure() {} }, barn: { view: () => ({}), doc: { pens }, bugs: (id) => (pens[id] ? [pens[id]] : []) }, now: () => 0 });
+  const boot = () => new Shop({ store, accounts: { ensure() {} }, barn: { petView: () => ({}), doc: { pens }, bugs: (id) => (pens[id] ? [pens[id]] : []) }, now: () => 0 });
   const shop = boot();
   assert.deepEqual(shop.doc.inv.helmet.bugEq, { 11: { bughat: 'bugwear-crown', defense: 'gear-helmet', toy: 'toy-twig' } });
   assert.deepEqual(shop.doc.inv.helmet.eq, {}, 'the toy moves onto the partner too');

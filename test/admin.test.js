@@ -434,7 +434,7 @@ test('Heeshee Mazode clock-ins are recorded, and a steal records snatched vs ret
   const tel = new Telemetry({ store, now: () => clock.now }); t.after(() => tel.shutdown());
   const pen = { stage: 'creature', species: 'candela', name: 'Pip', speciesName: 'candela' };
   const barn = {
-    view: () => ({ pen: { ...pen } }),
+    petView: () => ({ pen: { ...pen } }),
     isHeesheeHeld: (p) => !!(p && (p.heesheeHeld || p.heesheeHeldAt)),
     heesheeHoldOf() { return (pen.heesheeHeld || pen.heesheeHeldAt) ? { name: pen.name, species: pen.species } : null; },
     holdHeeshee(_id, { shiftId, at } = {}) {

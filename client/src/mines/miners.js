@@ -1,6 +1,6 @@
 // v71: the other miners on today's shift. The server says where they are (about twice a second);
 // this draws each one as a little hard-hat miner with their own face, walks them along a straight line from where they
-// stood to the latest report (one report behind, so a slow beat still looks smooth),
+// stood to the latest report over as long as that report took to come (so a slow beat still looks smooth),
 // and labels them. Their front is +z like the faun; from behind you see a hard hat and the back of a head.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -205,8 +205,13 @@ export class OtherMiners {
       }
       // Walk from where they are drawn now to this report, taking as long as this report took to arrive (so back to back
       // reports join up with no stop between). The first report, and a jump of more than three tiles, show at once.
-      m.fx = m.x; m.fz = m.z; m.fyaw = m.yaw; m.dur = Math.min(REPORT_MAX_S, Math.max(REPORT_MIN_S, m.age)); m.age = 0;
-      m.tx = o.x * TILE; m.tz = o.y * TILE; m.tyaw = o.yaw; m.shield = o.shield; m.cooling = o.cooling;
+      // A report that says nothing new (your own beat can be quicker than theirs) leaves the walk alone.
+      const tx = o.x * TILE, tz = o.y * TILE;
+      if (tx !== m.tx || tz !== m.tz || o.yaw !== m.tyaw) {
+        m.fx = m.x; m.fz = m.z; m.fyaw = m.yaw; m.dur = Math.min(REPORT_MAX_S, Math.max(REPORT_MIN_S, m.age)); m.age = 0;
+        m.tx = tx; m.tz = tz; m.tyaw = o.yaw;
+      }
+      m.shield = o.shield; m.cooling = o.cooling;
       const d = danceId(o.dance); if (d !== (m.dance || null)) { m.dance = d; m.danceT = 0; }
     }
     for (const id of [...this.map.keys()]) if (!seen.has(id)) this.remove(id);
@@ -228,9 +233,9 @@ export class OtherMiners {
       const u = Math.min(1, m.age / m.dur), jump = Math.hypot(m.tx - m.fx, m.tz - m.fz) > TILE * 3;
       if (jump) { m.x = m.tx; m.z = m.tz; } else { m.x = m.fx + (m.tx - m.fx) * u; m.z = m.fz + (m.tz - m.fz) * u; }
       m.yaw = m.fyaw + Math.atan2(Math.sin(m.tyaw - m.fyaw), Math.cos(m.tyaw - m.fyaw)) * u;
-      const far = jump ? 0 : Math.hypot(m.tx - m.x, m.tz - m.z);
       m.group.position.set(m.x, 0, m.z); m.group.rotation.y = m.yaw + Math.PI;
-      const moving = far > 0.05;
+      // Walking for the whole stretch and a moment past it, so back-to-back stretches do not drop to idle in between.
+      const moving = !jump && Math.hypot(m.tx - m.fx, m.tz - m.fz) > 0.05 && m.age < m.dur + 0.15;
       m.walk += moving && !this.reduce ? dt * 9 : 0;
       if (m.dance && !moving) { m.danceT += dt; danceStep(m, m.dance, m.danceT, { reduce: this.reduce }); } // v89: the server says they're dancing
       else walkPose(m, m.walk, moving, this.reduce);

@@ -22,7 +22,7 @@ function barnWith(bug) {
   const pen = { stage: 'creature', species: bug.species, name: bug.name, speciesName: bug.species };
   const barn = {
     releases: 0,
-    view: () => ({ pen: { ...pen } }),
+    petView: () => ({ pen: { ...pen } }),
     isHeesheeHeld: (p) => !!(p && p.heesheeHeld),
     heesheeHoldOf: () => (pen.heesheeHeld ? { name: pen.name, species: pen.species, fromShift: pen.heesheeHeldFromShift } : null),
     holdHeeshee(id, { shiftId, at } = {}) { if (!pen.heesheeHeld) Object.assign(pen, { heesheeHeld: true, heesheeHeldAt: at || 1, heesheeHeldFromShift: shiftId || null }); return this.heesheeHoldOf(); },

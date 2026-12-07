@@ -26,6 +26,7 @@ import { wildAt } from '../../../server/engine/wild-roam.js';
 
 export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
 const BUG_GLOW = 1.6; // a bug billboard's own light at rest
+const LAMP_BEAT_S = 1 / 12; // the headlamp's sputter, dips and jitter change at most this often, whatever the frame rate
 
 // How each shaft looks, in elevator order (7, 8, 12, Earl's Level): the deeper the permit, the worse the place.
 // `rock` multiplies the grey speckle in the wall and floor textures. The acid stays green everywhere. How far you
@@ -471,7 +472,7 @@ export class MineScene {
       bug.glow.intensity = bug.lifesize ? 1.2 : 4.2;
       bug.glow.distance = bug.lifesize ? 2.4 : 6;
     }
-    bug.group.visible = true;
+    this.setGuideShown(true);
     this.bugCarried = true;
   }
   releaseClutch() {
@@ -479,7 +480,7 @@ export class MineScene {
     const g = this.bugMesh.group;
     g.removeFromParent();
     this.scene.add(g);
-    g.visible = false;
+    this.setGuideShown(false);
     g.scale.setScalar(1);
     g.rotation.set(0, 0, 0);
     this.bugMesh.mesh.position.y = this.bugMesh.lifesize ? (this.bugMesh.restY || 0.84) : 0.55;
@@ -540,10 +541,18 @@ export class MineScene {
       this.bugMesh = this.bugBillboard(BY_ID[bug?.species], bug.style || null, '#b6ff7a');
     }
     const bg = this.bugGuide;
-    if (bg?.present) {
-      this.bugMesh.group.visible = true;
-      this.bugMesh.group.position.set(bg.x, 0, bg.z);
-    }
+    this.setGuideShown(!!bg?.present);
+    if (bg?.present) this.bugMesh.group.position.set(bg.x, 0, bg.z);
+  }
+  /**
+   * Hide or show the guide without changing how many lights the scene has: three.js recompiles every lit material when
+   * that count moves, and the frame stalls (this used to happen the moment you reached the acid). Its light just goes dark.
+   */
+  setGuideShown(on) {
+    const m = this.bugMesh; if (!m) return;
+    m.group.visible = true;
+    for (const c of m.group.children) if (c !== m.glow) c.visible = on;
+    if (m.glow && !on) m.glow.intensity = 0;
   }
   setWilds(wilds = []) {
     const ids = new Set(wilds.map(wild => wild.id));
@@ -685,8 +694,8 @@ export class MineScene {
     const g = m.group;
     // While clutched, the Heeshee owns the sprite — don't snap it back to the guide path or hide it.
     if (this.bugCarried) return;
-    if (!bg.present) { g.visible = false; return; }
-    g.visible = true;
+    if (!bg.present) { this.setGuideShown(false); return; }
+    this.setGuideShown(true);
     if (m.lifesize) {
       // Feet on the floor, a small walk bounce, always facing the camera so it reads at any distance.
       const pose = lifesizePose({ moving: bg.moving, reduce: this.reduce, phase: bg.bob, down: bg.down });
@@ -792,7 +801,7 @@ export class MineScene {
       for (const glint of this.puddleGlints || []) glint.visible = !tiles.has(glint.userData.tile);
     }
     const target = pools.find((p) => p.id === currentPoolId);
-    this.hasPoolTarget = !!target; this.poolLight.visible = !!target;
+    this.hasPoolTarget = !!target; // the pool light stays in the scene (dark with no target): adding or removing a light stalls a frame
     if (target) {
       this.poolPos.set(target.x * TILE, 0, target.y * TILE);
       this.poolLight.position.copy(this.poolPos).setY(0.6);
@@ -961,20 +970,31 @@ export class MineScene {
     const dread = this.dreadLevel || 0;
     const hee = this.heesheeNear || 0;
 
-    const dip = !this.reduce && Math.random() < 0.004 + dread * 0.02 ? -10 - dread * 4 : 0;
-    // v79: rough days sputter. Now and then the lantern stutters for a beat; on Dead Man's Dig it nearly goes out.
-    const fl = this.flicker;
-    if (fl && this.sputter <= 0 && Math.random() < fl * 0.006) this.sputter = 0.15 + Math.random() * 0.55 * fl;
-    let sput = 0;
-    if (this.sputter > 0) { this.sputter -= dt; sput = Math.random() < 0.5 ? -6 - 9 * fl * Math.random() : -2 * Math.random(); }
-    const jitter = fl ? (Math.random() - 0.5) * 2.4 * fl : 0;
-    let heeFlicker = 0;
-    if (hee > 0.12 && !this.reduce) {
-      if (Math.random() < 0.08 + hee * 0.35) heeFlicker = -8 - 14 * hee * Math.random();
-      else heeFlicker = (Math.random() - 0.5) * 3 * hee;
+    // The lamp's moods are rolled on a fixed beat and held, not every frame: rolled per frame they strobed at the screen's
+    // refresh rate (worst on a fast screen on Dead Man's Dig). The chances are the old 60 fps ones, per beat.
+    // A dip stays the blink it always was (about two frames), not a whole beat.
+    if (this.sputter > 0) this.sputter -= dt;
+    if (this.dipLeft > 0) this.dipLeft -= dt;
+    this.lampBeat = (this.lampBeat || 0) - dt;
+    if (this.lampBeat <= 0) {
+      this.lampBeat = LAMP_BEAT_S;
+      const chance = (perFrame) => Math.random() < 1 - (1 - Math.min(1, perFrame)) ** (LAMP_BEAT_S * 60);
+      if (!this.reduce && chance(0.004 + dread * 0.02)) { this.dipLeft = 0.035; this.dipBy = -10 - dread * 4; }
+      // v79: rough days sputter. Now and then the lantern stutters for a beat; on Dead Man's Dig it nearly goes out.
+      const fl = this.flicker;
+      if (fl && this.sputter <= 0 && chance(fl * 0.006)) this.sputter = 0.15 + Math.random() * 0.55 * fl;
+      const sput = this.sputter > 0 ? (Math.random() < 0.5 ? -6 - 9 * fl * Math.random() : -2 * Math.random()) : 0;
+      const jitter = fl ? (Math.random() - 0.5) * 2.4 * fl : 0;
+      let heeFlicker = 0;
+      if (hee > 0.12 && !this.reduce) {
+        if (chance(0.08 + hee * 0.35)) heeFlicker = -8 - 14 * hee * Math.random();
+        else heeFlicker = (Math.random() - 0.5) * 3 * hee;
+      }
+      this.lampMood = sput + jitter + heeFlicker;
+      this.introDim = Math.random() < 0.4 ? 0.12 : 0.65;
     }
-    this.lamp.intensity = Math.max(1.2, (16 + Math.sin(now / 90) * 0.6 + dip + sput + jitter + heeFlicker) * this.lampPower); // a tired headlamp (more tired when he's near)
-    if (this.introFlicker && !this.reduce) this.lamp.intensity *= Math.random() < 0.4 ? 0.12 : 0.65;
+    this.lamp.intensity = Math.max(1.2, (16 + Math.sin(now / 90) * 0.6 + this.lampMood + (this.dipLeft > 0 ? this.dipBy : 0)) * this.lampPower); // a tired headlamp (more tired when he's near)
+    if (this.introFlicker && !this.reduce) this.lamp.intensity *= this.introDim;
 
     if (this.horror?.target) this.lamp.intensity = Math.max(0.25, this.lamp.intensity * (0.08 + 0.92 * this.horror.lamp)); // Horror Night: it barely holds on
     if (this.purpleLight) { // it breathes, slower than the acid does
@@ -982,7 +1002,7 @@ export class MineScene {
       this.purpleLight.intensity = (this.purpleCalls ? 24 : 18) + k * 7; this.purpleEye.scale.setScalar(1 + k * 0.25);
       if (this.purpleRing) { const c = this.reduce ? 0.5 : (now / 1800) % 1; this.purpleRing.scale.setScalar(1 + c * 0.35); this.purpleRing.material.opacity = this.reduce ? 0.35 : 0.45 * (1 - c); }
     }
-    this.poolLight.intensity = this.acidIn ? 11 + (this.reduce ? 0 : Math.sin(now / 380) * 4) : 1.6;
+    this.poolLight.intensity = this.deposits && !this.hasPoolTarget ? 0 : this.acidIn ? 11 + (this.reduce ? 0 : Math.sin(now / 380) * 4) : 1.6;
     if (this.horror?.target) this.poolLight.intensity *= 0.65; // the acid still glows (the liquid itself is unlit and unfogged), it just lights less of the tunnel
     if (this.acidIn && !this.reduce) this.poolTex.offset.set(now / 9000, now / 13000);
     if (this.door) { const k = this.reduce ? 0.7 : 0.55 + 0.25 * Math.sin(now / 700); this.door.seamMat.opacity = k; this.doorLight.intensity = 1.2 + k; }
@@ -994,10 +1014,12 @@ export class MineScene {
     }
     this.stepEgg(now);
     this.onNear?.(this.distanceToPool(), this.pathToPool(), this.facingToPool());
-    this.renderer.render(this.scene, this.camera);
+    // Under a bug battle or the map only the dimmed edges show: keep them alive at about 10 frames a second, not 144.
+    const draw = !this.covered || now - (this.drawnAt || 0) >= 100;
+    if (draw) { this.drawnAt = now; this.renderer.render(this.scene, this.camera); }
     if (this.hands) {
       stepMineHands(this.hands, dt, { distance: Math.hypot(this.pos.x - startX, this.pos.y - startY), mining: this.mining, hidden: !!this.dance || this.danceBlend > .001 || !!this.hideHands, reduce: this.reduce });
-      if (this.hands.group.visible) {
+      if (draw && this.hands.group.visible) {
         drawMineHands(this.hands, this.renderer);
       }
     }

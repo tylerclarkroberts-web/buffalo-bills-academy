@@ -1,7 +1,8 @@
 // The words around an evolution, shared by the Barn, the mine office and the app-wide notes. Plain functions so the
 // tests can read them. Before the surgery they never say what it does (the bug is dying, that is all); after it, they
 // say it plainly.
-import { formOf } from '../../../server/engine/creatures.js';
+// formOf from server/engine/creatures.js, copied: importing it pulls the whole bug roster into every page (the app-wide notes use this file).
+const formOf = (species, evo = 0) => (evo ? `${species}:${evo}` : species);
 
 const NEW_FORM_MS = 7 * 86400e3; // a fresh evolution stays pinned at the top of the Bugdex this long
 

@@ -15,7 +15,7 @@ function fixture(t) {
   const store = new Store(dir), owner = { id: 'owner', name: 'Room Owner', login: { hash: 'x' } };
   store.players.owner = owner; store.savePlayers();
   const own = Object.fromEntries(ROOM_ITEMS.map(item => [item.id, 1]));
-  const rooms = new Rooms({ store, shop: { doc: { inv: { owner: { own } } } }, barn: { view: () => ({ pen: null }) }, avatars: { info: () => null }, netWorth: () => ({ total: 0 }) });
+  const rooms = new Rooms({ store, shop: { doc: { inv: { owner: { own } } } }, barn: { petView: () => ({ pen: null }) }, avatars: { info: () => null }, netWorth: () => ({ total: 0 }) });
   return { rooms, owner, own };
 }
 const status = code => error => error.status === code;

@@ -89,7 +89,8 @@ test('confirmed extraction lowers and shrinks the liquid without allocating geom
   mine.setDeposits([pool('a', 3, 60, 0)], null);
   assert.equal(deposit.liquid.visible, false);
   assert.equal(deposit.group.visible, true, 'drained basin remains');
-  assert.equal(mine.poolLight.visible, false); assert.equal(mine.distanceToPool(), 99);
+  assert.equal(mine.hasPoolTarget, false); assert.equal(mine.distanceToPool(), 99);
+  assert.equal(mine.poolLight.visible, true, 'the light stays in the scene (dark): a change in the light count stalls a frame');
 });
 
 test('unresolved future pools stay hidden while guidance follows the current deposit', () => {

@@ -21,7 +21,7 @@ function fixture(t, { part = null, evo = 1, own = {}, pool = 99999, cave = 99 } 
   const clock = { now: 1_800_000_000_000 };
   const store = new Store(dir); const accounts = new Accounts({ store, now: () => clock.now });
   const pens = { miner: { evo } };
-  const barn = { fit: () => true, doc: { pens }, styleOf: () => (part ? { part: `part-${part}` } : {}), rollEgg: () => false, view: () => ({ pen: null }) };
+  const barn = { fit: () => true, doc: { pens }, styleOf: () => (part ? { part: `part-${part}` } : {}), rollEgg: () => false, petView: () => ({ pen: null }) };
   const mines = new Mines({ store, accounts, barn, now: () => clock.now, owned: () => own,
     randInt: (n) => (n === 100000 ? 20000 : 0), scareInt: (n) => n - 1, poolInt: () => pool, caveInt: () => cave, twinInt: () => 99, vein: () => ({ veinMs: 60000, cells: 7 }) });
   const player = store.players.miner = { id: 'miner', name: 'Miner' }; accounts.ensure(player);

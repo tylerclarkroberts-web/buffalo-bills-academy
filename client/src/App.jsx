@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import Home from './Home.jsx';
 import StartTablePage from './StartTable.jsx';
-import TablePage from './TablePage.jsx';
 import { Profile, Leaderboard } from './People.jsx';
 import Invest from './Invest.jsx';
 import { Shell } from './Shell.jsx';
@@ -9,6 +8,7 @@ import { useSession, currentSession } from './api.js';
 import { faceRedirect, safeNext } from './faceGate.js';
 import AdminBoundary, { BoScreen } from './admin/AdminBoundary.jsx';
 
+const TablePage = lazy(() => import('./TablePage.jsx')); // the card table, its bug sprites and fight screen stay out of every other page's download
 const Mines = lazy(() => import('./mines/Mines.jsx'));
 const AvatarMaker = lazy(() => import('./avatar/AvatarMaker.jsx'));
 const Multi = lazy(() => import('./Multi.jsx'));
@@ -82,7 +82,7 @@ export default function App() {
   else if (path.startsWith('/welcome') || path.startsWith('/profile/face')) {
     const next = safeNext(query.get('next') || (path.startsWith('/profile') ? '/profile' : '/'));
     page = <Suspense fallback={<div className="screen" />}><AvatarMaker next={next} retake={path.startsWith('/profile')} /></Suspense>;
-  } else if (t) page = <TablePage key={`${t[1].toUpperCase()}.${me?.id || 'spectator'}`} code={t[1].toUpperCase()} />;
+  } else if (t) page = <Suspense fallback={<div className="screen" />}><TablePage key={`${t[1].toUpperCase()}.${me?.id || 'spectator'}`} code={t[1].toUpperCase()} /></Suspense>;
   else if (path === '/new' || path === '/new/') page = <StartTablePage key={me?.id || 'signed-out'} />; // v174: the lobby's Start a table form, on its own page
   else if (path.startsWith('/multi')) page = <Suspense fallback={<div className="screen" />}><Multi wanted={(query.get('t') || '').split(',').filter(Boolean)} /></Suspense>;
   else if (path.startsWith('/conquest')) page = <Suspense fallback={<div className="screen muted">Loading Risk bets…</div>}><Conquest /></Suspense>;
