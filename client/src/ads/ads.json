@@ -13,5 +13,10 @@
     "id": "cerveza-cristal",
     "src": "/billboards/cerveza-cristal.webp",
     "alt": "Cerveza Cristal. El sabor de la aventura."
+  },
+  {
+    "id": "cutla-cheese",
+    "src": "/billboards/cutla-cheese.webp",
+    "alt": "CUTLA CHEESE GRAPHIC. It Works!"
   }
 ]
