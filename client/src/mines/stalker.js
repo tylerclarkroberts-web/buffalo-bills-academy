@@ -61,8 +61,18 @@ export function fastCornerTurn(grid, samples) {
   return atCorner && Math.abs(turned) >= FAST_TURN_RAD && speed >= FAST_SPEED_FRAC * PLAYER_SPEED;
 }
 
-/** Breadth-first walking distances (tiles) from (tx, ty). */
+/** Breadth-first walking distances (tiles) from (tx, ty). The guide, faun, Heeshee and visitor each ask several times a
+ *  frame from the same few tiles, so the answers are kept per grid; they are read-only, and a mine's grid never changes. */
+const walks = new WeakMap();
 export function bfs(grid, tx, ty) {
+  let kept = walks.get(grid);
+  if (!kept) walks.set(grid, kept = new Map());
+  const key = `${tx},${ty}`;
+  let d = kept.get(key);
+  if (!d) { d = walk(grid, tx, ty); kept.set(key, d); if (kept.size > 32) kept.delete(kept.keys().next().value); }
+  return d;
+}
+function walk(grid, tx, ty) {
   const H = grid.length, W = grid[0].length;
   const d = Array.from({ length: H }, () => new Array(W).fill(-1));
   if (!open(grid, tx, ty)) return d;

@@ -156,3 +156,12 @@ test('works on real generated mazes: always spawns somewhere open and reaches th
     assert.ok(Math.hypot(st.x - cx, st.z - cz) < MIN_GAP + 1.5, `seed ${seed}: it got to the player`);
   }
 });
+
+test('walking distances are worked out once per grid and start tile', () => {
+  const grid = [[1, 1, 1, 1], [1, 0, 0, 1], [1, 1, 1, 1]];
+  const first = bfs(grid, 1, 1);
+  assert.equal(first[1][2], 1);
+  assert.equal(bfs(grid, 1, 1), first, 'the same walk is reused');
+  assert.notEqual(bfs(grid, 2, 1), first);
+  assert.notEqual(bfs(grid.map((row) => [...row]), 1, 1), first, 'another grid gets its own');
+});
