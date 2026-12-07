@@ -32,7 +32,7 @@ import { useHandEquity } from './table/useEquity.js';
 import { EquityBar } from './table/EquityBar.jsx';
 import { Showdown } from './table/Showdown.jsx';
 import { useReplay, ReplayLayer } from './table/Replay.jsx';
-import { cinematicPlays } from './table/replay.js';
+import { cinematicPlays, logCursor, mergeLog } from './table/replay.js';
 import { bitEnabled, bitQueue, claimBit, claimSweep } from './table/fx.js';
 import * as music from './table/music.js';
 import { chipSpot, rectAt } from './table/chipspot.js';
@@ -80,14 +80,22 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const [smokes, setSmokes] = useState([]); // v37: tobacco moments pushed live (the view has the last 24h too)
   const addSmoke = useCallback((e) => setSmokes((l) => (l.some((x) => x.id === e.id) ? l : [...l.slice(-20), e])), []);
 
+  // The log this page holds. Refetches ask only for newer lines (a busy table's full log is ~half a megabyte).
+  const heldLog = useRef(null); // { code, log }
+  const since = useCallback(() => {
+    const n = heldLog.current?.code === String(code).toUpperCase() ? logCursor(heldLog.current.log) : null;
+    return n === null ? '' : `?since=${n}`;
+  }, [code]);
+  const takeView = useCallback((raw) => {
+    const v = mergeLog(heldLog.current?.code === raw.code ? heldLog.current.log : null, raw);
+    heldLog.current = { code: v.code, log: v.log };
+    skew.current = v.serverNow - Date.now(); versionRef.current = v.version; setView(v);
+  }, []);
   const load = useCallback(async () => {
     try {
-      const v = await api('GET', `/tables/${code}`);
-      skew.current = v.serverNow - Date.now();
-      versionRef.current = v.version;
-      setView(v); setErr('');
+      takeView(await api('GET', `/tables/${code}${since()}`)); setErr('');
     } catch (e) { setErr(e.message); }
-  }, [code]);
+  }, [code, since, takeView]);
 
   useEffect(() => { if (!pane) rememberTable(code); }, [code, pane]);
   useEffect(() => (pane ? undefined : music.attach()), [pane]); // saloon piano: starts on your first tap, only on table screens
@@ -127,7 +135,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     if (!sdDue || !tableVisible || !rp.visible || rp.pending || fightMode || sdPlay) return;
     try { sessionStorage.setItem(sdKey(code, sdDue.number), '1'); } catch { /* private mode */ }
     if (cinematicPlays(sdDue, view.log, rp.enabled)) setSdPlay(sdDue);
-    api('POST', `/tables/${code}/showdown-seen`, { number: sdDue.number }).catch(() => {});
+    api('POST', `/tables/${code}/showdown-seen${since()}`, { number: sdDue.number }).catch(() => {});
   }, [sdNo, !!sdDue, code, tableVisible, rp.visible, rp.pending, rp.enabled, fightMode, sdPlay]);
   const watch = useFightWatchPill(view, myId);
   // The Roly Polyex changed hands at this table: have the shell fetch the full-screen moment now, not on its next poll.
@@ -137,7 +145,6 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     if (watchAt.current !== null && at && at !== watchAt.current) window.dispatchEvent(new Event('bba-watch'));
     watchAt.current = at;
   }, [view?.watch?.at]);
-  const takeView = useCallback((v) => { skew.current = v.serverNow - Date.now(); versionRef.current = v.version; setView(v); }, []);
   const mySeat = view?.me?.seat;
   const myTurn = !!view?.hand && view.hand.toAct !== null && view.hand.toAct === mySeat;
   const [sweepBusy, setSweepBusy] = useState(false);
@@ -187,7 +194,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   async function post(path, body) {
     if (rp.pending) rp.skip();
     try {
-      const v = await api('POST', `/tables/${code}/${path}`, body); skew.current = v.serverNow - Date.now(); versionRef.current = v.version; setView(v); setErr('');
+      takeView(await api('POST', `/tables/${code}/${path}${since()}`, body)); setErr('');
       if (['join', 'rebuy', 'leave'].includes(path)) refreshSession();
       refreshTurns();
       return true;
