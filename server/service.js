@@ -10,6 +10,9 @@ import { checkUsername, normUsername } from './passwords.js';
 import { attachSeatBugs } from './tableBug.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I to avoid typos
+const HOUR = 3600e3;
+const SLIM_AFTER_MS = 14 * 24 * HOUR; // a closed table keeps its replay this long
+const SLIM_LOG = 50; // then only the last lines of its log stay, as plain text
 
 /** Real toAct wins; otherwise an unseen sweep victim gets the same "your turn" badge, with no deadline. */
 function holdemMyTurn(t, playerId, seat) {
@@ -33,6 +36,8 @@ export class PokerService {
     this.byTokenHash = new Map(Object.values(this.store.players).filter((p) => p.tokenHash).map((p) => [p.tokenHash, p]));
     this.bots = new BotDriver(this, { delayScale: botDelayScale });
     this.reschedule();
+    this.slimClosedTables();
+    this.slimTimer = setInterval(() => this.slimClosedTables(), HOUR); this.slimTimer.unref?.();
     // Recovery after restart: anything already overdue is handled right away, and bots pick up where they were.
     setImmediate(() => { this.runDue(); for (const t of this.store.allTables()) if (t.bots && t.status !== 'closed') this.bots.kick(t.code); });
   }
@@ -108,10 +113,12 @@ export class PokerService {
       const seated = t.seats.some((x) => x && x.playerId === player.id && x.name !== player.name);
       const listed = t.ledger?.[player.id] && t.ledger[player.id].name !== player.name;
       if (!seated && !listed) continue;
-      this.mutate(t.code, (tb) => {
+      const fix = (tb) => {
         for (const s of tb.seats) if (s && s.playerId === player.id) s.name = player.name;
         if (tb.ledger[player.id]) tb.ledger[player.id].name = player.name;
-      });
+      };
+      // A closed table only needs the new name on file: no version bump, Slack, alerts or timers.
+      if (t.status === 'closed') { const tb = structuredClone(t); fix(tb); this.store.saveTable(tb); } else this.mutate(t.code, fix);
     }
     return { id: player.id, name: player.name };
   }
@@ -490,7 +497,25 @@ export class PokerService {
     const t = this.store.getTable(code);
     for (const fn of this.listeners.get(code) || []) { try { fn(t.version); } catch { /* ignore */ } }
   }
-  shutdown() { this.closed = true; clearTimeout(this.timer); this.bots?.shutdown(); this.market?.shutdown(); }
+  /**
+   * Closed tables stay on disk forever: their ledgers feed lifetime poker numbers (profiles, the leaderboard, the Roly
+   * Polyex and friends) and the account-merge check. Two weeks after closing, the log's per-line table pictures
+   * (replay frames, ~90% of a busy table's file) are no use to anyone, so the log shrinks to its last few lines of text.
+   * Ledger, seats and everything else stay as they were. Written straight to the store: nothing about the game changed.
+   */
+  slimClosedTables() {
+    let n = 0;
+    for (const t of this.store.allTables()) {
+      if (t.status !== 'closed' || !Array.isArray(t.log)) continue;
+      if (t.log.length <= SLIM_LOG && !t.log.some((e) => e.frame || e.ev)) continue; // already slim
+      if (this.now() - (t.log.at(-1)?.t ?? t.createdAt ?? 0) < SLIM_AFTER_MS) continue; // the closing line is the last one
+      const log = t.log.slice(-SLIM_LOG).map((e) => ({ t: e.t, hand: e.hand, seq: e.seq, text: e.text }));
+      this.store.saveTable({ ...t, log });
+      n++;
+    }
+    return n;
+  }
+  shutdown() { this.closed = true; clearTimeout(this.timer); clearInterval(this.slimTimer); this.bots?.shutdown(); this.market?.shutdown(); }
 }
 
 const SAY_PER_MIN = 10;

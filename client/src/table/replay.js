@@ -7,6 +7,21 @@ const seenKey = (code, playerId) => `bba.replay.${code}.${playerId || 'spectator
 export function seenSeq(code, playerId) { try { return Number(localStorage.getItem(seenKey(code, playerId))) || 0; } catch { return 0; } }
 export function markSeen(code, seq, playerId) { try { if (seq > seenSeq(code, playerId)) localStorage.setItem(seenKey(code, playerId), String(seq)); } catch { /* ignore */ } }
 
+// The page asks for only the log lines after the newest one it holds (?since=), then stitches them on here.
+const LOG_KEEP = 300; // the server's MAX_LOG
+/** The newest log line this page holds, or null to ask for the whole log. */
+export function logCursor(log) {
+  let n = null;
+  for (const e of log || []) if (Number.isInteger(e.seq) && (n === null || e.seq > n)) n = e.seq;
+  return n;
+}
+/** A view sent with ?since carries only newer lines: join them to the lines held, dropping what the server let go. */
+export function mergeLog(held, v) {
+  if (!Number.isInteger(v.logSince)) return v;
+  const kept = (held || []).filter((e) => !Number.isInteger(e.seq) || (e.seq >= v.logStart && e.seq <= v.logSince));
+  return { ...v, log: [...kept, ...v.log].slice(-LOG_KEEP) };
+}
+
 // A turn the viewer took themselves. Blinds and the server's automatic checks and folds are not theirs.
 const ownTurn = (e, me) => !!me && e.ev?.k === 'act' && e.ev.a !== 'post' && !e.ev.auto && e.frame.seats?.[e.ev.seat]?.playerId === me;
 

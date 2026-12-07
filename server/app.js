@@ -257,8 +257,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const minBuyIn = () => cheapestBuyIn(service.store.allTables());
   const isBroke = (p) => brokeCheck({ bankroll: p.bankroll, holdings: market.holdingsValue(p), chipsInPlay: service.chipsInPlay(p.id) + barn.escrow(p) + party.escrow(p), minBuyIn: minBuyIn() });
   // Adds `me.broke` to a table view: busted here, can't afford a rebuy, nothing left anywhere.
-  const tableView = (code, p) => {
+  const tableView = (code, p, since) => {
     const v = service.view(code, p);
+    // ?since=<seq>: the page already holds the log up to that line, so send only newer lines. logStart is the oldest
+    // line the server still keeps (older ones fell off); the page drops what it holds below that.
+    const after = since === undefined || since === '' ? NaN : Number(since);
+    if (Number.isInteger(after) && after >= 0 && after <= (v.log.at(-1)?.seq ?? 0)) {
+      v.logStart = v.log.find((e) => Number.isInteger(e.seq))?.seq ?? after + 1;
+      v.log = v.log.filter((e) => e.seq > after);
+      v.logSince = after;
+    }
     const s = v.me.seat !== null ? v.seats[v.me.seat] : null;
     let broke = false;
     if (p && s) {
@@ -317,10 +325,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const t = service.createTable(req.player, req.body || {});
     return { code: t.code };
   }));
-  api.get('/tables/:code', wrap((req) => tableView(req.params.code, req.player)));
+  api.get('/tables/:code', wrap((req) => tableView(req.params.code, req.player, req.query.since)));
   const tableAction = (name, fn) => api.post(`/tables/:code/${name}`, needPlayer, wrap((req) => {
     fn(req.params.code.toUpperCase(), req.player, req.body || {});
-    return tableView(req.params.code, req.player);
+    return tableView(req.params.code, req.player, req.query.since);
   }));
   tableAction('join', (c, p, b) => service.join(c, accounts.ensure(p), b.seat));
   tableAction('start', (c, p) => service.start(c, p));
