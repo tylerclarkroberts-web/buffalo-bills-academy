@@ -8,7 +8,7 @@ import { buildWorld, terrain, PICADO } from './world.js';
 import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
-import { t as tr } from './translate.js';
+import { t as tr, loadEnglish } from './translate.js';
 import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
@@ -45,9 +45,9 @@ const lookArr = (s) => (typeof s === 'string' ? s.split('').map((c) => c.charCod
 const enCache = new Map();
 const TR = (s) => { if (!s) return null; let v = enCache.get(s); if (v === undefined) { if (enCache.size > 400) enCache.clear(); v = tr(s); enCache.set(s, v); } return v; };
 
-export function createGame({ canvas, root, touch = false, reduceMotion = false, muted = false, musicLevel = 0, onMode = () => {}, onInfo = () => {}, onBoard = () => {} }) {
+export function createGame({ canvas, root, touch = false, reduceMotion = false, muted = false, musicLevel = 0, english = loadEnglish(), onMode = () => {}, onInfo = () => {}, onBoard = () => {} }) {
   const R = (() => { let s = (Date.now() & 0xffff) + 7; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
-  let PAD = !!touch, controls = loadSettings(), crouched = false, adsHeld = false, gfxTier;
+  let PAD = !!touch, controls = loadSettings(), crouched = false, adsHeld = false, englishOn = !!english, gfxTier;
   const pickTier = (w, h) => graphicsTier({ w, h, coarse: PAD, dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency, reduceMotion });
   gfxTier = pickTier(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
   const gfx0 = graphicsOpts(gfxTier);
@@ -154,6 +154,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let bmNext = 0;
   const flashGeo = new THREE.IcosahedronGeometry(1, 1), coreGeo = new THREE.IcosahedronGeometry(1, 0), ringGeo = new THREE.RingGeometry(0.8, 1, 24);
   const blasts = [];
+  // Blast flashes and rings come back to a pool per look and are never disposed mid-fight: freeing the last material
+  // of a kind lets three drop its shader, and the next blast would link it all over again. Spares wait hidden in the scene.
+  const BLAST_LOOK = { add: { blending: THREE.AdditiveBlending, fog: false }, addBoth: { blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }, plain: { side: THREE.DoubleSide } };
+  const blastPool = { add: [], addBoth: [], plain: [] };
+  function blastMesh(look, geo, color, op, x, y, z) {
+    let m = blastPool[look].pop();
+    if (!m) { m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, ...BLAST_LOOK[look] })); m.userData.look = look; scene.add(m); }
+    m.geometry = geo; m.material.color.setHex(color); m.material.opacity = op;
+    m.position.set(x, y, z); m.rotation.set(0, 0, 0); m.scale.setScalar(1); m.renderOrder = 0; m.visible = true; // rotation.set resets the quaternion too
+    return m;
+  }
   // one real light flashes with each blast; it is always in the scene (dark) so lighting it compiles nothing mid-fight
   const blastLight = gfxTier === 'low' ? null : new THREE.PointLight(0xffc070, 0, 20, 1.5);
   if (blastLight) scene.add(blastLight);
@@ -206,8 +217,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.visible = true; m.position.set(pos.x, pos.y + 1.2, pos.z); m.rotation.set(R() * 3, R() * 3, R() * 3); m.material.opacity = 0.9;
       shards.push({ m, vx: Math.cos(a) * Math.cos(e) * sp, vy: Math.sin(e) * sp + 3, vz: Math.sin(a) * Math.cos(e) * sp, sx: (R() - 0.5) * 30 * spin, sy: (R() - 0.5) * 30 * spin, sz: (R() - 0.5) * 30 * spin, life: 0.55 });
     }
-    const rg = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: hexOf(SHIELD_COL), transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
-    rg.position.set(pos.x, pos.y + 1.2, pos.z); rg.quaternion.copy(camera.quaternion); scene.add(rg);
+    const rg = blastMesh('addBoth', ringGeo, hexOf(SHIELD_COL), 0.9, pos.x, pos.y + 1.2, pos.z); rg.quaternion.copy(camera.quaternion);
     blasts.push({ m: rg, life: 0.35, dur: 0.35, big: 2.2, op: 0.9 });
   }
   function tickShards(dt) {
@@ -224,14 +234,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // a round that lands: a hot flash, a few sparks and a thin ring, in the colour of whatever it hit
   const AXIS_Z = new THREE.Vector3(0, 0, 1);
   function plasmaBurst(x, y, z, color, dir, size = 1) {
-    const fl = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    fl.position.set(x, y, z); fl.rotation.set(R() * 3, R() * 3, R() * 3); scene.add(fl);
+    const fl = blastMesh('add', flashGeo, color, 1, x, y, z); fl.rotation.set(R() * 3, R() * 3, R() * 3);
     blasts.push({ m: fl, life: 0.14, dur: 0.14, big: 1.5 * size, op: 0.95, ease: true });
     if (!reduceMotion) { // the ring races out along the shot; without motion it stays a flash
-      const rg = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
-      rg.position.set(x, y, z);
+      const rg = blastMesh('addBoth', ringGeo, color, 0.7, x, y, z);
       if (dir) rg.quaternion.setFromUnitVectors(AXIS_Z, new THREE.Vector3(dir.x, dir.y, dir.z).normalize());
-      scene.add(rg); blasts.push({ m: rg, life: 0.3, dur: 0.3, big: 2.4 * size, op: 0.7 });
+      blasts.push({ m: rg, life: 0.3, dur: 0.3, big: 2.4 * size, op: 0.7 });
     }
     emit(x, y, z, reduceMotion ? 3 : 8, [[1, 0.95, 0.75], [1, 0.78, 0.35]], { speed: 9, up: 2.5, life: 0.35, g: 12, drag: 2.4, look: 'spark' });
   }
@@ -250,7 +258,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // ---- local state
   let mode = 'loading', t = 0, raf = 0, last = performance.now(), frames = 0, fps = 60, fpsT = 0, fpsN = 0;
   let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
-  let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, alarmT = 0, dirHit = null, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
+  let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, alarmT = 0, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
+  const dmgHits = [];
   // the gun in your hands: a swap drops the old one out of view first, then brings the new one up
   let vmLast = null, swapFrom = null, swapK = 1;
   const beginSwap = () => { if (reduceMotion) { swapFrom = null; swapK = 1; return; } swapFrom = vmLast || P.current; swapK = 0; };
@@ -290,6 +299,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let dogT = 0, barkT = 3;
   const cart = makeEloteCart(); cart.root.position.set(ELOTE.x, terrain(ELOTE.x, ELOTE.z), ELOTE.z); cart.root.rotation.y = ELOTE.yaw; scene.add(cart.root);
   const eloteBubbles = ELOTE_LINES.map((l) => { const b = makeBubble(l, { w: 2.3 }); b.position.set(0, 2.75, 0.75); b.visible = false; cart.root.add(b); return b; });
+  let eloteBubblesEn = null;
+  function syncEloteBubbles() {
+    if (englishOn && !eloteBubblesEn) {
+      eloteBubblesEn = ELOTE_LINES.map((l) => { const b = makeBubble(TR(l) || l, { w: 2.4 }); b.position.set(0, 2.75, 0.75); b.visible = false; cart.root.add(b); return b; });
+    }
+    eloteBubbles.forEach((b, i) => { b.visible = !englishOn && i === eloteSay; });
+    if (eloteBubblesEn) eloteBubblesEn.forEach((b, i) => { b.visible = englishOn && i === eloteSay; });
+  }
   let eloteSay = -1, steamT = 0;
   let chileMesh = null, chilePower = null, earSteam = 0, schnuttinUntil = 0, mazoOn = false;
   const horses = [];
@@ -334,7 +351,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
     }
-    for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
+    for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
     // players (yourself is the camera, not a model)
     const seenP = new Set();
     for (const r of s.pl) {
@@ -347,11 +364,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
     // notes, grenades, rockets and needles, pickups
-    syncSimple(ents.pj, s.pj, (kind) => makeEnemyShot(kind), s.t);
-    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => (kind === 1 ? makeSticky() : makePinata(PICADO[Math.floor(R() * PICADO.length)])), s.t);
-    syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? makeRocket() : makeNeedle()), s.t);
+    syncSimple(ents.pj, s.pj, (kind) => shapeOf(`pj${kind}`, () => makeEnemyShot(kind)), s.t);
+    syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => { if (kind === 1) return shapeOf('sticky', makeSticky); const c = Math.floor(R() * PICADO.length); return shapeOf(`pinata${c}`, () => makePinata(PICADO[c])); }, s.t);
+    syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? shapeOf('rocket', makeRocket) : shapeOf('needle', makeNeedle)), s.t);
     const seenK = new Set();
-    for (const [id, kind, x, y, z, w] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = makePickup(kind, w); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y, flat: kind === 'weapon' }); } }
+    for (const [id, kind, x, y, z, w] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = kind === 'weapon' ? makePickup(kind, w) : shapeOf(`pk${kind}`, () => makePickup(kind)); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y, flat: kind === 'weapon' }); } }
     for (const [id, k] of ents.pk) if (!seenK.has(id)) { scene.remove(k.m); disposeTree(k.m); ents.pk.delete(id); }
     const brData = s.br || [3], brMask = brData[0] ?? 3;
     deckBarrels.forEach((m, i) => { m.visible = !!(brMask & (1 << i)); });
@@ -372,7 +389,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     syncChile(s);
     // the match clock (dogs and the elote man run off it, so everyone sees the same thing)
     serverT = s.t; serverAt = now;
-    if (s.el !== undefined && s.el !== eloteSay) { eloteSay = s.el; eloteBubbles.forEach((b, i) => { b.visible = i === s.el; }); if (s.el >= 0 && near(ELOTE.x, ELOTE.z, 22)) sfx('elote'); }
+    if (s.el !== undefined && s.el !== eloteSay) { eloteSay = s.el; syncEloteBubbles(); if (s.el >= 0 && near(ELOTE.x, ELOTE.z, 22)) sfx('elote'); }
     // the supply truck
     if (s.tk) {
       const [x, z, yw, wi] = s.tk;
@@ -391,14 +408,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (me.in) {
       P.shield = me.sh; P.health = me.hp;
       if (me.nd) { spent.frag = 0; spent.sticky = 0; }
-      syncWeapons();
+      const syncedWa = syncWeapons();
       if (lastAg === null) lastAg = me.ag;
       if (me.ag > lastAg) {
         let gained = 0;
-        for (let k = lastAg; k < me.ag; k++) for (const id of Object.keys(P.weapons)) {
-          const before = P.weapons[id].reserve;
-          L.addAmmo(P, id, L.ammoPack(id));
-          if (id === P.current) gained += P.weapons[id].reserve - before;
+        if (syncedWa) {
+          const w = L.WEAPONS[P.current];
+          if (w && !w.mounted && w.kind !== 'melee') gained = (me.ag - lastAg) * L.ammoPack(P.current);
+        } else {
+          for (let k = lastAg; k < me.ag; k++) for (const id of Object.keys(P.weapons)) {
+            const before = P.weapons[id].reserve;
+            L.addAmmo(P, id, L.ammoPack(id));
+            if (id === P.current) gained += P.weapons[id].reserve - before;
+          }
         }
         lastAg = me.ag;
         if (gained > 0) ammoToast = { n: gained, until: t + 1.8 };
@@ -413,12 +435,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (me.st === 'dead') say('TE DESANGRASTE', t + 2.5);
         if (me.st === 'alive' && prevSt !== 'alive') { say(prevSt === 'downed' ? '¡DE PIE!' : '¡OTRA VEZ!', t + 1.6); sfx('pickup'); }
       }
+      if (me.st !== 'alive') dmgHits.length = 0;
       prevSt = me.st;
       if (!joined && !joining) joined = true;
       // the lobby hands over to the match (and the match, when it ends, back to the lobby)
       if (mode === 'lobby' && s.ph !== 'lobby') enterPlay();
       else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby') { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
-    } else if (joined && !joining) { joined = false; prevSt = null; veh = null; if (mode !== 'title') setMode('title'); }
+    } else if (joined && !joining) { joined = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
     for (const e of s.ev) event(e);
     nightTarget = s.nt ? 1 : 0;
     if (mode === 'loading') setMode('title');
@@ -428,20 +451,38 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // your guns: the server says which two you carry (ws), which is in hand (cw) and bumps wv whenever that changes
   function syncWeapons() {
     const ws = me.ws || L.START_WEAPONS;
+    let syncedFromWa = false;
     if (me.wv !== wvSeen || ws.some((id) => !P.weapons[id])) {
       const fresh = prevSt === 'dead' || wvSeen < 0;
+      const hadWv = wvSeen >= 0, prevCur = P.current;
       const old = P.weapons; P.weapons = {};
-      for (const id of ws) P.weapons[id] = !fresh && old[id] ? old[id] : L.loadout(id);
+      ws.forEach((id, i) => {
+        const wa = me.wa?.[i];
+        const slot = !fresh && old[id] ? old[id] : L.loadout(id);
+        if (wa && !L.WEAPONS[id]?.mounted) {
+          slot.mag = wa[0];
+          slot.reserve = wa[1];
+          slot.reloadUntil = 0;
+          syncedFromWa = true;
+        }
+        P.weapons[id] = slot;
+      });
       if (old.torreta) P.weapons.torreta = old.torreta;
       wvSeen = me.wv;
       if (P.weapons[me.cw]) P.current = me.cw; else P.current = ws[0];
       P.other = ws.find((id) => id !== P.current) || ws[0];
+      if (hadWv && P.current !== prevCur && !me.seat) beginSwap();
       charging = null; burstQ = 0;
     }
     if (me.seat === 'g') { if (!P.weapons.torreta) P.weapons.torreta = L.loadout('torreta'); if (P.current !== 'torreta') { P.current = 'torreta'; zoom = false; } }
     else if (P.weapons.torreta) { delete P.weapons.torreta; if (P.current === 'torreta') { P.current = ws[0]; P.other = ws[1] || ws[0]; } }
     P.nades = { frag: me.nd ? me.nd[0] : 0, sticky: me.nd ? me.nd[1] : 0 };
+    return syncedFromWa;
   }
+  // projectiles and loot: each kind is built once and handed out as clones sharing its geometry and material (nothing
+  // recolours them per instance), so disposeTree leaves them be; the originals go at teardown
+  const shapes = new Map();
+  function shapeOf(key, make) { let o = shapes.get(key); if (!o) shapes.set(key, o = make()); const c = o.clone(); c.userData.shared = true; return c; }
   function syncSimple(map, rows, make, st) {
     const seen = new Set();
     for (const [id, x, y, z, kind] of rows) { seen.add(id); let o = map.get(id); if (!o) { o = { m: make(kind), kind }; o.m.position.set(x, y, z); scene.add(o.m); map.set(id, o); } lerpTo(o, x, y, z, 0, st); }
@@ -451,8 +492,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const wname = (id) => L.WEAPONS[id]?.name || id;
   // the English name of whoever did it: "you" is the only word the dictionary cannot fix on its own
   const whoEn = (id) => (id === myId ? (TR('TÚ') || 'YOU') : nameOf(id));
+  // A hidden tab has no frame loop, but the stream keeps coming: anything only drawn or heard would pile up for the
+  // paused loop and play back all at once on return. These kinds are looks and sounds only ('lp' keeps its leap path).
+  const tabHidden = () => typeof document !== 'undefined' && document.hidden;
+  const SHOW_ONLY = new Set(['s', 'sg', 'x', 'lx', 'ag']);
   function event(e) {
     const k = e[0];
+    if (SHOW_ONLY.has(k) && tabHidden()) return;
     if (k === 's') { // somebody else's round: a flash at their muzzle, a streak to where it went, and what it did there
       if (e[1] === myId) return;
       const id = WIDS[e[9]] || 'rifle', F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, b = { x: e[5], y: e[6], z: e[7] };
@@ -493,9 +539,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'bn') { const g = ents.gr.get(e[1]); if (g && near(g.to.x, g.to.z, 40)) { sfx('bounce', e[2] ?? 0.5); emit(g.to.x, g.to.y, g.to.z, 4, DUST, { speed: 1.5, up: 1.5, life: 0.5, g: 5 }); } } // a piñata off the ground or a wall
     else if (k === 'h') {
       if (e[1] !== myId) return;
-      if (e[5]) { shieldFlash = 1; sfx('shieldHit'); } else { hurtFlash = 1; sfx('hurt'); }
-      if (e[6]) { sfx('shieldDown'); shatterShield(); }
-      if (e[2] !== null) dirHit = { a: Math.atan2(e[2] - pos.x, e[3] - pos.z), life: 1 };
+      const [, , hx, hz, amt = 12, onSh = 0, broke = 0] = e;
+      const hit = L.pushDamageHit(dmgHits, { px: pos.x, pz: pos.z, x: hx, z: hz, amount: amt, onShield: !!onSh, shieldBroke: !!broke });
+      const rel = L.hitRelative(pos.x, pos.z, yaw, hx, hz);
+      if (onSh && !broke) { shieldFlash = 1; sfx('shieldHit', rel.pan, hit.weight); }
+      else { hurtFlash = 1; if (onSh) shieldFlash = 1; sfx('hurt', rel.pan, hit.weight); }
+      if (broke) { sfx('shieldDown'); shatterShield(); }
+      if (!reduceMotion) {
+        shake = Math.max(shake, (hit.flesh ? 0.22 : 0.09) * hit.weight);
+        if (!rel.omni) spr.roll.v += rel.side * (hit.flesh ? 1.5 : 0.75);
+      }
+      if (PAD) tick(broke ? 28 : hit.flesh ? 18 : 10);
     }
     else if (k === 'pvp') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} ➜ ${e[2] === myId ? 'TÚ' : nameOf(e[2])}${e[3] === 'head' ? ' (¡CABEZA!)' : ''}`, e[1] === myId || e[2] === myId, 'pvp', `${whoEn(e[1])} ➜ ${whoEn(e[2])}${e[3] === 'head' ? ' (HEAD!)' : ''}`);
     else if (k === 'dn') feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} CAYÓ`, e[1] === myId, '', `${whoEn(e[1])} FELL`);
@@ -504,20 +558,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'j') feed(`${e[2]} ENTRÓ`, false, '', `${e[2]} JOINED`);
     else if (k === 'l') feed(`${nameOf(e[1])} SALIÓ`, false, '', `${nameOf(e[1])} LEFT`);
     else if (k === 'ag') { // the tell: a volador crouches and shouts, La Doña winds up a belly flop
-      const en = ents.en.get(e[1]); if (en) { const gordo = en.type === 'gordo', b = makeBubble(gordo ? '¡AHÍ VOY!' : '¡ÁGUILA!', { color: gordo ? '#5a1010' : '#8a0c47', bg: gordo ? '#ffe36a' : '#fff8f0', w: gordo ? 2.4 : 2.2 }); b.position.set(0, gordo ? 3.2 : 2.7, 0); en.m.root.add(b); shouts.push({ b, en, life: 1.5 });
+      const en = ents.en.get(e[1]); if (en) { const gordo = en.type === 'gordo', b = makeBubble(gordo ? (englishOn ? 'HERE I COME!' : '¡AHÍ VOY!') : (englishOn ? 'EAGLE!' : '¡ÁGUILA!'), { color: gordo ? '#5a1010' : '#8a0c47', bg: gordo ? '#ffe36a' : '#fff8f0', w: gordo ? 2.4 : 2.2 }); b.position.set(0, gordo ? 3.2 : 2.7, 0); en.m.root.add(b); shouts.push({ b, en, life: 1.5 });
         if (near(en.to.x, en.to.z, 45)) sfx(gordo ? 'huff' : 'aguila'); if (!gordo && near(en.to.x, en.to.z, 22)) feed('¡UN VOLADOR! ¡MUÉVETE!'); }
     }
     else if (k === 'lp') { const en = ents.en.get(e[1]); if (en) en.arc = { from: { x: e[8], y: e[9] + (L.ENEMIES[en.type]?.float || 0), z: e[10] }, to: { x: e[2], y: e[3], z: e[4] }, t0: performance.now(), dur: e[5] * 1000, apex: e[7] || 0 };
+      if (tabHidden()) return;
       const m = makeLandRing(ents.en.get(e[1])?.type === 'gordo' ? 0xffa020 : 0xff3040); m.position.set(e[2], e[3] + 0.06, e[4]); m.scale.setScalar(e[6] || 2.5); scene.add(m); rings.push({ m, life: e[5] + 0.25, dur: e[5] + 0.25 }); }
     else if (k === 'lx') { // the landing: dust ring, a thud and the ground shakes (harder for La Doña, who also shouts ¡TORTA!)
       const big = !!e[5], dd = Math.hypot(e[1] - pos.x, e[3] - pos.z);
       emit(e[1], e[2] + 0.2, e[3], touch ? 60 : 110, DUST, { speed: big ? 8 : 6, up: 2, life: 1.2, g: 6, drag: 1.4 });
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: big ? 0xd8b080 : 0xffe0b0, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
-      ring.position.set(e[1], e[2] + 0.15, e[3]); ring.rotation.x = -Math.PI / 2; scene.add(ring); blasts.push({ m: ring, life: 0.3, big: (e[4] || 2.5) * 3 });
+      const ring = blastMesh('plain', ringGeo, big ? 0xd8b080 : 0xffe0b0, 0.9, e[1], e[2] + 0.15, e[3]);
+      ring.rotation.x = -Math.PI / 2; blasts.push({ m: ring, life: 0.3, big: (e[4] || 2.5) * 3 });
       shake = Math.max(shake, Math.max(0, (big ? 1.0 : 0.6) - dd / (big ? 18 : 14)));
       if (near(e[1], e[3], 50)) sfx('thud', big);
       if (big) { // La Doña's slam: a huge floating ¡TORTA! and a synthesized shout
-        const b = makeBubble('¡TORTA!', { color: '#4a1208', bg: '#ffe36a', w: 4.2 });
+        const b = makeBubble(englishOn ? 'CAKE!' : '¡TORTA!', { color: '#4a1208', bg: '#ffe36a', w: 4.2 });
         b.position.set(e[1], e[2] + 3.15, e[3]); scene.add(b);
         shouts.push({ b, en: null, life: 2.0, world: true });
         if (near(e[1], e[3], 50)) { sfx('torta'); if (dd < 22) say('¡TORTA!', t + 1.5); }
@@ -543,8 +598,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       else if (e[3] === 'weapon') { // a gun on the ground: the server hands it over, we just say it out loud
         const id = e[4], w = L.WEAPONS[id], slot = P.weapons[id];
         say(w ? `¡${wname(id)}!` : '¡ARMA!', t + 1.8, w ? `¡${L.WEAPONS[id].en}!` : '¡WEAPON!');
-        if (slot && w) L.refillWeapon(P, id); // you already carry it: they topped it up, so we do the same
+        if (slot && w && !me?.wa) L.refillWeapon(P, id); // fallback if snapshot lacks wa
+        if (P.current === id) beginSwap();
       } else if (e[3] === 'sticky' || e[3] === 'frag') say(e[3] === 'sticky' ? '+1 PEGAJOSA' : '+1 PIÑATA', t + 1);
+    }
+    else if (k === 'dr') {
+      if (e[1] === myId) { say(`SOLTASTE ${wname(e[2])}`, t + 1.3, `DROPPED ${L.WEAPONS[e[2]]?.en || wname(e[2])}`); }
+      else { const pl = ents.pl.get(e[1]); if (pl && near(pl.to.x, pl.to.z, 18)) sfx('swap'); }
     }
     else if (k === 'wave') { big(`OLEADA ${e[1]}`, 2.4); sfx('wave'); }
     else if (k === 'clear') { big(`¡OLEADA ${e[1]} LIMPIA!`, 3); sfx('pickup'); }
@@ -627,9 +687,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'brx') { if (near(e[1], e[3], 55)) { sfx('barrelBoom'); shake = Math.max(shake, 0.35); } emit(e[1], e[2] + 0.5, e[3], 38, [...MARIGOLD, ...GOLD], { speed: 6, up: 4, life: 1.1, g: 8 }); }
     else if (k === 'sa') { if (near(e[2], e[4], 35)) sfx('salsaPour'); if (e[1] === myId) say('¡CHARCO DE SALSA!', t + 1.1); emit(e[2], e[3] + 0.25, e[4], 20, [[0.9, 0.14, 0.08], [1, 0.45, 0.08], [1, 0.8, 0.15]], { speed: 3, up: 2, life: 0.7, g: 7 }); }
     else if (k === 'stk') {
-      const tr = L.streakTier(e[2]);
-      if (e[1] === myId && tr) { say(`¡RACHA ${e[2]} · ${tr.name}!`, t + 2.2); sfx('pickup'); }
-      if (tr) feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} · RACHA ${e[2]} (${tr.name})`, e[1] === myId, '', `${whoEn(e[1])} · STREAK ${e[2]} (${tr.name})`);
+      const st = L.streakTier(e[2]);
+      if (e[1] === myId && st) { say(`¡RACHA ${e[2]} · ${st.name}!`, t + 2.2, `STREAK ${e[2]} · ${TR(st.name) || st.name}!`); sfx('pickup'); }
+      if (st) feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} · RACHA ${e[2]} (${st.name})`, e[1] === myId, '', `${whoEn(e[1])} · STREAK ${e[2]} (${TR(st.name) || st.name})`);
     }
     else if (k === 'st0') {
       feed(`${e[3] ? `${e[3] === myId ? 'TÚ' : nameOf(e[3])} ROMPIÓ LA RACHA DE ` : 'CAYÓ LA RACHA DE '}${e[1] === myId ? 'TI' : nameOf(e[1])} (${e[2]})`, e[1] === myId || e[3] === myId, e[3] ? 'pvp' : '', `${e[3] ? `${whoEn(e[3])} BROKE THE STREAK OF ` : 'THE STREAK ENDED FOR '}${e[1] === myId ? 'YOU' : nameOf(e[1])} (${e[2]})`);
@@ -640,16 +700,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} · ¡${lbl}! +${e[3]} PTS`, e[1] === myId, '', `${whoEn(e[1])} · ¡${lblEn}! +${e[3]} PTS`);
     }
     else if (k === 'rw' && e[1] === myId) {
-      const [, , wave, cash, xp, bug, lvl, unlocked, already] = e;
-      if (cash > 0) feed(`¡OLEADA ${wave}! +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (¡NV.${lvl}!)` : ''}` : ''}`, true, '', `WAVE ${wave}! +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (LV.${lvl}!)` : ''}` : ''}`);
+      const [, , wave, cash, xp, bug, lvl, unlocked, already, rDiff] = e;
+      const d = rDiff && rDiff !== 'normal' ? L.DIFFICULTIES[rDiff] : null;
+      const dEs = d ? ` (${d.name})` : '', dEn = d ? ` (${d.en})` : '';
+      if (cash > 0) feed(`¡OLEADA ${wave}!${dEs} +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (¡NV.${lvl}!)` : ''}` : ''}`, true, '', `WAVE ${wave}!${dEn} +$${cash}${xp > 0 ? ` · +${xp} XP ${bug}${lvl ? ` (LV.${lvl}!)` : ''}` : ''}`);
       else if (already) feed(`OLEADA ${wave} · BONO DE HOY YA COBRADO`, false, '', `WAVE ${wave} · TODAY'S BONUS ALREADY PAID`);
-      if (unlocked) { feed(`¡DESBLOQUEADO: ${unlocked}!`, true, '', `UNLOCKED: ${unlocked}!`); big(`¡NUEVO LOOK: ${unlocked}!`, 2.8); }
+      if (unlocked) { feed(`¡DESBLOQUEADO: ${unlocked}!`, true, '', `UNLOCKED: ${unlocked}!`); big(`¡NUEVO LOOK: ${unlocked}!`, 2.8, `NEW LOOK: ${TR(unlocked) || unlocked}!`); }
     }
   }
   function feed(text, mine = false, cls = '', en) {
     const f = H.feed; if (!f) return;
-    const d = document.createElement('div'); d.textContent = text; d.className = `${mine ? 'me' : ''} ${cls}`.trim();
     const e2 = en === undefined ? TR(text) : en; // the English rides along on the row, like every other piece of copy
+    const d = document.createElement('div');
+    d.textContent = englishOn && e2 ? e2 : text;
+    d.className = `${mine ? 'me' : ''} ${cls}`.trim();
+    d.setAttribute('data-es', text);
     if (e2) d.setAttribute('data-en', e2);
     f.appendChild(d); while (f.children.length > 5) f.removeChild(f.firstChild);
     setTimeout(() => d.remove(), 5000);
@@ -889,12 +954,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     emit(x, y + 0.2, z, touch ? 110 : 170, cols, { speed: kind === 4 ? 7 : 9, up: kind === 4 ? 2 : 5, life: 2, g: 5, drag: 1.2 });
     const color = kind === 1 ? 0x7fe8ff : kind === 3 ? 0xff6ad0 : kind === 4 ? 0xd8b080 : 0xffd27a;
     const gy = terrain(Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)), Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z)));
-    const flash = (geo, opts, at, life, big, op) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, ...opts })); m.position.set(x, at, z); scene.add(m); blasts.push({ m, life, dur: life, big, op, ease: true }); return m; };
-    if (kind === 4) { flash(ringGeo, {}, gy + 0.15, 0.3, 16, 0.8).rotation.x = -Math.PI / 2; return; }
+    const flash = (geo, look, col, at, life, big, op) => { const m = blastMesh(look, geo, col, op, x, at, z); blasts.push({ m, life, dur: life, big, op, ease: true }); return m; };
+    if (kind === 4) { flash(ringGeo, 'plain', color, gy + 0.15, 0.3, 16, 0.8).rotation.x = -Math.PI / 2; return; }
     // a white-hot core that snaps out, the coloured fireball after it, sparks, smoke, and a ring racing along the ground
-    flash(coreGeo, { color: 0xfff6dc, blending: THREE.AdditiveBlending, fog: false }, y, 0.16, 18, 1).rotation.set(R() * 3, R() * 3, 0);
-    flash(flashGeo, {}, y, 0.3, 12, 0.6);
-    if (y - gy < 2.5) flash(ringGeo, {}, gy + 0.12, 0.42, 15, 0.7).rotation.x = -Math.PI / 2;
+    flash(coreGeo, 'addBoth', 0xfff6dc, y, 0.16, 18, 1).rotation.set(R() * 3, R() * 3, 0);
+    flash(flashGeo, 'plain', color, y, 0.3, 12, 0.6).renderOrder = 1; // over the core, as when each blast was new (pooled ids no longer say which came first)
+    if (y - gy < 2.5) flash(ringGeo, 'plain', color, gy + 0.12, 0.42, 15, 0.7).rotation.x = -Math.PI / 2;
     emit(x, y + 0.3, z, touch ? 10 : 24, [[1, 0.92, 0.55], [1, 0.72, 0.25]], { speed: 14, up: 5, life: 0.5, g: 14, drag: 2.5, look: 'spark' });
     if (kind !== 1) emit(x, y + 0.5, z, touch ? 6 : 14, SMOKE, { speed: 2.4, up: 2.2, life: 2.2, g: -1.1, drag: 1.5 });
     if (blastLight && dd < 45) { blastLight.color.setHex(color); blastLight.position.set(x, y + 0.8, z); blastLight.intensity = 70; }
@@ -959,7 +1024,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     let gp = null;
     try { for (const q of navigator.getGamepads?.() || []) if (q?.connected && (!gp || (q.mapping === 'standard' && gp.mapping !== 'standard'))) gp = q; } catch { /* not allowed here */ }
     const s = readGamepad(gp), h = s.held, went = (k) => h[k] && !padWas[k];
-    if (s.move[0] || s.move[1] || s.look[0] || s.look[1] || GP_BUTTONS.some((k) => h[k])) padOn = true;
+    const bDown = gp?.buttons?.[13];
+    const dDown = !!(bDown && (typeof bDown.value === 'number' ? bDown.value > 0.3 : bDown.pressed));
+    if (s.move[0] || s.move[1] || s.look[0] || s.look[1] || dDown || GP_BUTTONS.some((k) => h[k])) padOn = true;
     padMove = mode === 'playing' ? s.move : [0, 0];
     if (mode === 'title') { if (went('jump') || went('pause')) api.start(); }
     else if (mode === 'lobby') { if (went('jump')) api.ready(!me?.ready); if (went('pause') && me?.host) api.begin(); }
@@ -970,13 +1037,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (h.fire !== !!padWas.fire) { input.fire = h.fire; if (!h.fire) input.fireHeld = false; }
       if (h.zoom !== !!padWas.zoom) zoom = h.zoom && !!zoomOf(P.current) && me?.st === 'alive' && me?.seat !== 'd';
       for (const k of ['jump', 'melee', 'swap', 'nadekind', 'grenade', 'crouch']) if (went(k)) input.edges.add(k);
+      if (dDown && !padWas._down) input.edges.add('drop');
       // X is the action while one is on offer (held, for the ones that take a moment), and reload when none is
       if (went('use')) { if (me?.pr) { input.keys.add('KeyE'); actTap = true; } else input.edges.add('reload'); }
       if (!h.use && padWas.use) input.keys.delete('KeyE');
       if (h.scores !== !!padWas.scores) onBoard(h.scores);
       if (went('pause')) pause();
     }
-    padWas = h;
+    padWas = { ...h, _down: dDown };
   }
   let lockedOnce = false, unlockAt = 0;
   const lock = () => { try { const r = canvas.requestPointerLock?.(); if (r?.catch) r.catch(() => {}); } catch { /* not allowed here */ } };
@@ -1076,10 +1144,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const pointers = createPointerMap();
     const pocket = () => pad.querySelector('[data-pad=stick]'), base = () => pad.querySelector('[data-pad=base]'), knob = () => pad.querySelector('[data-pad=knob]');
     const flash = (id, on) => pad.querySelector(`[data-pad-btn="${id}"]`)?.classList.toggle('on', on);
-    let baseAt = null; // the stick ring's centre while a thumb is on it, in the stick pocket's own pixels
+    let baseAt = null, swapHold = 0, swapDropped = false; // the stick ring's centre while a thumb is on it, in the stick pocket's own pixels
+    const clearSwapHold = () => { if (swapHold) { clearTimeout(swapHold); swapHold = 0; } };
     const putBase = () => { const b = base(); if (b && baseAt) { b.style.left = `${baseAt.x}px`; b.style.top = `${baseAt.y}px`; } };
     document.addEventListener('fullscreenchange', onFsChange);
-    unbindPad = bindPad(pad, {
+    const unbind = bindPad(pad, {
       pointers,
       layout: () => padLayout,
       buttons: buttonRects,
@@ -1124,9 +1193,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         flash(id, true); setTimeout(() => flash(id, false), 180);
         tick();
         if (id === 'grenade') nadeKind = (P.nades.frag || 0) - spent.frag > 0 ? 'frag' : 'sticky'; // piñatas first, then stickies; an empty hand only clicks
+        if (id === 'swap') {
+          clearSwapHold(); swapDropped = false;
+          swapHold = setTimeout(() => { swapHold = 0; swapDropped = true; tick(14); input.edges.add('drop'); }, 420);
+          return;
+        }
         input.edges.add(id);
       },
+      onButtonUp(id) {
+        if (id !== 'swap') return;
+        clearSwapHold();
+        if (!swapDropped) input.edges.add('swap');
+        swapDropped = false;
+      },
     });
+    unbindPad = () => { clearSwapHold(); unbind(); };
     layoutPad();
   }
   offs.push(() => detachPad());
@@ -1136,7 +1217,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const H = {}; for (const el of root.querySelectorAll('[data-h]')) H[el.dataset.h] = el;
   const prev = {};
   // the English behind a line of Spanish rides along on data-en, so the tooltip can show it
-  const set = (k, prop, v, en) => { const key = k + prop; if (!H[k]) return; if (prev[key] !== v) { prev[key] = v; if (prop === 'text') H[k].textContent = v; else if (prop === 'w') H[k].style.transform = `scaleX(${v})`; else if (prop.startsWith('.')) H[k].classList.toggle(prop.slice(1), v); else if (prop === 'rot') H[k].style.transform = `rotate(${v}rad)`; else if (prop === 'op') H[k].style.opacity = v; else if (prop === 'data-w') H[k].setAttribute('data-w', v); else if (prop.startsWith('--')) H[k].style.setProperty(prop, v); } if (en !== undefined) { const ek = key + ':en'; if (prev[ek] !== en) { prev[ek] = en; if (en) H[k].setAttribute('data-en', en); else H[k].removeAttribute('data-en'); } } };
+  const set = (k, prop, v, en) => { const key = k + prop; if (!H[k]) return; const shown = prop === 'text' && englishOn && v ? (en || TR(v) || v) : v; if (prev[key] !== shown) { prev[key] = shown; if (prop === 'text') H[k].textContent = shown; else if (prop === 'w') H[k].style.transform = `scaleX(${v})`; else if (prop.startsWith('.')) H[k].classList.toggle(prop.slice(1), v); else if (prop === 'rot') H[k].style.transform = `rotate(${v}rad)`; else if (prop === 'op') H[k].style.opacity = v; else if (prop === 'data-w') H[k].setAttribute('data-w', v); else if (prop.startsWith('--')) H[k].style.setProperty(prop, v); } if (en !== undefined) { const ek = key + ':en'; if (prev[ek] !== en) { prev[ek] = en; if (en) H[k].setAttribute('data-en', en); else H[k].removeAttribute('data-en'); } } };
 
   // ---- the motion tracker: a small radar of the horde, halo style. It only draws; it never eats a click.
   // The way you are looking is the top of the dial: every blip is placed by how far it is and which way it lies.
@@ -1360,7 +1441,18 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     const st = me?.st || 'alive';
     set('vig', '.hurt', hurtFlash > 0.15); set('vig', '.shield', shieldFlash > 0.15 && hurtFlash <= 0.15); set('vig', '.down', (down && st === 'alive') || st === 'downed');
     set('vig', '.low', st === 'alive' && P.health < hpMax * 0.35); // running out of blood: the edges go red
-    set('dir', 'op', dirHit ? dirHit.life.toFixed(2) : '0'); if (dirHit) set('dir', 'rot', (yaw - dirHit.a + Math.PI).toFixed(2));
+    const dmg = st === 'alive' && dmgHits.length ? L.damageHudState(pos.x, pos.z, yaw, dmgHits) : { top: 0, right: 0, bottom: 0, left: 0, flesh: false, arcs: [] };
+    set('dmgedges', '.flesh', dmg.flesh);
+    set('dmgT', 'op', dmg.top.toFixed(2));
+    set('dmgR', 'op', dmg.right.toFixed(2));
+    set('dmgB', 'op', dmg.bottom.toFixed(2));
+    set('dmgL', 'op', dmg.left.toFixed(2));
+    for (let i = 0; i < 4; i++) {
+      const a = dmg.arcs[i], dk = `dir${i}`;
+      set(dk, 'op', a ? a.op.toFixed(2) : '0');
+      set(dk, '.flesh', !!(a && a.flesh));
+      if (a) set(dk, 'rot', a.angle.toFixed(2));
+    }
     set('reticle', '.on', !driving && aimingAt()); set('reticle', '.pistol', id === 'pistol' || id === 'chispas'); set('reticle', '.hit', hitMark > 0); set('reticle', '.head', headMark > 0);
     set('reticle', '.wide', w.kind === 'pellets'); set('reticle', '.melee', melee); set('reticle', '.off', driving || scoped());
     set('reticle', '--charge', charging !== null ? Math.min(1, (t - charging) / (w.charge || 1)).toFixed(2) : '0');
@@ -1368,7 +1460,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('scope', '.on', scoped()); set('zoombtn', '.show', !!w.zoom && !me?.seat);
     set('hs', '.on', headMark > 0);
     const pr = me?.pr, E = padOn ? 'X' : PAD ? 'ACCIÓN' : 'E', HOLD = padOn ? 'MANTÉN X' : PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
-    const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : pr.k === 'barrel' || pr.k === 'salsa' ? `${E} · ${pr.label}` : `${E} · ${pr.label} ${pr.cost} PTS`;
+    const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'swap' ? `${E} · CAMBIAR POR ${pr.label}` : pr.k === 'pickup' ? `${E} · AGARRAR ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : pr.k === 'barrel' || pr.k === 'salsa' ? `${E} · ${pr.label}` : `${E} · ${pr.label} ${pr.cost} PTS`;
     set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
     set('actbtn', '.ready', !!pr && st === 'alive');
@@ -1399,6 +1491,21 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   function aimingAt() { if (aimFrame !== frames) scanAim(); return aimOn; }
   function aimGripNow() { if (aimFrame !== frames) scanAim(); return aimNear; }
+
+  function dropHeld() {
+    if (me?.st !== 'alive' || me?.seat) return;
+    if ((me?.ws || []).length < 2 || !P.other || !P.weapons[P.other]) {
+      sfx('empty');
+      say('ÚLTIMA ARMA', t + 1.1, 'LAST GUN');
+      return;
+    }
+    pending.push(['d']);
+    const dropId = P.current, keep = P.other;
+    P.current = keep;
+    P.other = keep;
+    delete P.weapons[dropId];
+    beginSwap(); sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; aimS.heat = 0; aimS.run = 0; gf.firedId = null; gf.ejectAt = -1;
+  }
 
   // ---- the loop
   function update(dt) {
@@ -1483,6 +1590,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const ws = me?.ws || [], want = input.edges.has('Digit1') ? ws[0] : input.edges.has('Digit2') ? ws[1] : null;
         if ((!want || want !== P.current) && P.other && P.weapons[P.other]) { L.swapWeapon(P); beginSwap(); sfx('swap'); zoom = false; charging = null; burstQ = 0; lunge = null; aimS.heat = 0; aimS.run = 0; gf.firedId = null; gf.ejectAt = -1; }
       }
+      if (!seat && (input.edges.has('KeyX') || input.edges.has('drop'))) dropHeld();
       if (!seat && (input.edges.has('KeyT') || input.edges.has('nadekind'))) { nadeKind = nadeKind === 'frag' ? 'sticky' : 'frag'; sfx('swap'); }
       if (!seat && (input.edges.has('KeyG') || input.edges.has('grenade'))) throwNade();
       if (!seat && (input.edges.has('KeyF') || input.edges.has('melee'))) bash();
@@ -1517,7 +1625,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     input.edges.clear();
     if (P.shield <= 0.5 && alive && t > alarmT) { sfx('alarm'); alarmT = t + 0.6; }
     hurtFlash = Math.max(0, hurtFlash - dt * 2.5); shieldFlash = Math.max(0, shieldFlash - dt * 3); hitMark = Math.max(0, hitMark - dt); headMark = Math.max(0, headMark - dt);
-    if (dirHit) { dirHit.life -= dt; if (dirHit.life <= 0) dirHit = null; }
+    L.tickDamageHits(dmgHits, dt);
   }
   // EL TORO, from the driver's seat: arcade handling, checked by the server like your feet are
   function drive(dt, throttle, steer) {
@@ -1543,6 +1651,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     sendT = now;
     const act = input.act || input.keys.has('KeyE') || actTap; // a quick tap still reaches the server once
     const msg = { p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)], yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), w: P.current, wv: wvSeen, act, ev: pending }; // wv: which weapon list our pick refers to
+    const curSlot = P.weapons[P.current];
+    if (curSlot && !L.WEAPONS[P.current]?.mounted) msg.am = [curSlot.mag, curSlot.reserve];
     if (veh) msg.veh = [+veh.x.toFixed(2), +veh.y.toFixed(2), +veh.z.toFixed(2), +veh.yaw.toFixed(3)];
     if (sender.send(msg)) { pending = []; actTap = false; }
     else if (pending.length > 40) pending = pending.slice(-40);
@@ -1599,7 +1709,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (e.extra & 8 && R() < dt * 10) emit(c.x, c.y + 0.25, c.z, 1, [[0.95, 0.25, 0.08], [1, 0.6, 0.1]], { speed: 1.2, up: 1.8, life: 0.5, g: 3 });
       if (e.haste && R() < dt * 6) emit(c.x, c.y + 1.2, c.z, 1, GOLD, { speed: 0.5, up: 1, life: 0.6, g: -1 });
       if (e.flash === 1 || e.hitK > 0) hitReact(e, m, c, dt);
-      if (e.flash > 0) { e.flash = Math.max(0, e.flash - dt * 6); for (const mt of m.mats) mt.emissive.setScalar(e.flash * 0.6); }
+      if (e.flash > 0) { // the hit flash, then back to its own glow (La Llorona's is not black)
+        e.flash = Math.max(0, e.flash - dt * 6);
+        for (const mt of m.mats) { mt.userData.glow ??= mt.emissive.getHex(); if (e.flash > 0) mt.emissive.setScalar(e.flash * 0.6); else mt.emissive.setHex(mt.userData.glow); }
+      }
       if (m.eyes && nightK > 0.3 && R() < dt * 0.3) m.eyes.visible = false; else if (m.eyes && !m.eyes.visible && R() < dt * 8) m.eyes.visible = true; // they blink
     }
     for (let i = shouts.length - 1; i >= 0; i--) { const sh = shouts[i]; sh.life -= dt; sh.b.material.opacity = Math.min(1, sh.life * 3); if (sh.life <= 0 || (sh.en && !ents.en.has(sh.en.id))) { if (sh.en?.m) sh.en.m.root.remove(sh.b); else scene.remove(sh.b); sh.b.material.map.dispose(); sh.b.material.dispose(); shouts.splice(i, 1); } }
@@ -1732,7 +1845,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (let i = blasts.length - 1; i >= 0; i--) { // each flash swells and fades over its own short life (the fast ones ease out)
       const b = blasts[i]; b.life -= dt; const dur = b.dur || 0.3, q = Math.max(0, b.life / dur);
       b.m.scale.setScalar(1 + dur * b.big * (b.ease ? 1 - q * q : 1 - q)); b.m.material.opacity = q * (b.op ?? 0.8);
-      if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); blasts.splice(i, 1); }
+      if (b.life <= 0) { b.m.visible = false; blastPool[b.m.userData.look].push(b.m); blasts.splice(i, 1); }
     }
     if (blastLight && blastLight.intensity > 0) blastLight.intensity = Math.max(0, blastLight.intensity - dt * 300);
     tickGibs(dt); tickShards(dt);
@@ -1936,7 +2049,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       foes: [...ents.en.values()].map((e) => { const c = cur(e, performance.now()); return { id: e.id, type: e.type, st: e.st, hp: e.hp, x: +c.x.toFixed(2), y: +c.y.toFixed(2), z: +c.z.toFixed(2) }; }), rings: rings.length,
       dogs: dogs.map((d) => ({ i: d.i, x: +d.m.root.position.x.toFixed(2), z: +d.m.root.position.z.toFixed(2), yaw: +d.m.root.rotation.y.toFixed(2), pair: d.pair || null })), dogT: +dogT.toFixed(3), shop: world.shop?.children.length || 0,
       elote: { x: ELOTE.x, z: ELOTE.z, say: eloteSay, line: eloteSay >= 0 ? ELOTE_LINES[eloteSay] : null },
-      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: !!(river && river.visible), last: snap?.last || null }),
+      bf: snap?.bf || 0, vy: +vy.toFixed(3), bufadora: BUFADORA, crouched, adsHeld, english: englishOn, gfxTier, gfxScale: renderer.getPixelRatio(), controls: { ...controls }, chile: snap?.ch || 0, power: myPower(), powerLeft: me?.pwl || 0, powers: snap?.pw || [], schnuttin: t < schnuttinUntil, horses: horses.length, river: !!(river && river.visible),
+      dmgEdges: (() => { const d = L.damageHudState(pos.x, pos.z, yaw, dmgHits); return { top: +d.top.toFixed(2), right: +d.right.toFixed(2), bottom: +d.bottom.toFixed(2), left: +d.left.toFixed(2), arcs: d.arcs.length }; })(),
+      last: snap?.last || null }),
     aimAt(x, y, z) { const o = eye(); yaw = Math.atan2(-(x - o.x), -(z - o.z)); pitch = Math.atan2(y - o.y, Math.hypot(x - o.x, z - o.z)); },
     aimAtNearest(head = false) { const now = performance.now(); const e = [...ents.en.values()].sort((a, b) => Math.hypot(a.to.x - pos.x, a.to.z - pos.z) - Math.hypot(b.to.x - pos.x, b.to.z - pos.z))[0]; if (!e) return false; const c = head ? enemyHead(e, now) : enemyCenter(e, now); api.aimAt(c.x, c.y, c.z); return true; },
     aimAtPlayer(name, head = false) { const p = [...ents.pl.values()].find((q) => q.name === name); if (!p) return false; const c = cur(p, performance.now()); api.aimAt(c.x, c.y + (head ? 1.62 : 1), c.z); return true; },
@@ -1970,6 +2085,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     },
     setControls(partial) { controls = saveSettings({ ...controls, ...partial }); return { ...controls }; },
     getControls: () => ({ ...controls }),
+    setEnglish(v) {
+      englishOn = !!v;
+      syncEloteBubbles();
+      if (H.feed) for (const d of H.feed.children) {
+        const es = d.getAttribute('data-es'), en = d.getAttribute('data-en');
+        if (englishOn && en) d.textContent = en;
+        else if (es) d.textContent = es;
+      }
+      hud();
+      return englishOn;
+    },
     setPadMode(v) { const next = !!v; if (next === PAD) { if (next) layoutPad(); return; } PAD = next; if (PAD) attachPad(); else detachPad(); },
     layoutPad,
     dispose() {
@@ -1983,7 +2109,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (document.pointerLockElement === canvas) document.exitPointerLock?.();
       if (audio) { try { audio.mazoStop(); } catch {} audio.close(); }
       if (truckGun) truck.show.remove(truckGun);
-      for (const sc of [scene, vmScene, pvScene]) sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.map?.dispose(); x.dispose(); }); });
+      for (const sc of [scene, vmScene, pvScene, ...shapes.values()]) sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.map?.dispose(); x.dispose(); }); });
       renderer.dispose();
     },
   };

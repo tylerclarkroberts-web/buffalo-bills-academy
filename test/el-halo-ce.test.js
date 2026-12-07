@@ -106,7 +106,7 @@ test('an armour vest is worth 50 shield, and a full shield leaves it on the grou
   assert.equal(q.P.shield, 100);
 });
 
-test('the big ones leave their gun behind, and it goes into your other hand', () => {
+test('the big ones leave their gun behind; swap with ACTION or walk over with an open slot', () => {
   const m = setup(['t']);
   const p = put(m, 't', 0, 0);
   const g = m.spawn('gordo'); g.x = 0; g.z = 6; g.y = groundAt(0, 6, 50); g.hp = 1; g.hist = [];
@@ -117,9 +117,25 @@ test('the big ones leave their gun behind, and it goes into your other hand', ()
   assert.equal(drop.w, L.WEAPON_DROPS.gordo);
   drop.x = p.x; drop.z = p.z; drop.y = p.y;
   run(m, 0.3);
-  assert.equal(m.pickups.length, 0, 'it is picked up');
-  assert.ok(p.slots.includes(drop.w), 'and it is in your hands');
-  assert.equal(p.slots[0], 'rifle', 'the gun you were holding stays in hand');
+  // carrying two guns does not overwrite one accidentally just by walking past
+  assert.equal(m.pickups.length, 1, 'the dropped gun waits on the ground when both slots are full');
+  assert.equal(m.personal('t').pr?.k, 'swap');
+  m.input('t', { p: [p.x, p.y, p.z], act: true }, 100);
+  run(m, 0.2);
+  m.input('t', { p: [p.x, p.y, p.z], act: false }, 200);
+  assert.ok(p.slots.includes(drop.w) && p.w === drop.w, 'swapped into hand with ACTION');
+  assert.ok(m.pickups.some((k) => k.kind === 'weapon' && k.w === 'rifle'), 'replaced rifle stayed on the ground');
+
+  // drop one gun down to 1 slot, then walking over another gun picks it up automatically into the empty slot
+  m.input('t', { p: [p.x, p.y, p.z], ev: [['d']] }, 300);
+  assert.equal(p.slots.length, 1);
+  const picked = m.pickups.find((k) => k.kind === 'weapon' && k.w === 'rifle');
+  picked.x = p.x; picked.z = p.z; picked.y = p.y;
+  picked.at = m.t - 2; // past the 1.2s self-drop guard
+  run(m, 0.3);
+  assert.equal(p.slots.length, 2);
+  assert.ok(p.slots.includes('rifle'), 'walking over filled the open slot');
+
   // a gun you already carry just tops up
   const m2 = setup(['t'], 11);
   const q = put(m2, 't', 0, 0);

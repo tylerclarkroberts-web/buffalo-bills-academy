@@ -32,6 +32,17 @@ test('daily cash and bug XP scale up by wave, with modest bug XP and higher cash
   assert.equal(L.waveBugXp(5), 5);
   assert.equal(L.waveBugXp(10), 10);
   assert.equal(L.waveBugXp(15), 15);
+  for (const w of [5, 10, 15]) {
+    assert.ok(L.waveCash(w, 'facil') < L.waveCash(w, 'normal'), `wave ${w} facil < normal cash`);
+    assert.ok(L.waveCash(w, 'normal') < L.waveCash(w, 'dificil'), `wave ${w} normal < dificil cash`);
+    assert.ok(L.waveCash(w, 'dificil') < L.waveCash(w, 'heroico'), `wave ${w} dificil < heroico cash`);
+    assert.ok(L.waveBugXp(w, 'facil') < L.waveBugXp(w, 'normal'), `wave ${w} facil < normal XP`);
+    assert.ok(L.waveBugXp(w, 'normal') < L.waveBugXp(w, 'dificil'), `wave ${w} normal < dificil XP`);
+    assert.ok(L.waveBugXp(w, 'dificil') < L.waveBugXp(w, 'heroico'), `wave ${w} dificil < heroico XP`);
+    assert.ok(L.waveBonus(w, 'facil') < L.waveBonus(w, 'normal'), `wave ${w} facil < normal pts`);
+    assert.ok(L.waveBonus(w, 'normal') < L.waveBonus(w, 'dificil'), `wave ${w} normal < dificil pts`);
+    assert.ok(L.waveBonus(w, 'dificil') < L.waveBonus(w, 'heroico'), `wave ${w} dificil < heroico pts`);
+  }
   assert.deepEqual(classify('elhalo', 'El Halo: wave 3'), { source: 'elhalo', sub: 'Wave clear bonus' });
 });
 
@@ -205,8 +216,28 @@ test('daily once-per-day cash and modest partner bug XP, plus milestone cosmetic
   new ElHalo({ tickMs: 0, now: () => clock, store: app.service.store, accounts: app.service.accounts, barn: app.service.barn });
   assert.equal(app.service.store.players[ty.id].bankroll, balBeforeRestart + 500, 'never reconciled twice');
 
-  // Advance clock by 24 hours (next Denver day) -> Wave 1 pays again!
+  // Advance clock by 24 hours (next Denver day) -> Wave 1 pays again, and difficulty upgrades pay the positive delta!
   clock += 24 * 3600e3;
   clearW(1);
   assert.equal(app.service.store.players[ty.id].bankroll, balBeforeRestart + 500 + L.waveCash(1));
+
+  // Clear Wave 5 on facil, replay facil ($0), upgrade to heroico (exact positive delta), replay heroico ($0)
+  const m = app.elhalo.match;
+  m.diff = 'facil';
+  const balBeforeDiff = app.service.store.players[ty.id].bankroll;
+  const xpBeforeDiff = partner().xp;
+  clearW(5);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'facil'));
+  assert.equal(partner().xp, xpBeforeDiff + L.waveBugXp(5, 'facil'));
+  clearW(5);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'facil'), 'replaying facil pays once');
+
+  m.diff = 'heroico';
+  clearW(5);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'heroico'), 'upgrading to heroico pays exact cash delta');
+  assert.equal(partner().xp, xpBeforeDiff + L.waveBugXp(5, 'heroico'), 'upgrading to heroico pays exact XP delta');
+  m.events = [];
+  clearW(5);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'heroico'), 'replaying heroico pays nothing extra');
+  assert.ok(m.events.some((e) => e[0] === 'rw' && e[1] === ty.id && e[8] === 1 && e[9] === 'heroico'));
 });

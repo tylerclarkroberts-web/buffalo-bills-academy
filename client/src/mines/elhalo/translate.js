@@ -10,6 +10,17 @@
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Optional in-place English mode (hidden behind a subtle toggle for friends who prefer it).
+export const ENGLISH_KEY = 'bba.elhalo.english';
+export function loadEnglish(storage = globalThis.localStorage) {
+  try { return storage?.getItem?.(ENGLISH_KEY) === '1'; } catch { return false; }
+}
+export function saveEnglish(on, storage = globalThis.localStorage) {
+  const v = !!on;
+  try { storage?.setItem?.(ENGLISH_KEY, v ? '1' : '0'); } catch { /* private mode */ }
+  return v;
+}
+
 // Spanish -> English, for the strings the game builds at runtime. Word by word where a phrase would not do.
 export const ES_EN = {
   'HORDA EN EL CAÑÓN': 'HORDE IN THE CANYON',
@@ -121,6 +132,54 @@ export const ES_EN = {
   'SE COMPRÓ UN ELOTE': 'BOUGHT CORN',
   'AGARRÓ': 'TOOK',
   'CONECTANDO…': 'CONNECTING…',
+  'RIFLE DE ASALTO': 'ASSAULT RIFLE',
+  'PISTOLA': 'HANDGUN',
+  'PISTOLA DE CHISPAS': 'SPARK PISTOL',
+  'LA ESCOPETITA': 'THE LITTLE SHOTGUN',
+  'ESCOPETA': 'SHOTGUN',
+  'FRANCOTIRADOR': 'SNIPER',
+  'LANZACOHETES': 'ROCKET LAUNCHER',
+  'LANZACHISPAS': 'SPARK THROWER',
+  'AGUJAS': 'NEEDLES',
+  'RIFLE DE RÁFAGA': 'BURST RIFLE',
+  'MACHETE DE ENERGÍA': 'ENERGY MACHETE',
+  'CARABINA': 'CARBINE',
+  'CAÑÓN LÁSER': 'LASER CANNON',
+  'MARTILLO DE GRAVEDAD': 'GRAVITY HAMMER',
+  'AMETRALLADORA': 'MACHINE GUN',
+  'BIEN PARADO': 'STANDING TALL',
+  'ESCUDO DE PLATA': 'SILVER SHIELD',
+  'EL MEROMERO': 'TOP DOG',
+  'CAMBIAR POR': 'SWAP FOR',
+  'AGARRAR': 'PICK UP',
+  'SOLTASTE': 'DROPPED',
+  'SOLTÓ': 'DROPPED',
+  'ÚLTIMA ARMA': 'LAST GUN',
+  'CONDUCIENDO': 'DRIVING',
+  'EN LA TORRETA': 'ON THE TURRET',
+  'CONDUCIR': 'DRIVE',
+  'PATEAR BARRIL': 'KICK BARREL',
+  'OTRO BARRIL': 'ANOTHER BARREL',
+  'TIRAR SALSA': 'POUR SALSA',
+  'SALSA LLENA': 'SALSA FULL',
+  'SALSA BRAVA': 'HOT SALSA',
+  'PARQUE': 'AMMO',
+  'Ya comiste este round': 'Already ate this wave',
+  '¡Elote y balas!': 'Corn and bullets!',
+  'BONO DE HOY YA COBRADO': "TODAY'S BONUS ALREADY PAID",
+  '¡CABALLOS DE AGUA!': 'WATER HORSES!',
+  'PAGA': 'PAYS',
+  '¡VÁMONOS!': "LET'S GO!",
+  '¡DE PIE!': 'UP AGAIN!',
+  '¡OTRA VEZ!': 'AGAIN!',
+  'LA BUFADORA…': 'THE BLOWHOLE…',
+  'CAE LA NOCHE…': 'NIGHT FALLS…',
+  '¡ELOTES!': 'CORN!',
+  '¡ESQUITES!': 'CORN CUP!',
+  '¡ELOTES CALIENTITOS!': 'HOT CORN!',
+  '¡CON CHILE Y LIMÓN!': 'WITH CHILI AND LIME!',
+  '¡PÁSELE, PÁSELE!': 'STEP RIGHT UP!',
+  '¡HAY ELOTES!': 'FRESH CORN!',
 };
 
 // Longer phrases first, so "EN LA CANCHA" is not chewed up by "LA" or "EN".
@@ -157,6 +216,7 @@ export function mountTooltips(root) {
   // body sat under the game and never showed). React does not own this node; the cleanup below takes it away.
   (root.appendChild ? root : document.body).appendChild(host);
   let current = null, touchTimer = 0, touchHeld = false; // touchHeld: a tap is showing it, and only its timer may take it away
+  const isEn = () => root.dataset?.lang === 'en';
 
   const place = (el) => {
     const r = el.getBoundingClientRect();
@@ -173,6 +233,7 @@ export function mountTooltips(root) {
     host.style.visibility = 'visible';
   };
   const show = (el) => {
+    if (isEn()) { hide(); return; }
     const en = el.getAttribute('data-en');
     if (!en) return;
     current = el;
@@ -188,6 +249,10 @@ export function mountTooltips(root) {
     host.hidden = true;
     host.textContent = '';
   };
+  const obs = typeof MutationObserver !== 'undefined' && root.nodeType === 1
+    ? new MutationObserver(() => { if (isEn()) hide(); })
+    : null;
+  obs?.observe(root, { attributes: true, attributeFilter: ['data-lang'] });
   // A finger fires over, down, up and out in one go: the out would take away what the tap just showed, so a touch
   // pointer never hides anything. Only its timer (or a scroll) does.
   const over = (e) => { if (e.pointerType === 'touch' || touchHeld) return; const el = e.target.closest?.('[data-en]'); if (el) show(el); else if (!e.relatedTarget?.closest?.('[data-en]')) hide(); };
@@ -197,7 +262,7 @@ export function mountTooltips(root) {
   // on a phone there is no hover: a tap shows it for a couple of seconds. No preventDefault here:
   // the game's own touch controls must never be blocked by a tooltip.
   const tap = (e) => {
-    if (e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' || isEn()) return;
     const el = e.target.closest?.('[data-en]');
     if (!el) return;
     touchHeld = true;
@@ -214,6 +279,7 @@ export function mountTooltips(root) {
   root.addEventListener('scroll', hide, true);
   return () => {
     clearTimeout(touchTimer);
+    obs?.disconnect();
     root.removeEventListener('pointerover', over);
     root.removeEventListener('pointerout', out);
     root.removeEventListener('pointerdown', tap);

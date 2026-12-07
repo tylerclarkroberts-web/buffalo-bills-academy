@@ -5,11 +5,46 @@ import * as THREE from 'three';
 import { PICK, dist, isSieged, maxHp } from '../../../server/colonia/rules.js';
 import {
   CHUNK_SIZE, CLOUD_GEO, COLORS, MAT_CLOUD, MAT_SOLID, MAT_WATER,
-  buildBasePedestal, buildChunkMeshes, buildCityGroup, chunkSignature, cityName, citySignature, hash2, unitStandTransform,
+  buildBasePedestal, buildChunkMeshes, buildCityGroup, buildTileFrameGeometry,
+  chunkSignature, cityName, citySignature, hash2, markerTransform, tileFrameY, unitStandTransform,
 } from './meshes3d.js';
 import { buildUnitGroup } from './units3d.js';
 
 export { COLORS };
+
+export const DEFAULT_YAW = Math.PI / 4;
+
+export function cameraPanDelta(dx, dy, viewHalfH, height, yaw = DEFAULT_YAW) {
+  const worldPerPx = (viewHalfH * 2) / Math.max(1, height);
+  return [
+    (-dx * Math.sin(yaw) - dy * Math.cos(yaw) * 1.15) * worldPerPx,
+    (dx * Math.cos(yaw) - dy * Math.sin(yaw) * 1.15) * worldPerPx,
+  ];
+}
+
+const KEY_TO_BASE_DELTA = {
+  left: [-1, 0],
+  arrowleft: [-1, 0],
+  a: [-1, 0],
+  right: [1, 0],
+  arrowright: [1, 0],
+  d: [1, 0],
+  up: [0, -1],
+  arrowup: [0, -1],
+  w: [0, -1],
+  down: [0, 1],
+  arrowdown: [0, 1],
+  s: [0, 1],
+};
+
+export function screenDirToGridDelta(dirKey, yaw = DEFAULT_YAW) {
+  const base = KEY_TO_BASE_DELTA[String(dirKey || '').toLowerCase()];
+  if (!base) return null;
+  let [dx, dy] = base;
+  const q = ((Math.round((yaw - DEFAULT_YAW) / (Math.PI / 2)) % 4) + 4) % 4;
+  for (let i = 0; i < q; i++) [dx, dy] = [-dy, dx];
+  return [dx || 0, dy || 0];
+}
 
 // ---------------------------------------------------------------- event timeline
 const QUIET = new Set(['end', 'research', 'left']);
@@ -183,6 +218,10 @@ function evaluateTimeline(tl, t, isCalm = false) {
     if ((e.k === 'gather' || e.k === 'build') && now) {
       rings.push({ x: e.x, y: e.y, p, color: 0xffffff });
       marks.push({ text: `+${e.pop}`, x: e.mx, y: e.my, p, color: '#b8ff7a' });
+      if (e.grew) {
+        rings.push({ x: e.mx, y: e.my, p, color: 0xfde047 });
+        if (p > 0.2) marks.push({ text: `⬆ Level ${e.level}!`, x: e.mx, y: e.my, p: (p - 0.2) / 0.8, color: '#fde047' });
+      }
     }
   }
 
@@ -211,7 +250,7 @@ function disposeGroup(group) {
 
 const GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } = {}) {
+export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onProject, onError } = {}) {
   const isCanvas = hostEl?.tagName === 'CANVAS';
   const canvas = isCanvas ? hostEl : document.createElement('canvas');
   if (!isCanvas && hostEl) {
@@ -230,10 +269,15 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       setState() {},
       setAnim() {},
       setCursor() {},
+      setHover() {},
       setProjectHandler() {},
       panToTile() {},
       ensureTileVisible() {},
       zoomBy() {},
+      rotateStep() {},
+      rotateBy() {},
+      resetYaw() {},
+      getYaw() { return DEFAULT_YAW; },
       dispose() {},
     };
   }
@@ -272,30 +316,45 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   const cityGroup = new THREE.Group();
   const cloudGroup = new THREE.Group();
   const markerGroup = new THREE.Group();
+  const pickTargetGroup = new THREE.Group();
   const unitGroup = new THREE.Group();
   const ghostGroup = new THREE.Group();
   const fxGroup = new THREE.Group();
-  scene.add(terrainGroup, cityGroup, markerGroup, unitGroup, ghostGroup, cloudGroup, fxGroup);
+  scene.add(terrainGroup, cityGroup, markerGroup, pickTargetGroup, unitGroup, ghostGroup, cloudGroup, fxGroup);
 
-  const ringGeo = new THREE.RingGeometry(0.32, 0.42, 24);
+  const ringGeo = new THREE.RingGeometry(0.30, 0.42, 24);
   ringGeo.rotateX(-Math.PI / 2);
-  const dotGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.03, 16);
-  const selGeo = new THREE.RingGeometry(0.41, 0.48, 4);
-  selGeo.rotateX(-Math.PI / 2);
-  selGeo.rotateY(Math.PI / 4);
-  const curGeo = new THREE.RingGeometry(0.46, 0.51, 4);
-  curGeo.rotateX(-Math.PI / 2);
-  curGeo.rotateY(Math.PI / 4);
+  const hitOuterGeo = new THREE.RingGeometry(0.28, 0.46, 24);
+  hitOuterGeo.rotateX(-Math.PI / 2);
+  const moveOuterGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.024, 20);
+  const moveMidGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.028, 20);
+  const movePipGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.034, 14);
+  const stepGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.024, 12);
+  const pickDiscGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.08, 16);
+  const selGeo = buildTileFrameGeometry({ outer: 0.495, band: 0.062, height: 0.036 });
+  const curGeo = buildTileFrameGeometry({ outer: 0.495, band: 0.052, height: 0.032, cornerLen: 0.22 });
+  const terrGeo = buildTileFrameGeometry({ outer: 0.485, band: 0.034, height: 0.022, cornerLen: 0.15 });
   const torusGeo = new THREE.TorusGeometry(0.45, 0.055, 8, 24);
   torusGeo.rotateX(Math.PI / 2);
   const orbGeo = new THREE.IcosahedronGeometry(0.12, 1);
   const cubeGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
 
   const matSel = new THREE.MeshBasicMaterial({ color: 0xfff36b, side: THREE.DoubleSide });
+  const matSelXray = new THREE.MeshBasicMaterial({ color: 0xfff36b, side: THREE.DoubleSide, transparent: true, opacity: 0.42, depthTest: false, depthWrite: false });
   const matCur = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
-  const matMove = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 });
-  const matHit = new THREE.MeshBasicMaterial({ color: 0xff3b5c, side: THREE.DoubleSide });
-  const matAim = new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide });
+  const matCurXray = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false });
+  const matHover = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide, transparent: true, opacity: 0.78 });
+  const matHoverXray = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide, transparent: true, opacity: 0.3, depthTest: false, depthWrite: false });
+  const matMoveDark = new THREE.MeshBasicMaterial({ color: 0x0b1324, transparent: true, opacity: 0.92 });
+  const matMove = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.96 });
+  const matMoveHot = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+  const matMoveWhite = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const matMoveXray = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78, depthTest: false, depthWrite: false });
+  const matHitDark = new THREE.MeshBasicMaterial({ color: 0x1e070b, side: THREE.DoubleSide, transparent: true, opacity: 0.86, depthTest: false, depthWrite: false });
+  const matHit = new THREE.MeshBasicMaterial({ color: 0xff3b5c, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
+  const matAim = new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
+  const matPick = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  const matTerr = COLORS.map((c) => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }));
 
   let projectCb = onProject || null;
   let game = null;
@@ -304,6 +363,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   let sel = null;
   let aim = null;
   let cursor = null;
+  let hoverTile = null;
   let moves = [];
   let hits = [];
   let me = -1;
@@ -321,10 +381,14 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   let cloudInst = null;
   const dummy = new THREE.Object3D();
 
+  const ORBIT_R = 24 * Math.SQRT2;
+  const CAM_Y = 24 * 0.92;
   let targetX = 0;
   let targetZ = 0;
   let goalX = 0;
   let goalZ = 0;
+  let camYaw = DEFAULT_YAW;
+  let goalYaw = DEFAULT_YAW;
   let viewHalfH = 3.6;
   let goalHalfH = 3.6;
   let width = 800;
@@ -352,10 +416,15 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     camera.top = viewHalfH;
     camera.bottom = -viewHalfH;
     camera.updateProjectionMatrix();
-    const d = 24;
-    camera.position.set(targetX + d + shake, d * 0.92, targetZ + d - shake * 0.5);
+    camera.position.set(
+      targetX + Math.cos(camYaw) * ORBIT_R + shake,
+      CAM_Y,
+      targetZ + Math.sin(camYaw) * ORBIT_R - shake * 0.5,
+    );
     camera.lookAt(targetX + shake, 0, targetZ - shake * 0.5);
     camera.updateMatrixWorld();
+    sun.position.set(Math.cos(camYaw - 0.165) * 17.2, 22, Math.sin(camYaw - 0.165) * 17.2);
+    rim.position.set(Math.cos(camYaw + Math.PI) * 17, 9, Math.sin(camYaw + Math.PI) * 17);
   }
 
   function resize() {
@@ -374,39 +443,125 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
 
   function syncHighlights() {
     while (markerGroup.children.length) markerGroup.remove(markerGroup.children[0]);
+    while (pickTargetGroup.children.length) pickTargetGroup.remove(pickTargetGroup.children[0]);
     if (!game) return;
     const S = game.size;
     const half = (S - 1) / 2;
-    const yAt = (tx, ty) => {
+
+    const addFrame = (tx, ty, geo, mat, xrayMat, yOff = 0, order = 10) => {
       const t = game.tiles[ty * S + tx];
-      return t?.t === 'water' ? -0.02 : t?.t === 'rock' ? 0.44 : 0.045;
+      const y = tileFrameY(t) + yOff;
+      const base = new THREE.Mesh(geo, mat);
+      base.position.set(tx - half, y, ty - half);
+      markerGroup.add(base);
+      if (xrayMat) {
+        const xray = new THREE.Mesh(geo, xrayMat);
+        xray.position.set(tx - half, y, ty - half);
+        xray.renderOrder = order;
+        markerGroup.add(xray);
+      }
     };
 
+    if (sel) {
+      const st = game.tiles[sel.y * S + sel.x];
+      const sm = st?.m !== undefined ? game.mounds[st.m] : null;
+      if (sm && sm.owner === me && hits.length === 0) {
+        const tm = matTerr[me % matTerr.length];
+        for (let i = 0; i < game.tiles.length; i++) {
+          const ot = game.tiles[i];
+          if (!ot || ot.own !== st.m) continue;
+          const ox = i % S;
+          const oy = Math.floor(i / S);
+          if (ox === sel.x && oy === sel.y) continue;
+          addFrame(ox, oy, terrGeo, tm, null, 0.004, 8);
+        }
+      }
+    }
+
+    if (hoverTile && (!sel || hoverTile.x !== sel.x || hoverTile.y !== sel.y) && game.tiles[hoverTile.y * S + hoverTile.x]) {
+      addFrame(hoverTile.x, hoverTile.y, curGeo, matHover, matHoverXray, 0.004, 9);
+    }
     if (cursor) {
-      const m = new THREE.Mesh(curGeo, matCur);
-      m.position.set(cursor.x - half, yAt(cursor.x, cursor.y) + 0.015, cursor.y - half);
-      markerGroup.add(m);
+      addFrame(cursor.x, cursor.y, curGeo, matCur, matCurXray, 0.008, 10);
     }
     if (sel) {
-      const m = new THREE.Mesh(selGeo, matSel);
-      m.position.set(sel.x - half, yAt(sel.x, sel.y) + 0.01, sel.y - half);
-      markerGroup.add(m);
+      addFrame(sel.x, sel.y, selGeo, matSel, matSelXray, 0.002, 11);
     }
+
+    const hoveredMove = hoverTile ? moves.find((mv) => mv.x === hoverTile.x && mv.y === hoverTile.y) : null;
+    if (hoveredMove?.path?.length > 1) {
+      for (let i = 0; i < hoveredMove.path.length - 1; i++) {
+        const [px, py] = hoveredMove.path[i];
+        const idx = py * S + px;
+        const t = game.tiles[idx];
+        const m = t?.m !== undefined ? game.mounds[t.m] : null;
+        const tr = markerTransform(t, m, idx);
+        const pip = new THREE.Mesh(stepGeo, matMoveXray);
+        pip.position.set(px - half + tr.ox, tr.oy, py - half + tr.oz);
+        pip.renderOrder = 11;
+        markerGroup.add(pip);
+      }
+    }
+
     for (const mv of moves) {
-      const t = game.tiles[mv.y * S + mv.x];
-      const y = t?.t === 'water' ? -0.02 : 0.04;
-      const d = new THREE.Mesh(dotGeo, matMove);
-      d.position.set(mv.x - half, y, mv.y - half);
-      markerGroup.add(d);
+      const idx = mv.y * S + mv.x;
+      const t = game.tiles[idx];
+      const m = t?.m !== undefined ? game.mounds[t.m] : null;
+      const tr = markerTransform(t, m, idx);
+      const wx = mv.x - half + tr.ox;
+      const wz = mv.y - half + tr.oz;
+      const isHovered = !!(hoverTile && hoverTile.x === mv.x && hoverTile.y === mv.y);
+
+      const dark = new THREE.Mesh(moveOuterGeo, matMoveDark);
+      dark.position.set(wx, tr.oy, wz);
+      markerGroup.add(dark);
+
+      const ring = new THREE.Mesh(moveMidGeo, isHovered ? matMoveHot : matMove);
+      ring.position.set(wx, tr.oy + 0.004, wz);
+      markerGroup.add(ring);
+
+      const pip = new THREE.Mesh(movePipGeo, matMoveWhite);
+      pip.position.set(wx, tr.oy + 0.008, wz);
+      markerGroup.add(pip);
+
+      const xray = new THREE.Mesh(moveMidGeo, matMoveXray);
+      xray.position.set(wx, tr.oy + 0.006, wz);
+      xray.renderOrder = 12;
+      markerGroup.add(xray);
+
+      const hitDisc = new THREE.Mesh(pickDiscGeo, matPick);
+      hitDisc.position.set(wx, tr.oy + 0.02, wz);
+      hitDisc.userData = { tx: mv.x, ty: mv.y };
+      pickTargetGroup.add(hitDisc);
     }
+
     for (const h of hits) {
-      const aimed = aim && aim.x === h.x && aim.y === h.y;
-      const t = game.tiles[h.y * S + h.x];
-      const y = t?.t === 'water' ? -0.01 : 0.05;
+      const aimed = (aim && aim.x === h.x && aim.y === h.y) || (hoverTile && hoverTile.x === h.x && hoverTile.y === h.y);
+      const idx = h.y * S + h.x;
+      const t = game.tiles[idx];
+      const m = t?.m !== undefined ? game.mounds[t.m] : null;
+      const foe = game.units.find((u) => u.x === h.x && u.y === h.y);
+      const st = unitStandTransform(t, m, idx, !!foe?.raft);
+      const wx = h.x - half + st.ox;
+      const wy = st.oy + 0.03;
+      const wz = h.y - half + st.oz;
+
+      const back = new THREE.Mesh(hitOuterGeo, matHitDark);
+      back.position.set(wx, wy, wz);
+      back.scale.setScalar(aimed ? 1.15 : 1);
+      back.renderOrder = 13;
+      markerGroup.add(back);
+
       const r = new THREE.Mesh(ringGeo, aimed ? matAim : matHit);
-      r.position.set(h.x - half, y, h.y - half);
+      r.position.set(wx, wy + 0.005, wz);
       r.scale.setScalar(aimed ? 1.15 : 1);
+      r.renderOrder = 14;
       markerGroup.add(r);
+
+      const hitDisc = new THREE.Mesh(pickDiscGeo, matPick);
+      hitDisc.position.set(wx, wy + 0.04, wz);
+      hitDisc.userData = { tx: h.x, ty: h.y };
+      pickTargetGroup.add(hitDisc);
     }
   }
 
@@ -579,11 +734,13 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     const S = game.size;
     const half = (S - 1) / 2;
 
-    const camMoving = Math.abs(targetX - goalX) > 0.004 || Math.abs(targetZ - goalZ) > 0.004 || Math.abs(viewHalfH - goalHalfH) > 0.004;
+    const yawDiff = Math.atan2(Math.sin(goalYaw - camYaw), Math.cos(goalYaw - camYaw));
+    const camMoving = Math.abs(targetX - goalX) > 0.004 || Math.abs(targetZ - goalZ) > 0.004 || Math.abs(viewHalfH - goalHalfH) > 0.004 || Math.abs(yawDiff) > 0.002;
     if (camMoving) {
       targetX += (goalX - targetX) * 0.22;
       targetZ += (goalZ - targetZ) * 0.22;
       viewHalfH += (goalHalfH - viewHalfH) * 0.22;
+      camYaw += yawDiff * 0.22;
     }
 
     const sc = anim ? evaluateTimeline(anim.tl, anim.t, isCalm) : null;
@@ -730,12 +887,14 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
 
     if (projectCb) {
       const cityScreen = [];
+      const tagOffX = Math.cos(camYaw) * 0.36;
+      const tagOffZ = Math.sin(camYaw) * 0.36;
       for (let mi = 0; mi < game.mounds.length; mi++) {
         const m = game.mounds[mi];
         if (!m) continue;
         const tile = game.tiles[m.y * S + m.x];
         if (!tile) continue;
-        const pt = projectToScreen(m.x - half, -0.04, m.y - half + 0.44);
+        const pt = projectToScreen(m.x - half + tagOffX, -0.04, m.y - half + tagOffZ);
         if (!pt.inView) continue;
         cityScreen.push({
           idx: mi,
@@ -745,6 +904,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
           cap: m.cap >= 0,
           owner: m.owner,
           sieged: isSieged(game, m),
+          hasPick: !!(m.owner === me && m.picks?.length),
           x: pt.x,
           y: pt.y,
         });
@@ -761,7 +921,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
         aimScreen = { x: pt.x, y: pt.y, tx: aim.x, ty: aim.y };
       }
 
-      projectCb({ cities: cityScreen, units: unitScreen, marks: markScreen, aim: aimScreen });
+      projectCb({ cities: cityScreen, units: unitScreen, marks: markScreen, aim: aimScreen, yaw: camYaw });
     }
 
     dirty = camMoving || !!anim;
@@ -789,6 +949,14 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
+
+    // Intersect invisible action hit discs first so mountain-top move bullseyes & attack rings are always tappable
+    if (pickTargetGroup.children.length > 0) {
+      const mHits = raycaster.intersectObjects(pickTargetGroup.children, false);
+      if (mHits.length && mHits[0].object?.userData?.tx !== undefined) {
+        return { x: mHits[0].object.userData.tx, y: mHits[0].object.userData.ty };
+      }
+    }
 
     // Intersect actual 3D terrain chunks first so mountains/walls hit accurately
     let terrainTile = null;
@@ -822,14 +990,14 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
   const activePtrs = new Map();
   let dragMoved = 0;
   let lastDrag = null;
+  let dragMode = 'pan';
   let pinchDist = null;
+  let pinchAngle = null;
+  let twistAccum = 0;
   let multiTouch = false;
 
   const panByScreen = (dx, dy) => {
-    const worldPerPx = (viewHalfH * 2) / Math.max(1, height);
-    const inv = Math.SQRT1_2 * worldPerPx;
-    const wx = -dx * inv - dy * inv * 1.15;
-    const wz = dx * inv - dy * inv * 1.15;
+    const [wx, wz] = cameraPanDelta(dx, dy, viewHalfH, height, camYaw);
     const [cx, cz] = clampPan(goalX + wx, goalZ + wz);
     goalX = cx;
     goalZ = cz;
@@ -838,17 +1006,24 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     requestRender();
   };
 
+  const onContextMenu = (e) => e.preventDefault();
+
   const onDown = (e) => {
     canvas.setPointerCapture?.(e.pointerId);
     activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (activePtrs.size === 1 && !multiTouch) {
       dragMoved = 0;
+      dragMode = (e.button === 2 || e.shiftKey || e.altKey) ? 'rotate' : 'pan';
       lastDrag = { x: e.clientX, y: e.clientY };
       pinchDist = null;
+      pinchAngle = null;
+      twistAccum = 0;
     } else if (activePtrs.size >= 2) {
       multiTouch = true;
       const [a, b] = [...activePtrs.values()];
       pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      pinchAngle = Math.atan2(b.y - a.y, b.x - a.x);
+      twistAccum = 0;
       lastDrag = null;
     }
   };
@@ -859,12 +1034,23 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       if (activePtrs.size >= 2 && pinchDist != null) {
         const [a, b] = [...activePtrs.values()];
         const nd = Math.hypot(a.x - b.x, a.y - b.y);
+        const na = Math.atan2(b.y - a.y, b.x - a.x);
         if (nd > 5) {
           const { min, max } = zoomLimits();
           goalHalfH = Math.max(min, Math.min(max, goalHalfH * (pinchDist / nd)));
           viewHalfH = goalHalfH;
           pinchDist = nd;
           requestRender();
+        }
+        if (pinchAngle != null) {
+          const da = Math.atan2(Math.sin(na - pinchAngle), Math.cos(na - pinchAngle));
+          twistAccum += da;
+          pinchAngle = na;
+          if (Math.abs(twistAccum) > 0.07) {
+            goalYaw += da;
+            camYaw = goalYaw;
+            requestRender();
+          }
         }
         return;
       }
@@ -873,7 +1059,15 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
         const dy = e.clientY - lastDrag.y;
         dragMoved += Math.hypot(dx, dy);
         lastDrag = { x: e.clientX, y: e.clientY };
-        if (dragMoved > 5) panByScreen(dx, dy);
+        if (dragMoved > 5) {
+          if (dragMode === 'rotate') {
+            goalYaw += dx * 0.0085;
+            camYaw = goalYaw;
+            requestRender();
+          } else {
+            panByScreen(dx, dy);
+          }
+        }
       }
       return;
     }
@@ -884,10 +1078,17 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
 
   const onUp = (e) => {
     activePtrs.delete(e.pointerId);
-    if (activePtrs.size < 2) pinchDist = null;
-    if (!multiTouch && (e.button === 0 || e.pointerType !== 'mouse') && dragMoved < 8) {
-      const t = pickTile(e.clientX, e.clientY);
-      if (t && onTap) onTap(t);
+    if (activePtrs.size < 2) {
+      pinchDist = null;
+      pinchAngle = null;
+    }
+    if (!multiTouch && dragMoved < 8) {
+      if (e.button === 2 && e.pointerType === 'mouse') {
+        onCancelSelect?.();
+      } else if (e.button === 0 || e.pointerType !== 'mouse') {
+        const t = pickTile(e.clientX, e.clientY);
+        if (t && onTap) onTap(t);
+      }
     }
     if (activePtrs.size === 0) {
       lastDrag = null;
@@ -897,11 +1098,18 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
 
   const onCancel = (e) => {
     activePtrs.delete(e.pointerId);
-    if (activePtrs.size < 2) pinchDist = null;
+    if (activePtrs.size < 2) {
+      pinchDist = null;
+      pinchAngle = null;
+    }
     if (activePtrs.size === 0) {
       lastDrag = null;
       multiTouch = false;
     }
+  };
+
+  const onLeave = (e) => {
+    if (e.pointerType === 'mouse' && activePtrs.size === 0) onHover?.(null);
   };
 
   const onWheel = (e) => {
@@ -911,10 +1119,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
     requestRender();
   };
 
+  canvas.addEventListener('contextmenu', onContextMenu);
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onCancel);
+  canvas.addEventListener('pointerleave', onLeave);
   canvas.addEventListener('wheel', onWheel, { passive: false });
 
   return {
@@ -947,6 +1157,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       syncHighlights();
       requestRender();
     },
+    setHover(nextHover) {
+      if (hoverTile?.x === nextHover?.x && hoverTile?.y === nextHover?.y) return;
+      hoverTile = nextHover || null;
+      syncHighlights();
+      requestRender();
+    },
     setProjectHandler(fn) {
       projectCb = fn;
       requestRender();
@@ -972,10 +1188,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       const marginX = Math.min(90, width * 0.14);
       if (pt.x >= marginX && pt.x <= width - marginX && pt.y >= topLim && pt.y <= botLim) return;
 
-      // Bias camera center downward in world space so tile shifts upward above drawer
+      // Bias camera center downward in rotated screen-space so tile shifts upward above drawer
       const worldOffsetY = ((bottomInsetPx * 0.42) / Math.max(1, height)) * viewHalfH * 2;
-      const inv = Math.SQRT1_2;
-      const [cx, cz] = clampPan(tx - half + worldOffsetY * inv, ty - half + worldOffsetY * inv);
+      const [cx, cz] = clampPan(
+        tx - half + worldOffsetY * Math.cos(goalYaw),
+        ty - half + worldOffsetY * Math.sin(goalYaw),
+      );
       goalX = cx;
       goalZ = cz;
       if (isCalm) {
@@ -989,15 +1207,36 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       goalHalfH = Math.max(min, Math.min(max, goalHalfH * factor));
       requestRender();
     },
+    rotateStep(steps = 1) {
+      const q = Math.round((goalYaw - DEFAULT_YAW) / (Math.PI / 2)) + steps;
+      goalYaw = DEFAULT_YAW + q * (Math.PI / 2);
+      if (isCalm) camYaw = goalYaw;
+      requestRender();
+    },
+    rotateBy(rad) {
+      goalYaw += rad;
+      camYaw = goalYaw;
+      requestRender();
+    },
+    resetYaw() {
+      goalYaw = DEFAULT_YAW;
+      if (isCalm) camYaw = goalYaw;
+      requestRender();
+    },
+    getYaw() {
+      return goalYaw;
+    },
     dispose() {
       disposed = true;
       cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('resize', resize);
+      canvas.removeEventListener('contextmenu', onContextMenu);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onCancel);
+      canvas.removeEventListener('pointerleave', onLeave);
       canvas.removeEventListener('wheel', onWheel);
 
       for (const entry of unitMap.values()) {
@@ -1029,17 +1268,34 @@ export function createBoardStage(hostEl, { onTap, onHover, onProject, onError } 
       stageMats.water.dispose();
       stageMats.cloud.dispose();
       ringGeo.dispose();
-      dotGeo.dispose();
+      hitOuterGeo.dispose();
+      moveOuterGeo.dispose();
+      moveMidGeo.dispose();
+      movePipGeo.dispose();
+      stepGeo.dispose();
+      pickDiscGeo.dispose();
       selGeo.dispose();
       curGeo.dispose();
+      terrGeo.dispose();
       torusGeo.dispose();
       orbGeo.dispose();
       cubeGeo.dispose();
       matSel.dispose();
+      matSelXray.dispose();
       matCur.dispose();
+      matCurXray.dispose();
+      matHover.dispose();
+      matHoverXray.dispose();
+      matMoveDark.dispose();
       matMove.dispose();
+      matMoveHot.dispose();
+      matMoveWhite.dispose();
+      matMoveXray.dispose();
+      matHitDark.dispose();
       matHit.dispose();
       matAim.dispose();
+      matPick.dispose();
+      for (const m of matTerr) m.dispose();
 
       try {
         renderer.dispose();

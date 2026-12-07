@@ -205,7 +205,7 @@ export function lookDelta(dx, dy, { settings, zoom = false, zoomBy = 1, aiming =
 export const GP_BUTTONS = ['jump', 'melee', 'use', 'swap', 'nadekind', 'grenade', 'zoom', 'fire', 'scores', 'pause', 'crouch'];
 export const GP_DEAD = 0.16; // a worn stick never quite centres: nothing happens inside this
 export const GP_TURN = 420;  // a right stick held at the rim looks like a finger dragging this many px a second
-export const GP_HINT = 'A to join · sticks move and look · RT fire · LT zoom · A jump · X reload or action · Y swap · B smack · RB grenade · LB grenade type · Menu pause · View scores';
+export const GP_HINT = 'A to join · sticks move and look · RT fire · LT zoom · A jump · X reload or action · Y swap · B smack · RB grenade · LB grenade type · Menu pause · View scores · Down drop';
 // A stick as a pair in -1..1: nothing inside the dead zone, then a smooth climb from its edge to 1 at the rim.
 export function gpStick(x, y, dead = GP_DEAD) {
   const sx = num(x, 0), sy = num(y, 0), d = Math.hypot(sx, sy);
@@ -396,6 +396,7 @@ export function bindPad(pad, hooks) {
     if (rec.role === 'fire') hooks.onFire?.(false, rec);
     if (rec.role === 'ads') hooks.onAds?.(false, rec);
     if (rec.role === 'act') hooks.onAct?.(false, rec);
+    if (rec.role === 'button' && rec.id) hooks.onButtonUp?.(rec.id, rec);
   };
   const opts = { capture: true, passive: false };
   pad.addEventListener('pointerdown', down, opts);

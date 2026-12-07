@@ -351,13 +351,15 @@ export function collide(o, r, feet, height, enemy = false) {
   }
 }
 
-// Sub-step horizontal displacement (dx, dz) so fast sprints, lunges, or knockbacks cannot tunnel through thin walls.
+// Sub-step horizontal displacement (dx, dz) so fast sprints, lunges, knockbacks, or stairs track step elevation smoothly.
 export function stepBody(o, dx, dz, r, feet, height, enemy = false) {
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.18));
+  let curFeet = feet;
   for (let i = 0; i < n; i++) {
     o.x += dx / n;
     o.z += dz / n;
-    collide(o, r, feet, height, enemy);
+    collide(o, r, curFeet, height, enemy);
+    curFeet = Math.max(curFeet, groundAt(o.x, o.z, curFeet));
   }
   return o;
 }
@@ -373,6 +375,9 @@ export function ceilingAt(x, z, feet, height) {
 }
 
 export const onFortDeck = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && y > f.y + 2.4) || null;
+export const onFortStair = (x, z, y) => fortRects.find((f) => y > f.y + 0.15 && (f.id === 'norte'
+  ? x >= 5.7 && x <= 8.3 && z >= -58.2 && z <= -47.6
+  : x >= -8.3 && x <= -5.7 && z >= 47.6 && z <= 58.2)) || null;
 function onFortLanding(f, x, z, y) {
   if (y < f.y + f.h - 0.65) return false;
   return f.id === 'norte' ? x >= 5.2 && x <= 8.2 && z >= -58.2 && z <= -55.5 : x >= -8.2 && x <= -5.2 && z >= 55.5 && z <= 58.2;

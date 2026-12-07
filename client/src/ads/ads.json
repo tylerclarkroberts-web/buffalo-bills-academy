@@ -1,0 +1,22 @@
+[
+  {
+    "id": "scrotox",
+    "src": "/billboards/scrotox.webp",
+    "alt": "SCROTOX. Wrinkles are out. Smooth out the sack."
+  },
+  {
+    "id": "kabana-bon",
+    "src": "/billboards/kabana-bon.webp",
+    "alt": "KABÅNA BÖN. Cabana bean, unidentifiable/organic. $4,999.99."
+  },
+  {
+    "id": "cerveza-cristal",
+    "src": "/billboards/cerveza-cristal.webp",
+    "alt": "Cerveza Cristal. El sabor de la aventura."
+  },
+  {
+    "id": "cutla-cheese",
+    "src": "/billboards/cutla-cheese.webp",
+    "alt": "CUTLA CHEESE GRAPHIC. It Works!"
+  }
+]

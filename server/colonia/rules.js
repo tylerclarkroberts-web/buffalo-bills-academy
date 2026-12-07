@@ -482,8 +482,10 @@ export function apply(s, p, a) {
     const t = s.tiles[y * s.size + x], m = landlord(s, p, x, y) || fail('That is not your land.'), G = GATHER[t.res];
     if (!G || t.b) fail('Nothing to gather there.');
     if (!has(s, p, G.tech)) fail(`That needs ${TECHS[G.tech].name}.`);
-    pay(G.cost); delete t.res; feed(m, G.pop);
-    return [{ k, p, x, y, mx: m.x, my: m.y, pop: G.pop, level: m.level }];
+    pay(G.cost); delete t.res;
+    const prevLevel = m.level;
+    feed(m, G.pop);
+    return [{ k, p, x, y, mx: m.x, my: m.y, pop: G.pop, level: m.level, ...(m.level > prevLevel ? { grew: true } : {}) }];
   }
   if (k === 'build') {
     if (!inside(s, x, y)) fail('Nothing there.');
@@ -493,9 +495,10 @@ export function apply(s, p, a) {
     pay(B.cost); t.b = a.what; delete t.res;
     // what it feeds: itself, plus any booster beside it, or (a booster) everything of its kind beside it
     let pop = B.near ? B.per * beside(x, y, B.near) : B.pop;
+    const prevLevel = m.level;
     feed(m, pop);
     if (!B.near) around(s, x, y, 1, (xx, yy, i) => { const nb = BUILD[s.tiles[i].b], lm = nb?.near === a.what ? landlord(s, p, xx, yy) : null; if (lm) { feed(lm, nb.per); pop += nb.per; } });
-    return [{ k, p, what: a.what, x, y, mx: m.x, my: m.y, pop, level: m.level }, ...(a.what === 'port' ? syncLinks() : [])];
+    return [{ k, p, what: a.what, x, y, mx: m.x, my: m.y, pop, level: m.level, ...(m.level > prevLevel ? { grew: true } : {}) }, ...(a.what === 'port' ? syncLinks() : [])];
   }
   if (k === 'road') {
     if (!inside(s, x, y)) fail('Nothing there.');

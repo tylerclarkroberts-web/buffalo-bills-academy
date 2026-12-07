@@ -60,7 +60,7 @@ A fight is worked out before the blow lands, so the board can show the damage bo
 - A table is 2 to 4 colonies, friends or CPU, joined by its invite link.
 - Each go has 24 hours. A missed go is ended for you; three in a row and the colony walks off.
 - Tables with no CPU show in Up Next and Whose Turn, and send the same opt-in Slack, email and push nudges as Bichos.
-- When you open the game, what the others did since your last look is replayed on the board (and marked `/seen` once watched). Tap the board or the skip pill to skip. You can also play with Arrow/WASD keys, `Enter` to act, `N` next bug, `T` tech tree, and `E` end turn.
+- When you open the game, what the others did since your last look is replayed on the board (and marked `/seen` once watched). Tap the board or the skip pill to skip. You can also play with Arrow/WASD keys, `Enter` to act, `Q`/`R` (or right-drag / two-finger twist) to rotate the map, `C` to recenter, `N` next bug, `T` tech tree, and `E` end turn.
 
 ## Code map
 - `server/colonia/rules.js`: the whole game as pure functions. The server is the authority; the client imports the same file to light up legal moves. Attacking out of fog reveals your square to the defender; `viewFor` and `scrubEvent` withhold unexplored tiles, hidden attacker/link coordinates, and the map seed.
