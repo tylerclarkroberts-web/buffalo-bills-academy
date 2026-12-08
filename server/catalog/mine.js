@@ -3,14 +3,12 @@
 // is priced in weeks. Everyone carries the same 100-unit bucket; the tools only save time.
 //   rate   fill-speed multiplier (the fastest one you own counts)
 //   lamp   see farther; deeper shafts are darker
-//   rod    points along the shortest walk to the current pool (it does not change what the pool holds)
 //   nephew works one small shift a day on his own (Mines.sendNephew)
 const item = (x) => ({ ...x, kind: 'mine', cat: 'mine' });
 export const MINE_ITEMS = [
   { id: 'mine-straw', name: 'Bendy Straw', price: 1200, emoji: '🥤', rate: 2, desc: 'Fills the bucket twice as fast. Directly violates the safety notice. Again.' },
   { id: 'mine-shopvac', name: 'Shop-Vac', price: 5000, emoji: '🌪️', rate: 10, desc: 'Fills the bucket ten times as fast. Dale says it is cheating. Dale also owns one.' },
   { id: 'mine-headlamp', name: 'Headlamp Helmet', price: 3500, emoji: '⛑️', lamp: true, desc: 'A helmet with a real flashlight taped to it. You can see down the tunnel. The tunnel can see you.' },
-  { id: 'mine-rod', name: 'Dowsing Rod', price: 6000, emoji: '🪄', rod: true, desc: 'A forked stick that points down the shortest tunnel to the next pool. It knows the way. It will not say how much is there.' },
   { id: 'mine-nephew', name: 'The Foreman\'s Nephew', price: 2500, emoji: '🧒', pix: 'nephew', nephew: true, desc: 'Works one shift a day for you, on his own. He is twelve. He is not good at it. The Foreman keeps the hiring fee.' },
   { id: 'mine-permit13', name: 'Shaft 13 Permit', price: 3000, emoji: '🎟️', desc: 'Laminated in red. Shafts 8 through 12 were bricked over after the incident. Shaft 13 bleeds red light, the roof comes down, the worms bite even on a quiet day, and the acid pays ×3. $40 a ride.' },
 ].map(item);

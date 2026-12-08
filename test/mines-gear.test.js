@@ -39,6 +39,7 @@ test('mine gear is in the store catalog and every shaft permit exists', () => {
   assert.deepEqual(SHAFTS.map((s) => s.id), ['7', '13']);
   assert.deepEqual(SHAFTS.map((s) => s.quality), [1, 3]);
   assert.equal(MINE_ITEMS.some((x) => x.cap), false, 'nobody sells a bigger bucket: everyone carries 100 units');
+  assert.equal(ITEM['mine-rod'], undefined, 'dowsing rod is not in the catalog');
 });
 
 test('permit descriptions state the real numbers: what the acid pays and the fare', () => {
@@ -97,14 +98,6 @@ test('a rare find is one find, whatever the shaft', (t) => {
   const f = fixture(t, { own: { 'mine-permit13': 1 }, payout: 0 });
   const done = f.fill(f.start({ shaft: '13' }));
   assert.equal(done.result.outcome, 'motherlode'); assert.equal(done.result.collected, 100); assert.equal(done.result.amount, 10000); assert.equal(done.result.rich, undefined);
-});
-
-test('the dowsing rod does not change an acid fill roll', (t) => {
-  const plain = fixture(t, { pool: 0 }); let s = plain.start();
-  assert.equal(plain.call('probe', s).pools[0].quantity, 1);
-  const f = fixture(t, { own: { 'mine-rod': 1 }, pool: 0 }); s = f.start();
-  assert.equal(s.rod, true);
-  assert.equal(f.call('probe', s).pools[0].quantity, 1, 'a 1% fill stays 1% with the rod');
 });
 
 test('Shaft 13 can cave in and spill a quarter of the bucket; Shaft 7 never does', (t) => {

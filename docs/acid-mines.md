@@ -19,7 +19,6 @@ Mine gear and shaft permits are General Store items (`server/catalog/mine.js`, t
 | Bendy Straw, Shop-Vac | Collection is 2 or 10 times the base five units per second; the fastest owned counts. |
 | Headlamp Helmet | Longer lamp and fog distance. This is drawn by the browser only. |
 | The Foreman's Nephew | `POST /api/mines/nephew` once a UTC day (the faun's day) pays the owner $40 to $90, fixed by player and day, plus $1 for each day he has already worked (up to $30). His record (days, total, best day and a tally of what he did instead) is kept in `mines.json`. It is not a shift: no shift count, history or mining earnings. |
-| Dowsing Rod | An arrow along the shortest walk to the current pool. It does not change how much an acid deposit fills the bucket. |
 
 ### Mech parts
 
@@ -49,7 +48,7 @@ In Shaft 13, each pool after the first may cave in as the miner arrives (the cha
 
 About 20% of Shaft 7 shifts also have the faun follow you in the tunnels, decided at clock-in from the same encounter roll as the visitor: 28% visitor, 20% faun, 20% Heeshee Mazode, never together. Public state carries `faun: true` when he is on the shift. He lingers until you get four tiles ahead, then trails at two tiles. Walk toward him and he steps to the wall so you can pass. He occasionally bleats nearby. Pay and deposit amounts ignore him.
 
-Store mine gear (`Bendy Straw` $1,200, `The Foreman's Nephew` $2,500, `Shaft 13 Permit` $3,000, `Headlamp Helmet` $3,500, `Shop-Vac` $5,000, `Dowsing Rod` $6,000) is priced so friends can gear up for Shaft 13 while keeping mines as the primary faucet.
+Store mine gear (`Bendy Straw` $1,200, `The Foreman's Nephew` $2,500, `Shaft 13 Permit` $3,000, `Headlamp Helmet` $3,500, `Shop-Vac` $5,000) is priced so friends can gear up for Shaft 13 while keeping mines as the primary faucet.
 
 ## API and compatibility
 
@@ -57,7 +56,7 @@ All endpoints require the signed-in player. New shifts use `rulesVersion: 2`; ex
 
 | Request | Contract |
 | --- | --- |
-| `GET /api/mines/office` | The player's capacity, extraction rate, lamp and rod, and every shaft with `fare`, `quality` and whether a permit opens it (`open`). |
+| `GET /api/mines/office` | The player's capacity, extraction rate and lamp, and every shaft with `fare`, `quality` and whether a permit opens it (`open`). |
 | `POST /api/mines/nephew` | Send the hired nephew down for the day: 403 if not hired, 409 if he has already gone. `office` reports `nephew` (`ready`, `today`, `days`, `total`, `best`, `raise`, `tally`), or `null` when not hired. |
 | `POST /api/mines/start` | Send `{"rulesVersion":2}` to start, resume or recover a result. Optional `shaft` (`"7"` or `"13"`; default Shaft 7) is used only for a new shift: 403 without the permit, 402 without the fare. Include `afterShiftId` to acknowledge a displayed completed result and start another shift. |
 | `POST /api/mines/probe` | Send `rulesVersion`, `shiftId`, `poolId`. Inspect the current deposit once; repeats return saved state. |
@@ -66,7 +65,7 @@ All endpoints require the signed-in player. New shifts use `rulesVersion: 2`; ex
 | `POST /api/mines/finish` | Retains legacy completion; it cannot bypass version-2 collection. |
 | `POST /api/mines/egg` | Retains the existing `shiftId` pickup contract and 30-second opportunity with a three-second request allowance. |
 
-Public version-2 state retains the shift's identity, seed, clock, maze size, scare, faun and egg information. `faun` is `true` on about 20% of shifts and never set on a scare shift. It adds `rulesVersion`, `capacity`, `collected`, `extractionRate`, `shaft`, `lamp`, `rod`, `currentPoolId`, `readyAt` and `pools`. Each pool has `id`, `x`, `y`, nullable `quantity` and nullable `remaining`; null means uninspected. API quantities are units. For older clients, `minMs` is always zero and `readyAt` is the shift's `startedAt`; neither gates collection. Legacy probes return `{flowing: true, seeping: false}`.
+Public version-2 state retains the shift's identity, seed, clock, maze size, scare, faun and egg information. `faun` is `true` on about 20% of shifts and never set on a scare shift. It adds `rulesVersion`, `capacity`, `collected`, `extractionRate`, `shaft`, `lamp`, `currentPoolId`, `readyAt` and `pools`. Each pool has `id`, `x`, `y`, nullable `quantity` and nullable `remaining`; null means uninspected. API quantities are units. For older clients, `minMs` is always zero and `readyAt` is the shift's `startedAt`; neither gates collection. Legacy probes return `{flowing: true, seeping: false}`.
 
 Clock-in, probe, extraction and quit can return `{result: ...}` or `{pending: ...}` during completion/recovery instead of active state. Results include the existing payout fields plus `shiftId`, `collected` and `capacity`; mud can include `foreman`. Empty departures return the pending lecture. Do not assume every successful clock-in response contains a playable shift.
 

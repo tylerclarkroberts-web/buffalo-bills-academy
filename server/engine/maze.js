@@ -104,21 +104,6 @@ export function distFrom(grid, sx, sy) {
   }
   return d;
 }
-/**
- * Dowsing rod: which way to turn to follow the shortest walk from one tile to another, in eighths of a turn
- * clockwise from straight ahead (0 = ahead, 2 = right, 4 = behind, 6 = left). Null when you are standing on it.
- */
-export function rodHeading(grid, from, to, yaw) {
-  const d = distFrom(grid, to.x, to.y);
-  let best = null, bestD = d[from.y]?.[from.x] >= 0 ? d[from.y][from.x] : Infinity;
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    const v = d[from.y + dy]?.[from.x + dx];
-    if (v >= 0 && v < bestD) { bestD = v; best = [dx, dy]; }
-  }
-  if (!best) return null;
-  const ahead = -Math.sin(yaw) * best[0] - Math.cos(yaw) * best[1], right = Math.cos(yaw) * best[0] - Math.sin(yaw) * best[1];
-  return (Math.round(Math.atan2(right, ahead) / (Math.PI / 4)) + 8) % 8;
-}
 
 /** Tiles to walk from a point (fractional tile coords) to wherever `d` was measured from: via this tile or an open neighbour, never through rock. */
 export function pathSteps(d, fx, fy) {

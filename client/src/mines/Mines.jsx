@@ -8,7 +8,7 @@ import { combatStats } from '../../../server/engine/bug-combat.js';
 import { api, useSession, refreshSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
-import { rng, veinChain, eggSpot, findSpots, rodHeading, geigerBars, farthest, RUBBLE } from '../../../server/engine/maze.js';
+import { rng, veinChain, eggSpot, findSpots, geigerBars, farthest, RUBBLE } from '../../../server/engine/maze.js';
 import { shiftMaze, tierInfo, tierLight } from '../../../server/engine/mine-tiers.js';
 import { WormSwarm } from './worms.js';
 import Worms from './Worms.jsx';
@@ -471,7 +471,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [clockingOut, setClockingOut] = useState(false);
   const closing = useRef(false);
   const [near, setNear] = useState(false);
-  const [rod, setRod] = useState(null); // dowsing rod: eighths of a turn toward the current pool
   const [bars, setBars] = useState(1);
   const geiger = useRef({ bars: 1, facing: 0 });
   const [legacyProgress, setProgress] = useState(0);
@@ -1295,10 +1294,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const d = Math.hypot(scene.pos.x - heeshee.x, scene.pos.y - heeshee.z);
         audio?.heesheeDread(proximity(d));
       } else if (heeshee) audio?.heesheeDread(0);
-      if (shift.rod) {
-        const to = bucketRef.current.pools.find((p) => p.id === bucketRef.current.currentPoolId);
-        setRod(to ? rodHeading(maze.grid, { x: Math.round(scene.pos.x / TILE), y: Math.round(scene.pos.y / TILE) }, to, scene.yaw) : null);
-      }
       const dv = scene.doorView(), lv = scene.liftView();
       const l = lv.dist < 2.1 && lv.facing > 0.75 && (dv.dist >= 2.1 || lv.facing >= dv.facing);
       if (l !== liftRef.current) { liftRef.current = l; setLiftNear(l); }
@@ -1451,7 +1446,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
       <div className="m-hud tr">
         <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
-        {rod != null && <div className="m-rod" data-test="rod">ROD <b aria-label={['ahead', 'ahead and right', 'right', 'behind and right', 'behind', 'behind and left', 'left', 'ahead and left'][rod]}>{'↑↗→↘↓↙←↖'[rod]}</b></div>}
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
         <div className="m-meters">{bucketShift && <div className={`m-bucket-status${bucket.sucking ? ' sucking' : ''}`} data-test="bucket-status">
           <span>{bucket.capacity > 100 ? 'HAUL' : 'BUCKET'} {Math.floor(bucket.collected)} / {bucket.capacity}{bucket.rich > 1.004 && <span className="m-rich" data-test="bucket-rich"> · ACID ×{bucket.rich.toFixed(2)}</span>}</span>
