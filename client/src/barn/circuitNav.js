@@ -1,6 +1,6 @@
 // Pure URL/query helpers for Barn rooms and Bug Circuit stage navigation.
 export const ROOMS = ['stalls', 'ring', 'spar', 'circuit', 'gym', 'dex', 'trade'];
-export const TABS = ['card', 'gear', 'combat', 'notes'];
+export const TABS = ['card', 'stats', 'gear', 'combat', 'notes'];
 
 /** Read Barn room/tab/circuit selection from a query string (defaults to stalls/card). */
 export function readBarnUrl(search = '') {

@@ -12,7 +12,7 @@ import { Mines } from '../server/mines.js';
 import { Pvp, WILD } from '../server/pvp.js';
 import { xpFor } from '../server/engine/creatures.js';
 import { startBout, line, simulateBout } from '../server/engine/bout.js';
-import { PATHS, PATH_IDS, FIT_CAP, ROID_POWER, POWER_CAP, gymAt, gymEffects, gymView, gymFighter, trainStep, STRAIN_LIMIT, gymReadyAt, nextGymMidnight } from '../server/engine/gym.js';
+import { PATHS, PATH_IDS, FIT_CAP, ROID_POWER, POWER_CAP, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, nextGymMidnight } from '../server/engine/gym.js';
 import { BugGuide, BALK_S } from '../client/src/mines/bugGuide.js';
 import { wildAt } from '../server/engine/wild-roam.js';
 
@@ -58,14 +58,15 @@ test('every path exists with the agreed flavour', () => {
   assert.equal(POWER_CAP, FIT_CAP + 0.3);
 });
 
-test('clean workout: modest power, mood up, zero unruliness, zero mine penalty, zero rage', (t) => {
+test('clean workout: modest power, mood up, a little Energy, zero mine penalty, zero rage', (t) => {
   const f = fixture(t);
   const r = f.train('clean');
   assert.equal(r.gym.delta.mood, 6);
   assert.equal(r.gym.after.power, 0.01);
   assert.ok(r.gym.xp > 0);
   const g = f.bug().gym;
-  assert.equal(g.unruly, 0); assert.equal(g.mineSpeed, 1); assert.equal(g.rage, 0); assert.equal(g.juiced, false);
+  assert.equal(r.gym.delta.energy, PATHS.clean.energy);
+  assert.equal(g.tired, false); assert.equal(g.mineSpeed, 1); assert.equal(g.rage, 0); assert.equal(g.juiced, false);
 });
 
 test('sparring: a sharp bout pays more than a rough scrap; neither adds rage', (t) => {
@@ -75,27 +76,29 @@ test('sparring: a sharp bout pays more than a rough scrap; neither adds rage', (
   assert.ok(sharp.xp > rough.xp);
   assert.ok(sharp.after.power > rough.after.power);
   assert.ok(sharp.delta.hunger < 0, 'costs fed');
-  for (const r of [sharp, rough]) { assert.equal(r.after.rage, 0); assert.equal(r.after.unruly, 0); }
+  for (const r of [sharp, rough]) { assert.equal(r.after.rage, 0); assert.equal(r.after.mineSpeed, 1); assert.equal(r.delta.energy, PATHS.spar.energy); }
 });
 
-test('overwork: faster power, drains mood, builds strain and unruliness, slows the mine pace; stacked, it adds rage', (t) => {
+test('overwork: faster power, drains mood and half its Energy; a second one leaves it tired and slow, a third is refused', (t) => {
   const f = fixture(t);
   const r = f.train('overwork').gym;
   assert.equal(r.after.power, PATHS.overwork.fit);
   assert.ok(r.after.power > PATHS.clean.fit * 3);
   assert.equal(r.delta.mood, -20);
-  assert.equal(r.after.strain, 30);
-  assert.ok(r.after.unruly > 0);
-  assert.ok(r.after.mineSpeed < 1);
-  assert.equal(r.after.rage, 0, 'one double shift is not dangerous');
+  assert.equal(r.after.energy, 50);
+  assert.equal(r.after.mineSpeed, 1, 'one double shift leaves it fit to walk');
+  assert.equal(r.after.rage, 0, 'and tiredness never causes rage');
   f.clock.now -= 2 * HOUR - 16 * 60e3; // the 15 minute cooldown only
-  for (let i = 0; i < 2; i++) { f.newDay(); f.barn.train('ann', 'overwork'); f.clock.now += 16 * 60e3; }
+  f.newDay(); f.barn.train('ann', 'overwork'); f.clock.now += 16 * 60e3;
   const g = f.bug().gym;
-  assert.ok(g.strain > 50, `strain ${g.strain}`);
-  assert.ok(g.rage > 0, 'stacked overwork can snap');
+  assert.ok(g.energy < 30 && g.tired, `energy ${g.energy}`);
+  assert.ok(g.mineSpeed < 1 && g.slow > 0, 'tired: slow in the mine and off the mark');
+  assert.equal(g.rage, 0);
+  f.newDay();
+  assert.throws(() => f.barn.train('ann', 'overwork'), /Too tired for Double Shift/);
 });
 
-test('steroids clearly tank mood and make the bug way stronger, with a heavy unruly/rage downside', (t) => {
+test('steroids clearly tank mood and make the bug way stronger, with a heavy balk/rage downside', (t) => {
   const f = fixture(t);
   const before = f.bug();
   const r = f.train('roids').gym;
@@ -104,13 +107,13 @@ test('steroids clearly tank mood and make the bug way stronger, with a heavy unr
   assert.equal(r.after.power, 0.12, '+12% damage from one vial');
   assert.ok(r.after.bulk > 0, 'and more health');
   assert.equal(r.cost, 250); assert.equal(f.store.players.ann.bankroll, 2000 - 250);
-  assert.ok(r.after.unruly >= 25); assert.ok(r.after.mineSpeed <= 0.85); assert.ok(r.after.rage >= 0.2);
+  assert.ok(r.after.balk >= 0.2); assert.equal(r.after.mineSpeed, 1, 'juice does not tire it'); assert.ok(r.after.rage >= 0.2);
   assert.ok(f.bug().needs.mood < before.needs.mood - 35, 'the Barn mood meter shows it');
   f.train('roids');
   const g = f.bug().gym;
   assert.ok(g.power >= 0.22, `two vials: ${g.power}`);
   assert.ok(g.rage >= 0.45, `rage ${g.rage}`);
-  assert.ok(g.mineSpeed <= 0.7, `pace ${g.mineSpeed}`);
+  assert.ok(g.balk >= 0.4, `balk ${g.balk}`);
   assert.ok(f.bug().needs.mood <= 15, 'two vials: miserable');
 });
 
@@ -120,7 +123,8 @@ test('steroid power is real in the ring: bigger hits, more HP, and it wins far m
   assert.equal(clean.gym, undefined, 'an untrained bug carries nothing extra');
   f.train('roids'); f.clock.now -= HOUR; f.train('roids');
   const juiced = f.barn.fighter('ann', f.barn.doc.pens.ann);
-  assert.ok(juiced.gym >= 0.22 && juiced.bulk > 0 && juiced.slow > 0);
+  assert.ok(juiced.gym >= 0.22 && juiced.bulk > 0);
+  assert.equal(juiced.slow, undefined, 'only a tired bug is slow off the mark');
   const S0 = startBout(clean, clean, 'x'), S1 = startBout({ ...juiced, mood: clean.mood }, clean, 'x'); // same condition: the gym alone
   assert.ok(S1.side[0].boost / S0.side[0].boost >= 1.22, 'damage multiplier');
   assert.ok(S1.maxHp[0] > S0.maxHp[0], 'more health');
@@ -130,19 +134,19 @@ test('steroid power is real in the ring: bigger hits, more HP, and it wins far m
   assert.ok(line(juiced, clean) > 0.75, `the betting line agrees: ${line(juiced, clean)}`);
 });
 
-test('cool-down flushes roid load and strain; the dirty edge tapers with it; time fades them too', (t) => {
+test('cool-down flushes roid load and gives Energy back; the dirty edge tapers with it; time does both too', (t) => {
   const f = fixture(t);
   f.train('roids'); f.train('overwork');
   const hot = f.bug().gym;
   const r = f.train('cooldown').gym;
-  assert.ok(r.after.roid < hot.roid && r.after.strain < hot.strain);
+  assert.ok(r.after.roid < hot.roid && r.after.energy > hot.energy);
   assert.ok(r.after.power < hot.power, 'less juice, less power');
   assert.ok(r.after.rage < hot.rage);
   assert.ok(r.delta.mood > 0);
   f.clock.now += 6 * 24 * HOUR;
   const g = f.bug().gym;
-  assert.equal(g.roid, 0); assert.equal(g.strain, 0); assert.equal(g.rage, 0); assert.equal(g.mineSpeed, 1);
-  assert.ok(g.power > 0, 'clean conditioning is kept for good');
+  assert.equal(g.roid, 0); assert.equal(g.energy, 100); assert.equal(g.rage, 0); assert.equal(g.mineSpeed, 1);
+  assert.ok(g.power > 0, 'Training outlasts the juice');
   assert.throws(() => f.barn.train('ann', 'cooldown'), /Nothing to cool down/);
 });
 
@@ -154,8 +158,9 @@ test('cooldowns, money, hunger and limits are enforced', (t) => {
   f.player.bankroll = 10; f.store.savePlayers();
   assert.throws(() => f.barn.train('ann', 'roids'), /\$|fund|afford|enough/i);
   f.player.bankroll = 2000; f.store.savePlayers();
-  assert.ok(trainStep('overwork', { gym: { strain: STRAIN_LIMIT - 1, at: 0 }, needs: { hunger: 90, mood: 90, clean: 90 }, now: 0 }), 'just under the limit it still lifts');
-  assert.throws(() => trainStep('overwork', { gym: { strain: 95, at: 0 }, needs: { hunger: 90, mood: 90, clean: 90 }, now: 0 }), /will not lift/);
+  assert.ok(trainStep('overwork', { gym: { energy: 50, at: 0 }, needs: { hunger: 90, mood: 90, clean: 90 }, now: 0 }), 'with just enough Energy it still lifts');
+  assert.throws(() => trainStep('overwork', { gym: { energy: 49, at: 0 }, needs: { hunger: 90, mood: 90, clean: 90 }, now: 0 }), /Too tired for Double Shift: it takes 50 Energy and it has 49/);
+  assert.ok(trainStep('roids', { gym: { energy: 0, at: 0 }, needs: { hunger: 90, mood: 90, clean: 90 }, now: 0 }), 'the vial takes no Energy');
   assert.throws(() => trainStep('clean', { gym: null, needs: { hunger: 2, mood: 90, clean: 90 }, now: 0 }), /hungry/);
   assert.throws(() => trainStep('roids', { gym: { roid: 100, at: 0 }, needs: { hunger: 90, mood: 90, clean: 90 }, now: 0 }), /no room/);
   assert.throws(() => f.barn.train('ann', 'bench-press'), /machine/);
@@ -169,21 +174,24 @@ test('legacy barn.json bugs with no gym fields read as all zeros and fight exact
   const pen = f.barn.doc.pens.ann;
   assert.equal(pen.gym, undefined);
   const v = f.bug().gym;
-  assert.deepEqual([v.power, v.roid, v.strain, v.unruly, v.mineSpeed, v.rage, v.juiced], [0, 0, 0, 0, 1, 0, false]);
+  assert.deepEqual([v.power, v.roid, v.energy, v.tired, v.mineSpeed, v.rage, v.juiced], [0, 0, 100, false, 1, 0, false]);
   assert.deepEqual(gymFighter(undefined, 0), {});
-  assert.deepEqual(gymAt(undefined, 123), { fit: 0, roid: 0, strain: 0 });
-  assert.deepEqual(gymEffects(), { power: 0, bulk: 0, unruly: 0, mineSpeed: 1, rage: 0, balk: 0, slow: 0 });
+  assert.deepEqual(gymAt(undefined, 123), { fit: 0, roid: 0, energy: 100 });
+  assert.deepEqual(gymAt({ fit: 0.1, roid: 0, strain: 60, at: 123 }, 123), { fit: 0.1, roid: 0, energy: 100 }, 'a bug saved with strain and no Energy is rested');
+  assert.deepEqual(gymEffects(), { power: 0, bulk: 0, mineSpeed: 1, rage: 0, balk: 0, slow: 0 });
   const fighter = f.barn.fighter('ann', pen);
   for (const k of ['gym', 'bulk', 'slow']) assert.equal(k in fighter, false);
   assert.equal(gymView({ junk: true }, 5).power, 0, 'garbage reads as zero');
 });
 
-test('mines: a juiced guide is exposed to the mine, walks slower and balks; a clean one does not', (t) => {
+test('mines: a juiced guide balks and a tired one walks slower; both are exposed to the mine, a clean one is not', (t) => {
   const f = fixture(t);
   assert.equal(f.mines.guideBug('ann').gym, undefined, 'clean bug: no gym in the mine');
   f.train('roids'); f.train('roids');
   const guide = f.mines.guideBug('ann');
-  assert.ok(guide.gym.mineSpeed <= 0.7 && guide.gym.rage > 0 && guide.gym.balk > 0);
+  assert.ok(guide.gym.mineSpeed === 1 && guide.gym.rage > 0 && guide.gym.balk > 0);
+  const tired = gymEffects({ energy: 10 });
+  assert.ok(tired.mineSpeed <= 0.7 && tired.balk === 0 && tired.rage === 0, 'tired: slow, never balky or dangerous');
   const s = f.mines.start(f.player, V);
   assert.ok(s.bug.gym, 'the shift hands the page the gym state');
   // the client guide: same corridor, same time, the juiced one gets less far
@@ -197,8 +205,8 @@ test('mines: a juiced guide is exposed to the mine, walks slower and balks; a cl
     return { dist: g.x - x0, events: g.events };
   };
   const clean = run({ species: 'onymacris' }, () => 0.99);
-  const juiced = run({ species: 'onymacris', gym: { mineSpeed: guide.gym.mineSpeed, balk: 0 } }, () => 0.99);
-  assert.ok(juiced.dist < clean.dist * 0.8, `juiced ${juiced.dist} vs clean ${clean.dist}`);
+  const slow = run({ species: 'onymacris', gym: { mineSpeed: tired.mineSpeed, balk: 0 } }, () => 0.99);
+  assert.ok(slow.dist < clean.dist * 0.8, `tired ${slow.dist} vs clean ${clean.dist}`);
   const balky = run({ species: 'onymacris', gym: { mineSpeed: 1, balk: 1 } }, () => 0);
   assert.ok(balky.events.includes('balk'));
   assert.ok(balky.dist < clean.dist, 'a balk stops it dead for a while');
@@ -261,13 +269,13 @@ test('roid rage misses on a high roll, and a clean bug never rolls: the jar work
 });
 
 test('rage chance scales with load: noticeable after one vial, dangerous at a full load', () => {
-  const at = (roid, strain = 0) => gymEffects({ fit: 0, roid, strain }).rage;
+  const at = (roid, energy = 100) => gymEffects({ fit: 0, roid, energy }).rage;
   assert.equal(at(0), 0);
   assert.ok(at(40) >= 0.2 && at(40) < 0.3);
   assert.ok(at(80) >= 0.45);
-  assert.ok(at(100, 100) >= 0.8);
-  assert.equal(at(0, 50), 0, 'moderate strain alone is safe');
-  assert.ok(at(0, 100) > 0, 'heavy strain alone can snap');
+  assert.equal(at(100), 0.6);
+  assert.equal(at(0, 0), 0, 'a spent bug with nothing in it never rages');
+  assert.equal(at(40, 0), at(40), 'Energy does not change the chance');
 });
 
 test('POST /barn/gym is wired', () => {

@@ -2,19 +2,28 @@
 // Barn (server/barn.js, train) stores the result on the bug as `pen.gym`, and bugs that never set foot in the gym have
 // no `gym` at all, which reads as all zeros (old barn.json rows need nothing).
 //
-//   fit     0..FIT_CAP   conditioning and technique: earned, and kept for good
-//   roid    0..100       roid load: what is still in it from the vial. Fades by the hour; cool-downs flush it faster
-//   strain  0..100       overwork: fades by the hour; cool-downs flush it faster
+//   fit     0..FIT_CAP   Training: earned by real workouts. Kept while it keeps training; left alone for FIT_GRACE_DAYS
+//                        it fades a point of damage a day, never below half the best it ever had (`fitBest`)
+//   roid    0..100       Juice: what is still in it from the vial. Fades by the hour; cool-downs flush it faster
+//   energy  0..100       full is good. Every workout spends some, it comes back by the hour, cool-downs give some back
 //
-// Roid load is the dirty edge itself: its power comes and goes with the load, so working it off tapers the edge too.
-// Load and strain make a bug unruly: slower and balky as a mine guide, slower off the mark in a fight, and liable to
-// roid rage, which in the mine means it finishes off a knocked-out wild bug before anyone can jar it (server/pvp.js).
+// Juice is the dirty edge itself: its power comes and goes with the load, so working it off tapers the edge too.
+// A tired bug (Energy under TIRED_BELOW) is slow: as a mine guide and off the mark in a fight. A juiced one misbehaves:
+// it balks as a guide and is liable to roid rage, which in the mine means it finishes off a knocked-out wild bug before
+// anyone can jar it (server/pvp.js). A bug saved before Energy existed has none stored, which reads as full.
 export const FIT_CAP = 0.2;             // clean work tops out at +20% damage
 export const ROID_POWER = 0.003;        // damage per point of roid load: +30% at a full load
 export const ROID_BULK = 0.001;         // and health: +10% at a full load
 export const POWER_CAP = FIT_CAP + 100 * ROID_POWER;
-export const DECAY_PER_HOUR = { roid: 0.75, strain: 1.5 }; // a full load is gone in about five and a half days, strain in under three
-export const STRAIN_LIMIT = 90;         // past this it will not lift for overtime
+export const DECAY_PER_HOUR = { roid: 0.75 }; // a full load is gone in about five and a half days
+export const ENERGY_PER_HOUR = 1.25;    // 30 a day: Cardio every day gains on it, Sparring holds level, Double Shift runs it down
+export const TIRED_BELOW = 30;          // under this it drags: slower in the mine and off the mark, worst at 0
+export const TIRED_SLOW = 0.15;         // off the mark in a fight at 0 Energy: this much less Speed
+export const BALK_PER_ROID = 0.006;     // a juiced guide's chance, each check, of stopping dead: 60% at a full load
+export const RAGE_PER_ROID = 0.006;     // roid rage: 60% at a full load
+export const FIT_GRACE_DAYS = 7;        // Training holds this long after the last real workout
+export const FIT_FADE_PER_DAY = 0.01;   // then loses a point of damage a day
+export const FIT_FLOOR = 0.5;           // down to this share of the best it ever had
 export const HUNGER_FLOOR = 10;         // nor train at all on an empty stomach
 export const RAGE_CAP = 0.85;
 // One workout a day: each bug picks ONE of the five paths per America/Los_Angeles calendar day.
@@ -35,9 +44,9 @@ export const GEAR = {
   prework: { name: 'Pre-Workout', emoji: '⚡', days: 21, fitMult: 1.5 },            // +50% power from Cardio, Sparring and Double Shift
   mask: { name: 'Breathing Mask', emoji: '😷', days: 21, xpMult: 1.5, cardioFit: 0.005 }, // +50% XP everywhere, Cardio +0.5% more power
   banana: { name: 'Banana', emoji: '🍌', days: 14, moodKeep: 0.5 },                   // mood losses halved (not the vial: nothing fixes that)
-  brace: { name: 'Knee Brace', emoji: '🦵', days: 28, overworkStrain: 18, strainLimit: 100 }, // Double Shift: +18 strain, not +30, and lifts until 100
-  glp1: { name: 'GLP-1', emoji: '🖊️', days: 28, fadeMult: 2, bulk: 0.05, sulk: -3 }, // loads fade twice as fast, +5% HP; it sulks (-3 mood a workout)
-  sweatband: { name: 'Sweatband', emoji: '🎽', days: 14, flush: 1.5 },     // Cool Down & Stretch flushes 50% more
+  brace: { name: 'Knee Brace', emoji: '🦵', days: 28, overworkEnergy: -30 },         // Double Shift costs 30 Energy, not 50
+  glp1: { name: 'GLP-1', emoji: '🖊️', days: 28, fadeMult: 2, bulk: 0.05, sulk: -3 }, // Juice fades twice as fast, +5% HP; it sulks (-3 mood a workout)
+  sweatband: { name: 'Sweatband', emoji: '🎽', days: 14, flush: 1.5 },     // Cool Down & Stretch flushes 50% more Juice and gives back 50% more Energy
 };
 /** The gear still working on this bug at `now`: { id: msLeft }. */
 export function gearOn(gym, now) {
@@ -85,22 +94,22 @@ export const gymReadyAt = (lastAt, short = false) => {
 export const SLOWEST = 0.4;             // a mine guide never drops below this share of its pace
 
 /**
- * The paths. Needs deltas apply to the bug's Fed / Mood / Clean meters; `fit` adds to conditioning, `roid` and `strain`
- * to the loads. XP is before fading by level (as care XP is). Cooldowns run per path, on the wall clock.
+ * The paths. Needs deltas apply to the bug's Fed / Mood meters; `fit` adds to Training, `roid` to Juice and `energy`
+ * to Energy (a path that costs more than the bug has left is refused). XP is before fading by level (as care XP is). Cooldowns run per path, on the wall clock.
  */
 export const PATHS = {
   clean: { name: 'Cardio & Drills', blurb: 'Laps of the water trough. Honest work.', cooldownMs: 30 * 60e3, cost: 0, xp: 9,
-    fit: 0.01, needs: { mood: 6, hunger: -4 }, strain: -5 },
+    fit: 0.01, needs: { mood: 6, hunger: -4 }, energy: -15 },
   spar: { name: 'Sparring Pit', blurb: 'Three rounds with a lesser bug from the woodpile.', cooldownMs: 45 * 60e3, cost: 0,
-    needs: { hunger: -8 }, sharpOdds: 60,
+    needs: { hunger: -8 }, sharpOdds: 60, energy: -30,
     sharp: { xp: 14, fit: 0.02, needs: { mood: -2 } },  // a sharp bout
     rough: { xp: 8, fit: 0.01, needs: { mood: -6 } } }, // a rough scrap
   overwork: { name: 'Double Shift', blurb: 'Past the safe limit. The coach is not licensed.', cooldownMs: 15 * 60e3, cost: 0, xp: 12,
-    fit: 0.035, needs: { mood: -20, hunger: -12 }, strain: 30 },
+    fit: 0.035, needs: { mood: -20, hunger: -12 }, energy: -50 },
   roids: { name: 'Back-Alley Roids', blurb: 'A vial from a man behind the feed shed. Do not ask what is in it.', cooldownMs: 60 * 60e3, cost: 250, xp: 0,
     needs: { mood: -40 }, roid: 40 },
   cooldown: { name: 'Cool Down & Stretch', blurb: 'Ice bath, long stretch, a talk about feelings.', cooldownMs: 30 * 60e3, cost: 0, xp: 0,
-    needs: { mood: 4 }, roid: -20, strain: -35 },
+    needs: { mood: 4 }, roid: -20, energy: 30 },
 };
 export const PATH_IDS = Object.keys(PATHS);
 
@@ -109,37 +118,48 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 /** Wall-clock ms until `path` can be used again: none for a path never used. */
 const coolLeft = (gym, path, now) => { const at = Number(gym?.cool?.[path]); return Number.isFinite(at) && at > 0 ? Math.max(0, at + PATHS[path].cooldownMs - now) : 0; };
 
-/** The bug's gym loads at `now`, with the hourly fade applied. A bug with no `gym` is all zeros. */
+const DAY = 86400e3;
+/** Training at `now`: what is stored, less a point a day once it has gone FIT_GRACE_DAYS without a real workout. No stamp, no fade. */
+function fitAt(g, now) {
+  const fit = clamp(num(g.fit), 0, FIT_CAP), last = num(g.fitAt);
+  if (!(fit > 0) || !(last > 0)) return { fit, fadeIn: null, floor: fit };
+  const floor = Math.min(fit, Math.max(fit, clamp(num(g.fitBest), 0, FIT_CAP)) * FIT_FLOOR);
+  const idle = (num(now) - last) / DAY - FIT_GRACE_DAYS;
+  return { fit: Math.max(floor, fit - Math.max(0, idle) * FIT_FADE_PER_DAY), fadeIn: idle < 0 ? Math.round(-idle * DAY) : 0, floor };
+}
+
+/** The bug's gym loads at `now`, with the hourly fade and refill applied. A bug with no `gym` is clean, untrained and rested. */
 export function gymAt(gym, now) {
   const g = gym && typeof gym === 'object' ? gym : {};
-  const from = num(g.at || now);
-  // GLP-1 doubles the fade for the hours it was on the bug (from the last session to now, or to when it ran out)
+  const from = num(g.at || now), plain = Math.max(0, (num(now) - from) / 3600e3);
+  // GLP-1 doubles the Juice fade for the hours it was on the bug (from the last session to now, or to when it ran out)
   const glp = Math.max(0, Math.min(num(now), num(g.gear?.glp1)) - from) / 3600e3;
-  const hours = Math.max(0, (num(now) - from) / 3600e3) + glp * (GEAR.glp1.fadeMult - 1);
   return {
-    fit: clamp(num(g.fit), 0, FIT_CAP),
-    roid: clamp(num(g.roid) - DECAY_PER_HOUR.roid * hours, 0, 100),
-    strain: clamp(num(g.strain) - DECAY_PER_HOUR.strain * hours, 0, 100),
+    fit: fitAt(g, now).fit,
+    roid: clamp(num(g.roid) - DECAY_PER_HOUR.roid * (plain + glp * (GEAR.glp1.fadeMult - 1)), 0, 100),
+    energy: clamp((g.energy == null ? 100 : num(g.energy)) + ENERGY_PER_HOUR * plain, 0, 100),
   };
 }
 
-/** What the loads add up to: combat power, unruliness, how it walks in the mine and its roid rage chance. */
-export function gymEffects({ fit = 0, roid = 0, strain = 0 } = {}, on = {}) {
+/** What the loads add up to: combat power, how a tired bug drags, how a juiced one balks, and its roid rage chance. */
+export function gymEffects({ fit = 0, roid = 0, energy = 100 } = {}, on = {}) {
   const power = clamp(fit + roid * ROID_POWER, 0, POWER_CAP);
   const bulk = clamp(roid * ROID_BULK + (on.glp1 ? GEAR.glp1.bulk : 0), 0, 100 * ROID_BULK);
-  const unruly = clamp(Math.round(roid * 0.7 + strain * 0.5), 0, 100);
-  const mineSpeed = Math.round(clamp(1 - unruly * 0.006, SLOWEST, 1) * 100) / 100;
-  const rage = roid > 0 || strain > 50 ? Math.round(clamp(roid * 0.006 + Math.max(0, strain - 50) * 0.004, 0, RAGE_CAP) * 100) / 100 : 0;
-  const balk = Math.round((unruly / 100) * 0.5 * 100) / 100; // a guide's chance, each check, of stopping dead
-  const slow = Math.round((unruly / 100) * 0.15 * 1000) / 1000; // off the mark in a fight: this much less likely to go first
-  return { power: Math.round(power * 1000) / 1000, bulk: Math.round(bulk * 1000) / 1000, unruly, mineSpeed, rage, balk, slow };
+  const tired = clamp((TIRED_BELOW - energy) / TIRED_BELOW, 0, 1); // 0 rested .. 1 spent
+  const mineSpeed = Math.round((1 - tired * (1 - SLOWEST)) * 100) / 100;
+  const slow = Math.round(tired * TIRED_SLOW * 1000) / 1000; // off the mark in a fight: this much less Speed
+  const balk = Math.round(clamp(roid * BALK_PER_ROID, 0, 1) * 100) / 100; // a guide's chance, each check, of stopping dead
+  const rage = Math.round(clamp(roid * RAGE_PER_ROID, 0, RAGE_CAP) * 100) / 100;
+  return { power: Math.round(power * 1000) / 1000, bulk: Math.round(bulk * 1000) / 1000, mineSpeed, rage, balk, slow };
 }
 
-/** Everything a page shows about one bug's gym record. */
+/** Everything a page shows about one bug's gym record. `fade`: when Training starts to slip (ms, 0 = slipping now) and where it stops. */
 export function gymView(gym, now) {
-  const on = gearOn(gym, now), at = gymAt(gym, now), fx = gymEffects(at, on);
+  const on = gearOn(gym, now), at = gymAt(gym, now), fx = gymEffects(at, on), f = fitAt(gym && typeof gym === 'object' ? gym : {}, now);
   const cool = Object.fromEntries(PATH_IDS.map((id) => [id, coolLeft(gym, id, now)]));
-  return { fit: Math.round(at.fit * 1000) / 1000, roid: Math.round(at.roid), strain: Math.round(at.strain), ...fx, juiced: at.roid >= 1, cool,
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  return { fit: r3(at.fit), roid: Math.round(at.roid), energy: Math.round(at.energy), ...fx, juiced: at.roid >= 1, tired: at.energy < TIRED_BELOW, cool,
+    ...(f.fadeIn != null && at.fit > f.floor ? { fade: { in: f.fadeIn, floor: r3(f.floor) } } : {}),
     sessions: num(gym?.sessions), last: gym?.last || null, gear: on };
 }
 
@@ -161,11 +181,10 @@ export function trainStep(path, { gym, needs, now, roll = () => 0 }) {
   const left = coolLeft(gym, path, now);
   if (left > 0) throw Object.assign(new Error(`${p.name} is still recovering. Give it ${Math.ceil(left / 60e3)} min.`), { status: 429 });
   if (path !== 'cooldown' && path !== 'roids' && needs.hunger < HUNGER_FLOOR) throw new Error('Too hungry to lift. Feed it first.');
-  if (path === 'overwork' && at.strain >= (on.brace ? GEAR.brace.strainLimit : STRAIN_LIMIT)) throw new Error('It will not lift. It is lying under the bench, staring at the ceiling.');
   if (path === 'roids' && at.roid >= 100) throw new Error('There is no room left in it for more juice.');
-  if (path === 'cooldown' && at.roid < 1 && at.strain < 1) throw new Error('Nothing to cool down from. It is as calm as a bug gets.');
+  if (path === 'cooldown' && at.roid < 1 && at.energy >= 100) throw new Error('Nothing to cool down from. It is as calm as a bug gets.');
   const helped = [], help = (id, what) => helped.push({ id, name: GEAR[id].name, emoji: GEAR[id].emoji, what });
-  let outcome = null, xp = p.xp, fit = p.fit || 0, needsDelta = { ...p.needs }, roid = p.roid || 0, strain = p.strain || 0;
+  let outcome = null, xp = p.xp, fit = p.fit || 0, needsDelta = { ...p.needs }, roid = p.roid || 0, energy = p.energy || 0;
   if (path === 'spar') {
     const odds = on.salts ? GEAR.salts.sharpOdds : p.sharpOdds;
     outcome = roll(100) < odds ? 'sharp' : 'rough';
@@ -176,17 +195,22 @@ export function trainStep(path, { gym, needs, now, roll = () => 0 }) {
   if (on.mask && path === 'clean') { fit += GEAR.mask.cardioFit; }
   if (on.prework && fit > 0) { fit *= GEAR.prework.fitMult; help('prework', `+${Math.round((GEAR.prework.fitMult - 1) * 100)}% power gain`); }
   if (on.mask && (xp > 0 || path === 'clean')) { xp = Math.round(xp * GEAR.mask.xpMult); help('mask', path === 'clean' ? `+50% XP, +${GEAR.mask.cardioFit * 100}% power` : '+50% XP'); }
-  if (on.brace && path === 'overwork') { strain = GEAR.brace.overworkStrain; help('brace', `+${strain} strain, not +${p.strain}`); }
-  if (on.sweatband && path === 'cooldown') { roid = Math.round(roid * GEAR.sweatband.flush); strain = Math.round(strain * GEAR.sweatband.flush); help('sweatband', '+50% flush'); }
+  if (on.brace && path === 'overwork') { energy = GEAR.brace.overworkEnergy; help('brace', `${-energy} Energy, not ${-p.energy}`); }
+  if (on.sweatband && path === 'cooldown') { roid = Math.round(roid * GEAR.sweatband.flush); energy = Math.round(energy * GEAR.sweatband.flush); help('sweatband', '+50% flush and Energy'); }
+  if (energy < 0 && at.energy < -energy) throw new Error(`Too tired for ${p.name}: it takes ${-energy} Energy and it has ${Math.floor(at.energy)}. It is lying under the bench, staring at the ceiling.`);
   if (on.banana && path !== 'roids' && (needsDelta.mood || 0) < 0) { needsDelta.mood = Math.round(needsDelta.mood * GEAR.banana.moodKeep); help('banana', 'half the mood loss'); }
   if (on.glp1) { needsDelta.mood = (needsDelta.mood || 0) + GEAR.glp1.sulk; help('glp1', `sulks: ${GEAR.glp1.sulk} mood`); }
-  const next = { fit: clamp(at.fit + fit, 0, FIT_CAP), roid: clamp(at.roid + roid, 0, 100), strain: clamp(at.strain + strain, 0, 100) };
+  const next = { fit: clamp(at.fit + fit, 0, FIT_CAP), roid: clamp(at.roid + roid, 0, 100), energy: clamp(at.energy + energy, 0, 100) };
+  // A real workout banks Training as it stands and restarts its clock. The vial and the ice bath leave the stored
+  // Training and its clock alone, so the fade is still counted once, from the last real workout.
+  const kept = fit > 0 ? { fitAt: now, fitBest: Math.max(next.fit, clamp(num(gym?.fitBest), 0, FIT_CAP)) }
+    : { fit: clamp(num(gym?.fit), 0, FIT_CAP), ...(gym?.fitAt ? { fitAt: gym.fitAt } : {}), ...(gym?.fitBest ? { fitBest: gym.fitBest } : {}) };
   const after = {}, delta = {};
   for (const k of ['hunger', 'mood']) { after[k] = clamp(num(needs[k]) + (needsDelta[k] || 0), 0, 100); delta[k] = Math.round(after[k] - num(needs[k])); }
   const before = gymEffects(at, on), now2 = gymEffects(next, on);
   return {
-    gym: { ...next, at: now, cool: { ...(gym?.cool || {}), [path]: now }, sessions: num(gym?.sessions) + 1, last: { path, at: now, ...(outcome ? { outcome } : {}) }, ...(gym?.gear ? { gear: gym.gear } : {}) },
-    needs: after, delta, xp, cost: p.cost, outcome, helped,
-    change: { power: Math.round((now2.power - before.power) * 1000) / 1000, unruly: now2.unruly - before.unruly, rage: Math.round((now2.rage - before.rage) * 100) / 100, mineSpeed: Math.round((now2.mineSpeed - before.mineSpeed) * 100) / 100 },
+    gym: { ...next, ...kept, at: now, cool: { ...(gym?.cool || {}), [path]: now }, sessions: num(gym?.sessions) + 1, last: { path, at: now, ...(outcome ? { outcome } : {}) }, ...(gym?.gear ? { gear: gym.gear } : {}) },
+    needs: after, delta: { ...delta, energy: Math.round(next.energy - at.energy) }, xp, cost: p.cost, outcome, helped,
+    change: { power: Math.round((now2.power - before.power) * 1000) / 1000, rage: Math.round((now2.rage - before.rage) * 100) / 100, mineSpeed: Math.round((now2.mineSpeed - before.mineSpeed) * 100) / 100 },
   };
 }

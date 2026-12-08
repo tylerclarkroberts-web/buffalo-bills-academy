@@ -426,8 +426,8 @@ export class Mines {
       if (pen.heesheeHeld || this.barn.isHeesheeHeld?.(pen) || this.barn.heesheeHoldOf?.(playerId)) {
         return { held: true, name: pen.name, species: pen.species, speciesName: pen.speciesName || pen.species, style };
       }
-      // the Bug Gym: an overworked or juiced guide walks slower, balks, and may go berserk on a knocked-out wild bug
-      const g = pen.gym, gym = g && (g.unruly > 0 || g.rage > 0) ? { unruly: g.unruly, mineSpeed: g.mineSpeed, balk: g.balk, rage: g.rage, roid: g.roid, strain: g.strain } : null;
+      // the Bug Gym: a tired guide walks slower; a juiced one balks and may go berserk on a knocked-out wild bug
+      const g = pen.gym, gym = g && (g.mineSpeed < 1 || g.balk > 0 || g.rage > 0) ? { mineSpeed: g.mineSpeed, balk: g.balk, rage: g.rage, roid: g.roid, energy: g.energy } : null;
       const hp = Number.isFinite(pen.hp) ? { health: pen.health, hp: pen.hp, maxHp: pen.maxHp } : {}; // what the HUD's heal button shows
       return { species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style, ...(gym ? { gym } : {}), ...hp };
     } catch { return null; }

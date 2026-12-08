@@ -180,17 +180,21 @@ The Barn's Circuit room is the single-player campaign (`server/circuit.js`, `cli
 
 | Path | Cooldown | Effect |
 | --- | --- | --- |
-| Cardio & Drills (`clean`) | 30 min | fit +0.01, mood +6, fed/clean −4, strain −5, 9 XP |
-| Sparring Pit (`spar`) | 45 min | fed −8, clean −10; 60% a sharp bout (fit +0.02, mood −2, 14 XP), else a rough scrap (fit +0.01, mood −6, 8 XP) |
-| Double Shift (`overwork`) | 15 min | fit +0.035, mood −20, fed −12, clean −10, strain +30, 12 XP; refused at strain 90+ |
-| Back-Alley Roids (`roids`) | 60 min | $250 (`barn-gym` ledger entry), mood −40, roid load +40 (max 100) |
-| Cool Down & Stretch (`cooldown`) | 30 min | roid −20, strain −35, mood +4 |
+| Cardio & Drills (`clean`) | 30 min | fit +0.01, mood +6, fed −4, energy −15, 9 XP |
+| Sparring Pit (`spar`) | 45 min | fed −8, energy −30; 60% a sharp bout (fit +0.02, mood −2, 14 XP), else a rough scrap (fit +0.01, mood −6, 8 XP) |
+| Double Shift (`overwork`) | 15 min | fit +0.035, mood −20, fed −12, energy −50, 12 XP |
+| Back-Alley Roids (`roids`) | 60 min | $250 (`barn-gym` ledger entry), mood −40, roid load +40 (max 100), no Energy |
+| Cool Down & Stretch (`cooldown`) | 30 min | roid −20, energy +30, mood +4 |
 
 Each bug may take one path per calendar day in `America/Los_Angeles`. The stamp is `pen.gymLastAt`; a bug with none may train right away. The lock lifts at the next Pacific midnight after that workout (DST-correct: the day is an Intl timezone key, not a fixed UTC offset). Creatine shortens that lock to 12 hours from the workout, or to midnight PT if midnight comes first. Existing stamps need no migration: a workout from a previous Pacific day is already spent for that day and ready now, and a workout from today stays locked until midnight (or the creatine 12-hour mark). Per-path cooldowns still apply and can outlast the daily lock when a bug trains close to midnight.
 
-Every path but roids and cool-down is refused below 10 Fed. `pen.gym` holds `fit` (0 to 0.2, kept for good), `roid` and `strain` (0 to 100; they fade 0.75 and 1.5 points an hour from `at`), per-path `cool` stamps, `sessions` and `last`. A bug without `gym` reads as all zeros, so older `barn.json` rows need nothing. From those: damage `fit + 0.003 × roid` (at most +50%), health `0.001 × roid` (at most +10%), unruly `0.7 × roid + 0.5 × strain` (0 to 100), mine pace `1 − 0.006 × unruly` (at least 40%), balk chance `unruly / 200` every five seconds of a guide's walking, first-strike penalty `0.15 × unruly / 100`, and roid rage `0.006 × roid + 0.004 × max(0, strain − 50)` (at most 85%, zero for a clean bug).
+Every path but roids and cool-down is refused below 10 Fed, and a path that costs more Energy than the bug has is refused. `pen.gym` holds `fit` (Training, 0 to 0.2), `roid` (Juice, 0 to 100, fading 0.75 an hour from `at`), `energy` (0 to 100, refilling 1.25 an hour from `at`, so 30 a day), per-path `cool` stamps, `sessions` and `last`. A bug without `gym` reads as untrained, clean and rested, and a row saved with the old `strain` field and no `energy` reads as full Energy, so older `barn.json` rows need nothing.
 
-A fighter snapshot carries `gym`, `bulk` and `slow` only when they are not zero (`engine/bout.js` multiplies damage and health by them and shifts who goes first), so an untrained bug's fights and lines are unchanged. In the Acid Mines, `guideBug` hands the page the guide's pace, balk and rage, and `Pvp.startWild` records the rage chance. When the partner knocks out a wild bug, one roll on its own stream (`rageInt`, out of 10,000) decides whether it goes berserk: the wild bug leaves the shift, `over.rage` is set, there is no jar phase and `/mines/pvp/jar` refuses. `GYM_TEST_RAGE=1` (dev login only) makes every roll a rage for screenshots.
+Training fades when neglected. `fitAt` is the last workout that added Training and `fitBest` the most it ever had: Training holds for 7 days after `fitAt`, then loses 0.01 a day, never below half of `fitBest`. The vial and Cool Down do not move `fitAt`. A bug that had Training before this rule gets `fitAt` stamped the first time it is refreshed, so its 7 days start then; a bug at GFR Farms keeps its clock stopped (`thaw` moves `fitAt` on).
+
+From those: damage `fit + 0.003 × roid` (at most +50%) and health `0.001 × roid` (at most +10%). A bug under 30 Energy is tired: mine pace falls in a line from 100% at 30 Energy to 40% at 0, and its Speed for turn order by up to 15% on the same line. Juice alone causes the rest: balk chance `0.006 × roid` every five seconds of a guide's walking, and roid rage `0.006 × roid` (zero for a clean bug). The Barn's Stats tab and the Gym explain each stat from one list, `client/src/barn/bugStats.js`.
+
+A fighter snapshot carries `gym`, `bulk` and `slow` only when they are not zero (`engine/bout.js` multiplies damage and health by them and lowers a tired bug's Speed for turn order), so an untrained bug's fights and lines are unchanged. In the Acid Mines, `guideBug` hands the page the guide's pace, balk and rage, and `Pvp.startWild` records the rage chance. When the partner knocks out a wild bug, one roll on its own stream (`rageInt`, out of 10,000) decides whether it goes berserk: the wild bug leaves the shift, `over.rage` is set, there is no jar phase and `/mines/pvp/jar` refuses. `GYM_TEST_RAGE=1` (dev login only) makes every roll a rage for screenshots.
 
 ## Sound
 

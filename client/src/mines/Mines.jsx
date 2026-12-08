@@ -221,10 +221,10 @@ const BALK_LINES = [
   (n) => `${n} FLEXES AT A STALACTITE. GIVE IT A SECOND.`,
   (n) => `${n} REFUSES. THE JUICE IS TALKING.`,
 ];
-/** A juiced or overworked guide, in the HUD: how much it drags and its roid rage chance. */
+/** A tired or juiced guide, in the HUD: how much it drags and its roid rage chance. */
 function GymChip({ gym }) {
   const hot = gym.rage >= 0.3;
-  return <div className={`m-gym${hot ? ' hot' : ''}`} data-test="mine-gym">{gym.roid > 0 ? 'JUICED' : 'OVERWORKED'} · PACE {Math.round(gym.mineSpeed * 100)}%{gym.rage > 0 ? ` · RAGE ${Math.round(gym.rage * 100)}%` : ''}</div>;
+  return <div className={`m-gym${hot ? ' hot' : ''}`} data-test="mine-gym">{[gym.mineSpeed < 1 ? `TIRED · PACE ${Math.round(gym.mineSpeed * 100)}%` : '', gym.roid > 0 ? 'JUICED' : ''].filter(Boolean).join(' · ')}{gym.rage > 0 ? ` · RAGE ${Math.round(gym.rage * 100)}%` : ''}</div>;
 }
 
 export default function Mines() {

@@ -56,7 +56,9 @@
 .gym-meter.warn .gym-bar i { background: linear-gradient(90deg, #b8781c, #f2b65a); }
 .gym-meter.bad .gym-bar i { background: linear-gradient(90deg, #8a1010, #ff4a3a); }
 .gym-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 2px; }
-.gym-stats span { display: grid; gap: 1px; padding: 4px 8px; border-radius: 8px; background: rgba(0,0,0,.25); }
+.gym-stats button { display: grid; gap: 1px; padding: 4px 8px; border-radius: 8px; background: rgba(0,0,0,.25); border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px; }
+.gym-stats button:hover, .gym-note-btn:hover { outline: 1px solid var(--gold); }
+.gym-note-btn { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; min-height: 24px; }
 .gym-stats small { font-size: 10.5px; color: var(--paper-2); }
 .gym-stats b { font-size: 16px; color: #d8ffb8; }
 .gym-stats b.warn { color: #f2b65a; }
@@ -74,7 +76,7 @@
 .gym-result-top { display: flex; align-items: flex-start; gap: 8px; }
 .gym-result-top .gym-result-line { flex: 1 1 auto; min-width: 0; }
 .gym-result-x { flex: none; min-height: 32px; min-width: 32px; padding: 2px 8px; margin: -4px -4px 0 0; }
-.gym-deltas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.gym-deltas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .gym-delta { display: grid; justify-items: start; padding: 2px 0; }
 .gym-delta small { font-size: 10.5px; color: var(--paper-2); text-transform: uppercase; letter-spacing: .06em; }
 .gym-delta b { font: 800 22px/1.3 var(--mono); }

@@ -2,6 +2,7 @@
 // number (POST /api/barn/gym, server/engine/gym.js); this page only draws them. One screen, no scrolling, on a phone:
 // after a session its result takes the place of the machines (Back to gym brings them back), so the two never share the space.
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { money } from '../util.js';
 import { navigate } from '../App.jsx';
@@ -10,16 +11,18 @@ import { PATHS, PATH_IDS, ROID_POWER, GEAR, nextGymMidnight } from '../../../ser
 
 const GEAR_FX = {
   salts: '85% sharp spar',
-  prework: '+50% workout power',
+  prework: '+50% Training gain',
   mask: '+50% XP · +1.5% cardio',
   banana: '½ mood drain',
-  brace: 'shift to 100 strain',
-  glp1: '2× fade · +5% HP',
-  sweatband: '+50% cooldown flush',
+  brace: 'Double Shift −30 energy',
+  glp1: '2× Juice fade · +5% HP',
+  sweatband: '+50% Cool Down',
 };
 import { drawBug } from './sprite.js';
 import { GymPix } from './GymPix.jsx';
 import { sfx } from './sfx.js';
+import { statRows } from './bugStats.js';
+import { StatNote } from './StatSheet.jsx';
 import './gym.css';
 
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -37,11 +40,11 @@ const mins = (ms) => { const m = Math.ceil(ms / 60e3); return m >= 60 ? `${Math.
 const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 /** What each machine does, in one line: the numbers are the server's (engine/gym.js), so the page cannot drift from them. */
 const EFFECT = {
-  clean: () => `${plusPct(PATHS.clean.fit)} power · mood ${sign(PATHS.clean.needs.mood)}`,
-  spar: () => `${plusPct(PATHS.spar.rough.fit)}–${plusPct(PATHS.spar.sharp.fit).slice(1)} power · ${PATHS.spar.rough.xp}–${PATHS.spar.sharp.xp} XP`,
-  overwork: () => `${plusPct(PATHS.overwork.fit)} power · mood ${sign(PATHS.overwork.needs.mood)} · strain +${PATHS.overwork.strain}`,
-  roids: () => `${plusPct(PATHS.roids.roid * ROID_POWER)} power · MOOD ${sign(PATHS.roids.needs.mood)}`,
-  cooldown: () => `roid ${sign(PATHS.cooldown.roid)} · strain ${sign(PATHS.cooldown.strain)}`,
+  clean: () => `${plusPct(PATHS.clean.fit)} training · mood ${sign(PATHS.clean.needs.mood)}`,
+  spar: () => `${plusPct(PATHS.spar.rough.fit)}–${plusPct(PATHS.spar.sharp.fit).slice(1)} training · ${PATHS.spar.rough.xp}–${PATHS.spar.sharp.xp} XP`,
+  overwork: () => `${plusPct(PATHS.overwork.fit)} training · mood ${sign(PATHS.overwork.needs.mood)}`,
+  roids: () => `juice +${PATHS.roids.roid} · MOOD ${sign(PATHS.roids.needs.mood)}`,
+  cooldown: () => `juice ${sign(PATHS.cooldown.roid)} · mood ${sign(PATHS.cooldown.needs.mood)}`,
 };
 const TONE = { clean: 'ok', spar: 'ok', overwork: 'warn', roids: 'bad', cooldown: 'calm' };
 /** The coach, when nothing has happened yet. */
@@ -69,10 +72,10 @@ function Sprite({ bug }) {
   return <canvas ref={ref} className="gym-sprite" aria-hidden="true" />;
 }
 
-function Meter({ label, value, max = 100, tone = '', from, text, test }) {
+function Meter({ label, value, max = 100, tone = '', from, text, test, onNote }) {
   const w = Math.max(0, Math.min(100, (value / max) * 100)), was = from != null ? Math.max(0, Math.min(100, (from / max) * 100)) : null;
   return <div className={`gym-meter ${tone}`} data-test={test}>
-    <span className="gym-meter-label">{label}</span>
+    {onNote ? <button type="button" className="gym-meter-label gym-note-btn" onClick={onNote} aria-haspopup="dialog">{label}</button> : <span className="gym-meter-label">{label}</span>}
     <div className="gym-bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.round(value)}>
       {was != null && was > w && <b className="gym-bar-lost" style={{ left: `${w}%`, width: `${was - w}%` }} />}
       <i style={{ width: `${w}%` }} />
@@ -85,18 +88,19 @@ function Meter({ label, value, max = 100, tone = '', from, text, test }) {
 function Result({ r, onClose }) {
   const back = useRef(null);
   useEffect(() => { back.current?.focus({ preventScroll: true }); }, [r]);
-  const mood = r.delta.mood, power = r.change.power, tanked = mood <= -25;
+  const mood = r.delta.mood, power = r.change.power, energy = r.delta.energy || 0, tanked = mood <= -25;
   const line = (LINES[r.outcome || r.path] || LINES.clean)(r.bugName);
   return <div className={`gym-result ${TONE[r.path]}${tanked ? ' tanked' : ''}`} role="status" data-test="gym-result" data-path={r.path}>
     <div className="gym-result-top"><p className="gym-result-line">{line}</p><button className="btn small ghost gym-result-x" onClick={onClose} aria-label="Back to gym" data-test="gym-result-x">✕</button></div>
     <div className="gym-deltas">
       <span className={`gym-delta mood${mood < 0 ? ' down' : ' up'}`} data-test="gym-mood-delta"><small>Mood</small><b>{sign(mood)}</b><em className="num">{r.before.needs.mood} → {r.after.needs.mood}</em></span>
-      <span className={`gym-delta power${power > 0 ? ' up' : power < 0 ? ' down' : ''}`} data-test="gym-power-delta"><small>Power</small><b>{power >= 0 ? '+' : '−'}{Math.abs(+(power * 100).toFixed(1))}%</b><em className="num">{plusPct(r.after.power)} dmg</em></span>
-      {r.after.rage > 0 || r.before.rage > 0 ? <span className={`gym-delta rage${r.after.rage > r.before.rage ? ' down' : ' up'}`} data-test="gym-rage-delta"><small>Rage</small><b>{pct(r.after.rage)}</b><em className="num">was {pct(r.before.rage)}</em></span>
+      <span className={`gym-delta power${power > 0 ? ' up' : power < 0 ? ' down' : ''}`} data-test="gym-power-delta"><small>Damage</small><b>{power >= 0 ? '+' : '−'}{Math.abs(+(power * 100).toFixed(1))}%</b><em className="num">{plusPct(r.after.power)} now</em></span>
+      <span className={`gym-delta energy${energy < 0 ? ' down' : energy > 0 ? ' up' : ''}`} data-test="gym-energy-delta"><small>Energy</small><b>{sign(energy)}</b><em className="num">{r.before.energy} → {r.after.energy}</em></span>
+      {r.after.rage > 0 || r.before.rage > 0 ? <span className={`gym-delta rage${r.after.rage > r.before.rage ? ' down' : ' up'}`} data-test="gym-rage-delta"><small>Roid rage</small><b>{pct(r.after.rage)}</b><em className="num">was {pct(r.before.rage)}</em></span>
         : <span className="gym-delta xp up"><small>XP</small><b>+{r.xp}</b><em className="num">{r.cost ? money(r.cost) : 'free'}</em></span>}
     </div>
     {!!r.helped?.length && <p className="gym-result-gear" data-test="gym-result-gear">{r.helped.map((h) => <span key={h.id}><GymPix name={h.id} size={16} /> {h.name}: {h.what}</span>)}</p>}
-    {r.path === 'roids' && <p className="gym-result-warn" data-test="gym-roid-warn">Roid rage {pct(r.after.rage)}: it may kill what it knocks out in the mines before you can jar it. Mine pace {pct(r.after.mineSpeed)}.</p>}
+    {r.path === 'roids' && <p className="gym-result-warn" data-test="gym-roid-warn">Roid rage {pct(r.after.rage)}: it may kill what it knocks out in the mines before you can jar it. As a guide it will stop dead now and then.</p>}
     <button ref={back} className="btn primary gym-back" onClick={onClose} data-test="gym-back">Back to gym</button>
   </div>;
 }
@@ -105,10 +109,13 @@ export default function Gym({ b, sel, busy, act, take, now }) {
   const bugs = (b.stable?.bugs || []).filter(canTrain);
   const [pick, setPick] = useState(() => (bugs.some((bug) => bug.id === sel) ? sel : bugs[0]?.id ?? null));
   const [result, setResult] = useState(null);
+  const [note, setNote] = useState(null); // which stat's note is open
   const [coach] = useState(() => COACH[Math.floor(Math.random() * COACH.length)]);
   const bug = bugs.find((x) => x.id === pick) || bugs[0] || null;
   if (!bug) return <div className="gym gym-empty" data-test="gym"><p className="gym-sign" aria-hidden="true">GYM</p><p>Nobody fit to train. A bug has to be hatched, standing and here.</p></div>;
-  const g = bug.gym || { power: 0, fit: 0, roid: 0, strain: 0, unruly: 0, mineSpeed: 1, rage: 0, cool: {} };
+  const g = bug.gym || { power: 0, fit: 0, roid: 0, energy: 100, mineSpeed: 1, rage: 0, cool: {} };
+  const rows = statRows(bug);
+  const energyOf = (id) => (id === 'overwork' && g.gear?.brace ? GEAR.brace.overworkEnergy : Math.round((PATHS[id].energy || 0) * (id === 'cooldown' && g.gear?.sweatband ? GEAR.sweatband.flush : 1)));
   const fresh = result && result.bug === bug.id ? result : null;
   const train = (path) => act(async () => {
     const r = await api('POST', '/barn/gym', { path, bug: bug.id });
@@ -131,21 +138,21 @@ export default function Gym({ b, sel, busy, act, take, now }) {
       <div className="gym-portrait">
         <Sprite bug={bug} />
         {g.juiced && <span className="gym-badge roid" data-test="gym-juiced"><GymPix name="roids" size={16} /> JUICED</span>}
-        {!g.juiced && g.strain >= 40 && <span className="gym-badge strain">OVERWORKED</span>}
+        {!g.juiced && g.tired && <span className="gym-badge strain" data-test="gym-tired">TIRED</span>}
       </div>
       <div className="gym-id">
         <h2 className="gym-name" data-test="gym-name">{bug.name}</h2>
         <p className="gym-kind small">{bug.speciesName} · <b>Lv {bug.level}</b>{bug.maxHp ? <> · <span className="num">{bug.hp}/{bug.maxHp} HP</span></> : null}{bug.evo ? ` · Stage ${bug.evo === 2 ? 'III' : 'II'}` : ''}</p>
         {gear.length > 0 && <div className="gym-gear" aria-label="Gym supplements" data-test="gym-gear">{gear.map(([id, name, left]) => <span key={id} className="gym-gear-chip" data-test="gym-gear-item"><GymPix name={id} size={16} /><b>{GEAR[id]?.name || name}</b> · {left}{GEAR_FX[id] ? ` · ${GEAR_FX[id]}` : ''}</span>)}</div>}
-        <p className="gym-power" data-test="gym-power"><b className="num">{plusPct(g.power)}</b><small> damage{g.bulk ? ` · ${plusPct(g.bulk)} HP` : ''} · </small><button type="button" className="linklike small" onClick={() => navigate(`/store?dept=bugs&cat=gymgear&bug=${bug.id}`)} data-test="gym-store-gear">Supplements →</button></p>
+        <p className="gym-power" data-test="gym-power"><b className="num">{plusPct(g.power)}</b><small> damage from the gym{g.bulk ? ` · ${plusPct(g.bulk)} HP` : ''} · </small><button type="button" className="linklike small" onClick={() => navigate(`/store?dept=bugs&cat=gymgear&bug=${bug.id}`)} data-test="gym-store-gear">Supplements →</button></p>
       </div>
       <div className="gym-meters">
-        <Meter label="Mood" value={bug.needs.mood} from={fresh?.before.needs.mood} tone={bug.needs.mood < 30 ? 'low' : ''} test="gym-mood" />
-        <Meter label="Unruly" value={g.unruly} tone={g.unruly >= 50 ? 'bad' : g.unruly > 0 ? 'warn' : 'calm'} test="gym-unruly" />
+        <Meter label="Mood" value={bug.needs.mood} from={fresh?.before.needs.mood} tone={bug.needs.mood < 30 ? 'low' : ''} test="gym-mood" onNote={() => setNote('mood')} />
+        <Meter label="Energy" value={g.energy} from={fresh?.before.energy} tone={g.tired ? 'low' : ''} test="gym-energy" onNote={() => setNote('energy')} />
         <div className="gym-stats">
-          <span data-test="gym-pace"><small>Mine pace</small><b className={`num${g.mineSpeed < 1 ? ' warn' : ''}`}>{pct(g.mineSpeed)}</b></span>
-          <span data-test="gym-strain"><small>Strain</small><b className={`num${g.strain >= 40 ? ' warn' : ''}`}>{g.strain}</b></span>
-          <span data-test="gym-rage" className={g.rage >= 0.3 ? 'rage-hot' : ''}><small>Roid rage</small><b className={`num${g.rage > 0 ? ' bad' : ''}`}>{pct(g.rage)}</b></span>
+          <button type="button" onClick={() => setNote('training')} aria-haspopup="dialog" data-test="gym-training"><small>Training{g.fade?.in === 0 ? ' · slipping' : ''}</small><b className={`num${g.fade?.in === 0 ? ' warn' : ''}`}>{plusPct(g.fit)}</b></button>
+          <button type="button" onClick={() => setNote('juice')} aria-haspopup="dialog" data-test="gym-juice"><small>Juice</small><b className={`num${g.roid > 0 ? ' bad' : ''}`}>{g.roid}</b></button>
+          <button type="button" onClick={() => setNote(rows.rage ? 'rage' : 'juice')} aria-haspopup="dialog" data-test="gym-rage" className={g.rage >= 0.3 ? 'rage-hot' : ''}><small>Roid rage</small><b className={`num${g.rage > 0 ? ' bad' : ''}`}>{pct(g.rage)}</b></button>
         </div>
       </div>
     </section>
@@ -154,13 +161,20 @@ export default function Gym({ b, sel, busy, act, take, now }) {
       ? <p className="gym-lock" data-test="gym-lock"><span>Next workout in <b className="num">{until(lock)}</b></span><small>midnight PT</small></p>
       : <p className="gym-coach small muted">{coach}</p>}
     <div className={`gym-paths${lock > 0 ? ' locked' : ''}`} role="group" aria-label="Training" aria-disabled={lock > 0 || undefined} data-test="gym-paths">
-      {PATH_IDS.map((id) => { const p = PATHS[id], cd = cdLeft(id), poor = p.cost > (b.bankroll ?? 0);
-        return <button key={id} className={`gym-path ${TONE[id]}`} disabled={busy || lock > 0 || cd > 0 || poor} onClick={() => train(id)} data-test={`gym-${id}`}>
+      {PATH_IDS.map((id) => { const p = PATHS[id], cd = cdLeft(id), poor = p.cost > (b.bankroll ?? 0), e = energyOf(id), spent = e < 0 && g.energy < -e;
+        return <button key={id} className={`gym-path ${TONE[id]}`} disabled={busy || lock > 0 || cd > 0 || poor || spent} onClick={() => train(id)} data-test={`gym-${id}`}>
           <b><GymPix name={id} size={16} />{p.name}</b>
           <span className="gym-path-fx">{EFFECT[id]()}</span>
-          <small>{lock > 0 ? (p.cost ? money(p.cost) : 'free') : cd > 0 ? `rests ${mins(cd)}` : poor ? `need ${money(p.cost)}` : p.cost ? money(p.cost) : 'free'}</small>
+          <small>{lock > 0 ? (p.cost ? money(p.cost) : 'free') : cd > 0 ? `rests ${mins(cd)}` : spent ? `too tired: needs ${-e} energy` : poor ? `need ${money(p.cost)}` : `${e ? `energy ${sign(e)} · ` : ''}${p.cost ? money(p.cost) : 'free'}`}</small>
         </button>; })}
     </div>
     </>}
+    {note && rows[note] && createPortal(<div className="barn-meal-sheet" role="dialog" aria-modal="true" aria-label={rows[note].name} data-test="gym-note" onClick={() => setNote(null)}>
+      <div className="panel" onClick={(e) => e.stopPropagation()}>
+        <h2>{rows[note].name} <span className="num">{rows[note].value}</span></h2>
+        <StatNote row={rows[note]} />
+        <div className="barn-row"><button type="button" className="btn" autoFocus onClick={() => setNote(null)}>Close</button></div>
+      </div>
+    </div>, document.body)}
   </div>;
 }
