@@ -686,3 +686,6 @@ export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null, color
   thumbIdle = setTimeout(releaseThumbCtx, 250);
   return url;
 }
+
+// Shared with Thorax Throwdown's fighters (client/src/throwdown/fighter3d.js): which baked model a species wears and its palette tint.
+export { modelForSpecies, makeBugTintMapper };
