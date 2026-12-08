@@ -438,11 +438,11 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
             <ul className="m-finds">
               <li><b>ACID.</b> Buckets of it. This is the job.</li>
               <li><b>MUD.</b> Some days it is just mud.</li>
-              {open.length > 1 && <li data-test="mine-harm"><b>BELOW SHAFT 7.</b> The roof, the worms and the acid all take a piece of you. Run out of pieces and you wake up in the Foreman's office. The bucket stays down there.</li>}
+              {open.length > 1 && <li data-test="mine-harm"><b>SHAFT 13.</b> The roof, the worms and the acid all take a piece of you. Run out of pieces and you wake up in the Foreman's office. The bucket stays down there.</li>}
               <li><b>???</b> Old-timers whisper about a motherlode, a well full of something shiny, and things that are not from here.</li>
             </ul>
             <p className="m-dim">Nobody knows the odds. Payroll will not say. Every shift pays something.</p>
-            {me && <button className="m-link" onClick={() => navigate('/store')}>DEEPER SHAFTS AND FASTER TOOLS: GENERAL STORE ►</button>}
+            {me && <button className="m-link" onClick={() => navigate('/store')}>SHAFT 13 PERMIT AND FASTER TOOLS: GENERAL STORE ►</button>}
           </section>
         </div>
       </div>
@@ -563,7 +563,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const tier = tierInfo(shift.tier);
   // v79: acid worms (none on the easy days). They hold off while acid is in reach, in a battle or behind the door.
   // After a second on your goggles they drink from the bucket (the server decides how much).
-  const swarm = useRef(null); if (!swarm.current) swarm.current = new WormSwarm(tier);
+  const swarm = useRef(null); if (!swarm.current) swarm.current = new WormSwarm(tierInfo(shift.tier ? (shift.shaft && shift.shaft !== '7' ? Math.min(5, Math.max(3, shift.tier + 1)) : shift.tier) : null));
   const [worms, setWorms] = useState([]);
   const [cutting, setCutting] = useState([]);
   const nearRef = useRef(false);
@@ -868,10 +868,10 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (vein.current.inspected && !vein.current.flowing) setStatus('POOLS DRAINED. CLOCK OUT WITH YOUR HAUL.');
     }
     // The server decided at clock-in whether he's on shift today (shift.scare); when and where he shows is up to how you move.
-    const dark = Math.max(0, ['7', '8', '12', 'earl'].indexOf(shift.shaft));
+    const dark = shift.shaft && shift.shaft !== '7' ? 1 : 0;
     audio?.enter(dark);
     // How far the lamp reaches and the fog sits: the shaft (and a headlamp), then the day's tier (never so dark a pool in reach is lost).
-    const base = { fogFar: [17, 12, 8.5, 6][dark] + (shift.lamp ? 8 : 0), lampReach: shift.lamp ? 18 : [11, 8, 6, 4.5][dark] };
+    const base = { fogFar: [17, 8][dark] + (shift.lamp ? 8 : 0), lampReach: shift.lamp ? 18 : [11, 5.5][dark] };
     const light = tier ? tierLight(base, tier.tier) : { ...base, ambient: 1, flicker: 0 };
     const stalker = new Stalker(maze, { armed: !!shift.scare, afterMs: shift.scare?.afterMs, rand: rng((shift.seed ^ 0x5eed) >>> 0) });
     // The faun never shares a shift with the visitor; the server already guaranteed that.

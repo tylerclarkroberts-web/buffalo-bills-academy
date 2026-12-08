@@ -272,7 +272,7 @@ const WHERE = { ring: 'in the ring', circuit: 'on the circuit', mines: 'in the m
 const PART_NOTE = {
   lamp: 'Peeks next pool acid in mines',
   plunger: 'Once/shift: dry pool → 50% bucket',
-  hoist: 'Cave-ins spill nothing (Shaft 8+)',
+  hoist: 'Cave-ins spill nothing (Shaft 13)',
   drill: '+10% acid value in mines',
 };
 const USE_COOLDOWN = { food: 15 * 60e3, clean: 30 * 60e3, mood: 30 * 60e3, feeder: 0, heal: 0 };

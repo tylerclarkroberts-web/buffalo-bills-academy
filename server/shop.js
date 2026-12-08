@@ -66,6 +66,7 @@ export class Shop {
     for (const [pid, iv] of Object.entries(this.doc.inv)) {
       iv.own ||= {}; iv.eq ||= {}; iv.used ||= {}; iv.fit ||= {};
       for (const [old, id] of Object.entries({ ...GAG_RENAME, filtered: 'tob-filtered' })) if (iv.own[old]) { iv.own[id] = Math.max(iv.own[id] || 0, iv.own[old]); delete iv.own[old]; dirty = true; }
+      for (const old of ['mine-permit8', 'mine-permit12', 'mine-permitearl']) if (iv.own[old]) { iv.own['mine-permit13'] = 1; delete iv.own[old]; dirty = true; }
       for (const id of Object.keys(iv.own)) if (ONCE(ITEM[id]) && iv.own[id] > 1) { iv.own[id] = 1; dirty = true; }
       // anything bought before it became one of a kind: the first owner on file is the owner
       for (const id of Object.keys(iv.own)) if (ITEM[id]?.unique && !this.doc.unique[id]) { this.doc.unique[id] = pid; dirty = true; }

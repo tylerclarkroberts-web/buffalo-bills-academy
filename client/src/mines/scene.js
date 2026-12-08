@@ -28,15 +28,13 @@ export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
 const BUG_GLOW = 1.6; // a bug billboard's own light at rest
 const LAMP_BEAT_S = 1 / 12; // the headlamp's sputter, dips and jitter change at most this often, whatever the frame rate
 
-// How each shaft looks, in elevator order (7, 8, 12, Earl's Level): the deeper the permit, the worse the place.
-// `rock` multiplies the grey speckle in the wall and floor textures. The acid stays green everywhere. How far you
+// How each shaft looks, in elevator order (Shaft 7, Shaft 13): deeper is darker and blood-red.
+// `rock` multiplies the grey speckle in the wall and floor textures. The acid stays green in Shaft 7 and turns red in Shaft 13. How far you
 // can see is the caller's business (fogFar, lampReach): a headlamp changes that, never the colour of the rock.
 // `acid` is the colour the shaft's acid leans toward: still acid-green, with something of the rock in it.
 const LOOKS = [
   { bg: '#020402', ambient: '#3a5a2a', ambientI: 0.55, lamp: '#d9ffc2', rock: [1, 1.1, 0.9], rockBase: '#1b1f18', floorBase: '#10130e', ceil: '#7a8a70', beam: '#3b2f1d' },
-  { bg: '#010405', ambient: '#1f4a55', ambientI: 0.42, acid: '#4fd0ff', lamp: '#c8f2ff', rock: [0.7, 1.05, 1.2], rockBase: '#141d20', floorBase: '#0b1113', ceil: '#6a868c', beam: '#2a2c26' }, // damper
-  { bg: '#050301', ambient: '#5e4318', ambientI: 0.3, acid: '#ffc832', lamp: '#ffe2a8', rock: [1.45, 1.05, 0.5], rockBase: '#231a0e', floorBase: '#150f08', ceil: '#8a7350', beam: '#2e2416' }, // sulphur
-  { bg: '#050101', ambient: '#571a1a', ambientI: 0.18, acid: '#ff4a2a', lamp: '#ffc4b0', rock: [1.5, 0.45, 0.45], rockBase: '#200d0d', floorBase: '#120707', ceil: '#7a4a4a', beam: '#1c1210' }, // Earl's
+  { bg: '#050101', ambient: '#571a1a', ambientI: 0.22, acid: '#ff4a2a', lamp: '#ffc4b0', rock: [1.5, 0.45, 0.45], rockBase: '#200d0d', floorBase: '#120707', ceil: '#7a4a4a', beam: '#1c1210' },
 ];
 
 /** A shaft's own shade of acid: the usual green pulled part of the way toward the shaft's colour. */
