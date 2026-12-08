@@ -55,11 +55,11 @@ export function wantedCaption(name) {
   return `WANTED: ${name} — CRIME: ${CRIME}. PUNISHMENT: ${PUNISHMENT}.`;
 }
 
-/** Guntrad's @channel announcement, passing along the sheriff's message. */
+/** Guntrad's channel post, passing along the sheriff's message. A plain post: no @channel ping. */
 export function wantedSlackText({ name, slackUserId, count, posterUrl } = {}) {
   const who = slackUserId ? `<@${slackUserId}>` : String(name || 'Unknown');
   const n = Number.isFinite(Number(count)) ? Number(count) : 0;
-  const base = `<!channel> Word from the Sheriff's Office: ${who} is WANTED for making everyone else wait. They're holding up ${n} games. Punishment: One Thousand Years of Pain.`;
+  const base = `Word from the Sheriff's Office: ${who} is WANTED for making everyone else wait. They're holding up ${n} games. Punishment: One Thousand Years of Pain.`;
   const url = String(posterUrl || '').trim();
   if (!url) return base;
   const linked = url.startsWith('<http') ? url : `<${url}>`;

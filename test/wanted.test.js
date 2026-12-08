@@ -37,15 +37,15 @@ test('the poster keeps the parody lines and dynamic name, with no official Narut
   assert.match(wantedCaption('Cal Hick'), /WANTED: Cal Hick/);
   assert.equal(
     wantedSlackText({ name: 'Ann Wait', count: 4 }),
-    "<!channel> Word from the Sheriff's Office: Ann Wait is WANTED for making everyone else wait. They're holding up 4 games. Punishment: One Thousand Years of Pain.",
+    "Word from the Sheriff's Office: Ann Wait is WANTED for making everyone else wait. They're holding up 4 games. Punishment: One Thousand Years of Pain.",
   );
   assert.equal(
     wantedSlackText({ name: 'Ann Wait', slackUserId: 'U123ABCDEF', count: 5 }),
-    "<!channel> Word from the Sheriff's Office: <@U123ABCDEF> is WANTED for making everyone else wait. They're holding up 5 games. Punishment: One Thousand Years of Pain.",
+    "Word from the Sheriff's Office: <@U123ABCDEF> is WANTED for making everyone else wait. They're holding up 5 games. Punishment: One Thousand Years of Pain.",
   );
   assert.equal(
     wantedSlackText({ name: 'Ann Wait', count: 4, posterUrl: 'https://bba.test/wanted/ab.png' }),
-    "<!channel> Word from the Sheriff's Office: Ann Wait is WANTED for making everyone else wait. They're holding up 4 games. Punishment: One Thousand Years of Pain. Poster: <https://bba.test/wanted/ab.png>",
+    "Word from the Sheriff's Office: Ann Wait is WANTED for making everyone else wait. They're holding up 4 games. Punishment: One Thousand Years of Pain. Poster: <https://bba.test/wanted/ab.png>",
   );
   const blocks = wantedSlackBlocks({ name: 'Ann Wait', count: 4, posterUrl: 'https://bba.test/wanted/ab.png' });
   assert.equal(blocks[0].type, 'section');
@@ -230,7 +230,7 @@ test('a player on turn in 7 human-only holdem tables gets one poster, not a seco
   s.service.wanted.scan();
   await s.service.wanted.idle();
   assert.equal(slack.uploads.length, 1, JSON.stringify(slack.calls.map((c) => c.method)));
-  assert.match(slack.uploads[0].comment, /<!channel>/);
+  assert.doesNotMatch(slack.uploads[0].comment, /<!channel>|<!here>|<!everyone>/);
   assert.match(slack.uploads[0].comment, /Sheriff's Office/);
   assert.match(slack.uploads[0].comment, /Ann Wait is WANTED for making everyone else wait/);
   assert.match(slack.uploads[0].comment, /holding up 7 games/);
@@ -304,7 +304,7 @@ test('a Slack-matched player is @mentioned in the channel post', async (t) => {
   s.service.wanted.scan();
   await s.service.wanted.idle();
   assert.equal(slack.uploads.length, 1);
-  assert.match(slack.uploads[0].comment, /<!channel>/);
+  assert.doesNotMatch(slack.uploads[0].comment, /<!channel>|<!here>|<!everyone>/);
   assert.match(slack.uploads[0].comment, /<@UANNWAIT1> is WANTED/);
   assert.doesNotMatch(slack.uploads[0].comment, /Ann Wait is WANTED/);
 });
@@ -402,7 +402,7 @@ test('a missing files:write scope falls back to a channel post with an inline im
   assert.equal(slack.uploads.length, 0);
   assert.equal(slack.channelPosts.length, 1);
   const text = slack.channelPosts[0].text;
-  assert.match(text, /<!channel>/);
+  assert.doesNotMatch(text, /<!channel>|<!here>|<!everyone>/);
   assert.match(text, /Ann Wait is WANTED/);
   const m = text.match(/Poster: <(https:\/\/bba\.test\/wanted\/[a-f0-9]{32}\.png)>/);
   assert.ok(m, text);
