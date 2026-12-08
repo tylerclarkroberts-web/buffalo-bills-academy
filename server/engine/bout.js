@@ -73,7 +73,7 @@ function initCombatant(c) {
   const evo = Number(c.evo) || 0;
   const rarity = c.plain ? 0 : rarityOf(c.species);
   const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo);
-  const stats = combatStats(lvl, c.species, c.plain ? 0 : evo);
+  const stats = combatStats(lvl, c.species, c.plain ? 0 : evo, Boolean(c.plain));
   const stance = STANCES[battle.stance];
   const state = {
     c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), rarity, evo: c.plain ? -1 : evo,
@@ -90,7 +90,7 @@ function initCombatant(c) {
     popped: false, spots: 0, regen: 0, flashed: false, again: false, met: false, grip: false, sung: false,
     moulted: false, jumped: false, landed: 0, sprays: 0, burst: false,
   };
-  const mHp = Math.round(stats.maxHp * (1 + trainedOf(c)) * (1 + bulkOf(c)) * (state.t === 'heteropteryx' ? 1 + TRAIT.heavy : 1));
+  const mHp = Math.round(stats.maxHp * (1 + trainedOf(c)) * (1 + bulkOf(c))); // 65 Grams is already in stats.maxHp
   const h = Number(c.health);
   const curHp = Number.isFinite(h) && h < 100 ? Math.max(1, Math.ceil((mHp * Math.max(0, h)) / 100)) : mHp;
   return { state, maxHp: mHp, hp: curHp };
@@ -581,7 +581,6 @@ export function stepBout(S, choice0, choice1) {
       const moveHeal = Math.min(maxHp[by] - hp[by], Math.round(move.heal * s.stats.damageMultiplier * (surged ? 1.5 : 1)));
       hp[by] += moveHeal; healed += moveHeal;
       detail = `recovers ${healed} HP${surged ? ' in a Grit Surge' : ''}`;
-      if (s.t === 'helicopsyche') { s.guard = TRAIT.caseGuard; s.guardLeft = 1; addTrait(by, 'Coiled Case'); detail += ' and coils into its case'; }
     } else if (move.effect === 'bounce') {
       s.bounce = move.bounce; detail = 'braces. Whatever is thrown at it next is coming straight back';
     } else if (move.effect === 'parry') {
@@ -705,7 +704,7 @@ export function stepBout(S, choice0, choice1) {
       target.spines = 0;
       s.weaken = 1;
       if (hit && move.id !== 'basic' && target.t === 'sphaerocoris') { s.weaken = 1 - TRAIT.smell; addTrait(foe, 'Nasty Smell'); }
-      if (move.effect === 'guard') { s.guard = move.guard; s.guardLeft = s.t === 'umbonia' ? 2 : 1; detail += ' and raises a guard'; }
+      if (move.effect === 'guard') { const coiled = s.t === 'helicopsyche'; s.guard = coiled ? Math.max(move.guard, TRAIT.caseGuard) : move.guard; s.guardLeft = s.t === 'umbonia' ? 2 : 1; if (coiled) addTrait(by, 'Coiled Case'); detail += coiled ? ' and coils into its case' : ' and raises a guard'; }
       if (move.effect === 'spines') { s.spines = move.spines; detail += ' and raises its spines'; }
       detail = bounced ? `bounces off ${target.c.name} and comes straight back for ${back}${detail}`
         : hit ? `deals ${dmg} damage${critical ? ' (CRITICAL!)' : ''}${detail}`

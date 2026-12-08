@@ -10,7 +10,7 @@ import { goToMines } from '../App.jsx';
 import { BY_ID, LEVEL_CAP, formOf } from '../../../server/engine/creatures.js';
 import { STANCES, LOADOUT_MAX, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
 import { drawEgg } from './draw.js';
-import { drawBug, drawGrave, youngForm, spriteGrid } from './sprite.js';
+import { drawBug, drawGrave, youngForm } from './sprite.js';
 import { voice, sfx, setSound } from './sfx.js';
 import Bout, { mergeFight } from './Bout.jsx';
 import Ring from './Ring.jsx';
@@ -153,23 +153,6 @@ function BugThumb({ bug }) {
   return <canvas ref={ref} className="barn-thumb" aria-hidden="true" />;
 }
 
-function SilhouetteThumb({ species, evo }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const c = ref.current, kind = BY_ID[species]; if (!c || !kind) return;
-    const grid = spriteGrid(kind, 10, 1, evo);
-    c.width = 64; c.height = 64;
-    const x = c.getContext('2d'); x.clearRect(0, 0, 64, 64);
-    x.fillStyle = '#120905';
-    for (let y = 0; y < grid.length; y++) {
-      for (let xx = 0; xx < grid[y].length; xx++) {
-        if (grid[y][xx]) x.fillRect(xx, y, 1, 1);
-      }
-    }
-  }, [species, evo]);
-  return <canvas ref={ref} className="barn-thumb dex-sil" aria-hidden="true" />;
-}
-
 /** Your stalls: every bug you keep, the partner starred. Picking one shows it below; the last slot builds another. */
 function Stalls({ stable, sel, onPick }) {
   return <div className="barn-stalls" role="group" aria-label="Your stalls" data-test="barn-stalls">
@@ -224,40 +207,61 @@ const HELP = {
   ring: ['Accept a challenge, challenge someone, or post a bout.', 'One fight at a time. A challenge waits if they are already in the ring.', 'The winner takes the pot. A knockout goes to the Bug Center.'],
   spar: ['Zero-risk practice under Coach Deb Pugh: no bug faints, no lunches are spent, and no XP or money changes hands.', 'Rounds resolve simultaneously by Priority (+2 Duck & Counter, +1 Cheap Shot) and Speed — test off-type 2× coverage and inspect Math.', '⚡ Grit (3 pips) unlocks Grit Surge (100% hit, 1.45× power). Favoured % simulates 400 auto bouts; move % shows live damage & crit odds.'],
   circuit: ['Beat the stops in order. A win pays battle XP and a one-time purse; a loss pays nothing.', 'Legendary bugs turn up in the mine a few times a year, one of each in the whole Academy.', 'Circuit bugs are lightly drilled, with stronger foes, condition and gear at leader, boss and judge stops. Bring a type edge or a level.', 'After eight ribbons come the Fairgrounds: four judges, then the Grand Champion. The champion is a copy of the bug that last won the circuit. Take the rosette and yours defends it.', 'A stop marked ! is an errand: somebody wants something. Bring it and they pay. None of them are needed.', 'Your first ribbon and your first card each put something on the wall of My House.', 'Some stops hold a rare wild bug. Knock it out and you get five throws of a jar, as in the mine.', 'Every leader hands over a prize with the ribbon. Prizes work in circuit fights only.', 'Each area has a feature presentation after its ribbon: a one-of-a-kind bug with its own trick. Beat it for its card. You never have to.', 'Beaten stops can be fought again with any of your bugs for battle XP and $0 purse.', 'After ribbon 2, the next four areas can be won in any order. Each ribbon you hold makes the ones you left tougher.', 'Leaders field their bugs one after another. Health carries over between rounds, and a bug that loses sits out the rest.', 'When a leader gives their tell, their big move is next: line up a guard.'],
-  dex: ['A bug goes in the Bugdex once you have kept one, been in a fight with one, or spotted one down the mine.', 'II and III are its evolved stages. Each stays a question mark until you have kept or fought one that far along.', 'Watching somebody else\'s fight does not count. The bug has to have seen you too.'],
+  dex: ['A bug goes in the Bugdex once you have kept one, been in a fight with one, or spotted one down the mine.', 'I, II and III on a tile are its stages. Each lights up once you have kept or fought one that far along. Tap a bug for its card.', 'Watching somebody else\'s fight does not count. The bug has to have seen you too.'],
 };
 
-/** The Bugdex: every species, rarest first (dexOrder.js) under a divider for each tier, each with its two evolved stages beside it. A form you have met (`b.dex`:
- * kept, fought, or spotted down the mine) shows its face and opens its card; the rest are a question mark. How rare a
- * bug is and its type are posted either way. */
-const FORMS = DEX_ORDER.flatMap(({ bug, no }) => (isSteeze(bug.id) ? [0] : STAGES.map((_, evo) => evo)).map((evo) => ({ bug, evo, key: formOf(bug.id, evo), no: String(no).padStart(2, '0') }))); // in Bugdex order, so ‹ › flip that way too. STEEZE has no evolved stages.
-const FORM = new Map(FORMS.map((form) => [form.key, form]));
-function Bugdex({ seen, pin = [] }) {
-  const pinned = pin.map((key) => FORM.get(key)).filter((form) => form && seen.includes(form.key));
-  const met = FORMS.filter((form) => seen.includes(form.key)), [open, setOpen] = useState(null), dialog = useRef(null), shut = useRef(null), on = FORMS.find((form) => form.key === open);
+/** The Bugdex: one tile for every species, rarest first (dexOrder.js), under a header for each tier that counts how many of
+ * them you have met. A bug's three stages are marks on its tile. A form you have met (`b.dex`: kept, fought, or spotted
+ * down the mine) opens its card; a bug you have met no form of is a question mark, with its type posted either way. */
+const STAGE_MARK = ['I', 'II', 'III'];
+const stagesOf = (bug) => (isSteeze(bug.id) ? [0] : STAGES.map((_, evo) => evo)); // STEEZE has no evolved stages
+const FORMS = DEX_ORDER.flatMap(({ bug, no }) => stagesOf(bug).map((evo) => ({ bug, evo, key: formOf(bug.id, evo), no: String(no).padStart(2, '0') }))); // in Bugdex order, so ‹ › flip that way too
+const dexLook = (bug, evo) => ({ species: bug.id, level: 10, style: evo === 1 ? { evo, variety: varietyFor(bug.id, bug.id) } : evo ? { evo } : null });
+/** Where a tier turns up: wild bugs have no haunts of their own, only how rough a day and how deep a shaft (server/mines.js wildOdds). */
+const TIER_HINT = { 1: 'Any shaft, any day. Eggs hatch these too.', 2: 'Any shaft. More of them on a rough day.', 3: 'Rough days and deep shafts only.', 4: 'A few days a year. One of each in the whole Academy.' };
+const DEX_SHOW = [['all', 'All'], ['kept', 'In your barn'], ['missing', 'Missing']];
+function Bugdex({ seen, pin = [], kept = [] }) {
+  const has = new Set(seen), own = new Set(kept), [show, setShow] = useState('all'), [type, setType] = useState('');
+  const pinned = FORMS.filter((form) => pin.includes(form.key) && has.has(form.key));
+  const met = FORMS.filter((form) => has.has(form.key)), [open, setOpen] = useState(null), dialog = useRef(null), shut = useRef(null), on = FORMS.find((form) => form.key === open);
   useEffect(() => { const el = dialog.current; if (el && !el.open) { el.showModal(); shut.current.focus({ preventScroll: true }); } }, [open]); // Close, not the first arrow, so Enter does the safe thing
   const flip = (step) => setOpen(met[(met.indexOf(on) + step + met.length) % met.length].key);
-  const tile = ({ bug, evo, key, no }) => {
-    const rarity = rarityOf(bug.id), type = TYPES[typeOf(bug.id)]?.name, kind = !evo && <small className={`dex-kind r${rarity}`} aria-hidden={!seen.includes(key)}><b aria-hidden="true">{RARITY[rarity].mark}</b> {RARITY[rarity].name} <span>{type}</span></small>;
-    return seen.includes(key)
-      ? <button key={key} className={`dex-tile${evo ? ' evo' : ''}`} onClick={() => setOpen(key)} aria-label={evo ? `${bug.name}, ${STAGES[evo]}` : undefined} data-test="dex-met">
-        <span className="num">{evo ? STAGES[evo].slice(6) : no}</span><BugThumb bug={{ species: bug.id, level: 10, style: evo === 1 ? { evo, variety: varietyFor(bug.id, bug.id) } : evo ? { evo } : null }} />{!evo && <b>{bug.name}</b>}{kind}
-      </button>
-      : <span key={key} role="img" className={`dex-tile unmet${evo ? ' evo' : ''}`} aria-label={`Number ${no}${evo ? `, ${STAGES[evo]}` : ''}: not met yet. ${RARITY[rarity].name} ${type}.`} data-test="dex-unmet"><span className="num">{evo ? STAGES[evo].slice(6) : no}</span>{evo ? <SilhouetteThumb species={bug.id} evo={evo} /> : null}<i aria-hidden="true">?</i>{kind}</span>;
+  const metBug = (bug) => stagesOf(bug).some((evo) => has.has(formOf(bug.id, evo)));
+  const bugsMet = DEX_ORDER.filter(({ bug }) => metBug(bug)).length, all = bugsMet === DEX_ORDER.length && met.length === FORMS.length;
+  const pass = ({ bug }) => (show === 'kept' ? own.has(bug.id) : show === 'missing' ? !metBug(bug) : true) && (!type || typeOf(bug.id) === type);
+  const tile = ({ bug, no }) => {
+    const stages = stagesOf(bug), first = stages.find((evo) => has.has(formOf(bug.id, evo))), n = String(no).padStart(2, '0');
+    const rarity = rarityOf(bug.id), t = TYPES[typeOf(bug.id)]?.name, mine = own.has(bug.id);
+    const pips = stages.length > 1 && <span className="dex-pips" aria-hidden="true">{stages.map((evo) => <i key={evo} className={has.has(formOf(bug.id, evo)) ? 'on' : ''}>{STAGE_MARK[evo]}</i>)}</span>;
+    if (first === undefined) return <span role="img" className="dex-tile unmet" aria-label={`Number ${n}: not met yet. ${RARITY[rarity].name} ${t}.`} data-test="dex-unmet"><span className="num">{n}</span><i aria-hidden="true">?</i><small className="dex-kind"><span>{t}</span></small>{pips}</span>;
+    return <button className={`dex-tile${mine ? ' kept' : ''}`} onClick={() => setOpen(formOf(bug.id, first))} aria-label={`${bug.name}. ${t}. ${mine ? 'In your barn. ' : ''}${stages.length > 1 ? `${stages.filter((evo) => has.has(formOf(bug.id, evo))).length} of ${stages.length} stages met.` : ''}`} data-test="dex-met">
+      <span className="num">{n}</span>{mine && <em className="dex-kept" data-test="dex-kept">In your barn</em>}<BugThumb bug={dexLook(bug, first)} /><b>{bug.name}</b><small className="dex-kind"><span>{t}</span></small>{pips}
+    </button>;
   };
+  const tiers = DEX_TIERS.map((tier) => ({ ...tier, got: tier.bugs.filter(({ bug }) => metBug(bug)).length, list: tier.bugs.filter(pass) })).filter((tier) => tier.list.length);
   return <div className="dex" data-test="bugdex">
-    <p className="small dex-count" data-test="dex-count"><b className="num">{met.length} of {FORMS.length}</b> met{!met.length ? '. They turn up in fights and down the mine.' : met.length === FORMS.length ? '. That is all of them. They would like some privacy now.' : ''}</p>
-    <p className="small barn-lore" data-test="dex-lore">{met.length === FORMS.length ? 'Every page full. Listen. Can you hear the kneeling?' : loreLine(`dex:${met.length}`, LORE)}</p>
-    {pinned.length > 0 && <div className="dex-pin" data-test="dex-pin"><span className="small">New form</span>{pinned.map((form) => <React.Fragment key={form.key}>{tile(form)}<b className="small">{form.bug.name} <EvoBadge evo={form.evo} small /></b></React.Fragment>)}</div>}
-    <ol className="dex-grid">
-      {DEX_TIERS.flatMap((tier) => [
-        <li key={`tier-${tier.rarity}`} className={`dex-tier r${tier.rarity}`} data-test="dex-tier"><span aria-hidden="true">{tier.mark}</span> {tier.name} <i className="num">{tier.bugs.length}</i></li>,
-        ...tier.bugs.map(({ bug }) => <li key={bug.id} className={`dex-fam${isSteeze(bug.id) ? ' dex-solo' : ''}`} style={{ '--tc': TYPES[typeOf(bug.id)]?.color }} data-test="dex-fam" data-species={bug.id}>{tile(FORM.get(formOf(bug.id, 0)))}{!isSteeze(bug.id) && <div className="dex-evos">{tile(FORM.get(formOf(bug.id, 1)))}{tile(FORM.get(formOf(bug.id, 2)))}</div>}</li>),
+    <p className="dex-count" data-test="dex-count"><b className="num western">{bugsMet} of {DEX_ORDER.length}</b> bugs met <span className="small muted num" data-test="dex-forms">· {met.length} of {FORMS.length} forms</span>{!met.length ? <span className="small"> They turn up in fights and down the mine.</span> : all ? <span className="small"> That is all of them. They would like some privacy now.</span> : null}</p>
+    <p className="small barn-lore" data-test="dex-lore">{all ? 'Every page full. Listen. Can you hear the kneeling?' : loreLine(`dex:${met.length}`, LORE)}</p>
+    <div className="dex-filter" role="group" aria-label="Show">
+      {DEX_SHOW.map(([id, name]) => <button key={id} type="button" className={show === id ? 'on' : ''} aria-pressed={show === id} onClick={() => setShow(id)} data-test={`dex-show-${id}`}>{name}</button>)}
+      <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type" data-test="dex-type"><option value="">Any type</option>{Object.entries(TYPES).map(([id, t]) => <option key={id} value={id}>{t.name}</option>)}</select>
+    </div>
+    {pinned.length > 0 && <div className="dex-pin" data-test="dex-pin"><span className="small">New form</span>{pinned.map((form) => <button key={form.key} type="button" className="dex-pin-bug" onClick={() => setOpen(form.key)} data-test="dex-pin-open"><BugThumb bug={dexLook(form.bug, form.evo)} /><b className="small">{form.bug.name} <EvoBadge evo={form.evo} small /></b></button>)}</div>}
+    {tiers.length ? <ol className="dex-grid">
+      {tiers.flatMap((tier) => [
+        <li key={`tier-${tier.rarity}`} className={`dex-tier r${tier.rarity}`} data-test="dex-tier"><span aria-hidden="true">{tier.mark}</span> {tier.name} <i className="num">{tier.got} of {tier.bugs.length}</i>
+          {tier.got === tier.bugs.length ? <em className="dex-stamp" data-test="dex-stamp">Full set</em> : <span className="dex-bar" aria-hidden="true"><i style={{ width: `${(tier.got / tier.bugs.length) * 100}%` }} /></span>}
+          <small className="dex-hint">{TIER_HINT[tier.rarity]}</small></li>,
+        ...tier.list.map((entry) => <li key={entry.bug.id} className="dex-fam" style={{ '--tc': TYPES[typeOf(entry.bug.id)]?.color }} data-test="dex-fam" data-species={entry.bug.id}>{tile(entry)}</li>),
       ])}
-    </ol>
+    </ol> : <p className="small muted dex-none" data-test="dex-none">{show === 'kept' ? 'Nobody in your barn fits that.' : show === 'missing' ? 'Nothing missing here. Look at you.' : 'No bug answers to that.'}</p>}
     {on && <dialog ref={dialog} className="dex-card" aria-label={`${on.bug.name}${on.evo ? `, ${STAGES[on.evo]}` : ''}: card`} onClose={() => setOpen(null)} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
       onKeyDown={(e) => { if (met.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) flip(e.key === 'ArrowLeft' ? -1 : 1); }} data-test="dex-card">
       <BugCard key={open} species={on.bug.id} evo={on.evo} />
+      {stagesOf(on.bug).length > 1 && <div className="dex-stages" role="group" aria-label="Stage">
+        {stagesOf(on.bug).map((evo) => { const key = formOf(on.bug.id, evo), ok = has.has(key);
+          return <button key={evo} type="button" className={`btn small${evo === on.evo ? ' on' : ''}`} aria-pressed={evo === on.evo} aria-disabled={!ok} aria-label={`Stage ${STAGE_MARK[evo]}${ok ? '' : ': not met yet'}`} onClick={() => ok && setOpen(key)} data-test="dex-stage">{ok ? STAGE_MARK[evo] : '?'}</button>; })}
+      </div>}
       <div className="barn-row">
         {met.length > 1 && <button className="btn" onClick={() => flip(-1)} aria-label="Previous bug" data-test="dex-prev">‹</button>}
         <button ref={shut} className="btn" onClick={() => dialog.current.close()} data-test="dex-close">Close</button>
@@ -883,7 +887,7 @@ function BarnHome({ me }) {
         {view === 'spar' && <Spar b={b} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} defaultBugId={pen?.id} Thumb={BugThumb} />}
         {view === 'circuit' && <Circuit b={b} busy={busy} act={act} boutOpen={!!bout} />}
         {view === 'gym' && <Gym b={b} sel={pen?.id} busy={busy} act={act} take={take} now={now} />}
-        {view === 'dex' && <Bugdex seen={b.dex || []} pin={[...new Set([...(pin ? [pin] : []), ...newFormsOf(stable?.bugs, b.serverNow)])]} />}
+        {view === 'dex' && <Bugdex seen={b.dex || []} kept={[...(stable?.bugs || []), ...(stable?.farm || [])].filter((bug) => bug.stage === 'creature' || bug.stage === undefined).map((bug) => bug.species)} pin={[...new Set([...(pin ? [pin] : []), ...newFormsOf(stable?.bugs, b.serverNow)])]} />}
         {view === 'trade' && <Trades meId={me.id} Thumb={BugThumb} onChange={load} />}
         {stalls && (stable?.bugs.length > 0 || stable?.farm?.length > 0) && <Stalls stable={stable} sel={sel === 'build' || sel === 'farm' ? sel : pen?.id} onPick={pick} />}
         {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} />}

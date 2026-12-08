@@ -201,7 +201,7 @@ export class Fights {
         msLeft, animLeftMs,
         ...(fight.turnMode?.[i] ? { turnMode: true } : {}),
         foeWatched, locked, foeReady, bag, ...(fight.squadEnabled?.[i] ? { canSwap: true } : {}),
-        trait: traitFor(fight.fighters[i].species),
+        trait: traitFor(fight.fighters[i].species, fight.fighters[i].level),
         moves: activeMoves.map((m) => ({
           id: m.id, name: m.name, moveType: m.moveType || mySp, anim: m.anim, priority: m.priority || 0,
           effect: m.effect, power: m.power, description: m.description, cooldown: m.cooldown,
