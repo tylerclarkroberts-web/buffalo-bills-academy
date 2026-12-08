@@ -183,8 +183,30 @@ export function turnMessage(f, { publicUrl, reminder = false }) {
 
 // ---- Barn challenges ----
 /** Someone has called out a player's bug. What the ring already shows everyone: both bugs, the challenger and the stake. */
+/** Your player challenge was accepted and round one is waiting on you. */
+export function acceptedMessage(f, { publicUrl }) {
+  const url = `${publicUrl}/barn`, mins = Math.round(f.holdMs / 60e3);
+  return {
+    text: `${f.from} took your Grudge Match. Round one waits ${mins} minutes for you: ${url}`,
+    blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: `*${esc(f.from)} took your Grudge Match.* ${f.count === 1 ? 'One bug' : `${f.count} bugs`} a side${f.stake > 0 ? `, $${fmt(f.stake)} each` : ''}. Round one waits ${mins} minutes for you. After that your bugs fight without you, and you can still walk in and take over.` } },
+      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open the Barn' }, url, style: 'primary', action_id: 'open_barn' }] },
+    ],
+  };
+}
 export function challengeMessage(f, { publicUrl }) {
   const url = `${publicUrl}/barn`;
+  if (f.squad) {
+    const size = f.squad === 1 ? 'One bug' : `Up to ${f.squad} bugs`, terms = f.stake > 0 ? `$${fmt(f.stake)} each, winner takes $${fmt(cents(f.stake * 2))}` : 'No money, just the grudge';
+    return {
+      text: `${f.from} wants a Grudge Match${f.stake > 0 ? ` for $${fmt(f.stake)}` : ''}. Pick your bugs within a day: ${url}`,
+      blocks: [
+        { type: 'section', text: { type: 'mrkdwn', text: `*${esc(f.from)} wants a Grudge Match*
+${size} a side, led by ${esc(f.bug)}. ${terms}. You pick yours when you accept. It stands for a day; nothing is held until then.` } },
+        { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open the Barn' }, url, style: 'primary', action_id: 'open_barn' }] },
+      ],
+    };
+  }
   // the stakes follow the line: theirs is what they named, yours (`risk`) what the odds ask of you
   const risk = f.risk ?? f.stake, terms = f.stake > 0 ? `Their $${fmt(f.stake)} against your $${fmt(risk)}, winner takes $${fmt(cents(f.stake + risk))}` : 'No money, just the grudge';
   return {
@@ -467,6 +489,15 @@ export class SlackAlerts {
       const p = this.service.store.players[f.toId];
       if (!this.mayAlert(p)) return;
       this.send(p, challengeMessage(f, { publicUrl: this.publicUrl }), 'challenge', { challenge: f.id });
+    } catch (e) { this.warn('challenge', e.message); }
+  }
+  /** A player challenge was accepted: tell the challenger once, now, while round one is waiting for them. */
+  accepted(f) {
+    try {
+      if (!this.enabled) return;
+      const p = this.service.store.players[f.toId];
+      if (!this.mayAlert(p)) return;
+      this.send(p, acceptedMessage(f, { publicUrl: this.publicUrl }), 'challenge');
     } catch (e) { this.warn('challenge', e.message); }
   }
   /** v48: called after every saved blackjack change (player action or clock tick). Never throws, never awaits Slack. */

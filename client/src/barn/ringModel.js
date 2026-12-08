@@ -106,3 +106,44 @@ export function blocker({ mine, b, unsaved = false, kind, row = null, call = nul
   if (you > (b?.bankroll ?? 0)) return `You need ${money(you)} for this one.`;
   return '';
 }
+
+// ---- Player challenges: you call out a player, each side brings up to three bugs, even money or nothing.
+export const SQUAD_MAX = 3;
+
+/** Can this bug of yours walk into a player challenge right now? */
+export const canSquad = (bug) => !!bug && bug.stage === 'creature' && !bug.fainted && !!bug.arena && !bug.heesheeHeld && !bug.sick && bug.species !== 'steeze';
+
+/** Everyone else with a bug old enough to fight, most bugs first. `bugs` is how many they could bring, three at most. */
+export function rivals(b, meId) {
+  const by = new Map();
+  for (const bug of b?.roster || []) {
+    if (bug.ownerId === meId || !bug.fights) continue;
+    const row = by.get(bug.ownerId) || { id: bug.ownerId, name: bug.owner, bugs: 0 };
+    row.bugs = Math.min(SQUAD_MAX, row.bugs + 1); by.set(bug.ownerId, row);
+  }
+  return [...by.values()].sort((x, y) => y.bugs - x.bugs || x.name.localeCompare(y.name));
+}
+
+/** What a player challenge costs and how many walk in, in one line. */
+export function squadTerms({ accepting = false, name = '', picked = 0, theirs = 0, stake = 0 }) {
+  const cash = stake > 0 ? `${money(stake)} each · winner takes ${money(stake * 2)}` : 'No money on it. Just the grudge.';
+  if (accepting) {
+    const n = Math.min(picked, theirs);
+    if (!n) return cash;
+    return `${n === 1 ? 'One bug' : `${n} bugs`} a side${theirs > n ? `; ${name}'s ${theirs - n === 1 ? 'other stays' : 'others stay'} home` : picked > n ? `; your ${picked - n === 1 ? 'extra stays' : 'extras stay'} home` : ''} · ${cash}`;
+  }
+  return `${name || 'They'} pick${name ? 's' : ''} theirs on accepting. Same number a side · ${cash}`;
+}
+
+/** Why a player challenge cannot be sent or accepted yet; '' when it can go. */
+export function squadBlocker({ b, unsaved = false, accepting = false, challenge = null, target = null, picked = [], stake = 0 }) {
+  if (!fightersOf(b).length) return 'You need a hatched bug to fight.';
+  if ((b?.stable?.bugs || []).some((bug) => bug.heesheeHeld)) return "You can't battle a bug, your bug is lost.";
+  if (unsaved) return 'Save or discard your Combat changes first.';
+  if (accepting && challenge?.wait) return challenge.wait;
+  if (accepting && b?.openBout) return 'Cancel your open bout to accept.';
+  if (!accepting && !target) return 'Pick who you are calling out.';
+  if (!picked.length) return fightersOf(b).some(canSquad) ? 'Pick at least one bug.' : 'None of your bugs can fight right now.';
+  if (stake > (b?.bankroll ?? 0)) return `You need ${money(stake)} for this one.`;
+  return '';
+}

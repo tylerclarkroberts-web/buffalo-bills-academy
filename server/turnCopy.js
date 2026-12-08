@@ -2,7 +2,7 @@
 // in the house voice, with a link that opens the exact table. Pure functions, no I/O.
 import { hoursLeft } from './slack.js';
 
-export const GAMES = { holdem: "Hold'em", bj: 'Blackjack', scum: 'Async Scum', bichos: 'Bichos', colonia: 'Colonia', party: 'THE GFR Party', barn: 'Barn challenges' };
+export const GAMES = { holdem: "Hold'em", bj: 'Blackjack', scum: 'Async Scum', bichos: 'Bichos', colonia: 'Colonia', party: 'THE GFR Party', barn: 'Grudge Matches and bug challenges' };
 const STREET = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
 const BJ_NEED = { bet: 'Place your bet', insurance: 'The dealer shows an ace: insurance or not', play: 'Your hand is up' };
 const SCUM_NEED = { lead: 'You lead: play any set', play: 'Beat the pile or pass', tribute: 'Hand over your best cards', give: 'Pick the cards you give back' };
@@ -12,6 +12,14 @@ const clock = (f) => (f.deadline && f.left != null ? `Act ${hoursLeft(f.left)}.`
 
 /** One normalized turn fact in, { game, label, title, lines[], cta, path, tag } out. */
 export function describeTurn(f) {
+  if (f.game === 'barn' && f.go) {
+    return { game: 'barn', label: GAMES.barn, title: `${f.from} took your Grudge Match. Your bugs are up`, cta: 'Open the Barn', path: '/barn', tag: `barn-go:${f.id}`,
+      lines: ['Round one waits five minutes for you. After that they fight without you.'] };
+  }
+  if (f.game === 'barn' && f.squad) {
+    return { game: 'barn', label: GAMES.barn, title: `${f.from} wants a Grudge Match`, cta: 'Open the Barn', path: '/barn', tag: `barn:${f.id}`,
+      lines: [`${f.squad === 1 ? 'One bug' : `Up to ${f.squad} bugs`} a side${f.stake > 0 ? `, $${money(f.stake)} each` : ''}. You pick yours when you accept. It stands for a day.`] };
+  }
   if (f.game === 'barn') {
     return { game: 'barn', label: GAMES.barn, title: `${f.from}'s bug has called out yours`, cta: 'Open the Barn', path: '/barn', tag: `barn:${f.id}`,
       lines: [`${f.bug} challenges your ${f.yours}${f.stake > 0 ? ` for $${money(f.stake)}` : ''}. It stands for a day; nothing is held until you accept.`] };
