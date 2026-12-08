@@ -101,11 +101,11 @@ test('jar tiers define exact pricing, store pixart icons, catch odds and shake r
   assert.equal(rareVac.boosted, true);
   assert.ok(Math.abs(rareVac.chance - 0.726) < 1e-9);
 
-  const deepVac = jarChanceFor('jar-shopvac', { species: 'ceroplophana', baseChance: 0.48, shaft: '8' });
+  const deepVac = jarChanceFor('jar-shopvac', { species: 'ceroplophana', baseChance: 0.48, shaft: '13' });
   assert.equal(deepVac.boosted, true);
   assert.equal(deepVac.chance, 0.95);
 
-  const stickVac = jarChanceFor('jar-shopvac', { species: 'dryococelus', baseChance: STICK_JAR_CHANCE, shaft: '12' });
+  const stickVac = jarChanceFor('jar-shopvac', { species: 'dryococelus', baseChance: STICK_JAR_CHANCE, shaft: '13' });
   assert.equal(stickVac.boosted, false); // the boss gets the plain 1.35× on its own 30%, never the surge
   assert.ok(Math.abs(stickVac.chance - 0.405) < 1e-9);
 
@@ -339,16 +339,16 @@ test('Circuit awards Crown Royal Velvet Bag on Ribbon 8 and Grand Champion first
 test('Mines cave-in ambushes hide from public/wild views, respect 15s elevator grace, and Velvet Bag can drop from probe without touching pool payouts', (t) => {
   const f = makeEnv(t);
   const maze = makeMaze({ size: 19, seed: 42 });
-  assert.ok(VELVET_FIND_RATE['7'] > 0 && VELVET_FIND_RATE.earl > VELVET_FIND_RATE['7']);
+  assert.ok(VELVET_FIND_RATE['7'] > 0 && VELVET_FIND_RATE['13'] > VELVET_FIND_RATE['7']);
 
-  // Grant deep Earl permit so all shafts work cleanly
-  const earlPermit = SHAFTS.find((s) => s.id === 'earl').permit;
-  f.shop.grantItem(f.pid, earlPermit, 1);
+  // Grant Shaft 13 permit so both shafts work cleanly
+  const permit13 = SHAFTS.find((s) => s.id === '13').permit;
+  f.shop.grantItem(f.pid, permit13, 1);
 
   let rawShift = null;
   for (let i = 0; i < 30; i++) {
     f.clock.now += 86_400_000;
-    f.mines.start(f.player, { rulesVersion: 2, shaft: 'earl' });
+    f.mines.start(f.player, { rulesVersion: 2, shaft: '13' });
     const candShift = f.mines.doc.active[f.pid];
     if (candShift.caveAmbushes?.length > 0) {
       rawShift = candShift;
@@ -384,12 +384,12 @@ test('Mines cave-in ambushes hide from public/wild views, respect 15s elevator g
   let velvetShiftId = null;
   for (let i = 0; i < 1000; i++) {
     const testId = `velvet-seed-${i}`;
-    if (rng(daySeed(`velvet:${testId}:p0`))() < VELVET_FIND_RATE.earl) {
+    if (rng(daySeed(`velvet:${testId}:p0`))() < VELVET_FIND_RATE['13']) {
       velvetShiftId = testId;
       break;
     }
   }
-  assert.ok(velvetShiftId, 'expected deterministic seed triggering VELVET_FIND_RATE.earl');
+  assert.ok(velvetShiftId, 'expected deterministic seed triggering VELVET_FIND_RATE[\'13\']');
 
   const cloneWithoutShop = structuredClone(rawShift);
   cloneWithoutShop.id = velvetShiftId;

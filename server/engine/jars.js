@@ -38,7 +38,7 @@ export const JAR_TIERS = {
     mult: 1.35,
     specialMult: 2.2,
     cap: 0.95,
-    desc: 'Single use, down the mine or on the circuit. 6.5 peak HP on casters: 81% a throw, 1.35× a Tupperware seal, and 95% on Fliers, Speedsters (SPD 5+), Rares, Legendaries or deep permit shafts. Spent win or lose.',
+    desc: 'Single use, down the mine or on the circuit. 6.5 peak HP on casters: 81% a throw, 1.35× a Tupperware seal, and 95% on Fliers, Speedsters (SPD 5+), Rares, Legendaries or down in Shaft 13. Spent win or lose.',
   },
   'jar-velvet': {
     id: 'jar-velvet',

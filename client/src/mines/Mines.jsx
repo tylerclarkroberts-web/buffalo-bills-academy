@@ -8,7 +8,7 @@ import { combatStats } from '../../../server/engine/bug-combat.js';
 import { api, useSession, refreshSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
-import { rng, veinChain, eggSpot, findSpots, rodHeading, geigerBars, farthest, RUBBLE } from '../../../server/engine/maze.js';
+import { rng, veinChain, eggSpot, findSpots, geigerBars, farthest, RUBBLE } from '../../../server/engine/maze.js';
 import { shiftMaze, tierInfo, tierLight } from '../../../server/engine/mine-tiers.js';
 import { WormSwarm } from './worms.js';
 import Worms from './Worms.jsx';
@@ -438,11 +438,11 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
             <ul className="m-finds">
               <li><b>ACID.</b> Buckets of it. This is the job.</li>
               <li><b>MUD.</b> Some days it is just mud.</li>
-              {open.length > 1 && <li data-test="mine-harm"><b>BELOW SHAFT 7.</b> The roof, the worms and the acid all take a piece of you. Run out of pieces and you wake up in the Foreman's office. The bucket stays down there.</li>}
+              {open.length > 1 && <li data-test="mine-harm"><b>SHAFT 13.</b> The roof, the worms and the acid all take a piece of you. Run out of pieces and you wake up in the Foreman's office. The bucket stays down there.</li>}
               <li><b>???</b> Old-timers whisper about a motherlode, a well full of something shiny, and things that are not from here.</li>
             </ul>
             <p className="m-dim">Nobody knows the odds. Payroll will not say. Every shift pays something.</p>
-            {me && <button className="m-link" onClick={() => navigate('/store')}>DEEPER SHAFTS AND FASTER TOOLS: GENERAL STORE ►</button>}
+            {me && <button className="m-link" onClick={() => navigate('/store')}>SHAFT 13 PERMIT AND FASTER TOOLS: GENERAL STORE ►</button>}
           </section>
         </div>
       </div>
@@ -471,7 +471,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [clockingOut, setClockingOut] = useState(false);
   const closing = useRef(false);
   const [near, setNear] = useState(false);
-  const [rod, setRod] = useState(null); // dowsing rod: eighths of a turn toward the current pool
   const [bars, setBars] = useState(1);
   const geiger = useRef({ bars: 1, facing: 0 });
   const [legacyProgress, setProgress] = useState(0);
@@ -563,7 +562,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const tier = tierInfo(shift.tier);
   // v79: acid worms (none on the easy days). They hold off while acid is in reach, in a battle or behind the door.
   // After a second on your goggles they drink from the bucket (the server decides how much).
-  const swarm = useRef(null); if (!swarm.current) swarm.current = new WormSwarm(tier);
+  const swarm = useRef(null); if (!swarm.current) swarm.current = new WormSwarm(tierInfo(shift.tier ? (shift.shaft && shift.shaft !== '7' ? Math.min(5, Math.max(3, shift.tier + 1)) : shift.tier) : null));
   const [worms, setWorms] = useState([]);
   const [cutting, setCutting] = useState([]);
   const nearRef = useRef(false);
@@ -868,10 +867,10 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (vein.current.inspected && !vein.current.flowing) setStatus('POOLS DRAINED. CLOCK OUT WITH YOUR HAUL.');
     }
     // The server decided at clock-in whether he's on shift today (shift.scare); when and where he shows is up to how you move.
-    const dark = Math.max(0, ['7', '8', '12', 'earl'].indexOf(shift.shaft));
+    const dark = shift.shaft && shift.shaft !== '7' ? 1 : 0;
     audio?.enter(dark);
     // How far the lamp reaches and the fog sits: the shaft (and a headlamp), then the day's tier (never so dark a pool in reach is lost).
-    const base = { fogFar: [17, 12, 8.5, 6][dark] + (shift.lamp ? 8 : 0), lampReach: shift.lamp ? 18 : [11, 8, 6, 4.5][dark] };
+    const base = { fogFar: [17, 8][dark] + (shift.lamp ? 8 : 0), lampReach: shift.lamp ? 18 : [11, 5.5][dark] };
     const light = tier ? tierLight(base, tier.tier) : { ...base, ambient: 1, flicker: 0 };
     const stalker = new Stalker(maze, { armed: !!shift.scare, afterMs: shift.scare?.afterMs, rand: rng((shift.seed ^ 0x5eed) >>> 0) });
     // The faun never shares a shift with the visitor; the server already guaranteed that.
@@ -1295,10 +1294,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const d = Math.hypot(scene.pos.x - heeshee.x, scene.pos.y - heeshee.z);
         audio?.heesheeDread(proximity(d));
       } else if (heeshee) audio?.heesheeDread(0);
-      if (shift.rod) {
-        const to = bucketRef.current.pools.find((p) => p.id === bucketRef.current.currentPoolId);
-        setRod(to ? rodHeading(maze.grid, { x: Math.round(scene.pos.x / TILE), y: Math.round(scene.pos.y / TILE) }, to, scene.yaw) : null);
-      }
       const dv = scene.doorView(), lv = scene.liftView();
       const l = lv.dist < 2.1 && lv.facing > 0.75 && (dv.dist >= 2.1 || lv.facing >= dv.facing);
       if (l !== liftRef.current) { liftRef.current = l; setLiftNear(l); }
@@ -1451,7 +1446,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
       <div className="m-hud tr">
         <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
-        {rod != null && <div className="m-rod" data-test="rod">ROD <b aria-label={['ahead', 'ahead and right', 'right', 'behind and right', 'behind', 'behind and left', 'left', 'ahead and left'][rod]}>{'↑↗→↘↓↙←↖'[rod]}</b></div>}
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
         <div className="m-meters">{bucketShift && <div className={`m-bucket-status${bucket.sucking ? ' sucking' : ''}`} data-test="bucket-status">
           <span>{bucket.capacity > 100 ? 'HAUL' : 'BUCKET'} {Math.floor(bucket.collected)} / {bucket.capacity}{bucket.rich > 1.004 && <span className="m-rich" data-test="bucket-rich"> · ACID ×{bucket.rich.toFixed(2)}</span>}</span>

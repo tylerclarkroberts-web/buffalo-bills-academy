@@ -3,31 +3,25 @@
 // drone, slowly rising) with a quiet heartbeat. Nothing plays until the player turns sound on; everything runs
 // through one master gain, so the sound toggle silences all of it. No stabs or screams: when he arrives the mine
 // goes quiet, something tolls once, and the strings come in over the next few seconds.
-// The hum, shaft by shaft in elevator order (7, 8, 12, Earl's Level): each one lower and slower than the last,
-// with more in it that does not belong. Shaft 7 is an open fifth. Shaft 8 is the same a tone down with a slow beat
-// under it. Shaft 12 swaps the fifth for a tritone. Earl's Level adds a note a semitone off the root.
+// The hum, shaft by shaft in elevator order (Shaft 7, Shaft 13): deeper is lower, slower, and dissonant.
+// Shaft 7 is an open fifth. Shaft 13 drops lower and adds a tritone and a semitone off the root.
 // `voices` are [frequency, wave, level]; `cutoff` is the low-pass; `breath` and `sweep` are how it slowly opens and closes.
 const HUMS = [
   { voices: [[55, 'sawtooth', 0.22], [110.6, 'square', 0.05], [82.4, 'triangle', 0.18]], cutoff: 260, breath: 0.18, sweep: 60 },
-  { voices: [[49, 'sawtooth', 0.23], [98.7, 'square', 0.05], [73.4, 'triangle', 0.18], [49.7, 'sine', 0.1]], cutoff: 245, breath: 0.15, sweep: 65 },
-  { voices: [[43.65, 'sawtooth', 0.25], [87.9, 'square', 0.05], [61.7, 'triangle', 0.18], [44.6, 'sine', 0.13]], cutoff: 230, breath: 0.12, sweep: 75 },
   { voices: [[36.7, 'sawtooth', 0.28], [73.9, 'square', 0.05], [51.9, 'triangle', 0.19], [38.9, 'sawtooth', 0.1], [37.3, 'sine', 0.14]], cutoff: 215, breath: 0.08, sweep: 90 },
 ];
-// A drop landing somewhere off in the dark, shaft by shaft. Shaft 7: a bright plink now and then. Shaft 8 is the
-// damp one: lower, wetter, often two at a time, and far more of them. Shaft 12: a heavy drop that hisses where it
-// lands. Earl's Level: rare, and it sounds like it fell a long way; the tunnel keeps repeating it.
+// A drop landing somewhere off in the dark, shaft by shaft. Shaft 7: a bright plink now and then.
+// Shaft 13: a heavy drop that hisses where it lands and echoes down the tunnel.
 // `every` is seconds between drips, `pitch` where the note starts and `rise` where it ends up (as a multiple),
 // `echo` and `tail` the tunnel's delay and how much of it comes back, `twice` the chance of a second drop.
 const DRIPS = [
   { every: [5, 12], pitch: 520, rise: 2.4, len: 0.09, vol: 0.3, echo: 0.19, tail: 0.3, twice: 0.15 },
-  { every: [2.5, 7], pitch: 380, rise: 2.2, len: 0.12, vol: 0.32, echo: 0.27, tail: 0.5, twice: 0.6 },
-  { every: [6, 13], pitch: 260, rise: 1.7, len: 0.14, vol: 0.34, echo: 0.33, tail: 0.45, twice: 0.1, hiss: 0.5 },
-  { every: [9, 20], pitch: 120, rise: 0.6, len: 0.4, vol: 0.5, echo: 0.62, tail: 0.68, twice: 0 },
+  { every: [6, 14], pitch: 140, rise: 0.65, len: 0.36, vol: 0.46, echo: 0.58, tail: 0.64, twice: 0.1, hiss: 0.45 },
 ];
 
 export class MineAudio {
   constructor() { this.ctx = null; this.on = false; this.depth = 0; }
-  /** Which shaft the hum is for (0 = Shaft 7 ... 3 = Earl's Level). Takes effect at once if sound is running. */
+  /** Which shaft the hum is for (0 = Shaft 7, 1 = Shaft 13). Takes effect at once if sound is running. */
   setDepth(depth = 0) { this.depth = depth; if (this.ctx && this.hum?.depth !== depth) this.buildHum(); }
   /** Down the shaft: its hum, and its drips for as long as you are below. */
   enter(depth = 0) { this.setDepth(depth); this.below = true; this.nextDrip(); }

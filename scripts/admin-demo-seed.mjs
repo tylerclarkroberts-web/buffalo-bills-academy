@@ -79,12 +79,12 @@ for (const p of people) {
         // Older events in the window omit `heeshee` so the panel can label Heeshee as "from this deploy".
         const tracked = t >= TRACK + 2 * DAY;
         const stolen = heeshee && rnd() < 0.35, returned = stolen && collected > 0 && outcome !== 'dud' && rnd() < 0.7;
-        const paidShaft = !scare && !faun && !heeshee && rnd() < 0.12;
-        const shaft = paidShaft ? (rnd() < 0.6 ? '8' : '12') : '7';
-        const fare = shaft === '8' ? 20 : shaft === '12' ? 80 : 0;
-        const twinTook = paidShaft && rnd() < (shaft === '12' ? 0.2 : 0.1) ? r2(paid / 3) : 0;
-        const spill = paidShaft && rnd() < (shaft === '12' ? 0.07 : 0.04) ? r2(collected * 0.25) : 0;
-        const start = { t, k: 'shift-start', p: p.id, shift: uuid().slice(0, 8), shaft, cells: shaft === '7' ? 7 : shaft === '8' ? 6 : 10, cap, fare, scare, faun, twin: !!twinTook, egg: rnd() < 0.05 };
+        const paidShaft = !scare && !faun && !heeshee && rnd() < 0.18;
+        const shaft = paidShaft ? '13' : '7';
+        const fare = shaft === '13' ? 40 : 0;
+        const twinTook = 0;
+        const spill = paidShaft && rnd() < 0.1 ? r2(collected * 0.25) : 0;
+        const start = { t, k: 'shift-start', p: p.id, shift: uuid().slice(0, 8), shaft, cells: shaft === '7' ? 7 : 10, cap, fare, scare, faun, twin: false, egg: rnd() < 0.05 };
         const end = { t: t + ms, k: 'shift-end', p: p.id, shaft, ms, outcome, amt: r2(paid - twinTook), collected, cap, reason: outcome === 'dud' ? 'mud' : null, scare, faun, twin: twinTook, spill, pvp: null };
         if (tracked) { start.heeshee = heeshee; Object.assign(end, { heeshee, heesheeStolen: stolen, heesheeReturned: returned }); }
         events.push(start, end);
@@ -147,12 +147,12 @@ for (const p of people) {
   }
   a.visits.sort((x, y) => x.s - y.s);
 }
-// A few paid-shaft settlements so the Encounters panel can show twin skims and cave-ins when they happen.
+// A few Shaft 13 settlements so the Encounters panel can show cave-ins and fares.
 {
   const miner = people.find((x) => x !== owner) || people[1];
-  for (const [i, shaft, fare, twinTook, spill] of [[0, '8', 20, 18.5, 0], [1, '8', 20, 0, 12], [2, '12', 80, 40, 20]]) {
+  for (const [i, shaft, fare, twinTook, spill] of [[0, '13', 40, 0, 0], [1, '13', 40, 0, 12], [2, '13', 40, 0, 20]]) {
     const t0 = NOW - (i + 1) * 3600e3, ms = 180e3, cap = 100, collected = 100, paid = 90;
-    events.push({ t: t0, k: 'shift-start', p: miner.id, shift: uuid().slice(0, 8), shaft, cells: shaft === '8' ? 6 : 10, cap, fare, scare: false, faun: false, heeshee: false, twin: !!twinTook, egg: false });
+    events.push({ t: t0, k: 'shift-start', p: miner.id, shift: uuid().slice(0, 8), shaft, cells: 10, cap, fare, scare: false, faun: false, heeshee: false, twin: !!twinTook, egg: false });
     events.push({ t: t0 + ms, k: 'shift-end', p: miner.id, shaft, ms, outcome: 'normal', amt: r2(paid - twinTook), collected, cap, reason: null, scare: false, faun: false, heeshee: false, heesheeStolen: false, heesheeReturned: false, twin: twinTook, spill, pvp: null });
   }
 }
@@ -166,6 +166,6 @@ w('geo.json', geo);
 w('pvp.json', { raids, pairs: {}, losses: {} });
 w('slots.json', slots);
 w('blackjack.json', { tables: {}, earnings: bjEarn, earningsSince: null });
-w('mines.json', { active: { [people[2].id]: { id: 'x', startedAt: NOW - 95e3, rulesVersion: 2, shaft: '7', collected: 42000, capacity: 100000 }, [people[9].id]: { id: 'y', startedAt: NOW - 30e3, rulesVersion: 2, shaft: '9', collected: 0, capacity: 150000 } } });
+w('mines.json', { active: { [people[2].id]: { id: 'x', startedAt: NOW - 95e3, rulesVersion: 2, shaft: '7', collected: 42000, capacity: 100000 }, [people[9].id]: { id: 'y', startedAt: NOW - 30e3, rulesVersion: 2, shaft: '13', collected: 0, capacity: 100000 } } });
 w('admins.json', [owner.id]);
 console.log(`Seeded ${people.length} made-up players in ${dir}. Sign in with dev login as owner@example.com and open /admin.`);

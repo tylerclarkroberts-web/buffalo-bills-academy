@@ -27,12 +27,12 @@ test('there are legendary species, and each is down the mine only a few days a y
   assert.deepEqual(LEGENDS, ['dryococelus', 'megachile', 'meganeura']);
   assert.equal(RARITY[LEGENDARY].name, 'Legendary');
   assert.ok(Math.abs(1 / legendChance(1, 0) - LEGEND_DAYS) < 1e-9, 'Shaft 7 on the easiest day: one day in 120');
-  assert.ok(Math.abs(1 / legendChance(5, 3) - 7) < 0.1, "Earl's Level on the hardest day: about one day in seven");
+  assert.ok(Math.abs(1 / legendChance(5, 2) - 120 / (1.5 ** 6)) < 1e-9, 'Shaft 13 on the hardest day: about one day in 10.5');
   const days = Array.from({ length: 6000 }, (_, n) => `d${n}`), seen = (tier, depth) => days.filter((day) => legendToday(day, tier, depth));
   assert.ok(seen(1, 0).length > 20 && seen(1, 0).length < 90, `${seen(1, 0).length} days in 6000 at the easiest`);
-  assert.ok(seen(5, 3).length > 700 && seen(5, 3).length < 1000);
+  assert.ok(seen(5, 2).length > 450 && seen(5, 2).length < 700, `${seen(5, 2).length} days in 6000 down Shaft 13`);
   const deep = new Set(seen(3, 2));
-  assert.ok(seen(3, 0).every((day) => deep.has(day)), 'a day with one in a shallow shaft has it in every deeper one');
+  assert.ok(seen(3, 0).every((day) => deep.has(day)), 'a day with one in a shallow shaft has it in Shaft 13 too');
 });
 
 test('a legendary roams at level 10 with every miner seeing it, and not while somebody holds one', (t) => {
@@ -42,7 +42,7 @@ test('a legendary roams at level 10 with every miner seeing it, and not while so
   assert.ok(day, 'a legendary day exists');
   const wild = mines.wildsFor(shift(day)).find((w) => rarityOf(w.species) === LEGENDARY), species = wild.species;
   assert.deepEqual([wild.level, wild.id], [LEGEND_LEVEL, `legend:${species}:${day}`]);
-  assert.ok(mines.wildsFor(shift(day, 'earl')).some((w) => w.id === wild.id), 'the same one, down every deeper shaft');
+  assert.ok(mines.wildsFor(shift(day, '13')).some((w) => w.id === wild.id), 'the same one, down Shaft 13');
   barn.adopt('a', { wildId: wild.id, battleId: 'jar', species, level: 8 });
   assert.equal(barn.holds(species), true);
   mines.wildRosters.clear();
@@ -50,18 +50,16 @@ test('a legendary roams at level 10 with every miner seeing it, and not while so
   assert.throws(() => barn.release('a'), /cannot be let go/);
 });
 
-test('rarer bugs are likelier on a rougher day, and each deeper shaft holds one more bug', (t) => {
+test('rarer bugs are likelier on a rougher day, and Shaft 13 holds two stronger extra bugs', (t) => {
   const { mines, shift } = setup(t);
   const [easy, mid, hard] = [1, RARE_TIER, 5].map(wildOdds);
   assert.equal(easy[3], 0);
   assert.ok(mid[3] > 0 && hard[3] > mid[3] && hard[2] > easy[2] && hard[1] === easy[1]);
   const day = '2031-03-03', top = mines.wildsFor(shift(day, '7'));
-  ['8', '12', 'earl'].forEach((shaft, k) => {
-    const wilds = mines.wildsFor(shift(day, shaft));
-    assert.deepEqual(wilds.slice(0, top.length), top, `Shaft ${shaft} has every bug Shaft 7 has`);
-    assert.equal(wilds.length, top.length + k + 1);
-    assert.ok(wilds.at(-1).level >= 1 + Math.floor((3 + k) / 2), 'and its own runs a little stronger');
-  });
+  const wilds = mines.wildsFor(shift(day, '13'));
+  assert.deepEqual(wilds.slice(0, top.length), top, 'Shaft 13 has every bug Shaft 7 has');
+  assert.equal(wilds.length, top.length + 2);
+  assert.ok(wilds.at(-1).level >= 1 + Math.floor((3 + 1) / 2), 'and its own run a little stronger');
 });
 
 test('the stick insect only rolls on hard days, half of them, on its own seed', () => {
@@ -91,7 +89,7 @@ test('on a hard legendary day the stick roams at level 30 in every shaft, and no
   const wild = mines.wildsFor(shift(day, '7', 5)).find((w) => w.species === STICK_ID);
   assert.ok(wild);
   assert.deepEqual([wild.level, wild.id], [STICK_LEVEL, `legend:${STICK_ID}:${day}`]);
-  assert.ok(mines.wildsFor(shift(day, 'earl', 5)).some((w) => w.id === wild.id), 'the same one, down every deeper shaft');
+  assert.ok(mines.wildsFor(shift(day, '13', 5)).some((w) => w.id === wild.id), 'the same one, down Shaft 13');
   assert.equal(mines.wildsFor(shift(day, '7', 3)).some((w) => w.species === STICK_ID), false, 'an Honest Work day never has it');
   barn.adopt('a', { wildId: wild.id, battleId: 'jar', species: STICK_ID, level: 12 });
   mines.wildRosters.clear();
