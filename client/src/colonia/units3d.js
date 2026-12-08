@@ -53,7 +53,7 @@ export const TRIBE_LOOK = {
   cicadas:     { shell: 0x4f5d2f, dark: 0x2a3318, light: 0xbef264, crest: 'antenna' },
   bertholdia:  { shell: 0x9f1239, dark: 0x4c0519, light: 0xfda4af, crest: 'wing' },
   longhorns:   { shell: 0x334155, dark: 0x0f172a, light: 0xf59e0b, crest: 'horn' },
-  steeze:      { shell: 0x111827, dark: 0x030712, light: 0x64748b, crest: 'void' },
+  steeze:      { shell: 0x1b1b22, dark: 0x1c1612, light: 0xf8fafc, crest: 'void' },
   skaters:     { shell: 0x0891b2, dark: 0x155e75, light: 0xa5f3fc, crest: 'fin' },
   lice:        { shell: 0xd6c79c, dark: 0x786c4d, light: 0xfef9c3, crest: 'antenna' },
   clearing:    { shell: 0x6e5a3a, dark: 0x3f301b, light: 0xd97706, crest: 'horn' },
@@ -193,7 +193,7 @@ function getGlowTexture() {
 }
 
 /** Stamp the sculpted species mesh centered inside the unit plinth footprint and return its measured 3D bounds. */
-function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol }) {
+function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol, altColor = false }) {
   const modelId = modelForSpecies(spId, spLook);
   const [bx, by, bz] = bakedBox(modelId);
   const horiz = Math.max(0.42, bx, bz);
@@ -207,7 +207,7 @@ function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol }) 
   const startIdx = p.length;
 
   if (modelId === 'char_steeze') {
-    // Stylized STEEZE figurine from Kenney character-male-a: keeps friendly silhouette + dapper jacket tint
+    // Stylized STEEZE figurine from Kenney character-male-a: catalogue white golf polo, dark slacks & hair
     stampMesh(p, modelId, {
       x: 0,
       y: baseY,
@@ -216,8 +216,12 @@ function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol }) 
       sx: xStretch,
       sy: 1.08,
       mapColor: (hex, i) => {
-        if (i <= 2) return look.shell;
-        if (i === 3) return teamHex;
+        if (i <= 1) return 0xf8fafc;
+        if (i === 2) return 0xd1d5db;
+        if (i === 5) return look.shell;
+        if (i === 6) return 0xfacc15;
+        if (i === 7 || i === 8) return altColor ? look.light : 0xffffff;
+        if (i === 9) return look.dark;
         return hex;
       },
     });
@@ -273,7 +277,7 @@ function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol }) 
 }
 
 /** Attach calibrated sculpted Polyfork/Kenney role gear directly onto body bounds without protrusion or floating gaps. */
-function addRoleKit(p, { type, spId, box, look, teamHex, baseY, s, hero, shiny }) {
+function addRoleKit(p, { type, spId, tribe, box, look, teamHex, baseY, s, hero, shiny }) {
   const limR = 0.182 * s;
   const clampZ = (z) => Math.max(-limR + 0.03 * s, Math.min(limR - 0.03 * s, z));
   const clampX = (x) => Math.max(-limR + 0.03 * s, Math.min(limR - 0.03 * s, x));
@@ -363,6 +367,14 @@ function addRoleKit(p, { type, spId, box, look, teamHex, baseY, s, hero, shiny }
       addBox(p, 0.042 * s, 0.068 * s, 0.08 * s, mx, midY, -0.02 * s, 0xf8fafc);
       addBox(p, 0.046 * s, 0.016 * s, 0.048 * s, mx, midY + 0.005 * s, -0.02 * s, 0xef4444);
       addBox(p, 0.046 * s, 0.048 * s, 0.016 * s, mx, midY + 0.005 * s, -0.02 * s, 0xef4444);
+    }
+    if (tribe === 'steeze') {
+      // Nurse Hikari's crooked cap perched jauntily off-center
+      const capY = Math.min(0.56 * s, box.headTopY + 0.024 * s);
+      const capZ = clampZ(box.maxZ * 0.45);
+      addBox(p, 0.13 * s, 0.042 * s, 0.078 * s, 0.026 * s, capY, capZ, 0xf8fafc, 0, 0, -0.26);
+      addBox(p, 0.044 * s, 0.014 * s, 0.016 * s, 0.026 * s, capY + 0.004 * s, capZ + 0.036 * s, 0xef4444, 0, 0, -0.26);
+      addBox(p, 0.014 * s, 0.034 * s, 0.016 * s, 0.026 * s, capY + 0.004 * s, capZ + 0.036 * s, 0xef4444, 0, 0, -0.26);
     }
     stampMesh(p, 'gear_staff', {
       x: flankR * 0.92,
@@ -536,11 +548,16 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
     // Crisp dark-trimmed team plinth (radius <= 0.175 standard, <= 0.224 giant)
     addCyl(parts, 0.175 * baseS, 0.018, 0, 0.009, 0, 0x0f172a, 8);
     addCyl(parts, 0.152 * baseS, 0.024, 0, 0.012, 0, teamHex, 8);
+    if (tribe === 'steeze') {
+      // Signature lavender #b9a0e8 golf ball on a white tee
+      addCyl(parts, 0.008 * baseS, 0.022 * baseS, -0.105 * baseS, 0.032 * baseS, 0.095 * baseS, 0xf8fafc, 6);
+      addOrb(parts, 0.02 * baseS, 0.02 * baseS, 0.02 * baseS, -0.105 * baseS, 0.05 * baseS, 0.095 * baseS, 0xb9a0e8);
+    }
   }
 
   const eyeCol = type === 'reaper' ? 0xff2a55 : 0x0f172a;
-  const box = buildSpeciesBody(parts, { spId, spLook, look, teamHex, baseY, s, eyeCol });
-  addRoleKit(parts, { type, spId, box, look, teamHex, baseY, s, hero, shiny });
+  const box = buildSpeciesBody(parts, { spId, spLook, look, teamHex, baseY, s, eyeCol, altColor });
+  addRoleKit(parts, { type, spId, tribe, box, look, teamHex, baseY, s, hero, shiny });
 
   if (vet) {
     if (raft) {

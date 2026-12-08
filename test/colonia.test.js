@@ -11,7 +11,7 @@ import {
   newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap,
   canBuild, canUse, canGather, canResearch, canCapture, canExamine, canInfiltrate, canConvert, canDisband,
   disbandRefund, atPeace, hasMet, dist, techCost, statsOf, templeLevel, templeScore, marketSugar,
-  gatherPop, buildCost, buildPop, score, assignPlayerColors, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
+  gatherPop, buildCost, buildPop, score, assignPlayerColors, unitOf, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
 } from '../server/colonia/rules.js';
 import { coloniaTurns, coloniaHasFriends } from '../server/colonia/index.js';
 import { factsOf } from '../server/turnAlerts.js';
@@ -929,9 +929,38 @@ test('16 regular colonies (Polytopia archetypes + STEEZE anomaly) and mirror-col
     assert.equal(s.players[0].seen.filter(Boolean).length, s.size * s.size, 'sees whole map turn 1');
     assert.equal(unitCost(s, 0, 'grunt'), 1);
     assert.equal(RName(s, 0, 'grunt'), 'Steeze');
+    assert.equal(unitOf('steeze', 'nurse').name, 'Nurse Hikari');
+    assert.equal(unitOf('steeze', 'bomber').name, '$600 Driver');
+    assert.equal(unitOf('steeze', 'reaper').name, 'Cold-Plunge Shoes');
+    assert.equal(unitOf('steeze', 'giant').name, 'Catalogue STEEZE');
     assert.equal(canUse(s, 0, 'garden'), false);
     assert.ok(techCost(s, 0, 'wings') < techCost(s, 1, 'wings'), 'STEEZE keeps roaming branch discount');
     assert.throws(() => apply(s, 0, { k: 'build', what: 'garden', x: 1, y: 2 }), RuleError);
+
+    // Nurse Hikari mends adjacent STEEZE allies +5 HP on endTurn (vs +3 HP for other colonies)
+    const cap = s.mounds[0];
+    const nurse = put(s, 0, cap.x, cap.y + 1, 'nurse');
+    const hurt = put(s, 0, cap.x + 1, cap.y, 'grunt');
+    hurt.hp = 3;
+    hurt.moved = hurt.acted = true; // disable idle Rest heal so only mend applies
+    nurse.moved = nurse.acted = true;
+    apply(s, 0, { k: 'end' });
+    assert.equal(hurt.hp, 8, 'Nurse Hikari heals adjacent STEEZE unit +5 HP');
+
+    // STEEZE descriptions & picks reflect Bachelor Party / Bug Center / Barn lore
+    const nurseCard = describeUnitCard(s, 0, 'nurse', 1);
+    assert.equal(nurseCard.title, 'Nurse Hikari');
+    assert.ok(nurseCard.flavor.includes('patched up'));
+    s.tiles[cap.y * s.size + cap.x + 1] = { t: 'field', res: 'crumb', c: 'steeze', own: 0 };
+    assert.equal(describeGatherCard(s, 0, cap.x + 1, cap.y).title, 'Order Chicken Fingers');
+    assert.equal(describePickChoice('shop', null, false, 'steeze').title, 'Pro Shop');
+    assert.equal(describePickChoice('borders', null, false, 'steeze').title, 'Claim Stall 4');
+    assert.equal(describePickChoice('wall', null, false, 'steeze').title, 'Unpacked Golf Bag');
+    assert.equal(describePickChoice('grow', null, false, 'steeze').title, 'Chicken Fingers');
+    assert.equal(CLIMATE_3D.steeze.grassA, 0x2d7a47);
+    assert.ok(CAP_NAMES.steeze.includes('18th Green'));
+    const steezeNurseGeo = buildUnitGroup({ type: 'nurse', tribe: 'steeze', owner: 0 });
+    assert.ok(steezeNurseGeo.children[0].geometry.attributes.position.count > 0);
   }
 });
 
