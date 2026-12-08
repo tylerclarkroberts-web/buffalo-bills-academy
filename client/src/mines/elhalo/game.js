@@ -9,7 +9,7 @@ import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, 
   makeBleedRing, setBleed, makeWeaponDisplay, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -290,7 +290,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
 
   // ---- the shared world as the server last told us
-  let snap = null, me = null, myId = null, joined = false, joining = false, lastAg = null, prevSt = null;
+  let snap = null, me = null, myId = null, joined = false, joining = false, roaming = false, lastAg = null, prevSt = null;
   let pending = [], sendT = 0, status = 'connecting', infoKey = '';
   // the town's locals: street dogs (fewer on phones; the stuck pair always) and the elote man with his cart
   const nFree = Math.min(DOG_PLANS.length, touch ? DOG_COUNT.phone : DOG_COUNT.free);
@@ -394,7 +394,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.tk) {
       const [x, z, yw, wi] = s.tk;
       if (!truckObj) { truckObj = {}; truck.root.visible = true; }
-      lerpTo(truckObj, x, terrain(x, z), z, yw, s.t);
+      lerpTo(truckObj, x, truckGround(x, z), z, yw, s.t);
       if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi]); truck.show.add(truckGun); truckGunIdx = wi; }
       truckObj.stopped = !!s.tk[4];
     } else if (truckObj) { truckObj = null; truck.root.visible = false; }
@@ -438,10 +438,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (me.st !== 'alive') dmgHits.length = 0;
       prevSt = me.st;
       if (!joined && !joining) joined = true;
+      if (s.ph !== 'lobby') roaming = false;
       // the lobby hands over to the match (and the match, when it ends, back to the lobby)
       if (mode === 'lobby' && s.ph !== 'lobby') enterPlay();
-      else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby') { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
-    } else if (joined && !joining) { joined = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
+      else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby' && !roaming && !me.ready) { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
+    } else if (joined && !joining) { joined = false; roaming = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
     for (const e of s.ev) event(e);
     nightTarget = s.nt ? 1 : 0;
     if (mode === 'loading') setMode('title');
@@ -611,6 +612,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'over') { say('', 0); sfx('death'); }
     else if (k === 'new') { big('OTRA RONDA', 2); }
     else if (k === 'go') { big('¡VÁMONOS!', 2); sfx('beep', true); }
+    else if (k === 'bel') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} TOCÓ LA CAMPANA`, e[1] === myId, '', `${whoEn(e[1])} RANG THE BELL`); sfx('wave'); }
     else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfx('honk'); }
     else if (k === 'tg') {
       if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
@@ -734,7 +736,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   const setMode = (m, extra = {}) => { mode = m; onMode(m, extra); };
   function enterPlay() {
-    vy = 0; say(snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + 2);
+    vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! TOCA LA CAMPANA' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
     setMode('playing'); info();
   }
 
@@ -1029,7 +1031,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.move[0] || s.move[1] || s.look[0] || s.look[1] || dDown || GP_BUTTONS.some((k) => h[k])) padOn = true;
     padMove = mode === 'playing' ? s.move : [0, 0];
     if (mode === 'title') { if (went('jump') || went('pause')) api.start(); }
-    else if (mode === 'lobby') { if (went('jump')) api.ready(!me?.ready); if (went('pause') && me?.host) api.begin(); }
+    else if (mode === 'lobby') { if (went('jump')) api.enter(); if (went('pause') && me?.host) api.begin(); }
     else if (mode === 'paused') { if (went('pause')) api.resume(); }
     else if (mode === 'playing') {
       const lx = s.look[0] * Math.abs(s.look[0]), ly = s.look[1] * Math.abs(s.look[1]); // squared: small corrections near the middle, a full turn at the rim
@@ -1421,7 +1423,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('nadekind', 'text', nadeEs, TR(nadeEs) || (nadeKind === 'frag' ? '✶ PIÑATA' : '◆ STICKY'));
     set('score', 'text', (me?.pts ?? 0).toLocaleString()); set('wave', 'text', String(Math.max(1, snap?.wv || 1)));
     const stTag = (me?.sk || 0) >= L.STREAK.paradoAt ? ` · ★${L.streakTier(me.sk).name}` : '';
-    const leftEs = (snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
+    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · TOCA LA CAMPANA' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
     set('left', 'text', leftEs, TR(leftEs));
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
     set('count', 'text', countEs, TR(countEs));
@@ -1460,14 +1462,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('scope', '.on', scoped()); set('zoombtn', '.show', !!w.zoom && !me?.seat);
     set('hs', '.on', headMark > 0);
     const pr = me?.pr, E = padOn ? 'X' : PAD ? 'ACCIÓN' : 'E', HOLD = padOn ? 'MANTÉN X' : PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
-    const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'swap' ? `${E} · CAMBIAR POR ${pr.label}` : pr.k === 'pickup' ? `${E} · AGARRAR ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : pr.k === 'barrel' || pr.k === 'salsa' ? `${E} · ${pr.label}` : `${E} · ${pr.label} ${pr.cost} PTS`;
+    const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'start' || pr.k === 'barrel' || pr.k === 'salsa' ? `${E} · ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'swap' ? `${E} · CAMBIAR POR ${pr.label}` : pr.k === 'pickup' ? `${E} · AGARRAR ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : `${E} · ${pr.label} ${pr.cost} PTS`;
     set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
     set('actbtn', '.ready', !!pr && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
-    const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? `¡CAÍSTE! QUE TE LEVANTEN · ${me.cd}` : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
+    const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
     set('down', 'text', downEs, TR(downEs));
-    set('bleed', '.on', st === 'downed'); set('bleed', '--k', st === 'downed' ? (me.cd / L.MATCH.downedSecs).toFixed(3) : '0');
+    set('bleed', '.on', false); set('bleed', '--k', '0');
   }
   // What the crosshair is on, worked out once a frame however many callers and touch-moves ask.
   // aimingAt(): a foe or a friend is under it. aimGripNow(): 0..1 for the pad's aim assist, which
@@ -1739,10 +1741,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (f & 1 && !downed && !seated) p.phase += dt * 9; const sw = f & 1 && !downed && !seated ? Math.sin(p.phase) * 0.6 : 0;
       m.legs[0].rotation.x = seated ? -1.4 : sw; m.legs[1].rotation.x = seated ? -1.4 : -sw;
       m.arms[1].rotation.x = f & 16 || p.seat === 2 ? -1.5 - (p.pitch || 0) : -0.9; m.arms[0].rotation.x = f & 16 || seated ? -1.2 : -sw * 0.6;
-      // the bleed-out ring over a downed friend
+      // the revive + ring over a downed friend (never bleeds out)
       if (downed) {
         if (!p.ring) { p.ring = makeBleedRing(); scene.add(p.ring); }
-        p.ring.visible = true; p.ring.position.set(c.x, c.y + 1.5, c.z); p.ring.quaternion.copy(camera.quaternion); setBleed(p.ring, (p.bleed || 0) / 100);
+        p.ring.visible = true; p.ring.position.set(c.x, c.y + 1.5, c.z); p.ring.quaternion.copy(camera.quaternion); setBleed(p.ring, 1);
       } else if (p.ring) p.ring.visible = false;
       if (p.earSteam > 0) {
         p.earSteam -= dt;
@@ -1799,6 +1801,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const ty = me?.seat === 'g' ? yaw : jeepObj?.ty ?? j.yaw, tp = me?.seat === 'g' ? pitch : jeepObj?.tp ?? 0;
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
       jeep.turret.visible = me?.seat !== 'g';
+    }
+    if (world.bellRing) {
+      world.bellRing.visible = snap?.ph === 'lobby';
+      if (world.bellRing.visible) {
+        world.bellRing.material.opacity = 0.55 + 0.3 * Math.sin(tt * 3.5);
+        world.bellRing.scale.setScalar(0.96 + 0.08 * Math.sin(tt * 3.5));
+      }
     }
     world.night?.tick(tt);
     gunFx(dt);
@@ -2016,7 +2025,30 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!PAD) lock();
       enterPlay();
     },
-    async ready(onOff) { const r = await post('/ready', { ready: !!onOff }).catch(() => null); return r?.ok; },
+    async enter() {
+      if (!joined) return false;
+      roaming = true;
+      if (audio) { audio.resume(); audio.music(true); }
+      const r = await post('/ready', { ready: true }).catch(() => null);
+      if (snap?.ph === 'lobby' || !snap) {
+        if (!PAD) lock();
+        enterPlay();
+      }
+      return !!r?.ok;
+    },
+    async backToLobby() {
+      roaming = false;
+      input.fire = false; input.act = false; input.keys.clear(); zoom = false;
+      if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+      await post('/ready', { ready: false }).catch(() => null);
+      if (snap?.ph === 'lobby') { setMode('lobby'); info(); }
+    },
+    async ready(onOff) {
+      if (onOff) return api.enter();
+      roaming = false;
+      const r = await post('/ready', { ready: false }).catch(() => null);
+      return r?.ok;
+    },
     async setDifficulty(id) { const r = await post('/difficulty', { difficulty: id }).catch(() => null); return r?.ok; },
     // the body carries both spellings of the flag: the server reads whichever one it knows
     async setFriendlyFire(on) { const r = await post('/ff', { on: !!on, ff: !!on }).catch(() => null); return r?.ok; },

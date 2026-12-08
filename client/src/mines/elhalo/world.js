@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, CASES, BUFADORA, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, creekX, terrain, groundAt, fortRects, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { GROUNDED } from './models.js';
@@ -186,6 +186,31 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(s > 0 ? x + 1.0 : x - 2.4, s > 0 ? x + 2.4 : x - 1.0, y + 3.2, y + 3.7, z - 2, z + 2, C.rock3);
     for (const dz of [-1.9, 1.9]) box(s > 0 ? x + 1.0 : x - 2.4, s > 0 ? x + 2.4 : x - 1.0, y - 0.5, y + 3.2, z + dz - 0.3, z + dz + 0.3, C.rock3);
   }
+  // supply truck tunnels in the north & south canyon walls: timber-and-stone portal arches over deep dark bore liners
+  for (const tn of TRUCK_TUNNELS) {
+    const y = terrain(tn.x, tn.z), hw = tn.width / 2, H = tn.height, s = tn.nz;
+    const z0 = s < 0 ? tn.z - tn.depth : tn.z, z1 = s < 0 ? tn.z : tn.z + tn.depth;
+    const zf0 = s < 0 ? tn.z - 1.3 : tn.z - 0.05, zf1 = s < 0 ? tn.z + 0.05 : tn.z + 1.3;
+    box(tn.x - hw - 0.75, tn.x - hw, y - 0.5, y + H + 0.7, zf0, zf1, C.rock3);
+    box(tn.x + hw, tn.x + hw + 0.75, y - 0.5, y + H + 0.7, zf0, zf1, C.rock3);
+    box(tn.x - hw - 0.85, tn.x + hw + 0.85, y + H, y + H + 0.55, zf0 - 0.08, zf1 + 0.08, C.wood);
+    box(tn.x - hw - 0.85, tn.x + hw + 0.85, y + H + 0.55, y + H + 0.9, zf0 - 0.08, zf1 + 0.08, C.rock2);
+    box(tn.x - hw - 0.35, tn.x - hw, y - 0.4, y + H + 0.1, z0, z1, [0.06, 0.035, 0.04]);
+    box(tn.x + hw, tn.x + hw + 0.35, y - 0.4, y + H + 0.1, z0, z1, [0.06, 0.035, 0.04]);
+    box(tn.x - hw - 0.35, tn.x + hw + 0.35, y + H, y + H + 0.45, z0, z1, [0.05, 0.03, 0.035]);
+    box(tn.x - hw - 0.2, tn.x + hw + 0.2, y - 0.35, y + 0.02, z0, z1, [0.14, 0.09, 0.07]);
+    box(tn.x - hw - 0.35, tn.x + hw + 0.35, y - 0.4, y + H + 0.45, s < 0 ? z0 : z1 - 0.5, s < 0 ? z0 + 0.5 : z1, [0.02, 0.01, 0.015]);
+  }
+  // plaza trouble bell out front of La Michoacana: ring it during free-roam to kick off wave 1
+  {
+    const by = terrain(START_BELL.x, START_BELL.z);
+    box(START_BELL.x - 0.52, START_BELL.x - 0.38, by - 0.2, by + 2.55, START_BELL.z - 0.08, START_BELL.z + 0.08, C.wood);
+    box(START_BELL.x + 0.38, START_BELL.x + 0.52, by - 0.2, by + 2.55, START_BELL.z - 0.08, START_BELL.z + 0.08, C.wood);
+    box(START_BELL.x - 0.62, START_BELL.x + 0.62, by + 2.4, by + 2.58, START_BELL.z - 0.1, START_BELL.z + 0.1, C.wood);
+    cyl(START_BELL.x, START_BELL.z, 0.34, 0.18, by + 1.8, by + 2.34, [0.88, 0.65, 0.2], 8);
+    cyl(START_BELL.x, START_BELL.z, 0.07, 0.07, by + 1.66, by + 1.82, C.dark, 6);
+    box(START_BELL.x - 0.38, START_BELL.x + 0.38, by + 2.58, by + 2.95, START_BELL.z - 0.04, START_BELL.z + 0.04, [0.95, 0.62, 0.15]);
+  }
   // cacti and dry shrubs, where the map put them (map.js scatters them, so the server stops you at the same ones)
   for (const p of MAP.plants) {
     const { x, z, y } = p;
@@ -263,7 +288,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const col = (bx, bz, nx, nz, s, sideZ) => {
       const qx = bx + nx * 5, qz = bz + nz * 5, [ix, iz] = inside(bx - nx * 0.25, bz - nz * 0.25), yb = terrain(ix, iz), H = ridgeOf(qx, qz) + 2.4 * (fbm2(qx * 0.11, qz * 0.11) - 0.5);
       const cave = sideZ ? Math.max(0, ...caveZ.map((cz) => 1 - smooth((Math.abs(bz - cz) - 2.4) / 2))) : 0;
-      cols.push({ bx, bz, nx, nz, s, qx, qz, yb, H, cave, flute: smooth((fbm2(qx * 0.05 + 1, qz * 0.05) - 0.28) / 0.44),
+      let tun = 0, tunH = 0, tunD = 0;
+      if (Math.abs(nz) > 0.9) for (const tn of TRUCK_TUNNELS) {
+        if (Math.sign(nz) !== tn.nz) continue;
+        const ax = Math.abs(bx - tn.x), hw = tn.width / 2;
+        const w = 1 - smooth((ax - hw) / 1.4);
+        if (w > tun) { tun = w; tunH = tn.height - 0.55 * Math.min(1, ax / (hw + 0.4)) ** 2; tunD = tn.depth; }
+      }
+      cols.push({ bx, bz, nx, nz, s, qx, qz, yb, H, cave, tun, tunH, tunD, flute: smooth((fbm2(qx * 0.05 + 1, qz * 0.05) - 0.28) / 0.44),
         L1: yb + H * (0.34 + 0.1 * fbm2(qx * 0.03 + 5, qz * 0.03)), L2: yb + H * (0.66 + 0.08 * fbm2(qx * 0.03, qz * 0.03 + 7)) });
     };
     for (let k = 0; k < 4; k++) {
@@ -283,7 +315,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         + 0.7 * (fbm2(c.qx * 0.4 + y * 0.13, c.qz * 0.4 + y * 0.31) - 0.5) * up               // lumps
         + 1.6 * smooth((hf - 0.86) / 0.14) ** 2;                                              // the lip rolls over
       d = Math.max(h < 3 ? 0 : -0.35, d);
-      return d * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))); // the spawn caves keep their mouths
+      const baseD = d * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))); // the spawn caves keep their mouths
+      const open = c.tun > 0 ? c.tun * (1 - smooth((h - c.tunH) / 1.0)) * c.tunD : 0;
+      return baseD + open;
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
     const SCRUB = [0.62, 0.56, 0.3];
@@ -390,6 +424,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const shade = sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, shadows });
   const blobs = buildBlobs(scene, shadows);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek });
+  const bellRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.15, 1.45, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffc83a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  bellRing.rotation.x = -Math.PI / 2;
+  bellRing.position.set(START_BELL.x, terrain(START_BELL.x, START_BELL.z) + 0.08, START_BELL.z);
+  scene.add(bellRing);
 
   // One hook a frame, called by the renderer as it starts on this scene: the sky stays centred on the camera (so
   // nothing far away clips), the creek runs, the blob shadows find their feet.
@@ -400,7 +441,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const t = performance.now() / 1000;
     sky.tick(t, camera); creek.tick(t); blobs.tick(night.k);
   };
-  return { water, picado, stations, night, shop, bufadora, shade };
+  return { water, picado, stations, night, shop, bufadora, shade, bellRing };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.

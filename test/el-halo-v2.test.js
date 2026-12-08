@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { OPENINGS, TRUCK, TRUCK_PATH, truckAt, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded } from '../server/elhalo/map.js';
+import { OPENINGS, BOUNDS, TRUCK, TRUCK_PATH, TRUCK_STOPS, TRUCK_TUNNELS, START_BELL, truckAt, fortRects, FORT_DECK, AMMO_SPOTS, NADE_SPOTS, groundAt, terrain, wallDist, insideSolid, collide, inCanyon, rng as seeded } from '../server/elhalo/map.js';
 
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 // a match past the lobby, at the start of wave n, nobody spawning unless we say so
@@ -119,8 +119,12 @@ test('sword lunges and slices; the hammer lunges and slams everything around it'
   assert.equal(L.tryFire(p.P, 100), true); assert.equal(p.P.weapons.martillo.mag, L.WEAPONS.martillo.mag - 1);
 });
 
-test('the supply truck: comes through for ~20s between waves, nothing spawns, walk up (or press ACTION) for the next gun', () => {
-  assert.ok(TRUCK.secs > 18 && TRUCK.secs < 24, `truck takes ${TRUCK.secs.toFixed(1)}s`);
+test('the supply truck: comes out the north tunnel, stays 7s at each stop, leaves via the south tunnel', () => {
+  assert.ok(TRUCK.secs > 24 && TRUCK.secs < 32, `truck takes ${TRUCK.secs.toFixed(1)}s`);
+  assert.ok(TRUCK_STOPS.every((s) => s.secs === 7), '7s stops (+3s)');
+  assert.equal(TRUCK_TUNNELS.length, 2);
+  assert.ok(truckAt(0).z < BOUNDS.z0 && Math.abs(truckAt(0).x - TRUCK_TUNNELS[0].x) < 1, 'starts inside north tunnel');
+  assert.ok(truckAt(TRUCK.secs).z > BOUNDS.z1 && Math.abs(truckAt(TRUCK.secs).x - TRUCK_TUNNELS[1].x) < 1, 'exits inside south tunnel');
   for (let t = 0; t < TRUCK.secs; t += 0.25) { const k = truckAt(t); if (!inCanyon(k.x, k.z, 0.5)) continue; /* the truck enters and leaves through the canyon mouths */ assert.ok(!insideSolid({ x: k.x, y: terrain(k.x, k.z) + 1, z: k.z }), `truck path clear at ${t}`); }
   const m = at(1, ['t', 'j'], { quiet: false }); m.calm = true;
   m.queue = []; for (const e of m.enemies) e.dead = true; m.tick(0.1); m.tick(0.1);
@@ -147,26 +151,26 @@ test('the supply truck: comes through for ~20s between waves, nothing spawns, wa
   assert.ok(j.slots.includes('agujas'), 'ACTION at the truck');
 });
 
-test('bleed-out: downed players have a visible clock; run out and you are out until the next wave', () => {
+test('no bleed-out timer: downed players stay revivable until revived, wave clear, or team wipe', () => {
   const m = at(3, ['t', 'j'], { quiet: true }); m.calm = false;
   const t = put(m, 't', 0, 0); put(m, 'j', 10, 10);
   t.P.shield = 0; m.hurtPlayer(t, 999, null, null, 'test');
   assert.equal(t.state, 'downed');
-  run(m, 5); const row = m.snapshot().pl.find((r) => r[0] === 't');
-  assert.ok(row[15] > 60 && row[15] < 85, `bleed ring ${row[15]}%`);
-  assert.ok(m.personal('t').cd > 10, 'and a countdown');
-  run(m, L.MATCH.downedSecs);
-  assert.equal(t.state, 'dead'); assert.equal(t.until, Infinity, 'no respawn mid-wave');
-  run(m, 30); assert.equal(t.state, 'dead', 'still out');
-  // the wave ends: the truck comes and the dead are back for it, with the starting guns
-  t.slots = ['laser', 'pistol'];
+  assert.equal(t.until, Infinity, 'no bleed-out expiration');
+  run(m, 65);
+  assert.equal(t.state, 'downed', 'still revivable after over a minute');
+  const row = m.snapshot().pl.find((r) => r[0] === 't');
+  assert.equal(row[15], 100, 'full revive ring');
+  assert.equal(m.personal('t').cd, 0, 'no countdown timer');
+  // a teammate can revive them at any time
+  put(m, 'j', 1, 0);
+  m.input('j', { p: [1, m.players.get('j').y, 0], act: true }, (clock += 200)); run(m, L.MATCH.reviveSecs + 0.3);
+  assert.equal(t.state, 'alive', 'revived after long wait');
+  // or if downed when the wave ends, they get back up for the truck
+  t.P.shield = 0; m.hurtPlayer(t, 999, null, null, 'test');
+  assert.equal(t.state, 'downed');
   m.emptyWave = false; m.queue = []; m.enemies = []; m.tick(0.1);
-  assert.equal(m.phase, 'truck'); assert.equal(t.state, 'alive'); assert.deepEqual(t.slots, L.START_WEAPONS);
-  // a downed player revived in time keeps going
-  const m2 = at(3, ['t', 'j']); const a = put(m2, 't', 0, 0), b = put(m2, 'j', 1, 0);
-  a.P.shield = 0; m2.hurtPlayer(a, 999, null, null, 'test'); run(m2, 10);
-  m2.input('j', { p: [b.x, b.y, b.z], act: true }, (clock += 200)); run(m2, L.MATCH.reviveSecs + 0.3);
-  assert.equal(a.state, 'alive');
+  assert.equal(m.phase, 'truck'); assert.equal(t.state, 'alive');
 });
 
 test('every building is wide open: no boards, nothing to nail, shoot and climb through any window', () => {
@@ -305,12 +309,12 @@ test('ammo drops from enemies, and a box tops up every gun you carry', () => {
   assert.equal(L.ammoPack('rifle'), Math.ceil(L.WEAPONS.rifle.reserve / 3)); assert.equal(L.ammoPack('machete'), 0);
 });
 
-test('the lobby: a live roster with ready toggles, host start, a countdown; looks saved, shown to everyone; late joiners', () => {
+test('the lobby: enter free-roam to walk/play, trigger waves via host start or plaza bell; late joiners', () => {
   const saved = { t: [1, 2, 3, 0, 2, 5, 1] };
   const m = new Match({ rnd: seeded(2), looks: (id) => saved[id] || L.DEFAULT_LOOK });
   m.join('t', { name: 'T' }); m.join('j', { name: 'J' });
   assert.equal(m.phase, 'lobby'); assert.equal(m.host, 't', 'first in hosts');
-  run(m, 30); assert.equal(m.phase, 'lobby', 'nobody starts without being ready');
+  run(m, 30); assert.equal(m.phase, 'lobby', 'nobody starts without triggering it');
   let s = m.snapshot(); const row = (id) => s.pl.find((r) => r[0] === id);
   assert.equal(row('t')[19], '1230251', 'saved look is used'); assert.equal(row('j')[19], L.lookStr(L.DEFAULT_LOOK));
   assert.equal(row('t')[7] & 128, 128, 'host flag'); assert.equal(s.host, 't');
@@ -318,7 +322,20 @@ test('the lobby: a live roster with ready toggles, host start, a countdown; look
   m.setReady('t', true); s = m.snapshot(); assert.equal(row('t')[18], 1); assert.equal(m.phase, 'lobby');
   m.setLook('j', [3, 3, 5, 3, 0, 0, 2, 99]); s = m.snapshot(); assert.equal(row('j')[19], '3353002', 'edits show live (and junk is trimmed)');
   assert.deepEqual(L.cleanLook([99, -4, 'x', null]), [0, 0, 0, 0, 1, 0, 0], 'anything out of range falls back');
-  m.setReady('j', true); assert.equal(m.phase, 'break', 'all ready: countdown'); assert.ok(m.phaseUntil - m.t <= L.MATCH.lobbyCountdown);
+  // entering free-roam keeps phase === 'lobby' so everyone can walk and mess around until waves are triggered
+  m.setReady('j', true); assert.equal(m.phase, 'lobby', 'all entered: free-roam in canyon');
+  const roamer = m.players.get('j');
+  m.input('j', { p: [roamer.x, roamer.y, roamer.z], ev: [['g', roamer.x, roamer.y + EYE, roamer.z, 'frag']] }, (clock += 100));
+  assert.equal(m.nades.length, 1, 'free-roamers can throw pinatas while waiting');
+  // walking up to the plaza bell and pressing ACTION starts the waves
+  put(m, 'j', START_BELL.x, START_BELL.z);
+  m.tick(0.1);
+  assert.equal(m.personal('j').pr?.k, 'start', 'bell prompt offered during free-roam');
+  m.input('j', { p: [START_BELL.x, terrain(START_BELL.x, START_BELL.z), START_BELL.z], act: true }, (clock += 100));
+  m.tick(0.1);
+  assert.equal(m.phase, 'break', 'ringing the bell starts the wave countdown');
+  assert.equal(m.nades.length, 0, 'warmup grenades cleared when waves start');
+  assert.ok(m.phaseUntil - m.t <= L.MATCH.lobbyCountdown);
   run(m, L.MATCH.lobbyCountdown + 0.2); assert.equal(m.phase, 'wave'); assert.equal(m.wave, 1);
   // a late joiner: joins the running wave alive, with the saved look; the snapshot already has everything
   const k = m.join('k', { name: 'K', look: [2, 0, 1, 2, 1, 3, 0] }); assert.ok(k.ok); assert.equal(m.players.get('k').state, 'alive');
@@ -329,9 +346,9 @@ test('the lobby: a live roster with ready toggles, host start, a countdown; look
   const m2 = new Match({ rnd: seeded(2) }); m2.join('a', { name: 'A' }); m2.join('b', { name: 'B' });
   assert.ok(m2.begin('a').ok); assert.equal(m2.phase, 'break');
   // match over: back to the lobby, ready flags cleared
-  for (const p of m2.players.values()) { p.state = 'downed'; p.until = m2.t + 99; }
+  for (const p of m2.players.values()) { p.state = 'downed'; p.until = Infinity; }
   m2.wave = 3; m2.phase = 'wave'; m2.tick(0.1); assert.equal(m2.phase, 'over'); run(m2, L.MATCH.overSecs + 0.2);
   assert.equal(m2.phase, 'lobby'); assert.ok([...m2.players.values()].every((p) => !p.ready));
-  // in the lobby, shots and grenades do nothing
+  // in the 2D lobby before clicking ENTER (!p.ready), shots and grenades do nothing
   const a = m2.players.get('a'); const before = a.P.nades.frag; m2.input('a', { ev: [['g', a.x, a.y + EYE, a.z, 'frag']] }, (clock += 100)); assert.equal(a.P.nades.frag, before);
 });

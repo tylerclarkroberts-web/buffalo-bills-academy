@@ -106,16 +106,22 @@ test('the horde: luchadors rush, mariachis shoot, farmers soak, priests bless; w
   assert.ok(L.waveRoster(4, 1, seeded(7)).includes('padre'));
   assert.ok(!L.waveRoster(4, 1, seeded(7)).includes('chupacabra') && L.waveRoster(5, 1, seeded(7)).includes('chupacabra'), 'chupacabras from wave 5');
   for (let n = 1; n < 20; n++) {
-    assert.ok(L.waveSize(n + 1) > L.waveSize(n) || L.waveSize(n) === 90, `wave ${n + 1} is bigger (until the cap)`);
-    assert.ok(L.waveScale(n + 1).hp > L.waveScale(n).hp, `wave ${n + 1} is tougher`);
+    assert.ok(L.waveSize(n + 1) > L.waveSize(n) || L.waveSize(n) === 120, `wave ${n + 1} is bigger (until the cap)`);
+    assert.equal(L.waveScale(n + 1).hp, L.waveScale(n).hp, `wave ${n + 1} keeps consistent enemy HP`);
+    assert.equal(L.waveScale(n + 1).damage, L.waveScale(n).damage, `wave ${n + 1} keeps consistent enemy damage`);
+    assert.equal(L.waveScale(n + 1).speed, L.waveScale(n).speed, `wave ${n + 1} keeps consistent enemy speed`);
     assert.ok(L.waveScale(n + 1).gap <= L.waveScale(n).gap, `wave ${n + 1} comes faster`);
   }
   assert.ok(L.waveSize(5, 3) > L.waveSize(5, 1), 'more players, more enemies');
-  // each extra player adds 10% (rounded); the base curve and the 90 cap are unchanged
+  // each extra player adds 10% (rounded); the base curve is unchanged and the cap is 120
   assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 1)), [9, 25, 57]);
   assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 2)), [10, 28, 63]);
   assert.deepEqual([1, 5, 10].map((n) => L.waveSize(n, 4)), [12, 33, 74]);
-  assert.equal(L.waveSize(20, 8), 90);
+  assert.equal(L.waveSize(20, 8), 120);
+  // tuned close-range shotguns and faster reloads
+  assert.ok(L.WEAPONS.escopeta.pellets * L.WEAPONS.escopeta.damage >= 200, 'escopeta hits hard point-blank');
+  assert.ok(L.WEAPONS.escopetita.pellets * L.WEAPONS.escopetita.damage >= 170, 'escopetita hits hard up close');
+  assert.ok(L.WEAPONS.rifle.reload <= 1.3 && L.WEAPONS.escopeta.reload <= 1.7 && L.WEAPONS.cohetes.reload <= 2.1, 'faster reloads');
   assert.equal(L.waveRoster(6, 2, seeded(7)).length, L.waveSize(6, 2));
   assert.ok(L.killPoints('luchador', 'melee') > L.killPoints('luchador', 'gun'));
   assert.equal(L.waveBonus(3), 150);
