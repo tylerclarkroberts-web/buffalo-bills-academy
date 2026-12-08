@@ -67,6 +67,8 @@ export const BUILDINGS = [
 export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: 'top' }, { x0: 11.5, x1: 16.5, z0: 6.65, z1: 7.5, h: 1.15, glass: 'front' }];
 // the elote man and his cart, out front of La Michoacana on the creek side. Harmless scenery: no collider, nobody aims at him.
 export const ELOTE = { x: 7.5, z: 11, yaw: Math.PI * 0.75, range: 2.4 };
+// the plaza trouble bell out front of La Michoacana: ring it during free-roam to kick off wave 1
+export const START_BELL = { x: 4.8, z: 3.0, range: 2.3 };
 // forts at each end (cover, a roof deck you reach by an outside stair; no boards). s=+1 north, s=-1 south (turned round).
 export const FORTS = [
   { id: 'norte', name: 'FORTÍN NORTE', en: 'NORTH FORT', s: 1 },
@@ -107,8 +109,16 @@ export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8]
 export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40]];
 export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, 52], [0, -52], [12, 44]];
 export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
-// ---- the supply truck's drive through the canyon: in from the north caves, two stops, out the south end
-export const TRUCK_PATH = [[11, -68], [11, -44], [9, -30], [7.5, -18], [3, -4], [-1, 10], [-1, 22], [1.5, 37], [-14, 45], [-15, 68]];
+// ---- the supply truck's drive through the canyon: in from the north tunnel, two stops, out the south tunnel
+export const TRUCK_TUNNELS = [
+  { id: 'norte', x: 11, z: BOUNDS.z0, nz: -1, width: 4.4, height: 4.6, depth: 9 },
+  { id: 'sur', x: -14.8, z: BOUNDS.z1, nz: 1, width: 4.4, height: 4.6, depth: 9 },
+];
+export const TRUCK_PATH = [[11, -70], [11, -44], [9, -30], [7.5, -18], [3, -4], [-1, 10], [-1, 22], [1.5, 37], [-14, 45], [-15.09, 70]];
+export const truckGround = (x, z) => terrain(
+  Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, x)),
+  Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, z)),
+);
 
 // ---- static geometry. Every box: { x0,x1,y0,y1,z0,z1, k: kind, b: owner id, solid, sill? }
 function sideSegs(len, openings) { // split a wall side into solid runs between the openings
@@ -209,7 +219,7 @@ function buildStatic() {
   // crates, La Bufadora, the jeep, the truck's road, where people, the horde and pickups appear, and whatever was
   // scattered before it. `stops` are their colliders.
   const plants = [], talus = [], stops = [];
-  const taken = [...circles.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.3 })), { x: ELOTE.x, z: ELOTE.z, r: 2.2 }, { x: BUFADORA.x, z: BUFADORA.z, r: BUFADORA.r + 1.2 }, { x: JEEP_SPAWN.x, z: JEEP_SPAWN.z, r: 3 },
+  const taken = [...circles.map((c) => ({ x: c.x, z: c.z, r: c.r + 0.3 })), { x: ELOTE.x, z: ELOTE.z, r: 2.2 }, { x: START_BELL.x, z: START_BELL.z, r: 1.6 }, { x: BUFADORA.x, z: BUFADORA.z, r: BUFADORA.r + 1.2 }, { x: JEEP_SPAWN.x, z: JEEP_SPAWN.z, r: 3 },
     ...BUILDINGS.map((b) => ({ x: b.buy.x, z: b.buy.z, r: 1 })), ...[...PLAYER_SPAWNS, ...ENEMY_SPAWNS, ...AMMO_SPOTS, ...NADE_SPOTS].map(([x, z]) => ({ x, z, r: 1.4 }))];
   const road = TRUCK_PATH.slice(1).map(([x, z], i) => [{ x: TRUCK_PATH[i][0], z: TRUCK_PATH[i][1] }, { x, z }]);
   const free = (x, z, r) => taken.every((q) => Math.hypot(q.x - x, q.z - z) > q.r + r) && !road.some(([a, b]) => segHitsRect(a, b, { x0: x, x1: x, z0: z, z1: z }, r + 1.6));
@@ -292,7 +302,7 @@ export const CHOKE_SPOTS = [
   }),
 ];
 
-export const TRUCK_STOPS = [{ at: 3, secs: 4 }, { at: 6, secs: 4 }]; // stop at these path points
+export const TRUCK_STOPS = [{ at: 3, secs: 7 }, { at: 6, secs: 7 }]; // stop at these path points
 export const TRUCK_SPEED = 11;
 function truckPlan() {
   const legs = []; let t = 0;
