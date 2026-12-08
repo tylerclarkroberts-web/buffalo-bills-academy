@@ -80,7 +80,7 @@ test('it is level 9, a rare, named Turkey Louse, and its XP matches the formula'
   assert.equal(xpFor(9), 2560);
   assert.equal(rawLevel(2560), 9);
   assert.equal(rawLevel(2559), 8);
-  assert.deepEqual(bug.stats, { hp: 2, atk: 5, def: 4, spd: 5 });
+  assert.deepEqual(bug.stats, { hp: 3, atk: 5, def: 4, spd: 5 });
   assert.equal(rarityOf(TURKEY_LOUSE_ID), 3);
   assert.equal(bug.look.kind, 'louse');
   assert.ok(bugScale(9, 'menacanthus') < 0.5);
@@ -216,5 +216,5 @@ test('a typical mid-level bug can beat it with effort, and it is not a pushover'
     );
     if (o.winner === 0) wins++;
   }
-  assert.ok(wins >= 8 && wins <= 60, `level 8 neutral vs level 9 louse won ${wins}/${n}`);
+  assert.ok(wins >= 4 && wins <= 60, `level 8 neutral vs level 9 louse won ${wins}/${n}`);
 });

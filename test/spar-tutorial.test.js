@@ -4,7 +4,6 @@ import { readBarnUrl, barnUrl } from '../client/src/barn/circuitNav.js';
 import {
   LOANERS,
   SPAR_LESSONS,
-  armSparBluff,
   buildSparBoutView,
   createSparSession,
   explainSparMath,
@@ -62,14 +61,7 @@ test('all 5 Coach Deb Pugh guided drills complete cleanly when following the pro
       const v1 = buildSparBoutView(s);
       assert.equal(v1.spar.coach.target, 'surge');
       assert.ok(v1.surge);
-      stepSparSession(s, 'surge:signature');
-    } else if (lesson.id === 'bluff') {
-      assert.equal(v0.spar.coach.target, 'bluff');
-      assert.equal(armSparBluff(s), true);
-      const v1 = buildSparBoutView(s);
-      assert.equal(v1.bluff.active, true);
-      assert.equal(v1.spar.coach.target, 'any');
-      stepSparSession(s, 'basic');
+      stepSparSession(s, 'surge:capstone');
     } else {
       assert.ok(v0.spar.coach.target);
       stepSparSession(s, v0.spar.coach.target);
@@ -82,7 +74,7 @@ test('all 5 Coach Deb Pugh guided drills complete cleanly when following the pro
   }
 });
 
-test('explainSparMath documents Defense-to-Agility switch on Pierce and active bonuses', () => {
+test('explainSparMath documents DEF mitigation, Pierce Def-cap, 2x/0.5x type math and active bonuses', () => {
   const you = fighterFromPen(LOANERS[1], {
     level: 7,
     gear: 0.05,
@@ -95,12 +87,27 @@ test('explainSparMath documents Defense-to-Agility switch on Pierce and active b
   const S = startBout(you, shellTarget, 'spar:math-test');
 
   const strikeMath = explainSparMath(S, 0, 'basic');
-  assert.match(strikeMath.dodgeLine, /Def/);
+  assert.match(strikeMath.dodgeLine, /DEF.*cuts damage/);
   assert.ok(strikeMath.favouredIncludes.includes('Condition'));
   assert.ok(strikeMath.bonuses.some((line) => line.includes('Store gear')));
   assert.ok(strikeMath.bonuses.some((line) => line.includes('Gym: +5% dmg')));
   assert.ok(strikeMath.bonuses.some((line) => line.includes('Honey Drop')));
 
   const pierceMath = explainSparMath(S, 0, 'technique');
-  assert.match(pierceMath.dodgeLine, /pierces Def → tests .* Agility/);
+  assert.match(pierceMath.dodgeLine, /pierces Def.*tests SPD/);
+});
+
+test('custom 4-move loadout from any roster bug works in free spar', () => {
+  const customMoves = ['basic', 'capstone', 'parry', 'interrupt'];
+  const you = fighterFromPen({ species: 'pyrops', name: 'Lantern Lab', level: 10 }, {
+    level: 10,
+    battle: { stance: 'aggressive', moves: customMoves },
+  });
+  const them = pickDummyFor('pyrops', 'even', 10);
+  const s = createSparSession({ you, them, seed: 'spar:custom-deck' });
+  const v = buildSparBoutView(s);
+  assert.deepEqual(v.moves.map((m) => m.id), customMoves);
+  stepSparSession(s, 'interrupt');
+  assert.equal(s.S.round, 1);
+  assert.ok(s.S.rounds.length >= 1);
 });

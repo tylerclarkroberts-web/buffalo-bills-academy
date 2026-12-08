@@ -114,7 +114,10 @@ test('one rebuild in fifteen is botched: same bill, and a quirk for good', (t) =
   const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
   assert.ok(mean(hits('berserk', 0)) > mean(hits(undefined, 0)) * 1.15 && mean(hits('berserk', 1)) > mean(hits(undefined, 1)) * 1.1, 'a berserk bug hits harder and is hit harder');
   assert.ok(fights('berserk').every((b) => b.rounds.every((r) => r.by !== 0 || r.effect !== 'heal' || r.type !== 'move')), 'and never stops to heal');
-  const pct = (a, p) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * p)], wild = hits('haywire', 0), usual = hits(undefined, 0);
+  const pct = (a, p) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * p)];
+  const onlyBasic = { ...clean, battle: { stance: 'balanced', moves: ['basic'] } };
+  const basicHits = (quirk) => Array.from({ length: 40 }, (_, i) => simulateBout({ ...onlyBasic, botched: quirk }, onlyBasic, `q${i}`)).flatMap((b) => b.rounds.filter((r) => r.by === 0 && r.type === 'move' && r.moveId === 'basic' && r.hit && r.dmg > 0).map((r) => r.dmg));
+  const wild = basicHits('haywire'), usual = basicHits(undefined);
   assert.ok(pct(wild, 0.9) > pct(usual, 0.9) * 1.2 && pct(wild, 0.1) < pct(usual, 0.1), 'a haywire bug hits anywhere from a tap to a wallop');
   for (const quirk of QUIRKS) { const p = line({ ...clean, botched: quirk }, clean); assert.ok(p > 0.2 && p < 0.6, `${quirk} is a handicap or a gamble, never a gift: ${p}`); }
 });

@@ -1,106 +1,120 @@
 import { BY_ID, ABILITY_LEVELS, LEVEL_CAP } from './creatures.js';
-import { TYPES, typeOf } from './bug-types.js';
+import { TYPES, typeOf, rarityOf } from './bug-types.js';
 
-export const MOVE_IDS = ['basic', 'technique', 'signature', 'tactic', 'capstone'];
+export const MOVE_IDS = ['basic', 'technique', 'coverage', 'capstone'];
+export const LOADOUT_MAX = 4;
+const STEEZE_MOVE_IDS = ['basic', 'technique', 'signature', 'tactic', 'capstone'];
+const STEEZE_LEVELS = [1, 1, 4, 7, 10];
+
 export const STANCES = {
-  balanced: { id: 'balanced', name: 'Balanced', description: 'Left alone, it rotates through its specials as they come ready. Normal damage and defence.', damage: 1, taken: 1 },
-  aggressive: { id: 'aggressive', name: 'Aggressive', description: 'Left alone, it reaches for piercing and venom first. Deal and take 8% more direct attack damage.', damage: 1.08, taken: 1.08 },
+  balanced: { id: 'balanced', name: 'Balanced', description: 'Left alone, it picks its strongest type matchup and rotates cooldowns. Normal damage and defence.', damage: 1, taken: 1 },
+  aggressive: { id: 'aggressive', name: 'Aggressive', description: 'Left alone, it reaches for piercing, venom and heavy hits first. Deal and take 8% more direct attack damage.', damage: 1.08, taken: 1.08 },
   defensive: { id: 'defensive', name: 'Defensive', description: 'Left alone, it heals and guards first. Deal and take 8% less direct attack damage.', damage: 0.92, taken: 0.92 },
 };
 
-// The first three names stay with their species; effects and new moves share a small combat vocabulary.
+// Visible power bonus printed directly on every move card by rarity tier (zero invisible damage perks).
+export const RARITY_POWER_BONUS = { 1: 0, 2: 2, 3: 4, 4: 7 };
+
+// Per-species kit: [basicAnim, techEff, techAnim, covType, covEff, covAnim, capstoneName, capEff, capAnim].
+// Every species' 3 original names (bugs.js abilities) sit at basic/technique/coverage, plus its capstone.
+// Coverage (`tier 2`, Lv 4) always carries an off-type that beats at least one of the species' natural counters.
 const KITS = {
-  ceroplophana: ['guard', 'pierce', 'Horn Feint', 'weaken', 'Sumatran Second Wind', 'heal'],
-  bocydium: ['heal', 'weaken', 'Orbital Shell', 'guard', 'Globe Drill', 'pierce'],
-  phrictus: ['guard', 'weaken', 'Dragon Sap', 'heal', 'Five-Point Lance', 'pierce'],
-  pyrops: ['pierce', 'weaken', 'Longan Sip', 'heal', 'Lantern Shield', 'guard'],
-  graphocephala: ['weaken', 'venom', 'Striped Shelter', 'guard', 'Meadow Renewal', 'heal'],
-  umbonia: ['pierce', 'guard', 'Thorn Warning', 'spines', 'Sapling Revival', 'heal'],
-  trachelophorus: ['guard', 'pierce', 'Neck Sway', 'weaken', 'Rolled-Leaf Rest', 'heal'],
-  eupholus: ['pierce', 'guard', 'Blue Scale Dazzle', 'weaken', 'Weevil Recovery', 'heal'],
-  pachyrhynchus: ['guard', 'pierce', 'Prism Dazzle', 'weaken', 'Island Renewal', 'heal'],
-  platymeris: ['venom', 'drain', 'Two-Spot Threat', 'weaken', 'Assassin Carapace', 'guard'],
-  acanthaspis: ['pierce', 'heal', 'Ant-Cloak Screen', 'guard', 'Assassin Secretion', 'venom'],
-  helicopsyche: ['weaken', 'heal', 'Pebble Bastion', 'guard', 'Spiral Lance', 'pierce'],
-  chrysochroa: ['weaken', 'pierce', 'Jewel Carapace', 'guard', 'Summer Renewal', 'heal'],
-  lamprima: ['guard', 'heal', 'Stag Threat', 'weaken', 'Golden Mandible Drill', 'pierce'],
-  onymacris: ['guard', 'heal', 'Dune Dazzle', 'weaken', 'Desert Piercer', 'pierce'],
-  brachinus: ['venom', 'pierce', 'Warning Crackle', 'weaken', 'Pressure Shield', 'bounce'],
-  phrixothrix: ['heal', 'weaken', 'Railway Carapace', 'guard', 'Red-Light Lance', 'pierce'],
-  macrodontia: ['pierce', 'weaken', 'Gallery Shelter', 'guard', 'Longhorn Recovery', 'heal'],
-  sagra: ['weaken', 'pierce', 'Vine Shelter', 'guard', 'Leaf-Sap Renewal', 'heal'],
-  manticora: ['weaken', 'pierce', 'Dune Carapace', 'guard', 'Nightfall Recovery', 'heal'],
-  heteropteryx: ['weaken', 'spines', 'Jungle Sap', 'heal', 'Nymph Spike', 'pierce'],
-  mantispa: ['heal', 'guard', 'Lacewing Feint', 'weaken', 'Lightning Pincer', 'pierce'],
-  nemoptera: ['weaken', 'heal', 'Spoon-Wing Shield', 'guard', 'Lacewing Needle', 'pierce'],
-  pseudocreobotra: ['weaken', 'pierce', 'Petal Shelter', 'guard', 'Flower Renewal', 'heal'],
-  deroplatys: ['guard', 'weaken', 'Forest Renewal', 'heal', 'Dead-Leaf Ambush', 'pierce'],
-  empusa: ['weaken', 'pierce', 'Conehead Guard', 'guard', 'Night-Sap Recovery', 'heal'],
-  polyphylla: ['guard', 'pierce', 'Pine-Scent Feint', 'weaken', 'Forest Rest', 'heal'],
-  phanaeus: ['heal', 'guard', 'Rainbow Dazzle', 'weaken', 'Scarab Horn Drill', 'pierce'],
-  lethocerus: ['pierce', 'guard', 'Pond Recovery', 'heal', 'Water-Bug Venom', 'venom'],
-  sphaerocoris: ['venom', 'guard', 'Painted Warning', 'weaken', 'Picasso Recovery', 'heal'],
-  pheropsophus: ['venom', 'pierce', 'Miidera Warning', 'weaken', 'Pressure Chamber', 'guard'],
-  melanophila: ['pierce', 'weaken', 'Charred Bark', 'guard', 'Fresh Burn', 'heal'],
-  solenopsis: ['venom', 'guard', 'Mound Rally', 'heal', 'Unconquered', 'pierce'],
-  pyrrhocoris: ['guard', 'weaken', 'Lime Tree Huddle', 'heal', 'Extra Instar', 'pierce'],
-  brevisana: ['weaken', 'pierce', 'Thorn Perch', 'guard', 'Midday Chorus', 'heal'],
-  micronecta: ['weaken', 'heal', 'Shallows', 'guard', 'Calibration Check', 'pierce'],
-  bertholdia: ['jam', 'guard', 'Wake Forest', 'heal', 'Highest Click Rate', 'pierce'],
-  gromphadorhina: ['guard', 'weaken', 'Glass Climb', 'heal', 'Breeding Rights', 'pierce'],
-  gryllotalpa: ['pierce', 'weaken', 'Resonator Bulb', 'guard', 'Sunset Solo', 'heal'],
-  dytiscus: ['pierce', 'guard', 'Wet Road Landing', 'weaken', 'Bubble Breath', 'heal'],
-  notonecta: ['pierce', 'weaken', 'Drag Reduction', 'guard', 'A Hundred and Twenty Days', 'heal'],
-  gyrinus: ['weaken', 'guard', 'Bubble Gill', 'heal', 'Split Sight', 'pierce'],
-  halobates: ['weaken', 'pierce', 'Storm Drift', 'guard', 'Plastic Jug Nursery', 'heal'],
-  phloeodes: ['guard', 'pierce', 'Eight Good Years', 'heal', 'Dead Weight', 'weaken'],
-  photuris: ['weaken', 'pierce', 'Dusk Patrol', 'guard', 'Rover for Supper', 'drain'],
-  arachnocampa: ['weaken', 'pierce', 'Midge Supper', 'heal', 'Silk Hammock', 'guard'],
-  myrmeleon: ['pierce', 'weaken', 'Backward Shuffle', 'guard', 'Cocoon of Sand', 'heal'],
-  odontomachus: ['pierce', 'guard', 'Four Trigger Hairs', 'weaken', 'Another Nest', 'heal'],
-  dasymutilla: ['venom', 'guard', 'Warning Squeak', 'weaken', 'Nectar Stop', 'heal'],
-  peruphasma: ['venom', 'pierce', 'Stands Very Still', 'guard', 'Schinus Leaves', 'heal'],
-  ampulex: ['venom', 'pierce', 'Half an Antenna', 'drain', 'One Egg', 'egg'],
-  dryococelus: ['guard', 'pierce', 'Ball\'s Pyramid', 'heal', 'Twenty-Four Left', 'weaken'],
-  megachile: ['pierce', 'weaken', 'Sealed With Resin', 'guard', 'Bacan Nectar', 'heal'],
-  meganeura: ['pierce', 'weaken', 'Stephanian Rest', 'heal', 'Seventy Centimetres', 'guard'],
-  steeze: ['flourish', 'flourish', 'Flex his big calves', 'flourish', 'Order chicken fingers at a restaurant', 'flourish'],
-  colobopsis: ['venom', 'guard', 'Epiphyte Graze', 'heal', 'Sixty Metres Up', 'pierce'],
-  menacanthus: ['venom', 'guard', 'Turkey Ruff', 'weaken', 'Will Not Come Off', 'heal'],
+  // Flier (weak to ambush, dazzle, sonic)
+  phrictus:       ['horn',  'guard',  'shell',  'dazzle',  'weaken', 'beam',   'Five-Point Lance',       'pierce', 'lance'],
+  pyrops:         ['lance', 'pierce', 'lance',  'dazzle',  'weaken', 'beam',   'Longan Sip',             'heal',   'mend'],
+  nemoptera:      ['dive',  'weaken', 'dive',   'dazzle',  'guard',  'beam',   'Lacewing Needle',        'pierce', 'lance'],
+  mantispa:       ['slash', 'guard',  'slash',  'dazzle',  'drain',  'beam',   'Lightning Pincer',       'pierce', 'jaws'],
+  polyphylla:     ['dive',  'guard',  'shell',  'brawler', 'pierce', 'horn',   'Forest Rest',            'heal',   'mend'],
+  megachile:      ['jaws',  'pierce', 'jaws',   'brawler', 'guard',  'shell',  'Bacan Nectar',           'heal',   'mend'],
+  // Brawler (weak to flier, toxic, water)
+  ceroplophana:   ['horn',  'guard',  'shell',  'shell',   'pierce', 'horn',   'Sumatran Second Wind',   'heal',   'mend'],
+  lamprima:       ['jaws',  'guard',  'shell',  'dazzle',  'weaken', 'beam',   'Eucalypt Rest',          'heal',   'mend'],
+  macrodontia:    ['jaws',  'pierce', 'jaws',   'ambush',  'weaken', 'shadow', 'Longhorn Recovery',      'heal',   'mend'],
+  manticora:      ['jaws',  'weaken', 'shadow', 'ambush',  'pierce', 'jaws',   'Nightfall Recovery',     'heal',   'mend'],
+  trachelophorus: ['horn',  'guard',  'horn',   'ambush',  'pierce', 'shadow', 'Rolled-Leaf Rest',       'heal',   'mend'],
+  odontomachus:   ['jaws',  'pierce', 'jaws',   'sonic',   'guard',  'sonic',  'Another Nest',           'heal',   'mend'],
+  // Shell (weak to brawler, ambush, fire)
+  eupholus:       ['horn',  'guard',  'shell',  'dazzle',  'weaken', 'beam',   'Blue Scale Lance',       'pierce', 'lance'],
+  pachyrhynchus:  ['beam',  'guard',  'shell',  'water',   'weaken', 'wave',   'Island Piercer',         'pierce', 'lance'],
+  helicopsyche:   ['shell', 'weaken', 'shell',  'water',   'guard',  'wave',   'Spiral Lance',           'pierce', 'lance'],
+  onymacris:      ['shell', 'guard',  'shell',  'water',   'weaken', 'wave',   'Desert Piercer',         'pierce', 'horn'],
+  heteropteryx:   ['jaws',  'weaken', 'sonic',  'flier',   'spines', 'dive',   'Nymph Spike',            'pierce', 'lance'],
+  phloeodes:      ['shell', 'guard',  'shell',  'toxic',   'weaken', 'spray',  'Eight Good Years',       'pierce', 'jaws'],
+  dryococelus:    ['jaws',  'guard',  'shell',  'water',   'pierce', 'wave',   'Twenty-Four Left',       'weaken', 'spines'],
+  // Toxic (weak to shell, flier, water)
+  platymeris:     ['lance', 'venom',  'spray',  'ambush',  'drain',  'drain',  'Two-Spot Carapace',      'guard',  'shell'],
+  sphaerocoris:   ['beam',  'venom',  'spray',  'brawler', 'guard',  'shell',  'Picasso Recovery',       'heal',   'mend'],
+  graphocephala:  ['dive',  'venom',  'spray',  'fire',    'weaken', 'flame',  'Meadow Renewal',         'heal',   'mend'],
+  dasymutilla:    ['jaws',  'venom',  'lance',  'sonic',   'spines', 'sonic',  'Nectar Stop',            'heal',   'mend'],
+  peruphasma:     ['lance', 'venom',  'spray',  'dazzle',  'spines', 'beam',   'Schinus Leaves',         'heal',   'mend'],
+  ampulex:        ['jaws',  'drain',  'drain',  'ambush',  'pierce', 'shadow', 'One Egg',                'egg',    'egg'],
+  colobopsis:     ['jaws',  'venom',  'spray',  'brawler', 'guard',  'shell',  'Sixty Metres Up',        'pierce', 'spray'],
+  menacanthus:    ['jaws',  'venom',  'lance',  'ambush',  'weaken', 'shadow', 'Will Not Come Off',      'pierce', 'jaws'],
+  // Ambush (weak to toxic, dazzle, fire)
+  pseudocreobotra:['slash', 'weaken', 'beam',   'brawler', 'drain',  'slash',  'Flower Renewal',         'heal',   'mend'],
+  deroplatys:     ['shadow','guard',  'shell',  'flier',   'weaken', 'dive',   'Forest Renewal',         'heal',   'mend'],
+  empusa:         ['shadow','weaken', 'shadow', 'brawler', 'pierce', 'jaws',   'Night-Sap Recovery',     'heal',   'mend'],
+  acanthaspis:    ['shadow','guard',  'shell',  'brawler', 'weaken', 'shadow', 'Assassin Secretion',     'venom',  'spray'],
+  umbonia:        ['lance', 'spines', 'spines', 'shell',   'guard',  'shell',  'Sapling Revival',        'heal',   'mend'],
+  myrmeleon:      ['jaws',  'pierce', 'jaws',   'shell',   'weaken', 'shell',  'Cocoon of Sand',         'heal',   'mend'],
+  meganeura:      ['dive',  'pierce', 'slash',  'flier',   'weaken', 'dive',   'Seventy Centimetres',    'guard',  'shell'],
+  // Dazzle (weak to brawler, shell, sonic)
+  phrixothrix:    ['beam',  'weaken', 'beam',   'fire',    'pierce', 'flame',  'Railway Renewal',        'heal',   'mend'],
+  chrysochroa:    ['beam',  'pierce', 'beam',   'flier',   'weaken', 'dive',   'Summer Renewal',         'heal',   'mend'],
+  phanaeus:       ['horn',  'guard',  'shell',  'brawler', 'pierce', 'horn',   'Rainbow Renewal',        'heal',   'mend'],
+  sagra:          ['lance', 'weaken', 'dive',   'brawler', 'pierce', 'horn',   'Leaf-Sap Renewal',       'heal',   'mend'],
+  bocydium:       ['horn',  'weaken', 'beam',   'flier',   'guard',  'dive',   'Globe Drill',            'pierce', 'horn'],
+  photuris:       ['beam',  'weaken', 'beam',   'fire',    'drain',  'drain',  'Dusk Piercer',           'pierce', 'dive'],
+  arachnocampa:   ['beam',  'weaken', 'beam',   'water',   'drain',  'wave',   'Silk Hammock',           'guard',  'shell'],
+  // Fire (weak to flier, brawler, water)
+  brachinus:      ['flame', 'pierce', 'flame',  'toxic',   'weaken', 'spray',  'Pressure Shield',        'bounce', 'brace'],
+  pheropsophus:   ['flame', 'venom',  'spray',  'toxic',   'pierce', 'flame',  'Boiling Cloud',          'bounce', 'brace'],
+  melanophila:    ['jaws',  'pierce', 'lance',  'dazzle',  'weaken', 'beam',   'Fresh Burn',             'heal',   'mend'],
+  solenopsis:     ['jaws',  'venom',  'spray',  'ambush',  'guard',  'wave',   'Unconquered',            'pierce', 'flame'],
+  pyrrhocoris:    ['flame', 'guard',  'shell',  'toxic',   'weaken', 'spray',  'Extra Instar',           'pierce', 'horn'],
+  // Sonic (weak to shell, toxic, fire)
+  brevisana:      ['dive',  'weaken', 'sonic',  'brawler', 'pierce', 'sonic',  'Midday Chorus',          'heal',   'mend'],
+  micronecta:     ['wave',  'heal',   'mend',   'water',   'guard',  'wave',   'Calibration Check',      'pierce', 'sonic'],
+  bertholdia:     ['dive',  'jam',    'jam',    'flier',   'weaken', 'dive',   'Highest Click Rate',     'pierce', 'sonic'],
+  gromphadorhina: ['shell', 'guard',  'sonic',  'brawler', 'weaken', 'horn',   'Breeding Rights',        'pierce', 'sonic'],
+  gryllotalpa:    ['jaws',  'pierce', 'horn',   'brawler', 'weaken', 'sonic',  'Sunset Solo',            'heal',   'mend'],
+  // Water (weak to ambush, dazzle, sonic)
+  lethocerus:     ['jaws',  'pierce', 'jaws',   'toxic',   'drain',  'drain',  'Pond Recovery',          'heal',   'mend'],
+  dytiscus:       ['jaws',  'pierce', 'jaws',   'dazzle',  'guard',  'beam',   'Bubble Breath',          'heal',   'mend'],
+  notonecta:      ['wave',  'pierce', 'lance',  'dazzle',  'weaken', 'beam',   'Hundred and Twenty Days','heal',   'mend'],
+  gyrinus:        ['wave',  'weaken', 'wave',   'shell',   'guard',  'shell',  'Split Sight',            'pierce', 'dive'],
+  halobates:      ['wave',  'weaken', 'wave',   'dazzle',  'pierce', 'beam',   'Plastic Jug Nursery',    'heal',   'mend'],
 };
 
 const EFFECTS = {
-  strike: { power: 18, accuracy: 0.9, cooldown: 0, description: 'A reliable direct attack.' },
-  guard: { power: 12, accuracy: 0.9, cooldown: 3, guard: 0.5, description: 'Attack and halve the next incoming attack. Guard does not block venom.' },
-  venom: { power: 10, accuracy: 0.9, cooldown: 3, venom: 5, duration: 2, description: 'On hit, poison for two turns. Venom bypasses armour and does not stack.' },
-  pierce: { power: 20, accuracy: 0.88, cooldown: 3, description: 'Ignore armour and half of any guard. Stance protection still applies.' },
-  heal: { power: 0, accuracy: 1, cooldown: 4, heal: 22, description: 'Recover HP instead of attacking. Left alone, a bug waits until 65% HP or lower.' },
-  weaken: { power: 14, accuracy: 0.9, cooldown: 3, weaken: 0.65, description: 'On hit, reduce the next enemy attack by 35%. Does not stack.' },
-  flourish: { power: 0, accuracy: 1, cooldown: 2, description: 'A short show. It does no damage.' },
-  // The stranger ones, each on a species whose sheet says it does this (KITS above).
-  drain: { power: 15, accuracy: 0.9, cooldown: 3, drain: 0.5, description: 'On hit, drink half the damage dealt back as HP.' },
-  bounce: { power: 0, accuracy: 1, cooldown: 6, bounce: 1, description: 'Brace instead of attacking. If the opponent attacks on its next turn, the hit does nothing to this bug and all of its damage goes back.' },
-  spines: { power: 13, accuracy: 0.9, cooldown: 3, spines: 0.4, description: 'Attack and raise spines. The next attack to land on this bug costs the attacker 40% of the damage it does.' },
-  egg: { power: 8, accuracy: 0.9, cooldown: 5, egg: 14, hatch: 3, description: 'On hit, lay an egg on the opponent. It hatches at the start of its third turn from now, through armour and guard. One egg at a time.' },
-  jam: { power: 19, accuracy: 0.9, cooldown: 3, jam: 3, description: 'On hit, the last special the opponent used stays out of reach for three more of its turns.' },
-  parry: { power: 0, accuracy: 1, cooldown: 3, parry: 0.75, description: 'Duck low instead of attacking. If the opponent attacks next, take 75% less and snap back hard (+2 Grit).' },
-  interrupt: { power: 11, accuracy: 0.96, cooldown: 2, description: 'Fast low poke. Punishes a foe winding up a special or mend: hits harder, locks that move 2 turns, and weakens (+1 Grit).' },
+  strike:    { power: 15, accuracy: 0.94, cooldown: 0, priority: 0, criticalChance: 0.08, description: 'A reliable direct attack.' },
+  guard:     { power: 12, accuracy: 0.92, cooldown: 3, priority: 0, guard: 0.5, criticalChance: 0.08, description: 'Attack and halve the next incoming attack. Guard does not block venom.' },
+  venom:     { power: 11, accuracy: 0.92, cooldown: 3, priority: 0, venom: 5, duration: 2, criticalChance: 0.08, description: 'On hit, poison for two turns. Venom bypasses defence and does not stack.' },
+  pierce:    { power: 17, accuracy: 0.90, cooldown: 3, priority: 0, criticalChance: 0.16, description: 'Shatters braces and counters (1.25× dmg), ignores high Defense and half a guard, with double crit odds.' },
+  heal:      { power: 0,  accuracy: 1,    cooldown: 4, priority: 0, heal: 22, description: 'Recover HP instead of attacking. Left alone, a bug waits until 65% HP or lower.' },
+  weaken:    { power: 13, accuracy: 0.92, cooldown: 3, priority: 0, weaken: 0.65, criticalChance: 0.08, description: 'On hit, reduce the next enemy attack by 35%. Does not stack.' },
+  flourish:  { power: 0,  accuracy: 1,    cooldown: 2, priority: 0, description: 'A short show. It does no damage.' },
+  drain:     { power: 14, accuracy: 0.92, cooldown: 3, priority: 0, drain: 0.5, criticalChance: 0.08, description: 'On hit, drink half the damage dealt back as HP.' },
+  bounce:    { power: 0,  accuracy: 1,    cooldown: 5, priority: 2, bounce: 1, description: 'Priority +2. Brace this round: if the opponent attacks into it without Pierce, all of its damage goes back.' },
+  spines:    { power: 13, accuracy: 0.92, cooldown: 3, priority: 0, spines: 0.4, criticalChance: 0.08, description: 'Attack and raise spines. The next attack to land on this bug costs the attacker 40% of the damage it does.' },
+  egg:       { power: 10, accuracy: 0.92, cooldown: 5, priority: 0, egg: 16, hatch: 3, criticalChance: 0.08, description: 'On hit, lay an egg on the opponent. It hatches at the start of its third turn from now, through defence and guard. One egg at a time.' },
+  jam:       { power: 15, accuracy: 0.92, cooldown: 3, priority: 0, jam: 3, criticalChance: 0.08, description: 'On hit, the last special the opponent used stays out of reach for three more of its turns.' },
+  parry:     { power: 0,  accuracy: 1,    cooldown: 3, priority: 2, parry: 0.75, description: 'Priority +2. Duck low this round: cuts non-pierce attacks by 75%, snaps back hard, and gains +2 Grit.' },
+  interrupt: { power: 10, accuracy: 0.96, cooldown: 2, priority: 1, criticalChance: 0.08, description: 'Priority +1 fast poke. If the foe locked in a special, capstone or mend this round: hits 65% harder, breaks mend or weakens 30% (+1 Grit).' },
 };
 
 export const COACH_MOVES = [
-  { id: 'parry', name: 'Duck & Counter', tier: 1, effect: 'parry', ...EFFECTS.parry, unlocked: true, coach: true },
-  { id: 'interrupt', name: 'Cheap Shot', tier: 1, effect: 'interrupt', ...EFFECTS.interrupt, unlocked: true, coach: true },
+  { id: 'parry', name: 'Duck & Counter', tier: 1, effect: 'parry', anim: 'parry', moveType: 'shell', ...EFFECTS.parry, unlocked: true, coach: true },
+  { id: 'interrupt', name: 'Cheap Shot', tier: 1, effect: 'interrupt', anim: 'feint', ...EFFECTS.interrupt, unlocked: true, coach: true },
 ];
 export function coachMovesFor(species) {
-  return species === 'steeze' ? [] : COACH_MOVES.map((m) => ({ ...m }));
+  if (species === 'steeze') return [];
+  const ty = typeOf(species) || 'brawler';
+  return COACH_MOVES.map((m) => ({ ...m, moveType: m.moveType || ty }));
 }
 
 export function evoPerkFor({ evo = 0, donorSpecies = null, species = null } = {}) {
-  if (species === 'steeze') return null;
-  if (evo === 0) return { stage: 0, name: 'Underfoot', description: 'Stage I agility: +8% dodge and +10% special damage against evolved foes.' };
-  if (evo === 1) {
-    return { stage: 1, name: 'Acid Carapace', description: 'Purple-acid hide: +6% special damage, 25% weaker poison/weaken taken, and +3 signature/tactic power & −1 capstone cooldown from Lv 15.' };
-  }
+  if (species === 'steeze' || evo < 2) return null;
   const myType = typeOf(species), donorType = donorSpecies ? typeOf(donorSpecies) : null;
   if (donorType && myType && donorType !== myType && TYPES[donorType]) {
     return { stage: 2, donorType, name: `Donor Splice · ${TYPES[donorType].name}`, description: `Carries ${TYPES[donorType].name} parts: +10% damage to and −10% damage from types ${TYPES[donorType].name} beats.` };
@@ -108,26 +122,40 @@ export function evoPerkFor({ evo = 0, donorSpecies = null, species = null } = {}
   return { stage: 2, name: 'Reinforced Frame', description: 'Stage III metal chassis: takes 6% less direct hit damage and boosts capstone mastery.' };
 }
 
+const TIER_POWER = [0, 2, 4, 10];
 export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const bug = BY_ID[species];
   if (!bug) throw new RangeError('Unknown bug species.');
-  const [technique, signature, tacticName, tactic, capstoneName, capstone] = KITS[species];
-  const names = [...bug.abilities, tacticName, capstoneName];
-  const effects = species === 'steeze' ? ['flourish', 'flourish', 'flourish', 'flourish', 'flourish'] : ['strike', technique, signature, tactic, capstone];
-  const stageTwo = species !== 'steeze' && evo >= 1 && level >= 15;
-  const stageThree = species !== 'steeze' && evo >= 2 && level >= 23;
+  if (species === 'steeze') {
+    const names = [...bug.abilities, 'Flex his big calves', 'Order chicken fingers at a restaurant'];
+    const flourishes = ['pose', 'wealth', 'golf', 'calves', 'chicken'];
+    return STEEZE_MOVE_IDS.map((id, tier) => ({
+      id, name: names[tier], level: STEEZE_LEVELS[tier],
+      unlocked: level >= STEEZE_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
+      tier, effect: 'flourish', moveType: 'dazzle', anim: 'flourish',
+      ...EFFECTS.flourish, power: 0, flourish: flourishes[tier],
+    }));
+  }
+  const [basicAnim, techEff, techAnim, covType, covEff, covAnim, capstoneName, capEff, capAnim] = KITS[species];
+  const speciesType = typeOf(species);
+  const rarityBonus = RARITY_POWER_BONUS[rarityOf(species)] || 0;
+  const names = [...bug.abilities, capstoneName];
+  const effects = ['strike', techEff, covEff, capEff];
+  const moveTypes = [speciesType, speciesType, covType, speciesType];
+  const anims = [basicAnim, techAnim, covAnim, capAnim];
+  const stageTwo = evo >= 1 && level >= 15;
+  const stageThree = evo >= 2 && level >= 23;
   return MOVE_IDS.map((id, tier) => {
-    const effect = effects[tier], base = EFFECTS[effect], extra = Math.max(0, tier - 1) * 2;
-    const flourish = effect === 'flourish' ? ['pose', 'wealth', 'golf', 'calves', 'chicken'][tier] : null;
-    const masteryPower = (stageTwo && (tier === 2 || tier === 3) ? 3 : 0) + (stageThree && id === 'capstone' ? 5 : 0);
+    const effect = effects[tier], base = EFFECTS[effect], moveType = moveTypes[tier], anim = anims[tier];
+    const stabBonus = moveType === speciesType ? 3 : 0;
+    const masteryPower = (stageTwo && (tier === 1 || tier === 2) ? 3 : 0) + (stageThree && id === 'capstone' ? 5 : 0);
     const cooldown = stageTwo && id === 'capstone' ? Math.max(1, base.cooldown - 1) : base.cooldown;
     let guard = base.guard, weaken = base.weaken, venom = base.venom, bounce = base.bounce, description = base.description;
     if (stageThree && id === 'capstone') {
-      if (effect === 'bounce') { // a brace has no power to add to, so the mastery goes on what comes back
+      if (effect === 'bounce') {
         bounce = 1.25;
-        description = 'Brace instead of attacking. If the opponent attacks on its next turn, the hit does nothing to this bug and goes back a quarter harder.';
-      }
-      if (effect === 'guard') {
+        description = 'Priority +2. Brace this round: if the opponent attacks into it without Pierce, the hit does nothing and goes back a quarter harder.';
+      } else if (effect === 'guard') {
         guard = 0.6;
         description = 'Attack and block 60% of the next incoming attack. Guard does not block venom.';
       } else if (effect === 'weaken') {
@@ -137,33 +165,58 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
         venom = base.venom + 2;
       }
     }
-    return { id, name: names[tier], level: ABILITY_LEVELS[tier], unlocked: level >= ABILITY_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
-      tier, effect, ...base, cooldown, description,
-      ...(guard !== undefined ? { guard } : {}), ...(weaken !== undefined ? { weaken } : {}), ...(venom !== undefined ? { venom } : {}), ...(bounce !== undefined ? { bounce } : {}),
-      power: base.power ? base.power + extra + masteryPower : 0, ...(base.heal ? { heal: base.heal + extra + masteryPower } : {}), ...(base.egg ? { egg: base.egg + extra } : {}), ...(flourish ? { flourish } : {}),
-      ...(id === 'capstone' && effect === 'pierce' ? { criticalChance: 0.05, description: `${description} On a nonlethal hit, 5% chance to leave the opponent at 1 HP.` } : {}) };
+    const tierExtra = TIER_POWER[tier] || 0;
+    const power = base.power ? base.power + tierExtra + stabBonus + rarityBonus + masteryPower : 0;
+    const heal = base.heal ? base.heal + tierExtra + rarityBonus + masteryPower : undefined;
+    const egg = base.egg ? base.egg + Math.floor(rarityBonus / 2) + (stageThree && id === 'capstone' ? 4 : 0) : undefined;
+    return {
+      id, name: names[tier], level: ABILITY_LEVELS[tier],
+      unlocked: level >= ABILITY_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
+      tier, effect, moveType, anim, ...base, cooldown, description,
+      ...(guard !== undefined ? { guard } : {}),
+      ...(weaken !== undefined ? { weaken } : {}),
+      ...(venom !== undefined ? { venom } : {}),
+      ...(bounce !== undefined ? { bounce } : {}),
+      power,
+      ...(heal !== undefined ? { heal } : {}),
+      ...(egg !== undefined ? { egg } : {}),
+    };
   });
 }
 
-/** The saved stance, and the specials a bug reaches for when nobody lines a move up: all of them (older saves chose two). */
+/** Smart 4-move ring loadout, plus AI special pool & stance. */
 export function battleFor(species, level, legacyAbilities = 0, stored = null, evo = 0) {
-  const specials = movesFor(species, level, legacyAbilities, evo).filter(move => move.unlocked && move.id !== 'basic').map(move => move.id);
-  return { stance: Object.hasOwn(STANCES, stored?.stance) ? stored.stance : 'balanced', specials };
+  const speciesMoves = movesFor(species, level, legacyAbilities, evo);
+  const coach = coachMovesFor(species);
+  const unlockedSpecies = speciesMoves.filter((m) => m.unlocked);
+  const allowed = new Set([...unlockedSpecies.map((m) => m.id), ...coach.map((m) => m.id)]);
+  const preferredOrder = species === 'steeze'
+    ? [...unlockedSpecies.map((m) => m.id).reverse(), 'basic']
+    : ['basic', 'coverage', 'capstone', 'technique', 'parry', 'interrupt'];
+  const defaultMoves = [...new Set(preferredOrder.filter((id) => allowed.has(id)))].slice(0, LOADOUT_MAX);
+  let moves = defaultMoves;
+  if (Array.isArray(stored?.moves) && stored.moves.length) {
+    const picked = [...new Set(stored.moves.filter((id) => typeof id === 'string' && allowed.has(id)))].slice(0, LOADOUT_MAX);
+    if (picked.length) moves = picked;
+  }
+  const hasExplicitSpecials = !Array.isArray(stored?.moves) && Array.isArray(stored?.specials);
+  const specials = hasExplicitSpecials
+    ? [...new Set(stored.specials.filter((id) => unlockedSpecies.some((m) => m.id === id && m.id !== 'basic')))]
+    : unlockedSpecies.filter((m) => m.id !== 'basic' && moves.includes(m.id)).map((m) => m.id);
+  const fallbackSpecials = !specials.length ? unlockedSpecies.filter((m) => m.id !== 'basic' && moves.includes(m.id)).map((m) => m.id) : specials;
+  return {
+    stance: Object.hasOwn(STANCES, stored?.stance) ? stored.stance : 'balanced',
+    moves,
+    specials: fallbackSpecials,
+  };
 }
 
-// One trait per species, each from a fact on its sheet (server/engine/bugs.js). TRAIT holds the numbers the fight
-// reads (server/engine/bout.js). They were set by simulating every pairing at levels 1, 4, 7 and 10, both bugs left
-// to themselves, until each species averaged near an even record. No single level is perfectly even: a trait tied to
-// a move does nothing until that move is learned.
+// One trait per species, each from a fact on its sheet (server/engine/bugs.js).
 export const TRAIT = {
   lobster: 0.12, giant: 0.1, griffin: 0.06, griffinDodge: 0.05,
   still: 0.05, shell: 0.1, vanish: 0.25, fifth: 0.35, linger: 0.25, stun: 0.04, blind: 0.12, mask: 0.35, caseGuard: 0.35, log: 0.3, regen: 0.75, pop: 8, xylella: 0.3,
   scales: 0.55, lights: 0.06, front: 0.1, kick: 0.4, maneater: 0.3, heavy: 0.07, calm: 0.25, lure: 1, prey: 0.02, fan: 0.05, streak: 0.02, turtles: 0.05, smell: 0.15,
-  // the thirteen that came with Fire, Sonic and Water, set the same way with the type perks on
-  // (the bombardier's pop went from 5 to 8 when it left Toxic for Fire)
   vomit: 0.43, heat: 0.12, raft: 0.06, moult: 10, din: 0.04, tiny: 0.05, jam: 0.12, hiss: 0.22, horn: 0.5, grip: 0.1, upside: 0.4, eyes: 0.06, skate: 0.08,
-  // and the nine after those, for the types that were here already. `spray` and `goo` are HP; `thread` is a share per attack. An exploding ant's burst only ever helps it, and each point of `goo` was worth over a point of win rate, so `minor` takes a share off its hits to pay for a burst worth having.
-  // (Three Sonic traits went up a little with them, tiny, jam and hiss: the newcomers were mostly Shell and Toxic, which beat Sonic.)
   iron: 0.2, encore: 0.6, thread: 0.012, pit: 0.08, jump: 0.3, pain: 0.14, spray: 3, sting: 0.05, goo: 14, minor: 0.12,
   cling: 0.1,
 };
@@ -190,7 +243,7 @@ const TRAITS = {
   sagra: ['Frog Legs', () => `After an attack misses it, its next hit deals +${pct(TRAIT.kick)}.`],
   manticora: ['Man-eater', () => `+${pct(TRAIT.maneater)} damage to an opponent below 30% HP.`],
   heteropteryx: ['65 Grams', () => `+${pct(TRAIT.heavy)} max HP.`],
-  mantispa: ['60 Milliseconds', () => 'Always takes the first turn.'],
+  mantispa: ['60 Milliseconds', () => 'Always strikes first in round 1 (Priority +1).'],
   nemoptera: ['Above 17 °C, No Wind', () => `Attacks are ${pct(TRAIT.calm)} less likely to hit it until it first takes damage.`],
   pseudocreobotra: ['Mistaken for a Flower', () => `Heals ${TRAIT.lure} HP whenever it lands a hit.`],
   deroplatys: ['Lies Still', () => `The first knockout blow leaves it at 1 HP, if it had more than ${pct(TRAIT.still)} of its HP.`],
@@ -227,26 +280,20 @@ const TRAITS = {
   steeze: ['The Stall Is His Now', () => 'Once he is in a stall, he stays. The calves are not going anywhere.'],
   menacanthus: ['Clings Tight', () => `The first knockout blow leaves it at 1 HP, if it had more than ${pct(TRAIT.cling)} of its HP.`],
 };
+
 // The line and what follows it. `p` is a bug's chance by the line (engine/bout.js).
-/** What the other corner puts up against `stake` from a bug the line gives `p`: fair odds, so the favourite risks more. To the whole dollar: bout money never has cents. */
 export const riskFor = (stake, p) => Math.round((stake * (1 - p)) / p);
-/** A winner's bonus XP: `bonus` in an even fight, nearly double for the longest shot, a sliver for a sure thing. */
 export const upsetXp = (bonus, p = 0.5) => Math.round(bonus * 2 * (1 - p));
-// XP by level. A grown bug learns little from routine: care, daily and losing XP are whole through level FADE.from and
-// fall in a straight line to FADE.floor of that at level FADE.to and beyond. A win is scaled by the gap to the bug it
-// beat: more for each level above (up to GAP.most), much less for each level below.
 export const FADE = { from: 5, to: 10, floor: 1 / 6 };
 export const GAP = { up: 0.25, most: 2, down: [0.6, 0.3, 0.1] };
 export const xpFade = (level) => Math.max(FADE.floor, Math.min(1, 1 - ((level - FADE.from) * (1 - FADE.floor)) / (FADE.to - FADE.from)));
-/** XP that fades with the level of the bug earning it, never below 1. */
 export const fadedXp = (xp, level) => (xp > 0 ? Math.max(1, Math.round(xp * xpFade(level))) : 0);
 export const gapXp = (mine, theirs) => { const gap = theirs - mine; return gap >= 0 ? Math.min(GAP.most, 1 + GAP.up * gap) : GAP.down[Math.min(GAP.down.length, -gap) - 1]; };
-/** What a fight pays: a win is `base` plus the upset `bonus`, scaled by the level gap; anything else is `base`, faded by the bug's own level. */
 export const fightXp = ({ won, base, bonus, odds = 0.5, level, foeLevel = level }) => (won ? Math.max(1, Math.round((base + upsetXp(bonus, odds)) * gapXp(level, foeLevel))) : fadedXp(base, level));
 export const traitFor = (species) => { const [name, text] = TRAITS[species] || []; return name ? { name, description: text() } : null; };
 
-// What a level is worth: HP and move damage grow quadratically while Attack/Defense/Agility stats scale per level.
-export const GROWTH = { from: 1, hp: 6, hpCurve: 0.08, dmg: 0.04, dmgCurve: 0.0006, stat: 0.02 };
+// Flattened level scaling so a 2-3 level underdog can still upset with coverage, crits, and reads.
+export const GROWTH = { from: 1, hp: 5.5, hpCurve: 0.04, dmg: 0.038, dmgCurve: 0.0004, stat: 0.015 };
 export const LATE_BLOOM_BONUS = { 1: { hp: 2, atk: 3, def: 1, spd: 1 }, 2: { hp: 3, atk: 4, def: 1, spd: 1 } };
 const clampStat = (n) => Math.max(1, Math.min(8, Math.round(n)));
 export function effectiveStats(species, evo = 0) {
@@ -265,8 +312,8 @@ export function archetypeOf(species, evo = 0) {
 }
 export function combatStats(level, species = null, evo = 0) {
   const g = Math.max(0, Math.min(LEVEL_CAP, Number.isFinite(level) ? Math.floor(level) : 3) - GROWTH.from);
-  const baseHp = Math.round(100 + g * GROWTH.hp + g * g * GROWTH.hpCurve);
-  const hpMult = species && BY_ID[species] ? 1 + (effectiveStats(species, evo).hp - 3) * 0.06 : 1;
+  const baseHp = Math.round(118 + g * GROWTH.hp + g * g * GROWTH.hpCurve);
+  const hpMult = species && BY_ID[species] ? 1 + (effectiveStats(species, evo).hp - 3) * 0.11 : 1;
   return {
     maxHp: Math.max(1, Math.round(baseHp * hpMult)),
     damageMultiplier: Math.round((1 + g * GROWTH.dmg + g * g * GROWTH.dmgCurve) * 1000) / 1000,

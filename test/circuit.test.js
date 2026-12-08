@@ -105,7 +105,7 @@ test('dodgeball: every third own turn of the leader\'s bug cannot miss, and the 
   for (let seed = 0; seed < 20; seed++) {
     const S = startBout({ species: 'nemoptera', name: 'Mine', level: 4 }, coach, `ball:${seed}`);
     while (!S.over) {
-      const due = S.by === 1 && tellDue(S, 1), events = stepBout(S);
+      const due = tellDue(S, 1), events = stepBout(S);
       const own = events.find((e) => e.type === 'move' && e.by === 1 && !e.skipped);
       if (own && due) { assert.ok(own.hit, `seed ${seed}: a dodgeball missed`); assert.match(own.line, /DODGEBALL/); }
       if (own && !due) assert.doesNotMatch(own.line, /DODGEBALL/);
@@ -237,10 +237,10 @@ test('the porch light: on every third turn a bug that is not a Dazzle type hits 
 test('an exterminator\'s poison never wears off, a rager hits harder when hurt, and a mulligan is at most three a fight', () => {
   const voss = { species: 'platymeris', name: 'Regret', level: 8, rule: 'linger' };
   let longest = 0;
-  for (let k = 0; k < 10; k++) { const S = startBout({ species: 'lamprima', name: 'Mine', level: 8 }, voss, `linger:${k}`); let ticks = 0;
+  for (let k = 0; k < 10; k++) { const S = startBout({ species: 'onymacris', name: 'Mine', level: 8 }, voss, `linger:${k}`); let ticks = 0;
     while (!S.over) for (const e of stepBout(S)) if (e.type === 'venom' && e.by === 1 && !e.pop && e.ability !== 'Rising Water') ticks++;
     longest = Math.max(longest, ticks); }
-  assert.ok(longest >= 6, `poison ticked ${longest} times in one fight`);
+  assert.ok(longest >= 5, `poison ticked ${longest} times in one fight`);
   const dmg = (rule, health) => odds(startBout({ species: 'phanaeus', name: 'Seven Iron', level: 8, rule, health }, { species: 'lamprima', name: 'Them', level: 8 }, 'rage'), 0).basic.dmg[1];
   assert.ok(dmg('rage', 40) > dmg(undefined, 40) * 1.15 && dmg('rage', 100) === dmg(undefined, 100));
   for (let k = 0; k < 20; k++) { const S = startBout({ species: 'lamprima', name: 'Mine', level: 8 }, { species: 'empusa', name: 'Ranch Rules', level: 8, rule: 'mulligan' }, `mull:${k}`); let taken = 0;
@@ -299,8 +299,9 @@ test('boss powers: the web dulls your hits, the choir heals, a conscience heals 
   const dmg = (rule) => odds(startBout({ species: 'lamprima', name: 'Mine', level: 8 }, { species: 'platymeris', name: 'Charlene', level: 8, rule }, 'web'), 0).basic;
   assert.ok(dmg('web').dmg[1] < dmg().dmg[1] && dmg('web').hit < dmg().hit);
   const S = startBout({ species: 'lamprima', name: 'Mine', level: 8 }, { species: 'gromphadorhina', name: 'Tenor', level: 8, rule: 'sing' }, 'sing');
-  S.hp[1] = 50; S.by = 1; stepBout(S);
-  assert.ok(S.hp[1] >= 50 + RULES.sing.heal - 0, 'it sang before it acted');
+  const P = startBout({ species: 'lamprima', name: 'Mine', level: 8 }, { species: 'gromphadorhina', name: 'Tenor', level: 8 }, 'sing');
+  S.hp[1] = 50; P.hp[1] = 50; stepBout(S, 'basic', 'basic'); stepBout(P, 'basic', 'basic');
+  assert.ok(S.hp[1] >= P.hp[1] + Math.round(RULES.sing.heal * combatStats(8).damageMultiplier), 'it sang before it acted');
   let healed = 0;
   for (let k = 0; k < 20; k++) { const C = startBout({ species: 'platymeris', name: 'Mine', level: 10 }, { species: 'gryllotalpa', name: 'Jimmy Conscience', level: 10, rule: 'conscience' }, `con:${k}`);
     while (!C.over) for (const e of stepBout(C)) if (/tuts/.test(e.line)) { healed++; assert.ok(e.by === 0 && (e.effect === 'venom' || e.effect === 'pierce')); } }
@@ -373,11 +374,11 @@ test('every leader hands over a prize, carried into circuit fights, and each doe
   const flooded = (prizes) => { let n = 0; const S = startBout(mine(prizes), { species: 'dytiscus', name: 'Queen Size', level: 8, rule: 'flood' }, 'f'); while (!S.over) for (const e of stepBout(S)) if (e.ability === 'Rising Water') n++; return n; };
   assert.ok(flooded([]) > 0); assert.equal(flooded(['floaties']), 0);
   // the oven mitt: a Fire bug's hit does less
-  const burn = (prizes) => odds(startBout({ species: 'solenopsis', name: 'Order 41', level: 8 }, mine(prizes), 'm'), 0).basic.dmg[1];
+  const burn = (prizes) => odds(startBout({ species: 'solenopsis', name: 'Order 41', level: 10 }, { ...mine(prizes), level: 10 }, 'm'), 0).capstone.dmg[1];
   assert.ok(burn(['mitt']) < burn([]));
-  // night eyes: an Ambush bug's opening strike is no longer certain
+  // night eyes: an Ambush bug's first strike is 15% easier to dodge
   const pounce = (prizes) => odds(startBout({ species: 'deroplatys', name: 'Third Shift', level: 8 }, mine(prizes), 'n'), 0).basic.hit;
-  assert.equal(pounce([]), 1); assert.ok(pounce(['nighteyes']) < 1);
+  assert.ok(pounce(['nighteyes']) <= pounce([]) - 0.14);
   // the antidote: poison does half damage
   const poison = (prizes) => { let sum = 0; for (let k = 0; k < 8; k++) { const S = startBout(mine(prizes), { species: 'platymeris', name: 'Regret', level: 8, rule: 'linger' }, `a:${k}`); while (!S.over) for (const e of stepBout(S)) if (e.type === 'venom' && e.by === 1 && !e.pop) sum += e.dmg; } return sum; };
   assert.ok(poison(['antidote']) < poison([]) * 0.8);

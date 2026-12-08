@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { ROSTER, BY_ID, givenName, levelFor, rawLevel, xpFor, formOf, STAGE_CAPS, LEVEL_CAP, EVOLVE_FROM, EVOLVE_BY, MECH_FROM, MECH_BY } from './engine/creatures.js';
 import { Fights } from './fights.js';
-import { movesFor, battleFor, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
+import { movesFor, coachMovesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
 import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES } from './engine/bug-types.js';
@@ -852,7 +852,7 @@ export class Barn {
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,
       evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.parts ? { parts: pen.parts } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
       needs: Object.fromEntries(Object.entries(needs).map(([k, v]) => [k, Math.round(v)])), cool,
-      abilities: movesFor(c.id, level, pen.legacyAbilities || 0, pen.evo || 0), trait: traitFor(c.id),
+      abilities: movesFor(c.id, level, pen.legacyAbilities || 0, pen.evo || 0), coachMoves: coachMovesFor(c.id), trait: traitFor(c.id),
       battle: battleFor(c.id, level, pen.legacyAbilities || 0, pen.battle, pen.evo || 0),
       combat: { ...combatStats(level, c.id, pen.evo || 0), stats: effectiveStats(c.id, pen.evo || 0), archetype: archetypeOf(c.id, pen.evo || 0), lateBloomer: !!c.lateBloomer },
       arena: level >= BOUT_LEVEL, arenaLevel: BOUT_LEVEL, careXp: fadedXp(CARE_XP, level), mood: moodWord(needs), record: pen.record || { w: 0, l: 0, d: 0 },
@@ -1064,16 +1064,32 @@ export class Barn {
     return { bug: idOf(next), name: next.name, note };
   }
 
-  /** Save an owned bug's unlocked moves; settings and fight rewards persist before becoming visible. */
+  /** Save an owned bug's stance and up to 4 equipped active moves (`moves`). */
   setBattle(playerId, settings) {
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)
-      || Object.keys(settings).some((key) => key !== 'stance' && key !== 'bug') || !idOk(settings.bug)
-      || typeof settings.stance !== 'string' || !Object.hasOwn(STANCES, settings.stance)) throw new GameError('Choose a stance: balanced, aggressive or defensive.', 400);
+      || Object.keys(settings).some((key) => !['stance', 'bug', 'moves'].includes(key)) || !idOk(settings.bug)
+      || typeof settings.stance !== 'string' || !Object.hasOwn(STANCES, settings.stance)) {
+      throw new GameError('Choose a stance: balanced, aggressive or defensive.', 400);
+    }
     const pen = this.refresh(playerId, settings.bug);
     if (!pen || pen.stage !== 'creature') throw new GameError('You need a hatched bug for that.', 409);
+    const level = levelFor(pen.xp, pen.cap);
+    let nextMoves = pen.battle?.moves;
+    if (settings.moves !== undefined) {
+      const allowed = new Set([
+        ...movesFor(pen.species, level, pen.legacyAbilities || 0, pen.evo || 0).filter((m) => m.unlocked).map((m) => m.id),
+        ...coachMovesFor(pen.species).map((m) => m.id),
+      ]);
+      if (!Array.isArray(settings.moves) || settings.moves.length < 1 || settings.moves.length > LOADOUT_MAX
+        || settings.moves.some((id) => typeof id !== 'string' || !allowed.has(id))
+        || new Set(settings.moves).size !== settings.moves.length) {
+        throw new GameError(`Choose 1 to ${LOADOUT_MAX} unlocked moves.`, 400);
+      }
+      nextMoves = [...settings.moves];
+    }
     this.expireBouts();
     if (this.store.players?.[playerId]?.barnBouts?.open) throw new GameError('Cancel your open bout before changing its setup.', 409);
-    this.commitPen(playerId, { ...pen, battle: { stance: settings.stance } });
+    this.commitPen(playerId, { ...pen, battle: { stance: settings.stance, ...(nextMoves ? { moves: nextMoves } : {}) } });
     return this.view(playerId);
   }
 

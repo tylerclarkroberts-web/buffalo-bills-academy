@@ -83,19 +83,19 @@ test('battle settings require authentication and can change only the caller\'s b
   const beforeOther = structuredClone(barn.doc.pens[other.id]);
   const save = await owner.api('PATCH', '/api/barn/battle', settings);
   assert.equal(save.status, 200, JSON.stringify(save.body));
-  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', specials: ['technique', 'signature'] }, 'left alone, a level 6 bug reaches for every special it has learned');
+  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', moves: ['basic', 'coverage', 'technique', 'parry'], specials: ['technique', 'coverage'] }, 'left alone, a level 6 bug picks its best 4-move ring deck');
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
   assert.equal((await owner.api('PATCH', '/api/barn/battle', { ...settings, playerId: other.id })).status, 400);
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
   const guest = (await anon('POST', '/api/players', { name: 'Legacy Rancher' })).body;
   hatch(guest.id, 4);
   const guestApi = client({ authorization: `Bearer ${guest.token}` });
-  const guestSave = await guestApi('PATCH', '/api/barn/battle', { stance: 'defensive' });
+  const guestSave = await guestApi('PATCH', '/api/barn/battle', { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'parry'] });
   assert.equal(guestSave.status, 200, 'existing bearer guests retain access to their own Barn');
-  assert.deepEqual(guestSave.body.pen.battle, { stance: 'defensive', specials: ['technique', 'signature'] });
+  assert.deepEqual(guestSave.body.pen.battle, { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'parry'], specials: ['technique', 'coverage'] });
 });
 
-test('battle settings reject anything but a known stance, without changing the saved one', async t => {
+test('battle settings reject invalid stance or loadout moves, without changing saved settings', async t => {
   const { owner, hatch, barn, dataDir, clock } = await fixture(t);
   hatch(owner.id, 4);
   const settings = { stance: 'aggressive' };
@@ -103,24 +103,29 @@ test('battle settings reject anything but a known stance, without changing the s
   const before = structuredClone(barn.doc);
   for (const body of [
     {}, [], { specials: [] }, { stance: 'unknown' }, { stance: 7 }, { stance: null },
-    { stance: 'balanced', specials: ['technique'] }, // the two-special setup is gone: you choose moves in the ring
+    { stance: 'balanced', specials: ['technique'] },
+    { stance: 'balanced', moves: [] },
+    { stance: 'balanced', moves: ['basic', 'basic'] },
+    { stance: 'balanced', moves: ['capstone'] }, // not unlocked at Lv 4
+    { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt'] }, // max 4
     { ...settings, xp: 99999 },
   ]) {
     const result = await owner.api('PATCH', '/api/barn/battle', body);
     assert.equal(result.status, 400, JSON.stringify(body));
     assert.deepEqual(barn.doc, before);
   }
-  assert.equal((await owner.api('PATCH', '/api/barn/battle', { stance: 'defensive' })).status, 200);
+  assert.equal((await owner.api('PATCH', '/api/barn/battle', { stance: 'defensive', moves: ['basic', 'coverage', 'parry', 'interrupt'] })).status, 200);
   const reloaded = new Barn({ store: new Store(dataDir), now: () => clock.now });
-  assert.deepEqual(reloaded.view(owner.id).pen.battle, { stance: 'defensive', specials: ['technique', 'signature'] });
+  assert.deepEqual(reloaded.view(owner.id).pen.battle, { stance: 'defensive', moves: ['basic', 'coverage', 'parry', 'interrupt'], specials: ['coverage'] });
 });
 
 test('paid open bouts use the chosen opponent, settle both wallets and award both bugs once', async t => {
   const f = await fixture(t);
   const { owner, other, barn, clock } = f;
   const pen = f.hatch(owner.id);
+  pen.species = 'lamprima';
   pen.xp = xpFor(4) - 10;
-  f.hatch(other.id, 10); barn.save();
+  f.hatch(other.id, 10).species = 'lamprima'; barn.save();
   const opened = await post(owner, 100);
   assert.equal(opened.status, 200, JSON.stringify(opened.body));
   const listing = opened.body.openBout;

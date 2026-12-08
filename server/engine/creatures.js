@@ -5,7 +5,7 @@ export { givenName };
 
 export const ROSTER = BUGS;
 export const BY_ID = BUG_BY_ID;
-export const ABILITY_LEVELS = [1, 1, 4, 7, 10]; // strike and technique from the start, so a fight always has a choice
+export const ABILITY_LEVELS = [1, 1, 4, 10]; // basic, technique, coverage and capstone
 export const MAX_LEVEL = 10; // full size, and the level the last move unlocks at
 export const LEVEL_CAP = 30; // as far as any bug goes
 export const LEGACY_LEVEL_CAP = 9; // fallback for historical records without a stamped cap

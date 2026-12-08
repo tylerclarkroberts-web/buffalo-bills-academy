@@ -5,21 +5,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { money } from '../util.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { planBout, locate, drawBout, styleOf, STYLES, EFFECT_COLOR, introLine, verdictLine } from './boutFx.js';
-import { voice, sfx, music, announce } from './sfx.js';
+import { voice, sfx, music, announce, setSound, readStoredSound, writeStoredSound } from './sfx.js';
 import { spriteCanvas } from './sprite.js';
 import { navigate } from '../App.jsx';
 import { TypeChip } from './BugCard.jsx';
 import FactCard from './FactCard.jsx';
 import { shouldShowCatchFacts } from '../../../server/engine/bug-facts.js';
-import { TYPES, typeOf, edge, perkFor, rarityOf, rarityPerkFor, chemistryFor } from '../../../server/engine/bug-types.js';
+import { TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
-import { evoPerkFor } from '../../../server/engine/bug-combat.js';
 import SteezeShow from './SteezeShow.jsx';
 import './barn.css';
 
 const EXTRA = { pierce: 'pierce', guard: 'guard', venom: 'venom', weaken: 'weaken', drain: 'drain', spines: 'spines', jam: 'jam', parry: 'guard', interrupt: 'pierce' };
 function landSound({ kind, r }) {
   if (r.surged) sfx.surge?.();
+  if (r.traits?.length) sfx.trait?.();
   if (kind === 'hatch') return sfx.hatch();
   if (kind === 'tick') return sfx.venom();
   if (kind === 'parry') return sfx.parry();
@@ -30,6 +30,8 @@ function landSound({ kind, r }) {
   if (r.shattered) sfx.shatter();
   if (r.interrupted) sfx.interrupt();
   if (r.critical) return sfx.crit();
+  if (r.eff > 0) sfx.superHit?.();
+  else if (r.clank) sfx.clank?.();
   sfx.whack(r.tier); if (EXTRA[r.effect]) sfx[EXTRA[r.effect]]();
   if (r.laid) sfx.lay();
   if (r.back) { if (r.parried) sfx.counter(); else sfx.prick(); }
@@ -39,35 +41,39 @@ const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 const STATUS = [['guard', 'Guarded'], ['brace', 'Braced'], ['parry', 'Ducking'], ['spines', 'Spines up'], ['poison', 'Poisoned'], ['egg', (n) => `Egg: ${turns(n)}`], ['jam', (n) => `Jammed: ${turns(n)}`], ['weak', 'Weakened']];
 const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace', parry: 'Duck & Counter', interrupt: 'Cheap Shot' };
 const TAG = { guard: 'guard', venom: 'poison', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam', interrupt: 'break' };
-export const QUEUE_MAX = 3;
+export const QUEUE_MAX = 1;
 const FAST = 3; // a replay's fast-forward: every blow and pause at three times the speed
 const pct = (n) => `${Math.round(n * 100)}%`;
 const span = ([lo, hi]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 /** A move's odds as the server last worked them out, short for its button and in full under the buttons. */
 const brief = (m) => (m.effect === 'parry' ? `Block ${pct(m.parry)} · ~${m.counter} back`
   : m.heal !== undefined ? `Heal ${m.heal}`
-  : m.dmg ? `${pct(m.hit)} · ${span(m.dmg)}${m.effect === 'interrupt' ? (m.interrupts ? ' + break' : '') : TAG[m.effect] ? ` + ${TAG[m.effect]}` : m.venom ? ' + poison' : ''}`
+  : m.dmg ? `${pct(m.hit)} · ${span(m.effect === 'interrupt' && m.interrupts && m.interruptDmg ? m.interruptDmg : m.dmg)}${m.effect === 'interrupt' ? (m.interrupts ? ' + break' : '') : TAG[m.effect] ? ` + ${TAG[m.effect]}` : m.venom ? ' + poison' : ''}`
   : DOES[m.effect]);
 const RIDERS = ['drain', 'spines', 'egg', 'jam'];
 /** What a stranger move adds to its hit, as things stand: the rest of the sentence that begins "N% to hit for N damage". */
 function rider(m, them) {
-  if (m.effect === 'drain') return m.drain[1] ? `, and drinks ${span(m.drain)} of it back as HP` : '. Nothing to drink back at full health';
-  if (m.effect === 'spines') return `, and the next hit to land on you costs ${them} ${pct(m.spines)} of its damage, even on a miss`;
-  if (m.effect === 'egg') return m.egg ? `, and lays an egg on ${them}: ${m.egg[0]} more on its ${['', 'next', 'second', 'third'][m.egg[1]] || 'last'} turn from now, through any guard` : `. ${them} is carrying an egg already`;
-  if (m.effect === 'jam') return m.jam[1] ? `, and keeps ${them}'s ${m.jam[1]} out of reach for ${turns(m.jam[0])}` : `. ${them} has used no special yet, so nothing to jam`;
+  if (m.effect === 'drain') return m.drain[1] ? `, drains ${span(m.drain)} HP` : '';
+  if (m.effect === 'spines') return `, raises ${pct(m.spines)} spines`;
+  if (m.effect === 'egg') return m.egg ? `, plants ${m.egg[0]}-dmg egg (${m.egg[1]}t)` : ` (${them} has an egg)`;
+  if (m.effect === 'jam') return m.jam[1] ? `, jams ${m.jam[1]} (${m.jam[0]}t)` : '';
   return '';
 }
 function explain(m, them) {
-  if (m.effect === 'parry') return `No attack. If ${them} swings next, block ${pct(m.parry)}, snap back for ~${m.counter} damage, and gain +2 Grit.${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
-  if (m.heal !== undefined) return `Heals ${m.heal} HP instead of attacking.${m.surged ? ' Grit Surge also clears poison.' : ''}${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
-  if (m.bounce) return `No attack. If ${them}'s next move is an attack that hits, it does nothing to you and ${m.bounce > 1 ? `${pct(m.bounce)}` : 'all'} of it goes back.${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
+  const cd = m.cooldown ? ` · ${m.cooldown}t cd` : '';
+  if (m.effect === 'parry') return `Blocks ${pct(m.parry)}, counters ~${m.counter}, +2 Grit${cd}.`;
+  if (m.heal !== undefined) return `Restores ${m.heal} HP${m.surged ? ' + clears poison' : ''}${cd}.`;
+  if (m.bounce) return `Reflects ${m.bounce > 1 ? pct(m.bounce) : 'all'} of the next non-pierce hit${cd}.`;
   if (!m.dmg) return m.description;
-  const poison = m.venom ? `, then ${m.venom[0]} poison a turn for ${m.venom[1]} turns` : '';
+  const poison = m.venom ? `, +${m.venom[0]}/t poison (${m.venom[1]}t)` : '';
   const extra = m.effect === 'interrupt'
-    ? (m.interrupts ? `, breaking ${them}'s ${m.interrupts} wind-up (+Grit)` : ` (${them} isn't winding up a special right now)`)
-    : RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}` // (a Toxic bug's hit poisons as well)
-    : m.venom ? poison : m.weaken ? `, and takes ${pct(m.weaken)} off ${them}'s next attack` : m.guard ? `, and blocks ${pct(m.guard)} of the next hit on you, even on a miss` : m.effect === 'pierce' ? ', through armour and half a guard' : '';
-  return `${pct(m.hit)} to hit for ${span(m.dmg)} damage${extra}.${m.surgeHeal ? ` +${m.surgeHeal} Grit heal.` : ''}${m.crit ? ` ${pct(m.crit)} chance to leave ${them} at 1 HP.` : ''}${m.cooldown ? ` Rests ${m.cooldown} turns after.` : ''}`;
+    ? (m.interrupts ? `, breaks ${m.interrupts} (+1 Grit)` : '')
+    : RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}`
+    : m.venom ? poison
+    : m.weaken ? `, −${pct(m.weaken)} next foe hit`
+    : m.guard ? `, blocks ${pct(m.guard)} next hit`
+    : m.effect === 'pierce' ? ', pierces DEF & braces' : '';
+  return `${pct(m.hit)} hit · ${span(m.dmg)} dmg${extra}${m.crit > 0.1 ? ` · ${pct(m.crit)} crit` : ''}${m.surgeHeal ? ` · +${m.surgeHeal} HP` : ''}${cd}.`;
 }
 
 /** Merge a page of a live fight (the server sends only the blows after `from`) into what the page already holds. */
@@ -223,10 +229,9 @@ function SquadIcon({ species, level, style }) {
   return <canvas ref={ref} className="bout-squad-img" aria-hidden="true" />;
 }
 
-/** Under the ring while a fight is live: Game Boy parody command deck (Fight · Stalls · Bag · Run/Towel). */
+/** Under the ring while a fight is live: Stadium 2x2 command deck (Fight · Stalls · Bag · Run/Towel). */
 function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMove }) {
   const [mine, setMine] = useState(null); // what you just tapped, until the server answers
-  const [chain, setChain] = useState(false); // single-tap replaces/acts immediately; + Queue chains up to 3
   const [surgeOn, setSurgeOn] = useState(false);
   const [deck, setDeck] = useState('fight'); // fight | stalls | bag
   const grit = bout.grit?.[0] || 0, gritMax = bout.gritMax || 3, gritFull = grit >= gritMax && !!bout.surge;
@@ -235,10 +240,9 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
   useEffect(() => { if (!gritFull) setSurgeOn(false); }, [gritFull]);
   const waitMode = !!(bout.spar && !bout.spar.autoClock && onSparAct);
   const sparTarget = bout.spar?.coach?.done ? null : bout.spar?.coach?.target;
-  const allMoves = [...bout.moves, ...(bout.tactics || [])];
+  const allMoves = bout.moves || [];
   const baseId = (id) => (typeof id === 'string' && id.startsWith('surge:') ? id.slice(6) : id);
   const name = (id) => {
-    if (id === 'snack') return `🍱 ${bout.bag?.lunch?.name || 'Snack'}`;
     if (typeof id === 'string' && id.startsWith('swap:')) {
       const slot = Number(id.slice(5)), mate = bout.party?.[slot];
       return `↪ ${mate?.name || 'Switch'}`;
@@ -248,15 +252,13 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
     return `${surged ? '⚡ ' : ''}${found?.name || id}`;
   };
   const queue = mine || bout.queue || [];
-  const latest = useRef(queue); latest.current = queue; // two quick taps both count, even before the first one redraws
+  const latest = useRef(queue); latest.current = queue;
   const line = (change, extra = {}) => { const next = change(latest.current); if (!next) return; latest.current = next; setMine(next); onLine?.(next, extra); };
   // The move spelled out under the buttons: the one you last touched, otherwise the one coming next.
   const [look, setLook] = useState(null);
   const preview = (m) => (m && surgeOn && bout.surge?.[m.id] ? { ...m, ...bout.surge[m.id], surged: true } : m);
-  const shown = preview(allMoves.find((m) => m.id === look) || allMoves.find((m) => m.id === baseId(queue[0] || bout.next)));
+  const shown = preview(allMoves.find((m) => m.id === look) || allMoves.find((m) => m.id === baseId(queue[0] || bout.next)) || allMoves[0]);
   const inspect = (id, s = surgeOn) => { setLook(id); onInspectMove?.(id, s); };
-  const type = typeOf(bout.you.species), perk = perkFor(type), rar = rarityPerkFor(rarityOf(bout.you.species)), chem = edge(type, typeOf(bout.them.species)) > 0 ? chemistryFor(type) : null;
-  const evoPerk = evoPerkFor({ evo: bout.you.evo || 0, donorSpecies: bout.you.donorSpecies, species: bout.you.species });
   const toggleSurge = () => {
     const nextOn = !surgeOn;
     setSurgeOn(nextOn);
@@ -265,25 +267,67 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
       const id = baseId(queue[0]);
       if (bout.surge?.[id]) {
         const nextFirst = nextOn ? `surge:${id}` : id;
-        line((q) => [nextFirst, ...q.slice(1)]);
+        line(() => [nextFirst]);
       }
     }
   };
+  const pickMove = (m) => {
+    if (!m) return;
+    inspect(m.id);
+    if (m.readyIn > 0) return;
+    const canSurgeMove = !!(surgeOn && bout.surge?.[m.id]);
+    const pickId = canSurgeMove ? `surge:${m.id}` : m.id;
+    if (waitMode) {
+      onSparAct(pickId);
+      if (canSurgeMove) setSurgeOn(false);
+      return;
+    }
+    line(() => [pickId], { act: true });
+    if (canSurgeMove) setSurgeOn(false);
+  };
+  const keyRef = useRef(null);
+  keyRef.current = { deck, allMoves, gritFull, pickMove, toggleSurge };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      const cur = keyRef.current;
+      if (cur.deck !== 'fight') return;
+      if (e.key >= '1' && e.key <= '4') {
+        const m = cur.allMoves[Number(e.key) - 1];
+        if (!m) return;
+        e.preventDefault();
+        cur.pickMove(m);
+      } else if ((e.key === 'g' || e.key === 'G') && cur.gritFull) {
+        e.preventDefault();
+        cur.toggleSurge();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const party = bout.party || [], canSwapSquad = !!bout.canSwap && party.length > 1;
   const aliveSquad = party.filter((p) => !p.fainted).length;
   const secsLeft = bout.msLeft ? Math.max(1, Math.ceil(bout.msLeft / 1000)) : 0;
   return (
     <div className="bout-panel" data-test="bout-panel">
-      <div className="bout-queue" aria-live="polite">
-        <span className={`bout-turn${bout.locked ? ' locked' : bout.yourTurn ? ' yours' : ''}`} data-test="bout-turn">{waitMode ? 'Your move' : bout.locked ? '🔒 Locked in' : bout.yourTurn ? (bout.turnMode && secsLeft ? `Your call · ${secsLeft}s` : 'Your call') : `${bout.them.name}'s move`}</span>
-        <span className="small muted">{waitMode && !chain ? 'Tap a move' : queue.length ? 'Next' : bout.foeWatched ? 'Stance' : `${bout.you.name} picks`}</span>
-        {(!waitMode || queue.length > 0) && (queue.length
-          ? queue.map((id, k) => <button key={`${id}${k}`} className="bout-pick" onClick={() => line((q) => q.filter((_, j) => j !== k))} aria-label={`Remove ${name(id)}`} data-test="bout-queued">{k + 1}. {name(id)} <span aria-hidden="true">×</span></button>)
-          : <b data-test="bout-next">{name(bout.next)}</b>)}
-        {bout.bluff && (bout.bluff.ready || bout.bluff.active) && <button type="button" className={`btn small bout-bluff-btn${bout.bluff.active ? ' on' : ''}${sparTarget === 'bluff' ? ' spar-target' : ''}`} disabled={!bout.bluff.ready} onClick={() => { sfx.bluff?.(); onLine?.(latest.current, { bluff: true }); }} data-test="bout-bluff" title="Fake a heavy wind-up once a fight: −15% foe aim on its next swing and +1 Grit">{bout.bluff.active ? '🃏 Bluffing' : '🃏 Bluff'}</button>}
-        {gritFull && <button type="button" className={`btn small bout-surge-btn${surgeOn ? ' on' : ''}${sparTarget === 'surge' ? ' spar-target' : ''}`} aria-pressed={surgeOn} onClick={toggleSurge} data-test="bout-surge">⚡ Grit Surge</button>}
-        {!waitMode && <button type="button" className={`btn small ghost bout-chain-btn${chain ? ' on' : ''}`} aria-pressed={chain} onClick={() => setChain(!chain)} data-test="bout-chain" title="Queue up to 3 moves ahead">+ Queue</button>}
-      </div>
+      {(!waitMode || gritFull) && (
+        <div className="bout-queue" aria-live="polite">
+          {!waitMode && (
+            <>
+              <span className={`bout-turn${bout.locked ? ' locked' : ' yours'}`} data-test="bout-turn">
+                {bout.locked ? '✓ Locked' : `Round ${bout.round || 1}${secsLeft ? ` · ${secsLeft}s` : ''}`}
+              </span>
+              {queue.length
+                ? <button type="button" className="bout-pick" onClick={() => line(() => [])} aria-label={`Clear ${name(queue[0])}`} data-test="bout-queued">{name(queue[0])} <span aria-hidden="true">×</span></button>
+                : <span className="small muted">Auto: <b data-test="bout-next">{name(bout.next)}</b></span>}
+              {bout.foeReady && !bout.locked && <span className="small bout-ready-foe" data-test="bout-foe-ready">Foe ready</span>}
+            </>
+          )}
+          {gritFull && <button type="button" className={`btn small bout-surge-btn${surgeOn ? ' on' : ''}${sparTarget === 'surge' ? ' spar-target' : ''}`} aria-pressed={surgeOn} onClick={toggleSurge} data-test="bout-surge">⚡ Grit Surge</button>}
+        </div>
+      )}
       <div className="bout-deck-tabs" role="tablist" aria-label="Battle actions">
         <button type="button" role="tab" aria-selected={deck === 'fight'} className={`bout-deck-tab${deck === 'fight' ? ' on' : ''}`} onClick={() => { setQuit(false); setDeck('fight'); }} data-test="bout-tab-fight">⚔ Fight</button>
         <button type="button" role="tab" aria-selected={deck === 'stalls'} className={`bout-deck-tab${deck === 'stalls' ? ' on' : ''}`} onClick={() => { setQuit(false); setDeck('stalls'); }} data-test="bout-tab-stalls">🐞 Stalls{party.length > 1 ? ` ${aliveSquad}/${party.length}` : ''}</button>
@@ -297,36 +341,30 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
       {deck === 'fight' && (
         <>
           <div className="bout-moves" role="group" aria-label={`${bout.you.name}'s moves`}>
-            {allMoves.map((raw) => {
+            {allMoves.map((raw, idx) => {
               const m = preview(raw);
-              const counterHint = !bout.dark && bout.intent?.counters?.some((c) => c === m.id || (c === 'pierce' && m.effect === 'pierce')) && m.readyIn === 0;
-              const canSurgeMove = !!(surgeOn && bout.surge?.[m.id]);
-              const pickId = canSurgeMove ? `surge:${m.id}` : m.id;
               const hitTarget = (sparTarget === m.id || (sparTarget === 'any' && !m.coach)) && m.readyIn === 0;
               return (
-                <button key={m.id} className={`bout-move${m.coach ? ' coach' : ''}${m.jammed ? ' jammed' : ''}${counterHint ? ' counter' : ''}${m.surged ? ' surged' : ''}${hitTarget ? ' spar-target' : ''}`} style={{ '--fx': EFFECT_COLOR[m.jammed ? 'jam' : m.effect] }}
-                  aria-disabled={waitMode ? m.readyIn > 0 : chain && queue.length >= QUEUE_MAX}
-                  aria-label={`${m.name}. ${m.matchup ? `${m.matchup.label}. ` : ''}${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`}
+                <button key={m.id} className={`bout-move${m.coach ? ' coach' : ''}${m.jammed ? ' jammed' : ''}${m.surged ? ' surged' : ''}${hitTarget ? ' spar-target' : ''}`} style={{ '--fx': (m.jammed ? EFFECT_COLOR.jam : TYPES[m.moveType]?.color) || EFFECT_COLOR[m.effect] }}
+                  aria-disabled={m.readyIn > 0}
+                  aria-label={`${m.name}. ${m.moveType ? `${TYPES[m.moveType]?.name || m.moveType}. ` : ''}${m.priority > 0 ? `Priority +${m.priority}. ` : ''}${m.matchup ? `${m.matchup.label}. ` : ''}${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`}
                   data-jammed={m.jammed ? '1' : undefined}
-                  onClick={() => {
-                    inspect(m.id);
-                    if (waitMode) {
-                      if (m.readyIn > 0) return;
-                      onSparAct(pickId);
-                      if (canSurgeMove) setSurgeOn(false);
-                      return;
-                    }
-                    line((q) => (chain ? (q.length < QUEUE_MAX ? [...q, pickId] : null) : [pickId]), chain ? {} : { act: true });
-                    if (canSurgeMove) setSurgeOn(false);
-                  }}
+                  onClick={() => pickMove(m)}
                   onMouseEnter={() => inspect(m.id)} onFocus={() => inspect(m.id)} data-test={`bout-move-${m.id}`}>
-                  <b>{m.name}{m.matchup && <em className={`bout-eff ${m.matchup.tone}`}>{m.matchup.label}</em>}</b>
-                  <small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : <>{counterHint ? <em className="bout-hint-tag">{m.effect === 'pierce' ? '★ Shatter' : '★ Counter'} · </em> : null}{brief(m)}</>}</small>
+                  <div className="bout-move-top">
+                    <span className="bout-move-title">{idx < 4 && <kbd className="bout-key" aria-hidden="true">{idx + 1}</kbd>}<b>{m.name}</b></span>
+                    <span className="bout-move-meta">
+                      {m.priority > 0 && <em className="bout-prio">+{m.priority}</em>}
+                      {m.moveType && <TypeChip type={m.moveType} small />}
+                      {m.matchup && <em className={`bout-eff ${m.matchup.tone}`} title={m.matchup.label}>{m.matchup.edge > 0 ? '2×' : '½×'}</em>}
+                    </span>
+                  </div>
+                  <small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : brief(m)}</small>
                 </button>
               );
             })}
           </div>
-          {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.surged ? `⚡ ${shown.name}` : shown.name}.</b> {shown.matchup ? `[${shown.matchup.label}] ` : ''}{explain(shown, bout.them.name)}{shown.jammed ? ` ${bout.them.name} has it jammed for ${turns(shown.readyIn)}.` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
+          {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.surged ? `⚡ ${shown.name}` : shown.name}:</b> {explain(shown, bout.them.name)}{shown.jammed ? ` Jammed (${turns(shown.readyIn)}).` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
         </>
       )}
       {deck === 'stalls' && (
@@ -356,15 +394,13 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
           <div className="bout-bag-row">
             <div>
               <b>🍱 {bout.bag?.lunch ? bout.bag.lunch.name : 'No packed lunch'}</b>
-              <p className="small muted">{bout.bag?.lunch ? (bout.bag.lunch.canEat ? `Restores +${bout.bag.lunch.healHp} HP (${bout.bag.lunch.healPct}%) this turn.` : 'Already at full HP — auto-eats below half health.') : 'Feed a General Store meal before fighting to pack a lunch.'}</p>
+              <p className="small muted">{bout.bag?.lunch ? `Auto-eats below half health for +${bout.bag.lunch.healHp} HP (${bout.bag.lunch.healPct}%).` : 'Feed a General Store meal before fighting to pack a lunch.'}</p>
             </div>
-            {bout.bag?.lunch?.canEat && <button type="button" className="btn small" onClick={() => { setMine(['snack']); onLine(['snack'], { snack: true, act: true }); setDeck('fight'); }} data-test="bout-bag-snack">Eat (+{bout.bag.lunch.healHp} HP)</button>}
           </div>
           {bout.wild && <p className="small muted">🏺 Specimen Jars: <b>{bout.jarsHave ?? 0}</b> carried — knock out {bout.them.name} first, then chuck a jar.</p>}
         </div>
       )}
-      {bout.trait && <p className="small muted bout-trait"><b>{bout.trait.name}.</b> {bout.trait.description}</p>}
-      {perk && <p className="small muted bout-trait" data-test="bout-perk"><b>{TYPES[type].name}: {perk.name}.</b> {perk.description}{chem ? ` · ${chem.name}: ${chem.description}` : ''}{rar ? ` · ${rar.name}: ${rar.description}` : ''}{evoPerk ? ` · ${evoPerk.name}` : ''}</p>}
+      {deck !== 'fight' && bout.trait && <p className="small muted bout-trait"><b>{bout.trait.name}.</b> {bout.trait.description}</p>}
     </div>
   );
 }
@@ -392,6 +428,12 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
   const [showMath, setShowMath] = useState(false);
   const [toss, setToss] = useState(null); // a jar in the air, rocking, shut or burst open
   const [factsDismissed, setFactsDismissed] = useState(false);
+  const [localSound, setLocalSound] = useState(() => (typeof sound === 'boolean' ? sound : readStoredSound()));
+  useEffect(() => {
+    if (typeof sound !== 'boolean') setSound(localSound);
+  }, [sound, localSound]);
+  const soundActive = typeof sound === 'boolean' ? sound : localSound;
+  const handleSoundToggle = onSound || (() => setLocalSound((prev) => writeStoredSound(!prev)));
   const done = pos.phase === 'done', live = !!bout.live;
   // the line the fight opened at (your chance): named on the favourite's side, on neither when it is even
   const mine = Math.round((bout.line ?? 0.5) * 100), fav = mine === 50 ? -1 : mine > 50 ? 0 : 1;
@@ -432,10 +474,18 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
   }, [reduced]);
 
   const beat = pos.i >= 0 && pos.i < plan.beats.length ? plan.beats[pos.i] : null;
+  const maxHp = (beat?.maxHp || bout.maxHp || [100, 100]);
+  const landed = beat ? pos.phase === 'land' : pos.i >= plan.beats.length;
+  // who stands in each corner on this beat: a squad tag-in swaps the bug drawn and named
+  const fighters = landed ? (beat?.fighters || [bout.you, bout.them]) : (beat?.fighters && pos.i >= 0 ? (plan.beats[pos.i - 1]?.fighters || bout.startFighters || [bout.you, bout.them]) : (bout.startFighters || [bout.you, bout.them]));
   useEffect(() => {
     if (pos.phase === 'intro') { sfx.intro(); announce('intro'); if (bout.you?.style?.shiny || bout.them?.style?.shiny) setTimeout(() => sfx.shiny?.(), 750); }
     else if (beat && pos.phase === 'charge') sfx.charge(beat.r.tier);
-    else if (beat && pos.phase === 'act' && beat.kind === 'attack') sfx[STYLES[styleOf(fighters[beat.r.by]?.species)].sound]();
+    else if (beat && pos.phase === 'act' && beat.kind === 'attack') {
+      const styleSnd = STYLES[styleOf(fighters[beat.r.by]?.species)].sound;
+      sfx[styleSnd]?.();
+      if (beat.anim && beat.anim !== styleSnd) sfx[beat.anim]?.();
+    }
     else if (beat && pos.phase === 'land') { landSound(beat); if (beat.r.critical) announce('crit', false); }
     else if (pos.phase === 'finish') { if (plan.ending === 'forfeit') sfx.towel(); else if (plan.ending === 'ko') sfx.ko(); else sfx.bell(); }
     // Music runs from the first blow to the last, and follows the sound switch.
@@ -451,10 +501,6 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
     return () => clearTimeout(id);
   }, [done]);
 
-  const maxHp = (beat?.maxHp || bout.maxHp || [100, 100]);
-  const landed = beat ? pos.phase === 'land' : pos.i >= plan.beats.length;
-  // who stands in each corner on this beat: a squad tag-in swaps the bug drawn and named
-  const fighters = landed ? (beat?.fighters || [bout.you, bout.them]) : (beat?.fighters && pos.i >= 0 ? (plan.beats[pos.i - 1]?.fighters || bout.startFighters || [bout.you, bout.them]) : (bout.startFighters || [bout.you, bout.them]));
   const shown = beat ? (landed ? beat.r : bout.rounds[pos.i - 1]) : landed ? bout.rounds[bout.rounds.length - 1] : null;
   const hp = shown ? shown.hp : bout.startHp || maxHp;
   const fainted = !replay && !bout.spar && (bout.healthAfter === 0 || bout.over?.bug?.fainted);
@@ -482,7 +528,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
               <div className={`barn-bar hp ${hidden ? 'dark' : pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''}`} role="progressbar" aria-label={hidden ? `${c.name} health: too dark to see` : `${c.name} health`} aria-valuemin={0} aria-valuemax={maxHp[i]} aria-valuenow={hidden ? undefined : hp[i]}>
                 <b className="ghost" style={{ width: `${pct}%` }} /><i style={{ width: `${pct}%` }} />
               </div>
-              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{live && bout.gritMax && c.species !== 'steeze' && <span className={`bout-grit${(bout.grit?.[i] || 0) >= bout.gritMax ? ' full' : ''}`} data-test={i === 0 ? 'bout-grit' : 'bout-grit-foe'} title="Grit: fills on hits taken, counters, and interrupts">⚡{'●'.repeat(bout.grit?.[i] || 0)}{'○'.repeat(Math.max(0, (bout.gritMax || 3) - (bout.grit?.[i] || 0)))}</span>}{i === 1 && live && bout.intent && !hidden && <em className={`bout-chip intent k-${bout.intent.kind}`} data-test="bout-intent" title={bout.foeWatched ? 'Live coach in the other corner: showing stance read' : undefined}>{bout.intent.locked ? '🔒 ' : ''}{bout.intent.icon} {bout.intent.label}</em>}{fav === i && !(bout.dark && live) && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
+              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{live && bout.gritMax && c.species !== 'steeze' && <span className={`bout-grit${(bout.grit?.[i] || 0) >= bout.gritMax ? ' full' : ''}`} data-test={i === 0 ? 'bout-grit' : 'bout-grit-foe'} title="Grit: fills on hits taken, counters, and interrupts">⚡{'●'.repeat(bout.grit?.[i] || 0)}{'○'.repeat(Math.max(0, (bout.gritMax || 3) - (bout.grit?.[i] || 0)))}</span>}{fav === i && !(bout.dark && live) && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
             </div>
           );
         })}
@@ -502,7 +548,8 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
               <strong className="bout-stamp bout-fight">FIGHT!</strong>
             </div>
           )}
-          {beat?.special && !landed && <div key={`s${pos.i}`} className={`bout-super s${beat.r.by}${beat.r.tier >= 4 ? ' cap' : ''}${pos.phase === 'act' ? ' go' : ''}`} style={{ '--fx': EFFECT_COLOR[beat.r.effect] }}><small>{fighters[beat.r.by].name}</small><strong>{beat.r.ability}</strong></div>}
+          {beat?.special && !landed && <div key={`s${pos.i}`} className={`bout-super s${beat.r.by}${beat.r.tier >= 3 || beat.r.surged ? ' cap' : ''}${pos.phase === 'act' ? ' go' : ''}`} style={{ '--fx': TYPES[beat.r.moveType]?.color || EFFECT_COLOR[beat.r.effect] }}><small>{fighters[beat.r.by].name}</small><strong>{beat.r.ability}</strong></div>}
+          {beat?.r?.traits?.map((tr, k) => <div key={`tr-${pos.i}-${tr.by}-${k}`} className={`bout-ability s${tr.by}`} data-test="bout-trait-pop"><small>{fighters[tr.by]?.name}</small><strong>⚡ {tr.name}</strong></div>)}
           {beat?.r.critical && landed && <strong key={`c${pos.i}`} className="bout-stamp crit">CRITICAL!</strong>}
           {pos.phase === 'finish' && <strong className="bout-stamp end">{jarred ? 'CAUGHT!' : plan.ending === 'forfeit' ? 'TOWEL!' : plan.ending === 'ko' ? 'K.O.' : 'TIME!'}</strong>}
         </div>
@@ -544,7 +591,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         </div>
       )}
       <div className="bout-acts">
-        {onSound && <button className="btn ghost small" onClick={onSound} aria-pressed={!!sound} aria-label="Fight sounds" title="Fight sounds">{sound ? '🔊' : '🔈'}</button>}
+        <button className="btn ghost small" onClick={handleSoundToggle} aria-pressed={soundActive} aria-label="Fight sounds" title="Fight sounds" data-test="bout-sound">{soundActive ? '🔊' : '🔈'}</button>
         {bout.spar && sparMath && <button type="button" className={`btn small${showMath ? ' on' : ' ghost'}`} aria-pressed={showMath} onClick={() => setShowMath(!showMath)} data-test="spar-math-toggle">Math</button>}
         {bout.spar && onSparReset && <button type="button" className="btn ghost small" onClick={onSparReset} data-test="spar-reset">{bout.spar.drill ? 'Reset drill' : 'Restart spar'}</button>}
         {!done && !live && <button className={`btn small${fast ? ' on' : ' ghost'}`} onClick={() => setFast(!fast)} aria-pressed={fast} data-test="bout-fast">⏩ {FAST}× speed</button>}

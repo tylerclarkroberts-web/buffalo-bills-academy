@@ -287,17 +287,17 @@ test('face to face and touching: the ring fight starts; mining waits; miners lin
   const id = view.battle.id, battle = f.pvp.battles.get(id);
   assert.equal(view.battle.kind, 'mine'); assert.equal(view.battle.live, true);
   assert.equal(view.battle.you.name, 'Manticora I'); assert.equal(view.battle.you.level, 5);
-  assert.deepEqual(view.battle.moves.map((m) => m.id), ['basic', 'technique', 'signature'], 'what a level 5 bug has learned');
+  assert.deepEqual(view.battle.moves.map((m) => m.id), ['basic', 'coverage', 'technique', 'parry'], 'what a level 5 bug picks as its 4-move ring deck');
   assert.equal(view.battle.them.name, 'Gerald (on loan)', 'a miner with no bug borrows the Foreman\'s');
   assert.throws(() => f.mines.extract(f.ann, a.shiftId, { ...V, action: 'start', poolId: 'p0' }), /./);
   // Frozen in place while fighting.
   f.clock.now += 250; f.tick(f.ann, a, { x: at.x - 0.8, y: at.y, yaw: EAST });
   assert.equal(f.pvp.presence.get('ann').x, at.x);
   assert.throws(() => f.pvp.move(f.ann, { battleId: id, moves: ['capstone'] }), /does not know/);
-  assert.deepEqual(f.pvp.move(f.ann, { battleId: id, moves: ['signature', 'basic'] }).battle.queue, ['signature', 'basic']);
+  assert.deepEqual(f.pvp.move(f.ann, { battleId: id, moves: ['coverage'] }).battle.queue, ['coverage']);
   assert.equal(battle.fight.S.turn, 0, 'nothing happens until the first beat');
   f.clock.now = battle.fight.nextAt; f.tick(f.bob, b, { x: 0, y: 0, yaw: 0 });
-  assert.equal(battle.fight.S.turn, 1, 'one action a beat');
+  assert.equal(battle.fight.S.round, 1, 'one simultaneous round per beat');
   const later = f.pvp.battleView(battle, 'ann', 0);
   assert.ok(later.rounds.length >= 1 && later.rounds.every((r) => r.line));
   assert.equal(f.pvp.battleView(battle, 'ann', later.rounds.length).rounds.length, 0, 'only the blows the page has not seen');
@@ -336,7 +336,7 @@ test('a miner who lines nothing up leaves it to the bug; a disconnect forfeits',
   const { a, b, view } = f.setup({ bobFacing: WEST });
   const id = view.battle.id, battle = f.pvp.battles.get(id);
   f.clock.now = battle.fight.nextAt; f.tick(f.bob, b, { x: 0, y: 0, yaw: 0 }); f.tick(f.ann, a, { x: 0, y: 0, yaw: 0 });
-  assert.equal(battle.fight.S.turn, 1, 'nobody picked, so the bug did');
+  assert.equal(battle.fight.S.round, 1, 'nobody picked, so both bugs did in round 1');
   // Bob stops reporting: after the disconnect window he forfeits and loses the spoils.
   for (let i = 0; i < 4; i++) { f.clock.now += 5000; f.tick(f.ann, a, { x: 0, y: 0, yaw: 0 }); }
   assert.equal(battle.over.reason, 'disconnect');

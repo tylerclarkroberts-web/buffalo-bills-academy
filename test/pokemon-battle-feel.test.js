@@ -119,16 +119,14 @@ test('voluntary swap and manual snack preserve HP/cooldowns, emit swap round, an
   assert.equal(S.party[0][0].state.weaken, 1, 'status cleared on swap out');
   assert.equal(S.side[0].c.name, 'Reserve');
 
-  // Eat manual snack once at any damaged HP < maxHp (not restricted to half HP)
-  S.by = 0;
-  S.hp[0] = S.maxHp[0] - 12;
+  // Reserve enters after voluntary swap; packed lunch auto-eats only below half health
+  S.hp[0] = Math.floor(S.maxHp[0] * 0.4);
   S.side[0].lunch = lunch;
   S.side[0].ate = false;
-  const snackEvents = stepBout(S, 'snack');
-  assert.equal(snackEvents[0].moveId, 'snack');
-  assert.ok(snackEvents[0].healed > 0);
+  const snackEvents = stepBout(S, 'basic', 'basic');
+  const lunchEv = snackEvents.find((e) => e.moveId === 'lunch');
+  assert.ok(lunchEv && lunchEv.healed > 0);
   assert.equal(S.side[0].ate, true);
-  assert.ok(S.hp[0] > S.maxHp[0] - 12);
 
   // Server Fights.line swap test: fighters updates while startFighters keeps lead
   let tNow = 1000;
@@ -306,6 +304,6 @@ test('boutFx diagonal layout, swap beat duration invariant, and SUPER EFFECTIVE 
   const fx = { parts: [], texts: [], fired: new Set(), shed: new Set(), last: 0 };
   drawBout(ctx, { W: 800, H: 420, bout: replay, plan, t: plan.beats[0].at + plan.beats[0].impactAt + 80, reduced: false, fx });
   drawBout(ctx, { W: 800, H: 420, bout: replay, plan, t: plan.beats[1].at + plan.beats[1].impactAt + 80, reduced: false, fx });
-  assert.ok(texts.includes('SUPER EFFECTIVE!'), 'renders SUPER EFFECTIVE! text callout');
+  assert.ok(texts.includes('2× CRUSHES!'), 'renders 2× CRUSHES! text callout');
   assert.ok(texts.includes('GO!'), 'renders GO! swap tag-in callout');
 });
