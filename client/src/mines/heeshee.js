@@ -24,6 +24,18 @@ const open = (g, x, y) => g[y]?.[x] === 0;
 function neighbors(grid, tx, ty) {
   return DIRS.filter(([dx, dy]) => open(grid, tx + dx, ty + dy)).map(([dx, dy]) => [tx + dx, ty + dy]);
 }
+/** How far the BODY_RADIUS circle at (x, z) pokes into any solid cell (0 when clear of rock). */
+function wallPoke(grid, x, z) {
+  let worst = 0;
+  const [cx, cy] = tileOf(x, z);
+  for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+    if (open(grid, i, j)) continue;
+    const nx = Math.max(i * TILE - TILE / 2, Math.min(i * TILE + TILE / 2, x));
+    const nz = Math.max(j * TILE - TILE / 2, Math.min(j * TILE + TILE / 2, z));
+    worst = Math.max(worst, BODY_RADIUS - Math.hypot(x - nx, z - nz));
+  }
+  return worst;
+}
 
 /** Unit forward of the miner's yaw, dotted with the direction to the Heeshee. */
 export function lookDot(px, pz, yaw, hx, hz) {
@@ -61,6 +73,7 @@ export class HeesheeMazode {
     this.nextNoise = 1.4 + this.rand() * 1.8;
     this.fan = 0; // 0 closed .. 1 open; feathers slowly breathe, then snap
     this.snap = 0;
+    this.cd = null; this.bolting = false;
   }
   get present() { return !['off', 'dormant', 'gone'].includes(this.state); }
   get stolen() { return this.state === 'fleeing' || this.state === 'chased' || this.state === 'gone'; }
@@ -74,8 +87,13 @@ export class HeesheeMazode {
   follow(view, route, skew = 0) {
     if (!view || !route) return;
     const first = !this.chase;
+    const fromSteal = first && this.state === 'fleeing' && view.phase === 'chase';
     this.chase = { view, route, skew };
-    if (first) { this.state = 'chased'; this.carrying = view.phase !== 'freed'; this.carryT = 0; this.nextSqueal = 0.3; this.slowSeen = false; this.turn = 0; }
+    if (first) {
+      this.cd = fromSteal ? 0 : null;
+      this.bolting = fromSteal;
+      this.state = 'chased'; this.carrying = view.phase !== 'freed'; this.carryT = 0; this.nextSqueal = 0.3; this.slowSeen = false; this.turn = 0;
+    }
   }
   /** Where the server says it is right now (tiles), or null. */
   chaseNow(nowMs = Date.now()) {
@@ -88,15 +106,20 @@ export class HeesheeMazode {
     // Glide onto the server's spot, but ALONG THE ROUTE, never in a straight line across the map: a straight glide cut
     // every corner (and, when a late heartbeat threw the server's spot back a few tiles, ran it through the rock).
     // `cd` is how far along the route we draw it; the route is made of open tiles, so wherever cd points is open floor.
-    // It snaps only if it is far off (a page reload mid-chase); a fresh steal starts it at the route's first tile.
-    if (this.cd == null) this.cd = at.d <= HEAD_START + 1 ? 0 : at.d;
-    if (Math.abs(at.d - this.cd) > 2.5) this.cd = at.d; else this.cd += (at.d - this.cd) * (1 - Math.exp(-dt * 14));
+    // A fresh steal bolts from tile 0 across HEAD_START; a page reload mid-chase snaps straight onto `at.d`.
+    if (this.cd == null) this.cd = at.d;
+    const snapGap = this.bolting ? HEAD_START + 2 : 2.5;
+    if (Math.abs(at.d - this.cd) > snapGap) { this.cd = at.d; this.bolting = false; }
+    else {
+      this.cd += (at.d - this.cd) * (1 - Math.exp(-dt * 14));
+      if (this.bolting && Math.abs(at.d - this.cd) <= 2.5) this.bolting = false;
+    }
     const here = routePoint(this.chase.route, this.cd);
     this.x = here.x * TILE; this.z = here.y * TILE;
     this.ceiling = !!at.ceiling && at.state === 'chase';
     this.moving = at.speed > 0;
     const toYou = Math.atan2(p.x - this.x, p.z - this.z);
-    const want = this.moving ? at.facing : toYou; // stopped: it turns round to look at you
+    const want = this.moving ? here.facing : toYou; // stopped: it turns round to look at you
     const diff = Math.atan2(Math.sin(want - this.facing), Math.cos(want - this.facing));
     this.facing += diff * (1 - Math.exp(-dt * (this.moving ? 16 : 5)));
     this.carrying = v.phase !== 'freed';
@@ -140,11 +163,15 @@ export class HeesheeMazode {
       this.snap = 1; this.events.push('freeze');
     }
 
-    // Close enough: it uncoils even if you are staring. The grab only fires when a bug is on shift.
+    // Close enough (round a corner yes, through solid rock no): it uncoils even if you are staring. The grab only fires when a bug is on shift.
     if (this.hasBug && dist <= LUNGE_RANGE) {
-      this.state = 'lunging'; this.lungeT = 0.28; this.moving = true; this.snap = 1;
-      this.events.push('lunge');
-      return;
+      const [ptx, pty] = tileOf(p.x, p.z), [htx, hty] = tileOf(this.x, this.z);
+      const steps = bfs(this.grid, ptx, pty)[hty]?.[htx] ?? -1;
+      if (steps >= 0 && steps <= 3) {
+        this.state = 'lunging'; this.lungeT = 0.28; this.moving = true; this.snap = 1;
+        this.events.push('lunge');
+        return;
+      }
     }
 
     if (this.state === 'frozen') {
@@ -226,8 +253,9 @@ export class HeesheeMazode {
     if (distance < 1e-5) return false;
     const step = Math.min(maxStep, distance);
     const nx = this.x + dx * step / distance, nz = this.z + dz * step / distance;
-    // Never into rock: the lunge heads straight for you, so round a corner it used to cut through the wall. Slide along it or stop.
-    const free = (x, z) => open(this.grid, ...tileOf(x, z));
+    // Never into rock: keep the full BODY_RADIUS circle out of solid cells (round corners by sliding, never through diagonal seams).
+    const allow = wallPoke(this.grid, this.x, this.z);
+    const free = (px, pz) => open(this.grid, ...tileOf(px, pz)) && wallPoke(this.grid, px, pz) <= allow + 1e-9;
     if (free(nx, nz)) { this.x = nx; this.z = nz; }
     else if (free(nx, this.z)) this.x = nx;
     else if (free(this.x, nz)) this.z = nz;

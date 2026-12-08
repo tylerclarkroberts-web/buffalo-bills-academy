@@ -106,9 +106,70 @@ test('the steal lunge never cuts through a wall to reach you round a corner', ()
   grid[1][1] = 0; grid[2][1] = 0; grid[2][2] = 0;
   const h = new HeesheeMazode({ grid, pool: { x: 3, y: 3 }, start: { x: 1, y: 1 } }, { armed: true, hasBug: true, afterMs: 0, rand: () => 0 });
   h.update(0.05, { x: 1.1 * TILE, z: 1.1 * TILE, yaw: 0, elapsedMs: 1 });
-  const p = { x: 2.0 * TILE, z: 1.9 * TILE, yaw: 0, elapsedMs: 2000 };
-  h.x = 1.45 * TILE; h.z = 1.0 * TILE; h.state = 'wandering'; h.next = null;
+  const p = { x: 1.95 * TILE, z: 1.85 * TILE, yaw: 0, elapsedMs: 2000 };
+  h.x = 1.2 * TILE; h.z = 1.0 * TILE; h.state = 'wandering'; h.next = null;
+  assert.equal(poke(grid, h.x, h.z), 0, 'starts clear of rock');
   assert.ok(Math.hypot(p.x - h.x, p.z - h.z) < LUNGE_RANGE, 'in lunge range as the crow flies');
-  assert.ok(solidAt(grid, 1.72 * TILE, 1.45 * TILE), 'the straight line to you crosses rock');
-  for (let i = 0; i < 40; i++) { h.update(0.02, p); assert.ok(!solidAt(grid, h.x, h.z), `frame ${i}: lunged into rock at ${(h.x / TILE).toFixed(2)},${(h.z / TILE).toFixed(2)}`); }
+  assert.ok(solidAt(grid, (h.x + p.x) / 2, (h.z + p.z) / 2), 'the straight line to you crosses rock');
+  for (let i = 0; i < 40; i++) {
+    h.update(0.02, p);
+    assert.ok(!solidAt(grid, h.x, h.z), `frame ${i}: lunged into rock at ${(h.x / TILE).toFixed(2)},${(h.z / TILE).toFixed(2)}`);
+    assert.ok(poke(grid, h.x, h.z) < 1e-6, `frame ${i}: body pokes ${poke(grid, h.x, h.z).toFixed(3)} m into rock`);
+  }
+});
+
+test('it never lunges or steals diagonally through sealed kitty-corner walls', () => {
+  // . # .    open: (1,1) and (2,2) only — solid rock at (1,2) and (2,1)
+  // # . .
+  const grid = Array.from({ length: 5 }, () => new Array(5).fill(1));
+  grid[1][1] = 0; grid[2][2] = 0;
+  const h = new HeesheeMazode({ grid, pool: { x: 3, y: 3 }, start: { x: 1, y: 1 } }, { armed: true, hasBug: true, afterMs: 0, rand: () => 0 });
+  h.x = 2 * TILE; h.z = 2 * TILE; h.state = 'wandering';
+  const p = { x: 1.5 * TILE - 0.38, z: 1.5 * TILE - 0.38, yaw: 0, elapsedMs: 5000, los: false };
+  assert.ok(Math.hypot(p.x - h.x, p.z - h.z) < LUNGE_RANGE, 'in Euclidean lunge range across diagonal corner');
+  for (let i = 0; i < 60; i++) {
+    h.update(1 / 60, p);
+    assert.ok(poke(grid, h.x, h.z) < 1e-6, `frame ${i}: body pokes ${poke(grid, h.x, h.z).toFixed(3)} m into rock`);
+  }
+  assert.equal(h.events.includes('lunge'), false);
+  assert.equal(h.events.includes('steal'), false);
+  assert.deepEqual([Math.round(h.x / TILE), Math.round(h.z / TILE)], [2, 2]);
+});
+
+test('a fresh steal glides out from tile 0 even when the response arrives >64 ms into the chase, while a reload snaps to the route', () => {
+  const m = shiftMaze({ seed: 9, cells: 7, tier: 1 }), route = chaseRoute(m.grid, m.start, 4);
+  const view = { phase: 'chase', startedAt: 0, speed: CHASE_SPEED, slowAt: 20_000, serverNow: 250 };
+  const real = Date.now;
+  try {
+    Date.now = () => 250;
+    const h = new HeesheeMazode(m, { armed: true });
+    h.state = 'fleeing';
+    h.x = m.start.x * TILE; h.z = m.start.y * TILE;
+    h.follow(view, route, 0);
+    h.update(1 / 60, { x: m.start.x * TILE, z: m.start.y * TILE, yaw: 0, elapsedMs: 5000 });
+    assert.ok(h.cd > 0 && h.cd < 1.0, `expected smooth glide from 0, got cd=${h.cd}`);
+    assert.equal(poke(m.grid, h.x, h.z), 0);
+
+    const h2 = new HeesheeMazode(m, { armed: true });
+    h2.follow(view, route, 0);
+    h2.update(1 / 60, { x: -50, z: -50, yaw: 0, elapsedMs: 1e9 });
+    assert.ok(Math.abs(h2.cd - mazodeAt(view, route, 250).d) < 0.01);
+  } finally { Date.now = real; }
+});
+
+test('during a chase turn it faces along the corridor segment it is currently drawn on, not the next wall early', () => {
+  const grid = Array.from({ length: 5 }, () => new Array(5).fill(0));
+  const route = { tiles: [[1, 1], [2, 1], [3, 1], [3, 2], [3, 3]], ceil: [0, 0, 0, 0, 0] };
+  const h = new HeesheeMazode({ grid, pool: { x: 3, y: 3 }, start: { x: 1, y: 1 } }, { armed: true });
+  const view = { phase: 'chase', startedAt: 0, speed: CHASE_SPEED, slowAt: 20_000, serverNow: 0 };
+  h.follow(view, route, 0);
+  h.cd = 1.5;
+  h.facing = Math.PI / 2;
+  const real = Date.now;
+  try {
+    Date.now = () => 0;
+    h.update(1 / 60, { x: -50, z: -50, yaw: 0, elapsedMs: 1e9 });
+  } finally { Date.now = real; }
+  assert.ok(h.cd < 2, `expected drawn cd < 2, got ${h.cd}`);
+  assert.ok(Math.abs(h.facing - Math.PI / 2) < 1e-4, `turned early toward next wall: facing=${h.facing}`);
 });
