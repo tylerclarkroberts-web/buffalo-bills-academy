@@ -6,7 +6,7 @@ import { refreshTurns } from '../turns/useTurns.js';
 import {
   TRIBES, SIZES, MAP_TYPES, WIN_MODES, EMBASSY_COST, AMBER_SUGAR,
   unitCost, UNITS, TECHS, GATHER, BUILD, ROAD, PICK, SKILLS, BRANCHES,
-  armyCount, atPeace, hasMet, buildCost, buildPop, canGather, canResearch, gatherPop,
+  armyCount, atPeace, hasMet, buildCost, buildName, buildPop, canGather, canResearch, gatherPop,
   statsOf, unitOf, canUse, picksFor, canBuild, maxHp, reachable, targets, strike,
   canCapture, canExamine, canInfiltrate, canConvert, convertTargets, canDisband, disbandRefund,
   canHeal, healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
@@ -1538,7 +1538,7 @@ function Game({ v, setV }) {
                     )}
                     <span>
                       <b>
-                        {t.b ? BUILD[t.b].name
+                        {t.b ? buildName(t.b)
                           : t.res === 'amber' ? 'Sunken Amber'
                             : t.t === 'forest' && t.res === 'aphid' ? (tribeOf(me) === 'steeze' ? 'Too Sour (Aphids)' : 'Wild Aphids (Woods)')
                               : t.t === 'forest' ? 'Empty Woods'
