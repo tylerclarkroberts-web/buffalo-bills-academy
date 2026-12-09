@@ -65,7 +65,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const stage = bug ? (bug.evo ?? bug.style?.evo ?? 0) : evo;
   const rarityNum = rarityOf(species);
   const type = typeOf(species), rarity = RARITY[rarityNum], level = bug?.level ?? 10, { beats, weak } = matchups(type);
-  const moves = movesFor(species, Math.max(10, bug?.level ?? FROM[stage] ?? 10), bug?.legacyAbilities || 0, stage), trait = traitFor(species), no = ROSTER.indexOf(b) + 1;
+  const moves = movesFor(species, Math.max(10, bug?.level ?? FROM[stage] ?? 10), bug?.legacyAbilities || 0, stage), trait = traitFor(species, bug?.level ?? FROM[stage] ?? 1), no = ROSTER.indexOf(b) + 1;
   const evoPerk = evoPerkFor({ evo: stage, donorSpecies: bug?.donorSpecies || null, species });
   const record = bug?.record ? `${bug.record.w}–${bug.record.l}` : null;
   const stageTwo = bug ? bug.style?.evo === 1 : evo === 1;
@@ -97,7 +97,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
             <b>{m.name}</b>
             <TypeChip type={m.moveType} small />
             <small>{DOES[m.effect]}</small>
-            <span className="bc-pow num">{m.effect === 'heal' ? `+${m.heal}` : m.effect === 'bounce' ? '↩' : m.power}</span>
+            <span className="bc-pow num">{m.effect === 'heal' ? `+${Math.round(m.heal * combatStats(bug?.level ?? FROM[stage] ?? 1).damageMultiplier)}` : m.effect === 'bounce' ? '↩' : m.power}</span>
           </li>
         ))}
       </ul>
