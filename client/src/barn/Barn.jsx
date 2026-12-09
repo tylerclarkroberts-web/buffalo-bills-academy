@@ -228,7 +228,7 @@ const stagesOf = (bug) => (isSteeze(bug.id) ? [0] : STAGES.map((_, evo) => evo))
 const FORMS = DEX_ORDER.flatMap(({ bug, no }) => stagesOf(bug).map((evo) => ({ bug, evo, key: formOf(bug.id, evo), no: String(no).padStart(2, '0') }))); // in Bugdex order, so ‹ › flip that way too
 const dexLook = (bug, evo) => ({ species: bug.id, level: 10, style: evo === 1 ? { evo, variety: varietyFor(bug.id, bug.id) } : evo ? { evo } : null });
 /** Where a tier turns up: wild bugs have no haunts of their own, only how rough a day and how deep a shaft (server/mines.js wildOdds). */
-const TIER_HINT = { 1: 'Any shaft, any day. Eggs hatch these too.', 2: 'Any shaft. More of them on a rough day.', 3: 'Rough days and deep shafts only.', 4: 'A few days a year. One of each in the whole Academy.' };
+const TIER_HINT = { 1: 'Any shaft, any day. Eggs hatch these too.', 2: 'Any shaft. More of them on a rough day.', 3: 'Rough days and deep shafts only. The extinct ones hatch from Shaft 13 fossils.', 4: 'A few days a year. One of each in the whole Academy.' };
 const DEX_SHOW = [['all', 'All'], ['kept', 'In your barn'], ['missing', 'Missing']];
 function Bugdex({ seen, pin = [], kept = [] }) {
   const has = new Set(seen), own = new Set(kept), [show, setShow] = useState('all'), [type, setType] = useState('');
