@@ -255,3 +255,47 @@ test('graphics tiers step down high > medium > low and the server-side default i
   for (const t of Object.values(G.TIERS)) assert.ok(t.lines >= 300 && t.dpr >= 1);
   assert.ok(G.TIERS.low.shadow === 0 && G.TIERS.low.bloom === 0, 'low tier skips shadows and bloom');
 });
+
+test('up never jumps: stick/W/ArrowUp up is only a direction, on the ground, in the air and at the ledge', () => {
+  // ground: holding up does not start a jump; the Jump input does
+  let w = settle(two()); let [a] = w.fighters; place(a, { x: -3 }); a.prevIn = { ...E.NO_INPUT };
+  run(w, 20, () => [{ x: 0, y: 1 }, idle]);
+  assert.ok(a.grounded && a.state !== 'jumpsquat' && a.y === 0, `holding up stays on the ground (${a.state})`);
+  run(w, 1, () => [{ ...idle, jump: true }, idle]);
+  assert.equal(a.state, 'jumpsquat', 'the Jump button/key starts the jump');
+
+  // air: holding up does not use the midair jump; the Jump input does
+  w = settle(two()); [a] = w.fighters;
+  place(a, { x: -3, y: 3, grounded: false, state: 'air', vy: 0 }); a.prevIn = { ...E.NO_INPUT };
+  const left = a.jumpsLeft;
+  run(w, 4, () => [{ x: 0, y: 1 }, idle]);
+  assert.equal(a.jumpsLeft, left, 'holding up in the air spends no midair jump');
+  run(w, 1, () => [{ ...idle, jump: true }, idle]);
+  assert.equal(a.jumpsLeft, left - 1, 'the Jump button/key does the midair jump');
+
+  // up is still the direction for up attacks and the up special
+  w = settle(two()); [a] = w.fighters; place(a, { x: -3 }); a.prevIn = { ...E.NO_INPUT };
+  run(w, 1, () => [{ x: 0, y: 1, attack: true }, idle]);
+  assert.equal(a.move?.id, 'usmash', 'a flick up + A is the up smash');
+  w = settle(two()); [a] = w.fighters; place(a, { x: -3 }); a.prevIn = { ...E.NO_INPUT };
+  run(w, 12, () => [{ x: 0, y: 1 }, idle]);
+  run(w, 1, () => [{ x: 0, y: 1, attack: true }, idle]);
+  assert.equal(a.move?.id, 'utilt', 'holding up + A is the up tilt');
+  w = settle(two()); [a] = w.fighters; place(a, { x: -3 }); a.prevIn = { ...E.NO_INPUT };
+  run(w, 1, () => [{ x: 0, y: 1, special: true }, idle]);
+  assert.equal(a.move?.id, 'uspec', 'up + B is the up special');
+
+  // ledge: up still climbs; the Jump input still does the ledge jump
+  const toLedge = () => {
+    const ww = settle(two()); const [f] = ww.fighters; const so = ww.stage.solids[0];
+    place(f, { x: so.x2 + 0.6, y: so.y - 0.4, face: -1, grounded: false, state: 'air', vy: -0.05 });
+    run(ww, 3); assert.equal(f.state, 'ledge'); run(ww, 10);
+    return [ww, f, so];
+  };
+  let so; [w, a, so] = toLedge();
+  run(w, 2, () => [{ x: 0, y: 1 }, idle]); run(w, 12);
+  assert.ok(a.grounded && a.x < so.x2 && a.x > so.x1, 'up at the ledge climbs back on');
+  [w, a, so] = toLedge();
+  run(w, 1, () => [{ ...idle, jump: true }, idle]);
+  assert.ok(!a.grounded && a.state === 'air' && a.vy > 0, 'Jump at the ledge hops off it');
+});
