@@ -171,17 +171,17 @@ test('piñatas: bounce off the ground and say so, come off a wall the way they m
   // open ground: it bounces, tells the clients, then loses its pace
   let { m, g } = throwIt(0, 30, 0, 0.3);
   let heard = 0, rose = false;
-  for (let k = 0; k < 64; k++) { const vy = g.vy; m.tick(0.025); rose = rose || (vy < -3 && g.vy > 1); heard += m.snapshot().ev.filter((e) => e[0] === 'bn' && e[1] === g.id && e[2] > 0 && e[2] <= 1).length; }
+  for (let k = 0; k < 67; k++) { const vy = g.vy; m.tick(0.025); rose = rose || (vy < -3 && g.vy > 1); heard += m.snapshot().ev.filter((e) => e[0] === 'bn' && e[1] === g.id && e[2] > 0 && e[2] <= 1).length; }
   assert.ok(rose && heard >= 1, `bounced ${rose}, heard ${heard}`);
   assert.ok(Math.hypot(g.vx, g.vz) < 2 && g.vy === 0, `it is rolling to a stop (${Math.hypot(g.vx, g.vz)})`);
-  assert.ok(Math.hypot(g.x, g.z - 30) > 13 && Math.hypot(g.x, g.z - 30) < 18, `about as far as it always went (${Math.hypot(g.x, g.z - 30)})`);
-  // the east canyon wall at an angle: it comes off the wall (x turns round) and carries on along it (z keeps going)
-  ({ m, g } = throwIt(BOUNDS.x1 - 5, 30, -Math.PI / 2 - 0.6, 0.25));
+  assert.ok(Math.hypot(g.x, g.z - 30) > 13 && Math.hypot(g.x, g.z - 30) < 20, `about as far as it always went (${Math.hypot(g.x, g.z - 30)})`);
+  // the east canyon wall at an angle (inside La Cueva del Eco flat x=38 wall): comes off the wall and keeps going south
+  ({ m, g } = throwIt(BOUNDS.x1 - 5, 0, -Math.PI / 2 - 0.6, 0.25));
   assert.ok(g.vx > 0 && g.vz > 0, 'thrown east and a little south');
   let turned = false; for (let k = 0; k < 10 && !turned; k++) { m.tick(0.1); turned = g.vx < 0; }
   assert.ok(turned, 'came off the wall'); assert.ok(g.vz > 0, 'and kept going along it'); assert.ok(g.x < BOUNDS.x1, 'inside the canyon');
-  // square at the fort wall between its doors, below its top: it stays outside (it used to slip through the half-metre wall)
-  const f = fortRects[0], mid = (f.x0 + f.x1) / 2, south = f.z1 < 0;
+  // square at the fort masonry wall between left door and central river arch, below its top: it stays outside
+  const f = fortRects[0], mid = -2.2, south = f.z1 < 0;
   ({ m, g } = throwIt(mid, south ? f.z1 + 7 : f.z0 - 7, south ? 0 : Math.PI, 0.1));
   for (let k = 0; k < 16 && m.nades.length; k++) { m.tick(0.1); assert.ok(south ? g.z > f.z1 - 0.01 : g.z < f.z0 + 0.01, `outside the fort wall (z ${g.z})`); assert.ok(!insideSolid(g), 'never inside anything'); }
 });

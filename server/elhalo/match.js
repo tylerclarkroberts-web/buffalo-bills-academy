@@ -3,8 +3,8 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
-  buildingAt, fortAt, onFortDeck, onFortStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
+import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
+  buildingAt, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
   inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -941,7 +941,7 @@ export class Match {
       if (st.fly) { this.flyer(e, tg, spd, dt); continue; }
       if (st.etereo) { this.etereo(e, tg, spd, dt, ps); continue; }
       if (st.role === 'ranged') { this.aiRanged(e, tg, spd, dt); continue; }
-      const eStair = onFortStair(e.x, e.z, e.y);
+      const eStair = onFortStair(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y);
       const goal = this.goalFor(e, tg, dt);
       let dx = goal.x - e.x, dz = goal.z - e.z; const gd = Math.hypot(dx, dz) || 1; dx /= gd; dz /= gd;
       const tdx = tg.x - e.x, tdz = tg.z - e.z, d = Math.hypot(tdx, tdz) || 1;
@@ -966,14 +966,14 @@ export class Match {
         vx = e.tdir.x; vz = e.tdir.z; spd = e.spd * st.tackle.speed;
       } else { vx = dx; vz = dz; }
       // they come round you instead of piling into the same spot: the horde spreads out and closes in
-      const deckHere = onFortDeck(e.x, e.z, e.y);
+      const deckHere = onFortDeck(e.x, e.z, e.y) || onTowerDeck(e.x, e.z, e.y);
       if (d < 8 && direct && !eStair && e.state !== 'hit' && e.state !== 'tackle') {
         // the closer they get the less they push off, so they still arrive: they spread out, they do not orbit
         let ring = Math.max(0, Math.min(1, (d - st.reach) / 5));
         let tan = { x: -tdz / d * e.side, z: tdx / d * e.side };
         if (deckHere) {
           const sx = e.x + tan.x * 1.1, sz = e.z + tan.z * 1.1;
-          if (Math.abs(sx) > 4.9 || sz < deckHere.z0 + 0.9 || sz > deckHere.z1 - 0.9) {
+          if (sx < deckHere.x0 + 0.9 || sx > deckHere.x1 - 0.9 || sz < deckHere.z0 + 0.9 || sz > deckHere.z1 - 0.9) {
             e.side = -e.side;
             tan = { x: -tan.x, z: -tan.z };
             ring *= 0.45;
@@ -1059,7 +1059,9 @@ export class Match {
     const needRoute = buildingAt(e.x, e.z) !== buildingAt(tg.x, tg.z)
       || !!fortAt(e.x, e.z, e.y)
       || !!onFortStair(e.x, e.z, e.y)
-      || (!!onFortDeck(e.x, e.z, e.y) && !onFortDeck(tg.x, tg.z, tg.y));
+      || !!onTowerStair(e.x, e.z, e.y)
+      || (!!onFortDeck(e.x, e.z, e.y) && !onFortDeck(tg.x, tg.z, tg.y))
+      || (!!onTowerDeck(e.x, e.z, e.y) && !onTowerDeck(tg.x, tg.z, tg.y));
     let vx = 0, vz = 0;
     if (needRoute || !e.los) {
       // under a fort, across a doorway, or blocked by cover: route around/up to get a real attack angle
@@ -1169,15 +1171,18 @@ export class Match {
   // ---- the big jumps: the luchador volador's eagle dive (long and high) and the gordo's belly flop (short and heavy).
   // Telegraphed: a crouch and a shout first ('ag'), then the landing spot is fixed where the target stood at take-off and
   // sent to everyone ('lp') so it can be marked on the ground. Step out of the ring before it lands and it whiffs.
-  leapOk(e, tg) { // same side of every wall, and never jumping onto/off a fort deck (stairs only)
+  leapOk(e, tg) { // same side of every wall, and never jumping onto/off a fort deck or bell tower belfry (stairs only)
     const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z);
     if (eb !== tb) return false;
     const ed = onFortDeck(e.x, e.z, e.y), td = onFortDeck(tg.x, tg.z, tg.y);
     if (ed !== td) return false;
+    const etd = onTowerDeck(e.x, e.z, e.y), ttd = onTowerDeck(tg.x, tg.z, tg.y);
+    if (etd !== ttd) return false;
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y);
     if (ef !== tf) return false;
     if (!eb && BUILDINGS.some((b) => segHitsRect(e, tg, b, 0.4))) return false;
     if (!ed && !ef && fortRects.some((f) => segHitsRect(e, tg, f, 0.4))) return false;
+    if (!etd && !ttd && segHitsRect(e, tg, TOWER, 0.4)) return false;
     if (insideSolid({ x: tg.x, y: tg.y + 0.6, z: tg.z })) return false;
     return true;
   }
@@ -1298,7 +1303,7 @@ export class Match {
     if (e.detour && (vx || vz)) { e.detour.t -= dt; vx = e.detour.x; vz = e.detour.z; if (e.detour.t <= 0) e.detour = null; }
     const vl = Math.hypot(vx, vz); if (vl > 1) { vx /= vl; vz /= vl; }
     const px = e.x, pz = e.z, py = e.y;
-    const onStairBefore = onFortStair(px, pz, py);
+    const onStairBefore = onFortStair(px, pz, py) || onTowerStair(px, pz, py);
     e.x += vx * spd * dt; e.z += vz * spd * dt;
     for (const o of this.enemies) {
       if (o === e || o.dead || o.st.fly || o.st.etereo) continue;
@@ -1322,11 +1327,13 @@ export class Match {
     if (e.chk.t > 0.8) {
       const moved = Math.hypot(e.x - e.chk.x, e.z - e.chk.z);
       if (moved < 0.35 && vl > 0.3 && !e.detour && e.state === 'walk') {
-        const stairNow = onFortStair(e.x, e.z, e.y);
+        const stairNow = onFortStair(e.x, e.z, e.y), tStair = stairNow ? null : onTowerStair(e.x, e.z, e.y);
         if (stairNow) {
           const cx = stairNow.id === 'norte' ? 7.0 : -7.0;
           const nudge = Math.sign(cx - e.x) || 1;
           e.detour = { x: nudge * 0.35, z: vz >= 0 ? 0.9 : -0.9, t: 0.45 };
+        } else if (tStair) {
+          e.detour = { x: vx, z: vz, t: 0.35 };
         } else {
           const org = { x: e.x, y: e.y + 0.55, z: e.z };
           const lFree = wallDist(org, { x: -vz, y: 0, z: vx }, 2.2, true);
@@ -1350,7 +1357,36 @@ export class Match {
   // Ground enemies only enter and leave buildings through doorways (never windows), and climb forts via their single staircase.
   goalFor(e, tg, dt) {
     const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z);
+    const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
+    const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
+    const tgOnTower = !!(onTowerDeck(tg.x, tg.z, tg.y) || onTowerStair(tg.x, tg.z, tg.y));
+    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id)
+      || (tgOnTower ? towerRect : null);
     const near = (pt, r) => Math.hypot(pt.x - e.x, pt.z - e.z) < r;
+    // on top of a fort or bell tower (or on its stair) while target is down below: descend the staircase BEFORE routing into any ground building
+    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6)
+      || (onTowerDeck(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y));
+    if (onHighFort && (!fort || fort.id !== onHighFort.id)) {
+      e.route = null; e.door = null; e.fortRoute = null;
+      const down = onHighFort.id === 'tower' ? [...TOWER_ROUTE].reverse() : [...FORT_ROUTES[onHighFort.id][0]].reverse();
+      if (!e.fortDown || e.fortDown.f !== onHighFort.id) {
+        let step = 0;
+        if (onHighFort.id === 'tower') {
+          const hi = e.y - onHighFort.y;
+          if (onTowerDeck(e.x, e.z, e.y)) step = 1;
+          else if (hi > TOWER.h - 0.65) step = 2;
+          else if (hi > 2.6) step = 3;
+          else step = 4;
+        } else {
+          const onStair = Math.abs(e.x) > 5.8;
+          step = onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0;
+        }
+        e.fortDown = { f: onHighFort.id, down, step };
+      }
+      const fd = e.fortDown;
+      if (fd.step < down.length - 1 && near(down[fd.step], 0.9)) fd.step++;
+      return { x: down[fd.step].x, z: down[fd.step].z, direct: false };
+    } else e.fortDown = null;
     const pickOp = (bid) => {
       const ops = OPENINGS.filter((o) => o.b === bid && o.door).map((o) => ({ o, d: Math.hypot(o.out.x - e.x, o.out.z - e.z) })).sort((a, b) => a.d - b.d);
       return ops[Math.min(ops.length - 1, this.rnd() < 0.7 ? 0 : 1)].o;
@@ -1371,11 +1407,8 @@ export class Match {
       }
       return to;
     }
-    const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
-    const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
-    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id);
     const doorStep = (f, out) => {
-      const dest = out ? (fort?.id === f.id ? FORT_ROUTES[f.id][0][0] : tg) : null;
+      const dest = out ? (fort?.id && FORT_ROUTES[fort.id] ? FORT_ROUTES[fort.id][0][0] : fort?.id === 'tower' ? TOWER_ROUTE[0] : tg) : null;
       if (!e.door || e.door.f !== f.id || e.door.out !== out) {
         const dd = f.doors.map((d) => ({
           d,
@@ -1392,21 +1425,32 @@ export class Match {
     };
     // inside a fort's ground floor and target isn't in that same ground floor: step out through the nearest useful doorway first
     if (ef && ef !== tf) { e.fortRoute = null; e.fortDown = null; return doorStep(ef, true); }
-    // both on the same staircase: chase straight up or down the tread
+    // both on the same fort staircase: chase straight up or down the tread
     if (tgStair && eStair?.id === tgStair.id) {
       e.door = null; e.fortDown = null;
       return { x: tgStair.id === 'norte' ? 7.0 : -7.0, z: tg.z, direct: false };
     }
-    // a player up on a fort deck or staircase: climb the fort's single staircase
+    // a player up on a fort deck, fort stair, bell tower belfry, or bell tower stair: climb the staircase
+    const isTower = fort?.id === 'tower';
     const clearX = e.fortRoute?.f === fort?.id ? 5.05 : 5.55;
-    const upTop = fort && e.y > fort.y + 2.5 && e.x > fort.x0 && e.x < fort.x1 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1;
+    const upTop = fort && (isTower
+      ? (e.y > fort.y + TOWER.h - 0.6 && e.x > fort.x0 + 0.5 && e.x < fort.x1 - 0.5 && e.z > fort.z0 + 0.5 && e.z < fort.z1 - 0.5)
+      : (e.y > fort.y + 2.5 && e.x > fort.x0 && e.x < fort.x1 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1));
     if (fort && !upTop) {
       e.door = null; e.fortDown = null;
-      const way = FORT_ROUTES[fort.id][0];
+      const way = isTower ? TOWER_ROUTE : FORT_ROUTES[fort.id][0];
       if (!e.fortRoute || e.fortRoute.f !== fort.id) {
         const hi = e.y - fort.y;
-        const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
-        e.fortRoute = { f: fort.id, way, step: onTopLanding ? 2 : hi > 0.3 ? 1 : 0 };
+        let step = 0;
+        if (isTower) {
+          if (hi > TOWER.h - 0.65 && e.x <= -13.9 && e.z >= -37.5 && e.z <= -32.8) step = 3;
+          else if (hi > 2.6 && onTowerStair(e.x, e.z, e.y)) step = 2;
+          else if (hi > 0.3 && onTowerStair(e.x, e.z, e.y)) step = 1;
+        } else {
+          const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
+          step = onTopLanding ? 2 : hi > 0.3 ? 1 : 0;
+        }
+        e.fortRoute = { f: fort.id, way, step };
       }
       const fr = e.fortRoute;
       if (fr.step === 0) {
@@ -1415,26 +1459,13 @@ export class Match {
       } else if (fr.step < way.length && near(way[fr.step], 0.9)) {
         fr.step++;
       }
-      if (fr.step >= way.length) fr.step = way.length - 1; // keep stepping onto the deck until clear of the battlement
-      if (fr.step === 1 && e.y < fort.y + 0.3 && !near(way[0], 2.5)) fr.step = 0; // knocked off the bottom: go round again
+      if (fr.step >= way.length) fr.step = way.length - 1;
+      if (fr.step === 1 && e.y < fort.y + 0.3 && !near(way[0], 2.5)) fr.step = 0;
       if (fr.step < way.length) {
         if (fr.step === 0) { const g = this.around(e, way[0], null); g.direct = false; return g; }
         return { x: way[fr.step].x, z: way[fr.step].z, direct: false };
       }
     } else e.fortRoute = null;
-    // on top of a fort (or high on its stair) while the target is down below: walk back down the staircase
-    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6);
-    if (onHighFort && (!fort || fort.id !== onHighFort.id)) {
-      e.door = null;
-      const way = FORT_ROUTES[onHighFort.id][0], down = [way[2], way[1], way[0]];
-      if (!e.fortDown || e.fortDown.f !== onHighFort.id) {
-        const onStair = Math.abs(e.x) > 5.8;
-        e.fortDown = { f: onHighFort.id, down, step: onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0 };
-      }
-      const fd = e.fortDown;
-      if (fd.step < down.length - 1 && near(down[fd.step], 0.9)) fd.step++;
-      return { x: down[fd.step].x, z: down[fd.step].z, direct: false };
-    } else e.fortDown = null;
     // target inside a fort's ground floor: go round to one of its doorways rather than into the wall
     if (tf && ef !== tf) return doorStep(tf, false);
     e.door = null;
