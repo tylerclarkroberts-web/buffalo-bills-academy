@@ -276,7 +276,7 @@ function HowTo({ onClose }) {
           <div><h3>Phone</h3>
             <dl><dt>Left thumb</dt><dd>Move. Flick down to drop or fast-fall</dd><dt>A</dt><dd>Attack. Swipe it, or flick + A, to smash. Hold to charge</dd><dt>B</dt><dd>Special: neutral spit, side lunge, up recovery, down stomp</dd><dt>Jump</dt><dd>Tap for a short hop, hold for full. Again in the air</dd><dt>Guard</dt><dd>Shield. With a direction: roll or dodge</dd></dl></div>
           <div><h3>Keyboard</h3>
-            <dl><dt>WASD / arrows</dt><dd>Move</dd><dt>J</dt><dd>Attack (tap a direction + J to smash)</dd><dt>K</dt><dd>Special</dd><dt>Space</dt><dd>Jump</dd><dt>L / Shift</dt><dd>Guard</dd><dt>U</dt><dd>Smash in the held direction</dd><dt>Esc</dt><dd>Pause</dd></dl></div>
+            <dl><dt>Arrows / A S D</dt><dd>Move</dd><dt>J</dt><dd>Attack (tap a direction + J to smash)</dd><dt>K</dt><dd>Special</dd><dt>Space</dt><dd>Jump</dd><dt>L / Shift</dt><dd>Guard</dd><dt>U</dt><dd>Smash in the held direction</dd><dt>Esc</dt><dd>Pause</dd></dl></div>
         </div>
         <p className="tt-rule small">Fall near a ledge and you grab it. From there: up to climb, Jump to hop, A to attack, Guard to roll on.</p>
         <button type="button" className="tt-cta" onClick={onClose}>Got it</button>

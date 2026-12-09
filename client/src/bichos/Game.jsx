@@ -385,7 +385,7 @@ export default function Game({ view: view0, onExit, onRematch }) {
       else if (e.code === 'Enter') push({ k: 'jp' }); else if (e.code === 'Backspace') push({ k: 'bf' });
       else if (e.code === 'Space') fireDown('key');
       else if (e.code === 'KeyX') push({ k: 'act' });
-      else if (e.code === 'KeyW' || e.code === 'Tab') { cancelCharge(); setMenu((x) => !x); }
+      else if (e.code === 'Tab') { cancelCharge(); setMenu((x) => !x); }
       else if (/^Digit[1-5]$/.test(e.code)) setFuse(Number(e.code.slice(5)));
       else return;
       e.preventDefault();

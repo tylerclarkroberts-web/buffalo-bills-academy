@@ -166,8 +166,10 @@ export function isTypingTarget(el) {
   return false;
 }
 
-/** Screens where W walks forward (or toggles a game menu): the mine, EL HALO, Foff, and Bichos. */
-const W_WALKS = ['/mines', '/elhalo', '/foff', '/bichos'];
+/** Game screens the Work Mode boss key (bare W) stays out of: the mine, EL HALO, Foff, Bichos, Thorax Throwdown,
+ * Hoedown, Colonia, the card tables (the Guntrad fight), blackjack, scum, slots, the Barn and Risk bets.
+ * Work Mode is still a click away on the Work toggle. */
+const W_WALKS = ['/mines', '/elhalo', '/foff', '/bichos', '/throwdown', '/party', '/colonia', '/t', '/bj', '/scum', '/slots', '/barn', '/conquest'];
 
 /** Pathname only, so a query or hash cannot sneak the boss key back onto a walk screen. */
 export function workHotkeyPath(path = globalThis.location?.pathname || '') {

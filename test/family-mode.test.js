@@ -287,20 +287,20 @@ test('pressing W inside the Acid Mines never turns Work Mode on, on any of its s
   }
   assert.equal(getModes().work, false);
 
-  // A barn fight is not a mine fight: W still arms Work Mode there.
+  // A barn fight is not a mine fight, but the Barn is a game too: W no longer arms Work Mode there either.
   const barnBout = {
     body: { classList: { contains: () => false } },
     querySelector: (sel) => (String(sel).includes('data-test=bout') && !String(sel).includes('mine') ? { test: 'bout' } : null),
   };
   assert.equal(isMinesScreen('/barn', barnBout), false);
-  assert.equal(handleWorkHotkey(keyEvent('w'), '/barn', barnBout), true);
-  assert.equal(getModes().work, true);
+  assert.equal(handleWorkHotkey(keyEvent('w'), '/barn', barnBout), false);
+  assert.equal(getModes().work, false);
   setWork(false);
 
   // Bug Center is a Barn page, even when a mine shift report links there.
   assert.equal(isMinesScreen('/barn/center', empty), false);
-  assert.equal(handleWorkHotkey(keyEvent('w'), '/barn/center', empty), true);
-  assert.equal(getModes().work, true);
+  assert.equal(handleWorkHotkey(keyEvent('w'), '/barn/center', empty), false);
+  assert.equal(getModes().work, false);
   setWork(false);
 
   // Once the mine is gone, bare W on a normal page still arms Work Mode.
@@ -334,4 +334,19 @@ test('the /elhalo route is immersive even before the room mounts', () => {
   assert.equal(isElHaloImmersive('/elhalo', empty), true);
   assert.equal(isElHaloImmersive('/elhalo?x=1', empty), true);
   assert.equal(isElHaloImmersive('/', empty), false);
+});
+
+test('pressing W in the other games (Throwdown, Hoedown, Colonia, card tables, blackjack, scum, slots, Barn, Risk bets) never turns Work Mode on', () => {
+  setWork(false);
+  const empty = { querySelector: () => null };
+  for (const path of ['/throwdown', '/throwdown/', '/party', '/party/ABCD', '/colonia', '/colonia/ABCD', '/t/ABCD', '/bj', '/bj/ABCD', '/scum', '/scum/ABCD', '/slots', '/barn', '/barn/center', '/conquest']) {
+    assert.equal(handleWorkHotkey(keyEvent('w'), path, empty), false, path);
+    assert.equal(handleWorkHotkey(keyEvent('W'), path, empty), false, path);
+  }
+  assert.equal(getModes().work, false);
+  // Off the games (the lobby) bare W still arms Work Mode, and nearby paths like /terms are not tables.
+  for (const path of ['/', '/terms']) {
+    assert.equal(handleWorkHotkey(keyEvent('w'), path, empty), true, path);
+    setWork(false);
+  }
 });

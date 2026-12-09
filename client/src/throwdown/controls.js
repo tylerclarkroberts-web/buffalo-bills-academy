@@ -3,7 +3,7 @@
 import { buzz } from '../bichos/haptics.js';
 
 export const KEYS = {
-  left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
+  left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp'], down: ['ArrowDown', 'KeyS'],
   attack: ['KeyJ', 'KeyZ'], special: ['KeyK', 'KeyX'], jump: ['Space', 'KeyC', 'KeyI'], shield: ['KeyL', 'ShiftLeft', 'ShiftRight'], smash: ['KeyU'],
 };
 const has = (set, list) => list.some((k) => set.has(k));

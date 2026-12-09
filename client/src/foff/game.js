@@ -259,8 +259,8 @@ export function createGame(canvas, emit) {
     if ((!g.hole && g.scene == null && !g.q) || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea, select')) return;
     const k = e.key.toLowerCase(), down = e.type === 'keydown', press = k === ' ' || k === 'enter';
     if (press && e.target.closest?.('button, a')) return; // the focused button gets its own click
-    if (g.q) { // side quests: arrows or WASD to move, space for the action
-      const axis = { arrowleft: ['x', -1], a: ['x', -1], arrowright: ['x', 1], d: ['x', 1], arrowup: ['y', -1], w: ['y', -1], arrowdown: ['y', 1], s: ['y', 1] }[k];
+    if (g.q) { // side quests: arrows or A S D to move, space for the action
+      const axis = { arrowleft: ['x', -1], a: ['x', -1], arrowright: ['x', 1], d: ['x', 1], arrowup: ['y', -1], arrowdown: ['y', 1], s: ['y', 1] }[k];
       if (axis) { if (down) inp[axis[0]] = axis[1]; else if (inp[axis[0]] === axis[1]) inp[axis[0]] = 0; }
       else if (press) { inp.held = down; if (down && !e.repeat) tap(); }
       else return;
@@ -270,7 +270,7 @@ export function createGame(canvas, emit) {
     else if (k === 'arrowright' || k === 'd') turn(down ? 1 : 0);
     else if (!down) return;
     else if (press) { if (!e.repeat) tap(); }
-    else if (k === 'arrowup' || k === 'w') club(1);
+    else if (k === 'arrowup') club(1);
     else if (k === 'arrowdown' || k === 's') club(-1);
     else if (k === 'g') giddyup();
     else return;

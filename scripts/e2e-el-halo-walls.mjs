@@ -105,7 +105,7 @@ async function main() {
     await place(T, w.x, w.z, w.yaw);
     await T.evaluate((y) => window.__elHalo.face(y, 0.05), w.yaw);
     await T.waitForTimeout(200);
-    await holdKey(T, 'KeyW', 1100);
+    await holdKey(T, 'ArrowUp', 1100);
     const a = await st(T);
     const ok = inside(a.pos.x, a.pos.z);
     check(ok, `push ${w.n}: stayed inside the face at (${a.pos.x}, ${a.pos.z})`);
@@ -117,14 +117,14 @@ async function main() {
   await place(T, BOUNDS.x1 - 1.2, 12, -Math.PI / 2);
   await T.evaluate(() => window.__elHalo.face(-Math.PI / 2, 0.05));
   await T.keyboard.down('ShiftLeft');
-  await holdKey(T, 'KeyW', 900);
+  await holdKey(T, 'ArrowUp', 900);
   await T.keyboard.up('ShiftLeft');
   let a = await st(T);
   check(inside(a.pos.x, a.pos.z), `sprint into the east face: (${a.pos.x}, ${a.pos.z})`);
   await place(T, BOUNDS.x1 - 1.4, 12, -Math.PI / 2);
   await T.evaluate(() => window.__elHalo.face(-Math.PI / 2, -0.15));
   await T.keyboard.down('Space');
-  await holdKey(T, 'KeyW', 800);
+  await holdKey(T, 'ArrowUp', 800);
   await T.keyboard.up('Space');
   a = await st(T);
   check(inside(a.pos.x, a.pos.z), `jump into the east face: (${a.pos.x}, ${a.pos.z})`);

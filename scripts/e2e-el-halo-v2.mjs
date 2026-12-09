@@ -250,7 +250,7 @@ async function main() {
   check(await until(J, () => window.__elHalo.state().seat === 'g' || window.__elHalo.state().seat === 2, null, 4000), `Joe takes the turret (${(await st(J)).seat})`);
   check(await until(T, () => { const j = window.__elHalo.state().jeep; return j && j.driver && j.gunner; }, null, 3000), 'both seats filled, on every screen');
   const j0 = (await st(T)).jeep;
-  await T.keyboard.down('KeyW'); await T.waitForTimeout(1500); await T.keyboard.up('KeyW');
+  await T.keyboard.down('ArrowUp'); await T.waitForTimeout(1500); await T.keyboard.up('ArrowUp');
   await T.waitForTimeout(500);
   const j1 = (await st(J)).jeep;
   check(Math.hypot(j1.x - j0.x, j1.z - j0.z) > 2, `Tyler drives and Joe rides along (moved ${Math.hypot(j1.x - j0.x, j1.z - j0.z).toFixed(1)} m on Joe's screen)`);
