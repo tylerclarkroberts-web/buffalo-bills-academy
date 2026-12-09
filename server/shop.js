@@ -8,6 +8,7 @@
 // per-table host switch. Avatar items can be re-fitted per player (nudge + size), stored here and drawn everywhere.
 import { GameError } from './engine/game.js';
 import { CATALOG, ITEM, TABS, AVATAR_SLOTS, BUG_SLOTS, GAG_RENAME, TOBACCO_NOTICE } from './catalog/index.js';
+import { SHAFT_13_OPEN } from './catalog/mine.js';
 import { GEAR_CAP } from './engine/bout.js';
 import { BOOST_XP, STALLS, STALL_COSTS, idOf } from './barn.js';
 import { JAR_IDS, JAR_TIERS } from './engine/jars.js';
@@ -48,8 +49,8 @@ export function lookOf(id) {
 }
 
 export class Shop {
-  constructor({ store, accounts, barn, now }) {
-    this.store = store; this.accounts = accounts; this.barn = barn; this.now = now;
+  constructor({ store, accounts, barn, now, shaft13Open = SHAFT_13_OPEN }) {
+    this.store = store; this.accounts = accounts; this.barn = barn; this.now = now; this.shaft13Open = shaft13Open;
     this.doc = store.loadDoc('shop', { inv: {}, tablesOff: {}, smokes: {}, smokeOff: {} });
     this.doc.inv ||= {}; this.doc.unique ||= {}; this.doc.tablesOff ||= {}; this.doc.smokes ||= {}; this.doc.smokeOff ||= {};
     this.migrate();
@@ -93,7 +94,8 @@ export class Shop {
   view(p) {
     const iv = this.inv(p.id); const hatched = this.hatched(p.id);
     const month = shopMonth(this.now());
-    const items = CATALOG.filter((x) => (hatched || x.kind !== 'bug') && (!x.month || x.month === month || iv.own[x.id]) && ((!x.award && !x.retired) || iv.own[x.id]));
+    const items = CATALOG.filter((x) => (hatched || x.kind !== 'bug') && (!x.month || x.month === month || iv.own[x.id]) && ((!x.award && !x.retired) || iv.own[x.id]))
+      .map((x) => (x.id === 'mine-permit13' && !this.shaft13Open ? { ...x, sealed: true } : x));
     const tabs = TABS.filter((t) => !t.hidden && (hatched || !t.bug) && (t.id !== 'seasonal' || items.some((x) => x.cat === 'seasonal')));
     this.accounts.ensure(p);
     // who holds each one-of-a-kind item (a name only; hidden and departed owners stay anonymous)
@@ -105,6 +107,7 @@ export class Shop {
     if (!x) throw new GameError('The shopkeeper has never heard of that.', 404);
     if (x.award) throw new GameError('That one has to be earned.', 409);
     if (x.retired) throw new GameError('The shopkeeper stopped stocking those.', 409); // off the shelf for good; what you hold still works
+    if (id === 'mine-permit13' && !this.shaft13Open) throw new GameError('Payroll pulled the Shaft 13 permits "for safety." Nobody is saying what chewed through the inspector\'s boot.', 409);
     const iv = this.inv(p.id);
     if (x.kind === 'bug' && !this.hatched(p.id)) throw new GameError('Bug supplies are for folks with a hatched bug.', 409);
     if (x.slot === 'part' && !this.barn.penOf(p.id, bug)?.evo) throw new GameError(NO_PART, 409);

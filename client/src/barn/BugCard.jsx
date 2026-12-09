@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import { BY_ID, ROSTER, EVOLVE_FROM, MECH_FROM, STAGE_CAPS } from '../../../server/engine/creatures.js';
 import { movesFor, traitFor, combatStats, evoPerkFor, effectiveStats, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
 import EvoBadge from './evoBadge.js';
-import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo } from '../../../server/engine/bug-types.js';
+import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, isExtinct } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { varietyLabels } from '../../../server/engine/variety.js';
 import { toolFor } from '../../../server/engine/tools.js';
@@ -17,6 +17,9 @@ const GLYPH = { // 16 x 16, one filled path each
   ambush: 'M1 8Q8 1 15 8 8 15 1 8ZM8 5.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 1 0 8 5.5Z', dazzle: 'M8 0 10 6 16 8 10 10 8 16 6 10 0 8 6 6Z',
   fire: 'M8 1Q13 6 11 9 14 9 12 13A5 5 0 0 1 4 12Q3 8 6 7 6 4 8 1Z', sonic: 'M1 6h2v4H1zM5 3h2v10H5zM9 5h2v6H9zM13 7h2v2h-2z',
   water: 'M1 5q3.5-4 7 0t7 0v3q-3.5-4-7 0t-7 0zM1 10q3.5-4 7 0t7 0v3q-3.5-4-7 0t-7 0z',
+  stone: 'M2 13 4 4 10 2 14 7 12 13Z',
+  amber: 'M8 1 13 6 11 14 5 14 3 6Z',
+  abyss: 'M8 2C4 2 2 5 2 8c0 2 1.5 3.5 3.5 3.5S8 10 8 10s.5 1.5 2.5 1.5S14 10 14 8c0-3-2-6-6-6ZM5 12l-2 3m5-3v3m3-3 2 3',
 };
 export const STAGES = ['', 'Stage II', 'Stage III'];
 const FROM = [1, EVOLVE_FROM, MECH_FROM];
@@ -73,7 +76,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const maxHp = bug?.maxHp || combatStats(bug?.level ?? FROM[stage], species, stage).maxHp;
   const hpText = bug?.hp != null && bug.hp < maxHp ? `${bug.hp}/${maxHp}` : maxHp;
   return (
-    <article className={`bugcard r${rarityNum}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${bug?.name || b.name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
+    <article className={`bugcard r${rarityNum}${isExtinct(species) ? ' extinct' : ''}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${bug?.name || b.name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
       <header>
         <small>{b.order}{bug ? ` · ${b.name}` : ''}</small>
         <h3>{bug?.name || b.name}</h3>
@@ -107,7 +110,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
         <div><dt>beats</dt><dd>{beats.map((t) => <TypeChip key={t} type={t} small />)}</dd></div>
       </dl>
       <p className="bc-fact">{b.facts[(no * 7) % b.facts.length]}</p>
-      <footer><span>{rarity.mark} {rarity.name}{shiny && <span className="bc-shiny" data-test="card-shiny">✦ Shiny</span>}</span><span className="num">{String(no).padStart(2, '0')}/{ROSTER.length}</span></footer>
+      <footer><span>{rarity.mark} {rarity.name}{isExtinct(species) && <span className="bc-extinct" data-test="card-extinct">⛏ Extinct</span>}{shiny && <span className="bc-shiny" data-test="card-shiny">✦ Shiny</span>}</span><span className="num">{String(no).padStart(2, '0')}/{ROSTER.length}</span></footer>
     </article>
   );
 }

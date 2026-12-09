@@ -14,7 +14,7 @@ import { Fights } from './fights.js';
 import { movesFor, coachMovesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
-import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES } from './engine/bug-types.js';
+import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isExtinct, fossilKindOf } from './engine/bug-types.js';
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
@@ -58,7 +58,7 @@ export function bugLostToHeeshee(barn, playerId, mines = barn?.mines) {
 // turn, and buys one a player a day. A little over the jars a catch costs (about $250 at a flat 60% a throw), more for
 // a rarer bug since it is harder to find, so a spare bug is worth something but nobody can live off it. No price, no sale: that keeps legendaries out.
 export const BOUNTY = { 1: 300, 2: 400, 3: 550 };
-export const bountyType = (now) => LIVE_TYPES[(Date.parse(mineDay(now)) / (24 * 3600e3)) % LIVE_TYPES.length];
+export const bountyType = (now) => BOUNTY_TYPES[(Date.parse(mineDay(now)) / (24 * 3600e3)) % BOUNTY_TYPES.length];
 const STRAYS_KEPT = 50;                         // released bugs loose in the mines at once; the oldest wander off for good
 /** What names one bug among its owner's: when its egg was picked up (rows from before stalls: when it hatched). */
 export const idOf = (pen) => pen.eggAt || pen.bornAt;
@@ -66,6 +66,10 @@ export const idOf = (pen) => pen.eggAt || pen.bornAt;
 const formsOf = (pen) => (pen.stage === 'egg' ? [] : isSteeze(pen.species) ? [pen.species] : Array.from({ length: (pen.evo || 0) + 1 }, (_, evo) => formOf(pen.species, evo)));
 const idOk = (v) => v === undefined || Number.isFinite(v);
 export const DEFAULT_INCUBATE_MS = 3 * 24 * 3600e3;
+export const AMBER_INCUBATE_MS = 5 * 24 * 3600e3;
+export const STONE_INCUBATE_MS = 6 * 24 * 3600e3;
+export const FOSSIL_WARM_SHAVE_MS = 2 * 3600e3;
+export const FOSSIL_ACID_SHAVE_MS = 4 * 3600e3;
 // Needs decay gently: from full to empty in about a week (hunger, v33: was 2 days) and 2.5 days (mood).
 // Hunger is only the gauge; what kills is time since the last feed (STARVE_MS), not the gauge at zero.
 export const DECAY_PER_HOUR = { hunger: 0.6, mood: 1.6 };
@@ -351,6 +355,12 @@ export class Barn {
   /** Back from the farm: every clock it has moves on by the time it was away, so it is exactly as it left. `stalled`: to a stall, not the partner's place. */
   thaw(pen, stalled, now = this.now()) {
     const late = Math.max(0, now - (pen.farmedAt || now)), { farmedAt: _f, healthAt: _ha, ...out } = structuredClone(pen);
+    if (out.stage === 'egg') {
+      out.hatchAt += late;
+      if (out.hatchFloorAt) out.hatchFloorAt += late;
+      if (out.warmedAt) out.warmedAt += late;
+      return out;
+    }
     for (const st of STATS) if (out.stats?.[st]) out.stats[st].at += late;
     for (const k of ['fedAt', 'dayXpAt', 'feederFrom', 'feederUntil']) if (out[k]) out[k] += late;
     return stalled ? { ...out, benchedAt: now, ...(Number(out.healthLeft) < 100 && !out.faintedAt ? { healthAt: now } : {}) } : out;
@@ -486,7 +496,7 @@ export class Barn {
   whyNot(playerId, pen) {
     if (!pen) return 'That bug is not in your barn.';
     if (pen === this.doc.pens[playerId]) return 'Your partner stays with you. Pick another partner first.';
-    if (pen.stage !== 'creature') return pen.stage === 'egg' ? 'Eggs stay in the barn, where it is warm.' : 'It is past travelling now.';
+    if (pen.stage !== 'creature') return pen.stage === 'egg' ? (pen.fossil ? 'Fossils stay in the barn under the heat lamp.' : 'Eggs stay in the barn, where it is warm.') : 'It is past travelling now.';
     if (isHeesheeHeld(pen) || pen.taken) return `${pen.name} is not here to send.`;
     if (pen.sick) return `${pen.name} needs the Bug Center first.`;
     if (pen.faintedAt) return `Let ${pen.name} come round first.`;
@@ -497,7 +507,7 @@ export class Barn {
   /** What the Foreman wants today, which of this player's bugs he would take and for how much, and what he already bought. */
   bounty(playerId) {
     const now = this.now(), type = bountyType(now), row = this.doc.bounty[playerId];
-    const wanted = (pen) => typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
+    const wanted = (pen) => pen.stage === 'creature' && !isExtinct(pen.species) && typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
     return { type, next: bountyType(now + DAY), pays: BOUNTY, sold: row?.day === mineDay(now) ? { name: row.name, paid: row.paid } : null,
       bugs: [...(this.doc.bench[playerId] || []).filter((pen) => this.canTravel(playerId, pen)), ...this.farmBugs(playerId)].filter(wanted)
         .map((pen) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, pay: BOUNTY[rarityOf(pen.species)] }))
@@ -549,6 +559,49 @@ export class Barn {
     const egg = { stage: 'egg', species, eggAt: now, hatchAt: now + this.incubateMs, warmedAt: 0, variety: varietyFor(now, species), ...(shiny ? { shiny: true } : {}) };
     this.commitPen(playerId, egg);
     return this.view(playerId);
+  }
+  fossilIncubateMs(kind) {
+    return Math.max(1, Math.round(this.incubateMs * (kind === 'amber' ? AMBER_INCUBATE_MS : STONE_INCUBATE_MS) / DEFAULT_INCUBATE_MS));
+  }
+  /** Bringing a Shaft 13 fossil or amber lump up alive: takes a free stall, or GFR Farms cold storage if stalls are full. */
+  layFossil(playerId, { species, kind = fossilKindOf(species), shiny = false } = {}) {
+    if (!BY_ID[species] || !isExtinct(species)) throw new GameError('Unknown extinct species.', 400);
+    if (kind !== 'amber' && kind !== 'stone') throw new GameError('Unknown fossil kind.', 400);
+    const now = this.now();
+    let at = now;
+    while ([...this.bugs(playerId), ...this.farmBugs(playerId)].some((pen) => idOf(pen) === at || pen.bornAt === at)) at++;
+    const totalMs = this.fossilIncubateMs(kind);
+    const floorMs = Math.max(1, this.incubateMs);
+    const pen = {
+      stage: 'egg', fossil: kind, species, eggAt: at,
+      hatchAt: now + totalMs, hatchFloorAt: now + floorMs, totalMs, warmedAt: 0,
+      variety: varietyFor(at, species), ...(shiny ? { shiny: true } : {}),
+    };
+    let where = 'partner';
+    if (!this.doc.pens[playerId]) {
+      this.commitDoc({ pens: { ...this.doc.pens, [playerId]: pen } });
+    } else if (this.room(playerId)) {
+      where = 'stall';
+      this.commitDoc({ bench: { ...this.doc.bench, [playerId]: [...(this.doc.bench[playerId] || []), pen] } });
+    } else {
+      where = 'farm';
+      this.commitDoc({ farm: { ...this.doc.farm, [playerId]: [...this.farmBugs(playerId), { ...pen, farmedAt: now }] } });
+    }
+    return { where, id: at, fossil: kind };
+  }
+  /** Paid Shaft 13 shifts steep any fossils currently warming in active Barn stalls, down to the 3-day floor. */
+  steepFossils(playerId) {
+    const now = this.now();
+    const shave = Math.max(1, Math.round(FOSSIL_ACID_SHAVE_MS * (this.incubateMs / DEFAULT_INCUBATE_MS)));
+    let count = 0;
+    for (const pen of this.bugs(playerId)) {
+      if (pen.stage !== 'egg' || !pen.fossil || now >= pen.hatchAt) continue;
+      const floor = Math.max(now, pen.hatchFloorAt || (pen.eggAt + this.incubateMs));
+      const nextHatch = Math.max(floor, pen.hatchAt - shave);
+      if (nextHatch < pen.hatchAt) { pen.hatchAt = nextHatch; count++; }
+    }
+    if (count > 0) this.save();
+    return count;
   }
   wildCaught(id, battleId) {
     const caught = this.doc.wildCatches?.[id];
@@ -628,6 +681,8 @@ export class Barn {
     if (pen.stage !== 'egg' || now < pen.hatchAt) return false;
     const at = pen.hatchAt;
     const name = this.newName(playerId, BY_ID[pen.species]);
+    if (pen.fossil) pen.hatchedFrom = pen.fossil;
+    delete pen.fossil; delete pen.hatchFloorAt; delete pen.totalMs;
     Object.assign(pen, { stage: 'creature', name, bornAt: at, fedAt: at, xp: this.startXp, dayXpAt: at, cool: {}, combatVersion: 1,
       stats: Object.fromEntries(STATS.map((s) => [s, { v: 80, at }])), ...(stalled ? { benchedAt: at } : {}) });
     return true;
@@ -780,8 +835,20 @@ export class Barn {
     this.refresh(playerId);
     return { stalls: this.stalls(playerId), nextStall: STALL_COSTS[this.doc.stalls[playerId] || 0] ?? null, slow: BENCH_SLOW, room: this.room(playerId),
       bugs: this.bugs(playerId).map((pen) => idOf(pen)).map((id) => ({ ...this.petView(playerId, id).pen, farmable: this.canTravel(playerId, this.penOf(playerId, id)) })),
-      farm: this.farmBugs(playerId).map((pen) => { const lvl = levelFor(pen.xp, pen.cap); return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
-        evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) }; }) };
+      farm: this.farmBugs(playerId).map((pen) => {
+        if (pen.stage === 'egg') {
+          const at = pen.farmedAt || this.now();
+          return {
+            id: idOf(pen), stage: 'egg', fossil: pen.fossil || null,
+            name: pen.fossil === 'amber' ? 'Shaft 13 Amber' : pen.fossil ? 'Shaft 13 Fossil' : 'Mine Egg',
+            farmedAt: pen.farmedAt, hatchLeftMs: Math.max(0, pen.hatchAt - at),
+            totalMs: pen.totalMs || Math.max(1, pen.hatchAt - pen.eggAt),
+          };
+        }
+        const lvl = levelFor(pen.xp, pen.cap);
+        return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
+          evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) };
+      }) };
   }
 
   /**
@@ -836,7 +903,7 @@ export class Barn {
     const now = this.now();
     if (!pen) return { pen: null, serverNow: now };
     const which = { id: idOf(pen), partner: pen === this.doc.pens[playerId] };
-    if (pen.stage === 'egg') return { pen: { ...which, stage: 'egg', eggAt: pen.eggAt, hatchAt: pen.hatchAt, warmCoolMs: Math.max(0, (pen.warmedAt || 0) + CARE.play.cooldownMs - now) }, serverNow: now };
+    if (pen.stage === 'egg') return { pen: { ...which, stage: 'egg', eggAt: pen.eggAt, hatchAt: pen.hatchAt, warmCoolMs: Math.max(0, (pen.warmedAt || 0) + CARE.play.cooldownMs - now), ...(pen.fossil ? { fossil: pen.fossil, totalMs: pen.totalMs || Math.max(1, pen.hatchAt - pen.eggAt), atFloor: !!(pen.hatchFloorAt && pen.hatchAt <= pen.hatchFloorAt) } : {}) }, serverNow: now };
     const c = BY_ID[pen.species];
     if (pen.stage === 'dead') return { pen: { ...which, stage: 'dead', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt, diedAt: pen.diedAt, level: levelFor(pen.xp, pen.cap), record: pen.record || { w: 0, l: 0, d: 0 } }, serverNow: now };
     const level = levelFor(pen.xp, pen.cap);
@@ -945,9 +1012,14 @@ export class Barn {
     if (!pen) throw new GameError('Your barn is empty. Keep an eye out in the mines.', 404);
     const now = this.now();
     if (pen.stage === 'egg') {
-      // The only thing you can do for an egg is keep it warm. It's for you; the egg doesn't care. Hatch time is fixed.
-      if (action !== 'play') throw new GameError('It is an egg. Maybe just keep it warm.', 409);
-      if (now - (pen.warmedAt || 0) < a.cooldownMs) throw new GameError('The egg is toasty. Give it a minute.', 429);
+      // Starter eggs keep a fixed hatch time; Shaft 13 fossils shave time under the heat lamp down to the 3-day floor.
+      if (action !== 'play') throw new GameError(pen.fossil ? 'It is a fossil. Keep it under the heat lamp.' : 'It is an egg. Maybe just keep it warm.', 409);
+      if (now - (pen.warmedAt || 0) < a.cooldownMs) throw new GameError(pen.fossil ? 'The lamp is already hot. Give it a minute.' : 'The egg is toasty. Give it a minute.', 429);
+      if (pen.fossil) {
+        const shave = Math.max(1, Math.round(FOSSIL_WARM_SHAVE_MS * (this.incubateMs / DEFAULT_INCUBATE_MS)));
+        const floor = Math.max(now, pen.hatchFloorAt || (pen.eggAt + this.incubateMs));
+        pen.hatchAt = Math.max(floor, pen.hatchAt - shave);
+      }
       pen.warmedAt = now; this.save();
       return this.view(playerId);
     }

@@ -235,3 +235,33 @@ export function eggSpot(maze, seed) {
   const s = r() < 0.5 ? -1 : 1;
   return { x: t.x, y: t.y, ox: openX ? 0 : s * 0.3, oy: openX ? s * 0.3 : 0 };
 }
+
+/**
+ * Deep Shaft 13 fossil/amber spot: placed in the deepest 45% of tunnels, off pools and other items, preferring dead
+ * ends then corners/junctions, tucked against a wall.
+ */
+export function fossilSpot(maze, seed, avoid = []) {
+  const r = rng((seed ^ 0xf05511) >>> 0);
+  const { grid, dist, size } = maze;
+  const no = new Set([`${maze.pool.x},${maze.pool.y}`, '1,1', ...avoid.filter(Boolean).map((p) => `${p.x},${p.y}`)]);
+  const minDeep = Math.max(6, Math.floor(farthest(maze) * 0.55));
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const ends = [], turns = [], halls = [], fallback = [];
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+    if (grid[y][x] !== 0 || no.has(`${x},${y}`)) continue;
+    const open = dirs.filter(([dx, dy]) => grid[y + dy]?.[x + dx] === 0);
+    const walls = dirs.filter(([dx, dy]) => grid[y + dy]?.[x + dx] !== 0);
+    if (dist[y][x] >= minDeep) {
+      if (open.length === 1) ends.push({ x, y, walls });
+      else if (open.length >= 3 || (open.length === 2 && (open[0][0] !== -open[1][0] || open[0][1] !== -open[1][1]))) turns.push({ x, y, walls });
+      else halls.push({ x, y, walls });
+    } else if (dist[y][x] >= 3) {
+      fallback.push({ x, y, walls });
+    }
+  }
+  const pool = ends.length ? ends : turns.length ? turns : halls.length ? halls : fallback;
+  if (!pool.length) return null;
+  const t = pool[Math.floor(r() * pool.length)];
+  const [wx, wy] = t.walls.length ? t.walls[Math.floor(r() * t.walls.length)] : [0, 0];
+  return { x: t.x, y: t.y, ox: wx * 0.28, oy: wy * 0.28 };
+}

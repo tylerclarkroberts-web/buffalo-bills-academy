@@ -6,6 +6,7 @@ import { MAX_LEVEL } from '../../../server/engine/creatures.js';
 import { drawEvolution, stageTwoBody, stageTwoHand } from './evolutionArt.js';
 import { STAGE_TWO, STAGE_TWO_PAL, celShade, drawStageTwo, stageTwoHandOf, upscale } from './stageTwoArt.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
+import { isExtinct, typeOf } from '../../../server/engine/bug-types.js';
 import { cleanVariety, varietyKey } from '../../../server/engine/variety.js';
 import { drawBase, drawMarks, drawTool, shiftPal, survey, varietyRamps } from './varietyArt.js';
 import { toolFor } from '../../../server/engine/tools.js';
@@ -30,7 +31,12 @@ export function bugScale(level = MAX_LEVEL, species) {
   // The Turkey Louse is 2–3 mm: render it noticeably tiny in the mine and in battle, at any level.
   if (species === 'menacanthus') return 0.42;
   const bounded = Math.max(1, Math.min(MAX_LEVEL, n));
-  return 1 - (MAX_LEVEL - bounded) * 0.025;
+  const base = 1 - (MAX_LEVEL - bounded) * 0.025;
+  // Giants (Arthropleura ~2.6 m, Jaekelopterus ~2.5 m, etc.) visibly tower; Burmese amber spiderling draws small.
+  if (species === 'arthropleura' || species === 'jaekelopterus') return base * 1.2;
+  if (species === 'isotelus' || species === 'pulmonoscorpius' || species === 'anomalocaris') return base * 1.12;
+  if (species === 'chimerarachne') return base * 0.82;
+  return base;
 }
 
 // Development follows species, not adult silhouette: Mantispa is a lacewing; the Picasso bug is not a beetle.
@@ -41,6 +47,7 @@ const YOUNG_FORMS = {
   mantispa: 'jawed-larva', nemoptera: 'jawed-larva', helicopsyche: 'caddis',
   pheropsophus: 'crawler', melanophila: 'borer', dytiscus: 'crawler', gyrinus: 'crawler', solenopsis: 'legless-grub', bertholdia: 'grub',
   phloeodes: 'borer', photuris: 'crawler', odontomachus: 'legless-grub', colobopsis: 'legless-grub', dasymutilla: 'legless-grub', ampulex: 'legless-grub', megachile: 'legless-grub',
+  titanomyrma: 'legless-grub',
 };
 export const youngForm = (bug, level) => Number.isFinite(level) && level < 3 ? YOUNG_FORMS[bug.id] : undefined;
 
@@ -476,6 +483,163 @@ function draw(target, L, only) {
     head.ell(32, 17, 8, 1.5, 'D', false); // capotain brim
     head.ell(32, 13, 5, 4, 'D', false); // crown
     head.ell(32, 17, 1.7, 1.2, 'Y', false); // gold buckle
+  } else if (k === 'millipede') {
+    // Arthropleura: S-curved anthracite colossus with wide wing-like paranota plates, axial keel and gold rims.
+    const segs = 9;
+    for (let i = segs - 1; i >= 0; i--) {
+      const t = i / (segs - 1);
+      const y = 22 + t * 35;
+      const cx = 32 + Math.sin(t * Math.PI * 1.65) * 4.5;
+      const w = i < 2 ? 12 + i * 1.5 : i > 6 ? 13 - (i - 6) * 2.2 : 15;
+      if (!NOLEGS) {
+        c.line(cx - w + 1, y, cx - w - 5, y + 2, 'D', 1.5, false);
+        c.line(cx - w - 5, y + 2, cx - w - 6, y + 4.5, 'D', 1, false);
+        c.line(cx + w - 1, y, cx + w + 5, y + 2, 'D', 1.5, false);
+        c.line(cx + w + 5, y + 2, cx + w + 6, y + 4.5, 'D', 1, false);
+      }
+      c.poly([[cx - w - 2, y + 1], [cx - w + 4, y - 2.6], [cx + w - 4, y - 2.6], [cx + w + 2, y + 1], [cx + w - 2, y + 3], [cx - w + 2, y + 3]], i % 2 ? 'B' : 'D', false);
+      c.ell(cx, y, 5.2, 2.7, 'L', false);
+      c.line(cx - w * 0.55, y + 1.5, cx + w * 0.55, y + 1.5, 'A', 1, false);
+    }
+    c.ell(35, 58, 7, 3, 'D', false);
+    head.poly([[21, 18], [43, 18], [40, 10], [24, 10]], 'B', false);
+    head.ell(32, 15, 10, 5.5, 'B');
+    head.line(26, 11, 20, 4, 'D', 1.6); head.line(20, 4, 16, 6, 'A', 1.2);
+    eyes(head, 25.5, 15, 1.7);
+  } else if (k === 'trilobite') {
+    // Isotelus rex: wide Ordovician horseshoe cephalon, long swept genal horns, glowing calcite eyes and spiked pleura.
+    if (!NOLEGS) {
+      for (const y of [29, 34, 39, 44]) { c.line(20, y, 11, y + 2.5, 'D', 1.4); }
+    }
+    c.ell(32, 51, 13.5, 8, 'B');
+    c.line(24, 52, 40, 52, 'S', 1, false);
+    for (let i = 0; i < 7; i++) {
+      const y = 26 + i * 3.7, w = 16.5 - i * 0.45;
+      c.poly([[32 - w - 2, y + 2], [32 - w + 4, y - 1.8], [32 + w - 4, y - 1.8], [32 + w + 2, y + 2], [32 - w + 2, y + 2.2]], i % 2 ? 'L' : 'B', false);
+      c.line(32 - w * 0.6, y + 1.4, 32 - w * 0.25, y + 1.4, 'S', 1);
+    }
+    c.ell(32, 39, 5.4, 13.5, 'B');
+    for (const y of [29, 35, 41, 47]) c.put(31.5, y, 'A');
+    head.ell(32, 18, 18, 8, 'B');
+    head.poly([[15, 19], [7, 38], [18, 25]], 'D'); // swept genal horns
+    head.line(15, 21, 9, 36, 'A', 1);
+    head.ell(32, 18, 5.8, 6.2, 'L');
+    head.ell(25, 17, 2.8, 2.1, 'A'); // calcite eye lobe
+    eyes(head, 26, 17, 1.7);
+  } else if (k === 'lobopod') {
+    // Hallucigenia sparsa: Cambrian lobopodian with 7 pairs of rigid radiating dorsal cone-spines and clawed legs.
+    for (let i = 0; i < 7; i++) {
+      const y = 21 + i * 4.8, tipX = 11 - Math.sin(i * 0.45) * 4, tipY = y - 8 + i * 0.8;
+      c.poly([[27, y - 1], [tipX, tipY], [27, y + 2]], 'A');
+      c.ell(26, y, 2, 1.5, 'L');
+      if (!NOLEGS && i < 6) {
+        c.line(27, y + 2, 20, y + 6, 'D', 1.4);
+        c.line(20, y + 6, 17, y + 9, 'A', 1);
+      }
+    }
+    for (let i = 0; i < 8; i++) c.ell(32, 22 + i * 4.4, 5.2 - (i > 5 ? (i - 5) * 0.9 : 0), 3.1, i % 2 ? 'B' : 'L');
+    c.ell(32, 38, 5, 12, 'B');
+    c.ell(32, 55, 3.8, 3, 'D');
+    head.ell(32, 14, 6.5, 5.5, 'B');
+    head.ell(32, 8.5, 3, 2, 'A'); // needle-toothed oral ring
+    eyes(head, 28, 14, 1.6);
+  } else if (k === 'queen-ant') {
+    // Titanomyrma: massive four-winged Eocene queen with serrated mandibles and glowing formic-acid gaster.
+    c.poly([[28, 24], [4, 11], [3, 24], [25, 31]], 'W');
+    c.line(27, 25, 6, 15, 'A', 1);
+    c.poly([[27, 32], [7, 34], [9, 45], [26, 40]], 'W');
+    if (!NOLEGS) legs(c, { y: 31, spread: 0.9, long: 0.9 });
+    c.ell(32, 48, 10, 11.5, 'B'); // swollen royal gaster
+    band(c, 48, 10, 11.5, [42, 47, 52]);
+    for (const y of [44, 50]) c.line(25, y, 39, y, 'A', 1.4, false);
+    c.ell(32, 37, 3.2, 2.5, 'D'); // petiole node
+    c.ell(32, 28, 8.2, 7.5, 'B'); c.ell(32, 27, 4.5, 4.5, 'L'); // broad winged thorax
+    head.ell(32, 16, 7.5, 5.5, 'B');
+    head.poly([[27, 12], [25, 5], [30, 8], [29, 12]], 'A'); // heavy queen mandibles
+    head.line(27, 11, 21, 5, 'D', 1.2);
+    eyes(head, 27, 16, 1.8);
+  } else if (k === 'flea') {
+    // Pseudopulex: flat dinosaur-louse with splayed grasping legs, crimson blood core, comb spines and stylet.
+    if (!NOLEGS) {
+      c.line(26, 28, 13, 21, 'D', 1.8); c.line(13, 21, 8, 13, 'D', 1.3); c.line(8, 13, 11, 10, 'A', 1);
+      c.line(23, 36, 9, 36, 'D', 2); c.line(9, 36, 5, 45, 'D', 1.4); c.line(5, 45, 9, 48, 'A', 1);
+      c.line(24, 44, 12, 53, 'D', 2.2); c.line(12, 53, 10, 61, 'D', 1.5); c.line(10, 61, 14, 61, 'A', 1);
+    }
+    c.ell(32, 43, 13, 14, 'B');
+    c.ell(32, 43, 7.2, 8.2, 'A'); // glowing blood meal core
+    band(c, 43, 13, 14, [35, 40, 45, 50]);
+    for (const [x, y] of [[21, 35], [19, 41], [19, 47], [21, 53]]) c.poly([[x, y - 1], [x - 4.5, y + 1.5], [x + 1, y + 2]], 'A');
+    c.ell(32, 26, 9, 5, 'D');
+    head.ell(32, 18, 6.2, 5, 'B');
+    head.line(32, 13, 32, 2.5, 'A', 2.2, false);
+    head.sym(30.5, 6, 'A'); head.sym(30.5, 9.5, 'A'); // serrated piercing stylet
+    eyes(head, 28, 18, 1.6);
+  } else if (k === 'tailed-spider') {
+    // Chimerarachne yingi: amber arachnid with 4 spider leg pairs, spinnerets and long whip flagellum tail.
+    if (!NOLEGS) {
+      c.line(25, 22, 12, 16, 'D', 1.6); c.line(12, 16, 7, 10, 'D', 1.2);
+      c.line(24, 25, 9, 25, 'D', 1.6); c.line(9, 25, 4, 30, 'D', 1.2);
+      c.line(24, 29, 10, 35, 'D', 1.6); c.line(10, 35, 6, 43, 'D', 1.2);
+      c.line(25, 33, 13, 44, 'D', 1.6); c.line(13, 44, 11, 53, 'D', 1.2);
+    }
+    // whip flagellum tail + rear spinnerets
+    c.line(32, 44, 36, 51, 'D', 2, false);
+    c.line(36, 51, 33, 57, 'B', 1.5, false);
+    c.line(33, 57, 43, 61, 'A', 1.2, false);
+    for (const [tx, ty] of [[35, 50], [34, 55], [39, 59]]) c.line(tx, ty, tx + 2.5, ty + 1, 'A', 1, false);
+    c.ell(32, 36, 9.5, 9, 'B');
+    band(c, 36, 9.5, 9, [31, 35, 39]);
+    c.poly([[29, 44], [27, 48], [31, 46]], 'A'); // paired spinnerets
+    head.ell(32, 21, 7.2, 6, 'B');
+    head.line(29, 15, 28, 10, 'A', 2); // cyan-tipped chelicera fangs
+    head.line(26, 17, 22, 11, 'L', 1.4); // pedipalps
+    eyes(head, 28, 20, 1.6);
+  } else if (k === 'eurypterid') {
+    // Jaekelopterus: colossal serrated bolt-cutter claws, armored prosoma, broad swimming paddles and spear telson.
+    if (!NOLEGS) {
+      c.line(24, 25, 16, 21, 'D', 1.6); c.line(16, 21, 11, 16, 'D', 1.2);
+      c.poly([[24, 27], [8, 29], [5, 36], [16, 36], [25, 31]], 'A'); // broad toothed oar-paddle
+      c.line(25, 34, 15, 42, 'D', 1.6);
+    }
+    c.poly([[32, 46], [24, 54], [32, 62], [40, 54]], 'A', false); // keeled rudder telson
+    c.line(32, 47, 32, 60, 'D', 1.2, false);
+    for (let i = 0; i < 6; i++) {
+      const y = 27 + i * 3.7, w = 11 - i * 0.95;
+      c.poly([[32 - w - 2, y + 1.5], [32 - w + 2, y - 2], [32 + w - 2, y - 2], [32 + w + 2, y + 1.5], [32, y + 2.4]], i % 2 ? 'B' : 'L', false);
+    }
+    head.poly([[19, 24], [45, 24], [41, 14], [23, 14]], 'B', false);
+    head.ell(32, 19, 7, 5, 'B', false);
+    head.poly([[26, 15], [18, 7], [21, 2], [25, 4], [28, 13]], 'A'); // giant toothed chelicerae
+    head.sym(24, 6, 'L'); head.sym(25, 9, 'L');
+    eyes(head, 26, 18, 1.8);
+  } else if (k === 'scorpion') {
+    // Pulmonoscorpius: volcanic basalt armored body, heavy crusher pincers and glowing sulfur-green stinger tail.
+    if (!NOLEGS) legs(c, { y: 34, spread: 0.98, long: 0.85 });
+    c.ell(32, 36, 9.5, 11, 'B');
+    band(c, 36, 9.5, 11, [30, 35, 40]);
+    c.line(26, 33, 38, 33, 'A', 1, false);
+    c.ell(33, 49, 4.5, 3.4, 'D', false); c.ell(38, 53.5, 4, 3.2, 'B', false);
+    c.ell(44.5, 52.5, 3.6, 3, 'D', false); c.ell(49, 48, 3.3, 3, 'B', false);
+    c.ell(50, 41.5, 3.4, 3.2, 'A', false); c.poly([[49, 39], [44, 35], [47, 40]], 'A', false); // glowing stinger bulb
+    head.ell(32, 20, 8.5, 6, 'B');
+    head.line(24, 21, 14, 15, 'B', 2.8);
+    head.poly([[15, 16], [10, 9], [16, 6], [21, 11], [19, 15]], 'A'); // broad crusher pincer
+    head.line(18, 10, 22, 11, 'L', 1.4);
+    eyes(head, 27, 19, 1.7);
+  } else if (k === 'radiodont') {
+    // Anomalocaris canadensis: Cambrian radiodont with 10 pairs of lateral flaps, tail fan, stalked eyes and curling spiked frontal limbs.
+    c.poly([[32, 50], [21, 61], [27, 56], [32, 60], [37, 56], [43, 61]], 'A', false); // 3-vane V-shaped tail fan
+    for (let i = 0; i < 6; i++) {
+      const y = 26 + i * 4.2, w = i < 2 ? 15 + i * 2 : 17 - (i - 2) * 2.2;
+      c.poly([[32, y - 2], [32 - w - 3, y + 1.5], [32 - w + 1, y + 3.5], [32, y + 2]], i % 2 ? 'B' : 'L');
+    }
+    c.ell(32, 37, 6.2, 14.5, 'B');
+    c.ell(32, 35, 3.5, 9, 'L');
+    head.ell(32, 18, 8, 5.5, 'B');
+    head.line(24, 18, 15, 15, 'D', 2); head.ell(14, 15, 2.8, 2.3, 'A'); // stalked compound eye pods
+    head.poly([[28, 14], [22, 7], [26, 3], [29, 7], [30, 13]], 'A'); // curling spiny frontal appendages
+    head.sym(24, 6, 'L'); head.sym(25.5, 9.5, 'L');
+    eyes(head, 27.5, 18, 1.6);
   } else {
     KINDS.beetle(c, head, L);
   }
@@ -697,6 +861,23 @@ export function drawBug(ctx, bug, { w, h, t = 0, still = false, poke = 0, flip =
   const rotor = still || style?.evo !== 1 || style?.variety?.base !== 'rotor' ? 0 : Math.floor(t / 90) % 2; // a Stage II rotor turns while it hovers
   const frame = rotor | (still || !style?.evo ? 0 : beatOf(style.botched, t) << 1); // and a botched bug's face does its idle
   ctx.drawImage(spriteCanvas(bug, style, level, fineFor(s), frame), ox, oy, s, s);
+  if (isExtinct(bug.id) && s >= 96) {
+    const u = Math.max(1, Math.round(px * 1.1));
+    const ancient = typeOf(bug.id);
+    const [outer, core] = ancient === 'amber' ? ['#ffb830', '#fff2a6'] : ancient === 'abyss' ? ['#38b6d6', '#baf6ff'] : ['#e05a3a', '#ffb07a'];
+    const xs = [0.13, 0.87, 0.21, 0.81], ys = [0.68, 0.62, 0.30, 0.26];
+    for (let i = 0; i < 4; i++) {
+      const phase = still ? 0 : (t / 1800 + i * 0.27) % 1;
+      if (!still && phase > 0.9) continue;
+      const mx = Math.round(ox + s * xs[i] + (still ? 0 : Math.sin(t / 420 + i * 1.7) * u * 1.5));
+      const my = Math.round(oy + s * ys[i] - phase * s * 0.22);
+      ctx.fillStyle = outer;
+      ctx.fillRect(mx - u, my, u * 3, u);
+      ctx.fillRect(mx, my - u, u, u * 3);
+      ctx.fillStyle = core;
+      ctx.fillRect(mx, my, u, u);
+    }
+  }
   if (style?.shiny) {
     const u = Math.max(1, Math.round(px * 1.4));
     const phase = still ? 0 : t / 240;

@@ -52,12 +52,12 @@ export function platformAt(p, f) {
 }
 
 // ------------------------------------------------------------------ fighters from the Barn's species
-const WINGED = new Set(['moth', 'lacewing', 'cicada', 'dragonfly', 'lanternfly']);
-const HOPPER = new Set(['cricket', 'leafhopper', 'treehopper', 'frogleg']);
-const HEAVY = new Set(['stag', 'chafer', 'dung', 'longhorn', 'weevil', 'tiger', 'roach', 'tree-lobster']);
-const SLICK = new Set(['skater', 'waterbug']);
+const WINGED = new Set(['moth', 'lacewing', 'cicada', 'dragonfly', 'lanternfly', 'queen-ant']);
+const HOPPER = new Set(['cricket', 'leafhopper', 'treehopper', 'frogleg', 'flea']);
+const HEAVY = new Set(['stag', 'chafer', 'dung', 'longhorn', 'weevil', 'tiger', 'roach', 'tree-lobster', 'millipede', 'trilobite', 'eurypterid', 'scorpion', 'lobopod', 'tailed-spider']);
+const SLICK = new Set(['skater', 'waterbug', 'radiodont']);
 export const PLAYABLE = ROSTER.filter((b) => b.id !== 'steeze');
-const PROJ = { ant: 'acid', ground: 'boil', darkling: 'fog', jewel: 'spark', larva: 'glow', moth: 'dust', cicada: 'shriek', waterbug: 'bubble', skater: 'bubble' };
+const PROJ = { ant: 'acid', 'queen-ant': 'acid', ground: 'boil', darkling: 'fog', jewel: 'spark', larva: 'glow', lobopod: 'spit', moth: 'dust', cicada: 'shriek', waterbug: 'bubble', skater: 'bubble', radiodont: 'bubble', scorpion: 'boil', eurypterid: 'bubble', flea: 'spit', 'tailed-spider': 'spit' };
 export const ARCHETYPE_LABEL = { winged: 'Flier', hopper: 'Hopper', heavy: 'Heavyweight', slick: 'Skater', normal: 'All-rounder' };
 
 /**
