@@ -237,3 +237,21 @@ test('four-bug free-for-all works', () => {
   run(w, 60 * 60 * 5, () => w.fighters.map((f, i) => E.cpuInput(w, i, 3)));
   assert.ok(w.over); assert.equal(E.results(w).filter((r) => r.won).length, 1);
 });
+
+test('Starhive: one flat plate with grabbable ledges, listed first so it is the default pick', () => {
+  assert.equal(Object.keys(E.STAGES)[0], 'starhive');
+  const S = E.STAGES.starhive;
+  assert.equal(S.platforms.length, 0); assert.equal(S.solids.length, 1);
+  const w = E.createWorld({ stage: 'starhive', seed: 5, fighters: [{ sp: 'solenopsis' }, { sp: 'lamprima' }] });
+  for (let i = 0; i < 30; i++) E.step(w, [{ x: 0, y: 0 }, { x: 0, y: 0 }]);
+  assert.ok(w.fighters.every((f) => f.grounded && f.y === 0), 'both stand on the plate');
+  assert.ok(S.blast.left < S.solids[0].x1 - 6 && S.blast.right > S.solids[0].x2 + 6, 'room to recover on both sides');
+});
+
+test('graphics tiers step down high > medium > low and the server-side default is medium', async () => {
+  const G = await import('../client/src/throwdown/gfx.js');
+  assert.equal(G.lowerTier('high'), 'medium'); assert.equal(G.lowerTier('medium'), 'low'); assert.equal(G.lowerTier('low'), null);
+  assert.equal(G.startTier(), 'medium');
+  for (const t of Object.values(G.TIERS)) assert.ok(t.lines >= 300 && t.dpr >= 1);
+  assert.ok(G.TIERS.low.shadow === 0 && G.TIERS.low.bloom === 0, 'low tier skips shadows and bloom');
+});

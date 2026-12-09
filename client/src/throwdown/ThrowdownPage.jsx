@@ -6,7 +6,8 @@ import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { createWorld, step, cpuInput, results, STAGES, CPU_LEVELS, FPS, PLAYABLE, fighterSpec, ARCHETYPE_LABEL } from '../../../server/throwdown/engine.js';
 import { ThrowdownScene } from './scene3d.js';
-import { buildFighter, fighterThumb, releaseThumbs, TEAM_HEX } from './fighter3d.js';
+import { qualityPref, setQualityPref, startTier, studioEnv, sprite } from './gfx.js';
+import { buildFighter, disposeFighter, fighterThumb, releaseThumbs, TEAM_HEX } from './fighter3d.js';
 import { Controls } from './controls.js';
 import { sfx, unlock, muted, setMuted } from './sfx.js';
 import { buzz } from '../bichos/haptics.js';
@@ -37,28 +38,34 @@ function Turntable({ sp, variety = null, team = 0, className = '' }) {
   useEffect(() => {
     const canvas = ref.current; if (!canvas) return undefined;
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false }); } catch { return undefined; }
+    try { renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }); } catch { return undefined; }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NeutralToneMapping;
     const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x5a4a6a, 1.6));
-    const key = new THREE.DirectionalLight(0xfff1d6, 2.2); key.position.set(2, 4, 3); scene.add(key);
-    const rim = new THREE.DirectionalLight(new THREE.Color(TEAM_HEX[team % 4]), 1.6); rim.position.set(-3, 1, -2); scene.add(rim);
+    scene.environment = studioEnv(renderer); scene.environmentIntensity = 0.75;
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x5a4a6a, 1.0));
+    const key = new THREE.DirectionalLight(0xfff1d6, 2.6); key.position.set(2, 4, 3); scene.add(key);
+    const rim = new THREE.DirectionalLight(new THREE.Color(TEAM_HEX[team % 4]), 3.2); rim.position.set(-3, 1.5, -2.5); scene.add(rim);
     const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 30);
-    const g = buildFighter(sp, { team, variety }); g.userData.collar.visible = false; scene.add(g);
-    const disc = new THREE.Mesh(new THREE.RingGeometry(0.78, 0.86, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(TEAM_HEX[team % 4]), transparent: true, opacity: 0.85 }));
+    const g = buildFighter(sp, { team, variety, outline: false }); g.userData.collar.visible = false; scene.add(g);
+    // a soft contact shadow and a glowing team ring on the floor
+    const shadowM = new THREE.MeshBasicMaterial({ map: sprite('soft'), color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false });
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), shadowM); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.002; scene.add(shadow);
+    const disc = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.3), new THREE.MeshBasicMaterial({ map: sprite('ring'), color: new THREE.Color(TEAM_HEX[team % 4]).multiplyScalar(1.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     disc.rotation.x = -Math.PI / 2; disc.position.y = 0.005; scene.add(disc);
     const h = g.userData.h;
     let raf = 0, t = 0;
-    const size = () => { const r = canvas.getBoundingClientRect(); const lines = Math.min(260, r.height || 200); renderer.setPixelRatio(lines / Math.max(1, r.height)); renderer.setSize(r.width, r.height, false); cam.aspect = r.width / Math.max(1, r.height); cam.updateProjectionMatrix(); };
+    const size = () => { const r = canvas.getBoundingClientRect(); const lines = Math.min(520, (r.height || 200) * Math.min(2, window.devicePixelRatio || 1)); renderer.setPixelRatio(lines / Math.max(1, r.height)); renderer.setSize(r.width, r.height, false); cam.aspect = r.width / Math.max(1, r.height); cam.updateProjectionMatrix(); };
     size();
     const ro = new ResizeObserver(size); ro.observe(canvas);
     const loop = () => {
       t += 1; g.rotation.y = Math.PI / 2 - 0.5 + Math.sin(t / 90) * 0.9; g.userData.pivot.position.y = h / 2 + Math.abs(Math.sin(t / 22)) * 0.04;
+      const A = g.userData.anim; A.uTime.value = t; A.uGait.value = t * 0.05; A.uStride.value = 0.02; A.uLift.value = 0.015; g.scale.set(1, 1 + Math.sin(t * 0.1) * 0.02, 1);
       const d = 3.3 * Math.max(1, 1.35 / Math.max(0.3, cam.aspect)); cam.position.set(0, h * 0.6 + 0.85 * d / 3.3, d); cam.lookAt(0, h * 0.42, 0);
       renderer.render(scene, cam); raf = requestAnimationFrame(loop);
     };
     loop();
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); g.userData.mat.dispose(); renderer.dispose(); renderer.forceContextLoss?.(); };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); disposeFighter(g); shadowM.dispose(); disc.material.dispose(); renderer.dispose(); renderer.forceContextLoss?.(); };
   }, [sp, team, JSON.stringify(variety)]); // eslint-disable-line react-hooks/exhaustive-deps
   // a fresh canvas per bug: the old one's context is released on cleanup and can't be reused
   return <canvas key={`${sp}|${team}|${JSON.stringify(variety)}`} ref={ref} className={`tt-turn ${className}`} aria-hidden="true" />;
@@ -81,6 +88,7 @@ function Match({ setup, onDone, onQuit, attract = false }) {
   const [phase, setPhase] = useState(attract ? 'play' : 'count');
   const [count, setCount] = useState(3);
   const [paused, setPaused] = useState(false);
+  const sceneRef = useRef(null);
   const pausedRef = useRef(false); pausedRef.current = paused;
   const ctl = useRef(null);
   const [showPad] = useState(() => !attract && touchy());
@@ -94,7 +102,7 @@ function Match({ setup, onDone, onQuit, attract = false }) {
     const world = createWorld({ stage: setup.stage, stocks: setup.stocks, seed: (Date.now() & 0xffff) + gen, fighters: setup.fighters.map((f, i) => ({ sp: f.sp, name: f.name, level: f.level, cpu: f.cpu, team: i })) });
     worldRef.current = world;
     let scene;
-    try { scene = new ThrowdownScene(canvas, world, { fighters: setup.fighters, shiftX: attract ? 0.42 : 0 }); } catch (e) { console.error('[throwdown] webgl', e); return undefined; }
+    try { scene = sceneRef.current = new ThrowdownScene(canvas, world, { fighters: setup.fighters, shiftX: attract ? 0.42 : 0 }); } catch (e) { console.error('[throwdown] webgl', e); return undefined; }
     const controls = attract ? null : new Controls();
     ctl.current = controls;
     if (controls) controls.onStick = (s) => { const el = stickRef.current; if (!el) return; if (!s) { el.classList.remove('on'); return; } el.classList.add('on'); el.style.setProperty('--ox', `${s.ox}px`); el.style.setProperty('--oy', `${s.oy}px`); el.style.setProperty('--dx', `${s.dx}px`); el.style.setProperty('--dy', `${s.dy}px`); };
@@ -165,13 +173,14 @@ function Match({ setup, onDone, onQuit, attract = false }) {
         if (countF >= 2800) { countF = -1; setPhase('play'); }
         scene.frame(dtMs / (1000 / 60)); paint(); return;
       }
+      if (dbg && window.__tt?.hold) { scene.frame(0); paint(); return; } // test hook: freeze on a moment
       acc += dtMs;
       let n = 0;
-      while (acc >= 1000 / FPS && n < 5) { if (!world.over) tick(); acc -= 1000 / FPS; n++; }
+      while (acc >= 1000 / FPS && n < 5 && !(dbg && window.__tt?.hold)) { if (!world.over) tick(); acc -= 1000 / FPS; n++; }
       if (n >= 5) acc = 0;
       scene.frame(dtMs / (1000 / 60));
       paint();
-      if (world.over && overF < 0) {
+      if (world.over && overF < 0 && !(dbg && window.__tt?.hold)) {
         overF = now;
         if (attract) { setTimeout(() => setGen((g) => g + 1), 1200); }
         else { setPhase('over'); sfx.game(); buzz('turn'); setTimeout(() => onDone(results(world), world), 2000); }
@@ -244,6 +253,11 @@ function Match({ setup, onDone, onQuit, attract = false }) {
             <button type="button" className="tt-ghost" onClick={() => { setPaused(false); setPhase('count'); setGen((g) => g + 1); }}>Restart</button>
             <button type="button" className="tt-ghost" onClick={onQuit}>Quit to bug select</button>
             <button type="button" className="tt-link" onClick={() => { setMuted(!muted()); force((n) => n + 1); }}>{muted() ? 'Sound off' : 'Sound on'}</button>
+            <button type="button" className="tt-link" data-test="tt-quality" onClick={() => {
+              const order = ['auto', 'high', 'medium', 'low'], next = order[(order.indexOf(qualityPref()) + 1) % order.length];
+              setQualityPref(next); sceneRef.current?.setTier(next === 'auto' ? startTier() : next); if (sceneRef.current) sceneRef.current.auto = next === 'auto';
+              force((n) => n + 1);
+            }}>Graphics: {qualityPref() === 'auto' ? `Auto (${sceneRef.current?.tierName || startTier()})` : qualityPref()[0].toUpperCase() + qualityPref().slice(1)}</button>
           </div>
         )}
       </>}
@@ -308,7 +322,7 @@ function Select({ data, prefs, onBack, onFight }) {
   const [picking, setPicking] = useState('p1');
   const [foes, setFoes] = useState(prefs.foes || 1);
   const [level, setLevel] = useState(prefs.level || 2);
-  const [stage, setStage] = useState(prefs.stage && STAGES[prefs.stage] ? prefs.stage : 'hayloft');
+  const [stage, setStage] = useState(prefs.stage && STAGES[prefs.stage] ? prefs.stage : 'starhive');
   const [stocks, setStocks] = useState(prefs.stocks || 3);
   const me = find(p1) || roster[0];
   const shown = picking === 'p1' ? me : cpuSp === 'random' ? null : roster.find((c) => c.sp === cpuSp);
@@ -435,7 +449,7 @@ export default function ThrowdownPage() {
   }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const attractSetup = useMemo(() => {
     const pool = PLAYABLE; const a = pool[Math.floor(Math.random() * pool.length)], b = pool[Math.floor(Math.random() * pool.length)];
-    const stage = Object.keys(STAGES)[Math.floor(Math.random() * 3)];
+    const ids = Object.keys(STAGES); const stage = ids[Math.floor(Math.random() * ids.length)];
     return { stage, stocks: 2, level: 3, fighters: [{ sp: a.id, name: a.name, cpu: true }, { sp: b.id, name: b.name, cpu: true }] };
   }, []);
   const done = (r, world) => {

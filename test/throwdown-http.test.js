@@ -27,7 +27,7 @@ test('Throwdown over HTTP', { timeout: 60000 }, async (t) => {
   assert.ok(!v.roster.some((c) => c.sp === 'steeze'), 'no STEEZE in the roster');
   assert.ok(v.mine.length >= 1 && v.mine.every((c) => c.own && c.sp !== 'steeze'), 'own bugs, never STEEZE');
   assert.ok(v.mine.some((c) => c.sp === 'lamprima' && c.level >= 1));
-  assert.equal(v.stages.length, 3); assert.equal(v.levels.length, 3);
+  assert.equal(v.stages.length, 4); assert.equal(v.levels.length, 3);
   assert.deepEqual(v.record, { w: 0, l: 0, kos: 0, falls: 0, best: null });
   for (const c of v.roster.slice(0, 5)) assert.ok(c.name && c.power > 0 && c.speed > 0 && c.weight > 0 && c.jumps >= 2);
   assert.equal((await pa.api.get('/throwdown')).body.mine.length, 0, 'an empty barn: roster only');

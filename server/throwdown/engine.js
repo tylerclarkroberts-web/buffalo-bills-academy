@@ -14,6 +14,13 @@ export const CREDIT_FRAMES = 8 * FPS; // a fall within 8 s of a hit is that hitt
 
 // ------------------------------------------------------------------ stages (world units; y up, the main floor at y = 0)
 export const STAGES = {
+  starhive: {
+    id: 'starhive', name: 'Starhive', blurb: 'One steel hive-plate adrift in the nebula. Nowhere to hide.',
+    blast: { left: -16.5, right: 16.5, top: 12.5, bottom: -9 },
+    solids: [{ x1: -7.4, x2: 7.4, y: 0, depth: 1.5 }],
+    platforms: [],
+    spawns: [[-4, 0], [4, 0], [-1.4, 0], [1.4, 0]], respawn: [0, 5.6],
+  },
   hayloft: {
     id: 'hayloft', name: 'The Hayloft', blurb: 'Three planks over the barnyard.',
     blast: { left: -15.5, right: 15.5, top: 12, bottom: -8.5 },
