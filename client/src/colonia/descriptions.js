@@ -3,7 +3,7 @@
 
 import {
   BRANCHES, BUILD, GATHER, PICK, ROAD, TECHS, TRIBES, UNITS,
-  armyCount, boosterPer, buildCost, buildPop, canGather, canResearch, connectedMounds, countsForBooster,
+  armyCount, boosterPer, buildCost, buildName, buildPop, canGather, canResearch, connectedMounds, countsForBooster,
   dist, gatherPop, has, income, isSieged, landlord, marketSugar, maxHp, moundsOf, picksFor, score,
   statsOf, techCost, templeLevel, templeScore, unitAt, unitCap, unitCost, unitOf,
 } from '../../../server/colonia/rules.js';
@@ -489,6 +489,9 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
     if (B.market) badges.push(`+${marketSugar(g, x, y)} 🍬/t`);
     if (B.temple) badges.push(`Lv.${templeLevel(g, t)} · +${templeScore(g, t)} pts`);
     if (B.score) badges.push(`+${B.score} pts`);
+  } else if (t.b) {
+    title = buildName(t.b);
+    badges.push('Closed');
   } else if (t.res === 'amber') {
     title = 'Sunken Amber';
     badges.push('Haul for +8 🍬 sugar');
@@ -540,7 +543,7 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   else if (t.b === 'port') details.push('Friendly bugs step here to board a Raft and link mounds across water.');
   else if (t.b === 'buoy') details.push('Links mounds across up to 5 water tiles.');
   else if (t.b === 'snare') details.push('Stops any rival bug that walks onto this woods tile.');
-  else if (t.b === 'lamproom') details.push(`Reveals the land ${B.reveal} tiles around it.`);
+  else if (t.b && !B) details.push('Shut in the colony rebalance. Still standing. Keeps the food it already gave.');
   else if (t.t === 'forest' && t.res === 'aphid' && !t.b) {
     details.push('Golden honeydew aphids in a forest clearing. Gather once (+2 food, needs Ranching); leaves Woods behind. Ends a bug’s walk without a Trail.');
   } else if (t.t === 'forest' && !t.res && !t.b) {
