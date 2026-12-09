@@ -1,0 +1,74 @@
+// A player challenge, both ends: the sender names a player, up to three bugs in walking order and an even stake;
+// the accepter sees what is coming and picks theirs. The server trims both squads to the same size and decides the rest.
+import React, { useState } from 'react';
+import { money } from '../util.js';
+import { StakePad } from './Ring.jsx';
+import { stakeChips, openingStake, cleanStake, stakeCap, rivals, canSquad, squadBlocker, squadTerms, SQUAD_MAX } from './ringModel.js';
+
+const left = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`; };
+
+/** Your bugs as buttons; a tap adds one to the end of the order, another tap takes it out. */
+function OrderPicker({ fighters, order, setOrder, max, Thumb }) {
+  const toggle = (id) => setOrder(order.includes(id) ? order.filter((x) => x !== id) : order.length < max ? [...order, id] : order);
+  return <div className="rs-swap pc-order" role="group" aria-label="Your bugs, in walking order">
+    {fighters.map((bug) => { const at = order.indexOf(bug.id), ok = canSquad(bug);
+      return <button key={bug.id} type="button" className={`rs-swap-pick${at >= 0 ? ' on' : ''}`} aria-pressed={at >= 0} disabled={!ok || (at < 0 && order.length >= max)} onClick={() => toggle(bug.id)} data-test="squad-pick"
+        aria-label={`${bug.name}, level ${bug.level}${at >= 0 ? `, walks in ${['first', 'second', 'third'][at]}` : ''}`}>
+        {at >= 0 && <i className="pc-num num" aria-hidden="true">{at + 1}</i>}
+        <Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'fainted' : !ok ? 'sits out' : `Lv ${bug.level} · ${bug.hp}/${bug.maxHp}`}</small>
+      </button>; })}
+  </div>;
+}
+
+export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters, challenge, stamp, Thumb, onClose, send, accept, drop }) {
+  const accepting = !!challenge, foes = rivals(b, meId);
+  const [to, setTo] = useState(null), [order, setOrder] = useState(() => fighters.filter(canSquad).slice(0, 1).map((bug) => bug.id));
+  const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
+  const target = foes.find((f) => f.id === to) || null;
+  const max = accepting ? Math.max(1, Math.min(SQUAD_MAX, challenge.fit || 1)) : SQUAD_MAX;
+  const picked = order.filter((id) => fighters.some((bug) => bug.id === id && canSquad(bug))).slice(0, max);
+  const custom = (stakeRaw !== null && !stakeChips(b).includes(Number(stakeRaw))) || stakeRaw === '';
+  const stake = accepting ? challenge.stake : stakeRaw === null ? openingStake(b) : cleanStake(stakeRaw, b);
+  const sent = !accepting && target ? (b.playerChallenges?.outgoing || []).find((c) => c.to === target.id) : null;
+  const why = !accepting && stake === null ? `Pick a stake in steps of ${money(b.stakeStep || 10)}.` : !accepting && stake > stakeCap(b) ? `You can put up ${money(stakeCap(b))} at most.`
+    : squadBlocker({ b, unsaved, accepting, challenge, target, picked, stake });
+  const name = accepting ? challenge.fromName : target?.name;
+  const go = async () => { if (why || busy) return; if (accepting) await accept(challenge, picked); else await send(target.id, picked, stake); };
+
+  return <>
+    <div className="rs-top">
+      <button className="btn ghost rs-back" onClick={onClose} data-test="ring-back" aria-label="Back to the ring">‹ Ring</button>
+      <span className="rs-kicker">Grudge Match</span>
+      {accepting && <span className="small num muted">{left(challenge.expiresAt - now)} left</span>}
+    </div>
+    <div className="pc-body">
+      {accepting ? <div className="pc-block">
+        <span className="pc-label">{challenge.fromName} brings</span>
+        <div className="rs-swap pc-theirs" data-test="squad-theirs">{challenge.bugs.map((bug, i) => <span key={bug.id} className={`rs-swap-pick pc-shown${bug.fainted ? ' pc-out' : ''}`}><i className="pc-num num" aria-hidden="true">{i + 1}</i><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'fainted' : `Lv ${bug.level} · ${bug.hp}/${bug.maxHp}`}</small></span>)}</div>
+      </div> : <div className="pc-block">
+        <span className="pc-label">Who</span>
+        {foes.length ? <div className="pc-who" role="radiogroup" aria-label="Who to challenge">{foes.map((f) => <button key={f.id} type="button" role="radio" aria-checked={f.id === to} className={`rs-chip${f.id === to ? ' on' : ''}`} onClick={() => setTo(f.id)} data-test="squad-who">{f.name}<small className="num"> · {f.bugs} bug{f.bugs === 1 ? '' : 's'}</small></button>)}</div>
+          : <p className="small muted">Nobody else has a bug old enough. Quiet barn.</p>}
+      </div>}
+      {!sent && <div className="pc-block">
+        <span className="pc-label">Your bugs, in walking order{max < SQUAD_MAX ? ` · ${max} at most` : ''}</span>
+        <OrderPicker fighters={fighters} order={picked} setOrder={setOrder} max={max} Thumb={Thumb} />
+      </div>}
+      {!accepting && !sent && <div className={`rs-stake${other ? ' padding' : ''}`} role="group" aria-label="Stake each">
+        {other ? <StakePad value={stakeRaw ?? ''} step={b.stakeStep || 10} onChange={setStakeRaw} onDone={() => setOther(false)} />
+          : <>{stakeChips(b).map((v) => <button key={v} className={`rs-chip${!custom && stake === v ? ' on' : ''}`} aria-pressed={!custom && stake === v} onClick={() => setStakeRaw(String(v))} data-test="stake-chip">{v ? money(v) : 'Free'}</button>)}
+            <button className={`rs-chip${custom ? ' on' : ''}`} aria-pressed={custom} onClick={() => { setOther(true); setStakeRaw(''); }} data-test="stake-other">{custom && stake !== null ? money(stake) : 'Other'}</button></>}
+      </div>}
+    </div>
+    <p className="rs-terms num" data-test="squad-terms">{sent ? `Called out${sent.stake ? ` for ${money(sent.stake)} each` : ''}. ${name} has ${left(sent.expiresAt - now)} to answer.` : squadTerms({ accepting, name, picked: picked.length, theirs: challenge?.fit, stake: stake ?? 0 })}</p>
+    {why && !sent && !stamp && <p className="rs-why small" role="status" data-test="matchup-why">{why}</p>}
+    <div className="rs-go">
+      {sent ? <button className="btn rs-big ghost" onClick={() => drop(sent.id)} disabled={busy} data-test="squad-withdraw" data-autofocus>Withdraw the challenge</button>
+        : <button className={`btn rs-big${accepting ? ' fight' : ''}`} onClick={go} disabled={busy || !!why || !!stamp} data-autofocus data-test={accepting ? 'squad-accept' : 'squad-send'}>
+          {busy ? 'One moment…' : accepting ? <><span className="rs-fight-word">Fight!</span>{stake ? <small className="num">risk {money(stake)}</small> : null}</>
+            : <>Call out {name || 'someone'}{stake ? <small className="num">{money(stake)} each</small> : <small>free</small>}</>}
+        </button>}
+      {accepting && <button className="btn ghost rs-small" onClick={() => drop(challenge.id)} disabled={busy || !!stamp} data-test="squad-decline">Decline</button>}
+    </div>
+  </>;
+}

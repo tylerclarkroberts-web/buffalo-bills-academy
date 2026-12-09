@@ -10,12 +10,13 @@ import { drawBug } from './sprite.js';
 import { TypeChip } from './BugCard.jsx';
 import { navigate } from '../App.jsx';
 import { fightersOf, pickMine, opponents, incoming, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
+import PlayerChallenge from './PlayerChallenge.jsx';
 import './ring-start.css';
 
 const left = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`; };
 const ago = (ms) => { const m = Math.floor(ms / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
 const HEESHEE_NO_BATTLE = "You can't battle a bug, your bug is lost.";
-const TITLE = { bout: 'Open bout', accept: 'You were called out', call: 'Call out', post: 'Post a bout' };
+const TITLE = { bout: 'Open bout', accept: 'You were called out', call: 'Call out', post: 'Post a bout', squad: 'Grudge Match', 'squad-accept': 'Grudge Match' };
 
 /** A bug, big, for the tale of the tape. Idles unless motion is reduced; the far corner faces in. */
 export function Portrait({ bug, flip, reduced, Thumb }) {
@@ -119,11 +120,12 @@ function useOdds(mine, roster) {
 }
 
 /** The ring. `go` handlers resolve true once the server took it. `onFight` plays the FIGHT moment. */
-export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post, join, cancel, call, accept, drop, watch, onFight, onSpar }) {
+export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post, join, cancel, call, accept, drop, callPlayer, acceptPlayer, dropPlayer, startGrudge, onGrudgeStarted, watch, onFight, onSpar }) {
   const fighters = fightersOf(b), [withId, setWithId] = useState(null);
   const mine = pickMine(fighters, withId);
   const odds = useOdds(mine, b.roster);
   const rows = opponents({ b, meId, mine, odds }), calls = incoming(b);
+  const squadCalls = b.playerChallenges?.incoming || [], squadSent = b.playerChallenges?.outgoing || [];
   const [pane, setPane] = useState('fight'), [step, setStep] = useState(null), [stamp, setStamp] = useState('');
   const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
   const lost = (b.stable?.bugs || []).some((bug) => bug.heesheeHeld);
@@ -132,7 +134,8 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
   // The open step, looked up fresh every poll so odds and stakes stay current. A listing that vanished closes it.
   const row = step && (step.kind === 'bout' || step.kind === 'call') ? rows.find((r) => r.key === step.key) : null;
   const challenge = step?.kind === 'accept' ? calls.find((c) => c.id === step.id) : null;
-  const gone = step && !stamp && ((step.kind === 'bout' || step.kind === 'call') ? !row : step.kind === 'accept' ? !challenge : false);
+  const squadCall = step?.kind === 'squad-accept' ? squadCalls.find((c) => c.id === step.id) : null;
+  const gone = step && !stamp && ((step.kind === 'bout' || step.kind === 'call') ? !row : step.kind === 'accept' ? !challenge : step.kind === 'squad-accept' ? !squadCall : false);
   useEffect(() => { if (gone) setStep(null); }, [gone]);
   const open = (next, from) => { opener.current = from || document.activeElement; setStep(next); setStakeRaw(null); setOther(false); setStamp(''); };
   const close = () => { settleScreen(); setStep(null); setStamp(''); setOther(false); requestAnimationFrame(() => { if (!coarse()) opener.current?.focus?.({ preventScroll: true }); settleScreen(); }); };
@@ -153,6 +156,8 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     return () => { root.classList.remove('rs-lock'); window.removeEventListener('scroll', back); vv?.removeEventListener('resize', back); vv?.removeEventListener('scroll', back); settleScreen(); };
   }, [!!step]);
 
+  // "Grudge Match" on a bug's card lands here with the sheet already open.
+  useEffect(() => { if (startGrudge) { open({ kind: 'squad' }); onGrudgeStarted?.(); } }, [startGrudge]); // eslint-disable-line react-hooks/exhaustive-deps
   const kind = step?.kind;
   const named = kind === 'call' || kind === 'post';
   const custom = stakeRaw !== null && !stakeChips(b).includes(Number(stakeRaw)) || (stakeRaw === '' );
@@ -176,6 +181,13 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     const ok = kind === 'call' ? await call(row.ownerId, row.bug.id, stake, mine.id) : await post(mine.id, stake);
     if (ok) { setStamp(kind === 'call' ? 'Called out' : 'Posted'); navigator.vibrate?.(15); setTimeout(close, reduced ? 500 : 950); }
   };
+  const sendSquad = async (to, bugs, amount) => { settleScreen(); if (await callPlayer(to, bugs, amount)) { setStamp('Called out'); navigator.vibrate?.(15); setTimeout(close, reduced ? 500 : 950); } };
+  const takeSquad = async (c, bugs) => {
+    settleScreen();
+    const lead = fighters.find((bug) => bug.id === bugs[0]), theirs = c.bugs.find((bug) => !bug.fainted) || c.bugs[0];
+    if (await acceptPlayer(c.id, bugs)) { setStep(null); onFight?.(lead, theirs); }
+  };
+  const dropSquad = async (id) => { if (await dropPlayer(id)) close(); };
   const decline = async () => { if (await drop(challenge.id)) close(); };
   const withdraw = async () => { if (await drop(sent.id)) close(); };
 
@@ -203,6 +215,17 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
         <span className="rs-chev" aria-hidden="true">›</span>
       </button>)}
     </section>}
+    {squadCalls.length > 0 && <section className="rs-calls" aria-label="Grudge Matches waiting on you">
+      {squadCalls.map((c) => <button key={c.id} className="rs-call" onClick={(e) => open({ kind: 'squad-accept', id: c.id }, e.currentTarget)} data-test="squad-incoming">
+        <span className="rs-call-flag">Grudge Match</span>
+        <span className="rs-call-text"><b>{c.fromName}</b> wants you, personally<small className="num">{c.bugs.length === 1 ? 'one bug' : `up to ${c.bugs.length} bugs`} a side · {c.stake ? `${money(c.stake)} each` : 'for the grudge'}{c.wait ? ' · waiting' : ''}</small></span>
+        <span className="rs-chev" aria-hidden="true">›</span>
+      </button>)}
+    </section>}
+    {squadSent.map((c) => <div key={c.id} className="rs-posted" data-test="squad-waiting">
+      <span><b>Grudge Match with {c.toName}.</b> <span className="small num muted">{c.bugs.length === 1 ? 'one bug' : `${c.bugs.length} bugs`} · {c.stake ? `${money(c.stake)} each` : 'free'} · {left(c.expiresAt - now)} left</span></span>
+      <button className="btn ghost small" onClick={() => dropPlayer(c.id)} disabled={busy} data-test="squad-cancel">Withdraw</button>
+    </div>)}
     {b.openBout && <div className="rs-posted" data-test="bout-waiting">
       <span><b>Your bout is up.</b> <span className="small num muted">{money(b.openBout.stake)} held · {left(b.openBout.expiresAt - now)} left</span></span>
       <button className="btn ghost small" onClick={() => cancel(b.openBout.id)} disabled={busy} data-test="bout-cancel">Cancel{b.openBout.stake > 0 ? ` · ${money(b.openBout.stake)} back` : ''}</button>
@@ -212,6 +235,8 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       <button role="tab" aria-selected={pane === 'fights'} className={pane === 'fights' ? 'on' : ''} onClick={() => setPane('fights')} data-test="ring-pane-fights">Watch</button>
     </div>
     {pane === 'fight' && <div className="rs-pane" role="tabpanel">
+      {mine && <button className="btn rs-grudge" onClick={(e) => open({ kind: 'squad' }, e.currentTarget)} data-test="squad-open"><b>Grudge Match</b><small>You against them. Up to three bugs each.</small></button>}
+      <h3 className="rs-sub">One-bug bouts</h3>
       {rows.length ? <ul className="rs-list" data-test="ring-list">{rows.map((r) => <li key={r.key}>
         <button className={`rs-row${r.kind === 'bout' ? ' now' : ''}`} onClick={(e) => open({ kind: r.kind, key: r.key }, e.currentTarget)} disabled={!r.can && !r.sent} data-test={r.kind === 'bout' ? 'bout-listing' : 'roster-bug'} aria-label={`${r.bug.name}, ${r.owner}'s level ${r.bug.level} ${BY_ID[r.bug.species]?.name || 'bug'}${r.bug.maxHp ? `, ${r.bug.hp} of ${r.bug.maxHp} HP` : ''}${r.win != null ? `, your chance ${pct(r.win)}%` : ''}`}>
           <Thumb bug={r.bug} />
@@ -220,7 +245,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
           {r.win != null ? <span className="rs-win" data-test="roster-line"><b className="num">{pct(r.win)}%</b><i aria-hidden="true"><s style={{ width: `${pct(r.win)}%` }} /></i></span> : <span className="rs-win" />}
         </button>
       </li>)}</ul> : <p className="small muted rs-empty" data-test="roster-empty">No other bugs yet. Every stall but yours is straw.</p>}
-      {mine && !b.openBout && <button className="btn ghost rs-post-open" onClick={(e) => open({ kind: 'post' }, e.currentTarget)} data-test="bout-post-open">Post a bout for anyone</button>}
+      {mine && !b.openBout && <button className="btn ghost small rs-post-open" onClick={(e) => open({ kind: 'post' }, e.currentTarget)} data-test="bout-post-open">Post a bout for anyone</button>}
     </div>}
     {pane === 'fights' && (b.fights.length ? <ul className="barn-fights rs-fights" role="tabpanel">{b.fights.map((fight) => { const [first, second] = fight.sides; return <li key={fight.id} data-test="fight-row">
       <div>
@@ -231,7 +256,10 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     </li>; })}</ul> : <p className="small muted rs-empty" data-test="fights-empty">No fights yet. The bottle caps are gathering dust.</p>)}
 
     {step && !gone && <div className="rs-sheet-wrap" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div ref={sheet} className={`rs-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="matchup" data-kind={kind}>
+      {(kind === 'squad' || kind === 'squad-accept') ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="squad-sheet" data-kind={kind}>
+        <PlayerChallenge b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} challenge={squadCall} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} accept={takeSquad} drop={dropSquad} />
+        {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
+      </div> : <div ref={sheet} className={`rs-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="matchup" data-kind={kind}>
         <div className="rs-top">
           <button className="btn ghost rs-back" onClick={close} data-test="ring-back" aria-label="Back to the ring">‹ Ring</button>
           <span className="rs-kicker">{TITLE[kind]}</span>
@@ -268,7 +296,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
           {kind === 'accept' && <button className="btn ghost rs-small" onClick={decline} disabled={busy || !!stamp} data-test="challenge-decline">Decline</button>}
         </div>
         {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
-      </div>
+      </div>}
     </div>}
   </div>;
 }

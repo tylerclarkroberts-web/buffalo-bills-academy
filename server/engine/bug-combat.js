@@ -226,7 +226,7 @@ export function battleFor(species, level, legacyAbilities = 0, stored = null, ev
 // One trait per species, each from a fact on its sheet (server/engine/bugs.js).
 export const TRAIT = {
   lobster: 0.12, giant: 0.1, griffin: 0.06, griffinDodge: 0.05,
-  still: 0.05, shell: 0.1, vanish: 0.25, fifth: 0.35, linger: 0.25, stun: 0.04, blind: 0.12, mask: 0.35, caseGuard: 0.35, log: 0.3, regen: 0.75, pop: 8, xylella: 0.3,
+  still: 0.05, shell: 0.1, vanish: 0.25, fifth: 0.35, linger: 0.25, stun: 0.04, blind: 0.12, mask: 0.35, caseGuard: 0.7, log: 0.3, regen: 0.75, pop: 8, xylella: 0.3,
   scales: 0.55, lights: 0.06, front: 0.1, kick: 0.4, maneater: 0.3, heavy: 0.07, calm: 0.25, lure: 1, prey: 0.02, fan: 0.05, streak: 0.02, turtles: 0.05, smell: 0.15,
   vomit: 0.43, heat: 0.12, raft: 0.06, moult: 10, din: 0.04, tiny: 0.05, jam: 0.12, hiss: 0.22, horn: 0.5, grip: 0.1, upside: 0.4, eyes: 0.06, skate: 0.08,
   iron: 0.2, encore: 0.6, thread: 0.012, pit: 0.08, jump: 0.3, pain: 0.14, spray: 3, sting: 0.05, goo: 14, minor: 0.12,
@@ -235,9 +235,10 @@ export const TRAIT = {
   coneSpines: 0.08, flagellum: 0.06, radiodont: 0.1,
 };
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+const hpAt = (base, m) => Math.max(1, Math.round(base * m)); // flat HP numbers grow with level in a fight (bout.js scaleHp), so the text does too
 const TRAITS = {
   ceroplophana: ['Type Specimen Missing', () => `Below a quarter HP, ${pct(TRAIT.vanish)} of attacks can't find it.`],
-  bocydium: ['Purpose Unknown', () => 'Each fight the globes add +1 to a random stat.'],
+  bocydium: ['Purpose Unknown', () => 'Each fight the globes add +1 to Attack, Defense or Speed, at random.'],
   phrictus: ['Five Points', () => `Every fifth attack hits ${pct(TRAIT.fifth)} harder.`],
   pyrops: ['Through the Bark', () => 'Its pierce ignores guard completely.'],
   graphocephala: ['Carries Xylella', () => `Its venom does ${pct(TRAIT.xylella)} more each turn.`],
@@ -247,11 +248,11 @@ const TRAITS = {
   pachyrhynchus: ['Fused Shell', () => `Pierce does not get past its armour or its guard, and does ${pct(TRAIT.shell)} less.`],
   platymeris: ['Spits', () => `When its venom lands, the opponent's next attack is ${pct(TRAIT.blind)} less likely to hit.`],
   acanthaspis: ['Corpse Mask', () => `The first hit against it does ${pct(TRAIT.mask)} less.`],
-  helicopsyche: ['Coiled Case', () => `Healing also raises a guard that blocks ${pct(TRAIT.caseGuard)} of the next attack.`],
+  helicopsyche: ['Coiled Case', () => `Its guard blocks ${pct(TRAIT.caseGuard)} of the next attack, not half.`],
   chrysochroa: ['Tamamushi-iro', () => 'Its damage is rolled twice and read the favourable way.'],
   lamprima: ['His Log', () => `+${pct(TRAIT.log)} damage while it has more of its HP left than the opponent.`],
-  onymacris: ['Headstand', () => `Regains ${TRAIT.regen * 4} HP every four turns.`],
-  brachinus: ['Firing Chamber', () => `The first time it drops below half HP, it pops back for ${TRAIT.pop}.`],
+  onymacris: ['Headstand', (m) => `Regains about ${Math.round(TRAIT.regen * 4 * m)} HP every four turns, a little at a time.`],
+  brachinus: ['Firing Chamber', (m) => `The first time it drops below half HP, it pops back for ${hpAt(TRAIT.pop, m)}.`],
   phrixothrix: ['Two Sets of Lights', () => `Its specials hit ${pct(TRAIT.lights)} harder.`],
   macrodontia: ['A Few Months as an Adult', () => `+${pct(TRAIT.front)} damage for its first three turns.`],
   sagra: ['Frog Legs', () => `After an attack misses it, its next hit deals +${pct(TRAIT.kick)}.`],
@@ -259,7 +260,7 @@ const TRAITS = {
   heteropteryx: ['65 Grams', () => `+${pct(TRAIT.heavy)} max HP.`],
   mantispa: ['60 Milliseconds', () => 'Always strikes first in round 1 (Priority +1).'],
   nemoptera: ['Above 17 °C, No Wind', () => `Attacks are ${pct(TRAIT.calm)} less likely to hit it until it first takes damage.`],
-  pseudocreobotra: ['Mistaken for a Flower', () => `Heals ${TRAIT.lure} HP whenever it lands a hit.`],
+  pseudocreobotra: ['Mistaken for a Flower', (m) => `Heals ${hpAt(TRAIT.lure, m)} HP whenever it lands a hit.`],
   deroplatys: ['Lies Still', () => `The first knockout blow leaves it at 1 HP, if it had more than ${pct(TRAIT.still)} of its HP.`],
   empusa: ['Only Live, Moving Prey', () => `+${pct(TRAIT.prey)} damage per point of the opponent's speed.`],
   polyphylla: ['Antenna Fan', () => `Its attacks ignore the opponent's speed and are ${pct(TRAIT.fan)} more likely to hit.`],
@@ -269,7 +270,7 @@ const TRAITS = {
   pheropsophus: ['Comes Back Up', () => `${pct(TRAIT.vomit)} of the time, the first knockout blow leaves it at 1 HP instead.`],
   melanophila: ['Follows the Heat', () => `Its attacks are ${pct(TRAIT.heat)} more likely to hit an opponent below half health.`],
   solenopsis: ['Raft', () => `Takes ${pct(TRAIT.raft)} less from hits while above half health, and Water types get no edge on it.`],
-  pyrrhocoris: ['Extra Moult', () => `The first time it drops below a third of its health, it moults and gets ${TRAIT.moult} HP back.`],
+  pyrrhocoris: ['Extra Moult', (m) => `The first time it drops below a third of its health, it moults and gets ${hpAt(TRAIT.moult, m)} HP back.`],
   brevisana: ['Loudest on Record', () => `${pct(TRAIT.din)} of its hits deafen the opponent: it loses its next turn.`],
   micronecta: ['Two Millimetres', () => `Attacks are ${pct(TRAIT.tiny)} less likely to hit it.`],
   bertholdia: ['Jams Sonar', () => `Every other attack against it is ${pct(TRAIT.jam)} less likely to hit.`],
@@ -281,16 +282,16 @@ const TRAITS = {
   halobates: ['Open Water', () => `While it has more than half its health, attacks are ${pct(TRAIT.skate)} less likely to hit it.`],
   phloeodes: ['39,000 Times Its Weight', () => `No single hit takes more than ${pct(TRAIT.iron)} of its health.`],
   photuris: ['Second Signal', () => `It flashes again the first time it drops below a quarter of its health: the opponent's next attack does ${pct(TRAIT.encore)} less.`],
-  arachnocampa: ['Thirty Threads', () => `Every attack against it leaves the attacker in one more thread. Each takes ${pct(TRAIT.thread)} off that bug's hits, up to 30.`],
+  arachnocampa: ['Thirty Threads', () => `Every attack against it leaves the attacker in one more thread. Each takes ${pct(TRAIT.thread)} off that bug's hits.`],
   myrmeleon: ['The Pit', () => `Once the opponent has attacked it three times it has slid in: the antlion's attacks are ${pct(TRAIT.pit)} more likely to hit.`],
   odontomachus: ['Escape Jump', () => `The first hit to land on it once it is below half health does ${pct(TRAIT.jump)} less.`],
   dasymutilla: ['Cow Killer', () => `A poisoned opponent's hits do ${pct(TRAIT.pain)} less.`],
-  peruphasma: ['Sprays When Disturbed', () => `The first two hits that land on it cost the attacker ${TRAIT.spray} HP each.`],
+  peruphasma: ['Sprays When Disturbed', (m) => `The first two hits that land on it cost the attacker ${hpAt(TRAIT.spray, m)} HP each.`],
   dryococelus: ['Thought Extinct', () => `Hard to finish off: every hit on it does ${pct(TRAIT.lobster)} less.`],
   meganeura: ['Griffinfly', () => `Every hit it lands is ${pct(TRAIT.griffin)} harder, and attacks are ${pct(TRAIT.griffinDodge)} less likely to hit it.`],
   megachile: ['Largest Living Bee', () => `Every hit it lands is ${pct(TRAIT.giant)} harder.`],
   ampulex: ['Second Sting', () => `Once it has landed two hits, the opponent's hits do ${pct(TRAIT.sting)} less for the rest of the fight. Twice that on a cockroach.`],
-  colobopsis: ['Yellow Goo', () => `Its hits do ${pct(TRAIT.minor)} less. The blow that would knock it out sets it off instead: ${TRAIT.goo} damage to the opponent, and if that finishes the opponent it is left standing on 1 HP.`],
+  colobopsis: ['Yellow Goo', (m) => `Its hits do ${pct(TRAIT.minor)} less. The blow that would knock it out sets it off instead: ${hpAt(TRAIT.goo, m)} damage to the opponent, and if that finishes the opponent it is left standing on 1 HP.`],
   steeze: ['The Stall Is His Now', () => 'Once he is in a stall, he stays. The calves are not going anywhere.'],
   menacanthus: ['Clings Tight', () => `The first knockout blow leaves it at 1 HP, if it had more than ${pct(TRAIT.cling)} of its HP.`],
   arthropleura: ['Segmented Exuvium', () => `The first hit to land on it once it is below half health sheds a plate and does ${pct(TRAIT.exuvium)} less.`],
@@ -313,7 +314,8 @@ export const xpFade = (level) => Math.max(FADE.floor, Math.min(1, 1 - ((level - 
 export const fadedXp = (xp, level) => (xp > 0 ? Math.max(1, Math.round(xp * xpFade(level))) : 0);
 export const gapXp = (mine, theirs) => { const gap = theirs - mine; return gap >= 0 ? Math.min(GAP.most, 1 + GAP.up * gap) : GAP.down[Math.min(GAP.down.length, -gap) - 1]; };
 export const fightXp = ({ won, base, bonus, odds = 0.5, level, foeLevel = level }) => (won ? Math.max(1, Math.round((base + upsetXp(bonus, odds)) * gapXp(level, foeLevel))) : fadedXp(base, level));
-export const traitFor = (species) => { const [name, text] = TRAITS[species] || []; return name ? { name, description: text() } : null; };
+/** `level`: the bug the text is for. Flat HP numbers in a trait are sized to it, as the fight sizes them. */
+export const traitFor = (species, level = 1) => { const [name, text] = TRAITS[species] || []; return name ? { name, description: text(combatStats(level).damageMultiplier) } : null; };
 
 // Flattened level scaling so a 2-3 level underdog can still upset with coverage, crits, and reads.
 export const GROWTH = { from: 1, hp: 5.5, hpCurve: 0.04, dmg: 0.038, dmgCurve: 0.0004, stat: 0.015 };
@@ -333,12 +335,12 @@ export function archetypeOf(species, evo = 0) {
   if (bug?.lateBloomer && evo >= 1) return 'Awakened Titan';
   return bug?.archetype || 'Scrapper';
 }
-export function combatStats(level, species = null, evo = 0) {
+export function combatStats(level, species = null, evo = 0, plain = false) {
   const g = Math.max(0, Math.min(LEVEL_CAP, Number.isFinite(level) ? Math.floor(level) : 3) - GROWTH.from);
   const baseHp = Math.round(118 + g * GROWTH.hp + g * g * GROWTH.hpCurve);
   const hpMult = species && BY_ID[species] ? 1 + (effectiveStats(species, evo).hp - 3) * 0.11 : 1;
   return {
-    maxHp: Math.max(1, Math.round(baseHp * hpMult)),
+    maxHp: Math.max(1, Math.round(Math.round(baseHp * hpMult) * (species === 'heteropteryx' && !plain ? 1 + TRAIT.heavy : 1))), // 65 Grams is part of the number every screen prints, not a fight-only extra
     damageMultiplier: Math.round((1 + g * GROWTH.dmg + g * g * GROWTH.dmgCurve) * 1000) / 1000,
     statScale: Math.round((1 + g * GROWTH.stat) * 1000) / 1000,
   };

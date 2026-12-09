@@ -163,7 +163,7 @@ export function explainSparMath(S, sideIdx = 0, moveId = 'basic', { surge = fals
 
   const chanceMap = odds(S, sideIdx, { surge: surge && s.grit >= GRIT_MAX, coach: true });
   const moveOdds = chanceMap[move.id] || {};
-  const trait = traitFor(s.t);
+  const trait = traitFor(s.t, s.lvl);
   const evoPerk = evoPerkFor({ evo: s.evo, donorSpecies: s.c.donorSpecies, species: s.t });
 
   const bonuses = [
@@ -518,7 +518,7 @@ export function buildSparBoutView(session) {
       yourTurn: true,
       foeWatched: false,
       locked: false,
-      trait: traitFor(S.side[0].t),
+      trait: traitFor(S.side[0].t, S.side[0].lvl),
       moves: activeMoves.map((m) => ({
         id: m.id, name: m.name, moveType: m.moveType || mySp, anim: m.anim, priority: m.priority || 0,
         effect: m.effect, power: m.power, description: m.description, cooldown: m.cooldown,
