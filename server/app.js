@@ -190,10 +190,13 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     allowGame: (p, game) => game !== 'party' || partyOk.can(p),
     tables: { bj: () => Object.values(bj.doc?.tables || {}), scum: () => Object.values(scum.doc?.tables || {}), bichos: () => Object.values(bichos.doc?.tables || {}), colonia: () => Object.values(colonia.doc?.tables || {}), party: () => Object.values(party.doc?.tables || {}) } });
   service.alerts = alerts;
-  alerts.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
+  const challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id) || barn.doc.playerChallenges.some((c) => c.id === id);
+  alerts.challengeOpen = challengeOpen;
+  alerts.fightHeld = (id) => { const fight = barn.fights.get(id); return !!fight && barn.fights.held(fight); };
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
   barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
-  slack.challengeOpen = (id) => barn.doc.challenges.some((c) => c.id === id);
+  barn.onAccepted = (facts) => { slack.accepted(facts); alerts.accepted(facts); };
+  slack.challengeOpen = challengeOpen;
   // v48: blackjack turn DMs (same opt-in, dedupe, reminders, retries as poker)
   slack.bjSource = { all: () => Object.values(bj.doc?.tables || {}) };
   bj.onChange = (t, actorId) => { slack.bjChanged(t, actorId); alerts.observe('bj', t, actorId); };
@@ -505,6 +508,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/challenges', needPlayer, wrap((req) => barn.challenge(req.player.id, req.body)));
   api.post('/barn/challenges/:id/accept', needPlayer, wrap((req) => barn.acceptChallenge(req.player.id, req.params.id, req.body)));
   api.delete('/barn/challenges/:id', needPlayer, wrap((req) => barn.dropChallenge(req.player.id, req.params.id)));
+  api.post('/barn/party', needPlayer, wrap((req) => barn.setParty(req.player.id, req.body))); // who comes to the mine besides the partner
+  api.post('/barn/player-challenges', needPlayer, wrap((req) => barn.challengePlayer(req.player.id, req.body)));
+  api.post('/barn/player-challenges/:id/accept', needPlayer, wrap((req) => barn.acceptPlayerChallenge(req.player.id, req.params.id, req.body)));
+  api.delete('/barn/player-challenges/:id', needPlayer, wrap((req) => barn.dropPlayerChallenge(req.player.id, req.params.id)));
   api.get('/barn/fight', needPlayer, wrap((req) => barn.liveFight(req.player.id, req.query.id, req.query.have, { turnMode: req.query.turn === '1' })));
   api.post('/barn/fight/:id/moves', needPlayer, wrap((req) => barn.lineUp(req.player.id, req.params.id, req.body)));
   api.post('/barn/fight/:id/forfeit', needPlayer, wrap((req) => barn.forfeitFight(req.player.id, req.params.id, req.body || {})));

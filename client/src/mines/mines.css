@@ -435,6 +435,9 @@ body.in-mines { background: #020402; }
 @media (max-width: 700px) { .m-wild { grid-template-columns: 1fr; } .m-wild > *, .m-wild > .m-wild-card { grid-column: 1; grid-row: auto; } .m-wild-card { justify-self: center; } .m-wild-card .bugcard { zoom: .62; } }
 .m-wild-what { margin: 0; color: var(--y); font: 700 15px/1.25 var(--mono); }
 .m-wild .m-dance-name { white-space: normal; }
+.m-wild-have { margin: 0; color: #9fd08a; font: 700 12px/1.25 var(--mono); letter-spacing: .04em; }
+.m-wild-have.new { color: #ffd84a; }
+.m-wild-change { opacity: .8; font-size: .9em; }
 .m-orders .m-dance { min-width: 0; min-height: 52px; font-size: 16px; line-height: 1.35; text-shadow: none; }
 .m-orders .m-dance-name { min-width: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 /* v89 Hall of Doors: behind the mine door. A stone hall, one row of doors (two rows on upright screens), no scroll.

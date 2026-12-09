@@ -442,6 +442,9 @@ button.barn-heal { font-size: 10px; }
 .bs-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--paper-2); font-size: 14px; }
 .bs-rec { font: 600 13px var(--mono); color: var(--gold); padding: 2px 9px; border: 1px solid rgba(242,198,90,.45); border-radius: 999px; }
 .bs-partner { color: var(--gold); }
+.bout-jar-kept { align-self: center; padding: 2px 10px; border-radius: 999px; background: rgba(0, 0, 0, .72); color: #cfe8c2; font-size: 12px; }
+.bout-jar-kept.new { color: #ffd84a; }
+.stall-party { color: var(--paper-2); }
 .bs-shiny-mark { color: #7af6ff; }
 .bs-shiny { padding: 2px 7px; border-radius: 999px; border: 1px solid #7af6ff; background: rgba(20,54,66,.75); color: #7af6ff; font: 700 10px/1.1 var(--mono); letter-spacing: .06em; }
 .bs .barn-warn { margin: 0; }

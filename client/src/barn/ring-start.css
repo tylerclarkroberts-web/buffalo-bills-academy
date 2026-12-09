@@ -192,3 +192,26 @@ html.rs-lock, html.rs-lock body { overflow: hidden; overscroll-behavior: none; }
 /* the pad needs the room: the bugs shrink so their names and the line stay in view */
 .rs-sheet:has(.rs-pad) .rs-portrait { height: clamp(56px, 13dvh, 130px); }
 .rs-sheet:has(.rs-pad) { gap: 8px; }
+
+/* Player challenge sheet: who, your bugs in walking order, the stake. */
+.rs-grudge, .rs-grudge:hover { display: grid; justify-items: center; gap: 2px; width: 100%; min-height: 68px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--gold); background: var(--gold); color: #1a0e06; box-shadow: 0 4px 0 rgba(0,0,0,.35); }
+.rs-grudge b { font-size: 22px; font-weight: 800; line-height: 1.1; letter-spacing: .01em; }
+.rs-grudge small { font-size: 12px; font-weight: 500; opacity: .8; }
+.rs-sub { margin: 0; padding: 18px 2px 6px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--paper-2); }
+.rs-post-open.small { min-height: 44px; margin-top: 8px; }
+.rs-sheet.pc-sheet { grid-template-rows: auto minmax(0, 1fr) auto auto auto; }
+.pc-body { display: grid; align-content: start; gap: 14px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.pc-block { display: grid; gap: 6px; justify-items: center; }
+.pc-label { font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--paper-2); }
+.pc-who { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.pc-order, .pc-theirs { flex-wrap: wrap; }
+.pc-order .rs-swap-pick, .pc-theirs .rs-swap-pick { position: relative; min-width: 84px; }
+.pc-shown { cursor: default; }
+.pc-out { opacity: .4; }
+.pc-num { position: absolute; top: -6px; left: -6px; width: 20px; height: 20px; border-radius: 50%; background: var(--gold); color: #1a0e06; font: 700 12px/20px var(--mono); text-align: center; }
+.pc-who .rs-chip { padding: 6px 14px; }
+.pc-order .rs-swap-pick, .pc-theirs .rs-swap-pick { min-width: 100px; }
+.pc-order .rs-swap-pick small, .pc-theirs .rs-swap-pick small { max-width: 100px; }
+.rs-pane { display: flex; flex-direction: column; }
+.rs-pane > * { flex: none; }
+.rs-pane > .rs-list { flex: 1 1 auto; }

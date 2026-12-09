@@ -762,8 +762,12 @@ export function stepBout(S, choice0, choice1) {
     }
   }
   S.by = effSpd(0) >= effSpd(1) ? 0 : 1;
-  if (hp[0] <= 0 || hp[1] <= 0 || S.turn >= MAX_ROUNDS) {
-    const score = hp[0] * maxHp[1] - hp[1] * maxHp[0];
+  // Squad against squad gets the bell once per bug a side; one bug on either side (every bout, wild and Circuit fight) is the plain 30.
+  const sizes = S.party ? S.party.map((p) => p.length) : [1, 1], bell = MAX_ROUNDS * Math.min(...sizes);
+  if (hp[0] <= 0 || hp[1] <= 0 || S.turn >= bell) {
+    // At the bell the side with more bugs standing has it; level on that, the bugs in the ring are compared as ever.
+    const standing = [0, 1].map((k) => (sizes[k] > 1 ? S.party[k].filter((e) => e.hp > 0).length : hp[k] > 0 ? 1 : 0));
+    const score = Math.min(...sizes) > 1 && standing[0] !== standing[1] ? standing[0] - standing[1] : hp[0] * maxHp[1] - hp[1] * maxHp[0];
     S.over = true; S.winner = score === 0 ? null : score > 0 ? 0 : 1;
   }
   return rounds.slice(from);

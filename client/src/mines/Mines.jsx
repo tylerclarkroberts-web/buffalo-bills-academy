@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Bout, { mergeFight } from '../barn/Bout.jsx';
 import BugCard from '../barn/BugCard.jsx';
+import { keptOf, keptLine } from '../barn/evoBadge.js';
 import { createPvpClient, minerHint, pvpAmbush, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
 import { isElHaloActive } from '../modes/store.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
@@ -1638,26 +1639,49 @@ function NpcPrompt({ npc, smokes, onTalk, onPickup }) {
   );
 }
 
-/** A wild bug within reach: fight it, and with which of your bugs, or leave it. Numbers pick while it is open; Escape leaves. */
+/**
+ * A wild bug within reach: fight it with your mine party, or leave it. The partner leads unless a number says another
+ * of the three does. CHANGE PARTY swaps who comes along, and that is kept for next time. Escape leaves.
+ */
 function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
-  const [bugs, setBugs] = useState(null);
+  const [stable, setStable] = useState(null), [changing, setChanging] = useState(false), [busy, setBusy] = useState(false);
   useEffect(() => {
     let on = true;
-    const show = (list) => { if (on) { bugsRef.current = list; setBugs(list); } };
-    api('GET', '/barn').then((b) => show((b.stable?.bugs || []).filter((bug) => bug.stage === 'creature' && !bug.fainted))).catch(() => show([]));
+    api('GET', '/barn').then((b) => { if (on) setStable(b.stable || { bugs: [] }); }).catch(() => { if (on) setStable({ bugs: [] }); });
     return () => { on = false; bugsRef.current = []; };
   }, [wild.id]);
-  const type = typeOf(wild.species), wildHp = combatStats(wild.level, wild.species).maxHp;
+  const hatched = (stable?.bugs || []).filter((bug) => bug.stage === 'creature');
+  const bugs = stable && (stable.party || hatched.map((bug) => bug.id)).map((id) => hatched.find((bug) => bug.id === id)).filter((bug) => bug && !bug.fainted);
+  useEffect(() => { bugsRef.current = changing ? [] : bugs || []; });
+  const type = typeOf(wild.species), wildHp = combatStats(wild.level, wild.species).maxHp, picks = stable?.partyPicks || [];
+  const toggle = async (id) => {
+    if (busy) return;
+    setBusy(true);
+    try { setStable((await api('POST', '/barn/party', { bugs: picks.includes(id) ? picks.filter((x) => x !== id) : [...picks, id] })).stable); } catch { /* the list stays as it was */ }
+    setBusy(false);
+  };
+  const row = (bug) => `${bug.name.toUpperCase()} · ${(TYPES[typeOf(bug.species)]?.name || '').toUpperCase()} · LV ${bug.level}${bug.maxHp ? ` · ${bug.fainted ? 'FAINTED' : `${bug.hp}/${bug.maxHp} HP`}` : ''}`;
   return (
     <div className="m-dances m-orders m-wild" role="dialog" aria-label="A wild bug" data-test="wild-prompt">
       <div className="m-wild-card" data-test="wild-card"><BugCard species={wild.species} bug={{ name: wild.stray?.name || BY_ID[wild.species]?.name, level: wild.level, shiny: !!wild.shiny, style: wild.shiny ? { shiny: true } : null }} /></div>
-      <p className="m-wild-what">{wild.ambush && <span className="m-ambush-tag">⚡ OUT OF THE CAVE-IN! · </span>}{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
-      {(bugs || []).map((bug, i) => { const lean = edge(typeOf(bug.species), type); return (
-        <button key={bug.id} type="button" className="m-dance" data-test="wild-send" onClick={() => onFight(bug.id)}>
-          <span className="m-dance-icon" aria-hidden="true">{lean > 0 ? '▲' : lean < 0 ? '▼' : '◆'}</span>
-          <span className="m-dance-name">{bug.name.toUpperCase()} · {(TYPES[typeOf(bug.species)]?.name || '').toUpperCase()} · LV {bug.level}{bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''}{lean > 0 ? ` · BEATS ${(TYPES[type]?.name || '').toUpperCase()}` : lean < 0 ? ` · LOSES TO ${(TYPES[type]?.name || '').toUpperCase()}` : ''}</span><span className="m-key">{i + 1}</span>
-        </button>); })}
-      <button type="button" className="m-dance" data-test="wild-leave" onClick={onLeave}><span className="m-dance-icon" aria-hidden="true">✕</span><span className="m-dance-name">LEAVE IT</span><span className="m-key">ESC</span></button>
+      <p className="m-wild-what">{wild.ambush && <span className="m-ambush-tag">⚡ OUT OF THE CAVE-IN! · </span>}{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {changing ? 'WHO COMES ALONG:' : bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
+      {stable && <p className={`m-wild-have${keptOf(stable, wild.species) ? '' : ' new'}`} data-test="wild-have">{keptLine(keptOf(stable, wild.species)).toUpperCase()}</p>}
+      {changing ? <>
+        {hatched.map((bug) => { const inParty = bug.partner || picks.includes(bug.id), full = !inParty && picks.length >= 2; return (
+          <button key={bug.id} type="button" className={`m-dance${inParty ? ' on' : ''}`} aria-pressed={inParty} disabled={bug.partner || busy || full} data-test="party-pick" onClick={() => toggle(bug.id)}>
+            <span className="m-dance-icon" aria-hidden="true">{bug.partner ? '★' : inParty ? '✓' : '＋'}</span>
+            <span className="m-dance-name">{row(bug)}{bug.partner ? ' · PARTNER' : ''}</span>
+          </button>); })}
+        <button type="button" className="m-dance" data-test="party-done" onClick={() => setChanging(false)}><span className="m-dance-icon" aria-hidden="true">‹</span><span className="m-dance-name">DONE · TWO COME ALONG</span></button>
+      </> : <>
+        {(bugs || []).map((bug, i) => { const lean = edge(typeOf(bug.species), type); return (
+          <button key={bug.id} type="button" className={`m-dance${i === 0 ? ' on' : ''}`} data-test="wild-send" onClick={() => onFight(bug.id)}>
+            <span className="m-dance-icon" aria-hidden="true">{lean > 0 ? '▲' : lean < 0 ? '▼' : '◆'}</span>
+            <span className="m-dance-name">{i === 0 ? '' : 'LEAD WITH '}{row(bug)}{lean > 0 ? ` · BEATS ${(TYPES[type]?.name || '').toUpperCase()}` : lean < 0 ? ` · LOSES TO ${(TYPES[type]?.name || '').toUpperCase()}` : ''}</span><span className="m-key">{i + 1}</span>
+          </button>); })}
+        {hatched.length > 1 && <button type="button" className="m-dance m-wild-change" data-test="party-change" onClick={() => setChanging(true)}><span className="m-dance-icon" aria-hidden="true">⇄</span><span className="m-dance-name">CHANGE PARTY</span></button>}
+        <button type="button" className="m-dance" data-test="wild-leave" onClick={onLeave}><span className="m-dance-icon" aria-hidden="true">✕</span><span className="m-dance-name">LEAVE IT</span><span className="m-key">ESC</span></button>
+      </>}
     </div>
   );
 }
