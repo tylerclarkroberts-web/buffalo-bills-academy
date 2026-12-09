@@ -8,7 +8,10 @@ import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn } from '../server/barn.js';
 import { xpFor } from '../server/engine/creatures.js';
-import { PATHS, GEAR, ENERGY_PER_HOUR, TIRED_BELOW, TIRED_SLOW, SLOWEST, FIT_GRACE_DAYS, FIT_FADE_PER_DAY, FIT_FLOOR, gymAt, gymEffects, gymView, trainStep } from '../server/engine/gym.js';
+import { Mines } from '../server/mines.js';
+import { startBout, stepBout, simulateBout } from '../server/engine/bout.js';
+import { battleFor } from '../server/engine/bug-combat.js';
+import { PATHS, GEAR, GUIDE_ENERGY, FLEX_PER_ROID, ENERGY_PER_HOUR, TIRED_BELOW, TIRED_SLOW, SLOWEST, FIT_GRACE_DAYS, FIT_FADE_PER_DAY, FIT_FLOOR, gymAt, gymEffects, gymView, trainStep } from '../server/engine/gym.js';
 import { statRows, STAT_GROUPS } from '../client/src/barn/bugStats.js';
 
 const HOUR = 3600e3, DAY = 24 * HOUR, T0 = Date.parse('2031-06-15T18:00:00Z');
@@ -96,7 +99,7 @@ function barnFixture(t) {
   barn.layEgg('ann'); clock.now += 2000; barn.view('ann');
   barn.doc.pens.ann.xp = xpFor(9);
   barn.save();
-  return { clock, barn, pen: () => barn.doc.pens.ann, bug: () => barn.view('ann').pen };
+  return { clock, store, accounts, barn, player, pen: () => barn.doc.pens.ann, bug: () => barn.view('ann').pen };
 }
 
 test('Training earned before it could fade starts its clock when the bug is next looked at, so nobody loses any on day one', (t) => {
@@ -129,8 +132,54 @@ test('the Barn view carries Energy and what the Stats tab needs; the sheet names
   // the Damage total is the fight's own multiplier (engine/bout.js boost), less one
   const want = pen.combat.damageMultiplier * (1 + pen.gym.power) * (1 + pen.condition / 1000) - 1;
   assert.equal(rows.damage.value, `+${+(want * 100).toFixed(1)}%`);
-  assert.deepEqual(rows.damage.parts.map(([k]) => k), ['Level 9', 'Training', 'Juice', 'Condition']);
+  assert.deepEqual(rows.damage.parts.map(([k]) => k), ['Level 9', 'Training', 'Juice', 'Fed and Mood']);
+  assert.equal(rows.condition, undefined, 'Condition is not a stat of its own: Fed and Mood say what the lower one is worth');
+  for (const id of ['fed', 'mood']) assert.match(rows[id].does, /^The lower of Fed and Mood adds up to \+10% damage/);
+  assert.match(rows.juice.does, /8% of its turns in a fight go on flexing/);
+  assert.match(rows.grit.does, /Surge/); assert.match(rows.priority.does, /before Speed/);
   const clean = statRows({ ...pen, gym: undefined });
   assert.equal(clean.rage, undefined, 'no Juice, no rage row');
   assert.equal(clean.energy.value, '100');
+});
+
+test('a mine shift as the guide takes a little Energy from the partner; walking alone or with a fainted bug takes none', (t) => {
+  const f = barnFixture(t);
+  const mines = new Mines({ store: f.store, accounts: f.accounts, barn: f.barn, now: () => f.clock.now, randInt: (n) => (n === 100000 ? 50000 : 0), scareInt: (n) => n - 1, poolInt: () => 40000, wormInt: (n) => n - 1 });
+  mines.owned = () => false;
+  const V = { rulesVersion: 2 };
+  f.pen().gym = { fit: 0.1, fitBest: 0.1, fitAt: f.clock.now - 3 * DAY, roid: 0, energy: 60, at: f.clock.now };
+  f.barn.save();
+  const s = mines.start(f.player, V);
+  assert.equal(f.pen().gym.energy, 60 - GUIDE_ENERGY);
+  assert.equal(f.pen().gym.fitAt, f.clock.now - 3 * DAY, 'a walk is not a workout: the fade clock is left alone');
+  assert.equal(s.bug.gym, undefined, 'it walked this one as it came in');
+  mines.start(f.player, V);
+  assert.equal(f.pen().gym.energy, 60 - GUIDE_ENERGY, 'coming back to the same shift costs nothing more');
+  assert.equal(GUIDE_ENERGY, 2);
+  // straight to the helper: never below zero, never for a bug that is down
+  f.pen().gym.energy = 2; f.barn.tireGuide('ann');
+  assert.equal(f.pen().gym.energy, 0);
+  f.pen().gym.energy = 50; f.pen().faintedAt = f.clock.now; f.barn.tireGuide('ann');
+  assert.equal(f.pen().gym.energy, 50);
+});
+
+test('in a fight a juiced bug flexes through some turns; a clean bug never rolls for it', () => {
+  assert.equal(gymEffects({ roid: 40 }).flex, 40 * FLEX_PER_ROID);
+  assert.equal(gymEffects({ roid: 100 }).flex, 0.2);
+  assert.equal(gymEffects({ roid: 0, energy: 0 }).flex, 0, 'tired is not juiced');
+  const bug = { species: 'lamprima', name: 'A', level: 9, health: 100, mood: 70, gear: 0, defense: 0, battle: battleFor('lamprima', 9, 0) };
+  const turns = (a) => { let flexed = 0, all = 0;
+    for (let i = 0; i < 120; i++) for (const r of simulateBout(a, { ...bug, name: 'B' }, `flex-${i}`).rounds) if (r.by === 0 && r.type === 'move') { all++; if (r.flexed) flexed++; }
+    return { flexed, all }; };
+  assert.equal(turns(bug).flexed, 0);
+  const juiced = turns({ ...bug, flex: 0.2 });
+  assert.ok(juiced.flexed / juiced.all > 0.14 && juiced.flexed / juiced.all < 0.26, `about one turn in five: ${juiced.flexed}/${juiced.all}`);
+  // flex 0 and no flex are the same fight, roll for roll
+  const a = simulateBout(bug, { ...bug, name: 'B' }, 'same'), b = simulateBout({ ...bug, flex: 0 }, { ...bug, name: 'B' }, 'same');
+  assert.deepEqual(a.rounds.map((r) => r.line), b.rounds.map((r) => r.line));
+  // a hand pick is lost the same way: the turn is gone and says so
+  let seen = null;
+  for (let i = 0; i < 40 && !seen; i++) { const S = startBout({ ...bug, flex: 0.5 }, { ...bug, name: 'B' }, `hand-${i}`); seen = stepBout(S, 'basic', 'basic').find((r) => r.flexed); }
+  assert.match(seen.line, /is not listening\. It flexes at the crowd and loses the turn\./);
+  assert.equal(seen.dmg, 0); assert.equal(seen.skipped, true);
 });

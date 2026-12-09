@@ -21,6 +21,8 @@ export const TIRED_BELOW = 30;          // under this it drags: slower in the mi
 export const TIRED_SLOW = 0.15;         // off the mark in a fight at 0 Energy: this much less Speed
 export const BALK_PER_ROID = 0.006;     // a juiced guide's chance, each check, of stopping dead: 60% at a full load
 export const RAGE_PER_ROID = 0.006;     // roid rage: 60% at a full load
+export const FLEX_PER_ROID = 0.002;     // in a fight, a juiced bug's chance each turn of flexing instead: 8% a vial, 20% at a full load
+export const GUIDE_ENERGY = 2;          // what one mine shift as the guide takes
 export const FIT_GRACE_DAYS = 7;        // Training holds this long after the last real workout
 export const FIT_FADE_PER_DAY = 0.01;   // then loses a point of damage a day
 export const FIT_FLOOR = 0.5;           // down to this share of the best it ever had
@@ -150,7 +152,8 @@ export function gymEffects({ fit = 0, roid = 0, energy = 100 } = {}, on = {}) {
   const slow = Math.round(tired * TIRED_SLOW * 1000) / 1000; // off the mark in a fight: this much less Speed
   const balk = Math.round(clamp(roid * BALK_PER_ROID, 0, 1) * 100) / 100; // a guide's chance, each check, of stopping dead
   const rage = Math.round(clamp(roid * RAGE_PER_ROID, 0, RAGE_CAP) * 100) / 100;
-  return { power: Math.round(power * 1000) / 1000, bulk: Math.round(bulk * 1000) / 1000, mineSpeed, rage, balk, slow };
+  const flex = Math.round(clamp(roid * FLEX_PER_ROID, 0, 1) * 1000) / 1000; // a wasted turn in a fight
+  return { power: Math.round(power * 1000) / 1000, bulk: Math.round(bulk * 1000) / 1000, mineSpeed, rage, balk, flex, slow };
 }
 
 /** Everything a page shows about one bug's gym record. `fade`: when Training starts to slip (ms, 0 = slipping now) and where it stops. */
@@ -167,7 +170,7 @@ export function gymView(gym, now) {
 export function gymFighter(gym, now) {
   if (!gym) return {};
   const fx = gymEffects(gymAt(gym, now), gearOn(gym, now));
-  return { ...(fx.power ? { gym: fx.power } : {}), ...(fx.bulk ? { bulk: fx.bulk } : {}), ...(fx.slow ? { slow: fx.slow } : {}) };
+  return { ...(fx.power ? { gym: fx.power } : {}), ...(fx.bulk ? { bulk: fx.bulk } : {}), ...(fx.slow ? { slow: fx.slow } : {}), ...(fx.flex ? { flex: fx.flex } : {}) };
 }
 
 /**

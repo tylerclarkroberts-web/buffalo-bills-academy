@@ -18,7 +18,7 @@ import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES } from './engine/bug-types.js';
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
-import { PATHS, GEAR, CREATINE_MS, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
+import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
 import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 
@@ -980,6 +980,14 @@ export class Barn {
 
   /** One bug's gym loads and what they do, now (all zeros for a bug that never trained). Pvp reads `rage` from here. */
   gymOf(pen) { return gymEffects(gymAt(pen?.gym, this.now())); }
+  /** A mine shift as the guide takes a little Energy from the partner (engine/gym.js GUIDE_ENERGY). It is never refused: a tired guide still walks, slowly. */
+  tireGuide(playerId, cost = GUIDE_ENERGY) {
+    const pen = this.penOf(playerId);
+    if (!pen || pen.stage !== 'creature' || pen.faintedAt) return;
+    const now = this.now(), at = gymAt(pen.gym, now), next = structuredClone(pen);
+    next.gym = { ...(pen.gym || {}), roid: at.roid, energy: Math.max(0, at.energy - cost), at: now }; // Training keeps its own clock
+    this.commitPen(playerId, next);
+  }
   /**
    * The Bug Gym (engine/gym.js): one session on one path for a living, standing bug. Needs move by the path's deltas
    * (re-based on the bug's own clock, as care does), XP fades by level, and the vial costs cash. Returns the barn view

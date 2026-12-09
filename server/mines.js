@@ -401,6 +401,7 @@ export class Mines {
     const ambushes = rollCaveAmbushes(shift, maze);
     if (ambushes.length) shift.caveAmbushes = ambushes;
     const guide = alone ? null : this.guideBug(player.id);
+    if (guide && !guide.fainted && !guide.held) { try { this.barn.tireGuide?.(player.id); } catch { /* the walk goes ahead either way */ } } // it walks this shift as it came in; the next one feels it
     if (shift.heeshee && this.livingGuide(player.id, guide)) shift.heesheeHadBug = true;
     this.commit(player.id, shift); this.holds.delete(player.id);
     try { this.onShiftStart?.(player.id, shift, shaft.fare || 0); } catch { /* admin stats only */ }
@@ -426,7 +427,7 @@ export class Mines {
       if (pen.heesheeHeld || this.barn.isHeesheeHeld?.(pen) || this.barn.heesheeHoldOf?.(playerId)) {
         return { held: true, name: pen.name, species: pen.species, speciesName: pen.speciesName || pen.species, style };
       }
-      // the Bug Gym: a tired guide walks slower; a juiced one balks and may go berserk on a knocked-out wild bug
+      // the Bug Gym: a tired guide walks slower; a juiced one balks and may go into a roid rage on a knocked-out wild bug
       const g = pen.gym, gym = g && (g.mineSpeed < 1 || g.balk > 0 || g.rage > 0) ? { mineSpeed: g.mineSpeed, balk: g.balk, rage: g.rage, roid: g.roid, energy: g.energy } : null;
       const hp = Number.isFinite(pen.hp) ? { health: pen.health, hp: pen.hp, maxHp: pen.maxHp } : {}; // what the HUD's heal button shows
       return { species: pen.species, name: pen.name, speciesName: pen.speciesName || pen.species, style, ...(gym ? { gym } : {}), ...hp };

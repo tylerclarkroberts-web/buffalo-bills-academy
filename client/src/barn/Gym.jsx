@@ -100,7 +100,7 @@ function Result({ r, onClose }) {
         : <span className="gym-delta xp up"><small>XP</small><b>+{r.xp}</b><em className="num">{r.cost ? money(r.cost) : 'free'}</em></span>}
     </div>
     {!!r.helped?.length && <p className="gym-result-gear" data-test="gym-result-gear">{r.helped.map((h) => <span key={h.id}><GymPix name={h.id} size={16} /> {h.name}: {h.what}</span>)}</p>}
-    {r.path === 'roids' && <p className="gym-result-warn" data-test="gym-roid-warn">Roid rage {pct(r.after.rage)}: it may kill what it knocks out in the mines before you can jar it. As a guide it will stop dead now and then.</p>}
+    {r.path === 'roids' && <p className="gym-result-warn" data-test="gym-roid-warn">Roid rage {pct(r.after.rage)}: it may kill what it knocks out in the mines before you can jar it. It will also stop listening now and then: flexing through a turn in a fight, stopping dead as a guide.</p>}
     <button ref={back} className="btn primary gym-back" onClick={onClose} data-test="gym-back">Back to gym</button>
   </div>;
 }

@@ -68,6 +68,8 @@ export const CAST = [
       'Double Shift pays twelve XP but eats fifty Energy, and a bug only gets thirty back a day. Run it dry and it won\'t lift. A knee brace makes it thirty.',
       'A tired bug walks slow in the mine. A bug full of roids just stops and stares at the wall. Roid rage might squash a knocked-out wild bug before you get a jar on it.',
       'Roid rage is no joke: up to sixty percent at a full load. No roids, it never rages. Ask me how I know.',
+      'A juiced bug stops listening in the ring. One turn in twelve it is flexing at the crowd, and that is on one vial.',
+      'Every shift takes a little out of your guide. Walk it down here all day and it will not want the gym after.',
       'The Breathing Mask is plus half XP on everything for three weeks. Wear it. Look like a dentist. Level up.',
       'Bug gets knocked out, it\'s down an hour. Fifty bucks gets it up now. Cheaper than my knee.',
       'Type matters. Brawlers tip Shells over. Shells pull their heads in on the Dazzlers. Toxic beats Brawlers: size is no defence against chemistry.',

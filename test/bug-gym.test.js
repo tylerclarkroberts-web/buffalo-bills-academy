@@ -117,7 +117,7 @@ test('steroids clearly tank mood and make the bug way stronger, with a heavy bal
   assert.ok(f.bug().needs.mood <= 15, 'two vials: miserable');
 });
 
-test('steroid power is real in the ring: bigger hits, more HP, and it wins far more often', (t) => {
+test('steroid power is real in the ring: bigger hits and more HP, but it stops listening, so the edge is a modest one', (t) => {
   const f = fixture(t);
   const clean = f.barn.fighter('ann', f.barn.doc.pens.ann);
   assert.equal(clean.gym, undefined, 'an untrained bug carries nothing extra');
@@ -125,13 +125,17 @@ test('steroid power is real in the ring: bigger hits, more HP, and it wins far m
   const juiced = f.barn.fighter('ann', f.barn.doc.pens.ann);
   assert.ok(juiced.gym >= 0.22 && juiced.bulk > 0);
   assert.equal(juiced.slow, undefined, 'only a tired bug is slow off the mark');
+  assert.ok(juiced.flex >= 0.14 && juiced.flex <= 0.16, `two vials: about one turn in six flexing (${juiced.flex})`);
   const S0 = startBout(clean, clean, 'x'), S1 = startBout({ ...juiced, mood: clean.mood }, clean, 'x'); // same condition: the gym alone
   assert.ok(S1.side[0].boost / S0.side[0].boost >= 1.22, 'damage multiplier');
   assert.ok(S1.maxHp[0] > S0.maxHp[0], 'more health');
   const even = winRate({ ...clean, mood: 90 }, { ...clean, mood: 90 });
+  const muscle = winRate({ ...juiced, flex: 0, mood: 90 }, { ...clean, mood: 90 });
   const roided = winRate({ ...juiced, mood: 90 }, { ...clean, mood: 90 });
-  assert.ok(roided > even + 0.25, `juiced ${roided} vs mirror ${even}`);
-  assert.ok(line(juiced, clean) > 0.75, `the betting line agrees: ${line(juiced, clean)}`);
+  assert.ok(muscle > even + 0.25, `the muscle alone: ${muscle} vs mirror ${even}`);
+  assert.ok(roided < muscle - 0.15, `the flexing costs it most of that: ${roided} vs ${muscle}`);
+  assert.ok(roided > 0.45 && roided < 0.75, `still worth a vial, no longer a sure thing: ${roided}`);
+  assert.ok(Math.abs(line({ ...juiced, mood: 90 }, { ...clean, mood: 90 }) - roided) < 0.12, 'the betting line prices the flexing in');
 });
 
 test('cool-down flushes roid load and gives Energy back; the dirty edge tapers with it; time does both too', (t) => {
@@ -178,9 +182,9 @@ test('legacy barn.json bugs with no gym fields read as all zeros and fight exact
   assert.deepEqual(gymFighter(undefined, 0), {});
   assert.deepEqual(gymAt(undefined, 123), { fit: 0, roid: 0, energy: 100 });
   assert.deepEqual(gymAt({ fit: 0.1, roid: 0, strain: 60, at: 123 }, 123), { fit: 0.1, roid: 0, energy: 100 }, 'a bug saved with strain and no Energy is rested');
-  assert.deepEqual(gymEffects(), { power: 0, bulk: 0, mineSpeed: 1, rage: 0, balk: 0, slow: 0 });
+  assert.deepEqual(gymEffects(), { power: 0, bulk: 0, mineSpeed: 1, rage: 0, balk: 0, flex: 0, slow: 0 });
   const fighter = f.barn.fighter('ann', pen);
-  for (const k of ['gym', 'bulk', 'slow']) assert.equal(k in fighter, false);
+  for (const k of ['gym', 'bulk', 'slow', 'flex']) assert.equal(k in fighter, false);
   assert.equal(gymView({ junk: true }, 5).power, 0, 'garbage reads as zero');
 });
 
@@ -242,7 +246,7 @@ test('roid rage: a juiced bug that KOs a wild bug may kill it before the jar; ca
   assert.ok(view.over.rage, 'the page is told');
   assert.equal(view.jar, undefined, 'no jar button');
   f.shop.buy(f.player, 'jar');
-  assert.throws(() => f.pvp.jar(f.player, { battleId: battle.id }), /berserk/);
+  assert.throws(() => f.pvp.jar(f.player, { battleId: battle.id }), /saw red/);
   assert.equal(f.barn.bugs('ann').length, 1, 'nothing was adopted');
   assert.equal(f.mines.wildsFor(f.mines.doc.active.ann, 'ann').some((w) => w.id === wild.id), false, 'the wild bug is gone from the shift');
   assert.ok(s);

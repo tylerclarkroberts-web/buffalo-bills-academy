@@ -224,7 +224,7 @@ const BALK_LINES = [
 /** A tired or juiced guide, in the HUD: how much it drags and its roid rage chance. */
 function GymChip({ gym }) {
   const hot = gym.rage >= 0.3;
-  return <div className={`m-gym${hot ? ' hot' : ''}`} data-test="mine-gym">{[gym.mineSpeed < 1 ? `TIRED · PACE ${Math.round(gym.mineSpeed * 100)}%` : '', gym.roid > 0 ? 'JUICED' : ''].filter(Boolean).join(' · ')}{gym.rage > 0 ? ` · RAGE ${Math.round(gym.rage * 100)}%` : ''}</div>;
+  return <div className={`m-gym${hot ? ' hot' : ''}`} data-test="mine-gym">{[gym.mineSpeed < 1 ? `TIRED · PACE ${Math.round(gym.mineSpeed * 100)}%` : '', gym.roid > 0 ? 'JUICED' : ''].filter(Boolean).join(' · ')}{gym.rage > 0 ? ` · ROID RAGE ${Math.round(gym.rage * 100)}%` : ''}</div>;
 }
 
 export default function Mines() {
@@ -393,7 +393,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
           {p.part && <span>{PART_BLURB[p.part] || p.part.toUpperCase()}</span>}
           {p.lunch && <span>🍱 +{p.lunch.heal}% HP LUNCH</span>}
           {(p.jars > 0 || p.heals > 0) && <span>{p.jars > 0 ? `🫙 ×${p.jars}` : ''}{p.jars > 0 && p.heals > 0 ? ' · ' : ''}{p.heals > 0 ? `✚ ×${p.heals}` : ''}</span>}
-          {p.rage > 0 && <span className="m-rage-warn">💉 RAGE {Math.round(p.rage * 100)}%</span>}
+          {p.rage > 0 && <span className="m-rage-warn">💉 ROID RAGE {Math.round(p.rage * 100)}%</span>}
         </div>
       )}
       {loading ? null : me
@@ -719,7 +719,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       ...(m.over.reason === 'abandoned' || m.over.reason === 'draw' ? { result: 'draw', verdict: m.wild ? 'Time. It wanders off unbeaten.' : 'No contest. Nobody gets robbed.' } : {}),
       ...(m.over.reason === 'decision' ? { verdict: `${m.over.won ? m.you.name : m.them.name} wins on points.` }
         : m.wild && m.over.reason === 'jarred' ? { verdict: m.over.farm ? `In the jar. Every stall is taken, so ${m.over.caught} is off to GFR Farms.` : m.over.bumped ? `In the jar. ${m.over.caught} has a stall waiting. ${m.over.bumped} is off to GFR Farms.` : `In the jar. ${m.over.caught} has a stall waiting.` }
-        : m.wild && m.over.rage ? { rage: m.over.rage, verdict: `ROID RAGE. ${m.you.name} went berserk and crushed the ${m.over.rage.killed} before you could get a jar on it. Nothing left to catch.` }
+        : m.wild && m.over.rage ? { rage: m.over.rage, verdict: `ROID RAGE. ${m.you.name} saw red and crushed the ${m.over.rage.killed} before you could get a jar on it. Nothing left to catch.` }
         : m.wild && m.over.reason === 'fainted' && m.over.won ? { verdict: m.jar ? `${m.them.name} is out cold. Jar it before it comes to.` : m.over.awake ? `${m.them.name} comes to and slinks off into the dark.` : `The wild ${m.them.name} slinks off into the dark.` }
         : m.wild && m.over.reason !== 'fainted' && m.over.reason !== 'draw' && m.over.reason !== 'abandoned' ? { verdict: 'You ran. It keeps the tunnel.' } : {}),
       spoils: raid ? [`${sign}$${raid.cash}${raid.cashCapped ? ' (daily loss cap)' : ''}`, `${sign}${Math.floor(m.over.won ? raid.gained || raid.acid : raid.acid)} acid`,
