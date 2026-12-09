@@ -424,7 +424,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
           <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
             <h2>&gt; SHIFT ORIENTATION</h2>
             <ol>
-              <li>Descend. <span className="m-dim">Arrows / A S D · Shift to run · phones: stick to walk, hold ◂/▸ to turn, drag to look. TILT for motion; Recenter / Use touch to switch.</span></li>
+              <li>Descend. <span className="m-dim">WASD / arrows · Shift to run · phones: stick to walk, hold ◂/▸ to turn, drag to look. TILT for motion; Recenter / Use touch to switch.</span></li>
               <li>Follow the clicks. Closer is faster; face the right tunnel for a boost.</li>
               <li>Hold <b>MINE</b> at a wet pool. Drain it, then follow the clicks. Farther from the lift is richer.</li>
               <li>One bucket. {units.toLocaleString('en-US')} units. Clock out anytime, or fill it for automatic pay.</li>
@@ -1193,7 +1193,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     window.addEventListener('resize', onResize);
     const sync = () => {
       if (tiltActiveRef.current || mapRef.current) return;
-      scene.input.f = (keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+      scene.input.f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
       scene.input.s = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
       scene.input.t = (keys.has('arrowright') || keys.has('e') ? 1 : 0) - (keys.has('arrowleft') || keys.has('q') ? 1 : 0);
       scene.input.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -1237,7 +1237,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (mz?.phase === 'caught' && mz.riddle && Date.now() + (mz.skew || 0) >= mz.riddle.askedAt && /^[1-4]$/.test(k)) { document.querySelector(`[data-test=mazode-opt-${Number(k) - 1}]`)?.click(); return; }
       if (mz?.phase === 'caught' && /^[1-9]$/.test(k)) return;
       if (/^[1-9]$/.test(k) && !e.metaKey && !e.ctrlKey && !e.altKey) { startDance(DANCES[Number(k) - 1].id); return; }
-      if (danceRef.current && ['a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) stopDance();
+      if (danceRef.current && ['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) stopDance();
       if (k === ' ' && (!nearRef.current || mazodeRef.current?.phase === 'chase')) { e.preventDefault(); if (danceRef.current) stopDance(); else npcActs.current?.swing(); return; } // away from the acid, Space swings the pick
       if (k === ' ' || k === 'enter') { if (!errorRef.current) hold(true); e.preventDefault(); return; }
       if (k.startsWith('arrow')) e.preventDefault();

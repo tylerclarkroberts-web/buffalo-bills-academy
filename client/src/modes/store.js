@@ -151,28 +151,8 @@ export function setModes({ family, work } = {}) {
 }
 
 
-/** True when the event target is a field the user is typing into. */
-export function isTypingTarget(el) {
-  let node = el && el.nodeType === 3 ? el.parentElement : el;
-  if (!node) return false;
-  const tag = String(node.tagName || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
-  if (node.isContentEditable) return true;
-  const ce = typeof node.getAttribute === 'function' ? node.getAttribute('contenteditable') : null;
-  if (ce === '' || (ce && ce.toLowerCase() !== 'false')) return true;
-  if (typeof node.closest === 'function') {
-    if (node.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return true;
-  }
-  return false;
-}
-
-/** Game screens the Work Mode boss key (bare W) stays out of: the mine, EL HALO, Foff, Bichos, Thorax Throwdown,
- * Hoedown, Colonia, the card tables (the Guntrad fight), blackjack, scum, slots, the Barn and Risk bets.
- * Work Mode is still a click away on the Work toggle. */
-const W_WALKS = ['/mines', '/elhalo', '/foff', '/bichos', '/throwdown', '/party', '/colonia', '/t', '/bj', '/scum', '/slots', '/barn', '/conquest'];
-
-/** Pathname only, so a query or hash cannot sneak the boss key back onto a walk screen. */
-export function workHotkeyPath(path = globalThis.location?.pathname || '') {
+/** Pathname only, without a query or hash. */
+function pathOnly(path = globalThis.location?.pathname || '') {
   return String(path || '').split('?')[0].split('#')[0];
 }
 
@@ -182,60 +162,10 @@ export function workHotkeyPath(path = globalThis.location?.pathname || '') {
  * the pathname is stale or missing).
  */
 export function isElHaloScreen(path = globalThis.location?.pathname || '', doc = globalThis.document) {
-  const p = workHotkeyPath(path);
+  const p = pathOnly(path);
   if (p === '/elhalo' || p.startsWith('/elhalo/')) return true;
   if (doc && typeof doc.querySelector === 'function') {
     if (doc.querySelector('[data-test=elhalo-page], [data-test=elhalo-room], [data-test=elhalo-loading]')) return true;
   }
   return false;
-}
-
-/** Mounted Acid Mines screens, including overlays where W is not a walk key (battles, prompts, the map). */
-const MINE_MOUNTED = [
-  '[data-test=mine-today]', '[data-test=mine-pad]', '[data-test=mine-map]', '[data-test=mine-tilt]',
-  '[data-test=mine-preview]', '[data-test=sick]', '[data-test=wild-prompt]', '[data-test=door-hall]',
-  '[data-test=doom-room]', '[data-test=nano-room]', '[data-test=stick-intro]', '[data-test=ambush-prompt]',
-  '[data-test=egg-prompt]', '[data-test=lift-prompt]', '[data-test=door-prompt]', '[data-test=dance-picker]',
-  '[data-test=bug-orders]', '[data-test=heeshee-stolen]', '[data-test=fm-q]', '[data-test=fm-typing]',
-  '.m-play', '.m-intro', '.m-result', '.fm',
-].join(', ');
-
-/**
- * True on every Acid Mines screen: the /mines route, any /mines/... path, the
- * admin mine preview, and whenever a mine screen is mounted (tunnels, orientation,
- * shift report, a bug fight, the Hall of Doors, and other overlays), even if the
- * pathname is stale. Bug Center is a Barn page (/barn/center) and is not included.
- */
-export function isMinesScreen(path = globalThis.location?.pathname || '', doc = globalThis.document) {
-  const p = workHotkeyPath(path);
-  if (p === '/mines' || p.startsWith('/mines/')) return true;
-  if (p === '/admin/mine-preview' || p.startsWith('/admin/mine-preview/')) return true;
-  if (doc?.body?.classList?.contains?.('in-mines')) return true;
-  if (doc && typeof doc.querySelector === 'function') {
-    if (doc.querySelector(MINE_MOUNTED)) return true;
-  }
-  return false;
-}
-
-function isWalkScreen(path = globalThis.location?.pathname || '', doc = globalThis.document) {
-  if (isElHaloScreen(path, doc) || isMinesScreen(path, doc)) return true;
-  const p = workHotkeyPath(path);
-  return W_WALKS.some((game) => p === game || p.startsWith(`${game}/`));
-}
-
-/**
- * Boss key: bare "W" turns Work Mode on. Ignored in fields, with modifiers, on a screen where W walks,
- * or when Work Mode is already on (W never turns it off).
- * Returns true if the event was handled (Work Mode was switched on).
- */
-export function handleWorkHotkey(e, path = globalThis.location?.pathname || '', doc = globalThis.document) {
-  if (!e || e.defaultPrevented) return false;
-  if (e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (e.key !== 'w' && e.key !== 'W') return false;
-  if (isTypingTarget(e.target)) return false;
-  if (isWalkScreen(path, doc)) return false;
-  if (getModes().work) return false;
-  if (typeof e.preventDefault === 'function') e.preventDefault();
-  setWork(true);
-  return true;
 }

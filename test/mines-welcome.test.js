@@ -25,7 +25,7 @@ test('the mines intro is a no-scroll flex page with CLOCK IN above the brief', (
   const brief = intro.indexOf('data-test="mine-brief"');
   assert.ok(clock > 0 && brief > clock, 'CLOCK IN comes before the orientation brief');
   // Key orientation facts are still there, just tighter.
-  assert.match(intro, /Arrows \/ A S D/);
+  assert.match(intro, /WASD \/ arrows/);
   assert.match(intro, /TILT/);
   assert.match(intro, /Hold <b>MINE<\/b>/);
   assert.match(intro, /One bucket/);

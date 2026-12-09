@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { loadModes, setFamily as setFamilyStore, setWork as setWorkStore, subscribeModes, subscribeElHaloActive, handleWorkHotkey, isElHaloImmersive } from './store.js';
+import { loadModes, setFamily as setFamilyStore, setWork as setWorkStore, subscribeModes, subscribeElHaloActive, isElHaloImmersive } from './store.js';
 import './modes.css';
 
 const ModesCtx = createContext({
@@ -13,11 +13,6 @@ const ModesCtx = createContext({
 export function ModesProvider({ children }) {
   const [modes, setModes] = useState(() => loadModes());
   useEffect(() => subscribeModes((s) => setModes(s)), []);
-  useEffect(() => {
-    const onKey = (e) => handleWorkHotkey(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
   const value = useMemo(() => ({
     family: !!modes.family,
     work: !!modes.work,

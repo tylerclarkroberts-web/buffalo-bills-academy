@@ -1,4 +1,4 @@
-// Thorax Throwdown controls: up (stick up, ArrowUp, gamepad stick/d-pad up) is only a direction. The W key is not bound. Jumping comes only
+// Thorax Throwdown controls: up (stick up, W, ArrowUp, gamepad stick/d-pad up) is only a direction. Jumping comes only
 // from the Jump button, the jump keys (Space/C/I) and the gamepad's X/Y.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,11 +8,13 @@ const { Controls } = await import('../client/src/throwdown/controls.js');
 
 const zone = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }) };
 
-test('stick up, ArrowUp and gamepad up never set jump', () => {
+test('stick up, W, ArrowUp and gamepad up never set jump', () => {
   const c = new Controls();
-  c.keys.add('ArrowUp');
-  const up = c.read();
-  assert.equal(up.y, 1, 'ArrowUp is up'); assert.equal(up.jump, false, 'ArrowUp does not jump');
+  for (const code of ['KeyW', 'ArrowUp']) {
+    c.keys.clear(); c.keys.add(code);
+    const i = c.read();
+    assert.equal(i.y, 1, `${code} is up`); assert.equal(i.jump, false, `${code} does not jump`);
+  }
   c.keys.clear();
   // touch stick dragged straight up
   c.stickDown({ pointerId: 1, clientX: 100, clientY: 200 }, zone);
@@ -47,16 +49,4 @@ test('the Jump button and the jump keys (Space/C/I) jump', () => {
   assert.equal(c.read().jump, true, 'the Jump button jumps');
   c.btnUp('jump', {});
   assert.equal(c.read().jump, false);
-});
-
-test('W is not bound: it does nothing, and the other movement keys still work', () => {
-  const c = new Controls();
-  c.keys.add('KeyW');
-  const w = c.read();
-  assert.deepEqual([w.x, w.y, w.jump, w.attack, w.special, w.shield], [0, 0, false, false, false, false], 'W does nothing');
-  c.keys.clear();
-  for (const [code, axis, v] of [['ArrowUp', 'y', 1], ['ArrowDown', 'y', -1], ['KeyS', 'y', -1], ['ArrowLeft', 'x', -1], ['KeyA', 'x', -1], ['ArrowRight', 'x', 1], ['KeyD', 'x', 1]]) {
-    c.keys.clear(); c.keys.add(code);
-    assert.equal(c.read()[axis], v, `${code} still moves`);
-  }
 });

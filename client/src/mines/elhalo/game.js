@@ -1520,7 +1520,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (input.keys.has('ArrowLeft')) yaw += 2.4 * dt; if (input.keys.has('ArrowRight')) yaw -= 2.4 * dt;
     pitch = Math.max(-1.45, Math.min(1.45, pitch));
     let mx = input.stick[0] + padMove[0], mz = -input.stick[1] - padMove[1];
-    if (input.keys.has('ArrowUp')) mz += 1; if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) mz -= 1;
+    if (input.keys.has('KeyW') || input.keys.has('ArrowUp')) mz += 1; if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) mz -= 1;
     if (input.keys.has('KeyD')) mx += 1; if (input.keys.has('KeyA')) mx -= 1;
     if (autopilot && !seat) { // test hook: walk to a spot
       const dx = autopilot.x - pos.x, dz = autopilot.z - pos.z, d = Math.hypot(dx, dz);
