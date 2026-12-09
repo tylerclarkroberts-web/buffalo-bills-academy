@@ -221,12 +221,15 @@ export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0]) {
     if (look[6] === 2) for (let k = 0; k < 3; k++) lg.push(B(0.25, 0.04, 0.29, 0, -0.5 - k * 0.12, 0, [0.35, 0.28, 0.12]));
     const l = limb(lg, s * 0.16, 0.98, 0, m); body.add(l); legs.push(l);
     const ag = [B(0.3, 0.2, 0.45, 0, 0.0, 0, armor2), B(0.17, 0.5, 0.17, 0, -0.3, 0, under), B(0.2, 0.22, 0.2, 0, -0.6, 0, armor)];
-    if (s > 0) ag.push(B(0.12, 0.14, 0.8, 0, -0.62, -0.35, [0.82, 0.68, 0.48]), B(0.14, 0.04, 0.45, 0, -0.53, -0.35, c));
     const a = limb(ag, s * 0.48, 1.86, 0, m); body.add(a); arms.push(a);
   }
+  const gunMount = new THREE.Group();
+  gunMount.position.set(0, -0.58, -0.16);
+  arms[1].add(gunMount);
+  gunMount.add(makeThirdPersonGun('rifle'));
   let tag = null;
   if (name) { tag = makeNameTag(name, c); tag.position.set(0, 2.95, 0); root.add(tag); }
-  return { root, body, legs, arms, mats: [m], tag };
+  return { root, body, legs, arms, mats: [m], tag, gunMount };
 }
 export function makeNameTag(name, c = [1, 1, 1]) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 48; const x = cv.getContext('2d');
@@ -284,101 +287,369 @@ function gunModel(id, at, len, wide, colors) {
 }
 
 // First-person weapons, built pointing down -Z, sitting lower right of the camera. Seven take their shape from open
-// models (above); the two alien guns, the machete, launcher, hammer and jeep gun are our own.
-// Each one: { group, muzzle, home, scale }. Also used (smaller) for the gun riding on the supply truck.
+// models (above); the two alien guns, the machete, launcher, hammer and jeep gun are sculptural canyon hardware.
+// Each weapon group keeps `children[0]` as its pure main body mesh, with articulated moving sub-parts and sculpted
+// gauntlets attached as child nodes in `out.parts[id]`.
 export function makeViewModels() {
-  const sand = [0.82, 0.68, 0.48], dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.55, 0.3, 0.2];
-  const steel = [0.62, 0.64, 0.7], violet = [0.5, 0.25, 0.85], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16], iron = [0.11, 0.11, 0.13];
-  const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 14)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
-  // in the hand everything is rounded, however thin, and more finely: the gun is the closest thing on screen. `rx` tips a part.
-  const B = (w, h, d, x, y, z, c, rx = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3); if (rx) g.rotateX(rx); return painted(g.translate(x, y, z), c); };
-  const orb = (rx, ry, rz, x, y, z, c) => painted(new THREE.SphereGeometry(1, 20, 14).scale(rx, ry, rz).translate(x, y, z), c); // the alien guns are all curves
-  const ring = (r, t, z, c) => painted(new THREE.TorusGeometry(r, t, 8, 20).translate(0, 0, z), c);
-  const hand = (x, y, z) => [B(0.11, 0.1, 0.16, x, y, z, glove), B(0.12, 0.04, 0.08, x, y + 0.03, z + 0.12, SERAPE[1]), B(0.12, 0.04, 0.08, x, y + 0.03, z + 0.2, SERAPE[3])]; // the cuff's two stripes lie end to end: overlapped, they flicker
-  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0, -0.3], agujas: [0, 0, -0.3], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
-    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [0.03, 0.03, -0.6], martillo: [0, 0, -0.7], torreta: [0, 0.02, -0.8] };
+  const sand = [0.82, 0.68, 0.48], dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.52, 0.28, 0.18], palm = [0.36, 0.2, 0.13];
+  const steel = [0.62, 0.64, 0.7], violet = [0.48, 0.22, 0.82], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16], iron = [0.11, 0.11, 0.13];
+  const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 12)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
+  const cone = (r, h, seg, x, y, z, c, rot = 'x', dir = 1) => { const g = new THREE.ConeGeometry(r, h, Math.max(seg, 6)); if (rot === 'x') g.rotateX(dir * Math.PI / 2); else if (rot === 'z') g.rotateZ(dir * Math.PI / 2); return painted(g.translate(x, y, z), c); };
+  const B = (w, h, d, x, y, z, c, rx = 0, ry = 0, rz = 0) => { const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.3); if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); return painted(g.translate(x, y, z), c); };
+  const orb = (rx, ry, rz, x, y, z, c) => painted(new THREE.SphereGeometry(1, 18, 12).scale(rx, ry, rz).translate(x, y, z), c);
+  const ring = (r, t, x, y, z, c) => painted(new THREE.TorusGeometry(r, t, 8, 20).translate(x, y, z), c);
+
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 68, specular: 0x766c62 });
+  const glowMat = (color, opacity = 0.95) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, fog: false });
+  const shellGeom = (scale = 1) => mergeGeometries([
+    cyl(0.015 * scale, 0.015 * scale, 0.056 * scale, 10, 0, 0, 0, red),
+    cyl(0.0165 * scale, 0.0165 * scale, 0.018 * scale, 10, 0, 0, 0.032 * scale, gold),
+    cyl(0.0175 * scale, 0.0175 * scale, 0.006 * scale, 10, 0, 0, 0.042 * scale, gold),
+  ]);
+  const meshPart = (geoms, pos = [0, 0, 0], rot = [0, 0, 0], extra = {}) => {
+    const p = Array.isArray(geoms) ? new THREE.Mesh(mergeGeometries(geoms), m) : geoms;
+    p.position.set(...pos); p.rotation.set(...rot);
+    p.userData = { home: { x: pos[0], y: pos[1], z: pos[2], rx: rot[0], ry: rot[1], rz: rot[2] }, ...extra };
+    return p;
+  };
+  const groupPart = (pos = [0, 0, 0], rot = [0, 0, 0], extra = {}) => {
+    const g = new THREE.Group();
+    g.position.set(...pos); g.rotation.set(...rot);
+    g.userData = { home: { x: pos[0], y: pos[1], z: pos[2], rx: rot[0], ry: rot[1], rz: rot[2] }, ...extra };
+    return g;
+  };
+
+  // Sculpted armored gauntlet + serape cuff forearm (`side = 1` right trigger hand, `-1` left support/reload hand).
+  const makeGauntlet = (side = 1) => {
+    const s = side >= 0 ? 1 : -1;
+    const gs = [
+      B(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
+      B(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
+      B(0.072, 0.014, 0.046, 0, 0.041, -0.022, gold),                             // knuckle guard plate
+      B(0.072, 0.042, 0.042, 0, -0.014, -0.068, glove, 0.42),                     // curled fingers
+      B(0.03, 0.032, 0.064, -s * 0.046, 0.014, -0.026, glove, 0.18, s * 0.3),     // wrapped thumb
+      B(0.068, 0.056, 0.04, 0, -0.002, 0.068, iron),                              // wrist joint
+      B(0.092, 0.072, 0.09, s * 0.008, -0.006, 0.122, olive),                     // forearm bracer
+      B(0.098, 0.076, 0.038, s * 0.01, -0.006, 0.182, SERAPE[1]),                 // serape band 1
+      B(0.102, 0.078, 0.038, s * 0.012, -0.006, 0.224, SERAPE[3]),                // serape band 2
+      B(0.094, 0.068, 0.14, s * 0.015, -0.01, 0.305, dark),                       // sleeve extension
+    ];
+    return new THREE.Mesh(mergeGeometries(gs), m);
+  };
+  const handPart = (side, [x, y, z], rot = [0, 0, 0], hidden = false) => {
+    const g = groupPart([x, y, z], rot, { isHand: true });
+    g.userData.home.hidden = !!hidden;
+    g.add(makeGauntlet(side));
+    g.visible = !hidden;
+    return g;
+  };
+
+  const muzzle = { rifle: [0, 0.01, -0.52], pistol: [0, 0.02, -0.24], chispas: [0, 0.005, -0.34], agujas: [0, 0.01, -0.34], rafaga: [0, 0.01, -0.5], escopeta: [0, 0.02, -0.72], escopetita: [0, 0, -0.32],
+    francotirador: [0, 0.01, -0.88], machete: [0, 0.02, -0.7], laser: [0, 0.02, -0.6], cohetes: [0.03, 0.03, -0.64], martillo: [0, 0, -0.72], torreta: [0, 0.02, -0.86] };
+
   const G = {
-    rifle: [ // RIFLE DE ASALTO: the canyon's workhorse, a stubby bullpup in sand and teal with a gold stripe
+    rifle: [ // RIFLE DE ASALTO: bullpup workhorse with gold trim & lit counter
       gunModel('rifle', muzzle.rifle, 0.9, 1.6, { Main: sand, MainLight: teal, MainDark: iron }),
-      B(0.012, 0.022, 0.4, 0.062, 0.03, -0.1, gold), B(0.012, 0.022, 0.4, -0.062, 0.03, -0.1, gold), B(0.05, 0.014, 0.07, 0, 0.06, 0.2, [0.3, 0.95, 0.9]), // a gold stripe down each side, a lit round-counter on top
-      ...hand(0.02, -0.12, 0.14), ...hand(-0.03, -0.12, -0.36)],
-    pistol: [ // PISTOLA: a hand cannon, long in the slide, with a cream grip
-      gunModel('pistol', muzzle.pistol, 0.5, 1.3, { Metal: [0.78, 0.8, 0.84], LightMetal: gold, Black: [0.95, 0.9, 0.78] }), ...hand(0, -0.1, 0.2)],
-    chispas: [ // PISTOLA DE CHISPAS: a curved violet shell with a glowing lime coil
-      orb(0.075, 0.07, 0.19, 0, 0.01, -0.06, violet), orb(0.05, 0.04, 0.17, 0, 0.06, -0.04, [0.35, 0.15, 0.6]),
-      cyl(0.022, 0.03, 0.12, 12, 0, 0, -0.24, lime), ...[0, 1, 2].map((i) => ring(0.052 - i * 0.008, 0.011, -0.2 - i * 0.035, lime)),
-      orb(0.012, 0.03, 0.12, 0.072, 0, -0.04, lime), orb(0.012, 0.03, 0.12, -0.072, 0, -0.04, lime),
-      B(0.07, 0.15, 0.08, 0, -0.11, 0.06, [0.3, 0.12, 0.5], 0.25), ...hand(0, -0.13, 0.1)],
-    agujas: [ // AGUJAS: a plump purple shell bristling with pink crystal needles
-      orb(0.085, 0.07, 0.2, 0, 0, -0.03, [0.35, 0.2, 0.45]), orb(0.06, 0.045, 0.14, 0, -0.045, -0.1, [0.26, 0.14, 0.36]),
-      cyl(0.03, 0.04, 0.1, 12, 0, 0, -0.25, pink), ring(0.046, 0.01, -0.2, pink),
-      ...[-0.13, -0.06, 0.01, 0.08].flatMap((z, i) => [-1, 1].map((sd) => { const h = 0.13 - ((i + (sd > 0 ? 1 : 0)) % 3) * 0.02; return painted(new THREE.ConeGeometry(0.015, h, 5).translate(0, h / 2, 0).rotateX(-0.2).rotateZ(-sd * 0.28).translate(sd * 0.032, 0.05 - Math.abs(z + 0.03) * 0.12, z), pink); })),
-      B(0.07, 0.15, 0.08, 0, -0.12, 0.08, [0.26, 0.14, 0.36], 0.25), ...hand(0, -0.14, 0.1)],
-    rafaga: [ // RIFLE DE RÁFAGA: a long bone-white bullpup with a scope and red sides
+      B(0.012, 0.02, 0.38, 0.062, 0.03, -0.09, gold), B(0.012, 0.02, 0.38, -0.062, 0.03, -0.09, gold),
+      B(0.048, 0.016, 0.068, 0, 0.082, 0.12, [0.25, 0.96, 0.92]),
+    ],
+    pistol: [ // PISTOLA: heavy chrome & gold sidearm
+      gunModel('pistol', muzzle.pistol, 0.5, 1.3, { Metal: [0.78, 0.8, 0.84], LightMetal: gold, Black: [0.95, 0.9, 0.78] }),
+    ],
+    chispas: [ // PISTOLA DE CHISPAS: sculpted twin-cowl alien plasma pistol
+      orb(0.064, 0.056, 0.155, 0, 0.004, -0.03, violet),
+      orb(0.046, 0.032, 0.14, 0, 0.048, -0.02, [0.34, 0.14, 0.56]),
+      orb(0.038, 0.024, 0.12, 0, -0.042, -0.03, [0.25, 0.11, 0.44]),
+      B(0.022, 0.018, 0.14, 0.058, 0.015, -0.03, teal), B(0.022, 0.018, 0.14, -0.058, 0.015, -0.03, teal),
+      cyl(0.02, 0.026, 0.14, 14, 0, 0.005, -0.22, dark),
+      B(0.058, 0.14, 0.072, 0, -0.105, 0.075, [0.28, 0.12, 0.46], 0.28),
+      B(0.018, 0.05, 0.07, 0, -0.065, -0.005, dark),
+      B(0.066, 0.022, 0.082, 0, -0.165, 0.095, gold, 0.28),
+    ],
+    agujas: [ // AGUJAS: faceted alien carbine carapace
+      orb(0.076, 0.058, 0.17, 0, 0, -0.01, [0.34, 0.18, 0.46]),
+      orb(0.052, 0.038, 0.125, 0, -0.046, -0.09, [0.24, 0.12, 0.34]),
+      B(0.095, 0.026, 0.16, 0, 0.026, -0.02, [0.44, 0.22, 0.58]),
+      cyl(0.028, 0.036, 0.12, 14, 0, 0.006, -0.24, pink),
+      ring(0.044, 0.01, 0, 0.006, -0.18, pink), ring(0.038, 0.009, 0, 0.006, -0.24, teal),
+      B(0.06, 0.145, 0.075, 0, -0.115, 0.085, [0.24, 0.13, 0.35], 0.28),
+      B(0.068, 0.02, 0.082, 0, -0.175, 0.108, pink, 0.28),
+    ],
+    rafaga: [ // RIFLE DE RÁFAGA: bone-white tactical bullpup with scoped rail
       gunModel('rafaga', muzzle.rafaga, 1.16, 1.5, { Main: [0.9, 0.88, 0.8], MainLight: red, MainDark: iron }),
       gunModel('scope', [0, 0.098, -0.2], 0.3, 1, { Black: iron, DarkMetal: iron, Glass: teal }),
-      ...hand(0.02, -0.12, 0.09), ...hand(-0.03, -0.13, -0.35)],
-    escopeta: [ // ESCOPETA: a black pump gun with a wooden slide
+    ],
+    escopeta: [ // ESCOPETA: heavy tactical pump gun with ventilated top shroud & fiber sight
       gunModel('escopeta', muzzle.escopeta, 1.22, 2, { LightMetal: dark, Metal: dark, DarkMetal: iron }),
-      B(0.085, 0.04, 0.44, 0, 0.05, -0.42, dark), ...[0, 1, 2, 3].map((i) => B(0.05, 0.012, 0.05, 0, 0.072, -0.57 + i * 0.1, iron)), B(0.03, 0.02, 0.03, 0, 0.078, -0.24, [0.3, 0.95, 0.9]), // a vented shroud over the barrel, a lit sight
-      ...hand(0.02, -0.09, 0.24)],
-    escopetita: [ // LA ESCOPETITA: a sawed-off brute, two short barrels on a brass action
-      gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { DarkMetal: steel, Black: iron, Wood: wood, Metal: gold, DarkWood: [0.36, 0.2, 0.1] }), ...hand(0, -0.08, 0.21)],
-    francotirador: [ // FRANCOTIRADOR: very long, a big scope with a teal lens, a bipod
+      B(0.082, 0.038, 0.44, 0, 0.052, -0.42, dark),
+      ...[0, 1, 2, 3, 4].map((i) => B(0.048, 0.012, 0.045, 0, 0.072, -0.58 + i * 0.09, iron)),
+      B(0.028, 0.018, 0.03, 0, 0.078, -0.24, [0.3, 0.95, 0.9]),
+    ],
+    escopetita: [ // LA ESCOPETITA: double-barrel sawed-off coach gun with brass sight rib, barrel bands & lockplates
+      gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { DarkMetal: steel, Black: iron, Wood: wood, Metal: gold, DarkWood: [0.36, 0.2, 0.1] }),
+      B(0.022, 0.012, 0.26, 0, 0.022, -0.17, gold),                                  // twin-barrel rib
+      ring(0.018, 0.004, -0.018, 0.008, -0.305, gold), ring(0.018, 0.004, 0.018, 0.008, -0.305, gold), // twin muzzle crowns
+      B(0.018, 0.055, 0.09, 0.036, -0.02, 0.06, gold), B(0.018, 0.055, 0.09, -0.036, -0.02, 0.06, gold), // engraved lockplates
+      B(0.05, 0.036, 0.095, 0, -0.065, 0.06, iron), B(0.012, 0.026, 0.016, 0, -0.055, 0.04, gold), B(0.012, 0.026, 0.016, 0, -0.055, 0.065, gold), // trigger bow + twin triggers
+      B(0.056, 0.085, 0.036, 0, -0.105, 0.262, gold, 0.22),                          // brass grip buttcap
+    ],
+    francotirador: [ // FRANCOTIRADOR: anti-materiel canyon rifle with long shroud & scope
       gunModel('francotirador', muzzle.francotirador, 1.48, 1.4, { LightMetal: olive, Metal: dark, DarkMetal: iron, Black: iron, Glass: teal, Grey: steel }),
-      ...hand(0.02, -0.1, 0.24), ...hand(-0.03, -0.08, -0.14)],
-    machete: [ // MACHETE DE ENERGÍA: a wooden grip and a long curved blade of hot turquoise light
-      B(0.05, 0.05, 0.2, 0, -0.02, 0.08, wood), B(0.12, 0.04, 0.04, 0, -0.02, -0.03, gold),
-      painted(new THREE.BoxGeometry(0.03, 0.09, 0.7).translate(0, 0.02, -0.4).rotateX(-0.12), [0.55, 1, 0.98]), painted(new THREE.BoxGeometry(0.02, 0.05, 0.62).translate(0, 0.07, -0.42).rotateX(-0.16), [0.2, 0.9, 1]), ...hand(0, -0.04, 0.1)],
-    laser: [ // CAÑÓN LÁSER: a fat bullpup cannon with red cells
+    ],
+    machete: [ // MACHETE DE ENERGÍA: contoured hilt & gold D-guard projector
+      cyl(0.022, 0.025, 0.22, 12, 0, -0.02, 0.09, wood),
+      ...[0, 1, 2, 3].map((i) => ring(0.026, 0.006, 0, -0.02, 0.02 + i * 0.045, [0.22, 0.13, 0.08])),
+      B(0.048, 0.052, 0.048, 0, -0.02, 0.21, gold),                               // pommel
+      B(0.11, 0.056, 0.042, 0, -0.015, -0.035, gold),                             // crossguard
+      B(0.032, 0.036, 0.18, 0, -0.078, 0.07, gold),                               // knuckle bow
+      B(0.024, 0.068, 0.026, 0, -0.05, 0.16, gold),
+      B(0.042, 0.046, 0.11, 0, 0.01, -0.09, dark),                                // plasma projector throat
+      B(0.02, 0.022, 0.14, 0.026, 0.015, -0.11, teal), B(0.02, 0.022, 0.14, -0.026, 0.015, -0.11, teal),
+    ],
+    laser: [ // CAÑÓN LÁSER: heavy bullpup thermal beam cannon
       gunModel('laser', muzzle.laser, 0.95, 2.2, { Main: [0.85, 0.85, 0.82], MainDark: iron, MainLight: red, Black: iron }),
-      cyl(0.06, 0.06, 0.1, 16, 0, 0.02, -0.55, iron), cyl(0.045, 0.045, 0.012, 16, 0, 0.02, -0.603, red), // the emitter: a fat housing and a red lens
-      ...hand(0.02, -0.17, -0.03), ...hand(-0.04, -0.12, -0.32)],
-    cohetes: [ // LANZACOHETES: twin tubes in sun-faded green with a marigold stripe
-      cyl(0.09, 0.09, 0.95, 8, -0.06, 0.03, -0.1, olive), cyl(0.09, 0.09, 0.95, 8, 0.12, 0.03, -0.1, olive), B(0.32, 0.04, 0.1, 0.03, 0.03, -0.5, [1, 0.65, 0.1]),
-      B(0.06, 0.1, 0.1, 0.03, 0.17, -0.05, dark), B(0.08, 0.17, 0.09, 0.03, -0.14, 0.05, dark), ...hand(0.03, -0.15, 0.08), ...hand(0.0, -0.1, -0.25)],
-    martillo: [ // MARTILLO DE GRAVEDAD: a long haft and a huge stone-and-iron head with a violet core
-      cyl(0.03, 0.03, 0.9, 6, 0, -0.05, -0.1, wood), B(0.36, 0.22, 0.22, 0, -0.05, -0.6, steel), B(0.38, 0.06, 0.24, 0, 0.06, -0.6, dark), cyl(0.07, 0.07, 0.24, 8, 0, -0.05, -0.6, violet, 'z'),
-      ...hand(0, -0.08, 0.18), ...hand(0, -0.06, -0.1)],
-    torreta: [ // the jeep gun: twin handles and a fat barrel shroud
-      B(0.24, 0.18, 0.5, 0, 0, 0, olive), cyl(0.06, 0.06, 0.55, 8, 0, 0.02, -0.5, dark), B(0.3, 0.04, 0.04, 0, -0.05, 0.25, dark), ...hand(-0.15, -0.06, 0.25), ...hand(0.15, -0.06, 0.25)],
+      cyl(0.062, 0.062, 0.11, 16, 0, 0.02, -0.54, iron),
+      ring(0.064, 0.01, 0, 0.02, -0.51, gold),
+    ],
+    cohetes: [ // LANZACOHETES: heavy twin-tube shoulder rocket launcher
+      cyl(0.078, 0.084, 0.96, 16, -0.068, 0.03, -0.12, olive),
+      cyl(0.078, 0.084, 0.96, 16, 0.128, 0.03, -0.12, olive),
+      cyl(0.058, 0.058, 0.98, 12, -0.068, 0.03, -0.12, iron),
+      cyl(0.058, 0.058, 0.98, 12, 0.128, 0.03, -0.12, iron),
+      ring(0.086, 0.016, -0.068, 0.03, -0.60, dark), ring(0.086, 0.016, 0.128, 0.03, -0.60, dark),
+      cone(0.098, 0.16, 12, -0.068, 0.03, 0.41, dark, 'x', -1), cone(0.098, 0.16, 12, 0.128, 0.03, 0.41, dark, 'x', -1), // exhaust cones
+      B(0.37, 0.055, 0.1, 0.03, 0.03, -0.48, [1, 0.65, 0.1]),                     // marigold band
+      B(0.36, 0.045, 0.09, 0.03, 0.03, 0.08, dark),                               // rear clamp
+      B(0.055, 0.1, 0.16, -0.18, 0.07, -0.18, dark), cyl(0.026, 0.026, 0.18, 10, -0.18, 0.07, -0.18, olive),
+      cyl(0.02, 0.02, 0.02, 10, -0.18, 0.07, -0.275, teal),                       // side optical sight
+      B(0.075, 0.16, 0.08, 0.03, -0.135, -0.08, dark, 0.15),                      // grip
+      B(0.075, 0.12, 0.075, -0.08, -0.11, -0.34, dark, -0.15),                    // foregrip
+      B(0.24, 0.07, 0.24, 0.03, -0.09, 0.26, [0.16, 0.14, 0.14]),                 // padded shoulder rest
+    ],
+    martillo: [ // MARTILLO DE GRAVEDAD: iron-shod oak haft & bronze collars
+      cyl(0.028, 0.032, 0.94, 12, 0, -0.05, -0.08, wood),
+      ...[0, 1, 2, 3, 4].map((i) => ring(0.034, 0.008, 0, -0.05, 0.04 + i * 0.055, [0.22, 0.13, 0.08])),
+      cyl(0.04, 0.04, 0.08, 12, 0, -0.05, -0.44, gold),                           // head collar
+      cyl(0.038, 0.038, 0.07, 12, 0, -0.05, 0.36, steel),                         // pommel ferrule
+      cone(0.034, 0.12, 8, 0, -0.05, 0.45, steel, 'x', -1),                       // spike pommel
+    ],
+    torreta: [ // AMETRALLADORA: armoured receiver, spade grips, gun shield & carry frame
+      B(0.22, 0.17, 0.48, 0, 0, 0.02, olive),
+      B(0.24, 0.045, 0.42, 0, 0.105, 0.02, dark),
+      B(0.32, 0.26, 0.03, 0, 0.07, -0.28, olive), B(0.18, 0.09, 0.035, 0, 0.16, -0.28, dark), // shield
+      B(0.26, 0.035, 0.035, 0, -0.03, 0.27, dark),
+      cyl(0.022, 0.022, 0.12, 8, -0.12, 0.03, 0.27, iron, 'y'), cyl(0.022, 0.022, 0.12, 8, 0.12, 0.03, 0.27, iron, 'y'), // spade grips
+      B(0.05, 0.06, 0.04, 0, 0.02, 0.27, red),                                    // butterfly trigger
+    ],
   };
+
   const home = { rifle: [0.17, -0.17, -0.42, 0.6], pistol: [0.16, -0.15, -0.36, 0.75], chispas: [0.16, -0.15, -0.36, 0.75], agujas: [0.17, -0.16, -0.38, 0.7], rafaga: [0.16, -0.16, -0.4, 0.58],
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.25, -0.3, 0.6], torreta: [0, -0.22, -0.5, 0.7] };
-  // the bits that move by themselves, cut from the same models: the escopeta's pump (with the hand on it) and the francotirador's bolt handle
-  const PARTS = {
-    escopeta: { pump: [gunModel('escopeta_pump', muzzle.escopeta, 1.22, 2, { Black: wood }), ...hand(-0.02, -0.08, -0.35)] },
-    francotirador: { bolt: [gunModel('francotirador_bolt', muzzle.francotirador, 1.48, 1.4, { DarkMetal: steel })] },
-  };
-  const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: 0x6a6258 });
-  const out = { flash: null, flashMat: null, glow: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
+
+  const out = { flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
+
+  // Build articulated sub-parts & gauntlets for every weapon
+  const addPart = (id, name, node) => { out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
   for (const [id, gs] of Object.entries(G)) {
-    const o = new THREE.Group(); o.add(new THREE.Mesh(mergeGeometries(gs), m)); o.visible = false;
-    for (const [name, pg] of Object.entries(PARTS[id] || {})) { const part = new THREE.Mesh(mergeGeometries(pg), m); o.add(part); (out.parts[id] ||= {})[name] = part; }
-    out.guns[id] = o; out.muzzle[id] = new THREE.Vector3(...muzzle[id]); out.home[id] = new THREE.Vector3(home[id][0], home[id][1], home[id][2]); o.scale.setScalar(home[id][3]);
+    const o = new THREE.Group();
+    o.add(new THREE.Mesh(mergeGeometries(gs), m));
+    o.visible = false;
+    out.guns[id] = o;
+    out.muzzle[id] = new THREE.Vector3(...muzzle[id]);
+    out.home[id] = new THREE.Vector3(home[id][0], home[id][1], home[id][2]);
+    o.scale.setScalar(home[id][3]);
   }
-  // the muzzle flash: a hot core and a four-point star, set to a new size and angle every round, and a light on the gun.
-  // The light stays in the scene at zero between rounds (hiding it would rebuild the gun's shader on the first shot).
+
+  // ---- 7 baked guns: moving parts (pump & bolt from baked pack + slide/mag/handle/latch/cell/fins/shell)
+  addPart('escopeta', 'pump', meshPart([gunModel('escopeta_pump', muzzle.escopeta, 1.22, 2, { Black: wood })]));
+  addPart('escopeta', 'shell', meshPart([shellGeom(1.35)], [0, -0.14, 0.02], [0.2, 0, 0], { reloadOnly: true }));
+  out.parts.escopeta.shell.visible = false;
+
+  addPart('francotirador', 'bolt', meshPart([gunModel('francotirador_bolt', muzzle.francotirador, 1.48, 1.4, { DarkMetal: steel })]));
+  addPart('francotirador', 'mag', meshPart([B(0.06, 0.14, 0.14, 0, 0, 0, iron, 0.08), B(0.066, 0.025, 0.148, 0, -0.068, 0.005, olive, 0.08)], [0, -0.15, -0.04]));
+
+  addPart('pistol', 'slide', meshPart([
+    B(0.072, 0.044, 0.34, 0, 0, 0, [0.84, 0.86, 0.9]),
+    B(0.02, 0.022, 0.032, -0.018, 0.026, 0.135, gold), B(0.02, 0.022, 0.032, 0.018, 0.026, 0.135, gold),
+    B(0.018, 0.02, 0.026, 0, 0.025, -0.145, [0.3, 0.95, 0.9]),
+  ], [0, 0.036, 0.01]));
+  addPart('pistol', 'mag', meshPart([B(0.046, 0.14, 0.064, 0, 0, 0, dark, 0.25), B(0.056, 0.022, 0.072, 0, -0.065, 0.018, gold, 0.25)], [0, -0.11, 0.165]));
+
+  addPart('rifle', 'mag', meshPart([B(0.06, 0.16, 0.11, 0, 0, 0, dark, -0.16), B(0.064, 0.025, 0.114, 0, -0.075, -0.01, teal, -0.16)], [0, -0.14, 0.24]));
+  addPart('rifle', 'handle', meshPart([B(0.05, 0.026, 0.028, 0, 0, 0, steel), cyl(0.012, 0.012, 0.045, 8, -0.028, 0, 0, dark, 'z')], [-0.064, 0.036, -0.17]));
+
+  addPart('rafaga', 'mag', meshPart([B(0.054, 0.15, 0.105, 0, 0, 0, dark, -0.14), B(0.058, 0.025, 0.11, 0, -0.07, -0.01, red, -0.14)], [0, -0.14, 0.40]));
+  addPart('rafaga', 'handle', meshPart([B(0.048, 0.024, 0.026, 0, 0, 0, steel), cyl(0.012, 0.012, 0.042, 8, -0.026, 0, 0, red, 'z')], [-0.056, 0.036, -0.10]));
+
+  addPart('escopetita', 'latch', meshPart([B(0.024, 0.02, 0.075, 0, 0, 0, gold), B(0.044, 0.014, 0.024, 0, 0.008, 0.03, gold)], [0, 0.03, 0.075]));
+  addPart('escopetita', 'shell', meshPart([
+    cyl(0.014, 0.014, 0.065, 10, -0.018, 0, 0, red), cyl(0.016, 0.016, 0.016, 10, -0.018, 0, 0.034, gold),
+    cyl(0.014, 0.014, 0.065, 10, 0.018, 0, 0, red), cyl(0.016, 0.016, 0.016, 10, 0.018, 0, 0.034, gold),
+  ], [0, -0.02, 0.02], [-0.25, 0, 0], { reloadOnly: true }));
+  out.parts.escopetita.shell.visible = false;
+
+  addPart('laser', 'cell', meshPart([cyl(0.042, 0.042, 0.18, 12, 0, 0, 0, red), cyl(0.046, 0.046, 0.03, 12, 0, 0, 0.075, iron), cyl(0.046, 0.046, 0.03, 12, 0, 0, -0.075, iron)], [-0.062, -0.03, -0.08]));
+  const lFins = groupPart([0, 0.02, -0.34]);
+  const lFinL = meshPart([B(0.022, 0.075, 0.19, 0, 0, 0, iron), B(0.026, 0.018, 0.17, -0.004, 0.015, 0, red)], [-0.078, 0, 0]);
+  const lFinR = meshPart([B(0.022, 0.075, 0.19, 0, 0, 0, iron), B(0.026, 0.018, 0.17, 0.004, 0.015, 0, red)], [0.078, 0, 0]);
+  lFins.add(lFinL, lFinR); lFins.userData.left = lFinL; lFins.userData.right = lFinR;
+  addPart('laser', 'fins', lFins);
+  const laserCore = new THREE.Mesh(new THREE.SphereGeometry(0.038, 14, 10), glowMat(0xff3a4a, 0.92));
+  laserCore.position.set(0, 0.02, -0.605);
+  laserCore.userData = { home: { x: 0, y: 0.02, z: -0.605, rx: 0, ry: 0, rz: 0 } };
+  addPart('laser', 'core', laserCore);
+
+  // ---- 6 sculpted procedural weapons: moving sub-parts & glowing unlit cores
+  addPart('chispas', 'upper', meshPart([
+    B(0.064, 0.026, 0.16, 0, 0, 0, [0.42, 0.18, 0.72], -0.06),
+    ring(0.032, 0.008, 0, -0.01, -0.04, lime), ring(0.025, 0.007, 0, -0.01, -0.08, lime),
+  ], [0, 0.038, -0.22]));
+  addPart('chispas', 'lower', meshPart([
+    B(0.056, 0.024, 0.14, 0, 0, 0, [0.34, 0.14, 0.6], 0.06),
+    B(0.016, 0.022, 0.12, 0, 0.012, -0.02, teal),
+  ], [0, -0.032, -0.21]));
+  addPart('chispas', 'cell', meshPart(new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.12, 12).rotateX(Math.PI / 2), glowMat(0x88ff4d)), [0, 0.01, -0.08]));
+
+  addPart('agujas', 'cell', meshPart([cyl(0.03, 0.03, 0.14, 12, 0, 0, 0, [0.22, 0.1, 0.32]), cyl(0.022, 0.022, 0.12, 10, 0, 0, 0, pink)], [0, -0.06, -0.08]));
+  const needleCluster = groupPart([0, 0.052, -0.02]);
+  const needleMeshes = [];
+  const needleMat = glowMat(0xff52c8);
+  const needleGeo = new THREE.ConeGeometry(0.013, 0.125, 5); needleGeo.translate(0, 0.062, 0);
+  for (let i = 0; i < 8; i++) {
+    const row = Math.floor(i / 4), col = i % 4, sd = row ? 1 : -1;
+    const nd = new THREE.Mesh(needleGeo, needleMat);
+    const nx = sd * (0.028 + (col % 2) * 0.008), ny = -Math.abs(col - 1.5) * 0.006, nz = -0.10 + col * 0.065;
+    nd.position.set(nx, ny, nz); nd.rotation.set(-0.22, 0, -sd * 0.34);
+    nd.userData = { homeY: ny, i };
+    needleCluster.add(nd); needleMeshes.push(nd);
+  }
+  needleCluster.userData.needles = needleMeshes;
+  addPart('agujas', 'crystals', needleCluster);
+
+  const bladeG = [
+    painted(new THREE.BoxGeometry(0.02, 0.095, 0.64).translate(0, 0.022, -0.34).rotateX(-0.1), [0.3, 0.88, 0.94]),
+    painted(new THREE.BoxGeometry(0.012, 0.05, 0.56).translate(0, 0.072, -0.38).rotateX(-0.15), [0.55, 1, 0.98]),
+  ];
+  addPart('machete', 'blade', meshPart(bladeG, [0, 0, -0.08]));
+  const macheteCore = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.06, 0.58), glowMat(0x88faff, 0.9));
+  macheteCore.position.set(0, 0.055, -0.45); macheteCore.rotation.x = -0.12;
+  macheteCore.userData = { home: { x: 0, y: 0.055, z: -0.45, rx: -0.12, ry: 0, rz: 0 } };
+  addPart('machete', 'core', macheteCore);
+
+  addPart('cohetes', 'mag', meshPart([
+    cyl(0.062, 0.062, 0.44, 12, -0.098, 0, 0, olive), cyl(0.062, 0.062, 0.44, 12, 0.098, 0, 0, olive),
+    B(0.27, 0.06, 0.08, 0, 0, 0.18, [1, 0.65, 0.1]),
+    cone(0.045, 0.11, 8, -0.098, 0, -0.26, steel, 'x', -1), cone(0.045, 0.11, 8, 0.098, 0, -0.26, steel, 'x', -1),
+  ], [0.03, 0.03, -0.18]));
+  addPart('cohetes', 'handle', meshPart([B(0.16, 0.035, 0.055, 0, 0, 0, steel), B(0.045, 0.05, 0.045, 0, 0.03, 0, [1, 0.65, 0.1])], [0.03, 0.145, -0.06]));
+
+  const mHead = groupPart([0, -0.05, -0.6]);
+  mHead.add(new THREE.Mesh(mergeGeometries([
+    B(0.38, 0.24, 0.24, 0, 0, 0, steel),
+    B(0.4, 0.06, 0.26, 0, 0.115, 0, dark),
+    B(0.06, 0.25, 0.26, -0.18, 0, 0, dark), B(0.06, 0.25, 0.26, 0.18, 0, 0, dark), // strike plates
+    B(0.18, 0.12, 0.26, 0, 0, 0, gold),                                              // bronze crest frame
+    cone(0.038, 0.1, 6, 0, 0.18, 0, steel, 'y', 1),
+  ]), m));
+  addPart('martillo', 'head', mHead);
+  const mCore = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.255, 14).rotateZ(Math.PI / 2), glowMat(0xa65eff));
+  mCore.position.set(0, -0.05, -0.6);
+  mCore.userData = { home: { x: 0, y: -0.05, z: -0.6, rx: 0, ry: 0, rz: 0 } };
+  addPart('martillo', 'core', mCore);
+
+  const tBarrel = groupPart([0, 0.02, -0.5]);
+  const tBars = [cyl(0.046, 0.046, 0.06, 12, 0, 0, -0.26, dark), cyl(0.046, 0.046, 0.05, 12, 0, 0, 0.1, dark), ring(0.048, 0.008, 0, 0, -0.1, gold)];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    tBars.push(cyl(0.013, 0.013, 0.56, 8, Math.cos(a) * 0.024, Math.sin(a) * 0.024, -0.06, steel));
+  }
+  tBarrel.add(new THREE.Mesh(mergeGeometries(tBars), m));
+  addPart('torreta', 'barrel', tBarrel);
+  addPart('torreta', 'belt', meshPart([
+    B(0.08, 0.12, 0.14, -0.15, -0.04, 0, olive),
+    ...[0, 1, 2, 3].map((i) => B(0.042, 0.014, 0.016, -0.11 + i * 0.024, 0.03 + (i % 2) * 0.006, 0, gold)),
+  ], [0, 0, 0]));
+
+  // Attach articulated gauntlets onto every weapon
+  const HAND_POSE = {
+    rifle: { r: [0.02, -0.115, 0.08], l: [-0.028, -0.105, -0.34] },
+    pistol: { r: [0.01, -0.115, 0.18], l: [-0.02, -0.34, 0.18, [0, 0, 0], true] },
+    chispas: { r: [0.01, -0.12, 0.09], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
+    agujas: { r: [0.01, -0.125, 0.10], l: [-0.02, -0.34, 0.12, [0, 0, 0], true] },
+    rafaga: { r: [0.02, -0.115, 0.11], l: [-0.03, -0.115, -0.32] },
+    escopeta: { r: [0.02, -0.085, 0.24], l: [-0.02, -0.085, -0.35] },
+    escopetita: { r: [0.01, -0.085, 0.21], l: [-0.02, -0.34, 0.18, [0, 0, 0], true] },
+    francotirador: { r: [0.02, -0.105, 0.22], l: [-0.03, -0.085, -0.16] },
+    machete: { r: [0, -0.035, 0.10], l: [-0.03, -0.34, 0.14, [0, 0, 0], true] },
+    laser: { r: [0.02, -0.155, -0.02], l: [-0.04, -0.115, -0.32] },
+    cohetes: { r: [0.03, -0.14, 0.07], l: [-0.05, -0.11, -0.28] },
+    martillo: { r: [0.01, -0.075, 0.17], l: [-0.015, -0.065, -0.12] },
+    torreta: { r: [0.13, -0.055, 0.25], l: [-0.13, -0.055, 0.25] },
+  };
+  for (const [id, hp] of Object.entries(HAND_POSE)) {
+    addPart(id, 'rightHand', handPart(1, hp.r, [0, 0, 0], false));
+    addPart(id, 'leftHand', handPart(-1, hp.l.slice(0, 3), hp.l[3] || [0, 0, 0], !!hp.l[4]));
+  }
+
+  // Enhanced multi-plane muzzle flash: forward plasma cone + crisp 6-point star + light
   const fm = new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
   const flash = new THREE.Group();
-  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), fm); core.scale.set(1, 1, 2.4); flash.add(core);
-  for (const a of [0, Math.PI / 2]) { const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.04), fm); ray.rotation.z = a; flash.add(ray); }
+  const fCone = new THREE.ConeGeometry(0.062, 0.22, 6); fCone.rotateX(-Math.PI / 2); fCone.translate(0, 0, -0.10);
+  flash.add(new THREE.Mesh(fCone, fm));
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), fm); core.scale.set(1, 1, 2.2); flash.add(core);
+  for (const a of [0, Math.PI / 3, (Math.PI * 2) / 3]) { const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.045), fm); ray.rotation.z = a; flash.add(ray); }
   flash.visible = false; out.flash = flash; out.flashMat = fm;
-  out.glow = new THREE.PointLight(0xffd060, 0, 1.6, 1.4);
+  out.glow = new THREE.PointLight(0xffd060, 0, 1.8, 1.4);
+
+  // First-person melee crescent ribbon (visible briefly at strike peak on slash/slam/bash)
+  const slashGeo = new THREE.RingGeometry(0.32, 0.56, 20, 1, -0.45, Math.PI * 1.15);
+  const slashMat = new THREE.MeshBasicMaterial({ color: 0x88faff, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const slashArc = new THREE.Mesh(slashGeo, slashMat);
+  slashArc.visible = false;
+  out.slashArc = slashArc; out.slashMat = slashMat;
+
+  // Off-hand grenade throw rig (left gauntlet holding toggleable piñata or pegajosa)
+  const throwRig = new THREE.Group();
+  const throwHand = makeGauntlet(-1); throwHand.position.set(0, -0.04, 0.05); throwRig.add(throwHand);
+  const throwFrag = makePinata(BRIGHT[0]); throwFrag.scale.setScalar(0.62); throwFrag.position.set(0.02, 0.04, -0.08); throwRig.add(throwFrag);
+  const throwSticky = makeSticky(); throwSticky.scale.setScalar(0.65); throwSticky.position.set(0.02, 0.04, -0.08); throwSticky.visible = false; throwRig.add(throwSticky);
+  throwRig.visible = false; throwRig.userData = { frag: throwFrag, sticky: throwSticky };
+  out.throwRig = throwRig;
+
   // spent brass and shotgun shells: thrown from the port, gone in half a second
-  const brassGeo = B(0.014, 0.014, 0.042, 0, 0, 0, [0.95, 0.74, 0.28]), shellGeo = mergeGeometries([B(0.024, 0.024, 0.05, 0, 0, 0, red), B(0.026, 0.026, 0.014, 0, 0, 0.03, gold)]);
+  const brassGeo = B(0.014, 0.014, 0.042, 0, 0, 0, [0.95, 0.74, 0.28]), shellGeo = shellGeom(1.3);
   const spent = (geo, n) => Array.from({ length: n }, () => { const c = new THREE.Mesh(geo, m); c.visible = false; return c; });
   out.casings = { brass: spent(brassGeo, 6), shell: spent(shellGeo, 2) };
   // back-compat names
   out.rifle = out.guns.rifle; out.pistol = out.guns.pistol;
   return out;
 }
-// one gun as a world object (on the truck): its first-person model, scaled up and spinning
+// one gun as a world object (on the truck, ground, or in third-person hands): hands & transient reload props stripped
 let displayKit = null; // built once; displays share its geometry (never dispose a display's geometry)
-export function makeWeaponDisplay(id) {
+function cloneCleanGun(id) {
   if (!displayKit) displayKit = makeViewModels();
-  const src = displayKit.guns[id] || displayKit.guns.rifle, g = src.clone(true); g.visible = true; g.scale.setScalar(2.2); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0);
+  const src = displayKit.guns[id] || displayKit.guns.rifle, g = src.clone(true);
+  const drop = [];
+  g.traverse((c) => { if (c.userData?.isHand || c.userData?.reloadOnly) drop.push(c); });
+  for (const c of drop) c.parent?.remove(c);
+  g.visible = true; g.position.set(0, 0, 0); g.rotation.set(0, 0, 0);
+  return g;
+}
+export function makeWeaponDisplay(id) {
+  const g = cloneCleanGun(id);
+  g.scale.setScalar(2.2);
+  const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
+}
+const TP_CFG = {
+  rifle: [0.88, [0, 0.02, -0.14]], pistol: [0.95, [0, 0.04, -0.18]], chispas: [1.0, [0, 0.03, -0.12]], agujas: [0.95, [0, 0.03, -0.12]],
+  rafaga: [0.8, [0, 0.02, -0.16]], escopeta: [0.82, [0, 0.01, -0.18]], escopetita: [0.95, [0, 0.03, -0.16]], francotirador: [0.76, [0, 0.02, -0.18]],
+  machete: [0.95, [0, 0.02, -0.12]], laser: [0.78, [0, 0.02, -0.12]], cohetes: [0.82, [0.02, 0.08, -0.05]], martillo: [0.92, [0, 0.04, -0.18]], torreta: [0.8, [0, 0.02, -0.12]],
+};
+export function makeThirdPersonGun(id = 'rifle') {
+  const g = cloneCleanGun(id);
+  const [sc, [x, y, z]] = TP_CFG[id] || TP_CFG.rifle;
+  g.scale.setScalar(sc); g.position.set(x, y, z);
   const o = new THREE.Group(); o.add(g); o.userData.shared = true; return o;
 }
 
@@ -694,7 +965,19 @@ export function makeJeep() {
   g.push(painted(new THREE.CylinderGeometry(0.1, 0.12, 0.8, 6).translate(0, 1.5, 1.15), black)); // gun post
   const root = grounded(new THREE.Group(), 1.35, 2.4); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
   const turret = new THREE.Group(); turret.position.set(0, 1.95, 1.15); root.add(turret);
-  turret.add(new THREE.Mesh(mergeGeometries([B(0.3, 0.25, 0.7, 0, 0, -0.1, [0.4, 0.42, 0.25]), painted(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8).rotateX(Math.PI / 2).translate(0, 0.02, -0.75), black), B(0.6, 0.4, 0.04, 0, 0.1, -0.45, [0.4, 0.42, 0.25])]), mat()));
+  const tj = [
+    B(0.28, 0.24, 0.65, 0, 0, -0.05, [0.4, 0.42, 0.25]),
+    B(0.32, 0.06, 0.56, 0, 0.14, -0.05, black),
+    B(0.58, 0.38, 0.04, 0, 0.1, -0.42, [0.4, 0.42, 0.25]),
+    B(0.14, 0.18, 0.22, -0.21, -0.02, -0.02, [0.35, 0.37, 0.22]),
+    B(0.32, 0.04, 0.04, 0, -0.02, 0.32, black),
+  ];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    tj.push(painted(new THREE.CylinderGeometry(0.024, 0.024, 0.85, 8).rotateX(Math.PI / 2).translate(Math.cos(a) * 0.036, 0.02 + Math.sin(a) * 0.036, -0.78), [0.55, 0.57, 0.62]));
+  }
+  tj.push(painted(new THREE.CylinderGeometry(0.072, 0.072, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0.02, -1.1), black));
+  turret.add(new THREE.Mesh(mergeGeometries(tj), mat()));
   return { root, turret };
 }
 
