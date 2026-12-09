@@ -6,7 +6,7 @@ import { refreshTurns } from '../turns/useTurns.js';
 import {
   TRIBES, SIZES, MAP_TYPES, WIN_MODES, EMBASSY_COST, AMBER_SUGAR,
   unitCost, UNITS, TECHS, GATHER, BUILD, ROAD, PICK, SKILLS, BRANCHES,
-  armyCount, atPeace, hasMet, buildCost, buildPop, canGather, canResearch, gatherPop,
+  armyCount, atPeace, hasMet, buildCost, buildName, buildPop, canGather, canResearch, gatherPop,
   statsOf, unitOf, canUse, picksFor, canBuild, maxHp, reachable, targets, strike,
   canCapture, canExamine, canInfiltrate, canConvert, convertTargets, canDisband, disbandRefund,
   canHeal, healAmount, isSieged, connectedMounds, unitAt, has, techCost, landlord,
@@ -525,10 +525,10 @@ function Colonies({ v, my = false, busy = false, onAct = null }) {
 function newsLine(e, v) {
   const own = (n) => `${n}'${n.endsWith('s') ? '' : 's'}`;
   const who = e.p >= 0 ? (v.seats[e.p]?.name || 'Someone') : 'Something in the fog';
-  const U = (t) => UNITS[t]?.name.toLowerCase() || 'bug';
+  const U = (t, p) => (v.seats?.[p]?.tribe ? unitOf(v.seats[p].tribe, t)?.name.toLowerCase() : null) || UNITS[t]?.name.toLowerCase() || 'bug';
   if (e.k === 'attack') {
-    const atk = e.fromFog || e.p < 0 ? 'Something in the fog' : `${own(who)} ${U(e.type)}`;
-    const def = e.toFog || e.foe < 0 ? 'something in the fog' : `${e.foe === v.me ? 'your' : own(v.seats[e.foe]?.name || 'someone')} ${U(e.foeType)}`;
+    const atk = e.fromFog || e.p < 0 ? 'Something in the fog' : `${own(who)} ${U(e.type, e.p)}`;
+    const def = e.toFog || e.foe < 0 ? 'something in the fog' : `${e.foe === v.me ? 'your' : own(v.seats[e.foe]?.name || 'someone')} ${U(e.foeType, e.foe)}`;
     return `${atk} hit ${def} for ${e.dmg}${e.killed ? ' (KO)' : e.died ? ' and died' : ''}.`;
   }
   if (e.k === 'capture') return `${who} took ${e.from === v.me ? 'your mound' : 'a mound'}.`;
@@ -537,8 +537,8 @@ function newsLine(e, v) {
   if (e.k === 'peace_offer') return `${who} offered ${e.foe === v.me ? 'you' : v.seats[e.foe]?.name || 'someone'} a Peace Treaty.`;
   if (e.k === 'peace_respond') return `${who} ${e.accept ? 'accepted' : 'declined'} ${e.from === v.me ? 'your' : `${own(v.seats[e.from]?.name || 'a')}`} Peace Treaty.`;
   if (e.k === 'peace_break') return `${who} broke Peace Treaty with ${e.foe === v.me ? 'you' : v.seats[e.foe]?.name || 'someone'}!`;
-  if (e.k === 'left') return `${who} walked off.`;
-  if (e.k === 'train') return `${who} ${e.brood ? 'hatched' : 'trained'} a ${U(e.type)}.`;
+  if (e.k === 'left') return v.seats?.[e.p]?.tribe === 'steeze' ? `${who} boarded the flight to SFO.` : `${who} walked off.`;
+  if (e.k === 'train') return `${who} ${e.brood ? 'hatched' : 'trained'} a ${U(e.type, e.p)}.`;
   if (e.k === 'clear') return `${who} cleared a tile.`;
   if (e.choice === 'giant') return `${who} raised ${v.seats[e.p]?.hero?.name || 'a behemoth'}.`;
   return null;
@@ -1318,7 +1318,13 @@ function Game({ v, setV }) {
         {v.status === 'over' && !peek && (
           <div className="co-over" role="status" data-test="colonia-over">
             <b>{v.result.winner === me ? 'Victory!' : `${v.seats[v.result.winner]?.name || 'Nobody'} wins.`}</b>
-            <span>{v.result.reason === 'score' ? `On Glory after ${g.maxTurns} turns.` : 'Last capital standing.'}</span>
+            <span>
+              {v.result.reason === 'score'
+                ? `On Glory after ${g.maxTurns} turns.`
+                : v.seats[v.result.winner]?.tribe === 'steeze'
+                  ? '"Run over my head, we actually won."'
+                  : 'Last capital standing.'}
+            </span>
             {v.result.xp && (v.result.xp.xp > 0
               ? <span className="co-xp">+{v.result.xp.xp} XP for <b>{v.result.xp.name}</b>{v.result.xp.levelAfter > v.result.xp.levelBefore ? ` (Lv ${v.result.xp.levelBefore} → ${v.result.xp.levelAfter}!)` : ''}</span>
               : v.result.xp.capped && <span className="co-xp">Daily XP cap reached for {v.result.xp.name}.</span>)}
@@ -1368,7 +1374,7 @@ function Game({ v, setV }) {
             <div className="co-drawer-picks">
               {picksFor(due.picks[0]).map((c) => {
                 const pushed = c === 'giant' && !!dueBlocker;
-                const info = describePickChoice(c, v.seats[me]?.hero, pushed);
+                const info = describePickChoice(c, v.seats[me]?.hero, pushed, tribeOf(me));
                 return (
                   <span key={c} className="co-tip-anchor co-pick-wrap" {...tipProps(info)}>
                     <button
@@ -1445,8 +1451,8 @@ function Game({ v, setV }) {
                   {mine?.chain && <span className="co-chain">Chain kill!</span>}
                   {mine?.rebel && <span className="co-chain">Rebel</span>}
                   {mine && canExamine(g, mine) && (
-                    <button type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'examine', id: mine.id })} {...tipProps({ title: 'Examine Ancient Husk', statsLine: 'Claims 10 🍬, free tech, +3 pop, Scout Fly, or Veteran', lines: ['Consumes this bug’s move and attack for the turn.'] })}>
-                      Examine Ruin
+                    <button type="button" className="co-btn small primary" disabled={busy} onClick={() => act({ k: 'examine', id: mine.id })} {...tipProps({ title: tribeOf(me) === 'steeze' ? 'Van Deposit' : 'Examine Ancient Husk', statsLine: 'Claims 10 🍬, free tech, +3 pop, Scout Fly, or Veteran', lines: ['Consumes this bug’s move and attack for the turn.'] })}>
+                      {tribeOf(me) === 'steeze' ? 'Van Deposit' : 'Examine Ruin'}
                     </button>
                   )}
                   {mine && t?.res === 'amber' && (TRIBES[P.tribe]?.perk === 'skater' || has(g, me, 'raft')) && (
@@ -1465,13 +1471,13 @@ function Game({ v, setV }) {
                     </button>
                   ))}
                   {mine && canDisband(g, mine) && (
-                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'disband', id: mine.id }, () => setSel(null))} {...tipProps({ title: 'Disband Bug', statsLine: `Refunds +${disbandRefund(g, mine)} 🍬 sugar`, lines: ['Wings lets an unacted bug scatter back into sugar.'] })}>
-                      Disband (+🍬{disbandRefund(g, mine)})
+                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'disband', id: mine.id }, () => setSel(null))} {...tipProps({ title: tribeOf(me) === 'steeze' ? 'Flight to SFO' : 'Disband Bug', statsLine: `Refunds +${disbandRefund(g, mine)} 🍬 sugar`, lines: [tribeOf(me) === 'steeze' ? 'We board in forty minutes. Leaves the sugar on the table.' : 'Wings lets an unacted bug scatter back into sugar.'] })}>
+                      {tribeOf(me) === 'steeze' ? `Flight to SFO (+🍬${disbandRefund(g, mine)})` : `Disband (+🍬${disbandRefund(g, mine)})`}
                     </button>
                   )}
                   {mine && canHeal(g, mine) && (
-                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'heal', id: mine.id })} {...tipProps({ title: 'Rest & Heal', statsLine: `Restores +${healAmount(g, mine)} HP`, lines: ['Uses this bug’s move and attack for the turn. (+4 HP inside your borders, +2 HP outside.)'] })}>
-                      Rest +{healAmount(g, mine)} HP
+                    <button type="button" className="co-btn small" disabled={busy} onClick={() => act({ k: 'heal', id: mine.id })} {...tipProps({ title: tribeOf(me) === 'steeze' ? 'Bug Center (Nurse Hikari)' : 'Rest & Heal', statsLine: `Restores +${healAmount(g, mine)} HP`, lines: [tribeOf(me) === 'steeze' ? '"He’s... all patched up. Thoroughly." (+4 HP inside borders, +2 HP outside.)' : 'Uses this bug’s move and attack for the turn. (+4 HP inside your borders, +2 HP outside.)'] })}>
+                      {tribeOf(me) === 'steeze' ? `Bug Center +${healAmount(g, mine)} HP` : `Rest +${healAmount(g, mine)} HP`}
                     </button>
                   )}
                   {mine && canCapture(g, mine) && (
@@ -1496,7 +1502,7 @@ function Game({ v, setV }) {
                   {!unit && <button type="button" className="co-btn small ghost" aria-label="Close selection drawer" onClick={() => setSel(null)}>✕</button>}
                 </div>
                 <small className="co-subnote">
-                  Next at Lv.{mound.level + 1}: {picksFor(mound.level + 1).map((k) => PICK[k].name).join(' or ')}
+                  Next at Lv.{mound.level + 1}: {picksFor(mound.level + 1).map((k) => describePickChoice(k, v.seats[me]?.hero, false, tribeOf(me))?.title || PICK[k].name).join(' or ')}
                 </small>
                 {my && mound.owner === me && (unit
                   ? <small className="co-subnote">Move the bug off {moundName} to train another.</small>
@@ -1532,11 +1538,11 @@ function Game({ v, setV }) {
                     )}
                     <span>
                       <b>
-                        {t.b ? BUILD[t.b].name
+                        {t.b ? buildName(t.b)
                           : t.res === 'amber' ? 'Sunken Amber'
-                            : t.t === 'forest' && t.res === 'aphid' ? 'Wild Aphids (Woods)'
+                            : t.t === 'forest' && t.res === 'aphid' ? (tribeOf(me) === 'steeze' ? 'Too Sour (Aphids)' : 'Wild Aphids (Woods)')
                               : t.t === 'forest' ? 'Empty Woods'
-                                : G ? G.name
+                                : G ? (tribeOf(me) === 'steeze' && t.res === 'crumb' ? 'Chicken Fingers' : tribeOf(me) === 'steeze' && t.res === 'fish' ? 'Abalone (Reject)' : G.name)
                                   : t.res === 'quartz' ? 'Quartz Mountain'
                                     : t.ruin ? 'Ancient Husk Ruin'
                                       : (t.t === 'water' ? (t.deep ? 'Deep Ocean' : 'Shallow Water') : LAND_NAME[t.t])}
@@ -1570,12 +1576,14 @@ function Game({ v, setV }) {
                   {myLand && G && canGather(g, me) && (() => {
                     const gDesc = describeGatherCard(g, me, sel.x, sel.y);
                     const gPop = gatherPop(g, me, t.res);
+                    const isSt = tribeOf(me) === 'steeze';
+                    const gLabel = isSt ? (t.res === 'crumb' ? 'Chicken Fgr' : t.res === 'aphid' ? 'Send Back' : t.res === 'fish' ? 'No Abalone' : 'Gather') : 'Gather';
                     const gIcon = t.res === 'aphid'
                       ? <AphidSvg />
-                      : <span className="co-med-emoji">{GATHER_ICON[t.res] || '🍎'}</span>;
+                      : <span className="co-med-emoji">{isSt && t.res === 'crumb' ? '🍗' : (GATHER_ICON[t.res] || '🍎')}</span>;
                     return medallionCard(
                       'gather',
-                      'Gather',
+                      gLabel,
                       `+${gPop} food`,
                       G.cost,
                       has(g, me, G.tech),

@@ -133,6 +133,9 @@ body.in-mines { background: #020402; }
 .m-nephew summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .m-shafts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .m-shafts .m-btn, .m-nephew .m-btn { font-size: 20px; padding: 8px 12px; min-height: 44px; }
+.m-shafts .m-btn.m-shaft-sealed { color: #ff8a7a; box-shadow: none; border: 2px dashed rgba(255, 110, 90, .55); opacity: .88; }
+.m-shafts .m-btn.m-shaft-sealed:hover, .m-shafts .m-btn.m-shaft-sealed:focus-visible { background: rgba(180, 30, 20, .22); color: #ffb3a8; border-color: #ff8a7a; }
+.m-sealed-note { margin: 0; font-size: 14px; line-height: 1.2; color: #ff8a7a; letter-spacing: .04em; text-shadow: none; flex: none; }
 .m-rod b { font-size: 1.3em; }
 .m-bucket-status { display: grid; gap: 4px; width: 160px; max-width: 100%; }
 .m-bucket-status .m-bucket { width: 100%; height: 12px; border-width: 1px; padding: 1px; }
@@ -255,6 +258,7 @@ body.in-mines { background: #020402; }
 .m-result.o-aliens .m-art { color: #c9ffe0; }
 .m-result.o-diamonds .m-art { color: #b8f3ff; text-shadow: 0 0 8px rgba(184,243,255,.7); }
 .m-result.o-dud { filter: saturate(.4); }
+.m-result.o-fossil .m-art { color: #f0b24a; text-shadow: 0 0 8px rgba(240,178,74,.55); }
 @media (prefers-reduced-motion: reduce) { .mines, .crt, .glitch::before, .glitch::after, .geiger.hot, .m-result.jackpot .m-pay { animation: none !important; } }
 .m-top > * { white-space: nowrap; }
 .m-result .hazard-bar { justify-self: stretch; }
@@ -431,6 +435,9 @@ body.in-mines { background: #020402; }
 @media (max-width: 700px) { .m-wild { grid-template-columns: 1fr; } .m-wild > *, .m-wild > .m-wild-card { grid-column: 1; grid-row: auto; } .m-wild-card { justify-self: center; } .m-wild-card .bugcard { zoom: .62; } }
 .m-wild-what { margin: 0; color: var(--y); font: 700 15px/1.25 var(--mono); }
 .m-wild .m-dance-name { white-space: normal; }
+.m-wild-have { margin: 0; color: #9fd08a; font: 700 12px/1.25 var(--mono); letter-spacing: .04em; }
+.m-wild-have.new { color: #ffd84a; }
+.m-wild-change { opacity: .8; font-size: .9em; }
 .m-orders .m-dance { min-width: 0; min-height: 52px; font-size: 16px; line-height: 1.35; text-shadow: none; }
 .m-orders .m-dance-name { min-width: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 /* v89 Hall of Doors: behind the mine door. A stone hall, one row of doors (two rows on upright screens), no scroll.
@@ -556,6 +563,7 @@ body.in-mines { background: #020402; }
 @media (prefers-reduced-motion: reduce) { .m-stick-flicker { animation: none; opacity: .35; } }
 /* The Bug Gym: an overworked or juiced guide, in the HUD. */
 .m-gym { color: #ffb37a; font-size: .8em; margin-top: 2px; letter-spacing: .04em; }
+.m-fossil-carry { color: #f0b24a; font-size: .8em; margin-top: 2px; letter-spacing: .04em; }
 .m-gym.hot { color: #ff5a4a; text-shadow: 0 0 6px rgba(255,40,30,.6); animation: m-gym-throb 1.2s ease-in-out infinite; }
 @keyframes m-gym-throb { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .m-gym.hot { animation: none; } }

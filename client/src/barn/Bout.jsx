@@ -14,6 +14,7 @@ import { shouldShowCatchFacts } from '../../../server/engine/bug-facts.js';
 import { TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
 import SteezeShow from './SteezeShow.jsx';
+import { keptLine } from './evoBadge.js';
 import './barn.css';
 
 const EXTRA = { pierce: 'pierce', guard: 'guard', venom: 'venom', weaken: 'weaken', drain: 'drain', spines: 'spines', jam: 'jam', parry: 'guard', interrupt: 'pierce' };
@@ -84,7 +85,7 @@ const pauseMs = (ms) => new Promise((done) => setTimeout(done, ms));
  * A wild bug your bug has knocked out: pick any carried jar tier and chuck it before the bug wakes.
  * Plays 1–2–3 suspense wobbles zoomed onto the tunnel floor: *CLICK!* sparkles or a lid blowout + free swing.
  */
-function Jar({ jar, jarOptions = null, level, onJar, setToss, reduced }) {
+function Jar({ jar, jarOptions = null, yours, level, onJar, setToss, reduced }) {
   const [said, setSaid] = useState(''), [busy, setBusy] = useState(false);
   const ownedOpts = (jarOptions || []).filter((o) => o.have > 0);
   const [pickedId, setPickedId] = useState(() => ownedOpts.find((o) => o.id === 'jar')?.id || ownedOpts[0]?.id || 'jar');
@@ -143,6 +144,7 @@ function Jar({ jar, jarOptions = null, level, onJar, setToss, reduced }) {
   };
   return (
     <div className="bout-jar-wrap" data-test="bout-jar-wrap">
+      {yours !== undefined && <span className={`bout-jar-kept num${yours ? '' : ' new'}`} data-test="jar-kept">{keptLine(yours)}</span>}
       {jarOptions && ownedOpts.length > 0 && (
         <div className="bout-jar-tiers" role="radiogroup" aria-label="Container tier" data-test="bout-jar-tiers">
           {ownedOpts.map((o) => (
@@ -317,7 +319,7 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
           {!waitMode && (
             <>
               <span className={`bout-turn${bout.locked ? ' locked' : ' yours'}`} data-test="bout-turn">
-                {bout.locked ? '✓ Locked' : `Round ${bout.round || 1}${secsLeft ? ` · ${secsLeft}s` : ''}`}
+                {bout.hold ? `Waiting for ${bout.hold.name || 'them'} · ${Math.floor(bout.hold.msLeft / 60e3)}:${String(Math.floor((bout.hold.msLeft % 60e3) / 1000)).padStart(2, '0')}` : bout.locked ? '✓ Locked' : `Round ${bout.round || 1}${secsLeft ? ` · ${secsLeft}s` : ''}`}
               </span>
               {queue.length
                 ? <button type="button" className="bout-pick" onClick={() => line(() => [])} aria-label={`Clear ${name(queue[0])}`} data-test="bout-queued">{name(queue[0])} <span aria-hidden="true">×</span></button>
@@ -386,7 +388,7 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
               </button>
             );
           })}
-          {!canSwapSquad && <p className="small muted bout-squad-note">{party.length <= 1 ? 'Bring more level-1+ stall bugs to tag in.' : 'Staked wager bouts stay strict 1v1.'}</p>}
+          {!canSwapSquad && <p className="small muted bout-squad-note">{'A bout is one bug each. A Grudge Match brings more.'}</p>}
         </div>
       )}
       {deck === 'bag' && (
@@ -528,7 +530,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
               <div className={`barn-bar hp ${hidden ? 'dark' : pct <= 25 ? 'low' : pct <= 50 ? 'mid' : ''}`} role="progressbar" aria-label={hidden ? `${c.name} health: too dark to see` : `${c.name} health`} aria-valuemin={0} aria-valuemax={maxHp[i]} aria-valuenow={hidden ? undefined : hp[i]}>
                 <b className="ghost" style={{ width: `${pct}%` }} /><i style={{ width: `${pct}%` }} />
               </div>
-              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{live && bout.gritMax && c.species !== 'steeze' && <span className={`bout-grit${(bout.grit?.[i] || 0) >= bout.gritMax ? ' full' : ''}`} data-test={i === 0 ? 'bout-grit' : 'bout-grit-foe'} title="Grit: fills on hits taken, counters, and interrupts">⚡{'●'.repeat(bout.grit?.[i] || 0)}{'○'.repeat(Math.max(0, (bout.gritMax || 3) - (bout.grit?.[i] || 0)))}</span>}{fav === i && !(bout.dark && live) && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
+              <span className="small num bout-hp">{hidden ? <span data-test="bout-dark">?? / {maxHp[i]} HP · too dark to see</span> : <>{hp[i]} / {maxHp[i]} HP</>}{live && bout.gritMax && c.species !== 'steeze' && <span className={`bout-grit${(bout.grit?.[i] || 0) >= bout.gritMax ? ' full' : ''}`} data-test={i === 0 ? 'bout-grit' : 'bout-grit-foe'} title="Grit: fills on hits taken, counters, and interrupts">⚡{'●'.repeat(bout.grit?.[i] || 0)}{'○'.repeat(Math.max(0, (bout.gritMax || 3) - (bout.grit?.[i] || 0)))}</span>}{fav === i && !(bout.dark && live) && bout.format !== 'challenge' && <span className="bout-fav" data-test="bout-favoured">favoured {i ? 100 - mine : mine}%</span>}{live && edge(typeOf(c.species), typeOf(fighters[1 - i].species)) > 0 && <em className="bout-chip edge" data-test="bout-edge">type edge</em>}{i === 0 && c.lunch && !snackUsed && <em className="bout-chip lunch" data-test="bout-lunch">🍱 +{c.lunch.heal}% HP</em>}{STATUS.filter(([k]) => status?.[i][k]).map(([k, label]) => <em key={k} className={`bout-chip ${k}`}>{typeof label === 'function' ? label(status[i][k]) : label}</em>)}</span>
             </div>
           );
         })}
@@ -555,7 +557,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         </div>
         {toss && <Toss toss={toss} />}
         {done && bout.rage && <div className={`bout-rage${reduced ? ' still' : ''}`} role="alert" data-test="bout-rage"><strong>ROID RAGE</strong><span>{bout.you.name} saw red</span><small>The {bout.rage.killed} is not getting up. Ever.</small></div>}
-        {done && bout.jar && onJar && <Jar jar={bout.jar} jarOptions={bout.jarOptions} level={bout.them.level} onJar={onJar} setToss={setToss} reduced={reduced} />}
+        {done && bout.jar && onJar && <Jar jar={bout.jar} jarOptions={bout.jarOptions} yours={bout.yours} level={bout.them.level} onJar={onJar} setToss={setToss} reduced={reduced} />}
       </div>
       <div className="bout-line" aria-live="polite" data-test="bout-line">{done ? <>
         <b>{bout.verdict || verdictLine(bout)}</b>

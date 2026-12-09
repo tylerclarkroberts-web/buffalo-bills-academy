@@ -3,7 +3,7 @@
 
 import {
   BRANCHES, BUILD, GATHER, PICK, ROAD, TECHS, TRIBES, UNITS,
-  armyCount, boosterPer, buildCost, buildPop, canGather, canResearch, connectedMounds, countsForBooster,
+  armyCount, boosterPer, buildCost, buildName, buildPop, canGather, canResearch, connectedMounds, countsForBooster,
   dist, gatherPop, has, income, isSieged, landlord, marketSugar, maxHp, moundsOf, picksFor, score,
   statsOf, techCost, templeLevel, templeScore, unitAt, unitCap, unitCost, unitOf,
 } from '../../../server/colonia/rules.js';
@@ -41,6 +41,22 @@ export const UNIT_FLAVOR = {
   scout: 'All eyes, fast legs, allergic to fistfights.',
   cloak: 'Quiet wings, sharp steel, terrible houseguest.',
   giant: 'An absolute unit raised from your level-5 mound.',
+};
+
+export const STEEZE_UNIT_FLAVOR = {
+  grunt: 'Dressed like a catalogue. "Run over my head."',
+  shield: 'Fresh white polo. Has never ordered off the regular menu.',
+  stinger: 'Bad news for anything proud of its legs.',
+  borer: 'Takes six strokes in a bunker and still demands a mulligan.',
+  nurse: '"He’s... all patched up. Thoroughly." Easy, Nurse. Your cap’s on crooked.',
+  mystic: 'Discusses politics at the turn until your unit switches teams.',
+  spitter: 'Rejects three appetizers at Burma Love in a single volley.',
+  hopper: 'Still carries his bag while STEEZE inspects his own calves.',
+  bomber: 'Six hundred dollars of driver. "I PAID for lessons."',
+  reaper: '"WHO. Who puts SHOES in plunge."',
+  scout: 'Drives onto the green looking for the lost rental van deposit.',
+  cloak: 'Already boarded the flight to SFO forty minutes ago.',
+  giant: '"I am the worst one here, and I’m a ten."',
 };
 
 const TERRAIN_INFO = {
@@ -121,7 +137,11 @@ export function describeUnitCard(g, me, type, myUnitCount = 0) {
   const cost = unitCost(g, me, type);
   const cap = unitCap(g, me);
   const statsLine = `${U.atk ? `Atk ${U.atk}` : 'No Atk'} · Def ${U.def} · Move ${U.move}${U.atk ? ` · Range ${U.range}` : ''} · ${U.hp} HP`;
-  const lines = U.skills.map((k) => SKILL_DETAIL[k]).filter(Boolean);
+  const lines = U.skills
+    .map((k) => (k === 'mend' && P.tribe === 'steeze'
+      ? 'Mend: Nurse Hikari heals friendly bugs beside her +5 HP at end of turn (an involved procedure).'
+      : SKILL_DETAIL[k]))
+    .filter(Boolean);
   let disabledWhy = '';
   if (myUnitCount >= cap) {
     disabledWhy = TRIBES[P.tribe]?.perk === 'parasite'
@@ -136,7 +156,7 @@ export function describeUnitCard(g, me, type, myUnitCount = 0) {
     statsLine,
     lines,
     disabledWhy,
-    flavor: UNIT_FLAVOR[type] || '',
+    flavor: (P.tribe === 'steeze' && STEEZE_UNIT_FLAVOR[type]) || UNIT_FLAVOR[type] || '',
   };
 }
 
@@ -154,14 +174,27 @@ export function describeGatherCard(g, me, x, y) {
   if (blocked) disabledWhy = 'Louse Delegation cannot gather food.';
   else if (needTech) disabledWhy = `Research ${TECHS[G.tech].name} first.`;
   else if (P.sugar < G.cost) disabledWhy = `Need 🍬${G.cost} sugar (you have 🍬${P.sugar}).`;
+  const isSteeze = P.tribe === 'steeze';
+  const targetMound = m ? cityName(g.nameSeed || 1, m.x, m.y, g.tiles[m.y * g.size + m.x]?.c || 'ants', m.cap >= 0) : 'this mound';
+  const steezeCopy = isSteeze
+    ? (t.res === 'crumb'
+      ? { title: 'Order Chicken Fingers', note: `The only dish on the menu STEEZE will touch (+${pop} food to ${targetMound}).` }
+      : t.res === 'aphid'
+        ? { title: 'Send Back Menu', note: `Too sour. Squanto finishes the plate (+${pop} food to ${targetMound}), leaving Empty Woods.` }
+        : t.res === 'fish'
+          ? { title: 'Reject Abalone', note: `Skidded a $40 Abalone off the Sardine Factory bill (+${pop} food to ${targetMound}).` }
+          : { title: `Gather ${G.name}`, note: `Fine. This one. Run over my head, it’s good (+${pop} food to ${targetMound}).` })
+    : null;
   const lines = [
-    G.name === 'Aphids'
-      ? `Milks the golden honeydew aphids (+${pop} food), leaving Empty Woods you can still tap for sap or pave with a Trail.`
-      : `Adds +${pop} food to ${m ? cityName(g.nameSeed || 1, m.x, m.y, g.tiles[m.y * g.size + m.x]?.c || 'ants', m.cap >= 0) : 'this mound'} once.`,
+    steezeCopy
+      ? steezeCopy.note
+      : G.name === 'Aphids'
+        ? `Milks the golden honeydew aphids (+${pop} food), leaving Empty Woods you can still tap for sap or pave with a Trail.`
+        : `Adds +${pop} food to ${targetMound} once.`,
     ...(growsTo ? [`Levels up mound to Lv.${growsTo} and unlocks a reward choice!`] : []),
   ];
   return {
-    title: `Gather ${G.name}`,
+    title: steezeCopy ? steezeCopy.title : `Gather ${G.name}`,
     badge: `🍬${G.cost}`,
     statsLine: `+${pop} food${growsTo ? ` · ⬆ Lv.${growsTo}!` : ''}`,
     lines,
@@ -257,9 +290,32 @@ export function describeRoadCard(g, me) {
   };
 }
 
-export function describePickChoice(choice, hero = null, occupied = false) {
+const STEEZE_PICK_OVERRIDE = {
+  shop: { title: 'Pro Shop', gives: '+1 sugar a turn', lines: ['Pays +1 🍬 sugar per turn in pro-shop tips.', 'Counts toward total income as long as the mound is not sieged.'] },
+  scout: { title: 'Tee Box View', gives: 'Shows the land all around', lines: ['Reads the back nine across an 11×11 radius around this mound immediately.'] },
+  wall: { title: 'Unpacked Golf Bag', gives: 'A bug inside is far harder to hurt', lines: ['STEEZE unpacked his golf bag here. The stall is his now (3× defense cover).'] },
+  hoard: { title: 'Hoard Wealth', gives: '+5 sugar now', lines: ['Zero-damage boutique flourish: pockets +5 🍬 sugar straight into your stash.'] },
+  grow: { title: 'Chicken Fingers', gives: '+3 food', lines: ['Will eat only chicken fingers at the restaurant (+3 food immediately).'] },
+  borders: { title: 'Claim Stall 4', gives: 'Bumps the stall wider', lines: ['Walks straight into Stall 4 and expands borders from 3×3 to 5×5.'] },
+  park: { title: 'Calf Monument', gives: '+1 sugar a turn, +250 score', lines: ['His calves have been described, at length, by STEEZE (+1 🍬/t & +250 score).'] },
+  giant: { title: 'Catalogue STEEZE', gives: 'Level-10 catalogue unit, free', lines: ['Steps off the back nine dressed like a catalogue (40 HP · Atk 5 · Def 4).'] },
+};
+
+export function describePickChoice(choice, hero = null, occupied = false, tribe = null) {
   const P = PICK[choice];
   if (!P) return null;
+  if (tribe === 'steeze' && STEEZE_PICK_OVERRIDE[choice]) {
+    const ov = STEEZE_PICK_OVERRIDE[choice];
+    return {
+      icon: PICK_ICON[choice] || '★',
+      title: ov.title,
+      summary: ov.gives,
+      lines: choice === 'giant' && occupied
+        ? [...ov.lines, 'Pushes whoever was standing there onto an adjacent open tile.']
+        : ov.lines,
+      disabledWhy: '',
+    };
+  }
   const details = {
     shop: ['Permanent +1 🍬 sugar income every turn from this mound.', 'Counts toward total income as long as the mound is not sieged.'],
     scout: ['Clears fog in an 11×11 radius around this mound immediately.', 'Great for spotting neutral mounds, ruins, and rival borders.'],
@@ -433,15 +489,20 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
     if (B.market) badges.push(`+${marketSugar(g, x, y)} 🍬/t`);
     if (B.temple) badges.push(`Lv.${templeLevel(g, t)} · +${templeScore(g, t)} pts`);
     if (B.score) badges.push(`+${B.score} pts`);
+  } else if (t.b) {
+    title = buildName(t.b);
+    badges.push('Closed');
   } else if (t.res === 'amber') {
     title = 'Sunken Amber';
     badges.push('Haul for +8 🍬 sugar');
   } else if (t.t === 'forest' && t.res === 'aphid') {
-    title = 'Wild Aphids (Woods)';
-    badges.push(canGather(g, me) ? `Gather 🍬${G.cost} → +${gatherPop(g, me, t.res)} food` : 'Cannot gather');
+    title = g.players[me]?.tribe === 'steeze' ? 'Too Sour (Aphids)' : 'Wild Aphids (Woods)';
+    badges.push(canGather(g, me) ? `${g.players[me]?.tribe === 'steeze' ? 'Send Back' : 'Gather'} 🍬${G.cost} → +${gatherPop(g, me, t.res)} food` : 'Cannot gather');
   } else if (G) {
-    title = `${G.name} on ${title}`;
-    badges.push(canGather(g, me) ? `Gather 🍬${G.cost} → +${gatherPop(g, me, t.res)} food` : 'Cannot gather');
+    const isSt = g.players[me]?.tribe === 'steeze';
+    const gLabel = isSt && t.res === 'crumb' ? 'Chicken Fingers' : isSt && t.res === 'fish' ? 'Abalone (Reject)' : G.name;
+    title = `${gLabel} on ${title}`;
+    badges.push(canGather(g, me) ? `${isSt && t.res === 'crumb' ? 'Order' : 'Gather'} 🍬${G.cost} → +${gatherPop(g, me, t.res)} food` : 'Cannot gather');
   } else if (t.t === 'forest') {
     title = 'Empty Woods';
   } else if (t.res === 'quartz') {
@@ -482,7 +543,7 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   else if (t.b === 'port') details.push('Friendly bugs step here to board a Raft and link mounds across water.');
   else if (t.b === 'buoy') details.push('Links mounds across up to 5 water tiles.');
   else if (t.b === 'snare') details.push('Stops any rival bug that walks onto this woods tile.');
-  else if (t.b === 'lamproom') details.push(`Reveals the land ${B.reveal} tiles around it.`);
+  else if (t.b && !B) details.push('Shut in the colony rebalance. Still standing. Keeps the food it already gave.');
   else if (t.t === 'forest' && t.res === 'aphid' && !t.b) {
     details.push('Golden honeydew aphids in a forest clearing. Gather once (+2 food, needs Ranching); leaves Woods behind. Ends a bug’s walk without a Trail.');
   } else if (t.t === 'forest' && !t.res && !t.b) {

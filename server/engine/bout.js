@@ -74,7 +74,7 @@ function initCombatant(c) {
   const evo = Number(c.evo) || 0;
   const rarity = c.plain ? 0 : rarityOf(c.species);
   const battle = battleFor(c.species, lvl, c.legacyAbilities, c.battle, evo);
-  const stats = combatStats(lvl, c.species, c.plain ? 0 : evo);
+  const stats = combatStats(lvl, c.species, c.plain ? 0 : evo, Boolean(c.plain));
   const stance = STANCES[battle.stance];
   const state = {
     c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), rarity, evo: c.plain ? -1 : evo,
@@ -91,7 +91,7 @@ function initCombatant(c) {
     popped: false, spots: 0, regen: 0, flashed: false, again: false, met: false, grip: false, sung: false,
     moulted: false, jumped: false, landed: 0, sprays: 0, burst: false,
   };
-  const mHp = Math.round(stats.maxHp * (1 + trainedOf(c)) * (1 + bulkOf(c)) * (state.t === 'heteropteryx' ? 1 + TRAIT.heavy : 1));
+  const mHp = Math.round(stats.maxHp * (1 + trainedOf(c)) * (1 + bulkOf(c))); // 65 Grams is already in stats.maxHp
   const h = Number(c.health);
   const curHp = Number.isFinite(h) && h < 100 ? Math.max(1, Math.ceil((mHp * Math.max(0, h)) / 100)) : mHp;
   return { state, maxHp: mHp, hp: curHp };
@@ -216,6 +216,8 @@ function aim(S, by, move, attacks, globalTurn = S.turn, opts = {}) {
   if (s.t === 'melanophila' && S.hp[foe] < S.maxHp[foe] / 2) acc += TRAIT.heat;
   if (s.t === 'dytiscus' && s.grip) acc += TRAIT.grip;
   if (s.t === 'myrmeleon' && target.attacks >= 3) acc += TRAIT.pit;
+  if (s.t === 'isotelus') acc += TRAIT.calcite;
+  if (target.t === 'chimerarachne') acc -= TRAIT.flagellum;
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
   return ((attacks === 1 && has(s, 'whistle')) || ball(s, ownTurn)) ? 1 : Math.max(0.55, Math.min(1, acc));
 }
@@ -272,6 +274,13 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   if (target.t === 'solenopsis' && theirs > 0.5) mult *= 1 - TRAIT.raft;
   if (target.t === 'arachnocampa') mult *= 1 - TRAIT.thread * Math.min(30, attacks - 1);
   if (target.t === 'odontomachus' && !target.jumped && theirs < 0.5) mult *= 1 - TRAIT.jump;
+  if (target.t === 'arthropleura' && !target.jumped && theirs < 0.5) mult *= 1 - TRAIT.exuvium;
+  if (s.t === 'titanomyrma' && mine > 0.5) mult *= 1 + TRAIT.queen;
+  if (s.t === 'pseudopulex' && target.guard > 0) mult *= 1 + TRAIT.stylet;
+  if (s.t === 'jaekelopterus' && s.landed === 0) mult *= 1 + TRAIT.chelicera;
+  if (s.t === 'pulmonoscorpius' && target.venom) mult *= 1 + TRAIT.daylight;
+  if (target.t === 'hallucigenia' && theirs > 0.5) mult *= 1 - TRAIT.coneSpines;
+  if (s.t === 'anomalocaris' && !(target.guard > 0)) mult *= 1 + TRAIT.radiodont;
   if (target.t === 'dasymutilla' && s.venom) mult *= 1 - TRAIT.pain;
   if (s.t === 'colobopsis') mult *= 1 - TRAIT.minor;
   if (target.t === 'ampulex' && target.landed >= 2) mult *= 1 - TRAIT.sting * (s.t === 'gromphadorhina' ? 2 : 1);
@@ -588,7 +597,6 @@ export function stepBout(S, choice0, choice1) {
       const moveHeal = Math.min(maxHp[by] - hp[by], Math.round(move.heal * s.stats.damageMultiplier * (surged ? 1.5 : 1)));
       hp[by] += moveHeal; healed += moveHeal;
       detail = `recovers ${healed} HP${surged ? ' in a Grit Surge' : ''}`;
-      if (s.t === 'helicopsyche') { s.guard = TRAIT.caseGuard; s.guardLeft = 1; addTrait(by, 'Coiled Case'); detail += ' and coils into its case'; }
     } else if (move.effect === 'bounce') {
       s.bounce = move.bounce; detail = 'braces. Whatever is thrown at it next is coming straight back';
     } else if (move.effect === 'parry') {
@@ -611,6 +619,7 @@ export function stepBout(S, choice0, choice1) {
         const masked = target.t === 'acanthaspis' && target.mask;
         const roll = rollOf();
         const leaps = target.t === 'odontomachus' && !target.jumped && hp[foe] < maxHp[foe] / 2;
+        const sheds = target.t === 'arthropleura' && !target.jumped && hp[foe] < maxHp[foe] / 2;
         const foeAct = by === first ? planned[second] : null;
         const foeMove = foeAct?.kind === 'move' ? foeAct.move : null;
         const caught = !!(move.effect === 'interrupt' && foeMove && !foeAct.flinched && foeMove.id !== 'basic' && !['flourish', 'parry', 'bounce', 'interrupt'].includes(foeMove.effect));
@@ -667,6 +676,7 @@ export function stepBout(S, choice0, choice1) {
         if (masked) detail += `; ${target.c.name}'s corpse mask takes some of it`;
         if (stood) detail += `; ${target.c.name} ${stood} at 1 HP`;
         if (leaps) { target.jumped = true; addTrait(foe, 'Escape Jump'); detail += `; ${target.c.name} flings itself clear of most of it`; }
+        if (sheds) { target.jumped = true; addTrait(foe, 'Segmented Exuvium'); detail += `; ${target.c.name} sheds a plate under the blow`; }
         if (target.t === 'peruphasma' && target.sprays < 2 && hp[foe] > 0) {
           target.sprays++; addTrait(foe, 'Sprays When Disturbed');
           detail += `; ${target.c.name} sprays it in the eyes for ${hurt(by, scaleHp(TRAIT.spray, target.stats.damageMultiplier))}`;
@@ -712,7 +722,7 @@ export function stepBout(S, choice0, choice1) {
       target.spines = 0;
       s.weaken = 1;
       if (hit && move.id !== 'basic' && target.t === 'sphaerocoris') { s.weaken = 1 - TRAIT.smell; addTrait(foe, 'Nasty Smell'); }
-      if (move.effect === 'guard') { s.guard = move.guard; s.guardLeft = s.t === 'umbonia' ? 2 : 1; detail += ' and raises a guard'; }
+      if (move.effect === 'guard') { const coiled = s.t === 'helicopsyche'; s.guard = coiled ? Math.max(move.guard, TRAIT.caseGuard) : move.guard; s.guardLeft = s.t === 'umbonia' ? 2 : 1; if (coiled) addTrait(by, 'Coiled Case'); detail += coiled ? ' and coils into its case' : ' and raises a guard'; }
       if (move.effect === 'spines') { s.spines = move.spines; detail += ' and raises its spines'; }
       detail = bounced ? `bounces off ${target.c.name} and comes straight back for ${back}${detail}`
         : hit ? `deals ${dmg} damage${critical ? ' (CRITICAL!)' : ''}${detail}`
@@ -759,8 +769,12 @@ export function stepBout(S, choice0, choice1) {
     }
   }
   S.by = effSpd(0) >= effSpd(1) ? 0 : 1;
-  if (hp[0] <= 0 || hp[1] <= 0 || S.turn >= MAX_ROUNDS) {
-    const score = hp[0] * maxHp[1] - hp[1] * maxHp[0];
+  // Squad against squad gets the bell once per bug a side; one bug on either side (every bout, wild and Circuit fight) is the plain 30.
+  const sizes = S.party ? S.party.map((p) => p.length) : [1, 1], bell = MAX_ROUNDS * Math.min(...sizes);
+  if (hp[0] <= 0 || hp[1] <= 0 || S.turn >= bell) {
+    // At the bell the side with more bugs standing has it; level on that, the bugs in the ring are compared as ever.
+    const standing = [0, 1].map((k) => (sizes[k] > 1 ? S.party[k].filter((e) => e.hp > 0).length : hp[k] > 0 ? 1 : 0));
+    const score = Math.min(...sizes) > 1 && standing[0] !== standing[1] ? standing[0] - standing[1] : hp[0] * maxHp[1] - hp[1] * maxHp[0];
     S.over = true; S.winner = score === 0 ? null : score > 0 ? 0 : 1;
   }
   return rounds.slice(from);

@@ -168,7 +168,7 @@ test('watched KO auto-swaps squadmate, unwatched sim does not, and Barn.keepHeal
   assert.equal(list.length, 2, 'alice has 2 standing squad bugs');
   assert.equal(lead.party.length, 2);
 
-  // Free Barn bout ($0 stakes) enables squads; staked Barn bout keeps strict 1v1
+  // A Barn bout is one bug each, money on it or not; only a player challenge brings the squad
   const f1Spec = barn.fighter(p1, lead1);
   const f2Spec = barn.fighter(p2, lead2);
   barn.startFight('free-bout', [
@@ -176,8 +176,8 @@ test('watched KO auto-swaps squadmate, unwatched sim does not, and Barn.keepHeal
     { player: store.players[p2], pen: lead2, fighter: f2Spec },
   ], [0, 0], false, p1);
   const freeFight = fights.get('free-bout');
-  assert.deepEqual(freeFight.squadEnabled, [true, true]);
-  assert.equal(freeFight.S.party[0].length, 2);
+  assert.deepEqual(freeFight.squadEnabled, [false, false]);
+  assert.equal(freeFight.S.party[0].length, 1);
   fights.finish(freeFight, 0, 'forfeit');
 
   barn.startFight('staked-bout', [

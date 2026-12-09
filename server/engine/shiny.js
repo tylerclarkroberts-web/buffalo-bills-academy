@@ -40,6 +40,15 @@ export const SHINY_PALS = {
   phanaeus: ['#140418', '#5a1270', '#b828c8', '#ff88f8', '#5af0ff'],     // Iridescent prism
   chrysochroa: ['#1a060c', '#7a1632', '#d8325a', '#ff98a8', '#ffe85a'],  // Ruby-gold jewel
   menacanthus: ['#0c1408', '#385c1a', '#70b83a', '#c8ff80', '#ffd84a'],  // Radioactive lime turkey louse
+  arthropleura: ['#08101c', '#183668', '#2e68c4', '#86c2ff', '#ffe04a'], // Sapphire-cobalt & gold coal-train
+  isotelus: ['#141210', '#58524a', '#b6aca0', '#f4efe6', '#ff4a7a'],     // Ivory-calcite & ruby lens trilobite
+  hallucigenia: ['#161004', '#624610', '#be8c22', '#ffe078', '#5ef8ff'], // Gilded-gold & electric-opal spines
+  titanomyrma: ['#04160e', '#105838', '#1ea86a', '#7cf4b8', '#ffd84a'],  // Imperial jade-emerald queen
+  pseudopulex: ['#080c1c', '#1e2c74', '#3a54cc', '#94b0ff', '#ff4a68'],  // Midnight-cobalt & neon-blood flea
+  chimerarachne: ['#141418', '#4a4a5c', '#9c9cb4', '#f0f2ff', '#ff2e68'], // Albino ghost-silk & crimson spider
+  jaekelopterus: ['#1a0c04', '#6c3210', '#c8621c', '#ffb866', '#5af6ff'], // Bronze-leviathan & cyan claw
+  pulmonoscorpius: ['#14061c', '#4c186e', '#9234cc', '#df92ff', '#ffe84a'], // Amethyst-void & gold stinger
+  anomalocaris: ['#061616', '#125458', '#20a0a4', '#80f4f0', '#ffb83a'], // Bioluminescent abyssal-cyan radiodont
 };
 
 const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];

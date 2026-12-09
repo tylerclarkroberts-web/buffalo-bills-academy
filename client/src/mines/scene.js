@@ -28,15 +28,13 @@ export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
 const BUG_GLOW = 1.6; // a bug billboard's own light at rest
 const LAMP_BEAT_S = 1 / 12; // the headlamp's sputter, dips and jitter change at most this often, whatever the frame rate
 
-// How each shaft looks, in elevator order (7, 8, 12, Earl's Level): the deeper the permit, the worse the place.
-// `rock` multiplies the grey speckle in the wall and floor textures. The acid stays green everywhere. How far you
+// How each shaft looks, in elevator order (Shaft 7, Shaft 13): deeper is darker and blood-red.
+// `rock` multiplies the grey speckle in the wall and floor textures. The acid stays green in Shaft 7 and turns red in Shaft 13. How far you
 // can see is the caller's business (fogFar, lampReach): a headlamp changes that, never the colour of the rock.
 // `acid` is the colour the shaft's acid leans toward: still acid-green, with something of the rock in it.
 const LOOKS = [
   { bg: '#020402', ambient: '#3a5a2a', ambientI: 0.55, lamp: '#d9ffc2', rock: [1, 1.1, 0.9], rockBase: '#1b1f18', floorBase: '#10130e', ceil: '#7a8a70', beam: '#3b2f1d' },
-  { bg: '#010405', ambient: '#1f4a55', ambientI: 0.42, acid: '#4fd0ff', lamp: '#c8f2ff', rock: [0.7, 1.05, 1.2], rockBase: '#141d20', floorBase: '#0b1113', ceil: '#6a868c', beam: '#2a2c26' }, // damper
-  { bg: '#050301', ambient: '#5e4318', ambientI: 0.3, acid: '#ffc832', lamp: '#ffe2a8', rock: [1.45, 1.05, 0.5], rockBase: '#231a0e', floorBase: '#150f08', ceil: '#8a7350', beam: '#2e2416' }, // sulphur
-  { bg: '#050101', ambient: '#571a1a', ambientI: 0.18, acid: '#ff4a2a', lamp: '#ffc4b0', rock: [1.5, 0.45, 0.45], rockBase: '#200d0d', floorBase: '#120707', ceil: '#7a4a4a', beam: '#1c1210' }, // Earl's
+  { bg: '#050101', ambient: '#571a1a', ambientI: 0.22, acid: '#ff4a2a', lamp: '#ffc4b0', rock: [1.5, 0.45, 0.45], rockBase: '#200d0d', floorBase: '#120707', ceil: '#7a4a4a', beam: '#1c1210' },
 ];
 
 /** A shaft's own shade of acid: the usual green pulled part of the way toward the shaft's colour. */
@@ -880,6 +878,73 @@ export class MineScene {
     if (e.gone === 1) { e.group.position.y = a * 1.1; e.group.scale.setScalar(1 - a * 0.7); } else { e.group.position.y = -a * 0.45; e.light.intensity = 2.2 * (1 - a); }
     if (a >= 1) e.group.visible = false;
   }
+  /** Deep Shaft 13 fossil slab or glowing amber lump tucked against a wall. */
+  addFossil(spot) {
+    const g = new THREE.Group();
+    const amber = spot.kind === 'amber';
+    let mesh, light;
+    if (amber) {
+      const collar = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), new THREE.MeshLambertMaterial({ color: '#3b332c', flatShading: true }));
+      collar.scale.set(1.15, 0.45, 1.05); collar.position.y = 0.09; g.add(collar);
+      mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2, 0), new THREE.MeshLambertMaterial({ color: '#e08a1e', emissive: new THREE.Color('#5a2804'), transparent: true, opacity: 0.88, flatShading: true }));
+      mesh.scale.set(0.95, 1.18, 0.85); mesh.position.y = 0.25; mesh.rotation.set(0.2, 0.4, 0.12); g.add(mesh);
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshLambertMaterial({ color: '#1b1108', flatShading: true }));
+      core.scale.set(1.3, 0.8, 0.9); core.position.set(0, 0.25, 0); g.add(core);
+      light = new THREE.PointLight('#ffaa33', 2.6, 3.8);
+    } else {
+      mesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.14), new THREE.MeshLambertMaterial({ color: '#4a4e58', emissive: new THREE.Color('#1e0b0e'), flatShading: true }));
+      mesh.position.y = 0.2; mesh.rotation.set(-0.22, 0.3, 0.08); g.add(mesh);
+      for (let i = 0; i < 3; i++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.24 - i * 0.03, 0.04, 0.04), new THREE.MeshLambertMaterial({ color: '#8c8376', emissive: new THREE.Color('#241814'), flatShading: true }));
+        rib.position.set(0, 0.06 - i * 0.06, 0.075); mesh.add(rib);
+      }
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.025, 0.02), new THREE.MeshLambertMaterial({ color: '#d95836', emissive: new THREE.Color('#52160a'), flatShading: true }));
+      seam.position.set(-0.02, -0.02, 0.074); seam.rotation.z = -0.35; mesh.add(seam);
+      light = new THREE.PointLight('#e06848', 2.3, 3.6);
+    }
+    const motes = Array.from({ length: 4 }, (_, i) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(0.03, 0.03, 0.03),
+        new THREE.MeshBasicMaterial({ color: amber ? '#ffd27a' : '#ff865e', transparent: true, opacity: 0.75 }),
+      );
+      m.position.set(Math.cos(i * 1.57) * 0.22, 0.18 + i * 0.08, Math.sin(i * 1.57) * 0.22);
+      g.add(m);
+      return m;
+    });
+    light.position.set(0, 0.75, 0); g.add(light);
+    g.position.set((spot.x + (spot.ox || 0)) * TILE, 0, (spot.y + (spot.oy || 0)) * TILE);
+    this.scene.add(g); this.fossil = { group: g, mesh, light, motes, kind: spot.kind, baseIntensity: amber ? 2.6 : 2.3, gone: 0, goneAt: 0 };
+  }
+  fossilView() {
+    if (!this.fossil || this.fossil.gone) return { dist: 99, facing: -1 };
+    const p = this.fossil.group.position, dx = p.x - this.pos.x, dz = p.z - this.pos.y, d = Math.hypot(dx, dz) || 1;
+    return { dist: d, facing: (-Math.sin(this.yaw) * dx + -Math.cos(this.yaw) * dz) / d };
+  }
+  removeFossil() { if (this.fossil && !this.fossil.gone) { this.fossil.gone = 1; this.fossil.goneAt = performance.now(); } }
+  hitsFossil(clientX, clientY) {
+    if (!this.fossil || this.fossil.gone) return false;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = this.raycaster.intersectObject(this.fossil.group, true)[0];
+    return !!hit && hit.distance < 3.5;
+  }
+  stepFossil(now) {
+    const f = this.fossil; if (!f || !f.group.visible) return;
+    if (!f.gone) {
+      f.light.intensity = f.baseIntensity + (this.reduce ? 0 : Math.sin(now / 480) * 0.45);
+      if (f.kind === 'amber' && !this.reduce) f.mesh.rotation.y = 0.4 + Math.sin(now / 1200) * 0.14;
+      if (!this.reduce && f.motes) {
+        f.motes.forEach((m, i) => {
+          const a = now / 900 + i * 1.57;
+          m.position.set(Math.cos(a) * 0.24, 0.16 + ((now / 1600 + i * 0.25) % 1) * 0.42, Math.sin(a) * 0.24);
+        });
+      }
+      return;
+    }
+    const a = Math.min(1, (now - f.goneAt) / (this.reduce ? 1 : 500));
+    f.group.position.y = a * 0.95; f.group.scale.setScalar(1 - a * 0.7); f.light.intensity = f.baseIntensity * (1 - a);
+    if (a >= 1) f.group.visible = false;
+  }
   /** Nearby entrance controls must be on this side of the wall, with clear tunnel between you and them. */
   entranceView(target) {
     const unavailable = { dist: 99, facing: -1 };
@@ -1041,6 +1106,7 @@ export class MineScene {
       if (d.position.y < 0) { u.v = 0; u.wait = 0.6 + Math.random() * 3; d.position.y = WALL_H; }
     }
     this.stepEgg(now);
+    this.stepFossil(now);
     this.onNear?.(this.distanceToPool(), this.pathToPool(), this.facingToPool());
     // Under a bug battle or the map only the dimmed edges show: keep them alive at about 10 frames a second, not 144.
     const draw = !this.covered || now - (this.drawnAt || 0) >= 100;

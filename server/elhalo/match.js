@@ -3,8 +3,8 @@
 // and points; clients own their own movement (checked here: speed, bounds, walls, falls) and send what they did
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
-import { OPENINGS, BUILDINGS, ELOTE, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, FORT_BARRELS, CHOKE_SPOTS, fortRects, MAP,
-  buildingAt, fortAt, onFortDeck, onFortStair, terrain, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
+import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
+  buildingAt, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
   inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -119,13 +119,14 @@ export class Match {
   // how many of them may press an attack at the same time
   get shooters() { return L.diffOf(this.diff).shooters; }
 
-  // ---- the lobby: everyone ready (or the host says go) starts a short countdown
+  // ---- the lobby: enter to walk/play around in the canyon; the host or the plaza trouble bell starts the waves
   setReady(id, on) {
     const p = this.players.get(id);
     if (!p || !p.joined) return { error: 'not in the match' };
     if (this.phase !== 'lobby') return { ok: true, phase: this.phase };
-    p.ready = !!on; this.ev('rd', id, p.ready ? 1 : 0);
-    this.checkLobby();
+    p.ready = !!on;
+    if (p.ready && p.state !== 'alive') this.respawn(p);
+    this.ev('rd', id, p.ready ? 1 : 0);
     return { ok: true, phase: this.phase };
   }
   begin(id) {
@@ -136,13 +137,22 @@ export class Match {
     this.countdown(); return { ok: true, phase: this.phase };
   }
   checkLobby() {
-    const on = this.online();
-    if (this.phase === 'lobby' && on.length && on.every((p) => p.ready)) this.countdown();
+    // Entering free-roam (`ready`) lets players walk/practice until the host clicks Start or someone rings the bell.
   }
   countdown() {
     this.phase = 'break'; this.wave = 0; this.phaseUntil = this.t + MATCH.lobbyCountdown;
-    if (this.bufNext == null) this.bufNext = this.t + BF.period;
-    for (const p of this.online()) { p.ready = false; if (p.state !== 'alive') this.respawn(p); }
+    this.nades = []; this.shots = [];
+    this.bufNext = this.t + BF.period;
+    if (this.bfPh !== 'blow') this.bfPh = 'idle';
+    for (const p of this.online()) {
+      p.ready = false;
+      if (p.state !== 'alive') this.respawn(p);
+      else {
+        p.slots = [...L.START_WEAPONS]; p.w = p.slots[0]; p.wv = (p.wv || 0) + 1;
+        p.P = L.createPlayer(p.slots);
+        p.salsa = L.SALSA.start; p.eloteWave = 0;
+      }
+    }
     this.ev('go');
   }
 
@@ -197,11 +207,16 @@ export class Match {
     }
     p.tokens = Math.min(cap, p.tokens + dt * rate * 1.15);
     for (const e of evs) {
-      if (!Array.isArray(e) || p.state !== 'alive' || this.phase === 'lobby') continue;
+      if (!Array.isArray(e) || p.state !== 'alive' || (this.phase === 'lobby' && !p.ready)) continue;
       if (e[0] === 's' && e.length >= 7 && finite(...e.slice(1, 7))) this.shot(p, { x: e[1], y: e[2], z: e[3] }, { x: e[4], y: e[5], z: e[6] });
       else if (e[0] === 'g' && e.length >= 4 && finite(...e.slice(1, 4)) && !p.seat) this.throwNade(p, { x: e[1], y: e[2], z: e[3] }, e[4] === 'sticky' ? 'sticky' : 'frag');
       else if (e[0] === 'm' && !p.seat) { if (e[1] === 'w' && WEAPONS[p.w].kind === 'melee') this.weaponMelee(p); else this.melee(p); }
       else if (e[0] === 'd' && !p.seat) this.dropWeapon(p);
+    }
+    if (this.phase === 'lobby' && p.ready) {
+      const slot = p.P.weapons[p.w], cw = WEAPONS[p.w];
+      if (slot && cw && cw.reserve && slot.reserve < cw.mag) slot.reserve = cw.reserve;
+      if (p.P.nades.frag <= 0) p.P.nades.frag = L.GRENADES.start;
     }
     return { ok: true };
   }
@@ -531,12 +546,13 @@ export class Match {
     // INTOCABLE stops horde damage only. Other players can still hurt you in PVP.
     if (q.power?.id === 'invuln' && !fromPlayer) { this.ev('blk', q.id); return; }
     const r = L.applyDamage(q.P, amount, this.t);
+    if (this.phase === 'lobby') { q.P.health = Math.max(1, q.P.health); q.P.dead = false; return; }
     q.dmg = (q.dmg || 0) + r.toShield + r.toHealth;
     this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);
     if (by && by.id && by !== q) this.ev('hm', by.id, head ? 1 : 0, back ? 1 : 0);
     if (!r.dead) return;
     this.exitJeep(q, true);
-    q.state = 'downed'; q.until = this.t + MATCH.downedSecs; q.deaths++; q.act = false;
+    q.state = 'downed'; q.until = Infinity; q.deaths++; q.act = false;
     q.downedWave = true;
     if ((q.streak || 0) >= L.STREAK.paradoAt) this.ev('st0', q.id, q.streak, fromPlayer ? by.id : null);
     q.streak = 0; this.syncShieldMax(q);
@@ -559,18 +575,25 @@ export class Match {
       this.flush(); return;
     }
     this.idleT = 0;
-    if (this.phase === 'lobby') { this.checkLobby(); this.flush(); return; }
+    if (this.phase === 'lobby') {
+      for (const p of online) {
+        p.hist.unshift([p.x, p.y, p.z]); p.hist.length = Math.min(p.hist.length, 5);
+        if (p.firing > 0) p.firing--;
+        if (p.state === 'alive') L.tickShield(p.P, t, dt, p.shMax || L.SHIELD.max, L.SHIELD.delay);
+        if (p.ready) this.action(p, dt); else p.prompt = null;
+      }
+      if (online.some((p) => p.ready)) this.tickBufadora();
+      this.projectiles(dt);
+      this.flush(); return;
+    }
     // history for lag-forgiving hit checks (last five ticks, ~500ms at 10 Hz)
     for (const e of this.enemies) { e.hist.unshift([e.x, e.y, e.z, e.yaw]); e.hist.length = Math.min(e.hist.length, 5); }
     for (const p of online) { p.hist.unshift([p.x, p.y, p.z]); p.hist.length = Math.min(p.hist.length, 5); if (p.firing > 0) p.firing--; }
 
-    // players: shields, the bleed-out clock, riding in the jeep, the ACTION button
+    // players: shields, riding in the jeep, the ACTION button (no bleed-out: always revivable)
     for (const p of online) {
       if (p.state === 'alive') { p.alive = (p.alive || 0) + dt; L.tickShield(p.P, t, dt, p.shMax || L.SHIELD.max, L.streakTier(p.streak)?.delay || L.SHIELD.delay); }
-      else {
-        if (p.power) this.clearPower(p);
-        if (p.state === 'downed' && t >= p.until) { p.state = 'dead'; p.until = Infinity; this.ev('dd', p.id); } // back next wave
-      }
+      else if (p.power) this.clearPower(p);
       if (p.seat && this.jeep) Object.assign(p, this.seatPos(p.seat));
     }
     this.tickChile(dt);
@@ -617,7 +640,7 @@ export class Match {
     if (this.phase === 'truck') {
       this.truck.t += t - this.truck.at; this.truck.at = t;
       const tk = truckAt(this.truck.t);
-      for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - terrain(tk.x, tk.z)) < 2.6) this.gift(p);
+      if (inCanyon(tk.x, tk.z, 0)) for (const p of this.alive()) if (!p.seat && p.truckGot !== this.truck.n && Math.hypot(p.x - tk.x, p.z - tk.z) < MATCH.truck.grab && Math.abs(p.y - truckGround(tk.x, tk.z)) < 2.6) this.gift(p);
       if (tk.done) { this.truck = null; this.phase = 'break'; this.phaseUntil = t + MATCH.breakSecs; this.ev('tg0'); }
       return;
     }
@@ -918,7 +941,7 @@ export class Match {
       if (st.fly) { this.flyer(e, tg, spd, dt); continue; }
       if (st.etereo) { this.etereo(e, tg, spd, dt, ps); continue; }
       if (st.role === 'ranged') { this.aiRanged(e, tg, spd, dt); continue; }
-      const eStair = onFortStair(e.x, e.z, e.y);
+      const eStair = onFortStair(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y);
       const goal = this.goalFor(e, tg, dt);
       let dx = goal.x - e.x, dz = goal.z - e.z; const gd = Math.hypot(dx, dz) || 1; dx /= gd; dz /= gd;
       const tdx = tg.x - e.x, tdz = tg.z - e.z, d = Math.hypot(tdx, tdz) || 1;
@@ -943,14 +966,14 @@ export class Match {
         vx = e.tdir.x; vz = e.tdir.z; spd = e.spd * st.tackle.speed;
       } else { vx = dx; vz = dz; }
       // they come round you instead of piling into the same spot: the horde spreads out and closes in
-      const deckHere = onFortDeck(e.x, e.z, e.y);
+      const deckHere = onFortDeck(e.x, e.z, e.y) || onTowerDeck(e.x, e.z, e.y);
       if (d < 8 && direct && !eStair && e.state !== 'hit' && e.state !== 'tackle') {
         // the closer they get the less they push off, so they still arrive: they spread out, they do not orbit
         let ring = Math.max(0, Math.min(1, (d - st.reach) / 5));
         let tan = { x: -tdz / d * e.side, z: tdx / d * e.side };
         if (deckHere) {
           const sx = e.x + tan.x * 1.1, sz = e.z + tan.z * 1.1;
-          if (Math.abs(sx) > 4.9 || sz < deckHere.z0 + 0.9 || sz > deckHere.z1 - 0.9) {
+          if (sx < deckHere.x0 + 0.9 || sx > deckHere.x1 - 0.9 || sz < deckHere.z0 + 0.9 || sz > deckHere.z1 - 0.9) {
             e.side = -e.side;
             tan = { x: -tan.x, z: -tan.z };
             ring *= 0.45;
@@ -1036,7 +1059,9 @@ export class Match {
     const needRoute = buildingAt(e.x, e.z) !== buildingAt(tg.x, tg.z)
       || !!fortAt(e.x, e.z, e.y)
       || !!onFortStair(e.x, e.z, e.y)
-      || (!!onFortDeck(e.x, e.z, e.y) && !onFortDeck(tg.x, tg.z, tg.y));
+      || !!onTowerStair(e.x, e.z, e.y)
+      || (!!onFortDeck(e.x, e.z, e.y) && !onFortDeck(tg.x, tg.z, tg.y))
+      || (!!onTowerDeck(e.x, e.z, e.y) && !onTowerDeck(tg.x, tg.z, tg.y));
     let vx = 0, vz = 0;
     if (needRoute || !e.los) {
       // under a fort, across a doorway, or blocked by cover: route around/up to get a real attack angle
@@ -1146,15 +1171,18 @@ export class Match {
   // ---- the big jumps: the luchador volador's eagle dive (long and high) and the gordo's belly flop (short and heavy).
   // Telegraphed: a crouch and a shout first ('ag'), then the landing spot is fixed where the target stood at take-off and
   // sent to everyone ('lp') so it can be marked on the ground. Step out of the ring before it lands and it whiffs.
-  leapOk(e, tg) { // same side of every wall, and never jumping onto/off a fort deck (stairs only)
+  leapOk(e, tg) { // same side of every wall, and never jumping onto/off a fort deck or bell tower belfry (stairs only)
     const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z);
     if (eb !== tb) return false;
     const ed = onFortDeck(e.x, e.z, e.y), td = onFortDeck(tg.x, tg.z, tg.y);
     if (ed !== td) return false;
+    const etd = onTowerDeck(e.x, e.z, e.y), ttd = onTowerDeck(tg.x, tg.z, tg.y);
+    if (etd !== ttd) return false;
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y);
     if (ef !== tf) return false;
     if (!eb && BUILDINGS.some((b) => segHitsRect(e, tg, b, 0.4))) return false;
     if (!ed && !ef && fortRects.some((f) => segHitsRect(e, tg, f, 0.4))) return false;
+    if (!etd && !ttd && segHitsRect(e, tg, TOWER, 0.4)) return false;
     if (insideSolid({ x: tg.x, y: tg.y + 0.6, z: tg.z })) return false;
     return true;
   }
@@ -1275,7 +1303,7 @@ export class Match {
     if (e.detour && (vx || vz)) { e.detour.t -= dt; vx = e.detour.x; vz = e.detour.z; if (e.detour.t <= 0) e.detour = null; }
     const vl = Math.hypot(vx, vz); if (vl > 1) { vx /= vl; vz /= vl; }
     const px = e.x, pz = e.z, py = e.y;
-    const onStairBefore = onFortStair(px, pz, py);
+    const onStairBefore = onFortStair(px, pz, py) || onTowerStair(px, pz, py);
     e.x += vx * spd * dt; e.z += vz * spd * dt;
     for (const o of this.enemies) {
       if (o === e || o.dead || o.st.fly || o.st.etereo) continue;
@@ -1299,11 +1327,13 @@ export class Match {
     if (e.chk.t > 0.8) {
       const moved = Math.hypot(e.x - e.chk.x, e.z - e.chk.z);
       if (moved < 0.35 && vl > 0.3 && !e.detour && e.state === 'walk') {
-        const stairNow = onFortStair(e.x, e.z, e.y);
+        const stairNow = onFortStair(e.x, e.z, e.y), tStair = stairNow ? null : onTowerStair(e.x, e.z, e.y);
         if (stairNow) {
           const cx = stairNow.id === 'norte' ? 7.0 : -7.0;
           const nudge = Math.sign(cx - e.x) || 1;
           e.detour = { x: nudge * 0.35, z: vz >= 0 ? 0.9 : -0.9, t: 0.45 };
+        } else if (tStair) {
+          e.detour = { x: vx, z: vz, t: 0.35 };
         } else {
           const org = { x: e.x, y: e.y + 0.55, z: e.z };
           const lFree = wallDist(org, { x: -vz, y: 0, z: vx }, 2.2, true);
@@ -1327,7 +1357,36 @@ export class Match {
   // Ground enemies only enter and leave buildings through doorways (never windows), and climb forts via their single staircase.
   goalFor(e, tg, dt) {
     const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z);
+    const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
+    const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
+    const tgOnTower = !!(onTowerDeck(tg.x, tg.z, tg.y) || onTowerStair(tg.x, tg.z, tg.y));
+    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id)
+      || (tgOnTower ? towerRect : null);
     const near = (pt, r) => Math.hypot(pt.x - e.x, pt.z - e.z) < r;
+    // on top of a fort or bell tower (or on its stair) while target is down below: descend the staircase BEFORE routing into any ground building
+    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6)
+      || (onTowerDeck(e.x, e.z, e.y) || onTowerStair(e.x, e.z, e.y));
+    if (onHighFort && (!fort || fort.id !== onHighFort.id)) {
+      e.route = null; e.door = null; e.fortRoute = null;
+      const down = onHighFort.id === 'tower' ? [...TOWER_ROUTE].reverse() : [...FORT_ROUTES[onHighFort.id][0]].reverse();
+      if (!e.fortDown || e.fortDown.f !== onHighFort.id) {
+        let step = 0;
+        if (onHighFort.id === 'tower') {
+          const hi = e.y - onHighFort.y;
+          if (onTowerDeck(e.x, e.z, e.y)) step = 1;
+          else if (hi > TOWER.h - 0.65) step = 2;
+          else if (hi > 2.6) step = 3;
+          else step = 4;
+        } else {
+          const onStair = Math.abs(e.x) > 5.8;
+          step = onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0;
+        }
+        e.fortDown = { f: onHighFort.id, down, step };
+      }
+      const fd = e.fortDown;
+      if (fd.step < down.length - 1 && near(down[fd.step], 0.9)) fd.step++;
+      return { x: down[fd.step].x, z: down[fd.step].z, direct: false };
+    } else e.fortDown = null;
     const pickOp = (bid) => {
       const ops = OPENINGS.filter((o) => o.b === bid && o.door).map((o) => ({ o, d: Math.hypot(o.out.x - e.x, o.out.z - e.z) })).sort((a, b) => a.d - b.d);
       return ops[Math.min(ops.length - 1, this.rnd() < 0.7 ? 0 : 1)].o;
@@ -1348,11 +1407,8 @@ export class Match {
       }
       return to;
     }
-    const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
-    const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
-    const fort = fortRects.find((f) => (tg.y > f.y + 2.4 && tg.x > f.x0 - 0.5 && tg.x < f.x1 + 0.5 && tg.z > f.z0 - 0.5 && tg.z < f.z1 + 0.5) || tgStair?.id === f.id);
     const doorStep = (f, out) => {
-      const dest = out ? (fort?.id === f.id ? FORT_ROUTES[f.id][0][0] : tg) : null;
+      const dest = out ? (fort?.id && FORT_ROUTES[fort.id] ? FORT_ROUTES[fort.id][0][0] : fort?.id === 'tower' ? TOWER_ROUTE[0] : tg) : null;
       if (!e.door || e.door.f !== f.id || e.door.out !== out) {
         const dd = f.doors.map((d) => ({
           d,
@@ -1369,21 +1425,32 @@ export class Match {
     };
     // inside a fort's ground floor and target isn't in that same ground floor: step out through the nearest useful doorway first
     if (ef && ef !== tf) { e.fortRoute = null; e.fortDown = null; return doorStep(ef, true); }
-    // both on the same staircase: chase straight up or down the tread
+    // both on the same fort staircase: chase straight up or down the tread
     if (tgStair && eStair?.id === tgStair.id) {
       e.door = null; e.fortDown = null;
       return { x: tgStair.id === 'norte' ? 7.0 : -7.0, z: tg.z, direct: false };
     }
-    // a player up on a fort deck or staircase: climb the fort's single staircase
+    // a player up on a fort deck, fort stair, bell tower belfry, or bell tower stair: climb the staircase
+    const isTower = fort?.id === 'tower';
     const clearX = e.fortRoute?.f === fort?.id ? 5.05 : 5.55;
-    const upTop = fort && e.y > fort.y + 2.5 && e.x > fort.x0 && e.x < fort.x1 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1;
+    const upTop = fort && (isTower
+      ? (e.y > fort.y + TOWER.h - 0.6 && e.x > fort.x0 + 0.5 && e.x < fort.x1 - 0.5 && e.z > fort.z0 + 0.5 && e.z < fort.z1 - 0.5)
+      : (e.y > fort.y + 2.5 && e.x > fort.x0 && e.x < fort.x1 && Math.abs(e.x) < clearX && e.z > fort.z0 && e.z < fort.z1));
     if (fort && !upTop) {
       e.door = null; e.fortDown = null;
-      const way = FORT_ROUTES[fort.id][0];
+      const way = isTower ? TOWER_ROUTE : FORT_ROUTES[fort.id][0];
       if (!e.fortRoute || e.fortRoute.f !== fort.id) {
         const hi = e.y - fort.y;
-        const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
-        e.fortRoute = { f: fort.id, way, step: onTopLanding ? 2 : hi > 0.3 ? 1 : 0 };
+        let step = 0;
+        if (isTower) {
+          if (hi > TOWER.h - 0.65 && e.x <= -13.9 && e.z >= -37.5 && e.z <= -32.8) step = 3;
+          else if (hi > 2.6 && onTowerStair(e.x, e.z, e.y)) step = 2;
+          else if (hi > 0.3 && onTowerStair(e.x, e.z, e.y)) step = 1;
+        } else {
+          const onTopLanding = hi > 2.75 && (fort.id === 'norte' ? e.z <= -55.85 : e.z >= 55.85);
+          step = onTopLanding ? 2 : hi > 0.3 ? 1 : 0;
+        }
+        e.fortRoute = { f: fort.id, way, step };
       }
       const fr = e.fortRoute;
       if (fr.step === 0) {
@@ -1392,26 +1459,13 @@ export class Match {
       } else if (fr.step < way.length && near(way[fr.step], 0.9)) {
         fr.step++;
       }
-      if (fr.step >= way.length) fr.step = way.length - 1; // keep stepping onto the deck until clear of the battlement
-      if (fr.step === 1 && e.y < fort.y + 0.3 && !near(way[0], 2.5)) fr.step = 0; // knocked off the bottom: go round again
+      if (fr.step >= way.length) fr.step = way.length - 1;
+      if (fr.step === 1 && e.y < fort.y + 0.3 && !near(way[0], 2.5)) fr.step = 0;
       if (fr.step < way.length) {
         if (fr.step === 0) { const g = this.around(e, way[0], null); g.direct = false; return g; }
         return { x: way[fr.step].x, z: way[fr.step].z, direct: false };
       }
     } else e.fortRoute = null;
-    // on top of a fort (or high on its stair) while the target is down below: walk back down the staircase
-    const onHighFort = fortRects.find((f) => e.y > f.y + 0.6 && e.x > f.x0 - 2.6 && e.x < f.x1 + 2.6 && e.z > f.z0 - 0.6 && e.z < f.z1 + 0.6);
-    if (onHighFort && (!fort || fort.id !== onHighFort.id)) {
-      e.door = null;
-      const way = FORT_ROUTES[onHighFort.id][0], down = [way[2], way[1], way[0]];
-      if (!e.fortDown || e.fortDown.f !== onHighFort.id) {
-        const onStair = Math.abs(e.x) > 5.8;
-        e.fortDown = { f: onHighFort.id, down, step: onStair ? (e.y > onHighFort.y + 2.8 ? 1 : 2) : 0 };
-      }
-      const fd = e.fortDown;
-      if (fd.step < down.length - 1 && near(down[fd.step], 0.9)) fd.step++;
-      return { x: down[fd.step].x, z: down[fd.step].z, direct: false };
-    } else e.fortDown = null;
     // target inside a fort's ground floor: go round to one of its doorways rather than into the wall
     if (tf && ef !== tf) return doorStep(tf, false);
     e.door = null;
@@ -1561,6 +1615,20 @@ export class Match {
     p.prompt = null;
     const edge = p.act && !p.actWas;
     if (p.state !== 'alive') { p.actWas = p.act; return; }
+    if (this.phase === 'lobby') {
+      const atBell = Math.hypot(START_BELL.x - p.x, START_BELL.z - p.z) < START_BELL.range && Math.abs(p.y - terrain(START_BELL.x, START_BELL.z)) < 1.8;
+      if (atBell) {
+        if (edge) { this.ev('bel', p.id); this.countdown(); }
+        else p.prompt = { k: 'start', label: 'TOCAR CAMPANA · EMPEZAR' };
+        p.actWas = p.act; return;
+      }
+      const atEloteLobby = Math.hypot(ELOTE.x - p.x, ELOTE.z - p.z) < ELOTE.range && Math.abs(p.y - terrain(ELOTE.x, ELOTE.z)) < 1.6;
+      if (atEloteLobby) {
+        if (edge) { L.heal(p.P, L.HEALTH.max); L.refillWeapon(p.P, p.w); const s = p.P.weapons[p.w]; this.ev('el', p.id, 1, p.w, s ? s.mag : 0, s ? s.reserve : 0); }
+        p.prompt = { k: 'elote', label: 'ELOTE Y BALAS', ready: true };
+      }
+      p.actWas = p.act; return;
+    }
     if (p.seat) { if (edge) this.exitJeep(p); else p.prompt = { k: 'exit', label: p.seat === 'd' ? 'CONDUCIENDO' : 'EN LA TORRETA' }; p.actWas = p.act; return; }
     const j = this.jeep;
     if (j && Math.hypot(j.x - p.x, j.z - p.z) < MATCH.jeep.enter && Math.abs(j.y - p.y) < 2 && (!j.driver || !j.gunner)) {
@@ -1755,7 +1823,7 @@ export class Match {
     return y < g + 5; // standing on it, or just above it (a jump, a jeep, a floater)
   }
   tickBufadora() {
-    if (['idle', 'lobby', 'over'].includes(this.phase)) {
+    if (this.phase === 'idle' || this.phase === 'over' || (this.phase === 'lobby' && !this.online().some((p) => p.ready))) {
       if (this.bfPh !== 'idle') this.bfPh = 'idle';
       return;
     }
@@ -1978,7 +2046,7 @@ export class Match {
       pl.push([p.id, p.name, here ? r2(p.x) : 0, here ? r2(p.y) : 0, here ? r2(p.z) : 0, r2(p.yaw), r2(p.pitch),
         (p.moving ? 1 : 0) | (p.state === 'downed' ? 2 : 0) | (p.state === 'dead' ? 4 : 0) | (!here ? 8 : 0) | (p.firing ? 16 : 0) | (p.w === 'pistol' ? 32 : 0) | (p.P.shield <= 0.5 ? 64 : 0) | (p.id === this.host ? 128 : 0),
         Math.round(p.P.shield), Math.round(p.P.health), p.kills, p.pvp, p.deaths, p.score, p.color,
-        p.state === 'downed' ? Math.max(0, Math.round(100 * (p.until - this.t) / MATCH.downedSecs)) : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
+        p.state === 'downed' ? 100 : 0, W_IDX[p.w] ?? 0, p.seat === 'd' ? 1 : p.seat === 'g' ? 2 : 0, p.ready ? 1 : 0, L.lookStr(p.look), p.heads]);
     }
     const en = this.enemies.filter((e) => !e.dead).map((e) => [e.id, TYPE_IDX[e.type], r2(e.x), r2(e.y), r2(e.z), r2(e.yaw), Math.max(1, Math.round(100 * e.hp / e.maxHp)), STATE_IDX[e.state] ?? 0, e.flash > 0.3 ? 1 : 0, e.haste > this.t ? 1 : 0,
       (e.wolf ? 1 : 0) | (e.stunUntil > this.t ? 4 : 0) | (e.salsaOn ? 8 : 0)]);
@@ -2009,7 +2077,7 @@ export class Match {
     const p = this.players.get(id);
     if (!p || !p.joined) return { id, in: false, look: p ? L.lookStr(p.look) : undefined };
     const me = { id, in: true, st: p.state, sh: Math.round(p.P.shield), hp: Math.round(p.P.health), nd: [p.P.nades.frag, p.P.nades.sticky], sl: p.salsa || 0, pts: p.pts, ag: p.ammo,
-      cd: p.state === 'downed' ? Math.max(0, Math.ceil(p.until - this.t)) : 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
+      cd: 0, pr: p.prompt, ws: p.slots.slice(), wa: p.slots.map((s) => { const q = p.P.weapons[s]; return q ? [q.mag, q.reserve] : null; }), cw: p.w, wv: p.wv, seat: p.seat, ready: p.ready, host: this.host === id, look: L.lookStr(p.look),
       pw: p.power?.id || null, pwl: p.power ? r2(Math.max(0, p.power.until - this.t)) : 0, hpMax: p.hpMax || L.HEALTH.max, shMax: p.shMax || L.SHIELD.max, sk: p.streak || 0, bw: p.bestWave || 0 };
     if (p.corr) { me.corr = p.corr; p.corr = null; }
     if (p.seat === 'd' && this.jeep?.corr) { me.vc = this.jeep.corr; this.jeep.corr = null; }

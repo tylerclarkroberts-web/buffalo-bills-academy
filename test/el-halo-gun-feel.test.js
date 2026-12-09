@@ -171,17 +171,48 @@ test('piñatas: bounce off the ground and say so, come off a wall the way they m
   // open ground: it bounces, tells the clients, then loses its pace
   let { m, g } = throwIt(0, 30, 0, 0.3);
   let heard = 0, rose = false;
-  for (let k = 0; k < 64; k++) { const vy = g.vy; m.tick(0.025); rose = rose || (vy < -3 && g.vy > 1); heard += m.snapshot().ev.filter((e) => e[0] === 'bn' && e[1] === g.id && e[2] > 0 && e[2] <= 1).length; }
+  for (let k = 0; k < 67; k++) { const vy = g.vy; m.tick(0.025); rose = rose || (vy < -3 && g.vy > 1); heard += m.snapshot().ev.filter((e) => e[0] === 'bn' && e[1] === g.id && e[2] > 0 && e[2] <= 1).length; }
   assert.ok(rose && heard >= 1, `bounced ${rose}, heard ${heard}`);
   assert.ok(Math.hypot(g.vx, g.vz) < 2 && g.vy === 0, `it is rolling to a stop (${Math.hypot(g.vx, g.vz)})`);
-  assert.ok(Math.hypot(g.x, g.z - 30) > 13 && Math.hypot(g.x, g.z - 30) < 18, `about as far as it always went (${Math.hypot(g.x, g.z - 30)})`);
-  // the east canyon wall at an angle: it comes off the wall (x turns round) and carries on along it (z keeps going)
-  ({ m, g } = throwIt(BOUNDS.x1 - 5, 30, -Math.PI / 2 - 0.6, 0.25));
+  assert.ok(Math.hypot(g.x, g.z - 30) > 13 && Math.hypot(g.x, g.z - 30) < 20, `about as far as it always went (${Math.hypot(g.x, g.z - 30)})`);
+  // the east canyon wall at an angle (inside La Cueva del Eco flat x=38 wall): comes off the wall and keeps going south
+  ({ m, g } = throwIt(BOUNDS.x1 - 5, 0, -Math.PI / 2 - 0.6, 0.25));
   assert.ok(g.vx > 0 && g.vz > 0, 'thrown east and a little south');
   let turned = false; for (let k = 0; k < 10 && !turned; k++) { m.tick(0.1); turned = g.vx < 0; }
   assert.ok(turned, 'came off the wall'); assert.ok(g.vz > 0, 'and kept going along it'); assert.ok(g.x < BOUNDS.x1, 'inside the canyon');
-  // square at the fort wall between its doors, below its top: it stays outside (it used to slip through the half-metre wall)
-  const f = fortRects[0], mid = (f.x0 + f.x1) / 2, south = f.z1 < 0;
+  // square at the fort masonry wall between left door and central river arch, below its top: it stays outside
+  const f = fortRects[0], mid = -2.2, south = f.z1 < 0;
   ({ m, g } = throwIt(mid, south ? f.z1 + 7 : f.z0 - 7, south ? 0 : Math.PI, 0.1));
   for (let k = 0; k < 16 && m.nades.length; k++) { m.tick(0.1); assert.ok(south ? g.z > f.z1 - 0.01 : g.z < f.z0 + 0.01, `outside the fort wall (z ${g.z})`); assert.ok(!insideSolid(g), 'never inside anything'); }
+});
+
+test('reloadPose & attackPose: multi-stage articulated channels return cleanly to rest', () => {
+  for (const [kind, id, check] of [
+    ['mag', 'rifle', (m) => m.magOut > 0.5 && m.handActive > 0.5],
+    ['shells', 'escopeta', (m) => m.shellIn > 0.5 && m.handActive > 0.5],
+    ['shells', 'escopetita', (m) => m.shellIn > 0.5 && m.ventOpen > 0.5],
+    ['cell', 'chispas', (m) => m.ventOpen > 0.5 && m.magOut > 0.5],
+    ['tube', 'cohetes', (m) => m.magOut > 0.5 && m.handActive > 0.5],
+    ['cool', 'torreta', (m) => m.ventOpen > 0.5],
+  ]) {
+    const start = L.reloadPose(kind, 0, id), end = L.reloadPose(kind, 1, id);
+    for (const k of ['away', 'jolt', 'rack', 'magOut', 'shellIn', 'ventOpen', 'handActive']) {
+      assert.ok(Math.abs(start[k]) < 1e-6, `${kind} (${id}) p=0 ${k}`);
+      assert.ok(Math.abs(end[k]) < 1e-6, `${kind} (${id}) p=1 ${k}`);
+    }
+    const mid = L.reloadPose(kind, 0.45, id);
+    assert.ok(mid.away > 0.3 && check(mid), `${kind} (${id}) animates distinct stage channels mid-reload`);
+  }
+  for (const kind of Object.keys(L.ATTACKS)) {
+    const start = L.attackPose(kind, 0), end = L.attackPose(kind, 1);
+    for (const k of ['x', 'y', 'z', 'rx', 'ry', 'rz', 'trail', 'crush']) {
+      assert.ok(Math.abs(start[k]) < 1e-6, `${kind} p=0 ${k}`);
+      assert.ok(Math.abs(end[k]) < 1e-6, `${kind} p=1 ${k}`);
+    }
+    const strike = L.attackPose(kind, 0.35);
+    assert.ok(Math.abs(strike.rx) + Math.abs(strike.ry) + Math.abs(strike.rz) > 0.2, `${kind} swings visibly mid-attack`);
+    assert.ok(strike.trail > 0 || strike.crush > 0, `${kind} emits slash trail or crush curve`);
+    const poised = L.attackPose(kind, 0, { lunge: 1 });
+    assert.ok(Math.abs(poised.rx) + Math.abs(poised.rz) > 0.4, `${kind} holds windup pose on lunge`);
+  }
 });

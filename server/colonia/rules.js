@@ -131,9 +131,10 @@ export const TRIBES = {
   longhorns: { name: 'Longhorn Guild', short: 'Longhorns', color: '#3a3f4a', tech: 'smithery', start: 'borer', sugar: 6, blurb: 'Armored siegesmiths marching out with a heavy Borer on bare stone.',
     cast: { grunt: 'macrodontia', shield: 'phloeodes', spitter: 'onymacris', hopper: 'ceroplophana', bomber: 'melanophila', scout: 'gyrinus', giant: 'lamprima', stinger: 'trachelophorus', nurse: 'phanaeus', borer: 'eupholus', reaper: 'manticora', cloak: 'arachnocampa', mystic: 'phloeodes' }, land: { t: 'rock', res: 'quartz', p: 0.25 },
     kit: 'Starts with Kilnwork (+Climbing/Mining), 6 sugar, and a Borer.' },
-  steeze: { name: 'STEEZE', short: 'STEEZE', color: '#101010', tech: null, start: 'grunt', sugar: 9, perk: 'omniscient', blurb: 'Nobody knows how it got here: sees the whole map from turn one.',
+  steeze: { name: 'STEEZE', short: 'STEEZE', color: '#101010', tech: null, start: 'grunt', sugar: 9, perk: 'omniscient', blurb: "Still wearing his golf polo. Sees the whole board from turn one — just don't serve him anything weird.",
     cast: { grunt: 'steeze', shield: 'phloeodes', spitter: 'arachnocampa', hopper: 'gryllotalpa', bomber: 'melanophila', scout: 'photuris', giant: 'steeze', stinger: 'platymeris', nurse: 'nemoptera', borer: 'myrmeleon', reaper: 'manticora', cloak: 'steeze', mystic: 'steeze' }, land: { t: 'field', res: 'crumb', p: 0.45 },
-    unique: { type: 'grunt', name: 'Steeze', cost: 1 }, cheap: 4, kit: 'Steezes: Grunts for 1. Builds nothing at all. Roaming techs cost less.' },
+    roster: { grunt: 'Steeze', shield: 'Polo Guard', nurse: 'Nurse Hikari', hopper: 'Caddie', scout: 'Golf Cart', bomber: '$600 Driver', mystic: 'Clubhouse Pundit', reaper: 'Cold-Plunge Shoes', giant: 'Catalogue STEEZE' },
+    unique: { type: 'grunt', name: 'Steeze', cost: 1 }, cheap: 4, kit: 'Steezes: Grunts for 1. Builds nothing at all. Nurses mend +5 (it gets involved). Roaming techs cost less.' },
   // Four special colonies: each bends one rule.
   skaters: { name: 'Skater Fleet', short: 'Skaters', color: '#7fd6e8', special: true, tech: 'fish', start: 'grunt', sugar: 4, perk: 'skater', blurb: 'Walks on water like open field. No docks, no rafts, no climbing rocks.',
     cast: { grunt: 'halobates', shield: 'lethocerus', spitter: 'notonecta', hopper: 'micronecta', bomber: 'dytiscus', scout: 'gyrinus', giant: 'meganeura', stinger: 'platymeris', nurse: 'graphocephala', borer: 'trachelophorus', reaper: 'manticora', cloak: 'micronecta', mystic: 'gyrinus' }, land: { t: 'water', res: 'fish', p: 0.35 },
@@ -185,7 +186,14 @@ export const VET_KILLS = 3;
 export const maxHp = (u) => UNITS[u.type].hp + (u.vet ? 5 : 0); // ponytail: no tribe here, so a unique bug may not change hp
 /** A bug type as this tribe fields it: its own name and numbers where the tribe has its own version. */
 const OWN = {};
-export const unitOf = (tribe, type) => (TRIBES[tribe]?.unique?.type === type ? (OWN[tribe] ||= { ...UNITS[type], ...TRIBES[tribe].unique }) : UNITS[type]);
+export const unitOf = (tribe, type) => {
+  const T = TRIBES[tribe];
+  const uq = T?.unique?.type === type ? T.unique : null;
+  const rname = T?.roster?.[type];
+  if (!uq && !rname) return UNITS[type];
+  const key = `${tribe}:${type}`;
+  return (OWN[key] ||= { ...UNITS[type], ...(uq || {}), ...(rname ? { name: rname } : {}) });
+};
 /** How this bug fights and walks right now (a bug on a raft is the raft/rammer/war-raft; Cloaks keep stealth dinghy stats). */
 export const statsOf = (s, u) => {
   if (u.raft && u.type !== 'cloak') {
@@ -269,6 +277,12 @@ export const BUILD = {
   larder: { name: 'Larder', tech: null, cost: 4, pop: 0, on: 'field', one: true, nearCleared: true, per: 1, tribe: 'clearing' },
   snare: { name: 'Snare', tech: null, cost: 3, pop: 1, on: 'forest', tribe: 'grotto' },
 };
+// Colony buildings that left BUILD in the rebalance. A game begun before it still has them on its tiles: they keep
+// their name and the food they already gave, and do nothing else. Look a tile's building up through buildName.
+const RETIRED_BUILD = { brood: 'Brood chamber', stone: 'Stoneworks', canopy: 'Canopy farm', vent: 'Sulphur works', granary: 'Granary',
+  midden: 'Midden', gallery: 'Gallery', gall: 'Gall nursery', weir: 'Fish weir', gravel: 'Gravel works', aphidary: 'Aphidary',
+  lamproom: 'Lamp room', twignursery: 'Twig nursery', scalestore: 'Scale store', sawmill: 'Sawmill' };
+export const buildName = (b) => BUILD[b]?.name || RETIRED_BUILD[b] || 'Old works';
 export const ROAD = { name: 'Trail', tech: 'trail', cost: 2 };
 export const RUIN_SUGAR = 10;
 const RUIN_NOTES = {
@@ -279,6 +293,18 @@ const RUIN_NOTES = {
   recruit: ['Awakened a sleeping Veteran Borer!'],
   warraft: ['Refloated an ancient Veteran War Raft!'],
   lostcity: ['Raised a Sunken Lv.3 Hive from the deep!'],
+};
+const STEEZE_RUIN_NOTES = {
+  sugar: [
+    'Found his rental van deposit (+10 sugar)',
+    'Skidded $40 Abalone off the bill (+10 sugar)',
+    'Hoarded pocket change (+10 sugar)',
+  ],
+  tech: ['Borrowed the Pro Shop playbook', 'Discussed politics in a bunker'],
+  pop: ['Ordered chicken fingers instead (+3 food)', 'Read the room a paperback (+3 food)'],
+  explorer: ['Golf Cart drove straight through the fog!'],
+  recruit: ['Caddie found an extra heavy Borer!'],
+  warraft: ['Refloated an ancient Veteran War Raft!'],
 };
 // A mound that grows offers one of two rewards (level 5 and every level after it share the last pair).
 export const PICKS = { 2: ['shop', 'scout'], 3: ['wall', 'hoard'], 4: ['grow', 'borders'], 5: ['park', 'giant'] };
@@ -1282,8 +1308,8 @@ function settle(s) {
   return !!s.over;
 }
 function endTurn(s) {
-  const p = s.up, evs = [];
-  for (const n of s.units) if (n.owner === p && skilled(s, n, 'mend')) for (const u of s.units) if (u !== n && u.owner === p && dist(u.x, u.y, n.x, n.y) <= 1) u.hp = Math.min(maxHp(u), u.hp + 3);
+  const p = s.up, evs = [], mendAmt = perk(s, p, 'omniscient') ? 5 : 3;
+  for (const n of s.units) if (n.owner === p && skilled(s, n, 'mend')) for (const u of s.units) if (u !== n && u.owner === p && dist(u.x, u.y, n.x, n.y) <= 1) u.hp = Math.min(maxHp(u), u.hp + mendAmt);
   for (const u of s.units) if (u.owner === p && !u.moved && !u.acted) u.hp = Math.min(maxHp(u), u.hp + (landlord(s, p, u.x, u.y) ? 4 : 2)); // a quiet turn heals
   if (perk(s, p, 'devour')) {
     for (const u of s.units) if (u.owner === p) {
@@ -1475,7 +1501,8 @@ export function apply(s, p, a) {
     syncDiplomacy(s);
     const opened = [];
     for (let i = 0; i < P.seen.length; i++) if (!beforeSeen[i] && P.seen[i]) opened.push([i % s.size, Math.floor(i / s.size)]);
-    const notePool = RUIN_NOTES[reward] || RUIN_NOTES.sugar;
+    const stNotes = perk(s, p, 'omniscient') ? STEEZE_RUIN_NOTES[reward] : null;
+    const notePool = stNotes || RUIN_NOTES[reward] || RUIN_NOTES.sugar;
     const note = notePool[Math.floor(r() * notePool.length)];
     evs.push({ k: 'ruin', p, x: ux, y: uy, reward, note, ...extra, ...(opened.length ? { opened } : {}) });
     evs.push(...syncLinks());

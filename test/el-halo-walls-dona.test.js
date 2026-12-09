@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BOUNDS, groundAt, terrain, collide, wallDist, insideSolid, inCanyon, clampInCanyon, canyonCollide, CANYON_WALLS, rng as seeded } from '../server/elhalo/map.js';
+import { BOUNDS, CANYON_POLY, groundAt, terrain, collide, wallDist, insideSolid, inCanyon, clampInCanyon, canyonCollide, CANYON_WALLS, rng as seeded } from '../server/elhalo/map.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -26,26 +26,20 @@ const put = (m, id, x, z, y) => { const p = m.players.get(id); p.x = x; p.z = z;
 const foe = (m, type, x, z, extra = {}) => { const e = m.spawn(type); e.x = x; e.z = z; e.y = groundAt(x, z, 50); e.yaw = 0; e.hist = []; Object.assign(e, extra); return e; };
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 
-function alongWalls(step = 8) {
+function alongWalls() {
   const pts = [];
-  for (let z = BOUNDS.z0 + 4; z <= BOUNDS.z1 - 4; z += step) {
-    pts.push({ x: BOUNDS.x0 + 2, z, dx: -1, dz: 0, name: `west z=${z}` });
-    pts.push({ x: BOUNDS.x1 - 2, z, dx: 1, dz: 0, name: `east z=${z}` });
+  for (let i = 0; i < CANYON_WALLS.length; i++) {
+    const w = CANYON_WALLS[i];
+    const mx = (w.ax + w.bx) / 2, mz = (w.az + w.bz) / 2;
+    const x = mx - w.nx * 1.8, z = mz - w.nz * 1.8;
+    if (inCanyon(x, z, 0.8)) pts.push({ x, z, dx: w.nx, dz: w.nz, name: `edge ${i} (${w.ax},${w.az})->(${w.bx},${w.bz})` });
   }
-  for (let x = BOUNDS.x0 + 4; x <= BOUNDS.x1 - 4; x += step) {
-    pts.push({ x, z: BOUNDS.z0 + 2, dx: 0, dz: -1, name: `north x=${x}` });
-    pts.push({ x, z: BOUNDS.z1 - 2, dx: 0, dz: 1, name: `south x=${x}` });
-  }
-  // the four corners, pushing diagonally into the rock
-  pts.push({ x: BOUNDS.x0 + 2, z: BOUNDS.z0 + 2, dx: -1, dz: -1, name: 'SW corner' });
-  pts.push({ x: BOUNDS.x1 - 2, z: BOUNDS.z0 + 2, dx: 1, dz: -1, name: 'SE corner' });
-  pts.push({ x: BOUNDS.x0 + 2, z: BOUNDS.z1 - 2, dx: -1, dz: 1, name: 'NW corner' });
-  pts.push({ x: BOUNDS.x1 - 2, z: BOUNDS.z1 - 2, dx: 1, dz: 1, name: 'NE corner' });
   return pts;
 }
 
 test('the canyon wall is a solid on the visible face: collide, wallDist and insideSolid agree', () => {
-  assert.equal(CANYON_WALLS.length, 4);
+  assert.equal(CANYON_WALLS.length, CANYON_POLY.length);
+  assert.ok(CANYON_WALLS.length >= 20);
   const r = P_RADIUS;
   // a body shoved past each face is pushed back a radius inside
   for (const [x, z, face] of [[BOUNDS.x0 - 1, 0, 'west'], [BOUNDS.x1 + 1, 0, 'east'], [0, BOUNDS.z0 - 1, 'north'], [0, BOUNDS.z1 + 1, 'south']]) {
@@ -56,13 +50,13 @@ test('the canyon wall is a solid on the visible face: collide, wallDist and insi
   assert.deepEqual([mid.x, mid.z], [0, 0], 'the open floor is untouched');
 
   // collide uses the same face (and keeps a body radius inside)
-  const c = { x: BOUNDS.x1 + 0.4, z: 8 }; collide(c, r, 2, 1.8);
+  const c = { x: BOUNDS.x1 + 0.4, z: 0 }; collide(c, r, 2, 1.8);
   assert.ok(c.x <= BOUNDS.x1 - r + 1e-6, `collide insets the body (${c.x})`);
 
-  // a shot aimed at the open rock face (high, ignoring the rising ground) hits the bound
-  const hit = wallDist({ x: BOUNDS.x1 - 3, y: 12, z: -8 }, { x: 1, y: 0, z: 0 }, 140, true);
-  assert.ok(Math.abs(hit - 3) < 0.08, `wallDist to the east face is 3 m from x=21, got ${hit}`);
-  const hitW = wallDist({ x: BOUNDS.x0 + 3, y: 12, z: 8 }, { x: -1, y: 0, z: 0 }, 140, true);
+  // a shot aimed at each rock face hits the bound at 3 m
+  const hit = wallDist({ x: BOUNDS.x1 - 3, y: 2.5, z: 0 }, { x: 1, y: 0, z: 0 }, 140, true);
+  assert.ok(Math.abs(hit - 3) < 0.08, `wallDist to the east face is 3 m, got ${hit}`);
+  const hitW = wallDist({ x: BOUNDS.x0 + 3, y: 12, z: 0 }, { x: -1, y: 0, z: 0 }, 140, true);
   assert.ok(Math.abs(hitW - 3) < 0.08, `west face ${hitW}`);
   const hitN = wallDist({ x: 0, y: 12, z: BOUNDS.z0 + 3 }, { x: 0, y: 0, z: -1 }, 140, true);
   assert.ok(Math.abs(hitN - 3) < 0.08, `north face ${hitN}`);
@@ -157,7 +151,7 @@ test('the visible canyon cliffs match the collider and read as natural rock, not
 
 test('La Doña keeps the heavyweight stats, is named in the HUD, and shouts ¡TORTA! on the slam', () => {
   const G = L.ENEMIES.gordo, Lu = L.ENEMIES.luchador;
-  assert.equal(G.hp, 700);
+  assert.equal(G.hp, 900);
   assert.equal(G.hp, Lu.hp * 10);
   assert.ok(G.speed < Lu.speed * 0.5);
   assert.ok(G.heavy);

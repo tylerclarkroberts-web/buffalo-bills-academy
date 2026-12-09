@@ -324,7 +324,7 @@ export function previewBout(kind) {
     round: 1,
     line: kind === 'steeze' ? 0.72 : 0.18,
     rounds: [],
-    trait: traitFor(you.species),
+    trait: traitFor(you.species, you.level),
     moves: activeMoves.map((m) => ({
       id: m.id, name: m.name, moveType: m.moveType || you.species, anim: m.anim, priority: m.priority || 0,
       effect: m.effect, power: m.power, description: m.description, cooldown: m.cooldown,

@@ -136,18 +136,27 @@ export class TurnAlerts {
       if (this.enqueue({ ...f, game: 'barn', playerId: f.toId, key: `barn:${f.id}`, deadline: null, left: null })) { this.save(); this.schedule(); }
     } catch (e) { this.log.warn?.(`[turn-alerts] ${e.message}`); }
   }
+  /** A player challenge was accepted: round one is waiting on the challenger (barn.onAccepted). Push only: an email would land after the wait. */
+  accepted(f) {
+    try {
+      if (this.closed || !this.pusher.enabled) return;
+      const now = this.now();
+      if (this.enqueue({ ...f, game: 'barn', go: true, playerId: f.toId, key: `barn-go:${f.id}`, turnStart: now, deadline: now + f.holdMs, left: null })) { this.save(); this.schedule(); }
+    } catch (e) { this.log.warn?.(`[turn-alerts] ${e.message}`); }
+  }
   enqueue(f) {
     const p = this.service.store.players[f.playerId]; const now = this.now(); const due = {};
     const window = f.deadline && f.turnStart ? f.deadline - f.turnStart : Infinity;
     for (const ch of ['email', 'push']) if (window >= MIN_WINDOW_MS[ch] && this.wants(p, ch, f.game)) due[ch] = now + this.grace[ch];
     if (!Object.keys(due).length) return false;
-    const keep = { game: f.game, code: f.code, seat: f.seat, key: f.key, playerId: f.playerId, id: f.id, from: f.from, bug: f.bug, yours: f.yours, stake: f.stake };
+    const keep = { game: f.game, code: f.code, seat: f.seat, key: f.key, playerId: f.playerId, id: f.id, from: f.from, bug: f.bug, yours: f.yours, stake: f.stake, ...(f.squad ? { squad: f.squad } : {}), ...(f.go ? { go: true } : {}) };
     this.state.queue[`${f.playerId}|${f.key}`] = { f: keep, due };
     return true;
   }
   /** Re-read the live table: the fact if that exact turn is still waiting on that player, else null. */
   still(f) {
     const now = this.now();
+    if (f.game === 'barn' && f.go) return this.fightHeld?.(f.id) ? { ...f, left: null } : null;
     if (f.game === 'barn') return this.challengeOpen?.(f.id) ? { ...f, left: null } : null;
     for (const t of this.tables[f.game]?.() || []) if (t.code === f.code) return factsOf(f.game, t, now).find((x) => x.key === f.key && x.playerId === f.playerId) || null;
     return null;

@@ -313,13 +313,13 @@ export class Pvp {
     const pick = (pid) => (this.fights.fightOf(pid) ? { ...LOANER, loaner: true, ownerName: this.store.players[pid]?.name } : this.bugOf(pid));
     const fa = pick(a), fb = pick(b);
     const fighter = (f, pid) => (f.loaner ? { species: f.species, name: `${f.name} (on loan)`, level: f.level, owner: f.ownerName }
-      : this.barn.squadFighters(pid, this.barn.doc.pens[pid], { owner: f.ownerName }).lead);
+      : this.barn.partyFighters(pid, this.barn.doc.pens[pid], { owner: f.ownerName }).lead);
     const battle = { id, a, b, startedAt: now, lastSeen: { [a]: now, [b]: now }, over: null,
       bugs: { a: fa.loaner ? null : { bornAt: fa.bornAt, xp: fa.xp, cap: fa.cap }, b: fb.loaner ? null : { bornAt: fb.bornAt, xp: fb.xp, cap: fb.cap } },
       benched: { a: fa.benched || null, b: fb.benched || null } };
     // The same fight the Barn runs (server/fights.js): one action a beat, each miner lining up moves or leaving it to the bug.
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, b], fighters: [fighter(fa, a), fighter(fb, b)], bugs: [fa.loaner ? null : fa.bornAt, fb.loaner ? null : fb.bornAt], seed: `${now}:${this.randInt(1e9)}`, watching: [a, b],
-      squadEnabled: [!fa.loaner, !fb.loaner], onFinish: (fight) => this.fought(battle, fight) });
+      squadEnabled: [!fa.loaner, !fb.loaner], autoSub: true, onFinish: (fight) => this.fought(battle, fight) }); // a miner who looks away still gets their next bug
     this.battles.set(id, battle); this.inBattle.set(a, id); this.inBattle.set(b, id);
     for (const pid of [a, b]) { this.mines.holds.delete(pid); const pr = this.presence.get(pid); if (pr) pr.lastBattle = id; }
     return battle;
@@ -366,7 +366,7 @@ export class Pvp {
     const battle = { id, a, b: null, wild: { id: wild.id, species, level, name: wild.stray?.name || BY_ID[species].name, ...(wild.shiny ? { shiny: true } : {}), ...(wild.ambush ? { ambush: true } : {}), ...(wild.stray ? { stray: wild.stray } : {}), ...(wild.force ? { force: true } : {}) }, shiftId: shift.id, startedAt: now, lastSeen: { [a]: now }, over: null,
       bugs: { a: { bornAt: mine.bornAt, xp: mine.xp, cap: mine.cap }, b: null }, benched: { a: null, b: null },
       rage: this.barn.gymOf?.(this.barn.penOf(a, bug))?.rage || 0 }; // the Bug Gym: its roid rage chance, as it walked in
-    const myLead = this.barn.penOf(a, bug), leadFighter = this.barn.squadFighters(a, myLead, { owner: mine.ownerName }).lead;
+    const myLead = this.barn.penOf(a, bug), leadFighter = this.barn.partyFighters(a, myLead, { owner: mine.ownerName }).lead; // the saved mine party behind whichever of them leads
     battle.fight = this.fights.start({ id, kind: 'mine', players: [a, null], bugs: [mine.bornAt, null], seed: `${now}:${this.randInt(1e9)}`, watching: [a],
       squadEnabled: [true, false], fighters: [leadFighter, { species, name: battle.wild.name, level, wild: true, ...(this.isStick(wild) ? STICK_BOSS : {}), ...(wild.shiny ? { style: { shiny: true } } : {}), ...(wild.stray ? { owner: `abandoned by ${wild.stray.owner}` } : {}) }],
       onFinish: (fight) => this.fought(battle, fight) });
@@ -495,8 +495,9 @@ export class Pvp {
     }
     return { ...this.fights.view(battle.fight, pid, have), benched: battle.benched?.[side] || null,
       // against a wild bug: how many jars you carry, whether a stall is free, and the chance one holds right now (0 until it is weak enough)
-      // against a wild bug; once it is knocked out: how many jars you carry, whether a stall is free, the throws left, the chance one holds and the level it would arrive at
-      ...(battle.wild ? { wild: true, wildId: battle.wild.id, rarity: rarityOf(battle.wild.species), jarsHave: this.shop.jars(pid), ...(wildJar ? { jar: wildJar, jarOptions: this.jarOptions(battle, pid) } : {}) } : {}),
+      // against a wild bug; once it is knocked out: how many jars you carry, whether a stall is free, the throws left, the chance one holds and the level it would arrive at,
+      // and `yours`: the one of this species already in their barn (null when it would be new)
+      ...(battle.wild ? { wild: true, wildId: battle.wild.id, rarity: rarityOf(battle.wild.species), jarsHave: this.shop.jars(pid), ...(wildJar ? { jar: wildJar, jarOptions: this.jarOptions(battle, pid), yours: this.barn.keeps(pid, battle.wild.species) } : {}) } : {}),
       over: battle.over ? { won: battle.over.winner === side, reason: battle.over.reason, ...(battle.over.caught ? { caught: battle.over.caught } : {}), ...(battle.over.caughtId ? { caughtId: battle.over.caughtId } : {}), ...(battle.over.caughtJar ? { caughtJar: battle.over.caughtJar } : {}), ...(battle.over.shiny ? { shiny: true } : {}), ...(battle.over.farm ? { farm: true } : {}), ...(battle.over.bumped ? { bumped: battle.over.bumped } : {}), ...(battle.over.awake ? { awake: true } : {}), ...(battle.over.rage ? { rage: battle.over.rage } : {}), raid: rec ? this.publicRaid(rec, pid) : null,
         // what happened to your own bug: XP (with the win bonus), level change, and whether it fainted
         bug: mine && !mine.skipped ? { xp: mine.xp || 0, bonus: mine.bonus || 0, fainted: !!mine.fainted, levelBefore: mine.levelBefore, levelAfter: mine.levelAfter, xpBar: this.xpBar((xpBefore || 0) + (mine.xp || 0), battle.bugs?.[side]?.cap) } : null,
@@ -677,6 +678,8 @@ export class Pvp {
     const won = viewer ? rec.winner === viewer : true;
     return { id: rec.id, kind: rec.kind, won, winner: rec.winnerName, loser: rec.loserName, cash: rec.paid ?? rec.cash, cashCapped: !!rec.cashCapped,
       acid: rec.mines?.acid ?? 0, gained: rec.mines?.gained ?? 0, spilled: rec.mines?.spilled ?? 0,
+      ...(rec.mines?.fossilStolen ? { fossilStolen: rec.mines.fossilStolen } : {}),
+      ...(rec.mines?.fossilLost ? { fossilLost: rec.mines.fossilLost } : {}),
       tobacco: (rec.shop?.moved || []).map((id) => ITEM[id]?.name || id), smoked: (rec.shop?.smoked || []).map((id) => ITEM[id]?.name || id),
       ...(rec.bugs ? { winnerBug: rec.bugs.winnerBug || null, loserBug: rec.bugs.loserBug || null, fainted: !!rec.barn?.loser?.fainted, bugXp: (won ? rec.barn?.winner?.xp : rec.barn?.loser?.xp) || 0 } : {}) };
   }

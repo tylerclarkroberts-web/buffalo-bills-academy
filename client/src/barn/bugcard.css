@@ -55,6 +55,22 @@
 .bugcard.r3 h3 { background: linear-gradient(90deg, #7a4a00, #c98a00, #7a4a00); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .bugcard.r3 .bc-strip { background: linear-gradient(90deg, #b8860b, #ffe27a 30%, #fff8d0 50%, #ffe27a 70%, #b8860b); }
 .bugcard.r3 footer span:first-child { color: #7a4a00; font-weight: 700; letter-spacing: .08em; }
+/* Extinct: Shaft 13 relic treatment — chipped dark slate & glowing amber foil over fossilized stone strata. */
+.bugcard.extinct { border-image: linear-gradient(135deg, #1f1510, #e89a2c 20%, #4d392e 44%, #ffd46a 56%, #2a1d17 78%, #d98224) 1; border-radius: 0;
+  box-shadow: 0 0 0 2px #140d0a, 0 0 20px rgba(224, 146, 40, .54), 0 8px 22px rgba(0,0,0,.58);
+  background: repeating-linear-gradient(168deg, rgba(44, 26, 14, .05) 0 2px, transparent 2px 11px),
+    radial-gradient(120% 70% at 20% 0%, rgba(255, 224, 170, .45), transparent 60%),
+    linear-gradient(160deg, color-mix(in srgb, var(--tc) 26%, #e7dcc8), #d4c4aa 55%, color-mix(in srgb, var(--tc) 22%, #b9a486)); }
+.bugcard.extinct .bc-window { border-color: #d0882c; outline: 1px solid rgba(255, 202, 102, .45);
+  background: radial-gradient(74% 84% at 50% 42%, color-mix(in srgb, var(--tc) 42%, #3c2a1e), #160e0a 125%);
+  box-shadow: inset 0 0 20px rgba(20, 10, 6, .82); }
+.bugcard.extinct .bc-foil { display: block; mix-blend-mode: screen; opacity: .78;
+  background: linear-gradient(118deg, transparent 20%, rgba(255, 190, 82, .62) 38%, rgba(255, 244, 196, .82) 48%, rgba(110, 210, 240, .52) 58%, rgba(255, 190, 82, .38) 68%, transparent 82%);
+  background-size: 270% 100%; animation: bc-gold 4.2s ease-in-out infinite; }
+.bugcard.extinct h3 { background: linear-gradient(90deg, #3c1e0c, #9a5414, #3c1e0c); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.bugcard.extinct .bc-strip { background: linear-gradient(90deg, #5e4428, #c49a5a 30%, #e4ca96 50%, #c49a5a 70%, #5e4428); color: #241408; }
+.bugcard.extinct .bc-extinct { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #2c1c12; color: #ffca66; border: 1px solid rgba(255, 202, 102, .45); font-size: 8px; letter-spacing: .06em; text-transform: uppercase; }
+.bugcard.extinct footer span:first-child { color: #543418; font-weight: 700; letter-spacing: .06em; }
 /* Legendary: holographic. A rainbow frame with a strong glow, a prismatic wash that shifts over the art, a rainbow name and strip, and a stamped footer. */
 .bugcard.r4 { border-image: linear-gradient(135deg, #ff6ad5, #ffd86a 20%, #7dffb0 40%, #6ad0ff 60%, #b48cff 80%, #ff6ad5) 1; border-radius: 0;
   box-shadow: 0 0 0 2px #1a0e06, 0 0 0 4px rgba(255,255,255,.85), 0 0 26px rgba(180, 140, 255, .9), 0 0 60px rgba(106, 208, 255, .55), 0 8px 22px rgba(0,0,0,.5);
