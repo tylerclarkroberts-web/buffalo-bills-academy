@@ -31,7 +31,7 @@ export function create({ w, h, seed, me, juice: J }) {
   const jump = () => { if (g.dead || g.y < -1) return; g.vy = -JUMP; g.y = -0.5; g.holdT = 0; sfx.jump(); buzz(6); };
   g.down = () => { g.holding = true; jump(); };
   g.up = () => { g.holding = false; };
-  g.key = (k, down) => { if (k === ' ' || k === 'ArrowUp') { g.holding = down; if (down) jump(); } };
+  g.key = (k, down) => { if (k === ' ') { g.holding = down; if (down) jump(); } }; // Space only: ArrowUp no longer hops
   g.draw = (ctx) => {
     if (!paintBg(ctx, 'tumble', w, h, { dim: 0.08 })) desert(ctx, w, h, { horizon: 0.62, seed: 31, kind: 'mesa', sunX: 0.3 });
     // parallax mesas strip
