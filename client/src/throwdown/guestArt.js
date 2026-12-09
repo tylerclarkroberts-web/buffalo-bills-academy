@@ -12,6 +12,13 @@ export const spriteOf = (sp) => GUEST_BY_ID[sp]?.look?.sprite || null;
 /** A pose's pixel size: its own, or the idle one (one-image sprites have a single size). */
 export const sizeOf = (S, pose) => S.size[pose] || S.size.idle;
 /** How far a pose tilts, in radians toward where he faces (one-image sprites; painted poses don't need it). */
+/** The comedy censor patch of a drawn sprite (`censor: { hip: [x, y], w, h, block }`, in fractions of the image): a
+ *  rectangle fixed to the body, so it moves and tilts with him in every pose. Pure data, so the tests can check it. */
+export function censorRect(S) {
+  const C = S?.censor; if (!C) return null;
+  const [w, h] = sizeOf(S, 'idle');
+  return { x: (C.hip[0] - C.w / 2) * w, y: (C.hip[1] - C.h / 2) * h, w: C.w * w, h: C.h * h, block: C.block, imgW: w, imgH: h };
+}
 export const leanOf = (S, pose) => ((S?.src || S?.draw) && S.lean?.[pose]) || 0;
 const CACHE = new Map(); // sp -> Promise<art>
 const HAVE = new Map();  // sp -> art once loaded
@@ -80,6 +87,17 @@ function drawFigure(S, face) {
   if (O.shirt) poly([[0.44, 0.27], [0.56, 0.27], [0.53, 0.5], [0.47, 0.5]], O.shirt);
   if (O.stripe) { poly([[0.31, 0.36], [0.69, 0.36], [0.68, 0.39], [0.32, 0.39]], O.stripe); poly([[0.33, 0.58], [0.67, 0.58], [0.665, 0.61], [0.335, 0.61]], O.stripe); poly([[0.38, 0.62], [0.42, 0.62], [0.41, 0.94], [0.38, 0.94]], O.stripe); poly([[0.58, 0.62], [0.62, 0.62], [0.62, 0.94], [0.59, 0.94]], O.stripe); }
   if (O.bow) { poly([[0.42, 0.255], [0.5, 0.275], [0.42, 0.3]], O.bow); poly([[0.58, 0.255], [0.5, 0.275], [0.58, 0.3]], O.bow); }
+  // the censor patch (Zero Suit Guntrad): a heavy pixel mosaic painted onto the same image as the body, over plain,
+  // featureless skin (nothing is drawn under it), so it stays put through every pose and lean
+  const R = censorRect(S);
+  if (R) {
+    const b = R.block, shades = ['#8d8d8d', '#b5b5b5', '#6f6f6f', '#a0a0a0', '#7c7c7c', '#c2c2c2'];
+    for (let j = 0, row = 0; j < R.h - 0.5; j += b, row++) for (let i = 0, col = 0; i < R.w - 0.5; i += b, col++) {
+      g.fillStyle = shades[(row * 7 + col * 3 + ((row * col) % 5)) % shades.length];
+      g.fillRect(Math.round(R.x + i), Math.round(R.y + j), Math.min(b, R.w - i) + 0.5, Math.min(b, R.h - j) + 0.5);
+    }
+    g.strokeStyle = '#3a3a3a'; g.lineWidth = 2; g.strokeRect(R.x, R.y, R.w, R.h);
+  }
   // the head: his face from the dealer picture, or a plain oval
   const hx = w * 0.5, hy = h * 0.15, ry = h * 0.125, rx = S.faceCrop ? ry * (S.faceCrop[2] / S.faceCrop[3]) : w * 0.17; // his face keeps its own proportions
   g.save(); g.beginPath(); g.ellipse(hx, hy, rx, ry, 0, 0, Math.PI * 2); g.closePath();
@@ -105,6 +123,7 @@ export function loadGuestArt(sp) {
   const run = (async () => {
     if (!S) return null;
     const fallback = placeholderArt(sp);
+    if (S.draw && !hasDom()) { HAVE.set(sp, fallback); return fallback; } // Node tests: no canvas to draw on
     if (S.draw) { // a body drawn here, wearing the face from the game's own picture (never altered, only placed)
       const face = S.face ? await loadImage(S.face) : null;
       const c = drawFigure(S, face);

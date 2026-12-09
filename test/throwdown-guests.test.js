@@ -92,7 +92,7 @@ test('their art: models already in the game, the lobby faun photo, and Guntrad w
   for (const id of ['pit-boss-guntrad', 'zero-suit-guntrad']) {
     const S = GUEST_BY_ID[id].look.sprite;
     assert.equal(S.draw, 'guntrad'); assert.match(S.face, /^\/api\/dealer\.png/);
-    for (const part of ['legs', 'torso', 'sleeves']) assert.ok(S.outfit[part], `${id} is dressed: ${part}`);
+    for (const part of ['legs', 'torso', 'sleeves']) assert.ok(S.outfit[part], `${id} has a ${part}`);
   }
   assert.ok(GUEST_BY_ID['pit-boss-guntrad'].look.sprite.outfit.bow, 'the pit boss bow tie');
   // Guntrad's face is never changed: the dealer picture is the same file, byte for byte
@@ -102,4 +102,40 @@ test('their art: models already in the game, the lobby faun photo, and Guntrad w
     const tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n');
     assert.deepEqual(tracked.filter((f) => /guntrad|zero-?suit|pit-?boss/i.test(f) && /\.(png|jpe?g|webp)$/i.test(f)), []);
   } catch (e) { if (e.code === 'ENOENT' || /not a git repository/.test(String(e.stderr))) return; throw e; }
+});
+
+test('Zero Suit Guntrad: bare skin-tone body, with a heavy pixel-mosaic censor patch fixed to his body in every pose state', async () => {
+  const { censorRect, POSES, leanOf, loadGuestArt } = await import('../client/src/throwdown/guestArt.js');
+  const zs = GUEST_BY_ID['zero-suit-guntrad'].look.sprite, pb = GUEST_BY_ID['pit-boss-guntrad'].look.sprite;
+  // a bare body: every part is one skin tone, no suit colour or stripe
+  const parts = Object.values(zs.outfit);
+  assert.ok(parts.length >= 4 && new Set(parts).size === 1 && /^#d6a986$/i.test(parts[0]), 'skin-tone body');
+  assert.equal(pb.censor, undefined, 'the pit boss keeps his vest');
+  // the patch covers the groin: centred on the hips where the legs meet the torso, wider than the hips, tall enough
+  const R = censorRect(zs);
+  assert.ok(R, 'has a censor patch');
+  const [w, h] = zs.size.idle, cx = (R.x + R.w / 2) / w, cy = (R.y + R.h / 2) / h;
+  assert.ok(Math.abs(cx - 0.5) < 0.01, 'centred across the body');
+  assert.ok(cy >= 0.56 && cy <= 0.64, `at the groin (${cy.toFixed(2)} of his height)`);
+  assert.ok(R.w / w >= 0.24 && R.h / h >= 0.12, 'generous cover');
+  assert.ok(R.x > 0.3 * w && R.x + R.w < 0.7 * w && R.y + R.h < 0.75 * h, 'inside the body');
+  assert.ok(R.block <= 16 && R.w / R.block >= 5 && R.h / R.block >= 4, 'a heavy mosaic of chunky blocks');
+  // every pose state (idle, punch, jump, hurt, and the attack/hold/hitstun/ledge states they stand for) uses the one image
+  // the patch is painted on, so the patch is always there and in the same place on him
+  assert.deepEqual(POSES, ['idle', 'punch', 'jump', 'hurt']);
+  const art = await loadGuestArt('zero-suit-guntrad');
+  for (const pose of POSES) {
+    assert.deepEqual(art.poses[pose], art.poses.idle, `${pose}: the same image as idle`);
+    assert.ok(Number.isFinite(leanOf(zs, pose)), `${pose}: lean is a number`);
+    assert.deepEqual(censorRect(zs), R, `${pose}: the patch is fixed to the body`);
+  }
+  // the portrait crop is his head, so the select screen shows the face, not the patch
+  assert.ok(zs.portrait[1] + zs.portrait[3] < R.y, 'portrait is above the patch');
+});
+
+test('Zero Suit Guntrad shares Pit Boss Guntrad\'s unchanged face from the dealer picture', () => {
+  const zs = GUEST_BY_ID['zero-suit-guntrad'].look.sprite, pb = GUEST_BY_ID['pit-boss-guntrad'].look.sprite;
+  assert.equal(zs.face, pb.face); assert.deepEqual(zs.faceCrop, pb.faceCrop);
+  const dealer = new URL('../server/assets/dealer.png', import.meta.url);
+  if (fs.existsSync(dealer)) assert.ok(createHash('sha256').update(fs.readFileSync(dealer)).digest('hex').startsWith('35ec9f29'));
 });

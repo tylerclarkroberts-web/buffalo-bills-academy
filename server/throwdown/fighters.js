@@ -216,7 +216,7 @@ export const GUESTS = [
     id: 'zero-suit-guntrad',
     name: 'Zero Suit Guntrad',
     species: 'Guntrad, out of the vest',
-    blurb: 'Guntrad in a skin-tight fighting suit. Lighter, much faster, and a plasma whip.',
+    blurb: 'Guntrad with nothing on but a big pixel blur. Lighter, much faster, and a plasma whip.',
     arch: 'slick',
     spec: { weight: 86, run: 0.142, air: 0.1, airAcc: 0.0098, jumps: 2, fall: 0.96, dmgMul: 0.88, w: 0.85, h: 0.92,
       jumpV: 0.285, shortV: 0.186, djV: 0.255, grabReach: 1.2, throwMul: 0.95, pummelCD: 11, proj: 'spark' },
@@ -238,7 +238,9 @@ export const GUESTS = [
       nspec: 'Paralyzer', sspec: 'Plasma whip', uspec: 'Boost kick', dspec: 'Flip jump', quake: 'Flip jump', pummel: 'Knee', bthrow: 'Back flip toss', fthrow: 'Whip toss' },
     look: { sprite: { draw: 'guntrad', face: '/api/dealer.png?v=guntrad', faceCrop: [140, 35, 160, 210], pxPerUnit: 400, color: '#1d2f5c',
       size: { idle: [300, 620] }, portrait: [70, 5, 160, 160], lean: { punch: 0.2, jump: 0.14, hurt: -0.3 },
-      outfit: {'legs':  '#1d2f5c', 'shoes':  '#d9dde8', 'sleeves':  '#1d2f5c', 'hands':  '#1d2f5c', 'torso':  '#1d2f5c', 'stripe':  '#5ad0ff'} } },
+      outfit: {'legs':  '#d6a986', 'shoes':  '#d6a986', 'sleeves':  '#d6a986', 'hands':  '#d6a986', 'torso':  '#d6a986'},
+      // a heavy pixel mosaic over the groin, fixed to the body (fractions of the image), covering plain skin only
+      censor: { hip: [0.5, 0.6], w: 0.27, h: 0.14, block: 13 } } },
     cpu: { grab: 0.9, tech: 1.3, aggro: 1.2 },
   },
 ];
