@@ -7,10 +7,12 @@
 //     missing falls back to the shared move. A move can carry `armor: { from, to, max }`: hits up to `max` % taken in
 //     those frames do their damage but don't flinch.
 //   - names: what those moves are called (character select and the how-to list)
-//   - look: how the renderer builds the bug (client/src/throwdown/fighter3d.js, guestPaint): a baked Colonia bug model,
-//     stretched by `scale`, cut on straight lines and painted: `boots` / `legs` low down, the `head` at the front (with
-//     a darker `crown` on top), the rest in `bands` by height (`bandAxis: 'v'`) or tail to head (`'u'`), plus extra
-//     low-poly pieces (`extras`: big fists). Same meshes, ink outline and lighting as every Barn bug.
+//   - look.sprite: a person drawn as a camera-facing billboard instead of a bug (client/src/throwdown/guestArt.js and
+//     fighter3d.js): `base` is the URL folder holding one PNG per pose (idle, punch, jump, hurt, plus portrait.png),
+//     `pxPerUnit` is how many pixels of the PNGs make one world unit, and `size` is each pose's pixel size (used for the
+//     plain silhouette that stands in when the art is missing). The art of a real person is a PRIVATE OVERLAY: it
+//     is never committed (client/public/throwdown/<name>/ is gitignored); see docs/throwdown-private-art.md.
+//     A guest without `sprite` would need its own bug look.
 //   - cpu: how the computer plays them (multipliers on the level's grab / tech / aggression chances)
 // Pure data: imported by the engine (Node and the browser) and by the 3D renderer.
 
@@ -18,8 +20,8 @@ export const GUESTS = [
   {
     id: 'joe-herkimer',
     name: 'Joe Herkimer',
-    species: 'Herkimer beetle',
-    blurb: 'Burly brawler beetle. Slow, heavy hands, strong throws.',
+    species: 'Joe Herkimer',
+    blurb: 'Heavyweight brawler. Slow, heavy hands, strong throws.',
     arch: 'heavy',
     spec: { weight: 156, run: 0.086, air: 0.07, airAcc: 0.0064, jumps: 1, fall: 1.12, dmgMul: 1.22, w: 1.12, h: 0.9,
       jumpV: 0.25, shortV: 0.166, djV: 0.23, grabReach: 1.12, throwMul: 1.28, pummelCD: 20 },
@@ -44,21 +46,11 @@ export const GUESTS = [
     names: { jab: 'Knuckle jab', ftilt: 'Forearm', fsmash: 'Sledgehammer', usmash: 'Uppercut', dsmash: 'Boot sweep', fair: 'Clothesline', dair: 'Boot stomp',
       nspec: 'Haymaker', sspec: 'Shoulder barge', uspec: 'Rising uppercut', dspec: 'Boot drop', quake: 'Ground pound', pummel: 'Headbutt', bthrow: 'Suplex', fthrow: 'Heave' },
     look: {
-      // a burly round beetle (the ladybird body, widened and squat), dressed as Joe: work boots, dark jeans, a brown
-      // leather belt, a blue polo shell, a brown head with a darker buzzed crown, and two big fists out front
-      model: 'bug_ladybird', scale: [1.14, 1.06, 0.92], puff: { 5: 1.03 },
-      bandAxis: 'v',
-      bands: [
-        { to: 0.46, color: '#1d2a4f' }, // jeans
-        { to: 0.53, color: '#6b4226' }, // belt
-        { to: 1.1, color: '#2f6fd1' },  // polo
-      ],
-      legs: '#1d2a4f', boots: '#141414', legTop: 0.3, bootTop: 0.1,
-      head: { from: 0.8, color: '#7a5233', crown: '#3e2817', crownFrom: 0.5 },
-      extras: [ // fists, in the body's own units: x = share of half-width, y = share of height, z = share of length (1 = nose)
-        { x: 0.78, y: 0.24, z: 0.99, r: 0.155, sx: 1.15, sy: 0.95, sz: 1.1, color: '#7a5233' },
-        { x: -0.78, y: 0.24, z: 0.99, r: 0.155, sx: 1.15, sy: 0.95, sz: 1.1, color: '#7a5233' },
-      ],
+      // Joe is drawn from painted poses of him (a private overlay; the public repo and CI show a plain silhouette)
+      sprite: {
+        base: '/throwdown/joe', pxPerUnit: 335, color: '#2c3556',
+        size: { idle: [340, 495], punch: [422, 390], jump: [386, 471], hurt: [238, 507] },
+      },
     },
     cpu: { grab: 1.8, tech: 1, aggro: 0.9 },
   },

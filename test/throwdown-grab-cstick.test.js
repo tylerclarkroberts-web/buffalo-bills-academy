@@ -210,7 +210,26 @@ test('Joe is on the character select roster (first in "All bugs") with his card'
   assert.equal(v.roster[0].sp, 'joe-herkimer');
   assert.ok(v.roster.some((r) => r.sp === 'lamprima'));
   for (const g of GUESTS) {
-    assert.match(g.id, /^[a-z0-9-]+$/); assert.ok(g.name && g.look?.model && g.arch);
+    assert.match(g.id, /^[a-z0-9-]+$/); assert.ok(g.name && g.arch && g.look?.sprite?.base?.startsWith('/'));
     for (const id of Object.keys(g.kit || {})) assert.ok(E.MOVES[id], `${g.id}: ${id} overrides a real move`);
   }
+});
+
+test('Joe is a sprite guest: his art is a private overlay (not in git), and without it he is a silhouette that still fights', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { default: fs } = await import('node:fs');
+  const joe = GUESTS.find((g) => g.id === 'joe-herkimer');
+  const S = joe.look.sprite;
+  assert.equal(S.base, '/throwdown/joe');
+  for (const n of ['idle', 'punch', 'jump', 'hurt']) assert.ok(S.size[n][0] > 0 && S.size[n][1] > 0, `${n} has a size for its silhouette`);
+  // the art's folder is gitignored, and nothing under it (or any picture of him) is tracked
+  const dir = 'client/public/throwdown/joe';
+  assert.match(fs.readFileSync(new URL('../.gitignore', import.meta.url), 'utf8'), /^client\/public\/throwdown\/joe\/$/m);
+  try {
+    execFileSync('git', ['check-ignore', '-q', `${dir}/idle.png`], { cwd: new URL('..', import.meta.url).pathname });
+    const tracked = execFileSync('git', ['ls-files', '--', dir, 'joe-art'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' }).trim();
+    assert.equal(tracked, '', 'no Joe art is tracked');
+    const all = execFileSync('git', ['ls-files'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' }).split('\n');
+    assert.deepEqual(all.filter((f) => /(^|\/)joe[-_/].*\.(png|jpe?g|webp)$/i.test(f)), []);
+  } catch (e) { if (e.code === 'ENOENT' || /not a git repository/.test(String(e.stderr))) return; throw e; }
 });

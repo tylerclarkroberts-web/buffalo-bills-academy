@@ -8,6 +8,7 @@ import { createWorld, step, cpuInput, results, STAGES, CPU_LEVELS, FPS, FIGHTER_
 import { ThrowdownScene } from './scene3d.js';
 import { qualityPref, setQualityPref, startTier, studioEnv, sprite } from './gfx.js';
 import { buildFighter, disposeFighter, fighterThumb, releaseThumbs, TEAM_HEX } from './fighter3d.js';
+import { spriteOf, guestPortrait } from './guestArt.js';
 import { Controls } from './controls.js';
 import { sfx, unlock, muted, setMuted } from './sfx.js';
 import { buzz } from '../bichos/haptics.js';
@@ -59,7 +60,7 @@ function Turntable({ sp, variety = null, team = 0, className = '' }) {
     size();
     const ro = new ResizeObserver(size); ro.observe(canvas);
     const loop = () => {
-      t += 1; g.rotation.y = Math.PI / 2 - 0.5 + Math.sin(t / 90) * 0.9; g.userData.pivot.position.y = h / 2 + Math.abs(Math.sin(t / 22)) * 0.04;
+      t += 1; g.rotation.y = g.userData.sprite ? Math.sin(t / 90) * 0.28 : Math.PI / 2 - 0.5 + Math.sin(t / 90) * 0.9; g.userData.pivot.position.y = h / 2 + Math.abs(Math.sin(t / 22)) * 0.04; g.userData.sprite?.set('idle', 1);
       const A = g.userData.anim; A.uTime.value = t; A.uGait.value = t * 0.05; A.uStride.value = 0.02; A.uLift.value = 0.015; g.scale.set(1, 1 + Math.sin(t * 0.1) * 0.02, 1);
       const d = 3.3 * Math.max(1, 1.35 / Math.max(0.3, cam.aspect)); cam.position.set(0, h * 0.6 + 0.85 * d / 3.3, d); cam.lookAt(0, h * 0.42, 0);
       renderer.render(scene, cam); raf = requestAnimationFrame(loop);
@@ -75,7 +76,7 @@ function Thumb({ sp, variety = null }) {
   const [url, setUrl] = useState(null);
   useEffect(() => {
     let dead = false;
-    const go = () => { if (!dead) setUrl(fighterThumb(sp, { variety })); };
+    const go = () => { if (dead) return; if (spriteOf(sp)) guestPortrait(sp).then((u) => { if (!dead) setUrl(u); }); else setUrl(fighterThumb(sp, { variety })); };
     const id = (window.requestIdleCallback || ((f) => setTimeout(f, 16)))(go);
     return () => { dead = true; (window.cancelIdleCallback || clearTimeout)(id); };
   }, [sp, JSON.stringify(variety)]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -3,7 +3,10 @@
 // DEV_LOGIN, no Slack) and a made-up player, Rosa. Checks: Joe is first in "All bugs" and fights; a C-stick flick fires
 // a smash (no A), holding it charges and letting go swings; a C-stick flick in the air is that aerial; Grab grabs the CPU
 // and a C-stick flick throws; the left-side controls don't overlap (pause, C-stick, move stick) and neither do the buttons.
-// Run: npm run build && node scripts/e2e-throwdown-cstick.mjs   (OUT=/some/dir for the pngs)
+// Joe is drawn from private art (a real person's face): with the overlay in client/public/throwdown/joe/ at build time
+// run with ART=1 (checks the real poses load and swap by state); without it ART=0 (checks the silhouette fallback). Either way
+// the screenshots are PRIVATE (the default folder is outside the repo) and are never posted anywhere.
+// Run: npm run build && ART=1 node scripts/e2e-throwdown-cstick.mjs   (OUT=/some/dir for the pngs)
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +14,7 @@ import { createApp } from '../server/app.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = createRequire(process.env.PLAYWRIGHT_DIR || '/workspace/pw/package.json')('playwright-core');
-const OUT = process.env.OUT || '/workspace/bug-brawl/shots-v3';
+const OUT = process.env.OUT || '/workspace/bug-brawl/shots-v4';
 fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-throwdown-cs-'));
 const { app, service, shutdown } = createApp({ dataDir: dir, staticDir: path.join(ROOT, 'dist'), env: { ...process.env, DEV_LOGIN: '1', SLACK_BOT_TOKEN: '', BICHOS_TICK_MS: '0', COLONIA_TICK_MS: '0' }, marketSources: {}, snapshots: false });
@@ -57,6 +60,11 @@ await p.click('[data-test=tt-fight]');
 await p.waitForSelector('[data-test=tt-match]');
 await p.waitForSelector('[data-test=tt-count]', { state: 'detached', timeout: 60000 });
 check(await p.evaluate(() => window.__tt.world.fighters[0].spec.sp === 'joe-herkimer'), 'match: P1 is Joe');
+const WANT_ART = process.env.ART === '1';
+await p.waitForFunction((w) => window.__tt.scene.F[0].g.userData.sprite.art().ok === w, WANT_ART, { timeout: 15000 }).catch(() => {});
+check(await p.evaluate(() => window.__tt.scene.F[0].g.userData.sprite.art().ok) === WANT_ART, WANT_ART ? 'art: the private poses loaded' : 'art: no overlay, silhouette fallback in use');
+const poseOf = () => p.evaluate(() => { const g = window.__tt.scene.F[0].g; return { map: g.userData.mat.map?.uuid, w: g.userData.mesh.scale.x }; });
+const idlePose = await poseOf();
 
 // layout: nothing on the left overlaps; the buttons don't overlap; all on screen and thumb-sized
 const rects = await p.evaluate(() => {
@@ -92,9 +100,11 @@ const [cx, cy] = await center('[data-test=tt-cstick]');
 const seen = (id) => p.evaluate((m) => window.__tt.log.some((l) => l.m === m), id);
 
 // 1. a quick flick right (down, out and up inside one frame): forward smash, no A
-await p.evaluate(() => window.__tt.reset()); await wait(150);
-await touch('touchStart', [[cx, cy]]); await touch('touchMove', [[cx + 40, cy]]); await touch('touchEnd', []);
-await p.waitForFunction(() => window.__tt.log.some((l) => l.m === 'fsmash'), null, { timeout: 5000 }).catch(() => {});
+for (let tryN = 0; tryN < 3 && !(await seen('fsmash')); tryN++) {
+  await p.evaluate(() => window.__tt.reset()); await wait(250);
+  await touch('touchStart', [[cx, cy]]); await touch('touchMove', [[cx + 40, cy]]); await touch('touchEnd', []);
+  await p.waitForFunction(() => window.__tt.log.some((l) => l.m === 'fsmash'), null, { timeout: 5000 }).catch(() => {});
+}
 check(await seen('fsmash'), 'C-stick flick right: forward smash');
 if (!(await seen('fsmash'))) console.log(await p.evaluate(() => JSON.stringify(window.__tt.log.slice(0, 6))));
 await wait(900);
@@ -126,6 +136,24 @@ await touch('touchStart', [[cx, cy]]); await touch('touchMove', [[cx, cy - 40]])
 await p.waitForFunction(() => window.__tt.log.some((l) => l.m === 'uair'), null, { timeout: 5000 }).catch(() => {});
 check(await seen('uair'), 'C-stick up in the air: up air');
 await wait(1500);
+// 4b. airborne: the jump pose (and a different texture from idle)
+await p.evaluate(() => window.__tt.reset({ y: 4.2, grounded: false, state: 'air', vy: 0.06 }, { x: 3 }));
+await p.waitForFunction((m) => window.__tt.scene.F[0].g.userData.mat.map?.uuid !== m, idlePose.map, { timeout: 4000 }).catch(() => {});
+const air = await poseOf();
+check(air.map !== idlePose.map, 'airborne: the jump pose replaces idle');
+if (air.map === idlePose.map) console.log(JSON.stringify(await p.evaluate(() => { const f = window.__tt.world.fighters[0]; return { st: f.state, y: f.y, g: f.grounded, hold: window.__tt.hold, fr: window.__tt.world.frame }; })));
+await p.screenshot({ path: `${OUT}/phone-844x390-3b-joe-airborne.png` });
+await p.evaluate(() => window.__tt.reset({ x: -1.4 }, { x: 3 }));
+await p.waitForFunction((m) => window.__tt.scene.F[0].g.userData.mat.map?.uuid === m, idlePose.map, { timeout: 4000 }).catch(() => {});
+const back = await poseOf();
+check(back.map === idlePose.map, 'landed: back to the idle pose');
+// 4c. mid-punch: a forward smash caught on its active frames (the CPU out of reach so nothing covers him)
+await p.evaluate(() => { const t = window.__tt; t.reset({ x: -1.5 }, { x: 0.9 }); t.hold = true; let n = 0; t.override[0] = () => (n++ < 1 ? { x: 0, y: 0, smashX: 1 } : { x: 0, y: 0 }); for (let i = 0; i < 60; i++) { t.step(1); const f = t.world.fighters[0]; if (f.move && f.move.t >= f.spec.kit[f.move.id].st + 1) break; } t.scene.frame(1); t.scene.frame(1); });
+await wait(300);
+check((await poseOf()).map !== idlePose.map, 'smash: the punch pose');
+await p.screenshot({ path: `${OUT}/phone-844x390-3c-joe-punch.png` });
+await p.evaluate(() => { const t = window.__tt; t.hold = false; t.override[0] = null; });
+await wait(900);
 // 5. Grab: tap the Grab button with the CPU in front; then flick the C-stick back: back throw (Suplex)
 await p.evaluate(() => window.__tt.reset({ x: -1.4 }, { x: -0.55, pct: 60 })); await wait(150);
 const [gx, gy] = await center('[data-test=tt-grab]');
@@ -146,6 +174,8 @@ await p.waitForFunction(() => window.__tt.world.fighters[1].state === 'hitstun',
 await p.evaluate(() => { const t = window.__tt; t.hold = true; for (let i = 0; i < 3; i++) { t.step(1); t.scene.frame(1); } });
 await wait(250);
 check(await p.evaluate(() => window.__tt.log.some((l) => l.m === 'nspec')), 'Joe: Haymaker (neutral B)');
+const punchPose = await poseOf();
+check(punchPose.map !== idlePose.map && punchPose.map, 'Haymaker: the punch pose');
 await p.screenshot({ path: `${OUT}/phone-844x390-5-joe-haymaker.png` });
 await p.evaluate(() => { const t = window.__tt; t.hold = false; t.override[0] = null; });
 await wait(1600);

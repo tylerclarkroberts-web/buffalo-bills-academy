@@ -3,12 +3,12 @@
 // no role gear: just the bug, its colours and a team-coloured ring on the floor.
 import * as THREE from 'three';
 import { BY_ID } from '../../../server/engine/creatures.js';
-import { GUEST_BY_ID } from '../../../server/throwdown/fighters.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { stampMesh, bakedBox, paint } from '../colonia/meshes3d.js';
 import { modelForSpecies, makeBugTintMapper } from '../colonia/units3d.js';
-import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sprite, studioEnv } from './gfx.js';
+import { spriteOf, placeholderArt, loadGuestArt } from './guestArt.js';
 
 export const TEAM_HEX = ['#ff3b5c', '#2994ff', '#ffb11d', '#a838f0'];
 const GEO_CACHE = new Map();
@@ -16,8 +16,6 @@ const hexNum = (h) => new THREE.Color(h).getHex();
 
 /** The bug's colours: dark, shell, light, accent, eye. A barn bug's own variety shifts them like everywhere else. */
 export function lookOf(sp, { variety = null } = {}) {
-  const gl = GUEST_BY_ID[sp]?.look;
-  if (gl) { const c = hexNum(gl.bands[Math.floor(gl.bands.length / 2)].color); return { eye: hexNum(gl.eye || '#111'), dark: c, shell: c, light: c, accent: c, kind: gl.model }; }
   const b = BY_ID[sp] || BY_ID.solenopsis;
   let pal = b.look?.pal || ['#111', '#333', '#777', '#bbb', '#fd4'];
   if (variety) { try { pal = shiftPal(pal, variety); } catch { /* plain palette */ } }
@@ -30,19 +28,14 @@ export function fighterGeometry(sp, opts = {}) {
   const key = `${sp}|${opts.variety ? JSON.stringify(opts.variety) : ''}`;
   if (GEO_CACHE.has(key)) return GEO_CACHE.get(key);
   const look = lookOf(sp, opts);
-  const guest = GUEST_BY_ID[sp]?.look || null;
-  const modelId = guest ? guest.model : modelForSpecies(sp, BY_ID[sp]?.look);
+  const modelId = modelForSpecies(sp, BY_ID[sp]?.look);
   const [bx, by, bz] = bakedBox(modelId);
   const span = Math.max(bx, bz);
   const scale = 1.45 / Math.max(0.6, span);
   const ys = by < 0.43 ? 1.3 : 1.05; // flat bugs get a little more height so they read from the side
   const parts = [];
-  let geo;
-  if (guest) geo = guestPaint(parts, modelId, guest, look, scale, ys);
-  else {
-    stampMesh(parts, modelId, { scale, sy: ys, mapColor: makeBugTintMapper(modelId, look, look.eye) });
-    geo = paint(parts);
-  }
+  stampMesh(parts, modelId, { scale, sy: ys, mapColor: makeBugTintMapper(modelId, look, look.eye) });
+  let geo = paint(parts);
   geo.deleteAttribute('normal');
   geo = mergeVertices(geo, 1e-4);
   geo.computeVertexNormals();
@@ -53,81 +46,6 @@ export function fighterGeometry(sp, opts = {}) {
   const inkG = mergeVertices(ink, 1e-3); inkG.computeVertexNormals(); inkG.userData = { shared: true };
   geo.userData = { shared: true, h: bb.max.y, len: bb.max.z - bb.min.z, zMin: bb.min.z, zMax: bb.max.z, ink: inkG };
   GEO_CACHE.set(key, geo);
-  return geo;
-}
-
-const ICO = new THREE.IcosahedronGeometry(1, 1);
-/** Cut every triangle that straddles the plane p[axis] = at into three, so colour bands end on a clean straight line. */
-function splitAt(tris, axis, at) {
-  const out = [];
-  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  for (const tri of tris) {
-    const d = tri.map((p) => p[axis] - at);
-    const pos = d.filter((x) => x > 1e-6).length, neg = d.filter((x) => x < -1e-6).length;
-    if (!pos || !neg) { out.push(tri); continue; }
-    // the lone vertex (alone on its side) goes first; rotating keeps the winding
-    const lone = d.findIndex((x, i) => (x > 1e-6 ? pos === 1 : x < -1e-6 ? neg === 1 : false) && (pos === 1 || neg === 1) && ((x > 0 && pos === 1) || (x < 0 && neg === 1)));
-    if (lone < 0) { out.push(tri); continue; }
-    const a = tri[lone], b = tri[(lone + 1) % 3], c = tri[(lone + 2) % 3];
-    const da = d[lone], db = d[(lone + 1) % 3], dc = d[(lone + 2) % 3];
-    if (Math.abs(db) <= 1e-6 || Math.abs(dc) <= 1e-6) { // the plane runs through a corner: two pieces
-      if (Math.abs(db) <= 1e-6) { const q = lerp(a, c, da / (da - dc)); out.push([a, b, q], [b, c, q]); }
-      else { const q = lerp(a, b, da / (da - db)); out.push([a, q, c], [q, b, c]); }
-      continue;
-    }
-    const ab = lerp(a, b, da / (da - db)), ac = lerp(a, c, da / (da - dc));
-    out.push([a, ab, ac], [ab, b, c], [ab, c, ac]);
-  }
-  return out;
-}
-/** A guest fighter (server/throwdown/fighters.js): the baked bug model, stretched to the build in `look.scale`, cut on
- *  straight lines and repainted, in the same flat low-poly colours as every Barn bug: boots and legs low down, the head
- *  at the front (with a darker crown on top), the body in bands by height (`bandAxis: 'v'`: trousers, belt, shirt) or
- *  along it (`'u'`, tail to head). Extra low-poly pieces (fists, eyes) go on in the body's own units. */
-function guestPaint(parts, modelId, L, look, scale, ys) {
-  const [sx, sy, sz] = L.scale || [1, 1, 1];
-  const skip = new Set(L.skip || []);
-  stampMesh(parts, modelId, { scale, sx, sy: ys * sy, sz, mapColor: (hex, i) => (skip.has(i) ? null : 0xffffff) });
-  // pieces that sit in holes in the shell (a ladybird's spots) get puffed out a touch so no seam shows once recoloured
-  for (const [i, k] of Object.entries(L.puff || {})) parts[Number(i)]?.[0].scale(k, k, k);
-  const raw = paint(parts);
-  raw.computeBoundingBox();
-  const bb = raw.boundingBox, h = bb.max.y, zMin = bb.min.z, len = Math.max(0.2, bb.max.z - bb.min.z);
-  const P = raw.getAttribute('position');
-  let tris = [];
-  for (let t = 0; t < P.count; t += 3) tris.push([0, 1, 2].map((k) => [P.getX(t + k), P.getY(t + k), P.getZ(t + k)]));
-  raw.dispose();
-  const head = L.head || null, axisV = L.bandAxis === 'v';
-  const cutsY = [L.bootTop ?? 0.1, L.legTop ?? 0.34, ...(axisV ? L.bands.map((b) => b.to) : []), ...(head ? [head.crownFrom ?? 0.62] : [])].filter((v) => v > 0 && v < 1);
-  const cutsZ = [...(axisV ? [] : L.bands.map((b) => b.to)), ...(head ? [head.from] : [])].filter((u) => u > 0 && u < 1);
-  for (const v of cutsY) tris = splitAt(tris, 1, v * h);
-  for (const u of cutsZ) tris = splitAt(tris, 2, zMin + u * len);
-  const C = (x) => new THREE.Color(x);
-  const bands = L.bands.map((b) => ({ to: b.to, c: C(b.color) }));
-  const legs = C(L.legs), boots = C(L.boots), hc = head && C(head.color), crown = head && C(head.crown || head.color);
-  const pos = new Float32Array(tris.length * 9), col = new Float32Array(tris.length * 9);
-  tris.forEach((tri, i) => {
-    const v = (tri[0][1] + tri[1][1] + tri[2][1]) / 3 / h, u = ((tri[0][2] + tri[1][2] + tri[2][2]) / 3 - zMin) / len;
-    let out;
-    if (v < (L.bootTop ?? 0.1)) out = boots;
-    else if (v < (L.legTop ?? 0.34)) out = legs;
-    else if (head && u >= head.from) out = v > (head.crownFrom ?? 0.62) ? crown : hc;
-    else { const q = axisV ? v : u; out = (bands.find((b) => q <= b.to) || bands[bands.length - 1]).c; }
-    for (let k = 0; k < 3; k++) { pos.set(tri[k], i * 9 + k * 3); col.set([out.r, out.g, out.b], i * 9 + k * 3); }
-  });
-  const body = new THREE.BufferGeometry();
-  body.setAttribute('position', new THREE.BufferAttribute(pos, 3)); body.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const extra = [];
-  for (const e of L.extras || []) {
-    const g = ICO.clone();
-    g.scale(e.r * (e.sx ?? 1), e.r * (e.sy ?? 1), e.r * (e.sz ?? 1));
-    g.translate(e.x * bb.max.x, e.y * h, zMin + e.z * len);
-    extra.push([g, e.color]);
-  }
-  if (!extra.length) { body.computeVertexNormals(); return body; }
-  const more = paint(extra); more.deleteAttribute('normal');
-  const geo = mergeGeometries([body, more], false);
-  geo.computeVertexNormals();
   return geo;
 }
 
@@ -183,6 +101,7 @@ export function setFighterGloss(on) { GLOSS = !!on; }
 
 /** A fighter: outer group (moved by the sim) > pivot (posed by the animation) > mesh + ink outline. */
 export function buildFighter(sp, { team = 0, variety = null, outline = true } = {}) {
+  if (spriteOf(sp)) return buildSpriteFighter(sp, { team });
   const group = new THREE.Group();
   const pivot = new THREE.Group();
   const geo = fighterGeometry(sp, { variety });
@@ -214,7 +133,36 @@ export function buildFighter(sp, { team = 0, variety = null, outline = true } = 
   return group;
 }
 
-export function disposeFighter(g) { g.userData.mat.dispose(); g.userData.ink?.material.dispose(); g.userData.collar.material.dispose(); g.userData.collar.geometry.dispose(); }
+/** A guest drawn as a person: one camera-facing plane (bottom-centre on the feet) whose texture swaps by pose, with the same
+ *  userData the scene expects of a bug (pivot at the body's middle, mat for flashes, team collar, dummy anim uniforms).
+ *  Starts as a silhouette and swaps to the private art when it has loaded. */
+function buildSpriteFighter(sp, { team }) {
+  const S = spriteOf(sp), group = new THREE.Group(), pivot = new THREE.Group();
+  let art = placeholderArt(sp);
+  const H = art.poses.idle.h;
+  const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0);
+  const mat = new THREE.MeshStandardMaterial({ map: art.poses.idle.tex, alphaTest: 0.4, roughness: 0.9, metalness: 0, envMapIntensity: 0.6, emissive: 0x000000, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = -H / 2; pivot.add(mesh); pivot.position.y = H / 2;
+  group.add(pivot);
+  const collar = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: sprite('ring'), color: TEAM_HEX[team % 4], transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  collar.rotation.x = -Math.PI / 2; collar.position.y = 0.03; collar.renderOrder = 2;
+  group.add(collar);
+  const state = { name: 'idle', flip: 1 };
+  const apply = () => {
+    const p = art.poses[state.name] || art.poses.idle;
+    if (mat.map !== p.tex) { mat.map = p.tex; mat.needsUpdate = true; }
+    mesh.scale.set(p.w * (Math.abs(state.flip) < 0.04 ? 0.04 : state.flip), p.h, 1);
+  };
+  const api = { set(name, flip = 1) { state.name = name; state.flip = flip; apply(); }, art: () => art };
+  const U = { uGait: { value: 0 }, uStride: { value: 0 }, uLift: { value: 0 }, uTuck: { value: 0 }, uTime: { value: 0 } };
+  group.userData = { pivot, mesh, ink: null, mat, collar, anim: U, h: H, len: 1.35, sprite: api };
+  apply();
+  loadGuestArt(sp).then((a) => { if (a && a.ok && group.userData.mat) { art = a; apply(); } });
+  return group;
+}
+
+export function disposeFighter(g) { g.userData.mat.dispose(); g.userData.ink?.material.dispose(); g.userData.collar.material.dispose(); g.userData.collar.geometry.dispose(); if (g.userData.sprite) g.userData.mesh.geometry.dispose(); }
 
 // One small offscreen renderer for portraits (select grid, HUD), kept while the game is open (browsers cap live WebGL
 // contexts, and making a new one per portrait would evict the preview's), released when idle or when the page closes.

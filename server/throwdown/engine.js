@@ -106,7 +106,7 @@ function guestSpec(g, { level = 1, name = null } = {}) {
   const S = g.spec || {};
   const names = { ...MOVE_NAMES, ...(g.names || {}) };
   return {
-    sp: g.id, name: name || g.name, species: g.species || g.name, kind: g.look?.model || 'guest', arch: g.arch || 'normal', guest: true,
+    sp: g.id, name: name || g.name, species: g.species || g.name, kind: g.look?.sprite ? 'sprite' : 'guest', arch: g.arch || 'normal', guest: true,
     weight: S.weight ?? 110, dmgMul: (S.dmgMul ?? 1) * (1 + Math.min(0.08, (lv - 1) * 0.004)),
     run: S.run ?? 0.11, air: S.air ?? 0.08, airAcc: S.airAcc ?? 0.0075, friction: S.friction ?? 0.014,
     jumpV: S.jumpV ?? 0.262, shortV: S.shortV ?? 0.172, djV: S.djV ?? 0.24, jumps: S.jumps ?? 1, fall: S.fall ?? 1,

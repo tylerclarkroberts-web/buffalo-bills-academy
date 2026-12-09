@@ -59,7 +59,7 @@ export class ThrowdownScene {
       shield.visible = false; this.scene.add(shield);
       const trail = new Trail(TEAM_HEX[f.team % 4]); this.scene.add(trail.mesh);
       this.scene.add(g);
-      return { g, blob, shield, trail, yaw: f.face * (Math.PI / 2), spin: 0, flash: 0, sq: 0, sqv: 0, sz: 0, smokeT: 0, gait: 0, stride: 0, tuck: 0, stop: 0, team: f.team };
+      return { g, blob, shield, trail, yaw: f.face * (Math.PI / 2), flip: f.face, spin: 0, flash: 0, sq: 0, sqv: 0, sz: 0, smokeT: 0, gait: 0, stride: 0, tuck: 0, stop: 0, team: f.team };
     });
     this.projM = new Map();
     this.fx = new FX(this.scene, this.tier.density);
@@ -258,7 +258,7 @@ export class ThrowdownScene {
       case 'jumpsquat': sy = 0.74; sx = sz = 1.16; break;
       case 'land': sy = 0.84; sx = sz = 1.1; break;
       case 'shield': case 'shieldstun':
-        shield.visible = true; shield.position.set(f.x, f.y + 0.42, 0); shield.scale.setScalar(0.35 + 0.75 * (f.shield / 50)); shield.material.uniforms.uT.value += dt; sy = 0.9; tuck = 0.3; break;
+        shield.visible = true; shield.position.set(f.x, f.y + (g.userData.sprite ? 0.62 : 0.42), 0); shield.scale.setScalar((g.userData.sprite ? 1.3 : 1) * (0.35 + 0.75 * (f.shield / 50))); shield.material.uniforms.uT.value += dt; sy = 0.9; tuck = 0.3; break;
       case 'roll': yawAdd = (t / 22) * Math.PI * 2; oy = 0.05; sy = 0.85; tuck = 1; break;
       case 'spotdodge': ox = Math.sin(t * 0.6) * 0.04; sy = 0.8; sx = sz = 1.1; break;
       case 'airdodge': yawAdd = Math.sin((t / 26) * Math.PI) * 0.6; tuck = 1; break;
@@ -311,12 +311,33 @@ export class ThrowdownScene {
     A.uGait.value = V.gait; A.uStride.value = V.stride; A.uLift.value = lift > 0 ? Math.max(lift, V.stride * 0.6) : V.stride * 0.6; A.uTuck.value = V.tuck;
     g.userData.collar.visible = f.grounded && f.state !== 'respawn';
     g.userData.collar.material.opacity = 0.75 + Math.sin(A.uTime.value * 0.08) * 0.15;
+    const q = V.sq, SP = g.userData.sprite;
+    if (SP) {
+      // a person drawn as a billboard: no yaw, pose by state, mirrored by facing (hurt: by the way he is flying)
+      const speed = Math.hypot(f.kvx, f.kvy);
+      let name = 'idle', face = f.face, zr = 0;
+      if (f.state === 'attack' || f.state === 'hold') name = 'punch';
+      else if (f.state === 'hitstun' || f.state === 'shieldbreak' || f.state === 'held') {
+        name = 'hurt';
+        if (f.state === 'hitstun' && speed > 0.08) { face = f.kvx > 0 ? -1 : 1; if (speed > 0.3) zr = -(f.kvx > 0 ? 1 : -1) * V.spin * 0.3; else zr = -(f.kvx > 0 ? 1 : -1) * 0.2; }
+      } else if (!f.grounded && f.state !== 'ledge' && f.state !== 'respawn') name = 'jump';
+      else if (f.state === 'ledge') name = 'jump';
+      V.flip += (face - V.flip) * Math.min(1, 0.45 * dt);
+      SP.set(name, V.flip);
+      if (f.state === 'roll') zr = -f.rollDir * (t / 22) * Math.PI * 2;
+      else if (f.state === 'run' || f.state === 'dash') { zr = -V.flip * 0.1; sy *= 1 + Math.sin(V.gait * 2) * 0.03; }
+      else if (f.state === 'air') zr = -V.flip * Math.max(-0.18, Math.min(0.18, f.vx * 1.6));
+      g.rotation.set(0, 0, 0);
+      P.rotation.set(0, 0, zr);
+      P.position.set(ox * V.flip * 0.8, (g.userData.h / 2) + oy, 0);
+      g.scale.set(sx * (1 + q * 0.45), sy * (1 - q), 1);
+    } else {
     g.rotation.set(0, V.yaw + yawAdd, 0);
     P.rotation.set(-rz, 0, rx);
     P.position.x = 0; P.position.z = ox;
     P.position.y = (g.userData.h / 2) + oy;
-    const q = V.sq;
     g.scale.set(sx * (1 + q * 0.45), sy * (1 - q), sz * (1 + q * 0.45));
+    }
     // flashes: hit (white), invulnerable (blink), charge; helpless goes grey
     V.flash = Math.max(0, V.flash - dt);
     const inv = f.invuln > 0 && f.state !== 'ledge' && (f.t % 8) < 4;
@@ -329,7 +350,7 @@ export class ThrowdownScene {
     if (gy != null) { const hgt = f.y - gy; blob.position.set(f.x, gy + 0.025, 0); const s = Math.max(0.3, 1 - hgt * 0.14); blob.scale.setScalar(s * (0.75 + g.userData.len * 0.25)); blob.material.opacity = 0.62 * s; }
     // smash / aerial trail from the head end
     const trailOn = f.state === 'attack' && activeish && (m.smash || m.air || ['sspec', 'uspec', 'dash', 'fsmash', 'quake'].includes(mv.id));
-    if (trailOn) { g.updateMatrixWorld(true); this.tmp.set(0, 0, g.userData.len * 0.48).applyMatrix4(P.matrixWorld); trail.update(this.tmp, dt, m.smash ? 1 : 0.7); } else trail.update(null, dt);
+    if (trailOn) { g.updateMatrixWorld(true); (SP ? this.tmp.set(0.7 * V.flip, 0.25, 0.05) : this.tmp.set(0, 0, g.userData.len * 0.48)).applyMatrix4(P.matrixWorld); trail.update(this.tmp, dt, m.smash ? 1 : 0.7); } else trail.update(null, dt);
     // launch trail: smoke, and sparks when it's a hot one
     const speed = Math.hypot(f.kvx, f.kvy);
     if (f.state === 'hitstun' && speed > 0.2 && V.stop <= 0) {
