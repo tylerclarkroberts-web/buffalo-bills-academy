@@ -147,6 +147,8 @@ export class ThrowdownScene {
       else if (e.k === 'quake') { this.fx.dust(f.x, f.y, 12, 1.8); this.fx.ring(f.x, f.y + 0.1, 0xf5efe0, 1.4, 16, 0.5, true); this.shake = 0.25; }
       else if (e.k === 'respawn' && V) { V.flash = 0; this.fx.flare(f.x, f.y + 0.5, TEAM_HEX[f.team % 4], 5, 20); }
       else if (e.k === 'charge' && V) { V.charging = true; }
+      else if (e.k === 'grab' && V) { const v = W.fighters[e.v]; if (v) { this.fx.ring(v.x, v.y + 0.45, 0xffffff, 0.35, 10, 0.18); this.fx.sparks(v.x, v.y + 0.45, 0xfff4d0, 5, 0.1); } V.sq = 0.2; }
+      else if (e.k === 'tech' && V) { this.fx.flare(f.x, f.y + 0.4, 0xffffff, 1.4, 8, 1); this.fx.smoke(f.x, f.y + 0.2, 4, { color: 0xffffff, size: 0.5, life: 16 }); }
       else if (e.k === 'dodge' && V) { this.fx.smoke(f.x, f.y + 0.4, 3, { color: 0xffffff, size: 0.4, life: 14 }); }
     }
   }
@@ -245,7 +247,7 @@ export class ThrowdownScene {
     V.yaw += (targetYaw - V.yaw) * Math.min(1, 0.35 * dt);
     let rx = 0, rz = 0, ox = 0, oy = 0, sx = 1, sy = 1, sz = 1, yawAdd = 0;
     let stride = 0, lift = 0, tuck = 0, gaitSpeed = 0;
-    const t = f.t, mv = f.move, m = mv && MOVES[mv.id];
+    const t = f.t, mv = f.move, m = mv && (f.spec.kit || MOVES)[mv.id];
     const prog = m ? Math.min(1, Math.max(0, (mv.t - m.st) / Math.max(1, m.act))) : 0;
     const activeish = m ? (mv.t >= m.st - 1 && mv.t < m.st + m.act + 4) : false;
     const windup = m ? Math.min(1, Math.max(0, mv.t / Math.max(1, m.st))) : 0;
@@ -270,6 +272,8 @@ export class ThrowdownScene {
       case 'shieldbreak': rz = Math.sin(f.t * 0.5) * 0.4; oy = Math.abs(Math.sin(f.t * 0.2)) * 0.1; gaitSpeed = 0.3; stride = 0.05; break;
       case 'ledge': rz = 1.2; oy = -0.1; gaitSpeed = 0.12; stride = 0.06; break;
       case 'respawn': oy = Math.sin(f.t * 0.1) * 0.04; break;
+      case 'hold': sz = 1.06; ox = 0.1; sy = 0.95; gaitSpeed = 0.06; stride = 0.02; break;
+      case 'held': rz = 0.25 + Math.sin(f.t * 0.45) * 0.08; ox = Math.sin(f.t * 0.9) * 0.025; gaitSpeed = 0.55; stride = 0.08; lift = 0.05; break;
       case 'attack': {
         const id = mv.id;
         // anticipation: pull back and squash through the startup, then snap and stretch into the hit
@@ -285,6 +289,14 @@ export class ThrowdownScene {
         if (id === 'bair') { ox = activeish ? -0.3 : 0; rz = activeish ? 0.5 : 0; }
         if (id === 'dair' || id === 'dspec') { rz = activeish || id === 'dspec' ? -1.25 : -0.4; sz = 1.15; }
         if (id === 'dsmash' || id === 'quake') yawAdd = activeish ? prog * Math.PI * 2 : 0;
+        if (id === 'grab') { ox = activeish ? 0.3 : mv.t < m.st ? -0.06 * windup : 0.12; sz = activeish ? 1.14 : 1; }
+        if (m.throw) {
+          const k = Math.min(1, mv.t / Math.max(1, m.st));
+          if (id === 'fthrow') { ox = mv.t < m.st ? -0.1 * k : 0.3; rz = mv.t < m.st ? 0.2 * k : -0.25; }
+          if (id === 'bthrow') { yawAdd = k * Math.PI; rz = 0.3 * k; }
+          if (id === 'uthrow') { rz = 0.4 + 0.7 * k; sy = 1 + 0.12 * k; }
+          if (id === 'dthrow') { rz = -0.55 * k; sy = 1 - 0.15 * k; sx = sz = 1 + 0.08 * k; }
+        }
         if (m.air) tuck = Math.max(tuck, 0.6);
         break;
       }

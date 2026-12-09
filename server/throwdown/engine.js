@@ -2,11 +2,13 @@
 // browser runs matches with it and the tests can play whole matches headless. Damage is a percent; knockback grows with
 // it; leave the blast zones and you lose a stock. Nothing here knows about money.
 import { BY_ID, ROSTER } from '../engine/creatures.js';
+import { GUESTS, GUEST_BY_ID } from './fighters.js';
 
 export const FPS = 60;
 export const MATCH_FRAMES = 5 * 60 * FPS; // five minutes on the clock
 export const RESPAWN_WAIT = 60, RESPAWN_INVULN = 120, RESPAWN_HOLD = 150;
 export const LEDGE_HANG_MAX = 180, LEDGE_INVULN = 30, LEDGE_REGRAB = 36;
+export const HOLD_MAX = 150, PUMMEL_CD = 16, TECH_WINDOW = 20, TECH_LOCKOUT = 40;
 export const SHIELD_MAX = 50, SHIELD_BREAK_STUN = 170;
 export const KB_DECAY = 0.0105; // launch speed lost per frame
 export const GRAVITY = 0.0115, MAX_FALL = 0.17, FAST_FALL = 0.25;
@@ -57,6 +59,9 @@ const HOPPER = new Set(['cricket', 'leafhopper', 'treehopper', 'frogleg', 'flea'
 const HEAVY = new Set(['stag', 'chafer', 'dung', 'longhorn', 'weevil', 'tiger', 'roach', 'tree-lobster', 'millipede', 'trilobite', 'eurypterid', 'scorpion', 'lobopod', 'tailed-spider']);
 const SLICK = new Set(['skater', 'waterbug', 'radiodont']);
 export const PLAYABLE = ROSTER.filter((b) => b.id !== 'steeze');
+/** Every fighter id on the select screen's "All bugs" tab: the guest fighters (fighters.js) first, then the Barn roster. */
+export const FIGHTER_IDS = [...GUESTS.map((g) => g.id), ...PLAYABLE.map((b) => b.id)];
+export { GUESTS };
 const PROJ = { ant: 'acid', 'queen-ant': 'acid', ground: 'boil', darkling: 'fog', jewel: 'spark', larva: 'glow', lobopod: 'spit', moth: 'dust', cicada: 'shriek', waterbug: 'bubble', skater: 'bubble', radiodont: 'bubble', scorpion: 'boil', eurypterid: 'bubble', flea: 'spit', 'tailed-spider': 'spit' };
 export const ARCHETYPE_LABEL = { winged: 'Flier', hopper: 'Hopper', heavy: 'Heavyweight', slick: 'Skater', normal: 'All-rounder' };
 
@@ -66,6 +71,7 @@ export const ARCHETYPE_LABEL = { winged: 'Flier', hopper: 'Hopper', heavy: 'Heav
  * power, capped at +8 %.
  */
 export function fighterSpec(sp, { level = 1, name = null } = {}) {
+  if (GUEST_BY_ID[sp]) return guestSpec(GUEST_BY_ID[sp], { level, name });
   const b = BY_ID[sp] && sp !== 'steeze' ? BY_ID[sp] : PLAYABLE[0];
   const st = b.stats || { hp: 3, atk: 3, def: 3, spd: 3 };
   const kind = b.look?.kind || 'ant';
@@ -87,6 +93,28 @@ export function fighterSpec(sp, { level = 1, name = null } = {}) {
     proj: PROJ[kind] || 'spit',
     moves: (b.abilities || []).slice(0, 3),
     level: lv, stats: st,
+    grabReach: 1, throwMul: 1, pummelCD: PUMMEL_CD,
+    kit: MOVES,
+  };
+}
+
+/** A guest fighter (server/throwdown/fighters.js): its own numbers and moves on top of the shared ones. */
+function guestSpec(g, { level = 1, name = null } = {}) {
+  const lv = Math.max(1, Math.min(30, Number(level) || 1));
+  const kit = { ...MOVES };
+  for (const [id, m] of Object.entries(g.kit || {})) kit[id] = { ...(MOVES[id] || {}), ...m };
+  const S = g.spec || {};
+  const names = { ...MOVE_NAMES, ...(g.names || {}) };
+  return {
+    sp: g.id, name: name || g.name, species: g.species || g.name, kind: g.look?.model || 'guest', arch: g.arch || 'normal', guest: true,
+    weight: S.weight ?? 110, dmgMul: (S.dmgMul ?? 1) * (1 + Math.min(0.08, (lv - 1) * 0.004)),
+    run: S.run ?? 0.11, air: S.air ?? 0.08, airAcc: S.airAcc ?? 0.0075, friction: S.friction ?? 0.014,
+    jumpV: S.jumpV ?? 0.262, shortV: S.shortV ?? 0.172, djV: S.djV ?? 0.24, jumps: S.jumps ?? 1, fall: S.fall ?? 1,
+    w: S.w ?? 1, h: S.h ?? 0.8, proj: S.proj || 'spit',
+    moves: ['nspec', 'sspec', 'bthrow'].filter((id) => g.names?.[id]).map((id) => names[id]),
+    level: lv, stats: g.stats || { hp: 3, atk: 3, def: 3, spd: 3 },
+    grabReach: S.grabReach ?? 1, throwMul: S.throwMul ?? 1, pummelCD: S.pummelCD ?? PUMMEL_CD,
+    kit, names, cpu: g.cpu || null,
   };
 }
 
@@ -112,9 +140,17 @@ export const MOVES = {
   uspec:  { st: 4, act: 18, end: 0, hb: [{ x: 0, y: 0.6, r: 0.62 }], dmg: 8, bkb: 0.16, kbg: 0.15, ang: 80, rise: 0.33 },
   dspec:  { st: 7, act: 60, end: 18, land: 18, hb: [{ x: 0, y: 0.0, r: 0.58 }], dmg: 12, bkb: 0.13, kbg: 0.25, ang: -75, air: true, spike: true, stomp: true },
   quake:  { st: 8, act: 4, end: 18, hb: [{ x: 0.95, y: 0.15, r: 0.6 }, { x: -0.95, y: 0.15, r: 0.6 }], dmg: 9, bkb: 0.2, kbg: 0.19, ang: 70, both: true },
+  // grabs: reach out (grab), hold (pummel with A, throw with a direction), throws release at st
+  grab:   { st: 6, act: 3, end: 24, grab: { x: 0.68, y: 0.4, r: 0.44 } },
+  pummel: { st: 0, act: 0, end: 0, dmg: 1.8 },
+  fthrow: { st: 9, act: 1, end: 14, dmg: 8, bkb: 0.2, kbg: 0.3, ang: 40, throw: true },
+  bthrow: { st: 12, act: 1, end: 16, dmg: 9, bkb: 0.22, kbg: 0.32, ang: 140, throw: true },
+  uthrow: { st: 10, act: 1, end: 14, dmg: 7, bkb: 0.2, kbg: 0.27, ang: 88, throw: true },
+  dthrow: { st: 10, act: 1, end: 16, dmg: 6, bkb: 0.14, kbg: 0.12, ang: 72, throw: true },
 };
 export const MOVE_NAMES = { jab: 'Jab', ftilt: 'Tilt', utilt: 'Up tilt', dtilt: 'Low sweep', dash: 'Dash attack', fsmash: 'Smash', usmash: 'Up smash', dsmash: 'Down smash',
-  nair: 'Spin', fair: 'Forward air', bair: 'Back kick', uair: 'Up air', dair: 'Spike', getup: 'Ledge attack', nspec: 'Spit', sspec: 'Lunge', uspec: 'Wing up', dspec: 'Stomp', quake: 'Stomp' };
+  nair: 'Spin', fair: 'Forward air', bair: 'Back kick', uair: 'Up air', dair: 'Spike', getup: 'Ledge attack', nspec: 'Spit', sspec: 'Lunge', uspec: 'Wing up', dspec: 'Stomp', quake: 'Stomp',
+  grab: 'Grab', pummel: 'Pummel', fthrow: 'Forward throw', bthrow: 'Back throw', uthrow: 'Up throw', dthrow: 'Down throw' };
 
 /**
  * Launch speed from one hit (world units per frame). Grows with the target's percent AFTER the hit and with the hit's
@@ -131,7 +167,7 @@ export const launchDistance = (kb) => (kb * kb) / (2 * KB_DECAY);
 
 // ------------------------------------------------------------------ world
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-export const NO_INPUT = Object.freeze({ x: 0, y: 0, attack: false, special: false, jump: false, shield: false, smashX: 0, smashY: 0 });
+export const NO_INPUT = Object.freeze({ x: 0, y: 0, attack: false, special: false, jump: false, shield: false, smashX: 0, smashY: 0, grab: false });
 
 export function createWorld({ stage = 'hayloft', fighters, stocks = 3, timeFrames = MATCH_FRAMES, seed = 1 }) {
   const S = STAGES[stage] || STAGES.hayloft;
@@ -142,7 +178,7 @@ export function createWorld({ stage = 'hayloft', fighters, stocks = 3, timeFrame
     return { i, team: f.team ?? i, name: f.name || spec.name, cpu: !!f.cpu, spec, x: sx, y: sy, vx: 0, vy: 0, kvx: 0, kvy: 0, face: sx <= 0 ? 1 : -1,
       pct: 0, stocks, state: 'idle', t: 0, move: null, grounded: true, jumpsLeft: spec.jumps, usedUp: false, usedSide: false, usedDodge: false, fastFall: false,
       hitlag: 0, hitstun: 0, invuln: 90, hopCut: 0, shield: SHIELD_MAX, ledge: null, ledgeCool: 0, dropThrough: 0, plat: null, respawnT: 0,
-      lastHitBy: -1, lastHitAt: -9999, prevIn: NO_INPUT, flickX: 99, flickY: 99, flickSX: 0, flickSY: 0, jumpHeld: 0, out: false,
+      lastHitBy: -1, lastHitAt: -9999, techAt: -9999, techLock: 0, hold: null, heldBy: -1, prevIn: NO_INPUT, flickX: 99, flickY: 99, flickSX: 0, flickSY: 0, jumpHeld: 0, out: false,
       stats: { kos: 0, falls: 0, sds: 0, dealt: 0, taken: 0, biggest: 0, maxPct: 0, hits: 0 } };
   });
   return w;
@@ -157,7 +193,7 @@ function platsOf(w) { return w.stage.platforms.map((p) => platformAt(p, w.frame)
 
 function startMove(w, f, id, extra = {}) {
   f.state = 'attack'; f.t = 0; f.move = { id, t: 0, hit: new Set(), charge: 0, ...extra };
-  const m = MOVES[id];
+  const m = f.spec.kit[id];
   if (m.lunge) { if (!f.grounded) f.usedSide = true; }
   if (id === 'uspec') { f.usedUp = true; f.grounded = false; f.plat = null; }
   emit(w, { k: 'move', i: f.i, m: id });
@@ -175,7 +211,8 @@ function groundAttack(f, inp) {
   return 'jab';
 }
 function airAttack(f, inp) {
-  const x = inp.smashX || inp.x, y = inp.smashY || inp.y;
+  const cs = inp.smashX || inp.smashY; // a c-stick / swipe direction picks the aerial on its own
+  const x = cs ? inp.smashX : inp.x, y = cs ? inp.smashY : inp.y;
   if (y > 0.5 && Math.abs(y) >= Math.abs(x)) return 'uair';
   if (y < -0.5 && Math.abs(y) >= Math.abs(x)) return 'dair';
   if (x * f.face > 0.35) return 'fair';
@@ -193,8 +230,8 @@ function land(w, f, y, plat = null) {
   f.y = y; f.vy = 0; f.grounded = true; f.plat = plat; f.jumpsLeft = f.spec.jumps; f.usedUp = false; f.usedSide = false; f.usedDodge = false; f.fastFall = false;
   if (f.kvy < 0) f.kvy = 0;
   if (f.state === 'attack' && f.move) {
-    const m = MOVES[f.move.id];
-    if (f.move.id === 'dspec') { emit(w, { k: 'quake', i: f.i }); f.state = 'attack'; f.move = { id: 'quake', t: MOVES.quake.st, hit: new Set(), charge: 0 }; f.t = 0; return; }
+    const m = f.spec.kit[f.move.id];
+    if (f.move.id === 'dspec') { emit(w, { k: 'quake', i: f.i }); f.state = 'attack'; f.move = { id: 'quake', t: f.spec.kit.quake.st, hit: new Set(), charge: 0 }; f.t = 0; return; }
     if (m.air || f.move.id === 'sspec') { f.state = 'land'; f.t = 0; f.lag = m.land || 6; f.move = null; emit(w, { k: 'land', i: f.i, hard: true }); return; }
   } else if (f.state === 'helpless' || f.state === 'airdodge') { f.state = 'land'; f.t = 0; f.lag = 12; emit(w, { k: 'land', i: f.i, hard: true }); return; }
   else if (f.state === 'hitstun') { /* slides on */ }
@@ -258,6 +295,41 @@ function tickInputMemory(f, inp) {
   if (Math.abs(inp.y) < Math.abs(inp.x)) f.flickY = 99;
 }
 
+// ------------------------------------------------------------------ grabs and throws
+/** The grab box connects: lock the victim in front (shields don't stop a grab; that's the point of one). */
+function tryGrab(w, a, m) {
+  const t = a.move.t;
+  if (t < m.st || t >= m.st + m.act || a.move.hit.size) return;
+  const R = a.spec.grabReach || 1, g = m.grab;
+  for (const d of w.fighters) {
+    if (d === a || d.out || d.team === a.team || d.invuln > 0 || d.state === 'dead' || d.state === 'respawn' || d.state === 'held' || d.state === 'hold' || d.state === 'ledge') continue;
+    if (!d.grounded && d.y - a.y > 0.6) continue; // grabs catch bugs on (or just off) the ground
+    if (!hurtHit(d, a.x + g.x * R * a.face, a.y + g.y, g.r * R)) continue;
+    a.move.hit.add(d.i);
+    startHold(w, a, d);
+    return;
+  }
+}
+function startHold(w, a, d) {
+  a.state = 'hold'; a.t = 0; a.move = null; a.vx = 0; a.hold = { v: d.i, pcd: 0 }; a.lastGrab = w.frame;
+  if (d.ledge) releaseLedge(w, d);
+  d.state = 'held'; d.t = 0; d.move = null; d.heldBy = a.i; d.hitstun = 0; d.vx = d.vy = d.kvx = d.kvy = 0; d.face = -a.face; d.ledge = null;
+  d.grounded = true; d.plat = a.plat; d.y = a.y; d.x = a.x + a.face * (a.spec.w + d.spec.w) * 0.42;
+  d.escape = 40 + Math.min(110, d.pct * 0.55);
+  emit(w, { k: 'grab', i: a.i, v: d.i });
+}
+/** Let go: the victim breaks out (or the grabber was hit). Both get pushed a step apart. */
+function releaseHold(w, a, d, why = 'escape') {
+  if (a && a.state === 'hold') { a.state = 'land'; a.t = 0; a.lag = why === 'escape' ? 14 : 6; a.hold = null; a.vx = -a.face * 0.06; }
+  if (d && d.state === 'held') { d.state = d.grounded ? 'land' : 'air'; d.t = 0; d.lag = 4; d.heldBy = -1; d.vx = (d.x >= (a?.x ?? d.x) ? 1 : -1) * 0.09; d.invuln = Math.max(d.invuln, 8); }
+  emit(w, { k: 'release', i: a?.i ?? -1, v: d?.i ?? -1, why });
+}
+/** Which throw a direction asks for: toward where you face, behind, up or down (the stronger axis wins). */
+function throwFor(f, x, y) {
+  if (Math.abs(y) > Math.abs(x)) return y > 0 ? 'uthrow' : 'dthrow';
+  return x * f.face >= 0 ? 'fthrow' : 'bthrow';
+}
+
 /** One fighter's inputs and state machine for one frame (before physics). */
 function think(w, f, inp) {
   const p = f.prevIn, press = (k) => inp[k] && !p[k];
@@ -277,6 +349,8 @@ function think(w, f, inp) {
       if (f.t > RESPAWN_HOLD || Math.abs(inp.x) > 0.3 || inp.y < -0.3 || press('jump') || attackP || press('special') || press('shield')) { f.state = 'air'; f.t = 0; }
       return;
     case 'hitstun':
+      // Guard in the last moments before you hit the floor: tech (a missed press locks you out for a moment)
+      if (press('shield') && w.frame >= f.techLock) { f.techAt = w.frame; f.techLock = w.frame + TECH_LOCKOUT; }
       if (f.hitstun > 0) { f.hitstun--; return; }
       f.state = f.grounded ? 'idle' : 'air'; f.t = 0;
       break;
@@ -319,11 +393,63 @@ function think(w, f, inp) {
       if (inp.y < -0.6 || inp.x * L.side > 0.6 || f.t > LEDGE_HANG_MAX) { releaseLedge(w, f); f.state = 'air'; f.t = 0; f.vy = -0.02; f.x += L.side * 0.12; return; }
       return;
     }
+    case 'held': {
+      const a = w.fighters[f.heldBy];
+      if (!a || a.out || !(a.state === 'hold' || (a.state === 'attack' && a.move?.victim === f.i))) { f.heldBy = -1; f.state = f.grounded ? 'idle' : 'air'; f.t = 0; return; }
+      // mash to break out: every button press or stick flick knocks time off
+      const mash = ['attack', 'special', 'jump', 'shield', 'grab'].some((k) => press(k)) || f.flickX === 0 || f.flickY === 0;
+      if (a.state === 'hold') { f.escape -= 1 + (mash ? 6 : 0); if (f.escape <= 0) releaseHold(w, a, f, 'escape'); }
+      return;
+    }
+    case 'hold': {
+      const H = f.hold, d = H && w.fighters[H.v];
+      if (!d || d.state !== 'held' || d.heldBy !== f.i) { f.hold = null; f.state = 'idle'; f.t = 0; return; }
+      if (!f.grounded) { releaseHold(w, f, d, 'fall'); return; }
+      d.x = f.x + f.face * (f.spec.w + d.spec.w) * 0.42; d.y = f.y;
+      if (H.pcd > 0) H.pcd--;
+      const sx = inp.smashX, sy = inp.smashY;
+      const dir = (sx || sy) ? [sx, sy] : (Math.abs(inp.x) > 0.6 || Math.abs(inp.y) > 0.6) ? [inp.x, inp.y] : null;
+      if (dir) {
+        const id = throwFor(f, dir[0], dir[1]);
+        f.state = 'attack'; f.t = 0; f.move = { id, t: 0, hit: new Set(), charge: 0, victim: d.i }; f.hold = null;
+        emit(w, { k: 'move', i: f.i, m: id }); return;
+      }
+      if ((press('attack') || press('grab')) && H.pcd <= 0) {
+        H.pcd = f.spec.pummelCD || PUMMEL_CD;
+        const dmg = f.spec.kit.pummel.dmg * f.spec.dmgMul;
+        d.pct = Math.min(999, d.pct + dmg); d.hitlag = 4; f.hitlag = 4;
+        f.stats.dealt += dmg; f.stats.hits += 1; d.stats.taken += dmg; d.stats.maxPct = Math.max(d.stats.maxPct, d.pct);
+        emit(w, { k: 'hit', i: d.i, by: f.i, m: 'pummel', dmg, kb: 0, pct: d.pct, x: d.x, y: d.y + d.spec.h / 2, launch: false, dist: 0 });
+        return;
+      }
+      if (f.t > HOLD_MAX) releaseHold(w, f, d, 'time');
+      return;
+    }
     default: break;
   }
 
+  if (f.state === 'attack' && f.move && f.spec.kit[f.move.id]?.throw) {
+    const m = f.spec.kit[f.move.id], mv = f.move, d = w.fighters[mv.victim];
+    mv.t++;
+    if (d && d.state === 'held' && d.heldBy === f.i) {
+      // carry them through the wind-up: a back throw swings them round behind
+      const side = f.move.id === 'bthrow' && mv.t > m.st / 2 ? -1 : 1;
+      d.x = f.x + side * f.face * (f.spec.w + d.spec.w) * 0.42; d.y = f.y + (f.move.id === 'uthrow' ? Math.min(0.5, mv.t * 0.05) : 0);
+      if (mv.t >= m.st) {
+        d.heldBy = -1; d.state = 'air'; d.grounded = f.move.id !== 'dthrow' && d.grounded;
+        const mm = { ...m, dmg: m.dmg * (f.spec.throwMul || 1) };
+        let dirX = f.face, hm = mm;
+        if (m.ang > 90) { hm = { ...mm, ang: 180 - m.ang }; dirX = -f.face; }
+        applyHit(w, f, d, hm, dirX);
+        if (f.move.id === 'dthrow') { d.grounded = false; d.kvy = Math.abs(d.kvy) + 0.05; }
+      }
+    }
+    if (mv.t >= m.st + m.act + m.end) { f.move = null; f.t = 0; f.state = f.grounded ? 'idle' : 'air'; }
+    return;
+  }
+
   if (f.state === 'attack' && f.move) {
-    const m = MOVES[f.move.id];
+    const m = f.spec.kit[f.move.id];
     const mv = f.move;
     // smash attacks charge while the button stays down, up to 0.75 s
     if (m.smash && mv.t === m.st - 1 && mv.charge < 45 && (inp.attack || inp.smashX || inp.smashY)) { mv.charge++; if (mv.charge === 1) emit(w, { k: 'charge', i: f.i }); return; }
@@ -351,6 +477,7 @@ function think(w, f, inp) {
     f.shield -= 0.15;
     if (f.shield <= 0) { f.state = 'shieldbreak'; f.t = 0; f.vy = 0.28; f.grounded = false; emit(w, { k: 'shieldbreak', i: f.i }); return; }
     if (press('jump')) { f.state = 'jumpsquat'; f.t = 0; f.jumpHeld = 99; return; }
+    if (press('grab') || attackP) { startMove(w, f, 'grab'); return; } // grab out of shield (Guard + A works too)
     if (!inp.shield) { f.state = 'land'; f.lag = 7; f.t = 0; return; }
     if (f.flickX <= 3 && Math.abs(inp.x) > 0.6) { f.state = 'roll'; f.t = 0; f.rollDir = Math.sign(inp.x); f.invuln = Math.max(f.invuln, 14); emit(w, { k: 'dodge', i: f.i }); return; }
     if (f.flickY <= 3 && inp.y < -0.6) { f.state = 'spotdodge'; f.t = 0; f.invuln = Math.max(f.invuln, 13); emit(w, { k: 'dodge', i: f.i }); return; }
@@ -366,6 +493,7 @@ function think(w, f, inp) {
     }
     if (inp.shield && !press('shield') && f.prevIn.shield && f.state !== 'attack') { f.state = 'shield'; f.t = 0; f.vx = 0; return; }
     if (press('jump')) { f.state = 'jumpsquat'; f.t = 0; f.jumpHeld = 99; return; }
+    if (press('grab')) { startMove(w, f, 'grab', { dash: f.state === 'run' }); return; }
     if (attackP) { startMove(w, f, groundAttack(f, inp)); return; }
     if (press('special')) { const s = special(f, inp); if (s) { startMove(w, f, s); return; } }
     if (f.plat && f.flickY <= 2 && inp.y < -0.7) { f.dropThrough = 12; goAirborne(f); f.y -= 0.02; return; }
@@ -409,17 +537,19 @@ function spawnProjectile(w, f) {
 
 /** Physics: gravity, launch speed, stage collision, ledges. */
 function move(w, f) {
-  if (f.state === 'dead' || f.state === 'out' || f.state === 'ledge' || f.state === 'respawn') return;
+  if (f.state === 'dead' || f.state === 'out' || f.state === 'ledge' || f.state === 'respawn' || f.state === 'held') return;
   const S = w.stage, prevY = f.y;
   if (f.grounded && f.plat?.swing) { const pp = platformAt(f.plat, w.frame); f.x += pp.dx || 0; }
   if (!f.grounded) {
-    const g = f.state === 'airdodge' && f.t < 14 ? 0 : (f.state === 'attack' && f.move?.id === 'sspec' && f.move.t < MOVES.sspec.st + MOVES.sspec.act) ? GRAVITY * 0.2 : GRAVITY * f.spec.fall;
+    const g = f.state === 'airdodge' && f.t < 14 ? 0 : (f.state === 'attack' && f.move?.id === 'sspec' && f.move.t < f.spec.kit.sspec.st + f.spec.kit.sspec.act) ? GRAVITY * 0.2 : GRAVITY * f.spec.fall;
     f.vy -= g;
     const maxF = f.fastFall ? FAST_FALL * f.spec.fall : (f.state === 'attack' && f.move?.id === 'dspec' ? 0.45 : MAX_FALL * f.spec.fall);
     if (f.vy < -maxF) f.vy = -maxF;
-  } else if (f.state === 'attack' && !MOVES[f.move?.id]?.lunge) {
-    const keep = MOVES[f.move?.id]?.keepVx;
+  } else if (f.state === 'attack' && !f.spec.kit[f.move?.id]?.lunge) {
+    const keep = f.spec.kit[f.move?.id]?.keepVx;
     f.vx *= keep || 0.8;
+  } else if (f.state === 'hold') {
+    f.vx = 0;
   } else if (f.state === 'hitstun' || f.state === 'land' || f.state === 'shield' || f.state === 'shieldstun') {
     f.vx -= Math.sign(f.vx) * Math.min(Math.abs(f.vx), f.spec.friction);
   }
@@ -434,6 +564,7 @@ function move(w, f) {
   for (const so of S.solids) {
     const inX = f.x + hw * 0.4 > so.x1 && f.x - hw * 0.4 < so.x2;
     if (inX && prevY >= so.y - 0.001 && f.y <= so.y && (f.vy + f.kvy) <= 0.0001) {
+      if (f.state === 'hitstun' && tech(w, f, so.y, null)) { onGround = true; continue; }
       if (f.state === 'hitstun' && f.kvy < -0.22) { f.kvy = -f.kvy * 0.55; f.y = so.y; emit(w, { k: 'bounce', i: f.i }); continue; }
       if (!f.grounded) land(w, f, so.y); else { f.y = so.y; }
       onGround = true; continue;
@@ -453,6 +584,7 @@ function move(w, f) {
       if (f.grounded && f.plat && f.plat.x1 !== undefined && Math.abs(f.y - pl.y) < 0.001) { f.plat = pl; onGround = true; break; }
       if (f.dropThrough > 0) continue;
       if (prevY >= pl.y - 0.001 && f.y <= pl.y && (f.vy + f.kvy) <= 0.0001) {
+        if (f.state === 'hitstun' && tech(w, f, pl.y, pl)) { f.plat = pl; onGround = true; break; }
         if (f.state === 'hitstun' && f.kvy < -0.22) { f.kvy = -f.kvy * 0.55; f.y = pl.y; continue; }
         if (!f.grounded) land(w, f, pl.y, pl); else f.y = pl.y;
         f.plat = pl; onGround = true; break;
@@ -461,6 +593,17 @@ function move(w, f) {
   }
   if (f.grounded && !onGround) goAirborne(f);
   if (!f.grounded) grabLedge(w, f);
+}
+
+/** Hitting the floor in hitstun within TECH_WINDOW frames of a Guard press: get up on the spot, or roll if the stick is held. */
+function tech(w, f, y, plat) {
+  if (w.frame - f.techAt > TECH_WINDOW) return false;
+  land(w, f, y, plat);
+  f.kvx = f.kvy = 0; f.vx = 0; f.hitstun = 0; f.techAt = -9999; f.invuln = Math.max(f.invuln, 20);
+  const dir = Math.abs(f.prevIn.x) > 0.5 ? Math.sign(f.prevIn.x) : 0;
+  if (dir) { f.state = 'roll'; f.t = 0; f.rollDir = dir; } else { f.state = 'land'; f.t = 0; f.lag = 6; }
+  emit(w, { k: 'tech', i: f.i, roll: !!dir });
+  return true;
 }
 
 function hurtHit(f, cx, cy, r) {
@@ -480,6 +623,20 @@ function applyHit(w, a, d, m, dirX, { proj = false, charge = 0, dmgBase = null }
     const lag = Math.max(2, Math.floor(hitlagOf(dmg) * 0.6)); d.hitlag = lag; if (!proj) a.hitlag = lag;
     emit(w, { k: 'shieldhit', i: d.i, by: a.i, dmg, x: d.x, y: d.y + 0.4 });
     if (d.shield <= 0) { d.state = 'shieldbreak'; d.t = 0; d.vy = 0.28; d.grounded = false; d.plat = null; emit(w, { k: 'shieldbreak', i: d.i }); }
+    return;
+  }
+  // somebody hit in the middle of a grab: the grab breaks
+  if (d.state === 'held') { const g = w.fighters[d.heldBy]; d.heldBy = -1; if (g && g.state === 'hold') { g.hold = null; g.state = 'idle'; g.t = 0; } }
+  if (d.state === 'hold' && d.hold) { const v = w.fighters[d.hold.v]; d.hold = null; if (v && v.state === 'held') releaseHold(w, null, v, 'hit'); }
+  if (d.state === 'attack' && d.move?.victim != null) { const v = w.fighters[d.move.victim]; if (v && v.state === 'held') releaseHold(w, null, v, 'hit'); }
+  // super armor (Joe's Haymaker wind-up): take the damage, keep swinging
+  const dm = d.state === 'attack' && d.move ? d.spec.kit[d.move.id] : null;
+  if (dm?.armor && d.move.t >= dm.armor.from && d.move.t <= dm.armor.to && dmg <= dm.armor.max) {
+    d.pct = Math.min(999, d.pct + dmg);
+    const lag = Math.max(2, Math.floor(hitlagOf(dmg) * 0.7)); d.hitlag = lag; if (!proj) a.hitlag = lag;
+    d.lastHitBy = a.i; d.lastHitAt = w.frame;
+    a.stats.dealt += dmg; a.stats.hits += 1; a.stats.biggest = Math.max(a.stats.biggest, dmg); d.stats.taken += dmg; d.stats.maxPct = Math.max(d.stats.maxPct, d.pct);
+    emit(w, { k: 'hit', i: d.i, by: a.i, m: proj ? 'nspec' : a.move?.id, dmg, kb: 0, pct: d.pct, x: d.x, y: d.y + d.spec.h / 2, launch: false, dist: 0, armor: true });
     return;
   }
   d.pct = Math.min(999, d.pct + dmg);
@@ -506,7 +663,8 @@ function hits(w) {
   const F = w.fighters;
   for (const a of F) {
     if (a.state !== 'attack' || !a.move || a.hitlag > 0) continue;
-    const m = MOVES[a.move.id];
+    const m = a.spec.kit[a.move.id];
+    if (m.grab) { tryGrab(w, a, m); continue; }
     if (!m.hb) continue;
     const t = a.move.t;
     if (t < m.st || t >= m.st + m.act) continue;
@@ -587,7 +745,7 @@ export function step(w, inputs = []) {
     const inp = { ...NO_INPUT, ...(inputs[f.i] || {}) };
     if (f.out) { f.prevIn = inp; continue; }
     tickInputMemory(f, inp);
-    if (f.hitlag > 0) { f.hitlag--; f.prevIn = { ...inp, attack: f.prevIn.attack && inp.attack, jump: f.prevIn.jump && inp.jump, special: f.prevIn.special && inp.special, shield: f.prevIn.shield && inp.shield }; continue; }
+    if (f.hitlag > 0) { f.hitlag--; f.prevIn = { ...inp, attack: f.prevIn.attack && inp.attack, jump: f.prevIn.jump && inp.jump, special: f.prevIn.special && inp.special, shield: f.prevIn.shield && inp.shield, grab: f.prevIn.grab && inp.grab }; continue; }
     think(w, f, inp);
     f.prevIn = inp;
   }
@@ -608,9 +766,9 @@ export function results(w) {
 
 // ------------------------------------------------------------------ the CPU
 export const CPU_LEVELS = {
-  1: { name: 'Larva', react: 22, aggro: 0.35, shield: 0.05, smashAt: 140, recover: 0.7, miss: 0.35 },
-  2: { name: 'Nymph', react: 12, aggro: 0.6, shield: 0.18, smashAt: 105, recover: 0.95, miss: 0.15 },
-  3: { name: 'Imago', react: 6, aggro: 0.85, shield: 0.32, smashAt: 85, recover: 1, miss: 0.04 },
+  1: { name: 'Larva', react: 22, aggro: 0.35, shield: 0.05, smashAt: 140, recover: 0.7, miss: 0.35, grab: 0.06, tech: 0.12, mash: 0.2 },
+  2: { name: 'Nymph', react: 12, aggro: 0.6, shield: 0.18, smashAt: 105, recover: 0.95, miss: 0.15, grab: 0.14, tech: 0.4, mash: 0.45 },
+  3: { name: 'Imago', react: 6, aggro: 0.85, shield: 0.32, smashAt: 85, recover: 1, miss: 0.04, grab: 0.22, tech: 0.72, mash: 0.75 },
 };
 
 /**
@@ -624,6 +782,34 @@ export function cpuInput(w, i, level = 2) {
   const ai = f.ai;
   if (f.out || f.state === 'dead') return NO_INPUT;
   const so = w.stage.solids[0];
+  const C = f.spec.cpu || {};
+  // grabbed: mash out (harder CPUs mash faster)
+  if (f.state === 'held') return { ...NO_INPUT, attack: !f.prevIn.attack && w.rand() < L.mash };
+  // holding someone: a pummel or two, then the throw that suits the spot
+  if (f.state === 'hold') {
+    const v = w.fighters[f.hold?.v];
+    if (!v) return NO_INPUT;
+    if (ai.grabAt !== f.lastGrab) { ai.grabAt = f.lastGrab; ai.pummels = Math.floor(w.rand() * 3); }
+    if (f.t < 8 + L.react / 2) return NO_INPUT;
+    if (ai.pummels > 0 && f.hold.pcd <= 0) { if (f.prevIn.attack) return NO_INPUT; ai.pummels--; return { ...NO_INPUT, attack: true }; }
+    if (ai.pummels > 0) return NO_INPUT;
+    const center = (so.x1 + so.x2) / 2, edgeAhead = f.face > 0 ? so.x2 - f.x : f.x - so.x1, edgeBehind = f.face > 0 ? f.x - so.x1 : so.x2 - f.x;
+    const heavy = v.pct >= L.smashAt * (v.spec.weight / 110) * 0.9;
+    let t = 'dthrow';
+    if (edgeBehind < 3 && edgeBehind < edgeAhead) t = 'bthrow';
+    else if (edgeAhead < 3) t = 'fthrow';
+    else if (heavy) t = w.rand() < 0.5 ? 'uthrow' : (f.x - center) * f.face < 0 ? 'bthrow' : 'fthrow';
+    else if (w.rand() < 0.3) t = 'fthrow';
+    const dirs = { fthrow: [f.face, 0], bthrow: [-f.face, 0], uthrow: [0, 1], dthrow: [0, -1] }[t];
+    return { ...NO_INPUT, smashX: dirs[0], smashY: dirs[1] };
+  }
+  // tumbling toward the floor: tech it (once per launch, if it's good enough to read it)
+  if (f.state === 'hitstun') {
+    const gy = so.y, falling = f.vy + f.kvy < 0, near = f.y - gy < 1.1 && f.y > gy - 0.05 && f.x > so.x1 && f.x < so.x2;
+    if (ai.techFor !== f.lastHitAt) { ai.techFor = f.lastHitAt; ai.willTech = w.rand() < L.tech * (C.tech ?? 1); ai.techDir = Math.floor(w.rand() * 3) - 1; }
+    if (ai.willTech && falling && near && !f.prevIn.shield) { ai.willTech = false; return { ...NO_INPUT, shield: true, x: ai.techDir }; }
+    return { ...NO_INPUT, x: ai.techDir && !ai.willTech ? ai.techDir : 0 };
+  }
   const offstage = f.x < so.x1 - 0.2 || f.x > so.x2 + 0.2 || f.y < so.y - 0.3;
   // recovery overrides the plan, every frame (but easy CPUs sometimes panic and do nothing)
   if (offstage && !f.grounded && f.state !== 'ledge' && f.state !== 'hitstun') {
@@ -654,7 +840,7 @@ export function cpuInput(w, i, level = 2) {
   ai.next = w.frame + L.react + Math.floor(w.rand() * L.react);
   const r = w.rand();
   const out = { ...NO_INPUT };
-  const threat = tgt.state === 'attack' && tgt.move && dist < 2 && tgt.move.t < MOVES[tgt.move.id].st + 2;
+  const threat = tgt.state === 'attack' && tgt.move && dist < 2 && tgt.move.t < tgt.spec.kit[tgt.move.id].st + 2;
   const tgtOff = tgt.x < so.x1 || tgt.x > so.x2;
   if (f.grounded && threat && r < L.shield) { out.shield = true; ai.hold = 10; ai.plan = out; return out; }
   if (tgtOff && f.grounded) { // don't chase them off the edge; wait near the ledge
@@ -664,12 +850,15 @@ export function cpuInput(w, i, level = 2) {
   }
   if (w.rand() < L.miss) { out.x = (w.rand() - 0.5) * 2; ai.plan = out; return out; }
   const inRange = dist < 1.6 && Math.abs(dy) < 1.1;
-  if (inRange && r < L.aggro) {
+  const grabRange = f.grounded && tgt.grounded && dist < 1.05 * (f.spec.grabReach || 1) + 0.2 && Math.abs(dy) < 0.4;
+  const tgtShield = tgt.state === 'shield' || tgt.state === 'shieldstun';
+  if (grabRange && w.rand() < L.grab * (C.grab ?? 1) * (tgtShield ? 3 : 1)) { f.face = dir; out.grab = true; ai.hold = 1; ai.plan = { ...out, grab: false }; return out; }
+  if (inRange && r < L.aggro * (C.aggro ?? 1)) {
     if (!f.grounded) { out.attack = true; out.x = dy > 0.6 ? 0 : dir; out.y = dy > 0.6 ? 1 : dy < -0.6 ? -1 : 0; }
     else if (tgt.pct >= L.smashAt * (tgt.spec.weight / 110)) { if (dy > 0.6) out.smashY = 1; else out.smashX = dir; out.attack = true; ai.hold = 6; }
     else if (dy > 0.6) { out.attack = true; out.y = 1; }
     else { const k = w.rand(); out.attack = true; out.x = k < 0.5 ? dir * 0.6 : 0; out.y = k > 0.85 ? -0.7 : 0; if (k < 0.5) f.face = dir; }
-  } else if (dist > 5 && r < 0.18 && f.grounded) { f.face = dir; out.special = true; }
+  } else if (dist > 5 && r < 0.18 && f.grounded && f.spec.kit.nspec.proj) { f.face = dir; out.special = true; } // spit from afar (not a punch)
   else if (dy > 1.4 && f.grounded && r < 0.6) { out.jump = true; out.x = dir * 0.5; ai.hold = 6; }
   else if (!f.grounded && dy > 0.8 && f.jumpsLeft > 0 && f.vy < 0 && r < 0.4) { out.jump = true; out.x = dir; }
   else { out.x = dir; if (dist < 3 && r < 0.12 && f.grounded) { out.jump = true; ai.hold = 3; } }

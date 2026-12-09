@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
-import { createWorld, step, cpuInput, results, STAGES, CPU_LEVELS, FPS, PLAYABLE, fighterSpec, ARCHETYPE_LABEL } from '../../../server/throwdown/engine.js';
+import { createWorld, step, cpuInput, results, STAGES, CPU_LEVELS, FPS, FIGHTER_IDS, fighterSpec, ARCHETYPE_LABEL } from '../../../server/throwdown/engine.js';
 import { ThrowdownScene } from './scene3d.js';
 import { qualityPref, setQualityPref, startTier, studioEnv, sprite } from './gfx.js';
 import { buildFighter, disposeFighter, fighterThumb, releaseThumbs, TEAM_HEX } from './fighter3d.js';
@@ -20,7 +20,7 @@ const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS)) |
 const savePrefs = (p) => { try { localStorage.setItem(PREFS, JSON.stringify(p)); } catch { /* private mode */ } };
 const debugOn = () => { try { return localStorage.getItem('tt.debug') === '1'; } catch { return false; } };
 const CPU_NAMES = ['El Chapulín', 'Señor Mosca', 'La Polilla'];
-const localCard = (sp) => { const s = fighterSpec(sp); return { sp: s.sp, species: s.species, name: s.species, arch: s.arch, archLabel: ARCHETYPE_LABEL[s.arch], jumps: s.jumps + 1, power: Math.round(s.dmgMul * 100), speed: Math.round(s.run * 1000), weight: s.weight, moves: s.moves }; };
+const localCard = (sp) => { const s = fighterSpec(sp); return { sp: s.sp, species: s.species, name: s.guest ? s.name : s.species, guest: !!s.guest, arch: s.arch, archLabel: ARCHETYPE_LABEL[s.arch], jumps: s.jumps + 1, power: Math.round(s.dmgMul * 100), speed: Math.round(s.run * 1000), weight: s.weight, moves: s.moves }; };
 const touchy = () => typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
 const pctColor = (p) => (p < 35 ? '#ffffff' : p < 70 ? '#ffe27a' : p < 110 ? '#ff9a3a' : p < 150 ? '#ff4b3a' : '#d01030');
 
@@ -84,7 +84,7 @@ function Thumb({ sp, variety = null }) {
 
 // ---------------------------------------------------------------- the match
 function Match({ setup, onDone, onQuit, attract = false }) {
-  const canvasRef = useRef(null), hudRef = useRef(null), tagsRef = useRef(null), stickRef = useRef(null), zoneRef = useRef(null);
+  const canvasRef = useRef(null), hudRef = useRef(null), tagsRef = useRef(null), stickRef = useRef(null), cstickRef = useRef(null), zoneRef = useRef(null);
   const [phase, setPhase] = useState(attract ? 'play' : 'count');
   const [count, setCount] = useState(3);
   const [paused, setPaused] = useState(false);
@@ -105,6 +105,7 @@ function Match({ setup, onDone, onQuit, attract = false }) {
     try { scene = sceneRef.current = new ThrowdownScene(canvas, world, { fighters: setup.fighters, shiftX: attract ? 0.42 : 0 }); } catch (e) { console.error('[throwdown] webgl', e); return undefined; }
     const controls = attract ? null : new Controls();
     ctl.current = controls;
+    if (controls) controls.onCstick = (s) => { const el = cstickRef.current; if (!el) return; el.classList.toggle('on', !!s); el.style.setProperty('--dx', `${s?.dx || 0}px`); el.style.setProperty('--dy', `${s?.dy || 0}px`); };
     if (controls) controls.onStick = (s) => { const el = stickRef.current; if (!el) return; if (!s) { el.classList.remove('on'); return; } el.classList.add('on'); el.style.setProperty('--ox', `${s.ox}px`); el.style.setProperty('--oy', `${s.oy}px`); el.style.setProperty('--dx', `${s.dx}px`); el.style.setProperty('--dy', `${s.dy}px`); };
     const size = () => { const r = canvas.getBoundingClientRect(); scene.setSize(r.width, r.height); };
     size();
@@ -131,6 +132,8 @@ function Match({ setup, onDone, onQuit, attract = false }) {
         else if (e.k === 'land' && e.hard) sfx.land();
         else if (e.k === 'proj') sfx.proj();
         else if (e.k === 'move') sfx.whiff();
+        else if (e.k === 'grab') { sfx.shield(); if (mine) buzz('press'); }
+        else if (e.k === 'tech') { sfx.jump(false); if (mine) buzz('press'); }
         else if (e.k === 'ko') { sfx.ko(); buzz(mine ? 'cancel' : 'full'); }
       }
     };
@@ -236,7 +239,15 @@ function Match({ setup, onDone, onQuit, attract = false }) {
               onPointerUp={(e) => ctl.current?.stickUp(e)} onPointerCancel={(e) => ctl.current?.stickUp(e)}>
               <div className="tt-stick" ref={stickRef}><span className="tt-stick-base" /><span className="tt-stick-nub" /></div>
             </div>
+            <div className="tt-cstick" ref={cstickRef} role="button" aria-label="C-stick: flick for a smash or aerial, hold to charge" data-test="tt-cstick"
+              onPointerDown={(e) => { e.preventDefault(); ctl.current?.cstickDown(e, e.currentTarget); }}
+              onPointerMove={(e) => ctl.current?.cstickMove(e)}
+              onPointerUp={(e) => ctl.current?.cstickUp(e)} onPointerCancel={(e) => ctl.current?.cstickUp(e)}
+              onContextMenu={(e) => e.preventDefault()}>
+              <span className="tt-cstick-nub">C</span>
+            </div>
             <div className="tt-btns">
+              {btn('grab', 'Grab', 'g')}
               {btn('attack', 'A', 'a')}
               {btn('special', 'B', 'b')}
               {btn('jump', 'Jump', 'j')}
@@ -274,11 +285,11 @@ function HowTo({ onClose }) {
         <p className="tt-rule">Every hit adds damage. The higher your %, the farther the next one sends you. Knock the other bug past the edge of the screen to take a stock. Last bug with stocks wins.</p>
         <div className="tt-keys">
           <div><h3>Phone</h3>
-            <dl><dt>Left thumb</dt><dd>Move. Flick down to drop or fast-fall</dd><dt>A</dt><dd>Attack. Swipe it, or flick + A, to smash. Hold to charge</dd><dt>B</dt><dd>Special: neutral spit, side lunge, up recovery, down stomp</dd><dt>Jump</dt><dd>Tap for a short hop, hold for full. Again in the air</dd><dt>Guard</dt><dd>Shield. With a direction: roll or dodge</dd></dl></div>
+            <dl><dt>Left thumb</dt><dd>Move. Flick down to drop or fast-fall</dd><dt>A</dt><dd>Attack. Swipe it, or flick + A, to smash. Hold to charge</dd><dt>B</dt><dd>Special: neutral spit, side lunge, up recovery, down stomp</dd><dt>Jump</dt><dd>Tap for a short hop, hold for full. Again in the air</dd><dt>Guard</dt><dd>Shield. With a direction: roll or dodge</dd><dt>C ring</dt><dd>Upper left. Flick it for a smash (in the air: that aerial). Hold to charge</dd><dt>Grab</dt><dd>Grab, then A to pummel or push a direction to throw</dd></dl></div>
           <div><h3>Keyboard</h3>
-            <dl><dt>WASD / arrows</dt><dd>Move</dd><dt>J</dt><dd>Attack (tap a direction + J to smash)</dd><dt>K</dt><dd>Special</dd><dt>Space</dt><dd>Jump</dd><dt>L / Shift</dt><dd>Guard</dd><dt>U</dt><dd>Smash in the held direction</dd><dt>Esc</dt><dd>Pause</dd></dl></div>
+            <dl><dt>WASD / arrows</dt><dd>Move</dd><dt>J</dt><dd>Attack (tap a direction + J to smash)</dd><dt>K</dt><dd>Special</dd><dt>Space</dt><dd>Jump</dd><dt>L / Shift</dt><dd>Guard</dd><dt>U</dt><dd>Smash in the held direction</dd><dt>T F G H</dt><dd>C-stick: smash / aerial that way (numpad 8 4 2 6 too)</dd><dt>O / E</dt><dd>Grab</dd><dt>Esc</dt><dd>Pause</dd></dl></div>
         </div>
-        <p className="tt-rule small">Fall near a ledge and you grab it. From there: up to climb, Jump to hop, A to attack, Guard to roll on.</p>
+        <p className="tt-rule small">Fall near a ledge and you grab it. From there: up to climb, Jump to hop, A to attack, Guard to roll on. Press Guard just before you hit the floor while tumbling to tech back up. Gamepad: right stick is the C-stick, bumpers grab, triggers guard.</p>
         <button type="button" className="tt-cta" onClick={onClose}>Got it</button>
       </div>
     </div>
@@ -314,7 +325,7 @@ const Bars = ({ c }) => {
 
 function Select({ data, prefs, onBack, onFight }) {
   const mine = data?.mine || [];
-  const roster = data?.roster?.length ? data.roster : PLAYABLE.map((b) => localCard(b.id));
+  const roster = data?.roster?.length ? data.roster : FIGHTER_IDS.map(localCard);
   const [tab, setTab] = useState(mine.length ? 'mine' : 'all');
   const find = (key) => (key && (key.startsWith('own:') ? mine[Number(key.slice(4))] : roster.find((c) => c.sp === key))) || null;
   const [p1, setP1] = useState(() => (find(prefs.p1) ? prefs.p1 : mine.length ? 'own:0' : roster[0].sp));
@@ -335,7 +346,7 @@ function Select({ data, prefs, onBack, onFight }) {
     const pool = roster.filter((c) => c.sp !== me.sp);
     const cpus = Array.from({ length: foes }, (_, k) => {
       const c = cpuSp !== 'random' && k === 0 ? roster.find((x) => x.sp === cpuSp) : pool[Math.floor(Math.random() * pool.length)];
-      return { sp: c.sp, name: foes > 1 ? CPU_NAMES[k] : c.species || c.name, cpu: true, level: 1 };
+      return { sp: c.sp, name: foes > 1 ? CPU_NAMES[k] : c.guest ? c.name : c.species || c.name, cpu: true, level: 1 };
     });
     savePrefs({ p1, cpu: cpuSp, foes, level, stage, stocks });
     onFight({ stage, stocks, level, fighters: [{ sp: me.sp, name: me.name, level: me.level || 1, variety: me.variety || null, own: !!me.own }, ...cpus] });
@@ -373,7 +384,7 @@ function Select({ data, prefs, onBack, onFight }) {
             <div className="tt-prev-txt">
               <span className="tt-kicker">{picking === 'p1' ? 'P1' : 'CPU'} · {shown.archLabel}{shown.own ? ` · Lv ${shown.level}` : ''}</span>
               <h2>{shown.name}</h2>
-              {shown.own && shown.name !== shown.species && <span className="tt-sci">{shown.species}</span>}
+              {(shown.own || shown.guest) && shown.name !== shown.species && <span className="tt-sci">{shown.species}</span>}
               <Bars c={shown} />
               {shown.moves?.length > 0 && <p className="tt-moves">{shown.moves.join(' · ')}</p>}
             </div>
@@ -448,9 +459,9 @@ export default function ThrowdownPage() {
     return () => { dead = true; };
   }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const attractSetup = useMemo(() => {
-    const pool = PLAYABLE; const a = pool[Math.floor(Math.random() * pool.length)], b = pool[Math.floor(Math.random() * pool.length)];
+    const pool = FIGHTER_IDS; const a = fighterSpec(pool[Math.floor(Math.random() * pool.length)]), b = fighterSpec(pool[Math.floor(Math.random() * pool.length)]);
     const ids = Object.keys(STAGES); const stage = ids[Math.floor(Math.random() * ids.length)];
-    return { stage, stocks: 2, level: 3, fighters: [{ sp: a.id, name: a.name, cpu: true }, { sp: b.id, name: b.name, cpu: true }] };
+    return { stage, stocks: 2, level: 3, fighters: [{ sp: a.sp, name: a.name, cpu: true }, { sp: b.sp, name: b.name, cpu: true }] };
   }, []);
   const done = (r, world) => {
     const out = Object.assign(r, { frames: world.frame });
