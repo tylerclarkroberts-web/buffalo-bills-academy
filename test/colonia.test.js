@@ -11,7 +11,7 @@ import {
   newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap,
   canBuild, canUse, canGather, canResearch, canCapture, canExamine, canInfiltrate, canConvert, canDisband,
   disbandRefund, atPeace, hasMet, dist, techCost, statsOf, templeLevel, templeScore, marketSugar,
-  gatherPop, buildCost, buildPop, score, assignPlayerColors, unitOf, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
+  gatherPop, buildCost, buildName, buildPop, score, assignPlayerColors, unitOf, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
 } from '../server/colonia/rules.js';
 import { coloniaTurns, coloniaHasFriends } from '../server/colonia/index.js';
 import { factsOf } from '../server/turnAlerts.js';
@@ -1690,4 +1690,16 @@ test('25-tech tree: Literacy, Rammer/WarRaft, Woods/Water defense, Mystic conver
   apply(s, 0, { k: 'build', what: 'bazaar', x: bzX, y: bzY });
   assert.equal(score(s, 0), scBeforeBazaar + 400 + (cap.level - capLevelPre) * 100);
   assert.equal(canUse(s, 0, 'bazaar'), false, 'each monument builds only once per colony');
+});
+
+test('a game saved before the colony rebalance still opens its tiles', () => {
+  const s = game();
+  const cap = s.mounds.find((m) => m.cap === 0), i = cap.y * s.size + cap.x + 1;
+  for (const b of ['brood', 'lamproom', 'something-older']) {
+    s.tiles[i].b = b;
+    const hover = describeTileHover(viewFor(s, 0), [{ name: 'A' }, { name: 'B' }], 0, cap.x + 1, cap.y);
+    assert.equal(hover.title, buildName(b)); assert.ok(hover.badges.includes('Closed'));
+  }
+  assert.equal(buildName('brood'), 'Brood chamber'); assert.equal(buildName('garden'), BUILD.garden.name); assert.equal(buildName('something-older'), 'Old works');
+  assert.equal(income(s, 0), income(game(), 0), 'a closed building pays nothing');
 });
