@@ -118,6 +118,7 @@ html.tt-on .app.arcade { grid-template-rows: minmax(0, 1fr); }
 @keyframes tt-shake { 0% { transform: translate(0,0); } 25% { transform: translate(-3px,1px); } 50% { transform: translate(3px,-2px); } 75% { transform: translate(-2px,2px); } 100% { transform: none; } }
 .tt-card-name { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8);
   border-top: 2px solid var(--tc); padding-top: 2px; margin-top: 1px; }
+.tt-card-name.long { letter-spacing: .03em; } /* the guests' full names (Zero Suit Guntrad) fit without clipping */
 .tt-stock { display: flex; gap: 3px; margin-top: 3px; }
 .tt-stock i { width: 9px; height: 9px; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 1.5px rgba(0,0,0,.6); }
 .tt-stock i.gone { background: rgba(0,0,0,.35); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); }

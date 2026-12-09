@@ -60,7 +60,7 @@ function Turntable({ sp, variety = null, team = 0, className = '' }) {
     size();
     const ro = new ResizeObserver(size); ro.observe(canvas);
     const loop = () => {
-      t += 1; g.rotation.y = g.userData.sprite ? Math.sin(t / 90) * 0.28 : Math.PI / 2 - 0.5 + Math.sin(t / 90) * 0.9; g.userData.pivot.position.y = h / 2 + Math.abs(Math.sin(t / 22)) * 0.04; g.userData.sprite?.set('idle', 1);
+      t += 1; g.rotation.y = g.userData.sprite ? Math.sin(t / 90) * 0.28 : Math.PI / 2 - 0.5 + Math.sin(t / 90) * 0.9; g.userData.pivot.position.y = h / 2 + Math.abs(Math.sin(t / 22)) * 0.04; g.userData.sprite?.set('idle', g.userData.model ? 0.45 : 1);
       const A = g.userData.anim; A.uTime.value = t; A.uGait.value = t * 0.05; A.uStride.value = 0.02; A.uLift.value = 0.015; g.scale.set(1, 1 + Math.sin(t * 0.1) * 0.02, 1);
       const d = 3.3 * Math.max(1, 1.35 / Math.max(0.3, cam.aspect)); cam.position.set(0, h * 0.6 + 0.85 * d / 3.3, d); cam.lookAt(0, h * 0.42, 0);
       renderer.render(scene, cam); raf = requestAnimationFrame(loop);
@@ -226,7 +226,7 @@ function Match({ setup, onDone, onQuit, attract = false }) {
               <Thumb sp={f.sp} variety={f.variety} />
               <div className="tt-card-txt">
                 <div className="tt-pct"><b>0</b><small>%</small></div>
-                <div className="tt-card-name">{f.name}</div>
+                <div className={`tt-card-name${f.name.length > 12 ? ' long' : ''}`}>{f.name}</div>
                 <div className="tt-stock">{Array.from({ length: setup.stocks }, (_, k) => <i key={k} />)}</div>
               </div>
             </div>
