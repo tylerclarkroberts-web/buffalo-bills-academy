@@ -63,6 +63,9 @@ check(await p.evaluate(() => window.__tt.world.fighters[0].spec.sp === 'joe-herk
 const WANT_ART = process.env.ART === '1';
 await p.waitForFunction((w) => window.__tt.scene.F[0].g.userData.sprite.art().ok === w, WANT_ART, { timeout: 15000 }).catch(() => {});
 check(await p.evaluate(() => window.__tt.scene.F[0].g.userData.sprite.art().ok) === WANT_ART, WANT_ART ? 'art: the private poses loaded' : 'art: no overlay, silhouette fallback in use');
+// the HUD shows the full name, untruncated, and the cards fit on screen
+const hudNames = await p.evaluate(() => [...document.querySelectorAll('.tt-card-name')].map((el) => ({ t: el.textContent, clip: el.scrollWidth > el.clientWidth, r: el.getBoundingClientRect().right, W: innerWidth })));
+check(hudNames[0].t === 'Joe Herkimer' && !hudNames[0].clip && hudNames.every((n) => n.r <= n.W), `hud: full name "${hudNames[0].t}", not clipped, on screen`);
 const poseOf = () => p.evaluate(() => { const g = window.__tt.scene.F[0].g; return { map: g.userData.mat.map?.uuid, w: g.userData.mesh.scale.x }; });
 const idlePose = await poseOf();
 

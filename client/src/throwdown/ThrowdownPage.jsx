@@ -347,7 +347,7 @@ function Select({ data, prefs, onBack, onFight }) {
     const pool = roster.filter((c) => c.sp !== me.sp);
     const cpus = Array.from({ length: foes }, (_, k) => {
       const c = cpuSp !== 'random' && k === 0 ? roster.find((x) => x.sp === cpuSp) : pool[Math.floor(Math.random() * pool.length)];
-      return { sp: c.sp, name: foes > 1 ? CPU_NAMES[k] : c.guest ? c.name : c.species || c.name, cpu: true, level: 1 };
+      return { sp: c.sp, name: c.guest ? c.name : foes > 1 ? CPU_NAMES[k] : c.species || c.name, cpu: true, level: 1 };
     });
     savePrefs({ p1, cpu: cpuSp, foes, level, stage, stocks });
     onFight({ stage, stocks, level, fighters: [{ sp: me.sp, name: me.name, level: me.level || 1, variety: me.variety || null, own: !!me.own }, ...cpus] });
