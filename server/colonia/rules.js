@@ -277,6 +277,12 @@ export const BUILD = {
   larder: { name: 'Larder', tech: null, cost: 4, pop: 0, on: 'field', one: true, nearCleared: true, per: 1, tribe: 'clearing' },
   snare: { name: 'Snare', tech: null, cost: 3, pop: 1, on: 'forest', tribe: 'grotto' },
 };
+// Colony buildings that left BUILD in the rebalance. A game begun before it still has them on its tiles: they keep
+// their name and the food they already gave, and do nothing else. Look a tile's building up through buildName.
+const RETIRED_BUILD = { brood: 'Brood chamber', stone: 'Stoneworks', canopy: 'Canopy farm', vent: 'Sulphur works', granary: 'Granary',
+  midden: 'Midden', gallery: 'Gallery', gall: 'Gall nursery', weir: 'Fish weir', gravel: 'Gravel works', aphidary: 'Aphidary',
+  lamproom: 'Lamp room', twignursery: 'Twig nursery', scalestore: 'Scale store', sawmill: 'Sawmill' };
+export const buildName = (b) => BUILD[b]?.name || RETIRED_BUILD[b] || 'Old works';
 export const ROAD = { name: 'Trail', tech: 'trail', cost: 2 };
 export const RUIN_SUGAR = 10;
 const RUIN_NOTES = {

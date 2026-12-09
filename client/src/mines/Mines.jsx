@@ -8,7 +8,7 @@ import { combatStats } from '../../../server/engine/bug-combat.js';
 import { api, useSession, refreshSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
-import { rng, veinChain, eggSpot, findSpots, rodHeading, geigerBars, farthest, RUBBLE } from '../../../server/engine/maze.js';
+import { rng, veinChain, eggSpot, findSpots, geigerBars, farthest, RUBBLE } from '../../../server/engine/maze.js';
 import { shiftMaze, tierInfo, tierLight } from '../../../server/engine/mine-tiers.js';
 import { WormSwarm } from './worms.js';
 import Worms from './Worms.jsx';
@@ -41,7 +41,7 @@ import DoorHall from './DoorHall.jsx';
 import Foreman from './Foreman.jsx';
 import TiltControls from './TiltControls.jsx';
 import { paidFarewell } from './paidFarewell.js';
-import { SHAFTS, MINER_HP } from '../../../server/catalog/mine.js';
+import { SHAFTS, MINER_HP, SHAFT_13_SEALED_TAG, SHAFT_13_SEALED_LINES } from '../../../server/catalog/mine.js';
 import { DANCES, DANCE_BY_ID } from '../../../server/engine/dances.js';
 import { Crew, CREW, Flicker, ScareGate } from './horror.js';
 import JumpScare from './JumpScare.jsx';
@@ -212,6 +212,12 @@ const ART = {
         | |~~~~| |
         |________|
           ACID`,
+  fossil: String.raw`
+       .-------.
+     .'  _   _  '.
+    /   (((@)))   \
+    |   '-----'   |
+     '._________.'`,
 };
 
 /** The Bug Gym: what an unruly guide says when it refuses to walk. */
@@ -267,7 +273,11 @@ export default function Mines() {
       setResult(v.result); setPhase('result'); refreshSession();
       if (v.result.foreman) setLecture(v.result.foreman);
     } else if (Object.hasOwn(v, 'pending')) {
-      setPhase('intro'); if (v.pending) setLecture(v.pending);
+      setPhase('intro');
+      if (v.pending) {
+        const lostLine = v.fossilLost ? (v.fossilLost === 'amber' ? 'That lump of amber in your coat stayed at the bottom of Shaft 13.' : 'That slab of shale in your coat stayed at the bottom of Shaft 13.') : null;
+        setLecture(lostLine ? { ...v.pending, lines: [...(v.pending.lines || []), lostLine] } : v.pending);
+      }
     }
   }
   async function quit(toSurface = false) {
@@ -370,6 +380,10 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
   const [brief, setBrief] = useState('orientation');
+  const [sealedTap, setSealedTap] = useState(0);
+  const allShafts = office?.shafts || [];
+  const shaft13 = allShafts.find((s) => s.id === '13');
+  const shownShafts = allShafts.filter((s) => s.open || s.sealed);
   if (signing && !me) {
     return (
       <main className="m-intro m-intro-signin">
@@ -411,9 +425,21 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
         <span className="m-dim">TODAY'S DIG</span><TierBadge tier={office.today.tier} />
         <span className="m-dim"><span className="m-blurb">{tierInfo(office.today.tier).blurb} </span>{office.today.pay > 1 ? <><span className="m-pay-word">HAZARD </span>PAY ×{office.today.pay}</> : <span className="m-pay-word">STANDARD PAY</span>}</span>
       </div>}
-      {me && open.length > 1 && <div className="m-shafts" role="group" aria-label="Which shaft">
-        {open.map((s) => <button key={s.id} className={`m-btn ${s === going ? '' : 'ghost'}`} aria-pressed={s === going} onClick={() => onShaft(s.id)}>{s.name}<span className="small"> · {s.fare ? `$${s.fare} FARE` : 'FREE'}{s.quality > 1 ? ` · ACID ×${s.quality}` : ''}</span></button>)}
+      {me && shownShafts.length > 1 && <div className="m-shafts" role="group" aria-label="Which shaft">
+        {shownShafts.map((s) => s.sealed ? (
+          <button key={s.id} type="button" className="m-btn ghost m-shaft-sealed" aria-disabled="true" data-test={`mine-shaft-${s.id}-sealed`}
+            onClick={() => setSealedTap((n) => n + 1)}>
+            {s.name}<span className="small"> · {s.status || SHAFT_13_SEALED_TAG}</span>
+          </button>
+        ) : (
+          <button key={s.id} type="button" className={`m-btn ${s === going ? '' : 'ghost'}`} aria-pressed={s === going} onClick={() => { setSealedTap(0); onShaft(s.id); }}>
+            {s.name}<span className="small"> · {s.fare ? `$${s.fare} FARE` : 'FREE'}{s.quality > 1 ? ` · ACID ×${s.quality}` : ''}</span>
+          </button>
+        ))}
       </div>}
+      {me && sealedTap > 0 && shaft13?.sealed && (
+        <p className="m-sealed-note" role="status" data-test="mine-shaft-13-note">{SHAFT_13_SEALED_LINES[(sealedTap - 1) % SHAFT_13_SEALED_LINES.length]}</p>
+      )}
       {clockIn}
       <div className="m-brief" data-test="mine-brief">
         <div className="m-brief-tabs" role="tablist" aria-label="Shift brief">
@@ -438,11 +464,18 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
             <ul className="m-finds">
               <li><b>ACID.</b> Buckets of it. This is the job.</li>
               <li><b>MUD.</b> Some days it is just mud.</li>
-              {open.length > 1 && <li data-test="mine-harm"><b>BELOW SHAFT 7.</b> The roof, the worms and the acid all take a piece of you. Run out of pieces and you wake up in the Foreman's office. The bucket stays down there.</li>}
+              {(open.length > 1 || shaft13?.sealed) && (
+                <li data-test="mine-harm">
+                  <b>SHAFT 13.</b>{' '}
+                  {shaft13?.sealed
+                    ? 'Cut sideways under the bricked-up \'94 seal. Welded shut "for safety" until further notice. Payroll insists nothing is scratching behind the masonry.'
+                    : 'Cut sideways under the bricked-up \'94 seal. The roof, the worms and the acid all take a piece of you, and anything pried out of the shale or pitch only counts if you make the lift standing.'}
+                </li>
+              )}
               <li><b>???</b> Old-timers whisper about a motherlode, a well full of something shiny, and things that are not from here.</li>
             </ul>
             <p className="m-dim">Nobody knows the odds. Payroll will not say. Every shift pays something.</p>
-            {me && <button className="m-link" onClick={() => navigate('/store')}>DEEPER SHAFTS AND FASTER TOOLS: GENERAL STORE ►</button>}
+            {me && <button className="m-link" onClick={() => navigate('/store')}>{shaft13?.sealed ? 'FASTER TOOLS & HEADLAMPS: GENERAL STORE ►' : 'SHAFT 13 PERMIT AND FASTER TOOLS: GENERAL STORE ►'}</button>}
           </section>
         </div>
       </div>
@@ -471,7 +504,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [clockingOut, setClockingOut] = useState(false);
   const closing = useRef(false);
   const [near, setNear] = useState(false);
-  const [rod, setRod] = useState(null); // dowsing rod: eighths of a turn toward the current pool
   const [bars, setBars] = useState(1);
   const geiger = useRef({ bars: 1, facing: 0 });
   const [legacyProgress, setProgress] = useState(0);
@@ -563,7 +595,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const tier = tierInfo(shift.tier);
   // v79: acid worms (none on the easy days). They hold off while acid is in reach, in a battle or behind the door.
   // After a second on your goggles they drink from the bucket (the server decides how much).
-  const swarm = useRef(null); if (!swarm.current) swarm.current = new WormSwarm(tier);
+  const swarm = useRef(null); if (!swarm.current) swarm.current = new WormSwarm(tierInfo(shift.tier ? (shift.shaft && shift.shaft !== '7' ? Math.min(5, Math.max(3, shift.tier + 1)) : shift.tier) : null));
   const [worms, setWorms] = useState([]);
   const [cutting, setCutting] = useState([]);
   const nearRef = useRef(false);
@@ -601,6 +633,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const doomRef = useRef(false);
   const soundWas = useRef(false);
   const [eggNear, setEggNear] = useState(false);
+  const [fossilNear, setFossilNear] = useState(false);
+  const fossilNearRef = useRef(false);
+  const fossilRef = useRef(shift.fossil ? (shift.fossil.carried ? 'carried' : 'there') : null); // there | taking | carried
+  const [carryingFossil, setCarryingFossil] = useState(shift.fossil?.carried ? shift.fossil.kind : null);
+  const grabFossil = useRef(null);
   // The old-timers (server/npcMiners.js): the one you're facing, what they last said, and the smokes you've pocketed.
   const [npcAt, setNpcAt] = useState(null); // { id, name, title, hits, hitAt, upAt, smokes, say, hello }
   const npcRef = useRef(null), npcBusy = useRef(false), npcSwing = useRef(0), npcSeq = useRef(0), npcActs = useRef(null), npcSeenRef = useRef(null);
@@ -651,6 +688,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       done.current = true; hold(false); onComplete(state, surfaceExit.current); return;
     }
     if (state.bugFainted && shift.bug) faintGuide();
+    if (state.fossil?.carried && fossilRef.current !== 'carried') { fossilRef.current = 'carried'; setCarryingFossil(state.fossil.kind); }
     const previous = bucketRef.current;
     bucketRef.current = state; setBucket(state); errorRef.current = null; setMineError(null);
     if (state.collected > previous.collected) {
@@ -723,6 +761,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         : m.wild && m.over.reason === 'fainted' && m.over.won ? { verdict: m.jar ? `${m.them.name} is out cold. Jar it before it comes to.` : m.over.awake ? `${m.them.name} comes to and slinks off into the dark.` : `The wild ${m.them.name} slinks off into the dark.` }
         : m.wild && m.over.reason !== 'fainted' && m.over.reason !== 'draw' && m.over.reason !== 'abandoned' ? { verdict: 'You ran. It keeps the tunnel.' } : {}),
       spoils: raid ? [`${sign}$${raid.cash}${raid.cashCapped ? ' (daily loss cap)' : ''}`, `${sign}${Math.floor(m.over.won ? raid.gained || raid.acid : raid.acid)} acid`,
+        ...(m.over.won && raid.fossilStolen ? [`+1 ${raid.fossilStolen === 'amber' ? 'amber lump' : 'shale fossil'}`] : []),
+        ...(!m.over.won && raid.fossilLost ? [`−1 ${raid.fossilLost === 'amber' ? 'amber lump' : 'shale fossil'}`] : []),
         ...(raid.tobacco?.length ? [`${sign}${raid.tobacco.join(', ')}`] : [])] : [] });
     battleRef.current = m; setBattle(m);
   };
@@ -755,7 +795,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     else if (battleRef.current && !battleRef.current.over) { battleRef.current = null; setBattle(null); } // restart: the battle is gone
     if (v.notice) {
       const n = v.notice;
-      setLine(n.kind === 'ambush' ? `YOU GOT ${n.loser.toUpperCase()} FROM BEHIND. +$${n.cash}, +${Math.floor(n.gained)} ACID.` : `YOU BEAT ${n.loser.toUpperCase()}. +$${n.cash}, +${Math.floor(n.gained)} ACID${n.tobacco?.length ? `, ${n.tobacco.length} SMOKE${n.tobacco.length > 1 ? 'S' : ''}` : ''}.`);
+      setLine(n.kind === 'ambush' ? `YOU GOT ${n.loser.toUpperCase()} FROM BEHIND. +$${n.cash}, +${Math.floor(n.gained)} ACID${n.fossilStolen ? `, AND THEIR ${n.fossilStolen === 'amber' ? 'AMBER' : 'FOSSIL'}` : ''}.` : `YOU BEAT ${n.loser.toUpperCase()}. +$${n.cash}, +${Math.floor(n.gained)} ACID${n.tobacco?.length ? `, ${n.tobacco.length} SMOKE${n.tobacco.length > 1 ? 'S' : ''}` : ''}${n.fossilStolen ? `, AND THEIR ${n.fossilStolen === 'amber' ? 'AMBER' : 'FOSSIL'}` : ''}.`);
       if (v.shift) { if (battleRef.current && (v.shift.result || Object.hasOwn(v.shift, 'pending'))) afterBattle.current = v.shift; else accept(v.shift); }
     }
     if (v.worms) {
@@ -868,10 +908,10 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (vein.current.inspected && !vein.current.flowing) setStatus('POOLS DRAINED. CLOCK OUT WITH YOUR HAUL.');
     }
     // The server decided at clock-in whether he's on shift today (shift.scare); when and where he shows is up to how you move.
-    const dark = Math.max(0, ['7', '8', '12', 'earl'].indexOf(shift.shaft));
+    const dark = shift.shaft && shift.shaft !== '7' ? 1 : 0;
     audio?.enter(dark);
     // How far the lamp reaches and the fog sits: the shaft (and a headlamp), then the day's tier (never so dark a pool in reach is lost).
-    const base = { fogFar: [17, 12, 8.5, 6][dark] + (shift.lamp ? 8 : 0), lampReach: shift.lamp ? 18 : [11, 8, 6, 4.5][dark] };
+    const base = { fogFar: [17, 8][dark] + (shift.lamp ? 8 : 0), lampReach: shift.lamp ? 18 : [11, 5.5][dark] };
     const light = tier ? tierLight(base, tier.tier) : { ...base, ambient: 1, flicker: 0 };
     const stalker = new Stalker(maze, { armed: !!shift.scare, afterMs: shift.scare?.afterMs, rand: rng((shift.seed ^ 0x5eed) >>> 0) });
     // The faun never shares a shift with the visitor; the server already guaranteed that.
@@ -973,7 +1013,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (!bucketShift) scene.setAcid(vein.current.flowing);
     if (bucketShift) scene.setDeposits(shift.pools, shift.currentPoolId);
     if (eggRef.current) { if (eggLocation && Date.now() - shift.localStart < EGG_MS) scene.addEgg(eggLocation); else eggRef.current = null; }
-    scene.addFinds(findSpots(maze, shift.seed, [...(shift.pools || chain), eggLocation]));
+    if (shift.fossil && !shift.fossil.carried) scene.addFossil(shift.fossil);
+    scene.addFinds(findSpots(maze, shift.seed, [...(shift.pools || chain), eggLocation, shift.fossil]));
     scene.clockSkew = shift.startedAt - shift.localStart; // the server's clock from this one, for where the wild bugs have roamed to
     scene.setWilds(shift.wilds || []);
     scene.setNpcs(shift.npcs || []);
@@ -1146,6 +1187,22 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         setLine('YOU POCKET THE EGG. IT IS WARM. IT KICKED. IT LIVES IN YOUR BARN NOW.');
       } catch { eggRef.current = 'gone'; scene.removeEgg('sink'); }
     };
+    grabFossil.current = async () => {
+      if (fossilRef.current !== 'there') return;
+      fossilRef.current = 'taking'; fossilNearRef.current = false; setFossilNear(false);
+      try {
+        const next = await api('POST', '/mines/fossil', { shiftId: shift.shiftId, rulesVersion: 2 });
+        const kind = next?.fossil?.kind || shift.fossil?.kind || 'stone';
+        fossilRef.current = 'carried'; setCarryingFossil(kind);
+        scene.removeFossil(); audio?.chunk();
+        setLine(kind === 'amber'
+          ? 'SOMETHING LARGE IS TRAPPED IN THIS AMBER. GET IT TO THE LIFT ALIVE.'
+          : 'SOMETHING SEGMENTED IS PRESSED INTO THIS SHALE. GET IT TO THE LIFT ALIVE.');
+      } catch (e) {
+        fossilRef.current = 'there';
+        setLine(String(e.message || 'IT WOULD NOT BUDGE.').toUpperCase());
+      }
+    };
     if (bucketShift) {
       pvp.current = createPvpClient({
         send: pvpSend, onView: onPvp,
@@ -1210,6 +1267,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (liftRef.current) { takeLift.current(); return; }
         if (doorRef.current) { openDoor.current(); return; }
       }
+      if (k === 'g' && !e.repeat && fossilRef.current === 'there' && fossilNearRef.current) { grabFossil.current(); return; }
       if (k === 'g' && eggRef.current === 'there') { grabEgg.current(); return; }
       if (npcRef.current && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (k === 't' && !e.repeat) { npcActs.current?.talk(); return; }
@@ -1255,7 +1313,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     let tap = null;
     const pd = (e) => { if (mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); };
     const pm = (e) => { if (mapRef.current) { drag = tap = null; return; } if (!drag) return; if (scene.dance) { scene.danceOrbit = (scene.danceOrbit || 0) - (e.clientX - drag.x) * 0.006; drag = { x: e.clientX, y: e.clientY }; return; } scene.yaw -= (e.clientX - drag.x) * 0.006; scene.pitch = Math.max(-0.6, Math.min(0.6, scene.pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; };
-    const pu = (e) => { drag = null; if (!mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); } tap = null; };
+    const pu = (e) => { drag = null; if (!mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsFossil(e.clientX, e.clientY)) grabFossil.current(); else if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); } tap = null; };
     c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
     let lastTick = Date.now();
     const caveSeen = new Set(); let caveHold = 0; // the cave-in line stays up a few seconds before the chatter returns
@@ -1295,10 +1353,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const d = Math.hypot(scene.pos.x - heeshee.x, scene.pos.y - heeshee.z);
         audio?.heesheeDread(proximity(d));
       } else if (heeshee) audio?.heesheeDread(0);
-      if (shift.rod) {
-        const to = bucketRef.current.pools.find((p) => p.id === bucketRef.current.currentPoolId);
-        setRod(to ? rodHeading(maze.grid, { x: Math.round(scene.pos.x / TILE), y: Math.round(scene.pos.y / TILE) }, to, scene.yaw) : null);
-      }
       const dv = scene.doorView(), lv = scene.liftView();
       const l = lv.dist < 2.1 && lv.facing > 0.75 && (dv.dist >= 2.1 || lv.facing >= dv.facing);
       if (l !== liftRef.current) { liftRef.current = l; setLiftNear(l); }
@@ -1340,6 +1394,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (eggRef.current === 'there') {
         if (Date.now() - shift.localStart > EGG_MS) { eggRef.current = 'gone'; scene.removeEgg('sink'); setEggNear(false); }
         else { const ev = scene.eggView(); setEggNear(ev.dist < 1.9 && ev.facing > 0.4); }
+      }
+      if (fossilRef.current === 'there') {
+        const fv = scene.fossilView();
+        const nearF = fv.dist < 2.0 && fv.facing > 0.35;
+        if (nearF !== fossilNearRef.current) { fossilNearRef.current = nearF; setFossilNear(nearF); }
       }
     }, 250);
     const flavor = setInterval(() => { if (Date.now() < caveHold) return; const pool = darkRef.current ? HORROR_LINES : visitorHere.current ? VISITOR_LINES : LINES; setLine(pool[Math.floor(Math.random() * pool.length)]); }, 6500);
@@ -1448,10 +1507,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
-      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
+      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
       <div className="m-hud tr">
         <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
-        {rod != null && <div className="m-rod" data-test="rod">ROD <b aria-label={['ahead', 'ahead and right', 'right', 'behind and right', 'behind', 'behind and left', 'left', 'ahead and left'][rod]}>{'↑↗→↘↓↙←↖'[rod]}</b></div>}
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
         <div className="m-meters">{bucketShift && <div className={`m-bucket-status${bucket.sucking ? ' sucking' : ''}`} data-test="bucket-status">
           <span>{bucket.capacity > 100 ? 'HAUL' : 'BUCKET'} {Math.floor(bucket.collected)} / {bucket.capacity}{bucket.rich > 1.004 && <span className="m-rich" data-test="bucket-rich"> · ACID ×{bucket.rich.toFixed(2)}</span>}</span>
@@ -1506,21 +1564,28 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <span className="m-dim small">or press G</span>
         </div>
       )}
-      {liftNear && !doom && !battle && !near && !eggNear && !prey && !dance && mazode?.phase !== 'caught' && (
+      {fossilNear && !doom && !battle && !near && !eggNear && !prey && !dance && mazode?.phase !== 'caught' && (
+        <div className="m-door-prompt" data-test="fossil-prompt">
+          <span className="m-dim">{shift.fossil?.kind === 'amber' ? 'OLD AMBER. SOMETHING INSIDE IT.' : 'SPLIT SHALE. RIBS IN THE STONE.'}</span>
+          <button className="m-btn" onClick={() => grabFossil.current()} data-test="fossil-pickup">[ PRY IT LOOSE ]</button>
+          <span className="m-dim small">or press G · reach the lift alive</span>
+        </div>
+      )}
+      {liftNear && !doom && !battle && !near && !eggNear && !fossilNear && !prey && !dance && mazode?.phase !== 'caught' && (
         <div className="m-door-prompt" data-test="lift-prompt">
           <span className="m-dim">IT PASSED AN INSPECTION. ONCE.</span>
           <button className="m-btn" disabled={clockingOut} onClick={() => takeLift.current()} data-test="lift-up">{clockingOut ? 'WEIGHING…' : '[ LIFT TO SURFACE ]'}</button>
           <span className="m-dim small">Clock out · game room · F</span>
         </div>
       )}
-      {doorNear && !doom && !battle && !near && !eggNear && !prey && !dance && mazode?.phase !== 'caught' && (
+      {doorNear && !doom && !battle && !near && !eggNear && !fossilNear && !prey && !dance && mazode?.phase !== 'caught' && (
         <div className="m-door-prompt" data-test="door-prompt">
           <span className="m-dim">A DOOR. VOICES BEHIND IT.</span>
           <button className="m-btn" onClick={() => openDoor.current()} data-test="door-open">[ OPEN THE DOOR ]</button>
           <span className="m-dim small">or press F</span>
         </div>
       )}
-      {npcAt && !doom && !battle && !near && !eggNear && !liftNear && !doorNear && !prey && !dance && !wildAsk && mazode?.phase !== 'caught' && (
+      {npcAt && !doom && !battle && !near && !eggNear && !fossilNear && !liftNear && !doorNear && !prey && !dance && !wildAsk && mazode?.phase !== 'caught' && (
         <NpcPrompt npc={npcAt} smokes={smokes} onTalk={() => npcActs.current?.talk()} onPickup={() => npcActs.current?.pickup()} />
       )}
       <div ref={dreadEl} className={`m-dread ${visitor ? 'on' : ''}`} aria-hidden="true" />
@@ -1713,6 +1778,9 @@ function Result({ r, onAgain, onLeave, starting, fare }) {
       {r.pvp?.fainted && <p className="m-twin" data-test="pvp-fainted">{typeof r.pvp.fainted === 'string' ? r.pvp.fainted.toUpperCase() : 'YOUR BUG'} FAINTED. <button className="m-link" onClick={() => navigate('/barn/center')}>BUG CENTER ►</button></p>}
       {r.twin && <p className="m-twin" data-test="twin">THE OTHER FAUN WAS WAITING AT THE ELEVATOR. HE TOOK ${r.twin.took.toLocaleString('en-US', { maximumFractionDigits: 2 })} AND SAID THANK YOU.</p>}
       {r.capacity != null && <p className="m-dim">{r.collected.toLocaleString('en-US', { maximumFractionDigits: 2 })} / {r.capacity} UNITS COLLECTED{r.rich ? <span data-test="result-rich"> · ACID QUALITY ×{r.rich.toFixed(2)}</span> : null}{r.sucked > 0 ? <span data-test="result-sucked"> · WORMS DRANK {Number(r.sucked).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span> : null}</p>}
+      {r.fossil && <p className="m-twin" data-test="fossil-result">{r.fossil.kind === 'amber' ? 'AMBER LUMP' : 'SHALE FOSSIL'} BROUGHT UP ALIVE · {r.fossil.where === 'farm' ? 'BARN FULL — ON ICE AT GFR FARMS' : 'UNDER A HEAT LAMP IN THE BARN'}.</p>}
+      {r.fossilsSteeped > 0 && <p className="m-dim" data-test="fossil-steeped">SHAFT 13 VAPORS STEEPED YOUR INCUBATING {r.fossilsSteeped === 1 ? 'FOSSIL' : 'FOSSILS'} (−4H).</p>}
+      {r.fossilLost && <p className="m-twin" data-test="fossil-lost">THE {r.fossilLost === 'amber' ? 'AMBER LUMP' : 'SHALE FOSSIL'} IN YOUR SATCHEL WAS TAKEN.</p>}
       {r.bugReturned && <p className={`m-dim m-bug-back${r.bugShaken ? ' shaken' : ''}`} data-test="heeshee-return">YOUR BUG IS BACK. HE'S SHAKEN UP, BUT THE CIGARETTES HELPED.</p>}
       <p className="m-dim">BANKROLL NOW ${r.bankroll.toLocaleString('en-US', { maximumFractionDigits: 2 })}</p>
       <div className="m-actions">

@@ -11,6 +11,9 @@ const REGIONS = {
   maasai: ['acanthaspis', 'platymeris', 'manticora', 'pseudocreobotra', 'sphaerocoris', 'brevisana', 'trachelophorus'],
   norse: ['dytiscus', 'notonecta', 'micronecta', 'gyrinus'], outback: ['lamprima', 'dryococelus', 'eupholus'],
   polynesian: ['arachnocampa', 'halobates', 'megachile', 'ampulex'],
+  shaft94: ['arthropleura', 'jaekelopterus', 'anomalocaris'],
+  paleo: ['isotelus', 'hallucigenia', 'pseudopulex'],
+  kirkton: ['pulmonoscorpius', 'titanomyrma', 'chimerarachne'],
 };
 const REGION_OF = Object.fromEntries(Object.entries(REGIONS).flatMap(([region, ids]) => ids.map((id) => [id, region])));
 
@@ -246,6 +249,60 @@ const OUTFITS = {
     prop(o, x, d) { // a paddle
       const s = x + 2.6 * d;
       o.line(s, 17, s, 59, 'Q'); o.ell(s + 0.5, 11.6, 2.6, 5.6, 'Q'); o.hair([[s + 0.5, 7], [s + 0.5, 16]], 'F');
+    },
+  },
+  shaft94: {
+    hat(o, x, y, w) { // battered red '94 hard-hat with brass carbide lamp
+      o.ell(x, y + 0.8, w + 3.2, 1.4, 'R');
+      o.ell(x, y - 1.2, w * 0.9, 3.6, 'R');
+      o.ell(x, y - 1.6, 1.8, 1.8, 'J');
+      o.ell(x, y - 1.6, 0.9, 0.9, 'Y');
+    },
+    over(c, o, S, X) { // yellow-and-black caution-tape sash across the chest
+      const x0 = X(35.5 - S.ct), x1 = X(30 + S.cb);
+      o.line(x0, 21.6, x1, 31.4, 'Y', 2.4);
+      for (const t of [0.2, 0.5, 0.8]) o.put(Math.round(x0 + (x1 - x0) * t), Math.round(21.6 + 9.8 * t), 'K');
+    },
+    prop(o, x, d) { // the county inspector's half-eaten boot
+      const s = x + 1.6 * d;
+      o.poly([[s - 2.6, 44], [s + 2.4, 46], [s + 2.2, 54], [s - 4.2, 54], [s - 4.2, 51], [s - 2.4, 50]], 'Q');
+      o.line(s - 4.2, 54.4, s + 2.4, 54.4, 'K', 1.4);
+      o.put(s - 1, 47, 'J'); o.put(s - 1, 49, 'J');
+    },
+  },
+  paleo: {
+    hat(o, x, y, w) { // explorer's pith helmet
+      o.ell(x, y + 0.7, w + 3.4, 1.6, 'F');
+      o.poly([[x - w * 0.78, y + 0.4], [x - w * 0.5, y - 4.4], [x + w * 0.5, y - 4.4], [x + w * 0.78, y + 0.4]], 'F');
+      o.line(x - w * 0.76, y - 0.8, x + w * 0.76, y - 0.8, 'Q');
+    },
+    over(c, o) { // museum specimen tag hung on a chest cord
+      o.hair([[26, 21.5], [31.5, 27], [37, 21.5]], 'Q');
+      o.poly([[29, 26], [34, 26], [34, 31.6], [29, 31.6]], 'P');
+      o.put(31.5, 29, 'R');
+    },
+    prop(o, x, d) { // geologist's rock hammer
+      const s = x + 2.4 * d;
+      o.line(s, 31, s, 54, 'Q', 2);
+      o.poly([[s - 4.5, 31], [s + 5.5, 32], [s + 1, 34.4], [s - 4.5, 33.4]], 'Z');
+    },
+  },
+  kirkton: {
+    hat(o, x, y, w) { // jagged amber fossil crown
+      o.line(x - w * 0.9, y + 0.6, x + w * 0.9, y + 0.6, 'J', 2);
+      for (const k of [-0.7, 0, 0.7]) o.poly([[x + k * w - 1.4, y], [x + k * w, y - (k ? 4.4 : 6)], [x + k * w + 1.4, y]], 'Y');
+      o.ell(x, y - 0.4, 1.1, 1.1, 'R');
+    },
+    under(c, o, S) { // Scottish tartan waist kilt (Kirkton Quarry)
+      o.poly(hips(S, 42.5), 'R', false);
+      for (let x = 31 - S.hip; x <= 32 + S.hip; x += 2.2) o.line(x, 37.5, x, 42.2, 'N', 1);
+      o.line(31 - S.hip, 40, 32 + S.hip, 40, 'Y', 1);
+    },
+    prop(o, x, d) { // glowing amber-orb scepter
+      const s = x + 2.4 * d;
+      o.line(s, 29, s, 57, 'J', 2);
+      o.ell(s, 26.5, 3.2, 3.2, 'Y');
+      o.ell(s - 0.8, 25.5, 1.1, 1.1, 'P');
     },
   },
 };

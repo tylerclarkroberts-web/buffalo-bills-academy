@@ -10,7 +10,7 @@ const barn = fs.readFileSync(new URL('../client/src/barn/Barn.jsx', import.meta.
 const css = fs.readFileSync(new URL('../client/src/barn/barn.css', import.meta.url), 'utf8');
 
 test('one tile a bug: the grid maps species, not forms, and the headline counts bugs first', () => {
-  assert.match(barn, /tier\.list\.map\(\(entry\) => <li key=\{entry\.bug\.id\} className="dex-fam"/);
+  assert.match(barn, /tier\.list\.map\(\(entry\) => <li key=\{entry\.bug\.id\} className=\{`dex-fam\$\{isExtinct\(entry\.bug\.id\) \? ' extinct' : ''\}`\}/);
   assert.doesNotMatch(barn, /dex-evos/);
   assert.match(barn, /\{bugsMet\} of \{DEX_ORDER\.length\}<\/b> bugs met/);
   assert.match(barn, /data-test="dex-forms">· \{met\.length\} of \{FORMS\.length\} forms/);

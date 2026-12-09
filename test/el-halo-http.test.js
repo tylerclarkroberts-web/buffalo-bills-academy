@@ -58,11 +58,12 @@ test('El Halo horde over HTTP', { timeout: 30000 }, async (t) => {
   assert.ok(f2, 'Joe sees both of them'); assert.equal(f2.s.bd, undefined, 'no boards anywhere');
   assert.equal(f2.s.dg.length, 6, 'the street dogs (and the stuck pair) come with every frame'); assert.ok(typeof f2.s.el === 'number');
   assert.equal(f2.s.ph, 'lobby');
-  // only the host can hit start; everyone ready starts the countdown too
+  // only the host can hit start; entering free-roam keeps the canyon in lobby until start is triggered
   assert.equal((await joe.api.post('/elhalo/begin')).status, 403);
   assert.equal((await ty.api.post('/elhalo/ready', { ready: true })).body.phase, 'lobby');
-  assert.ok(await sJ.until((f) => f.s.pl.find((r) => r[1] === 'Tyler')?.[18] === 1), 'Joe sees Tyler is ready');
-  assert.equal((await joe.api.post('/elhalo/ready', { ready: true })).body.phase, 'break', 'all ready: countdown');
+  assert.ok(await sJ.until((f) => f.s.pl.find((r) => r[1] === 'Tyler')?.[18] === 1), 'Joe sees Tyler entered canyon');
+  assert.equal((await joe.api.post('/elhalo/ready', { ready: true })).body.phase, 'lobby', 'all entered: still free-roam');
+  assert.equal((await ty.api.post('/elhalo/begin')).body.phase, 'break', 'host start: countdown');
   assert.ok(await sJ.until((f) => f.s.ph === 'break' && f.s.cd > 0), 'the countdown is on');
 
   // inputs: a normal one is fine, junk is harmless, a flood is cut off

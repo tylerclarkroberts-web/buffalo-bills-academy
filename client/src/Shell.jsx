@@ -128,7 +128,7 @@ function GamesMenu({ me }) {
 export function Shell({ path, children }) {
   const { me, config } = useSession();
   const { work } = useModes();
-  const arcade = /^\/(bichos|colonia|elhalo|foff|party)(\/|$)/.test(path);
+  const arcade = /^\/(bichos|colonia|elhalo|foff|party|throwdown)(\/|$)/.test(path);
   const compactNav = !useMedia('(min-width: 1100px)');
   const dying = !arcade && showDyingBanner(me, path, { work });
   const news = !arcade && !dying && showEvoNewsBanner(me, path, { work }); // one banner row at a time; dying comes first

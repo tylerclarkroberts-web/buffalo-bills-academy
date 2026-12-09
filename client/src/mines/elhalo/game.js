@@ -6,10 +6,10 @@
 import * as THREE from 'three';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
-  makeBleedRing, setBleed, makeWeaponDisplay, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
+  makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -69,6 +69,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const vm = makeViewModels(); const vmRig = new THREE.Group(); vmScene.add(vmRig);
   for (const g of Object.values(vm.guns)) vmRig.add(g);
   vmRig.add(vm.flash);
+  vmRig.add(vm.slashArc);
+  vmRig.add(vm.throwRig);
 
   // the lobby preview: your hero on a little turntable, drawn into the box the panel leaves for it
   const pvScene = new THREE.Scene(), pvCam = new THREE.PerspectiveCamera(30, 1, 0.1, 30);
@@ -258,7 +260,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // ---- local state
   let mode = 'loading', t = 0, raf = 0, last = performance.now(), frames = 0, fps = 60, fpsT = 0, fpsN = 0;
   let P = L.createPlayer(), pos = { x: 0, y: 2, z: 0 }, vy = 0, onGround = true, yaw = 0, pitch = 0;
-  let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, alarmT = 0, bob = 0, emptyT = 0, hitMark = 0, headMark = 0;
+  let banner = { text: '', en: null, sub: '', subEn: null, until: 0, big: false }, bannerQ = [], medal = { text: '', en: null, until: 0 }, ammoToast = { n: 0, until: 0 }, shake = 0, vmKick = 0, swing = -1, hurtFlash = 0, shieldFlash = 0, alarmT = 0, bob = 0, emptyT = 0, hitMark = 0, headMark = 0, barrelSpin = 0;
+  const atk = { kind: 'bash', t: -1, dur: L.ATTACKS.bash.dur, combo: 0, lastAt: -9 };
   const dmgHits = [];
   // the gun in your hands: a swap drops the old one out of view first, then brings the new one up
   let vmLast = null, swapFrom = null, swapK = 1;
@@ -290,7 +293,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
 
   // ---- the shared world as the server last told us
-  let snap = null, me = null, myId = null, joined = false, joining = false, lastAg = null, prevSt = null;
+  let snap = null, me = null, myId = null, joined = false, joining = false, roaming = false, lastAg = null, prevSt = null;
   let pending = [], sendT = 0, status = 'connecting', infoKey = '';
   // the town's locals: street dogs (fewer on phones; the stuck pair always) and the elote man with his cart
   const nFree = Math.min(DOG_PLANS.length, touch ? DOG_COUNT.phone : DOG_COUNT.free);
@@ -346,7 +349,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const type = TYPES[ti], lift = L.ENEMIES[type]?.float || 0;
       if (!e) {
         const m = ENEMY_MAKERS[type](R); m.root.position.set(x, y + lift, z); m.root.rotation.y = yw; scene.add(m.root);
-        e = { id, type, m, phase: R() * 6, seed: R() * 10, jt: 0 }; ents.en.set(id, e);
+        e = { id, type, m, phase: R() * 6, seed: R() * 10, jt: 0, atkT: 0, shotT: 0, prevSt: 'walk' }; ents.en.set(id, e);
         if (mode !== 'loading') emit(x, y + 0.8, z, 20, L.FOLKLORE.includes(type) || type === 'chupacabra' ? SMOKE : MARIGOLD, { speed: 3, up: 3, life: 1.2, g: 4 });
       }
       lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
@@ -355,11 +358,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // players (yourself is the camera, not a model)
     const seenP = new Set();
     for (const r of s.pl) {
-      const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, , seat, , look] = r;
+      const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look] = r;
       if (id === myId || (flags & 8)) continue; seenP.add(id);
       let p = ents.pl.get(id);
       if (p && p.look !== look) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
-      if (!p) { const m = makePlayerModel(color, name, lookArr(look)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look }; ents.pl.set(id, p); }
+      if (!p) { const m = makePlayerModel(color, name, lookArr(look)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
+      if (p.wIdx !== wIdx && p.m.gunMount) { p.m.gunMount.clear(); p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle')); p.wIdx = wIdx; }
       lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
     }
     for (const [id, p] of ents.pl) if (!seenP.has(id)) { scene.remove(p.m.root); disposeTree(p.m.root); if (p.ring) { scene.remove(p.ring); disposeTree(p.ring); } ents.pl.delete(id); }
@@ -394,7 +398,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.tk) {
       const [x, z, yw, wi] = s.tk;
       if (!truckObj) { truckObj = {}; truck.root.visible = true; }
-      lerpTo(truckObj, x, terrain(x, z), z, yw, s.t);
+      lerpTo(truckObj, x, truckGround(x, z), z, yw, s.t);
       if (wi !== truckGunIdx) { if (truckGun) truck.show.remove(truckGun); truckGun = makeWeaponDisplay(WIDS[wi]); truck.show.add(truckGun); truckGunIdx = wi; }
       truckObj.stopped = !!s.tk[4];
     } else if (truckObj) { truckObj = null; truck.root.visible = false; }
@@ -438,10 +442,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (me.st !== 'alive') dmgHits.length = 0;
       prevSt = me.st;
       if (!joined && !joining) joined = true;
+      if (s.ph !== 'lobby') roaming = false;
       // the lobby hands over to the match (and the match, when it ends, back to the lobby)
       if (mode === 'lobby' && s.ph !== 'lobby') enterPlay();
-      else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby') { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
-    } else if (joined && !joining) { joined = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
+      else if ((mode === 'playing' || mode === 'paused') && s.ph === 'lobby' && !roaming && !me.ready) { input.fire = false; input.keys.clear(); zoom = false; if (document.pointerLockElement === canvas) document.exitPointerLock?.(); setMode('lobby'); }
+    } else if (joined && !joining) { joined = false; roaming = false; prevSt = null; veh = null; dmgHits.length = 0; if (mode !== 'title') setMode('title'); }
     for (const e of s.ev) event(e);
     nightTarget = s.nt ? 1 : 0;
     if (mode === 'loading') setMode('title');
@@ -501,6 +506,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (SHOW_ONLY.has(k) && tabHidden()) return;
     if (k === 's') { // somebody else's round: a flash at their muzzle, a streak to where it went, and what it did there
       if (e[1] === myId) return;
+      const sh = ents.pl.get(e[1]); if (sh) sh.recoil = 1;
       const id = WIDS[e[9]] || 'rifle', F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, b = { x: e[5], y: e[6], z: e[7] };
       const len = Math.hypot(b.x - o.x, b.y - o.y, b.z - o.z) || 1, d = { x: (b.x - o.x) / len, y: (b.y - o.y) / len, z: (b.z - o.z) / len }, mz = muzzleOf(o, d), seen = near(o.x, o.z, 60);
       if (id === 'laser') beam(mz, b); else tracer(mz, b, TRACER[id], F.streak);
@@ -514,6 +520,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       heard(id, o.x, o.z);
     } else if (k === 'sg') { // somebody else's shotgun: the server rolled the real pellets, these are for show
       if (e[1] === myId) return;
+      const sh = ents.pl.get(e[1]); if (sh) sh.recoil = 1;
       const id = WIDS[e[8]] || 'escopeta', w = L.WEAPONS[id] || L.WEAPONS.escopeta, F = L.feelOf(id), o = { x: e[2], y: e[3], z: e[4] }, mz = muzzleOf(o, { x: e[5], y: e[6], z: e[7] }), seen = near(o.x, o.z, 60);
       for (let i = 0; i < Math.min(6, w.pellets || 6); i++) {
         const d = { x: e[5] + (R() - 0.5) * 2 * w.spread, y: e[6] + (R() - 0.5) * 2 * w.spread, z: e[7] + (R() - 0.5) * 2 * w.spread }, l = Math.hypot(d.x, d.y, d.z) || 1; d.x /= l; d.y /= l; d.z /= l;
@@ -580,7 +587,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     else if (k === 'kb') { if (e[1] === myId) { if (banner?.text !== '¡TORTA!') say('¡TE APLASTARON!', t + 1.4); shake = Math.max(shake, 0.6); } }
     else if (k === 'gb') { const en = ents.en.get(e[1]); if (en && near(en.to.x, en.to.z, 25)) sfx('huff'); }
-    else if (k === 'gs') { const en = ents.en.get(e[1]); if (en && e[2] && near(en.to.x, en.to.z, 25)) sfx('smack'); }
+    else if (k === 'gs') { const en = ents.en.get(e[1]); if (en && e[2]) { en.atkT = 0.45; if (near(en.to.x, en.to.z, 25)) sfx('smack'); } }
     else if (k === 'el') {
       if (e[1] === myId) {
         if (e[2]) {
@@ -611,6 +618,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'over') { say('', 0); sfx('death'); }
     else if (k === 'new') { big('OTRA RONDA', 2); }
     else if (k === 'go') { big('¡VÁMONOS!', 2); sfx('beep', true); }
+    else if (k === 'bel') { feed(`${e[1] === myId ? 'TÚ' : nameOf(e[1])} TOCÓ LA CAMPANA`, e[1] === myId, '', `${whoEn(e[1])} RANG THE BELL`); sfx('wave'); }
     else if (k === 'tr') { big('¡LLEGÓ LA TROCA!', 3, undefined, wname(e[1]), L.WEAPONS[e[1]]?.en || wname(e[1])); sfx('honk'); }
     else if (k === 'tg') {
       if (e[1] === myId) { say(`¡${wname(e[2])}!`, t + 1.8, `¡${L.WEAPONS[e[2]]?.en || wname(e[2])}!`); sfx('pickup'); beginSwap(); }
@@ -625,16 +633,16 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     else if (k === 'wl') { const en = ents.en.get(e[1]); if (en) { const c = en.to; if (near(c.x, c.z, 40)) { sfx('wail'); if (near(c.x, c.z, 10)) shake = Math.max(shake, 0.25); } emit(c.x, c.y + 1.6, c.z, 24, WISP, { speed: 3, up: 1, life: 1.4, g: -1, drag: 2 }); } }
     else if (k === 'bk') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 1, c.z, 30, WISP, { speed: 2, up: 2, life: 1, g: -2 }); if (near(c.x, c.z, 20)) sfx('wail'); } }
     else if (k === 'nh') { const en = ents.en.get(e[1]); if (en) { const c = en.to; emit(c.x, c.y + 0.8, c.z, 40, SMOKE, { speed: 3, up: 2, life: 1.2, g: -1 }); if (near(c.x, c.z, 35)) sfx(e[2] ? 'howl' : 'growl'); } }
-    else if (k === 'cl') { const en = ents.en.get(e[1]); if (en && near(en.to.x, en.to.z, 20)) sfx('smack'); }
-    else if (k === 'rk' || k === 'nd') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p && near(p.to.x, p.to.z, 35)) sfx('gun', k === 'rk' ? 'cohetes' : 'agujas'); } }
+    else if (k === 'cl') { const en = ents.en.get(e[1]); if (en) { en.atkT = 0.42; if (near(en.to.x, en.to.z, 20)) sfx('smack'); } }
+    else if (k === 'rk' || k === 'nd') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.recoil = 1; if (near(p.to.x, p.to.z, 35)) sfx('gun', k === 'rk' ? 'cohetes' : 'agujas'); } } }
     else if (k === 'cb') { if (e[1] === myId) { say('¡SUPERCOMBINADO!', t + 1.2); sfx('combine'); } }
     else if (k === 'st') { const g = ents.gr.get(e[1]); if (g && near(g.to.x, g.to.z, 30)) sfx('stick'); }
-    else if (k === 'sw') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p && near(p.to.x, p.to.z, 15)) sfx('slash'); } }
-    else if (k === 'bl') { const en = ents.en.get(e[1]); if (en) { const c = cur(en, performance.now()); emit(c.x, c.y + 2.2, c.z, 30, GOLD, { speed: 3, up: 1, life: 1.2, g: -1, drag: 2 }); if (near(c.x, c.z, 25)) sfx('bless'); } }
-    else if (k === 'nt') { const en = ents.en.get(e[1]); if (en && near(en.to.x, en.to.z, 30)) sfx('bolt'); }
-    else if (k === 'tk') { const en = ents.en.get(e[1]); if (en && near(en.to.x, en.to.z, 20)) sfx('whoosh'); }
-    else if (k === 'ml') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p && near(p.to.x, p.to.z, 15)) sfx('whoosh'); } }
-    else if (k === 'g') { if (e[1] !== myId) sfx('throw'); }
+    else if (k === 'sw') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.42; p.swingKind = e[2] === 'martillo' ? 'slam' : 'slashR'; if (near(p.to.x, p.to.z, 15)) sfx('slash'); } } }
+    else if (k === 'bl') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.38; const c = cur(en, performance.now()); emit(c.x, c.y + 2.2, c.z, 30, GOLD, { speed: 3, up: 1, life: 1.2, g: -1, drag: 2 }); if (near(c.x, c.z, 25)) sfx('bless'); } }
+    else if (k === 'nt') { const en = ents.en.get(e[1]); if (en) { en.shotT = 0.35; if (near(en.to.x, en.to.z, 30)) sfx('bolt'); } }
+    else if (k === 'tk') { const en = ents.en.get(e[1]); if (en) { en.atkT = 0.4; if (near(en.to.x, en.to.z, 20)) sfx('whoosh'); } }
+    else if (k === 'ml') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) { p.swingT = 0.36; p.swingKind = 'bash'; if (near(p.to.x, p.to.z, 15)) sfx('whoosh'); } } }
+    else if (k === 'g') { if (e[1] !== myId) { const p = ents.pl.get(e[1]); if (p) p.throwT = 0.34; sfx('throw'); } }
     else if (k === 'buy') { if (e[1] === myId) { sfx('pickup'); const msg = e[2] === 'ammo' ? '¡PARQUE!' : e[2] === 'salsa' ? '¡SALSA BRAVA!' : e[2] === 'barrel' ? '¡OTRO BARRIL!' : '¡PIÑATAS!'; say(msg, t + 1.2); } }
     else if (k === 'broke') { if (e[1] === myId) { sfx('empty'); say('NO TE ALCANZA', t + 1.2); } }
     else if (k === 'bfw') {
@@ -734,7 +742,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   const setMode = (m, extra = {}) => { mode = m; onMode(m, extra); };
   function enterPlay() {
-    vy = 0; say(snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + 2);
+    vy = 0; say(snap?.ph === 'lobby' ? '¡A PASEAR! TOCA LA CAMPANA' : snap?.ph === 'wave' ? `OLEADA ${snap.wv}` : '¡A DARLE!', t + (snap?.ph === 'lobby' ? 2.6 : 2));
     setMode('playing'); info();
   }
 
@@ -966,7 +974,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   }
   function bash() { // F: the stock smack with whatever is in hand
     if (!L.tryMelee(P, t)) return;
-    swing = 0; sfx('whoosh'); pending.push(['m']);
+    swing = 0; atk.kind = 'bash'; atk.t = 0; atk.dur = L.ATTACKS.bash.dur;
+    sfx('whoosh'); pending.push(['m']);
   }
   // the machete and the hammer: pick the nearest thing in front within lunge range and close the gap fast
   function weaponSwing() {
@@ -983,6 +992,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const e of ents.en.values()) consider(cur(e, now));
     for (const p of ents.pl.values()) if (!(p.flags & 14)) consider(cur(p, now));
     swing = 0;
+    atk.combo = t - atk.lastAt < 0.85 ? (atk.combo + 1) % 2 : 0; atk.lastAt = t;
+    atk.kind = w.slam ? 'slam' : (atk.combo === 0 ? 'slashR' : 'slashL');
+    atk.t = 0; atk.dur = L.ATTACKS[atk.kind].dur;
     if (best && bd > w.reach * 0.75) {
       lunge = { x: best.x, z: best.z, stop: w.reach * 0.6, until: t + Math.min(0.32, (bd - w.reach * 0.6) / 20 + 0.05) };
       pending.push(['L']); sfx('lunge');
@@ -991,7 +1003,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   function land() {
     const w = L.WEAPONS[P.current]; lunge = null;
     pending.push(['m', 'w']); sfx(w.slam ? 'slam' : 'slash');
-    if (w.slam) { shake = Math.max(shake, 0.5); swing = 0; } else shake = Math.max(shake, 0.1);
+    if (w.slam) { shake = Math.max(shake, 0.5); swing = 0; atk.kind = 'slam'; atk.dur = L.ATTACKS.slam.dur; atk.t = Math.max(atk.t, atk.dur * 0.42); }
+    else shake = Math.max(shake, 0.1);
   }
 
   // ---- input
@@ -1029,7 +1042,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (s.move[0] || s.move[1] || s.look[0] || s.look[1] || dDown || GP_BUTTONS.some((k) => h[k])) padOn = true;
     padMove = mode === 'playing' ? s.move : [0, 0];
     if (mode === 'title') { if (went('jump') || went('pause')) api.start(); }
-    else if (mode === 'lobby') { if (went('jump')) api.ready(!me?.ready); if (went('pause') && me?.host) api.begin(); }
+    else if (mode === 'lobby') { if (went('jump')) api.enter(); if (went('pause') && me?.host) api.begin(); }
     else if (mode === 'paused') { if (went('pause')) api.resume(); }
     else if (mode === 'playing') {
       const lx = s.look[0] * Math.abs(s.look[0]), ly = s.look[1] * Math.abs(s.look[1]); // squared: small corrections near the middle, a full turn at the rim
@@ -1330,14 +1343,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     river.visible = true;
     const n = touch ? 10 : 22;
+    const spanZ = BOUNDS.z1 - BOUNDS.z0 - 16;
     for (let i = 0; i < n; i++) {
       const h = makeWaterHorse();
       h.scale.setScalar(3.4);
       const side = i % 2 === 0 ? 1 : -1;
-      const z = BOUNDS.z0 + 8 + (Math.abs(i * 9 + 3) % 104);
-      h.position.set(side * 22.4, 11 + (i % 5) * 1.8, z);
+      const z = BOUNDS.z0 + 8 + ((i * 11 + 3) % spanZ);
+      const [wx0, wx1] = canyonSpanX(z);
+      const wallX = side > 0 ? wx1 - 0.8 : wx0 + 0.8;
+      h.position.set(wallX, 11 + (i % 5) * 1.8, z);
       h.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      h.userData = { ...h.userData, side, z0: z, born: t, phase: i * 0.4 };
+      h.userData = { ...h.userData, side, wallX, z0: z, born: t, phase: i * 0.4 };
       scene.add(h); horses.push(h);
     }
   }
@@ -1356,7 +1372,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       // pour down the canyon wall, then gallop along the swollen creek
       const fall = Math.min(1, age / 1.1);
       const gy = groundAt(creekX(h.userData.z0), h.userData.z0, 40) + 0.5;
-      const wallX = h.userData.side * 23.2;
+      const wallX = h.userData.wallX ?? (h.userData.side * 23.2);
       const cx = creekX(h.userData.z0 + age * 14);
       h.position.x = wallX + (cx - wallX) * Math.min(1, fall * 1.2);
       h.position.y = 16 * (1 - fall) + gy * fall + Math.sin((now / 180) + h.userData.phase) * 0.25;
@@ -1421,7 +1437,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('nadekind', 'text', nadeEs, TR(nadeEs) || (nadeKind === 'frag' ? '✶ PIÑATA' : '◆ STICKY'));
     set('score', 'text', (me?.pts ?? 0).toLocaleString()); set('wave', 'text', String(Math.max(1, snap?.wv || 1)));
     const stTag = (me?.sk || 0) >= L.STREAK.paradoAt ? ` · ★${L.streakTier(me.sk).name}` : '';
-    const leftEs = (snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
+    const leftEs = (snap?.ph === 'lobby' ? 'PASEO · TOCA LA CAMPANA' : snap?.ph === 'wave' ? `${snap.left} EN CAMINO` : snap?.ph === 'break' ? `SIGUIENTE EN ${snap.cd}` : snap?.ph === 'truck' ? `LA TROCA · ${snap.cd}s` : '') + stTag;
     set('left', 'text', leftEs, TR(leftEs));
     const countEs = `${snap ? snap.pl.filter((r) => !(r[7] & 8)).length : 0} EN LA CANCHA`;
     set('count', 'text', countEs, TR(countEs));
@@ -1460,14 +1476,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     set('scope', '.on', scoped()); set('zoombtn', '.show', !!w.zoom && !me?.seat);
     set('hs', '.on', headMark > 0);
     const pr = me?.pr, E = padOn ? 'X' : PAD ? 'ACCIÓN' : 'E', HOLD = padOn ? 'MANTÉN X' : PAD ? 'MANTÉN ACCIÓN' : 'MANTÉN E';
-    const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'swap' ? `${E} · CAMBIAR POR ${pr.label}` : pr.k === 'pickup' ? `${E} · AGARRAR ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : pr.k === 'barrel' || pr.k === 'salsa' ? `${E} · ${pr.label}` : `${E} · ${pr.label} ${pr.cost} PTS`;
+    const ptxt = !pr ? '' : pr.k === 'revive' ? `${HOLD} · LEVANTA A ${pr.label}` : pr.k === 'start' || pr.k === 'barrel' || pr.k === 'salsa' ? `${E} · ${pr.label}` : pr.k === 'elote' ? `${pr.ready ? E + ' · ' : ''}${pr.label}` : pr.k === 'truck' ? `${E} · AGARRA ${pr.label}` : pr.k === 'swap' ? `${E} · CAMBIAR POR ${pr.label}` : pr.k === 'pickup' ? `${E} · AGARRAR ${pr.label}` : pr.k === 'jeep' ? `${E} · ${pr.label}` : pr.k === 'exit' ? `${E} · BAJAR` : `${E} · ${pr.label} ${pr.cost} PTS`;
     set('prompt', 'text', ptxt, TR(ptxt)); set('prompt', '.on', !!pr && st === 'alive'); set('promptbar', 'w', pr && pr.p ? Math.min(1, pr.p).toFixed(2) : '0');
     set('pbar', '.on', !!(pr && pr.p));
     set('actbtn', '.ready', !!pr && st === 'alive');
     set('down', '.on', st !== 'alive' && joined);
-    const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? `¡CAÍSTE! QUE TE LEVANTEN · ${me.cd}` : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
+    const downEs = snap?.ph === 'over' ? '' : st === 'downed' ? '¡CAÍSTE! QUE TE LEVANTEN' : st === 'dead' ? 'VUELVES LA PRÓXIMA OLEADA' : '';
     set('down', 'text', downEs, TR(downEs));
-    set('bleed', '.on', st === 'downed'); set('bleed', '--k', st === 'downed' ? (me.cd / L.MATCH.downedSecs).toFixed(3) : '0');
+    set('bleed', '.on', false); set('bleed', '--k', '0');
   }
   // What the crosshair is on, worked out once a frame however many callers and touch-moves ask.
   // aimingAt(): a foe or a friend is under it. aimGripNow(): 0..1 for the pad's aim assist, which
@@ -1617,7 +1633,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (alive && rs && L.reloading(P, t)) {
         const p = 1 - (rs.reloadUntil - t) / ((L.WEAPONS[P.current].reload || 1) * reloadK);
         if (gf.rlId !== P.current || p < gf.rlP) { gf.rlId = P.current; gf.rlP = 0; }
-        for (const cue of L.reloadCues(L.feelOf(P.current).reload, gf.rlP, p)) sfx('mech', cue);
+        for (const cue of L.reloadCues(L.feelOf(P.current).reload, gf.rlP, p)) {
+          sfx('mech', cue);
+          if (cue === 'vent' && !reduceMotion) emit(pos.x - Math.sin(yaw) * 0.45, pos.y + eyeH() - 0.12, pos.z - Math.cos(yaw) * 0.45, 5, STEAM, { speed: 0.7, up: 1.2, life: 0.55, g: -0.8 });
+        }
         gf.rlP = p;
       } else { gf.rlId = null; gf.rlP = 0; }
     }
@@ -1669,6 +1688,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       e.phase += dt * Math.min(ty === 'chupacabra' ? 18 : 9, moved * 2.2 + 0.3);
       const sw = Math.sin(e.phase) * Math.min(ty === 'chupacabra' ? 1.1 : 0.8, moved * 0.25);
       const st = e.st;
+      e.atkT = Math.max(0, (e.atkT || 0) - dt); e.shotT = Math.max(0, (e.shotT || 0) - dt);
+      if (st === 'shoot' && e.prevSt !== 'shoot') e.shotT = 0.35;
+      e.prevSt = st;
       if (m.kind === 'nahual') { const wolf = !!(e.extra & 1); m.wolf.root.visible = wolf; m.man.root.visible = !wolf; m.legs = wolf ? m.wolf.legs : m.man.legs; m.arms = wolf ? m.wolf.arms : m.man.arms; m.quadNow = wolf; }
       const quad = m.kind === 'quad' || m.quadNow;
       m.legs[0].rotation.x = sw; m.legs[1].rotation.x = -sw;
@@ -1689,8 +1711,19 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       else if (st === 'slam') { e.wind = 0; m.root.rotation.x = ty === 'gordo' ? -0.35 : -0.2; m.arms[0].rotation.z = 0.6; m.arms[1].rotation.z = -0.6; m.arms[0].rotation.x = m.arms[1].rotation.x = -1.0; }
       else if (st === 'grab') { const q = Math.sin(tt * 18) * 0.08; m.arms[0].rotation.z = 0.9 + q; m.arms[1].rotation.z = -0.9 - q; m.arms[0].rotation.x = m.arms[1].rotation.x = -1.3; m.body.rotation.x = 0.15; }
+      else if (e.atkT > 0) {
+        const ak = Math.sin(Math.min(1, e.atkT / 0.45) * Math.PI);
+        if (ty === 'cucuy' || ty === 'gordo') { m.arms[0].rotation.x = -0.7 - ak * 1.4; m.arms[1].rotation.x = -0.8 - ak * 1.5; if (m.body) m.body.rotation.x = ak * 0.28; }
+        else if (ty === 'granjero') { m.arms[1].rotation.x = -1.6 + ak * 0.9; m.arms[0].rotation.x = -1.2 + ak * 0.5; m.arms[1].rotation.z = -ak * 0.2; }
+        else { m.arms[1].rotation.x = -1.4 - ak * 0.7; m.arms[1].rotation.z = -ak * 0.55; m.arms[0].rotation.x = -0.9 + ak * 0.25; m.root.rotation.y += ak * 0.35; }
+      }
       else if (st === 'hit') { const a = Math.sin(tt * 14 + e.seed); m.arms[0].rotation.x = -1.3 + a * 0.6; m.arms[1].rotation.x = -1.3 - a * 0.6; }
-      else if (st === 'shoot') { m.arms[1].rotation.x = -1.5; m.arms[0].rotation.x = -0.9; }
+      else if (st === 'shoot' || e.shotT > 0) {
+        const rk = e.shotT > 0 ? Math.sin(Math.min(1, e.shotT / 0.35) * Math.PI) : 0;
+        if (ty === 'mariachi') { m.arms[1].rotation.x = -1.35 - rk * 0.4; m.arms[0].rotation.x = -1.1 - rk * 0.2; }
+        else if (ty === 'padre') { m.arms[1].rotation.x = -1.8 - rk * 0.35; m.arms[0].rotation.x = -1.2 + rk * 0.2; }
+        else { m.arms[1].rotation.x = -1.5 - rk * 0.35; m.arms[0].rotation.x = -0.9 - rk * 0.2; }
+      }
       else if (st === 'bless') { m.arms[0].rotation.x = -2.7; m.arms[1].rotation.x = -2.7; }
       else if (st === 'tackle') { m.arms[0].rotation.x = -1.6; m.arms[1].rotation.x = -1.6; }
       else if (ty === 'mariachi' && moved < 0.5) { m.arms[1].rotation.x = -1.2 + Math.sin(tt * 3 + e.seed) * 0.15; m.arms[0].rotation.x = -0.4; }
@@ -1734,15 +1767,25 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         }
       }
       const downed = !!(f & 2), seated = !!p.seat;
+      p.recoil = Math.max(0, (p.recoil || 0) - dt * 5);
+      p.swingT = Math.max(0, (p.swingT || 0) - dt);
+      p.throwT = Math.max(0, (p.throwT || 0) - dt);
+      if (m.gunMount) m.gunMount.visible = !downed && !seated && pw !== 'mazo';
       m.body.rotation.x = downed ? -1.35 : 0; m.body.position.y = downed ? 0.3 : 0; m.tag.position.y = downed ? 1.2 : 2.95;
       m.tag.visible = !(seated && me?.seat); // riding together: no name tag in your face
       if (f & 1 && !downed && !seated) p.phase += dt * 9; const sw = f & 1 && !downed && !seated ? Math.sin(p.phase) * 0.6 : 0;
       m.legs[0].rotation.x = seated ? -1.4 : sw; m.legs[1].rotation.x = seated ? -1.4 : -sw;
-      m.arms[1].rotation.x = f & 16 || p.seat === 2 ? -1.5 - (p.pitch || 0) : -0.9; m.arms[0].rotation.x = f & 16 || seated ? -1.2 : -sw * 0.6;
-      // the bleed-out ring over a downed friend
+      const aimX = (f & 16) || p.seat === 2 ? -1.5 - (p.pitch || 0) : -1.05 - (p.pitch || 0) * 0.35;
+      const swK = p.swingT > 0 ? Math.sin((p.swingT / 0.42) * Math.PI) : 0;
+      const thK = p.throwT > 0 ? Math.sin((p.throwT / 0.34) * Math.PI) : 0;
+      m.arms[1].rotation.x = aimX - p.recoil * 0.38 - swK * (p.swingKind === 'slam' ? 1.3 : 0.95);
+      m.arms[1].rotation.z = swK * (p.swingKind === 'bash' ? 0.4 : -0.45);
+      m.arms[0].rotation.x = p.throwT > 0 ? -2.2 + thK * 1.4 : (f & 16 || seated ? -1.2 - p.recoil * 0.25 : -0.65 - sw * 0.35);
+      m.arms[0].rotation.z = swK * 0.2;
+      // the revive + ring over a downed friend (never bleeds out)
       if (downed) {
         if (!p.ring) { p.ring = makeBleedRing(); scene.add(p.ring); }
-        p.ring.visible = true; p.ring.position.set(c.x, c.y + 1.5, c.z); p.ring.quaternion.copy(camera.quaternion); setBleed(p.ring, (p.bleed || 0) / 100);
+        p.ring.visible = true; p.ring.position.set(c.x, c.y + 1.5, c.z); p.ring.quaternion.copy(camera.quaternion); setBleed(p.ring, 1);
       } else if (p.ring) p.ring.visible = false;
       if (p.earSteam > 0) {
         p.earSteam -= dt;
@@ -1799,6 +1842,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const ty = me?.seat === 'g' ? yaw : jeepObj?.ty ?? j.yaw, tp = me?.seat === 'g' ? pitch : jeepObj?.tp ?? 0;
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
       jeep.turret.visible = me?.seat !== 'g';
+    }
+    if (world.bellRing) {
+      world.bellRing.visible = snap?.ph === 'lobby';
+      if (world.bellRing.visible) {
+        world.bellRing.material.opacity = 0.55 + 0.3 * Math.sin(tt * 3.5);
+        world.bellRing.scale.setScalar(0.96 + 0.08 * Math.sin(tt * 3.5));
+      }
     }
     world.night?.tick(tt);
     gunFx(dt);
@@ -1908,26 +1958,90 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     //   draw   a gun just swapped to, coming up from below; thr: the off hand throwing a grenade
     //   cyc    the pump or the bolt being worked after a round
     //   spr.*  the kick (back, rise, roll, twist) and the gun's weight (swx/swy trail the view, lean, dip)
-    const ws = P.weapons[vmLast];
-    const rl = !dropping && L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / (W.reload || 1)) : { away: 0, jolt: 0, rack: 0 };
-    let sw = 0; if (swing >= 0) { swing += dt; const k = Math.min(1, swing / 0.3); sw = k < 0.3 ? Math.sin((k / 0.3) * Math.PI / 2) : 0.5 + 0.5 * Math.cos(((k - 0.3) / 0.7) * Math.PI); if (swing > 0.3) swing = -1; }
-    const melee = W.kind === 'melee', hammer = vmLast === 'martillo', lg = lunge ? 1 : 0;
+    const ws = P.weapons[vmLast], reloadK = L.streakTier(me?.sk || 0)?.reloadK || 1;
+    const rl = !dropping && L.reloading(P, t) && ws ? L.reloadPose(F.reload, 1 - (ws.reloadUntil - t) / ((W.reload || 1) * reloadK), vmLast) : L.reloadPose(F.reload, 0, vmLast);
+    if (swing >= 0) { swing += dt; if (swing > 0.3) swing = -1; }
+    if (atk.t >= 0) { atk.t += dt; if (atk.t >= atk.dur) atk.t = -1; }
+    const melee = W.kind === 'melee', ap = L.attackPose(atk.t >= 0 ? atk.kind : 'bash', atk.t >= 0 ? Math.min(1, atk.t / atk.dur) : 0, { lunge: lunge ? 1 : 0 });
     const chg = charging !== null ? Math.min(1, (t - charging) / (W.charge || 1)) : 0;
     const out = dropping ? swapK / 0.4 : Math.min(1, Math.max(0, 1 - (swapK - 0.4) / 0.6)), draw = out * out, thr = Math.sin((gf.throwT / 0.3) * Math.PI); // a swap: the old gun down and out, then the new one up
     const cyc = gf.firedId === vmLast ? L.cyclePose(F.cycle, gf.since) : 0, bolt = F.cycle?.[0] === 'bolt';
     const idle = reduceMotion ? 0 : 1 - Math.min(1, rl.away + draw); // breathing, when nothing else is going on
+    const moveBob = !reduceMotion && onGround && !me?.seat ? 1 : 0;
+    const bobX = Math.sin(bob * 0.5) * 0.008 * moveBob * idle, bobY = Math.abs(Math.sin(bob * 0.5)) * -0.008 * moveBob * idle;
+    if (!reduceMotion) camera.rotation.set(pitch + ap.camP, yaw + ap.camY, ap.camR);
     const g = vm.guns[vmLast];
     g.position.set(
-      home.x * (1 - 0.6 * aimK) + bx * 0.5 + spr.swx.x - sw * (melee ? 0.25 : 0.12) + (R() - 0.5) * chg * 0.01 - rl.away * 0.01 - thr * 0.05 + Math.sin(t * 0.9) * 0.0018 * idle,
-      home.y + 0.03 * aimK + by * 0.5 + spr.swy.x + spr.dip.x - rl.away * 0.12 + rl.jolt * 0.02 - draw * 0.34 + lg * 0.08 - thr * 0.1 - (hammer ? sw * 0.12 : 0) + Math.sin(t * 1.7) * 0.0022 * idle,
-      home.z + spr.back.x - sw * 0.25 - lg * 0.1 + rl.rack * 0.03 + cyc * 0.014);
+      home.x * (1 - 0.6 * aimK) + bx * 0.5 + bobX + spr.swx.x + ap.x + rl.side + (R() - 0.5) * chg * 0.01 - thr * 0.05 + Math.sin(t * 0.9) * 0.0018 * idle,
+      home.y + 0.03 * aimK + by * 0.5 + bobY + spr.swy.x + spr.dip.x + ap.y + rl.lift - draw * 0.34 - thr * 0.1 + Math.sin(t * 1.7) * 0.0022 * idle,
+      home.z + spr.back.x + ap.z + rl.back + cyc * 0.014);
     g.rotation.set(
-      spr.rise.x + rl.away * 0.3 + rl.jolt * 0.05 - sw * (hammer ? 1.5 : melee ? 1.2 : 0.4) + lg * 0.5 - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
-      0.06 + sw * (melee ? 1.0 : 0.6) + spr.twist.x - spr.swx.x * 2 + rl.away * 0.3,
-      spr.roll.x + spr.lean.x + rl.away * (F.reload === 'shells' ? 0.7 : 0.35) + (melee ? sw * (hammer ? 0.3 : 0.9) : 0) + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
+      spr.rise.x + ap.rx + rl.pitch - draw * 0.9 - spr.swy.x * 1.5 - thr * 0.25 + cyc * (bolt ? 0.07 : -0.03),
+      0.06 + ap.ry + rl.yaw + spr.twist.x - spr.swx.x * 2,
+      spr.roll.x + spr.lean.x + ap.rz + rl.roll + draw * 0.5 + thr * 0.3 + cyc * (bolt ? 0.28 : 0.05) + Math.sin(t * 1.1) * 0.004 * idle);
     const parts = vm.parts[vmLast];
-    if (parts?.pump) parts.pump.position.z = Math.min(1, cyc + rl.rack) * 0.09;
-    if (parts?.bolt) { parts.bolt.rotation.z = Math.min(1, cyc * 2.2 + rl.rack * 2) * 0.7; parts.bolt.position.z = Math.max(0, Math.min(1, cyc * 1.6 - 0.6 + rl.rack)) * 0.06; }
+    if (parts) {
+      const recBack = gf.firedId === vmLast ? Math.max(0, 1 - gf.since / 0.075) : 0;
+      const setHome = (obj) => { if (obj?.userData?.home) { const h = obj.userData.home; obj.position.set(h.x, h.y, h.z); obj.rotation.set(h.rx, h.ry, h.rz); } return obj?.userData?.home; };
+      const lh = setHome(parts.leftHand), rh = setHome(parts.rightHand);
+      if (lh && parts.leftHand) {
+        parts.leftHand.visible = thr <= 0.02 && !lh.hidden;
+        if (rl.handActive > 0.01) {
+          parts.leftHand.position.set(lh.x + rl.hx, lh.y + rl.hy, lh.z + rl.hz);
+          parts.leftHand.rotation.set(lh.rx + rl.hrx, lh.ry + rl.hry, lh.rz + rl.hrz);
+        }
+      }
+      if (rh && parts.rightHand) {
+        parts.rightHand.rotation.z = rh.rz + ap.rz * 0.15;
+      }
+      if (parts.pump) { const h = setHome(parts.pump); parts.pump.position.z = (h?.z || 0) + Math.min(1, cyc + rl.rack) * 0.09; }
+      if (parts.bolt) { const h = setHome(parts.bolt); parts.bolt.rotation.z = (h?.rz || 0) + Math.min(1, cyc * 2.2 + rl.rack * 2) * 0.7; parts.bolt.position.z = (h?.z || 0) + Math.max(0, Math.min(1, cyc * 1.6 - 0.6 + rl.rack)) * 0.06; }
+      if (parts.slide) { const h = setHome(parts.slide); parts.slide.position.z = (h?.z || 0) + Math.max(recBack * 0.055, rl.rack * 0.065); }
+      if (parts.handle) { const h = setHome(parts.handle); parts.handle.position.z = (h?.z || 0) + Math.max(recBack * 0.03, rl.rack * 0.07); }
+      if (parts.mag) { const h = setHome(parts.mag); parts.mag.position.y = (h?.y || 0) - rl.magOut * (vmLast === 'pistol' ? 0.065 : vmLast === 'francotirador' ? 0.075 : 0.08); parts.mag.position.z = (h?.z || 0) + rl.magOut * 0.016; }
+      if (parts.latch) { const h = setHome(parts.latch); parts.latch.rotation.z = (h?.rz || 0) + rl.ventOpen * 0.55; }
+      if (parts.shell) { const h = setHome(parts.shell); parts.shell.visible = rl.shellIn > 0.03; parts.shell.position.y = (h?.y || 0) + rl.shellIn * 0.055; parts.shell.position.z = (h?.z || 0) - rl.shellIn * 0.035; }
+      if (parts.upper) { const h = setHome(parts.upper); parts.upper.position.y = (h?.y || 0) + rl.ventOpen * 0.025; parts.upper.rotation.x = (h?.rx || 0) + rl.ventOpen * 0.08; }
+      if (parts.lower) { const h = setHome(parts.lower); parts.lower.position.y = (h?.y || 0) - rl.ventOpen * 0.022; parts.lower.rotation.x = (h?.rx || 0) - rl.ventOpen * 0.07; }
+      if (parts.cell) { const h = setHome(parts.cell); parts.cell.position.y = (h?.y || 0) + rl.magOut * (vmLast === 'agujas' ? 0.06 : -0.055); parts.cell.position.z = (h?.z || 0) - rl.magOut * 0.03; }
+      if (parts.crystals) {
+        const ammoF = ws && W.mag ? ws.mag / W.mag : 1, showAll = rl.magOut > 0.25;
+        for (const nd of parts.crystals.userData?.needles || []) {
+          const vis = showAll || (nd.userData.i / 8) < ammoF;
+          nd.visible = vis;
+          nd.scale.setScalar(vis ? 1 : 0.2);
+        }
+      }
+      if (parts.fins) {
+        [parts.fins.userData?.left, parts.fins.userData?.right].forEach((fn, i) => {
+          if (!fn) return;
+          const h = setHome(fn);
+          fn.rotation.z = (h?.rz || 0) + (i === 0 ? -1 : 1) * (rl.ventOpen * 0.48 + chg * 0.2);
+        });
+      }
+      if (parts.core) parts.core.scale.setScalar(1 + chg * 0.35 + (ap.trail || 0) * 0.25 + (ap.crush || 0) * 0.3 + rl.prime * 0.15);
+      if (vmLast === 'torreta' && parts.barrel) {
+        if (gf.firedId === 'torreta' && gf.since < 0.22) barrelSpin += dt * 26;
+        parts.barrel.rotation.z = barrelSpin;
+        if (parts.belt) { const h = setHome(parts.belt); parts.belt.position.y = (h?.y || 0) + (gf.firedId === 'torreta' && gf.since < 0.09 ? Math.sin(t * 70) * 0.006 : 0); }
+      }
+    }
+    vm.slashArc.visible = (melee || atk.kind === 'bash') && ap.trail > 0.05;
+    if (vm.slashArc.visible) {
+      vm.slashMat.opacity = Math.min(0.85, ap.trail * 0.9);
+      vm.slashMat.color.setHex(vmLast === 'martillo' ? 0xc285ff : vmLast === 'machete' ? 0x88faff : 0xffe4a0);
+      vm.slashArc.position.set(0.02, -0.02, -0.44);
+      vm.slashArc.rotation.set(atk.kind === 'slam' ? 0.85 : 0.25, (atk.kind === 'slashL' ? -1 : 1) * (0.45 - ap.trail * 0.8), ap.trailRoll);
+      vm.slashArc.scale.setScalar(vmLast === 'martillo' ? 1.35 : melee ? 1.0 : 0.72);
+    }
+    vm.throwRig.visible = thr > 0.02;
+    if (vm.throwRig.visible) {
+      const tk = 1 - gf.throwT / 0.3, tr = vm.throwRig.userData;
+      if (tr.frag) tr.frag.visible = nadeKind !== 'sticky';
+      if (tr.sticky) tr.sticky.visible = nadeKind === 'sticky';
+      vm.throwRig.position.set(-0.22 + tk * 0.08, -0.26 + Math.sin(tk * Math.PI) * 0.22, -0.32 - tk * 0.26);
+      vm.throwRig.rotation.set(-0.6 + tk * 2.1, tk * 1.2, 0.2);
+    }
     // the flash: two or three frames of it, a new size and angle every round, and a light on the gun; the laser glows as it charges
     const fl = vmKick > 0.45 && !melee && F.flash > 0, col = FLASH[vmLast] || 0xffd060;
     vm.flash.visible = fl || chg > 0.05; vm.glow.intensity = fl ? 0.7 * F.flash : chg * 0.5;
@@ -1992,7 +2106,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     vmCam.aspect = a; vmCam.fov = a >= 1 ? 55 : 2 * Math.atan(Math.tan(31 * deg) / a) / deg; vmCam.updateProjectionMatrix();
   }
   function pause() { if (mode !== 'playing') return; input.fire = false; input.act = false; input.keys.clear(); zoom = false; adsHeld = false; setMode('paused'); }
-  function disposeTree(o) { if (o.userData?.shared) return; o.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material?.map) c.material.map.dispose(); }); }
+  function disposeTree(o) { if (o.userData?.shared) return; o.traverse((c) => { for (let q = c; q && q !== o; q = q.parent) if (q.userData?.shared) return; if (c.geometry) c.geometry.dispose(); if (c.material?.map) c.material.map.dispose(); }); }
 
   const net = connect({ onSnap, onStatus: (s) => { status = s; info(); if (s === 'replaced') { joined = false; setMode('title', { note: 'Opened in another tab.' }); } } });
   onMode('loading', {});
@@ -2016,7 +2130,30 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (!PAD) lock();
       enterPlay();
     },
-    async ready(onOff) { const r = await post('/ready', { ready: !!onOff }).catch(() => null); return r?.ok; },
+    async enter() {
+      if (!joined) return false;
+      roaming = true;
+      if (audio) { audio.resume(); audio.music(true); }
+      const r = await post('/ready', { ready: true }).catch(() => null);
+      if (snap?.ph === 'lobby' || !snap) {
+        if (!PAD) lock();
+        enterPlay();
+      }
+      return !!r?.ok;
+    },
+    async backToLobby() {
+      roaming = false;
+      input.fire = false; input.act = false; input.keys.clear(); zoom = false;
+      if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+      await post('/ready', { ready: false }).catch(() => null);
+      if (snap?.ph === 'lobby') { setMode('lobby'); info(); }
+    },
+    async ready(onOff) {
+      if (onOff) return api.enter();
+      roaming = false;
+      const r = await post('/ready', { ready: false }).catch(() => null);
+      return r?.ok;
+    },
     async setDifficulty(id) { const r = await post('/difficulty', { difficulty: id }).catch(() => null); return r?.ok; },
     // the body carries both spellings of the flag: the server reads whichever one it knows
     async setFriendlyFire(on) { const r = await post('/ff', { on: !!on, ff: !!on }).catch(() => null); return r?.ok; },

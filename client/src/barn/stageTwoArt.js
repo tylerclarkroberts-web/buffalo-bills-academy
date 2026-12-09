@@ -65,6 +65,15 @@ export const STAGE_TWO_PAL = {
   megachile: ['#060404', '#1c1814', '#36302a', '#f8f0dc', '#ffb81a'],
   meganeura: ['#04140a', '#0e6030', '#20a050', '#a0ffc0', '#ffcc3a'],
   menacanthus: ['#1a1004', '#8a6416', '#e0b440', '#fff0b0', '#e02a1a'],
+  arthropleura: ['#0a090c', '#1e2028', '#3a3e4c', '#767e96', '#ffaa28'],
+  isotelus: ['#0c1216', '#263c48', '#4c7486', '#98c6d8', '#ffd058'],
+  hallucigenia: ['#14081a', '#481e62', '#863cb4', '#d492ff', '#7affc8'],
+  titanomyrma: ['#1a0a02', '#742c08', '#cc5614', '#ffa84c', '#a8ff3e'],
+  pseudopulex: ['#180208', '#5e0c22', '#a8183c', '#f26484', '#ffe066'],
+  chimerarachne: ['#160c04', '#5c3810', '#b4741e', '#f8be5c', '#52f2ff'],
+  jaekelopterus: ['#041018', '#0e364c', '#1a6284', '#64b8dc', '#ff8828'],
+  pulmonoscorpius: ['#0c0c0a', '#282420', '#484038', '#8a7c6c', '#9eff38'],
+  anomalocaris: ['#16060c', '#581a34', '#9e325e', '#ea7ca6', '#66f4ff'],
 };
 
 // ---- the drawing kit ----
@@ -254,6 +263,9 @@ export const STAGE_TWO_TOOL = {
   notonecta: 'spike', gyrinus: 'core', halobates: 'grabber', phloeodes: 'jackhammer', photuris: 'lamp-pick',
   arachnocampa: 'lamp-pick', myrmeleon: 'drill', odontomachus: 'pick', dasymutilla: 'drill', peruphasma: 'core',
   ampulex: 'pick', colobopsis: 'spike', dryococelus: 'pick', megachile: 'shovel', meganeura: 'drill', menacanthus: 'grabber',
+  arthropleura: 'sledge', isotelus: 'shovel', hallucigenia: 'spike',
+  titanomyrma: 'jackhammer', pseudopulex: 'drill', chimerarachne: 'grabber',
+  jaekelopterus: 'saw', pulmonoscorpius: 'drill', anomalocaris: 'core',
 };
 
 export const STAGE_TWO_MOUNT = {
@@ -269,12 +281,19 @@ export const STAGE_TWO_MOUNT = {
   arachnocampa: 'tail', myrmeleon: 'arm', odontomachus: 'arm', dasymutilla: 'arm', peruphasma: 'arm',
   ampulex: 'arm', colobopsis: 'arm', dryococelus: 'arm', megachile: 'arm', meganeura: 'arm',
   menacanthus: 'arm',
+  arthropleura: 'arm', isotelus: 'arm', hallucigenia: 'body',
+  titanomyrma: 'arm', pseudopulex: 'body', chimerarachne: 'tail',
+  jaekelopterus: 'arm', pulmonoscorpius: 'tail', anomalocaris: 'arm',
 };
 
 const MECH_MOUNT = {
   phrixothrix: { x: 16, y: 56, dx: -0.75, dy: 0.65 },
   arachnocampa: { x: 36, y: 56, dx: 0.45, dy: 0.9 },
   pyrops: { x: 37, y: 8, dx: 0.28, dy: -0.96 },
+  hallucigenia: { x: 31.5, y: 15, dx: 0, dy: -1 },
+  pseudopulex: { x: 24, y: 18, dx: -0.55, dy: -0.83 },
+  chimerarachne: { x: 45, y: 16, dx: -0.55, dy: -0.83 },
+  pulmonoscorpius: { x: 40, y: 13, dx: -0.78, dy: 0.62 },
 };
 
 
@@ -989,6 +1008,140 @@ D.photuris = { draw(c, K) { // Lantern Hunter: dusky wings spread, a big glowing
   centred(c, 20, 7, 6, 'L');
   eyes(c, 27.5, 20.5, { w: 2.4, h: 1.8, slant: 1.8 });
   if (!K.body) chain(c, [[28, 15], [24, 8], [20, 6]], 'D');
+} };
+
+D.arthropleura = { hand: { x: 50, y: 40 }, draw(c, K) { // Coal Train: S-coiled anthracite locomotive hood with flared wing-plates and furnace vents
+  if (!K.nolegs) for (const [x, y] of [[15, 44], [13, 51], [17, 58]]) limb(c, [[x + 5, y], [x, y + 2], [x - 3, y + 4]], { w: 3.5, tip: 'foot' });
+  c.ell(40, 53, 14, 6.5, 'D', false);
+  c.poly([[8, 46], [23, 39], [37, 45], [34, 52], [11, 51]], 'B', false);
+  c.poly([[23, 38], [52, 36], [56, 42], [26, 44]], 'L', false);
+  c.poly([[12, 31], [51, 31], [48, 22], [15, 22]], 'B', false); // flared cowl shoulder hood
+  centred(c, 31, 14, 7, 'B'); band(c, 31, 14, 7, 30, 'A', 2);
+  if (!K.body) limb(c, [[17, 32], [10, 38], [13, 44]], { w: 4, tip: 'claw', mech: true });
+  c.ell(M, 20, 11, 7.5, 'B', false);
+  c.poly([[25, 21], [38, 21], [36, 25], [27, 25]], 'A', false); // locomotive cowcatcher grill
+  eyes(c, 26, 18.5, { w: 2.6, h: 2, slant: 1.2 });
+  if (!K.body) chain(c, [[26, 13], [19, 6], [13, 7]], 'D');
+} };
+
+D.isotelus = { hand: { x: 49, y: 44 }, draw(c, K) { // Slab King: massive crescent bulldozer-shield dome, swept cheek-horns and calcite crest
+  stance(c, K, { hipX: 25, hipY: 53, kneeX: 19, kneeY: 58, w: 4 });
+  centred(c, 45, 17, 11, 'B');
+  for (const y of [38, 44, 50]) band(c, y, 16, 10, y, 'D', 1.6);
+  centred(c, 45, 6, 10, 'L');
+  if (!K.body) limb(c, [[16, 39], [9, 43], [14, 48]], { w: 3.8, tip: 'fist', mech: true });
+  c.poly([[5, 29], [58, 29], [49, 10], [14, 10]], 'B', false);
+  if (!K.body) {
+    c.poly([[8, 26], [3, 39], [14, 32]], 'D'); // giant swept cheek horns
+    c.poly([[27, 12], [31.5, 5], [36, 12]], 'A', false); // calcite forehead spike
+  }
+  centred(c, 20, 8.5, 7, 'L');
+  eyes(c, 24.5, 20, { w: 2.8, h: 2.1, slant: 1.4 });
+} };
+
+D.hallucigenia = { draw(c, K) { // Needle Rack: arched Cambrian crawler under a towering sunburst of 5 pairs of dorsal lance spines
+  if (!K.nolegs) for (const [x, y] of [[20, 44], [21, 50], [23, 56]]) limb(c, [[x, y], [x - 6, y + 3], [x - 8, 60]], { w: 3, tip: 'claw' });
+  if (!K.body) {
+    for (const [bx, by, tx, ty] of [[27, 36, 5, 27], [28, 30, 7, 14], [29, 25, 17, 4], [25, 42, 4, 41], [27, 48, 8, 53]]) {
+      c.poly([[bx, by - 2], [tx, ty], [bx, by + 2]], 'A');
+      c.ell(bx - 1, by, 2.2, 2.2, 'L');
+    }
+  }
+  centred(c, 46, 12, 9, 'L');
+  centred(c, 36, 11, 8, 'B'); band(c, 36, 11, 8, 36, 'D', 1.4);
+  centred(c, 24, 9, 7, 'B');
+  eyes(c, 27, 23, { w: 2.5, h: 2, slant: 1.2 });
+} };
+
+D.titanomyrma = { hand: { x: 49, y: 39 }, draw(c, K) { // Pitch Queen: four swept bomber-wings, crowned mandible horns, pressurized acid tank
+  if (!K.body) {
+    wing(c, [[27, 25], [2, 10], [2, 25], [24, 33]], 'W');
+    wing(c, [[27, 33], [5, 35], [8, 48], [26, 42]], 'W');
+  }
+  stance(c, K, { hipX: 25, hipY: 51, kneeX: 20, kneeY: 57, w: 3.5 });
+  centred(c, 47, 12, 9.5, 'A'); band(c, 47, 12, 9.5, 45, 'D', 1.6); band(c, 47, 12, 9.5, 50, 'D', 1.6);
+  centred(c, 31, 9.5, 8, 'B');
+  if (!K.body) limb(c, [[23, 33], [14, 37], [15, 43]], { w: 3.2, tip: 'claw', mech: true });
+  centred(c, 19, 8.5, 6.5, 'B');
+  if (!K.body) {
+    c.poly([[27, 15], [22, 7], [28, 10]], 'L'); // queen crown horns
+    c.poly([[27, 23], [21, 28], [24, 21]], 'L');
+  }
+  eyes(c, 27, 19, { w: 2.5, h: 1.9, slant: 1.5 });
+  if (!K.body) chain(c, [[28, 13], [21, 5], [15, 4]], 'D');
+} };
+
+D.pseudopulex = { draw(c, K) { // Saurian Tap: wide-legged blood tank bristling with dorsal saw-spines and a shoulder bone-drill
+  if (!K.nolegs) {
+    limb(c, [[20, 47], [8, 52], [7, 60]], { w: 3.5, tip: 'claw' });
+    limb(c, [[21, 37], [10, 33], [7, 42]], { w: 3.5, tip: 'claw' });
+  }
+  centred(c, 44, 15.5, 13, 'B');
+  centred(c, 44, 8, 7.5, 'A'); // glowing blood-reservoir core
+  band(c, 44, 15.5, 13, 38, 'D', 1.4); band(c, 44, 15.5, 13, 50, 'D', 1.4);
+  if (!K.body) for (const [x, y] of [[17, 36], [15, 44], [18, 52]]) c.poly([[x, y - 1], [x - 6, y - 4], [x - 2, y + 3]], 'A');
+  centred(c, 25, 10, 7, 'L');
+  if (!K.body) c.poly([[29, 18], [34, 18], [M, 3]], 'A', false); // long piercing lancet
+  eyes(c, 27, 23, { w: 2.5, h: 1.9, slant: 1.5 });
+} };
+
+D.chimerarachne = { draw(c, K) { // Whip Weaver: low 8-legged Burmese-amber arachnid with segmented abdomen & arching grabber whip-tail
+  if (!K.nolegs) {
+    limb(c, [[24, 34], [12, 26], [6, 33]], { w: 3, tip: 'claw' });
+    limb(c, [[22, 39], [8, 40], [4, 50]], { w: 3.5, tip: 'claw' });
+    limb(c, [[24, 46], [12, 53], [11, 60]], { w: 3.5, tip: 'claw' });
+  }
+  if (!K.body) {
+    c.ell(44, 46, 3.6, 3.6, 'D', false); c.ell(48, 39, 3.4, 3.4, 'B', false);
+    c.ell(49, 30, 3.2, 3.2, 'D', false); c.ell(47, 22, 3, 3, 'B', false);
+  }
+  centred(c, 45, 12, 10, 'B'); band(c, 45, 12, 10, 41, 'D', 1.4); band(c, 45, 12, 10, 49, 'D', 1.4);
+  centred(c, 28, 9, 7, 'B');
+  if (!K.body) {
+    c.poly([[27, 31], [23, 38], [26, 35]], 'A'); // cyan chelicera fangs
+  }
+  eyes(c, 27.5, 27, { w: 2.4, h: 1.9, slant: 1.5 });
+} };
+
+D.jaekelopterus = { hand: { x: 49, y: 38 }, draw(c, K) { // Lockjaw: colossal toothed bolt-cutter claws rising overhead, wide hydrofoil paddles
+  if (!K.body) {
+    c.poly([[20, 43], [3, 47], [6, 57], [22, 49]], 'A'); // wide oar-paddles
+    c.poly([[23, 22], [11, 12], [14, 3], [22, 10], [26, 19]], 'A'); // massive serrated scissor-claws
+    c.poly([[20, 12], [24, 9], [22, 15]], 'L');
+  }
+  stance(c, K, { hipX: 27, hipY: 53, kneeX: 23, kneeY: 58, w: 3.8 });
+  centred(c, 44, 12.5, 11, 'B'); band(c, 44, 12.5, 11, 44, 'L', 1.6);
+  if (!K.body) limb(c, [[21, 32], [11, 36], [14, 42]], { w: 3.8, tip: 'claw', mech: true });
+  c.poly([[19, 19], [44, 19], [42, 32], [21, 32]], 'B', false);
+  eyes(c, 25.5, 23, { w: 2.7, h: 2.1, slant: 1.4 });
+} };
+
+D.pulmonoscorpius = { draw(c, K) { // Kirkton Iron: heavy basalt war-scorpion with raised crusher claws & overarching tail drill
+  if (!K.body) {
+    c.ell(43, 44, 4.2, 4.2, 'D', false); c.ell(48, 36, 4, 4, 'B', false);
+    c.ell(49, 27, 3.8, 3.8, 'D', false); c.ell(46, 18, 3.8, 3.8, 'B', false);
+  }
+  stance(c, K, { hipX: 25, hipY: 51, kneeX: 20, kneeY: 57, w: 3.5 });
+  centred(c, 43, 12, 10, 'B'); band(c, 43, 12, 10, 42, 'L', 1.4);
+  centred(c, 25, 9, 6.5, 'B');
+  if (!K.body) {
+    limb(c, [[23, 27], [13, 25], [9, 15]], { w: 3.5, tip: 'none' });
+    c.poly([[9, 16], [5, 7], [13, 8], [15, 14]], 'A'); // twin heavy crusher pincers
+  }
+  eyes(c, 27, 24, { w: 2.5, h: 2, slant: 1.5 });
+} };
+
+D.anomalocaris = { hand: { x: 50, y: 40 }, draw(c, K) { // Dread Shrimp: four-pair manta-flapped Cambrian leviathan with stalked eyes & curling tusks
+  if (!K.body) {
+    for (const [w, y] of [[25, 31], [27, 37], [24, 43], [19, 49]]) c.poly([[M, y - 3], [M - w, y], [M - w + 4, y + 4.5], [M, y + 3]], 'L');
+    c.poly([[M, 52], [17, 61], [27, 56], [36, 56], [46, 61]], 'A', false);
+    c.poly([[25, 17], [17, 9], [22, 3], [27, 8], [28, 16]], 'A'); // curling spiny frontal tusks
+    c.line(23, 20, 14, 18, 'D', 2.4); c.ell(13, 18, 2.8, 2.5, 'A'); // stalked eye pods
+  }
+  centred(c, 41, 10, 13, 'B'); band(c, 41, 10, 13, 41, 'D', 1.4);
+  if (!K.body) limb(c, [[22, 33], [12, 37], [15, 43]], { w: 3.5, tip: 'claw', mech: true });
+  centred(c, 22, 9.5, 6.5, 'B');
+  bugEyes(c, 25.5, 21.5, 2.8, { slant: 1.4 });
 } };
 
 export const STAGE_TWO = D;

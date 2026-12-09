@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { factCard } from '../../../server/engine/bug-facts.js';
-import { RARITY, rarityOf, typeOf } from '../../../server/engine/bug-types.js';
+import { RARITY, rarityOf, typeOf, isExtinct } from '../../../server/engine/bug-types.js';
 import { effectiveStats, archetypeOf } from '../../../server/engine/bug-combat.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { TypeChip } from './BugCard.jsx';
@@ -27,7 +27,7 @@ function Art({ bug, style, level }) {
   return <div className="bf-window" aria-hidden="true"><canvas ref={ref} className="bf-art" /></div>;
 }
 
-export default function FactCard({ species, bug = null, caught = false, caughtId = null, caughtJar = null, name = '', onClose, reduced = false }) {
+export default function FactCard({ species, bug = null, caught = false, caughtId = null, caughtJar = null, hatchedFossil = null, name = '', onClose, reduced = false }) {
   const card = factCard(species, { evo: bug?.evo ?? bug?.style?.evo ?? 0, botched: bug?.botched || null });
   const spec = BY_ID[species];
   const dialog = useRef(null);
@@ -70,7 +70,7 @@ export default function FactCard({ species, bug = null, caught = false, caughtId
   return (
     <dialog
       ref={dialog}
-      className={`bf-card${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}`}
+      className={`bf-card${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}${isExtinct(species) ? ' extinct' : ''}`}
       data-test="fact-card"
       data-species={species}
       aria-labelledby="bf-title"
@@ -80,8 +80,9 @@ export default function FactCard({ species, bug = null, caught = false, caughtId
       <div className="bf-sheet" data-test="fact-sheet">
         {caught && (
           <div className="bf-collector-top" data-test="fact-collector">
-            <span className="bf-kicker" data-test="fact-caught">✦ Caught{jarLabel ? ` · ${jarLabel}` : ''}</span>
+            <span className="bf-kicker" data-test="fact-caught">{hatchedFossil ? `⛏ Hatched · ${hatchedFossil === 'amber' ? 'Shaft 13 Amber' : 'Shaft 13 Shale'}` : `✦ Caught${jarLabel ? ` · ${jarLabel}` : ''}`}</span>
             <span className="bf-badges">
+              {isExtinct(species) && <span className="bf-extinct" data-test="fact-extinct">SHAFT 13 RELIC</span>}
               <span className={`bf-rarity r${rarityOf(species)}`}>{rare.name}</span>
               {shiny && <span className="bf-shiny">★ SHINY 1/64</span>}
               <TypeChip type={typeOf(species)} small />

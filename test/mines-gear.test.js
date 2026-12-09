@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Mines } from '../server/mines.js';
+import { Mines, rollScare, SCARE_CHANCE, FAUN_CHANCE, HEESHEE_CHANCE, DEEP_SCARE_CHANCE, DEEP_HEESHEE_CHANCE } from '../server/mines.js';
+import { Shop } from '../server/shop.js';
 import { CATALOG, ITEM } from '../server/catalog/index.js';
 import { MINE_ITEMS, SHAFTS } from '../server/catalog/mine.js';
 
@@ -35,10 +36,10 @@ function fixture(t, { own = {}, payout = 20000, pool = 99999, cave = 99, twin = 
 test('mine gear is in the store catalog and every shaft permit exists', () => {
   for (const x of MINE_ITEMS) assert.equal(CATALOG.includes(ITEM[x.id]), true);
   for (const s of SHAFTS) assert.ok(!s.permit || ITEM[s.permit], `${s.id}: no permit item`);
-  assert.deepEqual(SHAFTS.map((s) => s.quality), [1, 4, 8, 16]);
+  assert.deepEqual(SHAFTS.map((s) => s.id), ['7', '13']);
+  assert.deepEqual(SHAFTS.map((s) => s.quality), [1, 3]);
   assert.equal(MINE_ITEMS.some((x) => x.cap), false, 'nobody sells a bigger bucket: everyone carries 100 units');
-  const permits = SHAFTS.filter((s) => s.permit).map((s) => ITEM[s.permit].price);
-  permits.forEach((price, i) => assert.ok(!i || price > permits[i - 1], 'better acid costs more to reach'));
+  assert.equal(ITEM['mine-rod'], undefined, 'dowsing rod is not in the catalog');
 });
 
 test('permit descriptions state the real numbers: what the acid pays and the fare', () => {
@@ -49,7 +50,7 @@ test('permit descriptions state the real numbers: what the acid pays and the far
 });
 
 test('Shaft 7 is one plain bucket of plain acid, whatever permits you hold', (t) => {
-  const f = fixture(t, { own: { 'mine-permitearl': 1 } });
+  const f = fixture(t, { own: { 'mine-permit13': 1 } });
   const s = f.start();
   assert.equal(s.capacity, 100); assert.equal(s.shaft, '7'); assert.equal(f.player.bankroll, 1000);
   const done = f.fill(s);
@@ -58,30 +59,29 @@ test('Shaft 7 is one plain bucket of plain acid, whatever permits you hold', (t)
 
 test('a deeper shaft needs its permit, charges the fare once and pays for better acid', (t) => {
   const locked = fixture(t);
-  assert.throws(() => locked.start({ shaft: '8' }), (e) => e.status === 403);
+  assert.throws(() => locked.start({ shaft: '13' }), (e) => e.status === 403);
   assert.equal(locked.player.bankroll, 1000);
 
-  const f = fixture(t, { own: { 'mine-permit8': 1 } });
-  assert.equal(f.mines.office(f.player).shafts.find((x) => x.id === '8').open, true);
-  assert.equal(f.mines.office(f.player).shafts.find((x) => x.id === '8').quality, 4);
-  assert.equal(f.mines.office(f.player).shafts.find((x) => x.id === '12').open, false);
-  let s = f.start({ shaft: '8' });
-  assert.equal(s.capacity, 100); assert.equal(f.player.bankroll, 980);
-  assert.equal(f.start({ shaft: '8' }).shiftId, s.shiftId, 'resuming is the same shift');
-  assert.equal(f.player.bankroll, 980, 'resuming never charges again');
+  const f = fixture(t, { own: { 'mine-permit13': 1 } });
+  assert.equal(f.mines.office(f.player).shafts.find((x) => x.id === '13').open, true);
+  assert.equal(f.mines.office(f.player).shafts.find((x) => x.id === '13').quality, 3);
+  let s = f.start({ shaft: '13' });
+  assert.equal(s.capacity, 100); assert.equal(f.player.bankroll, 960);
+  assert.equal(f.start({ shaft: '13' }).shiftId, s.shiftId, 'resuming is the same shift');
+  assert.equal(f.player.bankroll, 960, 'resuming never charges again');
   s = f.call('probe', s);
   assert.equal(s.pools[0].quantity, 100, 'the bucket is 100 units in every shaft');
-  assert.equal(s.pools[0].rich, 4, 'Shaft 8 acid is worth four times Shaft 7\'s');
+  assert.equal(s.pools[0].rich, 3, 'Shaft 13 acid is worth three times Shaft 7\'s');
   const done = f.fill(s);
-  assert.equal(done.result.collected, 100); assert.equal(done.result.amount, 320); assert.equal(done.result.rich, 4);
-  assert.equal(f.player.bankroll, 980 + 320);
+  assert.equal(done.result.collected, 100); assert.equal(done.result.amount, 240); assert.equal(done.result.rich, 3);
+  assert.equal(f.player.bankroll, 960 + 240);
 });
 
 test('the elevator turns away a miner who cannot cover the fare', (t) => {
-  const f = fixture(t, { own: { 'mine-permit8': 1 } });
-  f.player.bankroll = 19;
-  assert.throws(() => f.start({ shaft: '8' }), (e) => e.status === 402);
-  assert.equal(f.player.bankroll, 19); assert.equal(f.mines.doc.active.miner, undefined);
+  const f = fixture(t, { own: { 'mine-permit13': 1 } });
+  f.player.bankroll = 39;
+  assert.throws(() => f.start({ shaft: '13' }), (e) => e.status === 402);
+  assert.equal(f.player.bankroll, 39); assert.equal(f.mines.doc.active.miner, undefined);
 });
 
 test('the straw and the shop-vac only change how fast the bucket fills', (t) => {
@@ -95,24 +95,16 @@ test('the straw and the shop-vac only change how fast the bucket fills', (t) => 
 });
 
 test('a rare find is one find, whatever the shaft', (t) => {
-  const f = fixture(t, { own: { 'mine-permit8': 1 }, payout: 0 });
-  const done = f.fill(f.start({ shaft: '8' }));
+  const f = fixture(t, { own: { 'mine-permit13': 1 }, payout: 0 });
+  const done = f.fill(f.start({ shaft: '13' }));
   assert.equal(done.result.outcome, 'motherlode'); assert.equal(done.result.collected, 100); assert.equal(done.result.amount, 10000); assert.equal(done.result.rich, undefined);
 });
 
-test('the dowsing rod does not change an acid fill roll', (t) => {
-  const plain = fixture(t, { pool: 0 }); let s = plain.start();
-  assert.equal(plain.call('probe', s).pools[0].quantity, 1);
-  const f = fixture(t, { own: { 'mine-rod': 1 }, pool: 0 }); s = f.start();
-  assert.equal(s.rod, true);
-  assert.equal(f.call('probe', s).pools[0].quantity, 1, 'a 1% fill stays 1% with the rod');
-});
-
-test('permit shafts can cave in and spill a quarter of the bucket; Shaft 7 never does', (t) => {
+test('Shaft 13 can cave in and spill a quarter of the bucket; Shaft 7 never does', (t) => {
   const safe = fixture(t, { cave: 0 }); let s = safe.start();
   assert.equal(safe.fill(s).result.amount, 80, 'Shaft 7 ignores the cave-in roll');
   let rolls = 0; // the first two pools bring the roof down: a third would black the miner out (test/mines-health.test.js)
-  const f = fixture(t, { own: { 'mine-permit8': 1 }, cave: () => (rolls++ < 2 ? 0 : 99), pool: 30000 }); s = f.start({ shaft: '8' });
+  const f = fixture(t, { own: { 'mine-permit13': 1 }, cave: () => (rolls++ < 2 ? 0 : 99), pool: 30000 }); s = f.start({ shaft: '13' });
   assert.equal(s.capacity, 100);
   assert.doesNotMatch(JSON.stringify(s), /"cave"/, 'the trap is never sent to the client');
   s = f.call('probe', s);
@@ -126,17 +118,38 @@ test('permit shafts can cave in and spill a quarter of the bucket; Shaft 7 never
   assert.equal(s.pools[1].quantity, 50, 'the next fill is clamped only to remaining space, which is still 62.5');
   assert.deepEqual(f.call('probe', s).spill, s.spill, 'asking again does not spill again');
   const done = f.fill(s);
-  assert.equal(done.result.collected, 100); assert.equal(done.result.amount, 320, 'what is left after a spill is as good as it was');
+  assert.equal(done.result.collected, 100); assert.equal(done.result.amount, 240, 'what is left after a spill is as good as it was');
 });
 
-test('the other faun takes a third of a permit-shaft cheque; Shaft 7 never meets him', (t) => {
-  const safe = fixture(t, { twin: 0 });
-  assert.equal(safe.fill(safe.start()).result.amount, 80, 'Shaft 7 ignores the roll');
-  const f = fixture(t, { own: { 'mine-permit8': 1 }, twin: 0 }); f.player.bankroll = 1000;
-  const s = f.start({ shaft: '8' });
-  assert.doesNotMatch(JSON.stringify(s), /twin/, 'he is never sent to the client ahead of time');
+test('Shaft 13 never takes a twin-faun exit cut, and raises Stalker/Heeshee odds without the friendly faun', (t) => {
+  const f = fixture(t, { own: { 'mine-permit13': 1 }, twin: 0 }); f.player.bankroll = 1000;
+  const s = f.start({ shaft: '13' });
   const done = f.fill(s).result;
-  assert.deepEqual(done.twin, { took: 106.66 }); assert.equal(done.amount, 213.34);
-  assert.equal(f.player.bankroll, 1000 - 20 + 213.34, 'only the reduced cheque is paid');
-  assert.equal(f.player.mining.earned, 213.34);
+  assert.equal(done.twin, undefined);
+  assert.equal(done.amount, 240);
+  assert.equal(f.player.bankroll, 1000 - 40 + 240);
+
+  let s7 = 0, f7 = 0, h7 = 0, s13 = 0, f13 = 0, h13 = 0;
+  for (let r = 0; r < 100000; r += 100) {
+    const o7 = rollScare(() => r, '7'), o13 = rollScare(() => r, '13');
+    if (o7.scare) s7++; if (o7.faun) f7++; if (o7.heeshee) h7++;
+    if (o13.scare) s13++; if (o13.faun) f13++; if (o13.heeshee) h13++;
+  }
+  assert.equal(s7, SCARE_CHANCE / 100); assert.equal(f7, FAUN_CHANCE / 100); assert.equal(h7, HEESHEE_CHANCE / 100);
+  assert.equal(s13, DEEP_SCARE_CHANCE / 100); assert.equal(f13, 0); assert.equal(h13, DEEP_HEESHEE_CHANCE / 100);
+});
+
+test('legacy shaft permits (8, 12, earl) migrate cleanly to mine-permit13', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-permit-mig-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new Store(dir), accounts = new Accounts({ store, now: () => 1_800_000_000_000 });
+  store.saveDoc('shop', {
+    inv: {
+      a: { own: { 'mine-permit8': 1 } },
+      b: { own: { 'mine-permit12': 1, 'mine-permitearl': 1 } },
+    },
+  });
+  const shop = new Shop({ store, accounts, barn: { petView: () => ({}), bugs: () => [] }, now: () => 1_800_000_000_000 });
+  assert.deepEqual(shop.inv('a').own, { 'mine-permit13': 1 });
+  assert.deepEqual(shop.inv('b').own, { 'mine-permit13': 1 });
 });

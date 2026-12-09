@@ -86,6 +86,7 @@ const SPECIES_MODEL = {
   sagra: 'bug_firefly',
   photuris: 'bug_firefly',
   nympha: 'bug_larva',
+  titanomyrma: 'bug_queen',
 };
 
 const KIND_MODEL = {
@@ -121,6 +122,15 @@ const KIND_MODEL = {
   dragonfly: 'bug_queen',
   caddis: 'bug_snail',
   photo: 'char_steeze',
+  millipede: 'bug_woodlouse',
+  trilobite: 'bug_woodlouse',
+  flea: 'bug_hopper',
+  eurypterid: 'bug_stag',
+  scorpion: 'bug_mantis',
+  'queen-ant': 'bug_queen',
+  lobopod: 'bug_larva',
+  'tailed-spider': 'bug_ant',
+  radiodont: 'bug_stag',
 };
 
 function modelForSpecies(spId, spLook) {
@@ -686,3 +696,6 @@ export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null, color
   thumbIdle = setTimeout(releaseThumbCtx, 250);
   return url;
 }
+
+// Shared with Thorax Throwdown's fighters (client/src/throwdown/fighter3d.js): which baked model a species wears and its palette tint.
+export { modelForSpecies, makeBugTintMapper };

@@ -31,12 +31,12 @@ function fixture(t, { part = null, evo = 1, own = {}, pool = 99999, cave = 99 } 
 }
 
 test('the four parts are in the catalog but not on a store tab, and say what they do', () => {
-  assert.deepEqual(PART_ITEMS.map((x) => [x.part, x.price]), [['lamp', 5000], ['plunger', 10000], ['hoist', 15000], ['drill', 25000]]);
+  assert.deepEqual(PART_ITEMS.map((x) => [x.part, x.price]), [['lamp', 2500], ['plunger', 4500], ['hoist', 6000], ['drill', 10000]]);
   for (const x of PART_ITEMS) assert.equal(ITEM[x.id].slot, 'part');
   assert.equal(TABS.find((tab) => tab.id === 'parts').hidden, true);
   assert.match(ITEM['part-plunger'].desc, /Once a shift.*half a bucket/);
   assert.match(ITEM['part-drill'].desc, /a tenth more/);
-  assert.match(ITEM['part-hoist'].desc, /Shaft 8 and deeper/);
+  assert.match(ITEM['part-hoist'].desc, /Shaft 13/);
 });
 
 test('the mine reads the partner\'s part at clock-in, and only from an evolved bug', (t) => {
@@ -74,9 +74,9 @@ test('plunger arm: once a shift, a nearly dry pool gives half a bucket', (t) => 
 });
 
 test('hoist claw: a cave-in spills nothing', (t) => {
-  const own = { 'mine-permit8': 1 };
+  const own = { 'mine-permit13': 1 };
   const f = fixture(t, { part: 'hoist', own, cave: 0, pool: 30000 });
-  let s = f.drain(f.call('probe', f.start({ shaft: '8' })));
+  let s = f.drain(f.call('probe', f.start({ shaft: '13' })));
   assert.equal(s.collected, 50);
   s = f.call('probe', s);
   assert.deepEqual([s.spill, s.caught, s.collected], [undefined, 'p1', 50]);
@@ -96,7 +96,7 @@ test('he sells parts only for a bug he has rebuilt, and a part comes off like an
   barn.doc.pens.ann.evo = 1;
   assert.throws(() => shop.buy(p, 'part-drill'), /Please confirm/);
   shop.buy(p, 'part-drill', { confirm: true });
-  assert.equal(p.bankroll, 15000);
+  assert.equal(p.bankroll, 30000);
   assert.equal(shop.bugStyle('ann').part, 'part-drill', 'bought, it goes straight on the partner');
   shop.buy(p, 'part-lamp', { confirm: true });
   assert.equal(shop.bugStyle('ann').part, 'part-drill', 'a second part waits in the bag');

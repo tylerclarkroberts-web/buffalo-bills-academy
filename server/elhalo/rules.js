@@ -41,17 +41,17 @@ export const ARMOR = { amount: 50 };
 //   tier: the order the supply truck hands them out (0 = what you start with).
 export const WEAPONS = {
   pistol: { id: 'pistol', name: 'PISTOLA', en: 'HANDGUN', mag: 10, reserve: 60, rate: 4, damage: 24, spread: 0.006, reload: 1.2, auto: false, range: 80, head: 2, tier: 0 },
-  rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', en: 'ASSAULT RIFLE', mag: 32, reserve: 192, rate: 10, damage: 8, spread: 0.022, reload: 1.6, auto: true, range: 60, head: 1.5, tier: 0 },
+  rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', en: 'ASSAULT RIFLE', mag: 32, reserve: 192, rate: 10, damage: 10, spread: 0.022, reload: 1.3, auto: true, range: 60, head: 1.5, tier: 0 },
   chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', en: 'SPARK PISTOL', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8, tier: 1 },
-  agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.8, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
-  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.07, damage: 15, spread: 0.004, reload: 1.8, auto: false, range: 95, head: 2, tier: 3 },
-  escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 6, reserve: 36, rate: 1.15, pellets: 9, damage: 16, spread: 0.075, reload: 2.4, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 4 },
-  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE LITTLE SHOTGUN', mag: 5, reserve: 30, rate: 2.2, pellets: 6, damage: 15, spread: 0.095, reload: 1.6, auto: false, range: 9, head: 1.5, kind: 'pellets', tier: 5 },
-  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 2.2, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
-  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 160, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
-  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.6, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
-  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.8, auto: false, head: 1, kind: 'rocket', tier: 9 },
-  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 210, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
+  agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.45, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
+  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.07, damage: 15, spread: 0.004, reload: 1.45, auto: false, range: 95, head: 2, tier: 3 },
+  escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 8, reserve: 48, rate: 1.35, pellets: 10, damage: 21, spread: 0.065, reload: 1.7, auto: false, range: 18, head: 1.5, kind: 'pellets', tier: 4 },
+  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE LITTLE SHOTGUN', mag: 6, reserve: 36, rate: 2.4, pellets: 8, damage: 22, spread: 0.08, reload: 1.25, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 5 },
+  francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
+  machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
+  laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
+  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.1, auto: false, head: 1, kind: 'rocket', tier: 9 },
+  martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
   // the jeep's mounted gun: endless belt, it just gets hot
   torreta: { id: 'torreta', name: 'AMETRALLADORA', en: 'MACHINE GUN', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
 };
@@ -105,21 +105,21 @@ export function falloff(id, dist) {
 //   lechuza    (wave 10+) an owl-witch that circles high over the canyon and dives at your head
 // head: where the head hitbox sits (height above the feet, radius, how far forward of the middle).
 export const ENEMIES = {
-  luchador: { role: 'melee', hp: 70, speed: 4.9, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, tackle: { range: 7, speed: 2.3, time: 0.6, damage: 22, cool: 4 }, points: 100, head: { y: 1.8, r: 0.3, f: 0 } },
-  mariachi: { role: 'ranged', hp: 60, speed: 3.1, radius: 0.42, height: 1.85, hit: 7, every: 1.0, reach: 1.5, note: { damage: 10, every: 1.9, speed: 16, keep: 11, range: 30, kind: 0, burst: 3, burstGap: 0.16, aim: 0.45, spread: 0.035 }, points: 120, head: { y: 1.8, r: 0.3, f: 0 } },
-  granjero: { role: 'melee', hp: 170, speed: 2.5, radius: 0.5, height: 1.95, hit: 20, every: 1.3, reach: 2.1, proj: { damage: 18, every: 3.1, speed: 17, keep: 7, range: 17, kind: 1, burst: 1, aim: 0.7, spread: 0.05, grav: 9 }, points: 130, head: { y: 1.82, r: 0.3, f: 0 } },
-  padre: { role: 'ranged', hp: 120, speed: 2.7, radius: 0.46, height: 1.95, hit: 8, every: 1.1, reach: 1.5, bless: { every: 3.5, radius: 8, heal: 0.3, haste: 1.25, time: 3 }, keep: 6, proj: { damage: 11, every: 3.6, speed: 14, keep: 10, range: 20, kind: 2, burst: 2, burstGap: 0.3, aim: 0.8, spread: 0.04, grav: 6 }, points: 160, head: { y: 1.82, r: 0.3, f: 0 } },
-  chupacabra: { role: 'melee', hp: 55, speed: 9.2, radius: 0.42, height: 1.15, hit: 13, every: 0.5, reach: 1.5, tackle: { range: 7.5, speed: 2.2, time: 0.45, damage: 20, cool: 2.6 }, proj: { damage: 8, every: 2.6, speed: 26, keep: 8, range: 15, kind: 3, burst: 2, burstGap: 0.2, aim: 0.35, spread: 0.06, grav: 4 }, points: 150, jitter: true, head: { y: 0.95, r: 0.25, f: 0.55 } },
-  llorona: { role: 'special', hp: 420, speed: 2.6, radius: 0.45, height: 2.1, hit: 18, every: 1.2, reach: 1.8, float: 0.55, etereo: true, wail: { every: 7, radius: 10, damage: 8 }, blink: { every: 10, dist: 6, min: 11 }, points: 500, cap: 2, head: { y: 1.85, r: 0.28, f: 0 } },
-  cucuy: { role: 'special', hp: 320, speed: 3.4, radius: 0.62, height: 2.65, hit: 34, every: 1.4, reach: 2.3, points: 350, cap: 3, head: { y: 2.38, r: 0.36, f: 0.05 } },
-  nahual: { role: 'melee', hp: 120, speed: 6.6, radius: 0.5, height: 1.4, hit: 16, every: 0.7, reach: 1.7, tackle: { range: 8, speed: 2.1, time: 0.5, damage: 22, cool: 3.2 }, shift: { man: 0.55, wolf: 1.2, every: 4.5 }, points: 200, cap: 6, head: { y: 1.1, r: 0.27, f: 0.6 } },
+  luchador: { role: 'melee', hp: 90, speed: 4.9, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, tackle: { range: 7, speed: 2.3, time: 0.6, damage: 22, cool: 4 }, points: 100, head: { y: 1.8, r: 0.3, f: 0 } },
+  mariachi: { role: 'ranged', hp: 80, speed: 3.1, radius: 0.42, height: 1.85, hit: 7, every: 1.0, reach: 1.5, note: { damage: 10, every: 1.9, speed: 16, keep: 11, range: 30, kind: 0, burst: 3, burstGap: 0.16, aim: 0.45, spread: 0.035 }, points: 120, head: { y: 1.8, r: 0.3, f: 0 } },
+  granjero: { role: 'melee', hp: 210, speed: 2.5, radius: 0.5, height: 1.95, hit: 20, every: 1.3, reach: 2.1, proj: { damage: 18, every: 3.1, speed: 17, keep: 7, range: 17, kind: 1, burst: 1, aim: 0.7, spread: 0.05, grav: 9 }, points: 130, head: { y: 1.82, r: 0.3, f: 0 } },
+  padre: { role: 'ranged', hp: 150, speed: 2.7, radius: 0.46, height: 1.95, hit: 8, every: 1.1, reach: 1.5, bless: { every: 3.5, radius: 8, heal: 0.3, haste: 1.25, time: 3 }, keep: 6, proj: { damage: 11, every: 3.6, speed: 14, keep: 10, range: 20, kind: 2, burst: 2, burstGap: 0.3, aim: 0.8, spread: 0.04, grav: 6 }, points: 160, head: { y: 1.82, r: 0.3, f: 0 } },
+  chupacabra: { role: 'melee', hp: 75, speed: 9.2, radius: 0.42, height: 1.15, hit: 13, every: 0.5, reach: 1.5, tackle: { range: 7.5, speed: 2.2, time: 0.45, damage: 20, cool: 2.6 }, proj: { damage: 8, every: 2.6, speed: 26, keep: 8, range: 15, kind: 3, burst: 2, burstGap: 0.2, aim: 0.35, spread: 0.06, grav: 4 }, points: 150, jitter: true, head: { y: 0.95, r: 0.25, f: 0.55 } },
+  llorona: { role: 'special', hp: 660, speed: 2.6, radius: 0.45, height: 2.1, hit: 18, every: 1.2, reach: 1.8, float: 0.55, etereo: true, wail: { every: 7, radius: 10, damage: 8 }, blink: { every: 10, dist: 6, min: 11 }, points: 500, cap: 2, head: { y: 1.85, r: 0.28, f: 0 } },
+  cucuy: { role: 'special', hp: 560, speed: 3.4, radius: 0.62, height: 2.65, hit: 34, every: 1.4, reach: 2.3, points: 350, cap: 3, head: { y: 2.38, r: 0.36, f: 0.05 } },
+  nahual: { role: 'melee', hp: 230, speed: 6.6, radius: 0.5, height: 1.4, hit: 16, every: 0.7, reach: 1.7, tackle: { range: 8, speed: 2.1, time: 0.5, damage: 22, cool: 3.2 }, shift: { man: 0.55, wolf: 1.2, every: 4.5 }, points: 200, cap: 6, head: { y: 1.1, r: 0.27, f: 0.6 } },
   // leap: min/range to start it, windup (the tell), air time, apex height, landing radius, damage at the middle, cooldown,
   // knockback (m), recover (stands there after landing), dy (most height difference it will jump)
-  volador: { role: 'melee', hp: 85, speed: 4.6, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, leap: { min: 6, range: 17, windup: 0.8, air: 1.15, apex: 5.5, radius: 2.5, damage: 42, cool: 7, push: 2.2, recover: 0.7, dy: 3.5 }, points: 180, head: { y: 1.8, r: 0.3, f: 0 } },
+  volador: { role: 'melee', hp: 115, speed: 4.6, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, leap: { min: 6, range: 17, windup: 0.8, air: 1.15, apex: 5.5, radius: 2.5, damage: 42, cool: 7, push: 2.2, recover: 0.7, dy: 3.5 }, points: 180, head: { y: 1.8, r: 0.3, f: 0 } },
   // ten luchadors' worth of health; heavy (barely shoved by hits) and only fits through doors
-  gordo: { role: 'melee', hp: 700, speed: 2.1, radius: 0.78, height: 2.15, hit: 24, every: 1.3, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
+  gordo: { role: 'melee', hp: 900, speed: 2.1, radius: 0.78, height: 2.15, hit: 24, every: 1.3, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
     leap: { min: 2.6, range: 6.5, windup: 1.1, air: 0.6, apex: 1.5, radius: 2.8, damage: 115, cool: 4.5, push: 2.8, recover: 1.0, dy: 1.0 }, heavy: true, doors: true, points: 800, cap: 3, head: { y: 2.0, r: 0.33, f: 0.05 } },
-  lechuza: { role: 'special', hp: 70, speed: 7.5, radius: 0.5, height: 1.0, hit: 15, every: 1.5, reach: 1.7, fly: { cruise: 7, swoop: 11, near: 9 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
+  lechuza: { role: 'special', hp: 120, speed: 7.5, radius: 0.5, height: 1.0, hit: 15, every: 1.5, reach: 1.7, fly: { cruise: 7, swoop: 11, near: 9 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
 };
 export const ENEMY_TYPES = Object.keys(ENEMIES);
 export const FOLKLORE = ['llorona', 'cucuy', 'nahual', 'lechuza'];
@@ -137,7 +137,7 @@ export const BUFADORA_RULES = { period: 60, warn: 4, blast: 2.4, launchVy: 28, e
 
 export const MATCH = {
   tickHz: 10, maxAlive: 30, maxPlayers: 8, breakSecs: 4, firstBreakSecs: 5, overSecs: 40,
-  downedSecs: 20, reviveSecs: 3, reviveRange: 1.9, buyRange: 1.8, elote: { heal: 30, cool: 60 },
+  downedSecs: 0, reviveSecs: 3, reviveRange: 1.9, buyRange: 1.8, elote: { heal: 30, cool: 60 },
   offlineDropSecs: 20, emptyResetSecs: 20, pickupLife: 25,
   lobbyCountdown: 5, truck: { grab: 3.4, reach: 5 }, chupaWave: 5, nightWave: 10, jeepWave: 15, gordoWave: 3, voladorEvery: 5,
   jeep: { enter: 3.2, maxSpeed: 19, runOver: 260, hp: 1200 },
@@ -292,25 +292,27 @@ export const splash = (dist, radius = GRENADES.radius, damage = GRENADES.damage)
 
 // ---- waves. Round n with `players` people in the match. Deterministic given rnd.
 export function waveSize(n, players = 1) {
-  const base = 6 + 2.6 * n + 0.25 * n * n;
-  return Math.min(90, Math.round(base * (1 + 0.1 * (Math.max(1, players) - 1)))); // each extra player: 10% more
+  const base = 6 + 2.4 * n + 0.15 * n * n;
+  return Math.min(100, Math.round(base * (1 + 0.1 * (Math.max(1, players) - 1)))); // each extra player: 10% more
 }
 export function waveScale(n, diff = DEFAULT_DIFF) {
   const d = diffOf(diff);
   return {
-    hp: (1 + 0.15 * (n - 1)) * d.hp,
-    speed: Math.min(1.45, 1 + 0.035 * (n - 1)) * d.spd,
-    damage: Math.min(1.8, 1 + 0.05 * (n - 1)) * d.dmg,
-    gap: Math.max(0.35, (1.5 - 0.08 * n) * d.gap),
+    hp: d.hp,
+    speed: d.spd,
+    damage: d.dmg,
+    gap: Math.max(0.32, (1.5 - 0.08 * n) * d.gap),
   };
 }
 export function waveMix(n) { // shares of each type for round n
   const mariachi = n < 2 ? 0 : Math.min(0.3, 0.12 + 0.025 * n);
   const padre = n < 4 ? 0 : Math.min(0.12, 0.06 + 0.01 * n);
   const granjero = n < 2 ? 0.25 : Math.min(0.25, 0.2 + 0.01 * n);
-  const chupacabra = n < MATCH.chupaWave ? 0 : Math.min(0.2, 0.1 + 0.015 * (n - MATCH.chupaWave));
-  const night = n >= MATCH.nightWave;
-  const cucuy = night ? 0.05 : 0, nahual = night ? 0.08 : 0, lechuza = night ? 0.07 : 0;
+  const chupacabra = n < MATCH.chupaWave ? 0 : Math.min(0.22, 0.1 + 0.015 * (n - MATCH.chupaWave));
+  const night = n >= MATCH.nightWave, dn = Math.max(0, n - MATCH.nightWave);
+  const cucuy = night ? Math.min(0.1, 0.05 + 0.01 * dn) : 0;
+  const nahual = night ? Math.min(0.15, 0.08 + 0.014 * dn) : 0;
+  const lechuza = night ? Math.min(0.12, 0.07 + 0.01 * dn) : 0;
   const llorona = 0; // placed by hand below: one a wave at night, two from the jeep wave on
   const mix = { mariachi, granjero, padre, chupacabra, llorona, cucuy, nahual, lechuza, volador: 0, gordo: 0 }; // voladores and gordos are placed by hand
   const rest = Object.values(mix).reduce((a, b) => a + b, 0);
