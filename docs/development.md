@@ -36,7 +36,7 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `PORT` | HTTP port; `3000`. |
 | `DATA_DIR` | Local data directory; repository `data/`. |
 | `STATIC_DIR` | Built frontend directory; repository `dist/`. |
-| `PUBLIC_URL` | Public origin for redirects and OAuth. Leave unset for ordinary local testing. |
+| `PUBLIC_URL` | Public origin for redirects, OAuth, `/robots.txt` and `/sitemap.xml`. Leave unset for ordinary local testing; those two files then name `buffalobillsacademy.com`. |
 | `REDIRECT_HOSTS` | Comma-separated extra hostnames that 301-redirect to `PUBLIC_URL`. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` | Optional Google login requires all three, a random session secret and the configured callback. |
 | `SLACK_BOT_TOKEN` | Optional Slack integration; leave unset when testing without Slack. |
