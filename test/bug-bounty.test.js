@@ -8,7 +8,7 @@ import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, BOUNTY, bountyType, idOf } from '../server/barn.js';
 import { ROSTER } from '../server/engine/creatures.js';
-import { LIVE_TYPES, LEGENDARY, rarityOf, typeOf } from '../server/engine/bug-types.js';
+import { BOUNTY_TYPES, ANCIENT_TYPES, LEGENDARY, rarityOf, typeOf } from '../server/engine/bug-types.js';
 import { jarChance, WILD } from '../server/pvp.js';
 import { BUG_ITEMS } from '../server/catalog/bug.js';
 import { classify } from '../server/admin/report.js';
@@ -27,9 +27,13 @@ function setup(t) {
   return { clock, store, accounts, barn, keep, of, type, cash: () => store.players.a.bankroll };
 }
 
-test('the bounty takes every type in turn, pays over the jars a catch costs, and more for rarer bugs', () => {
+test('the bounty takes every modern type in turn, never ancient types, and pays over jar cost', () => {
   const start = Date.parse('2031-06-15T18:00:00Z');
-  assert.equal(new Set(LIVE_TYPES.map((_, i) => bountyType(start + i * DAY))).size, LIVE_TYPES.length);
+  assert.equal(new Set(BOUNTY_TYPES.map((_, i) => bountyType(start + i * DAY))).size, BOUNTY_TYPES.length);
+  for (let d = 0; d < 365; d++) {
+    const t = bountyType(start + d * DAY);
+    assert.ok(BOUNTY_TYPES.includes(t) && !ANCIENT_TYPES.includes(t), `day ${d}: ${t}`);
+  }
   const jar = BUG_ITEMS.find((x) => x.id === 'jar').price;
   for (const [rarity, pay] of Object.entries(BOUNTY)) {
     const cost = jar / jarChance(Number(rarity)); // the jars one catch takes on average, at no more than your bug's level
@@ -42,7 +46,7 @@ test('the bounty takes every type in turn, pays over the jars a catch costs, and
 
 test('he buys one bug a day, from a stall or the farm, and pays once', (t) => {
   const { barn, keep, of, cash, clock, store } = setup(t);
-  const other = LIVE_TYPES.find((x) => x !== bountyType(clock.now));
+  const other = BOUNTY_TYPES.find((x) => x !== bountyType(clock.now));
   keep(of(1)); // the partner: never for sale
   const wrong = keep(of(1, other)), stalled = keep(of(1)), farmed = keep(of(1));
   assert.equal(barn.whereIs('a', farmed), 'farm');
@@ -56,7 +60,7 @@ test('he buys one bug a day, from a stall or the farm, and pays once', (t) => {
   assert.equal(cash(), 1000 + BOUNTY[1]); assert.equal(barn.whereIs('a', stalled), 'stall');
   assert.equal(store.loadDoc('barn', {}).bounty.a.paid, BOUNTY[1], 'the day is on disk');
   assert.deepEqual(classify(store.players.a.txns.at(-1).type), { source: 'barn', sub: 'Foreman bounty' });
-  clock.now += LIVE_TYPES.length * DAY; // round to the same type again
+  clock.now += BOUNTY_TYPES.length * DAY; // round to the same type again
   barn.sellBounty('a', idOf(stalled));
   assert.equal(cash(), 1000 + 2 * BOUNTY[1]);
 });
@@ -71,4 +75,14 @@ test('he will not take a rebuilt bug, one that is out cold, or anything when the
   assert.throws(() => barn.sellBounty('a', id), /disk full/);
   barn.store.saveDoc = save;
   assert.equal(cash(), 1000); assert.equal(barn.whereIs('a', id), 'stall'); assert.equal(barn.bounty('a').sold, null);
+});
+
+test('an unhatched fossil egg is never listed as wanted for the bounty', (t) => {
+  const { barn, clock } = setup(t);
+  const want = bountyType(clock.now);
+  const extinct = ROSTER.find((b) => ANCIENT_TYPES.includes(typeOf(b.id))).id;
+  const egg = barn.layFossil('a', { species: extinct, kind: 'stone' });
+  assert.equal(barn.bounty('a').type, want);
+  assert.equal(barn.bounty('a').bugs.length, 0);
+  assert.ok(egg.id);
 });

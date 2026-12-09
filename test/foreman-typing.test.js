@@ -406,7 +406,7 @@ test('HTTP: seeing Heeshee and quitting locks clock-in across a re-fetch until a
   assert.notEqual(next.body.shiftId, shiftId);
 });
 
-test('the Foreman typing UI blocks paste, turns off autocomplete, and stays on a mines screen for Work Mode', () => {
+test('the Foreman typing UI blocks paste, turns off autocomplete, and no W Work Mode shortcut exists', () => {
   const jsx = read('client/src/mines/Foreman.jsx');
   assert.match(jsx, /data-test="fm-type-input"/);
   assert.match(jsx, /addEventListener\('beforeinput'/);
@@ -419,8 +419,9 @@ test('the Foreman typing UI blocks paste, turns off autocomplete, and stays on a
   assert.match(jsx, /autoCapitalize="off"/);
   assert.match(jsx, /spellCheck=\{false\}/);
   assert.match(jsx, /data-test=\{typingTest \? 'fm-typing' : undefined\}/);
+  // The W Work Mode shortcut is gone everywhere, the Foreman typing screen included: no boss key to exclude.
   const modes = read('client/src/modes/store.js');
-  assert.match(modes, /data-test=fm-typing/);
+  assert.doesNotMatch(modes, /handleWorkHotkey|fm-typing/);
   const css = read('client/src/mines/foreman.css');
   assert.match(css, /data-stage=typing/);
   assert.match(css, /iPhone 15/);

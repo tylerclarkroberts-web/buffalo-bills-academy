@@ -203,7 +203,7 @@ async function main() {
   await place(T, 3, 6, 0); await place(J, 3, 9, 0);
   await hook(T, { down: true });
   check(await until(T, () => window.__elHalo.state().st === 'downed', null, 3000), 'Tyler goes down');
-  check(await T.isVisible('[data-test=elhalo-bleed]'), 'Tyler sees his bleed-out ring');
+  check(!(await T.isVisible('[data-test=elhalo-bleed]')), 'no self bleed-out timer (revivable anytime)');
   check(await until(J, () => window.__elHalo.state().othersAt.some((o) => o.name === 'Tyler' && (o.flags & 2)), null, 3000), 'Joe sees Tyler downed');
   await J.evaluate(() => window.__elHalo.face(0, -0.3)); await J.waitForTimeout(300); await shot(J, 'revive-bleed-ring');
   await place(J, 3, 7.2, 0);

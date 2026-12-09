@@ -26,6 +26,9 @@ export const STAGE_II_NAME = {
   lethocerus: 'Tide Crusher', micronecta: 'Oar Rower', notonecta: 'Moon Diver', dytiscus: 'Torrent Diver',
   gyrinus: 'Whirl Spinner', sphaerocoris: 'Canvas Shield', pyrrhocoris: 'Mask Guard', phloeodes: 'Iron Bastion',
   photuris: 'Lantern Hunter',
+  arthropleura: 'Coal Train', isotelus: 'Slab King', titanomyrma: 'Pitch Queen',
+  pseudopulex: 'Saurian Tap', jaekelopterus: 'Lockjaw', pulmonoscorpius: 'Kirkton Iron',
+  hallucigenia: 'Needle Rack', chimerarachne: 'Whip Weaver', anomalocaris: 'Dread Shrimp',
 };
 
 // Sources for diet and range fills that were not already on the roster in bugs.js.
@@ -46,6 +49,15 @@ const FILL_SOURCES = {
 // Extra in-world lines, clearly marked, never mixed into the science fields.
 const LORE_NOTE = {
   menacanthus: 'In the Academy it only comes out in the Acid Mines on Thanksgiving. That is barn lore, not a natural-history fact.',
+  arthropleura: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  isotelus: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  titanomyrma: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  pseudopulex: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  jaekelopterus: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  pulmonoscorpius: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  hallucigenia: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  chimerarachne: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
+  anomalocaris: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
 };
 
 const KIND = { steeze: 'lore' };
@@ -565,6 +577,87 @@ const COPY = {
       "The whole life cycle stays on the host. It does not drop off to lay eggs somewhere else.",
       "It is only two to three millimetres long: easy to miss until it is already on you.",
       "The body is flattened and straw-coloured, which is how it got the name stramineus.",
+    ],
+  },
+  arthropleura: {
+    found: "Coal forests and woody river deltas of Europe and North America.",
+    eats: "Detritus, clubmoss spores, ferns and fallen plant litter.",
+    facts: [
+      "At up to 2.63 m long and 50 kg, it is the largest known land invertebrate.",
+      "A 2018 fossil segment from Northumberland dates to 326 million years ago.",
+      "Trackways left by its hollow-armoured body reach half a metre across.",
+    ],
+  },
+  isotelus: {
+    found: "Ancient shallow seas over Hudson Bay, near Churchill, Manitoba.",
+    eats: "Worms and soft-bodied animals dug out of carbonate seabed mud.",
+    facts: [
+      "Its 720 mm fossil is the largest complete trilobite ever discovered.",
+      "Its compound eyes used lenses made of solid calcite crystal.",
+      "Unlike cold-water giants today, it grew enormous near the Ordovician equator.",
+    ],
+  },
+  titanomyrma: {
+    found: "Eocene forests of Messel, Germany and Green River, Wyoming.",
+    eats: "Insects and small forest-floor prey, subdued with sprayed acid.",
+    facts: [
+      "Winged queens were the size and weight of a hummingbird, with 15 cm wingspans.",
+      "It had no stinger and sprayed formic acid from its abdomen instead.",
+      "Fossils in Germany and Wyoming point to crossing a warm Arctic land bridge.",
+    ],
+  },
+  pseudopulex: {
+    found: "Middle Jurassic to Early Cretaceous beds of northeastern China.",
+    eats: "Blood drawn through the hide of feathered dinosaurs and pterosaurs.",
+    facts: [
+      "Up to 22.8 mm long — roughly ten times the length of a modern cat flea.",
+      "It had no jumping hind legs and crawled through feathers with long claws.",
+      "Long serrated mouthparts sawed straight through tough dinosaur skin.",
+    ],
+  },
+  jaekelopterus: {
+    found: "Early Devonian rivers and brackish estuaries of the Rhineland, Germany.",
+    eats: "Armoured early fishes and smaller eurypterids.",
+    facts: [
+      "Scaled from a 46 cm fossil claw, it reached 2.5 m — largest arthropod known.",
+      "Often called a sea scorpion, it actually hunted in fresh river channels.",
+      "Its flat tail plate steered through murky water and carried no stinger.",
+    ],
+  },
+  pulmonoscorpius: {
+    found: "East Kirkton Quarry in West Lothian, Scotland (the only known site).",
+    eats: "Smaller arthropods and early four-legged tetrapods.",
+    facts: [
+      "Adults reached about 70 cm long — roughly the length of a house cat.",
+      "It breathed air through book lungs and hunted on land 330 million years ago.",
+      "Large side eyes suggest it hunted in daylight, unlike nocturnal scorpions.",
+    ],
+  },
+  hallucigenia: {
+    found: "Middle Cambrian seas of the Burgess Shale, British Columbia.",
+    eats: "Soft seafloor detritus, sponge tissue and carrion sucked into a toothed throat.",
+    facts: [
+      "Named in 1977 upside-down, with its seven pairs of back spines mistaken for stilts.",
+      "Fossils in 2015 revealed two simple eyes and a throat lined with needle-like teeth.",
+      "At 10 to 50 mm long, it is a 508-million-year-old relative of modern velvet worms.",
+    ],
+  },
+  chimerarachne: {
+    found: "Mid-Cretaceous tropical forests of Myanmar, preserved in 100-million-year-old amber.",
+    eats: "Tiny forest-litter insects, sensed by tail hairs and bitten with spider fangs.",
+    facts: [
+      "It had spider fangs and silk spinnerets, plus a 3 mm whip tail longer than its body.",
+      "At just 2.5 mm in body length, no living spider keeps a segmented sensory tail.",
+      "Described in 2018 from amber, bridging ancient tailed arachnids and modern spiders.",
+    ],
+  },
+  anomalocaris: {
+    found: "Cambrian open seas of the Burgess Shale in British Columbia, 508 million years ago.",
+    eats: "Agile, soft-bodied open-water animals grabbed with two spiny frontal limbs.",
+    facts: [
+      "Its limbs, ring mouth and trunk were once named as three separate animals until 1985.",
+      "Stalked compound eyes on close kin packed at least 16,000 lenses into each eye.",
+      "Models in 2023 showed its spiny arms snatched soft swimmers, not hard trilobites.",
     ],
   },
 };

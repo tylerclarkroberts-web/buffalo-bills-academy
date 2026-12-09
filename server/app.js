@@ -23,6 +23,7 @@ import { Shop, SMOKE } from './shop.js';
 import { Briefcase } from './briefcase.js';
 import { Calhoun } from './calhoun.js';
 import { ITEM } from './catalog/index.js';
+import { SHAFT_13_OPEN } from './catalog/mine.js';
 import { Fawn } from './fawn.js';
 import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
@@ -49,6 +50,7 @@ import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
 import { Colonia, coloniaTurns } from './colonia/index.js';
+import { Throwdown } from './throwdown/index.js';
 import { Party, partyTurns } from './party/index.js';
 import { loadCast } from './party/cast.js';
 import { partyGate } from './party/gate.js';
@@ -92,14 +94,17 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   barn.battleLog = new BattleLog({ store: service.store, now: service.now }); // every finished bug fight, for the leaderboard
   const circuit = new Circuit({ store: service.store, barn, accounts, now: service.now }); // its fights run on the Barn's ring clock (pvp's sweep)
   const foreman = new Foreman({ store: service.store, accounts, now: service.now, randInt: foremanInt, mobileTypingUntil: env.MOBILE_TYPING_UNTIL });
+  // Feature gate for Shaft 13 (defaults to SHAFT_13_OPEN = false; SHAFT_13_OPEN=1 opens it in env).
+  const shaft13Open = env.SHAFT_13_OPEN === '1' ? true : env.SHAFT_13_OPEN === '0' ? false : SHAFT_13_OPEN;
   // v79 test hook (dev login only): MINE_TEST_TIER=1..5 makes every day that tier, for screenshots of each difficulty.
   const mineTier = barnTest && Number(env.MINE_TEST_TIER) >= 1 && Number(env.MINE_TEST_TIER) <= 5 ? Number(env.MINE_TEST_TIER) : null;
   const mines = new Mines({ store: service.store, accounts, now: service.now, randInt, scareInt, poolInt, vein, barn, foreman,
+    shaft13Open, forceFossil: barnTest && env.MINE_TEST_FOSSIL === '1',
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
   const avatars = new Avatars({ dir: service.store.dir, store: service.store, now: service.now });
   service.avatars = avatars;
   // v34: the General Store. Avatars carry what you wear; the barn reads bug looks, toy and gear bonuses from it.
-  const shop = new Shop({ store: service.store, accounts, barn, now: service.now });
+  const shop = new Shop({ store: service.store, accounts, barn, now: service.now, shaft13Open });
   const calhoun = new Calhoun({ shop, now: service.now }); // the cricket in the chair (server/calhoun.js)
   circuit.shop = shop; // jars for the circuit's wild bugs
   mines.owned = (id) => shop.doc.inv[id]?.own;
@@ -198,6 +203,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
   scum.onChange = (t, actorId) => { slack.scumChanged(t, actorId); alerts.observe('scum', t, actorId); };
   // Colonia (free grid conquest; 24-hour goes). COLONIA_TICK_MS=0 lets tests drive the clock.
+  const throwdown = new Throwdown({ store: service.store, barn, now: service.now });
   const colonia = new Colonia({ store: service.store, barn, accounts: service.accounts, now: service.now, tickMs: env.COLONIA_TICK_MS !== undefined ? Number(env.COLONIA_TICK_MS) : 30000 });
   const unregisterColoniaTurns = registerTurnSource({ game: 'colonia', list: (player) => Object.values(colonia.doc.tables).flatMap((t) => coloniaTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ code: t.code, name: t.name, path: `/colonia/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
@@ -478,6 +484,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/probe', needPlayer, wrap((req) => mines.probe(accounts.ensure(req.player), req.body?.shiftId, req.body)));
   api.post('/mines/extract', needPlayer, wrap((req) => mines.extract(accounts.ensure(req.player), req.body?.shiftId, req.body)));
   api.post('/mines/egg', needPlayer, wrap((req) => mines.takeEgg(accounts.ensure(req.player), String(req.body?.shiftId || ''))));
+  api.post('/mines/fossil', needPlayer, wrap((req) => mines.takeFossil(accounts.ensure(req.player), String(req.body?.shiftId || ''), req.body)));
   // The old-timers: talk for a tip, or hit them with the pickaxe (they just take it). Smokes are a keepsake count.
   api.post('/mines/npc/talk', needPlayer, wrap((req) => npcs.talk(accounts.ensure(req.player), req.body?.shiftId, req.body?.npc)));
   api.post('/mines/npc/hit', needPlayer, wrap((req) => npcs.hit(accounts.ensure(req.player), req.body?.shiftId, req.body?.npc)));
@@ -551,6 +558,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   pvp.exempt = (pid) => elhalo.current.has(pid); // in the El Halo room the mine heartbeat is held on purpose: not idle
   bichos.mount(api, needPlayer, wrap);
   colonia.mount(api, needPlayer, wrap);
+  throwdown.mount(api, needPlayer, wrap);
   api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
   party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
@@ -633,6 +641,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   if (barnTest && env.SHOP_TEST_CASH === '1') api.post('/dev/cash', needPlayer, wrap((req) => { const p = accounts.ensure(req.player); const want = Math.max(0, Math.floor(Number(req.body?.to) || 0)); accounts.change(p, want - p.bankroll, 'dev', 'e2e cash'); return { bankroll: p.bankroll }; }));
   // test hook (local dev server only, BARN_TEST_SPECIES=1): swap your own hatched bug's species, so the e2e can page every Field notes sheet
   if (barnTest && env.BARN_TEST_SPECIES === '1') api.post('/dev/species', needPlayer, wrap((req) => { const pen = barn.doc.pens[req.player.id]; const id = String(req.body?.id || ''); if (!pen || !BUGS.some((b) => b.id === id)) throw new GameError('no', 400); pen.species = id; if (pen.stage === 'creature') pen.name = givenName(id, pen.name); barn.save(); return { species: id, name: pen.name }; }));
+  if (barnTest && env.BARN_TEST_SPECIES === '1') api.post('/dev/fossil', needPlayer, wrap((req) => barn.layFossil(req.player.id, { species: String(req.body?.species || 'arthropleura'), kind: req.body?.kind || undefined, shiny: req.body?.shiny === true })));
   api.get('/bj', needPlayer, wrap((req) => ({ ...bj.info(), tables: bj.list(req.player) })));
   api.post('/bj/preview', needPlayer, wrap((req) => bj.preview(req.body?.settings || {})));
   api.post('/bj/tables', needPlayer, wrap((req) => bj.create(req.player, req.body || {})));
@@ -905,5 +914,5 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
   const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, party, alerts, installBonus, npcs };
+  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, npcs };
 }

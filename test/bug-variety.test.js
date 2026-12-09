@@ -137,7 +137,7 @@ test('Stage I is untouched: larvae and grown Stage I bugs draw exactly as before
   // on purpose, this fingerprint is the one line to update.
   const h = crypto.createHash('sha256');
   for (const bug of ROSTER) for (const lv of [1, 3, 10]) for (const fine of [1, 2, 4]) h.update(JSON.stringify(spriteGrid(bug, lv, fine)));
-  assert.equal(h.digest('hex'), 'e85f7b850184372ad515f76e3a0629cdcdb9cf37c0cc007f58881f0a412ecdea');
+  assert.equal(h.digest('hex'), 'db17b5736927a7823a325f861362a1f7d7999bc4c0b259fedbc7f21b8ce6ecb9');
 });
 
 // Since the Stage II redraw (stageTwoArt.js) a clean Stage II bug is drawn bare; only a botched one still wears its variety.

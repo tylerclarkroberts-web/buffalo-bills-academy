@@ -111,12 +111,12 @@ test('a muzzle more than 2m from the server eye still deals damage, and a failed
 
 test('a shot whose muzzle is clipped inside a wall is nudged free and still hits', () => {
   const m = at(1, ['t']);
-  // just south of Fortín Norte's south wall, then send a muzzle that's a little inside the wall
-  const p = put(m, 't', 0, -47.2);
+  // just south of Fortín Norte's south masonry wall (between left door and center river arch), then send a muzzle inside the wall
+  const p = put(m, 't', -2, -47.2);
   const wallZ = -48.15;
-  const o = { x: 0, y: p.y + EYE, z: wallZ };
+  const o = { x: -2, y: p.y + EYE, z: wallZ };
   assert.ok(insideSolid(o) || wallDist(o, { x: 0, y: 0, z: 1 }, 0.4, true) <= 0.05, 'the spoofed muzzle sits in or on the wall');
-  const e = foe(m, 'luchador', 0, -42);
+  const e = foe(m, 'luchador', -2, -42);
   const hp0 = e.hp;
   const aim = dirTo({ x: p.x, y: p.y + EYE, z: p.z }, e.x, e.y + 1, e.z);
   p.tokens = 5;

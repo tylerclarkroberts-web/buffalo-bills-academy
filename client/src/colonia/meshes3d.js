@@ -213,16 +213,16 @@ export const CLIMATE_3D = {
     style: 'longhorns',
   },
   steeze: {
-    grassA: 0x363b47,
-    grassB: 0x2c303b,
-    soil: 0x16181f,
-    treeA: 0x1f2937,
-    treeB: 0x334155,
-    trunk: 0x111827,
-    rock: 0x475569,
-    snow: 0xcbd5e1,
-    shallow: 0x274059,
-    deep: 0x0f1b2b,
+    grassA: 0x2d7a47,
+    grassB: 0x389457,
+    soil: 0x243b2a,
+    treeA: 0x1e5631,
+    treeB: 0x2b6e3f,
+    trunk: 0x4b3621,
+    rock: 0xc2b280,
+    snow: 0xf8fafc,
+    shallow: 0x2a86a8,
+    deep: 0x164a6e,
     style: 'steeze',
   },
   skaters: {
@@ -318,7 +318,7 @@ export const CAP_NAMES = {
   cicadas: ['Bark Choir', 'Husk Yard', 'July Oak', 'Shell Grove', 'Buzz Hollow'],
   bertholdia: ['Sonar Loft', 'Echo Barn', 'Static Post', 'Chirp Ridge', 'Moth Tower'],
   longhorns: ['Saw Pit', 'Timber Mill', 'Bore Yard', 'Lumber Shed', 'Chip Heap'],
-  steeze: ['Somehow', 'The Lift', 'Shaft Zero', 'Just Here', 'Sublevel'],
+  steeze: ['18th Green', 'Pro Shop', 'Back Nine', 'Poppy Hills', 'Black Horse'],
   skaters: ['Glass Pond', 'Surf Line', 'Flat Calm', 'Wake Point', 'Ripple'],
   lice: ['Warm Collar', 'Coop 4', 'Fluff Bed', 'Feather Hall', 'Roost'],
   clearing: ['Stump Yard', 'Bare Patch', 'Chewed Log', 'Flat Earth', 'Open Lot'],
@@ -341,7 +341,7 @@ export const TOWN_NAMES = {
   cicadas: ['Husk', 'Chime', 'Drone', 'Trill', 'Molting', 'Brood II', 'Chirp', 'Hum'],
   bertholdia: ['Static', 'Ping', 'Noise', 'Click', 'Fuzz', 'Hiss', 'Scale', 'Chaff'],
   longhorns: ['Plank', 'Kerf', 'Sawdust', 'Splinter', 'Joint', 'Plane', 'Bore', 'Logjam'],
-  steeze: ['Corner', 'Pipe', 'Crate', 'Shaft 2', 'Floor', 'Lamp', 'Vent', 'Wall'],
+  steeze: ['Tee Box', 'Sand Trap', 'Fairway 4', 'Cart Path', 'Cold Plunge', 'Stall 4', 'Turn Dog', 'Putting Lab'],
   skaters: ['Film', 'Skim', 'Drift', 'Plash', 'Slick', 'Crest', 'Pool', 'Trough'],
   lice: ['Nook', 'Plume', 'Down', 'Quill', 'Seam', 'Bunk', 'Cot', 'Perch'],
   clearing: ['Mulch', 'Chip', 'Sod', 'Dirt', 'Flat', 'Scrape', 'Lawn', 'Dust'],
@@ -673,7 +673,9 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null, 
             ? { base: 0x334155, wall: 0x4b5e85, alt: 0x64748b, roof: tribe === 'lanterns' ? 0xf59e0b : 0x38bdf8, trim: accentHex, light: tribe === 'lanterns' ? 0xfef08a : 0x67e8f9 }
             : style === 'atelier'
               ? { base: 0x9d86a8, wall: 0xf1f5f9, alt: 0xffe4f2, roof: accentHex, trim: 0xd6457f, light: 0xfde047 }
-              : { base: 0x334155, wall: 0x475569, alt: 0x64748b, roof: accentHex, trim: 0x1e293b, light: 0xfef08a };
+              : style === 'monolith'
+                ? { base: 0x2d7a47, wall: 0xf1f5f9, alt: 0x389457, roof: accentHex, trim: 0x1e293b, light: 0xfef08a }
+                : { base: 0x334155, wall: 0x475569, alt: 0x64748b, roof: accentHex, trim: 0x1e293b, light: 0xfef08a };
 
   const baseY = m.wall ? 0.11 : 0.032;
   if (m.wall) {
@@ -788,16 +790,15 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null, 
         },
       });
     } else if (style === 'monolith') {
-      const id = nd.kind === 'keep' ? 'bldg_headframe' : nd.kind === 'spire' ? 'bldg_tower' : 'bldg_smelter';
+      // Pro Shop clubhouse + putting-green motif in back-left
+      const id = nd.kind === 'keep' ? 'bldg_market' : 'bldg_tower';
       stampMesh(parts, id, {
         x: nd.x,
         y: baseY,
         z: nd.z,
         ry: nd.ry || 0,
-        scale: nd.s * (nd.kind === 'keep' ? 1.02 : 0.88),
-        mapColor: id === 'bldg_headframe'
-          ? (hex, idx) => (idx === 0 ? accentHex : mixHexRgb(hex, bodyCol, 0.4))
-          : recolorCastle(bodyCol, accentHex),
+        scale: nd.s * (nd.kind === 'keep' ? 0.94 : 0.86),
+        mapColor: recolorCastle(i % 2 === 0 ? 0xf8fafc : 0xe2e8f0, accentHex),
       });
     } else {
       // Atelier (Picasso): crisp cubist studio pavilion & painted towers
@@ -890,6 +891,14 @@ export function buildCityGroup(m, tribe = 'ants', ownerIdx = null, mats = null, 
       scale: 0.18,
       mapColor: recolorCastle(0xf8fafc, gold),
     });
+  }
+
+  if (style === 'monolith') {
+    // Unconditional back-left putting green, pin flag, and STEEZE's lavender golf ball (clear of courtyard)
+    addCyl(parts, 0.09, 0.008, -0.04, baseY + 0.004, -0.14, 0x15803d, 10);
+    addCyl(parts, 0.009, 0.24, -0.02, baseY + 0.12, -0.15, 0xf8fafc, 6);
+    addBox(parts, 0.075, 0.045, 0.012, 0.018, baseY + 0.21, -0.15, accentHex);
+    addDome(parts, 0.022, 0.024, 0.022, -0.06, baseY + 0.008, -0.11, 0xb9a0e8);
   }
 
   const mesh = new THREE.Mesh(paint(parts), mats?.solid || MAT_SOLID);
@@ -1010,8 +1019,19 @@ function addForest(parts, cli, x, z, seed, opts = true) {
   }
 }
 
-function addResource(parts, res, x, z) {
+function addResource(parts, res, x, z, climate = null) {
   if (res === 'crumb') {
+    if (climate === 'steeze') {
+      // Porcelain plate of chicken fingers + ketchup cup (the only dish STEEZE will touch)
+      addCyl(parts, 0.18, 0.02, x, 0.01, z, 0xf8fafc, 12);
+      addCyl(parts, 0.14, 0.012, x, 0.022, z, 0xe2e8f0, 10);
+      addBox(parts, 0.14, 0.036, 0.044, x - 0.02, 0.042, z - 0.04, 0xd97706);
+      addBox(parts, 0.135, 0.036, 0.044, x - 0.01, 0.042, z + 0.02, 0xf59e0b);
+      addBox(parts, 0.125, 0.036, 0.042, x + 0.01, 0.072, z - 0.01, 0xea580c);
+      addCyl(parts, 0.036, 0.026, x + 0.09, 0.034, z + 0.06, 0xf8fafc, 8);
+      addCyl(parts, 0.026, 0.012, x + 0.09, 0.044, z + 0.06, 0xdc2626, 8);
+      return;
+    }
     // Sculpted pastry crumbs & wild blackberry treat on a leaf platter
     addCyl(parts, 0.17, 0.018, x, 0.009, z, 0x5c3e24, 8);
     stampMesh(parts, 'prop_croissant', { x: x - 0.07, y: 0.018, z: z + 0.05, ry: 0.5, scale: 0.2 });
@@ -1631,7 +1651,7 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
         const ownCol = own != null && own >= 0 ? playerColor(g, own) : null;
         addBox(solidParts, 1.0, 0.12, 1.0, wx, -0.22, wz, shallow ? 0x1f628e : 0x123e61);
         addBox(waterParts, 1.0, 0.11, 1.0, wx, -0.09, wz, shallow ? cli.shallow : cli.deep);
-        if ((tile.res === 'fish' || tile.res === 'amber') && !tile.b && !tile.ruin) addResource(solidParts, tile.res, wx, wz);
+        if ((tile.res === 'fish' || tile.res === 'amber') && !tile.b && !tile.ruin) addResource(solidParts, tile.res, wx, wz, tile.c);
         if (tile.b) addBuildingMeshParts(solidParts, tile.b, wx, wz, own, idx, tile.bridgeDir || 'ew', ownCol);
         if (tile.ruin) addRuin(solidParts, wx, wz, true);
         if (tile.road && tile.b !== 'bridge') addRoad(solidParts, g, x, y, wx, wz);
@@ -1656,7 +1676,7 @@ export function buildChunkMeshes(g, cx, cy, mats = null) {
         stampMesh(solidParts, 'prop_stump', { x: wx - 0.16, y: 0, z: wz + 0.14, scale: 0.12, mapColor: () => cli.trunk });
         stampMesh(solidParts, 'prop_stump', { x: wx + 0.18, y: 0, z: wz - 0.12, ry: 1.1, scale: 0.1, mapColor: () => cli.trunk });
       }
-      if (tile.res && !tile.b) addResource(solidParts, tile.res, wx, wz);
+      if (tile.res && !tile.b) addResource(solidParts, tile.res, wx, wz, tile.c);
       if (tile.b) {
         const own = ownerOfTile(g, tile);
         const ownCol = own != null && own >= 0 ? playerColor(g, own) : null;

@@ -8,10 +8,10 @@ import { armOf, uncannyOf } from './botchedArt.js';
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 // What a bug is built like decides what it is rebuilt as.
-const PLANS = { mantis: ['mantis', 'stick', 'tree-lobster'], flier: ['dragonfly', 'lacewing', 'moth', 'cicada', 'caddisfly'], aquatic: ['waterbug', 'skater'],
-  hopper: ['treehopper', 'leafhopper', 'lanternfly', 'frogleg', 'cricket'], weevil: ['weevil'], shield: ['shield', 'ground'], larva: ['larva'], crawler: ['ant', 'assassin', 'roach', 'antlion'] };
+const PLANS = { mantis: ['mantis', 'stick', 'tree-lobster', 'scorpion'], flier: ['dragonfly', 'lacewing', 'moth', 'cicada', 'caddisfly', 'queen-ant'], aquatic: ['waterbug', 'skater', 'eurypterid', 'radiodont'],
+  hopper: ['treehopper', 'leafhopper', 'lanternfly', 'frogleg', 'cricket', 'flea'], weevil: ['weevil'], shield: ['shield', 'ground', 'trilobite'], larva: ['larva', 'lobopod'], crawler: ['ant', 'assassin', 'roach', 'antlion', 'millipede', 'tailed-spider'] };
 const BY_KIND = Object.fromEntries(Object.entries(PLANS).flatMap(([plan, kinds]) => kinds.map((kind) => [kind, plan])));
-const BY_SPECIES = { ampulex: 'flier', megachile: 'flier', dytiscus: 'aquatic', gyrinus: 'aquatic' }; // a wasp and a bee fly; two beetles dive
+const BY_SPECIES = { ampulex: 'flier', megachile: 'flier', titanomyrma: 'flier', dytiscus: 'aquatic', gyrinus: 'aquatic' }; // a wasp, a bee and a queen ant fly; two beetles dive
 const planOf = (L) => BY_SPECIES[L.id] || BY_KIND[L.kind] || 'beetle';
 
 /** How far a drawing reaches, in 64-grid coordinates: the same calls a canvas takes, only measured. */

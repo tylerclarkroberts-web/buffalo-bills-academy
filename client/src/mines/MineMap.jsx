@@ -18,7 +18,7 @@ export default function MineMap({ maze, explored, pools, wilds = [], pose, onClo
   const bugs = wilds.map(w => ({ ...w, label: `${wildWhat(w).replace(/^w/, 'W')} · ${TYPES[typeOf(w.species)]?.name || 'bug'} · Lv ${w.level}` }));
   const entranceKnown = explored.tiles.has(`${maze.start.x},${maze.start.y}`);
   const { lift, door } = entranceLayout(maze);
-  // A small shaft shows whole. A big one is drawn around what you have walked, so the chart stays readable down Earl's Level.
+  // A small shaft shows whole. A big one is drawn around what you have walked, so the chart stays readable down Shaft 13.
   let view = `-1 -1 ${maze.size + 2} ${maze.size + 2}`;
   if (maze.size > 33) {
     const seen = [...explored.tiles].map(key => key.split(',').map(Number)), xs = [pose.x, ...seen.map(t => t[0])], ys = [pose.y, ...seen.map(t => t[1])];

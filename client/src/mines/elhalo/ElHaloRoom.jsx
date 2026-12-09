@@ -108,7 +108,7 @@ function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note, en
             <li key={r.id} className={`${r.me ? 'me' : ''}${r.ready ? ' ready' : ''}`} data-test="roster-row">
               <i style={{ background: DOTS[r.color % DOTS.length] }} />
               <b>{r.name}</b>{r.host && <em title="Host">★</em>}
-              <span data-en={running ? 'PLAYING' : r.ready ? '✓ READY' : undefined}>{running ? (english ? 'PLAYING' : 'JUGANDO') : r.ready ? (english ? '✓ READY' : '✓ LISTO') : '…'}</span>
+              <span data-en={running ? 'PLAYING' : r.ready ? '✓ IN CANYON' : undefined}>{running ? (english ? 'PLAYING' : 'JUGANDO') : r.ready ? (english ? '✓ IN CANYON' : '✓ EN CANCHA') : '…'}</span>
             </li>
           )) : <li className="empty" data-en="NOBODY YET">{english ? 'NOBODY YET' : 'NADIE TODAVÍA'}</li>}
         </ul>
@@ -127,11 +127,11 @@ function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note, en
         {note && <p className="elh-note" role="alert">{note}</p>}
         <div className="elh-lb-btns">
           {!joined && <button className="m-btn" onClick={() => act(() => game()?.start())} disabled={m === 'loading' || busy} data-test="elhalo-start" data-en={running ? 'COME IN!' : 'JOIN ME'}>▸ {running ? (english ? 'COME IN!' : '¡ENTRAR!') : (english ? 'JOIN ME' : 'UNIRME')}</button>}
-          {joined && <button className={`m-btn${info?.ready ? ' on' : ''}`} onClick={() => act(() => game()?.ready(!info?.ready))} aria-pressed={!!info?.ready} data-test="elhalo-ready" data-en={info?.ready ? '✓ READY' : 'READY?'}>{info?.ready ? (english ? '✓ READY' : '✓ LISTO') : (english ? 'READY?' : '¿LISTO?')}</button>}
+          {joined && <button className={`m-btn${info?.ready ? ' on' : ''}`} onClick={() => act(() => game()?.enter())} data-test="elhalo-ready" data-en="ENTER">▸ {english ? 'ENTER' : 'ENTRAR'}</button>}
           {joined && info?.host && <button className="m-btn alt" onClick={() => act(() => game()?.begin())} data-test="elhalo-begin" data-en="START">▸ {english ? 'START' : 'EMPEZAR'}</button>}
         </div>
-        {joined && !info?.host && <p className="elh-keys" data-en="ALL READY AND GO">{english ? (info?.hostName ? `${info.hostName} ★ STARTS · ALL READY AND GO` : 'ALL READY AND GO') : (info?.hostName ? `${info.hostName} ★ EMPIEZA · TODOS LISTOS Y ARRANCA` : 'TODOS LISTOS Y ARRANCA')}</p>}
-        {gpad && <p className="elh-keys" data-test="elhalo-gamepad-hint">{joined ? `A ready${info?.host ? ' · Menu start' : ''}` : GP_HINT}</p>}
+        {joined && <p className="elh-keys" data-en="ENTER TO ROAM · RING THE BELL TO START">{english ? 'ENTER TO ROAM · RING THE BELL TO START' : 'ENTRA A PASEAR · LA CAMPANA EMPIEZA'}</p>}
+        {gpad && <p className="elh-keys" data-test="elhalo-gamepad-hint">{joined ? `A enter${info?.host ? ' · Menu start' : ''}` : GP_HINT}</p>}
         {!touch && !gpad && !joined && <p className="elh-keys">WASD · mouse · click fire · right-click zoom · E action / pickup · X drop · G grenade · T grenade type · F smack · R reload · Q swap · Tab scores</p>}
       </div>
     </div>
@@ -322,6 +322,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         <div className="elh-menu" data-test="elhalo-menu">
           {menuBits}
           <ControlSettings settings={settings} onChange={changeControls} touch english={english} onToggleEnglish={toggleEnglish} />
+          {info?.phase === 'lobby' && info?.host && <button type="button" className="m-btn alt" onClick={() => { setMenu(false); game.current?.begin(); game.current?.resume(); }} data-test="elhalo-roam-begin" data-en="START WAVES">▸ {english ? 'START WAVES' : 'EMPEZAR OLEADAS'}</button>}
+          {info?.phase === 'lobby' && <button type="button" className="m-link" onClick={() => { setMenu(false); game.current?.backToLobby(); }} data-test="elhalo-back-lobby" data-en="CHANGE LOOK">{english ? 'CHANGE LOOK' : 'CAMBIAR LOOK'}</button>}
           {m === 'paused' && !over && <button type="button" className="m-btn" onClick={() => { setMenu(false); game.current?.resume(); }} data-test="elhalo-resume" data-en="BACK IN">▸ BACK IN</button>}
         </div>
       )}
@@ -400,6 +402,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <h2 className="elh-logo sm" data-en="PAUSED">{english ? 'PAUSED' : 'PAUSA'}</h2>
             <p>The horde doesn't pause. Neither do your friends.</p>
             <ControlSettings settings={settings} onChange={changeControls} english={english} onToggleEnglish={toggleEnglish} />
+            {info?.phase === 'lobby' && info?.host && <button type="button" className="m-btn alt" onClick={() => { game.current?.begin(); game.current?.resume(); }} data-test="elhalo-roam-begin" data-en="START WAVES">▸ {english ? 'START WAVES' : 'EMPEZAR OLEADAS'}</button>}
+            {info?.phase === 'lobby' && <button type="button" className="m-link" onClick={() => game.current?.backToLobby()} data-test="elhalo-back-lobby" data-en="CHANGE LOOK">{english ? 'CHANGE LOOK' : 'CAMBIAR LOOK'}</button>}
             <button className="m-btn" onClick={() => game.current?.resume()} data-test="elhalo-resume" data-en="BACK IN">▸ BACK IN</button>
             <p className="elh-keys" data-en="ESC AGAIN TO GO BACK TO THE HALL">{english ? 'ESC AGAIN TO GO BACK TO THE HALL' : 'Esc again to go back to the hall'}</p>
           </div>

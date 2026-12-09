@@ -4,25 +4,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { simulateBout, startBout, stepBout, odds } from '../server/engine/bout.js';
 import { ROSTER } from '../server/engine/creatures.js';
-import { TYPES, WHY, LIVE_TYPES, RARITY, EDGE, typeOf, rarityOf, edge, weakTo, typeEdge, moveTypeEdge, matchupTag } from '../server/engine/bug-types.js';
+import { TYPES, WHY, LIVE_TYPES, MODERN_TYPES, ANCIENT_TYPES, BOUNTY_TYPES, EXTINCT_IDS, isExtinct, RARITY, EDGE, typeOf, rarityOf, edge, weakTo, typeEdge, moveTypeEdge, matchupTag } from '../server/engine/bug-types.js';
 import { TRAIT, traitFor, LATE_BLOOM_BONUS, combatStats, effectiveStats, statTotal, RARITY_POWER_BONUS } from '../server/engine/bug-combat.js';
 
-test('the chart: nothing beats itself or its own beater, every pairing has its reason, and every type beats three and loses to three', () => {
+test('the chart: nothing beats itself or its own beater, every pairing has its reason, and every type beats four and loses to four', () => {
   const keys = Object.keys(TYPES), pairs = keys.flatMap((a) => TYPES[a].beats.map((b) => `${a}>${b}`));
   assert.deepEqual(Object.keys(WHY).sort(), pairs.sort(), 'one reason for each pairing, and no others');
+  assert.equal(keys.length, 12);
+  assert.equal(pairs.length, 48);
+  assert.deepEqual(BOUNTY_TYPES, MODERN_TYPES);
   for (const a of keys) {
     assert.ok(TYPES[a].beats.every((b) => keys.includes(b) && b !== a && !TYPES[b].beats.includes(a)), `${a} beats real types, never itself, never both ways`);
-    assert.deepEqual([TYPES[a].beats.length, weakTo(a).length], [3, 3], `${a} beats three and loses to three`);
+    assert.deepEqual([TYPES[a].beats.length, weakTo(a).length], [4, 4], `${a} beats four and loses to four`);
     for (const b of keys) assert.equal(edge(a, b) + edge(b, a), 0, `${a} and ${b} agree on who beats whom`);
   }
   assert.deepEqual(LIVE_TYPES, keys, 'every type has species');
   const everyday = ['flier', 'brawler', 'shell', 'toxic', 'ambush', 'dazzle'], later = ['fire', 'sonic', 'water'];
-  for (const type of everyday) { // among themselves the six are even too, and each beats one of the three and loses to one
+  for (const type of everyday) { // among themselves the six are even too, and each beats one of the three later types and loses to one
     assert.equal(TYPES[type].beats.filter((b) => everyday.includes(b)).length, 2, `${type} beats two of the six`);
     assert.equal(weakTo(type).filter((b) => everyday.includes(b)).length, 2, `${type} loses to two of the six`);
   }
   for (const type of later) assert.equal(TYPES[type].beats.filter((b) => later.includes(b)).length, 1, `${type} beats one of the other two`);
-  for (const type of keys) assert.ok(ROSTER.filter((bug) => typeOf(bug.id) === type).length >= 3, `${type} has at least three species`);
+  for (const type of ANCIENT_TYPES) { // the Ancient Triad forms its own 3-cycle and splits 3-3 against the 9 modern types
+    assert.equal(TYPES[type].beats.filter((b) => ANCIENT_TYPES.includes(b)).length, 1, `${type} beats one ancient type`);
+    assert.equal(TYPES[type].beats.filter((b) => MODERN_TYPES.includes(b)).length, 3, `${type} beats three modern types`);
+    assert.equal(weakTo(type).filter((b) => MODERN_TYPES.includes(b)).length, 3, `${type} loses to three modern types`);
+  }
+  for (const type of MODERN_TYPES) assert.ok(ROSTER.filter((bug) => typeOf(bug.id) === type).length >= 3, `${type} has at least three species`);
+  for (const type of ANCIENT_TYPES) assert.ok(ROSTER.filter((bug) => typeOf(bug.id) === type).length >= 3, `${type} has three extinct species`);
   for (const bug of ROSTER) {
     assert.ok(TYPES[typeOf(bug.id)] && RARITY[rarityOf(bug.id)], `${bug.id} has a type and a rarity`);
     assert.ok(bug.stats && Number.isInteger(bug.stats.hp) && bug.stats.hp >= 1 && bug.stats.hp <= 7, `${bug.id} has valid hp stat`);
@@ -36,7 +45,17 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
     assert.ok(statTotal(effectiveStats(b.id, 1)) >= statTotal(effectiveStats(b.id, 0)) + statTotal(LATE_BLOOM_BONUS[1]) - 2, `${b.id} surges on evolution`);
     assert.ok(statTotal(effectiveStats(b.id, 2)) > statTotal(effectiveStats(b.id, 1)), `${b.id} grows further at Stage III`);
   }
-  assert.deepEqual(ROSTER.filter((bug) => rarityOf(bug.id) === 3).map((bug) => bug.id), ['pheropsophus', 'brevisana', 'halobates', 'phloeodes', 'arachnocampa', 'peruphasma', 'ampulex', 'colobopsis', 'menacanthus']);
+  assert.deepEqual(ROSTER.filter((bug) => rarityOf(bug.id) === 3).map((bug) => bug.id), [
+    'pheropsophus', 'brevisana', 'halobates', 'phloeodes', 'arachnocampa', 'peruphasma', 'ampulex', 'colobopsis', 'menacanthus',
+    'arthropleura', 'isotelus', 'titanomyrma', 'pseudopulex', 'jaekelopterus', 'pulmonoscorpius',
+    'hallucigenia', 'chimerarachne', 'anomalocaris',
+  ]);
+  assert.equal(EXTINCT_IDS.length, 9);
+  for (const id of EXTINCT_IDS) {
+    assert.ok(isExtinct(id), id);
+    assert.equal(rarityOf(id), 3, `${id} is Rare`);
+    assert.ok(ANCIENT_TYPES.includes(typeOf(id)), `${id} has an ancient type`);
+  }
   assert.deepEqual([typeEdge('nemoptera', 'lamprima'), typeEdge('lamprima', 'nemoptera'), typeEdge('nemoptera', 'eupholus'), typeEdge('nemoptera', 'nemoptera')], [EDGE.strong, EDGE.weak, 1, 1], 'Flier on Brawler, Brawler on Flier, no edge, same type');
   assert.deepEqual([moveTypeEdge('water', 'fire'), moveTypeEdge('fire', 'water')], [2, 0.5], 'honest 2x / 0.5x move-type multipliers');
   assert.equal(matchupTag('water', 'pyrrhocoris', 'strike')?.label, '2× CRUSHES', 'move matchup chip shows 2× CRUSHES');
@@ -47,6 +66,7 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
 test('in the ring the type that beats the other wins about four fights in five, and no type or species runs away with the field', () => {
   const fighter = (bug) => ({ species: bug.id, name: bug.id, level: 5, mood: 60 }), SEEDS = 20;
   const favoured = [0, 0], byType = Object.fromEntries(LIVE_TYPES.map((type) => [type, [0, 0]]));
+  const rareTotals = [0, 0], triadByType = Object.fromEntries(ANCIENT_TYPES.map((type) => [type, [0, 0]]));
   for (const mine of ROSTER) {
     if (mine.id === 'steeze') continue; // a gag: his moves do no damage, so he is not on the type-balance card
     let won = 0, fought = 0;
@@ -55,13 +75,27 @@ test('in the ring the type that beats the other wins about four fights in five, 
       for (let s = 0; s < SEEDS; s++) { const o = simulateBout(fighter(mine), fighter(theirs), `types:${s}`).winner; w += o === 0 ? 1 : o === null ? 0.5 : 0; }
       won += w; fought += SEEDS;
       if (edge(typeOf(mine.id), typeOf(theirs.id)) > 0) { favoured[0] += w; favoured[1] += SEEDS; }
+      if (ANCIENT_TYPES.includes(typeOf(mine.id)) && ANCIENT_TYPES.includes(typeOf(theirs.id))) {
+        triadByType[typeOf(mine.id)][0] += w; triadByType[typeOf(mine.id)][1] += SEEDS;
+      }
     }
     byType[typeOf(mine.id)][0] += won; byType[typeOf(mine.id)][1] += fought;
+    if (rarityOf(mine.id) === 3) { rareTotals[0] += won; rareTotals[1] += fought; }
     assert.ok(won / fought >= 0.10 && won / fought <= 0.92, `${mine.id} wins ${Math.round((100 * won) / fought)}% of its level 5 bouts`);
   }
   const edgeRate = favoured[0] / favoured[1];
-  assert.ok(edgeRate > 0.78 && edgeRate < 0.96, `the favoured type wins ${Math.round(100 * edgeRate)}%`);
-  for (const [type, [won, fought]] of Object.entries(byType)) assert.ok(Math.abs(won / fought - 0.5) < 0.14, `${type} wins ${Math.round((100 * won) / fought)}% over the field`);
+  assert.ok(edgeRate > 0.80 && edgeRate < 0.96, `the favoured type wins ${Math.round(100 * edgeRate)}%`);
+  for (const type of MODERN_TYPES) {
+    const [won, fought] = byType[type];
+    assert.ok(Math.abs(won / fought - 0.5) < 0.14, `${type} wins ${Math.round((100 * won) / fought)}% over the field`);
+  }
+  const rareMean = rareTotals[0] / rareTotals[1];
+  for (const type of ANCIENT_TYPES) {
+    const [won, fought] = byType[type];
+    assert.ok(Math.abs(won / fought - rareMean) < 0.08, `${type} wins ${Math.round((100 * won) / fought)}% over the field vs rare mean ${Math.round(100 * rareMean)}%`);
+    const [tw, tf] = triadByType[type];
+    assert.ok(Math.abs(tw / tf - 0.5) < 0.14, `${type} wins ${Math.round((100 * tw) / tf)}% inside the Ancient Triad`);
+  }
   // (with the perks on, levels 1 and 10 were measured too: every type within about five points of even, the edge 77% to 79%)
   // a plain fighter (tests, balance runs) has no type, so the same pairing fought plain does not lean
   let plain = 0;

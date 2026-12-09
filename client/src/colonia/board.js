@@ -204,7 +204,8 @@ function evaluateTimeline(tl, t, isCalm = false, game = null, seats = null) {
 
     if (e.k === 'heal' && now) {
       rings.push({ x: e.x, y: e.y, p, color: 0x5be36b });
-      marks.push({ text: `+${e.hp} hp`, x: e.x, y: e.y, p, color: '#8eff9c' });
+      const isSteezeHeal = game.players?.[e.p]?.tribe === 'steeze';
+      marks.push({ text: isSteezeHeal ? `Cap's crooked +${e.hp}` : `+${e.hp} hp`, x: e.x, y: e.y, p, color: '#8eff9c' });
     }
     if (e.k === 'link' && now) {
       rings.push({ x: e.x, y: e.y, p, color: 0xffd23a });

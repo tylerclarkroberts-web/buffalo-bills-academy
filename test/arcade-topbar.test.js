@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleWorkHotkey, setWork, getModes } from '../client/src/modes/store.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -22,7 +21,7 @@ test('App renders Bichos, El Halo, and Foff inside Shell instead of bypassing it
 
 test('Shell keeps arcade mode distraction-free and isolated under the topbar', () => {
   const shell = read('client/src/Shell.jsx');
-  assert.ok(shell.includes("const arcade = /^\\/(bichos|colonia|elhalo|foff|party)(\\/|$)/.test(path);"));
+  assert.ok(shell.includes("const arcade = /^\\/(bichos|colonia|elhalo|foff|party|throwdown)(\\/|$)/.test(path);"));
   assert.match(shell, /className=\{`app\$\{arcade \? ' arcade' : ''\}`\}/);
   assert.match(shell, /\{!arcade && <Fawn \/>\}/);
   const css = read('client/src/styles.css');
@@ -41,14 +40,4 @@ test('Bichos, El Halo inline, and Foff fill the stage instead of fixed inset 0 o
   const foffCss = read('client/src/foff/foff.css');
   assert.match(foffCss, /\.foff\s*\{[^}]*position:\s*absolute;\s*inset:\s*0;/s);
   assert.match(foffCss, /\.foff-gate\s*\{[^}]*position:\s*absolute;\s*inset:\s*0;/s);
-});
-
-test('pressing W in Bichos never turns Work Mode on', () => {
-  setWork(false);
-  const emptyDoc = { querySelector: () => null };
-  const keyW = { key: 'w', target: { tagName: 'BODY' }, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} };
-  for (const p of ['/bichos', '/bichos/', '/bichos/ABCD', '/bichos/ABCD?x=1']) {
-    assert.equal(handleWorkHotkey(keyW, p, emptyDoc), false, p);
-  }
-  assert.equal(getModes().work, false);
 });

@@ -9,7 +9,7 @@ import { SignIn } from '../Home.jsx';
 import { goToMines } from '../App.jsx';
 import { BY_ID, LEVEL_CAP, formOf } from '../../../server/engine/creatures.js';
 import { STANCES, LOADOUT_MAX, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
-import { drawEgg } from './draw.js';
+import { drawEgg, drawFossil } from './draw.js';
 import { drawBug, drawGrave, youngForm, spriteGrid } from './sprite.js';
 import { voice, sfx, setSound } from './sfx.js';
 import Bout, { mergeFight } from './Bout.jsx';
@@ -20,7 +20,7 @@ import EvoBadge from './evoBadge.js';
 import { readyLine, newFormsOf, evoNewsLine, dyingLine } from './evoNotes.js';
 import FactCard from './FactCard.jsx';
 import { varietyFor } from '../../../server/engine/variety.js';
-import { TYPES, RARITY, typeOf, rarityOf } from '../../../server/engine/bug-types.js';
+import { TYPES, RARITY, typeOf, rarityOf, isExtinct } from '../../../server/engine/bug-types.js';
 import { DEX_ORDER, DEX_TIERS } from './dexOrder.js';
 import Dizzy from './Dizzy.jsx';
 import Circuit from './Circuit.jsx';
@@ -123,7 +123,10 @@ function Stage({ pen, poke, reduced }) {
       if (reduced && !resized && pk <= 0 && c.dataset.drawn === 'rest') { id = requestAnimationFrame(draw); return; }
       c.dataset.drawn = pk > 0 ? 'poke' : 'rest';
       const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
-      if (pen.stage === 'egg') drawEgg(x, { w: W, h: H, t: now, p: Math.min(1, (Date.now() - pen.eggAt) / Math.max(1, pen.hatchAt - pen.eggAt)), still: reduced, poke: pk });
+      const eggProg = pen.totalMs
+        ? Math.min(1, Math.max(0, 1 - (pen.hatchAt - Date.now()) / Math.max(1, pen.totalMs)))
+        : Math.min(1, (Date.now() - pen.eggAt) / Math.max(1, pen.hatchAt - pen.eggAt));
+      if (pen.stage === 'egg') (pen.fossil ? drawFossil(x, { kind: pen.fossil, w: W, h: H, t: now, p: eggProg, still: reduced, poke: pk }) : drawEgg(x, { w: W, h: H, t: now, p: eggProg, still: reduced, poke: pk }));
       else if (pen.stage === 'dead') drawGrave(x, { w: W, h: H });
       else if (BY_ID[pen.species]) drawBug(x, BY_ID[pen.species], { w: W, h: H, t: now, still: reduced, poke: pk, style: pen.style, level: pen.level });
       id = requestAnimationFrame(draw);
@@ -131,8 +134,8 @@ function Stage({ pen, poke, reduced }) {
     if (ref.current) delete ref.current.dataset.drawn;
     id = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(id);
-  }, [pen.stage, pen.species, pen.level, reduced, poke, JSON.stringify(pen.style || null)]);
-  const label = pen.stage === 'egg' ? 'A speckled egg in a straw nest' : pen.stage === 'dead' ? `A small headstone for ${pen.name}` : `${pen.name}, a ${pen.speciesName}`;
+  }, [pen.stage, pen.fossil, pen.species, pen.level, reduced, poke, JSON.stringify(pen.style || null)]);
+  const label = pen.stage === 'egg' ? (pen.fossil === 'amber' ? 'A lump of Shaft 13 amber under a heat lamp' : pen.fossil ? 'A red-veined Shaft 13 fossil slab under a heat lamp' : 'A speckled egg in a straw nest') : pen.stage === 'dead' ? `A small headstone for ${pen.name}` : `${pen.name}, a ${pen.speciesName}`;
   if (pen.stage === 'creature' && pen.species === 'steeze') {
     return <div className="barn-canvas steeze-art-wrap" data-test="barn-canvas"><SteezePic className="steeze-art" label={label} /></div>;
   }
@@ -144,11 +147,18 @@ const ago = (ms) => { const m = Math.floor(ms / 60000); return m < 1 ? 'just now
 function BugThumb({ bug }) {
   const ref = useRef(null);
   useEffect(() => {
-    const c = ref.current, kind = BY_ID[bug.species]; if (!c || !kind) return;
+    const c = ref.current; if (!c) return;
+    if (bug.stage === 'egg') {
+      const dpr = Math.min(2, window.devicePixelRatio || 1); c.width = 56 * dpr; c.height = 46 * dpr;
+      const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+      (bug.fossil ? drawFossil(x, { kind: bug.fossil, w: c.width, h: c.height, p: 0.25, still: true }) : drawEgg(x, { w: c.width, h: c.height, p: 0.25, still: true }));
+      return;
+    }
+    const kind = BY_ID[bug.species]; if (!kind) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1); c.width = 56 * dpr; c.height = 46 * dpr;
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
     drawBug(x, kind, { w: c.width, h: c.height, still: true, style: bug.style, level: bug.level });
-  }, [bug.species, bug.level, JSON.stringify(bug.style || null)]);
+  }, [bug.stage, bug.fossil, bug.species, bug.level, JSON.stringify(bug.style || null)]);
   if (bug.species === 'steeze') return <SteezePic className="barn-thumb" label="" />;
   return <canvas ref={ref} className="barn-thumb" aria-hidden="true" />;
 }
@@ -176,9 +186,9 @@ function Stalls({ stable, sel, onPick }) {
     {stable.bugs.map((bug) => {
       const pct = Math.max(0, Math.min(100, bug.health ?? 100));
       return <button key={bug.id} className={`barn-stall-pick${bug.id === sel ? ' on' : ''}${bug.fainted ? ' out' : ''}`} aria-pressed={bug.id === sel} onClick={() => onPick(bug.id)} data-test="stall">
-        {bug.stage === 'creature' ? <BugThumb bug={bug} /> : <span className="barn-stall-glyph" aria-hidden="true">{bug.stage === 'egg' ? '🥚' : '🪦'}</span>}
+        {bug.stage === 'creature' ? <BugThumb bug={bug} /> : <span className="barn-stall-glyph" aria-hidden="true">{bug.stage === 'egg' ? (bug.fossil === 'amber' ? '🔶' : bug.fossil ? '🪨' : '🥚') : '🪦'}</span>}
         <span className="stall-meta">
-          <span className="small">{bug.partner ? <b aria-label="Partner">★ </b> : (stable.partyPicks || []).includes(bug.id) && <b className="stall-party" aria-label="Comes to the mine" data-test="stall-party">⛏ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}{bug.stage === 'egg' ? 'Egg' : bug.name}</span>
+          <span className="small">{bug.partner ? <b aria-label="Partner">★ </b> : (stable.partyPicks || []).includes(bug.id) && <b className="stall-party" aria-label="Comes to the mine" data-test="stall-party">⛏ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}{bug.stage === 'egg' ? (bug.fossil === 'amber' ? 'Amber' : bug.fossil ? 'Fossil' : 'Egg') : bug.name}</span>
           {bug.stage === 'creature' && bug.maxHp > 0 && <span className="stall-hp-wrap"><span className={`stall-hp-bar${bug.fainted || pct <= 25 ? ' low' : pct <= 50 ? ' mid' : ''}`} aria-hidden="true"><i style={{ width: `${bug.fainted ? 0 : pct}%` }} /></span><small className="num stall-hp" data-test="stall-hp">{bug.fainted ? 'Fainted' : `${bug.hp}/${bug.maxHp} HP`}</small></span>}
         </span>
       </button>;
@@ -210,7 +220,7 @@ function Farm({ stable, busy, act, take, setMsg }) {
     {stable.farm?.length ? <ul className="farm-list">
       {stable.farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
         <BugThumb bug={bug} />
-        <span className="farm-name"><b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{bug.name}</b><span className="small muted">Lv {bug.level}{bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · {bug.speciesName}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} small />}</span>
+        <span className="farm-name"><b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{bug.name}</b><span className="small muted">{bug.stage === 'egg' ? `Cold storage · ${left(bug.hatchLeftMs)} left under a lamp` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} small />}</span>
         <button className="btn small" onClick={() => back(bug)} disabled={busy || (full && pickOut == null)} data-test="farm-back">{full ? 'Swap in' : 'Bring back'}</button>
       </li>)}
     </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken, new bugs come here. Or send one from its stall.</p>}
@@ -252,7 +262,7 @@ function Bugdex({ seen, pin = [] }) {
     <ol className="dex-grid">
       {DEX_TIERS.flatMap((tier) => [
         <li key={`tier-${tier.rarity}`} className={`dex-tier r${tier.rarity}`} data-test="dex-tier"><span aria-hidden="true">{tier.mark}</span> {tier.name} <i className="num">{tier.bugs.length}</i></li>,
-        ...tier.bugs.map(({ bug }) => <li key={bug.id} className={`dex-fam${isSteeze(bug.id) ? ' dex-solo' : ''}`} style={{ '--tc': TYPES[typeOf(bug.id)]?.color }} data-test="dex-fam" data-species={bug.id}>{tile(FORM.get(formOf(bug.id, 0)))}{!isSteeze(bug.id) && <div className="dex-evos">{tile(FORM.get(formOf(bug.id, 1)))}{tile(FORM.get(formOf(bug.id, 2)))}</div>}</li>),
+        ...tier.bugs.map(({ bug }) => <li key={bug.id} className={`dex-fam${isSteeze(bug.id) ? ' dex-solo' : ''}${isExtinct(bug.id) ? ' extinct' : ''}`} style={{ '--tc': TYPES[typeOf(bug.id)]?.color }} data-test="dex-fam" data-species={bug.id}>{tile(FORM.get(formOf(bug.id, 0)))}{!isSteeze(bug.id) && <div className="dex-evos">{tile(FORM.get(formOf(bug.id, 1)))}{tile(FORM.get(formOf(bug.id, 2)))}</div>}</li>),
       ])}
     </ol>
     {on && <dialog ref={dialog} className="dex-card" aria-label={`${on.bug.name}${on.evo ? `, ${STAGES[on.evo]}` : ''}: card`} onClose={() => setOpen(null)} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
@@ -272,7 +282,7 @@ const WHERE = { ring: 'in the ring', circuit: 'on the circuit', mines: 'in the m
 const PART_NOTE = {
   lamp: 'Peeks next pool acid in mines',
   plunger: 'Once/shift: dry pool → 50% bucket',
-  hoist: 'Cave-ins spill nothing (Shaft 8+)',
+  hoist: 'Cave-ins spill nothing (Shaft 13)',
   drill: '+10% acid value in mines',
 };
 const USE_COOLDOWN = { food: 15 * 60e3, clean: 30 * 60e3, mood: 30 * 60e3, feeder: 0, heal: 0 };
@@ -536,6 +546,7 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
       {pen.gym?.juiced ? <span className="bs-gym" data-test="barn-juiced" title={`Unruly ${pen.gym.unruly} · mine pace ${Math.round(pen.gym.mineSpeed * 100)}% · roid rage ${Math.round(pen.gym.rage * 100)}%`}>💉 JUICED · RAGE {Math.round(pen.gym.rage * 100)}%</span>
         : pen.gym?.strain >= 40 ? <span className="bs-gym strain" data-test="barn-overworked">OVERWORKED</span> : null}
       {pen.evo > 0 && <EvoBadge evo={pen.evo} botched={pen.botched} test="barn-evo" />}
+      {isExtinct(pen.species) && <span className="bs-extinct" data-test="barn-extinct">⛏ EXTINCT</span>}
       {pen.shiny && <span className="bs-shiny" data-test="barn-shiny">✦ SHINY</span>}
       {stable.bugs.length > 1 && (pen.partner ? <span className="bs-partner small" data-test="barn-partner">★ Partner</span>
         : <button className="btn small ghost" onClick={makePartner} disabled={busy || !!b.live} data-test="make-partner">Make partner</button>)}
@@ -549,7 +560,7 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
     {pen.heesheeHeld && !b.heesheeHold && <p className="barn-warn small" role="status" data-test="barn-heeshee-held">Your bug is nowhere to be found. The Heeshee Mazode took it.</p>}
     {pen.starving > 0 && <p className={`barn-warn w${pen.starving} small`} role="status" data-test="barn-warn">{pen.name} {WARN[pen.starving]}</p>}
     <div className="bs-grid">
-      <div className={`barn-stage bs-stage${pen.fainted ? ' fainted' : ''}${pen.sick ? ' sick' : ''}${pen.taken ? ' taken' : ''}`} onClick={() => { setPoke((n) => n + 1); if (!pen.fainted) voice(BY_ID[pen.species]?.voice, pen.needs.mood / 100); }}>
+      <div className={`barn-stage bs-stage${pen.fainted ? ' fainted' : ''}${pen.sick ? ' sick' : ''}${pen.taken ? ' taken' : ''}${isExtinct(pen.species) ? ' extinct' : ''}`} onClick={() => { setPoke((n) => n + 1); if (!pen.fainted) voice(BY_ID[pen.species]?.voice, pen.needs.mood / 100); }}>
         <Stage pen={pen} poke={poke} reduced={reduced} />
         {pen.heesheeHeld ? <span className="barn-mood m-fainted" data-test="barn-heeshee-chip">missing</span> : pen.heesheeAfraid ? <span className="barn-mood m-fainted" data-test="barn-heeshee-afraid-chip">afraid</span> : pen.taken ? <span className="barn-mood m-fainted" data-test="barn-taken-chip">ticket no. 2</span> : pen.fainted ? <><span className="barn-mood m-fainted" data-test="barn-fainted-chip">{pen.sick ? 'dying' : 'fainted'}</span><Dizzy size={64} className="barn-dizzy" label={`${pen.name} fainted`} /></> : <span className={`barn-mood m-${pen.mood}`}>{pen.mood}</span>}
         {pen.maxHp > 0 && <HpTag pen={pen} />}
@@ -688,6 +699,7 @@ function BarnHome({ me }) {
   const skew = useRef(0);
   const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const wasEgg = useRef(null);
+  const [hatched, setHatched] = useState(null);
   useEffect(() => { setSound(sound); try { localStorage.setItem(SOUND_KEY, sound ? '1' : '0'); } catch { /* private */ } }, [sound]);
   useEffect(() => {
     mounted.current = true;
@@ -781,7 +793,23 @@ function BarnHome({ me }) {
   const battle = battleDraft || pen?.battle;
   // hatch moment: the egg's countdown ran out on this screen, so ask the server (it decides)
   useEffect(() => { if (pen?.stage === 'egg' && Date.now() + skew.current >= pen.hatchAt) load(); });
-  useEffect(() => { if (wasEgg.current && wasEgg.current === pen?.id && pen.stage === 'creature') { sfx.hatch(); setMsg(`It hatched! Meet ${pen.name}.`); setTimeout(() => voice(BY_ID[pen.species]?.voice), 900); } wasEgg.current = pen?.stage === 'egg' ? pen.id : null; }, [pen?.stage, pen?.id]);
+  useEffect(() => {
+    if (wasEgg.current && wasEgg.current.id === pen?.id && pen.stage === 'creature') {
+      if (wasEgg.current.fossil) {
+        sfx.fossilHatch();
+        setMsg(wasEgg.current.fossil === 'amber'
+          ? `The amber splits under the lamp. Meet ${pen.name}. Nobody tell Payroll.`
+          : `The shale cracks clean in two. Meet ${pen.name}. Nobody tell Payroll.`);
+        setTimeout(() => voice(BY_ID[pen.species]?.voice), 950);
+        setHatched({ ...pen, fossil: wasEgg.current.fossil });
+      } else {
+        sfx.hatch();
+        setMsg(`It hatched! Meet ${pen.name}.`);
+        setTimeout(() => voice(BY_ID[pen.species]?.voice), 900);
+      }
+    }
+    wasEgg.current = pen?.stage === 'egg' ? { id: pen.id, fossil: pen.fossil || null } : null;
+  }, [pen?.stage, pen?.id, pen?.fossil]);
   const act = async (work) => {
     if (pending.current || bout) return false;
     pending.current = true; mutation.current += 1; setBusy(true);
@@ -826,7 +854,11 @@ function BarnHome({ me }) {
   const care = (action) => act(async () => {
       const r = await api('POST', '/barn/care', { action, bug: pen.id }); take(r); setPoke((n) => n + 1);
       const cared = r.stable.bugs.find((bug) => bug.id === pen.id) || r.pen;
-      if (cared.stage === 'egg') { sfx.warm(); setMsg('You keep the egg warm. Something inside kicks back.'); }
+      if (cared.stage === 'egg') {
+        if (cared.fossil === 'amber') { sfx.heatLamp(); setMsg('The clamp lamp hums. The amber softens at the edge; an antenna twitches inside.'); }
+        else if (cared.fossil) { sfx.heatLamp(); setMsg('The clamp lamp clicks hot. Red dust puffs out of the shale seam.'); }
+        else { sfx.warm(); setMsg('You keep the egg warm. Something inside kicks back.'); }
+      }
       else { sfx[action](); setTimeout(() => voice(BY_ID[cared.species]?.voice, cared.needs.mood / 100), 700); setMsg(steezeCareLine(action, cared.species) || { feed: `${cared.name} tucks in.`, play: `${cared.name} explores the twig you offered, end to end.`, clean: `A fine mist. ${cared.name} grooms its antennae.` }[action]); }
   });
   const bury = () => act(async () => {
@@ -912,16 +944,21 @@ function BarnHome({ me }) {
         )}
         {stalls && pen?.stage === 'egg' && (
           <div className="barn-body" data-test="barn-egg">
-            <div className="barn-stage"><Stage pen={pen} poke={poke} reduced={reduced} /></div>
+            <div className={`barn-stage${pen.fossil ? ' extinct' : ''}`}><Stage pen={pen} poke={poke} reduced={reduced} /></div>
             <div className="barn-side">
-              <h2 className="barn-name">An egg from the mines</h2>
-              <p className="muted small">Warm, speckled and slightly too heavy. Something in there taps back when you knock.</p>
+              <h2 className="barn-name">{pen.fossil === 'amber' ? 'A lump of Shaft 13 amber' : pen.fossil ? 'A fossil slab from Shaft 13' : 'An egg from the mines'}</h2>
+              <p className="muted small">{pen.fossil === 'amber'
+                ? 'Warm pitch from below the bricked levels. Something inside has too many legs and is waiting on the heat lamp.'
+                : pen.fossil
+                  ? 'Red-veined shale pried out of the deep seam. Nobody has explained why a clamp lamp wakes it up, and nobody is asking.'
+                  : 'Warm, speckled and slightly too heavy. Something in there taps back when you knock.'}</p>
               <div className="barn-hatch"><span className="small muted">Hatches in</span><b className="num" data-test="hatch-left">{left(pen.hatchAt - now)}</b></div>
-              <div className="barn-bar"><i style={{ width: `${Math.min(100, ((now - pen.eggAt) / (pen.hatchAt - pen.eggAt)) * 100)}%` }} /></div>
+              <div className="barn-bar"><i style={{ width: `${Math.min(100, Math.max(0, pen.totalMs ? (1 - (pen.hatchAt - now) / Math.max(1, pen.totalMs)) * 100 : ((now - pen.eggAt) / Math.max(1, pen.hatchAt - pen.eggAt)) * 100))}%` }} /></div>
               <div className="barn-acts">
-                <button className="btn" onClick={() => care('play')} disabled={busy || pen.warmCoolMs > 0 && now < b.serverNow + pen.warmCoolMs} data-test="act-warm">Keep it warm</button>
-                <button className="btn ghost" onClick={() => { sfx.egg(); setPoke((n) => n + 1); setMsg('Knock knock. Knock knock knock. It knows a joke you don\'t.'); }}>Knock</button>
+                <button className="btn" onClick={() => care('play')} disabled={busy || pen.warmCoolMs > 0 && now < b.serverNow + pen.warmCoolMs} data-test="act-warm">{pen.fossil ? (pen.atFloor ? 'At max heat' : 'Heat lamp') : 'Keep it warm'}</button>
+                <button className="btn ghost" onClick={() => { sfx.egg(); setPoke((n) => n + 1); setMsg(pen.fossil ? 'Tap tap. Something older than coal shifts behind the seam.' : 'Knock knock. Knock knock knock. It knows a joke you don\'t.'); }}>{pen.fossil ? 'Tap it' : 'Knock'}</button>
               </div>
+              {pen.fossil && <p className="small muted">The heat lamp and paid Shaft 13 runs wake it faster.</p>}
             </div>
           </div>
         )}
@@ -941,6 +978,7 @@ function BarnHome({ me }) {
           tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} toGrudge={() => { setGrudge(true); setRing(true); }} toSpar={() => openRoom('spar')} onGym={() => openRoom('gym')}
           replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
         {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? forfeitFight : undefined} onLeave={bout.live ? () => { setWalkedOut(bout.id); setBout(null); } : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut(bout.id); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
+        {hatched && !bout && <FactCard species={hatched.species} bug={hatched} caught caughtId={hatched.id} hatchedFossil={hatched.fossil} name={hatched.name} reduced={reduced} onClose={() => { setHatched(null); load(); }} />}
         <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>
       </div>
     </div>

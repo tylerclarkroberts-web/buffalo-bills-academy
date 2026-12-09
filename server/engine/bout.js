@@ -215,6 +215,8 @@ function aim(S, by, move, attacks, globalTurn = S.turn, opts = {}) {
   if (s.t === 'melanophila' && S.hp[foe] < S.maxHp[foe] / 2) acc += TRAIT.heat;
   if (s.t === 'dytiscus' && s.grip) acc += TRAIT.grip;
   if (s.t === 'myrmeleon' && target.attacks >= 3) acc += TRAIT.pit;
+  if (s.t === 'isotelus') acc += TRAIT.calcite;
+  if (target.t === 'chimerarachne') acc -= TRAIT.flagellum;
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
   return ((attacks === 1 && has(s, 'whistle')) || ball(s, ownTurn)) ? 1 : Math.max(0.55, Math.min(1, acc));
 }
@@ -271,6 +273,13 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   if (target.t === 'solenopsis' && theirs > 0.5) mult *= 1 - TRAIT.raft;
   if (target.t === 'arachnocampa') mult *= 1 - TRAIT.thread * Math.min(30, attacks - 1);
   if (target.t === 'odontomachus' && !target.jumped && theirs < 0.5) mult *= 1 - TRAIT.jump;
+  if (target.t === 'arthropleura' && !target.jumped && theirs < 0.5) mult *= 1 - TRAIT.exuvium;
+  if (s.t === 'titanomyrma' && mine > 0.5) mult *= 1 + TRAIT.queen;
+  if (s.t === 'pseudopulex' && target.guard > 0) mult *= 1 + TRAIT.stylet;
+  if (s.t === 'jaekelopterus' && s.landed === 0) mult *= 1 + TRAIT.chelicera;
+  if (s.t === 'pulmonoscorpius' && target.venom) mult *= 1 + TRAIT.daylight;
+  if (target.t === 'hallucigenia' && theirs > 0.5) mult *= 1 - TRAIT.coneSpines;
+  if (s.t === 'anomalocaris' && !(target.guard > 0)) mult *= 1 + TRAIT.radiodont;
   if (target.t === 'dasymutilla' && s.venom) mult *= 1 - TRAIT.pain;
   if (s.t === 'colobopsis') mult *= 1 - TRAIT.minor;
   if (target.t === 'ampulex' && target.landed >= 2) mult *= 1 - TRAIT.sting * (s.t === 'gromphadorhina' ? 2 : 1);
@@ -604,6 +613,7 @@ export function stepBout(S, choice0, choice1) {
         const masked = target.t === 'acanthaspis' && target.mask;
         const roll = rollOf();
         const leaps = target.t === 'odontomachus' && !target.jumped && hp[foe] < maxHp[foe] / 2;
+        const sheds = target.t === 'arthropleura' && !target.jumped && hp[foe] < maxHp[foe] / 2;
         const foeAct = by === first ? planned[second] : null;
         const foeMove = foeAct?.kind === 'move' ? foeAct.move : null;
         const caught = !!(move.effect === 'interrupt' && foeMove && !foeAct.flinched && foeMove.id !== 'basic' && !['flourish', 'parry', 'bounce', 'interrupt'].includes(foeMove.effect));
@@ -660,6 +670,7 @@ export function stepBout(S, choice0, choice1) {
         if (masked) detail += `; ${target.c.name}'s corpse mask takes some of it`;
         if (stood) detail += `; ${target.c.name} ${stood} at 1 HP`;
         if (leaps) { target.jumped = true; addTrait(foe, 'Escape Jump'); detail += `; ${target.c.name} flings itself clear of most of it`; }
+        if (sheds) { target.jumped = true; addTrait(foe, 'Segmented Exuvium'); detail += `; ${target.c.name} sheds a plate under the blow`; }
         if (target.t === 'peruphasma' && target.sprays < 2 && hp[foe] > 0) {
           target.sprays++; addTrait(foe, 'Sprays When Disturbed');
           detail += `; ${target.c.name} sprays it in the eyes for ${hurt(by, scaleHp(TRAIT.spray, target.stats.damageMultiplier))}`;
