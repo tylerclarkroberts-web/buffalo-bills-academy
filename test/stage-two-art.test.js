@@ -58,7 +58,7 @@ test('botched Stage II, Stage III and the photo bug are drawn exactly as before'
   for (const b of ROSTER) for (const fine of [1, 2]) { h.update(JSON.stringify(spriteGrid(b, undefined, fine, 1, true))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, 2))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, 2, true))); }
   const s = ROSTER.find((b) => b.id === 'steeze'); for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(s, undefined, fine, 1)));
   // the art from main before this change (6660abf); if any of it is ever changed on purpose, this is the line to update
-  assert.equal(h.digest('hex'), 'babfe0f5894f6313298202fe804de27f396673f69edd83bd9705e0603a511c11');
+  assert.equal(h.digest('hex'), 'b91197cbca5d41e6f4ca6434ec079b5fc8dd2987c54a31b08e0ec039deb859b5');
 });
 
 test('a clean Stage II bug is drawn bare: no base, colouring, pattern, ailment, fruit or tool, whatever its variety', () => {

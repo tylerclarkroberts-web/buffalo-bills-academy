@@ -84,6 +84,18 @@ const KITS = {
   notonecta:      ['wave',  'pierce', 'lance',  'dazzle',  'weaken', 'beam',   'Hundred and Twenty Days','heal',   'mend'],
   gyrinus:        ['wave',  'weaken', 'wave',   'shell',   'guard',  'shell',  'Split Sight',            'pierce', 'dive'],
   halobates:      ['wave',  'weaken', 'wave',   'dazzle',  'pierce', 'beam',   'Plastic Jug Nursery',    'heal',   'mend'],
+  // Stone (weak to brawler, water, sonic, abyss)
+  arthropleura:   ['horn',  'guard',  'shell',  'amber',   'spines', 'spines', 'Howick Slab',            'pierce', 'horn'],
+  isotelus:       ['shell', 'guard',  'shell',  'dazzle',  'weaken', 'beam',   'Churchill Limestone',    'pierce', 'horn'],
+  hallucigenia:   ['lance', 'spines', 'spines', 'flier',   'weaken', 'dive',   'Burgess Shale',          'guard',  'shell'],
+  // Amber (weak to stone, fire, toxic, dazzle)
+  titanomyrma:    ['jaws',  'weaken', 'spray',  'water',   'guard',  'wave',   'Eocene Swarm',           'heal',   'mend'],
+  pseudopulex:    ['lance', 'drain',  'drain',  'brawler', 'pierce', 'jaws',   'Saurian Gorge',          'weaken', 'slash'],
+  chimerarachne:  ['jaws',  'venom',  'spray',  'water',   'weaken', 'wave',   'Burmese Resin',          'pierce', 'slash'],
+  // Abyss (weak to amber, flier, ambush, shell)
+  jaekelopterus:  ['jaws',  'pierce', 'jaws',   'fire',    'weaken', 'flame',  'Willwerath Clamp',       'guard',  'shell'],
+  pulmonoscorpius:['lance', 'venom',  'spray',  'dazzle',  'pierce', 'beam',   'East Kirkton Venom',     'drain',  'drain'],
+  anomalocaris:   ['slash', 'pierce', 'jaws',   'stone',   'weaken', 'horn',   'Three-Animal Clamp',     'drain',  'drain'],
 };
 
 const EFFECTS = {
@@ -219,6 +231,8 @@ export const TRAIT = {
   vomit: 0.43, heat: 0.12, raft: 0.06, moult: 10, din: 0.04, tiny: 0.05, jam: 0.12, hiss: 0.22, horn: 0.5, grip: 0.1, upside: 0.4, eyes: 0.06, skate: 0.08,
   iron: 0.2, encore: 0.6, thread: 0.012, pit: 0.08, jump: 0.3, pain: 0.14, spray: 3, sting: 0.05, goo: 14, minor: 0.12,
   cling: 0.1,
+  exuvium: 0.25, calcite: 0.04, queen: 0.06, stylet: 0.12, chelicera: 0.1, daylight: 0.08,
+  coneSpines: 0.08, flagellum: 0.06, radiodont: 0.1,
 };
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const TRAITS = {
@@ -279,6 +293,15 @@ const TRAITS = {
   colobopsis: ['Yellow Goo', () => `Its hits do ${pct(TRAIT.minor)} less. The blow that would knock it out sets it off instead: ${TRAIT.goo} damage to the opponent, and if that finishes the opponent it is left standing on 1 HP.`],
   steeze: ['The Stall Is His Now', () => 'Once he is in a stall, he stays. The calves are not going anywhere.'],
   menacanthus: ['Clings Tight', () => `The first knockout blow leaves it at 1 HP, if it had more than ${pct(TRAIT.cling)} of its HP.`],
+  arthropleura: ['Segmented Exuvium', () => `The first hit to land on it once it is below half health sheds a plate and does ${pct(TRAIT.exuvium)} less.`],
+  isotelus: ['Calcite Lenses', () => `Solid crystal eyes: its attacks are ${pct(TRAIT.calcite)} more likely to hit.`],
+  titanomyrma: ['Hummingbird Queen', () => `Above half health, every hit it lands is ${pct(TRAIT.queen)} harder.`],
+  pseudopulex: ['Serrated Stylet', () => `Its hits deal ${pct(TRAIT.stylet)} more damage against a guarded target.`],
+  jaekelopterus: ['Estuary Reach', () => `Its first landed hit deals ${pct(TRAIT.chelicera)} more damage.`],
+  pulmonoscorpius: ['Daylight Eyes', () => `Against a poisoned opponent, its hits deal ${pct(TRAIT.daylight)} more damage.`],
+  hallucigenia: ['Cone-in-Cone Spines', () => `Seven pairs of rigid dorsal spines: hits against it do ${pct(TRAIT.coneSpines)} less while it is above half health.`],
+  chimerarachne: ['Sensory Flagellum', () => `A whip tail covered in sensory hairs: attacks are ${pct(TRAIT.flagellum)} less likely to hit it.`],
+  anomalocaris: ['Soft-Prey Hunter', () => `Built for unarmoured prey: its hits deal ${pct(TRAIT.radiodont)} more damage against an unguarded target.`],
 };
 
 // The line and what follows it. `p` is a bug's chance by the line (engine/bout.js).

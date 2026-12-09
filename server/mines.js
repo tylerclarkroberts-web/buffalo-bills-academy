@@ -1,16 +1,16 @@
 // The Acid Mines: the only faucet in the closed economy. The server decides every payout.
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
-import { bucketChain, rng, farthest, RUBBLE } from './engine/maze.js';
+import { bucketChain, rng, farthest, RUBBLE, eggSpot, fossilSpot } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
 import { ROSTER } from './engine/creatures.js';
-import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM } from './catalog/mine.js';
+import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM, SHAFT_13_SEALED_TAG } from './catalog/mine.js';
 import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
 import { mineDay, daySeed, dailyLayout, MINE_TZ } from './engine/daily-maze.js';
 import { inHorrorWindow, lightsOutMs } from './engine/horror.js';
 import { roamRoute } from './engine/wild-roam.js';
-import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY } from './engine/bug-types.js';
+import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isExtinct } from './engine/bug-types.js';
 import { HEESHEE_RETURN } from './foreman.js';
 import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
 import { heesheeAfraidLine } from './barn.js';
@@ -172,6 +172,7 @@ function reloadRequired() {
 
 export const VELVET_FIND_RATE = { '7': 0.004, '13': 0.02 };
 export const AMBUSH_SHIFT_CHANCE = { '7': 0.35, '13': 0.65 };
+export const FOSSIL_CHANCE = { 1: 0.06, 2: 0.09, 3: 0.13, 4: 0.18, 5: 0.25 };
 
 /** Shaft 13's worms never take a Greenhorn day off: tier 1–2 crawl at tier 3 pace, and rougher days step up one tier (capped at 5). Tier-less test digs stay null. */
 export const wormTierOf = (shift) => (!shift?.tier ? null : String(shift.shaft || '7') !== '7' ? Math.min(5, Math.max(3, Number(shift.tier) + 1)) : Number(shift.tier));
@@ -199,10 +200,10 @@ export function rollCaveAmbushes(shift, maze) {
   const out = [];
   for (let k = 0; k < count && spots.length; k++) {
     const pos = spots.splice(pick(spots.length), 1)[0];
-    const open = [1, 2, 3].filter((r) => odds[r] > 0 && ROSTER.some((b) => rarityOf(b.id) === r && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID));
+    const open = [1, 2, 3].filter((r) => odds[r] > 0 && ROSTER.some((b) => rarityOf(b.id) === r && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id)));
     let roll = rand() * open.reduce((s, r) => s + odds[r], 0);
     const rarity = open.find((r) => (roll -= odds[r]) < 0) ?? open[0];
-    const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID);
+    const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id));
     const sp = poolSp[pick(poolSp.length)].id;
     const level = wildLevel(Math.max(1, tier - 1), pick);
     const shiny = pick(32) === 0;
@@ -212,7 +213,7 @@ export function rollCaveAmbushes(shift, maze) {
 }
 
 export class Mines {
-  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, vein, barn, shop, foreman, owned, layout }) {
+  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, vein, barn, shop, foreman, owned, layout, fossilInt = null, forceFossil = false, shaft13Open = true }) {
     this.owned = owned || (() => ({})); // player id -> General Store items they own (wired to the shop in app.js)
     this.shop = shop || null;
     this.foreman = foreman || null; // v45
@@ -237,6 +238,9 @@ export class Mines {
     this.doc = store.loadDoc('mines', { active: {} });
     this.holds = new Map(); // Never resume a held button after a disconnect or restart.
     this.wormInt = wormInt || ((n) => crypto.randomInt(n)); // worms have their own source: they never see the payout roll
+    this.fossilInt = fossilInt;
+    this.forceFossil = forceFossil;
+    this.shaft13Open = shaft13Open;
     this.swarms = new Map(); // in-memory only: a restart starts with a clean visor, same as before
     // Horror Night (engine/horror.js): the clock decides. horrorForce (true/false) overrides it; only the dev-login
     // test route in app.js ever sets it, and that route is never mounted in production.
@@ -259,7 +263,7 @@ export class Mines {
   gear(playerId) {
     const own = this.owned(playerId) || {}; const has = MINE_ITEMS.filter((x) => own[x.id]);
     return { rate: Math.max(1, ...has.map((x) => x.rate || 0)),
-      lamp: has.some((x) => x.lamp), nephew: has.some((x) => x.nephew), shafts: SHAFTS.filter((s) => !s.permit || own[s.permit]) };
+      lamp: has.some((x) => x.lamp), nephew: has.some((x) => x.nephew), shafts: SHAFTS.filter((s) => !(s.id === '13' && !this.shaft13Open) && (!s.permit || own[s.permit])) };
   }
   /** The mech part on the partner, if it is evolved and fit to come down: 'lamp', 'plunger', 'hoist' or 'drill' (catalog/mine.js). */
   part(playerId) {
@@ -300,7 +304,10 @@ export class Mines {
     const partner = this.partnerView(player.id);
     return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate, lamp: g.lamp, nephew: this.nephew(player.id),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
-      shafts: SHAFTS.map((s) => ({ id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: g.shafts.includes(s) })),
+      shafts: SHAFTS.map((s) => {
+        const sealed = s.id === '13' && !this.shaft13Open;
+        return { id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: !sealed && g.shafts.includes(s), ...(sealed ? { sealed: true, status: SHAFT_13_SEALED_TAG } : {}) };
+      }),
       ...(partner ? { partner } : {}),
       ...(hold ? { heesheeHold: { name: hold.name, line: heesheeAfraidLine(hold.name), ...(alone ? { alone: true } : {}) } } : {}), ...this.evolveReadyOf(player.id) };
   }
@@ -347,7 +354,7 @@ export class Mines {
   }
   completionView(player, receipt) {
     const pending = this.foreman?.doc.lastMineShift?.[player.id] === receipt.shiftId ? this.foreman.view(player.id).pending : null;
-    const gone = { ...(receipt.sick ? { sick: receipt.sick } : {}), ...(receipt.taken ? { taken: receipt.taken } : {}) };
+    const gone = { ...(receipt.sick ? { sick: receipt.sick } : {}), ...(receipt.taken ? { taken: receipt.taken } : {}), ...(receipt.fossilLost ? { fossilLost: receipt.fossilLost } : {}) };
     if (!receipt.result) return { pending, ...gone };
     const heeshee = receipt.heeshee ? { id: `heeshee-${receipt.shiftId}`, reason: 'heeshee', lines: HEESHEE_RETURN } : null;
     const foreman = heeshee || (receipt.reason === 'mud' && pending ? pending : null);
@@ -378,6 +385,7 @@ export class Mines {
     const recent = (player.mining?.recentStarts || []).filter((t) => now - t < 3600e3);
     if (recent.length >= MAX_SHIFTS_PER_HOUR) throw new GameError('The foreman says you have worked enough shifts this hour. Come back later.', 429);
     const gear = this.gear(player.id);
+    if (String(request.shaft) === '13' && !this.shaft13Open) throw new GameError('Shaft 13 is closed "for safety." Payroll taped over the elevator button.', 403);
     const shaft = request.shaft == null ? SHAFTS[0] : gear.shafts.find((s) => s.id === String(request.shaft));
     if (!shaft) throw new GameError('The elevator operator wants to see a permit for that shaft.', 403);
     if (shaft.fare) this.accounts.requireFunds(player, shaft.fare, `the elevator to ${shaft.name}`);
@@ -404,6 +412,21 @@ export class Mines {
     // walks past, or PURPLE_AFTER_MS in at the latest. The shift ends there.
     if (shift.purplePool && this.barn?.rollPurple?.(player.id)) shift.purple = { afterMs: PURPLE_AFTER_MS[0] + this.scareInt(PURPLE_AFTER_MS[1] - PURPLE_AFTER_MS[0]) };
     if (!shift.purple && this.barn?.rollCollect?.(player.id)) shift.collect = true; // the second evolution: he is waiting at the lift when this shift ends
+    if (String(shaft.id) === '13') { // fossils and amber belong only in deep Shaft 13, rolled from their own isolated source
+      let roll01, pick;
+      if (this.fossilInt) { roll01 = () => this.fossilInt(100000) / 100000; pick = (n) => this.fossilInt(n); }
+      else { const fr = rng(daySeed(`fossil:${shift.id}`)); roll01 = fr; pick = (n) => Math.floor(fr() * n); }
+      const chance = FOSSIL_CHANCE[shift.tier || 1] ?? FOSSIL_CHANCE[1];
+      if (this.forceFossil || roll01() < chance) {
+        const spot = fossilSpot(maze, shift.seed, [...shift.pools, shift.purplePool, shift.egg ? eggSpot(maze, shift.seed) : null]);
+        if (spot) {
+          const species = EXTINCT_IDS[pick(EXTINCT_IDS.length)];
+          const kind = fossilKindOf(species);
+          const shiny = isShinySeed(`fossil:${player.id}:${shift.id}:${species}`);
+          shift.fossil = { species, kind, ...(shiny ? { shiny: true } : {}), x: spot.x, y: spot.y, ox: spot.ox, oy: spot.oy, carried: false };
+        }
+      }
+    }
     // The fare and the clock-in are one write; it is never refunded (a crash right here costs the fare, not a payout).
     const draft = { ...player, mining: { ...player.mining, recentStarts: [...recent, now] } };
     if (shaft.fare) this.accounts.change(draft, -shaft.fare, 'mine', `Acid Mines: elevator fare, ${shaft.name.toLowerCase()}`, { save: false });
@@ -554,7 +577,7 @@ export class Mines {
 
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
-    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
+    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
       ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
@@ -603,10 +626,10 @@ export class Mines {
       if (pool.cave && next.hp > 0 && this.barn?.bugs?.(player.id)?.some((p) => p.stage === 'creature' && !p.faintedAt) && rng(daySeed(`poolcave:${next.id}:${pool.id}`))() < 0.25) {
         const tier = Math.min(5, (next.tier || 1) + depthOf(next.shaft || '7') + 1);
         const r = rng(daySeed(`poolcavebug:${next.id}:${pool.id}`)), pick = (n) => Math.floor(r() * n);
-        const odds = wildOdds(tier), open = [1, 2, 3].filter((x) => odds[x] > 0 && ROSTER.some((b) => rarityOf(b.id) === x && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID));
+        const odds = wildOdds(tier), open = [1, 2, 3].filter((x) => odds[x] > 0 && ROSTER.some((b) => rarityOf(b.id) === x && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id)));
         let roll = r() * open.reduce((s, x) => s + odds[x], 0);
         const rarity = open.find((x) => (roll -= odds[x]) < 0) ?? open[0];
-        const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID);
+        const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id));
         const sp = poolSp[pick(poolSp.length)].id;
         ambushBug = { id: `ambush:${next.id}:${pool.id}`, x: pool.x, y: pool.y, species: sp, level: wildLevel(Math.max(1, tier - 1), pick), ...(pick(32) === 0 ? { shiny: true } : {}), ambush: true, sprung: true, done: false };
         next.caveAmbushes = [...(next.caveAmbushes || []), ambushBug];
@@ -769,6 +792,16 @@ export class Mines {
     this.commit(player.id, { ...cur, eggTaken: true });
     return r;
   }
+  /** Pry loose a Shaft 13 fossil or amber lump into your satchel. It reaches the Barn only if you reach the lift alive. */
+  takeFossil(player, shiftId, request = {}) {
+    const cur = this.current(player, shiftId);
+    if (cur.rulesVersion === 2 && request?.rulesVersion !== undefined) this.requireVersion(request);
+    if (cur.settlement) throw new GameError('That shift has already ended.', 409);
+    if (!cur.fossil || cur.fossil.carried) throw new GameError('There is nothing here to pry loose.', 409);
+    const next = { ...cur, fossil: { ...cur.fossil, carried: true, pickedAt: this.now() } };
+    this.commit(player.id, next);
+    return this.publicShift(next, true, player.id, this.guideBug(player.id));
+  }
 
   /** Cash out confirmed v2 material; empty and legacy quits keep the Foreman's lecture. */
   quit(player, shiftId, request = {}) {
@@ -814,7 +847,8 @@ export class Mines {
       // Better acid (a deeper shaft, a pool far from the lift) counts for more, on ordinary acid only: the same rule as hazard pay.
       // Mud is pity money and a rare find is one find, wherever they turn up.
       const rich = r.outcome === 'normal' && cur.collected > 0 ? worthOf(cur) / cur.collected : 1;
-      const result = cur.collected > 0 && cur.hp !== 0 ? { ...r, shiftId: cur.id, collected: cur.collected / 1000, capacity: full / 1000,
+      const paidAcid = cur.collected > 0 && cur.hp !== 0;
+      let result = paidAcid ? { ...r, shiftId: cur.id, collected: cur.collected / 1000, capacity: full / 1000,
         amount: Math.round(r.amount * hazard * rich * 100 * cur.collected / per) / 100, ...(hazard > 1 ? { hazard } : {}), ...(rich > 1.004 ? { rich: Math.round(rich * 100) / 100 } : {}),
         ...(cur.sucked > 0 ? { sucked: cur.sucked / 1000 } : {}),
         ...(r.outcome === 'dud' && cur.collected < full ? { text: 'Mostly mud. The foreman pays for what you brought and questions your judgment.' } : {}) } : null;
@@ -822,6 +856,31 @@ export class Mines {
         const took = Math.floor(result.amount * 100 * TWIN_CUT) / 100;
         result.amount = Math.round((result.amount - took) * 100) / 100; result.twin = { took };
       }
+      // Paid Shaft 13 vapors steep any fossils already warming in Barn stalls before depositing a newly carried find.
+      let steeped = 0;
+      if (String(cur.shaft) === '13' && paidAcid) {
+        try { steeped = this.barn?.steepFossils?.(player.id) || 0; } catch { /* pay must not wait on the barn */ }
+      }
+      let fossilSaved = null, fossilLost = null;
+      if (cur.fossil?.carried && cur.hp !== 0 && this.barn?.layFossil) {
+        try {
+          const landed = this.barn.layFossil(player.id, cur.fossil);
+          fossilSaved = { kind: cur.fossil.kind, where: landed.where, id: landed.id };
+        } catch { /* pay must not wait on the barn */ }
+      } else if (cur.fossil?.carried && cur.hp === 0) {
+        fossilLost = cur.fossil.kind;
+      }
+      if (!result && fossilSaved) {
+        result = {
+          outcome: 'fossil', shiftId: cur.id, collected: 0, capacity: full / 1000, amount: 0,
+          title: fossilSaved.kind === 'amber' ? 'SOMETHING IN THE AMBER' : 'SOMETHING IN THE SHALE',
+          text: fossilSaved.where === 'farm'
+            ? 'No acid in the bucket, one heavy lump in your coat. Your Barn stalls were full, so GFR Farms put it on ice.'
+            : 'No acid in the bucket, one heavy lump in your coat. Payroll pays nothing for rocks. It is under a heat lamp in the Barn.',
+        };
+      }
+      if (result && fossilSaved) result.fossil = fossilSaved;
+      if (result && steeped > 0) result.fossilsSteeped = steeped;
       // However a purple shift ends, the bug drank: it goes home sick. The acid already in the bucket is paid as usual.
       // A held bug was not in the tunnels to drink; skip sickness so the hold is not also a health penalty.
       let sick = null; if (cur.purple && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { sick = this.barn?.fallSick?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
@@ -831,8 +890,8 @@ export class Mines {
       // hold — including a stolen bug the player benched after picking a new partner). Quitting, disconnecting, or
       // settling empty must not hand it back free.
       const leftover = !!this.anyHeesheeHold(player.id);
-      const shouldReturn = !!result && !!(cur.heesheeStolen || leftover);
-      cur = { ...cur, settlement: { shiftId: cur.id, result, reason: sick || taken ? null : result ? (r.outcome === 'dud' ? 'mud' : null) : cur.hp === 0 ? 'blackout' : 'quit', at: this.now(), ms: this.now() - cur.startedAt, ...(sick ? { sick } : {}), ...(taken ? { taken } : {}), ...(shouldReturn ? { heeshee: true } : {}) } };
+      const shouldReturn = paidAcid && !!(cur.heesheeStolen || leftover);
+      cur = { ...cur, settlement: { shiftId: cur.id, result, reason: sick || taken || fossilSaved ? null : paidAcid ? (r.outcome === 'dud' ? 'mud' : null) : cur.hp === 0 ? 'blackout' : 'quit', at: this.now(), ms: this.now() - cur.startedAt, ...(sick ? { sick } : {}), ...(taken ? { taken } : {}), ...(shouldReturn ? { heeshee: true } : {}), ...(fossilLost ? { fossilLost } : {}) } };
       this.commit(player.id, cur);
       if (shouldReturn) {
         try { this.barn?.releaseHeeshee?.(player.id); } catch { /* the receipt still returns it visually */ }
@@ -844,7 +903,7 @@ export class Mines {
       try { this.onShiftEnd?.(player.id, cur, cur.settlement); } catch { /* admin stats only */ }
     }
     const receipt = cur.settlement;
-    if (receipt.result) this.accounts.recordShift(player, { ...receipt.result, at: receipt.at, ms: receipt.ms });
+    if (receipt.result && receipt.result.outcome !== 'fossil') this.accounts.recordShift(player, { ...receipt.result, at: receipt.at, ms: receipt.ms });
     if (this.shouldTypingTest(cur, receipt)) this.foreman.scoldTyping(player.id, cur.id);
     else if (receipt.reason) this.foreman?.scold(player.id, receipt.reason, cur.id);
     this.commit(player.id, null, receipt);
@@ -872,13 +931,16 @@ export class Mines {
     this.dropSwarm(rec.loser);
     const next = { ...this.doc, active: { ...this.doc.active }, completed: { ...this.doc.completed }, raids: { ...this.doc.raids } };
     const lost = next.active[rec.loser], won = next.active[rec.winner];
-    let taken = 0, gained = 0;
+    let taken = 0, gained = 0, fossilLost = null, fossilStolen = null;
     if (lost && lost.id === rec.loserShift && lost.rulesVersion === 2 && !lost.settlement) {
       taken = lost.collected;
+      if (lost.fossil?.carried) fossilLost = lost.fossil.kind;
       delete next.active[rec.loser];
       const battle = rec.kind === 'battle';
       next.completed[rec.loser] = { shiftId: lost.id, reason: null, at: rec.at, ms: rec.at - lost.startedAt, pvp: rec.id,
+        ...(fossilLost ? { fossilLost } : {}),
         result: { outcome: battle ? 'defeated' : 'ambushed', shiftId: lost.id, amount: 0, collected: 0, capacity: cap(lost) / 1000,
+          ...(fossilLost ? { fossilLost } : {}),
           title: battle ? 'YOUR BUG LOST' : 'AMBUSHED',
           text: battle ? `${rec.winnerName}'s bug beat yours fair and square. They took your bucket${rec.tobacco?.length ? ' and your smokes' : ''}. Your bug will live. Your pride is on a feeding tube.`
             : `${rec.winnerName} crept up behind you in the dark. You never saw them. Payroll does not cover this.`,
@@ -886,9 +948,17 @@ export class Mines {
     }
     if (won && won.id === rec.winnerShift && won.rulesVersion === 2 && !won.settlement) {
       gained = Math.max(0, Math.min(taken, cap(won) - won.collected));
-      if (gained) next.active[rec.winner] = { ...won, collected: won.collected + gained, worth: worthOf(won) + worthOf(lost) * gained / taken }; // stolen acid is as rich as it was
+      const takeFossil = lost?.fossil?.carried && !won.fossil?.carried ? { ...lost.fossil, carried: true, stolenFrom: rec.loser } : null;
+      if (takeFossil) fossilStolen = takeFossil.kind;
+      if (gained || takeFossil) {
+        next.active[rec.winner] = {
+          ...won,
+          ...(gained ? { collected: won.collected + gained, worth: worthOf(won) + worthOf(lost) * gained / taken } : {}),
+          ...(takeFossil ? { fossil: takeFossil } : {}),
+        };
+      }
     }
-    const out = { acid: taken / 1000, gained: gained / 1000, spilled: (taken - gained) / 1000 };
+    const out = { acid: taken / 1000, gained: gained / 1000, spilled: (taken - gained) / 1000, ...(fossilLost ? { fossilLost } : {}), ...(fossilStolen ? { fossilStolen } : {}) };
     next.raids[rec.id] = out;
     const ids = Object.keys(next.raids); if (ids.length > 300) for (const id of ids.slice(0, ids.length - 300)) delete next.raids[id];
     this.store.saveDoc('mines', next); this.doc = next;
@@ -1067,7 +1137,7 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
   // The empty roll uses its own seed, so a window that does have bugs still rolls the same [3, 5] roster as before.
   const count = empty ? 0 : Math.min(WILDS_A_DAY[0] + pick(WILDS_A_DAY[1] - WILDS_A_DAY[0] + 1), spots.length), tier = shift.tier || 1;
   // First how rare (WILD_ODDS; a rare only on a day rough enough), then a species of that rarity not yet out today.
-  const left = Object.fromEntries([1, 2, 3].map((rarity) => [rarity, ROSTER.filter((bug) => rarityOf(bug.id) === rarity && bug.id !== STEEZE_ID && bug.id !== TURKEY_LOUSE_ID)]));
+  const left = Object.fromEntries([1, 2, 3].map((rarity) => [rarity, ROSTER.filter((bug) => rarityOf(bug.id) === rarity && bug.id !== STEEZE_ID && bug.id !== TURKEY_LOUSE_ID && !isExtinct(bug.id))]));
   const species = (at = tier, roll01 = random, choose = pick) => {
     const odds = wildOdds(at), open = [1, 2, 3].filter((rarity) => left[rarity].length && odds[rarity] > 0);
     let roll = roll01() * open.reduce((sum, rarity) => sum + odds[rarity], 0);

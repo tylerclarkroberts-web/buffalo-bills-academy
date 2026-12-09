@@ -1,48 +1,75 @@
-// Bug types: what a species is, what it beats and what beats it. One relation does all of it: a type "beats" three
-// others, which means its hits land harder on them and theirs land softer on it (EDGE). Nine types, and every one
-// beats three and loses to three. Six are everyday: among themselves each beats two and loses to two. Fire, Sonic and
-// Water each beat two of those six and one another in a ring (Water puts out Fire, nobody sings in a Fire, and sound
-// carries in Water).
+// Bug types: what a species is, what it beats and what beats it. One relation does all of it: a type "beats" four
+// others, which means its hits land harder on them and theirs land softer on it (EDGE). Twelve types, and every one
+// beats four and loses to four. Six are everyday: among themselves each beats two and loses to two. Fire, Sonic and
+// Water each beat two of those six and one another in a ring. Stone, Amber and Abyss are the Ancient Triad (extinct
+// Shaft 13 species): each beats one another in a ring plus three modern types, and loses to the other three.
+export const MODERN_TYPES = ['flier', 'brawler', 'shell', 'toxic', 'ambush', 'dazzle', 'fire', 'sonic', 'water'];
+export const ANCIENT_TYPES = ['stone', 'amber', 'abyss'];
+
 export const TYPES = {
-  flier: { name: 'Flier', color: '#8fc7ff', beats: ['brawler', 'toxic', 'fire'] },
-  brawler: { name: 'Brawler', color: '#e0a060', beats: ['shell', 'dazzle', 'fire'] },
-  shell: { name: 'Shell', color: '#9aa6b8', beats: ['toxic', 'dazzle', 'sonic'] },
-  toxic: { name: 'Toxic', color: '#9be36a', beats: ['ambush', 'brawler', 'sonic'] },
-  ambush: { name: 'Ambush', color: '#c9a37a', beats: ['flier', 'shell', 'water'] },
-  dazzle: { name: 'Dazzle', color: '#f0a8ff', beats: ['ambush', 'flier', 'water'] },
-  fire: { name: 'Fire', color: '#ff7a3a', beats: ['shell', 'ambush', 'sonic'] },
-  sonic: { name: 'Sonic', color: '#ffe27a', beats: ['flier', 'dazzle', 'water'] },
-  water: { name: 'Water', color: '#3fd0c0', beats: ['brawler', 'toxic', 'fire'] },
+  flier: { name: 'Flier', color: '#8fc7ff', beats: ['brawler', 'toxic', 'fire', 'abyss'] },
+  brawler: { name: 'Brawler', color: '#e0a060', beats: ['shell', 'dazzle', 'fire', 'stone'] },
+  shell: { name: 'Shell', color: '#9aa6b8', beats: ['toxic', 'dazzle', 'sonic', 'abyss'] },
+  toxic: { name: 'Toxic', color: '#9be36a', beats: ['ambush', 'brawler', 'sonic', 'amber'] },
+  ambush: { name: 'Ambush', color: '#c9a37a', beats: ['flier', 'shell', 'water', 'abyss'] },
+  dazzle: { name: 'Dazzle', color: '#f0a8ff', beats: ['ambush', 'flier', 'water', 'amber'] },
+  fire: { name: 'Fire', color: '#ff7a3a', beats: ['shell', 'ambush', 'sonic', 'amber'] },
+  sonic: { name: 'Sonic', color: '#ffe27a', beats: ['flier', 'dazzle', 'water', 'stone'] },
+  water: { name: 'Water', color: '#3fd0c0', beats: ['brawler', 'toxic', 'fire', 'stone'] },
+  stone: { name: 'Stone', color: '#b8956a', beats: ['amber', 'fire', 'toxic', 'dazzle'] },
+  amber: { name: 'Amber', color: '#ffae2b', beats: ['abyss', 'flier', 'ambush', 'shell'] },
+  abyss: { name: 'Abyss', color: '#6b7cff', beats: ['stone', 'brawler', 'water', 'sonic'] },
 };
 /** Why each type beats what it beats. */
 export const WHY = {
   'flier>brawler': 'Jaws are no use on something that will not land.',
   'flier>toxic': 'A spray only works on what stays in range.',
   'flier>fire': 'It leaves. Fire cannot follow.',
+  'flier>abyss': 'A two-metre sea scorpion still cannot reach three feet off the ground.',
   'brawler>shell': 'Horns are for getting under a shell and tipping it over.',
   'brawler>dazzle': 'It charges head down. It sees nothing. It arrives anyway.',
   'brawler>fire': 'It stamps it out.',
+  'brawler>stone': 'Heavy horns and a bad attitude are just a pickaxe with legs.',
   'shell>toxic': 'Spit, stink and spray run off a good shell.',
   'shell>dazzle': 'It pulls its head in and waits for the show to end.',
   'shell>sonic': 'It cannot hear you in there.',
+  'shell>abyss': 'Sea scorpions cracked soft mud-grubs. Modern beetle plate will not give.',
   'toxic>ambush': 'An ambusher eats what it catches. That was the mistake.',
   'toxic>brawler': 'Size is no defence against chemistry.',
   'toxic>sonic': 'You have to breathe in to sing.',
+  'toxic>amber': 'Solvent eats tree sap right down to what was hiding inside.',
   'ambush>flier': 'Mantises take flying insects out of the air for a living.',
   'ambush>shell': 'It waits by the one gap in the armour. It has all day.',
   'ambush>water': 'Something is always waiting at the edge of a pond.',
+  'ambush>abyss': 'Big claws swing wide. Something patient slips right behind the hinge.',
   'dazzle>ambush': 'A sudden eyespot ruins a patient hunter\'s whole afternoon.',
   'dazzle>flier': 'Fliers go to the light. They have never once learned.',
   'dazzle>water': 'Water bugs fly to lights too. They are known for it.',
+  'dazzle>amber': 'Clear amber acts like a lens. The flash cooks everything inside.',
   'fire>shell': 'A shell is also an oven.',
   'fire>ambush': 'The leaf it was hiding on is gone.',
   'fire>sonic': 'Nobody sings in a fire.',
+  'fire>amber': 'Fossil resin burns like a pine torch. Always has.',
   'sonic>flier': 'Hard to fly through a noise like that.',
   'sonic>dazzle': 'It does not need to see you.',
   'sonic>water': 'Sound carries further in water. There is nowhere to hide from it.',
+  'sonic>stone': 'Hit the right pitch and old shale splits straight along the seam.',
   'water>brawler': 'It cannot charge what it cannot stand on.',
   'water>toxic': 'It dilutes.',
   'water>fire': 'Obviously.',
+  'water>stone': 'Drip on a rock long enough and you win. Water has the time.',
+  'stone>amber': 'Half a ton of shale cracks resin like peanut brittle.',
+  'stone>fire': 'Rock does not burn. It was already underground when trees were invented.',
+  'stone>toxic': 'Try poisoning a slab of limestone. We will wait.',
+  'stone>dazzle': 'Trilobite eyes are made of solid calcite. A light show does nothing to them.',
+  'amber>abyss': 'Tree pitch does not dissolve. Once you are stuck in it, you stay stuck for ninety million years.',
+  'amber>flier': 'Every museum piece of amber has a flying bug stuck in it. They never look before landing.',
+  'amber>ambush': 'Hold perfectly still on a pine trunk for twenty minutes and see what drips on you.',
+  'amber>shell': 'Armour does not help when all six legs are glued to the floor.',
+  'abyss>stone': 'Four hundred million years of salt water wears any rock flat.',
+  'abyss>brawler': 'You do not out-wrestle an eight-foot scorpion with claws the size of bolt cutters.',
+  'abyss>water': 'Today\'s pond bugs are swimming in its old dining room.',
+  'abyss>sonic': 'Click all you want down in the mud. Nothing down there has ears.',
 };
 
 // Each species' type rests on its fact sheet (server/engine/bugs.js): how it moves, what it is covered in, what it
@@ -63,15 +90,33 @@ const SPECIES = {
   dryococelus: ['shell', 4], megachile: ['flier', 4], meganeura: ['ambush', 4],
   steeze: ['dazzle', 2],
   menacanthus: ['toxic', 3],
+  arthropleura: ['stone', 3], isotelus: ['stone', 3], hallucigenia: ['stone', 3],
+  titanomyrma: ['amber', 3], pseudopulex: ['amber', 3], chimerarachne: ['amber', 3],
+  jaekelopterus: ['abyss', 3], pulmonoscorpius: ['abyss', 3], anomalocaris: ['abyss', 3],
 };
 // 4 legendary: thought extinct and found again. Two more stat points than a common, never in an egg or the day's
 // ordinary wild bugs, and only one of each alive in the whole Academy at a time (server/mines.js LEGEND_DAYS).
 export const RARITY = { 1: { name: 'Common', mark: '●' }, 2: { name: 'Uncommon', mark: '◆' }, 3: { name: 'Rare', mark: '★' }, 4: { name: 'Legendary', mark: '✦' } };
 export const LEGENDARY = 4;
+export const EXTINCT_FOSSIL = {
+  arthropleura: 'stone',
+  isotelus: 'stone',
+  hallucigenia: 'stone',
+  jaekelopterus: 'stone',
+  pulmonoscorpius: 'stone',
+  anomalocaris: 'stone',
+  titanomyrma: 'amber',
+  pseudopulex: 'amber',
+  chimerarachne: 'amber',
+};
+export const EXTINCT_IDS = Object.keys(EXTINCT_FOSSIL);
+export const isExtinct = (species) => Object.hasOwn(EXTINCT_FOSSIL, species);
+export const fossilKindOf = (species) => EXTINCT_FOSSIL[species] || null;
 export const typeOf = (species) => SPECIES[species]?.[0] || null;
 export const rarityOf = (species) => SPECIES[species]?.[1] || 1;
 /** The types some species has: the ones worth naming on a card or a chart. */
 export const LIVE_TYPES = Object.keys(TYPES).filter((type) => Object.values(SPECIES).some(([t]) => t === type));
+export const BOUNTY_TYPES = MODERN_TYPES.filter((type) => LIVE_TYPES.includes(type));
 /** 1 if a bug of type `a` beats one of type `b`, -1 if it is the other way round, 0 if neither. */
 export const edge = (a, b) => (TYPES[a]?.beats.includes(b) ? 1 : TYPES[b]?.beats.includes(a) ? -1 : 0);
 /** The types that beat `type`, by key. */

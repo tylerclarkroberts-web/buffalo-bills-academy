@@ -13,7 +13,7 @@ test('Stage I art matches the original pre-retro sprites at Lv 1, 3 and 10', () 
   for (const b of bugs) {
     for (const lv of [1, 3, 10]) for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(b, lv, fine, 0)));
   }
-  assert.equal(h.digest('hex'), 'c15edcf04c640fab507b5e290e4775ac8b720bbc');
+  assert.equal(h.digest('hex'), '839a5625673520103823fd239f9ff61e0f66ffb3');
 });
 
 test('holometabolous species still switch from a larva at Lv 1 to an adult pose by Lv 3', () => {

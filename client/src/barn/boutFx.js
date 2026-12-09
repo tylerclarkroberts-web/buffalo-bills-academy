@@ -2,7 +2,7 @@
 // Stadium camera pans/zooms, hit-stop freeze frames, ranged beams/waves/flames, jaws/horns/shadow ambushes,
 // and status props. planBout() and locate() are pure (and tested); drawBout() paints one frame at time t.
 import { BY_ID } from '../../../server/engine/creatures.js';
-import { TYPES } from '../../../server/engine/bug-types.js';
+import { TYPES, isExtinct, typeOf } from '../../../server/engine/bug-types.js';
 import { spriteCanvas, bugScale, fineFor, SPRITE } from './sprite.js';
 import { beatOf } from './botchedArt.js';
 
@@ -21,13 +21,13 @@ export const STYLES = {
   showman:  { name: 'Showman',  approach: 720, sound: 'dash' },
 };
 const BY_STYLE = {
-  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura'],
-  hopper:   ['bocydium', 'umbonia', 'graphocephala', 'sagra', 'halobates', 'micronecta'],
+  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura', 'titanomyrma'],
+  hopper:   ['bocydium', 'umbonia', 'graphocephala', 'sagra', 'halobates', 'micronecta', 'pseudopulex'],
   charger:  ['ceroplophana', 'phanaeus', 'lamprima', 'macrodontia', 'onymacris', 'trachelophorus', 'pyrrhocoris', 'gromphadorhina', 'gryllotalpa', 'dytiscus', 'phloeodes', 'dasymutilla'],
-  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis'],
+  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris'],
   sprayer:  ['brachinus', 'pheropsophus', 'peruphasma'],
-  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus'],
-  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus'],
+  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus'],
+  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia'],
   showman:  ['steeze'],
 };
 export const STYLE_OF = Object.fromEntries(Object.entries(BY_STYLE).flatMap(([style, ids]) => ids.map((id) => [id, style])));
@@ -57,6 +57,8 @@ const fill = (line, bout) => line.replaceAll('{a}', bout.you.name).replaceAll('{
 const pick = (list, seed) => list[hash(seed) % list.length];
 const INTROS = ['{a} squares up to {b}.', '{a} and {b} circle the bottle caps.', 'Someone in the rafters bangs a spoon on a jar.',
   '{b} has said something about {a}\'s antennae.', 'The barn goes quiet. A chicken leaves.', '{a} touches the twine for luck. The twine does nothing.'];
+const EXTINCT_INTROS = [...INTROS, 'Something 300 million years old steps into four bottle caps.',
+  'Payroll maintains {a} and {b} are both ordinary beetles.', 'The barn floorboards creak under the Carboniferous corner.'];
 const VERDICTS = {
   won: ['{a} wins! A ribbon for the stall.', '{a} wins and takes a slow lap of the bottle caps.', '{a} wins. {b} is suddenly very interested in the ceiling.'],
   lost: ['{b} wins. {a} will sulk about it.', '{b} wins. {a} says it slipped on some straw.', '{b} wins. {a} demands a rematch from the floor.'],
@@ -69,7 +71,7 @@ const VERDICTS_FORFEIT = {
 const MINE_SIGNS = ['DO NOT LICK THE WALLS', 'FOREMAN NOT LIABLE', 'ACID IS NOT A SNACK', 'NO REFUNDS UNDERGROUND', 'RING: 4 BOTTLE CAPS, BORROWED'];
 const SIGNS = ['NO REFUNDS', 'DO NOT FEED THE FIGHTERS', 'NOT LIABLE FOR STINGS', 'NO FLYING OVER THE ROPES', 'RING: 4 BOTTLE CAPS'];
 const seedOf = (bout) => bout.id || bout.seed || bout.at || 'bout';
-export const introLine = (bout) => fill(pick(INTROS, `${seedOf(bout)}:intro`), bout);
+export const introLine = (bout) => fill(pick(isExtinct(bout.you?.species) || isExtinct(bout.them?.species) ? EXTINCT_INTROS : INTROS, `${seedOf(bout)}:intro`), bout);
 export const verdictLine = (bout) => {
   const forfeited = bout.reason === 'forfeit' || bout.over?.reason === 'forfeit';
   const list = forfeited && VERDICTS_FORFEIT[bout.result] ? VERDICTS_FORFEIT[bout.result] : VERDICTS[bout.result] || VERDICTS.draw;
@@ -921,6 +923,11 @@ export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
     }
     const w = worn[s], [tx, ty] = toward(s);
     if (w.thorns) drawThorns(x, p, size * scale[s], u, t, w.thorns);
+    if (!reduced && !ended && isExtinct(F[s]?.species) && R() < dt / 190) {
+      const tName = typeOf(F[s].species);
+      const col = tName === 'amber' ? '#ffb830' : tName === 'abyss' ? '#38b6d6' : '#e06848';
+      spawn(fx, 1, () => ({ kind: 'px', color: col, x: p.x + (R() - 0.5) * size * 0.56, y: p.y - p.alt - size * (0.1 + R() * 0.25), vx: (R() - 0.5) * size * 0.08, vy: -size * (0.28 + R() * 0.16), life: 680, size: u * 2 }));
+    }
     drawFighter(x, F[s], p, size * scale[s], s, t);
     if (w.steam) drawPressure(x, p.x + tx * size * 0.28, p.y - p.alt + ty * size * 0.28, size, t);
     if (w.parry) { const a0 = Math.atan2(ty, tx); x.strokeStyle = EFFECT_COLOR.parry; x.globalAlpha = 0.65 + 0.25 * Math.sin(t / 110); x.lineWidth = u * 2; x.beginPath(); x.arc(p.x, p.y - p.alt, size * 0.46, a0 - 0.75, a0 + 0.75); x.stroke(); x.globalAlpha = 1; }

@@ -110,19 +110,22 @@ Bugs grow slightly through level 10, with shared size and equipped-art scaling a
 
 ## Types
 
-Every species has a type, taken from its fact sheet (`server/engine/bug-types.js`). There are nine, and each beats three of the others and loses to three. Flier, Brawler, Shell, Toxic, Ambush and Dazzle are the everyday six; Fire, Sonic and Water each beat two of those and one another in a ring. Fifty-two species, five to seven in each type.
+Every species has a type, taken from its fact sheet (`server/engine/bug-types.js`). There are twelve, and each beats four of the others and loses to four. Flier, Brawler, Shell, Toxic, Ambush and Dazzle are the everyday six; Fire, Sonic and Water each beat two of those six and one another in a ring; Stone, Amber and Abyss form the **Ancient Triad** (`Stone > Amber > Abyss > Stone`), each beating three modern types and losing to three without altering any modern-vs-modern pairing. Sixty-six species in all, including nine Rare extinct species (*Arthropleura*, *Isotelus rex*, *Hallucigenia*, *Titanomyrma*, *Pseudopulex*, *Chimerarachne*, *Jaekelopterus*, *Pulmonoscorpius*, *Anomalocaris*) that hatch exclusively from deep Shaft 13 fossils and amber lumps (`5 days` for Amber, `6 days` for Stone; heat-lamp warming shaves `2 hours` and paid Shaft 13 shifts steep stalled fossils by `4 hours`, down to a `3-day` floor). Ancient types are excluded from the Foreman's 9-type daily bounty rotation (`BOUNTY_TYPES`).
 
 | Type | Beats | Loses to |
 | --- | --- | --- |
-| Flier | Brawler, Toxic, Fire | Ambush, Dazzle, Sonic |
-| Brawler | Shell, Dazzle, Fire | Flier, Toxic, Water |
-| Shell | Toxic, Dazzle, Sonic | Brawler, Ambush, Fire |
-| Toxic | Ambush, Brawler, Sonic | Shell, Flier, Water |
-| Ambush | Flier, Shell, Water | Toxic, Dazzle, Fire |
-| Dazzle | Ambush, Flier, Water | Brawler, Shell, Sonic |
-| Fire | Shell, Ambush, Sonic | Flier, Brawler, Water |
-| Sonic | Flier, Dazzle, Water | Shell, Toxic, Fire |
-| Water | Brawler, Toxic, Fire | Ambush, Dazzle, Sonic |
+| Flier | Brawler, Toxic, Fire, Abyss | Ambush, Dazzle, Sonic, Amber |
+| Brawler | Shell, Dazzle, Fire, Stone | Flier, Toxic, Water, Abyss |
+| Shell | Toxic, Dazzle, Sonic, Abyss | Brawler, Ambush, Fire, Amber |
+| Toxic | Ambush, Brawler, Sonic, Amber | Shell, Flier, Water, Stone |
+| Ambush | Flier, Shell, Water, Abyss | Toxic, Dazzle, Fire, Amber |
+| Dazzle | Ambush, Flier, Water, Amber | Brawler, Shell, Sonic, Stone |
+| Fire | Shell, Ambush, Sonic, Amber | Flier, Brawler, Water, Stone |
+| Sonic | Flier, Dazzle, Water, Stone | Shell, Toxic, Fire, Abyss |
+| Water | Brawler, Toxic, Fire, Stone | Ambush, Dazzle, Sonic, Abyss |
+| Stone | Amber, Fire, Toxic, Dazzle | Abyss, Brawler, Sonic, Water |
+| Amber | Abyss, Flier, Ambush, Shell | Stone, Dazzle, Fire, Toxic |
+| Abyss | Stone, Brawler, Water, Sonic | Amber, Ambush, Flier, Shell |
 
 A move's type (`move.moveType`) determines matchup effectiveness against the defender's species type (`EDGE` and `moveTypeEdge` in `server/engine/bug-types.js`): `2×` (`EDGE.strong`) against beaten types and `0.5×` (`EDGE.weak`) when resisted. Most species gain an off-type **coverage** move at level 4 to answer natural weaknesses, and there are no invisible Type Perks (`PERK` retired): every species identity sits in its stats, move kit, move types and visible Species Trait. Over every pairing at level 5, the type with the species edge wins ~88–90% of fights, and `line()` reflects the full simultaneous ruleset so stakes and win XP stay fair. One exception, from its trait: there is no edge either way between a fire ant and a Water bug or Water move, because fire ants raft.
 

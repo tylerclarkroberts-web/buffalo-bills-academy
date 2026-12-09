@@ -10,7 +10,7 @@ export const MINE_ITEMS = [
   { id: 'mine-shopvac', name: 'Shop-Vac', price: 5000, emoji: '🌪️', rate: 10, desc: 'Fills the bucket ten times as fast. Dale says it is cheating. Dale also owns one.' },
   { id: 'mine-headlamp', name: 'Headlamp Helmet', price: 3500, emoji: '⛑️', lamp: true, desc: 'A helmet with a real flashlight taped to it. You can see down the tunnel. The tunnel can see you.' },
   { id: 'mine-nephew', name: 'The Foreman\'s Nephew', price: 2500, emoji: '🧒', pix: 'nephew', nephew: true, desc: 'Works one shift a day for you, on his own. He is twelve. He is not good at it. The Foreman keeps the hiring fee.' },
-  { id: 'mine-permit13', name: 'Shaft 13 Permit', price: 3000, emoji: '🎟️', desc: 'Laminated in red. Shafts 8 through 12 were bricked over after the incident. Shaft 13 bleeds red light, the roof comes down, the worms bite even on a quiet day, and the acid pays ×3. $40 a ride.' },
+  { id: 'mine-permit13', name: 'Shaft 13 Permit', price: 3000, emoji: '🎟️', desc: 'Laminated in red. Shafts 8 through 12 were bricked over in \'94 after the crew hit hot pitch and something ate the county inspector\'s boot. Shaft 13 was drilled sideways under the seal: red light, loose roof, mean worms, old stone in the walls, and acid at ×3. $40 a ride.' },
 ].map(item);
 
 // Mech parts. Sold by the specialist at the Bug Center, not on the store's shelves, and fitted to a bug he has already
@@ -40,4 +40,14 @@ export const MINER_HP = 100, HARM = { cave: 35, worm: 3, acid: 5, acidReach: 0.8
 export const SHAFTS = [
   { id: '7', name: 'SHAFT 7', quality: 1, fare: 0, dark: 0, cells: 2, pools: 8 },
   { id: '13', name: 'SHAFT 13', quality: 3, fare: 40, dark: 1, caveIn: 10, cells: 4, pools: 10, permit: 'mine-permit13' },
+];
+
+// Feature gate: keep Shaft 13 sealed from players until we are ready to open it.
+// Flip SHAFT_13_OPEN to true (or set SHAFT_13_OPEN=1 in env) to put the permit on sale and open the lift.
+export const SHAFT_13_OPEN = false;
+export const SHAFT_13_SEALED_TAG = 'CLOSED FOR "SAFETY"';
+export const SHAFT_13_SEALED_LINES = [
+  'PAYROLL TAPED OVER THE BUTTON. NOBODY IS ALLOWED TO ASK ABOUT THE INSPECTOR\'S BOOT.',
+  'CLOSED FOR "SAFETY." YOU CAN HEAR SOMETHING SCRATCHING BEHIND THE \'94 MASONRY.',
+  'SEALED BY ORDER OF THE FOREMAN. HE SAYS THERE IS NOTHING IN THE SHALE. HE SAYS IT TOO FAST.',
 ];

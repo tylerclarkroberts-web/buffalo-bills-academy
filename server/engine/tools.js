@@ -40,6 +40,9 @@ export const SPECIES_TOOL = {
   phloeodes: 'doublejack', photuris: 'canary', arachnocampa: 'carbide', myrmeleon: 'scaling', odontomachus: 'pollpick',
   dasymutilla: 'tamper', peruphasma: 'drillsteel', ampulex: 'dolly', colobopsis: 'plunger', dryococelus: 'pickaxe',
   megachile: 'sledge', meganeura: 'drillsteel', menacanthus: 'spoon',
+  arthropleura: 'dolly', isotelus: 'rocker', titanomyrma: 'doublejack',
+  pseudopulex: 'moil', jaekelopterus: 'orehook', pulmonoscorpius: 'gad',
+  hallucigenia: 'scaling', chimerarachne: 'canary', anomalocaris: 'riffle',
 };
 /** The tool a species carries, or null (a photo bug, or one added without one yet). */
 export const toolFor = (species) => (TOOLS[SPECIES_TOOL[species]] ? { id: SPECIES_TOOL[species], ...TOOLS[SPECIES_TOOL[species]] } : null);

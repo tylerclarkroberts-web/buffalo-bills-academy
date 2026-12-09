@@ -677,6 +677,8 @@ export class Pvp {
     const won = viewer ? rec.winner === viewer : true;
     return { id: rec.id, kind: rec.kind, won, winner: rec.winnerName, loser: rec.loserName, cash: rec.paid ?? rec.cash, cashCapped: !!rec.cashCapped,
       acid: rec.mines?.acid ?? 0, gained: rec.mines?.gained ?? 0, spilled: rec.mines?.spilled ?? 0,
+      ...(rec.mines?.fossilStolen ? { fossilStolen: rec.mines.fossilStolen } : {}),
+      ...(rec.mines?.fossilLost ? { fossilLost: rec.mines.fossilLost } : {}),
       tobacco: (rec.shop?.moved || []).map((id) => ITEM[id]?.name || id), smoked: (rec.shop?.smoked || []).map((id) => ITEM[id]?.name || id),
       ...(rec.bugs ? { winnerBug: rec.bugs.winnerBug || null, loserBug: rec.bugs.loserBug || null, fainted: !!rec.barn?.loser?.fainted, bugXp: (won ? rec.barn?.winner?.xp : rec.barn?.loser?.xp) || 0 } : {}) };
   }
