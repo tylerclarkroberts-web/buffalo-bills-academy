@@ -9,7 +9,7 @@ import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, 
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
-import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, sealIndoors } from '../../../../server/elhalo/map.js';
+import { BOUNDS, ELOTE, BUFADORA, FORT_BARRELS, truckGround, groundAt, collide, stepBody, ceilingAt, fortStairOnly, wallDist, creekX, canyonSpanX, sealIndoors } from '../../../../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, ELOTE_LINES } from '../../../../server/elhalo/critters.js';
 import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.js'; // the touch pad's extras
 import { createAudio } from './audio.js';
@@ -1343,14 +1343,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     river.visible = true;
     const n = touch ? 10 : 22;
+    const spanZ = BOUNDS.z1 - BOUNDS.z0 - 16;
     for (let i = 0; i < n; i++) {
       const h = makeWaterHorse();
       h.scale.setScalar(3.4);
       const side = i % 2 === 0 ? 1 : -1;
-      const z = BOUNDS.z0 + 8 + (Math.abs(i * 9 + 3) % 104);
-      h.position.set(side * 22.4, 11 + (i % 5) * 1.8, z);
+      const z = BOUNDS.z0 + 8 + ((i * 11 + 3) % spanZ);
+      const [wx0, wx1] = canyonSpanX(z);
+      const wallX = side > 0 ? wx1 - 0.8 : wx0 + 0.8;
+      h.position.set(wallX, 11 + (i % 5) * 1.8, z);
       h.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      h.userData = { ...h.userData, side, z0: z, born: t, phase: i * 0.4 };
+      h.userData = { ...h.userData, side, wallX, z0: z, born: t, phase: i * 0.4 };
       scene.add(h); horses.push(h);
     }
   }
@@ -1369,7 +1372,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       // pour down the canyon wall, then gallop along the swollen creek
       const fall = Math.min(1, age / 1.1);
       const gy = groundAt(creekX(h.userData.z0), h.userData.z0, 40) + 0.5;
-      const wallX = h.userData.side * 23.2;
+      const wallX = h.userData.wallX ?? (h.userData.side * 23.2);
       const cx = creekX(h.userData.z0 + age * 14);
       h.position.x = wallX + (cx - wallX) * Math.min(1, fall * 1.2);
       h.position.y = 16 * (1 - fall) + gy * fall + Math.sin((now / 180) + h.userData.phase) * 0.25;
