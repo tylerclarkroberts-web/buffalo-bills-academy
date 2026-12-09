@@ -49,6 +49,7 @@ import { Pvp, PVP } from './pvp.js';
 import { ElHalo } from './elhalo/index.js';
 import { Bichos, bichosTurns } from './bichos/index.js';
 import { Colonia, coloniaTurns } from './colonia/index.js';
+import { Throwdown } from './throwdown/index.js';
 import { Party, partyTurns } from './party/index.js';
 import { loadCast } from './party/cast.js';
 import { partyGate } from './party/gate.js';
@@ -195,6 +196,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   slack.scumSource = { all: () => Object.values(scum.doc?.tables || {}) };
   scum.onChange = (t, actorId) => { slack.scumChanged(t, actorId); alerts.observe('scum', t, actorId); };
   // Colonia (free grid conquest; 24-hour goes). COLONIA_TICK_MS=0 lets tests drive the clock.
+  const throwdown = new Throwdown({ store: service.store, barn, now: service.now });
   const colonia = new Colonia({ store: service.store, barn, accounts: service.accounts, now: service.now, tickMs: env.COLONIA_TICK_MS !== undefined ? Number(env.COLONIA_TICK_MS) : 30000 });
   const unregisterColoniaTurns = registerTurnSource({ game: 'colonia', list: (player) => Object.values(colonia.doc.tables).flatMap((t) => coloniaTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ code: t.code, name: t.name, path: `/colonia/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline }))) });
@@ -544,6 +546,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   pvp.exempt = (pid) => elhalo.current.has(pid); // in the El Halo room the mine heartbeat is held on purpose: not idle
   bichos.mount(api, needPlayer, wrap);
   colonia.mount(api, needPlayer, wrap);
+  throwdown.mount(api, needPlayer, wrap);
   api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
   party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
@@ -898,5 +901,5 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
   const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, party, alerts, installBonus, npcs };
+  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, npcs };
 }
