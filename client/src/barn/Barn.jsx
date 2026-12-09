@@ -395,7 +395,7 @@ const STANCE_SHORT = {
   defensive: '−8% attack damage dealt and taken.',
 };
 
-/** Combat: visible stats, stance, and 6-to-4 active ring move loadout. */
+/** Combat: visible stats, stance, and active ring move loadout (up to 6 unlocked moves). */
 function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear }) {
   const [openMove, setOpenMove] = useState(null);
   const c = pen.combat;
@@ -436,7 +436,7 @@ function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear }
       {draft && <div className="barn-row"><button className="btn small primary" onClick={save} data-test="battle-save">Save setup</button><button className="btn small ghost" onClick={() => setDraft(null)}>Discard</button></div>}
       {locked && <p className="small muted">Cancel your posted bout to change this.</p>}
     </fieldset>
-    <p className="small muted bs-combat-note">Ring deck · <b>{equipped.length}/{LOADOUT_MAX}</b></p>
+    <p className="small muted bs-combat-note">Ring deck · <b>{equipped.length}/{allMoves.filter((m) => m.unlocked).length}</b></p>
     <ul className="bs-moves">
       {allMoves.map((a) => {
         const isEq = equipped.includes(a.id);

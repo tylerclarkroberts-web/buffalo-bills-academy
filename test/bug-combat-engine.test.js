@@ -30,11 +30,11 @@ test('every species has four species moves at 1/1/4/10 plus two coach moves and 
   assert.throws(() => movesFor('unknown', 10), /Unknown bug/);
 });
 
-test('smart default 4-move loadout and combatStats level curve stay valid and capped at Lv 30', () => {
+test('smart default 6-move loadout and combatStats level curve stay valid and capped at Lv 30', () => {
   assert.deepEqual(battleFor('ceroplophana', 1).moves, ['basic', 'technique', 'parry', 'interrupt']);
-  assert.deepEqual(battleFor('ceroplophana', 6).moves, ['basic', 'coverage', 'technique', 'parry']);
-  assert.deepEqual(battleFor('ceroplophana', 10, 0, { stance: 'defensive', moves: [] }), { stance: 'defensive', moves: ['basic', 'coverage', 'capstone', 'technique'], specials: ['technique', 'coverage', 'capstone'] });
-  assert.deepEqual(battleFor('ceroplophana', 4, 0, { stance: 'constructor', specials: ['capstone', 'basic'] }), { stance: 'balanced', moves: ['basic', 'coverage', 'technique', 'parry'], specials: ['technique', 'coverage'] });
+  assert.deepEqual(battleFor('ceroplophana', 6).moves, ['basic', 'technique', 'coverage', 'parry', 'interrupt']);
+  assert.deepEqual(battleFor('ceroplophana', 10, 0, { stance: 'defensive', moves: [] }), { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'capstone', 'parry', 'interrupt'], specials: ['technique', 'coverage', 'capstone'] });
+  assert.deepEqual(battleFor('ceroplophana', 4, 0, { stance: 'constructor', specials: ['capstone', 'basic'] }), { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt'], specials: ['technique', 'coverage'] });
   assert.deepEqual(battleFor('ceroplophana', 3, 3).specials, ['technique', 'coverage'], 'a move learned on the old schedule stays learned');
   assert.deepEqual(combatStats(1), { maxHp: 118, damageMultiplier: 1, statScale: 1 });
   assert.deepEqual(combatStats(3), { maxHp: 129, damageMultiplier: 1.078, statScale: 1.03 });

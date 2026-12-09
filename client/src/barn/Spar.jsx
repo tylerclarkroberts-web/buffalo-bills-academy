@@ -275,7 +275,7 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
             </div>
             <div className="spar-deck" data-test="spar-deck">
               <div className="spar-deck-head small">
-                <span>Ring deck ({customMoves.length}/{LOADOUT_MAX})</span>
+                <span>Ring deck ({customMoves.length}/{cornerMoves.filter((m) => m.unlocked).length})</span>
               </div>
               <div className="spar-deck-pills" role="group" aria-label="Practice ring deck">
                 {cornerMoves.map((m) => {

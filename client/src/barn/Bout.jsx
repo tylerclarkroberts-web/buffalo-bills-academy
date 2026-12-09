@@ -294,7 +294,7 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
       const cur = keyRef.current;
       if (cur.deck !== 'fight') return;
-      if (e.key >= '1' && e.key <= '4') {
+      if (e.key >= '1' && e.key <= '6') {
         const m = cur.allMoves[Number(e.key) - 1];
         if (!m) return;
         e.preventDefault();
@@ -352,7 +352,7 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
                   onClick={() => pickMove(m)}
                   onMouseEnter={() => inspect(m.id)} onFocus={() => inspect(m.id)} data-test={`bout-move-${m.id}`}>
                   <div className="bout-move-top">
-                    <span className="bout-move-title">{idx < 4 && <kbd className="bout-key" aria-hidden="true">{idx + 1}</kbd>}<b>{m.name}</b></span>
+                    <span className="bout-move-title">{idx < 6 && <kbd className="bout-key" aria-hidden="true">{idx + 1}</kbd>}<b>{m.name}</b></span>
                     <span className="bout-move-meta">
                       {m.priority > 0 && <em className="bout-prio">+{m.priority}</em>}
                       {m.moveType && <TypeChip type={m.moveType} small />}

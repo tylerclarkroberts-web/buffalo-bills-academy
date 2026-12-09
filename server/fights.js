@@ -1,7 +1,7 @@
 // Live simultaneous-round fights. The Barn and the mine hand two fighters here and get the same fight back:
 // both sides lock one move per round, then act together by Priority + Speed. Unwatched corners use their bug's pick.
 import { startBout, stepBout, nextMove, cooldowns, odds, line, tellDue, canSwap, GRIT_MAX } from './engine/bout.js';
-import { traitFor } from './engine/bug-combat.js';
+import { traitFor, LOADOUT_MAX } from './engine/bug-combat.js';
 import { matchupTag, squadMatchupTag } from './engine/bug-types.js';
 
 export const FIGHT = {
@@ -165,7 +165,7 @@ export class Fights {
     const mySp = fight.fighters[i]?.species, foeSp = fight.fighters[1 - i]?.species;
     const s = S.side[i];
     const allMoveObjs = [...s.moves.filter((m) => m.unlocked), ...s.coachMoves];
-    const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, 4);
+    const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, LOADOUT_MAX);
     const activeMoves = activeIds.map((id) => allMoveObjs.find((m) => m.id === id)).filter(Boolean);
     const party = mine && S.party?.[i] ? S.party[i].map((entry) => ({
       slot: entry.slot, active: entry.slot === S.active[i],
