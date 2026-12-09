@@ -107,18 +107,206 @@ export const reloadCues = (kind, from, to) => (RELOADS[kind] || RELOADS.mag).fil
 const ease = (v) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
 const bump = (p, at, w) => Math.max(0, 1 - Math.abs(p - at) / w);
 // where the gun is at p (0..1) through its reload: away (0..1 out of the firing position), jolt (each part going
-// in or out), rack (the handle, the pump)
-export function reloadPose(kind, p) {
+// in or out), rack (the handle, the pump), plus multi-stage weapon posture, mechanism travels and left-hand choreography.
+export function reloadPose(kind, p, id = '') {
+  p = Math.max(0, Math.min(1, p));
   const away = ease(p / 0.14) * (1 - ease((p - 0.88) / 0.12));
   let jolt = 0, rack = 0;
   for (const [at, what, dir] of RELOADS[kind] || RELOADS.mag) {
     if (what === 'rack' || what === 'pump') rack = Math.max(rack, bump(p, at + 0.03, 0.06));
     else if (dir) jolt += dir * bump(p, at + 0.015, 0.05);
   }
-  return { away, jolt, rack };
+  const active = away;
+  const bell = (a, b) => (p <= a || p >= b ? 0 : Math.sin(((p - a) / (b - a)) * Math.PI));
+  const win = (a, midA, midB, b) => (p <= a || p >= b ? 0 : p < midA ? ease((p - a) / (midA - a)) : p <= midB ? 1 : 1 - ease((p - midB) / (b - midB)));
+  // Mechanism channels
+  let magOut = 0, shellIn = 0, ventOpen = 0, prime = 0;
+  if (kind === 'shells') {
+    for (const at of [0.16, 0.31, 0.46, 0.61]) shellIn = Math.max(shellIn, bell(at - 0.055, at + 0.065));
+    if (id === 'escopetita') ventOpen = win(0.08, 0.2, 0.72, 0.86);
+  } else if (kind === 'cell') {
+    magOut = win(0.14, 0.30, 0.46, 0.62);
+    ventOpen = win(0.08, 0.22, 0.68, 0.84);
+    prime = bell(0.76, 0.96);
+  } else if (kind === 'cool') {
+    ventOpen = win(0.08, 0.25, 0.75, 0.96);
+  } else {
+    // 'mag' or 'tube': eject down/out smoothly, brief empty dwell, crisp seat home
+    if (p > 0.12 && p < 0.63) {
+      if (p < 0.28) magOut = ease((p - 0.12) / 0.16);
+      else if (p < 0.44) magOut = 1;
+      else magOut = 1 - ease((p - 0.44) / 0.19);
+    }
+  }
+
+  // Gun posture (distinct silhouette per reload family)
+  let lift = 0, side = 0, back = 0, pitch = 0, yaw = 0, roll = 0;
+  if (kind === 'shells') {
+    lift = -0.05 * active + 0.028 * shellIn;
+    side = -0.04 * active;
+    back = 0.04 * active - 0.025 * rack;
+    pitch = 0.22 * active + 0.14 * shellIn - 0.12 * rack;
+    yaw = 0.42 * active;
+    roll = (id === 'escopetita' ? 0.45 : 0.78) * active + 0.1 * shellIn;
+  } else if (kind === 'cell') {
+    lift = -0.04 * active + 0.03 * prime;
+    side = -0.03 * active;
+    back = 0.03 * active;
+    pitch = 0.26 * active - 0.14 * ventOpen + 0.12 * jolt;
+    yaw = 0.38 * active;
+    roll = 0.5 * active + 0.14 * jolt;
+  } else if (kind === 'tube') {
+    lift = -0.08 * active + 0.035 * jolt;
+    side = 0.02 * active;
+    back = 0.06 * active;
+    pitch = 0.42 * active + 0.12 * jolt - 0.08 * rack;
+    yaw = 0.28 * active;
+    roll = 0.36 * active;
+  } else if (kind === 'cool') {
+    lift = -0.05 * active;
+    pitch = 0.18 * active;
+    roll = 0.25 * active;
+  } else {
+    lift = -0.065 * active + 0.024 * jolt;
+    side = -0.035 * active;
+    back = 0.035 * active + 0.02 * rack;
+    pitch = 0.28 * active + 0.1 * jolt - 0.09 * rack;
+    yaw = 0.34 * active;
+    roll = 0.48 * active + 0.08 * jolt;
+  }
+
+  // Left-hand multi-stage choreography relative to its resting grip on the gun
+  let hx = 0, hy = 0, hz = 0, hrx = 0, hry = 0, hrz = 0;
+  if (kind === 'shells') {
+    const reachBelt = win(0.06, 0.14, 0.72, 0.80);
+    hx = 0.05 * reachBelt - 0.03 * shellIn;
+    hy = -0.14 * reachBelt + 0.14 * shellIn;
+    hz = (id === 'escopetita' ? -0.14 : 0.24) * reachBelt + 0.08 * rack;
+    hrx = 0.45 * reachBelt - 0.25 * shellIn;
+    hrz = 0.35 * reachBelt;
+  } else if (kind === 'cell') {
+    const workCell = win(0.08, 0.20, 0.66, 0.78);
+    hx = 0.04 * workCell - 0.05 * magOut;
+    hy = -0.08 * workCell - 0.12 * magOut;
+    hz = 0.16 * workCell;
+    hrx = 0.35 * workCell;
+    hry = -0.3 * workCell;
+  } else if (kind !== 'cool') {
+    const reachMag = win(0.05, 0.16, 0.60, 0.72);
+    const reachRack = win(0.72, 0.81, 0.90, 0.98);
+    const pullZ = (id === 'pistol' || id === 'escopetita') ? -0.02 : (id === 'francotirador' ? 0.10 : 0.36);
+    const rackZ = id === 'francotirador' ? 0.36 : 0.18;
+    hx = 0.04 * reachMag - 0.03 * reachRack;
+    hy = -0.14 * reachMag - 0.16 * magOut + 0.08 * reachRack;
+    hz = pullZ * reachMag + rackZ * reachRack + 0.11 * rack;
+    hrx = 0.35 * reachMag + 0.2 * reachRack;
+    hry = -0.25 * reachMag;
+  }
+
+  return { away, jolt, rack, magOut, shellIn, ventOpen, prime, lift, side, back, pitch, yaw, roll, hx, hy, hz, hrx, hry, hrz, handActive: away };
 }
 // the pump or the bolt being worked: 0 at rest, 1 fully back, over [starts at, lasts] seconds since the round
 export function cyclePose(cycle, since) {
   if (!cycle || since < cycle[1] || since > cycle[1] + cycle[2]) return 0;
   return Math.sin(((since - cycle[1]) / cycle[2]) * Math.PI);
+}
+
+// ---- melee attack kinematics: stocked smack ('bash'), alternating forehand/backhand sword cuts ('slashR'/'slashL'),
+// and two-handed overhead Gravity Hammer smash ('slam'). `lunge = 1` holds the poised windup apex while closing distance.
+export const ATTACKS = {
+  bash: { dur: 0.38 },
+  slashR: { dur: 0.44 },
+  slashL: { dur: 0.44 },
+  slam: { dur: 0.62 },
+};
+export function attackPose(kind = 'bash', p = 0, { lunge = 0 } = {}) {
+  const zero = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, camP: 0, camY: 0, camR: 0, trail: 0, trailRoll: 0, crush: 0 };
+  if (lunge) {
+    if (kind === 'slam') return { ...zero, x: -0.06, y: 0.24, z: 0.08, rx: 0.85, ry: 0.06, rz: -0.12, camP: 0.035 };
+    if (kind === 'slashL') return { ...zero, x: -0.26, y: -0.12, z: 0.06, rx: 0.45, ry: 0.55, rz: 1.05, camY: 0.025 };
+    return { ...zero, x: 0.16, y: 0.16, z: 0.06, rx: 0.72, ry: -0.45, rz: -0.78, camY: -0.025 };
+  }
+  if (p <= 0 || p >= 1) return zero;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const seg = (t, a, b) => ease((t - a) / (b - a));
+
+  if (kind === 'slam') {
+    if (p < 0.26) {
+      const k = seg(p, 0, 0.26);
+      return { ...zero, x: -0.06 * k, y: 0.24 * k, z: 0.08 * k, rx: 0.85 * k, ry: 0.06 * k, rz: -0.12 * k, camP: 0.04 * k };
+    }
+    if (p < 0.45) {
+      const k = seg(p, 0.26, 0.45);
+      return {
+        ...zero,
+        x: lerp(-0.06, -0.02, k), y: lerp(0.24, -0.18, k), z: lerp(0.08, -0.26, k),
+        rx: lerp(0.85, -1.55, k), ry: lerp(0.06, 0.02, k), rz: lerp(-0.12, 0.08, k),
+        camP: lerp(0.04, -0.08, k), crush: k,
+      };
+    }
+    if (p < 0.62) {
+      const k = seg(p, 0.45, 0.62);
+      return {
+        ...zero,
+        x: lerp(-0.02, -0.03, k), y: lerp(-0.18, -0.13, k), z: lerp(-0.26, -0.18, k),
+        rx: lerp(-1.55, -1.25, k), ry: 0.02 * (1 - k), rz: 0.08 * (1 - k),
+        camP: lerp(-0.08, -0.03, k), crush: 1 - k * 0.5, trail: Math.sin(k * Math.PI) * 0.6, trailRoll: 1.57,
+      };
+    }
+    const k = 1 - seg(p, 0.62, 1.0);
+    return { ...zero, x: -0.03 * k, y: -0.13 * k, z: -0.18 * k, rx: -1.25 * k, camP: -0.03 * k };
+  }
+
+  if (kind === 'slashR' || kind === 'slashL') {
+    const dir = kind === 'slashR' ? 1 : -1;
+    const tRoll = kind === 'slashR' ? -0.52 : 2.58;
+    if (p < 0.20) {
+      const k = seg(p, 0, 0.20);
+      return {
+        ...zero,
+        x: dir * 0.16 * k - (dir < 0 ? 0.10 * k : 0), y: dir * 0.15 * k, z: 0.06 * k,
+        rx: (dir > 0 ? 0.72 : 0.45) * k, ry: -dir * 0.48 * k, rz: -dir * 0.85 * k,
+        camY: -dir * 0.025 * k,
+      };
+    }
+    if (p < 0.50) {
+      const k = seg(p, 0.20, 0.50);
+      const sx = dir > 0 ? lerp(0.16, -0.34, k) : lerp(-0.26, 0.18, k);
+      const sy = dir > 0 ? lerp(0.15, -0.16, k) : lerp(-0.15, 0.14, k);
+      return {
+        ...zero,
+        x: sx, y: sy, z: lerp(0.06, -0.22, Math.sin(k * Math.PI)),
+        rx: lerp(dir > 0 ? 0.72 : 0.45, -1.05, k),
+        ry: lerp(-dir * 0.48, dir * 1.15, k),
+        rz: lerp(-dir * 0.85, dir * 0.95, k),
+        camY: lerp(-dir * 0.025, dir * 0.045, k), camR: dir * 0.04 * Math.sin(k * Math.PI),
+        trail: Math.sin(k * Math.PI), trailRoll: tRoll,
+      };
+    }
+    const k = 1 - seg(p, 0.50, 1.0);
+    return {
+      ...zero,
+      x: (dir > 0 ? -0.34 : 0.18) * k, y: (dir > 0 ? -0.16 : 0.14) * k, z: -0.06 * k,
+      rx: -1.05 * k, ry: dir * 1.15 * k, rz: dir * 0.95 * k,
+      camY: dir * 0.03 * k,
+    };
+  }
+
+  // 'bash': quick stocked elbow/butt strike across chest
+  if (p < 0.22) {
+    const k = seg(p, 0, 0.22);
+    return { ...zero, x: 0.06 * k, y: 0.03 * k, z: 0.08 * k, rx: 0.18 * k, ry: -0.45 * k, rz: 0.35 * k };
+  }
+  if (p < 0.48) {
+    const k = seg(p, 0.22, 0.48);
+    return {
+      ...zero,
+      x: lerp(0.06, -0.22, k), y: lerp(0.03, -0.04, k), z: lerp(0.08, -0.24, k),
+      rx: lerp(0.18, -0.32, k), ry: lerp(-0.45, 0.78, k), rz: lerp(0.35, 0.85, k),
+      camY: 0.035 * Math.sin(k * Math.PI), camR: -0.03 * Math.sin(k * Math.PI),
+      trail: Math.sin(k * Math.PI) * 0.45, trailRoll: -0.2,
+    };
+  }
+  const k = 1 - seg(p, 0.48, 1.0);
+  return { ...zero, x: -0.22 * k, y: -0.04 * k, z: -0.24 * k, rx: -0.32 * k, ry: 0.78 * k, rz: 0.85 * k };
 }
