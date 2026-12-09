@@ -1548,7 +1548,46 @@ img.pix { image-rendering: pixelated; image-rendering: crisp-edges; display: blo
 
 /* v51: blackjack + slots always reachable on phones (no Join-by-code tab) */
 .promo-pair.under { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-.lb-games-col { justify-content: flex-start; }
+.lb-games-col { justify-content: flex-start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* The game cards keep their own height and never squash. .lb-games is display:contents, so the `.lb-col > .lb-slots` rule above
+   no longer reaches them; without this a short window shrank every card and clipped its button. A short window scrolls the column. */
+.lb-games > .lb-card { flex: 0 0 auto; }
+/* Eight game cards are taller than most desktop windows (about 710px at 1440 wide, more on wider screens). While the column is
+   shorter than that, each card becomes one row: the title on the left, its button(s) on the right, no art or blurb. The cards
+   then fit in a normal laptop window, and a very short one just scrolls the column. */
+.lb-games-col { container: lbgames / size; }
+@container lbgames (max-height: 1000px) {
+  .lb-games > .lb-card { flex-direction: row; align-items: center; gap: 8px; }
+  .lb-games > .lb-card .panel-head { display: flex; flex: 1 1 auto; min-width: 0; padding: 6px 0 6px 12px; font-size: 15px; white-space: nowrap; }
+  .lb-games > .lb-card .panel-head .western { overflow: hidden; text-overflow: ellipsis; }
+  .lb-games > .lb-card .ph-sub { display: none; }
+  .lb-games > .lb-card .panel-body { flex: 0 0 auto; padding: 6px 10px 6px 0; }
+  .lb-games > .lb-card .sp-art, .lb-games > .lb-card .bj-promo-art, .lb-games > .lb-card .elh-promo-art, .lb-games > .lb-card .foff-thumb,
+  .lb-games > .lb-card .sp-desc, .lb-games > .lb-card .sp-note { display: none; }
+  .lb-games > .lb-card .sp-txt { flex-direction: row; align-items: center; gap: 8px; width: auto; }
+  .lb-games > .lb-card .sp-go { width: auto; padding: 5px 12px; font-size: 13px; }
+  .lb-games > .lb-card .bx-promo-pill { font-size: 11px; gap: 4px; }
+}
+/* A narrower column: the card that carries the Bichos "first win" pill puts the title on its own line; narrower still, the
+   titles shrink, and below that (about 1200px wide windows and under) every card is a title line over a button line. */
+@container lbgames (max-height: 1000px) and (max-width: 370px) {
+  .lb-games > .lb-card:has(.bx-promo-pill) { flex-wrap: wrap; row-gap: 0; }
+  .lb-games > .lb-card:has(.bx-promo-pill) .panel-head { flex-basis: 100%; padding-bottom: 0; }
+  .lb-games > .lb-card:has(.bx-promo-pill) .panel-body { flex: 1 1 100%; padding: 0 10px 6px; }
+  .lb-games > .lb-card:has(.bx-promo-pill) .sp-txt { justify-content: space-between; width: 100%; }
+}
+@container lbgames (max-height: 1000px) and (max-width: 340px) {
+  .lb-games > .lb-card .panel-head { font-size: 13px; padding-left: 10px; }
+  .lb-games > .lb-card .sp-go { padding: 5px 9px; font-size: 12px; }
+}
+@container lbgames (max-height: 1000px) and (max-width: 320px) {
+  .lb-games > .lb-card { flex-wrap: wrap; row-gap: 0; }
+  .lb-games > .lb-card .panel-head { flex-basis: 100%; padding-bottom: 0; }
+  .lb-games > .lb-card .panel-body { flex: 1 1 100%; padding: 0 10px 6px; }
+  .lb-games > .lb-card .sp-txt { justify-content: space-between; width: 100%; }
+  .lb-games > .lb-card .sp-txt { flex-wrap: wrap; row-gap: 4px; }
+  .lb-games > .lb-card .sp-go { margin-left: auto; }
+}
 
 /* v51d: Your tables tab — full height for the pager list (Games lives on its own tab) */
 .lobby5.narrow .lobby-panel .panel-body.tables-tab { gap: 0; }
