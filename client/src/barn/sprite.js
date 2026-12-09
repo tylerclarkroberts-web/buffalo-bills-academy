@@ -249,7 +249,8 @@ function render(L, fine, stage, botched, capless, v, frame, R) {
     return { art, body: upscale(uncanny(celShade(art, R), { quirk, beat: frame >> 1 }), SPRITE * fine) };
   }
   if (!gbaStage(L, stage, botched)) { const art = spriteArt(L, fine, stage, botched, capless, v, frame); return { art, body: shade(art, R) }; }
-  const art = spriteArt(L, Math.min(2, fine), stage, botched, capless, v, frame);
+  const maxFine = isExtinct(L.id) ? 4 : 2;
+  const art = spriteArt(L, Math.min(maxFine, fine), stage, botched, capless, v, frame);
   return { art, body: upscale(celShade(art, R), SPRITE * fine) };
 }
 const varietyOf = (style) => (style?.variety ? cleanVariety(style.variety) : null);
@@ -484,161 +485,245 @@ function draw(target, L, only) {
     head.ell(32, 13, 5, 4, 'D', false); // crown
     head.ell(32, 17, 1.7, 1.2, 'Y', false); // gold buckle
   } else if (k === 'millipede') {
-    // Arthropleura: S-curved anthracite colossus with wide wing-like paranota plates, axial keel and gold rims.
-    const segs = 9;
+    // Arthropleura: S-curved anthracite colossus with 12 diplosegments, wing-like paranota, carinae & jointed legs.
+    const segs = 12;
     for (let i = segs - 1; i >= 0; i--) {
       const t = i / (segs - 1);
-      const y = 22 + t * 35;
-      const cx = 32 + Math.sin(t * Math.PI * 1.65) * 4.5;
-      const w = i < 2 ? 12 + i * 1.5 : i > 6 ? 13 - (i - 6) * 2.2 : 15;
+      const y = 20 + t * 37;
+      const cx = 32 + Math.sin(t * Math.PI * 1.65) * 4.2;
+      const w = i < 2 ? 12 + i * 1.5 : i > 8 ? 14 - (i - 8) * 2.1 : 15.2;
       if (!NOLEGS) {
-        c.line(cx - w + 1, y, cx - w - 5, y + 2, 'D', 1.5, false);
-        c.line(cx - w - 5, y + 2, cx - w - 6, y + 4.5, 'D', 1, false);
-        c.line(cx + w - 1, y, cx + w + 5, y + 2, 'D', 1.5, false);
-        c.line(cx + w + 5, y + 2, cx + w + 6, y + 4.5, 'D', 1, false);
+        c.line(cx - w + 1, y, cx - w - 5, y + 1.8, 'D', 1.4, false); c.line(cx - w - 5, y + 1.8, cx - w - 6, y + 4.2, 'A', 1, false);
+        c.line(cx + w - 1, y, cx + w + 5, y + 1.8, 'D', 1.4, false); c.line(cx + w + 5, y + 1.8, cx + w + 6, y + 4.2, 'A', 1, false);
+        if (c.f >= 2 && i > 0) {
+          c.hair([[cx - w + 1.5, y - 1.3], [cx - w - 4, y + 0.3], [cx - w - 5, y + 2.3]], 'D', false);
+          c.hair([[cx + w - 1.5, y - 1.3], [cx + w + 4, y + 0.3], [cx + w + 5, y + 2.3]], 'D', false);
+        }
       }
-      c.poly([[cx - w - 2, y + 1], [cx - w + 4, y - 2.6], [cx + w - 4, y - 2.6], [cx + w + 2, y + 1], [cx + w - 2, y + 3], [cx - w + 2, y + 3]], i % 2 ? 'B' : 'D', false);
-      c.ell(cx, y, 5.2, 2.7, 'L', false);
-      c.line(cx - w * 0.55, y + 1.5, cx + w * 0.55, y + 1.5, 'A', 1, false);
+      c.poly([[cx - w - 2, y + 0.8], [cx - w + 4, y - 2.3], [cx + w - 4, y - 2.3], [cx + w + 2, y + 0.8], [cx + w - 2, y + 2.8], [cx - w + 2, y + 2.8]], i % 2 ? 'B' : 'D', false);
+      c.ell(cx, y - 0.1, 5.2, 2.4, 'L', false);
+      c.line(cx - w * 0.56, y + 1.3, cx + w * 0.56, y + 1.3, 'A', 1, false);
+      c.hair([[cx - w + 3.5, y - 0.6], [cx + w - 3.5, y - 0.6]], 'T', false);
+      c.hair([[cx - 2.5, y - 1.4], [cx - 2.5, y + 1.4]], 'T', false);
+      c.hair([[cx + 2.5, y - 1.4], [cx + 2.5, y + 1.4]], 'T', false);
+      c.hair([[cx - 1.2, y - 0.8], [cx + 1.2, y - 0.8]], 'I', false);
     }
     c.ell(35, 58, 7, 3, 'D', false);
+    c.hair([[31, 58], [39, 58]], 'T', false);
     head.poly([[21, 18], [43, 18], [40, 10], [24, 10]], 'B', false);
     head.ell(32, 15, 10, 5.5, 'B');
-    head.line(26, 11, 20, 4, 'D', 1.6); head.line(20, 4, 16, 6, 'A', 1.2);
+    head.hair([[23, 12.5], [41, 12.5]], 'T', false);
+    head.line(26, 11, 20, 4, 'D', 1.5); head.line(20, 4, 16, 6, 'A', 1.1);
+    if (c.f >= DETAIL) for (const [ax, ay] of [[24, 8.5], [22, 6], [18, 4.8]]) head.ell(ax, ay, 0.85, 0.85, 'A');
     eyes(head, 25.5, 15, 1.7);
   } else if (k === 'trilobite') {
-    // Isotelus rex: wide Ordovician horseshoe cephalon, long swept genal horns, glowing calcite eyes and spiked pleura.
+    // Isotelus rex: wide Ordovician horseshoe cephalon, facial sutures, faceted eye lobes, 8 thoracic pleura & pygidium.
     if (!NOLEGS) {
-      for (const y of [29, 34, 39, 44]) { c.line(20, y, 11, y + 2.5, 'D', 1.4); }
+      for (const y of [28, 33, 38, 43, 48]) { c.line(20, y, 11, y + 2.4, 'D', 1.3); c.line(11, y + 2.4, 9, y + 4.2, 'A', 0.9); }
     }
-    c.ell(32, 51, 13.5, 8, 'B');
+    c.ell(32, 51, 14, 8, 'B');
+    c.ell(32, 51, 10.5, 5.5, 'B');
+    c.hair([[20, 52], [25, 56], [39, 56], [44, 52]], 'T', false);
+    for (const [rx0, ry0, rx1, ry1] of [[24, 49, 19, 54], [27, 52, 23, 57]]) c.hair([[rx0, ry0], [rx1, ry1]], 'T');
     c.line(24, 52, 40, 52, 'S', 1, false);
-    for (let i = 0; i < 7; i++) {
-      const y = 26 + i * 3.7, w = 16.5 - i * 0.45;
-      c.poly([[32 - w - 2, y + 2], [32 - w + 4, y - 1.8], [32 + w - 4, y - 1.8], [32 + w + 2, y + 2], [32 - w + 2, y + 2.2]], i % 2 ? 'L' : 'B', false);
-      c.line(32 - w * 0.6, y + 1.4, 32 - w * 0.25, y + 1.4, 'S', 1);
+    for (let i = 0; i < 8; i++) {
+      const y = 25.5 + i * 3.25, w = 16.8 - i * 0.48;
+      c.poly([[32 - w - 2, y + 1.8], [32 - w + 4, y - 1.6], [32 + w - 4, y - 1.6], [32 + w + 2, y + 1.8], [32 - w + 2, y + 2.0]], i % 2 ? 'L' : 'B', false);
+      c.hair([[32 - w * 0.82, y + 0.5], [32 - w * 0.28, y - 0.5]], 'T');
+      c.hair([[32 - w * 0.78, y + 1.1], [32 - w * 0.25, y + 1.1]], 'S');
     }
-    c.ell(32, 39, 5.4, 13.5, 'B');
-    for (const y of [29, 35, 41, 47]) c.put(31.5, y, 'A');
-    head.ell(32, 18, 18, 8, 'B');
+    c.ell(32, 38.5, 5.4, 14, 'B');
+    c.hair([[29, 28], [29, 49]], 'T');
+    for (const y of [28, 32, 36, 40, 44, 48]) { c.put(31.5, y, 'A'); c.hair([[30.5, y - 0.5], [32.5, y - 0.5]], 'I', false); }
+    head.ell(32, 18, 18, 8.3, 'B');
     head.poly([[15, 19], [7, 38], [18, 25]], 'D'); // swept genal horns
     head.line(15, 21, 9, 36, 'A', 1);
+    head.hair([[14, 21], [9.5, 34]], 'T');
     head.ell(32, 18, 5.8, 6.2, 'L');
-    head.ell(25, 17, 2.8, 2.1, 'A'); // calcite eye lobe
+    head.hair([[29, 11], [27.5, 16], [28.5, 22]], 'T'); // opisthoparian facial sutures
+    head.ell(24.5, 17, 2.9, 2.2, 'A'); // crescentic holochroal eye lobe
+    if (c.f >= DETAIL) {
+      head.hair([[22.5, 16], [22.5, 18]], 'T');
+      head.hair([[23.5, 15.8], [23.5, 18.2]], 'T');
+      head.hair([[22, 17], [24, 17]], 'T');
+    }
+    head.hair([[29, 14], [34, 14]], 'I', false);
     eyes(head, 26, 17, 1.7);
   } else if (k === 'lobopod') {
-    // Hallucigenia sparsa: Cambrian lobopodian with 7 pairs of rigid radiating dorsal cone-spines and clawed legs.
+    // Hallucigenia sparsa: Cambrian lobopodian with 7 pairs of cone-in-cone dorsal spines, annulations & clawed legs.
     for (let i = 0; i < 7; i++) {
       const y = 21 + i * 4.8, tipX = 11 - Math.sin(i * 0.45) * 4, tipY = y - 8 + i * 0.8;
       c.poly([[27, y - 1], [tipX, tipY], [27, y + 2]], 'A');
-      c.ell(26, y, 2, 1.5, 'L');
+      c.ell(26, y, 2.1, 1.6, 'L');
+      c.hair([[25, y - 0.8], [tipX + 2, tipY + 1]], 'I');
+      for (const f of [0.28, 0.52, 0.74]) {
+        const px = 26.5 + (tipX - 26.5) * f, py = y + (tipY - y) * f;
+        c.hair([[px + 0.5, py - 1.2 * (1 - f)], [px - 1.1, py + 0.2], [px + 0.5, py + 1.2 * (1 - f)]], 'T');
+      }
       if (!NOLEGS && i < 6) {
         c.line(27, y + 2, 20, y + 6, 'D', 1.4);
         c.line(20, y + 6, 17, y + 9, 'A', 1);
+        c.hair([[17.2, y + 8.8], [15.5, y + 10]], 'A');
+        c.hair([[17.8, y + 9.2], [17.4, y + 10.6]], 'A');
       }
     }
-    for (let i = 0; i < 8; i++) c.ell(32, 22 + i * 4.4, 5.2 - (i > 5 ? (i - 5) * 0.9 : 0), 3.1, i % 2 ? 'B' : 'L');
-    c.ell(32, 38, 5, 12, 'B');
+    for (let i = 0; i < 10; i++) c.ell(32, 20.5 + i * 3.7, 5.2 - (i > 7 ? (i - 7) * 0.8 : 0), 2.7, i % 2 ? 'B' : 'L');
+    c.ell(32, 38, 5, 12.5, 'B');
+    for (let y = 23; y <= 52; y += 2.5) c.hair([[28.2, y], [35.8, y]], 'T', false);
     c.ell(32, 55, 3.8, 3, 'D');
     head.ell(32, 14, 6.5, 5.5, 'B');
-    head.ell(32, 8.5, 3, 2, 'A'); // needle-toothed oral ring
+    if (c.f >= 2) { head.hair([[26, 17.5], [22, 19.5]], 'D'); head.hair([[26, 19.5], [22.5, 21.5]], 'D'); }
+    head.ell(32, 8.5, 3.1, 2.1, 'A'); // needle-toothed circumoral mouth ring
+    head.hair([[30, 8.5], [34, 8.5]], 'T', false);
+    head.hair([[32, 7], [32, 10]], 'T', false);
     eyes(head, 28, 14, 1.6);
   } else if (k === 'queen-ant') {
-    // Titanomyrma: massive four-winged Eocene queen with serrated mandibles and glowing formic-acid gaster.
+    // Titanomyrma: Eocene giant queen with venated amber wings, mesosomal sutures, petiole, banded gaster & ocelli.
     c.poly([[28, 24], [4, 11], [3, 24], [25, 31]], 'W');
     c.line(27, 25, 6, 15, 'A', 1);
+    c.ell(8.5, 14.5, 2.2, 1.1, 'D'); // pterostigma spot
+    c.hair([[24, 25.5], [8, 19.5], [14, 24], [25, 27]], 'T');
+    c.hair([[19, 21], [11, 14.5]], 'T');
+    c.hair([[14, 20], [8, 23]], 'T');
+    c.hair([[22, 23], [12, 18]], 'I');
     c.poly([[27, 32], [7, 34], [9, 45], [26, 40]], 'W');
-    if (!NOLEGS) legs(c, { y: 31, spread: 0.9, long: 0.9 });
-    c.ell(32, 48, 10, 11.5, 'B'); // swollen royal gaster
-    band(c, 48, 10, 11.5, [42, 47, 52]);
-    for (const y of [44, 50]) c.line(25, y, 39, y, 'A', 1.4, false);
+    c.hair([[25, 34], [10, 38], [15, 42], [25, 39]], 'T');
+    if (!NOLEGS) { legs(c, { y: 31, spread: 0.9, long: 0.9 }); c.hair([[23, 27], [15, 22]], 'T'); }
+    c.ell(32, 48, 10.2, 11.6, 'B'); // 5-tergite swollen royal gaster
+    band(c, 48, 10.2, 11.6, [41, 45, 49, 53]);
+    for (const y of [43, 47, 51]) { c.line(24.5, y, 39.5, y, 'A', 1.3, false); c.hair([[24, y + 1.2], [40, y + 1.2]], 'T', false); }
+    c.hair([[27, 42], [26, 49]], 'I');
+    c.poly([[30.5, 59], [33.5, 59], [32, 62.2]], 'A', false); // acidopore sting-tip
     c.ell(32, 37, 3.2, 2.5, 'D'); // petiole node
-    c.ell(32, 28, 8.2, 7.5, 'B'); c.ell(32, 27, 4.5, 4.5, 'L'); // broad winged thorax
-    head.ell(32, 16, 7.5, 5.5, 'B');
-    head.poly([[27, 12], [25, 5], [30, 8], [29, 12]], 'A'); // heavy queen mandibles
+    c.ell(32, 28, 8.2, 7.5, 'B'); c.ell(32, 27, 4.6, 4.5, 'L'); // broad winged mesosoma
+    c.hair([[28, 22], [30, 30]], 'T'); // Mayrian furrows
+    head.ell(32, 16, 7.6, 5.6, 'B');
+    head.poly([[27, 12], [25, 5], [30, 8], [29, 12]], 'A'); // heavy serrated queen mandibles
+    head.hair([[27, 6.5], [29, 8.5], [28, 10.5]], 'T');
     head.line(27, 11, 21, 5, 'D', 1.2);
+    if (c.f >= DETAIL) { for (const [ox, oy] of [[30.5, 13], [32, 11.8], [33.5, 13]]) head.ell(ox, oy, 0.55, 0.55, 'A', false); }
     eyes(head, 27, 16, 1.8);
   } else if (k === 'flea') {
-    // Pseudopulex: flat dinosaur-louse with splayed grasping legs, crimson blood core, comb spines and stylet.
+    // Pseudopulex: flat dinosaur-louse with splayed grasping legs, branching blood capillaries, pronotal comb & stylet.
     if (!NOLEGS) {
       c.line(26, 28, 13, 21, 'D', 1.8); c.line(13, 21, 8, 13, 'D', 1.3); c.line(8, 13, 11, 10, 'A', 1);
       c.line(23, 36, 9, 36, 'D', 2); c.line(9, 36, 5, 45, 'D', 1.4); c.line(5, 45, 9, 48, 'A', 1);
       c.line(24, 44, 12, 53, 'D', 2.2); c.line(12, 53, 10, 61, 'D', 1.5); c.line(10, 61, 14, 61, 'A', 1);
+      c.hair([[15, 22], [13.5, 19.5]], 'A'); c.hair([[10.5, 36], [8.5, 39]], 'A'); c.hair([[14, 51], [12, 54]], 'A'); // tibial spurs
     }
-    c.ell(32, 43, 13, 14, 'B');
-    c.ell(32, 43, 7.2, 8.2, 'A'); // glowing blood meal core
-    band(c, 43, 13, 14, [35, 40, 45, 50]);
+    c.ell(32, 43, 13.4, 14.3, 'B');
+    c.ell(32, 43, 7.4, 8.4, 'A'); // glowing blood meal core
+    c.hair([[28, 39], [23, 34], [21, 32]], 'A');
+    c.hair([[27, 44], [21, 44], [19.5, 46]], 'A');
+    c.hair([[28, 48], [24, 52], [23, 55]], 'A'); // branching blood capillaries
+    c.hair([[29, 38], [28, 43]], 'I');
+    band(c, 43, 13.4, 14.3, [34, 38, 42, 46, 50]);
     for (const [x, y] of [[21, 35], [19, 41], [19, 47], [21, 53]]) c.poly([[x, y - 1], [x - 4.5, y + 1.5], [x + 1, y + 2]], 'A');
     c.ell(32, 26, 9, 5, 'D');
+    for (const cx of [25, 27.5, 30]) c.hair([[cx, 23], [cx - 0.8, 26]], 'A'); // pronotal ctenidium comb teeth
     head.ell(32, 18, 6.2, 5, 'B');
     head.line(32, 13, 32, 2.5, 'A', 2.2, false);
+    head.hair([[29.5, 15], [27.5, 9]], 'D'); // maxillary palps
     head.sym(30.5, 6, 'A'); head.sym(30.5, 9.5, 'A'); // serrated piercing stylet
+    head.hair([[32, 4], [32, 12]], 'T', false);
     eyes(head, 28, 18, 1.6);
   } else if (k === 'tailed-spider') {
-    // Chimerarachne yingi: amber arachnid with 4 spider leg pairs, spinnerets and long whip flagellum tail.
+    // Chimerarachne yingi: amber arachnid with 4 spider leg pairs, tergite plates, spinnerets & sensory whip tail.
     if (!NOLEGS) {
       c.line(25, 22, 12, 16, 'D', 1.6); c.line(12, 16, 7, 10, 'D', 1.2);
       c.line(24, 25, 9, 25, 'D', 1.6); c.line(9, 25, 4, 30, 'D', 1.2);
       c.line(24, 29, 10, 35, 'D', 1.6); c.line(10, 35, 6, 43, 'D', 1.2);
       c.line(25, 33, 13, 44, 'D', 1.6); c.line(13, 44, 11, 53, 'D', 1.2);
+      for (const [kx, ky] of [[12, 16], [9, 25], [10, 35], [13, 44]]) c.hair([[kx, ky - 0.8], [kx, ky + 0.8]], 'L'); // patella joint gleam
     }
     // whip flagellum tail + rear spinnerets
     c.line(32, 44, 36, 51, 'D', 2, false);
     c.line(36, 51, 33, 57, 'B', 1.5, false);
     c.line(33, 57, 43, 61, 'A', 1.2, false);
-    for (const [tx, ty] of [[35, 50], [34, 55], [39, 59]]) c.line(tx, ty, tx + 2.5, ty + 1, 'A', 1, false);
-    c.ell(32, 36, 9.5, 9, 'B');
-    band(c, 36, 9.5, 9, [31, 35, 39]);
-    c.poly([[29, 44], [27, 48], [31, 46]], 'A'); // paired spinnerets
+    for (const [tx, ty] of [[34.5, 48], [35.5, 52], [33.5, 56], [37, 58.5], [40.5, 60]]) c.line(tx, ty, tx + 2.3, ty + 1, 'A', 1, false);
+    c.hair([[32, 44], [36, 51], [33, 57], [43, 61]], 'T', false);
+    c.ell(32, 36, 9.6, 9.1, 'B');
+    band(c, 36, 9.6, 9.1, [30.5, 34, 37.5, 41]);
+    for (const y of [32, 36, 40]) { c.hair([[26, y], [38, y]], 'T', false); c.hair([[29, y - 1]], 'S'); }
+    c.hair([[27.5, 32], [27.5, 36]], 'I');
+    c.poly([[29, 44], [27, 48.5], [31, 46]], 'A'); // paired spinnerets
+    c.hair([[29, 45], [27.5, 48]], 'L');
     head.ell(32, 21, 7.2, 6, 'B');
+    head.hair([[27, 22], [31.5, 20.5]], 'T'); head.hair([[28, 19], [31.5, 20.5]], 'T'); // radial foveal carapace grooves
     head.line(29, 15, 28, 10, 'A', 2); // cyan-tipped chelicera fangs
+    head.hair([[29, 14.5], [28.2, 10.5]], 'T');
     head.line(26, 17, 22, 11, 'L', 1.4); // pedipalps
     eyes(head, 28, 20, 1.6);
   } else if (k === 'eurypterid') {
-    // Jaekelopterus: colossal serrated bolt-cutter claws, armored prosoma, broad swimming paddles and spear telson.
+    // Jaekelopterus: colossal serrated bolt-cutter claws (alternating denticles), scaled tergites, paddles & keeled telson.
     if (!NOLEGS) {
       c.line(24, 25, 16, 21, 'D', 1.6); c.line(16, 21, 11, 16, 'D', 1.2);
       c.poly([[24, 27], [8, 29], [5, 36], [16, 36], [25, 31]], 'A'); // broad toothed oar-paddle
+      c.hair([[23, 29], [10, 32.5]], 'T'); c.hair([[18, 28], [16, 35]], 'T'); c.hair([[12, 29], [10, 35.5]], 'T');
       c.line(25, 34, 15, 42, 'D', 1.6);
     }
     c.poly([[32, 46], [24, 54], [32, 62], [40, 54]], 'A', false); // keeled rudder telson
     c.line(32, 47, 32, 60, 'D', 1.2, false);
-    for (let i = 0; i < 6; i++) {
-      const y = 27 + i * 3.7, w = 11 - i * 0.95;
-      c.poly([[32 - w - 2, y + 1.5], [32 - w + 2, y - 2], [32 + w - 2, y - 2], [32 + w + 2, y + 1.5], [32, y + 2.4]], i % 2 ? 'B' : 'L', false);
+    c.hair([[31.5, 48], [31.5, 59]], 'I', false);
+    for (let i = 0; i < 8; i++) {
+      const y = 26 + i * 2.95, w = 11.4 - i * 0.72;
+      c.poly([[32 - w - 2, y + 1.4], [32 - w + 2, y - 1.8], [32 + w - 2, y - 1.8], [32 + w + 2, y + 1.4], [32, y + 2.2]], i % 2 ? 'B' : 'L', false);
+      c.hair([[32 - w * 0.72, y + 0.2], [32 - w * 0.35, y - 0.6], [32, y + 0.4], [32 + w * 0.35, y - 0.6], [32 + w * 0.72, y + 0.2]], 'T', false); // cuticular scale chevrons
     }
     head.poly([[19, 24], [45, 24], [41, 14], [23, 14]], 'B', false);
     head.ell(32, 19, 7, 5, 'B', false);
+    head.hair([[22, 16], [42, 16]], 'T', false);
+    if (c.f >= DETAIL) head.ell(31.5, 19.5, 0.7, 0.7, 'A', false); // median ocelli tubercle
     head.poly([[26, 15], [18, 7], [21, 2], [25, 4], [28, 13]], 'A'); // giant toothed chelicerae
-    head.sym(24, 6, 'L'); head.sym(25, 9, 'L');
+    head.sym(24, 6, 'L'); head.sym(25, 9, 'L'); head.sym(23, 4.5, 'L');
+    head.hair([[25.5, 6.5], [27, 11]], 'T');
+    head.hair([[20, 6], [22, 3.5]], 'I');
     eyes(head, 26, 18, 1.8);
   } else if (k === 'scorpion') {
-    // Pulmonoscorpius: volcanic basalt armored body, heavy crusher pincers and glowing sulfur-green stinger tail.
+    // Pulmonoscorpius: Devonian giant scorpion with carinate pincer claws, pectine combs & keeled venom stinger.
     if (!NOLEGS) legs(c, { y: 34, spread: 0.98, long: 0.85 });
-    c.ell(32, 36, 9.5, 11, 'B');
-    band(c, 36, 9.5, 11, [30, 35, 40]);
+    c.ell(32, 36, 9.6, 11.2, 'B');
+    band(c, 36, 9.6, 11.2, [29, 33, 37, 41]);
+    c.hair([[24.5, 31], [39.5, 31]], 'T', false); c.hair([[24, 36], [40, 36]], 'T', false);
     c.line(26, 33, 38, 33, 'A', 1, false);
-    c.ell(33, 49, 4.5, 3.4, 'D', false); c.ell(38, 53.5, 4, 3.2, 'B', false);
-    c.ell(44.5, 52.5, 3.6, 3, 'D', false); c.ell(49, 48, 3.3, 3, 'B', false);
-    c.ell(50, 41.5, 3.4, 3.2, 'A', false); c.poly([[49, 39], [44, 35], [47, 40]], 'A', false); // glowing stinger bulb
-    head.ell(32, 20, 8.5, 6, 'B');
+    c.poly([[25, 44], [20, 47], [24, 48], [28, 45]], 'L'); // ventral pectine sensory fins
+    c.hair([[21.5, 47], [25.5, 45]], 'T');
+    for (const [tx, ty, rx, ry, m] of [[33, 49, 4.5, 3.4, 'D'], [38, 53.5, 4, 3.2, 'B'], [44.5, 52.5, 3.6, 3, 'D'], [49, 48, 3.3, 3, 'B']]) {
+      c.ell(tx, ty, rx, ry, m, false);
+      c.hair([[tx - rx * 0.6, ty], [tx + rx * 0.6, ty]], 'T', false);
+    }
+    c.ell(50, 41.5, 3.5, 3.3, 'A', false); c.poly([[49, 39], [43.5, 34.5], [47, 40]], 'A', false); // glowing stinger bulb
+    c.hair([[45, 35.5], [49, 39.5]], 'I', false);
+    head.ell(32, 20, 8.6, 6.2, 'B');
+    head.hair([[26, 17], [31.5, 19], [37, 17]], 'T', false); // superciliary brow ridges
     head.line(24, 21, 14, 15, 'B', 2.8);
-    head.poly([[15, 16], [10, 9], [16, 6], [21, 11], [19, 15]], 'A'); // broad crusher pincer
+    head.poly([[15, 16], [10, 9], [16, 6], [21, 11], [19, 15]], 'A'); // broad carinate crusher pincer
+    head.hair([[12, 9.5], [18, 13.5]], 'T');
     head.line(18, 10, 22, 11, 'L', 1.4);
+    head.hair([[19, 10.2], [21.5, 10.8]], 'T');
     eyes(head, 27, 19, 1.7);
   } else if (k === 'radiodont') {
-    // Anomalocaris canadensis: Cambrian radiodont with 10 pairs of lateral flaps, tail fan, stalked eyes and curling spiked frontal limbs.
+    // Anomalocaris canadensis: 8 pairs of imbricated swimming flaps, stalked faceted eyes, tail fan & spiny tusks.
     c.poly([[32, 50], [21, 61], [27, 56], [32, 60], [37, 56], [43, 61]], 'A', false); // 3-vane V-shaped tail fan
-    for (let i = 0; i < 6; i++) {
-      const y = 26 + i * 4.2, w = i < 2 ? 15 + i * 2 : 17 - (i - 2) * 2.2;
-      c.poly([[32, y - 2], [32 - w - 3, y + 1.5], [32 - w + 1, y + 3.5], [32, y + 2]], i % 2 ? 'B' : 'L');
+    c.hair([[32, 51], [24, 59]], 'T'); c.hair([[32, 51], [32, 59]], 'T', false);
+    for (let i = 0; i < 8; i++) {
+      const y = 24.5 + i * 3.3, w = i < 2 ? 15 + i * 2.2 : 17.6 - (i - 2) * 1.95;
+      c.poly([[32, y - 1.7], [32 - w - 3, y + 1.3], [32 - w + 1, y + 2.9], [32, y + 1.8]], i % 2 ? 'B' : 'L');
+      c.hair([[32 - 3, y + 0.5], [32 - w, y + 1.2]], 'T');
+      c.hair([[32 - 4, y - 0.6], [32 - w * 0.7, y - 0.2]], 'I');
     }
     c.ell(32, 37, 6.2, 14.5, 'B');
     c.ell(32, 35, 3.5, 9, 'L');
-    head.ell(32, 18, 8, 5.5, 'B');
-    head.line(24, 18, 15, 15, 'D', 2); head.ell(14, 15, 2.8, 2.3, 'A'); // stalked compound eye pods
+    for (let y = 27; y <= 46; y += 3) c.hair([[28.5, y], [35.5, y]], 'T', false); // somite bands
+    head.ell(32, 18, 8, 5.6, 'B');
+    head.ell(32, 22, 3.4, 2.2, 'D', false); // oral-cone hint under head shield
+    head.line(24, 18, 15, 15, 'D', 2); head.ell(13.8, 15, 2.9, 2.4, 'A'); // stalked 16,000-lens eye pods
+    if (c.f >= DETAIL) {
+      head.hair([[12, 15], [15.5, 15]], 'T'); head.hair([[13.8, 13.5], [13.8, 16.5]], 'T');
+      head.hair([[12.8, 13.9], [13.4, 14.3]], 'I');
+    }
     head.poly([[28, 14], [22, 7], [26, 3], [29, 7], [30, 13]], 'A'); // curling spiny frontal appendages
-    head.sym(24, 6, 'L'); head.sym(25.5, 9.5, 'L');
+    for (const [fx, fy] of [[24, 5.5], [25.2, 8], [26.2, 10.5], [27.2, 12.5]]) { head.sym(fx, fy, 'L'); head.hair([[fx, fy], [fx + 1.8, fy + 0.6]], 'T'); }
     eyes(head, 27.5, 18, 1.6);
   } else {
     KINDS.beetle(c, head, L);
