@@ -6,7 +6,7 @@
 // with clay-tiled roofs. No boards anywhere: every door and window is open.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, SPAWN_ALCOVES, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, TOWER, CAVE, RIDGE_PASS, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
+import { BOUNDS, BUILDINGS, MAP, OPENINGS, STATIONS, FORT_BARRELS, ENEMY_SPAWNS, SPAWN_ALCOVES, CASES, BUFADORA, TRUCK_TUNNELS, START_BELL, LOCKER, TOWER, CAVE, RIDGE_PASS, CANYON_POLY, CANYON_WALLS, creekX, creekWaterY, terrain, groundAt, fortRects, canyonOutDist, pointInPoly, rng } from '../../../../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../../../../server/elhalo/rules.js';
 import { logoCanvas, signCanvas } from './michoacana.js';
 import { GROUNDED } from './models.js';
@@ -171,6 +171,11 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (const x of [-19, -16, -13, -10]) { box(x - 0.5, x + 0.5, y + 3.3, y + 4.5, 21.9, 21.98, C.dark); box(x - 0.5, x + 0.5, y + 3.3, y + 4.5, 34.02, 34.1, C.dark); }
       cyl(-14.5, 28, 0.9, 0.6, y + 4.3, y + 4.5, [1, 0.85, 0.3], 8); cyl(-14.5, 28, 0.03, 0.03, y + 4.5, y + 5.2, C.dark, 4); // chandelier
       box(-20.4, -19.4, y, y + 0.9, 24, 26.5, [0.55, 0.15, 0.25]); box(-15.5, -13.5, y, y + 0.75, 27, 29, C.wood); // sofa, table
+      // la armería: a dark walnut gun rack on the south wall, a rail top and bottom and a brass hook per gun
+      const ax0 = LOCKER.slots[0] - 0.45, ax1 = LOCKER.slots.at(-1) + 0.45, az = b.z0 + b.wall;
+      box(ax0, ax1, y + 0.15, y + 2.15, az, az + 0.06, [0.24, 0.13, 0.08]);
+      for (const ry of [y + 0.35, y + 1.75]) box(ax0, ax1, ry - 0.06, ry + 0.06, az + 0.06, az + 0.16, C.wood);
+      for (const sx of LOCKER.slots) box(sx - 0.05, sx + 0.05, y + 1.62, y + 1.7, az + 0.16, az + 0.3, [0.85, 0.65, 0.25]);
     }
   }
   // fort dressing: a flagpole plus stone river culvert arches and recessed channel curbs
@@ -412,7 +417,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.rotateY(R() * 6); g.translate(x, y, z);
     for (let i = 0; i < p.count; i++) uv.set([(p.getX(i) + p.getZ(i) * 0.6) / 3.5, p.getY(i) / 3.5], i * 2);
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g);
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g.toNonIndexed()); // the cave's rock slabs are unindexed: one merge needs them all alike
   };
   for (const c of MAP.circles) {
     if (c.k === 'cave_rock') continue;
@@ -505,6 +510,16 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     sign.rotation.y = d[1]; g.add(sign); scene.add(g);
     return g;
   });
+
+  // ---- la armería's sign, over the rack
+  {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const x = cv.getContext('2d');
+    x.fillStyle = '#2a1420'; x.fillRect(0, 0, 256, 64); x.strokeStyle = '#ffc23a'; x.lineWidth = 5; x.strokeRect(4, 4, 248, 56);
+    x.fillStyle = '#ffc23a'; x.font = 'bold 44px VT323, monospace'; x.textAlign = 'center'; x.fillText('ARMERÍA', 128, 46);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) }));
+    const mid = (LOCKER.slots[0] + LOCKER.slots.at(-1)) / 2, mb = BUILDINGS.find((q) => q.id === LOCKER.b);
+    sign.position.set(mid, LOCKER.y + 2.45, mb.z0 + mb.wall + 0.02); scene.add(sign);
+  }
 
   // ---- papel picado strung between things
   const picado = buildPicado(R, [

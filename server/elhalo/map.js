@@ -461,6 +461,8 @@ export const STATIONS = [
   { i: 3, b: 'norte', kind: 'salsa', x: -5.1, z: -53, label: 'SALSA BRAVA', cost: 300, y: fortRects[0].y },
   { i: 4, b: 'sur', kind: 'salsa', x: 5.1, z: 53, label: 'SALSA BRAVA', cost: 300, y: fortRects[1].y },
 ];
+// La Armería: a gun rack on the mansion's south wall. Guns left lying around get hung here when a round ends.
+export const LOCKER = { b: 'mansion', z: 22.75, y: padOf(BUILDINGS[2]).y, slots: [-19.6, -18.9, -18.2, -17.5, -16.8, -16.1], reach: 2.4 };
 export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
 export const fortAt = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && (y === undefined || y < f.y + 2.4)) || null;
 export const OBSTACLES = [

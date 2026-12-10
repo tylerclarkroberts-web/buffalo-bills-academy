@@ -4,7 +4,7 @@
 // (shots as rays, grenade throws, swings, holding ACTION). Free play: nothing in here knows about money.
 import * as L from './rules.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
-  buildingAt, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN,
+  buildingAt, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER,
   inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
@@ -12,6 +12,7 @@ const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
 export const EYE = 1.62;
 const P_RADIUS = 0.38, MAX_SPEED = 7.6, MOVE_SLACK = 1.3, LUNGE_SPEED = 24;
 const TYPE_IDX = Object.fromEntries(L.ENEMY_TYPES.map((t, i) => [t, i]));
+const atLocker = (p) => p.z - LOCKER.z < LOCKER.reach && p.z > LOCKER.z && p.x > LOCKER.slots[0] - 1 && p.x < LOCKER.slots.at(-1) + 1 && Math.abs(p.y - LOCKER.y) < 1.6;
 const W_IDX = Object.fromEntries(L.WEAPON_IDS.map((t, i) => [t, i]));
 const STATE_IDX = { walk: 0, hit: 1, grab: 2, tackle: 3, shoot: 4, bless: 5, idle: 6, climb: 7, swoop: 8, wail: 9, windup: 10, leap: 11, slam: 12 };
 const NADE_IDX = { frag: 0, sticky: 1 };
@@ -531,7 +532,7 @@ export class Match {
     if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
     // the big ones leave their gun behind: a wave 10 kill is worth walking into
     const drop = L.WEAPON_DROPS[e.type];
-    if (drop && this.pickups.filter((k) => k.kind === 'weapon').length < 16) this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: 60 });
+    if (drop && this.pickups.filter((k) => k.kind === 'weapon' && !k.rack).length < 16) this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: 60 });
   }
 
   hurtPlayer(q, amount, from, by, how, head = false, back = false) {
@@ -617,12 +618,13 @@ export class Match {
         else if (k.kind === 'health' && who.P.health < L.HEALTH.max) { L.heal(who.P, 40); took = true; }
         else if (k.kind === 'chaleco') { const max = who.shMax || L.SHIELD.max; if (who.P.shield < max) { who.P.shield = Math.min(max, who.P.shield + L.ARMOR.amount); took = true; } }
         else if (k.kind === 'frag' || k.kind === 'sticky') took = L.addGrenade(who.P, 1, k.kind, L.streakTier(who.streak)?.extraNade || 0) > 0;
-        else if (k.kind === 'weapon' && k.w) {
+        else if (k.kind === 'weapon' && k.w && !k.rack) {
           if (k.by === who.id && this.t - (k.at || 0) < 1.2) continue;
           if (who.slots.includes(k.w) || who.slots.length < 2) took = this.takeWeapon(who, k.w, k.dropped ? { mag: k.mag, reserve: k.reserve } : null);
         }
       }
       if (took) this.ev('pk', k.id, who.id, k.kind, k.w);
+      if (!took && k.life <= 0 && k.dropped && !k.rack) { this.rackGun(k); continue; }
       if (took || k.life <= 0) this.pickups.splice(i, 1);
     }
     for (const e of this.enemies) if (e.flash > 0) e.flash = Math.max(0, e.flash - dt * 6);
@@ -702,6 +704,7 @@ export class Match {
     const trp = survivors.filter((p) => (p.wvTraps || 0) >= 2).sort((a, b) => b.wvTraps - a.wvTraps)[0];
     if (trp) { trp.pts += MATCH.points.highlight; trp.score += MATCH.points.highlight; this.ev('hi', trp.id, 'trampero', MATCH.points.highlight); }
     this.ev('clear', this.wave);
+    this.rackLoose();
     if (!skipExternal && this.onWaveClear && survivors.length) {
       const rewards = this.onWaveClear(this.wave, survivors, this.diff) || [];
       for (const r of rewards) {
@@ -727,7 +730,7 @@ export class Match {
       stepBody(q, f.x * offset, f.z * offset, P_RADIUS, p.y, 1.8);
     }
     const y = at?.y !== undefined ? at.y : groundAt(q.x, q.z, p.y + 0.6);
-    const wDrops = this.pickups.filter((k) => k.kind === 'weapon');
+    const wDrops = this.pickups.filter((k) => k.kind === 'weapon' && !k.rack);
     if (wDrops.length >= 16) {
       const idx = this.pickups.indexOf(wDrops[0]);
       if (idx >= 0) this.pickups.splice(idx, 1);
@@ -784,7 +787,8 @@ export class Match {
     if (!p || p.state !== 'alive' || p.seat || p.slots.length < 2) return false;
     const held = p.slots.includes(p.w) ? p.w : p.slots[0];
     const oldSlot = p.P.weapons[held] ? { ...p.P.weapons[held] } : L.loadout(held);
-    this.spawnWeaponPickup(held, p, oldSlot, { offset: 0.75 });
+    const pk = this.spawnWeaponPickup(held, p, oldSlot, { offset: 0.75 });
+    if (pk && atLocker(p)) this.rackGun(pk);
     p.slots = p.slots.filter((s) => s !== held);
     delete p.P.weapons[held];
     p.w = p.slots[0];
@@ -795,6 +799,19 @@ export class Match {
     return true;
   }
 
+  // La Armería: guns players dropped and left lying around go up on the mansion rack when a round ends,
+  // where anyone can take one or swap theirs for it. A full rack lets go of its oldest gun.
+  rackGun(k) {
+    const racked = this.pickups.filter((q) => q.rack);
+    let slot = LOCKER.slots.findIndex((_, i) => !racked.some((q) => q.slot === i));
+    if (slot < 0) { const old = racked.reduce((a, b) => (a.at <= b.at ? a : b)); slot = old.slot; this.pickups.splice(this.pickups.indexOf(old), 1); }
+    Object.assign(k, { rack: true, slot, x: LOCKER.slots[slot], z: LOCKER.z, y: LOCKER.y, life: Infinity, by: null, at: this.t });
+  }
+  rackLoose() {
+    const loose = this.pickups.filter((k) => k.kind === 'weapon' && k.dropped && !k.rack);
+    for (const k of loose) this.rackGun(k);
+    if (loose.length) this.ev('rk', loose.length);
+  }
   // Pick up a weapon from the ground into an open slot, swap with the held gun, or scavenge ammo if already carried.
   takeWeapon(p, id, ammo = null) {
     if (!L.WEAPONS[id] || !p.slots.length) return false;
@@ -861,7 +878,8 @@ export class Match {
     const held = p.slots.includes(p.w) ? p.w : p.slots[0];
     const oldSlot = p.P.weapons[held] ? { ...p.P.weapons[held] } : L.loadout(held);
     this.pickups.splice(idx, 1);
-    this.spawnWeaponPickup(held, p, oldSlot, { at: { x: wpk.x, y: wpk.y, z: wpk.z } });
+    const left = this.spawnWeaponPickup(held, p, oldSlot, { at: { x: wpk.x, y: wpk.y, z: wpk.z } });
+    if (left && wpk.rack) Object.assign(left, { rack: true, slot: wpk.slot, life: Infinity, by: null });
     const i = p.slots.indexOf(held);
     if (i >= 0) p.slots[i] = wpk.w;
     const ld = L.loadout(wpk.w), w = WEAPONS[wpk.w];
@@ -2059,7 +2077,7 @@ export class Match {
       dg: dogsAt(this.t).map((d) => [r2(d.x), r2(d.z), r2(d.yaw), d.gait]), el: eloteShout(this.t),
       pj: this.notes.map((n) => [n.id, r2(n.x), r2(n.y), r2(n.z), n.kind || 0]), gr: this.nades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z), NADE_IDX[g.kind], g.on ? 1 : 0]),
       pr: this.shots.map((q) => [q.id, q.kind === 'rocket' ? 0 : 1, r2(q.x), r2(q.y), r2(q.z)]),
-      pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || 0]),
+      pk: this.pickups.map((k) => [k.id, k.kind, r2(k.x), r2(k.y), r2(k.z), k.w || 0, k.rack ? 1 : 0]),
       tk: tk ? [r2(tk.x), r2(tk.z), r2(tk.yaw), W_IDX[this.truck.weapon], tk.stopped ? 1 : 0] : 0,
       jp: j ? [r2(j.x), r2(j.y), r2(j.z), r2(j.yaw), j.driver, j.gunner, r2(j.ty), r2(j.tp)] : 0,
       br: [brMask, ...this.rollingBarrels.map((b) => [b.id, r2(b.x), r2(b.y), r2(b.z), b.s])],
