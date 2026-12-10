@@ -855,8 +855,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     res.type('image/png').end(png);
   });
-  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback.
-  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
+  // THE GFR Party pages and art (and the hidden party mode stub at /party-mode): a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback.
+  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}', '/party-mode', '/party-mode/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
   // Crawlers get these two files themselves; without the routes the SPA fallback answers them with the app shell.

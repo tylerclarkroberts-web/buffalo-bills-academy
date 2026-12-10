@@ -29,6 +29,7 @@ const Bichos = lazy(() => import('./bichos/BichosPage.jsx'));
 const Colonia = lazy(() => import('./colonia/ColoniaPage.jsx'));
 const Party = lazy(() => import('./party/PartyPage.jsx'));
 const Throwdown = lazy(() => import('./throwdown/ThrowdownPage.jsx'));
+const PartyMode = lazy(() => import('./partymode/PartyModePage.jsx')); // party mode stub, same allowlist as THE GFR Party
 
 export function navigate(path, { replace = false } = {}) {
   if (path === window.location.pathname + window.location.search) return;
@@ -81,6 +82,7 @@ export default function App() {
   else if (path === '/colonia' || path.startsWith('/colonia/')) page = <Suspense fallback={<div className="screen" style={{ background: '#2a2233' }} />}><Colonia code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
   else if (path === '/throwdown' || path === '/throwdown/') page = <Suspense fallback={<div className="screen" style={{ background: '#0d0a0f' }} />}><Throwdown /></Suspense>;
   else if ((path === '/party' || path.startsWith('/party/')) && me?.party) page = <Suspense fallback={<div className="screen" style={{ background: '#f6ecd9' }} />}><Party path={path} /></Suspense>;
+  else if ((path === '/party-mode' || path === '/party-mode/') && me?.party) page = <Suspense fallback={<div className="screen" style={{ background: '#241c15' }} />}><PartyMode /></Suspense>; // hidden stub: /me only says party: true for allowlisted accounts
   else if (path.startsWith('/welcome') || path.startsWith('/profile/face')) {
     const next = safeNext(query.get('next') || (path.startsWith('/profile') ? '/profile' : '/'));
     page = <Suspense fallback={<div className="screen" />}><AvatarMaker next={next} retake={path.startsWith('/profile')} /></Suspense>;

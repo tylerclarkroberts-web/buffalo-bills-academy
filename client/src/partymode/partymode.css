@@ -1,0 +1,81 @@
+/* Party mode stub: placeholder look. Flat colours and shapes only, no art. Fits a phone upright and a laptop. */
+.pm-root { --ink: #1a1410; --paper: #f4efe6; --mute: rgba(244,239,230,.62); --line: rgba(244,239,230,.18);
+  position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #241c15; color: var(--paper); font-family: Inter, system-ui, sans-serif;
+  padding: calc(env(safe-area-inset-top, 0px) + 56px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px); box-sizing: border-box; }
+.pm-root button { font: inherit; color: inherit; cursor: pointer; }
+.pm-root button:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+.pm-root h1, .pm-root h2 { margin: 0; font-weight: 400; font-family: Anton, Impact, sans-serif; text-transform: uppercase; letter-spacing: .02em; }
+.pm-back { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 14px; border: 0; background: rgba(0,0,0,.35); border-radius: 999px; height: 38px; padding: 0 16px; font-weight: 600; font-size: 13px; }
+.pm-kicker { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--mute); }
+.pm-fine { margin: 10px 0 0; font-size: 12px; color: var(--mute); }
+.pm-cta { border: 0; border-radius: 999px; background: var(--paper); color: var(--ink) !important; font-family: Anton, Impact, sans-serif !important; font-size: 20px; letter-spacing: .05em; text-transform: uppercase; height: 50px; padding: 0 28px; min-width: 160px; }
+.pm-cta:active { transform: scale(.97); }
+
+/* full-screen like Throwdown: no site top bar on the stub */
+html.pm-on .app > .topbar { display: none; }
+html.pm-on .app { grid-template-rows: minmax(0, 1fr); }
+.pm-root { padding-top: calc(env(safe-area-inset-top, 0px) + 58px); }
+
+/* setup */
+.pm-setup { max-width: 720px; margin: 0 auto; }
+.pm-title { font-size: clamp(44px, 10vw, 84px); line-height: .9; }
+.pm-sub { color: var(--mute); margin: 10px 0 22px; }
+.pm-row { display: flex; align-items: center; gap: 14px; margin: 16px 0; }
+.pm-label { font-weight: 700; min-width: 64px; }
+.pm-seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; }
+.pm-seg button { border: 0; background: transparent; min-width: 52px; height: 42px; font-weight: 700; }
+.pm-seg button.on { background: var(--paper); color: var(--ink); }
+.pm-seats { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.pm-seat { display: flex; gap: 12px; align-items: flex-start; }
+.pm-seat-no { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--ink); border: 3px solid var(--ink); }
+.pm-chars { display: flex; flex-wrap: wrap; gap: 6px; }
+.pm-char { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--line); background: rgba(0,0,0,.2); border-radius: 999px; height: 38px; padding: 0 12px; font-size: 13px; }
+.pm-char i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.pm-char.on { border-color: var(--paper); background: rgba(244,239,230,.14); font-weight: 700; }
+.pm-setup .pm-cta { margin-top: 22px; }
+
+/* game */
+.pm-game { max-width: 1100px; margin: 0 auto; display: grid; gap: 10px; }
+.pm-hud { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.pm-round { font-family: Anton, Impact, sans-serif; font-size: 22px; text-transform: uppercase; }
+.pm-scores { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+.pm-scores li { display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--line); border-radius: 999px; padding: 4px 12px 4px 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pm-scores li.active { border-color: var(--paper); background: rgba(244,239,230,.12); }
+.pm-chip { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; color: var(--ink); font-weight: 800; font-size: 13px; border: 2px solid var(--ink); }
+.pm-score-name { font-weight: 600; }
+.pm-score-num { color: var(--mute); }
+
+.pm-board { width: 100%; height: auto; max-height: 62dvh; display: block; }
+.pm-track { fill: none; stroke: rgba(244,239,230,.22); stroke-width: 34; }
+.pm-board-title { fill: var(--paper); font-family: Anton, Impact, sans-serif; font-size: 56px; text-anchor: middle; letter-spacing: .04em; }
+.pm-board-sub { fill: var(--mute); font-size: 20px; text-anchor: middle; }
+.pm-space-label { fill: #1a1410; font-weight: 800; font-size: 24px; text-anchor: middle; }
+.pm-token-label { fill: #1a1410; font-weight: 800; font-size: 16px; text-anchor: middle; }
+.pm-token-ring { fill: none; stroke: #fff; stroke-width: 4; stroke-dasharray: 6 5; }
+
+.pm-dock { display: grid; gap: 8px; justify-items: center; text-align: center; }
+.pm-msg { margin: 0; min-height: 1.4em; font-size: 15px; }
+.pm-controls { display: flex; align-items: center; gap: 16px; }
+.pm-die { width: 54px; height: 54px; border-radius: 12px; background: var(--paper); display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); padding: 7px; box-sizing: border-box; gap: 2px; }
+.pm-die i { border-radius: 50%; }
+.pm-die i.on { background: var(--ink); }
+.pm-die.empty { opacity: .35; }
+.pm-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 12px; color: var(--mute); }
+.pm-legend i { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--ink); font-style: normal; font-weight: 800; margin-right: 5px; }
+
+/* overlays */
+.pm-overlay { position: fixed; inset: 0; background: rgba(10,8,6,.72); display: grid; place-items: center; padding: 16px; z-index: 70; }
+.pm-card { background: #2e241b; border: 1.5px solid var(--line); border-radius: 18px; padding: 24px; max-width: 440px; width: 100%; text-align: center; }
+.pm-card h2 { font-size: 40px; }
+.pm-card p { color: var(--mute); }
+.pm-card code { color: var(--paper); }
+.pm-card .pm-cta { margin-top: 12px; }
+.pm-final { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; text-align: left; }
+.pm-final li { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 520px) {
+  .pm-board-title { font-size: 64px; }
+  .pm-cta { min-width: 0; flex: 1; }
+}
+html.pm-on .app > .legal { display: none; }
+html.pm-on .stage .fn-photo, html.pm-on .stage .fn-box { display: none; } /* the wandering faun stays off the board */
