@@ -74,16 +74,6 @@ async function openPage(browser, me) {
   return p;
 }
 
-async function skipRant(p) {
-  for (let i = 0; i < 12; i++) {
-    if (await p.locator('[data-test=fm-type-input]').count()) return true;
-    const btn = p.locator('.fm-next').first();
-    if (await btn.count()) { try { await btn.click({ timeout: 1000 }); } catch { /* */ } }
-    await wait(150);
-  }
-  return (await p.locator('[data-test=fm-type-input]').count()) > 0;
-}
-
 async function typePrompt(p, prompt, wpm = 100) {
   const delay = Math.round(60_000 / (wpm * 5)); // 120ms at 100 WPM
   const box = p.locator('[data-test=fm-type-input]');
@@ -100,7 +90,14 @@ async function runIn(kind, browserType, launchOpts, me, prompt) {
   const browser = await browserType.launch(launchOpts);
   try {
     const p = await openPage(browser, me);
-    check(await skipRant(p), `${kind}: reached the typing box`);
+    const advance = p.locator('[data-test=fm-continue]');
+    const input = p.locator('[data-test=fm-type-input]');
+    await advance.waitFor({ state: 'visible', timeout: 10000 });
+    for (let i = 0; i < 3 && await advance.isVisible(); i++) {
+      check(await input.count() === 0, `${kind}: opener ${i + 1} has no typing box`);
+      await advance.click();
+    }
+    await input.waitFor({ state: 'visible', timeout: 10000 });
     const typed = await typePrompt(p, prompt, 100);
     check(typed.got === prompt, `${kind}: typed the full prompt (${typed.got.length}/${prompt.length})`);
     const estWpm = (typed.got.length / 5) / (typed.elapsed / 60_000);

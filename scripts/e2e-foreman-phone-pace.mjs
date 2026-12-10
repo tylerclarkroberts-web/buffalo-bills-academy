@@ -41,8 +41,14 @@ async function open(browser, s, me, ctxOpts) {
   const p = await ctx.newPage(); p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message)); p._ctx = ctx;
   await p.goto(s.B + '/mines', { waitUntil: 'domcontentloaded' });
   for (const sel of ['button:has-text("Skip for now")', '[data-test=sd-skip]', '[data-test=fawn-no]']) { const l = p.locator(sel).first(); if (await l.count()) await l.click({ timeout: 800 }).catch(() => {}); }
-  for (let i = 0; i < 20 && !(await p.locator('[data-test=fm-type-input]').count()); i++) { await p.locator('.fm-next').first().click({ timeout: 1000 }).catch(() => {}); await p.waitForTimeout(150); }
-  check(await p.locator('[data-test=fm-type-input]').count() > 0, `${ctxOpts.tag}: reached the typing box`);
+  const advance = p.locator('[data-test=fm-continue]');
+  const input = p.locator('[data-test=fm-type-input]');
+  await advance.waitFor({ state: 'visible', timeout: 10000 });
+  for (let i = 0; i < 3 && await advance.isVisible(); i++) {
+    check(await input.count() === 0, `${ctxOpts.tag}: opener ${i + 1} has no typing box`);
+    await advance.click();
+  }
+  await input.waitFor({ state: 'visible', timeout: 10000 });
   await p.waitForTimeout(500);
   return p;
 }

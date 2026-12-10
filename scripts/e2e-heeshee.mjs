@@ -261,17 +261,12 @@ try {
     return /wrestle that Heeshee Mazode|cigarettes|YOUR BUG IS BACK/i.test(body || '') || !!(await D.$('.fm, [data-test=heeshee-return]'));
   }, 10000);
   check(!!returned, 'desktop: after acid, the Foreman (or the report) brings the bug back');
-  // Advance once if the first line is on the Foreman so the wrestle line is fully up.
-  if (await D.$('.fm-next')) { await D.click('.fm-next').catch(() => {}); await wait(600); }
   const farewell = ((await D.textContent('body')) || '');
   check(/wrestle that Heeshee Mazode|cigarettes|YOUR BUG IS BACK/i.test(farewell), 'desktop: return line is on screen');
   await shot(D, 'desktop-5-foreman-return');
   // Dismiss the farewell to the report line.
-  for (let i = 0; i < 4; i++) {
-    if (await D.$('[data-test=heeshee-return]')) break;
-    const next = await D.$('.fm-next, .fm-box button, button:has-text("BACK HOME")');
-    if (next) { await next.click().catch(() => {}); await wait(400); } else break;
-  }
+  const dismissFarewell = await D.$('[data-test=fm-done]');
+  if (dismissFarewell) await dismissFarewell.click();
   if (await D.$('[data-test=heeshee-return]')) await shot(D, 'desktop-6-bug-back');
   check(await noScroll(D), 'desktop: no scroll');
   check(D.errs.length === 0, `desktop: no page errors ${D.errs.join(' | ')}`);

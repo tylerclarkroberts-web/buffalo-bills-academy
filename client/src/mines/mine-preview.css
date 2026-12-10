@@ -7,7 +7,7 @@
 .mine-preview-bout { display: flex; align-items: stretch; justify-content: center; background: #140c08; }
 .mine-preview-bout .bout { position: relative; inset: auto; width: min(1280px, 100%); height: calc(100dvh - 36px); max-height: none; margin: 0; }
 .mine-preview.is-intro .m-stick-intro { position: absolute; }
-.mine-preview.is-intro .m-stick-intro.is-hold .m-stick-flicker { animation: none; opacity: .32; background:
+.mine-preview.is-intro .m-stick-intro.is-hold::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .32; background:
   linear-gradient(180deg, rgba(0,0,0,.55), transparent 40%, rgba(0,0,0,.5)),
   repeating-linear-gradient(90deg, transparent 0 18px, rgba(255, 230, 140, .09) 18px 19px); }
 @media (max-width: 760px) {

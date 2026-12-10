@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { HORROR_SCHEDULE, LIGHTS_OUT_MS, inHorrorWindow, horrorWindow, lightsOutMs, localParts } from '../server/engine/horror.js';
-import { ScareGate, SCARE, Flicker, CALM_FLOOR, Crew, CREW, TILE } from '../client/src/mines/horror.js';
+import { ScareGate, SCARE, Flicker, Crew, CREW, TILE } from '../client/src/mines/horror.js';
 import { createApp } from '../server/app.js';
 
 const ct = (iso) => Date.parse(iso); // ISO strings below carry their own Chicago offset (-06:00 CST, -05:00 CDT)
@@ -71,15 +71,17 @@ test('scare gate: a small chance per chunk that creeps up with misses, capped', 
   assert.ok(hits.length >= 3 && hits.length <= 600000 / SCARE.cooldownMs + 1, `${hits.length} scares`);
 });
 
-test('lamp flicker: full mode really cuts out; calm mode never strobes or goes dark', () => {
-  let seed = 7; const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const full = new Flicker({ rand }); let min = 1;
-  for (let i = 0; i < 60 * 60; i++) min = Math.min(min, full.step(1 / 60));
-  assert.ok(min < 0.12, `nearly off at least once (${min})`);
-  const calm = new Flicker({ calm: true, rand }); let prev = calm.step(1 / 60), cmin = 1, maxStep = 0;
-  for (let i = 0; i < 60 * 120; i++) { const v = calm.step(1 / 60); cmin = Math.min(cmin, v); maxStep = Math.max(maxStep, Math.abs(v - prev)); prev = v; }
-  assert.ok(cmin >= CALM_FLOOR - 1e-9, `calm floor (${cmin})`);
-  assert.ok(maxStep < 0.02, `no sudden changes frame to frame (${maxStep})`);
+test('the beam gently dips in normal mode and eases to steady in LOW', () => {
+  const lamp = new Flicker({ rand: () => 0.15 });
+  const levels = Array.from({ length: 60 * 5 }, () => lamp.step(1 / 60));
+  const min = Math.min(...levels);
+  assert.ok(min >= 0.26 && min < CREW.lampOn, `a weak beam during the dip (${min})`);
+  assert.ok(Math.max(...levels) < 0.70, 'no bright peaks');
+  assert.ok(levels.every((level, i) => i === 0 || Math.abs(level - levels[i - 1]) < 0.02), 'no sudden changes frame to frame');
+  lamp.calm = true;
+  assert.ok(Math.abs(lamp.step(1 / 60) - levels.at(-1)) < 0.02, 'no jump when LOW is enabled');
+  for (let i = 0; i < 60 * 6; i++) lamp.step(1 / 60);
+  for (let i = 0; i < 60 * 12; i++) assert.ok(Math.abs(lamp.step(1 / 60) - 0.64) < 1e-6, 'LOW stays steady');
 });
 
 // a little loop of tunnels: a 9x9 ring around a solid block

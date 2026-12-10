@@ -1,37 +1,34 @@
-/* v45 the Foreman cutscene: full-screen, never scrolls. Stage on top, a tight dialogue card below. */
+/* The Foreman takes the viewport. On short screens the card can scroll independently. */
 .fm { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: radial-gradient(120% 80% at 50% 30%, #3b2a18 0%, #120c07 70%); color: #f2ead8; overflow: hidden; font-family: inherit; }
-.fm-stage { flex: 1 1 auto; min-height: 0; width: 100%; display: block; image-rendering: pixelated; cursor: pointer; }
-.fm-box { flex: 0 0 auto; margin: 0 auto 12px; width: min(680px, calc(100% - 20px)); box-sizing: border-box; background: #0d0a07; border: 2px solid #e8b81e; padding: 10px 14px 12px; }
-.fm-who { font-size: 12px; letter-spacing: .14em; color: #e8b81e; display: flex; justify-content: space-between; }
-.fm-count { color: #8a7d64; }
-.fm-line { margin: 6px 0 8px; font-size: clamp(15px, 2.4vw, 19px); line-height: 1.3; min-height: 2.6em; }
-.fm-ghost { visibility: hidden; }
-.fm-next { float: right; }
+.fm:focus { outline: none; }
+.fm-stage { flex: 1 1 auto; min-height: 0; width: 100%; display: block; image-rendering: pixelated; }
+.fm-box { flex: 0 0 auto; margin: 0 auto 12px; width: min(680px, calc(100% - 20px)); max-height: calc(100% - 12px); overflow-y: auto; box-sizing: border-box; background: #0d0a07; border: 2px solid #e8b81e; padding: 10px 14px 12px; }
+.fm-who { font-size: 12px; letter-spacing: .14em; color: #e8b81e; }
+.fm-line { margin: 6px 0 8px; font-size: clamp(15px, 2.4vw, 19px); line-height: 1.3; overflow-wrap: anywhere; }
 .fm-math { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .fm-q { font-size: clamp(16px, 2.6vw, 20px); color: #e8b81e; letter-spacing: .04em; }
 .fm-math input { width: 6.5em; font: inherit; font-size: 18px; padding: 6px 8px; background: #1b150e; color: #fff; border: 1px solid #8a7d64; }
 .fm-math .m-btn { margin-left: auto; }
-.fm.shaking { animation: fm-shake .42s linear; }
-@keyframes fm-shake { 0%,100% { transform: none } 15% { transform: translate(-9px, 4px) } 30% { transform: translate(8px, -5px) } 45% { transform: translate(-6px, -3px) } 60% { transform: translate(5px, 4px) } 75% { transform: translate(-3px, 2px) } }
-@media (prefers-reduced-motion: reduce) { .fm.shaking { animation: none; } }
-/* After a blackout you come round in his office: black first, then him. */
-.fm-wake::after { content: ''; position: absolute; inset: 0; background: #000; pointer-events: none; animation: fm-wake 1.8s ease-out forwards; }
-@keyframes fm-wake { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .fm-wake::after { display: none; } }
-@media (max-height: 420px) { .fm { flex-direction: row; } .fm-stage { flex: 1 1 0; min-width: 0; width: auto; height: 100%; } .fm-box { align-self: center; flex: 1.2 1 0; min-width: 0; margin: 0 10px 0 0; } .fm-line { min-height: 0; } }
-/* v48: longer lines and word problems wrap inside the box, never overflow */
-.fm-line { min-height: 3.9em; overflow-wrap: anywhere; }
+.fm-box .m-btn { min-height: 44px; font-size: 20px; padding: 6px 12px; }
+.fm-wake .fm-stage { animation: fm-wake .6s ease-out both; }
+@keyframes fm-wake { from { opacity: .5; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .fm-wake .fm-stage { animation: none; } }
 .fm-q.word { flex: 1 1 100%; font-size: clamp(13px, 2.2vw, 17px); line-height: 1.3; letter-spacing: 0; overflow-wrap: anywhere; }
-@media (max-height: 420px) { .fm-line { min-height: 2.6em; font-size: 14px; } .fm-q.word { font-size: 13px; } }
+@media (max-height: 420px) and (min-aspect-ratio: 4/3) {
+  .fm { flex-direction: row; }
+  .fm-stage { flex: 1 1 0; min-width: 0; width: auto; height: 100%; }
+  .fm-box { align-self: center; flex: 1.2 1 0; min-width: 0; margin: 0 10px 0 0; }
+  .fm-line { font-size: 14px; }
+}
 
 /* Extra-mad Heeshee-quit typing test: shrink the portrait so the prompt, live stats, and
    input all fit on an iPhone 15 with no scrolling. */
 .fm[data-stage=typing] .fm-stage,
-.fm[data-stage=done].fm-mad .fm-stage { flex: 0 0 auto; height: min(26vh, 200px); max-height: 200px; cursor: default; }
+.fm[data-stage=done].fm-mad .fm-stage { flex: 0 1 auto; height: min(26vh, 200px); }
 .fm[data-stage=typing] .fm-box,
 .fm[data-stage=done].fm-mad .fm-box { margin-bottom: 8px; padding: 8px 10px 10px; }
 .fm[data-stage=typing] .fm-line,
-.fm[data-stage=done].fm-mad .fm-line { min-height: 0; margin: 4px 0 6px; font-size: clamp(13px, 3.2vw, 16px); }
+.fm[data-stage=done].fm-mad .fm-line { margin: 4px 0 6px; font-size: clamp(13px, 3.2vw, 16px); }
 .fm-mad .fm-who { color: #ffb020; }
 .fm-type { display: flex; flex-direction: column; gap: 6px; }
 .fm-prompt {
@@ -62,19 +59,18 @@
 .fm-stats .fm-need[data-phone] { color: #8fde6e; font-weight: 700; padding: 1px 6px; border: 1px solid #8fde6e; border-radius: 4px; }
 @media (max-width: 420px) { .fm-stats { flex-wrap: wrap; row-gap: 4px; } }
 .fm-jab { margin: 0; font-size: 13px; line-height: 1.25; color: #ffb0a4; overflow-wrap: anywhere; }
-.fm-type-actions { display: flex; gap: 8px; justify-content: flex-end; }
-@media (max-height: 500px) {
+.fm-type-actions { display: flex; justify-content: flex-end; }
+@media (max-height: 500px) and (min-aspect-ratio: 4/3) {
   .fm[data-stage=typing], .fm[data-stage=done].fm-mad { flex-direction: row; }
   .fm[data-stage=typing] .fm-stage,
   .fm[data-stage=done].fm-mad .fm-stage { height: 100%; max-height: none; flex: 0 0 30%; width: 30%; min-width: 0; }
   .fm[data-stage=typing] .fm-box,
-  .fm[data-stage=done].fm-mad .fm-box { align-self: stretch; flex: 1 1 0; min-width: 0; margin: 8px 8px 8px 0; overflow: hidden; }
+  .fm[data-stage=done].fm-mad .fm-box { align-self: center; flex: 1 1 0; min-width: 0; margin: 8px 8px 8px 0; max-height: calc(100% - 16px); }
   .fm-prompt, .fm-type textarea { font-size: 12px; padding: 4px 6px; min-height: 2.8em; }
   .fm[data-stage=typing] .fm-line { font-size: 13px; }
 }
 
 @media (max-width: 430px) {
-  .fm-type-actions { flex-direction: column-reverse; }
   .fm-type-actions .m-btn { width: 100%; text-align: center; }
   .fm[data-stage=done].fm-mad .fm-math { flex-direction: column; align-items: stretch; }
   .fm[data-stage=done].fm-mad .fm-math .m-btn { margin-left: 0; width: 100%; }

@@ -161,9 +161,8 @@ async function frameStick(p, surface) {
     s.pitch = -Math.atan2(dy, dist);
     s.lampPower = 3.2;
     s.flicker = 0;
-    s.sputter = 0;
     s.introLook = false;
-    s.introFlicker = false;
+    s.introDim = false;
     if (s.scene?.fog) { s.scene.fog.near = 1; s.scene.fog.far = 18; }
     w.freezeSurface = surf;
     return { ok: true, cell, surface: surf, at: { x: tpos.x, y: tpos.y, z: tpos.z }, pos: { x: s.pos.x, y: s.pos.y } };
