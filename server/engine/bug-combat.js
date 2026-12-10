@@ -2,7 +2,7 @@ import { BY_ID, ABILITY_LEVELS, LEVEL_CAP } from './creatures.js';
 import { TYPES, typeOf, rarityOf } from './bug-types.js';
 
 export const MOVE_IDS = ['basic', 'technique', 'coverage', 'capstone'];
-export const LOADOUT_MAX = 4;
+export const LOADOUT_MAX = 6;
 const STEEZE_MOVE_IDS = ['basic', 'technique', 'signature', 'tactic', 'capstone'];
 const STEEZE_LEVELS = [1, 1, 4, 7, 10];
 
@@ -196,7 +196,7 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   });
 }
 
-/** Smart 4-move ring loadout, plus AI special pool & stance. */
+/** Active ring loadout (up to 6 moves: 4 species + 2 coach), plus AI special pool & stance. */
 export function battleFor(species, level, legacyAbilities = 0, stored = null, evo = 0) {
   const speciesMoves = movesFor(species, level, legacyAbilities, evo);
   const coach = coachMovesFor(species);
@@ -204,7 +204,7 @@ export function battleFor(species, level, legacyAbilities = 0, stored = null, ev
   const allowed = new Set([...unlockedSpecies.map((m) => m.id), ...coach.map((m) => m.id)]);
   const preferredOrder = species === 'steeze'
     ? [...unlockedSpecies.map((m) => m.id).reverse(), 'basic']
-    : ['basic', 'coverage', 'capstone', 'technique', 'parry', 'interrupt'];
+    : ['basic', 'technique', 'coverage', 'capstone', 'parry', 'interrupt'];
   const defaultMoves = [...new Set(preferredOrder.filter((id) => allowed.has(id)))].slice(0, LOADOUT_MAX);
   let moves = defaultMoves;
   if (Array.isArray(stored?.moves) && stored.moves.length) {

@@ -1140,7 +1140,7 @@ export class Barn {
     return { bug: idOf(next), name: next.name, note };
   }
 
-  /** Save an owned bug's stance and up to 4 equipped active moves (`moves`). */
+  /** Save an owned bug's stance and up to 6 equipped active moves (`moves`). */
   setBattle(playerId, settings) {
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)
       || Object.keys(settings).some((key) => !['stance', 'bug', 'moves'].includes(key)) || !idOk(settings.bug)

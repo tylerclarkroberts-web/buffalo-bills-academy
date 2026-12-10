@@ -83,7 +83,7 @@ test('battle settings require authentication and can change only the caller\'s b
   const beforeOther = structuredClone(barn.doc.pens[other.id]);
   const save = await owner.api('PATCH', '/api/barn/battle', settings);
   assert.equal(save.status, 200, JSON.stringify(save.body));
-  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', moves: ['basic', 'coverage', 'technique', 'parry'], specials: ['technique', 'coverage'] }, 'left alone, a level 6 bug picks its best 4-move ring deck');
+  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt'], specials: ['technique', 'coverage'] }, 'left alone, a level 6 bug carries all unlocked moves in its ring deck');
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
   assert.equal((await owner.api('PATCH', '/api/barn/battle', { ...settings, playerId: other.id })).status, 400);
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
@@ -107,7 +107,7 @@ test('battle settings reject invalid stance or loadout moves, without changing s
     { stance: 'balanced', moves: [] },
     { stance: 'balanced', moves: ['basic', 'basic'] },
     { stance: 'balanced', moves: ['capstone'] }, // not unlocked at Lv 4
-    { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt'] }, // max 4
+    { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt', 'capstone', 'extra'] }, // > 6 max & unlearned
     { ...settings, xp: 99999 },
   ]) {
     const result = await owner.api('PATCH', '/api/barn/battle', body);

@@ -144,7 +144,7 @@ test('joining a bout holds both stakes, plays live and pays the pot when it ends
   assert.equal((await guest.api('POST', '/api/barn/bouts', { stake: 0 })).status, 409, 'one ring at a time');
   const live = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
   assert.equal(live.line, terms.win, 'the ring names the same line the board did');
-  assert.equal(live.live, true); assert.deepEqual(live.moves.map(m => m.id), ['basic', 'coverage', 'technique', 'parry']);
+  assert.equal(live.live, true); assert.deepEqual(live.moves.map(m => m.id), ['basic', 'technique', 'coverage', 'parry', 'interrupt']);
   assert.deepEqual((await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['technique'] })).body.fight.queue, ['technique']);
   assert.equal((await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['capstone'] })).status, 400, 'not learned at level 4');
   assert.equal((await host.api('GET', '/api/barn/waiting')).body.challenges, 1, 'the host\'s Barn button says their bug is fighting');

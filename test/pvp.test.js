@@ -287,7 +287,7 @@ test('face to face and touching: the ring fight starts; mining waits; miners lin
   const id = view.battle.id, battle = f.pvp.battles.get(id);
   assert.equal(view.battle.kind, 'mine'); assert.equal(view.battle.live, true);
   assert.equal(view.battle.you.name, 'Manticora I'); assert.equal(view.battle.you.level, 5);
-  assert.deepEqual(view.battle.moves.map((m) => m.id), ['basic', 'coverage', 'technique', 'parry'], 'what a level 5 bug picks as its 4-move ring deck');
+  assert.deepEqual(view.battle.moves.map((m) => m.id), ['basic', 'technique', 'coverage', 'parry', 'interrupt'], 'what a level 5 bug carries in its unlocked ring deck');
   assert.equal(view.battle.them.name, 'Gerald (on loan)', 'a miner with no bug borrows the Foreman\'s');
   assert.throws(() => f.mines.extract(f.ann, a.shiftId, { ...V, action: 'start', poolId: 'p0' }), /./);
   // Frozen in place while fighting.

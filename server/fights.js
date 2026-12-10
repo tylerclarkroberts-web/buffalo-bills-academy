@@ -3,7 +3,7 @@
 // `autoSub`: a squad's next standing bug walks in after a knockout whoever is (or is not) steering. Without it only a
 // corner picking by hand gets that. `hold`: round one waits up to `ms` for `side`'s owner to open the fight.
 import { startBout, stepBout, nextMove, cooldowns, odds, line, tellDue, canSwap, GRIT_MAX } from './engine/bout.js';
-import { traitFor } from './engine/bug-combat.js';
+import { traitFor, LOADOUT_MAX } from './engine/bug-combat.js';
 import { matchupTag, squadMatchupTag } from './engine/bug-types.js';
 
 export const FIGHT = {
@@ -186,7 +186,7 @@ export class Fights {
     const mySp = fight.fighters[i]?.species, foeSp = fight.fighters[1 - i]?.species;
     const s = S.side[i];
     const allMoveObjs = [...s.moves.filter((m) => m.unlocked), ...s.coachMoves];
-    const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, 4);
+    const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, LOADOUT_MAX);
     const activeMoves = activeIds.map((id) => allMoveObjs.find((m) => m.id === id)).filter(Boolean);
     const party = mine && S.party?.[i] ? S.party[i].map((entry) => ({
       slot: entry.slot, active: entry.slot === S.active[i],

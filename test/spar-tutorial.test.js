@@ -97,13 +97,18 @@ test('explainSparMath documents DEF mitigation, Pierce Def-cap, 2x/0.5x type mat
   assert.match(pierceMath.dodgeLine, /pierces Def.*tests SPD/);
 });
 
-test('custom 4-move loadout from any roster bug works in free spar', () => {
+test('all 6 unlocked moves are available by default at level 10, while custom subsets still work in free spar', () => {
+  const fullYou = fighterFromPen({ species: 'pyrops', name: 'Full Lantern', level: 10 }, { level: 10 });
+  const them = pickDummyFor('pyrops', 'even', 10);
+  const fullSess = createSparSession({ you: fullYou, them, seed: 'spar:full-deck' });
+  const fullView = buildSparBoutView(fullSess);
+  assert.deepEqual(fullView.moves.map((m) => m.id), ['basic', 'technique', 'coverage', 'capstone', 'parry', 'interrupt']);
+
   const customMoves = ['basic', 'capstone', 'parry', 'interrupt'];
   const you = fighterFromPen({ species: 'pyrops', name: 'Lantern Lab', level: 10 }, {
     level: 10,
     battle: { stance: 'aggressive', moves: customMoves },
   });
-  const them = pickDummyFor('pyrops', 'even', 10);
   const s = createSparSession({ you, them, seed: 'spar:custom-deck' });
   const v = buildSparBoutView(s);
   assert.deepEqual(v.moves.map((m) => m.id), customMoves);

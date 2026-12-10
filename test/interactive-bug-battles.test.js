@@ -110,7 +110,8 @@ test('coach moves, Priority +2/+1/SPD ordering, Grit Surge and Stage III Splice 
       if (firstAct?.by === 0 && !firstAct.skipped && !firstAct.bounced && !firstAct.parried && expected && pick.replace(/^surge:/, '') === firstAct.moveId && !firstAct.critical && !['onymacris', 'deroplatys', 'pheropsophus', 'menacanthus'].includes(S.side[1].t)) {
         if (firstAct.effect === 'heal' && S.side[0].t !== 'onymacris') assert.equal(firstAct.healed, expected.heal);
         else if (firstAct.effect !== 'parry' && firstAct.effect !== 'bounce' && firstAct.hit && expected.dmg) {
-          assert.ok(firstAct.dmg >= expected.dmg[0] && firstAct.dmg <= expected.dmg[1], `${firstAct.moveId}: ${firstAct.dmg} outside ${expected.dmg}`);
+          const dmgRange = firstAct.interrupted && expected.interruptDmg ? expected.interruptDmg : expected.dmg;
+          assert.ok(firstAct.dmg >= dmgRange[0] && firstAct.dmg <= dmgRange[1], `${firstAct.moveId}: ${firstAct.dmg} outside ${dmgRange}`);
         }
       }
     }
