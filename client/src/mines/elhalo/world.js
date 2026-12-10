@@ -412,7 +412,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.rotateY(R() * 6); g.translate(x, y, z);
     for (let i = 0; i < p.count; i++) uv.set([(p.getX(i) + p.getZ(i) * 0.6) / 3.5, p.getY(i) / 3.5], i * 2);
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g);
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); rockParts.push(g.toNonIndexed()); // the cave's rock slabs are unindexed: one merge needs them all alike
   };
   for (const c of MAP.circles) {
     if (c.k === 'cave_rock') continue;
