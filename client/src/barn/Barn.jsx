@@ -190,29 +190,90 @@ const FARM_LINES = [
   'Nothing ages at GFR Farms. Nobody gets hungry, nobody gets sick, nobody levels up. They just wait, fat and happy.',
   'Gus says the old foreman kept every bug he ever caught out here. Gus says a lot of things.',
 ];
+const coldStorageTime = (bug) => `${left(bug.hatchLeftMs)} left under a lamp`;
 /** GFR Farms: every bug you keep beyond your stalls, frozen in time. Bring one back to a free stall, or swap it for a stall bug. */
-function Farm({ stable, busy, act, take, setMsg, onRename }) {
-  const out = stable.bugs.filter((bug) => bug.farmable), [swap, setSwap] = useState(out[0]?.id ?? null), full = !stable.room;
-  const pickOut = out.some((bug) => bug.id === swap) ? swap : out[0]?.id ?? null;
-  const back = (bug) => act(async () => { take(await api('POST', '/barn/farm/back', { bug: bug.id, ...(full ? { swap: pickOut } : {}) }));
-    const gone = full && out.find((x) => x.id === pickOut); setMsg(gone ? `${bug.name} is back in the barn. ${gone.name} rides out to GFR Farms.` : `${bug.name} is back in the barn, exactly as it left.`); });
-  const line = FARM_LINES[(stable.farm?.length || 0) % FARM_LINES.length];
-  return <div className="farm" data-test="farm">
-    <p className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span></p>
+function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename }) {
+  const [preview, setPreview] = useState(null);
+  const dialog = useRef(null), cancel = useRef(null), heading = useRef(null);
+  const farm = stable.farm || [], full = !stable.room, out = stable.bugs.filter((bug) => bug.farmable);
+  const showing = preview !== null, incoming = farm.find((bug) => bug.id === preview?.id);
+  const moving = preview?.moving, swapping = moving && (full || preview.swapId != null);
+  const outgoing = out.find((bug) => bug.id === preview?.swapId);
+  const title = moving ? (swapping ? 'Swap bugs' : 'Bring back') : `${incoming?.name || 'GFR Farms'} card`;
+  useEffect(() => {
+    const el = dialog.current;
+    if (el && !el.open) { el.showModal(); cancel.current.focus({ preventScroll: true }); }
+  }, [showing]);
+  const open = (bug, moving = false) => {
+    setErr('');
+    setPreview({ id: bug.id, moving, swapId: moving && full ? out[0]?.id ?? null : null });
+  };
+  const back = async () => {
+    if (!incoming || (swapping && !outgoing)) return;
+    const submittedDialog = dialog.current;
+    const returned = await act(async () => {
+      take(await api('POST', '/barn/farm/back', { bug: incoming.id, ...(outgoing ? { swap: outgoing.id } : {}) }));
+      setMsg(outgoing ? `${incoming.name} is back in the barn. ${outgoing.name} rides out to GFR Farms.` : `${incoming.name} is back in the barn, exactly as it left.`);
+    });
+    if (returned && submittedDialog?.open && submittedDialog === dialog.current) {
+      submittedDialog.close();
+      heading.current?.focus({ preventScroll: true });
+    }
+  };
+  const line = FARM_LINES[farm.length % FARM_LINES.length], moveLabel = full ? 'Swap in' : 'Bring back';
+  return <div className="farm-panel" data-test="farm">
+    <p ref={heading} tabIndex={-1} className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span></p>
     <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. {stable.stalls} stalls are active in the barn.</p>
-    {full && stable.farm?.length > 0 && (out.length
-      ? <label className="small farm-swap">Stalls full. Send out <select value={pickOut ?? ''} onChange={(e) => setSwap(Number(e.target.value))} data-test="farm-swap-out">{out.map((bug) => <option key={bug.id} value={bug.id}>{bug.name} · Lv {bug.level}{bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''}</option>)}</select></label>
-      : <p className="small muted farm-swap">Stalls full, and none of your stall bugs can travel right now.</p>)}
-    {stable.farm?.length ? <ul className="farm-list">
-      {stable.farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
-        <BugThumb bug={bug} />
-        <span className="farm-name"><b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{evolutionName(bug.name, bug)}</b><span className="small muted">{bug.stage === 'egg' ? `Cold storage · ${left(bug.hatchLeftMs)} left under a lamp` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>
+    {full && farm.length > 0 && !out.length && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
+    {farm.length ? <ul className="farm-list">
+      {farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
+        <button type="button" className="farm-inspect" onClick={() => open(bug)} aria-haspopup="dialog" data-test="farm-inspect">
+          <BugThumb bug={bug} />
+          <span className="farm-name">
+            <b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{evolutionName(bug.name, bug)}</b>
+            <span className="small muted farm-details">{bug.stage === 'egg' ? `Cold storage · ${coldStorageTime(bug)}` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>
+            {bug.species && <span className="farm-badges"><TypeChip type={typeOf(bug.species)} />{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>}
+          </span>
+        </button>
         <div className="farm-actions">
-          <button className="btn small" onClick={() => back(bug)} disabled={busy || (full && pickOut == null)} data-test="farm-back">{full ? 'Swap in' : 'Bring back'}</button>
+          <button type="button" className="btn small" onClick={() => open(bug, true)} aria-label={`${moveLabel} ${bug.name}`} aria-haspopup="dialog" disabled={busy || (full && !out.length)} data-test="farm-back">{moveLabel}</button>
           {BY_ID[bug.species] && !BY_ID[bug.species].fixedName && <button type="button" className="btn small ghost" onClick={() => onRename(bug)} aria-label={`Rename ${bug.name}`} data-test="farm-rename">Rename</button>}
         </div>
       </li>)}
     </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken, new bugs come here. Or send one from its stall.</p>}
+    {showing && <dialog ref={dialog} className={`farm-preview${swapping ? ' comparing' : ''}`} aria-label={title}
+      onClose={() => setPreview(null)} data-test="farm-preview">
+      {moving && <header className="farm-preview-head">
+        <h2 className="western">{title}</h2>
+        {swapping && out.length > 0 && <label className="farm-swap small">Swap out
+          <select value={outgoing?.id ?? ''} disabled={busy} onChange={(e) => {
+            setErr('');
+            setPreview({ ...preview, swapId: Number(e.target.value) });
+          }} data-test="farm-swap-out">
+            {!outgoing && <option value="" disabled>Pick a stall bug</option>}
+            {out.map((bug) => <option key={bug.id} value={bug.id}>{bug.name} · Lv {bug.level}</option>)}
+          </select>
+        </label>}
+      </header>}
+      <div className="farm-preview-cards" tabIndex={0} role="region" aria-label={swapping ? 'Bug cards' : 'Bug preview'}>
+        <div>
+          {moving && <h3 className="small">{swapping ? 'Back to the Barn' : 'Into an empty stall'}</h3>}
+          {!incoming && <p className="small muted">This bug is no longer at GFR Farms.</p>}
+          {incoming?.stage === 'egg' && <div className="farm-preview-egg"><BugThumb bug={incoming} /><b>{incoming.name}</b><span className="small muted">Cold storage · {coldStorageTime(incoming)}</span></div>}
+          {incoming?.species && <BugCard key={incoming.id} species={incoming.species} bug={incoming} />}
+        </div>
+        {swapping && <div>
+          <h3 className="small">Off to GFR Farms</h3>
+          {outgoing ? <BugCard key={outgoing.id} species={outgoing.species} bug={outgoing} />
+            : <p className="small muted">{out.length ? 'Pick a stall bug to see its card.' : 'None of your stall bugs can travel right now.'}</p>}
+        </div>}
+      </div>
+      <footer className="farm-preview-actions">
+        {moving && err && <p className="small barn-warn" role="alert">{err}</p>}
+        <button ref={cancel} type="button" className="btn" onClick={() => dialog.current.close()}>{moving && !busy ? 'Cancel' : 'Close'}</button>
+        {moving && <button type="button" className="btn primary" onClick={back} disabled={busy || !incoming || (swapping && !outgoing)} data-test="farm-confirm">{swapping ? 'Confirm swap' : 'Confirm return'}</button>}
+      </footer>
+    </dialog>}
   </div>;
 }
 
@@ -926,7 +987,7 @@ function BarnHome({ me }) {
         {view === 'dex' && <Bugdex seen={b.dex || []} kept={[...(stable?.bugs || []), ...(stable?.farm || [])].filter((bug) => bug.stage === 'creature' || bug.stage === undefined).map((bug) => bug.species)} pin={[...new Set([...(pin ? [pin] : []), ...newFormsOf(stable?.bugs, b.serverNow)])]} />}
         {view === 'trade' && <Trades meId={me.id} Thumb={BugThumb} onChange={load} />}
         {stalls && (stable?.bugs.length > 0 || stable?.farm?.length > 0) && <Stalls stable={stable} sel={sel === 'build' || sel === 'farm' ? sel : pen?.id} onPick={pick} />}
-        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} onRename={setRenameBug} />}
+        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} err={err} setErr={setErr} onRename={setRenameBug} />}
         {stalls && sel === 'build' && stable?.nextStall != null && (
           <div className="barn-none" data-test="barn-build">
             <div className="barn-stall" aria-hidden="true"><span>STALL {stable.stalls + 1}</span></div>
