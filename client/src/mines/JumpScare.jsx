@@ -2,8 +2,8 @@ import React from 'react';
 
 /**
  * One of the Last Crew, right in your face for under a second. Faceted like everything else in the mine.
- * pointer-events: none, so it can never eat a tap or a held MINE button. `calm` (reduce flashing) fades it in
- * instead of lunging and drops the white flash and the shake.
+ * pointer-events: none, so it can never eat a tap or a held MINE button. `calm` (reduce flashing) keeps
+ * the face steady during the fade.
  */
 export default function JumpScare({ calm }) {
   return (

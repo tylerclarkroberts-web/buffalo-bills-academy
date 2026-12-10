@@ -52,7 +52,7 @@ function foremanFace() {
 
 export class ForemanScene {
   constructor(canvas, { still = false } = {}) {
-    this.still = still; this.mouth = 0; this.yell = 0; this.t = 0;
+    this.still = still; this.yell = 0; this.t = 0;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true }));
     r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1) * 0.5); // chunky low-res look
     this.scene = new THREE.Scene();
@@ -75,7 +75,7 @@ export class ForemanScene {
   frame(dt) {
     this.t += dt; const t = this.t, still = this.still;
     this.yell = Math.max(0, this.yell - dt * 2.5);
-    const open = Math.min(1, this.mouth) * (still ? 0.5 : 1), drop = open * 0.22;
+    const open = still ? 0 : this.yell, drop = open * 0.22;
     const p = this.face.geometry.attributes.position;
     for (let i = 0, n = this.jawW.length; i < n; i++) p.array[i * 3 + 1] = this.base[i * 3 + 1] - this.jawW[i] * drop;
     p.needsUpdate = true;

@@ -83,6 +83,8 @@ try {
   check(!!spot, `desktop: a straight tunnel at ${JSON.stringify(spot)}`);
   await walk(D, g, spot, EAST);
   const fogBefore = await H(D, () => window.__acidMine.scene.fog.far);
+  const lampBefore = await H(D, () => window.__acidMine.lamp.intensity);
+  check(await H(D, () => getComputedStyle(document.querySelector('.mines .crt')).animationName === 'none'), 'desktop: scanlines are steady');
   await shot(D, 'desktop-1-normal'); await frame(D, 6, 150);
   await H(D, () => window.__acidHorror.lightsOut());
   await frame(D, 10, 100);
@@ -94,9 +96,12 @@ try {
   check((await D.textContent('[data-test=horror-banner]')).includes('The lights feel wrong tonight'), 'desktop: banner copy');
   check(await D.isVisible('[data-test=flash-toggle]'), 'desktop: FLASHING toggle shows once the lights are out');
   await shot(D, 'desktop-2-lights-out');
-  // lamp flicker: sample it
-  const lamps = []; for (let i = 0; i < 40; i++) { lamps.push(await H(D, () => window.__acidMine.horror.lamp)); await wait(60); }
-  check(Math.max(...lamps) - Math.min(...lamps) > 0.15, `desktop: the headlamp flickers (${Math.min(...lamps).toFixed(2)}–${Math.max(...lamps).toFixed(2)})`);
+  // Force a dimming event so the measured lamp range is independent of the day's RNG.
+  await D.waitForFunction(() => window.__acidMine.horror.dark === 1);
+  await H(D, () => { window.__acidMine.horror.flicker.event = { level: 0.28, left: 1.8 }; });
+  const lamps = []; for (let i = 0; i < 40; i++) { lamps.push((await H(D, () => window.__acidMine.lamp.intensity)) / lampBefore); await wait(60); }
+  const lampRange = Math.max(...lamps) - Math.min(...lamps);
+  check(Math.min(...lamps) > 0.42 && lampRange > 0.06 && lampRange < 0.26, `desktop: the headlamp dims without cutting out (${Math.min(...lamps).toFixed(2)}–${Math.max(...lamps).toFixed(2)})`);
   await frame(D, 8, 150);
   // the crew come
   check(await until(() => H(D, () => window.__acidHorror.crew.members.some((m) => m.state === 'in')), 12000), 'desktop: one of the Last Crew appears');
@@ -193,7 +198,7 @@ try {
   const R = await open(browser, cal, { w: 844, h: 390, m: true, reduce: true });
   await H(R, () => window.__acidHorror.lightsOut()); await wait(800);
   check((await R.textContent('[data-test=flash-toggle]')).includes('LOW'), 'reduced motion: flashing starts LOW');
-  check(await H(R, () => window.__acidMine.horror.flicker.calm), 'reduced motion: calm lamp');
+  check(await H(R, () => window.__acidMine.horror.flicker.calm && window.__acidMine.horror.lamp === 0.64), 'reduced motion: steady beam');
   await H(R, () => window.__acidHorror.scare()); await wait(150);
   check(await H(R, () => document.querySelector('[data-test=jump-scare]')?.classList.contains('calm') && !document.querySelector('.m-play').classList.contains('m-shake')), 'reduced motion: the scare fades in, no shake');
   await shot(R, 'phone-landscape-reduced-scare');
