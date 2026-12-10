@@ -210,7 +210,7 @@ test('Joe is on the character select roster (first in "All bugs") with his card'
   assert.equal(v.roster[0].sp, 'joe-herkimer');
   assert.ok(v.roster.some((r) => r.sp === 'lamprima'));
   for (const g of GUESTS) {
-    assert.match(g.id, /^[a-z0-9-]+$/); assert.ok(g.name && g.arch && g.look?.sprite?.base?.startsWith('/'));
+    assert.match(g.id, /^[a-z0-9-]+$/); assert.ok(g.name && g.arch && (g.look?.model?.name || [g.look?.sprite?.base, g.look?.sprite?.src, g.look?.sprite?.face].some((u) => u?.startsWith('/'))));
     for (const id of Object.keys(g.kit || {})) assert.ok(E.MOVES[id], `${g.id}: ${id} overrides a real move`);
   }
 });

@@ -531,7 +531,8 @@ function think(w, f, inp) {
 
 function spawnProjectile(w, f) {
   if (w.projectiles.filter((p) => p.owner === f.i).length >= 2) return;
-  w.projectiles.push({ id: w.nextId++, owner: f.i, team: f.team, kind: f.spec.proj, x: f.x + f.face * 0.75, y: f.y + 0.45, vx: f.face * 0.2, vy: f.grounded ? 0 : -0.01, life: 55, dmg: MOVES.nspec.dmg * f.spec.dmgMul });
+  const N = f.spec.kit.nspec; // a guest's own shot (speed, reach, damage); bugs use the shared one
+  w.projectiles.push({ id: w.nextId++, owner: f.i, team: f.team, kind: f.spec.proj, x: f.x + f.face * 0.75, y: f.y + 0.45, vx: f.face * (N.speed ?? 0.2), vy: f.grounded ? 0 : -0.01, life: N.life ?? 55, dmg: N.dmg * f.spec.dmgMul });
   emit(w, { k: 'proj', i: f.i });
 }
 
@@ -688,7 +689,7 @@ function hits(w) {
       if (d.team === p.team || d.out || d.invuln > 0 || d.state === 'dead' || d.state === 'respawn' || p.life <= 0) continue;
       if (!hurtHit(d, p.x, p.y, 0.3)) continue;
       p.life = 0;
-      applyHit(w, F[p.owner], d, MOVES.nspec, Math.sign(p.vx) || 1, { proj: true, dmgBase: p.dmg });
+      applyHit(w, F[p.owner], d, F[p.owner].spec.kit.nspec, Math.sign(p.vx) || 1, { proj: true, dmgBase: p.dmg });
     }
   }
 }

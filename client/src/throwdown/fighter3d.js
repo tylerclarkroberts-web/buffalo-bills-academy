@@ -8,7 +8,10 @@ import { stampMesh, bakedBox, paint } from '../colonia/meshes3d.js';
 import { modelForSpecies, makeBugTintMapper } from '../colonia/units3d.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sprite, studioEnv } from './gfx.js';
-import { spriteOf, placeholderArt, loadGuestArt } from './guestArt.js';
+import { spriteOf, placeholderArt, loadGuestArt, leanOf } from './guestArt.js';
+import { GUEST_BY_ID } from '../../../server/throwdown/fighters.js';
+import { buildGuestModel } from './guestModels.js';
+export const modelOf = (sp) => GUEST_BY_ID[sp]?.look?.model || null;
 
 export const TEAM_HEX = ['#ff3b5c', '#2994ff', '#ffb11d', '#a838f0'];
 const GEO_CACHE = new Map();
@@ -102,6 +105,7 @@ export function setFighterGloss(on) { GLOSS = !!on; }
 /** A fighter: outer group (moved by the sim) > pivot (posed by the animation) > mesh + ink outline. */
 export function buildFighter(sp, { team = 0, variety = null, outline = true } = {}) {
   if (spriteOf(sp)) return buildSpriteFighter(sp, { team });
+  if (modelOf(sp)) return buildModelFighter(sp, { team });
   const group = new THREE.Group();
   const pivot = new THREE.Group();
   const geo = fighterGeometry(sp, { variety });
@@ -152,9 +156,9 @@ function buildSpriteFighter(sp, { team }) {
   const apply = () => {
     const p = art.poses[state.name] || art.poses.idle;
     if (mat.map !== p.tex) { mat.map = p.tex; mat.needsUpdate = true; }
-    mesh.scale.set(p.w * (Math.abs(state.flip) < 0.04 ? 0.04 : state.flip), p.h, 1);
+    mesh.scale.set(p.w * (Math.abs(state.flip) < 0.04 ? 0.04 : state.flip) * (S.faces || 1), p.h, 1);
   };
-  const api = { set(name, flip = 1) { state.name = name; state.flip = flip; apply(); }, art: () => art };
+  const api = { set(name, flip = 1) { state.name = name; state.flip = flip; apply(); }, art: () => art, lean: (name) => leanOf(S, name) };
   const U = { uGait: { value: 0 }, uStride: { value: 0 }, uLift: { value: 0 }, uTuck: { value: 0 }, uTime: { value: 0 } };
   group.userData = { pivot, mesh, ink: null, mat, collar, anim: U, h: H, len: 1.35, sprite: api };
   apply();
@@ -162,7 +166,37 @@ function buildSpriteFighter(sp, { team }) {
   return group;
 }
 
-export function disposeFighter(g) { g.userData.mat.dispose(); g.userData.ink?.material.dispose(); g.userData.collar.material.dispose(); g.userData.collar.geometry.dispose(); if (g.userData.sprite) g.userData.mesh.geometry.dispose(); }
+/** A guest who already exists as a low-poly model in the mines (look.model: the Foreman, Nosferstu, the Heeshee Mazode):
+ *  the same userData contract as a bug. It turns side-on to face where it is going and leans into its moves (`lean`). */
+function buildModelFighter(sp, { team }) {
+  const L = modelOf(sp), group = new THREE.Group(), pivot = new THREE.Group();
+  const H = L.height, { holder, parts } = buildGuestModel(L.name, H);
+  holder.position.y = -H / 2; pivot.add(holder); pivot.position.y = H / 2;
+  group.add(pivot);
+  const mat = new THREE.MeshStandardMaterial({ emissive: 0x000000 }); // the scene's flash target; the model keeps its own look
+  const flashOn = [];
+  holder.traverse((o) => { if (o.isMesh && o.material?.emissive) flashOn.push({ m: o.material, base: o.material.emissive.clone(), k: o.material.emissiveIntensity ?? 1 }); });
+  const collar = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: sprite('ring'), color: TEAM_HEX[team % 4], transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  collar.rotation.x = -Math.PI / 2; collar.position.y = 0.03; collar.renderOrder = 2;
+  group.add(collar);
+  const api = {
+    set(name, flip = 1) {
+      holder.rotation.y = Math.max(-1, Math.min(1, flip)) * (Math.PI / 2 - 0.35); // side-on, a little toward the camera
+      const hot = mat.emissive.getHex() !== 0; // the scene's hit / invulnerable flash, copied onto the model
+      for (const f of flashOn) { if (hot) { f.m.emissive.copy(mat.emissive); f.m.emissiveIntensity = mat.emissiveIntensity; } else { f.m.emissive.copy(f.base); f.m.emissiveIntensity = f.k; } }
+      if (parts?.leftArm && parts?.rightArm) { const reach = name === 'punch' ? -1.2 : name === 'jump' ? -0.6 : name === 'hurt' ? 0.5 : 0; parts.rightArm.rotation.x = reach; parts.leftArm.rotation.x = reach * 0.4; }
+      api.pose = name;
+    },
+    art: () => ({ ok: true }), lean: (name) => L.lean?.[name] || 0, pose: 'idle', model: L.name,
+  };
+  const U = { uGait: { value: 0 }, uStride: { value: 0 }, uLift: { value: 0 }, uTuck: { value: 0 }, uTime: { value: 0 } };
+  group.userData = { pivot, mesh: holder, ink: null, mat, collar, anim: U, h: H, len: 1.35, sprite: api, model: true };
+  api.set('idle', 1);
+  return group;
+}
+
+export function disposeFighter(g) {
+  if (g.userData.model) { g.userData.mesh.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose()); } }); g.userData.mat.dispose(); g.userData.collar.material.dispose(); g.userData.collar.geometry.dispose(); return; } g.userData.mat.dispose(); g.userData.ink?.material.dispose(); g.userData.collar.material.dispose(); g.userData.collar.geometry.dispose(); if (g.userData.sprite) g.userData.mesh.geometry.dispose(); }
 
 // One small offscreen renderer for portraits (select grid, HUD), kept while the game is open (browsers cap live WebGL
 // contexts, and making a new one per portrait would evict the preview's), released when idle or when the page closes.
@@ -192,10 +226,9 @@ export function fighterThumb(sp, { variety = null, size = 112 } = {}) {
     thumb.renderer.setSize(size, size, false);
     const g = buildFighter(sp, { variety, outline: false });
     g.userData.collar.visible = false;
-    g.rotation.y = Math.PI / 2 - 0.55;
     const h = g.userData.h;
-    thumb.cam.position.set(0.25, h * 0.75 + 0.6, 2.75);
-    thumb.cam.lookAt(0, h * 0.42, 0);
+    if (g.userData.model) { g.userData.sprite.set('idle', 0.45); thumb.cam.position.set(0.1, h * 0.8, h * 1.25); thumb.cam.lookAt(0, h * 0.68, 0); }
+    else { g.rotation.y = Math.PI / 2 - 0.55; thumb.cam.position.set(0.25, h * 0.75 + 0.6, 2.75); thumb.cam.lookAt(0, h * 0.42, 0); }
     thumb.scene.add(g);
     thumb.renderer.render(thumb.scene, thumb.cam);
     const url = thumb.canvas.toDataURL('image/png');

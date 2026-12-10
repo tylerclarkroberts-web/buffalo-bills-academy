@@ -327,6 +327,7 @@ export class ThrowdownScene {
       if (f.state === 'roll') zr = -f.rollDir * (t / 22) * Math.PI * 2;
       else if (f.state === 'run' || f.state === 'dash') { zr = -V.flip * 0.1; sy *= 1 + Math.sin(V.gait * 2) * 0.03; }
       else if (f.state === 'air') zr = -V.flip * Math.max(-0.18, Math.min(0.18, f.vx * 1.6));
+      zr -= (V.flip < 0 ? -1 : 1) * SP.lean(name); // a one-image sprite leans into a punch, back when hurt
       g.rotation.set(0, 0, 0);
       P.rotation.set(0, 0, zr);
       P.position.set(ox * V.flip * 0.8, (g.userData.h / 2) + oy, 0);
@@ -372,7 +373,7 @@ export class ThrowdownScene {
 
   projectiles(dt) {
     const seen = new Set();
-    const COL = { acid: 0x9dff4a, boil: 0xffa23a, fog: 0xdff3ff, spark: 0x5af0ff, glow: 0xd8f060, dust: 0xf2e3c0, shriek: 0xfde047, bubble: 0x8fe3ff, spit: 0xb8f060 };
+    const COL = { acid: 0x9dff4a, boil: 0xffa23a, fog: 0xdff3ff, spark: 0x5af0ff, glow: 0xd8f060, dust: 0xf2e3c0, shriek: 0xfde047, bubble: 0x8fe3ff, spit: 0xb8f060, parcel: 0xc8955a, card: 0xf4f1ea, feather: 0x6b5a48 };
     for (const p of this.world.projectiles) {
       seen.add(p.id);
       const c = COL[p.kind] || 0xb8f060;
