@@ -11,7 +11,7 @@ import { TYPES, typeOf } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { TypeChip } from './BugCard.jsx';
 import { navigate } from '../App.jsx';
-import { fightersOf, pickMine, opponents, incoming, people, grudgeLine, lastTime, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
+import { fightersOf, pickMine, opponents, incoming, people, grudgeLine, lastTime, rotLine, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
 import PlayerChallenge from './PlayerChallenge.jsx';
 import { Bust as Face } from '../avatar/Bust.jsx';
 import './ring-start.css';
@@ -131,6 +131,11 @@ function Bust({ id, name, avatar, size = 48 }) {
   return <span className="rs-bust" style={{ background: bustColor(name) }} aria-hidden="true">{(name || '?').slice(0, 1).toUpperCase()}</span>;
 }
 
+/** For whoever let a Grudge Match rot. */
+function Chicken() {
+  return <svg className="rs-chicken" width="18" height="18" viewBox="0 0 9 9" shapeRendering="crispEdges" aria-hidden="true"><rect x="3" y="0" width="2" height="1" fill="#e3324b" /><rect x="2" y="1" width="4" height="3" fill="#fbf4ea" /><rect x="6" y="2" width="2" height="1" fill="#f2c65a" /><rect x="4" y="2" width="1" height="1" fill="#1a0e06" /><rect x="1" y="4" width="6" height="3" fill="#fbf4ea" /><rect x="2" y="7" width="1" height="2" fill="#f2c65a" /><rect x="5" y="7" width="1" height="2" fill="#f2c65a" /></svg>;
+}
+
 /** Next to a friend's name: how many bugs they keep, their best level, their record against people. */
 function Stats({ stats }) {
   if (!stats?.bugs) return null;
@@ -160,7 +165,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
   const ago = (at) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
   const nameOf = (id) => list.find((p) => p.id === id)?.name || b.roster.find((bug) => bug.ownerId === id)?.owner || 'Someone';
   const rival = (id) => b.rivals?.[id] || {};
-  const lineOf = (id) => grudgeLine(rival(id).h2h, ago, now);
+  const lineOf = (id) => rotLine(rival(id).rot) || grudgeLine(rival(id).h2h, ago, now);
   const headOf = (id, name) => { const told = lastTime(rival(id).h2h, name, ago); return `${grudgeLine(rival(id).h2h, ago, now, { recent: !told })} ${told}`.trim(); }; // the sheet names the bugs instead
 
   // The open step, looked up fresh every poll so odds and stakes stay current. A listing that vanished closes it.
@@ -220,7 +225,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     const ok = kind === 'call' ? await call(row.ownerId, row.bug.id, stake, mine.id) : await post(mine.id, stake);
     if (ok) { setStamp(kind === 'call' ? 'Called out' : 'Posted'); navigator.vibrate?.(15); setTimeout(() => { setStamp(''); setStep(null); settleScreen(); }, reduced ? 500 : 950); }
   };
-  const sendSquad = async (to, bugs, amount) => { settleScreen(); if (await callPlayer(to, bugs, amount)) { setStamp('Called out'); navigator.vibrate?.(15); setTimeout(() => { setStamp(''); setStep(null); setLead(null); settleScreen(); }, reduced ? 500 : 950); } };
+  const sendSquad = async (to, bugs, amount, taunt) => { settleScreen(); if (await callPlayer(to, bugs, amount, taunt)) { setStamp('Called out'); navigator.vibrate?.(15); setTimeout(() => { setStamp(''); setStep(null); setLead(null); settleScreen(); }, reduced ? 500 : 950); } };
   const takeSquad = async (c, bugs) => {
     settleScreen();
     const first = fighters.find((bug) => bug.id === bugs[0]), theirs = c.bugs.find((bug) => !bug.fainted) || c.bugs[0];
@@ -268,9 +273,9 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       {list.length ? <ul className="rs-people" data-test="ring-people">{list.map((p) => <li key={p.key}>
         <button className={`rs-person${p.tag ? ` ${p.tag}` : ''}`} onClick={(e) => tap(p, e)}
           data-test={{ 'squad-accept': 'squad-incoming', accept: 'challenge-incoming', bout: 'bout-listing', person: 'person' }[p.kind]} data-who={p.name}
-          aria-label={`${p.name}${p.tag ? `, ${TAG[p.tag].toLowerCase()}` : ''}. ${personLine(p).replace(/\.$/, '')}${sub(p) ? `. ${sub(p)}` : ''}`}>
+          aria-label={`${p.name}${p.tag ? `, ${TAG[p.tag].toLowerCase()}` : ''}${rival(p.id).here ? ', in the barn now' : ''}. ${personLine(p).replace(/\.$/, '')}${sub(p) ? `. ${sub(p)}` : ''}`}>
           <Bust id={p.id} name={p.name} avatar={rival(p.id).avatar} />
-          <span className="rs-person-who"><span className="rs-person-name"><b>{p.name}</b><Stats stats={p.stats} /></span><small>{personLine(p)}</small></span>
+          <span className="rs-person-who"><span className="rs-person-name"><b>{p.name}</b><Stats stats={p.stats} /></span><small>{rival(p.id).here && <span className="rs-here" data-test="person-here">In the barn now · </span>}{personLine(p)}</small></span>
           {p.tag ? <span className="rs-person-tag">{TAG[p.tag]}{sub(p) && <small className="num">{sub(p)}</small>}</span> : <span className="rs-chev" aria-hidden="true">›</span>}
         </button>
       </li>)}</ul> : <p className="small muted rs-empty" data-test="roster-empty">Nobody else has a bug old enough. Quiet barn.</p>}
@@ -285,6 +290,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       </button>}
 
       <p className="rs-kicker sub">Lately</p>
+      {(b.rots || []).length > 0 && <ul className="rs-lately rs-rots" data-test="ring-rots">{b.rots.map((r) => <li key={`${r.by}-${r.on}-${r.at}`}><span className="rs-rot"><Chicken />{r.by} let {r.on}'s Grudge Match rot. <span className="muted">· {ago(r.at)}</span></span></li>)}</ul>}
       {b.fights.length ? <ul className="rs-lately" data-test="ring-lately">{fightsShown.map((f) => { const [first, second] = f.sides; return <li key={f.id} data-test="fight-row">
         <span><b>{f.winner === null ? `${first.name} and ${second.name} drew` : `${f.sides[f.winner].name} beat ${f.sides[1 - f.winner].name}`}</b>
           <small>{f.format === 'challenge' && <span className="rs-flag" data-test="fight-grudge">Grudge Match</span>}{first.owner} v {second.owner} · {f.pot ? money(f.pot) : 'free'} · {ago(f.at)}</small></span>
@@ -296,7 +302,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     {step && !gone && <div className="rs-sheet-wrap" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
       {kind === 'person' && step.mode === 'grudge' ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={`Grudge Match with ${person.name}`} data-test="squad-sheet" data-kind="squad">
         <PlayerChallenge key={person.id} b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} drop={dropSquad}
-          to={person.id} lead={lead} top={switcher} head={<PersonHead id={person.id} name={person.name} avatar={rival(person.id).avatar} stats={person.stats} line={headOf(person.id, person.name)} />} theirs={theirBugs} onTakeHome={takeHome} />
+          to={person.id} lead={lead} here={!!rival(person.id).here} top={switcher} head={<PersonHead id={person.id} name={person.name} avatar={rival(person.id).avatar} stats={person.stats} line={headOf(person.id, person.name)} />} theirs={theirBugs} onTakeHome={takeHome} />
         {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
       </div>
       : kind === 'person' ? <div ref={sheet} className="rs-sheet rs-one" role="dialog" aria-modal="true" aria-label={`One bug against ${person.name}`} data-test="one-sheet">
@@ -321,7 +327,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
         </div>
       </div>
       : kind === 'squad-accept' ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="squad-sheet" data-kind={kind}>
-        <PlayerChallenge b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} challenge={squadCall} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} accept={takeSquad} drop={dropSquad}
+        <PlayerChallenge b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} challenge={squadCall} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} accept={takeSquad} drop={dropSquad} here={!!rival(squadCall.from).here}
           head={<PersonHead id={squadCall.from} name={`${squadCall.fromName} called you out`} avatar={rival(squadCall.from).avatar} stats={list.find((p) => p.id === squadCall.from)?.stats} line={headOf(squadCall.from, squadCall.fromName)} />} onTakeHome={takeHome} />
         {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
       </div> : <div ref={sheet} className={`rs-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="matchup" data-kind={kind}>

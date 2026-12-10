@@ -52,6 +52,16 @@ button.rs-person:active { transform: scale(.985); }
 .rs-lately b { display: block; font-weight: 600; font-size: 14.5px; }
 .rs-lately small { color: var(--mute); font-size: 12.5px; }
 .rs-more { margin-top: 4px; min-height: 40px; }
+.rs-here { color: var(--pos); white-space: nowrap; }
+.rs-here::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--pos); vertical-align: 1px; }
+.rs-person.called .rs-here { color: #1f6b34; } .rs-person.called .rs-here::before { background: #1f6b34; }
+.rs-rots { margin-bottom: 2px; }
+.rs-rot { color: var(--paper-2); font-size: 13.5px; }
+.rs-chicken { vertical-align: -3px; margin-right: 8px; image-rendering: pixelated; }
+.rs-taunt { margin: 0; padding: 8px 12px; border-left: 3px solid var(--red); background: rgba(227,50,75,.08); font-style: italic; justify-self: stretch; }
+.rs-taunt-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.rs-taunt-pick p { margin: 0; font-style: italic; color: var(--paper-2); font-size: 14px; }
+.rs-lapse { margin: 0; text-align: center; color: var(--mute); }
 .rs-flag { margin-right: 6px; padding: 1px 5px; border: 1px solid rgba(242,198,90,.5); border-radius: 4px; font: 700 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
 .rs-empty { padding: 10px 2px; }
 

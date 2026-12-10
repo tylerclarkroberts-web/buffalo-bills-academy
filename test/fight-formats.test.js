@@ -16,6 +16,7 @@ import { Pvp } from '../server/pvp.js';
 import { Fights, FIGHT } from '../server/fights.js';
 import { describeTurn } from '../server/turnCopy.js';
 import { challengeMessage, acceptedMessage } from '../server/slack.js';
+import { TAUNTS } from '../server/engine/taunts.js';
 import { keptOf, keptLine } from '../client/src/barn/evoBadge.js';
 import { rivals, canSquad, squadTerms, squadBlocker } from '../client/src/barn/ringModel.js';
 
@@ -147,6 +148,59 @@ test('either owner can drop a player challenge, and a stranger cannot', (t) => {
   f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0 });
   f.clock.now += 25 * 3600e3; f.barn.view('bob');
   assert.equal(f.barn.doc.playerChallenges.length, 0, 'it stands for a day');
+});
+
+test('a Grudge Match can carry a taunt: shown to the accepter and quoted in Slack; only one from the list', (t) => {
+  const f = fixture(t);
+  const ann = f.player('ann', [8]); f.player('bob', [8]);
+  assert.throws(() => f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0, taunt: TAUNTS.length }), /Name a player/);
+  assert.throws(() => f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0, taunt: 'your mum' }), /Name a player/);
+  const told = [];
+  f.barn.onChallenge = (facts) => told.push(facts);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0, taunt: 2 });
+  assert.equal(f.barn.view('bob').playerChallenges.incoming[0].taunt, TAUNTS[2]);
+  assert.equal(told[0].taunt, TAUNTS[2]);
+  const msg = challengeMessage(told[0], { publicUrl: 'https://x' });
+  assert.ok(msg.text.includes(TAUNTS[2]) && msg.blocks[0].text.text.includes(TAUNTS[2]), 'the call-out quotes it');
+  f.barn.dropPlayerChallenge('ann', f.barn.doc.playerChallenges[0].id);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0 });
+  assert.equal(f.barn.view('bob').playerChallenges.incoming[0].taunt, undefined, 'no taunt is fine');
+});
+
+test('a Grudge Match left to run out is brought up for a week; a decline, or one the challenger could not fight, is not', (t) => {
+  const f = fixture(t);
+  const ann = f.player('ann', [8]); f.player('bob', [8]); f.player('cy', [8]);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0 });
+  f.barn.challengePlayer('ann', { to: 'cy', bugs: ann, stake: 0 });
+  f.barn.dropPlayerChallenge('cy', f.barn.doc.playerChallenges.find((c) => c.to === 'cy').id); // Cy declined
+  f.clock.now += 25 * 3600e3;
+  const mine = f.barn.view('ann'), theirs = f.barn.view('bob');
+  assert.deepEqual(mine.rivals.bob.rot, { by: 'them', at: mine.rivals.bob.rot.at });
+  assert.deepEqual(theirs.rivals.ann.rot.by, 'you');
+  assert.equal(mine.rivals.cy.rot, undefined, 'a decline is not a snub');
+  assert.deepEqual(mine.rots.map((r) => [r.by, r.on]), [['Bob', 'Ann']], 'the last day of them, for Lately');
+  f.clock.now += 2 * 86400e3;
+  assert.deepEqual(f.barn.view('ann').rots, [], 'Lately only for a day');
+  assert.equal(f.barn.view('ann').rivals.bob.rot.by, 'them', 'the row for a week');
+  f.clock.now += 6 * 86400e3;
+  assert.equal(f.barn.view('ann').rivals.bob.rot, undefined);
+  // held up on the challenger's side: no snub
+  f.barn.challengePlayer('ann', { to: 'cy', bugs: ann, stake: 500 });
+  f.store.players.ann.bankroll = 0; f.store.savePlayers();
+  f.clock.now += 25 * 3600e3;
+  assert.equal(f.barn.view('ann').rivals.cy.rot, undefined, 'Ann could not cover it, so Cy is off the hook');
+});
+
+test('in the barn now: a friend whose Barn page looked in the last 20 seconds, and only from the page', (t) => {
+  const f = fixture(t);
+  f.player('ann', [8]); f.player('bob', [8]);
+  assert.equal(f.barn.view('ann').rivals.bob.here, undefined);
+  f.barn.view('bob', { seen: true });
+  assert.equal(f.barn.view('ann').rivals.bob.here, true);
+  f.clock.now += 21e3;
+  assert.equal(f.barn.view('ann').rivals.bob.here, undefined, 'gone after 20 s');
+  f.barn.view('bob');
+  assert.equal(f.barn.view('ann').rivals.bob.here, undefined, 'a look from elsewhere (no seen) does not count');
 });
 
 test('round one waits five minutes for the challenger, and starts the moment they open the fight', (t) => {

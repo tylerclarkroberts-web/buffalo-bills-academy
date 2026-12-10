@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { people, grudgeLine, lastTime, opponents, incoming, stakeChips, openingStake, cleanStake, termsFor, blocker, pickMine, fightersOf, edgeNote, STAKE_PRESETS } from '../client/src/barn/ringModel.js';
+import { people, grudgeLine, lastTime, rotLine, opponents, incoming, stakeChips, openingStake, cleanStake, termsFor, blocker, pickMine, fightersOf, edgeNote, STAKE_PRESETS } from '../client/src/barn/ringModel.js';
 import { riskFor } from '../server/engine/bug-combat.js';
 
 const bug = (id, extra = {}) => ({ id, stage: 'creature', name: `Bug${id}`, species: 'manticora', level: 5, arena: true, arenaLevel: 1, ...extra });
@@ -87,6 +87,9 @@ test('ring: one petty line per friend, from your record against each other', () 
   assert.equal(lastTime({ last: last('lost') }, 'Kash', ago), "Last time Kash's Gus beat your Pinchy, 2 d ago.");
   assert.equal(lastTime({ last: last('won') }, 'Kash', ago), "Last time your Pinchy beat Kash's Gus, 2 d ago.");
   assert.equal(lastTime(null, 'Kash', ago), '');
+  assert.equal(rotLine({ by: 'them', at: 1 }), 'Let your Grudge Match rot.');
+  assert.equal(rotLine({ by: 'you', at: 1 }), 'You let theirs rot. They noticed.');
+  assert.equal(rotLine(null), '');
   assert.equal(grudgeLine({ w: 3, l: 5, d: 0, last: last('lost') }, ago, now, { recent: false }), 'Leads you 5–3.', 'the sheet says it with the bugs named instead');
 });
 

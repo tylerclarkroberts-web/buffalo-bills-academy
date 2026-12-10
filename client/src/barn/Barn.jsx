@@ -979,7 +979,7 @@ function BarnHome({ me }) {
           call={(to, their, amount, bug) => act(async () => { take(await api('POST', '/barn/challenges', { to, their, stake: amount, bug })); setMsg('Challenge sent. It stands for a day.'); })}
           accept={(id, risk) => wager('POST', `/barn/challenges/${id}/accept`, { risk })}
           drop={(id) => act(async () => { take(await api('DELETE', `/barn/challenges/${id}`)); await refreshSession(); })}
-          callPlayer={(to, bugs, amount) => act(async () => { take(await api('POST', '/barn/player-challenges', { to, bugs, stake: amount })); setMsg('Grudge Match sent. It stands for a day.'); })}
+          callPlayer={(to, bugs, amount, taunt) => act(async () => { take(await api('POST', '/barn/player-challenges', { to, bugs, stake: amount, ...(Number.isInteger(taunt) ? { taunt } : {}) })); setMsg('Grudge Match sent. It stands for a day.'); })}
           startGrudge={grudge} onGrudgeStarted={() => setGrudge(null)}
           acceptPlayer={(id, bugs) => wager('POST', `/barn/player-challenges/${id}/accept`, { bugs })}
           dropPlayer={(id) => act(async () => { take(await api('DELETE', `/barn/player-challenges/${id}`)); await refreshSession(); })}

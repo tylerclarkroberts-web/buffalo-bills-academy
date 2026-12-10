@@ -140,6 +140,11 @@ export function grudgeLine(h2h, ago, now, { recent = true } = {}) {
   return score + fresh;
 }
 
+/** A Grudge Match one of you let run out, this week (`b.rivals[id].rot`): it beats any other line on the row. */
+export function rotLine(rot) {
+  return !rot ? '' : rot.by === 'them' ? 'Let your Grudge Match rot.' : 'You let theirs rot. They noticed.';
+}
+
 /** The line under a friend's name on their sheet: the record, and how the last one went, bugs named. */
 export function lastTime(h2h, name, ago) {
   const last = h2h?.last;
