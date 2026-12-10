@@ -276,7 +276,7 @@ export class Shop {
   /** For avatars everywhere: the ids worn in each avatar slot (only things you still own). */
   wearOf(pid) {
     const iv = this.doc.inv[pid]; if (!iv) return null;
-    const w = {}; for (const s of AVATAR_SLOTS) if (iv.eq[s] && iv.own[iv.eq[s]]) { w[s] = lookOf(iv.eq[s]); const f = iv.fit?.[iv.eq[s]]; if (f) w[s].fit = f; }
+    const w = {}; for (const s of AVATAR_SLOTS) if (iv.eq?.[s] && iv.own?.[iv.eq[s]]) { w[s] = lookOf(iv.eq[s]); const f = iv.fit?.[iv.eq[s]]; if (f) w[s].fit = f; }
     return Object.keys(w).length ? w : null;
   }
   /** For the barn: what one bug (the partner unless named) has on and its bonuses, capped. */

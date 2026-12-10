@@ -918,10 +918,14 @@ export class Barn {
       const by = this.battleLog?.statsOf(id)?.by;
       return [id, by ? { w: by.bout.w + by.raid.w, l: by.bout.l + by.raid.l, d: by.bout.d + by.raid.d } : { w: 0, l: 0, d: 0 }];
     }));
-    return { roster, vsPeople,
+    // For each owner, as this viewer sees them: their face (as on the leaderboard) and your record against each other.
+    const pairs = this.battleLog?.pairs?.()?.[playerId] || {};
+    const face = (p) => { try { return this.avatarOf?.(p) || null; } catch { return null; } }; // a broken face loses the face, not the Barn
+    const rivals = Object.fromEntries(Object.keys(vsPeople).map((id) => [id, { avatar: face(players[id]), h2h: pairs[id] || null }]));
+    return { roster, vsPeople, rivals,
       challenges: { incoming: this.doc.challenges.filter(c => c.to === playerId).map(named), outgoing: this.doc.challenges.filter(c => c.from === playerId).map(named) },
       playerChallenges: { incoming: this.doc.playerChallenges.filter(c => c.to === playerId).map(c => this.playerChallengeView(c)), outgoing: this.doc.playerChallenges.filter(c => c.from === playerId).map(c => this.playerChallengeView(c)) },
-      fights: this.doc.fights.map(({ id, at, stake, pot, winner, sides }) => ({ id, at, pot: pot ?? cents(stake * 2), winner, sides: sides.map(({ ownerId, owner, fighter }) => ({ ownerId, owner, name: fighter.name, species: fighter.species, level: fighter.level })) })) };
+      fights: this.doc.fights.map(({ id, at, stake, pot, winner, sides, format }) => ({ id, at, pot: pot ?? cents(stake * 2), winner, ...(format ? { format } : {}), sides: sides.map(({ ownerId, owner, fighter }) => ({ ownerId, owner, name: fighter.name, species: fighter.species, level: fighter.level })) })) };
   }
 
   /** The Barn button's count: challenges to this player, a fight decided while they were away, and (with a bug fit to fight) bouts anyone else has open. */
@@ -1297,13 +1301,13 @@ export class Barn {
    * The ring's odds for one of the caller's bugs: its line against every other owner's bug it could call out, keyed
    * `ownerId:bugId`. Empty when that bug cannot fight.
    */
-  odds(playerId, bug) {
+  odds(playerId, bug, owner = null) {
     const now = this.now(), players = this.store.players || {};
     const [id, mine] = this.corner(playerId).find(([own]) => String(own) === String(bug)) || [];
     if (!mine) return { bug: null, lines: {} };
     const lines = {};
     for (const ownerId of Object.keys(this.doc.pens)) {
-      if (ownerId === playerId || !players[ownerId] || players[ownerId].hidden) continue;
+      if (ownerId === playerId || !players[ownerId] || players[ownerId].hidden || (owner && ownerId !== owner)) continue; // a friend's sheet prices only their bugs
       for (const pen of this.bugs(ownerId)) {
         if (pen.stage !== 'creature' || pen.faintedAt || isHeesheeHeld(pen) || now >= this.deathAt(pen) || levelFor(pen.xp, pen.cap) < BOUT_LEVEL) continue;
         lines[`${ownerId}:${idOf(pen)}`] = line(mine, this.fighter(ownerId, pen));
@@ -1362,7 +1366,7 @@ export class Barn {
     // The ring's public record rides on the first pet reward, so it needs no write of its own and survives the
     // same failures: whichever participant catches up first records the fight, as seen from their corner.
     const logged = !receipt.owners || this.doc.fights.some(fight => fight.id === receipt.id);
-    const fights = logged ? this.doc.fights : [{ id: receipt.id, at: receipt.at, pot: cents(receipt.stake + (receipt.against ?? receipt.stake)), maxHp: receipt.maxHp, ...(receipt.startHp ? { startHp: receipt.startHp } : {}), rounds: receipt.rounds,
+    const fights = logged ? this.doc.fights : [{ id: receipt.id, at: receipt.at, ...(receipt.format ? { format: receipt.format } : {}), pot: cents(receipt.stake + (receipt.against ?? receipt.stake)), maxHp: receipt.maxHp, ...(receipt.startHp ? { startHp: receipt.startHp } : {}), rounds: receipt.rounds,
       winner: receipt.result === 'won' ? 0 : receipt.result === 'lost' ? 1 : null,
       sides: [receipt.you, receipt.them].map((fighter, i) => ({ ownerId: receipt.owners[i].id, owner: receipt.owners[i].name, fighter })) }, ...this.doc.fights].slice(0, FIGHT_LOG);
     this.commitDoc({ ...this.slot(playerId, next), fights });

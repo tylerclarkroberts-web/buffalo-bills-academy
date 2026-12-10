@@ -11,8 +11,9 @@ import { TYPES, typeOf } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { TypeChip } from './BugCard.jsx';
 import { navigate } from '../App.jsx';
-import { fightersOf, pickMine, opponents, incoming, people, lastFight, grudgeLine, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
+import { fightersOf, pickMine, opponents, incoming, people, grudgeLine, lastTime, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
 import PlayerChallenge from './PlayerChallenge.jsx';
+import { Bust as Face } from '../avatar/Bust.jsx';
 import './ring-start.css';
 
 const left = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`; };
@@ -101,30 +102,32 @@ function Line({ win, note }) {
 }
 
 /**
- * The odds for the picked bug, asked for only while the ring is open: each is 400 simulated fights on the server, so
- * they are not part of the Barn's poll. Asked again when the bug changes, the field changes, and every 30 s in sight.
+ * The odds for the picked bug against one friend's bugs (`owner`), asked for only while that is on screen: each is 400
+ * simulated fights on the server, so they are not part of the Barn's poll. Asked again when the bug or their bugs
+ * change, and every 30 s in sight.
  */
-function useOdds(mine, roster) {
+function useOdds(mine, roster, owner) {
   const [odds, setOdds] = useState(null);
-  const field = (roster || []).map((r) => `${r.ownerId}:${r.id}:${r.level}:${r.fainted ? 0 : Math.round((r.health ?? 100) / 5)}`).join();
+  const field = (roster || []).filter((r) => !owner || r.ownerId === owner).map((r) => `${r.ownerId}:${r.id}:${r.level}:${r.fainted ? 0 : Math.round((r.health ?? 100) / 5)}`).join();
   const me = mine ? `${mine.id}:${mine.level}:${Math.round((mine.health ?? 100) / 5)}` : '';
   useEffect(() => {
     if (!mine) { setOdds(null); return undefined; }
     let live = true;
-    const ask = () => { if (!document.hidden) api('GET', `/barn/odds?bug=${encodeURIComponent(mine.id)}`).then((o) => { if (live) setOdds(o); }).catch(() => {}); };
+    const ask = () => { if (!document.hidden) api('GET', `/barn/odds?bug=${encodeURIComponent(mine.id)}${owner ? `&owner=${encodeURIComponent(owner)}` : ''}`).then((o) => { if (live) setOdds(o); }).catch(() => {}); };
     ask();
     const id = setInterval(ask, 30000);
     document.addEventListener('visibilitychange', ask);
     return () => { live = false; clearInterval(id); document.removeEventListener('visibilitychange', ask); };
-  }, [me, field]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [me, field, owner]); // eslint-disable-line react-hooks/exhaustive-deps
   return odds;
 }
 const TAG = { called: 'Called you out', now: 'Fights now', waiting: 'Waiting', ring: 'In the ring' };
 const BUST = ['#ff9f6b', '#7fd6c2', '#c7a6ff', '#ffd75a', '#9cc4ff', '#ff8fb3', '#b8e6a0', '#f2c65a'];
 const bustColor = (name = '') => BUST[[...name].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % BUST.length];
 
-/** A friend, until their own face comes to the Ring: the first letter of their name on a colour of its own. */
-function Bust({ name }) {
+/** A friend's face, as on the leaderboard; the first letter of their name on a colour of its own when there is none. */
+function Bust({ id, name, avatar, size = 48 }) {
+  if (avatar) return <span className="rs-bust face" aria-hidden="true"><Face id={id} avatar={avatar} size={size} still /></span>;
   return <span className="rs-bust" style={{ background: bustColor(name) }} aria-hidden="true">{(name || '?').slice(0, 1).toUpperCase()}</span>;
 }
 
@@ -136,8 +139,8 @@ function Stats({ stats }) {
 }
 
 /** The top of a friend's sheet: who, what they bring, and the last word between you. */
-function PersonHead({ name, stats, line }) {
-  return <div className="rs-head" data-test="person-head"><Bust name={name} /><span><b>{name}</b><Stats stats={stats} />{line && <small className="rs-head-line">{line}</small>}</span></div>;
+function PersonHead({ id, name, avatar, stats, line }) {
+  return <div className="rs-head" data-test="person-head"><Bust id={id} name={name} avatar={avatar} size={52} /><span><b>{name}</b><Stats stats={stats} />{line && <small className="rs-head-line">{line}</small>}</span></div>;
 }
 
 /** The ring. `go` handlers resolve true once the server took it. `onFight` plays the FIGHT moment. */
@@ -148,14 +151,17 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
   const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
   // Odds are 400 simulated fights a pair: asked for only while you are looking at one-bug fights.
   const pricing = (step?.kind === 'person' && step.mode === 'one') || step?.kind === 'call';
-  const odds = useOdds(pricing ? mine : null, b.roster);
+  const pricingOwner = step?.kind === 'person' ? step.to : step?.kind === 'call' ? step.key.split(':')[1] : null;
+  const odds = useOdds(pricing ? mine : null, b.roster, pricingOwner);
   const rows = opponents({ b, meId, mine, odds }), calls = incoming(b), list = people(b, meId);
   const squadCalls = b.playerChallenges?.incoming || [];
   const lost = (b.stable?.bugs || []).some((bug) => bug.heesheeHeld);
   const sheet = useRef(null), opener = useRef(null);
   const ago = (at) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
   const nameOf = (id) => list.find((p) => p.id === id)?.name || b.roster.find((bug) => bug.ownerId === id)?.owner || 'Someone';
-  const lineOf = (id) => grudgeLine(lastFight(b, meId, id), ago);
+  const rival = (id) => b.rivals?.[id] || {};
+  const lineOf = (id) => grudgeLine(rival(id).h2h, ago, now);
+  const headOf = (id, name) => { const told = lastTime(rival(id).h2h, name, ago); return `${grudgeLine(rival(id).h2h, ago, now, { recent: !told })} ${told}`.trim(); }; // the sheet names the bugs instead
 
   // The open step, looked up fresh every poll so odds and stakes stay current. A listing that vanished closes it.
   const row = step && (step.kind === 'bout' || step.kind === 'call') ? rows.find((r) => r.key === step.key) : null;
@@ -208,7 +214,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     if (why || busy) return;
     if (kind === 'bout' || kind === 'accept') {
       const ok = kind === 'bout' ? await join(row.id, mine.id, row.risk) : await accept(challenge.id, challenge.risk);
-      if (ok) { setStep(null); onFight?.(me, them); }
+      if (ok) { setStep(null); onFight?.(me, them, owner); }
       return;
     }
     const ok = kind === 'call' ? await call(row.ownerId, row.bug.id, stake, mine.id) : await post(mine.id, stake);
@@ -218,7 +224,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
   const takeSquad = async (c, bugs) => {
     settleScreen();
     const first = fighters.find((bug) => bug.id === bugs[0]), theirs = c.bugs.find((bug) => !bug.fainted) || c.bugs[0];
-    if (await acceptPlayer(c.id, bugs)) { setStep(null); onFight?.(first, theirs); }
+    if (await acceptPlayer(c.id, bugs)) { setStep(null); onFight?.(first, theirs, c.fromName); }
   };
   const dropSquad = async (id) => { if (await dropPlayer(id)) close(); };
   const decline = async () => { if (await drop(challenge.id)) close(); };
@@ -263,7 +269,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
         <button className={`rs-person${p.tag ? ` ${p.tag}` : ''}`} onClick={(e) => tap(p, e)}
           data-test={{ 'squad-accept': 'squad-incoming', accept: 'challenge-incoming', bout: 'bout-listing', person: 'person' }[p.kind]} data-who={p.name}
           aria-label={`${p.name}${p.tag ? `, ${TAG[p.tag].toLowerCase()}` : ''}. ${personLine(p).replace(/\.$/, '')}${sub(p) ? `. ${sub(p)}` : ''}`}>
-          <Bust name={p.name} />
+          <Bust id={p.id} name={p.name} avatar={rival(p.id).avatar} />
           <span className="rs-person-who"><span className="rs-person-name"><b>{p.name}</b><Stats stats={p.stats} /></span><small>{personLine(p)}</small></span>
           {p.tag ? <span className="rs-person-tag">{TAG[p.tag]}{sub(p) && <small className="num">{sub(p)}</small>}</span> : <span className="rs-chev" aria-hidden="true">›</span>}
         </button>
@@ -281,7 +287,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       <p className="rs-kicker sub">Lately</p>
       {b.fights.length ? <ul className="rs-lately" data-test="ring-lately">{fightsShown.map((f) => { const [first, second] = f.sides; return <li key={f.id} data-test="fight-row">
         <span><b>{f.winner === null ? `${first.name} and ${second.name} drew` : `${f.sides[f.winner].name} beat ${f.sides[1 - f.winner].name}`}</b>
-          <small>{first.owner} v {second.owner} · {f.pot ? money(f.pot) : 'free'} · {ago(f.at)}</small></span>
+          <small>{f.format === 'challenge' && <span className="rs-flag" data-test="fight-grudge">Grudge Match</span>}{first.owner} v {second.owner} · {f.pot ? money(f.pot) : 'free'} · {ago(f.at)}</small></span>
         <button className="btn ghost small" onClick={() => watch(f.id)} disabled={busy} data-test="fight-watch">Watch</button>
       </li>; })}</ul> : <p className="small muted rs-empty" data-test="fights-empty">No fights yet. The bottle caps are gathering dust.</p>}
       {b.fights.length > 3 && <button type="button" className="linklike rs-more" onClick={() => setAllFights(!allFights)} aria-expanded={allFights} data-test="fights-all">{allFights ? 'Fewer' : `All results (${b.fights.length})`}</button>}
@@ -290,13 +296,13 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     {step && !gone && <div className="rs-sheet-wrap" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
       {kind === 'person' && step.mode === 'grudge' ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={`Grudge Match with ${person.name}`} data-test="squad-sheet" data-kind="squad">
         <PlayerChallenge key={person.id} b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} drop={dropSquad}
-          to={person.id} lead={lead} top={switcher} head={<PersonHead name={person.name} stats={person.stats} line={lineOf(person.id)} />} theirs={theirBugs} onTakeHome={takeHome} />
+          to={person.id} lead={lead} top={switcher} head={<PersonHead id={person.id} name={person.name} avatar={rival(person.id).avatar} stats={person.stats} line={headOf(person.id, person.name)} />} theirs={theirBugs} onTakeHome={takeHome} />
         {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
       </div>
       : kind === 'person' ? <div ref={sheet} className="rs-sheet rs-one" role="dialog" aria-modal="true" aria-label={`One bug against ${person.name}`} data-test="one-sheet">
         {switcher}
         <div className="pc-body">
-          <PersonHead name={person.name} stats={person.stats} line={lineOf(person.id)} />
+          <PersonHead id={person.id} name={person.name} avatar={rival(person.id).avatar} stats={person.stats} line={headOf(person.id, person.name)} />
           {theirBout && <div className="rs-bout-up" data-test="their-bout"><span><b>{theirBout.fighter.name} is standing in the ring.</b> <span className="num muted">{theirBout.stake ? `${money(theirBout.stake)} up` : 'free'} · {left(theirBout.expiresAt - now)} left</span></span>
             <button className="btn small" onClick={() => open({ kind: 'bout', key: `bout:${theirBout.id}`, back: step })} data-test="step-in">Step in</button></div>}
           {fighters.length > 1 && <div className="pc-block"><span className="pc-label">With</span>
@@ -316,7 +322,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       </div>
       : kind === 'squad-accept' ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="squad-sheet" data-kind={kind}>
         <PlayerChallenge b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} challenge={squadCall} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} accept={takeSquad} drop={dropSquad}
-          head={<PersonHead name={`${squadCall.fromName} called you out`} stats={list.find((p) => p.id === squadCall.from)?.stats} line={lineOf(squadCall.from)} />} onTakeHome={takeHome} />
+          head={<PersonHead id={squadCall.from} name={`${squadCall.fromName} called you out`} avatar={rival(squadCall.from).avatar} stats={list.find((p) => p.id === squadCall.from)?.stats} line={headOf(squadCall.from, squadCall.fromName)} />} onTakeHome={takeHome} />
         {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
       </div> : <div ref={sheet} className={`rs-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="matchup" data-kind={kind}>
         <div className="rs-top">

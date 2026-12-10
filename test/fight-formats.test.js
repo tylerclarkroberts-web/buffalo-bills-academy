@@ -117,6 +117,7 @@ test('a player challenge: the sender names bugs in order, the accepter picks the
   const receipt = f.store.players.ann.barnBouts.lastBout;
   assert.equal(receipt.stake, 50); assert.equal(receipt.against, 50);
   assert.equal(receipt.you.party, undefined, 'the receipt names the lead, not the whole squad');
+  assert.equal(f.barn.view('bob').fights.find((x) => x.id === fight.id)?.format, 'challenge', 'the Ring tags it as a Grudge Match');
 });
 
 test('an accepter with one bug makes it one a side; a sender whose bugs have fainted leaves the challenge waiting', (t) => {

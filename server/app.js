@@ -134,6 +134,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // The Roly Polyex: the poker leaderboard's top spot (server/pokerBoard.js). Checked after every finished hand and at boot.
   const pokerBoard = new PokerBoard({ store: service.store, now: service.now, eligible: (p) => typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true) });
   pokerBoard.avatarOf = (p) => avatars.info(p);
+  barn.avatarOf = (p) => avatars.info(p); // the Ring shows each friend's face
   avatars.watchOf = (id) => pokerBoard.watchKind(id);
   service.pokerBoard = pokerBoard;
   service.onHandsRecorded = () => pokerBoard.update();
@@ -492,7 +493,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/npc/pickup', needPlayer, wrap((req) => npcs.pickup(accounts.ensure(req.player), req.body?.shiftId, req.body?.npc)));
   // ----- the Barn (v30) -----
   api.get('/barn', needPlayer, wrap((req) => barn.view(req.player.id, { seen: req.query.seen === '1' })));
-  api.get('/barn/odds', needPlayer, wrap((req) => barn.odds(req.player.id, String(req.query.bug || ''))));
+  api.get('/barn/odds', needPlayer, wrap((req) => barn.odds(req.player.id, String(req.query.bug || ''), req.query.owner ? String(req.query.owner) : null)));
   api.post('/barn/care', needPlayer, wrap((req) => barn.care(req.player.id, String(req.body?.action || ''), req.body?.bug)));
   api.post('/barn/name', needPlayer, wrap((req) => barn.rename(req.player.id, req.body || {})));
   api.post('/barn/partner', needPlayer, wrap((req) => barn.setPartner(req.player.id, req.body?.bug))); // which bug comes with you
