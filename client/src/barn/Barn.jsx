@@ -9,6 +9,7 @@ import { SignIn } from '../Home.jsx';
 import { goToMines } from '../App.jsx';
 import { BY_ID, LEVEL_CAP, formOf } from '../../../server/engine/creatures.js';
 import { STANCES, LOADOUT_MAX } from '../../../server/engine/bug-combat.js';
+import { evolutionName } from '../../../server/engine/bug-nicknames.js';
 import { drawEgg, drawFossil } from './draw.js';
 import { drawBug, drawGrave, youngForm } from './sprite.js';
 import { voice, sfx, setSound } from './sfx.js';
@@ -173,7 +174,7 @@ function Stalls({ stable, sel, onPick }) {
       return <button key={bug.id} className={`barn-stall-pick${bug.id === sel ? ' on' : ''}${bug.fainted ? ' out' : ''}`} aria-pressed={bug.id === sel} onClick={() => onPick(bug.id)} data-test="stall">
         {bug.stage === 'creature' ? <BugThumb bug={bug} /> : <span className="barn-stall-glyph" aria-hidden="true">{bug.stage === 'egg' ? (bug.fossil === 'amber' ? '🔶' : bug.fossil ? '🪨' : '🥚') : '🪦'}</span>}
         <span className="stall-meta">
-          <span className="small">{bug.partner ? <b aria-label="Partner">★ </b> : (stable.partyPicks || []).includes(bug.id) && <b className="stall-party" aria-label="Comes to the mine" data-test="stall-party">⛏ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}{bug.stage === 'egg' ? (bug.fossil === 'amber' ? 'Amber' : bug.fossil ? 'Fossil' : 'Egg') : bug.name}</span>
+          <span className="small">{bug.partner ? <b aria-label="Partner">★ </b> : (stable.partyPicks || []).includes(bug.id) && <b className="stall-party" aria-label="Comes to the mine" data-test="stall-party">⛏ </b>}{(bug.shiny || bug.style?.shiny) && <b className="bs-shiny-mark" aria-label="Shiny">✦ </b>}{bug.stage === 'egg' ? (bug.fossil === 'amber' ? 'Amber' : bug.fossil ? 'Fossil' : 'Egg') : evolutionName(bug.name, bug)}</span>
           {bug.stage === 'creature' && bug.maxHp > 0 && <span className="stall-hp-wrap"><span className={`stall-hp-bar${bug.fainted || pct <= 25 ? ' low' : pct <= 50 ? ' mid' : ''}`} aria-hidden="true"><i style={{ width: `${bug.fainted ? 0 : pct}%` }} /></span><small className="num stall-hp" data-test="stall-hp">{bug.fainted ? 'Fainted' : `${bug.hp}/${bug.maxHp} HP`}</small></span>}
         </span>
       </button>;
@@ -190,7 +191,7 @@ const FARM_LINES = [
   'Gus says the old foreman kept every bug he ever caught out here. Gus says a lot of things.',
 ];
 /** GFR Farms: every bug you keep beyond your stalls, frozen in time. Bring one back to a free stall, or swap it for a stall bug. */
-function Farm({ stable, busy, act, take, setMsg }) {
+function Farm({ stable, busy, act, take, setMsg, onRename }) {
   const out = stable.bugs.filter((bug) => bug.farmable), [swap, setSwap] = useState(out[0]?.id ?? null), full = !stable.room;
   const pickOut = out.some((bug) => bug.id === swap) ? swap : out[0]?.id ?? null;
   const back = (bug) => act(async () => { take(await api('POST', '/barn/farm/back', { bug: bug.id, ...(full ? { swap: pickOut } : {}) }));
@@ -205,8 +206,11 @@ function Farm({ stable, busy, act, take, setMsg }) {
     {stable.farm?.length ? <ul className="farm-list">
       {stable.farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
         <BugThumb bug={bug} />
-        <span className="farm-name"><b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{bug.name}</b><span className="small muted">{bug.stage === 'egg' ? `Cold storage · ${left(bug.hatchLeftMs)} left under a lamp` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} small />}</span>
-        <button className="btn small" onClick={() => back(bug)} disabled={busy || (full && pickOut == null)} data-test="farm-back">{full ? 'Swap in' : 'Bring back'}</button>
+        <span className="farm-name"><b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{evolutionName(bug.name, bug)}</b><span className="small muted">{bug.stage === 'egg' ? `Cold storage · ${left(bug.hatchLeftMs)} left under a lamp` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>
+        <div className="farm-actions">
+          <button className="btn small" onClick={() => back(bug)} disabled={busy || (full && pickOut == null)} data-test="farm-back">{full ? 'Swap in' : 'Bring back'}</button>
+          {BY_ID[bug.species] && !BY_ID[bug.species].fixedName && <button type="button" className="btn small ghost" onClick={() => onRename(bug)} aria-label={`Rename ${bug.name}`} data-test="farm-rename">Rename</button>}
+        </div>
       </li>)}
     </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken, new bugs come here. Or send one from its stall.</p>}
   </div>;
@@ -500,7 +504,7 @@ function HealRow({ pen, kit, busy, heal }) {
   </div>;
 }
 
-function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, makePartner, setParty, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, toGrudge, toSpar, onGym, replayLast, replayButton, kit = [], heal, hint = false, dismissHint, feedFood, mealResult, clearMeal }) {
+function Creature({ pen, b, stable, onRename, shop, now, busy, care, useItem, equipItem, makePartner, setParty, release, toFarm, poke, setPoke, reduced, tab, setTab, battle, draft, setDraft, save, toRing, toGrudge, toSpar, onGym, replayLast, replayButton, kit = [], heal, hint = false, dismissHint, feedFood, mealResult, clearMeal }) {
   const type = typeOf(pen.species), next = pen.abilities?.find((a) => !a.unlocked);
   const [letGo, setLetGo] = useState(false); // Release asks once, in place
   const [facts, setFacts] = useState(false);
@@ -531,7 +535,8 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
   };
   return <div className={`bs${tab === 'notes' ? ' bs-ledger' : ''}`} data-test="barn-creature" data-species={pen.species}>
     <div className="bs-top">
-      <h2 className="barn-name" data-test="creature-name">{pen.name}</h2>
+      <h2 className="barn-name" data-test="creature-name">{evolutionName(pen.name, pen)}</h2>
+      {BY_ID[pen.species] && !BY_ID[pen.species].fixedName && <button type="button" className="btn small ghost" onClick={() => onRename(pen)} data-test="bug-rename">Rename</button>}
       <span className="bs-kind">{pen.speciesName}{youngForm(BY_ID[pen.species], pen.level) ? ' (larva)' : ''} · <b>Lv {pen.level}</b> <TypeChip type={type} small /></span>
       <span className="bs-rec num" data-test="bout-record" title="Ring record">{pen.record.w}W {pen.record.l}L{pen.record.d ? ` ${pen.record.d}D` : ''}</span>
       {pen.title && <span className="small barn-title">{pen.title}</span>}
@@ -693,6 +698,7 @@ function BarnHome({ me }) {
   const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const wasEgg = useRef(null);
   const [hatched, setHatched] = useState(null);
+  const [renameBug, setRenameBug] = useState(null);
   useEffect(() => { setSound(sound); try { localStorage.setItem(SOUND_KEY, sound ? '1' : '0'); } catch { /* private */ } }, [sound]);
   useEffect(() => {
     mounted.current = true;
@@ -920,7 +926,7 @@ function BarnHome({ me }) {
         {view === 'dex' && <Bugdex seen={b.dex || []} kept={[...(stable?.bugs || []), ...(stable?.farm || [])].filter((bug) => bug.stage === 'creature' || bug.stage === undefined).map((bug) => bug.species)} pin={[...new Set([...(pin ? [pin] : []), ...newFormsOf(stable?.bugs, b.serverNow)])]} />}
         {view === 'trade' && <Trades meId={me.id} Thumb={BugThumb} onChange={load} />}
         {stalls && (stable?.bugs.length > 0 || stable?.farm?.length > 0) && <Stalls stable={stable} sel={sel === 'build' || sel === 'farm' ? sel : pen?.id} onPick={pick} />}
-        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} />}
+        {stalls && sel === 'farm' && stable && <Farm stable={stable} busy={busy} act={act} take={take} setMsg={setMsg} onRename={setRenameBug} />}
         {stalls && sel === 'build' && stable?.nextStall != null && (
           <div className="barn-none" data-test="barn-build">
             <div className="barn-stall" aria-hidden="true"><span>STALL {stable.stalls + 1}</span></div>
@@ -967,11 +973,12 @@ function BarnHome({ me }) {
             </div>
           </div>
         )}
-        {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} setParty={setParty} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
+        {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} onRename={setRenameBug} setParty={setParty} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
           tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} toGrudge={() => { setGrudge(true); setRing(true); }} toSpar={() => openRoom('spar')} onGym={() => openRoom('gym')}
           replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
         {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? forfeitFight : undefined} onLeave={bout.live ? () => { setWalkedOut(bout.id); setBout(null); } : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut(bout.id); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
-        {hatched && !bout && <FactCard species={hatched.species} bug={hatched} caught caughtId={hatched.id} hatchedFossil={hatched.fossil} name={hatched.name} reduced={reduced} onClose={() => { setHatched(null); load(); }} />}
+        {renameBug && <FactCard species={renameBug.species} bug={renameBug} renameId={renameBug.id} name={renameBug.name} reduced={reduced} onClose={() => { setRenameBug(null); load(); }} />}
+        {hatched && !bout && !renameBug && <FactCard species={hatched.species} bug={hatched} caught renameId={hatched.id} hatchedFossil={hatched.fossil} name={hatched.name} reduced={reduced} onClose={() => { setHatched(null); load(); }} />}
         <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>
       </div>
     </div>

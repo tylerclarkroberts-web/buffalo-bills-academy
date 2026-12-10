@@ -8,6 +8,7 @@ import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, isExtinct } from '
 import { drawBug } from './sprite.js';
 import { varietyLabels } from '../../../server/engine/variety.js';
 import { toolFor } from '../../../server/engine/tools.js';
+import { evolutionName } from '../../../server/engine/bug-nicknames.js';
 import { varietyFor } from '../../../server/engine/variety.js';
 import './bugcard.css';
 
@@ -75,17 +76,22 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const artStyle = bug ? (shiny && !bug.style?.shiny ? { ...bug.style, shiny: true } : bug.style) : evo === 1 ? { evo, variety: varietyFor(species, species) } : evo ? { evo } : null;
   const maxHp = bug?.maxHp || combatStats(bug?.level ?? FROM[stage], species, stage).maxHp;
   const hpText = bug?.hp != null && bug.hp < maxHp ? `${bug.hp}/${maxHp}` : maxHp;
+  const name = evolutionName(bug?.name || b.name, bug);
+  const common = b.name !== name && b.name !== b.sci ? b.name : null;
+  const size = b.size?.replace(/\.$/, '');
+  const progress = bug ? `Lv ${level}${record ? ` · ${record}` : ''}` : evo ? `Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : null;
+  const details = [size, progress].filter(Boolean).join(' · ');
   return (
-    <article className={`bugcard r${rarityNum}${isExtinct(species) ? ' extinct' : ''}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${bug?.name || b.name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
+    <article className={`bugcard r${rarityNum}${isExtinct(species) ? ' extinct' : ''}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
       <header>
-        <small>{b.order}{bug ? ` · ${b.name}` : ''}</small>
-        <h3>{bug?.name || b.name}</h3>
-        <EvoBadge evo={bug ? (bug.evo || bug.style?.evo || 0) : evo} botched={bug?.botched || bug?.style?.botched || null} small />
+        <small>{b.order} · <span className="bc-sci"><i>{b.sci}</i>{b.genus && ' (genus)'}</span>{common && ` · ${common}`}</small>
+        <h3>{name}</h3>
         <b className="bc-hp num" data-test="card-hp">{hpText}<i>HP</i></b>
         <TypeChip type={type} />
+        <EvoBadge evo={bug ? (bug.evo || bug.style?.evo || 0) : evo} botched={bug?.botched || bug?.style?.botched || null} small />
       </header>
       <div className="bc-window"><Art bug={b} style={artStyle} level={level} /><i className="bc-foil" aria-hidden="true" /></div>
-      <p className="bc-strip"><i>{b.sci}{b.genus ? ' (genus)' : ''}</i>{b.size ? ` · ${b.size.replace(/\.$/, '')}` : ''}{bug ? ` · Lv ${level}${record ? ` · ${record}` : ''}` : evo ? ` · Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : ''}</p>
+      {details && <p className="bc-strip">{details}</p>}
       <div className="bc-stats num" data-test="card-stats">
         <span><i>HP</i><b>{stats.hp}</b></span><span><i>ATK</i><b>{stats.atk}</b></span><span><i>DEF</i><b>{stats.def}</b></span><span><i>SPD</i><b>{stats.spd}</b></span><span className="bc-tot"><i>TOT</i><b>{total}</b></span>
         <em className="bc-arch">{arch}{b.lateBloomer && stage === 0 ? ' · Late Bloomer' : ''}</em>

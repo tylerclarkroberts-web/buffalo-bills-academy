@@ -10,6 +10,7 @@ import { effectiveStats, archetypeOf } from '../../../server/engine/bug-combat.j
 import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { TypeChip } from './BugCard.jsx';
 import { drawBug } from './sprite.js';
+import { evolutionName, nextBugNickname } from '../../../server/engine/bug-nicknames.js';
 import './factcard.css';
 
 function Art({ bug, style, level }) {
@@ -27,7 +28,7 @@ function Art({ bug, style, level }) {
   return <div className="bf-window" aria-hidden="true"><canvas ref={ref} className="bf-art" /></div>;
 }
 
-export default function FactCard({ species, bug = null, caught = false, caughtId = null, caughtJar = null, hatchedFossil = null, name = '', onClose, reduced = false }) {
+export default function FactCard({ species, bug = null, caught = false, renameId = null, caughtJar = null, hatchedFossil = null, name = '', onClose, reduced = false }) {
   const card = factCard(species, { evo: bug?.evo ?? bug?.style?.evo ?? 0, botched: bug?.botched || null });
   const spec = BY_ID[species];
   const dialog = useRef(null);
@@ -36,9 +37,10 @@ export default function FactCard({ species, bug = null, caught = false, caughtId
   const [curName, setCurName] = useState(name || '');
   const [draft, setDraft] = useState(name || '');
   const [saving, setSaving] = useState(false);
+  const [lastSuggestion, setLastSuggestion] = useState('');
   const [nickMsg, setNickMsg] = useState('');
   const [nickErr, setNickErr] = useState('');
-  useEffect(() => { dialog.current?.showModal(); closeBtn.current?.focus(); }, []);
+  useEffect(() => { dialog.current?.showModal(); closeBtn.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { setCurName(name || ''); setDraft(name || ''); }, [name]);
   if (!card || !spec) return null;
 
@@ -47,16 +49,24 @@ export default function FactCard({ species, bug = null, caught = false, caughtId
   const arch = archetypeOf(species, evo);
   const rare = RARITY[rarityOf(species)] || RARITY[1];
   const shiny = !!(bug?.shiny || bug?.style?.shiny);
-  const canRename = !!(caught && caughtId && !spec.fixedName && !bug?.stray);
+  const shownName = evolutionName(curName, bug);
+  const canRename = !!(renameId && !spec.fixedName && !bug?.stray);
+  const suggestion = canRename ? nextBugNickname(species, lastSuggestion, curName, draft) : null;
   const jarLabel = caughtJar && JAR_TIERS[caughtJar] ? JAR_TIERS[caughtJar].short : null;
+
+  const changeDraft = (value) => {
+    setDraft(value);
+    setNickErr('');
+    setNickMsg('');
+  };
 
   const saveNick = async (e) => {
     e?.preventDefault?.();
     const clean = draft.trim();
-    if (!clean || saving) return;
+    if (!clean || clean === curName || saving) return;
     setSaving(true); setNickErr(''); setNickMsg('');
     try {
-      const r = await api('POST', '/barn/name', { bug: caughtId, name: clean });
+      const r = await api('POST', '/barn/name', { bug: renameId, name: clean });
       setCurName(r.name);
       setDraft(r.name);
       setNickMsg(`Answers to "${r.name}" now.`);
@@ -91,7 +101,7 @@ export default function FactCard({ species, bug = null, caught = false, caughtId
         )}
         <Art bug={spec} style={bug?.style} level={bug?.level ?? 10} />
         <h3 id="bf-title">{card.name}</h3>
-        {caught && curName && curName !== card.name && <p className="bf-aka">Now in the stall as <b>{curName}</b></p>}
+        {shownName && shownName !== card.name && <p className="bf-aka">Goes by <b>{shownName}</b></p>}
         <p className="bf-sci"><i>{card.sci}{card.genus ? ' (genus)' : ''}</i>{card.order ? ` · ${card.order}` : ''}{caught && bug?.level ? ` · Lv ${bug.level}` : ''}</p>
         {caught && (
           <p className="bf-stats num" data-test="fact-stats">
@@ -99,23 +109,32 @@ export default function FactCard({ species, bug = null, caught = false, caughtId
           </p>
         )}
         {canRename && (
-          <form className="bf-nick" onSubmit={saveNick} data-test="fact-nick-form">
+          <form className="bf-nick" onSubmit={saveNick} aria-busy={saving} data-test="fact-nick-form">
             <input
               type="text"
               maxLength={24}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => changeDraft(e.target.value)}
+              readOnly={saving}
+              aria-invalid={!!nickErr}
+              aria-describedby={nickErr ? 'bf-nick-error' : undefined}
               placeholder="Give it a nickname"
               aria-label="Bug nickname"
               data-test="fact-nick-input"
             />
             <button type="submit" className="btn small ghost" disabled={saving || !draft.trim() || draft.trim() === curName} data-test="fact-nick-save">
-              {saving ? '…' : 'Name it'}
+              {saving ? 'Saving…' : 'Save name'}
             </button>
+            {suggestion && (
+              <button type="button" className="btn small ghost bf-suggest" disabled={saving} onClick={() => {
+                changeDraft(suggestion);
+                setLastSuggestion(suggestion);
+              }} data-test="fact-nick-suggest">Try {suggestion}</button>
+            )}
           </form>
         )}
-        {nickMsg && <p className="bf-nick-ok" data-test="fact-nick-ok">{nickMsg}</p>}
-        {nickErr && <p className="bf-nick-err" role="alert" data-test="fact-nick-err">{nickErr}</p>}
+        {canRename && <p className="bf-nick-ok" role="status" data-test="fact-nick-ok">{nickMsg}</p>}
+        {nickErr && <p id="bf-nick-error" className="bf-nick-err" role="alert" data-test="fact-nick-err">{nickErr}</p>}
         <div className="bf-body" data-test="fact-body">
           <p className="bf-dt">{card.foundLabel}</p>
           <p className="bf-dd">{card.found}</p>

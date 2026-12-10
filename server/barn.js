@@ -21,6 +21,7 @@ import { cents } from './accounts.js';
 import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
 import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
+import { BUG_NICKNAMES } from './engine/bug-nicknames.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -167,9 +168,31 @@ export function rivalBusyMessage(rival, error, { opponent } = {}) {
 export const FIGHT_LOG = 20;                  // recent fights anyone can watch
 const RING_KINDS = ['barn', 'circuit'];        // fights the Barn page follows live (the circuit's are played from its tab)
 const STATS = ['hunger', 'mood'];
-const ORDINALS = ['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
-const roman = (n) => (n <= 10 ? ORDINALS[n - 1] : String(n));
+const LEGACY_ORDINALS = ['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
+function isLegacyBugName(bug, name, count) {
+  const genus = bug.sci.split(' ')[0];
+  if (name === genus) return count >= 1;
+  if (!name.startsWith(genus + ' ')) return false;
+
+  const [, suffix = '', collision] = name.slice(genus.length + 1).match(/^([IVX]+|[1-9]\d*)(?:-(0|[1-9]\d{0,2}))?$/) || [];
+  const romanIndex = LEGACY_ORDINALS.indexOf(suffix);
+  const ordinal = romanIndex > 0 ? romanIndex + 1 : Number(suffix);
+  const canonical = ordinal <= LEGACY_ORDINALS.length ? LEGACY_ORDINALS[ordinal - 1] : String(ordinal);
+  return suffix === canonical && ordinal >= 2 && ordinal <= count + Number(collision !== undefined);
+}
+
+function reserveNickname(playerId, bug, names) {
+  const choices = BUG_NICKNAMES[bug.id] || [bug.sci.split(' ')[0]];
+  const available = (name) => !Object.hasOwn(names, name.toLowerCase());
+  let name = choices.find(available);
+  for (let n = 2; !name; n++) {
+    const numbered = choices[0] + ' ' + n;
+    if (available(numbered)) name = numbered;
+  }
+  names[name.toLowerCase()] = playerId;
+  return name;
+}
 
 /** How many trainers the leaderboard highlight names (the champion, plus up to two runners-up). */
 export const BUG_TRAINER_TOP = 3;
@@ -293,6 +316,23 @@ export class Barn {
         if (g) { pen.donorSpecies = g.species; n++; }
       }
     }
+    if (!this.doc.curatedNamesMigrated) {
+      // Old saves never marked player edits. Check the former generator's spelling, count, and registered owner.
+      const { pens, bench, farm, names, count } = this.doc;
+      const owners = new Set([...Object.keys(pens), ...Object.keys(bench), ...Object.keys(farm)]);
+      for (const pid of owners) {
+        for (const pen of [...this.bugs(pid), ...this.farmBugs(pid)]) {
+          if (pen?.stage !== 'creature' || typeof pen.name !== 'string') continue;
+          const bug = BY_ID[pen.species];
+          const oldKey = pen.name.toLowerCase();
+          if (!bug || bug.fixedName || names[oldKey] !== pid || !isLegacyBugName(bug, pen.name, Number(count[bug.id] || 0))) continue;
+          pen.name = reserveNickname(pid, bug, names);
+          delete names[oldKey];
+        }
+      }
+      this.doc.curatedNamesMigrated = true;
+      if (owners.size) n++;
+    }
     // GFR Farms: a barn with more bugs than stalls (never more than ACTIVE_MAX) keeps its partner and its best, the
     // rest go to the farm. Only bugs that can travel go (not an egg, a grave, a bug away or sick); nothing else changes.
     for (const pid of Object.keys(this.doc.bench)) {
@@ -308,17 +348,8 @@ export class Barn {
     return n;
   }
   newName(playerId, bug, records = this.doc) {
-    if (bug?.fixedName) {
-      records.count[bug.id] = (records.count[bug.id] || 0) + 1;
-      return bug.name;
-    }
-    const nick = bug.sci.split(' ')[0];
-    const n = (records.count[bug.id] || 0) + 1;
-    let name = `${nick} ${roman(n)}`.trim();
-    while (records.names[name.toLowerCase()]) name = `${nick} ${roman(n + 1)}-${crypto.randomInt(1000)}`; // belt and braces
-    records.count[bug.id] = n;
-    records.names[name.toLowerCase()] = playerId;
-    return name;
+    records.count[bug.id] = (records.count[bug.id] || 0) + 1;
+    return bug.fixedName ? bug.name : reserveNickname(playerId, bug, records.names);
   }
   /** When it dies if nobody feeds it (ms epoch). Automatic feeder time counts as fed. STEEZE never does. */
   deathAt(pen) {

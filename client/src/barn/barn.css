@@ -186,6 +186,7 @@ button.barn-heal { font-size: 10px; }
 .farm-swap select { margin-left: 4px; max-width: 60%; font: inherit; }
 .farm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; overflow-y: auto; min-height: 0; align-content: start; }
 .farm-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 2px 6px 2px 2px; border: 1px solid #5a4a2a; border-radius: 10px; background: rgba(110,140,50,.08); }
+.farm-actions { display: grid; gap: 2px; }
 .farm-row .barn-thumb { width: 44px; height: 36px; }
 .farm-name { display: grid; min-width: 0; } .farm-name b, .farm-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .farm-name b { font-size: 13px; }
 .barn-stall-glyph { width: 44px; text-align: center; font-size: 20px; }
