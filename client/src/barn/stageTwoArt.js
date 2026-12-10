@@ -1010,137 +1010,209 @@ D.photuris = { draw(c, K) { // Lantern Hunter: dusky wings spread, a big glowing
   if (!K.body) chain(c, [[28, 15], [24, 8], [20, 6]], 'D');
 } };
 
-D.arthropleura = { hand: { x: 50, y: 40 }, draw(c, K) { // Coal Train: S-coiled anthracite locomotive hood with flared wing-plates and furnace vents
+D.arthropleura = { hand: { x: 50, y: 40 }, draw(c, K) { // Coal Train: S-coiled anthracite locomotive hood with riveted segments, furnace louvers & flared plates
   if (!K.nolegs) for (const [x, y] of [[15, 44], [13, 51], [17, 58]]) limb(c, [[x + 5, y], [x, y + 2], [x - 3, y + 4]], { w: 3.5, tip: 'foot' });
   c.ell(40, 53, 14, 6.5, 'D', false);
+  for (const x of [32, 38, 44, 49]) c.hair([[x, 49], [x, 57]], 'T', false);
   c.poly([[8, 46], [23, 39], [37, 45], [34, 52], [11, 51]], 'B', false);
+  c.hair([[14, 43], [31, 47]], 'T', false);
   c.poly([[23, 38], [52, 36], [56, 42], [26, 44]], 'L', false);
+  for (const x of [29, 36, 43, 50]) { c.hair([[x, 38], [x, 42]], 'T', false); if (c.f >= 4) rivet(c, x + 2.5, 40, 0.7); }
   c.poly([[12, 31], [51, 31], [48, 22], [15, 22]], 'B', false); // flared cowl shoulder hood
+  for (const x of [17, 22, 41, 46]) c.hair([[x, 23.5], [x, 29.5]], 'T', false); // locomotive louver vents
+  rivet(c, 16, 26, 0.9); rivet(c, 47, 26, 0.9);
   centred(c, 31, 14, 7, 'B'); band(c, 31, 14, 7, 30, 'A', 2);
+  c.hair([[24, 34], [39, 34]], 'T', false);
   if (!K.body) limb(c, [[17, 32], [10, 38], [13, 44]], { w: 4, tip: 'claw', mech: true });
   c.ell(M, 20, 11, 7.5, 'B', false);
   c.poly([[25, 21], [38, 21], [36, 25], [27, 25]], 'A', false); // locomotive cowcatcher grill
+  for (const x of [27.5, 29.5, 31.5, 33.5, 35.5]) c.hair([[x, 21.3], [x, 24.7]], 'T', false);
+  c.hair([[27, 15], [36, 15]], 'I', false);
   eyes(c, 26, 18.5, { w: 2.6, h: 2, slant: 1.2 });
-  if (!K.body) chain(c, [[26, 13], [19, 6], [13, 7]], 'D');
+  if (!K.body) {
+    chain(c, [[26, 13], [19, 6], [13, 7]], 'D');
+    if (c.f >= 4) for (const [ax, ay] of [[22, 9], [16, 6.5]]) rivet(c, ax, ay, 0.75);
+  }
 } };
 
-D.isotelus = { hand: { x: 49, y: 44 }, draw(c, K) { // Slab King: massive crescent bulldozer-shield dome, swept cheek-horns and calcite crest
+D.isotelus = { hand: { x: 49, y: 44 }, draw(c, K) { // Slab King: massive crescent bulldozer-shield dome, suture seams, cheek-horns & riveted plates
   stance(c, K, { hipX: 25, hipY: 53, kneeX: 19, kneeY: 58, w: 4 });
   centred(c, 45, 17, 11, 'B');
-  for (const y of [38, 44, 50]) band(c, y, 16, 10, y, 'D', 1.6);
+  for (const y of [38, 44, 50]) { band(c, y, 16, 10, y, 'D', 1.6); c.hair([[20, y - 2], [43, y - 2]], 'T', false); }
   centred(c, 45, 6, 10, 'L');
+  for (const y of [38, 42, 46, 50]) rivet(c, 31.5, y, 0.85);
   if (!K.body) limb(c, [[16, 39], [9, 43], [14, 48]], { w: 3.8, tip: 'fist', mech: true });
   c.poly([[5, 29], [58, 29], [49, 10], [14, 10]], 'B', false);
+  c.hair([[11, 25], [52, 25]], 'T', false); // cephalic marginal furrow
+  c.hair([[23, 12], [20, 21], [22, 27]], 'T'); // opisthoparian facial sutures
+  if (c.f >= 4) { c.hair([[16, 15], [22, 18]], 'T'); c.hair([[47, 14], [43, 19]], 'T', false); }
   if (!K.body) {
     c.poly([[8, 26], [3, 39], [14, 32]], 'D'); // giant swept cheek horns
+    c.hair([[8, 27], [4.5, 37]], 'I');
     c.poly([[27, 12], [31.5, 5], [36, 12]], 'A', false); // calcite forehead spike
+    c.hair([[31.5, 6], [31.5, 11.5]], 'T', false);
   }
   centred(c, 20, 8.5, 7, 'L');
+  rivet(c, 15, 27, 0.9); rivet(c, 48, 27, 0.9);
   eyes(c, 24.5, 20, { w: 2.8, h: 2.1, slant: 1.4 });
 } };
 
-D.hallucigenia = { draw(c, K) { // Needle Rack: arched Cambrian crawler under a towering sunburst of 5 pairs of dorsal lance spines
+D.hallucigenia = { draw(c, K) { // Needle Rack: arched Cambrian crawler under a towering sunburst of fluted cone-in-cone lance spines
   if (!K.nolegs) for (const [x, y] of [[20, 44], [21, 50], [23, 56]]) limb(c, [[x, y], [x - 6, y + 3], [x - 8, 60]], { w: 3, tip: 'claw' });
   if (!K.body) {
     for (const [bx, by, tx, ty] of [[27, 36, 5, 27], [28, 30, 7, 14], [29, 25, 17, 4], [25, 42, 4, 41], [27, 48, 8, 53]]) {
       c.poly([[bx, by - 2], [tx, ty], [bx, by + 2]], 'A');
       c.ell(bx - 1, by, 2.2, 2.2, 'L');
+      rivet(c, bx - 1, by, 0.75);
+      for (const f of [0.3, 0.55, 0.78]) {
+        const px = bx + (tx - bx) * f, py = by + (ty - by) * f;
+        c.hair([[px + 0.5, py - 1.4 * (1 - f)], [px - 1, py], [px + 0.5, py + 1.4 * (1 - f)]], 'T');
+      }
+      if (c.f >= 4) c.hair([[bx - 2, by - 0.6], [tx + 2, ty + 0.5]], 'I');
     }
   }
   centred(c, 46, 12, 9, 'L');
+  for (const y of [42, 46, 50]) c.hair([[22, y], [41, y]], 'T', false);
   centred(c, 36, 11, 8, 'B'); band(c, 36, 11, 8, 36, 'D', 1.4);
+  for (const y of [32, 40]) c.hair([[23, y], [40, y]], 'T', false);
   centred(c, 24, 9, 7, 'B');
+  c.hair([[25, 27], [38, 27]], 'T', false);
   eyes(c, 27, 23, { w: 2.5, h: 2, slant: 1.2 });
 } };
 
-D.titanomyrma = { hand: { x: 49, y: 39 }, draw(c, K) { // Pitch Queen: four swept bomber-wings, crowned mandible horns, pressurized acid tank
+D.titanomyrma = { hand: { x: 49, y: 39 }, draw(c, K) { // Pitch Queen: four venated bomber-wings, crowned mandible horns, pressurized acid tank
   if (!K.body) {
-    wing(c, [[27, 25], [2, 10], [2, 25], [24, 33]], 'W');
-    wing(c, [[27, 33], [5, 35], [8, 48], [26, 42]], 'W');
+    wing(c, [[27, 25], [2, 10], [2, 25], [24, 33]], 'L');
+    c.hair([[25, 25], [6, 14]], 'A');
+    c.hair([[23, 27], [6, 20], [12, 26], [24, 29]], 'T');
+    if (c.f >= 4) c.hair([[15, 18], [9, 23]], 'T');
+    wing(c, [[27, 33], [5, 35], [8, 48], [26, 42]], 'L');
+    c.hair([[24, 35], [9, 41], [15, 44], [25, 40]], 'T');
   }
   stance(c, K, { hipX: 25, hipY: 51, kneeX: 20, kneeY: 57, w: 3.5 });
   centred(c, 47, 12, 9.5, 'A'); band(c, 47, 12, 9.5, 45, 'D', 1.6); band(c, 47, 12, 9.5, 50, 'D', 1.6);
+  c.hair([[31.5, 41], [31.5, 54]], 'T', false); // pressurized sight-glass slit
+  if (c.f >= 4) { for (const y of [43, 47, 51]) c.hair([[29, y], [34, y]], 'T', false); }
   centred(c, 31, 9.5, 8, 'B');
+  c.hair([[26, 28], [37, 28]], 'T', false);
+  rivet(c, 25, 28, 0.85); rivet(c, 38, 28, 0.85);
   if (!K.body) limb(c, [[23, 33], [14, 37], [15, 43]], { w: 3.2, tip: 'claw', mech: true });
   centred(c, 19, 8.5, 6.5, 'B');
   if (!K.body) {
-    c.poly([[27, 15], [22, 7], [28, 10]], 'L'); // queen crown horns
-    c.poly([[27, 23], [21, 28], [24, 21]], 'L');
+    c.poly([[27, 15], [22, 7], [28, 10]], 'A'); // queen crown horns
+    c.poly([[27, 23], [21, 28], [24, 21]], 'A');
+    c.hair([[26, 13], [23.5, 8.5]], 'T');
   }
   eyes(c, 27, 19, { w: 2.5, h: 1.9, slant: 1.5 });
   if (!K.body) chain(c, [[28, 13], [21, 5], [15, 4]], 'D');
 } };
 
-D.pseudopulex = { draw(c, K) { // Saurian Tap: wide-legged blood tank bristling with dorsal saw-spines and a shoulder bone-drill
+D.pseudopulex = { draw(c, K) { // Saurian Tap: wide-legged blood tank bristling with dorsal saw-spines, gauge capillaries & shoulder bone-drill
   if (!K.nolegs) {
     limb(c, [[20, 47], [8, 52], [7, 60]], { w: 3.5, tip: 'claw' });
     limb(c, [[21, 37], [10, 33], [7, 42]], { w: 3.5, tip: 'claw' });
   }
   centred(c, 44, 15.5, 13, 'B');
   centred(c, 44, 8, 7.5, 'A'); // glowing blood-reservoir core
+  c.hair([[31.5, 38], [31.5, 50]], 'T', false); // reservoir pressure gauge
+  for (const y of [41, 44, 47]) c.hair([[29, y], [34, y]], 'L', false);
   band(c, 44, 15.5, 13, 38, 'D', 1.4); band(c, 44, 15.5, 13, 50, 'D', 1.4);
-  if (!K.body) for (const [x, y] of [[17, 36], [15, 44], [18, 52]]) c.poly([[x, y - 1], [x - 6, y - 4], [x - 2, y + 3]], 'A');
-  centred(c, 25, 10, 7, 'L');
-  if (!K.body) c.poly([[29, 18], [34, 18], [M, 3]], 'A', false); // long piercing lancet
+  if (c.f >= 4) { for (const y of [35, 41, 47, 53]) c.hair([[20, y], [43, y]], 'T', false); }
+  if (!K.body) for (const [x, y] of [[17, 36], [15, 44], [18, 52]]) { c.poly([[x, y - 1], [x - 6, y - 4], [x - 2, y + 3]], 'A'); c.hair([[x - 1, y], [x - 5, y - 3]], 'T'); }
+  centred(c, 25, 10, 7, 'D');
+  rivet(c, 24, 24, 0.9); rivet(c, 39, 24, 0.9);
+  if (!K.body) { c.poly([[29, 18], [34, 18], [M, 3]], 'A', false); c.hair([[31.5, 5], [31.5, 17]], 'T', false); }
   eyes(c, 27, 23, { w: 2.5, h: 1.9, slant: 1.5 });
 } };
 
-D.chimerarachne = { draw(c, K) { // Whip Weaver: low 8-legged Burmese-amber arachnid with segmented abdomen & arching grabber whip-tail
+D.chimerarachne = { draw(c, K) { // Whip Weaver: low 8-legged Burmese-amber arachnid with segmented tergites & arching grabber whip-tail
   if (!K.nolegs) {
     limb(c, [[24, 34], [12, 26], [6, 33]], { w: 3, tip: 'claw' });
     limb(c, [[22, 39], [8, 40], [4, 50]], { w: 3.5, tip: 'claw' });
     limb(c, [[24, 46], [12, 53], [11, 60]], { w: 3.5, tip: 'claw' });
   }
   if (!K.body) {
-    c.ell(44, 46, 3.6, 3.6, 'D', false); c.ell(48, 39, 3.4, 3.4, 'B', false);
-    c.ell(49, 30, 3.2, 3.2, 'D', false); c.ell(47, 22, 3, 3, 'B', false);
+    for (const [tx, ty, r] of [[44, 46, 3.6], [48, 39, 3.4], [49, 30, 3.2], [47, 22, 3]]) {
+      c.ell(tx, ty, r, r, tx === 48 || tx === 47 ? 'B' : 'D', false);
+      rivet(c, tx, ty, 0.75);
+      if (c.f >= 4) c.hair([[tx - 2, ty], [tx + 2, ty]], 'T', false);
+    }
   }
   centred(c, 45, 12, 10, 'B'); band(c, 45, 12, 10, 41, 'D', 1.4); band(c, 45, 12, 10, 49, 'D', 1.4);
+  for (const y of [39, 45, 51]) c.hair([[23, y], [40, y]], 'T', false);
+  rivet(c, 27, 45, 0.8); rivet(c, 36, 45, 0.8);
   centred(c, 28, 9, 7, 'B');
+  c.hair([[25, 29], [38, 29]], 'T', false);
   if (!K.body) {
     c.poly([[27, 31], [23, 38], [26, 35]], 'A'); // cyan chelicera fangs
+    c.hair([[26.5, 32], [23.8, 37]], 'I');
   }
   eyes(c, 27.5, 27, { w: 2.4, h: 1.9, slant: 1.5 });
 } };
 
-D.jaekelopterus = { hand: { x: 49, y: 38 }, draw(c, K) { // Lockjaw: colossal toothed bolt-cutter claws rising overhead, wide hydrofoil paddles
+D.jaekelopterus = { hand: { x: 49, y: 38 }, draw(c, K) { // Lockjaw: colossal toothed bolt-cutter claws rising overhead, ribbed hull & hydrofoil paddles
   if (!K.body) {
     c.poly([[20, 43], [3, 47], [6, 57], [22, 49]], 'A'); // wide oar-paddles
+    c.hair([[20, 46], [7, 51]], 'T'); c.hair([[14, 45], [12, 54]], 'T');
     c.poly([[23, 22], [11, 12], [14, 3], [22, 10], [26, 19]], 'A'); // massive serrated scissor-claws
     c.poly([[20, 12], [24, 9], [22, 15]], 'L');
+    if (c.f >= 4) { for (const [dx, dy] of [[15, 6], [17, 8], [19, 11], [21, 13.5]]) c.ell(dx, dy, 0.75, 0.75, 'L'); }
+    c.hair([[15, 5], [22, 17]], 'T');
+    rivet(c, 22, 18, 0.9);
   }
   stance(c, K, { hipX: 27, hipY: 53, kneeX: 23, kneeY: 58, w: 3.8 });
   centred(c, 44, 12.5, 11, 'B'); band(c, 44, 12.5, 11, 44, 'L', 1.6);
+  for (const y of [38, 41, 47, 50]) c.hair([[22, y], [41, y]], 'T', false);
   if (!K.body) limb(c, [[21, 32], [11, 36], [14, 42]], { w: 3.8, tip: 'claw', mech: true });
   c.poly([[19, 19], [44, 19], [42, 32], [21, 32]], 'B', false);
+  c.hair([[22, 22], [41, 22]], 'T', false);
+  rivet(c, 22, 29, 0.85); rivet(c, 41, 29, 0.85);
   eyes(c, 25.5, 23, { w: 2.7, h: 2.1, slant: 1.4 });
 } };
 
-D.pulmonoscorpius = { draw(c, K) { // Kirkton Iron: heavy basalt war-scorpion with raised crusher claws & overarching tail drill
+D.pulmonoscorpius = { draw(c, K) { // Kirkton Iron: heavy basalt war-scorpion with raised crusher claws, pectine combs & overarching tail drill
   if (!K.body) {
-    c.ell(43, 44, 4.2, 4.2, 'D', false); c.ell(48, 36, 4, 4, 'B', false);
-    c.ell(49, 27, 3.8, 3.8, 'D', false); c.ell(46, 18, 3.8, 3.8, 'B', false);
+    for (const [tx, ty, r, m] of [[43, 44, 4.2, 'D'], [48, 36, 4, 'B'], [49, 27, 3.8, 'D'], [46, 18, 3.8, 'B']]) {
+      c.ell(tx, ty, r, r, m, false);
+      rivet(c, tx, ty, 0.8);
+      if (c.f >= 4) c.hair([[tx - 2.2, ty], [tx + 2.2, ty]], 'T', false);
+    }
   }
   stance(c, K, { hipX: 25, hipY: 51, kneeX: 20, kneeY: 57, w: 3.5 });
   centred(c, 43, 12, 10, 'B'); band(c, 43, 12, 10, 42, 'L', 1.4);
+  for (const y of [37, 46]) c.hair([[23, y], [40, y]], 'T', false);
   centred(c, 25, 9, 6.5, 'B');
+  c.hair([[25, 22], [38, 22]], 'T', false);
   if (!K.body) {
     limb(c, [[23, 27], [13, 25], [9, 15]], { w: 3.5, tip: 'none' });
     c.poly([[9, 16], [5, 7], [13, 8], [15, 14]], 'A'); // twin heavy crusher pincers
+    c.hair([[7.5, 9], [13, 13.5]], 'T');
+    rivet(c, 11, 13, 0.8);
   }
   eyes(c, 27, 24, { w: 2.5, h: 2, slant: 1.5 });
 } };
 
-D.anomalocaris = { hand: { x: 50, y: 40 }, draw(c, K) { // Dread Shrimp: four-pair manta-flapped Cambrian leviathan with stalked eyes & curling tusks
+D.anomalocaris = { hand: { x: 50, y: 40 }, draw(c, K) { // Dread Shrimp: veined manta-flaps, faceted stalked eyes & toothed curling tusks
   if (!K.body) {
-    for (const [w, y] of [[25, 31], [27, 37], [24, 43], [19, 49]]) c.poly([[M, y - 3], [M - w, y], [M - w + 4, y + 4.5], [M, y + 3]], 'L');
+    for (const [w, y] of [[25, 31], [27, 37], [24, 43], [19, 49]]) {
+      c.poly([[M, y - 3], [M - w, y], [M - w + 4, y + 4.5], [M, y + 3]], 'L');
+      c.hair([[M - 4, y], [M - w + 5, y + 1.5]], 'T');
+      if (c.f >= 4) c.hair([[M - 5, y - 1.5], [M - w + 7, y - 0.2]], 'I');
+    }
     c.poly([[M, 52], [17, 61], [27, 56], [36, 56], [46, 61]], 'A', false);
+    c.hair([[M, 53], [21, 59]], 'T');
     c.poly([[25, 17], [17, 9], [22, 3], [27, 8], [28, 16]], 'A'); // curling spiny frontal tusks
+    if (c.f >= 4) { for (const [fx, fy] of [[20, 7], [21.5, 9.5], [23, 12]]) c.ell(fx, fy, 0.7, 0.7, 'L'); }
+    c.hair([[21, 6], [26, 15]], 'T');
     c.line(23, 20, 14, 18, 'D', 2.4); c.ell(13, 18, 2.8, 2.5, 'A'); // stalked eye pods
+    if (c.f >= 4) { c.hair([[11.2, 18], [14.8, 18]], 'T'); c.hair([[13, 16.5], [13, 19.5]], 'T'); }
   }
   centred(c, 41, 10, 13, 'B'); band(c, 41, 10, 13, 41, 'D', 1.4);
+  for (const y of [33, 37, 45, 49]) c.hair([[25, y], [38, y]], 'T', false);
+  rivet(c, 26, 35, 0.8); rivet(c, 37, 35, 0.8);
   if (!K.body) limb(c, [[22, 33], [12, 37], [15, 43]], { w: 3.5, tip: 'claw', mech: true });
   centred(c, 22, 9.5, 6.5, 'B');
+  c.hair([[25, 19], [38, 19]], 'T', false);
   bugEyes(c, 25.5, 21.5, 2.8, { slant: 1.4 });
 } };
 
@@ -1186,10 +1258,13 @@ export function celShade({ g, part, etch, shine }, R) {
     info.push({ cx: (l + r + 1) / 2, cy: (t + b + 1) / 2, hw: Math.max(1, (r - l + 1) / 2), hh: Math.max(1, (b - t + 1) / 2), n, p });
   }
   const big = (k) => k >= 0 && info[k].n >= 5 * f * f;
-  const line = R.D[0], out = Array.from({ length: N }, () => new Array(N).fill(null));
+  const line = R.D[0], rim = Math.max(1, Math.floor(f / 2)), out = Array.from({ length: N }, () => new Array(N).fill(null));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const m = g[y][x];
-    if (m === null) { if (filled(x + 1, y) || filled(x - 1, y) || filled(x, y + 1) || filled(x, y - 1)) out[y][x] = R.o; continue; }
+    if (m === null) {
+      for (let dy = -rim; dy <= rim && !out[y][x]; dy++) for (let dx = Math.abs(dy) - rim; dx <= rim - Math.abs(dy); dx++) if (filled(x + dx, y + dy)) { out[y][x] = R.o; break; }
+      continue;
+    }
     if (m === 'o') { out[y][x] = R.o; continue; }
     if (m === 'G') { out[y][x] = '#ffffff'; continue; }
     if (m === 'S') { out[y][x] = R.B[0]; continue; }

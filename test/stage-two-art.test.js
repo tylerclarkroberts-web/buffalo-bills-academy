@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { ROSTER } from '../server/engine/creatures.js';
 import { spriteGrid } from '../client/src/barn/sprite.js';
-import { STAGE_TWO, STAGE_TWO_PAL, STAGE_TWO_TOOL, STAGE_TWO_MOUNT, stageTwoHandOf } from '../client/src/barn/stageTwoArt.js';
+import { STAGE_TWO, STAGE_TWO_PAL, STAGE_TWO_TOOL, STAGE_TWO_MOUNT, stageTwoHandOf, upscale } from '../client/src/barn/stageTwoArt.js';
+import { isExtinct } from '../server/engine/bug-types.js';
 import { drawTool } from '../client/src/barn/varietyArt.js';
 import { TOOLS } from '../server/engine/tools.js';
 import { varietyFor, BASES, AILMENTS, FRUITS, PATTERNS, MORPHS, METALS } from '../server/engine/variety.js';
@@ -31,14 +32,23 @@ test('no two Stage II silhouettes are alike, even as a 64-pixel thumbnail', () =
   assert.ok(worst > 0.2, `the closest pair (${pair}) still differs in ${Math.round(worst * 100)}% of its outline`);
 });
 
-test('a small palette, and crisp pixels: native on a 64 or 128 grid, only ever doubled up', () => {
+test('a small palette, and crisp pixels: living bugs native up to 128, extinct relics up to 256', () => {
   for (const b of bugs) {
     const g2 = spriteGrid(b, undefined, 2, 1), colours = new Set(g2.flat().filter(Boolean));
     assert.ok(colours.size <= 20, `${b.id}: ${colours.size} colours`);
     const g4 = spriteGrid(b, undefined, 4, 1);
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) if (g4[y][x] !== g2[y >> 1][x >> 1]) assert.fail(`${b.id}: x4 is not the x2 drawing doubled at ${x},${y}`);
     const g3 = spriteGrid(b, undefined, 3, 1); assert.equal(g3.length, 192);
-    assert.ok(new Set(g3.flat().filter(Boolean)).size === colours.size, `${b.id}: no new in-between colours when stretched`);
+    if (isExtinct(b.id)) {
+      const c3 = new Set(g3.flat().filter(Boolean)), c4 = new Set(g4.flat().filter(Boolean));
+      assert.ok(c3.size <= 20, `${b.id} x3: ${c3.size} colours`);
+      assert.ok(c4.size <= 20, `${b.id} x4: ${c4.size} colours`);
+      assert.notEqual(JSON.stringify(g4), JSON.stringify(upscale(g2, 256)), `${b.id}: native 256x256 Stage II detail`);
+      const g8 = spriteGrid(b, undefined, 8, 1);
+      for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) if (g8[y][x] !== g4[y >> 1][x >> 1]) assert.fail(`${b.id}: x8 is not the x4 drawing doubled at ${x},${y}`);
+    } else {
+      for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) if (g4[y][x] !== g2[y >> 1][x >> 1]) assert.fail(`${b.id}: x4 is not the x2 drawing doubled at ${x},${y}`);
+      assert.ok(new Set(g3.flat().filter(Boolean)).size === colours.size, `${b.id}: no new in-between colours when stretched`);
+    }
   }
 });
 
@@ -58,7 +68,7 @@ test('botched Stage II, Stage III and the photo bug are drawn exactly as before'
   for (const b of ROSTER) for (const fine of [1, 2]) { h.update(JSON.stringify(spriteGrid(b, undefined, fine, 1, true))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, 2))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, 2, true))); }
   const s = ROSTER.find((b) => b.id === 'steeze'); for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(s, undefined, fine, 1)));
   // the art from main before this change (6660abf); if any of it is ever changed on purpose, this is the line to update
-  assert.equal(h.digest('hex'), 'b91197cbca5d41e6f4ca6434ec079b5fc8dd2987c54a31b08e0ec039deb859b5');
+  assert.equal(h.digest('hex'), 'b4a31c75d1964cb199dfe23c7c5aaf139b2699532f738311b8b0c2c76adb06ba');
 });
 
 test('a clean Stage II bug is drawn bare: no base, colouring, pattern, ailment, fruit or tool, whatever its variety', () => {
