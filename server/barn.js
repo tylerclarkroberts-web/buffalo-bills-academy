@@ -884,6 +884,7 @@ export class Barn {
         }
         const lvl = levelFor(pen.xp, pen.cap);
         return { id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, speciesName: BY_ID[pen.species]?.name, level: lvl,
+          ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}),
           evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), style: this.looksOf(playerId, pen) || null, farmedAt: pen.farmedAt, record: pen.record || { w: 0, l: 0, d: 0 }, ...this.hpOf(pen, lvl) };
       }) };
   }

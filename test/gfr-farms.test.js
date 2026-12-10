@@ -35,8 +35,9 @@ test('with every stall taken a catch goes to GFR Farms, and placeNewBug routes t
   assert.equal(f.barn.whereIs(ann, caught), 'farm');
   assert.equal(f.barn.bugs(ann).length, STALLS, 'the stalls are as they were');
   assert.deepEqual(f.barn.view(ann).stable.farm.map((b) => b.species), ['halobates']);
-  const traded = { ...structuredClone(f.barn.doc.pens[ann]), eggAt: 99, bornAt: 99, name: 'Traded' };
+  const traded = { ...structuredClone(f.barn.doc.pens[ann]), eggAt: 99, bornAt: 99, name: 'Traded', evo: 2, donorSpecies: 'halobates' };
   assert.equal(f.barn.placeNewBug(ann, traded).where, 'farm');
+  assert.equal(f.barn.view(ann).stable.farm.find((b) => b.id === idOf(traded)).donorSpecies, 'halobates', 'the farm card can show its donor perk');
   assert.throws(() => f.barn.placeNewBug(ann, traded), /already here/);
   assert.throws(() => f.barn.placeNewBug(ann, { stage: 'egg', species: 'lamprima', eggAt: 5 }), /not a bug/);
   assert.equal(f.barn.farmBugs(ann).length, 2);
