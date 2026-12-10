@@ -372,7 +372,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     syncSimple(ents.gr, (s.gr || []).map((g) => [g[0], g[1], g[2], g[3], g[4]]), (kind) => { if (kind === 1) return shapeOf('sticky', makeSticky); const c = Math.floor(R() * PICADO.length); return shapeOf(`pinata${c}`, () => makePinata(PICADO[c])); }, s.t);
     syncSimple(ents.pr, (s.pr || []).map((q) => [q[0], q[2], q[3], q[4], q[1]]), (kind) => (kind === 0 ? shapeOf('rocket', makeRocket) : shapeOf('needle', makeNeedle)), s.t);
     const seenK = new Set();
-    for (const [id, kind, x, y, z, w] of s.pk) { seenK.add(id); if (!ents.pk.has(id)) { const m = kind === 'weapon' ? makePickup(kind, w) : shapeOf(`pk${kind}`, () => makePickup(kind)); m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y, flat: kind === 'weapon' }); } }
+    for (const [n, kind, x, y, z, w, rack] of s.pk) {
+      const id = rack ? `r${n}` : n; seenK.add(id); if (ents.pk.has(id)) continue; // a gun moving to the rack comes back under a new key
+      const m = kind === 'weapon' ? makePickup(kind, w) : shapeOf(`pk${kind}`, () => makePickup(kind));
+      if (rack) { m.children[0]?.rotation.set(Math.PI / 2, 0, 0); m.rotation.y = Math.PI / 2; } // stood up on its hook, side on to the room
+      m.position.set(x, y + 0.1, z); scene.add(m); ents.pk.set(id, { m, y: rack ? y + 0.9 : y, flat: kind === 'weapon' });
+    }
     for (const [id, k] of ents.pk) if (!seenK.has(id)) { scene.remove(k.m); disposeTree(k.m); ents.pk.delete(id); }
     const brData = s.br || [3], brMask = brData[0] ?? 3;
     deckBarrels.forEach((m, i) => { m.visible = !!(brMask & (1 << i)); });
@@ -609,6 +614,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (P.current === id) beginSwap();
       } else if (e[3] === 'sticky' || e[3] === 'frag') say(e[3] === 'sticky' ? '+1 PEGAJOSA' : '+1 PIÑATA', t + 1);
     }
+    else if (k === 'rk') { const n = e[1]; say(`EL MAYORDOMO COLGÓ ${n} ${n === 1 ? 'ARMA' : 'ARMAS'} EN LA MANSIÓN`, t + 2.4, `THE BUTLER HUNG ${n} ${n === 1 ? 'GUN' : 'GUNS'} IN THE MANSION`); }
     else if (k === 'dr') {
       if (e[1] === myId) { say(`SOLTASTE ${wname(e[2])}`, t + 1.3, `DROPPED ${L.WEAPONS[e[2]]?.en || wname(e[2])}`); }
       else { const pl = ents.pl.get(e[1]); if (pl && near(pl.to.x, pl.to.z, 18)) sfx('swap'); }
