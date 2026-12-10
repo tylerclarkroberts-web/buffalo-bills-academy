@@ -979,12 +979,12 @@ function BarnHome({ me }) {
           call={(to, their, amount, bug) => act(async () => { take(await api('POST', '/barn/challenges', { to, their, stake: amount, bug })); setMsg('Challenge sent. It stands for a day.'); })}
           accept={(id, risk) => wager('POST', `/barn/challenges/${id}/accept`, { risk })}
           drop={(id) => act(async () => { take(await api('DELETE', `/barn/challenges/${id}`)); await refreshSession(); })}
-          callPlayer={(to, bugs, amount) => act(async () => { take(await api('POST', '/barn/player-challenges', { to, bugs, stake: amount })); setMsg('Grudge Match sent. It stands for a day.'); })}
+          callPlayer={(to, bugs, amount, taunt) => act(async () => { take(await api('POST', '/barn/player-challenges', { to, bugs, stake: amount, ...(Number.isInteger(taunt) ? { taunt } : {}) })); setMsg('Grudge Match sent. It stands for a day.'); })}
           startGrudge={grudge} onGrudgeStarted={() => setGrudge(null)}
           acceptPlayer={(id, bugs) => wager('POST', `/barn/player-challenges/${id}/accept`, { bugs })}
           dropPlayer={(id) => act(async () => { take(await api('DELETE', `/barn/player-challenges/${id}`)); await refreshSession(); })}
-          watch={watch} onFight={(you, them) => setFx({ you, them })} />}
-        {fx && <FightFx you={fx.you} them={fx.them} reduced={reduced} Thumb={BugThumb} onDone={() => setFx(null)} />}
+          watch={watch} onFight={(you, them, owner) => setFx({ you, them, owners: [me.name, owner] })} />}
+        {fx && <FightFx you={fx.you} them={fx.them} owners={fx.owners} reduced={reduced} Thumb={BugThumb} onDone={() => setFx(null)} />}
         {view === 'spar' && <Spar b={b} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} defaultBugId={pen?.id} Thumb={BugThumb} />}
         {view === 'circuit' && <Circuit b={b} busy={busy} act={act} boutOpen={!!bout} />}
         {view === 'gym' && <Gym b={b} sel={pen?.id} busy={busy} act={act} take={take} now={now} />}

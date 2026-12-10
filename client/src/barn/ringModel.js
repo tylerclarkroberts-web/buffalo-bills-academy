@@ -124,18 +124,34 @@ export function rivals(b, meId) {
   return [...by.values()].sort((x, y) => y.bugs - x.bugs || x.name.localeCompare(y.name));
 }
 
-/** The newest fight between you and `them` among the recent ones the Ring was sent (`b.fights`), or null. */
-export function lastFight(b, meId, them) {
-  const fight = (b?.fights || []).find((f) => f.sides?.some((s) => s.ownerId === meId) && f.sides?.some((s) => s.ownerId === them));
-  if (!fight) return null;
-  const mine = fight.sides.findIndex((s) => s.ownerId === meId);
-  return { at: fight.at, result: fight.winner === null ? 'draw' : fight.winner === mine ? 'won' : 'lost', yours: fight.sides[mine].name, theirs: fight.sides[1 - mine].name };
+const WEEK = 7 * 86400e3;
+
+/**
+ * One petty line about you and them, from your record against each other (`b.rivals[id].h2h`: your wins, losses and
+ * draws, and the latest fight). A fight in the last week gets a mention. `ago` formats how long since.
+ */
+export function grudgeLine(h2h, ago, now, { recent = true } = {}) {
+  const { w = 0, l = 0, d = 0, last = null } = h2h || {};
+  if (!(w + l + d)) return 'Never fought you. Suspicious.';
+  const score = l - w >= 3 && w + l + d >= 4 ? `Your nemesis. Leads you ${l}–${w}.`
+    : w - l >= 3 && w + l + d >= 4 ? `You own them, ${w}–${l}.`
+    : w > l ? `You lead ${w}–${l}.` : l > w ? `Leads you ${l}–${w}.` : `Even at ${w}–${l}${d ? `, ${d} drawn` : ''}.`;
+  const fresh = recent && last && now - last.at < WEEK ? ` ${{ lost: 'Beat you', won: 'Lost to you', draw: 'Drew with you' }[last.result]} ${ago(last.at)}.` : '';
+  return score + fresh;
 }
 
-/** One petty line about you and them, from the last fight the Ring knows of. `ago` formats how long since. */
-export function grudgeLine(last, ago) {
-  if (!last) return "Hasn't fought you lately.";
-  return { lost: `Beat you ${ago(last.at)}.`, won: `Lost to you ${ago(last.at)}.`, draw: `Drew with you ${ago(last.at)}.` }[last.result];
+/** A Grudge Match one of you let run out, this week (`b.rivals[id].rot`): it beats any other line on the row. */
+export function rotLine(rot) {
+  return !rot ? '' : rot.by === 'them' ? 'Let your Grudge Match rot.' : 'You let theirs rot. They noticed.';
+}
+
+/** The line under a friend's name on their sheet: the record, and how the last one went, bugs named. */
+export function lastTime(h2h, name, ago) {
+  const last = h2h?.last;
+  if (!last?.yours || !last?.theirs) return '';
+  return last.result === 'draw' ? `Last time your ${last.yours} and ${name}'s ${last.theirs} drew, ${ago(last.at)}.`
+    : last.result === 'won' ? `Last time your ${last.yours} beat ${name}'s ${last.theirs}, ${ago(last.at)}.`
+    : `Last time ${name}'s ${last.theirs} beat your ${last.yours}, ${ago(last.at)}.`;
 }
 
 /**
@@ -153,7 +169,7 @@ export function statsOf(b, id) {
 export function people(b, meId) {
   const rows = [], listed = new Set(), roster = b?.roster || [];
   const theirs = (id) => roster.filter((bug) => bug.ownerId === id && bug.fights);
-  const lastAt = (id) => lastFight(b, meId, id)?.at || 0;
+  const lastAt = (id) => b?.rivals?.[id]?.h2h?.last?.at || 0;
   for (const c of b?.playerChallenges?.incoming || []) {
     rows.push({ key: `squad:${c.id}`, kind: 'squad-accept', ref: c.id, id: c.from, name: c.fromName, tag: 'called', until: c.expiresAt, rank: 0,
       line: c.wait || `Wants you, personally · ${c.bugs.length === 1 ? 'one bug' : `up to ${c.bugs.length} bugs`} · ${c.stake ? `${money(c.stake)} each` : 'free'}` });

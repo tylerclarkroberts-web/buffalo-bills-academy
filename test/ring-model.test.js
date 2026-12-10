@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { people, lastFight, grudgeLine, opponents, incoming, stakeChips, openingStake, cleanStake, termsFor, blocker, pickMine, fightersOf, edgeNote, STAKE_PRESETS } from '../client/src/barn/ringModel.js';
+import { people, grudgeLine, lastTime, rotLine, opponents, incoming, stakeChips, openingStake, cleanStake, termsFor, blocker, pickMine, fightersOf, edgeNote, STAKE_PRESETS } from '../client/src/barn/ringModel.js';
 import { riskFor } from '../server/engine/bug-combat.js';
 
 const bug = (id, extra = {}) => ({ id, stage: 'creature', name: `Bug${id}`, species: 'manticora', level: 5, arena: true, arenaLevel: 1, ...extra });
@@ -62,6 +62,7 @@ test('ring: friends, not bugs: whatever wants you first, then open bouts, then w
     roster,
     playerChallenges: { incoming: [{ id: 'g1', from: 'eve', fromName: 'Eve', bugs: [{}, {}], stake: 100, expiresAt: 9e9 }], outgoing: [{ id: 'g2', to: 'cy', toName: 'Cy', expiresAt: 8e9 }] },
     vsPeople: { eve: { w: 3, l: 1, d: 0 } },
+    rivals: { dot: { h2h: { w: 0, l: 1, d: 0, last: { at: 500, result: 'lost', yours: 'Bug1', theirs: 'Sagra' } } } },
     fights: [{ id: 'f1', at: 500, winner: 0, sides: [{ ownerId: 'dot', name: 'Sagra' }, { ownerId: 'me', name: 'Bug1' }] }],
   });
   const rows = people(b, 'me');
@@ -72,10 +73,24 @@ test('ring: friends, not bugs: whatever wants you first, then open bouts, then w
   assert.equal(rows[2].tag, 'waiting'); assert.equal(rows[2].allOut, true, 'every bug of theirs is at the Bug Center');
   assert.equal(rows[3].tag, 'ring');
   assert.ok(!rows.some((r) => r.id === 'fay'), 'nobody whose bugs are all too young to fight');
-  const last = lastFight(b, 'me', 'dot');
-  assert.deepEqual(last, { at: 500, result: 'lost', yours: 'Bug1', theirs: 'Sagra' });
-  assert.equal(grudgeLine(last, () => '2 d ago'), 'Beat you 2 d ago.');
-  assert.equal(grudgeLine(null), "Hasn't fought you lately.");
+
+});
+
+test('ring: one petty line per friend, from your record against each other', () => {
+  const ago = () => '2 d ago', now = 10 * 86400e3, last = (result, at = now - 1) => ({ at, result, yours: 'Pinchy', theirs: 'Gus' });
+  assert.equal(grudgeLine(null, ago, now), 'Never fought you. Suspicious.');
+  assert.equal(grudgeLine({ w: 5, l: 3, d: 0, last: last('won', 0) }, ago, now), 'You lead 5–3.', 'an old fight is not mentioned');
+  assert.equal(grudgeLine({ w: 3, l: 5, d: 0, last: last('lost') }, ago, now), 'Leads you 5–3. Beat you 2 d ago.');
+  assert.equal(grudgeLine({ w: 1, l: 4, d: 0 }, ago, now), 'Your nemesis. Leads you 4–1.');
+  assert.equal(grudgeLine({ w: 4, l: 1, d: 0 }, ago, now), 'You own them, 4–1.');
+  assert.equal(grudgeLine({ w: 1, l: 1, d: 1, last: last('draw') }, ago, now), 'Even at 1–1, 1 drawn. Drew with you 2 d ago.');
+  assert.equal(lastTime({ last: last('lost') }, 'Kash', ago), "Last time Kash's Gus beat your Pinchy, 2 d ago.");
+  assert.equal(lastTime({ last: last('won') }, 'Kash', ago), "Last time your Pinchy beat Kash's Gus, 2 d ago.");
+  assert.equal(lastTime(null, 'Kash', ago), '');
+  assert.equal(rotLine({ by: 'them', at: 1 }), 'Let your Grudge Match rot.');
+  assert.equal(rotLine({ by: 'you', at: 1 }), 'You let theirs rot. They noticed.');
+  assert.equal(rotLine(null), '');
+  assert.equal(grudgeLine({ w: 3, l: 5, d: 0, last: last('lost') }, ago, now, { recent: false }), 'Leads you 5–3.', 'the sheet says it with the bugs named instead');
 });
 
 test('ring: incoming challenges read from your corner', () => {

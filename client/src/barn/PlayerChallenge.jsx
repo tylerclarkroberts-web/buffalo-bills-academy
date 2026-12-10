@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { money } from '../util.js';
 import { StakePad } from './Ring.jsx';
+import { TAUNTS } from '../../../server/engine/taunts.js';
 import { stakeChips, openingStake, cleanStake, stakeCap, rivals, canSquad, squadBlocker, squadTerms, SQUAD_MAX } from './ringModel.js';
 
 const left = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`; };
@@ -20,11 +21,13 @@ function OrderPicker({ fighters, order, setOrder, max, Thumb }) {
   </div>;
 }
 
-export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters, challenge, stamp, Thumb, onClose, send, accept, drop, to: presetTo = null, lead = null, top = null, head = null, theirs = null, onTakeHome = null }) {
+export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters, challenge, stamp, Thumb, onClose, send, accept, drop, to: presetTo = null, lead = null, top = null, head = null, theirs = null, onTakeHome = null, here = false }) {
   const accepting = !!challenge, foes = rivals(b, meId);
   // your standing bugs walk in already picked, up to three, the one you came with first
   const [to, setTo] = useState(presetTo), [order, setOrder] = useState(() => [...new Set([lead, ...fighters.filter(canSquad).map((bug) => bug.id)])].filter((id) => fighters.some((bug) => bug.id === id && canSquad(bug))).slice(0, SQUAD_MAX));
   const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
+  // One taunt picked to start with (a different one for each friend); Another goes round the list and then to none.
+  const [taunt, setTaunt] = useState(() => [...String(presetTo || '')].reduce((n, ch) => n + ch.charCodeAt(0), 0) % TAUNTS.length);
   const target = foes.find((f) => f.id === to) || null;
   const max = accepting ? Math.max(1, Math.min(SQUAD_MAX, challenge.fit || 1)) : SQUAD_MAX;
   const picked = order.filter((id) => fighters.some((bug) => bug.id === id && canSquad(bug))).slice(0, max);
@@ -34,9 +37,10 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
   const why = !accepting && stake === null ? `Pick a stake in steps of ${money(b.stakeStep || 10)}.` : !accepting && stake > stakeCap(b) ? `You can put up ${money(stakeCap(b))} at most.`
     : squadBlocker({ b, unsaved, accepting, challenge, target, picked, stake });
   const name = accepting ? challenge.fromName : target?.name;
-  const go = async () => { if (why || busy) return; if (accepting) await accept(challenge, picked); else await send(target.id, picked, stake); };
+  const go = async () => { if (why || busy) return; if (accepting) await accept(challenge, picked); else await send(target.id, picked, stake, TAUNTS[taunt] ? taunt : null); };
 
-  const when = sent ? '' : accepting ? `It starts when you hit Fight. ${name} gets five minutes to walk in, then ${name}'s bugs fight on their own.` : target ? `${name} has a day to answer. When they do, you get five minutes to walk in.` : '';
+  const when = sent ? '' : accepting ? (here ? `It starts when you hit Fight. ${name} is in the barn, so this one could be live.` : `It starts when you hit Fight. ${name} gets five minutes to walk in, then ${name}'s bugs fight on their own.`)
+    : !target ? '' : here ? `${name} is in the barn right now. If they take it, stick around: round one waits five minutes for you.` : `${name} has a day to answer. When they do, you get five minutes to walk in.`;
   return <>
     {top || <div className="rs-top">
       <button className="btn ghost rs-back" onClick={onClose} data-test="ring-back" aria-label="Back to the ring">‹ Ring</button>
@@ -45,6 +49,7 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
     </div>}
     <div className="pc-body">
       {head}
+      {accepting && challenge.taunt && <p className="rs-taunt" data-test="squad-taunt">“{challenge.taunt}”</p>}
       {accepting ? <div className="pc-block">
         <span className="pc-label">{challenge.fromName} brings</span>
         <div className="rs-swap pc-theirs" data-test="squad-theirs">{challenge.bugs.map((bug, i) => <span key={bug.id} className={`rs-swap-pick pc-shown${bug.fainted ? ' pc-out' : ''}`}><i className="pc-num num" aria-hidden="true">{i + 1}</i><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? 'fainted' : `Lv ${bug.level} · ${bug.hp}/${bug.maxHp}`}</small></span>)}</div>
@@ -66,6 +71,7 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
             <button className={`rs-chip${custom ? ' on' : ''}`} aria-pressed={custom} onClick={() => { setOther(true); setStakeRaw(''); }} data-test="stake-other">{custom && stake !== null ? money(stake) : 'Other'}</button></>}
       </div>}
     </div>
+    {!accepting && !sent && target && <div className="rs-taunt-pick" data-test="taunt-pick"><p>{TAUNTS[taunt] ? `“${TAUNTS[taunt]}”` : 'No taunt. Very dignified.'}</p><button type="button" className="btn small ghost" onClick={() => setTaunt((taunt + 1) % (TAUNTS.length + 1))} data-test="taunt-next">Another</button></div>}
     <p className="rs-terms num" data-test="squad-terms">{sent ? `Called out${sent.stake ? ` for ${money(sent.stake)} each` : ''}. ${name} has ${left(sent.expiresAt - now)} to answer.` : squadTerms({ accepting, name, picked: picked.length, theirs: challenge?.fit, stake: stake ?? 0 })}</p>
     {when && !why && !stamp && <p className="rs-when small" data-test="squad-when">{when}</p>}
     {why && !sent && !stamp && <p className="rs-why small" role="status" data-test="matchup-why">{why}{onTakeHome && b.openBout && /open bout/.test(why) ? <> <button type="button" className="linklike" onClick={onTakeHome} disabled={busy} data-test="take-home">Take {b.openBout.fighter.name} home{b.openBout.stake ? ` · ${money(b.openBout.stake)} back` : ''}</button></> : null}</p>}
@@ -77,5 +83,6 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
         </button>}
       {accepting && <button className="btn ghost rs-small" onClick={() => drop(challenge.id)} disabled={busy || !!stamp} data-test="squad-decline">Decline</button>}
     </div>
+    {accepting && !stamp && <p className="rs-lapse small">Let it lapse and {name} gets to say you let it rot.</p>}
   </>;
 }

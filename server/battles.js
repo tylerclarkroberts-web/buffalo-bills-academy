@@ -43,6 +43,30 @@ export class BattleLog {
     return entry;
   }
 
+  /**
+   * Who beat whom among people: for each player, their W/L/D against every other player in Barn bouts, Grudge Matches and
+   * mine battles, with their latest fight, from the kept entries (newest first). Cached until a fight is logged.
+   */
+  // ponytail: only the kept entries (BATTLE_LOG_MAX, newest 2,000 fights) count; frozen backfill totals have no opponents. Fine for a friends' barn.
+  pairs() {
+    const key = `${this.doc.entries.length}:${this.doc.entries[0]?.id || ''}`;
+    if (this.pairCache?.key === key) return this.pairCache.by;
+    const by = {};
+    for (const e of this.doc.entries) {
+      if (e.type !== 'bout' && e.type !== 'raid') continue;
+      const [a, b] = e.sides || [];
+      if (!a?.pid || !b?.pid || a.pid === b.pid) continue;
+      [[0, a, b], [1, b, a]].forEach(([i, me, them]) => {
+        const row = ((by[me.pid] ||= {})[them.pid] ||= { w: 0, l: 0, d: 0, last: null });
+        const result = e.winner === null ? 'draw' : e.winner === i ? 'won' : 'lost';
+        row[result === 'draw' ? 'd' : result === 'won' ? 'w' : 'l']++;
+        if (!row.last || e.at > row.last.at) row.last = { at: e.at, result, yours: me.bug?.name || null, theirs: them.bug?.name || null };
+      });
+    }
+    this.pairCache = { key, by };
+    return by;
+  }
+
   /** W/L/D per type and in total for one player: frozen backfill base plus everything logged live since. */
   statsOf(pid) {
     const by = {};
