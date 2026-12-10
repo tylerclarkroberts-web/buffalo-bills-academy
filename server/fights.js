@@ -2,7 +2,7 @@
 // both sides lock one move per round, then act together by Priority + Speed. Unwatched corners use their bug's pick.
 // `autoSub`: a squad's next standing bug walks in after a knockout whoever is (or is not) steering. Without it only a
 // corner picking by hand gets that. `hold`: round one waits up to `ms` for `side`'s owner to open the fight.
-import { startBout, stepBout, nextMove, cooldowns, odds, line, tellDue, canSwap, GRIT_MAX } from './engine/bout.js';
+import { startBout, stepBout, nextMove, moveStates, odds, line, tellDue, canSwap, GRIT_MAX } from './engine/bout.js';
 import { traitFor, LOADOUT_MAX } from './engine/bug-combat.js';
 import { matchupTag, squadMatchupTag } from './engine/bug-types.js';
 
@@ -94,7 +94,7 @@ export class Fights {
     }
     if (!Array.isArray(moves) || moves.length > FIGHT.queueMax) return false;
     const s = S.side[i];
-    const unlockedIds = [...s.moves.filter((m) => m.unlocked).map((m) => m.id), ...s.coachMoves.map((m) => m.id)];
+    const unlockedIds = s.moves.filter((m) => m.unlocked).map((m) => m.id);
     const equippedSet = s.battle?.moves?.length ? new Set(s.battle.moves.filter((id) => unlockedIds.includes(id))) : new Set(unlockedIds);
     const valid = (id) => typeof id === 'string' && (
       equippedSet.has(id)
@@ -168,7 +168,7 @@ export class Fights {
     const held = this.held(fight, now);
     const turn = (pair) => (i ? [pair[1], pair[0]] : [...pair]);
     const from = Math.max(0, Math.min(S.rounds.length, Math.floor(Number(have)) || 0));
-    const ready = cooldowns(S, i), foeWatched = mine && !fight.over && this.watchedBy(fight, 1 - i, now);
+    const ready = moveStates(S, i), foeWatched = mine && !fight.over && this.watchedBy(fight, 1 - i, now);
     if (mine && opts?.turnMode && !fight.over) {
       fight.turnMode[i] = true;
       if (!fight.commitReady && !held) {
@@ -176,8 +176,8 @@ export class Fights {
         if (fight.nextAt < cap && S.turn === 0) fight.nextAt = Math.max(fight.nextAt, cap);
       }
     }
-    const chance = mine && !fight.over ? odds(S, i, { coach: true }) : {}, winner = fight.over ? fight.over.winner : null;
-    const surgeChance = mine && !fight.over && S.side[i].grit >= GRIT_MAX ? odds(S, i, { surge: true, coach: true }) : null;
+    const chance = mine && !fight.over ? odds(S, i) : {}, winner = fight.over ? fight.over.winner : null;
+    const surgeChance = mine && !fight.over && S.side[i].grit >= GRIT_MAX ? odds(S, i, { surge: true }) : null;
     const jam = S.side[i].jam, jammed = jam && S.side[i].turn + 1 < jam.until ? jam.id : null;
     const dark = mine && fight.fighters[1 - i].rule === 'dark' && !fight.fighters[i].prizes?.includes('nightlight');
     const msLeft = Math.max(0, fight.nextAt - now), animLeftMs = Math.max(0, (fight.animUntil || 0) - now);
@@ -185,7 +185,7 @@ export class Fights {
     const foeReady = !!(foeWatched && fight.picked[1 - i]);
     const mySp = fight.fighters[i]?.species, foeSp = fight.fighters[1 - i]?.species;
     const s = S.side[i];
-    const allMoveObjs = [...s.moves.filter((m) => m.unlocked), ...s.coachMoves];
+    const allMoveObjs = s.moves.filter((m) => m.unlocked);
     const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, LOADOUT_MAX);
     const activeMoves = activeIds.map((id) => allMoveObjs.find((m) => m.id === id)).filter(Boolean);
     const party = mine && S.party?.[i] ? S.party[i].map((entry) => ({
@@ -226,8 +226,7 @@ export class Fights {
         trait: traitFor(fight.fighters[i].species, fight.fighters[i].level),
         moves: activeMoves.map((m) => ({
           id: m.id, name: m.name, moveType: m.moveType || mySp, anim: m.anim, priority: m.priority || 0,
-          effect: m.effect, power: m.power, description: m.description, cooldown: m.cooldown,
-          readyIn: ready[m.id], ...(m.coach ? { coach: true } : {}),
+          effect: m.effect, power: m.power, description: m.description, ...ready[m.id],
           matchup: dark ? null : matchupTag(m.moveType || mySp, foeSp, m.effect, mySp),
           ...(m.id === jammed ? { jammed: true } : {}),
           ...chance[m.id],

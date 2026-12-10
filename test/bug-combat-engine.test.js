@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROSTER, ABILITY_LEVELS } from '../server/engine/creatures.js';
 import { typeOf } from '../server/engine/bug-types.js';
-import { MOVE_IDS, STANCES, movesFor, battleFor, combatStats } from '../server/engine/bug-combat.js';
+import { MOVE_IDS, STANCES, EFFECTS, SIGNATURES, SIGNATURE_LEVEL, movesFor, battleFor, combatStats } from '../server/engine/bug-combat.js';
 import { simulateBout, startBout, stepBout, odds, line, MAX_ROUNDS } from '../server/engine/bout.js';
 
 const fighter = (species, specials = [], stance = 'balanced', level = 10) => ({ species, name: species, level, mood: 80, plain: true, battle: { stance, specials } });
 const firstMove = (bout, by) => bout.rounds.find(event => event.by === by && event.type === 'move');
 
-test('every species has four species moves at 1/1/4/10 plus two coach moves and unique anim/type metadata', () => {
+test('every species has five moves at 1/1/4/10 plus a signature at 7, and unique anim/type metadata', () => {
   assert.deepEqual(ABILITY_LEVELS, [1, 1, 4, 10]);
   for (const bug of ROSTER) {
     const moves = movesFor(bug.id, 10);
@@ -19,22 +19,27 @@ test('every species has four species moves at 1/1/4/10 plus two coach moves and 
     }
     assert.deepEqual(moves.map(move => move.id), MOVE_IDS);
     assert.deepEqual(moves.slice(0, 2).map(move => move.name), bug.abilities.slice(0, 2));
-    assert.equal(new Set(moves.map(move => move.name)).size, 4);
+    assert.equal(new Set(moves.map(move => move.name)).size, 5);
     assert.ok(new Set(moves.map(move => move.effect)).size >= 3, `${bug.id} has varied effects`);
     const cov = moves.find((m) => m.id === 'coverage');
     assert.notEqual(cov.moveType, typeOf(bug.id), `${bug.id} has off-type coverage`);
-    for (let level = 1; level <= 10; level++) assert.deepEqual(movesFor(bug.id, level).map(move => move.unlocked), ABILITY_LEVELS.map(at => level >= at));
-    assert.ok(moves.every(move => move.description && Number.isFinite(move.power) && Number.isFinite(move.cooldown) && move.anim));
-    assert.deepEqual(movesFor(bug.id, 3, 3).map(move => move.unlocked), [true, true, true, false]);
+    for (let level = 1; level <= 10; level++) assert.deepEqual(movesFor(bug.id, level).map(move => move.unlocked), [...ABILITY_LEVELS, SIGNATURE_LEVEL].map(at => level >= at));
+    assert.ok(moves.every(move => move.description && Number.isFinite(move.power) && move.anim && move.cooldown === undefined), 'no move has a cooldown');
+    assert.deepEqual(movesFor(bug.id, 3, 3).map(move => move.unlocked), [true, true, true, false, false]);
+    const sig = moves.find((m) => m.id === 'signature');
+    assert.ok(SIGNATURES[bug.id] && EFFECTS[sig.effect] && sig.name === SIGNATURES[bug.id][1], `${bug.id} has its own signature`);
   }
   assert.throws(() => movesFor('unknown', 10), /Unknown bug/);
+  const names = Object.values(SIGNATURES).map(([, name]) => name);
+  assert.equal(new Set(names).size, names.length, 'no two species share a signature');
 });
 
-test('smart default 6-move loadout and combatStats level curve stay valid and capped at Lv 30', () => {
-  assert.deepEqual(battleFor('ceroplophana', 1).moves, ['basic', 'technique', 'parry', 'interrupt']);
-  assert.deepEqual(battleFor('ceroplophana', 6).moves, ['basic', 'technique', 'coverage', 'parry', 'interrupt']);
-  assert.deepEqual(battleFor('ceroplophana', 10, 0, { stance: 'defensive', moves: [] }), { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'capstone', 'parry', 'interrupt'], specials: ['technique', 'coverage', 'capstone'] });
-  assert.deepEqual(battleFor('ceroplophana', 4, 0, { stance: 'constructor', specials: ['capstone', 'basic'] }), { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt'], specials: ['technique', 'coverage'] });
+test('the default loadout carries every unlocked move, and combatStats level curve stays valid and capped at Lv 30', () => {
+  assert.deepEqual(battleFor('ceroplophana', 1).moves, ['basic', 'technique']);
+  assert.deepEqual(battleFor('ceroplophana', 6).moves, ['basic', 'technique', 'coverage']);
+  assert.deepEqual(battleFor('ceroplophana', 10, 0, { stance: 'defensive', moves: [] }), { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'capstone', 'signature'], specials: ['technique', 'coverage', 'capstone', 'signature'] });
+  assert.deepEqual(battleFor('ceroplophana', 4, 0, { stance: 'constructor', specials: ['capstone', 'basic'] }), { stance: 'balanced', moves: ['basic', 'technique', 'coverage'], specials: ['technique', 'coverage'] });
+  assert.deepEqual(battleFor('ceroplophana', 10, 0, { stance: 'balanced', moves: ['basic', 'parry', 'interrupt'] }).moves, ['basic'], 'the retired Duck & Counter and Cheap Shot drop out of a saved deck');
   assert.deepEqual(battleFor('ceroplophana', 3, 3).specials, ['technique', 'coverage'], 'a move learned on the old schedule stays learned');
   assert.deepEqual(combatStats(1), { maxHp: 118, damageMultiplier: 1, statScale: 1 });
   assert.deepEqual(combatStats(3), { maxHp: 129, damageMultiplier: 1.078, statScale: 1.03 });
@@ -43,13 +48,13 @@ test('smart default 6-move loadout and combatStats level curve stay valid and ca
   assert.deepEqual(combatStats(NaN), combatStats(3));
 });
 
-test('automatic fights are deterministic, bounded and respect loadouts, HP and own-turn cooldowns', () => {
+test('automatic fights are deterministic, bounded and respect loadouts, HP and uses a fight', () => {
   for (const bug of ROSTER) for (const stance of Object.keys(STANCES)) {
     const a = fighter(bug.id, ['technique', 'capstone'], stance), b = fighter('platymeris', ['technique', 'signature']);
     const before = structuredClone([a, b]), bout = simulateBout(a, b, 'bounded');
     assert.deepEqual(bout, simulateBout(a, b, 'bounded')); assert.deepEqual([a, b], before);
     assert.ok(bout.rounds.length > 0 && bout.rounds.length <= MAX_ROUNDS * 2);
-    const lastUsed = [{}, {}], previous = [...bout.maxHp];
+    const used = [{}, {}], previous = [...bout.maxHp];
     for (const event of bout.rounds) {
       assert.ok(event.turn <= MAX_ROUNDS);
       event.hp.forEach((hp, i) => assert.ok(hp >= 0 && hp <= bout.maxHp[i]));
@@ -58,8 +63,8 @@ test('automatic fights are deterministic, bounded and respect loadouts, HP and o
       if (event.type === 'move') {
         const actor = [a, b][event.by]; assert.ok(movesFor(actor.species, actor.level).find(move => move.id === event.moveId).unlocked);
         const move = movesFor(actor.species, actor.level).find(move => move.id === event.moveId);
-        if (lastUsed[event.by][event.moveId]) assert.ok(event.ownTurn - lastUsed[event.by][event.moveId] >= move.cooldown);
-        lastUsed[event.by][event.moveId] = event.ownTurn;
+        used[event.by][event.moveId] = (used[event.by][event.moveId] || 0) + 1;
+        if (move.uses) assert.ok(used[event.by][event.moveId] <= move.uses, `${move.name} used more than ${move.uses} times`);
         if (event.effect === 'heal') { assert.ok(previous[event.by] <= bout.maxHp[event.by] * 0.65); assert.ok(event.healed > 0); assert.equal(event.dmg, 0); }
       }
       previous.splice(0, 2, ...event.hp);
@@ -145,7 +150,7 @@ test('levels without a new move still improve combat strength and compound acros
 
 test('damaging moves advertise universal critical chance (8% standard, 16% pierce)', () => {
   for (const bug of ROSTER) for (const move of movesFor(bug.id, 10)) {
-    if (bug.id === 'steeze' || ['heal', 'bounce'].includes(move.effect)) {
+    if (bug.id === 'steeze' || move.still) {
       assert.equal(move.criticalChance, undefined);
     } else if (move.effect === 'pierce') {
       assert.equal(move.criticalChance, 0.16);
@@ -188,7 +193,7 @@ test('Stage II (Lv 15+) and Stage III (Lv 23+) evolutions grant move mastery wit
   assert.deepEqual(s2Early, movesFor('ceroplophana', 14, 0, 0), 'Stage II mastery waits until Lv 15');
   assert.equal(s2.find((m) => m.id === 'technique').power, s1.find((m) => m.id === 'technique').power + 3);
   assert.equal(s2.find((m) => m.id === 'coverage').power, s1.find((m) => m.id === 'coverage').power + 3);
-  assert.equal(s2.find((m) => m.id === 'capstone').cooldown, s1.find((m) => m.id === 'capstone').cooldown - 1);
+  assert.equal(s2.find((m) => m.id === 'capstone').uses, s1.find((m) => m.id === 'capstone').uses + 1);
   assert.deepEqual(movesFor('steeze', 25, 0, 2), movesFor('steeze', 25, 0, 0), 'STEEZE only flourishes');
 
   // Stage III boosts capstone power/heal by +5 and strengthens guard/weaken/venom secondary effects

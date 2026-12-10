@@ -29,7 +29,7 @@ function landSound({ kind, r }) {
   if (r.bounced) return sfx.bounce();
   if (!r.hit) return sfx.whiff();
   if (r.shattered) sfx.shatter();
-  if (r.interrupted) sfx.interrupt();
+  if (r.interrupted || r.startled) sfx.interrupt();
   if (r.critical) return sfx.crit();
   if (r.eff > 0) sfx.superHit?.();
   else if (r.clank) sfx.clank?.();
@@ -39,18 +39,26 @@ function landSound({ kind, r }) {
 }
 const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 // What a bug has on it, in the order shown. An egg and a jam say how many of that bug's own turns they have left.
-const STATUS = [['guard', 'Guarded'], ['brace', 'Braced'], ['parry', 'Ducking'], ['spines', 'Spines up'], ['poison', 'Poisoned'], ['egg', (n) => `Egg: ${turns(n)}`], ['jam', (n) => `Jammed: ${turns(n)}`], ['weak', 'Weakened']];
-const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace', parry: 'Duck & Counter', interrupt: 'Cheap Shot' };
-const TAG = { guard: 'guard', venom: 'poison', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam', interrupt: 'break' };
+const STATUS = [['guard', 'Guarded'], ['brace', 'Braced'], ['parry', 'Clammed up'], ['spines', 'Spines up'], ['poison', 'Poisoned'], ['egg', (n) => `Egg: ${turns(n)}`], ['jam', (n) => `Jammed: ${turns(n)}`], ['weak', 'Weakened']];
+const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace', flourish: 'Show' };
+const TAG = { guard: 'guard', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam', jump: 'flinch', startle: 'flinch?', heckle: 'heckle', burst: 'faints' };
+const BLOCKED = { 'used up': 'used up', 'first turn only': 'first turn only', heckled: 'heckled: attacks only' };
 export const QUEUE_MAX = 1;
 const FAST = 3; // a replay's fast-forward: every blow and pause at three times the speed
 const pct = (n) => `${Math.round(n * 100)}%`;
 const span = ([lo, hi]) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 /** A move's odds as the server last worked them out, short for its button and in full under the buttons. */
-const brief = (m) => (m.effect === 'parry' ? `Block ${pct(m.parry)} · ~${m.counter} back`
-  : m.heal !== undefined ? `Heal ${m.heal}`
-  : m.dmg ? `${pct(m.hit)} · ${span(m.effect === 'interrupt' && m.interrupts && m.interruptDmg ? m.interruptDmg : m.dmg)}${m.effect === 'interrupt' ? (m.interrupts ? ' + break' : '') : TAG[m.effect] ? ` + ${TAG[m.effect]}` : m.venom ? ' + poison' : ''}`
-  : DOES[m.effect]);
+const brief = (m) => {
+  const what = m.effect === 'clam' ? `Block ${pct(m.parry)} · ${pct(m.back)} back`
+    : m.effect === 'dead' ? `${pct(m.chance)} it works`
+    : m.heal !== undefined ? `Heal ${m.heal}`
+    : m.dmg ? `${pct(m.hit)} · ${span(m.dmg)}${m.effect === 'venom' ? (m.venom ? ' + poison' : '') : m.effect === 'dash' ? (m.dash ? ' + tag in' : ' + dodge') : TAG[m.effect] ? ` + ${TAG[m.effect]}` : ''}`
+    : DOES[m.effect] || '';
+  const odds = m.chance !== undefined && m.chance < 1 && m.effect !== 'dead' ? ` · ${pct(m.chance)}` : m.fade < 1 ? ` · extra ${pct(m.fade)}` : '';
+  return `${what}${odds}${m.left != null ? ` · ${m.left} left` : ''}`;
+};
+/** Why a move cannot be picked this turn, as its button says it. */
+const blockedText = (m) => (m.jammed ? `jammed · ${turns(m.readyIn)}` : BLOCKED[m.blocked] || (m.blocked ? m.blocked : ''));
 const RIDERS = ['drain', 'spines', 'egg', 'jam'];
 /** What a stranger move adds to its hit, as things stand: the rest of the sentence that begins "N% to hit for N damage". */
 function rider(m, them) {
@@ -61,20 +69,27 @@ function rider(m, them) {
   return '';
 }
 function explain(m, them) {
-  const cd = m.cooldown ? ` · ${m.cooldown}t cd` : '';
-  if (m.effect === 'parry') return `Blocks ${pct(m.parry)}, counters ~${m.counter}, +2 Grit${cd}.`;
-  if (m.heal !== undefined) return `Restores ${m.heal} HP${m.surged ? ' + clears poison' : ''}${cd}.`;
-  if (m.bounce) return `Reflects ${m.bounce > 1 ? pct(m.bounce) : 'all'} of the next non-pierce hit${cd}.`;
+  const left = m.left != null && !m.blocked ? ` ${m.left} left this fight.` : '';
+  const again = m.chance < 1 ? ` ${pct(m.chance)} to work, because it was used last turn too.` : '';
+  if (m.effect === 'clam') return `Goes first. Blocks ${pct(m.parry)} of this round's hit and sends ${pct(m.back)} back.${again}`;
+  if (m.effect === 'dead') return `Goes first, once a fight. ${pct(m.chance)}: this round's hit does half and cannot knock it out. Otherwise it does 25% more.${left}`;
+  if (m.heal !== undefined) return `Restores ${m.heal} HP${m.surged ? ' + clears poison' : ''}.${left}`;
+  if (m.bounce) return `Goes first. Sends back ${m.bounce > 1 ? pct(m.bounce) : 'all'} of the next non-pierce hit.${again}`;
   if (!m.dmg) return m.description;
-  const poison = m.venom ? `, +${m.venom[0]}/t poison (${m.venom[1]}t)` : '';
-  const extra = m.effect === 'interrupt'
-    ? (m.interrupts ? `, breaks ${m.interrupts} (+1 Grit)` : '')
-    : RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}`
-    : m.venom ? poison
+  const poison = m.venom ? `, +${m.venom[0]}/t poison (${m.venom[1]}t)` : m.effect === 'venom' ? `, but ${them} is already poisoned` : '';
+  const extra = RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}`
+    : m.effect === 'venom' ? poison
     : m.weaken ? `, −${pct(m.weaken)} next foe hit`
     : m.guard ? `, blocks ${pct(m.guard)} next hit`
-    : m.effect === 'pierce' ? ', pierces DEF & braces' : '';
-  return `${pct(m.hit)} hit · ${span(m.dmg)} dmg${extra}${m.crit > 0.1 ? ` · ${pct(m.crit)} crit` : ''}${m.surgeHeal ? ` · +${m.surgeHeal} HP` : ''}${cd}.`;
+    : m.effect === 'pierce' ? ', pierces DEF & braces'
+    : m.effect === 'jump' ? `, and ${them} loses its turn. First turn only; a false start does nothing`
+    : m.effect === 'lurk' ? `, but only if ${them} attacks this round. Otherwise nothing`
+    : m.effect === 'startle' ? `, and ${pct(m.startle)} ${them} loses its turn`
+    : m.effect === 'heckle' ? (m.heckle ? `, then ${them} can only attack for ${m.heckle} turns` : `; ${them} is already heckled`)
+    : m.effect === 'dash' ? (m.dash ? ', then your next bug tags in' : `; if it goes first, ${them}'s attack has a 50% chance to miss`)
+    : m.effect === 'burst' ? '. Faints unless it knocks the foe out' : '';
+  const fade = m.fade < 1 && m.effect !== 'startle' ? ` Its extra takes ${pct(m.fade)} of the time, because it was used last turn too.` : '';
+  return `${pct(m.hit)} hit · ${span(m.dmg)} dmg${extra}${m.crit > 0.1 ? ` · ${pct(m.crit)} crit` : ''}${m.surgeHeal ? ` · +${m.surgeHeal} HP` : ''}.${fade}${left}`;
 }
 
 /** Merge a page of a live fight (the server sends only the blows after `from`) into what the page already holds. */
@@ -276,7 +291,7 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
   const pickMove = (m) => {
     if (!m) return;
     inspect(m.id);
-    if (m.readyIn > 0) return;
+    if (m.blocked) return;
     const canSurgeMove = !!(surgeOn && bout.surge?.[m.id]);
     const pickId = canSurgeMove ? `surge:${m.id}` : m.id;
     if (waitMode) {
@@ -345,11 +360,11 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
           <div className="bout-moves" role="group" aria-label={`${bout.you.name}'s moves`}>
             {allMoves.map((raw, idx) => {
               const m = preview(raw);
-              const hitTarget = (sparTarget === m.id || (sparTarget === 'any' && !m.coach)) && m.readyIn === 0;
+              const hitTarget = (sparTarget === m.id || sparTarget === 'any') && !m.blocked;
               return (
-                <button key={m.id} className={`bout-move${m.coach ? ' coach' : ''}${m.jammed ? ' jammed' : ''}${m.surged ? ' surged' : ''}${hitTarget ? ' spar-target' : ''}`} style={{ '--fx': (m.jammed ? EFFECT_COLOR.jam : TYPES[m.moveType]?.color) || EFFECT_COLOR[m.effect] }}
-                  aria-disabled={m.readyIn > 0}
-                  aria-label={`${m.name}. ${m.moveType ? `${TYPES[m.moveType]?.name || m.moveType}. ` : ''}${m.priority > 0 ? `Priority +${m.priority}. ` : ''}${m.matchup ? `${m.matchup.label}. ` : ''}${m.jammed ? `Jammed for ${turns(m.readyIn)}. ` : ''}${explain(m, bout.them.name)}`}
+                <button key={m.id} className={`bout-move${m.jammed ? ' jammed' : ''}${m.surged ? ' surged' : ''}${hitTarget ? ' spar-target' : ''}`} style={{ '--fx': (m.jammed ? EFFECT_COLOR.jam : TYPES[m.moveType]?.color) || EFFECT_COLOR[m.effect] }}
+                  aria-disabled={!!m.blocked}
+                  aria-label={`${m.name}. ${m.moveType ? `${TYPES[m.moveType]?.name || m.moveType}. ` : ''}${m.priority > 0 ? `Priority +${m.priority}. ` : ''}${m.matchup ? `${m.matchup.label}. ` : ''}${m.blocked ? `${blockedText(m)}. ` : ''}${explain(m, bout.them.name)}`}
                   data-jammed={m.jammed ? '1' : undefined}
                   onClick={() => pickMove(m)}
                   onMouseEnter={() => inspect(m.id)} onFocus={() => inspect(m.id)} data-test={`bout-move-${m.id}`}>
@@ -361,12 +376,12 @@ function Moves({ bout, onLine, onForfeit, quit, setQuit, onSparAct, onInspectMov
                       {m.matchup && <em className={`bout-eff ${m.matchup.tone}`} title={m.matchup.label}>{m.matchup.edge > 0 ? '2×' : '½×'}</em>}
                     </span>
                   </div>
-                  <small>{m.jammed ? `jammed · ${turns(m.readyIn)}` : m.readyIn > 0 ? `ready in ${m.readyIn}` : brief(m)}</small>
+                  <small>{m.blocked ? blockedText(m) : brief(m)}</small>
                 </button>
               );
             })}
           </div>
-          {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.surged ? `⚡ ${shown.name}` : shown.name}:</b> {explain(shown, bout.them.name)}{shown.jammed ? ` Jammed (${turns(shown.readyIn)}).` : shown.readyIn > 0 ? ` Ready in ${shown.readyIn}.` : ''}</p>}
+          {shown && <p className="small bout-detail" data-test="bout-detail"><b>{shown.surged ? `⚡ ${shown.name}` : shown.name}:</b> {explain(shown, bout.them.name)}{shown.blocked ? ` Now: ${blockedText(shown)}.` : ''}</p>}
         </>
       )}
       {deck === 'stalls' && (

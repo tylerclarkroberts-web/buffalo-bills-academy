@@ -79,7 +79,7 @@ export function statRows(pen, stanceId = pen?.battle?.stance) {
     change: 'Lower its Juice. Nothing else touches it.' };
   rows.grit = { name: 'Grit', value: `0 to ${GRIT_MAX}`,
     does: `Fills during a fight. At ${GRIT_MAX} it can Surge: that move hits 45% harder, or mends half again as much, and Grit goes back to 0.`,
-    change: 'Taking a big hit, dropping under half HP, breaking a guard or a brace, and a clean Duck & Counter each add some. Every fight starts at 0.' };
+    change: 'Taking a big hit, dropping under half HP, and breaking a guard or a brace each add some. Every fight starts at 0.' };
   rows.priority = { name: 'Priority', value: 'by move',
     does: 'Who acts first in a round, before Speed is looked at. A +2 move goes before a +1, and both go before everything else. Tagging in a squad mate goes before all of them.',
     change: 'It belongs to the move, not the bug. Moves that have it show +1 or +2 on the Combat tab.' };

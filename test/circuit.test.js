@@ -136,7 +136,8 @@ test('circuit bugs are lightly drilled: a level below loses often, while a level
   for (const mine of ['lamprima', 'pyrops', 'eupholus', 'gyrinus']) for (const theirs of ['trachelophorus', 'nemoptera', 'sagra']) for (let k = 0; k < 20; k++) {
     won += simulateBout({ species: mine, level: 4, mood: 75 }, { species: theirs, level: 5, mood: 70, gear: 0, defense: 0, trained: TRAINED }, `drill:${k}`).winner === 0 ? 1 : 0; n++;
   }
-  assert.ok(won / n < 0.35, `a level 4 beat a trained level 5 in ${Math.round((won / n) * 100)}% of fights`);
+  // 35% on the cooldown rules; without cooldowns the lower bug gets its best move every turn too and wins about 38–40%
+  assert.ok(won / n < 0.42, `a level 4 beat a trained level 5 in ${Math.round((won / n) * 100)}% of fights`);
 
   let highWon = 0, highN = 0;
   for (const [mine, theirs] of [['nemoptera', 'lamprima'], ['lamprima', 'eupholus'], ['eupholus', 'platymeris'], ['platymeris', 'deroplatys']]) {
@@ -145,7 +146,8 @@ test('circuit bugs are lightly drilled: a level below loses often, while a level
       highWon += w === 0 ? 1 : w === null ? 0.5 : 0; highN++;
     }
   }
-  assert.ok(highWon / highN > 0.99, `a level 9 with a type edge beat a level 5 CPU in ${Math.round((highWon / highN) * 100)}% of fights`);
+  // every fight on the cooldown rules; without them the level 5 can fire the coverage move that beats its counter more often
+  assert.ok(highWon / highN > 0.95, `a level 9 with a type edge beat a level 5 CPU in ${Math.round((highWon / highN) * 100)}% of fights`);
 });
 
 test('the Culvert opens with ribbon 1; the Nephew brings whatever beats your partner, and keeps it', (t) => {
@@ -184,7 +186,7 @@ test('a toll can be paid or fought; paying costs the toll and wins nothing, and 
   assert.throws(() => circuit.payToll(pid, { stop: 'toll1' }), /already through/);
 });
 
-test('Gil\'s flood: from turn nine a bug that cannot swim loses health every turn of its own, and a Water bug does not', () => {
+test('Gil\'s flood: from turn seven a bug that cannot swim loses health every turn of its own, and a Water bug does not', () => {
   const gil = { species: 'dytiscus', name: 'Queen Size', level: 6, rule: 'flood', tell: 'give' };
   const lost = (species) => { let n = 0; for (let k = 0; k < 10; k++) { const S = startBout({ species, name: 'Mine', level: 6 }, gil, `flood:${k}`); while (!S.over) for (const e of stepBout(S)) if (e.ability === 'Rising Water') { n++; assert.ok(e.turn >= RULES.flood.from && e.dmg <= Math.round(RULES.flood.hp * combatStats(6).damageMultiplier)); } } return n; };
   assert.ok(lost('lamprima') > 20);

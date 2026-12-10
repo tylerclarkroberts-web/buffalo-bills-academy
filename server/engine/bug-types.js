@@ -141,7 +141,7 @@ export const typeEdge = (attacker, target) => moveTypeEdge(typeOf(attacker), typ
 export const WILD_ODDS = { 1: 10, 2: 4, 3: 1 };
 export const RARE_TIER = 3;
 
-const IGNORE_EFF = new Set(['heal', 'bounce', 'parry', 'flourish', 'swap', 'snack']);
+const IGNORE_EFF = new Set(['heal', 'bounce', 'clam', 'dead', 'flourish', 'swap', 'snack']);
 /** Type matchup chip shown on move & squad buttons (accepts move type OR species; honours fire ants rafting over Water). */
 export function matchupTag(moveOrAttSpecies, defSpecies, effect = 'strike', attSpecies = null) {
   if (!moveOrAttSpecies || !defSpecies || moveOrAttSpecies === 'steeze' || defSpecies === 'steeze' || attSpecies === 'steeze') return null;

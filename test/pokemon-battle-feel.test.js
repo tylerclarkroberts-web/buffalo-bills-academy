@@ -73,7 +73,7 @@ test('matchupTag and squadMatchupTag reflect advantage, non-damaging neutrality,
   assert.deepEqual(matchupTag(att, def, 'strike'), { edge: 1, label: '2× CRUSHES', tone: 'super' });
   assert.deepEqual(matchupTag(def, att, 'strike'), { edge: -1, label: '½× WEAK', tone: 'weak' });
   assert.equal(matchupTag(att, def, 'heal'), null, 'heal moves do not get weakness/crush pills');
-  assert.equal(matchupTag(att, def, 'parry'), null, 'parry moves do not get weakness/crush pills');
+  assert.equal(matchupTag(att, def, 'clam'), null, 'Clam Up does not get weakness/crush pills');
   assert.equal(matchupTag(att, def, 'swap'), null, 'swap does not get weakness/crush pills');
   assert.deepEqual(squadMatchupTag(att, def), { edge: 1, label: '2× CRUSHES', tone: 'super' });
   assert.deepEqual(squadMatchupTag(def, att), { edge: -1, label: '½× WEAK', tone: 'weak' });

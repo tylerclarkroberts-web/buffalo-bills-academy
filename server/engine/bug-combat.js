@@ -1,13 +1,14 @@
 import { BY_ID, ABILITY_LEVELS, LEVEL_CAP } from './creatures.js';
 import { TYPES, typeOf, rarityOf } from './bug-types.js';
 
-export const MOVE_IDS = ['basic', 'technique', 'coverage', 'capstone'];
+export const MOVE_IDS = ['basic', 'technique', 'coverage', 'capstone', 'signature'];
+export const SIGNATURE_LEVEL = 7;
 export const LOADOUT_MAX = 6;
 const STEEZE_MOVE_IDS = ['basic', 'technique', 'signature', 'tactic', 'capstone'];
 const STEEZE_LEVELS = [1, 1, 4, 7, 10];
 
 export const STANCES = {
-  balanced: { id: 'balanced', name: 'Balanced', description: 'Left alone, it picks its strongest type matchup and rotates cooldowns. Normal damage and defence.', damage: 1, taken: 1 },
+  balanced: { id: 'balanced', name: 'Balanced', description: 'Left alone, it picks whatever hits hardest as things stand. Normal damage and defence.', damage: 1, taken: 1 },
   aggressive: { id: 'aggressive', name: 'Aggressive', description: 'Left alone, it reaches for piercing, venom and heavy hits first. Deal and take 8% more direct attack damage.', damage: 1.08, taken: 1.08 },
   defensive: { id: 'defensive', name: 'Defensive', description: 'Left alone, it heals and guards first. Deal and take 8% less direct attack damage.', damage: 0.92, taken: 0.92 },
 };
@@ -98,32 +99,73 @@ const KITS = {
   anomalocaris:   ['slash', 'pierce', 'jaws',   'stone',   'weaken', 'horn',   'Three-Animal Clamp',     'drain',  'drain'],
 };
 
-const EFFECTS = {
-  strike:    { power: 15, accuracy: 0.94, cooldown: 0, priority: 0, criticalChance: 0.08, description: 'A reliable direct attack.' },
-  guard:     { power: 12, accuracy: 0.92, cooldown: 3, priority: 0, guard: 0.5, criticalChance: 0.08, description: 'Attack and halve the next incoming attack. Guard does not block venom.' },
-  venom:     { power: 11, accuracy: 0.92, cooldown: 3, priority: 0, venom: 5, duration: 2, criticalChance: 0.08, description: 'On hit, poison for two turns. Venom bypasses defence and does not stack.' },
-  pierce:    { power: 17, accuracy: 0.90, cooldown: 3, priority: 0, criticalChance: 0.16, description: 'Shatters braces and counters (1.25× dmg), ignores high Defense and half a guard, with double crit odds.' },
-  heal:      { power: 0,  accuracy: 1,    cooldown: 4, priority: 0, heal: 22, description: 'Recover HP instead of attacking. Left alone, a bug waits until 65% HP or lower.' },
-  weaken:    { power: 13, accuracy: 0.92, cooldown: 3, priority: 0, weaken: 0.65, criticalChance: 0.08, description: 'On hit, reduce the next enemy attack by 35%. Does not stack.' },
-  flourish:  { power: 0,  accuracy: 1,    cooldown: 2, priority: 0, description: 'A short show. It does no damage.' },
-  drain:     { power: 14, accuracy: 0.92, cooldown: 3, priority: 0, drain: 0.5, criticalChance: 0.08, description: 'On hit, drink half the damage dealt back as HP.' },
-  bounce:    { power: 0,  accuracy: 1,    cooldown: 5, priority: 2, bounce: 1, description: 'Priority +2. Brace this round: if the opponent attacks into it without Pierce, all of its damage goes back.' },
-  spines:    { power: 13, accuracy: 0.92, cooldown: 3, priority: 0, spines: 0.4, criticalChance: 0.08, description: 'Attack and raise spines. The next attack to land on this bug costs the attacker 40% of the damage it does.' },
-  egg:       { power: 10, accuracy: 0.92, cooldown: 5, priority: 0, egg: 16, hatch: 3, criticalChance: 0.08, description: 'On hit, lay an egg on the opponent. It hatches at the start of its third turn from now, through defence and guard. One egg at a time.' },
-  jam:       { power: 15, accuracy: 0.92, cooldown: 3, priority: 0, jam: 3, criticalChance: 0.08, description: 'On hit, the last special the opponent used stays out of reach for three more of its turns.' },
-  parry:     { power: 0,  accuracy: 1,    cooldown: 3, priority: 2, parry: 0.75, description: 'Priority +2. Duck low this round: cuts non-pierce attacks by 75%, snaps back hard, and gains +2 Grit.' },
-  interrupt: { power: 10, accuracy: 0.96, cooldown: 2, priority: 1, criticalChance: 0.08, description: 'Priority +1 fast poke. If the foe locked in a special, capstone or mend this round: hits 65% harder, breaks mend or weakens 30% (+1 Grit).' },
+// No cooldowns. A move is held back by its own price instead: a lower hit chance, a set number of uses a fight
+// (`uses`), or an extra effect that gets less likely each time the same move is used turn after turn (`fades`: 100%,
+// then 50%, then 25%). `still` moves do no damage.
+export const REPEAT_FADE = 0.5;
+export const EFFECTS = {
+  strike:    { power: 15, accuracy: 0.94, priority: 0, criticalChance: 0.08, description: 'A reliable direct attack.' },
+  guard:     { power: 12, accuracy: 0.92, priority: 0, guard: 0.5, fades: true, criticalChance: 0.08, description: 'Attack and halve the next incoming attack. Guard does not block venom.' },
+  venom:     { power: 11, accuracy: 0.92, priority: 0, venom: 5, duration: 2, criticalChance: 0.08, description: 'On hit, poison for two turns. A poisoned bug cannot be poisoned again until it wears off.' },
+  pierce:    { power: 17, accuracy: 0.80, priority: 0, criticalChance: 0.16, description: 'Shatters braces and counters (1.25× dmg), ignores high Defense and half a guard, with double crit odds.' },
+  heal:      { power: 0,  accuracy: 1,    priority: 0, heal: 22, uses: 2, still: true, description: 'Recover HP instead of attacking. Twice a fight. Left alone, a bug waits until 65% HP or lower.' },
+  weaken:    { power: 13, accuracy: 0.92, priority: 0, weaken: 0.65, fades: true, criticalChance: 0.08, description: 'On hit, reduce the next enemy attack by 35%. Does not stack.' },
+  flourish:  { power: 0,  accuracy: 1,    priority: 0, still: true, description: 'A short show. It does no damage.' },
+  drain:     { power: 14, accuracy: 0.92, priority: 0, drain: 0.5, fades: true, criticalChance: 0.08, description: 'On hit, drink half the damage dealt back as HP.' },
+  bounce:    { power: 0,  accuracy: 1,    priority: 2, bounce: 1, fades: true, still: true, description: 'Priority +2. Brace this round: if the opponent attacks into it without Pierce, all of its damage goes back.' },
+  spines:    { power: 13, accuracy: 0.92, priority: 0, spines: 0.4, fades: true, criticalChance: 0.08, description: 'Attack and raise spines. The next attack to land on this bug costs the attacker 40% of the damage it does.' },
+  egg:       { power: 10, accuracy: 0.92, priority: 0, egg: 16, hatch: 3, criticalChance: 0.08, description: 'On hit, lay an egg on the opponent. It hatches at the start of its third turn from now, through defence and guard. One egg at a time.' },
+  jam:       { power: 15, accuracy: 0.92, priority: 0, jam: 3, fades: true, criticalChance: 0.08, description: 'On hit, the last special the opponent used stays out of reach for three more of its turns.' },
+  // Signature families (one per species, level 7). Each one fails sometimes, and a failed one does nothing.
+  jump:      { power: 10, accuracy: 1,    priority: 2, criticalChance: 0.08, jump: [0.65, 0.05, 0.35, 0.9], description: 'Priority +2, first turn in the ring only. Works 65% of the time, 5 points more or less for each point of Speed over or under the foe: a small hit and the foe loses its turn. A false start does nothing.' },
+  lurk:      { power: 16, accuracy: 0.92, priority: 1, criticalChance: 0.08, description: 'Priority +1. Hits only if the foe is attacking this round. If the foe heals, braces or holds back, it does nothing.' },
+  clam:      { power: 0,  accuracy: 1,    priority: 2, parry: 0.6, back: 0.3, fades: true, still: true, description: 'Priority +2. Blocks 60% of this round\'s hit, Pierce included, and sends 30% back. Used turn after turn it gets less likely to work.' },
+  dead:      { power: 0,  accuracy: 1,    priority: 2, fool: 0.65, uses: 1, still: true, description: 'Priority +2, once a fight. 65%: this round\'s hit does half and cannot knock it out. Otherwise the foe pokes it with a stick and the hit does 25% more.' },
+  heckle:    { power: 10, accuracy: 0.9,  priority: 0, heckle: 3, criticalChance: 0.08, description: 'A small, loud hit. If it lands, the foe can only use moves that do damage for its next three turns.' },
+  startle:   { power: 8,  accuracy: 0.95, priority: 1, criticalChance: 0.08, startle: 0.5, fades: true, description: 'Priority +1. A small hit, and half the time the foe loses its turn. Used turn after turn it gets less likely to work.' },
+  dash:      { power: 12, accuracy: 0.9,  priority: 0, dodge: 0.5, criticalChance: 0.08, description: 'On a hit, the next standing bug from the stalls comes in for free. With nobody to tag in, it hits and gets clear: if it went first, the foe\'s attack this round has a 50% chance to swing at nothing.' },
+  haymaker:  { power: 26, accuracy: 0.7,  priority: 0, criticalChance: 0.08, description: 'A big swing that lands 70% of the time.' },
+  burst:     { power: 60, accuracy: 0.85, priority: 0, uses: 1, criticalChance: 0.08, description: 'An enormous hit. If it knocks the foe out the bug hangs on at 1 HP; if not, it faints.' },
 };
+export const STILL_EFFECTS = Object.keys(EFFECTS).filter((k) => EFFECTS[k].still);
 
-export const COACH_MOVES = [
-  { id: 'parry', name: 'Duck & Counter', tier: 1, effect: 'parry', anim: 'parry', moveType: 'shell', ...EFFECTS.parry, unlocked: true, coach: true },
-  { id: 'interrupt', name: 'Cheap Shot', tier: 1, effect: 'interrupt', anim: 'feint', ...EFFECTS.interrupt, unlocked: true, coach: true },
-];
-export function coachMovesFor(species) {
-  if (species === 'steeze') return [];
-  const ty = typeOf(species) || 'brawler';
-  return COACH_MOVES.map((m) => ({ ...m, moveType: m.moveType || ty }));
-}
+// One signature per species: [family, name]. From a fact on its sheet (server/engine/bugs.js).
+export const SIGNATURES = {
+  ceroplophana: ['haymaker', 'Bigger Male, Bigger Horn'], bocydium: ['startle', 'What Are the Globes For'],
+  phrictus: ['startle', 'Hind-Wing Flash'], pyrops: ['startle', 'No Light Whatsoever'],
+  graphocephala: ['dash', 'Nuisance to Park Visitors'], umbonia: ['clam', 'Mother Stays Put'],
+  trachelophorus: ['haymaker', 'Knocked Off the Leaf'], eupholus: ['clam', 'Tuck and Shine'],
+  pachyrhynchus: ['dead', 'Survives the Bird'], platymeris: ['lurk', 'Bite Worse Than a Bee'],
+  acanthaspis: ['dead', 'Ball of Dead Ants'], helicopsyche: ['clam', 'Into the Spiral'],
+  chrysochroa: ['startle', 'Tamamushi-iro'], lamprima: ['haymaker', 'Off My Log'],
+  onymacris: ['clam', 'Under the Sand'], brachinus: ['jump', 'First Pop'],
+  phrixothrix: ['startle', 'Lights On'], macrodontia: ['haymaker', '17.7 Centimetres'],
+  sagra: ['dash', 'Off the Kudzu'], manticora: ['jump', 'Out of the Dark'],
+  heteropteryx: ['lurk', 'Scissor Snap'], mantispa: ['jump', 'Under 60 Milliseconds'],
+  nemoptera: ['dash', 'Above 17 Degrees'], pseudocreobotra: ['lurk', 'Pollinate Me'],
+  deroplatys: ['dead', 'Drop and Lie Still'], empusa: ['lurk', 'Rarely Found'],
+  polyphylla: ['haymaker', 'Full Fan'], phanaeus: ['clam', 'Cement Coat'],
+  lethocerus: ['lurk', 'Stays Put'], sphaerocoris: ['heckle', 'Nasty Smell'],
+  pheropsophus: ['dead', 'Twelve to 107 Minutes'], melanophila: ['jump', 'Smelled It From 12 km'],
+  solenopsis: ['haymaker', '14 Million a Year'], pyrrhocoris: ['startle', 'Red and Black'],
+  brevisana: ['heckle', 'Louder Than Second Place'], micronecta: ['heckle', 'Checked the Instruments'],
+  bertholdia: ['dash', 'Out of the Beam'], gromphadorhina: ['jump', 'Jump the Queue'],
+  gryllotalpa: ['heckle', 'Heard 600 m Away'], dytiscus: ['haymaker', 'Wet Road Dive'],
+  notonecta: ['lurk', '70 to 140 Hertz'], gyrinus: ['dash', 'Fast Circles'],
+  halobates: ['dash', 'Blown Ashore'], phloeodes: ['clam', 'Run Over by a Car'],
+  photuris: ['lurk', 'Wrong Firefly'], arachnocampa: ['lurk', 'Thirty Threads'],
+  myrmeleon: ['lurk', 'Bottom of the Pit'], odontomachus: ['jump', 'Trigger Hair'],
+  dasymutilla: ['clam', 'Squeak and Brace'], peruphasma: ['startle', 'Small Red Wings'],
+  ampulex: ['startle', '72 Hours of Nothing'], colobopsis: ['burst', 'On Purpose'],
+  dryococelus: ['dead', 'Believed Extinct'], megachile: ['haymaker', 'Largest Bee Alive'],
+  meganeura: ['dash', 'Coal Forest Pass'], menacanthus: ['lurk', 'Already On You'],
+  arthropleura: ['haymaker', 'Two Point Six Three Metres'], isotelus: ['clam', 'Roll Up'],
+  titanomyrma: ['haymaker', 'Hummingbird Weight'], pseudopulex: ['lurk', 'Backward Bristles'],
+  jaekelopterus: ['haymaker', 'Two and a Half Metres'], pulmonoscorpius: ['jump', 'Daylight Hunter'],
+  hallucigenia: ['dead', 'Wrong Way Up'], chimerarachne: ['lurk', 'Feels It Behind'],
+  anomalocaris: ['startle', 'Three Separate Animals'],
+};
+const SIGNATURE_ANIM = { jump: 'feint', lurk: 'jaws', clam: 'parry', dead: 'parry', heckle: 'sonic', startle: 'feint', dash: 'dive', haymaker: 'horn', burst: 'spray' };
 
 export function evoPerkFor({ evo = 0, donorSpecies = null, species = null } = {}) {
   if (species === 'steeze' || evo < 2) return null;
@@ -135,6 +177,8 @@ export function evoPerkFor({ evo = 0, donorSpecies = null, species = null } = {}
 }
 
 const TIER_POWER = [0, 2, 4, 10];
+export const CAPSTONE_USES = 2;
+export const COVERAGE_USES = 4; // the off-type move built to beat its own counters; unlimited, it would come out every turn and type edges would stop mattering
 export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const bug = BY_ID[species];
   if (!bug) throw new RangeError('Unknown bug species.');
@@ -157,11 +201,10 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const anims = [basicAnim, techAnim, covAnim, capAnim];
   const stageTwo = evo >= 1 && level >= 15;
   const stageThree = evo >= 2 && level >= 23;
-  return MOVE_IDS.map((id, tier) => {
+  const kit = MOVE_IDS.slice(0, 4).map((id, tier) => {
     const effect = effects[tier], base = EFFECTS[effect], moveType = moveTypes[tier], anim = anims[tier];
     const stabBonus = moveType === speciesType ? 3 : 0;
     const masteryPower = (stageTwo && (tier === 1 || tier === 2) ? 3 : 0) + (stageThree && id === 'capstone' ? 5 : 0);
-    const cooldown = stageTwo && id === 'capstone' ? Math.max(1, base.cooldown - 1) : base.cooldown;
     let guard = base.guard, weaken = base.weaken, venom = base.venom, bounce = base.bounce, description = base.description;
     if (stageThree && id === 'capstone') {
       if (effect === 'bounce') {
@@ -184,7 +227,8 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     return {
       id, name: names[tier], level: ABILITY_LEVELS[tier],
       unlocked: level >= ABILITY_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
-      tier, effect, moveType, anim, ...base, cooldown, description,
+      tier, effect, moveType, anim, ...base, description,
+      ...(id === 'coverage' && !base.uses ? { uses: COVERAGE_USES + (stageTwo ? 1 : 0) } : id === 'capstone' ? { uses: CAPSTONE_USES + (stageTwo ? 1 : 0) } : base.uses ? { uses: base.uses + (stageTwo ? 1 : 0) } : {}),
       ...(guard !== undefined ? { guard } : {}),
       ...(weaken !== undefined ? { weaken } : {}),
       ...(venom !== undefined ? { venom } : {}),
@@ -194,17 +238,23 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
       ...(egg !== undefined ? { egg } : {}),
     };
   });
+  const [family, sigName] = SIGNATURES[species] || ['haymaker', 'Big Swing'], sig = EFFECTS[family];
+  kit.push({
+    id: 'signature', name: sigName, level: SIGNATURE_LEVEL, unlocked: level >= SIGNATURE_LEVEL,
+    tier: 2, effect: family, moveType: speciesType, anim: SIGNATURE_ANIM[family], signature: true, ...sig,
+    power: sig.power ? sig.power + 3 + rarityBonus : 0,
+  });
+  return kit;
 }
 
-/** Active ring loadout (up to 6 moves: 4 species + 2 coach), plus AI special pool & stance. */
+/** Active ring loadout (the species' 5 moves), plus AI special pool & stance. */
 export function battleFor(species, level, legacyAbilities = 0, stored = null, evo = 0) {
   const speciesMoves = movesFor(species, level, legacyAbilities, evo);
-  const coach = coachMovesFor(species);
   const unlockedSpecies = speciesMoves.filter((m) => m.unlocked);
-  const allowed = new Set([...unlockedSpecies.map((m) => m.id), ...coach.map((m) => m.id)]);
+  const allowed = new Set(unlockedSpecies.map((m) => m.id));
   const preferredOrder = species === 'steeze'
     ? [...unlockedSpecies.map((m) => m.id).reverse(), 'basic']
-    : ['basic', 'technique', 'coverage', 'capstone', 'parry', 'interrupt'];
+    : MOVE_IDS;
   const defaultMoves = [...new Set(preferredOrder.filter((id) => allowed.has(id)))].slice(0, LOADOUT_MAX);
   let moves = defaultMoves;
   if (Array.isArray(stored?.moves) && stored.moves.length) {

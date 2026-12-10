@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { movesFor } from '../server/engine/bug-combat.js';
-import { startBout, stepBout, cooldowns, odds } from '../server/engine/bout.js';
+import { startBout, stepBout, moveStates, odds } from '../server/engine/bout.js';
 import { Fights } from '../server/fights.js';
 
 const bug = (species, extra = {}) => ({ species, name: species, level: 10, mood: 60, plain: true, ...extra });
@@ -41,7 +41,7 @@ test('bounce: the opponent\'s next attack does nothing and comes back whole, onc
   assert.equal(hit.bounced, true); assert.equal(hit.dmg, 0); assert.ok(hit.back > 0);
   assert.match(hit.line, /comes straight back/);
   assert.equal(S.side[0].bounce, 0, 'the brace is spent at round end');
-  assert.ok(cooldowns(S, 0)[brace.id] >= 4, 'and it is a long while before another');
+  assert.equal(odds(S, 0)[brace.id].chance, 0.5, 'braced again straight away, it is a coin flip');
   const next = act(stepBout(S, 'basic', 'basic'), 1);
   assert.ok(!next.bounced);
 });
@@ -107,7 +107,7 @@ test('jam: the special the opponent last used stays out of reach', () => {
   // bertholdia (SPD 5) acts before lamprima (SPD 3), so lamprima immediately serves 1 turn of the jam in Round 2 -> jam.jam - 1 remaining.
   const evs = stepBout(S, 'basic', jam.id), hit = act(evs, 1);
   assert.equal(hit.effect, 'jam'); assert.match(hit.line, /cannot find its/); assert.equal(hit.jammed, jam.jam);
-  assert.equal(cooldowns(S, 0)[theirs.id], jam.jam - 1, 'out of reach for its remaining jammed turns');
+  assert.deepEqual([moveStates(S, 0)[theirs.id].blocked, moveStates(S, 0)[theirs.id].readyIn], ['jammed', jam.jam - 1], 'out of reach for its remaining jammed turns');
   const tried = act(stepBout(S, theirs.id, 'basic'), 0);
   assert.notEqual(tried.moveId, theirs.id, 'lining it up anyway falls back to something else');
 });

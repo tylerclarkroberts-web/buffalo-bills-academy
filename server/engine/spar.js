@@ -17,7 +17,7 @@ import {
   startBout,
   stepBout,
   nextMove,
-  cooldowns,
+  moveStates,
   odds,
   line as fightLine,
 } from './bout.js';
@@ -145,8 +145,7 @@ const pctStr = (x) => `${Math.round(x * 100)}%`;
 /** Explain every visible number behind `favoured %` and the highlighted move `%` / damage range. */
 export function explainSparMath(S, sideIdx = 0, moveId = 'basic', { surge = false } = {}) {
   const s = S.side[sideIdx], target = S.side[1 - sideIdx];
-  const allMoves = [...s.moves.filter((m) => m.unlocked), ...s.coachMoves];
-  const move = allMoves.find((m) => m.id === moveId) || s.moves[0];
+  const move = s.moves.find((m) => m.unlocked && m.id === moveId) || s.moves[0];
   const pierce = move.effect === 'pierce';
   const mt = move.moveType || s.ty;
   const offType = mt && mt !== s.ty;
@@ -161,7 +160,7 @@ export function explainSparMath(S, sideIdx = 0, moveId = 'basic', { surge = fals
   const gymBulkPct = Math.round((Number(s.c.bulk) || 0) * 1000) / 10;
   const moodPct = Math.round(Math.max(0, Math.min(100, s.c.mood ?? 60))) / 10;
 
-  const chanceMap = odds(S, sideIdx, { surge: surge && s.grit >= GRIT_MAX, coach: true });
+  const chanceMap = odds(S, sideIdx, { surge: surge && s.grit >= GRIT_MAX });
   const moveOdds = chanceMap[move.id] || {};
   const trait = traitFor(s.t, s.lvl);
   const evoPerk = evoPerkFor({ evo: s.evo, donorSpecies: s.c.donorSpecies, species: s.t });
@@ -187,7 +186,7 @@ export function explainSparMath(S, sideIdx = 0, moveId = 'basic', { surge = fals
     favouredIncludes: 'Visible Stats, Move Powers, Type Matchups (2× / ½×), Level Curve, Condition, Gear, Gym, Stance & Lunch.',
     levelLine: `Lv ${s.lvl} (${S.maxHp[sideIdx]} HP, ×${s.stats.damageMultiplier.toFixed(2)}) vs Lv ${target.lvl} (${S.maxHp[1 - sideIdx]} HP, ×${target.stats.damageMultiplier.toFixed(2)}) · ATK ${s.st.atk} (${atkRating.toFixed(1)}) vs ${pierce && target.t !== 'pachyrhynchus' ? `pierced DEF ${effDef} (${defRating.toFixed(1)})` : `DEF ${target.st.def} (${defRating.toFixed(1)})`}`,
     dodgeLine: pierce && target.t !== 'pachyrhynchus'
-      ? `${move.name} pierces Def (${target.st.def}→capped ${effDef}), shatters Guard/Counter, and tests SPD (${s.st.spd} vs ${target.st.spd}) for aim`
+      ? `${move.name} pierces Def (${target.st.def}→capped ${effDef}), shatters braces and spines, and tests SPD (${s.st.spd} vs ${target.st.spd}) for aim`
       : `DEF (${target.st.def}) cuts damage; SPD (${s.st.spd} vs ${target.st.spd}) sets hit chance & Priority-0 order`,
     edgeLine: `${TYPES[mt]?.name || mt}${offType ? ' (off-type coverage)' : ''} vs ${TYPES[target.ty]?.name || target.ty}: ×${edgeMult.toFixed(edgeMult === EDGE.weak ? 1 : 0)} dmg`,
     bonuses,
@@ -198,82 +197,53 @@ const firstWithEffect = (s, eff, fallback = 'technique') => s.moves.find((m) => 
 
 export const SPAR_LESSONS = [
   {
-    id: 'parry',
-    title: '1. Priority +2 · Duck & Counter',
-    tagline: 'Priority +2 ducks first, cuts 75%, and snaps back.',
+    id: 'clam',
+    title: '1. Priority +2 · Clam Up',
+    tagline: 'Read the big swing, clam up first, take less and send some back.',
     setup: () => {
-      const a = fighterFromPen(LOANERS[0], {
-        name: 'Lantern',
-        level: 10,
-        evo: 1,
-        battle: { stance: 'balanced' },
-      });
+      const a = fighterFromPen(LOANERS[2], { name: 'Ironclad', level: 10, battle: { stance: 'balanced' } });
       const b = {
-        species: 'photuris',
-        name: 'Sparring Firefly',
-        owner: 'Coach Deb Pugh',
-        level: 10,
-        evo: 1,
-        health: 100,
-        mood: 85,
-        gear: 0,
-        defense: 0,
-        battle: battleFor('photuris', 10, 0, { stance: 'aggressive', moves: ['capstone'] }, 1),
+        species: 'photuris', name: 'Sparring Firefly', owner: 'Coach Deb Pugh', level: 10, evo: 1, health: 100, mood: 85, gear: 0, defense: 0,
+        battle: battleFor('photuris', 10, 0, { stance: 'aggressive', moves: ['basic', 'capstone'] }, 1),
       };
-      const S = startBout(a, b, 'spar:lesson:parry');
-      S.queued[1] = 'technique'; // non-pierce Dive technique
+      const S = startBout(a, b, 'spar:lesson:clam');
+      S.queued[1] = 'capstone';
       return {
-        S,
-        you: a,
-        them: b,
-        openingLine: 'Coach Pugh taps the rail: "Both bugs pick together. That firefly is about to throw a heavy Dive — duck under it!"',
-        targetDummyMove: 'technique',
+        S, you: a, them: b, targetDummyMove: 'capstone',
+        openingLine: 'Coach Pugh taps the rail: "Both bugs pick together. That firefly is winding up its biggest swing. Clam up!"',
       };
     },
     prompt: (session) => {
-      if (session.done) return { text: 'Clean Priority +2 read! You ducked before it swung, cut 75%, snapped back, and banked +2 ⚡ Grit.', target: null, done: true };
-      if (session.S.over) return { text: 'Bout wrapped early — hit Reset drill to practice Duck & Counter.', target: null, done: false };
-      return { text: 'Tap Duck & Counter (🛡️ +2 Counter) to cut a non-pierce swing by 75% and counter.', target: 'parry', done: false };
+      if (session.done) return { text: 'Read it. Clam Up went first, took 60% off the swing and sent 30% back. Do it twice running and it gets shaky.', target: null, done: true };
+      if (session.S.over) return { text: 'Bout wrapped early. Hit Reset drill to practise Clam Up.', target: null, done: false };
+      return { text: 'Tap Run Over by a Car (Clam Up, +2) before the firefly swings.', target: 'signature', done: false };
     },
     check: (session) => session.history.some((r) => r.by === 1 && r.parried),
   },
   {
-    id: 'interrupt',
-    title: '2. Priority +1 · Cheap Shot Punish',
-    tagline: 'Strike first to break a slower special or heal.',
+    id: 'jump',
+    title: '2. Priority +2 · Jump the Gun',
+    tagline: 'First turn only: a quick hit that can cost the foe its turn, if you do not false-start.',
     setup: () => {
-      const a = fighterFromPen(LOANERS[1], {
-        name: 'Trap-jaw',
-        level: 7,
-        battle: { stance: 'balanced' },
-      });
+      const a = fighterFromPen(LOANERS[1], { name: 'Trap-jaw', level: 7, battle: { stance: 'balanced' } });
       const b = {
-        species: 'trachelophorus',
-        name: 'Slow Weevil',
-        owner: 'Coach Deb Pugh',
-        level: 8,
-        health: 100,
-        mood: 85,
-        gear: 0,
-        defense: 0,
+        species: 'trachelophorus', name: 'Slow Weevil', owner: 'Coach Deb Pugh', level: 8, health: 100, mood: 85, gear: 0, defense: 0,
         battle: battleFor('trachelophorus', 8, 0, { stance: 'aggressive', moves: ['basic', 'coverage', 'capstone'] }, 0),
       };
-      const S = startBout(a, b, 'spar:lesson:interrupt');
-      S.queued[1] = 'coverage'; // priority 0 pierce special
+      const S = startBout(a, b, 'spar:lesson:jump');
+      S.queued[1] = 'coverage';
       return {
-        S,
-        you: a,
-        them: b,
-        openingLine: 'Coach Pugh whistles: "Cheap Shot moves at Priority +1. Catch that weevil winding up a special!"',
-        targetDummyMove: 'coverage',
+        S, you: a, them: b, targetDummyMove: 'coverage',
+        openingLine: 'Coach Pugh whistles: "Jump the Gun only works on your first turn. Go before that weevil does. Most of the time."',
       };
     },
     prompt: (session) => {
-      if (session.done) return { text: 'Punished! Priority +1 hit 65% harder before its special came out, weakened it 30%, and banked +1 ⚡ Grit.', target: null, done: true };
-      if (session.S.over) return { text: 'Bout wrapped early — hit Reset drill to practice Cheap Shot.', target: null, done: false };
-      return { text: 'Hit Cheap Shot (⚡ +1 First) to strike first and break its special.', target: 'interrupt', done: false };
+      if (session.done) return { text: 'Clean start. The hit landed first and the weevil lost its turn. On a false start you get nothing, so it is a gamble every time.', target: null, done: true };
+      if (session.history.some((r) => r.by === 0 && r.moveId === 'signature' && !r.hit)) return { text: 'False start: no hit, turn gone. The faster your bug, the less often it happens. Reset drill and try again.', target: null, done: false };
+      if (session.S.over || session.S.side[0].turn > 0) return { text: 'That was your first turn. Hit Reset drill to practise Jump the Gun.', target: null, done: false };
+      return { text: 'Tap Trigger Hair (Jump the Gun, +2) on your very first turn.', target: 'signature', done: false };
     },
-    check: (session) => session.history.some((r) => r.by === 0 && r.interrupted),
+    check: (session) => session.history.some((r) => r.by === 0 && r.moveId === 'signature' && r.startled),
   },
   {
     id: 'coverage',
@@ -332,22 +302,23 @@ export const SPAR_LESSONS = [
         mood: 85,
         gear: 0,
         defense: 0,
-        battle: battleFor('eupholus', 7, 0, { stance: 'defensive', moves: ['basic', 'technique', 'parry'] }, 0),
+        battle: battleFor('eupholus', 7, 0, { stance: 'defensive', moves: ['basic', 'technique'] }, 0),
       };
       const S = startBout(a, b, 'spar:lesson:pierce');
-      S.queued[1] = 'technique'; // Eupholus raises guard at same priority 0 (Trap-jaw is SPD 6 vs 2!) or use parry
+      S.queued[1] = 'technique'; // Eupholus raises a guard (Trap-jaw is SPD 6 vs 2, so it goes first)
       return {
         S,
         you: a,
         them: b,
         openingLine: 'Coach Pugh taps the weevil\'s shell: "DEF lowers damage rather than causing misses. Punch straight through with Pierce!"',
-        targetDummyMove: 'parry',
+        targetDummyMove: 'technique',
       };
     },
     prompt: (session) => {
       const pierceId = firstWithEffect(session.S.side[0], 'pierce', 'technique');
       if (session.done) return { text: 'Right through the carapace — Pierce capped its high DEF, ignored half any guard, and popped double crit odds.', target: null, done: true };
       if (session.S.over) return { text: 'Bout wrapped early — hit Reset drill to test Pierce.', target: null, done: false };
+      if (session.history.some((r) => r.by === 0 && r.effect === 'pierce' && !r.hit)) return { text: 'Missed. Pierce lands about four times in five. Go again.', target: pierceId, done: false };
       return { text: 'Hit your Pierce special (130 Microseconds) and open Math to see DEF reduced from 6 down to 3.', target: pierceId, done: false };
     },
     check: (session) => session.history.some((r) => r.by === 0 && r.hit && r.effect === 'pierce'),
@@ -375,22 +346,19 @@ export const SPAR_LESSONS = [
         battle: battleFor('trachelophorus', 7, 0, { stance: 'aggressive', moves: ['basic', 'coverage'] }, 0),
       };
       const S = startBout(a, b, 'spar:lesson:surge');
-      S.side[0].grit = 2; // ⚡ ●●○
+      S.side[0].grit = GRIT_MAX; // ⚡ ●●●
       S.queued[1] = 'coverage';
       return {
         S,
         you: a,
         them: b,
-        openingLine: 'Coach Pugh points to ⚡ ●●○: "One pip shy. Catch its special with Cheap Shot, then fire Grit Surge!"',
+        openingLine: 'Coach Pugh points to ⚡ ●●●: "Grit fills when you take a big hit, drop below half, or crack a guard with Pierce. You are full. Spend it!"',
         targetDummyMove: 'coverage',
       };
     },
     prompt: (session) => {
       if (session.done) return { text: '⚡ Surged! 100% hit rate and 1.45× power with weaken cleared.', target: null, done: true };
       if (session.S.over) return { text: 'Bout wrapped early — hit Reset drill to fire Grit Surge.', target: null, done: false };
-      if ((session.S.side[0].grit || 0) < GRIT_MAX) {
-        return { text: `You're at ${session.S.side[0].grit}/3 ⚡ Grit. Tap Cheap Shot to snag pip #3.`, target: 'interrupt', done: false };
-      }
       return { text: '3/3 ⚡ Grit! Toggle ⚡ Grit Surge and tap any move to spend all 3 pips.', target: 'surge', done: false };
     },
     check: (session) => session.history.some((r) => r.by === 0 && r.surged),
@@ -451,13 +419,13 @@ export function stepSparSession(session, choice = null) {
   session.surge = false;
 
   if (!S.over && lesson) {
-    if (lesson.id === 'parry') {
-      S.queued[1] = (S.side[1].readyAt.capstone || 0) <= S.side[1].turn + 1 ? 'capstone' : 'basic';
-    } else if (lesson.id === 'interrupt' || lesson.id === 'surge') {
-      const heavy = 'coverage';
-      S.queued[1] = (S.side[1].readyAt[heavy] || 0) <= S.side[1].turn + 1 ? heavy : 'basic';
+    const ready = (id) => !moveStates(S, 1)[id]?.blocked;
+    if (lesson.id === 'clam') {
+      S.queued[1] = ready('capstone') ? 'capstone' : 'basic';
+    } else if (lesson.id === 'jump' || lesson.id === 'surge') {
+      S.queued[1] = 'coverage';
     } else if (lesson.id === 'pierce') {
-      S.queued[1] = (S.side[1].readyAt.parry || 0) <= S.side[1].turn + 1 ? 'parry' : 'technique';
+      S.queued[1] = 'technique';
     } else {
       S.queued[1] = 'basic';
     }
@@ -468,13 +436,12 @@ export function stepSparSession(session, choice = null) {
 
 export function buildSparBoutView(session) {
   const { S, lesson } = session;
-  const ready = cooldowns(S, 0);
-  const foePick = S.queued?.[1] || session.targetDummyMove || null;
-  const chance = !S.over ? odds(S, 0, { coach: true, foeMoveId: foePick }) : {};
-  const surgeChance = !S.over && (S.side[0].grit || 0) >= GRIT_MAX ? odds(S, 0, { surge: true, coach: true, foeMoveId: foePick }) : null;
+  const ready = moveStates(S, 0);
+  const chance = !S.over ? odds(S, 0) : {};
+  const surgeChance = !S.over && (S.side[0].grit || 0) >= GRIT_MAX ? odds(S, 0, { surge: true }) : null;
   const jam = S.side[0].jam, jammed = jam && S.side[0].turn + 1 < jam.until ? jam.id : null;
   const s = S.side[0], mySp = session.you.species, foeSp = session.them.species;
-  const allMoveObjs = [...s.moves.filter((m) => m.unlocked), ...s.coachMoves];
+  const allMoveObjs = s.moves.filter((m) => m.unlocked);
   const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, LOADOUT_MAX);
   const activeMoves = activeIds.map((id) => allMoveObjs.find((m) => m.id === id)).filter(Boolean);
 
@@ -521,8 +488,7 @@ export function buildSparBoutView(session) {
       trait: traitFor(S.side[0].t, S.side[0].lvl),
       moves: activeMoves.map((m) => ({
         id: m.id, name: m.name, moveType: m.moveType || mySp, anim: m.anim, priority: m.priority || 0,
-        effect: m.effect, power: m.power, description: m.description, cooldown: m.cooldown,
-        readyIn: ready[m.id], ...(m.coach ? { coach: true } : {}),
+        effect: m.effect, power: m.power, description: m.description, ...ready[m.id],
         matchup: matchupTag(m.moveType || mySp, foeSp, m.effect, mySp),
         ...(m.id === jammed ? { jammed: true } : {}),
         ...chance[m.id],
