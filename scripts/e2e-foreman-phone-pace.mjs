@@ -44,8 +44,10 @@ async function open(browser, s, me, ctxOpts) {
   const advance = p.locator('[data-test=fm-continue]');
   const input = p.locator('[data-test=fm-type-input]');
   await advance.waitFor({ state: 'visible', timeout: 10000 });
-  check(await input.count() === 0, `${ctxOpts.tag}: the opener has no typing box`);
-  await advance.click();
+  for (let i = 0; i < 3 && await advance.isVisible(); i++) {
+    check(await input.count() === 0, `${ctxOpts.tag}: opener ${i + 1} has no typing box`);
+    await advance.click();
+  }
   await input.waitFor({ state: 'visible', timeout: 10000 });
   await p.waitForTimeout(500);
   return p;

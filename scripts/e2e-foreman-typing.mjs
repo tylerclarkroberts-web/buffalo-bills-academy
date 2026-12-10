@@ -93,8 +93,10 @@ async function runIn(kind, browserType, launchOpts, me, prompt) {
     const advance = p.locator('[data-test=fm-continue]');
     const input = p.locator('[data-test=fm-type-input]');
     await advance.waitFor({ state: 'visible', timeout: 10000 });
-    check(await input.count() === 0, `${kind}: the opener has no typing box`);
-    await advance.click();
+    for (let i = 0; i < 3 && await advance.isVisible(); i++) {
+      check(await input.count() === 0, `${kind}: opener ${i + 1} has no typing box`);
+      await advance.click();
+    }
     await input.waitFor({ state: 'visible', timeout: 10000 });
     const typed = await typePrompt(p, prompt, 100);
     check(typed.got === prompt, `${kind}: typed the full prompt (${typed.got.length}/${prompt.length})`);

@@ -1,4 +1,4 @@
-// A short lecture leads to the Foreman's server-held challenge. Farewells are dialogue only.
+// One to three short lecture cards lead to the Foreman's server-held challenge. Farewells are dialogue only.
 import React, { useEffect, useRef, useState } from 'react';
 import { api, refreshSession } from '../api.js';
 import { emptyTypingTrace, recordTypingInput, publicTypingTrace, endTypingComposition } from '../../../server/foremanTyping.js';
@@ -14,8 +14,18 @@ export default function Foreman({ pending, sound, onDone }) {
   const dialog = useRef(null);
   const canvas = useRef(null), scene = useRef(null), audio = useRef(null), input = useRef(null), starting = useRef(null), strokes = useRef(emptyTypingTrace());
   const still = useRef(reducedMotion()).current;
-  const [text, setText] = useState(() => farewell ? pending.lines.join(' ') : pending.lines[0]);
-  const [showQuestion, setShowQuestion] = useState(false);
+  const [script] = useState(() => {
+    if (farewell) return [pending.lines.join(' ')];
+    const count = 1 + Math.floor(Math.random() * 3);
+    // Math boxes can hold two sayings. Split short lectures when the draw needs more cards.
+    const lines = pending.lines.length > count
+      ? pending.lines
+      : pending.lines.flatMap((line) => line.match(/\S.*?(?:[.!?](?=\s|$)|$)/g) || [line]);
+    const leadIn = typingTest ? 'Type it. Mean it.' : lines.length > count ? lines.at(-1) : '';
+    return [...lines.slice(0, count), leadIn];
+  });
+  const [card, setCard] = useState(0);
+  const [feedback, setFeedback] = useState(null);
   const [problem, setProblem] = useState(pending.problem);
   const [answer, setAnswer] = useState('');
   const [typed, setTyped] = useState('');
@@ -24,7 +34,8 @@ export default function Foreman({ pending, sound, onDone }) {
   const [grade, setGrade] = useState(null); // last failed typing attempt
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
-  const stage = done ? 'done' : farewell ? 'farewell' : !showQuestion ? 'opener' : typingTest ? 'typing' : 'math';
+  const stage = done ? 'done' : farewell ? 'farewell' : card < script.length - 1 ? 'opener' : typingTest ? 'typing' : 'math';
+  const text = feedback ?? script[card];
   // The speed needed comes from the server, which decides "phone" from the request (temporary 35 WPM phone pace).
   const [pace, setPace] = useState({ wpm: pending.wpm || 80, phone: !!pending.phonePace });
   const paceFrom = (r) => { if (r?.wpm) setPace({ wpm: r.wpm, phone: !!r.phonePace }); };
@@ -50,13 +61,8 @@ export default function Foreman({ pending, sound, onDone }) {
     return () => clearInterval(id);
   }, [stage, startedAt, grade]);
 
-  function advance() {
-    if (typingTest) setText('Type it. Mean it.');
-    else setText(pending.lines.length > 1 ? pending.lines.at(-1) : '');
-    setShowQuestion(true);
-  }
   function reject(jab) {
-    setText(jab);
+    setFeedback(jab);
     if (scene.current) scene.current.yell = 1;
     if (sound) audio.current.grunt(true);
     input.current?.focus();
@@ -92,7 +98,7 @@ export default function Foreman({ pending, sound, onDone }) {
       return at;
     })();
     try { return await starting.current; }
-    catch (err) { setText(err.message); return null; }
+    catch (err) { setFeedback(err.message); return null; }
     finally { starting.current = null; }
   }
   async function onTyped(e) {
@@ -117,12 +123,12 @@ export default function Foreman({ pending, sound, onDone }) {
     setBusy(true);
     try {
       const r = await api('POST', '/mines/foreman/typing/submit', { id: pending.id, text: typed, trace: publicTypingTrace(strokes.current) });
-      if (r.passed) { setDone(r); setText(r.line); audio.current.music(false); }
+      if (r.passed) { setDone(r); setFeedback(r.line); audio.current.music(false); }
       else {
         setGrade(r); setStartedAt(null); setTyped(''); resetTrace();
         reject(r.jab);
       }
-    } catch (err) { setText(err.message); }
+    } catch (err) { setFeedback(err.message); }
     finally { setBusy(false); }
   }
   async function submit(e) {
@@ -131,9 +137,9 @@ export default function Foreman({ pending, sound, onDone }) {
     try {
       const r = await api('POST', '/mines/foreman/answer', { id: pending.id, answer: answer.trim() });
       setAnswer('');
-      if (r.correct) { setDone(r); setText(r.line); audio.current.music(false); refreshSession(); }
+      if (r.correct) { setDone(r); setFeedback(r.line); audio.current.music(false); refreshSession(); }
       else { setProblem(r.problem); reject(r.jab); }
-    } catch (err) { setText(err.message); } finally { setBusy(false); }
+    } catch (err) { setFeedback(err.message); } finally { setBusy(false); }
   }
 
   const who = typingTest ? 'THE FOREMAN  ·  EXTRA MAD' : 'THE FOREMAN';
@@ -148,10 +154,10 @@ export default function Foreman({ pending, sound, onDone }) {
       <div className="fm-box">
         <div className="fm-who">{who}</div>
         {text && <p className="fm-line" aria-live="polite">{text}</p>}
-        {stage === 'opener' && pending.lostLine && <p className="fm-line">{pending.lostLine}</p>}
+        {stage === 'opener' && card === 0 && pending.lostLine && <p className="fm-line">{pending.lostLine}</p>}
         {stage === 'opener' && (
           <div className="fm-math">
-            <button autoFocus className="m-btn" data-test="fm-continue" onClick={advance}>[ CONTINUE ]</button>
+            <button autoFocus className="m-btn" data-test="fm-continue" onClick={() => setCard(card + 1)}>[ CONTINUE ]</button>
           </div>
         )}
         {farewell && (
