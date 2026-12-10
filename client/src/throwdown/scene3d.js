@@ -59,7 +59,7 @@ export class ThrowdownScene {
       shield.visible = false; this.scene.add(shield);
       const trail = new Trail(TEAM_HEX[f.team % 4]); this.scene.add(trail.mesh);
       this.scene.add(g);
-      return { g, blob, shield, trail, yaw: f.face * (Math.PI / 2), spin: 0, flash: 0, sq: 0, sqv: 0, sz: 0, smokeT: 0, gait: 0, stride: 0, tuck: 0, stop: 0, team: f.team };
+      return { g, blob, shield, trail, yaw: f.face * (Math.PI / 2), flip: f.face, spin: 0, flash: 0, sq: 0, sqv: 0, sz: 0, smokeT: 0, gait: 0, stride: 0, tuck: 0, stop: 0, team: f.team };
     });
     this.projM = new Map();
     this.fx = new FX(this.scene, this.tier.density);
@@ -147,6 +147,8 @@ export class ThrowdownScene {
       else if (e.k === 'quake') { this.fx.dust(f.x, f.y, 12, 1.8); this.fx.ring(f.x, f.y + 0.1, 0xf5efe0, 1.4, 16, 0.5, true); this.shake = 0.25; }
       else if (e.k === 'respawn' && V) { V.flash = 0; this.fx.flare(f.x, f.y + 0.5, TEAM_HEX[f.team % 4], 5, 20); }
       else if (e.k === 'charge' && V) { V.charging = true; }
+      else if (e.k === 'grab' && V) { const v = W.fighters[e.v]; if (v) { this.fx.ring(v.x, v.y + 0.45, 0xffffff, 0.35, 10, 0.18); this.fx.sparks(v.x, v.y + 0.45, 0xfff4d0, 5, 0.1); } V.sq = 0.2; }
+      else if (e.k === 'tech' && V) { this.fx.flare(f.x, f.y + 0.4, 0xffffff, 1.4, 8, 1); this.fx.smoke(f.x, f.y + 0.2, 4, { color: 0xffffff, size: 0.5, life: 16 }); }
       else if (e.k === 'dodge' && V) { this.fx.smoke(f.x, f.y + 0.4, 3, { color: 0xffffff, size: 0.4, life: 14 }); }
     }
   }
@@ -245,7 +247,7 @@ export class ThrowdownScene {
     V.yaw += (targetYaw - V.yaw) * Math.min(1, 0.35 * dt);
     let rx = 0, rz = 0, ox = 0, oy = 0, sx = 1, sy = 1, sz = 1, yawAdd = 0;
     let stride = 0, lift = 0, tuck = 0, gaitSpeed = 0;
-    const t = f.t, mv = f.move, m = mv && MOVES[mv.id];
+    const t = f.t, mv = f.move, m = mv && (f.spec.kit || MOVES)[mv.id];
     const prog = m ? Math.min(1, Math.max(0, (mv.t - m.st) / Math.max(1, m.act))) : 0;
     const activeish = m ? (mv.t >= m.st - 1 && mv.t < m.st + m.act + 4) : false;
     const windup = m ? Math.min(1, Math.max(0, mv.t / Math.max(1, m.st))) : 0;
@@ -256,7 +258,7 @@ export class ThrowdownScene {
       case 'jumpsquat': sy = 0.74; sx = sz = 1.16; break;
       case 'land': sy = 0.84; sx = sz = 1.1; break;
       case 'shield': case 'shieldstun':
-        shield.visible = true; shield.position.set(f.x, f.y + 0.42, 0); shield.scale.setScalar(0.35 + 0.75 * (f.shield / 50)); shield.material.uniforms.uT.value += dt; sy = 0.9; tuck = 0.3; break;
+        shield.visible = true; shield.position.set(f.x, f.y + (g.userData.sprite ? 0.62 : 0.42), 0); shield.scale.setScalar((g.userData.sprite ? 1.3 : 1) * (0.35 + 0.75 * (f.shield / 50))); shield.material.uniforms.uT.value += dt; sy = 0.9; tuck = 0.3; break;
       case 'roll': yawAdd = (t / 22) * Math.PI * 2; oy = 0.05; sy = 0.85; tuck = 1; break;
       case 'spotdodge': ox = Math.sin(t * 0.6) * 0.04; sy = 0.8; sx = sz = 1.1; break;
       case 'airdodge': yawAdd = Math.sin((t / 26) * Math.PI) * 0.6; tuck = 1; break;
@@ -270,6 +272,8 @@ export class ThrowdownScene {
       case 'shieldbreak': rz = Math.sin(f.t * 0.5) * 0.4; oy = Math.abs(Math.sin(f.t * 0.2)) * 0.1; gaitSpeed = 0.3; stride = 0.05; break;
       case 'ledge': rz = 1.2; oy = -0.1; gaitSpeed = 0.12; stride = 0.06; break;
       case 'respawn': oy = Math.sin(f.t * 0.1) * 0.04; break;
+      case 'hold': sz = 1.06; ox = 0.1; sy = 0.95; gaitSpeed = 0.06; stride = 0.02; break;
+      case 'held': rz = 0.25 + Math.sin(f.t * 0.45) * 0.08; ox = Math.sin(f.t * 0.9) * 0.025; gaitSpeed = 0.55; stride = 0.08; lift = 0.05; break;
       case 'attack': {
         const id = mv.id;
         // anticipation: pull back and squash through the startup, then snap and stretch into the hit
@@ -285,6 +289,14 @@ export class ThrowdownScene {
         if (id === 'bair') { ox = activeish ? -0.3 : 0; rz = activeish ? 0.5 : 0; }
         if (id === 'dair' || id === 'dspec') { rz = activeish || id === 'dspec' ? -1.25 : -0.4; sz = 1.15; }
         if (id === 'dsmash' || id === 'quake') yawAdd = activeish ? prog * Math.PI * 2 : 0;
+        if (id === 'grab') { ox = activeish ? 0.3 : mv.t < m.st ? -0.06 * windup : 0.12; sz = activeish ? 1.14 : 1; }
+        if (m.throw) {
+          const k = Math.min(1, mv.t / Math.max(1, m.st));
+          if (id === 'fthrow') { ox = mv.t < m.st ? -0.1 * k : 0.3; rz = mv.t < m.st ? 0.2 * k : -0.25; }
+          if (id === 'bthrow') { yawAdd = k * Math.PI; rz = 0.3 * k; }
+          if (id === 'uthrow') { rz = 0.4 + 0.7 * k; sy = 1 + 0.12 * k; }
+          if (id === 'dthrow') { rz = -0.55 * k; sy = 1 - 0.15 * k; sx = sz = 1 + 0.08 * k; }
+        }
         if (m.air) tuck = Math.max(tuck, 0.6);
         break;
       }
@@ -299,12 +311,34 @@ export class ThrowdownScene {
     A.uGait.value = V.gait; A.uStride.value = V.stride; A.uLift.value = lift > 0 ? Math.max(lift, V.stride * 0.6) : V.stride * 0.6; A.uTuck.value = V.tuck;
     g.userData.collar.visible = f.grounded && f.state !== 'respawn';
     g.userData.collar.material.opacity = 0.75 + Math.sin(A.uTime.value * 0.08) * 0.15;
+    const q = V.sq, SP = g.userData.sprite;
+    if (SP) {
+      // a person drawn as a billboard: no yaw, pose by state, mirrored by facing (hurt: by the way he is flying)
+      const speed = Math.hypot(f.kvx, f.kvy);
+      let name = 'idle', face = f.face, zr = 0;
+      if (f.state === 'attack' || f.state === 'hold') name = 'punch';
+      else if (f.state === 'hitstun' || f.state === 'shieldbreak' || f.state === 'held') {
+        name = 'hurt';
+        if (f.state === 'hitstun' && speed > 0.08) { face = f.kvx > 0 ? -1 : 1; if (speed > 0.3) zr = -(f.kvx > 0 ? 1 : -1) * V.spin * 0.3; else zr = -(f.kvx > 0 ? 1 : -1) * 0.2; }
+      } else if (!f.grounded && f.state !== 'ledge' && f.state !== 'respawn') name = 'jump';
+      else if (f.state === 'ledge') name = 'jump';
+      V.flip += (face - V.flip) * Math.min(1, 0.45 * dt);
+      SP.set(name, V.flip);
+      if (f.state === 'roll') zr = -f.rollDir * (t / 22) * Math.PI * 2;
+      else if (f.state === 'run' || f.state === 'dash') { zr = -V.flip * 0.1; sy *= 1 + Math.sin(V.gait * 2) * 0.03; }
+      else if (f.state === 'air') zr = -V.flip * Math.max(-0.18, Math.min(0.18, f.vx * 1.6));
+      zr -= (V.flip < 0 ? -1 : 1) * SP.lean(name); // a one-image sprite leans into a punch, back when hurt
+      g.rotation.set(0, 0, 0);
+      P.rotation.set(0, 0, zr);
+      P.position.set(ox * V.flip * 0.8, (g.userData.h / 2) + oy, 0);
+      g.scale.set(sx * (1 + q * 0.45), sy * (1 - q), 1);
+    } else {
     g.rotation.set(0, V.yaw + yawAdd, 0);
     P.rotation.set(-rz, 0, rx);
     P.position.x = 0; P.position.z = ox;
     P.position.y = (g.userData.h / 2) + oy;
-    const q = V.sq;
     g.scale.set(sx * (1 + q * 0.45), sy * (1 - q), sz * (1 + q * 0.45));
+    }
     // flashes: hit (white), invulnerable (blink), charge; helpless goes grey
     V.flash = Math.max(0, V.flash - dt);
     const inv = f.invuln > 0 && f.state !== 'ledge' && (f.t % 8) < 4;
@@ -317,7 +351,7 @@ export class ThrowdownScene {
     if (gy != null) { const hgt = f.y - gy; blob.position.set(f.x, gy + 0.025, 0); const s = Math.max(0.3, 1 - hgt * 0.14); blob.scale.setScalar(s * (0.75 + g.userData.len * 0.25)); blob.material.opacity = 0.62 * s; }
     // smash / aerial trail from the head end
     const trailOn = f.state === 'attack' && activeish && (m.smash || m.air || ['sspec', 'uspec', 'dash', 'fsmash', 'quake'].includes(mv.id));
-    if (trailOn) { g.updateMatrixWorld(true); this.tmp.set(0, 0, g.userData.len * 0.48).applyMatrix4(P.matrixWorld); trail.update(this.tmp, dt, m.smash ? 1 : 0.7); } else trail.update(null, dt);
+    if (trailOn) { g.updateMatrixWorld(true); (SP ? this.tmp.set(0.7 * V.flip, 0.25, 0.05) : this.tmp.set(0, 0, g.userData.len * 0.48)).applyMatrix4(P.matrixWorld); trail.update(this.tmp, dt, m.smash ? 1 : 0.7); } else trail.update(null, dt);
     // launch trail: smoke, and sparks when it's a hot one
     const speed = Math.hypot(f.kvx, f.kvy);
     if (f.state === 'hitstun' && speed > 0.2 && V.stop <= 0) {
@@ -339,7 +373,7 @@ export class ThrowdownScene {
 
   projectiles(dt) {
     const seen = new Set();
-    const COL = { acid: 0x9dff4a, boil: 0xffa23a, fog: 0xdff3ff, spark: 0x5af0ff, glow: 0xd8f060, dust: 0xf2e3c0, shriek: 0xfde047, bubble: 0x8fe3ff, spit: 0xb8f060 };
+    const COL = { acid: 0x9dff4a, boil: 0xffa23a, fog: 0xdff3ff, spark: 0x5af0ff, glow: 0xd8f060, dust: 0xf2e3c0, shriek: 0xfde047, bubble: 0x8fe3ff, spit: 0xb8f060, parcel: 0xc8955a, card: 0xf4f1ea, feather: 0x6b5a48 };
     for (const p of this.world.projectiles) {
       seen.add(p.id);
       const c = COL[p.kind] || 0xb8f060;

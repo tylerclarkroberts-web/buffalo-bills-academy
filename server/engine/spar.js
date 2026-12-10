@@ -1,6 +1,6 @@
 // Shared client/server Tutorial & Practice Spar engine: zero risk, zero real damage, zero imports from `node:*`.
 import { BY_ID, ROSTER, LEVEL_CAP } from './creatures.js';
-import { battleFor, evoPerkFor, traitFor } from './bug-combat.js';
+import { battleFor, evoPerkFor, traitFor, LOADOUT_MAX } from './bug-combat.js';
 import {
   TYPES,
   EDGE,
@@ -33,7 +33,7 @@ export const LOANERS = [
     gearBonus: 0.04,
     defenseBonus: 0.03,
     lunch: { name: 'Sugarcane Nub', heal: 12 },
-    battle: battleFor('pyrops', 7, 0, { stance: 'aggressive', moves: ['basic', 'technique', 'coverage', 'parry'] }, 0),
+    battle: battleFor('pyrops', 7, 0, { stance: 'aggressive' }, 0),
     evo: 0,
   },
   {
@@ -45,7 +45,7 @@ export const LOANERS = [
     condition: 90,
     gearBonus: 0.04,
     defenseBonus: 0.04,
-    battle: battleFor('odontomachus', 7, 0, { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'interrupt'] }, 0),
+    battle: battleFor('odontomachus', 7, 0, { stance: 'balanced' }, 0),
     evo: 0,
   },
   {
@@ -57,7 +57,7 @@ export const LOANERS = [
     condition: 90,
     gearBonus: 0.03,
     defenseBonus: 0.05,
-    battle: battleFor('phloeodes', 8, 0, { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'parry'] }, 0),
+    battle: battleFor('phloeodes', 8, 0, { stance: 'defensive' }, 0),
     evo: 0,
   },
   {
@@ -70,7 +70,7 @@ export const LOANERS = [
     gearBonus: 0.04,
     defenseBonus: 0.03,
     lunch: { name: 'Charred Fig', heal: 12 },
-    battle: battleFor('melanophila', 7, 0, { stance: 'aggressive', moves: ['basic', 'technique', 'coverage', 'interrupt'] }, 0),
+    battle: battleFor('melanophila', 7, 0, { stance: 'aggressive' }, 0),
     evo: 0,
   },
 ];
@@ -206,7 +206,7 @@ export const SPAR_LESSONS = [
         name: 'Lantern',
         level: 10,
         evo: 1,
-        battle: { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry'] },
+        battle: { stance: 'balanced' },
       });
       const b = {
         species: 'photuris',
@@ -245,7 +245,7 @@ export const SPAR_LESSONS = [
       const a = fighterFromPen(LOANERS[1], {
         name: 'Trap-jaw',
         level: 7,
-        battle: { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'interrupt'] },
+        battle: { stance: 'balanced' },
       });
       const b = {
         species: 'trachelophorus',
@@ -283,7 +283,7 @@ export const SPAR_LESSONS = [
       const a = fighterFromPen(LOANERS[1], {
         name: 'Trap-jaw', // Brawler; coverage is Sonic (beats Flier & Water!)
         level: 7,
-        battle: { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'interrupt'] },
+        battle: { stance: 'balanced' },
       });
       const b = {
         species: 'phrictus', // Flier (resists Brawler, weak to Sonic!)
@@ -321,7 +321,7 @@ export const SPAR_LESSONS = [
       const a = fighterFromPen(LOANERS[1], {
         name: 'Trap-jaw',
         level: 7,
-        battle: { stance: 'aggressive', moves: ['basic', 'technique', 'coverage', 'interrupt'] },
+        battle: { stance: 'aggressive' },
       });
       const b = {
         species: 'eupholus',
@@ -361,7 +361,7 @@ export const SPAR_LESSONS = [
         name: 'Trap-jaw',
         level: 7,
         health: 75,
-        battle: { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'interrupt'] },
+        battle: { stance: 'balanced' },
       });
       const b = {
         species: 'trachelophorus',
@@ -475,7 +475,7 @@ export function buildSparBoutView(session) {
   const jam = S.side[0].jam, jammed = jam && S.side[0].turn + 1 < jam.until ? jam.id : null;
   const s = S.side[0], mySp = session.you.species, foeSp = session.them.species;
   const allMoveObjs = [...s.moves.filter((m) => m.unlocked), ...s.coachMoves];
-  const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, 4);
+  const activeIds = s.battle?.moves?.length ? s.battle.moves : allMoveObjs.map((m) => m.id).slice(0, LOADOUT_MAX);
   const activeMoves = activeIds.map((id) => allMoveObjs.find((m) => m.id === id)).filter(Boolean);
 
   const coach = lesson ? lesson.prompt(session) : null;

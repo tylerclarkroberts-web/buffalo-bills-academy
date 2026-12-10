@@ -42,7 +42,7 @@ test('the preview battle names the stick insect at level 30 and STEEZE as STEEZE
   assert.equal(stick.them.name, 'Lord Howe Island Stick Insect');
   assert.equal(stick.them.level, 30);
   assert.equal(stick.maxHp[1], combatStats(30, 'dryococelus').maxHp);
-  assert.equal(stick.moves.length, 4);
+  assert.equal(stick.moves.length, 5);
   assert.ok(stick.moves.every((m) => m.moveType && (typeof m.hit === 'number' || typeof m.counter === 'number')));
   assert.ok(stick.moves.some((m) => m.matchup?.label === '2× CRUSHES'));
   assert.equal(stick.gritMax, 3);
@@ -51,5 +51,5 @@ test('the preview battle names the stick insect at level 30 and STEEZE as STEEZE
   assert.equal(steeze.them.species, 'steeze');
   assert.equal(steeze.them.name, 'STEEZE');
   assert.equal(steeze.them.level, 5);
-  assert.equal(steeze.moves.length, 4);
+  assert.equal(steeze.moves.length, 5);
 });

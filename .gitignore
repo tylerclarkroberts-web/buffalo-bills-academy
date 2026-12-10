@@ -22,3 +22,6 @@ server/assets/steeze.png
 
 # Satire ad art shows real-looking faces; private overlay, never committed.
 client/public/billboards/
+
+# Joe Herkimer's painted poses show a real person: a private overlay, never committed (docs/throwdown-private-art.md).
+client/public/throwdown/joe/

@@ -1,6 +1,6 @@
 // e2e + screenshots for Thorax Throwdown: a throwaway in-process server (temp data, DEV_LOGIN, no Slack) and a made-up
 // player, Rosa, with three barn bugs. At two landscape phone sizes and on desktop: the title (a CPU match plays behind
-// it), bug select, a match with a big launch, and the results. Checks: nothing scrolls, controls are on screen and
+// it), bug select, a match with a big launch, and the results. Checks: nothing scrolls, controls (five buttons + the C-stick) are on screen and
 // thumb-sized, no page errors, the tally is saved and no money moves.
 // Run: npm run build && node scripts/e2e-throwdown.mjs   (OUT=/some/dir for the pngs)
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -86,7 +86,8 @@ for (const S of SIZES.filter((s) => !process.env.ONLY || s.tag.includes(process.
   if (S.mobile) {
     const pad = await onScreen(p, '.tt-btn', 52);
     check(!pad.length, `${S.tag} match: buttons on screen and big enough ${pad.join(', ')}`);
-    check((await p.locator('.tt-btn').count()) === 4, `${S.tag} match: four touch buttons`);
+    check((await p.locator('.tt-btn').count()) === 5, `${S.tag} match: five touch buttons (A, B, Jump, Guard, Grab)`);
+    check((await p.locator('[data-test=tt-cstick]').count()) === 1, `${S.tag} match: the C-stick ring is there`);
   }
   check(await noScroll(p), `${S.tag} match: nothing scrolls`);
   await stageLaunch(p, S);

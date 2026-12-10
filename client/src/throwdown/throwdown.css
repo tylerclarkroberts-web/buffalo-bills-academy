@@ -116,8 +116,9 @@ html.tt-on .app.arcade { grid-template-rows: minmax(0, 1fr); }
 .tt-pct small { font-size: .5em; font-size: clamp(16px, 4vh, 24px); margin-left: 1px; }
 .tt-card.hit .tt-pct { animation: tt-shake .22s steps(4); }
 @keyframes tt-shake { 0% { transform: translate(0,0); } 25% { transform: translate(-3px,1px); } 50% { transform: translate(3px,-2px); } 75% { transform: translate(-2px,2px); } 100% { transform: none; } }
-.tt-card-name { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8);
+.tt-card-name { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8);
   border-top: 2px solid var(--tc); padding-top: 2px; margin-top: 1px; }
+.tt-card-name.long { letter-spacing: .03em; } /* the guests' full names (Zero Suit Guntrad) fit without clipping */
 .tt-stock { display: flex; gap: 3px; margin-top: 3px; }
 .tt-stock i { width: 9px; height: 9px; border-radius: 50%; background: var(--tc); box-shadow: 0 0 0 1.5px rgba(0,0,0,.6); }
 .tt-stock i.gone { background: rgba(0,0,0,.35); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35); }
@@ -149,7 +150,13 @@ html.tt-on .app.arcade { grid-template-rows: minmax(0, 1fr); }
 .tt-stick-base { width: 120px; height: 120px; background: rgba(13,10,15,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.28); }
 .tt-stick-nub { width: 54px; height: 54px; background: rgba(244,239,230,.82); box-shadow: 0 4px 12px rgba(0,0,0,.35); transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))); }
 .tt-stick:not(.on) { --ox: calc(env(safe-area-inset-left, 0px) + 96px); --oy: calc(100% - 92px); opacity: .55; }
-.tt-btns { position: absolute; right: calc(env(safe-area-inset-right, 0px) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); width: 210px; height: 180px; pointer-events: none; }
+/* C-stick: a fixed ring on the left, above where the move stick rests (a touch on it never starts the move stick) */
+.tt-cstick { --dx: 0px; --dy: 0px; position: absolute; left: calc(env(safe-area-inset-left, 0px) + 18px); top: 66px; width: 92px; height: 92px; border-radius: 50%; pointer-events: auto; touch-action: none; z-index: 1;
+  background: rgba(13,10,15,.28); box-shadow: inset 0 0 0 2px rgba(255,214,90,.55); opacity: .7; transition: opacity .1s; }
+.tt-cstick.on { opacity: 1; }
+.tt-cstick-nub { position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; border-radius: 50%; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy)));
+  display: grid; place-items: center; background: #ffd65a; color: #0d0a0f; font: 15px/1 Anton, Impact, sans-serif; box-shadow: 0 3px 8px rgba(0,0,0,.35); pointer-events: none; }
+.tt-btns { position: absolute; right: calc(env(safe-area-inset-right, 0px) + 14px); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); width: 210px; height: 238px; pointer-events: none; }
 .tt-btn { position: absolute; pointer-events: auto; touch-action: none; border: 0; border-radius: 50%; display: grid; place-items: center; font-family: Anton, Impact, sans-serif !important; letter-spacing: .04em; color: #0d0a0f !important;
   background: rgba(244,239,230,.86); box-shadow: 0 4px 0 rgba(0,0,0,.35), 0 8px 20px rgba(0,0,0,.25); transition: transform .05s; }
 .tt-btn.down { transform: translateY(3px) scale(.95); box-shadow: 0 1px 0 rgba(0,0,0,.35); background: #fff; }
@@ -157,6 +164,7 @@ html.tt-on .app.arcade { grid-template-rows: minmax(0, 1fr); }
 .tt-btn.b { width: 62px; height: 62px; right: 86px; bottom: 0; font-size: 24px; background: #ffb11d; }
 .tt-btn.j { width: 64px; height: 64px; right: 22px; bottom: 112px; font-size: 15px; }
 .tt-btn.s { width: 54px; height: 54px; right: 100px; bottom: 82px; font-size: 13px; background: rgba(41,148,255,.9); color: #fff !important; }
+.tt-btn.g { width: 52px; height: 52px; right: 0; bottom: 184px; font-size: 13px; background: rgba(168,56,240,.92); color: #fff !important; }
 .tt-match.pad .tt-hud { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
 
 /* ---------------------------------------------------------------- results */
