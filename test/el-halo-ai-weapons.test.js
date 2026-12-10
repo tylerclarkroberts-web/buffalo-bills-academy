@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../server/elhalo/rules.js';
 import { Match } from '../server/elhalo/match.js';
-import { groundAt, terrain, fortAt, onFortStair, buildingAt, rng as seeded } from '../server/elhalo/map.js';
+import { groundAt, terrain, fortAt, onFortStair, buildingAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
 
 const run = (m, secs, dt = 0.05) => {
   for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt);
@@ -29,7 +29,7 @@ test('fighters and bosses climb north and south fort staircases to reach a deck 
     const { m, p } = setupWave(fid === 'norte' ? 11 : 22, 4);
     p.x = px;
     p.z = pz;
-    p.y = groundAt(px, pz, 50);
+    p.y = floorAt(px, pz);
 
     const types = ['luchador', 'volador', 'chupacabra', 'nahual', 'gordo'];
     const spawned = types.map((ty, idx) => {
@@ -61,7 +61,7 @@ test('a six-fighter pack climbs the north stairs together without getting wedged
   const { m, p } = setupWave(33, 5);
   p.x = 0;
   p.z = -53;
-  p.y = groundAt(0, -53, 50);
+  p.y = floorAt(0, -53);
 
   const pack = [];
   for (let i = 0; i < 6; i++) {
@@ -87,7 +87,7 @@ test('under-fort enemies exit through doorways and climb to attack instead of id
   const { m, p } = setupWave(44, 4);
   p.x = 0;
   p.z = -53;
-  p.y = groundAt(0, -53, 50);
+  p.y = floorAt(0, -53);
 
   const floorY = terrain(0, -53);
   const trapped = ['luchador', 'mariachi', 'padre'].map((ty, i) => {
@@ -166,7 +166,7 @@ test('held ranged enemies keep stalking and meleeing up close, gordo slaps betwe
   // Lechuza lowers toward indoor player doorway level
   p.x = -15;
   p.z = -24;
-  p.y = groundAt(-15, -24, 50);
+  p.y = floorAt(-15, -24);
   assert.equal(buildingAt(p.x, p.z)?.id, 'mision');
   const owl = m.spawn('lechuza');
   owl.x = -4;

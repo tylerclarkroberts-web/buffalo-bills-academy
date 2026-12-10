@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { FORT_BARRELS, CHOKE_SPOTS, STATIONS, OPENINGS, fortRects, FORT_DECK, groundAt, buildingAt, rng as seeded } from '../server/elhalo/map.js';
+import { FORT_BARRELS, CHOKE_SPOTS, STATIONS, OPENINGS, fortRects, FORT_DECK, groundAt, buildingAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
 
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 function setup(names = ['t'], wave = 1) {
@@ -17,14 +17,14 @@ function setup(names = ['t'], wave = 1) {
 const put = (m, id, x, z, y) => {
   const p = m.players.get(id);
   p.x = x; p.z = z;
-  p.y = y !== undefined ? y : groundAt(x, z, 50);
+  p.y = y !== undefined ? y : floorAt(x, z);
   p.groundY = p.y; p.airT = 0; p.hist = []; p.corr = null;
   return p;
 };
 const foe = (m, type, x, z, y, extra = {}) => {
   const e = m.spawn(type);
   e.x = x; e.z = z;
-  e.y = y !== undefined ? y : groundAt(x, z, 50);
+  e.y = y !== undefined ? y : floorAt(x, z);
   e.hist = [];
   Object.assign(e, extra);
   return e;
