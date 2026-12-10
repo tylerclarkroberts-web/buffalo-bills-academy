@@ -61,6 +61,7 @@ import { dataFiles } from './admin/report.js';
 import { listTurns, registerTurnSource, scumSource, sortTurns } from './turns.js';
 import { WantedShame, SAMPLE_NAME } from './wanted.js';
 import { applyHtmlMeta } from './pageMeta.js';
+import { robotsTxt, sitemapXml } from './crawlers.js';
 import { injectEventThemeScript } from './engine/event-theme.js';
 
 export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
@@ -858,6 +859,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
+  // Crawlers get these two files themselves; without the routes the SPA fallback answers them with the app shell.
+  app.get('/robots.txt', (req, res) => res.set('Cache-Control', 'public, max-age=3600').type('text/plain').send(robotsTxt(env.PUBLIC_URL)));
+  app.get('/sitemap.xml', (req, res) => res.set('Cache-Control', 'public, max-age=3600').type('application/xml').send(sitemapXml(env.PUBLIC_URL)));
   if (staticDir && fs.existsSync(path.join(staticDir, 'index.html'))) {
     // Fly's proxy doesn't compress, so vite.config.js gzips the big files at build time and writes <file>.gz next to
     // each one: the Hall of Doors' Doom and Nanosaur builds and the app's own bundles. These routes stream the .gz from
