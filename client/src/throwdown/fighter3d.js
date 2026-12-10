@@ -8,6 +8,7 @@ import { stampMesh, bakedBox, paint } from '../colonia/meshes3d.js';
 import { modelForSpecies, makeBugTintMapper } from '../colonia/units3d.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sprite, studioEnv } from './gfx.js';
+import { spriteOf, placeholderArt, loadGuestArt } from './guestArt.js';
 
 export const TEAM_HEX = ['#ff3b5c', '#2994ff', '#ffb11d', '#a838f0'];
 const GEO_CACHE = new Map();
@@ -100,6 +101,7 @@ export function setFighterGloss(on) { GLOSS = !!on; }
 
 /** A fighter: outer group (moved by the sim) > pivot (posed by the animation) > mesh + ink outline. */
 export function buildFighter(sp, { team = 0, variety = null, outline = true } = {}) {
+  if (spriteOf(sp)) return buildSpriteFighter(sp, { team });
   const group = new THREE.Group();
   const pivot = new THREE.Group();
   const geo = fighterGeometry(sp, { variety });
@@ -131,7 +133,36 @@ export function buildFighter(sp, { team = 0, variety = null, outline = true } = 
   return group;
 }
 
-export function disposeFighter(g) { g.userData.mat.dispose(); g.userData.ink?.material.dispose(); g.userData.collar.material.dispose(); g.userData.collar.geometry.dispose(); }
+/** A guest drawn as a person: one camera-facing plane (bottom-centre on the feet) whose texture swaps by pose, with the same
+ *  userData the scene expects of a bug (pivot at the body's middle, mat for flashes, team collar, dummy anim uniforms).
+ *  Starts as a silhouette and swaps to the private art when it has loaded. */
+function buildSpriteFighter(sp, { team }) {
+  const S = spriteOf(sp), group = new THREE.Group(), pivot = new THREE.Group();
+  let art = placeholderArt(sp);
+  const H = art.poses.idle.h;
+  const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0);
+  const mat = new THREE.MeshStandardMaterial({ map: art.poses.idle.tex, alphaTest: 0.4, roughness: 0.9, metalness: 0, envMapIntensity: 0.6, emissive: 0x000000, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = -H / 2; pivot.add(mesh); pivot.position.y = H / 2;
+  group.add(pivot);
+  const collar = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: sprite('ring'), color: TEAM_HEX[team % 4], transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  collar.rotation.x = -Math.PI / 2; collar.position.y = 0.03; collar.renderOrder = 2;
+  group.add(collar);
+  const state = { name: 'idle', flip: 1 };
+  const apply = () => {
+    const p = art.poses[state.name] || art.poses.idle;
+    if (mat.map !== p.tex) { mat.map = p.tex; mat.needsUpdate = true; }
+    mesh.scale.set(p.w * (Math.abs(state.flip) < 0.04 ? 0.04 : state.flip), p.h, 1);
+  };
+  const api = { set(name, flip = 1) { state.name = name; state.flip = flip; apply(); }, art: () => art };
+  const U = { uGait: { value: 0 }, uStride: { value: 0 }, uLift: { value: 0 }, uTuck: { value: 0 }, uTime: { value: 0 } };
+  group.userData = { pivot, mesh, ink: null, mat, collar, anim: U, h: H, len: 1.35, sprite: api };
+  apply();
+  loadGuestArt(sp).then((a) => { if (a && a.ok && group.userData.mat) { art = a; apply(); } });
+  return group;
+}
+
+export function disposeFighter(g) { g.userData.mat.dispose(); g.userData.ink?.material.dispose(); g.userData.collar.material.dispose(); g.userData.collar.geometry.dispose(); if (g.userData.sprite) g.userData.mesh.geometry.dispose(); }
 
 // One small offscreen renderer for portraits (select grid, HUD), kept while the game is open (browsers cap live WebGL
 // contexts, and making a new one per portrait would evict the preview's), released when idle or when the page closes.
