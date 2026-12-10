@@ -1,38 +1,88 @@
-/* The ring, start-a-bout flow (Ring.jsx): one screen that never scrolls the page. Your corner, challenges for you,
-   one list of everyone you could fight (it scrolls inside itself), and a bottom sheet with the tale of the tape. */
-.barn-ring.rs { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); gap: 10px; width: min(760px, 100%); margin: 0 auto; min-height: 0; overflow: hidden; padding: 0; }
+/* The ring (Ring.jsx): a list of friends that scrolls inside itself, so the page never moves, then the sheets.
+   Whatever someone sent you is the one filled row; open bouts are green, the people you wait on dashed. */
+.barn-ring.rs { display: flex; flex-direction: column; width: min(760px, 100%); margin: 0 auto; min-height: 0; overflow: hidden; padding: 0; }
+.rs-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 4px 12px 2px; }
 .rs .rs-kicker, .rs-sheet .rs-kicker { font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+.rs .rs-kicker { margin: 4px 0 8px; }
+.rs .rs-kicker.sub { margin-top: 22px; color: var(--paper-2); }
 .rs p { margin: 0; }
+.rs-hint { margin: -2px 0 8px !important; color: var(--gold); }
+.rs .barn-ring-note { margin-bottom: 8px; }
 
-/* your corner: every hatched bug as a big pick, the one fighting lit */
-.rs-corner { display: grid; gap: 6px; min-width: 0; }
-.rs-corner-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.rs-mine { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding-bottom: 1px; }
-.rs-mine::-webkit-scrollbar { display: none; }
-.rs-pick { flex: none; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 14px 4px 6px; border-radius: 999px; border: 1px solid #7a4a2a; background: rgba(0,0,0,.22);
-  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .15s var(--ease); }
-.rs-pick .barn-thumb { width: 44px; height: 36px; }
-.rs-pick b { display: block; font-size: 14px; line-height: 1.15; }
-.rs-pick small { color: var(--paper-2); font-size: 11.5px; }
-.rs-pick.on { border-color: var(--gold); background: rgba(242,198,90,.12); box-shadow: inset 0 0 0 1px var(--gold); }
-.rs-pick.out { opacity: .6; }
-.rs-pick:active { transform: scale(.97); }
+/* a friend: a face, their name with what they keep, one line, and one status word */
+.rs-people { list-style: none; margin: 0; padding: 0; }
+.rs-people li + li { border-top: 1px solid var(--line); }
+.rs-people li:has(.called) + li, .rs-people li:has(.waiting) + li, .rs-people li:has(+ li .called), .rs-people li:has(+ li .waiting) { border-top-color: transparent; }
+.rs-person { width: 100%; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 66px; padding: 8px 12px 8px 8px; border: 1px solid transparent; border-radius: 14px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .15s, transform .12s var(--ease); }
+button.rs-person:hover { background: rgba(242,198,90,.06); }
+button.rs-person:active { transform: scale(.985); }
+.rs-bust { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 2px solid #7a4a2a; font: 400 20px var(--display); color: #1a0e06; flex: none; }
+.rs-bust.anyone { background: transparent; border: 2px dashed rgba(242,198,90,.45); color: rgba(242,198,90,.6); }
+.rs-person-who { min-width: 0; display: grid; gap: 2px; }
+.rs-person-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.rs-person-who b { font-size: 16px; line-height: 1.2; }
+.rs-person-who > small { color: var(--paper-2); font-size: 13px; line-height: 1.3; }
+.rs-stats { font-size: 11.5px; color: var(--mute); }
+.rs-stats span { white-space: nowrap; }
+.rs-person-tag { justify-self: end; text-align: right; font: 700 10.5px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.rs-person-tag small { display: block; font: 500 12px var(--mono); letter-spacing: 0; text-transform: none; }
+.rs-chev { color: var(--mute); font-size: 22px; line-height: 1; }
+.rs-person.called { margin: 4px 0; background: var(--gold); color: #1a0e06; box-shadow: 0 4px 0 rgba(0,0,0,.3); animation: rs-glow 2.4s ease-in-out infinite; }
+.rs-person.called:hover { background: #f7d27a; }
+.rs-person.called .rs-person-who > small, .rs-person.called .rs-person-tag, .rs-person.called .rs-stats { color: #3a2208; }
+.rs-person.called .rs-bust { border-color: #1a0e06; }
+.rs-person.now .rs-person-tag { color: var(--pos); }
+.rs-person.waiting { border: 1px dashed rgba(242,198,90,.6); }
+.rs-person.waiting .rs-person-tag { color: var(--gold); }
+@keyframes rs-glow { 50% { box-shadow: 0 4px 0 rgba(0,0,0,.3), 0 0 0 4px rgba(242,198,90,.2); } }
 
-/* someone called you out: a gold strip that opens the tape */
-.rs-calls { display: grid; gap: 6px; }
-.rs-call { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--gold); border-radius: 12px;
-  background: rgba(242,198,90,.1); color: inherit; font: inherit; text-align: left; cursor: pointer; animation: rs-glow 2.4s ease-in-out infinite; }
-.rs-call-flag { font: 700 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #1a0e06; background: var(--gold); padding: 4px 6px; border-radius: 4px; }
-.rs-call-text { min-width: 0; font-size: 14px; line-height: 1.25; }
-.rs-call-text small { display: block; color: var(--paper-2); font-size: 12px; }
-.rs-chev { color: var(--gold); font-size: 22px; line-height: 1; }
-@keyframes rs-glow { 50% { box-shadow: 0 0 0 3px rgba(242,198,90,.18); } }
+/* Anyone: post a bout, or your posted bug and the way to take it home */
+.rs-person.anyone { margin-top: 4px; }
+.rs-person.anyone.up { cursor: default; grid-template-columns: 48px minmax(0, 1fr) auto; border: 1px solid rgba(107,227,143,.45); background: rgba(107,227,143,.06); }
+.rs-person.anyone.up .barn-thumb { width: 48px; height: 40px; }
+.rs-person.anyone.up b { color: var(--pos); }
 
-.rs-posted { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 12px; border: 1px dashed var(--gold); border-radius: 12px; }
-.rs .ring-tabs button { min-height: 44px; flex: 1; }
+/* Lately: what was fought, newest first */
+.rs-lately { list-style: none; margin: 0; padding: 0; }
+.rs-lately li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 2px; border-top: 1px solid var(--line); }
+.rs-lately li:first-child { border-top: 0; }
+.rs-lately b { display: block; font-weight: 600; font-size: 14.5px; }
+.rs-lately small { color: var(--mute); font-size: 12.5px; }
+.rs-more { margin-top: 4px; min-height: 40px; }
+.rs-empty { padding: 10px 2px; }
 
-/* everyone you could fight: one list, scrolls inside itself, the post button pinned under it */
-.rs-pane { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; min-height: 0; }
+/* a friend's sheet: the format switch, who they are, their posted bout */
+.rs-seg { justify-self: center; margin: 0 auto; display: inline-flex; padding: 3px; border: 1px solid #7a4a2a; border-radius: 999px; background: rgba(0,0,0,.25); }
+.rs-seg button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--paper-2); font: 600 13.5px var(--sans); cursor: pointer; }
+.rs-seg button.on { background: var(--gold); color: #1a0e06; }
+.rs-top:has(.rs-seg)::after { content: ''; width: 76px; } /* balances the back button so the switch sits in the middle */
+.rs-head { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 12px; justify-self: stretch; }
+.rs-head .rs-bust { width: 52px; height: 52px; }
+.rs-head > span { display: grid; gap: 2px; min-width: 0; }
+.rs-head b { font: 400 22px/1.15 var(--display); color: var(--gold); }
+.rs-head-line { color: var(--paper-2); font-size: 13px; }
+.rs-bout-up { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid rgba(107,227,143,.5); border-radius: 12px; background: rgba(107,227,143,.07); }
+.rs-bout-up b { color: var(--pos); }
+.rs-when { margin: 0; text-align: center; color: var(--paper); }
+.rs-or { justify-self: center; min-height: 40px; }
+.rs-sheet.rs-one { grid-template-rows: auto minmax(0, 1fr); }
+.rs-one .pc-block { justify-items: stretch; }
+.rs-one .pc-block > .pc-label { justify-self: start; }
+.rs-one .rs-swap { justify-content: flex-start; flex-wrap: wrap; }
+.rs-one .rs-list { overflow: visible; }
+.rs button:focus-visible, .rs-sheet button:focus-visible, .rs-sheet input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .rs-person { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 10px; }
+  .rs-bust { width: 42px; height: 42px; font-size: 17px; }
+  .rs-person-tag { max-width: 96px; }
+  .rs-person.anyone.up { grid-template-columns: 42px minmax(0, 1fr); }
+  .rs-person.anyone.up .btn { grid-column: 1 / -1; }
+  .rs-seg button { padding: 0 11px; font-size: 13px; }
+  .rs-top:has(.rs-seg)::after { width: 0; }
+}
+
+/* one bug of theirs: big rows with your chance */
 .rs-list { list-style: none; margin: 0; padding: 0 2px 0 0; display: grid; align-content: start; gap: 6px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .rs-row { width: 100%; display: grid; grid-template-columns: 52px minmax(0, 1fr) 64px; align-items: center; gap: 10px; min-height: 64px; padding: 6px 12px 6px 6px; border: 1px solid #7a4a2a; border-radius: 12px;
   background: rgba(0,0,0,.22); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .12s var(--ease); }
@@ -50,10 +100,6 @@
 .rs-win b { font: 700 19px/1 var(--mono); color: var(--gold); }
 .rs-win i { display: block; width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
 .rs-win s { display: block; height: 100%; background: var(--gold); text-decoration: none; }
-.rs-post-open { min-height: 48px; width: 100%; }
-.rs-empty { padding: 12px 2px; }
-.rs-fights { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
-.rs button:focus-visible, .rs-sheet button:focus-visible, .rs-sheet input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 /* the tale of the tape: a bottom sheet on phones, a card on desktop */
 .rs-sheet-wrap { position: fixed; inset: 0; z-index: 60; display: grid; align-items: end; justify-items: center; background: rgba(12,5,3,.62); backdrop-filter: blur(3px); animation: rs-fade .18s ease-out; }
@@ -161,7 +207,6 @@
   .rs-big { min-height: 54px; }
   .rs-small { min-height: 54px; }
   .rs-row { min-height: 58px; }
-  .rs-pick { min-height: 48px; }
 }
 /* desktop and tablets: the tape is a card over the barn */
 @media (min-width: 761px) {
@@ -170,9 +215,9 @@
   .rs-portrait { height: 160px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rs-sheet-wrap, .rs-sheet, .rs-corner-card, .rs-vs, .rs-line-bar i, .rs-stamp span, .rs-call { animation: none !important; }
-  .rs-row, .rs-pick, .rs-chip, .rs-big { transition: none; }
-  .rs-row:active, .rs-pick:active, .rs-chip:active { transform: none; }
+  .rs-sheet-wrap, .rs-sheet, .rs-corner-card, .rs-vs, .rs-line-bar i, .rs-stamp span, .rs-person.called { animation: none !important; }
+  .rs-row, .rs-person, .rs-chip, .rs-big { transition: none; }
+  .rs-row:active, .rs-person:active, .rs-chip:active { transform: none; }
 }
 
 /* While the tape is up the page under it cannot scroll, so nothing (not even iOS nudging a focused field) can shove it. */
@@ -193,12 +238,7 @@ html.rs-lock, html.rs-lock body { overflow: hidden; overscroll-behavior: none; }
 .rs-sheet:has(.rs-pad) .rs-portrait { height: clamp(56px, 13dvh, 130px); }
 .rs-sheet:has(.rs-pad) { gap: 8px; }
 
-/* Player challenge sheet: who, your bugs in walking order, the stake. */
-.rs-grudge, .rs-grudge:hover { display: grid; justify-items: center; gap: 2px; width: 100%; min-height: 68px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--gold); background: var(--gold); color: #1a0e06; box-shadow: 0 4px 0 rgba(0,0,0,.35); }
-.rs-grudge b { font-size: 22px; font-weight: 800; line-height: 1.1; letter-spacing: .01em; }
-.rs-grudge small { font-size: 12px; font-weight: 500; opacity: .8; }
-.rs-sub { margin: 0; padding: 18px 2px 6px; font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--paper-2); }
-.rs-post-open.small { min-height: 44px; margin-top: 8px; }
+/* Grudge Match sheet: who, your bugs in walking order, the stake. */
 .rs-sheet.pc-sheet { grid-template-rows: auto minmax(0, 1fr) auto auto auto; }
 .pc-body { display: grid; align-content: start; gap: 14px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .pc-block { display: grid; gap: 6px; justify-items: center; }
@@ -212,6 +252,3 @@ html.rs-lock, html.rs-lock body { overflow: hidden; overscroll-behavior: none; }
 .pc-who .rs-chip { padding: 6px 14px; }
 .pc-order .rs-swap-pick, .pc-theirs .rs-swap-pick { min-width: 100px; }
 .pc-order .rs-swap-pick small, .pc-theirs .rs-swap-pick small { max-width: 100px; }
-.rs-pane { display: flex; flex-direction: column; }
-.rs-pane > * { flex: none; }
-.rs-pane > .rs-list { flex: 1 1 auto; }

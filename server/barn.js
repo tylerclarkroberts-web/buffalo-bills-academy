@@ -913,7 +913,12 @@ export class Barn {
       return { ...c, fromName: players[c.from]?.name || 'Someone', toName: players[c.to]?.name || 'Someone', fromBug: mine ? idOf(mine) : null, toBug: theirs ? idOf(theirs) : null, fromBugName: mine?.name || 'A bug', toBugName: theirs?.name || 'a bug',
         ...(mine?.stage === 'creature' ? { fromHp: this.hpOf(mine) } : {}), ...(theirs?.stage === 'creature' ? { toHp: this.hpOf(theirs) } : {}),
         ...(p ? { line: p, risk: riskFor(c.stake, p) } : {}), ...(wait ? { wait } : {}) }; };
-    return { roster,
+    // Each owner's record against other people (Barn bouts, Grudge Matches and miner-on-miner mine fights), as the leaderboard counts it.
+    const vsPeople = Object.fromEntries([...new Set(roster.map((bug) => bug.ownerId))].map((id) => {
+      const by = this.battleLog?.statsOf(id)?.by;
+      return [id, by ? { w: by.bout.w + by.raid.w, l: by.bout.l + by.raid.l, d: by.bout.d + by.raid.d } : { w: 0, l: 0, d: 0 }];
+    }));
+    return { roster, vsPeople,
       challenges: { incoming: this.doc.challenges.filter(c => c.to === playerId).map(named), outgoing: this.doc.challenges.filter(c => c.from === playerId).map(named) },
       playerChallenges: { incoming: this.doc.playerChallenges.filter(c => c.to === playerId).map(c => this.playerChallengeView(c)), outgoing: this.doc.playerChallenges.filter(c => c.from === playerId).map(c => this.playerChallengeView(c)) },
       fights: this.doc.fights.map(({ id, at, stake, pot, winner, sides }) => ({ id, at, pot: pot ?? cents(stake * 2), winner, sides: sides.map(({ ownerId, owner, fighter }) => ({ ownerId, owner, name: fighter.name, species: fighter.species, level: fighter.level })) })) };

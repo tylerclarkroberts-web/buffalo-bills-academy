@@ -50,19 +50,25 @@ try {
   for (const vp of VIEWS) {
     const s = await seedRing({ root: ROOT });
     const p = await page(browser, s, vp), n = vp.n;
-    // 1. The ring: your corner, the call-out, everyone in one list.
+    // 1. The ring: friends, not bugs. Whatever someone sent you first, then open bouts, then everyone else.
     await shot(p, `after-${n}-01-ring`);
     let f = await fit(p, '[data-test=barn-ring]');
     check(!f.pageScroll && f.inside, `${n}: the ring fits the screen with no page scroll`);
     if (vp.m) check(!f.small.length, `${n}: ring controls are thumb-sized (${f.small.join(', ') || 'all ≥ 44px'})`);
-    check((await p.$$('[data-test=ring-with]')).length === 2, `${n}: both of your bugs are big picks, not a dropdown`);
+    check(!(await p.$('[data-test=roster-bug]')), `${n}: no list of every bug on the ring`);
     check(!(await p.$('[data-test=ring-how]')), `${n}: the rules live under ?, not on the ring`);
     await guard(p, `${n} ring`);
-    const first = await p.textContent('[data-test=ring-list] li:first-child button');
-    check(/Fights now/.test(first), `${n}: the open bout is first in the list ("${first.replace(/\s+/g, ' ').trim()}")`);
-    check(await p.$$eval('[data-test=roster-bug]', (els) => els.every((e) => /\d+%/.test(e.textContent))), `${n}: every bug you can call out shows your chance`);
+    const order = await p.$eval('[data-test=ring-people] li button', (els) => els.map((e) => e.dataset.who));
+    check(order[0] === 'Cy' && order[1] === 'Bess', `${n}: Cy's call-out first, then Bess's open bout (${order.join(', ')})`);
+    check(/Fights now/.test(await p.textContent('[data-test=bout-listing]')), `${n}: the open bout says it fights now`);
+    check(/\d+ bugs? · top Lv \d+/.test(await p.textContent('[data-test=person][data-who="Ada"]')), `${n}: a friend's bugs and best level sit by their name`);
 
-    // 2. Call out Ada's Lamprima: row → stake chip → send. No keyboard.
+    // 2. Call out Ada's Lamprima: Ada → One bug → Lamprima → stake chip → send. No keyboard.
+    await p.tapOr('[data-test=person][data-who="Ada"]');
+    await p.waitForSelector('[data-test=squad-sheet]');
+    await p.tapOr('[data-test=mode-one]');
+    await p.waitForSelector('[data-test=roster-bug] [data-test=roster-line]', { timeout: 8000 }).catch(() => null);
+    check(await p.$eval('[data-test=roster-bug]:not([disabled])', (els) => els.every((e) => /\d+%/.test(e.textContent))), `${n}: each of Ada's bugs you can call out shows your chance`);
     await p.tapOr('[data-test=roster-bug]:has-text("Lamprima")');
     await p.waitForSelector('[data-test=matchup][data-kind=call]');
     await p.waitForTimeout(500);
@@ -89,7 +95,7 @@ try {
     check(await inView(p, '.barn-msg') && /Challenge sent/.test(await p.textContent('.barn-msg')), `${n}: back on the ring with "Challenge sent" in view`);
     const out = (await s.me.call('GET', '/barn')).challenges.outgoing;
     check(out.length === 1 && out[0].stake === 50, `${n}: the challenge went out for $50 in three taps`);
-    check(/Called out/.test(await p.textContent('[data-test=roster-bug]:has-text("Lamprima")')), `${n}: the row says it is called out`);
+    check(/Waiting/.test(await p.textContent('[data-test=person][data-who="Ada"]')), `${n}: Ada's row says you are waiting on their answer`);
 
     // 3. Answer Cy's call-out: the tape for accepting, with Decline beside it.
     await p.tapOr('[data-test=challenge-incoming]');
