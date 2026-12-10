@@ -107,7 +107,7 @@ test('extinct roster, types, fossil kinds, fact sheets, kits, and tools meet the
     assert.ok(f?.found && f?.eats && Array.isArray(f?.facts) && f.facts.length >= 2, `${id} FACTS`);
     assert.ok(factCard(id, { evo: 1 })?.lore?.some((l) => l.key === 'stage2'), `${id} STAGE_II_NAME`);
     assert.ok(SPECIES_TOOL[id], `${id} SPECIES_TOOL`);
-    assert.equal(movesFor(id, 10).length, 4, `${id} 4-move kit`);
+    assert.equal(movesFor(id, 10).length, 5, `${id} 5-move kit`);
     const tr = traitFor(id);
     assert.ok(tr?.name && tr?.description, `${id} trait`);
   }

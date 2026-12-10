@@ -1,5 +1,5 @@
 // Interactive bug battles: Assassin's Creed level curve (AI vs skilled human coach), rarity/chemistry/evolution
-// differentiation, odds parity for coach tactics & Grit Surge, safe forfeit without fainting, and HP visibility.
+// differentiation, odds parity for signatures & Grit Surge, safe forfeit without fainting, and HP visibility.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
 import { xpFor } from '../server/engine/creatures.js';
-import { startBout, stepBout, simulateBout, cooldowns, odds, GRIT_MAX } from '../server/engine/bout.js';
+import { startBout, stepBout, simulateBout, moveStates, odds, GRIT_MAX } from '../server/engine/bout.js';
 import { evoPerkFor } from '../server/engine/bug-combat.js';
 import { FIGHT } from '../server/fights.js';
 import { planBout, drawBout, verdictLine } from '../client/src/barn/boutFx.js';
@@ -21,15 +21,14 @@ function simulateCoach(a, b, seeds = 200) {
   for (let i = 0; i < seeds; i++) {
     const S = startBout(a, b, `ac:${i}`);
     while (!S.over) {
-      const s = S.side[0], cd = cooldowns(S, 0), foe = S.side[1];
-      const o = odds(S, 0, { coach: true });
-      const atkMoves = s.moves.filter((m) => m.unlocked && cd[m.id] === 0 && !['heal', 'bounce'].includes(m.effect));
-      const bestAtk = atkMoves.sort((x, y) => ((o[y.id]?.dmg?.[1] || 0) - (o[x.id]?.dmg?.[1] || 0)))[0];
-      const heal = s.moves.find((m) => m.unlocked && m.effect === 'heal' && cd[m.id] === 0);
+      const s = S.side[0], st = moveStates(S, 0);
+      const o = odds(S, 0);
+      const atkMoves = s.moves.filter((m) => m.unlocked && !st[m.id].blocked && !m.still);
+      const bestAtk = atkMoves.sort((x, y) => ((o[y.id]?.dmg?.[1] || 0) * (o[y.id]?.hit || 0) - (o[x.id]?.dmg?.[1] || 0) * (o[x.id]?.hit || 0)))[0];
+      const heal = s.moves.find((m) => m.unlocked && m.effect === 'heal' && !st[m.id].blocked);
       let choice;
       if (s.grit >= GRIT_MAX && S.hp[0] < S.maxHp[0] * 0.55 && heal) choice = `surge:${heal.id}`;
       else if (s.grit >= GRIT_MAX && bestAtk) choice = `surge:${bestAtk.id}`;
-      else if (cd.parry === 0 && S.round % 2 === 1 && !foe.guard) choice = 'parry';
       else if (S.hp[0] < S.maxHp[0] * 0.4 && heal) choice = heal.id;
       else choice = bestAtk?.id;
       stepBout(S, choice);
@@ -50,7 +49,7 @@ function simulateAuto(a, b, seeds = 200) {
   return wins / seeds;
 }
 
-test('level curve: Lv 5 auto struggles against Lv 10, while coverage and coach reads swing upsets', () => {
+test('level curve: Lv 5 auto struggles against Lv 10, while coverage and hand picks swing upsets', () => {
   const brawler5 = { species: 'lamprima', name: 'Five', level: 5 };
   const brawler10 = { species: 'manticora', name: 'Ten', level: 10 };
   const shell5 = { species: 'eupholus', name: 'ShellFive', level: 5 };
@@ -69,16 +68,16 @@ test('level curve: Lv 5 auto struggles against Lv 10, while coverage and coach r
   assert.ok(weakCoach <= edgeCoach, `type disadvantage punishes punching up (${weakCoach} vs ${edgeCoach})`);
 });
 
-test('coach moves, Priority +2/+1/SPD ordering, Grit Surge and Stage III Splice match odds() cleanly', () => {
+test('signatures, Priority +2/+1/SPD ordering, Grit Surge and Stage III Splice match odds() cleanly', () => {
   assert.equal(evoPerkFor({ evo: 0, species: 'lamprima' }), null, 'no invisible Stage I/II perk text');
   assert.equal(evoPerkFor({ evo: 1, species: 'lamprima' }), null, 'no invisible Stage II perk text');
   assert.equal(evoPerkFor({ evo: 2, donorSpecies: 'dytiscus', species: 'lamprima' })?.donorType, 'water');
   assert.equal(evoPerkFor({ evo: 2, species: 'lamprima' })?.name, 'Reinforced Frame');
 
-  // Verify Priority ordering: +2 parry acts before Priority 0 even when slower; +1 interrupt acts before Priority 0
+  // Verify Priority ordering: +2 Clam Up acts before Priority 0 even when slower
   const slowParry = startBout({ species: 'eupholus', name: 'SlowParry', level: 10, plain: true }, { species: 'manticora', name: 'Fast', level: 10, plain: true }, 'prio:1');
-  const parryEvs = stepBout(slowParry, 'parry', 'basic');
-  assert.equal(parryEvs.find((e) => e.type === 'move' && e.by === 0)?.effect, 'parry');
+  const parryEvs = stepBout(slowParry, 'signature', 'basic');
+  assert.equal(parryEvs.find((e) => e.type === 'move' && e.by === 0)?.effect, 'clam');
   assert.equal(parryEvs.indexOf(parryEvs.find((e) => e.by === 0)) < parryEvs.indexOf(parryEvs.find((e) => e.by === 1)), true, 'Priority +2 outspeeds faster basic');
 
   const fighters = [
@@ -93,11 +92,12 @@ test('coach moves, Priority +2/+1/SPD ordering, Grit Surge and Stage III Splice 
     S.side[0].grit = GRIT_MAX;
     while (!S.over) {
       const prev = [...S.hp];
-      const shown = odds(S, 0, { coach: true });
-      const surgeShown = S.side[0].grit >= GRIT_MAX ? odds(S, 0, { surge: true, coach: true }) : null;
-      const movePool = [...S.side[0].moves.filter((m) => m.unlocked).map((m) => m.id), 'parry', 'interrupt'];
+      const shown = odds(S, 0);
+      const surgeShown = S.side[0].grit >= GRIT_MAX ? odds(S, 0, { surge: true }) : null;
+      const movePool = S.side[0].moves.filter((m) => m.unlocked).map((m) => m.id);
       let pick = movePool[(S.round + n) % movePool.length];
-      if (surgeShown && pick !== 'parry' && S.side[0].moves.find((m) => m.id === pick)?.effect !== 'bounce') pick = `surge:${pick}`;
+      const pickMove = S.side[0].moves.find((m) => m.id === pick);
+      if (surgeShown && (!pickMove.still || pickMove.effect === 'heal')) pick = `surge:${pick}`;
       const expected = (pick.startsWith('surge:') ? surgeShown?.[pick.slice(6)] : shown[pick]);
       const events = stepBout(S, pick);
       for (const ev of events) {
@@ -107,11 +107,10 @@ test('coach moves, Priority +2/+1/SPD ordering, Grit Surge and Stage III Splice 
         prev[0] = ev.hp[0]; prev[1] = ev.hp[1];
       }
       const firstAct = events.find((e) => e.type === 'move');
-      if (firstAct?.by === 0 && !firstAct.skipped && !firstAct.bounced && !firstAct.parried && expected && pick.replace(/^surge:/, '') === firstAct.moveId && !firstAct.critical && !['onymacris', 'deroplatys', 'pheropsophus', 'menacanthus'].includes(S.side[1].t)) {
+      if (firstAct?.by === 0 && !firstAct.skipped && !firstAct.bounced && !firstAct.parried && !events.some((e) => e.by === 1 && e.effect === 'dead') && expected && pick.replace(/^surge:/, '') === firstAct.moveId && !firstAct.critical && !['onymacris', 'deroplatys', 'pheropsophus', 'menacanthus'].includes(S.side[1].t)) {
         if (firstAct.effect === 'heal' && S.side[0].t !== 'onymacris') assert.equal(firstAct.healed, expected.heal);
-        else if (firstAct.effect !== 'parry' && firstAct.effect !== 'bounce' && firstAct.hit && expected.dmg) {
-          const dmgRange = firstAct.interrupted && expected.interruptDmg ? expected.interruptDmg : expected.dmg;
-          assert.ok(firstAct.dmg >= dmgRange[0] && firstAct.dmg <= dmgRange[1], `${firstAct.moveId}: ${firstAct.dmg} outside ${dmgRange}`);
+        else if (firstAct.hit && expected.dmg && firstAct.dmg) {
+          assert.ok(firstAct.dmg >= expected.dmg[0] && firstAct.dmg <= expected.dmg[1], `${firstAct.moveId}: ${firstAct.dmg} outside ${expected.dmg}`);
         }
       }
     }

@@ -83,16 +83,16 @@ test('battle settings require authentication and can change only the caller\'s b
   const beforeOther = structuredClone(barn.doc.pens[other.id]);
   const save = await owner.api('PATCH', '/api/barn/battle', settings);
   assert.equal(save.status, 200, JSON.stringify(save.body));
-  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt'], specials: ['technique', 'coverage'] }, 'left alone, a level 6 bug carries all unlocked moves in its ring deck');
+  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', moves: ['basic', 'technique', 'coverage'], specials: ['technique', 'coverage'] }, 'left alone, a level 6 bug carries all unlocked moves in its ring deck');
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
   assert.equal((await owner.api('PATCH', '/api/barn/battle', { ...settings, playerId: other.id })).status, 400);
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
   const guest = (await anon('POST', '/api/players', { name: 'Legacy Rancher' })).body;
   hatch(guest.id, 4);
   const guestApi = client({ authorization: `Bearer ${guest.token}` });
-  const guestSave = await guestApi('PATCH', '/api/barn/battle', { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'parry'] });
+  const guestSave = await guestApi('PATCH', '/api/barn/battle', { stance: 'defensive', moves: ['basic', 'technique'] });
   assert.equal(guestSave.status, 200, 'existing bearer guests retain access to their own Barn');
-  assert.deepEqual(guestSave.body.pen.battle, { stance: 'defensive', moves: ['basic', 'technique', 'coverage', 'parry'], specials: ['technique', 'coverage'] });
+  assert.deepEqual(guestSave.body.pen.battle, { stance: 'defensive', moves: ['basic', 'technique'], specials: ['technique'] });
 });
 
 test('battle settings reject invalid stance or loadout moves, without changing saved settings', async t => {
@@ -107,16 +107,16 @@ test('battle settings reject invalid stance or loadout moves, without changing s
     { stance: 'balanced', moves: [] },
     { stance: 'balanced', moves: ['basic', 'basic'] },
     { stance: 'balanced', moves: ['capstone'] }, // not unlocked at Lv 4
-    { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt', 'capstone', 'extra'] }, // > 6 max & unlearned
+    { stance: 'balanced', moves: ['basic', 'technique', 'coverage', 'parry', 'interrupt', 'capstone', 'extra'] }, // > 6 max, retired and unlearned
     { ...settings, xp: 99999 },
   ]) {
     const result = await owner.api('PATCH', '/api/barn/battle', body);
     assert.equal(result.status, 400, JSON.stringify(body));
     assert.deepEqual(barn.doc, before);
   }
-  assert.equal((await owner.api('PATCH', '/api/barn/battle', { stance: 'defensive', moves: ['basic', 'coverage', 'parry', 'interrupt'] })).status, 200);
+  assert.equal((await owner.api('PATCH', '/api/barn/battle', { stance: 'defensive', moves: ['basic', 'coverage'] })).status, 200);
   const reloaded = new Barn({ store: new Store(dataDir), now: () => clock.now });
-  assert.deepEqual(reloaded.view(owner.id).pen.battle, { stance: 'defensive', moves: ['basic', 'coverage', 'parry', 'interrupt'], specials: ['coverage'] });
+  assert.deepEqual(reloaded.view(owner.id).pen.battle, { stance: 'defensive', moves: ['basic', 'coverage'], specials: ['coverage'] });
 });
 
 test('paid open bouts use the chosen opponent, settle both wallets and award both bugs once', async t => {

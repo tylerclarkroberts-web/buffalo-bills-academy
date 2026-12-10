@@ -35,6 +35,7 @@ export const styleOf = (species) => STYLE_OF[species] || 'charger';
 export const EFFECT_COLOR = {
   strike: '#ffe27a', pierce: '#9ff3ff', guard: '#ffcf5a', venom: '#8cff5a', heal: '#7dffb0', weaken: '#c58bff', flourish: '#ffd24a',
   drain: '#ff7a9a', bounce: '#e8f0ff', spines: '#ffb040', egg: '#f4e8b0', jam: '#9fb4ff', parry: '#7de8ff', interrupt: '#ff9f5a',
+  clam: '#7de8ff', dead: '#c9b8a0', jump: '#ff9f5a', lurk: '#ff6a6a', startle: '#fff27a', heckle: '#ff8ad8', dash: '#8affd0', haymaker: '#ffb36a', burst: '#d6ff4a',
 };
 const RANGED_ANIMS = new Set(['flame', 'wave', 'sonic', 'beam', 'spray']);
 const ANIM_APPROACH = {
@@ -44,7 +45,7 @@ const ANIM_APPROACH = {
 const DEFAULT_ANIM = {
   strike: 'shell', pierce: 'lance', guard: 'shell', venom: 'spray', weaken: 'beam',
   heal: 'mend', bounce: 'brace', parry: 'parry', spines: 'spines', egg: 'egg', drain: 'drain', jam: 'jam',
-  interrupt: 'feint', flourish: 'flourish',
+  interrupt: 'feint', flourish: 'flourish', clam: 'parry', dead: 'parry', jump: 'feint', lurk: 'jaws', startle: 'feint', heckle: 'sonic', dash: 'dive', haymaker: 'horn', burst: 'spray',
 };
 export const animOf = (r, style) => r?.anim || DEFAULT_ANIM[r?.effect] || (style === 'flyer' ? 'dive' : style === 'striker' ? 'slash' : style === 'sprayer' ? 'spray' : 'shell');
 
@@ -89,7 +90,7 @@ export function planBout(bout) {
   const beats = []; let at = INTRO_MS;
   rounds.forEach((r, i) => {
     const special = r.type === 'move' && !!r.moveId && r.moveId !== 'basic' && r.moveId !== 'swap' && r.moveId !== 'snack';
-    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : (r.type === 'swap' || r.effect === 'swap') ? 'swap' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' ? 'brace' : r.effect === 'parry' ? 'parry' : r.effect === 'flourish' ? 'flourish' : 'attack';
+    const kind = r.type === 'venom' ? (r.effect === 'egg' ? 'hatch' : 'tick') : r.skipped ? 'skip' : (r.type === 'swap' || r.effect === 'swap') ? 'swap' : r.effect === 'heal' ? 'heal' : r.effect === 'bounce' ? 'brace' : ['parry', 'clam', 'dead'].includes(r.effect) ? 'parry' : r.effect === 'flourish' ? 'flourish' : 'attack';
     let prevFighter = null;
     if (kind === 'swap') {
       prevFighter = curF[r.by];
@@ -102,7 +103,7 @@ export function planBout(bout) {
     const approach = ANIM_APPROACH[anim] || STYLES[styleOf(curF[r.by]?.species)].approach;
     const impactAt = kind === 'swap' ? 260 : kind === 'hatch' ? 420 : still ? 220 : charge + (kind === 'heal' ? 320 : kind === 'parry' ? 420 : kind === 'brace' ? 460 : kind === 'flourish' ? 480 : approach);
     const stop = kind === 'swap' ? 60 : kind !== 'attack' || !r.hit || !(r.dmg > 0) ? 0
-      : (r.critical ? 240 : r.effect === 'drain' ? DRINK : special ? 160 : 100) + (r.eff > 0 ? 50 : 0) + (r.shattered || r.interrupted ? 50 : 0);
+      : (r.critical ? 240 : r.effect === 'drain' ? DRINK : special ? 160 : 100) + (r.eff > 0 ? 50 : 0) + (r.shattered || r.interrupted || r.startled ? 50 : 0);
     const dur = impactAt + stop + (kind === 'swap' ? 1320 : still ? 520 : kind === 'flourish' ? 1100 : RECOVER + 160) + (r.critical ? 520 : 0) + BREATH;
     const before = copy(), me = r.by, foe = 1 - r.by;
     if (kind === 'swap') {
@@ -112,7 +113,7 @@ export function planBout(bout) {
     else if (r.type === 'move' && !r.skipped) {
       status[foe].brace = false; status[foe].parry = false;
       if (r.effect === 'bounce') status[me].brace = true;
-      if (r.effect === 'parry') status[me].parry = true;
+      if (r.effect === 'parry' || (r.effect === 'clam' && r.hit)) status[me].parry = true;
       if (kind === 'attack') {
         status[foe].guard = false; status[foe].spines = false; status[me].weak = false;
         if (r.effect === 'guard') status[me].guard = true;
@@ -324,7 +325,7 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
   if (beat.kind === 'parry') {
     spawn(fx, 1, () => ({ kind: 'ring', color: EFFECT_COLOR.parry, x: src.x, y: src.y - src.alt, life: 480, size: size * 0.56 }));
     spawn(fx, 8, () => ({ kind: 'px', color: R() < 0.6 ? EFFECT_COLOR.parry : '#ffffff', x: src.x + (R() - 0.5) * size * 0.5, y: src.y - src.alt, vx: (R() - 0.5) * size * 0.8, vy: -size * (0.2 + R() * 0.4), drag: 0.9, life: 420, size: u * 2 }));
-    text('DUCKING', EFFECT_COLOR.parry, src, word); return;
+    text(beat.r?.effect === 'dead' ? 'PLAYING DEAD' : beat.r?.effect === 'clam' ? (beat.r.hit ? 'CLAMMED UP' : 'FUMBLED') : 'DUCKING', EFFECT_COLOR.parry, src, word); return;
   }
   if (beat.kind === 'hatch') {
     const ex = tgt.x + size * EGG_AT[0], ey = tgt.y - tgt.alt + size * EGG_AT[1];
@@ -412,6 +413,10 @@ function impact(fx, beat, P, ST, F, size, u, tx, ty) {
     spawn(fx, 16, () => { const ang = R() * Math.PI * 2, v = size * (1.1 + R() * 1.6);
       return { kind: 'px', color: R() < 0.55 ? EFFECT_COLOR.pierce : '#ffd84a', x: hx, y: hy, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - size * 0.5, g: size * 3.2, life: 640, size: u * (2 + (R() * 2 | 0)) }; });
     text('SHATTER!', EFFECT_COLOR.pierce, tgt, word, 40, 1);
+  }
+  if (r.startled) {
+    spawn(fx, 1, () => ({ kind: 'star', color: EFFECT_COLOR.startle, x: hx, y: hy, life: 360, size: size * 0.3 }));
+    text('FLINCH!', EFFECT_COLOR.startle, tgt, word, 60, 1);
   }
   if (r.interrupted) {
     spawn(fx, 1, () => ({ kind: 'star', color: EFFECT_COLOR.interrupt, x: hx, y: hy, life: 360, size: size * 0.3 }));

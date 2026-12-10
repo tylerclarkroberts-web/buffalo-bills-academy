@@ -22,12 +22,12 @@ test('every species has a trait, and a fight left alone is the same fight every 
   assert.ok(a.rounds[a.rounds.length - 1].hp.some(hp => hp <= 0) || a.rounds.filter(r => r.type === 'move').length === MAX_ROUNDS, 'a knockout or the bell');
 });
 
-test('a lined-up move is used when it is ready; one still recovering falls back to the bug\'s own pick', () => {
+test('a lined-up move is used whenever it has uses left; one used up falls back to the bug\'s own pick', () => {
   const S = startBout(bug('lamprima'), bug('sagra'), 'pick'), me = S.by;
-  const r1 = stepBout(S, me === 0 ? 'capstone' : 'basic', me === 1 ? 'capstone' : 'basic');
-  assert.equal(r1.find(r => r.by === me && r.type === 'move').moveId, 'capstone');
-  const again = stepBout(S, me === 0 ? 'capstone' : 'basic', me === 1 ? 'capstone' : 'basic').find(r => r.by === me && r.type === 'move');
-  assert.notEqual(again.moveId, 'capstone', 'still recovering');
+  const line = () => stepBout(S, me === 0 ? 'capstone' : 'basic', me === 1 ? 'capstone' : 'basic').find(r => r.by === me && r.type === 'move');
+  assert.equal(line().moveId, 'capstone');
+  assert.equal(line().moveId, 'capstone', 'no cooldown: straight back to it');
+  assert.notEqual(line().moveId, 'capstone', 'two uses a fight, then it is used up');
   assert.equal(nextMove(S, me, 'not-a-move').id, nextMove(S, me).id);
   const young = startBout(bug('lamprima', { level: 1 }), bug('sagra', { level: 1 }), 'young');
   assert.notEqual(stepBout(young, 'capstone', 'basic').find(r => r.by === 0 && r.type === 'move').moveId, 'capstone', 'not learned yet');
@@ -43,19 +43,20 @@ test('the odds shown for a move are what the fight then does with it', () => {
         if ('heal' in o) { assert.ok(o.heal >= 0 && o.heal <= S.maxHp[by] - S.hp[by]); continue; }
         if (o.flourish) { assert.deepEqual(o.dmg, [0, 0]); assert.equal(o.hit, 1); continue; }
         if ('bounce' in o) { assert.equal(o.bounce, 1); continue; }
+        if (!o.dmg) { assert.ok(o.chance >= 0 && o.chance <= 1, JSON.stringify(o)); continue; } // clam up, play dead: no damage of their own
         assert.ok(o.hit >= 0 && o.hit <= 1 && o.dmg[0] >= 1 && o.dmg[0] <= o.dmg[1], JSON.stringify(o));
       }
       const events = stepBout(S);
       const firstMove = events.find((e) => e.type === 'move');
-      if (!firstMove || firstMove.skipped || firstMove.critical || firstMove.parried || S.side.some(s => ['onymacris', 'deroplatys', 'pheropsophus', 'menacanthus', 'dasymutilla'].includes(s.t))) continue;
+      if (!firstMove || firstMove.skipped || firstMove.critical || firstMove.parried || events.some((e) => e.effect === 'dead') || S.side.some(s => ['onymacris', 'deroplatys', 'pheropsophus', 'menacanthus', 'dasymutilla'].includes(s.t))) continue;
       const o = shownBy[firstMove.by][firstMove.moveId];
       if (!o) continue;
       checked++;
       if (firstMove.effect === 'heal') assert.equal(firstMove.healed, o.heal, `${b.id} heal`);
       else if (firstMove.bounced) assert.equal(firstMove.dmg, 0, `${b.id} ${firstMove.moveId} met a brace`);
       else if (firstMove.effect === 'bounce') assert.ok(o.bounce);
-      else if (firstMove.hit) assert.ok(firstMove.dmg >= o.dmg[0] && firstMove.dmg <= o.dmg[1], `${b.id} ${firstMove.moveId}: ${firstMove.dmg} outside ${o.dmg}`);
-      if (firstMove.effect === 'drain' && firstMove.hit && !firstMove.bounced) assert.ok(firstMove.healed >= o.drain[0] && firstMove.healed <= o.drain[1], `${b.id} drain: ${firstMove.healed} outside ${o.drain}`);
+      else if (firstMove.hit && o.dmg) assert.ok(firstMove.dmg >= o.dmg[0] && firstMove.dmg <= o.dmg[1], `${b.id} ${firstMove.moveId}: ${firstMove.dmg} outside ${o.dmg}`);
+      if (firstMove.effect === 'drain' && firstMove.hit && !firstMove.bounced && !firstMove.faded) assert.ok(firstMove.healed >= o.drain[0] && firstMove.healed <= o.drain[1], `${b.id} drain: ${firstMove.healed} outside ${o.drain}`);
     }
   });
   assert.ok(checked > 300, `only ${checked} actions checked`);
@@ -144,7 +145,7 @@ test('joining a bout holds both stakes, plays live and pays the pot when it ends
   assert.equal((await guest.api('POST', '/api/barn/bouts', { stake: 0 })).status, 409, 'one ring at a time');
   const live = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
   assert.equal(live.line, terms.win, 'the ring names the same line the board did');
-  assert.equal(live.live, true); assert.deepEqual(live.moves.map(m => m.id), ['basic', 'technique', 'coverage', 'parry', 'interrupt']);
+  assert.equal(live.live, true); assert.deepEqual(live.moves.map(m => m.id), ['basic', 'technique', 'coverage']);
   assert.deepEqual((await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['technique'] })).body.fight.queue, ['technique']);
   assert.equal((await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['capstone'] })).status, 400, 'not learned at level 4');
   assert.equal((await host.api('GET', '/api/barn/waiting')).body.challenges, 1, 'the host\'s Barn button says their bug is fighting');

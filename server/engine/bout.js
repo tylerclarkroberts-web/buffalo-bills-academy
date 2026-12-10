@@ -1,7 +1,8 @@
 // Server-decided simultaneous-round fights. Both bugs lock their moves for the round, then act in Priority
-// (+3 swap, +2 parry/brace, +1 interrupt, 0 standard) and effective Speed order. Stored events replay cleanly.
+// (+3 swap, +2 brace / clam up / play dead / jump the gun, +1 lie in wait / startle, 0 standard) and effective Speed order.
+// There are no cooldowns: moves are held back by uses a fight, hit chance, or extras that fade when repeated.
 import { LEVEL_CAP } from './creatures.js';
-import { battleFor, combatStats, effectiveStats, movesFor, coachMovesFor, STANCES, TRAIT } from './bug-combat.js';
+import { battleFor, combatStats, effectiveStats, movesFor, STANCES, TRAIT, STILL_EFFECTS, REPEAT_FADE } from './bug-combat.js';
 import { moveTypeEdge, typeOf, rarityOf, edge } from './bug-types.js';
 import { POWER_CAP } from './gym.js';
 import { rng as mulberry32 } from './maze.js';
@@ -23,7 +24,7 @@ export const LUNCH_CAP = 15;
 const scaleHp = (base, mult) => Math.max(1, Math.round(base * mult));
 
 export const RULES = {
-  dodgeball: { every: 3, power: 0.25 }, cough: { chance: 0.12 }, flood: { from: 9, hp: 3 },
+  dodgeball: { every: 3, power: 0.25 }, cough: { chance: 0.12 }, flood: { from: 7, hp: 3 }, // was 9; without cooldowns fights with Gil run about a third shorter
   flicker: { every: 3, aim: 0.22 }, grill: { every: 4, power: 0.3, flare: 0.1 }, rage: { power: 0.25 },
   mulligan: { tries: 3 }, rewind: { at: 0.25, to: 0.45 }, retake: { tries: 2 },
   encore: { power: 0.2 }, inspect: { low: 0.85, span: 0.2 }, bestinshow: { bare: 0.08 }, pull: { power: 0.5, aim: 0.18 },
@@ -57,8 +58,8 @@ const PRIORITY = {
   aggressive: ['pierce', 'venom', 'egg', 'drain', 'jam', 'weaken', 'spines', 'guard', 'bounce', 'heal'],
   defensive: ['heal', 'bounce', 'guard', 'spines', 'drain', 'weaken', 'jam', 'egg', 'venom', 'pierce'],
 };
-const STILL = ['heal', 'bounce', 'parry'];
-const findMove = (s, id) => s.moves.find((move) => move.id === id) || s.coachMoves.find((move) => move.id === id);
+const STILL = STILL_EFFECTS;
+const findMove = (s, id) => s.moves.find((move) => move.id === id);
 const raftNeutral = (s, target, moveType = s.ty) => (s.t === 'solenopsis' && target.ty === 'water') || (target.t === 'solenopsis' && moveType === 'water');
 
 const gainGrit = (S, i, n = 1) => {
@@ -80,13 +81,13 @@ function initCombatant(c) {
     c, lvl, t: c.plain ? null : c.species, ty: c.plain ? null : typeOf(c.species), rarity, evo: c.plain ? -1 : evo,
     donorTy: !c.plain && evo === 2 && c.donorSpecies ? typeOf(c.donorSpecies) : null,
     st: effectiveStats(c.species, c.plain ? 0 : evo), battle, stats, stance,
-    moves: movesFor(c.species, lvl, c.legacyAbilities, evo), coachMoves: coachMovesFor(c.species),
+    moves: movesFor(c.species, lvl, c.legacyAbilities, evo),
     boost: (1 + trainedOf(c)) * (1 + gymOf(c)) * stats.damageMultiplier * (1 + Math.max(0, Math.min(100, c.mood ?? 60)) / 1000)
       * (1 + Math.max(0, Math.min(GEAR_CAP, Number(c.gear) || 0))) * stance.damage * (c.botched === 'berserk' ? 1 + QUIRK.berserk.power : 1),
     ward: 1 - Math.max(0, Math.min(GEAR_CAP, Number(c.defense) || 0)),
     lunch: Number(c.lunch?.heal) > 0 ? { name: String(c.lunch.name || 'packed lunch'), heal: Math.min(LUNCH_CAP, Math.round(Number(c.lunch.heal))) } : null,
-    ate: false, turn: 0, readyAt: {}, usedAt: {}, guard: 0, guardLeft: 0, weaken: 1, venom: null, lastSpecial: null,
-    bounce: 0, parry: 0, spines: 0, egg: null, jam: null, grit: 0, halfGrit: false,
+    ate: false, turn: 0, readyAt: {}, usedAt: {}, used: {}, rep: 0, guard: 0, guardLeft: 0, weaken: 1, venom: null, lastSpecial: null,
+    bounce: 0, parry: 0, parryBack: 0, dead: null, heckled: 0, spines: 0, egg: null, jam: null, grit: 0, halfGrit: false,
     attacks: 0, streak: 0, kick: false, blind: false, skip: false, damaged: false, mask: true, still: true,
     popped: false, spots: 0, regen: 0, flashed: false, again: false, met: false, grip: false, sung: false,
     moulted: false, jumped: false, landed: 0, sprays: 0, burst: false,
@@ -137,7 +138,7 @@ export function canSwap(S, sideIdx, toSlot) {
 function performSwap(S, sideIdx, toSlot) {
   const squad = S.party[sideIdx], cur = squad[S.active[sideIdx]], next = squad[toSlot];
   cur.hp = Math.max(0, S.hp[sideIdx]);
-  Object.assign(cur.state, { guard: 0, guardLeft: 0, bounce: 0, parry: 0, spines: 0, weaken: 1, spots: 0 });
+  Object.assign(cur.state, { guard: 0, guardLeft: 0, bounce: 0, parry: 0, dead: null, spines: 0, weaken: 1, spots: 0 });
   next.entered = true;
   S.active[sideIdx] = toSlot;
   S.side[sideIdx] = next.state;
@@ -145,40 +146,76 @@ function performSwap(S, sideIdx, toSlot) {
   S.maxHp[sideIdx] = next.maxHp;
 }
 
-const usable = (s, move, turnNo) => move.unlocked && (move.id === 'basic' || turnNo >= (s.readyAt[move.id] || 0));
+/** Why a move cannot be used on the bug's coming turn, or null. Jam locks a move for some turns (`readyAt`). */
+export function blockedWhy(s, move, turnNo) {
+  if (!move.unlocked) return 'locked';
+  if (move.id === 'basic') return null;
+  if (turnNo < (s.readyAt[move.id] || 0)) return 'jammed';
+  if (move.uses && (s.used[move.id] || 0) >= move.uses) return 'used up';
+  if (move.effect === 'jump' && turnNo !== 1) return 'first turn only';
+  if (s.heckled > 0 && move.still) return 'heckled';
+  return null;
+}
+const usable = (s, move, turnNo) => !blockedWhy(s, move, turnNo);
+/** The chance an extra still takes when the same move was used on the bug's last turn too: 100%, 50%, 25%. */
+const fadeOf = (s, move) => (move.fades && s.prev === move.id ? REPEAT_FADE ** ((s.rep || 0) + 1) : 1);
+const jumpOdds = (S, i, move) => {
+  const [base, per, lo, hi] = move.jump, d = S.side[i].st.spd - S.side[1 - i].st.spd;
+  return Math.max(lo, Math.min(hi, base + per * d));
+};
+const attacking = (m) => !!m && !m.still;
+const benchEdge = (S, i) => {
+  const squad = S.party?.[i], target = S.side[1 - i];
+  if (!squad || target.c.plain) return null;
+  const next = squad.find((e, idx) => idx !== S.active[i] && e.hp > 0);
+  return next ? edge(typeOf(next.fighter.species), target.ty) - edge(S.side[i].ty, target.ty) : null;
+};
 
-function pickFor(S, i, turnNo) {
-  const s = S.side[i], target = S.side[1 - i];
-  const edgeScore = (m) => {
-    if (s.c.plain || target.c.plain || STILL.includes(m.effect)) return 1;
-    return moveTypeEdge(m.moveType || s.ty, target.ty, { attSpecies: s.t, defSpecies: target.ty ? target.t : null });
+/**
+ * Left alone, a bug picks the move worth most as things stand: power × hit chance × type edge, a little more for an
+ * extra that will take, its stance's favourites a little more again. It guesses the foe's move (`look`) to decide
+ * whether to clam up, play dead, lie in wait or startle; the guess itself does not look back, so it never loops.
+ */
+function pickFor(S, i, turnNo, look = true) {
+  const s = S.side[i], foe = 1 - i, target = S.side[foe];
+  const hpPct = S.hp[i] / S.maxHp[i];
+  const edgeOf = (m) => (s.c.plain || target.c.plain || m.still ? 1
+    : moveTypeEdge(m.moveType || s.ty, target.ty, { attSpecies: s.t, defSpecies: target.ty ? target.t : null }));
+  const pool = ['basic', ...s.battle.specials].map((id) => s.moves.find((m) => m.id === id)).filter((m) => m && usable(s, m, turnNo));
+  const foeNext = look ? pickFor(S, foe, target.turn + 1, false) : null;
+  const incoming = attacking(foeNext) ? blow(S, foe, foeNext, 1, target.attacks + 1, target.turn + 1, true) : 0;
+  const fresh = (m) => fadeOf(s, m) === 1;
+  const pref = PRIORITY[s.battle.stance];
+  const value = (m) => {
+    const e = m.effect, hit = m.power * m.accuracy * edgeOf(m);
+    switch (e) {
+      case 'heal': return hpPct <= (s.battle.stance === 'defensive' ? 0.65 : 0.55) ? 99 : -1;
+      case 'flourish': return m.id === 'basic' ? 0.5 : 1; // Steeze cycles his shows
+      case 'bounce': case 'clam': return fresh(m) && incoming >= S.hp[i] * 0.25 ? 30 : -1;
+      case 'dead': return incoming >= S.hp[i] ? 98 : -1;
+      case 'startle': return foeNext && !foeNext.still || foeNext?.effect === 'heal' ? hit + m.startle * fadeOf(s, m) * (foeNext.effect === 'heal' ? 25 : incoming) : hit;
+      case 'jump': return attacking(foeNext) ? jumpOdds(S, i, m) * (m.power * edgeOf(m) + incoming) : -1;
+      case 'lurk': return attacking(foeNext) ? hit : -1;
+      case 'dash': return (benchEdge(S, i) ?? 0) > 0 ? hit + 20 : benchEdge(S, i) === null && attacking(foeNext) && s.st.spd > target.st.spd ? hit + incoming * 0.4 : -1;
+      case 'burst': return blow(S, i, m, 0.8, s.attacks + 1, s.turn + 1, true) >= S.hp[foe] && (incoming >= S.hp[i] || hpPct < S.hp[foe] / S.maxHp[foe]) ? 97 : -1;
+      default: break;
+    }
+    let extra = 0;
+    if (e === 'venom' && !target.venom) extra = 8;
+    if (e === 'egg' && !target.egg) extra = 8;
+    if (e === 'heckle' && !target.heckled && target.moves.some((x) => x.still && x.unlocked && usable(target, x, target.turn + 1))) extra = S.hp[foe] < S.maxHp[foe] * 0.7 ? 12 : 4;
+    if (fresh(m)) {
+      if (e === 'guard' && !s.guard) extra = 5;
+      if (e === 'weaken' && target.weaken === 1) extra = 5;
+      if (e === 'spines' && !s.spines) extra = 5;
+      if (e === 'drain' && hpPct < 0.9) extra = 4;
+      if (e === 'jam' && target.lastSpecial) extra = 5;
+    }
+    return (hit + extra) * (pref && pref.slice(0, 3).includes(e) ? 1.3 : 1);
   };
-  const available = s.battle.specials.map((id) => s.moves.find((move) => move.id === id)).filter((move) =>
-    move && usable(s, move, turnNo)
-    && (move.effect !== 'heal' || S.hp[i] <= S.maxHp[i] * 0.65)
-    && (move.effect !== 'venom' || !target.venom)
-    && (move.effect !== 'guard' || !s.guard)
-    && (move.effect !== 'weaken' || target.weaken === 1)
-    && (move.effect !== 'spines' || !s.spines)
-    && (move.effect !== 'egg' || !target.egg)
-    && (move.effect !== 'jam' || !!target.lastSpecial));
-
-  const basic = s.moves[0];
-  const basicEdge = edgeScore(basic);
-  if (PRIORITY[s.battle.stance]) {
-    available.sort((x, y) => {
-      const dx = edgeScore(x), dy = edgeScore(y);
-      if (Math.abs(dy - dx) >= 0.4) return dy - dx;
-      return PRIORITY[s.battle.stance].indexOf(x.effect) - PRIORITY[s.battle.stance].indexOf(y.effect);
-    });
-  } else {
-    const heal = S.hp[i] <= S.maxHp[i] * 0.55 ? available.find((move) => move.effect === 'heal') : null;
-    if (heal) return heal;
-    available.sort((x, y) => (edgeScore(y) - edgeScore(x)) || ((s.usedAt[x.id] || 0) - (s.usedAt[y.id] || 0)));
-  }
-  const best = available[0];
-  if (best && basic && edgeScore(best) < basicEdge && !['heal', 'guard', 'bounce', 'spines'].includes(best.effect)) return basic;
-  return best || basic;
+  const scored = pool.map((m) => [m, value(m)]).filter(([, v]) => v >= 0);
+  scored.sort((x, y) => (y[1] - x[1]) || ((s.usedAt[x[0].id] || 0) - (s.usedAt[y[0].id] || 0)));
+  return scored[0]?.[0] || s.moves[0];
 }
 
 export function nextMove(S, i, wanted) {
@@ -188,9 +225,14 @@ export function nextMove(S, i, wanted) {
   return (m && usable(s, m, turnNo)) ? m : pickFor(S, i, turnNo);
 }
 
-export function cooldowns(S, i) {
-  const s = S.side[i];
-  return Object.fromEntries([...s.moves, ...s.coachMoves].map((move) => [move.id, move.id === 'basic' ? 0 : Math.max(0, (s.readyAt[move.id] || 0) - (s.turn + 1))]));
+/** Each move's state for the coming turn: why it is blocked (or null), turns of jam left, and uses left (null: no limit). */
+export function moveStates(S, i) {
+  const s = S.side[i], turnNo = s.turn + 1;
+  return Object.fromEntries(s.moves.map((move) => [move.id, {
+    blocked: blockedWhy(s, move, turnNo),
+    readyIn: move.id === 'basic' ? 0 : Math.max(0, (s.readyAt[move.id] || 0) - turnNo),
+    left: move.uses ? Math.max(0, move.uses - (s.used[move.id] || 0)) : null,
+  }]));
 }
 
 /** Hit chance: move accuracy + SPD precision/evasion + traits + rules. Defense never causes misses. */
@@ -237,8 +279,7 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
     else if (!target.donorTy || target.donorTy === target.ty) mult *= 0.94;
   }
   if (s.evo === 2 && s.donorTy && s.donorTy !== s.ty && edge(s.donorTy, target.ty) > 0) mult *= 1.10;
-  if (opts.caught) mult *= 1.65;
-  if (!s.c.plain && pierce && !shell && (target.bounce > 0 || target.spines > 0 || target.parry > 0)) mult *= 1.25;
+  if (!s.c.plain && pierce && !shell && (target.bounce > 0 || target.spines > 0)) mult *= 1.25;
   if (opts.surge) mult *= 1.45;
   if (opts.crit) mult *= 1.5;
   // Move type effectiveness (honest 2.0x / 0.5x)
@@ -302,46 +343,40 @@ const venomOf = (S, by, target, move) => {
 };
 const eggOf = (s, move) => Math.max(1, Math.round(move.egg * s.stats.damageMultiplier));
 
-const counterDmgOf = (S, defenderIdx, attackerIdx, incomingWhole, move) => {
-  const d = S.side[defenderIdx], a = S.side[attackerIdx];
-  const snap = blow(S, defenderIdx, d.moves[0], 1.0, d.attacks + 1, d.turn + 1, true);
-  return Math.max(4, Math.round(snap * 0.8 + incomingWhole * 0.42 + (a.c.species === 'steeze' ? 0 : 2)));
-};
 
-export function odds(S, i, { surge = false, coach = false, foeMoveId = null } = {}) {
-  const s = S.side[i], target = S.side[1 - i], foe = 1 - i;
+/** What each of a bug's moves would do on its coming turn, as things stand. `fade` is the chance its extra takes. */
+export function odds(S, i, { surge = false } = {}) {
+  const s = S.side[i], target = S.side[1 - i];
   const equippedIds = s.battle?.moves?.length ? new Set(s.battle.moves) : null;
-  const allPool = coach ? [...s.moves.filter((m) => m.unlocked), ...s.coachMoves] : s.moves.filter((m) => m.unlocked);
-  const list = equippedIds && coach ? allPool.filter((m) => equippedIds.has(m.id)) : allPool;
-  const foeMove = foeMoveId ? nextMove(S, foe, foeMoveId) : nextMove(S, foe);
-  const caught = foeMove.id !== 'basic' && !['flourish', 'parry', 'bounce', 'interrupt'].includes(foeMove.effect);
+  const list = s.moves.filter((m) => m.unlocked && (!equippedIds || equippedIds.has(m.id)));
   return Object.fromEntries(list.map((move) => {
-    const canSurge = surge && !['parry', 'bounce', 'flourish'].includes(move.effect);
+    const canSurge = surge && !move.still;
+    const fade = fadeOf(s, move), faded = fade < 1 ? { fade } : {};
     if (move.effect === 'heal') {
-      const h = Math.round(move.heal * s.stats.damageMultiplier * (canSurge ? 1.5 : 1));
-      return [move.id, { heal: Math.min(S.maxHp[i] - S.hp[i], h), ...(canSurge ? { surged: true } : {}) }];
+      const h = Math.round(move.heal * s.stats.damageMultiplier * (surge ? 1.5 : 1));
+      return [move.id, { heal: Math.min(S.maxHp[i] - S.hp[i], h), ...(surge ? { surged: true } : {}) }];
     }
     if (move.effect === 'flourish') return [move.id, { hit: 1, dmg: [0, 0], flourish: move.flourish }];
-    if (move.effect === 'bounce') return [move.id, { bounce: move.bounce, priority: move.priority || 2 }];
-    if (move.effect === 'parry') {
-      const incoming = blow(S, foe, foeMove, 1.0, target.attacks + 1, target.turn + 1, true);
-      return [move.id, { parry: move.parry, priority: move.priority || 2, counter: counterDmgOf(S, i, foe, incoming, foeMove) }];
-    }
+    if (move.effect === 'bounce') return [move.id, { bounce: move.bounce, chance: fade, priority: move.priority }];
+    if (move.effect === 'clam') return [move.id, { parry: move.parry, back: move.back, chance: fade, priority: move.priority }];
+    if (move.effect === 'dead') return [move.id, { chance: move.fool, priority: move.priority }];
     const baseDmg = [0.8, 1.25].map((roll) => blow(S, i, move, roll, s.attacks + 1, s.turn + 1, false, { surge: canSurge }));
-    const caughtDmg = move.effect === 'interrupt' ? [0.8, 1.25].map((roll) => blow(S, i, move, roll, s.attacks + 1, s.turn + 1, false, { surge: canSurge, caught: true })) : null;
+    const hit = move.effect === 'jump' ? jumpOdds(S, i, move)
+      : Math.max(0, Math.min(1, aim(S, i, move, s.attacks + 1, S.turn + 1, { surge: canSurge, ownTurn: s.turn + 1 })));
     return [move.id, {
-      hit: Math.max(0, Math.min(1, aim(S, i, move, s.attacks + 1, S.turn + 1, { surge: canSurge, ownTurn: s.turn + 1 }))),
-      dmg: baseDmg,
+      hit, dmg: baseDmg, ...faded,
       ...(move.priority ? { priority: move.priority } : {}),
       ...(move.criticalChance ? { crit: move.criticalChance } : {}),
-      ...(move.effect === 'venom' ? { venom: [venomOf(S, i, target, move), move.duration] } : {}),
+      ...(move.effect === 'venom' ? { venom: target.venom ? null : [venomOf(S, i, target, move), move.duration] } : {}),
       ...(move.effect === 'weaken' ? { weaken: (1 - move.weaken) * scalesOf(target) } : {}),
       ...(move.effect === 'guard' ? { guard: move.guard } : {}),
       ...(move.effect === 'drain' ? { drain: baseDmg.map((d) => Math.min(S.maxHp[i] - S.hp[i], Math.round(d * move.drain))) } : {}),
       ...(move.effect === 'spines' ? { spines: move.spines } : {}),
       ...(move.effect === 'egg' ? { egg: target.egg ? null : [eggOf(s, move), move.hatch] } : {}),
       ...(move.effect === 'jam' ? { jam: [move.jam, target.moves.find((m) => m.id === target.lastSpecial)?.name || null] } : {}),
-      ...(move.effect === 'interrupt' ? { interruptDmg: caughtDmg, interrupts: caught ? foeMove.name : null } : {}),
+      ...(move.effect === 'startle' ? { startle: move.startle * fade } : {}),
+      ...(move.effect === 'heckle' ? { heckle: target.heckled ? 0 : move.heckle } : {}),
+      ...(move.effect === 'dash' ? { dash: (benchEdge(S, i) ?? null) !== null } : {}),
       ...(canSurge ? { surged: true } : {}),
     }];
   }));
@@ -392,6 +427,7 @@ export function stepBout(S, choice0, choice1) {
     const foe = 1 - by, s = side[by], target = side[foe];
     const turn = ++S.turn;
     s.turn++;
+    if (s.heckled > 0) s.heckled--;
     let stood = '', flash = -1;
     const eventTraits = [];
     const addTrait = (idx, name) => {
@@ -518,9 +554,8 @@ export function stepBout(S, choice0, choice1) {
     }
     if (actPlan.flinched) {
       const lostMove = actPlan.move;
-      s.readyAt[lostMove.id] = Math.max(s.readyAt[lostMove.id] || 0, s.turn + 2);
       rounds.push({ by, type: 'move', skipped: true, effect: lostMove.effect, moveType: lostMove.moveType || s.ty, moveId: lostMove.id, ability: lostMove.name, tier: lostMove.tier, hit: false, critical: false, dmg: 0, healed: 0, hp: [...hp], turn, ownTurn: s.turn, round: roundNo,
-        line: `${s.c.name} was rattled out of its ${lostMove.name}!` });
+        line: `${s.c.name} ${actPlan.flinched === 'startled' ? 'jumps out of its skin and forgets its' : 'is caught flat-footed and loses its'} ${lostMove.name}!` });
       continue;
     }
     // Juiced: now and then it stops to flex and the turn is gone. Never rolled for a clean bug, so its fights are unchanged.
@@ -564,15 +599,19 @@ export function stepBout(S, choice0, choice1) {
     if (s.c.botched === 'berserk' && move.effect === 'heal') move = s.moves[0];
     const thrown = actPlan.thrown;
     if (thrown && STILL.includes(move.effect)) move = s.moves[0];
-    const surged = !!(actPlan.wantSurge && !thrown && !['parry', 'bounce', 'flourish'].includes(move.effect) && s.grit >= GRIT_MAX);
+    const surged = !!(actPlan.wantSurge && !thrown && (!move.still || move.effect === 'heal') && s.grit >= GRIT_MAX);
     if (actPlan.traitBoost) addTrait(by, '60 Milliseconds');
-    if (move.id !== 'basic') {
-      s.readyAt[move.id] = s.turn + move.cooldown;
-      if (!move.coach) { s.usedAt[move.id] = s.turn; s.lastSpecial = move.id; }
-    }
+    if (move.id !== 'basic') { s.usedAt[move.id] = s.turn; s.lastSpecial = move.id; }
+    s.used[move.id] = (s.used[move.id] || 0) + 1;
+    // Its extra (a guard, a weaken, a brace...) takes for sure the first time, then 50%, 25% when used turn after turn.
+    const fade = fadeOf(s, move);
+    s.rep = s.prev === move.id ? (s.rep || 0) + 1 : 0;
+    const takes = fade >= 1 || R() < fade;
+    const foeAct = by === first ? planned[second] : null; // what the foe still has coming this round, if anything
+    const foeComing = foeAct && !foeAct.flinched && hp[foe] > 0 ? foeAct : null;
 
     let dmg = 0, healed = 0, hit = true, critical = false, detail = '', mulligan = false, clank = false;
-    let back = 0, bounced = false, parried = false, shattered = false, laid = 0, jammed = 0, interrupted = null;
+    let back = 0, bounced = false, parried = false, shattered = false, laid = 0, jammed = 0, faded = false, startled = false, dashTo = null;
     if (surged) {
       s.grit = 0; s.weaken = 1; s.spots = 0;
     }
@@ -598,18 +637,23 @@ export function stepBout(S, choice0, choice1) {
       hp[by] += moveHeal; healed += moveHeal;
       detail = `recovers ${healed} HP${surged ? ' in a Grit Surge' : ''}`;
     } else if (move.effect === 'bounce') {
-      s.bounce = move.bounce; detail = 'braces. Whatever is thrown at it next is coming straight back';
-    } else if (move.effect === 'parry') {
-      s.parry = move.parry; detail = 'ducks low, watching for a swing';
+      if (takes) { s.bounce = move.bounce; detail = 'braces. Whatever is thrown at it next is coming straight back'; } else { hit = false; faded = true; detail = 'braces again, a moment too late'; }
+    } else if (move.effect === 'clam') {
+      if (takes) { s.parry = move.parry; s.parryBack = move.back; detail = 'clams up and waits for the swing'; } else { hit = false; faded = true; detail = 'tries to clam up again and fumbles it'; }
+    } else if (move.effect === 'dead') {
+      s.dead = R() < move.fool ? 'fooled' : 'poked'; detail = 'rolls over and plays dead';
+    } else if (move.effect === 'lurk' && !(foeComing?.kind === 'move' && attacking(foeComing.move))) {
+      hit = false; detail = 'waits for a swing that never comes';
     } else {
       s.attacks++;
-      hit = R() < aim(S, by, move, s.attacks, turn, { surge: surged, ownTurn: s.turn });
-      if (!hit && (s.taken || 0) < (s.c.rule === 'mulligan' ? RULES.mulligan.tries : s.c.rule === 'retake' ? RULES.retake.tries : has(s, 'retake') ? 1 : 0)) {
+      hit = move.effect === 'jump' ? R() < jumpOdds(S, by, move) : R() < aim(S, by, move, s.attacks, turn, { surge: surged, ownTurn: s.turn });
+      if (!hit && move.effect !== 'jump' && (s.taken || 0) < (s.c.rule === 'mulligan' ? RULES.mulligan.tries : s.c.rule === 'retake' ? RULES.retake.tries : has(s, 'retake') ? 1 : 0)) {
         s.taken = (s.taken || 0) + 1; hit = R() < aim(S, by, move, s.attacks, turn, { surge: surged, ownTurn: s.turn }); mulligan = true;
       }
+      if (hit && actPlan.dodge && R() < actPlan.dodge) { hit = false; detail = `swings at where ${target.c.name} was`; }
       s.blind = false; target.met = true; s.grip = hit;
       const shell = target.t === 'pachyrhynchus';
-      const shatters = !!(hit && move.effect === 'pierce' && !s.c.plain && !shell && (target.bounce > 0 || target.spines > 0 || target.parry > 0));
+      const shatters = !!(hit && move.effect === 'pierce' && !s.c.plain && !shell && (target.bounce > 0 || target.spines > 0));
       if (hit && target.bounce && !shatters) {
         bounced = true; stood = '';
         back = hurt(by, Math.max(1, Math.round(blow(S, by, move, rollOf(), s.attacks, s.turn, true, { surge: surged }) * target.bounce)));
@@ -620,15 +664,15 @@ export function stepBout(S, choice0, choice1) {
         const roll = rollOf();
         const leaps = target.t === 'odontomachus' && !target.jumped && hp[foe] < maxHp[foe] / 2;
         const sheds = target.t === 'arthropleura' && !target.jumped && hp[foe] < maxHp[foe] / 2;
-        const foeAct = by === first ? planned[second] : null;
-        const foeMove = foeAct?.kind === 'move' ? foeAct.move : null;
-        const caught = !!(move.effect === 'interrupt' && foeMove && !foeAct.flinched && foeMove.id !== 'basic' && !['flourish', 'parry', 'bounce', 'interrupt'].includes(foeMove.effect));
         const parriedNow = !!(target.parry && !shatters);
         const canCrit = !!(move.criticalChance && !parriedNow && R() < move.criticalChance);
         if (canCrit) critical = true;
         dmg = parriedNow
           ? Math.max(1, Math.round(blow(S, by, move, roll, s.attacks, s.turn, true, { surge: surged }) * (1 - target.parry)))
-          : blow(S, by, move, roll, s.attacks, s.turn, false, { surge: surged, caught, crit: critical });
+          : blow(S, by, move, roll, s.attacks, s.turn, false, { surge: surged, crit: critical });
+        if (target.dead === 'fooled') { dmg = Math.max(0, Math.min(hp[foe] - 1, Math.round(dmg / 2))); detail += `; ${target.c.name} plays dead and it takes the edge off`; }
+        else if (target.dead === 'poked') { dmg = Math.min(hp[foe], Math.round(dmg * 1.25)); detail += `; ${s.c.name} pokes it with a stick first`; }
+        target.dead = null;
         if (masked) { addTrait(foe, 'Corpse Mask'); target.mask = false; }
         if (shell && move.effect === 'pierce') addTrait(foe, 'Fused Shell');
         if (s.t === 'pyrops' && move.effect === 'pierce' && target.guard > 0) addTrait(by, 'Through the Bark');
@@ -651,24 +695,19 @@ export function stepBout(S, choice0, choice1) {
         if (parriedNow && hp[foe] > 0) {
           parried = true;
           const incomingWhole = blow(S, by, move, roll, s.attacks, s.turn, true, { surge: surged });
-          const counterCost = hurt(by, counterDmgOf(S, foe, by, incomingWhole, move));
+          const counterCost = hurt(by, Math.max(1, Math.round(incomingWhole * target.parryBack)));
           back += counterCost;
-          gainGrit(S, foe, 2);
-          detail += `; ${target.c.name} ducks under most of it and snaps back for ${counterCost}`;
+          detail += `; ${target.c.name} blocks ${Math.round(target.parry * 100)}% of it and sends ${counterCost} back`;
         }
-        if (caught && hp[foe] > 0) {
-          interrupted = foeMove.name;
-          gainGrit(S, by, 1);
-          if (foeMove.effect === 'heal') {
-            foeAct.flinched = true;
-            detail += `; breaks ${target.c.name}'s ${foeMove.name}`;
-          } else {
-            target.readyAt[foeMove.id] = Math.max(target.readyAt[foeMove.id] || 0, target.turn + foeMove.cooldown + 1);
-            target.weaken = Math.min(target.weaken, 0.70);
-            detail += `; breaks ${target.c.name}'s ${foeMove.name} wind-up`;
-          }
+        if (move.effect === 'jump' && foeComing?.kind === 'move' && hp[foe] > 0) { foeComing.flinched = 'jumped'; startled = true; }
+        if (move.effect === 'startle' && takes && foeComing?.kind === 'move' && hp[foe] > 0 && R() < move.startle) { foeComing.flinched = 'startled'; startled = true; detail += `; ${target.c.name} jumps`; }
+        if (move.effect === 'dash' && hp[by] > 0) {
+          const next = S.party?.[by]?.findIndex((e, idx) => idx !== S.active[by] && e.hp > 0) ?? -1;
+          if (next >= 0) dashTo = next;
+          else if (foeComing?.kind === 'move' && attacking(foeComing.move)) { foeComing.dodge = move.dodge; detail += '; it is already somewhere else'; }
         }
-        if (move.effect === 'drain' && dmg > 0) {
+        if (!takes && move.fades) { faded = true; detail += '; the extra does not take this time'; }
+        if (move.effect === 'drain' && dmg > 0 && takes) {
           const dh = Math.min(maxHp[by] - hp[by], Math.round(dmg * move.drain));
           hp[by] += dh; healed += dh;
           if (dh) detail += ` and drinks ${dh} HP back`;
@@ -681,16 +720,20 @@ export function stepBout(S, choice0, choice1) {
           target.sprays++; addTrait(foe, 'Sprays When Disturbed');
           detail += `; ${target.c.name} sprays it in the eyes for ${hurt(by, scaleHp(TRAIT.spray, target.stats.damageMultiplier))}`;
         }
-        if (move.effect === 'venom') {
+        if (move.effect === 'venom' && target.venom) {
+          detail += `; ${target.c.name} is already poisoned`;
+        } else if (move.effect === 'venom') {
           target.venom = { damage: venomOf(S, by, target, move), left: move.duration, name: move.name, moveId: move.id, tier: move.tier };
           detail += ' and poisons for two turns';
           if (s.t === 'platymeris') { target.blind = true; addTrait(by, 'Spits'); }
-        } else if (move.effect === 'weaken') {
+        } else if (move.effect === 'heckle' && hp[foe] > 0) {
+          if (!target.heckled) { target.heckled = move.heckle; detail += `; ${target.c.name} only wants to fight now`; }
+        } else if (move.effect === 'weaken' && takes) {
           target.weaken = 1 - (1 - move.weaken) * scalesOf(target); detail += ' and weakens the next attack';
         } else if (move.effect === 'egg' && !target.egg && hp[foe] > 0) {
           target.egg = { damage: eggOf(s, move), left: move.hatch, name: move.name, moveId: move.id, tier: move.tier };
           laid = move.hatch; detail += ' and leaves an egg behind';
-        } else if (move.effect === 'jam' && target.lastSpecial && hp[foe] > 0) {
+        } else if (move.effect === 'jam' && takes && target.lastSpecial && hp[foe] > 0) {
           const lost = target.moves.find((m) => m.id === target.lastSpecial), until = target.turn + 1 + move.jam;
           if (lost) {
             target.readyAt[lost.id] = Math.max(target.readyAt[lost.id] || 0, until);
@@ -722,15 +765,18 @@ export function stepBout(S, choice0, choice1) {
       target.spines = 0;
       s.weaken = 1;
       if (hit && move.id !== 'basic' && target.t === 'sphaerocoris') { s.weaken = 1 - TRAIT.smell; addTrait(foe, 'Nasty Smell'); }
-      if (move.effect === 'guard') { const coiled = s.t === 'helicopsyche'; s.guard = coiled ? Math.max(move.guard, TRAIT.caseGuard) : move.guard; s.guardLeft = s.t === 'umbonia' ? 2 : 1; if (coiled) addTrait(by, 'Coiled Case'); detail += coiled ? ' and coils into its case' : ' and raises a guard'; }
-      if (move.effect === 'spines') { s.spines = move.spines; detail += ' and raises its spines'; }
+      if (move.effect === 'guard' && takes) { const coiled = s.t === 'helicopsyche'; s.guard = coiled ? Math.max(move.guard, TRAIT.caseGuard) : move.guard; s.guardLeft = s.t === 'umbonia' ? 2 : 1; if (coiled) addTrait(by, 'Coiled Case'); detail += coiled ? ' and coils into its case' : ' and raises a guard'; }
+      if (move.effect === 'spines' && takes) { s.spines = move.spines; detail += ' and raises its spines'; }
       detail = bounced ? `bounces off ${target.c.name} and comes straight back for ${back}${detail}`
         : hit ? `deals ${dmg} damage${critical ? ' (CRITICAL!)' : ''}${detail}`
-          : `misses${move.effect === 'guard' ? ' but raises a guard' : move.effect === 'spines' ? ' but raises its spines' : ''}`;
+          : move.effect === 'jump' ? 'jumps the gun. False start, and nothing happens'
+            : detail ? detail
+            : `misses${move.effect === 'guard' && takes ? ' but raises a guard' : move.effect === 'spines' && takes ? ' but raises its spines' : ''}`;
     }
 
     target.bounce = 0; target.parry = 0;
     s.prev = move.id;
+    if (move.effect === 'burst') { s.burst = true; hp[by] = hp[foe] > 0 ? 0 : 1; detail += hp[by] ? `. ${s.c.name} somehow hangs on at 1 HP` : `. ${s.c.name} is spent`; }
     if (encore && hit) detail += '; the judge has seen that one';
     const eff = hit && !bounced && dmg > 0 && !s.c.plain && !target.c.plain && !raftNeutral(s, target, move.moveType || s.ty) ? edge(move.moveType || s.ty, target.ty) : 0;
     rounds.push({
@@ -744,16 +790,25 @@ export function stepBout(S, choice0, choice1) {
       ...(parried ? { parried } : {}),
       ...(shattered ? { shattered } : {}),
       ...(surged ? { surged } : {}),
-      ...(interrupted ? { interrupted } : {}),
+      ...(faded ? { faded } : {}),
+      ...(startled ? { startled } : {}),
       ...(laid ? { laid } : {}),
       ...(jammed ? { jammed } : {}),
       ...(eventTraits.length ? { traits: [...eventTraits] } : {}),
       line: `${s.c.name} ${surged ? 'SURGES with' : thrown ? 'throws a DODGEBALL with' : mulligan ? (s.c.rule === 'mulligan' ? 'takes a mulligan and uses' : 'says that one did not count, and retakes') : 'uses'} ${move.name}: ${detail}.${spots()}`,
     });
     pop(foe); if (back) pop(by); bursts(); rest();
+    if (dashTo !== null && hp[by] > 0 && canSwap(S, by, dashTo)) {
+      const oldName = s.c.name;
+      performSwap(S, by, dashTo);
+      const ns = S.side[by];
+      rounds.push({ by, type: 'move', effect: 'swap', moveId: 'swap', ability: move.name, tier: 0, hit: true, critical: false, dmg: 0, healed: 0, swapTo: dashTo,
+        fighter: { species: ns.c.species, name: ns.c.name, level: ns.lvl, evo: ns.c.evo || 0, style: ns.c.style || null },
+        hp: [...hp], maxHp: [...maxHp], turn, ownTurn: ns.turn, round: roundNo, line: `${oldName} hits and runs. In comes ${ns.c.name}!` });
+    }
   }
 
-  side[0].parry = 0; side[1].parry = 0; side[0].bounce = 0; side[1].bounce = 0;
+  for (const q of side) Object.assign(q, { parry: 0, bounce: 0, dead: null });
   if (S.party) {
     for (const k of [0, 1]) if (S.party[k]?.[S.active[k]]) S.party[k][S.active[k]].hp = Math.max(0, hp[k]);
     for (const k of [0, 1]) if (hp[k] <= 0 && S.allowKoSwap?.[k]) {

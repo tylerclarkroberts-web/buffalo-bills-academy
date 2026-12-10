@@ -54,17 +54,12 @@ test('all 5 Coach Deb Pugh guided drills complete cleanly when following the pro
     assert.equal(v0.kind, 'spar');
     assert.equal(v0.spar.coach.done, false);
 
-    if (lesson.id === 'surge') {
-      assert.equal(v0.spar.coach.target, 'interrupt');
-      stepSparSession(s, 'interrupt');
-      assert.equal(s.S.side[0].grit, 3);
-      const v1 = buildSparBoutView(s);
-      assert.equal(v1.spar.coach.target, 'surge');
-      assert.ok(v1.surge);
-      stepSparSession(s, 'surge:capstone');
-    } else {
-      assert.ok(v0.spar.coach.target);
-      stepSparSession(s, v0.spar.coach.target);
+    // Follow the prompt; a drill with a roll in it (Pierce can miss) says so and asks again.
+    let v = v0;
+    for (let tries = 0; tries < 3 && !s.done; tries++) {
+      assert.ok(v.spar.coach.target, `${lesson.id}: ${v.spar.coach.text}`);
+      if (v.spar.coach.target === 'surge') { assert.ok(v.surge); stepSparSession(s, 'surge:basic'); } else stepSparSession(s, v.spar.coach.target);
+      v = buildSparBoutView(s);
     }
 
     assert.equal(s.done, true, `expected drill ${lesson.id} to complete`);
@@ -97,14 +92,14 @@ test('explainSparMath documents DEF mitigation, Pierce Def-cap, 2x/0.5x type mat
   assert.match(pierceMath.dodgeLine, /pierces Def.*tests SPD/);
 });
 
-test('all 6 unlocked moves are available by default at level 10, while custom subsets still work in free spar', () => {
+test('all 5 unlocked moves are available by default at level 10, while custom subsets still work in free spar', () => {
   const fullYou = fighterFromPen({ species: 'pyrops', name: 'Full Lantern', level: 10 }, { level: 10 });
   const them = pickDummyFor('pyrops', 'even', 10);
   const fullSess = createSparSession({ you: fullYou, them, seed: 'spar:full-deck' });
   const fullView = buildSparBoutView(fullSess);
-  assert.deepEqual(fullView.moves.map((m) => m.id), ['basic', 'technique', 'coverage', 'capstone', 'parry', 'interrupt']);
+  assert.deepEqual(fullView.moves.map((m) => m.id), ['basic', 'technique', 'coverage', 'capstone', 'signature']);
 
-  const customMoves = ['basic', 'capstone', 'parry', 'interrupt'];
+  const customMoves = ['basic', 'capstone', 'signature'];
   const you = fighterFromPen({ species: 'pyrops', name: 'Lantern Lab', level: 10 }, {
     level: 10,
     battle: { stance: 'aggressive', moves: customMoves },
@@ -112,7 +107,7 @@ test('all 6 unlocked moves are available by default at level 10, while custom su
   const s = createSparSession({ you, them, seed: 'spar:custom-deck' });
   const v = buildSparBoutView(s);
   assert.deepEqual(v.moves.map((m) => m.id), customMoves);
-  stepSparSession(s, 'interrupt');
+  stepSparSession(s, 'signature');
   assert.equal(s.S.round, 1);
   assert.ok(s.S.rounds.length >= 1);
 });

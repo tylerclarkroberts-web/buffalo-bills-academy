@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BY_ID, ROSTER, LEVEL_CAP } from '../../../server/engine/creatures.js';
 import { TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
-import { LOADOUT_MAX, battleFor, movesFor, coachMovesFor } from '../../../server/engine/bug-combat.js';
+import { LOADOUT_MAX, battleFor, movesFor } from '../../../server/engine/bug-combat.js';
 import { line as fightLine } from '../../../server/engine/bout.js';
 import {
   LOANERS,
@@ -39,7 +39,7 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
   const [youId, setYouId] = useState(() => defaultBugId && pool.some((p) => p.id === defaultBugId) ? defaultBugId : (realBugs[0]?.id || LOANERS[0].id));
   const sparPool = useMemo(() => ROSTER.filter((x) => x.id !== 'steeze'), []);
   const pickedPen = useMemo(() => {
-    const found = pool.find((p) => p.id === youId);
+    const found = pool.find((p) => String(p.id) === String(youId)); // a <select> hands back the id as text
     if (found) return found;
     if (typeof youId === 'string' && youId.startsWith('sp:')) {
       const sp = BY_ID[youId.slice(3)];
@@ -58,7 +58,7 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
   const [autoClock, setAutoClock] = useState(false);
 
   const cornerMoves = useMemo(
-    () => [...movesFor(pickedPen.species, youLevel, pickedPen.legacyAbilities || 0, pickedPen.evo || 0), ...coachMovesFor(pickedPen.species)],
+    () => movesFor(pickedPen.species, youLevel, pickedPen.legacyAbilities || 0, pickedPen.evo || 0),
     [pickedPen.species, youLevel, pickedPen.legacyAbilities, pickedPen.evo],
   );
   const defaultCornerMoves = useMemo(
@@ -287,7 +287,7 @@ export default function Spar({ b, reduced, sound, onSound, defaultBugId = null, 
                       disabled={!m.unlocked}
                       aria-pressed={active}
                       onClick={() => toggleCornerMove(m.id)}
-                      className={`btn small spar-move-pill${active ? ' on' : ' ghost'}${m.coach ? ' coach' : ''}`}
+                      className={`btn small spar-move-pill${active ? ' on' : ' ghost'}`}
                       data-test={`spar-deck-${m.id}`}
                       title={m.unlocked ? m.description : `Unlocks at level ${m.level}`}
                     >
