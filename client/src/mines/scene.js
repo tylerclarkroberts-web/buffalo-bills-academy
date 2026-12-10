@@ -27,7 +27,6 @@ import { wildAt } from '../../../server/engine/wild-roam.js';
 
 export const TILE = 2.2, WALL_H = 2.6, EYE = 1.35, RADIUS = 0.38, TURN = 2.3;
 const BUG_GLOW = 1.6; // a bug billboard's own light at rest
-const LAMP_BEAT_S = 1 / 12; // the headlamp's sputter, dips and jitter change at most this often, whatever the frame rate
 
 // How each shaft looks, in elevator order (Shaft 7, Shaft 13): deeper is darker and blood-red.
 // `rock` multiplies the grey speckle in the wall and floor textures. The acid stays green in Shaft 7 and turns red in Shaft 13. How far you
@@ -135,8 +134,8 @@ function disposeMeshes(root, textures = true) {
 }
 
 export class MineScene {
-  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, localStart, reduceMotion = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
-    this.flicker = reduceMotion ? 0 : flicker; this.lampPower = lampPower; this.sputter = 0; // v79: the day's lantern
+  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, localStart, reduceMotion = false, lowFlash = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
+    this.flicker = flicker; this.lampPower = lampPower; this.lowFlash = lowFlash;
     this.maze = maze; this.onNear = onNear; this.onStep = onStep;
     this.stalker = stalker || null; this.bugGuide = bugGuide || null; this.faun = faun || null; this.heeshee = heeshee || null; this.shake = 0; this.heesheeNear = 0; this.localStart = localStart ?? Date.now(); this.reduce = reduceMotion; this.onDread = onDread; this.onEvent = onEvent;
     const r = rng(maze.grid.length * 7919 + maze.pool.x * 31 + maze.pool.y);
@@ -153,7 +152,7 @@ export class MineScene {
     this.scene.add(this.camera);
     this.ambientLight = new THREE.AmbientLight(look.ambient, look.ambientI * ambient); this.scene.add(this.ambientLight);
     this.base = { fogNear: 2.5, fogFar, lampReach, ambient: this.ambientLight.intensity }; // what Horror Night darkens from
-    this.lamp = new THREE.PointLight(look.lamp, 18, lampReach, 1.6);
+    this.lamp = new THREE.PointLight(look.lamp, 16 * lampPower, lampReach, 1.6);
     this.camera.add(this.lamp);
 
     const { grid, size } = maze;
@@ -1021,43 +1020,25 @@ export class MineScene {
       this.camera.rotation.z += (Math.random() - 0.5) * 0.035 * s;
       this.shake = Math.max(0, this.shake - dt * 3.2);
     }
-    const dread = this.dreadLevel || 0;
-    const hee = this.heesheeNear || 0;
-
-    // The lamp's moods are rolled on a fixed beat and held, not every frame: rolled per frame they strobed at the screen's
-    // refresh rate (worst on a fast screen on Dead Man's Dig). The chances are the old 60 fps ones, per beat.
-    // A dip stays the blink it always was (about two frames), not a whole beat.
-    if (this.sputter > 0) this.sputter -= dt;
-    if (this.dipLeft > 0) this.dipLeft -= dt;
-    this.lampBeat = (this.lampBeat || 0) - dt;
-    if (this.lampBeat <= 0) {
-      this.lampBeat = LAMP_BEAT_S;
-      const chance = (perFrame) => Math.random() < 1 - (1 - Math.min(1, perFrame)) ** (LAMP_BEAT_S * 60);
-      if (!this.reduce && chance(0.004 + dread * 0.02)) { this.dipLeft = 0.035; this.dipBy = -10 - dread * 4; }
-      // v79: rough days sputter. Now and then the lantern stutters for a beat; on Dead Man's Dig it nearly goes out.
-      const fl = this.flicker;
-      if (fl && this.sputter <= 0 && chance(fl * 0.006)) this.sputter = 0.15 + Math.random() * 0.55 * fl;
-      const sput = this.sputter > 0 ? (Math.random() < 0.5 ? -6 - 9 * fl * Math.random() : -2 * Math.random()) : 0;
-      const jitter = fl ? (Math.random() - 0.5) * 2.4 * fl : 0;
-      let heeFlicker = 0;
-      if (hee > 0.12 && !this.reduce) {
-        if (chance(0.08 + hee * 0.35)) heeFlicker = -8 - 14 * hee * Math.random();
-        else heeFlicker = (Math.random() - 0.5) * 3 * hee;
-      }
-      this.lampMood = sput + jitter + heeFlicker;
-      this.introDim = Math.random() < 0.4 ? 0.12 : 0.65;
+    let lampLevel = 16;
+    if (!this.reduce && !this.lowFlash) {
+      lampLevel += this.flicker * 0.65 * Math.sin(now / 1450);
+      lampLevel -= 1.2 * Math.max(this.dreadLevel || 0, this.heesheeNear);
+      if (this.introDim) lampLevel -= 1.2;
     }
-    this.lamp.intensity = Math.max(1.2, (16 + Math.sin(now / 90) * 0.6 + this.lampMood + (this.dipLeft > 0 ? this.dipBy : 0)) * this.lampPower); // a tired headlamp (more tired when he's near)
-    if (this.introFlicker && !this.reduce) this.lamp.intensity *= this.introDim;
+    const night = this.horror;
+    // Keep enough light to navigate even when the beam is too weak to drive off the crew.
+    if (night?.target) lampLevel *= 1 - night.dark * (0.62 - 0.45 * night.lamp);
+    const lampTarget = lampLevel * this.lampPower;
+    this.lamp.intensity += (lampTarget - this.lamp.intensity) * (1 - Math.exp(-dt * 3.5));
 
-    if (this.horror?.target) this.lamp.intensity = Math.max(0.25, this.lamp.intensity * (0.08 + 0.92 * this.horror.lamp)); // Horror Night: it barely holds on
-    if (this.purpleLight) { // it breathes, slower than the acid does
-      const k = this.reduce ? 0 : Math.sin(now / 620);
-      this.purpleLight.intensity = (this.purpleCalls ? 24 : 18) + k * 7; this.purpleEye.scale.setScalar(1 + k * 0.25);
+    if (this.purpleLight) { // a slow breath
+      const k = this.reduce ? 0 : Math.sin(now / 1100);
+      this.purpleLight.intensity = (this.purpleCalls ? 24 : 18) + k * 2; this.purpleEye.scale.setScalar(1 + k * 0.12);
       if (this.purpleRing) { const c = this.reduce ? 0.5 : (now / 1800) % 1; this.purpleRing.scale.setScalar(1 + c * 0.35); this.purpleRing.material.opacity = this.reduce ? 0.35 : 0.45 * (1 - c); }
     }
-    this.poolLight.intensity = this.deposits && !this.hasPoolTarget ? 0 : this.acidIn ? 11 + (this.reduce ? 0 : Math.sin(now / 380) * 4) : 1.6;
-    if (this.horror?.target) this.poolLight.intensity *= 0.65; // the acid still glows (the liquid itself is unlit and unfogged), it just lights less of the tunnel
+    this.poolLight.intensity = this.deposits && !this.hasPoolTarget ? 0 : this.acidIn ? 11 + (this.reduce ? 0 : Math.sin(now / 1000) * 0.85) : 1.6;
+    if (night?.target) this.poolLight.intensity *= 1 - night.dark * 0.35;
     if (this.acidIn && !this.reduce) this.poolTex.offset.set(now / 9000, now / 13000);
     if (this.door) { const k = this.reduce ? 0.7 : 0.55 + 0.25 * Math.sin(now / 700); this.door.seamMat.opacity = k; this.doorLight.intensity = 1.2 + k; }
     for (const d of this.drops) {
@@ -1108,11 +1089,9 @@ export class MineScene {
       const g = mesh.group, there = m.state !== 'gone' && m.dist < fog.far + 2.5;
       g.visible = there;
       if (!there) continue;
-      // out of your gaze they are not quite there: the odd frame they're missing
-      if (!m.seen && !this.reduce && !h.flicker.calm && Math.random() < 0.06) g.visible = false;
       g.position.set(m.x, m.moving && !this.reduce ? Math.abs(Math.sin(now / 170 + m.id)) * 0.03 : 0, m.z);
       g.rotation.y = m.facing;
-      mesh.head.rotation.z = m.tilt + (!m.seen && !this.reduce && Math.random() < 0.04 ? (Math.random() - 0.5) * 0.7 : 0);
+      mesh.head.rotation.z = m.tilt;
       // faces don't fog out, but they do fade with distance and when the lamp drops: a pale smile, then just the smile
       const shade = Math.max(0.18, (1 - m.dist / (fog.far + 3)) * (0.45 + 0.55 * h.lamp));
       for (const mat of mesh.mats) { mat.opacity = m.alpha; if (mat.map) mat.color.setScalar(Math.min(1, shade + 0.25)); else if (mat.isMeshBasicMaterial) mat.color.setRGB(0.81 * shade, 0.78 * shade, 0.7 * shade); }

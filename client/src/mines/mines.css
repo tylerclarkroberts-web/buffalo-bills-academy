@@ -5,16 +5,14 @@ body.in-mines { background: #020402; }
   position: fixed; inset: 0; overflow: auto; background: radial-gradient(ellipse at 50% 30%, #0a1a06 0%, #020402 70%);
   color: var(--g); font-family: 'VT323', 'JetBrains Mono', monospace; font-size: 22px; line-height: 1.25;
   text-shadow: 0 0 6px rgba(125,255,58,.45);
-  animation: m-on .7s steps(6) both;
+  animation: m-on .35s ease-out both;
 }
-@keyframes m-on { from { filter: brightness(3) blur(3px); opacity: 0; } to { filter: none; opacity: 1; } }
+@keyframes m-on { from { opacity: 0; } }
 /* Keep the fixed dialogue in the viewport even when the shift report was scrolled. */
 .mines.has-foreman { animation: none; overflow: hidden; }
 .mines * { box-sizing: border-box; }
 .crt { pointer-events: none; position: fixed; inset: 0; z-index: 50;
-  background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.75) 100%);
-  animation: m-flick 4s infinite steps(1); }
-@keyframes m-flick { 0%, 96%, 100% { opacity: 1; } 97% { opacity: .82; } 98% { opacity: .95; } }
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.75) 100%); }
 .m-dim { color: var(--g2); opacity: .8; text-shadow: none; }
 .m-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--g3); background: rgba(2,4,2,.85); }
 .m-brand { letter-spacing: .12em; }
@@ -51,7 +49,7 @@ body.in-mines { background: #020402; }
 
 /* Tight, one-screen welcome: no page scroll on phone (390x844) or desktop (1280x800, 1024x663). */
 .mines:has(.m-intro) { overflow: hidden; display: flex; flex-direction: column; }
-.mines:has(.m-intro) > div:not(.crt) {
+.mines > div:has(> .m-intro) {
   flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
 }
 .m-intro {
@@ -259,7 +257,7 @@ body.in-mines { background: #020402; }
 .m-result.o-diamonds .m-art { color: #b8f3ff; text-shadow: 0 0 8px rgba(184,243,255,.7); }
 .m-result.o-dud { filter: saturate(.4); }
 .m-result.o-fossil .m-art { color: #f0b24a; text-shadow: 0 0 8px rgba(240,178,74,.55); }
-@media (prefers-reduced-motion: reduce) { .mines, .crt, .glitch::before, .glitch::after, .geiger.hot, .m-result.jackpot .m-pay { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mines, .glitch::before, .glitch::after, .geiger.hot, .m-result.jackpot .m-pay { animation: none !important; } }
 .m-top > * { white-space: nowrap; }
 .m-result .hazard-bar { justify-self: stretch; }
 @media (max-width: 560px) { .m-shaft { display: none; } .m-top { padding: 10px 12px; font-size: 18px; } .m-right { gap: 8px; } }
@@ -518,18 +516,17 @@ body.in-mines { background: #020402; }
 @keyframes m-horror-banner { 0% { opacity: 0; } 15% { opacity: .9; } 80% { opacity: .9; } 100% { opacity: 0; } }
 .m-flash-btn { font-size: .8em; opacity: .75; }
 .m-scare { position: absolute; inset: 0; z-index: 35; pointer-events: none; display: grid; place-items: center; overflow: hidden;
-  background: radial-gradient(circle, rgba(0,0,0,.2), rgba(0,0,0,.85)); animation: m-scare-bg .9s ease-out forwards; }
-.m-scare-face { width: min(78vw, 70vh); height: auto; filter: contrast(1.15); animation: m-scare-lunge .9s cubic-bezier(.2,1.6,.4,1) forwards; }
-@keyframes m-scare-lunge { 0% { transform: scale(.15) rotate(-6deg); opacity: 0; } 12% { transform: scale(1.35) rotate(3deg); opacity: 1; } 22% { transform: scale(1.18) rotate(-2deg); } 75% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
-@keyframes m-scare-bg { 0% { background-color: rgba(255,255,255,.55); } 8% { background-color: rgba(0,0,0,0); } 100% { opacity: 0; } }
-.m-scare.calm { animation: m-scare-fade .9s ease forwards; background: rgba(0,0,0,.6); }
-.m-scare.calm .m-scare-face { animation: m-scare-fade .9s ease forwards; transform: scale(1.05); }
+  background: radial-gradient(circle, rgba(0,0,0,.2), rgba(0,0,0,.85)); animation: m-scare-fade .9s ease forwards; }
+.m-scare-face { width: min(78vw, 70vh); height: auto; filter: contrast(1.15); animation: m-scare-lunge .9s ease-out forwards; }
+@keyframes m-scare-lunge { from { transform: scale(.75); } to { transform: scale(1.18); } }
+.m-scare.calm { background: rgba(0,0,0,.6); }
+.m-scare.calm .m-scare-face { animation: none; }
 @keyframes m-scare-fade { 0% { opacity: 0; } 25% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; } }
 .m-play.m-shake .m-canvas { animation: m-shake .42s linear; }
-@keyframes m-shake { 10% { transform: translate(-9px, 5px); } 25% { transform: translate(8px, -6px); } 40% { transform: translate(-6px, -4px); } 55% { transform: translate(5px, 6px); } 75% { transform: translate(-3px, 2px); } 100% { transform: none; } }
+@keyframes m-shake { 20% { transform: translate(-3px, 2px); } 45% { transform: translate(2px, -1px); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .m-play.m-shake .m-canvas { animation: none; }
-  .m-scare, .m-scare .m-scare-face { animation: m-scare-fade .9s ease forwards; transform: none; }
+  .m-scare .m-scare-face { animation: none; }
 }
 @media (max-width: 720px) { .m-horror-banner { font-size: 16px; } }
 
@@ -547,9 +544,7 @@ body.in-mines { background: #020402; }
 @media (prefers-reduced-motion: reduce) { .m-bug-back.shaken { animation: none; } }
 
 /* Legendary stick insect: pre-battle intro. Tight on a phone, no page scroll. */
-.m-stick-intro { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); pointer-events: auto; color: #f4ead6; text-align: center; overflow: hidden; background: rgba(0,0,0,.35); }
-.m-stick-flicker { position: absolute; inset: 0; background: #000; opacity: .45; animation: m-stick-flick 1.1s steps(2, end) infinite; pointer-events: none; }
-@keyframes m-stick-flick { 0%, 70% { opacity: .2; } 10%, 40% { opacity: .7; } 25% { opacity: .05; } 85% { opacity: .55; } }
+.m-stick-intro { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); pointer-events: auto; color: #f4ead6; text-align: center; overflow: hidden; background: rgba(0,0,0,.44); }
 .m-stick-line { position: relative; margin: 0; max-width: 22rem; font: 600 15px/1.35 ui-sans-serif, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; text-shadow: 0 1px 8px #000; }
 .m-stick-title { position: relative; max-width: 22rem; padding: 14px 16px; border: 1px solid rgba(232,200,120,.75); background: rgba(8,6,4,.92); box-shadow: 0 0 24px rgba(0,0,0,.6); }
 .m-stick-kicker { margin: 0 0 6px; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: #e8c878; }
@@ -560,7 +555,6 @@ body.in-mines { background: #020402; }
   .m-stick-title h2 { font-size: 18px; }
   .m-stick-line { font-size: 13px; }
 }
-@media (prefers-reduced-motion: reduce) { .m-stick-flicker { animation: none; opacity: .35; } }
 /* The Bug Gym: an overworked or juiced guide, in the HUD. */
 .m-gym { color: #ffb37a; font-size: .8em; margin-top: 2px; letter-spacing: .04em; }
 .m-fossil-carry { color: #f0b24a; font-size: .8em; margin-top: 2px; letter-spacing: .04em; }
@@ -633,8 +627,8 @@ body.in-mines { background: #020402; }
 @keyframes m-urgent { 50% { box-shadow: 0 0 18px rgba(255,74,74,.6); } }
 @media (prefers-reduced-motion: reduce) { .m-urgent { animation: none; } }
 
-.m-ambush-flash { position: absolute; inset: 0; z-index: 34; pointer-events: none; background: radial-gradient(circle, rgba(255,244,180,.85), rgba(140,255,70,.45)); animation: m-ambush-flash .52s ease-out forwards; }
-.m-ambush-flash.calm { background: rgba(140,255,70,.24); animation: none; opacity: .8; }
-@keyframes m-ambush-flash { 0% { opacity: 1; } 35% { opacity: .65; } 100% { opacity: 0; } }
+.m-ambush-flash { position: absolute; inset: 0; z-index: 34; pointer-events: none; background: radial-gradient(circle, transparent 26%, rgba(140,255,70,.24)); animation: m-ambush-flash .52s ease forwards; }
+.m-ambush-flash.calm { animation: none; opacity: .5; }
+@keyframes m-ambush-flash { 0%, 100% { opacity: 0; } 40% { opacity: 1; } }
 .m-ambush-tag { color: #ffd84a; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .m-ambush-flash { animation: none; opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .m-ambush-flash { animation: none; opacity: .5; } }

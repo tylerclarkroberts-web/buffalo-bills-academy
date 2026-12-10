@@ -188,6 +188,7 @@ button.barn-heal { font-size: 10px; }
 .farm-inspect { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 44px; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .farm-inspect:hover, .farm-inspect:focus-visible { background: rgba(150,190,70,.14); }
 .farm-inspect:focus-visible { outline: 2px solid #b8d06a; outline-offset: -2px; }
+.farm-actions { display: grid; gap: 2px; }
 .farm-row .btn { min-height: 44px; }
 .farm-row .barn-thumb { width: 44px; height: 36px; }
 .farm-name { display: grid; min-width: 0; gap: 2px; }

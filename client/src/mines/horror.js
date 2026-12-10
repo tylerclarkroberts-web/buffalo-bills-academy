@@ -41,36 +41,30 @@ export class ScareGate {
 
 // ---------- the headlamp ----------
 /**
- * The lamp once the lights are out: 0..1, a multiplier on its usual brightness. Mostly a weak, wobbly glow; now
- * and then it stutters (rapid on/off) or drops out almost completely for a moment. `calm` (reduce flashing, or
- * prefers-reduced-motion) keeps it dim and wobbly but never strobes: changes are slow and it never goes out.
+ * The beam after lights-out. A slow dip can weaken it enough for the crew to stay in sight.
+ * The calmer setting eases to a steady beam.
  */
-export const CALM_FLOOR = 0.42;
+const STEADY_LAMP = 0.64;
 export class Flicker {
-  constructor({ calm = false, rand = Math.random } = {}) { this.calm = calm; this.rand = rand; this.t = 0; this.event = null; this.wait = 2 + rand() * 3; this.v = 0.7; }
+  constructor({ calm = false, rand = Math.random } = {}) { this.calm = calm; this.rand = rand; this.t = 0; this.event = null; this.wait = 3 + rand() * 3; this.v = STEADY_LAMP; }
   step(dt) {
     this.t += dt;
-    const r = this.rand;
-    const base = 0.62 + 0.1 * Math.sin(this.t * 1.7) + 0.06 * Math.sin(this.t * 4.3 + 1);
-    let target = base;
-    if (this.event) {
-      const e = this.event; e.left -= dt;
-      if (e.kind === 'out') target = e.level;
-      else if (e.kind === 'stutter') target = Math.floor(this.t * 14) % 2 ? 0.08 : base;
-      else if (e.kind === 'dip') target = e.level;
-      if (e.left <= 0) { this.event = null; this.wait = 1.2 + r() * 4.5; }
-    } else if ((this.wait -= dt) <= 0) {
-      const k = r();
-      this.event = this.calm ? { kind: 'dip', level: CALM_FLOOR + 0.08 * r(), left: 0.9 + r() * 1.4 }
-        : k < 0.4 ? { kind: 'out', level: 0.02 + r() * 0.06, left: 0.12 + r() * 0.6 }
-          : k < 0.75 ? { kind: 'stutter', left: 0.25 + r() * 0.5 } : { kind: 'dip', level: 0.25, left: 0.4 + r() * 0.8 };
-    }
+    let target = STEADY_LAMP;
     if (this.calm) {
-      // never faster than a slow fade (well under three changes a second) and never below the floor
-      const k = 1 - Math.exp(-dt * 2.2);
-      this.v = Math.max(CALM_FLOOR, this.v + (target - this.v) * k);
-    } else this.v = target + (r() - 0.5) * 0.06;
-    return Math.max(0, Math.min(1, this.v));
+      this.event = null;
+      this.wait = 3;
+    } else {
+      const r = this.rand;
+      if (this.event) {
+        this.event.left -= dt;
+        if (this.event.left <= 0) { this.event = null; this.wait = 4 + r() * 5; }
+      } else if ((this.wait -= dt) <= 0) {
+        this.event = { level: 0.26 + r() * 0.10, left: 1.1 + r() * 0.7 };
+      }
+      target = this.event?.level ?? STEADY_LAMP + 0.05 * Math.sin(this.t * 1.4);
+    }
+    this.v += (target - this.v) * (1 - Math.exp(-dt * 2.7));
+    return this.v;
   }
 }
 

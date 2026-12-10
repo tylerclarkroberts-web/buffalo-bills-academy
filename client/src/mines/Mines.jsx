@@ -277,7 +277,7 @@ export default function Mines() {
       setPhase('intro');
       if (v.pending) {
         const lostLine = v.fossilLost ? (v.fossilLost === 'amber' ? 'That lump of amber in your coat stayed at the bottom of Shaft 13.' : 'That slab of shale in your coat stayed at the bottom of Shaft 13.') : null;
-        setLecture(lostLine ? { ...v.pending, lines: [...(v.pending.lines || []), lostLine] } : v.pending);
+        setLecture(lostLine ? { ...v.pending, lostLine } : v.pending);
       }
     }
   }
@@ -328,7 +328,7 @@ export default function Mines() {
   return (
     <div className={`mines${lecture ? ' has-foreman' : ''}`}>
       <div className="crt" aria-hidden="true" />
-      <div inert={lecture ? '' : undefined} aria-hidden={!!lecture || undefined}>
+      <div inert={!!lecture} aria-hidden={!!lecture || undefined}>
         <header className="m-top">
           <button className="m-link" disabled={starting || leaving} onClick={leave}>◄ SURFACE</button>
           <span className="m-brand">ACID MINE CO.<span className="m-dim m-shaft"> · {(phase === 'play' && office?.shafts.find((s) => s.id === shift?.shaft) || going)?.name || 'SHAFT 7'}</span></span>
@@ -957,7 +957,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const b = geigerBars(path, 48, facing);
         if (b !== lastBars) { lastBars = b; setBars(b); }
       },
-      stalker, bugGuide, faun, heeshee, localStart: shift.localStart, reduceMotion: reduce,
+      stalker, bugGuide, faun, heeshee, localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
       depth: dark, ...light, lampPower: tier ? Math.min(1.15, Math.max(0.7, tier.lamp)) : 1,
       onDread: (level) => { dreadEl.current?.style.setProperty('--dread', level.toFixed(2)); },
       onEvent: (e, id) => {
@@ -987,7 +987,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           const hm = sceneRef.current?.heeshee; const pos = sceneRef.current?.pos;
           if (hm && pos) audio?.heesheeNoise({ kind: ['breath', 'click', 'warble'][Math.floor(Math.random() * 3)], dist: Math.hypot(pos.x - hm.x, pos.y - hm.z), pan: panOf(pos.x, pos.y, sceneRef.current.yaw, hm.x, hm.z), vol: 0.55 });
         }
-        if (e === 'heeshee-freeze') { /* feathers snap; the lamp already flickers */ }
+        if (e === 'heeshee-freeze') { /* feathers snap; the lamp already dims */ }
         if (e === 'heeshee-lunge') audio?.heesheeNoise({ kind: 'warble', dist: 1.2, pan: 0, vol: 0.8 });
         if (e === 'heeshee-steal') {
           stolenRef.current = true; setStolen(true); showBugMenu(false);
@@ -1143,7 +1143,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       const ask = wildAskRef.current || stickIntroRef.current; if (!ask) return;
       wildRetryAt.set(ask.id, Date.now() + retryMs); wildAskRef.current = null; setWildAsk(null);
       stickIntroRef.current = null; setStickIntro(null);
-      scene.introLook = false; scene.introFlicker = false;
+      scene.introLook = false; scene.introDim = false;
       if (scene.heldWild === ask.id) scene.heldWild = null;
     };
     const meetWild = async (id, bug, at) => {
@@ -1172,7 +1172,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       finishStickIntro: () => {
         const intro = stickIntroRef.current, held = intro && scene.wilds.get(intro.id);
         stickIntroRef.current = null; setStickIntro(null);
-        scene.introLook = false; scene.introFlicker = false;
+        scene.introLook = false; scene.introDim = false;
         if (held) {
           wildAskRef.current = { id: held.id, species: held.species, level: held.level, stray: held.stray, legendary: true, at: Date.now() + (scene.clockSkew || 0) };
           setWildAsk(wildAskRef.current);
@@ -1454,7 +1454,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const toggleFlash = () => {
     const v = !lowFlashRef.current; lowFlashRef.current = v; setLowFlash(v);
     try { localStorage.setItem(LOW_FLASH_KEY, v ? '1' : '0'); } catch { /* private mode */ }
-    if (sceneRef.current?.horror) sceneRef.current.horror.flicker.calm = v;
+    const scene = sceneRef.current;
+    if (scene) scene.lowFlash = v;
+    if (scene?.horror) scene.horror.flicker.calm = v;
   };
 
   // geiger clicks: they land at random like the real thing, on average every 1400 ms at one bar down to every 60 ms
@@ -1610,7 +1612,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     </div>
     {bugMenu && !doom && !battle && <BugOrders current={bugOrder} onPick={giveOrder} onClose={() => showBugMenu(false)} />}
     {healMenu && !doom && !battle && !guideOut && <HealKit kit={kit} onPick={applyHeal} onClose={() => setHealMenu(false)} />}
-    {stickIntro && !doom && !battle && <StickIntro short={stickIntro.short} onDone={() => wildActs.current?.finishStickIntro()} onScratch={() => audio?.stickScratch()} onFlicker={(on) => { if (sceneRef.current) sceneRef.current.introFlicker = on; }} />}
+    {stickIntro && !doom && !battle && <StickIntro short={stickIntro.short} onDone={() => wildActs.current?.finishStickIntro()} onScratch={() => audio?.stickScratch()} onDim={(on) => { if (sceneRef.current) sceneRef.current.introDim = on; }} />}
     {wildAsk && !stickIntro && !doom && !battle && <WildPrompt wild={wildAsk} bugsRef={wildBugs} onFight={(bug) => wildActs.current?.fight(bug)} onLeave={() => wildActs.current?.leave()} />}</>
   );
 }
