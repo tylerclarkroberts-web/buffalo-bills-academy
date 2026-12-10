@@ -1,7 +1,7 @@
 // The ring. Every bug fight plays here: a Barn bout, a mine battle, or a replay of either. The server decides each
 // blow; this stages them (boutFx.js has the timeline and the drawing) with HP bars, callouts and sounds. While a
 // fight is live, the panel under the ring lines up your bug's next moves; nothing else here can change a result.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { money } from '../util.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { planBout, locate, drawBout, styleOf, STYLES, EFFECT_COLOR, introLine, verdictLine } from './boutFx.js';
@@ -440,7 +440,8 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
   // the line the fight opened at (your chance): named on the favourite's side, on neither when it is even
   const mine = Math.round((bout.line ?? 0.5) * 100), fav = mine === 50 ? -1 : mine > 50 ? 0 : 1;
   const skip = () => { clock.current.vt = plan.total + 1; };
-  useEffect(() => {
+  // Open the ring before the catch card, including when a finished catch arrives on reconnect.
+  useLayoutEffect(() => {
     const el = dialog.current; el.showModal();
     return () => el.close();
   }, []);
@@ -606,7 +607,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
         {done && bout.spar && sparCoach?.done && onSparNext && <button type="button" className="btn small" onClick={onSparNext} data-test="spar-next-done">Next drill →</button>}
         {done && <button ref={closeButton} className={`btn small${fainted ? ' ghost' : ''}`} onClick={onClose} data-test="bout-close">{bout.spar ? 'Back to Spar' : fainted ? 'Later' : closeLabel}</button>}
       </div>
-      {showFacts && <FactCard species={bout.them.species} bug={{ ...bout.them, ...(bout.over?.shiny ? { shiny: true, style: { ...(bout.them?.style || {}), shiny: true } } : {}) }} caught caughtId={bout.over?.caughtId} caughtJar={bout.over?.caughtJar} name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
+      {showFacts && <FactCard species={bout.them.species} bug={{ ...bout.them, ...(bout.over?.shiny ? { shiny: true, style: { ...(bout.them?.style || {}), shiny: true } } : {}) }} caught renameId={bout.over?.caughtId} caughtJar={bout.over?.caughtJar} name={bout.over?.caught || bout.them.name} onClose={() => setFactsDismissed(true)} reduced={reduced} />}
     </dialog>
   );
 }

@@ -12,6 +12,7 @@ import { healChime, podBlip, drill } from './chime.js';
 import { drawBug } from '../barn/sprite.js';
 import { uncannyOf } from '../barn/botchedArt.js';
 import { BY_ID, STAGE_CAPS } from '../../../server/engine/creatures.js';
+import { evolutionName } from '../../../server/engine/bug-nicknames.js';
 import EvoBadge, { stageName } from '../barn/evoBadge.js';
 import './bugcenter.css';
 
@@ -244,14 +245,18 @@ function Moment({ evolved, before, after, held }) {
   const to = evolved.stage || 1, from = to - 1;
   const learned = (after?.abilities || []).filter((m) => m.unlocked && !(before?.abilities || []).find((o) => o.name === m.name && o.unlocked)).map((m) => m.name);
   const hp = before && after && before !== after && before.maxHp && after.maxHp ? [before.maxHp, after.maxHp] : null;
-  const back = BACK(evolved.name);
+  const sameForm = after?.id === evolved.id && (after?.evo ?? after?.style?.evo) === to;
+  const botched = evolved.botched ?? (sameForm ? after.botched ?? after.style?.botched : null);
+  const afterStyle = { ...(after?.style || before?.style), evo: to, botched };
+  const name = evolutionName(evolved.name, { botched });
+  const back = BACK(name);
   return (
     <div className="bc-moment" data-test="bc-reveal" lang="en">
-      <EvoBadge evo={to} botched={evolved.botched} test="bc-stage" />
+      <EvoBadge evo={to} botched={botched} test="bc-stage" />
       <div className="bc-moment-pair">
         <figure><Still species={evolved.species} style={(before || after)?.style} level={evolved.levelBefore} plain label={`${evolved.name} before`} /><figcaption>{stageName(from)}</figcaption></figure>
         <span className="bc-moment-arrow" aria-hidden="true">→</span>
-        <figure className="now"><Still species={evolved.species} style={evolved.botched ? { ...(after?.style || before?.style), evo: to, botched: evolved.botched } : after?.style || before?.style} level={evolved.levelAfter} label={`${evolved.name}, ${stageName(to)}`} /><figcaption>{stageName(to)}</figcaption></figure>
+        <figure className="now"><Still species={evolved.species} style={afterStyle} level={evolved.levelAfter} label={`${name}, ${stageName(to)}`} /><figcaption>{stageName(to)}</figcaption></figure>
       </div>
       <p className="bc-moment-name"><span lang="ja">{back.ja}</span><small>{back.en}</small></p>
       <dl className="bc-moment-stats" data-test="bc-moment-stats">
