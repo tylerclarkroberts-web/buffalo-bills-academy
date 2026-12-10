@@ -448,7 +448,9 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <p className="elh-keys" data-en={`NEW ROUND IN ${info.cd}`}>{english ? `NEW ROUND IN ${info.cd}` : `NUEVA RONDA EN ${info.cd}`}</p>
           </div>
         )}
-        {m === 'error' && <div className="elh-card"><p>This door needs WebGL, and this browser said no.</p></div>}
+        {m === 'error' && <div className="elh-card" data-test="elhalo-error">{/webgl/i.test(mode.msg || '')
+          ? <p>This door needs WebGL, and this browser said no.</p>
+          : <><p>This door is jammed on our end. Your browser did nothing wrong.</p><p className="elh-keys">{mode.msg}</p></>}</div>}
       </div>
     </div>
   );
