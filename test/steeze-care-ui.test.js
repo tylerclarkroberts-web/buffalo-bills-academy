@@ -1,4 +1,4 @@
-// STEEZE's barn care row keeps Feed, Play and Discuss politics; ordinary species show Feed and Play plus Unruly.
+// STEEZE's barn care row keeps Feed, Play and Discuss politics; ordinary species show Feed and Play plus Energy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,11 +9,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const barn = fs.readFileSync(path.join(root, 'client/src/barn/Barn.jsx'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'client/src/barn/barn.css'), 'utf8');
 
-test('the barn care row labels STEEZE through careLabel, and keeps Feed/Play + Unruly for everyone else', () => {
+test('the barn care row labels STEEZE through careLabel, and keeps Feed/Play + Energy for everyone else', () => {
   assert.match(barn, /import \{ isSteeze, careLabel, steezeCareLine \} from '..\/..\/..\/server\/engine\/steeze.js'/);
   assert.match(barn, /const ACT = \{ feed: \['Feed', 'free'\], play: \['Play', 'free'\] \}/);
   assert.match(barn, /isSteeze\(pen\.species\) \? \['feed', 'play', 'clean'\] : Object\.keys\(ACT\)/);
-  assert.match(barn, /data-test="need-unruly"/);
+  assert.match(barn, /data-test="need-energy"/);
   assert.match(barn, /careLabel\(k, pen.species\)/);
   assert.match(barn, /steeze-acts/);
   assert.match(barn, /steezeCareLine\(action, cared.species\)/);

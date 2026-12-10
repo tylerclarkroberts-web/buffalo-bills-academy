@@ -8,7 +8,7 @@ import { money } from '../util.js';
 import { SignIn } from '../Home.jsx';
 import { goToMines } from '../App.jsx';
 import { BY_ID, LEVEL_CAP, formOf } from '../../../server/engine/creatures.js';
-import { STANCES, LOADOUT_MAX, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
+import { STANCES, LOADOUT_MAX } from '../../../server/engine/bug-combat.js';
 import { drawEgg, drawFossil } from './draw.js';
 import { drawBug, drawGrave, youngForm } from './sprite.js';
 import { voice, sfx, setSound } from './sfx.js';
@@ -25,6 +25,8 @@ import { DEX_ORDER, DEX_TIERS } from './dexOrder.js';
 import Dizzy from './Dizzy.jsx';
 import Circuit from './Circuit.jsx';
 import Gym from './Gym.jsx';
+import StatSheet from './StatSheet.jsx';
+import { statRows } from './bugStats.js';
 import Trades from './Trades.jsx';
 import Spar from './Spar.jsx';
 import { LORE, loreLine } from '../../../server/engine/lore.js';
@@ -212,8 +214,8 @@ function Farm({ stable, busy, act, take, setMsg }) {
 
 /** What the ? button says in each room: the rules the screens themselves no longer spell out. */
 const HELP = {
-  stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'Fed and Mood count in a fight: the lower one is its condition. Unruly comes from Gym strain or roids and slows mine pace.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Injured bugs resting in a stall recover 10% HP an hour (20% while Fed is 70+); starvation pauses rest.', 'Store food packs a lunch (auto-heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Combat tab picks your 4 active ring moves (from 4 species + 2 coach moves) and auto stance. Attack & Defense directly scale hit damage (2× crushes / ½× weak by move type), while Speed sets hit rate and tie-break order.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
-  gym: ['Cardio and sparring are honest: a little power for good, no side effects.', 'A Double Shift builds power faster but drains mood and adds strain. Strain makes a bug unruly.', 'Roids make a bug far stronger and wreck its mood. The power fades as the roid load wears off.', 'Unruly bugs drag their feet in the mines and balk. A juiced bug may go into a roid rage and kill a wild bug it knocks out before you can jar it.', 'Cool Down & Stretch flushes roid load and strain faster. Both fade on their own, slowly.'],
+  stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'The Stats tab has every number a bug has. Tap one to see what it does and how to change it.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Injured bugs resting in a stall recover 10% HP an hour (20% while Fed is 70+); starvation pauses rest.', 'Store food packs a lunch (auto-heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Combat tab picks your 4 active ring moves (from 4 species + 2 coach moves) and auto stance. Attack & Defense directly scale hit damage (2× crushes / ½× weak by move type), while Speed sets hit rate and tie-break order.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
+  gym: ['One workout a day. Every workout spends Energy, a mine shift as your guide takes a little, and it comes back 30 a day.', 'Cardio, Sparring and Double Shift build Training: damage it keeps as long as it works out. A week off and it starts to slip.', 'A bug under 30 Energy is tired: slow in the mines and slow to act in a fight.', 'Roids make a bug far stronger and wreck its Mood. The edge fades as the Juice wears off.', 'A juiced bug stops listening: it wastes turns flexing in a fight, balks in the mines, and may go into a roid rage and kill a wild bug it knocks out before you can jar it.', 'Cool Down & Stretch flushes Juice and gives Energy back.'],
   ring: ['A Grudge Match is you against another player: up to three bugs each, even money or none.', 'A bout is one bug against one bug. The line sets the stakes.', 'One fight at a time. A challenge waits if they are already in the ring.', 'The winner takes the pot. A knockout goes to the Bug Center.'],
   spar: ['Zero-risk practice under Coach Deb Pugh: no bug faints, no lunches are spent, and no XP or money changes hands.', 'Rounds resolve simultaneously by Priority (+2 Duck & Counter, +1 Cheap Shot) and Speed — test off-type 2× coverage and inspect Math.', '⚡ Grit (3 pips) unlocks Grit Surge (100% hit, 1.45× power). Favoured % simulates 400 auto bouts; move % shows live damage & crit odds.'],
   circuit: ['Beat the stops in order. A win pays battle XP and a one-time purse; a loss pays nothing.', 'Legendary bugs turn up in the mine a few times a year, one of each in the whole Academy.', 'Circuit bugs are lightly drilled, with stronger foes, condition and gear at leader, boss and judge stops. Bring a type edge or a level.', 'After eight ribbons come the Fairgrounds: four judges, then the Grand Champion. The champion is a copy of the bug that last won the circuit. Take the rosette and yours defends it.', 'A stop marked ! is an errand: somebody wants something. Bring it and they pay. None of them are needed.', 'Your first ribbon and your first card each put something on the wall of My House.', 'Some stops hold a rare wild bug. Knock it out and you get five throws of a jar, as in the mine.', 'Every leader hands over a prize with the ribbon. Prizes work in circuit fights only.', 'Each area has a feature presentation after its ribbon: a one-of-a-kind bug with its own trick. Beat it for its card. You never have to.', 'Beaten stops can be fought again with any of your bugs for battle XP and $0 purse.', 'After ribbon 2, the next four areas can be won in any order. Each ribbon you hold makes the ones you left tougher.', 'Leaders field their bugs one after another. Health carries over between rounds, and a bug that loses sits out the rest.', 'When a leader gives their tell, their big move is next: line up a guard.'],
@@ -281,7 +283,7 @@ function Bugdex({ seen, pin = [], kept = [] }) {
   </div>;
 }
 
-const PANES = [['card', 'Card'], ['gear', 'Gear'], ['combat', 'Combat'], ['notes', 'Bug Ledger']];
+const PANES = [['card', 'Card'], ['stats', 'Stats'], ['gear', 'Gear'], ['combat', 'Combat'], ['notes', 'Bug Ledger']];
 const WHERE = { ring: 'in the ring', circuit: 'on the circuit', mines: 'in the mines' };
 const PART_NOTE = {
   lamp: 'Peeks next pool acid in mines',
@@ -293,8 +295,8 @@ const USE_COOLDOWN = { food: 15 * 60e3, clean: 30 * 60e3, mood: 30 * 60e3, feede
 
 function itemEffect(x) {
   if (!x) return '';
-  if (x.slot === 'gear') return `+${+(x.gear * 100).toFixed(1)}% hit dmg`;
-  if (x.slot === 'defense') return `-${+(x.defense * 100).toFixed(1)}% hit dmg taken`;
+  if (x.slot === 'gear') return `+${+(x.gear * 100).toFixed(1)}% damage`;
+  if (x.slot === 'defense') return `−${+(x.defense * 100).toFixed(1)}% damage taken`;
   if (x.slot === 'toy') return `+${x.xp} XP/d · +${x.mood} Play mood`;
   if (x.slot === 'part') return PART_NOTE[x.part] || 'Mine mech fitting';
   if (x.use === 'food') return `+${x.food} Fed · +${x.heal}% HP lunch${x.days ? ` · +${x.days}d feeder` : ''}`;
@@ -400,15 +402,9 @@ const STANCE_SHORT = {
 };
 
 /** Combat: visible stats, stance, and active ring move loadout (up to 6 unlocked moves). */
-function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear }) {
+function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear, onStats }) {
   const [openMove, setOpenMove] = useState(null);
-  const c = pen.combat;
-  const cond = pen.condition ?? Math.min(...Object.values(pen.needs));
-  const atkPct = +(Number(pen.gearBonus || 0) * 100).toFixed(1);
-  const defPct = +(Number(pen.defenseBonus || 0) * 100).toFixed(1);
-  const gymDmg = +(Number(pen.gym?.power || 0) * 100).toFixed(1);
-  const gymHp = +(Number(pen.gym?.bulk || 0) * 100).toFixed(1);
-  const gearSummary = atkPct || defPct ? `${atkPct ? `+${atkPct}% atk` : ''}${atkPct && defPct ? ' · ' : ''}${defPct ? `-${defPct}% def` : ''}` : 'None';
+  const rows = statRows(pen, battle.stance); // the same totals the Stats tab breaks down, at the stance being edited
   const allMoves = [...(pen.abilities || []), ...(pen.coachMoves || [])];
   const equipped = battle.moves || allMoves.filter((m) => m.unlocked).map((m) => m.id).slice(0, LOADOUT_MAX);
   const toggleMove = (id) => {
@@ -421,18 +417,11 @@ function CombatPane({ pen, battle, draft, setDraft, save, busy, locked, onGear }
   };
   return <div className="bs-pane bs-combat" id="barn-panel-combat" role="tabpanel" aria-labelledby="barn-tab-combat">
     <dl className="bs-stats">
-      {[
-        ['HP', `${pen.hp}/${c.maxHp}`],
-        ['Stats', `${c.stats.atk}/${c.stats.def}/${c.stats.spd} (${statTotal(c.stats)})`],
-        ['Level dmg', `+${Math.round((c.damageMultiplier - 1) * 100)}%`],
-        ['Condition', `${cond}%`],
-        ['Gear', gearSummary],
-        ...(gymDmg || gymHp ? [['Gym', `${gymDmg ? `+${gymDmg}% dmg` : ''}${gymDmg && gymHp ? ' · ' : ''}${gymHp ? `+${gymHp}% HP` : ''}`]] : []),
-      ].map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="num">{v}</dd></div>)}
+      {['hp', 'damage', 'taken', 'speed'].filter((id) => rows[id]).map((id) => <div key={id}><dt>{rows[id].name}</dt><dd className="num">{rows[id].value}</dd></div>)}
     </dl>
     <p className="small muted bs-combat-note">
       {pen.lunch ? `🍱 ${pen.lunch.name} (+${pen.lunch.heal}% HP) · ` : ''}
-      <button className="linklike" type="button" onClick={onGear}>Equip gear →</button>
+      <button className="linklike" type="button" onClick={onStats} data-test="combat-stats">What these are made of →</button> · <button className="linklike" type="button" onClick={onGear}>Equip gear →</button>
     </p>
     <fieldset className="bs-stance" disabled={busy || locked}>
       <label>Auto stance<select value={battle.stance} onChange={(e) => setDraft({ ...battle, moves: equipped, stance: e.target.value })} data-test="battle-stance">{Object.values(STANCES).map((stance) => <option key={stance.id} value={stance.id}>{stance.name}</option>)}</select></label>
@@ -547,8 +536,8 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
       <span className="bs-rec num" data-test="bout-record" title="Ring record">{pen.record.w}W {pen.record.l}L{pen.record.d ? ` ${pen.record.d}D` : ''}</span>
       {pen.title && <span className="small barn-title">{pen.title}</span>}
       {pen.style?.evo === 1 && pen.style?.variety && <VarietyNote variety={pen.style.variety} short bare={!pen.botched && pen.species !== 'steeze'} />}
-      {pen.gym?.juiced ? <span className="bs-gym" data-test="barn-juiced" title={`Unruly ${pen.gym.unruly} · mine pace ${Math.round(pen.gym.mineSpeed * 100)}% · roid rage ${Math.round(pen.gym.rage * 100)}%`}>💉 JUICED · RAGE {Math.round(pen.gym.rage * 100)}%</span>
-        : pen.gym?.strain >= 40 ? <span className="bs-gym strain" data-test="barn-overworked">OVERWORKED</span> : null}
+      {pen.gym?.juiced ? <button type="button" className="bs-gym" onClick={() => setTab('stats')} data-test="barn-juiced">💉 JUICED · ROID RAGE {Math.round(pen.gym.rage * 100)}%</button>
+        : pen.gym?.tired ? <button type="button" className="bs-gym strain" onClick={() => setTab('stats')} data-test="barn-tired">TIRED</button> : null}
       {pen.evo > 0 && <EvoBadge evo={pen.evo} botched={pen.botched} test="barn-evo" />}
       {isExtinct(pen.species) && <span className="bs-extinct" data-test="barn-extinct">⛏ EXTINCT</span>}
       {pen.shiny && <span className="bs-shiny" data-test="barn-shiny">✦ SHINY</span>}
@@ -575,13 +564,12 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
         <div className="barn-needs">
           {Object.entries(NEED).map(([k, label]) => <div key={k} className={`barn-need${k === 'mood' && pen.gym?.juiced ? ' juiced' : ''}`} data-test={`need-${k}`}><span className="small">{label}</span><div className={`barn-bar ${pen.needs[k] < 30 ? 'low' : ''}`}><i style={{ width: `${pen.needs[k]}%` }} /></div><span className="small num barn-need-val">{pen.needs[k]}</span></div>)}
           {(() => {
-            const u = pen.gym?.unruly || 0;
-            const tone = u >= 50 ? 'bad' : u > 0 ? 'warn' : 'calm';
+            const e = pen.gym?.energy ?? 100;
             return (
-              <div className="barn-need" data-test="need-unruly">
-                <span className="small">Unruly</span>
-                <div className={`barn-bar unruly ${tone}`}><i style={{ width: `${Math.max(0, Math.min(100, u))}%` }} /></div>
-                <span className="small num barn-need-val">{u}</span>
+              <div className="barn-need" data-test="need-energy">
+                <span className="small">Energy</span>
+                <div className={`barn-bar ${pen.gym?.tired ? 'low' : ''}`}><i style={{ width: `${Math.max(0, Math.min(100, e))}%` }} /></div>
+                <span className="small num barn-need-val">{e}</span>
               </div>
             );
           })()}
@@ -594,13 +582,13 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
           <div className="barn-bar xp" role="progressbar" aria-label={`Level ${pen.level} progress`} aria-valuemin={0} aria-valuemax={pen.xpNext ? pen.xpNext - pen.xpThis : 1} aria-valuenow={pen.xpNext ? pen.xp - pen.xpThis : 1}><i style={{ width: `${pen.xpNext ? ((pen.xp - pen.xpThis) / (pen.xpNext - pen.xpThis)) * 100 : 100}%` }} /></div>
           {next && <span className="small muted">Learns {next.name} at level {next.level}</span>}
         </div>
-        {(pen.stallHeal || pen.feederUntil > b.serverNow || pen.lunch || atkItem || defItem || toyItem || partItem || jarCount > 0 || pen.gym?.power > 0 || pen.gym?.unruly > 0) && <p className="small barn-supplies">
+        {(pen.stallHeal || pen.feederUntil > b.serverNow || pen.lunch || atkItem || defItem || toyItem || partItem || jarCount > 0 || pen.gym?.power > 0) && <p className="small barn-supplies">
           {pen.stallHeal && <span className="barn-feeder" data-test="barn-stall-heal">{pen.stallHeal.paused ? '🛏️ Rest paused · feed it to recover' : `🛏️ Resting · +${pen.stallHeal.rate}% HP/hr${pen.stallHeal.wellFed ? ' (well-fed)' : ''}`}</span>}
           {pen.feederUntil > b.serverNow && <span className="barn-feeder" data-test="barn-feeder">🥣 Feeder until {new Date(pen.feederUntil).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · keeps needs full + 9 XP/d</span>}
           {pen.lunch && <span className="barn-feeder" data-test="barn-lunch">{lunchLabel(pen.lunch)}</span>}
-          {(pen.gym?.power > 0 || pen.gym?.unruly > 0) && <button type="button" className="barn-feeder barn-feeder-btn" onClick={onGym} data-test="barn-gym-summary">💪 Gym +{+(pen.gym.power * 100).toFixed(1)}% dmg · {Math.round(pen.gym.mineSpeed * 100)}% mine pace</button>}
-          {atkItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-atk">{atkItem.emoji} {atkItem.name} (+{+(atkItem.gear * 100).toFixed(1)}% atk)</button>}
-          {defItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-def">{defItem.emoji} {defItem.name} (-{+(defItem.defense * 100).toFixed(1)}% def)</button>}
+          {pen.gym?.power > 0 && <button type="button" className="barn-feeder barn-feeder-btn" onClick={onGym} data-test="barn-gym-summary">💪 Gym +{+(pen.gym.power * 100).toFixed(1)}% damage</button>}
+          {atkItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-atk">{atkItem.emoji} {atkItem.name} (+{+(atkItem.gear * 100).toFixed(1)}% damage)</button>}
+          {defItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-gear-def">{defItem.emoji} {defItem.name} (−{+(defItem.defense * 100).toFixed(1)}% damage taken)</button>}
           {toyItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-toy">{toyItem.emoji} {toyItem.name} (+{pen.toyXp} XP/d · +{pen.toyMood} Play)</button>}
           {partItem && <button type="button" className="barn-feeder barn-feeder-btn" onClick={() => setTab('gear')} data-test="barn-part">{partItem.emoji} {partItem.name} ({itemEffect(partItem)})</button>}
           {jarCount > 0 && <span className="barn-feeder" data-test="barn-jars">🫙 {jarCount} {jarCount === 1 ? 'jar' : 'jars'}</span>}
@@ -649,7 +637,8 @@ function Creature({ pen, b, stable, shop, now, busy, care, useItem, equipItem, m
         </div>
         {tab === 'notes' ? <Notes key={pen.species} bug={BY_ID[pen.species]} />
           : tab === 'gear' ? <GearPane pen={pen} stable={stable} shop={shop} busy={busy} equipItem={equipItem} />
-          : tab === 'combat' ? <CombatPane pen={pen} battle={battle} draft={draft} setDraft={setDraft} save={save} busy={busy} locked={!!b.openBout} onGear={() => setTab('gear')} />
+          : tab === 'combat' ? <CombatPane pen={pen} battle={battle} draft={draft} setDraft={setDraft} save={save} busy={busy} locked={!!b.openBout} onGear={() => setTab('gear')} onStats={() => setTab('stats')} />
+          : tab === 'stats' ? <StatSheet pen={pen} stance={battle?.stance} />
           : <div className="bs-pane bs-cardpane" id="barn-panel-card" role="tabpanel" aria-labelledby="barn-tab-card"><BugCard species={pen.species} bug={pen} /></div>}
       </div>
     </div>

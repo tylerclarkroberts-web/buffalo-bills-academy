@@ -102,14 +102,14 @@ test('each piece of gear does its one job, inside the caps', () => {
   assert.equal(workout('overwork', on('banana')).delta.mood, -10);
   assert.equal(workout('roids', on('banana')).delta.mood, -40, 'nothing fixes the vial');
   assert.equal(workout('clean', on('banana')).delta.mood, 6, 'gains are untouched');
-  // knee brace: Double Shift +18 strain and lifts past 90
-  assert.equal(workout('overwork', on('brace')).gym.strain, 18);
-  assert.throws(() => workout('overwork', {}, { strain: 95 }), /will not lift/);
-  assert.ok(workout('overwork', on('brace'), { strain: 95 }));
-  assert.throws(() => workout('overwork', on('brace'), { strain: 100 }), /will not lift/);
+  // knee brace: Double Shift costs 30 Energy, not 50, so it lifts with less left
+  assert.equal(workout('overwork', on('brace')).gym.energy, 70);
+  assert.throws(() => workout('overwork', {}, { energy: 40 }), /Too tired for Double Shift/);
+  assert.ok(workout('overwork', on('brace'), { energy: 40 }));
+  assert.throws(() => workout('overwork', on('brace'), { energy: 29 }), /Too tired for Double Shift: it takes 30 Energy/);
   // sweatband: Cool Down flushes 50% more
-  const cool = workout('cooldown', on('sweatband'), { roid: 80, strain: 80, at: 1000 }).gym;
-  assert.equal(cool.roid, 50); assert.equal(cool.strain, 80 - 52);
+  const cool = workout('cooldown', on('sweatband'), { roid: 80, energy: 20, at: 1000 }).gym;
+  assert.equal(cool.roid, 50); assert.equal(cool.energy, 20 + 45);
   // GLP-1: +5% HP (inside +10%), twice the fade, and it sulks
   assert.equal(gymView({ gear: on('glp1') }, 0).bulk, 0.05);
   assert.equal(gymView({ roid: 100, at: 0, gear: on('glp1') }, 0).bulk, 0.1, 'HP ceiling unchanged');

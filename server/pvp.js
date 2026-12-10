@@ -429,7 +429,7 @@ export class Pvp {
     const battle = this.battles.get(String(body.battleId || ''));
     if (isTurkeyLouse(battle?.wild?.species) && !turkeyLouseLive(this.now())) throw new GameError('Thanksgiving is over. The Turkey Louse slipped away.', 409);
     if (battle?.wild?.force) throw new GameError('This one is only here for you to see. It cannot be jarred.', 409);
-    if (battle?.wild && battle.a === player.id && battle.over?.rage) throw new GameError(`There is nothing left to jar. Your bug went berserk and crushed the ${battle.wild.name}.`, 409);
+    if (battle?.wild && battle.a === player.id && battle.over?.rage) throw new GameError(`There is nothing left to jar. Your bug saw red and crushed the ${battle.wild.name}.`, 409);
     if (!battle?.wild || battle.a !== player.id || !battle.over?.jars) throw new GameError(battle?.wild && battle.a === player.id && !battle.over ? 'Knock it out first. It is far too lively for a jar.' : 'It is gone.', 409);
     if (body.jar != null && !JAR_TIERS[String(body.jar)]) throw new GameError('No such jar.', 400);
     const chosenJar = body.jar != null ? String(body.jar) : (this.shop.pickDefaultJar?.(player.id) || 'jar');

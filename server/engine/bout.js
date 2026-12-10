@@ -37,6 +37,7 @@ const trainedOf = (c) => Math.max(0, Math.min(0.5, Number(c.trained) || 0));
 const gymOf = (c) => Math.max(0, Math.min(POWER_CAP, Number(c.gym) || 0));
 const bulkOf = (c) => Math.max(0, Math.min(0.2, Number(c.bulk) || 0));
 const slowOf = (c) => Math.max(0, Math.min(0.15, Number(c.slow) || 0));
+const flexOf = (c) => Math.max(0, Math.min(0.5, Number(c.flex) || 0)); // the Bug Gym: a juiced bug's chance to waste its turn flexing
 const ball = (s, turnNo) => s.c.rule === 'dodgeball' && turnNo % RULES.dodgeball.every === 0;
 
 /** Whether side `i`'s upcoming turn triggers its leader's house rule tell. */
@@ -520,6 +521,12 @@ export function stepBout(S, choice0, choice1) {
       s.readyAt[lostMove.id] = Math.max(s.readyAt[lostMove.id] || 0, s.turn + 2);
       rounds.push({ by, type: 'move', skipped: true, effect: lostMove.effect, moveType: lostMove.moveType || s.ty, moveId: lostMove.id, ability: lostMove.name, tier: lostMove.tier, hit: false, critical: false, dmg: 0, healed: 0, hp: [...hp], turn, ownTurn: s.turn, round: roundNo,
         line: `${s.c.name} was rattled out of its ${lostMove.name}!` });
+      continue;
+    }
+    // Juiced: now and then it stops to flex and the turn is gone. Never rolled for a clean bug, so its fights are unchanged.
+    if (flexOf(s.c) > 0 && R() < flexOf(s.c)) {
+      rounds.push({ by, type: 'move', skipped: true, flexed: true, effect: 'strike', moveType: s.ty, moveId: 'basic', ability: s.moves[0].name, tier: 0, hit: false, critical: false, dmg: 0, healed: 0, hp: [...hp], turn, ownTurn: s.turn, round: roundNo,
+        line: `${s.c.name} is not listening. It flexes at the crowd and loses the turn.` });
       continue;
     }
     if (s.c.botched === 'lazy' && R() < QUIRK.lazy.skip) {

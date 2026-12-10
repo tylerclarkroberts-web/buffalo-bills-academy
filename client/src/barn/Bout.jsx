@@ -556,7 +556,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
           {pos.phase === 'finish' && <strong className="bout-stamp end">{jarred ? 'CAUGHT!' : plan.ending === 'forfeit' ? 'TOWEL!' : plan.ending === 'ko' ? 'K.O.' : 'TIME!'}</strong>}
         </div>
         {toss && <Toss toss={toss} />}
-        {done && bout.rage && <div className={`bout-rage${reduced ? ' still' : ''}`} role="alert" data-test="bout-rage"><strong>ROID RAGE</strong><span>{bout.you.name} went berserk</span><small>The {bout.rage.killed} is not getting up. Ever.</small></div>}
+        {done && bout.rage && <div className={`bout-rage${reduced ? ' still' : ''}`} role="alert" data-test="bout-rage"><strong>ROID RAGE</strong><span>{bout.you.name} saw red</span><small>The {bout.rage.killed} is not getting up. Ever.</small></div>}
         {done && bout.jar && onJar && <Jar jar={bout.jar} jarOptions={bout.jarOptions} yours={bout.yours} level={bout.them.level} onJar={onJar} setToss={setToss} reduced={reduced} />}
       </div>
       <div className="bout-line" aria-live="polite" data-test="bout-line">{done ? <>

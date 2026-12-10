@@ -331,7 +331,7 @@ test('trade cards expose botched quirks and permanent gym fit while keeping need
     ...bPartner,
     evo: 2,
     botched: 'squeamish',
-    gym: { fit: 0.125, roid: 80, strain: 60, at: clock.now },
+    gym: { fit: 0.125, roid: 80, energy: 40, at: clock.now },
     stats: { hunger: { v: 12, at: clock.now }, mood: { v: 18, at: clock.now }, clean: { v: 9, at: clock.now } },
   });
   const view = trades.view('a');
@@ -342,5 +342,5 @@ test('trade cards expose botched quirks and permanent gym fit while keeping need
   assert.equal(offered.needs, undefined);
   assert.equal(offered.mood, undefined);
   assert.equal(offered.roid, undefined);
-  assert.equal(offered.strain, undefined);
+  assert.equal(offered.energy, undefined);
 });

@@ -18,7 +18,7 @@ import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isExtinct, fossi
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
-import { PATHS, GEAR, CREATINE_MS, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
+import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
 import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 
@@ -365,6 +365,7 @@ export class Barn {
     }
     for (const st of STATS) if (out.stats?.[st]) out.stats[st].at += late;
     for (const k of ['fedAt', 'dayXpAt', 'feederFrom', 'feederUntil']) if (out[k]) out[k] += late;
+    if (out.gym?.fitAt) out.gym.fitAt += late; // Training does not fade at the farm
     return stalled ? { ...out, benchedAt: now, ...(Number(out.healthLeft) < 100 && !out.faintedAt ? { healthAt: now } : {}) } : out;
   }
   /** Whether this stall bug can go to the farm now: hatched and living, not the partner, not away, sick, fainted or in a bout. */
@@ -804,6 +805,8 @@ export class Barn {
     dirty = this.saw(playerId, formsOf(pen)) || dirty; // the Bugdex: hatched, caught or evolved, its owner has met it
     const cap = capOf(pen);
     if (pen.stage === 'creature' && pen.cap !== cap) { pen.cap = cap; dirty = true; }
+    // Training earned before it could fade starts its clock the first time the bug is looked at, not at its last workout
+    if (pen.gym?.fit > 0 && !pen.gym.fitAt) { pen.gym = { ...pen.gym, fitAt: now, fitBest: Math.max(Number(pen.gym.fitBest) || 0, pen.gym.fit) }; dirty = true; }
     if (pen.stage === 'creature' && !isHeesheeHeld(pen)) {
       const before = pen.xp; const dies = this.deathAt(pen);
       if (!isSteeze(pen.species) && now >= dies) { pen.diedAt = dies; }
@@ -1053,6 +1056,14 @@ export class Barn {
 
   /** One bug's gym loads and what they do, now (all zeros for a bug that never trained). Pvp reads `rage` from here. */
   gymOf(pen) { return gymEffects(gymAt(pen?.gym, this.now())); }
+  /** A mine shift as the guide takes a little Energy from the partner (engine/gym.js GUIDE_ENERGY). It is never refused: a tired guide still walks, slowly. */
+  tireGuide(playerId, cost = GUIDE_ENERGY) {
+    const pen = this.penOf(playerId);
+    if (!pen || pen.stage !== 'creature' || pen.faintedAt) return;
+    const now = this.now(), at = gymAt(pen.gym, now), next = structuredClone(pen);
+    next.gym = { ...(pen.gym || {}), roid: at.roid, energy: Math.max(0, at.energy - cost), at: now }; // Training keeps its own clock
+    this.commitPen(playerId, next);
+  }
   /**
    * The Bug Gym (engine/gym.js): one session on one path for a living, standing bug. Needs move by the path's deltas
    * (re-based on the bug's own clock, as care does), XP fades by level, and the vial costs cash. Returns the barn view
@@ -1131,9 +1142,10 @@ export class Barn {
       if (!next.gymShort && gymReadyAt(next.gymLastAt) > now) { next.gymShort = true; note = gymReadyAt(next.gymLastAt, true) > now ? 'locked' : 'ready'; } // in it now: this lock is 12h
       else { next.gymCreatine = now; note = 'held'; }
     } else {
-      // settle the loads first, so the gear only counts from now (GLP-1's faster fade never runs backwards)
+      // settle Juice and Energy first, so the gear only counts from now (GLP-1's faster fade never runs backwards).
+      // Training keeps its own clock (fitAt), so it is left as stored.
       const at = gymAt(pen.gym, now), gearNow = Object.fromEntries(Object.entries(pen.gym?.gear || {}).filter(([, until]) => Number(until) > now));
-      next.gym = { ...(pen.gym || {}), ...(pen.gym ? at : {}), at: now, gear: { ...gearNow, [gear]: now + GEAR[gear].days * 86400e3 } };
+      next.gym = { ...(pen.gym || {}), ...(pen.gym ? { roid: at.roid, energy: at.energy } : {}), at: now, gear: { ...gearNow, [gear]: now + GEAR[gear].days * 86400e3 } };
       note = 'on';
     }
     this.commitPen(playerId, next);
