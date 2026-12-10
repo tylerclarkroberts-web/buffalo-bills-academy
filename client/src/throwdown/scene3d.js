@@ -373,7 +373,7 @@ export class ThrowdownScene {
 
   projectiles(dt) {
     const seen = new Set();
-    const COL = { acid: 0x9dff4a, boil: 0xffa23a, fog: 0xdff3ff, spark: 0x5af0ff, glow: 0xd8f060, dust: 0xf2e3c0, shriek: 0xfde047, bubble: 0x8fe3ff, spit: 0xb8f060, parcel: 0xc8955a, card: 0xf4f1ea, feather: 0x6b5a48 };
+    const COL = { acid: 0x9dff4a, boil: 0xffa23a, fog: 0xdff3ff, spark: 0x5af0ff, glow: 0xd8f060, dust: 0xf2e3c0, shriek: 0xfde047, bubble: 0x8fe3ff, spit: 0xb8f060, parcel: 0xc8955a, card: 0xf4f1ea, feather: 0x6b5a48, eink: 0xf4f3ee };
     for (const p of this.world.projectiles) {
       seen.add(p.id);
       const c = COL[p.kind] || 0xb8f060;

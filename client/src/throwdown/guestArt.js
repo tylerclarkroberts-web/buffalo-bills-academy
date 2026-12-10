@@ -6,6 +6,7 @@
 // `lean`, and the portrait is cropped from it in the browser.
 import * as THREE from 'three';
 import { GUEST_BY_ID } from '../../../server/throwdown/fighters.js';
+import { kindleArt } from './kindleArt.js';
 
 export const POSES = ['idle', 'punch', 'jump', 'hurt'];
 export const spriteOf = (sp) => GUEST_BY_ID[sp]?.look?.sprite || null;
@@ -67,6 +68,7 @@ const pose = (S, src, w, h) => ({ tex: src ? texture(src) : null, w: w / S.pxPer
 export function placeholderArt(sp) {
   const S = spriteOf(sp);
   if (!S) return null;
+  if (S.draw === 'kindle' && hasDom()) return kindleArt(S); // Geoff's Kindle is drawn here, so it never shows a silhouette
   const poses = {};
   for (const n of POSES) { const [w, h] = sizeOf(S, n); poses[n] = pose(S, hasDom() ? silhouette(S, n) : null, w, h); }
   return { ok: false, poses, portrait: hasDom() ? portraitPlaceholder(S) : '' };
@@ -126,6 +128,11 @@ export function loadGuestArt(sp) {
     if (S.draw && !hasDom()) { HAVE.set(sp, fallback); return fallback; } // Node tests: no canvas to draw on
     if (S.draw) { // a body drawn here, wearing the face from the game's own picture (never altered, only placed)
       const face = S.face ? await loadImage(S.face) : null;
+      if (S.draw === 'kindle') { // Geoff's Kindle: drawn here per pose, no picture involved (client/src/throwdown/kindleArt.js)
+        const art = kindleArt(S);
+        HAVE.set(sp, art);
+        return art;
+      }
       const c = drawFigure(S, face);
       const one = { tex: texture(c), w: c.width / S.pxPerUnit, h: c.height / S.pxPerUnit };
       const pc = canvas(256, 256); const [x, y, cw, ch] = S.portrait; pc.getContext('2d').drawImage(c, x, y, cw, ch, 0, 0, 256, 256);
