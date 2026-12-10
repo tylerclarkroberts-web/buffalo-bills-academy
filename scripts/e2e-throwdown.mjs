@@ -70,7 +70,10 @@ for (const S of SIZES.filter((s) => !process.env.ONLY || s.tag.includes(process.
   await p.click('[data-test=tt-play]');
   await p.waitForSelector('[data-test=tt-select]');
   check(await p.locator('[data-test=tt-tab-mine]').count() === 1, `${S.tag} select: your barn tab shows`);
+  check((await p.getAttribute('[data-test=tt-tab-all]', 'aria-selected')) === 'true', `${S.tag} select: opens on All fighters`);
+  await p.click('[data-test=tt-tab-mine]');
   check((await p.locator('[data-test=tt-tile]').count()) === 3, `${S.tag} select: three barn bugs`);
+  await p.click('[data-test=tt-tab-all]');
   for (let k = 0; k < S.stage; k++) await p.click('[data-test=tt-stage]');
   if (S.all) { await p.click('[data-test=tt-tab-all]'); await p.locator('[data-test=tt-tile]').nth(14).click(); }
   await p.waitForFunction(() => document.querySelectorAll('.tt-thumb-wait').length === 0, null, { timeout: 30000 }).catch(() => check(false, `${S.tag} select: every portrait renders`));

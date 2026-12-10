@@ -193,9 +193,13 @@ const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, i
 await ctx2.addCookies([{ name: cn, value: sid, url: B }]);
 const p2 = await ctx2.newPage();
 await p2.goto(B + '/throwdown');
-await p2.waitForSelector('.tt-rotate');
+await p2.waitForSelector('.tt-rotate', { state: 'attached' });
 await wait(800);
-check(await p2.evaluate(() => getComputedStyle(document.querySelector('.tt-rotate')).display !== 'none'), 'portrait: turn-your-phone prompt shows');
+check(await p2.evaluate(() => getComputedStyle(document.querySelector('.tt-rotate')).display === 'none'), 'portrait: the title is usable upright (no turn-your-phone cover)');
+await p2.click('[data-test=tt-play]'); await p2.waitForSelector('[data-test=tt-select]');
+check(await p2.evaluate(() => getComputedStyle(document.querySelector('.tt-rotate')).display === 'none'), 'portrait: the picker is usable upright (no turn-your-phone cover)');
+await p2.click('[data-test=tt-fight]'); await p2.waitForSelector('[data-test=tt-match]'); await wait(600);
+check(await p2.evaluate(() => getComputedStyle(document.querySelector('.tt-rotate')).display !== 'none'), 'portrait: the match asks you to turn the phone');
 await p2.screenshot({ path: `${OUT}/phone-390x844-portrait.png` });
 await ctx2.close();
 
