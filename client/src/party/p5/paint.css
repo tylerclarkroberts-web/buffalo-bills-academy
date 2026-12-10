@@ -86,7 +86,7 @@
 .hd-how p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; color: #1d1d22; }
 .hd-how-head { text-align: center; padding: 8px 0 0; }
 .hd-how-spaces, .hd-how-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.hd-how-spaces li, .hd-how-items li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.35; }
+.hd-how-spaces li, .hd-how-items li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.35;  color: #1d1d22; } /* the p5 skin sets white type on .hd; these lists sit on white cards */
 .hd-how-spaces i, .hd-how-items i { flex: 0 0 26px; height: 26px; display: grid; place-items: center; border: 2px solid #111; border-radius: 50%; font-style: normal; font-weight: 900; color: #111; background: #fff; }
 .hd-how-games { display: grid; gap: 6px; margin: 4px 0 10px; }
 .hd-how-game { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; align-items: center; text-align: left; padding: 6px; background: #f6f1e8; border: 2px solid #111; cursor: pointer; color: #111; }
