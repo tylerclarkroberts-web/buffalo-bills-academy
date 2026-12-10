@@ -4,7 +4,7 @@
 import { looks, shade } from '../avatar/genbust.js';
 import { animeHead } from './p5/anime.js';
 import { bugFrame, planOf, colourOf } from './p5/bug.js';
-import { paintedBug } from './p5/art.js';
+import { paintedBug, img as loadImg, lookOf } from './p5/art.js';
 import { backdrop, P5, shout } from './p5/style.js';
 import { spriteCanvas } from '../barn/sprite.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
@@ -13,7 +13,7 @@ export const TAU = Math.PI * 2;
 /** shade() for any colour: 6-digit hex is lightened/darkened, anything else comes back as it was. */
 export const tint = (c, f) => (/^#[0-9a-f]{6}$/i.test(c) ? shade(c, f) : c);
 // THE GFR Party house palette (see p5/style.js for what each colour is for). Names kept so every game picks it up.
-export const PAL = { ink: '#0b0b0d', paper: '#efe9de', sand: '#2a0f12', sand2: '#1a090b', clay: '#e5161d', clay2: '#a90d13', sage: '#26262c', teal: '#17d6e6', gold: '#ffd21f', gold2: '#c99a00', dusk: '#2a0b0e', night: '#0b0b0d', sky: '#e5161d', cream: '#ffffff', red: '#e5161d', green: '#36e08a', blue: '#22a6ff' };
+export const PAL = { ink: '#101430', paper: '#efe9de', sand: '#2a0f12', sand2: '#1a090b', clay: '#e5161d', clay2: '#a90d13', sage: '#26262c', teal: '#17d6e6', gold: '#ffd21f', gold2: '#c99a00', dusk: '#2a0b0e', night: '#101430', sky: '#e5161d', cream: '#ffffff', red: '#e5161d', green: '#36e08a', blue: '#22a6ff' };
 export const SEAT_COLORS = ['#e5161d', '#22a6ff', '#ff9f1c', '#36e08a'];
 
 export function rng(seed) { let a = (seed >>> 0) || 1; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -84,9 +84,19 @@ export class Juice {
 
 // ------------------------------------------------------------------ heads
 /** The player's head as a canvas: their anime character (see p5/anime.js). */
-export function headSprite(person, onReady) { // eslint-disable-line no-unused-vars
+export function headSprite(person, onReady) {
+  const look = lookOf(person);
   // Everyone is drawn as their anime character (traits from their own avatar); photos are never painted into games.
-  return animeHead(person);
+  if (look.kind === 'me') return animeHead(person);
+  // A picked character: their painting once it loads, a plain silhouette until then (and for good when none exists).
+  const c = document.createElement('canvas'); c.width = c.height = 192;
+  const x = c.getContext('2d');
+  x.fillStyle = '#3a3f66'; x.beginPath(); x.arc(96, 72, 44, 0, TAU); x.fill(); x.beginPath(); x.ellipse(96, 198, 84, 64, 0, 0, TAU); x.fill();
+  if (look.kind === 'bug') { const b = bugSprite(person?.bug); if (b) { x.clearRect(0, 0, 192, 192); x.drawImage(b, 14, 14, 164, 164); } return c; }
+  const im = loadImg(look.src);
+  const paint = () => { const s = Math.max(192 / im.naturalWidth, 192 / im.naturalHeight), dw = im.naturalWidth * s, dh = im.naturalHeight * s; x.clearRect(0, 0, 192, 192); x.drawImage(im, (192 - dw) / 2, (192 - dh) * 0.22, dw, dh); };
+  if (im.ok) paint(); else im.ready.then(() => { if (im.ok) { paint(); onReady?.(); } });
+  return c;
 }
 
 // ------------------------------------------------------------------ bugs

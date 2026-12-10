@@ -15,6 +15,8 @@ import { ITEM_ICON, MODE_LABEL, money, left, ordinal, FORK_LABEL } from './copy.
 import { sfx, buzz, SEAT_COLORS } from './kit.js';
 import { calhounSrc } from './p5/calhoun.js';
 import { TurnCutIn, Wipe } from './p5/Flourish.jsx';
+import { startPlan, nextSeen } from './playback.js';
+import { roster, DEFAULT_PICK } from '../../../server/party/roster.js';
 
 export const HATS = ['#6b4426', '#2b2b33', '#c9b28a', '#7a2f2a'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,6 +59,7 @@ function Lobby({ v, me, people, act, busy, err }) {
   const [copied, setCopied] = useState(false);
   const humans = v.seats.filter((s) => !s.bot).length;
   const canStart = v.isHost && v.seats.length >= 2 && (!v.settings.buyIn || humans >= 2);
+  const picks = roster(), mySeat = people[v.me], myPick = mySeat?.pick || DEFAULT_PICK;
   return (
     <div className="hd hd-paper" data-test="hd-lobby">
       <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
@@ -78,10 +81,25 @@ function Lobby({ v, me, people, act, busy, err }) {
               <div className="hd-seat-pic"><Head person={s} size={58} hat={s.hat} /><BugPic bug={s.bug} size={30} className="hd-seat-bug" /></div>
               <b>{s.name}{s.id === me.id ? ' (you)' : ''}</b>
               <small>{s.bot ? 'CPU cousin' : v.hostId === s.id ? 'Host' : 'Saddled up'}</small>
+              {s.pick && s.pick !== 'me' && <em className="hd-seat-pick">{picks.find((r) => r.id === s.pick)?.name}</em>}
             </div>
           ) : <div key={i} className="hd-seat empty"><span>Open seat</span></div>;
         })}
       </div>
+      {mine && (
+        <div className="hd-picker" data-test="hd-picker">
+          <p className="hd-label">Ride as</p>
+          <div className="hd-picker-grid">
+            {picks.map((r) => (
+              <button key={r.id} className={`hd-pick ${myPick === r.id ? 'on' : ''}`} disabled={busy} aria-pressed={myPick === r.id} onClick={() => act('pick', { pick: r.id }).then((x) => x && sfx.tap())} data-test="hd-pick" data-pick={r.id}>
+                <Head person={{ ...mySeat, pick: r.id }} size={40} />
+                <b>{r.name}</b>
+              </button>
+            ))}
+          </div>
+          <p className="hd-fine">{picks.find((r) => r.id === myPick)?.blurb}</p>
+        </div>
+      )}
       {v.settings.buyIn > 0 && <div className="hd-pot"><span className="hd-pot-label">Pot</span><b>{money(v.pot)}</b><small>{v.shares.map((x, i) => `${ordinal(i + 1)} ${Math.round(x * 100)}%`).join(' · ')}</small></div>}
       <div className="hd-lobby-actions">
         {!mine && <button className="hd-btn hd-primary hd-wide" disabled={busy || (v.settings.buyIn > (v.bankroll ?? 0))} onClick={() => act('join').then((x) => x && sfx.coin())} data-test="hd-join">{v.settings.buyIn ? `Join · ${money(v.settings.buyIn)} buy-in` : 'Join'}</button>}
@@ -114,22 +132,33 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   const queue = useRef([]), lastQueued = useRef(0), running = useRef(false), skipTok = useRef(0), waitTap = useRef(null);
   const seenKey = SEEN(v.code, me.id);
   const seen = () => { try { return Number(localStorage.getItem(seenKey)) || 0; } catch { return 0; } };
-  const markSeen = (n) => { try { if (n > seen()) localStorage.setItem(seenKey, String(n)); } catch { /* private */ } };
+  const markSeen = (n) => { try { const s = seen(), v = nextSeen(s, n); if (v !== s) localStorage.setItem(seenKey, String(v)); } catch { /* private */ } };
 
-  // First load: pick the starting picture and what to replay.
+  // First load: pick the starting picture and what to replay (playback.js). A long backlog, or a game you have never
+  // watched that is already under way, goes straight to where the board stands and offers the replay.
+  const [missed, setMissed] = useState(null);
+  const full = useRef(false); // a replay you asked for plays at full pace, seen or not
   useEffect(() => {
     if (disp) return;
-    const feed = g.feed || [], s = seen();
-    const startIdx = feed.findIndex((e) => e.n > s);
-    if (startIdx < 0) { put(truth); lastQueued.current = g.seq; return; }
-    let base = -1;
-    for (let i = startIdx - 1; i >= 0; i--) if (feed[i].snap) { base = i; break; }
-    if (feed[0]?.k === 'start' && startIdx === 0) { put(clone(feed[0].snap)); queue.current = feed.slice(0); }
-    else if (base >= 0) { put(clone(feed[base].snap)); queue.current = feed.slice(base + 1); }
-    else { const j = feed.findIndex((e, i) => i >= startIdx && e.snap); if (j < 0) { put(truth); lastQueued.current = g.seq; return; } put(clone(feed[j].snap)); queue.current = feed.slice(j + 1); }
+    const feed = g.feed || [], plan = startPlan(feed, seen(), { round: g.round });
+    if (plan.mode === 'truth') {
+      put(truth); lastQueued.current = g.seq;
+      if (plan.missed) { markSeen(g.seq); setMissed(plan); }
+      return;
+    }
+    put(clone(plan.base)); queue.current = plan.queue.slice();
     lastQueued.current = feed.length ? feed[feed.length - 1].n : 0;
     pump();
   }, []);
+  const replayMissed = () => {
+    const plan = missed?.replay; setMissed(null);
+    if (!plan) return;
+    full.current = true;
+    put(clone(plan.base)); queue.current = plan.queue.slice();
+    const feed = g.feed || [];
+    lastQueued.current = feed.length ? feed[feed.length - 1].n : 0;
+    pump();
+  };
   // New events from the server: queue them.
   useEffect(() => {
     if (!dispRef.current) return;
@@ -151,19 +180,20 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
     if (running.current) return;
     running.current = true; setPlaying(true);
     while (queue.current.length) {
-      const ev = queue.current.shift(), quick = ev.n <= seen() && ev.k !== 'start';
+      const ev = queue.current.shift(), quick = !full.current && ev.n <= seen() && ev.k !== 'start';
+      markSeen(ev.n); // marked as it starts, so walking out mid-animation costs at most this one event
       pace.current = queue.current.length > 12 ? 0.5 : 1;
       const tok = skipTok.current;
       try { await animate(ev, quick || queue.current.length > 40); } catch (e) { if (e !== SKIPPED) console.warn('hoedown playback', e); }
       if (tok !== skipTok.current) return; // Skip already put the board straight
-      markSeen(ev.n);
     }
+    full.current = false;
     running.current = false; setPlaying(false); setFx(null); setActor(null);
     put(truthRef.current);
   }
   const truthRef = useRef(truth); truthRef.current = truth;
   const vRef = useRef(v); vRef.current = v;
-  const skip = () => { skipTok.current += 1; queue.current = []; waitTap.current?.(); setFx(null); put(truthRef.current); markSeen(g.seq); running.current = false; setPlaying(false); setActor(null); };
+  const skip = () => { skipTok.current += 1; queue.current = []; waitTap.current?.(); setFx(null); put(truthRef.current); markSeen(g.seq); full.current = false; setMissed(null); running.current = false; setPlaying(false); setActor(null); };
 
   async function animate(ev, quick) {
     const d = clone(dispRef.current), name = (s) => people[s]?.name?.split(' ')[0] || 'Somebody';
@@ -350,7 +380,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         <button className="hd-link" onClick={() => navigate('/party')} aria-label="Back">←</button>
         <div className="hd-round"><b>Round {Math.min(g.round, g.rounds)}</b><span>/{g.rounds}</span>{g.lastCall && !done && <i className="hd-hot">Last call</i>}</div>
         <Countdown v={v} g={g} people={people} mySeat={mySeat} left={deadlineLeft} done={done} />
-        <button className={`hd-iconbtn ${overview ? 'on' : ''}`} onClick={() => setOverview(!overview)} aria-label="Whole map" data-test="hd-overview">⌖</button>
+        <button className={`hd-iconbtn hd-overview ${overview ? 'on' : ''}`} onClick={() => setOverview(!overview)} aria-pressed={overview} data-test="hd-overview"><span aria-hidden="true">⌖</span> Whole map</button>
         <Mute />
       </div>
       <div className="hd-stagewrap">
@@ -376,6 +406,15 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
       </div>
       <Strip people={people} disp={show} turnSeat={playing ? actor : turnSeat} mySeat={mySeat} />
       {/* controls */}
+      {missed && !playing && (
+        <Sheet title="While you were out" kicker={`${missed.missed} thing${missed.missed === 1 ? '' : 's'} happened`} data-test="hd-missed">
+          <p className="hd-sheet-line">The board is where it stands. Watch what you missed, or get on with it.</p>
+          <div className="hd-row">
+            {missed.replay && <button className="hd-btn hd-gold" onClick={replayMissed} data-test="hd-replay">Watch it</button>}
+            <button className="hd-btn hd-ghost" onClick={() => setMissed(null)} data-test="hd-missed-ok">Get on with it</button>
+          </div>
+        </Sheet>
+      )}
       {idle && !done && <Controls v={v} g={g} people={people} mySeat={mySeat} myTurn={myTurn} pend={pend} busy={busy} act={act} disp={show} setSheet={setSheet} sheet={sheet} live={live} skew={skew}
         startRun={async () => { const r = await act('play', { n: g.mg.n }); if (r?.forfeit) { await load(); return; } if (r?.seed != null) setRun({ seed: r.seed, id: r.id, n: r.n, restarts: r.restarts }); }} />}
       {idle && done && <Finale v={v} g={g} people={people} mySeat={mySeat} />}
@@ -469,7 +508,7 @@ function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setShee
 /** Who this round's mini game puts on screen, and which side you're on (birthday kid, Connor, Breiden's guitar). */
 export function worldFor(mg, people, mySeat) {
   if (!mg) return null;
-  const ppl = people.map((p, i) => ({ id: p.id, name: String(p.name || '').split(' ')[0], avatar: p.avatar, color: SEAT_COLORS[i], hat: HATS[i], seat: i, me: i === mySeat, bot: !!p.bot }));
+  const ppl = people.map((p, i) => ({ id: p.id, name: String(p.name || '').split(' ')[0], avatar: p.avatar, bug: p.bug, pick: p.pick, color: SEAT_COLORS[i], hat: HATS[i], seat: i, me: i === mySeat, bot: !!p.bot }));
   const w = { people: ppl };
   if (mg.id === 'spank') { w.role = mySeat === mg.bday ? 'kid' : 'chaser'; w.kid = mg.bday; }
   if (mg.id === 'holly') w.breiden = mg.breiden != null && mg.breiden === mySeat;

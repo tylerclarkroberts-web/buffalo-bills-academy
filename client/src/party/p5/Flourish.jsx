@@ -2,7 +2,7 @@
 // bust, and an ALL-OUT finish for big wins (the winners' busts slashed across a red/ink/paper burst with ransom type).
 import { useEffect, useRef, useState } from 'react';
 import { animeBust } from './anime.js';
-import { ART, castOf, img } from './art.js';
+import { ART, castOf, lookOf, img } from './art.js';
 import { P5, TAU, ransom, shout, burst, rays, halftone } from './style.js';
 
 const DPR = () => Math.min(3, window.devicePixelRatio || 1);
@@ -32,11 +32,11 @@ const EYE_Y = { connor: 0.2, breiden: 0.22 };
 /** IT'S YOUR TURN! — slides in for ~1.7 s, then calls onDone. The player's painted portrait, and their eyes in a strip. */
 export function TurnCutIn({ person, onDone, line = "IT'S YOUR TURN!" }) {
   useEffect(() => { const t = setTimeout(() => onDone?.(), 1800); return () => clearTimeout(t); }, []);
-  const key = castOf(person), url = ART.cast(key);
+  const look = lookOf(person), key = look.kind === 'me' ? castOf(person) : look.pick, url = look.full;
   const text = useCanvas((x, w, h) => { ransom(x, line, w / 2, h / 2, Math.min(h * 0.42, w / (line.length * 0.62)), { seed: 5, rot: 0, maxW: w * 0.92 }); }, [line]);
   const eyes = useRef(null);
   useEffect(() => {
-    const c = eyes.current; if (!c) return undefined; let live = true;
+    const c = eyes.current; if (!c || !url) return undefined; let live = true;
     const im = img(url);
     im.ready.then(() => {
       if (!live || !im.ok) return;
@@ -53,7 +53,7 @@ export function TurnCutIn({ person, onDone, line = "IT'S YOUR TURN!" }) {
     <div className="p5-cutin" aria-live="polite" data-test="p5-cutin">
       <div className="p5-cutin-eyes"><canvas ref={eyes} /></div>
       <div className="p5-cutin-band" />
-      <img src={url} alt="" className="p5-cutin-bust painted" decoding="async" />
+      {url && <img src={url} alt="" className="p5-cutin-bust painted" decoding="async" />}
       <canvas ref={text} className="p5-cutin-text" style={{ height: 96 }} role="img" aria-label={line} />
       <div className="p5-cutin-name">{person?.name || 'You'}</div>
     </div>
@@ -72,7 +72,7 @@ export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone
     const d = DPR(), r = c.getBoundingClientRect(), w = r.width, h = r.height; c.width = Math.round(w * d); c.height = Math.round(h * d);
     const x = c.getContext('2d'); x.scale(d, d);
     // painted portraits (vector busts until they load) over the painted ALL-OUT background
-    const busts = people.slice(0, 4).map((p) => ({ vec: animeBust(p, 200, 240, { mood: 'shout' }), pic: img(ART.cast(castOf(p))) }));
+    const busts = people.slice(0, 4).map((p) => ({ vec: animeBust(p, 200, 240, { mood: 'shout' }), pic: img(lookOf(p).full || ART.cast(castOf(p))) }));
     const back = img(ART.bg(bg)), backLo = img(ART.bgLo(bg));
     const shards = Array.from({ length: 46 }, (_, i) => ({ a: (i / 46) * TAU + Math.random() * 0.2, v: 300 + Math.random() * 700, s: 6 + Math.random() * 22, c: [P5.red, P5.paper, P5.ink][i % 3], r: Math.random() * TAU }));
     let raf = 0; const t0 = performance.now();

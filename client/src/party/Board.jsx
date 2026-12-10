@@ -5,11 +5,12 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BOARD, W, H, SPACE_R, LANDMARKS, RAILS, RIVER_RIDE, riverY } from '../../../server/party/board.js';
 import { SEAT_COLORS } from './kit.js';
-import { ART, headOf } from './p5/art.js';
+import { ART } from './p5/art.js';
+import { Face } from './bits.jsx';
 import { ZONE_TAG } from './copy.js';
 
 const S = BOARD.spaces;
-const INK = '#0b0b0d', PAPER = '#ffffff', RED = '#e5161d', GOLD = '#ffd21f', CYAN = '#17d6e6';
+const INK = '#101430', PAPER = '#ffffff', RED = '#e5161d', GOLD = '#ffd21f', CYAN = '#17d6e6', TRIM = '#d8b45a';
 
 /** A smooth path through points (Catmull-Rom → cubic Bézier). */
 function smooth(pts, closed) {
@@ -113,6 +114,7 @@ function Gate({ open }) {
       {open ? null : <g transform={`rotate(${ang + 90})`}><rect x="-34" y="-7" width="68" height="14" fill={PAPER} stroke={INK} strokeWidth="3" /><path d="M-30,-7 l10,14 M-14,-7 l10,14 M2,-7 l10,14 M18,-7 l10,14" stroke={RED} strokeWidth="5" /></g>}
       <g transform={`translate(${GATE_AT[0] - mx - 52},${GATE_AT[1] - my - 15}) rotate(-6)`}>
         <rect width="104" height="30" fill={open ? INK : RED} stroke={PAPER} strokeWidth="3" />
+        <rect x="3" y="3" width="98" height="24" fill="none" stroke={open ? TRIM : PAPER} strokeWidth="1.2" opacity=".8" />
         <text x="52" y="21" textAnchor="middle" fontFamily="Anton, Impact, sans-serif" fontSize="17" fill={open ? GOLD : PAPER} letterSpacing=".5">{open ? 'BRIDGE OPEN' : 'FLOODED'}</text>
       </g>
     </g>
@@ -126,6 +128,7 @@ function Plate({ x, y, label, rot = -5, small }) {
     <g transform={`translate(${x},${y}) rotate(${rot})`} className="hd-plate">
       <rect x={-w / 2 + 4} y={-fs + 2} width={w} height={fs + 14} fill={RED} />
       <rect x={-w / 2} y={-fs - 2} width={w} height={fs + 14} fill={INK} stroke={PAPER} strokeWidth="2.5" />
+      <rect x={-w / 2 + 3} y={-fs + 1} width={w - 6} height={fs + 8} fill="none" stroke={TRIM} strokeWidth="1.2" opacity=".85" />
       <text y={4} textAnchor="middle" fontFamily="Anton, Impact, sans-serif" fontSize={fs} fill={PAPER} letterSpacing=".6">{label.toUpperCase()}</text>
     </g>
   );
@@ -160,6 +163,7 @@ const Land = memo(function Land({ bridgeOpen }) {
         <g transform="translate(469,1203) rotate(-4)">
           <rect x="-74" y="-27" width="148" height="56" fill={RED} transform="translate(5,5)" />
           <rect x="-74" y="-27" width="148" height="56" fill={INK} stroke={PAPER} strokeWidth="3" />
+          <rect x="-70" y="-23" width="140" height="48" fill="none" stroke={TRIM} strokeWidth="1.4" opacity=".9" />
           <text y="-5" textAnchor="middle" fontFamily="Anton, Impact, sans-serif" fontSize="15" fill={GOLD} letterSpacing="1">BUFFALO BILL'S</text>
           <text y="20" textAnchor="middle" fontFamily="Anton, Impact, sans-serif" fontSize="23" fill={PAPER} letterSpacing="1.5">ACADEMY</text>
         </g>
@@ -205,7 +209,7 @@ function Piece({ seat, person, pos, at, all, active, hop, bump }) {
   return (
     <div className={`hd-piece p5 ${active ? 'active' : ''} ${at ? 'riding' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, zIndex: Math.round(y) + (active ? 2000 : 0), '--c': SEAT_COLORS[seat] }} data-test="hd-piece" data-seat={seat} data-pos={pos}>
       <span className="hd-piece-base" />
-      <div className="hd-piece-body" key={hop}><span className="hd-pchip"><img src={headOf(person)} alt="" draggable="false" /></span></div>
+      <div className="hd-piece-body" key={hop}><span className="hd-pchip"><Face person={person} /></span></div>
       {bump && <span key={bump.k} className={`hd-bump ${bump.v < 0 ? 'neg' : ''}`}>{bump.v > 0 ? `+${bump.v}` : bump.v}</span>}
     </div>
   );
@@ -228,14 +232,18 @@ export function Board({ disp, people, focus, overview, activeSeat, hops = {}, bu
   const fitScale = Math.min(size.w / W, size.h / H);
   const at = focus != null ? disp.at?.[focus] : null;
   const target = focus != null && !overview && disp.pos[focus] != null ? (at ? { x: at[0], y: at[1] } : S[disp.pos[focus]]) : null;
-  const followScale = clamp(Math.max(fitScale * 2.4, 0.92), fitScale, 1.4);
+  // A phone shows the whole map until you touch the board, then follows at a zoom that keeps most of it in view
+  // (a 64px head chip stays about 40 CSS px). A wide screen keeps the closer follow zoom.
+  const narrow = size.w < 700;
+  const [touched, setTouched] = useState(false);
+  const followScale = narrow ? clamp(Math.max(fitScale * 1.7, 0.62), fitScale, 1.4) : clamp(Math.max(fitScale * 2.4, 0.92), fitScale, 1.4);
   // A new place to follow (or the overview toggle) hands the camera back from the player.
   const followKey = `${overview ? 'o' : ''}${focus}:${target ? Math.round(target.x / 40) + ',' + Math.round(target.y / 40) : ''}`;
   const lastKey = useRef(followKey);
   useEffect(() => { if (lastKey.current !== followKey) { lastKey.current = followKey; setUser(null); } }, [followKey]);
   let scale, cx, cy;
   if (user) { scale = clamp(user.z, fitScale, 1.6); cx = user.cx; cy = user.cy; }
-  else if (target) { scale = followScale; cx = target.x; cy = target.y; }
+  else if (target && (touched || !narrow)) { scale = followScale; cx = target.x; cy = target.y; }
   else { scale = fitScale; cx = W / 2; cy = H / 2; }
   let tx = size.w / 2 - cx * scale, ty = size.h * 0.52 - cy * scale;
   if (W * scale <= size.w) tx = (size.w - W * scale) / 2; else tx = clamp(tx, size.w - W * scale, 0);
@@ -244,7 +252,7 @@ export function Board({ disp, people, focus, overview, activeSeat, hops = {}, bu
 
   // Drag to look around, pinch (or ctrl+wheel) to zoom.
   const ptrs = useRef(new Map()), gest = useRef(null);
-  const onDown = (e) => { if (e.target.closest('button')) return; ptrs.current.set(e.pointerId, [e.clientX, e.clientY]); e.currentTarget.setPointerCapture?.(e.pointerId);
+  const onDown = (e) => { if (e.target.closest('button')) return; setTouched(true); ptrs.current.set(e.pointerId, [e.clientX, e.clientY]); e.currentTarget.setPointerCapture?.(e.pointerId);
     const p = [...ptrs.current.values()]; gest.current = { start: p.map((q) => [...q]), view: { ...view }, moved: false }; };
   const onMove = (e) => {
     if (!ptrs.current.has(e.pointerId) || !gest.current) return; ptrs.current.set(e.pointerId, [e.clientX, e.clientY]);
@@ -259,7 +267,7 @@ export function Board({ disp, people, focus, overview, activeSeat, hops = {}, bu
     }
   };
   const onUp = (e) => { ptrs.current.delete(e.pointerId); const p = [...ptrs.current.values()]; gest.current = p.length ? { start: p.map((q) => [...q]), view: { ...view }, moved: true } : null; };
-  const onWheel = (e) => { if (!e.ctrlKey && Math.abs(e.deltaY) < 40) return; setUser({ z: clamp(view.scale * (e.deltaY < 0 ? 1.15 : 0.87), fitScale, 1.6), cx: view.cx, cy: view.cy }); };
+  const onWheel = (e) => { if (!e.ctrlKey && Math.abs(e.deltaY) < 40) return; setTouched(true); setUser({ z: clamp(view.scale * (e.deltaY < 0 ? 1.15 : 0.87), fitScale, 1.6), cx: view.cx, cy: view.cy }); };
   const zone = target ? ZONE_TAG[S[disp.pos[focus]]?.zone] : null;
   return (
     <div className={`hd-board ${user ? 'free' : ''}`} ref={box} data-test="hd-board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}>

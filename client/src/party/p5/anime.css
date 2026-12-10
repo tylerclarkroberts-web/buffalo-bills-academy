@@ -1,0 +1,120 @@
+/* THE GFR Party — the anime layer. Loaded after p5.css and paint.css, so it wins over both.
+   A JRPG interface on top of the painted art: deep indigo night panels with thin gold trim, gradient-filled bevelled
+   buttons, ivory cards. Red stays the brand accent and the cue colours keep their jobs (see style.js): GOLD = money
+   (always with a coin glyph), CYAN = bad luck (hexagon + minus), hazard stripes = danger.
+   The .hd-how* rules stay in paint.css on purpose: test/party-how-contrast.test.js reads them there. */
+
+.hd {
+  --ink: #101430; --ink2: #1b2046; --paper: #fdfaf2; --paper2: #efe6d6;
+  --night: #0a0c1f; --trim: #d8b45a; --trim2: #8f6f2a;
+  --gloss: linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, 0) 46%);
+  --panel: linear-gradient(180deg, #1e2454, #101430);
+  --card: linear-gradient(180deg, #fffdf7, #f1e8d6);
+  --lift: 0 10px 24px rgba(4, 6, 20, .45);
+}
+
+/* ---- the page: a twilight sky instead of the red stripe and halftone */
+.hd-paper {
+  background-color: var(--night);
+  background-image:
+    radial-gradient(120% 62% at 50% 0%, rgba(92, 112, 224, .34), transparent 62%),
+    radial-gradient(90% 46% at 100% 100%, rgba(229, 22, 29, .22), transparent 70%),
+    linear-gradient(180deg, #151b40, #0a0c1f);
+  background-size: 100% 100%, 100% 100%, 100% 100%;
+  background-attachment: local;
+}
+.hd-kicker { color: #ff8a90; }
+/* the How-it-works kicker is a <p> inside .hd-how, so ".hd-how p" would leave it dark on the dark page */
+.hd-how .hd-how-head .hd-kicker { color: #ff8a90; }
+
+/* ---- cards: ivory panels with a thin gold trim and a soft lift */
+.hd-toggle, .hd-stepper, .hd-game, .hd-tile, .hd-seat, .hd-invite, .hd-bag-item, .hd-pips button, .hd-shop-item,
+.hd-betslip, .hd-results-list li, .hd-pay-list li, .hd-lobby-live, .hd-bagbtn, .hd-chip.on, .hd-sheet,
+.hd-wheel-card, .hd-fin-card, .hd-howto {
+  background: var(--card); color: var(--ink);
+  border: 2px solid var(--trim); border-radius: 6px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, var(--lift);
+}
+.hd-howto { transform: none; }
+.hd-game.turn, .hd-lobby-live.go { background: var(--card); border-color: var(--red); box-shadow: 0 0 0 2px var(--red), var(--lift); transform: none; }
+.hd-results-list li.win { background: linear-gradient(180deg, #ff4149, #b40e15); color: #fff; border-color: var(--trim); }
+.hd-results-list li.win .hd-rscore, .hd-results-list li.win .hd-rname, .hd-results-list li.win .hd-raward { color: #fff; }
+/* no background-image: none here: it would cancel the gradient out of the shorthand above and leave the card clear */
+.hd-event { background: var(--card) !important; border: 2px solid var(--trim) !important; border-radius: 8px !important; box-shadow: 0 18px 40px rgba(4, 6, 20, .55); transform: rotate(-.6deg); }
+
+/* the anime event cards are 1184x880, and the subject runs the full height: a 326x200 box cropped the hat off.
+   Give the art the shape of the painting so nothing is cut (the diagonal bottom cut stays, it is the card's one joke). */
+.hd-event-art.painted { height: 244px; border-radius: 6px 6px 0 0; }
+
+/* ---- buttons: gradient fill, gold trim, a gloss across the top */
+.hd-btn { border: 3px solid var(--trim); color: #fff; background-image: var(--gloss), linear-gradient(180deg, #2b3274, #171c44); box-shadow: none; }
+.hd .hd-btn { color: #fff; border-color: var(--trim); }
+.hd-primary { background-image: var(--gloss), linear-gradient(180deg, #ff4149, #b40e15); border-color: var(--trim); color: #fff !important; text-shadow: 0 1px 0 rgba(0, 0, 0, .45); }
+.hd-primary:not(:disabled):active { background: #fff; color: var(--red) !important; }
+.hd .hd-btn.hd-gold { background-image: var(--gloss), linear-gradient(180deg, #ffe672, #dda400); color: #201400; border-color: #fff4c8; }
+.hd .hd-btn.hd-ghost { background: transparent; border-color: rgba(255, 255, 255, .55); color: #fff; opacity: 1; }
+/* a ghost button is white on a dark dock; on an ivory card (the sheets, the bet slip, the How sections) that is white on white */
+.hd .hd-sheet .hd-btn.hd-ghost, .hd .hd-betslip .hd-btn.hd-ghost, .hd.hd-how section .hd-btn.hd-ghost {
+  color: var(--ink); border-color: rgba(16, 20, 48, .45);
+}
+.hd-dock .hd-btn:not(.hd-primary):not(.hd-ghost), .hd-mgdock .hd-btn:not(.hd-primary):not(.hd-ghost) {
+  background-image: var(--gloss), linear-gradient(180deg, #2b3274, #171c44); color: #fff; border-color: var(--trim); box-shadow: var(--lift);
+}
+.hd-roll { background-image: var(--gloss), linear-gradient(180deg, #ff4149, #b40e15); border: 3px solid var(--trim); box-shadow: var(--lift); }
+
+/* ---- focus: an explicit ring everywhere, and an inside ring where a slant would clip an outside one */
+.hd :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.hd .hd-btn:focus-visible, .hd .hd-tabs button:focus-visible, .hd .hd-chips button:focus-visible, .hd .hd-seg button:focus-visible,
+.hd .hd-roll:focus-visible, .hd .hd-skip:focus-visible, .hd .hd-betbtn:focus-visible, .hd .hd-badge:focus-visible {
+  outline: 3px solid var(--gold); outline-offset: -6px;
+}
+
+/* ---- dark surfaces: one indigo panel with a gold hairline */
+.hd-dock, .hd-mgdock, .hd-results { background: var(--panel); color: #fff; border-top: 2px solid var(--trim); }
+.hd-results { border-top: 0; }
+.hd-gamebar { background: var(--panel); border-bottom: 2px solid var(--trim); }
+.hd-strip { background: var(--panel); border-top: 2px solid var(--trim); }
+.hd-playscreen, .hd-board { background: var(--night); }
+.hd-count-pill { background: var(--panel); border: 1px solid var(--trim); }
+.hd-banner-inner { background: var(--panel); border: 2px solid var(--trim); }
+.hd-pot { background: var(--panel); border: 2px solid var(--gold); }
+.hd-toast, .hd-sync { background: var(--panel); border-left: 5px solid var(--red); }
+.hd-hud-name { background: var(--panel); border-left: 4px solid var(--red); }
+
+/* ---- wordmark, tabs, headings */
+.hd-word span { background: var(--panel); border: 3px solid var(--trim); box-shadow: var(--lift); }
+.hd-word span:last-child { background: linear-gradient(180deg, #ff4149, #b40e15); border-color: var(--trim); box-shadow: var(--lift); }
+.hd-word small { background: var(--paper); color: var(--ink); }
+.hd-title, .hd-mg-head h3, .hd-results-title, .hd-fin-title, .hd-sheet-title, .hd-event h3 { text-shadow: 0 2px 0 rgba(0, 0, 0, .45); }
+.hd-tabs { border-bottom: 2px solid var(--trim); }
+.hd-tabs button.on, .hd-chips button.on { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+.hd-seg { background: var(--panel); border-color: var(--trim); }
+.hd-seg button.on { background: var(--red); }
+
+/* ---- board pieces: a rounded, gold-trimmed chip instead of a slanted cut-out */
+.hd-pchip, .p5-chip { position: relative; background: var(--ink); border: 2px solid #fff; outline: 2px solid var(--trim); border-radius: 8px; clip-path: none; box-shadow: var(--lift); }
+.hd-piece.p5 .hd-piece-body { filter: drop-shadow(0 6px 10px rgba(4, 6, 20, .6)); }
+.hd-piece-base { background: var(--c); border: 2px solid #fff; border-radius: 3px; transform: none; box-shadow: 0 4px 10px rgba(4, 6, 20, .5); }
+.hd-piece.active .hd-piece-base { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--red); }
+.hd-piece.active .hd-pchip { outline-color: var(--red); border-color: #fff; }
+.hd-sil { position: absolute; inset: 0; width: 100%; height: 100%; fill: #3a3f66; }
+.p5-chip .hd-face-bug, .hd-pchip .hd-face-bug { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+.hd-zone-tag { background: var(--panel); border: 2px solid var(--trim); border-radius: 6px; box-shadow: var(--lift); transform: none; }
+.hd-recenter { background: var(--red); border: 2px solid var(--trim); border-radius: 6px; box-shadow: var(--lift); transform: none; min-height: 44px; }
+
+/* ---- the labelled whole-map control */
+.hd-iconbtn.hd-overview { display: inline-flex; align-items: center; gap: 6px; width: auto; height: 44px; padding: 0 12px; border: 2px solid var(--trim); border-radius: 6px; background: var(--panel); color: #fff; font: 900 italic 12px/1 Inter, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.hd-iconbtn.hd-overview.on { background: var(--paper); color: var(--ink); }
+
+/* ---- the lobby character picker */
+.hd-picker { margin: 10px auto 0; width: 100%; }
+.hd-picker-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 4px; }
+@media (min-width: 820px) { .hd-picker-grid { grid-template-columns: repeat(5, 1fr); } }
+.hd-pick { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 44px; padding: 8px 4px; background: var(--card); color: var(--ink); border: 2px solid var(--trim); border-radius: 6px; cursor: pointer; }
+.hd-pick b { font-size: 12px; line-height: 1.15; text-align: center; }
+.hd-pick.on { border-color: var(--red); box-shadow: 0 0 0 2px var(--red), var(--lift); }
+.hd-seat-pick { font-style: normal; font-weight: 800; font-size: 11px; color: #b40e15; }
+/* buttons on an ivory card need dark type: ".hd button { color: inherit }" would leave it white on white */
+.hd button.hd-pick, .hd button.hd-bagbtn, .hd button.hd-bag-item, .hd button.hd-invite, .hd button.hd-betbtn,
+.hd button.hd-game, .hd button.hd-tile, .hd button.hd-shop-item, .hd button.hd-how-game, .hd button.hd-how-btn,
+.hd button.hd-pips, .hd-pips button { color: var(--ink); }

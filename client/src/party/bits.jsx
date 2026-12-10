@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { loadGame } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
 import { bugSticker, planOf, colourOf } from './p5/bug.js';
-import { paintedBug, img, ART, headOf } from './p5/art.js';
+import { paintedBug, img, ART, lookOf } from './p5/art.js';
 
 export function Wordmark({ small = false }) {
   return <h1 className={`hd-word ${small ? 'small' : ''}`}><small>THE</small><span>GFR</span><span>Party</span></h1>;
@@ -24,8 +24,20 @@ export function Mute() {
 
 /** A player's head: their painted cast portrait, cropped to the face, in a slanted ink frame. */
 export function Head({ person, size = 40, hat, className = '', vector = false }) {
-  if (!vector) return <span className={`hd-head p5-chip ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true"><img src={headOf(person)} alt="" draggable="false" decoding="async" /></span>;
+  if (!vector) return <span className={`hd-head p5-chip ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true"><Face person={person} /></span>;
   return <VectorHead person={person} size={size} hat={hat} className={className} />;
+}
+/**
+ * A seat's face inside a chip: their painting, their partner bug when they ride as it, or a plain silhouette when
+ * nothing is painted yet (every picked character, until the art lands).
+ */
+export function Face({ person }) {
+  const look = lookOf(person);
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setBad(false); }, [look.src]);
+  if (look.kind === 'bug') return <BugPic bug={person?.bug} size={96} className="hd-face-bug" />;
+  if (!look.src || bad) return <svg className="hd-sil" viewBox="0 0 64 74" aria-hidden="true"><path d="M32 6a14 14 0 1 1 0 28 14 14 0 0 1 0-28zM4 74c0-17 12-28 28-28s28 11 28 28z" /></svg>;
+  return <img src={look.src} alt="" draggable="false" decoding="async" onError={() => setBad(true)} />;
 }
 /** The inked vector head (the mini games' sprite), for places that need a canvas. */
 function VectorHead({ person, size = 40, hat, className = '' }) {

@@ -9,7 +9,7 @@
 .slots-promo.hd-promo .sp-go { background: #e5161d !important; color: #fff !important; border: 2px solid #fff !important; box-shadow: 3px 3px 0 #0b0b0d !important; border-radius: 0 !important; transform: skewX(-10deg); font-weight: 900; font-style: italic; letter-spacing: 0; white-space: nowrap; font-size: 11px !important; padding-inline: 4px !important; justify-content: center; }
 .slots-promo.hd-promo .sp-go .arrow { display: none; }
 /* painted key art on the right (behind the button), and the title kept clear of the red slab and the top rule */
-.slots-promo.hd-promo::after { background: linear-gradient(90deg, #0b0b0d 0%, rgba(11, 11, 13, .55) 45%, rgba(11, 11, 13, .2)), url(/party-art/title.webp) center 30% / cover no-repeat !important; width: 52% !important; opacity: 1 !important; -webkit-mask: linear-gradient(90deg, transparent, #000 35%) !important; mask: linear-gradient(90deg, transparent, #000 35%) !important; }
+.slots-promo.hd-promo::after { background: linear-gradient(90deg, #0b0b0d 0%, rgba(11, 11, 13, .55) 45%, rgba(11, 11, 13, .2)), url(/party-art/anime/title.webp) center 30% / cover no-repeat !important; width: 52% !important; opacity: 1 !important; -webkit-mask: linear-gradient(90deg, transparent, #000 35%) !important; mask: linear-gradient(90deg, transparent, #000 35%) !important; }
 .slots-promo.hd-promo .sp-txt { padding-left: 8px; }
 .slots-promo.hd-promo .western { display: inline-block; margin: 8px 0 4px 16px !important; }
 .slots-promo.hd-promo { isolation: isolate; }
