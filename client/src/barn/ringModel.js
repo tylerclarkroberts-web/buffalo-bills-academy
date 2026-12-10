@@ -124,6 +124,64 @@ export function rivals(b, meId) {
   return [...by.values()].sort((x, y) => y.bugs - x.bugs || x.name.localeCompare(y.name));
 }
 
+/** The newest fight between you and `them` among the recent ones the Ring was sent (`b.fights`), or null. */
+export function lastFight(b, meId, them) {
+  const fight = (b?.fights || []).find((f) => f.sides?.some((s) => s.ownerId === meId) && f.sides?.some((s) => s.ownerId === them));
+  if (!fight) return null;
+  const mine = fight.sides.findIndex((s) => s.ownerId === meId);
+  return { at: fight.at, result: fight.winner === null ? 'draw' : fight.winner === mine ? 'won' : 'lost', yours: fight.sides[mine].name, theirs: fight.sides[1 - mine].name };
+}
+
+/** One petty line about you and them, from the last fight the Ring knows of. `ago` formats how long since. */
+export function grudgeLine(last, ago) {
+  if (!last) return "Hasn't fought you lately.";
+  return { lost: `Beat you ${ago(last.at)}.`, won: `Lost to you ${ago(last.at)}.`, draw: `Drew with you ${ago(last.at)}.` }[last.result];
+}
+
+/**
+ * Your friends as the Ring lists them, one row each: whatever is addressed to you first (a Grudge Match, then a bug
+ * called out), then open bouts, then the people you are waiting on, then everyone else by your latest fight with them.
+ * `kind` says what a tap opens: 'squad-accept', 'accept', 'bout' or 'person' (their sheet). `tag` is the row's one
+ * status word: 'called', 'now', 'waiting', 'ring' or null. A person with two things for you gets a row for each.
+ */
+/** What sits next to a friend's name: how many bugs they keep, their best level, and their record against people. */
+export function statsOf(b, id) {
+  const bugs = (b?.roster || []).filter((bug) => bug.ownerId === id);
+  return { bugs: bugs.length, top: bugs.reduce((m, bug) => Math.max(m, bug.level || 0), 0), rec: b?.vsPeople?.[id] || null };
+}
+
+export function people(b, meId) {
+  const rows = [], listed = new Set(), roster = b?.roster || [];
+  const theirs = (id) => roster.filter((bug) => bug.ownerId === id && bug.fights);
+  const lastAt = (id) => lastFight(b, meId, id)?.at || 0;
+  for (const c of b?.playerChallenges?.incoming || []) {
+    rows.push({ key: `squad:${c.id}`, kind: 'squad-accept', ref: c.id, id: c.from, name: c.fromName, tag: 'called', until: c.expiresAt, rank: 0,
+      line: c.wait || `Wants you, personally · ${c.bugs.length === 1 ? 'one bug' : `up to ${c.bugs.length} bugs`} · ${c.stake ? `${money(c.stake)} each` : 'free'}` });
+    listed.add(c.from);
+  }
+  for (const c of incoming(b)) {
+    rows.push({ key: `call:${c.id}`, kind: 'accept', ref: c.id, id: c.from, name: c.fromName, tag: 'called', until: c.expiresAt, rank: 1,
+      line: c.wait || `${c.fromBugName} wants your ${c.toBugName} · ${c.stake ? `you risk ${money(c.risk)}` : 'free'}` });
+    listed.add(c.from);
+  }
+  for (const bout of b?.bouts || []) {
+    if (bout.hostId === meId || listed.has(bout.hostId)) continue;
+    rows.push({ key: `bout:${bout.id}`, kind: 'bout', ref: bout.id, id: bout.hostId, name: bout.hostName, tag: 'now', until: bout.expiresAt, stake: bout.stake, rank: 2,
+      line: `${bout.fighter.name} is standing in the ring` });
+    listed.add(bout.hostId);
+  }
+  const sentTo = (id) => (b?.playerChallenges?.outgoing || []).find((c) => c.to === id) || (b?.challenges?.outgoing || []).find((c) => c.to === id) || null;
+  for (const rival of rivals(b, meId)) {
+    if (listed.has(rival.id)) continue;
+    const sent = sentTo(rival.id), bugs = theirs(rival.id);
+    const allOut = bugs.length > 0 && bugs.every((bug) => bug.fainted || bug.heesheeHeld);
+    rows.push({ key: `person:${rival.id}`, kind: 'person', id: rival.id, name: rival.name, tag: sent ? 'waiting' : bugs.some((bug) => bug.inRing) ? 'ring' : null,
+      until: sent?.expiresAt ?? null, rank: sent ? 3 : 4, at: lastAt(rival.id), allOut });
+  }
+  for (const row of rows) row.stats = statsOf(b, row.id);
+  return rows.sort((x, y) => x.rank - y.rank || (y.at || 0) - (x.at || 0) || x.name.localeCompare(y.name));
+}
+
 /** What a player challenge costs and how many walk in, in one line. */
 export function squadTerms({ accepting = false, name = '', picked = 0, theirs = 0, stake = 0 }) {
   const cash = stake > 0 ? `${money(stake)} each · winner takes ${money(stake * 2)}` : 'No money on it. Just the grudge.';

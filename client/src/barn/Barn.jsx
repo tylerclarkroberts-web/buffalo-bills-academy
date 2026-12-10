@@ -281,7 +281,7 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename }) {
 const HELP = {
   stalls: ['Feed and Play are free, each on a 20-minute cooldown. Each gives 14 XP up to level 5, then less every level, down to 2 XP from level 10.', 'The Stats tab has every number a bug has. Tap one to see what it does and how to change it.', 'Your partner (★) comes to the mine and lives in your terrarium. Bugs in their stalls live five times slower, and can still use food, feeders, toys, gear and style.', 'Injured bugs resting in a stall recover 10% HP an hour (20% while Fed is 70+); starvation pauses rest.', 'Store food packs a lunch (auto-heals % HP once under half health in a fight). Feeders keep needs full and add 9 XP a day. Toys boost Play mood and earn daily XP.', 'Mech parts from the Bug Center fit Stage II & III bugs only, and help down the mine when that bug is your partner.', 'A bug that faints needs the Bug Center: free after an hour\'s rest, or $50 now.', 'Release lets a bug go. It wanders into the mines as a stray, where anyone can catch it, you included.', 'Every bug learns five moves: three by level 4, its signature at 7 and its capstone at 10. No cooldowns: capstones and heals have a few uses a fight, and a guard, weaken or brace used turn after turn gets less likely to take. Speed sets hit rate and who goes first.', 'Up to six stalls are active. Bugs you gain with every stall taken go to GFR Farms, frozen in time: no XP, no hunger, no harm, no fights. Swap them in from the 🌾 GFR Farms tab.'],
   gym: ['One workout a day. Every workout spends Energy, a mine shift as your guide takes a little, and it comes back 30 a day.', 'Cardio, Sparring and Double Shift build Training: damage it keeps as long as it works out. A week off and it starts to slip.', 'A bug under 30 Energy is tired: slow in the mines and slow to act in a fight.', 'Roids make a bug far stronger and wreck its Mood. The edge fades as the Juice wears off.', 'A juiced bug stops listening: it wastes turns flexing in a fight, balks in the mines, and may go into a roid rage and kill a wild bug it knocks out before you can jar it.', 'Cool Down & Stretch flushes Juice and gives Energy back.'],
-  ring: ['A Grudge Match is you against another player: up to three bugs each, even money or none.', 'A bout is one bug against one bug. The line sets the stakes.', 'One fight at a time. A challenge waits if they are already in the ring.', 'The winner takes the pot. A knockout goes to the Bug Center.'],
+  ring: ['Tap a friend to call them out: up to three bugs a side, even money or none. When they take it, round one waits five minutes for you.', 'One bug calls out a single bug of theirs; Anyone leaves one of yours in the ring for an hour. The line sets what the other side puts up.', 'One fight at a time. The winner takes the pot; a knockout goes to the Bug Center.'],
   spar: ['Zero-risk practice under Coach Deb Pugh: no bug faints, no lunches are spent, and no XP or money changes hands.', 'Both bugs pick at once; Priority (+2, +1) goes first, then Speed. Try your signature, test off-type 2× coverage and open Math.', '⚡ Grit (3 pips) unlocks Grit Surge (100% hit, 1.45× power). Favoured % simulates 400 auto bouts; move % shows live damage & crit odds.'],
   circuit: ['Beat the stops in order. A win pays battle XP and a one-time purse; a loss pays nothing.', 'Legendary bugs turn up in the mine a few times a year, one of each in the whole Academy.', 'Circuit bugs are lightly drilled, with stronger foes, condition and gear at leader, boss and judge stops. Bring a type edge or a level.', 'After eight ribbons come the Fairgrounds: four judges, then the Grand Champion. The champion is a copy of the bug that last won the circuit. Take the rosette and yours defends it.', 'A stop marked ! is an errand: somebody wants something. Bring it and they pay. None of them are needed.', 'Your first ribbon and your first card each put something on the wall of My House.', 'Some stops hold a rare wild bug. Knock it out and you get five throws of a jar, as in the mine.', 'Every leader hands over a prize with the ribbon. Prizes work in circuit fights only.', 'Each area has a feature presentation after its ribbon: a one-of-a-kind bug with its own trick. Beat it for its card. You never have to.', 'Beaten stops can be fought again with any of your bugs for battle XP and $0 purse.', 'After ribbon 2, the next four areas can be won in any order. Each ribbon you hold makes the ones you left tougher.', 'Leaders field their bugs one after another. Health carries over between rounds, and a bug that loses sits out the rest.', 'When a leader gives their tell, their big move is next: line up a guard.'],
   dex: ['A bug goes in the Bugdex once you have kept one, been in a fight with one, or spotted one down the mine.', 'I, II and III on a tile are its stages. Each lights up once you have kept or fought one that far along. Tap a bug for its card.', 'Watching somebody else\'s fight does not count. The bug has to have seen you too.'],
@@ -751,7 +751,7 @@ function BarnHome({ me }) {
     navigate(barnUrl({ room: nextRoom, ...(nextRoom === 'dex' && (nextPin ?? pin) ? { pin: nextPin ?? pin } : {}) }));
   };
   const setRing = (on) => openRoom(on ? 'ring' : 'stalls');
-  const [grudge, setGrudge] = useState(false); // a bug card's "Grudge Match" opens the ring with the sheet up
+  const [grudge, setGrudge] = useState(null); // a bug card's "Grudge Match": the ring opens with that bug walking in first
   const ringOpened = useRef(false);
   const [sound, setSnd] = useState(() => { try { return localStorage.getItem(SOUND_KEY) !== '0'; } catch { return true; } });
   const [, tick] = useState(0);
@@ -822,8 +822,9 @@ function BarnHome({ me }) {
   const pick = (id) => { setSel(id); setBattleDraft(null); setMsg(''); setErr(''); setMealResult(''); };
   // Your bug is in the ring right now: follow it blow by blow. When it ends, the next look at the Barn (take) swaps
   // in the finished bout, with its payout and XP, on the same ring. Walking away leaves the bug to its own picks.
-  const [walkedOut, setWalkedOut] = useState(null); // the live fight you closed (not `left`: that's the clock formatter)
-  const liveId = b?.live && b.live !== walkedOut ? b.live : null, held = useRef(null);
+  const [walkedOut, setWalkedOut] = useState(null); // the live fight you closed, { id, you, them } (not `left`: that's the clock formatter)
+  const liveId = b?.live && b.live !== walkedOut?.id ? b.live : null, held = useRef(null);
+  const backIn = b?.live && b.live === walkedOut?.id ? walkedOut : null; // still going without you: the bar brings you back
   useEffect(() => {
     if (!liveId) return undefined;
     let off = false; held.current = null;
@@ -941,7 +942,9 @@ function BarnHome({ me }) {
   if (!me) return <div className="screen barn"><div className="barn-empty panel"><h1 className="western">The Barn</h1><p>Sign in to see your barn.</p><SignIn /></div></div>;
   if (!b) return <div className="screen barn"><div className="barn-empty muted">{err ? <><p role="alert">{err}</p><button className="btn" onClick={() => { setErr(''); load(); }}>Try again</button></> : <>Opening the barn doors…<p className="small barn-lore">{loreLine(Math.floor(Date.now() / 60e3))}</p></>}</div></div>;
   const now = Date.now() + skew.current;
-    const waiting = b.challenges.incoming.length + (b.playerChallenges?.incoming.length || 0) + b.bouts.filter((x) => x.hostId !== me.id).length;
+  // Every number on the Ring button is a gold or "fights now" row in the Ring. Others' bouts count only while a bug of yours could join one, as on the server.
+  const canJoin = (stable?.bugs || []).some((bug) => bug.stage === 'creature' && !bug.fainted && bug.arena && !bug.heesheeHeld);
+  const waiting = b.challenges.incoming.length + (b.playerChallenges?.incoming.length || 0) + (canJoin ? b.bouts.filter((x) => x.hostId !== me.id && !b.challenges.incoming.some((c) => c.from === x.hostId) && !(b.playerChallenges?.incoming || []).some((c) => c.from === x.hostId)).length : 0);
   return (
     <div className="screen barn" data-test="barn">
       <div className="barn-wrap panel">
@@ -950,7 +953,7 @@ function BarnHome({ me }) {
           <div className="barn-head-acts">
             {stable?.bugs.some((bug) => bug.stage === 'creature') && <CenterDoor urgent={stable.bugs.some((bug) => bug.fainted) || !!b.evoNews} />}
             <div className="barn-rooms" role="group" aria-label="Barn">
-              {[['stalls', 'Stalls'], ['ring', waiting ? `Ring · ${waiting}` : 'Ring'], ['spar', 'Spar'], ['circuit', 'Circuit'], ['gym', 'Gym'], ['trade', b.tradeWaiting ? `Trade · ${b.tradeWaiting}` : 'Trade'], ['dex', 'Bugdex']].map(([id, label]) => <button key={id} className={`btn small${view === id ? ' on' : ' ghost'}${(id === 'ring' && waiting && !ring) || (id === 'trade' && b.tradeWaiting && view !== 'trade') ? ' waiting' : ''}`} aria-pressed={view === id} onClick={() => openRoom(id)} data-test={id === 'ring' ? 'ring-toggle' : `room-${id}`}>{label}</button>)}
+              {[['stalls', 'Stalls'], ['ring', 'Ring', waiting], ['spar', 'Spar'], ['circuit', 'Circuit'], ['gym', 'Gym'], ['trade', 'Trade', b.tradeWaiting], ['dex', 'Bugdex']].map(([id, label, count]) => <button key={id} className={`btn small barn-room${view === id ? ' on' : ' ghost'}${count && view !== id ? ' waiting' : ''}`} aria-pressed={view === id} aria-label={count ? `${label}, ${count} waiting` : undefined} onClick={() => openRoom(id)} data-test={id === 'ring' ? 'ring-toggle' : `room-${id}`}>{label}{count > 0 && <b className="barn-count" data-test={`${id}-count`}>{count}</b>}</button>)}
             </div>
             <button className="btn small ghost barn-help-btn" onClick={() => setHelp(!help)} aria-expanded={help} aria-controls="barn-help" title="How the Barn works" data-test="barn-help">?</button>
             <button className="btn small ghost" onClick={() => { const v = !sound; setSnd(v); setSound(v); if (v && pen?.stage === 'creature') voice(BY_ID[pen.species]?.voice); }} aria-pressed={sound} title="Barn sounds">{sound ? '🔊' : '🔈'}</button>
@@ -967,6 +970,7 @@ function BarnHome({ me }) {
           )}
           {b.heesheeHold && <p className="barn-warn small" role="status" data-test="barn-heeshee-afraid">{b.heesheeHold.line}</p>}
         </header>
+        {backIn && !bout && <div className="barn-back-in" role="status" data-test="back-in"><span className="barn-back-dot" aria-hidden="true" /><span>{backIn.you && backIn.them ? <>Your <b>{backIn.you}</b> is still in the ring with <b>{backIn.them}</b>.</> : 'Your fight is still going.'}</span><button className="btn small" onClick={() => setWalkedOut(null)} data-test="back-in-go">Back in</button></div>}
         {help && <aside id="barn-help" className="barn-help" data-test="barn-help-panel"><ul>{(HELP[view] || HELP.stalls).map((line) => <li key={line}>{line}</li>)}</ul><button className="btn small ghost" onClick={() => setHelp(false)}>Got it</button></aside>}
         {ring && <Ring b={b} meId={me.id} now={now} busy={busy} unsaved={!!battleDraft} reduced={reduced} Thumb={BugThumb}
           post={(bug, amount) => wager('POST', '/barn/bouts', { stake: amount, bug })}
@@ -976,10 +980,10 @@ function BarnHome({ me }) {
           accept={(id, risk) => wager('POST', `/barn/challenges/${id}/accept`, { risk })}
           drop={(id) => act(async () => { take(await api('DELETE', `/barn/challenges/${id}`)); await refreshSession(); })}
           callPlayer={(to, bugs, amount) => act(async () => { take(await api('POST', '/barn/player-challenges', { to, bugs, stake: amount })); setMsg('Grudge Match sent. It stands for a day.'); })}
-          startGrudge={grudge} onGrudgeStarted={() => setGrudge(false)}
+          startGrudge={grudge} onGrudgeStarted={() => setGrudge(null)}
           acceptPlayer={(id, bugs) => wager('POST', `/barn/player-challenges/${id}/accept`, { bugs })}
           dropPlayer={(id) => act(async () => { take(await api('DELETE', `/barn/player-challenges/${id}`)); await refreshSession(); })}
-          watch={watch} onFight={(you, them) => setFx({ you, them })} onSpar={() => openRoom('spar')} />}
+          watch={watch} onFight={(you, them) => setFx({ you, them })} />}
         {fx && <FightFx you={fx.you} them={fx.them} reduced={reduced} Thumb={BugThumb} onDone={() => setFx(null)} />}
         {view === 'spar' && <Spar b={b} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} defaultBugId={pen?.id} Thumb={BugThumb} />}
         {view === 'circuit' && <Circuit b={b} busy={busy} act={act} boutOpen={!!bout} />}
@@ -1035,9 +1039,9 @@ function BarnHome({ me }) {
           </div>
         )}
         {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} onRename={setRenameBug} setParty={setParty} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
-          tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} toGrudge={() => { setGrudge(true); setRing(true); }} toSpar={() => openRoom('spar')} onGym={() => openRoom('gym')}
+          tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} toGrudge={() => { setGrudge(pen.id); setRing(true); }} toSpar={() => openRoom('spar')} onGym={() => openRoom('gym')}
           replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
-        {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? forfeitFight : undefined} onLeave={bout.live ? () => { setWalkedOut(bout.id); setBout(null); } : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut(bout.id); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
+        {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? forfeitFight : undefined} onLeave={bout.live ? () => { setWalkedOut({ id: bout.id, you: bout.you?.name, them: bout.them?.name }); setBout(null); } : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut({ id: bout.id, you: bout.you?.name, them: bout.them?.name }); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
         {renameBug && <FactCard species={renameBug.species} bug={renameBug} renameId={renameBug.id} name={renameBug.name} reduced={reduced} onClose={() => { setRenameBug(null); load(); }} />}
         {hatched && !bout && !renameBug && <FactCard species={hatched.species} bug={hatched} caught renameId={hatched.id} hatchedFossil={hatched.fossil} name={hatched.name} reduced={reduced} onClose={() => { setHatched(null); load(); }} />}
         <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>

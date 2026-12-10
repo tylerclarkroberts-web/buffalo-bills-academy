@@ -1,6 +1,8 @@
-// The ring, rebuilt for thumbs: your corner up top, everyone you could fight in one list (open bouts first, since they
-// start the moment you join), and a tap on anyone opens the tale of the tape: both bugs, the line, the money, and one
-// big button. The server still checks and decides everything; ringModel.js arranges what GET /api/barn sent.
+// The ring as a list of friends, not bugs: whatever someone sent you sits first in gold, then open bouts, then the people
+// you are waiting on, then everyone else. A tap on a friend opens a Grudge Match against them, with a switch to call out
+// one bug of theirs instead; Anyone posts a bout; Lately is what was fought. The tale of the tape (both bugs, the line,
+// the money, one big button) is unchanged. The server still checks and decides everything; ringModel.js arranges what
+// GET /api/barn sent.
 import React, { useEffect, useRef, useState } from 'react';
 import { money } from '../util.js';
 import { api } from '../api.js';
@@ -9,12 +11,11 @@ import { TYPES, typeOf } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { TypeChip } from './BugCard.jsx';
 import { navigate } from '../App.jsx';
-import { fightersOf, pickMine, opponents, incoming, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
+import { fightersOf, pickMine, opponents, incoming, people, lastFight, grudgeLine, stakeChips, openingStake, cleanStake, stakeCap, termsFor, blocker, edgeNote, pct } from './ringModel.js';
 import PlayerChallenge from './PlayerChallenge.jsx';
 import './ring-start.css';
 
 const left = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`; };
-const ago = (ms) => { const m = Math.floor(ms / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
 const HEESHEE_NO_BATTLE = "You can't battle a bug, your bug is lost.";
 const TITLE = { bout: 'Open bout', accept: 'You were called out', call: 'Call out', post: 'Post a bout', squad: 'Grudge Match', 'squad-accept': 'Grudge Match' };
 
@@ -118,35 +119,65 @@ function useOdds(mine, roster) {
   }, [me, field]); // eslint-disable-line react-hooks/exhaustive-deps
   return odds;
 }
+const TAG = { called: 'Called you out', now: 'Fights now', waiting: 'Waiting', ring: 'In the ring' };
+const BUST = ['#ff9f6b', '#7fd6c2', '#c7a6ff', '#ffd75a', '#9cc4ff', '#ff8fb3', '#b8e6a0', '#f2c65a'];
+const bustColor = (name = '') => BUST[[...name].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % BUST.length];
+
+/** A friend, until their own face comes to the Ring: the first letter of their name on a colour of its own. */
+function Bust({ name }) {
+  return <span className="rs-bust" style={{ background: bustColor(name) }} aria-hidden="true">{(name || '?').slice(0, 1).toUpperCase()}</span>;
+}
+
+/** Next to a friend's name: how many bugs they keep, their best level, their record against people. */
+function Stats({ stats }) {
+  if (!stats?.bugs) return null;
+  const rec = stats.rec;
+  return <small className="num rs-stats" data-test="person-stats"><span>{stats.bugs} {stats.bugs === 1 ? 'bug' : 'bugs'}</span> · <span>top Lv {stats.top}</span>{rec && <> · <span>{rec.w}W {rec.l}L{rec.d ? ` ${rec.d}D` : ''}</span></>}</small>;
+}
+
+/** The top of a friend's sheet: who, what they bring, and the last word between you. */
+function PersonHead({ name, stats, line }) {
+  return <div className="rs-head" data-test="person-head"><Bust name={name} /><span><b>{name}</b><Stats stats={stats} />{line && <small className="rs-head-line">{line}</small>}</span></div>;
+}
 
 /** The ring. `go` handlers resolve true once the server took it. `onFight` plays the FIGHT moment. */
-export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post, join, cancel, call, accept, drop, callPlayer, acceptPlayer, dropPlayer, startGrudge, onGrudgeStarted, watch, onFight, onSpar }) {
+export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post, join, cancel, call, accept, drop, callPlayer, acceptPlayer, dropPlayer, startGrudge, onGrudgeStarted, watch, onFight }) {
   const fighters = fightersOf(b), [withId, setWithId] = useState(null);
   const mine = pickMine(fighters, withId);
-  const odds = useOdds(mine, b.roster);
-  const rows = opponents({ b, meId, mine, odds }), calls = incoming(b);
-  const squadCalls = b.playerChallenges?.incoming || [], squadSent = b.playerChallenges?.outgoing || [];
-  const [pane, setPane] = useState('fight'), [step, setStep] = useState(null), [stamp, setStamp] = useState('');
+  const [step, setStep] = useState(null), [stamp, setStamp] = useState(''), [lead, setLead] = useState(null), [allFights, setAllFights] = useState(false);
   const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
+  // Odds are 400 simulated fights a pair: asked for only while you are looking at one-bug fights.
+  const pricing = (step?.kind === 'person' && step.mode === 'one') || step?.kind === 'call';
+  const odds = useOdds(pricing ? mine : null, b.roster);
+  const rows = opponents({ b, meId, mine, odds }), calls = incoming(b), list = people(b, meId);
+  const squadCalls = b.playerChallenges?.incoming || [];
   const lost = (b.stable?.bugs || []).some((bug) => bug.heesheeHeld);
   const sheet = useRef(null), opener = useRef(null);
+  const ago = (at) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
+  const nameOf = (id) => list.find((p) => p.id === id)?.name || b.roster.find((bug) => bug.ownerId === id)?.owner || 'Someone';
+  const lineOf = (id) => grudgeLine(lastFight(b, meId, id), ago);
 
   // The open step, looked up fresh every poll so odds and stakes stay current. A listing that vanished closes it.
   const row = step && (step.kind === 'bout' || step.kind === 'call') ? rows.find((r) => r.key === step.key) : null;
   const challenge = step?.kind === 'accept' ? calls.find((c) => c.id === step.id) : null;
   const squadCall = step?.kind === 'squad-accept' ? squadCalls.find((c) => c.id === step.id) : null;
   const gone = step && !stamp && ((step.kind === 'bout' || step.kind === 'call') ? !row : step.kind === 'accept' ? !challenge : step.kind === 'squad-accept' ? !squadCall : false);
-  useEffect(() => { if (gone) setStep(null); }, [gone]);
-  const open = (next, from) => { opener.current = from || document.activeElement; setStep(next); setStakeRaw(null); setOther(false); setStamp(''); };
-  const close = () => { settleScreen(); setStep(null); setStamp(''); setOther(false); requestAnimationFrame(() => { if (!coarse()) opener.current?.focus?.({ preventScroll: true }); settleScreen(); }); };
+  useEffect(() => { if (gone) setStep(step.back || null); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = (next, from) => { if (from) opener.current = from; setStep(next); setStakeRaw(null); setOther(false); setStamp(''); };
+  const close = () => {
+    settleScreen(); setStamp(''); setOther(false);
+    if (step?.back) { setStep(step.back); return; } // a bug picked from a friend's sheet goes back to that sheet
+    setStep(null); setLead(null);
+    requestAnimationFrame(() => { if (!coarse()) opener.current?.focus?.({ preventScroll: true }); settleScreen(); });
+  };
   useEffect(() => {
     if (!step) return undefined;
     // Keyboard users land on the big button; on a phone nothing takes focus, so nothing can pull the screen.
     if (!coarse()) sheet.current?.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
     const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
-  }, [step?.kind, step?.key, step?.id]);
-  // While the sheet is up the page underneath is locked, and anything that scrolls the window (a stray keyboard,
+  }, [step?.kind, step?.key, step?.id, step?.to, step?.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While a sheet is up the page underneath is locked, and anything that scrolls the window (a stray keyboard,
   // iOS focus nudges, the visual viewport moving) is put straight back.
   useEffect(() => {
     if (!step) return undefined;
@@ -154,21 +185,23 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     const vv = window.visualViewport, back = () => { if (window.scrollY || window.scrollX) window.scrollTo(0, 0); };
     window.addEventListener('scroll', back, { passive: true }); vv?.addEventListener('resize', back); vv?.addEventListener('scroll', back);
     return () => { root.classList.remove('rs-lock'); window.removeEventListener('scroll', back); vv?.removeEventListener('resize', back); vv?.removeEventListener('scroll', back); settleScreen(); };
-  }, [!!step]);
+  }, [!!step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // "Grudge Match" on a bug's card lands here with the sheet already open.
-  useEffect(() => { if (startGrudge) { open({ kind: 'squad' }); onGrudgeStarted?.(); } }, [startGrudge]); // eslint-disable-line react-hooks/exhaustive-deps
+  // "Grudge Match" on a bug's card lands here with that bug walking in first: pick who it fights.
+  useEffect(() => { if (startGrudge) { setLead(startGrudge); setWithId(startGrudge); onGrudgeStarted?.(); } }, [startGrudge]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leadBug = lead && fighters.find((bug) => bug.id === lead);
   const kind = step?.kind;
   const named = kind === 'call' || kind === 'post';
-  const custom = stakeRaw !== null && !stakeChips(b).includes(Number(stakeRaw)) || (stakeRaw === '' );
+  const custom = stakeRaw !== null && !stakeChips(b).includes(Number(stakeRaw)) || (stakeRaw === '');
   const stake = named ? (stakeRaw === null ? openingStake(b) : cleanStake(stakeRaw, b)) : 0;
   const me = kind === 'accept' ? fighters.find((bug) => bug.id === challenge?.toBug) || null : mine;
   const them = kind === 'accept' ? (b.roster.find((r) => r.ownerId === challenge?.from && r.id === challenge?.fromBug) || { name: challenge?.fromBugName, species: null }) : row?.bug || null;
   const win = kind === 'accept' ? challenge?.win : row?.win ?? null;
-  const terms = step ? termsFor(kind, { stake: named ? stake ?? 0 : kind === 'accept' ? challenge?.stake : row?.stake, risk: kind === 'accept' ? challenge?.risk : row?.risk, win }) : null;
-  const why = step ? (named && stake === null ? `Pick a stake in steps of ${money(b.stakeStep || 10)}.` : named && stake > stakeCap(b) ? `You can put up ${money(stakeCap(b))} at most.` : blocker({ mine: me || mine, b, unsaved, kind, row, call: challenge, stake })) : '';
+  const terms = step && kind !== 'person' && kind !== 'squad-accept' ? termsFor(kind, { stake: named ? stake ?? 0 : kind === 'accept' ? challenge?.stake : row?.stake, risk: kind === 'accept' ? challenge?.risk : row?.risk, win }) : null;
+  const why = terms ? (named && stake === null ? `Pick a stake in steps of ${money(b.stakeStep || 10)}.` : named && stake > stakeCap(b) ? `You can put up ${money(stakeCap(b))} at most.` : blocker({ mine: me || mine, b, unsaved, kind, row, call: challenge, stake })) : '';
   const sent = kind === 'call' && !stamp ? row?.sent : null; // the stamp holds the sheet as it was until it closes
   const owner = kind === 'accept' ? challenge?.fromName : row?.owner;
+  const takeHome = async () => { if (b.openBout) await cancel(b.openBout.id); };
 
   const fight = async () => {
     settleScreen();
@@ -179,13 +212,13 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
       return;
     }
     const ok = kind === 'call' ? await call(row.ownerId, row.bug.id, stake, mine.id) : await post(mine.id, stake);
-    if (ok) { setStamp(kind === 'call' ? 'Called out' : 'Posted'); navigator.vibrate?.(15); setTimeout(close, reduced ? 500 : 950); }
+    if (ok) { setStamp(kind === 'call' ? 'Called out' : 'Posted'); navigator.vibrate?.(15); setTimeout(() => { setStamp(''); setStep(null); settleScreen(); }, reduced ? 500 : 950); }
   };
-  const sendSquad = async (to, bugs, amount) => { settleScreen(); if (await callPlayer(to, bugs, amount)) { setStamp('Called out'); navigator.vibrate?.(15); setTimeout(close, reduced ? 500 : 950); } };
+  const sendSquad = async (to, bugs, amount) => { settleScreen(); if (await callPlayer(to, bugs, amount)) { setStamp('Called out'); navigator.vibrate?.(15); setTimeout(() => { setStamp(''); setStep(null); setLead(null); settleScreen(); }, reduced ? 500 : 950); } };
   const takeSquad = async (c, bugs) => {
     settleScreen();
-    const lead = fighters.find((bug) => bug.id === bugs[0]), theirs = c.bugs.find((bug) => !bug.fainted) || c.bugs[0];
-    if (await acceptPlayer(c.id, bugs)) { setStep(null); onFight?.(lead, theirs); }
+    const first = fighters.find((bug) => bug.id === bugs[0]), theirs = c.bugs.find((bug) => !bug.fainted) || c.bugs[0];
+    if (await acceptPlayer(c.id, bugs)) { setStep(null); onFight?.(first, theirs); }
   };
   const dropSquad = async (id) => { if (await dropPlayer(id)) close(); };
   const decline = async () => { if (await drop(challenge.id)) close(); };
@@ -196,72 +229,98 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
     : !mine.arena ? `Bouts unlock at level ${mine.arenaLevel}.`
     : mine.fainted ? <>{mine.name} fainted. <button className="linklike" onClick={() => navigate('/barn/center')}>Bug Center</button></>
     : unsaved ? 'Save or discard your Combat changes first.' : '';
-  const fightCount = rows.filter((r) => r.can).length;
+
+  /** Tapping a friend: whatever they sent you, their open bout, or their sheet (a Grudge Match unless you called a bug of theirs out). */
+  const tap = (p, e) => {
+    if (p.kind === 'squad-accept') return open({ kind: 'squad-accept', id: p.ref }, e.currentTarget);
+    if (p.kind === 'accept') return open({ kind: 'accept', id: p.ref }, e.currentTarget);
+    if (p.kind === 'bout') return open({ kind: 'bout', key: p.key }, e.currentTarget);
+    const calledBug = (b.challenges?.outgoing || []).some((c) => c.to === p.id) && !(b.playerChallenges?.outgoing || []).some((c) => c.to === p.id);
+    return open({ kind: 'person', to: p.id, mode: calledBug ? 'one' : 'grudge' }, e.currentTarget);
+  };
+  const sub = (p) => p.tag === 'called' || p.tag === 'waiting' ? `${left(p.until - now)} left` : p.tag === 'now' ? `${p.stake ? `${money(p.stake)} up` : 'free'} · ${left(p.until - now)}` : '';
+  const personLine = (p) => p.line || `${lineOf(p.id)}${p.allOut ? " Everyone's at the Bug Center." : ''}`;
+  const fightsShown = allFights ? b.fights : b.fights.slice(0, 3);
+
+  // ---- a friend's sheet: the Grudge Match | One bug switch over what each needs
+  const person = kind === 'person' ? list.find((p) => p.id === step.to) || { id: step.to, name: nameOf(step.to), stats: null } : null;
+  const switcher = person && <div className="rs-top">
+    <button className="btn ghost rs-back" onClick={close} data-test="ring-back" aria-label="Back to the ring">‹ Ring</button>
+    <div className="rs-seg" role="tablist" aria-label="Fight format">
+      {[['grudge', 'Grudge Match'], ['one', 'One bug']].map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={step.mode === id} className={step.mode === id ? 'on' : ''} onClick={() => setStep({ ...step, mode: id })} data-test={`mode-${id}`}>{label}</button>)}
+    </div>
+  </div>;
+  const theirBugs = person ? b.roster.filter((bug) => bug.ownerId === person.id && bug.fights) : [];
+  const theirBout = person ? (b.bouts || []).find((x) => x.hostId === person.id) : null;
+  const theirRows = person ? rows.filter((r) => r.kind === 'call' && r.ownerId === person.id) : [];
 
   return <div className="barn-ring rs" data-test="barn-ring">
-    <section className="rs-corner" aria-label="Your corner">
-      <div className="rs-corner-head"><span className="rs-kicker">Your corner</span><span className="small num muted">{money(b.bankroll)} to play with{onSpar ? <>{' · '}<button type="button" className="btn small ghost" onClick={onSpar} data-test="ring-spar">Practice spar</button></> : null}</span></div>
-      {fighters.length > 0 && <div className="rs-mine" role="radiogroup" aria-label="Fight with">
-        {fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-pick${bug.id === mine?.id ? ' on' : ''}${bug.fainted ? ' out' : ''}`} onClick={() => setWithId(bug.id)} data-test="ring-with">
-          <Thumb bug={bug} /><span><b>{bug.name}</b><small className="num">Lv {bug.level} · {bug.fainted ? `0/${bug.maxHp} HP · fainted` : `${bug.hp}/${bug.maxHp} HP`}{bug.lunch ? ' · 🍱' : ''}{(bug.gearBonus || bug.defenseBonus) ? ' · ⚔️' : ''}</small></span>
-        </button>)}
-      </div>}
-      {note && <p className="small barn-ring-note" role="status" data-test={lost ? 'barn-heeshee-no-battle' : 'ring-note'}>{note}</p>}
-    </section>
-    {calls.length > 0 && <section className="rs-calls" aria-label="Challenges for you">
-      {calls.map((c) => <button key={c.id} className="rs-call" onClick={(e) => open({ kind: 'accept', id: c.id }, e.currentTarget)} data-test="challenge-incoming">
-        <span className="rs-call-flag">Called out</span>
-        <span className="rs-call-text"><b>{c.fromName}</b>’s {c.fromBugName}{c.fromHp ? ` (${c.fromHp.hp}/${c.fromHp.maxHp} HP)` : ''} wants {c.toBugName}{c.toHp ? ` (${c.toHp.hp}/${c.toHp.maxHp} HP)` : ''}<small className="num">{c.win != null ? `${pct(c.win)}% to win · ` : ''}{c.stake ? `risk ${money(c.risk)}` : 'for the grudge'}{c.wait ? ' · waiting' : ''}</small></span>
-        <span className="rs-chev" aria-hidden="true">›</span>
-      </button>)}
-    </section>}
-    {squadCalls.length > 0 && <section className="rs-calls" aria-label="Grudge Matches waiting on you">
-      {squadCalls.map((c) => <button key={c.id} className="rs-call" onClick={(e) => open({ kind: 'squad-accept', id: c.id }, e.currentTarget)} data-test="squad-incoming">
-        <span className="rs-call-flag">Grudge Match</span>
-        <span className="rs-call-text"><b>{c.fromName}</b> wants you, personally<small className="num">{c.bugs.length === 1 ? 'one bug' : `up to ${c.bugs.length} bugs`} a side · {c.stake ? `${money(c.stake)} each` : 'for the grudge'}{c.wait ? ' · waiting' : ''}</small></span>
-        <span className="rs-chev" aria-hidden="true">›</span>
-      </button>)}
-    </section>}
-    {squadSent.map((c) => <div key={c.id} className="rs-posted" data-test="squad-waiting">
-      <span><b>Grudge Match with {c.toName}.</b> <span className="small num muted">{c.bugs.length === 1 ? 'one bug' : `${c.bugs.length} bugs`} · {c.stake ? `${money(c.stake)} each` : 'free'} · {left(c.expiresAt - now)} left</span></span>
-      <button className="btn ghost small" onClick={() => dropPlayer(c.id)} disabled={busy} data-test="squad-cancel">Withdraw</button>
-    </div>)}
-    {b.openBout && <div className="rs-posted" data-test="bout-waiting">
-      <span><b>Your bout is up.</b> <span className="small num muted">{money(b.openBout.stake)} held · {left(b.openBout.expiresAt - now)} left</span></span>
-      <button className="btn ghost small" onClick={() => cancel(b.openBout.id)} disabled={busy} data-test="bout-cancel">Cancel{b.openBout.stake > 0 ? ` · ${money(b.openBout.stake)} back` : ''}</button>
-    </div>}
-    <div className="barn-tabs ring-tabs" role="tablist" aria-label="The ring">
-      <button role="tab" aria-selected={pane === 'fight'} className={pane === 'fight' ? 'on' : ''} onClick={() => setPane('fight')} data-test="ring-pane-fight">Fight · {fightCount}</button>
-      <button role="tab" aria-selected={pane === 'fights'} className={pane === 'fights' ? 'on' : ''} onClick={() => setPane('fights')} data-test="ring-pane-fights">Watch</button>
-    </div>
-    {pane === 'fight' && <div className="rs-pane" role="tabpanel">
-      {mine && <button className="btn rs-grudge" onClick={(e) => open({ kind: 'squad' }, e.currentTarget)} data-test="squad-open"><b>Grudge Match</b><small>You against them. Up to three bugs each.</small></button>}
-      <h3 className="rs-sub">One-bug bouts</h3>
-      {rows.length ? <ul className="rs-list" data-test="ring-list">{rows.map((r) => <li key={r.key}>
-        <button className={`rs-row${r.kind === 'bout' ? ' now' : ''}`} onClick={(e) => open({ kind: r.kind, key: r.key }, e.currentTarget)} disabled={!r.can && !r.sent} data-test={r.kind === 'bout' ? 'bout-listing' : 'roster-bug'} aria-label={`${r.bug.name}, ${r.owner}'s level ${r.bug.level} ${BY_ID[r.bug.species]?.name || 'bug'}${r.bug.maxHp ? `, ${r.bug.hp} of ${r.bug.maxHp} HP` : ''}${r.win != null ? `, your chance ${pct(r.win)}%` : ''}`}>
-          <Thumb bug={r.bug} />
-          <span className="rs-who"><b>{r.bug.name}</b><small><span className="num">Lv {r.bug.level}{r.bug.maxHp ? ` · ${r.bug.hp}/${r.bug.maxHp} HP` : ''}</span> · {r.owner}</small>
-            <small className={`rs-tag${r.kind === 'bout' ? ' hot' : ''}`}>{r.kind === 'bout' ? `Fights now · ${r.stake ? `${money(r.stake)} up` : 'free'}` : r.sent ? `Called out · ${left(r.sent.expiresAt - now)}` : !r.can ? r.why : r.busy ? 'In the ring' : 'Call out'}</small></span>
-          {r.win != null ? <span className="rs-win" data-test="roster-line"><b className="num">{pct(r.win)}%</b><i aria-hidden="true"><s style={{ width: `${pct(r.win)}%` }} /></i></span> : <span className="rs-win" />}
+    <div className="rs-scroll">
+      <p className="rs-kicker">Pick a fight</p>
+      {leadBug ? <p className="small rs-hint" role="status" data-test="ring-lead">Pick who {leadBug.name} fights.</p>
+        : note && <p className="small barn-ring-note" role="status" data-test={lost ? 'barn-heeshee-no-battle' : 'ring-note'}>{note}</p>}
+      {list.length ? <ul className="rs-people" data-test="ring-people">{list.map((p) => <li key={p.key}>
+        <button className={`rs-person${p.tag ? ` ${p.tag}` : ''}`} onClick={(e) => tap(p, e)}
+          data-test={{ 'squad-accept': 'squad-incoming', accept: 'challenge-incoming', bout: 'bout-listing', person: 'person' }[p.kind]} data-who={p.name}
+          aria-label={`${p.name}${p.tag ? `, ${TAG[p.tag].toLowerCase()}` : ''}. ${personLine(p).replace(/\.$/, '')}${sub(p) ? `. ${sub(p)}` : ''}`}>
+          <Bust name={p.name} />
+          <span className="rs-person-who"><span className="rs-person-name"><b>{p.name}</b><Stats stats={p.stats} /></span><small>{personLine(p)}</small></span>
+          {p.tag ? <span className="rs-person-tag">{TAG[p.tag]}{sub(p) && <small className="num">{sub(p)}</small>}</span> : <span className="rs-chev" aria-hidden="true">›</span>}
         </button>
-      </li>)}</ul> : <p className="small muted rs-empty" data-test="roster-empty">No other bugs yet. Every stall but yours is straw.</p>}
-      {mine && !b.openBout && <button className="btn ghost small rs-post-open" onClick={(e) => open({ kind: 'post' }, e.currentTarget)} data-test="bout-post-open">Post a bout for anyone</button>}
-    </div>}
-    {pane === 'fights' && (b.fights.length ? <ul className="barn-fights rs-fights" role="tabpanel">{b.fights.map((fight) => { const [first, second] = fight.sides; return <li key={fight.id} data-test="fight-row">
-      <div>
-        <b>{fight.winner === null ? `${first.name} and ${second.name} drew` : `${fight.sides[fight.winner].name} beat ${fight.sides[1 - fight.winner].name}`}</b>
-        <p className="small muted">{first.owner} v {second.owner}{fight.pot ? ` · ${money(fight.pot)} pot` : ''} · {ago(now - fight.at)}</p>
-      </div>
-      <button className="btn ghost small" onClick={() => watch(fight.id)} disabled={busy} data-test="fight-watch">Watch</button>
-    </li>; })}</ul> : <p className="small muted rs-empty" data-test="fights-empty">No fights yet. The bottle caps are gathering dust.</p>)}
+      </li>)}</ul> : <p className="small muted rs-empty" data-test="roster-empty">Nobody else has a bug old enough. Quiet barn.</p>}
+      {b.openBout ? <div className="rs-person anyone up" data-test="bout-waiting">
+        <Thumb bug={b.openBout.fighter} />
+        <span className="rs-person-who"><b>{b.openBout.fighter.name} is standing in the ring</b><small className="num">{b.openBout.stake ? `${money(b.openBout.stake)} held` : 'free'} · {left(b.openBout.expiresAt - now)} left</small></span>
+        <button className="btn ghost small" onClick={() => cancel(b.openBout.id)} disabled={busy} data-test="bout-cancel">Take {b.openBout.fighter.name} home{b.openBout.stake > 0 ? ` · ${money(b.openBout.stake)} back` : ''}</button>
+      </div> : mine && <button className="rs-person anyone" onClick={(e) => open({ kind: 'post' }, e.currentTarget)} data-test="bout-post-open">
+        <span className="rs-bust anyone" aria-hidden="true">?</span>
+        <span className="rs-person-who"><b>Anyone</b><small>Leave one bug in the ring for an hour.</small></span>
+        <span className="rs-chev" aria-hidden="true">›</span>
+      </button>}
+
+      <p className="rs-kicker sub">Lately</p>
+      {b.fights.length ? <ul className="rs-lately" data-test="ring-lately">{fightsShown.map((f) => { const [first, second] = f.sides; return <li key={f.id} data-test="fight-row">
+        <span><b>{f.winner === null ? `${first.name} and ${second.name} drew` : `${f.sides[f.winner].name} beat ${f.sides[1 - f.winner].name}`}</b>
+          <small>{first.owner} v {second.owner} · {f.pot ? money(f.pot) : 'free'} · {ago(f.at)}</small></span>
+        <button className="btn ghost small" onClick={() => watch(f.id)} disabled={busy} data-test="fight-watch">Watch</button>
+      </li>; })}</ul> : <p className="small muted rs-empty" data-test="fights-empty">No fights yet. The bottle caps are gathering dust.</p>}
+      {b.fights.length > 3 && <button type="button" className="linklike rs-more" onClick={() => setAllFights(!allFights)} aria-expanded={allFights} data-test="fights-all">{allFights ? 'Fewer' : `All results (${b.fights.length})`}</button>}
+    </div>
 
     {step && !gone && <div className="rs-sheet-wrap" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      {(kind === 'squad' || kind === 'squad-accept') ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="squad-sheet" data-kind={kind}>
-        <PlayerChallenge b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} challenge={squadCall} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} accept={takeSquad} drop={dropSquad} />
+      {kind === 'person' && step.mode === 'grudge' ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={`Grudge Match with ${person.name}`} data-test="squad-sheet" data-kind="squad">
+        <PlayerChallenge key={person.id} b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} drop={dropSquad}
+          to={person.id} lead={lead} top={switcher} head={<PersonHead name={person.name} stats={person.stats} line={lineOf(person.id)} />} theirs={theirBugs} onTakeHome={takeHome} />
+        {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
+      </div>
+      : kind === 'person' ? <div ref={sheet} className="rs-sheet rs-one" role="dialog" aria-modal="true" aria-label={`One bug against ${person.name}`} data-test="one-sheet">
+        {switcher}
+        <div className="pc-body">
+          <PersonHead name={person.name} stats={person.stats} line={lineOf(person.id)} />
+          {theirBout && <div className="rs-bout-up" data-test="their-bout"><span><b>{theirBout.fighter.name} is standing in the ring.</b> <span className="num muted">{theirBout.stake ? `${money(theirBout.stake)} up` : 'free'} · {left(theirBout.expiresAt - now)} left</span></span>
+            <button className="btn small" onClick={() => open({ kind: 'bout', key: `bout:${theirBout.id}`, back: step })} data-test="step-in">Step in</button></div>}
+          {fighters.length > 1 && <div className="pc-block"><span className="pc-label">With</span>
+            <div className="rs-swap" role="radiogroup" aria-label="Fight with">{fighters.map((bug) => <button key={bug.id} role="radio" aria-checked={bug.id === mine?.id} className={`rs-swap-pick${bug.id === mine?.id ? ' on' : ''}`} onClick={() => setWithId(bug.id)} disabled={bug.fainted} data-test="ring-with" aria-label={`Fight with ${bug.name}, ${bug.hp} of ${bug.maxHp} HP`}><Thumb bug={bug} /><small>{bug.name}</small><small className="num muted">{bug.fainted ? `0/${bug.maxHp}` : `${bug.hp}/${bug.maxHp}`}</small></button>)}</div>
+          </div>}
+          <div className="pc-block"><span className="pc-label">{theirBout ? `Or call out one of ${person.name}'s` : `Call out one of ${person.name}'s`}</span>
+            {theirRows.length ? <ul className="rs-list" data-test="ring-list">{theirRows.map((r) => <li key={r.key}>
+              <button className="rs-row" onClick={() => open({ kind: 'call', key: r.key, back: step })} disabled={!r.can && !r.sent} data-test="roster-bug" aria-label={`${r.bug.name}, level ${r.bug.level} ${BY_ID[r.bug.species]?.name || 'bug'}${r.bug.maxHp ? `, ${r.bug.hp} of ${r.bug.maxHp} HP` : ''}${r.win != null ? `, your chance ${pct(r.win)}%` : ''}`}>
+                <Thumb bug={r.bug} />
+                <span className="rs-who"><b>{r.bug.name}</b><small><span className="num">Lv {r.bug.level}{r.bug.maxHp ? ` · ${r.bug.hp}/${r.bug.maxHp} HP` : ''}</span></small>
+                  <small className="rs-tag">{r.sent ? `Called out · ${left(r.sent.expiresAt - now)}` : !r.can ? r.why : r.busy ? 'In the ring' : 'Call out'}</small></span>
+                {r.win != null ? <span className="rs-win" data-test="roster-line"><b className="num">{pct(r.win)}%</b><i aria-hidden="true"><s style={{ width: `${pct(r.win)}%` }} /></i></span> : <span className="rs-win" />}
+              </button>
+            </li>)}</ul> : <p className="small muted">None of {person.name}'s bugs can fight right now.</p>}
+          </div>
+        </div>
+      </div>
+      : kind === 'squad-accept' ? <div ref={sheet} className={`rs-sheet pc-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="squad-sheet" data-kind={kind}>
+        <PlayerChallenge b={b} meId={meId} now={now} busy={busy} unsaved={unsaved} fighters={fighters} challenge={squadCall} stamp={stamp} Thumb={Thumb} onClose={close} send={sendSquad} accept={takeSquad} drop={dropSquad}
+          head={<PersonHead name={`${squadCall.fromName} called you out`} stats={list.find((p) => p.id === squadCall.from)?.stats} line={lineOf(squadCall.from)} />} onTakeHome={takeHome} />
         {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
       </div> : <div ref={sheet} className={`rs-sheet${stamp ? ' stamped' : ''}`} role="dialog" aria-modal="true" aria-label={TITLE[kind]} data-test="matchup" data-kind={kind}>
         <div className="rs-top">
-          <button className="btn ghost rs-back" onClick={close} data-test="ring-back" aria-label="Back to the ring">‹ Ring</button>
+          <button className="btn ghost rs-back" onClick={close} data-test="ring-back" aria-label={step.back ? 'Back' : 'Back to the ring'}>{step.back ? '‹ Back' : '‹ Ring'}</button>
           <span className="rs-kicker">{TITLE[kind]}</span>
           {kind === 'bout' && row && <span className="small num muted">{left(row.expiresAt - now)} left</span>}
           {kind === 'accept' && challenge && <span className="small num muted">{left(challenge.expiresAt - now)} left</span>}
@@ -284,7 +343,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
           : kind === 'post' ? (terms.you ? `You put up ${money(terms.you)}. Winner takes the pot.` : 'Nothing on it but pride.')
           : !terms.you && !terms.them ? 'No money on it. Just the grudge.'
           : `You put up ${money(terms.you)} · ${owner} puts up ${money(terms.them)} · winner takes ${money(terms.you + terms.them)}`}</p>
-        {why && !sent && !stamp && <p className="rs-why small" role="status" data-test="matchup-why">{why}</p>}
+        {why && !sent && !stamp && <p className="rs-why small" role="status" data-test="matchup-why">{why}{b.openBout && /open bout/.test(why) ? <> <button type="button" className="linklike" onClick={takeHome} disabled={busy} data-test="take-home">Take {b.openBout.fighter.name} home{b.openBout.stake ? ` · ${money(b.openBout.stake)} back` : ''}</button></> : null}</p>}
         <div className="rs-go">
           {sent ? <button className="btn rs-big ghost" onClick={withdraw} disabled={busy} data-test="challenge-withdraw" data-autofocus>Withdraw the challenge</button>
             : <button className={`btn rs-big${kind === 'bout' || kind === 'accept' ? ' fight' : ''}`} onClick={fight} disabled={busy || !!why || !!stamp} data-autofocus
@@ -295,6 +354,7 @@ export default function Ring({ b, meId, now, busy, unsaved, reduced, Thumb, post
             </button>}
           {kind === 'accept' && <button className="btn ghost rs-small" onClick={decline} disabled={busy || !!stamp} data-test="challenge-decline">Decline</button>}
         </div>
+        {kind === 'bout' && row && !step.back && <button type="button" className="linklike rs-or" onClick={() => open({ kind: 'person', to: row.ownerId, mode: 'grudge' })} data-test="bout-to-grudge">Or call {row.owner} out for a Grudge Match</button>}
         {stamp && <div className="rs-stamp" role="status" data-test="matchup-stamp"><span>{stamp}</span></div>}
       </div>}
     </div>}

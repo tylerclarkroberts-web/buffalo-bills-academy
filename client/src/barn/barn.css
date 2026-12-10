@@ -858,3 +858,11 @@ button.bs-gym { border: 0; cursor: pointer; }
 .dex-stages .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 @media (min-width: 1100px) and (min-height: 860px) { .dex-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); } }
 @media (max-width: 520px) { .dex-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); } .dex-tile { min-height: 120px; } .dex-kept { position: static; order: 9; } }
+
+/* A live fight you walked out of: still going without you, and the way back in. */
+.barn-back-in { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border: 1px solid rgba(227,50,75,.55); border-radius: 14px; background: rgba(227,50,75,.14); }
+.barn-back-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgba(227,50,75,.25); }
+.barn-back-in .btn { --bg: var(--red); --bd: var(--red); --fg: #fff; }
+/* A room with something waiting shows the same pink count as the Barn button up top. */
+.barn-room { position: relative; overflow: visible; }
+.barn-room .barn-count { position: absolute; top: -7px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; }
