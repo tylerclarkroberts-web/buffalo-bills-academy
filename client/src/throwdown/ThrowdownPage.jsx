@@ -327,7 +327,7 @@ const Bars = ({ c }) => {
 function Select({ data, prefs, onBack, onFight }) {
   const mine = data?.mine || [];
   const roster = data?.roster?.length ? data.roster : FIGHTER_IDS.map(localCard);
-  const [tab, setTab] = useState(mine.length ? 'mine' : 'all');
+  const [tab, setTab] = useState('all'); // everyone, guests first: the bug you brought is still picked for you
   const find = (key) => (key && (key.startsWith('own:') ? mine[Number(key.slice(4))] : roster.find((c) => c.sp === key))) || null;
   const [p1, setP1] = useState(() => (find(prefs.p1) ? prefs.p1 : mine.length ? 'own:0' : roster[0].sp));
   const [cpuSp, setCpuSp] = useState(prefs.cpu && roster.find((c) => c.sp === prefs.cpu) ? prefs.cpu : 'random');
@@ -341,6 +341,31 @@ function Select({ data, prefs, onBack, onFight }) {
   const cycle = (arr, v) => arr[(arr.indexOf(v) + 1) % arr.length];
   const stageIds = Object.keys(STAGES);
   const list = tab === 'mine' ? mine.map((c, i) => ({ ...c, key: `own:${i}` })) : roster.map((c) => ({ ...c, key: c.sp }));
+  // Pages instead of scrolling: as many whole tiles as fit the grid at this size (phone portrait, short landscape, desktop).
+  const gridRef = useRef(null);
+  const [fit, setFit] = useState({ cols: 4, rows: 3 });
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    const el = gridRef.current; if (!el) return undefined;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const gapX = parseFloat(cs.columnGap) || 6, gapY = parseFloat(cs.rowGap) || 6;
+      const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const h = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const narrow = window.innerWidth < 600, short = window.innerHeight <= 460;
+      const minW = narrow ? 84 : short ? 76 : 112, minH = narrow ? 104 : short ? 66 : 120;
+      const cols = Math.max(2, Math.floor((w + gapX) / (minW + gapX)));
+      const rows = Math.max(1, Math.floor((h + gapY) / (minH + gapY)));
+      setFit((f) => (f.cols === cols && f.rows === rows ? f : { cols, rows }));
+    };
+    const ro = new ResizeObserver(measure); ro.observe(el); measure();
+    return () => ro.disconnect();
+  }, []);
+  const entries = [...(picking === 'cpu' ? [{ random: true, key: 'random' }] : []), ...list];
+  const perPage = Math.max(1, fit.cols * fit.rows);
+  const pages = Math.max(1, Math.ceil(entries.length / perPage));
+  const cur = Math.min(page, pages - 1);
+  const pageItems = entries.slice(cur * perPage, cur * perPage + perPage);
   const pick = (c) => { sfx.tick(); if (picking === 'p1') setP1(c.key); else setCpuSp(c.sp); };
   const fight = () => {
     unlock(); goFull();
@@ -358,7 +383,7 @@ function Select({ data, prefs, onBack, onFight }) {
         <button type="button" className="tt-back inline" onClick={onBack} aria-label="Back">←</button>
         <div className="tt-tabs" role="tablist">
           {mine.length > 0 && <button type="button" role="tab" aria-selected={tab === 'mine'} onClick={() => setTab('mine')} data-test="tt-tab-mine">Your barn <small>{mine.length}</small></button>}
-          <button type="button" role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')} data-test="tt-tab-all">All bugs <small>{roster.length}</small></button>
+          <button type="button" role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')} data-test="tt-tab-all">All fighters <small>{roster.length}</small></button>
         </div>
         <div className="tt-who" role="group" aria-label="Choosing for">
           <button type="button" aria-pressed={picking === 'p1'} onClick={() => setPicking('p1')} style={{ '--tc': TEAM_HEX[0] }} data-test="tt-pick-p1">P1</button>
@@ -366,9 +391,10 @@ function Select({ data, prefs, onBack, onFight }) {
         </div>
       </header>
       <div className="tt-sel-body">
-        <div className="tt-grid" role="listbox" aria-label="Bugs" data-test="tt-grid">
-          {picking === 'cpu' && <button type="button" role="option" aria-selected={cpuSp === 'random'} className="tt-tile rnd" onClick={() => setCpuSp('random')} data-test="tt-random"><span className="tt-thumb tt-q">?</span><span className="tt-tile-name">Random</span></button>}
-          {list.map((c) => {
+      <div className="tt-gridcol">
+        <div className="tt-grid" role="listbox" aria-label="Fighters" data-test="tt-grid" ref={gridRef} style={{ '--cols': fit.cols, '--rows': fit.rows }}>
+          {pageItems.map((c) => {
+            if (c.random) return <button type="button" role="option" aria-selected={cpuSp === 'random'} className="tt-tile rnd" onClick={() => setCpuSp('random')} data-test="tt-random" key="random"><span className="tt-thumb tt-q">?</span><span className="tt-tile-name">Random</span></button>;
             const sel = picking === 'p1' ? c.key === p1 || (c.sp === me.sp && !c.own && !me.own && tab === 'all') : c.sp === cpuSp;
             return (
               <button type="button" role="option" aria-selected={!!sel} key={c.key} className="tt-tile" onClick={() => pick(c)} style={{ '--tc': TEAM_HEX[picking === 'p1' ? 0 : 1] }} data-test="tt-tile">
@@ -379,6 +405,12 @@ function Select({ data, prefs, onBack, onFight }) {
             );
           })}
         </div>
+        {pages > 1 && <div className="tt-pager" data-test="tt-pager">
+          <button type="button" onClick={() => setPage((cur + pages - 1) % pages)} aria-label="Previous page" data-test="tt-page-prev">‹</button>
+          <span data-test="tt-page-label">{cur + 1} / {pages}</span>
+          <button type="button" onClick={() => setPage((cur + 1) % pages)} aria-label="Next page" data-test="tt-page-next">›</button>
+        </div>}
+      </div>
         <aside className="tt-prev" style={{ '--tc': TEAM_HEX[picking === 'p1' ? 0 : 1] }} data-test="tt-preview">
           {shown ? <>
             <Turntable sp={shown.sp} variety={shown.variety} team={picking === 'p1' ? 0 : 1} />
@@ -439,8 +471,8 @@ function Results({ res, setup, saved, onRematch, onSelect }) {
   );
 }
 
-function Rotate() {
-  return <div className="tt-rotate" aria-live="polite"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="14" y="6" width="20" height="36" rx="4" /><path d="M8 30 a16 16 0 0 0 14 12" /><path d="M20 44 l2-2 -2-2" /></svg><p>Turn your phone sideways</p></div>;
+function Rotate({ off = false }) {
+  return <div className={`tt-rotate${off ? ' off' : ''}`} aria-live="polite"><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="14" y="6" width="20" height="36" rx="4" /><path d="M8 30 a16 16 0 0 0 14 12" /><path d="M20 44 l2-2 -2-2" /></svg><p>Turn your phone sideways</p></div>;
 }
 
 export default function ThrowdownPage() {
@@ -476,7 +508,7 @@ export default function ThrowdownPage() {
       {screen === 'select' && <Select data={data} prefs={prefs} onBack={() => setScreen('title')} onFight={(s) => { setSetup(s); setRound((n) => n + 1); setScreen('match'); }} />}
       {screen === 'match' && setup && <Match key={round} setup={setup} onDone={done} onQuit={() => setScreen('select')} />}
       {screen === 'results' && res && <Results res={res} setup={setup} saved={saved} onRematch={() => { setRound((n) => n + 1); setScreen('match'); }} onSelect={() => setScreen('select')} />}
-      <Rotate />
+      <Rotate off={screen !== 'match'} />
     </div>
   );
 }
