@@ -42,7 +42,7 @@ export const PVP = {
   keepOverMs: 60000,        // a finished battle stays readable for a minute
   maxVisible: 12,
   danceGapMs: 400,          // v89: starting or switching a dance at most every 0.4 s (stopping is always allowed)
-  idleShiftMs: 10 * 60e3,   // a shift nobody has touched (no heartbeat, no battle call) for this long is clocked out, as if they had quit
+  idleShiftMs: 10 * 60e3,   // a shift with no heartbeat or battle call for this long settles automatically
   idleCheckMs: 30e3,        // ...checked at most this often
 };
 
