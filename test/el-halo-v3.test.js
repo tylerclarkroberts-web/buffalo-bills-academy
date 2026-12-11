@@ -172,7 +172,7 @@ test('el gordo: ten luchadors of health, slow, from wave 3 (1-3 a wave), with a 
   assert.ok(Math.hypot(g.x - x0, g.z - z0) < 0.25, 'heavy');
 });
 
-test('el gordo belly-flops: a clear windup, then two flops down a full-health player', () => {
+test('el gordo belly-flops: a clear windup, then three flops down a full-health player (health only goes so fast)', () => {
   const m = at(3, ['t']);
   m.wave = 1; // damage at its base value
   const p = put(m, 't', 0, -30), g = foe(m, 'gordo', 0, -26, { lcool: 0 }); g.dmg = 1;
@@ -184,7 +184,7 @@ test('el gordo belly-flops: a clear windup, then two flops down a full-health pl
     m.events = [];
   }
   assert.ok(L.ENEMIES.gordo.leap.windup >= 1, 'a long tell');
-  assert.equal(p.state, 'downed', `downed by the flops (${hits.join(' → ')})`); assert.ok(hits.length >= 1 && hits.length <= 2, `in two hits or fewer (${hits.length})`);
+  assert.equal(p.state, 'downed', `downed by the flops (${hits.join(' → ')})`); assert.ok(hits.length >= 2 && hits.length <= 3, `in two or three hits (${hits.length})`);
 });
 
 test('el gordo bear hug: arms out for a beat, then a huge squeeze, unless you step away', () => {
