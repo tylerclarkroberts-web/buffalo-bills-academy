@@ -11,10 +11,10 @@ import { behind, sees, touching } from '../../../server/engine/pvp-geometry.js';
 export const PVP_TICK_MS = 500;
 export const PVP_BATTLE_TICK_MS = 250; // while a bug battle is on screen
 
-export function minerHint({ others = [], shield, ambush }, pose, grid) {
+export function minerHint({ others = [], shield, ambush, challenge, challengeTarget }, pose, grid) {
   if (!others.length) return '';
   const count = `⛏ ${others.length} OTHER MINER${others.length > 1 ? 'S' : ''} DOWN HERE`;
-  if (ambush) return count;
+  if (ambush || challenge || challengeTarget) return count;
   const distance = (o) => Math.hypot(o.x - pose.x, o.y - pose.y);
   const miner = others.filter(o => sees(grid, pose, o)).sort((a, b) => distance(a) - distance(b))[0];
   if (!miner) return count;
@@ -25,7 +25,7 @@ export function minerHint({ others = [], shield, ambush }, pose, grid) {
   if (miner.shield === 'elevator') return `${name} HAS ELEVATOR PROTECTION`;
   if (miner.shield === 'battle') return `${name} IS IN A BATTLE`;
   if (miner.cooling) return `2-HOUR TRUCE WITH ${name}`;
-  if (!behind(miner, pose)) return 'MEET FACE TO FACE TO START A BUG BATTLE';
+  if (!behind(miner, pose)) return 'MEET FACE TO FACE TO CHALLENGE';
   return touching(pose, miner) ? 'STAY BEHIND THEM AND OUT OF SIGHT' : 'GET CLOSE BEHIND THEM TO ASSASSINATE';
 }
 
@@ -72,6 +72,9 @@ export function createPvpClient({ send, pose, onView, onError, path = '/mines/pv
 /** Battle calls go straight through; the next heartbeat shows the result. */
 export const pvpMove = (send, battleId, moves, have, extra) => send('/mines/pvp/move', { battleId, moves, have, ...(extra?.act ? { act: true } : {}), ...(extra?.swap !== undefined ? { swap: extra.swap } : {}) });
 export const pvpAmbush = (send, target) => send('/mines/pvp/ambush', { target });
+export const pvpChallenge = (send, action, id, bugs) => action === 'send'
+  ? send('/mines/pvp/challenge', { target: id, bugs })
+  : send(`/mines/pvp/challenge/${action}`, { challengeId: id, ...(bugs ? { bugs } : {}) });
 export const pvpForfeit = (send) => send('/mines/pvp/forfeit', {});
 /** Fight the wild bug you walked up to with one of your bugs (`bug`, its Barn id); `at` is the server's time when you met it. */
 export const pvpWild = (send, wildId, bug, at) => send('/mines/pvp/wild', { wildId, bug, at });

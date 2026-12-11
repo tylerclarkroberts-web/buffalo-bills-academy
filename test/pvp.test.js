@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn } from '../server/barn.js';
+import { Barn, idOf } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
 import { Mines } from '../server/mines.js';
 import { Pvp, PVP } from '../server/pvp.js';
@@ -85,6 +85,10 @@ function fixture(t, { rand = (n) => Math.floor(n / 2) } = {}) {
     f.tick(f.bob, b, { x: at.x + gap, y: at.y, yaw: bobFacing });
     const view = f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST });
     return { a, b, at, view };
+  };
+  f.duel = (a, b, ours = ['loaner'], theirs = ['loaner']) => {
+    const sent = f.pvp.challenge(f.ann, { shiftId: a.shiftId, target: 'bob', bugs: ours });
+    return f.pvp.acceptChallenge(f.bob, { shiftId: b.shiftId, challengeId: sent.challenge.id, bugs: theirs });
   };
   f.collect = (p, s, units) => { // put acid in a miner's bucket directly (the bucket rules are tested elsewhere)
     const cur = f.mines.doc.active[p.id]; f.mines.commit(p.id, { ...cur, collected: units * 1000 });
@@ -230,7 +234,7 @@ test('no ambush when the victim has seen you, is facing you, is shielded, or you
     g.clock.now += 1000; return g.tick(g.ann, s.a, { x: s.at.x + 1.4, y: s.at.y, yaw: EAST });
   };
   const soon = meet(500);
-  assert.equal(soon.ambush, null); assert.ok(soon.battle, 'he saw her a second ago: bugs out');
+  assert.equal(soon.ambush, null); assert.equal(soon.challengeTarget.id, 'bob', 'he saw her a second ago');
   const later = meet(PVP.awareMs + 500);
   assert.deepEqual(later.ambush, { id: 'bob', name: 'BOB' }, 'after a few seconds he forgets she was there');
   assert.equal(later.battle, undefined);
@@ -279,16 +283,19 @@ test('the same two miners can only rob each other once every two hours; three ca
   assert.equal(g.bob.bankroll, before);
 });
 
-test('face to face and touching: the ring fight starts; mining waits; miners line up moves and the fight keeps its own time', (t) => {
+test('after a miner accepts a matching challenge, the ring fight starts; mining waits; miners line up moves and the fight keeps its own time', (t) => {
   const f = fixture(t);
   f.barn.doc.pens.ann = { stage: 'creature', species: 'manticora', name: 'Manticora I', xp: 40 * 16, bornAt: f.clock.now, fedAt: f.clock.now, stats: { hunger: { v: 80, at: f.clock.now }, mood: { v: 80, at: f.clock.now }, clean: { v: 80, at: f.clock.now } }, cool: {} };
   const { a, b, at, view } = f.setup({ bobFacing: WEST });
-  assert.ok(view.battle, 'the battle starts on the report that closes the gap');
-  const id = view.battle.id, battle = f.pvp.battles.get(id);
-  assert.equal(view.battle.kind, 'mine'); assert.equal(view.battle.live, true);
-  assert.equal(view.battle.you.name, 'Manticora I'); assert.equal(view.battle.you.level, 5);
-  assert.deepEqual(view.battle.moves.map((m) => m.id), ['basic', 'technique', 'coverage'], 'what a level 5 bug carries in its unlocked ring deck');
-  assert.equal(view.battle.them.name, 'Gerald (on loan)', 'a miner with no bug borrows the Foreman\'s');
+  assert.equal(view.battle, undefined);
+  assert.deepEqual(view.challengeTarget, { id: 'bob', name: 'BOB', maxSize: 1 });
+  f.duel(a, b, [idOf(f.barn.doc.pens.ann)]);
+  const live = f.pvp.view(f.ann).battle;
+  const id = live.id, battle = f.pvp.battles.get(id);
+  assert.equal(live.kind, 'mine'); assert.equal(live.live, true);
+  assert.equal(live.you.name, 'Manticora I'); assert.equal(live.you.level, 5);
+  assert.deepEqual(live.moves.map((m) => m.id), ['basic', 'technique', 'coverage'], 'what a level 5 bug carries in its unlocked ring deck');
+  assert.equal(live.them.name, 'Gerald (on loan)', 'a miner with no bug can borrow Gerald for a 1v1');
   assert.throws(() => f.mines.extract(f.ann, a.shiftId, { ...V, action: 'start', poolId: 'p0' }), /./);
   // Frozen in place while fighting.
   f.clock.now += 250; f.tick(f.ann, a, { x: at.x - 0.8, y: at.y, yaw: EAST });
@@ -303,13 +310,79 @@ test('face to face and touching: the ring fight starts; mining waits; miners lin
   assert.equal(f.pvp.battleView(battle, 'ann', later.rounds.length).rounds.length, 0, 'only the blows the page has not seen');
 });
 
+test('mine challenges lock an exact 1v1, 2v2 or 3v3 and honor each side\'s picks in order', (t) => {
+  for (const size of [1, 2, 3]) {
+    const f = fixture(t);
+    const add = (pid, offset, species) => f.barn.adopt(pid, { wildId: 'w' + offset, battleId: 'b' + offset, species, level: 3 });
+    const roster = {};
+    for (const pid of ['ann', 'bob']) {
+      for (const [i, species] of ['manticora', 'mantispa', 'sagra', 'lamprima'].entries()) {
+        f.clock.now += 100;
+        f.barn.doc.stalls[pid] = 4;
+        add(pid, f.clock.now + i, species);
+      }
+      roster[pid] = f.barn.bugs(pid).map(idOf);
+    }
+    const { a, b, view } = f.setup({ bobFacing: WEST });
+    assert.equal(view.challengeTarget.maxSize, 3);
+    assert.deepEqual(view.challengeParty.map(pen => pen.id), roster.ann.slice(0, 3));
+    const ours = [roster.ann[2], roster.ann[0], roster.ann[1]].slice(0, size);
+    const theirs = [roster.bob[1], roster.bob[2], roster.bob[0]].slice(0, size);
+    const send = (bugs) => f.pvp.challenge(f.ann, { shiftId: a.shiftId, target: 'bob', bugs });
+    assert.throws(() => send([roster.ann[3]]), /no longer in the mine party/);
+    assert.throws(() => send([ours[0], ours[0]]), /different bugs/);
+    const sent = send(ours);
+    assert.equal(send(ours).challenge.id, sent.challenge.id, 'retry keeps the original invite');
+    assert.equal(sent.battle, undefined);
+    assert.deepEqual(f.pvp.view(f.bob).challenge, { id: sent.challenge.id, name: 'ANN', size, incoming: true });
+    const acceptance = { shiftId: b.shiftId, challengeId: sent.challenge.id };
+    const accept = (bugs) => f.pvp.acceptChallenge(f.bob, { ...acceptance, bugs });
+    assert.throws(() => accept(size === 1 ? roster.bob.slice(0, 2) : theirs.slice(1)), /same number/);
+    assert.equal(f.pvp.battles.size, 0);
+    const { battle } = accept(theirs);
+    const fight = f.pvp.battles.get(battle.id).fight;
+    assert.deepEqual(fight.S.party.map(team => team.map(pen => pen.id)), [ours, theirs]);
+    assert.deepEqual(fight.squadEnabled, [size > 1, size > 1]);
+    assert.equal(accept(theirs).battle.id, battle.id, 'retry reads the same fight');
+    assert.equal(f.pvp.view(f.ann).challenge, null);
+  }
+});
+
+test('mine challenges can be declined, withdrawn and expire without starting a fight', (t) => {
+  const f = fixture(t);
+  const { a, b, at } = f.setup({ bobFacing: WEST });
+  const send = () => f.pvp.challenge(f.ann, { shiftId: a.shiftId, target: 'bob', bugs: ['loaner'] }).challenge.id;
+  const decline = (challengeId) => f.pvp.cancelChallenge(f.bob, { shiftId: b.shiftId, challengeId });
+  const accept = (challengeId) => f.pvp.acceptChallenge(f.bob, { shiftId: b.shiftId, challengeId, bugs: ['loaner'] });
+  let id = send();
+  assert.equal(decline(id).challenge, null);
+  assert.throws(() => accept(id), /challenge is gone/);
+  id = send();
+  assert.equal(f.pvp.cancelChallenge(f.ann, { shiftId: a.shiftId, challengeId: id }).challenge, null);
+  assert.throws(() => accept(id), /challenge is gone/);
+  id = send();
+  f.clock.now += 250;
+  f.tick(f.ann, a, { x: at.x - 0.35, y: at.y, yaw: EAST });
+  assert.throws(() => accept(id), /challenge is gone/);
+  f.clock.now += 250;
+  f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST });
+  id = send();
+  for (let i = 0; i < PVP.challengeMs / 500; i++) {
+    f.clock.now += 500;
+    f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST });
+    f.tick(f.bob, b, { x: at.x + 0.6, y: at.y, yaw: WEST });
+  }
+  assert.throws(() => accept(id), /challenge is gone/);
+  assert.equal(f.pvp.battles.size, 0);
+});
+
 test('the battle winner takes acid, $20-$100 and every tobacco product; duplicates get smoked', (t) => {
   const f = fixture(t, { rand: (n) => (n === 81 ? 10 : 0) });
   f.shop.inv('bob').own = { 'tob-cigar': 1, 'tob-rollie': 1, 'hat-cowboy': 1 };
   f.shop.inv('ann').own = { 'tob-rollie': 1 };
-  const { a, b, view } = f.setup({ bobFacing: WEST });
+  const { a, b } = f.setup({ bobFacing: WEST });
   f.collect(f.bob, b, 25);
-  const battle = f.pvp.battles.get(view.battle.id), bobSide = battle.a === 'bob' ? 0 : 1;
+  const battle = f.pvp.battles.get(f.duel(a, b).battle.id), bobSide = battle.a === 'bob' ? 0 : 1;
   const before = { ann: f.ann.bankroll, bob: f.bob.bankroll };
   let annSees = null; // the report on which ann's page hears she won
   // bob's bug is on its last legs; both miners stay and leave it to the bugs
@@ -333,8 +406,8 @@ test('the battle winner takes acid, $20-$100 and every tobacco product; duplicat
 
 test('a miner who lines nothing up leaves it to the bug; a disconnect forfeits', (t) => {
   const f = fixture(t);
-  const { a, b, view } = f.setup({ bobFacing: WEST });
-  const id = view.battle.id, battle = f.pvp.battles.get(id);
+  const { a, b } = f.setup({ bobFacing: WEST });
+  const id = f.duel(a, b).battle.id, battle = f.pvp.battles.get(id);
   f.clock.now = battle.fight.nextAt; f.tick(f.bob, b, { x: 0, y: 0, yaw: 0 }); f.tick(f.ann, a, { x: 0, y: 0, yaw: 0 });
   assert.equal(battle.fight.S.round, 1, 'nobody picked, so both bugs did in round 1');
   // Bob stops reporting: after the disconnect window he forfeits and loses the spoils.
@@ -347,12 +420,12 @@ test('a miner who lines nothing up leaves it to the bug; a disconnect forfeits',
 
 test('clocking out mid-battle is a forfeit', (t) => {
   const f = fixture(t);
-  const { b, view } = f.setup({ bobFacing: WEST });
+  const { a, b } = f.setup({ bobFacing: WEST });
+  f.duel(a, b);
   const out = f.pvp.forfeit('bob');
   assert.equal(out.over.reason, 'forfeit');
   const r = f.mines.quit(f.bob, b.shiftId, V);
   assert.equal(r.result.outcome, 'defeated');
-  assert.ok(view);
 });
 
 test('a crash in the middle of a raid finishes on restart without paying twice', (t) => {
@@ -376,7 +449,7 @@ test('a crash in the middle of a raid finishes on restart without paying twice',
   assert.equal(f.store.players.ann.bankroll, annMoney); assert.equal(f.mines.doc.active.ann.collected, 40000);
 });
 
-test('HTTP: tick, ambush and move are signed-in only and validate their input', async (t) => {
+test('HTTP: tick, ambush, challenge and move are signed-in only and validate their input', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-pvp-http-'));
   const { app, shutdown } = createApp({ dataDir, devLogin: true, env: {} });
   const server = await new Promise((res) => { const x = app.listen(0, () => res(x)); });
@@ -391,6 +464,9 @@ test('HTTP: tick, ambush and move are signed-in only and validate their input', 
   assert.equal(tick.status, 200); assert.deepEqual(tick.body.others, []); assert.equal(tick.body.shield, 'greenhorn');
   assert.equal((await post('/mines/pvp/tick', { shiftId: s.shiftId })).body.code, 'mine_reload');
   assert.equal((await post('/mines/pvp/ambush', { shiftId: s.shiftId, target: 'nobody' })).status, 409);
+  assert.equal((await post('/mines/pvp/challenge', { shiftId: s.shiftId, target: 'nobody', bugs: ['loaner'] })).status, 409);
+  assert.equal((await post('/mines/pvp/challenge/accept', { shiftId: s.shiftId, challengeId: 'gone', bugs: ['loaner'] })).status, 409);
+  assert.equal((await post('/mines/pvp/challenge/cancel', { shiftId: s.shiftId, challengeId: 'gone' })).body.challenge, null);
   assert.equal((await post('/mines/pvp/move', { battleId: 'x', moves: ['basic'] })).status, 409);
   assert.equal((await post('/mines/pvp/forfeit', {})).body.battle, null);
 });
@@ -431,10 +507,11 @@ test('v89 dances do not change who can ambush whom, and a battle ends the dance'
   const v = f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST }, { dance: 'hipthrust' });
   assert.deepEqual(v.ambush, { id: 'bob', name: 'BOB' }, 'a dancing miner can still be stabbed from behind');
   assert.equal(v.others[0].dance, 'spin');
-  // bob turns round: face to face starts a battle, and both dances stop
+  // bob turns round and accepts a challenge, so both dances stop
   f.clock.now += 250;
   const bv = f.tick(f.bob, b, { x: at.x + 0.6, y: at.y, yaw: WEST }, { dance: 'spin' });
-  assert.ok(bv.battle, 'battle started');
+  assert.equal(bv.challengeTarget.id, 'ann');
+  assert.ok(f.duel(a, b).battle, 'battle started');
   f.clock.now += 250;
   assert.equal(f.tick(f.bob, b, { x: at.x + 0.6, y: at.y, yaw: WEST }, { dance: 'spin' }).dance, null, 'no dancing mid-battle');
   assert.equal(f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST }, { dance: 'robot' }).dance, null);

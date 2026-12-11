@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import Bout, { mergeFight } from '../barn/Bout.jsx';
 import BugCard from '../barn/BugCard.jsx';
 import { keptOf, keptLine } from '../barn/evoBadge.js';
-import { createPvpClient, minerHint, pvpAmbush, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
+import { createPvpClient, minerHint, pvpAmbush, pvpChallenge, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
+import DuelPicker from './DuelPicker.jsx';
 import { isElHaloActive } from '../modes/store.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { combatStats } from '../../../server/engine/bug-combat.js';
@@ -456,7 +457,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
               <li>Hold <b>MINE</b> at a wet pool. Drain it, then follow the clicks. Farther from the lift is richer.</li>
               <li>One bucket. {units.toLocaleString('en-US')} units. Clock out anytime, or fill it for automatic pay.</li>
               <li>A hatched barn bug leads you to the glow. Knocked out? Take it to the <b>Bug Center</b> in the Barn. Fight damage stays until patched up with snacks or at the Bug Center.</li>
-              <li><b>Shared shafts.</b> From behind: <b>X</b> or <b>Assassinate</b> for their acid and up to $100. Face to face: bugs battle. Need a day-old account and three finished shifts. Guests and the lift are protected.</li>
+              <li><b>Shared shafts.</b> From behind: <b>X</b> or <b>Assassinate</b> for their acid and up to $100. Face to face: <b>Challenge</b> for a 1v1, 2v2 or 3v3 bug battle. Need a day-old account and three finished shifts. Guests and the lift are protected.</li>
             </ol>
             <p className="m-dim">Acid is ready when you find it. Payroll weighs the bucket when you finish.</p>
           </section>
@@ -671,6 +672,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [prey, setPrey] = useState(null);
   const preyRef = useRef(null);
   const ambushBusy = useRef(false);
+  const [duel, setDuel] = useState({ target: null, invite: null, party: [] });
+  const [duelPicker, setDuelPicker] = useState(null);
+  const [duelBusy, setDuelBusy] = useState(false);
+  const [duelError, setDuelError] = useState('');
+  const duelPickerRef = useRef(null), duelAction = useRef(null), duelRequest = useRef(false), duelTime = useRef(0);
   const [battle, setBattle] = useState(null);
   const battleRef = useRef(null);
   const dismissed = useRef(new Set());
@@ -741,6 +747,28 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     try { await client.current.probe(bucketRef.current.currentPoolId); } catch { /* keep the recovery control visible */ }
   };
   const freeze = (stopMining = true) => { stopDance(); showPicker(false); showBugMenu(false); if (stopMining) release(); keys.clear(); const s = sceneRef.current; if (s) { s.input.f = s.input.s = s.input.t = 0; s.input.run = false; s.mining = false; } };
+  const showDuelPicker = (match) => {
+    if (match) { duelAction.current?.focus({ preventScroll: true }); freeze(); setHealMenu(false); }
+    duelPickerRef.current = match; setDuelPicker(match); setDuelError('');
+  };
+  const syncDuel = ({ serverNow, challengeTarget, challenge, challengeParty }) => {
+    if (serverNow < duelTime.current) return;
+    duelTime.current = serverNow;
+    setDuel({ target: challengeTarget || null, invite: challenge || null, party: challengeParty || [] });
+  };
+  const changeDuel = async (action, match, bugs) => {
+    if (duelRequest.current || battleRef.current || closing.current || done.current) return;
+    duelRequest.current = true; setDuelBusy(true); setDuelError('');
+    try {
+      syncDuel(await pvpChallenge(pvpSend, action, match.id, bugs));
+      showDuelPicker(null);
+    } catch (e) {
+      if (duelPickerRef.current) setDuelError(e.message);
+      else setLine(String(e.message).toUpperCase());
+    } finally {
+      duelRequest.current = false; setDuelBusy(false); pvp.current?.beat();
+    }
+  };
   useEffect(() => { if (sceneRef.current) sceneRef.current.covered = !!battle || mapOpen; }, [battle, mapOpen]);
   const showMap = (open) => {
     if (open) { freeze(); chart(); }
@@ -748,6 +776,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   };
   const showBattle = (b) => {
     if (!b || dismissed.current.has(b.id)) return;
+    if (duelPickerRef.current) showDuelPicker(null);
     if (wildAskRef.current) { wildAskRef.current = null; setWildAsk(null); if (sceneRef.current) sceneRef.current.heldWild = null; } // a fight has started, this one or another miner's: the question is moot
     if (b.wildId && markWild(explored.current, sceneRef.current?.wilds.get(b.wildId))) saveChart();
     if (mapRef.current) showMap(false);
@@ -790,6 +819,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (stolenRef.current || shift.bugStolen) canFightWild.current = false;
     const p = ambushBusy.current ? null : v.ambush;
     if ((p?.id || null) !== (preyRef.current?.id || null)) { preyRef.current = p; setPrey(p); }
+    if (!duelRequest.current) syncDuel(v);
     if (v.snap && sceneRef.current) sceneRef.current.pos.set(v.snap.x * TILE, v.snap.y * TILE);
     setOtherMiners(minerHint(v, chartPosition(), maze.grid));
     if (v.battle) showBattle(v.battle);
@@ -861,7 +891,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   };
   const move = (f, t) => {
     const s = sceneRef.current;
-    if (!s || doomRef.current || battleRef.current || mapRef.current) return;
+    if (!s || doomRef.current || battleRef.current || mapRef.current || duelPickerRef.current) return;
     if (danceRef.current) { if (!f && !t) return; stopDance(); } // moving ends the dance
     s.input.f = f; s.input.t = t; s.input.s = 0; s.input.run = false;
   };
@@ -1129,6 +1159,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (w) askWild(w);
     };
     const askWild = (wild) => {
+      if (duelPickerRef.current) showDuelPicker(null);
       showPicker(false); showBugMenu(false); scene.heldWild = wild.id;
       if (wild.species === 'dryococelus' && !stickIntroRef.current) {
         const short = stickIntroSeen();
@@ -1256,7 +1287,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       scene.input.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
     };
     const down = (e) => {
-      if (battleRef.current) return;
+      if (battleRef.current || duelPickerRef.current) return;
       if (doomRef.current || closing.current || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       const k = e.key.toLowerCase();
       if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!e.repeat) showMap(!mapRef.current); return; }
@@ -1273,6 +1304,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (k === 'g' && !e.repeat) { npcActs.current?.pickup(); return; }
       }
       if (k === 'x' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && preyRef.current) { stab(); return; }
+      if (k === 'c' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && duelAction.current) { duelAction.current.click(); return; }
       if (k === 'k' && swarm.current.worms.length) { cutWorm.current(null); return; }
       if (stickIntroRef.current && k === 'escape') { wildActs.current?.finishStickIntro(); return; }
       if (wildAskRef.current && (k === 'escape' || /^[1-9]$/.test(k))) { // the wild bug's question: a number sends that bug in, Escape leaves it
@@ -1503,12 +1535,26 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   }, [progress >= 1]);
 
   const secs = Math.floor(elapsed / 1000);
+  const showDuel = !battle && !doom && !mapOpen && !wildAsk && !stickIntro && !stolen && mazode?.phase !== 'caught';
+  useEffect(() => { if (!showDuel && duelPickerRef.current) showDuelPicker(null); }, [showDuel]);
+  const duelOffer = duel.invite || duel.target;
   return (
     <><div className={`m-play${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}`}>
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
-      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
+      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
+        {showDuel && duelOffer && <div className="m-duel-action" data-test="mine-duel-action">
+          {duel.invite && <div role="status">{duelOffer.incoming ? `${duelOffer.name} wants a ${duelOffer.size}v${duelOffer.size}`
+            : `${duelOffer.size}v${duelOffer.size} sent to ${duelOffer.name}`}</div>}
+          {duel.invite && !duelOffer.incoming
+            ? <button type="button" className="m-link" disabled={duelBusy || clockingOut} onClick={() => changeDuel('cancel', duelOffer)}>WITHDRAW</button>
+            : <button type="button" className="m-link" ref={duelAction} data-test="mine-duel-open" aria-haspopup="dialog" aria-keyshortcuts="C"
+              disabled={duelBusy || clockingOut} onClick={() => showDuelPicker(duelOffer)}>
+              {duelOffer.incoming ? 'REVIEW' : `CHALLENGE ${duelOffer.name.toUpperCase()}`}<span className="m-key"> · C</span>
+            </button>}
+        </div>}
+      </div>
       <div className="m-hud tr">
         <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
@@ -1604,10 +1650,14 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           onPointerDown={(e) => { e.preventDefault(); npcActs.current?.swing(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); npcActs.current?.swing(); } }}>⛏<span>SWING</span></button>
       )}
       <div className="m-movement" inert={doom || battle || mazode?.phase === 'caught' ? '' : undefined} aria-hidden={doom || battle || mazode?.phase === 'caught' || undefined} style={mazode?.phase === 'caught' ? { visibility: 'hidden' } : undefined}>
-        <TiltControls onInput={move} onActiveChange={setTiltMode} paused={holding || doom || !!battle || mapOpen} />
+        <TiltControls onInput={move} onActiveChange={setTiltMode} paused={holding || doom || !!battle || mapOpen || !!duelPicker} />
         {!tiltActive && <MovePad apply={move} />}
       </div>
     </div>
+    {showDuel && duelPicker && <DuelPicker key={duelPicker.id} match={duelPicker} party={duel.party}
+      available={duelPicker.incoming ? duel.invite?.id === duelPicker.id : duel.target?.id === duelPicker.id} maxSize={duel.target?.maxSize || 0}
+      busy={duelBusy} error={duelError} onClose={() => showDuelPicker(null)} onDecline={() => changeDuel('cancel', duelPicker)}
+      onSubmit={(bugs) => changeDuel(duelPicker.incoming ? 'accept' : 'send', duelPicker, bugs)} />}
     {bugMenu && !doom && !battle && <BugOrders current={bugOrder} onPick={giveOrder} onClose={() => showBugMenu(false)} />}
     {healMenu && !doom && !battle && !guideOut && <HealKit kit={kit} onPick={applyHeal} onClose={() => setHealMenu(false)} />}
     {stickIntro && !doom && !battle && <StickIntro short={stickIntro.short} onDone={() => wildActs.current?.finishStickIntro()} onScratch={() => audio?.stickScratch()} onDim={(on) => { if (sceneRef.current) sceneRef.current.introDim = on; }} />}

@@ -18,7 +18,7 @@ export function describeTurn(f) {
   }
   if (f.game === 'barn' && f.squad) {
     return { game: 'barn', label: GAMES.barn, title: `${f.from} wants a Grudge Match`, cta: 'Open the Barn', path: '/barn', tag: `barn:${f.id}`,
-      lines: [`${f.squad === 1 ? 'One bug' : `Up to ${f.squad} bugs`} a side${f.stake > 0 ? `, $${money(f.stake)} each` : ''}. You pick yours when you accept. It stands for a day.`] };
+      lines: [`${f.squad === 1 ? 'One bug' : `${f.squad} bugs`} a side${f.stake > 0 ? `, $${money(f.stake)} each` : ''}. You pick yours when you accept. It stands for a day.`] };
   }
   if (f.game === 'barn') {
     return { game: 'barn', label: GAMES.barn, title: `${f.from}'s bug has called out yours`, cta: 'Open the Barn', path: '/barn', tag: `barn:${f.id}`,

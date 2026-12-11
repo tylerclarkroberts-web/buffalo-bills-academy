@@ -98,7 +98,8 @@ test('mine PvP: face-to-face does not start a bug battle if either miner\'s bug 
   const view = f.pvp.tick(f.bob, { ...V, shiftId: b.shiftId, x: at.x + 0.6, y: at.y, yaw: WEST });
   assert.equal(f.pvp.canBattle(f.ann.id, f.bob.id), false);
   assert.equal(view.battle, undefined);
-  assert.equal(f.pvp.startBattle(f.ann.id, f.bob.id), null);
+  assert.equal(view.challengeTarget, null);
+  assert.throws(() => f.pvp.challenge(f.bob, { shiftId: b.shiftId, target: f.ann.id, bugs: ['loaner'] }), /not available/);
   assert.equal(f.pvp.inBattle.get('ann'), undefined);
   assert.equal(f.pvp.inBattle.get('bob'), undefined);
 });

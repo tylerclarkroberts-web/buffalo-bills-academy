@@ -107,11 +107,11 @@ export function blocker({ mine, b, unsaved = false, kind, row = null, call = nul
   return '';
 }
 
-// ---- Player challenges: you call out a player, each side brings up to three bugs, even money or nothing.
+// ---- Player challenges: you call out a player for a matched squad of one to three bugs.
 export const SQUAD_MAX = 3;
 
 /** Can this bug of yours walk into a player challenge right now? */
-export const canSquad = (bug) => !!bug && bug.stage === 'creature' && !bug.fainted && !!bug.arena && !bug.heesheeHeld && !bug.sick && bug.species !== 'steeze';
+export const canSquad = (bug) => !!bug && bug.stage === 'creature' && !bug.fainted && !!bug.arena && !bug.heesheeHeld && !bug.sick && !bug.taken && bug.species !== 'steeze';
 
 /** Everyone else with a bug old enough to fight, most bugs first. `bugs` is how many they could bring, three at most. */
 export function rivals(b, meId) {
@@ -172,7 +172,7 @@ export function people(b, meId) {
   const lastAt = (id) => b?.rivals?.[id]?.h2h?.last?.at || 0;
   for (const c of b?.playerChallenges?.incoming || []) {
     rows.push({ key: `squad:${c.id}`, kind: 'squad-accept', ref: c.id, id: c.from, name: c.fromName, tag: 'called', until: c.expiresAt, rank: 0,
-      line: c.wait || `Wants you, personally · ${c.bugs.length === 1 ? 'one bug' : `up to ${c.bugs.length} bugs`} · ${c.stake ? `${money(c.stake)} each` : 'free'}` });
+      line: c.wait || `Wants you, personally · ${c.bugs.length}v${c.bugs.length} · ${c.stake ? `${money(c.stake)} each` : 'free'}` });
     listed.add(c.from);
   }
   for (const c of incoming(b)) {
@@ -199,14 +199,9 @@ export function people(b, meId) {
 }
 
 /** What a player challenge costs and how many walk in, in one line. */
-export function squadTerms({ accepting = false, name = '', picked = 0, theirs = 0, stake = 0 }) {
+export function squadTerms({ count = 0, stake = 0 }) {
   const cash = stake > 0 ? `${money(stake)} each · winner takes ${money(stake * 2)}` : 'No money on it. Just the grudge.';
-  if (accepting) {
-    const n = Math.min(picked, theirs);
-    if (!n) return cash;
-    return `${n === 1 ? 'One bug' : `${n} bugs`} a side${theirs > n ? `; ${name}'s ${theirs - n === 1 ? 'other stays' : 'others stay'} home` : picked > n ? `; your ${picked - n === 1 ? 'extra stays' : 'extras stay'} home` : ''} · ${cash}`;
-  }
-  return `${name || 'They'} pick${name ? 's' : ''} theirs on accepting. Same number a side · ${cash}`;
+  return count ? `${count === 1 ? 'One bug' : `${count} bugs`} a side · ${cash}` : cash;
 }
 
 /** Why a player challenge cannot be sent or accepted yet; '' when it can go. */
@@ -217,7 +212,10 @@ export function squadBlocker({ b, unsaved = false, accepting = false, challenge 
   if (accepting && challenge?.wait) return challenge.wait;
   if (accepting && b?.openBout) return 'Cancel your open bout to accept.';
   if (!accepting && !target) return 'Pick who you are calling out.';
-  if (!picked.length) return fightersOf(b).some(canSquad) ? 'Pick at least one bug.' : 'None of your bugs can fight right now.';
+  if (!fightersOf(b).some(canSquad)) return 'None of your bugs can fight right now.';
+  const count = challenge?.bugs?.length;
+  if (accepting && picked.length !== count) return `Pick exactly ${count} ${count === 1 ? 'bug' : 'bugs'} for this challenge.`;
+  if (!picked.length) return 'Pick at least one bug.';
   if (stake > (b?.bankroll ?? 0)) return `You need ${money(stake)} for this one.`;
   return '';
 }

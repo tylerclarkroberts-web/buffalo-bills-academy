@@ -50,11 +50,13 @@ test('the Commissioner registers you first, then the trainers open in order', (t
 
 test('a real trainer fight runs in the ring and settles with a verdict', (t) => {
   const { clock, barn, circuit, pid, hatch } = setup(t);
-  hatch(10);
+  hatch(10); hatch(4);
   circuit.talk(pid, { stop: 'foff', answer: 1 });
   const v = circuit.fight(pid, 'Tester', { stop: 'salad' });
   const fight = barn.fights.get(v.live);
   assert.equal(fight.kind, 'circuit');
+  assert.deepEqual(fight.S.party.map((side) => side.length), [1, 1], 'the trainer and challenger each bring one bug');
+  assert.deepEqual(fight.squadEnabled, [false, false]);
   assert.equal(fight.fighters[1].owner, 'Lady Who Found It in Her Salad');
   clock.now += 10_000; barn.fights.sweep(); // nobody watching: it runs to the end
   assert.ok(fight.over && fight.extra.verdict.startsWith('Lady Who Found It in Her Salad: '));
@@ -62,6 +64,44 @@ test('a real trainer fight runs in the ring and settles with a verdict', (t) => 
   assert.equal(done, fight.over.winner === 0);
   assert.equal(fight.extra.xpEarned > 0, fight.over.winner === 0); // a loss pays nothing (and says nothing about XP)
   assert.ok(barn.fights.view(fight, pid).verdict); // the ring's view carries it
+});
+
+test('a gauntlet locks an equal team, and unselected bugs cannot rescue it', (t) => {
+  const { barn, circuit, pid, hatch } = setup(t);
+  const extra = idOf(hatch(6)), second = idOf(hatch(6)), first = idOf(hatch(6));
+  const me = circuit.me(pid);
+  for (const id of ['foff', 'salad', 'landon', 'notacop']) me.done[id] = 1;
+  const enter = (body) => circuit.fight(pid, 'Tester', { stop: 'pugh', ...body });
+  for (const bugs of [undefined, [first], [first, first], [first, second, extra]]) {
+    assert.throws(() => enter({ bugs }), /Choose 2 different bugs/);
+  }
+  assert.throws(() => enter({ bugs: [first, second], bug: second }), /first bug in your lineup leads/);
+  assert.throws(() => enter({ bugs: [first, first + 100] }), /not in your barn/);
+  assert.equal(me.run, null);
+  const v = enter({ bugs: [first, second] });
+  assert.deepEqual(v.run.roster, [first, second]);
+  const r1 = barn.fights.get(v.live);
+  assert.equal(r1.bugs[0], first, 'first pick leads');
+  r1.S.hp = [0, 65]; barn.fights.finish(r1, 1);
+  assert.throws(() => enter({ bugs: [second, extra] }), /lineup is locked/);
+  assert.throws(() => enter({ bug: extra }), /outside your lineup/);
+  const r2 = barn.fights.get(enter({ bug: second }).live);
+  r2.S.hp = [0, 50]; barn.fights.finish(r2, 1);
+  assert.equal(me.run, null, 'the unselected partner cannot continue the match');
+});
+
+test('a saved gauntlet carries its round and health into a roster when resumed', (t) => {
+  const { barn, circuit, pid, hatch, store } = setup(t);
+  const a = idOf(hatch(6)), b = idOf(hatch(6)), c = idOf(hatch(6)), me = circuit.me(pid);
+  for (const id of ['foff', 'salad', 'landon', 'notacop']) me.done[id] = 1;
+  me.run = { stop: 'pugh', foe: 1, foeHp: 70, out: [a], hp: { [a]: 40 }, won: [], live: 'old-round' };
+  circuit.save();
+  const restarted = new Circuit({ store, barn, accounts: circuit.accounts, now: circuit.now });
+  assert.deepEqual(restarted.view(pid).run.roster, [b]);
+  assert.throws(() => restarted.fight(pid, 'Tester', { stop: 'pugh', bug: c }), /outside your lineup/);
+  const v = restarted.fight(pid, 'Tester', { stop: 'pugh', bug: b });
+  const fight = barn.fights.get(v.live);
+  assert.deepEqual([v.run.foe, v.run.foeHp, v.run.live, fight.fighters[1].name, fight.fighters[1].health], [1, 70, v.live, 'Hall Pass', 70]);
 });
 
 test('a leader gauntlet: health carries, a lost round benches that bug, two wins take the ribbon', (t) => {
@@ -207,7 +247,7 @@ test('Bent\'s cough is going round: either bug sometimes loses a turn to it', ()
 
 test('areas 3 to 6 open together with ribbon 2, and what is left for later trains harder and pays more', (t) => {
   const { barn, circuit, pid, hatch } = setup(t);
-  hatch(10); const me = circuit.me(pid);
+  const roster = [hatch(10), hatch(10), hatch(10)].map(idOf); const me = circuit.me(pid);
   const areas = () => circuit.view(pid).areas;
   me.ribbons[1] = 1;
   assert.deepEqual(areas().map((a) => a.open), [true, true, false, false, false, false, false, false, false]);
@@ -222,7 +262,7 @@ test('areas 3 to 6 open together with ribbon 2, and what is left for later train
   assert.deepEqual(scaled(leader(AREAS[3]).bugs, 2).length, 2);
   // a gauntlet under way keeps the lineup it began with
   for (const id of ['inspector', 'bmehl']) me.done[id] = 1;
-  const live = circuit.fight(pid, 'Tester', { stop: 'ruperto' }).live, began = circuit.me(pid).run.lineup.map((b) => b.level);
+  const live = circuit.fight(pid, 'Tester', { stop: 'ruperto', bugs: roster }).live, began = circuit.me(pid).run.lineup.map((b) => b.level);
   me.ribbons[3] = 1; // a ribbon won mid-gauntlet (it cannot be, but the lineup must not move)
   assert.deepEqual(ruperto().bugs.map((b) => b.level), began);
   barn.fights.finish(barn.fights.get(live), 1);
@@ -258,8 +298,8 @@ test('the grill is always lit and every fourth order comes out hot; Dwayne\'s sh
   assert.ok(tellDue(S, 0) && !tellDue(plain, 0));
   assert.ok(odds(S, 0).basic.dmg[1] > odds(plain, 0).basic.dmg[1] * 1.3, 'order up');
   const { barn, circuit, pid, hatch } = setup(t);
-  hatch(10); const me = circuit.me(pid); me.ribbons[1] = me.ribbons[2] = 1; for (const id of ['newguy', 'kashely']) me.done[id] = 1;
-  const live = circuit.fight(pid, 'Tester', { stop: 'dwayne' }).live;
+  const roster = [hatch(10), hatch(10)].map(idOf); const me = circuit.me(pid); me.ribbons[1] = me.ribbons[2] = 1; for (const id of ['newguy', 'kashely']) me.done[id] = 1;
+  const live = circuit.fight(pid, 'Tester', { stop: 'dwayne', bugs: roster }).live;
   assert.equal(barn.fights.view(barn.fights.get(live), pid).dark, true);
 });
 
@@ -360,12 +400,12 @@ test('three misses and the rare comes to: the stop is still there to try again',
 
 test('every leader hands over a prize, carried into circuit fights, and each does what it says', (t) => {
   const { barn, circuit, pid, hatch } = setup(t);
-  hatch(10); const me = circuit.me(pid);
+  const roster = [hatch(10), hatch(10)].map(idOf); const me = circuit.me(pid);
   assert.deepEqual(Object.keys(PRIZES), ['pugh', 'gil', 'dale', 'ruperto', 'voss', 'dwayne', 'ray', 'jack']);
   assert.deepEqual(prizesOf(me), []);
   me.ribbons[1] = me.ribbons[2] = 1; for (const id of ['foff', 'salad', 'landon', 'notacop', 'pugh', 'dale', 'newguy', 'kashely']) me.done[id] = 1;
   assert.deepEqual(circuit.view(pid).prizes.map((p) => p.id), ['whistle', 'nightlight']);
-  const live = circuit.fight(pid, 'Tester', { stop: 'dwayne' }).live, fight = barn.fights.get(live);
+  const live = circuit.fight(pid, 'Tester', { stop: 'dwayne', bugs: roster }).live, fight = barn.fights.get(live);
   assert.deepEqual(fight.fighters[0].prizes, ['whistle', 'nightlight']);
   assert.equal(barn.fights.view(fight, pid).dark, undefined, 'the night light shows his bug\'s health');
   const mine = (prizes) => ({ species: 'lamprima', name: 'Mine', level: 8, prizes });
@@ -441,23 +481,23 @@ test('the drive-in opens with six ribbons and the rail spur with seven; Ray rewi
 
 test('a trainer with two bugs is a gauntlet that pays its purse and no ribbon', (t) => {
   const { barn, circuit, pid, hatch, store } = setup(t);
-  hatch(16); const me = circuit.me(pid);
+  const roster = [hatch(16), hatch(16)].map(idOf); const me = circuit.me(pid);
   for (const n of [1, 2, 3, 4, 5, 6]) me.ribbons[n] = 1;
   const before = store.players[pid].bankroll;
-  for (const hp of [[80, 0], [60, 0]]) { const fight = barn.fights.get(circuit.fight(pid, 'Tester', { stop: 'concessions' }).live); fight.S.hp = hp; barn.fights.finish(fight, 0); }
+  for (const [k, hp] of [[80, 0], [60, 0]].entries()) { const fight = barn.fights.get(circuit.fight(pid, 'Tester', { stop: 'concessions', ...(k === 0 ? { bugs: roster } : {}) }).live); fight.S.hp = hp; barn.fights.finish(fight, 0); }
   assert.deepEqual([!!me.done.concessions, me.ribbons[7], me.run, store.players[pid].bankroll - before], [true, undefined, null, PURSE.trainer * 7]);
 });
 
 test('the Fairgrounds: four judges open the champion bout, and the rosette passes to whoever beats the bug holding it', (t) => {
   const { barn, circuit, pid, hatch, store, clock } = setup(t);
-  const sp = hatch(18).species, me = circuit.me(pid);
+  const partner = hatch(18), sp = partner.species, roster = [partner, hatch(18), hatch(18)].map(idOf), me = circuit.me(pid);
   const fair = () => circuit.view(pid).areas[8];
   for (const n of [1, 2, 3, 4, 5, 6, 7]) me.ribbons[n] = 1;
   assert.equal(fair().open, false);
   me.ribbons[8] = 1;
   assert.deepEqual([fair().open, fair().stops.map((x) => x.kind).join()], [true, 'rival,center,judge,judge,judge,judge,champion']);
   me.done.nephew5 = 1;
-  const beat = (stop, rounds) => { let fight; for (let k = 0; k < rounds; k++) { fight = barn.fights.get(circuit.fight(pid, 'Tester', { stop }).live); fight.S.hp = [90, 0]; barn.fights.finish(fight, 0); } return fight; };
+  const beat = (stop, rounds) => { let fight; for (let k = 0; k < rounds; k++) { fight = barn.fights.get(circuit.fight(pid, 'Tester', { stop, ...(rounds > 1 && k === 0 ? { bugs: roster } : {}) }).live); fight.S.hp = [90, 0]; barn.fights.finish(fight, 0); } return fight; };
   assert.throws(() => circuit.fight(pid, 'Tester', { stop: 'hollis' }), /Not yet/);
   const before = store.players[pid].bankroll;
   for (const judge of ['marjorie', 'hollis', 'gunt']) beat(judge, 3);
@@ -507,7 +547,7 @@ test('the judges: a repeated move lands softer, condition counts, a bare bug tak
 
 test('beaten leaders and bosses offer free rematches with $0 purse and normal battle XP, preserving ribbons and cards', (t) => {
   const { clock, barn, circuit, pid, hatch, store } = setup(t);
-  const a = hatch(10), me = circuit.me(pid), xpOf = (pen) => barn.bugs(pid).find((p) => p.bornAt === pen.bornAt).xp;
+  const a = hatch(10), roster = [a, hatch(10)].map(idOf), me = circuit.me(pid), xpOf = (pen) => barn.bugs(pid).find((p) => p.bornAt === pen.bornAt).xp;
   for (const id of ['foff', 'salad', 'landon', 'notacop', 'pugh', 'charlene']) me.done[id] = 1;
   me.ribbons[1] = 1;
   me.cards = { charlene: 1 };
@@ -526,7 +566,7 @@ test('beaten leaders and bosses offer free rematches with $0 purse and normal ba
   // Recover and run beaten leader gauntlet in rematch mode (lose or walk away preserves ribbon)
   barn.heal(pid, { bug: idOf(a), mode: 'heal' });
   const xpAfterBoss = xpOf(a);
-  const view1 = circuit.fight(pid, 'Tester', { stop: 'pugh', rematch: true });
+  const view1 = circuit.fight(pid, 'Tester', { stop: 'pugh', bugs: roster, rematch: true });
   assert.equal(view1.run.exhibition, true);
   const pughR1 = barn.fights.get(view1.live);
   pughR1.S.hp = [0, 50]; barn.fights.finish(pughR1, 1);
@@ -534,9 +574,10 @@ test('beaten leaders and bosses offer free rematches with $0 purse and normal ba
   assert.equal(store.players[pid].bankroll, bankBefore);
   assert.equal(xpOf(a), xpAfterBoss, 'a loss awards no XP');
   // Winning the leader gauntlet in rematch mode awards battle XP per round, no RIBBON_XP, and $0 purse
+  circuit.giveUp(pid);
   clock.now += 61 * 60e3;
   barn.heal(pid, { bug: idOf(a), mode: 'heal' });
-  const view2 = circuit.fight(pid, 'Tester', { stop: 'pugh', rematch: true });
+  const view2 = circuit.fight(pid, 'Tester', { stop: 'pugh', bugs: roster, rematch: true });
   const r1 = barn.fights.get(view2.live); r1.S.hp = [70, 0]; barn.fights.finish(r1, 0);
   const xpAfterR1 = xpOf(a);
   assert.ok(xpAfterR1 > xpAfterBoss);
@@ -564,8 +605,9 @@ test('all redoable circuit stops (trainers, rivals, tolls, leaders, bosses, judg
   }
   const bankBefore = store.players[pid].bankroll;
   const beatWith = (stopId, bug, rounds) => {
+    const roster = [bug, partner, second].slice(0, rounds).map(idOf);
     for (let k = 0; k < rounds; k++) {
-      const f = barn.fights.get(circuit.fight(pid, 'Tester', { stop: stopId, bug: idOf(bug), rematch: true }).live);
+      const f = barn.fights.get(circuit.fight(pid, 'Tester', { stop: stopId, ...(rounds > 1 && k === 0 ? { bugs: roster } : { bug: idOf(bug) }), rematch: true }).live);
       f.S.hp = [80, 0]; barn.fights.finish(f, 0);
     }
   };
@@ -582,7 +624,7 @@ test('all redoable circuit stops (trainers, rivals, tolls, leaders, bosses, judg
   const entries = barn.battleLog.historyOf(pid, { type: 'circuit' });
   assert.ok(entries.length >= 10 && entries.every((e) => !e.cash), 'battle log records $0 cash on rematches');
   // Walking away mid-rematch gauntlet preserves done, cards, and ribbons
-  const vRun = circuit.fight(pid, 'Tester', { stop: 'pugh', bug: idOf(partner), rematch: true });
+  const vRun = circuit.fight(pid, 'Tester', { stop: 'pugh', bugs: [partner, second].map(idOf), rematch: true });
   const r1 = barn.fights.get(vRun.live); r1.S.hp = [80, 0]; barn.fights.finish(r1, 0);
   circuit.giveUp(pid);
   assert.ok(me.done.pugh && me.ribbons[1] && me.cards.choir && me.run === null);

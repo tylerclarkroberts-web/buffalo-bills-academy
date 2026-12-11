@@ -1476,8 +1476,8 @@ export class Barn {
     const alive = (id, bug) => { const pen = this.penOf(id, bug); return !!this.store.players?.[id] && pen?.stage === 'creature' && this.now() < this.deathAt(pen); };
     const kept = this.doc.challenges.filter(c => this.now() < c.expiresAt && alive(c.from, c.fromBug) && alive(c.to, c.toBug));
     if (kept.length !== this.doc.challenges.length) this.commitDoc({ challenges: kept });
-    // A player challenge lasts while its sender still has one of the bugs they named, and someone to fight.
-    const open = this.doc.playerChallenges.filter(c => this.now() < c.expiresAt && this.store.players?.[c.from] && this.store.players?.[c.to] && c.bugs.some(bug => alive(c.from, bug)));
+    // A player challenge needs every named bug in the sender's barn for the agreed lineup.
+    const open = this.doc.playerChallenges.filter(c => this.now() < c.expiresAt && this.store.players?.[c.to] && c.bugs.every(bug => alive(c.from, bug)));
     if (open.length !== this.doc.playerChallenges.length) {
       // One that ran its day out while it could have been taken is a snub: the Ring brings it up for a week. A decline,
       // a withdrawal, or one held up on the challenger's side (a fight, no bug standing, short of cash) never counts.
@@ -1493,13 +1493,14 @@ export class Barn {
     const bugs = c.bugs.map(bug => this.penOf(c.from, bug)).filter(pen => pen?.stage === 'creature').map(pen => ({ id: idOf(pen), name: pen.name, species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(c.from, pen) || null, ...this.hpOf(pen), fainted: !!pen.faintedAt }));
     const fit = c.bugs.map(bug => this.penOf(c.from, bug)).filter(pen => this.standing(pen)).length;
     const wait = !from ? 'That challenge has expired.' : this.fights.fightOf(c.from) ? `Waiting — ${from.name} is in a fight` : from.barnBouts?.open ? `Waiting — ${from.name} has a bout posted`
-      : !fit ? `Waiting — ${from.name} has no bug standing` : (from.bankroll ?? 0) + 1e-9 < c.stake ? `Waiting — ${from.name} can't cover ${stakeText(c.stake)}` : null;
+      : !fit ? `Waiting — ${from.name} has no bug standing` : fit < c.bugs.length ? `Waiting — ${from.name} needs all ${c.bugs.length} bugs fit`
+        : (from.bankroll ?? 0) + 1e-9 < c.stake ? `Waiting — ${from.name} can't cover ${stakeText(c.stake)}` : null;
     return { id: c.id, from: c.from, to: c.to, fromName: from?.name || 'Someone', toName: players[c.to]?.name || 'Someone', stake: c.stake, at: c.at, expiresAt: c.expiresAt, bugs, fit, ...(TAUNTS[c.taunt] ? { taunt: TAUNTS[c.taunt] } : {}), ...(wait ? { wait } : {}) };
   }
 
   /**
-   * Call out a player, not a bug: up to three of your standing bugs, in the order they walk in. They pick theirs when
-   * they accept. Even money or nothing, and no line. Nothing is held until then.
+   * Call out a player with one to three standing bugs, in the order they walk in. They pick the same number when
+   * they accept. Both stakes are equal and nothing is held until then.
    */
   challengePlayer(playerId, body) {
     const ids = body?.bugs;
@@ -1526,9 +1527,10 @@ export class Barn {
     try { this.onChallenge?.({ id: made.id, toId: body.to, from: player.name, squad: pens.length, bug: pens[0].name, stake: made.stake, risk: made.stake, ...(made.taunt !== undefined ? { taunt: TAUNTS[made.taunt] } : {}) }); } catch { /* an alert must never undo or fail a challenge */ }
     return this.view(playerId);
   }
-  /** The bugs an owner named for a player challenge, lead first: `ready` speaks for the lead, the rest must be standing. */
+  /** The bugs an owner named for a player challenge, in walking order. */
   squadPens(playerId, ids) {
     const lead = this.ready(playerId, ids[0]);
+    if (!this.standing(lead)) throw new GameError(`${lead.name} is in no state to fight.`, 409);
     return [lead, ...ids.slice(1).map((bug) => {
       const pen = this.penOf(playerId, bug);
       if (!pen) throw new GameError('One of those bugs is not in your barn.', 404);
@@ -1543,8 +1545,8 @@ export class Barn {
     return this.view(playerId);
   }
   /**
-   * The challenged player picks their bugs and it starts. Both sides field the same number: the smaller squad sets it,
-   * and the extras stay home. Round one waits up to five minutes for the challenger; after that the AI has their corner.
+   * The challenged player picks as many bugs as the challenger named. Round one waits up to five minutes for
+   * the challenger, then the AI has their corner.
    */
   acceptPlayerChallenge(playerId, id, body = {}) {
     const ids = body?.bugs;
@@ -1559,19 +1561,23 @@ export class Barn {
       if (player.barnBouts?.lastBout?.id === id) return this.view(playerId); // a retry after the fight was paid
       throw new GameError('That challenge has expired or been withdrawn.', 409);
     }
+    const count = found.bugs.length;
+    if (ids.length !== count) throw new GameError(`Pick exactly ${count} ${count === 1 ? 'bug' : 'bugs'} for this challenge.`, 409);
     const rival = this.accounts.ensure(this.store.players[found.from]);
     if (player.barnBouts?.open) throw new GameError('Cancel your open bout before taking a challenge.', 409);
     if (rival.barnBouts?.open) throw new GameError(`${rival.name} has a bout posted and cannot take this one yet.`, 409);
-    const theirs = found.bugs.map(bug => this.penOf(found.from, bug)).filter(pen => this.standing(pen));
-    if (!theirs.length) throw new GameError(`${rival.name} has no bug standing right now.`, 409);
-    try { this.ready(found.from, idOf(theirs[0])); } catch (error) {
+    const theirs = found.bugs.map(bug => this.penOf(found.from, bug));
+    const fit = theirs.filter(pen => this.standing(pen)).length;
+    if (!fit) throw new GameError(`${rival.name} has no bug standing right now.`, 409);
+    if (fit < count) throw new GameError(`${rival.name} needs all ${count} bugs fit for this challenge.`, 409);
+    try { theirs[0] = this.ready(found.from, idOf(theirs[0])); } catch (error) {
       if (!(error instanceof GameError)) throw error;
       throw new GameError(rivalBusyMessage(rival, error, { opponent: this.fightOpponentName(found.from) }), error.status);
     }
-    const mine = this.squadPens(playerId, ids), count = Math.min(theirs.length, mine.length);
+    const mine = this.squadPens(playerId, ids);
     this.accounts.requireFunds(player, found.stake, 'this challenge');
     if (rival.bankroll + 1e-9 < found.stake) throw new GameError(`${rival.name} can't cover ${stakeText(found.stake)} right now.`, 409);
-    const side = (p, pens) => { const squad = this.squadOf(p.id, pens.slice(0, count)); return { player: p, pen: pens[0], fighter: squad.lead }; };
+    const side = (p, pens) => { const squad = this.squadOf(p.id, pens); return { player: p, pen: pens[0], fighter: squad.lead }; };
     this.startFight(id, [side(rival, theirs), side(player, mine)], [found.stake, found.stake], false, playerId, { challenge: true });
     try { this.onAccepted?.({ id, toId: rival.id, from: player.name, count, stake: found.stake, holdMs: CHALLENGE_HOLD_MS }); } catch { /* an alert must never undo a fight */ }
     return this.view(playerId);
