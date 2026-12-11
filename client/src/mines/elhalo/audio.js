@@ -1,10 +1,28 @@
 // EL HALO sound. The background music is Tyler's own track (client/public/elhalo/musica.mp3, re-encoded to 96 kbps),
-// looped through WebAudio so its volume works on phones too and it only starts after a tap. Everything else is
-// synthesised here: guns, piñatas, the shield, the truck horn and the night things.
+// looped through WebAudio so its volume works on phones too and it only starts after a tap. The guns are real
+// recordings (short mono clips in client/public/elhalo/sfx/, CC0: see client/public/credits/El-Halo-Sounds-LICENSE.txt)
+// over a synthesised thump, thrown back by the canyon. Everything else is synthesised here: piñatas, the shield, the
+// truck horn and the night things.
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 export const MUSIC_URL = '/elhalo/musica.mp3';
 export const MUSIC_LEVELS = [['ALTA', 0.5], ['BAJA', 0.18], ['OFF', 0]];
+export const SFX_URL = '/elhalo/sfx/';
+// what each gun's round sounds like on tape: [clip, volume, pitch, cut after (s), how much the canyon throws back]
+export const SHOTS = {
+  pistol: ['pistola', 0.95, 1, 0.55, 0.32],
+  rifle: ['rifle', 0.72, 1, 0.3, 0.16],
+  rafaga: ['rafaga', 0.75, 1.04, 0.34, 0.2],
+  torreta: ['torreta', 0.85, 0.9, 0.3, 0.16],
+  escopeta: ['escopeta', 1, 1, 0.9, 0.42],
+  escopetita: ['escopetita', 0.95, 1.06, 0.7, 0.36],
+  francotirador: ['franco', 1, 1, 1.3, 0.55],
+  cohetes: ['cohete', 0.9, 0.72, 0.9, 0.4],
+  laser: ['laser', 0.75, 0.8, 0.8, 0.4],
+  chispas: ['chispas', 0.55, 1, 0.3, 0.18],
+  agujas: ['agujas', 0.4, 1.25, 0.2, 0.1],
+};
+export const CLIPS = [...new Set(Object.values(SHOTS).map((c) => c[0]))];
 
 export function createAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -30,6 +48,55 @@ export function createAudio() {
     const g = ctx.createGain(); g.gain.value = vol;
     if (far > 0) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6000 - 5200 * Math.min(1, far); g.connect(lp).connect(sfx); } else g.connect(sfx);
     return g;
+  };
+  // The recordings arrive a moment after the canyon opens. Until one has (or if it never does) that gun plays its
+  // synthesised round on its own, so nothing waits on the download.
+  const clips = {};
+  const onset = (buf) => { // an mp3 starts with a few ms of encoder silence: skip it, or every shot lands late
+    const d = buf.getChannelData(0); let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > peak * 0.06) return Math.max(0, i - 16) / buf.sampleRate;
+    return 0;
+  };
+  const loadClips = () => {
+    if (typeof fetch !== 'function') return;
+    for (const name of CLIPS) {
+      // (a missing file comes back as the app's own page, hence the type check; old Safari only takes callbacks, and
+      // newer browsers also return a promise that must not be left to reject on its own)
+      fetch(`${SFX_URL}${name}.mp3`).then((r) => (r.ok && !/html/.test(r.headers.get('content-type') || '') ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+        .then((b) => new Promise((ok, no) => { const p = ctx.decodeAudioData(b, ok, no); if (p && p.catch) p.catch(no); }))
+        .then((buf) => { clips[name] = { buf, at: onset(buf) }; }).catch(() => { /* the synth gun carries on */ });
+    }
+  };
+  const clipTimer = setTimeout(loadClips, 1500); // after the canyon itself has loaded
+  // play a recording at t into dest; false if it has not arrived
+  const clip = (dest, name, t, v = 1, rate = 1, cut = 0) => {
+    const c = clips[name]; if (!c) return false;
+    const s = ctx.createBufferSource(); s.buffer = c.buf; s.playbackRate.value = rate;
+    const g = ctx.createGain(); g.gain.value = v;
+    const len = (c.buf.duration - c.at) / rate;
+    if (cut && cut < len) { g.gain.setValueAtTime(v, t + cut * 0.55); g.gain.linearRampToValueAtTime(0.0001, t + cut); s.connect(g).connect(dest); s.start(t, c.at); s.stop(t + cut + 0.02); }
+    else { s.connect(g).connect(dest); s.start(t, c.at); }
+    return true;
+  };
+  // The canyon: one wall throws a round back after about a fifth of a second, the far one after twice that, and the
+  // rest rolls away down the gorge. Built the first time somebody fires.
+  let canyon = null;
+  const canyonIn = () => {
+    if (canyon) return canyon;
+    const sr = ctx.sampleRate, n = Math.floor(sr * 1.5), ir = ctx.createBuffer(2, n, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch); let lp = 0;
+      for (let i = 0; i < n; i++) { const s = i / sr; lp += (Math.random() * 2 - 1 - lp) * (0.55 - 0.4 * Math.min(1, s / 1.2)); d[i] = lp * Math.exp(-s * 3.6) * Math.min(1, s / 0.03) * 0.35; }
+      for (const [at, k] of [[0.19, 1.6], [0.42, 0.8], [0.66, 0.35]]) {
+        const i0 = Math.floor((at + ch * 0.011) * sr);
+        for (let j = 0; j < 600 && i0 + j < n; j++) d[i0 + j] += (Math.random() * 2 - 1) * k * Math.exp(-j / 140);
+      }
+    }
+    const cv = ctx.createConvolver(); cv.buffer = ir;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2800;
+    const g = ctx.createGain(); g.gain.value = 1.7;
+    cv.connect(lp).connect(g).connect(sfx);
+    canyon = cv; return cv;
   };
   // Stereo panning helper for directional incoming hits.
   const panBus = (pan = 0) => {
@@ -103,7 +170,8 @@ export function createAudio() {
       return v;
     },
     get tension() { return tension; },
-    empty() { tone(sfx, ctx.currentTime, 0.04, 1800, { type: 'square', v: 0.12 }); },
+    // the hammer falls on nothing: a dry metal click with a little knock behind it
+    empty() { const t = ctx.currentTime; nz(sfx, t, 0.025, { f: 3400, q: 5, v: 0.4 }); tone(sfx, t, 0.03, 1150, { f2: 800, type: 'triangle', v: 0.1 }); tone(sfx, t, 0.05, 210, { f2: 120, v: 0.22 }); },
     swap() { nz(sfx, ctx.currentTime, 0.08, { f: 2500, q: 3, v: 0.25 }); },
     throw() { nz(sfx, ctx.currentTime, 0.2, { f: 600, f2: 2000, q: 1, v: 0.25 }); },
     boom() { const t = ctx.currentTime; tone(sfx, t, 0.6, 90, { f2: 30, v: 1 }); nz(sfx, t, 0.7, { type: 'lowpass', f: 2500, f2: 200, v: 0.9 }); for (let k = 0; k < 6; k++) tone(sfx, t + 0.05 + k * 0.04, 0.12, 900 + k * 260, { type: 'triangle', v: 0.08 }); },
@@ -157,31 +225,38 @@ export function createAudio() {
     bless() { const t = ctx.currentTime; [76, 81, 85].forEach((n, k) => tone(sfx, t + k * 0.06, 0.5, midi(n), { type: 'sine', v: 0.08, a: 0.05 })); },
     hitmark() { tone(sfx, ctx.currentTime, 0.04, 2600, { type: 'triangle', v: 0.06 }); },
     // ---- the guns. vol: 0..1 (how near), far: 0..1 (how muffled by the distance), low: 0..1 as the magazine runs dry.
-    // Each is a crack, a body and a thump, pitched a little differently every round; your own loud ones leave a tail
-    // and come back off the canyon wall.
+    // Each round is the recording (SHOTS) over a synthesised thump, pitched a little differently every time, and sent
+    // into the canyon; a far one is mostly canyon. Before the recordings arrive the synth plays the whole round.
     gun(id, vol = 1, far = 0, low = 0) {
+      if (id === 'machete' || id === 'martillo') return api.whoosh();
       const t = ctx.currentTime, d = bus(vol, far), j = 0.95 + Math.random() * 0.1, mine = vol >= 0.99 && far <= 0;
-      const slap = (dur, f, v) => { if (!mine) return; nz(d, t + 0.19, dur, { type: 'lowpass', f, f2: f * 0.5, v }); nz(d, t + 0.41, dur, { type: 'lowpass', f: f * 0.7, f2: f * 0.4, v: v * 0.45 }); };
       if (low > 0 && mine) tone(d, t, 0.03, 2100 + low * 900, { type: 'square', v: 0.045 });
+      const rec = SHOTS[id], shot = ctx.createGain(); shot.connect(d);
+      const wet = (rec ? rec[4] : 0.16) * (mine ? 1 : vol * (0.7 + far)); // the send skips the bus, so it takes the distance itself
+      { const s = ctx.createGain(); s.gain.value = wet; shot.connect(s).connect(canyonIn()); }
+      const space = id === 'laser' || id === 'chispas' || id === 'agujas';
+      let tape = shot; // a microphone a few metres off loses the chest thump: put it back under the real guns
+      if (rec && !space && clips[rec[0]]) { tape = ctx.createBiquadFilter(); tape.type = 'lowshelf'; tape.frequency.value = 170; tape.gain.value = 7; tape.connect(shot); }
+      const taped = !!rec && clip(tape, rec[0], t, rec[1], rec[2] * (0.97 + Math.random() * 0.06), rec[3]);
+      // with the tape rolling, the synth keeps its low end and only a whisper of its crack (more of it for the space guns)
+      const n = !taped ? 1 : space ? 0.6 : 0.18;
       switch (id) {
-        case 'pistol': nz(d, t, 0.03, { type: 'highpass', f: 3600, v: 0.45 }); nz(d, t, 0.17, { f: 950 * j, q: 0.6, v: 0.8 }); tone(d, t, 0.18, 128 * j, { f2: 38, v: 0.75 }); nz(d, t + 0.02, 0.28, { type: 'lowpass', f: 1500, f2: 300, v: 0.16 }); return slap(0.22, 700, 0.1);
-        case 'torreta': nz(d, t, 0.025, { type: 'highpass', f: 3000, v: 0.3 }); nz(d, t, 0.08, { f: 1050 * j, q: 0.6, v: 0.6 }); return tone(d, t, 0.09, 105 * j, { f2: 42, v: 0.65, type: 'square' });
-        case 'rafaga': nz(d, t, 0.02, { type: 'highpass', f: 4200, v: 0.3 }); nz(d, t, 0.07, { f: 1700 * j, q: 0.9, v: 0.5 }); return tone(d, t, 0.07, 235 * j, { f2: 85, v: 0.38, type: 'square' });
+        case 'pistol': nz(shot, t, 0.03, { type: 'highpass', f: 3600, v: 0.45 * n }); nz(shot, t, 0.17, { f: 950 * j, q: 0.6, v: 0.8 * n }); tone(shot, t, 0.18, 128 * j, { f2: 38, v: 0.75 }); return nz(shot, t + 0.02, 0.28, { type: 'lowpass', f: 1500, f2: 300, v: 0.16 * n });
+        case 'torreta': nz(shot, t, 0.025, { type: 'highpass', f: 3000, v: 0.3 * n }); nz(shot, t, 0.08, { f: 1050 * j, q: 0.6, v: 0.6 * n }); return tone(shot, t, 0.09, 105 * j, { f2: 42, v: 0.65, type: taped ? 'sine' : 'square' });
+        case 'rafaga': nz(shot, t, 0.02, { type: 'highpass', f: 4200, v: 0.3 * n }); nz(shot, t, 0.07, { f: 1700 * j, q: 0.9, v: 0.5 * n }); return tone(shot, t, 0.08, (taped ? 120 : 235) * j, { f2: 50, v: 0.45, type: taped ? 'sine' : 'square' });
         case 'escopeta': case 'escopetita': {
           const big = id === 'escopeta';
-          nz(d, t, 0.04, { type: 'highpass', f: 2600, v: 0.55 }); nz(d, t, big ? 0.38 : 0.28, { type: 'lowpass', f: big ? 2300 : 3000, f2: big ? 260 : 420, v: 1 });
-          tone(d, t, big ? 0.3 : 0.22, (big ? 86 : 108) * j, { f2: big ? 30 : 40, v: big ? 1 : 0.85 }); tone(d, t, 0.1, 190 * j, { f2: 70, type: 'square', v: 0.25 });
-          return slap(0.3, 600, big ? 0.2 : 0.14);
+          nz(shot, t, 0.04, { type: 'highpass', f: 2600, v: 0.55 * n }); nz(shot, t, big ? 0.38 : 0.28, { type: 'lowpass', f: big ? 2300 : 3000, f2: big ? 260 : 420, v: 1 * n });
+          tone(shot, t, big ? 0.3 : 0.22, (big ? 86 : 108) * j, { f2: big ? 30 : 40, v: big ? 1 : 0.85 }); return tone(shot, t, 0.1, 190 * j, { f2: 70, type: 'square', v: 0.25 * n });
         }
-        case 'francotirador': nz(d, t, 0.05, { type: 'highpass', f: 3000, v: 0.6 }); nz(d, t, 0.42, { f: 700 * j, q: 0.5, v: 1 }); tone(d, t, 0.34, 145 * j, { f2: 32, v: 1 }); nz(d, t + 0.05, 0.8, { type: 'highpass', f: 2500, v: 0.13 }); return slap(0.45, 520, 0.24);
-        case 'chispas': tone(d, t, 0.16, 900 * j, { f2: 250, type: 'sawtooth', v: 0.15 }); tone(d, t, 0.05, 1900 * j, { f2: 700, type: 'square', v: 0.05 }); return nz(d, t, 0.04, { f: 4200, q: 3, v: 0.14 });
-        case 'agujas': tone(d, t, 0.06, 2600 * j, { f2: 1700, type: 'triangle', v: 0.1 }); tone(d, t, 0.05, 3400, { type: 'sine', v: 0.06 }); return nz(d, t, 0.02, { f: 5200, q: 4, v: 0.08 });
-        case 'cohetes': nz(d, t, 0.08, { type: 'lowpass', f: 600, v: 0.8 }); nz(d, t, 0.6, { f: 380, f2: 1500, q: 0.7, v: 0.72 }); tone(d, t, 0.26, 74, { f2: 38, v: 0.7 }); return slap(0.3, 420, 0.14);
-        case 'laser': tone(d, t, 0.5, 220, { f2: 1800, type: 'sawtooth', v: 0.2 }); nz(d, t, 0.5, { f: 3000, q: 2, v: 0.3 }); tone(d, t, 0.4, 62, { f2: 30, v: 0.6 }); return slap(0.4, 900, 0.12);
-        case 'machete': case 'martillo': return api.whoosh();
+        case 'francotirador': nz(shot, t, 0.05, { type: 'highpass', f: 3000, v: 0.6 * n }); nz(shot, t, 0.42, { f: 700 * j, q: 0.5, v: 1 * n }); tone(shot, t, 0.34, 145 * j, { f2: 32, v: 1 }); return nz(shot, t + 0.05, 0.8, { type: 'highpass', f: 2500, v: 0.13 * n });
+        case 'chispas': tone(shot, t, 0.16, 900 * j, { f2: 250, type: 'sawtooth', v: 0.15 * n }); tone(shot, t, 0.05, 1900 * j, { f2: 700, type: 'square', v: 0.05 * n }); nz(shot, t, 0.04, { f: 4200, q: 3, v: 0.14 * n }); return tone(shot, t, 0.1, 160 * j, { f2: 60, v: 0.35 });
+        case 'agujas': tone(shot, t, 0.06, 2600 * j, { f2: 1700, type: 'triangle', v: 0.1 * n }); tone(shot, t, 0.05, 3400, { type: 'sine', v: 0.06 * n }); nz(shot, t, 0.02, { f: 5200, q: 4, v: 0.08 * n }); return tone(shot, t, 0.05, 220 * j, { f2: 90, v: 0.18 });
+        case 'cohetes': nz(shot, t, 0.08, { type: 'lowpass', f: 600, v: 0.8 }); nz(shot, t, 0.6, { f: 380, f2: 1500, q: 0.7, v: 0.72 }); return tone(shot, t, 0.26, 74, { f2: 38, v: 0.7 });
+        case 'laser': tone(shot, t, 0.5, 220, { f2: 1800, type: 'sawtooth', v: 0.2 * n }); nz(shot, t, 0.5, { f: 3000, q: 2, v: 0.3 * n }); return tone(shot, t, 0.4, 62, { f2: 30, v: 0.75 });
         default: // the rifle
-          nz(d, t, 0.02, { type: 'highpass', f: 4500, v: 0.22 }); nz(d, t, 0.08, { f: 1550 * j, q: 0.7, v: 0.55 }); tone(d, t, 0.09, 165 * j, { f2: 58, v: 0.5, type: 'square' });
-          return nz(d, t + 0.03, 0.16, { type: 'lowpass', f: 900, f2: 300, v: 0.07 });
+          nz(shot, t, 0.02, { type: 'highpass', f: 4500, v: 0.22 * n }); nz(shot, t, 0.08, { f: 1550 * j, q: 0.7, v: 0.55 * n }); tone(shot, t, 0.09, (taped ? 110 : 165) * j, { f2: 50, v: 0.5, type: taped ? 'sine' : 'square' });
+          return nz(shot, t + 0.03, 0.16, { type: 'lowpass', f: 900, f2: 300, v: 0.07 * n });
       }
     },
     // the gun's own noises: magazines, shells, the pump, the bolt, a cell, the rocket tube
@@ -189,12 +264,12 @@ export function createAudio() {
       const t = ctx.currentTime;
       switch (what) {
         case 'grab': return nz(sfx, t, 0.04, { f: 1700, q: 2, v: 0.1 });
-        case 'magout': nz(sfx, t, 0.05, { f: 2600, q: 4, v: 0.3 }); return tone(sfx, t, 0.06, 300, { f2: 170, v: 0.12 });
-        case 'magin': nz(sfx, t, 0.06, { f: 2000, q: 4, v: 0.36 }); return tone(sfx, t, 0.06, 210, { f2: 330, v: 0.15 });
-        case 'rack': nz(sfx, t, 0.04, { f: 3400, q: 5, v: 0.3 }); return nz(sfx, t + 0.07, 0.05, { f: 2800, q: 5, v: 0.36 });
-        case 'shell': nz(sfx, t, 0.05, { f: 1500, q: 3, v: 0.28 }); return tone(sfx, t, 0.04, 420, { type: 'triangle', v: 0.1 });
-        case 'pump': nz(sfx, t, 0.06, { f: 2200, q: 4, v: 0.32 }); return nz(sfx, t + 0.14, 0.07, { f: 2600, q: 4, v: 0.38 });
-        case 'bolt': nz(sfx, t, 0.05, { f: 3000, q: 5, v: 0.28 }); nz(sfx, t + 0.17, 0.05, { f: 2400, q: 5, v: 0.3 }); return nz(sfx, t + 0.3, 0.04, { f: 3300, q: 5, v: 0.26 });
+        case 'magout': nz(sfx, t, 0.05, { f: 2600, q: 4, v: 0.3 }); return tone(sfx, t, 0.08, 260, { f2: 120, v: 0.22 });
+        case 'magin': nz(sfx, t, 0.06, { f: 2000, q: 4, v: 0.36 }); nz(sfx, t + 0.012, 0.03, { f: 4200, q: 6, v: 0.2 }); return tone(sfx, t, 0.09, 190, { f2: 85, v: 0.38 });
+        case 'rack': nz(sfx, t, 0.04, { f: 3400, q: 5, v: 0.3 }); tone(sfx, t, 0.05, 240, { f2: 130, v: 0.18 }); nz(sfx, t + 0.07, 0.05, { f: 2800, q: 5, v: 0.36 }); return tone(sfx, t + 0.07, 0.08, 170, { f2: 75, v: 0.34 });
+        case 'shell': nz(sfx, t, 0.05, { f: 1500, q: 3, v: 0.28 }); tone(sfx, t, 0.04, 420, { type: 'triangle', v: 0.1 }); return tone(sfx, t + 0.01, 0.06, 150, { f2: 90, v: 0.2 });
+        case 'pump': nz(sfx, t, 0.06, { f: 2200, q: 4, v: 0.32 }); tone(sfx, t, 0.08, 150, { f2: 80, v: 0.3 }); nz(sfx, t + 0.14, 0.07, { f: 2600, q: 4, v: 0.38 }); return tone(sfx, t + 0.14, 0.1, 130, { f2: 62, v: 0.42 });
+        case 'bolt': nz(sfx, t, 0.05, { f: 3000, q: 5, v: 0.28 }); tone(sfx, t, 0.05, 230, { f2: 140, v: 0.14 }); nz(sfx, t + 0.17, 0.05, { f: 2400, q: 5, v: 0.3 }); nz(sfx, t + 0.3, 0.04, { f: 3300, q: 5, v: 0.26 }); return tone(sfx, t + 0.3, 0.08, 180, { f2: 85, v: 0.3 });
         case 'cell': nz(sfx, t, 0.04, { f: 2600, q: 4, v: 0.22 }); return tone(sfx, t, 0.14, 500, { f2: 1400, type: 'square', v: 0.06 });
         case 'vent': return nz(sfx, t, 0.5, { type: 'highpass', f: 3200, f2: 1500, v: 0.13 });
         case 'hum': return tone(sfx, t, 0.26, 220, { f2: 660, type: 'sawtooth', v: 0.05, a: 0.05 });
@@ -292,7 +367,7 @@ export function createAudio() {
       nz(sfx, t, 0.35, { type: 'highpass', f: 1900, f2: 3600, v: 0.25 });
       for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.06, 0.09, 260 + k * 55, { f2: 180, type: 'sine', v: 0.16 });
     },
-    close() { api.mazoStop(); if (el) { el.pause(); el.src = ''; } ctx.close().catch(() => {}); },
+    close() { clearTimeout(clipTimer); api.mazoStop(); if (el) { el.pause(); el.src = ''; } ctx.close().catch(() => {}); },
   };
   return api;
 }

@@ -313,11 +313,29 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
     const s = fs.readFileSync(path.join(dir, f), 'utf8');
     for (const u of s.match(/\/api\/[a-z/]*/g) || []) assert.match(u, /^\/api\/elhalo/, `${f} only talks to /api/elhalo (${u})`);
     assert.doesNotMatch(s, /bankroll|canBet|wager|\bbet\b|ledger|balance/i, `${f} has no money in it`);
-    // the one recording is Tyler's own background track, served from client/public; everything else is generated
-    assert.doesNotMatch(s.replaceAll('/elhalo/musica.mp3', ''), /\.(mp3|ogg|wav|m4a|glb|gltf|fbx)\b/i, `${f} loads no outside media; it is all generated`);
+    // the recordings are Tyler's own background track and the CC0 gunshots in /elhalo/sfx/ (checked below), both
+    // served from client/public; everything else is generated
+    assert.doesNotMatch(s.replaceAll('/elhalo/musica.mp3', '').replaceAll('`${SFX_URL}${name}.mp3`', ''), /\.(mp3|ogg|wav|m4a|glb|gltf|fbx)\b/i, `${f} loads no other outside media; the rest is generated`);
   }
   assert.doesNotMatch(src('server/mines.js'), /elhalo|el halo/i);
   assert.match(src('server/app.js'), /elhalo\.mount\(api, needPlayer\)/, 'signed-in players only');
+});
+
+test('the gunshots: every shot clip is in client/public, small, credited, and only real guns and CC0 packs', async () => {
+  const { SHOTS, CLIPS, SFX_URL } = await import('../client/src/mines/elhalo/audio.js');
+  assert.equal(SFX_URL, '/elhalo/sfx/');
+  const dir = path.join(ROOT, 'client/public/elhalo/sfx'), credits = src('client/public/credits/El-Halo-Sounds-LICENSE.txt');
+  assert.match(credits, /CC0 1\.0/);
+  for (const id of Object.keys(SHOTS)) assert.ok(L.WEAPONS[id], `${id} is a gun`);
+  for (const id of L.WEAPON_IDS) if (L.WEAPONS[id].kind !== 'melee') assert.ok(SHOTS[id], `${id} has a recorded shot`);
+  let total = 0;
+  for (const name of CLIPS) {
+    const size = fs.statSync(path.join(dir, `${name}.mp3`)).size; total += size;
+    assert.ok(size < 20_000, `${name}.mp3 stays a short mono clip (${size} B)`);
+    assert.match(credits, new RegExp(`\\b${name}\\.mp3\\b`), `${name}.mp3 is credited`);
+  }
+  assert.deepEqual(fs.readdirSync(dir).sort(), CLIPS.map((n) => `${n}.mp3`).sort(), 'no stray files in the sfx folder');
+  assert.ok(total < 120_000, `all the gunshots together stay small (${total} B)`);
 });
 
 test('El Halo is a parody: it borrows the bones, not the cast and not the assets', () => {
