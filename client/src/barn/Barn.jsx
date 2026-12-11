@@ -836,8 +836,17 @@ function BarnHome({ me }) {
         if (!fight.live) { off = true; load(); }
       } catch { /* the next beat tries again */ }
     };
-    pull(); const id = setInterval(pull, 1000);
-    return () => { off = true; clearInterval(id); };
+    let es = null;
+    const listen = () => {
+      es?.close(); es = null;
+      if (document.hidden || off) return;
+      try { es = new EventSource(`/api/barn/fight/${encodeURIComponent(liveId)}/events`); es.onmessage = () => pull(); } catch { /* no SSE: the poll carries it */ }
+    };
+    const back = () => { listen(); if (!document.hidden) pull(); };
+    pull(); listen();
+    const id = setInterval(() => { if (!document.hidden) pull(); }, 3000);
+    document.addEventListener('visibilitychange', back);
+    return () => { off = true; clearInterval(id); es?.close(); document.removeEventListener('visibilitychange', back); };
   }, [liveId]);
   /** A jar at the wild bug your bug has just knocked out on the circuit. `landed` resolves when the thrown jar has finished rocking. */
   const circuitJar = async (landed, jar) => {

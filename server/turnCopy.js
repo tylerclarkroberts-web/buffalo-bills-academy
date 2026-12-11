@@ -12,6 +12,11 @@ const clock = (f) => (f.deadline && f.left != null ? `Act ${hoursLeft(f.left)}.`
 
 /** One normalized turn fact in, { game, label, title, lines[], cta, path, tag } out. */
 export function describeTurn(f) {
+  if (f.game === 'barn' && f.pick) {
+    const mins = Math.max(1, Math.round((f.leftMs || 0) / 60e3));
+    return { game: 'barn', label: GAMES.barn, title: `${f.from} is waiting on your pick`, cta: 'Open the Barn', path: '/barn', tag: `barn-pick:${f.id}`,
+      lines: [`${f.yours} v ${f.bug}. About ${mins} ${mins === 1 ? 'minute' : 'minutes'} left, then ${f.yours} picks for itself.`] };
+  }
   if (f.game === 'barn' && f.go) {
     return { game: 'barn', label: GAMES.barn, title: `${f.from} took your Grudge Match. Your bugs are up`, cta: 'Open the Barn', path: '/barn', tag: `barn-go:${f.id}`,
       lines: ['Round one waits five minutes for you. After that they fight without you.'] };

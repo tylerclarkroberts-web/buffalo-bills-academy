@@ -204,6 +204,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
   barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   barn.onAccepted = (facts) => { slack.accepted(facts); alerts.accepted(facts); };
+  barn.onWaiting = (facts) => { slack.waiting(facts); alerts.waiting(facts); };
   slack.challengeOpen = challengeOpen;
   // v48: blackjack turn DMs (same opt-in, dedupe, reminders, retries as poker)
   slack.bjSource = { all: () => Object.values(bj.doc?.tables || {}) };
@@ -522,6 +523,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.delete('/barn/player-challenges/:id', needPlayer, wrap((req) => barn.dropPlayerChallenge(req.player.id, req.params.id)));
   api.get('/barn/fight', needPlayer, wrap((req) => barn.liveFight(req.player.id, req.query.id, req.query.have, { turnMode: req.query.turn === '1' })));
   api.post('/barn/fight/:id/moves', needPlayer, wrap((req) => barn.lineUp(req.player.id, req.params.id, req.body)));
+  // Server-Sent Events for a live fight you are in: a bare tick on every change (a pick, a round, the end); the page then re-fetches its own view.
+  api.get('/barn/fight/:id/events', needPlayer, (req, res) => {
+    const fight = barn.fights.get(String(req.params.id));
+    if (!fight || fight.over || barn.fights.sideOf(fight, req.player.id) < 0) return res.status(404).end();
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    const off = barn.fights.listen(fight.id, () => res.write('data: {}\n\n'));
+    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    req.on('close', () => { clearInterval(ping); off(); });
+  });
   api.post('/barn/fight/:id/leave', needPlayer, wrap((req) => barn.leaveFight(req.player.id, req.params.id)));
   api.post('/barn/fight/:id/forfeit', needPlayer, wrap((req) => barn.forfeitFight(req.player.id, req.params.id, req.body || {})));
   api.get('/barn/fights/:id', needPlayer, wrap((req) => barn.fight(req.params.id)));

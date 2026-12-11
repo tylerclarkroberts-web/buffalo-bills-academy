@@ -60,36 +60,37 @@ const brief = (m) => {
 /** Why a move cannot be picked this turn, as its button says it. */
 const blockedText = (m) => (m.jammed ? `jammed · ${turns(m.readyIn)}` : BLOCKED[m.blocked] || (m.blocked ? m.blocked : ''));
 const RIDERS = ['drain', 'spines', 'egg', 'jam'];
-/** What a stranger move adds to its hit, as things stand: the rest of the sentence that begins "N% to hit for N damage". */
+/** What a stranger move adds to its hit, as things stand: the rest of the sentence that begins "N% to hit, N damage". */
 function rider(m, them) {
-  if (m.effect === 'drain') return m.drain[1] ? `, drains ${span(m.drain)} HP` : '';
-  if (m.effect === 'spines') return `, raises ${pct(m.spines)} spines`;
-  if (m.effect === 'egg') return m.egg ? `, plants ${m.egg[0]}-dmg egg (${m.egg[1]}t)` : ` (${them} has an egg)`;
-  if (m.effect === 'jam') return m.jam[1] ? `, jams ${m.jam[1]} (${m.jam[0]}t)` : '';
+  if (m.effect === 'drain') return m.drain[1] ? `, and drinks back ${span(m.drain)} HP` : '';
+  if (m.effect === 'spines') return `, then raises spines: the next bug to hit it takes ${pct(m.spines)} of that hit back`;
+  if (m.effect === 'egg') return m.egg ? `, and lays an egg in ${them} that hatches for ${m.egg[0]} damage in ${turns(m.egg[1])}` : ` (${them} already has an egg in it)`;
+  if (m.effect === 'jam') return m.jam[1] ? `, and ${them} cannot use ${m.jam[1]} for ${turns(m.jam[0])}` : '';
   return '';
 }
+/** A move in plain words, as things stand right now: odds, damage and what else it does. On its button and read aloud. */
 function explain(m, them) {
   const left = m.left != null && !m.blocked ? ` ${m.left} left this fight.` : '';
-  const again = m.chance < 1 ? ` ${pct(m.chance)} to work, because it was used last turn too.` : '';
-  if (m.effect === 'clam') return `Goes first. Blocks ${pct(m.parry)} of this round's hit and sends ${pct(m.back)} back.${again}`;
-  if (m.effect === 'dead') return `Goes first, once a fight. ${pct(m.chance)}: this round's hit does half and cannot knock it out. Otherwise it does 25% more.${left}`;
-  if (m.heal !== undefined) return `Restores ${m.heal} HP${m.surged ? ' + clears poison' : ''}.${left}`;
-  if (m.bounce) return `Goes first. Sends back ${m.bounce > 1 ? pct(m.bounce) : 'all'} of the next non-pierce hit.${again}`;
+  const again = m.chance < 1 ? ` Only ${pct(m.chance)} to work, because you used it last turn too.` : '';
+  if (m.effect === 'clam') return `Goes first. Blocks ${pct(m.parry)} of this round's hit and sends ${pct(m.back)} of it back.${again}`;
+  if (m.effect === 'dead') return `Goes first, once a fight. ${pct(m.chance)} chance this round's hit does half and cannot knock it out. Otherwise that hit does 25% more.${left}`;
+  if (m.heal !== undefined) return `Heals ${m.heal} HP${m.surged ? ' and cures poison' : ''}.${left}`;
+  if (m.bounce) return `Goes first. Sends ${m.bounce > 1 ? pct(m.bounce) : 'all'} of the next hit straight back, unless that hit pierces.${again}`;
   if (!m.dmg) return m.description;
-  const poison = m.venom ? `, +${m.venom[0]}/t poison (${m.venom[1]}t)` : m.effect === 'venom' ? `, but ${them} is already poisoned` : '';
+  const poison = m.venom ? `, then poisons for ${m.venom[0]} a turn for ${turns(m.venom[1])}` : m.effect === 'venom' ? `, but ${them} is already poisoned` : '';
   const extra = RIDERS.includes(m.effect) ? `${poison}${rider(m, them)}`
     : m.effect === 'venom' ? poison
-    : m.weaken ? `, −${pct(m.weaken)} next foe hit`
-    : m.guard ? `, blocks ${pct(m.guard)} next hit`
-    : m.effect === 'pierce' ? ', pierces DEF & braces'
-    : m.effect === 'jump' ? `, and ${them} loses its turn. First turn only; a false start does nothing`
+    : m.weaken ? `, and ${them}'s next hit does ${pct(m.weaken)} less`
+    : m.guard ? `, and blocks ${pct(m.guard)} of the next hit`
+    : m.effect === 'pierce' ? ', ignoring armour and braces'
+    : m.effect === 'jump' ? `, and ${them} loses its turn. First turn only; any later it does nothing`
     : m.effect === 'lurk' ? `, but only if ${them} attacks this round. Otherwise nothing`
-    : m.effect === 'startle' ? `, and ${pct(m.startle)} ${them} loses its turn`
-    : m.effect === 'heckle' ? (m.heckle ? `, then ${them} can only attack for ${m.heckle} turns` : `; ${them} is already heckled`)
+    : m.effect === 'startle' ? `, with a ${pct(m.startle)} chance ${them} loses its turn`
+    : m.effect === 'heckle' ? (m.heckle ? `, then ${them} can only attack for ${turns(m.heckle)}` : `; ${them} is already heckled`)
     : m.effect === 'dash' ? (m.dash ? ', then your next bug tags in' : `; if it goes first, ${them}'s attack has a 50% chance to miss`)
     : m.effect === 'burst' ? '. Faints unless it knocks the foe out' : '';
-  const fade = m.fade < 1 && m.effect !== 'startle' ? ` Its extra takes ${pct(m.fade)} of the time, because it was used last turn too.` : '';
-  return `${pct(m.hit)} to hit · ${span(m.dmg)} damage${extra}${m.crit > 0.1 ? ` · ${pct(m.crit)} crit` : ''}${m.surgeHeal ? ` · +${m.surgeHeal} HP` : ''}.${fade}${left}`;
+  const fade = m.fade < 1 && m.effect !== 'startle' ? ` The extra only works ${pct(m.fade)} of the time, because you used it last turn too.` : '';
+  return `${m.priority > 0 ? 'Goes first. ' : ''}${pct(m.hit)} to hit, ${span(m.dmg)} damage${extra}.${m.crit > 0.1 ? ` ${pct(m.crit)} chance of a critical hit.` : ''}${m.surgeHeal ? ` Heals ${m.surgeHeal} HP.` : ''}${fade}${left}`;
 }
 
 const FIRST = { speed: (who) => `${who} is faster, so it goes first.`, priority: (who, move) => `${move} is a quick move, so ${who} goes first.`, coin: (who) => `Same speed: ${who} wins the toss and goes first.` };

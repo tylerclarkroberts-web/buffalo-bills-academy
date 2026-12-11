@@ -25,7 +25,15 @@ export const FIGHT = {
 };
 
 export class Fights {
-  constructor({ now }) { this.now = now; this.live = new Map(); this.of = new Map(); }
+  constructor({ now }) { this.now = now; this.live = new Map(); this.of = new Map(); this.ears = new Map(); }
+
+  /** Hear about every change to a fight (a pick, a round, the end): the open ring re-fetches at once. Returns the unsubscribe. */
+  listen(id, fn) {
+    let set = this.ears.get(id); if (!set) this.ears.set(id, (set = new Set()));
+    set.add(fn);
+    return () => { set.delete(fn); if (!set.size && this.ears.get(id) === set) this.ears.delete(id); };
+  }
+  ping(fight) { for (const fn of this.ears.get(fight.id) || []) { try { fn(); } catch { /* a closed page */ } } }
 
   start({ id, kind, players, fighters, seed, watching = [], onFinish, bugs = [null, null], squadEnabled = [false, false], autoSub = false, hold = null, format = null }) {
     const now = this.now();
@@ -72,8 +80,9 @@ export class Fights {
     const i = this.sideOf(fight, playerId);
     if (i < 0 || fight.over) return false;
     fight.turnMode[i] = false; fight.auto[i] = true;
-    if (!fight.picked[1 - i] && this.steering(fight, 1 - i)) return true; // still waiting on the other corner
+    if (!fight.picked[1 - i] && this.steering(fight, 1 - i)) { this.ping(fight); return true; } // still waiting on the other corner
     fight.nextAt = Math.min(fight.nextAt, Math.max(this.now(), fight.animUntil));
+    this.ping(fight);
     return true;
   }
 
@@ -89,6 +98,7 @@ export class Fights {
     fight.hold = null;
     if (fight.over) return;
     fight.animUntil = now + FIGHT.animIntroMs; fight.nextAt = now + FIGHT.introMs;
+    this.ping(fight);
   }
 
   /** Lock in one move or squad swap (`swap`) for the current simultaneous round. */
@@ -119,13 +129,16 @@ export class Fights {
     fight.seen[i] = now;
     if (opts?.act) {
       fight.turnMode[i] = true; fight.auto[i] = false;
-      if (this.held(fight, now)) return true; // locked in; nothing moves until the wait is over
+      if (this.held(fight, now)) { this.ping(fight); return true; } // locked in; nothing moves until the wait is over
       const bothReady = !this.steering(fight, 1 - i) || !!fight.picked[1 - i];
       if (bothReady) {
         if (now >= fight.animUntil) this.advance(fight);
         else { fight.commitReady = true; fight.nextAt = Math.min(fight.nextAt, fight.animUntil); }
+      } else if (moves[0]) {
+        try { this.onWaiting?.(fight, 1 - i); } catch { /* an alert never blocks a pick */ }
       }
     }
+    this.ping(fight);
     return true;
   }
 
@@ -149,6 +162,7 @@ export class Fights {
       fight.nextAt = now + legacyMs;
     }
     if (S.over) this.finish(fight, S.winner);
+    this.ping(fight);
   }
 
   finish(fight, winner, reason = null) {
@@ -158,6 +172,7 @@ export class Fights {
     for (const p of fight.players) if (p && this.of.get(p) === fight.id) this.of.delete(p);
     try { this.onEnd?.(fight); } catch { /* never blocks settle */ }
     fight.onFinish?.(fight);
+    this.ping(fight);
   }
 
   sweep() {
