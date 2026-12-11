@@ -136,6 +136,14 @@ export function planBout(bout) {
   return { beats, open: !!bout.live, intro: INTRO_MS, end: at, total: at + FINISH_MS, seed: seedOf(bout), ending: bout.reason === 'forfeit' || bout.over?.reason === 'forfeit' || last?.forfeit ? 'forfeit' : last && last.hp.some((h) => h <= 0) ? 'ko' : 'time' };
 }
 
+/** The index of the first blow in the same round as blow `k` (a blow without a round number stands alone). */
+export function roundStart(beats, k) {
+  const n = beats[k]?.r.round;
+  if (n == null) return k;
+  while (k > 0 && beats[k - 1].r.round === n) k--;
+  return k;
+}
+
 export function locate(plan, t) {
   if (t < plan.intro) return { i: -1, phase: 'intro', lt: t };
   for (const b of plan.beats) if (t < b.at + b.dur) { const lt = t - b.at; return { i: b.i, phase: lt < b.charge ? 'charge' : lt < b.impactAt ? 'act' : 'land', lt }; }

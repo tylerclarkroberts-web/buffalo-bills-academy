@@ -250,10 +250,10 @@ test('PvP simultaneous blind lock-in: hidden enemy choice, foeReady indicator, a
   const id = post.body.openBout.id;
   await guest.api('POST', `/api/barn/bouts/${id}/join`, { risk: 0 });
 
-  const hInit = (await host.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
-  const gInit = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  const hInit = (await host.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight;
+  const gInit = (await guest.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight;
   assert.equal(hInit.foeWatched, true);
-  assert.equal(gInit.foeWatched, true);
+  assert.equal(gInit.foeSteers, true, 'both have the fight open, so each round waits for both picks');
   assert.equal(hInit.bluff, undefined);
   assert.equal(hInit.intent, undefined);
   assert.equal(gInit.foeReady, false);
@@ -263,9 +263,13 @@ test('PvP simultaneous blind lock-in: hidden enemy choice, foeReady indicator, a
   const hLock = await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'], act: true });
   assert.equal(hLock.status, 200);
   assert.equal(hLock.body.fight.locked, true);
-  const gMid = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  const gMid = (await guest.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight;
   assert.equal(gMid.foeReady, true, 'guest sees foe has locked in');
   assert.equal(gMid.rounds.length, 0, 'round waits until both corners lock in');
+  const changed = await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: [] });
+  assert.equal(changed.body.fight.locked, false, 'Change: the host takes the pick back while the guest is still choosing');
+  assert.equal((await guest.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight.foeReady, false);
+  await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'], act: true });
 
   const gLock = await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['technique'], act: true });
   assert.equal(gLock.status, 200);

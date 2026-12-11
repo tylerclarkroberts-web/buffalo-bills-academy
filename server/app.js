@@ -522,6 +522,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.delete('/barn/player-challenges/:id', needPlayer, wrap((req) => barn.dropPlayerChallenge(req.player.id, req.params.id)));
   api.get('/barn/fight', needPlayer, wrap((req) => barn.liveFight(req.player.id, req.query.id, req.query.have, { turnMode: req.query.turn === '1' })));
   api.post('/barn/fight/:id/moves', needPlayer, wrap((req) => barn.lineUp(req.player.id, req.params.id, req.body)));
+  api.post('/barn/fight/:id/leave', needPlayer, wrap((req) => barn.leaveFight(req.player.id, req.params.id)));
   api.post('/barn/fight/:id/forfeit', needPlayer, wrap((req) => barn.forfeitFight(req.player.id, req.params.id, req.body || {})));
   api.get('/barn/fights/:id', needPlayer, wrap((req) => barn.fight(req.params.id)));
   // The Tri-County Bug Circuit: the Barn's single-player campaign. Its fights are followed with /barn/fight like any other.
