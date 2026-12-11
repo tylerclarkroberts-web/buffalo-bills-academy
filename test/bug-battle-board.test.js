@@ -138,8 +138,10 @@ function meet(f) {
   let at = null;
   for (let y = 1; y < g.length - 1 && !at; y++) for (let x = 1; x < g.length - 2; x++) if (!g[y][x] && !g[y][x + 1] && Math.hypot(x - 1, y - 1) > 4) { at = { x, y }; break; }
   tick('bob', b, { x: at.x + 0.6, y: at.y, yaw: WEST });
-  const view = tick('ann', a, { x: at.x, y: at.y, yaw: EAST });
-  return { a, b, tick, battle: f.pvp.battles.get(view.battle.id) };
+  tick('ann', a, { x: at.x, y: at.y, yaw: EAST });
+  const { challenge } = f.pvp.challenge(f.store.players.ann, { shiftId: a.shiftId, target: 'bob', bugs: ['loaner'] });
+  const { battle } = f.pvp.acceptChallenge(f.store.players.bob, { shiftId: b.shiftId, challengeId: challenge.id, bugs: ['loaner'] });
+  return { a, b, tick, battle: f.pvp.battles.get(battle.id) };
 }
 
 test('a mine battle between miners is logged for both, with the cash that changed hands', (t) => {

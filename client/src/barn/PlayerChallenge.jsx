@@ -1,5 +1,4 @@
-// A player challenge, both ends: the sender names a player, up to three bugs in walking order and an even stake;
-// the accepter sees what is coming and picks theirs. The server trims both squads to the same size and decides the rest.
+// The sender picks one to three bugs in walking order. The accepter picks the same number.
 import React, { useState } from 'react';
 import { money } from '../util.js';
 import { StakePad } from './Ring.jsx';
@@ -23,14 +22,16 @@ function OrderPicker({ fighters, order, setOrder, max, Thumb }) {
 
 export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters, challenge, stamp, Thumb, onClose, send, accept, drop, to: presetTo = null, lead = null, top = null, head = null, theirs = null, onTakeHome = null, here = false }) {
   const accepting = !!challenge, foes = rivals(b, meId);
-  // your standing bugs walk in already picked, up to three, the one you came with first
-  const [to, setTo] = useState(presetTo), [order, setOrder] = useState(() => [...new Set([lead, ...fighters.filter(canSquad).map((bug) => bug.id)])].filter((id) => fighters.some((bug) => bug.id === id && canSquad(bug))).slice(0, SQUAD_MAX));
+  const max = challenge?.bugs.length ?? SQUAD_MAX;
+  const [to, setTo] = useState(presetTo), [order, setOrder] = useState(() => {
+    const standing = fighters.filter(canSquad).map((bug) => bug.id);
+    return [...new Set([lead, ...standing])].filter((id) => standing.includes(id)).slice(0, accepting ? max : 1);
+  });
   const [stakeRaw, setStakeRaw] = useState(null), [other, setOther] = useState(false);
   // One taunt picked to start with (a different one for each friend); Another goes round the list and then to none.
   const [taunt, setTaunt] = useState(() => [...String(presetTo || '')].reduce((n, ch) => n + ch.charCodeAt(0), 0) % TAUNTS.length);
   const target = foes.find((f) => f.id === to) || null;
-  const max = accepting ? Math.max(1, Math.min(SQUAD_MAX, challenge.fit || 1)) : SQUAD_MAX;
-  const picked = order.filter((id) => fighters.some((bug) => bug.id === id && canSquad(bug))).slice(0, max);
+  const picked = order.filter((id) => fighters.some((bug) => bug.id === id && canSquad(bug)));
   const custom = (stakeRaw !== null && !stakeChips(b).includes(Number(stakeRaw))) || stakeRaw === '';
   const stake = accepting ? challenge.stake : stakeRaw === null ? openingStake(b) : cleanStake(stakeRaw, b);
   const sent = !accepting && target ? (b.playerChallenges?.outgoing || []).find((c) => c.to === target.id) : null;
@@ -62,7 +63,7 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
           : <p className="small muted">Nobody else has a bug old enough. Quiet barn.</p>}
       </div>}
       {!sent && <div className="pc-block">
-        <span className="pc-label">Your bugs, in walking order{max < SQUAD_MAX ? ` · ${max} at most` : ''}</span>
+        <span className="pc-label">Your bugs, in walking order</span>
         <OrderPicker fighters={fighters} order={picked} setOrder={setOrder} max={max} Thumb={Thumb} />
       </div>}
       {!accepting && !sent && <div className={`rs-stake${other ? ' padding' : ''}`} role="group" aria-label="Stake each">
@@ -72,7 +73,7 @@ export default function PlayerChallenge({ b, meId, now, busy, unsaved, fighters,
       </div>}
     </div>
     {!accepting && !sent && target && <div className="rs-taunt-pick" data-test="taunt-pick"><p>{TAUNTS[taunt] ? `“${TAUNTS[taunt]}”` : 'No taunt. Very dignified.'}</p><button type="button" className="btn small ghost" onClick={() => setTaunt((taunt + 1) % (TAUNTS.length + 1))} data-test="taunt-next">Another</button></div>}
-    <p className="rs-terms num" data-test="squad-terms">{sent ? `Called out${sent.stake ? ` for ${money(sent.stake)} each` : ''}. ${name} has ${left(sent.expiresAt - now)} to answer.` : squadTerms({ accepting, name, picked: picked.length, theirs: challenge?.fit, stake: stake ?? 0 })}</p>
+    <p className="rs-terms num" data-test="squad-terms">{sent ? `Called out${sent.stake ? ` for ${money(sent.stake)} each` : ''}. ${name} has ${left(sent.expiresAt - now)} to answer.` : squadTerms({ count: challenge?.bugs.length ?? picked.length, stake: stake ?? 0 })}</p>
     {when && !why && !stamp && <p className="rs-when small" data-test="squad-when">{when}</p>}
     {why && !sent && !stamp && <p className="rs-why small" role="status" data-test="matchup-why">{why}{onTakeHome && b.openBout && /open bout/.test(why) ? <> <button type="button" className="linklike" onClick={onTakeHome} disabled={busy} data-test="take-home">Take {b.openBout.fighter.name} home{b.openBout.stake ? ` · ${money(b.openBout.stake)} back` : ''}</button></> : null}</p>}
     <div className="rs-go">

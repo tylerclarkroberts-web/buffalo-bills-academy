@@ -55,16 +55,17 @@ function Say({ who, lines }) {
   return <div className="cc-say">{lines.map((line, k) => <p key={k}>{k === 0 && <b>{who}</b>}{line}</p>)}</div>;
 }
 
-/** Which of your bugs goes in. Fainted ones and ones already beaten in this gauntlet sit it out. */
-function Pick({ bugs, run, foe, sel, setSel }) {
-  return <div className="cc-pick" role="radiogroup" aria-label="Send in">
+/** Pick the team before a gauntlet, then choose a standing bug for each round. */
+function Pick({ bugs, run, foe, selected, pickBug, teamSize }) {
+  return <div className="cc-pick" role="group" aria-label={teamSize > 1 ? 'Your lineup' : 'Send in'}>
     {bugs.map((bug) => {
-      const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], off = bug.fainted || out, e = edge(typeOf(bug.species), typeOf(foe.species));
+      const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], off = bug.fainted || out || ((run || teamSize > 1) && (bug.sick || bug.taken));
+      const slot = selected.indexOf(bug.id), on = slot >= 0, e = edge(typeOf(bug.species), typeOf(foe.species));
       const curHp = hp != null ? Math.max(1, Math.round((bug.maxHp * hp) / 100)) : bug.hp;
-      return <button key={bug.id} role="radio" aria-checked={sel === bug.id} className={`cc-bug${sel === bug.id ? ' on' : ''}`} disabled={off} onClick={() => setSel(bug.id)} data-test="circuit-bug">
+      return <button key={bug.id} aria-pressed={on} className={`cc-bug${on ? ' on' : ''}`} disabled={off || (teamSize > 1 && !on && selected.length === teamSize)} onClick={() => pickBug(bug.id)} data-test="circuit-bug">
         <Thumb species={bug.species} level={bug.level} style={bug.style} />
         <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{bug.maxHp ? <> · <span className="num">{bug.fainted ? `0/${bug.maxHp}` : `${curHp}/${bug.maxHp}`} HP</span></> : null}{bug.lunch ? <> · 🍱+{bug.lunch.heal}%</> : null}</small>
-          <small className={off ? 'cc-off' : e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{bug.fainted ? 'Fainted' : out ? 'Out of this one' : e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}</small></span>
+          <small className={off ? 'cc-off' : e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{out ? 'Out of this one' : bug.fainted ? 'Fainted' : off ? 'Unavailable' : e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}{teamSize > 1 && on && slot === 0 && ' · First in'}</small></span>
       </button>;
     })}
   </div>;
@@ -77,16 +78,26 @@ function Stop({ stop, areaId, c, b, busy, act: run0, setC, pin, pick, next, onAr
   const act = (work) => { pin(stop.id); return run0(work); }; // stay on this stop after acting, so its reply or result is seen
   const run = c.run?.stop === stop.id ? c.run : null;
   const bugs = (b.stable?.bugs || []).filter((bug) => bug.stage === 'creature');
+  const pool = run ? bugs.filter((bug) => run.roster.includes(bug.id)) : bugs;
   const foe = stop.bugs?.[run ? run.foe : 0];
   const lost = bugs.some((bug) => bug.heesheeHeld);
-  const ready = lost ? [] : bugs.filter((bug) => !bug.fainted && !bug.heesheeHeld && !run?.out.includes(bug.id));
+  const many = stop.bugs?.length > 1;
+  const ready = lost ? [] : pool.filter((bug) => !bug.fainted && !run?.out.includes(bug.id) && (!(many || run) || (!bug.sick && !bug.taken)));
   const [sel, setSel] = useState(null), [reply, setReply] = useState(null), [rematch, setRematch] = useState(false);
-  const leader = stop.kind === 'leader', boss = stop.kind === 'boss', wild = stop.kind === 'wild', judge = stop.kind === 'judge', champ = stop.kind === 'champion', many = stop.bugs?.length > 1;
+  const [team, setTeam] = useState([]);
+  const leader = stop.kind === 'leader', boss = stop.kind === 'boss', wild = stop.kind === 'wild', judge = stop.kind === 'judge', champ = stop.kind === 'champion';
   const canRematch = !!stop.done && ['trainer', 'rival', 'toll', 'leader', 'boss', 'judge'].includes(stop.kind);
   const inExhibition = canRematch && (rematch || !!run?.exhibition);
-  const chosen = ready.find((bug) => bug.id === sel) || ready.find((bug) => bug.partner) || ready[0] || null;
+  const teamSize = many && !run ? stop.bugs.length : 1;
+  const buildingTeam = teamSize > 1;
+  const members = team.filter((id) => ready.some((bug) => bug.id === id)).slice(0, teamSize);
+  const chosen = buildingTeam ? ready.find((bug) => bug.id === members[0]) : ready.find((bug) => bug.id === sel) || ready.find((bug) => bug.partner) || ready[0];
+  const pickTeamBug = (id) => setTeam(members.includes(id) ? members.filter((pick) => pick !== id) : [...members, id]);
   useEffect(() => { setReply(null); setRematch(false); }, [stop.id]);
-  const fight = () => act(async () => setC(await api('POST', '/circuit/fight', { stop: stop.id, bug: chosen.id, ...(inExhibition ? { rematch: true, exhibition: true } : {}) })));
+  const fight = () => act(async () => {
+    setC(await api('POST', '/circuit/fight', { stop: stop.id, ...(buildingTeam ? { bugs: members } : { bug: chosen.id }), ...(inExhibition ? { rematch: true, exhibition: true } : {}) }));
+    if (buildingTeam) { setTeam([]); setSel(chosen.id); }
+  });
   const payToll = () => act(async () => { const r = await api('POST', '/circuit/toll', { stop: stop.id }); setReply(r.reply); setC(r); });
   const paid = c.tolls?.[stop.id] === 'paid';
   const centerUrl = `/barn/center?from=circuit&area=${encodeURIComponent(areaId)}`;
@@ -138,10 +149,10 @@ function Stop({ stop, areaId, c, b, busy, act: run0, setC, pin, pick, next, onAr
       : !stop.open ? <p className="small muted">Finish the stops before this one first.</p>
       : !bugs.length ? <p className="small muted">You need a hatched bug. The mines sometimes leave an egg behind.</p>
       : <>
-        <p className="small muted cc-send">{inExhibition ? (run ? 'Rematch · send in' : `${many ? `${stop.bugs.length} rounds · ` : ''}Rematch · no purse`) : many && !run ? `${stop.bugs.length} rounds for $${stop.purse}${leader ? ' and the ribbon' : boss ? ' and the card' : ''}. Health carries over; a beaten bug sits out.` : run ? 'Send in' : wild ? (c.jars ? 'Send in · knock it out, then jar it' : 'Send in · you have no jars: the General Store sells them') : champ ? `Send in · the rosette${stop.purse ? ` and $${stop.purse}` : ''}` : `Send in · $${stop.purse} purse${boss ? ' and its card' : ''}`}</p>
-        <Pick bugs={bugs} run={run} foe={foe} sel={chosen?.id} setSel={setSel} />
+        <p className="small muted cc-send">{buildingTeam ? `Pick ${teamSize} bugs · ${members.length}/${teamSize} selected · ${inExhibition ? 'Rematch · no purse' : `$${stop.purse} purse${leader ? ' and the ribbon' : boss ? ' and the card' : ''}`}` : inExhibition ? (run ? 'Rematch · send in' : 'Rematch · no purse') : run ? 'Send in' : wild ? (c.jars ? 'Send in · knock it out, then jar it' : 'Send in · you have no jars: the General Store sells them') : champ ? `Send in · the rosette${stop.purse ? ` and $${stop.purse}` : ''}` : `Send in · $${stop.purse} purse${boss ? ' and its card' : ''}`}</p>
+        <Pick bugs={lost ? [] : pool} run={run} foe={foe} selected={buildingTeam ? members : [chosen?.id]} pickBug={buildingTeam ? pickTeamBug : setSel} teamSize={teamSize} />
         <div className="barn-row cc-go">
-          <button className="btn primary" disabled={busy || !chosen || !!b.live} onClick={fight} data-test="circuit-fight">{!chosen ? 'Nobody fit to fight' : b.live ? 'A fight is on' : `Send in ${chosen.name}`}</button>
+          <button className="btn primary" disabled={busy || !chosen || !!b.live || (buildingTeam && members.length < teamSize)} onClick={fight} data-test="circuit-fight">{b.live ? 'A fight is on' : buildingTeam && ready.length < teamSize ? `Need ${teamSize} fit bugs` : buildingTeam ? 'Start match' : chosen ? `Send in ${chosen.name}` : 'Nobody fit to fight'}</button>
           {!stop.done && stop.kind === 'toll' && <button className="btn" disabled={busy || !!b.live || stop.toll > b.bankroll} onClick={payToll} data-test="circuit-toll">{stop.toll > b.bankroll ? `Need $${stop.toll}` : `Pay the $${stop.toll} toll`}</button>}
           {run && <button className="btn ghost" disabled={busy || !!b.live} onClick={() => act(async () => { setRematch(false); setC(await api('POST', '/circuit/give-up')); })} data-test="circuit-giveup">Walk away</button>}
           {inExhibition && !run && <button className="btn ghost" disabled={busy} onClick={() => setRematch(false)}>Never mind</button>}

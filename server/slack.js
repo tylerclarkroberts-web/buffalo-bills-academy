@@ -197,7 +197,7 @@ export function acceptedMessage(f, { publicUrl }) {
 export function challengeMessage(f, { publicUrl }) {
   const url = `${publicUrl}/barn`;
   if (f.squad) {
-    const size = f.squad === 1 ? 'One bug' : `Up to ${f.squad} bugs`, terms = f.stake > 0 ? `$${fmt(f.stake)} each, winner takes $${fmt(cents(f.stake * 2))}` : 'No money, just the grudge';
+    const size = f.squad === 1 ? 'One bug' : `${f.squad} bugs`, terms = f.stake > 0 ? `$${fmt(f.stake)} each, winner takes $${fmt(cents(f.stake * 2))}` : 'No money, just the grudge';
     return {
       text: `${f.from} wants a Grudge Match${f.stake > 0 ? ` for ${fmt(f.stake)}` : ''}.${f.taunt ? ` "${f.taunt}"` : ''} Pick your bugs within a day: ${url}`,
       blocks: [

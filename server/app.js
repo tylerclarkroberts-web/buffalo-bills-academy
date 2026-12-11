@@ -549,6 +549,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // v71: the shared daily mine (server/pvp.js). The browser reports its position; the server decides who saw whom.
   api.post('/mines/pvp/tick', needPlayer, wrap((req) => pvp.tick(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/ambush', needPlayer, wrap((req) => pvp.ambush(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/challenge', needPlayer, wrap((req) => pvp.challenge(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/challenge/accept', needPlayer, wrap((req) => pvp.acceptChallenge(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/challenge/cancel', needPlayer, wrap((req) => pvp.cancelChallenge(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/move', needPlayer, wrap((req) => pvp.move(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/wild', needPlayer, wrap((req) => pvp.meetWild(accounts.ensure(req.player), req.body || {}))); // walked up to a wild bug
   api.post('/mines/pvp/saw', needPlayer, wrap((req) => pvp.sawWild(req.player, req.body || {}))); // caught sight of a wild bug: one for the Bugdex

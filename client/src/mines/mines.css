@@ -344,6 +344,9 @@ body.in-mines { background: #020402; }
 /* v71: the shared mine */
 .m-pay.lost { color: #ff6a5a; text-shadow: 0 0 18px rgba(255,80,60,.6); }
 .m-others { color: #ffd36a; font-size: .85em; margin-top: 2px; }
+.m-duel-action { justify-self: start; color: var(--y); background: #080e06; padding: 2px 6px; font-size: .85em; overflow-wrap: anywhere; }
+.m-duel-action .m-link { display: block; min-height: 44px; color: inherit; text-align: left; overflow-wrap: anywhere; }
+.m-duel-action .m-link:is(:hover, :focus-visible) { color: #000; background: var(--y); }
 .m-stab .m-btn { background: #c41e1e; color: #fff; box-shadow: 0 0 18px rgba(255,40,40,.5), inset 0 -4px 0 rgba(0,0,0,.25); }
 
 /* v79: the day's tier. Picks lit for how rough it is, a name, and the hazard pay. */
@@ -443,6 +446,21 @@ body.in-mines { background: #020402; }
 .m-wild-change { opacity: .8; font-size: .9em; }
 .m-orders .m-dance { min-width: 0; min-height: 52px; font-size: 16px; line-height: 1.35; text-shadow: none; }
 .m-orders .m-dance-name { min-width: 0; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.m-duel { width: min(430px, calc(100% - 24px)); max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 14px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--g2); background: #070d08; color: var(--g); font: 400 14px/1.35 var(--mono); text-shadow: none; }
+.m-duel::backdrop { background: #0009; }
+.m-duel form { display: grid; gap: 10px; }
+.m-duel h2 { margin: 0; color: var(--y); font-size: 18px; overflow-wrap: anywhere; }
+.m-duel fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.m-duel legend { padding: 0; margin-bottom: 4px; }
+.m-duel-sizes, .m-duel-footer { display: flex; flex-wrap: wrap; gap: 6px; }
+.m-duel-sizes label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; background: #152512; cursor: pointer; }
+.m-duel-sizes label:has(:disabled), .m-duel .m-dance:disabled { opacity: .5; cursor: default; }
+.m-duel-sizes input { margin: 0 4px 0 0; accent-color: var(--y); }
+.m-duel-party { display: grid; gap: 4px; }
+.m-duel-party .m-dance { grid-template-columns: 20px 1fr; justify-items: start; min-height: 44px; font-size: inherit; text-align: left; overflow-wrap: anywhere; }
+.m-duel-footer { justify-content: flex-end; }
+.m-duel-footer button { min-height: 44px; padding: 6px 8px; font-size: inherit; }
+.m-duel-error { margin: 0; color: #ff9f8d; }
 /* v89 Hall of Doors: behind the mine door. A stone hall, one row of doors (two rows on upright screens), no scroll.
    It sits under the CRT scanlines (z 50) so it still feels like the mine; the game rooms behind its doors sit above. */
 .m-hall { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; overflow: hidden;
