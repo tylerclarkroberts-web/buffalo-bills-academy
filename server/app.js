@@ -43,6 +43,8 @@ import { TurnAlerts } from './turnAlerts.js';
 import { InstallBonus } from './installBonus.js';
 import { notePage } from './emailTemplate.js';
 import { TurnNudges } from './whoseTurn.js';
+import { tableOpenGames, rememberOpenGameInvite } from './openGames.js';
+import { openGameChallenges } from './openGameChallenges.js';
 import { cheapestBuyIn, isBroke as brokeCheck, bustedAndBroke } from './broke.js';
 import { Conquest, mountConquest } from './conquest.js';
 import { Rooms } from './rooms.js';
@@ -230,8 +232,14 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
 
   const api = express.Router();
   const needPlayer = (req, res, next) => (req.player ? next() : res.status(401).json({ error: 'Please sign in first' }));
-  const wrap = (fn) => async (req, res) => {
-    try { res.json((await fn(req, res)) ?? { ok: true }); } catch (e) {
+  const wrap = (fn, inviteGame) => async (req, res) => {
+    try {
+      const view = await fn(req, res);
+      if (inviteGame && req.method === 'GET' && view?.code) {
+        rememberOpenGameInvite({ player: req.player, service, bj, scum, bichos, colonia, game: inviteGame, code: view.code });
+      }
+      res.json(view ?? { ok: true });
+    } catch (e) {
       if (e instanceof GameError) res.status(e.status).json({ ...(e.data || {}), error: e.message, ...(e.code ? { code: e.code } : {}) });
       else { console.error(e); res.status(500).json({ error: 'Something went wrong' }); }
     }
@@ -321,6 +329,17 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return meView(req.player);
   }));
   api.get('/my-tables', needPlayer, wrap((req) => service.tablesFor(req.player)));
+  api.get('/open-games', needPlayer, wrap((req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const player = req.player;
+    const tables = [
+      ...tableOpenGames({ player, service, bj, scum, bichos, colonia, party, partyOk }),
+      ...openGameChallenges({ player, barn, elhalo, now: service.now() }),
+    ];
+    tables.sort((a, b) => Number(!!b.invite) - Number(!!a.invite)
+      || Number(a.seated) - Number(b.seated) || b.createdAt - a.createdAt);
+    return { tables };
+  }));
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
   api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
   // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.
@@ -332,7 +351,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const t = service.createTable(req.player, req.body || {});
     return { code: t.code };
   }));
-  api.get('/tables/:code', wrap((req) => tableView(req.params.code, req.player, req.query.since)));
+  api.get('/tables/:code', wrap((req) => tableView(req.params.code, req.player, req.query.since), 'holdem'));
   const tableAction = (name, fn) => api.post(`/tables/:code/${name}`, needPlayer, wrap((req) => {
     fn(req.params.code.toUpperCase(), req.player, req.body || {});
     return tableView(req.params.code, req.player, req.query.since);
@@ -647,7 +666,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/bj', needPlayer, wrap((req) => ({ ...bj.info(), tables: bj.list(req.player) })));
   api.post('/bj/preview', needPlayer, wrap((req) => bj.preview(req.body?.settings || {})));
   api.post('/bj/tables', needPlayer, wrap((req) => bj.create(req.player, req.body || {})));
-  api.get('/bj/tables/:code', needPlayer, wrap((req) => bj.view(req.player, req.params.code)));
+  api.get('/bj/tables/:code', needPlayer, wrap((req) => bj.view(req.player, req.params.code), 'bj'));
   for (const [path, fn] of Object.entries({ join: (p, c, b) => bj.join(p, c, b?.ack === true), start: (p, c) => bj.start(p, c), leave: (p, c) => bj.leave(p, c), close: (p, c) => bj.close(p, c), sitout: (p, c) => bj.sitOut(p, c),
     bet: (p, c, b) => bj.bet(p, c, b), sneak: (p, c, b) => bj.sneak(p, c, b), insure: (p, c, b) => bj.insure(p, c, b?.yes), act: (p, c, b) => bj.act(p, c, b?.action), house: (p, c, b) => bj.setHouse(p, c, b?.playerId), 'kash-catch': (p, c) => bj.kashCatch(p, c), 'kash-hit': (p, c, b) => bj.kashHit(p, c, b), 'kash-finish': (p, c, b) => bj.kashFinish(p, c, b), 'kash-dismiss': (p, c) => bj.kashDismiss(p, c), autopilot: (p, c, b) => bj.setAutopilot(p, c, b?.on), deal: (p, c, b) => bj.dealerAct(p, c, b?.action), tip: (p, c, b) => bj.tip(p, c, b), say: (p, c, b) => bj.say(p, c, b?.text), presence: (p, c, b) => bj.presence(p, c, b) })) {
     api.post(`/bj/tables/:code/${path}`, needPlayer, wrap((req) => fn(req.player, req.params.code, req.body || {})));
@@ -655,7 +674,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Async Scum: /scum (your tables) and /scum/CODE (invite link)
   api.get('/scum', needPlayer, wrap((req) => ({ limits: LIMITS_SCUM, payouts: scum.payouts, tables: scum.list(req.player) })));
   api.post('/scum/tables', needPlayer, wrap((req) => scum.create(req.player, req.body || {})));
-  api.get('/scum/tables/:code', needPlayer, wrap((req) => scum.view(req.player, req.params.code, { away: 'away' in req.query })));
+  api.get('/scum/tables/:code', needPlayer, wrap((req) => scum.view(req.player, req.params.code, { away: 'away' in req.query }), 'scum'));
   for (const [path, fn] of Object.entries({ join: (p, c) => scum.join(p, c), start: (p, c) => scum.start(p, c), leave: (p, c) => scum.leave(p, c), close: (p, c) => scum.close(p, c),
     play: (p, c, b) => scum.play(p, c, b.cards), pass: (p, c) => scum.pass(p, c), tribute: (p, c, b) => scum.tribute(p, c, b.beg), give: (p, c, b) => scum.give(p, c, b.cards),
     say: (p, c, b) => scum.say(p, c, typeof b.text === 'string' ? b.text : '') })) {

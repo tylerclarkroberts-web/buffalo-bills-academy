@@ -8,7 +8,7 @@ import { Store } from '../server/store.js';
 
 async function boot(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-public-'));
-  const { app, service, shutdown } = createApp({ dataDir, env: {} });
+  const { app, service, shutdown, elhalo } = createApp({ dataDir, env: {}, marketSources: {}, snapshots: false });
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(async () => {
     shutdown(); server.closeAllConnections?.(); await new Promise((resolve) => server.close(resolve));
@@ -24,7 +24,7 @@ async function boot(t) {
   };
   const anon = client();
   const player = async (name) => { const { body } = await anon.post('/players', { name }); return { ...body, api: client(body.token) }; };
-  return { dataDir, service, anon, player };
+  return { dataDir, service, elhalo, anon, player };
 }
 const settings = { buyIn: 100, smallBlind: 1, bigBlind: 2, maxPlayers: 3 };
 async function table(host, name, extra = {}) {
@@ -116,4 +116,72 @@ test('other profiles hide private names and links but retain lifetime totals and
     const serialized = JSON.stringify(profile);
     for (const privateValue of [hidden, legacy, 'Secret Saturday', 'Legacy secret']) assert.ok(!serialized.includes(privateValue), privateValue);
   }
+});
+
+
+test('open games lists available public seats and only the private games each player knows', async (t) => {
+  const s = await boot(t); const host = await s.player('Host'); const guest = await s.player('Guest'); const stranger = await s.player('Stranger');
+  const listed = await table(host, 'Public game', { visibility: 'public', settings: { ...settings, maxPlayers: 2 } });
+  const privatePoker = await table(host, 'Old private game', { settings: { ...settings, maxPlayers: 2 } });
+  delete s.service.getTable(privatePoker).visibility;
+  const closed = await table(host, 'Closed game', { visibility: 'public' });
+  await host.api.post('/tables/' + closed + '/close');
+  const solo = await table(host, 'Solo game', { bots: { count: 1 } });
+  const definitions = [
+    ['bj', '/bj', { name: 'House table', settings: { buyIn: 200, minBet: 5, bots: 0 } }],
+    ['scum', '/scum', { name: 'Scum table', settings: { bots: 0, maxSeats: 4 } }],
+    ['bichos', '/bichos', { name: 'Bichos match', mode: 'friends', theme: 'minas' }],
+    ['colonia', '/colonia', { name: 'Colonia match', mode: 'friends' }],
+  ];
+  const known = [['holdem', '/t/' + privatePoker, '/tables/' + privatePoker, privatePoker]];
+  for (const [game, path, body] of definitions) {
+    const created = await host.api.post(path + '/tables', body);
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    const { code } = created.body;
+    known.push([game, path + '/' + code, path + '/tables/' + code, code]);
+  }
+  const rows = async (p) => (await p.api.get('/open-games')).body.tables;
+  assert.equal((await s.anon.get('/open-games')).status, 401);
+  assert.deepEqual((await rows(stranger)).map((r) => r.code), [listed]);
+  assert.equal((await s.anon.get(known[0][2])).status, 200, 'anonymous readers with the link still see poker');
+  assert.deepEqual((await rows(guest)).map((r) => r.code), [listed], 'anonymous opens do not confer access on another account');
+  const hosted = await rows(host);
+  assert.equal(hosted.length, 6);
+  assert.ok(!hosted.some((r) => r.code === solo || r.code === closed));
+  for (const [game, path, apiPath, code] of known) {
+    assert.ok(hosted.some((r) => r.game === game && r.code === code && r.seated && r.private && r.seats > 0));
+    assert.equal((await guest.api.get(apiPath)).status, 200);
+    assert.ok((await rows(guest)).some((r) => r.game === game && r.path === path && r.code === code && !r.seated && r.private && r.seats > 0));
+  }
+  assert.equal(new Store(s.dataDir).players[guest.id].openGameInvites.length, known.length);
+  assert.deepEqual((await rows(stranger)).map((r) => r.code), [listed], 'an opened invite is private to the reader');
+  assert.equal((await guest.api.post('/tables/' + listed + '/join')).status, 200);
+  assert.ok(!(await rows(host)).some((r) => r.code === listed), 'full table drops out for the host too');
+  await guest.api.post('/tables/' + listed + '/leave');
+  assert.ok((await rows(stranger)).some((r) => r.code === listed && r.seats === 1 && !r.private));
+  for (const [game, , apiPath, code] of known.filter(([g]) => ['bichos', 'colonia'].includes(g))) {
+    assert.equal((await host.api.post(apiPath + '/start', { cpu: 1 })).status, 200, game);
+    assert.ok(!(await rows(guest)).some((r) => r.code === code), 'started grid games no longer take new players');
+  }
+});
+
+test('open games respects the Party gate and shows targeted Barn and live canyon openings', async (t) => {
+  const s = await boot(t); const host = await s.player('Host'); const guest = await s.player('Guest'); const stranger = await s.player('Stranger');
+  s.service.partyOk.can = (p) => [host.id, guest.id].includes(p?.id);
+  const made = await host.api.post('/party/tables', { rounds: 6, cpu: 3 });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const now = s.service.now();
+  s.service.barn.doc.playerChallenges.push({ id: 'bench-challenge', from: host.id, to: guest.id, at: now, expiresAt: now + 10000 });
+  s.elhalo.match.join(host.id, { name: 'Host', nowMs: now });
+  const rows = async (p) => (await p.api.get('/open-games')).body.tables;
+  const seen = await rows(guest);
+  assert.equal(seen[0].code, 'bench-challenge', 'directed invite is listed first');
+  assert.equal(seen[0].path, '/barn?room=ring');
+  assert.ok(seen.some((r) => r.game === 'party' && r.code === made.body.code && r.seats === 3));
+  assert.ok(seen.some((r) => r.game === 'elhalo' && r.path === '/elhalo' && r.seats === 7));
+  assert.deepEqual((await rows(stranger)).map((r) => r.game), ['elhalo']);
+  assert.ok(!(await rows(host)).some((r) => r.game === 'elhalo' || r.game === 'barn'));
+  s.service.barn.doc.playerChallenges[0].expiresAt = now;
+  s.elhalo.match.leave(host.id);
+  assert.deepEqual((await rows(guest)).map((r) => r.game), ['party']);
 });
