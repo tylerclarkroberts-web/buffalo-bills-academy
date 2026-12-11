@@ -501,11 +501,12 @@ export class Mines {
     const next = this.noteHeesheeAppearance(cur, player.id, { force: true });
     return this.publicShift(next, true, player.id, this.guideBug(player.id));
   }
-  /** Saw the Heeshee, then bailed (empty quit / expire) before a steal or a paid finish. */
+  /** Clocked out empty after the Heeshee appeared, before a steal or timeout. */
   shouldTypingTest(cur, receipt) {
+    if (!receipt.manualQuit || receipt.ms >= MAX_SHIFT_MS) return false;
     if (!this.foreman?.scoldTyping || !cur?.heeshee || cur.heesheeStolen || cur.heesheeFreed || cur.hp === 0) return false; // a blackout is not bailing
-    if (receipt?.result || receipt?.heeshee) return false;
-    const appeared = !!(cur.heesheeSeen || (this.now() - cur.startedAt >= HEESHEE_APPEAR_MS));
+    if (receipt.result || receipt.heeshee) return false;
+    const appeared = cur.heesheeSeen || receipt.ms >= HEESHEE_APPEAR_MS;
     return !!(appeared && cur.heesheeHadBug);
   }
 
@@ -808,7 +809,7 @@ export class Mines {
   quit(player, shiftId, request = {}) {
     const completed = this.completed(player, shiftId, request); if (completed) return completed;
     const cur = this.current(player, shiftId);
-    if (cur.rulesVersion === 2) { this.requireVersion(request); return this.settle(player, cur); }
+    if (cur.rulesVersion === 2) { this.requireVersion(request); return this.settle(player, cur, { manualQuit: true }); }
     this.commit(player.id, null);
     return this.foreman ? this.foreman.scold(player.id, 'quit') : { pending: null };
   }
@@ -833,12 +834,13 @@ export class Mines {
     return { ...r, bankroll: player.bankroll, ...(foreman ? { foreman } : {}) };
   }
 
-  settle(player, shift) {
+  settle(player, shift, { manualQuit = false } = {}) {
     this.holds.delete(player.id);
     this.tickWorms(player, { hold: true });
     this.dropSwarm(player.id);
     let cur = this.doc.active[player.id] || shift;
     if (!cur.settlement) {
+      const at = this.now();
       const r = cur.outcome, full = cap(cur);
       // A miner who blacked out (hp 0, see hurt) is paid nothing: the haul stayed down there.
       // Everything pays by the share of the bucket filled. (`per` only differs for a shift dug when buckets came in sizes.)
@@ -892,7 +894,13 @@ export class Mines {
       // settling empty must not hand it back free.
       const leftover = !!this.anyHeesheeHold(player.id);
       const shouldReturn = paidAcid && !!(cur.heesheeStolen || leftover);
-      cur = { ...cur, settlement: { shiftId: cur.id, result, reason: sick || taken || fossilSaved ? null : paidAcid ? (r.outcome === 'dud' ? 'mud' : null) : cur.hp === 0 ? 'blackout' : 'quit', at: this.now(), ms: this.now() - cur.startedAt, ...(sick ? { sick } : {}), ...(taken ? { taken } : {}), ...(shouldReturn ? { heeshee: true } : {}), ...(fossilLost ? { fossilLost } : {}) } };
+      const reason = sick || taken || fossilSaved ? null : paidAcid ? (r.outcome === 'dud' ? 'mud' : null) : cur.hp === 0 ? 'blackout' : 'quit';
+      cur = { ...cur, settlement: {
+        shiftId: cur.id, result, reason, at, ms: at - cur.startedAt,
+        ...(manualQuit ? { manualQuit: true } : {}),
+        ...(sick ? { sick } : {}), ...(taken ? { taken } : {}),
+        ...(shouldReturn ? { heeshee: true } : {}), ...(fossilLost ? { fossilLost } : {}),
+      } };
       this.commit(player.id, cur);
       if (shouldReturn) {
         try { this.barn?.releaseHeeshee?.(player.id); } catch { /* the receipt still returns it visually */ }
