@@ -362,7 +362,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   useEffect(() => { if (cutKey && seenCut.current !== cutKey) { seenCut.current = cutKey; setCut(cutKey); } }, [cutKey]);
 
   if (run) {
-    const meP = { id: me.id, name: me.name, avatar: me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
+    const meP = { id: me.id, name: me.name, avatar: me.avatar, bug: people[mySeat]?.bug, pick: people[mySeat]?.pick, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
     return (
       <div className="hd hd-dark">
         <Runner key={run.seed} id={run.id} seed={run.seed} me={meP} syncStart={run.syncStart} world={worldFor(g.mg, people, mySeat)}

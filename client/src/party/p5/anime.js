@@ -102,6 +102,9 @@ export function drawAnimeHead(ctx, T, S, { mood = 'cool', collar = true } = {}) 
   ctx.fillStyle = P5.ink; ctx.fillRect(-26 * u, -10 * u, 52 * u, 6.5 * u); ctx.fillStyle = P5.red; ctx.fillRect(-26 * u, -9 * u, 52 * u, 3 * u);
   ctx.restore();
   crown(); ink(ctx, lw); ctx.stroke();
+  ctx.strokeStyle = '#f8d4a4'; ctx.lineWidth = 1.05 * u;
+  ctx.beginPath(); ctx.moveTo(-22 * u, -9 * u); ctx.quadraticCurveTo(-24 * u, -22 * u, -17 * u, -29 * u); ctx.lineTo(-10 * u, -27 * u); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-40 * u, -5 * u); ctx.quadraticCurveTo(-34 * u, -1 * u, -23 * u, 0); ctx.stroke();
   ctx.restore();
   ctx.restore();
 }

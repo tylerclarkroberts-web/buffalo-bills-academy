@@ -28,8 +28,7 @@ export function Head({ person, size = 40, hat, className = '', vector = false })
   return <VectorHead person={person} size={size} hat={hat} className={className} />;
 }
 /**
- * A seat's face inside a chip: their painting, their partner bug when they ride as it, or a plain silhouette when
- * nothing is painted yet (every picked character, until the art lands).
+ * A seat's face inside a chip: their painting, their partner bug, or a silhouette if the image is unavailable.
  */
 export function Face({ person }) {
   const look = lookOf(person);
@@ -45,7 +44,9 @@ function VectorHead({ person, size = 40, hat, className = '' }) {
   const [, bump] = useState(0);
   useEffect(() => {
     const c = ref.current; if (!c) return;
-    const spr = headSprite({ ...person, hatColor: hat || person?.hat || '#6b4426' }, () => bump((n) => n + 1));
+    const spr = headSprite({ ...person, hatColor: hat || person?.hat || '#6b4426' }, () => {
+      if (ref.current === c) bump((n) => n + 1);
+    });
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); x.drawImage(spr, 0, 0, c.width, c.height);
   });
   const px = Math.min(320, Math.round(size * 3));
@@ -74,7 +75,10 @@ export function GameArt({ id, big = false }) {
     let dead = false;
     const draw = async () => {
       let url = thumbCache.get(id);
-      const mod = url ? null : await loadGame(id).catch(() => null);
+      const [mod] = url ? [null] : await Promise.all([
+        loadGame(id).catch(() => null),
+        img(ART.bgLo(id)).ready,
+      ]);
       if (dead) return;
       if (!url) {
         const W = 360, H = 300, off = document.createElement('canvas'); off.width = W * 2; off.height = H * 2;

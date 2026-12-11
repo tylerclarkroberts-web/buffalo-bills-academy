@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { client } from './helpers.js';
 import { PICKS, DEFAULT_PICK, cleanPick, roster } from '../server/party/roster.js';
+import { lookOf } from '../client/src/party/p5/art.js';
 
 async function setup(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'party-pick-'));
@@ -26,6 +27,20 @@ test('the roster is a fixed list, and only those ids are picks', () => {
   for (const p of PICKS) { assert.equal(cleanPick(p.id), p.id); assert.ok(p.name && p.blurb, `${p.id} has a name and a blurb`); }
   assert.deepEqual(roster().map((p) => p.id), PICKS.map((p) => p.id));
   for (const bad of ['', '  ', 'Guntrad ', null, undefined, 7, 'nobody', 'toString']) assert.equal(cleanPick(bad), bad === 'Guntrad ' ? 'guntrad' : null, `${String(bad)} is refused`);
+});
+
+test('each named pick has the artwork used by seats and mini-game sprites', () => {
+  for (const { id } of PICKS) {
+    if (id === DEFAULT_PICK || id === 'bug') continue;
+    const art = lookOf({ pick: id });
+    assert.equal(art.kind, 'char');
+    assert.equal(art.src, `/party-art/chars/${id}.webp`);
+    assert.equal(art.full, art.src);
+    const file = fs.readFileSync(new URL(`../client/public${art.src}`, import.meta.url));
+    assert.equal(file.toString('ascii', 0, 4), 'RIFF', id);
+    assert.equal(file.toString('ascii', 8, 12), 'WEBP', id);
+  }
+  assert.equal(lookOf({ pick: 'old-unknown-pick' }).kind, 'me');
 });
 
 test('every seat starts as yourself, and you can pick from the roster', async (t) => {

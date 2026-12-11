@@ -41,9 +41,17 @@ export function create({ w, h, seed, me, juice: J }) {
     if (g.combo % 5 === 0) J.pop(w / 2, top - 20, `COMBO ×${g.combo}`, { c: PAL.gold, size: 22 });
   };
   const mazode = (ctx, x, y, s, gold, hit) => {
-    const body = gold ? PAL.gold : '#1c1c21', dark = gold ? PAL.gold2 : PAL.ink;
-    ctx.fillStyle = body; ctx.strokeStyle = gold ? PAL.ink : PAL.cream; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - s * 0.45, y); ctx.quadraticCurveTo(x - s * 0.55, y - s * 0.9, x, y - s * 1.0); ctx.quadraticCurveTo(x + s * 0.55, y - s * 0.9, x + s * 0.45, y); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(x - s * 0.3, y - s * 0.92); ctx.lineTo(x, y - s * 1.08); ctx.lineTo(x + s * 0.3, y - s * 0.92); ctx.fill(); // brow ridge
+    const body = gold ? '#db8b1e' : '#242036', dark = gold ? '#8d4816' : '#130f23';
+    ctx.fillStyle = body; ctx.strokeStyle = gold ? '#ffe5a0' : '#ebbc9c'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(x - s * 0.45, y);
+    ctx.quadraticCurveTo(x - s * 0.55, y - s * 0.9, x, y - s);
+    ctx.quadraticCurveTo(x + s * 0.55, y - s * 0.9, x + s * 0.45, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = gold ? '#ffc649' : '#544665'; ctx.beginPath();
+    ctx.moveTo(x - s * 0.41, y); ctx.lineTo(x - s * 0.36, y - s * 0.62);
+    ctx.lineTo(x - s * 0.23, y - s * 0.83); ctx.lineTo(x + s * 0.07, y - s * 0.96);
+    ctx.lineTo(x - s * 0.03, y - s * 0.62); ctx.lineTo(x - s * 0.17, y); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = dark; ctx.beginPath();
+    ctx.moveTo(x - s * 0.3, y - s * 0.79); ctx.lineTo(x, y - s * 0.96); ctx.lineTo(x + s * 0.3, y - s * 0.79); ctx.fill();
     // feather-packed sockets
     for (const sx of [-1, 1]) { ctx.fillStyle = gold ? PAL.ink : PAL.red; ctx.beginPath(); ctx.ellipse(x + sx * s * 0.2, y - s * 0.62, s * 0.13, s * 0.11, 0, 0, TAU); ctx.fill(); if (!hit) for (let i = 0; i < 4; i++) { ctx.strokeStyle = [PAL.cream, PAL.ink, PAL.cream, PAL.red][i]; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + sx * s * 0.2, y - s * 0.6); ctx.lineTo(x + sx * (s * 0.12 + i * s * 0.05), y - s * (0.82 + i * 0.03)); ctx.stroke(); } else { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + sx * s * 0.2 - 5, y - s * 0.62 - 5); ctx.lineTo(x + sx * s * 0.2 + 5, y - s * 0.62 + 5); ctx.moveTo(x + sx * s * 0.2 + 5, y - s * 0.62 - 5); ctx.lineTo(x + sx * s * 0.2 - 5, y - s * 0.62 + 5); ctx.stroke(); } }
     ctx.fillStyle = dark; ctx.fillRect(x - s * 0.16, y - s * 0.34, s * 0.32, s * 0.05); // grim mouth
@@ -57,7 +65,8 @@ export function create({ w, h, seed, me, juice: J }) {
     for (const o of holes) {
       const s = Math.min(cellW, cellH) * 0.62;
       // hole back
-      ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(o.x, o.y, s * 0.62, s * 0.22, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#251726'; ctx.strokeStyle = '#855349'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(o.x, o.y, s * 0.62, s * 0.22, 0, 0, TAU); ctx.stroke(); ctx.fill();
       // the critter, clipped to above the hole lip
       if (o.who && o.up > 0) {
         ctx.save(); ctx.beginPath(); ctx.rect(o.x - s, o.y - s * 1.6, s * 2, s * 1.6); ctx.clip();
@@ -67,10 +76,22 @@ export function create({ w, h, seed, me, juice: J }) {
         ctx.restore();
       }
       // the lip and timber frame
-      ctx.strokeStyle = PAL.red; ctx.lineWidth = 6; ctx.beginPath(); ctx.ellipse(o.x, o.y, s * 0.64, s * 0.23, 0, 0, Math.PI); ctx.stroke();
-      ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(o.x, o.y + s * 0.12, s * 0.72, s * 0.16, 0, 0, Math.PI); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.fillStyle = '#583041'; ctx.strokeStyle = '#251726'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(o.x, o.y + s * 0.12, s * 0.72, s * 0.16, 0, 0, Math.PI); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#df9561'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(o.x, o.y, s * 0.64, s * 0.23, 0, 0, Math.PI); ctx.stroke();
     }
-    if (g.mallet) { const k = g.mallet.t / 0.18, a = -0.9 + Math.min(1, k * 2) * 1.1; ctx.save(); ctx.translate(g.mallet.x + 30, g.mallet.y + 10); ctx.rotate(a); ctx.fillStyle = PAL.ink; ctx.fillRect(-4, -4, 8, 60); ctx.fillStyle = PAL.red; roundRect(ctx, -26, -18, 52, 26, 6); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3; ctx.stroke(); ctx.fillStyle = PAL.cream; ctx.fillRect(-22, -15, 44, 4); ctx.restore(); }
+    if (g.mallet) {
+      const k = g.mallet.t / 0.18, a = -0.9 + Math.min(1, k * 2) * 1.1;
+      ctx.save(); ctx.translate(g.mallet.x + 30, g.mallet.y + 10); ctx.rotate(a);
+      ctx.fillStyle = '#432b35'; ctx.fillRect(-4, -4, 8, 60);
+      ctx.fillStyle = '#d58c60'; ctx.fillRect(-4, 7, 2, 48);
+      ctx.fillStyle = '#a33b35'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3;
+      roundRect(ctx, -26, -18, 52, 26, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#672433'; ctx.beginPath(); ctx.moveTo(-24, -2); ctx.lineTo(24, -8);
+      ctx.lineTo(24, 5); ctx.lineTo(-24, 5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffca80'; ctx.fillRect(-21, -15, 37, 3); ctx.restore();
+    }
     if (g.combo >= 2) shout(ctx, `×${g.combo}`, 30, h - 30, 30, { align: 'left' });
     const hs = Math.min(w, h) * 0.12; ctx.drawImage(me.head, w - hs - 10, h - hs * 1.15 - 6, hs, hs * 1.15);
   };

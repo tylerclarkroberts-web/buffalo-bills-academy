@@ -63,24 +63,41 @@ export function create({ w, h, seed, me, juice: J }) {
     const p = plan[Math.min(g.round, ROUNDS - 1)];
     // the hankie: up while waiting, dropped on DRAW
     const hx = w * 0.5 + h * 0.035, hy = g.phase === 'draw' || g.phase === 'hit' ? h * 0.6 : h * 0.47 + Math.sin(g.t * 3) * 2;
-    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + 12, hy + 3); ctx.lineTo(hx + 4, hy + 14); ctx.fill();
+    ctx.fillStyle = '#fff1cb'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + 12, hy + 3); ctx.lineTo(hx + 4, hy + 14); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#c99b70'; ctx.beginPath(); ctx.moveTo(hx + 5, hy + 3); ctx.lineTo(hx + 12, hy + 3); ctx.lineTo(hx + 4, hy + 14); ctx.fill();
     // the foe (a cutout on a stake) on the right
     ctx.save(); ctx.translate(w * 0.76, ground); ctx.rotate(ease.out(g.fall) * 1.35);
-    // a Shadow: an ink silhouette on a stake, white rim, red mask eyes, its colour as a slashed sash
-    const fw = h * 0.1, fh = h * 0.17;
-    ctx.fillStyle = PAL.ink; ctx.fillRect(-3, -10, 6, 14);
+    // A painted cutout with visible wood and a hard evening rim.
+    const fw = h * 0.1;
+    ctx.fillStyle = '#382132'; ctx.fillRect(-3, -10, 6, 14);
+    ctx.fillStyle = '#d69159'; ctx.fillRect(-3, -10, 1.5, 14);
     const body = () => { ctx.beginPath(); ctx.moveTo(-fw * 0.5, -h * 0.03); ctx.lineTo(-fw * 0.6, -h * 0.2); ctx.lineTo(fw * 0.6, -h * 0.2); ctx.lineTo(fw * 0.5, -h * 0.03); ctx.closePath(); ctx.moveTo(0, -h * 0.275); ctx.arc(0, -h * 0.235, h * 0.042, 0, TAU); };
-    ctx.strokeStyle = PAL.cream; ctx.lineWidth = 5; ctx.lineJoin = 'round'; body(); ctx.stroke(); ctx.fillStyle = PAL.ink; body(); ctx.fill();
+    ctx.strokeStyle = '#ffd6a0'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; body(); ctx.stroke();
+    ctx.fillStyle = '#21192c'; ctx.fill();
+    ctx.fillStyle = '#554358'; ctx.beginPath();
+    ctx.moveTo(-fw * 0.57, -h * 0.197); ctx.lineTo(fw * 0.14, -h * 0.197);
+    ctx.lineTo(-fw * 0.28, -h * 0.03); ctx.lineTo(-fw * 0.49, -h * 0.03);
+    ctx.closePath(); ctx.fill();
     ctx.fillStyle = p.foe.body; ctx.beginPath(); ctx.moveTo(-fw * 0.6, -h * 0.15); ctx.lineTo(fw * 0.6, -h * 0.19); ctx.lineTo(fw * 0.6, -h * 0.16); ctx.lineTo(-fw * 0.6, -h * 0.12); ctx.closePath(); ctx.fill();
     ctx.fillStyle = PAL.red; for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sd * h * 0.006, -h * 0.24); ctx.lineTo(sd * h * 0.032, -h * 0.248); ctx.lineTo(sd * h * 0.026, -h * 0.232); ctx.closePath(); ctx.fill(); }
-    ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.ellipse(0, -h * 0.272, h * 0.07, h * 0.012, 0, 0, TAU); ctx.fill(); ctx.fillRect(-h * 0.032, -h * 0.315, h * 0.064, h * 0.045);
-    ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, -h * 0.272, h * 0.07, h * 0.012, 0, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#35283a'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-h * 0.035, -h * 0.274); ctx.lineTo(-h * 0.026, -h * 0.313);
+    ctx.lineTo(h * 0.018, -h * 0.318); ctx.lineTo(h * 0.032, -h * 0.274); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#a56654'; ctx.fillRect(-h * 0.028, -h * 0.282, h * 0.056, h * 0.006);
+    ctx.fillStyle = PAL.ink; ctx.strokeStyle = '#ffd6a0';
+    ctx.beginPath(); ctx.ellipse(0, -h * 0.272, h * 0.07, h * 0.012, 0, 0, TAU); ctx.fill(); ctx.stroke();
     if (g.phase === 'hit') { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(-h * 0.005, -h * 0.13, 6, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.arc(-h * 0.005, -h * 0.13, 3, 0, TAU); ctx.fill(); }
     ctx.restore();
     // you, on the left, three-quarter back
     const drawn = g.phase === 'hit' || g.phase === 'early';
     cowpoke(ctx, me.head, w * 0.27, ground, h * 0.3, me.color, { arm: drawn ? 0.05 + g.recoil * 0.4 : 1.25, gun: true, bob: Math.sin(g.t * 2) * 1.5, lean: g.boot ? -0.08 : 0 });
-    if (g.phase === 'hit' && g.t < 0.12) { ctx.fillStyle = PAL.cream; star(ctx, w * 0.27 + h * 0.15, ground - h * 0.225, 22, 8, 8); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2; ctx.stroke(); }
+    if (g.phase === 'hit' && g.t < 0.12) {
+      const x = w * 0.27 + h * 0.15, y = ground - h * 0.225;
+      ctx.fillStyle = '#ff9d45'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2;
+      star(ctx, x, y, 22, 8, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff6d0'; star(ctx, x, y, 15, 5, 4); ctx.fill();
+    }
     if (g.boot > 0) { ctx.fillStyle = PAL.clay; ctx.font = '22px Anton, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('OW', w * 0.33, ground + 8 - (1 - g.boot) * 30); }
     // the sign
     if (g.sign) {

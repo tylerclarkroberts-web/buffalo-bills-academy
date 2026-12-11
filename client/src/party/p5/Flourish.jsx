@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { animeBust } from './anime.js';
 import { ART, castOf, lookOf, img } from './art.js';
+import { bugSticker } from './bug.js';
+import { BugPic } from '../bits.jsx';
+import { bugSprite } from '../kit.js';
 import { P5, TAU, ransom, shout, burst, rays, halftone } from './style.js';
 
 const DPR = () => Math.min(3, window.devicePixelRatio || 1);
@@ -54,6 +57,7 @@ export function TurnCutIn({ person, onDone, line = "IT'S YOUR TURN!" }) {
       <div className="p5-cutin-eyes"><canvas ref={eyes} /></div>
       <div className="p5-cutin-band" />
       {url && <img src={url} alt="" className="p5-cutin-bust painted" decoding="async" />}
+      {look.kind === 'bug' && <BugPic bug={person?.bug} size={144} className="p5-cutin-bust" />}
       <canvas ref={text} className="p5-cutin-text" style={{ height: 96 }} role="img" aria-label={line} />
       <div className="p5-cutin-name">{person?.name || 'You'}</div>
     </div>
@@ -72,7 +76,11 @@ export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone
     const d = DPR(), r = c.getBoundingClientRect(), w = r.width, h = r.height; c.width = Math.round(w * d); c.height = Math.round(h * d);
     const x = c.getContext('2d'); x.scale(d, d);
     // painted portraits (vector busts until they load) over the painted ALL-OUT background
-    const busts = people.slice(0, 4).map((p) => ({ vec: animeBust(p, 200, 240, { mood: 'shout' }), pic: img(lookOf(p).full || ART.cast(castOf(p))) }));
+    const busts = people.slice(0, 4).map((p) => {
+      const look = lookOf(p);
+      if (look.kind === 'bug') return { vec: bugSticker(p.bug, bugSprite(p.bug), 200) };
+      return { vec: animeBust(p, 200, 240, { mood: 'shout' }), pic: img(look.full) };
+    });
     const back = img(ART.bg(bg)), backLo = img(ART.bgLo(bg));
     const shards = Array.from({ length: 46 }, (_, i) => ({ a: (i / 46) * TAU + Math.random() * 0.2, v: 300 + Math.random() * 700, s: 6 + Math.random() * 22, c: [P5.red, P5.paper, P5.ink][i % 3], r: Math.random() * TAU }));
     let raf = 0; const t0 = performance.now();
@@ -98,8 +106,8 @@ export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone
         x.beginPath(); x.moveTo(i * pw + 24, h * 0.16); x.lineTo((i + 1) * pw + 24, h * 0.12); x.lineTo((i + 1) * pw - 24, h * 0.7); x.lineTo(i * pw - 24, h * 0.74); x.closePath();
         x.fillStyle = i % 2 ? P5.paper : P5.ink; x.fill(); x.lineWidth = 6; x.strokeStyle = i % 2 ? P5.ink : P5.paper; x.stroke();
         x.save(); x.clip();
-        if (b.pic.ok) { const bh = h * 0.62, bw = bh * (b.pic.naturalWidth / b.pic.naturalHeight); x.drawImage(b.pic, i * pw + pw / 2 - bw / 2, h * 0.1, bw, bh); }
-        else { const bw = Math.min(pw * 1.25, h * 0.5), bh = bw * 1.2; x.drawImage(b.vec, i * pw + pw / 2 - bw / 2, h * 0.7 - bh, bw, bh); }
+        if (b.pic?.ok) { const bh = h * 0.62, bw = bh * (b.pic.naturalWidth / b.pic.naturalHeight); x.drawImage(b.pic, i * pw + pw / 2 - bw / 2, h * 0.1, bw, bh); }
+        else { const bw = Math.min(pw * 1.25, h * 0.5), bh = bw * b.vec.height / b.vec.width; x.drawImage(b.vec, i * pw + pw / 2 - bw / 2, h * 0.7 - bh, bw, bh); }
         x.restore();
         x.restore();
       });

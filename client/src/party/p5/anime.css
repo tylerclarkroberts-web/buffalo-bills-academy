@@ -79,7 +79,53 @@
 .hd-banner-inner { background: var(--panel); border: 2px solid var(--trim); }
 .hd-pot { background: var(--panel); border: 2px solid var(--gold); }
 .hd-toast, .hd-sync { background: var(--panel); border-left: 5px solid var(--red); }
-.hd-hud-name { background: var(--panel); border-left: 4px solid var(--red); }
+/* ---- mini-game HUD: the same surfaces as the board, with the arena visible beneath */
+.hd-hud {
+  padding: calc(8px + env(safe-area-inset-top)) clamp(8px, 2.2vw, 16px) 0;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.hd-hud-name, .hd-hud-progress, .hd-clock, .hd-hud-score {
+  background: var(--panel); color: #fff; border: 1px solid var(--trim);
+  box-shadow: 0 2px 0 #080a1a; border-radius: 4px; clip-path: none; text-shadow: none;
+}
+.hd-hud-name {
+  min-width: 0; max-width: 100%; margin-top: 0; overflow: hidden; text-overflow: ellipsis;
+  padding: 7px 8px; border-left: 3px solid var(--red);
+}
+.hd-hud-mid { min-width: 0; font-style: normal; text-shadow: none; }
+.hd-hud-progress {
+  display: block; padding: 6px 9px; font: 800 11px/1.2 Inter, sans-serif;
+  text-align: center; max-width: 115px;
+}
+.hd-clock {
+  display: flex; align-items: baseline; justify-content: center; gap: 2px;
+  width: 52px; height: auto; min-height: 38px; padding: 5px 6px 4px; font: 400 24px/1 Anton, sans-serif;
+}
+.hd-clock b, .hd-hud-score b { font-weight: inherit; font-variant-numeric: tabular-nums; }
+.hd-clock small { font: 700 10px/1 Inter, sans-serif; }
+.hd-clock.low {
+  background: linear-gradient(180deg,#ce2435,#8f1027); color: #fff; border-color: #ffbf84; animation: none;
+}
+.hd-hud-score {
+  display: flex; align-items: baseline; gap: 5px;
+  min-width: 0; padding: 5px 7px; font: 400 clamp(18px, 5vw, 26px)/1 Anton, sans-serif;
+}
+.hd-hud-score small { font: 800 9px/1 Inter, sans-serif; letter-spacing: .05em; text-transform: uppercase; }
+.hd-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hd-rivals { top: calc(51px + env(safe-area-inset-top)); }
+.hd-rivals > span { min-width: 0; background: var(--panel); border: 1px solid var(--trim2); border-radius: 4px; clip-path: none; }
+.hd-rivals i, .hd-rivals b { flex: none; }
+.hd-rivals em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
+.hd-howto { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.hd-howto .hd-btn { min-height: 44px; flex-shrink: 0; }
+.hd .hd-howto .hd-btn.hd-ghost { color: var(--ink); border-color: rgba(16, 20, 48, .45); }
+.hd-count { font-size: clamp(76px, 21vw, 142px); text-shadow: 4px 4px 0 var(--red), 7px 7px 0 var(--ink); }
+.hd-finish span { font-size: clamp(52px, 13vw, 76px); }
+@media (prefers-reduced-motion: reduce) {
+  .hd-howto, .hd-count, .hd-finish, .hd-finish span, .hd-finish b { animation: none; }
+}
 
 /* ---- wordmark, tabs, headings */
 .hd-word span { background: var(--panel); border: 3px solid var(--trim); box-shadow: var(--lift); }
@@ -114,6 +160,7 @@
 .hd-pick b { font-size: 12px; line-height: 1.15; text-align: center; }
 .hd-pick.on { border-color: var(--red); box-shadow: 0 0 0 2px var(--red), var(--lift); }
 .hd-seat-pick { font-style: normal; font-weight: 800; font-size: 11px; color: #b40e15; }
+.hd .hd-btn.hd-invite { min-height: 44px; background: var(--card); color: var(--ink); }
 /* buttons on an ivory card need dark type: ".hd button { color: inherit }" would leave it white on white */
 .hd button.hd-pick, .hd button.hd-bagbtn, .hd button.hd-bag-item, .hd button.hd-invite, .hd button.hd-betbtn,
 .hd button.hd-game, .hd button.hd-tile, .hd button.hd-shop-item, .hd button.hd-how-game, .hd button.hd-how-btn,

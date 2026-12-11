@@ -68,10 +68,15 @@ export function create({ w, h, seed, me, juice: J }) {
     if (g.rope) {
       const k = Math.min(1, g.rope.t / FLY), lx = hand.x + (g.rope.x - hand.x) * k, ly = hand.y + (g.rope.y - hand.y) * k - Math.sin(k * Math.PI) * 60;
       const tx = g.rope.got ? g.rope.got.x : lx, ty = g.rope.got ? g.rope.got.y : ly;
-      ctx.strokeStyle = PAL.cream; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(hand.x, hand.y - 30); ctx.quadraticCurveTo((hand.x + tx) / 2, Math.min(hand.y, ty) - 50, tx, ty); ctx.stroke();
+      const rope = g.rope.got ? '#ffc55c' : '#d6a25f';
+      ctx.beginPath(); ctx.moveTo(hand.x, hand.y - 30); ctx.quadraticCurveTo((hand.x + tx) / 2, Math.min(hand.y, ty) - 50, tx, ty);
+      ctx.strokeStyle = '#291823'; ctx.lineWidth = 6; ctx.stroke();
+      ctx.strokeStyle = rope; ctx.lineWidth = 3; ctx.stroke();
       const rad = g.rope.done ? (g.rope.got ? 20 : LOOP_R * (1 + (g.rope.t - FLY) * 2)) : LOOP_R * (0.5 + k * 0.5);
-      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 8; ctx.beginPath(); ctx.ellipse(tx, ty, rad, rad * 0.62, 0, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = PAL.red; ctx.lineWidth = 4; ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(tx, ty, rad, rad * 0.62, 0, 0, TAU);
+      ctx.strokeStyle = '#291823'; ctx.lineWidth = 9; ctx.stroke();
+      ctx.strokeStyle = rope; ctx.lineWidth = 5; ctx.stroke();
+      ctx.strokeStyle = '#fff1bc'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 5]); ctx.stroke(); ctx.setLineDash([]);
     }
     // you, behind the rail, rope over the shoulder
     const hs = Math.min(w, h) * 0.2; ctx.drawImage(me.head, hand.x - hs / 2, h - hs * 1.05, hs, hs * 1.15);

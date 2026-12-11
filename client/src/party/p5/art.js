@@ -6,7 +6,7 @@
 // gets the same portrait; anyone whose traits do not fit cleanly still lands on one deterministic cell. Connor and
 // Breiden (and Holly) have bespoke portraits.
 import { traitsOf } from './anime.js';
-import { DEFAULT_PICK } from '../../../../server/party/roster.js';
+import { cleanPick, DEFAULT_PICK } from '../../../../server/party/roster.js';
 
 const BASE = '/party-art';
 const ANIME_DIR = `${BASE}/anime`;
@@ -79,7 +79,7 @@ export function castTable(people) {
 }
 /** Head-chip URL for a person. */
 export const headOf = (person) => ART.head(castOf(person));
-/** Painted portraits for picked characters live here. None ship yet, so every one of them falls back to a silhouette. */
+/** Transparent character paintings for the lobby picker, board, cut-ins and mini-game sprites. */
 export const CHARS = `${BASE}/chars`;
 /**
  * What a seat looks like: a picked character wins over the cast cell. `me` is today's behaviour (your own painted
@@ -87,10 +87,11 @@ export const CHARS = `${BASE}/chars`;
  * `src` is the head chip and `full` the whole portrait (cut-ins, the finale); either is null when nothing is painted.
  */
 export function lookOf(person) {
-  const pick = person?.pick || DEFAULT_PICK;
+  const pick = cleanPick(person?.pick) || DEFAULT_PICK;
   if (pick === 'me') { const k = castOf(person); return { kind: 'me', pick, src: ART.head(k), full: ART.cast(k) }; }
   if (pick === 'bug') return { kind: 'bug', pick, src: null, full: null };
-  return { kind: 'char', pick, src: `${CHARS}/${pick}.jpg`, full: `${CHARS}/${pick}.jpg` };
+  const painting = `${CHARS}/${pick}.webp`;
+  return { kind: 'char', pick, src: painting, full: painting };
 }
 
 // ---------------------------------------------------------------- image cache (canvas use)
@@ -140,12 +141,14 @@ export function paintedBug(plan, col, size) {
   const t = document.createElement('canvas'); t.width = t.height = S; const tx = t.getContext('2d');
   tx.drawImage(im, pad, pad, S - 2 * pad, S - 2 * pad);
   tx.globalCompositeOperation = 'multiply'; tx.fillStyle = col; tx.fillRect(0, 0, S, S);
+  tx.fillStyle = '#a7a1be';
+  tx.beginPath(); tx.moveTo(S * 0.7, 0); tx.lineTo(S, 0); tx.lineTo(S, S); tx.lineTo(S * 0.35, S); tx.closePath(); tx.fill();
   tx.globalCompositeOperation = 'destination-in'; tx.drawImage(im, pad, pad, S - 2 * pad, S - 2 * pad);
   // rim: the silhouette in paper, nudged round 8 ways, under the tinted bug
   c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   const sil = document.createElement('canvas'); sil.width = sil.height = S; const sx = sil.getContext('2d');
   sx.drawImage(im, pad, pad, S - 2 * pad, S - 2 * pad); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#fff'; sx.fillRect(0, 0, S, S);
-  const r = Math.max(1.5, S * 0.022);
+  const r = Math.max(1.25, S * 0.018);
   for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; x.drawImage(sil, Math.cos(a) * r, Math.sin(a) * r); }
   x.drawImage(t, 0, 0);
   c.size = sb; bugCache.set(key, c);
