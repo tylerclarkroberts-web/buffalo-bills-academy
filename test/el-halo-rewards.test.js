@@ -221,7 +221,8 @@ test('daily once-per-day cash and modest partner bug XP, plus milestone cosmetic
   clearW(1);
   assert.equal(app.service.store.players[ty.id].bankroll, balBeforeRestart + 500 + L.waveCash(1));
 
-  // Clear Wave 5 on facil, replay facil ($0), upgrade to heroico (exact positive delta), replay heroico ($0)
+  // Clear Wave 5 on facil, replay facil ($0), then heroico (heroico in full plus half of facil), replay heroico ($0),
+  // then normal after heroico still pays half its own amount
   const m = app.elhalo.match;
   m.diff = 'facil';
   const balBeforeDiff = app.service.store.players[ty.id].bankroll;
@@ -234,10 +235,16 @@ test('daily once-per-day cash and modest partner bug XP, plus milestone cosmetic
 
   m.diff = 'heroico';
   clearW(5);
-  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'heroico'), 'upgrading to heroico pays exact cash delta');
-  assert.equal(partner().xp, xpBeforeDiff + L.waveBugXp(5, 'heroico'), 'upgrading to heroico pays exact XP delta');
+  const both = L.waveCash(5, 'heroico') + Math.round(L.waveCash(5, 'facil') / 2), bothXp = L.waveBugXp(5, 'heroico') + Math.round(L.waveBugXp(5, 'facil') / 2);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both, 'heroico pays in full, the earlier facil keeps half');
+  assert.equal(partner().xp, xpBeforeDiff + bothXp, 'and the same for bug XP');
   m.events = [];
   clearW(5);
-  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'heroico'), 'replaying heroico pays nothing extra');
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both, 'replaying heroico pays nothing extra');
   assert.ok(m.events.some((e) => e[0] === 'rw' && e[1] === ty.id && e[8] === 1 && e[9] === 'heroico'));
+  m.diff = 'normal';
+  clearW(5);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both + Math.round(L.waveCash(5, 'normal') / 2), 'normal after heroico still pays half');
+  clearW(5);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both + Math.round(L.waveCash(5, 'normal') / 2), 'and only once');
 });

@@ -46,8 +46,9 @@ export class ElHalo {
       return pen ? { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species } : null;
     } catch { return null; }
   }
-  // Claim a cleared wave once per Denver day per player: higher cash by wave and difficulty, modest XP to their Barn partner bug.
-  // Replaying the same or easier difficulty on the same day pays nothing; stepping up to a harder tier pays the positive difference.
+  // Claim a cleared wave once per Denver day per player and difficulty: higher cash by wave and difficulty, modest XP to their
+  // Barn partner bug. The hardest difficulty you cleared that wave on today pays in full, every other one half, in any order;
+  // replaying a difficulty you already cleared it on pays nothing.
   claimWave(pid, wave, diff = 'normal') {
     const w = Math.max(1, Math.floor(Number(wave) || 1));
     const d = diffOf(diff).id;
@@ -58,7 +59,9 @@ export class ElHalo {
     const day = denverDay(this.now());
     const row = this.progDoc.days[pid] = this.progDoc.days[pid]?.day === day ? this.progDoc.days[pid] : { day, waves: {} };
     const prev = row.waves[w];
-    const wantCash = waveCash(w, d), wantXp = waveBugXp(w, d);
+    const had = prev ? (prev.diffs || [prev.diff || 'normal']) : [], diffs = had.includes(d) ? had : [...had, d];
+    const worth = (fn) => { const all = diffs.map((q) => fn(w, q)), top = Math.max(...all); return top + Math.round((all.reduce((a, b) => a + b, 0) - top) / 2); };
+    const wantCash = worth(waveCash), wantXp = worth(waveBugXp);
     const prevClaimedCash = prev ? (prev.targetCash ?? prev.cash ?? 0) : 0;
     const prevClaimedXp = prev ? (prev.targetXp ?? prev.xp ?? 0) : 0;
     const cash = Math.max(0, wantCash - prevClaimedCash);
@@ -75,7 +78,7 @@ export class ElHalo {
       xp: prev?.xp || 0,
       targetCash: Math.max(prevClaimedCash, wantCash),
       targetXp: Math.max(prevClaimedXp, wantXp),
-      diff: d,
+      diff: d, diffs,
     };
     if (cash && this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: w, diff: d, cash, tag: noteTag, at: this.now() };
     this.saveProg(); // write the claim before paying out so a crash never pays twice
@@ -101,7 +104,7 @@ export class ElHalo {
       xp: (prev?.xp || 0) + paidXp,
       targetCash: Math.max(prevClaimedCash, wantCash),
       targetXp: Math.max(prevClaimedXp, wantXp),
-      diff: d,
+      diff: d, diffs,
     };
     this.saveProg();
     return { pid, wave: w, diff: d, already: false, cash: paidCash, xp: paidXp, bugName, leveledUp, bestWave: nextBest, unlocked };
