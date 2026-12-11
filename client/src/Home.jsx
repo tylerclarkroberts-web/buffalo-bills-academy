@@ -5,6 +5,7 @@ import { Paged, Tabs, useWide } from './ui.jsx';
 import { showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
 import { api, useSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
 import { navigate, rememberTable } from './App.jsx';
+import { Link } from './Shell.jsx';
 import { formatLeft, money } from './util.js';
 import { Marquee, VENUE } from './theme.jsx';
 import { holdemShareText } from '../../server/pageMeta.js';
@@ -184,7 +185,7 @@ export default function Home({ tab: tabProp }) {
           )}
           <SatireAds />
         </div>
-        {me ? <Card title="Whose turn" className="turn-card"><WhoseTurn /><StartTableButton /></Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
+        {me ? <Card title="Whose turn" className="turn-card"><TurnAndOpenGames /></Card> : <Card title="How it plays" sub="House rules"><HouseRules /></Card>}
         {me ? (
           <div className="lb-col lb-games-col">
             <div className="lb-games"><BlackjackCard /><SlotsCard /><FoffCard /><ScumCard /><ElHaloCard /><BichosCard /><ColoniaCard /><ThrowdownCard /></div>
@@ -349,6 +350,48 @@ function PublicTableList({ tables, loading, error, startPublic }) {
   );
 }
 
+const OPEN_GAME_LABELS = {
+  holdem: 'Poker', bj: 'Blackjack', scum: 'Scum', bichos: 'Bichos', colonia: 'Colonia',
+  party: 'Hoedown', barn: 'Bug Barn', elhalo: 'El Halo',
+};
+
+function TurnAndOpenGames() {
+  return <><WhoseTurn /><OpenGames /><StartTableButton /></>;
+}
+
+function OpenGames() {
+  const { me } = useSession();
+  const { safe: family } = useModes();
+  const { tables, loaded, loading, error, pending, retry } = useTables(me, '/open-games');
+  return (
+    <section className="lobby-open-games" aria-labelledby="lobby-open-games-title" data-test="open-games">
+      <h2 className="western" id="lobby-open-games-title">Open games</h2>
+      {loading && <p className="small muted" role="status">Checking for open seats…</p>}
+      {error && <div className="table-load-error">
+        <p role="alert">{loaded ? 'Couldn’t refresh open games.' : 'Couldn’t load open games.'}</p>
+        <button type="button" className="btn small" onClick={retry} disabled={pending}>{pending ? 'Retrying…' : 'Retry'}</button>
+      </div>}
+      {loaded && !tables.length && !error && <p className="small muted">No open seats or invites right now.</p>}
+      {tables.length > 0 && <Paged items={tables.map((t) => ({ ...t, key: `${t.game}:${t.code}` }))} rowH={48} gap={5}
+        render={(t) => {
+          const game = family && t.game === 'scum' ? FAMILY_GAME.scum : OPEN_GAME_LABELS[t.game];
+          const name = t.game === 'barn' ? (family ? familyHandle(t.name) : t.name)
+            : t.game === 'elhalo' ? t.name : displayTableName(t, t.name, family);
+          const availability = t.invite ? 'Challenge for you' : `${t.seats} open ${t.seats === 1 ? 'seat' : 'seats'}`;
+          return (
+            <Link to={t.path} className="open-game-row" data-test="open-game-row" data-code={t.code}>
+              <span className="open-game-info">
+                <b className="ell">{name}</b>
+                <span className="small muted ell">{game} · {availability}{t.private && !t.invite ? ' · Private' : ''}</span>
+              </span>
+              <span className="open-game-action">{t.invite ? 'View invite' : 'Open'} <span aria-hidden="true">→</span></span>
+            </Link>
+          );
+        }} />}
+    </section>
+  );
+}
+
 function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, startPublic }) {
   const partyOk = !!useSession().me?.party; // THE GFR Party is allowlist-only while Tyler tests it
   const { safe: family } = useModes();
@@ -363,7 +406,7 @@ function LobbyPanel({ games, game, setGame, publicTables, tab, setTab, wide, sta
       <div className={`panel-body ${['tables', 'public'].includes(tabKey) ? 'tables-tab' : tabKey === 'turns' ? 'turns-tab' : tabKey === 'games' ? 'games-tab' : ''}`}>
         {tabKey === 'public' ? <PublicTableList {...publicTables} startPublic={startPublic} />
           : tabKey === 'games' ? <div className="promo-pair" data-test="lobby-games">{partyOk && <Suspense fallback={null}><HoedownPromo /></Suspense>}<BlackjackPromo /><SlotsPromo /><FoffPromo /><ScumPromo /><ElHaloPromo /><BichosPromo /><ColoniaPromo /><ThrowdownPromo /></div>
-          : tabKey === 'turns' ? <><WhoseTurn /><StartTableButton /></>
+          : tabKey === 'turns' ? <TurnAndOpenGames />
           : <>
             <Tabs label="Your table games" className="table-games" value={game} onChange={setGame} tabs={Object.entries(TABLE_GAMES).map(([key, [label]]) => [key, family && key === 'scum' ? 'Palace' : label, games[key].loaded ? String(openTables(games[key].tables).length) : '—'])} />
             <TableList key={game} {...games[game]} game={game} setTab={setTab} />

@@ -156,7 +156,7 @@ export function WhoseTurn() {
   }
 
   return (
-    <div className="wt" data-test="whose-turn">
+    <div className="wt" data-test="whose-turn" style={{ '--wt-rows': people.length }}>
       <p className="wt-headline" data-test="wt-headline">
         {hl.n ? <span className="wt-hl-n">{hl.n}</span> : null}
         <span className="wt-hl-txt"><b>{hl.lead}</b>{hl.rest}</span>

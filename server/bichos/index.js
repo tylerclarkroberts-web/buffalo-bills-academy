@@ -454,7 +454,7 @@ export class Bichos {
     api.post('/bichos/tutorial', needPlayer, wrap((req) => this.createTutorial(req.player)));
     api.post('/bichos/tutorial/skip', needPlayer, wrap((req) => this.skipTutorial(req.player)));
     api.post('/bichos/tables', needPlayer, wrap((req) => this.create(req.player, req.body || {})));
-    api.get('/bichos/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code)));
+    api.get('/bichos/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code), 'bichos'));
     api.post('/bichos/tables/:code/join', needPlayer, wrap((req) => this.join(req.player, req.params.code, req.body || {})));
     api.post('/bichos/tables/:code/start', needPlayer, wrap((req) => this.start(req.player, req.params.code, req.body || {})));
     api.post('/bichos/tables/:code/leave', needPlayer, wrap((req) => this.leave(req.player, req.params.code)));

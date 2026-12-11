@@ -284,7 +284,9 @@ test('routes: Start a table moved to /new unchanged; the lobby shows Whose turn 
   const app = read('client/src/App.jsx'), home = read('client/src/Home.jsx'), start = read('client/src/StartTable.jsx'), wt = read('client/src/turns/WhoseTurn.jsx'), css = read('client/src/turns/turns.css');
   assert.match(app, /path === '\/new'[^\n]*<StartTablePage/);
   assert.doesNotMatch(home, /function NewTable|Deal the bots in|<Card title="Start a table"/);
-  assert.match(home, /<Card title="Whose turn" className="turn-card"><WhoseTurn \/><StartTableButton \/><\/Card>/);
+  assert.match(home, /<Card title="Whose turn" className="turn-card"><TurnAndOpenGames \/><\/Card>/);
+  assert.match(home, /<WhoseTurn \/><OpenGames \/><StartTableButton \/>/);
+  assert.match(home, /tabKey === 'turns' \? <TurnAndOpenGames \/>/);
   assert.match(home, /\['turns', 'Whose turn'\]/);
   assert.match(home, /navigate\('\/new', \{ replace: true \}\)/, 'old ?tab=new links go to the page');
   for (const bit of ["'Open the table'", "'Deal the bots in'", 'Skip first betting round', "'Private · invite link'", "[['friends', 'Friends'], ['bots', '🤖 Play bots']]", 'Rebuys', 'Per turn', "api('POST', '/tables'"]) assert.ok(start.includes(bit), bit);

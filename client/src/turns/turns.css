@@ -217,6 +217,19 @@ body:has(.bj-arena):not(:has(.tp)) .turns-next {
 }
 
 .wt-foot { margin-top: auto; }
-.lb-grid > .turn-card .panel-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-.turns-tab { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.lb-grid > .turn-card .panel-body, .turns-tab { overflow-y: auto; scrollbar-width: thin; }
+:is(.turn-card, .turns-tab) .wt { flex: 3 1 0; min-height: 150px; max-height: calc(80px + 68px * var(--wt-rows, 1)); }
+:is(.turn-card, .turns-tab) .wt-detail { min-height: 194px; max-height: none; }
+.lobby-open-games { display: flex; flex-direction: column; gap: 6px; flex: 2 1 0; min-height: 130px; padding-top: 8px; border-top: 1px solid var(--line); }
+.lobby-open-games:has(.table-load-error) { min-height: 156px; }
+:is(.turn-card, .turns-tab) .wt-list .paged-box { min-height: 62px; }
+:is(.turn-card, .turns-tab) .wt-detail .paged-box, .lobby-open-games .paged-box { min-height: 48px; }
+.lobby-open-games h2 { flex: none; margin: 0; color: var(--gold); font-size: 18px; }
+.lobby-open-games > p { margin: 0; }
+.lobby-open-games .table-load-error { margin: 0; }
+.open-game-row { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, .16); color: inherit; text-decoration: none; }
+.open-game-row:hover, .open-game-row:focus-visible { border-color: var(--amber); background: rgba(242, 198, 90, .08); }
+.open-game-row:focus-visible { outline: 2px solid var(--amber); outline-offset: -3px; }
+.open-game-info { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.open-game-action { flex: none; color: var(--amber); font-size: 13px; }
 .lb-grid.st-grid { grid-template-columns: minmax(0, 560px); justify-content: center; }
