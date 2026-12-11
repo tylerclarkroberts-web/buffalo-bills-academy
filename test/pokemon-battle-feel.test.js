@@ -12,7 +12,7 @@ import { Fights, FIGHT } from '../server/fights.js';
 import { matchupTag, squadMatchupTag, edge, typeOf } from '../server/engine/bug-types.js';
 import { BY_ID } from '../server/engine/creatures.js';
 import { simulateBout, startBout, stepBout, LUNCH_CAP } from '../server/engine/bout.js';
-import { layout, planBout, drawBout } from '../client/src/barn/boutFx.js';
+import { layout, planBout, drawBout, roundStart } from '../client/src/barn/boutFx.js';
 
 function mockCanvas(t) {
   const texts = [];
@@ -238,7 +238,7 @@ test('watched KO auto-swaps squadmate, unwatched sim does not, and Barn.keepHeal
   assert.ok(kept[1].faintedAt > 0, 'fallen bench squadmate marked fainted');
 });
 
-test('turnMode advances immediately on act:true and uses shotClockMs / soloClockMs while preserving legacy timing', () => {
+test('an owner with the fight open is waited for (five minutes, then the bug takes over); act:true goes at once; legacy timing stays', () => {
   let tNow = 10000;
   const f = new Fights({ now: () => tNow });
   const a = mkFighter('pheropsophus', 'A', 6);
@@ -249,17 +249,33 @@ test('turnMode advances immediately on act:true and uses shotClockMs / soloClock
   solo.S.by = 0;
   const v0 = f.view(solo, 'p1', 0, { turnMode: true });
   assert.equal(v0.turnMode, true);
-  assert.ok(v0.msLeft >= FIGHT.soloClockMs, 'solo turnMode arms >= soloClockMs');
-  assert.equal(FIGHT.shotClockMs, 15000);
+  assert.ok(v0.msLeft >= FIGHT.pickMs, 'opening the fight arms the five-minute pick clock');
   tNow += FIGHT.animIntroMs + 50;
   assert.equal(f.line(solo, 'p1', ['basic'], { act: true }), true);
   assert.ok(solo.S.rounds.length >= 1, 'turnMode advances round immediately once animIntroMs elapsed');
+  const after = solo.S.rounds.length;
+  tNow += FIGHT.pickMs - 10_000; f.sweep();
+  assert.equal(solo.S.rounds.length, after, 'the next round waits for the owner, nearly five minutes later');
+  tNow += 20_000; f.sweep();
+  assert.ok(solo.S.rounds.length > after, 'then the bug picks');
+  assert.deepEqual([solo.turnMode[0], solo.auto[0]], [false, true], 'and keeps picking until its owner picks again');
 
-  // PvP turnMode bout arms 15s shot clock
+  // "Leave it to <bug>", then coming back
+  const left = f.start({ id: 'leave-turn', kind: 'bout', players: ['p1', null], fighters: [a, b], seed: 'tm-3', watching: ['p1'] });
+  f.view(left, 'p1', 0, { turnMode: true });
+  assert.equal(f.leave(left, 'p1'), true);
+  assert.ok(left.nextAt <= Math.max(tNow, left.animUntil), 'its bug picks this round straight away');
+  const back = f.view(left, 'p1', 0, { turnMode: true });
+  assert.deepEqual([back.turnMode, back.auto], [undefined, true], 'opening it again does not take over by itself');
+  tNow = left.animUntil + 1;
+  f.line(left, 'p1', ['basic'], { act: true });
+  assert.deepEqual([left.turnMode[0], left.auto[0]], [true, false], 'picking a move does');
+
+  // PvP: the same clock for both corners
   const pvp = f.start({ id: 'pvp-turn', kind: 'bout', players: ['p1', 'p2'], fighters: [a, b], seed: 'tm-pvp', watching: ['p1', 'p2'] });
   pvp.S.by = 0;
   const vp = f.view(pvp, 'p1', 0, { turnMode: true });
-  assert.ok(vp.msLeft >= FIGHT.shotClockMs && vp.msLeft < FIGHT.soloClockMs, 'PvP turnMode arms 15s shot clock');
+  assert.ok(vp.msLeft >= FIGHT.pickMs, 'PvP waits five minutes too');
 
   // Legacy timed bout (turnMode not requested) preserves legacy timing
   const legacy = f.start({ id: 'legacy-timed', kind: 'bout', players: ['p1', null], fighters: [a, b], seed: 'tm-2', watching: ['p1'] });
@@ -306,4 +322,11 @@ test('boutFx diagonal layout, swap beat duration invariant, and SUPER EFFECTIVE 
   drawBout(ctx, { W: 800, H: 420, bout: replay, plan, t: plan.beats[1].at + plan.beats[1].impactAt + 80, reduced: false, fx });
   assert.ok(texts.includes('2× CRUSHES!'), 'renders 2× CRUSHES! text callout');
   assert.ok(texts.includes('GO!'), 'renders GO! swap tag-in callout');
+});
+
+test('a live ring that falls behind jumps to the start of the newest round, so a busy round still plays every blow', () => {
+  const beats = [1, 1, 2, 2, 2].map((round) => ({ r: { round } })); // round 2: two attacks and a poison tick
+  assert.equal(roundStart(beats, 4), 2, 'the first blow of the newest round, not the one before the last');
+  assert.equal(roundStart(beats, 1), 0);
+  assert.equal(roundStart([{ r: {} }, { r: {} }], 1), 1, 'old blows without a round number stand alone');
 });

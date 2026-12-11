@@ -539,7 +539,7 @@ export class Pvp {
       const bumped = !farm && !this.barn.room(pid) ? this.barn.steezeTarget(pid)?.pen?.name : null;
       wildJar = { have: this.shop.jars(pid), room: true, farm, ...(bumped ? { bumped } : {}), left: battle.over.jars, ...this.jarOdds(battle) };
     }
-    return { ...this.fights.view(battle.fight, pid, have), benched: battle.benched?.[side] || null,
+    return { ...this.fights.view(battle.fight, pid, have, { turnMode: true }), benched: battle.benched?.[side] || null,
       // against a wild bug: how many jars you carry, whether a stall is free, and the chance one holds right now (0 until it is weak enough)
       // against a wild bug; once it is knocked out: how many jars you carry, whether a stall is free, the throws left, the chance one holds and the level it would arrive at,
       // and `yours`: the one of this species already in their barn (null when it would be new)

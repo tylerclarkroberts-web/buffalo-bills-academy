@@ -1,5 +1,7 @@
 // Live simultaneous-round fights. The Barn and the mine hand two fighters here and get the same fight back:
-// both sides lock one move per round, then act together by Priority + Speed. Unwatched corners use their bug's pick.
+// both sides lock one move per round, then act together by Priority + Speed. A corner whose owner has the fight open
+// (`turnMode`) is waited for, up to `pickMs`; one that runs out, or whose owner pressed "Leave it" (`auto`), lets its
+// bug pick until the owner picks a move again. Corners nobody steers (the CPU, an owner who never opened it) use their bug's pick.
 // `autoSub`: a squad's next standing bug walks in after a knockout whoever is (or is not) steering. Without it only a
 // corner picking by hand gets that. `hold`: round one waits up to `ms` for `side`'s owner to open the fight.
 import { startBout, stepBout, nextMove, moveStates, odds, line, tellDue, canSwap, GRIT_MAX } from './engine/bout.js';
@@ -15,8 +17,7 @@ export const FIGHT = {
   tickMs: 1600,
   watchMs: 6000,
   keepMs: 60000,
-  shotClockMs: 15000,
-  soloClockMs: 25000,
+  pickMs: 5 * 60e3, // how long a round waits for an owner who is steering
   animIntroMs: 2600,
   animBasicMs: 2100,
   animSpecialMs: 2700,
@@ -34,7 +35,7 @@ export class Fights {
       id, kind, players, fighters: cleanFighters, startFighters: cleanFighters.map((f) => ({ ...f })),
       line: line(...fighters), S, picked: [null, null],
       seen: players.map((p) => (watching.includes(p) ? now : 0)),
-      turnMode: [false, false], commitReady: false,
+      turnMode: [false, false], auto: [false, false], commitReady: false,
       squadEnabled: [...squadEnabled], animUntil: now + FIGHT.animIntroMs, nextAt: now + FIGHT.introMs,
       over: null, onFinish, bugs, autoSub: !!autoSub, ...(format ? { format } : {}),
       hold: hold && hold.ms > 0 && players[hold.side] && !watching.includes(players[hold.side]) ? { side: hold.side, until: now + hold.ms, name: hold.name || null } : null,
@@ -64,6 +65,17 @@ export class Fights {
   sideOf(fight, playerId) { return fight.players.indexOf(playerId); }
   lineOf(fight, i) { return i ? (100 - Math.round(fight.line * 100)) / 100 : fight.line; }
   watchedBy(fight, side, now = this.now()) { return Boolean(fight.players[side] && now - fight.seen[side] <= FIGHT.watchMs); }
+  /** Is this corner's owner picking its moves? Rounds wait for them (up to `pickMs`). */
+  steering(fight, side) { return Boolean(fight.players[side] && fight.turnMode[side]); }
+  /** "Leave it to <bug>": its bug picks from now until the owner picks a move again. */
+  leave(fight, playerId) {
+    const i = this.sideOf(fight, playerId);
+    if (i < 0 || fight.over) return false;
+    fight.turnMode[i] = false; fight.auto[i] = true;
+    if (!fight.picked[1 - i] && this.steering(fight, 1 - i)) return true; // still waiting on the other corner
+    fight.nextAt = Math.min(fight.nextAt, Math.max(this.now(), fight.animUntil));
+    return true;
+  }
 
   /** Is round one still waiting for an owner? Lets the fight go the moment the wait runs out. */
   held(fight, now = this.now()) {
@@ -102,16 +114,13 @@ export class Fights {
       || (fight.squadEnabled?.[i] && id.startsWith('swap:') && canSwap(S, i, Number(id.slice(5))))
     );
     if (moves.some((id) => !valid(id))) return false;
-    const foeWatched = this.watchedBy(fight, 1 - i, now);
-    // In simultaneous watched PvP, once locked for this round a corner cannot silently undo mid-wait.
-    if (foeWatched && fight.picked[i] && fight.turnMode?.[i]) return true;
-    fight.picked[i] = moves[0] || null;
+    fight.picked[i] = moves[0] || null; // an empty list takes the pick back while the other corner is still choosing
     S.queued[i] = fight.picked[i];
     fight.seen[i] = now;
     if (opts?.act) {
-      fight.turnMode[i] = true;
+      fight.turnMode[i] = true; fight.auto[i] = false;
       if (this.held(fight, now)) return true; // locked in; nothing moves until the wait is over
-      const bothReady = !foeWatched || !!(fight.picked[0] && fight.picked[1]);
+      const bothReady = !this.steering(fight, 1 - i) || !!fight.picked[1 - i];
       if (bothReady) {
         if (now >= fight.animUntil) this.advance(fight);
         else { fight.commitReady = true; fight.nextAt = Math.min(fight.nextAt, fight.animUntil); }
@@ -123,6 +132,8 @@ export class Fights {
   advance(fight) {
     const S = fight.S, now = this.now();
     const [c0, c1] = fight.picked;
+    // A steering corner with no pick ran out its clock: its bug takes over until its owner picks again.
+    for (const s of [0, 1]) if (this.steering(fight, s) && !fight.picked[s]) { fight.turnMode[s] = false; fight.auto[s] = true; }
     fight.picked = [null, null];
     fight.commitReady = false;
     S.allowKoSwap = [0, 1].map((s) => !!(fight.squadEnabled?.[s] && (fight.autoSub || (fight.turnMode?.[s] && this.watchedBy(fight, s, now)))));
@@ -132,10 +143,8 @@ export class Fights {
     const animMs = events.reduce((ms, e) => ms + (e.effect === 'swap' ? 920 : e.type !== 'move' ? FIGHT.animTickMs : (e.moveId === 'basic' ? FIGHT.animBasicMs : FIGHT.animSpecialMs) + (e.critical ? 450 : 0)), 0);
     const legacyMs = events.reduce((ms, e) => ms + (e.type !== 'move' ? FIGHT.tickMs : (e.moveId === 'basic' ? FIGHT.basicMs : FIGHT.specialMs) + (e.critical ? FIGHT.critMs : 0)), 0);
     fight.animUntil = now + animMs;
-    const anyTurn = fight.turnMode?.some((on, s) => on && this.watchedBy(fight, s, now));
-    if (!S.over && anyTurn) {
-      const bothWatched = this.watchedBy(fight, 0, now) && this.watchedBy(fight, 1, now);
-      fight.nextAt = fight.animUntil + (bothWatched ? FIGHT.shotClockMs : FIGHT.soloClockMs);
+    if (!S.over && (this.steering(fight, 0) || this.steering(fight, 1))) {
+      fight.nextAt = fight.animUntil + FIGHT.pickMs;
     } else {
       fight.nextAt = now + legacyMs;
     }
@@ -156,7 +165,7 @@ export class Fights {
     for (const [id, fight] of this.live) {
       if (fight.over) { if (now - fight.over.at > FIGHT.keepMs) this.live.delete(id); continue; }
       if (this.held(fight, now)) continue;
-      const watched = fight.seen.some((at) => now - at <= FIGHT.watchMs);
+      const watched = fight.seen.some((at) => now - at <= FIGHT.watchMs) || this.steering(fight, 0) || this.steering(fight, 1);
       for (let guard = 0; !fight.over && (!watched || now >= fight.nextAt || (fight.commitReady && now >= fight.animUntil)) && guard < 80; guard++) this.advance(fight);
     }
   }
@@ -169,20 +178,19 @@ export class Fights {
     const turn = (pair) => (i ? [pair[1], pair[0]] : [...pair]);
     const from = Math.max(0, Math.min(S.rounds.length, Math.floor(Number(have)) || 0));
     const ready = moveStates(S, i), foeWatched = mine && !fight.over && this.watchedBy(fight, 1 - i, now);
-    if (mine && opts?.turnMode && !fight.over) {
+    // Opening the fight puts its owner in charge (unless they left it to their bug): the round waits for their pick.
+    if (mine && opts?.turnMode && !fight.over && !fight.turnMode[i] && !fight.auto[i]) {
       fight.turnMode[i] = true;
-      if (!fight.commitReady && !held) {
-        const cap = Math.max(fight.animUntil, now) + (foeWatched ? FIGHT.shotClockMs : FIGHT.soloClockMs);
-        if (fight.nextAt < cap && S.turn === 0) fight.nextAt = Math.max(fight.nextAt, cap);
-      }
+      if (!fight.commitReady && !held) fight.nextAt = Math.max(fight.nextAt, Math.max(fight.animUntil, now) + FIGHT.pickMs);
     }
+    const foeSteers = mine && !fight.over && this.steering(fight, 1 - i);
     const chance = mine && !fight.over ? odds(S, i) : {}, winner = fight.over ? fight.over.winner : null;
     const surgeChance = mine && !fight.over && S.side[i].grit >= GRIT_MAX ? odds(S, i, { surge: true }) : null;
     const jam = S.side[i].jam, jammed = jam && S.side[i].turn + 1 < jam.until ? jam.id : null;
     const dark = mine && fight.fighters[1 - i].rule === 'dark' && !fight.fighters[i].prizes?.includes('nightlight');
     const msLeft = Math.max(0, fight.nextAt - now), animLeftMs = Math.max(0, (fight.animUntil || 0) - now);
-    const locked = !!(mine && fight.picked[i] && (foeWatched || fight.commitReady));
-    const foeReady = !!(foeWatched && fight.picked[1 - i]);
+    const locked = !!(mine && fight.picked[i] && (foeSteers || fight.commitReady || held));
+    const foeReady = !!(foeSteers && fight.picked[1 - i]);
     const mySp = fight.fighters[i]?.species, foeSp = fight.fighters[1 - i]?.species;
     const s = S.side[i];
     const allMoveObjs = s.moves.filter((m) => m.unlocked);
@@ -219,10 +227,10 @@ export class Fights {
         queue: fight.picked[i] ? [fight.picked[i]] : [],
         picked: fight.picked[i],
         next: nextMove(S, i, fight.picked[i]).id,
-        yourTurn: !foeWatched || !fight.picked[i],
-        msLeft, animLeftMs,
-        ...(fight.turnMode?.[i] ? { turnMode: true } : {}),
-        foeWatched, locked, foeReady, bag, ...(fight.squadEnabled?.[i] ? { canSwap: true } : {}),
+        yourTurn: !foeSteers || !fight.picked[i],
+        msLeft, animLeftMs, pickMs: FIGHT.pickMs,
+        ...(this.steering(fight, i) ? { turnMode: true } : {}), ...(fight.auto[i] ? { auto: true } : {}),
+        foeWatched, foeSteers, locked, foeReady, bag, ...(fight.squadEnabled?.[i] ? { canSwap: true } : {}),
         trait: traitFor(fight.fighters[i].species, fight.fighters[i].level),
         moves: activeMoves.map((m) => ({
           id: m.id, name: m.name, moveType: m.moveType || mySp, anim: m.anim, priority: m.priority || 0,

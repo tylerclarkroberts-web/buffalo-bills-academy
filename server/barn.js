@@ -1738,7 +1738,12 @@ export class Barn {
     this.fights.sweep();
     const fight = this.fights.get(String(id || '')) || this.fights.fightOf(playerId);
     if (!fight || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) return { fight: null };
-    return { fight: this.fights.view(fight, playerId, have, opts) };
+    return { fight: this.ringView(fight, playerId, have, opts) };
+  }
+  /** The fight from your corner, plus the name of whoever is steering the other one ("Waiting for Ada"). */
+  ringView(fight, playerId, have, opts) {
+    const view = this.fights.view(fight, playerId, have, opts), other = fight.players[1 - this.fights.sideOf(fight, playerId)];
+    return other && this.store.players[other] ? { ...view, foeOwner: this.store.players[other].name } : view;
   }
   /** Line up your bug's next moves, swap squad members, or eat a snack. It picks for itself whenever the list is empty or a move is not ready. */
   lineUp(playerId, id, body) {
@@ -1746,7 +1751,14 @@ export class Barn {
     const fight = this.fights.get(String(id || ''));
     if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) throw new GameError('That fight is over.', 409);
     if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('That move or switch is not available.', 400);
-    return { fight: this.fights.view(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
+    return { fight: this.ringView(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
+  }
+  /** "Leave it to <bug>": walk away and let it pick its own moves until you pick one again. */
+  leaveFight(playerId, id) {
+    this.fights.sweep();
+    const fight = this.fights.get(String(id || ''));
+    if (fight && RING_KINDS.includes(fight.kind)) this.fights.leave(fight, playerId);
+    return { ok: true };
   }
   /** Throw in the towel mid-fight: counts as a loss (loses stake if any), but saves your bug on its remaining HP instead of fainting. */
   forfeitFight(playerId, id, body = {}) {
