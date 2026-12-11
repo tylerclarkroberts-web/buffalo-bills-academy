@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Bout, { mergeFight } from '../barn/Bout.jsx';
+import Bout from '../barn/Bout.jsx';
+import { mergeFight } from '../barn/liveFight.js';
 import BugCard from '../barn/BugCard.jsx';
 import { keptOf, keptLine } from '../barn/evoBadge.js';
 import { createPvpClient, minerHint, pvpAmbush, pvpLunge, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
@@ -766,7 +767,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (mapRef.current) showMap(false);
     if (!battleRef.current) { freeze(); audio?.dread(false); }
     // The server sends only the blows this page has not seen; the ring wants the whole fight so far, plus what the mine adds at the end.
-    const m = mergeFight(battleRef.current, b), raid = m.over?.raid, sign = m.over?.won ? '+' : '−';
+    const m = mergeFight(battleRef.current, b);
+    if (m === battleRef.current) return;
+    const raid = m.over?.raid, sign = m.over?.won ? '+' : '−';
     if (m.over) Object.assign(m, { xpEarned: m.over.bug?.xp, levelBefore: m.over.bug?.levelBefore, levelAfter: m.over.bug?.levelAfter,
       ...(m.over.reason === 'abandoned' || m.over.reason === 'draw' ? { result: 'draw', verdict: m.wild ? 'Time. It wanders off unbeaten.' : 'No contest. Nobody gets robbed.' } : {}),
       ...(m.over.reason === 'decision' ? { verdict: `${m.over.won ? m.you.name : m.them.name} wins on points.` }

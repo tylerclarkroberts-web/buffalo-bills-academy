@@ -13,7 +13,8 @@ import { evolutionName } from '../../../server/engine/bug-nicknames.js';
 import { drawEgg, drawFossil } from './draw.js';
 import { drawBug, drawGrave, youngForm } from './sprite.js';
 import { voice, sfx, setSound } from './sfx.js';
-import Bout, { mergeFight } from './Bout.jsx';
+import Bout from './Bout.jsx';
+import { mergeFight } from './liveFight.js';
 import Ring from './Ring.jsx';
 import FightFx from './FightFx.jsx';
 import BugCard, { TypeChip, STAGES, VarietyNote } from './BugCard.jsx';
@@ -820,44 +821,81 @@ function BarnHome({ me }) {
   const [sel, setSel] = useState(() => readBarnUrl(window.location.search).bug);
   const stable = b?.stable, pen = sel === 'build' || sel === 'farm' ? null : stable?.bugs.find((bug) => bug.id === sel) || b?.pen;
   const pick = (id) => { setSel(id); setBattleDraft(null); setMsg(''); setErr(''); setMealResult(''); };
-  // Your bug is in the ring right now: follow it blow by blow. When it ends, the next look at the Barn (take) swaps
-  // in the finished bout, with its payout and XP, on the same ring. Walking away leaves the bug to its own picks.
+  // Keep following an open ring until its own result arrives. The Barn can clear its live pointer first.
   const [walkedOut, setWalkedOut] = useState(null); // the live fight you closed, { id, you, them } (not `left`: that's the clock formatter)
-  const liveId = b?.live && b.live !== walkedOut?.id ? b.live : null, held = useRef(null);
+  const fightId = bout?.live ? bout.id : b?.live;
+  const liveId = fightId !== walkedOut?.id ? fightId : null, held = useRef(null), watchFight = useRef(null);
   const backIn = b?.live && b.live === walkedOut?.id ? walkedOut : null; // still going without you: the bar brings you back
   useEffect(() => {
-    if (!liveId) return undefined;
-    let off = false; held.current = null;
+    if (!liveId || !me?.id) return undefined;
+    const watch = { id: liveId };
+    let finished = false, es = null;
+    watchFight.current = watch;
+    held.current = null;
+    const closeStream = () => { es?.close(); es = null; };
     const pull = async () => {
+      if (finished || watchFight.current !== watch) return;
       try {
         const { fight } = await api('GET', `/barn/fight?id=${encodeURIComponent(liveId)}&have=${held.current?.rounds.length || 0}&turn=1`);
-        if (off || !fight) return;
+        if (finished || watchFight.current !== watch || meRef.current?.id !== me.id) return;
+        if (fight?.id !== liveId) {
+          watchFight.current = null;
+          closeStream();
+          setBout((current) => current?.id === liveId && current.live ? null : current);
+          if (held.current?.live) setErr('That fight is no longer available.');
+          held.current = null;
+          load();
+          return;
+        }
         held.current = mergeFight(held.current, fight); setReplay(false); setBout(held.current);
-        if (!fight.live) { off = true; load(); }
+        if (!held.current.live) { finished = true; closeStream(); load(); }
       } catch { /* the next beat tries again */ }
     };
-    let es = null;
     const listen = () => {
-      es?.close(); es = null;
-      if (document.hidden || off) return;
+      closeStream();
+      if (document.hidden || finished || watchFight.current !== watch) return;
       try { es = new EventSource(`/api/barn/fight/${encodeURIComponent(liveId)}/events`); es.onmessage = () => pull(); } catch { /* no SSE: the poll carries it */ }
     };
     const back = () => { listen(); if (!document.hidden) pull(); };
     pull(); listen();
     const id = setInterval(() => { if (!document.hidden) pull(); }, 3000);
     document.addEventListener('visibilitychange', back);
-    return () => { off = true; clearInterval(id); es?.close(); document.removeEventListener('visibilitychange', back); };
-  }, [liveId]);
+    return () => {
+      if (watchFight.current === watch) watchFight.current = null;
+      clearInterval(id);
+      closeStream();
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [liveId, me?.id]);
+  const takeFightAction = (fight) => {
+    if (!fight || !mounted.current || held.current?.id !== fight.id || meRef.current?.id !== me?.id) return false;
+    held.current = mergeFight(held.current, fight);
+    setBout(held.current);
+    return true;
+  };
   /** A jar at the wild bug your bug has just knocked out on the circuit. `landed` resolves when the thrown jar has finished rocking. */
   const circuitJar = async (landed, jar) => {
-    try { const r = await api('POST', '/circuit/jar', { fight: held.current?.id, have: held.current?.rounds.length || 0, ...(jar ? { jar } : {}) }); Promise.resolve(landed).then(() => { held.current = mergeFight(held.current, r.fight); setBout(held.current); }); return r; } catch (e) { return e.message; }
+    try { const r = await api('POST', '/circuit/jar', { fight: bout.id, have: bout.rounds.length, ...(jar ? { jar } : {}) }); Promise.resolve(landed).then(() => takeFightAction(r.fight)); return r; } catch (e) { return e.message; }
   };
-  const lineUp = async (moves, extra) => {
-    try { const { fight } = await api('POST', `/barn/fight/${liveId}/moves`, { moves, ...(extra?.act ? { act: true } : {}), ...(extra?.swap !== undefined ? { swap: extra.swap } : {}), have: held.current?.rounds.length || 0 }); held.current = mergeFight(held.current, fight); setBout(held.current); } catch (e) { setErr(e.message); }
+  const sendFightAction = async (action, body) => {
+    const watch = watchFight.current;
+    if (!watch || watch.id !== liveId) return;
+    try {
+      const { fight } = await api('POST', `/barn/fight/${encodeURIComponent(liveId)}/${action}`, { ...body, have: held.current?.rounds.length || 0 });
+      if (watchFight.current === watch && takeFightAction(fight) && !fight.live) load();
+    } catch (e) {
+      if (watchFight.current === watch && meRef.current?.id === me?.id) setErr(e.message);
+    }
   };
-  const forfeitFight = async () => {
-    if (!liveId) return;
-    try { const { fight } = await api('POST', `/barn/fight/${encodeURIComponent(liveId)}/forfeit`, { have: held.current?.rounds.length || 0 }); held.current = mergeFight(held.current, fight); setBout(held.current); load(); } catch (e) { setErr(e.message); }
+  const lineUp = (moves, extra) => sendFightAction('moves', { moves, ...(extra?.act ? { act: true } : {}), ...(extra?.swap !== undefined ? { swap: extra.swap } : {}) });
+  const leaveFight = () => {
+    if (watchFight.current?.id === bout.id) watchFight.current = null;
+    if (held.current?.id === bout.id) held.current = null;
+    if (bout.live) {
+      api('POST', `/barn/fight/${encodeURIComponent(bout.id)}/leave`).catch(() => {});
+      setWalkedOut({ id: bout.id, you: bout.you?.name, them: bout.them?.name });
+    }
+    setBout(null);
   };
   useEffect(() => { if (b && !ringOpened.current) { ringOpened.current = true; if (b.challenges.incoming.length || b.playerChallenges?.incoming.length) setRing(true); } }, [b]);
   const battle = battleDraft || pen?.battle;
@@ -1050,7 +1088,7 @@ function BarnHome({ me }) {
         {stalls && pen?.stage === 'creature' && <Creature key={pen.id} pen={pen} b={b} stable={stable} onRename={setRenameBug} setParty={setParty} shop={shop} now={now} busy={busy} care={care} useItem={useItem} equipItem={equipItem} makePartner={makePartner} release={release} toFarm={toFarm} poke={poke} setPoke={setPoke} reduced={reduced}
           tab={tab} setTab={setTab} battle={battle} draft={battleDraft} setDraft={setBattleDraft} save={saveBattle} toRing={() => setRing(true)} toGrudge={() => { setGrudge(pen.id); setRing(true); }} toSpar={() => openRoom('spar')} onGym={() => openRoom('gym')}
           replayLast={() => { setReplay(true); setBout(pen.lastBout); }} replayButton={replayButton} kit={kit} heal={heal} hint={hint} dismissHint={dismissHint} feedFood={feedFood} mealResult={mealResult} clearMeal={() => setMealResult('')} />}
-        {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? forfeitFight : undefined} onLeave={bout.live ? () => { api('POST', `/barn/fight/${encodeURIComponent(bout.id)}/leave`).catch(() => {}); setWalkedOut({ id: bout.id, you: bout.you?.name, them: bout.them?.name }); setBout(null); } : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { if (bout.live) setWalkedOut({ id: bout.id, you: bout.you?.name, them: bout.them?.name }); setBout(null); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
+        {bout && !fx && <Bout key={bout.id || bout.at} bout={bout} onLine={lineUp} onForfeit={bout.live ? () => sendFightAction('forfeit') : undefined} onLeave={bout.live ? leaveFight : undefined} onJar={bout.kind === 'circuit' && bout.jar ? circuitJar : undefined} closeLabel={bout.kind === 'circuit' ? 'Back to the circuit' : undefined} replay={replay} reduced={reduced} sound={sound} onSound={() => { setSnd(!sound); setSound(!sound); }} onClose={() => { leaveFight(); requestAnimationFrame(() => (replayButton.current || document.getElementById(`barn-tab-${tab}`) || document.querySelector('[data-test="ring-toggle"]'))?.focus()); }} />}
         {renameBug && <FactCard species={renameBug.species} bug={renameBug} renameId={renameBug.id} name={renameBug.name} reduced={reduced} onClose={() => { setRenameBug(null); load(); }} />}
         {hatched && !bout && !renameBug && <FactCard species={hatched.species} bug={hatched} caught renameId={hatched.id} hatchedFossil={hatched.fossil} name={hatched.name} reduced={reduced} onClose={() => { setHatched(null); load(); }} />}
         <div className="barn-msg small" aria-live="polite">{err ? <span className="err" role="alert">{err}</span> : msg}</div>

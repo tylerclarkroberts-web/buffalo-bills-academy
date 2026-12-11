@@ -56,15 +56,20 @@ function Say({ who, lines }) {
 }
 
 /** Which of your bugs goes in. Fainted ones and ones already beaten in this gauntlet sit it out. */
-function Pick({ bugs, run, foe, sel, setSel }) {
+function Pick({ bugs, ready, run, foe, sel, setSel }) {
   return <div className="cc-pick" role="radiogroup" aria-label="Send in">
     {bugs.map((bug) => {
-      const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], off = bug.fainted || out, e = edge(typeOf(bug.species), typeOf(foe.species));
+      const off = !ready.includes(bug);
+      const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], e = edge(typeOf(bug.species), typeOf(foe.species));
       const curHp = hp != null ? Math.max(1, Math.round((bug.maxHp * hp) / 100)) : bug.hp;
+      const reason = bug.fainted ? 'Fainted' : out ? 'Out of this one' : bug.heesheeHeld ? 'Held by the Heeshee' : "Can't fight";
       return <button key={bug.id} role="radio" aria-checked={sel === bug.id} className={`cc-bug${sel === bug.id ? ' on' : ''}`} disabled={off} onClick={() => setSel(bug.id)} data-test="circuit-bug">
         <Thumb species={bug.species} level={bug.level} style={bug.style} />
         <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{bug.maxHp ? <> · <span className="num">{bug.fainted ? `0/${bug.maxHp}` : `${curHp}/${bug.maxHp}`} HP</span></> : null}{bug.lunch ? <> · 🍱+{bug.lunch.heal}%</> : null}</small>
-          <small className={off ? 'cc-off' : e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{bug.fainted ? 'Fainted' : out ? 'Out of this one' : e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}</small></span>
+          {off ? <small>No XP · {reason}</small> : <span>
+            <small>XP on win · </small><small className={e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}</small>
+          </span>}
+        </span>
       </button>;
     })}
   </div>;
@@ -139,7 +144,7 @@ function Stop({ stop, areaId, c, b, busy, act: run0, setC, pin, pick, next, onAr
       : !bugs.length ? <p className="small muted">You need a hatched bug. The mines sometimes leave an egg behind.</p>
       : <>
         <p className="small muted cc-send">{inExhibition ? (run ? 'Rematch · send in' : `${many ? `${stop.bugs.length} rounds · ` : ''}Rematch · no purse`) : many && !run ? `${stop.bugs.length} rounds for $${stop.purse}${leader ? ' and the ribbon' : boss ? ' and the card' : ''}. Health carries over; a beaten bug sits out.` : run ? 'Send in' : wild ? (c.jars ? 'Send in · knock it out, then jar it' : 'Send in · you have no jars: the General Store sells them') : champ ? `Send in · the rosette${stop.purse ? ` and $${stop.purse}` : ''}` : `Send in · $${stop.purse} purse${boss ? ' and its card' : ''}`}</p>
-        <Pick bugs={bugs} run={run} foe={foe} sel={chosen?.id} setSel={setSel} />
+        <Pick bugs={bugs} ready={ready} run={run} foe={foe} sel={chosen?.id} setSel={setSel} />
         <div className="barn-row cc-go">
           <button className="btn primary" disabled={busy || !chosen || !!b.live} onClick={fight} data-test="circuit-fight">{!chosen ? 'Nobody fit to fight' : b.live ? 'A fight is on' : `Send in ${chosen.name}`}</button>
           {!stop.done && stop.kind === 'toll' && <button className="btn" disabled={busy || !!b.live || stop.toll > b.bankroll} onClick={payToll} data-test="circuit-toll">{stop.toll > b.bankroll ? `Need $${stop.toll}` : `Pay the $${stop.toll} toll`}</button>}
