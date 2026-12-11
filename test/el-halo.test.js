@@ -45,6 +45,18 @@ test('shield soaks damage first, the rest goes to health, and a big hit says the
   assert.equal(L.applyDamage(p, 5, 5).toHealth, 0, 'nothing more happens to the dead');
 });
 
+test('swarmed, the horde takes health only so fast: a burst, then a steady drain; other players are not held back', () => {
+  const p = L.createPlayer(); p.shield = 0;
+  for (let i = 0; i < 8; i++) L.applyDamage(p, 30, 10, true); // eight hits in the same instant
+  assert.equal(p.health, L.HEALTH.max - L.HEALTH.burst);
+  L.applyDamage(p, 30, 10.5, true);
+  assert.equal(p.health, L.HEALTH.max - L.HEALTH.burst - L.HEALTH.drain * 0.5, 'half a second later, half a second of drain');
+  let t = 10.5; while (!p.dead && t < 20) { t += 0.05; L.applyDamage(p, 30, t, true); }
+  assert.ok(t - 10 >= 1.5, `still standing well over a second into the swarm (${(t - 10).toFixed(2)} s)`);
+  const q = L.createPlayer(); q.shield = 0;
+  L.applyDamage(q, 90, 10); assert.equal(q.health, 10, 'a sniper is still a sniper');
+});
+
 test('shield waits for the delay after the last hit, then recharges to full; health never regenerates', () => {
   const p = L.createPlayer();
   L.applyDamage(p, 150, 10); // shield 0, health 50
