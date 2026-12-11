@@ -36,8 +36,9 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
     c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = `${w}px`; c.style.height = `${h}px`;
     const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     juice.current = new Juice();
-    const head = headSprite({ ...me, hatColor: me.hat || '#6b4426' }, () => draw());
-    game.current = mod.create({ w, h, seed, me: { ...me, head, color: me.color || SEAT_COLORS[0] }, juice: juice.current, world: withHeads(world, () => draw()) });
+    const redraw = () => { if (!dead) draw(); };
+    const head = headSprite({ ...me, hatColor: me.hat || '#6b4426' }, redraw);
+    game.current = mod.create({ w, h, seed, me: { ...me, head, color: me.color || SEAT_COLORS[0] }, juice: juice.current, world: withHeads(world, redraw) });
     let last = performance.now();
     function draw() { const g = game.current, J = juice.current; ctx.clearRect(0, 0, w, h); J.begin(ctx); g.draw(ctx); J.end(ctx, w, h); if (g.vignette !== 0) vignette(ctx, w, h, g.vignette ?? 1); }
     const loop = (now) => {
@@ -101,13 +102,23 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
   useEffect(() => { if (stage === 'finish') { const t = setTimeout(() => onDone?.(Math.max(0, Math.min(m.max, Math.floor(game.current.score)))), 1500); return () => clearTimeout(t); } }, [stage]);
 
   const t = hud.time;
+  const seconds = t == null ? null : Math.max(0, Math.ceil(t));
   return (
     <div className={`hd-run stage-${stage}`} data-test="hd-run" data-game={id}>
       <div className="hd-run-canvas" ref={wrap}><canvas ref={cv} /></div>
       {stage !== 'card' && <div className="hd-hud">
         <span className="hd-hud-name">{m.name}</span>
-        <span className="hd-hud-mid">{t != null ? <span className={`hd-clock ${t < 5 ? 'low' : ''}`}>{Math.max(0, Math.ceil(t))}</span> : hud.progress}</span>
-        <span className="hd-hud-score" data-test="hd-score">{Math.floor(hud.score).toLocaleString()}</span>
+        <span className="hd-hud-mid">
+          {seconds != null ? (
+            <span className={`hd-clock ${t < 5 ? 'low' : ''}`}>
+              <b>{seconds}</b><small aria-hidden="true">s</small>
+              <span className="hd-sr-only"> seconds left</span>
+            </span>
+          ) : hud.progress && <span className="hd-hud-progress">{hud.progress}</span>}
+        </span>
+        <span className="hd-hud-score">
+          <small>Score</small><b data-test="hd-score">{Math.floor(hud.score).toLocaleString()}</b>
+        </span>
       </div>}
       {stage === 'card' && <div className="hd-card-scrim">
         <div className="hd-howto" data-test="hd-howto">
@@ -125,7 +136,7 @@ export function Runner({ id, seed, me, onDone, onQuit, practice = false, extra =
           </>}
         </div>
       </div>}
-      {rivals?.length > 0 && stage !== 'card' && <div className="hd-rivals" data-test="hd-rivals">{rivals.map((r) => <span key={r.seat} style={{ '--c': r.color }}><i />{r.name}<b>{(r.score || 0).toLocaleString()}</b></span>)}</div>}
+      {rivals?.length > 0 && stage !== 'card' && <div className="hd-rivals" data-test="hd-rivals">{rivals.map((r) => <span key={r.seat} style={{ '--c': r.color }}><i /><em>{r.name}</em><b>{(r.score || 0).toLocaleString()}</b></span>)}</div>}
       {stage === 'count' && <div className="hd-count" key={count}>{count > 0 ? count : 'GO!'}</div>}
       {stage === 'finish' && <div className="hd-finish"><span>FINISH!</span><b>{Math.floor(hud.score).toLocaleString()}</b></div>}
     </div>

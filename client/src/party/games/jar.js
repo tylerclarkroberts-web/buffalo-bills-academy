@@ -1,7 +1,7 @@
 // Jar Season: bugs fall out of the sky on leaf parachutes; drag your jar under them. A bug is 10, your own bug's kind
 // is 30, ten in a row adds a bonus. Purple acid drops crack the jar: you lose 30 and the jar stalls for a second.
 import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, desert, plate } from '../kit.js';
+import { PAL, TAU, rng, drawBug, sfx, buzz, clamp, desert, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
 
 const SECS = 30;
@@ -39,21 +39,47 @@ export function create({ w, h, seed, me, juice: J }) {
     // falling things
     for (const d of live) {
       const x = d.x + d.dx;
-      if (d.acid) { ctx.fillStyle = PAL.teal; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, d.y - 18); ctx.quadraticCurveTo(x + 11, d.y, x, d.y + 9); ctx.quadraticCurveTo(x - 11, d.y, x, d.y - 18); ctx.fill(); ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.fillRect(x - 4, d.y - 1, 8, 2.5); continue; }
-      // a leaf parachute
-      ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x - 16, d.y - 30); ctx.lineTo(x, d.y - 6); ctx.lineTo(x + 16, d.y - 30); ctx.stroke();
-      ctx.fillStyle = d.mine ? PAL.red : PAL.cream; ctx.beginPath(); ctx.ellipse(x, d.y - 34, 22, 10, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.stroke(); if (!d.mine) { ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.ellipse(x, d.y - 34, 7, 10, 0, Math.PI, 0); ctx.fill(); }
+      if (d.acid) {
+        ctx.fillStyle = '#7134b1'; ctx.strokeStyle = '#291438'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(x, d.y - 18); ctx.quadraticCurveTo(x + 18, d.y + 1, x + 7, d.y + 7);
+        ctx.quadraticCurveTo(x, d.y + 12, x - 7, d.y + 7); ctx.quadraticCurveTo(x - 15, d.y + 2, x, d.y - 18); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#e4c0ff'; ctx.beginPath(); ctx.moveTo(x - 1, d.y - 11);
+        ctx.quadraticCurveTo(x - 9, d.y, x - 4, d.y + 3); ctx.quadraticCurveTo(x - 2, d.y - 5, x - 1, d.y - 11); ctx.fill();
+        continue;
+      }
+      // Leaf parachutes separate the point bonuses from the purple hazards.
+      ctx.beginPath(); ctx.moveTo(x - 16, d.y - 30); ctx.lineTo(x, d.y - 6); ctx.lineTo(x + 16, d.y - 30);
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.strokeStyle = '#ffdf9e'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - 22, d.y - 34); ctx.quadraticCurveTo(x - 6, d.y - 57, x + 22, d.y - 34);
+      ctx.quadraticCurveTo(x + 3, d.y - 28, x - 22, d.y - 34); ctx.closePath();
+      ctx.fillStyle = d.mine ? '#d69732' : '#4f7337'; ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - 19, d.y - 34); ctx.quadraticCurveTo(x - 1, d.y - 47, x + 17, d.y - 35);
+      ctx.strokeStyle = d.mine ? '#fff0b1' : '#cae28b'; ctx.lineWidth = 2; ctx.stroke();
       drawBug(ctx, d.mine ? me.bug : { sp: d.sp }, x, d.y, 34, Math.PI / 2 + Math.sin(d.t * 6) * 0.3, { t: d.t * 2 });
     }
-    // the jar (glass, lid on a hinge, bugs collected inside), you behind it
     const x = g.x + (g.stall ? Math.sin(g.t * 50) * 2 : 0), jh = jarW * 0.9;
-    const hs = jarW * 0.75; ctx.drawImage(me.head, x - hs / 2, jarY - jh - hs * 0.95, hs, hs * 1.15);
-    ctx.fillStyle = 'rgba(214,240,255,.28)'; roundRect(ctx, x - jarW / 2, jarY - jh * 0.75, jarW, jh, 14); ctx.fill();
+    const mouth = jarY - jh * 0.34, rim = jarW * 0.44, bottom = jarY + jh * 0.25;
+    // The rim covers the bottom of the portrait as the player catches bugs.
+    const hs = jarW * 0.75;
+    ctx.drawImage(me.head, x - hs / 2, mouth - hs * 1.08, hs, hs * 1.15);
+    const glass = g.stall ? '#d8a1ff' : '#d9f7ea';
+    ctx.beginPath(); ctx.moveTo(x - rim, mouth); ctx.lineTo(x - jarW * 0.49, mouth + jh * 0.14);
+    ctx.lineTo(x - jarW * 0.45, bottom - 9); ctx.quadraticCurveTo(x - jarW * 0.44, bottom, x - rim + 10, bottom);
+    ctx.lineTo(x + rim - 10, bottom); ctx.quadraticCurveTo(x + jarW * 0.44, bottom, x + jarW * 0.45, bottom - 9);
+    ctx.lineTo(x + jarW * 0.49, mouth + jh * 0.14); ctx.lineTo(x + rim, mouth); ctx.closePath();
+    ctx.fillStyle = g.stall ? 'rgba(119,64,165,.58)' : 'rgba(29,84,101,.62)'; ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = glass; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = '#253349'; ctx.beginPath(); ctx.ellipse(x, mouth, rim, 8, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = glass; ctx.lineWidth = 3; ctx.stroke();
     g.inJar.forEach((sp, i) => drawBug(ctx, sp === 'mine' ? me.bug : { sp }, x - jarW * 0.3 + (i % 4) * jarW * 0.2, jarY + jh * 0.12 - Math.floor(i / 4) * 16, 20, (i * 1.7) % TAU, { t: g.t + i }));
-    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 6; roundRect(ctx, x - jarW / 2, jarY - jh * 0.75, jarW, jh, 14); ctx.stroke(); ctx.strokeStyle = g.stall ? PAL.teal : PAL.cream; ctx.lineWidth = 3; roundRect(ctx, x - jarW / 2, jarY - jh * 0.75, jarW, jh, 14); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(x - jarW * 0.36, jarY - jh * 0.6, 5, jh * 0.6);
-    ctx.fillStyle = PAL.red; roundRect(ctx, x - jarW * 0.44, jarY - jh * 0.82, jarW * 0.88, 10, 3); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.stroke();
-    if (g.stall) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 10, jarY - jh * 0.5); ctx.lineTo(x + 4, jarY - jh * 0.3); ctx.lineTo(x - 4, jarY - jh * 0.15); ctx.lineTo(x + 12, jarY); ctx.stroke(); }
+    ctx.strokeStyle = glass; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x - rim + 7, mouth + 14); ctx.lineTo(x - rim + 5, mouth + 23); ctx.lineTo(x - rim + 8, bottom - 8); ctx.stroke();
+    if (g.stall) {
+      ctx.beginPath(); ctx.moveTo(x - 9, mouth + 9); ctx.lineTo(x + 4, jarY - jh * 0.09);
+      ctx.lineTo(x - 4, jarY + jh * 0.04); ctx.lineTo(x + 12, bottom - 8);
+      ctx.moveTo(x - 4, jarY + jh * 0.04); ctx.lineTo(x - 19, bottom - 10); ctx.strokeStyle = '#f5d7ff'; ctx.lineWidth = 2; ctx.stroke();
+    }
     if (g.streak >= 3) plate(ctx, 14, h - 18, `${g.streak} caught in a row`, { size: 12, align: 'left', bg: PAL.red });
   };
   return g;

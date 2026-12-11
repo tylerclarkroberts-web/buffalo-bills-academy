@@ -8,7 +8,7 @@
 //   GOLD   money: coins, payouts, bets, the pot           (always with a coin glyph)
 //   CYAN   bad luck: minus spaces, losses, "lose coins"   (always with a minus/skull glyph, hexagon shape)
 //   HAZARD danger in mini games: yellow/black stripes, never plain red
-export const P5 = { red: '#e5161d', red2: '#a90d13', red3: '#ff4b55', ink: '#0b0b0d', ink2: '#1c1c21', paper: '#ffffff', paper2: '#efe9de', gold: '#ffd21f', gold2: '#c99a00', cyan: '#17d6e6', cyan2: '#0a8f9c', grey: '#8a8a92' };
+export const P5 = { red: '#e5161d', red2: '#a90d13', red3: '#ff4b55', ink: '#101430', ink2: '#1b2046', paper: '#ffffff', paper2: '#efe9de', gold: '#ffd21f', gold2: '#c99a00', cyan: '#17d6e6', cyan2: '#0a8f9c', grey: '#8a8a92' };
 export const TAU = Math.PI * 2;
 const DPR = () => Math.min(3, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
 

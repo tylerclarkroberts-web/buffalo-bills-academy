@@ -15,6 +15,7 @@ import * as R from './rules.js';
 import { MG, MINIGAMES } from './minigames.js';
 import { BOARD } from './board.js';
 import { loadCast, roleOf } from './cast.js';
+import { cleanPick, DEFAULT_PICK } from './roster.js';
 import { PartyMoney, TYPES, BUY_INS, BET_SIZES, SHARES, splitPot, splitBets, toC, fromC } from './money.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -122,7 +123,7 @@ export class Party {
     const used = new Set(t.seats.map((s) => s.name)); const k = t.code.charCodeAt(0);
     const name = CPU_NAMES.map((n, i) => CPU_NAMES[(i + k) % CPU_NAMES.length]).find((n) => !used.has(n)) || 'Cousin Earwig';
     t.cpuN = (t.cpuN || 0) + 1;
-    return { id: `partybot-${t.code}-${t.cpuN}`, name, bot: true, bug: this.strayBug(name), avatar: { kind: 'gen', seed: name } };
+    return { id: `partybot-${t.code}-${t.cpuN}`, name, bot: true, pick: DEFAULT_PICK, bug: this.strayBug(name), avatar: { kind: 'gen', seed: name } };
   }
 
   sit(t, p) {
@@ -139,7 +140,7 @@ export class Party {
       const k = this.money.moves(t).filter((m) => m.pid === p.id && m.type === TYPES.buyin).length;
       this.money.move(t, { key: `HD:${t.code}:buyin:${p.id}:${k}`, pid: p.id, amount: -buyIn, type: TYPES.buyin, note: `GFR Party buy-in (${t.code})`, pool: 'pot' });
     }
-    t.seats.push({ id: p.id, name: clean(p.name, 18) || 'Somebody', bot: false, left: false, misses: 0, away: false, seen: this.now(), bug: this.bugOf(p.id) });
+    t.seats.push({ id: p.id, name: clean(p.name, 18) || 'Somebody', bot: false, left: false, misses: 0, away: false, seen: this.now(), pick: DEFAULT_PICK, bug: this.bugOf(p.id) });
     this.save();
   }
   join(p, code) { const t = this.table(code); this.sit(t, p); this.changed(t, p.id); return this.viewOf(t, p.id); }
@@ -181,6 +182,18 @@ export class Party {
     return this.viewOf(t, p.id);
   }
 
+  /** In the lobby: who you ride as (server/party/roster.js). Your own seat only, and only before the party starts. */
+  pickCharacter(p, code, { pick: want } = {}) {
+    const t = this.table(code), i = this.seatOf(t, p.id);
+    if (i < 0) throw new GameError('You are not at that GFR Party.', 409);
+    if (t.status !== 'lobby') throw new GameError('Too late for that.', 409);
+    const id = cleanPick(want);
+    if (!id) throw new GameError('Nobody rides as that.', 400);
+    t.seats[i].pick = id;
+    this.save(); this.changed(t, p.id);
+    return this.viewOf(t, p.id);
+  }
+
   start(p, code) {
     const t = this.table(code);
     if (t.hostId !== p.id) throw new GameError('Only the host can start it.', 403);
@@ -192,7 +205,7 @@ export class Party {
     if (humans < 2) t.settings.bets = false;
     t.g = R.newGame({ seats: t.seats.length, rounds: t.settings.rounds, seed: this.seedFn() });
     // Breiden and Connor, by account (see cast.js): a CPU is never either of them.
-    t.seats.forEach((s, i) => { const role = human(s) ? roleOf(this.cast, s.id) : null; if (role) t.g.players[i].cast = role; });
+    t.seats.forEach((s, i) => { const role = human(s) ? roleOf(this.cast, s.id) : null; if (role) t.g.players[i].cast = role; t.g.players[i].pick = s.pick || DEFAULT_PICK; });
     t.status = 'playing'; t.startedAt = this.now(); t.plays = {};
     this.clockOn(t);
     this.advance(t);
@@ -522,7 +535,7 @@ export class Party {
   viewOf(t, pid) {
     const now = this.now(), me = this.seatOf(t, pid), g = t.g;
     const avatarOf = (s) => { if (s.bot) return s.avatar; try { return this.avatars?.info?.(this.store.players[s.id]) || null; } catch { return null; } };
-    const seats = t.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot, left: !!s.left, away: !!s.away, online: !!s.bot || now - (s.seen || 0) < ONLINE_MS, avatar: avatarOf(s), bug: s.bug || this.strayBug(s.id) }));
+    const seats = t.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot, left: !!s.left, away: !!s.away, online: !!s.bot || now - (s.seen || 0) < ONLINE_MS, avatar: avatarOf(s), pick: s.pick || DEFAULT_PICK, bug: s.bug || this.strayBug(s.id) }));
     const out = { code: t.code, name: t.name, status: t.status, hostId: t.hostId, isHost: t.hostId === pid, me, settings: t.settings, seats, now, deadline: t.deadline, turnAt: t.turnAt, board: BOARD.id,
       pot: this.money.balance(t, 'pot'), bankroll: this.store.players[pid]?.bankroll ?? null, betSizes: BET_SIZES, shares: SHARES[Math.min(4, Math.max(1, seats.filter((s) => !s.bot && !s.left).length))] };
     if (g) {
@@ -559,6 +572,7 @@ export class Party {
     post('leave', (p, c) => this.leave(p, c));
     post('cancel', (p, c) => this.cancel(p, c));
     post('cpu', (p, c, b) => this.cpu(p, c, b));
+    post('pick', (p, c, b) => this.pickCharacter(p, c, b));
     post('start', (p, c) => this.start(p, c));
     post('item', (p, c, b) => this.item(p, c, b));
     post('roll', (p, c) => this.roll(p, c));

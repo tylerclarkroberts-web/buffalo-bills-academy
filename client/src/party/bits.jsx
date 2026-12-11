@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { loadGame } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
 import { bugSticker, planOf, colourOf } from './p5/bug.js';
-import { paintedBug, img, ART, headOf } from './p5/art.js';
+import { paintedBug, img, ART, lookOf } from './p5/art.js';
 
 export function Wordmark({ small = false }) {
   return <h1 className={`hd-word ${small ? 'small' : ''}`}><small>THE</small><span>GFR</span><span>Party</span></h1>;
@@ -24,8 +24,19 @@ export function Mute() {
 
 /** A player's head: their painted cast portrait, cropped to the face, in a slanted ink frame. */
 export function Head({ person, size = 40, hat, className = '', vector = false }) {
-  if (!vector) return <span className={`hd-head p5-chip ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true"><img src={headOf(person)} alt="" draggable="false" decoding="async" /></span>;
+  if (!vector) return <span className={`hd-head p5-chip ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true"><Face person={person} /></span>;
   return <VectorHead person={person} size={size} hat={hat} className={className} />;
+}
+/**
+ * A seat's face inside a chip: their painting, their partner bug, or a silhouette if the image is unavailable.
+ */
+export function Face({ person }) {
+  const look = lookOf(person);
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setBad(false); }, [look.src]);
+  if (look.kind === 'bug') return <BugPic bug={person?.bug} size={96} className="hd-face-bug" />;
+  if (!look.src || bad) return <svg className="hd-sil" viewBox="0 0 64 74" aria-hidden="true"><path d="M32 6a14 14 0 1 1 0 28 14 14 0 0 1 0-28zM4 74c0-17 12-28 28-28s28 11 28 28z" /></svg>;
+  return <img src={look.src} alt="" draggable="false" decoding="async" onError={() => setBad(true)} />;
 }
 /** The inked vector head (the mini games' sprite), for places that need a canvas. */
 function VectorHead({ person, size = 40, hat, className = '' }) {
@@ -33,7 +44,9 @@ function VectorHead({ person, size = 40, hat, className = '' }) {
   const [, bump] = useState(0);
   useEffect(() => {
     const c = ref.current; if (!c) return;
-    const spr = headSprite({ ...person, hatColor: hat || person?.hat || '#6b4426' }, () => bump((n) => n + 1));
+    const spr = headSprite({ ...person, hatColor: hat || person?.hat || '#6b4426' }, () => {
+      if (ref.current === c) bump((n) => n + 1);
+    });
     const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); x.drawImage(spr, 0, 0, c.width, c.height);
   });
   const px = Math.min(320, Math.round(size * 3));
@@ -62,7 +75,10 @@ export function GameArt({ id, big = false }) {
     let dead = false;
     const draw = async () => {
       let url = thumbCache.get(id);
-      const mod = url ? null : await loadGame(id).catch(() => null);
+      const [mod] = url ? [null] : await Promise.all([
+        loadGame(id).catch(() => null),
+        img(ART.bgLo(id)).ready,
+      ]);
       if (dead) return;
       if (!url) {
         const W = 360, H = 300, off = document.createElement('canvas'); off.width = W * 2; off.height = H * 2;

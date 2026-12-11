@@ -4,7 +4,7 @@
 import { looks, shade } from '../avatar/genbust.js';
 import { animeHead } from './p5/anime.js';
 import { bugFrame, planOf, colourOf } from './p5/bug.js';
-import { paintedBug } from './p5/art.js';
+import { paintedBug, img as loadImg, lookOf } from './p5/art.js';
 import { backdrop, P5, shout } from './p5/style.js';
 import { spriteCanvas } from '../barn/sprite.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
@@ -13,7 +13,7 @@ export const TAU = Math.PI * 2;
 /** shade() for any colour: 6-digit hex is lightened/darkened, anything else comes back as it was. */
 export const tint = (c, f) => (/^#[0-9a-f]{6}$/i.test(c) ? shade(c, f) : c);
 // THE GFR Party house palette (see p5/style.js for what each colour is for). Names kept so every game picks it up.
-export const PAL = { ink: '#0b0b0d', paper: '#efe9de', sand: '#2a0f12', sand2: '#1a090b', clay: '#e5161d', clay2: '#a90d13', sage: '#26262c', teal: '#17d6e6', gold: '#ffd21f', gold2: '#c99a00', dusk: '#2a0b0e', night: '#0b0b0d', sky: '#e5161d', cream: '#ffffff', red: '#e5161d', green: '#36e08a', blue: '#22a6ff' };
+export const PAL = { ink: '#101430', paper: '#efe9de', sand: '#2a0f12', sand2: '#1a090b', clay: '#e5161d', clay2: '#a90d13', sage: '#26262c', teal: '#17d6e6', gold: '#ffd21f', gold2: '#c99a00', dusk: '#2a0b0e', night: '#101430', sky: '#e5161d', cream: '#ffffff', red: '#e5161d', green: '#36e08a', blue: '#22a6ff' };
 export const SEAT_COLORS = ['#e5161d', '#22a6ff', '#ff9f1c', '#36e08a'];
 
 export function rng(seed) { let a = (seed >>> 0) || 1; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -30,22 +30,27 @@ export function roundRect(ctx, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c
 // ------------------------------------------------------------------ juice
 /** Particles, floating text, shake and flashes for one game. Call update(dt) and draw(ctx) every frame. */
 export class Juice {
-  constructor() { this.parts = []; this.pops = []; this.shakeT = 0; this.shakeA = 0; this.flashT = 0; this.flashC = '#fff'; this.rings = []; }
+  constructor() {
+    this.parts = []; this.pops = []; this.rings = [];
+    this.shakeT = 0; this.shakeA = 0; this.flashT = 0; this.flashC = '#fff';
+    this.reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  }
   burst(x, y, { n = 14, colors = [P5.red, P5.paper, P5.ink], speed = 220, life = 0.7, size = 5, gravity = 500, spread = TAU, angle = -Math.PI / 2, shape = 'sq' } = {}) {
+    if (this.reduced) return;
     for (let i = 0; i < n; i++) {
       const a = angle + (Math.random() - 0.5) * spread, s = speed * (0.4 + Math.random() * 0.8);
       this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, max: life, size: size * (0.6 + Math.random() * 0.8), c: colors[i % colors.length], g: gravity, rot: Math.random() * TAU, vr: (Math.random() - 0.5) * 12, shape });
     }
   }
-  dust(x, y, n = 6) { this.burst(x, y, { n, colors: ['rgba(255,255,255,.85)', 'rgba(11,11,13,.8)'], speed: 70, life: 0.5, size: 7, gravity: -30, shape: 'ci' }); }
+  dust(x, y, n = 6) { this.burst(x, y, { n, colors: ['#f8dcaf', '#b7845a', '#815a46'], speed: 70, life: 0.5, size: 7, gravity: -30, shape: 'ci' }); }
   ring(x, y, c = PAL.cream, r = 40) { this.rings.push({ x, y, c, r, t: 0 }); }
   pop(x, y, text, { c = PAL.cream, size = 26, life = 0.9, stroke = PAL.ink } = {}) { this.pops.push({ x, y, text, c, size, life, max: life, stroke }); }
-  shake(a = 8, t = 0.25) { this.shakeA = Math.max(this.shakeA, a); this.shakeT = Math.max(this.shakeT, t); }
-  flash(c = '#fff', t = 0.12) { this.flashC = c; this.flashT = t; }
+  shake(a = 8, t = 0.25) { if (!this.reduced) { this.shakeA = Math.max(this.shakeA, a); this.shakeT = Math.max(this.shakeT, t); } }
+  flash(c = '#fff', t = 0.12) { if (!this.reduced) { this.flashC = c; this.flashT = t; } }
   update(dt) {
     for (const p of this.parts) { p.life -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; }
     this.parts = this.parts.filter((p) => p.life > 0);
-    for (const p of this.pops) { p.life -= dt; p.y -= 40 * dt; }
+    for (const p of this.pops) { p.life -= dt; if (!this.reduced) p.y -= 40 * dt; }
     this.pops = this.pops.filter((p) => p.life > 0);
     for (const r of this.rings) r.t += dt;
     this.rings = this.rings.filter((r) => r.t < 0.45);
@@ -55,7 +60,25 @@ export class Juice {
   /** Wrap the world draw: applies shake. */
   begin(ctx) { ctx.save(); if (this.shakeT > 0) { const a = this.shakeA * (this.shakeT / 0.25); ctx.translate((Math.random() - 0.5) * a * 2, (Math.random() - 0.5) * a * 2); } }
   end(ctx, w, h) {
-    for (const r of this.rings) { const k = r.t / 0.45, rr = r.r * (0.4 + k); ctx.globalAlpha = 1 - k * 0.8; ctx.strokeStyle = P5.ink; ctx.lineWidth = 7 * (1 - k) + 2; ctx.beginPath(); ctx.arc(r.x, r.y, rr, 0, TAU); ctx.stroke(); ctx.strokeStyle = r.c; ctx.lineWidth = 4 * (1 - k) + 1; ctx.stroke(); }
+    for (const r of this.rings) {
+      const k = r.t / 0.45, radius = r.r * (this.reduced ? 0.65 : 0.4 + k);
+      ctx.globalAlpha = 1 - k * 0.8;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, radius, 0, TAU);
+      ctx.strokeStyle = P5.ink;
+      ctx.lineWidth = 6 - k * 4;
+      ctx.stroke();
+      ctx.strokeStyle = r.c;
+      ctx.lineWidth = 3.5 - k * 2.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, radius + 5, 3.65, 4.65);
+      ctx.moveTo(r.x + Math.cos(0.5) * (radius + 5), r.y + Math.sin(0.5) * (radius + 5));
+      ctx.arc(r.x, r.y, radius + 5, 0.5, 1.1);
+      ctx.strokeStyle = '#fff1cc';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
     for (const p of this.parts) {
       ctx.globalAlpha = Math.min(1, p.life / p.max * 1.6); ctx.fillStyle = p.c;
@@ -70,7 +93,7 @@ export class Juice {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const p of this.pops) {
       // kinetic type: italic Anton, ink outline, a hard red (or ink) offset shadow, slight tilt that settles
-      const k = 1 - p.life / p.max, s = k < 0.15 ? ease.back(k / 0.15) : 1;
+      const k = 1 - p.life / p.max, s = !this.reduced && k < 0.15 ? ease.back(k / 0.15) : 1;
       ctx.globalAlpha = p.life < 0.25 ? p.life / 0.25 : 1;
       const fs = Math.round(p.size * s * 1.08), red = p.c === P5.red || p.c === PAL.clay || p.c === PAL.red;
       const fill = /^rgba?\(/.test(p.c) ? P5.paper : p.c;
@@ -78,15 +101,35 @@ export class Juice {
     }
     ctx.globalAlpha = 1;
     ctx.restore();
-    if (this.flashT > 0) { ctx.globalAlpha = this.flashT / 0.12 * 0.5; ctx.fillStyle = this.flashC; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1; }
+    if (this.flashT > 0) { ctx.globalAlpha = Math.min(0.24, this.flashT / 0.12 * 0.24); ctx.fillStyle = this.flashC; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1; }
   }
 }
 
 // ------------------------------------------------------------------ heads
 /** The player's head as a canvas: their anime character (see p5/anime.js). */
-export function headSprite(person, onReady) { // eslint-disable-line no-unused-vars
+export function headSprite(person, onReady) {
+  const look = lookOf(person);
   // Everyone is drawn as their anime character (traits from their own avatar); photos are never painted into games.
-  return animeHead(person);
+  if (look.kind === 'me') return animeHead(person);
+  const c = document.createElement('canvas'); c.width = 320; c.height = 368;
+  const x = c.getContext('2d');
+  if (look.kind === 'bug') {
+    const b = bugSprite(person?.bug);
+    if (b) x.drawImage(b, 16, 8, 288, 288);
+    else x.drawImage(animeHead(person), 0, 0);
+    return c;
+  }
+  // Match the rig's head anchor while waiting for the transparent character painting.
+  x.drawImage(animeHead(person), 0, 0);
+  const im = loadImg(look.src);
+  const paint = () => {
+    const crop = Math.min(im.naturalHeight, Math.round(im.naturalWidth * 1.12));
+    x.clearRect(0, 0, c.width, c.height);
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(im, 0, 0, im.naturalWidth, crop, 0, 0, c.width, crop * c.width / im.naturalWidth);
+  };
+  if (im.ok) paint(); else im.ready.then(() => { if (im.ok) { paint(); onReady?.(); } });
+  return c;
 }
 
 // ------------------------------------------------------------------ bugs
@@ -104,6 +147,7 @@ export function bugSprite(bug) {
 export function drawBug(ctx, bug, x, y, size, angle = 0, { t = 0, squash = 0 } = {}) {
   // The house-style vector bug: the species' body plan and its sprite's colour, inked.
   const plan = planOf(bug?.sp), col = colourOf(bug, bugSprite(bug));
+  softShadow(ctx, x, y + size * 0.16, size * 0.46, size * 0.23, 0.24);
   ctx.save(); ctx.translate(x, y); ctx.rotate(angle + Math.PI / 2);
   const wob = Math.sin(t * 22) * 0.04;
   ctx.scale(1 + wob - squash * 0.2, 1 - wob + squash * 0.2);
@@ -257,43 +301,91 @@ export { looks, shade };
  * pose: { arm: angle of the gun arm (0 = straight out right), legs: stride phase, lean, flip }.
  */
 export function cowpoke(ctx, head, x, y, s, color = PAL.clay, { arm = 1.2, legs = 0, lean = 0, flip = false, gun = false, bob = 0, shadow = true } = {}) {
+  if (s <= 0) return;
   if (shadow) softShadow(ctx, x, y + 2, s * 0.24, s * 0.05, 0.38);
-  ctx.save(); ctx.translate(x, y + bob); if (flip) ctx.scale(-1, 1); ctx.rotate(lean);
-  const u = s / 100, dark = tint(color, -0.38), lw = Math.max(1.2, 2.2 * u), skin = '#f1c7a0';
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const inkS = () => { ctx.strokeStyle = P5.ink; ctx.lineWidth = lw; ctx.stroke(); };
-  const limb = (x0, y0, w0, h0, fill, shade2) => { ctx.fillStyle = fill; roundRect(ctx, x0, y0, w0, h0, w0 / 2); ctx.fill(); if (shade2) { ctx.save(); roundRect(ctx, x0, y0, w0, h0, w0 / 2); ctx.clip(); ctx.fillStyle = shade2; ctx.fillRect(x0 + w0 * 0.55, y0, w0, h0); ctx.restore(); } roundRect(ctx, x0, y0, w0, h0, w0 / 2); inkS(); };
-  // legs: ink trousers, boots with a paper toe glint
-  const leg = (ph, sx, back) => {
-    const a = Math.sin(ph) * 0.5; ctx.save(); ctx.translate(sx * u, -42 * u); ctx.rotate(a);
-    limb(-6 * u, 0, 12 * u, 36 * u, back ? '#141418' : '#22222a', back ? null : '#141418');
-    ctx.fillStyle = P5.ink; ctx.beginPath(); roundRect(ctx, -7 * u, 31 * u, 19 * u, 10 * u, 3 * u); ctx.fill();
-    ctx.fillStyle = P5.paper; ctx.fillRect(5 * u, 32.5 * u, 4 * u, 1.6 * u);
+  ctx.save();
+  ctx.translate(x, y + bob);
+  const u = s / 100;
+  ctx.scale(flip ? -u : u, u);
+  ctx.rotate(lean);
+
+  const dark = tint(color, -0.46), light = tint(color, 0.46);
+  const inkWidth = Math.max(1.2 / u, 2.2);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const panel = (points, fill, outlined = false) => {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const point of points.slice(1)) ctx.lineTo(...point);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (outlined) {
+      ctx.strokeStyle = '#120f22';
+      ctx.lineWidth = inkWidth;
+      ctx.stroke();
+    }
+  };
+
+  const leg = (phase, hip, back) => {
+    ctx.save();
+    ctx.translate(hip, -42);
+    ctx.rotate(Math.sin(phase) * 0.5);
+    panel([[-6, 0], [7, 0], [5, 17], [6, 35], [-6, 35], [-5, 18]], back ? '#1a1b30' : '#353b59', true);
+    panel([[1, 2], [7, 1], [5, 18], [6, 34], [0, 35], [1, 20]], '#151628');
+    panel([[-4, 5], [-1, 5], [-2, 17], [-4, 14]], '#666482');
+    panel([[-7, 31], [6, 31], [11, 35], [12, 39], [9, 41], [-7, 41]], '#2d2431', true);
+    panel([[-6, 35], [5, 35], [10, 37], [5, 39], [-6, 39]], '#594035');
+    panel([[4, 34], [8, 35], [10, 37], [6, 36]], '#f4d3a8');
     ctx.restore();
   };
-  leg(legs + Math.PI, 7, true); leg(legs, -7, false);
-  // back arm
-  ctx.save(); ctx.translate(-12 * u, -76 * u); ctx.rotate(0.35 + Math.sin(legs) * 0.3); limb(-5 * u, 0, 10 * u, 30 * u, dark); ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(0, 31 * u, 4.6 * u, 0, TAU); ctx.fill(); inkS(); ctx.restore();
-  // torso: a cropped jacket in their colour with ink lapels, a hard shadow down the right, a belt with a gold buckle
-  ctx.fillStyle = color; roundRect(ctx, -17 * u, -82 * u, 34 * u, 44 * u, 8 * u); ctx.fill();
-  ctx.save(); roundRect(ctx, -17 * u, -82 * u, 34 * u, 44 * u, 8 * u); ctx.clip(); ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(4 * u, -84 * u); ctx.lineTo(20 * u, -84 * u); ctx.lineTo(20 * u, -36 * u); ctx.lineTo(9 * u, -36 * u); ctx.closePath(); ctx.fill(); ctx.restore();
-  roundRect(ctx, -17 * u, -82 * u, 34 * u, 44 * u, 8 * u); inkS();
-  ctx.fillStyle = P5.paper; ctx.beginPath(); ctx.moveTo(-6 * u, -82 * u); ctx.lineTo(6 * u, -82 * u); ctx.lineTo(0, -58 * u); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = P5.ink; ctx.beginPath(); ctx.moveTo(-17 * u, -78 * u); ctx.lineTo(-4 * u, -54 * u); ctx.lineTo(-15 * u, -44 * u); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(17 * u, -78 * u); ctx.lineTo(4 * u, -54 * u); ctx.lineTo(15 * u, -44 * u); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = P5.ink; ctx.fillRect(-17 * u, -46 * u, 34 * u, 6.5 * u);
-  ctx.fillStyle = P5.gold; ctx.fillRect(-5 * u, -47 * u, 10 * u, 8.5 * u); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.2 * u; ctx.strokeRect(-5 * u, -47 * u, 10 * u, 8.5 * u);
-  // neckerchief
-  ctx.fillStyle = P5.red; ctx.beginPath(); ctx.moveTo(-10 * u, -83 * u); ctx.lineTo(10 * u, -83 * u); ctx.lineTo(0, -66 * u); ctx.closePath(); ctx.fill(); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.4 * u; ctx.stroke();
-  // front (gun) arm
-  ctx.save(); ctx.translate(13 * u, -76 * u); ctx.rotate(-arm + Math.PI / 2); limb(-5 * u, 0, 10 * u, 30 * u, color, dark);
-  ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(0, 32 * u, 5 * u, 0, TAU); ctx.fill(); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.4 * u; ctx.stroke();
-  if (gun) { ctx.fillStyle = P5.ink; ctx.fillRect(-3 * u, 30 * u, 6 * u, 20 * u); ctx.fillStyle = '#9aa0aa'; ctx.fillRect(-3 * u, 30 * u, 1.6 * u, 20 * u); ctx.fillStyle = P5.red; roundRect(ctx, -4.5 * u, 27 * u, 9 * u, 9 * u, 2 * u); ctx.fill(); }
+  leg(legs + Math.PI, 7, true);
+  leg(legs, -7, false);
+
+  const sleeve = (fill, shadowFill) => {
+    panel([[-4, -2], [3, -2], [6, 3], [5, 16], [4, 28], [-4, 30], [-6, 17], [-6, 3]], fill, true);
+    panel([[2, 0], [5, 3], [4, 16], [3, 27], [-1, 28], [0, 14]], shadowFill);
+    panel([[-5, 2], [-2, -1], [-3, 13], [-4, 15]], light);
+    panel([[-4, 26], [5, 25], [5, 30], [-4, 31]], '#2b2334', true);
+    panel([[-4, 30], [3, 29], [5, 32], [3, 36], [-3, 36], [-5, 33]], '#bd8959', true);
+    panel([[-3, 30], [2, 29], [4, 31], [-2, 32]], '#f6d2a1');
+  };
+
+  ctx.save();
+  ctx.translate(-12, -76);
+  ctx.rotate(0.35 + Math.sin(legs) * 0.3);
+  sleeve(dark, '#232138');
   ctx.restore();
-  // head
-  if (head) { const hw = 62 * u; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(head, -hw / 2, -80 * u - hw * 1.0, hw, hw * 1.15); }
+
+  const hem = Math.sin(legs) * 3;
+  panel([[-15, -47], [-3, -45], [-7 - hem, -31], [-17 - hem, -33]], dark, true);
+  panel([[3, -45], [15, -48], [18 + hem, -34], [8 + hem, -32]], color, true);
+  panel([[-10, -82], [10, -82], [18, -75], [16, -61], [14, -46], [6, -42], [-13, -44], [-17, -55], [-18, -74]], color, true);
+  panel([[7, -80], [17, -74], [14, -51], [13, -46], [5, -44], [4, -55], [9, -66]], dark);
+  panel([[-15, -75], [-10, -80], [-7, -79], [-13, -73], [-14, -61], [-16, -66]], light);
+  panel([[-7, -82], [8, -82], [6, -59], [0, -53], [-5, -61]], '#f0dec7');
+  panel([[-11, -80], [-3, -68], [-5, -61], [-11, -66], [-14, -74]], '#21243d', true);
+  panel([[10, -80], [1, -65], [5, -57], [13, -67], [14, -74]], '#24213a', true);
+  panel([[-12, -81], [8, -81], [4, -74], [-1, -64], [-4, -73]], '#be1428', true);
+  panel([[-10, -79], [5, -80], [1, -75], [-5, -75]], '#fa6c57');
+  panel([[-15, -48], [14, -49], [14, -43], [-14, -42]], '#2b2334', true);
+  panel([[-5, -49], [5, -49], [7, -45], [4, -41], [-5, -41], [-7, -45]], '#e1ad57', true);
+  panel([[-4, -48], [4, -48], [2, -46], [-4, -46]], '#fff0bc');
+
+  ctx.save();
+  ctx.translate(13, -76);
+  ctx.rotate(-arm + Math.PI / 2);
+  sleeve(color, dark);
+  if (gun) {
+    panel([[-3, 31], [3, 30], [4, 48], [2, 50], [-3, 50]], '#4b5570', true);
+    panel([[-2, 31], [0, 31], [1, 48], [-2, 48]], '#bacadd');
+    panel([[-5, 28], [4, 27], [5, 33], [2, 36], [-4, 34]], '#843e38', true);
+  }
+  ctx.restore();
+
+  if (head) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(head, -31, -142, 62, 71.3); }
   ctx.restore();
 }
-
 /** Calhoun's pixel portrait (public art), loaded once. */
 const imgs = {};
 export function img(src) { if (!imgs[src]) { const i = new Image(); i.src = src; imgs[src] = i; } return imgs[src]; }

@@ -1,7 +1,7 @@
 // Cactus Hop: run east. Tap to hop, hold for a higher one. Cacti, rattlesnakes, cow skulls and tumbleweeds that bounce
 // back at you. One bump ends the run. Score: distance (a point every 10 cm or so), faster the longer you last.
 import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, cowpoke, cactus, sfx, buzz, desert } from '../kit.js';
+import { PAL, TAU, rng, cowpoke, sfx, buzz, desert } from '../kit.js';
 
 const SECS = 45, GRAV = 2600, JUMP = 780, HOLD = 1500;
 
@@ -44,10 +44,54 @@ export function create({ w, h, seed, me, juice: J }) {
     // obstacles
     for (const o of obs) {
       const ox = px + (o.d - g.dist); if (ox < -80 || ox > w + 80) continue;
-      if (o.kind === 'cactus') { ctx.save(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 0; ctx.restore(); cactus(ctx, ox, ground, o.size); ctx.fillStyle = PAL.cream; ctx.fillRect(ox - o.size * 0.02, ground - o.size * 0.95, o.size * 0.04, o.size * 0.9); }
-      else if (o.kind === 'snake') { ctx.strokeStyle = PAL.cream; ctx.lineWidth = 12; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i <= 10; i++) { const sx = ox - o.size * 0.8 + i * o.size * 0.16, sy = ground - 5 - Math.sin(i * 0.9 + g.t * 8) * 4; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); } ctx.stroke(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); for (let i = 0; i <= 10; i++) { const sx = ox - o.size * 0.8 + i * o.size * 0.16, sy = ground - 5 - Math.sin(i * 0.9 + g.t * 8) * 4; i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); } ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(ox + o.size * 0.85, ground - 8, 7, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.arc(ox + o.size * 0.88, ground - 10, 2, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.red; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ox + o.size * 0.9, ground - 8); ctx.lineTo(ox + o.size * 0.9 + 9 + Math.sin(g.t * 20) * 2, ground - 8); ctx.stroke(); ctx.lineCap = 'butt'; }
-      else if (o.kind === 'skull') { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(ox, ground - 10, 12, 10, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ox - 10, ground - 16); ctx.quadraticCurveTo(ox - 22, ground - 26, ox - 20, ground - 32); ctx.moveTo(ox + 10, ground - 16); ctx.quadraticCurveTo(ox + 22, ground - 26, ox + 20, ground - 32); ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(ox - 4, ground - 12, 2.5, 0, TAU); ctx.arc(ox + 4, ground - 12, 2.5, 0, TAU); ctx.fill(); }
-      else { const oy = ground - 16 - Math.abs(Math.sin(g.dist / 90 + o.ph)) * 60; ctx.save(); ctx.translate(ox, oy); ctx.rotate(-g.dist / 30); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(0, 0, 19, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.arc(0, 0, 8 + i * 1.6, i, i + 4); ctx.stroke(); } ctx.restore(); }
+      if (o.kind === 'cactus') {
+        ctx.save(); ctx.translate(ox, ground); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const s = o.size;
+        ctx.beginPath(); ctx.moveTo(0, -s * 0.1); ctx.lineTo(0, -s * 0.9);
+        ctx.moveTo(-s * 0.28, -s * 0.57); ctx.lineTo(-s * 0.28, -s * 0.34); ctx.lineTo(0, -s * 0.34);
+        ctx.moveTo(0, -s * 0.49); ctx.lineTo(s * 0.29, -s * 0.49); ctx.lineTo(s * 0.29, -s * 0.73);
+        ctx.strokeStyle = '#24242c'; ctx.lineWidth = s * 0.24; ctx.stroke();
+        ctx.strokeStyle = '#317050'; ctx.lineWidth = s * 0.17; ctx.stroke();
+        ctx.strokeStyle = '#bccf76'; ctx.lineWidth = s * 0.048; ctx.stroke();
+        ctx.restore();
+      } else if (o.kind === 'snake') {
+        ctx.save(); ctx.lineCap = 'round'; ctx.beginPath();
+        for (let i = 0; i <= 10; i++) {
+          const sx = ox - o.size * 0.8 + i * o.size * 0.16, sy = ground - 5 - Math.sin(i * 0.9 + g.t * 8) * 4;
+          i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy);
+        }
+        ctx.strokeStyle = '#2b1625'; ctx.lineWidth = 12; ctx.stroke();
+        ctx.strokeStyle = '#aa583a'; ctx.lineWidth = 8; ctx.stroke();
+        ctx.strokeStyle = '#f8c37a'; ctx.lineWidth = 2.5; ctx.setLineDash([4, 5]); ctx.stroke(); ctx.setLineDash([]);
+        const head = ox + o.size * 0.85;
+        ctx.fillStyle = '#c87745'; ctx.strokeStyle = '#2b1625'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(head, ground - 8, 7, 5.5, 0.12, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff0a5'; ctx.fillRect(head + 1, ground - 11, 2.5, 2.5);
+        ctx.strokeStyle = '#db4c58'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(head + 6, ground - 8); ctx.lineTo(head + 10 + Math.sin(g.t * 20) * 2, ground - 8); ctx.stroke();
+        ctx.restore();
+      } else if (o.kind === 'skull') {
+        ctx.beginPath(); ctx.moveTo(ox - 9, ground - 14); ctx.quadraticCurveTo(ox - 23, ground - 19, ox - 20, ground - 32);
+        ctx.quadraticCurveTo(ox - 14, ground - 23, ox - 7, ground - 21); ctx.lineTo(ox + 7, ground - 21);
+        ctx.quadraticCurveTo(ox + 14, ground - 23, ox + 20, ground - 32); ctx.quadraticCurveTo(ox + 23, ground - 19, ox + 9, ground - 14);
+        ctx.lineTo(ox + 6, ground - 2); ctx.lineTo(ox - 6, ground - 2); ctx.closePath();
+        ctx.fillStyle = '#f7dcac'; ctx.strokeStyle = '#392130'; ctx.lineWidth = 2.5; ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#bc8d6f'; ctx.beginPath(); ctx.moveTo(ox + 6, ground - 19); ctx.lineTo(ox + 9, ground - 14);
+        ctx.lineTo(ox + 6, ground - 3); ctx.lineTo(ox + 3, ground - 3); ctx.fill();
+        ctx.fillStyle = '#392130'; ctx.beginPath(); ctx.ellipse(ox - 4, ground - 13, 2.5, 3.1, 0.3, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(ox + 4, ground - 13, 2.5, 3.1, -0.3, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(ox, ground - 9); ctx.lineTo(ox + 2, ground - 6); ctx.lineTo(ox - 2, ground - 6); ctx.fill();
+      } else {
+        const oy = ground - 16 - Math.abs(Math.sin(g.dist / 90 + o.ph)) * 60;
+        ctx.save(); ctx.translate(ox, oy); ctx.rotate(-g.dist / 30);
+        ctx.fillStyle = '#74432a'; ctx.strokeStyle = '#382032'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, 18, 0, TAU); ctx.fill(); ctx.stroke();
+        for (let i = 0; i < 7; i++) {
+          ctx.strokeStyle = i % 2 ? '#edb970' : '#b47b48'; ctx.lineWidth = i % 2 ? 1.5 : 2;
+          ctx.beginPath(); ctx.ellipse(0, 0, 9 + i * 1.4, 6 + i * 1.6, i, i, i + 4); ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
     // you
     const air = g.y < -1;

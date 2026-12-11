@@ -20,13 +20,13 @@
 .hd-piece.riding { transition: transform .17s linear; }
 .hd-pchip { display: block; width: 64px; height: 64px; overflow: hidden; background: #0b0b0d; border: 3px solid #fff; outline: 3px solid var(--c, #e5161d);
   clip-path: polygon(8% 0, 100% 6%, 92% 100%, 0 94%); }
-.hd-pchip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hd-pchip img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
 .hd-piece.active .hd-pchip { outline-color: #fff; border-color: var(--red, #e5161d); }
 
 /* ---- the Head component: a painted chip */
 .p5-chip { display: inline-block; position: relative; overflow: hidden; background: #0b0b0d; border: 2px solid #fff; box-shadow: 3px 3px 0 var(--red, #e5161d);
   clip-path: polygon(6% 0, 100% 5%, 94% 100%, 0 95%); vertical-align: middle; }
-.p5-chip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.p5-chip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
 
 /* ---- painted event / hazard cards */
 .hd-event-art.painted { height: 200px; margin: 6px -18px 8px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 100% 88%, 0 100%); border-top: 3px solid #0b0b0d; border-bottom: 0; background: #0b0b0d; }
@@ -45,19 +45,19 @@
   border-left: 6px solid #fff; }
 
 /* ---- finale podium over the painted finale */
-.hd-scrim.painted-fin { background: linear-gradient(180deg, rgba(11, 11, 13, .35), rgba(11, 11, 13, .8) 70%), url(/party-art/bg/finale-bg.webp) center 30% / cover no-repeat, #0b0b0d; }
+.hd-scrim.painted-fin { background: linear-gradient(180deg, rgba(11, 11, 13, .35), rgba(11, 11, 13, .8) 70%), url(/party-art/anime/bg-finale-bg.webp) center 30% / cover no-repeat, #0b0b0d; }
 .hd-fin-person .p5-chip { border-radius: 0; padding: 0; background: #0b0b0d; box-shadow: 4px 4px 0 var(--c); }
 
 /* ---- title key art: the painted cast behind the wordmark (front page and lobby) */
 .hd-hero { min-height: 200px; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 16px 12px; margin: 0 0 4px;
-  background: linear-gradient(180deg, rgba(11, 11, 13, 0) 35%, rgba(11, 11, 13, .82) 88%), url(/party-art/title.webp) center 36% / cover no-repeat, var(--red, #e5161d);
+  background: linear-gradient(180deg, rgba(11, 11, 13, 0) 35%, rgba(11, 11, 13, .82) 88%), url(/party-art/anime/title.webp) center 45% / cover no-repeat, var(--red, #e5161d);
   border-bottom: 4px solid #fff; box-shadow: 0 5px 0 var(--red, #e5161d); }
 .hd-hero .hd-hero-cal { display: none; }
 .hd-hero .hd-word { max-width: 100%; filter: drop-shadow(3px 3px 0 #000); }
 .hd-hero .hd-hero-sub { align-self: flex-start; }
 /* 'THE' sits clear of the GFR slab */
 .hd-word small { margin-right: .42em; position: relative; top: -.5em; }
-.hd-lobby-head { background: linear-gradient(90deg, rgba(11, 11, 13, .92) 40%, rgba(11, 11, 13, .25)), url(/party-art/title.webp) 70% 34% / cover no-repeat; padding: 16px; margin: 0 0 8px; border-bottom: 4px solid #fff; }
+.hd-lobby-head { background: linear-gradient(90deg, rgba(11, 11, 13, .92) 40%, rgba(11, 11, 13, .25)), url(/party-art/anime/title.webp) 70% 34% / cover no-repeat; padding: 16px; margin: 0 0 8px; border-bottom: 4px solid #fff; }
 .hd-lobby-head .hd-title, .hd-lobby-head .hd-kicker { color: #fff; text-shadow: 2px 2px 0 #000; }
 
 /* ---- mini game intro over its painted background; Connor / Breiden + Holly get their portraits */
@@ -81,12 +81,12 @@
 .hd-how-btn { margin-top: 8px; padding: 6px 14px; background: #fff; color: #111; border: 2px solid #111; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; font-size: 12px; transform: skewX(-8deg); cursor: pointer; box-shadow: 3px 3px 0 #111; }
 .hd-hero .hd-how-btn { position: relative; z-index: 2; }
 .hd-how { overflow-y: auto; padding-bottom: 32px; }
-.hd-how section { margin: 12px 12px 0; padding: 12px 14px; background: #fff; border: 2px solid #111; box-shadow: 4px 4px 0 #d7141d; }
+.hd-how section { margin: 12px 12px 0; padding: 12px 14px; background: #fdfaf2; border: 2px solid #101430; box-shadow: 0 10px 24px rgba(4, 6, 20, .45); }
 .hd-how h3 { margin: 0 0 6px; font-family: inherit; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .02em; color: #d7141d; }
 .hd-how p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; color: #1d1d22; }
 .hd-how-head { text-align: center; padding: 8px 0 0; }
 .hd-how-spaces, .hd-how-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.hd-how-spaces li, .hd-how-items li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.35; }
+.hd-how-spaces li, .hd-how-items li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.35;  color: #101430; } /* the p5 skin sets white type on .hd; these lists sit on white cards */
 .hd-how-spaces i, .hd-how-items i { flex: 0 0 26px; height: 26px; display: grid; place-items: center; border: 2px solid #111; border-radius: 50%; font-style: normal; font-weight: 900; color: #111; background: #fff; }
 .hd-how-games { display: grid; gap: 6px; margin: 4px 0 10px; }
 .hd-how-game { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; align-items: center; text-align: left; padding: 6px; background: #f6f1e8; border: 2px solid #111; cursor: pointer; color: #111; }
@@ -130,7 +130,7 @@
 /* a short or wide screen gets a slim banner so the form fits without scrolling */
 .hd-hero { min-height: 200px; }
 @media (max-height: 760px), (min-width: 820px) {
-  .hd-hero { min-height: 104px; padding-bottom: 8px; background-position: center 28%; }
+  .hd-hero { min-height: 104px; padding-bottom: 8px; background-position: center 49%; }
   .hd-hero .hd-word { font-size: 34px; }
   .hd-hero .hd-hero-sub { margin-top: 8px; padding: 4px 8px; }
   .hd-tabs button { padding: 10px 0 8px; }
@@ -154,12 +154,13 @@
   .hd-list > .hd-label, .hd-list > .hd-empty { grid-column: 1 / -1; }
   .hd-grid { grid-template-columns: repeat(5, 1fr); gap: 10px; }
   .hd-tile .hd-art { aspect-ratio: 16 / 9; margin-bottom: 4px; }
-  .hd-how section { margin-left: 0; margin-right: 0; }
+  .hd-how section { margin-left: auto; margin-right: auto; }
+  .hd-how > .hd-how-head { margin-left: auto; margin-right: auto; }
 }
 @media (max-width: 819px) { .hd-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; } .hd-tile .hd-art { aspect-ratio: 1 / 1; } .hd-tile-name { font-size: 13px; } .hd-tile-tag { font-size: 9px; letter-spacing: .06em; } }
 .hd-tile { padding: 4px 4px 6px; gap: 1px; }
 .hd-tile-name { padding: 0 2px; }
-@media (min-width: 820px) { .hd-hero { background: linear-gradient(90deg, rgba(11, 11, 13, .94) 0, rgba(11, 11, 13, .94) 34%, rgba(11, 11, 13, 0) 58%), url(/party-art/title.webp) 100% 61% / 64% auto no-repeat, var(--red, #e5161d); } }
+@media (min-width: 820px) { .hd-hero { background: linear-gradient(90deg, rgba(11, 11, 13, .94) 0, rgba(11, 11, 13, .94) 34%, rgba(11, 11, 13, 0) 58%), url(/party-art/anime/title.webp) 100% 61% / 64% auto no-repeat, var(--red, #e5161d); } }
 @media (min-width: 820px) and (min-height: 720px) { .hd-hero { min-height: 168px; } .hd-hero .hd-word { font-size: 44px; } }
 .hd-stepper span b, .hd-toggle span b { white-space: nowrap; }
 .hd-stepper small { white-space: normal; line-height: 1.2; }

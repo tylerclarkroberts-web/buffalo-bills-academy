@@ -1,19 +1,36 @@
-// Painted art for THE GFR Party: generated in the house anime style, upscaled with Real-ESRGAN on the build box and
-// shipped as webp under /party-art. Nothing here is fetched until a screen asks for it (lazy per screen).
+// Painted art for THE GFR Party: generated in the house anime style, converted to webp by scripts/party-art.mjs and
+// shipped under /party-art. Nothing here is fetched until a screen asks for it (lazy per screen).
 //
 // The cast: 18 painted cowpokes, a 3 x 6 grid of skin (light / medium / deep) by hair (dark short, silver short,
 // bearded, dark long, light long, bald or buzzed). A player's avatar traits pick the cell, so the same person always
 // gets the same portrait; anyone whose traits do not fit cleanly still lands on one deterministic cell. Connor and
 // Breiden (and Holly) have bespoke portraits.
 import { traitsOf } from './anime.js';
+import { cleanPick, DEFAULT_PICK } from '../../../../server/party/roster.js';
 
 const BASE = '/party-art';
+const ANIME_DIR = `${BASE}/anime`;
+const set = (kind, ids, suffix = '') => Object.fromEntries(ids.map((id) => [id, `${ANIME_DIR}/${kind}-${id}${suffix}.webp`]));
+/** The anime set: everything under /party-art/anime, one file per id (backgrounds also get a small -lo twin). */
+const BG_IDS = ['quickdraw', 'lasso', 'derby', 'minecart', 'smoke', 'whack', 'jar', 'tumble', 'bottles', 'chili', 'cowmilk', 'spank', 'holly', 'vespa', 'keetch', 'allout-bg', 'finale-bg'];
+const EV_IDS = ['calhoun', 'acid', 'charity', 'faun', 'flood', 'foreman', 'heeshee', 'stampede', 'tumbleweed'];
+const ANIME = {
+  board: `${ANIME_DIR}/board.webp`, boardLo: `${ANIME_DIR}/board-lo.webp`,
+  bg: set('bg', BG_IDS), bgLo: set('bg', BG_IDS, '-lo'),
+  ev: set('ev', EV_IDS),
+  cast: set('cast', [
+    'L1', 'L2', 'L3', 'L4', 'L5', 'L6',
+    'M1', 'M2', 'M3', 'M4', 'M5', 'M6',
+    'D1', 'D2', 'D3', 'D4', 'D5', 'D6',
+    'breiden', 'connor', 'holly',
+  ]),
+};
 export const ART = {
-  title: `${BASE}/title.webp`,
-  board: `${BASE}/board-map.webp`, boardLo: `${BASE}/board-map-lo.webp`,
-  bg: (id) => `${BASE}/bg/${id}.webp`, bgLo: (id) => `${BASE}/bg/${id}-lo.webp`,
-  ev: (id) => `${BASE}/ev/${id}.webp`,
-  cast: (k) => `${BASE}/cast/${k}.webp`, head: (k) => `${BASE}/cast/${k}-head.webp`,
+  title: `${ANIME_DIR}/title.webp`,
+  board: ANIME.board, boardLo: ANIME.boardLo,
+  bg: (id) => ANIME.bg[id] || `${BASE}/bg/${id}.webp`, bgLo: (id) => ANIME.bgLo[id] || `${BASE}/bg/${id}-lo.webp`,
+  ev: (id) => ANIME.ev[id] || `${BASE}/ev/${id}.webp`,
+  cast: (k) => ANIME.cast[k] || `${BASE}/cast/${k}.webp`, head: (k) => ANIME.cast[k] || `${BASE}/cast/${k}-head.webp`,
   bug: (plan) => `${BASE}/bugs/${plan}.webp`,
 };
 /** Mini games that have a painted background (all 15). */
@@ -62,6 +79,20 @@ export function castTable(people) {
 }
 /** Head-chip URL for a person. */
 export const headOf = (person) => ART.head(castOf(person));
+/** Transparent character paintings for the lobby picker, board, cut-ins and mini-game sprites. */
+export const CHARS = `${BASE}/chars`;
+/**
+ * What a seat looks like: a picked character wins over the cast cell. `me` is today's behaviour (your own painted
+ * portrait), `bug` hands the seat to your partner bug, and a named character uses its own painting when one exists.
+ * `src` is the head chip and `full` the whole portrait (cut-ins, the finale); either is null when nothing is painted.
+ */
+export function lookOf(person) {
+  const pick = cleanPick(person?.pick) || DEFAULT_PICK;
+  if (pick === 'me') { const k = castOf(person); return { kind: 'me', pick, src: ART.head(k), full: ART.cast(k) }; }
+  if (pick === 'bug') return { kind: 'bug', pick, src: null, full: null };
+  const painting = `${CHARS}/${pick}.webp`;
+  return { kind: 'char', pick, src: painting, full: painting };
+}
 
 // ---------------------------------------------------------------- image cache (canvas use)
 const cache = new Map();
@@ -110,12 +141,14 @@ export function paintedBug(plan, col, size) {
   const t = document.createElement('canvas'); t.width = t.height = S; const tx = t.getContext('2d');
   tx.drawImage(im, pad, pad, S - 2 * pad, S - 2 * pad);
   tx.globalCompositeOperation = 'multiply'; tx.fillStyle = col; tx.fillRect(0, 0, S, S);
+  tx.fillStyle = '#a7a1be';
+  tx.beginPath(); tx.moveTo(S * 0.7, 0); tx.lineTo(S, 0); tx.lineTo(S, S); tx.lineTo(S * 0.35, S); tx.closePath(); tx.fill();
   tx.globalCompositeOperation = 'destination-in'; tx.drawImage(im, pad, pad, S - 2 * pad, S - 2 * pad);
   // rim: the silhouette in paper, nudged round 8 ways, under the tinted bug
   c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   const sil = document.createElement('canvas'); sil.width = sil.height = S; const sx = sil.getContext('2d');
   sx.drawImage(im, pad, pad, S - 2 * pad, S - 2 * pad); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#fff'; sx.fillRect(0, 0, S, S);
-  const r = Math.max(1.5, S * 0.022);
+  const r = Math.max(1.25, S * 0.018);
   for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; x.drawImage(sil, Math.cos(a) * r, Math.sin(a) * r); }
   x.drawImage(t, 0, 0);
   c.size = sb; bugCache.set(key, c);

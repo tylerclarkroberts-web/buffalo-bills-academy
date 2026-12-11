@@ -50,19 +50,56 @@ export function create({ w, h, seed, me, juice: J }) {
     if (g.blown > 0) { for (let i = 0; i < 6; i++) { const a = g.t * 2 + i; ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(cx + Math.sin(a) * hs * 0.5, headY - hs * 0.8 - ((g.t * 80 + i * 30) % 90), 10 + i, 0, TAU); ctx.fill(); } }
     // the bowl, emptying as you go
     const by = ty + h * 0.08, bw = w * 0.5, fill = 1 - g.bowl / 12;
-    ctx.fillStyle = '#8a1a10'; ctx.beginPath(); ctx.ellipse(cx, by - 8 + (1 - fill) * 14, bw * 0.43, bw * 0.12, 0, 0, TAU); ctx.fill();
-    for (const p of g.peppers) if (p.y < fill) { ctx.fillStyle = '#e0453a'; ctx.save(); ctx.translate(cx + (p.x - 0.5) * bw * 0.6, by - 8 + (1 - fill) * 14 + (p.y - 0.5) * 12); ctx.rotate(p.a); ctx.fillRect(-6, -2, 12, 4); ctx.restore(); }
-    ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(cx, by - 10, bw / 2, bw * 0.14, 0, Math.PI, 0, true); ctx.lineTo(cx + bw * 0.38, by + bw * 0.22); ctx.lineTo(cx - bw * 0.38, by + bw * 0.22); ctx.closePath(); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3.5; ctx.stroke();
-    ctx.fillStyle = PAL.red; ctx.fillRect(cx - bw * 0.42, by + 4, bw * 0.84, 7); ctx.fillStyle = PAL.ink; ctx.fillRect(cx - bw * 0.42, by + 11, bw * 0.84, 2);
-    // the spoon going to your mouth
+    const lip = by - 10, bowlHeight = bw * 0.22;
+    ctx.beginPath(); ctx.ellipse(cx + 4, by + bowlHeight + 2, bw * 0.46, bw * 0.065, 0, 0, TAU);
+    ctx.fillStyle = 'rgba(38,15,24,.65)'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, lip, bw / 2, bw * 0.14, 0, 0, TAU);
+    ctx.fillStyle = '#581624'; ctx.fill(); ctx.strokeStyle = '#341425'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.save(); ctx.clip();
+    const stewY = lip + (1 - fill) * bw * 0.14;
+    ctx.fillStyle = '#bd4627'; ctx.beginPath(); ctx.ellipse(cx, stewY, bw * 0.46, bw * 0.12, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#ef8950'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(cx, stewY, bw * 0.42, bw * 0.092, 0, 3.25, 5.75); ctx.stroke();
+    for (const p of g.peppers) {
+      if (p.y >= fill) continue;
+      ctx.save(); ctx.translate(cx + (p.x - 0.5) * bw * 0.6, stewY + (p.y - 0.5) * 12); ctx.rotate(p.a);
+      ctx.beginPath(); ctx.moveTo(-8, 3); ctx.quadraticCurveTo(-2, 3, 0, -2); ctx.quadraticCurveTo(5, -6, 8, -1);
+      ctx.quadraticCurveTo(4, 7, -8, 3); ctx.closePath();
+      ctx.fillStyle = '#f34231'; ctx.strokeStyle = '#652022'; ctx.lineWidth = 1.2; ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(7, -2); ctx.lineTo(10, -4); ctx.strokeStyle = '#c3d18a'; ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(cx, lip, bw / 2, bw * 0.14, 0, Math.PI, 0, true);
+    ctx.quadraticCurveTo(cx + bw * 0.43, by + bowlHeight, cx + bw * 0.32, by + bowlHeight);
+    ctx.lineTo(cx - bw * 0.32, by + bowlHeight); ctx.quadraticCurveTo(cx - bw * 0.43, by + bowlHeight, cx - bw / 2, lip);
+    ctx.closePath();
+    ctx.fillStyle = '#c17c53'; ctx.strokeStyle = '#341425'; ctx.lineWidth = 4; ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.clip();
+    ctx.beginPath(); ctx.moveTo(cx - bw * 0.54, lip); ctx.quadraticCurveTo(cx, by + bowlHeight, cx + bw * 0.52, lip);
+    ctx.lineTo(cx + bw * 0.52, lip + 8); ctx.quadraticCurveTo(cx, by + bowlHeight + 12, cx - bw * 0.54, lip + 8); ctx.closePath();
+    ctx.fillStyle = '#ffdeaa'; ctx.fill();
+    ctx.fillStyle = '#8f4241'; ctx.fillRect(cx - bw * 0.5, by + bowlHeight * 0.8, bw, bowlHeight * 0.2);
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(cx, lip, bw / 2, bw * 0.14, 0, 0, TAU);
+    ctx.strokeStyle = '#ffe0b0'; ctx.lineWidth = 2.5; ctx.stroke();
+    // The spoon moves along the original bite animation.
     const k = ease.out(g.spoon), sx = cx + bw * 0.3 - k * bw * 0.25, sy = by - 20 - k * (by - headY - hs * 0.05);
-    ctx.strokeStyle = '#9aa0a6'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 50, sy + 50 - k * 20); ctx.stroke(); ctx.lineCap = 'butt';
-    ctx.fillStyle = '#9aa0a6'; ctx.beginPath(); ctx.ellipse(sx, sy, 12, 8, -0.6, 0, TAU); ctx.fill(); if (g.spoon > 0.2) { ctx.fillStyle = '#7a3a1a'; ctx.beginPath(); ctx.ellipse(sx, sy - 1, 8, 5, -0.6, 0, TAU); ctx.fill(); }
+    ctx.save(); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 50, sy + 50 - k * 20);
+    ctx.strokeStyle = '#342137'; ctx.lineWidth = 9; ctx.stroke(); ctx.strokeStyle = '#b4a8aa'; ctx.lineWidth = 5; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(sx, sy, 12, 8, -0.6, 0, TAU);
+    ctx.fillStyle = '#e0ccd0'; ctx.strokeStyle = '#342137'; ctx.lineWidth = 2.5; ctx.fill(); ctx.stroke();
+    if (g.spoon > 0.2) { ctx.fillStyle = '#ab402b'; ctx.beginPath(); ctx.ellipse(sx, sy - 1, 8, 5, -0.6, 0, TAU); ctx.fill(); }
+    ctx.restore();
     // thermometer
     const tx = w - 34, t0 = h * 0.22, t1 = h * 0.58;
-    ctx.fillStyle = PAL.cream; roundRect(ctx, tx - 12, t0 - 6, 24, t1 - t0 + 22, 12); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3.5; ctx.stroke();
-    const hh = (t1 - t0) * clamp(heat, 0, 1); const col = heat > 0.8 ? '#e5161d' : heat > 0.5 ? '#ff6a1c' : '#ff9f1c';
-    ctx.fillStyle = col; roundRect(ctx, tx - 6, t1 - hh, 12, hh + 6, 6); ctx.fill(); ctx.beginPath(); ctx.arc(tx, t1 + 10, 13, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.stroke();
+    ctx.fillStyle = '#30223a'; roundRect(ctx, tx - 12, t0 - 6, 24, t1 - t0 + 22, 12);
+    ctx.fill(); ctx.strokeStyle = '#ffd4a5'; ctx.lineWidth = 2.5; ctx.stroke();
+    const hh = (t1 - t0) * clamp(heat, 0, 1), col = heat > 0.8 ? '#f14938' : heat > 0.5 ? '#ff783b' : '#ffba52';
+    ctx.fillStyle = col; roundRect(ctx, tx - 6, t1 - hh, 12, hh + 6, 6); ctx.fill();
+    ctx.beginPath(); ctx.arc(tx, t1 + 10, 13, 0, TAU); ctx.fill(); ctx.strokeStyle = '#2f1830'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff0b8'; ctx.beginPath(); ctx.ellipse(tx - 3, t1 + 7, 3, 4, 0.35, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#ffe0b2';
+    for (let i = 1; i < 5; i++) ctx.fillRect(tx - 9, t0 + (t1 - t0) * i / 5, 6, 1.5);
     plate(ctx, tx - 18, t0 + 4, 'HOT', { size: 10, align: 'right' });
     if (g.blown > 0) { shout(ctx, `COOLING OFF… ${Math.ceil(g.blown)}`, cx, h * 0.58, h * 0.034, { fill: PAL.cream, shadow: PAL.ink }); }
   };

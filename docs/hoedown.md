@@ -1,6 +1,6 @@
 # Hoedown (party board)
 
-Mario Party style board game on the board **Dead Bug Gulch**. 2–4 seats (CPU fill allowed), 6/10/15 rounds, async with 24-hour turns.
+Mario Party style board game on the board **Dead Bug Gulch**. The plan for what's next is in [gfr-party-roadmap.md](gfr-party-roadmap.md). 2–4 seats (CPU fill allowed), 6/10/15 rounds, async with 24-hour turns.
 
 ## Code map
 - `server/party/rules.js`: pure, seeded game rules (board graph, spaces, items, events, buckle, bonuses). Every rule change is a push to `g.feed`; turn-end/minigame/mg-result/finale events carry a `snap` for client playback.

@@ -47,19 +47,43 @@ export function create({ w, h, seed, me, juice: J }) {
     const camY = g.dist * 2.2; // px per cm scrolled
     const painted = paintBg(ctx, 'derby', w, h, { dim: 0.2 });
     if (!painted) { ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); }
-    // the track: lanes of raked dirt, chalk lines, distance boards every metre (glazed over the painting when it is there)
-    for (let i = 0; i < lanes; i++) { ctx.fillStyle = i === myLane ? (painted ? 'rgba(60,8,14,.55)' : '#2a0f12') : painted ? (i % 2 ? 'rgba(11,11,13,.45)' : 'rgba(11,11,13,.3)') : i % 2 ? '#18181c' : '#141418'; ctx.fillRect(i * laneW, 0, laneW, h); }
+    // A dark lane bed gives the bugs a readable silhouette over the painted dirt.
+    for (let i = 0; i < lanes; i++) {
+      ctx.fillStyle = i === myLane ? (painted ? 'rgba(87,25,26,.57)' : '#3c2027') : painted ? (i % 2 ? 'rgba(18,14,27,.48)' : 'rgba(18,14,27,.32)') : i % 2 ? '#211b2c' : '#181523';
+      ctx.fillRect(i * laneW, 0, laneW, h);
+    }
     halftone(ctx, myLane * laneW, 0, laneW, h, { color: PAL.red, gap: 9, max: 2.4, min: 0.3, dir: 'up', alpha: 0.35 });
-    ctx.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 1; i < lanes; i++) ctx.fillRect(i * laneW - 1, 0, 2, h);
-    const off = camY % 40; ctx.fillStyle = 'rgba(255,255,255,.05)'; for (let y = -40 + off; y < h; y += 40) for (let i = 0; i < lanes; i++) ctx.fillRect(i * laneW + 8, y, laneW - 16, 2);
+    for (let i = 1; i < lanes; i++) {
+      ctx.fillStyle = 'rgba(22,13,25,.85)'; ctx.fillRect(i * laneW - 2, 0, 4, h);
+      ctx.fillStyle = 'rgba(255,221,166,.7)'; ctx.fillRect(i * laneW - 1, 0, 2, h);
+    }
+    const off = camY % 40;
+    for (let y = -40 + off; y < h; y += 40) {
+      ctx.strokeStyle = 'rgba(255,221,166,.24)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(laneW * 1.36, y + 5); ctx.lineTo(laneW * 1.5, y); ctx.lineTo(laneW * 1.64, y + 5); ctx.stroke();
+    }
     const baseY = h * 0.58, metre = 100 * 2.2;
-    for (let m = Math.floor(g.dist / 100) - 1; m < g.dist / 100 + 4; m++) { if (m < 0) continue; const y = baseY - (m * metre - camY); if (y < -20 || y > h) continue; ctx.fillStyle = PAL.red; ctx.fillRect(0, y, w, 3); ctx.fillStyle = PAL.cream; ctx.fillRect(0, y + 3, w, 1); plate(ctx, w - 6, y - 10, `${m} m`, { size: 10, align: 'right', bg: PAL.cream }); }
+    for (let m = Math.floor(g.dist / 100) - 1; m < g.dist / 100 + 4; m++) {
+      if (m < 0) continue;
+      const y = baseY - (m * metre - camY);
+      if (y < -20 || y > h) continue;
+      ctx.fillStyle = '#211426'; ctx.fillRect(0, y - 2, w, 8);
+      ctx.fillStyle = '#ba3330'; ctx.fillRect(0, y, w, 4);
+      ctx.fillStyle = '#ffd9a0';
+      for (let x = 0; x < w; x += 20) ctx.fillRect(x, y, 10, 4);
+      plate(ctx, w - 6, y - 10, `${m} m`, { size: 10, align: 'right', bg: PAL.cream });
+    }
     // pacers
     for (const p of pacers) { const y = baseY - (p.d * 2.2 - camY); if (y < -60 || y > h + 60) continue; const x = p.lane * laneW + laneW / 2; ctx.globalAlpha = 0.85; drawBug(ctx, p.sp ? { sp: p.sp } : null, x, y, 46, -Math.PI / 2, { t: g.t * (p.speed / 60) }); ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '700 10px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(p.name.toUpperCase(), x, y + 38); }
     // your bug, big, with speed lines
     const x = myLane * laneW + laneW / 2, sp = clamp(g.vel / 300, 0, 1);
     if (sp > 0.3) { ctx.strokeStyle = `rgba(255,248,234,${sp * 0.6})`; ctx.lineWidth = 2; for (let i = 0; i < 5; i++) { const lx = x - 26 + i * 13, ly = baseY + 40 + ((g.t * 600 + i * 37) % 60); ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly + 18 * sp); ctx.stroke(); } }
-    if (g.flow >= 1) { ctx.fillStyle = 'rgba(229,22,29,.35)'; ctx.beginPath(); ctx.ellipse(x, baseY, 46, 58, 0, 0, TAU); ctx.fill(); }
+    if (g.flow >= 1) {
+      ctx.fillStyle = 'rgba(168,47,34,.4)'; ctx.beginPath(); ctx.ellipse(x, baseY, 46, 58, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#ffcb77'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - 35, baseY + 28); ctx.lineTo(x - 31, baseY - 16); ctx.lineTo(x - 18, baseY - 36);
+      ctx.moveTo(x + 35, baseY + 28); ctx.lineTo(x + 31, baseY - 16); ctx.lineTo(x + 18, baseY - 36); ctx.stroke();
+    }
     ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.beginPath(); ctx.ellipse(x, baseY + 30, 26, 8, 0, 0, TAU); ctx.fill();
     drawBug(ctx, me.bug, x, baseY, 74, -Math.PI / 2 + (g.trip ? Math.sin(g.t * 40) * 0.5 : 0), { t: g.legs, squash: g.trip ? 0.6 : 0 });
     plate(ctx, x, baseY + 56, me.bug?.name || 'Your bug', { size: 11, bg: PAL.red });
