@@ -3,7 +3,7 @@
 //
 // The old slider ran in a straight line from the minimum raise to all-in. With a 5,000 stack on a phone that is
 // about 25 chips per pixel, so "raise to 45" was impossible to hit. Here the slider is curved: most of its travel
-// covers the small sizes, and the − / + buttons move one small blind (or one big blind) at a time.
+// covers the small sizes, and the − / + buttons snap to multiples of their displayed step.
 
 export const SLIDER_MAX = 1000;
 
