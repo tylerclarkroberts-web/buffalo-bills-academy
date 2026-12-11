@@ -25,6 +25,7 @@ import { danceId } from './engine/dances.js';
 import { cents } from './accounts.js';
 import { healthOf } from './barn.js';
 import { cleanVariety } from './engine/variety.js';
+import { lungeAim, LUNGE } from './engine/chimera.js';
 
 export const PVP = {
   staleMs: 4000,            // a miner who has not reported in this long is not in the tunnels as far as anyone can tell
@@ -77,6 +78,7 @@ export class Pvp {
     this.presence = new Map(); // playerId -> { shiftId, key, x, y, yaw, at, startedAt, seen: Map(otherId -> at), notice }
     this.battles = new Map();  // battleId -> battle (memory only: a restart mid-battle ends it with no spoils)
     this.inBattle = new Map(); // playerId -> battleId
+    this.lungedAt = new Map(); // playerId -> when their Chimera Pickaxe last lunged (memory only: a restart forgives the cooldown)
     this.alive = new Map();    // playerId -> when the server last heard from their page (memory only)
     this.bootAt = this.now();  // after a restart nobody has been heard yet: the idle clock starts here, not at the shift's start
     this.idleCheckedAt = -Infinity;
@@ -144,6 +146,23 @@ export class Pvp {
     if (this.shield(a) || this.shield(b) || this.cooling(a, b)) return false;
     const { grid } = this.mazeAt(A.key);
     return touching(A, B) && behind(B, A) && !this.aware(b, a) && lineOfSight(grid, A, B);
+  }
+  /** A Chimera Pickaxe on this miner's shift (server/engine/chimera.js), or null. */
+  chimeraOf(id) { return this.shiftOf(id)?.chimera || null; }
+  lungeCooldown(id) { return Math.max(0, (this.lungedAt.get(id) ?? -Infinity) + LUNGE.cooldownMs - this.now()); }
+  /**
+   * Could `a`'s Chimera Pickaxe lunge at `b` this instant? The same shields, truce and fairness as an ambush, but from
+   * further off and from any side: `b` only has to be roughly where `a` is looking, with open tunnel all the way.
+   * Returns the landing spot, or null.
+   */
+  canLunge(a, b) {
+    if (!this.chimeraOf(a) || this.lungeCooldown(a) > 0) return null;
+    const A = this.fresh(a), B = this.fresh(b);
+    if (!A || !B || A.key !== B.key || a === b) return null;
+    if (this.inBattle.has(a) || this.inBattle.has(b)) return null;
+    if (this.shield(a) || this.shield(b) || this.cooling(a, b)) return null;
+    const aim = lungeAim(this.mazeAt(A.key).grid, A, B);
+    return aim.ok ? aim : null;
   }
   canBattle(a, b) {
     const A = this.fresh(a), B = this.fresh(b);
@@ -228,12 +247,16 @@ export class Pvp {
         bug: this.bugOf(oid, false), shield: this.shield(oid), cooling: this.cooling(player.id, oid), dance: o.dance || null };
     });
     const target = others.find((o) => this.canAmbush(player.id, o.id));
+    const chimera = this.chimeraOf(player.id);
+    // the lunge's lock-on: the nearest miner it could reach right now (a plain backstab, when there is one, comes first)
+    const lunge = chimera && !target ? others.map((o) => ({ o, aim: this.canLunge(player.id, o.id) })).filter((x) => x.aim).sort((x, y) => x.aim.distance - y.aim.distance)[0] || null : null;
     const notice = pr?.notice || null; if (pr) pr.notice = null;
     const bid = this.inBattle.get(player.id) || pr?.lastBattle;
     const battle = bid && this.battles.has(bid) ? this.battleView(this.battles.get(bid), player.id, have) : null;
     const shift = this.shiftOf(player.id), wilds = this.wildsFor(shift, player.id);
     const canFightWild = !this.bugLost(player.id) && wilds.length > 0 && !this.fights.fightOf(player.id) && (!!this.bugOf(player.id, false) || (this.barn?.bugs?.(player.id) || []).some((pen) => this.fit(pen))); // the partner (an egg due to hatch counts), or any other bug of theirs
-    return { serverNow: this.now(), others, wilds, canFightWild, ambush: target ? { id: target.id, name: target.name } : null, shield: this.shield(player.id), dance: pr?.dance || null,
+    return { serverNow: this.now(), others, wilds, canFightWild, ambush: target ? { id: target.id, name: target.name } : null,
+      ...(chimera ? { chimera: { cooldownMs: this.lungeCooldown(player.id) }, lunge: lunge ? { id: lunge.o.id, name: lunge.o.name, x: lunge.o.x, y: lunge.o.y, distance: Math.round(lunge.aim.distance * 100) / 100 } : null } : {}), shield: this.shield(player.id), dance: pr?.dance || null,
       ...(shift?.egg ? { egg: this.mines.eggAvailable(shift, player.id) } : {}),
       ...(shift ? { bugFainted: this.mines.guideDown(player.id), ...this.guideHp(player.id) } : {}), // the guide went down in a fight: the page takes it off the job
       ...(snap ? { snap: { x: pr.x, y: pr.y } } : {}), ...(battle ? { battle } : {}),
@@ -261,6 +284,29 @@ export class Pvp {
     const rec = this.raid('ambush', player.id, target);
     const state = this.mines.stateFor(player);
     return { raid: this.publicRaid(rec), ...(state || {}) };
+  }
+
+  /**
+   * The Chimera Pickaxe's lunge: you cover the gap in a blink and it counts as an ambush (the same raid, the same
+   * cash, acid and fossil rules). The server moves you to where you land, so the next heartbeat agrees. A lunge with
+   * nobody in reach is refused and still costs nothing; one that connects starts the cooldown.
+   */
+  lunge(player, body = {}) {
+    this.sweep();
+    const target = String(body.target || ''), shift = this.shiftOf(player.id);
+    if (!shift || shift.id !== String(body.shiftId || '')) throw new GameError('That shift is not yours or already ended.', 409);
+    if (!shift.chimera) throw new GameError('Your pick is just a pick.', 409);
+    if (target === player.id) throw new GameError('The pick looks at you. You look at the pick. No.', 400);
+    const left = this.lungeCooldown(player.id);
+    if (left > 0) { const e = new GameError('The pick is still catching its breath.', 429); e.retryMs = left; throw e; }
+    const aim = this.canLunge(player.id, target);
+    if (!aim) throw new GameError('It lunges at nothing. They are not where you need them to be.', 409);
+    const me = this.presence.get(player.id);
+    me.x = aim.to.x; me.y = aim.to.y; me.at = this.now();
+    this.lungedAt.set(player.id, this.now());
+    const rec = this.raid('ambush', player.id, target);
+    const state = this.mines.stateFor(player);
+    return { raid: { ...this.publicRaid(rec), lunge: true }, landed: { x: aim.to.x, y: aim.to.y }, cooldownMs: LUNGE.cooldownMs, ...(state || {}) };
   }
 
   // ----- bug battles -----

@@ -14,6 +14,8 @@ import { Foreman } from './foreman.js';
 import { isPhoneRequest } from './foremanTyping.js';
 /** A phone, from the request itself (client hint or User-Agent), for the Foreman's temporary phone pace. */
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
+import { migrateFirstChimera } from './chimeraMigration.js';
+import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
@@ -170,6 +172,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const mig = mines.migrateHeesheeSteals();
     if (mig.activeStolen || mig.stamped) console.log('[heeshee] mid-shift steals', mig);
   } catch (e) { console.error('[heeshee] migrate', e); }
+  try {
+    const done = migrateFirstChimera({ store: service.store, barn, foreman, now: service.now });
+    if (!done.skipped) console.log('[chimera] first pick', done);
+  } catch (e) { console.error('[chimera] migrate', e); }
   try {
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
@@ -549,6 +555,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // v71: the shared daily mine (server/pvp.js). The browser reports its position; the server decides who saw whom.
   api.post('/mines/pvp/tick', needPlayer, wrap((req) => pvp.tick(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/ambush', needPlayer, wrap((req) => pvp.ambush(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/lunge', needPlayer, wrap((req) => pvp.lunge(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/move', needPlayer, wrap((req) => pvp.move(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/wild', needPlayer, wrap((req) => pvp.meetWild(accounts.ensure(req.player), req.body || {}))); // walked up to a wild bug
   api.post('/mines/pvp/saw', needPlayer, wrap((req) => pvp.sawWild(req.player, req.body || {}))); // caught sight of a wild bug: one for the Bugdex
@@ -688,6 +695,21 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       } catch (e) { bug = { error: String(e.message || e) }; }
     }
     return { force: mines.heesheeForce, bug };
+  }));
+  // The Chimera Pickaxe for the e2e: {purpleMs} makes the partner due and puts purple acid that many ms into each shift;
+  // {fuse: true} fuses the partner now; {clear: true} empties the pick and stops the purple. DEV_LOGIN only; never in production.
+  if (barnTest) api.post('/dev/chimera', needPlayer, wrap((req) => {
+    const id = req.player.id, b = req.body || {};
+    if (b.clear) { delete barn.doc.chimera[id]; barn.save(); mines.purpleForce = null; return { chimera: null }; }
+    if (barn.doc.pens[id]?.stage !== 'creature') {
+      try { barn.layEgg(id); } catch { /* already has an egg or a bug */ }
+      const pen = barn.doc.pens[id];
+      if (pen?.stage === 'egg' && barn.hatchIfDue(id, pen, (pen.hatchAt || service.now()) + 1)) barn.save();
+    }
+    if (b.purpleMs === 0) mines.purpleForce = null;
+    if (Number(b.purpleMs) > 0) { const pen = barn.doc.pens[id]; if (pen?.stage === 'creature') { pen.xp = Math.max(pen.xp || 0, xpFor(11)); barn.save(); } mines.purpleForce = Number(b.purpleMs); }
+    const fused = b.fuse ? barn.fuseChimera(id) : null;
+    return { chimera: fused || mines.chimera(id), purpleMs: mines.purpleForce };
   }));
   if (barnTest) api.post('/dev/holdem-rig', needPlayer, wrap((req) => {
     const deck = req.body?.deck;

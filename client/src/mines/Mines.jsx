@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import Bout, { mergeFight } from '../barn/Bout.jsx';
 import BugCard from '../barn/BugCard.jsx';
 import { keptOf, keptLine } from '../barn/evoBadge.js';
-import { createPvpClient, minerHint, pvpAmbush, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
+import { createPvpClient, minerHint, pvpAmbush, pvpLunge, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
+import { LUNGE, lungeAim, CHIMERA_MINE_MULT, CHIMERA_SWING_MULT } from '../../../server/engine/chimera.js';
 import { isElHaloActive } from '../modes/store.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { combatStats } from '../../../server/engine/bug-combat.js';
@@ -240,6 +241,7 @@ export default function Mines() {
   const [shift, setShift] = useState(null);
   const [result, setResult] = useState(null);
   const [sick, setSick] = useState(null); // the partner drank purple acid: its name and what the shift still paid
+  const [fused, setFused] = useState(null); // ...on a Heeshee shift: it went into the pick (the Chimera Pickaxe)
   const [err, setErr] = useState('');
   const [starting, setStarting] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -262,6 +264,10 @@ export default function Mines() {
   useEffect(() => { if (me) api('GET', '/mines/foreman').then((v) => v?.pending && setLecture(v.pending)).catch(() => {}); }, [!!me]);
   useEffect(() => { if (phase === 'result') rememberMineReceipt(me?.id, result?.shiftId); }, [phase, me?.id, result?.shiftId]);
   function complete(v, toSurface = false) {
+    if (v.chimera) { // it drank the purple acid with the Heeshee about: it is the pick now
+      rememberMineReceipt(me?.id, v.result?.shiftId);
+      setFused({ ...v.chimera, result: v.result || null }); setPhase('chimera'); refreshSession(); return;
+    }
     if (v.sick || v.taken) { // whichever way the shift ended, this comes first
       rememberMineReceipt(me?.id, v.result?.shiftId);
       setSick({ name: v.sick || v.taken, taken: !!v.taken, result: v.result || null }); setPhase('sick'); refreshSession(); return;
@@ -341,6 +347,7 @@ export default function Mines() {
         {phase === 'intro' && <Intro me={me} loading={loading} onStart={start} starting={starting} office={office} open={open} going={going} onShaft={setShaft} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
+        {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); api('GET', '/mines/office').then(setOffice).catch(() => {}); }} />}
         {phase === 'result' && result && <Result r={result} onAgain={start} onLeave={leave} starting={starting} fare={going?.fare} />}
       </div>
       {lecture && <Foreman key={lecture.id} pending={lecture} sound={sound} onDone={() => { setLecture(null); if (lecture.reason === 'paid') navigate('/'); else if (lecture.reason !== 'heeshee') setPhase('intro'); }} />}
@@ -402,6 +409,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
     <div className="m-go">
       {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
       {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady, p?.level)}</p>}
+      {office?.chimera && <p className="m-chimera-office" data-test="mine-chimera" style={{ '--chimera-vein': office.chimera.tint?.vein, '--chimera-eye': office.chimera.tint?.eye }}><b>⛏ CHIMERA PICKAXE</b> · {String(office.chimera.name).toUpperCase()} LIVES IN IT · {CHIMERA_MINE_MULT}× MINING · LUNGE</p>}
       {p && !office?.heesheeHold?.alone && (
         <div className="m-partner" data-test="mine-partner">
           <span><button type="button" className="m-link" onClick={() => navigate(`/barn?tab=gear${p.id ? `&bug=${p.id}` : ''}`)}>★ {p.name}</button> Lv {p.level} · {p.sick ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>DYING (BUG CENTER ►)</button> : p.taken ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>COLLECTED (BUG CENTER ►)</button> : p.fainted ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>FAINTED (BUG CENTER ►)</button> : `HP ${p.hp}/${p.maxHp}`}</span>
@@ -670,6 +678,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [otherMiners, setOtherMiners] = useState('');
   const [prey, setPrey] = useState(null);
   const preyRef = useRef(null);
+  // The Chimera Pickaxe's lunge (server/engine/chimera.js): who it has locked on to, and when it can go again.
+  const chimera = shift.chimera || null;
+  const [lungeTarget, setLungeTarget] = useState(null);
+  const lungeRef = useRef(null), lungeReadyAt = useRef(0), screechAt = useRef(0);
+  const screech = () => { const t = Date.now(); if (!chimera || t - screechAt.current < 900) return; screechAt.current = t; audio?.screech(); };
   const ambushBusy = useRef(false);
   const [battle, setBattle] = useState(null);
   const battleRef = useRef(null);
@@ -693,7 +706,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     const previous = bucketRef.current;
     bucketRef.current = state; setBucket(state); errorRef.current = null; setMineError(null);
     if (state.collected > previous.collected) {
-      audio?.chunk();
+      audio?.chunk(); screech(); // with the chimera, the pick shrieks as it bites
       if (darkRef.current && gate.current.roll(Date.now())) jump.current?.(); // a chunk of rock comes away, and something with it
     } else if (state.sucking && state.collected < previous.collected) {
       setLine(SUCK_LINE);
@@ -790,6 +803,12 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (stolenRef.current || shift.bugStolen) canFightWild.current = false;
     const p = ambushBusy.current ? null : v.ambush;
     if ((p?.id || null) !== (preyRef.current?.id || null)) { preyRef.current = p; setPrey(p); }
+    if (chimera) {
+      const l = ambushBusy.current || p ? null : v.lunge || null; // a plain backstab, when there is one, comes first
+      const was = lungeRef.current; lungeRef.current = l; // its latest spot, every beat
+      if ((l?.id || null) !== (was?.id || null)) setLungeTarget(l);
+      if (v.chimera?.cooldownMs > 0) lungeReadyAt.current = Math.max(lungeReadyAt.current, Date.now() + v.chimera.cooldownMs);
+    }
     if (v.snap && sceneRef.current) sceneRef.current.pos.set(v.snap.x * TILE, v.snap.y * TILE);
     setOtherMiners(minerHint(v, chartPosition(), maze.grid));
     if (v.battle) showBattle(v.battle);
@@ -833,6 +852,29 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (state.pools || state.result || Object.hasOwn(state, 'pending')) accept(state);
     } catch (e) { setLine(String(e.message || 'TOO LATE.').toUpperCase()); }
     finally { ambushBusy.current = false; }
+  };
+  /** SWING with a miner locked on: the pick drags you to them and it counts as an ambush. False when there is nobody to lunge at. */
+  const lunge = () => {
+    const target = lungeRef.current, s = sceneRef.current;
+    if (!chimera || !target || !s || ambushBusy.current || battleRef.current || closing.current || done.current || doomRef.current) return false;
+    if (Date.now() < lungeReadyAt.current) { setLine('THE PICK IS STILL CATCHING ITS BREATH.'); return true; }
+    ambushBusy.current = true; lungeRef.current = null; setLungeTarget(null);
+    const me = chartPosition(), drawn = s.miners?.map?.get(target.id), at = drawn ? { x: drawn.x / TILE, y: drawn.z / TILE } : target;
+    const aim = lungeAim(maze.grid, me, at);
+    const to = aim.ok ? aim.to : at;
+    const from = s.lungeTo(to.x, to.y, LUNGE.ms); audio?.lunge();
+    lungeReadyAt.current = Date.now() + LUNGE.cooldownMs;
+    pvpLunge(pvpSend, target.id).then((r) => {
+      const raid = r.raid;
+      if (r.landed) s.pos.set(r.landed.x * TILE, r.landed.y * TILE);
+      if (raid) { audio?.bonk(); audio?.screech({ vol: 0.55 }); setLine(`THE PICK GOT ${raid.loser.toUpperCase()}. +$${raid.cash}${raid.cashCapped ? ' (THEY HIT THEIR DAILY LOSS CAP)' : ''}, +${Math.floor(raid.gained)} ACID${raid.spilled ? ` (${Math.floor(raid.spilled)} SPILLED: BUCKET FULL)` : ''}.`); }
+      const { raid: _raid, landed: _l, cooldownMs: _c, ...state } = r; void _raid; void _l; void _c;
+      if (state.pools || state.result || Object.hasOwn(state, 'pending')) accept(state);
+    }).catch((e) => {
+      s.dash = null; s.pos.set(from.x, from.y); lungeReadyAt.current = e.status === 429 ? lungeReadyAt.current : Date.now() + 600; // a miss costs nothing but a moment
+      setLine(String(e.message || 'IT LUNGES AT NOTHING.').toUpperCase());
+    }).finally(() => { ambushBusy.current = false; pvp.current?.beat(); });
+    return true;
   };
   const battleMove = async (moves, extra) => { const b = battleRef.current; if (!b) return; try { showBattle((await pvpMove(pvpSend, b.id, moves, b.rounds.length, extra)).battle); } catch (e) { setLine(String(e.message).toUpperCase()); } };
   // Throw a jar at the wild bug: true if it held, false if it got out, or the server's reason for refusing.
@@ -1011,6 +1053,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (shift.purplePool) scene.addPurple(shift.purplePool, { calls: !!shift.purpleCalls });
     chart();
     if (me) scene.setSelf(me);
+    if (chimera) scene.setChimera(chimera); // the bug in the pick: it looks it, and swings three times as fast
     if (!bucketShift) scene.setAcid(vein.current.flowing);
     if (bucketShift) scene.setDeposits(shift.pools, shift.currentPoolId);
     if (eggRef.current) { if (eggLocation && Date.now() - shift.localStart < EGG_MS) scene.addEgg(eggLocation); else eggRef.current = null; }
@@ -1087,8 +1130,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       },
       // Space (or SWING on a phone): the pick goes round wherever you are. Up against an old-timer, it lands.
       swing: async () => {
-        const t = Date.now(); if (t - npcSwing.current < 320) return; npcSwing.current = t; // one swing at a time
+        const t = Date.now(); if (t - npcSwing.current < (chimera ? Math.round(320 / CHIMERA_SWING_MULT) : 320)) return; npcSwing.current = t; // one swing at a time (the chimera comes round three times as fast)
         if (mazodeActs.current?.swing()) return; // the Heeshee comes first
+        if (lunge()) return; // then a miner the chimera has locked on to
         const n = npcRef.current, lands = !!n && !(n.upAt > t);
         scene.hitNpc(lands ? n.id : null); if (lands) audio?.bonk(); else audio?.swish();
         if (!lands) return;
@@ -1296,7 +1340,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (mz?.phase === 'caught' && /^[1-9]$/.test(k)) return;
       if (/^[1-9]$/.test(k) && !e.metaKey && !e.ctrlKey && !e.altKey) { startDance(DANCES[Number(k) - 1].id); return; }
       if (danceRef.current && ['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) stopDance();
-      if (k === ' ' && (!nearRef.current || mazodeRef.current?.phase === 'chase')) { e.preventDefault(); if (danceRef.current) stopDance(); else npcActs.current?.swing(); return; } // away from the acid, Space swings the pick
+      if (k === ' ' && (!nearRef.current || mazodeRef.current?.phase === 'chase' || lungeRef.current)) { e.preventDefault(); if (danceRef.current) stopDance(); else npcActs.current?.swing(); return; } // away from the acid, Space swings the pick
       if (k === ' ' || k === 'enter') { if (!errorRef.current) hold(true); e.preventDefault(); return; }
       if (k.startsWith('arrow')) e.preventDefault();
       keys.add(k === 'shift' ? e.code : k); sync();
@@ -1508,7 +1552,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
-      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
+      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
       <div className="m-hud tr">
         <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
@@ -1541,6 +1585,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {stolen && !(mazode && ['chase', 'caught', 'laugh', 'flee'].includes(mazode.phase)) && <div className="m-stolen" data-test="heeshee-stolen" role="status">Your bug is nowhere to be found. The Heeshee Mazode took it.</div>}
       <MazodeChase view={mazode} bugName={shift.bug?.name} onAnswer={(n, i) => mazodeActs.current?.answer(n, i)} />
       <div className="m-ticker" aria-live="polite">{line}</div>
+      {chimera && lungeTarget && !prey && !battle && !doom && !mapOpen && <LungeReticle target={lungeTarget} scene={sceneRef} />}
       {prey && !battle && !doom && !mapOpen && (
         <div className="m-door-prompt m-stab" data-test="ambush-prompt">
           <span className="m-dim">{prey.name.toUpperCase()} HASN'T SEEN YOU.</span>
@@ -1599,7 +1644,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
       {doom && <DoorHall elapsedMs={elapsed} onExit={closeDoor} />}
       {battle && <Bout key={battle.id} bout={battle} reduced={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} onLine={battleMove} onForfeit={battleForfeit} onJar={battleJar} onClose={battleDone} closeLabel={battle.result === 'won' ? 'Back to mining' : 'Continue'} />}
-      {!doom && !battle && (!near || mazode?.phase === 'chase') && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings
+      {!doom && !battle && (!near || mazode?.phase === 'chase' || (chimera && lungeTarget)) && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings
         <button type="button" className="m-swing" data-test="swing" aria-label="Swing the pickaxe" aria-keyshortcuts="Space"
           onPointerDown={(e) => { e.preventDefault(); npcActs.current?.swing(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); npcActs.current?.swing(); } }}>⛏<span>SWING</span></button>
       )}
@@ -1787,6 +1832,64 @@ function Sick({ sick }) {
     </main>
   );
 }
+
+/**
+ * The lock-on: a red reticle over the miner the Chimera Pickaxe could lunge at, following them where they are drawn,
+ * and the eye in the pick looks at them. Pointer events pass through it; SWING (Space) does the lunge.
+ */
+function LungeReticle({ target, scene }) {
+  const el = useRef(null);
+  useEffect(() => {
+    let raf = 0;
+    const step = () => {
+      const s = scene.current, box = el.current;
+      if (s && box) {
+        const drawn = s.miners?.map?.get(target.id), x = drawn ? drawn.x / TILE : target.x, y = drawn ? drawn.z / TILE : target.y;
+        const at = s.screenOf(x, y, 1.15);
+        box.style.left = `${Math.min(92, Math.max(8, at.x * 100))}%`; box.style.top = `${Math.min(80, Math.max(14, at.y * 100))}%`;
+        box.style.opacity = at.front ? '' : '0';
+        s.setChimeraLook({ x: Math.max(-1, Math.min(1, at.x * 2 - 1)), y: Math.max(-1, Math.min(1, 1 - at.y * 2)) });
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); scene.current?.setChimeraLook(null); };
+  }, [target.id]);
+  return (
+    <div className="m-lunge" ref={el} data-test="lunge-reticle" role="status" aria-label={`Locked on to ${target.name}. Swing to lunge.`}>
+      <span className="m-lunge-ring" aria-hidden="true" /><span className="m-lunge-tag">{String(target.name).toUpperCase()} · SWING</span>
+    </div>
+  );
+}
+
+/** The partner drank the purple acid on a Heeshee shift, and went into the pick. One way out: back to the office. */
+function ChimeraFused({ c, onBack }) {
+  const r = c.result;
+  return (
+    <main className="m-result m-sick m-chimera-fused" data-test="chimera-fused" style={{ '--chimera-vein': c.tint?.vein, '--chimera-eye': c.tint?.eye }}>
+      <div className="hazard-bar" />
+      <p className="m-sub">SHIFT REPORT</p>
+      <pre className="m-art m-chimera-art" aria-hidden="true">{CHIMERA_ART}</pre>
+      <h1 className="m-title" data-test="chimera-title">{String(c.name).toUpperCase()} IS THE PICK NOW</h1>
+      <p className="m-story">It drank the purple acid with the Heeshee watching. Something went wrong in the right way. Its legs went into the haft. Its eye is in the iron. It is not coming out.</p>
+      <p className="m-urgent" role="alert" data-test="chimera-next">CHIMERA PICKAXE · {CHIMERA_MINE_MULT}× MINING · SWING TO LUNGE AT MINERS · IT SCREAMS WHEN IT EATS</p>
+      <p className="m-dim">{String(c.name).toUpperCase()} HAS LEFT THE BARN. NO BUG CENTER, NO BILL.</p>
+      {r && <p className="m-dim">THE ACID YOU HAD STILL PAID +${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</p>}
+      <div className="m-actions">
+        <button className="m-btn urgent" onClick={onBack} data-test="chimera-back">[ BACK TO THE SHIFT OFFICE ]</button>
+      </div>
+    </main>
+  );
+}
+const CHIMERA_ART = String.raw`
+      ,/\^^/\,
+   __/ (  O  ) \__
+  /__<|  \_/  |>__\
+       \|||||/
+        |:::|
+        |:::|
+        |:::|
+       (_____)`;
 
 function Result({ r, onAgain, onLeave, starting, fare }) {
   const big = ['motherlode', 'aliens', 'diamonds'].includes(r.outcome);

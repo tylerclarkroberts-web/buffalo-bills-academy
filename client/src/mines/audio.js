@@ -226,6 +226,45 @@ export class MineAudio {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.2);
   }
+  /**
+   * The Chimera Pickaxe bites acid: an insect shriek. A chittering rasp (a sawtooth buzzed by a fast square, so it
+   * clicks like mandibles) slides up into a frequency-modulated scream, over a hiss of wings. Sound off, nothing.
+   */
+  screech({ vol = 0.42 } = {}) {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime, len = 0.38 + Math.random() * 0.14, base = 1150 + Math.random() * 500;
+    const out = c.createGain(); out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    out.gain.setValueAtTime(vol, t + len * 0.55); out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 4; bp.frequency.setValueAtTime(base * 1.6, t); bp.frequency.exponentialRampToValueAtTime(base * 3.2, t + len * 0.6);
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
+    bp.connect(hp); hp.connect(out); out.connect(this.master);
+    // the shriek: a carrier swept up and wobbled by a modulator a little off a harmonic, so it beats and grates
+    const car = c.createOscillator(); car.type = 'sawtooth'; car.frequency.setValueAtTime(base, t); car.frequency.exponentialRampToValueAtTime(base * 2.3, t + len * 0.45); car.frequency.exponentialRampToValueAtTime(base * 1.7, t + len);
+    const mod = c.createOscillator(); mod.type = 'sine'; mod.frequency.setValueAtTime(base * 0.71, t); mod.frequency.exponentialRampToValueAtTime(base * 1.43, t + len);
+    const depth = c.createGain(); depth.gain.setValueAtTime(base * 0.9, t); mod.connect(depth); depth.connect(car.frequency);
+    // the chitter: the whole thing gated by a 38-45 Hz square, like a cicada's tymbal
+    const gate = c.createGain(); gate.gain.value = 0.55;
+    const tym = c.createOscillator(); tym.type = 'square'; tym.frequency.setValueAtTime(38 + Math.random() * 7, t);
+    const tymG = c.createGain(); tymG.gain.value = 0.45; tym.connect(tymG); tymG.connect(gate.gain);
+    car.connect(gate); gate.connect(bp);
+    for (const o of [car, mod, tym]) { o.start(t); o.stop(t + len + 0.05); }
+    // wings: a burst of high noise under it
+    this.noise(len * 0.8, 5200, 9000, vol * 0.35);
+  }
+  /** The pick goes for someone: a hum that rips upward (an energy sword, give or take) and a wet hiss of breath. */
+  lunge() {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
+    o.type = 'sawtooth'; o2.type = 'square'; lp.type = 'lowpass'; lp.Q.value = 6;
+    o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(320, t + 0.22);
+    o2.frequency.setValueAtTime(72.5, t); o2.frequency.exponentialRampToValueAtTime(331, t + 0.22);
+    lp.frequency.setValueAtTime(300, t); lp.frequency.exponentialRampToValueAtTime(4200, t + 0.2);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.34, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+    o.connect(lp); o2.connect(lp); lp.connect(g); g.connect(this.master);
+    o.start(t); o2.start(t); o.stop(t + 0.45); o2.stop(t + 0.45);
+    this.noise(0.3, 900, 6000, 0.4);
+  }
   /** A swing at nothing: air. */
   swish() { this.noise(0.14, 500, 2600, 0.3); }
   /** ...and he goes over: a body on rock. */

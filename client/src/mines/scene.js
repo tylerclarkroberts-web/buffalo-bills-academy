@@ -20,7 +20,7 @@ import { danceStep } from './dance.js';
 import { danceId } from '../../../server/engine/dances.js';
 import { buildCrewMember, disposeCrewMember } from './crewMesh.js';
 import { bufferSize, watchViewport } from './viewport.js';
-import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands } from './hands.js';
+import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands, setChimeraHands, chimeraLook, lungeMineHands } from './hands.js';
 import { buildNpc, poseNpc, showSmokes, stumbleNpc } from './npcMesh.js';
 import { buildMineEntrance } from './entrance.js';
 import { WALK_SPEED, RUN_SPEED } from './controls.js';
@@ -316,6 +316,7 @@ export class MineScene {
     if (this.self.tag) this.self.tag.visible = false;
     this.self.group.visible = false; this.scene.add(this.self.group);
     this.hands = buildMineHands(); resizeMineHands(this.hands, this.camera.aspect);
+    if (this.chimera) setChimeraHands(this.hands, this.chimera);
   }
   startDance(id) {
     const d = danceId(id); if (!d) return false;
@@ -334,6 +335,26 @@ export class MineScene {
   blockedTight(x, z) { const g = this.maze.grid, r = 0.18; for (const [ox, oz] of [[r, r], [-r, r], [r, -r], [-r, -r]]) if (g[Math.round((z + oz) / TILE)]?.[Math.round((x + ox) / TILE)] !== 0) return true; return false; }
   /** v71: the other miners on today's shift, as the server last reported them. */
   setOthers(list) { this.miners?.set(list); }
+  /** The Chimera Pickaxe (hands.js): the bug in the pick, or null for a plain one. Survives setSelf building the hands. */
+  setChimera(chimera) { this.chimera = chimera || null; if (this.hands) setChimeraHands(this.hands, this.chimera); }
+  /**
+   * Where a point on the tunnel floor (in tiles, `h` metres up) is on screen: x and y from 0 to 1 from the top left, and
+   * whether it is in front of the camera at all. For the lunge's lock-on.
+   */
+  screenOf(x, y, h = 1.2) {
+    const v = new THREE.Vector3(x * TILE, h, y * TILE).project(this.camera);
+    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2, front: v.z < 1 && v.z > -1 };
+  }
+  /** The lunge: dash to (x, y) tiles over `ms`, stopping at the first rock in the way; the pick thrusts. */
+  lungeTo(x, y, ms = 220) {
+    const from = { x: this.pos.x, y: this.pos.y }, to = { x: x * TILE, y: y * TILE };
+    lungeMineHands(this.hands);
+    if (!this.reduce) this.shake = Math.max(this.shake || 0, 0.35);
+    this.dash = { from, to, t: 0, s: Math.max(0.05, ms / 1000) };
+    return from;
+  }
+  /** Where the eye in the pick looks: a miner it could reach, or null to let it wander. */
+  setChimeraLook(at) { chimeraLook(this.hands, at); }
   /**
    * Fit the drawing buffer and camera to the canvas as it is laid out now. Safe to call as often as you like: it
    * does nothing until the box changes, and it never sizes from a hidden (0×0) canvas. The buffer always has the
@@ -965,7 +986,12 @@ export class MineScene {
     if (now - (this.sizeCheckAt || 0) > 400) this.resize(); // belt and braces: if no resize event ever came, the next look at the box still fixes the aspect
     const startX = this.pos.x, startY = this.pos.y;
     if (!this.dance) this.yaw -= this.input.t * TURN * dt;
-    this.walk(dt);
+    if (this.dash) { // the lunge: a straight line, eased out, and it never goes into rock
+      const d = this.dash; d.t = Math.min(1, d.t + dt / d.s);
+      const u = 1 - (1 - d.t) ** 3, nx = d.from.x + (d.to.x - d.from.x) * u, nz = d.from.y + (d.to.y - d.from.y) * u;
+      if (!this.blocked(nx, nz)) this.pos.set(nx, nz); else d.t = 1;
+      if (d.t >= 1) this.dash = null;
+    } else this.walk(dt);
     if (this.stalker) this.updateVisitor(now, dt);
     if (this.faun) this.updateFaun(now, dt);
     if (this.heeshee) this.updateHeeshee(now, dt);
