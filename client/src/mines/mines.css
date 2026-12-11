@@ -85,7 +85,7 @@ body.in-mines { background: #020402; }
   color: var(--y); background: rgba(10,26,6,.55);
 }
 .m-brief .m-cols { flex: 1; min-height: 0; gap: 12px; overflow: hidden; align-items: stretch; }
-.m-intro .m-box { padding: 8px 12px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.m-intro .m-box { padding: 8px 12px; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .m-intro .m-box h2 { font-size: 18px; margin: 0 0 6px; flex: none; }
 .m-intro .m-box ol { gap: 2px; margin: 0 0 6px; font-size: 16px; line-height: 1.2; flex: none; }
 .m-intro .m-box p { margin: 0; font-size: 15px; }
@@ -426,11 +426,16 @@ body.in-mines { background: #020402; }
 .m-orders { position: fixed; grid-template-columns: repeat(2, minmax(0, 1fr)); z-index: 60; background: #020402; }
 /* the wild bug's question: one bug to a row, so its name, type and level fit */
 /* Meeting a wild bug: its card beside the choice (above it on a narrow screen), so you know what you are picking a fight with. */
-.m-wild { grid-template-columns: auto minmax(220px, 300px); align-items: start; column-gap: 14px; max-height: calc(100dvh - 24px); overflow-y: auto; }
+.m-wild { grid-template-columns: auto minmax(220px, 300px); align-items: start; column-gap: 14px; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
+  /* Never taller than the room above its bottom edge. (It used to sit 58px up with a max-height of the whole screen, so on a short
+     screen the top of the card slid off-screen where no scrolling could reach it.) */
+  max-height: calc(100dvh - 58px - env(safe-area-inset-bottom) - 12px - env(safe-area-inset-top)); }
 .m-wild > * { grid-column: 2; }
 .m-wild > .m-wild-card { grid-column: 1; grid-row: 1 / span 12; }
 .m-wild-card .bugcard { zoom: .82; }
 @media (max-width: 700px) { .m-wild { grid-template-columns: 1fr; } .m-wild > *, .m-wild > .m-wild-card { grid-column: 1; grid-row: auto; } .m-wild-card { justify-self: center; } .m-wild-card .bugcard { zoom: .62; } }
+@media (max-width: 700px) { .m-wild { bottom: calc(10px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+@media (max-width: 700px) and (max-height: 700px) { .m-wild-card .bugcard { zoom: .5; } .m-wild .m-dance { min-height: 46px; } }
 .m-wild-what { margin: 0; color: var(--y); font: 700 15px/1.25 var(--mono); }
 .m-wild .m-dance-name { white-space: normal; }
 .m-wild-have { margin: 0; color: #9fd08a; font: 700 12px/1.25 var(--mono); letter-spacing: .04em; }

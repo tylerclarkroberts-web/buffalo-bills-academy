@@ -1248,8 +1248,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     };
 
     window.__acidWorms = { spawn: () => { const w = swarm.current.spawn(); setWorms([...swarm.current.worms]); return w; }, cut: (id) => cutWorm.current(id ?? null), get count() { return swarm.current.worms.length; }, get sucking() { return swarm.current.worms.some((w) => w.sucking); } };
-    const onResize = () => scene.resize();
-    window.addEventListener('resize', onResize);
     const sync = () => {
       if (tiltActiveRef.current || mapRef.current) return;
       scene.input.f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
@@ -1405,7 +1403,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     const flavor = setInterval(() => { if (Date.now() < caveHold) return; const pool = darkRef.current ? HORROR_LINES : visitorHere.current ? VISITOR_LINES : LINES; setLine(pool[Math.floor(Math.random() * pool.length)]); }, 6500);
     return () => {
       client.current?.dispose(); pvp.current?.dispose(); pvp.current = null; exitShift.current = null;
-      scene.dispose(); sceneRef.current = null; delete window.__acidMine; delete window.__acidHeeshee; delete window.__acidMazode; delete window.__acidWorms; window.removeEventListener('resize', onResize);
+      scene.dispose(); sceneRef.current = null; delete window.__acidMine; delete window.__acidHeeshee; delete window.__acidMazode; delete window.__acidWorms;
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onPageHide);
       window.removeEventListener('keydown', down); window.removeEventListener('keyup', up);
