@@ -19,6 +19,7 @@ import { OtherMiners, buildMiner } from './miners.js';
 import { danceStep } from './dance.js';
 import { danceId } from '../../../server/engine/dances.js';
 import { buildCrewMember, disposeCrewMember } from './crewMesh.js';
+import { bufferSize, watchViewport } from './viewport.js';
 import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands } from './hands.js';
 import { buildNpc, poseNpc, showSmokes, stumbleNpc } from './npcMesh.js';
 import { buildMineEntrance } from './entrance.js';
@@ -250,6 +251,7 @@ export class MineScene {
     this.input = { f: 0, s: 0, t: 0, run: false };
     this.bob = 0; this.mining = false; this.t0 = performance.now(); this.last = this.t0;
     this.resize();
+    this.stopWatching = watchViewport(canvas, () => this.resize());
     this.loop = this.loop.bind(this);
     this.miners = new OtherMiners(this.scene, { reduceMotion: this.reduce });
     this.raf = requestAnimationFrame(this.loop);
@@ -332,10 +334,22 @@ export class MineScene {
   blockedTight(x, z) { const g = this.maze.grid, r = 0.18; for (const [ox, oz] of [[r, r], [-r, r], [r, -r], [-r, -r]]) if (g[Math.round((z + oz) / TILE)]?.[Math.round((x + ox) / TILE)] !== 0) return true; return false; }
   /** v71: the other miners on today's shift, as the server last reported them. */
   setOthers(list) { this.miners?.set(list); }
+  /**
+   * Fit the drawing buffer and camera to the canvas as it is laid out now. Safe to call as often as you like: it
+   * does nothing until the box changes, and it never sizes from a hidden (0×0) canvas. The buffer always has the
+   * box's own aspect and the camera uses that same aspect, so nothing stretches (a turned phone used to leave a
+   * stale or clamped buffer behind, squeezing the tunnel and the pick).
+   */
   resize() {
     const c = this.renderer.domElement;
-    const w = c.clientWidth || window.innerWidth, h = c.clientHeight || window.innerHeight;
-    this.renderer.setSize(Math.max(160, Math.round(w * this.scale)), Math.max(100, Math.round(h * this.scale)), false);
+    const first = this.sizedW === undefined; // the very first fit may happen before layout: use the window until the canvas has a box
+    const w = c.clientWidth || (first ? window.innerWidth : 0), h = c.clientHeight || (first ? window.innerHeight : 0);
+    if (!w || !h) return;
+    this.sizeCheckAt = performance.now();
+    if (this.sizedW === w && this.sizedH === h) return;
+    this.sizedW = w; this.sizedH = h;
+    const [bw, bh] = bufferSize(w, h, this.scale);
+    this.renderer.setSize(bw, bh, false);
     this.camera.aspect = w / h;
     // Keep at least ~76° of horizontal view, so tunnel walls stay visible on tall phone screens.
     const minH = (76 * Math.PI) / 180;
@@ -948,6 +962,7 @@ export class MineScene {
   loop(now) {
     if (this.paused) return;
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (now - (this.sizeCheckAt || 0) > 400) this.resize(); // belt and braces: if no resize event ever came, the next look at the box still fixes the aspect
     const startX = this.pos.x, startY = this.pos.y;
     if (!this.dance) this.yaw -= this.input.t * TURN * dt;
     this.walk(dt);
@@ -1099,6 +1114,7 @@ export class MineScene {
   }
   dispose() {
     cancelAnimationFrame(this.raf);
+    this.stopWatching?.();
     this.miners?.dispose();
     if (this.self) { this.scene.remove(this.self.group); disposeMeshes(this.self.group); this.self = null; }
     if (this.hands) { disposeMeshes(this.hands.scene); disposeMeshes(this.hands.blit, false); this.hands.target.dispose(); this.hands = null; }

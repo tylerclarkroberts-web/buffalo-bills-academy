@@ -36,7 +36,9 @@ export class WormLayer {
     this.resize();
   }
   resize() {
-    const W = this.canvas.clientWidth || window.innerWidth, H = this.canvas.clientHeight || window.innerHeight;
+    const first = this.W === undefined;
+    const W = this.canvas.clientWidth || (first ? window.innerWidth : 0), H = this.canvas.clientHeight || (first ? window.innerHeight : 0);
+    if (!W || !H || (W === this.W && H === this.H)) return; // hidden, or already this size (rotating can report the old box first)
     this.W = W; this.H = H;
     this.renderer.setPixelRatio(LAYER_SCALE); this.renderer.setSize(W, H, false);
     Object.assign(this.camera, { left: 0, right: W, top: 0, bottom: -H }); this.camera.updateProjectionMatrix();
