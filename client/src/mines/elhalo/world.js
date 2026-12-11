@@ -377,6 +377,12 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (const u of us) col(w.ax + w.tx * u, w.az + w.tz * u, w.nx, w.nz, run + u, true);
       run += w.len;
     }
+    // and no crest runs much further back than its neighbours along the wall: a full one beside the stopped ones
+    // stood up on its own as a sheet against the sky
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < cols.length; i++) cols[i].reach = Math.min(cols[i].reach, cols[i - 1].reach + 2 * (cols[i].s - cols[i - 1].s));
+      for (let i = cols.length - 2; i >= 0; i--) cols[i].reach = Math.min(cols[i].reach, cols[i + 1].reach + 2 * (cols[i + 1].s - cols[i].s));
+    }
     cols.push({ ...cols[0], s: run });
     // how far back into the rock the face stands at height y
     const back = (c, y) => {
@@ -387,7 +393,9 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         + 1.6 * smooth((hf - 0.86) / 0.14) ** 2;
       d = Math.max(h < 3 ? 0 : -0.35, d);
       if (c.open && y <= c.open.top + 1e-3) return c.open.depth;
-      return Math.min(c.reach, d * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))));
+      // where the rock behind is narrow (a jutting corner) the face stands straighter, so it never leans into the line
+      // where it meets the face behind: leaning in and stopping there twisted it into a sliver seen edge-on
+      return Math.min(c.reach, d * Math.min(1, c.reach / 10) * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))));
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
     const SCRUB = [0.62, 0.56, 0.3];
@@ -401,7 +409,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       for (let j = 0; j < RN; j++) {
         let y, o;
         if (j < NF) { y = !c.open ? rowY(j) : j === jo ? c.open.top : j === jo + 1 ? c.open.top + 0.3 : rowY(j); o = back(c, y); }
-        else { const t = ((j - NF + 1) / NT) ** 1.4; o = Math.min(c.reach, dTop + (RIM - dTop) * t); y = yTop + 0.45 * (o - dTop) + 1.6 * t * (fbm2((c.bx + c.nx * o) * 0.15, (c.bz + c.nz * o) * 0.15) - 0.5); }
+        else {
+          const t = ((j - NF + 1) / NT) ** 1.4, want = dTop + (RIM - dTop) * t; o = Math.min(c.reach, want);
+          const px = c.bx + c.nx * o, pz = c.bz + c.nz * o, k = Math.sqrt((j - NF + 1) / NT) * (1 - smooth((c.reach - 18) / 6));
+          // a crest stopped where it meets the crest of the face behind (a jutting corner) runs to a height set by where
+          // it ends, not by which wall it came from, so the two meet level instead of one standing up as a thin blade
+          const crest = terrain(px, pz) + ridgeOf(px, pz) * (0.55 + 0.45 * smooth(o / 7)) + 0.45 * (o - 3); // (as low as the nose it rises from)
+          y = want > c.reach ? crest : (yTop + 0.45 * (o - dTop)) * (1 - k) + crest * k + 1.6 * t * (fbm2(px * 0.15, pz * 0.15) - 0.5);
+        }
         const q = i * RN + j;
         pos.set([c.bx + c.nx * o, y, c.bz + c.nz * o], q * 3);
         uv.set([c.s / run * Math.round(run / 7), (j < NF ? y : yTop + (o - dTop)) / 7], q * 2); // a whole number of times round: no seam where it meets itself
@@ -569,7 +584,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
 
   // ---- the sky, the sun, clouds, far mountains, and the country beyond the rim (so the canyon sits in a landscape)
   const sky = buildSky(scene, R, { lowEnd });
-  scene.add(buildBeyond(R, mat, lowEnd));
+  scene.add(buildBeyond(tex, lowEnd));
 
   // ---- light: a warm sun, a cool fill from the sky and a little pink bounce off the rock
   scene.fog = new THREE.Fog(new THREE.Color().setRGB(...HAZE), 45, 160);
@@ -892,32 +907,44 @@ function buildSky(scene, R, { lowEnd }) {
   };
 }
 
-// ---- beyond the rim: the mesa the canyon is cut into, rolling down to a desert plain. A coarse sheet that passes
-// well under the cliff mesh where they overlap, so from inside the rim reads as a crest with country behind it.
-function buildBeyond(R, mat, lowEnd) {
-  const cell = lowEnd ? 28 : 18, X = 360, Z = 380, pos = [], col = [];
+// ---- beyond the rim: the mesa the canyon is cut into, rolling down to a desert plain. A sheet that passes well under
+// the cliff mesh where they overlap, so from inside the rim reads as a crest with country behind it. It wears the
+// canyon floor's own earth, rock on the steep parts and scrub in patches, shaded smooth: as bare flat-shaded
+// polygons the hills peeking over the rim looked unfinished next to the textured cliffs.
+function buildBeyond(tex, lowEnd) {
+  const cell = lowEnd ? 24 : 12, X = 360, Z = 384;
   const out = (x, z) => canyonOutDist(x, z);
   const height = (x, z) => {
-    const o = out(x, z); if (o < 10) return -9 - 10 * (10 - o); // dive steeply under the rock: a shallow slope showed in the tunnels
+    // under the rim it tucks down out of sight; by the tunnels and La Boca del Río it dives steeply, or its slope showed in the bores
+    const o = out(x, z), bore = Math.min(...[...TRUCK_TUNNELS, { x: 0, z: BOUNDS.z1 }].map((t) => Math.hypot(x - t.x, z - t.z)));
+    if (o < 10) return -9 - (bore < 30 ? 10 * (10 - o) : 0);
     const cx = Math.max(BOUNDS.x0 * 0.7, Math.min(BOUNDS.x1 * 0.7, x)), cz = Math.max(BOUNDS.z0 + 2, Math.min(BOUNDS.z1 - 2, z));
     const rim = 15 + 5.5 * Math.sin(z * 0.10 + x * 0.08) + 3.2 * Math.sin(z * 0.27 + x * 0.19 + 1.1) + 2.2 * Math.sin(x * 0.41 - z * 0.17 + 0.4) + Math.max(0, 4.2 * Math.sin(z * 0.07 + 0.8) * Math.sin(x * 0.11 + 1.7));
     const top = terrain(cx, cz) + rim + Math.min(o, 22) * 0.45 - 6;
     const plain = 6 + 5 * Math.sin(x * 0.021 + 1) * Math.cos(z * 0.017) + 3 * Math.sin(x * 0.05 - z * 0.043);
     return top + (plain - top) * smooth((o - 22) / 130);
   };
-  const tones = [[0.86, 0.6, 0.34], [0.80, 0.52, 0.29], [0.90, 0.65, 0.38], [0.76, 0.46, 0.25]], scrub = [0.54, 0.5, 0.25];
-  for (let x = -X; x < X; x += cell) for (let z = -Z; z < Z; z += cell) {
-    const q = [[x, z], [x + cell, z], [x, z + cell], [x + cell, z + cell]];
-    for (const tri of [[0, 2, 1], [1, 2, 3]]) {
-      if (tri.every((i) => out(q[i][0], q[i][1]) < 10)) continue;
-      const cx = (q[tri[0]][0] + q[tri[1]][0] + q[tri[2]][0]) / 3, cz = (q[tri[0]][1] + q[tri[1]][1] + q[tri[2]][1]) / 3;
-      const c = Math.sin(cx * 0.06 + 2) + Math.sin(cz * 0.045) > 1.05 ? scrub : tones[Math.floor(R() * tones.length)], k = 0.92 + R() * 0.12;
-      for (const i of tri) { pos.push(q[i][0], height(q[i][0], q[i][1]), q[i][1]); col.push(c[0] * k, c[1] * k, c[2] * k); }
-    }
+  const NX = (2 * X) / cell + 1, NZ = (2 * Z) / cell + 1, pos = new Float32Array(NX * NZ * 3), near = new Uint8Array(NX * NZ), idx = [];
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+    const x = -X + i * cell, z = -Z + j * cell, q = i * NZ + j;
+    pos.set([x, height(x, z), z], q * 3); near[q] = out(x, z) < 10 ? 1 : 0;
+  }
+  for (let i = 0; i + 1 < NX; i++) for (let j = 0; j + 1 < NZ; j++) {
+    const a = i * NZ + j, b = a + NZ, c = a + 1, d = b + 1;
+    if (!(near[a] && near[c] && near[b])) idx.push(a, c, b);
+    if (!(near[b] && near[c] && near[d])) idx.push(b, c, d);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
-  return new THREE.Mesh(g, mat);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  // earth by default, rock where it is steep, a little scrub in patches; the colour just varies the light a touch
+  const n = g.attributes.normal, col = new Float32Array(NX * NZ * 3), splat = new Float32Array(NX * NZ * 3);
+  for (let q = 0; q < NX * NZ; q++) {
+    const x = pos[q * 3], z = pos[q * 3 + 2], rock = 1 - smooth((n.getY(q) - 0.72) / 0.16);
+    const scrub = smooth((fbm2(x * 0.03 + 7, z * 0.03) - 0.62) / 0.1) * 0.7 * (1 - rock), k = 0.84 + 0.24 * fbm2(x * 0.02, z * 0.02 + 3);
+    splat.set([scrub, 0, rock], q * 3); col.set([k, k * 0.97, k * 0.94], q * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('splat', new THREE.BufferAttribute(splat, 3));
+  return new THREE.Mesh(g, groundMaterial(tex));
 }
 
 // ---- the creek. Faceted water: the surface ripples (flat shading turns that into shifting facets), the current runs
