@@ -5,6 +5,7 @@
 // tab sees the same chase; a refresh puts you back at the lift, which in practice means it got away.
 // No money, no ledger lines: the only thing at stake is the bug, and the barn's own hold (server/barn.js) is what keeps it.
 import crypto from 'node:crypto';
+import { swingGapMs } from './engine/chimera.js';
 import { GameError } from './engine/game.js';
 import { shiftMaze } from './engine/mine-tiers.js';
 import { CHASE_SPEED, SLOW_AFTER_MS, CHASE_MAX_MS, LOSE_TILES, LOSE_MS, LEFT_MS, HIT_REACH, HIT_TILES, HIT_GAP_MS, POSE_FRESH_MS,
@@ -121,7 +122,7 @@ export class MazodeChase {
     const c = shift.chase, now = this.now();
     if (c.phase !== 'chase') return { hit: false, mazode: this.view(shift, player.id) };
     const live = this.live.get(player.id) || { seenAt: c.startedAt, lostSince: null, swingAt: 0 };
-    if (now - (live.swingAt || 0) < HIT_GAP_MS) return { hit: false, ignored: true, mazode: this.view(shift, player.id) }; // a pick only comes round so fast
+    if (now - (live.swingAt || 0) < swingGapMs(HIT_GAP_MS, shift.chimera)) return { hit: false, ignored: true, mazode: this.view(shift, player.id) }; // a pick only comes round so fast
     live.swingAt = now; this.live.set(player.id, live);
     const pose = this.pose?.(player.id, shift.id);
     if (!pose || now - (pose.at ?? 0) > POSE_FRESH_MS) return { hit: false, miss: 'far', mazode: this.view(shift, player.id) };

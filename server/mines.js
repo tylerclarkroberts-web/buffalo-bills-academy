@@ -18,6 +18,7 @@ import { STEEZE_ID, STEEZE_LEVEL, STEEZE_DAYS, isSteeze } from './engine/steeze.
 import { isShinySeed } from './engine/shiny.js';
 import { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, isTurkeyLouse, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration } from './engine/turkey-louse.js';
 export { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration };
+import { CHIMERA_MINE_MULT, chimeraPublic } from './engine/chimera.js';
 import { WormSwarm, suckUnits, wormPublic, WORM_SUCK_MAX_GAP_MS, WORM_SUCK_PER_SEC, WORM_TILE, WORM_MINE_REACH } from './engine/worms.js';
 
 // INTERNAL: never shown to players (the odds are a secret; there is no API that exposes them).
@@ -246,6 +247,7 @@ export class Mines {
     // test route in app.js ever sets it, and that route is never mounted in production.
     this.horrorForce = null;
     this.heesheeForce = null;
+    this.purpleForce = null; // dev-login test route only (app.js): purple acid on every shift whose partner is due, this many ms in
     // Per-player only: a forced stick insect never joins the shared daily roster.
     this.stickForce = new Map();
     this.steezeForce = new Map();
@@ -279,6 +281,8 @@ export class Mines {
     if (holds?.length) return holds[0];
     return this.barn?.heesheeHoldOf?.(playerId) || null;
   }
+  /** The Chimera Pickaxe (server/engine/chimera.js): the bug that grew into this miner's pick, or null. */
+  chimera(playerId) { try { return chimeraPublic(this.barn?.chimeraOf?.(playerId)); } catch { return null; } }
   /** Partner readiness summary shown on the clock-in screen (safely omitted for minimal barn mocks). */
   partnerView(playerId) {
     try {
@@ -301,8 +305,8 @@ export class Mines {
     const today = this.layout(this.now(), SHAFTS[0]), t = tierInfo(today.tier);
     const hold = this.anyHeesheeHold(player.id);
     const alone = !!(hold && this.bringingLivingGuide(player.id));
-    const partner = this.partnerView(player.id);
-    return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate, lamp: g.lamp, nephew: this.nephew(player.id),
+    const partner = this.partnerView(player.id), chimera = this.chimera(player.id);
+    return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate * (chimera ? CHIMERA_MINE_MULT : 1), lamp: g.lamp, nephew: this.nephew(player.id), ...(chimera ? { chimera } : {}),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => {
         const sealed = s.id === '13' && !this.shaft13Open;
@@ -354,7 +358,7 @@ export class Mines {
   }
   completionView(player, receipt) {
     const pending = this.foreman?.doc.lastMineShift?.[player.id] === receipt.shiftId ? this.foreman.view(player.id).pending : null;
-    const gone = { ...(receipt.sick ? { sick: receipt.sick } : {}), ...(receipt.taken ? { taken: receipt.taken } : {}), ...(receipt.fossilLost ? { fossilLost: receipt.fossilLost } : {}) };
+    const gone = { ...(receipt.sick ? { sick: receipt.sick } : {}), ...(receipt.taken ? { taken: receipt.taken } : {}), ...(receipt.chimera ? { chimera: receipt.chimera } : {}), ...(receipt.fossilLost ? { fossilLost: receipt.fossilLost } : {}) };
     if (!receipt.result) return { pending, ...gone };
     const heeshee = receipt.heeshee ? { id: `heeshee-${receipt.shiftId}`, reason: 'heeshee', lines: HEESHEE_RETURN } : null;
     const foreman = heeshee || (receipt.reason === 'mud' && pending ? pending : null);
@@ -399,7 +403,9 @@ export class Mines {
     if (tier) Object.assign(shift, { tier: tier.tier, ...(tier.pay !== 1 ? { hazard: tier.pay } : {}) });
     const maze = shiftMaze(shift);
     const chain = bucketChain(maze, shift.seed, pinned?.cells ? 8 : day.pools || 8), far = farthest(maze), out = (p) => maze.dist[p.y][p.x];
-    Object.assign(shift, { rulesVersion: 2, shaft: shaft.id, capacity: CAPACITY, rate: EXTRACTION_RATE * gear.rate,
+    const chimera = this.chimera(player.id); // the pick with a bug in it digs three times as fast; stamped now, so the shift keeps its rate
+    if (chimera) shift.chimera = chimera;
+    Object.assign(shift, { rulesVersion: 2, shaft: shaft.id, capacity: CAPACITY, rate: EXTRACTION_RATE * gear.rate * (chimera ? CHIMERA_MINE_MULT : 1),
       ...(gear.lamp ? { lamp: true } : {}), ...(!alone && this.part(player.id) ? { part: this.part(player.id) } : {}),
       ...(shaft.twin && this.twinInt(100) < shaft.twin ? { twin: true } : {}), collected: 0, worth: 0, index: 0, outcome: rollOutcome(this.randInt),
       // The roof is looser the farther out a pool is: nothing at the lift, the shaft's rate halfway, double it at the far end.
@@ -410,7 +416,8 @@ export class Mines {
     if (this.barn?.rollEgg(player.id)) shift.egg = true; // rolled last and from the barn's own source: pay and visitor never see it
     // Everyone sees the purple pool. Only a partner due to evolve (server/barn.js), on a shift that rolled for it, drinks: when its miner
     // walks past, or PURPLE_AFTER_MS in at the latest. The shift ends there.
-    if (shift.purplePool && this.barn?.rollPurple?.(player.id)) shift.purple = { afterMs: PURPLE_AFTER_MS[0] + this.scareInt(PURPLE_AFTER_MS[1] - PURPLE_AFTER_MS[0]) };
+    if (shift.purplePool && this.purpleForce > 0 && this.barn?.due?.(player.id)) shift.purple = { afterMs: this.purpleForce };
+    else if (shift.purplePool && this.barn?.rollPurple?.(player.id)) shift.purple = { afterMs: PURPLE_AFTER_MS[0] + this.scareInt(PURPLE_AFTER_MS[1] - PURPLE_AFTER_MS[0]) };
     if (!shift.purple && this.barn?.rollCollect?.(player.id)) shift.collect = true; // the second evolution: he is waiting at the lift when this shift ends
     if (String(shaft.id) === '13') { // fossils and amber belong only in deep Shaft 13, rolled from their own isolated source
       let roll01, pick;
@@ -506,6 +513,9 @@ export class Mines {
     if (!receipt.manualQuit || receipt.ms >= MAX_SHIFT_MS) return false;
     if (!this.foreman?.scoldTyping || !cur?.heeshee || cur.heesheeStolen || cur.heesheeFreed || cur.hp === 0) return false; // a blackout is not bailing
     if (receipt.result || receipt.heeshee) return false;
+    // The shift ended on the bug, not the miner: it drank the purple acid (sick, or fused into the pick), he collected it
+    // at the lift, or a fossil came up. None of that is bailing on the Heeshee, whoever pressed the button.
+    if (receipt.sick || receipt.taken || receipt.chimera || receipt.fossilLost || receipt.result?.fossil || receipt.reason === 'fossil') return false;
     const appeared = cur.heesheeSeen || receipt.ms >= HEESHEE_APPEAR_MS;
     return !!(appeared && cur.heesheeHadBug);
   }
@@ -580,7 +590,7 @@ export class Mines {
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
     return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
-      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
+      ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(s.chimera ? { chimera: s.chimera } : {}), ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
         ...(this.npcs ? { npcs: this.npcs.view(s, playerId), smokes: this.npcs.smokes(playerId) } : {}) } : {}) }; // the old-timers (server/npcMiners.js)
@@ -886,19 +896,25 @@ export class Mines {
       if (result && steeped > 0) result.fossilsSteeped = steeped;
       // However a purple shift ends, the bug drank: it goes home sick. The acid already in the bucket is paid as usual.
       // A held bug was not in the tunnels to drink; skip sickness so the hold is not also a health penalty.
-      let sick = null; if (cur.purple && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { sick = this.barn?.fallSick?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
+      // On a Heeshee Mazode shift, with the partner walking the tunnels, it does not come home sick: it grows into the pick
+      // (the Chimera Pickaxe, server/engine/chimera.js) and never comes out. No Bug Center, no bill.
+      let sick = null, chimera = null;
+      if (cur.purple && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) {
+        if (cur.heeshee && cur.heesheeHadBug && !cur.chimera && this.barn?.fuseChimera) try { chimera = this.barn.fuseChimera(player.id, { shiftId: cur.id, at }); } catch { /* the pay must not wait on the barn */ }
+        if (!chimera) try { sick = this.barn?.fallSick?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
+      }
       // A stage two bug that was due leaves with him at the lift, whatever the shift made. Not one the Heeshee has.
-      let taken = null; if (cur.collect && !sick && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { taken = this.barn?.collect?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
+      let taken = null; if (cur.collect && !sick && !chimera && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { taken = this.barn?.collect?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
       // Return the bug only after a successful acid find (this steal shift, or a later one that still has a leftover
       // hold — including a stolen bug the player benched after picking a new partner). Quitting, disconnecting, or
       // settling empty must not hand it back free.
       const leftover = !!this.anyHeesheeHold(player.id);
       const shouldReturn = paidAcid && !!(cur.heesheeStolen || leftover);
-      const reason = sick || taken || fossilSaved ? null : paidAcid ? (r.outcome === 'dud' ? 'mud' : null) : cur.hp === 0 ? 'blackout' : 'quit';
+      const reason = sick || taken || chimera || fossilSaved ? null : paidAcid ? (r.outcome === 'dud' ? 'mud' : null) : cur.hp === 0 ? 'blackout' : 'quit';
       cur = { ...cur, settlement: {
         shiftId: cur.id, result, reason, at, ms: at - cur.startedAt,
         ...(manualQuit ? { manualQuit: true } : {}),
-        ...(sick ? { sick } : {}), ...(taken ? { taken } : {}),
+        ...(sick ? { sick } : {}), ...(taken ? { taken } : {}), ...(chimera ? { chimera } : {}),
         ...(shouldReturn ? { heeshee: true } : {}), ...(fossilLost ? { fossilLost } : {}),
       } };
       this.commit(player.id, cur);

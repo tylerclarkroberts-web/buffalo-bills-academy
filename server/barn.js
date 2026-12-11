@@ -24,6 +24,7 @@ import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 import { BUG_NICKNAMES } from './engine/bug-nicknames.js';
 import { PRE_NICKNAME_NAMES, isCuratedNickname } from './engine/bug-scientific-names.js';
 import { TAUNTS } from './engine/taunts.js';
+import { chimeraTint, chimeraPublic } from './engine/chimera.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -253,7 +254,7 @@ export class Barn {
     this.shinyInt = shinyInt;
     this.doc = store.loadDoc('barn', { pens: {}, names: {}, count: {} });
     this.doc.pens ||= {}; this.doc.names ||= {}; this.doc.count ||= {}; this.doc.graves ||= {};
-    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {};
+    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {}; this.doc.chimera ||= {};
     this.fights = fights || new Fights({ now }); // the mine shares this one (server/app.js)
     let dirty = this.migrate() > 0;
     // The Bugdex. Every fight anywhere starts in `fights`, so that is where bugs are met, each in the form it fought in
@@ -919,7 +920,8 @@ export class Barn {
     const heesheeHold = this.heesheeHolds(playerId)[0] || null;
     return { pen: stable.bugs.find((bug) => bug.partner) || null, serverNow: this.now(), stable, lastBout: stable.bugs.map((bug) => bug.lastBout).filter(Boolean).sort((a, b) => b.at - a.at)[0] || null,
       ...this.board(playerId), ...this.ring(playerId), unseenBout, live: this.fights.fightOf(playerId)?.id || null, dex: Object.keys(this.doc.dex[playerId] || {}), tradeWaiting: this.trades?.count(playerId) || 0, ...(evoNews ? { evoNews } : {}), ...(this.foreman?.noteOf?.(playerId) ? { foremanNote: this.foreman.noteOf(playerId) } : {}),
-      ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}) };
+      ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}),
+      ...(this.chimeraOf(playerId) ? { chimera: chimeraPublic(this.chimeraOf(playerId)) } : {}) };
   }
   /** The stalls: how many, what the next one costs, and every bug in them as its owner sees it, partner first. */
   stable(playerId) {
@@ -2154,6 +2156,32 @@ export class Barn {
     this.commitDoc(changes); // gone from the barn and loose in the mines in one write
     this.promote(playerId);
     return this.view(playerId);
+  }
+  /** The bug living in this miner's pickaxe (server/engine/chimera.js), or null. */
+  chimeraOf(playerId) { return this.doc.chimera?.[playerId] || null; }
+  /**
+   * The partner drank the purple acid on a Heeshee shift: it fuses into the pick. It leaves the partner's place (and so
+   * the barn, the farm, every fight and the walk) in the same write that puts it in the pick, and the first living stall
+   * bug steps up. Nothing else about the barn changes and no money moves. Returns the pick's public view, or null when
+   * there is nothing to fuse (no hatched partner, one already in a pick, a fight on, or a bug the Heeshee has).
+   */
+  fuseChimera(playerId, { shiftId = null, at = this.now(), bug = null } = {}) {
+    // `bug` (a Barn id) is only for a one-time fix-up (server/chimeraMigration.js): the bug may be in a stall or at the farm by now
+    const partner = this.doc.pens[playerId];
+    const pen = bug == null ? partner : this.bugs(playerId).find((p) => idOf(p) === Number(bug)) || this.farmBugs(playerId).find((p) => idOf(p) === Number(bug));
+    if (!pen || pen.stage !== 'creature' || this.chimeraOf(playerId) || isHeesheeHeld(pen) || pen.taken) return null;
+    if (this.fights.fightOf(playerId)) return null;
+    const { sick: _s, faintedAt: _f, faintedBy: _b, faintedIn: _i, ...kept } = pen; // it never got as far as sick
+    const row = { name: pen.name, species: pen.species, speciesName: BY_ID[pen.species]?.name || pen.species, bornAt: pen.bornAt, fusedAt: at,
+      ...(shiftId ? { shiftId } : {}), ...(pen.shiny ? { shiny: true } : {}), ...(pen.variety ? { variety: pen.variety } : {}), tint: chimeraTint(pen.species, pen.variety), bug: kept };
+    const changes = { chimera: { ...this.doc.chimera, [playerId]: row } };
+    if (pen === partner) { changes.pens = { ...this.doc.pens }; delete changes.pens[playerId]; }
+    else if ((this.doc.bench[playerId] || []).includes(pen)) changes.bench = { ...this.doc.bench, [playerId]: this.doc.bench[playerId].filter((other) => other !== pen) };
+    else changes.farm = { ...this.doc.farm, [playerId]: this.doc.farm[playerId].filter((other) => other !== pen) };
+    changes.parties = { ...this.doc.parties, ...(this.doc.parties[playerId] ? { [playerId]: this.doc.parties[playerId].filter((id) => id !== idOf(pen)) } : {}) };
+    this.commitDoc(changes); // out of the barn and into the pick in one write
+    this.promote(playerId);
+    return chimeraPublic(row);
   }
   /** Whether any living bug of this species is in somebody's barn, or loose as a stray: a legendary is one of a kind. */
   holds(species) {

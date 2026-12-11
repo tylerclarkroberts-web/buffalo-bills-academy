@@ -11,10 +11,11 @@ import { behind, sees, touching } from '../../../server/engine/pvp-geometry.js';
 export const PVP_TICK_MS = 500;
 export const PVP_BATTLE_TICK_MS = 250; // while a bug battle is on screen
 
-export function minerHint({ others = [], shield, ambush }, pose, grid) {
+export function minerHint({ others = [], shield, ambush, lunge }, pose, grid) {
   if (!others.length) return '';
   const count = `⛏ ${others.length} OTHER MINER${others.length > 1 ? 'S' : ''} DOWN HERE`;
   if (ambush) return count;
+  if (lunge) return `THE PICK HAS SEEN ${String(lunge.name).toUpperCase()} · SWING TO LUNGE`; // the Chimera Pickaxe (server/engine/chimera.js)
   const distance = (o) => Math.hypot(o.x - pose.x, o.y - pose.y);
   const miner = others.filter(o => sees(grid, pose, o)).sort((a, b) => distance(a) - distance(b))[0];
   if (!miner) return count;
@@ -72,6 +73,8 @@ export function createPvpClient({ send, pose, onView, onError, path = '/mines/pv
 /** Battle calls go straight through; the next heartbeat shows the result. */
 export const pvpMove = (send, battleId, moves, have, extra) => send('/mines/pvp/move', { battleId, moves, have, ...(extra?.act ? { act: true } : {}), ...(extra?.swap !== undefined ? { swap: extra.swap } : {}) });
 export const pvpAmbush = (send, target) => send('/mines/pvp/ambush', { target });
+/** The Chimera Pickaxe's lunge at a miner it has locked on to (the server checks reach, aim, rock and the cooldown). */
+export const pvpLunge = (send, target) => send('/mines/pvp/lunge', { target });
 export const pvpForfeit = (send) => send('/mines/pvp/forfeit', {});
 /** Fight the wild bug you walked up to with one of your bugs (`bug`, its Barn id); `at` is the server's time when you met it. */
 export const pvpWild = (send, wildId, bug, at) => send('/mines/pvp/wild', { wildId, bug, at });

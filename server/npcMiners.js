@@ -4,6 +4,7 @@
 // no ledger lines, nothing from the Smoke Shop: a PvP raid can't take them and the store never sees them. The one thing
 // you can do with them: hand one to Calhoun at a poker table for a read (server/calhoun.js, spendSmoke below).
 import crypto from 'node:crypto';
+import { swingGapMs } from './engine/chimera.js';
 import { GameError } from './engine/game.js';
 import { MAX_SHIFT_MS } from './mines.js';
 import { NPC_BY_ID, HITS_TO_DROP, DOWN_MS, HIT_GAP_MS, HIT_FORGET_MS, SMOKE_COOLDOWN_MS, SMOKES_DROPPED,
@@ -72,7 +73,7 @@ export class NpcMiners {
     const { shift, spot, npc } = this.find(player, shiftId, npcId), now = this.now(), st = this.state(player.id, npc.id);
     this.inReach(player, shift, spot);
     if (st.downUntil > now) return this.result(player, shift, npc.id, { line: OUT_COLD[this.randInt(OUT_COLD.length)], down: true, ignored: true });
-    if (now - (st.lastHitAt || 0) < HIT_GAP_MS) return this.result(player, shift, npc.id, { ignored: true }); // a pickaxe only comes round so fast
+    if (now - (st.lastHitAt || 0) < swingGapMs(HIT_GAP_MS, shift.chimera)) return this.result(player, shift, npc.id, { ignored: true }); // a pickaxe only comes round so fast
     const hits = now - (st.lastHitAt || 0) < HIT_FORGET_MS ? (st.hits || 0) + 1 : 1;
     st.lastHitAt = now;
     if (hits < HITS_TO_DROP) { st.hits = hits; this.save(); return this.result(player, shift, npc.id, { line: hitLine(npc.id, hits), hit: hits }); }
