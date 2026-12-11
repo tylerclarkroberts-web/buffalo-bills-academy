@@ -144,6 +144,16 @@ export class TurnAlerts {
       if (this.enqueue({ ...f, game: 'barn', go: true, playerId: f.toId, key: `barn-go:${f.id}`, turnStart: now, deadline: now + f.holdMs, left: null })) { this.save(); this.schedule(); }
     } catch (e) { this.log.warn?.(`[turn-alerts] ${e.message}`); }
   }
+  /** A friend has picked and the round is waiting on this player, who is not looking (barn.onWaiting, already delayed and checked). Push only, now: the pick clock is minutes. */
+  waiting(f) {
+    try {
+      if (this.closed || !this.pusher.enabled) return;
+      const p = this.service.store.players[f.toId], now = this.now(), fact = { ...f, game: 'barn', pick: true };
+      if (!p || !this.wants(p, 'push', 'barn') || !this.allow(p, 'push', fact, now)) return;
+      this.mark(p, 'push', fact, now); this.save();
+      this.track(this.sendPush(p, fact));
+    } catch (e) { this.log.warn?.(`[turn-alerts] ${e.message}`); }
+  }
   enqueue(f) {
     const p = this.service.store.players[f.playerId]; const now = this.now(); const due = {};
     const window = f.deadline && f.turnStart ? f.deadline - f.turnStart : Infinity;

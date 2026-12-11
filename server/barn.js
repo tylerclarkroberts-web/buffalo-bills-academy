@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { ROSTER, BY_ID, givenName, levelFor, rawLevel, xpFor, formOf, STAGE_CAPS, LEVEL_CAP, EVOLVE_FROM, EVOLVE_BY, MECH_FROM, MECH_BY } from './engine/creatures.js';
-import { Fights } from './fights.js';
+import { Fights, FIGHT } from './fights.js';
 import { movesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
@@ -141,6 +141,7 @@ export function healthOf(pen) {
 export const SNUB_MS = 7 * 86400e3; // a lapsed Grudge Match is brought up for a week
 export const HERE_MS = 20e3; // the Barn page looks every 5 s while it is open
 export const CHALLENGE_OPEN_MS = 24 * 3600e3; // a challenge waits a day: nothing is held, so it can afford to
+export const NUDGE_MS = 20e3; // a friend has picked: this long to notice before "Ada is waiting on your pick" goes out
 export const CHALLENGE_HOLD_MS = 5 * 60e3; // an accepted player challenge waits this long for the challenger before the AI takes their corner
 export const SQUAD_MAX = 3; // bugs a side for a player challenge
 
@@ -256,6 +257,7 @@ export class Barn {
     this.doc.pens ||= {}; this.doc.names ||= {}; this.doc.count ||= {}; this.doc.graves ||= {};
     this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {}; this.doc.chimera ||= {};
     this.fights = fights || new Fights({ now }); // the mine shares this one (server/app.js)
+    this.fights.onWaiting = (fight, side) => this.waitingOn(fight, side);
     let dirty = this.migrate() > 0;
     // The Bugdex. Every fight anywhere starts in `fights`, so that is where bugs are met, each in the form it fought in
     // (an evolved bug's stage is in its style); what the barn already knows (bugs kept, graves, the fights still on
@@ -1752,6 +1754,20 @@ export class Barn {
     if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) throw new GameError('That fight is over.', 409);
     if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('That move or switch is not available.', 400);
     return { fight: this.ringView(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
+  }
+  /** A friend has picked and the round now waits on `side`: after NUDGE_MS, nudge that owner (onWaiting) if they still have not. */
+  waitingOn(fight, side) {
+    if (fight.kind !== 'barn' || !this.onWaiting) return;
+    const t = setTimeout(() => { try { const f = this.pickNudge(fight.id, side); if (f) this.onWaiting(f); } catch { /* an alert never touches the fight */ } }, NUDGE_MS);
+    t.unref?.();
+  }
+  /** "Ada is waiting on your pick": the facts, or null when that owner has picked, has the fight open in front of them, or was nudged within the pick clock. */
+  pickNudge(id, side) {
+    const fight = this.fights.get(id), F = this.fights, now = this.now();
+    if (!fight || fight.over || fight.kind !== 'barn' || !F.steering(fight, side) || fight.picked[side] || !fight.picked[1 - side] || F.watchedBy(fight, side, now)) return null;
+    if (now - (fight.nudgedAt?.[side] || 0) < FIGHT.pickMs) return null;
+    (fight.nudgedAt ||= [0, 0])[side] = now;
+    return { id, toId: fight.players[side], from: this.store.players[fight.players[1 - side]]?.name || 'Your opponent', yours: fight.fighters[side].name, bug: fight.fighters[1 - side].name, leftMs: Math.max(0, fight.nextAt - now) };
   }
   /** "Leave it to <bug>": walk away and let it pick its own moves until you pick one again. */
   leaveFight(playerId, id) {

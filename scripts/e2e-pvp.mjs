@@ -88,12 +88,12 @@ try {
   check(fits, 'phone: the whole battle screen fits without scrolling');
   await A.waitForSelector('[data-test=bout-run]', { timeout: 9000 }).catch(() => null);
   check(await A.evaluate(() => !!document.querySelector('[data-test=bout-run]')), 'RUN is on screen');
-  // play it out: both keep lining up their first move; the fight keeps its own time (up to about two minutes)
+  // play it out: both pick their first move whenever the ring asks (each round waits for both miners)
   let over = false;
   for (let t = 0; t < 130 && !over; t++) {
     for (const p of [A, Bp]) {
-      const btn = await p.$('[data-test^=bout-move-]:not([disabled])');
-      if (btn) await btn.click().catch(() => {});
+      const btn = await p.$('.bout-deck:not([inert]) [data-test^=bout-move-]');
+      if (btn) await btn.click({ timeout: 500 }).catch(() => {});
     }
     await wait(1200);
     if (t === 1) { await shot(A, '4-bug-battle-midfight-phone'); }
