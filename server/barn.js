@@ -22,6 +22,7 @@ import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gym
 import { varietyFor, cleanVariety } from './engine/variety.js';
 import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 import { BUG_NICKNAMES } from './engine/bug-nicknames.js';
+import { PRE_NICKNAME_NAMES, isCuratedNickname } from './engine/bug-scientific-names.js';
 import { TAUNTS } from './engine/taunts.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
@@ -172,6 +173,7 @@ export const FIGHT_LOG = 20;                  // recent fights anyone can watch
 const RING_KINDS = ['barn', 'circuit'];        // fights the Barn page follows live (the circuit's are played from its tab)
 const STATS = ['hunger', 'mood'];
 const LEGACY_ORDINALS = ['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const roman = (n) => (n <= 10 ? LEGACY_ORDINALS[n - 1] : String(n));
 
 function isLegacyBugName(bug, name, count) {
   const genus = bug.sci.split(' ')[0];
@@ -337,6 +339,38 @@ export class Barn {
       this.doc.curatedNamesMigrated = true;
       if (owners.size) n++;
     }
+    if (!this.doc.scientificNamesMigrated) {
+      // Undo #385's nicknames: every bug still answering to a curated nickname gets a scientific name again.
+      // Bugs #385 renamed get back the exact scientific name they had before (while they still carry that nickname);
+      // bugs named by #385 afterwards, or whose nickname was swapped, take the next free scientific name.
+      // Names a player chose, fixed-name species, dead bugs and strays are left alone, and so is `count`.
+      const { pens, bench, farm, names } = this.doc;
+      const owners = new Set([...Object.keys(pens), ...Object.keys(bench), ...Object.keys(farm)]);
+      const todo = [];
+      for (const pid of owners) {
+        for (const pen of [...this.bugs(pid), ...this.farmBugs(pid)]) {
+          if (pen?.stage !== 'creature' || typeof pen.name !== 'string') continue;
+          const bug = BY_ID[pen.species];
+          if (!bug || bug.fixedName || names[pen.name.toLowerCase()] !== pid || !isCuratedNickname(bug, pen.name, BUG_NICKNAMES)) continue;
+          todo.push({ pid, pen, bug });
+        }
+      }
+      const free = (name) => !Object.hasOwn(names, name.toLowerCase());
+      const later = [];
+      for (const item of todo) { // pass 1: exact old names, so a fallback never takes a name another bug is owed
+        const saved = PRE_NICKNAME_NAMES[`${item.pen.species}:${idOf(item.pen)}`];
+        if (saved && saved[0].toLowerCase() === item.pen.name.toLowerCase() && free(saved[1])) this.restoreName(item, saved[1], names);
+        else later.push(item);
+      }
+      for (const { pid, pen, bug } of later) { // pass 2: the lowest free "Genus", "Genus II", "Genus III", ...
+        const genus = bug.sci.split(' ')[0];
+        let n = 1, name = genus;
+        while (!free(name)) name = `${genus} ${roman(++n)}`;
+        this.restoreName({ pid, pen }, name, names);
+      }
+      this.doc.scientificNamesMigrated = true;
+      if (todo.length) n++;
+    }
     // GFR Farms: a barn with more bugs than stalls (never more than ACTIVE_MAX) keeps its partner and its best, the
     // rest go to the farm. Only bugs that can travel go (not an egg, a grave, a bug away or sick); nothing else changes.
     for (const pid of Object.keys(this.doc.bench)) {
@@ -351,9 +385,25 @@ export class Barn {
     }
     return n;
   }
+  /** The scientific-name migration's rename: swap the name-table entry, then the bug's name. */
+  restoreName({ pid, pen }, name, names) {
+    const oldKey = pen.name.toLowerCase();
+    if (names[oldKey] === pid) delete names[oldKey];
+    names[name.toLowerCase()] = pid;
+    pen.name = name;
+  }
   newName(playerId, bug, records = this.doc) {
-    records.count[bug.id] = (records.count[bug.id] || 0) + 1;
-    return bug.fixedName ? bug.name : reserveNickname(playerId, bug, records.names);
+    if (bug?.fixedName) {
+      records.count[bug.id] = (records.count[bug.id] || 0) + 1;
+      return bug.name;
+    }
+    const nick = bug.sci.split(' ')[0];
+    const n = (records.count[bug.id] || 0) + 1;
+    let name = `${nick} ${roman(n)}`.trim();
+    while (records.names[name.toLowerCase()]) name = `${nick} ${roman(n + 1)}-${crypto.randomInt(1000)}`; // belt and braces
+    records.count[bug.id] = n;
+    records.names[name.toLowerCase()] = playerId;
+    return name;
   }
   /** When it dies if nobody feeds it (ms epoch). Automatic feeder time counts as fed. STEEZE never does. */
   deathAt(pen) {
