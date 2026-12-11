@@ -5,7 +5,7 @@
 import * as L from './rules.js';
 import { OPENINGS, BUILDINGS, ELOTE, START_BELL, BUFADORA, ENEMY_SPAWNS, PLAYER_SPAWNS, STATIONS, OBSTACLES, FORT_ROUTES, TOWER, TOWER_ROUTE, FORT_BARRELS, CHOKE_SPOTS, fortRects, towerRect, ELEVATED_DECKS, MAP,
   buildingAt, fortAt, onFortDeck, onFortStair, onTowerDeck, onTowerStair, terrain, truckGround, groundAt, collide, stepBody, fortStairOnly, wallDist, insideSolid, segHitsRect, truckAt, TRUCK, AMMO_SPOTS, NADE_SPOTS, JEEP_SPAWN, LOCKER,
-  inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors } from './map.js';
+  inCanyon, clampInCanyon, canyonCollide, outdoorClear, nearestOutdoor, sealIndoors, floorAt, mansionZone, MANSION_ROUTE } from './map.js';
 import { dogsAt, eloteShout } from './critters.js';
 
 const { MATCH, WEAPONS, ENEMIES, BUFADORA_RULES: BF } = L;
@@ -1202,6 +1202,7 @@ export class Match {
     if (!ed && !ef && fortRects.some((f) => segHitsRect(e, tg, f, 0.4))) return false;
     if (!etd && !ttd && segHitsRect(e, tg, TOWER, 0.4)) return false;
     if (insideSolid({ x: tg.x, y: tg.y + 0.6, z: tg.z })) return false;
+    if ((mansionZone(e.x, e.z, e.y) || 'ground') !== (mansionZone(tg.x, tg.z, tg.y) || 'ground')) return false; // never through a floor
     return true;
   }
   leapStep(e, dt, ps) {
@@ -1283,7 +1284,8 @@ export class Match {
     const st = e.st, dx = tg.x - e.x, dz = tg.z - e.z, d = Math.hypot(dx, dz) || 1;
     const ground = terrain(e.x, e.z);
     const tb = buildingAt(tg.x, tg.z), tf = fortAt(tg.x, tg.z, tg.y);
-    const indoors = !!tb || !!tf;
+    const onRoof = tb && tg.y >= (OPENINGS.find((o) => o.b === tb.id)?.y ?? 0) + tb.h - 0.1;
+    const indoors = (!!tb && !onRoof) || !!tf;
     let cruise = Math.max(ground, tg.y) + st.fly.cruise;
     let vx = dx / d, vz = dz / d, vy = 0;
     if (e.swoop > 0) {
@@ -1371,10 +1373,23 @@ export class Match {
     }
   }
 
+  // La Mansión's upper floor and balcony: one way up, MANSION_ROUTE (stair foot, stair top, off the top, balcony door in,
+  // out). Someone already in the house walks along it toward the target's storey, up or down; null when on the same one.
+  mansionGoal(e, tg) {
+    const AT = { ground: -0.5, stair: 0.5, up: 2.5, balcony: 4.5 }; // between route points: ground is before the foot of the stair
+    const ez = mansionZone(e.x, e.z, e.y), tz = mansionZone(tg.x, tg.z, tg.y) || 'ground';
+    if (!ez || ez === tz) { e.mRoute = null; return ez && ez !== 'ground' ? { x: tg.x, z: tg.z, direct: true } : null; } // same storey: straight at them
+    const dir = AT[tz] > AT[ez] ? 1 : -1;
+    if (!e.mRoute || e.mRoute.dir !== dir) e.mRoute = { dir, k: dir > 0 ? Math.ceil(AT[ez]) : Math.floor(AT[ez]) };
+    const r = e.mRoute; // square up to the foot of the stair (k 0) closely: the big ones only just fit up it
+    if (Math.hypot(MANSION_ROUTE[r.k].x - e.x, MANSION_ROUTE[r.k].z - e.z) < (r.k === 0 ? 0.3 : 0.8)) r.k = Math.max(0, Math.min(MANSION_ROUTE.length - 1, r.k + dir));
+    return { x: MANSION_ROUTE[r.k].x, z: MANSION_ROUTE[r.k].z, direct: false };
+  }
+
   // Where should e head for to reach tg? Returns a point ({x,z,direct}).
   // Ground enemies only enter and leave buildings through doorways (never windows), and climb forts via their single staircase.
   goalFor(e, tg, dt) {
-    const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z);
+    const eb = buildingAt(e.x, e.z), tb = buildingAt(tg.x, tg.z) || (mansionZone(tg.x, tg.z, tg.y) === 'balcony' ? BUILDINGS[2] : null);
     const ef = fortAt(e.x, e.z, e.y), tf = fortAt(tg.x, tg.z, tg.y + 0.01);
     const eStair = onFortStair(e.x, e.z, e.y), tgStair = onFortStair(tg.x, tg.z, tg.y);
     const tgOnTower = !!(onTowerDeck(tg.x, tg.z, tg.y) || onTowerStair(tg.x, tg.z, tg.y));
@@ -1405,6 +1420,8 @@ export class Match {
       if (fd.step < down.length - 1 && near(down[fd.step], 0.9)) fd.step++;
       return { x: down[fd.step].x, z: down[fd.step].z, direct: false };
     } else e.fortDown = null;
+    const upstairs = this.mansionGoal(e, tg);
+    if (upstairs) return upstairs;
     const pickOp = (bid) => {
       const ops = OPENINGS.filter((o) => o.b === bid && o.door).map((o) => ({ o, d: Math.hypot(o.out.x - e.x, o.out.z - e.z) })).sort((a, b) => a.d - b.d);
       return ops[Math.min(ops.length - 1, this.rnd() < 0.7 ? 0 : 1)].o;
@@ -1898,7 +1915,7 @@ export class Match {
     const id = typeof power === 'string' && L.isChilePower(power) ? power : L.pickChilePower(this.rnd);
     const sx = x !== undefined ? +x : L.CHILE_SPOT.x;
     const sz = z !== undefined ? +z : L.CHILE_SPOT.z;
-    this.chile = { id: this.nextId++, power: id, x: sx, z: sz, y: groundAt(sx, sz, 50) };
+    this.chile = { id: this.nextId++, power: id, x: sx, z: sz, y: floorAt(sx, sz) };
     this.chileAt = null;
     this.ev('chile', id, r2(this.chile.x), r2(this.chile.y), r2(this.chile.z));
     return this.chile;

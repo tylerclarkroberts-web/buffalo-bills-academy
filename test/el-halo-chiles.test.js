@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'path';
 import { Match } from '../server/elhalo/match.js';
-import { BUILDINGS, CASES, buildingAt, fortAt, groundAt, terrain, collide, outdoorClear, nearestOutdoor, bodyClear, indoorAt, BOUNDS, rng as seeded } from '../server/elhalo/map.js';
+import { BUILDINGS, CASES, buildingAt, fortAt, groundAt, terrain, collide, outdoorClear, nearestOutdoor, bodyClear, indoorAt, BOUNDS, rng as seeded, floorAt } from '../server/elhalo/map.js';
 import {
   CHILE, CHILE_SPOT, CHILE_POWERS, CHILE_IDS, CHILE_WINDOWS, CHILE_DURATION,
   pickChileAt, pickChileWindow, pickChilePower, isChilePower,
@@ -24,9 +24,9 @@ function setup(names = ['t', 'j'], seed = 7) {
   return m;
 }
 function run(m, secs, dt = 0.1) { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); }
-const put = (m, id, x, z, y) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = y !== undefined ? y : groundAt(x, z, 50); p.groundY = p.y; p.airT = 0; p.hist = []; return p; };
+const put = (m, id, x, z, y) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = y !== undefined ? y : floorAt(x, z); p.groundY = p.y; p.airT = 0; p.hist = []; return p; };
 const evs = (m, k) => m.snapshot().ev.filter((e) => e[0] === k);
-const foe = (m, type, x, z) => { const e = m.spawn(type); e.x = x; e.z = z; e.y = groundAt(x, z, 50); e.spd = 0; return e; };
+const foe = (m, type, x, z) => { const e = m.spawn(type); e.x = x; e.z = z; e.y = floorAt(x, z); e.spd = 0; return e; };
 
 test('the pepper sits on the floor of La Michoacana, clear of the cases', () => {
   const shop = BUILDINGS.find((b) => b.id === 'michoacana');

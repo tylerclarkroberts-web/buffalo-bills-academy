@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Match } from '../server/elhalo/match.js';
-import { LOCKER, buildingAt, groundAt, rng } from '../server/elhalo/map.js';
+import { LOCKER, buildingAt, groundAt, rng, floorAt } from '../server/elhalo/map.js';
 
-const put = (m, id, x, z) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = groundAt(x, z, 50); p.groundY = p.y; p.airT = 0; p.hist = []; return p; };
+const put = (m, id, x, z) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = floorAt(x, z); p.groundY = p.y; p.airT = 0; p.hist = []; return p; };
 const racked = (m) => m.pickups.filter((k) => k.rack);
 
 test('La Armería: dropped guns go up on the mansion rack when the round ends, and anyone can swap for them', () => {

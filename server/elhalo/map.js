@@ -2,8 +2,9 @@
 // Pure data and maths: no three.js, no DOM. An organic winding canyon box at sunset: angled sandstone cliffs on every
 // side (the visible rock face is the exact polygon the server collides with), an East Side Cave loop (La Cueva del Eco),
 // a West High Cliff Pass (El Paso Alto), a spring waterfall in the north feeding a downhill creek through both forts'
-// stone culvert archways into a south drainage cavern, three open buildings (with a climbable bell tower at La Misión),
-// and solid boulders clear of doorways and stairs. Every door and window is open.
+// stone culvert archways into a south drainage cavern, three open buildings with roofs you can stand on (a climbable
+// bell tower at La Misión, an upstairs and a balcony at La Mansión), and solid boulders clear of doorways and stairs.
+// Every door and window is open.
 // Units are metres; x runs across the canyon, z runs along it (north is -z).
 
 export const BOUNDS = { x0: -36, x1: 38, z0: -76, z1: 76 };
@@ -168,10 +169,22 @@ export const BUILDINGS = [
   { id: 'michoacana', name: 'LA MICHOACANA', en: 'THE MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
     openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 10.5, w: 1.3 }],
     buy: { kind: 'ammo', x: 12, z: -1.2, label: 'PARQUE', en: 'PARK', cost: 500 } },
-  { id: 'mansion', name: 'LA MANSIÓN', en: 'THE MANSION', x0: -21, x1: -8, z0: 22, z1: 34, h: 5.2, wall: 0.45, open: true,
-    openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.6, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 }],
+  // Two storeys: `floor` is the upstairs floor, reached by a stair inside; the balcony door (up, sill 0) opens over the porch.
+  // An opening marked `up` is cut into the upper storey; one at the same u and w as a ground opening stacks above it.
+  { id: 'mansion', name: 'LA MANSIÓN', en: 'THE MANSION', x0: -21, x1: -8, z0: 22, z1: 34, h: 6.0, floor: 3.0, wall: 0.45, open: true,
+    openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.0, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 },
+      { side: 'e', u: 6, w: 2, up: true, sill: 0, top: 2.4 }, { side: 'e', u: 2.4, w: 1.3, up: true }, { side: 'e', u: 9.0, w: 1.3, up: true },
+      { side: 'n', u: 2.5, w: 1.3, up: true }, { side: 'n', u: 6.5, w: 1.3, up: true }, { side: 'n', u: 10.5, w: 1.3, up: true },
+      { side: 's', u: 2.5, w: 1.3, up: true }, { side: 's', u: 6.5, w: 1.3, up: true }, { side: 's', u: 10.5, w: 1.3, up: true },
+      { side: 'w', u: 3, w: 1.3, up: true }, { side: 'w', u: 9, w: 1.3, up: true }],
     buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', en: 'PIÑATAS', cost: 750 } },
 ];
+// La Mansión upstairs: a stair along the south wall rising east, the stairwell cut out of the upper floor, and a
+// balcony over the porch with a rail you can hop to jump down.
+export const MANSION_STAIR = { x0: -14.85, x1: -8.45, z0: 31.65, z1: 33.55, n: 8 }; // treads wide and deep enough for the gordo, risers low enough for a slow frame
+export const BALCONY = { x0: -8, x1: -6.4, z0: 22.6, z1: 33.4 };
+// the way up for the horde: the foot of the stair, its top, off the top, the balcony door (in, then out)
+export const MANSION_ROUTE = [{ x: -15.75, z: 32.6 }, { x: -9.0, z: 32.6 }, { x: -9.3, z: 30.6 }, { x: -9.6, z: 28 }, { x: -7.2, z: 28 }];
 export const TOWER = { id: 'tower', x0: -14.1, x1: -9.7, z0: -35.4, z1: -31.0, h: 5.6 };
 export const TOWER_DECK = TOWER.h + 0.05; // 5.65m above La Misión's floor pad
 export const CASES = [{ x0: 20.45, x1: 21.5, z0: 0.2, z1: 5.8, h: 1.05, glass: 'top' }, { x0: 11.5, x1: 16.5, z0: 6.65, z1: 7.5, h: 1.15, glass: 'front' }];
@@ -214,17 +227,14 @@ export const BUFADORA = ((z = 45.5) => {
   return { x, z, r: 2.2, rockR: 3.15 };
 })();
 
-// Cliff-wall spawn alcoves (placed flush against actual CANYON_POLY edges; normals orient stone portals)
-export const SPAWN_ALCOVES = [
-  { x: -24.5, z: -41, nx: -1, nz: 0 },
-  { x: 26.2, z: -38, nx: 1, nz: 0 },
-  { x: 26.2, z: 36, nx: 1, nz: 0 },
-  { x: -26.2, z: 42, nx: -1, nz: 0 },
-  { x: -28.0, z: -56, nx: -1, nz: 0 },
-  { x: 28.0, z: -56, nx: 1, nz: 0 },
-];
+// Cliff-wall spawn alcoves: each sits on the rock face itself (the nearest point of CANYON_POLY), facing out along
+// that face's normal, so the stone portal is set into the cliff rather than standing in front of it.
+export const SPAWN_ALCOVES = [[-24.5, -41], [26.2, -38], [26.2, 36], [-26.2, 42], [-28.0, -56], [28.0, -56]].map(([x, z]) => {
+  const { w, cx, cz } = closestEdge(x, z);
+  return { x: cx, z: cz, nx: w.nx, nz: w.nz };
+});
 export const ENEMY_SPAWNS = [
-  [-22.5, -41], [24.2, -38], [24.2, 36], [-24.2, 42], [-26.0, -56], [26.0, -56],
+  ...SPAWN_ALCOVES.map((a) => [a.x - a.nx * 2, a.z - a.nz * 2]),
   [-12, -73.5], [14, -73.5], [14, 73.5], [-14, 73.5],
   [34.2, 1.5], [-33.0, 0],
 ];
@@ -269,19 +279,42 @@ function buildStatic() {
       const ops = bd.openings.filter((o) => o.side === side);
       const len = sideLen(bd, side);
       for (const [a, b] of sideSegs(len, ops)) add(sideBox(bd, side, a, b, y - 0.6, y + bd.h, t), 'wall', bd.id, true, { noStand: true });
-      for (const o of ops) {
-        const top = o.door ? 2.4 : 2.1, sill = o.door ? 0 : 0.95;
-        if (sill) add(sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y - 0.6, y + sill, t), 'sill', bd.id, true, { sill: true, windowTop: y + top, noStand: true });
-        add(sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y + top, y + bd.h, t), 'lintel', bd.id, true, { noStand: true });
-        const bar = sideBox(bd, side, o.u - o.w / 2, o.u + o.w / 2, y + sill, y + top, t);
-        const cx = (bar.x0 + bar.x1) / 2, cz = (bar.z0 + bar.z1) / 2;
-        const nx = side === 'e' ? 1 : side === 'w' ? -1 : 0, nz = side === 's' ? 1 : side === 'n' ? -1 : 0;
-        openings.push({ i: openings.length, b: bd.id, side, door: !!o.door, open: true, w: o.w, y0: y + sill, y1: y + top, x: cx, z: cz, y,
-          nx, nz, out: { x: cx + nx * 1.3, z: cz + nz * 1.3 }, in: { x: cx - nx * 1.3, z: cz - nz * 1.3 }, box: { ...bar, y0: y - 0.6, y1: y + top } });
+      // each gap in the wall is filled round its openings, bottom to top: under a window a sill (the horde treats it as
+      // closed up to the window top), between storeys a band of wall, over the top a lintel
+      for (const u of [...new Set(ops.map((o) => o.u))]) {
+        const stack = ops.filter((o) => o.u === u).map((o) => {
+          const base = y + (o.up ? bd.floor : 0), sill = o.sill ?? (o.door ? 0 : 0.95);
+          return { o, sill, y0: base + sill, y1: base + (o.top ?? (o.door ? 2.4 : 2.1)) };
+        }).sort((p, q) => p.y0 - q.y0);
+        const w = stack[0].o.w;
+        let at = y - 0.6;
+        for (const g of stack) {
+          if (g.y0 > Math.max(at, y) + 1e-6) add(sideBox(bd, side, u - w / 2, u + w / 2, at, g.y0, t), at < y ? 'sill' : 'lintel', bd.id, true, g.sill ? { sill: true, windowTop: g.y1, noStand: true } : {}); // under a doorway: a threshold you walk over
+          at = g.y1;
+          const bar = sideBox(bd, side, u - w / 2, u + w / 2, g.y0, g.y1, t);
+          const cx = (bar.x0 + bar.x1) / 2, cz = (bar.z0 + bar.z1) / 2;
+          const nx = side === 'e' ? 1 : side === 'w' ? -1 : 0, nz = side === 's' ? 1 : side === 'n' ? -1 : 0;
+          openings.push({ i: openings.length, b: bd.id, side, door: !!g.o.door, up: !!g.o.up, open: true, w, y0: g.y0, y1: g.y1, x: cx, z: cz, y,
+            nx, nz, out: { x: cx + nx * 1.3, z: cz + nz * 1.3 }, in: { x: cx - nx * 1.3, z: cz - nz * 1.3 }, box: { ...bar, y0: y - 0.6 } });
+        }
+        add(sideBox(bd, side, u - w / 2, u + w / 2, at, y + bd.h, t), 'lintel', bd.id, true, { noStand: true });
       }
     }
-    add({ x0: bd.x0 - 0.3, x1: bd.x1 + 0.3, z0: bd.z0 - 0.3, z1: bd.z1 + 0.3, y0: y + bd.h, y1: y + bd.h + 0.3 }, 'roof', bd.id, false);
+    add({ x0: bd.x0 - 0.3, x1: bd.x1 + 0.3, z0: bd.z0 - 0.3, z1: bd.z1 + 0.3, y0: y + bd.h, y1: y + bd.h + 0.3 }, 'roof', bd.id);
+    if (bd.id === 'mansion') {
+      const F = y + bd.floor, S = MANSION_STAIR, B = BALCONY, ix0 = bd.x0 + t, ix1 = bd.x1 - t, iz0 = bd.z0 + t, iz1 = bd.z1 - t, rise = bd.floor / S.n, run = (S.x1 - S.x0) / S.n;
+      add({ x0: ix0, x1: ix1, z0: iz0, z1: S.z0, y0: F - 0.18, y1: F }, 'floor', bd.id);    // the upstairs floor...
+      const well = S.x0 - 0.9; // the stairwell runs a stride past the foot of the stair, so the big ones clear its edge going up
+      add({ x0: ix0, x1: well, z0: S.z0, z1: iz1, y0: F - 0.18, y1: F }, 'floor', bd.id);   // ...less the stairwell
+      for (let i = 0; i < S.n; i++) add({ x0: S.x0 + i * run, x1: S.x0 + (i + 1) * run, z0: S.z0, z1: S.z1, y0: y - 0.6, y1: y + (i + 1) * rise }, 'step', bd.id);
+      add({ x0: well - 0.15, x1: -10.4, z0: S.z0 - 0.15, z1: S.z0, y0: F, y1: F + 0.95 }, 'rail', bd.id, true, { noStand: true }); // round the stairwell
+      add({ x0: well - 0.15, x1: well, z0: S.z0, z1: iz1, y0: F, y1: F + 0.95 }, 'rail', bd.id, true, { noStand: true });
+      add({ x0: B.x0, x1: B.x1, z0: B.z0, z1: B.z1, y0: F - 0.18, y1: F }, 'balcony', bd.id);
+      for (const r of [{ x0: B.x1 - 0.15, x1: B.x1, z0: B.z0, z1: B.z1 }, { x0: B.x0, x1: B.x1 - 0.15, z0: B.z0, z1: B.z0 + 0.15 }, { x0: B.x0, x1: B.x1 - 0.15, z0: B.z1 - 0.15, z1: B.z1 }]) add({ ...r, y0: F, y1: F + 0.9 }, 'rail', bd.id, true, { noStand: true }); // rails meet, never overlap: shared tops flicker
+    }
     if (bd.id === 'mision') {
+      // the stepped gable over the front door, standing up off the roof
+      for (let i = 0; i < 4; i++) add({ x0: -10.5, x1: -9.9, y0: y + (i ? 4.6 + i * 0.5 : 4.66), y1: y + 5.1 + i * 0.5, z0: -27.5 + i * 0.9, z1: -20.5 - i * 0.9 }, 'gable', bd.id, true, { noStand: true });
       // Climbable Bell Tower: solid lower core + belfry deck + waist parapets + overhead belfry roof + 2-flight wrap-around stairs
       const T = TOWER, deckY = y + TOWER_DECK, pt = 0.42, paraH = 0.92;
       add({ x0: T.x0, x1: T.x1, z0: T.z0, z1: T.z1, y0: y - 0.6, y1: y + T.h - 0.2 }, 'tower', bd.id, true, { noStand: true });
@@ -454,6 +487,15 @@ export const SOLIDS = [...MAP.boxes.filter((b) => b.solid), ...MAP.circles, ...M
 export const fortRects = FORTS.map((f) => ({ id: f.id, ...fortRect(f), y: padOf(fortRect(f)).y, h: FORT.h, doors: MAP.doors.filter((d) => d.f === f.id), arches: MAP.arches.filter((d) => d.f === f.id) }));
 const misionPadY = padOf(BUILDINGS[0]).y;
 export const towerRect = { id: 'tower', ...TOWER, y: misionPadY };
+// where in La Mansión someone is: 'ground' (the ground floor), 'stair', 'up' (the upper floor), 'balcony', or null (not in it)
+const mansion = BUILDINGS[2], mansionY = padOf(mansion).y;
+export function mansionZone(x, z, y) {
+  const up = y > mansionY + mansion.floor - 0.4, B = BALCONY, S = MANSION_STAIR;
+  if (up && x >= mansion.x1 - 0.2 && x < B.x1 && z > B.z0 && z < B.z1) return 'balcony';
+  if (!(x > mansion.x0 && x < mansion.x1 && z > mansion.z0 && z < mansion.z1)) return null;
+  if (up) return 'up';
+  return y > mansionY + 0.15 && x >= S.x0 - 0.2 && x <= S.x1 && z >= S.z0 - 0.3 ? 'stair' : 'ground';
+}
 export const ELEVATED_DECKS = [...fortRects, towerRect];
 
 export const STATIONS = [
@@ -464,6 +506,9 @@ export const STATIONS = [
 // La Armería: a gun rack on the mansion's south wall. Guns left lying around get hung here when a round ends.
 export const LOCKER = { b: 'mansion', z: 22.75, y: padOf(BUILDINGS[2]).y, slots: [-19.6, -18.9, -18.2, -17.5, -16.8, -16.1], reach: 2.4 };
 export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
+// where something set down at (x, z) stands: the top of whatever is there, except that in a building it is the ground
+// floor (the roof is solid now, and nothing put indoors should end up on it)
+export const floorAt = (x, z) => groundAt(x, z, buildingAt(x, z) ? terrain(x, z) + 1 : 50);
 export const fortAt = (x, z, y) => fortRects.find((f) => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && (y === undefined || y < f.y + 2.4)) || null;
 export const OBSTACLES = [
   ...BUILDINGS.map((b) => ({ id: b.id, x0: b.x0, x1: b.x1, z0: b.z0, z1: b.z1 })),
