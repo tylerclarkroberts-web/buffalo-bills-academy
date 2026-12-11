@@ -144,6 +144,16 @@ export function roundStart(beats, k) {
   return k;
 }
 
+export function boutPlayhead(plan, elapsed, watchedLive) {
+  if (!plan.open && !watchedLive) return elapsed; // play a finished replay from the beginning
+  const t = plan.open ? Math.min(plan.end, elapsed) : elapsed;
+  const start = roundStart(plan.beats, plan.beats.length - 1);
+  if (start <= 0) return t;
+  // When more than a round behind, catch up to the newest full round even if it ended the fight.
+  const prev = roundStart(plan.beats, start - 1);
+  return t < plan.beats[prev].at ? plan.beats[start].at : t;
+}
+
 export function locate(plan, t) {
   if (t < plan.intro) return { i: -1, phase: 'intro', lt: t };
   for (const b of plan.beats) if (t < b.at + b.dur) { const lt = t - b.at; return { i: b.i, phase: lt < b.charge ? 'charge' : lt < b.impactAt ? 'act' : 'land', lt }; }
@@ -741,9 +751,10 @@ function drawTowel(x, home, forfeiter, [tx, ty], size, u, k) {
   x.restore();
 }
 
-export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
+export function drawBout(x, { W, H, bout, plan, t: playhead, waitTime = 0, reduced, fx }) {
   const L = layout(W, H), size = L.size, home = L.home, scale = L.scale || [1, 1], u = Math.max(1, Math.floor(size / SPRITE));
-  const loc = locate(plan, t), beat = loc.i >= 0 && loc.i < plan.beats.length ? plan.beats[loc.i] : null, lt = loc.lt;
+  const loc = locate(plan, playhead), beat = loc.i >= 0 && loc.i < plan.beats.length ? plan.beats[loc.i] : null, lt = loc.lt;
+  const t = playhead + waitTime;
   const baseF = loc.phase === 'intro' ? (bout.startFighters || [bout.you, bout.them])
     : beat ? beat.fighters
       : plan.beats.length ? plan.beats[plan.beats.length - 1].fighters : [bout.you, bout.them];

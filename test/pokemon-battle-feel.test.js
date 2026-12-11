@@ -284,6 +284,27 @@ test('an owner with the fight open is waited for (five minutes, then the bug tak
   assert.equal(vl.msLeft, FIGHT.introMs);
 });
 
+test('the opening pick clock expires even while the player keeps polling', () => {
+  let now = 10000;
+  const fights = new Fights({ now: () => now });
+  const fighters = [mkFighter('pheropsophus', 'A', 6), mkFighter('lamprima', 'B', 6)];
+  const fight = fights.start({ id: 'solo', kind: 'circuit', players: ['p1', null], fighters, seed: 'clock', watching: ['p1'] });
+  const view = () => fights.view(fight, 'p1', 0, { turnMode: true });
+  const deadline = now + view().msLeft;
+  assert.equal(deadline, now + FIGHT.animIntroMs + FIGHT.pickMs);
+
+  while (now < deadline - 1) {
+    now = Math.min(deadline - 1, now + 1000);
+    fights.sweep();
+    assert.equal(view().msLeft, deadline - now);
+  }
+  assert.equal(fight.S.round, 0);
+  now = deadline;
+  fights.sweep();
+  assert.equal(fight.S.round, 1, 'the first round auto-plays on time despite repeated polls');
+  assert.equal(view().auto, true);
+});
+
 test('boutFx diagonal layout, swap beat duration invariant, and SUPER EFFECTIVE / GO callout rendering', (t) => {
   const { texts } = mockCanvas(t);
   const wide = layout(800, 420);

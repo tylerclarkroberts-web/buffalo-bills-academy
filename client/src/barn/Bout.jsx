@@ -4,7 +4,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { money } from '../util.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
-import { planBout, locate, roundStart, drawBout, styleOf, STYLES, EFFECT_COLOR, introLine, verdictLine } from './boutFx.js';
+import { planBout, boutPlayhead, locate, roundStart, drawBout, styleOf, STYLES, EFFECT_COLOR, introLine, verdictLine } from './boutFx.js';
 import { voice, sfx, music, announce, setSound, readStoredSound, writeStoredSound } from './sfx.js';
 import { spriteCanvas } from './sprite.js';
 import { navigate } from '../App.jsx';
@@ -111,9 +111,6 @@ function RoundLog({ plan, pos, opening }) {
     {start > 0 && <details className="bout-log-earlier"><summary>Earlier rounds</summary><ol>{lines(0, start, start)}</ol></details>}
   </div>;
 }
-
-/** Merge a page of a live fight (the server sends only the blows after `from`) into what the page already holds. */
-export const mergeFight = (held, page) => ({ ...page, rounds: [...(held?.id === page.id ? held.rounds : []).slice(0, page.from || 0), ...page.rounds] });
 
 const pauseMs = (ms) => new Promise((done) => setTimeout(done, ms));
 /**
@@ -516,33 +513,47 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
   useEffect(() => { if (done) closeButton.current?.focus(); }, [done]);
   useEffect(() => {
     const c = ref.current; if (!c) return undefined;
-    const fx = { parts: [], fired: new Set() }; let id = 0, drawn = '';
+    const fx = { parts: [], fired: new Set() };
+    let id = 0, drawn = '', waitTime = 0, paint = true, context, watchedLive = false;
+    let width = c.clientWidth, height = c.clientHeight;
+    const resize = new ResizeObserver(([entry]) => {
+      width = entry.contentRect.width;
+      height = entry.contentRect.height;
+    });
+    resize.observe(c);
     const ck = clock.current; ck.vt = 0; ck.last = performance.now();
     const frame = (at) => {
       const { plan: p, bout: b } = now.current; // a live fight grows: always the latest plan, on the same clock
       ck.vt += Math.max(0, at - ck.last) * ck.rate; ck.last = at;
-      let t = reduced ? p.total + 1 : ck.vt;
-      if (p.open && !reduced) {
-        if (t > p.end) ck.vt = t = p.end; // nothing new yet: hold the clock where the last blow ended
-        // Opened late or more than a round behind: jump to the start of the newest round, so every blow of it still plays.
-        const start = roundStart(p.beats, p.beats.length - 1), prev = start > 0 ? roundStart(p.beats, start - 1) : -1;
-        if (prev >= 0 && t < p.beats[prev].at) ck.vt = t = p.beats[start].at;
+      watchedLive ||= p.open;
+      const t = reduced ? p.total + 1 : boutPlayhead(p, ck.vt, watchedLive);
+      if (!reduced) {
+        if (t > ck.vt) fx.parts.length = 0; // leave particles from skipped blows behind
+        waitTime += Math.max(0, ck.vt - t); // idle motion continues while the fight waits for its next move
+        ck.vt = t;
       }
       const loc = locate(p, t);
       setPos((q) => (q.i === loc.i && q.phase === loc.phase ? q : { i: loc.i, phase: loc.phase }));
-      const box = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-      const W = Math.max(1, Math.round(box.width * dpr)), H = Math.max(1, Math.round(box.height * dpr));
-      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-      const key = `${W}x${H}:${p.beats.length}:${p.open}`;
-      if (!reduced || drawn !== key) { // reduced motion: one still frame, redrawn on resize or a new blow
-        drawn = key;
-        const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0);
-        drawBout(x, { W, H, bout: b, plan: p, t, reduced, fx });
-      }
       id = requestAnimationFrame(frame);
+      if (!paint || !width || !height) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const W = Math.max(1, Math.round(width * dpr)), H = Math.max(1, Math.round(height * dpr));
+      const key = `${W}x${H}:${p.beats.length}:${p.open}`;
+      if (reduced && drawn === key) return;
+      try {
+        if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+        context ??= c.getContext('2d');
+        if (!context) return;
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        drawBout(context, { W, H, bout: b, plan: p, t, waitTime, reduced, fx });
+        drawn = key;
+      } catch (error) {
+        paint = false; // a canvas failure should leave fight controls and the verdict usable
+        console.error('Could not draw the bug fight.', error);
+      }
     };
     id = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(id);
+    return () => { cancelAnimationFrame(id); resize.disconnect(); };
   }, [reduced]);
 
   const beat = pos.i >= 0 && pos.i < plan.beats.length ? plan.beats[pos.i] : null;
