@@ -14,6 +14,7 @@ import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, i
 import { HEESHEE_RETURN } from './foreman.js';
 import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
 import { heesheeAfraidLine } from './barn.js';
+import { rollTamperer } from './engine/tamperer.js';
 import { STEEZE_ID, STEEZE_LEVEL, STEEZE_DAYS, isSteeze } from './engine/steeze.js';
 import { isShinySeed } from './engine/shiny.js';
 import { TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, isTurkeyLouse, turkeyLouseLive, turkeyLouseOnDay, louseWildId, turkeyLouseGeneration } from './engine/turkey-louse.js';
@@ -214,7 +215,7 @@ export function rollCaveAmbushes(shift, maze) {
 }
 
 export class Mines {
-  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, vein, barn, shop, foreman, owned, layout, fossilInt = null, forceFossil = false, shaft13Open = true }) {
+  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, tamperInt, vein, barn, shop, foreman, owned, layout, fossilInt = null, forceFossil = false, shaft13Open = true }) {
     this.owned = owned || (() => ({})); // player id -> General Store items they own (wired to the shop in app.js)
     this.shop = shop || null;
     this.foreman = foreman || null; // v45
@@ -247,6 +248,10 @@ export class Mines {
     // test route in app.js ever sets it, and that route is never mounted in production.
     this.horrorForce = null;
     this.heesheeForce = null;
+    // The tamperers (engine/tamperer.js) roll from their own source. tampererForce: 1 or 2 always sends that one, false
+    // never; only the dev-login test hooks in app.js set it.
+    this.tamperInt = tamperInt || ((n) => crypto.randomInt(n));
+    this.tampererForce = null;
     this.purpleForce = null; // dev-login test route only (app.js): purple acid on every shift whose partner is due, this many ms in
     // Per-player only: a forced stick insect never joins the shared daily roster.
     this.stickForce = new Map();
@@ -280,6 +285,33 @@ export class Mines {
     const holds = typeof this.barn?.heesheeHolds === 'function' ? this.barn.heesheeHolds(playerId) : null;
     if (holds?.length) return holds[0];
     return this.barn?.heesheeHoldOf?.(playerId) || null;
+  }
+  /**
+   * Has the Heeshee Mazode ever taken one of this player's bugs? The stamp (doc.heesheeLost) is written at every steal from
+   * now on; older losses still show: a bug it is holding now, one it took this shift, a Foreman return (doc.shaken), the
+   * last receipt, or a partner that grew into the pick on a Heeshee shift.
+   */
+  lostBugToHeeshee(playerId) {
+    if (this.doc.heesheeLost?.[playerId] || this.doc.shaken?.[playerId]) return true;
+    if (this.anyHeesheeHold(playerId)) return true;
+    const cur = this.doc.active?.[playerId];
+    if (cur?.heesheeStolen || this.doc.completed?.[playerId]?.heeshee) return true;
+    try { if (this.barn?.chimeraOf?.(playerId)) return true; } catch { /* no barn row */ }
+    return false;
+  }
+  /** Stamp a Heeshee loss so the odds remember it after the bug comes home. Idempotent. */
+  markHeesheeLoss(playerId, at = this.now()) {
+    if (this.doc.heesheeLost?.[playerId]) return;
+    const next = { ...this.doc, heesheeLost: { ...this.doc.heesheeLost, [playerId]: at } };
+    this.store.saveDoc('mines', next); this.doc = next;
+  }
+  /** The tamperers got to this shift's geiger counter (the browser reports it once; it stays wrecked on a reload). */
+  tamper(player, shiftId) {
+    const cur = this.current(player, shiftId);
+    if (cur.settlement) throw new GameError('That shift has already ended.', 409);
+    if (!cur.tamperer) throw new GameError('Nobody touched your geiger counter.', 409);
+    if (!cur.tamperer.at) this.commit(player.id, { ...cur, tamperer: { ...cur.tamperer, at: this.now() } });
+    return { ok: true, tampered: true };
   }
   /** The Chimera Pickaxe (server/engine/chimera.js): the bug that grew into this miner's pick, or null. */
   chimera(playerId) { try { return chimeraPublic(this.barn?.chimeraOf?.(playerId)); } catch { return null; } }
@@ -398,7 +430,11 @@ export class Mines {
     let encounter = rollScare(this.scareInt, shaft.id);
     if (this.heesheeForce === true) encounter = { scare: false, faun: false, heeshee: true };
     else if (this.heesheeForce === false) encounter = { ...encounter, heeshee: false };
-    const shift = { id: crypto.randomBytes(12).toString('base64url'), startedAt: now, ...encounter, seed: day.seed, day: day.day, wildWindow: wildWindow(now), cells: pinned?.cells || day.cells };
+    // The tamperers: their own roll, on top of whatever else is down there. 1 in 3, or 1 in 2 after a Heeshee loss.
+    const lostBug = this.lostBugToHeeshee(player.id);
+    if (lostBug) this.markHeesheeLoss(player.id);
+    const tamperer = this.tampererForce === false ? null : this.tampererForce ? { who: this.tampererForce, afterTiles: 3 } : rollTamperer(this.tamperInt, lostBug);
+    const shift = { id: crypto.randomBytes(12).toString('base64url'), startedAt: now, ...encounter, ...(tamperer ? { tamperer } : {}), seed: day.seed, day: day.day, wildWindow: wildWindow(now), cells: pinned?.cells || day.cells };
     const tier = tierInfo(pinned?.cells ? pinned.tier : day.tier); // The shift keeps its tier (and hazard pay) past midnight.
     if (tier) Object.assign(shift, { tier: tier.tier, ...(tier.pay !== 1 ? { hazard: tier.pay } : {}) });
     const maze = shiftMaze(shift);
@@ -541,6 +577,7 @@ export class Mines {
     const chase = this.chase?.begin(player.id, cur); if (chase) next.chase = chase; // it bolts, and you can go after it
     this.commit(player.id, next);
     try { this.barn?.holdHeeshee?.(player.id, { shiftId: cur.id, at: next.heesheeStolenAt }); } catch { /* the shift flag is enough until migrate */ }
+    this.markHeesheeLoss(player.id, next.heesheeStolenAt);
     return this.publicShift(next, true, player.id, this.guideBug(player.id) || { ...guide, held: true });
   }
   /**
@@ -589,7 +626,7 @@ export class Mines {
 
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
-    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
+    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(s.tamperer ? { tamperer: { who: s.tamperer.who, afterTiles: s.tamperer.afterTiles, ...(s.tamperer.at ? { tampered: true } : {}) } } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
       ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(s.chimera ? { chimera: s.chimera } : {}), ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
@@ -901,6 +938,7 @@ export class Mines {
       let sick = null, chimera = null;
       if (cur.purple && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) {
         if (cur.heeshee && cur.heesheeHadBug && !cur.chimera && this.barn?.fuseChimera) try { chimera = this.barn.fuseChimera(player.id, { shiftId: cur.id, at }); } catch { /* the pay must not wait on the barn */ }
+        if (chimera) this.markHeesheeLoss(player.id, at);
         if (!chimera) try { sick = this.barn?.fallSick?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
       }
       // A stage two bug that was due leaves with him at the lift, whatever the shift made. Not one the Heeshee has.

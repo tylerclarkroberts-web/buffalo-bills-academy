@@ -386,6 +386,35 @@ export class MineAudio {
       o.connect(g); g.connect(this.master); o.start(t + at); o.stop(t + at + 0.26);
     }
   }
+  /** The tamperers: a geiger counter full of static, crackling like a stepped-on radio. */
+  tamperStatic(len = 0.5) {
+    this.noise(len, 5200, 900, 0.32, 'highpass');
+    if (!this.on || !this.ctx) return;
+    for (let k = 0; k < 7; k++) setTimeout(() => this.tick(1.4), Math.random() * len * 1000);
+  }
+  /** Shoved into the rock: a body thud, a grunt of gravel and the meter rattling on its strap. */
+  tamperShove(level = 1) {
+    this.thump(level); this.noise(0.18, 700, 140, 0.55 * level, 'lowpass');
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime + 0.05;
+    for (let k = 0; k < 3; k++) { const o = c.createOscillator(), g = c.createGain(), at = t + k * 0.045; o.type = 'square'; o.frequency.setValueAtTime(900 + Math.random() * 500, at);
+      g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.04, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06); o.connect(g); g.connect(this.master); o.start(at); o.stop(at + 0.08); }
+  }
+  /** The geiger being wrenched open: a metal screech, a spring twanging loose, then a blast of clicks. */
+  tamperWrench() {
+    if (!this.on || !this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(380, t); o.frequency.exponentialRampToValueAtTime(1900, t + 0.35); o.frequency.exponentialRampToValueAtTime(260, t + 0.6);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.7);
+    const s = c.createOscillator(), sg = c.createGain(); s.type = 'triangle'; s.frequency.setValueAtTime(140, t + 0.4); s.frequency.exponentialRampToValueAtTime(70, t + 1.1);
+    sg.gain.setValueAtTime(0.0001, t + 0.4); sg.gain.exponentialRampToValueAtTime(0.25, t + 0.41); sg.gain.exponentialRampToValueAtTime(0.0001, t + 1.1); s.connect(sg); sg.connect(this.master); s.start(t + 0.4); s.stop(t + 1.15);
+    this.tamperStatic(0.9);
+  }
+  /** Running off down the tunnel: bare feet slapping rock, getting further away. */
+  tamperScuttle() {
+    if (!this.on || !this.ctx) return;
+    for (let k = 0; k < 9; k++) setTimeout(() => this.noise(0.05, 900, 300, 0.45 * (1 - k / 10), 'lowpass'), k * 150);
+  }
   /** The jump scare: a dissonant shriek of strings on top of a noise blast and a drop in the floor. */
   sting() {
     if (!this.on || !this.ctx) return;

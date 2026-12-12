@@ -104,6 +104,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const mines = new Mines({ store: service.store, accounts, now: service.now, randInt, scareInt, poolInt, vein, barn, foreman,
     shaft13Open, forceFossil: barnTest && env.MINE_TEST_FOSSIL === '1',
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
+  // e2e only (dev login): MINE_TEST_TAMPERER=1|2 sends that tamperer on every shift, 0 never.
+  if (barnTest && ['0', '1', '2'].includes(env.MINE_TEST_TAMPERER)) mines.tampererForce = env.MINE_TEST_TAMPERER === '0' ? false : Number(env.MINE_TEST_TAMPERER);
   const avatars = new Avatars({ dir: service.store.dir, store: service.store, now: service.now });
   service.avatars = avatars;
   // v34: the General Store. Avatars carry what you wear; the barn reads bug looks, toy and gear bonuses from it.
@@ -562,6 +564,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/heeshee/steal', needPlayer, wrap((req) => mines.stealBug(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/hit', needPlayer, wrap((req) => mazode.hit(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/answer', needPlayer, wrap((req) => mazode.answer(accounts.ensure(req.player), req.body?.shiftId, req.body?.n, req.body?.pick)));
+  api.post('/mines/tamper', needPlayer, wrap((req) => mines.tamper(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/seen', needPlayer, wrap((req) => mines.seeHeeshee(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/bug/order', needPlayer, wrap((req) => mines.orderBug(accounts.ensure(req.player), req.body?.shiftId, req.body)));
   // v71: the shared daily mine (server/pvp.js). The browser reports its position; the server decides who saw whom.
@@ -690,6 +693,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
   if (barnTest) api.post('/dev/legend', needPlayer, wrap((req) => mines.forceStick(req.player.id, req.body?.on)));
   if (barnTest) api.post('/dev/steeze', needPlayer, wrap((req) => mines.forceSteeze(req.player.id, req.body?.on)));
+  if (barnTest) api.post('/dev/tamperer', needPlayer, wrap((req) => { const v = req.body?.on; mines.tampererForce = v === 1 || v === 2 ? v : v === false ? false : null; return { force: mines.tampererForce, lostBug: mines.lostBugToHeeshee(req.player.id) }; }));
   if (barnTest) api.post('/dev/heeshee', needPlayer, wrap((req) => {
     const v = req.body?.on; mines.heesheeForce = v === true || v === false ? v : null;
     let bug = null;
@@ -803,6 +807,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // The dealer: a low-poly cut-out made from a photo Tyler supplied. Only the low-poly version is deployed.
   const dealerPath = dealerFile || path.join(import.meta.dirname, 'assets', 'dealer.png');
   api.get('/dealer.png', (req, res) => (fs.existsSync(dealerPath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(dealerPath) : res.status(404).json({ error: 'No dealer' })));
+  // The mine tamperers' painted art: private overlay files (gitignored), 404 without them; the mine then draws its own.
+  for (const n of [1, 2]) {
+    const art = path.join(import.meta.dirname, 'assets', `mine-visitor-${n}.png`);
+    api.get(`/mine-visitor-${n}.png`, (req, res) => (fs.existsSync(art) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(art) : res.status(404).json({ error: 'No art here.' })));
+  }
   const steezePath = path.join(import.meta.dirname, 'assets', 'steeze.png');
   api.get('/steeze.png', (req, res) => (fs.existsSync(steezePath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(steezePath) : res.status(404).json({ error: 'No STEEZE' })));
 
