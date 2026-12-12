@@ -11,6 +11,7 @@
 // A tired bug (Energy under TIRED_BELOW) is slow: as a mine guide and off the mark in a fight. A juiced one misbehaves:
 // it balks as a guide and is liable to roid rage, which in the mine means it finishes off a knocked-out wild bug before
 // anyone can jar it (server/pvp.js). A bug saved before Energy existed has none stored, which reads as full.
+import { fadedXp } from './bug-combat.js';
 export const FIT_CAP = 0.2;             // clean work tops out at +20% damage
 export const ROID_POWER = 0.003;        // damage per point of roid load: +30% at a full load
 export const ROID_BULK = 0.001;         // and health: +10% at a full load
@@ -114,6 +115,23 @@ export const PATHS = {
     needs: { mood: 4 }, roid: -20, energy: 30 },
 };
 export const PATH_IDS = Object.keys(PATHS);
+
+/**
+ * The XP one path pays a bug of `level`, exactly as the Barn awards it (Barn.train): the path's XP, +50% with the
+ * Breathing Mask on (rounded), then faded by level (`fadedXp`, whole through level 5, a sixth from level 10).
+ * Sparring returns { rough, sharp }. The Gym's workout cards read this, so what they list is what the bug gets.
+ */
+export function workoutXp(path, level = 1, mask = false) {
+  const p = PATHS[path];
+  if (!p) return 0;
+  const paid = (base) => {
+    let xp = base || 0;
+    if (mask && (xp > 0 || path === 'clean')) xp = Math.round(xp * GEAR.mask.xpMult);
+    return xp > 0 ? fadedXp(xp, level) : 0;
+  };
+  if (path === 'spar') return { rough: paid(p.rough.xp), sharp: paid(p.sharp.xp) };
+  return paid(p.xp);
+}
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);

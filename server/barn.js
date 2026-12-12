@@ -18,7 +18,7 @@ import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isExtinct, fossi
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
-import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
+import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, workoutXp, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
 import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 import { BUG_NICKNAMES } from './engine/bug-nicknames.js';
@@ -1210,7 +1210,9 @@ export class Barn {
       : shortAt === now + CREATINE_MS ? 'next workout in 12h'
       : `next workout in ${(() => { const h = Math.floor(left / 3600e3), m = Math.ceil((left % 3600e3) / 60e3); return m === 60 ? `${h + 1}h 00m` : `${h}h ${String(m).padStart(2, '0')}m`; })()} (midnight PT)`;
     const helped = [...(step.helped || []), ...(creatine ? [{ id: 'creatine', name: 'Creatine', emoji: '🥛', what: creatineWhat }] : [])];
-    const xp = step.xp > 0 ? fadedXp(step.xp, level) : 0;
+    // the same number the Gym's workout card lists for this bug (engine/gym.js workoutXp: mask, then the level fade)
+    const listed = workoutXp(path, level, !!gearOn(pen.gym, now).mask);
+    const xp = path === 'spar' ? listed[step.outcome] : listed;
     next.xp += xp;
     if (player) this.accounts.change(player, -step.cost, 'barn-gym', `Bug Gym: ${p.name}`);
     this.commitPen(playerId, next);
