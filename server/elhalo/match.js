@@ -546,7 +546,7 @@ export class Match {
     }
     // INTOCABLE stops horde damage only. Other players can still hurt you in PVP.
     if (q.power?.id === 'invuln' && !fromPlayer) { this.ev('blk', q.id); return; }
-    const r = L.applyDamage(q.P, amount, this.t);
+    const r = L.applyDamage(q.P, amount, this.t, !fromPlayer && how !== 'test'); // the horde can only take health so fast
     if (this.phase === 'lobby') { q.P.health = Math.max(1, q.P.health); q.P.dead = false; return; }
     q.dmg = (q.dmg || 0) + r.toShield + r.toHealth;
     this.ev('h', q.id, from ? r1(from.x) : null, from ? r1(from.z) : null, Math.round(amount), r.toShield > 0 ? 1 : 0, r.shieldBroke ? 1 : 0, head ? 1 : 0);

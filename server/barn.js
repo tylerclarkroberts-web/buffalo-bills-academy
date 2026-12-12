@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { ROSTER, BY_ID, givenName, levelFor, rawLevel, xpFor, formOf, STAGE_CAPS, LEVEL_CAP, EVOLVE_FROM, EVOLVE_BY, MECH_FROM, MECH_BY } from './engine/creatures.js';
-import { Fights } from './fights.js';
+import { Fights, FIGHT } from './fights.js';
 import { movesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
@@ -24,6 +24,7 @@ import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 import { BUG_NICKNAMES } from './engine/bug-nicknames.js';
 import { PRE_NICKNAME_NAMES, isCuratedNickname } from './engine/bug-scientific-names.js';
 import { TAUNTS } from './engine/taunts.js';
+import { chimeraTint, chimeraPublic } from './engine/chimera.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -140,6 +141,7 @@ export function healthOf(pen) {
 export const SNUB_MS = 7 * 86400e3; // a lapsed Grudge Match is brought up for a week
 export const HERE_MS = 20e3; // the Barn page looks every 5 s while it is open
 export const CHALLENGE_OPEN_MS = 24 * 3600e3; // a challenge waits a day: nothing is held, so it can afford to
+export const NUDGE_MS = 20e3; // a friend has picked: this long to notice before "Ada is waiting on your pick" goes out
 export const CHALLENGE_HOLD_MS = 5 * 60e3; // an accepted player challenge waits this long for the challenger before the AI takes their corner
 export const SQUAD_MAX = 3; // bugs a side for a player challenge
 
@@ -253,8 +255,9 @@ export class Barn {
     this.shinyInt = shinyInt;
     this.doc = store.loadDoc('barn', { pens: {}, names: {}, count: {} });
     this.doc.pens ||= {}; this.doc.names ||= {}; this.doc.count ||= {}; this.doc.graves ||= {};
-    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {};
+    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {}; this.doc.chimera ||= {};
     this.fights = fights || new Fights({ now }); // the mine shares this one (server/app.js)
+    this.fights.onWaiting = (fight, side) => this.waitingOn(fight, side);
     let dirty = this.migrate() > 0;
     // The Bugdex. Every fight anywhere starts in `fights`, so that is where bugs are met, each in the form it fought in
     // (an evolved bug's stage is in its style); what the barn already knows (bugs kept, graves, the fights still on
@@ -919,7 +922,8 @@ export class Barn {
     const heesheeHold = this.heesheeHolds(playerId)[0] || null;
     return { pen: stable.bugs.find((bug) => bug.partner) || null, serverNow: this.now(), stable, lastBout: stable.bugs.map((bug) => bug.lastBout).filter(Boolean).sort((a, b) => b.at - a.at)[0] || null,
       ...this.board(playerId), ...this.ring(playerId), unseenBout, live: this.fights.fightOf(playerId)?.id || null, dex: Object.keys(this.doc.dex[playerId] || {}), tradeWaiting: this.trades?.count(playerId) || 0, ...(evoNews ? { evoNews } : {}), ...(this.foreman?.noteOf?.(playerId) ? { foremanNote: this.foreman.noteOf(playerId) } : {}),
-      ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}) };
+      ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}),
+      ...(this.chimeraOf(playerId) ? { chimera: chimeraPublic(this.chimeraOf(playerId)) } : {}) };
   }
   /** The stalls: how many, what the next one costs, and every bug in them as its owner sees it, partner first. */
   stable(playerId) {
@@ -1736,7 +1740,12 @@ export class Barn {
     this.fights.sweep();
     const fight = this.fights.get(String(id || '')) || this.fights.fightOf(playerId);
     if (!fight || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) return { fight: null };
-    return { fight: this.fights.view(fight, playerId, have, opts) };
+    return { fight: this.ringView(fight, playerId, have, opts) };
+  }
+  /** The fight from your corner, plus the name of whoever is steering the other one ("Waiting for Ada"). */
+  ringView(fight, playerId, have, opts) {
+    const view = this.fights.view(fight, playerId, have, opts), other = fight.players[1 - this.fights.sideOf(fight, playerId)];
+    return other && this.store.players[other] ? { ...view, foeOwner: this.store.players[other].name } : view;
   }
   /** Line up your bug's next moves, swap squad members, or eat a snack. It picks for itself whenever the list is empty or a move is not ready. */
   lineUp(playerId, id, body) {
@@ -1744,7 +1753,28 @@ export class Barn {
     const fight = this.fights.get(String(id || ''));
     if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) throw new GameError('That fight is over.', 409);
     if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('That move or switch is not available.', 400);
-    return { fight: this.fights.view(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
+    return { fight: this.ringView(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
+  }
+  /** A friend has picked and the round now waits on `side`: after NUDGE_MS, nudge that owner (onWaiting) if they still have not. */
+  waitingOn(fight, side) {
+    if (fight.kind !== 'barn' || !this.onWaiting) return;
+    const t = setTimeout(() => { try { const f = this.pickNudge(fight.id, side); if (f) this.onWaiting(f); } catch { /* an alert never touches the fight */ } }, NUDGE_MS);
+    t.unref?.();
+  }
+  /** "Ada is waiting on your pick": the facts, or null when that owner has picked, has the fight open in front of them, or was nudged within the pick clock. */
+  pickNudge(id, side) {
+    const fight = this.fights.get(id), F = this.fights, now = this.now();
+    if (!fight || fight.over || fight.kind !== 'barn' || !F.steering(fight, side) || fight.picked[side] || !fight.picked[1 - side] || F.watchedBy(fight, side, now)) return null;
+    if (now - (fight.nudgedAt?.[side] || 0) < FIGHT.pickMs) return null;
+    (fight.nudgedAt ||= [0, 0])[side] = now;
+    return { id, toId: fight.players[side], from: this.store.players[fight.players[1 - side]]?.name || 'Your opponent', yours: fight.fighters[side].name, bug: fight.fighters[1 - side].name, leftMs: Math.max(0, fight.nextAt - now) };
+  }
+  /** "Leave it to <bug>": walk away and let it pick its own moves until you pick one again. */
+  leaveFight(playerId, id) {
+    this.fights.sweep();
+    const fight = this.fights.get(String(id || ''));
+    if (fight && RING_KINDS.includes(fight.kind)) this.fights.leave(fight, playerId);
+    return { ok: true };
   }
   /** Throw in the towel mid-fight: counts as a loss (loses stake if any), but saves your bug on its remaining HP instead of fainting. */
   forfeitFight(playerId, id, body = {}) {
@@ -2154,6 +2184,32 @@ export class Barn {
     this.commitDoc(changes); // gone from the barn and loose in the mines in one write
     this.promote(playerId);
     return this.view(playerId);
+  }
+  /** The bug living in this miner's pickaxe (server/engine/chimera.js), or null. */
+  chimeraOf(playerId) { return this.doc.chimera?.[playerId] || null; }
+  /**
+   * The partner drank the purple acid on a Heeshee shift: it fuses into the pick. It leaves the partner's place (and so
+   * the barn, the farm, every fight and the walk) in the same write that puts it in the pick, and the first living stall
+   * bug steps up. Nothing else about the barn changes and no money moves. Returns the pick's public view, or null when
+   * there is nothing to fuse (no hatched partner, one already in a pick, a fight on, or a bug the Heeshee has).
+   */
+  fuseChimera(playerId, { shiftId = null, at = this.now(), bug = null } = {}) {
+    // `bug` (a Barn id) is only for a one-time fix-up (server/chimeraMigration.js): the bug may be in a stall or at the farm by now
+    const partner = this.doc.pens[playerId];
+    const pen = bug == null ? partner : this.bugs(playerId).find((p) => idOf(p) === Number(bug)) || this.farmBugs(playerId).find((p) => idOf(p) === Number(bug));
+    if (!pen || pen.stage !== 'creature' || this.chimeraOf(playerId) || isHeesheeHeld(pen) || pen.taken) return null;
+    if (this.fights.fightOf(playerId)) return null;
+    const { sick: _s, faintedAt: _f, faintedBy: _b, faintedIn: _i, ...kept } = pen; // it never got as far as sick
+    const row = { name: pen.name, species: pen.species, speciesName: BY_ID[pen.species]?.name || pen.species, bornAt: pen.bornAt, fusedAt: at,
+      ...(shiftId ? { shiftId } : {}), ...(pen.shiny ? { shiny: true } : {}), ...(pen.variety ? { variety: pen.variety } : {}), tint: chimeraTint(pen.species, pen.variety), bug: kept };
+    const changes = { chimera: { ...this.doc.chimera, [playerId]: row } };
+    if (pen === partner) { changes.pens = { ...this.doc.pens }; delete changes.pens[playerId]; }
+    else if ((this.doc.bench[playerId] || []).includes(pen)) changes.bench = { ...this.doc.bench, [playerId]: this.doc.bench[playerId].filter((other) => other !== pen) };
+    else changes.farm = { ...this.doc.farm, [playerId]: this.doc.farm[playerId].filter((other) => other !== pen) };
+    changes.parties = { ...this.doc.parties, ...(this.doc.parties[playerId] ? { [playerId]: this.doc.parties[playerId].filter((id) => id !== idOf(pen)) } : {}) };
+    this.commitDoc(changes); // out of the barn and into the pick in one write
+    this.promote(playerId);
+    return chimeraPublic(row);
   }
   /** Whether any living bug of this species is in somebody's barn, or loose as a stray: a legendary is one of a kind. */
   holds(species) {

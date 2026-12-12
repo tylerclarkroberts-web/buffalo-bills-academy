@@ -194,6 +194,16 @@ export function acceptedMessage(f, { publicUrl }) {
     ],
   };
 }
+export function waitingMessage(f, { publicUrl }) {
+  const url = `${publicUrl}/barn`, mins = Math.max(1, Math.round((f.leftMs || 0) / 60e3)), left = `About ${mins} ${mins === 1 ? 'minute' : 'minutes'} left, then ${f.yours} picks for itself.`;
+  return {
+    text: `${f.from} is waiting on your pick. ${left} ${url}`,
+    blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: `*${esc(f.from)} is waiting on your pick.* ${esc(f.yours)} v ${esc(f.bug)}. ${esc(left)}` } },
+      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open the Barn' }, url, style: 'primary', action_id: 'open_barn' }] },
+    ],
+  };
+}
 export function challengeMessage(f, { publicUrl }) {
   const url = `${publicUrl}/barn`;
   if (f.squad) {
@@ -498,6 +508,15 @@ export class SlackAlerts {
       const p = this.service.store.players[f.toId];
       if (!this.mayAlert(p)) return;
       this.send(p, acceptedMessage(f, { publicUrl: this.publicUrl }), 'challenge');
+    } catch (e) { this.warn('challenge', e.message); }
+  }
+  /** A friend has picked and the round waits on this player, who is not looking (barn.onWaiting, already delayed and checked). */
+  waiting(f) {
+    try {
+      if (!this.enabled) return;
+      const p = this.service.store.players[f.toId];
+      if (!this.mayAlert(p)) return;
+      this.send(p, waitingMessage(f, { publicUrl: this.publicUrl }), 'challenge');
     } catch (e) { this.warn('challenge', e.message); }
   }
   /** v48: called after every saved blackjack change (player action or clock tick). Never throws, never awaits Slack. */

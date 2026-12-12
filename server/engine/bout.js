@@ -413,10 +413,11 @@ export function stepBout(S, choice0, choice1) {
 
   const planned = [planAction(0, rawChoices[0]), planAction(1, rawChoices[1])];
   const effSpd = (i) => side[i].st.spd * side[i].stats.statScale * (1 - slowOf(side[i].c));
-  let order;
+  let order, why = 'priority';
   if (planned[0].priority !== planned[1].priority) order = planned[0].priority > planned[1].priority ? [0, 1] : [1, 0];
   else {
     const dSpd = effSpd(0) - effSpd(1);
+    why = Math.abs(dSpd) > 1e-6 ? 'speed' : 'coin';
     order = Math.abs(dSpd) > 1e-6 ? (dSpd > 0 ? [0, 1] : [1, 0]) : (R() < 0.5 ? [0, 1] : [1, 0]);
   }
   const [first, second] = order;
@@ -770,7 +771,7 @@ export function stepBout(S, choice0, choice1) {
       detail = bounced ? `bounces off ${target.c.name} and comes straight back for ${back}${detail}`
         : hit ? `deals ${dmg} damage${critical ? ' (CRITICAL!)' : ''}${detail}`
           : move.effect === 'jump' ? 'jumps the gun. False start, and nothing happens'
-            : detail ? detail
+            : detail && !detail.startsWith(' and') ? detail
             : `misses${move.effect === 'guard' && takes ? ' but raises a guard' : move.effect === 'spines' && takes ? ' but raises its spines' : ''}`;
     }
 
@@ -832,6 +833,9 @@ export function stepBout(S, choice0, choice1) {
     const score = Math.min(...sizes) > 1 && standing[0] !== standing[1] ? standing[0] - standing[1] : hp[0] * maxHp[1] - hp[1] * maxHp[0];
     S.over = true; S.winner = score === 0 ? null : score > 0 ? 0 : 1;
   }
+  // Why the first mover went first, for the ring's play-by-play: a quicker move, more Speed, or a coin flip.
+  const lead = rounds.slice(from).find((r) => r.type === 'move' && r.by === first);
+  if (lead) lead.first = why;
   return rounds.slice(from);
 }
 

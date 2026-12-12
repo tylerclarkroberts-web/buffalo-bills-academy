@@ -81,7 +81,7 @@ test('public directory is an authenticated safe summary of joinable human tables
   assert.ok(!rows.some((x) => x.code === abandoned), 'a lobby with a deleted host cannot be started');
   assert.deepEqual(rows.map((x) => x.code).sort(), [open, playing].sort());
   const row = rows.find((x) => x.code === open);
-  assert.deepEqual(Object.keys(row).sort(), ['code', 'name', 'hostName', 'players', 'maxPlayers', 'buyIn', 'smallBlind', 'bigBlind', 'turnSeconds', 'status', 'createdAt'].sort());
+  assert.deepEqual(Object.keys(row).sort(), ['code', 'name', 'hostName', 'players', 'maxPlayers', 'buyIn', 'smallBlind', 'bigBlind', 'turnSeconds', 'status', 'createdAt', 'game', 'openSeats'].sort());
   assert.equal(row.hostName, 'Tyler'); assert.equal(row.players, 1); assert.equal(row.maxPlayers, 2); assert.equal(row.buyIn, 100);
   assert.equal(rows.find((x) => x.code === playing).status, 'playing');
   assert.deepEqual((await host.api.get('/public-tables')).body, [], 'already seated tables stay under Your tables');
@@ -184,4 +184,95 @@ test('open games respects the Party gate and shows targeted Barn and live canyon
   s.service.barn.doc.playerChallenges[0].expiresAt = now;
   s.elhalo.match.leave(host.id);
   assert.deepEqual((await rows(guest)).map((r) => r.game), ['party']);
+});
+
+test('host converts a private table to public: authorized, one way, idempotent, listed at once', async (t) => {
+  const s = await boot(t); const host = await s.player('Host'); const pal = await s.player('Pal'); const viewer = await s.player('Viewer');
+  const code = await table(host, 'Invite only', { settings: { ...settings, maxPlayers: 4 } });
+  const url = `/tables/${code}/visibility`;
+  assert.deepEqual((await viewer.api.get('/public-tables')).body, [], 'private tables are unlisted');
+  assert.equal((await pal.api.post(url, { visibility: 'public' })).status, 403, 'a non-host cannot publish (even a seated player)');
+  await pal.api.post(`/tables/${code}/join`);
+  assert.equal((await pal.api.post(url, { visibility: 'public' })).status, 403);
+  assert.equal((await s.anon.post(url, { visibility: 'public' })).status, 401);
+  assert.equal((await host.api.post(`/tables/NOPE99/visibility`, { visibility: 'public' })).status, 404);
+  for (const visibility of [undefined, 'private', 'PUBLIC', true, null]) assert.equal((await host.api.post(url, { visibility })).status, 400, String(visibility));
+  assert.equal(s.service.getTable(code).visibility, 'private', 'rejected calls change nothing');
+  const bank = (await host.api.get('/me')).body.bankroll;
+  const version = s.service.getTable(code).version;
+  const res = await host.api.post(url, { visibility: 'public' });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.visibility, 'public');
+  assert.ok(s.service.getTable(code).version > version);
+  assert.equal((await host.api.get('/me')).body.bankroll, bank, 'publishing never touches bankrolls');
+  assert.equal(new Store(s.dataDir).getTable(code).visibility, 'public', 'persists to disk');
+  assert.equal((await viewer.api.get(`/tables/${code}`)).body.visibility, 'public');
+  const rows = (await viewer.api.get('/public-tables')).body;
+  assert.deepEqual(rows.map((x) => x.code), [code], 'listed straight away');
+  assert.equal(rows[0].openSeats, 2);
+  const again = s.service.getTable(code);
+  const v2 = again.version; const logLen = again.log.length;
+  const twice = await host.api.post(url, { visibility: 'public' });
+  assert.equal(twice.status, 200); assert.equal(twice.body.visibility, 'public');
+  assert.equal(s.service.getTable(code).version, v2, 'already public: no new version');
+  assert.equal(s.service.getTable(code).log.length, logLen, 'already public: no new log line');
+  assert.equal((await host.api.post(url, { visibility: 'private' })).status, 400, 'one way only');
+  assert.equal(s.service.getTable(code).visibility, 'public');
+  assert.equal((await pal.api.post(url, { visibility: 'public' })).status, 403, 'non-host still rejected once public');
+});
+
+test('making a table public is refused for closed and bot tables, and works mid-hand', async (t) => {
+  const s = await boot(t); const host = await s.player('Host'); const pal = await s.player('Pal'); const viewer = await s.player('Viewer');
+  const closed = await table(host, 'Closing', { settings: { ...settings, maxPlayers: 4 } });
+  await host.api.post(`/tables/${closed}/close`);
+  const closedTry = await host.api.post(`/tables/${closed}/visibility`, { visibility: 'public' });
+  assert.equal(closedTry.status, 400); assert.match(closedTry.body.error, /closed/i);
+  assert.equal(s.service.getTable(closed).visibility, 'private');
+  const bots = await host.api.post('/tables', { settings, bots: { count: 1 } });
+  const botTry = await host.api.post(`/tables/${bots.body.code}/visibility`, { visibility: 'public' });
+  assert.equal(botTry.status, 400); assert.match(botTry.body.error, /bot/i);
+  assert.deepEqual((await viewer.api.get('/public-tables')).body, []);
+  const live = await table(host, 'Underway', { settings: { ...settings, maxPlayers: 4 } });
+  await pal.api.post(`/tables/${live}/join`); await host.api.post(`/tables/${live}/start`);
+  const hand = s.service.getTable(live).hand;
+  assert.equal((await host.api.post(`/tables/${live}/visibility`, { visibility: 'public' })).status, 200);
+  assert.equal(s.service.getTable(live).hand.number, hand.number, 'the hand in progress is untouched');
+  const row = (await viewer.api.get('/public-tables')).body.find((x) => x.code === live);
+  assert.equal(row.status, 'playing'); assert.equal(row.openSeats, 2);
+});
+
+test('public directory lists waiting and in-progress tables with an open seat, and only those', async (t) => {
+  const s = await boot(t); const host = await s.player('Host'); const pal = await s.player('Pal'); const third = await s.player('Third'); const viewer = await s.player('Viewer');
+  const nine = { ...settings, maxPlayers: 9 };
+  const waiting = await table(host, 'Waiting room', { visibility: 'public', settings: nine });
+  const underway = await table(host, 'Underway', { visibility: 'public', settings: nine });
+  await pal.api.post(`/tables/${underway}/join`); await host.api.post(`/tables/${underway}/start`);
+  const lateJoin = await third.api.post(`/tables/${underway}/join`);
+  assert.equal(lateJoin.status, 200);
+  const sat = lateJoin.body.seats.find((x) => x?.playerId === third.id);
+  assert.equal(sat.waiting, true, 'a late joiner sits in from the next hand');
+  assert.equal(lateJoin.body.hand.number, 1, 'the running hand is not disturbed');
+  const fullPlaying = await table(host, 'Full and playing', { visibility: 'public', settings: { ...settings, maxPlayers: 2 } });
+  await pal.api.post(`/tables/${fullPlaying}/join`); await host.api.post(`/tables/${fullPlaying}/start`);
+  await table(host, 'Private underway', { settings: nine });
+  const ended = await table(host, 'Ended', { visibility: 'public', settings: nine });
+  await host.api.post(`/tables/${ended}/close`);
+  const rows = (await viewer.api.get('/public-tables')).body;
+  assert.deepEqual(rows.map((x) => x.code).sort(), [waiting, underway].sort(), 'waiting + in progress with a seat; not full, private or closed');
+  const live = rows.find((x) => x.code === underway);
+  assert.deepEqual([live.status, live.game, live.players, live.maxPlayers, live.openSeats], ['playing', 'holdem', 3, 9, 6]);
+  const wait = rows.find((x) => x.code === waiting);
+  assert.deepEqual([wait.status, wait.game, wait.players, wait.openSeats], ['lobby', 'holdem', 1, 8]);
+  // A seat that opens mid-game (someone leaves) puts a full public table back on the list once their hand ends.
+  await pal.api.post(`/tables/${fullPlaying}/leave`);
+  let tb = s.service.getTable(fullPlaying);
+  if (tb.hand) {
+    assert.ok(!(await viewer.api.get('/public-tables')).body.some((x) => x.code === fullPlaying), 'the leaving seat is held until the hand ends');
+    const actor = tb.seats[tb.hand.toAct]?.playerId === host.id ? host : pal;
+    await actor.api.post(`/tables/${fullPlaying}/action`, { type: 'fold', handNumber: tb.hand.number });
+    tb = s.service.getTable(fullPlaying);
+  }
+  assert.equal(tb.seats.filter(Boolean).length, 1, 'the leaver is out of the seat');
+  const relisted = (await viewer.api.get('/public-tables')).body.find((x) => x.code === fullPlaying);
+  assert.ok(relisted, 'freed seat relists the in-progress table'); assert.equal(relisted.openSeats, 1);
 });

@@ -15,6 +15,7 @@ import { makeMaze, FIRST_POOL_STEPS } from '../server/engine/maze.js';
 import { sees, behind, touching, lineOfSight, bearing, onTunnel, TOUCH_TILES, SIGHT_TILES } from '../server/engine/pvp-geometry.js';
 import { createApp } from '../server/app.js';
 import { shiftMaze } from '../server/engine/mine-tiers.js';
+import { FIGHT } from '../server/fights.js';
 const shiftMazeOf = (s) => shiftMaze({ seed: s.seed, cells: s.cells, tier: s.tier }); // the cached maze the server itself uses
 
 const V = { rulesVersion: 2 };
@@ -331,12 +332,13 @@ test('the battle winner takes acid, $20-$100 and every tobacco product; duplicat
   assert.equal(annSees.shift.collected, 25);
 });
 
-test('a miner who lines nothing up leaves it to the bug; a disconnect forfeits', (t) => {
+test('a round waits for the miners to pick (their bugs never pick for them); a disconnect forfeits', (t) => {
   const f = fixture(t);
   const { a, b, view } = f.setup({ bobFacing: WEST });
   const id = view.battle.id, battle = f.pvp.battles.get(id);
-  f.clock.now = battle.fight.nextAt; f.tick(f.bob, b, { x: 0, y: 0, yaw: 0 }); f.tick(f.ann, a, { x: 0, y: 0, yaw: 0 });
-  assert.equal(battle.fight.S.round, 1, 'nobody picked, so both bugs did in round 1');
+  f.clock.now += FIGHT.introMs; f.tick(f.bob, b, { x: 0, y: 0, yaw: 0 }); f.tick(f.ann, a, { x: 0, y: 0, yaw: 0 });
+  assert.equal(battle.fight.S.round, 0, 'nobody picked, so round 1 is still waiting');
+  assert.ok(battle.fight.nextAt - f.clock.now > FIGHT.pickMs - 10_000, 'for about five minutes');
   // Bob stops reporting: after the disconnect window he forfeits and loses the spoils.
   for (let i = 0; i < 4; i++) { f.clock.now += 5000; f.tick(f.ann, a, { x: 0, y: 0, yaw: 0 }); }
   assert.equal(battle.over.reason, 'disconnect');
