@@ -1019,7 +1019,10 @@ export class MineScene {
     g.visible = true;
     g.position.set(tp.x + (this.pos.x - tp.x) / toMe * lunge, tp.state === 'flee' && !this.reduce ? Math.abs(Math.sin(now / 75)) * 0.1 : 0, tp.z + (this.pos.y - tp.z) / toMe * lunge);
     g.rotation.y = this.yaw;
-    m.mesh.rotation.z = this.reduce ? 0 : tp.state === 'rough' ? Math.sin(now / 85) * 0.05 + tp.lurch * 0.08 : tp.state === 'flee' ? Math.sin(now / 75) * 0.09 : 0;
+    const running = tp.state === 'flee' ? tp.t : 0;
+    const lean = this.reduce ? 0 : tp.state === 'rough' ? Math.sin(now / 85) * 0.05 + tp.lurch * 0.08 : tp.state === 'flee' ? Math.sin(now / 55) * 0.05 : 0;
+    m.setTurn?.(tp.state === 'flee' ? (this.reduce ? 1 : running / 0.26) : 0, lean); // they whip round: a quarter second and you see their back as they sprint off
+    if (tp.state === 'flee' && !this.reduce) g.position.y += Math.abs(Math.sin(now / 95)) * 0.08; // the run
     m.group.scale.setScalar(1 + (this.reduce ? 0 : tp.lurch * 0.05));
   }
   facingToPool() {

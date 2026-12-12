@@ -94,7 +94,10 @@ async function ambush(browser, me, vp, who, tag, opts = {}) {
   await p.waitForFunction(() => window.__acidTamper.state === 'flee' || window.__acidTamper.state === 'gone', null, { timeout: 4000 });
   const heldFor = (Date.now() - t0) / 1000;
   check(heldFor >= 3.4 && heldFor <= 5.2, tag + ': held about four seconds (' + heldFor.toFixed(1) + ' s)');
-  await wait(260); await shot(p, tag + '-5-flee');
+  await wait(330); await shot(p, tag + '-5-flee');
+  const turned = await p.evaluate(() => { const m = window.__acidMine.tampererMesh; return { back: m.back, backVisible: m.group.children.some((c) => c !== m.mesh && c.isMesh && c.visible && c.material?.map?.image?.width === 512) }; });
+  check(turned.back, tag + ': they turn round and you see their back as they bolt ' + JSON.stringify(turned));
+  await wait(250); await shot(p, tag + '-5b-flee-back');
   const f = await T(p);
   check(f.wrecked && !!f.decoy, tag + ': geiger wrecked, pointing at a decoy');
   const x0 = f.x, y0 = f.y;

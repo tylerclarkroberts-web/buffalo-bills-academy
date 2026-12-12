@@ -118,12 +118,86 @@ function drawSecond(x, rand) {
   for (let i = 0; i < 4; i++) { x.strokeStyle = '#cfcfd6'; x.lineWidth = 2; x.beginPath(); x.moveTo(200, 150 - i * 20); x.lineTo(320, 112 - i * 12); x.stroke(); }
 }
 
+
+// From behind, mid-sprint: the same palettes and silhouettes, seen as they bolt down the tunnel. No private back art
+// exists, so the back is always drawn here, even when the painted front is loaded.
+
+/** A foot seen from behind, kicking up as it runs: heel toward the camera, toes pushing off. */
+function heel(x, cx, y, up, color, rand, w = 1) {
+  const yy = y - up;
+  facet(x, [[cx - 52 * w, yy + 12], [cx - 46 * w, yy - 52], [cx - 18 * w, yy - 92], [cx + 18 * w, yy - 92], [cx + 46 * w, yy - 52], [cx + 52 * w, yy + 12], [cx, yy + 22]], color, rand, { spread: 0.3 });
+  if (up > 30) facet(x, [[cx - 34 * w, yy + 18], [cx + 34 * w, yy + 18], [cx + 30 * w, yy + 36], [cx - 30 * w, yy + 36]], shade(color, -0.35), rand, { spread: 0.2 }); // sole, lifted
+}
+/** The first one from behind: back of the dark pleated turban, long black hair down the back, crimson robe with gold borders, black hem below, a hand on the staff, bare heels kicking. */
+function drawFirstBack(x, rand) {
+  // staff, held up in the hand on the viewer's left
+  facet(x, [[92, 250], [104, 250], [112, 880], [98, 880]], '#7a4a22', rand, { spread: 0.25 });
+  for (let y = 420; y < 880; y += 60) { x.fillStyle = '#4e2e12'; x.fillRect(93, y, 18, 4); }
+  facet(x, [[70, 300], [80, 250], [100, 228], [122, 250], [132, 300], [118, 334], [86, 334]], '#a8763d', rand, { spread: 0.3 });
+  // feet: left planted, right kicked up behind
+  heel(x, 196, 976, 0, '#c98f5f', rand, 1.25); heel(x, 330, 976, 70, '#cf9563', rand, 1.1);
+  // black inner robe hem and the legs moving under it
+  facet(x, [[200, 640], [312, 640], [356, 856], [150, 856]], '#1b1a1d', rand, { spread: 0.35 });
+  for (let i = 0; i < 5; i++) facet(x, [[158 + i * 40, 856], [176 + i * 40, 700], [196 + i * 40, 856]], '#232227', rand, { spread: 0.4 });
+  // crimson outer robe, one wide back, flaring as it runs
+  const B = [[212, 292], [160, 318], [112, 420], [96, 540], [120, 636], [168, 712], [256, 730], [344, 712], [392, 636], [416, 540], [400, 420], [352, 318], [300, 292]];
+  facet(x, B, '#8e1f1c', rand, { spread: 0.35 });
+  for (let i = 0; i < 5; i++) facet(x, [[196 + i * 26, 300], [186 + i * 30, 620], [206 + i * 30, 728], [226 + i * 26, 640]], i % 2 ? '#7a1a18' : '#9a2521', rand, { spread: 0.3 });
+  goldBand(x, [[120, 636], [168, 712], [256, 730], [344, 712], [392, 636]], 18, rand);
+  goldBand(x, [[104, 470], [96, 540], [120, 636]], 14, rand); goldBand(x, [[408, 470], [416, 540], [392, 636]], 14, rand);
+  // sash ends hanging at the back, sleeves out mid-stride
+  facet(x, [[236, 470], [280, 470], [286, 580], [262, 620], [240, 580]], '#9a2320', rand, { spread: 0.3 });
+  facet(x, [[112, 420], [70, 470], [76, 530], [124, 500]], '#7e1b19', rand, { spread: 0.3 });
+  facet(x, [[400, 420], [446, 470], [440, 530], [390, 500]], '#7e1b19', rand, { spread: 0.3 });
+  facet(x, [[80, 372], [124, 364], [130, 416], [84, 424]], '#c48a58', rand, { spread: 0.3 });
+  facet(x, [[436, 526], [470, 540], [458, 584], [428, 566]], '#c48a58', rand, { spread: 0.3 });
+  facet(x, [[450, 540], [500, 610], [486, 640], [432, 570]], '#3f8f33', rand, { spread: 0.3 }); // the parrot, tucked and flapping, green tail down
+  // neck, long black hair down the back, turban from behind
+  facet(x, [[234, 246], [278, 246], [282, 296], [230, 296]], '#a86f45', rand, { spread: 0.25 });
+  facet(x, [[208, 150], [304, 150], [316, 240], [300, 330], [276, 350], [236, 350], [212, 330], [196, 240]], '#141113', rand, { spread: 0.45 });
+  facet(x, [[176, 150], [186, 80], [222, 44], [290, 44], [326, 80], [336, 150], [300, 186], [212, 186]], '#1a191c', rand, { spread: 0.5 });
+  for (let i = 0; i < 5; i++) { x.strokeStyle = '#2c2a30'; x.lineWidth = 2; x.beginPath(); x.moveTo(184 + i * 12, 160 - i * 20); x.quadraticCurveTo(256, 60 + i * 18, 330 - i * 12, 160 - i * 20); x.stroke(); }
+  facet(x, [[246, 172], [270, 172], [264, 212], [240, 206]], '#221f24', rand); // the wrap tucked in at the back
+}
+/** The second one from behind: back of the white wrapped turban, dark hair at the nape, white shirt back, white wrap, running; the bottom fades just like the front. */
+function drawSecondBack(x, rand) {
+  for (const cx of [214, 302]) { facet(x, [[cx - 34, 950], [cx + 34, 950], [cx + 38, 990], [cx - 38, 990]], '#b98058', rand, { spread: 0.25 }); x.fillStyle = '#5a3a1e'; x.fillRect(cx - 38, 980, 76, 10); }
+  facet(x, [[150, 560], [362, 560], [376, 1000], [136, 1000]], '#e9e9ec', rand, { spread: 0.18 });
+  for (let i = 0; i < 6; i++) facet(x, [[146 + i * 38, 1000], [170 + i * 36, 640 + (i % 2) * 40], [190 + i * 38, 1000]], '#dcdce2', rand, { spread: 0.25 });
+  facet(x, [[150, 540], [362, 540], [366, 590], [146, 590]], '#f2f2f4', rand, { spread: 0.2 });
+  // shirt back: a centre seam, sleeves swinging
+  facet(x, [[180, 300], [332, 300], [366, 340], [356, 548], [156, 548], [146, 340]], '#f4f4f6', rand, { spread: 0.2 });
+  x.strokeStyle = '#d6d6dc'; x.lineWidth = 3; x.beginPath(); x.moveTo(256, 312); x.lineTo(256, 546); x.stroke();
+  facet(x, [[218, 300], [294, 300], [256, 336]], '#eaeaee', rand, { spread: 0.2 }); // yoke
+  facet(x, [[146, 340], [180, 310], [176, 520], [142, 620], [112, 608], [124, 470]], '#ececf0', rand, { spread: 0.24 });
+  facet(x, [[366, 340], [334, 310], [338, 520], [372, 600], [400, 588], [388, 470]], '#e6e6ea', rand, { spread: 0.24 });
+  facet(x, [[112, 608], [142, 620], [138, 674], [118, 684], [106, 652]], '#b47b50', rand, { spread: 0.3 });
+  facet(x, [[372, 600], [400, 588], [408, 634], [396, 664], [376, 654]], '#b47b50', rand, { spread: 0.3 });
+  // neck, dark hair at the nape, turban from behind
+  facet(x, [[236, 250], [276, 250], [278, 300], [234, 300]], '#a86f45', rand, { spread: 0.25 });
+  facet(x, [[212, 170], [300, 170], [304, 222], [290, 252], [222, 252], [208, 222]], '#2a2830', rand, { spread: 0.4 });
+  facet(x, [[196, 162], [200, 104], [236, 70], [292, 68], [322, 104], [320, 160], [300, 190], [256, 198], [212, 190]], '#f0f0f2', rand, { spread: 0.28 });
+  for (let i = 0; i < 4; i++) { x.strokeStyle = '#cfcfd6'; x.lineWidth = 2; x.beginPath(); x.moveTo(200, 150 - i * 20); x.lineTo(320, 112 - i * 12); x.stroke(); }
+  x.globalCompositeOperation = 'destination-out';
+  const gr = x.createLinearGradient(0, 910, 0, 1000); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
+  x.fillStyle = gr; x.fillRect(0, 910, W, 114);
+  x.globalCompositeOperation = 'source-over';
+}
 /** The drawn stand-in, for when the painted art is not on this server. */
 export function drawTamperer(who, canvas = document.createElement('canvas')) {
   canvas.width = W; canvas.height = H;
   const x = canvas.getContext('2d'); x.clearRect(0, 0, W, H);
   const rand = seeded(who === 2 ? 0x5eed2 : 0x5eed1);
   if (who === 2) drawSecond(x, rand); else drawFirst(x, rand);
+  return canvas;
+}
+
+/** The drawn back, for when they bolt. */
+export function drawTampererBack(who, canvas = document.createElement('canvas')) {
+  canvas.width = W; canvas.height = H;
+  const x = canvas.getContext('2d'); x.clearRect(0, 0, W, H);
+  const rand = seeded(who === 2 ? 0xbac2 : 0xbac1);
+  if (who === 2) drawSecondBack(x, rand); else drawFirstBack(x, rand);
   return canvas;
 }
 
@@ -147,16 +221,32 @@ export function buildTamperer(who = 1) {
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, fog: false, color: new THREE.Color(0xe8d6bf) });
   const plane = new THREE.PlaneGeometry(1, 1);
   const mesh = new THREE.Mesh(plane, mat); mesh.renderOrder = 6; group.add(mesh);
-  const fit = (aspect) => { mesh.scale.set(height * aspect, height, 1); mesh.position.y = height / 2; };
+  let frontW = height * W / H;
+  const fit = (aspect) => { frontW = height * aspect; mesh.scale.set(frontW, height, 1); mesh.position.y = height / 2; };
   fit(W / H);
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), new THREE.MeshBasicMaterial({ color: 0x020100, transparent: true, opacity: 0.6, depthWrite: false, fog: false }));
   shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.015; shadow.scale.set(1.2, 0.6, 1); group.add(shadow);
   const fill = new THREE.PointLight(0xffb070, 0.5, 3); fill.position.set(0.2, height * 0.7, 0.5); group.add(fill);
-  const out = { group, mesh, mat, who, painted: false, dispose() { mat.map?.dispose?.(); mat.dispose(); plane.dispose(); shadow.geometry.dispose(); shadow.material.dispose(); } };
+  const bt = new THREE.CanvasTexture(drawTampererBack(who)); bt.colorSpace = THREE.SRGBColorSpace;
+  const back = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: bt, transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, fog: false, color: new THREE.Color(0xe8d6bf) }));
+  back.renderOrder = 6; back.scale.set(height * W / H, height, 1); back.position.y = height / 2; back.visible = false; group.add(back);
+  const out = {
+    group, mesh, mat, who, painted: false, back: false, turn: 0,
+    /** The pivot as they whip round to flee: u 0 (facing you) to 1 (their back). Halfway they are edge-on and swap sides. */
+    setTurn(u, lean = 0) {
+      const t = Math.max(0, Math.min(1, u)), side = Math.cos(t * Math.PI), away = t >= 0.5, k = Math.max(0.06, Math.abs(side));
+      this.back = away; this.turn = t;
+      mesh.visible = !away; back.visible = away;
+      mesh.scale.x = frontW * k;
+      back.scale.x = height * W / H * k;
+      mesh.rotation.z = lean; back.rotation.z = lean;
+    },
+    dispose() { mat.map?.dispose?.(); mat.dispose(); back.material.map?.dispose?.(); back.material.dispose(); plane.dispose(); shadow.geometry.dispose(); shadow.material.dispose(); },
+  };
   new THREE.ImageLoader().load('/api/mine-visitor-' + who + '.png', (img) => {
     const t = new THREE.CanvasTexture(prepare(img)); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
     const old = mat.map; mat.map = t; mat.needsUpdate = true; old?.dispose?.();
-    fit((img.naturalWidth || img.width) / (img.naturalHeight || img.height)); out.painted = true;
+    fit((img.naturalWidth || img.width) / (img.naturalHeight || img.height)); if (out.turn) out.setTurn(out.turn); out.painted = true;
   }, undefined, () => { /* 404: keep the drawing */ });
   group.visible = false;
   return out;
