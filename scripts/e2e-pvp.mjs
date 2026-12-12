@@ -1,7 +1,7 @@
 // Real browsers in the same daily mine. Boots a throwaway server with the PvP test hook
 // (greenhorn rules and the clock-in grace off), clocks everyone in, walks them to the same tunnel by the server's
 // own speed rules, and checks: you can see the other miner, the ASSASSINATE prompt shows behind an unaware miner,
-// meeting face to face starts a bug fight in the ring on both screens, the battle plays out, and the loser gets the
+// meeting face to face lets both players pick equal teams and accept a challenge, the battle plays out, and the loser gets the
 // receipt. The winner can ambush again, using touch and keyboard across two encounters.
 // npm run build && PLAYWRIGHT_DIR=... OUT=dir node scripts/e2e-pvp.mjs
 import { once } from 'node:events';
@@ -13,10 +13,10 @@ const req = createRequire(process.env.PLAYWRIGHT_DIR ? path.join(process.env.PLA
 const { chromium } = req('playwright-core');
 const OUT = process.env.OUT;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-pvp-'));
-const staticDir = path.join(dir, 'dist');
-fs.symlinkSync(path.resolve(import.meta.dirname, '../dist'), staticDir, 'junction');
+const staticDir = process.env.STATIC_DIR || path.join(dir, 'dist');
+if (!process.env.STATIC_DIR) fs.symlinkSync(path.resolve(import.meta.dirname, '../dist'), staticDir, 'junction');
 // This day's mine has a straight, wild-free tunnel four tiles east of the elevator.
-const now = () => Date.UTC(2026, 10, 17, 18) + Math.floor(performance.now());
+const now = () => Date.UTC(2026, 10, 8, 18) + Math.floor(performance.now());
 const { app, service, shutdown } = createApp({ dataDir: dir, staticDir, now, devLogin: true, env: { PVP_TEST: '1', PVP_TEST_GRACE_MS: '0' } });
 const srv = app.listen(0, '127.0.0.1');
 await once(srv, 'listening');
@@ -35,30 +35,38 @@ async function login(name, email) {
 async function open(browser, me, vp) {
   const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, isMobile: !!vp.m, hasTouch: !!vp.m });
   await ctx.addCookies([{ name: 'bba_sid', value: me.sid, url: B }]);
-  const p = await ctx.newPage(); p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message));
+  const p = await ctx.newPage(); p.minerId = me.id; p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message));
   await p.goto(`${B}/mines`);
   await p.click('text=[ CLOCK IN ]'); await p.waitForSelector('.m-canvas'); await p.waitForFunction(() => !!window.__acidMine);
   await p.waitForTimeout(600); return p;
 }
 const east = -Math.PI / 2;
 async function walk(p, toX) {
-  const from = await p.evaluate(() => window.__acidMine.pos.x / 2.2);
-  const steps = Math.max(1, Math.ceil(Math.abs(toX - from) / .25));
-  for (let i = 1; i <= steps; i++) {
-    await p.evaluate(([x, yaw]) => {
-      const mine = window.__acidMine;
-      mine.pos.set(x * 2.2, 2.2); mine.yaw = yaw;
-    }, [from + (toX - from) * i / steps, toX < from ? -east : east]);
-    await wait(125);
+  const xOf = () => service.pvp.presence.get(p.minerId)?.x ?? 1;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const from = xOf(), steps = Math.max(1, Math.ceil(Math.abs(toX - from) / .25));
+    for (let i = 1; i <= steps; i++) {
+      await p.evaluate(([x, yaw]) => {
+        const mine = window.__acidMine;
+        mine.pos.set(x * 2.2, 2.2); mine.yaw = yaw;
+      }, [from + (toX - from) * i / steps, toX < from ? -east : east]);
+      await wait(125);
+    }
+    await wait(600);
+    if (Math.abs(xOf() - toX) < .05) return;
   }
-  await wait(600);
+  throw new Error(`Miner stopped at ${xOf()} while walking to ${toX}`);
 }
 let browser;
 try {
   const ann = await login('Ann', 'ann@pvp.test'), bob = await login('Bob', 'bob@pvp.test'), cal = await login('Cal', 'cal@pvp.test');
-  service.barn.adopt(ann.id, { wildId: 'test-beetle', battleId: 'test-catch', species: 'brachinus', level: 10 }); // Bob borrows the Foreman's.
+  for (const [miner, level] of [[ann, 10], [bob, 1]]) {
+    for (const species of ['brachinus', 'lamprima', 'phanaeus']) {
+      service.barn.adopt(miner.id, { wildId: `${miner.id}-${species}`, battleId: 'test-catch', species, level });
+    }
+  }
   browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const phone = { w: 360, h: 640, m: true }, desktop = { w: 1280, h: 720 };
+  const phone = { w: 360, h: 568, m: true }, desktop = { w: 1280, h: 720 };
   const A = await open(browser, ann, phone);
   const Bp = await open(browser, bob, desktop);
   const grid = p => p.evaluate(() => window.__acidMine.maze.grid);
@@ -66,7 +74,6 @@ try {
   const lift = 1, approach = 4, behind = 4.75, target = 5;
   await walk(Bp, target);
   await walk(A, approach);
-  await A.getByText('GET CLOSE BEHIND THEM TO ASSASSINATE').waitFor();
   const drawn = await A.evaluate(() => window.__acidMine.miners.map.size);
   check(drawn === 1, `Ann's scene draws Bob (${drawn})`);
   await shot(A, '1-maze-other-player-phone');
@@ -77,10 +84,70 @@ try {
   await shot(A, '2-assassinate-prompt-phone');
   const noScroll = await A.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1);
   check(noScroll, 'phone: no page scroll with the prompt up');
-  // ...but Ann holds off. Bob turns around: they see each other and they are touching. Bugs out.
+  // Ann holds off. Bob turns around: once they see each other, they can propose a battle.
   await Bp.evaluate((a) => { window.__acidMine.yaw = a; }, -east);
+  const openDuel = '[data-test=mine-duel-open]', picker = '[data-test=mine-duel-picker]';
+  const pickBug = '[data-test=mine-duel-bug]', submit = '[data-test=mine-duel-submit]';
+  const ring = '[data-test=bout][data-kind=mine]';
+  await A.locator(openDuel).waitFor({ timeout: 6000 });
+  check(!(await A.$(ring)) && !(await Bp.$(ring)), 'face-to-face contact offers a challenge without starting a battle');
+  const oneOnOne = Bp.getByText('Ann wants a 1v1');
+  const sendOne = async () => {
+    await A.locator(openDuel).tap();
+    await A.locator(pickBug).first().tap();
+    await A.locator(submit).tap();
+    await oneOnOne.waitFor({ timeout: 6000 });
+  };
+  await sendOne();
+  await A.getByRole('button', { name: 'WITHDRAW' }).tap();
+  await oneOnOne.waitFor({ state: 'hidden', timeout: 6000 });
+  check(!service.barn.fights.fightOf(ann.id), 'withdrawing clears the invite without a battle');
+  await sendOne();
+  await Bp.locator(openDuel).click();
+  await Bp.getByRole('button', { name: 'DECLINE' }).click();
+  await A.locator(openDuel).waitFor({ timeout: 6000 });
+  check(!service.barn.fights.fightOf(ann.id), 'declining clears the invite without a battle');
+  await A.locator(openDuel).tap();
+  await A.locator(picker).waitFor();
+  await A.locator(`${picker} label`).nth(1).tap();
+  check(await A.locator(submit).isDisabled(), 'send requires the full two-bug selection');
+  const select = async (p, indices, touch = false) => {
+    const bugs = [];
+    for (const i of indices) {
+      const button = p.locator(pickBug).nth(i);
+      bugs.push(Number(await button.getAttribute('data-bug')));
+      if (touch) await button.tap(); else await button.click();
+    }
+    return bugs;
+  };
+  const annTeam = await select(A, [2, 0], true);
+  const pickerFits = await A.locator(picker).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth;
+  });
+  check(pickerFits, 'phone: the team picker fits in the viewport');
+  await shot(A, '3-pick-mine-team-phone');
+  await A.locator(submit).tap();
+  await Bp.getByText('Ann wants a 2v2').waitFor({ timeout: 6000 });
+  check(!(await A.$(ring)) && !(await Bp.$(ring)), 'the challenge stays pending until the other miner accepts');
+  await Bp.keyboard.press('c');
+  await Bp.locator(picker).waitFor();
+  await Bp.keyboard.press('Tab');
+  check(await Bp.locator(picker).evaluate((el) => el.contains(document.activeElement)), 'tabbing keeps focus in the picker');
+  await Bp.keyboard.press('Escape');
+  await Bp.locator(picker).waitFor({ state: 'hidden' });
+  check(await Bp.locator(openDuel).evaluate((el) => el === document.activeElement), 'Escape returns focus to Review');
+  await Bp.keyboard.press('c');
+  await Bp.locator(picker).waitFor();
+  check(await Bp.locator(submit).isDisabled() && !(await Bp.$(`${picker} input[type=radio]`)), 'the recipient must fill the requested size');
+  const bobTeam = await select(Bp, [1, 2]);
+  await shot(Bp, '3-accept-mine-team-desktop');
+  await Bp.locator(submit).click();
   await Promise.all([A.waitForSelector('[data-test=bout][data-kind=mine]', { timeout: 6000 }).catch(() => null), Bp.waitForSelector('[data-test=bout][data-kind=mine]', { timeout: 6000 }).catch(() => null)]);
-  check(!!(await A.$('[data-test=bout][data-kind=mine]')) && !!(await Bp.$('[data-test=bout][data-kind=mine]')), 'face to face and touching: a bug battle opens on both screens');
+  check(!!(await A.$(ring)) && !!(await Bp.$(ring)), 'acceptance opens a bug battle on both screens');
+  const fight = service.barn.fights.fightOf(ann.id);
+  const expected = [annTeam, bobTeam].map((bugs, i) => bugs.map((id) => service.barn.penOf([ann.id, bob.id][i], id).bornAt));
+  check(JSON.stringify(fight?.S.party.map((team) => team.map((bug) => bug.bornAt))) === JSON.stringify(expected), 'both sides get exactly their selected bugs in order');
   check(!(await A.$('[data-test=ambush-prompt]')), 'no assassinate prompt once he has seen you');
   await wait(400);
   await shot(A, '3-bug-battle-phone'); await shot(Bp, '3-bug-battle-desktop');

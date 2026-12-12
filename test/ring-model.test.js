@@ -67,7 +67,7 @@ test('ring: friends, not bugs: whatever wants you first, then open bouts, then w
   });
   const rows = people(b, 'me');
   assert.deepEqual(rows.map((r) => `${r.kind}:${r.id}`), ['squad-accept:eve', 'bout:bess', 'person:cy', 'person:dot', 'person:ada']);
-  assert.equal(rows[0].tag, 'called'); assert.match(rows[0].line, /up to 2 bugs · \$100 each/);
+  assert.equal(rows[0].tag, 'called'); assert.match(rows[0].line, /2v2 · \$100 each/);
   assert.deepEqual(rows[0].stats, { bugs: 1, top: 6, rec: { w: 3, l: 1, d: 0 } }, 'bugs kept, best level, record against people');
   assert.equal(rows[1].tag, 'now'); assert.equal(rows[1].line, 'Halobates is standing in the ring');
   assert.equal(rows[2].tag, 'waiting'); assert.equal(rows[2].allOut, true, 'every bug of theirs is at the Bug Center');
