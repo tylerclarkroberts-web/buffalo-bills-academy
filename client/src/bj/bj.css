@@ -411,3 +411,58 @@
   .bj-chat { flex: 1 1 140px; width: auto; min-width: 0; max-width: none; }
   .bj-tips .btn { min-height: 36px; }
 }
+
+
+/* ===== iPhone Safari fit =====
+   Header, chat and the bet bar were sized for a laptop: on a phone Close/Cash out slid off the
+   right edge, the chat box (12px text) made iOS zoom the page when tapped, and the bet bar plus
+   chat ate so much of a short Safari screen that the felt shrank to a sliver. Phone only; desktop untouched. */
+@media (max-width: 899px) {
+  .screen.bj { padding-left: max(6px, env(safe-area-inset-left, 0px)); padding-right: max(6px, env(safe-area-inset-right, 0px)); }
+  .bj-lobby, .bj-felt { padding-left: 6px; padding-right: 6px; }
+  /* header: one row that always fits; the table name is the first thing to give */
+  .bj-head { gap: 2px; }
+  .bj-head h1 { flex: 1 1 0; }
+  .bj-head-r { gap: 0; min-width: 0; }
+  .bj-head .btn { min-height: 40px; padding-inline: 5px; font-size: 12px; flex: none; }
+  .bj-head > .btn { min-width: 36px; }
+  .bj-head .bj-chips { margin: 0 3px 0 0; font-size: 14px; }
+  .bj-head [data-test=bj-mute] { min-width: 34px; padding-inline: 4px; }
+  /* iOS Safari zooms the page on any field under 16px; the chat box and name field were 12 and 15 */
+  .bj-bar .bj-chat input, .bj-field input { font-size: 16px; }
+  .bj-bar .bj-chat input:not([type=range]):not([type=checkbox]):not([type=radio]) { min-height: 40px; padding: 4px 10px; max-width: none; } /* same :not() weight as the touch-target rule in styles.css */
+  .bj-seg button { min-width: 36px; }
+  .bj-quick .btn { min-width: 36px; }
+  .bj-open { min-height: 32px; }
+  /* table setup: if a tab is taller than the screen it scrolls inside its own box instead of hiding options */
+  .bj-secbody { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+}
+/* short phones (iPhone SE, any iPhone with Safari's bars showing): give the felt the room back */
+@media (max-width: 899px) and (max-height: 760px) and (orientation: portrait) {
+  .app:has(.screen.bj-t) .legal { display: none; }
+  .screen.bj { padding-top: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+  .bj-felt { gap: 4px; }
+  .bj-bar { padding-top: 4px; gap: 4px 6px; }
+  .bj-betting { gap: 3px; }
+  .bj-betting .bj-chip { width: 38px; height: 38px; }
+  .bj-betamt { height: 38px; }
+  .bj-side { min-height: 32px; }
+  .bj-betting .btn.primary { min-height: 44px; }
+}
+@media (max-width: 899px) and (max-height: 600px) and (orientation: portrait) {
+  .bj-bar .bj-chat { display: none; }
+}
+
+/* dealer's hand and seat plates are laid out in percentages of the felt; on a short felt the full-size
+   dealer cards ran over the pit boss plate and the player's hands, so shrink them with the felt */
+@media (max-width: 899px) and (max-height: 760px) and (orientation: portrait) {
+  .bj-dealer-spot { transform: translateX(-50%) scale(.82); transform-origin: top center; }
+  .bj-pill { max-width: 118px; }
+  .bj-pill b { max-width: 58px; }
+}
+@media (max-width: 899px) and (max-height: 600px) and (orientation: portrait) {
+  .bj-dealer-spot { transform: translateX(-50%) scale(.7); }
+}
+@media (max-width: 899px) and (max-height: 600px) and (orientation: portrait) {
+  .bj-house-meta { display: none; }
+}

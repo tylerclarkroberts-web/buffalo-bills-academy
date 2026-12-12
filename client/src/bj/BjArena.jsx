@@ -68,7 +68,11 @@ export function BjArena({
     : { cx: 50, cy: 56, rx: 43, ry: 32, frx: 39, fry: 28 };
   const xy = (seat) => {
     const ang = (seatDeg((seat - mySeat + N) % N, N) * Math.PI) / 180;
-    return { x: geo.cx + geo.rx * Math.cos(ang), y: geo.cy + geo.ry * Math.sin(ang) };
+    const x = geo.cx + geo.rx * Math.cos(ang);
+    // Phones: a seat plate is ~110px wide and is centred on its spot, so the side seats poked out of the felt
+    // (names cut off at the edge). Keep the plate inside; wide screens are untouched.
+    const edge = w > 0 && w < 520 ? Math.min(30, (58 / w) * 100) : 0;
+    return { x: edge ? Math.max(edge, Math.min(100 - edge, x)) : x, y: geo.cy + geo.ry * Math.sin(ang) };
   };
   // Guntrad deals unless a player is the house; then that player's bust stands in his spot.
   const playerHouse = v.house?.mode === 'player';
