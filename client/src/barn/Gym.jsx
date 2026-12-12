@@ -7,7 +7,7 @@ import { api } from '../api.js';
 import { money } from '../util.js';
 import { navigate } from '../App.jsx';
 import { BY_ID } from '../../../server/engine/creatures.js';
-import { PATHS, PATH_IDS, ROID_POWER, GEAR, nextGymMidnight } from '../../../server/engine/gym.js';
+import { PATHS, PATH_IDS, ROID_POWER, GEAR, nextGymMidnight, workoutXp } from '../../../server/engine/gym.js';
 
 const GEAR_FX = {
   salts: '85% sharp spar',
@@ -41,11 +41,13 @@ const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 /** What each machine does, in one line: the numbers are the server's (engine/gym.js), so the page cannot drift from them. */
 const EFFECT = {
   clean: () => `${plusPct(PATHS.clean.fit)} training · mood ${sign(PATHS.clean.needs.mood)}`,
-  spar: () => `${plusPct(PATHS.spar.rough.fit)}–${plusPct(PATHS.spar.sharp.fit).slice(1)} training · ${PATHS.spar.rough.xp}–${PATHS.spar.sharp.xp} XP`,
+  spar: (level, mask) => `${plusPct(PATHS.spar.rough.fit)}–${plusPct(PATHS.spar.sharp.fit).slice(1)} training · ${sparXp(level, mask)}`,
   overwork: () => `${plusPct(PATHS.overwork.fit)} training · mood ${sign(PATHS.overwork.needs.mood)}`,
   roids: () => `juice +${PATHS.roids.roid} · MOOD ${sign(PATHS.roids.needs.mood)}`,
   cooldown: () => `juice ${sign(PATHS.cooldown.roid)} · mood ${sign(PATHS.cooldown.needs.mood)}`,
 };
+/** The Sparring Pit's XP as this bug would get it now: after the Breathing Mask and the level fade (engine/gym.js workoutXp). */
+const sparXp = (level, mask) => { const x = workoutXp('spar', level, mask); return x.rough === x.sharp ? `${x.rough} XP` : `${x.rough}–${x.sharp} XP`; };
 const TONE = { clean: 'ok', spar: 'ok', overwork: 'warn', roids: 'bad', cooldown: 'calm' };
 /** The coach, when nothing has happened yet. */
 const COACH = ['The coach is eating a raw egg. He nods at the machines.', 'Somebody has written NO PAIN on the mirror. Somebody else has added "please".', 'A rope hangs from the rafters. Nobody has ever climbed it.'];
@@ -126,6 +128,7 @@ export default function Gym({ b, sel, busy, act, take, now }) {
   const lock = lockOf(bug, b, now);
   const untilMidnight = Number(g.readyAt) === nextGymMidnight(g.last?.at || b.serverNow);
   // gym gear on this bug: tiny icons with days left (and a creatine scoop waiting, or the shorter lock it set)
+  const maskOn = !!(g.gear?.mask && b.serverNow + g.gear.mask > now);
   const gear = [...Object.entries(g.gear || {}).filter(([id, ms]) => GEAR[id] && b.serverNow + ms > now).map(([id, ms]) => [id, GEAR[id].name, `${Math.max(1, Math.ceil((b.serverNow + ms - now) / 86400e3))}d`]),
     ...(g.creatine ? [['creatine', 'Creatine: in its next workout', 'next']] : g.short ? [['creatine', untilMidnight ? 'Creatine: until midnight PT' : 'Creatine: 12 hour lock', untilMidnight ? 'PT' : '12h']] : [])];
   return <div className={`gym${g.juiced ? ' juiced' : ''}${fresh ? ' showing' : ''}${gear.length ? ' geared' : ''}`} data-test="gym">
@@ -164,7 +167,7 @@ export default function Gym({ b, sel, busy, act, take, now }) {
       {PATH_IDS.map((id) => { const p = PATHS[id], cd = cdLeft(id), poor = p.cost > (b.bankroll ?? 0), e = energyOf(id), spent = e < 0 && g.energy < -e;
         return <button key={id} className={`gym-path ${TONE[id]}`} disabled={busy || lock > 0 || cd > 0 || poor || spent} onClick={() => train(id)} data-test={`gym-${id}`}>
           <b><GymPix name={id} size={16} />{p.name}</b>
-          <span className="gym-path-fx">{EFFECT[id]()}</span>
+          <span className="gym-path-fx">{EFFECT[id](bug.level, maskOn)}</span>
           <small>{lock > 0 ? (p.cost ? money(p.cost) : 'free') : cd > 0 ? `rests ${mins(cd)}` : spent ? `too tired: needs ${-e} energy` : poor ? `need ${money(p.cost)}` : `${e ? `energy ${sign(e)} · ` : ''}${p.cost ? money(p.cost) : 'free'}`}</small>
         </button>; })}
     </div>
