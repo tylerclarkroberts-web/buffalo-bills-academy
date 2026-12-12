@@ -11,6 +11,8 @@ import { xpFor } from '../server/engine/creatures.js';
 import { startBout, stepBout, simulateBout, moveStates, odds, GRIT_MAX } from '../server/engine/bout.js';
 import { evoPerkFor } from '../server/engine/bug-combat.js';
 import { FIGHT } from '../server/fights.js';
+import { describeTurn } from '../server/turnCopy.js';
+import { waitingMessage } from '../server/slack.js';
 import { planBout, drawBout, verdictLine } from '../client/src/barn/boutFx.js';
 import { donorPreview, consentFor } from '../client/src/bugcenter/script.js';
 
@@ -250,10 +252,10 @@ test('PvP simultaneous blind lock-in: hidden enemy choice, foeReady indicator, a
   const id = post.body.openBout.id;
   await guest.api('POST', `/api/barn/bouts/${id}/join`, { risk: 0 });
 
-  const hInit = (await host.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
-  const gInit = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  const hInit = (await host.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight;
+  const gInit = (await guest.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight;
   assert.equal(hInit.foeWatched, true);
-  assert.equal(gInit.foeWatched, true);
+  assert.equal(gInit.foeSteers, true, 'both have the fight open, so each round waits for both picks');
   assert.equal(hInit.bluff, undefined);
   assert.equal(hInit.intent, undefined);
   assert.equal(gInit.foeReady, false);
@@ -263,14 +265,45 @@ test('PvP simultaneous blind lock-in: hidden enemy choice, foeReady indicator, a
   const hLock = await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'], act: true });
   assert.equal(hLock.status, 200);
   assert.equal(hLock.body.fight.locked, true);
-  const gMid = (await guest.api('GET', `/api/barn/fight?id=${id}`)).body.fight;
+  const gMid = (await guest.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight;
   assert.equal(gMid.foeReady, true, 'guest sees foe has locked in');
   assert.equal(gMid.rounds.length, 0, 'round waits until both corners lock in');
+  const changed = await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: [] });
+  assert.equal(changed.body.fight.locked, false, 'Change: the host takes the pick back while the guest is still choosing');
+  assert.equal((await guest.api('GET', `/api/barn/fight?id=${id}&turn=1`)).body.fight.foeReady, false);
+  await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'], act: true });
 
   const gLock = await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['technique'], act: true });
   assert.equal(gLock.status, 200);
   assert.ok(gLock.body.fight.rounds.length >= 2, 'round resolves both corners once both lock in');
   assert.equal(gLock.body.fight.locked, false, 'next round clears lock');
+});
+
+test('a friend who has picked nudges the other owner once, only if they are not looking; open pages hear every change', async (t) => {
+  const f = await appFixture(t);
+  const host = await f.login('NudgeHost'), guest = await f.login('NudgeGuest');
+  f.hatch(host.id, 10, 'empusa'); f.hatch(guest.id, 10, 'lamprima');
+  const id = (await host.api('POST', '/api/barn/bouts', { stake: 0 })).body.openBout.id;
+  await guest.api('POST', `/api/barn/bouts/${id}/join`, { risk: 0 });
+  await host.api('GET', `/api/barn/fight?id=${id}&turn=1`); await guest.api('GET', `/api/barn/fight?id=${id}&turn=1`);
+  const fight = f.barn.fights.get(id), guestSide = fight.players.indexOf(guest.id);
+  let heard = 0; const off = f.barn.fights.listen(id, () => { heard++; });
+  const waits = []; f.barn.fights.onWaiting = (fx, side) => waits.push(side);
+  f.clock.now += FIGHT.animIntroMs + 50;
+  await host.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'], act: true });
+  assert.deepEqual(waits, [guestSide], 'the host picked: the round now waits on the guest');
+  assert.ok(heard >= 1, 'the guest\'s open page hears it at once');
+  assert.equal(f.barn.pickNudge(id, guestSide), null, 'the guest is looking at the fight: no nudge');
+  f.clock.now += FIGHT.watchMs + 1000;
+  const facts = f.barn.pickNudge(id, guestSide);
+  assert.deepEqual([facts.toId, facts.from, facts.yours], [guest.id, 'NudgeHost', fight.fighters[guestSide].name]);
+  assert.equal(f.barn.pickNudge(id, guestSide), null, 'once per pick clock');
+  assert.match(describeTurn({ ...facts, game: 'barn', pick: true }).title, /NudgeHost is waiting on your pick/);
+  assert.match(waitingMessage(facts, { publicUrl: 'https://x.test' }).text, /picks for itself/);
+  const before = heard;
+  await guest.api('POST', `/api/barn/fight/${id}/moves`, { moves: ['basic'], act: true });
+  assert.ok(heard > before && fight.S.rounds.length >= 2, 'the round goes ahead and the pages hear it');
+  off();
 });
 
 test('boutFx draws parry crouch, shatter, interrupt, surge, bluff, and forfeit towel without errors', (t) => {

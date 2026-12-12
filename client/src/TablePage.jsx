@@ -750,9 +750,9 @@ function ActionBar({ view, onAct }) {
   const go = async (a) => { setBusy(true); await onAct(a); setBusy(false); };
   const min = L.minRaiseTo, max = L.maxRaiseTo;
   const clamp = (v) => clampBet(v, min, max);
-  // One small blind is the finest step worth a button; the amount box still takes any whole number.
-  const fine = Math.max(1, view.settings.smallBlind), coarse = Math.max(fine, view.settings.bigBlind);
-  const presets = L.canRaise ? betPresets({ min, max, pot: hand.pot, toCall: L.toCall, currentBet: L.currentBet, step: fine }) : [];
+  const smallBlind = Math.max(1, view.settings.smallBlind);
+  const fine = Math.max(5, smallBlind), coarse = Math.max(10, fine, view.settings.bigBlind);
+  const presets = L.canRaise ? betPresets({ min, max, pot: hand.pot, toCall: L.toCall, currentBet: L.currentBet, step: smallBlind }) : [];
   const verb = L.isBet ? 'Bet' : 'Raise to';
   const allInOnly = L.canRaise && min === max;
   const value = clamp(amount);
@@ -789,7 +789,7 @@ function ActionBar({ view, onAct }) {
           </div>
           <div className="raise-row confirm">
             <button type="button" className="btn small back" onClick={() => setRaising(false)} aria-label="Back to fold, call and raise">←</button>
-            <input type="range" min={0} max={SLIDER_MAX} step={1} value={betToSlider(value, min, max)} onChange={(e) => setAmount(sliderToBet(+e.target.value, min, max, fine))}
+            <input type="range" min={0} max={SLIDER_MAX} step={1} value={betToSlider(value, min, max)} onChange={(e) => setAmount(sliderToBet(+e.target.value, min, max, smallBlind))}
               aria-label="Amount slider" aria-valuetext={chips(value)} />
             {raiseBtn}
           </div>

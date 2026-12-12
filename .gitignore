@@ -20,6 +20,9 @@ backups/
 # STEEZE portrait is a private overlay, never committed.
 server/assets/steeze.png
 
+# The mine tamperers' painted art is a private overlay, never committed; the mine draws its own without it.
+server/assets/mine-visitor-*.png
+
 # Satire ad art shows real-looking faces; private overlay, never committed.
 client/public/billboards/
 

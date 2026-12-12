@@ -866,3 +866,28 @@ button.bs-gym { border: 0; cursor: pointer; }
 /* A room with something waiting shows the same pink count as the Barn button up top. */
 .barn-room { position: relative; overflow: visible; }
 .barn-room .barn-count { position: absolute; top: -7px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; }
+/* The fight panel, one phase at a time: choosing (with the pick clock), locked, playing out, or left to the bug. */
+.bout-phase { display: grid; gap: 5px; justify-items: center; align-content: center; text-align: center; min-height: 62px; }
+.bout-phase-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: center; }
+.bout-ask { font-size: 16px; color: var(--paper); }
+.bout-phase.resolve .bout-ask { color: var(--mute); font-weight: 400; }
+.bout-deck { display: grid; gap: 6px; transition: opacity .2s; }
+.bout-deck[inert] { opacity: .4; }
+.bout-phase.locked .bout-ask { color: var(--gold); }
+.bout-clock { width: min(220px, 40vw); height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
+.bout-clock i { display: block; height: 100%; background: #7dffb0; transition: width 1s linear; }
+.bout-clock.late i { background: #ff8a5a; }
+.bout-clock-text { color: var(--mute); }
+.bout-move small { color: var(--paper-2); line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* Under the ring: this round blow by blow. */
+.bout.live .bout-line { height: 5.6em; overflow-y: auto; }
+.bout-log { display: grid; gap: 3px; width: min(640px, 100%); margin: 0 auto; text-align: left; font-size: 13px; }
+.bout-log ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.bout-log li { color: var(--mute); }
+.bout-log li.now { color: var(--paper); font-weight: 700; }
+.bout-log .bout-log-order { font-style: italic; }
+.bout-log-round { font: 700 10px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--gold); }
+.bout-log-earlier summary { cursor: pointer; font-size: 12px; color: var(--mute); }
+.bout-log-earlier ol { max-height: 9em; overflow: auto; margin-top: 3px; }
+@media (max-width: 760px) { .bout-ask { font-size: 14px; } .bout-log { font-size: 12px; } .bout-move small { -webkit-line-clamp: 4; } }
+@media (max-height: 500px) { .bout-move small { -webkit-line-clamp: 1; } .bout-clock-text { display: none; } .bout-ask { font-size: 13px; } }

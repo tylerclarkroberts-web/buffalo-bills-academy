@@ -55,17 +55,22 @@ function Say({ who, lines }) {
   return <div className="cc-say">{lines.map((line, k) => <p key={k}>{k === 0 && <b>{who}</b>}{line}</p>)}</div>;
 }
 
-/** Pick the team before a gauntlet, then choose a standing bug for each round. */
-function Pick({ bugs, run, foe, selected, pickBug, teamSize }) {
+/** Pick the team before a gauntlet, then choose a standing bug for each round. Fainted, beaten and unfit bugs sit it out. */
+function Pick({ bugs, ready, run, foe, selected, pickBug, teamSize }) {
   return <div className="cc-pick" role="group" aria-label={teamSize > 1 ? 'Your lineup' : 'Send in'}>
     {bugs.map((bug) => {
-      const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], off = bug.fainted || out || ((run || teamSize > 1) && (bug.sick || bug.taken));
-      const slot = selected.indexOf(bug.id), on = slot >= 0, e = edge(typeOf(bug.species), typeOf(foe.species));
+      const off = !ready.includes(bug);
+      const out = run?.out.includes(bug.id), hp = run?.hp[bug.id], e = edge(typeOf(bug.species), typeOf(foe.species));
+      const slot = selected.indexOf(bug.id), on = slot >= 0;
       const curHp = hp != null ? Math.max(1, Math.round((bug.maxHp * hp) / 100)) : bug.hp;
+      const reason = bug.fainted ? 'Fainted' : out ? 'Out of this one' : bug.heesheeHeld ? 'Held by the Heeshee' : "Can't fight";
       return <button key={bug.id} aria-pressed={on} className={`cc-bug${on ? ' on' : ''}`} disabled={off || (teamSize > 1 && !on && selected.length === teamSize)} onClick={() => pickBug(bug.id)} data-test="circuit-bug">
         <Thumb species={bug.species} level={bug.level} style={bug.style} />
         <span><b>{bug.partner ? '★ ' : ''}{bug.name}</b><small>Lv {bug.level} <TypeChip type={typeOf(bug.species)} small />{bug.maxHp ? <> · <span className="num">{bug.fainted ? `0/${bug.maxHp}` : `${curHp}/${bug.maxHp}`} HP</span></> : null}{bug.lunch ? <> · 🍱+{bug.lunch.heal}%</> : null}</small>
-          <small className={off ? 'cc-off' : e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{out ? 'Out of this one' : bug.fainted ? 'Fainted' : off ? 'Unavailable' : e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}{teamSize > 1 && on && slot === 0 && ' · First in'}</small></span>
+          {off ? <small>No XP · {reason}</small> : <span>
+            <small>XP on win · </small><small className={e > 0 ? 'cc-good' : e < 0 ? 'cc-bad' : ''}>{e > 0 ? 'Type edge' : e < 0 ? 'Weak to it' : 'Even types'}</small>{teamSize > 1 && on && slot === 0 && <small> · First in</small>}
+          </span>}
+        </span>
       </button>;
     })}
   </div>;
@@ -150,7 +155,7 @@ function Stop({ stop, areaId, c, b, busy, act: run0, setC, pin, pick, next, onAr
       : !bugs.length ? <p className="small muted">You need a hatched bug. The mines sometimes leave an egg behind.</p>
       : <>
         <p className="small muted cc-send">{buildingTeam ? `Pick ${teamSize} bugs · ${members.length}/${teamSize} selected · ${inExhibition ? 'Rematch · no purse' : `$${stop.purse} purse${leader ? ' and the ribbon' : boss ? ' and the card' : ''}`}` : inExhibition ? (run ? 'Rematch · send in' : 'Rematch · no purse') : run ? 'Send in' : wild ? (c.jars ? 'Send in · knock it out, then jar it' : 'Send in · you have no jars: the General Store sells them') : champ ? `Send in · the rosette${stop.purse ? ` and $${stop.purse}` : ''}` : `Send in · $${stop.purse} purse${boss ? ' and its card' : ''}`}</p>
-        <Pick bugs={lost ? [] : pool} run={run} foe={foe} selected={buildingTeam ? members : [chosen?.id]} pickBug={buildingTeam ? pickTeamBug : setSel} teamSize={teamSize} />
+        <Pick bugs={pool} ready={ready} run={run} foe={foe} selected={buildingTeam ? members : [chosen?.id]} pickBug={buildingTeam ? pickTeamBug : setSel} teamSize={teamSize} />
         <div className="barn-row cc-go">
           <button className="btn primary" disabled={busy || !chosen || !!b.live || (buildingTeam && members.length < teamSize)} onClick={fight} data-test="circuit-fight">{b.live ? 'A fight is on' : buildingTeam && ready.length < teamSize ? `Need ${teamSize} fit bugs` : buildingTeam ? 'Start match' : chosen ? `Send in ${chosen.name}` : 'Nobody fit to fight'}</button>
           {!stop.done && stop.kind === 'toll' && <button className="btn" disabled={busy || !!b.live || stop.toll > b.bankroll} onClick={payToll} data-test="circuit-toll">{stop.toll > b.bankroll ? `Need $${stop.toll}` : `Pay the $${stop.toll} toll`}</button>}

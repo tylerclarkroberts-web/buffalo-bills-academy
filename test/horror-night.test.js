@@ -156,8 +156,8 @@ test('server: shifts started in the window are stamped (same for everyone); outs
   assert.equal(mon.sa.horror, undefined); assert.equal(mon.sb.horror, undefined);
   const forced = await run('2026-11-16T21:30:00-06:00', true);
   assert.ok(forced.sa.horror, 'dev override forces it on');
-  // the same randomness gives the same shift either way: outcome, pools, capacity (eggs roll from the barn's own source)
-  const strip = ({ id, horror, startedAt, egg, ...rest }) => ({ ...rest, pools: rest.pools.map(({ id: pid, ...p }) => ({ pid, ...p })) });
+  // the same randomness gives the same shift either way: outcome, pools, capacity (eggs roll from the barn's own source, the tamperers from theirs)
+  const strip = ({ id, horror, startedAt, egg, tamperer, ...rest }) => ({ ...rest, pools: rest.pools.map(({ id: pid, ...p }) => ({ pid, ...p })) });
   assert.deepEqual(strip(forced.doc[0]), strip(mon.doc[0]));
   assert.deepEqual(forced.doc[0].outcome, mon.doc[0].outcome);
 });

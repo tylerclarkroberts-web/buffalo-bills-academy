@@ -1,0 +1,28 @@
+The El Halo gunshots (client/public/elhalo/sfx/, played by client/src/mines/elhalo/audio.js) are cut from two
+public-domain packs: one shot each, mono, trimmed, high-passed at 40 Hz, resampled to 32 kHz and encoded as MP3.
+
+1. The Free Firearm Sound Library ("Prepared SFX Library", 2014), recorded by Ben Jaszczak, Brian Nelson,
+   Kevin Heras and Matthew Nanney: https://opengameart.org/content/the-free-firearm-sound-library
+   (originally freefirearmsfx.com, later stillnorthmedia.com; both are gone)
+   License: Creative Commons Zero (CC0 1.0), http://creativecommons.org/publicdomain/zero/1.0/
+   "It may be used without royalty or credit ... for any application, personal or professional."
+
+   pistola.mp3     1911 (.45), near, A_42P.wav
+   rifle.mp3       AR-15 (5.56), near, D_32P.wav
+   rafaga.mp3      AK-47 (7.62x39), near, C_28P.wav
+   torreta.mp3     Arisaka (.30-06), near, E_25P.wav
+   escopeta.mp3    Winchester Model 12 (12 gauge), near, K_22P.wav
+   escopetita.mp3  Charles Daly pump (12 gauge), near, H_21P.wav
+   franco.mp3      Mosin Nagant (7.62x54), near, M_21P.wav
+   cohete.mp3      Mossberg Model 190 (12 gauge), near, N_30P.wav (played pitched down)
+
+2. Sci-Fi Sounds (1.0, 2020) by Kenney, www.kenney.nl: https://kenney.nl/assets/sci-fi-sounds
+   (also https://opengameart.org/content/sci-fi-sounds)
+   License: Creative Commons Zero (CC0 1.0), http://creativecommons.org/publicdomain/zero/1.0/
+
+   laser.mp3       laserLarge_000.ogg
+   chispas.mp3     laserSmall_000.ogg
+   agujas.mp3      laserRetro_000.ogg
+
+Both packs are dedicated to the public domain. Credit is not required; it is given gladly.
+The reloads, empty clicks, the canyon's echo and everything else El Halo says are still synthesised in audio.js.

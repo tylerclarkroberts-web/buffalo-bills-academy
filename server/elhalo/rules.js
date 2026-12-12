@@ -5,8 +5,11 @@
 export * from './chiles.js';
 export * from './badges.js';
 
-export const SHIELD = { max: 100, delay: 3.2, rate: 45 };   // waits `delay` after the last hit, then refills at `rate`/s
-export const HEALTH = { max: 100 };                         // health never refills by itself: drops, revives and new rounds do
+export const SHIELD = { max: 100, delay: 2.8, rate: 55 };   // waits `delay` after the last hit, then refills at `rate`/s
+export const HEALTH = { max: 100, burst: 50, drain: 30 };   // health never refills by itself: drops, revives and new rounds do
+// The horde takes health only so fast: up to `burst` at once, then `drain` a second. Swarmed with no shield, the last
+// of your health still lasts a couple of seconds: time to run, pop a piñata or reach a doorway. (Other players' guns
+// are not held back: a sniper is still a sniper.)
 // Grenades. Piñatas (frags) bounce and go off on a timer; pegajosas stick to whatever they touch first.
 export const GRENADES = { start: 2, max: 3, fuse: 1.7, radius: 5.5, damage: 120, speed: 15, lift: 4.5 };
 export const STICKY = { start: 0, max: 2, fuse: 2.4, stuckFuse: 1.1, radius: 4.6, damage: 170, speed: 14, lift: 4, grab: 0.75 };
@@ -214,13 +217,16 @@ export function giveWeapon(p, id) {
 }
 
 // Shield takes the hit first; whatever is left over goes to health. Every hit restarts the recharge delay.
-export function applyDamage(p, amount, now) {
+// With `capped`, health loss is held to HEALTH.burst plus HEALTH.drain a second (the rest of the hit is lost).
+export function applyDamage(p, amount, now, capped = false) {
   if (p.dead || amount <= 0) return { shieldBroke: false, dead: p.dead, toShield: 0, toHealth: 0 };
   const hadShield = p.shield > 0;
   const toShield = Math.min(p.shield, amount);
   p.shield -= toShield;
-  const toHealth = Math.min(p.health, amount - toShield);
+  const recent = Math.max(0, (p.hurt || 0) - (now - (p.hurtAt ?? now)) * HEALTH.drain);
+  const toHealth = Math.min(p.health, amount - toShield, capped ? Math.max(0, HEALTH.burst - recent) : Infinity);
   p.health -= toHealth;
+  p.hurt = recent + toHealth; p.hurtAt = now;
   p.lastHit = now;
   if (p.health <= 0) { p.health = 0; p.dead = true; }
   return { shieldBroke: hadShield && p.shield <= 0, dead: p.dead, toShield, toHealth };

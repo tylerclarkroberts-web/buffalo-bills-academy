@@ -14,6 +14,8 @@ import { Foreman } from './foreman.js';
 import { isPhoneRequest } from './foremanTyping.js';
 /** A phone, from the request itself (client hint or User-Agent), for the Foreman's temporary phone pace. */
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
+import { migrateFirstChimera } from './chimeraMigration.js';
+import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
@@ -102,6 +104,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const mines = new Mines({ store: service.store, accounts, now: service.now, randInt, scareInt, poolInt, vein, barn, foreman,
     shaft13Open, forceFossil: barnTest && env.MINE_TEST_FOSSIL === '1',
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
+  // e2e only (dev login): MINE_TEST_TAMPERER=1|2 sends that tamperer on every shift, 0 never.
+  if (barnTest && ['0', '1', '2'].includes(env.MINE_TEST_TAMPERER)) mines.tampererForce = env.MINE_TEST_TAMPERER === '0' ? false : Number(env.MINE_TEST_TAMPERER);
   const avatars = new Avatars({ dir: service.store.dir, store: service.store, now: service.now });
   service.avatars = avatars;
   // v34: the General Store. Avatars carry what you wear; the barn reads bug looks, toy and gear bonuses from it.
@@ -171,6 +175,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     if (mig.activeStolen || mig.stamped) console.log('[heeshee] mid-shift steals', mig);
   } catch (e) { console.error('[heeshee] migrate', e); }
   try {
+    const done = migrateFirstChimera({ store: service.store, barn, foreman, now: service.now });
+    if (!done.skipped) console.log('[chimera] first pick', done);
+  } catch (e) { console.error('[chimera] migrate', e); }
+  try {
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
   } catch (e) { console.error('[battles] backfill', e); }
@@ -198,6 +206,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
   barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   barn.onAccepted = (facts) => { slack.accepted(facts); alerts.accepted(facts); };
+  barn.onWaiting = (facts) => { slack.waiting(facts); alerts.waiting(facts); };
   slack.challengeOpen = challengeOpen;
   // v48: blackjack turn DMs (same opt-in, dedupe, reminders, retries as poker)
   slack.bjSource = { all: () => Object.values(bj.doc?.tables || {}) };
@@ -516,6 +525,17 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.delete('/barn/player-challenges/:id', needPlayer, wrap((req) => barn.dropPlayerChallenge(req.player.id, req.params.id)));
   api.get('/barn/fight', needPlayer, wrap((req) => barn.liveFight(req.player.id, req.query.id, req.query.have, { turnMode: req.query.turn === '1' })));
   api.post('/barn/fight/:id/moves', needPlayer, wrap((req) => barn.lineUp(req.player.id, req.params.id, req.body)));
+  // Server-Sent Events for a live fight you are in: a bare tick on every change (a pick, a round, the end); the page then re-fetches its own view.
+  api.get('/barn/fight/:id/events', needPlayer, (req, res) => {
+    const fight = barn.fights.get(String(req.params.id));
+    if (!fight || fight.over || barn.fights.sideOf(fight, req.player.id) < 0) return res.status(404).end();
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    const off = barn.fights.listen(fight.id, () => res.write('data: {}\n\n'));
+    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    req.on('close', () => { clearInterval(ping); off(); });
+  });
+  api.post('/barn/fight/:id/leave', needPlayer, wrap((req) => barn.leaveFight(req.player.id, req.params.id)));
   api.post('/barn/fight/:id/forfeit', needPlayer, wrap((req) => barn.forfeitFight(req.player.id, req.params.id, req.body || {})));
   api.get('/barn/fights/:id', needPlayer, wrap((req) => barn.fight(req.params.id)));
   // The Tri-County Bug Circuit: the Barn's single-player campaign. Its fights are followed with /barn/fight like any other.
@@ -544,6 +564,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/heeshee/steal', needPlayer, wrap((req) => mines.stealBug(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/hit', needPlayer, wrap((req) => mazode.hit(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/answer', needPlayer, wrap((req) => mazode.answer(accounts.ensure(req.player), req.body?.shiftId, req.body?.n, req.body?.pick)));
+  api.post('/mines/tamper', needPlayer, wrap((req) => mines.tamper(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/seen', needPlayer, wrap((req) => mines.seeHeeshee(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/bug/order', needPlayer, wrap((req) => mines.orderBug(accounts.ensure(req.player), req.body?.shiftId, req.body)));
   // v71: the shared daily mine (server/pvp.js). The browser reports its position; the server decides who saw whom.
@@ -552,6 +573,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/pvp/challenge', needPlayer, wrap((req) => pvp.challenge(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/challenge/accept', needPlayer, wrap((req) => pvp.acceptChallenge(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/challenge/cancel', needPlayer, wrap((req) => pvp.cancelChallenge(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/lunge', needPlayer, wrap((req) => pvp.lunge(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/move', needPlayer, wrap((req) => pvp.move(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/wild', needPlayer, wrap((req) => pvp.meetWild(accounts.ensure(req.player), req.body || {}))); // walked up to a wild bug
   api.post('/mines/pvp/saw', needPlayer, wrap((req) => pvp.sawWild(req.player, req.body || {}))); // caught sight of a wild bug: one for the Bugdex
@@ -674,6 +696,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
   if (barnTest) api.post('/dev/legend', needPlayer, wrap((req) => mines.forceStick(req.player.id, req.body?.on)));
   if (barnTest) api.post('/dev/steeze', needPlayer, wrap((req) => mines.forceSteeze(req.player.id, req.body?.on)));
+  if (barnTest) api.post('/dev/tamperer', needPlayer, wrap((req) => { const v = req.body?.on; mines.tampererForce = v === 1 || v === 2 ? v : v === false ? false : null; return { force: mines.tampererForce, lostBug: mines.lostBugToHeeshee(req.player.id) }; }));
   if (barnTest) api.post('/dev/heeshee', needPlayer, wrap((req) => {
     const v = req.body?.on; mines.heesheeForce = v === true || v === false ? v : null;
     let bug = null;
@@ -691,6 +714,21 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       } catch (e) { bug = { error: String(e.message || e) }; }
     }
     return { force: mines.heesheeForce, bug };
+  }));
+  // The Chimera Pickaxe for the e2e: {purpleMs} makes the partner due and puts purple acid that many ms into each shift;
+  // {fuse: true} fuses the partner now; {clear: true} empties the pick and stops the purple. DEV_LOGIN only; never in production.
+  if (barnTest) api.post('/dev/chimera', needPlayer, wrap((req) => {
+    const id = req.player.id, b = req.body || {};
+    if (b.clear) { delete barn.doc.chimera[id]; barn.save(); mines.purpleForce = null; return { chimera: null }; }
+    if (barn.doc.pens[id]?.stage !== 'creature') {
+      try { barn.layEgg(id); } catch { /* already has an egg or a bug */ }
+      const pen = barn.doc.pens[id];
+      if (pen?.stage === 'egg' && barn.hatchIfDue(id, pen, (pen.hatchAt || service.now()) + 1)) barn.save();
+    }
+    if (b.purpleMs === 0) mines.purpleForce = null;
+    if (Number(b.purpleMs) > 0) { const pen = barn.doc.pens[id]; if (pen?.stage === 'creature') { pen.xp = Math.max(pen.xp || 0, xpFor(11)); barn.save(); } mines.purpleForce = Number(b.purpleMs); }
+    const fused = b.fuse ? barn.fuseChimera(id) : null;
+    return { chimera: fused || mines.chimera(id), purpleMs: mines.purpleForce };
   }));
   if (barnTest) api.post('/dev/holdem-rig', needPlayer, wrap((req) => {
     const deck = req.body?.deck;
@@ -772,6 +810,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // The dealer: a low-poly cut-out made from a photo Tyler supplied. Only the low-poly version is deployed.
   const dealerPath = dealerFile || path.join(import.meta.dirname, 'assets', 'dealer.png');
   api.get('/dealer.png', (req, res) => (fs.existsSync(dealerPath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(dealerPath) : res.status(404).json({ error: 'No dealer' })));
+  // The mine tamperers' painted art: private overlay files (gitignored), 404 without them; the mine then draws its own.
+  for (const n of [1, 2]) {
+    const art = path.join(import.meta.dirname, 'assets', `mine-visitor-${n}.png`);
+    api.get(`/mine-visitor-${n}.png`, (req, res) => (fs.existsSync(art) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(art) : res.status(404).json({ error: 'No art here.' })));
+  }
   const steezePath = path.join(import.meta.dirname, 'assets', 'steeze.png');
   api.get('/steeze.png', (req, res) => (fs.existsSync(steezePath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(steezePath) : res.status(404).json({ error: 'No STEEZE' })));
 
