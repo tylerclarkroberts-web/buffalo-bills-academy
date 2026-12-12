@@ -26,7 +26,7 @@ export function openGameChallenges({ player, barn, elhalo, now }) {
   }
 
   const online = elhalo.match.online();
-  if (online.length > 0 && online.length < MATCH.maxPlayers && !online.some((p) => p.id === player.id)) {
+  if (online.length > 0 && online.length < MATCH.maxPlayers && !elhalo.match.players.get(player.id)?.joined) {
     rows.push({ game: 'elhalo', code: 'canyon', name: 'The canyon', path: '/elhalo',
       seats: MATCH.maxPlayers - online.length, private: false, seated: false, createdAt: 0 });
   }

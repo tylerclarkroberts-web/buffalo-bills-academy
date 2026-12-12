@@ -344,9 +344,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const tables = [
       ...tableOpenGames({ player, service, bj, scum, bichos, colonia, party, partyOk }),
       ...openGameChallenges({ player, barn, elhalo, now: service.now() }),
-    ];
-    tables.sort((a, b) => Number(!!b.invite) - Number(!!a.invite)
-      || Number(a.seated) - Number(b.seated) || b.createdAt - a.createdAt);
+    ].filter((game) => !game.seated);
+    tables.sort((a, b) => Number(!!b.invite) - Number(!!a.invite) || b.createdAt - a.createdAt);
     return { tables };
   }));
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
