@@ -337,15 +337,18 @@ function PublicTableList({ tables, loading, error, startPublic }) {
   return (
     <Paged items={tables} rowH={128} gap={6} className="tables public-tables"
       empty={<div className="empty"><p>No public tables with open seats.</p><button className="btn primary small" onClick={startPublic}>Start a public table</button></div>}
-      render={(t) => (
-        <button className="trow public-trow" aria-label={`View table ${labelOf(t)}`} onClick={() => { rememberTable(t.code); navigate(`/t/${t.code}`); }}>
-          <span className="t-name">{labelOf(t)}</span>
-          <span className="t-meta">{t.players}/{t.maxPlayers} seats · Hosted by {hostOf(t.hostName)}</span>
-          <span className="t-meta">{money(t.buyIn)} buy-in · {t.smallBlind}/{t.bigBlind} blinds</span>
-          <span className="t-meta">{turnShort(t.turnSeconds)} per turn · {t.status === 'lobby' ? 'Waiting to start' : 'In progress'}</span>
-          <span className="public-table-action">View table →</span>
-        </button>
-      )} />
+      render={(t) => {
+        const open = t.openSeats ?? t.maxPlayers - t.players;
+        return (
+          <button className="trow public-trow" aria-label={`Take a seat at ${labelOf(t)}`} onClick={() => { rememberTable(t.code); navigate(`/t/${t.code}`); }}>
+            <span className="t-name">{labelOf(t)}</span>
+            <span className="t-meta">Hold’em · {open} open {open === 1 ? 'seat' : 'seats'} ({t.players}/{t.maxPlayers}) · Hosted by {hostOf(t.hostName)}</span>
+            <span className="t-meta">{money(t.buyIn)} buy-in · {t.smallBlind}/{t.bigBlind} blinds</span>
+            <span className="t-meta">{turnShort(t.turnSeconds)} per turn · {t.status === 'lobby' ? 'Waiting to start' : 'In progress'}</span>
+            <span className="public-table-action">Take a seat →</span>
+          </button>
+        );
+      }} />
   );
 }
 

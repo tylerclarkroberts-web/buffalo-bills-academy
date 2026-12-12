@@ -243,6 +243,7 @@ export class PokerService {
         players: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
         buyIn: t.settings.buyIn, smallBlind: t.settings.smallBlind, bigBlind: t.settings.bigBlind,
         turnSeconds: t.settings.turnSeconds, status: t.status, createdAt: t.createdAt,
+        game: 'holdem', openSeats: t.seats.filter((s) => !s).length,
       }))
       .sort((a, b) => b.createdAt - a.createdAt);
   }
@@ -351,6 +352,12 @@ export class PokerService {
       if (!Array.isArray(deck) || deck.length < 10) throw new G.GameError('Need a deck.', 400);
       t.devDeck = deck.slice();
     }, player.id);
+  }
+  /** Host-only, one way (private to public). A table that is already public is left untouched: no new version, no log line. */
+  makePublic(code, player) {
+    const probe = structuredClone(this.getTable(code));
+    if (!G.makePublic(probe, player.id, this.ctx())) return false;
+    return this.mutate(code, (t, ctx) => G.makePublic(t, player.id, ctx), player.id);
   }
   updateSettings(code, player, input) { return this.mutate(code, (t, ctx) => G.updateSettings(t, player.id, input, ctx), player.id); }
   act(code, player, action) { return this.mutate(code, (t, ctx) => G.act(t, player.id, action, ctx), player.id); }
