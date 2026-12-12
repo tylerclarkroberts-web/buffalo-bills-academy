@@ -356,7 +356,7 @@ export class Colonia {
   mount(api, needPlayer, wrap) {
     api.get('/colonia', needPlayer, wrap((req) => ({ tables: this.list(req.player), hero: this.publicHero(this.heroOf(req.player)) })));
     api.post('/colonia/tables', needPlayer, wrap((req) => this.create(req.player, req.body || {})));
-    api.get('/colonia/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code)));
+    api.get('/colonia/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code), 'colonia'));
     api.post('/colonia/tables/:code/join', needPlayer, wrap((req) => this.join(req.player, req.params.code, req.body || {})));
     api.post('/colonia/tables/:code/start', needPlayer, wrap((req) => this.start(req.player, req.params.code, req.body || {})));
     api.post('/colonia/tables/:code/leave', needPlayer, wrap((req) => this.leave(req.player, req.params.code)));
