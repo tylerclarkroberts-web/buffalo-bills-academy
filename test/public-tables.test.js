@@ -119,16 +119,16 @@ test('other profiles hide private names and links but retain lifetime totals and
 });
 
 
-test('open games lists available public seats and only the private games each player knows', async (t) => {
+test('open games lists available public and known private seats in games the viewer has not joined', async (t) => {
   const s = await boot(t); const host = await s.player('Host'); const guest = await s.player('Guest'); const stranger = await s.player('Stranger');
   const listed = await table(host, 'Public game', { visibility: 'public', settings: { ...settings, maxPlayers: 2 } });
-  const privatePoker = await table(host, 'Old private game', { settings: { ...settings, maxPlayers: 2 } });
+  const privatePoker = await table(host, 'Old private game');
   delete s.service.getTable(privatePoker).visibility;
   const closed = await table(host, 'Closed game', { visibility: 'public' });
   await host.api.post('/tables/' + closed + '/close');
-  const solo = await table(host, 'Solo game', { bots: { count: 1 } });
+  await table(host, 'Solo game', { bots: { count: 1 } });
   const definitions = [
-    ['bj', '/bj', { name: 'House table', settings: { buyIn: 200, minBet: 5, bots: 0 } }],
+    ['bj', '/bj', { name: 'House table', settings: { house: 'player', buyIn: 200, minBet: 5, bots: 0 } }],
     ['scum', '/scum', { name: 'Scum table', settings: { bots: 0, maxSeats: 4 } }],
     ['bichos', '/bichos', { name: 'Bichos match', mode: 'friends', theme: 'minas' }],
     ['colonia', '/colonia', { name: 'Colonia match', mode: 'friends' }],
@@ -145,18 +145,19 @@ test('open games lists available public seats and only the private games each pl
   assert.deepEqual((await rows(stranger)).map((r) => r.code), [listed]);
   assert.equal((await s.anon.get(known[0][2])).status, 200, 'anonymous readers with the link still see poker');
   assert.deepEqual((await rows(guest)).map((r) => r.code), [listed], 'anonymous opens do not confer access on another account');
-  const hosted = await rows(host);
-  assert.equal(hosted.length, 6);
-  assert.ok(!hosted.some((r) => r.code === solo || r.code === closed));
+  assert.deepEqual(await rows(host), [], 'current players and the human blackjack house see none of their games');
   for (const [game, path, apiPath, code] of known) {
-    assert.ok(hosted.some((r) => r.game === game && r.code === code && r.seated && r.private && r.seats > 0));
     assert.equal((await guest.api.get(apiPath)).status, 200);
     assert.ok((await rows(guest)).some((r) => r.game === game && r.path === path && r.code === code && !r.seated && r.private && r.seats > 0));
   }
   assert.equal(new Store(s.dataDir).players[guest.id].openGameInvites.length, known.length);
   assert.deepEqual((await rows(stranger)).map((r) => r.code), [listed], 'an opened invite is private to the reader');
+  assert.equal((await guest.api.post('/tables/' + privatePoker + '/join')).status, 200);
+  assert.ok(!(await rows(guest)).some((r) => r.code === privatePoker), 'joining hides a game even with a seat still open');
+  assert.equal((await guest.api.post('/tables/' + privatePoker + '/leave')).status, 200);
+  assert.ok((await rows(guest)).some((r) => r.code === privatePoker && r.seats === 2), 'leaving shows the available seat again');
   assert.equal((await guest.api.post('/tables/' + listed + '/join')).status, 200);
-  assert.ok(!(await rows(host)).some((r) => r.code === listed), 'full table drops out for the host too');
+  assert.ok(!(await rows(stranger)).some((r) => r.code === listed), 'full table drops out for outsiders too');
   await guest.api.post('/tables/' + listed + '/leave');
   assert.ok((await rows(stranger)).some((r) => r.code === listed && r.seats === 1 && !r.private));
   for (const [game, , apiPath, code] of known.filter(([g]) => ['bichos', 'colonia'].includes(g))) {
@@ -180,10 +181,18 @@ test('open games respects the Party gate and shows targeted Barn and live canyon
   assert.ok(seen.some((r) => r.game === 'party' && r.code === made.body.code && r.seats === 3));
   assert.ok(seen.some((r) => r.game === 'elhalo' && r.path === '/elhalo' && r.seats === 7));
   assert.deepEqual((await rows(stranger)).map((r) => r.game), ['elhalo']);
-  assert.ok(!(await rows(host)).some((r) => r.game === 'elhalo' || r.game === 'barn'));
+  assert.deepEqual(await rows(host), [], 'the host is already in the Party and canyon and sent the challenge');
   s.service.barn.doc.playerChallenges[0].expiresAt = now;
   s.elhalo.match.leave(host.id);
   assert.deepEqual((await rows(guest)).map((r) => r.game), ['party']);
+  assert.equal((await guest.api.post('/party/tables/' + made.body.code + '/join')).status, 200);
+  assert.deepEqual(await rows(guest), [], 'joining the Party hides it while CPU seats can still be replaced');
+  s.elhalo.match.join(host.id, { name: 'Host', nowMs: now });
+  s.elhalo.match.join(guest.id, { name: 'Guest', nowMs: now });
+  s.elhalo.match.setOnline(guest.id, false);
+  assert.deepEqual(await rows(guest), [], 'a disconnected player is still in the canyon');
+  s.elhalo.match.leave(guest.id);
+  assert.deepEqual((await rows(guest)).map((r) => r.game), ['elhalo'], 'leaving the canyon makes it available again');
 });
 
 test('host converts a private table to public: authorized, one way, idempotent, listed at once', async (t) => {
