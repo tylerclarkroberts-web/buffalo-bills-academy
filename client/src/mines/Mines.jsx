@@ -39,6 +39,11 @@ import { FaunFollower } from './faunFollower.js';
 import { BugGuide } from './bugGuide.js';
 import { decorateGuide } from './guideAppearance.js';
 import { HeesheeMazode, panOf, proximity } from './heeshee.js';
+import { TampererAmbush } from './tamperer.js';
+import { decoySpot, sabotagedBars, DECOY_RELOCATE_STEPS } from '../../../server/engine/tamperer.js';
+// The tamperers never say who they are, and neither does the HUD.
+const SHOVE_LINES = ['THEY SLAM YOU INTO THE ROCK.', 'THEY SHAKE YOU LIKE A STUCK VENDING MACHINE.', 'SOMEBODY IS CRANKING THE GEIGER KNOB. HARD.', 'THEY SMACK THE GEIGER. IT SHRIEKS.', 'A FOREARM ACROSS YOUR CHEST. YOU ARE NOT GOING ANYWHERE.', 'THEY TAKE YOUR HARD HAT, LOOK AT IT, PUT IT BACK WRONG.'];
+const DECOY_LINES = ['SO CLOSE. NO. DEEPER.', 'IT JUMPED. THE NEEDLE SAYS FURTHER IN.', 'BIGGEST READING OF YOUR LIFE. KEEP GOING.', 'RIGHT HERE. NOPE. DOWN THERE.', 'THE GEIGER IS PRACTICALLY PURRING. DEEPER.'];
 import { VeinTracker } from './vein.js';
 import DoorHall from './DoorHall.jsx';
 import Foreman from './Foreman.jsx';
@@ -516,13 +521,19 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [near, setNear] = useState(false);
   const [bars, setBars] = useState(1);
   const geiger = useRef({ bars: 1, facing: 0 });
+  // The tamperers: whether they have hold of you, and the wrecked geiger's chase (decoy, where it has been, how many hops).
+  const tamperHeld = useRef(false);
+  const wreck = useRef({ on: false, decoy: null, trail: [], hops: 0, flutterAt: 0, shoves: 0 });
+  const [tamperFx, setTamperFx] = useState('');
+  const [tamperHit, setTamperHit] = useState(0);
+  const [wrecked, setWrecked] = useState(false);
   const [legacyProgress, setProgress] = useState(0);
   const progress = bucketShift ? bucket.collected / bucket.capacity : legacyProgress;
   const [holding, setHolding] = useState(false);
   const holdingRef = useRef(false);
   const [mapOpen, setMapOpen] = useState(false);
   const mapRef = useRef(false), mapButton = useRef(null);
-  const hold = value => { if (value) stopDance(); holdingRef.current = value; setHolding(value); };
+  const hold = value => { if (value && tamperHeld.current) return; if (value) stopDance(); holdingRef.current = value; setHolding(value); };
   // v89: dances. Cosmetic only: the server passes the id on to the other miners and nothing else reads it.
   const [dance, setDance] = useState(null);
   const danceRef = useRef(null);
@@ -859,7 +870,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   /** SWING with a miner locked on: the pick drags you to them and it counts as an ambush. False when there is nobody to lunge at. */
   const lunge = () => {
     const target = lungeRef.current, s = sceneRef.current;
-    if (!chimera || !target || !s || ambushBusy.current || battleRef.current || closing.current || done.current || doomRef.current) return false;
+    if (!chimera || !target || !s || ambushBusy.current || battleRef.current || closing.current || done.current || doomRef.current || tamperHeld.current) return false;
     if (Date.now() < lungeReadyAt.current) { setLine('THE PICK IS STILL CATCHING ITS BREATH.'); return true; }
     ambushBusy.current = true; lungeRef.current = null; setLungeTarget(null);
     const me = chartPosition(), drawn = s.miners?.map?.get(target.id), at = drawn ? { x: drawn.x / TILE, y: drawn.z / TILE } : target;
@@ -964,6 +975,17 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     const faun = (!shift.scare && shift.faun) ? new FaunFollower(maze, { armed: true, rand: rng((shift.seed ^ 0xfa17) >>> 0) }) : null;
     // One exclusive slot: the Heeshee never shares a shift with the visitor or the faun (server/mines.js rollScare).
     const heeshee = (shift.heeshee && !shift.scare && !shift.faun) ? new HeesheeMazode(maze, { armed: true, hasBug: !!(shift.bug && !shift.bugStolen), rand: rng((shift.seed ^ 0x4ee5) >>> 0) }) : null;
+    // The tamperers (server roll, shift.tamperer): a few tiles in they get you; a reload after keeps the geiger wrecked.
+    const tamperer = shift.tamperer ? new TampererAmbush(maze, { who: shift.tamperer.who, afterTiles: shift.tamperer.afterTiles, tampered: !!shift.tamperer.tampered, rand: rng((shift.seed ^ 0x7a3e) >>> 0) }) : null;
+    const decoyRand = rng((shift.seed ^ 0xdec0) >>> 0);
+    const acidTiles = () => [...(shift.pools || []), maze.pool, shift.purplePool].filter(Boolean).map((p) => ({ x: p.x, y: p.y }));
+    /** Send the wrecked geiger somewhere new: deep, nowhere near real acid, nowhere it already sent you. */
+    const moveDecoy = (s) => {
+      const w = wreck.current, from = { x: Math.round(s.pos.x / TILE), y: Math.round(s.pos.y / TILE) };
+      if (w.decoy) { w.trail = [...w.trail, { x: w.decoy.x, y: w.decoy.y }].slice(-6); w.hops++; }
+      const next = decoySpot(maze, { acid: acidTiles(), from, avoid: w.trail, rand: decoyRand });
+      if (next) { w.decoy = next; s.setDecoy(next); }
+    };
     const reportHeesheeSeen = () => {
       if (!shift.heeshee || shift.bugStolen) return;
       const body = JSON.stringify({ shiftId: shift.shiftId });
@@ -998,11 +1020,29 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const n = v.canMine() && !done.current;
         if (n) { stalker.acidFound(); bugGuide?.acidFound(); }
         if (n !== lastNear) { lastNear = n; nearRef.current = n; setNear(n); if (!n) release(); }
+        const w = wreck.current;
+        if (tamperHeld.current) { // they have the geiger: it screams and flails
+          const t = performance.now(); if (t - w.flutterAt < 70) return; w.flutterAt = t;
+          const b = 1 + Math.floor(Math.random() * 10); geiger.current = { bars: Math.max(6, b), facing: 1 };
+          if (b !== lastBars) { lastBars = b; setBars(b); }
+          return;
+        }
+        if (w.on && w.decoy) { // wrecked: it reads the decoy, hot and twitchy, and jumps deeper when you get there
+          if (path <= DECOY_RELOCATE_STEPS) {
+            moveDecoy(scene); caveHold = Date.now() + 4500;
+            setLine(DECOY_LINES[w.hops % DECOY_LINES.length]); setStatus('THE GEIGER SAYS DEEPER.'); audio?.tamperStatic(0.35);
+          }
+          const flutter = Math.random() < 0.04 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+          const b = Math.max(1, Math.min(10, sabotagedBars(path, facing) + flutter));
+          geiger.current = { bars: b, facing };
+          if (b !== lastBars) { lastBars = b; setBars(b); }
+          return;
+        }
         geiger.current = { bars: geigerBars(path), facing };
         const b = geigerBars(path, 48, facing);
         if (b !== lastBars) { lastBars = b; setBars(b); }
       },
-      stalker, bugGuide, faun, heeshee, localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
+      stalker, bugGuide, faun, heeshee, tamperer, localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
       depth: dark, ...light, lampPower: tier ? Math.min(1.15, Math.max(0.7, tier.lamp)) : 1,
       onDread: (level) => { dreadEl.current?.style.setProperty('--dread', level.toFixed(2)); },
       onEvent: (e, id) => {
@@ -1023,6 +1063,21 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           setStatus('YOUR BUG IS LEADING. FOLLOW IT.');
         }
         if (e === 'faun-appear') setLine('A FAUN TROTTED IN BEHIND YOU. HE IS BLEATING.');
+        if (e.startsWith('tamper-')) {
+          const w = wreck.current; caveHold = Date.now() + 6000;
+          if (e === 'tamper-rush') { tamperHeld.current = true; freeze(); setTamperFx('held'); audio?.tamperStatic(0.5); setLine('SOMEBODY GRABS YOU BY THE COLLAR.'); setStatus('THEY HAVE YOU.'); }
+          if (e === 'tamper-grab') { setTamperHit((n) => n + 1); audio?.tamperShove(1); setLine('HANDS ON YOU. HANDS ON THE GEIGER.'); }
+          if (e === 'tamper-shove') { setTamperHit((n) => n + 1); audio?.tamperShove(0.8); setLine(SHOVE_LINES[w.shoves++ % SHOVE_LINES.length]); }
+          if (e === 'tamper-wrench') {
+            audio?.tamperWrench(); setLine('THEY RIP THE GEIGER OFF YOUR BELT AND TWIST SOMETHING INSIDE IT.');
+            api('POST', '/mines/tamper', { shiftId: shift.shiftId }).catch(() => {});
+          }
+          if (e === 'tamper-flee') {
+            tamperHeld.current = false; setTamperFx(''); w.on = true; moveDecoy(scene); setWrecked(true);
+            audio?.tamperScuttle(); setLine('THEY SHOVE IT BACK AT YOU AND BOLT. THE GEIGER IS GOING NUTS.'); setStatus('THE GEIGER SAYS DEEPER.');
+          }
+          if (e === 'tamper-gone') setLine('GONE. THE GEIGER HAS NEVER BEEN THIS SURE OF ANYTHING.');
+        }
         if (e === 'faun-bleat') audio?.bleat();
         if (e === 'heeshee-appear') {
           setLine('SOMETHING IS MOVING IN THE DARK. IT DOES NOT WALK RIGHT.');
@@ -1053,6 +1108,13 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       },
     });
     sceneRef.current = scene;
+    if (tamperer?.tampered) { wreck.current.on = true; moveDecoy(scene); setWrecked(true); } // back from a reload: still wrecked
+    window.__acidTamper = tamperer ? { // read-mostly, for the e2e
+      get state() { return tamperer.state; }, get holding() { return tamperer.holding; }, get who() { return tamperer.who; },
+      get wrecked() { return wreck.current.on; }, get decoy() { return wreck.current.decoy; }, get trail() { return wreck.current.trail; }, get hops() { return wreck.current.hops; },
+      get bars() { return geiger.current.bars; }, get painted() { return !!scene.tampererMesh?.painted; }, acid: acidTiles,
+      spring() { tamperer.minMs = 0; tamperer.walked = 1e9; },
+    } : null;
     if (shift.purplePool) scene.addPurple(shift.purplePool, { calls: !!shift.purpleCalls });
     chart();
     if (me) scene.setSelf(me);
@@ -1450,7 +1512,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     const flavor = setInterval(() => { if (Date.now() < caveHold) return; const pool = darkRef.current ? HORROR_LINES : visitorHere.current ? VISITOR_LINES : LINES; setLine(pool[Math.floor(Math.random() * pool.length)]); }, 6500);
     return () => {
       client.current?.dispose(); pvp.current?.dispose(); pvp.current = null; exitShift.current = null;
-      scene.dispose(); sceneRef.current = null; delete window.__acidMine; delete window.__acidHeeshee; delete window.__acidMazode; delete window.__acidWorms;
+      scene.dispose(); sceneRef.current = null; delete window.__acidMine; delete window.__acidTamper; delete window.__acidHeeshee; delete window.__acidMazode; delete window.__acidWorms;
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onPageHide);
       window.removeEventListener('keydown', down); window.removeEventListener('keyup', up);
@@ -1551,13 +1613,15 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
 
   const secs = Math.floor(elapsed / 1000);
   return (
-    <><div className={`m-play${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}`}>
+    <><div className={`m-play${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
+      {tamperFx && <div className="m-tamper-vignette" data-test="tamper-hold" aria-hidden="true" />}
+      {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
       <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
       <div className="m-hud tr">
-        <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
+        <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}${wrecked || tamperFx ? ' wrecked' : ''}`} data-test="geiger">ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
         <div className="m-meters">{bucketShift && <div className={`m-bucket-status${bucket.sucking ? ' sucking' : ''}`} data-test="bucket-status">
           <span>{bucket.capacity > 100 ? 'HAUL' : 'BUCKET'} {Math.floor(bucket.collected)} / {bucket.capacity}{bucket.rich > 1.004 && <span className="m-rich" data-test="bucket-rich"> · ACID ×{bucket.rich.toFixed(2)}</span>}</span>

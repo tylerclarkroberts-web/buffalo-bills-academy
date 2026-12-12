@@ -655,3 +655,17 @@ body.in-mines { background: #020402; }
 .m-lunge-tag { color: #ff4a4a; font-size: .72em; letter-spacing: .08em; text-shadow: 0 0 6px #000, 0 0 8px rgba(255,30,30,.8); white-space: nowrap; }
 @keyframes m-lunge-lock { 50% { transform: scale(.86); } }
 @media (prefers-reduced-motion: reduce) { .m-lunge-ring, .m-chimera-fused .m-chimera-art { animation: none; } }
+
+/* The tamperers: while they have hold of you a red-black throb closes in and the view jolts; each shove flashes amber-red.
+   The wrecked geiger reads amber instead of green. Nothing here takes input or moves the HUD. */
+.m-tamper-vignette { position: absolute; inset: 0; z-index: 13; pointer-events: none; background: radial-gradient(ellipse at 50% 42%, transparent 34%, rgba(130, 24, 0, .38) 68%, rgba(36, 0, 0, .82) 100%); animation: m-tamper-throb .45s ease-in-out infinite alternate; }
+.m-tamper-hit { position: absolute; inset: 0; z-index: 14; pointer-events: none; background: radial-gradient(ellipse at 50% 50%, rgba(255, 176, 60, .34), rgba(205, 34, 0, .6)); animation: m-tamper-hit .34s ease-out forwards; }
+.m-tamper-hit.low { animation-duration: .7s; background: radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(140, 30, 0, .35)); }
+.m-play.m-tampered .m-canvas { animation: m-tamper-jolt .2s steps(3) infinite; }
+@keyframes m-tamper-throb { from { opacity: .75; } to { opacity: 1; } }
+@keyframes m-tamper-hit { from { opacity: 1; } to { opacity: 0; } }
+@keyframes m-tamper-jolt { 0% { transform: translate(-4px, 3px) rotate(-.6deg); } 50% { transform: translate(3px, -2px) rotate(.5deg); } 100% { transform: translate(-1px, 1px); } }
+.geiger.wrecked { color: #ffb347; text-shadow: 0 0 6px rgba(255, 120, 0, .55); }
+.geiger.wrecked.hot { animation: m-wrecked-pulse .2s infinite alternate; }
+@keyframes m-wrecked-pulse { to { text-shadow: 0 0 14px #ff8a1a, 0 0 26px #ff5a00; } }
+@media (prefers-reduced-motion: reduce) { .m-tamper-vignette, .m-play.m-tampered .m-canvas, .geiger.wrecked.hot { animation: none; } .m-tamper-hit { animation-duration: .01s; } }
