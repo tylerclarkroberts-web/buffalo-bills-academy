@@ -25,21 +25,42 @@ import { applyEventThemeToDocument } from './themes/event-store.js';
 applyEventThemeToDocument();
 import { unlockSfx } from './bj/sfx.js';
 
-// iOS Safari 100vh includes the dynamic toolbar and causes a scrollable page.
-// --app-h tracks the visual viewport so the dealer table stays one tight screen.
+// iOS Safari 100vh includes the dynamic toolbar and causes a scrollable page, so .app is 100dvh tall (styles.css).
+// --app-h only overrides that while a text field has focus (the on-screen keyboard covers the bottom, and only the
+// visual viewport shrinks for it) and on browsers without dvh. It must NOT follow visualViewport.height the rest of
+// the time: an in-app browser or a link opened from another app can report a short visual viewport at load, never
+// fire a resize when it settles, and freeze the whole app at that height (the Hold'em felt crushed to a strip with
+// a dead band under the page). The layout viewport (innerHeight / dvh) is what the browser keeps current.
 function bindAppHeight() {
+  const root = document.documentElement;
+  const hasDvh = typeof CSS !== 'undefined' && !!CSS.supports && CSS.supports('height', '100dvh');
+  const typing = () => {
+    const a = document.activeElement;
+    if (!a || a === document.body) return false;
+    if (a.isContentEditable) return true;
+    if (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT') return true;
+    return a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file|image)$/i.test(a.type || 'text');
+  };
   const set = () => {
     try {
-      const h = Math.round(window.visualViewport?.height || window.innerHeight);
-      document.documentElement.style.setProperty('--app-h', `${h}px`);
+      const vv = window.visualViewport;
+      const inner = Math.round(window.innerHeight);
+      const seen = vv ? Math.round(vv.height * (vv.scale || 1)) : inner; // pinch-zoom shrinks vv.height; scale undoes it
+      let h = null;
+      if (typing() && seen > 0 && seen < inner - 60) h = seen; // the keyboard is up
+      else if (!hasDvh) h = inner;
+      if (h) root.style.setProperty('--app-h', h + 'px'); else root.style.removeProperty('--app-h');
     } catch { /* */ }
   };
   set();
   window.visualViewport?.addEventListener('resize', set);
-  window.visualViewport?.addEventListener('scroll', set);
   window.addEventListener('orientationchange', set);
   window.addEventListener('resize', set);
   window.addEventListener('pageshow', set);
+  document.addEventListener('focusin', set);
+  document.addEventListener('focusout', () => setTimeout(set, 50));
+  document.addEventListener('visibilitychange', set);
+  for (const ms of [250, 1000, 3000]) setTimeout(set, ms); // belt and braces while the page settles after load
 }
 bindAppHeight();
 
