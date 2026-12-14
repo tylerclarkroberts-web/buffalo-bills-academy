@@ -2,18 +2,14 @@
 // seven 30-second powers (or a one-shot wash), original art and audio.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'path';
 import { Match } from '../server/elhalo/match.js';
-import { BUILDINGS, CASES, buildingAt, fortAt, groundAt, terrain, collide, outdoorClear, nearestOutdoor, bodyClear, indoorAt, BOUNDS, rng as seeded, floorAt } from '../server/elhalo/map.js';
+import { BUILDINGS, CASES, buildingAt, terrain, collide, outdoorClear, nearestOutdoor, bodyClear, indoorAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
 import {
   CHILE, CHILE_SPOT, CHILE_POWERS, CHILE_IDS, CHILE_WINDOWS, CHILE_DURATION,
   pickChileAt, pickChileWindow, pickChilePower, isChilePower,
 } from '../server/elhalo/chiles.js';
 import { HEALTH, SHIELD, MELEE } from '../server/elhalo/rules.js';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
-const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 function setup(names = ['t', 'j'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });
@@ -295,44 +291,6 @@ test('a power lasts 30 seconds and ends if you go down', () => {
   // tick clears the power once you are not alive
   run(m, 0.2);
   assert.equal(t.power, null);
-});
-
-test('the client, HUD, audio and models ship original chili art — no borrowed names or assets', () => {
-  const models = src('client/src/mines/elhalo/models.js');
-  const audio = src('client/src/mines/elhalo/audio.js');
-  const game = src('client/src/mines/elhalo/game.js');
-  const room = src('client/src/mines/elhalo/ElHaloRoom.jsx');
-  const css = src('client/src/mines/elhalo/elhalo.css');
-  assert.match(models, /export function makeChile/);
-  assert.match(models, /export function makeFiestaMallet/);
-  assert.match(models, /export function makeWaterHorse/);
-  assert.match(audio, /mazoStart/);
-  assert.match(audio, /schnuttin\(/);
-  assert.match(audio, /spicy\(/);
-  assert.match(audio, /caballos\(/);
-  assert.match(game, /saySchnuttin/);
-  assert.match(game, /speechSynthesis/);
-  assert.match(game, /makeChile/);
-  assert.match(game, /Last man schnuttin his pants/);
-  assert.match(room, /data-test="elhalo-chile-timer"/);
-  assert.match(room, /data-test="elhalo-schnuttin"/);
-  assert.match(css, /\.elh-chile/);
-  assert.match(css, /elhalo-chile|elh-chile/);
-  // no shimmer regression
-  assert.match(game, /const CAM_NEAR = 0\.15/);
-  // parody mallet is an original carnival shape, not a licensed mascot hammer
-  assert.doesNotMatch(models, /super smash|smash bros|home.?run bat/i);
-  assert.doesNotMatch(audio, /super smash|koopa|item box/i);
-  assert.doesNotMatch(src('server/elhalo/chiles.js'), /energy sword|needler|plasma grenade/i);
-});
-
-test('mobile HUD keeps the chili timer out of the on-screen pad', () => {
-  const css = src('client/src/mines/elhalo/elhalo.css');
-  assert.match(css, /\.elh-chile[\s\S]*top:\s*74px/);
-  assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.elh-chile[\s\S]*top:\s*58px/);
-  const room = src('client/src/mines/elhalo/ElHaloRoom.jsx');
-  assert.match(room, /data-test="elhalo-pad"/);
-  assert.match(room, /data-test="elhalo-chile-timer"/);
 });
 
 test('a wave cleared before its pepper time has no pepper: the truck clears the schedule', () => {

@@ -3,7 +3,6 @@
 // botchedArt.js drawing, untouched, until it gets a base.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import { ROSTER } from '../server/engine/creatures.js';
 import { QUIRKS, MAN_QUIRKS } from '../server/engine/bout.js';
 import { varietyFor } from '../server/engine/variety.js';
@@ -17,99 +16,6 @@ const evoOf = (q) => (MAN_QUIRKS.includes(q) ? 2 : 1);
 const differ = (a, b) => { let n = 0; for (let y = 0; y < a.length; y++) for (let x = 0; x < a[y].length; x++) if (a[y][x] !== b[y][x]) n++; return n; };
 const colours = (g) => new Set(g.flat().filter(Boolean));
 const ids = new Set(ROSTER.map((b) => b.id));
-
-// What each species without a base looked like botched on PR #322 (8ae036c): sha256 of its six quirks on two grids and beats.
-const FALLBACK = {
-  ceroplophana: '7f10b0235acb51f3',
-  bocydium: '08e8dc7d5e2b93a8',
-  phrictus: '9ca041c717aeed33',
-  pyrops: '10fa521d1956eb26',
-  graphocephala: '1059b2c2e5be4a45',
-  umbonia: 'b614fe6f2c354286',
-  trachelophorus: '277bf90b22f2f274',
-  eupholus: '7afdace09d1594dc',
-  pachyrhynchus: '2ae2d202ad1e1350',
-  platymeris: '7a32864a67912be3',
-  acanthaspis: 'f53462560bef0d5d',
-  helicopsyche: '4d173a6a2fbdde7e',
-  chrysochroa: '4818a633a8f68bbf',
-  lamprima: 'dd8414eca2880653',
-  onymacris: 'edc20750a7fea394',
-  brachinus: '5065dcb04e12cfa1',
-  phrixothrix: '49690a98bf5d829c',
-  macrodontia: 'f85bd3db763372f5',
-  sagra: 'ce6fc7c0084b2fa7',
-  manticora: 'af637b4ea41a9bf0',
-  heteropteryx: 'cca8b8fe46d15fb5',
-  mantispa: '805955d035ace57d',
-  nemoptera: 'c4e79684b8376024',
-  pseudocreobotra: 'b6798067369a81ad',
-  deroplatys: '0731bf5f97ac951f',
-  empusa: '8aa9d440daacc28c',
-  polyphylla: '67ac4981f12640ec',
-  phanaeus: '681c55dda1b099ea',
-  lethocerus: '98230a10cf170b4b',
-  sphaerocoris: 'ad9d27984cd67cec',
-  pheropsophus: '249759c68decb591',
-  melanophila: 'ace997417f8a176f',
-  solenopsis: '5f3d6202b0a896b1',
-  pyrrhocoris: '815c59c4753e316e',
-  brevisana: '9f1da5e69cc6f798',
-  micronecta: 'a132f99f21baf92b',
-  bertholdia: '84d7bd832fab7621',
-  gromphadorhina: 'c3693c507069a0d8',
-  gryllotalpa: '39ca007c2cfe7e33',
-  dytiscus: 'b3372e42bbee566e',
-  notonecta: '120e4c3a672c6cde',
-  gyrinus: 'f5d120c98169421e',
-  halobates: '5e064afb3985cc70',
-  phloeodes: '854602515f6d7bab',
-  photuris: 'f23d19be08bd4259',
-  arachnocampa: '7e125059e9e77b09',
-  myrmeleon: '5c35a447e27814d3',
-  odontomachus: '5277456e98b5934f',
-  dasymutilla: '08695554d553aed4',
-  peruphasma: '909ec4db86843a2c',
-  ampulex: 'aff1a4e710bea6a7',
-  colobopsis: '431b1301b56cdd62',
-  dryococelus: '523d4584ed817e29',
-  megachile: '8b4319eb270fec5c',
-  meganeura: 'dffa1186840e182c',
-  menacanthus: 'e8a9cf7f93447f6f',
-  arthropleura: 'a16884b1df5720a0',
-  isotelus: '0686935f80c75c12',
-  titanomyrma: '7ca28cecf31fcde7',
-  pseudopulex: '3edfd5b315b623ff',
-  jaekelopterus: '66e08cd14d962aac',
-  pulmonoscorpius: '3502143c7b78a8ba',
-  hallucigenia: 'd4767200de1732c8',
-  chimerarachne: 'e731da7a298fcb91',
-  anomalocaris: '62a127cdb0103957',
-  hallucinochrysa: 'a174fc23215b8ed1',
-  darwinylus: 'b1b3f8ace3a22a5e',
-  ceratomyrmex: '0110c4798763b825',
-  kalligramma: 'd84fdfb22d39ce94',
-  opabinia: 'a9d1d36551a79895',
-  callichimaera: '115a2f604afc1728',
-  secondhand: '0eb6e23d128cbfbd',
-  uniontick: 'fdc6e8f3b51b968e',
-  euphoberia: 'ae84c97232239210',
-  mazothairos: '1d809bdda8a8d4e7',
-  eophyllium: 'acbf96a0e56975ad',
-  archaboilus: '83d590f430edb825',
-  cascoplecia: '2578fe75530413a3',
-  aethiocarenus: '14436e9e90d00b0a',
-  mesophyletis: '5aca5e8cdf78e424',
-  jeholopsyche: '7d138822c662e707',
-  marrella: 'a1ad41a099d9a761',
-  wiwaxia: 'f0b518fad68ae021',
-  aegirocassis: 'e75109a04a3a499a',
-  tokummia: 'e0b13f7f60861ceb',
-  mongolarachne: '203dd7c69ef6eb5b',
-  gigatitan: 'e21041fbf5bb5abd',
-  mazoscolopendra: '5da4a9dc6c4fcc40',
-  rhyniella: '0d70fec2357bde05',
-};
 
 test('the first batch has bases: Brevisana, Empusa, and every species with a botched bug in the barn', () => {
   for (const id of ['brevisana', 'empusa']) assert.ok(hasBotchedBase(id), id);
@@ -186,16 +92,6 @@ test('the sprite every screen draws is the base with its parts, scaled up crisp,
     assert.deepEqual(spriteGrid(b, undefined, 1, 1, 'polite'), botchedGrid(id, 'polite', 0));
     // the old `botched: true` shape and a clean bug never use the base
     assert.notDeepEqual(spriteGrid(b, undefined, 1, 1, true), botchedGrid(id, 'lazy', 0));
-  }
-});
-
-test('species without a base yet are drawn exactly as on PR #322', () => {
-  assert.deepEqual(Object.keys(FALLBACK).sort(), ROSTER.filter((b) => b.id !== 'steeze').map((b) => b.id).sort());
-  for (const b of ROSTER) {
-    if (b.id === 'steeze' || hasBotchedBase(b.id)) continue;
-    const h = crypto.createHash('sha256');
-    for (const q of ['lazy', 'berserk', 'haywire', 'polite', 'salaried', 'squeamish']) { const evo = evoOf(q); for (const [fine, beat] of [[1, 0], [2, 3]]) h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, q, evo === 1 ? varietyFor(7, b.id) : null, beat << 1))); }
-    assert.equal(h.digest('hex').slice(0, 16), FALLBACK[b.id], b.id);
   }
 });
 

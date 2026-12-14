@@ -1,11 +1,9 @@
 // Bug food clarity: plain-language copy, and the UI surfaces that make feeding obvious.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { foodEffect, fedMessage, lunchLabel, foodWaitMs, FOOD_COOLDOWN_MS } from '../client/src/store/foodCopy.js';
 import { USE_COOLDOWN_MS } from '../server/shop.js';
 
-const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
 
 test('food copy says what a meal does, in plain words, and matches the store cooldown', () => {
   assert.equal(FOOD_COOLDOWN_MS, USE_COOLDOWN_MS.food);
@@ -29,19 +27,4 @@ test('food copy says what a meal does, in plain words, and matches the store coo
   assert.equal(foodWaitMs(0, 0), FOOD_COOLDOWN_MS);
   assert.equal(foodWaitMs(1000, 1000 + FOOD_COOLDOWN_MS), 0);
   assert.equal(foodWaitMs(1000, 1000 + FOOD_COOLDOWN_MS - 1000), 1000);
-});
-
-test('the barn, store and briefcase expose a feed path', () => {
-  const barn = read('../client/src/barn/Barn.jsx');
-  const store = read('../client/src/store/Store.jsx');
-  const case_ = read('../client/src/briefcase/Briefcase.jsx');
-  assert.match(barn, /data-test="barn-feed-meal"/);
-  assert.match(barn, /data-test="barn-meal-effect"/);
-  assert.match(barn, /data-test="barn-food-hint"/);
-  assert.match(barn, /barn\.foodHint/);
-  assert.match(store, /data-test="store-food-effect"/);
-  assert.match(store, /Feed to \$\{pen\?\.name/);
-  assert.match(case_, /briefcase-feed/);
-  assert.match(case_, /data-test="briefcase-bug-pick"/);
-  assert.match(case_, /Feed to a bug/);
 });

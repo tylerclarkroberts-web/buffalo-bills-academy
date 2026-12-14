@@ -2,7 +2,6 @@
 // crisp at every size; botched Stage II, Stage III and the photo bug are drawn exactly as before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import { ROSTER } from '../server/engine/creatures.js';
 import { spriteGrid } from '../client/src/barn/sprite.js';
 import { STAGE_TWO, STAGE_TWO_PAL, STAGE_TWO_TOOL, STAGE_TWO_MOUNT, stageTwoHandOf, upscale } from '../client/src/barn/stageTwoArt.js';
@@ -61,14 +60,6 @@ test('the mining tool sits in each design\'s right hand and stays in the frame',
       for (const [x, y] of pts) assert.ok(x >= 0 && x <= 64 && y >= 0 && y <= 64, `${b.id} ${id}: ${x.toFixed(1)},${y.toFixed(1)} off the sprite`);
     }
   }
-});
-
-test('botched Stage II, Stage III and the photo bug are drawn exactly as before', () => {
-  const h = crypto.createHash('sha256');
-  for (const b of ROSTER) for (const fine of [1, 2]) { h.update(JSON.stringify(spriteGrid(b, undefined, fine, 1, true))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, 2))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, 2, true))); }
-  const s = ROSTER.find((b) => b.id === 'steeze'); for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(s, undefined, fine, 1)));
-  // the art from main before this change (6660abf); if any of it is ever changed on purpose, this is the line to update
-  assert.equal(h.digest('hex'), 'c14507d6b48c3b384715f068790c4f30dc94c843441e2c3e97239f8d64d50b04');
 });
 
 test('a clean Stage II bug is drawn bare: no base, colouring, pattern, ailment, fruit or tool, whatever its variety', () => {

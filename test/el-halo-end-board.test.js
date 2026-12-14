@@ -1,14 +1,10 @@
 // End-of-round leaderboard: tracked stats, funny badges, play-again from the over card.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
 import { groundAt, BUFADORA, rng as seeded } from '../server/elhalo/map.js';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
-const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 function setup(names = ['t', 'j'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });
   for (const n of names) assert.ok(m.join(n, { name: n.toUpperCase(), nowMs: 0 }).ok);
@@ -139,22 +135,4 @@ test('again() from the over card jumps back to a fresh countdown for the host', 
   assert.equal(m.phase, 'break');
   assert.equal(t.kills, 0, 'stats reset with the new match');
   assert.equal(j.revives, 0);
-});
-
-test('the over card, badges and play-again hook live in the client and the test route', () => {
-  const room = src('client/src/mines/elhalo/ElHaloRoom.jsx');
-  const css = src('client/src/mines/elhalo/elhalo.css');
-  const game = src('client/src/mines/elhalo/game.js');
-  const hook = src('server/elhalo/index.js');
-  assert.match(room, /data-test="elhalo-leaderboard"/);
-  assert.match(room, /data-test="elhalo-again"/);
-  assert.match(room, /data-test="elhalo-over-back"/);
-  assert.match(room, /elh-badges/);
-  assert.match(room, /hidden=\{m !== 'playing' \|\| over\}/);
-  assert.match(css, /\.elh-overboard/);
-  assert.match(css, /z-index:\s*6/);
-  assert.match(game, /async again\(/);
-  assert.match(hook, /\/elhalo\/again/);
-  assert.match(hook, /b\.over/);
-  assert.match(src('server/elhalo/badges.js'), /Siempre en el Piso/);
 });

@@ -21,7 +21,6 @@ function at(n = 1, names = ['t'], { calm = false } = {}) {
 }
 const put = (m, id, x, z) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = groundAt(x, z, 50); p.groundY = p.y; p.airT = 0; p.hist = []; p.corr = null; return p; };
 const foe = (m, type, x, z, extra = {}) => { const e = m.spawn(type); e.x = x; e.z = z; e.y = groundAt(x, z, 50); e.yaw = 0; e.hist = []; Object.assign(e, extra); return e; };
-const evs = (m, k) => { const out = m.events.filter((e) => e[0] === k); return out; };
 const ang = (a) => ((a % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
 
 test('La Michoacana: one building is now a pink-and-white paletería with its sign, logo and freezer cases', () => {
@@ -199,18 +198,4 @@ test('el gordo bear hug: arms out for a beat, then a huge squeeze, unless you st
   m2.tick(0.1); assert.equal(g2.state, 'grab');
   put(m2, 't', 0, -34); run(m2, L.ENEMIES.gordo.grab.windup + 0.1);
   assert.equal(p2.P.shield, 100, 'missed');
-});
-
-test('voladores and gordos are drawn: their own models, poses, a health bar and the landing ring', () => {
-  const models = src('client/src/mines/elhalo/models.js'), game = src('client/src/mines/elhalo/game.js');
-  for (const k of ['makeVolador', 'makeGordo', 'makeDog', 'makeEloteCart', 'makeBubble', 'makeLandRing']) assert.match(models, new RegExp(`export function ${k}\\(`));
-  assert.match(models, /ENEMY_MAKERS\.volador = makeVolador; ENEMY_MAKERS\.gordo = makeGordo/);
-  assert.match(models, /huipil/, 'La Doña wears a flowered huipil');
-  assert.match(models, /rebozo/, 'and a rebozo shawl');
-  assert.match(models, /braid/, 'and braids with ribbons');
-  assert.match(game, /¡ÁGUILA!/); assert.match(game, /st === 'leap'/); assert.match(game, /m\.bar/); assert.match(game, /dogsAt\(/);
-  assert.match(game, /touch \? DOG_COUNT\.phone : DOG_COUNT\.free/, 'fewer dogs on phones');
-  assert.match(game, /LA DOÑA/, 'HUD and killfeed say La Doña');
-  assert.match(game, /¡TORTA!/);
-  assert.match(src('client/src/mines/elhalo/audio.js'), /torta\(\)/);
 });

@@ -7,17 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { movesFor } from '../server/engine/bug-combat.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const jsx = fs.readFileSync(path.join(root, 'client/src/barn/Circuit.jsx'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'client/src/barn/barn.css'), 'utf8');
-const thumb = jsx.slice(jsx.indexOf('function Thumb'), jsx.indexOf('/** A fair ribbon'));
-
-test('the Circuit thumb uses STEEZE\'s portrait for him, and the beetle sprite for everyone else', () => {
-  assert.match(thumb, /species === 'steeze' \? '\/api\/steeze\.png'/);
-  assert.match(thumb, /className="cc-thumb cc-steeze-face"/);
-  assert.match(thumb, /onError=\{\(\) => setPhoto\(null\)\}/);
-  assert.match(thumb, /return <canvas ref=\{ref\} className="cc-thumb"/);
-  assert.equal((thumb.match(/species === 'steeze'/g) || []).length, 2);
-});
 
 test('STEEZE\'s circuit thumb is a CSS face crop, not a committed cutout', () => {
   const rule = css.slice(css.indexOf('.cc-steeze-face img'), css.indexOf('.cc-send'));

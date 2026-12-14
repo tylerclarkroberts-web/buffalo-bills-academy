@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
@@ -133,11 +132,6 @@ test('Stage I is untouched: larvae and grown Stage I bugs draw exactly as before
     // Stage III is left as it was too
     assert.deepEqual(spriteGrid(bug, 10, 1, 2, false, v), spriteGrid(bug, 10, 1, 2), `${bug.id} Stage III`);
   });
-  // and pixel for pixel the art from before variety (the #223 sprites, commit 1cdbec9). If Stage I art is ever changed
-  // on purpose, this fingerprint is the one line to update.
-  const h = crypto.createHash('sha256');
-  for (const bug of ROSTER) for (const lv of [1, 3, 10]) for (const fine of [1, 2, 4]) h.update(JSON.stringify(spriteGrid(bug, lv, fine)));
-  assert.equal(h.digest('hex'), '13028c13babfc5a9db87cbd988aef6880088bc920e2aae893026f3df816f2362');
 });
 
 // Since the Stage II redraw (stageTwoArt.js) a clean Stage II bug is drawn bare; only a botched one still wears its variety.

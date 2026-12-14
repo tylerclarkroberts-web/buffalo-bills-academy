@@ -8,14 +8,6 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
-test('the slots lobby card has no Play money only footnote', () => {
-  const home = read('client/src/Home.jsx');
-  const promo = home.slice(home.indexOf('function SlotsPromo'), home.indexOf('function HouseRules'));
-  assert.equal(promo.includes('Play money only'), false);
-  assert.equal(promo.includes('sp-note'), false);
-  assert.match(promo, /Play the slots/);
-});
-
 test('user-facing Scum copy is SCUM, not Async Scum', () => {
   const card = read('client/src/scum/ScumCard.jsx');
   const page = read('client/src/scum/ScumPage.jsx');

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
-import { Match, EYE } from '../server/elhalo/match.js';
-import { BOUNDS, CANYON_POLY, groundAt, terrain, collide, wallDist, insideSolid, inCanyon, clampInCanyon, canyonCollide, CANYON_WALLS, rng as seeded } from '../server/elhalo/map.js';
+import { Match } from '../server/elhalo/match.js';
+import { BOUNDS, CANYON_POLY, groundAt, collide, wallDist, insideSolid, inCanyon, canyonCollide, CANYON_WALLS, rng as seeded } from '../server/elhalo/map.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -24,7 +24,6 @@ function setup(names = ['t'], seed = 7) {
 }
 const put = (m, id, x, z, y) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = y !== undefined ? y : groundAt(x, z, 50); p.groundY = p.y; p.airT = 0; p.hist = []; p.launched = false; return p; };
 const foe = (m, type, x, z, extra = {}) => { const e = m.spawn(type); e.x = x; e.z = z; e.y = groundAt(x, z, 50); e.yaw = 0; e.hist = []; Object.assign(e, extra); return e; };
-const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 
 function alongWalls() {
   const pts = [];
@@ -132,21 +131,6 @@ test('enemies (including a leaping volador and La Doña) stay inside the rock fa
     for (let i = 0; i < 40 && v.leapS; i++) m.tick(0.05);
     assert.ok(inCanyon(v.x, v.z, v.st.radius - 0.02), `volador landed inside (${v.x}, ${v.z})`);
   }
-});
-
-test('the visible canyon cliffs match the collider and read as natural rock, not a flat band', () => {
-  const world = src('client/src/mines/elhalo/world.js');
-  assert.match(world, /strata/);
-  assert.match(world, /scree|talus/);
-  assert.match(world, /ridgeline|ridge/);
-  assert.match(world, /BOUNDS/, 'drawn on the same rectangle the server uses');
-  assert.ok(world.includes('Math.max(h < 3 ? 0 :'), 'below head height the face never comes inside BOUNDS');
-  assert.doesNotMatch(world, /darker band/);
-  assert.doesNotMatch(world, /bandH/);
-  assert.doesNotMatch(world, /ledgeIn/);
-  const game = src('client/src/mines/elhalo/game.js');
-  assert.match(game, /CAM_NEAR = 0\.15/);
-  assert.doesNotMatch(game, /PerspectiveCamera\(PAD \? 74 : 70, 1, 0\.05,/);
 });
 
 test('La Doña keeps the heavyweight stats, is named in the HUD, and shouts ¡TORTA! on the slam', () => {

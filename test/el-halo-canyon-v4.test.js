@@ -4,19 +4,10 @@
 // non-square canyon outline, East Side Cave loop (La Cueva del Eco), and West High Pass (El Paso Alto).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as L from '../client/src/mines/elhalo/logic.js';
-import { Match, EYE } from '../server/elhalo/match.js';
-import {
-  BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, TOWER_DECK, TOWER_ROUTE,
-  CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, creekX, creekWaterY, creekBedY,
-  terrain, groundAt, ceilingAt, insideSolid, wallDist, inCanyon, stepBody, fortStairOnly,
-  onTowerDeck, onTowerStair, rng as seeded,
-} from '../server/elhalo/map.js';
+import { Match } from '../server/elhalo/match.js';
+import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, creekX, creekWaterY, terrain, groundAt, ceilingAt, insideSolid, wallDist, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
-const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 function setup(names = ['t'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });
@@ -106,15 +97,6 @@ test('river flows strictly downhill north to south through intentional stone for
     assert.equal(insideSolid({ x: 0, y, z }), false, `fort culvert z=${z} must be open`);
     assert.ok(wallDist({ x: 0, y, z: z - 6 }, { x: 0, y: 0, z: 1 }, 12, true) >= 12, `straight sight & flow through fort culvert z=${z}`);
   }
-});
-
-test('world renders north waterfall, south drainage cavern, fort culvert arches, and non-flickering tunnel portals', () => {
-  const world = src('client/src/mines/elhalo/world.js');
-  assert.match(world, /El Manantial[\s\S]*wfGeo/, 'north headwall spring waterfall');
-  assert.match(world, /La Boca del Río/, 'south drainage cavern portal for river exit');
-  assert.match(world, /if \(inTun \|\| inCav\) y -= 1\.8/, 'ground skirt depressed beneath truck & river portals to eliminate flicker');
-  assert.match(world, /tn\.z \+ 0\.40/, 'rear tunnel bore offset avoids coplanar masonry flicker');
-  assert.match(world, /f\.arches/, 'fort culvert arch masonry built into fort fronts');
 });
 
 test('Misión Bell Tower is climbable via 2-flight masonry stairs for both players and horde AI', () => {

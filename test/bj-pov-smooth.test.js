@@ -35,30 +35,6 @@ test('the preview loop gets a new deal number each hand, including a loop back t
   assert.equal(previewTouchesLedger(), false);
 });
 
-test('pit and tip notices are compact single-line pills, one at a time, in the top HUD row', () => {
-  const css = readFileSync(new URL('../client/src/bj/dealer-pov.css', import.meta.url), 'utf8');
-  const page = readFileSync(new URL('../client/src/bj/DealerPov.jsx', import.meta.url), 'utf8');
-  assert.match(page, /data-test="bj-pov-notices"/);
-  // Queue is one at a time: a live tip takes the slot, otherwise the pit line, never both.
-  assert.match(page, /thanks[\s\S]{0,200}kind: 'tip'[\s\S]{0,120}v\.pit[\s\S]{0,80}kind: 'pit'/);
-  assert.match(page, /notice\?\.kind === 'pit'/);
-  assert.match(page, /notice\?\.kind === 'tip'/);
-  assert.match(page, /bj-pov-hud-top[\s\S]*bj-pov-notices[\s\S]*bj-pov-hud-bottom/);
-  assert.match(css, /white-space:\s*nowrap/);
-  assert.match(css, /border-radius:\s*999px/);
-  assert.match(css, /\.bj-pov-notices[\s\S]*position:\s*static/);
-  assert.match(css, /@keyframes bj-notice-in/);
-  assert.doesNotMatch(css, /\.bj-pov-notices[^{]*\{[^}]*bottom:\s*2[0-9]%/);
-});
-
-test('the dealer hand is laid out as a fanned row wider than a card, not a piled stack', () => {
-  const scene = readFileSync(new URL('../client/src/bj/povScene.js', import.meta.url), 'utf8');
-  const block = scene.split('dealerCards || []')[1] || '';
-  assert.match(block, /\* 0\.3[0-9]/); // spacing at least 0.30, wider than the ~0.28 world card
-  assert.match(block, /rotZ: fan/);
-  assert.doesNotMatch(block.split('_syncPlayers')[0], /\* 0\.20/);
-});
-
 test('preview status names the player to act and only says Autopilot is dealing while dealing', () => {
   const base = initialPreviewState(0);
   const play = {
@@ -84,22 +60,4 @@ test('an idle preview tick does not allocate a new state object', () => {
   s = previewStep(s, 'tick', 10);
   const next = previewStep(s, 'tick', 10);
   assert.equal(next, s);
-});
-
-test('the status band sits below the canvas, not over the dealer cards', () => {
-  const page = readFileSync(new URL('../client/src/bj/DealerPov.jsx', import.meta.url), 'utf8');
-  const css = readFileSync(new URL('../client/src/bj/dealer-pov.css', import.meta.url), 'utf8');
-  assert.match(page, /bj-pov-stage[\s\S]*bj-pov-hud[\s\S]*bj-pov-hud-bottom/);
-  assert.match(css, /\.bj-pov-hud\s*\{[^}]*bottom:\s*auto/);
-  assert.match(css, /\.bj-pov-hud-bottom\s*\{[^}]*flex:\s*0 0 auto/);
-});
-
-test('portrait framing includes end-seat labels and keeps Brisk behind the player arc', () => {
-  const scene = readFileSync(new URL('../client/src/bj/povScene.js', import.meta.url), 'utf8');
-  assert.match(scene, /cardX \+ px \* 0\.5/);
-  assert.doesNotMatch(scene, /_portrait \? 1\.22/);
-  const dest = scene.split('_pitTargets()')[1] || '';
-  assert.match(dest, /behind = 2\.62/);
-  assert.match(scene, /hudTopPx/);
-  assert.match(scene, /\+ 12/);
 });

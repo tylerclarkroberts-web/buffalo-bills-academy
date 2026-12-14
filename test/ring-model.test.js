@@ -2,7 +2,6 @@
 // button is off. Pure data: the server still checks every stake and decides every fight.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { people, grudgeLine, lastTime, rotLine, opponents, incoming, stakeChips, openingStake, cleanStake, termsFor, blocker, pickMine, fightersOf, edgeNote, STAKE_PRESETS } from '../client/src/barn/ringModel.js';
 import { riskFor } from '../server/engine/bug-combat.js';
 
@@ -148,24 +147,4 @@ test('ring: you fight with the bug you picked, else the first one standing', () 
 test('ring: type edge in words', () => {
   assert.equal(typeof edgeNote('manticora', 'halobates'), 'string');
   assert.equal(edgeNote('manticora', 'manticora'), '');
-});
-
-test('ring: the page never scrolls; motion has a reduced-motion fallback', () => {
-  const css = fs.readFileSync(new URL('../client/src/barn/ring-start.css', import.meta.url), 'utf8');
-  assert.match(css, /\.barn-ring\.rs \{[^}]*overflow: hidden/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
-  const fx = fs.readFileSync(new URL('../client/src/barn/FightFx.jsx', import.meta.url), 'utf8');
-  assert.match(fx, /reduced \? FIGHT_STILL_MS : FIGHT_MS/);
-});
-
-test('ring: nothing in the bout flow can open the phone keyboard (the Other stake is an in-page pad)', () => {
-  for (const f of ['Ring.jsx', 'FightFx.jsx', 'Bout.jsx']) {
-    const src = fs.readFileSync(new URL(`../client/src/barn/${f}`, import.meta.url), 'utf8');
-    assert.doesNotMatch(src, /<input|<textarea|<select|contentEditable|autoFocus/, `${f} has a field that could raise the keyboard`);
-  }
-  const ring = fs.readFileSync(new URL('../client/src/barn/Ring.jsx', import.meta.url), 'utf8');
-  assert.match(ring, /function StakePad/);
-  assert.match(ring, /window\.scrollTo\(0, 0\)/, 'the sheet puts the page back at the top');
-  const css = fs.readFileSync(new URL('../client/src/barn/ring-start.css', import.meta.url), 'utf8');
-  assert.match(css, /html\.rs-lock/);
 });

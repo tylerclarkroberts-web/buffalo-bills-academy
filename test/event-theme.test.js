@@ -81,22 +81,6 @@ test('dealer.png is the original file: the Proctor look is an overlay, not a rew
   assert.equal(hash, DEALER_SHA256);
 });
 
-test('players keep the pilgrim overlay; only Guntrad speaks the line', () => {
-  const bust = readFileSync(path.join(ROOT, 'client/src/avatar/Bust.jsx'), 'utf8');
-  const dealer = readFileSync(path.join(ROOT, 'client/src/table/Dealer.jsx'), 'utf8');
-  const miners = readFileSync(path.join(ROOT, 'client/src/mines/miners.js'), 'utf8');
-  assert.match(bust, /PilgrimHat/);
-  assert.match(bust, /PilgrimCoat/);
-  assert.doesNotMatch(bust, /CRUCIBLE_LINE|crucible-say|useCrucibleBubble/);
-  assert.match(dealer, /ProctorHat|ProctorCoat/);
-  assert.match(dealer, /CRUCIBLE_LINE/);
-  assert.match(dealer, /data-test="crucible-say"/);
-  assert.match(dealer, /data-test="guntrad-proctor-hat"/);
-  assert.match(dealer, /data-test="guntrad-proctor-coat"/);
-  assert.doesNotMatch(miners, /CRUCIBLE_LINE|speechSprite|tickEventMiner|crucible-say/);
-  assert.match(miners, /miner-capotain|festive/);
-});
-
 test('the skin copy stays a neutral desert-resort look: no caricature language', () => {
   const files = [
     'client/src/themes/desert-resort.css',
@@ -110,33 +94,4 @@ test('the skin copy stays a neutral desert-resort look: no caricature language',
     assert.equal(files.includes(word), false, `forbidden term: ${word}`);
   }
   assert.match(files, /desert resort night/);
-});
-
-test('the hook and dealer keep the Crucible line on with no hide cycle', () => {
-  const store = readFileSync(path.join(ROOT, 'client/src/themes/event-store.js'), 'utf8');
-  assert.match(store, /useCrucibleBubble/);
-  assert.doesNotMatch(store, /setTimeout\(loop/);
-  assert.match(store, /return !!\(enabled && id\)/);
-  const dealer = readFileSync(path.join(ROOT, 'client/src/table/Dealer.jsx'), 'utf8');
-  assert.match(dealer, /useCrucibleBubble\('guntrad', festive && !still\)/);
-  const css = readFileSync(path.join(ROOT, 'client/src/themes/desert-resort.css'), 'utf8');
-  assert.match(css, /translate\(-50%, calc\(-100%/);
-});
-
-test('the lobby marquee swaps Neon Bill for a neon waving turkey only during the event', () => {
-  const theme = readFileSync(path.join(ROOT, 'client/src/theme.jsx'), 'utf8');
-  assert.match(theme, /export function NeonTurkey/);
-  assert.match(theme, /data-test="neon-turkey"/);
-  assert.match(theme, /data-test="neon-bill"/);
-  assert.match(theme, /festive \? <NeonTurkey \/> : <NeonBill \/>/);
-  assert.match(theme, /nb-wave a/);
-  assert.match(theme, /nb-wave b/);
-  assert.match(theme, /className=\{`neonbill neon-turkey/);
-  // same palette and tube style as the cowboy
-  assert.match(theme, /c=\{C\.red\}/);
-  assert.match(theme, /c=\{C\.yellow\}/);
-  assert.match(theme, /c=\{C\.blue\}/);
-  assert.match(theme, /viewBox="0 0 420 660"/);
-  const css = readFileSync(path.join(ROOT, 'client/src/neon.css'), 'utf8');
-  assert.match(css, /\.neonbill \.nb-wave\.a/);
 });

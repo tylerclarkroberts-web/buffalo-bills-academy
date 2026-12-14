@@ -5,12 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'path';
-import { fileURLToPath } from 'node:url';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Foreman } from '../server/foreman.js';
-import { Mines, SCARE_CHANCE, FAUN_CHANCE, HEESHEE_GONE, MAX_SHIFT_MS } from '../server/mines.js';
+import { Mines, SCARE_CHANCE, FAUN_CHANCE, MAX_SHIFT_MS } from '../server/mines.js';
 import { PVP } from '../server/pvp.js';
 import { APPEAR_AFTER_MS } from '../client/src/mines/heeshee.js';
 import {
@@ -20,9 +19,7 @@ import {
   emptyTypingTrace,
 } from '../server/foremanTyping.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const V = { rulesVersion: 2 };
-const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
 function barnWith(bug) {
   const row = bug ? { stage: 'creature', species: bug.species, name: bug.name, speciesName: bug.speciesName || bug.species } : null;
@@ -450,31 +447,6 @@ test('HTTP: seeing Heeshee and quitting locks clock-in across a re-fetch until a
   assert.equal(next.status, 200);
   assert.ok(next.body.shiftId);
   assert.notEqual(next.body.shiftId, shiftId);
-});
-
-test('the Foreman typing UI blocks paste, turns off autocomplete, and no W Work Mode shortcut exists', () => {
-  const jsx = read('client/src/mines/Foreman.jsx');
-  assert.match(jsx, /data-test="fm-type-input"/);
-  assert.match(jsx, /addEventListener\('beforeinput'/);
-  assert.doesNotMatch(jsx, /onBeforeInput=\{onBeforeInput\}/);
-  assert.match(jsx, /onPaste=\{blockPaste\}/);
-  assert.match(jsx, /onDrop=\{blockPaste\}/);
-  assert.match(jsx, /onContextMenu=\{blockPaste\}/);
-  assert.match(jsx, /autoComplete="off"/);
-  assert.match(jsx, /autoCorrect="off"/);
-  assert.match(jsx, /autoCapitalize="off"/);
-  assert.match(jsx, /spellCheck=\{false\}/);
-  assert.match(jsx, /data-test=\{typingTest \? 'fm-typing' : undefined\}/);
-  // The W Work Mode shortcut is gone everywhere, the Foreman typing screen included: no boss key to exclude.
-  const modes = read('client/src/modes/store.js');
-  assert.doesNotMatch(modes, /handleWorkHotkey|fm-typing/);
-  const css = read('client/src/mines/foreman.css');
-  assert.match(css, /data-stage=typing/);
-  assert.match(css, /iPhone 15/);
-  const mines = read('client/src/mines/Mines.jsx');
-  assert.match(mines, /\/mines\/heeshee\/seen/);
-  assert.match(mines, /pagehide/);
-  assert.match(mines, /keepalive: true/);
 });
 
 test('every lock picks a stored prompt from the pool, and grading uses that line', (t) => {

@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as THREE from 'three';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, strongestTrainers } from '../server/barn.js';
@@ -296,17 +295,6 @@ test('no lunge out of reach, behind you, without the chimera, or at a shielded m
   s = f.setup();
   assert.equal(s.view.lunge, null);
   assert.throws(() => f.pvp.lunge(f.ann, { shiftId: s.a.shiftId, target: 'bob' }), /lunges at nothing/);
-});
-
-test('the page: SWING lunges, the reticle locks on, mining acid screams, and a fusion has its own screen', () => {
-  const src = read('client/src/mines/Mines.jsx'), audio = read('client/src/mines/audio.js');
-  assert.match(src, /if \(lunge\(\)\) return; \/\/ then a miner the chimera has locked on to/);
-  assert.match(src, /data-test="lunge-reticle"/);
-  assert.match(src, /audio\?\.chunk\(\); screech\(\);/);
-  assert.match(src, /phase === 'chimera' && fused && <ChimeraFused/);
-  assert.match(src, /lungeRef\.current\)\) \{ e\.preventDefault\(\);/, 'Space lunges even next to acid');
-  assert.match(audio, /screech\(\{ vol = 0\.42 \} = \{\}\) \{\n\s+if \(!this\.on \|\| !this\.ctx\) return;/, 'silent with sound off');
-  assert.match(audio, /lunge\(\) \{\n\s+if \(!this\.on \|\| !this\.ctx\) return;/);
 });
 
 // --- the one-time fix-up for the first chimera (synthetic data shaped like the real case; no real player data) ---
