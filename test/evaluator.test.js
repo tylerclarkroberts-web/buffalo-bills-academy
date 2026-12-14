@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestHand, evaluate5, compareScores, CATEGORY } from '../server/engine/evaluator.js';
+import { bestHand, evaluate5, compareScores, describeTieBreak, CATEGORY } from '../server/engine/evaluator.js';
 
 const best = (s) => bestHand(s.split(' '));
 const cmp = (a, b) => compareScores(best(a).score, best(b).score);
@@ -71,4 +71,24 @@ test('picks the best 5 of 7 cards', () => {
 
 test('evaluate5 rejects wrong sizes', () => {
   assert.throws(() => evaluate5(['As']));
+});
+
+test('describeTieBreak explains kickers and same-category wins clearly', () => {
+  const tb = (a, b) => describeTieBreak(best(a).score, best(b).score);
+  const twoPairKicker = tb('Kd Kc 4h 4s Ac', 'Kh Ks 4d 4c Qc');
+  assert.equal(twoPairKicker.reason, 'Ace kicker beats Queen');
+  assert.equal(twoPairKicker.kickerRank, 14);
+  assert.equal(twoPairKicker.loseKickerRank, 12);
+  assert.equal(twoPairKicker.sameHand, true);
+
+  assert.equal(tb('Kd Kc 5h 5s 2c', 'Kh Ks 4d 4c Ac').reason, 'Higher second pair (Fives beat Fours)');
+  assert.equal(tb('Ad Ac Kh 9s 3c', 'Ah As Qh Js Tc').reason, 'King kicker beats Queen');
+  assert.equal(tb('7d 7c 7h As 2c', '7d 7c 7h Ks Qc').reason, 'Ace kicker beats King');
+  assert.equal(tb('Ad Ac Ah As Kc', 'Ad Ac Ah As Qc').reason, 'King kicker beats Queen');
+  assert.equal(tb('Ah Jh 9h 4h 3h', 'Ad Jd 9d 4d 2d').reason, 'Higher flush card (Three beats Two)');
+  assert.equal(tb('Kd Jc 9h 6s 3c', 'Kh Jd 9c 6d 2c').reason, 'Three kicker beats Two');
+  assert.equal(tb('3d 3c 3h 2s 2c', '3d 3c 3h 4s 4c'), null);
+  assert.equal(tb('3d 3c 3h 4s 4c', '3d 3c 3h 2s 2c').reason, 'Higher pair (Fours beat Twos)');
+  assert.equal(tb('Ah 9h 7h 4h 2h', 'Jd Jc 4h 4s Ac').reason, 'Flush beats Two Pair');
+  assert.equal(tb('Ad Kc Qh Js 9c', 'Ah Ks Qd Jc 9d'), null);
 });

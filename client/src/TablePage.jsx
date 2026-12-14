@@ -32,7 +32,7 @@ import { useHandEquity } from './table/useEquity.js';
 import { EquityBar } from './table/EquityBar.jsx';
 import { Showdown } from './table/Showdown.jsx';
 import { useReplay, ReplayLayer } from './table/Replay.jsx';
-import { cinematicPlays, logCursor, mergeLog } from './table/replay.js';
+import { cinematicPlays, liveHandDealt, logCursor, mergeLog } from './table/replay.js';
 import { bitEnabled, bitQueue, claimBit, claimSweep } from './table/fx.js';
 import * as music from './table/music.js';
 import { chipSpot, rectAt } from './table/chipspot.js';
@@ -273,9 +273,12 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       ) : controls}
     </div>
   );
+  const myFoldedCards = sdPlay?.kind === 'showdown' && myId && !sdPlay.reveals?.some((r) => r.playerId === myId)
+    ? view.me?.pastCards?.[sdPlay.number] || null
+    : null;
   const stage = (
     <div className="tp-stage">
-      {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
+      {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} myFoldedCards={myFoldedCards} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
         ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
         : <TableFelt code={code} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
@@ -292,7 +295,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
         onDecline={() => { setPassed(new Set([...passed, offerKey])); post('fight/decline'); }} />}
     </div>
   );
-  const bar = <Bottom blocked={offerUp || !!sdPlay} replaying={rp.pending} view={view} me={me} seated={seated} myTurn={myTurn} now={now} code={code} inviteUrl={inviteUrl} copyInvite={copyInvite} join={join} post={post} players={players} />;
+  const liveDealt = liveHandDealt(view, rp.view);
+  const bar = <Bottom blocked={offerUp || !!sdPlay} replaying={rp.pending} liveDealt={liveDealt} view={view} me={me} seated={seated} myTurn={myTurn} now={now} code={code} inviteUrl={inviteUrl} copyInvite={copyInvite} join={join} post={post} players={players} />;
   const bottom = pane ? bar : <>{!turnBlocked && <NextTablePill advance={turnAdvance} />}{bar}</>;
   const panels = {
     players: <Standings view={view} />,
@@ -362,7 +366,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   );
 }
 
-function Bottom({ blocked, replaying, view, me, seated, myTurn, now, code, inviteUrl, copyInvite, join, post, players }) {
+function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn, now, code, inviteUrl, copyInvite, join, post, players }) {
   const hand = view.hand;
   const toActSeat = hand?.toAct ?? null;
   const toActName = toActSeat !== null ? view.seats[toActSeat]?.name : null;
@@ -431,7 +435,7 @@ function Bottom({ blocked, replaying, view, me, seated, myTurn, now, code, invit
   if (view.status === 'playing' && !offerShow) {
     out.push(
       <div key="t" className={`turnbar ${myTurn ? 'mine' : ''}`} aria-live="polite">
-        {myTurn ? <><b>{replaying ? 'Your turn · actions return to live' : 'Your turn.'}</b> <span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
+        {myTurn ? <><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn.'}</b> <span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
           : hand && toActName && view.seats[toActSeat]?.bot ? <>🤖 <b>{toActName}</b> is thinking…</>
           : hand && toActName ? <>Waiting for <b>{toActName}</b> <span className="clock">{formatLeft(left)}</span></>
           : view.nextHandAt ? <>Next hand starting…</>
@@ -441,7 +445,7 @@ function Bottom({ blocked, replaying, view, me, seated, myTurn, now, code, invit
       </div>,
     );
   }
-  if (myTurn && view.legal) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
+  if (myTurn && view.legal && liveDealt) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
   if (view.me.canRebuy) {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-rebuy-bar"><button className="btn primary" onClick={() => post('rebuy')} data-test="table-rebuy">Buy back in {money(view.settings.buyIn)}</button></div>);
@@ -643,16 +647,18 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
           const isMe = seat === view.me.seat;
           const toAct = hand?.toAct === seat;
           const reveal = shown[seat]?.cards;
-          const cards = s.cards || reveal || null;
+          const pastOwn = !hand && isMe && view.lastHand && !s.cards && !reveal ? view.me?.pastCards?.[view.lastHand.number] || null : null;
+          const cards = s.cards || reveal || pastOwn || null;
+          const folded = !!(s.folded || (pastOwn && !winners.has(seat)));
           const spot = roomy ? null : betSpots[`b${seat}`], home = betSpots[`s${seat}`];
           // roomy felt: the bet sits on the line from the seat to the pot, just inside the gold line, never closer than the seat's own cards allow
           const ray = Math.hypot(geo.rx * w * Math.cos(ang), geo.ry * h * Math.sin(ang)) / 100;
           const out = roomy && ray ? 1 - Math.max(0.3, (Math.abs(Math.cos(ang)) * (bust + 40 * k) + Math.abs(Math.sin(ang)) * (bust / 2 + 38 * k)) / ray) : 0;
           const betX = spot ? spot.x : geo.cx + geo.rx * (out || 0.52) * Math.cos(ang), betY = spot ? spot.y : geo.cy + geo.ry * (out || 0.42) * Math.sin(ang);
-          const state = winners.has(seat) ? 'win' : s.folded ? 'folded' : toAct ? 'toact' : '';
+          const state = winners.has(seat) ? 'win' : folded ? 'folded' : toAct ? 'toact' : '';
           return (
             <React.Fragment key={seat}>
-              <div data-pid={s.playerId} className={`seat ${bit && !hold && bit.seat === seat && bit.playerId === s.playerId ? 'in-bit' : ''} ${isMe ? 'me' : ''} ${toAct ? 'toact' : ''} ${s.folded ? 'folded' : ''} ${winners.has(seat) ? 'winner' : ''} ${s.say?.text ? 'has-say' : ''}`} style={style}>
+              <div data-pid={s.playerId} className={`seat ${bit && !hold && bit.seat === seat && bit.playerId === s.playerId ? 'in-bit' : ''} ${isMe ? 'me' : ''} ${toAct ? 'toact' : ''} ${folded ? 'folded' : ''} ${winners.has(seat) ? 'winner' : ''} ${s.say?.text ? 'has-say' : ''}`} style={style}>
                 {s.say?.text && <SayBubble text={bubble(s.say.text)} name={handle(s.name)} below={y < 34} align={x < 24 ? 'l' : x > 76 ? 'r' : 'c'} />}
                 <div className="seat-top" {...(isMe && onSay ? { role: 'button', tabIndex: 0, onClick: onSay, onKeyDown: (e) => e.key === 'Enter' && onSay(), 'aria-label': 'Your seat: say something', title: 'Say something' } : isMe || s.bot ? {} : who.seat(s.playerId, s.name))}>
                   <SeatBuddy bug={s.bug} playerId={s.playerId} size={Math.round(bust * 0.52)} myAction={!!(isMe && toAct)} busy={!!hold} pose={bugPose}>

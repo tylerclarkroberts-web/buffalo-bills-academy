@@ -517,7 +517,8 @@ export class PokerService {
       if (t.log.length <= SLIM_LOG && !t.log.some((e) => e.frame || e.ev)) continue; // already slim
       if (this.now() - (t.log.at(-1)?.t ?? t.createdAt ?? 0) < SLIM_AFTER_MS) continue; // the closing line is the last one
       const log = t.log.slice(-SLIM_LOG).map((e) => ({ t: e.t, hand: e.hand, seq: e.seq, text: e.text }));
-      this.store.saveTable({ ...t, log });
+      const { ownHoles, ...rest } = t;
+      this.store.saveTable({ ...rest, log });
       n++;
     }
     return n;
