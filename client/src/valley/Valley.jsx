@@ -116,7 +116,6 @@ function info(s, selection) {
                   : 'Visit',
           sign: 'Study',
           card: 'Read',
-          gate: 'Shortcut',
           relic: 'Tune',
           chair: 'Sit',
         }[target.kind] || 'Gather'
@@ -654,7 +653,6 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             chair: 'Stone seat',
             card: 'Timecard in amber',
             relic: 'Blue crystal',
-            gate: 'Stone arch',
             fiber: 'Plant fiber',
           }[target.kind] ||
           target.kind);

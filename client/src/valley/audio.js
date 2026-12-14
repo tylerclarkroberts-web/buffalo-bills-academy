@@ -363,11 +363,6 @@ export function soundscape() {
         bell(at + 0.56, 69, 0.069, -0.23);
         bell(at + 0.8, 74, 0.079, 0.23);
         break;
-      case 'gate':
-        noise(at, 2300, 99, 0.64, 0.45);
-        tone(at, 170, 62, 0.62, 0.16, 'triangle');
-        bell(at + 0.04, 63, 0.11, -0.4);
-        break;
       case 'drip':
         tone(at, 360, 940, 0.25, 0.105, 'sine', 0.4);
         break;

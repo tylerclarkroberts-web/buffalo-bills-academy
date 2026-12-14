@@ -388,17 +388,18 @@ for (const version of [1, 2]) test(`version ${version} gains the outer regions o
   trip.haul = [{ id: 'pre-jar', species: 'chimerarachne', level: 4 }];
   await a.restart(old);
   const doc = a.world.doc, migrated = doc.profiles[id];
-  assert.equal(doc.version, 4);
+  assert.equal(doc.version, 5);
   assert.deepEqual(doc.runs[id].haul, trip.haul);
   assert.equal(a.barn.bugs(id).length, 1);
-  assert.deepEqual(migrated, { ...h, tagged: h.book, samples: [], reports: [], trails: {}, pin: null });
+  const { gates, ...retained } = h;
+  assert.deepEqual(migrated, { ...retained, tagged: h.book, samples: [], reports: [], trails: {}, pin: null });
   assert.notEqual(migrated.tagged, migrated.book);
   assert.equal(new Set(doc.nodes.map(n => n.id)).size, doc.nodes.length);
   assert.equal(new Set(doc.wilds.map(w => w.id)).size, doc.wilds.length);
   assert.equal(new Set(doc.wilds.map(w => w.species)).size, 33);
   assert.deepEqual(doc.nodes.find(n => n.id === pickup.id), pickup);
   assert.deepEqual(doc.wilds.find(w => w.id === rare.id), rare);
-  for (const kind of ['gate', 'card', 'relic']) {
+  for (const kind of ['card', 'relic']) {
     assert.deepEqual(doc.nodes.filter(n => n.kind === kind).map(n => n.area), [0, 1, 2, 3, 4, 5, 6, 7]);
   }
   await a.restart();
@@ -435,7 +436,7 @@ test('version 3 retires charge without losing field notes, an unfinished survey 
   for (let i = 0; i < 2; i++) {
     if (i) await a.restart();
     const doc = a.world.doc, h = doc.profiles[id], run = doc.runs[id];
-    assert.equal(doc.version, 4);
+    assert.equal(doc.version, 5);
     for (const [key, value] of Object.entries(journal)) assert.deepEqual(h[key], value);
     assert.deepEqual(h.lastTrip, { names: [], receipt: 'Supplies banked.', supplies: '2 wood', at: 50 });
     assert.ok(!('charge' in h) && !('census' in h));

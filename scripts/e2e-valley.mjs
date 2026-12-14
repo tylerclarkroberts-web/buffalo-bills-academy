@@ -106,6 +106,8 @@ async function play(width, height) {
       assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
     }
     await click('[aria-label="Map"]');
+    assert.equal(await page.locator('.ev-split').getByText(/stone arch/i).count(), 0);
+    assert.equal(await page.locator('.ev-chart circle[fill="#73ffe6"]').count(), 0);
     await click('.ev-chart');
     await until(() => world.profile(p()).waypoint, 'custom map marker');
     await click('button:has-text("Clear marker")');

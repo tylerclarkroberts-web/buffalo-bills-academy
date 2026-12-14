@@ -115,23 +115,6 @@ function elevator(f) {
   f.box(-2.45, 2.19, -2.13, 0.49, 0.51, 0.08, ivory);
 }
 
-function stoneArch(f) {
-  for (const s of sides) {
-    const x = s * 3.4;
-    f.oval(x, 0.27, 0, 1.36, 1.85, 1.33, 0x524853, 7, 4, 0.25);
-    f.rod([x, 0.1, 0], [x * 0.83, 3.9 + s * 0.34, 0], 1.12, 0.93, 0x685969, 6);
-    f.oval(x * 0.73, 3.51 + s * 0.3, 0, 1.51, 1.1, 1.29, 0x77677a, 6, 4, 0.43);
-    crystal(f, [x, 0.4, 0.63], [x * 0.65, 1.83, 0.99], 0.39, 0x199891, bright);
-    fern(f, 9, new T.Vector3(x, 1.48, -0.44), 1.44);
-  }
-  f.oval(-0.26, 4.27, 0, 3.01, 0.93, 1.46, 0x8f7c81, 8, 4, 0.15);
-  f.oval(0.73, 4.83, 0, 2.39, 0.53, 1.19, 0x578045, 7, 4);
-  fern(f, 12, new T.Vector3(1.8, 4.97, 0), 1.37);
-  for (const [x, y, z] of [[-1.94, 3.26, .77], [-1.49, 2.85, .95], [-1.18, 3.45, 1.12], [.8, 3.17, 1], [1.13, 3.44, .93]]) {
-    crystal(f, [x, 4.17, z], [x + 0.19, y, z + 0.31], 0.29, 0x258d92, bright);
-  }
-}
-
 const canvasColors = [
   [0xd28b3c, 0xeaab53, 0xf1bf61], [0xb1521f, 0xf1821b, 0xffc131],
   [0x076869, 0x0b9682, 0x5fd7bc], [0x623f91, 0x9b64c5, 0xda9aef],
@@ -292,7 +275,6 @@ function prop(kind, canvas, tier) {
     case 'portal': elevator(f); break;
     case 'acid': acidSeep(f); break;
     case 'fizz': acidFizz(f); break;
-    case 'gate': stoneArch(f); break;
     case 'tent': tent(f, canvas, tier); break;
     case 'lamp': pole(f, 0, 0, 2.01); break;
     case 'fern': fern(f, 12, new T.Vector3(), 0.91); break;
@@ -617,7 +599,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
       }
       let cart;
       for (const n of s.nodes) {
-        if (Math.hypot(n.x - me.x, n.z - me.z) > (n.kind === 'gate' ? 111 : 71)) continue;
+        if (Math.hypot(n.x - me.x, n.z - me.z) > 71) continue;
         if (n.kind === 'cart') {
           if (!landing) cart = n;
           continue;
@@ -627,7 +609,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
           fizz.mesh.position.y += 0.15 * sin(t * 2.7 + n.x);
         }
         const model = n.kind === 'sign' ? n.clue || 'prints' : n.kind === 'bait' ? n.bait || 'pollen' : n.kind === 'chair' ? 'seat' : n.kind;
-        const yaw = n.kind === 'gate' ? PI : n.kind === 'chair' ? -PI / 4 : n.yaw ?? n.x;
+        const yaw = n.kind === 'chair' ? -PI / 4 : n.yaw ?? n.x;
         set('node:' + n.id, model, n.x, n.z, yaw, n.kind);
       }
       updateCart(cart, s, t);

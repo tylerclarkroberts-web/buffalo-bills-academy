@@ -755,6 +755,34 @@ test('a shallow crossing slows a sprint and deep water permits swimming and evas
   assert.ok(distance(p, p.partner) < 4);
 });
 
+test('removed stone arches cannot move a miner or grant supplies, including after a saved unlock', () => {
+  const { w, p, at } = fixture();
+  const oldIds = ['n0', 'n95', 'n190', 'n285', 'n381', 'n508', 'n635', 'n762'];
+  assert.ok(!w.doc.nodes.some((n) => n.kind === 'gate' || oldIds.includes(n.id)));
+  assert.equal(w.doc.nodes.find((n) => n.kind === 'chair').id, 'n380');
+  assert.equal(p.partner.ability, 'Echo');
+  at(p, -136, 104);
+  p.haul.push({ id: 'kept', species: 'isotelus' });
+  const old = structuredClone(w.doc);
+  old.version = 4;
+  old.nodes.unshift({ id: 'n0', kind: 'gate', area: 0, x: p.x, z: p.z });
+  old.profiles[p.id].gates = [0];
+  old.runs[p.id].partner.ability = 'Clear';
+  const loaded = new World(old, w.now, () => assert.fail('no banking'));
+  const back = loaded.connect(p.id, p.name);
+  assert.equal(loaded.doc.version, 5);
+  assert.equal(back.partner.ability, 'Echo');
+  assert.equal(distance(back, p), 0);
+  assert.equal(distance(back.partner, p.partner), 0);
+  assert.deepEqual(back.haul, p.haul);
+  assert.deepEqual(loaded.doc.nodes, w.doc.nodes);
+  assert.ok(!('gates' in loaded.profile(back)));
+  assert.ok(!loaded.snapshot(back).nodes.some((n) => n.kind === 'gate'));
+  const before = structuredClone(back);
+  loaded.action(back, { act: 'use', id: 'n0' });
+  assert.deepEqual(back, before, 'stale shortcut input must leave the pack, miner and partner alone');
+});
+
 test('new coastlines relocate old field saves without a deposit or a new wild roll', () => {
   const { w, p, at, bug } = fixture();
   w.doc.version = 1;
@@ -773,7 +801,7 @@ test('new coastlines relocate old field saves without a deposit or a new wild ro
   assert.equal(wild.shiny, bug.shiny);
   assert.equal(wild.cycle, bug.cycle);
   assert.deepEqual(recovered.haul, p.haul);
-  assert.equal(loaded.doc.version, 4);
+  assert.equal(loaded.doc.version, 5);
 });
 
 test('an inspection needs proximity, adds notes in camp and never starts or claims a hunt', () => {

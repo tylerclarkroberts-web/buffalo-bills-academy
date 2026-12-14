@@ -44,7 +44,7 @@ About 20% of Shaft 7 shifts also have the faun follow you in the tunnels, decide
 
 The default playtest keeps **CLOSED FOR "SAFETY"** on the elevator. Signed-in miners can press it and enter the shared codeword once per account. Anyone with the word can enter. The server checks a one-way verifier and stores per-account admissions in the valley save. A private `SHAFT_13_CODEWORD` server secret can replace the invitation. Use a long random value and keep it out of source control. Changing it requires a new unlock. A stranded miner can still evacuate and forfeit their pack.
 
-Unset `SHAFT_13_OPEN`, `playtest` and the old value `1` all require the codeword. Set `0` to seal the shaft completely. Only `SHAFT_13_OPEN=public` launches it for everyone, runs the opening migrations and starts the shortcut clock. Restart the server after changes. Playtest camps and Barn catches carry over.
+Unset `SHAFT_13_OPEN`, `playtest` and the old value `1` all require the codeword. Set `0` to seal the shaft completely. Only `SHAFT_13_OPEN=public` launches it for everyone, runs the opening migrations and starts the one-week wait for the office’s Direct to Camp button. Restart the server after changes. Playtest camps and Barn catches carry over.
 
 The free walk to the time machine has no shift clock, acid, pickups or encounters. The machine requires an available, battle-ready Barn partner. Finish active shifts, Foreman business and open bouts first. A returning player can resume an active expedition. Once the valley has been open for seven days, previous visitors can also go **Direct to camp**. The clock starts at the world's persisted first opening.
 
@@ -54,7 +54,9 @@ First Acid is shared. Each region has one seep that resurfaces elsewhere 20 minu
 
 Back up `valley.json` alongside `shop.json`, `barn.json` and `players.json`. A shipment checkpoints the loaded cart before the balance, mining earnings and `mining.lastAcidShipment` receipt commit together in `players.json`. On restart a matching receipt clears an already paid cart. Unpaid cargo stays loaded. The valley holds shared wildlife, player layouts, unlocks and pending trips. A camp deposit first checkpoints the pack, then saves the whole catch and its receipt in the Barn together. Recovery replays that receipt before clearing the pack. Restore all four files from the same backup.
 
-Valley save version 4 retires charge and census requests. It preserves existing notes, reports, trips, paid seals and catches. A player with a deposited live catch skips the introductory surveys. Upgrades from before version 3 also add the outer regions, relocate blocked positions and convert scrap in packs and camp stores to plant fiber one-for-one. Old catches already in a pack have no jar fee.
+Valley save version 5 removes the stone arch travel points and their unlocks. Partners that used Clear now use Echo, including on saved trips. The office’s Direct to Camp button only skips the descent. Once in the valley, miners must carry their finds back to camp on foot or by swimming.
+
+Version 4 retires charge and census requests. It preserves existing notes, reports, trips, paid seals and catches. A player with a deposited live catch skips the introductory surveys. Upgrades from before version 3 also add the outer regions, relocate blocked positions and convert scrap in packs and camp stores to plant fiber one-for-one. Old catches already in a pack have no jar fee.
 
 The map, ground mesh and server share the same riverbed. Miners wade up to 0.85 m deep and swim beyond that. Choosing to swim abandons a hunt. The partner follows and field interactions resume in the shallows. A shark marks its bite point for two seconds. Leave the circle or dodge to avoid 28 damage. Lava in Red Gorge and Cinder Ridge deals 12 damage on contact and every 0.75 seconds while exposed. Dodging does not protect against lava.
 

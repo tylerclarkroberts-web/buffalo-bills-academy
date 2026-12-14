@@ -111,7 +111,6 @@ export function home() {
     seen: [],
     cards: [],
     areas: [],
-    gates: [],
     layout: [{ kind: 'tent', x: 0, z: 0, yaw: 0 }],
     display: null,
   };
@@ -144,7 +143,7 @@ export function enter(id, name, fighter, slot, time) {
     hurt: 0,
     attack: 0,
     skill: 0,
-    ability: ability(typeOf(sp)),
+    ability: ability(type),
     damage: 8 + stats.atk + Math.sqrt(level) * 1.4 + evo * 1.25,
     speed: 8 + stats.spd * 0.45,
     armor: stats.def,
@@ -305,33 +304,31 @@ function seep(area, nodes) {
 function nodes() {
   const out = [],
     rng = randomStream(1994);
+  let nextId = 0;
   function node(kind, pos, area) {
-    out.push({ id: 'n' + out.length, kind, ...ground(pos), area });
+    out.push({ id: 'n' + nextId++, kind, ...ground(pos), area });
   }
-  for (let a = 0; a < 4; a++) {
+  for (let a = 0; a < anchors.length; a++) {
+    if (a === 4) node('chair', { x: 189, z: -137 }, 3);
+    // Reserve the old arch ID so stale interactions miss and older worlds
+    // can still add the outer regions without renumbering existing pickups.
+    nextId++;
     const [x, z] = anchors[a];
-    node('gate', { x, z }, a);
-    node('card', { x: x * 1.75, z: z * 1.75 }, a);
-    node('relic', { x: x * 1.75 + 6, z: z * 1.75 - 4 }, a);
-    for (let j = 0; j < 80; j++) node(materials[(j + a) % materials.length], spots(a, rng, 15), a);
+    const scale = a < 4 ? 1.75 : 1.2;
+    node('card', { x: x * scale, z: z * scale }, a);
+    node('relic', { x: x * scale + 6, z: z * scale - 4 }, a);
+    const count = a < 4 ? 80 : 124;
+    for (let j = 0; j < count; j++) node(materials[(j + a) % materials.length], spots(a, rng, a < 4 ? 15 : 22), a);
+    if (a >= 4) continue;
     for (let j = 0; j < 12; j++) {
       const angle = ((a * 12 + j) * Math.PI) / 24;
       node(materials[j % materials.length], { x: Math.sin(angle) * (79 + j * 2), z: Math.cos(angle) * (79 + j * 2) }, a);
     }
   }
-  node('chair', { x: 189, z: -137 }, 3);
-  // Keep the old numbering (including the chair) for occupied saves.
-  for (let a = 4; a < anchors.length; a++) {
-    const [x, z] = anchors[a];
-    node('gate', { x, z }, a);
-    node('card', { x: x * 1.2, z: z * 1.2 }, a);
-    node('relic', { x: x * 1.2 + 6, z: z * 1.2 - 4 }, a);
-    for (let j = 0; j < 124; j++) node(materials[(j + a) % materials.length], spots(a, rng, 22), a);
-  }
   return out.filter((n) => !inCamp(n));
 }
 export function newWorld(now) {
-  return { version: 4, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
+  return { version: 5, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
 }
 
 // The specimen's original roll stays on w.level. A hunt can outgrow it,
@@ -432,6 +429,15 @@ export class World {
       doc.version = 4;
       this.dirty = true;
     }
+    if (doc.version < 5) {
+      doc.nodes = doc.nodes.filter((n) => n.kind !== 'gate');
+      for (const h of Object.values(doc.profiles)) delete h.gates;
+      for (const { partner } of Object.values(doc.runs)) {
+        if (partner.ability === 'Clear') partner.ability = ability(typeOf(partner.species));
+      }
+      doc.version = 5;
+      this.dirty = true;
+    }
     if (recoverFiber(doc)) this.dirty = true;
     for (let area = 0; area < regions.length; area++) {
       const id = 'acid-' + area;
@@ -450,7 +456,7 @@ export class World {
       // Upgrade existing claims once, retaining the fraction of health left.
       if (w.owner && doc.runs[w.owner]) matchPartner(w, doc.runs[w.owner].partner);
     }
-    this.sites = doc.nodes.filter((n) => n.kind === 'card' || n.kind === 'gate');
+    this.sites = doc.nodes.filter((n) => n.kind === 'card');
     this.supplies = regions.map(() => []);
     for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[region(n.x, n.z)].push(n);
     for (const p of Object.values(doc.runs)) {
@@ -1014,17 +1020,6 @@ export class World {
           return note('Reserved for the inspector. Fill the field journal first.');
         h.inspector = true;
         note('Your signature. You clocked in here in 1994. Overtime denied.');
-      } else if (n.kind === 'gate') {
-        if (h.gates.includes(n.area)) {
-          // Return tunnel leaves the hunter outside the safe boundary.
-          const end = ground({ x: n.x * 0.52, z: n.z * 0.52 }, this.sky.sea);
-          Object.assign(p, end);
-          Object.assign(b, end);
-          note('Through the rock. Camp ahead.');
-        } else if (b.ability === 'Clear' || h.cards.includes(n.area)) {
-          addUnique(h.gates, n.area);
-          note('Stone arch cleared. Use it again to travel.');
-        } else note('Follow a straight line from camp through the arch for another 150 m.');
       } else if (n.kind === 'card') {
         if (h.cards.includes(n.area)) return;
         addUnique(h.cards, n.area);
@@ -1033,7 +1028,7 @@ export class World {
         if (h.tier < 4) return note('Tune this crystal with a tier IV receiver.');
         h.tuned = true;
         note('Receiver tuned. Watch Red Gorge for an eclipse or a fracture.');
-      } else if (!(n.until > t)) {
+      } else if (materials.includes(n.kind) && !(n.until > t)) {
         n.until = t + 120;
         addUnique((p.samples ??= []), region(n.x, n.z));
         p.items[n.kind] += 2;

@@ -188,7 +188,7 @@ function elevation(x, z) {
   }
   // Keep the first climb beyond the camp boundary gentle.
   h = min(h, 1.45 + (r - 72) * 0.39);
-  // The surveyor's arch and its trail need a dry footing in the Dead Sea delta.
+  // Keep a dry foothold beside the ford in the Dead Sea delta.
   const jetty = fade(17, 6, hypot(x + 120, z + 141));
   const crossing = fade(15, 6, abs(x - 0.851 * z)) * fade(94, 114, -z) * fade(225, 170, -z);
   // Retain the old river mouths but taper the old boundary down to a low

@@ -157,7 +157,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
       ))}
       {s.nodes
-        .filter((n) => ['track', 'card', 'gate', 'relic', 'case', 'acid'].includes(n.kind) || !big)
+        .filter((n) => ['track', 'card', 'relic', 'case', 'acid'].includes(n.kind) || !big)
         .map((n) =>
           n.kind === 'acid' ? (
             <path
@@ -173,19 +173,15 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
               key={n.id}
               cx={n.x}
               cy={n.z}
-              r={
-                unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'gate' || n.kind === 'case' ? 4 : 1.7)
-              }
+              r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'case' ? 4 : 1.7)}
               fill={
                 n.kind === 'case'
                   ? '#ee6eff'
-                  : n.kind === 'gate'
-                    ? '#73ffe6'
-                    : n.kind === 'card'
-                      ? '#ffe36f'
-                      : n.kind === 'track'
-                        ? '#fe986b'
-                        : '#d6db9a'
+                  : n.kind === 'card'
+                    ? '#ffe36f'
+                    : n.kind === 'track'
+                      ? '#fe986b'
+                      : '#d6db9a'
               }
             />
           )
@@ -851,18 +847,14 @@ export function Details({
                   <br />
                   Yellow · Timecards in amber
                   <br />
-                  Cyan · Stone arches
-                  <br />
                   Pale blue · Wade here
                   <br />
                   Deep blue · Swim, watch for sharks
                   <br />
                   Orange · Lava
                 </p>
-                {h.cards.includes(3) && <p>A stone seat overlooks Red Gorge, just east of the arch.</p>}
-                <small>
-                  From camp, walk through a stone arch and keep going about 150 m. Look for the golden lump of amber.
-                </small>
+                {h.cards.includes(3) && <p>A stone seat overlooks Red Gorge about 230 m northeast of camp.</p>}
+                <small>Pick a region in the journal to follow its survey markers.</small>
               </div>
             </div>
           )}

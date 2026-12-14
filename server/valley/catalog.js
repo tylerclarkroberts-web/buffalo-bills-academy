@@ -105,13 +105,11 @@ export const cards = [
   '11:07 AM · Cinder Ridge. Lunch whistle went off under the mountain. I whistled back.',
 ];
 export const ability = (type) =>
-  ['water', 'flier', 'sonic'].includes(type)
+  ['water', 'flier', 'sonic', 'shell', 'stone', 'brawler'].includes(type)
     ? 'Echo'
-    : ['shell', 'stone', 'brawler'].includes(type)
-      ? 'Clear'
-      : ['dazzle', 'fire', 'amber'].includes(type)
-        ? 'Glow'
-        : 'Scent';
+    : ['dazzle', 'fire', 'amber'].includes(type)
+      ? 'Glow'
+      : 'Scent';
 // Each partner keeps its species' combat type. Special moves are timed by the miner.
 export const powers = {
   flier: ['Dive', 'Close the gap in a burst.'],

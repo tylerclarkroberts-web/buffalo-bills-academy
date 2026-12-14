@@ -609,13 +609,12 @@ export function createScene(canvas) {
         if (distance(me, n) < 36) fx.scent(n, reduced ? 0 : time);
         continue;
       }
-      if (distance(me, n) > (n.kind === 'gate' ? 110 : 71)) continue;
+      if (distance(me, n) > 71) continue;
       const point = new V(n.x, floor(n.x, n.z), n.kind === 'case' ? n.z - 1.4 : n.z);
       targets.set(n.id, {
         point,
-        radius: n.kind === 'case' ? 1.3 : n.kind === 'gate' ? 2.8 : n.kind === 'cart' ? 1.17 : 0.89,
-        height:
-          n.kind === 'case' ? 2.8 : n.kind === 'gate' ? 5.1 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
+        radius: n.kind === 'case' ? 1.3 : n.kind === 'cart' ? 1.17 : 0.89,
+        height: n.kind === 'case' ? 2.8 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
         kind: 'node',
       });
       if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign')
