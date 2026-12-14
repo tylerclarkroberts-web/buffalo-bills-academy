@@ -299,9 +299,9 @@ export function blocked(x, z, crossWater = false, sea = 0) {
     }
   return false;
 }
-export function clearLine(a, b, sea = 0) {
+export function clearLine(a, b, sea = 0, crossWater = false) {
   const n = Math.ceil(distance(a, b) / 0.6);
-  for (let i = 1; i < n; i++) if (blocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, false, sea)) return false;
+  for (let i = 1; i < n; i++) if (blocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, crossWater, sea)) return false;
   return true;
 }
 

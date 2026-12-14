@@ -10,7 +10,8 @@ import {
   learning,
   starterRegion,
   localTag,
-  localStudy,
+  surveyStudy,
+  surveyTrail,
   requirement,
   reportSteps,
 } from './research.js';
@@ -51,14 +52,15 @@ const kinds = Object.keys(clues);
 const bearing = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
 
 export function nextSign(h, p, wilds, sea = 0) {
-  const sign = routeSign(h);
+  const area = h.route ?? (!h.pin && learning(h) ? starterRegion(h) : null);
+  const id = area == null ? h.pin : h.cards.includes(area) ? surveyTrail(h, area) : undefined;
+  const sign = routeSign(h, id);
   // Wash clues onto a reachable bank without moving the cached route.
   if (!sign || !deepWater(sign.x, sign.z, sea)) return sign;
   return { ...sign, ...nearestGround(sign.x, sign.z, sea) };
 }
-function routeSign(h) {
-  const id = h.pin;
-  if (h.route != null || !Object.hasOwn(species, id) || !species[id].rank) return;
+function routeSign(h, id) {
+  if (!Object.hasOwn(species, id) || !species[id].rank) return;
   const i = trailSize(h, id);
   if (i >= signsNeeded(id)) return;
   if (!routes.has(id)) {
@@ -90,14 +92,22 @@ export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
   if (area != null) {
     const local = wilds.filter((w) => w.home && !w.hidden && !w.owner && species[w.species].area === area);
     const needsTag = !localTag(h, area);
-    const needsStudy = !localStudy(h, area);
+    const study = surveyStudy(h, area);
+    const watch = !needsTag && !study.done && study.watch;
     const localGuide = () => {
-      const candidates = local.filter((w) => !species[w.species].rank || area === 3);
+      const candidates = local.filter(
+        (w) => !species[w.species].rank || (area === 3 && (species[w.species].rank < 3 || h.tuned))
+      );
       const boot = !h.tagged.length && candidates.find((w) => w.boot);
-      const speciesStudied = (w) => h.tagged.includes(w.species);
-      const w = boot || closest(candidates.filter(speciesStudied)) || closest(candidates);
+      // One more strike cannot add a new kind of behavior. Point an
+      // observer at a real meal or nap nearby, otherwise a baitable animal.
+      const observing =
+        watch &&
+        closest(candidates.filter((w) => (w.behavior === 'feed' || w.behavior === 'sleep') && distance(w, p) <= 25));
+      const w =
+        boot || observing || closest(candidates.filter((v) => h.tagged.includes(v.species))) || closest(candidates);
       if (!w) return null;
-      return wildGuide(w, boot ? 'Boot' : needsTag ? 'Tag a local' : 'Study behavior', sea);
+      return wildGuide(w, boot ? 'Boot' : needsTag ? 'Tag a local' : watch ? 'Watch quietly' : 'Study behavior', sea);
     };
     if ((first || (area === 0 && learning(h) && !h.tagged.length)) && needsTag && local.length) {
       const target = localGuide();
@@ -112,7 +122,9 @@ export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
       if (sample) return { id: sample.id, x: sample.x, z: sample.z, label: 'Sample' };
       return null;
     }
-    if (needsTag || needsStudy) return localGuide();
+    const trail = nextSign(h, p, wilds, sea);
+    if (trail) return { ...trail, label: clues[trail.clue] };
+    if (needsTag || !study.done) return localGuide();
     return { x: 0, z: 0, label: 'File at camp' };
   }
   const sign = nextSign(h, p, wilds, sea);

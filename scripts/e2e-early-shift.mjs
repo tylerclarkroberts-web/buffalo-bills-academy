@@ -96,6 +96,12 @@ try {
 
   // Exercise the actual server death receipt and socket close without a random hunt.
   valley.world.leave(valley.world.players[id], true);
+  await button('valley-death').waitFor();
+  assert.equal(await button('valley-death').getAttribute('data-cause'), 'fall');
+  assert.equal(await button('valley-death').getAttribute('data-still'), String(mobile));
+  assert.ok(await button('fm-done').isHidden());
+  await shot('clock-out');
+  if (!mobile) await page.keyboard.press('Escape');
   await button('fm-done').waitFor();
   await shot('rescue');
   await press('fm-done');

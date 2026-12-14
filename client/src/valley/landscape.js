@@ -12,6 +12,7 @@ import { pondSurface } from './riverWater.js';
 import { gorgeConifer, gorgeFlora, fernGeometry, hardwoodGeometry } from './gorgeFlora.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { valleySky } from './sky.js';
+import { fracturePulse } from './weatherCues.js';
 import { gorgeRim } from './gorgeRim.js';
 import { gorgeGround } from './gorgeGround.js';
 import { trampled } from './deepTime.js';
@@ -94,10 +95,18 @@ function atmosphere(scene, water) {
     skyData.skyTop.value.setHex(0x081735).lerp(tint.setHex(0x005986), lit);
     skyData.dusk.value = dusk;
     skyData.cover.value = min(1, .09 + .72*gale + .47*volcanic + (mist ? .4 : 0));
-    skyData.fracture.value = weather === 'rift' ? 1 : 0;
+    const rift = weather === 'rift';
+    const age = rift && !reduced ? (forecast.time ?? 120) % 300 : 120;
+    skyData.fracture.value = rift ? min(1, age / 4, (300 - age) / 7) : 0;
+    skyData.riftTime.value = age;
+    skyData.toll.value = rift && !reduced ? fracturePulse(age) : 0;
     skyData.horizon.value.setHex(0x536482).lerp(tint.setHex(0xb4d8de), lit)
       .lerp(tint.setHex(0xffad71), dusk * 0.85);
-    if (weather === 'rift') skyData.skyTop.value.lerp(tint.setHex(0xdd68ff), 0.63);
+    if (rift) {
+      const strength = skyData.fracture.value;
+      skyData.skyTop.value.lerp(tint.setHex(0x362553), .76 * strength);
+      skyData.horizon.value.lerp(tint.setHex(0x758b9c), strength * (.22 + .39 * skyData.toll.value));
+    }
     const fringe = min(1, max(0, (max(abs(x),abs(z)) - CORE_LIMIT + 24) / 84));
     if (fringe) {
       const haze = [0x7bc191, 0xb1a2ed, 0xffecc5, 0xe59065][region(x, z) % 4];

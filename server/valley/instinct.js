@@ -152,7 +152,8 @@ export function instinct(w, nearby, t, walk, sky = {}, eating = false) {
       if (p.hunt || p.duel || p.swimming || (current?.until > t && current.w !== w)) continue;
     }
     // A downpour masks footsteps. Existing aggro and the boot are unaffected.
-    const noise = (p.running ? 1.6 : p.sneaking ? 0.42 : 1) * (1 - (sky.gale || 0) * 0.32);
+    const sprint = p.acid || p.haul?.length ? 2.15 : 1.6;
+    const noise = (p.running ? sprint : p.sneaking ? 0.42 : 1) * (1 - (sky.gale || 0) * 0.32);
     const d = distance(guard ? home : w, p) / noise;
     if (p.safe || d > range || distance(home, p) > leash) continue;
     // A quiet observer nearby cannot mask another miner's sprint.

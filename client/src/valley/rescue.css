@@ -1,0 +1,107 @@
+.ev-rescue {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  background: #071011;
+  color: #fff2d1;
+  touch-action: none;
+}
+.ev-rescue[data-live='true'] {
+  background:
+    linear-gradient(#060b0e 5%, transparent 5%, transparent 95%, #060b0e 95%),
+    radial-gradient(ellipse, transparent 36%, #030c10bf);
+}
+.ev-rescue::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #050b0c;
+  animation: ev-blackout var(--end) both;
+}
+.ev-rescue strong {
+  position: absolute;
+  bottom: max(20%, 72px);
+  text-align: center;
+  font: bold clamp(15px, 2vw, 23px) monospace;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 6px #000;
+}
+.ev-rescue[data-live='true'] strong {
+  animation: ev-last-word var(--end) both;
+}
+.ev-rescue[data-still='false'] svg {
+  animation: ev-drop-lid 0.88s both;
+}
+.ev-rescue .ev-lamp {
+  filter: drop-shadow(0 0 9px #ffd37b);
+  animation: ev-lights-out var(--end) both;
+}
+.ev-rescue-tools {
+  position: absolute;
+  display: flex;
+  gap: 8px;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+}
+.ev-rescue-tools button,
+.ev .ev-rescue-tools button[aria-pressed] {
+  background: #081419d9;
+  border: 1px solid #dec89980;
+  border-radius: 6px;
+  box-shadow: none;
+  padding: 0 13px;
+  font: bold 14px monospace;
+  color: #fff2d1;
+  min-height: 44px;
+  cursor: pointer;
+}
+@keyframes ev-drop-lid {
+  0% {
+    transform: translate(-32px, -35vh) rotate(-105deg);
+    animation-timing-function: ease-in;
+  }
+  56% {
+    transform: rotate(12deg);
+  }
+  78% {
+    transform: translate(8px, -13px) rotate(-8deg);
+  }
+  to {
+    transform: translateX(11px) rotate(4deg);
+  }
+}
+@keyframes ev-lights-out {
+  0%,
+  44% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ev-blackout {
+  0%,
+  66% {
+    opacity: 0;
+  }
+  92%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes ev-last-word {
+  0%,
+  68% {
+    opacity: 0;
+  }
+  81%,
+  100% {
+    opacity: 1;
+  }
+}

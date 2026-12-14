@@ -9,14 +9,18 @@ import { createApp } from '../server/app.js';
 import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { individual } from '../server/valley/expedition.js';
+import { riverTrails } from '../server/valley/dinosaurTrails.js';
+import { crossings, hides } from '../server/valley/dinosaurField.js';
 import { traces } from '../server/valley/traces.js';
 import { home } from '../server/valley/world.js';
+import { cuts } from '../client/src/valley/soundBank.js';
 
 const { chromium } = createRequire(
   process.env.PLAYWRIGHT_DIR ? path.resolve(process.env.PLAYWRIGHT_DIR, 'index.js') : import.meta.url
 )('playwright-core');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'early-shift-'));
 const out = process.env.OUT;
+const profiling = process.env.VALLEY_PERF === '1';
 if (out) fs.mkdirSync(out, { recursive: true });
 // Hold the lighting near midmorning while keeping real elapsed time for collisions.
 let morning = 1020000 - (Date.now() % 2400000);
@@ -55,11 +59,24 @@ async function play(width, height) {
     viewport: { width, height },
     hasTouch: phone,
     isMobile: phone,
+    deviceScaleFactor: profiling ? (phone ? 2 : 1.25) : 1,
     reducedMotion: 'no-preference',
   });
   const page = await ctx.newPage();
+  // Check playback in the built client, including the asset URL and native decoder.
+  await page.addInitScript(() => {
+    window.valleyCuts = new Set();
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      start.apply(this, args);
+      if (this.buffer?.duration > 48 && args.length === 3) window.valleyCuts.add(args[1]);
+    };
+  });
   let fishLoaded = false;
+  const prehistoric = new Set();
   page.on('response', (response) => {
+    const model = response.url().match(/dinosaur-(heads|bodies)[-.].*glb/);
+    if (response.ok() && model) prehistoric.add(model[1]);
     if (response.ok() && /bothriolepis[-.].*glb/.test(response.url())) fishLoaded = true;
   });
   // Shader link errors can leave a blank layer without throwing a page error.
@@ -100,6 +117,22 @@ async function play(width, height) {
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
     await shot('camp');
+    await page.waitForSelector('[data-act=guide]:has-text("Boot")', { timeout: 4000 });
+    if (profiling) return await measureValley(page, p, shot);
+    if (process.env.VALLEY_RESCUES === '1') {
+      await rescueTrip({ p, page, click, phone, shot, id });
+      console.log(width + ' x ' + height + ' rescues passed');
+      return;
+    }
+    if (process.env.VALLEY_DINOS === '1') {
+      await dinosaurTrip({ p, page, click, phone, shot });
+      assert.equal(prehistoric.size, 2, 'both Blender libraries reached the crossing');
+      const played = await page.evaluate(() => [...window.valleyCuts]);
+      for (const id of ['roar', 'shriek', 'sail'])
+        assert.ok(played.includes(cuts[id][0]), id + ' sounded during the encounter');
+      console.log(width + ' x ' + height + ' dinosaur encounter passed');
+      return;
+    }
     if (process.env.VALLEY_FIELD === '1') {
       await fieldTrip({ p, page, click, phone, shot });
       console.log(width + ' x ' + height + ' field trip passed');
@@ -115,7 +148,13 @@ async function play(width, height) {
       assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
     }
     await click('[aria-label="Map"]');
-    assert.equal(await page.locator('.ev-split').getByText(/stone arch/i).count(), 0);
+    assert.equal(
+      await page
+        .locator('.ev-split')
+        .getByText(/stone arch/i)
+        .count(),
+      0
+    );
     assert.equal(await page.locator('.ev-chart circle[fill="#73ffe6"]').count(), 0);
     await click('.ev-chart');
     await until(() => world.profile(p()).waypoint, 'custom map marker');
@@ -131,6 +170,7 @@ async function play(width, height) {
     await click('[aria-label="Close"]');
     const before = { x: p().x, z: p().z, run: p().run };
     await click('[data-act=menu]');
+    await page.waitForFunction(() => window.valleyCuts.size > 0, null, { timeout: 12000 });
     await click('[data-test=arrival-replay]');
     await page.waitForSelector('[data-test=valley-arrival]');
     await page.waitForSelector('[data-test=arrival-skip]');
@@ -400,7 +440,10 @@ async function play(width, height) {
 
     // The snap from the trail to the road is server-side. Wait for the HUD
     // to face camp from the road (94 m from center, 26 m from the camp ring).
-    await page.locator('[data-act=home]').filter({ hasText: /Camp · 26 m/ }).waitFor();
+    await page
+      .locator('[data-act=home]')
+      .filter({ hasText: /Camp · 26 m/ })
+      .waitFor();
     // Stage a daytime tube fly 13 m down the slope. Phase four gives it
     // time to cross the view before its next natural meal.
     await click('[data-act=home]');
@@ -606,6 +649,260 @@ async function play(width, height) {
     await ctx.close();
   }
 }
+// Use real damage ticks for each field hazard, then reopen an unacknowledged
+// receipt without a live socket. A normal lift exit should bypass both scenes.
+// Opt in to measure the real browser and active WebGL backend. The viewport
+// presets exercise layout and resolution choices, not physical phone hardware.
+async function measureValley(page, p, shot) {
+  const measure = async (location) => {
+    await page.keyboard.down('v');
+    try {
+      await sleep(1250);
+      const metrics = await page.locator('canvas[aria-label="The Lost Valley"]').evaluate(async (canvas) => {
+        const gl = canvas.getContext('webgl2');
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        const samples = [];
+        let start, previous;
+        await new Promise((done) => {
+          function frame(time) {
+            if (previous != null) samples.push(time - previous);
+            start ??= time;
+            previous = time;
+            if (time - start < 5000) requestAnimationFrame(frame);
+            else done();
+          }
+          requestAnimationFrame(frame);
+        });
+        samples.sort((a, b) => a - b);
+        return {
+          gpu: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'undisclosed',
+          viewport: [innerWidth, innerHeight],
+          buffer: [canvas.width, canvas.height],
+          fps: Math.round((samples.length * 1000) / (previous - start)),
+          p95ms: Math.round(samples[Math.floor(samples.length * 0.95)]),
+          stalls: samples.filter((d) => d > 100).length,
+          draws: Number(canvas.dataset.draws),
+        };
+      });
+      console.log(location, JSON.stringify(metrics));
+      assert.ok(metrics.fps && metrics.draws > 0, 'renderer stopped');
+    } finally {
+      await page.keyboard.up('v');
+    }
+    await shot(location);
+  };
+  await measure('camp-pan');
+  const me = p();
+  const c = crossings[0];
+  const wilds = world.doc.wilds;
+  world.doc.wilds = [];
+  try {
+    Object.assign(me, { x: c.x + 12, z: c.z + 12, safe: false });
+    Object.assign(me.partner, { x: me.x + 1, z: me.z });
+    const a = world.dinosaurs.arrive(0, 'brontosaurus', world.t - 4);
+    Object.assign(a, c, { next: 2 });
+    await page.waitForSelector('[data-act=look]');
+    await measure('crossing-pan');
+  } finally {
+    world.doc.wilds = wilds;
+    world.dinosaurs.visits.clear();
+  }
+}
+
+async function rescueTrip({ p, page, click, phone, shot, id }) {
+  const wilds = world.doc.wilds;
+  const wait = (selector) => page.waitForSelector(selector, { timeout: 9500 });
+  const reenter = async () => {
+    await click('[data-test=mine-shaft-13-tab]');
+    await click('[data-test=mine-valley-shortcut]');
+    await wait('.ev-status');
+  };
+  const acknowledge = async () => {
+    await wait('[data-test=fm-done]');
+    assert.equal(await page.locator('[data-test=valley-death]').count(), 0);
+    await click('[data-test=fm-done]');
+    await until(() => !world.doc.rescues[id], 'acknowledge rescue');
+  };
+  try {
+    for (const cause of ['lava', 'shark', 'venom', 'bug']) {
+      world.doc.wilds = [];
+      const me = p();
+      const [x, z] = cause === 'lava' ? [131, -70] : cause === 'shark' ? [36, -151] : [0, 74];
+      Object.assign(me, { x, z, safe: false, vx: 0, vz: 0, dodge: 0, hp: 1, swimming: cause === 'shark' });
+      Object.assign(me.partner, { x: x + 2, z: z + 2 });
+      if (cause === 'lava') me.timers.lava = world.t + 1.1;
+      if (cause === 'shark') me.shark = { x, z, at: world.t + 1.4, dx: 1, dz: 0 };
+      if (cause === 'venom') {
+        await sleep(800);
+        me.poison = world.t + 3;
+      }
+      if (cause === 'bug') {
+        const w = wilds.find((w) => w.id === 'hallucinochrysa-0');
+        Object.assign(w, { x, z: z - 1.6, aggro: id, aim: { x, z, r: 3 }, from: world.t, at: world.t + 1.2 });
+        world.doc.wilds = [w];
+      }
+      await wait('[data-test=valley-death][data-cause=' + cause + '][data-live=true]');
+      assert.equal(await page.locator('[data-test=fm-done], .ev-status').count(), 0);
+      assert.ok(!p() && world.doc.rescues[id].id === me.run);
+      await sleep(cause === 'shark' ? 205 : 705);
+      await shot('death-' + cause);
+      if (cause === 'bug') {
+        await page.reload();
+        await wait('[data-test=valley-death][data-live=false]');
+        assert.equal(await page.locator('[data-test=fm-done]').count(), 0);
+        await sleep(510);
+        await shot('offline');
+      }
+      if (phone) await click('[data-test=death-skip]');
+      else if (cause !== 'lava') await page.keyboard.press('Escape');
+      await acknowledge();
+      await reenter();
+    }
+    await click('[data-act=menu]');
+    await page.getByText('Return to office', { exact: true }).click();
+    await wait('[data-test=mine-shaft-13-tab]');
+    assert.ok(!p() && !world.doc.rescues[id]);
+    assert.equal(await page.locator('[data-test=valley-death], [data-test=fm-done]').count(), 0);
+  } finally {
+    world.doc.wilds = wilds;
+  }
+}
+
+async function dinosaurTrip({ p, page, click, phone, shot }) {
+  const me = p();
+  const h = world.profile(me);
+  const wait = (selector) => page.waitForSelector(selector, { timeout: 9000 });
+  const look = () => (phone ? click('[data-act=look]') : page.keyboard.press('y'));
+  const moveTo = ({ x, z }) => {
+    Object.assign(me, { x, z, vx: 0, vz: 0, dodge: 0, speed: 0 });
+    Object.assign(me.partner, { x: x + 1, z });
+  };
+  const { dinosaurs } = world;
+  const wilds = world.doc.wilds;
+  world.doc.wilds = [];
+  try {
+    await click('[data-act=journal]');
+    await click('[data-act=dinoLog]');
+    await click('[data-fishing="0"]');
+    await until(() => h.waypoint?.x === riverTrails[0][1].x, 'mark fishing ground');
+    await click('[data-act=journal]');
+    await click('[data-act=dinoLog]');
+    await click('[data-crossing="0"]');
+    await until(() => h.waypoint?.x === Math.round(crossings[0].x), 'mark crossing');
+    const c = crossings[0];
+    for (const [species, angle, reach] of [
+      ['brontosaurus', 2, 27],
+      ['brachiosaurus', 2, 20],
+      ['triceratops', 3, 13],
+      ['parasaurolophus', 2, 15],
+    ]) {
+      moveTo({ x: c.x + Math.sin((angle * Math.PI) / 8) * reach, z: c.z + Math.cos((angle * Math.PI) / 8) * reach });
+      const a = dinosaurs.arrive(0, species, world.t - 5);
+      Object.assign(a, c, { next: 2 });
+      await wait('[data-act=look]:has-text("' + species + '")');
+      await look();
+      await until(() => h.dinosaurLog?.includes(species), 'observe ' + species);
+      assert.equal(me.hp, 100);
+      await shot(species);
+    }
+    // Stepping into cover alone isn't enough. Wait for a roar, then
+    // crouch in the ferns with the same controls used for bug research.
+    const f = hides.filter((h) => h.area === 0)[1];
+    const rex = () => {
+      const a = dinosaurs.arrive(0, 'tyrannosaurus', world.t - 5);
+      return Object.assign(a, c, { next: 2, yaw: Math.atan2(me.x - c.x, c.z - me.z) });
+    };
+    moveTo(f);
+    const a = rex();
+    await wait('[data-act=look][data-danger=true]');
+    await look();
+    await sleep(450);
+    const fits = await page.locator('[data-act=look]').evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1;
+    });
+    assert.ok(fits, 'predator warning fits inside the screen');
+    await shot('alert');
+    if (phone) await click('[data-act=sneak]');
+    else await page.keyboard.press('h');
+    await wait('.ev-toast:has-text("Hidden")');
+    await shot('hidden');
+    await until(() => a.mode === 'leave', 'lost the trail');
+    assert.equal(me.hp, 100);
+    await click('[data-act=sneak]');
+    await until(() => !me.sneaking, 'stand up');
+    // Remain in the bite circle this time. Verify an actual rescue receipt.
+    moveTo({ x: c.x + 5, z: c.z - 12 });
+    const b = rex();
+    await wait('[data-act=look][data-danger=true]');
+    await look();
+    await until(() => b.mode === 'chase', 'chase');
+    await shot('pursuit');
+    await wait('.ev-toast:has-text("Bite")');
+    await shot('bite');
+    await wait('[data-test=valley-death][data-cause=rex][data-live=true]');
+    assert.equal(await page.locator('[data-test=fm-done], .ev-status').count(), 0);
+    await sleep(970);
+    await shot('grab');
+    if (phone) await click('[data-test=death-skip]');
+    else {
+      await sleep(850);
+      await shot('swallow');
+    }
+    await wait('[data-test=fm-done]');
+    await shot('rescued');
+    assert.ok(!p() && h.dinosaurLog.includes('tyrannosaurus'));
+    await click('[data-test=fm-done]');
+    await until(() => !world.doc.rescues[me.id], 'rescue acknowledged');
+    for (const cause of ['raptor', 'spino']) {
+      dinosaurs.visits.clear();
+      await click('[data-test=mine-shaft-13-tab]');
+      await click('[data-test=mine-valley-shortcut]');
+      await wait('.ev-status');
+      const swimmer = cause === 'spino';
+      const miner = p();
+      const species = swimmer ? 'spinosaurus' : 'velociraptor';
+      const { x, z } = swimmer ? riverTrails[0][1] : { x: c.x + 5, z: c.z - 12 };
+      Object.assign(miner, { x, z, swimming: swimmer, safe: false });
+      Object.assign(miner.partner, { x: x + 1, z });
+      miner.timers.shark = world.t + 90;
+      const visit = dinosaurs.arrive(0, species, world.t - 5);
+      const start = swimmer ? { x: x - 14, z: z + 4 } : c;
+      const yaw = Math.atan2(x - start.x, start.z - z);
+      Object.assign(visit, start, { yaw });
+      visit.wings?.forEach((wing, i) =>
+        Object.assign(wing, {
+          x: start.x + (i ? 2 : -2),
+          z: start.z + 3,
+          yaw,
+        })
+      );
+      await wait('[data-act=look][data-danger=true]:has-text("' + species + '")');
+      await look();
+      await until(() => h.dinosaurLog.includes(species), 'record ' + species);
+      await shot(species);
+      await wait('.ev-toast:has-text("' + (swimmer ? 'Bite' : 'Pounce') + '")');
+      if (!swimmer) {
+        await until(() => miner.hp === 60, 'first pounce');
+        await until(() => miner.hp === 20, 'second pounce');
+      }
+      await wait('[data-test=valley-death][data-cause=' + cause + '][data-live=true]');
+      assert.ok(!p() && world.doc.rescues[me.id].id === miner.run);
+      assert.equal(await page.locator('[data-test=fm-done], .ev-status').count(), 0);
+      await sleep(900);
+      await shot('death-' + cause);
+      if (phone) await click('[data-test=death-skip]');
+      await wait('[data-test=fm-done]');
+      await click('[data-test=fm-done]');
+      await until(() => !world.doc.rescues[me.id], 'acknowledge ' + species);
+    }
+    assert.equal(h.dinosaurLog.length, 7);
+  } finally {
+    world.doc.wilds = wilds;
+    dinosaurs.visits.clear();
+  }
+}
+
 // VALLEY_FIELD=1 exercises the longer research route with disposable profiles.
 // Move between sites on the server. All interactions go through real controls.
 async function fieldTrip({ p, page, click, phone, shot }) {
@@ -826,7 +1123,7 @@ try {
   await play(1280, 800);
   await play(740, 360);
   await play(390, 780);
-  await playRivals();
+  if (!profiling) await playRivals();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

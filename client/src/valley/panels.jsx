@@ -1,5 +1,7 @@
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { lavaFlows } from '../../../server/valley/lava.js';
+import { DinoLog } from './DinoLog.jsx';
+import { isPredator, hides } from '../../../server/valley/dinosaurField.js';
 import { DiveLog } from './DiveLog.jsx';
 import { TraceLog } from './TraceLog.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
@@ -7,7 +9,16 @@ import { Casebook } from './Casebook.jsx';
 import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
 import { Training, Dressing } from './Training.jsx';
 import React, { useState } from 'react';
-import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
+import {
+  distance,
+  regions,
+  plots,
+  CORE_LIMIT,
+  LIMIT,
+  MAX_WADE,
+  height,
+  tidalScale,
+} from '../../../server/valley/land.js';
 import {
   acidCart,
   powers,
@@ -194,6 +205,22 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
             />
           )
         )}
+      {s.dinosaurs?.some((d) => d.targeting) &&
+        hides
+          .filter((h) => distance(me, h) < 110)
+          .map((h) => (
+            <circle key={h.x} cx={h.x} cy={h.z} r={unit * 6} fill="#8fe779" stroke="#ffd55d" strokeWidth={unit * 2} />
+          ))}
+      {s.dinosaurs?.map((d) => (
+        <path
+          key={d.id}
+          d="M0 -9L7 7L0 4L-7 7Z"
+          fill={isPredator(d.species) ? '#ff4141' : '#c0fb8f'}
+          stroke="#202d28"
+          strokeWidth="1.7"
+          transform={'translate(' + d.x + ' ' + d.z + ') rotate(' + (d.yaw * 180) / Math.PI + ') scale(' + unit + ')'}
+        />
+      ))}
       {s.wilds.map((w) => (
         <circle key={w.id} cx={w.x} cy={w.z} r={unit * 4.5} fill={w.shiny ? 'cyan' : '#ff875d'} />
       ))}
@@ -425,24 +452,47 @@ function Checklist({ steps }) {
   );
 }
 
+function surveyHint(guide, area, guided, steps) {
+  if (steps.every(([done]) => done)) return 'Walk into the camp ring to file this survey.';
+  if (!guided) return 'Choose Guide survey to point the gold arrow at the next task here.';
+  if (guide?.kind === 'sign')
+    return guide.label + ' · Follow the gold arrow. Within 5 m, use Study (E) to log this sign.';
+  switch (guide?.label) {
+    case 'Boot':
+      return 'Follow the rails to the walking boot. Weaken the bug and tag on green (G).';
+    case 'Tag a local':
+      return 'Break its defense, get within 7 m and tag on green (G). Tagging is free.';
+    case 'Timecard':
+      return 'Read the Inspector’s timecard at the gold marker (E).';
+    case 'Sample':
+      return 'Gather a local supply (E). Carry it into camp to save the sample.';
+    case 'Watch quietly':
+      return 'Watch quietly · Sneak (H), face a feeding or sleeping local within 18 m and hold still for 2s.';
+    case 'Study behavior':
+      return 'Guard your partner on impact or dodge through a strike. You can also watch a meal or nap.';
+    case 'Search area':
+      return 'Use Scan (X) at the gold marker to find a local bug.';
+    case 'File at camp':
+      return 'Bring the sample inside the camp ring to file this survey.';
+    case 'Mine cart':
+      return 'Walk the acid to camp first. The survey can wait.';
+    case 'My marker':
+      return 'Clear your map marker to see the survey route.';
+    default:
+      return 'No fresh lead in ' + regions[area] + '. Try another region or check back later.';
+  }
+}
+
 function Journal({ s, send, inspect, onClose, cue }) {
   const h = s.home;
   const first = learning(h);
-  const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : 0));
+  const readyBug = s.guide?.label === 'Ready to catch' ? species[s.guide.species] : null;
+  const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : readyBug?.area ?? 0));
   const list = Object.values(species).filter((a) => a.area === area);
   const steps = reportSteps(h, s, area);
   const filed = h.reports.includes(area);
   const follow = h.route === area;
   const automatic = first && !h.pin && h.route == null && !h.followCase && !h.waypoint && area === starterRegion(h);
-  const task = s.guide?.label;
-  const guidance = {
-    Boot: 'Find the walking boot. Weaken the bug, then tag on green.',
-    'Tag a local': 'Break its defense. Get within 7 m and tag on green.',
-    Timecard: 'Read the Inspector’s timecard at the gold marker.',
-    Sample: 'Gather wood, stone, resin or fiber here. Carry it home.',
-    'Study behavior': 'Guard a hit, dodge through one or watch it feed or sleep.',
-    'File at camp': 'Walk into the camp ring to file your survey.',
-  };
   return (
     <>
       <div className="ev-journal-title">
@@ -456,14 +506,17 @@ function Journal({ s, send, inspect, onClose, cue }) {
           <b>
             First crossing · {h.reports.length}/{firstSurveys} surveys
           </b>
-          <p>“File three regional surveys at camp. Then we’ll let you bring a live bug home.” — Inspector</p>
+          <p>“File three surveys at camp before your first catch. The paperwork must predate the bug.” — Inspector</p>
         </div>
       ) : (
         !h.book.length && (
           <p>
             {s.haul.length
               ? 'Walk into the camp ring to keep your first catch.'
-              : 'Lift cleared. Complete a bug’s checklist, catch it and walk home.'}
+              : readyBug
+                ? readyBug.name +
+                  (s.nextJar ? ' · Follow the gold arrow and catch on green (C).' : ' · Studied. You need a jar to catch it.')
+                : 'Surveys cleared. Use Track on a local bug and finish its checklist.'}
           </p>
         )
       )}
@@ -496,27 +549,30 @@ function Journal({ s, send, inspect, onClose, cue }) {
       {!filed && (
         <>
           <Checklist steps={steps} />
-          <div className="ev-next-step">
-            {steps.every(([done]) => done)
-              ? 'Return to camp to file.'
-              : (follow || automatic) && guidance[task]
-                ? guidance[task]
-                : 'Follow the gold marker. Walk into camp to file all four findings.'}
-          </div>
+          <div className="ev-next-step">{surveyHint(s.guide, area, follow || automatic, steps)}</div>
         </>
       )}
       <details className="ev-how">
         <summary>How do I study and catch bugs?</summary>
         <p>
-          Sneak (H) and face a feeding or sleeping bug within 18 m. Stay still for two seconds. Or dodge through a
-          strike or guard your partner on impact. Each new behavior makes the green window wider.
+          Boot Marsh needs one behavior. Other first-crossing surveys need two different kinds from any local bugs.
+          Feeding, sleeping and attacking each count once.
         </p>
         <p>
-          Use Track to follow signs. Break its defense and get within 7 m. Tag (G) releases it for free. Catch (C) uses
-          your selected jar. For more seals, dodge the counter and wear it down again.
+          Watch quietly · Face a bug eating or asleep within 18 m. Sneak (H) and stand still for 2s. For an attack,
+          guard your partner on impact or dodge through a strike. Each new note widens that species’ green window.
         </p>
         <p>
-          Research stays forever. Bring catches, acid and gathered supplies back inside the camp ring before you die.
+          After the timecard and sample, follow any listed signs. Use Study (E) within 5 m of each one.
+          Those clues also count toward catching that bug.
+        </p>
+        <p>
+          Use Track to follow one species. Break its defense and get within 7 m. Tag (G) releases it for free.
+          Catch (C) uses your selected jar. For more seals, dodge the counter and wear it down again.
+        </p>
+        <p>
+          Death costs you every sample, supply, catch and canister still in your pack. Tags, notes, signs, timecards
+          and everything delivered to camp stay yours.
         </p>
       </details>
       <Jar s={s} send={send} />
@@ -579,7 +635,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
                       <small className="ev-notes">
                         {notes.includes('feed') || h.lead === id || h.trails[id] > 0
                           ? tip(id)
-                          : 'Watch it feed or sleep. Or guard a hit or dodge through it.'}
+                          : 'Sneak (H) to watch a meal or nap. Guard or dodge a strike to study it.'}
                         {notes.length > 0 && (
                           <span>
                             {notes.map((k) => noteTypes[k]).join(' · ')} · +{notes.length * noteBonusMs} ms on green
@@ -630,6 +686,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
       </section>
       <Casebook {...{ s, send, onClose }} />
       <TraceLog {...{ s, send, onClose, cue }} />
+      <DinoLog h={h} send={send} onClose={onClose} />
       <DiveLog h={h} send={send} onClose={onClose} />
     </>
   );
@@ -968,7 +1025,8 @@ export function Details({
               </p>
               <p>
                 Follow worn trails during migration. At night, sneak past burrows. Break sight when eyes light up or
-                dodge the marked pounce.
+                dodge the marked pounce. Each jar seal makes the next counter hit harder. Walking home keeps your jars
+                and acid quiet. Look (Y) at passing dinosaurs. If one gives chase, run for camp or sneak (H) in gold ferns.
               </p>
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on

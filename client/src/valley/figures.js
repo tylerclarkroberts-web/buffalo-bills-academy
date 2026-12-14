@@ -1619,6 +1619,31 @@ export function makeMiner(id, models = null) {
     height: 2,
     radius: 0.6,
     pack,
+    // The scene carries the pelvis through space. Secondary joints lag the
+    // impact, then go slack. This uses the same bones for both miner meshes.
+    fall(t, flail, fold, limp, held = 0) {
+      root.position.set(0, 0.91, 0);
+      root.rotation.set(0, 0, 0);
+      torso.position.y = 0.03;
+      torso.rotation.set(0.6 * fold - 0.14 * flail, 0.18 * flail * sin(9 * t), 0.12 * fold);
+      pack.position.y = 0.38;
+      neck.rotation.set(0.46 * limp - 0.32 * flail, 0.36 * limp, -0.21 * fold);
+      for (const { s, hip, knee, ankle, arm, elbow } of limbs) {
+        const kick = s * flail * sin(12 * t);
+        hip.rotation.set(-0.91 * fold - 0.25 * flail + 0.42 * kick - 0.12 * limp, 0, s * (0.14 + 0.1 * flail));
+        knee.rotation.x = 1.66 * fold + 0.47 * flail + 0.41 * kick + 0.19 * limp;
+        ankle.rotation.x = 0.34 * limp - 0.43 * fold;
+        arm.rotation.set(-1.05 * flail - 0.59 * kick - 0.51 * fold, 0, s * (0.89 * flail + 0.28 * limp + 0.12));
+        elbow.rotation.set(-0.65 * flail - 1.14 * fold - 0.15 * limp, 0, 0);
+        // Reach past the muzzle. Leaving the upper arm spread sideways
+        // would send the glove straight through the animal's nose.
+        if (held && s < 0) {
+          arm.rotation.x += (-1.48 + 0.21 * kick - arm.rotation.x) * held;
+          arm.rotation.z *= 1 - held;
+          elbow.rotation.x *= 1 - held;
+        }
+      }
+    },
     // Add the arrival pose after the neutral stance. Opposing ankle rotations
     // keep the boots level as the weight comes down on bent knees.
     land(brace, crouch, look) {

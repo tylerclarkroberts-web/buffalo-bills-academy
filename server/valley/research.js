@@ -23,7 +23,9 @@ export const openingSeconds = (s) => (s.id === 'uniontick' ? 3.4 : 2.3 - 0.18 * 
 // Half-width in seconds. The same 1.6 s pulse drives the server and reticle.
 // Free tagging always uses the ordinary window, regardless of inventory.
 export function sealWidth(id, tier, h, jar) {
-  const nominal = 0.31 + tier * 0.055 - species[id].rank * 0.089;
+  // Keep the first window. Even a fully studied common at tier IV should
+  // still have a miss on a Shop-Vac. Only the Velvet Bag bypasses timing.
+  const nominal = 0.365 + (tier - 1) * 0.025 - species[id].rank * 0.089;
   const multiplier = jar === 'jar-mayo' ? 0.65 : jar === 'jar-shopvac' ? 1.35 : 1;
   return nominal * multiplier + ((h?.notes?.[id]?.length || 0) * noteBonusMs) / 2000;
 }
@@ -34,17 +36,52 @@ export const starterRegion = (h) => [0, 1, 2, 4, 5, 6, 7, 3].find((area) => !h.r
 export function localTag(h, area) {
   return [...h.tagged, ...h.book].some((id) => species[id].area === area);
 }
-export function localStudy(h, area) {
-  return Object.keys(h.notes || {}).some((id) => species[id].area === area && h.notes[id].length);
+// The first trip is a short lesson in Boot Marsh. Later practice surveys
+// use the same notes and tracks that count toward a future rare catch.
+// Filed reports and journals that already cleared the lift stay cleared.
+const fieldSurvey = (h, area) => area !== 0 && learning(h) && !h.reports.includes(area);
+const nativeTrails = Object.values(species).filter((s) => s.rank && s.rank < 3);
+export function surveyTrail(h, area) {
+  if (!fieldSurvey(h, area)) return;
+  // Prefer progress the miner already made. A completed local trail always
+  // counts, including when that animal is dormant or somebody else claimed it.
+  let best,
+    progress = -1;
+  for (const { id, area: habitat } of nativeTrails) {
+    if (area !== habitat) continue;
+    const fraction = trailSize(h, id) / signsNeeded(id);
+    if (fraction > progress) {
+      progress = fraction;
+      best = id;
+    }
+  }
+  return best;
 }
+
+export function surveyStudy(h, area) {
+  const kinds = new Set();
+  for (const [id, list] of Object.entries(h.notes || {}))
+    if (species[id].area === area) for (const behavior of list) kinds.add(behavior);
+  const need = fieldSurvey(h, area) ? 2 : 1;
+  return { done: kinds.size >= need, watch: kinds.has('strike'), count: kinds.size, need };
+}
+
 export function reportSteps(h, p, area) {
   const filed = h.reports.includes(area);
-  return [
+  const trail = surveyTrail(h, area);
+  const { done, count, need } = surveyStudy(h, area);
+  const steps = [
     [filed || localTag(h, area), 'Tag a local bug'],
-    [filed || localStudy(h, area), 'Record one behavior'],
+    [filed || done, need === 1 ? 'Record one behavior' : Math.min(count, need) + '/2 different behaviors'],
     [filed || h.cards.includes(area), 'Read the timecard'],
     [filed || h.samples.includes(area), p.samples?.includes(area) ? 'Bring sample to camp' : 'Gather a supply'],
   ];
+  if (trail) {
+    const total = signsNeeded(trail),
+      found = Math.min(total, trailSize(h, trail));
+    steps.push([found === total, found + '/' + total + ' signs · ' + species[trail].name]);
+  }
+  return steps;
 }
 
 export function research(h, id) {

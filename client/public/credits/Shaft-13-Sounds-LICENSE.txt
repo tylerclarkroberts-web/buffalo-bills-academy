@@ -1,0 +1,22 @@
+Shaft 13 • The Early Shift
+
+The recordings below were released under Creative Commons Zero 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The game plays the edited, layered mono recordings in valley-sounds.mp3.
+Dinosaur calls combine alligator, tiger, elephant and eagle voices. The
+footfalls mix stone impacts, a tremor and a synthesized pressure wave.
+The score plays original phrases on cello, bowed cymbal and steel girders.
+
+gator        https://freesound.org/people/D.jones/sounds/527844/
+tiger        https://freesound.org/people/eZZin/sounds/811790/
+tiger2       https://freesound.org/people/lauramellis/sounds/263115/
+stone        https://freesound.org/people/craigsmith/sounds/675741/
+stone2       https://freesound.org/people/kasparsj/sounds/513694/
+tremor       https://freesound.org/people/swiftoid/sounds/119782/
+eagle        https://freesound.org/people/craigsmith/sounds/437968/
+bow          https://freesound.org/people/ceich93/sounds/266414/
+girder       https://freesound.org/people/craigsmith/sounds/675486/
+cello        https://freesound.org/people/sgossner/sounds/372817/
+attack       https://freesound.org/people/sgossner/sounds/372804/
+elephant     https://freesound.org/people/D.jones/sounds/527845/
