@@ -5,6 +5,7 @@ import { BY_ID } from '../../../server/engine/creatures.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { Anatomy } from './models.js';
+import { bristles, buildHunter, undergrowth } from './hunterRigs.js';
 import { signalClock, partnerSignal, minerSignal } from './signals.js';
 import { stepLength } from '../../../server/valley/catalog.js';
 import { paintSpecimen } from './markings.js';
@@ -40,6 +41,7 @@ const glint = 0xfffbdd;
 // Bodies share the Barn's skin, stage parts and locomotion. Pivots are in the
 // rest pose so even an off-centre snout follows the same head and helmet.
 const fossilShape = {
+  ...undergrowth,
   euphoberia: { y: 0.33, nose: 0.97, face: 0.25, scale: 1.12 },
   mazothairos: { nose: 0.63, face: 0.24, scale: 1.17, flies: true },
   eophyllium: { y: 0.49, nose: 0.72, face: 0.24, scale: 1.04 },
@@ -676,7 +678,7 @@ export function makeBug(data, wild = false, models = null) {
   const hopper = fossil?.hops || is('cricket', 'frogleg', 'leafhopper', 'treehopper') || id === 'pseudopulex';
   const stick = is('stick', 'tree-lobster');
   const many = crawler || ['mazoscolopendra', 'euphoberia', 'marrella', 'tokummia'].includes(id);
-  const eight = spider || scorpion || sea || crab || parasite || id === 'mongolarachne';
+  const eight = fossil?.eight || spider || scorpion || sea || crab || parasite || id === 'mongolarachne';
   const broadWing = id === 'kalligramma' || is('moth');
   const clawed = scorpion || mantis || sea || crab || id === 'gigatitan' || id === 'tokummia';
   const y = fossil?.y ?? (armored ? 0.26 : crawler ? 0.34 : stick ? 0.69 : spider ? 0.47 : 0.52);
@@ -708,7 +710,10 @@ export function makeBug(data, wild = false, models = null) {
     else f.oval(...knee, 0.076, 0.078, 0.076, light, 5, 3);
     if (id === 'eophyllium') f.oval(...knee, 0.22, 0.048, 0.17, main, 7, 4);
     if (id === 'mongolarachne') f.rod(knee, [knee[0] * 1.04, knee[1] * 0.87, knee[2]], 0.086, 0.081, accent);
+    const hairy = id === 'megamonodontium' || id === 'douglassarachne';
+    if (hairy) bristles(f, hip, knee, s, id === 'douglassarachne', dusk, accent);
     const lower = f.joint(...knee, upper);
+    if (hairy) bristles(f, knee, ankle, s, id === 'douglassarachne', main, accent);
     if (f.models) {
       f.limb('Tibia', knee, ankle, thin ? 0.053 : 0.073, [ink, dusk, accent]);
     } else {
@@ -743,8 +748,18 @@ export function makeBug(data, wild = false, models = null) {
     });
   }
 
-  let head;
-  if (fossil) {
+  let head, hunterPose, hidden;
+  if (undergrowth[id]) {
+    ({ head, pose: hunterPose } = buildHunter(
+      id,
+      f,
+      root,
+      leg,
+      { wings, segments, eyes, jaws, feelers, legs },
+      { ink, dusk, main, light, accent, color },
+      wild
+    ));
+  } else if (fossil) {
     head = fossilBody(
       id,
       f,
@@ -1241,8 +1256,8 @@ export function makeBug(data, wild = false, models = null) {
 
   // World-space contact point for food. Follow the posed skull, including a
   // swimming body's pitch, the mesh's terrain tilt and the specimen's size.
-  const biteDepth = id === 'opabinia' ? 1.23 : id === 'anomalocaris' ? 0.68 : face + 0.065;
-  const biteDrop = swimmer ? 0.22 : face * 0.35;
+  const biteDepth = id === 'archaea' ? 1.25 : id === 'opabinia' ? 1.23 : id === 'anomalocaris' ? 0.68 : face + 0.065;
+  const biteDrop = id === 'archaea' ? 0.21 : swimmer ? 0.22 : face * 0.35;
   const pincers = sea || scorpion || crab || id === 'tokummia';
   let grasp = 0;
   // Long, low-bodied animals reach the ground with a smaller head dip.
@@ -1511,6 +1526,14 @@ export function makeBug(data, wild = false, models = null) {
           lift + hop * (leg.long ? 0.65 : 1.13),
           (braced || defending ? 0.08 : 0) + lift * 0.28
         );
+      }
+      if (hunterPose) {
+        const hiddenNow =
+          wild && !state.owner && !state.aim && !interaction && ['perch', 'buried', 'thicket'].includes(state.behavior)
+            ? 1
+            : 0;
+        hidden = hidden === undefined || reduced ? hiddenNow : T.MathUtils.damp(hidden, hiddenNow, 12, dt);
+        hunterPose({ hide: hidden, idle: still ? 0 : t, wind, strike, state, reduced, dt });
       }
       mesh.material.emissive.setRGB(
         hit * 0.75 + wind * (id === 'wiwaxia' ? 0.67 : 0.17),

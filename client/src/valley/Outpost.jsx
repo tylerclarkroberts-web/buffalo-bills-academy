@@ -136,7 +136,7 @@ export function Outpost({ s, send, face, inspect }) {
         <h3>Canvas · Site {s.slot + 1}</h3>
         {dyes.map(
           ([name, n], i) =>
-            (i !== 4 || canUseDye(h, i)) && (
+            (i < 4 || canUseDye(h, i)) && (
               <button
                 key={name}
                 aria-pressed={(h.canvas || 0) === i}

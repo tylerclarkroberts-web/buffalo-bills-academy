@@ -875,6 +875,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               : ' · Sneak to study')
         : sighting ||
           {
+            buried: 'Buried · Watch the rim',
+            thicket: 'Camouflaged · Check the spines',
+            drinking: 'Drinking · Sneak to study',
+            perch: 'Overhead · Watch the silk',
             flee: 'Spooked · Slow down',
             defend: 'Guarding its nest',
             lured: 'Following bait',
@@ -1170,7 +1174,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         ? contest.start > s.time
                           ? 'RIVAL IN ' + Math.ceil(contest.start - s.time)
                           : 'CONTEST · ' + Math.ceil(contest.end - s.time) + 's'
-                        : target.encounter?.cue || flightHint
+                        : s.timers.clamp > s.time
+                          ? 'Partner trapped · Keep moving'
+                          : target.encounter?.cue || flightHint
                           ? target.encounter?.cue || flightHint
                           : target.ready
                             ? sealHint

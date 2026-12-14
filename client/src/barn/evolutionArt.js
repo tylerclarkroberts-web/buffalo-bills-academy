@@ -18,6 +18,8 @@ const BY_SPECIES = { ampulex: 'flier', megachile: 'flier', titanomyrma: 'flier',
   cascoplecia: 'flier', aethiocarenus: 'crawler', mesophyletis: 'weevil', jeholopsyche: 'flier',
   marrella: 'aquatic', wiwaxia: 'larva', aegirocassis: 'aquatic', tokummia: 'aquatic',
   mongolarachne: 'crawler', gigatitan: 'mantis', mazoscolopendra: 'crawler', rhyniella: 'hopper',
+  archaea: 'crawler', megamonodontium: 'crawler', douglassarachne: 'crawler', sirenobethylus: 'flier',
+  deinocroton: 'shield', meganeuropsis: 'flier', pambdelurion: 'aquatic',
 };
 const planOf = (L) => BY_SPECIES[L.id] || BY_KIND[L.kind] || 'beetle';
 

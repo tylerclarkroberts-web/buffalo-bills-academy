@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { surface, waterLevel, height } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
+import { makeBug } from './figures.js';
 
 const { sin, cos, min, max, PI } = Math;
 const V = T.Vector3;
@@ -290,6 +291,13 @@ function intercept(hunter, prey, event, sea, reduced, mouth) {
 
 // One reusable rig per simultaneous sighting. Hidden meshes remain in the
 // scene so disposeTree releases their buffers and skeletons on departure.
+// A hatchling on a loose strand, never a member of the hunt population.
+function spiderling() {
+  const rig = makeBug({ species: 'chimerarachne' }, true);
+  rig.mesh.name = 'Fleeing tailed spider';
+  return rig;
+}
+
 export function wildMeals(scene) {
   const mouth = new V(),
     den = new V();
@@ -314,6 +322,39 @@ export function wildMeals(scene) {
   return {
     begin() {
       for (const pool of pools.values()) pool.count = 0;
+    },
+    warning(w, figure, sea, t, dt, reduced) {
+      if (w.species === 'archaea' && w.ambush >= 21 && w.ambush < 30) {
+        const prey = take(spiderling);
+        const p = w.ambush - 21;
+        const grab = smooth(p, 2.96, 3.46);
+        const size = smooth(p, 0, 0.45) * (1 - smooth(p, 6, 9));
+        const along = (reduced ? 0 : 1 - smooth(p, 0, 3)) * 9;
+        const x = w.x - along * cos(w.yaw) + 1.15 * sin(w.yaw);
+        const z = w.z - along * sin(w.yaw) - 1.15 * cos(w.yaw);
+        prey.mesh.position.set(x, surface(x, z, sea) + 0.12, z);
+        figure.mouth(mouth);
+        prey.mesh.position.lerp(mouth, grab);
+        prey.mesh.rotation.set(0, PI / 2 - w.yaw, grab * 1.4);
+        prey.mesh.scale.setScalar(max(0.001, 0.46 * size));
+        prey.pose(t, dt, reduced ? 0 : 4 - grab * 3.4, {}, reduced);
+      }
+      if (w.species === 'meganeuropsis' && !w.owner && w.altitude > 2 && !reduced) {
+        const p = (t % 11) / 3.5;
+        if (p >= 1) return;
+        // Smaller griffinflies break formation as their predator passes.
+        for (const side of sides) {
+          const rig = take(griffinfly);
+          const lateral = side * (0.67 + 9 * smooth(p, 0.29, 1));
+          const ahead = p * 13 - 3;
+          const x = w.x + ahead * sin(w.yaw) + lateral * cos(w.yaw);
+          const z = w.z - ahead * cos(w.yaw) + lateral * sin(w.yaw);
+          rig.mesh.position.set(x, surface(x, z, sea) + 3.4 + side * 0.5, z);
+          rig.mesh.rotation.set(0, PI - w.yaw - side * smooth(p, 0.26, 0.7), side * sin(p * PI) * 0.5, 'YXZ');
+          rig.mesh.scale.setScalar(max(0.001, 0.29 * smooth(p, 0, 0.23) * (1 - smooth(p, 0.74, 1))));
+          rig.pose(p, false);
+        }
+      }
     },
     draw(w, figure, sea, reduced) {
       const event = w.interaction;

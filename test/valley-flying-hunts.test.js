@@ -7,9 +7,9 @@ import { blocked, deepWater, inCamp, distance } from '../server/valley/land.js';
 import { species } from '../server/valley/catalog.js';
 import { recipes } from '../server/valley/research.js';
 
-test('the six winged species patrol on curved paths and vary their height in the air', () => {
+test('the eight winged species patrol on curved paths and vary their height in the air', () => {
   const fliers = Object.keys(species).filter(flightProfile);
-  assert.equal(fliers.length, 6);
+  assert.equal(fliers.length, 8);
   assert.ok(!flightProfile('hallucinochrysa'));
   for (const id of fliers) {
     const profile = flightProfile(id);

@@ -1,6 +1,6 @@
 // The journal and the server use the same permanent checklist. Only field
 // actions can write evidence. The jar is the only consumable on an attempt.
-import { species, available, conditions } from './catalog.js';
+import { species, available, conditions, undergrowth } from './catalog.js';
 
 export const ranks = ['Common', 'Uncommon', 'Apex', 'Anomaly'];
 export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
@@ -100,6 +100,11 @@ export function research(h, id) {
   }
   add(h.tagged.includes(id), 'Tag and release');
   const notes = h.notes?.[id] || [];
+  if (undergrowth.includes(id)) {
+    add(notes.includes('feed') || notes.includes('sleep'), 'Watch a meal or rest · sneak and stand still');
+    add(notes.includes('strike'), 'Dodge its strike, guard a hit or recall out of danger');
+    return steps;
+  }
   const need = s.rank >= 2 ? 2 : 1;
   add(
     notes.length >= need,

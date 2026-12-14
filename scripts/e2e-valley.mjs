@@ -131,6 +131,65 @@ async function play(width, height) {
     await shot('camp');
     await page.waitForSelector('[data-act=guide]:has-text("Boot")', { timeout: 4000 });
     if (profiling) return await measureValley(page, p, shot);
+    if (process.env.VALLEY_UNDERGROWTH === '1') {
+      if (phone) await click('[data-act=journal]');
+      else await page.keyboard.press('j');
+      await page.getByLabel('Region', { exact: true }).selectOption('undergrowth');
+      await page.waitForSelector('[data-species=archaea]');
+      assert.equal(await page.locator('[data-species]').count(), 7);
+      await click('[data-species=archaea] summary');
+      await page.waitForSelector('[data-species=archaea] details[open] .ev-checklist');
+      await shot('addendum');
+      await click('[data-pin=archaea]');
+      await until(() => world.profile(p()).pin === 'archaea', 'track spider hunter');
+      await click('[data-act=journal]');
+      await click('[data-act=history]');
+      await page.waitForSelector('[data-history=campanile]');
+      assert.equal(await page.locator('[data-pin=campanile]').count(), 0);
+      await shot('wildlife');
+      await click('[data-history=campanile]');
+      await until(() => world.profile(p()).waypoint?.x === -111, 'mark the snail');
+      assert.ok(!p().hunt);
+      Object.assign(p(), { x: -111, z: 307, yaw: 0, safe: false });
+      Object.assign(p().partner, { x: -110, z: 307 });
+      await until(() => world.profile(p()).history?.includes('campanile'), 'observe snail');
+      await shot('snail');
+      assert.equal(p().haul.length, 0);
+      assert.equal(world.profile(p()).book.length, 0);
+      assert.equal(await page.locator('[data-act=capture]').count(), 0);
+      if (!phone) {
+        const before = morning;
+        try {
+          morning = (Math.ceil(world.t / 2400) * 2400 + 135) * 1000 - Date.now();
+          await until(() => world.sky.night, 'nightfall');
+          const spider = world.wilds.find((v) => v.species === 'archaea');
+          world.spawn(spider);
+          spider.rhythm = 19 - (world.t % 32);
+          // Outside the spider’s ambush radius and the nearby wood pickup.
+          Object.assign(p(), { x: 99, z: 77, yaw: 0 });
+          Object.assign(p().partner, { x: 98, z: 77 });
+          await page.keyboard.press('p');
+          await until(() => spider.behavior === 'perch' && p().lamp, 'hunter on a dragline');
+          await page.waitForSelector('.ev-target');
+          const target = page.locator('.ev-target:has-text("Spider hunter")');
+          for (let i = 0; i < 5 && !(await target.isVisible()); i++) {
+            await page.keyboard.press('Tab');
+            await sleep(180);
+          }
+          await target.waitFor({ timeout: 4000 });
+          await shot('hunter');
+          await until(() => spider.behavior === 'feed', 'hunter catches its prey');
+          await page.waitForTimeout(850);
+          await shot('feeding');
+          await click('.ev-target:has-text("Spider hunter") [data-act=inspect]');
+          await until(() => world.profile(p()).seen.includes('archaea'), 'inspect spider hunter');
+        } finally {
+          morning = before;
+        }
+      }
+      console.log(width + ' x ' + height + ' undergrowth passed');
+      return;
+    }
     if (process.env.VALLEY_NIGHT === '1') {
       await nightTrip({ p, page, click, phone, shot });
       console.log(width + ' x ' + height + ' night shift passed');

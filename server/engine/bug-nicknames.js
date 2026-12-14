@@ -86,6 +86,13 @@ export const BUG_NICKNAMES = {
   gigatitan: ['Mighty Dwight', 'Hopsquatch', 'Big Cricket'],
   mazoscolopendra: ['Boot Train', 'Ruby Tuesday', 'Patter Jack'],
   rhyniella: ['Bean Sprout', 'Pogo Pat', 'Tiny Timbers'],
+  archaea: ['Pelli', 'Long John Silk', 'Fang Tongs'],
+  megamonodontium: ['Hatch', 'Porch Pirate', 'Doormat'],
+  douglassarachne: ['Bramble Jack', 'Velcro', 'Leg Hedge'],
+  sirenobethylus: ['Claps', 'Tailgate', 'Venus'],
+  deinocroton: ['Little Vlad', 'Red Cross', 'Type O'],
+  meganeuropsis: ['Ace', 'Crankshaft', 'Fly By Night'],
+  pambdelurion: ['Sandwich', 'Floss', 'Gumdrop'],
 };
 
 export function evolutionName(name, bug) {

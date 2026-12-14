@@ -7,6 +7,7 @@ import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
 import { acidCart, species } from './catalog.js';
 import { noteTypes, recipes } from './research.js';
+import { validNaturalHistory } from './naturalHistory.js';
 import { validDinosaurLog } from './dinosaurField.js';
 import { validTraces } from './traces.js';
 import { validTraining } from './training.js';
@@ -36,7 +37,7 @@ function validSave(doc) {
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
     validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
-    validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
+    validNaturalHistory(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
@@ -44,7 +45,7 @@ function validSave(doc) {
     ));
   return (
     record(doc) &&
-    [1, 2, 3, 4, 5].includes(doc.version) &&
+    [1, 2, 3, 4, 5, 6].includes(doc.version) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
     (!doc.admissions || record(doc.admissions)) &&

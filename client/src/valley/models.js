@@ -31,7 +31,9 @@ export async function loadModels(load = (url) => new GLTFLoader().loadAsync(url)
       Array.from({ length: 14 }, (_, i) => 'J' + i)
     ).catch(() => null),
     Promise.all([
-      library(load, new URL('./assets/heads.glb', import.meta.url), ['Head', 'Predator', 'Eye', 'Pincer', 'Jaw']),
+      library(load, new URL('./assets/heads.glb', import.meta.url), [
+        'Head', 'Predator', 'Eye', 'Pincer', 'Jaw', 'Pelt', 'Shears', 'Valve', 'Tooth', 'Trapdoor',
+      ]),
       library(load, new URL('./assets/shells.glb', import.meta.url), [
         'Thorax',
         'Carapace',

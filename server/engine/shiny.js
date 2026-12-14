@@ -73,6 +73,13 @@ export const SHINY_PALS = {
   gigatitan: ['#100b2c', '#47338f', '#994cd5', '#ffacd4', '#71e8ff'],
   mazoscolopendra: ['#101615', '#165549', '#319f71', '#9aeace', '#fbb3ff'],
   rhyniella: ['#200d0c', '#763203', '#c37223', '#ffd670', '#c5ff67'],
+  archaea: ['#061a1f', '#135352', '#3bb3a5', '#cdffed', '#ffc750'],
+  megamonodontium: ['#131622', '#443769', '#8763b8', '#e0d7ff', '#7bfdee'],
+  douglassarachne: ['#170616', '#762339', '#de4869', '#ffc5b5', '#5af9dc'],
+  sirenobethylus: ['#031615', '#165135', '#1a936e', '#bcffbc', '#fe9cc4'],
+  deinocroton: ['#0e112a', '#203c6c', '#437ecc', '#cafaff', '#f83b6b'],
+  meganeuropsis: ['#280e12', '#7a1f1a', '#d6652c', '#ffde83', '#a4f9ed'],
+  pambdelurion: ['#1e0925', '#5a1258', '#ba54c2', '#ffd5f9', '#dbf623'],
 };
 
 const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
