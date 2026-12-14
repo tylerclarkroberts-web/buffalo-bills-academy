@@ -5,6 +5,7 @@
 // Front is +z, feet point -Y so the default pose walks the floor; poseStick reorients it
 // onto walls and the ceiling.
 import * as THREE from 'three';
+import { batchJoints } from './batchJoints.js';
 
 export const STICK_TILE = 2.2, STICK_WALL_H = 2.6;
 
@@ -172,20 +173,17 @@ export function buildStick() {
     }
   }
 
+  batchJoints(g);
   const fill = new THREE.PointLight(0x8a6a48, 1.25, 5.4, 1.7);
   fill.position.set(0, 0.32, 0.12);
   body.add(fill);
   const hit = add(body, 'box', new THREE.MeshBasicMaterial({ visible: false }), 0, 0.02, 0.05, 0.45, 0.28, 2.2);
 
+  g.traverse(o => { if (o.geometry) geometry.add(o.geometry); });
   const dispose = () => {
-    g.traverse((o) => {
-      if (o.geometry && !shapes[Object.keys(shapes).find((k) => shapes[k] === o.geometry)]) {
-        try { o.geometry.dispose(); } catch { /* already */ }
-      }
-      if (o.material && !mats.includes(o.material)) { try { o.material.dispose(); } catch { /* already */ } }
-    });
     for (const geo of geometry) geo.dispose();
     for (const m of mats) m.dispose();
+    hit.material.dispose();
     map.dispose();
   };
 
@@ -216,7 +214,7 @@ const _mat = new THREE.Matrix4(), _target = new THREE.Quaternion();
  * Place the insect on the floor, a wall or the ceiling of its current cell, feet into the rock,
  * facing along its roam heading, and walk the legs in a smooth tripod gait.
  */
-export function poseStick(built, { grid, x, z, heading, now, reduce = false, tile = STICK_TILE, wallH = STICK_WALL_H, surface = null }) {
+export function poseStick(built, { grid, x, z, heading, now, reduce = false, tile = STICK_TILE, wallH = STICK_WALL_H, surface = null, animate = true }) {
   const g = built.group;
   const tileX = x / tile, tileY = z / tile;
   const surf = surface || stickSurface(grid, tileX, tileY, now);
@@ -245,6 +243,10 @@ export function poseStick(built, { grid, x, z, heading, now, reduce = false, til
   if (reduce) g.quaternion.copy(_target);
   else g.quaternion.slerp(_target, 0.12);
 
+  if (animate) walkStick(built, now, reduce);
+}
+
+export function walkStick(built, now, reduce) {
   // Smooth tripod: a long plant, a short lifted swing, no snapping.
   const gait = reduce ? 0 : now / 520;
   for (const leg of built.legs) {

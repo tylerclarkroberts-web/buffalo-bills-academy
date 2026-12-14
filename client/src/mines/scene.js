@@ -1,10 +1,12 @@
 // three.js renderer for one Acid Mines shift: low-res first-person tunnels, headlamp, glowing pool, drips.
 import * as THREE from 'three';
+import { visibleInstances, supportGeometry, wallFaces } from './tunnel.js';
 import { buildVisitor } from './visitorMesh.js';
 import { rng, distFrom, pathSteps, geigerFacing, RUBBLE } from '../../../server/engine/maze.js';
 import { lineOfSight } from './stalker.js';
 import { buildFaun, trotFaun } from './faunMesh.js';
 import { buildHeeshee, poseHeeshee } from './heesheeMesh.js';
+import { wildRenderer, legendSparks } from './wildRenderer.js';
 import { buildStick, poseStick } from './stickMesh.js';
 import { buildSteeze } from './steezeMesh.js';
 import { buildTamperer } from './tampererMesh.js';
@@ -126,6 +128,7 @@ function poolTexture(acid = plainAcid) {
 function disposeMeshes(root, textures = true) {
   const resources = new Set();
   root.traverse((o) => {
+    if (o.isInstancedMesh) resources.add(o);
     if (o.geometry && !o.isSprite) resources.add(o.geometry);
     for (const material of [].concat(o.material || [])) {
       resources.add(material);
@@ -160,11 +163,11 @@ export class MineScene {
     const { grid, size } = maze;
     const wallMat = new THREE.MeshLambertMaterial({ map: rockTexture(r, look, acid) });
     this.wallMaterial = wallMat;
-    let n = 0; for (const row of grid) for (const v of row) n += v === 1 ? 1 : 0;
-    const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, WALL_H, TILE), wallMat, n);
-    const m = new THREE.Matrix4(); let i = 0;
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (grid[y][x] === 1) { m.makeTranslation(x * TILE, WALL_H / 2, y * TILE); walls.setMatrixAt(i++, m); }
+    const faces = wallFaces(grid, TILE, WALL_H);
+    const walls = new THREE.InstancedMesh(new THREE.PlaneGeometry(TILE, WALL_H), wallMat, faces.length);
+    faces.forEach((matrix, i) => walls.setMatrixAt(i, matrix));
     this.scene.add(walls);
+    const batches = [];
     this.caveIns = [];
     for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) if (grid[y][x] === RUBBLE) this.caveIns.push(this.addCaveIn(x, y, grid, r, look, wallMat));
     const floorT = floorTexture(r, look); floorT.repeat.set(size, size);
@@ -176,18 +179,14 @@ export class MineScene {
     ceil.rotation.x = Math.PI / 2; ceil.position.set(floor.position.x, WALL_H, floor.position.z); this.scene.add(ceil);
 
     // Support beams every few tiles of open corridor, and hazard signs on some walls.
-    const beamMat = new THREE.MeshLambertMaterial({ color: look.beam });
+    const supports = [];
     const hazMat = new THREE.MeshBasicMaterial({ map: hazardTexture(), transparent: false });
     for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
       if (grid[y][x]) continue;
       const horiz = !grid[y][x - 1] && !grid[y][x + 1] && grid[y - 1][x] && grid[y + 1][x];
       const vert = !grid[y - 1][x] && !grid[y + 1][x] && grid[y][x - 1] && grid[y][x + 1];
       if ((horiz || vert) && r() < 0.45) {
-        const g = new THREE.Group();
-        const post = new THREE.BoxGeometry(0.16, WALL_H, 0.16);
-        const a = new THREE.Mesh(post, beamMat), b = new THREE.Mesh(post, beamMat), top = new THREE.Mesh(new THREE.BoxGeometry(TILE, 0.18, 0.18), beamMat);
-        a.position.set(-TILE / 2 + 0.1, WALL_H / 2, 0); b.position.set(TILE / 2 - 0.1, WALL_H / 2, 0); top.position.set(0, WALL_H - 0.12, 0);
-        g.add(a, b, top); g.position.set(x * TILE, 0, y * TILE); if (horiz) g.rotation.y = Math.PI / 2; this.scene.add(g);
+        supports.push(new THREE.Matrix4().makeRotationY(horiz ? Math.PI / 2 : 0).setPosition(x * TILE, 0, y * TILE));
       }
       if (r() < 0.07) {
         const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => grid[y + dy][x + dx]);
@@ -198,6 +197,11 @@ export class MineScene {
           s.lookAt(x * TILE, 1.5, y * TILE); this.scene.add(s);
         }
       }
+    }
+
+    if (supports.length) {
+      const beamMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(look.beam).multiplyScalar(2), vertexColors: true });
+      batches.push(visibleInstances(this.scene, supportGeometry(), beamMat, supports));
     }
 
     // The acid pool.
@@ -227,14 +231,24 @@ export class MineScene {
 
     // Dripping acid: small glowing drops that fall from the ceiling and respawn.
     this.drops = [];
-    const dropGeo = new THREE.SphereGeometry(0.035, 4, 3); const dropMat = new THREE.MeshBasicMaterial({ color: acid('#a8ff5e') });
+    const dropGeo = new THREE.OctahedronGeometry(.035).scale(1, 2.4, 1);
     const open = []; for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) if (!grid[y][x]) open.push([x, y]);
     for (let k = 0; k < 70; k++) {
       const [x, y] = open[Math.floor(r() * open.length)];
-      const d = new THREE.Mesh(dropGeo, dropMat); d.scale.y = 2.4;
-      d.userData = { x: x * TILE + (r() - 0.5) * TILE * 0.8, z: y * TILE + (r() - 0.5) * TILE * 0.8, v: 0, wait: r() * 3 };
-      d.position.set(d.userData.x, WALL_H, d.userData.z); this.scene.add(d); this.drops.push(d);
+      const dx = x * TILE + (r() - .5) * TILE * .8, dz = y * TILE + (r() - .5) * TILE * .8;
+      this.drops.push({ matrix: new THREE.Matrix4().makeTranslation(dx, WALL_H, dz), y: WALL_H, v: 0, wait: r() * 3 });
     }
+    const dropMat = new THREE.MeshBasicMaterial({ color: acid('#a8ff5e') });
+    batches.push(visibleInstances(this.scene, dropGeo, dropMat, this.drops.map(d => d.matrix)));
+    const frustum = new THREE.Frustum(), projection = new THREE.Matrix4();
+    const renderWilds = wildRenderer(this.scene);
+    this.scene.onBeforeRender = (_, scene, camera) => {
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      // Plane 4 is the far plane. Bring it to the fog limit for decoration only.
+      frustum.planes[4].constant -= camera.far - scene.fog.far;
+      for (const update of batches) update(frustum);
+      renderWilds(this.wilds, frustum, this.last, this.reduce);
+    };
     this.puddleGlints = [];
     for (const [x, y] of open) if (r() < 0.06) { // puddle glints
       const p = new THREE.Mesh(new THREE.CircleGeometry(0.18 + r() * 0.2, 8), new THREE.MeshBasicMaterial({ color: acid('#3c8a1c') }));
@@ -264,12 +278,16 @@ export class MineScene {
     const alongX = grid[y][x - 1] === 0 || grid[y][x + 1] === 0; // the hallway runs along x: its faces look down x
     const rockMat = new THREE.MeshLambertMaterial({ map: wallMat.map, color: '#d8c8a4', emissive: '#1c160c' }); // fresh-broken rock: paler than the walls
     const core = new THREE.Mesh(new THREE.BoxGeometry(alongX ? TILE * 0.45 : TILE, WALL_H, alongX ? TILE : TILE * 0.45), rockMat); core.position.y = WALL_H / 2; g.add(core);
-    const geo = new THREE.DodecahedronGeometry(1, 0);
+    const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, 22);
+    const b = new THREE.Object3D();
+    g.add(rocks);
+    let index = 0;
     for (const side of [-1, 1]) for (let k = 0; k < 11; k++) {
       const rad = 0.22 + r() * 0.42, h = Math.min(WALL_H - rad * 0.5, rad * 0.6 + r() * (WALL_H - 0.2) * (k < 7 ? 0.55 : 1));
-      const b = new THREE.Mesh(geo, rockMat); b.scale.set(rad, rad * (0.7 + r() * 0.4), rad);
+      b.scale.set(rad, rad * (0.7 + r() * 0.4), rad);
       const out = side * (TILE * 0.2 + r() * TILE * 0.32 * (1 - h / WALL_H)), across = (r() - 0.5) * TILE * 0.9;
-      b.position.set(alongX ? out : across, h, alongX ? across : out); b.rotation.set(r() * 3, r() * 3, r() * 3); g.add(b);
+      b.position.set(alongX ? out : across, h, alongX ? across : out); b.rotation.set(r() * 3, r() * 3, r() * 3);
+      b.updateMatrix(); rocks.setMatrixAt(index++, b.matrix);
     }
     const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, TILE * 1.05), new THREE.MeshLambertMaterial({ color: look.beam }));
     beam.position.set(0, WALL_H * 0.55, 0); beam.rotation.set(0.7, alongX ? 0 : Math.PI / 2, 0.15); if (alongX) beam.position.x = (r() < 0.5 ? -1 : 1) * TILE * 0.3; else beam.position.z = (r() < 0.5 ? -1 : 1) * TILE * 0.3; g.add(beam);
@@ -545,13 +563,6 @@ export class MineScene {
     g.visible = false; this.scene.add(g);
     return { group: g, mesh, glow };
   }
-  /** Six sparks, one of each colour, that circle up off a legendary bug. */
-  legendSparks(group) {
-    return ['#ff6ad5','#ffd86a','#7dffb0','#6ad0ff','#b48cff','#ff9a5a'].map((color) => {
-      const spark = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
-      group.add(spark); return spark;
-    });
-  }
   /** Barn bug sprite as a small billboard that floats ahead toward the acid. */
   addBugGuide(bug) {
     const custom = buildGuideMesh(bug);
@@ -580,7 +591,7 @@ export class MineScene {
   setWilds(wilds = []) {
     const ids = new Set(wilds.map(wild => wild.id));
     for (const [id, wild] of this.wilds) if (!ids.has(id)) {
-      this.scene.remove(wild.group); wild.stick?.dispose?.(); wild.steeze?.dispose?.(); disposeMeshes(wild.group); this.wilds.delete(id);
+      this.scene.remove(wild.group); wild.steeze?.dispose?.(); disposeMeshes(wild.group); this.wilds.delete(id);
     }
     for (const wild of wilds) if (!this.wilds.has(wild.id)) {
       // by rarity, like its card: a rare glows a soft gold, a legendary shifts through the rainbow with sparks rising off it
@@ -596,14 +607,14 @@ export class MineScene {
         const glow = new THREE.PointLight('#b48cff', BUG_GLOW * 2.2, 5.4);
         glow.position.set(0, 0.15, 0.1);
         stick.group.add(glow);
-        const sparks = this.legendSparks(stick.group);
+        const sparks = legendSparks(stick.group);
         stick.group.position.set(at.x * TILE, 0.2, at.y * TILE);
         this.scene.add(stick.group);
         this.wilds.set(wild.id, { ...wild, ...at, group: stick.group, mesh: stick.hit, glow, sparks, stick, heading: 0 });
       } else {
         const glowColor = shiny ? '#7af6ff' : legend ? '#b48cff' : rarity === 3 ? '#ffd84a' : '#ff5a3a';
         const sprite = this.bugBillboard(BY_ID[wild.species], shiny ? { shiny: true } : null, glowColor);
-        if (legend || shiny) sprite.sparks = this.legendSparks(sprite.group);
+        if (legend || shiny) sprite.sparks = legendSparks(sprite.group);
         if (rarity === 3) sprite.gold = true;
         sprite.group.position.set(at.x * TILE, 0, at.y * TILE);
         sprite.group.visible = true;
@@ -986,7 +997,7 @@ export class MineScene {
       if (wild.id !== this.heldWild) Object.assign(wild, wildAt(wild, serverNow)); // one its miner has squared up to waits where it is; let go, it is back on its route
       if (wild.stick) {
         if (wild.x !== wasX || wild.y !== wasY) wild.heading = Math.atan2(wild.x - wasX, wild.y - wasY);
-        poseStick(wild.stick, { grid: this.maze.grid, x: wild.x * TILE, z: wild.y * TILE, heading: wild.heading || 0, now, reduce: this.reduce, tile: TILE, wallH: WALL_H, surface: wild.freezeSurface || null });
+        poseStick(wild.stick, { grid: this.maze.grid, x: wild.x * TILE, z: wild.y * TILE, heading: wild.heading || 0, now, reduce: this.reduce, tile: TILE, wallH: WALL_H, surface: wild.freezeSurface || null, animate: false });
       } else {
         wild.group.position.set(wild.x * TILE, (wild.steeze || this.reduce) ? 0 : Math.sin(now / 300) * 0.05, wild.y * TILE); wild.group.rotation.y = this.yaw;
       }
@@ -995,8 +1006,6 @@ export class MineScene {
       if (wild.sparks) { // a legendary: its light runs through the rainbow and pulses, and sparks rise off it (one still colour under reduced motion)
         wild.glow.intensity *= this.reduce ? 2.2 : 2.2 + Math.sin(now / 260) * 0.9;
         if (!this.reduce) wild.glow.color.setHSL((now / 3600) % 1, 0.85, 0.62);
-        const reach = wild.stick ? 0.55 : 0.26, rise = wild.stick ? 1.15 : 0.75;
-        wild.sparks.forEach((spark, k) => { const u = this.reduce ? k / wild.sparks.length : ((now / 1400 + k / wild.sparks.length) % 1); spark.position.set(Math.cos(k * 2.4 + u * 3) * reach, 0.15 + u * rise, Math.sin(k * 2.4 + u * 3) * reach); spark.material.opacity = Math.sin(u * Math.PI); });
       }
     }
     if (this.horror) this.updateHorror(now, dt);
@@ -1067,10 +1076,12 @@ export class MineScene {
     if (this.acidIn && !this.reduce) this.poolTex.offset.set(now / 9000, now / 13000);
     if (this.door) { const k = this.reduce ? 0.7 : 0.55 + 0.25 * Math.sin(now / 700); this.door.seamMat.opacity = k; this.doorLight.intensity = 1.2 + k; }
     for (const d of this.drops) {
-      const u = d.userData;
-      if (u.wait > 0) { u.wait -= dt; d.position.y = WALL_H - 0.02; continue; }
-      u.v += 9.8 * dt; d.position.y -= u.v * dt;
-      if (d.position.y < 0) { u.v = 0; u.wait = 0.6 + Math.random() * 3; d.position.y = WALL_H; }
+      if (d.wait > 0) { d.wait -= dt; d.y = WALL_H - .02; }
+      else {
+        d.v += 9.8 * dt; d.y -= d.v * dt;
+        if (d.y < 0) { d.v = 0; d.wait = .6 + Math.random() * 3; d.y = WALL_H; }
+      }
+      d.matrix.elements[13] = d.y; // Y translation only
     }
     this.stepEgg(now);
     // A wrecked geiger (the tamperers) reads a decoy deep in the mine instead of the pool; reach and mining stay real.

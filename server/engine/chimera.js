@@ -5,7 +5,7 @@
 import { bearing, lineOfSight, onTunnel, TOUCH_TILES } from './pvp-geometry.js';
 
 export const CHIMERA_MINE_MULT = 3;  // acid per second while mining
-export const CHIMERA_SWING_MULT = 3; // how fast the pick comes round (old-timers, the Heeshee, the swing animation)
+export const CHIMERA_SWING_MULT = 3; // how fast the pick comes round (old-timers, the Heeshee)
 /** The quickest the server lets a pick come round, for a miner with or without the chimera. */
 export const swingGapMs = (baseMs, chimera) => (chimera ? Math.round(baseMs / CHIMERA_SWING_MULT) : baseMs);
 

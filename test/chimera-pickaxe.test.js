@@ -21,7 +21,7 @@ import { TOUCH_TILES } from '../server/engine/pvp-geometry.js';
 import { CHIMERA_MINE_MULT, CHIMERA_SWING_MULT, LUNGE, lungeAim, swingGapMs, chimeraTint } from '../server/engine/chimera.js';
 import { HIT_GAP_MS } from '../server/engine/npc-miners.js';
 import { migrateFirstChimera, FIRST_CHIMERA, FIRST_CHIMERA_ID } from '../server/chimeraMigration.js';
-import { buildMineHands, setChimeraHands, stepMineHands } from '../client/src/mines/hands.js';
+import { buildMineHands, setChimeraHands, stepMineHands, whackMineHands } from '../client/src/mines/hands.js';
 import { minerHint } from '../client/src/mines/pvpClient.js';
 
 const V = { rulesVersion: 2 };
@@ -169,14 +169,25 @@ test('3x mining: the Chimera Pickaxe fills the bucket three times as fast, and t
   assert.equal(CHIMERA_MINE_MULT, 3); assert.equal(CHIMERA_SWING_MULT, 3);
 });
 
-test('3x swings: the server lets a chimera pick come round three times as often; the page swings three times as fast', () => {
+test('3x swings: the server lets a chimera pick come round three times as often; the visible stroke is calmer', () => {
   assert.equal(swingGapMs(HIT_GAP_MS, null), HIT_GAP_MS);
   assert.equal(swingGapMs(HIT_GAP_MS, { name: 'Pip' }), Math.round(HIT_GAP_MS / 3));
   for (const file of ['server/npcMiners.js', 'server/mazodeChase.js']) assert.match(read(file), /swingGapMs\(HIT_GAP_MS, shift\.chimera\)/, file);
   const plain = buildMineHands(), fused = buildMineHands();
   setChimeraHands(fused, { name: 'Pip', species: 'peruphasma', tint: chimeraTint('peruphasma') });
   for (let i = 0; i < 4; i++) { stepMineHands(plain, .05, { mining: true }); stepMineHands(fused, .05, { mining: true }); }
-  assert.ok(Math.abs(fused.mining - plain.mining * 3) < 1e-9, 'the mining stroke runs three times as fast');
+  assert.ok(Math.abs(fused.mining - plain.mining * 1.65) < 1e-9, 'animation speed is independent of extraction');
+  whackMineHands(fused);
+  stepMineHands(fused, .107);
+  const remaining = fused.whack;
+  assert.ok(remaining > 0);
+  whackMineHands(fused);
+  assert.equal(fused.whack, remaining, 'a rapid second hit does not restart a half-finished stroke');
+  stepMineHands(fused, .1);
+  assert.equal(fused.whack, 0);
+  setChimeraHands(fused, null);
+  stepMineHands(fused, .05, { mining: true });
+  assert.equal(fused.mining, .05);
   assert.match(read('client/src/mines/Mines.jsx'), /320 \/ CHIMERA_SWING_MULT/);
 });
 
