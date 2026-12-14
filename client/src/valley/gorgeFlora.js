@@ -97,6 +97,38 @@ function reedHeads(f, base, scale) {
   }
 }
 
+// Woody runners leave a trunk and hang in a loose curtain. Each branch
+// includes its own attachment, so it can grow on a fern or a tall hardwood.
+export function vineGeometry(f) {
+  const s = sheet(f);
+  for (let i = 0; i < 3; i++) {
+    const angle = i*turn, h = 6.3 - i*.91;
+    const joint = radial(angle, 1.76 + .37*i, h);
+    f.rod([0,h-.93,0],joint.toArray(),.118,.048,0x513c21,4);
+    for (let j = 0; j < 3; j++) {
+      const origin = joint.clone().lerp(new V(0,h-.93,0),j*.13);
+      const drop = h * (.49 + .37*sin(2.8+i*5+j*4)**2);
+      let prev = origin;
+      for (let k = 1; k <= 6; k++) {
+        const t = k/6, phase = i*4+j*2+k*.71;
+        const next = origin.clone().add(radial(phase,t*(.19+.067*j),-drop*t));
+        f.rod(prev.toArray(),next.toArray(),.043-.024*t,.038-.023*t,j ? 0x465123 : 0x637033,3);
+        if (j !== 2 && k%2) {
+          frond(s,twig,prev,phase,.44+.21*t,-.71, .33, .37, k < 3 ? 0x657d37 : 0x839b52,2);
+        }
+        prev = next;
+      }
+    }
+    // Lower rosettes live on the bark, well below the main crown.
+    const base = radial(angle - .42,.54,1.44+i*1.13);
+    for (let k = 0; k < 6; k++) {
+      frond(s,fern,base,angle-1.82+k*.52,.94+.4*sin(k*7),.37-.24*k,1.84,.26,
+        k < 2 ? 0x90be58 : 0x408144,3);
+    }
+  }
+  return s.geometry();
+}
+
 export function fernGeometry(f, type) {
   const s = sheet(f);
   if (type === 'lycopod') {
@@ -130,6 +162,17 @@ export function fernGeometry(f, type) {
   } else if (type === 'cycad') {
     f.rod([0, -.23, 0], [0, .58, 0], .26, .19, 0x765137);
     crown(s, new V(0, .56, 0), 1.36, 10, palm, 4);
+  } else if (type === 'fan') {
+    // A low spreading palm, with ragged tips and a second flush of young leaves.
+    const base = new V(0,.27,0);
+    f.rod([0,-.19,0],base.toArray(),.18,.14,0x66482f,5);
+    for (let k = 0; k < 12; k++) {
+      const a = k*turn, age = k/12;
+      const length = .46 + age*1.5 + .18*sin(k*5.8);
+      const rise = 1.72 - 1.95*age + .26*cos(k*3.3);
+      frond(s,k%3 ? palm : fern,base,a,length,rise,.72 + age*2.25,.29+.14*age,
+        [0x9ea94e,0x568336,0x25714b,0x19573a][Math.floor(k/3)],3,.49);
+    }
   } else if (type === 'grass') {
     for (let i = 0; i < 3; i++) {
       const a = i * turn;

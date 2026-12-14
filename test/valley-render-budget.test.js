@@ -49,6 +49,7 @@ test('manual quality keeps the chosen buffer and detail despite slow or fast sam
     ['low', 0.72],
     ['high', 1.65],
     ['ultra', 2],
+    ['cinematic', 2],
   ]) {
     const budget = renderBudget(1728, 1152, 2, preset, true);
     for (const fps of [14, 90]) {
@@ -57,4 +58,21 @@ test('manual quality keeps the chosen buffer and detail despite slow or fast sam
       assert.equal(budget.low, preset === 'low');
     }
   }
+});
+
+test('Desktop Auto trades shadow maps for frame rate, while Cinematic stays fixed inside its framebuffer limit', () => {
+  const desktop = renderBudget(1440, 900, 1, 'auto', false);
+  const phone = renderBudget(390, 780, 3, 'auto', true);
+  assert.equal(desktop.detail, 'high');
+  assert.equal(desktop.shadows, true);
+  assert.equal(phone.shadows, false);
+  measure(desktop, 17, 3);
+  assert.equal(desktop.detail, 'low');
+  assert.equal(desktop.shadows, false);
+  measure(desktop, 60, 20);
+  assert.equal(desktop.shadows, true);
+  const cinema = renderBudget(3840, 2160, 2, 'cinematic', false);
+  assert.ok(cinema.scale >= 1 && cinema.scale <= 4096 / 3840);
+  assert.equal(cinema.detail, 'cinematic');
+  assert.equal(cinema.shadows, true);
 });

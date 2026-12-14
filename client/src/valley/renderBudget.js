@@ -6,13 +6,24 @@ export function renderBudget(width, height, dpr, quality, small) {
   const pixels = small ? 1280 * 720 : 2560 * 1440;
   const ceiling = min(dpr, small ? 1.14 : 1.32, sqrt(pixels / (width * height)), 4096 / max(width, height));
   const floor = min(0.61, ceiling * 0.76);
-  const manual = { low: 0.72, high: min(dpr, 1.65), ultra: min(dpr, 2) };
+  const manual = {
+    low: 0.72,
+    high: min(dpr, 1.65),
+    ultra: min(dpr, 2),
+    cinematic: min(dpr, 2.5, sqrt((4096 * 2304) / (width * height)), 5120 / max(width, height)),
+  };
   let frames = 0,
     elapsed = 0,
     fast = 0;
   return {
     scale: manual[quality] ?? (small && dpr > 1 ? min(ceiling, 0.96) : ceiling),
     low: quality === 'low' || (quality === 'auto' && small),
+    get detail() {
+      return quality === 'auto' ? (this.low ? 'low' : 'high') : quality;
+    },
+    get shadows() {
+      return this.detail === 'high' || this.detail === 'ultra' || this.detail === 'cinematic';
+    },
     sample(dt) {
       frames++;
       elapsed += dt;

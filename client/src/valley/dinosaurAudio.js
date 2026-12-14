@@ -1,3 +1,5 @@
+import { behindRidge } from './fieldSounds.js';
+
 // Distance and the camera's right vector set the mix for each new sound.
 // Never schedule an entire pursuit. A miner who shakes the animal hears
 // the last footfall decay, then the quieter calls of the search.
@@ -33,10 +35,12 @@ const calls = {
 
 export function dinosaurSound(tone, noise, play = () => false) {
   const feet = new Map();
-  let foot = 0;
+  let foot = 0,
+    stroke = 0;
   let nextCall = 0,
     nextRoar = 0,
     nextClaw = 0,
+    nextStroke = 0,
     predator,
     biting,
     snapped;
@@ -53,6 +57,10 @@ export function dinosaurSound(tone, noise, play = () => false) {
       return;
     }
     if (d.species === 'spinosaurus' && d.swimming) {
+      // One wake per whole stroke, even when swimming at a sprint.
+      if (t < nextStroke) return;
+      nextStroke = t + 0.7;
+      if (play(stroke++ % 2 ? 'tail' : 'wake', t, 0.24 * gain, pan, 0.88 + Math.random() * 0.24)) return;
       noise(t, 218, 950, 0.56, 0.24 * gain, pan, 0.11);
       noise(t + 0.11, 1530, 279, 0.67, 0.15 * gain, pan);
       return;
@@ -60,8 +68,10 @@ export function dinosaurSound(tone, noise, play = () => false) {
     const huge = d.species === 'brontosaurus' || d.species === 'brachiosaurus';
     const heavy = huge || d.species === 'tyrannosaurus';
     const rate = (huge ? 0.76 : heavy ? 0.94 : 1.1) + Math.random() * 0.1;
-    if (play('step' + (foot++ % 3), t, gain * (huge ? 0.68 : heavy ? 0.51 : 0.36), pan, rate, 720 + 5100 * gain))
-      return;
+    const weight = huge ? 0.68 : heavy ? 0.51 : 0.36;
+    // Leave room between the running footfalls for the bite warning.
+    const impact = gain * weight * (d.targeting && d.mode === 'chase' ? 0.61 : 1);
+    if (play('step' + (foot++ % 3), t, impact, pan, rate, 720 + 5100 * gain)) return;
     if (d.species === 'brontosaurus') {
       // A delayed tremor outlasts the ordinary footfall.
       tone(t + 0.089, 67, 31, 1.54, 0.088 * gain, 'sine', pan, 0.09);
@@ -163,7 +173,8 @@ export function dinosaurSound(tone, noise, play = () => false) {
   return {
     reset() {
       feet.clear();
-      nextCall = nextRoar = nextClaw = 0;
+      foot = stroke = 0;
+      nextCall = nextRoar = nextClaw = nextStroke = 0;
       predator = biting = snapped = undefined;
     },
     ambient(s, p, now, busy) {
@@ -183,11 +194,16 @@ export function dinosaurSound(tone, noise, play = () => false) {
         if (p.dive) continue;
         const reach = d.species === 'brontosaurus' ? 85 : d.species === 'velociraptor' ? 32 : 51;
         if (range < reach && walked >= step && travel > 0) {
-          const weight = d.species === 'parasaurolophus' ? 0.64 : 1;
+          const weight = (d.species === 'parasaurolophus' ? 0.64 : 1) * (behindRidge(p, d) ? 0.36 : 1);
           footfall(d, now, pan, weight * (1 - range / reach) * (busy && !d.targeting ? 0.4 : 1));
         }
-        if (busy || now < nextCall || range > 169 || d.mode === 'leave') continue;
-        call(d, now, pan, 1 / (1 + (range / 81) ** 2));
+        if (busy || d.stalking || d.submerged > 0.6 || now < nextCall || range > 169 || d.mode === 'leave') continue;
+        const volume = (behindRidge(p, d) ? 0.43 : 1) / (1 + (range / 81) ** 2);
+        call(d, now, pan, volume);
+        if (range > 58) {
+          const [name, rate] = calls[d.species];
+          play(name, now + 0.29 + range / 680, 0.072 * volume, -pan * 0.48, rate * 0.97, 680);
+        }
         nextCall = now + (d.mode === 'search' ? 6 : 14) + Math.random() * 6;
       }
     },

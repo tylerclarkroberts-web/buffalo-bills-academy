@@ -5,6 +5,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { disposeTree } from '../client/src/valley/facets.js';
 import { riverLife } from '../client/src/valley/riverLife.js';
+import { brushField } from '../client/src/valley/brushField.js';
 import { makeLandscape } from '../client/src/valley/landscape.js';
 import { blocked, height, waterLevel } from '../server/valley/land.js';
 
@@ -118,13 +119,14 @@ test('switching presets updates water, light and shadow detail without moving th
     ['medium', 1],
     ['high', 2],
     ['ultra', 3],
+    ['cinematic', 4],
     ['auto', 1],
   ]) {
     draw(68, -161, 1, 0.48, 'clear', level === 0, false, 2, { sea: 0.65 }, mode);
     assert.equal(sun.castShadow, level >= 2);
     assert.equal(sun.shadow.map, null);
     if (sun.castShadow) {
-      assert.equal(sun.shadow.mapSize.x, level === 3 ? 2048 : 1024);
+      assert.equal(sun.shadow.mapSize.x, level === 4 ? 4096 : level === 3 ? 2048 : 1024);
       // Stand in for the render target that WebGL creates during the next frame.
       sun.shadow.map = new T.WebGLRenderTarget(sun.shadow.mapSize.x, sun.shadow.mapSize.y);
       sun.shadow.map.addEventListener('dispose', () => releasedMaps++);
@@ -147,7 +149,7 @@ test('switching presets updates water, light and shadow detail without moving th
     masks ??= shader.uniforms.sediment.value;
     assert.equal(shader.uniforms.sediment.value, masks);
   }
-  assert.equal(releasedMaps, 2, 'release the old shadow map on resize and on return to auto');
+  assert.equal(releasedMaps, 3, 'release the old shadow map on resize and on return to auto');
   let freed = false;
   masks.addEventListener('dispose', () => {
     freed = true;
@@ -164,6 +166,8 @@ test('shared foliage, clouds and bank reflections follow the scene lifetime and 
   assert.ok(atlas.isDataTexture);
   for (const name of [
     'treeFern',
+    'fan',
+    'vine',
     'fern',
     'cycad',
     'grass',
@@ -231,4 +235,83 @@ test('adjacent ground tiles share unit normals all the way across the river seam
     assert.deepEqual(a, b);
   }
   disposeTree(scene);
+});
+
+test('moon, sun, rain and the ground share a direction and respect quiet and low-detail settings', () => {
+  const scene = new T.Scene();
+  const draw = makeLandscape(scene);
+  const sky = scene.getObjectByName('Valley sky').material.uniforms;
+  const sun = scene.getObjectByName('Valley sunlight');
+  const haze = scene.getObjectByName('Canopy light and valley mist');
+  const update = (day, storm = false, low = false) =>
+    draw(
+      -160,
+      140,
+      7,
+      day,
+      storm ? 'storm' : 'clear',
+      low,
+      low,
+      1,
+      { gale: storm ? 1 : 0, flash: storm ? 1 : 0 },
+      low ? 'low' : 'cinematic'
+    );
+  update(0.47);
+  const noon = sun.intensity;
+  assert.ok(haze.visible && haze.geometry.instanceCount > 0);
+  assert.equal(haze.material.uniforms.sun, sky.sun);
+  assert.ok(scene.getObjectByName('vine').count > 0);
+  assert.ok(scene.getObjectByName('fan').count > 0);
+  assert.ok(scene.getObjectByName('rock').material.isMeshStandardMaterial);
+  const tile = scene.children.find((mesh) => mesh.geometry?.userData.wet);
+  assert.ok(tile.material.isMeshStandardMaterial);
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' };
+  tile.material.onBeforeCompile(shader);
+  const { rootMap, rainfall } = shader.uniforms;
+  assert.ok(rootMap.value.image.data.some((byte) => byte > 100));
+  assert.equal(tile.children[0].material.uniforms.rainfall, rainfall);
+  assert.equal(rainfall.value, 0);
+  const version = rootMap.value.version;
+  update(0.87);
+  assert.ok(sun.intensity > 0 && sun.intensity < noon * 0.4);
+  assert.ok(sky.sun.value.distanceTo(sky.moon.value) < 1e-6);
+  assert.equal(rootMap.value.version, version, 'weather and light changes do not rebuild the contact map');
+  update(0.5, true, true);
+  assert.equal(rainfall.value, 1);
+  assert.equal(sky.clock.value, 0);
+  assert.ok(sun.intensity < noon * 0.3, 'reduced motion suppresses lightning');
+  assert.equal(haze.visible, false);
+  let released = 0;
+  rootMap.value.addEventListener('dispose', () => released++);
+  disposeTree(scene);
+  assert.equal(released, 1);
+});
+
+test('grounded animals bend foliage and leave a recovering trail, with no stale footprints after a teleport', () => {
+  const field = brushField();
+  const { width, data } = field.texture.image;
+  const pressure = (x) => data[((2 * x + width) % width) * 4 + 2];
+  const state = {
+    me: 'miner',
+    players: [{ id: 'miner', x: 0, z: 0, partner: { x: 4, z: 0, hp: 3 } }],
+    wilds: [
+      { x: -4, z: 0 },
+      { x: 7, z: 0, altitude: 3 },
+    ],
+    dinosaurs: [
+      { x: 12, z: 0, species: 'brontosaurus' },
+      { x: -12, z: 0, species: 'spinosaurus', swimming: true },
+    ],
+  };
+  field.update(0, 0, 0.1, state, false);
+  for (const x of [0, 4, -4, 12]) assert.equal(pressure(x), 255);
+  for (const x of [7, -12]) assert.equal(pressure(x), 0);
+  assert.ok(pressure(14) > 0);
+  field.update(0, 0, 0.5, {}, false);
+  assert.ok(pressure(4) > 0 && pressure(4) < pressure(12) && pressure(12) < 255);
+  field.update(50, 0, 0.05, {}, false);
+  assert.equal(pressure(12), 0);
+  field.update(50, 0, 0.05, {}, true);
+  assert.ok(data.every((v) => !v));
+  field.texture.dispose();
 });

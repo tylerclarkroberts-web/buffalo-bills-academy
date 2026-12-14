@@ -543,7 +543,7 @@ function limbs(f, root, form) {
   return { legs, arms };
 }
 
-function stride(leg, cycle, pace, drive, run, bob) {
+function stride(leg, cycle, pace, drive, run, bob, favor) {
   const { hip, knee, ankle, upper, lower, start, end, rise, reach, front } = leg;
   const t = (cycle + leg.phase) % 1;
   const stance = 0.6 - 0.26 * run;
@@ -551,7 +551,7 @@ function stride(leg, cycle, pace, drive, run, bob) {
   const swing = max(0, (t - stance) / (1 - stance));
   const lift = sin(PI * swing) ** 2;
   const offset = t < stance ? stance * 0.5 - t : -0.5 * stance * cos(PI * swing);
-  const down = rise + bob - rise * drive * lift * (0.18 + 0.09 * run);
+  const down = rise + bob - rise * (drive * lift * (0.18 + 0.09 * run) + favor * 0.106);
   const forward = reach + offset * pace * drive;
   const d = min(upper + lower - 0.0001, hypot(down, forward));
   const angle = atan2(forward, down);
@@ -582,6 +582,100 @@ export async function loadDinosaurModels(load = (url) => new GLTFLoader().loadAs
     library(load, new URL('./assets/dinosaur-bodies.glb', import.meta.url), bodies),
   ]);
   return Object.assign({}, ...parts);
+}
+
+// Iris centres in skull-local coordinates from valley-dinosaur-heads.py.
+// Each pair of eyelids uses a single scale joint, including after refinement.
+const eyes = {
+  tyrannosaurus: [0.531, 0.29, 0.559],
+  spinosaurus: [0.433, 0.216, 0.414],
+  velociraptor: [0.391, 0.189, 0.418],
+  triceratops: [0.585, 0.143, 0.502],
+  brachiosaurus: [0.442, 0.176, 0.421],
+  parasaurolophus: [0.349, 0.196, 0.439],
+  brontosaurus: [0.461, 0.207, 0.45],
+};
+function details(f, species, head, jaw, root) {
+  const form = forms[species],
+    size = form.head;
+  const { y, z } = head.userData.pivot;
+  const [xEye, yEye, zEye] = eyes[species];
+  const lids = f.joint(0, y + yEye * size, z + zEye * size, head);
+  const saliva =
+    form.legs.length === 1 &&
+    f.joint(0, jaw.userData.pivot.y - 0.16 * size, z + (species === 'spinosaurus' ? 1.75 : 1.19) * size, jaw);
+  lids.name = 'Eyelids';
+  if (saliva) saliva.name = 'Saliva';
+  const paint = (geo) => {
+    geo.bind(lids);
+    const eye = lids.userData.pivot;
+    for (const side of sides)
+      geo.oval(
+        side * xEye * size,
+        eye.y,
+        eye.z + 0.042 * size,
+        0.153 * size,
+        0.151 * size,
+        0.177 * size,
+        form.color[0],
+        9,
+        5
+      );
+    if (saliva) {
+      geo.bind(saliva);
+      const lip = saliva.userData.pivot;
+      for (const side of sides) {
+        const x = side * 0.119 * size,
+          length = (side < 0 ? 0.49 : 0.34) * size;
+        geo.rod([x, lip.y, lip.z], [x, lip.y - length, lip.z], 0.012 * size, 0.006 * size, 0xadc9ba);
+        geo.oval(x, lip.y - length, lip.z, 0.014 * size, 0.024 * size, 0.014 * size, 0xe0f6e5, 5, 3);
+      }
+    }
+  };
+  paint(f);
+  const joints = f.bones;
+  return {
+    refine(geo) {
+      geo.bones = joints;
+      paint(geo);
+      // Two asymmetric ticks ride the ribs in the detailed mesh.
+      geo.bind(root);
+      const [z, y, width, depth] = form.body[7];
+      for (const side of sides) {
+        const r = (side === 1 ? 0.111 : 0.079) * size;
+        const x = side * 0.955 * width,
+          h = y + 0.307 * depth;
+        geo.oval(x, h, z, r * 0.84, r, r * 1.23, 0x8e3424);
+        geo.oval(x + side * 0.1 * r, h, z + r, r * 0.7, r * 0.68, r * 0.72, ink, 6, 4);
+        geo.oval(x + side * 0.75 * r, h + 0.25 * r, z, r * 0.11, r * 0.26, r * 0.59, 0xe69341, 5, 3);
+        for (const dir of sides)
+          for (let i = 0; i < 4; i++) {
+            const joint = z + r * (i * 0.51 - 0.62),
+              bend = joint + r * (i - 1.3) * 0.49;
+            geo.rod([x, h, joint], [x + side * 0.41 * r, h + dir * 1.18 * r, bend], r * 0.15, r * 0.1, ink, 4);
+            geo.rod(
+              [x + side * 0.41 * r, h + dir * 1.18 * r, bend],
+              [x - side * 0.53 * r, h + dir * 1.64 * r, bend],
+              r * 0.1,
+              r * 0.024,
+              ink,
+              4
+            );
+          }
+      }
+    },
+    pose(time, state, reduced, feeding) {
+      const phase = time + (state.id?.charCodeAt(state.id.length - 1) || 0) * 0.71;
+      const blink = reduced ? 0 : clamp(1 - Math.abs((phase % 4.93) - 0.16) * 7.75);
+      lids.scale.y = 0.002 + 0.998 * blink;
+      lids.position.y = (yEye + 0.159 * (1 - blink)) * size;
+      if (!saliva) return;
+      const wet = state.mode === 'stalk' || state.mode === 'chase' || state.mode === 'alert' || feeding > 0.4;
+      const length = wet ? (reduced ? 0.58 : 0.73 + 0.21 * sin(phase * 4.2)) : 0.001;
+      saliva.scale.set(wet ? 1 : 0.001, length, 1);
+      saliva.rotation.x = -jaw.rotation.x - head.rotation.x + (wet && !reduced ? 0.07 * sin(phase * 4.8) : 0);
+    },
+  };
 }
 
 export function makeDinosaur(species) {
@@ -622,6 +716,7 @@ export function makeDinosaur(species) {
   f.oval(0, body[0][1], body[0][0], 0.047, 0.051, 0.07, form.color[0], 6, 4);
   const { head, jaw } = skull(f, bones.at(-1), species, form);
   const { legs, arms } = limbs(f, root, form);
+  const detailPose = details(f, species, head, jaw, root);
   const mesh = f.rig();
   mesh.name = species;
   mesh.castShadow = mesh.receiveShadow = true;
@@ -629,6 +724,9 @@ export function makeDinosaur(species) {
     drive = 0,
     graze = 0,
     alert = 0,
+    smelling = 0,
+    feeding = 0,
+    stalking = 0,
     run = 0,
     lunge = 0,
     paddle = 0,
@@ -654,6 +752,7 @@ export function makeDinosaur(species) {
         part(name + 'Knee', knee);
         part(name + 'Foot', ankle);
       }
+      detailPose.refine(detail);
       const geometry = detail.geometry();
       mesh.geometry.dispose();
       mesh.geometry = geometry;
@@ -666,6 +765,9 @@ export function makeDinosaur(species) {
       run += ((hunter ? clamp((speed - 4) / 6) : 0) - run) * ease;
       graze += ((mode === 'graze' ? 1 : 0) - graze) * (1 - Math.exp(-dt * 2.8));
       alert += ((mode === 'alert' ? 1 : 0) - alert) * ease;
+      smelling += ((mode === 'search' || mode === 'investigate' ? 1 : 0) - smelling) * ease;
+      feeding += ((mode === 'feed' ? 1 : 0) - feeding) * ease;
+      stalking += ((mode === 'stalk' ? 1 : 0) - stalking) * ease;
       const pace = form.stride + run * (raptor ? 1.21 : 5);
       cycle = (cycle + (dt * max(0, speed)) / pace) % 1;
       const phase = cycle * 2 * PI;
@@ -696,15 +798,23 @@ export function makeDinosaur(species) {
       // Counter-rotate the hips to keep the feet planted as the muzzle drops.
       // A swimmer reaches across the water without burying its head.
       const pitch = spino ? (swim ? 0.035 : 0.142) : raptor ? 0.18 : 0.26;
-      const lean = pitch * lunge + 0.11 * crouch - 0.15 * leap;
+      const tug = reduced ? 0 : feeding * clamp(2 * Math.sin(time * 3.8) - 1);
+      const lean = pitch * (lunge + feeding - 0.56 * tug + 0.43 * smelling) + 0.11 * crouch - 0.15 * leap;
       root.rotation.x = lean;
-      const bob = -height * 0.013 * moving * (1 + nod) - (raptor ? 0.09 : 0.18) * lunge - 0.2 * crouch;
+      // Dip on the injured hind side and lift that foot prematurely.
+      const limp = state.wounded ? moving * clamp(0.5 - 0.62 * sin(phase)) : 0;
+      const bob =
+        -height * 0.009 * limp -
+        height * 0.013 * moving * (1 + nod) -
+        (raptor ? 0.09 : 0.18) * (lunge + feeding) -
+        0.2 * crouch -
+        (raptor ? 0.12 : 0.06) * stalking;
       root.position.y = root.userData.pivot.y + bob + 0.61 * leap;
-      root.position.x = height * 0.005 * moving * sin(phase);
+      root.position.x = height * (0.005 * moving * sin(phase) - 0.008 * limp);
       const idle = reduced ? 0 : 1;
-      const turn = (mode === 'search' ? 0.29 : 0.12) * sin(time * 1.42) * (1 - drive) * idle;
+      const turn = idle * ((0.12 + 0.17 * smelling) * sin(time * 1.42) * (1 - drive) + 0.13 * tug * sin(time * 8));
       for (const leg of legs) {
-        stride(leg, cycle, pace, drive, run, bob);
+        stride(leg, cycle, pace, drive, run, bob, !leg.front && leg.s > 0 ? limp : 0);
         leg.hip.rotation.x -= lean;
         if (swim) {
           leg.hip.rotation.x = 0.48 + 0.19 * leg.s * idle * sin(time * 4);
@@ -730,19 +840,27 @@ export function makeDinosaur(species) {
       const lowering = (bronto ? 0.71 : giant ? 0.32 : species === 'triceratops' ? 0.45 : 1.44) * graze;
       const sway = 0.032 * idle * sin(time * 1.87) + 0.072 * moving * nod;
       const bend = spino ? (swim ? 0.12 : 0.41) : raptor ? 0.29 : 0.61;
-      const dip = run * (spino ? 0.19 : 0.34) * (1 - swim);
+      const scent = smelling * (0.62 + 0.08 * idle * sin(time * 6.3));
+      const dip =
+        run * (spino ? 0.19 : 0.34) * (1 - swim) +
+        stalking * 0.26 +
+        (swim ? 0.14 : spino ? 0.29 : 0.72) * (scent + feeding - 0.65 * tug);
       neck.forEach((bone, i) => {
         bone.rotation.y = (turn + 0.064 * moving * cos(phase - 0.38 * i)) / neck.length;
         bone.rotation.x = (sway + lowering - 0.23 * alert + dip * (1 - lunge) + bend * lunge) / neck.length;
       });
       head.rotation.x =
         (giant ? 0.11 : -0.29) * lowering + 0.064 * idle * graze * sin(time * 4.4) - 0.23 * lunge - 0.18 * alert;
+      head.rotation.x += 0.16 * scent - 0.18 * tug;
       head.rotation.y = turn;
       head.rotation.z = 0.063 * idle * sin(time * 1.7) * (1 - drive);
       const snap = clamp(bite * 3) * clamp((0.95 - bite) * (raptor ? 9 : 5));
       jaw.rotation.x = hunter
         ? 0.11 + 0.67 * alert + 0.12 * run + 0.59 * snap + 0.041 * idle * sin(time * 5)
         : 0.028 + 0.079 * graze * (0.5 + 0.5 * idle * sin(time * 5.7));
+      jaw.rotation.x += feeding * (0.21 + 0.17 * idle * sin(time * 7.6)) - 0.088 * tug;
+      if (mode === 'listen') head.rotation.z += 0.17;
+      detailPose.pose(time, state, reduced, feeding);
       if (meal) {
         head.rotation.set(-0.23 * lunge - 0.56 * meal.tip, meal.shake, -0.46 * meal.shake);
         for (const bone of neck) {

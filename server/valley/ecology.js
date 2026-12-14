@@ -85,9 +85,19 @@ export class Ecology {
   remains(p, t) {
     const sites = [];
     for (const meal of this.scraps.values()) {
-      if (meal.kind && meal.until > t && distance(p, meal) < 55) sites.push({ kind: meal.kind, x: meal.x, z: meal.z });
+      if (meal.kind && meal.kind !== 'carrion' && meal.until > t && distance(p, meal) < 55) sites.push({ kind: meal.kind, x: meal.x, z: meal.z });
     }
     return sites;
+  }
+
+  // Use the existing foraging rules. Put out one tiny scrap at a time
+  // so a body can't hold every scavenger there or outrank an active hunt.
+  scavenge(sites, t) {
+    for (const site of sites) {
+      const age = Math.floor(t - site.at);
+      if (age < 8 || age % 35 !== 8 || site.water || site.until - t < 25) continue;
+      this.scraps.set(site.id, { x: site.x, z: site.z, kind: 'carrion', until: t + 21 });
+    }
   }
 
   // Refresh neighbours once a second, only in occupied patches. Limit

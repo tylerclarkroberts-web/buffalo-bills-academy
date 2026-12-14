@@ -38,6 +38,10 @@ export const dinosaurs = {
     note: 'I counted the teeth twice. I would like to be transferred to payroll.',
   },
 };
+// Only a beam aimed at a creature can give you away. Line of sight,
+// darkness and species-specific cover are checked by the caller.
+export const lampReaches = (p, a) =>
+  p.lamp && distance(p, a) <= 35 && Math.cos(p.yaw - Math.atan2(a.x - p.x, p.z - a.z)) >= Math.cos(Math.PI / 6);
 export const predator = 'tyrannosaurus';
 export const isPredator = (species) => !!dinosaurs[species]?.predator;
 

@@ -11,7 +11,7 @@ const intervals = {
   uniontick: [62, 57],
 };
 
-export function encounterSound() {
+export function encounterSound(play = () => false) {
   const last = new Map();
   let count;
   return (s, p, now, tone, noise, bell) => {
@@ -49,16 +49,17 @@ export function encounterSound() {
         case 'call':
         case 'song':
         case 'trill': {
-          const gain = event === 'call' ? 0.056 * (1 - d / 140) : 0.053;
+          const gain = event === 'call' ? 0.056 * Math.max(0, 1 - d / 140) : 0.053;
           for (let i = 0; i < (event === 'trill' ? 5 : 2); i++) {
             const t = now + i * (event === 'trill' ? 0.087 : 0.34);
             tone(t, 1710, 1480 + 165 * (i % 2), 0.18, gain, 'triangle', pan);
-            noise(t, 3560, 2090, 0.15, gain * 1.25, pan);
+            if (!play('chirp', t, gain * 2, pan, i % 2 ? 1.12 : 1)) noise(t, 3560, 2090, 0.15, gain * 1.25, pan);
           }
           break;
         }
         case 'breach':
         case 'snap':
+          if (event === 'snap') play('claw', now + 0.21, 0.36, pan);
           noise(now, 240, 1770, 0.54, 0.21, pan, 0.17);
           tone(now + 0.21, 180, 421, 0.12, 0.085, 'sine', pan);
           break;

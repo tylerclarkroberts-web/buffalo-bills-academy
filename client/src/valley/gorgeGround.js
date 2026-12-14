@@ -109,14 +109,23 @@ export function gorgeGround(material, water) {
     shader.uniforms.sediment = { value: tile };
     shader.uniforms.tide = water.sea;
     shader.uniforms.riverDetail = water.quality;
+    shader.uniforms.rainfall = water.rainfall;
+    shader.uniforms.soilDay = water.daylight;
+    shader.uniforms.soilSky = water.skyTop;
+    shader.uniforms.soilClock = water.clock;
+    shader.uniforms.soilNoise = water.cloudMap;
     shader.fragmentShader =
       `
       uniform sampler2D sediment;
-      uniform float tide, riverDetail;
+      uniform float tide, riverDetail, rainfall, soilDay, soilClock;
+      uniform vec3 soilSky;
+      uniform vec2 rootOrigin;
+      uniform sampler2D rootMap, soilNoise;
     ` +
-      shader.fragmentShader.replace(
-        '#include <normal_fragment_maps>',
-        `
+      shader.fragmentShader
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
       #include <normal_fragment_maps>
       vec2 bank = groundPoint.xz;
       float dist = length(vViewPosition);
@@ -155,32 +164,76 @@ export function gorgeGround(material, water) {
         * (1. - salt) * wild * (1. - outer * .7);
       float plates = mix(scree.b, soil.b, .65);
       float gravel = (scree.g - .5) * (.67 + .38 * sand + .85 * rubble) + (soil.g - .5) * (.99 * rubble);
-      float leaves = (soil.a - .5) * (.12 + .65 * wild + .87 * forest) * (1. - sand) * (1. - rock);
-      float fractures = (plates - .5) * (.24 + .4 * iron + 1.14 * rock + .79 * salt);
+      float leaves = (soil.a - .5) * (.32 + .85 * wild + 1.25 * forest) * (1. - sand) * (1. - rock);
+      float fractures = (plates - .5) * (.43 + .48 * iron + 1.14 * rock + .79 * salt);
       vec3 clay = diffuseColor.rgb;
-      clay *= mix(vec3(.64,.58,.56), vec3(1.17,1.21,1.14), smoothstep(.24,.76,earth));
+      clay *= mix(vec3(.46,.42,.37), vec3(1.27,1.31,1.15), smoothstep(.25,.73,earth));
+      float mulch = smoothstep(.36,.64,broad.r - .32*(scree.b-.5) + .61*flecks);
+      clay *= mix(vec3(.85,.68,.52), vec3(1.16,1.13,1.09),mulch);
       clay *= 1. - ironBand * .28;
       clay = mix(clay, vec3(.106,.158,.044) * (earth + .43), moss * .83);
       clay = mix(clay, clay * vec3(.74,.82,.92) + vec3(.044,.03,.031), rock * .8);
       clay *= 1. - .48 * wet * smoothstep(-.47,.0,y);
-      clay *= max(.42, 1. + reach * (.46 * flecks + gravel + fractures + .36 * (grit.b - .5)));
+      clay *= max(.29, 1. + reach * (.77 * flecks + gravel*1.34 + fractures + .38 * (grit.b - .5)));
       clay *= mix(vec3(1.), vec3(2.42,1.08,.58), max(0.,leaves) * reach);
       diffuseColor.rgb = clay * (1. + leaves * reach);
+
+      // The fine footprint map stays registered to each stem. Fade it before
+      // either its edge or the compact foliage cut, even between batch rebuilds.
+      vec2 local = bank - rootOrigin;
+      float contact = texture2D(rootMap, (local*4. + .5)/384.).r;
+      float radius = length(local - 48.);
+      diffuseColor.rgb *= 1. - contact * (1.-smoothstep(15.,22.+min(riverDetail,1.)*9.,radius));
+
+      // Pores in the clay fill first. Flat hollows reflect sky long before the
+      // neighbouring gravel, while the river leaves a slick strip at all tides.
+      float hollows = 1.-smoothstep(.28,.59,earth + .23*flecks + .21*gravel);
+      float glaze = max(wet, rainfall*(.41+.59*hollows)*(1.-smoothstep(.05,.34,slope)));
+      roughnessFactor = mix(.88+.1*flecks,.23+.16*gravel,glaze);
+      diffuseColor.rgb *= 1. - .32 * rainfall * (.42+.58*hollows);
+      if (riverDetail > .5) {
+        vec4 clouds = texture2D(soilNoise,bank*.0034 + soilClock*vec2(.0017,.00054));
+        diffuseColor.rgb *= .68 + .37*smoothstep(.18,.7,clouds.r);
+      }
 
       // Derivatives yield a surface gradient in view space. Match the
       // height to the real metre scale, leaving the collision mesh untouched.
       if (riverDetail > .5) {
         float relief = reach * (.022 * earth + .012 * flecks + .024 * gravel
           + .067 * fractures + .012 * leaves + .005 * grit.b - .009 * ironBand);
+        if (riverDetail > 3.5) {
+          vec4 flint = texture2D(sediment,(bank+grit.rr*.011)*.84);
+          relief += reach * .006 * (flint.b + flint.r);
+          diffuseColor.rgb *= 1. + reach * (.32*(flint.r-.5)+.13*(flint.b-.5));
+        }
         vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
         vec3 across = cross(dy, normal), down = cross(normal, dx);
         float det = dot(dx, across);
         vec3 bump = dFdx(relief) * across + dFdy(relief) * down;
         // Suppress sparkle when an entire pebble fits inside a pixel.
         bump *= sign(det) / max(abs(det), .0000001);
-        normal = normalize(normal - bump * inversesqrt(1. + 10. * dot(bump, bump)));
+        normal = normalize(normal - bump * (1.-glaze*.46) * inversesqrt(1. + 6. * dot(bump, bump)));
       }
     `
-      );
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+        vec3 eye = normalize(vViewPosition);
+        float fresnel = pow(1.-clamp(dot(normal,eye),0.,1.),3.);
+        outgoingLight += (soilSky + vec3(.03,.044,.055)) * glaze * (.045 + .74*fresnel);
+
+        // The two work lamps and the eight survey posts cast warm pools on
+        // the station floor. No extra scene lights or per-object shader variants.
+        if (soilDay < 1. && dot(bank,bank) < 27.*27.) {
+          vec2 localLamp = vec2(abs(bank.x)-5.1,bank.y-2.);
+          vec2 octant = abs(bank);
+          vec2 pole = vec2(max(octant.x,octant.y),min(octant.x,octant.y)) - vec2(17.55,7.27);
+          float pool = exp(-.092*dot(localLamp,localLamp)) + .71*exp(-.115*dot(pole,pole));
+          outgoingLight += diffuseColor.rgb * vec3(.89,.43,.135) * pool * (1.-soilDay);
+        }
+        #include <opaque_fragment>
+      `
+        );
   };
 }

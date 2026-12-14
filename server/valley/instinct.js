@@ -1,5 +1,6 @@
 // The journal and the simulation share the same field notes. Bait
 // preferences describe how these creatures act in the valley.
+import { lampReaches, nearbyHide } from './dinosaurField.js';
 import { species } from './catalog.js';
 import { blocked, clearLine, distance, inCamp } from './land.js';
 
@@ -154,7 +155,8 @@ export function instinct(w, nearby, t, walk, sky = {}, eating = false) {
     // A downpour masks footsteps. Existing aggro and the boot are unaffected.
     const sprint = p.acid || p.haul?.length ? 2.15 : 1.6;
     const noise = (p.running ? sprint : p.sneaking ? 0.42 : 1) * (1 - (sky.gale || 0) * 0.32);
-    const d = distance(guard ? home : w, p) / noise;
+    const lit = nightHunter && lampReaches(p, w) && !(p.sneaking && nearbyHide(p));
+    const d = distance(guard ? home : w, p) / (lit ? Math.max(1.5, noise) : noise);
     if (p.safe || d > range || distance(home, p) > leash) continue;
     // A quiet observer nearby cannot mask another miner's sprint.
     const priority = kind === 'shy' && !p.running ? range + 1 + d : d;

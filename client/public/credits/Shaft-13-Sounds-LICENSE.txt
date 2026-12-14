@@ -1,5 +1,20 @@
 Shaft 13 • The Early Shift
 
+The distorted Foreman line was synthesized offline with eSpeak NG and mixed
+with the girder recording. No speech service or microphone is used in play.
+
+shaft-session.mp3 contains edited excerpts of six Suno generations supplied
+by the player for Shaft 13. These are separate from the CC0 sources below.
+Music: The Last Breath, Stumbling Flight, First Acid Keeps Figures Right.
+Effects: T. Rex Breathing And Sniffing The Air, Giant Spider Scraping Its
+Claws Across Silk, Spinosaurus Moving Beneath The Water. Additional foley
+layers use fragments of those effects and original synthesis.
+
+shaft-field.mp3 contains edited excerpts of five more player-supplied
+Suno recordings. The music is A Fifth of Dust and Fragile Low D. The
+field recordings are the night swamp, rain under tropical leaves and
+daylight forest canopy. These clips are also separate from the CC0 list.
+
 The recordings below were released under Creative Commons Zero 1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 

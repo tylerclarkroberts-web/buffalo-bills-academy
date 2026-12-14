@@ -43,6 +43,8 @@ import { diveAction, diveStep } from './diving.js';
 import { Ecology } from './ecology.js';
 import { herdSite } from './territories.js';
 import { DinosaurVisits } from './dinosaurs.js';
+import { haunts } from './haunts.js';
+import { lampSeconds, switchLamp, drainLamp, restoreSites, leaveSite, preyFor, carrion, TimeSlips } from './nightShift.js';
 import { FaunVisit } from './visitor.js';
 import { burnMiner } from './lava.js';
 import { duration as sightingDuration } from './sightings.js';
@@ -169,6 +171,8 @@ export function enter(id, name, fighter, slot, time) {
     dodge: 0,
     hurt: 0,
     timers: {},
+    lamp: false,
+    battery: lampSeconds,
     notice: 'Follow the walking boot.',
     noticeAt: time,
     run: randomUUID(),
@@ -302,7 +306,17 @@ const seepSites = regions.map((_, area) => {
 });
 function seep(area, nodes) {
   const sites = seepSites[area];
+  // Favour the ribs without increasing the number of canisters or
+  // disturbing a bottled seep's shared twenty-minute cooldown.
+  const orchard = haunts.find((site) => site.id === 'orchard' && site.area === area);
   const start = randomInt(sites.length);
+  if (orchard && randomInt(2)) {
+    for (let i = 0; i < sites.length; i++) {
+      const site = sites[(start + i) % sites.length];
+      if (distance(site, orchard) < orchard.radius &&
+          !nodes.some((n) => distance(n, site) < (n.kind === 'acid' ? 75 : 9))) return site;
+    }
+  }
   for (let i = 0; i < sites.length; i++) {
     const site = sites[(start + i) % sites.length];
     if (!nodes.some((n) => distance(n, site) < (n.kind === 'acid' ? 75 : 9))) return site;
@@ -379,10 +393,12 @@ export class World {
     this.frame = 0;
     this.ecology = new Ecology();
     this.visitor = new FaunVisit();
+    this.slips = new TimeSlips();
     this.dinosaurs = new DinosaurVisits();
     this.swept = new Set();
     this.walk = (a, b, speed, stop) => walk(a, b, speed, stop, this.sky.sea);
     this.clock();
+    restoreSites(doc, this.t);
     // Old shorelines may now be underwater. Rescue positions in place without
     // respawning a creature, rolling a new shiny, or banking someone's pack.
     if (doc.version < 3) {
@@ -474,6 +490,8 @@ export class World {
     this.supplies = regions.map(() => []);
     for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[region(n.x, n.z)].push(n);
     for (const p of Object.values(doc.runs)) {
+      p.battery ??= lampSeconds;
+      p.lamp ??= false;
       delete p.drill; // A restart cannot finish a timed exercise.
       p.input = p.observation = null;
       p.vx = p.vz = p.speed = 0;
@@ -540,6 +558,7 @@ export class World {
   leave(p, dead = false, cause = 'fall', attacker) {
     if (p.duel) this.endDuel(p, 'Duel interrupted.');
     this.drop(p, dead);
+    if (dead && !p.safe) leaveSite(this.doc, p, 'miner', this.t, this.sky.sea);
     if (dead)
       this.doc.rescues[p.id] = {
         id: p.run,
@@ -818,6 +837,10 @@ export class World {
       h = this.profile(p),
       timers = p.timers;
     const note = (text) => say(p, text, t);
+    if (m.act === 'lamp') {
+      switchLamp(p, t, note);
+      return;
+    }
     if (m.act === 'move') {
       if (![m.x, m.z, m.yaw].every(Number.isFinite)) return;
       const len = Math.max(1, Math.hypot(m.x, m.z));
@@ -1221,6 +1244,8 @@ export class World {
         this.dirty = true;
       }
     }
+    const lampNotice = drainLamp(p, STEP);
+    if (lampNotice) say(p, lampNotice, t);
     if (p.swimming && (!swimming || p.hunt || p.target)) {
       // Choosing to swim is a retreat, just like running out of range.
       this.drop(p);
@@ -1258,7 +1283,7 @@ export class World {
       // Lead the follow point by a fraction of a stride. Otherwise proportional
       // steering leaves the partner several metres behind and off camera at a run.
       const behind = 0.54 - Math.min(10.5, p.speed) * 0.18;
-      const dest = this.dinosaurs.hunting(p) ? {
+      const dest = this.dinosaurs.companion(p, t, this.sky.sea) || (this.dinosaurs.hunting(p) ? {
         x: p.x + 0.97 * Math.cos(heading), z: p.z + 0.97 * Math.sin(heading),
       } : p.drill ? {
         x: p.x + 2.8 * Math.sin(p.yaw) + 1.2 * Math.cos(p.yaw),
@@ -1270,7 +1295,7 @@ export class World {
       }) || {
         x: p.x + 1.72 * Math.cos(heading) - behind * Math.sin(heading),
         z: p.z + 1.72 * Math.sin(heading) + behind * Math.cos(heading),
-      };
+      });
       const goal = blocked(dest.x, dest.z, p.swimming, this.sky.sea) ? p : dest;
       const gap = distance(b, goal);
       const recall = !p.duel && !w?.contest && b.called > t && trained(h, p) > 0 ? 3 : 0;
@@ -1635,6 +1660,17 @@ export class World {
         partnerFlight(p, before, target, this.t, STEP);
       }
     }
+    if (this.carrionTick !== Math.floor(this.t)) {
+      this.carrionTick = Math.floor(this.t);
+      this.doc.sites = this.doc.sites.filter((s) => s.until > this.t);
+      const epoch = Math.floor(this.t / 600);
+      if (this.doc.grazerEpoch !== epoch) {
+        this.doc.grazerEpoch = epoch;
+        const body = carrion(this.t, this.sky.sea);
+        if (body) leaveSite(this.doc, body, 'grazer', this.t, this.sky.sea);
+      }
+      this.ecology.scavenge(this.doc.sites, this.t);
+    }
     this.ecology.survey(this.wilds, players, this.t, this.sky);
     for (const w of this.wilds) this.stepWild(w, players);
     this.ecology.finish(this.t, players, this.sky.sea);
@@ -1650,8 +1686,20 @@ export class World {
         say(p, message, this.t);
         this.dirty = true;
       },
-      this.sky.night
+      this.sky.night,
+      this.doc.sites,
+      (animal) => {
+        const prey = preyFor(animal, this.wilds, players, (miner) => this.profile(miner), this.sky.sea);
+        if (!prey) return;
+        const site = leaveSite(this.doc, prey, 'prey', this.t, this.sky.sea);
+        this.retire(prey);
+        return site;
+      }
     );
+    if (this.frame % 20 === 0) {
+      for (const p of players) if (this.online.has(p.id))
+        this.slips.step(p, this.t, this.sky, this.dinosaurs.view(p, this.t), this.doc.sites);
+    }
     this.visitor.tick(players, this.t, this.sky);
     for (const p of players) {
       if (!this.online.has(p.id)) continue;
@@ -1687,6 +1735,8 @@ export class World {
           speed: q.speed,
           running: q.running,
           sneaking: q.sneaking,
+          lamp: q.lamp || undefined,
+          battery: q === p ? Math.ceil(q.battery ?? lampSeconds) : undefined,
           depth: q.depth,
           swimming: q.swimming || undefined,
           diving: q.diving || undefined,
@@ -1731,6 +1781,7 @@ export class World {
     for (const q of Object.values(this.players))
       if (this.active(q) && q.lure?.until > this.t && near(q.lure)) nodes.push(q.lure);
     const habitats = this.ecology.remains(p, this.t);
+    const slip = !p.safe && !p.hunt && !p.duel && !this.dinosaurs.hunting(p) && this.slips.view(p, this.t);
     const scanning = p.scan > this.t;
     for (const w of this.wilds) {
       if (!w.home || (species[w.species].rank === 3 && !h.tuned)) continue;
@@ -1831,7 +1882,12 @@ export class World {
       me: p.id,
       players,
       plots: layouts,
-      faun: this.visitor.view(p, this.t),
+      faun: slip?.kind === 'ford'
+        ? { ...slip, pace: 0, fade: Math.min(1, this.t - slip.at, slip.until - this.t), wave: null }
+        : this.visitor.view(p, this.t),
+      slip: slip || undefined,
+      instinct: this.dinosaurs.instinct(p, this.t),
+      remains: this.doc.sites.filter((v) => v.until > this.t && distance(v, p) < 75),
       dinosaurs: this.dinosaurs.view(p, this.t),
       habitats,
       broods: this.ecology.sightings.broods.filter(near).map(({ x, z, start }) => ({

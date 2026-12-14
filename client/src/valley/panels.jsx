@@ -1,3 +1,4 @@
+import { haunts } from '../../../server/valley/haunts.js';
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { lavaFlows } from '../../../server/valley/lava.js';
 import { DinoLog } from './DinoLog.jsx';
@@ -229,6 +230,9 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         .map((q) => (
           <circle key={q.id} cx={q.x} cy={q.z} r={unit * 5} fill="#e2afff" />
         ))}
+      {big && haunts.map((site) => (
+        <circle key={site.id} cx={site.x} cy={site.z} r={unit * 2.3} fill="#fce1ac" stroke="#321910" strokeWidth={unit} />
+      ))}
       {big &&
         regions.map((name, i) => (
           <text
@@ -905,6 +909,16 @@ export function Details({
               </div>
               <div>
                 <h2>The Lost Valley</h2>
+                <details className="ev-haunts">
+                  <summary>Landmarks · Set a course</summary>
+                  {haunts.map((site) => (
+                    <div key={site.id}>
+                      <button onClick={() => mark(site.x, site.z)} data-site={site.id}
+                        aria-pressed={h.waypoint?.x === site.x && h.waypoint?.z === site.z}>{site.name}</button>
+                      <small>{site.hint}</small>
+                    </div>
+                  ))}
+                </details>
                 <FieldWeather s={s} forecast={s.safe || h.tier >= 3} />
                 <p>
                   {s.guide && (
@@ -990,6 +1004,9 @@ export function Details({
               <h3>
                 {me.partner.name} · {me.partner.power}
               </h3>
+              <p>
+                Headlamp (P, or F outside combat) · At night a predator can see your light from 35 m. Camp recharges it.
+              </p>
               <p>
                 {powers[me.partner.type]?.[1]} Guard blocks hits for two seconds. Recall brings your partner back to
                 you.

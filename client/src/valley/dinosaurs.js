@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { height, distance, waterLevel } from '../../../server/valley/land.js';
 import { hides, isPredator, shelterRadius } from '../../../server/valley/dinosaurField.js';
+import { animalHide } from './animalHide.js';
 import { Facets, disposeTree } from './facets.js';
 import { fern } from './landscape.js';
 import { loadDinosaurModels, makeDinosaur } from './dinosaurModels.js';
@@ -40,6 +41,46 @@ function cover(scene) {
   };
 }
 
+// The miner's dented lid appears only during their private time slip.
+// Local offsets sit between the horns or just ahead of a crest.
+const crowns = {
+  triceratops: [0.38, 0.695],
+  brachiosaurus: [0.607, 0.563],
+  parasaurolophus: [0.397, 0.524],
+  brontosaurus: [0.635, 0.432],
+};
+function hardHat(species, head) {
+  const f = new Facets();
+  const gold = 0xfbb127,
+    coal = 0x332a26,
+    steel = 0x766957;
+  f.oval(0, 0.015, 0, 0.286, 0.262, 0.292, gold, 16, 10);
+  f.oval(0, 0.058, 0, 0.288, 0.081, 0.298, coal, 16, 6);
+  f.oval(0, 0.057, 0, 0.291, 0.035, 0.3, steel, 16, 6);
+  f.oval(0, 0, 0.042, 0.328, 0.031, 0.392, gold, 18, 6);
+  for (const s of [-1, 0, 1]) f.oval(s * 0.113, 0.119, -0.021, 0.03, 0.164 - Math.abs(s) * 0.028, 0.201, gold, 8, 8);
+  // Press the crown in above the right temple.
+  for (let i = 0; i < f.points.length; i += 3) {
+    const k = Math.max(0, 1 - Math.hypot(f.points[i] + 0.175, f.points[i + 1] - 0.208, f.points[i + 2] - 0.06) / 0.121);
+    f.points[i] += 0.057 * k;
+    f.points[i + 1] -= 0.053 * k;
+  }
+  f.rod([0, 0.132, 0.2], [0, 0.132, 0.332], 0.116, 0.109, coal, 12);
+  f.rod([0, 0.132, 0.329], [0, 0.132, 0.347], 0.092, 0.092, 0xfff3bc, 12);
+  for (const x of [-0.045, 0.045]) f.rod([x, 0.04, 0.351], [x, 0.223, 0.351], 0.009, 0.009, steel);
+  const hat = new T.Mesh(
+    f.geometry(),
+    new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 37 })
+  );
+  hat.name = 'Lost hardhat';
+  const [y, z] = crowns[species];
+  hat.position.set(0, y, z);
+  hat.rotation.set(0.175, -0.21, -0.139);
+  hat.scale.setScalar(1.35);
+  head.add(hat);
+  return hat;
+}
+
 // Dither only the part of a close body between the player and the camera.
 // A twelve-metre animal crossing behind you shouldn't cover the escape route.
 function create(scene, d, me) {
@@ -65,8 +106,9 @@ function create(scene, d, me) {
     `
       );
   };
+  animalHide(mesh, 'dino');
   scene.add(mesh);
-  return { rig, mesh, fade, x: d.x, z: d.z, yaw: d.yaw };
+  return { rig, mesh, fade, dive: d.submerged || 0, x: d.x, z: d.z, yaw: d.yaw };
 }
 
 export function makeVisitors(scene, shadow, miner) {
@@ -113,6 +155,9 @@ export function makeVisitors(scene, shadow, miner) {
       }
       mesh.visible = !!eating || (!hide && (!me.dive || sail) && d.fade > 0);
       if (!mesh.visible) continue;
+      const wearing = s.slip?.kind === 'hat' && s.slip.beast === d.id && !!crowns[d.species];
+      if (wearing) a.hat ??= hardHat(d.species, rig.head);
+      if (a.hat) a.hat.visible = wearing;
       const step = 1 - Math.exp(-dt * 16);
       // The server already rescued the miner. Finish the last pounce from
       // the animal's actual approach, with the two flankers closing behind.
@@ -140,12 +185,32 @@ export function makeVisitors(scene, shadow, miner) {
       const floor = Math.max(y - 0.05, (front + back) * 0.5);
       const water = waterLevel(x, z, s.sea);
       const swim = sail ? Math.max(0, Math.min(1, (water - floor - 0.95) / 1.3)) : 0;
-      const sink = eating && sail ? meal.drag * 1.86 : 0;
+      a.dive += ((d.submerged || 0) - a.dive) * step;
+      const sink = eating && sail ? meal.drag * 1.86 : a.dive;
       mesh.position.set(x, swim ? Math.max(floor, water - 2.35 - sink) : floor, z);
       mesh.rotation.set(-rise * (1 - swim), Math.PI - yaw, tilt * 0.56 * (1 - swim), 'YXZ');
-      if (swim && !reduced && !meal && !me.dive) {
-        const ripple = (now * 0.77) % 1;
+      if (swim && !meal && !me.dive) {
+        const mud = Math.min(1, a.dive * 0.5);
+        const ripple = reduced ? 0.25 : (now * 0.77) % 1;
         marks.ring(x, z, 1.42 + ripple * 2.1, 0.1, 0xb9efdf, swim * (1 - ripple) * d.fade * 0.52);
+        // Suspended silt betrays the animal even with its sail entirely
+        // underwater. Retain a stationary mark for reduced motion.
+        if (mud > 0 && distance(me, d) < 82) {
+          const drift = Math.min(1, pace * 0.5);
+          const alpha = swim * mud * d.fade;
+          marks.ring(x - 1.35 * dx * drift, z - 1.35 * dz * drift, 1.9, 1.88, 0xad8452, alpha * 0.35);
+          if (!reduced && drift > 0.1) {
+            const trail = 1.8 + 2.6 * ripple;
+            marks.ring(
+              x - dx * trail,
+              z - dz * trail,
+              1.7 + 1.3 * ripple,
+              0.22,
+              0xd5b277,
+              alpha * drift * (1 - ripple) * 0.48
+            );
+          }
+        }
       }
       a.fade.value = d.fade;
       mesh.castShadow = d.fade > 0.6 && distance(me, d) < 65;

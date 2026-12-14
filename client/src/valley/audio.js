@@ -1,10 +1,11 @@
+import { fieldSounds, forestSound } from './fieldSounds.js';
 import { nearestPass, traces } from '../../../server/valley/traces.js';
 import { dinosaurSound } from './dinosaurAudio.js';
 import { pursuer } from '../../../server/valley/dinosaurField.js';
 import { encounterSound } from './encounterAudio.js';
 import { preferences } from './preferences.js';
 import { thunderPan, hearsFracture } from './weatherCues.js';
-import { soundBank } from './soundBank.js';
+import { fieldBank, fieldCuts, sessionBank, sessionCuts, soundBank } from './soundBank.js';
 import { underscore } from './score.js';
 import { stepLength } from '../../../server/valley/catalog.js';
 const hz = (key) => 440 * 2 ** ((key - 69) / 12);
@@ -13,9 +14,21 @@ const vary = (low, high) => low + Math.random() * (high - low);
 export function soundscape() {
   let ac, bus, grains, echo;
   const bank = soundBank();
-  const play = (...args) => bank.play(ac, channels[channel], route, ...args);
+  const session = sessionBank();
+  const recordings = fieldBank();
+  const forest = forestSound(recordings);
+  const play = (name, ...args) => {
+    const source = Object.hasOwn(sessionCuts, name) ? session : bank;
+    return source.play(ac, channels[channel], route, name, ...args);
+  };
+  let song,
+    shipments = 0,
+    nextCamp = 0,
+    nextDusk = 0;
+  const field = fieldSounds(tone, noise, play);
+  let depthFilter, scoreLevel;
   let enabled = false;
-  const playEncounter = encounterSound();
+  const playEncounter = encounterSound(play);
   const dinosaurs = dinosaurSound(tone, noise, play);
   let volumes = preferences(),
     channels,
@@ -51,7 +64,7 @@ export function soundscape() {
     }
     enabled = true;
     resume();
-    return bank.load(ctx);
+    return Promise.all([bank.load(ctx), session.load(ctx), recordings.load(ctx)]).then(([ready]) => ready);
   }
   function pause() {
     if (bus) {
@@ -61,8 +74,12 @@ export function soundscape() {
       bus = null;
     }
     echo = null;
+    song = null;
     last = null;
     dinosaurs.reset();
+    field.reset();
+    forest.reset();
+    nextCamp = nextDusk = 0;
     stride = 0;
     beat = nextBeat = nextBed = nextThunder = nextWings = nextCall = 0;
   }
@@ -73,9 +90,13 @@ export function soundscape() {
     bus.gain.value = 1.14;
     bus.connect(ac.destination);
     channels = { music: ac.createGain(), ambient: ac.createGain(), effects: ac.createGain() };
+    depthFilter = ac.createBiquadFilter();
+    depthFilter.frequency.value = 19000;
+    scoreLevel = ac.createGain();
+    scoreLevel.connect(depthFilter).connect(bus);
     for (const [name, node] of Object.entries(channels)) {
       node.gain.value = volumes[name] / 100;
-      node.connect(bus);
+      node.connect(name === 'music' ? scoreLevel : name === 'ambient' ? depthFilter : bus);
     }
     // A single quiet reflection on pitched sounds. Dry transients stay crisp.
     echo = ac.createDelay(1);
@@ -154,12 +175,59 @@ export function soundscape() {
     tone(at + 0.05, 164, 79, 0.15, 0.071 * power, 'triangle');
   }
 
+  // Fade the feature cue alone. Predator warnings stay on the effects bus,
+  // and the normal score can resume immediately after an interrupted escape.
+  function stopSong() {
+    if (!song) return;
+    song.gain.setTargetAtTime(0, ac.currentTime, 0.085);
+    song = null;
+  }
+  function feature(name, at, volume) {
+    stopSong();
+    const fromField = Object.hasOwn(fieldCuts, name);
+    const [, length] = (fromField ? fieldCuts : sessionCuts)[name];
+    function start(level) {
+      level.connect(channels.music);
+      song = { name, gain: level.gain, end: at + length };
+    }
+    (fromField ? recordings : session).play(ac, channels.music, start, name, at, volume);
+  }
+  function score(zone, predator, quiet, underwater) {
+    const now = ac.currentTime;
+    if (song && now >= song.end) song = null;
+    if (predator && !last?.pursued) feature('flight', now + 0.42, 0.37);
+    if (song) {
+      // Arrival, camp music and the freight jingle all belong at the lift.
+      const current =
+        song.name === 'flight' ? predator : song.name === 'dusk' ? zone === 'dusk' && !underwater : zone === 'camp';
+      if (current && !quiet) return;
+      stopSong();
+    }
+    if (quiet) return;
+    // Keep the pauses between phrases. Crossing the camp line or surfacing
+    // should never restart the same tune over and over.
+    if (recordings.ready && zone === 'camp') {
+      if (now >= nextCamp) {
+        feature('camp', now, 0.22);
+        nextCamp = now + vary(95, 135);
+      }
+    } else if (recordings.ready && zone === 'dusk') {
+      if (!underwater && now >= nextDusk) {
+        feature('dusk', now, 0.18);
+        nextDusk = now + vary(62, 100);
+      }
+    } else rhythm(zone);
+  }
   function rhythm(zone) {
     const now = ac.currentTime;
     const interval = 30 / { rail: 64, camp: 48, grass: 47, dusk: 41, hunt: 84, rival: 92 }[zone];
     if (nextBeat < now) nextBeat = now;
     while (nextBeat <= now + 0.23) {
-      underscore(zone, nextBeat, beat++, play, tone, noise);
+      // Long unscored stretches leave the brush and animal calls exposed.
+      if ((zone !== 'grass' && zone !== 'dusk') || beat % 96 < 24) {
+        underscore(zone, nextBeat, beat, play, tone, noise);
+      }
+      beat++;
       nextBeat += interval;
     }
   }
@@ -218,6 +286,8 @@ export function soundscape() {
         stamp(at + 1.56);
         break;
       case 'rift':
+        stopSong();
+        nextCamp = at + 23;
         play('steel', at, 0.3, 0.42, 0.82);
         noise(at, 2940, 110, 1.4, 0.34, 0, 0.43);
         tone(at, hz(62), hz(38), 1.5, 0.118, 'triangle', 0, 0.31);
@@ -230,6 +300,7 @@ export function soundscape() {
         tone(at + 0.18, 360, 167, 0.17, 0.097, 'triangle', 0.34);
         break;
       case 'vista':
+        feature('valley', at, 0.34);
         // Leather-thin wing beats pass close to the camera and recede.
         for (let i = 0; i <= 12; i++) {
           const x = (i - 6) / 6;
@@ -299,6 +370,8 @@ export function soundscape() {
         }
         noise(at + 0.88, 270, 2450, 0.39, 0.12, 0, 0.16);
         stamp(at + 1.18, 1.3);
+        // The lift gets one guaranteed commercial, then occasional reruns.
+        if (shipments++ === 0 || Math.random() < 0.25) feature('advert', at + 1.36, 0.28);
         break;
       case 'caught':
         stamp(at);
@@ -492,18 +565,19 @@ export function soundscape() {
     swell(now + 1.45, 489, 84, 0.4, 0.58);
   }
 
-  function outdoors(s, p, waterDepth, busy) {
+  function outdoors(s, p, waterDepth, busy, quiet) {
     const now = ac.currentTime;
     const storm = s.weather === 'storm';
     const gale = s.gale ?? (storm ? 1 : s.weather === 'rain' ? 0.64 : 0);
     const stream = p.depth > 0 || (!s.safe && p.z < 0 && p.x < 0);
+    const recorded = forest.update(ac, channels.ambient, s, busy, quiet);
     thunder(s, p, now, busy);
     if (!busy && hearsFracture(s, last)) fractureEcho(now);
     if (now >= nextBed) {
       nextBed = now + vary(1.05, 1.27);
-      noise(now, stream ? 1340 : 526, 244, 2.59, stream ? 0.081 : 0.053, 0.38, 0.91);
+      if (!recorded || stream) noise(now, stream ? 1340 : 526, 244, 2.59, stream ? 0.081 : 0.053, 0.38, 0.91);
       if (gale) swell(now, vary(319, 745), 148, 0.23 * gale, vary(-0.74, 0.74));
-      if (storm || s.weather === 'rain') {
+      if (!recorded && (storm || s.weather === 'rain')) {
         swell(now, 3400, 2600, 0.094 * gale, -0.36);
         swell(now + 0.38, 4900, 3480, 0.064 * gale, 0.42);
       }
@@ -539,16 +613,12 @@ export function soundscape() {
         const side = (dx * Math.cos(p.yaw || 0) + dz * Math.sin(p.yaw || 0)) / Math.max(1, Math.hypot(dx, dz));
         const volume = 0.082 * (1 - Math.hypot(dx, dz, flyby.altitude) / 12);
         const broad = flyby.species === 'kalligramma' || flyby.species === 'mazothairos';
-        for (let i = 0; i < 3; i++)
-          noise(
-            now + i * (broad ? 0.15 : 0.085),
-            broad ? 990 : 1720,
-            420,
-            broad ? 0.24 : 0.14,
-            volume,
-            side * 0.8,
-            0.035
-          );
+        for (let i = 0; i < 3; i++) {
+          const at = now + i * (broad ? 0.15 : 0.085);
+          if (!play('flutter', at, volume, side * 0.8, broad ? 0.78 : 1.32)) {
+            noise(at, broad ? 990 : 1720, 420, broad ? 0.24 : 0.14, volume, side * 0.8, 0.035);
+          }
+        }
         nextWings = now + 2.8;
       }
     }
@@ -557,9 +627,7 @@ export function soundscape() {
     const pan = vary(-0.8, 0.8);
     if (busy || storm || s.weather === 'ash' || s.dinosaurs?.length) return;
     if (s.weather === 'rift') swell(now, 243, 65, 0.11, pan);
-    else if (s.night) play('throat', now, 0.095, pan, vary(0.72, 1.25), 720);
-    else if (stream) play('bellow', now, 0.073, pan, 0.9, 1230);
-    else play('answer', now, 0.042, pan, vary(0.79, 1.21), 1790);
+    else if (s.night) swell(now, 530, 142, 0.044, pan);
   }
 
   // React to confirmed contact, catches and banking. Holding a key against
@@ -571,14 +639,21 @@ export function soundscape() {
     const hunter = !s.safe && pursuer(s.dinosaurs);
     const predator = hunter?.mode !== 'search' && hunter;
     const combat = s.hunt || warning || predator;
+    const quiet = !combat && !p.duel && (s.dinosaurs?.some((d) => d.stalking) || s.wilds.some((w) => w.watching));
+    if (!!quiet !== !!last?.quiet) scoreLevel.gain.setTargetAtTime(quiet ? 0 : 1, ac.currentTime, quiet ? 0.48 : 0.7);
+    if (p.dive > 0.2 !== !!last?.underwater)
+      depthFilter.frequency.setTargetAtTime(p.dive > 0.2 ? 420 : 19000, ac.currentTime, 0.12);
     channel = 'music';
-    rhythm(wild?.contest || p.duel ? 'rival' : combat ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass');
+    const zone = wild?.contest || p.duel ? 'rival' : combat ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass';
+    score(zone, predator, quiet, p.dive > 0.2);
     channel = 'ambient';
-    outdoors(s, p, waterDepth, combat || p.duel || p.shark || p.dive);
-    if (!combat && !p.duel) wildlife(s, p, ac.currentTime);
+    outdoors(s, p, waterDepth, combat || p.duel || p.shark || p.dive, quiet);
+    if (!combat && !p.duel && !quiet) wildlife(s, p, ac.currentTime);
+    field.ambient(s, p, ac.currentTime, last, quiet);
     dinosaurs.ambient(s, p, ac.currentTime, combat || p.duel);
     channel = 'effects';
     dinosaurs.danger(predator, p, ac.currentTime, s.dinosaurs);
+    field.effects(s, p, ac.currentTime, last);
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
     const pass = nearestPass(s.time, p);
     if (last) {
@@ -607,13 +682,7 @@ export function soundscape() {
         last.callSlot = pass.slot;
         channel = 'effects';
       }
-      if (s.wilds.some((w) => w.watching) && !last.wilds.some((w) => w.watching)) {
-        // A double scrape before the committed pounce, distinct from the strike cue.
-        for (const offset of [0, 0.18]) {
-          noise(ac.currentTime + offset, 740, 165, 0.23, 0.068);
-          tone(ac.currentTime + offset, 211, 77, 0.19, 0.041, 'triangle');
-        }
-      }
+      field.pounce(s, p, ac.currentTime, last);
       if (p.shark?.at > s.time && p.shark.at !== last.bite) {
         noise(ac.currentTime, 360, 1250, 0.86, 0.062);
         tone(ac.currentTime, 112, 44, 0.94, 0.065, 'triangle');
@@ -636,7 +705,7 @@ export function soundscape() {
       if (last.hunt === s.hunt && wild && wild.hp < last.hpWild) cue('strike');
       if (!last.contest && wild?.contest) cue('rival');
       if (wild?.ready && !last.ready && wild.owner === p.id) cue('found');
-      if (s.haul.length > last.count) cue('caught');
+      if (s.haul.length > last.count && !play('glass', ac.currentTime, 0.5)) cue('caught');
       if (s.fossilAt > last.fossil || s.home?.tier > last.tier) cue('caught');
       if (last.pieces && s.home?.layout.length !== last.pieces) cue('strike');
       if (!last.safe && s.safe && (last.count || last.supplies)) cue('home');
@@ -646,6 +715,11 @@ export function soundscape() {
       time: s.time,
       thunder: s.thunder ?? 0,
       wilds: s.wilds,
+      quiet,
+      pursued: !!predator,
+      lamp: p.lamp,
+      underwater: p.dive > 0.2,
+      animals: s.dinosaurs,
       hello: !!s.faun?.line,
       x: p.x,
       z: p.z,
@@ -682,6 +756,7 @@ export function soundscape() {
     },
     resume,
     pause,
+    stopSong,
     fall,
     tunnel,
     cue,
