@@ -93,7 +93,6 @@ export function tally(p) {
   return materials
     .filter((k) => p.items[k])
     .map((k) => p.items[k] + ' ' + k)
-    .concat(p.charge ? [p.charge + ' charge'] : [])
     .concat(p.acid ? ['First Acid'] : [])
     .join(' · ');
 }

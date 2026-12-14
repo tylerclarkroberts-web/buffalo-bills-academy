@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ROSTER } from '../server/engine/creatures.js';
 import { varietyFor } from '../server/engine/variety.js';
 import { species } from '../server/valley/catalog.js';
 import { disposeTree } from '../client/src/valley/facets.js';
@@ -71,6 +72,29 @@ test('Blender miner, wild encounters and evolved partners keep their pivots and 
     { species: 'pseudocreobotra', evo: 2 },
   ]) {
     checkRig(data.species, makeBug(data), makeBug(data, false, bugs));
+  }
+});
+
+test('walking legs never carry the shell from the opposite side of a bug', async () => {
+  const { bugs } = await loadAssets();
+  for (const model of [null, bugs]) {
+    for (const { id } of ROSTER) {
+      const { mesh } = makeBug({ species: id }, false, model);
+      const { position, skinIndex } = mesh.geometry.attributes;
+      // Each knee hangs from a hip with a bind-space x of +/-0.17 m.
+      const sides = mesh.skeleton.bones.map(({ parent }) => {
+        const hip = parent.userData.pivot?.x;
+        return Math.abs(hip) === 0.17 ? Math.sign(hip) : 0;
+      });
+      if (id === 'lamprima') assert.equal(sides.filter(Boolean).length, 6);
+      for (let i = 0; i < skinIndex.count; i++) {
+        const side = sides[skinIndex.getX(i)];
+        if (side && side * position.getX(i) < -0.001) {
+          assert.fail(id + ' knee carries geometry across the body on the ' + (model ? 'Blender' : 'fallback') + ' rig');
+        }
+      }
+      disposeTree(mesh);
+    }
   }
 });
 

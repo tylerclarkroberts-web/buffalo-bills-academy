@@ -1,13 +1,10 @@
-// Shared by the server and the field journal. The server alone awards charge,
-// advances a trail or decides whether a seal can take a live animal home.
+// The journal and the server use the same permanent checklist. Only field
+// actions can write evidence. The jar is the only consumable on an attempt.
 import { species, available, conditions } from './catalog.js';
 
 export const ranks = ['Common', 'Uncommon', 'Apex', 'Anomaly'];
-export const firstJar = 1120;
-const prices = [180, 560, 1080, 1550];
 export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
-export const sealsNeeded = (id) => [1, 2, 3, 4][species[id].rank];
-export const price = (h, id) => (h.book.length ? prices[species[id].rank] : firstJar);
+export const sealsNeeded = (id) => species[id].rank + 1;
 export const trailSize = (h, id) => (h.book.includes(id) ? signsNeeded(id) : h.trails[id] || 0);
 export const recipes = { pollen: ['wood', 'resin'], sap: ['wood', 'fiber'], brine: ['stone', 'resin'] };
 export const lureSeconds = 60;
@@ -20,65 +17,65 @@ export const clues = {
 };
 export const noteTypes = { feed: 'Feeding', sleep: 'Sleeping', strike: 'Attack' };
 export const studyTicks = 40;
-export const noteReward = 10;
-export const leadReward = 8;
-export const signReward = 6;
 export const noteBonusMs = 40;
 export const openingSeconds = (s) => (s.id === 'uniontick' ? 3.4 : 2.3 - 0.18 * (s.area % 4));
-// The timing check measures half the width on either side of the pulse.
-export const sealWidth = (id, tier, h) =>
-  0.31 + tier * 0.055 - species[id].rank * 0.089 + ((h?.notes?.[id]?.length || 0) * noteBonusMs) / 2000;
-export const spent = (haul) => haul.reduce((total, a) => total + (a.cost || 0), 0);
-export const balance = (h, run) => h.charge + (run.charge || 0) - spent(run.haul);
 
-export const surveyReward = 40;
-export function localTag(h, area) {
-  return h.tagged.some((id) => species[id].area === area) || h.book.some((id) => species[id].area === area);
+// Half-width in seconds. The same 1.6 s pulse drives the server and reticle.
+// Free tagging always uses the ordinary window, regardless of inventory.
+export function sealWidth(id, tier, h, jar) {
+  const nominal = 0.31 + tier * 0.055 - species[id].rank * 0.089;
+  const multiplier = jar === 'jar-mayo' ? 0.65 : jar === 'jar-shopvac' ? 1.35 : 1;
+  return nominal * multiplier + ((h?.notes?.[id]?.length || 0) * noteBonusMs) / 2000;
 }
 
-export function calibration(h) {
+export const firstSurveys = 3;
+export const learning = (h) => !h.book.length && h.reports.length < firstSurveys;
+export const starterRegion = (h) => [0, 1, 2, 4, 5, 6, 7, 3].find((area) => !h.reports.includes(area));
+export function localTag(h, area) {
+  return [...h.tagged, ...h.book].some((id) => species[id].area === area);
+}
+export function localStudy(h, area) {
+  return Object.keys(h.notes || {}).some((id) => species[id].area === area && h.notes[id].length);
+}
+export function reportSteps(h, p, area) {
+  const filed = h.reports.includes(area);
   return [
-    [h.tagged.length, 3, 'species tagged'],
-    [h.areas.length, 3, 'regions visited'],
-    [h.cards.length, 2, 'timecards read'],
+    [filed || localTag(h, area), 'Tag a local bug'],
+    [filed || localStudy(h, area), 'Record one behavior'],
+    [filed || h.cards.includes(area), 'Read the timecard'],
+    [filed || h.samples.includes(area), p.samples?.includes(area) ? 'Bring sample to camp' : 'Gather a supply'],
   ];
 }
-// The county wants its headcount in this order. Consecutive requests
-// cross habitats, so repeatedly releasing one nearby animal never pays.
-const census = [
-  'euphoberia',
-  'chimerarachne',
-  'marrella',
-  'mesophyletis',
-  'isotelus',
-  'darwinylus',
-  'rhyniella',
-  'pseudopulex',
-  'hallucigenia',
-  'arthropleura',
-  'titanomyrma',
-  'hallucinochrysa',
-  'callichimaera',
-];
-export const censusReward = 14;
-export function requestedTag(h) {
-  if (!h.book.length && calibration(h).some(([n, goal]) => n < goal)) return null;
-  return census[(h.census || 0) % census.length];
+
+export function research(h, id) {
+  const s = species[id];
+  const steps = [];
+  const add = (ok, label) => steps.push({ done: !!ok, label });
+  add(h.tier >= s.need, 'Camp tier ' + s.need);
+  if (s.rank === 3) add(h.tuned, 'Tune the receiver at a blue crystal');
+  // A previously deposited species is proof of study, including older saves.
+  if (h.book.includes(id)) return steps;
+  if (s.rank) add(h.reports.includes(s.area), 'File this region’s survey');
+  if (s.rank) {
+    const count = signsNeeded(id),
+      found = trailSize(h, id);
+    add(found >= count, found + '/' + count + ' trail signs');
+  }
+  add(h.tagged.includes(id), 'Tag and release');
+  const notes = h.notes?.[id] || [];
+  const need = s.rank >= 2 ? 2 : 1;
+  add(
+    notes.length >= need,
+    need === 1 ? 'Study one behavior' : Math.min(need, notes.length) + '/' + need + ' behaviors'
+  );
+  return steps;
 }
 
 export function requirement(h, run, id) {
-  const spec = species[id];
-  if (h.tier < spec.need) return 'Needs camp tier ' + spec.need;
-  if (spec.rank === 3 && !h.tuned) return 'Tune the receiver at a blue crystal';
-  if (!h.book.length) {
-    if (run.haul.length) return 'Bank your first catch';
-    for (const [n, goal, label] of calibration(h)) if (n < goal) return n + '/' + goal + ' ' + label;
-  }
-  const progress = trailSize(h, id);
-  if (progress < signsNeeded(id)) return progress + '/' + signsNeeded(id) + ' signs · track in Log';
-  const charge = balance(h, run);
-  if (charge < price(h, id)) return 'Charge ' + charge + '/' + price(h, id);
-  return '';
+  if (!h.book.length && run.haul.length) return 'Take your first catch to camp';
+  if (learning(h)) return h.reports.length + '/' + firstSurveys + ' surveys · Open Log';
+  const missing = research(h, id).find((step) => !step.done);
+  return missing?.label || '';
 }
 
 // Forecast conditions, never a promise of a spawn. A hunter may have just

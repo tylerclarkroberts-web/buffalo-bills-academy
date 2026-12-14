@@ -67,7 +67,7 @@ add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shock
 export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
-  { name: 'Emergency Shelter', bonus: 'Calibrate your first catch · 2 slots' },
+  { name: 'Emergency Shelter', bonus: 'Return with your first bug alone · 2 slots after that' },
   { name: 'Field Station', bonus: 'Uncommon catches · tracker · 3 slots', count: 3, cost: [4, 2, 2, 1] },
   { name: 'Research Outpost', bonus: 'Apex catches · forecast · 4 slots', count: 7, cost: [7, 6, 5, 4] },
   { name: 'Permanent Problem', bonus: 'Anomaly receiver · timeproof seals', count: 12, cost: [8, 10, 9, 6] },
@@ -201,10 +201,10 @@ export function available(id, c) {
 export function missing(home) {
   const u = upgrades[home.tier];
   if (!u) return 'Camp complete';
-  if (home.book.length < u.count) return 'Bank ' + u.count + ' species';
+  if (home.book.length < u.count) return 'Bring home ' + u.count + ' species';
   if (home.tier === 2 && home.areas.length < 5) return 'Explore five regions';
   if (home.tier === 3 && (home.book.filter((id) => species[id]?.rank === 2).length < 3 || home.cards.length < 6))
-    return 'Bank three apex species and find six timecards';
+    return 'Bring home three apex species and find six timecards';
   if (materials.some((m, i) => home.stock[m] < u.cost[i])) return 'Gather more materials';
   return '';
 }

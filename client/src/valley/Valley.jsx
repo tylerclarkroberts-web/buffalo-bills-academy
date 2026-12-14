@@ -4,11 +4,12 @@ import { reducedMotion } from '../themes/store.js';
 import { arrivalFrame, duration, impact, vista } from './arrival.js';
 import { createScene } from './scene.js';
 import { regions, region, distance, waterDepth } from '../../../server/valley/land.js';
+import { lavaDistance } from '../../../server/valley/lava.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { species, capacity } from '../../../server/valley/catalog.js';
 import {
-  balance,
-  price,
+  firstSurveys,
+  learning,
   requirement,
   sealWidth,
   sealsNeeded,
@@ -252,7 +253,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   cam.target = target?.id;
   cam.panel = card ? 'card' : panel;
   cam.autoRun = autoRun;
-  const inField = !!(s && !s.safe && pet.hp && !hunt && !me.duel && !s.target);
+  const inField = !!(s && !s.safe && !me.swimming && pet.hp && !hunt && !me.duel && !s.target);
   cam.sneak = inField && sneak;
   useEffect(() => {
     if (!inField) setSneak(false);
@@ -304,7 +305,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       ));
   const contest = hunt?.contest;
   const challengeAt = contest?.start;
-  const danger = threatened || !!contest;
+  const lava = me ? lavaDistance(me.x, me.z) : Infinity;
+  const shark = me?.shark?.at > s?.time;
+  const hazard = shark || lava <= 0;
+  const danger = threatened || !!contest || hazard;
   const discovery = useCaseFilm(s, cam, audio, danger || playing || !!panel || !!card || !!error);
   const incoming =
     s &&
@@ -340,12 +344,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   // Even if a strike is already incoming, a new rival gets a visible warning.
   // Use the start time so repeated snapshots don't keep closing the field kit.
   useEffect(() => {
-    if (threatened || challengeAt != null) {
+    if (threatened || hazard || challengeAt != null) {
       setCard(null);
       show('');
       place(null);
     }
-  }, [threatened, challengeAt]);
+  }, [threatened, hazard, challengeAt]);
   function send(action) {
     if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(action));
   }
@@ -409,7 +413,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     if (action === 'main') action = me.duel ? 'attack' : main;
     if (action === 'capture' || action === 'tag') {
       if (!caught || (contest && contest.start <= s.time) || remaining > 7 || hunt.altitude > 0.15) return;
-      if (action === 'capture' && needs) action = 'tag';
+      if (action === 'capture' && needs) return;
       if (action === 'capture' ? !jar : hunt.seals) return;
     }
     send({ act: action, id: target?.id, ...(action === 'capture' && { jar }) });
@@ -657,14 +661,19 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const remaining = target ? Math.ceil(distance(me, target)) : 0;
   const caught = hunt?.ready > 0 && hunt.owner === s.me;
   const pulse = caught ? ((hunt.window - hunt.ready) % 1.6) / 1.6 : 0;
-  const onBeat = caught && Math.abs(pulse * 1.6 - 0.84) <= sealWidth(hunt.species, s.home.tier, s.home);
   const rival = contest && s.players.find((p) => p.id === (hunt.owner === s.me ? contest.id : hunt.owner));
   const here = s && (s.safe ? 'Base camp' : regions[region(me.x, me.z)]);
-  const needs = wild && requirement(s.home, s, wild.id);
+  const needs =
+    wild &&
+    ((!hunt?.jar && requirement(s.home, s, wild.id)) ||
+      (s.haul.length >= capacity(s.home.tier) ? 'Pack full · Return to camp' : ''));
   const jar = hunt?.jar || s?.nextJar;
   const outOfJars = s?.jars ? 'Choose Velvet Bag in Log' : 'No jars · General Store';
   const tagOnly = needs || !jar;
   const velvet = !tagOnly && JAR_TIERS[jar].master;
+  const green = caught && sealWidth(hunt.species, s.home.tier, s.home, tagOnly || velvet ? null : jar);
+  const onBeat = caught && Math.abs(pulse * 1.6 - 0.84) <= green;
+  const tagBeat = caught && Math.abs(pulse * 1.6 - 0.84) <= sealWidth(hunt.species, s.home.tier, s.home);
   const sealHint = needs
     ? 'Tag on green · ' + needs
     : !jar
@@ -673,7 +682,6 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         ? 'Velvet Bag · Seal any time'
         : JAR_TIERS[jar].short + ' · Seal on green';
   const seals = wild && sealsNeeded(wild.id);
-  const objective = hunt?.species || s?.home.pin || wild?.id || 'hallucinochrysa';
   const guide = s?.guide;
   const atCart = cart && guide?.id === target.id && remaining <= 5 && facing(me, target);
   const flightHint =
@@ -708,7 +716,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     wild &&
     inField &&
     !target.owner &&
-    !target.boot &&
+    (!target.boot || s.home.foundBoot) &&
     !target.aim &&
     (s.observation
       ? noteTypes[s.observation.behavior] + ' · Studying ' + Math.floor((s.observation.ticks / studyTicks) * 100) + '%'
@@ -772,7 +780,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {stranded && (
               <button
                 onClick={async () => {
-                  if (!window.confirm('Evacuate and lose all unbanked catches, acid, charge and supplies?')) return;
+                  if (
+                    !window.confirm('Evacuate and lose all catches, acid and supplies since camp? Your research stays.')
+                  )
+                    return;
                   try {
                     await api('POST', '/valley/evacuate', {});
                     onExit();
@@ -864,15 +875,28 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </div>
               <Meter value={pet.hp} total={pet.maxHp} kind="bug" />
               <small>
-                {s.haul.length}/{capacity(s.home.tier)}
-                {s.acid || (s.safe && s.home.acid) ? ' bugs + acid' : ' catches'} · {s.safe ? 'Safe' : 'At risk'}
-                {me.sneaking ? ' · Quiet' : me.depth > 0.05 ? ' · Wading' : me.running ? ' · Running' : ''}
+                {s.haul.length}/{s.home.book.length ? capacity(s.home.tier) : 1}
+                {s.acid || (s.safe && s.home.acid) ? ' bugs + acid' : ' caught'}
+                {s.safe ? ' · Safe' : s.haul.length || s.acid ? ' · At risk' : ''}
+                {me.swimming
+                  ? ' · Swimming'
+                  : me.sneaking
+                    ? ' · Quiet'
+                    : me.depth > 0.05
+                      ? ' · Wading'
+                      : me.running
+                        ? ' · Running'
+                        : ''}
               </small>
               <small className="ev-jar">
-                Charge {balance(s.home, s)}/{price(s.home, objective)}
-                {s.fresh > 0 ? ' · 2×' : ''}
+                {hunt?.jar
+                  ? JAR_TIERS[jar].short + ' in use'
+                  : jar
+                    ? JAR_TIERS[jar].short + ' ×' + s.jarStock[jar]
+                    : s.jars
+                      ? 'Choose bag in Log'
+                      : 'No jars'}
               </small>
-              <small>{hunt?.jar ? JAR_TIERS[jar].short + ' in use' : 'Jars ' + s.jars}</small>
             </aside>
             {guide && !atCart && !!pet.hp && !hunt && !me.duel && !panel && (
               <button
@@ -913,7 +937,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 <strong>
                   {target.specimen?.giant ? 'Giant ' : ''}
                   {target.shiny ? '✦ ' : ''}
-                  {title}{wild && ' · Lv ' + target.level} · {remaining} m{target.altitude > 0.5 && ' · ↑' + Math.round(target.altitude) + ' m'}
+                  {title}
+                  {wild && ' · Lv ' + target.level} · {remaining} m
+                  {target.altitude > 0.5 && ' · ↑' + Math.round(target.altitude) + ' m'}
                 </strong>
                 {seep && (
                   <small>
@@ -978,7 +1004,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 {caught && (!contest || contest.start > s.time) && (
                   <div className={options.timing ? 'ev-pulse ev-large' : 'ev-pulse'} data-open={onBeat}>
                     {options.timing && <span>{velvet ? (onBeat ? 'Tag now' : '') : onBeat ? 'NOW' : 'Wait'}</span>}
-                    <i style={{ width: sealWidth(hunt.species, s.home.tier, s.home) * 125 + '%' }} />
+                    <i style={{ width: green * 125 + '%' }} />
                     <b style={{ left: pulse * 100 + '%' }} />
                   </div>
                 )}
@@ -986,32 +1012,48 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             )}
             {!panel && (
               <div className="ev-toast" role="status">
-                {!pet.hp
-                  ? 'Partner down · Carry it to camp'
-                  : incoming
-                    ? (insideStrike(incoming.aim, me) ? 'Dodge · ' : 'Guard · ') + species[incoming.species].name
-                    : s.notice ||
-                      (s.faun?.line && 'Faun · “' + s.faun.line + '”') ||
-                      (pet.behavior === 'alert'
-                        ? 'Your partner senses danger.'
-                        : pet.behavior === 'lured'
-                          ? 'Your partner found a trail.'
-                          : call
-                            ? 'Two notes in the ferns · ' +
-                              ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][
-                                (Math.round((Math.atan2(call.x - me.x, me.z - call.z) * 4) / Math.PI) + 8) % 8
-                              ] +
-                              ' · ' +
-                              Math.ceil(distance(me, call)) +
-                              ' m'
-                            : null) ||
-                      (s.safe && !cart && !s.home.acid && !s.home.book.length && !s.home.pin && s.home.route == null
-                        ? !s.home.tagged.length
-                          ? guide?.label === 'Boot'
-                            ? 'Follow the rails. Engage the walking boot, then tag on green.'
-                            : 'Tag three different species. Open Log for your first catch.'
-                          : requirement(s.home, s, 'hallucinochrysa') || (!jar ? outOfJars : 'Ready · bring a common bug home')
-                        : null)}
+                {shark
+                  ? 'Shark · Leave the red circle or dodge!'
+                  : lava <= 0
+                    ? 'Lava · Get off the glowing rock!'
+                    : !pet.hp
+                      ? 'Partner down · Carry it to camp'
+                      : incoming
+                        ? (insideStrike(incoming.aim, me) ? 'Dodge · ' : 'Guard · ') + species[incoming.species].name
+                        : (lava < 6 && 'Lava ahead · Keep off the glow') ||
+                          s.notice ||
+                          (me.swimming && 'Swimming · Reach shore to hunt') ||
+                          (!s.safe &&
+                            !hunt &&
+                            guide?.label === 'Study behavior' &&
+                            'Sneak and watch a meal, or guard a strike') ||
+                          (s.faun?.line && 'Faun · “' + s.faun.line + '”') ||
+                          (pet.behavior === 'alert'
+                            ? 'Your partner senses danger.'
+                            : pet.behavior === 'lured'
+                              ? 'Your partner found a trail.'
+                              : call
+                                ? 'Two notes in the ferns · ' +
+                                  ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][
+                                    (Math.round((Math.atan2(call.x - me.x, me.z - call.z) * 4) / Math.PI) + 8) % 8
+                                  ] +
+                                  ' · ' +
+                                  Math.ceil(distance(me, call)) +
+                                  ' m'
+                                : null) ||
+                          (s.safe && !cart && !s.home.acid && !s.home.book.length && !s.home.pin
+                            ? guide?.label === 'Boot'
+                              ? 'Follow the rails. Weaken the walking boot and tag on green.'
+                              : learning(s.home)
+                                ? 'First crossing · ' +
+                                  s.home.reports.length +
+                                  '/' +
+                                  firstSurveys +
+                                  ' surveys · Open Log'
+                                : !jar
+                                  ? outOfJars
+                                  : 'Lift cleared · Track a studied bug in the Log'
+                            : null)}
               </div>
             )}
             {s.invite && (
@@ -1024,18 +1066,20 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {!panel && (
               <>
                 <Joystick input={input} />
-                <button
-                  className="ev-run"
-                  data-act="run"
-                  aria-pressed={autoRun}
-                  onClick={() => {
-                    setSneak(false);
-                    setAutoRun((v) => !v);
-                  }}
-                >
-                  {autoRun ? 'Running' : 'Run'}
-                </button>
-                {!s.notice && !hunt && !me.duel && (
+                {!me.swimming && (
+                  <button
+                    className="ev-run"
+                    data-act="run"
+                    aria-pressed={autoRun}
+                    onClick={() => {
+                      setSneak(false);
+                      setAutoRun((v) => !v);
+                    }}
+                  >
+                    {autoRun ? 'Running' : 'Run'}
+                  </button>
+                )}
+                {!me.swimming && !s.notice && !hunt && !me.duel && (
                   <div className="ev-hint">WASD walk · Shift run · Drag to look · Tab focus</div>
                 )}
                 <div className="ev-actions">
@@ -1067,18 +1111,25 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     !tagOnly &&
                     !hunt.seals &&
                     !contest &&
-                    button('tag', 'Tag & release', 'G', false, remaining > 7 || hunt.altitude > 0.15)}
+                    button(
+                      'tag',
+                      tagBeat ? 'Tag now' : 'Tag & release',
+                      'G',
+                      false,
+                      remaining > 7 || hunt.altitude > 0.15
+                    )}
                   {button('dodge', 'Dodge', 'Space')}
                   {!!pet.hp &&
                     target &&
                     (!s.safe || target.partner || target.kind === 'service' || cart) &&
                     !cartAway &&
+                    !me.swimming &&
                     (!me.duel || !s.target) &&
                     (caught && (!contest || contest.start > s.time)
                       ? button(
                           tagOnly ? 'tag' : 'capture',
                           tagOnly ? 'Tag & release' : seals > 1 ? 'Seal ' + (hunt.seals + 1) + '/' + seals : 'Catch',
-                          !needs && !jar ? 'G' : 'C',
+                          tagOnly ? 'G' : 'C',
                           true,
                           remaining > 7 || hunt.altitude > 0.15
                         )

@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
-import { inCamp } from './land.js';
+import { inCamp, regions } from './land.js';
 import { acidCart, species } from './catalog.js';
 import { noteTypes, recipes } from './research.js';
 import { validCase } from './mystery.js';
@@ -25,6 +25,8 @@ function validSave(doc) {
   const validBait = (n) => n == null || (record(n) && n.kind === 'bait' && typeof n.id === 'string' &&
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
   const cargo = (a) => record(a) && a.value === acidCart.value;
+  const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
+    list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
   const journal = (h) =>
     record(h) &&
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
@@ -33,11 +35,11 @@ function validSave(doc) {
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
-      Array.isArray(h.samples) && Array.isArray(h.reports) && Number.isFinite(h.charge)
+      areas(h.samples) && areas(h.reports)
     ));
   return (
     record(doc) &&
-    [1, 2, 3].includes(doc.version) &&
+    [1, 2, 3, 4].includes(doc.version) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
     (!doc.admissions || record(doc.admissions)) &&
@@ -48,6 +50,7 @@ function validSave(doc) {
     doc.nodes.every(record) &&
     Object.entries(doc.runs).every(([id, p]) =>
       record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) && validBait(p.lure) &&
+      (p.samples == null || areas(p.samples)) &&
       (p.acid == null || (cargo(p.acid) && !p.safe && !doc.profiles[id].acid)) &&
       Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species) && validSpecimen(c.specimen))
     )

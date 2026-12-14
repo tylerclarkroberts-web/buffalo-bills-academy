@@ -4,6 +4,8 @@ import * as T from 'three';
 import { height, region, CORE_LIMIT, LIMIT, TERRAIN_STEP, randomStream, trees, rocks, plots } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
 import { volcano } from './volcano.js';
+import { lava } from './lava.js';
+import { lavaDistance } from '../../../server/valley/lava.js';
 import { tempest } from './tempest.js';
 import { canopyLife } from './canopy.js';
 import { pondSurface } from './riverWater.js';
@@ -708,6 +710,7 @@ function scatter(a, b) {
     const radius = hypot(px, pz);
     if (radius < 72 && (plotGround(px, pz) || campRoad(px, pz) < 2.4 || radius < 10.9 ||
       (abs(abs(px) - 12) < 3.8 && abs(pz - 11) < 3.6))) continue;
+    if (lavaDistance(px, pz) < 1.5) continue;
     const h = height(px, pz), area = region(px, pz);
     const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
     const camp = radius < 75;
@@ -768,6 +771,7 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
   const erupt = volcano(scene, water.uniforms.cloudMap), storm = tempest(scene);
   const overstory = canopyLife(life, scene.fog.color), animals = understory(life);
   const eruption = { value: 0 };
+  const flows = lava(scene, water.uniforms.cloudMap, eruption);
   const groundMaterial = new T.MeshLambertMaterial({ vertexColors: true });
   const sediment = gorgeGround(groundMaterial, water.uniforms);
   // A little grit for the banks and broken strata for the high red cliffs.
@@ -949,6 +953,7 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
     water.uniforms.quality.value = low ? 0 : ultra ? 3 : quality === 'high' ? 2 : 1;
     sky(x, z, time, day, weather, low, s, reduced);
     eruption.value = s.volcanic || 0;
+    flows(x, z, time, low, reduced);
     weatherFXUpdate(x, z, time, weather, reduced, eruption.value);
     storm(x, z, time, s, low, reduced);
     erupt(x, z, time, s, low, reduced);

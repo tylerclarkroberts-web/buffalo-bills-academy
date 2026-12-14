@@ -81,7 +81,7 @@ export function ReturnSlip({ trip }) {
       <p>{trip.supplies}</p>
       <small>
         {trip.receipt}
-        {trip.award ? ' · Survey +' + trip.award : ''}
+        {trip.filed ? ' · Surveys filed ' + trip.filed : ''}
       </small>
     </section>
   );

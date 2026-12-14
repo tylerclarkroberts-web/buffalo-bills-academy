@@ -59,7 +59,7 @@ test('warning, eclipse surge, great ebb and the outpost forecast share one clock
   assert.ok(a.flash > 0 && a.thunder);
 });
 
-test('an advancing tide moves a wading miner and bait to safety without damage, loot or survey credit', () => {
+test('an advancing tide moves a wading miner and bait to safety without damage or loot', () => {
   const { world, p, place, step } = visit(1200);
   place(-131, -520);
   p.haul.push({ id: 'loose' });
@@ -75,7 +75,6 @@ test('an advancing tide moves a wading miner and bait to safety without damage, 
   assert.ok(swept);
   assert.equal(p.run, trip);
   assert.deepEqual(p.haul, [{ id: 'loose' }]);
-  assert.equal(p.survey.seconds, 0);
 });
 
 test('the surge cannot award a contested claim during the warning', () => {
@@ -183,7 +182,7 @@ test('predator pursuit, territorial displays and scavenging yield to claimed hun
   assert.equal(eco.roam(shy, 119, sky, walk), false);
 });
 
-test('ash brings fliers down and preserves scanned tracks without consuming charge', () => {
+test('ash brings fliers down and preserves scanned tracks', () => {
   const { world, p, step, place } = visit(1848, ['darwinylus-0']);
   place(-98, 24);
   step();
@@ -192,10 +191,8 @@ test('ash brings fliers down and preserves scanned tracks without consuming char
   step(35);
   assert.equal(flyer.behavior, 'shelter');
   assert.equal(flyer.altitude, 0);
-  const charge = p.charge;
   world.action(p, { act: 'scan' });
   assert.equal(p.scan - world.t, p.partner.ability === 'Glow' ? 30 : 21);
-  assert.equal(p.charge, charge);
 });
 
 test('ambient wings, low fog, fireflies and swimmers respect light, water and reduced motion', () => {

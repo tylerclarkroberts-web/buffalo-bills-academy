@@ -1,7 +1,8 @@
 import * as T from 'three';
-import { height, blocked, deepWater, waterLevel, surface } from '../../../server/valley/land.js';
+import { height, blocked, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
 import { riverLife } from './riverLife.js';
+import { sharkSchool } from './sharks.js';
 import { duration as sightingDuration } from '../../../server/valley/sightings.js';
 import { valleyFaun } from './faun.js';
 import { wildMeals } from './wildMeals.js';
@@ -179,7 +180,7 @@ function effects(scene, floor) {
         const part = live[cursor++ % total],
           a = i * 2.4;
         part.pos.copy(p);
-        part.pos.y = splash ? 0.045 : part.pos.y + 0.61;
+        part.pos.y = splash ? floor(p.x, p.z) + 0.045 : part.pos.y + 0.61;
         part.vel.set(sin(a) * (1 + (i % 3)), rise + cos(i * 3), cos(a) * (1 + (i % 3)));
         part.splash = splash;
         part.left = splash ? 0.29 : 0.54;
@@ -234,6 +235,7 @@ export function createScene(canvas) {
   const atlas = foliageAtlas();
   const land = makeLandscape(scene, atlas),
     fish = riverLife(scene),
+    sharks = sharkSchool(scene),
     visitor = valleyFaun(scene),
     meals = wildMeals(scene),
     camp = makeCamp(scene, atlas),
@@ -392,7 +394,7 @@ export function createScene(canvas) {
         const lead = Math.min(0.52, p.speed * 0.05);
         const x = p.x + sin(heading) * lead,
           z = p.z - cos(heading) * lead;
-        if (!blocked(x, z, false, sea)) {
+        if (!blocked(x, z, true, sea)) {
           a.x = x;
           a.z = z;
         }
@@ -404,13 +406,12 @@ export function createScene(canvas) {
       dz = (a.z - point.z) * amount;
     point.x += dx;
     point.z += dz;
-    if (miner && deepWater(point.x, point.z, sea)) point.set(p.x, 0, p.z);
     const bed = height(point.x, point.z),
       level = waterLevel(point.x, point.z, sea),
       depth = max(0, level - bed);
     const surface = max(level, bed);
     if (a.y != null) point.y = max(surface, point.y + (a.y - point.y) * amount);
-    else if (miner) point.y = bed;
+    else if (miner) point.y = max(bed, level - 1.04);
     else if (kind === 'display') point.y = surface + 0.17;
     else point.y = a.airborne ? surface : max(level - (a.swimmer ? 0.35 : 0.23), bed);
     const altitude = a.y != null ? point.y - surface : 0;
@@ -422,7 +423,8 @@ export function createScene(canvas) {
     const slope = min(0.54, max(-0.54, rise / 0.66));
     if (!miner && !carrier) {
       const grounded = a.airborne ? (a.y == null ? 0 : max(0, 1 - altitude * 2)) : 1;
-      const tilt = -Math.atan(slope) * (depth > 0.2 ? 0.15 : 1) * grounded;
+      const pitch = p.swimming && !reduced ? 0.08 * sin(time * 4.8) : 0;
+      const tilt = (pitch - Math.atan(slope) * (depth > 0.2 ? 0.15 : 1)) * grounded;
       a.mesh.rotation.x += (tilt - a.mesh.rotation.x) * (1 - exp(-10 * dt));
     }
     const rate = min(18, hypot(dx, dz) / dt);
@@ -628,6 +630,7 @@ export function createScene(canvas) {
       }
       marks.ring(ripple.x, ripple.z, 0.18 + age * 0.85, 0.047, 0xb4f4ff, 0.74 * (1 - age));
     }
+    sharks.draw(s.players, me, s.time + sinceSample, sea, reduced, marks, fx);
     carryCatch(s, actors, time, reduced);
     for (const [id, a] of actors)
       if (a.frame !== frame) {
@@ -649,7 +652,7 @@ export function createScene(canvas) {
     minerPoint.copy(body);
     minerPoint.y += 1.02;
     center.copy(body);
-    const aimHeight = body.y + 1.35 + (me.depth || 0) * 0.51 - (me.gesture === 'sit' ? 0.58 : 0);
+    const aimHeight = body.y + 1.35 + min(me.depth || 0, 1.04) * 0.51 - (me.gesture === 'sit' ? 0.58 : 0);
     eyeLevel =
       eyeLevel === null || abs(aimHeight - eyeLevel) > 2.5
         ? aimHeight

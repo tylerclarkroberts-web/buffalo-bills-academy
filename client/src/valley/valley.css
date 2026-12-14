@@ -743,14 +743,11 @@
 .ev-guide kbd {
   margin: 0 0 0 6px;
 }
-.ev-status .ev-jar,
-.ev-research strong {
+.ev-status .ev-jar {
   color: var(--brass);
 }
-.ev-research > div:first-child,
 .ev-index,
-.ev-entry,
-.ev-tasks {
+.ev-entry {
   display: flex;
   gap: 6px 14px;
   align-items: center;
@@ -800,13 +797,6 @@
 }
 .ev-entry button {
   min-height: 42px;
-}
-.ev-tasks {
-  justify-content: flex-start;
-  font-size: 0.92em;
-}
-.ev-tasks .done {
-  color: #85efc8;
 }
 @media (pointer: coarse), (max-width: 950px) {
   .ev .ev-guide {
@@ -895,7 +885,7 @@
   border-inline: 2px dashed #fff;
 }
 .ev-pulse.ev-large[data-open='true'] i {
-  background: #ffca46;
+  background: #18b57c;
   border-inline-style: solid;
 }
 .ev-pulse span {
@@ -937,4 +927,54 @@
 }
 .ev:has(.ev-homecoming) > :is(.ev-status, .ev-guide, .ev-target, .ev-toast, .ev-hint, .ev-actions, .ev-stick, .ev-run) {
   visibility: hidden;
+}
+
+.ev-journal-title {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.ev-journal-title small { white-space: nowrap; }
+.ev-first-crossing b,
+.ev-next-step { color: var(--brass); }
+.ev-first-crossing p { font: italic 1.05em/1.35 Georgia, serif; }
+.ev-checklist {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 5px 14px;
+  font-size: .93em;
+}
+.ev-checklist span { display: inline-block; width: 1em; }
+.ev-checklist .done, .ev-species .done { color: #8becc1; }
+.ev-how summary, .ev-species summary {
+  cursor: pointer;
+  padding: 10px 0;
+  min-height: 42px;
+  color: #ffda86;
+  font-weight: 650;
+}
+.ev-how summary:focus-visible, .ev-species summary:focus-visible {
+  outline: 2px solid var(--brass);
+}
+.ev-research .ev-index { margin: 4px 0; }
+.ev-research .ev-index small { flex: 1 1 155px; }
+.ev-research select, .ev-index select { min-width: 0; }
+.ev-next-step { font-size: .94em; }
+.ev-species details { font-size: .94em; }
+.ev-species details[open] { margin-bottom: 5px; }
+.ev-species details[open] summary { border-bottom: 1px dotted var(--line); }
+.ev-species .ev-checklist { display: block; }
+.ev-species { align-items: flex-start; gap: 0 12px; }
+.ev-species > div:first-child { flex-basis: 278px; }
+.ev-species > div + div { display: flex; flex-wrap: wrap; }
+@media (max-width: 490px) {
+  .ev-journal-title h2 { font-size: 1.55em; }
+  .ev-journal-title { gap: 4px; }
+  .ev-checklist { gap: 2px; }
+  .ev-index { gap: 6px; }
 }

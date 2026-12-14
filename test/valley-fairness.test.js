@@ -95,7 +95,7 @@ test('a connection timeout releases the disputed bug but a quick reconnect keeps
   assert.equal(back.haul[0].id, 'packed');
 });
 
-test('a real partner win awards a claim but never bypasses the new hunter’s jar requirements', () => {
+test('a real partner win awards a claim but never bypasses the new hunter’s survey requirements', () => {
   const { owner, rival, bug, act, step } = contested();
   rival.haul = [];
   owner.partner.hp = 1;
@@ -105,7 +105,7 @@ test('a real partner win awards a claim but never bypasses the new hunter’s ja
   assert.equal(bug.owner, rival.id);
   Object.assign(bug, { ready: 4, window: 4.8 });
   act(rival, 'capture');
-  assert.match(rival.notice, /species tagged/);
+  assert.match(rival.notice, /0\/3 surveys/);
   assert.deepEqual(rival.haul, []);
   act(rival, 'tag');
   assert.equal(bug.owner, null);
@@ -118,11 +118,11 @@ test('a new miner follows a free bug when the boot is busy and gets no false lea
   w.doc.wilds = [bug, spare];
   const fresh = join('fresh');
   assert.doesNotMatch(fresh.notice, /boot/i);
-  assert.deepEqual(w.snapshot(fresh).guide, { x: spare.x, z: spare.z, label: 'Tracks', species: spare.species });
+  assert.deepEqual(w.snapshot(fresh).guide, { x: spare.x, z: spare.z, label: 'Tag a local', species: spare.species });
   spare.owner = 'another';
   const waiting = join('waiting');
   assert.doesNotMatch(waiting.notice, /boot/i);
-  assert.equal(w.snapshot(waiting).guide, null);
+  assert.equal(w.snapshot(waiting).guide.label, 'Timecard', 'switch to a survey task when every target is busy');
   w.leave(owner, true);
   assert.equal(w.snapshot(waiting).guide.label, 'Boot');
   assert.match(join('later').notice, /boot/i);

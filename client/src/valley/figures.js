@@ -6,6 +6,7 @@ import { shinyPal } from '../../../server/engine/shiny.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { Anatomy } from './models.js';
 import { stepLength } from '../../../server/valley/catalog.js';
+import { MAX_WADE } from '../../../server/valley/land.js';
 
 const { cos, sin, max, min, PI } = Math;
 const sides = [-1, 1];
@@ -809,6 +810,9 @@ export function makeBug(data, wild = false, models = null) {
       f.oval(0, h, back, abdomen, bulge, length, ant ? dusk : main, 12, 7);
     }
     for (const s of sides) {
+      // The last leg leaves its knee selected. Start each shell on the torso
+      // before giving the pollen beetle its independently hinged cover.
+      f.bind(root);
       if (beetle) {
         // The pollen travels on the hard front covers. A separate pair of
         // pleated hindwings unfolds from under them on the first upstroke.
@@ -1596,6 +1600,7 @@ export function makeMiner(id, models = null) {
   }
   const mesh = f.rig();
   let phase = 0,
+    stroke = 0,
     activity = 0,
     sprint = 0,
     sneak = 0,
@@ -1635,6 +1640,13 @@ export function makeMiner(id, models = null) {
       seated += ((state.gesture === 'sit' ? 1 : 0) - seated) * (reduced ? 1 : ease * 0.56);
       wave += ((state.gesture === 'wave' ? 1 : 0) - wave) * (reduced ? 1 : ease);
       const wade = min(1, depth / 0.62);
+      const swim = min(1, max(0, (depth - MAX_WADE) / 0.22));
+      // Feet leave the riverbed. Float upright at rest, then extend into
+      // alternating overarm strokes with a quicker flutter kick.
+      stroke = (stroke + dt * (2.6 + 2.7 * activity + 3 * dip)) % (2 * PI);
+      const pull = reduced ? 0 : activity;
+      const roll = swim * pull * sin(stroke);
+      const lean = 0.19 + 0.87 * activity + 0.13 * dip;
       // Keep the helmet up in a ford. A dodge takes over the leg bend.
       const crouch = sneak * (1 - dip) * (1 - wade * 0.31);
       const step = stepLength({ depth, running: state.running, sneaking: state.sneaking });
@@ -1661,6 +1673,15 @@ export function makeMiner(id, models = null) {
       pack.position.y = 0.38 + (reduced ? 0 : 0.028 * sin(phase * 2 - 0.8) * stride * (1 - 0.75 * sneak));
       neck.rotation.x = -torso.rotation.x * 0.81;
       neck.rotation.y = -0.14 * twist + (reduced ? 0 : 0.12 * (1 - activity) * sin(t * 1.7));
+      if (swim) {
+        root.position.y += swim * (0.925 + (reduced ? 0 : 0.027 * sin(stroke * 2)) - root.position.y);
+        root.rotation.y *= 1 - swim;
+        torso.rotation.x += (lean - torso.rotation.x) * swim;
+        torso.rotation.z = (1 - swim) * torso.rotation.z + roll * 0.23;
+        torso.rotation.y *= 1 - swim;
+        neck.rotation.x = -torso.rotation.x * 0.92;
+        neck.rotation.y = neck.rotation.y * (1 - swim) - 0.27 * roll;
+      }
       for (const { s, hip, knee, ankle, arm, elbow } of limbs) {
         const a = phase + (s < 0 ? PI : 0);
         const swing = max(0, -sin(a));
@@ -1692,6 +1713,16 @@ export function makeMiner(id, models = null) {
         if (s > 0) {
           arm.rotation.z += 2.34 * wave;
           elbow.rotation.z = wave * (0.56 + (reduced ? 0 : 0.49 * sin(t * 10)));
+        }
+        if (swim) {
+          const reach = s * cos(stroke) * pull;
+          const kick = s * sin(2 * stroke) * pull;
+          hip.rotation.x += swim * (lean - 0.29 + 0.26 * kick - hip.rotation.x);
+          knee.rotation.x += swim * (0.59 - 0.33 * activity - 0.22 * kick - knee.rotation.x);
+          ankle.rotation.x += swim * (0.46 - ankle.rotation.x);
+          arm.rotation.x += swim * (-lean - 0.48 - 1.12 * reach - arm.rotation.x);
+          arm.rotation.z += swim * (s * (0.49 + 0.46 * s * roll) - arm.rotation.z);
+          elbow.rotation.x += swim * (-0.54 + 0.45 * reach - elbow.rotation.x);
         }
       }
       mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);

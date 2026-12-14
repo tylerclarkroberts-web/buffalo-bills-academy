@@ -5,7 +5,7 @@ import { newWorld, World } from '../server/valley/world.js';
 import { flightProfile, patrol, wildFlight, beforeFlight } from '../server/valley/flight.js';
 import { blocked, deepWater, inCamp, distance } from '../server/valley/land.js';
 import { species } from '../server/valley/catalog.js';
-import { price, recipes } from '../server/valley/research.js';
+import { recipes } from '../server/valley/research.js';
 
 test('the six winged species patrol on curved paths and vary their height in the air', () => {
   const fliers = Object.keys(species).filter(flightProfile);
@@ -102,8 +102,7 @@ test('a grounded partner has to wait for the dive, then the miner can tag or sea
     const h = world.profile(p);
     if (finish === 'capture') {
       fieldJars(world, p, 1);
-      h.book.push('isotelus');
-      h.charge = price(h, bug.species);
+      h.book.push(bug.species);
     }
     act('attack', { altitude: 0 });
     step(6); // Long enough for a normal ground strike to have connected.

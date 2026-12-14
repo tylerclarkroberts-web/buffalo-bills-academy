@@ -262,12 +262,13 @@ for (let i = 0; i < 10400; i++) {
   const size = 0.74 + fringe() * 1.36;
   if (max(abs(x), abs(z)) > CORE_LIMIT + 3) obstacle(x, z, tree, size);
 }
-export function blocked(x, z, flying = false, sea = 0) {
+// A flier or a swimming miner can cross the channel, but never the bank's obstacles.
+export function blocked(x, z, crossWater = false, sea = 0) {
   if (
     !Number.isFinite(x) ||
     !Number.isFinite(z) ||
     max(abs(x), abs(z)) > LIMIT ||
-    (!flying && deepWater(x, z, sea)) ||
+    (!crossWater && deepWater(x, z, sea)) ||
     (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
   )
     return true;

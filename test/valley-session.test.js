@@ -12,7 +12,7 @@ import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { species } from '../server/valley/catalog.js';
 import { enter, home } from '../server/valley/world.js';
-import { firstJar, balance } from '../server/valley/research.js';
+import { requirement } from '../server/valley/research.js';
 
 async function setup(t, open = true) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-valley-'));
@@ -281,7 +281,7 @@ test('restart settles a pending field jar against the attempt receipt, including
   const p = a.world.connect(id, 'Jarrett', { species: 'lamprima', level: 8, bornAt: a.barn.doc.pens[id].bornAt });
   const w = a.world.wilds.find(b => b.id === 'hallucinochrysa-0');
   a.world.spawn(w);
-  Object.assign(a.world.profile(p), { book: [w.species], charge: 999 });
+  a.world.profile(p).book.push(w.species);
   Object.assign(p, { x: w.x, z: w.z, safe: false, hunt: w.id });
   Object.assign(w, { owner: p.id, ready: 4, window: 4 });
   const shop = a.service.shop;
@@ -306,12 +306,10 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   const p = a.world.players[miner.id], w = a.world.wilds.find(w => w.id === 'hallucinochrysa-0');
   const partner = a.barn.doc.pens[miner.id].bornAt;
   Object.assign(a.world.profile(p), {
-    charge: firstJar - 8,
-    tagged: ['hallucinochrysa', 'darwinylus', 'isotelus'],
-    areas: [0, 1, 2], cards: [0, 1], pin: w.species,
+    tagged: [w.species, 'chimerarachne', 'isotelus'], notes: { [w.species]: ['feed'] },
+    reports: [0, 1, 2], areas: [0, 1, 2], cards: [0, 1, 2], pin: w.species,
   });
-  // Eight of the thirteen loose charge are needed to finish the jar.
-  Object.assign(p, { x: w.x, z: w.z, safe: false, charge: 13 });
+  Object.assign(p, { x: w.x, z: w.z, safe: false });
   Object.assign(p.partner, { x: w.x, z: w.z });
   Object.assign(w, { hp: 2, exposed: a.world.t + 10, shiny: true });
   socket.send({ act: 'attack', id: w.id });
@@ -335,11 +333,10 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   assert.equal(caught.jars, 0);
   assert.equal(a.service.shop.jars(miner.id), 0);
   assert.equal(caught.haul[0].species, w.species);
-  assert.equal(caught.haul[0].cost, firstJar);
+  assert.ok(!('cost' in caught.haul[0]));
   assert.equal(caught.haul[0].specimen.discoverer, 'Ada');
   assert.equal(caught.haul[0].specimen.trait, w.specimen.trait);
-  assert.equal(caught.home.charge, firstJar - 8);
-  assert.equal(balance(caught.home, caught), 5);
+  assert.equal(requirement(caught.home, caught, w.species), 'Take your first catch to camp');
   assert.equal(a.barn.bugs(miner.id).length, 1);
   assert.ok(!caught.home.book.includes(w.species));
   p.items.wood = 3;
@@ -348,8 +345,8 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   const home = await socket.read(s => s.safe && s.home.book.includes(w.species));
   assert.equal(home.haul.length, 0);
   assert.equal(home.home.stock.wood, 3);
-  assert.equal(home.charge, 0);
-  assert.equal(home.home.charge, 5);
+  assert.equal(requirement(home.home, home, w.species), '');
+  assert.deepEqual(home.home.notes, caught.home.notes);
   assert.equal(home.home.pin, null);
   const first = a.barn.bugs(miner.id)[1];
   assert.ok(first.shiny && first.valley && first.species === w.species);
@@ -362,12 +359,13 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   assert.ok(a.world.doc.profiles[miner.id].lastTrip.first);
   assert.equal(a.world.doc.profiles[miner.id].stock.wood, 3);
   assert.deepEqual(a.world.doc.profiles[miner.id].book, [w.species]);
-  assert.equal(a.world.doc.profiles[miner.id].charge, 5);
+  assert.deepEqual(a.world.doc.profiles[miner.id].notes, caught.home.notes);
   assert.equal(a.world.doc.profiles[miner.id].pin, null);
   assert.ok(a.barn.view(miner.id).dex.includes(w.species));
   assert.equal(a.world.players[miner.id], undefined);
   await a.restart();
-  assert.equal(a.world.doc.profiles[miner.id].charge, 5, 'no replayed cost after the recovery write');
+  assert.deepEqual(a.world.doc.profiles[miner.id].reports, [0, 1, 2], 'journal survives deposit recovery');
+  assert.equal(a.service.shop.jars(miner.id), 0);
   assert.equal(a.barn.bugs(miner.id).length, 2);
 });
 
@@ -390,10 +388,10 @@ for (const version of [1, 2]) test(`version ${version} gains the outer regions o
   trip.haul = [{ id: 'pre-jar', species: 'chimerarachne', level: 4 }];
   await a.restart(old);
   const doc = a.world.doc, migrated = doc.profiles[id];
-  assert.equal(doc.version, 3);
+  assert.equal(doc.version, 4);
   assert.deepEqual(doc.runs[id].haul, trip.haul);
   assert.equal(a.barn.bugs(id).length, 1);
-  assert.deepEqual(migrated, { ...h, charge: 0, tagged: h.book, samples: [], reports: [], trails: {}, pin: null });
+  assert.deepEqual(migrated, { ...h, tagged: h.book, samples: [], reports: [], trails: {}, pin: null });
   assert.notEqual(migrated.tagged, migrated.book);
   assert.equal(new Set(doc.nodes.map(n => n.id)).size, doc.nodes.length);
   assert.equal(new Set(doc.wilds.map(w => w.id)).size, doc.wilds.length);
@@ -410,8 +408,42 @@ for (const version of [1, 2]) test(`version ${version} gains the outer regions o
   assert.deepEqual((await back.read()).haul, trip.haul);
   Object.assign(a.world.players[id], { x: 0, z: 8 });
   const banked = await back.read(s => s.safe && s.home.book.includes('chimerarachne'));
-  assert.equal(banked.home.charge, 0, 'no retroactive charge for a legacy catch');
+  assert.equal(requirement(banked.home, banked, 'chimerarachne'), '', 'legacy deposits count as research');
   assert.equal(a.barn.bugs(id).length, 2);
+});
+
+test('version 3 retires charge without losing field notes, an unfinished survey or a packed specimen', async t => {
+  const a = await setup(t), miner = await a.login('Rosa'), socket = await miner.join();
+  await socket.read();
+  const { id } = miner;
+  const old = structuredClone(a.world.doc);
+  old.version = 3;
+  const journal = {
+    book: ['isotelus'], tagged: ['isotelus', 'darwinylus'], notes: { isotelus: ['feed'], darwinylus: ['strike'] },
+    reports: [2], cards: [2], samples: [2], trails: { pulmonoscorpius: 2 }, pin: 'pulmonoscorpius',
+  };
+  const catchOf = { id: 'in-transit', species: 'darwinylus', level: 3, shiny: true };
+  Object.assign(old.profiles[id], journal, {
+    charge: 1200, census: 6,
+    lastTrip: { names: [], receipt: 'Supplies banked.', supplies: '2 wood · 35 charge', award: 40, at: 50 },
+  });
+  Object.assign(old.runs[id], {
+    safe: false, x: 0, z: 82, off: a.world.t - 1, samples: [0],
+    charge: 9, fresh: 4, survey: { x: 0, z: 80, seconds: 15 }, haul: [{ ...catchOf, cost: 180 }],
+  });
+  await a.restart(old);
+  for (let i = 0; i < 2; i++) {
+    if (i) await a.restart();
+    const doc = a.world.doc, h = doc.profiles[id], run = doc.runs[id];
+    assert.equal(doc.version, 4);
+    for (const [key, value] of Object.entries(journal)) assert.deepEqual(h[key], value);
+    assert.deepEqual(h.lastTrip, { names: [], receipt: 'Supplies banked.', supplies: '2 wood', at: 50 });
+    assert.ok(!('charge' in h) && !('census' in h));
+    assert.ok(!('charge' in run) && !('fresh' in run) && !('survey' in run));
+    assert.deepEqual(run.samples, [0]);
+    assert.deepEqual(run.haul, [catchOf]);
+    assert.equal(a.barn.bugs(id).length, 1, 'migration does not bank a catch');
+  }
 });
 
 test('a disconnected miner resumes the same pack, dies in the field and must acknowledge the right rescue', async t => {
@@ -634,6 +666,9 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     { version: 2, profiles: {} },
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
+    { ...base, profiles: { [miner.id]: { ...home(), reports: [0, 0, 0] } } },
+    { ...base, profiles: { [miner.id]: { ...home(), samples: [-1] } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, samples: [8] } } },
     { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: ['feed', 'feed'] } } } },
     { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: 'sleep' } } } },
     { ...base, profiles, runs: { [miner.id]: { ...trip, lure: { kind: 'bait', bait: 'unknown' } } } },

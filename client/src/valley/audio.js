@@ -614,12 +614,20 @@ export function soundscape() {
     channel = 'effects';
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
     if (last) {
+      if (p.shark?.at > s.time && p.shark.at !== last.bite) {
+        noise(ac.currentTime, 360, 1250, 0.86, 0.062);
+        tone(ac.currentTime, 112, 44, 0.94, 0.065, 'triangle');
+        cue('warning');
+      }
+      if (s.timers?.lava > s.time && last.lava !== s.timers.lava)
+        noise(ac.currentTime, 4200, 540, 0.68, 0.067);
       const travel = Math.hypot(p.x - last.x, p.z - last.z);
       if (travel > 0.01 && travel < 4 && !p.dodge && !p.sneaking) {
         stride += travel;
-        const length = stepLength(p);
+        const length = p.swimming ? 2.5 : stepLength(p);
         if (stride >= length) {
-          step(p.depth > 0 ? 'wade' : p.running ? 'run' : 'step');
+          if (p.swimming) noise(ac.currentTime, 660, 1880, 0.56, 0.034, foot++ % 2 ? -0.28 : 0.28);
+          else step(p.depth > 0 ? 'wade' : p.running ? 'run' : 'step');
           stride %= length;
         }
       } else stride = 0;
@@ -652,6 +660,8 @@ export function soundscape() {
       hpWild: wild?.hp,
       contest: wild?.contest,
       danger: warning?.id,
+      bite: p.shark?.at,
+      lava: s.timers?.lava,
       fossil: s.fossilAt,
       tier: s.home?.tier,
       pieces: s.home?.layout.length,

@@ -6,7 +6,6 @@ import os from 'node:os';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
-import { firstJar } from '../server/valley/research.js';
 import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { home } from '../server/valley/world.js';
@@ -204,12 +203,16 @@ async function play(width, height) {
       await page.waitForSelector('.ev-page');
       await page.waitForSelector('.ev-research:has-text("No spare jars")');
       await shot('journal');
+      await click('.ev-how summary');
+      await page.waitForSelector('.ev-how[open]:has-text("Sneak")');
+      await click('.ev-how summary');
       for (const item of ['jar', 'jar-mayo']) {
         assert.ok((await ctx.request.post(base + '/api/shop/buy', { data: { id: item } })).ok());
       }
       const select = page.getByLabel('Next jar');
       await select.selectOption('jar-mayo');
       await until(() => p().jarChoice === 'jar-mayo', 'choose the mayo jar');
+      await page.waitForSelector('.ev-research:has-text("Narrow green")');
       await shot('stocked');
       await click('[aria-label="Close"]');
       const boot = world.wilds.find((a) => a.boot);
@@ -217,6 +220,9 @@ async function play(width, height) {
       Object.assign(p(), { x: -11, z: -65, dodge: 0 });
       await inspect();
       await click('[data-act=journal]');
+      await click('[data-species=hallucinochrysa] summary');
+      await page.waitForSelector('[data-species=hallucinochrysa] details[open] .ev-checklist');
+      await shot('checklist');
       await click('[data-act=journal-card]');
       await click('[data-test=fact-close]');
       await click('[aria-label="Close"]');
@@ -245,6 +251,9 @@ async function play(width, height) {
       await until(() => w.ready > 0, 'expose boot', 18000);
       await page.waitForSelector('[data-act=tag]');
       await shot('tag');
+      await page.keyboard.press('c');
+      await sleep(170);
+      assert.ok(p().hunt && !world.profile(p()).tagged.length, 'Catch must never release a bug');
       const h = world.profile(p());
       for (let i = 0; i < 3 && !h.tagged.length; i++) {
         await until(
@@ -252,15 +261,16 @@ async function play(width, height) {
           'tag pulse',
           17000
         );
-        await page.keyboard.press('c');
+        await page.keyboard.press('g');
         await sleep(240);
       }
       assert.deepEqual(h.tagged, ['hallucinochrysa']);
       assert.equal(p().haul.length, 0);
       assert.equal(p().hunt, null);
-      // Skip the hours of fieldwork. A calibrated miner still needs a store jar.
+      // Complete the reports in the fixture, then try to catch without a jar.
       Object.assign(h, {
-        charge: firstJar,
+        reports: [0, 1, 2],
+        notes: { hallucinochrysa: ['strike'] },
         tagged: [...h.tagged, 'isotelus', 'darwinylus'],
         areas: [0, 1, 2],
         cards: [0, 1],
@@ -271,12 +281,12 @@ async function play(width, height) {
       await page.keyboard.press('e');
       await until(() => p()?.hunt === w.id, 'reclaim boot');
       await page.keyboard.press('q');
-      await until(() => w.ready > 0, 'expose after calibration', 18000);
+      await until(() => w.ready > 0, 'expose after research', 18000);
       await page.waitForSelector('.ev-target:has-text("No jars")');
       assert.equal(await page.locator('[data-act=capture]').count(), 0);
       await page.keyboard.press('c');
       await sleep(150);
-      assert.ok(p().hunt && !p().haul.length, 'C cannot catch or release a calibrated hunt without a jar');
+      assert.ok(p().hunt && !p().haul.length, 'C cannot catch or release a researched hunt without a jar');
       await shot('no-jars');
       const purchase = await ctx.request.post(base + '/api/shop/buy', { data: { id: 'jar' } });
       assert.ok(purchase.ok());
@@ -495,6 +505,24 @@ async function play(width, height) {
     await shot('ashfall');
     advance(1020);
     await page.waitForSelector('.ev-compass:has-text("clear")');
+    // Check a bite telegraph on both keyboard and touch, then leave the lava.
+    Object.assign(p(), { x: 36, z: -151, vx: 0, vz: 0, swimming: true, safe: false, hp: 100, dodge: 0 });
+    Object.assign(p().partner, { x: 37, z: -151 });
+    delete p().shark;
+    delete p().inDeep;
+    p().timers.shark = p().timers.dodge = 0;
+    await page.waitForSelector('.ev-status:has-text("Swimming")');
+    await page.waitForSelector('.ev-toast:has-text("Shark")', { timeout: 8500 });
+    await sleep(650);
+    await shot('swim');
+    await click('[data-act=dodge]');
+    await until(() => p().dodge > 0 || p().timers.dodge > world.t, 'swim dodge');
+    Object.assign(p(), { x: 131, z: -70, vx: 0, vz: 0, dodge: 0, hp: 100 });
+    await until(() => p().hp < 100, 'hot lava damage');
+    await page.waitForSelector('.ev-toast:has-text("Lava")');
+    await shot('lava');
+    Object.assign(p(), { x: 131, z: -63, vx: 0, vz: 0 });
+    await sleep(520);
     // Reach the spring on the same trip, then switch the live renderer
     // between shadow map sizes and back to adaptive resolution.
     for (const w of world.wilds) if (Math.hypot(w.x - 72, w.z + 161) < 45) w.cooldown = world.t + 90;
