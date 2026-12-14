@@ -391,8 +391,11 @@ async function play(width, height) {
     else await page.keyboard.press('Escape');
     await page.waitForSelector('.ev-overlay', { state: 'detached' });
 
-    // Face the camp road and stage a daytime tube fly 13 m down the slope.
-    // Phase four gives it time to cross the view before its next natural meal.
+    // The snap from the trail to the road is server-side. Wait for the HUD
+    // to face camp from the road (94 m from center, 26 m from the camp ring).
+    await page.locator('[data-act=home]').filter({ hasText: /Camp · 26 m/ }).waitFor();
+    // Stage a daytime tube fly 13 m down the slope. Phase four gives it
+    // time to cross the view before its next natural meal.
     await click('[data-act=home]');
     await until(() => Math.abs(p().yaw) < 0.01, 'face camp');
     const guest = world.wilds.find((a) => a.id === 'jeholopsyche-1');
