@@ -1,8 +1,8 @@
 // Chili Cook-off: a bowl the size of a hubcap. Tap to eat. Every spoonful heats you up; the heat cools off when you
 // pause. Hit the top of the thermometer and you blow (steam, ears on fire) and lose three seconds. Score: spoonfuls.
-import { paintBg } from '../p5/art.js';
+import { scenery } from '../retro/minigameScene.js';
 import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, ease, plate } from '../kit.js';
-import { P5, halftone, rays, ransom, shout } from '../p5/style.js';
+import { banner, shout } from '../p5/style.js';
 
 const SECS = 20, HEAT_PER = 0.085, COOL = 0.34, BLOW = 3;
 
@@ -26,17 +26,15 @@ export function create({ w, h, seed, me, juice: J }) {
     if (g.bowl >= 12) { g.bowl = 0; g.bowls += 1; sfx.coin(); J.pop(cx, h * 0.75, `BOWL ${g.bowls + 1}`, { c: PAL.gold, size: 26 }); }
     if (g.heat >= 1) { g.blown = BLOW; g.heat = 1; sfx.bang(); sfx.sizzle(); buzz([80, 40, 80, 40, 120]); J.shake(14, 0.4); J.flash('#ff6a2a', 0.12); J.pop(cx, headY - hs * 0.9, 'TOO HOT', { c: '#ffd23a', size: 40 }); }
   };
+  const bg = scenery('chili', w, h);
   g.draw = (ctx) => {
     // a tablecloth contest booth
-    if (!paintBg(ctx, 'chili', w, h, { dim: 0.12 })) {
-      ctx.fillStyle = PAL.red; ctx.fillRect(0, 0, w, h); rays(ctx, cx, h * 0.34, h, { n: 18, a: 'rgba(0,0,0,.18)', b: 'rgba(0,0,0,0)', spin: g.t * 0.05 });
-      halftone(ctx, 0, 0, w, h * 0.62, { color: P5.red2, gap: 10, max: 2.6, min: 0.2, dir: 'down', alpha: 0.6 });
-    }
-    ctx.fillStyle = PAL.ink; for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.moveTo(i * w / 9 - w / 18, 0); ctx.lineTo(i * w / 9, h * 0.07); ctx.lineTo(i * w / 9 + w / 18, 0); ctx.fill(); }
-    ransom(ctx, 'CHILI COOK-OFF', cx, h * 0.14, h * 0.034, { seed: 4 });
+    ctx.drawImage(bg, 0, 0, w, h);
+    for (let i = 0; i < 10; i++) { ctx.fillStyle = i % 2 ? '#ffda45' : '#f34536'; ctx.beginPath(); ctx.moveTo(i * w / 9 - w / 18, 0); ctx.lineTo(i * w / 9, h * 0.07); ctx.lineTo(i * w / 9 + w / 18, 0); ctx.fill(); }
+    banner(ctx, 'CHILI COOK-OFF', cx, Math.max(76, h * .14), h * .034);
     // table with a gingham cloth
     const ty = h * 0.62; ctx.fillStyle = PAL.ink; ctx.fillRect(0, ty - 4, w, h - ty + 4); ctx.fillStyle = PAL.cream; ctx.fillRect(0, ty, w, h - ty);
-    ctx.fillStyle = 'rgba(11,11,13,.85)'; for (let x = 0; x < w; x += 28) ctx.fillRect(x, ty, 14, h - ty); ctx.fillStyle = 'rgba(229,22,29,.55)'; for (let y = ty; y < h; y += 28) ctx.fillRect(0, y, w, 14);
+    ctx.fillStyle = 'rgba(239,49,44,.48)'; for (let x = 0; x < w; x += 28) ctx.fillRect(x, ty, 14, h - ty); ctx.fillStyle = 'rgba(229,22,29,.55)'; for (let y = ty; y < h; y += 28) ctx.fillRect(0, y, w, 14);
     // stacked empty bowls
     for (let i = 0; i < Math.min(g.bowls, 8); i++) { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.ellipse(w * 0.14, ty + 20 - i * 9, 30, 10, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.stroke(); }
     // you, getting redder

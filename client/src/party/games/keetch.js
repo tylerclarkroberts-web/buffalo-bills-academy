@@ -7,9 +7,9 @@
 // double while he is winded, -60 when he flattens you. Connor side (when the account is Connor's): you are the juggernaut
 // with the ball; tap the posse as they swarm you to bulldoze them out of the way, and do not let three get on you at once.
 // Score = 120 per runner bulldozed. The match itself is a server roll at 60% for the posse.
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, sfx, buzz, clamp, offscreen, plate, meter, cowpoke, headSprite, SEAT_COLORS, star } from '../kit.js';
-import { juggernaut, chibi, arena } from './art.js';
+import { scenery } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, sfx, buzz, clamp, plate, meter, cowpoke, headSprite, SEAT_COLORS, star } from '../kit.js';
+import { juggernaut, chibi } from './art.js';
 import { P5, hazard, shout } from '../p5/style.js';
 
 const SECS = 25;
@@ -26,7 +26,6 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
   const boss = { x: HOME, y: lanesY[1], lane: 1, flinch: 0, charge: 0, warn: 0, nextCharge: 3, vx: 0, swatT: 2.6, swatWarn: 0, swat: 0, state: 'stalk' };
   const mates = crew.slice(0, 3).map((p, i) => ({ ...p, x: w * (0.1 + i * 0.07), lane: [0, 2, 1][i], cd: 0.7 + r() * 1.1, flat: 0, punch: 0, slot: i, tx: w * (0.1 + i * 0.07) }));
   const you = { x: w * 0.26, tx: w * 0.26, punch: 0, lunge: 0, engage: 0, tackleCd: 0, pend: 0 };
-  let bg = null;
   const fx = []; // little cartoon bits: POW words and the brawl cloud puffs
   const swarmX = (m) => boss.x - 88 - m.slot * 22;
   const hurt = (amt, big) => { g.hp = Math.max(0.06, g.hp - amt * 0.6 * (g.winded > 0 ? 1.6 : 1)); boss.flinch = 1; J.shake(big ? 9 : 4); };
@@ -174,16 +173,9 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
     ctx.restore();
   }
 
+  const bg = scenery('keetch', w, h);
   g.draw = (ctx) => {
-    bg ||= offscreen(w, h, (x) => {
-      // the schoolyard as a house-style stadium: red sky, ink stands, a dark field with chalk lanes
-      const hy = arena(x, w, h, { seed: 12, horizon: 0.42 });
-      x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 2.5; x.setLineDash([16, 10]);
-      for (const ly of [h * 0.505, h * 0.615, h * 0.725, h * 0.835]) { x.beginPath(); x.moveTo(0, ly); x.lineTo(w, ly); x.stroke(); }
-      x.setLineDash([]);
-      x.fillStyle = 'rgba(255,255,255,.85)'; x.font = '700 10px "JetBrains Mono", monospace'; x.textAlign = 'right'; x.fillText('KEETCH BALL · ONE BALL · EVERYBODY vs CONNOR', w - 10, hy + 52);
-    });
-    if (!paintBg(ctx, 'keetch', w, h, { fy: 0.4, dim: 0.15 })) ctx.drawImage(bg, 0, 0, w, h);
+    ctx.drawImage(bg, 0, 0, w, h);
     // lane highlight for you
     if (!asConnor) { const ly = lanesY[g.lane], lg = ctx.createLinearGradient(0, 0, w * 0.6, 0); lg.addColorStop(0, g.flat ? 'rgba(23,214,230,.25)' : 'rgba(229,22,29,.35)'); lg.addColorStop(1, 'rgba(229,22,29,0)'); ctx.fillStyle = lg; ctx.beginPath(); ctx.ellipse(0, ly - 12, w * 0.6, 30, 0, 0, TAU); ctx.fill(); }
     // the charge warning, and the swat warning ring
@@ -193,12 +185,14 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
     const items = [];
     for (const m of mates) items.push({ y: lanesY[m.lane], f: () => cowpoke(ctx, m.head, m.x, lanesY[m.lane], 92, m.color, { arm: m.punch > 0.3 ? 0.2 : 1.6, legs: Math.abs(m.tx - m.x) > 10 ? g.t * 14 : 0, lean: m.flat ? -1.3 : m.punch * 0.3 }) });
     if (!asConnor) items.push({ y: lanesY[g.lane] + 0.5, f: () => { cowpoke(ctx, me.head, you.x, lanesY[g.lane], 106, me.color, { arm: you.punch > 0.3 || you.lunge > 0.3 ? 0.2 : 1.4, legs: Math.abs(you.tx - you.x) > 10 ? g.t * 14 : 0, lean: g.flat ? -1.4 : Math.max(you.punch, you.lunge) * 0.4 }); if (g.flat) { for (let i = 0; i < 3; i++) { const a = g.t * 6 + (i * TAU) / 3; ctx.fillStyle = PAL.cream; star(ctx, you.x + Math.cos(a) * 26, lanesY[g.lane] - 70 + Math.sin(a) * 8, 6, 2.5); ctx.fill(); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1; ctx.stroke(); } } } });
-    items.push({ y: boss.y, f: () => { juggernaut(ctx, bossHead, boss.x, boss.y, 230, { t: g.t, flinch: boss.flinch, charge: boss.state === 'charge' || boss.charge ? 1 : 0, face: -1, hp: g.hp, ball: true, swat: boss.swat }); if (g.pile > 0.02) cloud(ctx, boss.x - 40, boss.y - 62, g.pile, g.t); } });
+    // Keep his face beneath the health bar in the far lane on short screens.
+    const bossSize = clamp((boss.y - 94) * .8, 145, 230);
+    items.push({ y: boss.y, f: () => { juggernaut(ctx, bossHead, boss.x, boss.y, bossSize, { t: g.t, flinch: boss.flinch, charge: boss.state === 'charge' || boss.charge ? 1 : 0, face: -1, hp: g.hp, ball: true, swat: boss.swat }); if (g.pile > 0.02) cloud(ctx, boss.x - 40, boss.y - 62, g.pile, g.t); } });
     for (const q of runners) items.push({ y: q.fly ? q.y + 40 : lanesY[q.lane], f: () => { if (q.fly) { ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.fly * 10); chibi(ctx, q.head, 0, 0, 70, q.color, { dizzy: 1, t: g.t }); ctx.restore(); } else chibi(ctx, q.head, q.x, lanesY[q.lane], 76, q.color, { moving: true, t: q.t }); } });
     items.sort((a, b) => a.y - b.y).forEach((i) => i.f());
     for (const f of fx) if (f.k === 'puff') { const k = f.t / f.life; ctx.save(); ctx.globalAlpha = 1 - k; ctx.fillStyle = '#f1ece2'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(f.x, f.y - k * 18, 14 + k * 20, 0, TAU); ctx.fill(); ctx.stroke(); ctx.restore(); }
     // Connor's health bar, big and dramatic
-    const bx = w * 0.08, bw2 = w * 0.84, by = h * 0.115;
+    const bx = w * 0.08, bw2 = w * 0.84, by = Math.max(73, h * .115);
     ctx.save(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.moveTo(bx - 2, by - 26); ctx.lineTo(bx + bw2 + 10, by - 30); ctx.lineTo(bx + bw2 + 4, by + 18); ctx.lineTo(bx - 8, by + 18); ctx.closePath(); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
     shout(ctx, asConnor ? 'YOU · CONNOR · THE ONLY BALL' : 'CONNOR · THE ONLY BALL', bx + 4, by - 11, 15, { align: 'left', rot: -0.02 });
     meter(ctx, bx, by, bw2, 10, asConnor ? 1 : g.hp, { color: PAL.red });

@@ -1,11 +1,10 @@
 // Hoedown toolkit: what every mini game shares. Seeded randomness (everyone gets the same course), particles, pops,
-// screen shake, the player's own head (photo or generated bust) under a cowboy hat, their bug's real sprite, little
-// synthesized sounds and phone buzzes. Pure canvas 2D, no files.
+// screen shake, low-poly cowpokes, Barn sprites, little synthesized sounds and phone buzzes.
 import { looks, shade } from '../avatar/genbust.js';
-import { animeHead } from './p5/anime.js';
+import { drawRider } from './retro/sprites.js';
 import { bugFrame, planOf, colourOf } from './p5/bug.js';
 import { paintedBug } from './p5/art.js';
-import { backdrop, P5, shout } from './p5/style.js';
+import { P5, shout } from './p5/style.js';
 import { spriteCanvas } from '../barn/sprite.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 
@@ -73,7 +72,7 @@ export class Juice {
       const k = 1 - p.life / p.max, s = k < 0.15 ? ease.back(k / 0.15) : 1;
       ctx.globalAlpha = p.life < 0.25 ? p.life / 0.25 : 1;
       const fs = Math.round(p.size * s * 1.08), red = p.c === P5.red || p.c === PAL.clay || p.c === PAL.red;
-      const fill = /^rgba?\(/.test(p.c) ? P5.paper : p.c;
+      const fill = /^rgba?\(/.test(p.c) || [PAL.sand, PAL.sand2, PAL.ink].includes(p.c) ? P5.paper : p.c;
       shout(ctx, p.text, p.x, p.y, fs, { fill: red ? P5.paper : fill, shadow: red ? P5.ink : P5.red, stroke: P5.ink, align: 'center', rot: -0.08 * (1 - Math.min(1, k * 4)) - 0.04 });
     }
     ctx.globalAlpha = 1;
@@ -82,12 +81,7 @@ export class Juice {
   }
 }
 
-// ------------------------------------------------------------------ heads
-/** The player's head as a canvas: their anime character (see p5/anime.js). */
-export function headSprite(person, onReady) { // eslint-disable-line no-unused-vars
-  // Everyone is drawn as their anime character (traits from their own avatar); photos are never painted into games.
-  return animeHead(person);
-}
+export { headSprite } from './retro/sprites.js';
 
 // ------------------------------------------------------------------ bugs
 const bugCache = new Map();
@@ -139,7 +133,20 @@ function noise(dur = 0.2, f = 1200, type = 'bandpass', vol = 0.2, delay = 0) {
   s.connect(fl); fl.connect(g); g.connect(c.destination); s.start(c.currentTime + delay);
 }
 export const sfx = {
-  tap: () => tone(660, 0.05, 'square', 0.04),
+  tap: () => { tone(588, 0.06, 'triangle', 0.09, 162); tone(880, 0.1, 'sine', 0.05, 0, 0.035); },
+  // Pizzicato bass and a bright plucked answer. Short enough for a single turn.
+  yourTurn: () => {
+    [147, 220, 294].forEach((f, i) => tone(f, 0.23, 'triangle', 0.09, -4, i * 0.2));
+    [587, 740, 880, 1175].forEach((f, i) => {
+      tone(f, i === 3 ? 0.4 : 0.2, 'triangle', 0.07, -5, i * 0.1 + 0.08);
+      tone(f * 2, 0.09, 'sine', 0.025, -9, i * 0.1 + 0.08);
+    });
+  },
+  hop: (left) => {
+    const f = [988, 880, 740, 659, 587, 494, 440][left % 7];
+    tone(f * 0.8, 0.14, 'triangle', 0.1, f * 0.35);
+    tone(f / 2, 0.11, 'sine', 0.045, -30, 0.065);
+  },
   tick: () => tone(1200, 0.03, 'square', 0.03),
   coin: () => { tone(988, 0.07, 'square', 0.05); tone(1319, 0.18, 'square', 0.05, 0, 0.07); },
   bad: () => tone(220, 0.25, 'sawtooth', 0.06, -120),
@@ -169,11 +176,6 @@ export function offscreen(w, h, paint) {
   const d = DPR(), c = document.createElement('canvas'); c.width = Math.ceil(w * d); c.height = Math.ceil(h * d);
   const x = c.getContext('2d'); x.scale(d, d); paint(x); return c;
 }
-/** A smooth ridge line (value noise): returns y for x across [0, w]. */
-/** A scene backdrop in the house style (red sky, ink rays, halftone sun, ink skyline and ground). */
-export function desert(ctx, w, h, { horizon = 0.55, seed = 3, night = false, sunX = 0.72, kind = 'mesa' } = {}) {
-  backdrop(ctx, w, h, { horizon, seed, sky: night ? 'ink' : 'red', sunX, kind });
-}
 export function softShadow(ctx, x, y, rx, ry, a = 0.32) {
   // a hard ink shadow, the way cel art does it
   ctx.save(); ctx.fillStyle = `rgba(0,0,0,${Math.min(0.7, a * 1.6)})`; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); ctx.fill(); ctx.restore();
@@ -193,104 +195,86 @@ export function vignette(ctx, w, h, strength = 1) {
   }
   ctx.drawImage(c, 0, 0, w, h);
 }
-/**
- * An on-screen button in the house style: a slanted ink slab with a hard offset shadow, a coloured face, a bold italic
- * label. `press` 0..1 pushes it into its shadow. `dim` greys it out (not your turn to press it).
- */
-export function pad(ctx, x, y, w, h, { color = PAL.clay, label = '', sub = '', press = 0, dim = false, r = 20, font = 0.42 } = {}) { // eslint-disable-line no-unused-vars
-  const col = dim ? '#3a3a40' : color, sk = h * 0.08, dy = press * 5, o = 6 - press * 5;
-  const lightFace = /^#(f|e|d)/i.test(col) && col !== P5.red;
-  const fg = lightFace ? P5.ink : P5.paper;
-  const path = (ox, oy) => { ctx.beginPath(); ctx.moveTo(x + sk + ox, y + oy); ctx.lineTo(x + w + ox, y + oy + h * 0.04); ctx.lineTo(x + w - sk + ox, y + h + oy); ctx.lineTo(x + ox, y + h - h * 0.04 + oy); ctx.closePath(); };
+/** Button travel follows the press. Keep L and R legible on short screens. */
+export function pad(ctx, x, y, w, h, { color = PAL.clay, label = '', sub = '', press = 0, dim = false } = {}) {
   ctx.save();
-  path(o, o + dy); ctx.fillStyle = P5.ink; ctx.fill();
-  path(0, dy); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = P5.ink; ctx.lineJoin = 'miter'; ctx.stroke();
-  // a thin paper inner rule and a corner of halftone
-  ctx.save(); path(0, dy); ctx.clip();
-  ctx.fillStyle = lightFace ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.14)'; for (let yy = y + dy + h * 0.55; yy < y + dy + h; yy += 5) for (let xx = x + w * 0.62 + ((yy / 5) % 2) * 2.5; xx < x + w; xx += 5) { ctx.beginPath(); ctx.arc(xx, yy, 1.1 + (xx - x - w * 0.62) / (w * 0.38) * 0.9, 0, TAU); ctx.fill(); }
+  const top = y + press * 5, light = !dim && color === PAL.cream;
+  const face = ctx.createLinearGradient(0, top, 0, top + h);
+  face.addColorStop(0, dim ? '#777c9d' : light ? '#fffef8' : '#ff947c');
+  face.addColorStop(.4, dim ? '#505379' : light ? '#ffeebe' : '#d82a21');
+  face.addColorStop(1, dim ? '#32375f' : light ? '#f4b145' : '#a62232');
+  ctx.fillStyle = '#151637'; roundRect(ctx, x, y + 6, w, h, 15); ctx.fill();
+  roundRect(ctx, x, top, w, h, 15); ctx.fillStyle = face; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#201b46'; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = Math.round(h * .42) + 'px Anton, Impact, sans-serif';
+  const center = x + w / 2, baseline = top + h * (sub ? .37 : .5);
+  ctx.fillStyle = light ? '#e3a33c' : '#341944'; ctx.fillText(label, center, baseline + 2);
+  ctx.fillStyle = light ? '#201b46' : PAL.cream; ctx.fillText(label, center, baseline);
+  ctx.font = '700 ' + Math.max(10, Math.round(h * .13)) + 'px Inter, sans-serif';
+  if (sub) ctx.fillText(sub, center, top + h * .76, w - 12);
   ctx.restore();
-  const fs = Math.round(h * font);
-  ctx.save(); ctx.translate(x + w / 2, y + dy + h / 2 - (sub ? fs * 0.22 : 0)); ctx.transform(1, 0, -0.16, 1, 0, 0);
-  ctx.font = `${fs}px Anton, Impact, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (!lightFace) { ctx.fillStyle = P5.ink; ctx.fillText(label, 2.5, 2.5); }
-  ctx.fillStyle = fg; ctx.fillText(label, 0, 0);
-  ctx.restore();
-  if (sub) { ctx.font = `800 ${Math.round(h * 0.13)}px Inter, sans-serif`; ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.globalAlpha = 0.9; ctx.fillText(sub.toUpperCase(), x + w / 2, y + dy + h / 2 + fs * 0.5); ctx.globalAlpha = 1; }
-  ctx.textBaseline = 'alphabetic'; ctx.restore();
 }
-/** A label in the house style: a slanted ink tag with paper type (or any bg/fg). */
+
+/** Both the tag and its text must fit, including for long player and bug names. */
 export function plate(ctx, x, y, text, { size = 11, bg = P5.ink, fg = P5.paper, align = 'center', font = 'Inter', weight = 800 } = {}) {
-  ctx.save(); const f = font === 'Inter' ? `${weight === 700 ? 800 : weight} ${size}px Inter, sans-serif` : `${weight} ${size}px ${font}, sans-serif`; ctx.font = f;
-  const tw = ctx.measureText(text).width, pw = tw + size * 1.4, ph = size * 1.8, sk = ph * 0.22;
-  const lx = align === 'center' ? x - pw / 2 : align === 'right' ? x - pw : x;
-  const solid = /^rgba\(29,19,12/.test(bg) || /^rgba\(0,0,0/.test(bg) ? P5.ink : bg;
-  ctx.fillStyle = P5.ink; ctx.beginPath(); ctx.moveTo(lx + sk + 3, y - ph / 2 + 3); ctx.lineTo(lx + pw + sk + 3, y - ph / 2 + 3); ctx.lineTo(lx + pw - sk + 3, y + ph / 2 + 3); ctx.lineTo(lx - sk + 3, y + ph / 2 + 3); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = solid; ctx.beginPath(); ctx.moveTo(lx + sk, y - ph / 2); ctx.lineTo(lx + pw + sk, y - ph / 2); ctx.lineTo(lx + pw - sk, y + ph / 2); ctx.lineTo(lx - sk, y + ph / 2); ctx.closePath(); ctx.fill();
-  if (solid !== P5.ink) { ctx.strokeStyle = P5.ink; ctx.lineWidth = 2; ctx.stroke(); }
-  ctx.fillStyle = solid === P5.paper || solid === '#ffffff' || solid === P5.gold ? P5.ink : fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(font === 'Inter' ? String(text).toUpperCase() : text, lx + pw / 2, y + 0.5); ctx.restore();
+  ctx.save();
+  ctx.font = weight + ' ' + size + 'px ' + font + ', sans-serif';
+  const line = font === 'Inter' ? String(text).toUpperCase() : String(text);
+  const max = ctx.canvas.width / ctx.getTransform().a - 10;
+  const w = Math.min(max, ctx.measureText(line).width + size * 1.4), h = size * 1.85;
+  const l = clamp(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x, 5, max + 5 - w);
+  roundRect(ctx, l, y - h / 2, w, h, h * .4);
+  ctx.fillStyle = bg === P5.ink ? '#201b46' : bg; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = '#171431'; ctx.stroke();
+  ctx.fillStyle = [PAL.cream, PAL.gold, PAL.teal, '#ff6fae'].includes(bg) ? '#201b46' : fg;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(line, l + w / 2, y + .5, w - size);
+  ctx.restore();
 }
-/** A meter in the house style: an ink track with a paper rim, a slanted coloured fill, hard tick marks. */
-export function meter(ctx, x, y, w, h, k, { color = PAL.gold, label = '', track = 'rgba(29,19,12,.35)' } = {}) { // eslint-disable-line no-unused-vars
+
+export function meter(ctx, x, y, w, h, k, { color = PAL.gold, label = '', track = '#313163' } = {}) {
   ctx.save(); k = clamp(k, 0, 1);
-  ctx.fillStyle = P5.ink; ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
-  ctx.fillStyle = '#2a2a30'; ctx.fillRect(x, y, w, h);
-  if (k > 0) { ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w * k + h * 0.5, y); ctx.lineTo(x + w * k - h * 0.2, y + h); ctx.lineTo(x, y + h); ctx.closePath(); ctx.save(); ctx.clip(); ctx.fillRect(x, y, w, h); ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(x, y, w, Math.max(1, h * 0.3)); ctx.restore(); }
-  ctx.fillStyle = 'rgba(0,0,0,.35)'; for (let i = 1; i < 10; i++) ctx.fillRect(x + (w * i) / 10, y, 1, h);
-  if (label) { ctx.font = `800 ${Math.max(9, Math.round(h * 0.95))}px Inter, sans-serif`; ctx.fillStyle = P5.paper; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.shadowColor = P5.ink; ctx.shadowOffsetX = 1.5; ctx.shadowOffsetY = 1.5; ctx.fillText(String(label).toUpperCase(), x, y - 4); }
+  ctx.fillStyle = '#151637'; roundRect(ctx, x - 2, y - 2, w + 4, h + 4, 4); ctx.fill();
+  ctx.fillStyle = track; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = color; ctx.fillRect(x, y, w * k, h);
+  ctx.fillStyle = '#ffffff66'; ctx.fillRect(x, y, w * k, h * .35);
+  ctx.fillStyle = '#17163491'; for (let i = 1; i < 10; i++) ctx.fillRect(x + w * i / 10, y, 1, h);
+  if (label) {
+    ctx.font = '700 10px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = '#151637'; ctx.strokeText(label.toUpperCase(), x, y - 4, w);
+    ctx.fillStyle = P5.paper; ctx.fillText(label.toUpperCase(), x, y - 4, w);
+  }
   ctx.restore();
 }
 
 /** A saguaro, base at (x, y). */
-export function cactus(ctx, x, y, s, col = P5.ink) { // eslint-disable-line no-unused-vars
-  // an ink saguaro with a red rim light on one side
-  ctx.save(); ctx.translate(x, y);
-  const shape = () => { ctx.beginPath(); roundRect(ctx, -s * 0.13, -s, s * 0.26, s, s * 0.13); roundRect(ctx, -s * 0.42, -s * 0.7, s * 0.16, s * 0.35, s * 0.08); roundRect(ctx, -s * 0.42, -s * 0.41, s * 0.36, s * 0.14, s * 0.07); roundRect(ctx, s * 0.26, -s * 0.85, s * 0.16, s * 0.35, s * 0.08); roundRect(ctx, s * 0.06, -s * 0.56, s * 0.36, s * 0.14, s * 0.07); };
-  ctx.fillStyle = P5.red; ctx.save(); ctx.translate(-Math.max(1.5, s * 0.03), 0); shape(); ctx.fill(); ctx.restore();
-  ctx.fillStyle = P5.ink; shape(); ctx.fill();
+export function cactus(ctx, x, y, size) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(size / 100, size / 100);
+  for (const [l, t, w, h] of [[-42,-71,15,36],[26,-85,15,36],[-42,-43,38,14],[7,-57,34,14],[-13,-100,26,100]]) {
+    ctx.fillStyle = '#124c44'; ctx.fillRect(l, t, w, h);
+    ctx.fillStyle = '#37a75d'; ctx.fillRect(l, t, w * .65, h);
+    ctx.fillStyle = '#b7db51'; ctx.fillRect(l, t, w * .3, h);
+  }
   ctx.restore();
 }
 export { looks, shade };
 
-/**
- * A cowpoke in the house style: the player's anime head on an inked, cel-shaded body (jacket in their colour, ink
- * trousers, red neckerchief, hard shadows). (x, y) = feet, s = height.
- * pose: { arm: angle of the gun arm (0 = straight out right), legs: stride phase, lean, flip }.
- */
+/** The old game coordinates measure from feet to shoulders. Keep those anchors
+ * for props and effects, and use the same three stride frames as the overhead games. */
 export function cowpoke(ctx, head, x, y, s, color = PAL.clay, { arm = 1.2, legs = 0, lean = 0, flip = false, gun = false, bob = 0, shadow = true } = {}) {
-  if (shadow) softShadow(ctx, x, y + 2, s * 0.24, s * 0.05, 0.38);
+  if (shadow) softShadow(ctx, x, y + 2, s * 0.28, s * 0.05, 0.38);
   ctx.save(); ctx.translate(x, y + bob); if (flip) ctx.scale(-1, 1); ctx.rotate(lean);
-  const u = s / 100, dark = tint(color, -0.38), lw = Math.max(1.2, 2.2 * u), skin = '#f1c7a0';
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const inkS = () => { ctx.strokeStyle = P5.ink; ctx.lineWidth = lw; ctx.stroke(); };
-  const limb = (x0, y0, w0, h0, fill, shade2) => { ctx.fillStyle = fill; roundRect(ctx, x0, y0, w0, h0, w0 / 2); ctx.fill(); if (shade2) { ctx.save(); roundRect(ctx, x0, y0, w0, h0, w0 / 2); ctx.clip(); ctx.fillStyle = shade2; ctx.fillRect(x0 + w0 * 0.55, y0, w0, h0); ctx.restore(); } roundRect(ctx, x0, y0, w0, h0, w0 / 2); inkS(); };
-  // legs: ink trousers, boots with a paper toe glint
-  const leg = (ph, sx, back) => {
-    const a = Math.sin(ph) * 0.5; ctx.save(); ctx.translate(sx * u, -42 * u); ctx.rotate(a);
-    limb(-6 * u, 0, 12 * u, 36 * u, back ? '#141418' : '#22222a', back ? null : '#141418');
-    ctx.fillStyle = P5.ink; ctx.beginPath(); roundRect(ctx, -7 * u, 31 * u, 19 * u, 10 * u, 3 * u); ctx.fill();
-    ctx.fillStyle = P5.paper; ctx.fillRect(5 * u, 32.5 * u, 4 * u, 1.6 * u);
-    ctx.restore();
-  };
-  leg(legs + Math.PI, 7, true); leg(legs, -7, false);
-  // back arm
-  ctx.save(); ctx.translate(-12 * u, -76 * u); ctx.rotate(0.35 + Math.sin(legs) * 0.3); limb(-5 * u, 0, 10 * u, 30 * u, dark); ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(0, 31 * u, 4.6 * u, 0, TAU); ctx.fill(); inkS(); ctx.restore();
-  // torso: a cropped jacket in their colour with ink lapels, a hard shadow down the right, a belt with a gold buckle
-  ctx.fillStyle = color; roundRect(ctx, -17 * u, -82 * u, 34 * u, 44 * u, 8 * u); ctx.fill();
-  ctx.save(); roundRect(ctx, -17 * u, -82 * u, 34 * u, 44 * u, 8 * u); ctx.clip(); ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(4 * u, -84 * u); ctx.lineTo(20 * u, -84 * u); ctx.lineTo(20 * u, -36 * u); ctx.lineTo(9 * u, -36 * u); ctx.closePath(); ctx.fill(); ctx.restore();
-  roundRect(ctx, -17 * u, -82 * u, 34 * u, 44 * u, 8 * u); inkS();
-  ctx.fillStyle = P5.paper; ctx.beginPath(); ctx.moveTo(-6 * u, -82 * u); ctx.lineTo(6 * u, -82 * u); ctx.lineTo(0, -58 * u); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = P5.ink; ctx.beginPath(); ctx.moveTo(-17 * u, -78 * u); ctx.lineTo(-4 * u, -54 * u); ctx.lineTo(-15 * u, -44 * u); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(17 * u, -78 * u); ctx.lineTo(4 * u, -54 * u); ctx.lineTo(15 * u, -44 * u); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = P5.ink; ctx.fillRect(-17 * u, -46 * u, 34 * u, 6.5 * u);
-  ctx.fillStyle = P5.gold; ctx.fillRect(-5 * u, -47 * u, 10 * u, 8.5 * u); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.2 * u; ctx.strokeRect(-5 * u, -47 * u, 10 * u, 8.5 * u);
-  // neckerchief
-  ctx.fillStyle = P5.red; ctx.beginPath(); ctx.moveTo(-10 * u, -83 * u); ctx.lineTo(10 * u, -83 * u); ctx.lineTo(0, -66 * u); ctx.closePath(); ctx.fill(); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.4 * u; ctx.stroke();
-  // front (gun) arm
-  ctx.save(); ctx.translate(13 * u, -76 * u); ctx.rotate(-arm + Math.PI / 2); limb(-5 * u, 0, 10 * u, 30 * u, color, dark);
-  ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(0, 32 * u, 5 * u, 0, TAU); ctx.fill(); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.4 * u; ctx.stroke();
-  if (gun) { ctx.fillStyle = P5.ink; ctx.fillRect(-3 * u, 30 * u, 6 * u, 20 * u); ctx.fillStyle = '#9aa0aa'; ctx.fillRect(-3 * u, 30 * u, 1.6 * u, 20 * u); ctx.fillStyle = P5.red; roundRect(ctx, -4.5 * u, 27 * u, 9 * u, 9 * u, 2 * u); ctx.fill(); }
-  ctx.restore();
-  // head
-  if (head) { const hw = 62 * u; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(head, -hw / 2, -80 * u - hw * 1.0, hw, hw * 1.15); }
+  const mode = arm > 2 ? 'hop' : arm <= 0.5 ? 'reach' : null;
+  drawRider(ctx, head, color, s * 1.38, legs, mode);
+  if (gun) {
+    const u = s / 100;
+    ctx.translate((mode === 'reach' ? 49 : 33) * u, (mode === 'reach' ? -56 : -26) * u);
+    ctx.rotate(arm);
+    ctx.fillStyle = P5.ink; ctx.fillRect(0, -3 * u, 20 * u, 6 * u);
+    ctx.fillStyle = '#9aa0aa'; ctx.fillRect(0, -3 * u, 20 * u, 1.6 * u);
+    ctx.fillStyle = P5.red; roundRect(ctx, -3 * u, -4.5 * u, 9 * u, 9 * u, 2 * u); ctx.fill();
+  }
   ctx.restore();
 }
 

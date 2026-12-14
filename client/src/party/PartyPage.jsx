@@ -8,15 +8,13 @@ import { MINIGAMES, MG } from '../../../server/party/minigames.js';
 import { practiceResult } from '../../../server/party/rules.js';
 import { MgResults } from './Overlays.jsx';
 import { HowItWorks } from './HowItWorks.jsx';
-import { castTable } from './p5/art.js';
 import { Runner } from './Runner.jsx';
 import { GameArt, Mute, Wordmark } from './bits.jsx';
 import { money } from './copy.js';
 import { sfx, SEAT_COLORS } from './kit.js';
 import './party.css';
-import './p5/p5.css';
-import './p5/paint.css';
-import { calhounSrc } from './p5/calhoun.js';
+import './retro/menu.css';
+import { Figure, Gulch } from './retro/menu.jsx';
 import { Wipe } from './p5/Flourish.jsx';
 
 const Table = lazy(() => import('./Table.jsx'));
@@ -24,14 +22,20 @@ const Table = lazy(() => import('./Table.jsx'));
 export default function PartyPage({ path }) {
   const { me } = useSession();
   const m = path.match(/^\/party\/practice\/(\w+)\/?$/), t = path.match(/^\/party\/([A-Za-z0-9]{4,8})\/?$/);
-  const [info, setInfo] = useState(null);
-  useEffect(() => { if (me?.id) api('GET', '/party').then(setInfo).catch(() => setInfo({ tables: [] })); }, [me?.id, path]);
+  const [info, setInfo] = useState(null), [attempt, retry] = useState(0);
+  useEffect(() => {
+    if (!me?.id) return;
+    let live = true;
+    api('GET', '/party').then((data) => { if (live) setInfo(data); })
+      .catch(() => { if (live) setInfo({ error: true }); });
+    return () => { live = false; };
+  }, [me?.id, path, attempt]);
   if (!me) return <div className="hd hd-paper"><div className="hd-center"><Wordmark /><p className="hd-muted">Sign in to play.</p></div></div>;
   let body;
   if (m && MINIGAMES.some((g) => g.id === m[1])) { const as = new URLSearchParams(window.location.search).get('as'); body = <Practice id={m[1]} me={me} bug={info?.bug} role={as === 'breiden' || as === 'connor' || as === 'driver' || as === 'sidecar' ? as : info?.role} boss={info?.boss} key={`${m[1]}.${as || ''}`} />; }
   else if (/^\/party\/how\/?$/.test(path)) body = <HowItWorks />;
   else if (t) body = <Suspense fallback={<div className="hd hd-paper" />}><Table code={t[1].toUpperCase()} me={me} key={t[1].toUpperCase()} /></Suspense>;
-  else body = <Front me={me} info={info} />;
+  else body = <Front me={me} info={info} onRetry={() => { setInfo(null); retry(attempt + 1); }} />;
   return <>{body}<Wipe k={path} /></>;
 }
 
@@ -59,7 +63,7 @@ function Practice({ id, me, bug, role, boss }) {
   const world = useMemo(() => practiceWorld(id, me, role, boss, run + flip), [id, me?.id, role, run, flip]);
   const opts = { seed, kid: world.kid ?? null, breiden: id === 'holly' && role === 'breiden', connor: id === 'keetch' && role === 'connor' };
   const cpu = useMemo(() => practiceResult(id, 0, opts).scores, [id, seed, run]);
-  const people = useMemo(() => { const ps = world.people.map((p, i) => ({ ...p, color: SEAT_COLORS[i] })); const c = castTable(ps); return ps.map((p, i) => ({ ...p, cast: c[i] })); }, [world]);
+  const people = useMemo(() => world.people.map((p, i) => ({ ...p, color: SEAT_COLORS[i] })), [world]);
   const best = useMemo(() => { try { return Number(localStorage.getItem(`hoedown.best.${id}`)) || 0; } catch { return 0; } }, [id, score]);
   const t0 = useRef(0), timers = useRef([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -100,29 +104,43 @@ function Practice({ id, me, bug, role, boss }) {
   );
 }
 
-function Front({ me, info }) {
-  const q = new URLSearchParams(window.location.search);
+const TABS = [['games', 'Your games'], ['new', 'New game'], ['practice', 'Practice']];
+const COUSIN = { id: 'Cousin Earwig', name: 'Cousin', color: SEAT_COLORS[1], hat: '#784438' };
+function Front({ me, info, onRetry }) {
+  const requested = new URLSearchParams(window.location.search).get('tab');
   const mine = (info?.tables || []).filter((t) => t.mine), open = (info?.tables || []).filter((t) => !t.mine);
-  const [tab, setTab] = useState(q.get('tab') || (info && !mine.length ? 'new' : 'games'));
-  useEffect(() => { if (info && !q.get('tab')) setTab(mine.length ? 'games' : 'new'); }, [!!info]);
+  const [choice, setTab] = useState(null);
+  const tab = choice || (TABS.some(([k]) => k === requested) ? requested : mine.length ? 'games' : 'new');
+  const player = useMemo(() => ({ id: me.id, name: me.name, avatar: me.avatar, color: SEAT_COLORS[0] }), [me]);
+  const move = (e) => {
+    const index = TABS.findIndex(([k]) => k === tab);
+    const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (next == null || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    const button = e.currentTarget.children[(next + TABS.length) % TABS.length];
+    button.focus(); button.click();
+  };
+  let panel;
+  if (tab === 'practice') panel = <PracticeGrid />;
+  else if (!info) panel = <p role="status" className="hd-center-text">Rounding up the cousins…</p>;
+  else if (info.error) panel = <div className="hd-empty"><p role="alert">Couldn't load the party.</p><button className="hd-btn hd-primary" onClick={onRetry}>Try again</button></div>;
+  else if (tab === 'games') panel = <Games mine={mine} open={open} onNew={() => setTab('new')} />;
+  else panel = <NewGame info={info} />;
   return (
     <div className="hd hd-paper" data-test="hd-front">
-      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/')}>← Lobby</button><button className="hd-how-btn" onClick={() => { sfx.tap(); navigate('/party/how'); }} data-test="hd-how-link">How it works</button><span className="hd-bank">{info ? money(info.bankroll) : ''}</span><Mute /></div>
+      <Gulch />
+      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/')}>← Lobby</button><button className="hd-how-btn" onClick={() => { sfx.tap(); navigate('/party/how'); }} data-test="hd-how-link">How it works</button><span className="hd-bank">{info?.bankroll != null ? money(info.bankroll) : ''}</span><Mute /></div>
       <header className="hd-hero">
-        <img className="hd-hero-cal" src={calhounSrc('point')} alt="" />
+        <Figure person={player} />
         <Wordmark />
-        <p className="hd-hero-sub">The Good Fun Rendezvous Party</p>
+        <Figure person={COUSIN} mode="idle" />
       </header>
-      <nav className="hd-tabs" role="tablist">
-        {[['games', 'Your games'], ['new', 'New game'], ['practice', 'Practice']].map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { sfx.tap(); setTab(k); }} data-test={`hd-tab-${k}`}>{l}{k === 'games' && mine.some((t) => t.myTurn) ? <i className="hd-dot" /> : null}</button>
+      <nav className="hd-tabs" role="tablist" aria-label="The Good Fun Rendezvous Party" onKeyDown={move}>
+        {TABS.map(([k, l]) => (
+          <button key={k} id={`hd-tab-${k}`} role="tab" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} aria-controls="hd-menu" className={tab === k ? 'on' : ''} onClick={() => { sfx.tap(); setTab(k); }} data-test={`hd-tab-${k}`}>{l}{k === 'games' && mine.some((t) => t.myTurn) ? <i className="hd-dot" /> : null}</button>
         ))}
       </nav>
-      <section className="hd-panel">
-        {tab === 'games' && <Games mine={mine} open={open} onNew={() => setTab('new')} />}
-        {tab === 'new' && <NewGame info={info} />}
-        {tab === 'practice' && <PracticeGrid />}
-      </section>
+      <section key={tab} className="hd-menu" role="tabpanel" id="hd-menu" aria-labelledby={`hd-tab-${tab}`}>{panel}</section>
     </div>
   );
 }
@@ -156,18 +174,18 @@ function NewGame({ info }) {
   return (
     <div className="hd-form" data-test="hd-new">
       <div className="hd-form-col">
-        <label className="hd-label">Rounds</label>
-        <div className="hd-seg">{o.rounds.map((r) => <button key={r} className={rounds === r ? 'on' : ''} onClick={() => setRounds(r)}>{r}<small>{r === 6 ? 'quick' : r === 10 ? 'classic' : 'long'}</small></button>)}</div>
-        <label className="hd-label">Buy-in <span className="hd-hint">winner takes most of the pot</span></label>
-        <div className="hd-chips">{o.buyIns.map((b) => <button key={b} className={buyIn === b ? 'on' : ''} onClick={() => setBuyIn(b)}>{b ? money(b) : 'Free'}</button>)}</div>
+        <div className="hd-label" id="hd-rounds">Rounds</div>
+        <div className="hd-seg" role="group" aria-labelledby="hd-rounds">{o.rounds.map((r) => <button key={r} aria-pressed={rounds === r} className={rounds === r ? 'on' : ''} onClick={() => { sfx.tap(); setRounds(r); }}>{r}<small>{r === 6 ? 'quick' : r === 10 ? 'classic' : 'long'}</small></button>)}</div>
+        <div className="hd-label" id="hd-price">Buy-in <span className="hd-hint">Winner takes most of the pot</span></div>
+        <div className="hd-chips" role="group" aria-labelledby="hd-price">{o.buyIns.map((b) => <button key={b} aria-pressed={buyIn === b} className={buyIn === b ? 'on' : ''} onClick={() => { sfx.tap(); setBuyIn(b); }}>{b ? money(b) : 'Free'}</button>)}</div>
       </div>
       <div className="hd-form-col">
         <div className="hd-split">
-          <label className="hd-toggle"><input type="checkbox" checked={bets} onChange={(e) => setBets(e.target.checked)} /><span><b>Side bets</b><small>Back a mini game winner</small></span></label>
-          <div className="hd-stepper"><span><b>CPU cousins</b><small>fill empty seats</small></span><button onClick={() => setCpus(Math.max(0, cpus - 1))} aria-label="fewer">−</button><b>{cpus}</b><button onClick={() => setCpus(Math.min(3, cpus + 1))} aria-label="more">+</button></div>
+          <label className="hd-toggle"><span><b>Side bets</b><small>Back a mini game winner</small></span><input type="checkbox" checked={bets} onChange={(e) => { sfx.tap(); setBets(e.target.checked); }} /></label>
+          <div className="hd-stepper"><span><b>CPU cousins</b><small>Fill empty seats</small></span><button disabled={!cpus} onClick={() => { sfx.tap(); setCpus(cpus - 1); }} aria-label="fewer">−</button><b aria-live="polite">{cpus}</b><button disabled={cpus === 3} onClick={() => { sfx.tap(); setCpus(cpus + 1); }} aria-label="more">+</button></div>
         </div>
-        <p className="hd-fine">24 hours a move. A reminder goes out 4 hours before the clock runs out; miss it and the board rolls for you. Play money only.</p>
-        {err && <p className="hd-err">{err}</p>}
+        <p className="hd-fine">24 hours a move. Run out of time and the board rolls for you. Play money only.</p>
+        {err && <p className="hd-err" role="alert">{err}</p>}
         <button className="hd-btn hd-primary hd-wide" disabled={busy || short} onClick={go} data-test="hd-create">{short ? 'Not enough in the bank' : busy ? 'Saddling up…' : buyIn ? `Start · ${money(buyIn)} in` : 'Start a GFR Party'}</button>
       </div>
     </div>
@@ -175,8 +193,18 @@ function NewGame({ info }) {
 }
 
 function PracticeGrid() {
+  // Use the displayed row length on both the three- and five-column layouts.
+  const move = (e) => {
+    if (!e.key.startsWith('Arrow') || e.ctrlKey || e.altKey || e.metaKey) return;
+    const tiles = [...e.currentTarget.children];
+    const columns = tiles.findIndex((tile) => tile.offsetTop !== tiles[0].offsetTop);
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key];
+    e.preventDefault();
+    const next = tiles[tiles.indexOf(e.target) + step];
+    if (next) { next.focus(); sfx.tap(); }
+  };
   return (
-    <div className="hd-grid" data-test="hd-practice">
+    <div className="hd-grid" data-test="hd-practice" onKeyDown={move}>
       {MINIGAMES.map((g) => (
         <button key={g.id} className="hd-tile" onClick={() => { sfx.tap(); navigate(`/party/practice/${g.id}`); }} data-test={`hd-tile-${g.id}`}>
           <GameArt id={g.id} />

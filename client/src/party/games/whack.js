@@ -1,15 +1,14 @@
 // Whack-a-Mazode: nine holes in the mine floor. Heeshee Mazodes (feathers where the eyes go) pop up: bonk them, 100
 // each, more as the combo builds. A golden one is 300. The faun pokes his head up too; bonk him and it costs you 200.
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, sfx, buzz, ease } from '../kit.js';
-import { animeHead } from '../p5/anime.js';
-import { floor, ransom, shout } from '../p5/style.js';
+import { scenery } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, roundRect, sfx, buzz, ease, headSprite } from '../kit.js';
+import { banner, shout } from '../p5/style.js';
 
 const SECS = 30;
 
 export function create({ w, h, seed, me, juice: J }) {
   const r = rng(seed);
-  const faun = animeHead({ id: 'faun', avatar: { seed: 'Mr Faun of the Gulch' }, hatColor: '#efe9de' });
+  const faun = headSprite({ id: 'faun', avatar: { seed: 'Mr Faun of the Gulch' }, hatColor: '#efe9de' });
   const cols = 3, rowsN = 3, top = h * 0.24, cellW = w / cols, cellH = (h * 0.7) / rowsN;
   const holes = Array.from({ length: 9 }, (_, i) => ({ x: cellW * (i % cols) + cellW / 2, y: top + cellH * Math.floor(i / cols) + cellH * 0.62, who: null, t: 0, up: 0, life: 0, hit: 0 }));
   const sched = []; let at = 0.5;
@@ -40,6 +39,10 @@ export function create({ w, h, seed, me, juice: J }) {
     J.pop(o.x, o.y - cellH * 0.7, `+${pts}`, { c: o.who === 'gold' ? PAL.gold : PAL.cream, size: 24 });
     if (g.combo % 5 === 0) J.pop(w / 2, top - 20, `COMBO ×${g.combo}`, { c: PAL.gold, size: 22 });
   };
+  g.key = (k, down) => {
+    if (!down || !/^[1-9]$/.test(k)) return;
+    const hole = holes[Number(k) - 1]; g.down(hole.x, hole.y - cellH * .25);
+  };
   const mazode = (ctx, x, y, s, gold, hit) => {
     const body = gold ? PAL.gold : '#1c1c21', dark = gold ? PAL.gold2 : PAL.ink;
     ctx.fillStyle = body; ctx.strokeStyle = gold ? PAL.ink : PAL.cream; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - s * 0.45, y); ctx.quadraticCurveTo(x - s * 0.55, y - s * 0.9, x, y - s * 1.0); ctx.quadraticCurveTo(x + s * 0.55, y - s * 0.9, x + s * 0.45, y); ctx.fill(); ctx.stroke();
@@ -50,10 +53,11 @@ export function create({ w, h, seed, me, juice: J }) {
     ctx.fillStyle = gold ? PAL.gold2 : PAL.cream; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * s * 0.5, y - s * 0.12, s * 0.12, s * 0.07, sx * 0.4, 0, TAU); ctx.fill(); } // claws on the rim
     if (gold) { ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(x - s * 0.22, y - s * 0.85, s * 0.05, 0, TAU); ctx.fill(); }
   };
+  const bg = scenery('whack', w, h);
   g.draw = (ctx) => {
-    if (!paintBg(ctx, 'whack', w, h, { dim: 0.22 })) floor(ctx, w, h, { kind: 'ink', seed: 9 });
+    ctx.drawImage(bg, 0, 0, w, h);
     // a sign: SHAFT 9
-    ransom(ctx, 'SHAFT NINE', w / 2, top - h * 0.095, h * 0.03, { seed: 9 });
+    banner(ctx, 'SHAFT NINE', w / 2, top - h * 0.095, h * 0.03);
     for (const o of holes) {
       const s = Math.min(cellW, cellH) * 0.62;
       // hole back

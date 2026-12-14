@@ -7,7 +7,7 @@ import { refreshTurns } from '../turns/useTurns.js';
 import { MG } from '../../../server/party/minigames.js';
 import { ITEMS } from '../../../server/party/rules.js';
 import { Board, SPACES, RIDES, DETOUR } from './Board.jsx';
-import { castTable } from './p5/art.js';
+import { Gulch } from './retro/menu.jsx';
 import { Runner } from './Runner.jsx';
 import { Head, BugPic, Mute, Wordmark, GameArt } from './bits.jsx';
 import { Dice, EventCard, Wheel, Banner, Intro, MgIntro, MgResults, Finale, BuckleParty, Sheet } from './Overlays.jsx';
@@ -39,8 +39,7 @@ export default function Table({ code, me }) {
     try { const x = await api('POST', `/party/tables/${code}/${path}`, body); if (x?.code) take(x); else await load(); refreshTurns(); return x; } catch (e) { setErr(e.message); sfx.bad(); return null; } finally { setBusy(false); }
   }, [code, take, load]);
   if (!v) return <div className="hd hd-paper"><div className="hd-center">{err ? <><p className="hd-err">{err}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back</button></> : <Wordmark />}</div></div>;
-  const seated = v.seats.map((s, i) => ({ ...s, hat: HATS[i], color: SEAT_COLORS[i] })); const casts = castTable(seated);
-  const people = seated.map((p, i) => ({ ...p, cast: casts[i] }));
+  const people = v.seats.map((s, i) => ({ ...s, hat: HATS[i], color: SEAT_COLORS[i] }));
   const ctx = { v, me, people, act, busy, err, setErr, skew, load };
   if (v.status === 'lobby') return <Lobby {...ctx} />;
   if (v.status === 'cancelled') return <Ended title="Called off" line="Everyone's buy-in went back to their bank." />;
@@ -59,6 +58,7 @@ function Lobby({ v, me, people, act, busy, err }) {
   const canStart = v.isHost && v.seats.length >= 2 && (!v.settings.buyIn || humans >= 2);
   return (
     <div className="hd hd-paper" data-test="hd-lobby">
+      <Gulch />
       <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
       <header className="hd-lobby-head">
         <p className="hd-kicker">Lobby · {v.code}</p>
@@ -192,7 +192,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         return;
       case 'step':
         d.pos[ev.seat] = ev.to; put(d); hop(ev.seat); setActor(ev.seat);
-        if (!quick) { sfx.step(); setFx((f) => (f?.t === 'dice-mini' ? { ...f, total: ev.left } : f)); }
+        if (!quick) { sfx.hop(ev.left); setFx((f) => (f?.t === 'dice-mini' ? { ...f, total: ev.left } : f)); }
         await wait(ms(260)); return;
       case 'fork-pick': setActor(ev.seat); await wait(ms(150)); return;
       case 'gate-shut': if (!quick) { setFx({ t: 'banner', title: 'Bridge flooded', sub: `${name(ev.seat)} takes the east ford`, small: true }); await wait(1000); setFx((f) => (f?.t === 'banner' ? null : f)); } return;
@@ -285,7 +285,11 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   // ---- what you can do right now
   const idle = !playing && disp;
   const turnSeat = g.turnSeat, myTurn = g.phase === 'turn' && turnSeat === mySeat && mySeat >= 0;
-  const pend = g.pending && g.pending.seat === mySeat ? g.pending : null;
+  const pending = g.pending?.seat === mySeat ? g.pending : null;
+  // The dock and keyboard order follow the left and right signs on the trail.
+  const pend = pending?.kind === 'fork'
+    ? { ...pending, options: [...pending.options].sort((a, b) => SPACES[a].x - SPACES[b].x) }
+    : pending;
   const deadlineLeft = v.deadline ? v.deadline - now : null;
   const [sheet, setSheet] = useState(null); // 'items' | 'menu' | 'loaded' | 'lasso'
   const [run, setRun] = useState(null); // an active mini game run {seed, id, n}
@@ -329,7 +333,10 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   // IT'S YOUR TURN! — once per turn, when the board hands you the dice
   const cutKey = myTurn && idle && !pend && !done ? `${g.round}:${turnSeat}` : null;
   const [cut, setCut] = useState(null), seenCut = useRef('');
-  useEffect(() => { if (cutKey && seenCut.current !== cutKey) { seenCut.current = cutKey; setCut(cutKey); } }, [cutKey]);
+  useEffect(() => {
+    if (cutKey && seenCut.current !== cutKey) { seenCut.current = cutKey; setCut(cutKey); sfx.yourTurn(); }
+    if (!cutKey) setCut(null);
+  }, [cutKey]);
 
   if (run) {
     const meP = { id: me.id, name: me.name, avatar: me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
@@ -350,14 +357,14 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         <button className="hd-link" onClick={() => navigate('/party')} aria-label="Back">←</button>
         <div className="hd-round"><b>Round {Math.min(g.round, g.rounds)}</b><span>/{g.rounds}</span>{g.lastCall && !done && <i className="hd-hot">Last call</i>}</div>
         <Countdown v={v} g={g} people={people} mySeat={mySeat} left={deadlineLeft} done={done} />
-        <button className={`hd-iconbtn ${overview ? 'on' : ''}`} onClick={() => setOverview(!overview)} aria-label="Whole map" data-test="hd-overview">⌖</button>
+        <button className={`hd-iconbtn ${overview ? 'on' : ''}`} onClick={() => { sfx.tap(); setOverview(!overview); }} aria-label={overview ? 'Follow player' : 'Whole map'} data-test="hd-overview">{overview ? 'Follow' : 'Map'}</button>
         <Mute />
       </div>
       <div className="hd-stagewrap">
         <Board disp={show} people={people} focus={focus} overview={overview} activeSeat={playing ? actor : turnSeat} hops={hops} bumps={bumps}
-          highlight={null}>
-          {idle && pend?.kind === 'fork' && pend.options.map((to, i) => (
-            <button key={to} className="hd-forkarrow" style={{ transform: `translate(${SPACES[to].x}px, ${SPACES[to].y}px)` }} onClick={() => { sfx.tap(); act('decide', { choice: to }); }} disabled={busy} data-test="hd-fork">
+          roll={fx?.t === 'dice' && fx.rolling ? fx.seat : null}>
+          {idle && !overview && pend?.kind === 'fork' && pend.options.map((to) => (
+            <button key={to} className="hd-forkarrow" data-route={SPACES[to].route} data-anchor={to} style={{ transform: `translate(${SPACES[to].x}px, ${SPACES[to].y}px)` }} onClick={() => { sfx.tap(); act('decide', { choice: to }); }} disabled={busy} data-test="hd-fork">
               <span>{forkName(to)}</span>
             </button>
           ))}
@@ -451,10 +458,10 @@ function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setShee
         {sheet === 'loaded' && <div className="hd-bag"><p className="hd-dock-ask">Loaded Die: pick your roll</p><div className="hd-pips">{[1, 2, 3, 4, 5, 6].map((n) => <button key={n} className={loadedN === n ? 'on' : ''} onClick={() => setLoadedN(n)}>{n}</button>)}</div><button className="hd-btn hd-primary hd-wide" onClick={() => { act('item', { item: 'loaded', arg: loadedN }); setSheet(null); }}>Load it</button></div>}
         {sheet === 'lasso' && <div className="hd-bag"><p className="hd-dock-ask">Lasso: swap places with</p><div className="hd-row hd-wrap">{people.map((p, i) => i !== mySeat && <button key={i} className="hd-btn" onClick={() => { act('item', { item: 'lasso', arg: i }); setSheet(null); }}><Head person={p} size={22} hat={p.hat} /> {p.name.split(' ')[0]}</button>)}</div></div>}
         <div className="hd-dock-main">
-          <button className="hd-bagbtn" onClick={() => setSheet(sheet ? null : 'items')} disabled={!!used} data-test="hd-items">
+          <button className="hd-bagbtn" aria-label={`Items (${me.items.length})`} aria-expanded={!!sheet} onClick={() => { sfx.tap(); setSheet(sheet ? null : 'items'); }} disabled={!!used} data-test="hd-items">
             <span>🎒</span><b>{me.items.length}</b>
           </button>
-          <button className="hd-roll" disabled={busy} onClick={() => { sfx.dice(); buzz(15); setSheet(null); act('roll'); }} data-test="hd-roll">
+          <button className="hd-roll" disabled={busy} onClick={() => { sfx.jump(); buzz(15); setSheet(null); act('roll'); }} data-test="hd-roll">
             <span className="hd-roll-die"><i /><i /><i /><i /><i /></span>
             <span><b>Roll</b><small>{used === 'dice2' ? 'two dice' : used === 'loaded' ? `loaded: ${g.turn.fixed}` : used ? ITEMS[used].name : 'one die'}</small></span>
           </button>

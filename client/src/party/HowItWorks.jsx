@@ -6,12 +6,13 @@ import { MINIGAMES, PLAY } from '../../../server/party/minigames.js';
 import { ITEMS, BUCKLE_PRICE, START_NUGGETS, SPACE_NUGGETS, LAST_CALL, TRAP_TOLL, BONUSES } from '../../../server/party/rules.js';
 const BET_SIZES = [10, 25, 50, 100], SHARES4 = [0.6, 0.3, 0.1]; // server/party/money.js (kept out of the browser: it imports the ledger)
 import { GameArt, Mute, Wordmark } from './bits.jsx';
+import { Gulch } from './retro/menu.jsx';
 import { ITEM_ICON, SPACE } from './copy.js';
 import { sfx } from './kit.js';
 
 const SPACES = [
   ['blue', `+${SPACE_NUGGETS.blue} nuggets.`],
-  ['red', `${SPACE_NUGGETS.red} nuggets. Blue and red count double in the last ${LAST_CALL} rounds (Last Call).`],
+  ['red', `${SPACE_NUGGETS.red} nuggets. Nuggets and Snakebites count double in the last ${LAST_CALL} rounds (Last Call).`],
   ['event', 'The bulletin board: the faun, the Foreman, Calhoun, the Heeshee, a stampede… good or bad, you find out.'],
   ['lucky', "Calhoun's wheel: free nuggets, a free item, or a swap with a rival."],
   ['shop', 'The general store: buy items with nuggets (you carry 3 at most).'],
@@ -30,6 +31,7 @@ export function HowItWorks() {
   );
   return (
     <div className="hd hd-paper hd-how" data-test="hd-how">
+      <Gulch />
       <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
       <header className="hd-how-head"><Wordmark /><p className="hd-kicker">How THE GFR Party works</p></header>
 
@@ -38,7 +40,7 @@ export function HowItWorks() {
 
       <section><h3>Your turn</h3>
         <p>Use an item if you like, roll the die, walk. At a fork you pick the way: Main Street, the bridge shortcut, or the one-way canyon slide. Where you stop decides what happens.</p>
-        <ul className="hd-how-spaces">{SPACES.map(([k, line]) => <li key={k}><i style={{ background: SPACE[k].color }}>{SPACE[k].short}</i><span><b>{SPACE[k].name}</b> {line}</span></li>)}</ul></section>
+        <ul className="hd-how-spaces">{SPACES.map(([k, line]) => <li key={k}><i className={k} style={{ background: SPACE[k].color }}>{SPACE[k].short}</i><span><b>{SPACE[k].name}</b> {line}</span></li>)}</ul></section>
 
       <section><h3>Gold Buckles</h3>
         <p>One Gold Buckle sits somewhere on the map. Pass it with {BUCKLE_PRICE} nuggets and you can buy it; then it moves somewhere else. At the end three bonus buckles go out: {BONUSES.map((b) => `${b.name} (${b.why})`).join(', ')}.</p></section>

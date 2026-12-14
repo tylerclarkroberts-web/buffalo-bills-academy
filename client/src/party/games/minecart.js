@@ -1,9 +1,8 @@
 // Acid Express: a runaway cart on three tracks down the Acid Mines. Tap the left or right half (or swipe) to switch
 // track. Nuggets 10, gems 50. A rock wrecks your streak and slows you down; purple acid eats 30 points. Faster and
 // faster. The course is laid out by distance from the seed, so everybody rides the same mine.
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, sfx, buzz, clamp } from '../kit.js';
-import { floor } from '../p5/style.js';
+import { trackCamera, polygon } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, sfx, buzz, clamp } from '../kit.js';
 
 const SECS = 30;
 
@@ -48,48 +47,106 @@ export function create({ w, h, seed, me, juice: J }) {
   g.down = (x, y) => { g.swipe = { x, y, t: g.t }; };
   g.up = (x, y) => { const s = g.swipe; g.swipe = null; if (!s) return; const dx = x - s.x; if (Math.abs(dx) > 30) shift(dx > 0 ? 1 : -1); else shift(x < w / 2 ? -1 : 1); };
   g.key = (k, down) => { if (!down) return; if (k === 'ArrowLeft' || k === 'a') shift(-1); if (k === 'ArrowRight' || k === 'd') shift(1); };
+  const horizon = h * .29, camera = trackCamera(w, horizon, cartY);
+  const near = (h - horizon) / (cartY - horizon);
+  const unit = Math.min(w / 390, h / 660, 1.35);
   g.draw = (ctx) => {
-    // tunnel: dark rock walls, a lit floor
-    if (!paintBg(ctx, 'minecart', w, h, { dim: 0.2 })) { ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); floor(ctx, w, h, { kind: 'ink', seed: 13 }); }
-    const wallOff = (g.d * 1.0) % 140;
-    // beams crossing the tunnel
-    for (let y = -140 + wallOff; y < h; y += 140) { ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y - 10); ctx.lineTo(w, y + 2); ctx.lineTo(0, y + 12); ctx.closePath(); ctx.fill(); ctx.fillStyle = PAL.cream; ctx.fillRect(0, y, w * 0.06, 140); ctx.fillRect(w * 0.94, y - 10, w * 0.06, 140); ctx.fillStyle = PAL.ink; ctx.fillRect(w * 0.06 - 3, y, 3, 140); ctx.fillRect(w * 0.94, y - 10, 3, 140);
-      // lantern
-      ctx.fillStyle = 'rgba(229,22,29,.18)'; ctx.beginPath(); ctx.arc(w * 0.06, y + 40, 60, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.red; ctx.fillRect(w * 0.06 - 4, y + 34, 8, 12); ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2; ctx.strokeRect(w * 0.06 - 4, y + 34, 8, 12); }
-    // rails and ties
-    const tieOff = g.d % 30;
-    for (const lx of lanesX) {
-      for (let y = -30 + tieOff; y < h; y += 30) { ctx.fillStyle = '#26262c'; ctx.fillRect(lx - 30, y, 60, 9); }
-      ctx.fillStyle = PAL.cream; ctx.fillRect(lx - 22, 0, 4, h); ctx.fillRect(lx + 18, 0, 4, h);
-      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(lx - 22, 0, 1.5, h); ctx.fillRect(lx + 18, 0, 1.5, h);
+    ctx.fillStyle = '#181735'; ctx.fillRect(0, 0, w, h);
+    camera.strip(ctx, '#3e3459', 0, w, 0, near);
+    // The walls and timber arches converge at the vanishing point.
+    for (const side of [-1, 1]) {
+      ctx.save(); ctx.translate(w / 2, horizon); ctx.scale(side, 1);
+      polygon(ctx, '#2c2351', 0, 0, w / 2, -horizon, w / 2, h - horizon);
+      polygon(ctx, '#50366c', 0, 0, w / 2, -horizon, w / 2, -horizon * .5);
+      ctx.restore();
     }
-    // things on the track
+    for (let i = 7; i >= -1; i--) {
+      const z = i * 240 - g.d % 240;
+      if (z < -h * .18) continue;
+      const s = camera.scale(z);
+      ctx.save(); ctx.translate(w / 2, camera.y(s)); ctx.scale(s, s);
+      ctx.fillStyle = '#6d3f41'; ctx.fillRect(-w * .52, -h * .86, w * 1.04, 36);
+      ctx.fillStyle = '#bc7340'; ctx.fillRect(-w * .52, -h * .86, w * 1.04, 8);
+      for (const side of [-1, 1]) {
+        ctx.save(); ctx.scale(side, 1);
+        const x = w * .45;
+        ctx.fillStyle = '#321d38'; ctx.fillRect(x, -h * .86, w * .12, h * .86);
+        ctx.fillStyle = '#75403c'; ctx.fillRect(x + 4, -h * .86, w * .07, h * .86);
+        ctx.fillStyle = '#d98345'; ctx.fillRect(x + 4, -h * .86, 5, h * .86);
+        polygon(ctx, '#b06646', x, -h * .61, x - 82, -h * .86, x - 60, -h * .86, x, -h * .68);
+        ctx.fillStyle = '#ffb02c38'; ctx.beginPath(); ctx.arc(x, -h * .39, 34, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#ff920f'; ctx.fillRect(x - 10, -h * .39 - 15, 20, 30);
+        ctx.fillStyle = '#fffbc5'; ctx.fillRect(x - 6, -h * .39 - 10, 12, 20);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    for (const lane of lanesX) {
+      const rail = 21 * unit;
+      for (let i = 38; i >= -10; i--) {
+        const z = i * 42 - g.d % 42;
+        if (z < -h * .18) continue;
+        camera.strip(ctx, '#946043', lane - rail * 1.5, lane + rail * 1.5, camera.scale(z + 10), camera.scale(z));
+      }
+      for (const x of [lane - rail, lane + rail]) {
+        camera.strip(ctx, '#191930', x - 5, x + 5, 0, near);
+        camera.strip(ctx, '#99a9be', x - 3, x + 3, 0, near);
+        camera.strip(ctx, '#ffeddf', x - 2, x, 0, near);
+      }
+    }
+    const fog = ctx.createLinearGradient(0, horizon - h * .16, 0, horizon + h * .22);
+    fog.addColorStop(0, '#39245300'); fog.addColorStop(.45, '#755295'); fog.addColorStop(1, '#45255200');
+    ctx.fillStyle = fog; ctx.fillRect(0, 0, w, h);
+
     const first = Math.floor(g.d / ROW);
-    for (let i = first; i < first + Math.ceil(h / ROW) + 3; i++) {
-      const row = rows[i]; if (!row) continue;
-      const y = cartY - ((i - 2) * ROW - g.d);
-      if (y < -40 || y > h + 40) continue;
-      row.forEach((thing, k) => {
-        if (!thing || g.done.has(`${i}:${k}`)) return;
-        const x = lanesX[k];
-        if (thing === 'rock') { ctx.fillStyle = PAL.ink; ctx.strokeStyle = PAL.cream; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 26, y + 14); ctx.lineTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x + 22, y - 8); ctx.lineTo(x + 26, y + 14); ctx.closePath(); ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.moveTo(x - 26, y + 14); ctx.lineTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x + 22, y - 8); ctx.lineTo(x + 26, y + 14); ctx.fill(); ctx.fillStyle = '#3a3a42'; ctx.beginPath(); ctx.moveTo(x - 18, y - 12); ctx.lineTo(x + 2, y - 20); ctx.lineTo(x - 2, y); ctx.fill(); }
-        else if (thing === 'acid') { const p = 1 + Math.sin(g.t * 6 + i) * 0.06; ctx.fillStyle = 'rgba(23,214,230,.3)'; ctx.beginPath(); ctx.ellipse(x, y, 34 * p, 16 * p, 0, 0, TAU); ctx.fill(); ctx.fillStyle = PAL.teal; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(x, y, 24 * p, 10 * p, 0, 0, TAU); ctx.fill(); ctx.stroke(); ctx.fillStyle = PAL.ink; ctx.fillRect(x - 7, y - 1.5, 14, 3); }
-        else if (thing === 'nug') { ctx.fillStyle = PAL.gold2; ctx.beginPath(); ctx.moveTo(x - 10, y + 6); ctx.lineTo(x - 7, y - 6); ctx.lineTo(x + 5, y - 9); ctx.lineTo(x + 11, y + 3); ctx.lineTo(x + 3, y + 9); ctx.fill(); ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(x - 7, y - 6); ctx.lineTo(x + 5, y - 9); ctx.lineTo(x + 1, y + 1); ctx.fill(); }
-        else if (thing === 'gem') { const s = 1 + Math.sin(g.t * 8) * 0.1; ctx.fillStyle = PAL.red; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 11 * s, y - 2); ctx.lineTo(x, y + 12 * s); ctx.lineTo(x - 11 * s, y - 2); ctx.closePath(); ctx.stroke(); ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 11 * s, y - 2); ctx.lineTo(x, y + 12 * s); ctx.lineTo(x - 11 * s, y - 2); ctx.fill(); ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.moveTo(x, y - 14 * s); ctx.lineTo(x + 5, y - 2); ctx.lineTo(x - 5, y - 2); ctx.fill(); }
+    for (let i = first + 15; i >= first; i--) {
+      const row = rows[i], z = (i - 2) * ROW - g.d;
+      if (!row || z < -h * .18) continue;
+      const s = camera.scale(z);
+      row.forEach((thing, lane) => {
+        if (!thing || g.done.has(i + ':' + lane)) return;
+        ctx.save(); ctx.translate(camera.x(lanesX[lane], s), camera.y(s)); ctx.scale(s * unit, s * unit);
+        ctx.globalAlpha = clamp((1200 - z) / 500, 0, 1);
+        ctx.fillStyle = '#160e2eaa'; ctx.beginPath(); ctx.ellipse(0, 4, 32, 11, 0, 0, TAU); ctx.fill();
+        if (thing === 'rock') {
+          polygon(ctx, '#f0dfd0', -37, 5, -31, -29, -5, -49, 26, -42, 39, -16, 36, 7, -6, 13);
+          polygon(ctx, '#554e69', -33, 3, -27, -27, -5, -45, 23, -39, 35, -15, 33, 4, -6, 10);
+          polygon(ctx, '#25223b', -6, 10, 0, -22, 23, -39, 35, -15, 33, 4);
+          polygon(ctx, '#998897', -27, -27, -5, -45, 23, -39, 0, -22);
+        } else if (thing === 'acid') {
+          ctx.fillStyle = '#ac39ff'; ctx.beginPath(); ctx.ellipse(0, 0, 42, 19, 0, 0, TAU); ctx.fill();
+          ctx.lineWidth = 3; ctx.strokeStyle = '#efadff'; ctx.stroke();
+          ctx.fillStyle = '#240e3c'; ctx.fillRect(-12, -3, 24, 6);
+          for (let k = 0; k < 3; k++) {
+            ctx.fillStyle = '#eb87ff'; ctx.beginPath(); ctx.arc(k * 18 - 18, -10 - (g.t * 42 + k * 11) % 21, 5, 0, TAU); ctx.fill();
+          }
+        } else {
+          ctx.translate(0, -22 + Math.sin(g.t * 6 + i) * 3);
+          const gem = thing === 'gem';
+          polygon(ctx, gem ? '#1275dc' : '#ff9d00', -21, -7, -10, -18, 11, -18, 21, -7, 0, 21);
+          polygon(ctx, gem ? '#49ffff' : '#ffdf0f', -21, -7, 11, -18, 7, -4, 0, 21);
+          polygon(ctx, '#fff7b1', -21, -7, -10, -18, 11, -18, 7, -10);
+        }
+        ctx.restore();
       });
     }
-    // the cart, with you in it
-    const shake = g.hitT > 0 ? Math.sin(g.t * 60) * 3 : Math.sin(g.t * 30) * 0.8;
-    ctx.save(); ctx.translate(g.x + shake, cartY);
-    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0, 26, 40, 9, 0, 0, TAU); ctx.fill();
-    const hs = 62; ctx.drawImage(me.head, -hs / 2, -hs * 1.15 - 6, hs, hs * 1.15);
-    ctx.fillStyle = PAL.ink; roundRect(ctx, -36, -18, 72, 40, 7); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.fillStyle = PAL.red; ctx.fillRect(-36, -18, 72, 6); ctx.fillStyle = PAL.cream; for (const rx of [-26, 0, 26]) { ctx.beginPath(); ctx.arc(rx, 2, 3, 0, TAU); ctx.fill(); }
-    ctx.fillStyle = me.color; ctx.fillRect(-36, 10, 72, 5);
+
+    const shake = g.hitT > 0 ? Math.sin(g.t * 60) * 3 : Math.sin(g.t * 30) * .8;
+    ctx.save(); ctx.translate(g.x + shake, cartY); ctx.scale(unit, unit);
+    ctx.rotate((g.x - lanesX[g.lane]) / w * .5);
+    ctx.fillStyle = '#170d2dc9'; ctx.beginPath(); ctx.ellipse(0, 20, 55, 15, 0, 0, TAU); ctx.fill();
+    for (const x of [-32, 18]) {
+      ctx.fillStyle = '#161029'; ctx.fillRect(x, 6, 14, 23);
+      ctx.fillStyle = '#75839c'; ctx.fillRect(x, 14, 14, 6);
+    }
+    polygon(ctx, '#231e36', -52, -30, -35, -50, 35, -50, 52, -30, 40, 17, -40, 17);
+    ctx.drawImage(me.head, -39, -105, 78, 90);
+    polygon(ctx, '#637599', -49, -28, 49, -28, 37, 14, -37, 14);
+    polygon(ctx, '#384163', 17, -28, 49, -28, 37, 14, -5, 14);
+    ctx.fillStyle = '#c3d6fa'; ctx.fillRect(-52, -30, 104, 7);
+    ctx.fillStyle = me.color; ctx.fillRect(-40, 3, 80, 7);
+    ctx.fillStyle = '#f9edc4'; for (const x of [-35, 0, 35]) ctx.fillRect(x - 3, -16, 6, 6);
     ctx.restore();
-    if (g.speed > 380) { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; for (let i = 0; i < 8; i++) { const x = (i * 97 + g.d * 0.3) % w, y = (i * 53 + g.d * 1.7) % h; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 30); ctx.stroke(); } }
-    // vignette
-    const v = ctx.createRadialGradient(w / 2, h * 0.65, h * 0.2, w / 2, h * 0.6, h * 0.8); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.4)'); ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
   };
   return g;
 }
