@@ -8,6 +8,8 @@ import { Card } from '../Card.jsx';
 import { Bust } from '../avatar/Bust.jsx';
 import { chips } from '../util.js';
 import * as music from './music.js';
+import { bestHand, compareScores, describeTieBreak, evaluate5, rankName } from '../../../server/engine/evaluator.js';
+import { rankOf } from '../../../server/engine/cards.js';
 import './showdown.css';
 
 import { reducedMotion } from '../themes/store.js';
@@ -44,8 +46,8 @@ function tada() {
 /** The beats of a record, in order, with their length at normal speed (ms). */
 export function plan(sd) {
   if (!sd) return [];
-  if (sd.kind === 'fold') return [{ k: 'fold', ms: 2600 }];
-  return [{ k: 'intro', ms: 1500 }, ...sd.reveals.map((_, i) => ({ k: 'reveal', i, ms: 1900 })), { k: 'banner', ms: 4400 }];
+  if (sd.kind === 'fold') return [{ k: 'fold', ms: 2800 }];
+  return [{ k: 'intro', ms: 1500 }, ...sd.reveals.map((_, i) => ({ k: 'reveal', i, ms: 3000 })), { k: 'banner', ms: 8000 }];
 }
 
 /** Who to headline: the main pot's winners (the first pot that was actually contested). */
@@ -53,6 +55,50 @@ export function headline(sd) {
   const pots = (sd?.pots || []).filter((p) => !p.uncalled);
   const main = pots[0] || sd?.pots?.[0];
   return { main, pots };
+}
+
+/** Compute plain-English tie-breaker info for the main pot so identical hand names (e.g. two pair + kicker) are clear. */
+export function showdownSummary(sd) {
+  if (!sd || sd.kind !== 'showdown') return { why: null, kickerRank: null, kickerNotes: {} };
+  const { main } = headline(sd);
+  const winners = main?.winners || [];
+  const winnerSeats = new Set(winners.map((w) => w.seat));
+  const scoreOf = (best) => (best?.length === 5 ? evaluate5(best) : null);
+  const winScore = scoreOf(winners[0]?.best);
+  if (!winScore) return { why: null, kickerRank: null, kickerNotes: {} };
+  const scored = (sd.reveals || []).map((r) => ({ ...r, score: scoreOf(r.best) })).filter((r) => r.score);
+  let runnerUp = null;
+  for (const r of scored) {
+    if (winnerSeats.has(r.seat)) continue;
+    if (!runnerUp || compareScores(r.score, runnerUp.score) > 0) runnerUp = r;
+  }
+  const tb = runnerUp ? describeTieBreak(winScore, runnerUp.score) : null;
+  const boardPlays = winners.length > 1 && sd.board?.length === 5
+    && winners.every((w) => w.best?.length === 5 && w.best.every((c) => sd.board.includes(c)));
+  let why = null;
+  if (winners.length > 1) {
+    if (boardPlays) why = 'Board plays — split pot';
+    else if (tb?.sameHand) why = `Exact tie · ${tb.reason}`;
+    else why = 'Exact tie — split pot';
+  } else if (tb) {
+    why = tb.reason;
+  }
+  const kickerNotes = {};
+  const winHand = winners[0]?.hand;
+  const sameHandCount = scored.filter((r) => r.hand === winHand).length;
+  if (sameHandCount > 1 && tb?.kickerRank) {
+    const label = winScore[0] === 5 ? 'card' : 'kicker';
+    for (const r of scored) {
+      if (r.hand !== winHand) continue;
+      if (winnerSeats.has(r.seat)) {
+        kickerNotes[r.seat] = `${rankName(tb.kickerRank)} ${label}`;
+      } else {
+        const diff = describeTieBreak(winScore, r.score);
+        if (diff?.loseKickerRank) kickerNotes[r.seat] = `${rankName(diff.loseKickerRank)} ${label}`;
+      }
+    }
+  }
+  return { why, kickerRank: tb?.kickerRank ?? null, kickerNotes };
 }
 
 function Hips({ thrust }) {
@@ -81,25 +127,48 @@ function Dancer({ w, avatars, size, reduced }) {
 
 /**
  * sd: the showdown record from the server. avatars: playerId -> avatar. onDone: closed (finished or skipped).
+ * myFoldedCards: optional private hole cards if the viewing player folded before showdown (never shown to others).
  */
-export function Showdown({ sd, avatars, onDone }) {
+export function Showdown({ sd, avatars, myFoldedCards = null, onDone }) {
   const steps = useMemo(() => plan(sd), [sd]);
+  const summary = useMemo(() => showdownSummary(sd), [sd]);
+  const foldedEval = useMemo(() => (myFoldedCards?.length === 2 && sd?.board?.length === 5 ? bestHand([...myFoldedCards, ...sd.board]) : null), [myFoldedCards, sd?.board]);
   const [idx, setIdx] = useState(0);
   const [speed, setSpeed] = useState(1);
+  const [paused, setPaused] = useState(false);
   const reduced = useMemo(reducedMotion, []);
   const done = useRef(false);
+  const sounded = useRef(-1);
   const close = () => { if (!done.current) { done.current = true; onDone?.(); } };
   const step = steps[Math.min(idx, steps.length - 1)];
   useEffect(() => {
     if (idx >= steps.length) { close(); return undefined; }
     const s = steps[idx];
-    if (s.k === 'intro') heartbeat(2); else if (s.k === 'reveal') (s.i === sd.reveals.length - 1 ? drumroll(1.2) : heartbeat(2, 0.7 / speed)); else if (s.k === 'banner' || s.k === 'fold') tada();
+    if (sounded.current !== idx) {
+      sounded.current = idx;
+      if (s.k === 'intro') heartbeat(2);
+      else if (s.k === 'reveal') (s.i === sd.reveals.length - 1 ? drumroll(1.2) : heartbeat(2, 0.7 / speed));
+      else if (s.k === 'banner' || s.k === 'fold') tada();
+    }
+    if (paused) return undefined;
     const id = setTimeout(() => setIdx((i) => i + 1), s.ms / speed);
     return () => clearTimeout(id);
-  }, [idx, steps, speed]);
-  useEffect(() => { const k = (e) => { if (e.key === 'Escape') close(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  }, [idx, steps, speed, paused]);
+  useEffect(() => {
+    const k = (e) => {
+      if (e.key === 'Escape') close();
+      else if (e.key === ' ') { e.preventDefault(); setPaused((p) => !p); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
   if (!sd || !step) return null;
-  const tap = () => { setSpeed((s) => Math.min(4, s * 2)); setIdx((i) => i + 1); };
+  const tap = () => {
+    if (paused) { setPaused(false); return; }
+    setSpeed((s) => Math.min(4, s * 2));
+    setIdx((i) => i + 1);
+  };
+  const togglePause = (e) => { e.stopPropagation(); setPaused((p) => !p); };
   const skip = (e) => { e.stopPropagation(); close(); };
   const { main, pots } = headline(sd);
   const total = (sd.pots || []).reduce((a, p) => a + p.amount, 0) || sd.amount || 0;
@@ -117,7 +186,7 @@ export function Showdown({ sd, avatars, onDone }) {
   const lit = new Set(step.k === 'banner' ? winners.flatMap((w) => w.best || []) : cur?.best || []);
   const banner = step.k === 'banner';
   return (
-    <div className={`sd ${banner ? 'sd-at-banner' : ''}`} onClick={tap} data-test="showdown" role="dialog" aria-label={`Showdown, hand ${sd.number}`}>
+    <div className={`sd ${banner ? 'sd-at-banner' : ''} ${paused ? 'sd-paused' : ''}`} onClick={tap} data-test="showdown" role="dialog" aria-label={`Showdown, hand ${sd.number}`}>
       <div className="sd-col">
         <div className="sd-top"><span className="sd-kick">Showdown · Hand #{sd.number}</span><span className="sd-kick">Pot {chips(total)}</span></div>
         <div className="sd-board" data-test="sd-board">{sd.board.map((c) => <div key={c} className={`sd-bc ${lit.size && !lit.has(c) ? 'dim' : ''}`}><Card card={c} size="sm" highlight={lit.has(c)} /></div>)}</div>
@@ -138,11 +207,22 @@ export function Showdown({ sd, avatars, onDone }) {
         )}
         {banner && (
           <div className="sd-win" data-test="sd-banner">
-            <div className="sd-dancers">{winners.map((w) => <Dancer key={w.seat} w={w} avatars={avatars} size={winners.length > 2 ? 44 : winners.length === 2 ? 58 : 70} reduced={reduced} />)}</div>
+            <div className="sd-dancers">{winners.map((w) => <Dancer key={w.seat} w={w} avatars={avatars} size={winners.length > 2 ? 44 : winners.length === 2 ? 58 : 70} reduced={reduced || paused} />)}</div>
             <h2 className="display sd-big">{winners.length > 1 ? `Split pot: ${winners.map((w) => w.name).join(' & ')}` : `${winners[0]?.name} wins`}</h2>
             <p className="sd-hand big">{winners[0]?.hand}</p>
+            {summary.why && <p className="sd-why" data-test="sd-why">{summary.why}</p>}
             <p className="sd-amt">{winners.length > 1 ? winners.map((w) => `${w.name} ${chips(w.amount)}`).join(' · ') : `Takes ${chips(winners[0]?.amount || main?.amount || 0)}`}</p>
-            <div className="sd-best">{(winners[0]?.best || []).map((c) => <Card key={c} card={c} size="sm" highlight />)}</div>
+            <div className="sd-best">
+              {(winners[0]?.best || []).map((c) => {
+                const isKicker = summary.kickerRank !== null && rankOf(c) === summary.kickerRank;
+                return (
+                  <div key={c} className={`sd-best-c ${isKicker ? 'kicker' : ''}`}>
+                    <Card card={c} size="sm" highlight />
+                    {isKicker && <span className="sd-ktag">Kicker</span>}
+                  </div>
+                );
+              })}
+            </div>
             {pots.length > 1 && <ul className="sd-pots" data-test="sd-pots">{pots.map((p, i) => <li key={i}><b>{p.label}</b> {chips(p.amount)}: {p.winners.map((w) => `${w.name}${p.winners.length > 1 ? ` ${chips(w.amount)}` : ''}`).join(' & ')} <i>{p.winners[0]?.hand}</i></li>)}</ul>}
           </div>
         )}
@@ -150,11 +230,31 @@ export function Showdown({ sd, avatars, onDone }) {
           <ul className="sd-list" data-test="sd-list">
             {sd.reveals.slice(0, cur ? shownN - 1 : shownN).map((r) => {
               const won = winners.some((w) => w.seat === r.seat) && banner;
-              return <li key={r.seat} className={won ? 'won' : ''}><span className="sd-ln">{r.name}</span><span className="sd-lc">{r.cards.map((c) => <Card key={c} card={c} size="sm" />)}</span><span className="sd-lh">{r.hand}</span></li>;
+              const kNote = banner ? summary.kickerNotes[r.seat] : null;
+              return (
+                <li key={r.seat} className={won ? 'won' : ''}>
+                  <span className="sd-ln">{r.name}{won && <span className="sd-wbadge">Win</span>}</span>
+                  <span className="sd-lc">{r.cards.map((c) => <Card key={c} card={c} size="sm" highlight={won && (r.best || []).includes(c)} />)}</span>
+                  <span className="sd-lh">{r.hand}{kNote && <span className="sd-lk"> · {kNote}</span>}</span>
+                </li>
+              );
             })}
           </ul>
         )}
-        <div className="sd-foot"><span className="sd-hint">{banner ? 'Tap to close' : 'Tap to speed up'}</span><button type="button" className="btn small" onClick={skip} data-test="sd-skip">Skip</button></div>
+        {myFoldedCards?.length === 2 && (
+          <div className="sd-folded-me" data-test="sd-folded-me">
+            <span className="sd-fm-lbl">You folded</span>
+            <span className="sd-lc">{myFoldedCards.map((c) => <Card key={c} card={c} size="sm" />)}</span>
+            {foldedEval && <span className="sd-fm-hand">would have made {foldedEval.name}</span>}
+          </div>
+        )}
+        <div className="sd-foot">
+          <span className="sd-hint">{paused ? 'Paused · tap to resume' : banner ? 'Tap to close' : 'Tap to speed up'}</span>
+          <div className="sd-btns">
+            <button type="button" className="btn small" aria-pressed={paused} onClick={togglePause} data-test="sd-pause">{paused ? 'Resume' : 'Pause'}</button>
+            <button type="button" className="btn small" onClick={skip} data-test="sd-skip">{banner ? 'Close' : 'Skip'}</button>
+          </div>
+        </div>
       </div>
     </div>
   );

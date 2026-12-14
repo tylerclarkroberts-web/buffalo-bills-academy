@@ -49,14 +49,34 @@ export function pickReplay(log, { seen = 0, me = null, before = Infinity, noGags
     .map((e) => ({ k: 'notice', ...e.ev, message: e.ev?.text, seq: e.seq, hand: e.hand, text: e.text, t: e.t, frame: e.frame }));
 }
 
-/** Use only public historical cards; add this viewer's private cards only to the same hand and identity. */
+/** Use only public historical cards; add this viewer's own cards for the matching hand (including folded old hands). */
 export function replayView(live, frame) {
-  const mySeat = frame.seats.findIndex((s) => s?.playerId === live.me.playerId);
-  const ownCards = live.hand?.number === frame.hand?.number
-    ? live.seats.find((s) => s?.playerId === live.me.playerId)?.cards : null;
+  const myId = live.me.playerId;
+  const mySeat = frame.seats.findIndex((s) => s?.playerId === myId);
+  const frameHand = frame.hand?.number ?? null;
+  const lastNo = !frame.hand ? (frame.lastHand?.number ?? null) : null;
+  const ownCards = frameHand !== null
+    ? (live.hand?.number === frameHand
+      ? live.seats.find((s) => s?.playerId === myId)?.cards || null
+      : live.me?.pastCards?.[frameHand] || null)
+    : (lastNo !== null ? live.me?.pastCards?.[lastNo] || null : null);
   return { ...live, ...frame, log: [], showdown: null, legal: null,
-    me: { playerId: live.me.playerId, seat: mySeat < 0 ? null : mySeat },
-    seats: frame.seats.map((s, i) => s && i === mySeat && s.inHand && ownCards ? { ...s, cards: ownCards } : s) };
+    me: { playerId: myId, seat: mySeat < 0 ? null : mySeat },
+    seats: frame.seats.map((s, i) => {
+      if (!s || i !== mySeat || !ownCards) return s;
+      if (frame.hand) return s.inHand ? { ...s, cards: ownCards } : s;
+      if (lastNo !== null && !s.cards && !frame.lastHand?.shown?.[mySeat]) {
+        const won = (frame.lastHand?.winners || []).some((w) => w.seat === mySeat && w.playerId === myId);
+        return { ...s, cards: ownCards, folded: !won };
+      }
+      return s;
+    }) };
+}
+
+/** True once the displayed felt has caught up to the live hand's deal (so live hole cards and actions may appear). */
+export function liveHandDealt(live, displayed) {
+  if (!live?.hand) return true;
+  return displayed?.hand?.number === live.hand.number;
 }
 
 /** Match the on-table animations, skipping the hours between asynchronous turns. */
@@ -65,8 +85,8 @@ export function stepMs(step, reduced = false) {
   if (step.k === 'smoke') return reduced ? 2200 : 8600;
   if (step.k === 'gag') return 2600;
   if (step.k === 'deal') return step.cards?.length === 3 ? 1500 : 1100;
-  if (step.k === 'reveal') return 1600;
-  if (step.k === 'win') return 1500;
+  if (step.k === 'reveal') return 2400;
+  if (step.k === 'win') return 2000;
   if (step.k === 'hand') return 800;
   if (step.k === 'act') return 900;
   return Math.max(1600, Math.min(3500, (step.text || '').length * 32));

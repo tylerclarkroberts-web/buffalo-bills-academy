@@ -1,7 +1,7 @@
 // Public replay selection, readable timing and browser-local progress.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickReplay, showdownSpan, cinematicPlays, stepMs, seenSeq, markSeen, replayView } from '../client/src/table/replay.js';
+import { pickReplay, showdownSpan, cinematicPlays, stepMs, seenSeq, markSeen, replayView, liveHandDealt } from '../client/src/table/replay.js';
 import * as G from '../server/engine/game.js';
 import { makeTable, act } from './helpers.js';
 
@@ -177,4 +177,38 @@ test('historical display follows identity and hand, never borrowing another hand
   assert.equal(spectator.me.seat, null);
   assert.equal(spectator.seats[0].cards, undefined);
   assert.deepEqual({ live, frame }, before, 'display composition must not mutate live or retained history');
+});
+
+test('replay shows own old hole cards (even if folded) and hides live hand cards until dealt in', () => {
+  const live = {
+    me: { playerId: 'ann', seat: 0, pastCards: { 1: ['As', 'Kh'] } },
+    hand: { number: 2 },
+    seats: [{ playerId: 'ann', cards: ['2c', '5d'] }, { playerId: 'bob', cards: null }],
+    legal: { canCheck: true },
+    log: [],
+    showdown: null,
+  };
+  const oldFolded = {
+    hand: { number: 1 },
+    seats: [{ playerId: 'ann', inHand: true, folded: true, stack: 980 }, { playerId: 'bob', inHand: true, folded: false, stack: 980 }],
+  };
+  const shownOld = replayView(live, oldFolded);
+  assert.deepEqual(shownOld.seats[0].cards, ['As', 'Kh'], 'shows own folded old cards during replay');
+  assert.equal(shownOld.seats[0].folded, true);
+  assert.equal(liveHandDealt(live, shownOld), false, 'live hand cards and actions stay hidden while old hand replays');
+
+  const oldWin = {
+    hand: null,
+    lastHand: { number: 1, board: ['Kd', '7c', '2s', '9h', '4c'], shown: {}, winners: [{ seat: 1, playerId: 'bob', amount: 40 }] },
+    seats: [{ playerId: 'ann', inHand: false, folded: false, stack: 980 }, { playerId: 'bob', inHand: false, folded: false, stack: 1020 }],
+  };
+  const shownWin = replayView(live, oldWin);
+  assert.deepEqual(shownWin.seats[0].cards, ['As', 'Kh'], 'keeps own folded old cards on the hand-end frame');
+  assert.equal(shownWin.seats[0].folded, true);
+  assert.equal(liveHandDealt(live, shownWin), false);
+
+  const dealtNew = replayView(live, { hand: { number: 2 }, seats: [{ playerId: 'ann', inHand: true, folded: false, stack: 980 }, { playerId: 'bob', inHand: true, folded: false, stack: 1020 }] });
+  assert.deepEqual(dealtNew.seats[0].cards, ['2c', '5d'], 'shows actual new cards once replay deals hand #2');
+  assert.equal(liveHandDealt(live, dealtNew), true);
+  assert.equal(liveHandDealt({ ...live, hand: null }, oldWin), true);
 });
