@@ -7,6 +7,7 @@ import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
 import { acidCart, species } from './catalog.js';
 import { noteTypes, recipes } from './research.js';
+import { validDinosaurLog } from './dinosaurField.js';
 import { validTraces } from './traces.js';
 import { validTraining } from './training.js';
 import { validDiveLog } from './diving.js';
@@ -34,7 +35,7 @@ function validSave(doc) {
     record(h) &&
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
-    validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
+    validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
     validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (

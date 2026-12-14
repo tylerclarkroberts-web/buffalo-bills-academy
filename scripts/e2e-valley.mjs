@@ -9,6 +9,7 @@ import { createApp } from '../server/app.js';
 import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { individual } from '../server/valley/expedition.js';
+import { crossings, hides } from '../server/valley/dinosaurField.js';
 import { traces } from '../server/valley/traces.js';
 import { home } from '../server/valley/world.js';
 
@@ -100,6 +101,11 @@ async function play(width, height) {
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
     await shot('camp');
+    if (process.env.VALLEY_DINOS === '1') {
+      await dinosaurTrip({ p, page, click, phone, shot });
+      console.log(width + ' x ' + height + ' dinosaur encounter passed');
+      return;
+    }
     if (process.env.VALLEY_FIELD === '1') {
       await fieldTrip({ p, page, click, phone, shot });
       console.log(width + ' x ' + height + ' field trip passed');
@@ -606,6 +612,84 @@ async function play(width, height) {
     await ctx.close();
   }
 }
+async function dinosaurTrip({ p, page, click, phone, shot }) {
+  const me = p();
+  const h = world.profile(me);
+  const wait = (selector) => page.waitForSelector(selector, { timeout: 9000 });
+  const look = () => (phone ? click('[data-act=look]') : page.keyboard.press('y'));
+  const moveTo = ({ x, z }) => {
+    Object.assign(me, { x, z, vx: 0, vz: 0, dodge: 0, speed: 0 });
+    Object.assign(me.partner, { x: x + 1, z });
+  };
+  const { dinosaurs } = world;
+  const wilds = world.doc.wilds;
+  world.doc.wilds = [];
+  try {
+    await click('[data-act=journal]');
+    await click('[data-act=dinoLog]');
+    await click('[data-crossing="0"]');
+    await until(() => h.waypoint?.x === Math.round(crossings[0].x), 'mark crossing');
+    const c = crossings[0];
+    for (const [species, angle, reach] of [
+      ['brachiosaurus', 2, 20],
+      ['triceratops', 3, 13],
+      ['parasaurolophus', 2, 15],
+    ]) {
+      moveTo({ x: c.x + Math.sin((angle * Math.PI) / 8) * reach, z: c.z + Math.cos((angle * Math.PI) / 8) * reach });
+      const a = dinosaurs.arrive(0, species, world.t - 5);
+      Object.assign(a, c, { next: 2 });
+      await wait('[data-act=look]:has-text("' + species + '")');
+      await look();
+      await until(() => h.dinosaurLog?.includes(species), 'observe ' + species);
+      assert.equal(me.hp, 100);
+      await shot(species);
+    }
+    // Stepping into cover alone isn't enough. Wait for a roar, then
+    // crouch in the ferns with the same controls used for bug research.
+    const f = hides.filter((h) => h.area === 0)[1];
+    const rex = () => {
+      const a = dinosaurs.arrive(0, 'tyrannosaurus', world.t - 5);
+      return Object.assign(a, c, { next: 2, yaw: Math.atan2(me.x - c.x, c.z - me.z) });
+    };
+    moveTo(f);
+    const a = rex();
+    await wait('[data-act=look][data-danger=true]');
+    await look();
+    await sleep(450);
+    const fits = await page.locator('[data-act=look]').evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1;
+    });
+    assert.ok(fits, 'predator warning fits inside the screen');
+    await shot('alert');
+    if (phone) await click('[data-act=sneak]');
+    else await page.keyboard.press('h');
+    await wait('.ev-toast:has-text("Hidden")');
+    await shot('hidden');
+    await until(() => a.mode === 'leave', 'lost the trail');
+    assert.equal(me.hp, 100);
+    await click('[data-act=sneak]');
+    await until(() => !me.sneaking, 'stand up');
+    // Remain in the bite circle this time. Verify an actual rescue receipt.
+    moveTo({ x: c.x + 5, z: c.z - 12 });
+    const b = rex();
+    await wait('[data-act=look][data-danger=true]');
+    await look();
+    await until(() => b.mode === 'chase', 'chase');
+    await shot('pursuit');
+    await wait('.ev-toast:has-text("Bite")');
+    await shot('bite');
+    await wait('[data-test=fm-done]');
+    await shot('rescued');
+    assert.ok(!p() && h.dinosaurLog.includes('tyrannosaurus'));
+    await click('[data-test=fm-done]');
+    await until(() => !world.doc.rescues[me.id], 'rescue acknowledged');
+  } finally {
+    world.doc.wilds = wilds;
+    dinosaurs.visits.clear();
+  }
+}
+
 // VALLEY_FIELD=1 exercises the longer research route with disposable profiles.
 // Move between sites on the server. All interactions go through real controls.
 async function fieldTrip({ p, page, click, phone, shot }) {

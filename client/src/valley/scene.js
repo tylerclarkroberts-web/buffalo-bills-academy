@@ -12,6 +12,7 @@ import { makeTerritories } from './territories.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { makeArrival } from './arrival.js';
+import { makeVisitors } from './dinosaurs.js';
 import { makeDeepTime } from './deepTime.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
@@ -296,6 +297,7 @@ export function createScene(canvas) {
   scene.add(shadow);
   const transform = new T.Object3D(),
     minerPoint = new V();
+  const drawDinosaurs = makeVisitors(scene, shadow, minerPoint);
   let arrival;
   let combatView = 0,
     flightView = 0,
@@ -640,6 +642,7 @@ export function createScene(canvas) {
       }
       marks.ring(ripple.x, ripple.z, 0.18 + age * 0.85, 0.047, 0xb4f4ff, 0.74 * (1 - age));
     }
+    drawDinosaurs(s, me, dt, s.time + sinceSample, reduced, !!(hideVisitors || preview || me.dive), marks);
     sharks.draw(s.players, me, s.time + sinceSample, sea, reduced, marks, fx);
     carryCatch(s, actors, time, reduced);
     for (const [id, a] of actors)

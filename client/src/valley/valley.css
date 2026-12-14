@@ -981,3 +981,31 @@
   .ev-checklist { gap: 2px; }
   .ev-index { gap: 6px; }
 }
+
+.ev .ev-look {
+  pointer-events: auto;
+  white-space: normal;
+  max-width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  color: #8ee3cd;
+  font-size: 0.94em;
+}
+.ev .ev-giant {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px 9px;
+  white-space: normal;
+  padding: 6px 9px;
+  pointer-events: auto;
+  cursor: pointer;
+  line-height: 1.32;
+}
+.ev .ev-giant strong { grid-column: 1 / -1; text-transform: none; }
+.ev .ev-giant:active:not(:disabled) { transform: translate(-50%, 1px); }
+@media (max-width: 680px) {
+  .ev .ev-giant:active:not(:disabled) { transform: translateY(1px); }
+}
+.ev .ev-giant span { font-size:.9em; color:#8ee3cd; }
+.ev .ev-giant[data-danger=true] { background:#391e16ed; border-color:#ff815e; }
+.ev .ev-giant[data-danger=true] strong { color:#ffa783; }

@@ -1,4 +1,5 @@
 import { nearestPass, traces } from '../../../server/valley/traces.js';
+import { dinosaurSound } from './dinosaurAudio.js';
 import { encounterSound } from './encounterAudio.js';
 import { preferences } from './preferences.js';
 // Original score for The Early Shift. The clock's open fifth becomes the
@@ -44,6 +45,7 @@ export function soundscape() {
   let ac, bus, grains, echo, waves, hall, ensemble;
   let enabled = false;
   const playEncounter = encounterSound();
+  const dinosaurs = dinosaurSound(tone, noise);
   let volumes = preferences(),
     channels,
     channel = 'effects';
@@ -88,6 +90,7 @@ export function soundscape() {
     }
     ensemble = echo = null;
     last = null;
+    dinosaurs.reset();
     stride = 0;
     beat = nextBeat = nextBed = nextThunder = nextWings = nextCall = 0;
   }
@@ -608,14 +611,16 @@ export function soundscape() {
     if (!connect()) return;
     const wild = s.wilds.find((w) => w.id === s.hunt);
     const warning = s.wilds.find((w) => w.wind > 0 && w.aim && Math.hypot(p.x - w.aim.x, p.z - w.aim.z) < 11);
+    const predator = !s.safe && s.dinosaurs?.find((d) => d.targeting && d.mode !== 'search');
+    const combat = s.hunt || warning || predator;
     channel = 'music';
-    rhythm(
-      wild?.contest || p.duel ? 'rival' : s.hunt || warning ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass'
-    );
+    rhythm(wild?.contest || p.duel ? 'rival' : combat ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass');
     channel = 'ambient';
     outdoors(s, p, waterDepth);
-    if (!warning && !s.hunt && !p.duel) wildlife(s, p, ac.currentTime);
+    if (!combat && !p.duel) wildlife(s, p, ac.currentTime);
+    dinosaurs.ambient(s, p, ac.currentTime, combat || p.duel);
     channel = 'effects';
+    dinosaurs.danger(predator, p, ac.currentTime);
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
     const pass = nearestPass(s.time, p);
     if (last) {

@@ -1,5 +1,7 @@
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { lavaFlows } from '../../../server/valley/lava.js';
+import { DinoLog } from './DinoLog.jsx';
+import { predator, hides } from '../../../server/valley/dinosaurField.js';
 import { DiveLog } from './DiveLog.jsx';
 import { TraceLog } from './TraceLog.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
@@ -7,7 +9,16 @@ import { Casebook } from './Casebook.jsx';
 import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
 import { Training, Dressing } from './Training.jsx';
 import React, { useState } from 'react';
-import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
+import {
+  distance,
+  regions,
+  plots,
+  CORE_LIMIT,
+  LIMIT,
+  MAX_WADE,
+  height,
+  tidalScale,
+} from '../../../server/valley/land.js';
 import {
   acidCart,
   powers,
@@ -194,6 +205,22 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
             />
           )
         )}
+      {s.dinosaurs?.some((d) => d.targeting) &&
+        hides
+          .filter((h) => distance(me, h) < 110)
+          .map((h) => (
+            <circle key={h.x} cx={h.x} cy={h.z} r={unit * 6} fill="#8fe779" stroke="#ffd55d" strokeWidth={unit * 2} />
+          ))}
+      {s.dinosaurs?.map((d) => (
+        <path
+          key={d.id}
+          d="M0 -9L7 7L0 4L-7 7Z"
+          fill={d.species === predator ? '#ff4141' : '#c0fb8f'}
+          stroke="#202d28"
+          strokeWidth="1.7"
+          transform={'translate(' + d.x + ' ' + d.z + ') rotate(' + (d.yaw * 180) / Math.PI + ') scale(' + unit + ')'}
+        />
+      ))}
       {s.wilds.map((w) => (
         <circle key={w.id} cx={w.x} cy={w.z} r={unit * 4.5} fill={w.shiny ? 'cyan' : '#ff875d'} />
       ))}
@@ -630,6 +657,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
       </section>
       <Casebook {...{ s, send, onClose }} />
       <TraceLog {...{ s, send, onClose, cue }} />
+      <DinoLog h={h} send={send} onClose={onClose} />
       <DiveLog h={h} send={send} onClose={onClose} />
     </>
   );
@@ -968,7 +996,8 @@ export function Details({
               </p>
               <p>
                 Follow worn trails during migration. At night, sneak past burrows. Break sight when eyes light up or
-                dodge the marked pounce.
+                dodge the marked pounce. Look (Y) toward passing dinosaurs. If a T. rex spots you, run to camp or break
+                sight and sneak (H). Hold still in gold ferns until it leaves.
               </p>
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on

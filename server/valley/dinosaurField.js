@@ -1,0 +1,86 @@
+import { blocked, clearLine, distance, pond } from './land.js';
+import { lavaDistance } from './lava.js';
+import { dinosaurTrails } from './dinosaurTrails.js';
+
+export const dinosaurs = {
+  triceratops: { name: 'Triceratops', pace: 1.56, note: 'Three horns. Four feet. One extremely thorough lawn mower.' },
+  brachiosaurus: {
+    name: 'Brachiosaurus',
+    pace: 1.36,
+    note: 'The top of the tree went missing first. I have withdrawn my complaint against the wind.',
+  },
+  parasaurolophus: {
+    name: 'Parasaurolophus',
+    pace: 1.9,
+    note: 'Answered the shift whistle. Still waiting on a timecard.',
+  },
+  tyrannosaurus: {
+    name: 'Tyrannosaurus rex',
+    pace: 2.35,
+    note: 'I counted the teeth twice. I would like to be transferred to payroll.',
+  },
+};
+export const predator = 'tyrannosaurus';
+export const shelterRadius = 2.45;
+export function validDinosaurLog(log) {
+  return (
+    log === undefined ||
+    (Array.isArray(log) &&
+      new Set(log).size === log.length &&
+      log.every((id) => typeof id === 'string' && Object.hasOwn(dinosaurs, id)))
+  );
+}
+
+// Follow distance along the path, including bends.
+function crossing({ points }, fraction) {
+  let left = 0;
+  for (let i = 1; i < points.length; i++) left += distance(points[i - 1], points[i]) * fraction;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1],
+      b = points[i],
+      d = distance(a, b);
+    if (d > 0 && left <= d) {
+      const dx = (b.x - a.x) / d,
+        dz = (b.z - a.z) / d;
+      return { x: a.x + dx * left, z: a.z + dz * left, dx, dz };
+    }
+    left -= d;
+  }
+}
+export const crossings = dinosaurTrails.map((route) => {
+  const { x, z } = crossing(route, 0.5);
+  return { area: route.area, x, z };
+});
+
+// Gold-tipped ferns use the same positions on both sides of the wire.
+export const hides = [];
+for (const route of dinosaurTrails) {
+  for (const f of [0.22, 0.5, 0.78]) {
+    const c = crossing(route, f);
+    for (const offset of [9, -9, 13, -13, 18, -18, 23, -23]) {
+      const x = c.x + c.dz * offset,
+        z = c.z - c.dx * offset;
+      if (
+        !clearLine(c, { x, z }, 1.04) ||
+        Math.hypot(x, z) < 76 ||
+        lavaDistance(x, z) < 5 ||
+        hides.some((h) => distance(h, { x, z }) < 9)
+      )
+        continue;
+      if (
+        [
+          [0, 0],
+          [2, 0],
+          [-2, 0],
+          [0, 2],
+          [0, -2],
+        ].some(([u, v]) => blocked(x + u, z + v, false, 1.04) || pond(x + u, z + v, 1.04))
+      )
+        continue;
+      hides.push({ x, z, area: route.area });
+      break;
+    }
+  }
+}
+export const nearbyHide = (p) =>
+  hides.find((h) => Math.abs(h.x - p.x) < shelterRadius && distance(h, p) < shelterRadius);

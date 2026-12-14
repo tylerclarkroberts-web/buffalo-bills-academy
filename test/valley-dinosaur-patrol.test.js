@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { conditions } from '../server/valley/catalog.js';
+import { clearLine, distance, pond } from '../server/valley/land.js';
+import { dinosaurTrails } from '../server/valley/dinosaurTrails.js';
+import { dinosaurs, predator, validDinosaurLog } from '../server/valley/dinosaurField.js';
+import { DinosaurVisits, rollDinosaur } from '../server/valley/dinosaurs.js';
+
+const sea = conditions(1290).sea;
+const herbivores = ['triceratops', 'brachiosaurus', 'parasaurolophus'];
+const miner = ({ x, z }) => ({ x, z, hp: 100, yaw: 0, running: true });
+const face = (p, animal) => Math.atan2(animal.x - p.x, p.z - animal.z);
+const noBite = () => assert.fail('A grazing animal sent someone to the office');
+
+test('seven in eight visits are herbivores with equal chances for the three grazers', () => {
+  const rolls = Array.from({ length: 240 }, (_, i) => rollDinosaur((i + 0.5) / 240));
+  assert.equal(rolls.filter((id) => id === predator).length, 30);
+  for (const id of herbivores) assert.equal(rolls.filter((v) => v === id).length, 70);
+  assert.equal(rollDinosaur(0), predator);
+  assert.equal(rollDinosaur(1 / 8), herbivores[0]);
+});
+
+test('the visit clock waits for a nearby miner, an unoccupied entrance and a regional cooldown', (t) => {
+  t.mock.method(Math, 'random', () => 0.5);
+  const visits = new DinosaurVisits();
+  const { points } = dinosaurTrails[0];
+  const a = miner(points[0]);
+  const b = miner(points.at(-1));
+  visits.schedule([miner({ x: 0, z: 4 }), miner({ x: -420, z: 420 }), { ...a, duel: 'other' }, { ...b, hp: 0 }], 0);
+  assert.equal(visits.due.size, 0);
+  visits.schedule([a, b], 2);
+  const when = visits.due.get(0);
+  assert.ok(when >= 102 && when <= 282);
+  visits.schedule([a], when - 2);
+  assert.equal(visits.visits.size, 0, 'early');
+  visits.schedule([a, b], when);
+  assert.equal(visits.visits.size, 0, 'both entrances occupied');
+  visits.schedule([a], when + 2);
+  const animal = visits.visits.get(0);
+  assert.equal(distance(animal, points.at(-1)), 0);
+  assert.equal(animal.species, rollDinosaur(0.5));
+  assert.equal(visits.view(a, animal.start)[0].fade, 0);
+  assert.equal(visits.view(a, animal.start + 2)[0].fade, 1);
+  assert.equal(visits.view(b, animal.start + 2)[0].id, animal.id);
+  assert.equal(visits.view(miner({ x: -420, z: 420 }), animal.start + 2).length, 0);
+  const next = visits.due.get(0);
+  assert.ok(next >= animal.start + 420 && next <= animal.start + 720);
+  visits.tick([b], next - 2, 0.05, sea);
+  assert.equal(visits.visits.size, 0, 'stale visit retired');
+  visits.schedule([], next);
+  assert.equal(visits.visits.size, 0, 'no one in this region');
+  visits.schedule([b], next + 2);
+  const later = visits.visits.get(0);
+  assert.notEqual(later.id, animal.id);
+  assert.equal(distance(later, points[0]), 0);
+});
+
+test('grazers finish every path in both directions at peak tide and fade out after the last waypoint', () => {
+  for (const { area, points } of dinosaurTrails) {
+    for (const species of herbivores) {
+      for (const reverse of [false, true]) {
+        const visits = new DinosaurVisits();
+        const a = visits.arrive(area, species, 0, reverse);
+        const route = reverse ? [...points].reverse() : points;
+        assert.equal(distance(a, route[0]), 0);
+        let stops = 0,
+          leaving = false,
+          faded = false;
+        for (let frame = 1; frame <= 4000 && visits.visits.size; frame++) {
+          const previous = a.mode;
+          const time = frame / 20;
+          visits.tick([], time, 0.05, sea);
+          if (!visits.visits.size) break;
+          if (a.mode === 'leave') {
+            if (!leaving) assert.ok(distance(a, route.at(-1)) < 0.25, species + ' left early in area ' + area);
+            leaving = true;
+            const { fade } = visits.view(route.at(-1), time)[0];
+            if (fade > 0 && fade < 1) faded = true;
+          } else {
+            assert.ok(!pond(a.x, a.z, sea));
+            if (a.mode === 'graze' && previous === 'walk') {
+              assert.ok(distance(a, route[++stops]) < 0.25);
+            }
+          }
+        }
+        assert.equal(stops, route.length - 2);
+        assert.ok(leaving && faded, species + ' did not depart in area ' + area);
+        assert.equal(visits.visits.size, 0);
+        assert.deepEqual(visits.view(route.at(-1), 200), []);
+      }
+    }
+  }
+});
+
+test('a passing grazer never hurts miners and only uninterrupted observers earn one journal entry', () => {
+  const visits = new DinosaurVisits();
+  const species = 'triceratops';
+  const a = visits.arrive(0, species, 0);
+  const watcher = miner(a.route[1]);
+  const behind = miner({ x: -192, z: 230 });
+  assert.ok(!clearLine(behind, a, sea));
+  const runner = miner(a);
+  const people = [watcher, behind, runner];
+  const logs = new Map(people.map((p) => [p, {}]));
+  const notes = [];
+  const tick = (frame, away = false) => {
+    watcher.yaw = face(watcher, a) + (away ? Math.PI : 0);
+    behind.yaw = face(behind, a);
+    Object.assign(runner, { x: a.x, z: a.z, yaw: a.yaw + Math.PI });
+    visits.tick(
+      people,
+      frame / 20,
+      0.05,
+      sea,
+      (p) => logs.get(p),
+      noBite,
+      (p, text) => notes.push({ p, text })
+    );
+  };
+  for (let i = 0; i <= 40; i++) tick(i, i === 20);
+  assert.equal(logs.get(watcher).dinosaurLog, undefined);
+  assert.equal(logs.get(behind).dinosaurLog, undefined);
+  for (let i = 41; i <= 95; i++) tick(i);
+  assert.deepEqual(logs.get(watcher).dinosaurLog, [species]);
+  assert.ok(validDinosaurLog(logs.get(watcher).dinosaurLog));
+  assert.equal(notes.filter(({ p, text }) => p === watcher && text.includes(dinosaurs[species].name)).length, 1);
+  for (const p of people) {
+    assert.equal(p.hp, 100);
+    assert.equal(visits.hunting(p), false);
+  }
+});

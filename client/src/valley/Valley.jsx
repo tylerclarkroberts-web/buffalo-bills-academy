@@ -21,6 +21,8 @@ import {
 } from '../../../server/valley/research.js';
 import { nearbyService } from './Outpost.jsx';
 import { nearbyExhibits } from './displays.js';
+import { Giant, Warning, escapePoint } from './DinoLog.jsx';
+import { dinosaurs, nearbyHide, predator } from '../../../server/valley/dinosaurField.js';
 import { DrillHud } from './Training.jsx';
 import { practiceCommands } from '../../../server/valley/training.js';
 import { useCaseFilm, CaseCaption } from './Casebook.jsx';
@@ -42,6 +44,7 @@ const keyMap = {
   Space: 'dodge',
   KeyX: 'scan',
   KeyN: 'dive',
+  KeyY: 'look',
   KeyH: 'sneak',
   KeyL: 'bait',
   KeyT: 'track',
@@ -238,6 +241,17 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const state = useRef();
   const current = s && info(s, selection);
   const { me, pet, target, hunt, near, main, label } = current || {};
+  const pursued = s?.dinosaurs?.find((d) => d.targeting);
+  const visitor =
+    pursued ||
+    (!hunt &&
+      !me?.duel &&
+      !me?.swimming &&
+      s?.dinosaurs
+        ?.filter((d) => d.fade > 0.2 && distance(d, me) < 115)
+        .sort((a, b) => distance(a, me) - distance(b, me))[0]);
+  const watchingDino = visitor && (pursued || !target);
+  const shelter = (pursued || visitor?.species === predator) && nearbyHide(me);
   const pool = me?.swimming && diveSite(me);
   const newFossil = pool && !s.home.diveLog?.includes(pool.id);
   const recordable = newFossil && atFossil(me, pool);
@@ -269,10 +283,11 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   cam.panel = card ? 'card' : panel;
   cam.autoRun = autoRun;
   const inField = !!(s && !s.safe && !me.swimming && pet.hp && !hunt && !me.duel && !s.target);
-  cam.sneak = inField && sneak;
+  const canSneak = inField || (!!pursued && !me.swimming);
+  cam.sneak = canSneak && sneak;
   useEffect(() => {
-    if (!inField) setSneak(false);
-  }, [inField]);
+    if (!canSneak) setSneak(false);
+  }, [canSneak]);
   function beginArrival() {
     cam.keys.clear();
     cam.joy = [0, 0];
@@ -309,7 +324,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const threatened =
     !!s &&
     !s.safe &&
-    (!!watcher ||
+    (!!pursued ||
+      !!watcher ||
       me.hurt > 0 ||
       pet.hurt > 0 ||
       s.wilds.some(
@@ -368,7 +384,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       show('');
       place(null);
     }
-  }, [threatened, hazard, challengeAt]);
+  }, [threatened, hazard, challengeAt, pursued?.id]);
   function send(action) {
     if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(action));
   }
@@ -388,7 +404,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       }
       return;
     }
-    if (action === 'bait' && !inField) return;
+    if (action === 'bait' && (!inField || pursued)) return;
+    if (pursued && ['main', 'next', 'inspect', 'scan'].includes(action)) return;
     if (['camp', 'map', 'journal', 'menu', 'bait'].includes(action)) {
       place(null);
       show(panel === action || (action === 'menu' && panel) ? '' : action);
@@ -403,8 +420,13 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (recordable) send({ act: 'recordDive', id: pool.id });
       return;
     }
+    if (action === 'look' && visitor) {
+      cam.yaw = Math.atan2(visitor.x - me.x, me.z - visitor.z);
+      cam.pitch = visitor.species === 'brachiosaurus' ? 0.02 : 0.13;
+      return;
+    }
     if (action === 'sneak') {
-      if (!inField) return;
+      if (!canSneak) return;
       setAutoRun(false);
       setSneak((v) => !v);
       return;
@@ -419,7 +441,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       return;
     }
     if (action === 'guide' || action === 'track') {
-      const waypoint = action === 'track' && track && !me.swimming ? track : guide;
+      const waypoint = action === 'track' && track && !me.swimming && !pursued ? track : guide;
       if (!waypoint) return;
       if (cam.pitch < 0.09) cam.pitch = 0.31;
       cam.yaw = Math.atan2(waypoint.x - me.x, me.z - waypoint.z);
@@ -720,8 +742,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         ? 'Velvet Bag · Seal any time'
         : JAR_TIERS[jar].short + ' · Seal on green';
   const seals = wild && sealsNeeded(wild.id);
-  const guide =
-    newFossil && (me.diving || !s.home.waypoint || (s.home.waypoint.x === pool.x && s.home.waypoint.z === pool.z))
+  const guide = pursued
+    ? !shelter && !me.swimming && escapePoint(me)
+    : newFossil && (me.diving || !s.home.waypoint || (s.home.waypoint.x === pool.x && s.home.waypoint.z === pool.z))
       ? { ...pool, label: me.diving ? 'Fossil' : pool.habitat }
       : s?.guide;
   const atCart = cart && guide?.id === target.id && remaining <= 5 && facing(me, target);
@@ -908,7 +931,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             <nav>
               <SoundButton sound={sound} toggleSound={toggleSound} />
               {s.safe && button('camp', 'Camp', 'B')}
-              {inField && button('bait', s.lure ? Math.max(1, Math.ceil(s.lure.until - s.time)) + 's' : 'Bait', 'L')}
+              {inField &&
+                !pursued &&
+                button('bait', s.lure ? Math.max(1, Math.ceil(s.lure.until - s.time)) + 's' : 'Bait', 'L')}
               {button('journal', 'Log', 'J')}
               <button data-act="menu" aria-label="Field kit" onClick={() => act.current('menu')}>
                 ☰
@@ -956,7 +981,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         : 'No jars'}
               </small>
             </aside>
-            {guide && !atCart && !!pet.hp && !hunt && !me.duel && !panel && (
+            {guide && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
               <button
                 className={wild && me.sneaking ? 'ev-guide ev-side' : 'ev-guide'}
                 aria-label={guide.label + ' · ' + Math.ceil(distance(me, guide)) + ' m'}
@@ -990,7 +1015,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     )
                   );
                 })}
-            {!panel && !me.swimming && target && !cartAway && (
+            {!panel && watchingDino && (
+              <Giant animal={visitor} me={me} look={() => act.current('look')} bearing={bearing(me, visitor)} />
+            )}
+            {!panel && !watchingDino && !me.swimming && target && !cartAway && (
               <section className={wild && !s.hunt && !s.target ? 'ev-target ev-watching' : 'ev-target'}>
                 <strong>
                   {sizeName(target.specimen) && sizeName(target.specimen) + ' '}
@@ -999,6 +1027,11 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   {wild && ' · Lv ' + target.level} · {remaining} m
                   {target.altitude > 0.5 && ' · ↑' + Math.round(target.altitude) + ' m'}
                 </strong>
+                {visitor && !s.target && !s.observation && (
+                  <button className="ev-look" data-act="look" onClick={() => act.current('look')}>
+                    <kbd>Y</kbd> Look · {dinosaurs[visitor.species].name}
+                  </button>
+                )}
                 {target.display?.specimen?.cm && (
                   <small>
                     {target.display.specimen.cm} cm · {target.display.specimen.mark || target.display.specimen.trait}
@@ -1075,64 +1108,59 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             )}
             {!panel && (
               <div className="ev-toast" role="status">
-                {shark
-                  ? 'Shark · Leave the red circle or dodge!'
-                  : lava <= 0
-                    ? 'Lava · Get off the glowing rock!'
-                    : !pet.hp
-                      ? 'Partner down · Carry it to camp'
-                      : incoming
-                        ? (insideStrike(incoming.aim, me)
-                            ? incoming.aim.pounce
-                              ? 'Pounce · Dodge!'
-                              : 'Dodge'
-                            : 'Guard') +
-                          ' · ' +
-                          species[incoming.species].name
-                        : (lava < 6 && 'Lava ahead · Keep off the glow') ||
-                          (watcher &&
-                            options.alerts &&
-                            'Stalked · ' + bearing(me, watcher) + ' · Sneak away or break sight') ||
-                          s.notice ||
-                          (recordable && 'Glowing fossil · ' + pool.name) ||
-                          (me.diving && (me.air <= 5 ? 'Low air · Surfacing soon' : pool?.habitat || 'Underwater')) ||
-                          (canDive && newFossil && 'Dive and follow the glow') ||
-                          (me.swimming && 'Swimming · Reach shore to hunt') ||
-                          (!s.safe &&
-                            !hunt &&
-                            guide?.label === 'Study behavior' &&
-                            'Sneak and watch a meal, or guard a strike') ||
-                          (s.faun?.line && 'Faun · “' + s.faun.line + '”') ||
-                          (pet.behavior === 'alert'
-                            ? 'Your partner senses danger.'
-                            : pet.behavior === 'lured'
-                              ? 'Your partner found a trail.'
-                              : call
-                                ? 'Two notes in the ferns · ' +
-                                  bearing(me, call) +
-                                  ' · ' +
-                                  Math.ceil(distance(me, call)) +
-                                  ' m'
-                                : null) ||
-                          (pass &&
-                            pass.gap > -125 &&
-                            pass.gap < -10 &&
-                            cam.pitch > -0.16 &&
-                            options.alerts &&
-                            'Wingbeats · ' + bearing(me, pass) + ' · Drag up or hold Page Up') ||
-                          (s.safe && !cart && !s.home.acid && !s.home.book.length && !s.home.pin
-                            ? guide?.label === 'Boot'
-                              ? 'Follow the rails. Weaken the walking boot and tag on green.'
-                              : learning(s.home)
-                                ? 'First crossing · ' +
-                                  s.home.reports.length +
-                                  '/' +
-                                  firstSurveys +
-                                  ' surveys · Open Log'
-                                : !jar
-                                  ? outOfJars
-                                  : 'Lift cleared · Track a studied bug in the Log'
-                            : null)}
+                {shark ? (
+                  'Shark · Leave the red circle or dodge!'
+                ) : lava <= 0 ? (
+                  'Lava · Get off the glowing rock!'
+                ) : pursued ? (
+                  <Warning animal={pursued} me={me} />
+                ) : !pet.hp ? (
+                  'Partner down · Carry it to camp'
+                ) : incoming ? (
+                  (insideStrike(incoming.aim, me) ? (incoming.aim.pounce ? 'Pounce · Dodge!' : 'Dodge') : 'Guard') +
+                  ' · ' +
+                  species[incoming.species].name
+                ) : (
+                  (lava < 6 && 'Lava ahead · Keep off the glow') ||
+                  (watcher && options.alerts && 'Stalked · ' + bearing(me, watcher) + ' · Sneak away or break sight') ||
+                  (shelter && (me.sneaking ? 'Hidden in gold ferns' : 'Sneak here to hide')) ||
+                  s.notice ||
+                  (visitor?.species === predator && visitor.mode !== 'leave' && 'T. rex nearby · Stay quiet') ||
+                  (watchingDino &&
+                    !s.home.dinosaurLog?.includes(visitor.species) &&
+                    'Watch from within 80 m to log a sighting') ||
+                  (recordable && 'Glowing fossil · ' + pool.name) ||
+                  (me.diving && (me.air <= 5 ? 'Low air · Surfacing soon' : pool?.habitat || 'Underwater')) ||
+                  (canDive && newFossil && 'Dive and follow the glow') ||
+                  (me.swimming && 'Swimming · Reach shore to hunt') ||
+                  (!s.safe &&
+                    !hunt &&
+                    guide?.label === 'Study behavior' &&
+                    'Sneak and watch a meal, or guard a strike') ||
+                  (s.faun?.line && 'Faun · “' + s.faun.line + '”') ||
+                  (pet.behavior === 'alert'
+                    ? 'Your partner senses danger.'
+                    : pet.behavior === 'lured'
+                      ? 'Your partner found a trail.'
+                      : call
+                        ? 'Two notes in the ferns · ' + bearing(me, call) + ' · ' + Math.ceil(distance(me, call)) + ' m'
+                        : null) ||
+                  (pass &&
+                    pass.gap > -125 &&
+                    pass.gap < -10 &&
+                    cam.pitch > -0.16 &&
+                    options.alerts &&
+                    'Wingbeats · ' + bearing(me, pass) + ' · Drag up or hold Page Up') ||
+                  (s.safe && !cart && !s.home.acid && !s.home.book.length && !s.home.pin
+                    ? guide?.label === 'Boot'
+                      ? 'Follow the rails. Weaken the walking boot and tag on green.'
+                      : learning(s.home)
+                        ? 'First crossing · ' + s.home.reports.length + '/' + firstSurveys + ' surveys · Open Log'
+                        : !jar
+                          ? outOfJars
+                          : 'Lift cleared · Track a studied bug in the Log'
+                    : null)
+                )}
               </div>
             )}
             {s.invite && (
@@ -1158,15 +1186,17 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     {autoRun ? 'Running' : 'Run'}
                   </button>
                 )}
-                {!me.swimming && !s.notice && !hunt && !me.duel && (
+                {!me.swimming && !s.notice && !hunt && !me.duel && !pursued && (
                   <div className="ev-hint">WASD walk · Shift run · Drag to look · Tab focus</div>
                 )}
                 <div className="ev-actions">
-                  {inField && button('sneak', 'Sneak', 'H')}
+                  {canSneak &&
+                    button('sneak', shelter && !me.sneaking ? 'Hide' : me.sneaking && pursued ? 'Stand' : 'Sneak', 'H')}
                   {canDive && button('dive', me.diving ? 'Surface' : 'Dive', 'N', false, !me.diving && me.air != null)}
                   {recordable && button('recordDive', 'Record', 'E', true)}
-                  {!!pet.hp && !me.swimming && !me.duel && !hunt && button('next', 'Focus', 'Tab')}
+                  {!!pet.hp && !pursued && !me.swimming && !me.duel && !hunt && button('next', 'Focus', 'Tab')}
                   {!!pet.hp &&
+                    !pursued &&
                     !me.swimming &&
                     !s.target &&
                     !hunt &&
@@ -1202,6 +1232,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     )}
                   {button('dodge', 'Dodge', 'Space')}
                   {!!pet.hp &&
+                    !watchingDino &&
                     target &&
                     (!s.safe || target.partner || target.kind === 'service' || cart) &&
                     !cartAway &&
