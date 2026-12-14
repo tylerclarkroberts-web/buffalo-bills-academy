@@ -886,7 +886,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 <strong>
                   {target.specimen?.giant ? 'Giant ' : ''}
                   {target.shiny ? '✦ ' : ''}
-                  {title} · {remaining} m{target.altitude > 0.5 && ' · ↑' + Math.round(target.altitude) + ' m'}
+                  {title}{wild && ' · Lv ' + target.level} · {remaining} m{target.altitude > 0.5 && ' · ↑' + Math.round(target.altitude) + ' m'}
                 </strong>
                 {seep && (
                   <small>
@@ -929,7 +929,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     </small>
                     {canInspect && (
                       <button className="ev-inspect" data-act="inspect" onClick={() => inspect(target)}>
-                        <kbd>I</kbd> Bug card · Lv {target.level}
+                        <kbd>I</kbd> Bug card
                       </button>
                     )}
                   </>

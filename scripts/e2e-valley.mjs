@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 import { firstJar } from '../server/valley/research.js';
+import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { home } from '../server/valley/world.js';
 
@@ -76,7 +77,9 @@ async function play(width, height) {
   const r = await ctx.request.post(base + '/auth/dev', { data: { name, email: name + '@example.test' } });
   const { id } = await r.json();
   const barn = app.service.barn;
-  barn.adopt(id, { wildId: name, battleId: name, species: 'lamprima', level: 9 });
+  const level = phone ? 9 : 16;
+  const pen = barn.adopt(id, { wildId: name, battleId: name, species: 'lamprima', level });
+  if (!phone) Object.assign(pen, { evo: 1, cap: STAGE_CAPS[1] });
   world.doc.profiles[id] = home();
   world.doc.profiles[id].stock.wood = 2;
   const p = () => world.players[id];
@@ -146,12 +149,18 @@ async function play(width, height) {
     await page.waitForSelector('[data-act=sound][aria-pressed=true]');
     const inspect = async () => {
       await page.waitForSelector('[data-act=inspect]');
+      const boot = world.wilds.find((a) => a.boot);
+      assert.equal(p().partner.level, level);
+      assert.ok((await page.locator('.ev-target strong').textContent()).includes('Lv ' + level));
       await shot('near');
       if (phone) await click('[data-act=inspect]');
       else await page.keyboard.press('i');
       await page.waitForSelector('[data-test=fact-card][data-species=hallucinochrysa]');
       await until(() => world.doc.profiles[id].foundBoot, 'journal records boot');
-      assert.ok((await page.locator('.bf-field-note').innerText()).includes('inspector'));
+      const fieldNote = await page.locator('.bf-field-note').innerText();
+      assert.ok(fieldNote.includes('inspector'));
+      assert.ok(fieldNote.includes('Barn at Lv ' + boot.level));
+      assert.ok((await page.locator('.bf-field .bf-kicker').textContent()).includes('Hunt Lv ' + level));
       assert.ok(!p().hunt);
       await sleep(400);
       await shot('card');
@@ -267,6 +276,7 @@ async function play(width, height) {
         await sleep(240);
       }
       assert.equal(p().haul.length, 1);
+      assert.equal(p().haul[0].level, w.level, 'the hunt level stays in the valley');
       await page.keyboard.down('s');
       await until(() => p().safe, 'bank haul');
       await page.keyboard.up('s');

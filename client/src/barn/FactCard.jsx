@@ -100,7 +100,7 @@ export default function FactCard({ species, bug = null, field = null, caught = f
           </div>
         )}
         {field && <div className="bf-collector-top">
-          <span className="bf-kicker">{bug.level ? 'Field sighting · Lv ' + bug.level : 'Field journal'}</span>
+          <span className="bf-kicker">{bug.level ? 'Hunt Lv ' + bug.level : 'Field journal'}</span>
           <span className="bf-badges">
             <span className={`bf-rarity r${rarityOf(species)}`}>{rare.name}</span>
             {shiny && <span className="bf-shiny">★ SHINY</span>}
@@ -151,6 +151,7 @@ export default function FactCard({ species, bug = null, field = null, caught = f
           </div>}
           {field && <div className="bf-field-note">
             <p className="bf-dt">Shaft 13 · {field.condition || 'Resident'}</p>
+            {bug.catchLevel != null && <p className="bf-dd">Hunts scale with your partner. Arrives in the Barn at Lv {bug.catchLevel}.</p>}
             {bug.boot && <p className="bf-dd">The county inspector swore that was his missing left boot. It’s a curled fern. He filed for reimbursement anyway.</p>}
             <p className="bf-dd">{field.tell}</p>
           </div>}

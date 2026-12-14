@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { LEVEL_CAP, ROSTER } from '../server/engine/creatures.js';
 import { newWorld, World } from '../server/valley/world.js';
 import { capacity, conditions, available, species, materials, missing } from '../server/valley/catalog.js';
 import { firstJar, price, balance, signReward } from '../server/valley/research.js';
@@ -16,7 +17,7 @@ function fixture() {
       return 'OK';
     }
   );
-  const join = (id) => w.connect(id, id, { species: 'lamprima', level: 8, bornAt: 1 });
+  const join = (id, level = 8, evo = 0, species = 'lamprima') => w.connect(id, id, { species, level, evo, bornAt: 1 });
   const p = join('a');
   function step(count = 1) {
     for (let i = 0; i < count; i++) {
@@ -46,6 +47,110 @@ function fixture() {
   }
   return { w, p, join, step, at, bug, act, deposits, opening };
 }
+
+test('the same wild previews a personal hunt, keeping regional floors and Barn arrivals separate', () => {
+  const { w, p, at, join } = fixture();
+  const veteran = join('veteran', 16, 1);
+  const rookie = join('rookie', 1);
+  for (const miner of [p, veteran, rookie]) {
+    at(miner);
+    w.profile(miner).tuned = true;
+  }
+  for (const a of w.wilds) {
+    w.spawn(a);
+    Object.assign(a, { x: p.x, z: p.z - 2 });
+  }
+  const preview = (miner) => new Map(w.snapshot(miner).wilds.map((a) => [a.id, a]));
+  const low = preview(rookie), high = preview(veteran);
+  for (const a of w.wilds) {
+    const v = high.get(a.id), r = low.get(a.id);
+    assert.equal(r.level, a.level, a.id);
+    assert.equal(r.catchLevel, Math.min(a.level, 3));
+    assert.equal(v.level, 16 + species[a.species].rank, a.id);
+    assert.equal(v.catchLevel, a.level);
+    assert.ok(v.maxHp > r.maxHp && v.hp === v.maxHp, a.id);
+    assert.equal(r.maxHp, a.maxHp);
+    assert.equal(a.owner, null);
+  }
+});
+
+test('no evolved level 16 or max-level partner can open a fresh lacewing in one exposed special', () => {
+  const { w, bug, join, at, act, step } = fixture();
+  w.doc.wilds = [bug];
+  for (const [level, evo] of [[16, 1], [LEVEL_CAP, 2]]) {
+    for (const { id } of ROSTER) {
+      const miner = join('hunter', level, evo, id);
+      w.spawn(bug);
+      at(miner, bug.x, bug.z);
+      bug.exposed = w.t + 3;
+      act('attack', bug.id, miner);
+      act('skill', bug.id, miner);
+      step(6);
+      assert.equal(bug.owner, miner.id, id);
+      assert.ok(bug.hp < bug.maxHp && !miner.partner.skill, id);
+      assert.ok(!bug.ready && bug.hp > Math.ceil(bug.maxHp * 0.22), id);
+      w.leave(miner);
+    }
+  }
+});
+
+test('level affects wild hits on partners, never miners, and shared health only changes on contact or transfer', () => {
+  const { w, p, join, bug, at, act, step } = fixture();
+  const q = join('veteran', 16, 1);
+  const view = (player) => w.snapshot(player).wilds.find((a) => a.id === bug.id);
+  for (const player of [p, q]) at(player, bug.x, bug.z);
+  const native = bug.maxHp;
+  const small = view(p).maxHp, large = view(q).maxHp;
+  assert.ok(large > small && small > native);
+  bug.aim = { x: p.x, z: p.z, r: 4 };
+  w.strike(bug, [p, q], species[bug.species]);
+  assert.equal(p.hp, 86);
+  assert.equal(q.hp, p.hp);
+  assert.ok(q.partner.maxHp - q.partner.hp > p.partner.maxHp - p.partner.hp);
+  act('attack');
+  assert.equal(bug.maxHp, native);
+  step(6);
+  assert.equal(view(q).level, p.partner.level);
+  assert.equal(view(q).hp, bug.hp);
+  assert.equal(bug.maxHp, small);
+  const fraction = bug.hp / small;
+  act('contest', bug.id, q);
+  assert.equal(bug.maxHp, small);
+  w.resolve(bug, true);
+  assert.equal(bug.maxHp, large);
+  assert.equal(bug.hp, Math.ceil(large * fraction));
+  assert.equal(view(p).level, 16);
+  assert.equal(view(p).hp, view(q).hp);
+  w.drop(q);
+  assert.equal(bug.maxHp, native);
+  assert.equal(view(p).hp, small);
+});
+
+test('a stronger thief must earn a new opening and a restart cannot stack the scaling', () => {
+  const { w, p, join, bug, at, act, opening } = fixture();
+  const q = join('veteran', 16, 1);
+  at(q, bug.x, bug.z);
+  opening(bug);
+  act('contest', bug.id, q);
+  assert.ok(bug.ready && bug.owner === p.id);
+  w.resolve(bug, true);
+  assert.equal(bug.owner, q.id);
+  assert.equal(bug.ready, 0);
+  assert.equal(bug.exposed, 0);
+  assert.equal(bug.hp, Math.ceil(bug.maxHp * 0.45));
+  const copy = (doc) => new World(structuredClone(doc), w.now, w.bank);
+  const again = copy(w.doc);
+  const find = (world) => world.wilds.find((a) => a.id === bug.id);
+  assert.equal(find(again).hp, bug.hp);
+  assert.equal(find(again).maxHp, bug.maxHp);
+  // Older trips have the original 65 HP even in a veteran's live hunt.
+  Object.assign(find(again), { hp: 39, maxHp: 65 });
+  const migrated = find(copy(again.doc));
+  assert.equal(migrated.hp, Math.ceil(bug.maxHp * 0.6));
+  assert.equal(migrated.maxHp, bug.maxHp);
+  assert.equal(migrated.level, bug.level);
+  assert.equal(migrated.owner, q.id);
+});
 
 test('all 33 hunts are reachable in a complete day, with no spawn inside rocks or camp', () => {
   const { w, step } = fixture();

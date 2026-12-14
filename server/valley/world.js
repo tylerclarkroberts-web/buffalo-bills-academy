@@ -344,6 +344,34 @@ function nodes() {
 export function newWorld(now) {
   return { version: 3, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
 }
+
+// The specimen's original roll stays on w.level. A hunt can outgrow it,
+// but the extra levels never turn into free Barn XP.
+const catchLevel = (w, partner) => Math.min(w.level, partner.level + 2);
+const fieldLevel = (w, partner) => Math.max(w.level, partner.level + species[w.species].rank);
+
+const habitatLevel = (s, roll) =>
+  Math.min(13, 2 + (s.area % 4) * 2 + (s.area >= 4 ? 3 : 0) + s.rank * 2 + roll);
+
+// The same species at the same field level should fight equally hard,
+// regardless of whether its Barn roll landed at the top or bottom of the range.
+const extraLevels = (s, level) => Math.max(0, level - habitatLevel(s, 2));
+
+function wildHealth(w, level = w.level) {
+  const s = species[w.species];
+  const base = 65 + 12 * (s.area % 4) + (s.area >= 4 ? 25 : 0) + 40 * s.rank + (w.species === 'arthropleura' ? 34 : 0);
+  // The flat part keeps an evolved special from skipping a fresh common's
+  // defense. The percentage keeps the larger regional and apex health gaps.
+  return Math.round(base + extraLevels(s, level) * (2 + base * 0.035));
+}
+
+function matchPartner(w, partner) {
+  const maxHp = wildHealth(w, fieldLevel(w, partner));
+  if (maxHp === w.maxHp) return;
+  w.hp = Math.ceil((w.hp * maxHp) / w.maxHp);
+  w.maxHp = maxHp;
+}
+
 export class World {
   constructor(doc, now, bank, sift, ship) {
     this.ship = ship;
@@ -404,7 +432,12 @@ export class World {
         this.dirty = true;
       }
     }
-    for (const w of doc.wilds) if (w.home) w.specimen ??= individual(w.species, w.epoch + w.id + w.cycle);
+    for (const w of doc.wilds) {
+      if (!w.home) continue;
+      w.specimen ??= individual(w.species, w.epoch + w.id + w.cycle);
+      // Upgrade existing claims once, retaining the fraction of health left.
+      if (w.owner && doc.runs[w.owner]) matchPartner(w, doc.runs[w.owner].partner);
+    }
     this.sites = doc.nodes.filter((n) => n.kind === 'card' || n.kind === 'gate');
     this.supplies = regions.map(() => []);
     for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[region(n.x, n.z)].push(n);
@@ -537,7 +570,8 @@ export class World {
     let home = at ? ground({ x: at[0], z: at[1] }) : spots(s.area, rng);
     // Keep marine creatures in the shallows and nest-builders on dry ground.
     if (!at) for (let i = 0; i < 30 && pond(home.x, home.z) !== (s.area % 4 === 2); i++) home = spots(s.area, rng);
-    const hp = 65 + 12 * (s.area % 4) + (s.area >= 4 ? 25 : 0) + 40 * s.rank + (w.species === 'arthropleura' ? 34 : 0);
+    w.level = habitatLevel(s, Math.floor(3 * rng()));
+    const hp = wildHealth(w);
     Object.assign(w, {
       ...home,
       home,
@@ -549,7 +583,6 @@ export class World {
       epoch: this.epoch,
       shiny: isShinySeed(seed),
       specimen: individual(w.species, seed),
-      level: Math.min(13, 2 + (s.area % 4) * 2 + (s.area >= 4 ? 3 : 0) + s.rank * 2 + Math.floor(3 * rng())),
       seals: 0,
       cooldown: this.t + 1,
       attack: 0,
@@ -598,7 +631,7 @@ export class World {
     w.aggro = null;
     w.aim = null;
     w.wind = 0;
-    w.hp = w.maxHp;
+    w.hp = w.maxHp = wildHealth(w);
     w.ready = 0;
     w.seals = 0;
     if (species[w.species].rank >= 2) {
@@ -639,7 +672,17 @@ export class World {
     }
     if (w.boot) this.profile(winner).foundBoot = true;
     addUnique(this.profile(winner).seen, w.species);
-    if (steal) w.seals = 0;
+    if (steal) {
+      const previousMax = w.maxHp;
+      matchPartner(w, winner.partner);
+      w.seals = 0;
+      // A stronger challenger cannot cash in a weaker partner's open seal.
+      if (w.maxHp > previousMax && w.ready) {
+        w.ready = w.exposed = 0;
+        w.hp = Math.ceil(w.maxHp * 0.45);
+        w.cooldown = this.t + 0.5;
+      }
+    }
     w.owner = winner.id;
     w.contest = null;
     w.aggro = winner.id;
@@ -904,7 +947,7 @@ export class World {
         species: w.species,
         cost: price(h, id),
         shiny: w.shiny,
-        level: Math.min(w.level, b.level + 2),
+        level: catchLevel(w, b),
         id: randomUUID(),
       });
       this.retire(w);
@@ -1177,6 +1220,7 @@ export class World {
       }
     } else {
       if (!target.owner) {
+        matchPartner(target, b);
         target.owner = p.id;
         target.aggro = p.id;
         p.hunt = target.id;
@@ -1213,11 +1257,15 @@ export class World {
       }
     }
     if (s.pattern === 'rewind' && w.trail.length) Object.assign(w, ground(aim.returnTo || w.trail[0], this.sky.sea));
+    const hit = 14 + (s.area % 4) * 3 + s.rank * 4 + (s.area >= 4 ? 3 : 0);
     for (const p of victims) {
+      // A miner always has 100 HP. Each partner faces its own difficulty,
+      // even before contact or when two different levels contest a hunt.
+      const partnerHit = hit * (1 + 0.025 * extraLevels(s, fieldLevel(w, p.partner)));
       for (const a of [p, p.partner]) {
         if (!a.hp || a.guard > 0 || a.dodge > 0 || !insideStrike(aim, a) || !clearLine(w, a, this.sky.sea)) continue;
-        const hit = 14 + (s.area % 4) * 3 + s.rank * 4 + (s.area >= 4 ? 3 : 0);
-        a.hp = Math.max(0, a.hp - Math.round(hit * (1 - (a.armor || 0) * 0.04)));
+        const damage = a === p ? hit : partnerHit * (1 - (a.armor || 0) * 0.04);
+        a.hp = Math.max(0, a.hp - Math.round(damage));
         a.hurt = 0.36;
         if (s.pattern === 'venom') p.poison = t + 3;
         if (s.pattern === 'drain') w.hp = Math.min(w.maxHp, w.hp + 10);
@@ -1568,9 +1616,6 @@ export class World {
         z,
         yaw,
         species: sp,
-        level,
-        hp,
-        maxHp,
         hurt,
         attack,
         wind,
@@ -1584,6 +1629,10 @@ export class World {
         shiny,
         exposed,
       } = w;
+      // Until the first hit, each miner sees their own prospective hunt.
+      // Once claimed everyone sees the same health bar, even during a steal.
+      const level = fieldLevel(w, this.players[owner]?.partner ?? p.partner);
+      const maxHp = owner ? w.maxHp : wildHealth(w, level);
       wilds.push({
         id,
         x,
@@ -1604,7 +1653,8 @@ export class World {
         inspectable: inspectable(p, w, this.sky.sea),
         species: sp,
         level,
-        hp,
+        catchLevel: catchLevel(w, p.partner),
+        hp: owner ? w.hp : maxHp,
         maxHp,
         hurt,
         attack,
