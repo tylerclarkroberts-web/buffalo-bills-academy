@@ -194,6 +194,15 @@ test('shared foliage, clouds and bank reflections follow the scene lifetime and 
   draw(68, -161, 12, 0.44, 'rift', true, true, 2, {}, 'low');
   assert.equal(sky.clock.value, 0);
   assert.equal(sky.fracture.value, 1);
+  const still = sky.riftTime.value;
+  draw(68, -161, 13, 0.65, 'rift', true, true, 2, { time: 1568.4 }, 'low');
+  assert.equal(sky.riftTime.value, still);
+  assert.equal(sky.toll.value, 0);
+  draw(68, -161, 14, 0.65, 'rift', true, false, 2, { time: 1568.4 }, 'low');
+  assert.ok(sky.toll.value > 0.99);
+  draw(68, -161, 15, 0.65, 'clear', true, false, 2, { time: 1568.4 }, 'low');
+  assert.equal(sky.fracture.value, 0);
+  assert.equal(sky.toll.value, 0);
   const disposals = [0, 0, 0];
   [atlas, sky.cloudMap.value, river.bankMap.value].forEach((texture, index) => {
     texture.addEventListener('dispose', () => disposals[index]++);

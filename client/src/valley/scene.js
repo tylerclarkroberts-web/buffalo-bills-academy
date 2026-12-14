@@ -9,6 +9,7 @@ import { duration as sightingDuration } from '../../../server/valley/sightings.j
 import { valleyFaun } from './faun.js';
 import { wildMeals } from './wildMeals.js';
 import { makeTerritories } from './territories.js';
+import { renderBudget } from './renderBudget.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { makeArrival } from './arrival.js';
@@ -316,23 +317,38 @@ export function createScene(canvas) {
     projected = new V();
   let frame = 0,
     time = 0,
-    elapsed = 0,
-    frames = 0,
+    budget,
+    dpr,
     low = small,
     quality,
     boomLength;
   let width = 0,
-    tall = 0,
-    scale = small ? 0.96 : min(devicePixelRatio, 1.32);
-  const fit = () => {
-    width = max(1, canvas.clientWidth);
-    tall = max(1, canvas.clientHeight);
-    camera.aspect = width / tall;
-    camera.fov = camera.aspect < 1 ? 68 : 54;
-    camera.updateProjectionMatrix();
-    renderer.setPixelRatio(scale);
-    renderer.setSize(width, tall, false);
-  };
+    tall = 0;
+  function fit(setting, dt) {
+    const w = max(1, canvas.clientWidth), h = max(1, canvas.clientHeight);
+    if (quality !== setting || width !== w || tall !== h || dpr !== devicePixelRatio) {
+      width = w;
+      tall = h;
+      dpr = devicePixelRatio;
+      quality = setting;
+      budget = renderBudget(width, tall, dpr, quality, small);
+      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
+      shadow.material.opacity = renderer.shadowMap.enabled ? 0.22 : 0.37;
+      camera.aspect = width / tall;
+      camera.fov = camera.aspect < 1 ? 68 : 54;
+      camera.updateProjectionMatrix();
+    } else {
+      const previous = budget.scale;
+      const fps = budget.sample(dt);
+      if (!fps) return;
+      canvas.dataset.fps = String(Math.round(fps));
+      canvas.dataset.draws = String(renderer.info.render.calls);
+      if (previous === budget.scale) return;
+    }
+    low = budget.low;
+    // One backing-store resize, even if both viewport and scale changed.
+    renderer.setDrawingBufferSize(width, tall, budget.scale);
+  }
 
   // Assemble nearby models over several frames, then retain each one until
   // the actor leaves view. Crossing the detail radius can't flicker the rig.
@@ -512,30 +528,13 @@ export function createScene(canvas) {
     observer = me;
     upgrades = 2;
     sea = s.sea || 0;
-    if (quality !== (view.quality || 'auto')) {
-      quality = view.quality || 'auto';
-      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
-      shadow.material.opacity = renderer.shadowMap.enabled ? 0.22 : 0.37;
-      low = quality === 'low' || (quality === 'auto' && small);
-      scale =
-        quality === 'low'
-          ? 0.72
-          : quality === 'ultra'
-            ? min(devicePixelRatio, 2)
-            : quality === 'high'
-              ? min(devicePixelRatio, 1.65)
-              : small
-                ? 0.96
-                : min(devicePixelRatio, 1.32);
-      fit();
-    }
-    if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
+    dt = min(0.12, max(0.001, dt || 0.016));
+    fit(view.quality || 'auto', dt);
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
     const death = view.death;
     const meal = death && ['rex', 'spino', 'raptor'].includes(death.cause) ? feedingPose(death) : null;
     const target = !film && (view.target || s.target || s.hunt);
-    dt = min(0.12, max(0.001, dt || 0.016));
     frame++;
     time += dt;
     targets.clear();
@@ -774,22 +773,6 @@ export function createScene(canvas) {
     }
     camera.lookAt(center);
     camera.updateMatrixWorld();
-    elapsed += dt;
-    frames++;
-    if (elapsed > 2) {
-      const fps = frames / elapsed;
-      canvas.dataset.fps = String(Math.round(fps));
-      canvas.dataset.draws = String(renderer.info.render.calls);
-      const next = fps < 27 ? max(0.61, scale - 0.12) : fps > 54 ? min(small ? 1.14 : 1.32, scale + 0.07) : scale;
-      if (quality === 'auto') low = small || next < 0.85;
-      if (quality === 'auto' && next !== scale) {
-        scale = next;
-        fit();
-      }
-      elapsed = 0;
-      frames = 0;
-    }
-    // Resizing the drawing buffer clears it. Render after adapting the scale.
     camp.exposePostcard(renderer);
     renderer.render(scene, camera);
   }

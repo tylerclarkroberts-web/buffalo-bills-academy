@@ -65,6 +65,8 @@ export function valleySky(water) {
       dusk: { value: 0 },
       cover: { value: 0 },
       fracture: { value: 0 },
+      riftTime: { value: 0 },
+      toll: { value: 0 },
       cloudMap: { value: cloudMap },
       clock: water.clock,
       quality: water.quality,
@@ -79,7 +81,7 @@ export function valleySky(water) {
       varying vec3 skyDir;
       uniform vec3 skyTop, horizon, sun;
       uniform sampler2D cloudMap;
-      uniform float daylight, clock, cover, quality, dusk, fracture;
+      uniform float daylight, clock, cover, quality, dusk, fracture, riftTime, toll;
 
       float stars(vec2 field) {
         vec2 cell = floor(field);
@@ -127,7 +129,10 @@ export function valleySky(water) {
           }
           vec3 moon = normalize(vec3(.41,.275+.067*(1.-daylight),-1.));
           rgb = lunar(rgb,n,moon,.133,vec3(.85,.91,.94));
-          if (fracture > 0.) rgb = lunar(rgb,n,normalize(moon+vec3(.16,.086,0.)),.086,vec3(.56,.3,.92));
+          if (fracture > 0.) {
+            vec3 echo = lunar(rgb,n,normalize(moon+vec3(.16,.086,0.)),.086,vec3(.56,.3,.92));
+            rgb = mix(rgb, echo, fracture);
+          }
 
           vec2 drift = vec2(.00095,-.0007)*clock;
           float warp = skyNoise.a-.5;
@@ -154,6 +159,32 @@ export function valleySky(water) {
           rgb = mix(rgb,cloud, opacity*.94);
           rgb += (1.-.93*mass) * (1.-cover) * solar *
             (.91*exp(-19.*d) + 3.2*(1.-smoothstep(.022,.024,d)));
+          if (fracture > 0.) {
+            // A moving slit onto a second, midnight sky. Bend the edges
+            // around the whole dome without a seam at the camera's back.
+            float t = riftTime * .17;
+            float axis = n.x*3.9 + n.z*2.7;
+            float arch = .26 + .092*sin(axis + t*.33)
+                        + .046*sin(2.3*axis - t) + .014*sin(n.z*27. + n.x*17. + t);
+            float h = y - arch + .042*(skyNoise.a-.5) + .019*(high.r-.5);
+            float width = max(.002,.017 + .019*sin(1.6*axis + t) + .036*(high.r-.5)) * (1. + 1.47*toll);
+            float edge = abs(h) - width;
+            float threads = .07 + .86*smoothstep(.33,.75,high.g);
+            float opening = (1.-smoothstep(-.002,.007,edge))*fracture;
+            vec3 voidSky = vec3(.003,.006,.013) + vec3(.038,.014,.123)*skyNoise.a*skyNoise.r;
+            vec2 field = n.xz / (y + .64) * 97.;
+            voidSky += vec3(.86,.93,1.) * stars(field) * (1. + .6*toll);
+            rgb = mix(rgb, voidSky, opening);
+
+            vec3 glint = mix(vec3(.09,.56,.51),vec3(.48,.24,.53),smoothstep(-.01,.01,h));
+            float rimLight = exp(-abs(edge)*252.) + .17*exp(-abs(edge)*39.);
+            float curtain = exp(-max(0., edge)*10.)*smoothstep(.0,.034,edge);
+            float fibres = .5 + .5*sin(axis*33. + 4.*sin(axis*6. + t*.46) + t);
+            if (quality > .5) fibres *= .58 + .42*sin(148.*axis + 2.*t);
+            float light = rimLight * (.23 + threads) + curtain * (.12 + .48*fibres) * threads;
+            rgb *= 1.-.38*fracture*exp(-max(0.,edge)*6.);
+            rgb += glint * light * fracture * (.56 + .49*toll);
+          }
         }
         gl_FragColor = vec4(rgb,1.);
         #include <tonemapping_fragment>

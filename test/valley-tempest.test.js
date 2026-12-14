@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { thunderPan, fracturePulse, hearsFracture } from '../client/src/valley/weatherCues.js';
 import { tempest } from '../client/src/valley/tempest.js';
 import { disposeTree } from '../client/src/valley/facets.js';
 import { conditions } from '../server/valley/catalog.js';
@@ -30,6 +31,38 @@ test('the same lightning forks appear for a late joiner across the valley, even 
   assert.notDeepEqual(a.bolts.geometry.attributes.position.array, path);
   disposeTree(a.scene);
   disposeTree(b.scene);
+});
+
+test('thunder pans from the primary fork, or from the volcano in an ash storm', () => {
+  const { scene, draw, bolts } = visit();
+  const strike = conditions(1206);
+  draw(0, 0, 0, strike, false, false);
+  const points = bolts.geometry.attributes.position;
+  // The first pair at cloud height is centred around the strike bearing.
+  const x = points.getX(1) + points.getX(2);
+  const z = points.getZ(1) + points.getZ(2);
+  const yaw = Math.atan2(x, -z);
+  assert.ok(Math.abs(thunderPan(strike, { yaw })) < 0.0001);
+  assert.ok(thunderPan(strike, { yaw: yaw - Math.PI / 2 }) > 0.8);
+  assert.ok(thunderPan(strike, { yaw: yaw + Math.PI / 2 }) < -0.8);
+  const ash = { weather: 'ash', thunder: 1814 };
+  assert.ok(thunderPan(ash, { x: 0, z: 0, yaw: 0 }) > 0);
+  assert.ok(thunderPan(ash, { x: 0, z: 0, yaw: Math.PI }) < 0);
+  disposeTree(scene);
+});
+
+test('the fracture opens with a live sound cue, never replayed on a late join or a delayed snapshot', () => {
+  const at = (time) => ({ time, ...conditions(time) });
+  for (const t of [1506, 1566, 1746, 3906]) {
+    assert.equal(fracturePulse(t), 0);
+    assert.ok(fracturePulse(t + 2.4) > 0.99);
+    assert.equal(fracturePulse(t + 14), 0);
+    assert.ok(hearsFracture(at(t), at(t - 0.1)));
+    assert.ok(!hearsFracture(at(t + 0.1), at(t)));
+    assert.ok(!hearsFracture(at(t)));
+    assert.ok(!hearsFracture(at(t + 1), at(t - 0.1)));
+  }
+  assert.ok(!hearsFracture(at(1806), at(1805.9)));
 });
 
 test('reduced motion keeps a still eclipse without falling rain, lightning, or a bright sky pulse', () => {

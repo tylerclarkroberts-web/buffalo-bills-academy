@@ -145,6 +145,34 @@ function info(s, selection) {
   return { me, pet: me.partner, near, target, hunt, main, label };
 }
 
+// Keep the first crossing to one instruction. The Log has the full checklist.
+function fieldHint(s, guide, jar, outOfJars) {
+  if (s.home.book.length || s.home.acid) return null;
+  if (s.haul.length) return 'Get to camp alive to keep your catch';
+  if (guide?.kind === 'sign') return 'Study each sign along the trail';
+  switch (guide?.label) {
+    case 'Boot':
+      return s.safe ? 'Follow the rails to the walking boot' : 'Engage the lacewing · Tagging costs no jar';
+    case 'Tag a local':
+      return 'Engage a local bug · Tagging costs no jar';
+    case 'Timecard':
+      return 'Read the missing miner’s timecard';
+    case 'Sample':
+      return 'Gather a supply here · Get it back alive';
+    case 'Study behavior':
+      return 'Guard a strike or sneak up on a feeding bug';
+    case 'Watch quietly':
+      return 'Sneak · Stand still facing a meal or nap within 18 m';
+    case 'File at camp':
+      return 'Cross the camp ring to file your survey';
+    case 'Ready to catch':
+      return jar ? 'Weaken the bug · Use a jar on green' : outOfJars;
+  }
+  if (s.safe && !s.home.pin && learning(s.home))
+    return s.home.reports.length + '/' + firstSurveys + ' surveys · Open Log';
+  return null;
+}
+
 function Joystick({ input }) {
   const [pos, set] = useState([0, 0]);
   function drag(e) {
@@ -760,8 +788,11 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const green = caught && sealWidth(hunt.species, s.home.tier, s.home, tagOnly || velvet ? null : jar);
   const onBeat = caught && Math.abs(pulse * 1.6 - 0.84) <= green;
   const tagBeat = caught && Math.abs(pulse * 1.6 - 0.84) <= sealWidth(hunt.species, s.home.tier, s.home);
+  const firstTag = needs && !s.home.tagged.length && learning(s.home);
   const sealHint = needs
-    ? 'Tag on green · ' + needs
+    ? firstTag
+      ? 'Tag on green · No jar needed'
+      : 'Tag on green · ' + needs
     : !jar
       ? outOfJars
       : velvet
@@ -773,6 +804,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     : newFossil && (me.diving || !s.home.waypoint || (s.home.waypoint.x === pool.x && s.home.waypoint.z === pool.z))
       ? { ...pool, label: me.diving ? 'Fossil' : pool.habitat }
       : s?.guide;
+  const guideDistance = guide && Math.ceil(Math.max(0, distance(me, guide) - (guide.label === 'File at camp' ? 68 : 0)));
   const atCart = cart && guide?.id === target.id && remaining <= 5 && facing(me, target);
   const flightHint =
     wild &&
@@ -1019,7 +1051,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {guide && !atCart && (!!pet.hp || !!pursued) && !hunt && !me.duel && !panel && (
               <button
                 className={wild && me.sneaking ? 'ev-guide ev-side' : 'ev-guide'}
-                aria-label={guide.label + ' · ' + Math.ceil(distance(me, guide)) + ' m'}
+                aria-label={guide.label + ' · ' + guideDistance + ' m'}
                 data-act="guide"
                 onClick={() => act.current('guide')}
               >
@@ -1032,7 +1064,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   ↑
                 </span>{' '}
                 <span className="ev-guide-label">
-                  {guide.label} · {Math.ceil(distance(me, guide))} m
+                  {guide.label} · {guideDistance} m
                 </span>
                 {!track && <kbd>T</kbd>}
               </button>
@@ -1100,7 +1132,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                                 ? target.exposed > s.time
                                   ? 'Exposed! Strike now'
                                   : needs
-                                    ? 'Tag & release · ' + needs
+                                    ? firstTag
+                                      ? 'Guard a strike, then attack'
+                                      : 'Tag & release · ' + needs
                                     : !jar
                                       ? outOfJars
                                       : seals > 1
@@ -1169,10 +1203,6 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (me.diving && (me.air <= 5 ? 'Low air · Surfacing soon' : pool?.habitat || 'Underwater')) ||
                   (canDive && newFossil && 'Dive and follow the glow') ||
                   (me.swimming && 'Swimming · Reach shore to hunt') ||
-                  (!s.safe &&
-                    !hunt &&
-                    guide?.label === 'Study behavior' &&
-                    'Sneak and watch a meal, or guard a strike') ||
                   (s.faun?.line && 'Faun · “' + s.faun.line + '”') ||
                   (pet.behavior === 'alert'
                     ? 'Your partner senses danger.'
@@ -1187,15 +1217,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     cam.pitch > -0.16 &&
                     options.alerts &&
                     'Wingbeats · ' + bearing(me, pass) + ' · Drag up or hold Page Up') ||
-                  (s.safe && !cart && !s.home.acid && !s.home.book.length && !s.home.pin
-                    ? guide?.label === 'Boot'
-                      ? 'Follow the rails. Weaken the walking boot and tag on green.'
-                      : learning(s.home)
-                        ? 'First crossing · ' + s.home.reports.length + '/' + firstSurveys + ' surveys · Open Log'
-                        : !jar
-                          ? outOfJars
-                          : 'Lift cleared · Track a studied bug in the Log'
-                    : null)
+                  (!hunt && !me.duel && !cart && fieldHint(s, guide, jar, outOfJars))
                 )}
               </div>
             )}

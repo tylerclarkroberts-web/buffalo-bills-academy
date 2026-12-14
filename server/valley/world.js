@@ -547,7 +547,15 @@ export class World {
         attacker,
         lines: [
           'YOU WERE ON MY DESK ELEVEN MINUTES BEFORE YOU LEFT.',
-          "I've had to fill this form out twice already.",
+          {
+            shark: 'BOTH HALVES OF YOU PUNCHED IN. THAT AIN’T OVERTIME.',
+            lava: 'THEY FOUND YOUR BOOTS. I GAVE THEM TO THE NEW GUY.',
+            venom: 'I ASKED WHAT BIT YOU. YOU SAID A COLOR.',
+            bug: 'YOUR BUG BROUGHT BACK YOUR THUMB. WE USED IT TO CLOCK YOU OUT.',
+            rex: 'I SENT YOU FOR BUGS. WHY IS THERE A TOOTH IN THE LIFT?',
+            raptor: 'THREE OF THEM SIGNED FOR ONE LUNCH. I’M LOOKING INTO IT.',
+            spino: 'THEY PUMPED YOUR LUNGS. THE FISH MADE IT.',
+          }[cause] || "I've had to fill this form out twice already.",
           p.haul.length || tally(p)
             ? 'Lost ' +
               [p.haul.map((c) => species[c.species].name).join(', '), tally(p)].filter(Boolean).join(' · ') +
@@ -1637,11 +1645,6 @@ export class World {
         const cause = animal === 'velociraptor' ? 'raptor' : animal === 'spinosaurus' ? 'spino' : 'rex';
         p.hp = 0;
         this.leave(p, true, cause, attacker);
-        this.doc.rescues[p.id].lines[1] = {
-          rex: 'I SENT YOU FOR BUGS. WHY IS THERE A TOOTH IN THE LIFT?',
-          raptor: 'THREE OF THEM CLOCKED OUT ON YOUR CARD.',
-          spino: 'YOU LEFT THE LIFT FULL OF RIVER AGAIN.',
-        }[cause];
       },
       (p, message) => {
         say(p, message, this.t);

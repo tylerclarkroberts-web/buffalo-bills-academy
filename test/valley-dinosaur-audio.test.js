@@ -6,11 +6,11 @@ import { dinosaurs, pursuer } from '../server/valley/dinosaurField.js';
 const miner = { x: 0, z: 0, yaw: 0 };
 const rex = { id: 'hunter', species: 'tyrannosaurus', mode: 'walk', x: 12, z: 0 };
 
-function recorder() {
+function recorder(play) {
   const voices = [];
   const tone = (at, from, to, span, gain, wave, pan) => voices.push({ at, from, to, span, gain, wave, pan });
   const noise = (at, from, to, span, gain, pan) => tone(at, from, to, span, gain, 'noise', pan);
-  const audio = dinosaurSound(tone, noise);
+  const audio = dinosaurSound(tone, noise, play);
   const visit = (d, time, busy = false, p = miner) => audio.ambient({ time, dinosaurs: d ? [d] : [] }, p, time, busy);
   return { audio, voices, visit };
 }
@@ -143,4 +143,64 @@ test('raptor footfalls share a beat, the giant carries farther and a swimming Sp
   assert.ok(footsteps('spinosaurus', 10).some((v) => v.from === 99));
   const wake = footsteps('spinosaurus', 10, 1, true);
   assert.ok(wake.length && wake.every((v) => v.wave === 'noise'));
+});
+
+test('sampled calls carry a species voice, get muffled with distance and leave combat clear', (t) => {
+  t.mock.method(Math, 'random', () => 0.5);
+  const variants = new Set();
+  for (const species of Object.keys(dinosaurs)) {
+    const samples = [];
+    const { visit, voices } = recorder((name, at, gain, pan, rate, cutoff) => {
+      samples.push({ name, at, gain, pan, rate, cutoff });
+      return true;
+    });
+    const d = { ...rex, species };
+    visit(d, 0, true);
+    visit(d, 1);
+    visit({ ...d, x: -117 }, 23);
+    assert.equal(voices.length, 0);
+    assert.equal(samples.length, 2);
+    const [near, far] = samples;
+    assert.ok(near.pan > 0 && far.pan < 0);
+    assert.ok(near.cutoff > far.cutoff && near.gain > far.gain);
+    variants.add(near.name + '-' + near.rate);
+  }
+  assert.equal(variants.size, Object.keys(dinosaurs).length);
+});
+
+test('a sampled raptor alarm gets one reply from its own pack and each pounce has a single impact', () => {
+  const calls = [];
+  const { audio } = recorder((name, at, gain, pan) => {
+    calls.push({ name, at, pan });
+    return true;
+  });
+  const lead = { ...rex, species: 'velociraptor', pack: 'a', targeting: true, mode: 'alert' };
+  const group = [lead, { ...lead, id: 'outsider', pack: 'b' }, { ...lead, id: 'wing', x: -9 }];
+  audio.danger(lead, miner, 4, group);
+  audio.danger(lead, miner, 4.1, group);
+  assert.deepEqual(
+    calls.map((c) => c.name),
+    ['shriek', 'answer']
+  );
+  assert.ok(calls[0].pan > 0 && calls[1].pan < 0 && calls[1].at > calls[0].at);
+  for (const wind of [0.1, 0.55, 0.88, 0.95]) audio.danger({ ...lead, mode: 'bite', wind }, miner, 6 + wind, group);
+  assert.deepEqual(
+    calls.slice(2).map((c) => c.name),
+    ['shriek', 'step2']
+  );
+});
+
+test('recorded footsteps rotate three cuts, with the largest animals pitched down', () => {
+  const calls = [];
+  const { visit, voices } = recorder((name, at, gain, pan, rate) => {
+    calls.push({ name, rate });
+    return true;
+  });
+  for (let i = 0; i <= 12; i++) visit({ ...rex, species: 'brontosaurus', x: 12 + i }, i * 0.1, true);
+  assert.equal(voices.length, 0);
+  assert.deepEqual(
+    calls.map((c) => c.name),
+    ['step0', 'step1', 'step2', 'step0']
+  );
+  assert.ok(calls.every((c) => c.rate > 0 && c.rate < 1));
 });

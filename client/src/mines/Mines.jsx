@@ -349,11 +349,11 @@ export default function Mines() {
   }
   // Unlock while the miner is actually clicking the lift. The punch-clock animation
   // and the WebSocket handshake both finish outside the browser's gesture window.
-  function startSound(inValley = false) {
+  function startSound(expedition = false) {
     try {
       if (!audio.current.start()) return false;
-      if (inValley) audio.current.stop(); // leave the mine hum underground
-      score.current.enable(audio.current.ctx);
+      if (phase === 'valley') audio.current.stop(); // leave the mine hum underground
+      if (expedition) score.current.enable(audio.current.ctx);
       setSound(true);
       return true;
     } catch { return false; }
@@ -364,14 +364,14 @@ export default function Mines() {
       try { explicitMute.current = localStorage.getItem('shaft13-muted') === '1'; }
       catch { explicitMute.current = false; }
     }
-    if (!explicitMute.current) startSound();
+    if (!explicitMute.current) startSound(true);
   }
   function toggleSound() {
     if (sound) {
       audio.current.stop();
       score.current.disable();
       setSound(false);
-    } else if (!startSound(phase === 'valley')) return;
+    } else if (!startSound(phase === 'descent' || phase === 'valley')) return;
     explicitMute.current = sound;
     try { localStorage.setItem('shaft13-muted', sound ? '1' : '0'); } catch { /* private mode */ }
   }
@@ -682,7 +682,7 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
                 </div>
                 <p className="m-mystery-lead">
                   {shaft13Open
-                    ? 'Free to explore, off the clock. Bring a healthy partner bug if you intend to leave this century.'
+                    ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
                 {!shaft13Open && sealedTap > 0 && (

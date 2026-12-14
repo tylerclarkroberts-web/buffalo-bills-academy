@@ -13,12 +13,14 @@ import { riverTrails } from '../server/valley/dinosaurTrails.js';
 import { crossings, hides } from '../server/valley/dinosaurField.js';
 import { traces } from '../server/valley/traces.js';
 import { home } from '../server/valley/world.js';
+import { cuts } from '../client/src/valley/soundBank.js';
 
 const { chromium } = createRequire(
   process.env.PLAYWRIGHT_DIR ? path.resolve(process.env.PLAYWRIGHT_DIR, 'index.js') : import.meta.url
 )('playwright-core');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'early-shift-'));
 const out = process.env.OUT;
+const profiling = process.env.VALLEY_PERF === '1';
 if (out) fs.mkdirSync(out, { recursive: true });
 // Hold the lighting near midmorning while keeping real elapsed time for collisions.
 let morning = 1020000 - (Date.now() % 2400000);
@@ -57,9 +59,19 @@ async function play(width, height) {
     viewport: { width, height },
     hasTouch: phone,
     isMobile: phone,
+    deviceScaleFactor: profiling ? (phone ? 2 : 1.25) : 1,
     reducedMotion: 'no-preference',
   });
   const page = await ctx.newPage();
+  // Check playback in the built client, including the asset URL and native decoder.
+  await page.addInitScript(() => {
+    window.valleyCuts = new Set();
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      start.apply(this, args);
+      if (this.buffer?.duration > 48 && args.length === 3) window.valleyCuts.add(args[1]);
+    };
+  });
   let fishLoaded = false;
   const prehistoric = new Set();
   page.on('response', (response) => {
@@ -105,6 +117,8 @@ async function play(width, height) {
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
     await shot('camp');
+    await page.waitForSelector('[data-act=guide]:has-text("Boot")', { timeout: 4000 });
+    if (profiling) return await measureValley(page, p, shot);
     if (process.env.VALLEY_RESCUES === '1') {
       await rescueTrip({ p, page, click, phone, shot, id });
       console.log(width + ' x ' + height + ' rescues passed');
@@ -113,6 +127,9 @@ async function play(width, height) {
     if (process.env.VALLEY_DINOS === '1') {
       await dinosaurTrip({ p, page, click, phone, shot });
       assert.equal(prehistoric.size, 2, 'both Blender libraries reached the crossing');
+      const played = await page.evaluate(() => [...window.valleyCuts]);
+      for (const id of ['roar', 'shriek', 'sail'])
+        assert.ok(played.includes(cuts[id][0]), id + ' sounded during the encounter');
       console.log(width + ' x ' + height + ' dinosaur encounter passed');
       return;
     }
@@ -153,6 +170,7 @@ async function play(width, height) {
     await click('[aria-label="Close"]');
     const before = { x: p().x, z: p().z, run: p().run };
     await click('[data-act=menu]');
+    await page.waitForFunction(() => window.valleyCuts.size > 0, null, { timeout: 12000 });
     await click('[data-test=arrival-replay]');
     await page.waitForSelector('[data-test=valley-arrival]');
     await page.waitForSelector('[data-test=arrival-skip]');
@@ -633,6 +651,64 @@ async function play(width, height) {
 }
 // Use real damage ticks for each field hazard, then reopen an unacknowledged
 // receipt without a live socket. A normal lift exit should bypass both scenes.
+// Opt in to measure the real browser and active WebGL backend. The viewport
+// presets exercise layout and resolution choices, not physical phone hardware.
+async function measureValley(page, p, shot) {
+  const measure = async (location) => {
+    await page.keyboard.down('v');
+    try {
+      await sleep(1250);
+      const metrics = await page.locator('canvas[aria-label="The Lost Valley"]').evaluate(async (canvas) => {
+        const gl = canvas.getContext('webgl2');
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        const samples = [];
+        let start, previous;
+        await new Promise((done) => {
+          function frame(time) {
+            if (previous != null) samples.push(time - previous);
+            start ??= time;
+            previous = time;
+            if (time - start < 5000) requestAnimationFrame(frame);
+            else done();
+          }
+          requestAnimationFrame(frame);
+        });
+        samples.sort((a, b) => a - b);
+        return {
+          gpu: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'undisclosed',
+          viewport: [innerWidth, innerHeight],
+          buffer: [canvas.width, canvas.height],
+          fps: Math.round((samples.length * 1000) / (previous - start)),
+          p95ms: Math.round(samples[Math.floor(samples.length * 0.95)]),
+          stalls: samples.filter((d) => d > 100).length,
+          draws: Number(canvas.dataset.draws),
+        };
+      });
+      console.log(location, JSON.stringify(metrics));
+      assert.ok(metrics.fps && metrics.draws > 0, 'renderer stopped');
+    } finally {
+      await page.keyboard.up('v');
+    }
+    await shot(location);
+  };
+  await measure('camp-pan');
+  const me = p();
+  const c = crossings[0];
+  const wilds = world.doc.wilds;
+  world.doc.wilds = [];
+  try {
+    Object.assign(me, { x: c.x + 12, z: c.z + 12, safe: false });
+    Object.assign(me.partner, { x: me.x + 1, z: me.z });
+    const a = world.dinosaurs.arrive(0, 'brontosaurus', world.t - 4);
+    Object.assign(a, c, { next: 2 });
+    await page.waitForSelector('[data-act=look]');
+    await measure('crossing-pan');
+  } finally {
+    world.doc.wilds = wilds;
+    world.dinosaurs.visits.clear();
+  }
+}
+
 async function rescueTrip({ p, page, click, phone, shot, id }) {
   const wilds = world.doc.wilds;
   const wait = (selector) => page.waitForSelector(selector, { timeout: 9500 });
@@ -1047,7 +1123,7 @@ try {
   await play(1280, 800);
   await play(740, 360);
   await play(390, 780);
-  await playRivals();
+  if (!profiling) await playRivals();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

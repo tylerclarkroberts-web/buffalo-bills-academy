@@ -21,8 +21,19 @@ const stride = {
   spinosaurus: 1.765,
 };
 
-export function dinosaurSound(tone, noise) {
+const calls = {
+  tyrannosaurus: ['throat', 0.91],
+  spinosaurus: ['sail', 0.8],
+  velociraptor: ['answer', 0.94],
+  brontosaurus: ['bellow', 0.68],
+  brachiosaurus: ['bellow', 0.97],
+  triceratops: ['throat', 1.35],
+  parasaurolophus: ['bellow', 1.46],
+};
+
+export function dinosaurSound(tone, noise, play = () => false) {
   const feet = new Map();
+  let foot = 0;
   let nextCall = 0,
     nextRoar = 0,
     nextClaw = 0,
@@ -36,6 +47,7 @@ export function dinosaurSound(tone, noise) {
       // footfall without stacking impacts on the same tick.
       if (t < nextClaw || d.mode === 'bite') return;
       nextClaw = t + 0.12;
+      if (play('step' + (foot++ % 3), t, 0.093 * gain, pan, 2.45 + Math.random() * 0.43, 3400)) return;
       noise(t, 2470, 570, 0.14, 0.095 * gain, pan);
       tone(t + 0.021, 248, 92, 0.13, 0.044 * gain, 'triangle', pan);
       return;
@@ -45,6 +57,11 @@ export function dinosaurSound(tone, noise) {
       noise(t + 0.11, 1530, 279, 0.67, 0.15 * gain, pan);
       return;
     }
+    const huge = d.species === 'brontosaurus' || d.species === 'brachiosaurus';
+    const heavy = huge || d.species === 'tyrannosaurus';
+    const rate = (huge ? 0.76 : heavy ? 0.94 : 1.1) + Math.random() * 0.1;
+    if (play('step' + (foot++ % 3), t, gain * (huge ? 0.68 : heavy ? 0.51 : 0.36), pan, rate, 720 + 5100 * gain))
+      return;
     if (d.species === 'brontosaurus') {
       // A delayed tremor outlasts the ordinary footfall.
       tone(t + 0.089, 67, 31, 1.54, 0.088 * gain, 'sine', pan, 0.09);
@@ -62,6 +79,8 @@ export function dinosaurSound(tone, noise) {
   }
 
   function call(d, t, pan, gain) {
+    const [name, rate] = calls[d.species];
+    if (play(name, t, gain * 0.39, pan, rate * (0.95 + Math.random() * 0.1), 600 + gain * 4200)) return;
     // Breathy attack and slightly detuned overtones. Even small speakers
     // get some of the upper register of the big animals' low calls.
     const pitch = 0.958 + Math.random() * 0.084;
@@ -115,15 +134,23 @@ export function dinosaurSound(tone, noise) {
   }
 
   function alarm(d, p, animals, now, gain, pan) {
+    const rate = 0.95 + Math.random() * 0.1;
     if (d.species === 'velociraptor') {
+      if (play('shriek', now, gain * 0.61, pan, rate)) {
+        const wing = animals.find((a) => a.targeting && a.pack === d.pack && a.id !== d.id);
+        if (wing) play('answer', now + 0.38, gain * 0.47, place(wing, p).pan, rate * 0.83);
+        return;
+      }
       screech(now, pan, gain, 472);
       const other = animals.find((a) => a.targeting && a.species === d.species && a.id !== d.id);
       if (other) screech(now + 0.32, place(other, p).pan, 0.73 * gain, 355);
     } else if (d.species === 'spinosaurus') {
+      if (play('sail', now, gain * 0.69, pan, rate)) return;
       noise(now, 1620, 130, 1.67, 0.39 * gain, pan, 0.19);
       for (const f of [61, 68, 126, 194]) tone(now + 0.13, f, f * 1.29, 1.54, 0.053 * gain, 'sawtooth', pan, 0.29);
       for (const delay of [0.53, 0.7, 0.83, 0.95]) tone(now + delay, 109, 55, 0.37, 0.075 * gain, 'triangle', pan);
     } else {
+      if (play('roar', now, gain * 0.78, pan, rate)) return;
       noise(now, 670, 143, 1.88, 0.47 * gain, pan, 0.18);
       noise(now + 0.17, 1850, 224, 1.26, 0.18 * gain, pan, 0.13);
       for (const pitch of [1, 1.12, 2.08, 3.2]) {
@@ -180,13 +207,16 @@ export function dinosaurSound(tone, noise) {
           alarm(d, p, animals, now, gain, pan);
         }
         if (attack && attack !== biting) {
-          if (pack) screech(now, pan, 1.22 * gain, 620);
-          else {
+          if (pack) {
+            if (!play('shriek', now, gain * 0.48, pan, 1.46)) screech(now, pan, 1.22 * gain, 620);
+          } else {
+            play('throat', now, gain * 0.37, pan, 1.94);
             noise(now, 335, 1330, 0.52, 0.26 * gain, pan, 0.12);
             tone(now, 172, 56, 0.56, 0.12 * gain, 'triangle', pan);
           }
         }
         if (snap && attack !== snapped) {
+          play('step2', now, 0.25 * gain, pan, 1.74);
           noise(now, 2100, 380, 0.18, 0.39 * gain, pan);
           noise(now + 0.023, 295, 72, 0.43, 0.38 * gain, pan);
         }
