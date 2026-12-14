@@ -1618,6 +1618,9 @@ export function makeMiner(id, models = null) {
     mesh,
     height: 2,
     radius: 0.6,
+    lampPosition(out) {
+      return neck.localToWorld(out.set(0, 0.42, 0.352));
+    },
     pack,
     // The scene carries the pelvis through space. Secondary joints lag the
     // impact, then go slack. This uses the same bones for both miner meshes.

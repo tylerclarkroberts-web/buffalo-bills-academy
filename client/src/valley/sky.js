@@ -61,6 +61,7 @@ export function valleySky(water) {
       skyTop: { value: new T.Color() },
       horizon: { value: new T.Color() },
       sun: { value: new T.Vector3() },
+      moon: { value: new T.Vector3() },
       daylight: { value: 1 },
       dusk: { value: 0 },
       cover: { value: 0 },
@@ -79,7 +80,7 @@ export function valleySky(water) {
       }`,
     fragmentShader: `
       varying vec3 skyDir;
-      uniform vec3 skyTop, horizon, sun;
+      uniform vec3 skyTop, horizon, sun, moon;
       uniform sampler2D cloudMap;
       uniform float daylight, clock, cover, quality, dusk, fracture, riftTime, toll;
 
@@ -100,7 +101,7 @@ export function valleySky(water) {
         float maria = smoothstep(.27,.63,rock.a*.74+rock.r*.26+(rock.g-.5)*.36);
         float pock = abs(texture2D(cloudMap,uv*2.3).a-.51);
         float relief = .78 + .58*rock.g - .13*exp(-48.*pock);
-        float phase = smoothstep(-.19,.82,dot(normal, normalize(sun-axis*.48)));
+        float phase = smoothstep(-.19,.82,dot(normal, normalize(mix(vec3(-.82,.41,.73),sun,daylight)-axis*.48)));
         vec3 face = tint * (mix(.31,.91,maria)*relief*phase + .11*pow(1.-edge,3.));
         float opacity = (1.-smoothstep(.985,1.,d)) * (1.-cover) * (.96-daylight*.32);
         sky += tint * .08 * exp(-abs(d-1.)*4.) * (1.-cover);
@@ -116,7 +117,7 @@ export function valleySky(water) {
         vec3 solar = mix(vec3(.37,.65,1.),vec3(1.,.88,.61),daylight);
         solar = mix(solar,vec3(1.,.45,.14),dusk*.84);
         float hot = exp(-4.6*d);
-        rgb += solar * (.87*hot + .19*exp(-1.65*d)) * (1.-.82*cover);
+        rgb += solar * (.87*hot + .19*exp(-1.65*d)) * (1.-.82*cover) * (.065 + .935*daylight);
 
         if (y > .005) {
           vec2 uv = n.xz*(.12/(y+.085)) + vec2(.0017,.00054)*clock;
@@ -127,7 +128,6 @@ export function valleySky(water) {
             rgb += (1.-daylight) * smoothstep(.06,.37,y) * (1.-cover) *
               (vec3(.77,.92,1.)*stars(field) + vec3(.11,.17,.36)*nebula*skyNoise.a);
           }
-          vec3 moon = normalize(vec3(.41,.275+.067*(1.-daylight),-1.));
           rgb = lunar(rgb,n,moon,.133,vec3(.85,.91,.94));
           if (fracture > 0.) {
             vec3 echo = lunar(rgb,n,normalize(moon+vec3(.16,.086,0.)),.086,vec3(.56,.3,.92));
@@ -138,7 +138,7 @@ export function valleySky(water) {
           float warp = skyNoise.a-.5;
           vec2 wisps = uv*vec2(.89,2.1)+warp*.045-drift;
           vec4 high = texture2D(cloudMap,wisps);
-          vec3 rim = mix(vec3(.15,.21,.32),vec3(1.,.96,.85),daylight);
+          vec3 rim = mix(vec3(.054,.1,.16),vec3(1.,.96,.85),daylight);
           rim = mix(rim,vec3(1.,.55,.26),dusk*.86);
           float veil = smoothstep(.4,.76,high.r + .15*(high.g-.5));
           rgb = mix(rgb,rim,.24*veil*smoothstep(.03,.38,y));
@@ -151,14 +151,14 @@ export function valleySky(water) {
           vec2 towardsLight = normalize(sun.xz - n.xz*sun.y/(y+.085));
           vec4 side = texture2D(cloudMap,p+towardsLight*.015);
           float light = clamp(.56 + 4.1*(density-dot(side.ra,vec2(.72,.28))) - .22*mass,.0,1.);
-          vec3 shadow = mix(vec3(.023,.045,.085),vec3(.23,.36,.46), daylight);
+          vec3 shadow = mix(vec3(.008,.015,.032),vec3(.23,.36,.46), daylight);
           shadow = mix(shadow,vec3(.21,.118,.21),dusk*.68);
           vec3 cloud = mix(shadow,rim,light);
-          cloud += solar * (.26+.9*hot) * (1.-mass) * (.65+.35*daylight);
+          cloud += solar * (.26+.9*hot) * (1.-mass) * (.05+.95*daylight);
           cloud *= (1.-.64*cover);
           rgb = mix(rgb,cloud, opacity*.94);
           rgb += (1.-.93*mass) * (1.-cover) * solar *
-            (.91*exp(-19.*d) + 3.2*(1.-smoothstep(.022,.024,d)));
+            (.91*daylight*exp(-19.*d) + 3.2*daylight*(1.-smoothstep(.022,.024,d)));
           if (fracture > 0.) {
             // A moving slit onto a second, midnight sky. Bend the edges
             // around the whole dome without a seam at the camera's back.
@@ -193,7 +193,7 @@ export function valleySky(water) {
   });
   material.addEventListener('dispose', () => cloudMap.dispose());
   const sky = new T.Mesh(new T.SphereGeometry(30, 28, 20), material);
-  for (const key of ['sun', 'skyTop', 'cloudMap']) water[key] = material.uniforms[key];
+  for (const key of ['sun', 'skyTop', 'cloudMap', 'daylight', 'horizon']) water[key] = material.uniforms[key];
   sky.name = 'Valley sky';
   sky.frustumCulled = false;
   sky.renderOrder = -10;

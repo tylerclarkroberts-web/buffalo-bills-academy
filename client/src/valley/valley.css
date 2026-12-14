@@ -1014,3 +1014,18 @@
 .ev .ev-giant span { font-size:.9em; color:#8ee3cd; }
 .ev .ev-giant[data-danger=true] { background:#391e16ed; border-color:#ff815e; }
 .ev .ev-giant[data-danger=true] strong { color:#ffa783; }
+.ev nav [data-act='lamp'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.ev nav [data-act='lamp'] small { color: inherit; font-weight: bold; }
+.ev-haunts summary { cursor: pointer; color: var(--brass); padding: 12px 0; }
+.ev-haunts > div { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+.ev-haunts button { flex: 0 0 104px; min-height: 44px; }
+@media (pointer: coarse), (max-width: 950px) {
+  .ev nav [data-act='lamp']:has(small) { position: relative; padding-bottom: 11px; }
+  .ev nav [data-act='lamp'] small { position: absolute; bottom: 1px; font-size: 10px; }
+}

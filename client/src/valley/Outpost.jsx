@@ -58,6 +58,7 @@ export function KitSettings({ options, adjust }) {
           <option value="medium">Medium</option>
           <option value="high">High · Sun shadows</option>
           <option value="ultra">Ultra · Far view</option>
+          <option value="cinematic">Cinematic · Full lighting</option>
         </select>
       </label>
       {Object.entries({ timing: 'Large seal cue', alerts: 'Text attack warnings', still: 'Reduce motion' }).map(

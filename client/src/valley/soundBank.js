@@ -1,4 +1,4 @@
-// Cue start and length in seconds. One local download with 125 ms of
+// Cue start and length in seconds. Each local recording has 125 ms of
 // silence between cuts. See public/credits/Shaft-13-Sounds-LICENSE.txt.
 export const cuts = {
   step0: [0, 1.7],
@@ -16,15 +16,55 @@ export const cuts = {
   cello: [31.4, 8.1],
   pulse: [39.625, 1.58],
   dust: [41.33, 7.53],
+  payroll: [48.985, 3.433],
 };
 
-export function soundBank() {
+// The session recordings load independently. A failed or slow score must
+// never delay the calls that warn the player of an attack.
+export const sessionCuts = {
+  sniff: [0, 2.12],
+  snort: [2.245, 2.12],
+  silk: [4.49, 0.22],
+  hook: [4.835, 0.22],
+  wake: [5.18, 0.88],
+  tail: [6.185, 0.88],
+  chirp: [7.19, 0.16],
+  claw: [7.475, 0.39],
+  glass: [7.99, 1.13],
+  flutter: [9.245, 0.129],
+  valley: [9.499, 13.45],
+  flight: [23.074, 23.86],
+  advert: [47.059, 14.44],
+};
+
+// Each outdoor bed has two-second equal-power fades printed into both ends.
+// Overlap those fades in play, without leaving an infinite loop on a lost socket.
+export const fieldCuts = {
+  canopy: [0, 13.2],
+  swamp: [13.325, 15.6],
+  rain: [29.05, 9.12],
+  camp: [38.295, 30.92],
+  dusk: [69.34, 14.15],
+};
+
+export function fieldBank() {
+  return soundBank(fieldCuts, new URL('./assets/shaft-field.mp3', import.meta.url));
+}
+
+export function sessionBank() {
+  return soundBank(sessionCuts, new URL('./assets/shaft-session.mp3', import.meta.url));
+}
+
+export function soundBank(index = cuts, url = new URL('./assets/valley-sounds.mp3', import.meta.url)) {
   let decoded;
   let pending;
   return {
+    get ready() {
+      return !!decoded;
+    },
     load(ctx) {
       if (pending) return pending;
-      pending = fetch(new URL('./assets/valley-sounds.mp3', import.meta.url))
+      pending = fetch(url)
         .then((response) => {
           if (!response.ok) throw Error('Valley audio unavailable');
           return response.arrayBuffer();
@@ -44,7 +84,7 @@ export function soundBank() {
     // its original time if the connection or decoder is slow.
     play(ctx, channel, route, name, at, gain, pan = 0, rate = 1, cutoff = 0) {
       if (!decoded) return false;
-      const [start, duration] = cuts[name];
+      const [start, duration] = index[name];
       const src = ctx.createBufferSource();
       const level = ctx.createGain();
       src.buffer = decoded;

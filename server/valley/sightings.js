@@ -5,7 +5,8 @@ import { blocked, clearLine, distance, height, inCamp, waterDepth } from './land
 import { temperament } from './instinct.js';
 import { flightProfile } from './flight.js';
 
-export const duration = { court: 6, mate: 5, lay: 4, eggs: 16, duel: 5, fish: 7, prey: 6 };
+export const duration = { court: 6, mate: 5, lay: 4, eggs: 16, duel: 5, fish: 7, prey: 6, swoop: 4.5 };
+const watchers = new Set(['hallucinochrysa', 'euphoberia', 'rhyniella', 'mesophyletis']);
 const fishers = new Set(['callichimaera', 'opabinia', 'jaekelopterus', 'anomalocaris', 'tokummia']);
 const hunters = new Set([
   'pulmonoscorpius',
@@ -42,6 +43,35 @@ function fishing(w, sea) {
         continue;
       return { kind: 'fish', goals: [bank], site: fish };
     }
+  }
+}
+
+// A coal centipede strikes just outside its real burrow, then backs in
+// with a struggling beetle. Retain the ordinary ambush on steep slopes.
+function atDen(w, sea) {
+  if (distance(w, w.home) > 12 || !dry(w.home, sea)) return;
+  const den = { x: w.home.x, z: w.home.z };
+  for (let i = 0; i < 8; i++) {
+    const yaw = w.yaw + i * 2.4;
+    const goal = offset(den, yaw, 2.85);
+    const prey = offset(goal, yaw, 1.92);
+    if (!dry(goal, sea) || !dry(prey, sea) || !reachable(w, goal, sea)) continue;
+    if (blocked(prey.x, prey.z, false, sea) || !clearLine(den, prey, sea)) continue;
+    if (abs(height(goal.x, goal.z) - height(prey.x, prey.z)) > 0.54) continue;
+    return { kind: 'prey', goals: [goal], site: { ...prey, den } };
+  }
+}
+
+// A lone grazer follows a passing griffinfly. The two airborne animals
+// are local scenery, sharing a clock and a clear corridor for all viewers.
+function flyby(w, sea) {
+  if (w.boot || !dry(w, sea)) return;
+  for (let i = 0; i < 4; i++) {
+    const yaw = w.yaw + i * 0.78;
+    const a = offset(w, yaw, -12),
+      b = offset(w, yaw, 12);
+    if (inCamp(a) || inCamp(b) || !clearLine(a, b, sea, true)) continue;
+    return { kind: 'swoop', goals: [{ x: w.x, z: w.z }], site: { x: w.x, z: w.z, yaw } };
   }
 }
 
@@ -108,7 +138,9 @@ export class Sightings {
           }
         }
       }
+      if (!plan && w.species === 'mazoscolopendra') plan = atDen(w, sea);
       if (!plan && hunters.has(w.species)) plan = ambush(w, sea);
+      if (!plan && !sky.night && !(sky.gale > 0.6) && watchers.has(w.species)) plan = flyby(w, sea);
       if (!plan) continue;
       const bugs = other ? [w, other] : [w];
       const event = { ...plan, bugs, created: t, start: null, seen: [] };
@@ -129,7 +161,11 @@ export class Sightings {
       return;
     }
     const u = (t - e.start) / duration[kind];
-    if (kind === 'fish' || kind === 'prey') {
+    if (kind === 'swoop') {
+      w.yaw = site.yaw + Math.PI * (1 - u);
+      w.behavior = 'graze';
+    } else if (kind === 'fish' || kind === 'prey') {
+      if (site.den && u > 0.48) walk(site.den, 1.63, 0.06);
       w.yaw = face(w, site);
       w.behavior = u >= (kind === 'fish' ? 0.55 : 0.46) ? 'feed' : kind === 'fish' ? 'fish' : 'chase';
     } else {
@@ -195,7 +231,7 @@ export class Sightings {
       role,
     } = part;
     if (kind === 'lay' && !role) return;
-    const meal = kind === 'fish' || kind === 'prey' || kind === 'lay';
-    return { kind, role, progress: (t - start) / duration[kind], ...(meal && site) };
+    const showSite = kind === 'fish' || kind === 'prey' || kind === 'lay' || kind === 'swoop';
+    return { kind, role, progress: (t - start) / duration[kind], ...(showSite && site) };
   }
 }

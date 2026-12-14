@@ -159,8 +159,10 @@ test('sampled calls carry a species voice, get muffled with distance and leave c
     visit(d, 1);
     visit({ ...d, x: -117 }, 23);
     assert.equal(voices.length, 0);
-    assert.equal(samples.length, 2);
-    const [near, far] = samples;
+    assert.equal(samples.length, 3, 'one distant reflection and no ambient calls during combat');
+    const [near, far, echo] = samples;
+    assert.ok(echo.at > far.at && echo.pan > 0 && echo.gain < far.gain);
+    assert.equal(echo.name, far.name);
     assert.ok(near.pan > 0 && far.pan < 0);
     assert.ok(near.cutoff > far.cutoff && near.gain > far.gain);
     variants.add(near.name + '-' + near.rate);

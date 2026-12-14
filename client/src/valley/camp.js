@@ -4,6 +4,7 @@ import { acidSeep, acidFizz, freightCart } from './freight.js';
 import { Facets } from './facets.js';
 import { campsites, furnishing } from './campsites.js';
 import { blade, crystal, fern } from './landscape.js';
+import { stationFinish } from './fieldMaterials.js';
 import { campFern } from './gorgeFlora.js';
 import { foliageAtlas, sheet } from './foliageAtlas.js';
 
@@ -525,6 +526,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
   const leaves = new T.Mesh(plants.geometry(),
     new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, map: atlas, alphaTest: .36 }));
   leaves.name = 'Station ferns';
+  stationFinish(station, leaves, scene);
   station.castShadow = station.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
   hub.add(station, leaves);
   // The thirteen brass ticks run backwards. The whole dial sits on one face,

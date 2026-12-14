@@ -9,6 +9,8 @@ import { duration as sightingDuration } from '../../../server/valley/sightings.j
 import { valleyFaun } from './faun.js';
 import { wildMeals } from './wildMeals.js';
 import { makeTerritories } from './territories.js';
+import { makeNightField } from './nightField.js';
+import { animalHide } from './animalHide.js';
 import { renderBudget } from './renderBudget.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
@@ -44,7 +46,7 @@ const warnColors = {
 function cutaway(scene, miner) {
   const materials = new Set();
   scene.traverse(({ material }) => {
-    if (material?.isMeshLambertMaterial && material.side === T.DoubleSide && !material.userData.groundCover) {
+    if ((material?.isMeshLambertMaterial || material?.userData?.rock) && material.side === T.DoubleSide && !material.userData.groundCover) {
       materials.add(material);
     }
   });
@@ -96,6 +98,7 @@ function indicators(scene, floor) {
           depthWrite: false,
           side: T.DoubleSide,
           fog: false,
+          toneMapped: false,
           polygonOffset: true,
           polygonOffsetFactor: -3,
           polygonOffsetUnits: -3,
@@ -235,6 +238,8 @@ export function createScene(canvas) {
   const small = matchMedia('(pointer:coarse)').matches || canvas.clientWidth < 820;
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
   renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.toneMapping = T.AgXToneMapping;
+  renderer.toneMappingExposure = 1.28;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.08, 760);
   let sea = 0;
@@ -253,6 +258,7 @@ export function createScene(canvas) {
     marks = indicators(scene, floor),
     fx = effects(scene, floor),
     encounters = makeEncounters(scene, floor, marks, fx);
+  const nightField = makeNightField(scene, camera, atlas);
   const actors = new Map(),
     targets = new Map(),
     carryCatch = fieldJar(scene);
@@ -332,8 +338,6 @@ export function createScene(canvas) {
       dpr = devicePixelRatio;
       quality = setting;
       budget = renderBudget(width, tall, dpr, quality, small);
-      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
-      shadow.material.opacity = renderer.shadowMap.enabled ? 0.22 : 0.37;
       camera.aspect = width / tall;
       camera.fov = camera.aspect < 1 ? 68 : 54;
       camera.updateProjectionMatrix();
@@ -346,6 +350,8 @@ export function createScene(canvas) {
       if (previous === budget.scale) return;
     }
     low = budget.low;
+    renderer.shadowMap.enabled = budget.shadows;
+    shadow.material.opacity = budget.shadows ? 0.32 : 0.47;
     // One backing-store resize, even if both viewport and scale changed.
     renderer.setDrawingBufferSize(width, tall, budget.scale);
   }
@@ -397,6 +403,7 @@ export function createScene(canvas) {
           wet: false,
           nextSplash: 0,
         };
+        if (!miner) animalHide(a.mesh, kind);
         a.mesh.castShadow = a.mesh.receiveShadow = true;
         a.mesh.position.set(p.x, floor(p.x, p.z), p.z);
         a.mesh.rotation.y = PI - (p.yaw || 0);
@@ -663,8 +670,8 @@ export function createScene(canvas) {
     fx.tick(dt, reduced);
 
     const body = actors.get(me.id).mesh.position;
-    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s, quality);
-    fish.update(body.x, body.z, time, sea, low, reduced);
+    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s, budget.detail);
+    fish.update(body.x, body.z, time, sea, low, reduced, s.dinosaurs);
     if (frame === 1) cutaway(scene, minerPoint);
     minerPoint.copy(body);
     minerPoint.y += 1.02;
@@ -774,6 +781,7 @@ export function createScene(canvas) {
     camera.lookAt(center);
     camera.updateMatrixWorld();
     camp.exposePostcard(renderer);
+    nightField.update(s, me, time, quality, low, hideActors || !!film || !!death || !!preview, reduced, actors);
     renderer.render(scene, camera);
   }
 
@@ -810,6 +818,7 @@ export function createScene(canvas) {
     project,
     projectEntity,
     dispose() {
+      nightField.dispose();
       fish.dispose();
       visitor.dispose();
       scene.getObjectByName('Valley sunlight').shadow.dispose();

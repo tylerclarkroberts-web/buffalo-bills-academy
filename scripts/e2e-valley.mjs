@@ -12,8 +12,10 @@ import { individual } from '../server/valley/expedition.js';
 import { riverTrails } from '../server/valley/dinosaurTrails.js';
 import { crossings, hides } from '../server/valley/dinosaurField.js';
 import { traces } from '../server/valley/traces.js';
+import { haunts } from '../server/valley/haunts.js';
+import { lampSeconds, leaveSite } from '../server/valley/nightShift.js';
 import { home } from '../server/valley/world.js';
-import { cuts } from '../client/src/valley/soundBank.js';
+import { cuts, sessionCuts, fieldCuts } from '../client/src/valley/soundBank.js';
 
 const { chromium } = createRequire(
   process.env.PLAYWRIGHT_DIR ? path.resolve(process.env.PLAYWRIGHT_DIR, 'index.js') : import.meta.url
@@ -66,10 +68,20 @@ async function play(width, height) {
   // Check playback in the built client, including the asset URL and native decoder.
   await page.addInitScript(() => {
     window.valleyCuts = new Set();
+    window.sessionCuts = new Set();
+    window.fieldCuts = new Set();
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {
       start.apply(this, args);
-      if (this.buffer?.duration > 48 && args.length === 3) window.valleyCuts.add(args[1]);
+      if (this.buffer?.duration > 48 && args.length === 3) {
+        const bank =
+          this.buffer.numberOfChannels === 1
+            ? window.valleyCuts
+            : this.buffer.duration > 80
+              ? window.fieldCuts
+              : window.sessionCuts;
+        bank.add(args[1]);
+      }
     };
   });
   let fishLoaded = false;
@@ -119,6 +131,11 @@ async function play(width, height) {
     await shot('camp');
     await page.waitForSelector('[data-act=guide]:has-text("Boot")', { timeout: 4000 });
     if (profiling) return await measureValley(page, p, shot);
+    if (process.env.VALLEY_NIGHT === '1') {
+      await nightTrip({ p, page, click, phone, shot });
+      console.log(width + ' x ' + height + ' night shift passed');
+      return;
+    }
     if (process.env.VALLEY_RESCUES === '1') {
       await rescueTrip({ p, page, click, phone, shot, id });
       console.log(width + ' x ' + height + ' rescues passed');
@@ -127,6 +144,7 @@ async function play(width, height) {
     if (process.env.VALLEY_DINOS === '1') {
       await dinosaurTrip({ p, page, click, phone, shot });
       assert.equal(prehistoric.size, 2, 'both Blender libraries reached the crossing');
+      assert.ok(await page.evaluate((id) => window.sessionCuts.has(id), sessionCuts.flight[0]), 'pursuit score');
       const played = await page.evaluate(() => [...window.valleyCuts]);
       for (const id of ['roar', 'shriek', 'sail'])
         assert.ok(played.includes(cuts[id][0]), id + ' sounded during the encounter');
@@ -183,6 +201,8 @@ async function play(width, height) {
       await page.keyboard.up('w');
       assert.ok(await page.locator('.ev-overlay').isHidden());
     }
+    if (!phone)
+      await page.waitForFunction((id) => window.sessionCuts.has(id), sessionCuts.valley[0], { timeout: 14000 });
     if (phone && out) await sleep(width < 500 ? 1800 : 4600);
     await shot('arrival');
     assert.deepEqual({ x: p().x, z: p().z, run: p().run }, before, 'replay cannot move or restart the miner');
@@ -353,6 +373,7 @@ async function play(width, height) {
         await sleep(240);
       }
       assert.equal(p().haul.length, 1);
+      await page.waitForFunction((id) => window.sessionCuts.has(id), sessionCuts.glass[0], { timeout: 4000 });
       assert.equal(app.service.shop.jars(id), 0);
       assert.equal(p().haul[0].level, w.level, 'the hunt level stays in the valley');
       await page.keyboard.down('s');
@@ -627,10 +648,12 @@ async function play(width, height) {
     await page.waitForSelector('[data-act=main]:has-text("Send")');
     await sleep(400);
     await shot('cart');
+    assert.equal(await page.evaluate((id) => window.sessionCuts.has(id), sessionCuts.advert[0]), false);
     await use('Send');
     await until(() => !!world.profile(p()).lastShipment, 'cart through lift');
     assert.equal(player.bankroll, opening + acid.value);
     await page.waitForSelector('.ev-toast:has-text("First Acid delivered")');
+    await page.waitForFunction((id) => window.sessionCuts.has(id), sessionCuts.advert[0], { timeout: 4000 });
     await shot('paid');
     await click('[data-act=camp]');
     await page.waitForSelector('.ev-page:has-text("Last shipment")');
@@ -653,6 +676,122 @@ async function play(width, height) {
 // receipt without a live socket. A normal lift exit should bypass both scenes.
 // Opt in to measure the real browser and active WebGL backend. The viewport
 // presets exercise layout and resolution choices, not physical phone hardware.
+async function nightTrip({ p, page, click, phone, shot }) {
+  const before = morning;
+  const me = p();
+  const watch = world.dinosaurs.schedule;
+  try {
+    const heard = (name) =>
+      page.waitForFunction((id) => window.fieldCuts.has(id), fieldCuts[name][0], { timeout: 5000 });
+    await heard('canopy');
+    await heard('camp');
+    morning += (2400000 + 71000 - ((Date.now() + morning) % 2400000)) % 2400000;
+    world.dinosaurs.schedule = () => {};
+    world.dinosaurs.visits.clear();
+    await click('[data-act=menu]');
+    await page.locator('.ev-settings select').selectOption('cinematic');
+    await page.getByLabel('Text attack warnings').uncheck();
+    await click('[aria-label="Close"]');
+    const lamp = page.locator('[data-act=lamp]');
+    await lamp.waitFor();
+    await (phone ? click('[data-act=lamp]') : page.keyboard.press('f'));
+    await until(() => me.lamp, 'switch on');
+    await page.waitForSelector('[data-act=lamp][aria-pressed=true]');
+    await shot('lit-camp');
+    const checkLamp = async () => {
+      assert.ok(
+        await lamp.evaluate((button) => {
+          const { left, top, right, bottom, width, height } = button.getBoundingClientRect();
+          return (
+            left >= 0 &&
+            top >= 0 &&
+            right <= innerWidth &&
+            bottom <= innerHeight &&
+            button.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+          );
+        }),
+        'the headlamp is visible and tappable'
+      );
+    };
+    await checkLamp();
+    for (const site of haunts) {
+      await click('[aria-label="Map"]');
+      await click('.ev-haunts summary');
+      const control = '[data-site=' + site.id + ']';
+      await page.locator(control).scrollIntoViewIfNeeded();
+      await click(control);
+      await until(() => world.profile(me).waypoint?.x === site.x, 'set a landmark course');
+      if (site.id === 'orchard') await shot('landmarks');
+      await click('[aria-label="Close"]');
+      Object.assign(me, { x: site.x, z: site.z, safe: false, vx: 0, vz: 0 });
+      Object.assign(me.partner, { x: site.x + 1, z: site.z + 1 });
+      await page.waitForSelector('.ev-compass:has-text("' + site.name + '")');
+      await checkLamp();
+      await sleep(450);
+      await shot(site.id);
+    }
+    await heard('swamp');
+    await heard('dusk');
+    assert.ok(me.battery < lampSeconds && me.battery > 0);
+    await (phone ? click('[data-act=lamp]') : page.keyboard.press('p'));
+    await until(() => !me.lamp, 'dedicated lamp shortcut');
+    const c = crossings[0];
+    Object.assign(me, { x: c.x, z: c.z, safe: false });
+    Object.assign(me.partner, { x: me.x + 1, z: me.z });
+    const site = leaveSite(world.doc, { x: me.x, z: me.z - 4 }, 'miner', world.t, world.sky.sea);
+    world.slips.visits.set(me, {
+      event: {
+        kind: 'double',
+        x: me.x,
+        z: me.z - 7,
+        yaw: 0,
+        at: world.t - 1,
+        until: world.t + 5,
+        line: 'You’re already up ahead.',
+      },
+      next: world.t + 10,
+    });
+    await until(() => world.snapshot(me).remains.some((r) => r.id === site.id), 'evidence in range');
+    await page.waitForSelector('.ev-toast:has-text("already up ahead")', { timeout: 4800 });
+    await shot('time-slip');
+    const now = world.t;
+    world.slips.visits.set(me, {
+      event: { kind: 'payroll', at: now, until: now + 6, line: 'PAYROLL' },
+      next: now + 20,
+    });
+    await page.waitForFunction((offset) => window.valleyCuts.has(offset), cuts.payroll[0], { timeout: 5000 });
+    // A wild strike must keep F bound to guard even with text alerts off.
+    const bug = world.wilds.find((w) => w.id === 'ceratomyrmex-0');
+    const original = structuredClone(bug);
+    try {
+      Object.assign(bug, {
+        x: me.x,
+        z: me.z - 2,
+        hidden: false,
+        respawn: 0,
+        home: { x: me.x, z: me.z - 2 },
+        aggro: me.id,
+        aim: { x: me.x, z: me.z, r: 4 },
+        from: world.t,
+        at: world.t + 5,
+      });
+      await page.waitForSelector('[data-act=guard]', { timeout: 3800 });
+      await (phone ? click('[data-act=guard]') : page.keyboard.press('f'));
+      await until(() => me.partner.guard > 0, 'guard outside a claim', 3000);
+      assert.equal(!!me.lamp, false);
+    } finally {
+      Object.assign(bug, original);
+    }
+    Object.assign(me, { x: 0, z: 8 });
+    await until(() => me.safe && me.battery === lampSeconds, 'automatic recharge at camp');
+    morning += 300000;
+    await heard('rain');
+  } finally {
+    morning = before;
+    world.dinosaurs.schedule = watch;
+  }
+}
+
 async function measureValley(page, p, shot) {
   const measure = async (location) => {
     await page.keyboard.down('v');
