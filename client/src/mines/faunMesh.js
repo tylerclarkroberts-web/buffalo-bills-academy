@@ -1,7 +1,7 @@
 // An adult papercraft faun: curls, horns, goatee, a scarf, parcels and an umbrella from somewhere colder.
 // Front is +z. The face is original stylized geometry, not a photograph.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { batchJoints } from './batchJoints.js';
 
 const mat = color => new THREE.MeshLambertMaterial({ color, flatShading: true });
 
@@ -101,17 +101,7 @@ export function buildFaun() {
   add(head, 'box', lip, 0, -.095, .143, .054, .014, .02).rotation.z = .1;
   add(head, 'cone', hair, 0, -.14, .11, .055, .13, .045).rotation.z = Math.PI;
 
-  // Batch static pieces by material within each joint; curls, fur and fingers do not need separate draw calls.
-  const joints = []; g.traverse(o => { if (o.isGroup) joints.push(o); });
-  for (const joint of joints) for (const material of mats) {
-    const pieces = joint.children.filter(o => o.isMesh && o.material === material); if (!pieces.length) continue;
-    const baked = pieces.map(piece => {
-      piece.updateMatrix(); const copy = piece.geometry.clone().applyMatrix4(piece.matrix); joint.remove(piece);
-      if (!copy.index) return copy;
-      const flat = copy.toNonIndexed(); copy.dispose(); return flat;
-    });
-    joint.add(new THREE.Mesh(mergeGeometries(baked), material)); baked.forEach(geo => geo.dispose());
-  }
+  batchJoints(g, mats);
   geometry.forEach(geo => geo.dispose());
   g.visible = false;
   return { group: g, head, leftLeg, rightLeg, leftArm, rightArm, upper, hips, tail, moon, scarfTail, umbrella: umbrellaG, parcels, mats };

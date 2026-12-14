@@ -2,6 +2,33 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { MineScene } from '../client/src/mines/scene.js';
+import { supportGeometry, visibleInstances, wallFaces } from '../client/src/mines/tunnel.js';
+import { RUBBLE } from '../server/engine/maze.js';
+
+test('only exposed walls are drawn and they face the tunnel, including behind rubble', () => {
+  for (const tile of [0, RUBBLE]) {
+    const faces = wallFaces([[1, 1, 1], [1, tile, 1], [1, 1, 1]], 2, 3);
+    assert.equal(faces.length, 4);
+    for (const matrix of faces) {
+      const inward = new THREE.Vector3(0, 0, 1).applyMatrix4(matrix);
+      assert.ok(inward.distanceTo(new THREE.Vector3(2, 1.5, 2)) < 1e-6);
+    }
+  }
+});
+
+test('support frames share a draw and return when the camera turns', () => {
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(72, 1, .05, 12);
+  const matrices = [-5, -9, 6, -20].map(z => new THREE.Matrix4().makeTranslation(0, 0, z));
+  const update = visibleInstances(scene, supportGeometry(), new THREE.MeshLambertMaterial(), matrices);
+  assert.equal(scene.children.length, 1);
+  const [batch] = scene.children;
+  for (const [yaw, count] of [[0, 2], [Math.PI, 1], [0, 2]]) {
+    camera.rotation.y = yaw;
+    camera.updateMatrixWorld();
+    update(new THREE.Frustum().setFromProjectionMatrix(camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse)));
+    assert.equal(batch.count, count);
+  }
+});
 
 function fixture() {
   const scene = new THREE.Scene(), poolTex = new THREE.Texture();
