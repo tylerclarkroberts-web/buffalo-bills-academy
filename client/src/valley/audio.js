@@ -1,3 +1,5 @@
+import { encounterSound } from './encounterAudio.js';
+import { preferences } from './preferences.js';
 // Original score for The Early Shift. The clock's open fifth becomes the
 // horn call above camp. The descent and server already tick regularly, so
 // schedule ahead on Web Audio's clock without a separate background timer.
@@ -40,6 +42,17 @@ const score = [
 export function soundscape() {
   let ac, bus, grains, echo, waves, hall, ensemble;
   let enabled = false;
+  const playEncounter = encounterSound();
+  let volumes = preferences(),
+    channels,
+    channel = 'effects';
+  function mix(values) {
+    volumes = values;
+    if (bus)
+      for (const [name, node] of Object.entries(channels)) {
+        node.gain.setTargetAtTime(values[name] / 100, ac.currentTime, 0.028);
+      }
+  }
   let beat = 0,
     nextBeat = 0,
     nextBed = 0,
@@ -83,12 +96,17 @@ export function soundscape() {
     bus = ac.createGain();
     bus.gain.value = 1.14;
     bus.connect(ac.destination);
+    channels = { music: ac.createGain(), ambient: ac.createGain(), effects: ac.createGain() };
+    for (const [name, node] of Object.entries(channels)) {
+      node.gain.value = volumes[name] / 100;
+      node.connect(bus);
+    }
     // A single quiet reflection on pitched sounds. Dry transients stay crisp.
     echo = ac.createDelay(1);
     echo.delayTime.value = 0.235;
     const send = ac.createGain();
     send.gain.value = 0.15;
-    echo.connect(send).connect(bus);
+    echo.connect(send).connect(channels.effects);
     if (!grains) {
       grains = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate);
       const data = grains.getChannelData(0);
@@ -111,8 +129,8 @@ export function soundscape() {
     gain.gain.linearRampToValueAtTime(volume, at + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     source.connect(gain);
-    route(gain, pan, bus);
-    if (pitched) gain.connect(echo);
+    route(gain, pan, channels[channel]);
+    if (pitched && channel === 'effects') gain.connect(echo);
   }
   function tone(at, from, to, length, volume, shape = 'sine', pan = 0, attack = 0.007) {
     const osc = ac.createOscillator();
@@ -146,7 +164,7 @@ export function soundscape() {
     amp.gain.linearRampToValueAtTime(volume, at + 1.18);
     amp.gain.linearRampToValueAtTime(0, at + 2.56);
     filteredNoise(at, from, to, 2.56).connect(amp);
-    route(amp, pan, bus);
+    route(amp, pan, channels.ambient);
   }
   function bell(at, key, gain, pan = 0) {
     const f = hz(key);
@@ -178,7 +196,7 @@ export function soundscape() {
       }
     }
     ensemble = ac.createGain();
-    ensemble.connect(bus);
+    ensemble.connect(channels.music);
     const space = ac.createConvolver(),
       damp = ac.createBiquadFilter(),
       send = ac.createGain();
@@ -186,7 +204,7 @@ export function soundscape() {
     damp.type = 'lowpass';
     damp.frequency.value = 2300;
     send.gain.value = 0.75;
-    ensemble.connect(space).connect(damp).connect(send).connect(bus);
+    ensemble.connect(space).connect(damp).connect(send).connect(channels.music);
   }
 
   // Let long notes breathe. Bow strokes overlap and drift past one another,
@@ -228,7 +246,7 @@ export function soundscape() {
       return;
     }
 
-    const hunt = zone === 'hunt',
+    const hunt = zone === 'hunt' || zone === 'rival',
       dusk = zone === 'dusk',
       swell = chord[4] * (hunt ? 0.64 : dusk ? 0.69 : zone === 'camp' ? 0.88 : 1);
     if (!n) {
@@ -238,6 +256,11 @@ export function soundscape() {
         play('bow', at, chord[k], interval * 8, 0.034 * swell, pan - 0.28, -5);
         play('bow', at + 0.047, chord[k], interval * 8, 0.032 * swell, pan + 0.28, 5);
       }
+    }
+    if (zone === 'rival' && !(n % 2)) {
+      // Two miners trade answers across the stereo field.
+      play('horn', at, chord[n % 4 ? 2 : 1], interval * 1.14, 0.065, n % 4 ? 0.54 : -0.54);
+      tone(at + interval * 0.5, 238, 74, 0.2, 0.06, 'triangle');
     }
     if (hunt) {
       // Double time underneath the same harmony so entering a fight never
@@ -261,7 +284,7 @@ export function soundscape() {
   }
   function rhythm(zone) {
     const now = ac.currentTime;
-    const interval = 30 / { rail: 72, camp: 71, grass: 68, dusk: 60, hunt: 76 }[zone];
+    const interval = 30 / { rail: 72, camp: 71, grass: 68, dusk: 60, hunt: 76, rival: 82 }[zone];
     if (nextBeat < now) nextBeat = now;
     while (nextBeat <= now + 0.23) {
       playBeat(zone, nextBeat, beat++, interval);
@@ -296,6 +319,11 @@ export function soundscape() {
     if (!connect()) return;
     const at = ac.currentTime;
     switch (kind) {
+      case 'radio':
+        noise(at, 3200, 680, 0.46, 0.093);
+        tone(at + 0.12, 883, 879, 0.18, 0.034, 'triangle');
+        tone(at + 0.43, 659, 631, 0.27, 0.049, 'triangle');
+        break;
       case 'tap':
         tone(at, 465, 714, 0.124, 0.072);
         break;
@@ -404,7 +432,9 @@ export function soundscape() {
 
   function tunnel(distance, progress) {
     if (!connect() || progress) return;
+    channel = 'music';
     rhythm('rail');
+    channel = 'effects';
     const t = ac.currentTime;
     if (t < nextBed) return;
     nextBed = t + 1.6;
@@ -469,7 +499,7 @@ export function soundscape() {
         let wet = p.depth > 0 ? 4 : 0;
         if (waterDepth) {
           for (let i = 0; i < 8; i++) {
-            const angle = i * Math.PI / 4;
+            const angle = (i * Math.PI) / 4;
             if (waterDepth(p.x + 12 * Math.sin(angle), p.z + 12 * Math.cos(angle), s.sea) > 0) wet++;
           }
         }
@@ -532,8 +562,14 @@ export function soundscape() {
     if (!connect()) return;
     const wild = s.wilds.find((w) => w.id === s.hunt);
     const warning = s.wilds.find((w) => w.wind > 0 && w.aim && Math.hypot(p.x - w.aim.x, p.z - w.aim.z) < 11);
-    rhythm(s.hunt || p.duel || warning ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass');
+    channel = 'music';
+    rhythm(
+      wild?.contest || p.duel ? 'rival' : s.hunt || warning ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass'
+    );
+    channel = 'ambient';
     outdoors(s, p, waterDepth);
+    channel = 'effects';
+    playEncounter(s, p, ac.currentTime, tone, noise, bell);
     if (last) {
       const travel = Math.hypot(p.x - last.x, p.z - last.z);
       if (travel > 0.01 && travel < 4 && !p.dodge && !p.sneaking) {
@@ -580,6 +616,7 @@ export function soundscape() {
 
   return {
     enable,
+    mix,
     disable() {
       enabled = false;
       pause();

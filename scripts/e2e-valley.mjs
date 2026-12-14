@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 import { firstJar } from '../server/valley/research.js';
+import { caseFiles } from '../server/valley/mystery.js';
 import { home } from '../server/valley/world.js';
 
 const { chromium } = createRequire(
@@ -98,6 +99,19 @@ async function play(width, height) {
       await expectField('Rejoin');
       assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
     }
+    await click('[aria-label="Map"]');
+    await click('.ev-chart');
+    await until(() => world.profile(p()).waypoint, 'custom map marker');
+    await click('button:has-text("Clear marker")');
+    await until(() => !world.profile(p()).waypoint, 'clear marker');
+    await click('[aria-label="Close"]');
+    await click('[data-act=menu]');
+    await page.locator('.ev-settings select').selectOption('low');
+    await page.locator('.ev-settings input[type="range"]').first().fill('30');
+    await page.waitForSelector('.ev-settings output:has-text("30%")');
+    await shot('options');
+    await page.locator('.ev-settings select').selectOption('auto');
+    await click('[aria-label="Close"]');
     const before = { x: p().x, z: p().z, run: p().run };
     await click('[data-act=menu]');
     await click('[data-test=arrival-replay]');
@@ -253,7 +267,16 @@ async function play(width, height) {
       await until(() => p().safe, 'bank haul');
       await page.keyboard.up('s');
       assert.ok(barn.bugs(id).some((b) => b.species === 'hallucinochrysa'));
+      await page.waitForSelector('.ev-homecoming');
+      await sleep(500);
       await shot('deposit');
+      await click('.ev-homecoming button');
+      await page.waitForSelector('.ev-status');
+      await click('[data-act=camp]');
+      await page.waitForSelector('.ev-page:has-text("Last deposit")');
+      await click('button:has-text("Amber"):not([disabled])');
+      await until(() => world.profile(p()).canvas === 1, 'first canvas');
+      await click('[aria-label="Close"]');
       // Stage an unthreatened approach to the real ford and run until water slows us.
       Object.assign(p(), { x: 3, z: -103, vx: 0, vz: 0 });
       await sleep(600);
@@ -386,6 +409,32 @@ async function play(width, height) {
     await until(() => !world.profile(p()).pin, 'clear trail');
     assert.equal(world.profile(p()).trails.mazothairos, 1);
     await page.waitForSelector('.ev-overlay', { state: 'detached' });
+    await click('[data-act=journal]');
+    await click('[data-act=casefile]');
+    await until(() => world.profile(p()).followCase, 'radio tracking');
+    const cart = caseFiles[0];
+    // A wildlife attack intentionally cuts the radio feed short. Keep this
+    // shot quiet so we can test the skip controls on all three viewports.
+    for (const w of world.wilds) if (Math.hypot(w.x - cart.x, w.z - cart.z) < 38) w.cooldown = world.t + 10;
+    Object.assign(p(), { x: cart.x, z: cart.z + 2, dodge: 0 });
+    await page.waitForSelector('[data-act=main]:has-text("Inspect")');
+    await click('[data-act=main]');
+    await page.waitForSelector('.ev-case-caption');
+    await sleep(520);
+    await shot('inspector');
+    assert.ok(await page.locator('.ev-case-caption').isVisible());
+    if (phone) await click('[data-act=skip-case]');
+    else await page.keyboard.press('Escape');
+    await page.waitForSelector('.ev-case-caption', { state: 'detached' });
+    assert.equal(world.profile(p()).dossier, 1);
+    Object.assign(p(), { x: -12, z: 13 });
+    world.profile(p()).stock.resin = 1;
+    await page.waitForSelector('[data-act=main]:has-text("Cook")');
+    await click('[data-act=main]');
+    await click('[data-act=cook]');
+    await until(() => p().meal > world.t, 'cookfire');
+    await click('[aria-label="Close"]');
+    Object.assign(p(), { x: 0, z: 8 });
     // Advance the shared clock at camp. Exercise the same chart and HUD
     // through a coastal surge, its ebb, and ashfall on both inputs.
     const advance = (second) => {
@@ -450,9 +499,24 @@ async function playRivals() {
   const a = await client('Agnes', false),
     b = await client('Otis', true);
   try {
+    await b.press('[data-act=menu]');
+    await b.press('[data-act=wave]');
+    await until(() => b.p.gesture === 'wave', 'greet miner');
+    await a.press('[data-act=menu]');
+    await a.press('[data-act=sit]');
+    await until(() => a.p.gesture === 'sit', 'sit at camp');
+    const site = world.snapshot(a.p).plots.find((o) => o.id === a.p.id);
+    Object.assign(b.p, { x: site.x, z: site.z - 3 });
+    await b.press('[data-act=main]:has-text("Visit")');
+    await b.page.waitForSelector('.ev-page:has-text("Agnes")');
+    assert.equal(await b.page.locator('[data-act=sift]').count(), 0);
+    if (out) await b.page.screenshot({ path: path.join(out, 'visit.png') });
+    await b.press('[aria-label="Close"]');
+    Object.assign(b.p, { x: -2, z: 8 });
     await a.press('[data-act=main]:has-text("Challenge")');
     await b.press('.ev-invite button:has-text("Accept")');
     await until(() => a.p.duel && b.p.duel, 'consensual duel');
+    await until(() => !a.p.gesture && !b.p.gesture, 'duel interrupts camp gestures');
     await b.press('[data-act=yield]');
     await until(() => !a.p.duel && !b.p.duel, 'yield');
     const w = world.wilds.find((o) => o.boot);

@@ -7,6 +7,8 @@ import { GameError } from '../engine/game.js';
 import { inCamp } from './land.js';
 import { species } from './catalog.js';
 import { noteTypes, recipes } from './research.js';
+import { validCase } from './mystery.js';
+import { validCollection, validSpecimen } from './expedition.js';
 import { Gate } from './access.js';
 import { World, newWorld } from './world.js';
 
@@ -23,7 +25,7 @@ function validSave(doc) {
   const validBait = (n) => n == null || (record(n) && n.kind === 'bait' && typeof n.id === 'string' &&
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
   const journal = (h) =>
-    record(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
+    record(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
@@ -42,7 +44,7 @@ function validSave(doc) {
     doc.nodes.every(record) &&
     Object.entries(doc.runs).every(([id, p]) =>
       record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) && validBait(p.lure) &&
-      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species))
+      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species) && validSpecimen(c.specimen))
     )
   );
 }
@@ -246,7 +248,7 @@ export class Expedition {
         const pen = barn.doc.pens[id],
           world = this.world;
         world.clock();
-        const p = world.connect(id, player.name, { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt });
+        const p = world.connect(id, player.name, { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen });
         if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');
@@ -270,6 +272,10 @@ export class Expedition {
             return;
           }
           try {
+            if (msg?.act === 'compact') {
+              ws.lastSent = {};
+              return;
+            }
             world.action(p, msg);
           } catch (e) {
             console.error('Expedition action failed', e);
@@ -307,8 +313,17 @@ export class Expedition {
           ws.alive = false;
           ws.ping();
         }
-        if (world.frame % 2 === 0 && ws.bufferedAmount < 65536)
-          ws.send(JSON.stringify(world.snapshot(world.players[id])));
+        if (world.frame % 2 === 0 && ws.bufferedAmount < 65536) {
+          const frame = world.snapshot(world.players[id]);
+          // Ordered delivery. Update the cache only when sending a frame so
+          // a slow client always receives important changes on the next tick.
+          if (ws.lastSent) for (const key of ['home', 'plots']) {
+            const encoded = JSON.stringify(frame[key]);
+            if (ws.lastSent[key] === encoded) delete frame[key];
+            else ws.lastSent[key] = encoded;
+          }
+          ws.send(JSON.stringify(frame));
+        }
       }
       if (!this.clients.size && !Object.values(world.players).some((p) => world.active(p))) {
         clearInterval(this.timer);

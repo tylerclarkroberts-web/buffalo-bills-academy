@@ -10,10 +10,12 @@ export const regions = [
 ];
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const inCamp = (p) => Math.hypot(p.x, p.z) <= 68;
-export const plots = Array.from({ length: 8 }, (_, i) => ({
-  x: Math.round(49 * Math.sin((i * Math.PI) / 4)),
-  z: Math.round(49 * Math.cos((i * Math.PI) / 4)),
-}));
+// The tram needs a 4 m aisle. Preserve every saved 28 m square lot intact
+// between the rails, the arrival plaza and the camp boundary (radius 68).
+export const plots = [
+  [16, 35], [46, 16], [46, -16], [16, -35],
+  [-16, -35], [-46, -16], [-46, 16], [-16, 35],
+].map(([x, z]) => ({ x, z }));
 export function randomStream(seed) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;

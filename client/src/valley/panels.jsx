@@ -1,3 +1,5 @@
+import { Casebook } from './Casebook.jsx';
+import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
 import React, { useState } from 'react';
 import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
 import {
@@ -112,7 +114,7 @@ function FieldWeather({ s, forecast }) {
   );
 }
 
-export function Radar({ s, me, yaw = me.yaw, big = false }) {
+export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
   const radius = big ? LIMIT + 24 : 116;
   const x = big ? 0 : me.x,
     z = big ? 0 : me.z,
@@ -122,6 +124,17 @@ export function Radar({ s, me, yaw = me.yaw, big = false }) {
       className={big ? 'ev-chart' : 'ev-radar'}
       viewBox={[x - radius, z - radius, radius * 2, radius * 2].join(' ')}
       aria-label="North up"
+      onClick={
+        mark
+          ? (e) => {
+              const svg = e.currentTarget,
+                matrix = svg.getScreenCTM();
+              if (!matrix) return;
+              const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+              mark(point.x, point.y);
+            }
+          : undefined
+      }
     >
       {[
         [LIMIT, ['#135348', '#514973', '#879b93', '#462b39']],
@@ -143,7 +156,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false }) {
         <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
       ))}
       {s.nodes
-        .filter((n) => ['track', 'card', 'gate', 'relic'].includes(n.kind) || !big)
+        .filter((n) => ['track', 'card', 'gate', 'relic', 'case'].includes(n.kind) || !big)
         .map((n) => (
           <circle
             key={n.id}
@@ -151,7 +164,15 @@ export function Radar({ s, me, yaw = me.yaw, big = false }) {
             cy={n.z}
             r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'gate' ? 4 : 1.7)}
             fill={
-              n.kind === 'gate' ? '#73ffe6' : n.kind === 'card' ? '#ffe36f' : n.kind === 'track' ? '#fe986b' : '#d6db9a'
+              n.kind === 'case'
+                ? '#e2afff'
+                : n.kind === 'gate'
+                  ? '#73ffe6'
+                  : n.kind === 'card'
+                    ? '#ffe36f'
+                    : n.kind === 'track'
+                      ? '#fe986b'
+                      : '#d6db9a'
             }
           />
         ))}
@@ -178,7 +199,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false }) {
             stroke="#09272f"
             strokeWidth={unit * 1.3}
           >
-            {name}
+            {s.home.areas.includes(i) ? '✓ ' + name : name}
           </text>
         ))}
       {s.guide && (
@@ -321,10 +342,15 @@ function Builder({ s, place, preview, send }) {
           .map(([kind, [tier, , cost]]) => (
             <button
               key={kind}
-              disabled={h.tier < tier || h.stock.wood < cost}
+              disabled={h.tier < tier || h.stock.wood < cost || (kind === 'pen' && !h.book.length && h.tier < 3)}
               onClick={() => place({ kind, x: base.x + 6, z: base.z, yaw: 0 })}
             >
-              {kind} · {h.tier < tier ? 'Tier ' + tier : cost + ' wood'}
+              {kind} ·{' '}
+              {kind === 'pen' && !h.book.length && h.tier < 3
+                ? 'First catch'
+                : h.tier < tier
+                  ? 'Tier ' + tier
+                  : cost + ' wood'}
             </button>
           ))}
         <p role="status">{s.notice}</p>
@@ -404,6 +430,7 @@ function Journal({ s, send, inspect, onClose }) {
         Field journal · {h.book.length}/{totalSpecies}
       </h2>
       <Jar s={s} />
+      <Casebook {...{ s, send, onClose }} />
       <section>
         <div className="ev-index">
           <label>
@@ -511,7 +538,14 @@ function Journal({ s, send, inspect, onClose }) {
                   {(seen || caught) && (
                     <button
                       data-act="journal-card"
-                      onClick={() => inspect({ species: id, boot: id === 'hallucinochrysa' && h.foundBoot })}
+                      onClick={() =>
+                        inspect({
+                          species: id,
+                          specimen: h.records?.[id],
+                          shiny: h.records?.[id]?.shiny,
+                          boot: id === 'hallucinochrysa' && h.foundBoot,
+                        })
+                      }
                     >
                       Bug card
                     </button>
@@ -588,7 +622,23 @@ function Bait({ s, send, onClose }) {
   );
 }
 
-export function Details({ s, me, show, panel, onClose, send, place, preview, silent, toggle, inspect, replay }) {
+export function Details({
+  s,
+  me,
+  show,
+  panel,
+  onClose,
+  send,
+  place,
+  preview,
+  silent,
+  toggle,
+  inspect,
+  replay,
+  face,
+  options,
+  adjust,
+}) {
   const h = s.home,
     u = upgrades[h.tier],
     reason = missing(h);
@@ -599,7 +649,10 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
     journal: 'Journal',
     ...(s.safe ? { camp: 'Camp', build: 'Build' } : me.partner.hp && !s.hunt && !s.target ? { bait: 'Bait' } : {}),
   };
-  const tab = tabs[panel] ? panel : 'menu';
+  const visitor = s.safe && panel.startsWith('visit:') && s.plots.find((a) => panel === 'visit:' + a.id);
+  const tab = visitor || panel === 'stove' ? 'camp' : tabs[panel] ? panel : 'menu';
+  const mark = (x, z) =>
+    send({ act: 'waypoint', x: Math.max(-LIMIT, Math.min(LIMIT, x)), z: Math.max(-LIMIT, Math.min(LIMIT, z)) });
   return (
     <div
       className="ev-overlay"
@@ -609,7 +662,7 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <article key={tab}>
+      <article key={panel}>
         <header>
           {Object.entries(tabs).map(([k, v]) => (
             <button
@@ -631,14 +684,23 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
         <div className="ev-page">
           {tab === 'bait' && <Bait {...{ s, send, onClose }} />}
           {tab === 'build' && <Builder {...{ s, send, place, preview }} />}
-          {tab === 'camp' && (
+          {visitor && <Visitor site={visitor} inspect={inspect} />}
+          {tab === 'camp' && !visitor && (
             <>
               <small>
-                Tier {h.tier} · {h.book.length}/{totalSpecies} species · {h.areas.length}/{regions.length} regions
+                Site {s.slot + 1} · Tier {h.tier} · {h.book.length}/{totalSpecies} species · {h.areas.length}/
+                {regions.length} regions
               </small>
               <h2>{upgrades[h.tier - 1].name}</h2>
+              <button className="ev-bright" onClick={() => face(plots[s.slot])}>
+                Face my tent
+              </button>
+              <button onClick={() => show('journal')}>Research desk</button>
+              <button onClick={() => show('map')}>Weather station</button>
               <p>{upgrades[h.tier - 1].bonus}</p>
               <p>{supplies(h.stock)}</p>
+              {panel === 'stove' && <Cookfire {...{ s, send }} />}
+              <ReturnSlip trip={h.lastTrip} />
               <Jar s={s} />
               {u && (
                 <section>
@@ -663,22 +725,38 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
                 </button>
                 <small>Only live catches count toward the journal.</small>
               </section>
+              {panel !== 'stove' && <Cookfire {...{ s, send }} />}
               <h3>Your exhibits</h3>
+              {!!h.book.length && (
+                <p>
+                  Pick your lead specimen. Build up to three pens to show more. The longest of each species goes on
+                  file.
+                </p>
+              )}
               {!h.book.length && <p>Bring your first catch across the gold line on the map to secure it.</p>}
               {h.book.map((id) => (
                 <button key={id} aria-pressed={h.display === id} onClick={() => send({ act: 'display', species: id })}>
                   {species[id].name}
+                  {h.records?.[id] ? ' · ' + h.records[id].cm + ' cm' : ''}
                 </button>
               ))}
+              <Outpost {...{ s, send, face, inspect }} />
               <p role="status">{s.notice}</p>
             </>
           )}
           {tab === 'map' && (
             <div className="ev-split">
-              <Radar big s={s} me={me} />
+              <div>
+                <Radar big s={s} me={me} mark={mark} />
+                <small>Tap to mark · ✓ Visited</small>
+                <div>
+                  <button onClick={() => mark(me.x, me.z)}>Mark here</button>
+                  {h.waypoint && <button onClick={() => send({ act: 'waypoint', clear: true })}>Clear marker</button>}
+                </div>
+              </div>
               <div>
                 <h2>The Lost Valley</h2>
-                <FieldWeather s={s} forecast={h.tier >= 3} />
+                <FieldWeather s={s} forecast={s.safe || h.tier >= 3} />
                 <p>
                   {s.guide && (
                     <>
@@ -760,6 +838,8 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
                 {powers[me.partner.type]?.[1]} Guard blocks hits for two seconds. Recall brings your partner back to
                 you.
               </p>
+              <Companion {...{ s, me, send, onClose }} />
+              <KitSettings {...{ options, adjust }} />
               <h3>Field notes</h3>
               <p>
                 Run past a nest and you'll hear about it. Tap Sneak or press H. Face a feeding or sleeping bug within 18
@@ -776,10 +856,10 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
               </p>
               <p>
                 Walk with WASD or the stick. Hold Shift or tap Run to go faster. Wade through pale blue water. Drag or
-                use Z and V to look. Scan with X, then face the nearest track with T or its button. Tap a bug or cycle
-                with Tab. Within 18 m, press I or tap Bug card. Inspecting adds its notes to your journal. Leave the
-                camp ring and engage within 21 m. Use T or tap the gold arrow to face a trail. Scan when you reach a
-                search area.
+                use Z and V to turn, Page Up and Page Down to tilt. Scan with X, then face the nearest track with T or
+                its button. Tap a bug or cycle with Tab. Within 18 m, press I or tap Bug card. Inspecting adds its notes
+                to your journal. Leave the camp ring and engage within 21 m. Use T or tap the gold arrow to face a
+                trail. Scan when you reach a search area.
               </p>
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on

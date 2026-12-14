@@ -554,6 +554,7 @@ export function makeBug(data, wild = false) {
   const variety = evo === 1 ? style.variety : null;
   const [ink, dusk, main, light, accent] = style.bugskin?.pal || shiftPal(shiny ? shinyPal(base, id) : base, variety);
   const color = new T.Color(main).lerp(new T.Color(light), 0.19);
+  if (data.specimen?.tint) color.offsetHSL(data.specimen.tint * 0.013, 0.015, data.specimen.tint * 0.012);
   const f = new Facets(),
     legs = [],
     wings = [],
@@ -991,8 +992,23 @@ export function makeBug(data, wild = false) {
     f.oval(0, headY + 0.24, nose + face, 0.098, 0.098, 0.098, glint);
   }
 
+  const mark = data.specimen?.mark;
+  if (mark) {
+    f.bind(head);
+    const line = mark === 'Old scar';
+    for (const side of [-1, 1]) {
+      if (line && side === -1) continue;
+      for (let i = -1; i <= 1; i++) {
+        const dx = line ? 0.36 + i * 0.16 : 0.38 + i * 0.2;
+        const dy = line ? 0.24 + i * 0.29 : 0.64 - i * 0.09;
+        f.oval(side * dx * face, headY + dy * face, nose + face * Math.sqrt(1 - dx*dx - dy*dy),
+          face * 0.12, face * (line ? 0.22 : 0.12), face * 0.14,
+          line ? 0x753e2e : mark === 'Copper brow' ? 0xf99348 : 0xfff1c7, 6, 3);
+      }
+    }
+  }
   const mesh = f.rig();
-  const scale = wild ? fossil?.scale || scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81;
+  const scale = (wild ? fossil?.scale || scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81) * ((data.specimen?.scale || 100) / 100) * (data.exhibit ? 0.73 : 1);
   mesh.scale.setScalar(scale);
   // Only static exhibits and older snapshots use a local hover. Live bugs
   // travel in world metres, independently of how large their mesh is.
@@ -1094,6 +1110,11 @@ export function makeBug(data, wild = false) {
         state.hp === 0 ? 1.32 : hit * 0.18 + weave + bank + (flyer && !still ? 0.08 * open * sin(t * 2.12) : 0);
       head.rotation.x = dip + (asleep ? 0.4 : braced ? 0.23 : strike * 0.17 - wind * 0.1);
       if (alert) head.rotation.x -= 0.19;
+      if (!still && state.behavior === 'joy') {
+        root.position.y += 0.43 * Math.abs(sin(t * 7));
+        root.rotation.z += 0.19 * sin(t * 7);
+        head.rotation.x -= 0.27;
+      }
       if (lured) head.rotation.x += 0.21 + (still ? 0 : 0.087 * sin(t * 5.4));
       head.rotation.y = turn * (mantis ? 0.51 : lured ? 0.11 : 0.27) - root.rotation.y;
       head.rotation.z = turn * 0.11 - bank * 0.57;
@@ -1235,6 +1256,8 @@ export function makeMiner(id) {
     activity = 0,
     sprint = 0,
     sneak = 0,
+    seated = 0,
+    wave = 0,
     dip = 0;
   return {
     mesh,
@@ -1266,6 +1289,8 @@ export function makeMiner(id) {
       sprint += ((state.running && !state.sneaking ? 1 : 0) - sprint) * ease;
       sneak += ((state.sneaking ? 1 : 0) - sneak) * (reduced ? 1 : ease);
       dip += ((state.dodge > 0 ? 1 : 0) - dip) * ease;
+      seated += ((state.gesture === 'sit' ? 1 : 0) - seated) * (reduced ? 1 : ease * 0.56);
+      wave += ((state.gesture === 'wave' ? 1 : 0) - wave) * (reduced ? 1 : ease);
       const wade = min(1, depth / 0.62);
       // Keep the helmet up in a ford. A dodge takes over the leg bend.
       const crouch = sneak * (1 - dip) * (1 - wade * 0.31);
@@ -1277,7 +1302,7 @@ export function makeMiner(id) {
       const bob = stride * (0.019 + strideLength * strideLength * 0.76 * cos(phase) ** 2);
       const drop = bob * (1 - 0.62 * sneak) + dip * 0.19 + 0.222 * crouch;
       const breath = reduced ? 0 : 0.008 * sin(t * 2.62);
-      root.position.y = 0.906 - drop;
+      root.position.y = 0.906 - drop - seated * 0.64;
       root.position.x = (reduced ? 0 : 0.037) * sin(phase) * stride;
       root.rotation.y = -0.135 * twist;
       torso.position.y = 0.03 + breath;
@@ -1315,6 +1340,16 @@ export function makeMiner(id) {
           (0.49 + 0.16 * s) * crouch;
         arm.rotation.z = s * (0.053 + 0.17 * wade * activity + 0.2 * dip + 0.22 * crouch);
         elbow.rotation.x = -0.09 * activity - 0.64 * sprint - 0.32 * dip - 0.12 * stride * cos(a) - 0.44 * crouch;
+        // Sit with boots forward and forearms resting on the knees.
+        hip.rotation.x -= 1.92 * seated;
+        knee.rotation.x += 0.98 * seated;
+        ankle.rotation.x += 0.28 * seated;
+        arm.rotation.x -= 0.71 * seated;
+        elbow.rotation.x -= 0.42 * seated;
+        if (s > 0) {
+          arm.rotation.z += 2.34 * wave;
+          elbow.rotation.z = wave * (0.56 + (reduced ? 0 : 0.49 * sin(t * 10)));
+        }
       }
       mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);
     },

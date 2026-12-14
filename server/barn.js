@@ -729,11 +729,11 @@ export class Barn {
     let at = now, farm = 0;
     const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
     let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
-    for (const { species, shiny, level } of haul) {
+    for (const { species, shiny, level, specimen } of haul) {
       if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
       while (used.has(at)) at++;
       const pen = { stage: 'creature', species, name: givenName(species, this.newName(playerId, BY_ID[species], changes)),
-        caughtAt: now, valley: true, eggAt: at, bornAt: at, fedAt: now, dayXpAt: now, cool: {}, combatVersion: 1,
+        caughtAt: now, valley: true, ...(specimen ? { specimen } : {}), eggAt: at, bornAt: at, fedAt: now, dayXpAt: now, cool: {}, combatVersion: 1,
         stats: Object.fromEntries(STATS.map(k => [k, { v:60, at:now }])), variety: varietyFor(at,species),
         xp: xpFor(Math.min(STAGE_CAPS[0], level)), cap: STAGE_CAPS[0], ...(shiny ? { shiny:true } : {}) };
       const placed = this.placement(playerId, pen, changes);
@@ -1057,6 +1057,7 @@ export class Barn {
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
+      ...(pen.specimen ? { specimen: pen.specimen } : {}),
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,
       evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.parts ? { parts: pen.parts } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),

@@ -1,0 +1,239 @@
+import { randomStream, regions, region, distance, LIMIT, plots } from './land.js';
+import { species, materials } from './catalog.js';
+
+// The valley enlarges everything. These are field measurements of the game
+// animals, not estimates of the size of the fossils they were based on.
+const lengths = {
+  arthropleura: 292,
+  jaekelopterus: 314,
+  anomalocaris: 268,
+  aegirocassis: 306,
+  isotelus: 175,
+  mazoscolopendra: 258,
+  euphoberia: 241,
+  meganeura: 186,
+  rhyniella: 52,
+  darwinylus: 74,
+  pseudopulex: 63,
+  gigatitan: 192,
+  mesophyletis: 72,
+};
+const natures = ['Nosy', 'Watchful', 'Sleepy', 'Devoted'];
+const marks = ['Ivory freckles', 'Old scar', 'Copper brow'];
+export const dyes = [
+  ['Canvas', 0],
+  ['Amber', 1],
+  ['Lagoon', 5],
+  ['Rift', 12],
+];
+function stream(seed) {
+  let hash = 2166136261;
+  for (const c of seed) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
+  return randomStream(hash >>> 0);
+}
+export function individual(id, seed) {
+  const rng = stream('field/' + seed);
+  const giant = rng() < 1 / 512;
+  const scale = Math.round(giant ? 147 + 14 * rng() : 78 + 22 * (rng() + rng()));
+  const cm = Math.round(((lengths[id] || 113) * scale) / 100);
+  const grams = Math.round((0.006 + rng() * 0.005) * cm ** 3);
+  const trait = natures[Math.floor(rng() * natures.length)];
+  const tint = Math.floor(rng() * 7) - 3;
+  const mark = rng() < 0.24 ? marks[Math.floor(rng() * marks.length)] : undefined;
+  return { cm, grams, scale, trait, tint, ...(mark ? { mark } : {}), ...(giant ? { giant } : {}) };
+}
+export function appearance(a) {
+  if (!a) return;
+  return { scale: a.scale, tint: a.tint, ...(a.mark ? { mark: a.mark } : {}), ...(a.giant ? { giant: true } : {}) };
+}
+export function provenance(w, p, t) {
+  return {
+    ...w.specimen,
+    discoverer: p.name,
+    area: region(w.x, w.z),
+    location: regions[region(w.x, w.z)],
+    caught: Math.round(t * 1000),
+  };
+}
+export function validSpecimen(a) {
+  return (
+    a == null ||
+    (!!a &&
+      [a.cm, a.grams, a.scale, a.tint, a.caught].every(Number.isFinite) &&
+      a.scale >= 70 &&
+      a.scale <= 165 &&
+      natures.includes(a.trait) &&
+      (!a.mark || marks.includes(a.mark)) &&
+      typeof a.discoverer === 'string' &&
+      Number.isInteger(a.area) &&
+      !!regions[a.area])
+  );
+}
+function validPoint(m) {
+  return [m.x, m.z].every((v) => Number.isFinite(v) && Math.abs(v) <= LIMIT);
+}
+export function validCollection(h) {
+  return (
+    (h.waypoint == null || (validPoint(h.waypoint) && h.waypoint.label === 'My marker')) &&
+    (h.canvas == null || (Number.isInteger(h.canvas) && !!dyes[h.canvas])) &&
+    (h.site == null || (Number.isInteger(h.site) && !!plots[h.site])) &&
+    (h.lastTrip == null ||
+      (Array.isArray(h.lastTrip.names) &&
+        h.lastTrip.names.every((name) => typeof name === 'string') &&
+        typeof h.lastTrip.receipt === 'string' &&
+        typeof h.lastTrip.supplies === 'string' &&
+        Number.isFinite(h.lastTrip.at))) &&
+    (h.records == null ||
+      (typeof h.records === 'object' &&
+        !Array.isArray(h.records) &&
+        Object.entries(h.records).every(([k, a]) => Object.hasOwn(species, k) && a && validSpecimen(a))))
+  );
+}
+export function tally(p) {
+  return materials
+    .filter((k) => p.items[k])
+    .map((k) => p.items[k] + ' ' + k)
+    .concat(p.charge ? [p.charge + ' charge'] : [])
+    .join(' · ');
+}
+// Only called after a successful Barn receipt, including checkpoint recovery.
+export function logReturn(h, p, t, receipt) {
+  const first = !h.book.length && !!p.haul.length;
+  const names = [];
+  for (const c of p.haul) {
+    const a = c.specimen,
+      id = c.species;
+    names.push((a?.giant ? 'Giant ' : '') + species[id].name);
+    h.display ??= id;
+    if (a && (!h.records?.[id] || a.cm > h.records[id].cm)) {
+      h.records = { ...h.records, [id]: { ...a, shiny: !!c.shiny } };
+    }
+  }
+  h.lastTrip = { at: t, first, names, supplies: tally(p), receipt: receipt || 'Home.' };
+  if (names.length) p.partner.joyUntil = t + 5;
+}
+// Only the species and measured length go on the public trophy shelf.
+export function trophy(h) {
+  let best;
+  for (const id of h.book) {
+    if (
+      !best ||
+      species[id].rank > species[best].rank ||
+      (species[id].rank === species[best].rank && (h.records?.[id]?.cm || 0) > (h.records?.[best]?.cm || 0))
+    )
+      best = id;
+  }
+  if (best) return { species: best, cm: h.records?.[best]?.cm };
+}
+export function exhibits(h) {
+  if (!h.book.length) return [];
+  const pens = h.layout.filter((o) => o.kind === 'pen').length;
+  const ordered = h.book
+    .slice()
+    .sort((a, b) => species[b].rank - species[a].rank || (h.records?.[b]?.cm || 0) - (h.records?.[a]?.cm || 0));
+  return [...new Set([h.display, ...ordered].filter(Boolean))].slice(0, Math.max(1, Math.min(3, pens))).map((id) => {
+    const a = h.records?.[id];
+    return { species: id, shiny: a?.shiny, specimen: appearance(a) };
+  });
+}
+
+export function campAction(h, p, m, t, note) {
+  const b = p.partner;
+  switch (m.act) {
+    case 'waypoint':
+      if (m.clear === true) h.waypoint = null;
+      else if (validPoint(m)) {
+        h.waypoint = { x: Math.round(m.x), z: Math.round(m.z), label: 'My marker' };
+        h.followCase = false;
+      } else return false;
+      note(h.waypoint ? 'Marked on your map.' : 'Marker cleared.');
+      return true;
+    case 'canvas':
+      if (!p.safe || !Number.isInteger(m.color) || !dyes[m.color] || h.book.length < dyes[m.color][1]) return false;
+      h.canvas = m.color;
+      return true;
+    case 'cook':
+      if (!p.safe || p.duel || p.meal > t) return false;
+      if (!h.stock.wood || !h.stock.resin) return false;
+      h.stock.wood--;
+      h.stock.resin--;
+      p.meal = t + 600;
+      note('Resin toast · Tracks stay lit 6s longer for ten minutes.');
+      return true;
+    case 'wave':
+    case 'sit':
+      if (!p.safe || p.duel || p.speed > 0.1 || p.dodge > 0) return false;
+      p.heading = p.yaw;
+      p.gesture = m.act === 'sit' && p.gesture === 'sit' ? null : m.act;
+      p.waveUntil = t + 2.4;
+      return true;
+    case 'pet':
+    case 'feed':
+      if (!b.hp || p.hunt || p.target || p.duel || p.timers.care > t) return false;
+      if (m.act === 'feed' && !p.safe) return false;
+      if (distance(p, b) > 4) {
+        note('Call ' + b.name + ' closer.');
+        return true;
+      }
+      p.timers.care = t + 3;
+      if (m.act === 'feed') b.feedUntil = t + 3;
+      else b.joyUntil = t + 2;
+      note(
+        b.name +
+          (m.act === 'feed'
+            ? ' ate the emergency biscuit.'
+            : {
+                Nosy: ' checked your pockets.',
+                Watchful: ' kept one eye open.',
+                Sleepy: ' leaned in. All the way.',
+                Devoted: ' has decided you can stay.',
+              }[b.trait])
+      );
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Only curiosity can move a pet away from heel, never into a fight. Recheck
+// infrequently, and only use clues that this player can actually see.
+export function companion(p, h, wilds, t, clue) {
+  const b = p.partner;
+  if (p.hunt || p.duel || p.target) return;
+  if (b.feedUntil > t) b.behavior = 'feed';
+  else if (b.joyUntil > t) b.behavior = 'joy';
+  else if (b.called > t) return;
+  else if (p.safe) {
+    const tent = plots[p.slot];
+    if (distance(p, tent) > 7 || p.speed > 0.2) p.restAt = t;
+    else if (t - (p.restAt ??= t) > (b.trait === 'Sleepy' ? 2 : 6)) {
+      const bed = { x: tent.x - 2.3, z: tent.z + 1.5 };
+      if (distance(b, bed) < 0.55) b.behavior = 'sleep';
+      return bed;
+    }
+  } else if (p.speed < 5 && !p.sneaking) {
+    if (!(p.senseAt > t)) {
+      p.senseAt = t + 0.5;
+      const threat = wilds.find(
+        (w) =>
+          w.home &&
+          !w.hidden &&
+          w.hp > 0 &&
+          (species[w.species].rank === 2 || (species[w.species].rank === 3 && h.tuned)) &&
+          distance(p, w) < (b.trait === 'Watchful' ? 36 : 24)
+      );
+      const sign = threat ? null : clue();
+      p.interest = threat
+        ? { x: threat.x, z: threat.z, alert: true }
+        : sign && distance(p, sign) < (b.trait === 'Nosy' ? 15 : 10)
+          ? { x: sign.x, z: sign.z }
+          : null;
+    }
+    const a = p.interest;
+    if (!a) return;
+    b.behavior = a.alert ? 'alert' : 'lured';
+    const reach = a.alert || b.trait === 'Devoted' ? 1.25 : 3.6;
+    const k = Math.min(1, reach / Math.max(0.01, distance(p, a)));
+    return { x: p.x + (a.x - p.x) * k, z: p.z + (a.z - p.z) * k, look: a };
+  }
+}

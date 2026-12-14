@@ -144,6 +144,11 @@ export default function FactCard({ species, bug = null, field = null, caught = f
         {canRename && <p className="bf-nick-ok" role="status" data-test="fact-nick-ok">{nickMsg}</p>}
         {nickErr && <p id="bf-nick-error" className="bf-nick-err" role="alert" data-test="fact-nick-err">{nickErr}</p>}
         <div className="bf-body" data-test="fact-body">
+          {bug?.specimen?.cm && <div data-test="specimen">
+            <p className="bf-dt">{bug.specimen.giant ? 'Giant specimen · ' : ''}{bug.specimen.trait} · {bug.specimen.cm} cm · {(bug.specimen.grams / 1000).toFixed(2)} kg</p>
+            {bug.specimen.mark && <p className="bf-dd">{bug.specimen.mark}</p>}
+            {bug.specimen.caught && <p className="bf-dd">{bug.specimen.discoverer} · {bug.specimen.location} · {new Date(bug.specimen.caught).toLocaleDateString()}</p>}
+          </div>}
           {field && <div className="bf-field-note">
             <p className="bf-dt">Shaft 13 · {field.condition || 'Resident'}</p>
             {bug.boot && <p className="bf-dd">That’s the county inspector’s missing left boot. The lacewing usually hides under fern fluff. This one found a size eleven.</p>}

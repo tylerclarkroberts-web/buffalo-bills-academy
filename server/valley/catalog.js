@@ -19,23 +19,23 @@ add('isotelus', 'Giant trilobite', 2, 0, 'Mud churns just before it breaks the s
 add('hallucigenia', 'Hallucigenia', 2, 0, 'Withdraw before the spines unfold.', 'cloud');
 add('callichimaera', 'Callichimaera', 2, 0, 'Follow the wake. It cuts sideways before striking.', 'rush');
 add('opabinia', 'Opabinia', 2, 1, 'A long reach. Dodge or it pulls you in.', 'pull', 'Low tide');
-add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Watch for a second lunge in the red water.', 'rush', 'Estuary apex');
+add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Ripples mark the ambush. Call your partner back for the snap.', 'rush', 'Estuary apex');
 add(
   'anomalocaris',
   'Anomalocaris',
   3,
   2,
-  'Wide sweeps. Call your partner back before the second wave.',
+  'Back away from the first wave. The second cuts across it.',
   'pull',
   'Spillway apex'
 );
-add('secondhand', 'Second Hand', 3, 3, 'Returns to where it was three seconds ago.', 'rewind', 'Time fracture');
-add('uniontick', 'The Union Tick', 3, 3, 'Fights on company time. Hit it on break.', 'drain', 'Eclipse');
+add('secondhand', 'Second Hand', 3, 3, 'The copies are harmless. It rewinds three seconds to the clock.', 'rewind', 'Time fracture');
+add('uniontick', 'The Union Tick', 3, 3, 'Dodge the bite. The lunch whistle guarantees a break.', 'drain', 'Eclipse');
 // The outer valleys have their own residents and weather windows.
 add('euphoberia', 'Spiny millipede', 4, 0, 'Step across the trail before the spines rise.', 'venom');
 add('mazothairos', 'Six-wing', 4, 1, 'Its wingbeat kicks up a ring of spores. Back off.', 'cloud', 'Rain or mist');
 add('eophyllium', 'Fossil leaf', 4, 1, 'Watch the leaf turn. A flash breaks pursuit.', 'flash', 'Daylight');
-add('archaboilus', 'Singing katydid', 4, 2, 'Two calls. Wait out the second before closing in.', 'pull', 'After dark');
+add('archaboilus', 'Singing katydid', 4, 2, 'Follow the song at night. Step in on the first call and out on the second.', 'pull', 'After dark');
 add('mesophyletis', 'Amber weevil', 5, 0, 'Sidestep the snout as it drops.', 'rush');
 add(
   'aethiocarenus',
@@ -47,11 +47,11 @@ add(
   'Mist'
 );
 add('jeholopsyche', 'Tube fly', 5, 1, 'Recall your partner before the feeding strike.', 'drain', 'Daylight');
-add('cascoplecia', 'Unicorn fly', 5, 2, 'Dodge the first horn. Save guard for the second.', 'rush', 'Storm');
+add('cascoplecia', 'Unicorn fly', 5, 2, 'Sidestep the dive. Guard your partner from the second horn.', 'rush', 'Storm');
 add('marrella', 'Lace crab', 6, 0, 'Keep moving until the wake clears.', 'pull');
 add('wiwaxia', 'Scale slug', 6, 1, 'Red spines mark the edge of a poison patch.', 'venom', 'Low tide');
 add('tokummia', 'Tin clam', 6, 1, 'The shell snaps shut around both of you. Spread out.', 'cloud', 'High tide');
-add('aegirocassis', 'Sieve giant', 6, 2, 'Two broad feeding sweeps. Run across the current.', 'pull', 'Low tide');
+add('aegirocassis', 'Sieve giant', 6, 2, 'Run across its feeding current, then get away from its mouth.', 'pull', 'Low tide');
 add('rhyniella', 'Flint springtail', 7, 0, 'The tail folds flat before it springs.', 'rush');
 add('mazoscolopendra', 'Coal centipede', 7, 1, 'Avoid the jaws. Venom follows the bite.', 'venom', 'After dark');
 add(
@@ -63,7 +63,7 @@ add(
   'pull',
   'Clear skies'
 );
-add('gigatitan', 'Titan hopper', 7, 2, 'Guard the first leap. Dodge the landing.', 'rush', 'Time fracture');
+add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Time fracture');
 export const materials = ['wood', 'stone', 'resin', 'scrap'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Calibrate the field jar · 2 slots' },
@@ -79,13 +79,19 @@ export const furniture = {
   fence: [1, 1.4, 1],
   bench: [2, 1.5, 2],
   trophy: [2, 1, 2],
-  pen: [3, 2.6, 3],
+  pen: [1, 2.6, 3],
   cabin: [3, 3.1, 5],
   dish: [3, 1.5, 2],
   chair: [4, 1, 1],
   photo: [2, 1, 1],
   plate: [2, 1, 2],
   jaw: [2, 1, 2],
+  path: [1, 1.2, 1],
+  stove: [1, 1.1, 2],
+  awning: [2, 2.5, 2],
+  hammock: [2, 2.3, 2],
+  station: [3, 1.4, 3],
+  beacon: [4, 1, 3],
 };
 export const cards = [
   'AUG 3, 1994 · County inspection. One left boot reported missing. Right boot declines to comment.',

@@ -1,7 +1,7 @@
 // Briar Isle's atmospheric sky, instanced foliage and faceted ground, rebuilt in
 // world-space cells. Only the neighbourhood around a miner is generated.
 import * as T from 'three';
-import { height, region, CORE_LIMIT, LIMIT, MAX_WADE, TERRAIN_STEP, randomStream, trees, rocks } from '../../../server/valley/land.js';
+import { height, region, CORE_LIMIT, LIMIT, MAX_WADE, TERRAIN_STEP, randomStream, trees, rocks, plots } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
 import { volcano } from './volcano.js';
 import { tempest } from './tempest.js';
@@ -12,10 +12,13 @@ const { sin, cos, PI, min, max, abs, hypot, floor } = Math;
 const V = T.Vector3;
 const tau = PI * 2;
 const polar = (a, r, y) => new V(sin(a) * r, y, cos(a) * r);
-const campRoad = (x, z) => {
-  const d = hypot(x, z);
-  return min(abs(d - 19), abs(d - 49), abs(x), abs(z), abs(abs(x) - abs(z)) / 1.414);
-};
+// Each site faces the plaza. Dirt spurs meet the ring and fade into the tent pads.
+function campRoad(x, z) {
+  const u = abs(x), v = abs(z);
+  return min(abs(hypot(x, z) - 19), u, v,
+    hypot(u - 16, max(0, v - 35)), hypot(v - 16, max(0, u - 46)));
+}
+const plotGround = (x, z) => plots.some(p => abs(x - p.x) <= 14 && abs(z - p.z) <= 14);
 
 function atmosphere(scene) {
   const sun = new T.DirectionalLight(0xffe6b5, 2.14);
@@ -385,6 +388,7 @@ function groundCell(cx, cz) {
     }
     if (d < 96) {
       tint.lerp(mix.setHex(0x80b74d), min(1, (96 - d) * 0.047));
+      if (plotGround(x, z)) tint.lerp(mix.setHex(0xbe9657), 0.49 + noise * 0.19);
       const path = max(0, min(1, (3 + noise * 0.48 - campRoad(x, z)) / 1.9, (92 - d) / 17));
       tint.lerp(mix.setHex(0xd4ab68), max(path, min(1, max(0, (12.1 - d) * 0.43))));
     }
@@ -787,7 +791,8 @@ function scatter(a, b) {
     const px = 12 * (a + rng()), pz = 12 * (b + rng()), n = rng(), size = 0.54 + rng() * 0.8;
 
     const radius = hypot(px, pz);
-    if (radius < 72 && (campRoad(px, pz) < 2.4 || radius < 10.9)) continue;
+    if (radius < 72 && (plotGround(px, pz) || campRoad(px, pz) < 2.4 || radius < 10.9 ||
+      (abs(abs(px) - 12) < 3.8 && abs(pz - 11) < 3.6))) continue;
     const h = height(px, pz), area = region(px, pz);
     const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
     const camp = radius < 75;

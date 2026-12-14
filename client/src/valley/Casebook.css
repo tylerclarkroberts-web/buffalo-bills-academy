@@ -1,0 +1,60 @@
+.ev-casebook {
+  margin-block: 24px;
+  padding-left: 16px;
+  border-left: 3px solid #b6abff;
+}
+.ev-casebook summary {
+  color: #d8d2ff;
+  cursor: pointer;
+  padding: 12px 0;
+}
+.ev-casebook summary:focus-visible {
+  outline: 2px solid var(--paper);
+}
+.ev-casebook details div {
+  margin: 12px 0;
+}
+.ev-casebook details p {
+  margin: 2px 0;
+}
+.ev-case-caption {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: linear-gradient(transparent, #051816ed 36%);
+  padding: 58px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  color: white;
+  font-size: clamp(15px, 1.5vw, 19px);
+  pointer-events: none;
+}
+.ev-case-caption > div {
+  max-width: 36em;
+  text-shadow: 0 1px 4px #000;
+}
+.ev-case-caption strong {
+  display: block;
+  color: var(--brass);
+  font: bold 0.84em/1.6 monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+.ev-case-caption button {
+  pointer-events: auto;
+}
+.ev:has(.ev-case-caption)
+  :is(.ev-guide, .ev-toast, .ev-status, .ev-stick, .ev-target, .ev-actions, .ev-hint, .ev-run, .ev-name) {
+  visibility: hidden;
+}
+@media (max-width: 550px), (max-height: 460px) {
+  .ev-case-caption {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .ev-case-caption kbd {
+    display: none;
+  }
+}

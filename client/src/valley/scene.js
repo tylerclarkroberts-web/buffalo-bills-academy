@@ -3,8 +3,10 @@ import { height, blocked, deepWater, waterLevel, surface } from '../../../server
 import { species } from '../../../server/valley/catalog.js';
 import { makeLandscape } from './landscape.js';
 import { makeArrival } from './arrival.js';
+import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
+import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
 
 const { abs, atan2, cos, exp, hypot, max, min, PI, sin } = Math;
@@ -18,6 +20,7 @@ const warnColors = {
   venom: 0xe341a3,
   pull: 0xe9511d,
   rush: 0xff4434,
+  leap: 0xff5b15,
   drain: 0xdc2349,
   rewind: 0xac63ff,
 };
@@ -215,8 +218,10 @@ export function createScene(canvas) {
   const floor = (x, z) => surface(x, z, sea);
   const land = makeLandscape(scene),
     camp = makeCamp(scene),
+    mystery = makeMystery(scene),
     marks = indicators(scene, floor),
-    fx = effects(scene, floor);
+    fx = effects(scene, floor),
+    encounters = makeEncounters(scene, floor, marks, fx);
   const actors = new Map(),
     targets = new Map(),
     carryCatch = fieldJar(scene);
@@ -271,7 +276,9 @@ export function createScene(canvas) {
     time = 0,
     elapsed = 0,
     frames = 0,
-    low = small;
+    low = small,
+    quality,
+    boomLength;
   let width = 0,
     tall = 0,
     scale = small ? 0.96 : min(devicePixelRatio, 1.32);
@@ -294,6 +301,9 @@ export function createScene(canvas) {
       p.style?.botched,
       p.style?.variety?.seed,
       p.style?.bugskin?.id,
+      p.specimen?.scale,
+      p.specimen?.mark,
+      p.specimen?.tint,
     ].join('/');
     let a = actors.get(p.id);
     if (!a || a.key !== key) {
@@ -326,7 +336,8 @@ export function createScene(canvas) {
       // Interpolate the actual world elevation with X/Z at packet cadence.
       // New arrivals and teleports appear at their correct height immediately.
       a.left = !a.frame || distance(point, p) > 6 ? 0 : 0.105;
-      a.y = a.airborne && !carrier && Number.isFinite(p.altitude) ? floor(p.x, p.z) + p.altitude : null;
+      const aloft = a.airborne || p.aim?.move === 'leap';
+      a.y = aloft && !carrier && Number.isFinite(p.altitude) ? floor(p.x, p.z) + p.altitude : null;
       a.x = p.x;
       a.z = p.z;
       if (self && p.speed > 0 && !p.dodge) {
@@ -427,6 +438,19 @@ export function createScene(canvas) {
     const me = s?.players?.find((p) => p.id === s.me);
     if (!me) return;
     sea = s.sea || 0;
+    if (quality !== (view.quality || 'auto')) {
+      quality = view.quality || 'auto';
+      low = quality === 'low' || (quality === 'auto' && small);
+      scale =
+        quality === 'low'
+          ? 0.72
+          : quality === 'high'
+            ? min(devicePixelRatio, 1.65)
+            : small
+              ? 0.96
+              : min(devicePixelRatio, 1.32);
+      fit();
+    }
     if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
@@ -449,6 +473,7 @@ export function createScene(canvas) {
       } else if (p.partner.hp > 0) targets.get(p.partner.id).owner = p.id;
     }
     bootPin.visible = beam.visible = false;
+    encounters.begin(s, actors, time, reduced);
     for (const w of s.wilds) {
       if (distance(me, w) > (low ? 72 : 101) && !w.boot && w.id !== target) continue;
       const a = actor(w, 'wild', dt, reduced, false);
@@ -464,20 +489,33 @@ export function createScene(canvas) {
         beam.position.y += top / 2;
         beam.scale.y = top;
       }
-      if (w.aim) {
-        const { x, z, r } = w.aim;
-        const col = warnColors[species[w.species]?.pattern] || 0xff4434;
-        marks.ring(x, z, r, 0.18, col);
-        marks.ring(x, z, r, r, col, 0.16 + w.wind * 0.17);
-        marks.ring(x, z, max(0.17, r * w.wind), 0.1, 0xfff4bb, 0.95);
-      }
+      encounters.draw(w, a, me, time, dt, reduced, warnColors[species[w.species]?.pattern] || 0xff4434);
       if (w.ready || w.exposed > s.time) {
         marks.ring(w.x, w.z, a.radius * 1.45, w.ready ? 0.21 : 0.091, w.ready ? 0x5eff99 : 0x6becfa);
       }
     }
     for (const h of s.plots) {
-      if (h.display)
-        actor({ ...h.display, x: h.x + 3.5, z: h.z, yaw: 0.14, id: 'display:' + h.id }, 'display', dt, reduced, false);
+      if (!h.exhibits?.length || (distance(h, me) > (low ? 48 : 82) && h.id !== me.id)) continue;
+      const pens = h.layout.filter((o) => o.kind === 'pen');
+      h.exhibits.forEach((bug, i) => {
+        const pen = pens[i] || { x: h.x + 3.6, z: h.z + 1.2 };
+        const phase = i * 2.7 + (h.slot || 0) * 1.73 + (reduced ? 0 : time * 0.65);
+        const r = pens.length ? 0.64 : 0.88;
+        actor(
+          {
+            ...bug,
+            exhibit: true,
+            x: pen.x + r * sin(phase),
+            z: pen.z + r * cos(phase),
+            yaw: PI / 2 - phase,
+            id: 'display:' + h.id + ':' + i,
+          },
+          'display',
+          dt,
+          reduced,
+          false
+        );
+      });
     }
     for (const n of s.nodes) {
       if (n.kind === 'nest') continue;
@@ -487,11 +525,12 @@ export function createScene(canvas) {
         continue;
       }
       if (distance(me, n) > (n.kind === 'gate' ? 110 : 71)) continue;
-      const point = new V(n.x, floor(n.x, n.z), n.z);
+      const point = new V(n.x, floor(n.x, n.z), n.kind === 'case' ? n.z - 1.4 : n.z);
       targets.set(n.id, {
         point,
-        radius: n.kind === 'gate' ? 2.8 : 0.89,
-        height: n.kind === 'gate' ? 5.1 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
+        radius: n.kind === 'case' ? 1.3 : n.kind === 'gate' ? 2.8 : 0.89,
+        height:
+          n.kind === 'case' ? 2.8 : n.kind === 'gate' ? 5.1 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
         kind: 'node',
       });
       if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign')
@@ -526,7 +565,7 @@ export function createScene(canvas) {
     minerPoint.copy(body);
     minerPoint.y += 1.02;
     center.copy(body);
-    const aimHeight = body.y + 1.35 + (me.depth || 0) * 0.51;
+    const aimHeight = body.y + 1.35 + (me.depth || 0) * 0.51 - (me.gesture === 'sit' ? 0.58 : 0);
     eyeLevel =
       eyeLevel === null || abs(aimHeight - eyeLevel) > 2.5
         ? aimHeight
@@ -544,6 +583,10 @@ export function createScene(canvas) {
         break;
       }
     }
+    // Retract immediately at the near bank, then ease back out over the water.
+    boomLength =
+      reduced || boomLength == null ? reach : min(reach, boomLength + (reach - boomLength) * (1 - exp(-dt * 7)));
+    reach = boomLength;
     camera.position.copy(center).addScaledVector(axis, reach);
     camera.position.y = max(
       camera.position.y,
@@ -588,6 +631,31 @@ export function createScene(canvas) {
         arrival = null;
       }
     }
+    const prize = view.homecoming && actors.get('display:' + me.id + ':0');
+    if (prize && !film) {
+      const arc = 0.52 - view.homecoming * 0.48;
+      prize.mesh.rotation.y = arc - 0.39;
+      center.copy(prize.mesh.position);
+      center.y += prize.height * 0.5;
+      const boom = max(3.8, 3.6 * prize.height, 2.45 / camera.aspect);
+      camera.position.set(
+        center.x + sin(arc) * boom,
+        center.y + boom * (0.35 - view.homecoming * 0.14),
+        center.z + cos(arc) * boom
+      );
+      minerPoint.copy(center);
+      glow.position.copy(center);
+      glow.position.y += 1.4;
+      glow.intensity = 8;
+    }
+    mystery(s, view, dt, camera, center);
+    if (view.discovery) minerPoint.set(0, 10000, 0);
+    const hideActors = !!view.discovery || film?.shot === 'lift';
+    if (hideActors || !shadow.visible) {
+      for (const a of actors.values()) a.mesh.visible = !hideActors;
+      shadow.visible = !hideActors;
+      if (hideActors) bootPin.visible = beam.visible = false;
+    }
     camera.lookAt(center);
     camera.updateMatrixWorld();
     elapsed += dt;
@@ -597,8 +665,8 @@ export function createScene(canvas) {
       canvas.dataset.fps = String(Math.round(fps));
       canvas.dataset.draws = String(renderer.info.render.calls);
       const next = fps < 27 ? max(0.61, scale - 0.12) : fps > 54 ? min(small ? 1.14 : 1.32, scale + 0.07) : scale;
-      low = small || next < 0.85;
-      if (next !== scale) {
+      if (quality === 'auto') low = small || next < 0.85;
+      if (quality === 'auto' && next !== scale) {
         scale = next;
         fit();
       }
