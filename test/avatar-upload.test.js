@@ -23,7 +23,7 @@ function renderedHead() {
 
 async function fixture(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-avatar-'));
-  const { app, service, shutdown } = createApp({ dataDir, devLogin: true, env: {} });
+  const { app, service, shutdown } = createApp({ dataDir, devLogin: true, env: { MINE_TRAINING: '0' } });
   const server = app.listen(0); await new Promise((r) => server.once('listening', r));
   t.after(() => { server.close(); shutdown(); fs.rmSync(dataDir, { recursive: true, force: true }); });
   const base = 'http://127.0.0.1:' + server.address().port;

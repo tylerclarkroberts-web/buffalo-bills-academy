@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { validCells } from './engine/maze.js';
 import { shiftMaze } from './engine/mine-tiers.js';
+import { trainingTripOf } from './engine/training-shaft.js';
 import { mineDay } from './engine/daily-maze.js';
 import { MAX_SHIFT_MS } from './mines.js';
 import { RUN_SPEED } from './engine/mine-movement.js';
@@ -93,13 +94,14 @@ export class Pvp {
   // ----- who is where -----
   maze(shift) {
     const cells = validCells(shift.cells) ? shift.cells : 7;
-    return this.mazeAt(`${shift.seed}:${cells}:${shift.tier || 0}`); // the tier's cave-ins are rock here too
+    // A training shaft has its own seed and its own tunnels: a key nobody else's shift can share.
+    return this.mazeAt(`${shift.seed}:${cells}:${shift.tier || 0}${trainingTripOf(shift) ? ':' + shift.training : ''}`); // the tier's cave-ins are rock here too
   }
   mazeAt(key) {
     let m = this.mazes.get(key);
     if (!m) {
-      const [seed, cells, tier] = key.split(':').map(Number);
-      m = shiftMaze({ seed, cells, tier }); this.mazes.set(key, m);
+      const [seed, cells, tier, training] = key.split(':').map(Number);
+      m = shiftMaze({ seed, cells, tier, training }); this.mazes.set(key, m);
       if (this.mazes.size > 8) this.mazes.delete(this.mazes.keys().next().value);
     }
     return { key, grid: m.grid, start: m.start };
