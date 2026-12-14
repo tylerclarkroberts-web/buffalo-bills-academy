@@ -1,3 +1,4 @@
+import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { Casebook } from './Casebook.jsx';
 import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
 import React, { useState } from 'react';
@@ -375,7 +376,8 @@ function Builder({ s, place, preview, send }) {
 const supplies = (bag) => materials.map((k) => bag[k] + ' ' + k).join(' · ');
 
 const totalSpecies = Object.keys(species).length;
-function Jar({ s }) {
+function Jar({ s, send }) {
+  const choices = JAR_IDS.filter((id) => s.jarStock[id] > 0);
   const h = s.home;
   const census = requestedTag(h);
   const who = h.pin || 'hallucinochrysa';
@@ -384,7 +386,7 @@ function Jar({ s }) {
   return (
     <div className="ev-research">
       <div>
-        <b>{!h.book.length ? 'First field jar' : h.pin ? species[who].name : 'Common jar'}</b>
+        <b>{!h.book.length ? 'First catch · charge' : h.pin ? species[who].name : 'Common catch · charge'}</b>
         <strong>
           {value} / {goal}
         </strong>
@@ -396,6 +398,30 @@ function Jar({ s }) {
         {h.charge} saved · {s.charge} loose{spent(s.haul) > 0 ? ' · ' + spent(s.haul) + ' reserved for catches' : ''}
         {s.fresh > 0 ? ' · 2× on a fresh scent' : ''}
       </small>
+      {choices.length ? (
+        <div className="ev-index">
+          <label>
+            Next jar
+            <select value={s.nextJar || ''} onChange={(e) => send({ act: 'chooseJar', kind: e.target.value })}>
+              {choices.length === 1 && choices[0] === 'jar-velvet' && <option value="">Save the bag</option>}
+              {choices.map((id) => (
+                <option key={id} value={id}>
+                  {JAR_TIERS[id].short} ×{s.jarStock[id]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            {s.nextJar === 'jar-velvet'
+              ? 'Next attempt only · skips timing, still needs every seal.'
+              : !s.nextJar
+                ? 'Choose the bag to use it, or buy jars at the General Store.'
+                : 'One jar covers all seals. Miss and it’s gone.'}
+          </small>
+        </div>
+      ) : (
+        <p>No spare jars. Stock up at the General Store.</p>
+      )}
       {!h.book.length && (
         <>
           <p className="ev-tasks">
@@ -406,8 +432,7 @@ function Jar({ s }) {
             ))}
           </p>
           <p>
-            Wear a bug down. Within 7 m, tag on green and let it go. Once the jar is ready, the same move catches a
-            common bug.
+            Wear a bug down. Within 7 m, tag on green for free. Save your jars for live catches.
           </p>
         </>
       )}
@@ -443,7 +468,7 @@ function Journal({ s, send, inspect, onClose }) {
       <h2>
         Field journal · {h.book.length}/{totalSpecies}
       </h2>
-      <Jar s={s} />
+      <Jar s={s} send={send} />
       <Casebook {...{ s, send, onClose }} />
       <section>
         <div className="ev-index">
@@ -715,7 +740,7 @@ export function Details({
               <p>{supplies(h.stock)}</p>
               {panel === 'stove' && <Cookfire {...{ s, send }} />}
               <ReturnSlip trip={h.lastTrip} />
-              <Jar s={s} />
+              <Jar s={s} send={send} />
               {u && (
                 <section>
                   <h3>Next · {u.name}</h3>
@@ -902,7 +927,8 @@ export function Details({
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on
                 green. In shallow water, dodge late. For tougher bugs, track signs in the Log and land several seals. A
-                miss breaks the seals. Walk back inside the camp ring to bank everything.
+                miss breaks the seals. Tagging is free. Each catch attempt spends one General Store jar, even on a miss.
+                Choose your next jar in the Log. Walk back inside the camp ring to bank everything.
               </p>
               <p>
                 Rivals can contest one claim. Protect your partner for 45 seconds or knock theirs out. Only wildlife

@@ -95,7 +95,8 @@ export class Expedition {
         // leaves the canister loaded, safe to send again after reconnecting.
         this.save();
         return service.accounts.recordAcidShipment(store.players[id], cargo.id, acidCart.value);
-      }
+      },
+      service.shop
     );
     if (!this.open || (!existing && !this.gate.public)) return;
     if (this.gate.public) {
@@ -298,6 +299,9 @@ export class Expedition {
               return;
             }
             world.action(p, msg);
+            // Checkpoint the spent jar and its outcome before another message
+            // or inventory read can settle the pending shop debit.
+            if (msg?.act === 'capture' && world.dirty) this.save();
           } catch (e) {
             console.error('Expedition action failed', e);
             ws.close(1011, 'Action interrupted. Rejoin to check your pack.');

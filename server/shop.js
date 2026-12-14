@@ -55,7 +55,7 @@ export class Shop {
     this.doc.inv ||= {}; this.doc.unique ||= {}; this.doc.tablesOff ||= {}; this.doc.smokes ||= {}; this.doc.smokeOff ||= {};
     this.migrate();
     if (shaft13Open) this.refundShaft13();
-    for (const pid of Object.keys(this.doc.inv)) this.settleJar(pid);
+    for (const pid of Object.keys(this.doc.inv)) this.settleJar(pid, true);
     this.gags = new Map(); // table code -> recent gag events (memory only; they're gone in seconds anyway)
     this.gagLog = new Map();
     this.showAt = new Map(); // table code -> when its last spectacle played (memory only, like the gag rate limits)
@@ -249,12 +249,17 @@ export class Shop {
     const doc = { ...this.doc, inv: { ...this.doc.inv, [pid]: next } };
     this.store.saveDoc('shop', doc); this.doc = doc;
   }
-  /** If a winning throw stopped between shop and barn writes, only the fight that actually caught the bug pays. */
-  settleJar(pid) {
+  /** Recover an interrupted throw against its Barn catch or Shaft 13 attempt receipt. */
+  settleJar(pid, startup = false) {
     const iv = this.doc.inv[pid], pending = iv?.pendingJar;
     if (!pending) return;
     const item = pending.item || 'jar';
-    const refund = this.barn.wildCaught(pending.wildId, pending.battleId) ? 0 : 1;
+    // Valley attempts pay even on a miss. Only a process interruption
+    // before the valley checkpoint can leave the debit without its receipt.
+    const paid = pending.valley
+      ? !startup || this.store.loadDoc('valley', null)?.profiles?.[pid]?.lastJar === pending.valley
+      : this.barn.wildCaught(pending.wildId, pending.battleId);
+    const refund = paid ? 0 : 1;
     this.writeJars(pid, (iv.own?.[item] || 0) + refund, null, item);
   }
   takeJar(pid, pending, jarId = null) {

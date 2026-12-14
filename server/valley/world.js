@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { mineDay } from '../engine/daily-maze.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
+import { JAR_IDS, JAR_TIERS } from '../engine/jars.js';
 import { isShinySeed } from '../engine/shiny.js';
 import {
   species,
@@ -377,7 +378,8 @@ function matchPartner(w, partner) {
 }
 
 export class World {
-  constructor(doc, now, bank, sift, ship) {
+  constructor(doc, now, bank, sift, ship, shop) {
+    this.shop = shop;
     this.ship = ship;
     this.sift = sift;
     this.doc = doc;
@@ -438,6 +440,8 @@ export class World {
       }
     }
     for (const w of doc.wilds) {
+      // Earlier versions could leave a partially sealed animal without a paid jar.
+      if (w.seals && !JAR_IDS.includes(w.jar)) w.seals = 0;
       if (!w.home) continue;
       w.specimen ??= individual(w.species, w.epoch + w.id + w.cycle);
       // Upgrade existing claims once, retaining the fraction of health left.
@@ -491,7 +495,7 @@ export class World {
       const boot = this.wilds.find((w) => w.id === 'hallucinochrysa-0');
       if (boot && !boot.owner && !boot.hidden && !(boot.respawn > this.t))
         say(p, 'The inspector saw a boot walking north. Follow it.', this.t);
-      else say(p, 'Tag three different species. Open Log for your first jar.', this.t);
+      else say(p, 'Tag three different species. Open Log for your first catch.', this.t);
     } else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
     h.site = p.slot = slot;
     p.off = null;
@@ -589,6 +593,7 @@ export class World {
       shiny: isShinySeed(seed),
       specimen: individual(w.species, seed),
       seals: 0,
+      jar: null,
       cooldown: this.t + 1,
       attack: 0,
       hurt: 0,
@@ -639,6 +644,7 @@ export class World {
     w.hp = w.maxHp = wildHealth(w);
     w.ready = 0;
     w.seals = 0;
+    w.jar = null;
     if (species[w.species].rank >= 2) {
       w.phase = w.exposed = w.attack = 0;
       if (w.species === 'gigatitan') w.altitude = undefined;
@@ -681,6 +687,7 @@ export class World {
       const previousMax = w.maxHp;
       matchPartner(w, winner.partner);
       w.seals = 0;
+      w.jar = null;
       // A stronger challenger cannot cash in a weaker partner's open seal.
       if (w.maxHp > previousMax && w.ready) {
         w.ready = w.exposed = 0;
@@ -760,6 +767,12 @@ export class World {
         say(q, message, this.t);
       }
   }
+  jarStock(p) {
+    const stock = this.shop?.jarsByKind(p.id) || {};
+    // As in the mines, prefer Tupperware. Never auto-spend a trophy bag.
+    const next = [p.jarChoice, 'jar', 'jar-mayo', 'jar-shopvac'].find((id) => stock[id] > 0);
+    return { jarStock: stock, nextJar: next || null, jars: JAR_IDS.reduce((n, id) => n + (stock[id] || 0), 0) };
+  }
   action(p, m) {
     if (!p || !m || typeof m !== 'object' || typeof m.act !== 'string') return;
     if ([m.id, m.kind, m.species].some((x) => x != null && typeof x !== 'string')) return;
@@ -797,6 +810,11 @@ export class World {
         p.input && p.input.until >= t && Math.hypot(p.input.x, p.input.z) > 0.1
           ? point(p.input)
           : { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+      return;
+    }
+    if (m.act === 'chooseJar') {
+      if (m.kind === '') delete p.jarChoice;
+      else if (JAR_IDS.includes(m.kind) && this.shop?.jars(p.id, m.kind)) p.jarChoice = m.kind;
       return;
     }
     if (m.act === 'inspect') {
@@ -894,6 +912,7 @@ export class World {
     }
     if (p.duel) return;
     if ((m.act === 'capture' || m.act === 'tag') && w && w.owner === p.id) {
+      if (m.id != null && m.id !== w.id) return;
       const id = w.species;
       const tag = m.act === 'tag';
       if (tag && w.seals) return note('Finish sealing or walk away.');
@@ -906,10 +925,25 @@ export class World {
       if (distance(p, w) > 7 || !clearLine(p, w, this.sky.sea)) return note('Get within 7 m with a clear path.');
       if (!w.ready) return note('Break its defense first.');
       if (w.altitude > 0.15) return note('Wait for it to land.');
+      // An attempt begins at the first legal press, before timing is judged.
+      // The same jar holds every band until this attempt breaks or succeeds.
+      if (!tag && !(w.seals && w.jar)) {
+        const { nextJar, jars } = this.jarStock(p);
+        if (!nextJar) return note(jars ? 'Choose the Velvet Bag in Log.' : 'No jars. Stock up at the General Store.');
+        if (m.jar != null && m.jar !== nextJar) return note('Jar changed. Check the Log.');
+        const receipt = randomUUID();
+        if (!this.shop.takeJar(p.id, { valley: receipt }, nextJar)) return note('No jars. Stock up at the General Store.');
+        h.lastJar = receipt;
+        w.jar = nextJar;
+        if (JAR_TIERS[nextJar].master) delete p.jarChoice;
+        this.dirty = true;
+      }
       // Seal on the middle of the pulse. Allow for a snapshot in flight.
       const phase = (w.window - w.ready) % 1.6;
-      if (Math.abs(phase - 0.84) > sealWidth(id, h.tier, h)) {
+      if ((tag || !JAR_TIERS[w.jar]?.master) && Math.abs(phase - 0.84) > sealWidth(id, h.tier, h)) {
+        this.dirty = true;
         w.seals = 0;
+        w.jar = null;
         w.ready = 0;
         w.exposed = 0;
         w.hp = Math.ceil(w.maxHp * 0.45);
@@ -1243,7 +1277,9 @@ export class World {
         target.ready = target.window = 4.8 + (h.tier - 1) * 0.55;
         target.aim = null;
         target.wind = 0;
-        say(p, requirement(h, p, target.species) ? 'Within 7 m · tag on green!' : 'Within 7 m · seal on green!', t);
+        const hint = target.seals ? 'Keep sealing with the same jar' :
+          requirement(h, p, target.species) ? 'Tag on green' : 'One jar per catch attempt';
+        say(p, 'Within 7 m · ' + hint, t);
       }
     }
   }
@@ -1365,6 +1401,7 @@ export class World {
       if (!w.contest || w.contest.start > t) w.ready = Math.max(0, w.ready - STEP);
       if (w.ready <= 0) {
         w.seals = 0;
+        w.jar = null;
         w.hp = Math.ceil(w.maxHp * 0.45);
         w.cooldown = t + 0.6;
       } else if (!w.contest || w.contest.start > t) return;
@@ -1647,6 +1684,7 @@ export class World {
         yaw,
         specimen: d <= 18 ? w.specimen : appearance(w.specimen),
         seals: w.seals || 0,
+        jar: owner === p.id && w.seals ? w.jar : undefined,
         encounter: encounterState(w, this.t, this.sky.night),
         interaction: this.ecology.sightings.view(w, this.t),
         behavior: w.behavior,
@@ -1694,6 +1732,7 @@ export class World {
       nodes,
       wilds,
       home: h,
+      ...this.jarStock(p),
       meal: p.meal > this.t ? p.meal : undefined,
       guide: h.waypoint || caseGuide(h) || freight || guideFor(h, p, this.wilds, this.sites, this.supplies, this.t, this.sky.sea),
       acid: p.acid,

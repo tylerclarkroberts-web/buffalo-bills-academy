@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { fieldJars } from './support/field-jars.js';
 import assert from 'node:assert/strict';
 import { newWorld, World } from '../server/valley/world.js';
 import { flightProfile, patrol, wildFlight, beforeFlight } from '../server/valley/flight.js';
@@ -100,6 +101,7 @@ test('a grounded partner has to wait for the dive, then the miner can tag or sea
     const { world, p, bug, act, step } = encounter('lamprima');
     const h = world.profile(p);
     if (finish === 'capture') {
+      fieldJars(world, p, 1);
       h.book.push('isotelus');
       h.charge = price(h, bug.species);
     }

@@ -275,6 +275,31 @@ test('a duel requires consent and restores partner health, then a wild hunt can 
   assert.deepEqual([p.haul, q.haul], [[], []]);
 });
 
+test('restart settles a pending field jar against the attempt receipt, including a missed seal', async t => {
+  const a = await setup(t);
+  const { id } = await a.login('Jarrett');
+  const p = a.world.connect(id, 'Jarrett', { species: 'lamprima', level: 8, bornAt: a.barn.doc.pens[id].bornAt });
+  const w = a.world.wilds.find(b => b.id === 'hallucinochrysa-0');
+  a.world.spawn(w);
+  Object.assign(a.world.profile(p), { book: [w.species], charge: 999 });
+  Object.assign(p, { x: w.x, z: w.z, safe: false, hunt: w.id });
+  Object.assign(w, { owner: p.id, ready: 4, window: 4 });
+  const shop = a.service.shop;
+  shop.grantItem(id, 'jar-mayo', 2);
+  a.world.action(p, { act: 'capture', id: w.id });
+  assert.equal(w.ready, 0, 'missed on purpose');
+  assert.ok(shop.doc.inv[id].pendingJar.valley);
+  await a.restart(structuredClone(a.world.doc));
+  assert.equal(a.service.shop.jars(id, 'jar-mayo'), 1, 'a saved miss still costs a jar');
+  const before = structuredClone(a.world.doc);
+  assert.ok(a.service.shop.takeJar(id, { valley: randomUUID() }, 'jar-mayo'));
+  await a.restart(before);
+  assert.equal(a.service.shop.jars(id, 'jar-mayo'), 1, 'restore the exact tier when the valley write never happened');
+  assert.equal(a.service.shop.jars(id, 'jar'), 0);
+  await a.restart();
+  assert.equal(a.service.shop.jars(id), 1, 'no second refund');
+});
+
 test('only returning to camp deposits a live catch, once across a restart between the Barn and valley writes', async t => {
   const a = await setup(t), miner = await a.login('Ada'), socket = await miner.join();
   await socket.read();
@@ -293,8 +318,22 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   await finishSwing(a.clock, socket, p, w);
   await socket.read(s => s.hunt === w.id && s.wilds.some(v => v.id === w.id && v.ready));
   w.ready = w.window - 0.8;
-  socket.send({ act: 'capture', id: w.id });
+  socket.send({ act: 'capture', id: w.id, jars: 99, jar: 'jar', seals: 3 });
+  const empty = await socket.read(s => /General Store/.test(s.notice));
+  assert.equal(empty.jars, 0);
+  assert.equal(empty.haul.length, 0);
+  assert.equal(w.seals, 0);
+  assert.equal(w.owner, miner.id);
+  assert.ok(w.ready > 0, 'no attempt or damage to the opening without a jar');
+  assert.equal((await miner.post('/api/shop/buy', { id: 'jar-mayo' })).status, 200);
+  const restocked = await socket.read(s => s.jars === 1);
+  assert.equal(restocked.nextJar, 'jar-mayo');
+  assert.equal(restocked.jarStock['jar-mayo'], 1);
+  w.ready = w.window - 0.8;
+  socket.send({ act: 'capture', id: w.id, jar: 'jar-mayo' });
   const caught = await socket.read(s => s.haul.length === 1);
+  assert.equal(caught.jars, 0);
+  assert.equal(a.service.shop.jars(miner.id), 0);
   assert.equal(caught.haul[0].species, w.species);
   assert.equal(caught.haul[0].cost, firstJar);
   assert.equal(caught.haul[0].specimen.discoverer, 'Ada');
@@ -315,6 +354,7 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   const first = a.barn.bugs(miner.id)[1];
   assert.ok(first.shiny && first.valley && first.species === w.species);
   await a.restart(checkpoint);
+  assert.equal(a.service.shop.jars(miner.id), 0, 'the spent jar stays spent across deposit recovery');
   const kept = a.barn.bugs(miner.id);
   assert.deepEqual(kept.map(b => b.bornAt), [partner, first.bornAt]);
   assert.deepEqual(kept[1].specimen, caught.haul[0].specimen);

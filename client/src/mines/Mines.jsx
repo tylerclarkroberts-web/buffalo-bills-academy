@@ -633,6 +633,7 @@ function Intro({ me, loading, onStart, starting, office, onUnlock, onDescend, on
           : <>
             <button ref={lift} type="button" className="m-btn" disabled={starting} data-test="mine-shaft-13" onClick={onDescend}>↓ SHAFT 13 · THE EARLY SHIFT</button>
             {valley.shortcut && valley.eligible && <button className="m-link" disabled={starting} data-test="mine-valley-shortcut" onClick={onTravel}>DIRECT TO CAMP ►</button>}
+            {valley.eligible && p?.jars === 0 && <button className="m-link" onClick={() => navigate('/store')}>No jars · Buy at General Store ►</button>}
             {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
           </>}
       </div>}

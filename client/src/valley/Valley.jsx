@@ -4,6 +4,7 @@ import { reducedMotion } from '../themes/store.js';
 import { arrivalFrame, duration, impact, vista } from './arrival.js';
 import { createScene } from './scene.js';
 import { regions, region, distance, waterDepth } from '../../../server/valley/land.js';
+import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { species, capacity } from '../../../server/valley/catalog.js';
 import {
   balance,
@@ -406,9 +407,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       }
     }
     if (action === 'main') action = me.duel ? 'attack' : main;
-    if (action === 'tag' && (!caught || hunt.seals || (contest && contest.start <= s.time))) return;
-    if (action === 'capture' && hunt && requirement(s.home, s, hunt.species)) action = 'tag';
-    send({ act: action, id: target?.id });
+    if (action === 'capture' || action === 'tag') {
+      if (!caught || (contest && contest.start <= s.time) || remaining > 7 || hunt.altitude > 0.15) return;
+      if (action === 'capture' && needs) action = 'tag';
+      if (action === 'capture' ? !jar : hunt.seals) return;
+    }
+    send({ act: action, id: target?.id, ...(action === 'capture' && { jar }) });
     audio.cue(action === 'tag' ? 'tap' : action);
   };
   useEffect(() => {
@@ -657,6 +661,17 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const rival = contest && s.players.find((p) => p.id === (hunt.owner === s.me ? contest.id : hunt.owner));
   const here = s && (s.safe ? 'Base camp' : regions[region(me.x, me.z)]);
   const needs = wild && requirement(s.home, s, wild.id);
+  const jar = hunt?.jar || s?.nextJar;
+  const outOfJars = s?.jars ? 'Choose Velvet Bag in Log' : 'No jars · General Store';
+  const tagOnly = needs || !jar;
+  const velvet = !tagOnly && JAR_TIERS[jar].master;
+  const sealHint = needs
+    ? 'Tag on green · ' + needs
+    : !jar
+      ? outOfJars
+      : velvet
+        ? 'Velvet Bag · Seal any time'
+        : JAR_TIERS[jar].short + ' · Seal on green';
   const seals = wild && sealsNeeded(wild.id);
   const objective = hunt?.species || s?.home.pin || wild?.id || 'hallucinochrysa';
   const guide = s?.guide;
@@ -854,9 +869,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 {me.sneaking ? ' · Quiet' : me.depth > 0.05 ? ' · Wading' : me.running ? ' · Running' : ''}
               </small>
               <small className="ev-jar">
-                Jar {balance(s.home, s)}/{price(s.home, objective)}
+                Charge {balance(s.home, s)}/{price(s.home, objective)}
                 {s.fresh > 0 ? ' · 2×' : ''}
               </small>
+              <small>{hunt?.jar ? JAR_TIERS[jar].short + ' in use' : 'Jars ' + s.jars}</small>
             </aside>
             {guide && !atCart && !!pet.hp && !hunt && !me.duel && !panel && (
               <button
@@ -921,22 +937,22 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         : target.encounter?.cue || flightHint
                           ? target.encounter?.cue || flightHint
                           : target.ready
-                            ? needs
-                              ? 'Tag on green · ' + needs
-                              : 'Seal on green · ' + (target.seals + 1) + '/' + seals
+                            ? sealHint
                             : target.owner
                               ? hunt
                                 ? target.exposed > s.time
                                   ? 'Exposed! Strike now'
                                   : needs
                                     ? 'Tag & release · ' + needs
-                                    : seals > 1
-                                      ? target.seals + '/' + seals + ' seals'
-                                      : 'Your claim'
+                                    : !jar
+                                      ? outOfJars
+                                      : seals > 1
+                                        ? target.seals + '/' + seals + ' seals'
+                                        : 'Your claim'
                                 : 'Claimed'
                               : target.boot && !s.home.foundBoot
                                 ? 'A boot made of leaves? Inspect the lacewing.'
-                                : study || (needs ? 'Tag & release · ' + needs : wild.tell)}
+                                : study || (needs ? 'Tag & release · ' + needs : !jar ? outOfJars : wild.tell)}
                     </small>
                     {canInspect && (
                       <button className="ev-inspect" data-act="inspect" onClick={() => inspect(target)}>
@@ -961,7 +977,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 )}
                 {caught && (!contest || contest.start > s.time) && (
                   <div className={options.timing ? 'ev-pulse ev-large' : 'ev-pulse'} data-open={onBeat}>
-                    {options.timing && <span>{onBeat ? 'NOW' : 'Wait'}</span>}
+                    {options.timing && <span>{velvet ? (onBeat ? 'Tag now' : '') : onBeat ? 'NOW' : 'Wait'}</span>}
                     <i style={{ width: sealWidth(hunt.species, s.home.tier, s.home) * 125 + '%' }} />
                     <b style={{ left: pulse * 100 + '%' }} />
                   </div>
@@ -993,8 +1009,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         ? !s.home.tagged.length
                           ? guide?.label === 'Boot'
                             ? 'Follow the rails. Engage the walking boot, then tag on green.'
-                            : 'Tag three different species. Open Log for your first jar.'
-                          : requirement(s.home, s, 'hallucinochrysa') || 'Jar ready · bring a common bug home'
+                            : 'Tag three different species. Open Log for your first catch.'
+                          : requirement(s.home, s, 'hallucinochrysa') || (!jar ? outOfJars : 'Ready · bring a common bug home')
                         : null)}
               </div>
             )}
@@ -1048,7 +1064,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   )}
                   {me.duel && button('yield', 'Yield')}
                   {caught &&
-                    !needs &&
+                    !tagOnly &&
                     !hunt.seals &&
                     !contest &&
                     button('tag', 'Tag & release', 'G', false, remaining > 7 || hunt.altitude > 0.15)}
@@ -1060,9 +1076,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     (!me.duel || !s.target) &&
                     (caught && (!contest || contest.start > s.time)
                       ? button(
-                          needs ? 'tag' : 'capture',
-                          needs ? 'Tag & release' : seals > 1 ? 'Seal ' + (hunt.seals + 1) + '/' + seals : 'Catch',
-                          'C',
+                          tagOnly ? 'tag' : 'capture',
+                          tagOnly ? 'Tag & release' : seals > 1 ? 'Seal ' + (hunt.seals + 1) + '/' + seals : 'Catch',
+                          !needs && !jar ? 'G' : 'C',
                           true,
                           remaining > 7 || hunt.altitude > 0.15
                         )

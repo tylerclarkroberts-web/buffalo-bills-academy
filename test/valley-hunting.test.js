@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { fieldJars } from './support/field-jars.js';
 import assert from 'node:assert/strict';
 import { World, newWorld } from '../server/valley/world.js';
 import { lureSeconds, noteReward, price, recipes, sealWidth, studyTicks } from '../server/valley/research.js';
@@ -151,6 +152,7 @@ test('a timed guard or dodge earns an attack note that widens the actual seal wi
     h.charge = price(h, id);
     p.hunt = bug.id;
     Object.assign(bug, { x: 103, owner: p.id });
+    fieldJars(world, p, 2);
     const width = sealWidth(id, h.tier, h);
     function trySeal() {
       Object.assign(bug, { altitude: 0, window: 4.8, ready: 4.8 - (0.84 + width + 0.01) });

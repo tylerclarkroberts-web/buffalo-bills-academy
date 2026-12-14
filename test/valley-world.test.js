@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { fieldJars } from './support/field-jars.js';
 import assert from 'node:assert/strict';
 import { LEVEL_CAP, ROSTER } from '../server/engine/creatures.js';
 import { newWorld, World } from '../server/valley/world.js';
@@ -188,6 +189,7 @@ test('movement is limited by server ticks, stops on stale input and cannot bypas
 });
 test('a complete real-time hunt needs contact, an exposed opening and a timed seal before extraction', () => {
   const { w, p, act, at, step, bug, deposits } = fixture();
+  const shop = fieldJars(w, p, 2);
   const h = w.profile(p);
   Object.assign(h, {
     charge: firstJar,
@@ -206,12 +208,14 @@ test('a complete real-time hunt needs contact, an exposed opening and a timed se
   assert.equal(bug.owner, p.id);
   act('capture');
   assert.equal(p.haul.length, 0, 'bad timing');
+  assert.equal(shop.jars(p.id), 1, 'a mistimed attempt still uses a jar');
   for (let i = 0; i < 450 && !bug.ready; i++) step();
   assert.ok(bug.ready > 0);
   step(16);
   act('capture');
   act('capture');
   assert.equal(p.haul.length, 1);
+  assert.equal(shop.jars(p.id), 0);
   assert.equal(p.haul[0].species, bug.species);
   assert.equal(p.haul[0].cost, firstJar);
   assert.equal(h.charge, firstJar);
@@ -225,6 +229,82 @@ test('a complete real-time hunt needs contact, an exposed opening and a timed se
   assert.deepEqual(h.book, [bug.species]);
   assert.equal(h.charge, 0);
 });
+test('a jar stays in the store inventory until a real attempt, and tags never spend one', () => {
+  const { w, p, opening, act, bug } = fixture();
+  const shop = fieldJars(w, p, 1, 'jar-mayo');
+  Object.assign(w.profile(p), { book: [bug.species], charge: 999 });
+  opening(bug);
+  const ready = bug.ready;
+  act('capture', 'another-bug');
+  w.action(p, { act: 'capture', id: bug.id, jar: 'jar-velvet' });
+  const x = p.x;
+  p.x += 9;
+  act('capture');
+  p.x = x;
+  bug.altitude = 2;
+  act('capture');
+  delete bug.altitude;
+  p.haul = [{}, {}];
+  act('capture');
+  p.haul = [];
+  assert.equal(bug.ready, ready);
+  assert.equal(shop.jars(p.id), 1);
+  act('tag');
+  assert.ok(!p.hunt && !p.haul.length);
+  assert.equal(shop.jars(p.id), 1);
+});
+
+test('a failed multi-seal attempt cannot reuse a spent jar or let a rival inherit it', () => {
+  const { w, p, join, at, act, opening } = fixture();
+  const other = join('b');
+  const wild = w.wilds.find((v) => v.species === 'pulmonoscorpius');
+  for (const miner of [p, other]) {
+    Object.assign(w.profile(miner), { tier: 2, book: [wild.species], charge: 999 });
+  }
+  const shop = fieldJars(w, p, 2);
+  opening(wild);
+  act('capture', wild.id);
+  assert.equal(wild.seals, 1);
+  wild.ready = wild.window;
+  act('capture', wild.id);
+  assert.equal(shop.jars(p.id), 1);
+  assert.equal(wild.jar, null);
+  assert.equal(wild.seals, 0);
+  wild.ready = wild.window - 0.8;
+  act('capture', wild.id);
+  assert.equal(shop.jars(p.id), 0);
+  assert.equal(wild.seals, 1);
+  at(other, p.x, p.z);
+  act('contest', wild.id, other);
+  assert.ok(wild.contest);
+  w.resolve(wild, true);
+  assert.equal(wild.owner, other.id);
+  assert.equal(wild.seals, 0);
+  assert.equal(wild.jar, null);
+  wild.ready = wild.window - 0.8;
+  act('capture', wild.id, other);
+  assert.match(other.notice, /General Store/);
+  assert.equal(wild.seals, 0);
+});
+
+test('a Velvet Bag requires an explicit choice and covers timing for just one attempt', () => {
+  const { w, p, opening, act, bug } = fixture();
+  const shop = fieldJars(w, p, 2, 'jar-velvet');
+  Object.assign(w.profile(p), { book: [bug.species], charge: 999 });
+  opening(bug);
+  assert.equal(w.snapshot(p).nextJar, null);
+  act('capture');
+  assert.equal(shop.jars(p.id), 2);
+  assert.equal(p.haul.length, 0);
+  w.action(p, { act: 'chooseJar', kind: 'jar-velvet' });
+  assert.equal(w.snapshot(p).nextJar, 'jar-velvet');
+  bug.ready = bug.window;
+  act('capture');
+  assert.equal(p.haul.length, 1);
+  assert.equal(shop.jars(p.id), 1);
+  assert.equal(w.snapshot(p).nextJar, null);
+});
+
 test('tagging releases a living bug and calibrates the first jar without repeat awards', () => {
   const { w, p, at, act, opening, bug, step, deposits } = fixture();
   const h = w.profile(p);
@@ -265,7 +345,7 @@ test('tagging releases a living bug and calibrates the first jar without repeat 
   assert.equal(h.areas.length, 3);
   assert.equal(p.charge, 34);
   assert.equal(h.charge, 0);
-  assert.match(p.notice, new RegExp('Jar 34/' + firstJar));
+  assert.match(p.notice, new RegExp('Charge 34/' + firstJar));
   assert.deepEqual([h.book, p.haul, deposits], [[], [], []]);
 });
 
@@ -292,6 +372,7 @@ test('only valid pins reveal a trail, and anomaly tracking needs a tuned receive
 test('an uncommon hunt needs three personal trail signs, a counterattack and two distinct seals', () => {
   const { w, p, join, at, act, opening, step, deposits } = fixture();
   const h = w.profile(p), other = join('b');
+  const shop = fieldJars(w, p, 1, 'jar-shopvac');
   const wild = w.wilds.find((v) => v.species === 'pulmonoscorpius');
   const id = wild.species;
   Object.assign(h, { tier: 2, book: ['hallucinochrysa', 'isotelus', 'darwinylus'] });
@@ -300,6 +381,7 @@ test('an uncommon hunt needs three personal trail signs, a counterattack and two
   opening(wild);
   act('capture', wild.id);
   assert.match(p.notice, /0\/3 signs/);
+  assert.equal(shop.jars(p.id), 1, 'no fee before tracking is complete');
   at(p);
   step();
   assert.equal(p.hunt, null);
@@ -329,6 +411,8 @@ test('an uncommon hunt needs three personal trail signs, a counterattack and two
   act('capture', wild.id);
   act('capture', wild.id);
   assert.equal(wild.seals, 1);
+  assert.equal(shop.jars(p.id), 0);
+  assert.equal(w.snapshot(p).wilds.find((v) => v.id === wild.id).jar, 'jar-shopvac');
   assert.equal(wild.ready, 0);
   assert.equal(wild.owner, p.id);
   assert.equal(p.haul.length, 0);
@@ -340,6 +424,8 @@ test('an uncommon hunt needs three personal trail signs, a counterattack and two
   act('capture', wild.id);
   assert.equal(p.haul.length, 1);
   assert.equal(p.haul[0].cost, price(h, id));
+  assert.equal(shop.jars(p.id), 0, 'both seals shared the last jar');
+  assert.equal(wild.jar, null);
   assert.equal(balance(h, p), 0);
   assert.equal(h.pin, id);
   Object.assign(p, { x: 0, z: 8 });

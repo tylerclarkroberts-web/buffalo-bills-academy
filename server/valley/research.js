@@ -77,7 +77,7 @@ export function requirement(h, run, id) {
   const progress = trailSize(h, id);
   if (progress < signsNeeded(id)) return progress + '/' + signsNeeded(id) + ' signs · track in Log';
   const charge = balance(h, run);
-  if (charge < price(h, id)) return 'Jar ' + charge + '/' + price(h, id);
+  if (charge < price(h, id)) return 'Charge ' + charge + '/' + price(h, id);
   return '';
 }
 

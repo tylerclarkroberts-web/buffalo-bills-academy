@@ -202,7 +202,15 @@ async function play(width, height) {
       assert.ok(p().scan > world.t);
       await click('[data-act=journal]');
       await page.waitForSelector('.ev-page');
+      await page.waitForSelector('.ev-research:has-text("No spare jars")');
       await shot('journal');
+      for (const item of ['jar', 'jar-mayo']) {
+        assert.ok((await ctx.request.post(base + '/api/shop/buy', { data: { id: item } })).ok());
+      }
+      const select = page.getByLabel('Next jar');
+      await select.selectOption('jar-mayo');
+      await until(() => p().jarChoice === 'jar-mayo', 'choose the mayo jar');
+      await shot('stocked');
       await click('[aria-label="Close"]');
       const boot = world.wilds.find((a) => a.boot);
       world.spawn(boot);
@@ -250,7 +258,7 @@ async function play(width, height) {
       assert.deepEqual(h.tagged, ['hallucinochrysa']);
       assert.equal(p().haul.length, 0);
       assert.equal(p().hunt, null);
-      // Skip the hours of active travel. Fight the same bug again with a calibrated jar.
+      // Skip the hours of fieldwork. A calibrated miner still needs a store jar.
       Object.assign(h, {
         charge: firstJar,
         tagged: [...h.tagged, 'isotelus', 'darwinylus'],
@@ -264,6 +272,14 @@ async function play(width, height) {
       await until(() => p()?.hunt === w.id, 'reclaim boot');
       await page.keyboard.press('q');
       await until(() => w.ready > 0, 'expose after calibration', 18000);
+      await page.waitForSelector('.ev-target:has-text("No jars")');
+      assert.equal(await page.locator('[data-act=capture]').count(), 0);
+      await page.keyboard.press('c');
+      await sleep(150);
+      assert.ok(p().hunt && !p().haul.length, 'C cannot catch or release a calibrated hunt without a jar');
+      await shot('no-jars');
+      const purchase = await ctx.request.post(base + '/api/shop/buy', { data: { id: 'jar' } });
+      assert.ok(purchase.ok());
       await page.waitForSelector('[data-act=capture]');
       await shot('seal');
       for (let i = 0; i < 3 && !p().haul.length; i++) {
@@ -276,6 +292,7 @@ async function play(width, height) {
         await sleep(240);
       }
       assert.equal(p().haul.length, 1);
+      assert.equal(app.service.shop.jars(id), 0);
       assert.equal(p().haul[0].level, w.level, 'the hunt level stays in the valley');
       await page.keyboard.down('s');
       await until(() => p().safe, 'bank haul');

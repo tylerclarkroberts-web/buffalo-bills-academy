@@ -15,7 +15,7 @@ export const JAR_TIERS = {
     pix: 'jar_mayo',
     mult: 0.65,
     cap: 0.85,
-    desc: 'Single use, down the mine or on the circuit. Cheap glass, lid barely threads, still smells faintly like sandwich. Holds 39% a throw, 0.65× a Tupperware seal. Spent win or lose.',
+    desc: 'Single use, down the mine or on the circuit. Cheap glass, lid barely threads, still smells faintly like sandwich. Holds 39% a throw. Shaft 13 uses timed seals instead. Spent win or lose.',
   },
   jar: {
     id: 'jar',
@@ -26,7 +26,7 @@ export const JAR_TIERS = {
     pix: 'jar_tupper',
     mult: 1.0,
     cap: 0.95,
-    desc: 'Single use, down the mine or on the circuit. Solid burp-seal plastic; your mom wants it back. Knock the wild bug out first, then throw up to 5 times before it wakes: 60% a throw (30% on the Stick Insect, 90% on STEEZE). It arrives at most 2 levels above your bug, and goes to GFR Farms if your stalls are full. Spent win or lose.',
+    desc: 'Single use, down the mine or on the circuit. Solid burp-seal plastic; your mom wants it back. Knock the wild bug out first, then throw up to 5 times before it wakes: 60% a throw (30% on the Stick Insect, 90% on STEEZE). Shaft 13 uses timed seals instead. It arrives at most 2 levels above your bug, and goes to GFR Farms if your stalls are full. Spent win or lose.',
   },
   'jar-shopvac': {
     id: 'jar-shopvac',
@@ -38,7 +38,7 @@ export const JAR_TIERS = {
     mult: 1.35,
     specialMult: 2.2,
     cap: 0.95,
-    desc: 'Single use, down the mine or on the circuit. 6.5 peak HP on casters: 81% a throw, 1.35× a Tupperware seal, and 95% on Fliers, Speedsters (SPD 5+), Rares, Legendaries or down in Shaft 13. Spent win or lose.',
+    desc: 'Single use, down the mine or on the circuit. 6.5 peak HP on casters: 81% a throw, 1.35× a Tupperware seal, and 95% on Fliers, Speedsters (SPD 5+), Rares or Legendaries. Shaft 13 uses timed seals instead. Spent win or lose.',
   },
   'jar-velvet': {
     id: 'jar-velvet',
@@ -50,7 +50,7 @@ export const JAR_TIERS = {
     pix: 'jar_crown',
     master: true,
     cap: 1.0,
-    desc: 'Purple felt, gold drawstring, zero dignity. Earned from Ribbon 8, the Grand Champion, or pulled out of deep-shaft muck—100% guaranteed catch on any wild bug.',
+    desc: 'Purple felt, gold drawstring, zero dignity. Earned from Ribbon 8, the Grand Champion, or pulled out of deep-shaft muck—100% guaranteed catch on any wild bug. In Shaft 13, select it in the Log to skip timing on every seal of one attempt.',
   },
 };
 
