@@ -223,30 +223,30 @@ export const NORMALS = {
   // Brawler
   ceroplophana: ['tackle', 1], lamprima: ['visegrip', 1], macrodontia: ['takedown', 6], manticora: ['slash', 5], trachelophorus: ['headbutt', 2], odontomachus: ['quick', 2],
   // Shell
-  eupholus: ['tackle', 1], pachyrhynchus: ['headbutt', 3], helicopsyche: ['tackle', 1], onymacris: ['tackle', 1], heteropteryx: ['takedown', 6], phloeodes: ['headbutt', 3], dryococelus: ['takedown', 6],
+  eupholus: ['tackle', 1], pachyrhynchus: ['headbutt', 6], helicopsyche: ['tackle', 1], onymacris: ['tackle', 1], heteropteryx: ['takedown', 6], phloeodes: ['headbutt', 6], dryococelus: ['takedown', 6],
   // Toxic
   platymeris: ['quick', 3], sphaerocoris: ['tackle', 1], graphocephala: ['swift', 5], dasymutilla: ['headbutt', 3], peruphasma: ['swift', 5], ampulex: ['slash', 5], colobopsis: ['tackle', 1], menacanthus: ['quick', 1],
   // Ambush
-  pseudocreobotra: ['slash', 5], deroplatys: ['slash', 3], empusa: ['quick', 2], acanthaspis: ['tackle', 1], umbonia: ['headbutt', 3], myrmeleon: ['visegrip', 1], meganeura: ['takedown', 6],
+  pseudocreobotra: ['slash', 5], deroplatys: ['slash', 6], empusa: ['quick', 2], acanthaspis: ['tackle', 1], umbonia: ['headbutt', 3], myrmeleon: ['visegrip', 1], meganeura: ['takedown', 6],
   // Dazzle
   phrixothrix: ['swift', 5], chrysochroa: ['swift', 5], phanaeus: ['headbutt', 1], sagra: ['takedown', 5], bocydium: ['tackle', 1], photuris: ['quick', 3], arachnocampa: ['swift', 6],
   // Fire
-  brachinus: ['swift', 5], pheropsophus: ['takedown', 6], melanophila: ['quick', 2], solenopsis: ['tackle', 1], pyrrhocoris: ['tackle', 1],
+  brachinus: ['quick', 3], pheropsophus: ['visegrip', 3], melanophila: ['quick', 2], solenopsis: ['visegrip', 1], pyrrhocoris: ['quick', 1],
   // Sonic
-  brevisana: ['swift', 5], micronecta: ['tackle', 1], bertholdia: ['swift', 5], gromphadorhina: ['takedown', 6], gryllotalpa: ['slash', 3],
+  brevisana: ['swift', 5], micronecta: ['tackle', 1], bertholdia: ['swift', 5], gromphadorhina: ['takedown', 6], gryllotalpa: ['slash', 6],
   // Water
   lethocerus: ['visegrip', 3], dytiscus: ['tackle', 1], notonecta: ['quick', 2], gyrinus: ['swift', 5], halobates: ['quick', 1],
   // Stone
   arthropleura: ['takedown', 6], isotelus: ['headbutt', 1], hallucigenia: ['tackle', 2],
   // Amber
-  titanomyrma: ['takedown', 6], pseudopulex: ['slash', 3], chimerarachne: ['quick', 2],
+  titanomyrma: ['takedown', 6], pseudopulex: ['slash', 6], chimerarachne: ['quick', 6],
   // Abyss
   jaekelopterus: ['visegrip', 5], pulmonoscorpius: ['slash', 3], anomalocaris: ['quick', 2],
   // Beyond Shaft 13
-  hallucinochrysa: ['tackle', 2], darwinylus: ['swift', 5], ceratomyrmex: ['visegrip', 3], kalligramma: ['swift', 5],
-  opabinia: ['visegrip', 1], callichimaera: ['slash', 3], secondhand: ['quick', 1], uniontick: ['headbutt', 3],
-  euphoberia: ['tackle', 1], mazothairos: ['takedown', 6], eophyllium: ['slash', 3], archaboilus: ['swift', 5],
-  cascoplecia: ['quick', 2], aethiocarenus: ['headbutt', 2], mesophyletis: ['headbutt', 1], jeholopsyche: ['quick', 1],
+  hallucinochrysa: ['tackle', 2], darwinylus: ['swift', 5], ceratomyrmex: ['visegrip', 6], kalligramma: ['swift', 6],
+  opabinia: ['visegrip', 1], callichimaera: ['slash', 3], secondhand: ['quick', 6], uniontick: ['headbutt', 3],
+  euphoberia: ['tackle', 1], mazothairos: ['takedown', 6], eophyllium: ['slash', 6], archaboilus: ['swift', 6],
+  cascoplecia: ['quick', 6], aethiocarenus: ['headbutt', 6], mesophyletis: ['headbutt', 6], jeholopsyche: ['quick', 6],
   marrella: ['swift', 5], wiwaxia: ['tackle', 1], aegirocassis: ['takedown', 6], tokummia: ['visegrip', 3],
   mongolarachne: ['slash', 5], gigatitan: ['takedown', 6], mazoscolopendra: ['quick', 2], rhyniella: ['quick', 1],
 };
