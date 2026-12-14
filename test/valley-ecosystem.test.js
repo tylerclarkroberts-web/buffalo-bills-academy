@@ -219,3 +219,178 @@ test('ambient wings, low fog, fireflies and swimmers respect light, water and re
   assert.equal(ribbon.count, 0);
   disposeTree(scene);
 });
+
+function wildlife(species, pair = false, rhythm = 0) {
+  const ids = pair ? [species + '-2', species + '-3'] : [species + '-0'];
+  const { world, join, p, place, step } = visit(990, ids);
+  const [x, z] = species === 'anomalocaris' ? [70, -162] : [-95, 80];
+  place(x, z + 24);
+  assert.equal(world.wilds.length, pair ? 2 : 1);
+  world.wilds.forEach((w, i) => {
+    world.spawn(w);
+    Object.assign(w, { x: x + (pair ? (i ? 2 : -2) : 0), z, rhythm, yaw: Math.PI });
+    w.home = { x: w.x, z };
+    w.specimen.scale = 100;
+    world.ecology.sightings.next.set(w, 0);
+  });
+  const view = (miner = p) => world.snapshot(miner);
+  return { world, join, p, step, view };
+}
+
+test('two witnesses see the same courtship, mating and clutch without spawning collectible babies', () => {
+  const { world, p, join, step, view } = wildlife('hallucinochrysa', true, 1);
+  const q = join('b');
+  Object.assign(q, { x: p.x + 1, z: p.z, safe: false });
+  const before = world.wilds.map((w) => [w.id, w.hp]);
+  const actions = (miner) => view(miner).wilds.map((w) => w.interaction);
+  step(20);
+  assert.deepEqual(
+    actions(p).map((a) => a.kind),
+    ['court', 'court']
+  );
+  assert.deepEqual(
+    actions(p).map((a) => a.role),
+    [0, 1]
+  );
+  assert.deepEqual(actions(q), actions(p));
+  step(120);
+  assert.equal(actions(p)[0].kind, 'mate');
+  step(100);
+  const [, lay] = actions(p);
+  assert.equal(lay.kind, 'lay');
+  step(80);
+  const { broods } = view();
+  assert.equal(broods.length, 1);
+  assert.equal(broods[0].x, lay.x);
+  assert.equal(broods[0].z, lay.z);
+  assert.deepEqual(view(q).broods, broods);
+  assert.doesNotThrow(() => JSON.stringify(world.doc));
+  assert.ok(!('broods' in world.doc));
+  step(320);
+  assert.deepEqual(view().broods, []);
+  assert.deepEqual(
+    world.wilds.map((w) => [w.id, w.hp]),
+    before
+  );
+  assert.equal(p.haul.length, 0);
+});
+
+test('taking an interest in either animal ends the display for both, with no abandoned clutch', () => {
+  const { world, p, step, view } = wildlife('hallucinochrysa', true, 1);
+  step(150);
+  assert.equal(view().wilds[0].interaction.kind, 'mate');
+  p.target = world.wilds[1].id;
+  step();
+  assert.ok(view().wilds.every((w) => !w.interaction));
+  assert.equal(world.ecology.sightings.active.size, 0);
+  assert.equal(world.ecology.sightings.roles.size, 0);
+  step(180);
+  assert.deepEqual(view().broods, []);
+});
+
+test('territorial animals trade blows without softening up a potential catch', () => {
+  const { world, step, view } = wildlife('arthropleura', true);
+  const health = world.wilds.map((w) => w.hp);
+  step(20);
+  assert.deepEqual(
+    view().wilds.map((w) => w.interaction.kind),
+    ['duel', 'duel']
+  );
+  step(110);
+  assert.ok(view().wilds.every((w) => !w.interaction));
+  assert.deepEqual(
+    world.wilds.map((w) => w.hp),
+    health
+  );
+  assert.ok(world.wilds.every((w) => !w.owner && !w.ready));
+});
+
+test('a predator picks the right terrain for its prey and finishes a meal without consuming another spawn', () => {
+  for (const [species, kind] of [
+    ['anomalocaris', 'fish'],
+    ['pulmonoscorpius', 'prey'],
+  ]) {
+    const { world, step, view } = wildlife(species);
+    step(20);
+    const action = view().wilds[0].interaction;
+    assert.equal(action.kind, kind);
+    const depth = waterDepth(action.x, action.z, world.sky.sea);
+    assert.ok(kind === 'fish' ? depth >= 0.55 : !depth);
+    step(68);
+    assert.equal(world.wilds[0].behavior, 'feed');
+    step(66);
+    assert.equal(world.wilds.length, 1);
+    assert.equal(view().wilds[0].interaction, undefined);
+  }
+});
+
+test('the faun takes one dry route, greets nearby idle miners and leaves without following anyone', () => {
+  const { world, join, p, place, step } = visit(990);
+  step(30);
+  assert.equal(world.visitor.next, null, 'no appointment in camp');
+  place(0, -82);
+  p.yaw = 0;
+  step();
+  assert.ok(world.visitor.next > world.t + 70);
+  world.visitor.next = 0;
+  step();
+  const visitor = () => world.snapshot(p).faun;
+  assert.ok(visitor().pace > 0);
+  assert.equal(visitor().line, undefined);
+  const q = join('b');
+  assert.equal(world.snapshot(q).faun, undefined);
+  place(0, -90);
+  for (let i = 0; i < 17; i++) {
+    step(10);
+    const v = visitor();
+    assert.ok(!inCamp(v) && !blocked(v.x, v.z, false, world.sky.sea) && !waterDepth(v.x, v.z, world.sky.sea));
+  }
+  const v = visitor();
+  assert.ok(v.line && v.wave > 0 && !v.pace);
+  Object.assign(q, { x: p.x, z: p.z, safe: false });
+  assert.deepEqual(world.snapshot(q).faun, v);
+  q.target = 'busy';
+  assert.equal(world.snapshot(q).faun.line, undefined);
+  assert.equal(world.snapshot(q).faun.x, v.x);
+  place(0, -78);
+  step(180);
+  assert.ok(visitor().pace > 0 && visitor().line == null);
+  step(140);
+  assert.equal(visitor(), undefined);
+  assert.ok(world.visitor.next > world.t + 250);
+  assert.ok(!('visitor' in world.doc));
+});
+
+test('crossing his path earns one early wave, even if the miner keeps walking', () => {
+  const { world, p, place, step } = visit(990);
+  place(0, -82);
+  p.yaw = 0;
+  world.visitor.next = 0;
+  step();
+  const visitor = () => world.snapshot(p).faun;
+  const start = visitor();
+  place(start.x * 0.6, start.z + 2);
+  step(24);
+  const greeting = visitor();
+  assert.equal(greeting.pace, 0);
+  assert.ok(greeting.line && greeting.wave > 0);
+  place(0, -75);
+  step(60);
+  assert.equal(visitor().x, greeting.x);
+  assert.equal(visitor().wave, null);
+  assert.equal(visitor().line, undefined);
+  step(120);
+  assert.ok(visitor().pace > 0);
+  assert.ok(Math.abs(visitor().x) < Math.abs(greeting.x));
+  step(280);
+  assert.equal(visitor(), undefined);
+});
+
+test('a disconnected miner cannot summon the visitor during the reconnect grace period', () => {
+  const { world, p, place, step } = visit(990);
+  place(0, -82);
+  world.disconnect(p.id);
+  world.visitor.next = 0;
+  step();
+  assert.equal(world.visitor.visit, null);
+});

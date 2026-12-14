@@ -488,6 +488,39 @@ export function soundscape() {
     }
   }
 
+  // Let a nearby miner hear the catch even when it's just out of view.
+  // Only sound a beat on crossing it in consecutive live snapshots.
+  const beats = { fish: [0.55], prey: [0.46], duel: [0.125, 0.375, 0.625, 0.875], court: [0.2, 0.57] };
+  function wildlife(s, p, now) {
+    if (!last || s.time <= last.time || s.time - last.time > 0.45) return;
+    if (s.faun?.line && s.faun.wave != null && !last.hello) {
+      // The familiar little two-part bleat under the umbrella.
+      tone(now, 345, 244, 0.16, 0.041, 'sawtooth');
+      tone(now + 0.14, 305, 196, 0.44, 0.033, 'sawtooth');
+      tone(now + 0.15, 610, 395, 0.4, 0.03, 'triangle');
+    }
+    for (const w of s.wilds) {
+      const e = w.interaction;
+      if (!e || e.role || !beats[e.kind]) continue;
+      const d = Math.hypot(w.x - p.x, w.z - p.z);
+      if (d >= 27) continue;
+      const prior = last.wilds.find((a) => a.id === w.id)?.interaction;
+      if (prior?.kind !== e.kind || !beats[e.kind].some((u) => prior.progress < u && e.progress >= u)) continue;
+      const pan = ((w.x - p.x) * Math.cos(p.yaw) + (w.z - p.z) * Math.sin(p.yaw)) / Math.max(1, d);
+      const vol = 1 - d / 27;
+      if (e.kind === 'fish') {
+        noise(now, 2200, 390, 0.42, 0.17 * vol, pan);
+        tone(now + 0.09, 413, 660, 0.1, 0.047 * vol, 'sine', pan);
+      } else if (e.kind === 'court') {
+        tone(now, 920, 1530, 0.15, 0.047 * vol, 'sine', pan);
+        tone(now + 0.32, 1140, 880, 0.21, 0.031 * vol, 'sine', -pan);
+      } else {
+        noise(now, 1740, 218, 0.14, 0.11 * vol, pan);
+        tone(now, 248, 88, 0.1, 0.069 * vol, 'triangle', pan);
+      }
+    }
+  }
+
   function outdoors(s, p, waterDepth) {
     const now = ac.currentTime;
     const storm = s.weather === 'storm';
@@ -577,6 +610,7 @@ export function soundscape() {
     );
     channel = 'ambient';
     outdoors(s, p, waterDepth);
+    if (!warning && !s.hunt && !p.duel) wildlife(s, p, ac.currentTime);
     channel = 'effects';
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
     if (last) {
@@ -604,6 +638,8 @@ export function soundscape() {
     last = {
       time: s.time,
       thunder: s.thunder ?? 0,
+      wilds: s.wilds,
+      hello: !!s.faun?.line,
       x: p.x,
       z: p.z,
       hp: p.hp,

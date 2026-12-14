@@ -51,6 +51,8 @@ import {
   openingSeconds,
 } from './research.js';
 import { Ecology, herdSite } from './ecology.js';
+import { FaunVisit } from './visitor.js';
+import { duration as sightingDuration } from './sightings.js';
 import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } from './encounters.js';
 import { instinct, tip, temperament } from './instinct.js';
 import { flightProfile, flyingPet, beforeFlight, wildFlight, partnerFlight, withinReach, patrol } from './flight.js';
@@ -281,6 +283,8 @@ const fixed = {
   'chimerarachne-0': [76, 30],
   // Overlapping feeding ranges give scavengers and hunters a trail.
   'hallucinochrysa-2': [-92, 89],
+  'hallucinochrysa-3': [-85, 96],
+  'callichimaera-2': [-106, -100],
   'isotelus-2': [-119, -241],
   'hallucigenia-2': [-114, -241],
   'pulmonoscorpius-1': [-105, 77],
@@ -384,6 +388,7 @@ export class World {
     this.epoch = '';
     this.frame = 0;
     this.ecology = new Ecology();
+    this.visitor = new FaunVisit();
     this.swept = new Set();
     this.walk = (a, b, speed, stop) => walk(a, b, speed, stop, this.sky.sea);
     this.clock();
@@ -1518,6 +1523,8 @@ export class World {
     }
     this.ecology.survey(this.wilds, players, this.t, this.sky);
     for (const w of this.wilds) this.stepWild(w, players);
+    this.ecology.sightings.finish(this.t, players, this.sky.sea);
+    this.visitor.tick(players, this.t, this.sky);
     for (const p of players) {
       if (!this.online.has(p.id)) continue;
       const result = observe(p, this.profile(p), this.wilds, this.sky.sea);
@@ -1641,6 +1648,7 @@ export class World {
         specimen: d <= 18 ? w.specimen : appearance(w.specimen),
         seals: w.seals || 0,
         encounter: encounterState(w, this.t, this.sky.night),
+        interaction: this.ecology.sightings.view(w, this.t),
         behavior: w.behavior,
         altitude: w.altitude,
         overWater: (w.altitude > 0 && deepWater(w.x, w.z, this.sky.sea)) || undefined,
@@ -1679,6 +1687,10 @@ export class World {
       me: p.id,
       players,
       plots: layouts,
+      faun: this.visitor.view(p, this.t),
+      broods: this.ecology.sightings.broods.filter(near).map(({ x, z, start }) => ({
+        kind: 'eggs', x, z, progress: (this.t - start) / sightingDuration.eggs,
+      })),
       nodes,
       wilds,
       home: h,

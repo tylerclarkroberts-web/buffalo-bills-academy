@@ -2,6 +2,7 @@
 // miner, an active claim or the smell of bait takes priority on every tick.
 import { blocked, clearLine, distance, inCamp } from './land.js';
 import { species } from './catalog.js';
+import { Sightings } from './sightings.js';
 import { temperament, baitFor } from './instinct.js';
 
 // Cohorts share a feeding circuit, leaving the remaining individuals in
@@ -54,6 +55,7 @@ function forage(w, t, sea, walk) {
 }
 
 export class Ecology {
+  sightings = new Sightings();
   pairs = new Map();
   scraps = new Map();
 
@@ -72,7 +74,8 @@ export class Ecology {
         players.some((p) => distance(p, w) < 90) &&
         !players.some((p) => p.target === w.id)
     );
-    const free = local.filter((w) => {
+    const eligible = local.filter((w) => {
+      if (this.sightings.roles.has(w)) return false;
       if (w.behavior === 'feed') {
         if (temperament(w.species) !== 'shy')
           this.scraps.set(w.id, { x: w.x, z: w.z, until: t + 18, bait: baitFor(w.species) });
@@ -80,6 +83,8 @@ export class Ecology {
       }
       return w.behavior !== 'sleep' && (sky.event !== 'Migration' || !herdSite(w));
     });
+    this.sightings.plan(eligible, players, t, sky);
+    const free = eligible.filter((w) => !this.sightings.roles.has(w));
     for (const w of free) {
       if (this.pairs.has(w)) continue;
       const temper = temperament(w.species);
@@ -121,6 +126,10 @@ export class Ecology {
       return true;
     }
     if (sky.event === 'Migration' && forage(w, t, sky.sea, walk)) return true;
+    if (this.sightings.roles.has(w)) {
+      this.sightings.play(w, t, (goal, speed, stop) => toward(w, goal, walk, speed, stop));
+      return true;
+    }
     const pair = this.pairs.get(w);
     if (pair && !busy(pair.other) && !profile && !['sleep', 'feed'].includes(pair.other.behavior)) {
       const { other, action } = pair;

@@ -679,6 +679,16 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   : 'Watch for the dive'
                 : 'Flying · Pollen draws it down'
               : null);
+  const sighting =
+    target?.interaction &&
+    {
+      fish: 'Watching the shallows',
+      prey: 'Stalking a jewel bug',
+      court: 'Courtship display',
+      mate: 'Mating',
+      lay: 'Laying eggs',
+      duel: 'Fighting for territory',
+    }[target.interaction.kind];
   const study =
     wild &&
     inField &&
@@ -696,7 +706,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             : me.sneaking
               ? ' · Face it and stay still'
               : ' · Sneak to study')
-        : {
+        : sighting ||
+          {
             flee: 'Spooked · Slow down',
             defend: 'Guarding its nest',
             lured: 'Following bait',
@@ -964,6 +975,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   : incoming
                     ? (insideStrike(incoming.aim, me) ? 'Dodge · ' : 'Guard · ') + species[incoming.species].name
                     : s.notice ||
+                      (s.faun?.line && 'Faun · “' + s.faun.line + '”') ||
                       (pet.behavior === 'alert'
                         ? 'Your partner senses danger.'
                         : pet.behavior === 'lured'

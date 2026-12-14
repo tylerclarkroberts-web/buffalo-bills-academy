@@ -511,6 +511,8 @@ function curledFern(f, y) {
 // In rig space the substrate is y=0. The scene already tilts the whole rig to
 // match hills, so the feet can track this plane independently of torso motion.
 // Reuse the work vectors across every leg and actor in a frame.
+const leftGrip = new T.Vector3(),
+  rightGrip = new T.Vector3();
 const foot = new T.Vector3(),
   kneeDir = new T.Vector3(),
   reachDir = new T.Vector3();
@@ -1021,6 +1023,95 @@ export function makeBug(data, wild = false) {
     pitch = 0,
     previousAttack = 0,
     attack = 0;
+
+  // World-space contact point for food. Follow the posed skull, including a
+  // swimming body's pitch, the mesh's terrain tilt and the specimen's size.
+  const biteDepth = id === 'opabinia' ? 1.23 : id === 'anomalocaris' ? 0.68 : face + 0.065;
+  const biteDrop = swimmer ? 0.22 : face * 0.35;
+  const pincers = sea || scorpion || crab || id === 'tokummia';
+  let grasp = 0;
+  // Long, low-bodied animals reach the ground with a smaller head dip.
+  const reachTilt = many
+    ? min(1, (headY + lift - biteDrop - 0.09) / (0.1 * nose + 0.27 * biteDepth + 0.13 * y))
+    : id === 'aethiocarenus' ? 1.56 : 1;
+
+  // Apply the gesture before planting the feet. The server supplies one
+  // clock for both animals, irrespective of their different idle rhythms.
+  function gesture({ kind, role = 0, progress: p }) {
+    const ease = T.MathUtils.smoothstep;
+    const hold = ease(p, 0, 0.1) * (1 - ease(p, 0.89, 1));
+    if (kind === 'court') {
+      // Answer each antenna flourish half a phrase later.
+      const phrase = 3 * PI * p;
+      const call = max(0, (role ? -1 : 1) * sin(2 * phrase)) * hold;
+      root.position.y += y * 0.24 * call;
+      root.rotation.x -= (many ? 0.05 : 0.14) * call;
+      root.rotation.z += 0.12 * hold * sin(phrase);
+      head.rotation.x -= 0.28 * call;
+      head.rotation.y += 0.19 * hold * cos(phrase);
+      for (const { s, bone } of feelers) {
+        bone.rotation.x += call * (0.34 + 0.38 * sin(8 * phrase + s));
+        bone.rotation.y += s * 0.33 * call * cos(6 * phrase);
+      }
+      for (const { s, bone, cover } of wings) {
+        if (!cover) bone.rotation.z += s * 0.48 * call;
+      }
+    } else if (kind === 'mate' || kind === 'lay') {
+      // A ripple travels down segmented abdomens. Short-bodied beetles
+      // rock back over their planted rear legs instead.
+      const laying = kind === 'lay';
+      const beat = 6 * PI * p - (role ? 0.55 : 0);
+      const settle = hold * (0.7 + 0.3 * sin(beat));
+      root.position.y -= y * (laying ? 0.25 : 0.13) * settle;
+      root.rotation.x -= (many ? 0.026 : 0.094) * settle;
+      root.rotation.y -= laying ? 0.1 * sin(beat) * hold : 0.13 * settle;
+      root.position.x += laying ? 0 : 0.095 * hold;
+      head.rotation.x += 0.18 * settle;
+      for (const seg of segments) {
+        seg.bone.position.x += seg.t * hold * (0.05 * sin(beat - seg.t * PI) + (laying ? 0 : 0.09));
+      }
+    } else if (kind === 'duel') {
+      // Four alternating pushes. Load the rear legs, meet the other
+      // animal's mandibles and give ground a fraction after contact.
+      const beat = 4 * p,
+        phase = beat % 1;
+      const pushing = Math.floor(beat) % 2 === role;
+      const brace = ease(phase, 0, 0.26) * (1 - ease(phase, 0.3, 0.48));
+      const push = ease(phase, 0.29, 0.5) * (1 - ease(phase, 0.62, 1));
+      const yieldBack = ease(phase, 0.46, 0.64) * (1 - ease(phase, 0.66, 1));
+      const force = pushing ? push - 0.44 * brace : -0.68 * yieldBack;
+      root.position.z += 0.32 * force;
+      root.position.y -= y * (0.14 * brace + 0.06 * hold);
+      root.rotation.x += (many ? 0.06 : 0.15) * force;
+      head.rotation.x -= 0.33 * force;
+      head.rotation.z += (role ? 1 : -1) * 0.16 * push;
+      for (const { s, bone } of jaws) {
+        bone.rotation.y += s * (0.36 * brace - 0.23 * force);
+        bone.rotation.x -= 0.22 * push;
+      }
+    } else if (kind === 'fish' || kind === 'prey') {
+      // Compress, snap shut on contact, then lift the catch to feed.
+      const fish = kind === 'fish';
+      const d = p - (fish ? 0.55 : 0.46);
+      const wait = ease(p, 0, 0.24) * (1 - ease(d, -0.065, 0));
+      const snap = ease(d, -0.06, 0) * (1 - ease(d, 0.014, 0.13));
+      const carry = ease(d, 0.01, 0.15) * (1 - ease(p, 0.88, 1));
+      const chew = carry * sin(2 * PI * d * (fish ? 11 : 9));
+      const dip = snap * reachTilt;
+      root.position.y += y * (0.14 * carry - 0.22 * wait - 0.13 * dip);
+      root.position.z += (fish ? 0.28 : 0.4) * snap - 0.13 * wait;
+      root.rotation.x += (many ? 0.1 : 0.2) * (dip - 0.67 * carry);
+      head.rotation.x += (many ? 0.17 : 0.29) * dip - 0.34 * carry + 0.1 * chew;
+      head.rotation.y += wait * (fish ? 0.14 : 0.067) * sin(4 * PI * p);
+      if (pincers) grasp = 1 - ease(d, 0.056, 0.17);
+      const close = pincers ? 0.65 * grasp - 0.14 : 0.18;
+      for (const { s, bone } of jaws) {
+        bone.rotation.y += s * (0.26 * wait - close * (snap + carry) + 0.1 * chew);
+        if (pincers) bone.rotation.x += 0.07 * snap - 0.14 * carry;
+      }
+    }
+  }
+
   return {
     mesh,
     height,
@@ -1029,16 +1120,28 @@ export function makeBug(data, wild = false) {
     airborne: !!(flyer || rotor),
     swimmer,
     span: flyer ? bounds.max.x * scale : 0,
+    mouth(out) {
+      head.localToWorld(out.set(0, -biteDrop, biteDepth));
+      if (grasp) {
+        // The pincers catch first, then pass the food to the mouth.
+        const clam = id === 'tokummia';
+        jaws[0].bone.localToWorld(leftGrip.set(-0.6, clam ? 0.18 : -0.06, clam ? 0.8 : 1.25));
+        jaws[1].bone.localToWorld(rightGrip.set(0.6, clam ? 0.18 : -0.06, clam ? 0.8 : 1.25));
+        out.lerp(leftGrip.lerp(rightGrip, 0.5), grasp);
+      }
+      return out;
+    },
     pose(t, dt, speed, state, reduced, altitude = state.altitude) {
       t += offset;
       const flying = flyer && !variety?.base && Number.isFinite(altitude);
       const settled = !flying || altitude < 0.1;
       const asleep = (settled && state.behavior === 'sleep') || state.hp === 0;
-      const feeding = settled && state.behavior === 'feed';
-      const grazing = feeding || state.behavior === 'graze';
+      const interaction = wild && settled && !state.owner && state.interaction;
+      const feeding = !interaction && settled && state.behavior === 'feed';
+      const grazing = feeding || (!interaction && state.behavior === 'graze');
       const fleeing = state.behavior === 'flee' || state.behavior === 'scatter';
-      const stalking = state.behavior === 'stalk' || state.behavior === 'chase';
-      const defending = state.behavior === 'defend' || state.behavior === 'spar';
+      const stalking = !interaction && (state.behavior === 'stalk' || state.behavior === 'chase');
+      const defending = !interaction && (state.behavior === 'defend' || state.behavior === 'spar');
       const alert = defending || state.behavior === 'alert';
       const lured = state.behavior === 'lured' || state.behavior === 'scavenge';
       const still = reduced || asleep;
@@ -1074,7 +1177,7 @@ export function makeBug(data, wild = false) {
       for (const wheel of wheels) wheel.rotation.x = phase;
       const dip = grazing ? (feeding ? 0.41 : 0.14) + (still ? 0 : 0.13 * sin(t * 6)) : 0;
       const breath = still ? 0 : sin(t * (many ? 1.9 : 2.76) + 0.37 * sin(t)) * (flyer ? 0.016 + 0.069 * open : 0.016);
-      const turn = still || stalking || alert ? 0 : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
+      const turn = still || stalking || alert || interaction ? 0 : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
       const weave = still ? 0 : beat * move * (eight ? 0.064 : many ? 0.018 : 0.035);
       if (luggage) {
         // The frond lags the lacewing's stride and tips forward when it stops to feed.
@@ -1157,6 +1260,8 @@ export function makeBug(data, wild = false) {
             ? 0.36 * wind
             : 0;
       }
+      grasp = 0;
+      if (interaction && !still && !wind && !hit && !strike && !braced) gesture(interaction);
       bodyInverse.copy(root.quaternion).invert();
       for (const leg of legs) {
         const step = (gait + leg.offset) % 1;

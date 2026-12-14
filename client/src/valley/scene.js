@@ -2,6 +2,9 @@ import * as T from 'three';
 import { height, blocked, deepWater, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
 import { riverLife } from './riverLife.js';
+import { duration as sightingDuration } from '../../../server/valley/sightings.js';
+import { valleyFaun } from './faun.js';
+import { wildMeals } from './wildMeals.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { makeArrival } from './arrival.js';
@@ -230,6 +233,8 @@ export function createScene(canvas) {
   const atlas = foliageAtlas();
   const land = makeLandscape(scene, atlas),
     fish = riverLife(scene),
+    visitor = valleyFaun(scene),
+    meals = wildMeals(scene),
     camp = makeCamp(scene, atlas),
     mystery = makeMystery(scene),
     marks = indicators(scene, floor),
@@ -459,6 +464,14 @@ export function createScene(canvas) {
     return a;
   }
 
+  // Advance the shared 10 Hz cue between snapshots without mutating the
+  // snapshot, so a jaw and its catch always arrive on the same frame.
+  let sampled,
+    sinceSample = 0;
+  function moment(event) {
+    return { ...event, progress: min(1, event.progress + sinceSample / sightingDuration[event.kind]) };
+  }
+
   function draw(s, view, dt) {
     const me = s?.players?.find((p) => p.id === s.me);
     if (!me) return;
@@ -489,6 +502,24 @@ export function createScene(canvas) {
     time += dt;
     targets.clear();
     shadow.count = 0;
+    sinceSample = sampled === s.time ? min(0.1, sinceSample + dt) : 0;
+    sampled = s.time;
+    const hideVisitors = view.discovery || film?.shot === 'lift';
+    const faun = hideVisitors ? null : s.faun;
+    const visitorPoint = visitor.update(faun, time, reduced, sinceSample);
+    if (visitorPoint) {
+      transform.position.copy(visitorPoint);
+      transform.position.y += 0.045;
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(0.71 * faun.fade, 1, 0.57 * faun.fade);
+      transform.updateMatrix();
+      shadow.setMatrixAt(shadow.count++, transform.matrix);
+    }
+    meals.begin();
+    if (!hideVisitors)
+      for (const e of s.broods || []) {
+        if (distance(me, e) < 43) meals.draw({ interaction: moment(e) }, null, sea, reduced);
+      }
     camp.update(s, me, preview, reduced ? 0 : time, film?.shot === 'lift');
     for (const p of s.players) {
       const miner = actor(p, 'miner', dt, reduced, p.id === me.id);
@@ -503,9 +534,11 @@ export function createScene(canvas) {
     }
     bootPin.visible = beam.visible = false;
     encounters.begin(s, actors, time, reduced);
-    for (const w of s.wilds) {
-      if (distance(me, w) > (low ? 72 : 101) && !w.boot && w.id !== target) continue;
+    for (const raw of s.wilds) {
+      if (distance(me, raw) > (low ? 72 : 101) && !raw.boot && raw.id !== target) continue;
+      const w = raw.interaction ? { ...raw, interaction: moment(raw.interaction) } : raw;
       const a = actor(w, 'wild', dt, reduced, false);
+      if (!hideVisitors && w.interaction && distance(me, w) < 43) meals.draw(w, a, sea, reduced);
       if (w.boot && !s.home?.book?.length && !s.haul?.length && distance(w, me) > 11) {
         const r = max(0.32, distance(w, me) * 0.011),
           top = a.height + 1 + r * 6.9;
@@ -523,6 +556,7 @@ export function createScene(canvas) {
         marks.ring(w.x, w.z, a.radius * 1.45, w.ready ? 0.21 : 0.091, w.ready ? 0x5eff99 : 0x6becfa);
       }
     }
+    meals.end();
     for (const h of s.plots) {
       if (!h.exhibits?.length || (distance(h, me) > (low ? 48 : 82) && h.id !== me.id)) continue;
       const pens = h.layout.filter((o) => o.kind === 'pen');
@@ -742,6 +776,7 @@ export function createScene(canvas) {
     projectEntity,
     dispose() {
       fish.dispose();
+      visitor.dispose();
       scene.getObjectByName('Valley sunlight').shadow.dispose();
       camp.dispose();
       disposeTree(scene);
