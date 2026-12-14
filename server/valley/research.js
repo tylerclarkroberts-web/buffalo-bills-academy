@@ -1,0 +1,80 @@
+// Shared by the server and the field journal. The server alone awards charge,
+// advances a trail or decides whether a seal can take a live animal home.
+import { species, available, conditions } from './catalog.js';
+
+export const ranks = ['Common', 'Uncommon', 'Apex', 'Anomaly'];
+export const firstJar = 1120;
+const prices = [180, 560, 1080, 1550];
+export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
+export const sealsNeeded = (id) => [1, 2, 3, 4][species[id].rank];
+export const price = (h, id) => (h.book.length ? prices[species[id].rank] : firstJar);
+export const trailSize = (h, id) => (h.book.includes(id) ? signsNeeded(id) : h.trails[id] || 0);
+export const sealWidth = (id, tier) => 0.31 + tier * 0.055 - species[id].rank * 0.089;
+export const spent = (haul) => haul.reduce((total, a) => total + (a.cost || 0), 0);
+export const balance = (h, run) => h.charge + (run.charge || 0) - spent(run.haul);
+
+export const surveyReward = 25;
+export function localTag(h, area) {
+  return h.tagged.some((id) => species[id].area === area) || h.book.some((id) => species[id].area === area);
+}
+
+export function calibration(h) {
+  return [
+    [h.tagged.length, 3, 'species tagged'],
+    [h.areas.length, 3, 'regions visited'],
+    [h.cards.length, 2, 'timecards read'],
+  ];
+}
+// The county wants its headcount in this order. Consecutive requests
+// cross habitats, so repeatedly releasing one nearby animal never pays.
+const census = [
+  'euphoberia',
+  'chimerarachne',
+  'marrella',
+  'mesophyletis',
+  'isotelus',
+  'darwinylus',
+  'rhyniella',
+  'pseudopulex',
+  'hallucigenia',
+  'arthropleura',
+  'titanomyrma',
+  'hallucinochrysa',
+  'callichimaera',
+];
+export const censusReward = 6;
+export function requestedTag(h) {
+  if (!h.book.length && calibration(h).some(([n, goal]) => n < goal)) return null;
+  return census[(h.census || 0) % census.length];
+}
+
+export function requirement(h, run, id) {
+  const spec = species[id];
+  if (h.tier < spec.need) return 'Needs camp tier ' + spec.need;
+  if (spec.rank === 3 && !h.tuned) return 'Tune the receiver at a relic';
+  if (!h.book.length) {
+    if (run.haul.length) return 'Bank your first catch';
+    for (const [n, goal, label] of calibration(h)) if (n < goal) return n + '/' + goal + ' ' + label;
+  }
+  const progress = trailSize(h, id);
+  if (progress < signsNeeded(id)) return progress + '/' + signsNeeded(id) + ' signs · track in Log';
+  const charge = balance(h, run);
+  if (charge < price(h, id)) return 'Jar ' + charge + '/' + price(h, id);
+  return '';
+}
+
+// Forecast conditions, never a promise of a spawn. A hunter may have just
+// taken the last one. Check the boundaries of the actual weather and light cycle.
+export function nextWindow(id, sky, seconds) {
+  if (available(id, sky)) return 0;
+  // Weather and tide turn every five minutes. Dawn and dusk fall between turns.
+  const start = Math.floor(seconds / 2400) * 2400;
+  for (let i = 0; i < 16; i++) {
+    const turn = start + 300 * i;
+    const edge = i % 8 === 1 ? 228 : i % 8 === 6 ? 73 : 0;
+    for (const at of [turn, turn + edge]) {
+      if (at > seconds && available(id, conditions(at))) return Math.ceil((at - seconds) / 60);
+    }
+  }
+  return null;
+}

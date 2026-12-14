@@ -34,6 +34,462 @@ const scaleOf = {
 };
 const glint = 0xfffbdd;
 
+// Bodies share the Barn's skin, stage parts and locomotion. Pivots are in the
+// rest pose so even an off-centre snout follows the same head and helmet.
+const fossilShape = {
+  euphoberia: { y: 0.33, nose: 0.97, face: 0.25, scale: 1.12 },
+  mazothairos: { nose: 0.63, face: 0.24, scale: 1.17, flies: true },
+  eophyllium: { y: 0.49, nose: 0.72, face: 0.24, scale: 1.04 },
+  archaboilus: { y: 0.53, nose: 0.59, neck: 0.19, face: 0.31, scale: 1.12, hops: true },
+  cascoplecia: { nose: 0.47, face: 0.33, scale: 0.93, flies: true },
+  aethiocarenus: { y: 0.56, nose: 0.72, neck: 0.34, face: 0.43, scale: 1.09 },
+  mesophyletis: { y: 0.42, nose: 0.61, neck: 0.13, face: 0.28, scale: 1.17 },
+  jeholopsyche: { nose: 0.51, face: 0.21, scale: 1.25, flies: true },
+  marrella: { y: 0.32, nose: 0.6, face: 0.38, scale: 1.13 },
+  wiwaxia: { y: 0.31, nose: 0.74, face: 0.21, scale: 1.26 },
+  aegirocassis: { y: 0.43, nose: 0.9, face: 0.49, scale: 1.57, swims: true },
+  tokummia: { y: 0.39, nose: 0.61, face: 0.31, scale: 1.16 },
+  mongolarachne: { y: 0.61, nose: 0.61, face: 0.33, scale: 1.34 },
+  gigatitan: { nose: 0.59, neck: 0.34, face: 0.32, scale: 1.38, hops: true },
+  mazoscolopendra: { y: 0.23, nose: 1.09, face: 0.27, scale: 1.24 },
+  rhyniella: { y: 0.36, nose: 0.51, neck: 0.13, face: 0.34, scale: 0.81, hops: true },
+};
+
+// Paired, ridged sheets follow a tapered outline. The same two-sided facets
+// make a translucent-looking wing, a fin, or a folded leaf case.
+function blade(f, base, tip, halfWidth, ridge, outer, inner, vein) {
+  const start = new T.Vector3(...base),
+    end = new T.Vector3(...tip);
+  const spine = start
+    .clone()
+    .lerp(end, 0.47)
+    .add(new T.Vector3(...ridge));
+  const across = new T.Vector3(...halfWidth);
+  for (const s of sides) {
+    const a = start
+      .clone()
+      .lerp(end, 0.31)
+      .addScaledVector(across, s * 0.86);
+    const b = start.clone().lerp(end, 0.68).addScaledVector(across, s);
+    f.tri(start, a, spine, inner);
+    f.tri(a, b, spine, outer);
+    f.tri(spine, b, end, inner);
+    if (vein) {
+      f.rod(base, b.toArray(), 0.019, 0.007, vein, 4);
+      f.rod(spine.toArray(), b.toArray(), 0.014, 0.006, vein, 4);
+      f.rod(b.toArray(), tip, 0.012, 0.004, vein, 4);
+    }
+  }
+  if (vein) f.rod(base, tip, 0.025, 0.009, vein, 4);
+}
+
+function fossilBody(id, f, root, leg, parts, palette) {
+  const { wings, segments, eyes, jaws, feelers } = parts;
+  const { ink, dusk, main, light, accent, color } = palette;
+  const { y = 0.52, nose, neck = 0.04, face, flies } = fossilShape[id];
+  const h = y + neck;
+  const millipede = id === 'euphoberia',
+    centipede = id === 'mazoscolopendra';
+  const lace = id === 'marrella',
+    sieve = id === 'aegirocassis';
+  const spider = id === 'mongolarachne',
+    hopper = id === 'archaboilus',
+    titan = id === 'gigatitan';
+  const leaf = id === 'eophyllium',
+    alien = id === 'aethiocarenus',
+    weevil = id === 'mesophyletis';
+  const spring = id === 'rhyniella',
+    clam = id === 'tokummia',
+    slug = id === 'wiwaxia';
+  const six = id === 'mazothairos',
+    unicorn = id === 'cascoplecia';
+  const line = (points, width, tint, tip = 0.01) => {
+    const w = (i) => width + ((tip - width) * i) / (points.length - 1);
+    for (let j = 1; j < points.length; j++) f.rod(points[j - 1], points[j], w(j - 1), w(j), tint);
+  };
+  // Each trunk ring carries its own legs, dorsal armour and swimming lobes.
+  if (millipede || centipede || lace || sieve) {
+    const n = millipede ? 11 : centipede ? 21 : 9;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1),
+        z = nose - 0.2 - t * (lace ? 1.5 : sieve ? 2.24 : 2.69);
+      const w = (sieve ? 0.54 : lace ? 0.32 : millipede ? 0.36 : 0.24) * (1 - (lace ? 0.73 * t : 0.45 * t ** 3));
+      const bone = f.joint(0, y, z, root);
+      segments.push({ bone, i, t });
+      f.oval(
+        0,
+        y,
+        z,
+        w,
+        sieve ? 0.28 : centipede ? 0.14 : 0.19,
+        centipede ? 0.11 : 0.21,
+        i % 2 ? main : color,
+        centipede ? 6 : 8,
+        4
+      );
+      for (const s of sides) {
+        f.bind(bone);
+        if (sieve) {
+          for (const upper of [false, true]) {
+            const dy = upper ? 0.13 : -0.13;
+            blade(
+              f,
+              [0, y + dy, z],
+              [s * w * (upper ? 2 : 2.55), y + dy, z - 0.47],
+              [0, 0, 0.18],
+              [0, 0.1, 0],
+              upper ? main : dusk,
+              upper ? accent : light
+            );
+          }
+        } else if (millipede) {
+          const fork = [s * w, y + 0.36, z - 0.05];
+          f.rod([s * w * 0.46, y, z], fork, 0.094, 0.06, dusk);
+          for (const d of sides) f.rod(fork, [s * w * (1.05 + d * 0.38), y + 0.65, z - 0.22], 0.06, 0, accent);
+          leg(s, i, z, w + 0.21, -0.17, y, false, bone);
+        } else if (centipede && i === n - 1) {
+          line(
+            [
+              [0, y, z],
+              [s * 0.43, y + 0.04, z - 0.18],
+              [s * 0.52, y + 0.32, z - 0.73],
+            ],
+            0.081,
+            accent
+          );
+        } else {
+          f.oval(s * w * 0.7, y + 0.073, z, 0.068, 0.058, 0.069, light, 4, 3);
+          leg(s, i, z, w + (lace ? 0.22 : 0.4), -0.23, y + 0.08, false, bone);
+        }
+      }
+    }
+  } else if (slug) {
+    f.oval(0, 0.2, -0.07, 0.61, 0.21, 0.95, dusk, 12, 5);
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6,
+        z = 0.64 - 1.35 * t,
+        w = 0.7 - 0.28 * (t * 2 - 1) ** 2;
+      const bone = f.joint(0, y, z, root);
+      segments.push({ bone, i, t });
+      // Overlapping sclerites, with two rows of much longer dorsal spines.
+      for (let j = -3; j <= 3; j++) {
+        const x = w * sin(j * 0.47),
+          top = y + w * cos(j * 0.47) * 0.7;
+        f.oval(x, top, z, 0.19, 0.135, 0.26, (i + j) % 2 ? color : main, 7, 4, 0.074);
+        if (Math.abs(j) === 1) {
+          const end = [x * 1.9, top + w * 1.49, z - 0.57];
+          f.rod([x, top, z], end, 0.115, 0.008, accent, 6);
+          f.rod([x, top, z + 0.106], end, 0.029, 0, light);
+        }
+      }
+    }
+  } else if (clam) {
+    for (let j = 0; j < 6; j++) {
+      f.oval(0, y, -0.47 - j * 0.17, 0.32 - j * 0.04, 0.17, 0.15, j % 2 ? main : light);
+      for (const s of sides) leg(s, j, 0.38 - j * 0.18, 0.83, 0.17 - j * 0.1, y);
+      f.bind(root);
+    }
+    for (const s of sides) {
+      const hinge = f.joint(0, y + 0.64, -0.19, root);
+      wings.push({ bone: hinge, s, folded: true });
+      f.oval(s * 0.27, y + 0.29, -0.14, 0.42, 0.42, 0.95, main, 12, 7);
+      for (let j = -3; j <= 3; j++) {
+        const arc = [0, 0.37, 0.74, 1.11, 1.48, 1.85].map((a) => [
+          s * (0.27 + 0.42 * sin(a) * cos(j * 0.27)),
+          y + 0.29 + 0.42 * cos(a),
+          -0.14 + 0.95 * sin(a) * sin(j * 0.27),
+        ]);
+        line(arc, 0.029, light, 0.02);
+      }
+    }
+  } else {
+    const width = alien || leaf ? 0.21 : spring ? 0.37 : 0.31;
+    f.oval(0, y, 0.19, width, width * 0.94, 0.42, color, 10, 5);
+    f.rod([0, y, 0.24], [0, h, nose], width * 0.7, width * 0.47, dusk, 8);
+    if (six || id === 'jeholopsyche' || alien) {
+      const length = six ? 1.63 : 1.11;
+      for (let i = 0; i < 7; i++) {
+        const w = (alien ? 0.36 : 0.21) * (1 - i * 0.094);
+        f.oval(0, y, (-i * length) / 6, w, w * (alien ? 0.52 : 1), length / 8, i % 2 ? dusk : main);
+      }
+      if (six) for (const s of sides) f.rod([0, y, -length], [s * 0.34, y + 0.14, -length - 0.74], 0.042, 0, accent);
+    } else if (leaf) {
+      f.oval(0, y, -0.43, 0.47, 0.11, 0.89, main);
+      line(
+        [
+          [0, y + 0.21, 0.21],
+          [0, y + 0.15, -0.5],
+          [0, y + 0.02, -1.56],
+        ],
+        0.034,
+        light
+      );
+      blade(f, [0, y, 0.19], [0, y, -1.57], [0.71, 0.02, 0], [0, 0.15, 0], main, color);
+      for (const s of sides) {
+        for (let j = 0; j < 4; j++)
+          f.rod(
+            [0, y + 0.16, -j * 0.28],
+            [s * [0.47, 0.61, 0.66, 0.35][j], y + 0.027, -0.43 - j * 0.27],
+            0.02,
+            0.006,
+            light
+          );
+      }
+    } else {
+      const w = weevil || spider ? 0.51 : unicorn ? 0.33 : 0.36;
+      const length = titan ? 0.99 : hopper ? 0.82 : spring || unicorn ? 0.43 : 0.63;
+      const z = spider ? -0.62 : 0.09 - length * 0.84;
+      const top = spider ? 0.54 : weevil ? 0.47 : 0.31;
+      const cy = y + (weevil || spider ? 0.16 : 0);
+      f.oval(0, cy, z, w, top, length, main, 12, 7);
+      for (const s of sides) {
+        if (weevil) {
+          f.oval(s * 0.21, cy + 0.11, z, 0.3, 0.42, length, color, 10, 6);
+          for (let j = -2; j <= 2; j++)
+            for (const x of [0.14, 0.3])
+              f.oval(
+                s * x,
+                cy + 0.52 - j * j * 0.027 - (x > 0.2 ? 0.04 : 0),
+                z + j * 0.19,
+                0.043,
+                0.027,
+                0.042,
+                dusk,
+                5,
+                3
+              );
+        } else if (spider || spring || unicorn) {
+          for (let i = -1; i <= 1; i++)
+            f.oval(
+              s * w * 0.48,
+              cy + top * (0.86 - i * i * 0.15),
+              z + length * i * 0.47,
+              w * 0.23,
+              0.05,
+              0.105,
+              i ? light : accent,
+              7,
+              4
+            );
+        } else {
+          const bone = f.joint(s * 0.1, y + 0.29, 0.26, root);
+          wings.push({ bone, s, folded: true });
+          blade(
+            f,
+            [s * 0.1, y + 0.29, 0.26],
+            [s * 0.12, y + 0.07, z - length - 0.26],
+            [s * 0.275, -0.2, 0],
+            [s * 0.25, 0.18, 0],
+            titan ? light : color,
+            titan ? dusk : main,
+            titan ? accent : light
+          );
+          f.bind(root);
+        }
+      }
+    }
+
+    const n = spider ? 4 : titan ? 2 : 3;
+    for (const s of sides) {
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1),
+          hind = t === 1 && (hopper || titan);
+        const w = spider ? 1.47 : alien || leaf ? 1.16 : spring ? 0.64 : 0.86;
+        const step = (0.47 - t * 1.04) * (spider ? 2.26 : leaf || alien ? 1.57 : 1);
+        leg(
+          s,
+          i,
+          0.29 - t * (titan || hopper ? 0.89 : 0.56),
+          w + 0.14 * sin(t * PI),
+          step,
+          y + (hind ? 0.76 : spider ? 0.56 : 0.14),
+          hind
+        );
+      }
+      f.bind(root);
+      if (spring) {
+        const fork = f.joint(0, y, -0.5, root);
+        wings.push({ bone: fork, s, fork: true });
+        line(
+          [
+            [0, y, -0.5],
+            [s * 0.13, 0.15, -0.63],
+            [s * 0.24, 0.11, -0.1],
+          ],
+          0.078,
+          accent
+        );
+      }
+      if (!flies) continue;
+      for (let j = 0; j < (six ? 3 : unicorn ? 1 : 2); j++) {
+        const base = [s * 0.12, y + 0.19, j === 2 ? 0.48 : 0.28 - j * 0.27];
+        const bone = f.joint(...base, root);
+        wings.push({ bone, s, lag: j * 0.63 });
+        const end =
+          j === 2
+            ? [s * 0.82, y + 0.25, 0.87]
+            : [s * (six ? 2.09 : 1.58) * (1 - j * 0.13), y + 0.28, (six ? 0.07 : -0.33) - j * 0.84];
+        blade(
+          f,
+          base,
+          end,
+          [s * (j === 2 ? -0.05 : 0.14), 0, j === 2 ? 0.13 : 0.27],
+          [0, 0.11, 0],
+          j === 2 ? accent : color,
+          light,
+          dusk
+        );
+        if (!six) f.oval(end[0] * 0.83, y + 0.3, end[2] * 0.84, 0.13, 0.046, 0.13, accent);
+      }
+      if (unicorn) {
+        f.bind(root);
+        f.rod([0, y, 0], [s * 0.52, y + 0.15, -0.13], 0.041, 0.025, dusk);
+        f.oval(s * 0.52, y + 0.15, -0.13, 0.098, 0.089, 0.098, accent);
+      }
+    }
+  }
+
+  const head = f.joint(0, h, nose, root);
+  if (alien) {
+    // Triangular shield with the two eyes at the widest corners.
+    const front = new T.Vector3(0, h, nose + 0.22);
+    const edge = [
+      [-0.63, 0.22],
+      [0, 0.27],
+      [0.63, 0.22],
+      [0.066, -0.34],
+      [-0.066, -0.34],
+    ].map(([x, dy]) => new T.Vector3(x, h + dy, nose));
+    for (let i = 0; i < edge.length; i++) {
+      const next = edge[(i + 1) % edge.length];
+      f.tri(front, edge[i], next, i < 2 ? light : color);
+      f.tri(new T.Vector3(0, h, nose - 0.18), next, edge[i], dusk);
+    }
+  } else {
+    f.oval(0, h, nose, face, face * (sieve || lace ? 0.52 : 0.85), face * 0.94, color, 10, 6);
+  }
+  if (unicorn) {
+    // Three ocelli on a single horn above the much larger compound eyes.
+    line(
+      [
+        [0, h, nose],
+        [0, h + 0.45, nose],
+        [0, h + 0.82, nose + 0.16],
+      ],
+      0.13,
+      main,
+      0.065
+    );
+    for (let i = -1; i <= 1; i++) f.oval(i * 0.094, h + (i ? 0.78 : 0.91), nose + 0.16, 0.104, 0.105, 0.095, accent);
+  }
+  if (sieve) blade(f, [0, h, nose - 0.32], [0, h + 0.12, nose + 0.99], [0.79, 0, 0], [0, 0.4, 0], main, light, dusk);
+  if (weevil)
+    line(
+      [
+        [0, h, nose],
+        [0, h + 0.12, 1.0],
+        [0, h + 0.05, 1.47],
+        [0, h - 0.27, 1.71],
+      ],
+      0.135,
+      color,
+      0.079
+    );
+  if (weevil) f.oval(0, h - 0.27, 1.71, 0.094, 0.078, 0.089, dusk);
+  if (id === 'jeholopsyche' || six)
+    line(
+      [
+        [0, h - 0.07, nose],
+        [0, h - 0.24, nose + (six ? 0.77 : 1.51)],
+      ],
+      0.069,
+      accent,
+      0.025
+    );
+  for (const s of sides) {
+    f.bind(head);
+    if (sieve) {
+      const sieveArm = f.joint(s * 0.26, h, nose, head);
+      jaws.push({ bone: sieveArm, s });
+      f.rod([s * 0.26, h, nose], [s * 0.58, h - 0.24, nose + 1.03], 0.094, 0.045, dusk);
+      for (let j = 0; j < 11; j++) {
+        const t = j / 10,
+          x = s * (0.26 + t * 0.32);
+        f.rod([x, h - t * 0.24, nose + t], [x + s * 0.14, h - 0.46 - 0.17 * t, nose + t - 0.14], 0.03, 0.009, accent);
+      }
+    } else if (lace) {
+      for (const k of [0, 1])
+        line(
+          [
+            [s * 0.19, h, nose],
+            [s * (0.91 - k * 0.36), h + 0.19, 0.28],
+            [s * (1.13 - k * 0.59), h + 0.21 + k * 0.21, -0.24],
+            [s * (1.1 - k * 0.68), h + 0.17, -1.49 + 0.55 * k],
+          ],
+          0.115,
+          k ? accent : main
+        );
+    }
+    if (!slug) {
+      const eye = [
+        s * (alien ? 0.48 : sieve ? 0.65 : face * 0.76),
+        h + (alien || clam ? 0.14 : 0.073),
+        nose + (alien || sieve ? 0.05 : face * 0.61),
+      ];
+      const r = unicorn ? 0.215 : alien || clam || flies ? 0.132 : 0.095;
+      if (sieve) f.rod([0, h, nose], eye, 0.112, 0.055, dusk);
+      eyes.push(f.joint(...eye, head));
+      f.oval(...eye, r * 1.16, r * 1.24, r, accent, 8, 4);
+      f.oval(eye[0], eye[1], eye[2] + r * 0.35, r, r * 1.03, r, ink, 9, 5);
+      f.oval(eye[0] - r * 0.27, eye[1] + r * 0.37, eye[2] + 1.2 * r, r * 0.34, r * 0.32, r * 0.31, glint, 5, 3);
+    }
+    if (spider) {
+      f.bind(head);
+      for (let j = 0; j < 3; j++)
+        f.oval(s * (0.074 + j * 0.061), h + (j ? 0.19 : 0.07), nose + (j ? 0.19 : 0.31), 0.055, 0.058, 0.054, ink);
+    } else if (!slug && !sieve && !unicorn && !six) {
+      const base = weevil ? [s * 0.064, h + 0.08, 1.18] : [s * face * 0.41, h + face * 0.46, nose];
+      const b = f.joint(...base, head);
+      feelers.push({ bone: b, s });
+      const len = hopper || lace || centipede ? 1.31 : weevil || spring ? 0.55 : 0.87;
+      const mid = [s * len * 0.4, h + (lace || centipede ? 0.17 : 0.57), base[2] + len * 0.45];
+      const end = [s * len * 0.78, mid[1] + (hopper ? 0.41 : 0.07), base[2] + len];
+      line([base, mid, end], spring ? 0.081 : 0.034, dusk, spring ? 0.041 : 0.009);
+      if (spring || weevil || alien) f.oval(...end, 0.06, 0.061, 0.074, accent, 6, 4);
+    }
+    if (clam || titan || spider || centipede) {
+      const base = [s * 0.14, h - 0.07, nose + 0.07];
+      jaws.push({ bone: f.joint(...base, head), s });
+      if (clam || titan) {
+        const elbow = [s * 0.71, h - 0.04, nose + 0.12];
+        const hand = [s * 0.74, h + (titan ? 0.54 : 0.11), nose + 0.58];
+        line([base, elbow, hand], 0.083, dusk, 0.14);
+        f.oval(...hand, 0.14, 0.13, 0.17, titan ? accent : color);
+        if (titan) {
+          f.rod(hand, [s * 0.69, h - 0.19, nose + 0.88], 0.125, 0.009, light);
+          for (let j = 0; j < 5; j++)
+            f.rod(
+              [s * 0.74, h + 0.43 - j * 0.1, nose + 0.61 + j * 0.04],
+              [s * 0.72, h + 0.39 - j * 0.12, nose + 0.43 + j * 0.04],
+              0.036,
+              0,
+              accent
+            );
+        } else
+          for (const d of sides)
+            f.rod(
+              [hand[0] + d * 0.094, hand[1], hand[2]],
+              [hand[0] + d * 0.052, hand[1], hand[2] + 0.36],
+              0.079,
+              0.01,
+              accent
+            );
+      } else line([base, [s * 0.28, h - 0.14, nose + 0.39], [s * 0.11, h - 0.23, nose + 0.47]], 0.086, accent);
+    }
+  }
+  return head;
+}
+
 function boot(f, x, y, z, s) {
   f.oval(x, y, z + 0.12 * s, 0.36 * s, 0.16 * s, 0.64 * s, 0x342620);
   f.oval(x, y + 0.13 * s, z + 0.18 * s, 0.34 * s, 0.24 * s, 0.58 * s, 0xcd8231);
@@ -61,14 +517,17 @@ export function makeBug(data, wild = false) {
     wings = [],
     segments = [],
     jaws = [],
-    eyes = [];
+    eyes = [],
+    feelers = [];
+  const fossil = fossilShape[id];
   const is = (...kinds) => kinds.includes(kind);
   const flyer =
+    fossil?.flies ||
     ['kalligramma', 'titanomyrma', 'meganeura', 'megachile', 'ampulex'].includes(id) ||
     is('dragonfly', 'lacewing', 'moth', 'cicada', 'lanternfly', 'caddisfly', 'queen-ant');
   const crawler =
     ['arthropleura', 'hallucigenia', 'anomalocaris', 'opabinia', 'isotelus'].includes(id) || is('larva', 'millipede');
-  const swimmer = id === 'anomalocaris' || id === 'opabinia';
+  const swimmer = !!fossil?.swims || id === 'anomalocaris' || id === 'opabinia';
   const armored = id === 'isotelus',
     crab = id === 'callichimaera';
   const ant = id === 'ceratomyrmex' || id === 'titanomyrma' || is('ant');
@@ -77,30 +536,57 @@ export function makeBug(data, wild = false) {
     spider = id === 'chimerarachne';
   const mantis = is('mantis') || id === 'secondhand',
     parasite = id === 'uniontick';
-  const hopper = is('cricket', 'frogleg', 'leafhopper', 'treehopper') || id === 'pseudopulex';
+  const hopper = fossil?.hops || is('cricket', 'frogleg', 'leafhopper', 'treehopper') || id === 'pseudopulex';
   const stick = is('stick', 'tree-lobster');
-  const y = armored ? 0.26 : crawler ? 0.34 : stick ? 0.69 : spider ? 0.47 : 0.52;
+  const y = fossil?.y ?? (armored ? 0.26 : crawler ? 0.34 : stick ? 0.69 : spider ? 0.47 : 0.52);
   const root = f.joint(0, y, 0);
-  const headY = y + (mantis || look.neck ? 0.7 : hopper ? 0.13 : 0.04);
-  const nose = crawler ? 0.88 : mantis ? 0.6 : 0.64;
-  const face = mantis || crab ? 0.37 : armored ? 0.51 : id === 'hallucigenia' ? 0.19 : 0.29;
+  const headY = y + (fossil ? (fossil.neck ?? 0.04) : mantis || look.neck ? 0.7 : hopper ? 0.13 : 0.04);
+  const nose = fossil?.nose ?? (crawler ? 0.88 : mantis ? 0.6 : 0.64);
+  const face = fossil?.face ?? (mantis || crab ? 0.37 : armored ? 0.51 : id === 'hallucigenia' ? 0.19 : 0.29);
 
-  function leg(s, i, z, wide, step, height, long = false) {
+  function leg(s, i, z, wide, step, height, long = false, parent = root) {
     if (variety?.base) return;
     const hip = [s * 0.17, y, z],
       knee = [s * wide * 0.7, height, z + step * 0.45];
     const ankle = [s * wide, 0.055, z + step];
-    const upper = f.joint(...hip, root);
-    f.rod(hip, knee, long ? 0.13 : 0.075, long ? 0.16 : 0.057, long ? main : dusk);
-    f.oval(...knee, 0.076, 0.078, 0.076, light, 5, 3);
+    const upper = f.joint(...hip, parent);
+    const thin = parent !== root;
+    f.rod(
+      hip,
+      knee,
+      long ? 0.13 : thin ? 0.05 : 0.075,
+      long ? 0.16 : 0.057,
+      long ? (id === 'gigatitan' ? light : main) : dusk,
+      thin ? 4 : 5
+    );
+    if (thin) f.oval(...knee, 0.049, 0.051, 0.049, light, 4, 3);
+    else f.oval(...knee, 0.076, 0.078, 0.076, light, 5, 3);
+    if (id === 'eophyllium') f.oval(...knee, 0.22, 0.048, 0.17, main, 7, 4);
+    if (id === 'mongolarachne') f.rod(knee, [knee[0] * 1.04, knee[1] * 0.87, knee[2]], 0.086, 0.081, accent);
     const lower = f.joint(...knee, upper);
-    f.rod(knee, ankle, 0.062, 0.027, dusk);
-    f.rod(ankle, [s * (wide + 0.1), 0.02, z + step + 0.11], 0.049, 0.013, ink);
+    f.rod(knee, ankle, thin ? 0.05 : 0.062, 0.027, dusk, thin ? 4 : 5);
+    f.rod(ankle, [s * (wide + 0.1), 0.02, z + step + 0.11], 0.049, 0.013, ink, thin ? 3 : 5);
+    if (id === 'mongolarachne') {
+      for (let j = 1; j < 5; j++) {
+        const b = knee.map((v, k) => v + ((ankle[k] - v) * j) / 6);
+        f.rod(b, [b[0] + 0.11 * s, b[1] + 0.12, b[2] - 0.074], 0.028, 0, light, 3);
+      }
+    }
     if (sea || crab) f.oval(...ankle, 0.14, 0.06, 0.21, light, 6, 3);
-    legs.push({ s, upper, lower, offset: (s < 0 ? PI : 0) + i * (crawler ? 1.28 : PI) });
+    legs.push({ s, upper, lower, offset: (s < 0 ? PI : 0) + i * (crawler || parent !== root ? 1.28 : PI) });
   }
 
-  if (crawler) {
+  let head;
+  if (fossil) {
+    head = fossilBody(
+      id,
+      f,
+      root,
+      leg,
+      { wings, segments, eyes, jaws, feelers },
+      { ink, dusk, main, light, accent, color }
+    );
+  } else if (crawler) {
     const count = id === 'arthropleura' ? 14 : 9;
     for (let i = 0; i < count; i++) {
       const t = i / (count - 1),
@@ -166,63 +652,64 @@ export function makeBug(data, wild = false) {
     }
   }
 
-  const head = f.joint(0, headY, nose, root);
-  f.oval(0, headY, nose, face, face * 0.82, face, color, 10, 6);
-  for (const s of sides) {
-    f.bind(head);
-    if (crab || swimmer || (is('treehopper') && look.globes)) {
-      f.rod([0, headY, nose], [s * face * 1.37, headY + 0.33, nose + 0.08], 0.07, 0.053, dusk);
-    }
-    const raised = crab || swimmer;
-    const r = crab ? 0.215 : flyer || mantis ? 0.14 : 0.101;
-    const eye = [
-      s * face * (raised ? 1.37 : 0.73),
-      headY + (raised ? 0.33 : 0.082),
-      nose + (raised ? 0.08 : face * 0.63),
-    ];
-    eyes.push(f.joint(...eye, head));
-    f.oval(...eye, r * 1.14, r * 1.17, r, light, 7, 4);
-    f.oval(eye[0], eye[1], eye[2] + 0.047, r, r, r, 0x0c1324, 8, 5);
-    f.oval(eye[0] - r * 0.24, eye[1] + r * 0.41, eye[2] + r * 0.88, r * 0.32, r * 0.32, r * 0.33, glint, 5, 3);
-    f.bind(head);
-    if (!raised && !spider && !scorpion && !parasite && !is('dragonfly')) {
-      const a = [s * 0.13, headY + 0.16, nose],
-        b = [s * 0.27, headY + 0.37, nose + 0.17];
-      const c = [s * (is('longhorn', 'roach') ? 0.97 : 0.48), headY + 0.49, nose + (ant ? 0.64 : 0.42)];
-      f.rod(a, b, 0.035, 0.027, dusk);
-      f.rod(b, c, 0.026, 0.018, dusk);
-      f.oval(...c, 0.043, 0.053, 0.045, accent, 5, 3);
-    }
-    if (mantis || scorpion || sea || crab || is('antlion')) {
-      const arm = f.joint(s * 0.2, y + 0.16, 0.32, root);
-      jaws.push({ bone: arm, s });
-      const elbow = [s * 0.71, y + (mantis ? 0.68 : 0.12), 0.65];
-      const palm = [s * 0.8, y + (mantis ? 0.96 : 0.14), 1.19];
-      f.rod([s * 0.2, y + 0.16, 0.32], elbow, 0.13, 0.081, dusk);
-      f.rod(elbow, palm, 0.13, 0.18, color);
-      f.oval(...palm, 0.24, 0.19, 0.24, color);
-      for (const edge of [-1, 1]) {
-        f.rod(
-          [palm[0] + edge * 0.13, palm[1], palm[2]],
-          [palm[0] + edge * 0.06, palm[1] - (mantis ? 0.62 : 0.06), 1.69],
-          0.12,
-          0,
-          accent
-        );
+  if (!fossil) {
+    head = f.joint(0, headY, nose, root);
+    f.oval(0, headY, nose, face, face * 0.82, face, color, 10, 6);
+    for (const s of sides) {
+      f.bind(head);
+      if (crab || swimmer || (is('treehopper') && look.globes)) {
+        f.rod([0, headY, nose], [s * face * 1.37, headY + 0.33, nose + 0.08], 0.07, 0.053, dusk);
       }
-    } else if (id === 'ceratomyrmex') {
-      f.rod([s * 0.12, headY - 0.1, nose], [s * 0.13, headY - 0.11, nose + 0.6], 0.11, 0.091, dusk);
-      f.rod([s * 0.13, headY - 0.11, nose + 0.6], [s * 0.09, headY + 0.36, nose + 0.4], 0.092, 0, ivory);
-    } else if (id !== 'opabinia') {
-      const big = id === 'anomalocaris' || look.jaws || is('stag');
-      const jaw = f.joint(s * 0.11, headY - 0.1, nose + 0.1, head);
-      jaws.push({ bone: jaw, s });
-      const mid = [s * (big ? 0.37 : 0.18), headY - 0.13, nose + (big ? 0.54 : 0.26)];
-      f.rod([s * 0.11, headY - 0.1, nose + 0.08], mid, 0.079, 0.066, dusk);
-      f.rod(mid, [s * 0.064, headY - (swimmer ? 0.49 : 0.09), mid[2] + (big ? 0.36 : 0.14)], 0.071, 0.003, ivory);
+      const raised = crab || swimmer;
+      const r = crab ? 0.215 : flyer || mantis ? 0.14 : 0.101;
+      const eye = [
+        s * face * (raised ? 1.37 : 0.73),
+        headY + (raised ? 0.33 : 0.082),
+        nose + (raised ? 0.08 : face * 0.63),
+      ];
+      eyes.push(f.joint(...eye, head));
+      f.oval(...eye, r * 1.14, r * 1.17, r, light, 7, 4);
+      f.oval(eye[0], eye[1], eye[2] + 0.047, r, r, r, 0x0c1324, 8, 5);
+      f.oval(eye[0] - r * 0.24, eye[1] + r * 0.41, eye[2] + r * 0.88, r * 0.32, r * 0.32, r * 0.33, glint, 5, 3);
+      f.bind(head);
+      if (!raised && !spider && !scorpion && !parasite && !is('dragonfly')) {
+        const a = [s * 0.13, headY + 0.16, nose],
+          b = [s * 0.27, headY + 0.37, nose + 0.17];
+        const c = [s * (is('longhorn', 'roach') ? 0.97 : 0.48), headY + 0.49, nose + (ant ? 0.64 : 0.42)];
+        f.rod(a, b, 0.035, 0.027, dusk);
+        f.rod(b, c, 0.026, 0.018, dusk);
+        f.oval(...c, 0.043, 0.053, 0.045, accent, 5, 3);
+      }
+      if (mantis || scorpion || sea || crab || is('antlion')) {
+        const arm = f.joint(s * 0.2, y + 0.16, 0.32, root);
+        jaws.push({ bone: arm, s });
+        const elbow = [s * 0.71, y + (mantis ? 0.68 : 0.12), 0.65];
+        const palm = [s * 0.8, y + (mantis ? 0.96 : 0.14), 1.19];
+        f.rod([s * 0.2, y + 0.16, 0.32], elbow, 0.13, 0.081, dusk);
+        f.rod(elbow, palm, 0.13, 0.18, color);
+        f.oval(...palm, 0.24, 0.19, 0.24, color);
+        for (const edge of [-1, 1]) {
+          f.rod(
+            [palm[0] + edge * 0.13, palm[1], palm[2]],
+            [palm[0] + edge * 0.06, palm[1] - (mantis ? 0.62 : 0.06), 1.69],
+            0.12,
+            0,
+            accent
+          );
+        }
+      } else if (id === 'ceratomyrmex') {
+        f.rod([s * 0.12, headY - 0.1, nose], [s * 0.13, headY - 0.11, nose + 0.6], 0.11, 0.091, dusk);
+        f.rod([s * 0.13, headY - 0.11, nose + 0.6], [s * 0.09, headY + 0.36, nose + 0.4], 0.092, 0, ivory);
+      } else if (id !== 'opabinia') {
+        const big = id === 'anomalocaris' || look.jaws || is('stag');
+        const jaw = f.joint(s * 0.11, headY - 0.1, nose + 0.1, head);
+        jaws.push({ bone: jaw, s });
+        const mid = [s * (big ? 0.37 : 0.18), headY - 0.13, nose + (big ? 0.54 : 0.26)];
+        f.rod([s * 0.11, headY - 0.1, nose + 0.08], mid, 0.079, 0.066, dusk);
+        f.rod(mid, [s * 0.064, headY - (swimmer ? 0.49 : 0.09), mid[2] + (big ? 0.36 : 0.14)], 0.071, 0.003, ivory);
+      }
     }
   }
-
   f.bind(head);
   if (id === 'opabinia') {
     for (let i = -1; i <= 1; i++) {
@@ -293,7 +780,7 @@ export function makeBug(data, wild = false) {
     }
     if (sea) f.oval(0, y + 0.09, -1.71, 0.3, 0.054, 0.44, light);
   }
-  if (flyer)
+  if (flyer && !fossil)
     for (const s of sides) {
       const bone = f.joint(s * 0.13, y + 0.21, 0.13, root);
       wings.push({ bone, s });
@@ -390,6 +877,11 @@ export function makeBug(data, wild = false) {
     for (const s of sides) {
       const back = [s * 0.38, y + 0.31, -0.18],
         top = [s * 0.48, y + 0.73, -0.48];
+      // Anchor the standard Barn rig to narrow trunks and flying thoraxes.
+      if (fossil) {
+        f.rod([0, y, -0.18], back, 0.1, 0.13, iron, 6);
+        f.oval(...back, 0.15, 0.15, 0.15, metal, 7, 4);
+      }
       f.rod(back, top, 0.17, 0.2, metal, 7);
       f.oval(...top, 0.16, 0.14, 0.16, style.botched ? 0xe070ff : gold, 7, 3);
       if (evo > 1) {
@@ -406,18 +898,21 @@ export function makeBug(data, wild = false) {
   }
 
   const mesh = f.rig();
-  const scale = wild ? scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81;
+  const scale = wild ? fossil?.scale || scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81;
   mesh.scale.setScalar(scale);
   const lift = rotor ? 0.28 : variety?.base ? 0 : flyer ? 0.87 : swimmer ? 0.32 : 0;
   mesh.geometry.computeBoundingBox();
-  const height = mesh.geometry.boundingBox.max.y * scale + lift;
+  const bounds = mesh.geometry.boundingBox;
+  const height = (bounds.max.y + lift) * scale;
+  // Let long-bodied encounters be selected along the trunk as well as the head.
+  const radius = scale * (fossil ? min(1.38, max(1, (bounds.max.z - bounds.min.z) / 3.45)) : 1);
   const offset = [...String(data.id || id)].reduce((v, c) => (v * 31 + c.charCodeAt(0)) % 1009, 0) * 0.031;
   let phase = offset,
     liftNow = lift;
   return {
     mesh,
     height,
-    radius: scale,
+    radius,
     shiny,
     airborne: !!(flyer || rotor),
     swimmer,
@@ -452,25 +947,44 @@ export function makeBug(data, wild = false) {
       head.rotation.y = reduced || asleep ? 0 : sin(t * 1.61) * 0.21 * (1 - move);
       for (const eye of eyes)
         eye.scale.y = asleep ? 0.096 : reduced ? 1 : 1 - 0.91 * max(0, 1 - Math.abs((t % 4.7) - 1.4) * 7);
-      for (const { bone, s } of wings)
-        bone.rotation.z = s * (asleep ? 0.09 : 0.45 + (reduced ? 0 : sin(t * 15) * 0.56));
+      // Telegraph the same attacks as the field cards while the rings fill.
+      if (id === 'mesophyletis') head.rotation.x += wind * 0.59;
+      if (id === 'eophyllium') root.rotation.z += wind * 0.69;
+      if (id === 'aethiocarenus') head.rotation.z = wind * 0.48;
+      for (const { bone, s } of feelers) {
+        bone.rotation.y = s * (asleep ? -0.32 : reduced ? 0 : sin(t * 3.1 + s) * 0.16);
+        bone.rotation.x = asleep ? 0.37 : reduced ? 0 : 0.13 * sin(t * 4.6 + s);
+      }
+      for (const { bone, s, lag = 0, folded, fork } of wings) {
+        if (fork) {
+          bone.rotation.x = strike * 1.67 - wind * 0.34 + hop * 4;
+          continue;
+        }
+        const wave = reduced || asleep ? 0 : sin(t * (folded ? 5 : 15) - lag);
+        bone.rotation.z = s * (folded ? wind * 0.34 + wave * (0.03 + move * 0.09) : asleep ? 0.09 : 0.45 + wave * 0.56);
+      }
       for (const { bone, s } of jaws)
         bone.rotation.y =
           s *
           (wind * 0.54 - strike * 0.33 + (reduced || asleep ? 0 : grazing ? 0.14 * sin(t * 12) : 0.044 * sin(t * 3)));
       for (const seg of segments) {
-        seg.bone.position.x = sin(phase - seg.i * 0.56) * seg.t * (swimmer ? 0.25 : 0.13) * (0.2 + move);
-        seg.bone.rotation.z = sin(t * 4 - seg.i * 0.63) * (swimmer ? 0.42 : 0.081);
-        seg.bone.rotation.x = scorpion ? strike * 0.83 - wind * 0.17 : 0;
+        const still = reduced || asleep;
+        seg.bone.position.x = still ? 0 : sin(phase - seg.i * 0.56) * seg.t * (swimmer ? 0.25 : 0.13) * (0.2 + move);
+        seg.bone.rotation.z = still ? 0 : sin(t * 4 - seg.i * 0.63) * (swimmer ? 0.42 : 0.081);
+        seg.bone.rotation.x = scorpion ? strike * 0.83 - wind * 0.17 : id === 'euphoberia' ? 0.36 * wind : 0;
       }
       for (const { s, offset, upper, lower } of legs) {
         const a = phase + offset;
-        upper.rotation.y = s * sin(a) * 0.38 * move;
-        const curl = (asleep ? 0.44 : flyer ? 0.28 : 0) + max(0, cos(a)) * move * 0.31;
+        upper.rotation.y = move ? s * sin(a) * 0.38 * move : 0;
+        const curl = (asleep ? 0.44 : flyer ? 0.28 : 0) + (move ? max(0, cos(a)) * move * 0.31 : 0);
         upper.rotation.z = s * curl;
         lower.rotation.z = -s * curl * 1.43;
       }
-      mesh.material.emissive.setRGB(hit * 0.75 + wind * 0.17, hit * 0.13, state.guard ? 0.5 : 0);
+      mesh.material.emissive.setRGB(
+        hit * 0.75 + wind * (id === 'wiwaxia' ? 0.67 : 0.17),
+        hit * 0.13,
+        state.guard ? 0.5 : 0
+      );
     },
   };
 }

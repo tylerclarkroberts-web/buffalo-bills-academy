@@ -45,6 +45,10 @@ export const SPECIES_TOOL = {
   hallucigenia: 'scaling', chimerarachne: 'canary', anomalocaris: 'riffle',
   hallucinochrysa: 'shovel', darwinylus: 'goldpan', ceratomyrmex: 'orehook', kalligramma: 'davy',
   opabinia: 'spoon', callichimaera: 'rocker', secondhand: 'doublejack', uniontick: 'singlejack',
+  euphoberia: 'scaling', mazothairos: 'davy', eophyllium: 'chisel', archaboilus: 'canary',
+  cascoplecia: 'carbide', aethiocarenus: 'pollpick', mesophyletis: 'handdrill', jeholopsyche: 'spoon',
+  marrella: 'orehook', wiwaxia: 'gad', aegirocassis: 'riffle', tokummia: 'rocker',
+  mongolarachne: 'orehook', gigatitan: 'sledge', mazoscolopendra: 'jackhammer', rhyniella: 'plunger',
 };
 /** The tool a species carries, or null (a photo bug, or one added without one yet). */
 export const toolFor = (species) => (TOOLS[SPECIES_TOOL[species]] ? { id: SPECIES_TOOL[species], ...TOOLS[SPECIES_TOOL[species]] } : null);

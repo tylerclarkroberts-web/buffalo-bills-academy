@@ -1,7 +1,7 @@
 // Briar Isle's atmospheric sky, instanced foliage and faceted ground, rebuilt in
 // world-space cells. Only the neighbourhood around a miner is generated.
 import * as T from 'three';
-import { height, region, LIMIT, MAX_WADE, TERRAIN_STEP, randomStream, trees, rocks } from '../../../server/valley/land.js';
+import { height, region, CORE_LIMIT, LIMIT, MAX_WADE, TERRAIN_STEP, randomStream, trees, rocks } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
 
 const { sin, cos, PI, min, max, abs, hypot, floor } = Math;
@@ -92,6 +92,11 @@ function atmosphere(scene) {
     skyData.horizon.value.setHex(0x576b91).lerp(tint.setHex(rain ? 0xb5c4ca : 0xcfedf0), lit)
       .lerp(tint.setHex(0xffad71), dusk * 0.85);
     if (weather === 'rift') skyData.skyTop.value.lerp(tint.setHex(0xdd68ff), 0.63);
+    const fringe = min(1, max(0, (max(abs(x),abs(z)) - CORE_LIMIT + 24) / 84));
+    if (fringe) {
+      const haze = [0x7bc191, 0xb1a2ed, 0xffecc5, 0xe59065][region(x, z) % 4];
+      skyData.horizon.value.lerp(tint.setHex(haze), (.18 + .39 * lit) * fringe * min(1,abs(x)/55,abs(z)/55));
+    }
     skyData.daylight.value = lit;
     skyData.sun.value.set(cos(angle) * 0.65 + 0.28, 0.135 + abs(sin(angle)) * 0.107, -1);
     scene.fog.color.copy(skyData.horizon.value);
@@ -126,10 +131,68 @@ export function fern(f, n = 9, base = new V(), size = 1, color = 0x167762, tip =
   }
 }
 
+// A faceted shaft capped by a point. Short broad ones are the mineral
+// deposits along the salt pans, tall branching ones form the Glasswood canopy.
+function crystal(f, a, b, width, body, cap) {
+  const shoulder = a.map((v, i) => v + (b[i] - v) * .74);
+  f.rod(a, shoulder, width, width * .81, body, 5);
+  f.rod(shoulder, b, width * .81, 0, cap, 5);
+}
+
 function vegetation(type) {
   const f = new Facets();
   const rng = randomStream(1619);
-  if (type === 'amber' || type === 'moss' || type === 'conifer') {
+  if (type === 'treeFern') {
+    // Paired pinnae along arching fronds, with dangling clusters of spores.
+    f.rod([0, -1.32, 0], [0, 9.8, 0], .63, .51, 0x4e4937, 7);
+    for (let j = 0; j < 9; j++) {
+      const a = j * 2.4, l = 4.6 + 1.6 * rng();
+      const spine = (u, v = 0) => polar(a, l*u, 9.7 + 6*u - (4 + j*.58)*u*u)
+        .add(polar(a + PI/2, v, -abs(v)*.48));
+      for (let k = 0; k < 8; k++) {
+        const u = k/8, mid = spine(u), next = spine(u+.132), c = k > 4 ? 0x8bcb47 : j%2 ? 0x297052 : 0x1a7954;
+        for (const side of [-1, 1]) {
+          const edge = spine(u + .22, side * (.9 - u * .62));
+          f.tri(mid, next, edge, c, side === 1 ? 1 : .73);
+        }
+      }
+      if (j % 2) continue;
+      const base = spine(.19), tip = base.clone().add(new V(0, -2.5-rng()*1.8, 0));
+      f.rod(base.toArray(),tip.toArray(), .075, .05, 0x584c1f, 3);
+      f.oval(tip.x, tip.y, tip.z, .33, .77, .33, j % 4 ? 0xffbd40 : 0xff8740, 5, 3);
+    }
+  } else if (type === 'glass' || type === 'farGlass') {
+    const far = type === 'farGlass';
+    crystal(f, [0,-1,0], [.05,13.4,.12], .65, 0x444876, 0xc7ecff);
+    for (let j = 0; j < (far ? 3 : 6); j++) {
+      const a = j * 2.4, p = polar(a, 2.6 + rng(), 9.9 + j*.72);
+      const branch = [0,4+j*.61,0];
+      const base = polar(a, 1.83, 7+j*.51);
+      f.rod(branch,base.toArray(),.29,.24,0x5c538f,4);
+      crystal(f, base.toArray(), p.toArray(), .93, j%2 ? 0x56cfe5 : 0x9781db, j%2 ? 0xb6fffd : 0xffbfff);
+      if (!far) crystal(f, base.toArray(), polar(a-.8, 2.57, 9+j*.52).toArray(), .52, 0x6085da, 0xb7eaff);
+    }
+  } else if (type === 'salt' || type === 'shard') {
+    const salt = type === 'salt';
+    for (let j = 0; j < 4; j++) {
+      const b = polar(2.4 * j, .46, -.42), t = polar(2.4 * j, 1.13, 3.57 - j*.79);
+      crystal(f, b.toArray(), t.toArray(), .63 - .1*j, salt ? 0x9cbec4 : 0x765fc4, salt ? 0xfffaeb : 0x8ef9ff);
+    }
+  } else if (type === 'slag') {
+    for (let j = 0; j < 3; j++) {
+      const x = .44*cos(j*2.4), z = .44*sin(j*2.4), y = 4.1-j*1.1;
+      f.rod([x,-.95,z], [x,y,z], .77,.61, j === 1 ? 0x57434c : 0x3c3543,6);
+      f.rod([x,y,z], [x,y+.21,z], .62,.6, 0xff792c,6);
+      f.rod([x,y+.21,z], [x,y+.66,z], .64,.53, 0x322c39,6);
+    }
+  } else if (type === 'snag') {
+    f.rod([0,-1,0],[0,8.3,0],.7,.25,0x2f2533,6);
+    for (let j = 0; j < 5; j++) {
+      const a = j*2.4, end = polar(a,2.6-j*.24,4.6+j);
+      f.rod([0,3.2+j,0],end.toArray(),.32,.14,0x443544,5);
+      f.rod(end.toArray(),polar(a,2.58-j*.24,6.1+j).toArray(),.14,.02,0xb44723,4);
+    }
+  } else if (type === 'amber' || type === 'moss' || type === 'conifer') {
     const amber = type === 'amber', pine = type === 'conifer';
     const wood = amber ? 0x783820 : 0x644938, height = amber ? 14 : pine ? 10 : 8;
     f.rod([0, -0.85, 0], [0.23, height * 0.63, 0], 0.65, 0.36, wood, 8);
@@ -277,7 +340,7 @@ for (const plants of [trees, rocks]) for (const p of plants) {
 // Shared edge samples are identical between cells, including at the shallows.
 function groundCell(cx, cz) {
   const g = new T.BufferGeometry(), positions = [], colors = [], indices = [];
-  const count = CELL / step + 1, tint = new T.Color(), mix = new T.Color();
+  const count = CELL / step + 1, tint = new T.Color(), mix = new T.Color(), outer = new T.Color();
   for (let j = 0; j < count; j++) for (let i = 0; i < count; i++) {
     const x = cx * CELL + i * step, z = cz * CELL + j * step, y = height(x, z);
     const d = hypot(x, z), area = region(x, z);
@@ -293,6 +356,21 @@ function groundCell(cx, cz) {
     if (y > 8) tint.lerp(mix.setHex(area === 3 ? 0x553e4d : 0x726543), min(.88, (y - 8) * .045));
     if (y < 1.12) tint.lerp(mix.setHex(area === 3 ? 0xd78047 : 0xf4d998), 1 - max(0, y / 1.12));
     if (y < -.1) tint.lerp(mix.setHex(area === 3 ? 0x732927 : 0x297980), min(1, .06-y*.88));
+    const fringe = min(1, max(0, .5 + (max(abs(x),abs(z)) - CORE_LIMIT) / 54 + noise*.05));
+    if (fringe > 0) {
+      outer.setHex(0x246343).lerp(mix.setHex(0xe3ceb6), north);
+      outer.lerp(mix.setHex(0x66639a), east * (1 - north));
+      outer.lerp(mix.setHex(0x453844), east * north);
+      const quadrant = area % 4;
+      const streak = max(0,patch) * .34;
+      outer.lerp(mix.setHex([0x94af3d, 0x3898ac, 0xf6f9de, 0x952f25][quadrant]), streak);
+      if (quadrant === 3) outer.lerp(mix.setHex(0x292634), min(.79,max(0,y-27)*.038));
+      if (y < 1.25) outer.lerp(mix.setHex(quadrant === 2 ? 0xfff2ce : 0xdaa674), 1 - max(0, y / 1.25));
+      if (y < -.1) outer.lerp(mix.setHex(quadrant === 2 ? 0x398ba9 : 0x297980), min(1,.06-y*.88));
+      const trail = min(1, max(0, (4.6 + noise*.51 - abs(abs(x)-abs(z))) * .36));
+      if (trail) outer.lerp(mix.setHex([0xb48b50, 0xa395b3, 0xffebbc, 0xab6042][quadrant]), .56 * trail);
+      tint.lerp(outer, fringe);
+    }
     if (d < 96) {
       tint.lerp(mix.setHex(0x80b74d), min(1, (96 - d) * 0.047));
       const path = max(0, min(1, (3 + noise * 0.48 - campRoad(x, z)) / 1.9, (92 - d) / 17));
@@ -352,6 +430,8 @@ function pondSurface() {
         vec3 blue = mix(vec3(.027,.52,.45),vec3(.015,.085,.19),dark);
         vec3 red = mix(vec3(.86,.21,.037),vec3(.18,.014,.028),dark);
         vec3 rgb = mix(blue,red,smoothstep(60.,110.,p.x)*smoothstep(-22.,52.,-p.y));
+        float brine = smoothstep(${CORE_LIMIT}.,${CORE_LIMIT + 50}.,max(-p.x,-p.y)) * smoothstep(0.,32.,min(-p.x,-p.y));
+        rgb = mix(rgb,mix(vec3(.12,.73,.85),vec3(.042,.095,.24),dark),brine);
         float grazing = pow(1.-max(0.,normalize(cameraPosition-vec3(p.x,0.,p.y)).y),4.);
         rgb = mix(rgb*(t+.71),vec3(.51,.79,.86),grazing*.34);
         rgb = mix(rgb,vec3(.91,.99,1.),foam);
@@ -379,15 +459,17 @@ function weatherFX(scene) {
     const raining = kind === 'rain' || kind === 'storm';
     particles.visible = !reduced;
     if (reduced) return;
-    const n = raining ? 510 : 92;
+    const area = region(x,z), spores = area === 4, ash = area === 7;
+    const n = raining ? 510 : spores ? 185 : 92;
     particles.position.set(x, height(x, z) - 0.32, z);
-    particles.material.color.setHex(raining ? 0xd7efff : kind === 'rift' ? 0xff8cff : 0xffed87);
-    particles.material.size = raining ? 0.056 : 0.083;
+    const dust = [0xd9ff73,0x95edff,0xfff9e8,0xff8e4a][area - 4] ?? 0xffed87;
+    particles.material.color.setHex(raining ? 0xd7efff : kind === 'rift' ? 0xff8cff : dust);
+    particles.material.size = raining ? 0.056 : spores ? .121 : .083;
     geo.setDrawRange(0, n);
     for (let i = 0; i < n; i++) {
       const j = i * 3, y = pos[j + 1];
-      positions.setXYZ(i, pos[j] + 0.61 * sin(i + time * 0.71),
-        raining ? 17 - (y + time * 12) % 17 : y * 0.4 + 0.66 * cos(time * 0.8 + i), pos[j + 2]);
+      const drift = ash ? (y + time * 1.53) % 12 : y * .4 + .66 * cos(time * .8 + i);
+      positions.setXYZ(i, pos[j] + .61 * sin(i + time * .71), raining ? 17 - (y + time * 12) % 17 : drift, pos[j + 2]);
     }
     positions.needsUpdate = true;
   };
@@ -416,6 +498,70 @@ function spiralCast(f, rock, angle) {
 
 // Scenic structures grow from existing collision anchors. Bridges and overhangs
 // stay above head height so a visible route under them remains traversable.
+// Pick an existing trunk or boulder for each skyline landmark so the miner
+// can walk right up to its base. No extra invisible walls on the trail.
+function outerLandmarks() {
+  const groups = [new Facets(), new Facets(), new Facets(), new Facets()];
+  for (const [i,f] of groups.entries()) {
+    const candidates = (i ? rocks : trees).filter(p => p.size > 1.49 && region(p.x,p.z) === i+4);
+    for (const [east,south] of [[125,570],[337,590],[535,561],[602,336],[552,125]]) {
+      const dist = p => hypot(abs(p.x)-east,abs(p.z)-south);
+      const rock = candidates.reduce((a,b) => dist(a) < dist(b) ? a : b);
+      const {x,z,size} = rock, y = height(x,z), top = y + 14 + size*4;
+      if (i === 0) {
+        // A giant curling fiddlehead, still furled above the canopy.
+        const point = t => {
+          const r = 6.9 - .61*t, d = 6.9 - r*cos(t);
+          return [x + d*cos(x), top + r*sin(t), z + d*sin(x)];
+        };
+        f.rod([x,y, z],point(0),.91,.8,0x578536,7);
+        for (let j=0;j<38;j++) {
+          const a = point(j*.24), b = point((j+1)*.24);
+          f.rod(a,b,.8-j*.014,.79-j*.014,j < 18 ? 0x88bd38 : 0xb9d94a,6);
+          if (j % 4 === 3) f.oval(...a,1.1,1.28,1.1,0xf3a136,6,4);
+        }
+      } else if (i === 1) {
+        // Chimes growing down from the arms of a crystal tree.
+        crystal(f, [x,y,z],[x,top+7,z],1.65,0x725da9,0xbdfcff);
+        for (let j=0;j<7;j++) {
+          const a=j*2.4, dx=7*cos(a), dz=7*sin(a);
+          const end=[x+dx,top-j*.86,z+dz];
+          crystal(f,[x,top-9-j*.59,z],end,1.27,0x9a7eda,0xffcefe);
+          const base=[x+dx*.72,end[1]-2.1,z+dz*.72];
+          f.rod(end,base,.16,.13,0xbfd7ff,4);
+          crystal(f,base,[base[0],base[1]-4.7-j%3,base[2]],.53,0x68d2ea,0xaaffef);
+        }
+      } else if (i === 2) {
+        // Broad layers of salt supported by a narrow, wave-cut foot.
+        f.rod([x,y,z],[x,top-4,z],1.73,1.47,0xbb927f,7);
+        for (let j=0;j<7;j++) {
+          const h=top-9+j*.97, r=1.7+j*.85;
+          f.rod([x,h,z],[x,h+1.06,z],r,r+.76,j%2 ? 0xc29e90 : 0xffecc6,8);
+        }
+        for (let j=0;j<8;j++) {
+          const a=j*2.4, dx=2.7*cos(a), dz=2.7*sin(a);
+          crystal(f,[x+dx,top-2.6,z+dz],[x+dx*2,top+2+j%4,z+dz*2],1.1,0xc5dfe3,0xfffff6);
+        }
+      } else {
+        // A cluster of glowing basalt chimneys around a central vent.
+        f.rod([x,y,z],[x,top,z],1.78,1.32,0x372936,6);
+        for (let j=0;j<6;j++) {
+          const a=j*tau/6, h=top-3-j;
+          const base=[x+1.86*cos(a),h,z+1.86*sin(a)];
+          f.rod([x+.9*cos(a),y+2,z+.9*sin(a)],base,.86,1.04,0x4e3846,6);
+          f.rod(base,[base[0],h+.52,base[2]],1.08,.86,0xff6c1d,6);
+        }
+        f.rod([x,top-.6,z],[x,top+.56,z],1.52,1.86,0xff7625,6);
+        for (let j=0;j<6;j++) {
+          const r=1.44+j*.45;
+          f.oval(x+j*.96,top+1+j*2.3,z+sin(j),r,r*.93,r,j<2 ? 0x984f41 : 0x675869,6,4);
+        }
+      }
+    }
+  }
+  return groups;
+}
+
 function landmarks(scene) {
   const foam = [], land = new Facets(), shore = new Facets(), marsh = new Facets(), grove = new Facets();
   const rock = 0x403749, rust = 0x99512d;
@@ -513,10 +659,14 @@ function landmarks(scene) {
     grove.oval(x + 2.16, h - 1, z + 1.03, 0.3, 0.31, 0.11, 0x392216);
   }
   const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
-  const details = [marsh, grove, shore, land].map(f => new T.Mesh(f.geometry(), mat));
+  const details = [marsh, grove, shore, land, ...outerLandmarks()].map(f => new T.Mesh(f.geometry(), mat));
   scene.add(...details);
   return (x, z, t) => {
-    details.forEach((m, i) => { m.visible = (i % 2 ? x > -150 : x < 150) && (i < 2 ? z > -150 : z < 150); });
+    const extent = max(abs(x),abs(z));
+    details.forEach((m, i) => {
+      m.visible = (i % 2 ? x > -150 : x < 150) && (i % 4 < 2 ? z > -150 : z < 150)
+        && (i < 4 ? extent < CORE_LIMIT + 150 : extent > CORE_LIMIT - 150);
+    });
     for (const spray of foam) {
       spray.visible = hypot(x - spray.position.x, z - spray.position.z) < 149;
       spray.material.uniforms.time.value = t;
@@ -544,6 +694,15 @@ export function makeLandscape(scene) {
       float sandstone = smoothstep(4.,19.,groundPoint.y) * smoothstep(0.,80.,-p.y) * smoothstep(0.,80.,p.x);
       float seam = smoothstep(.67,.88,sin(groundPoint.y*1.78 + .053*p.x + sin(p.y*.11)));
       diffuseColor.rgb *= 1. - grain*.23 - seam*sandstone*.18;
+      if (max(p.x,-p.y) > ${CORE_LIMIT}. && min(p.x,-p.y) > 0.) {
+        // Hairline incandescent seams in the rock. The dark, grooved
+        // surface stays solid, including along the lip of the crater.
+        float heat = smoothstep(${CORE_LIMIT}.,${CORE_LIMIT + 84}.,max(p.x,-p.y)) * smoothstep(0.,54.,min(p.x,-p.y));
+        float cracks = sin(p.x*.59 + p.y*.34 + sin(p.y*1.38)) + sin(groundPoint.y*.61 + p.y*.21);
+        cracks += .22*sin(3.51*p.x + .48*p.y) + .09*sin(5.1*p.y);
+        float glow = (1.-smoothstep(.008,.062,abs(cracks))) * smoothstep(.17,.71,sin(p.y*.082-p.x*.15));
+        diffuseColor.rgb += vec3(.72,.12,.012) * heat * glow;
+      }
     `);
   };
   const foliage = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
@@ -565,12 +724,13 @@ export function makeLandscape(scene) {
   };
   const groups = new Map(), ground = new Map(), matrix = new T.Object3D(), tint = new T.Color();
   for (const [type, count] of Object.entries({
+    treeFern: 270, glass: 220, farGlass: 600, salt: 320, shard: 190, slag: 380, snag: 140,
     amber: 240, moss: 270, conifer: 190, rock: 510, obelisk: 220, lycopod: 160,
     distant: 840, fir: 210, grass: 4200, fern: 860, coral: 190, flower: 210, dust: 920,
     agave: 280, lily: 180, horsetail: 280, fungi: 90, cycad: 145, pebbles: 280,
   })) {
     const mat = type === 'dust' ? new T.MeshBasicMaterial({ color: 0x183627, transparent: true, opacity: 0.25, depthWrite: false }) : foliage;
-    const wave = ['amber', 'moss', 'conifer', 'lycopod', 'grass', 'fern', 'cycad', 'flower', 'agave', 'horsetail'].includes(type);
+    const wave = ['treeFern', 'amber', 'moss', 'conifer', 'lycopod', 'grass', 'fern', 'cycad', 'flower', 'agave', 'horsetail'].includes(type);
     const m = new T.InstancedMesh(vegetation(type), wave ? leaves : mat, count);
     m.count = 0;
     m.frustumCulled = false;
@@ -597,11 +757,13 @@ export function makeLandscape(scene) {
       if (list === trees) {
         if (d > near ** 2) {
           if (area === 3) add('fir',o.x,h,o.z,o.size,o.x);
-          else add('distant',o.x,h,o.z,o.size*(area === 1 ? 1.45 : .92),o.x, area === 1 ? 0xff9821 : 0x3a946b);
+          else if (area === 5) add('farGlass',o.x,h,o.z,o.size,o.x);
+          else if (area === 7) add('snag',o.x,h,o.z,o.size,o.x);
+          else add('distant',o.x,h,o.z,o.size*(area === 1 ? 1.45 : area === 4 ? 1.16 : .92),o.x, area === 1 ? 0xff9821 : 0x3a946b);
         }
         else {
           const old = sin(o.x * .18) + .6 * cos(o.z * .38) > (area === 0 ? .36 : 1.05);
-          const type = old && area !== 3 ? 'lycopod' : ['moss', 'amber', 'moss', 'conifer'][area];
+          const type = old && area < 3 ? 'lycopod' : ['moss','amber','moss','conifer','treeFern','glass',null,'snag'][area];
           add(type, o.x, h, o.z, o.size, o.x);
           if (area < 2 && d < 45 ** 2) {
             for (let i = 0; i < 4; i++) {
@@ -613,7 +775,11 @@ export function makeLandscape(scene) {
           }
         }
       } else if (area === 3 && o.size > 1.35) add('obelisk', o.x, h, o.z, o.size, o.x);
-      else if (d < 128 ** 2) add('rock', o.x, h, o.z, o.size, o.x, [0x697350, 0x8d6043, 0x5b818e, 0x534151][area]);
+      else if (area === 5 && o.size > 1.23) add('shard', o.x, h, o.z, o.size, o.x);
+      else if (area === 6 && o.size > 1.07) add('salt', o.x, h, o.z, o.size, o.x);
+      else if (area === 7 && o.size > 1.31) add('slag', o.x, h, o.z, o.size, o.x);
+      else if (d < 128 ** 2) add('rock', o.x, h, o.z, o.size, o.x,
+        [0x697350, 0x8d6043, 0x5b818e, 0x534151, 0x426545, 0x62598b, 0xefdebf, 0x574352][area]);
       if (d < 65 ** 2 && h > 0 && abs(height(o.x+1,o.z)-h) + abs(height(o.x,o.z+1)-h) < .18) {
         add('dust', o.x, h + .021, o.z, o.size * (list === trees ? 2.1 : 1.6));
       }
@@ -633,12 +799,29 @@ export function makeLandscape(scene) {
           const camp = hypot(px,pz) < 75;
           const near = d < range ** 2 * .59;
           if (h < 0) {
-            if (area === 2 && h > -.89 && n < .09) add('coral', px, h, pz, size, px);
-            if (area < 2 && h > -.73 && patch > .4 && n < .27) add('lily', px, .016, pz, size, px);
+            if ((area === 2 || area === 6) && h > -.89 && n < .09) add('coral', px, h, pz, size, px);
+            if ((area < 2 || area === 4) && h > -.73 && patch > .4 && n < .27) add('lily', px, .016, pz, size, px);
             if (area < 2 && h > -.41 && patch < -.15 && n < .37) add('horsetail', px, h, pz, size, px);
             continue;
           }
-          if (h < .58 && n < .31 && near) {
+          if (area === 4) {
+            if (n < .036 && patch > .44) add('fungi',px,h-.08,pz,size*1.5,px);
+            else if (near && n < .097 && patch > 0) add('cycad',px,h-.12,pz,size*1.24,px);
+            else if (n < .23 && patch > -.32) add('fern',px,h-.06,pz,size*(1.1+.41*patch),px,0xc1f7a7);
+            else if (near && n < .72) add('grass',px,h-.09,pz,size,px,0x7cc989);
+          } else if (area === 5) {
+            if (n < .032 && patch > .34) add('shard',px,h,pz,size*.27,px);
+            else if (n < .094 && patch > -.41) add('flower',px,h-.05,pz,size,px,0xec99ff);
+            else if (n < .21) add('fern',px,h-.08,pz,size*.97,px,0x9bc8ff);
+            else if (near && n < .8) add('grass',px,h-.08,pz,size,px,0x8ee1ff);
+          } else if (area === 6) {
+            if (h < .51 && n < .08 && patch < -.4) add('coral',px,h-.08,pz,size*.65,px);
+            else if (near && n < .077) add('pebbles',px,h-.035,pz,size,px,0xf1f8ff);
+            else if (near && n < .16 && patch > .72) add('grass',px,h-.065,pz,size,px,0xe88791);
+          } else if (area === 7) {
+            if (n < .057 && patch > .52) add('agave',px,h-.11,pz,size,px,0xff885e);
+            else if (near && n < .116 && patch < .28) add('pebbles',px,h-.08,pz,size,px,0x73577f);
+          } else if (h < .58 && n < .31 && near) {
             add('pebbles', px, h, pz, size * .82, px);
           } else if (h < 1.06 && area < 2 && n < .28 && patch > .28) {
             add('horsetail', px, h-.14, pz, size * .87, px);

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newWorld, World } from '../server/valley/world.js';
 import { capacity, conditions, available, species, materials, missing } from '../server/valley/catalog.js';
-import { blocked, clearLine, inCamp, distance, rocks, MAX_WADE, deepWater, waterDepth } from '../server/valley/land.js';
+import { firstJar, price, balance } from '../server/valley/research.js';
+import { blocked, clearLine, inCamp, region, distance, rocks, MAX_WADE, deepWater, waterDepth } from '../server/valley/land.js';
 
 function fixture() {
   let now = 2400 * 1e6 + 1200000;
@@ -32,20 +33,34 @@ function fixture() {
   function act(act, id = bug.id, player = p) {
     w.action(player, { act, id });
   }
-  return { w, p, join, step, at, bug, act, deposits };
+  // Enter the final exposed hit without depending on the creature's patrol.
+  // The actual strike and the timer still run on the simulation clock.
+  function opening(wild) {
+    at(p, wild.x, wild.z);
+    p.partner.x = p.x;
+    Object.assign(wild, { hp: 2, exposed: w.t + 5 });
+    act('attack', wild.id);
+    for (let i = 0; i < 60 && !wild.ready; i++) step();
+    assert.ok(wild.ready && wild.owner === p.id, wild.id);
+    step(16);
+  }
+  return { w, p, join, step, at, bug, act, deposits, opening };
 }
 
-test('all 17 hunts are reachable in a complete day, with no spawn inside rocks or camp', () => {
+test('all 33 hunts are reachable in a complete day, with no spawn inside rocks or camp', () => {
   const { w, step } = fixture();
   const ids = new Set();
   for (let i = 0; i < 8; i++) {
     const sky = conditions(i * 300);
     for (const s of Object.keys(species)) if (available(s, sky)) ids.add(s);
   }
-  assert.equal(ids.size, 17);
+  assert.equal(ids.size, 33);
+  assert.deepEqual(new Set(w.wilds.map((a) => a.species)), ids);
   for (const wild of w.wilds) {
     w.spawn(wild);
     assert.ok(!blocked(wild.x, wild.z) && !inCamp(wild), wild.id);
+    const area = species[wild.species].area;
+    if (area >= 4) assert.equal(region(wild.x, wild.z), area, wild.id);
   }
   step(10);
   for (const n of w.doc.nodes) assert.ok(!blocked(n.x, n.z) && !inCamp(n));
@@ -68,6 +83,13 @@ test('movement is limited by server ticks, stops on stale input and cannot bypas
 });
 test('a complete real-time hunt needs contact, an exposed opening and a timed seal before extraction', () => {
   const { w, p, act, at, step, bug, deposits } = fixture();
+  const h = w.profile(p);
+  Object.assign(h, {
+    charge: firstJar,
+    tagged: ['hallucinochrysa', 'darwinylus', 'isotelus'],
+    areas: [0, 1, 2],
+    cards: [0, 1],
+  });
   at(p, -12, -73);
   act('attack');
   assert.ok(!bug.owner);
@@ -86,14 +108,144 @@ test('a complete real-time hunt needs contact, an exposed opening and a timed se
   act('capture');
   assert.equal(p.haul.length, 1);
   assert.equal(p.haul[0].species, bug.species);
+  assert.equal(p.haul[0].cost, firstJar);
+  assert.equal(h.charge, firstJar);
+  assert.equal(balance(h, p), 0);
   assert.equal(deposits.length, 0);
   assert.ok(bug.hidden && bug.respawn >= w.t + 180 && bug.respawn <= w.t + 360);
   Object.assign(p, { x: 0, z: 67 });
   step(5);
   assert.equal(deposits.length, 1);
   assert.equal(p.haul.length, 0);
-  assert.deepEqual(w.profile(p).book, [bug.species]);
+  assert.deepEqual(h.book, [bug.species]);
+  assert.equal(h.charge, 0);
 });
+test('tagging releases a living bug and calibrates the first jar without repeat awards', () => {
+  const { w, p, at, act, opening, bug, step, deposits } = fixture();
+  const h = w.profile(p);
+  assert.equal(w.snapshot(p).guide.species, bug.species);
+  opening(bug);
+  act('capture');
+  assert.match(p.notice, /0\/3 species tagged/);
+  act('tag');
+  act('tag');
+  assert.equal(p.hunt, null);
+  assert.equal(bug.owner, null);
+  assert.ok(!bug.hidden && !bug.respawn && bug.hp === bug.maxHp);
+  assert.deepEqual(h.tagged, [bug.species]);
+  assert.equal(p.charge, 8);
+  opening(bug);
+  act('tag');
+  assert.equal(p.charge, 8);
+  for (const id of ['isotelus-0', 'darwinylus-0']) {
+    opening(w.wilds.find((v) => v.id === id));
+    act('tag', id);
+  }
+  assert.equal(h.tagged.length, 3);
+  assert.equal(p.charge, 24);
+  opening(bug);
+  act('capture');
+  assert.match(p.notice, /2\/3 regions visited/);
+  assert.equal(w.snapshot(p).guide.label, 'Timecard');
+  for (const area of [1, 0]) {
+    const card = w.doc.nodes.find((n) => n.kind === 'card' && n.area === area);
+    at(p, card.x, card.z);
+    step();
+    act('use', card.id);
+    act('use', card.id);
+    opening(bug);
+    act('capture');
+    if (area === 1) assert.match(p.notice, /1\/2 timecards read/);
+  }
+  assert.equal(h.areas.length, 3);
+  assert.equal(p.charge, 34);
+  assert.equal(h.charge, 0);
+  assert.match(p.notice, new RegExp('Jar 34/' + firstJar));
+  assert.deepEqual([h.book, p.haul, deposits], [[], [], []]);
+});
+
+test('only valid pins reveal a trail, and anomaly tracking needs a tuned receiver', () => {
+  const { w, p } = fixture();
+  const h = w.profile(p);
+  const pin = (species) => w.action(p, { act: 'pin', species });
+  pin('pulmonoscorpius');
+  const sign = w.snapshot(p).guide;
+  assert.equal(sign.kind, 'sign');
+  for (const bad of [null, [], ['isotelus'], 'missing', '__proto__', 'constructor', 'uniontick']) {
+    pin(bad);
+    assert.equal(h.pin, 'pulmonoscorpius');
+    assert.deepEqual(w.snapshot(p).guide, sign);
+  }
+  h.tuned = true;
+  pin('uniontick');
+  assert.equal(w.snapshot(p).guide.speciesId, 'uniontick');
+  pin('');
+  assert.equal(h.pin, null);
+  assert.equal(w.snapshot(p).guide.label, 'Boot');
+});
+
+test('an uncommon hunt needs three personal trail signs, a counterattack and two distinct seals', () => {
+  const { w, p, join, at, act, opening, step, deposits } = fixture();
+  const h = w.profile(p), other = join('b');
+  const wild = w.wilds.find((v) => v.species === 'pulmonoscorpius');
+  const id = wild.species;
+  Object.assign(h, { tier: 2, book: ['hallucinochrysa', 'isotelus', 'darwinylus'] });
+  h.charge = price(h, id) - 9;
+  w.action(p, { act: 'pin', species: id });
+  opening(wild);
+  act('capture', wild.id);
+  assert.match(p.notice, /0\/3 signs/);
+  at(p);
+  step();
+  assert.equal(p.hunt, null);
+  const signs = new Set();
+  for (let i = 1; i <= 3; i++) {
+    const sign = w.snapshot(p).guide;
+    assert.equal(sign.kind, 'sign');
+    assert.equal(sign.speciesId, id);
+    assert.ok(!blocked(sign.x, sign.z));
+    signs.add(sign.id);
+    act('use', sign.id);
+    assert.equal(h.trails[id] || 0, i - 1, 'no remote progress');
+    for (const player of [p, other]) at(player, sign.x, sign.z);
+    assert.ok(w.snapshot(p).nodes.some((n) => n.id === sign.id));
+    assert.ok(!w.snapshot(other).nodes.some((n) => n.id === sign.id));
+    act('use', sign.id, other);
+    assert.deepEqual(w.profile(other).trails, {});
+    act('use', sign.id);
+    act('use', sign.id);
+    assert.equal(h.trails[id], i);
+    assert.equal(p.charge, i * 3);
+  }
+  assert.equal(signs.size, 3);
+  assert.equal(w.snapshot(p).guide.species, id);
+  assert.equal(balance(h, p), price(h, id));
+  opening(wild);
+  act('capture', wild.id);
+  act('capture', wild.id);
+  assert.equal(wild.seals, 1);
+  assert.equal(wild.ready, 0);
+  assert.equal(wild.owner, p.id);
+  assert.equal(p.haul.length, 0);
+  const phase = wild.phase;
+  for (let i = 0; i < 350 && !wild.ready; i++) step();
+  assert.ok(wild.phase > phase && wild.ready, 'the partner must open a second window');
+  step(16);
+  act('capture', wild.id);
+  act('capture', wild.id);
+  assert.equal(p.haul.length, 1);
+  assert.equal(p.haul[0].cost, price(h, id));
+  assert.equal(balance(h, p), 0);
+  assert.equal(h.pin, id);
+  Object.assign(p, { x: 0, z: 8 });
+  step(4);
+  assert.equal(h.pin, null);
+  assert.equal(deposits.length, 1);
+  assert.deepEqual(deposits[0].map((c) => c.species), [id]);
+  assert.equal(h.charge, 0);
+  assert.equal(p.charge, 0);
+});
+
 test('a contest has one rival, a warning, a defender timeout and a protected pack', () => {
   const { p, w, step, join, at, act, bug } = fixture();
   const q = join('b'),
@@ -173,29 +325,43 @@ test('a carried partner cannot hunt or secure a pack remotely, and recovers at c
   assert.equal(p.partner.hp, p.partner.maxHp);
   assert.equal(deposits.length, 1);
 });
-test('progression requires real discoveries, spendable resources, research and both apex species', () => {
+test('camp upgrades need banked discoveries, supplies, five regions, three apex species and six timecards', () => {
   const { p, w, act } = fixture(),
     h = w.profile(p);
   for (const m of materials) h.stock[m] = 30;
+  h.book = ['hallucinochrysa', 'isotelus'];
   act('upgrade');
   assert.equal(h.tier, 1);
-  h.book = Object.keys(species).slice(0, 12);
+  assert.match(missing(h), /Bank 3/);
+  h.book.push('darwinylus');
   act('upgrade');
   assert.equal(h.tier, 2);
   assert.equal(h.stock.wood, 26);
+  assert.match(missing(h), /Bank 7/);
+  h.book.push('euphoberia', 'marrella', 'chimerarachne', 'arthropleura');
+  h.areas = [0, 1, 2, 3];
+  act('upgrade');
+  assert.equal(h.tier, 2);
   assert.match(missing(h), /regions/);
-  h.areas = [0, 1, 2];
+  h.areas.push(4);
   act('upgrade');
   assert.equal(h.tier, 3);
+  assert.match(missing(h), /Bank 12/);
+  h.book.push('jaekelopterus', 'anomalocaris', 'rhyniella', 'titanomyrma', 'pseudopulex');
+  h.cards = [0, 1, 2, 3, 4, 5];
   act('upgrade');
-  assert.equal(h.tier, 3);
-  h.book.push('jaekelopterus', 'anomalocaris');
-  h.cards = [0, 1, 2, 3];
+  assert.equal(h.tier, 3, 'two apex species do not suffice');
+  h.book.push('aegirocassis');
+  h.cards.pop();
+  act('upgrade');
+  assert.equal(h.tier, 3, 'five timecards do not suffice');
+  h.cards.push(5);
   act('upgrade');
   assert.equal(h.tier, 4);
   assert.equal(capacity(h.tier), 4);
   act('upgrade');
   assert.equal(h.tier, 4);
+  assert.equal(h.stock.wood, 11);
 });
 test('disconnected players get 20 seconds of exposure, then resume outside with the original pack', () => {
   const { p, w, step, at, join } = fixture();
@@ -296,12 +462,12 @@ test('furniture placement charges once, rejects overlap and refunds only the pla
   );
 });
 
-test('the inspector chair needs all 17 banked bugs and remembers the ending', () => {
+test('the inspector chair needs all 33 banked bugs and remembers the ending', () => {
   const { w, p, at, act } = fixture(),
     h = w.profile(p);
   const chair = w.doc.nodes.find((n) => n.kind === 'chair');
   at(p, chair.x, chair.z);
-  h.book = Object.keys(species).slice(0, 16);
+  h.book = Object.keys(species).filter((id) => id !== 'uniontick');
   act('use', chair.id);
   assert.ok(!h.inspector);
   h.book.push('uniontick');
@@ -405,7 +571,7 @@ test('new coastlines relocate old field saves without a deposit or a new wild ro
   assert.equal(wild.shiny, bug.shiny);
   assert.equal(wild.cycle, bug.cycle);
   assert.deepEqual(recovered.haul, p.haul);
-  assert.equal(loaded.doc.version, 2);
+  assert.equal(loaded.doc.version, 3);
 });
 
 test('an inspection needs proximity, adds notes in camp and never starts or claims a hunt', () => {

@@ -13,7 +13,12 @@ const PLANS = { mantis: ['mantis', 'stick', 'tree-lobster', 'scorpion'], flier: 
 const BY_KIND = Object.fromEntries(Object.entries(PLANS).flatMap(([plan, kinds]) => kinds.map((kind) => [kind, plan])));
 const BY_SPECIES = { ampulex: 'flier', megachile: 'flier', titanomyrma: 'flier', dytiscus: 'aquatic', gyrinus: 'aquatic',
   hallucinochrysa: 'larva', ceratomyrmex: 'crawler', kalligramma: 'flier', opabinia: 'aquatic', callichimaera: 'aquatic',
-  secondhand: 'mantis', uniontick: 'shield' };
+  secondhand: 'mantis', uniontick: 'shield',
+  euphoberia: 'crawler', mazothairos: 'flier', eophyllium: 'mantis', archaboilus: 'hopper',
+  cascoplecia: 'flier', aethiocarenus: 'crawler', mesophyletis: 'weevil', jeholopsyche: 'flier',
+  marrella: 'aquatic', wiwaxia: 'larva', aegirocassis: 'aquatic', tokummia: 'aquatic',
+  mongolarachne: 'crawler', gigatitan: 'mantis', mazoscolopendra: 'crawler', rhyniella: 'hopper',
+};
 const planOf = (L) => BY_SPECIES[L.id] || BY_KIND[L.kind] || 'beetle';
 
 /** How far a drawing reaches, in 64-grid coordinates: the same calls a canvas takes, only measured. */

@@ -48,6 +48,7 @@ const YOUNG_FORMS = {
   pheropsophus: 'crawler', melanophila: 'borer', dytiscus: 'crawler', gyrinus: 'crawler', solenopsis: 'legless-grub', bertholdia: 'grub',
   phloeodes: 'borer', photuris: 'crawler', odontomachus: 'legless-grub', colobopsis: 'legless-grub', dasymutilla: 'legless-grub', ampulex: 'legless-grub', megachile: 'legless-grub',
   titanomyrma: 'legless-grub', ceratomyrmex: 'legless-grub', darwinylus: 'crawler', kalligramma: 'jawed-larva',
+  mesophyletis: 'legless-grub', cascoplecia: 'legless-grub', jeholopsyche: 'crawler',
 };
 export const youngForm = (bug, level) => Number.isFinite(level) && level < 3 ? YOUNG_FORMS[bug.id] : undefined;
 
@@ -797,6 +798,145 @@ function draw(target, L, only) {
     c.line(36, 33, 36, 39, 'D', 1, false);
     head.line(31.5, 14, 31.5, 5, 'A', 3); head.ell(31.5, 17, 10, 7, 'B');
     eyes(head, 25, 16, 2.1);
+  } else if (k === 'fork-back' || k === 'coal-centipede') {
+    const forked = k === 'fork-back';
+    for (let i = 9; i >= 0; i--) {
+      const y = 19 + i * (forked ? 4.1 : 3.7), x = (forked ? 22 : 25) + Math.abs(i - 4) * 0.8;
+      const knee = x - (forked ? 5 : 10 + 2 * Math.sin(i / 2));
+      c.line(x + 2, y, knee, y + 1, 'D', 2);
+      c.line(knee, y + 1, knee - 3, y + (forked ? 5 : 7), 'D', 1.5);
+      c.ell(31.5, y, 33 - x, 4, 'B'); c.line(x + 1, y, 29, y - 1, 'L', 1.5);
+      if (forked && i % 2 === 0) {
+        c.poly([[x + 4, y], [x - 4, y - 1], [x - 13, y - 9], [x - 10, y - 2], [x - 15, y + 2], [x - 5, y + 2]], 'A');
+      } else c.ell(x, y, 1.4, 1.4, 'A');
+    }
+    if (!forked) c.poly([[27, 49], [18, 53], [10, 61], [20, 56], [28, 54]], 'A');
+    antennae(head, { x: 26, y: 14, bend: forked ? 5 : 14, len: 10 });
+    head.ell(31.5, 14, forked ? 10 : 8, 6, 'D');
+    if (!forked) head.poly([[25, 12], [25, 5], [31, 3], [28, 7], [29, 12]], 'A');
+    head.ell(26.5, 14, 3.2, 3.3, 'L'); eyes(head, 26.5, 14, 2.1);
+  } else if (k === 'six-wing') {
+    for (const [top, x, y] of [[36, 8, 53], [28, 3, 24], [21, 14, 9]]) {
+      c.poly([[32, top], [x + 4, y - 5], [x, y - 4], [x, y + 4], [x + 7, y + 7], [32, top + 6]], 'B');
+      c.line(29, top + 1, x + 1, y - 3, 'L', 2);
+      for (let j = 0; j < 4; j++) c.hair([[29, top + 3], [x + 3 + j, y - 2 + 2 * j]], 'T');
+      c.ell(x + 4, y + 1, 2.2, 2.2, 'A');
+    }
+    c.ell(31.5, 44, 4.5, 16, 'D'); for (const y of [39, 44, 49, 54]) c.line(29, y, 32, y + 1, 'L', 2);
+    c.ell(31.5, 29, 7, 11, 'B'); c.ell(31.5, 26, 3, 5, 'A');
+    head.ell(31.5, 15, 7, 6, 'D'); head.line(31.5, 13, 31.5, 3, 'L', 2);
+    eyes(head, 27.5, 14);
+  } else if (k === 'walking-leaf') {
+    legs(c, { y: 33, spread: 1.3, long: 1.14 });
+    c.poly([[31.5, 61], [16, 52], [17, 48], [12, 43], [13, 29], [25, 22], [32, 22]], 'B');
+    for (const y of [30, 36, 42, 48]) c.hair([[31.5, y + 5], [23, y + 2], [17, y - 1]], 'L');
+    c.line(31.5, 22, 31.5, 57, 'D', 1);
+    c.ell(21, 44, 2, 3, 'A'); c.ell(18, 35, 1, 1, 'A');
+    c.poly([[25, 26], [19, 17], [21, 4], [24, 16], [30, 25]], 'L');
+    head.ell(31.5, 19, 7, 8, 'B'); antennae(head, { y: 13, len: 10 });
+    eyes(head, 27, 18);
+  } else if (k === 'song-cricket' || k === 'titan-hopper') {
+    const big = k === 'titan-hopper';
+    legs(c, { y: 33, spread: 1.2, fore: 'raptor' });
+    c.poly([[27, 38], [15, 26], [9, 24], [14, 39], [26, 46]], 'L');
+    c.line(10, 25, 6, 53, 'D', 2.5);
+    for (let y = 31; y < 50; y += 5) c.line(9, y, 5, y + 3, 'A');
+    if (big) {
+      c.line(27, 26, 14, 19, 'D', 5);
+      c.poly([[16, 22], [5, 16], [6, 5], [10, 12], [18, 8], [15, 15], [20, 16]], 'A');
+    } else c.line(27, 31, 11, 18, 'B', 2);
+    c.ell(31.5, 38, 9, 21, 'D');
+    c.poly([[32, 23], [23, 20], [big ? 13 : 18, 32], [big ? 14 : 24, 53], [30, 59]], 'B');
+    for (const y of [29, 34, 39, 44]) c.line(29, y, big ? 17 : 22, y + 6, big ? 'L' : 'A', 1.5);
+    c.ell(31.5, 24, 10, 8, 'D');
+    antennae(head, { y: 15, len: 12, bend: big ? 4 : 16 });
+    head.ell(31.5, 17, big ? 10 : 8, 7, 'B'); head.ell(24, 16, 3.8, 4.2, 'L'); eyes(head, 24, 16, 2.3);
+  } else if (k === 'horn-fly' || k === 'tube-fly') {
+    const horn = k === 'horn-fly';
+    legs(c, { y: 36, spread: 1.2 });
+    for (const [x, y] of (horn ? [[10, 31]] : [[15, 44], [8, 21]])) {
+      c.ell(x + 3, y, horn ? 9 : 6, horn ? 14 : 12, 'W');
+      c.poly([[29, 30], [x + 5, y - 6], [x + 2, y + 4], [30, 36]], 'L');
+      c.hair([[29, 32], [x, y], [x + 3, y - 8]], 'T'); c.ell(x + 2, y + 4, 2.2, 2.5, 'A');
+    }
+    c.ell(31.5, 46, horn ? 8 : 4, 14, 'B');
+    for (const y of [45, 50, 55]) c.line(horn ? 26 : 29, y, 32, y + 1, 'D', 1.6);
+    c.ell(31.5, 33, 8, 8, 'D'); c.ell(31.5, 32, 5, 6, 'A');
+    head.ell(31.5, 22, 8, 7, 'B'); head.ell(25, 21, 4.7, 5, 'L'); eyes(head, 25.5, 21, 3);
+    head.line(31.5, 20, 31.5, horn ? 8 : 3, horn ? 'D' : 'A', horn ? 4 : 2);
+    if (horn) {
+      head.line(31.5, 11, 26, 8, 'D', 2); head.ell(26, 8, 2.1, 2.1, 'A'); head.ell(31.5, 5, 2.4, 2.4, 'A');
+    } else antennae(head, { x: 25, y: 19, len: 13, bend: 5 });
+  } else if (k === 'triangle-head') {
+    legs(c, { y: 37, spread: 1.35, long: 0.98 });
+    c.ell(31.5, 45, 7, 14, 'B');
+    for (const y of [41, 46, 51]) c.line(27, y, 31, y + 2, 'L', 1.5);
+    c.ell(31.5, 30, 5.5, 10, 'D'); c.ell(27, 29, 3, 3, 'A');
+    antennae(head, { x: 22, y: 14, len: 10, bend: 3 });
+    head.poly([[8, 10], [55, 10], [48, 18], [31.5, 27], [15, 18]], 'B', false);
+    head.line(25, 13, 32, 13, 'L', 2); head.ell(15, 14, 6, 6, 'A'); eyes(head, 15, 14, 3.3);
+  } else if (k === 'amber-weevil') {
+    KINDS.beetle(c, head, L, { cy: 42, rx: 13, ry: 15, pron: 6, headY: 23 });
+    for (const [x, y] of [[22, 39], [26, 45], [24, 50]]) c.ell(x, y, 2, 2, 'A');
+    head.line(31.5, 21, 31.5, 4, 'D', 4); head.line(31, 18, 31, 5, 'L');
+    head.ell(27, 22, 3.4, 3.4, 'L'); eyes(head, 27, 22, 2.1);
+    head.line(30, 10, 21, 6, 'D', 2); head.line(21, 6, 16, 11, 'D', 2); head.ell(15, 12, 2, 3, 'A');
+  } else if (k === 'lace-crab') {
+    for (let i = 8; i >= 0; i--) {
+      const x = 18 + i, y = 27 + i * 3.6;
+      c.line(x + 8, y, x, y + 4, 'D', 1.5); c.ell(31.5, y, 9 - i * 0.65, 3, 'B');
+      c.ell(x + 2, y + 3, 1.5, 1.5, 'A');
+    }
+    for (const [x, y] of [[4, 47], [14, 60]]) {
+      c.poly([[26, 15], [x + 4, 14], [x, 22], [x, y], [x + 6, 26], [28, 23]], 'B');
+      c.line(x + 3, 20, x + 1, y - 8, 'L');
+    }
+    antennae(head, { y: 17, bend: 8, len: 14 });
+    head.poly([[15, 13], [48, 13], [32, 29]], 'L', false); eyes(head, 25, 18, 2.3);
+  } else if (k === 'scale-slug') {
+    c.ell(31.5, 37, 20, 21, 'D');
+    for (let i = 5; i >= 0; i--) {
+      const y = 23 + i * 5;
+      for (const x of [18, 25, 31.5]) {
+        c.ell(x, y + (x === 25 ? 2 : 0), 4, 5, 'B'); c.hair([[x - 1, y], [x, y + 3]], 'L');
+      }
+      c.poly([[21, y - 1], [3 + i, y - 10], [12, y + 2], [19, y + 5]], 'A');
+    }
+    head.ell(31.5, 15, 12, 8, 'B'); head.ell(23, 14, 5, 4, 'L'); eyes(head, 24, 14, 2.4);
+  } else if (k === 'sieve-giant') {
+    for (let i = 6; i >= 0; i--) {
+      const y = 29 + i * 4.5, x = 3 + i * 2;
+      c.poly([[29, y - 5], [x, y + 4], [x + 2, y + 8], [32, y + 1]], 'B');
+      c.poly([[28, y - 2], [x + 2, y + 5], [21, y + 2]], 'L');
+      c.ell(31.5, y, 11 - i, 3.6, 'D');
+    }
+    head.poly([[12, 27], [8, 15], [21, 13], [24, 4], [39, 4], [42, 13], [55, 15], [51, 27]], 'B', false);
+    head.ell(31.5, 20, 11, 11, 'L');
+    for (let j = 0; j < 5; j++) head.line(22 + j * 2, 13, 12 + j * 4, 4, 'A', 1.5);
+    head.ell(15, 20, 4, 4, 'A'); eyes(head, 15, 20, 2.3);
+  } else if (k === 'tin-clam') {
+    c.ell(31.5, 43, 8, 15, 'D'); c.poly([[31, 52], [17, 60], [29, 59], [31, 57]], 'A');
+    for (const y of [35, 39, 43, 47]) c.line(23, y, 10, y + 8, 'D', 2);
+    c.ell(22, 34, 12, 18, 'B'); c.ell(21, 35, 9, 13, 'L');
+    for (const x of [14, 20, 26]) c.hair([[27, 24], [x, 42]], 'T');
+    c.line(23, 27, 10, 20, 'D', 4);
+    c.poly([[10, 23], [3, 16], [5, 4], [10, 13], [17, 7], [16, 17]], 'A');
+    head.ell(31.5, 18, 10, 7, 'D'); antennae(head, { y: 16, bend: 3, len: 10 }); head.ell(26, 17, 3, 3, 'L'); eyes(head, 26, 17);
+  } else if (k === 'jurassic-spider') {
+    for (const [x, y, u, v] of [[17, 10, 9, 3], [10, 18, 4, 34], [8, 38, 7, 52], [17, 43, 13, 60]]) {
+      c.line(30, 29, x, y, 'D', 3); c.line(x, y, u, v, 'B', 2);
+      c.ell(x, y, 3, 3, 'L'); c.ell((x + u) / 2, (y + v) / 2, 2, 3, 'A');
+    }
+    c.ell(31.5, 44, 12, 15, 'B'); c.poly([[22, 35], [32, 42], [24, 54], [31, 50]], 'A');
+    c.ell(31.5, 28, 10, 10, 'D'); head.ell(31.5, 22, 9, 8, 'B');
+    head.poly([[24, 20], [26, 9], [30, 7], [29, 15]], 'L'); eyes(head, 28, 19, 2.1); eyes(head, 24, 22, 1.4);
+  } else if (k === 'springtail') {
+    legs(c, { y: 31, spread: 1.05, long: 0.9 });
+    c.line(31.5, 48, 20, 60, 'A', 3); c.line(20, 60, 16, 57, 'D', 2);
+    c.ell(31.5, 39, 15, 16, 'B'); c.ell(31.5, 34, 14, 9, 'L');
+    c.line(21, 45, 32, 48, 'A', 3); c.ell(25, 38, 3, 2, 'W');
+    head.line(27, 17, 20, 9, 'D', 2); head.line(20, 9, 10, 5, 'B', 3); head.ell(9, 5, 4, 3, 'A');
+    head.ell(31.5, 19, 13, 10, 'B'); head.ell(24, 18, 5, 5, 'L'); eyes(head, 24, 18, 3.3);
   } else if (k === 'radiodont') {
     // Anomalocaris canadensis: 8 pairs of imbricated swimming flaps, stalked faceted eyes, tail fan & spiny tusks.
     c.poly([[32, 50], [21, 61], [27, 56], [32, 60], [37, 56], [43, 61]], 'A', false); // 3-vane V-shaped tail fan
@@ -913,6 +1053,14 @@ function overlay(ctx, grid, shape, eye) {
   // by the eyes (a bug that shows none: about where a face would be). A wide piece (shades) goes across both, a narrow
   // one (a monocle) on the right-hand eye, each with its lens on its second row; 'lip' is centred a little below them.
   const E = eye || { x: b.cx, y: b.top + Math.round(hgt * 0.22) + 1, right: b.cx + 4 };
+  // Stretch the bridge for species with eyes at opposite corners of a wide head.
+  if (shape === 'shades' && E.right - E.x > 6) {
+    const spread = E.right - E.x;
+    ctx.fillStyle = w.k.k;
+    ctx.fillRect(E.x - spread, E.y - 1, spread * 2, 1);
+    for (const lens of [E.x - spread, E.right]) ctx.fillRect(lens - 2, E.y - 1, 5, 3);
+    return;
+  }
   if (w.at === 'eye') { y = E.y - 1; x = pw > 6 ? E.x - Math.floor(pw / 2) : E.right - 1; }
   if (w.at === 'lip') { x = E.x - Math.floor(pw / 2); y = E.y + 4; }
   if (w.at === 'mid') y = b.top + Math.round(hgt * 0.42);

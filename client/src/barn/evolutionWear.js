@@ -11,9 +11,9 @@ const REGIONS = {
   maasai: ['acanthaspis', 'platymeris', 'manticora', 'pseudocreobotra', 'sphaerocoris', 'brevisana', 'trachelophorus'],
   norse: ['dytiscus', 'notonecta', 'micronecta', 'gyrinus'], outback: ['lamprima', 'dryococelus', 'eupholus'],
   polynesian: ['arachnocampa', 'halobates', 'megachile', 'ampulex'],
-  shaft94: ['arthropleura', 'jaekelopterus', 'anomalocaris', 'secondhand', 'uniontick'],
-  paleo: ['isotelus', 'hallucigenia', 'pseudopulex', 'hallucinochrysa', 'opabinia', 'callichimaera'],
-  kirkton: ['pulmonoscorpius', 'titanomyrma', 'chimerarachne', 'ceratomyrmex', 'kalligramma', 'darwinylus'],
+  shaft94: ['arthropleura', 'jaekelopterus', 'anomalocaris', 'secondhand', 'uniontick', 'mazothairos', 'aethiocarenus', 'aegirocassis', 'mongolarachne', 'gigatitan'],
+  paleo: ['isotelus', 'hallucigenia', 'pseudopulex', 'hallucinochrysa', 'opabinia', 'callichimaera', 'euphoberia', 'eophyllium', 'marrella', 'wiwaxia', 'tokummia', 'mazoscolopendra'],
+  kirkton: ['pulmonoscorpius', 'titanomyrma', 'chimerarachne', 'ceratomyrmex', 'kalligramma', 'darwinylus', 'archaboilus', 'cascoplecia', 'mesophyletis', 'jeholopsyche', 'rhyniella'],
 };
 const REGION_OF = Object.fromEntries(Object.entries(REGIONS).flatMap(([region, ids]) => ids.map((id) => [id, region])));
 

@@ -6,6 +6,7 @@ import os from 'node:os';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
+import { firstJar } from '../server/valley/research.js';
 import { home } from '../server/valley/world.js';
 
 const { chromium } = createRequire(
@@ -48,7 +49,10 @@ async function until(fn, msg, timeout = 15000) {
 async function play(width, height) {
   const phone = width < 1000;
   const ctx = await browser.newContext({
-    viewport: { width, height }, hasTouch: phone, isMobile: phone, reducedMotion: 'no-preference',
+    viewport: { width, height },
+    hasTouch: phone,
+    isMobile: phone,
+    reducedMotion: 'no-preference',
   });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => {
@@ -199,6 +203,35 @@ async function play(width, height) {
       await until(() => p()?.hunt === w.id, 'claim boot');
       await page.keyboard.press('q');
       await until(() => w.ready > 0, 'expose boot', 18000);
+      await page.waitForSelector('[data-act=tag]');
+      await shot('tag');
+      const h = world.profile(p());
+      for (let i = 0; i < 3 && !h.tagged.length; i++) {
+        await until(
+          () => w.ready > 0 && (w.window - w.ready) % 1.6 > 0.57 && (w.window - w.ready) % 1.6 < 0.81,
+          'tag pulse',
+          17000
+        );
+        await page.keyboard.press('c');
+        await sleep(240);
+      }
+      assert.deepEqual(h.tagged, ['hallucinochrysa']);
+      assert.equal(p().haul.length, 0);
+      assert.equal(p().hunt, null);
+      // Skip the hours of active travel. Fight the same bug again with a calibrated jar.
+      Object.assign(h, {
+        charge: firstJar,
+        tagged: [...h.tagged, 'isotelus', 'darwinylus'],
+        areas: [0, 1, 2],
+        cards: [0, 1],
+      });
+      world.spawn(w);
+      Object.assign(p(), { x: -14, z: -73, hp: 100, vx: 0, vz: 0 });
+      await sleep(420);
+      await page.keyboard.press('e');
+      await until(() => p()?.hunt === w.id, 'reclaim boot');
+      await page.keyboard.press('q');
+      await until(() => w.ready > 0, 'expose after calibration', 18000);
       await page.waitForSelector('[data-act=capture]');
       await shot('seal');
       for (let i = 0; i < 3 && !p().haul.length; i++) {
@@ -241,6 +274,32 @@ async function play(width, height) {
       Object.assign(p(), { x: 0, z: 8 });
       await until(() => p().safe, 'back from ford');
     }
+    // A real touch or keyboard interaction starts a personal trail in the outer valley.
+    await click('[data-act=journal]');
+    await page.locator('[aria-label=Region]').selectOption('4');
+    await page.locator('[data-pin=mazothairos]').scrollIntoViewIfNeeded();
+    await shot('survey');
+    await click('[data-act=survey]');
+    await until(() => world.profile(p()).route === 4, 'regional survey begins');
+    await page.waitForSelector('[data-act=guide]:has-text("Timecard")');
+    await click('[data-act=journal]');
+    await click('[data-pin=mazothairos]');
+    await page.waitForSelector('[data-act=guide]:has-text("Trail sign")');
+    await click('[data-act=guide]');
+    const sign = world.snapshot(p()).guide;
+    assert.equal(sign.area, 4);
+    Object.assign(p(), { x: sign.x, z: sign.z, vx: 0, vz: 0, dodge: 0 });
+    Object.assign(p().partner, { x: sign.x, z: sign.z });
+    await page.waitForSelector('[data-act=main]:has-text("Study")');
+    await shot('trail');
+    await click('[data-act=main]');
+    await until(() => world.profile(p()).trails.mazothairos === 1, 'first trail sign');
+    Object.assign(p(), { x: 0, z: 8 });
+    await until(() => p().safe, 'home with research');
+    await click('[data-act=journal]');
+    await click('[data-pin=mazothairos]');
+    await until(() => !world.profile(p()).pin, 'clear trail');
+    assert.equal(world.profile(p()).trails.mazothairos, 1);
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
     await page.waitForSelector('[data-test=mine-valley-shortcut]');

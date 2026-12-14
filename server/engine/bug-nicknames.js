@@ -70,6 +70,22 @@ export const BUG_NICKNAMES = {
   callichimaera: ['Paddles', 'Sidecar', 'Bug Eyes'],
   secondhand: ['Repeat Pete', 'Snooze', 'Windup'],
   uniontick: ['Dues', 'Lunchbox', 'Overtime'],
+  euphoberia: ['Bramble Bus', 'Mister Prickles', 'Oleander'],
+  mazothairos: ['Wing Nut', 'Biplane', 'Butter Pilot'],
+  eophyllium: ['Pesto Pete', 'Twiggy Sue', 'Leaf Erikson'],
+  archaboilus: ['Pitch Pipe', 'Chirp Van Winkle', 'Fiddle Fern'],
+  cascoplecia: ['Peepers', 'Cornelius', 'Sir Winks'],
+  aethiocarenus: ['Trig Teacher', 'Acute Angle', 'Lola Longlegs'],
+  mesophyletis: ['Curly Bill', 'Pip Drip', 'Seed Biscuit'],
+  jeholopsyche: ['Juice Box', 'Slurpentine', 'Fizzy Lizzy'],
+  marrella: ['Lacey Lou', 'Bunting', 'Tucker Tide'],
+  wiwaxia: ['Roofus', 'Slug Bug', 'Goldilocks'],
+  aegirocassis: ['Big Gulp', 'Plankton Pete', 'Whiskers McGee'],
+  tokummia: ['Clam Chowder', 'Tongs', 'Fifty Shoes'],
+  mongolarachne: ['Tangle Belle', 'Lady Eight', 'Velvet Mitts'],
+  gigatitan: ['Mighty Dwight', 'Hopsquatch', 'Big Cricket'],
+  mazoscolopendra: ['Boot Train', 'Ruby Tuesday', 'Patter Jack'],
+  rhyniella: ['Bean Sprout', 'Pogo Pat', 'Tiny Timbers'],
 };
 
 export function evolutionName(name, bug) {

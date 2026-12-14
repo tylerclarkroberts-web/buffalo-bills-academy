@@ -93,6 +93,22 @@ const FALLBACK = {
   callichimaera: '115a2f604afc1728',
   secondhand: '0eb6e23d128cbfbd',
   uniontick: 'fdc6e8f3b51b968e',
+  euphoberia: 'ae84c97232239210',
+  mazothairos: '1d809bdda8a8d4e7',
+  eophyllium: 'acbf96a0e56975ad',
+  archaboilus: '83d590f430edb825',
+  cascoplecia: '2578fe75530413a3',
+  aethiocarenus: '14436e9e90d00b0a',
+  mesophyletis: '5aca5e8cdf78e424',
+  jeholopsyche: '7d138822c662e707',
+  marrella: 'a1ad41a099d9a761',
+  wiwaxia: 'f0b518fad68ae021',
+  aegirocassis: 'e75109a04a3a499a',
+  tokummia: 'e0b13f7f60861ceb',
+  mongolarachne: '203dd7c69ef6eb5b',
+  gigatitan: 'e21041fbf5bb5abd',
+  mazoscolopendra: '5da4a9dc6c4fcc40',
+  rhyniella: '0d70fec2357bde05',
 };
 
 test('the first batch has bases: Brevisana, Empusa, and every species with a botched bug in the barn', () => {

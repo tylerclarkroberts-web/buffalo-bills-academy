@@ -57,6 +57,22 @@ export const SHINY_PALS = {
   callichimaera: ['#050f20', '#15275e', '#5444c2', '#9eacf4', '#f8f06a'],
   secondhand: ['#1c1304', '#713614', '#d4791e', '#fff5b4', '#65ddff'],
   uniontick: ['#101721', '#3a444f', '#758ca2', '#c4f0ff', '#ff4e43'],
+  euphoberia: ['#190b17', '#632147', '#ba4a80', '#ffe595', '#72fff0'],
+  mazothairos: ['#08102c', '#293168', '#586edd', '#a5fffb', '#f998af'],
+  eophyllium: ['#24101a', '#611332', '#cd2859', '#ffda8c', '#73e8ff'],
+  archaboilus: ['#1d0c2c', '#632768', '#b94fd1', '#f6bdea', '#a6fc63'],
+  cascoplecia: ['#1a1214', '#74410b', '#c08114', '#fffbc0', '#55ff80'],
+  aethiocarenus: ['#081a10', '#144538', '#169679', '#d0ff97', '#ff6590'],
+  mesophyletis: ['#15162e', '#344d77', '#899fcf', '#f3ffff', '#f886ea'],
+  jeholopsyche: ['#101423', '#2a4384', '#4992e0', '#92ffe2', '#ffff9d'],
+  marrella: ['#230516', '#76273d', '#df7665', '#ffffbe', '#81daff'],
+  wiwaxia: ['#0b131f', '#12416a', '#269ea6', '#d5ffb1', '#fc948a'],
+  aegirocassis: ['#200d1a', '#5d203d', '#c44d71', '#fbd0a8', '#ffec70'],
+  tokummia: ['#101128', '#412080', '#8e43cd', '#ffd7f5', '#69fbfc'],
+  mongolarachne: ['#021e28', '#145164', '#21aba8', '#a1ffe7', '#f557a2'],
+  gigatitan: ['#100b2c', '#47338f', '#994cd5', '#ffacd4', '#71e8ff'],
+  mazoscolopendra: ['#101615', '#165549', '#319f71', '#9aeace', '#fbb3ff'],
+  rhyniella: ['#200d0c', '#763203', '#c37223', '#ffd670', '#c5ff67'],
 };
 
 const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];

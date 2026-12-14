@@ -18,6 +18,7 @@ import {
 } from './catalog.js';
 import {
   region,
+  regions,
   plots,
   blocked,
   clearLine,
@@ -32,6 +33,9 @@ import {
   nearestGround,
 } from './land.js';
 
+import { anchors, spots, survey, evidence, fileReports, nextSign, guideFor } from './fieldwork.js';
+import { requirement, price, balance, sealsNeeded, sealWidth, requestedTag, censusReward } from './research.js';
+
 const STEP = 0.05;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
@@ -41,15 +45,15 @@ const bag = () => ({ wood: 0, resin: 0, stone: 0, scrap: 0 });
 const addUnique = (list, v) => {
   if (!list.includes(v)) list.push(v);
 };
-const anchors = [
-  [-136, 104],
-  [121, 116],
-  [-120, -141],
-  [155, -155],
-];
 export function home() {
   return {
     tier: 1,
+    charge: 0,
+    tagged: [],
+    samples: [],
+    reports: [],
+    trails: {},
+    pin: null,
     stock: bag(),
     book: [],
     seen: [],
@@ -191,14 +195,9 @@ function stride(p, t, flood) {
   p.depth = waterDepth(p.x, p.z);
   p.running = !!run && p.speed > 5.1 && p.depth < 0.08;
 }
-const spots = (area, rng, min = 78) => {
-  const x = (area % 2 ? 1 : -1) * (min + rng() * (410 - min));
-  const z = (area < 2 ? 1 : -1) * (min + rng() * (410 - min));
-  return ground({ x, z });
-};
 const row = (sp, i) => ({ id: sp + '-' + i, species: sp, cycle: 0 });
 function wildlife() {
-  return Object.values(species).flatMap((s) => Array.from({ length: [6, 3, 1, 1][s.rank] }, (_, i) => row(s.id, i)));
+  return Object.values(species).flatMap((s) => Array.from({ length: [6, 2, 1, 1][s.rank] }, (_, i) => row(s.id, i)));
 }
 const fixed = {
   'hallucinochrysa-0': [-14, -78],
@@ -230,10 +229,18 @@ function nodes() {
     }
   }
   node('chair', { x: 189, z: -137 }, 3);
+  // Keep the old numbering (including the chair) for occupied saves.
+  for (let a = 4; a < anchors.length; a++) {
+    const [x, z] = anchors[a];
+    node('gate', { x, z }, a);
+    node('card', { x: x * 1.2, z: z * 1.2 }, a);
+    node('relic', { x: x * 1.2 + 6, z: z * 1.2 - 4 }, a);
+    for (let j = 0; j < 124; j++) node(materials[(j + a) % 4], spots(a, rng, 22), a);
+  }
   return out.filter((n) => !inCamp(n));
 }
 export function newWorld(now) {
-  return { version: 2, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
+  return { version: 3, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
 }
 export class World {
   constructor(doc, now, bank, sift) {
@@ -248,7 +255,21 @@ export class World {
     this.clock();
     // Old shorelines may now be underwater. Rescue positions in place without
     // respawning a creature, rolling a new shiny, or banking someone's pack.
-    if (doc.version === 1) {
+    if (doc.version < 3) {
+      // Extend old saves in place. Preserve rare rolls, cooldowns, existing
+      // pickups, contest ownership, and any trip already in progress.
+      const known = new Set(doc.wilds.map((w) => w.id));
+      doc.wilds.push(...wildlife().filter((w) => !known.has(w.id)));
+      const placed = new Set(doc.nodes.map((n) => n.id));
+      doc.nodes.push(...nodes().filter((n) => n.area >= 4 && !placed.has(n.id)));
+      for (const h of Object.values(doc.profiles)) {
+        h.charge ??= 0;
+        h.tagged ??= [...h.book];
+        h.trails ??= {};
+        h.samples ??= [];
+        h.reports ??= [];
+        h.pin ??= null;
+      }
       const restore = (a) => {
         if (a && blocked(a.x, a.z)) Object.assign(a, ground(a));
       };
@@ -264,9 +285,12 @@ export class World {
         restore(p);
         restore(p.partner);
       }
-      doc.version = 2;
+      doc.version = 3;
       this.dirty = true;
     }
+    this.sites = doc.nodes.filter((n) => n.kind === 'card' || n.kind === 'gate');
+    this.supplies = regions.map(() => []);
+    for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[region(n.x, n.z)].push(n);
     for (const p of Object.values(doc.runs)) {
       p.input = null;
       p.vx = p.vz = p.speed = 0;
@@ -303,7 +327,14 @@ export class World {
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
     d.profiles[id] ??= home();
-    if (!d.profiles[id].book.length && !this.wilds.find((w) => w.id === 'hallucinochrysa-0')?.respawn)
+    if (
+      p.safe &&
+      d.profiles[id].route == null &&
+      !d.profiles[id].pin &&
+      !d.profiles[id].tagged.length &&
+      !d.profiles[id].book.length &&
+      !this.wilds.find((w) => w.id === 'hallucinochrysa-0')?.respawn
+    )
       say(p, 'The inspector’s missing boot is walking north. Follow it.', this.t);
     else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
     p.slot = slot;
@@ -385,8 +416,8 @@ export class World {
     const at = fixed[w.id];
     let home = at ? ground({ x: at[0], z: at[1] }) : spots(s.area, rng);
     // Keep marine creatures in the shallows and nest-builders on dry ground.
-    if (!at) for (let i = 0; i < 30 && pond(home.x, home.z) !== (s.area === 2); i++) home = spots(s.area, rng);
-    const hp = 65 + 12 * s.area + 34 * s.rank + (w.species === 'arthropleura' ? 34 : 0);
+    if (!at) for (let i = 0; i < 30 && pond(home.x, home.z) !== (s.area % 4 === 2); i++) home = spots(s.area, rng);
+    const hp = 65 + 12 * (s.area % 4) + (s.area >= 4 ? 25 : 0) + 40 * s.rank + (w.species === 'arthropleura' ? 34 : 0);
     Object.assign(w, {
       ...home,
       home,
@@ -396,7 +427,8 @@ export class World {
       yaw: 0,
       epoch: this.epoch,
       shiny: isShinySeed(seed),
-      level: Math.min(13, 2 + s.area * 2 + s.rank * 2 + Math.floor(3 * rng())),
+      level: Math.min(13, 2 + (s.area % 4) * 2 + (s.area >= 4 ? 3 : 0) + s.rank * 2 + Math.floor(3 * rng())),
+      seals: 0,
       cooldown: this.t + 1,
       attack: 0,
       hurt: 0,
@@ -445,6 +477,7 @@ export class World {
     w.wind = 0;
     w.hp = w.maxHp;
     w.ready = 0;
+    w.seals = 0;
   }
   drop(p) {
     const w = this.wilds.find((w) => w.id === p.hunt);
@@ -476,6 +509,7 @@ export class World {
     }
     if (w.boot) this.profile(winner).foundBoot = true;
     addUnique(this.profile(winner).seen, w.species);
+    if (steal) w.seals = 0;
     w.owner = winner.id;
     w.contest = null;
     w.aggro = winner.id;
@@ -580,10 +614,26 @@ export class World {
         this.dirty = true;
       }
       if (!h.seen.includes(wild.species)) {
+        if (!p.safe && b.hp) evidence(p, 3);
         h.seen.push(wild.species);
         this.dirty = true;
       }
       return;
+    }
+    if (m.act === 'survey') {
+      if (!Number.isInteger(m.area) || m.area < 0 || m.area >= regions.length || h.reports.includes(m.area)) return;
+      h.pin = null;
+      h.route = h.route === m.area ? null : m.area;
+      this.dirty = true;
+      return note(h.route == null ? 'Survey paused.' : 'Survey · ' + regions[m.area]);
+    }
+    if (m.act === 'pin') {
+      if (m.species !== '' && (!Object.hasOwn(species, m.species) || (species[m.species].rank === 3 && !h.tuned)))
+        return;
+      h.route = null;
+      h.pin = m.species || null;
+      this.dirty = true;
+      return note(h.pin ? 'Tracking ' + species[h.pin].name : 'Trail cleared.');
     }
     if (!b.hp) return note('Carry your partner home.');
     const q = Object.hasOwn(this.players, m.id) ? this.players[m.id] : null;
@@ -632,22 +682,62 @@ export class World {
       return;
     }
     if (p.duel) return;
-    if (m.act === 'capture' && w && w.owner === p.id) {
-      if (h.tier < species[w.species].need) return note('Upgrade your field jar at camp.');
-      if (p.haul.length >= capacity(h.tier)) return note('Pack full. Return to camp.');
+    if ((m.act === 'capture' || m.act === 'tag') && w && w.owner === p.id) {
+      const id = w.species;
+      const tag = m.act === 'tag';
+      if (tag && w.seals) return note('Finish sealing or walk away.');
+      if (!tag) {
+        const reason = requirement(h, p, id);
+        if (reason) return note(reason);
+        if (p.haul.length >= capacity(h.tier)) return note('Pack full. Return to camp.');
+      }
       if (w.contest && t >= w.contest.start) return note('Defend your claim first.');
       if (distance(p, w) > 7 || !clearLine(p, w)) return note('Get within 7 m with a clear path.');
       if (!w.ready) return note('Break its defense first.');
       // Seal on the middle of the pulse. Allow for a snapshot in flight.
       const phase = (w.window - w.ready) % 1.6;
-      if (Math.abs(phase - 0.84) > 0.31 + h.tier * 0.055) {
+      if (Math.abs(phase - 0.84) > sealWidth(id, h.tier)) {
+        w.seals = 0;
         w.ready = 0;
         w.exposed = 0;
         w.hp = Math.ceil(w.maxHp * 0.45);
         w.cooldown = t + 0.5;
         return note('Missed the seal. It’s getting up!');
       }
-      p.haul.push({ species: w.species, shiny: w.shiny, level: Math.min(w.level, b.level + 2), id: randomUUID() });
+      if (tag) {
+        const fresh = !h.tagged.includes(id);
+        const counted = id === requestedTag(h);
+        const reward = (fresh ? 8 : 0) + (counted ? censusReward : 0);
+        if (fresh) h.tagged.push(id);
+        if (counted) h.census = (h.census || 0) + 1;
+        if (reward) evidence(p, reward);
+        this.reset(w);
+        w.cooldown = t + 5;
+        this.dirty = true;
+        return note(
+          reward
+            ? (counted ? 'Census · ' : 'Tagged ') + species[id].name + ' · +' + reward + ' charge. Released.'
+            : 'Already tagged. Released.'
+        );
+      }
+      const total = sealsNeeded(id);
+      w.seals = (w.seals || 0) + 1;
+      if (w.seals < total) {
+        // Each securing band enrages the animal. Survive another attack and
+        // break its guard again. Repeated presses cannot add another band.
+        w.ready = w.exposed = 0;
+        w.hp = Math.ceil(w.maxHp * 0.47);
+        w.cooldown = t + 0.32;
+        this.dirty = true;
+        return note('Seal ' + w.seals + '/' + total + ' · dodge the counter!');
+      }
+      p.haul.push({
+        species: w.species,
+        cost: price(h, id),
+        shiny: w.shiny,
+        level: Math.min(w.level, b.level + 2),
+        id: randomUUID(),
+      });
       this.retire(w);
       return note('Caught ' + species[w.species].name + '! Get it back to camp.');
     }
@@ -656,10 +746,15 @@ export class World {
       timers.scan = t + 24;
       return note(b.ability + ' · follow the tracks.');
     }
-    if (m.act === 'use' && !p.hunt) {
-      const n = this.doc.nodes.find((n) => n.id === m.id);
+    if (m.act === 'use' && !p.safe && !p.hunt) {
+      const sign = nextSign(h);
+      const n = sign && sign.id === m.id ? sign : this.doc.nodes.find((n) => n.id === m.id);
       if (!n || distance(p, n) > 5 || !clearLine(p, n)) return;
-      if (n.kind === 'chair') {
+      if (n.kind === 'sign') {
+        h.trails[h.pin] = (h.trails[h.pin] || 0) + 1;
+        evidence(p, 3);
+        note(species[h.pin].name + ' · sign ' + h.trails[h.pin] + ' · +3 charge');
+      } else if (n.kind === 'chair') {
         if (h.book.length < Object.keys(species).length)
           return note('Reserved for the inspector. Fill the field journal first.');
         h.inspector = true;
@@ -676,7 +771,9 @@ export class World {
           note('Return tunnel cleared. Use it again to travel.');
         } else note('Follow a straight line from camp through the arch for another 150 m.');
       } else if (n.kind === 'card') {
+        if (h.cards.includes(n.area)) return;
         addUnique(h.cards, n.area);
+        evidence(p, 5);
         note(cards[n.area]);
       } else if (n.kind === 'relic') {
         if (h.tier < 4) return note('The dial needs a tier IV receiver.');
@@ -684,6 +781,8 @@ export class World {
         note('Receiver tuned. Watch the Spillway for an eclipse or a fracture.');
       } else if (!(n.until > t)) {
         n.until = t + 120;
+        evidence(p);
+        addUnique((p.samples ??= []), region(n.x, n.z));
         p.items[n.kind] += 2;
         note('+2 ' + n.kind + ' · unsecured');
       }
@@ -744,15 +843,25 @@ export class World {
     if (inCamp(p)) {
       if (!p.safe) {
         this.drop(p);
-        if (p.haul.length || Object.values(p.items).some(Boolean)) {
-          const receipt = this.bank(p);
-          for (const catchOf of p.haul) addUnique(h.book, catchOf.species);
+        let receipt = 'Home. Patched up.';
+        if (p.haul.length || p.charge || Object.values(p.items).some(Boolean)) {
+          const items = Object.values(p.items).some(Boolean);
+          receipt = p.haul.length || items ? this.bank(p) : 'Home.';
+          h.charge = balance(h, p);
+          if (p.charge) receipt += ' · ' + h.charge + ' charge saved';
+          p.charge = 0;
+          for (const catchOf of p.haul) {
+            addUnique(h.book, catchOf.species);
+            if (catchOf.species === h.pin) h.pin = null;
+          }
           for (const key of materials) h.stock[key] += p.items[key];
-          say(p, receipt, t);
           p.items = bag();
           p.haul = [];
           p.run = randomUUID();
-        } else say(p, 'Home. Patched up.', t);
+        }
+        const award = fileReports(h, p);
+        say(p, award ? receipt + ' · Survey +' + award : receipt, t);
+        p.survey = null;
         p.hp = 100;
         b.hp = b.maxHp;
         p.safe = true;
@@ -761,7 +870,12 @@ export class World {
       }
     } else {
       p.safe = false;
-      addUnique(h.areas, region(p.x, p.z));
+      const area = region(p.x, p.z);
+      if (!h.areas.includes(area)) {
+        h.areas.push(area);
+        evidence(p);
+        this.dirty = true;
+      }
     }
     if (!b.hp) {
       Object.assign(b, point(p));
@@ -850,7 +964,7 @@ export class World {
         target.ready = target.window = 4.8 + (h.tier - 1) * 0.55;
         target.aim = null;
         target.wind = 0;
-        say(p, 'Within 7 m · seal on green!', t);
+        say(p, requirement(h, p, target.species) ? 'Within 7 m · tag on green!' : 'Within 7 m · seal on green!', t);
       }
     }
   }
@@ -872,7 +986,7 @@ export class World {
     for (const p of victims) {
       for (const a of [p, p.partner]) {
         if (!a.hp || a.guard > 0 || a.dodge > 0 || distance(aim, a) > aim.r || !clearLine(w, a)) continue;
-        const hit = 14 + s.area * 3 + s.rank * 4;
+        const hit = 14 + (s.area % 4) * 3 + s.rank * 4 + (s.area >= 4 ? 3 : 0);
         a.hp = Math.max(0, a.hp - Math.round(hit * (1 - (a.armor || 0) * 0.04)));
         a.hurt = 0.36;
         if (s.pattern === 'venom') p.poison = t + 3;
@@ -890,8 +1004,8 @@ export class World {
       }
     }
     const double = s.rank === 2 && w.phase % 2;
-    w.cooldown = t + (double ? 0.42 : 2.6 - 0.23 * s.area);
-    w.exposed = t + (double ? 0 : w.species === 'uniontick' ? 3.4 : 2.3 - 0.18 * s.area);
+    w.cooldown = t + (double ? 0.42 : 2.6 - 0.23 * (s.area % 4));
+    w.exposed = t + (double ? 0 : w.species === 'uniontick' ? 3.4 : 2.3 - 0.18 * (s.area % 4));
   }
   stepWild(w, players) {
     const t = this.t,
@@ -917,6 +1031,7 @@ export class World {
     if (w.ready > 0) {
       if (!w.contest || w.contest.start > t) w.ready = Math.max(0, w.ready - STEP);
       if (w.ready <= 0) {
+        w.seals = 0;
         w.hp = Math.ceil(w.maxHp * 0.45);
         w.cooldown = t + 0.6;
       } else if (!w.contest || w.contest.start > t) return;
@@ -985,7 +1100,7 @@ export class World {
       }
       if (!w.dest || !w.wanderAt || t >= w.wanderAt) {
         w.wanderAt = t + 5 + Math.random() * 6;
-        const wet = s.area === 2 || pond(w.home.x, w.home.z);
+        const wet = s.area % 4 === 2 || pond(w.home.x, w.home.z);
         for (let i = 0; i < 7; i++) {
           const bearing = Math.random() * Math.PI * 2;
           const radius = w.boot ? 3 : migration ? 47 : 4 + Math.random() * 14;
@@ -1027,7 +1142,7 @@ export class World {
     } else if (!(w.cooldown > t)) {
       w.yaw = face(w, a);
       w.from = t;
-      w.at = t + 1.32 - 0.12 * s.area - 0.07 * s.rank;
+      w.at = t + 1.32 - 0.12 * (s.area % 4) - 0.07 * s.rank;
       w.aim = { ...point(a), r: s.pattern === 'cloud' ? 4.8 : 2.6 + s.rank * 0.35 };
     }
   }
@@ -1044,6 +1159,7 @@ export class World {
         }
       }
       this.stepMiner(p);
+      if (this.frame % 20 === 0 && this.online.has(p.id)) survey(p);
     }
     for (const w of this.wilds) this.stepWild(w, players);
     for (const p of Object.values(this.players))
@@ -1094,6 +1210,8 @@ export class World {
       nodes = this.doc.nodes.filter(
         (n) => near(n) && !(n.until > this.t) && !(n.kind === 'card' && h.cards.includes(n.area))
       );
+    const sign = nextSign(h);
+    if (sign && near(sign)) nodes.push(sign);
     const scanning = p.scan > this.t;
     for (const w of this.wilds) {
       if (!w.home || w.hidden || (species[w.species].rank === 3 && !h.tuned)) continue;
@@ -1134,6 +1252,7 @@ export class World {
         x,
         z,
         yaw,
+        seals: w.seals || 0,
         behavior: w.behavior,
         inspectable: inspectable(p, w),
         species: sp,
@@ -1165,6 +1284,10 @@ export class World {
       nodes,
       wilds,
       home: h,
+      guide: guideFor(h, p, this.wilds, this.sites, this.supplies, this.t),
+      charge: p.charge || 0,
+      fresh: p.fresh || 0,
+      samples: p.samples || [],
       haul,
       items,
       timers,

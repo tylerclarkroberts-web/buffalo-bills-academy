@@ -3,7 +3,7 @@
 export const stepLength = ({ depth, running }) => (depth > 0.05 ? 1.06 : running ? 2.21 : 1.36);
 export const species = {};
 function add(id, name, area, rank, tell, pattern, condition = '') {
-  species[id] = { id, name, area, rank, tell, pattern, condition, need: rank === 3 ? 4 : rank === 2 ? 3 : 1 };
+  species[id] = { id, name, area, rank, tell, pattern, condition, need: rank + 1 };
 }
 add('hallucinochrysa', 'Diogenes lacewing', 0, 0, 'Dodge its rush, then strike while it turns.', 'rush');
 add('darwinylus', 'Pollen beetle', 0, 0, 'Yellow dust gives it away. Stay out of the cloud.', 'cloud');
@@ -30,11 +30,44 @@ add(
 );
 add('secondhand', 'Second Hand', 3, 3, 'Returns to where it was three seconds ago.', 'rewind', 'Time fracture');
 add('uniontick', 'The Union Tick', 3, 3, 'Fights on company time. Hit it on break.', 'drain', 'Eclipse');
+// The outer valleys have their own residents and weather windows.
+add('euphoberia', 'Spiny millipede', 4, 0, 'Step across the trail before the spines rise.', 'venom');
+add('mazothairos', 'Six-wing', 4, 1, 'Its wingbeat kicks up a ring of spores. Back off.', 'cloud', 'Rain or mist');
+add('eophyllium', 'Fossil leaf', 4, 1, 'Watch the leaf turn. A flash breaks pursuit.', 'flash', 'Daylight');
+add('archaboilus', 'Singing katydid', 4, 2, 'Two calls. Wait out the second before closing in.', 'pull', 'After dark');
+add('mesophyletis', 'Amber weevil', 5, 0, 'Sidestep the snout as it drops.', 'rush');
+add(
+  'aethiocarenus',
+  'Triangle head',
+  5,
+  1,
+  'Its reflection blinds your partner. Give the order again.',
+  'flash',
+  'Mist'
+);
+add('jeholopsyche', 'Tube fly', 5, 1, 'Recall your partner before the feeding strike.', 'drain', 'Daylight');
+add('cascoplecia', 'Unicorn fly', 5, 2, 'Dodge the first horn. Save guard for the second.', 'rush', 'Storm');
+add('marrella', 'Lace crab', 6, 0, 'Keep moving until the wake clears.', 'pull');
+add('wiwaxia', 'Scale slug', 6, 1, 'Red spines mark the edge of a poison patch.', 'venom', 'Low tide');
+add('tokummia', 'Tin clam', 6, 1, 'The shell snaps shut around both of you. Spread out.', 'cloud', 'High tide');
+add('aegirocassis', 'Sieve giant', 6, 2, 'Two broad feeding sweeps. Run across the current.', 'pull', 'Low tide');
+add('rhyniella', 'Flint springtail', 7, 0, 'The tail folds flat before it springs.', 'rush');
+add('mazoscolopendra', 'Coal centipede', 7, 1, 'Avoid the jaws. Venom follows the bite.', 'venom', 'After dark');
+add(
+  'mongolarachne',
+  'Jurassic spider',
+  7,
+  1,
+  'Break away from the silk before it reels you in.',
+  'pull',
+  'Clear skies'
+);
+add('gigatitan', 'Titan hopper', 7, 2, 'Guard the first leap. Dodge the landing.', 'rush', 'Time fracture');
 export const materials = ['wood', 'stone', 'resin', 'scrap'];
 export const upgrades = [
-  { name: 'Emergency Shelter', bonus: 'Field jar · 2 catches' },
-  { name: 'Field Station', bonus: 'Tracker · 3 catches · longer seal', count: 3, cost: [4, 2, 2, 1] },
-  { name: 'Research Outpost', bonus: 'Apex jar · 4 catches · forecast', count: 7, cost: [7, 6, 5, 4] },
+  { name: 'Emergency Shelter', bonus: 'Calibrate the field jar · 2 slots' },
+  { name: 'Field Station', bonus: 'Uncommon catches · tracker · 3 slots', count: 3, cost: [4, 2, 2, 1] },
+  { name: 'Research Outpost', bonus: 'Apex catches · forecast · 4 slots', count: 7, cost: [7, 6, 5, 4] },
   { name: 'Permanent Problem', bonus: 'Anomaly receiver · timeproof jar', count: 12, cost: [8, 10, 9, 6] },
 ];
 export const capacity = (tier) => Math.min(4, tier + 1);
@@ -58,6 +91,10 @@ export const cards = [
   'AUG 2, 1994 · The elevator clock is running backwards. Dale has unplugged the clock.',
   'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He wants his boot.',
   'MONDAY · They put a chair above the Spillway. When the book is full, somebody’s meant to sit in it.',
+  '11:04 AM · Fern Hollow. Sample bag full of ferns. Ferns full of sample bags.',
+  '11:05 AM · Glasswood. Met my reflection. He owes me eleven dollars.',
+  '11:06 AM · Salt Flats. The sea has been moved. Nobody put a sign up.',
+  '11:07 AM · Cinder Ridge. Lunch whistle went off under the mountain. I whistled back.',
 ];
 export const ability = (type) =>
   ['water', 'flier', 'sonic'].includes(type)
@@ -97,19 +134,26 @@ export function conditions(seconds) {
   };
 }
 export function available(id, c) {
-  switch (id) {
-    case 'pulmonoscorpius':
+  switch (species[id]?.condition) {
+    case 'Daylight':
       return !c.night;
-    case 'ceratomyrmex':
+    case 'After dark':
       return c.night;
-    case 'kalligramma':
+    case 'Rain or mist':
       return ['mist', 'rain', 'storm'].includes(c.weather);
-    case 'opabinia':
+    case 'Low tide':
       return c.low;
-    case 'secondhand':
+    case 'High tide':
+      return !c.low;
+    case 'Time fracture':
       return c.weather === 'rift';
-    case 'uniontick':
+    case 'Eclipse':
+    case 'Storm':
       return c.weather === 'storm';
+    case 'Clear skies':
+      return c.weather === 'clear';
+    case 'Mist':
+      return c.weather === 'mist';
     default:
       return true;
   }
@@ -118,12 +162,9 @@ export function missing(home) {
   const u = upgrades[home.tier];
   if (!u) return 'Camp complete';
   if (home.book.length < u.count) return 'Bank ' + u.count + ' species';
-  if (home.tier === 2 && home.areas.length < 3) return 'Explore three regions';
-  if (
-    home.tier === 3 &&
-    (!['jaekelopterus', 'anomalocaris'].every((s) => home.book.includes(s)) || home.cards.length < 4)
-  )
-    return 'Bank both apex bugs and find four timecards';
+  if (home.tier === 2 && home.areas.length < 5) return 'Explore five regions';
+  if (home.tier === 3 && (home.book.filter((id) => species[id]?.rank === 2).length < 3 || home.cards.length < 6))
+    return 'Bank three apex species and find six timecards';
   if (materials.some((m, i) => home.stock[m] < u.cost[i])) return 'Gather more materials';
   return '';
 }

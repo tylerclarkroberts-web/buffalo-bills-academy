@@ -227,6 +227,13 @@ function prop(kind) {
     case 'stone':
       for (const s of sides) f.oval(s * 0.29, 0.26, 0, 0.46, s < 0 ? 0.68 : 0.38, 0.55, 0xbccacc, 6, 4);
       break;
+    case 'sign':
+      // A shed shell and a surveyor’s pennant.
+      f.rod([0, 0, 0], [0, 1.92, 0], 0.05, 0.032, timber, 6);
+      for (let i = 0; i < 3; i++) f.box(0.33 - i * 0.065, 1.75 - i * 0.13, 0, 0.65 - i * 0.13, 0.15, 0.05, 0xffc538);
+      for (const s of sides) for (let j = -1; j <= 1; j++)
+        f.oval(s * 0.22, 0.21, j * 0.29, 0.23, 0.18, 0.22, j ? 0xd3933d : ivory, 6, 4);
+      break;
     case 'track':
       for (let i = 0; i < 5; i++) f.oval(sin(i * 2.4) * 0.53, 0.21, cos(i * 2.4) * 0.53, 0.11, 0.069, 0.18, bright);
       break;

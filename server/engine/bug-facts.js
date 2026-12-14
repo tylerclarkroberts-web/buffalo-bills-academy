@@ -32,6 +32,12 @@ export const STAGE_II_NAME = {
   hallucinochrysa: 'Brush Pile', darwinylus: 'Pollen Mill', ceratomyrmex: 'Pit Vise',
   kalligramma: 'Peacock Signal', opabinia: 'Night Watch', callichimaera: 'Sidewheeler',
   secondhand: 'Double Time', uniontick: 'Shop Steward',
+  euphoberia: 'Thicket', mazothairos: 'Six Prop', eophyllium: 'Hedge Trimmer',
+  archaboilus: 'Bellows', cascoplecia: 'Watchtower', aethiocarenus: 'Surveyor',
+  mesophyletis: 'Core Sample', jeholopsyche: 'Siphon', marrella: 'Rock Lobster',
+  wiwaxia: 'Shingle Mill', aegirocassis: 'Tidal Mill', tokummia: 'Lunch Tin',
+  mongolarachne: 'Cable Spool', gigatitan: 'Jack Clamp', mazoscolopendra: 'Chain Gang',
+  rhyniella: 'Pogo Ram',
 };
 
 // Sources for diet and range fills that were not already on the roster in bugs.js.

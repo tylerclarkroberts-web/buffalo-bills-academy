@@ -450,8 +450,8 @@ export function createScene(canvas) {
         height: n.kind === 'gate' ? 5.1 : 1.54,
         kind: 'node',
       });
-      if (n.kind === 'track' || n.kind === 'card')
-        marks.ring(n.x, n.z, 0.95, 0.09, n.kind === 'card' ? 0xffdd51 : 0x5dfce1);
+      if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign')
+        marks.ring(n.x, n.z, 0.95, 0.09, n.kind !== 'track' ? 0xffdd51 : 0x5dfce1);
     }
     for (let j = wakes.length - 1; j >= 0; j--) {
       const ripple = wakes[j],

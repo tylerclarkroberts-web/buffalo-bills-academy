@@ -82,6 +82,22 @@ export const STAGE_TWO_PAL = {
   callichimaera: ['#1b0c19', '#721f42', '#d44a5a', '#ffb682', '#67e9ff'],
   secondhand: ['#160f2c', '#332d78', '#6861c3', '#bce9ff', '#ffce62'],
   uniontick: ['#170c08', '#702318', '#c3421c', '#ffaf49', '#adf4c7'],
+  euphoberia: ['#0b1813', '#183d30', '#39803f', '#bdda68', '#ff663e'],
+  mazothairos: ['#241207', '#753713', '#d8962c', '#ffe981', '#36ffd8'],
+  eophyllium: ['#111c07', '#305916', '#86bc21', '#e9fe75', '#ff9080'],
+  archaboilus: ['#071c19', '#105545', '#369e82', '#cef66a', '#ffb447'],
+  cascoplecia: ['#091738', '#173881', '#297dcc', '#9eecff', '#fbd456'],
+  aethiocarenus: ['#200927', '#572268', '#9e52c4', '#f7b9ff', '#7af3a7'],
+  mesophyletis: ['#1a0b06', '#60270d', '#af5c1a', '#ffa928', '#91f8ee'],
+  jeholopsyche: ['#260f29', '#792454', '#c34880', '#ffcecd', '#fbd457'],
+  marrella: ['#082221', '#165364', '#26a9ac', '#a3ffe0', '#ffbc63'],
+  wiwaxia: ['#130d28', '#412074', '#8554af', '#e9c7fc', '#ffd343'],
+  aegirocassis: ['#071226', '#113361', '#1b6eb5', '#9edefd', '#f58848'],
+  tokummia: ['#260e17', '#722316', '#dd581e', '#ffc280', '#87f9bf'],
+  mongolarachne: ['#1a0a1d', '#541c43', '#9c2351', '#ef8d88', '#ffcc51'],
+  gigatitan: ['#100f18', '#2b2331', '#5d4b37', '#fbc55c', '#f3553e'],
+  mazoscolopendra: ['#211014', '#721822', '#c73224', '#fc9433', '#f6eb83'],
+  rhyniella: ['#11162e', '#2c5588', '#79b6de', '#dafaff', '#ff88ae'],
 };
 
 // ---- the drawing kit ----
@@ -276,6 +292,10 @@ export const STAGE_TWO_TOOL = {
   jaekelopterus: 'saw', pulmonoscorpius: 'drill', anomalocaris: 'core',
   hallucinochrysa: 'shovel', darwinylus: 'core', ceratomyrmex: 'grabber', kalligramma: 'lamp-pick',
   opabinia: 'grabber', callichimaera: 'drill', secondhand: 'pick', uniontick: 'sledge',
+  euphoberia: 'spike', mazothairos: 'lamp-pick', eophyllium: 'saw', archaboilus: 'jackhammer',
+  cascoplecia: 'lamp-pick', aethiocarenus: 'pick', mesophyletis: 'drill', jeholopsyche: 'core',
+  marrella: 'grabber', wiwaxia: 'spike', aegirocassis: 'shovel', tokummia: 'grabber',
+  mongolarachne: 'grabber', gigatitan: 'sledge', mazoscolopendra: 'jackhammer', rhyniella: 'pick',
 };
 
 export const STAGE_TWO_MOUNT = {
@@ -296,6 +316,10 @@ export const STAGE_TWO_MOUNT = {
   jaekelopterus: 'arm', pulmonoscorpius: 'tail', anomalocaris: 'arm',
   hallucinochrysa: 'arm', darwinylus: 'arm', ceratomyrmex: 'arm', kalligramma: 'arm',
   opabinia: 'arm', callichimaera: 'arm', secondhand: 'arm', uniontick: 'arm',
+  euphoberia: 'arm', mazothairos: 'arm', eophyllium: 'arm', archaboilus: 'arm',
+  cascoplecia: 'arm', aethiocarenus: 'arm', mesophyletis: 'arm', jeholopsyche: 'arm',
+  marrella: 'arm', wiwaxia: 'arm', aegirocassis: 'arm', tokummia: 'arm',
+  mongolarachne: 'arm', gigatitan: 'arm', mazoscolopendra: 'arm', rhyniella: 'arm',
 };
 
 const MECH_MOUNT = {
@@ -1351,6 +1375,172 @@ D.uniontick = { hand: { x: 50, y: 31 }, draw(c, K) { // Shop Steward
   c.line(27, 35, 27, 42, 'D', 2, false);
   for (const y of [35, 38, 41]) c.line(32, y, 36, y, 'D', 1, false);
   c.line(36, 35, 36, 41, 'D', 1, false);
+} };
+
+// Outer valley builds. The tool wrist and free hand share the same joints.
+function foundryArm(c, K, x, y, midX, midY, shoulder = 30) {
+  if (!K.body) limb(c, [[24, shoulder], [midX, midY], [63 - x, y]], { mech: true, w: 4.5 });
+}
+D.euphoberia = { hand: { x: 48, y: 37 }, draw(c, K) { // Thicket
+  for (let i = 4; i >= 0; i--) {
+    const y = 25 + i * 7, x = 18 + i;
+    if (!K.nolegs) limb(c, [[24, y], [x, y + 1], [x - 3, y + 6]]);
+    centred(c, y, 11 - i, 6, 'B'); band(c, y, 11 - i, 6, y + 3, 'L');
+    c.poly([[27, y], [x - 4, y - 7], [x, y - 1], [x - 9, y - 2], [x - 3, y + 2], [27, y + 3]], 'A');
+  }
+  foundryArm(c, K, 48, 37, 7, 24, 24);
+  c.poly([[25, 17], [12, 12], [9, 4], [16, 9], [18, 3], [23, 9]], 'L');
+  centred(c, 18, 14, 11, 'D'); band(c, 18, 14, 11, 13, 'B', 5); bugEyes(c, 23, 18);
+} };
+D.mazothairos = { hand: { x: 47, y: 40 }, draw(c, K) { // Six Prop
+  for (const [x, y, at] of [[16, 5, 22], [3, 22, 29], [4, 53, 38]]) {
+    wing(c, [[31, at], [x + 7, y - 2], [x, y + 1], [x + 1, y + 8], [30, at + 6]], 'B');
+    c.line(x + 1, y + 1, 28, at + 1, 'L', 2);
+    c.ell(x + 5, y + 4, 3, 3, 'A'); c.ell(x + 5, y + 4, 1, 1, 'D');
+  }
+  foundryArm(c, K, 47, 40, 9, 35);
+  centred(c, 42, 6, 18, 'B'); for (const y of [43, 49, 55]) band(c, 42, 6, 18, y, 'D');
+  centred(c, 28, 10, 11, 'A'); centred(c, 18, 10, 9, 'B'); centred(c, 9, 3, 7, 'D');
+  bugEyes(c, 25, 17);
+} };
+D.eophyllium = { hand: { x: 51, y: 43 }, draw(c, K) { // Hedge Trimmer
+  stance(c, K, { kneeX: 16 });
+  c.poly([[32, 57], [14, 49], [15, 43], [5, 37], [11, 32], [4, 20], [22, 26], [31, 35]], 'B');
+  for (const y of [29, 36, 43]) c.line(31, y + 9, y - 17, y, 'L', 2);
+  c.line(31, 30, 31, 54, 'D', 2);
+  foundryArm(c, K, 51, 43, 10, 30);
+  c.poly([[22, 27], [11, 4], [19, 6], [29, 19]], 'A');
+  centred(c, 20, 12, 12, 'B'); band(c, 20, 12, 12, 14, 'L', 4); bugEyes(c, 24, 19);
+} };
+D.archaboilus = { hand: { x: 49, y: 40 }, draw(c, K) { // Bellows
+  if (!K.nolegs) {
+    limb(c, [[26, 45], [9, 31], [5, 59], [13, 60]], { w: 4, tip: 'foot' });
+    c.poly([[8, 28], [18, 31], [29, 43], [20, 49], [10, 36]], 'L');
+  }
+  foundryArm(c, K, 49, 40, 19, 28);
+  centred(c, 39, 9, 17, 'D');
+  c.poly([[31, 26], [15, 32], [22, 53], [31, 58]], 'B');
+  for (let i = 0; i < 5; i++) c.line(19 + i, 34 + i * 4, 29, 31 + i * 4, 'A', 1.5);
+  chain(c, [[26, 16], [17, 5], [5, 7]], 'D', 2);
+  centred(c, 19, 13, 11, 'B'); c.ell(22, 15, 6, 7, 'L'); bugEyes(c, 22, 15);
+} };
+D.cascoplecia = { hand: { x: 48, y: 46 }, draw(c, K) { // Watchtower
+  if (!K.body) {
+    c.ell(11, 34, 9, 14, 'W'); c.ell(12, 34, 4, 8, 'L');
+    c.line(10, 23, 22, 35, 'B', 2);
+  }
+  foundryArm(c, K, 48, 46, 20, 39, 36);
+  centred(c, 45, 11, 15, 'D'); for (const y of [43, 49, 55]) band(c, 45, 11, 15, y, 'B', 3);
+  centred(c, 28, 15, 10, 'B'); centred(c, 17, 3, 9, 'D');
+  c.line(23, 9, 32, 14, 'D', 3); c.ell(23, 9, 4, 4, 'A'); centred(c, 6, 4, 4, 'A');
+  c.ell(22, 25, 7, 7, 'L'); bugEyes(c, 21, 25);
+} };
+D.aethiocarenus = { hand: { x: 48, y: 44 }, draw(c, K) { // Surveyor
+  if (!K.nolegs) limb(c, [[28, 43], [16, 46], [25, 59]], { w: 3.5, tip: 'foot' });
+  foundryArm(c, K, 48, 44, 6, 33, 31);
+  centred(c, 38, 8, 14, 'D'); for (const y of [35, 40, 45]) band(c, 38, 8, 14, y, 'B', 3);
+  centred(c, 25, 4, 10, 'L'); c.ell(26, 29, 4, 3, 'A');
+  c.poly([[6, 8], [57, 8], [52, 17], [M, 27], [11, 17]], 'B', false);
+  c.line(23, 12, 32, 12, 'L', 3); c.ell(12, 13, 8, 8, 'D'); bugEyes(c, 11, 13);
+} };
+D.mesophyletis = { hand: { x: 50, y: 42 }, draw(c, K) { // Core Sample
+  stance(c, K, { kneeX: 13 });
+  foundryArm(c, K, 50, 42, 9, 29, 35);
+  centred(c, 41, 15, 16, 'B'); c.ell(25, 42, 6, 13, 'L');
+  for (const y of [35, 42, 49]) c.ell(24, y, 2.2, 2.2, 'A');
+  centred(c, 23, 11, 9, 'D'); centred(c, 14, 4, 12, 'B');
+  chain(c, [[31, 9], [17, 5], [10, 14]], 'D', 2); c.ell(10, 15, 4, 5, 'A');
+  for (const y of [6, 11, 16]) c.line(28, y, 35, y - 2, 'L', 2, false);
+  bugEyes(c, 24, 22);
+} };
+D.jeholopsyche = { hand: { x: 49, y: 36 }, draw(c, K) { // Siphon
+  if (!K.body) {
+    wing(c, [[27, 31], [7, 4], [3, 17], [12, 28]], 'L');
+    wing(c, [[26, 33], [5, 47], [10, 57], [21, 49]], 'B');
+    c.ell(9, 16, 3, 5, 'A'); c.ell(12, 48, 4, 3, 'A');
+  }
+  foundryArm(c, K, 49, 36, 9, 33);
+  centred(c, 43, 6, 17, 'D'); band(c, 43, 6, 17, 50, 'L', 4);
+  centred(c, 32, 11, 9, 'B'); centred(c, 22, 10, 8, 'L');
+  c.line(M, 20, M, 3, 'A', 3, false); c.ell(24, 20, 6, 6, 'B'); bugEyes(c, 24, 20);
+} };
+D.marrella = { hand: { x: 47, y: 33 }, draw(c, K) { // Rock Lobster
+  for (const [x, y] of [[4, 47], [11, 60]]) {
+    c.poly([[25, 9], [x + 4, 10], [x, 18], [x, y], [x + 6, 23], [24, 19]], 'B');
+    c.line(x + 3, 16, x + 1, y - 10, 'L', 2);
+  }
+  foundryArm(c, K, 47, 33, 16, 25);
+  for (let i = 5; i >= 0; i--) {
+    const y = 29 + 5 * i;
+    c.line(26, y, 16 + i, y + 6, 'A', 2.5); centred(c, y, 10 - i, 5, 'B'); c.ell(28, y, 2, 2, 'L');
+  }
+  c.poly([[12, 10], [51, 10], [45, 19], [32, 29], [18, 19]], 'L', false);
+  c.line(26, 12, 19, 3, 'D', 2); bugEyes(c, 23, 16);
+} };
+D.wiwaxia = { hand: { x: 49, y: 38 }, draw(c, K) { // Shingle Mill
+  centred(c, 39, 13, 19, 'D');
+  for (let i = 2; i >= 0; i--) {
+    const y = 25 + i * 13;
+    c.poly([[22, y], [2 + 2 * i, y - 19], [15, y + 1], [24, y + 5]], 'A');
+    for (const x of [23, 28, 31.5]) c.ell(x, y + (x === 28 ? 5 : 1), 4, 6, 'B');
+  }
+  foundryArm(c, K, 49, 38, 16, 29);
+  centred(c, 21, 11, 11, 'L'); centred(c, 18, 9, 10, 'B'); bugEyes(c, 25, 18);
+} };
+D.aegirocassis = { hand: { x: 50, y: 41 }, draw(c, K) { // Tidal Mill
+  for (let i = 5; i >= 0; i--) {
+    const x = 3 + 3 * i, y = 26 + i * 5;
+    wing(c, [[30, y - 6], [x, y - 2], [x + 2, y + 10], [32, y + 3]], 'B');
+    c.line(x + 1, y + 1, 24, y, 'L', 2); centred(c, y, 14 - i * 1.5, 5, 'D');
+  }
+  foundryArm(c, K, 50, 41, 17, 35);
+  c.poly([[8, 11], [55, 11], [49, 22], [36, 30], [27, 30], [14, 22]], 'L', false);
+  for (const x of [17, 21, 25, 29]) c.line(x, 11, x - 5, 4, 'A', 2);
+  centred(c, 17, 8, 9, 'B'); c.ell(14, 15, 6, 6, 'D'); bugEyes(c, 13, 15);
+} };
+D.tokummia = { hand: { x: 51, y: 29 }, draw(c, K) { // Lunch Tin
+  if (!K.nolegs) for (const y of [34, 41, 48]) limb(c, [[21, y], [11, y + 5], [9, y + 12]]);
+  centred(c, 43, 8, 17, 'D'); c.ell(22, 35, 11, 18, 'B'); c.ell(20, 37, 7, 12, 'L');
+  c.ell(22, 34, 3, 3, 'A'); c.ell(22, 43, 2, 2, 'A');
+  foundryArm(c, K, 51, 29, 13, 34);
+  c.poly([[10, 27], [3, 19], [6, 7], [11, 15], [17, 4], [19, 18]], 'A');
+  centred(c, 20, 11, 9, 'D'); c.line(28, 13, 26, 4, 'B', 2); bugEyes(c, 24, 18);
+} };
+D.mongolarachne = { hand: { x: 51, y: 35 }, draw(c, K) { // Cable Spool
+  if (!K.body) for (const [x, y, u, v] of [[16, 12, 6, 6], [7, 26, 4, 44], [13, 45, 18, 59]]) {
+    limb(c, [[29, 28], [x, y], [u, v]], { w: 4 }); c.ell(x, y, 4, 4, 'A');
+  }
+  foundryArm(c, K, 51, 35, 15, 25);
+  centred(c, 44, 13, 16, 'B');
+  c.poly([[23, 34], [M, 42], [23, 55], [M, 49]], 'L');
+  centred(c, 24, 12, 11, 'D'); c.poly([[23, 19], [24, 8], [31, 4], [27, 17]], 'A');
+  c.ell(23, 28, 2, 2, 'L'); bugEyes(c, 26, 21);
+} };
+D.gigatitan = { hand: { x: 48, y: 39 }, draw(c, K) { // Jack Clamp
+  stance(c, K, { w: 6, kneeX: 11 });
+  wing(c, [[30, 21], [13, 25], [11, 50], [30, 56]], 'B');
+  for (const y of [27, 33, 39, 45]) c.line(27, y, 15, y + 4, 'L', 2);
+  foundryArm(c, K, 48, 39, 7, 29);
+  c.poly([[9, 33], [3, 17], [7, 5], [11, 19], [15, 9], [18, 23]], 'A');
+  centred(c, 32, 9, 17, 'D'); band(c, 32, 9, 17, 37, 'L');
+  centred(c, 15, 12, 10, 'B'); c.ell(23, 12, 6, 6, 'L'); bugEyes(c, 23, 13);
+} };
+D.mazoscolopendra = { hand: { x: 47, y: 31 }, draw(c, K) { // Chain Gang
+  if (!K.nolegs) c.poly([[31, 49], [21, 60], [6, 60], [18, 54], [25, 46]], 'A');
+  for (let i = 7; i >= 0; i--) {
+    const y = 19 + i * 4.6, x = 4 + 1.5 * i;
+    if (!K.nolegs) limb(c, [[25, y], [x + 4, y], [x, y + 3]], { w: 2.5 });
+    centred(c, y, 12 - i * 0.8, 4.5, 'B'); c.ell(27, y, 2, 1.5, 'A');
+  }
+  foundryArm(c, K, 47, 31, 17, 20, 20);
+  centred(c, 14, 11, 9, 'D'); c.line(23, 14, 8, 4, 'L', 2); bugEyes(c, 24, 14);
+} };
+D.rhyniella = { hand: { x: 47, y: 39 }, draw(c, K) { // Pogo Ram
+  if (!K.nolegs) limb(c, [[31, 48], [23, 50], [13, 57], [7, 53]], { w: 5, m: 'A' });
+  centred(c, 39, 15, 15, 'B'); band(c, 39, 15, 15, 45, 'L', 4);
+  foundryArm(c, K, 47, 39, 10, 32);
+  chain(c, [[25, 21], [18, 8], [8, 13]], 'D', 2); c.ell(8, 12, 5, 5, 'A');
+  centred(c, 23, 13, 10, 'L'); c.ell(23, 21, 6, 6, 'B'); bugEyes(c, 23, 21);
 } };
 
 export const STAGE_TWO = D;

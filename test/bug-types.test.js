@@ -9,10 +9,10 @@ import { TRAIT, traitFor, LATE_BLOOM_BONUS, combatStats, effectiveStats, statTot
 import { factCard } from '../server/engine/bug-facts.js';
 import { species as fieldGuide } from '../server/valley/catalog.js';
 
-test('the field guide and Barn agree on fifteen extinct species and two time anomalies', () => {
+test('the field guide and Barn agree on thirty-one extinct species and two time anomalies', () => {
   const valley = ROSTER.filter(b => isValleySpecies(b.id));
   assert.deepEqual(valley.map(b => b.id).sort(), Object.keys(fieldGuide).sort());
-  assert.equal(valley.length, 17);
+  assert.equal(valley.length, 33);
   assert.deepEqual(valley.filter(b => !isExtinct(b.id)).map(b => b.id), ['secondhand', 'uniontick']);
   for (const { id, sources } of valley) {
     assert.equal(rarityOf(id), 3);
@@ -56,6 +56,28 @@ test('field species keep their own passive traits when fighting in the Barn', ()
   const scout = open('opabinia', 'lamprima'), sight = odds(scout, 0).technique.hit;
   scout.side[0].t = null;
   assert.ok(odds(scout, 0).technique.hit < sight);
+
+  // Match an active trait against the same side with only its trait removed.
+  // Using the technique avoids an accuracy cap on the fastest small fliers.
+  const active = [
+    ['euphoberia', 'guard'], ['mazothairos', 'aim'], ['eophyllium', 'evade'],
+    ['archaboilus', 'power', s => s.side[0].landed++], ['cascoplecia', 'aim'],
+    ['aethiocarenus', 'evade', wound], ['mesophyletis', 'power', s => { s.side[1].guard = 0.5; }],
+    ['jeholopsyche', 'aim', wound], ['marrella', 'evade', s => s.side[0].attacks++],
+    ['wiwaxia', 'guard'], ['aegirocassis', 'power', s => { s.hp[0] = 1; }],
+    ['tokummia', 'power'], ['mongolarachne', 'aim', s => { s.side[1].attacks = 2; }],
+    ['gigatitan', 'power'], ['mazoscolopendra', 'power', s => { s.side[1].venom = 2; }], ['rhyniella', 'evade'],
+  ];
+  for (const [id, effect, prepare] of active) {
+    const defending = effect === 'guard' || effect === 'evade';
+    const fight = defending ? open('lamprima', id) : open(id, effect === 'aim' ? 'rhyniella' : 'lamprima');
+    prepare?.(fight);
+    const value = () => effect === 'aim' ? odds(fight, 0).technique.hit
+      : effect === 'evade' ? basic(fight).hit : basic(fight).dmg[1];
+    const withTrait = value();
+    fight.side[defending ? 1 : 0].t = null;
+    assert.ok(defending ? withTrait < value() : withTrait > value(), id);
+  }
 });
 
 test('the chart: nothing beats itself or its own beater, every pairing has its reason, and every type beats four and loses to four', () => {
@@ -101,6 +123,10 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
     'arthropleura', 'isotelus', 'titanomyrma', 'pseudopulex', 'jaekelopterus', 'pulmonoscorpius',
     'hallucigenia', 'chimerarachne', 'anomalocaris',
     'hallucinochrysa', 'darwinylus', 'ceratomyrmex', 'kalligramma', 'opabinia', 'callichimaera', 'secondhand', 'uniontick',
+    'euphoberia', 'mazothairos', 'eophyllium', 'archaboilus',
+    'cascoplecia', 'aethiocarenus', 'mesophyletis', 'jeholopsyche',
+    'marrella', 'wiwaxia', 'aegirocassis', 'tokummia',
+    'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
   ]);
   assert.equal(EXTINCT_IDS.length, 9);
   for (const id of EXTINCT_IDS) {

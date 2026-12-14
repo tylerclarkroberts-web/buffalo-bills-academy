@@ -51,6 +51,35 @@ test('every Barn species has a posed 3D companion, and every Valley encounter ha
   assert.equal(geometries.size, Object.keys(species).length);
 });
 
+test('outer valley species keep their anatomy, motion preferences and Barn upgrades', () => {
+  const ids = Object.keys(species).filter((id) => species[id].area >= 4);
+  assert.equal(ids.length, 16);
+  for (const id of ids) {
+    const rig = makeBug({ species: id }, true);
+    const { mesh } = rig;
+    assert.equal(rig.airborne, ['mazothairos', 'cascoplecia', 'jeholopsyche'].includes(id), id);
+    assert.equal(rig.swimmer, id === 'aegirocassis', id);
+    const pose = (time, reduced, state = {}) => {
+      rig.pose(time, 0.05, 0, { hp: 100, ...state }, reduced);
+      mesh.updateMatrixWorld();
+      mesh.skeleton.update();
+      assert.ok(mesh.skeleton.boneMatrices.every(Number.isFinite), id);
+      return mesh.skeleton.bones.slice(1).map((b) => b.matrix.toArray());
+    };
+    // A breathing root alone would move every vertex but leave the limbs rigid.
+    assert.notDeepEqual(pose(0.25, false), pose(0.71, false), id + ' articulated idle');
+    assert.deepEqual(pose(1, true), pose(1.72, true), id + ' reduced idle');
+    pose(2, false, { wind: 0.92 });
+    pose(2.2, false, { attack: 0.31 });
+    const shiny = makeBug({ species: id, shiny: true });
+    assert.notEqual(hash(mesh.geometry.attributes.color), hash(shiny.mesh.geometry.attributes.color), id);
+    check(shiny, id);
+    check(makeBug({ species: id, evo: 1, style: { variety: { ...varietyFor('test', id), base: 'tracks' } } }), id);
+    check(makeBug({ species: id, evo: 2 }), id);
+    disposeTree(mesh);
+  }
+});
+
 test('the boot, shiny palette, evolution and Stage II bases survive the trip', () => {
   const id = 'hallucinochrysa',
     variety = varietyFor('test', id);

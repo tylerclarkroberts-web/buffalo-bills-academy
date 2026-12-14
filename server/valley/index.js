@@ -13,7 +13,7 @@ function validSave(doc) {
   const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
   return (
     record(doc) &&
-    [1, 2].includes(doc.version) &&
+    [1, 2, 3].includes(doc.version) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
     (!doc.admissions || record(doc.admissions)) &&
