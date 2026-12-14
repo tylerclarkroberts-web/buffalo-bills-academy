@@ -1,0 +1,173 @@
+// A local shot of the real lift, then a view north over the active camp.
+// Use the traveler's own rigs without moving a collider or manufacturing a catch.
+import * as T from 'three';
+import { makeBug, makeMiner } from './figures.js';
+import { disposeTree } from './facets.js';
+import { height } from '../../../server/valley/land.js';
+
+const { sin, cos, PI, min, max } = Math;
+const clamp = (x) => min(1, max(0, x));
+function ease(x) {
+  x = clamp(x);
+  return x * x * (3 - 2 * x);
+}
+export const impact = 1.47;
+export const vista = 3.36;
+const returnAt = 6.72;
+export const duration = 8.45;
+const rail = height(0, 13) + 0.08;
+
+export function arrivalFrame(t, still) {
+  const shot = t < vista ? 'lift' : t < returnAt ? 'valley' : 'camp';
+  const title = ease((t - 4.14) / 0.57) * ease((6.69 - t) / 0.55);
+  const shade = 1 - ease(t / 0.42);
+  const blend = ease((t - returnAt) / (duration - returnAt));
+  // A requested replay with reduced motion is a series of still compositions.
+  return { shot, title, shade, blend, t: still ? { lift: 2.52, valley: 4.3, camp: duration }[shot] : t };
+}
+
+// A pair of staggered ballistic arcs. The miner braces in mid-air, absorbs
+// the landing through knees and elbows, then follows the wings overhead.
+export function landing(t, pet = false) {
+  const dt = t - impact - (pet ? 0.17 : 0);
+  const u = clamp(1 + dt / 0.8);
+  const x = (pet ? -1.15 : 0.82) * u;
+  const y = rail + (1 - u) * (1.65 + 3.14 * u);
+  const z = 17.1 - (pet ? 4.05 : 4.6) * u;
+  const brace = ease((u - 0.1) * 1.5) * ease((0.15 - dt) / 0.24);
+  const crouch = ease((dt + 0.03) / 0.14) * ease((0.74 - dt) / 0.61);
+  const look = ease((dt - 0.64) / 0.64);
+  return { x, y, z, brace, crouch, look, scale: ease(u * 4) };
+}
+
+export function makeArrival(scene, me) {
+  const stage = new T.Group(),
+    opening = new T.Group();
+  scene.add(stage);
+  stage.add(opening);
+  const miner = makeMiner(me.id),
+    pet = makeBug(me.partner);
+  const visitors = [0, 1, 2].map((i) => {
+    const bug = makeBug({ id: 'pass-' + i, species: 'kalligramma' }, true);
+    stage.add(bug.mesh);
+    return bug;
+  });
+  const ground = new T.CircleGeometry(1, 20).rotateX(-PI / 2);
+  const shade = new T.MeshBasicMaterial({ color: 0x372427, transparent: true, opacity: 0.32, depthWrite: false });
+  const cast = [miner, pet].map((figure) => {
+    const shadow = new T.Mesh(ground, shade);
+    opening.add(figure.mesh, shadow);
+    return { figure, shadow, size: figure.mesh.scale.x };
+  });
+  // Bands of light detach from the clock face and break into brass ticks.
+  const waves = [0, 1, 2].map((j) => {
+    const band = new T.Mesh(
+      new T.RingGeometry(0.969, 1, 64),
+      new T.MeshBasicMaterial({
+        color: j === 1 ? 0xffda72 : 0xaefffa,
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+      })
+    );
+    opening.add(band);
+    return band;
+  });
+  const marks = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial(), 84);
+  marks.frustumCulled = false;
+  opening.add(marks);
+  const part = new T.Object3D(),
+    tint = new T.Color();
+  function sparks(t) {
+    let n = 0;
+    for (let j = 0; j < 84; j++) {
+      const a = j * 2.4;
+      const dust = j >= 48;
+      const lag = j % 2 ? 0 : 0.17;
+      const age = dust ? (t - impact - lag) / 0.54 : (t - 0.29 - (j % 9) * 0.05) / 1.32;
+      if (age <= 0 || age >= 1) continue;
+      if (dust) {
+        const radius = 0.16 + age * (0.8 + (j % 5) * 0.27);
+        part.position.set(
+          (lag ? -1.15 : 0.82) + radius * sin(a),
+          rail + 1.9 * age * (1 - age),
+          (lag ? 13.05 : 12.5) + radius * cos(a)
+        );
+        part.scale.setScalar((0.13 + 0.06 * sin(a)) * (1 - age));
+      } else {
+        const r = 1.18 + age * (1 + (j % 5) * 0.38),
+          b = a - age * 1.4;
+        part.position.set(r * sin(b), rail + 2.5 + r * cos(b), 17 - 5.8 * age);
+        part.scale.set(0.048, 0.14 + (j % 4) * 0.07, 0.04).multiplyScalar(sin(PI * age));
+      }
+      part.rotation.set(age * 5, age * a, -a);
+      part.updateMatrix();
+      marks.setMatrixAt(n, part.matrix);
+      marks.setColorAt(n++, tint.setHex(dust ? 0xeeba72 : j % 3 ? 0xd4fffe : 0xffca62));
+    }
+    marks.count = n;
+    if (n) marks.instanceMatrix.needsUpdate = marks.instanceColor.needsUpdate = true;
+  }
+  function draw(frame, camera, center, glow, dt, still) {
+    const { shot, t, blend } = frame;
+    opening.visible = shot === 'lift';
+    for (const v of visitors) v.mesh.visible = shot === 'valley';
+    if (opening.visible) {
+      const pull = ease(t / 1.61);
+      const portrait = max(0, 1 / camera.aspect - 1);
+      camera.position.set(1.7 - 2.74 * ease(t / vista), 3.21 - pull * 0.66, 11.9 - 4.16 * pull - 1.73 * portrait);
+      center.set(0, 4.21 - 1.71 * pull, 17 - 4.27 * pull);
+      glow.position.set(0, 4.1, 16.3);
+      glow.intensity = 20 + 200 * ease(t / 0.77) * ease((1.48 - t) / 0.66);
+      waves.forEach((wave, j) => {
+        const a = clamp((t - 0.09 - 0.18 * j) / 1.16);
+        wave.scale.setScalar(0.91 + a * 2.84);
+        wave.position.set(0, rail + 2.5, 17.04 - 3.31 * a);
+        wave.material.opacity = 0.89 * sin(PI * a);
+      });
+      sparks(t);
+      for (const { figure, shadow, size } of cast) {
+        const isPet = figure === pet;
+        const pose = landing(t, isPet);
+        const { x, y, z, brace, crouch, look, scale } = pose;
+        const mesh = figure.mesh;
+        figure.pose(t, dt, 0, isPet ? me.partner : me, still);
+        if (!isPet) miner.land(brace, crouch, look);
+        mesh.position.set(x, y, z);
+        mesh.rotation.y = PI + (isPet ? -0.36 * look : 0.13 * look);
+        mesh.rotation.x = isPet ? 0.35 * brace - 0.19 * crouch : 0;
+        mesh.scale.setScalar(size * scale);
+        if (isPet && !pet.airborne) mesh.scale.y *= 1 - 0.16 * crouch;
+        const r = (figure.radius * scale) / (1 + (y - rail) * 0.45);
+        shadow.scale.set(r, 1, r * 0.85);
+        shadow.position.set(x, rail + 0.008, z);
+      }
+    } else if (shot === 'valley') {
+      const age = t - vista;
+      camera.position.set(-7 + age * 3.5, 17 + age * 4, 21 + age * 2);
+      center.set(0, 9 + age * 1.42, -43);
+      // The close insect crosses the lens, banks right and follows the
+      // outgoing pair up the rails. All three are scenery, never hunt targets.
+      visitors.forEach((v, j) => {
+        const a = age + (j ? 0.97 + j * 0.26 : 0);
+        const u = a - 0.63;
+        const dx = (12 * u) / (1 + max(0, u) * 0.76);
+        const dz = 6.8 + 1.92 * a + 7.7 * max(0, u) ** 2 + j * 3;
+        v.mesh.position.set(-6 + dx - 8 * j, 12.76 + 3.62 * a + 0.97 * sin(a * 3 + j) - 0.145 * dz, 21 - dz);
+        v.mesh.rotation.set(
+          -0.09,
+          PI - Math.atan2(12 / (1 + max(0, u) * 0.76) ** 2, 1.92 + 15.4 * max(0, u)),
+          -0.58 * cos(2 * a),
+          'YXZ'
+        );
+        v.pose(t, dt, 3, {}, still);
+      });
+    } else if (!still) {
+      // Finish on the unmodified follow camera, even at the outer camp plots.
+      camera.position.lerp(center, 0.42 * (1 - blend));
+      camera.position.y -= 0.57 * (1 - blend);
+      center.y += 0.21 * (1 - blend);
+    }
+  }
+  return { draw, dispose: () => disposeTree(stage) };
+}

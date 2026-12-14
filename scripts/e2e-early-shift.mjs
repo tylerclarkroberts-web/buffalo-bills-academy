@@ -67,12 +67,26 @@ try {
   if (mobile) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.keyboard.up('w');
   await shot('punch');
-  if (mobile) await press('shaft-punch'); // lifting a thumb after walking must not punch in
-  else {
+  if (mobile) {
+    await press('shaft-punch'); // lifting a thumb after walking must not punch in
+    await page.waitForSelector('.ev-compass, [data-test=shaft-skip], [data-test=valley-arrival]');
+    assert.ok(await page.locator('.ev-compass').isVisible(), 'reduced motion goes straight to camp');
+  } else {
     await page.keyboard.press('e');
     await button('shaft-skip').waitFor();
+    await button('valley-arrival').waitFor();
+    assert.ok(await button('arrival-skip').isVisible());
+    assert.ok(await page.locator('.ev-compass').isHidden(), 'the HUD waits for the arrival');
+    if (OUT) {
+      await page.waitForTimeout(1800);
+      await shot('landing');
+      await page.waitForTimeout(2800);
+      await shot('vista');
+    }
   }
   await page.locator('.ev-compass').waitFor();
+  assert.ok(await button('valley-arrival').isHidden());
+  assert.equal(requests.filter((url) => url === '/api/valley/enter').length, 1);
   await page.waitForTimeout(800);
   await shot('base-camp');
   assert.ok(valley.world.players[id]?.safe);
@@ -88,7 +102,7 @@ try {
   assert.ok(!valley.world.doc.rescues[id]);
   assert.ok(requests.includes('/api/valley/rescue'));
   assert.deepEqual(errors, []);
-  console.log((mobile ? 'Touch' : 'Keyboard') + ' walk, punch clock, camp and Foreman rescue passed.');
+  console.log((mobile ? 'Touch' : 'Keyboard') + ' walk, punch clock, arrival, camp and Foreman rescue passed.');
 } finally {
   await browser?.close();
   shutdown();

@@ -534,6 +534,23 @@ export function makeMiner(id) {
     mesh,
     height: 2,
     radius: 0.6,
+    // Add the arrival pose after the neutral stance. Opposing ankle rotations
+    // keep the boots level as the weight comes down on bent knees.
+    land(brace, crouch, look) {
+      root.position.y -= 0.255 * crouch;
+      torso.rotation.x += 0.52 * crouch + 0.14 * brace - 0.13 * look;
+      neck.rotation.x -= 0.21 * look + 0.17 * crouch;
+      neck.rotation.y -= 0.47 * look;
+      for (const { s, arm, elbow, hip, knee, ankle } of limbs) {
+        const bend = 0.76 * crouch + (0.4 + 0.21 * s) * brace;
+        hip.rotation.x -= bend;
+        knee.rotation.x += 2 * bend;
+        ankle.rotation.x -= bend;
+        arm.rotation.z += s * (0.94 * brace + 0.52 * crouch);
+        arm.rotation.x -= 0.7 * brace + 0.6 * crouch;
+        elbow.rotation.x -= 0.43 * brace;
+      }
+    },
     pose(t, dt, speed, state, reduced, slope = 0, depth = 0) {
       // Blend cadence and posture independently. A stopped miner settles into
       // a neutral planted pose even when the last packet was halfway through a step.

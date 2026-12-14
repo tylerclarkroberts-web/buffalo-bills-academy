@@ -278,6 +278,8 @@ export function makeCamp(scene) {
     const next = a + PI / 4, endX = sin(next) * 19, endZ = cos(next) * 19;
     const path = (t) => new T.Vector3(x + t * (endX - x), 3.85 - 0.56 * sin(t * PI), z + t * (endZ - z));
     for (let k = 0; k < 13; k++) {
+      // Tie the pennants to the uprights instead of stringing them through the lift.
+      if (i === 7 && k >= 4 && k <= 8) continue;
       const p = path(k / 13), q = path((k + 1) / 13);
       f.rod(p.toArray(), q.toArray(), 0.026, 0.026, timber, 3);
       if (k % 2) f.tri(p, q, path((k + 0.5) / 13).add(new T.Vector3(0, -0.64, 0)), [gold, red, 0x16b9af][k % 3]);

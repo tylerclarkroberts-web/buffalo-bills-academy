@@ -229,7 +229,7 @@ function Builder({ s, place, preview, send }) {
   );
 }
 const supplies = (bag) => materials.map((k) => bag[k] + ' ' + k).join(' · ');
-export function Details({ s, me, show, panel, onClose, send, place, preview, silent, toggle, inspect }) {
+export function Details({ s, me, show, panel, onClose, send, place, preview, silent, toggle, inspect, replay }) {
   const h = s.home,
     u = upgrades[h.tier],
     reason = missing(h);
@@ -416,6 +416,9 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
                     </p>
                   ))}
                 </>
+              )}
+              {s.safe && !me.duel && !s.invite && (
+                <button onClick={replay} data-test="arrival-replay">Replay arrival</button>
               )}
               <button onClick={toggle}>Sound {silent ? 'off' : 'on'}</button>
               {s.safe ? (

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { height, blocked, deepWater } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
 import { makeLandscape } from './landscape.js';
+import { makeArrival } from './arrival.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
 import { disposeTree } from './facets.js';
@@ -231,6 +232,7 @@ export function createScene(canvas) {
   scene.add(shadow);
   const transform = new T.Object3D(),
     minerPoint = new V();
+  let arrival;
   let combatView = 0,
     eyeLevel = null,
     sprintView = 0;
@@ -388,7 +390,8 @@ export function createScene(canvas) {
     if (!me) return;
     if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
-    const target = view.target || s.target || s.hunt;
+    const film = view.film;
+    const target = !film && (view.target || s.target || s.hunt);
     dt = min(0.12, max(0.001, dt || 0.016));
     frame++;
     time += dt;
@@ -518,6 +521,21 @@ export function createScene(canvas) {
         center.set(plot.x, floor(plot.x, plot.z), plot.z);
         const boom = max(30, 30 / camera.aspect);
         camera.position.copy(center).add(new V(0, boom, boom * 0.37));
+      }
+    }
+    if (film || arrival) {
+      // The lift shot stages the two travelers locally. Reveal the live party
+      // on the reverse angle, including after a skip on the very first frame.
+      for (const actor of actors.values()) actor.mesh.visible = film?.shot !== 'lift';
+      shadow.visible = film?.shot !== 'lift';
+      if (film) {
+        bootPin.visible = beam.visible = false;
+        if (film.shot !== 'camp') minerPoint.set(0, 10000, 0);
+        arrival ??= makeArrival(scene, me);
+        arrival.draw(film, camera, center, glow, dt, reduced);
+      } else {
+        arrival.dispose();
+        arrival = null;
       }
     }
     camera.lookAt(center);

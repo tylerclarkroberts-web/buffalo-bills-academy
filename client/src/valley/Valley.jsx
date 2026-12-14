@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
+import { arrivalFrame, duration, impact, vista } from './arrival.js';
 import { createScene } from './scene.js';
 import { regions, region, distance } from '../../../server/valley/land.js';
 import { species, capacity } from '../../../server/valley/catalog.js';
@@ -104,7 +105,33 @@ function Meter({ value, total = 100, kind }) {
   );
 }
 
-export default function Valley({ onExit, sound, audio, toggleSound }) {
+function SoundButton({ sound, toggleSound }) {
+  return (
+    <button
+      data-act="sound"
+      aria-label={sound ? 'Mute sound' : 'Enable sound'}
+      aria-pressed={sound}
+      onClick={toggleSound}
+    >
+      <svg
+        width="21"
+        height="21"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor" />
+        <path d={sound ? 'M16 8Q20 12 16 16 M19 5Q26 12 19 19' : 'M16 9L22 15 M16 15L22 9'} />
+      </svg>
+    </button>
+  );
+}
+
+export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const canvas = useRef(),
     view = useRef(),
     ws = useRef(),
@@ -119,6 +146,8 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
     distance: 9,
     reduced: reducedMotion(),
   });
+  const curtain = useRef();
+  const [playing, setPlaying] = useState(false);
   const [stranded, setStranded] = useState(false);
   const [s, set] = useState(),
     [selection, select] = useState(null),
@@ -138,6 +167,38 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
   cam.target = target?.id;
   cam.panel = card ? 'card' : panel;
   cam.autoRun = autoRun;
+  function beginArrival() {
+    cam.keys.clear();
+    cam.joy = [0, 0];
+    cam.drag = null;
+    cam.elapsed = 0;
+    cam.film = arrivalFrame(0, cam.reduced);
+    show('');
+    setPlaying(true);
+    audio.cue('rift');
+  }
+  function finishArrival() {
+    cam.film = null;
+    setPlaying(false);
+  }
+  // Advance on rendered frames only. Shader compilation, admission and hidden
+  // tabs shouldn't consume the landing before the player sees the portal.
+  function advanceFilm(dt) {
+    if (document.hidden) return;
+    const t = cam.elapsed;
+    cam.elapsed += dt;
+    if (cam.elapsed >= duration) return finishArrival();
+    if (t < impact && cam.elapsed >= impact) audio.cue('landing');
+    if (t < vista && cam.elapsed >= vista) audio.cue('vista');
+    const film = (cam.film = arrivalFrame(cam.elapsed, cam.reduced));
+    const el = curtain.current;
+    if (el) {
+      el.dataset.shot = film.shot;
+      el.style.setProperty('--title', film.title);
+      el.style.setProperty('--shade', film.shade);
+      el.style.setProperty('--bars', 1 - film.blend);
+    }
+  }
   const threatened =
     !!s &&
     !s.safe &&
@@ -230,6 +291,13 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
     };
     const key = (e) => {
       if (!state.current) return;
+      if (i.film) {
+        if (e.code === 'Escape' && !e.repeat) {
+          e.preventDefault();
+          finishArrival();
+        }
+        return;
+      }
       if (i.panel === 'card') {
         if (e.code === 'KeyI') {
           e.preventDefault();
@@ -250,6 +318,7 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
     const up = (e) => i.keys.delete(e.code);
     const wheel = (e) => {
       e.preventDefault();
+      if (i.film) return;
       i.distance = clamp(i.distance + e.deltaY * 0.009, 5, 15);
     };
     const el = canvas.current;
@@ -272,7 +341,7 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
       if (!live) return;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      if (state.current) {
+      if (state.current && !i.film) {
         const k = (a, b) => Number(i.keys.has(a) || i.keys.has(b));
         if (!i.panel) i.yaw += dt * 2.2 * (Number(i.keys.has('KeyV')) - Number(i.keys.has('KeyZ')));
         const right = i.joy[0] + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
@@ -283,7 +352,10 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
           const z = i.panel ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
           send({ act: 'move', x, z, yaw: i.yaw, run: i.autoRun || !!k('ShiftLeft', 'ShiftRight') });
         }
+      }
+      if (state.current) {
         try {
+          if (i.film) advanceFilm(dt);
           view.current.draw(state.current, i, dt);
         } catch (e) {
           fail('Could not render the valley. ' + e.message);
@@ -307,7 +379,11 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
           const next = JSON.parse(e.data),
             p = next.players.find((p) => p.id === next.me);
           clearTimeout(timeout);
-          if (!previous) i.yaw = next.safe ? Math.atan2(-14 - p.x, 78 + p.z) : p.yaw;
+          if (!previous) {
+            i.yaw = next.safe ? Math.atan2(-14 - p.x, 78 + p.z) : p.yaw;
+            if (arrival && !attempt && !i.reduced && next.safe && !next.invite && !p.duel) beginArrival();
+          }
+          if (i.film && (!next.safe || next.invite || p.duel)) finishArrival();
           audio.update(next, p);
           previous = true;
           state.current = next;
@@ -317,6 +393,7 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
           if (!live) return;
           clearTimeout(timeout);
           audio.pause();
+          if (i.film) finishArrival();
           stop();
           setCard(null);
           show('');
@@ -431,7 +508,20 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
           </div>
         ) : !s ? (
           <div className="ev-screen" role="status">
-            FINDING 1994…<button onClick={onExit}>Back</button>
+            CHECKING THE DATE…<button onClick={onExit}>Back</button>
+          </div>
+        ) : playing ? (
+          <div className="ev-arrival" ref={curtain} data-test="valley-arrival">
+            <div className="ev-arrival-title" role="status">
+              <span>300 million years earlier</span>
+              <strong>The Lost Valley</strong>
+            </div>
+            <div className="ev-film-tools">
+              <SoundButton sound={sound} toggleSound={toggleSound} />
+              <button data-test="arrival-skip" onClick={finishArrival}>
+                <kbd>Esc</kbd> Skip
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -468,27 +558,7 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
               </div>
             </div>
             <nav>
-              <button
-                data-act="sound"
-                aria-label={sound ? 'Mute sound' : 'Enable sound'}
-                aria-pressed={sound}
-                onClick={toggleSound}
-              >
-                <svg
-                  width="21"
-                  height="21"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor" />
-                  <path d={sound ? 'M16 8Q20 12 16 16 M19 5Q26 12 19 19' : 'M16 9L22 15 M16 15L22 9'} />
-                </svg>
-              </button>
+              <SoundButton sound={sound} toggleSound={toggleSound} />
               {s.safe && button('camp', 'Camp', 'B')}
               {button('journal', 'Log', 'J')}
               <button data-act="menu" aria-label="Field kit" onClick={() => act.current('menu')}>
@@ -652,6 +722,7 @@ export default function Valley({ onExit, sound, audio, toggleSound }) {
             {panel && (
               <Details
                 {...{ panel, s, me, show, send, silent, place, preview }}
+                replay={beginArrival}
                 toggle={toggleSound}
                 inspect={inspect}
                 onClose={() => {

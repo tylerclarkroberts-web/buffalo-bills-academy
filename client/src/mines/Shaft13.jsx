@@ -4,6 +4,8 @@ import { CHAMBER, clip, marker, PLATFORM, RUN, story, WALK } from './earlyShift.
 import { makeDescent } from './descentScene.js';
 import './shaft13.css';
 
+const punchMs = 2600;
+
 export default function Shaft13({ valley, audio, score, sound, toggleSound, onExit, onTravel }) {
   const canvas = useRef(null), walk = useRef(0), punch = useRef(null), skip = useRef(null), office = useRef(null);
   const [station, setStation] = useState(0), [near, setNear] = useState(false);
@@ -75,7 +77,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
         if (next >= 64 && secondScratch) { audio.stickScratch(); secondScratch = false; }
         if ((next >= PLATFORM - 2) !== ready) { ready = !ready; setNear(ready); }
       }
-      const progress = started.current == null ? 0 : clip((now - started.current) / 5000, 0, 1);
+      const progress = started.current == null ? 0 : clip((now - started.current) / punchMs, 0, 1);
       score.tunnel(distance, progress);
       scene.draw(distance, yaw, pitch, now / 1000, progress, stride);
       frame = requestAnimationFrame(tick);
@@ -92,7 +94,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
 
   useEffect(() => {
     if (!film) return;
-    const end = setTimeout(onTravel, 5000);
+    const end = setTimeout(() => onTravel(true), punchMs);
     return () => clearTimeout(end);
   }, [film, onTravel]);
   function enter() {
@@ -124,7 +126,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
       <button onClick={onExit}>Back to office</button>
     </div> : film ? <>
       <div className="sh13-film"><span>COUNTY TIME RECORD</span><strong>IN · 1994</strong><strong>OUT · —</strong></div>
-      <button className="sh13-skip" ref={skip} onClick={onTravel} data-test="shaft-skip">Skip</button>
+      <button className="sh13-skip" ref={skip} onClick={() => onTravel(false)} data-test="shaft-skip">Skip</button>
     </> : <>
       <nav>
         <button ref={office} data-test="shaft-office" onClick={onExit}>‹ Office</button>

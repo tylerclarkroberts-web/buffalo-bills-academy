@@ -204,10 +204,33 @@ export function soundscape() {
         break;
       case 'punch':
         for (let k = 0; k < 5; k++) {
-          tone(at + k * 0.31, 85 * 1.29 ** k, 690 * 1.29 ** k, 3.25, 0.076, 'sine', (k - 2) * 0.32, 0.82);
+          tone(at + k * 0.16, 85 * 1.29 ** k, 690 * 1.29 ** k, 1.84, 0.076, 'sine', (k - 2) * 0.32, 0.44);
         }
-        noise(at, 100, 3400, 2.5, 0.18, 0, 1.35);
-        chime(at + 3.3, [62, 69, 74, 81], 0.12, 0.22);
+        noise(at, 100, 3400, 1.72, 0.18, 0, 0.74);
+        chime(at + 1.56, [62, 69, 74, 81], 0.12, 0.12);
+        break;
+      case 'rift':
+        // The punch clock rings backwards as the gap opens over camp.
+        [81, 74, 69, 62].forEach((key, i) => bell(at + i * 0.094, key, 0.065, 0.54 - i * 0.36));
+        noise(at, 2940, 110, 1.4, 0.34, 0, 0.43);
+        tone(at, hz(62), hz(38), 1.5, 0.118, 'triangle', 0, 0.31);
+        break;
+      case 'landing':
+        // A pair of work boots, then a much smaller set of feet.
+        tone(at, 142, 42, 0.46, 0.25, 'triangle', -0.12);
+        noise(at, 930, 165, 0.41, 0.46, -0.12);
+        noise(at + 0.17, 2160, 430, 0.26, 0.24, 0.34);
+        tone(at + 0.18, 360, 167, 0.17, 0.097, 'triangle', 0.34);
+        break;
+      case 'vista':
+        // Leather-thin wing beats pass close to the camera and recede.
+        for (let i = 0; i <= 12; i++) {
+          const x = (i - 6) / 6;
+          noise(at + i * 0.079, 1120 - 390 * x, 248, 0.16, 0.32 - 0.27 * x * x, x * 0.9, 0.026);
+        }
+        tone(at, 179, 94, 1.32, 0.091, 'triangle', -0.24, 0.47);
+        bell(at + 0.56, 69, 0.069, -0.23);
+        bell(at + 0.8, 74, 0.079, 0.23);
         break;
       case 'gate':
         noise(at, 2300, 99, 0.64, 0.45);

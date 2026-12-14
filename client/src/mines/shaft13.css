@@ -34,10 +34,10 @@
 .sh13-go kbd { margin-left: 8px; padding: 1px 4px; border: 1px solid; }
 .sh13-stop { background: #091111ec; padding: 14px; text-align: center; font-size: 14px; }
 .sh13-stop p { margin: 0 0 10px; }
-.sh13-film { inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; background: #0b1219; animation: sh13-punch 5s both; }
+.sh13-film { inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; background: #0b1219; animation: sh13-punch 2.6s both; }
 .sh13-film strong { font-size: clamp(28px, 4vw, 52px); }
 .sh13-skip { bottom: max(var(--sh-pad), env(safe-area-inset-bottom)); right: max(var(--sh-pad), env(safe-area-inset-right)); }
-@keyframes sh13-punch { 0%, 62% { opacity: 0; } 83%, 100% { opacity: 1; } }
+@keyframes sh13-punch { 0%, 39% { opacity: 0; } 60%, 100% { opacity: 1; } }
 @media (prefers-reduced-motion: no-preference) {
   .sh13-story { animation: sh13-note 7s ease-out both; }
   @keyframes sh13-note { 0%, 100% { opacity: 0; } 8%, 88% { opacity: 1; } }

@@ -8,6 +8,7 @@ import { species, furniture } from '../server/valley/catalog.js';
 import { plots } from '../server/valley/land.js';
 import { makeBug, makeMiner } from '../client/src/valley/figures.js';
 import { makeLandscape } from '../client/src/valley/landscape.js';
+import { arrivalFrame, duration, impact, landing, makeArrival, vista } from '../client/src/valley/arrival.js';
 import { makeCamp } from '../client/src/valley/camp.js';
 import { disposeTree } from '../client/src/valley/facets.js';
 
@@ -122,6 +123,40 @@ test('walking, running and wading articulate the boots and arms through a full c
     disposeTree(rig.mesh);
   }
 });
+test('arrival lands each traveler separately and hands back the unmodified camp camera', () => {
+  const floor = landing(impact).y;
+  assert.ok(landing(impact - 0.1).y > floor);
+  assert.ok(landing(impact, true).y > floor);
+  assert.ok(Math.abs(landing(impact + 0.17, true).y - floor) < 1e-8);
+  assert.ok(landing(impact + 0.12).crouch > 0.9);
+  assert.equal(landing(vista).crouch, 0);
+  assert.equal(arrivalFrame(0, true).t, arrivalFrame(impact, true).t);
+  assert.equal(arrivalFrame(vista, true).t, arrivalFrame(vista + 1, true).t);
+  assert.equal(arrivalFrame(duration, false).title, 0);
+  const me = Object.freeze({ id: 'miner', partner: Object.freeze({ id: 'pet', species: 'titanomyrma', hp: 80 }) });
+  const scene = new THREE.Scene(),
+    center = new THREE.Vector3(),
+    light = new THREE.PointLight();
+  for (const aspect of [0.5, 16 / 9]) {
+    const camera = new THREE.PerspectiveCamera(54, aspect, 0.08, 760);
+    const clip = makeArrival(scene, me);
+    let freed = 0;
+    scene.traverse((obj) => obj.geometry?.addEventListener('dispose', () => freed++));
+    for (const t of [0, impact, impact + 0.11, vista, vista + 1, duration]) {
+      camera.position.set(1, 6, 8);
+      center.set(0, 2, 1);
+      clip.draw(arrivalFrame(t, false), camera, center, light, 0.05, false);
+      scene.updateMatrixWorld();
+      scene.traverse((obj) => assert.ok(obj.matrixWorld.elements.every(Number.isFinite)));
+    }
+    assert.deepEqual(camera.position.toArray(), [1, 6, 8]);
+    assert.deepEqual(center.toArray(), [0, 2, 1]);
+    clip.dispose();
+    assert.equal(scene.children.length, 0);
+    assert.ok(freed > 0);
+  }
+});
+
 test('all wild rigs can feed, sleep, flee, and move without invalid poses', () => {
   for (const id of Object.keys(species)) {
     const rig = makeBug({ species: id, id: id + '-1' }, true);

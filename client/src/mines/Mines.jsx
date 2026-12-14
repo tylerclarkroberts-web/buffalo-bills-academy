@@ -374,7 +374,9 @@ export default function Mines() {
 
   // The other lift has no shift clock, bucket, or mine heartbeat. Only the
   // valley server can admit a traveler or resume an existing expedition.
-  const leaveTunnel = React.useCallback(() => {
+  const showArrival = useRef(false);
+  const leaveTunnel = React.useCallback((firstPunch = false) => {
+    showArrival.current = firstPunch;
     audio.current.stop();
     setPhase('valley');
   }, []);
@@ -440,10 +442,10 @@ export default function Mines() {
   }
 
   if (phase === 'descent' || phase === 'valley') return (
-    <React.Suspense fallback={<div className="mines m-result"><p role="status">LOWERING THE LIFT…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
+    <React.Suspense fallback={<div className="mines m-result"><p role="status">{phase === 'valley' ? 'CHECKING THE DATE…' : 'LOWERING THE LIFT…'}</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
       {phase === 'descent'
         ? <Shaft13 valley={office.valley} audio={audio.current} score={score.current} sound={sound} toggleSound={toggleSound} onExit={returnToOffice} onTravel={leaveTunnel} />
-        : <Valley onExit={returnToOffice} sound={sound} audio={score.current} toggleSound={toggleSound} />}
+        : <Valley arrival={showArrival.current} onExit={returnToOffice} sound={sound} audio={score.current} toggleSound={toggleSound} />}
     </React.Suspense>
   );
   return (

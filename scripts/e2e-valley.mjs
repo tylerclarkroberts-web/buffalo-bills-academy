@@ -47,7 +47,9 @@ async function until(fn, msg, timeout = 15000) {
 }
 async function play(width, height) {
   const phone = width < 1000;
-  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
+  const ctx = await browser.newContext({
+    viewport: { width, height }, hasTouch: phone, isMobile: phone, reducedMotion: 'no-preference',
+  });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -68,10 +70,14 @@ async function play(width, height) {
     const l = page.locator(selector);
     await (phone ? l.tap() : l.click());
   };
+  const expectField = async (route) => {
+    await page.waitForSelector('.ev-status, [data-test=valley-arrival]', { timeout: 18000 });
+    assert.ok(await page.locator('.ev-status').isVisible(), route + ' should go straight to play');
+  };
   try {
     await page.goto(base + '/mines');
     await click('[data-test=mine-valley-shortcut]');
-    await page.waitForSelector('.ev-status', { timeout: 18000 });
+    await expectField('Direct travel');
     await page.waitForTimeout(1200);
     await shot('camp');
     if (!phone) {
@@ -80,12 +86,35 @@ async function play(width, height) {
       app.valley.clients.get(id).terminate();
       await page.waitForSelector('.ev-screen [role=alert]');
       await page.getByText('Rejoin', { exact: true }).click();
-      await page.waitForSelector('.ev-status');
+      await expectField('Rejoin');
       assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
     }
+    const before = { x: p().x, z: p().z, run: p().run };
+    await click('[data-act=menu]');
+    await click('[data-test=arrival-replay]');
+    await page.waitForSelector('[data-test=valley-arrival]');
+    await page.waitForSelector('[data-test=arrival-skip]');
+    assert.equal(await page.locator('.ev-stick, .ev-compass').count(), 0);
+    if (!phone) {
+      const frame = world.frame;
+      await page.keyboard.down('w');
+      await page.keyboard.press('m');
+      await until(() => world.frame >= frame + 8, 'simulation advances during the film');
+      await page.keyboard.up('w');
+      assert.ok(await page.locator('.ev-overlay').isHidden());
+    }
+    if (phone && out) await sleep(width < 500 ? 1800 : 4600);
+    await shot('arrival');
+    assert.deepEqual({ x: p().x, z: p().z, run: p().run }, before, 'replay cannot move or restart the miner');
     assert.equal(await page.getAttribute('[data-act=sound]', 'aria-pressed'), 'true');
     await click('[data-act=sound]');
     await page.waitForSelector('[data-act=sound][aria-pressed=false]');
+    if (phone) await click('[data-test=arrival-skip]');
+    else await page.keyboard.press('Escape');
+    await page.waitForSelector('.ev-status');
+    assert.ok(await page.locator('[data-test=valley-arrival]').isHidden());
+    assert.ok(await page.locator('.ev-overlay').isHidden(), 'skipping must not open the menu');
+    assert.equal(await page.getAttribute('[data-act=sound]', 'aria-pressed'), 'false');
     await click('[data-act=sound]');
     await page.waitForSelector('[data-act=sound][aria-pressed=true]');
     const inspect = async () => {
@@ -202,6 +231,13 @@ async function play(width, height) {
       await page.waitForSelector('.ev-chart');
       await shot('map');
       await click('[aria-label="Close"]');
+      // A trip left in the wild is still live. Never strand a returning player in the film.
+      const run = p().run;
+      await page.reload();
+      await click('[data-test=mine-resume-valley]');
+      await expectField('Field resume');
+      assert.equal(p().run, run);
+      assert.ok(!p().safe);
       Object.assign(p(), { x: 0, z: 8 });
       await until(() => p().safe, 'back from ford');
     }
