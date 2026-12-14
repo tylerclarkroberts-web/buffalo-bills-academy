@@ -64,6 +64,7 @@ add(
   'Clear skies'
 );
 add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Time fracture');
+export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Calibrate the field jar · 2 slots' },

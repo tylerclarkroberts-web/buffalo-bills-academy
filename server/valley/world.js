@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { mineDay } from '../engine/daily-maze.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
@@ -7,6 +7,7 @@ import {
   species,
   powers,
   materials,
+  acidCart,
   upgrades,
   missing,
   furniture,
@@ -290,6 +291,28 @@ const fixed = {
   'secondhand-0': [307, -191],
   'uniontick-0': [132, -308],
 };
+// A single shared seep per region. Pick the next site at harvest time and
+// save it with the cooldown so restarting the server can't move it or refill it.
+const seepSites = regions.map((_, area) => {
+  // Survey dry ground once. Random retries alone can miss the small islands
+  // of the Salt Flats and add a missing seep on a later restart.
+  const rng = randomStream(131994 + area);
+  const sites = [];
+  for (let i = 0; i < 4096 && sites.length < 96; i++) {
+    const site = spots(area, rng, 80);
+    if (Math.hypot(site.x, site.z) < 165 || height(site.x, site.z) < 1.15) continue;
+    sites.push(site);
+  }
+  return sites;
+});
+function seep(area, nodes) {
+  const sites = seepSites[area];
+  const start = randomInt(sites.length);
+  for (let i = 0; i < sites.length; i++) {
+    const site = sites[(start + i) % sites.length];
+    if (!nodes.some((n) => distance(n, site) < (n.kind === 'acid' ? 75 : 9))) return site;
+  }
+}
 function nodes() {
   const out = [],
     rng = randomStream(1994);
@@ -322,7 +345,8 @@ export function newWorld(now) {
   return { version: 3, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
 }
 export class World {
-  constructor(doc, now, bank, sift) {
+  constructor(doc, now, bank, sift, ship) {
+    this.ship = ship;
     this.sift = sift;
     this.doc = doc;
     this.now = now;
@@ -371,6 +395,15 @@ export class World {
       this.dirty = true;
     }
     if (recoverFiber(doc)) this.dirty = true;
+    for (let area = 0; area < regions.length; area++) {
+      const id = 'acid-' + area;
+      if (doc.nodes.some((n) => n.id === id)) continue;
+      const site = seep(area, doc.nodes);
+      if (site) {
+        doc.nodes.push({ id, kind: 'acid', area, ...site, value: acidCart.value });
+        this.dirty = true;
+      }
+    }
     for (const w of doc.wilds) if (w.home) w.specimen ??= individual(w.species, w.epoch + w.id + w.cycle);
     this.sites = doc.nodes.filter((n) => n.kind === 'card' || n.kind === 'gate');
     this.supplies = regions.map(() => []);
@@ -414,7 +447,9 @@ export class World {
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
     const h = (d.profiles[id] ??= home());
-    if (p.safe && h.route == null && !h.pin && !h.tagged.length && !h.book.length) {
+    if (p.safe && h.acid) {
+      say(p, h.acid.loaded ? 'Your cart is loaded. Send it through the lift.' : 'First Acid secured. Load the cart by the lift.', this.t);
+    } else if (p.safe && h.route == null && !h.pin && !h.tagged.length && !h.book.length) {
       const boot = this.wilds.find((w) => w.id === 'hallucinochrysa-0');
       if (boot && !boot.owner && !boot.hidden && !(boot.respawn > this.t))
         say(p, 'The inspector saw a boot walking north. Follow it.', this.t);
@@ -887,7 +922,15 @@ export class World {
       if (!n || distance(p, n) > 5) return;
       if (deepWater(n.x, n.z, this.sky.sea)) return note('Underwater. Try again at low tide.');
       if (!clearLine(p, n, this.sky.sea)) return;
-      if (n.kind === 'sign') {
+      if (n.kind === 'acid') {
+        if (p.target || p.duel) return note('Finish the fight before bottling acid.');
+        if (n.until > t) return note('Somebody beat you to that seep.');
+        if (h.acid) return note('Ship the canister at camp first.');
+        if (p.acid) return note('One canister. Get it to camp.');
+        p.acid = { value: acidCart.value };
+        Object.assign(n, seep(n.area, this.doc.nodes), { until: t + 20 * 60 });
+        note('First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Get to camp.');
+      } else if (n.kind === 'sign') {
         const id = n.speciesId;
         if (n.census) h.lead = id;
         else h.trails[id] = (h.trails[id] || 0) + 1;
@@ -930,6 +973,23 @@ export class World {
       return;
     }
     if (!p.safe) return;
+    if (m.act === 'load' || m.act === 'ship' || (m.act === 'use' && m.id === acidCart.id)) {
+      if (p.duel || p.hunt || distance(p, acidCart) > 5 || !clearLine(p, acidCart)) return;
+      if (!h.acid) return note('“We ran out of the good stuff. Look for green seeps past camp.” — Foreman');
+      if (m.act === 'load' && !h.acid.loaded) {
+        h.acid.loaded = true;
+        this.dirty = true;
+        return note('Canister latched. Send the cart through the lift.');
+      }
+      if (m.act === 'ship' && h.acid.loaded && this.ship) {
+        const paid = this.ship(p.id, h.acid);
+        h.lastShipment = paid;
+        delete h.acid;
+        this.dirty = true;
+        return note('First Acid delivered · +$' + paid.value.toLocaleString('en-US'));
+      }
+      return;
+    }
     if (m.act === 'sift' && this.sift && !(p.fossilAt > t)) {
       const result = this.sift(p.id);
       p.fossilAt = result.next / 1000;
@@ -998,10 +1058,15 @@ export class World {
       if (!p.safe) {
         this.drop(p);
         let receipt = 'Home. Patched up.';
-        if (p.haul.length || p.charge || Object.values(p.items).some(Boolean)) {
+        if (p.haul.length || p.charge || p.acid || Object.values(p.items).some(Boolean)) {
           const items = Object.values(p.items).some(Boolean);
           receipt = p.haul.length || items ? this.bank(p) : 'Home.';
+          if (p.acid) {
+            receipt = (receipt === 'Home.' ? '' : receipt + ' · ') + 'First Acid secured. Load the cart by the lift.';
+            h.acid = { ...p.acid, id: randomUUID(), loaded: false };
+          }
           logReturn(h, p, t, receipt);
+          delete p.acid;
           h.charge = balance(h, p);
           if (p.charge) receipt += ' · ' + h.charge + ' charge saved';
           p.charge = 0;
@@ -1471,6 +1536,7 @@ export class World {
           !(n.until > this.t) &&
           !(n.kind === 'card' && h.cards.includes(n.area))
       );
+    if (near(acidCart)) nodes.push(acidCart);
     const sign = nextSign(h, p, this.wilds, this.sky.sea);
     if (sign && near(sign)) nodes.push(sign);
     nodes.push(...caseSites(h).filter(near));
@@ -1555,6 +1621,7 @@ export class World {
       });
     }
     const { haul, items, timers, hunt, target, safe, invite, scan, notice, noticeAt, slot } = p;
+    const freight = (p.acid || (safe && h.acid)) && { ...acidCart, label: 'Mine cart' };
     return {
       time: this.t,
       fossilAt: p.fossilAt,
@@ -1566,7 +1633,8 @@ export class World {
       wilds,
       home: h,
       meal: p.meal > this.t ? p.meal : undefined,
-      guide: h.waypoint || caseGuide(h) || guideFor(h, p, this.wilds, this.sites, this.supplies, this.t, this.sky.sea),
+      guide: h.waypoint || caseGuide(h) || freight || guideFor(h, p, this.wilds, this.sites, this.supplies, this.t, this.sky.sea),
+      acid: p.acid,
       charge: p.charge || 0,
       fresh: p.fresh || 0,
       observation: p.observation,

@@ -3,6 +3,7 @@ import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from '
 import React, { useState } from 'react';
 import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
 import {
+  acidCart,
   powers,
   species,
   materials,
@@ -156,26 +157,39 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
       ))}
       {s.nodes
-        .filter((n) => ['track', 'card', 'gate', 'relic', 'case'].includes(n.kind) || !big)
-        .map((n) => (
-          <circle
-            key={n.id}
-            cx={n.x}
-            cy={n.z}
-            r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'gate' || n.kind === 'case' ? 4 : 1.7)}
-            fill={
-              n.kind === 'case'
-                ? '#ee6eff'
-                : n.kind === 'gate'
-                  ? '#73ffe6'
-                  : n.kind === 'card'
-                    ? '#ffe36f'
-                    : n.kind === 'track'
-                      ? '#fe986b'
-                      : '#d6db9a'
-            }
-          />
-        ))}
+        .filter((n) => ['track', 'card', 'gate', 'relic', 'case', 'acid'].includes(n.kind) || !big)
+        .map((n) =>
+          n.kind === 'acid' ? (
+            <path
+              key={n.id}
+              d="M0 -8 Q-11 6 0 6 Q11 6 0 -8Z"
+              transform={'translate(' + n.x + ' ' + n.z + ') scale(' + unit + ')'}
+              fill="#caff42"
+              stroke="#123e27"
+              strokeWidth="1.5"
+            />
+          ) : (
+            <circle
+              key={n.id}
+              cx={n.x}
+              cy={n.z}
+              r={
+                unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'gate' || n.kind === 'case' ? 4 : 1.7)
+              }
+              fill={
+                n.kind === 'case'
+                  ? '#ee6eff'
+                  : n.kind === 'gate'
+                    ? '#73ffe6'
+                    : n.kind === 'card'
+                      ? '#ffe36f'
+                      : n.kind === 'track'
+                        ? '#fe986b'
+                        : '#d6db9a'
+              }
+            />
+          )
+        )}
       {s.wilds.map((w) => (
         <circle key={w.id} cx={w.x} cy={w.z} r={unit * 4.5} fill={w.shiny ? 'cyan' : '#ff875d'} />
       ))}
@@ -713,6 +727,23 @@ export function Details({
                 </section>
               )}
               <section>
+                <h3>First Acid · ${(h.acid?.value ?? acidCart.value).toLocaleString('en-US')} per canister</h3>
+                {h.acid ? (
+                  <p>
+                    {h.acid.loaded
+                      ? 'Cart loaded. Send it through the time machine.'
+                      : 'Safe at camp. Load the cart by the time machine.'}
+                  </p>
+                ) : (
+                  <>
+                    <p>The company bought a time machine for First Acid. The Foreman filed it under plumbing.</p>
+                    <p>Bottle a green seep in the wild. Bring it to the cart by the lift and send it home.</p>
+                  </>
+                )}
+                {h.lastShipment && <small>Last shipment · +${h.lastShipment.value.toLocaleString('en-US')} paid</small>}
+                <button onClick={() => face(acidCart)}>Face cart</button>
+              </section>
+              <section>
                 <h3>Inspector’s tailings box</h3>
                 <p>
                   One mystery fossil a week. Amber hatches in five days, stone in six. Full Barn? GFR Farms freezes it
@@ -772,6 +803,8 @@ export function Details({
                   <br />
                   Pink · Time echoes
                   <br />
+                  Green drop · First Acid
+                  <br />
                   Yellow · Timecards in amber
                   <br />
                   Cyan · Stone arches
@@ -811,6 +844,9 @@ export function Details({
               <h2>{s.safe ? 'Base camp' : 'Unsecured pack'}</h2>
               {!s.safe && (
                 <>
+                  {s.acid && (
+                    <p>First Acid · ${s.acid.value.toLocaleString('en-US')} · Bring it to the cart by the lift.</p>
+                  )}
                   <p>{supplies(s.items)}</p>
                   {s.haul.map((a) => (
                     <p key={a.id}>

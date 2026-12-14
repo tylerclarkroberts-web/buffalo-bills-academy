@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { surface, plots } from '../../../server/valley/land.js';
+import { acidSeep, acidFizz, freightCart } from './freight.js';
 import { Facets } from './facets.js';
 import { campsites, furnishing } from './campsites.js';
 import { blade, crystal, fern } from './landscape.js';
@@ -287,6 +288,8 @@ function prop(kind, canvas, tier) {
   const f = new Facets();
   switch (kind) {
     case 'portal': elevator(f); break;
+    case 'acid': acidSeep(f); break;
+    case 'fizz': acidFizz(f); break;
     case 'gate': stoneArch(f); break;
     case 'tent': tent(f, canvas, tier); break;
     case 'lamp': pole(f, 0, 0, 2.01); break;
@@ -521,6 +524,7 @@ export function makeCamp(scene) {
     }
   }
   const updateSites = campsites(hub, f, material);
+  const updateCart = freightCart(hub);
   // Survey tram rails vanish through the camp and stop at the reversed time clock.
   for (const s of sides) f.box(s * 1.14, 0.053, -25, 0.1, 0.074, 81, steel);
   for (let i = 0; i < 46; i++) f.box(0, 0.012, 15 - i * 1.77, 2.86, 0.062, 0.25, timber);
@@ -566,7 +570,7 @@ export function makeCamp(scene) {
     hub.add(ring);
   }
   return {
-    update(s, me, draft, t) {
+    update(s, me, draft, t, landing = false) {
       sea = s.sea || 0;
       hub.visible = Math.hypot(me.x, me.z) < 174;
       if (hub.visible) {
@@ -596,12 +600,22 @@ export function makeCamp(scene) {
         }
         batch.used = 0;
       }
+      let cart;
       for (const n of s.nodes) {
         if (Math.hypot(n.x - me.x, n.z - me.z) > (n.kind === 'gate' ? 111 : 71)) continue;
+        if (n.kind === 'cart') {
+          if (!landing) cart = n;
+          continue;
+        }
+        if (n.kind === 'acid') {
+          const fizz = set('fizz:' + n.id, 'fizz', n.x, n.z, t * 0.73, n.kind);
+          fizz.mesh.position.y += 0.15 * sin(t * 2.7 + n.x);
+        }
         const model = n.kind === 'sign' ? n.clue || 'prints' : n.kind === 'bait' ? n.bait || 'pollen' : n.kind === 'chair' ? 'seat' : n.kind;
         const yaw = n.kind === 'gate' ? PI : n.kind === 'chair' ? -PI / 4 : n.yaw ?? n.x;
         set('node:' + n.id, model, n.x, n.z, yaw, n.kind);
       }
+      updateCart(cart, s, t);
       if (draft) set('draft', draft.kind, draft.x, draft.z, draft.yaw, 'draft');
       for (const [key, item] of objects) {
         if (!item.keep) {

@@ -418,6 +418,15 @@ export function soundscape() {
       case 'found':
         chime(at, [74, 81], 0.105);
         break;
+      case 'shipment':
+        // Two axles, picking up speed until the time clock swallows them.
+        for (const offset of [0, 0.16, 0.43, 0.55, 0.76, 0.85, 0.99, 1.06]) {
+          noise(at + offset, 1200, 230, 0.095, 0.097);
+          tone(at + offset, 286, 109, 0.12, 0.06, 'triangle');
+        }
+        noise(at + 0.88, 270, 2450, 0.39, 0.12, 0, 0.16);
+        chime(at + 1.18, [74, 81, 86], 0.09, 0.08);
+        break;
       case 'caught':
         chime(at, [65, 69, 72, 79], 0.11, 0.086);
         break;
@@ -610,7 +619,7 @@ export function soundscape() {
       fossil: s.fossilAt,
       tier: s.home?.tier,
       pieces: s.home?.layout.length,
-      supplies: Object.values(s.items).some(Boolean),
+      supplies: !!s.acid || Object.values(s.items).some(Boolean),
     };
   }
 

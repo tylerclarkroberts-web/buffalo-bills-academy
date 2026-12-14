@@ -210,7 +210,7 @@ function MoneyBoard() {
           <div>
             <p>Net worth is cash, coins, poker chips and unsettled Risk and barn stakes.</p>
             <p>Recorded earnings add these five sources. Bets and buy-ins are deducted; losses count too.</p>
-            <p>Mines: completed shifts. Poker: bankroll-backed table net, including chips still in play and fight stakes paid into pots. Blackjack: cashed-out sessions, including playing the house. Slots: payouts minus bets. Investing: profit or loss on sold coins.</p>
+            <p>Mining earnings include completed shifts and Shaft 13 shipments. Poker: bankroll-backed table net, including chips still in play and fight stakes paid into pots. Blackjack: cashed-out sessions, including playing the house. Slots: payouts minus bets. Investing: profit or loss on sold coins.</p>
             <p>Starting money, gifts, Foreman bonuses, direct Guntrad payments, other bets and shop spending are excluded. Active blackjack sessions count after cash-out.</p>
             <p>The strongest bug trainer is whoever owns the living hatched bug with the highest level — the same level that sets a bug's combat strength. Ties go to more training, then more bout and mine-battle wins. Eggs and bugs that have died do not count.</p>
           </div>

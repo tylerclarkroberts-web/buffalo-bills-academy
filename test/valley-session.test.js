@@ -609,3 +609,96 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     assert.deepEqual(a.service.store.loadDoc('valley', null), bad);
   }
 });
+
+test('a First Acid cart pays its owner once across the wallet and valley checkpoint boundary', async t => {
+  const a = await setup(t), miner = await a.login('Agnes'), socket = await miner.join();
+  const start = await socket.read();
+  const { id } = miner;
+  const profile = () => a.world.doc.profiles[id];
+  const player = () => a.service.store.players[id];
+  const opening = player().bankroll, mining = structuredClone(player().mining);
+  const cart = start.nodes.find(n => n.kind === 'cart');
+  const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
+  assert.equal(cart.value, 1300);
+  a.world.doc.wilds = [];
+  const p = a.world.players[id];
+  socket.send({ act: 'ship', value: 500000 });
+  Object.assign(p, { x: seep.x, z: seep.z });
+  await socket.read(s => !s.safe && s.nodes.some(n => n.id === seep.id));
+  socket.send({ act: 'use', id: seep.id, value: 500000 });
+  const field = await socket.read(s => s.acid);
+  assert.equal(field.acid.value, cart.value);
+  assert.equal(field.guide.id, 'cart');
+  assert.equal(player().bankroll, opening);
+  assert.ok(!field.nodes.some(n => n.id === seep.id));
+  const resume = structuredClone(a.world.doc);
+  await a.restart(resume);
+  assert.equal(a.world.players[id].acid.value, cart.value);
+  const again = await miner.join();
+  await again.read(s => !!s.acid);
+  const returning = a.world.players[id];
+  Object.assign(returning, { x: 0, z: -60 });
+  const safe = await again.read(s => s.safe && !s.acid);
+  assert.equal(safe.home.acid.loaded, false);
+  assert.match(safe.home.lastTrip.supplies, /First Acid/);
+  again.send({ act: 'load' });
+  await again.read();
+  assert.equal(profile().acid.loaded, false, 'camp line is too far to load');
+  Object.assign(returning, { x: cart.x, z: cart.z - 2 });
+  await again.read(s => s.players.find(m => m.id === id).z === cart.z - 2);
+  again.send({ act: 'ship' });
+  again.send({ act: 'load' });
+  await again.read(s => s.home.acid?.loaded);
+  assert.equal(player().bankroll, opening);
+  const loaded = structuredClone(a.world.doc);
+  again.send({ act: 'ship', id: 'forged', value: 500000 });
+  again.send({ act: 'ship' });
+  const paid = await again.read(s => s.home.lastShipment);
+  assert.equal(paid.home.lastShipment.value, cart.value);
+  assert.equal(paid.home.acid, undefined);
+  assert.equal(player().bankroll, opening + cart.value);
+  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.equal(player().mining.shifts, mining.shifts);
+  assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
+  assert.equal(player().txns.at(-1).type, 'mine');
+  // Crash after paying but before the empty cart was saved. The ledger can
+  // roll over before recovery and still isn't needed for deduplication.
+  player().txns = [];
+  a.service.store.savePlayers();
+  await a.restart(loaded);
+  assert.equal(profile().acid, undefined);
+  assert.deepEqual(profile().lastShipment, paid.home.lastShipment);
+  assert.equal(player().bankroll, opening + cart.value);
+  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.ok(a.world.doc.nodes.find(n => n.id === seep.id).until > a.world.t);
+});
+
+test('a failed cart payment leaves one loaded canister, safe to retry after a restart', async t => {
+  const a = await setup(t), miner = await a.login('June');
+  const { id } = miner;
+  const player = () => a.service.store.players[id];
+  const before = player().bankroll;
+  const enterCamp = () => a.world.connect(id, 'June', { species: 'lamprima', level: 5, bornAt: 1 });
+  const p = enterCamp(), store = a.service.store;
+  const h = a.world.profile(p);
+  h.acid = { id: randomUUID(), value: 1300, loaded: true };
+  const commit = store.commitPlayerDrafts;
+  const events = [];
+  a.service.accounts.onLog = (_, event) => events.push(event);
+  store.commitPlayerDrafts = () => { throw new Error('out of space'); };
+  try {
+    assert.throws(() => a.world.action(p, { act: 'ship' }), /out of space/);
+  } finally {
+    store.commitPlayerDrafts = commit;
+  }
+  assert.equal(player().bankroll, before);
+  assert.ok(!player().mining.lastAcidShipment);
+  assert.equal(events.length, 0, 'a failed write leaves no phantom admin payout');
+  assert.ok(h.acid.loaded);
+  await a.restart();
+  assert.ok(a.world.doc.profiles[id].acid.loaded);
+  const returned = enterCamp();
+  a.world.action(returned, { act: 'ship' });
+  assert.equal(player().bankroll, before + 1300);
+  assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
+});

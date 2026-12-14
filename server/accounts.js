@@ -30,9 +30,12 @@ export class Accounts {
   }
   save() { this.store.savePlayers(); }
 
-  log(p, type, amount, note) {
+  log(p, type, amount, note, notify = true) {
     const entry = { t: this.now(), type, amount: cents(amount), note, balance: p.bankroll };
     p.txns = [...(p.txns || []), entry].slice(-MAX_TXNS);
+    if (notify) this.publish(p, entry);
+  }
+  publish(p, entry) {
     if (this.onLog) { try { this.onLog(p, entry); } catch { /* the admin ledger must never break a payout */ } }
   }
   requireFunds(p, amount, what = 'that') {
@@ -42,12 +45,12 @@ export class Accounts {
     }
   }
   /** Move money. `force` lets the poker hook record a buy-in that was already checked. */
-  change(p, amount, type, note, { force = false, save = true } = {}) {
+  change(p, amount, type, note, { force = false, save = true, notify = true } = {}) {
     this.ensure(p);
     const next = cents(p.bankroll + amount);
     if (next < -1e-9 && !force) throw new GameError(`Not enough money: you have $${fmt(p.bankroll)}.`, 402);
     p.bankroll = next;
-    this.log(p, type, amount, note);
+    this.log(p, type, amount, note, notify);
     if (save) this.save();
     return p.bankroll;
   }
@@ -67,6 +70,19 @@ export class Accounts {
     if (r.shiftId) m.lastSettlement = { ...r, bankroll: draft.bankroll };
     this.store.commitPlayerDrafts([draft]);
     return m.lastSettlement;
+  }
+  // Cart freight contributes to mine earnings without settling a normal shift.
+  // The receipt must outlive the rolling transaction log.
+  recordAcidShipment(p, id, value) {
+    this.ensure(p);
+    if (p.mining.lastAcidShipment?.id === id) return p.mining.lastAcidShipment;
+    const receipt = { id, at: this.now() / 1000, value };
+    const mining = { ...p.mining, earned: cents(p.mining.earned + value), lastAcidShipment: receipt };
+    const draft = { ...p, mining };
+    this.change(draft, value, 'mine', 'Acid Mines: Shaft 13 First Acid shipment', { save: false, notify: false });
+    this.store.commitPlayerDrafts([draft]);
+    this.publish(p, draft.txns.at(-1));
+    return receipt;
   }
   recordHand(p, { won, amount, pot }) {
     this.ensure(p);

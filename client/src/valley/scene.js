@@ -45,12 +45,18 @@ function cutaway(scene, miner) {
           `
       #include <clipping_planes_fragment>
       vec3 hero = -(viewMatrix * vec4(miner, 1.)).xyz;
-      float along = smoothstep(.16, 1.35, hero.z - vViewPosition.z);
-      float above = smoothstep(-.96, -.35, dot(hero - vViewPosition, viewMatrix[1].xyz));
-      if (along * above > 0.) {
-        vec2 offset = vViewPosition.xy - hero.xy * (vViewPosition.z / max(.01,hero.z));
+      #ifdef VALLEY_CART
+        // Clear the wheels and jar too when looking straight down the rails.
+        float cover = smoothstep(-.18, .31, hero.z - vViewPosition.z);
+        float radius = 4.8;
+      #else
+        float cover = smoothstep(.16, 1.35, hero.z - vViewPosition.z)
+          * smoothstep(-.96, -.35, dot(hero - vViewPosition, viewMatrix[1].xyz));
         float radius = mix(5.8, 2.04, smoothstep(1.2, 5., vViewPosition.z));
-        float fade = mix(1., smoothstep(.72, 1., length(offset) / radius), along * above);
+      #endif
+      if (cover > 0.) {
+        vec2 offset = vViewPosition.xy - hero.xy * (vViewPosition.z / max(.01,hero.z));
+        float fade = mix(1., smoothstep(.72, 1., length(offset) / radius), cover);
         if (fade < fract(dot(gl_FragCoord.xy, vec2(.38197,.6543)))) discard;
       }
     `
@@ -479,7 +485,7 @@ export function createScene(canvas) {
     time += dt;
     targets.clear();
     shadow.count = 0;
-    camp.update(s, me, preview, reduced ? 0 : time);
+    camp.update(s, me, preview, reduced ? 0 : time, film?.shot === 'lift');
     for (const p of s.players) {
       const miner = actor(p, 'miner', dt, reduced, p.id === me.id);
       const pet = actor(p.partner, 'pet', dt, reduced, false, p.partner.hp === 0 ? miner : null);
@@ -547,7 +553,7 @@ export function createScene(canvas) {
       const point = new V(n.x, floor(n.x, n.z), n.kind === 'case' ? n.z - 1.4 : n.z);
       targets.set(n.id, {
         point,
-        radius: n.kind === 'case' ? 1.3 : n.kind === 'gate' ? 2.8 : 0.89,
+        radius: n.kind === 'case' ? 1.3 : n.kind === 'gate' ? 2.8 : n.kind === 'cart' ? 1.17 : 0.89,
         height:
           n.kind === 'case' ? 2.8 : n.kind === 'gate' ? 5.1 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
         kind: 'node',

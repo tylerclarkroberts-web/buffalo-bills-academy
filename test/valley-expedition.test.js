@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, newWorld } from '../server/valley/world.js';
-import { plots, distance } from '../server/valley/land.js';
+import { blocked, region, plots, distance } from '../server/valley/land.js';
 import { individual, provenance, validCollection } from '../server/valley/expedition.js';
 
 function fixture() {
@@ -24,6 +24,58 @@ function fixture() {
   };
   return { game, p, h, join, act, tick };
 }
+
+test('one shared First Acid seep per region, one canister per miner and no money in the field', () => {
+  const { game, p, h, join, act, tick } = fixture();
+  const seeps = game.doc.nodes.filter((n) => n.kind === 'acid');
+  assert.deepEqual(seeps.map((n) => n.area), [0, 1, 2, 3, 4, 5, 6, 7]);
+  for (const n of seeps) {
+    assert.equal(region(n.x, n.z), n.area);
+    assert.ok(distance(n, { x: 0, z: 0 }) >= 165);
+    assert.equal(blocked(n.x, n.z, false, 1.04), false);
+    assert.ok(!game.snapshot(p).nodes.includes(n), 'no map-wide signal');
+  }
+  const q = join('Dale');
+  const [first, second] = seeps;
+  const before = { ...first };
+  const take = (n) => act('use', { id: n.id });
+  const visit = (miner, site) => Object.assign(miner, { x: site.x, z: site.z, safe: false });
+  take(first);
+  assert.ok(!p.acid);
+  visit(p, first);
+  visit(q, first);
+  take(second);
+  assert.ok(!p.acid, 'no remote bottling');
+  assert.ok(game.snapshot(p).nodes.some((n) => n.id === first.id));
+  take(first);
+  assert.equal(p.acid.value, 1300);
+  assert.equal(first.until, game.t + 1200);
+  assert.ok(distance(first, before) >= 75);
+  game.action(q, { act: 'use', id: first.id });
+  assert.ok(!q.acid);
+  visit(q, first);
+  game.action(q, { act: 'use', id: first.id });
+  assert.ok(!q.acid, 'new site is still cooling down');
+  visit(p, second);
+  take(second);
+  assert.ok(!second.until, 'full hands leave the other seep untouched');
+  game.t = first.until;
+  game.action(q, { act: 'use', id: first.id });
+  assert.equal(q.acid.value, 1300);
+  game.leave(q, true);
+  assert.match(game.doc.rescues[q.id].lines.join(' '), /Lost First Acid/);
+  assert.ok(!game.profile(q).acid);
+  Object.assign(p, { x: 0, z: 8 });
+  tick();
+  assert.equal(h.acid.value, 1300);
+  assert.equal(h.acid.loaded, false);
+  assert.ok(!p.acid && !h.stock.acid);
+  visit(p, second);
+  take(second);
+  assert.ok(!p.acid && !second.until, 'ship the safe canister before filling another');
+  game.leave(p);
+  assert.equal(h.acid.value, 1300, 'leaving the valley cannot lose camp freight');
+});
 
 test('a preferred site is reused when free and the house moves intact if occupied', () => {
   const { game, p, h, join, act } = fixture();

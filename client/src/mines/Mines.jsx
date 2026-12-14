@@ -401,6 +401,7 @@ export default function Mines() {
     prepareExpedition();
     if (office.valley.visited) { setPhase('descent'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
+      'We pumped the last of the First Acid in ’94. I said go back and get some more. They built a time machine.',
       'Payroll got a timecard from the county inspector. He’s been clocked in for three hundred million years. At time and a half.',
       'Now before you go down there, I want one thing understood. Whatever year you end up in, you’re on the SAME lunch break.',
     ] });

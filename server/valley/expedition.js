@@ -94,6 +94,7 @@ export function tally(p) {
     .filter((k) => p.items[k])
     .map((k) => p.items[k] + ' ' + k)
     .concat(p.charge ? [p.charge + ' charge'] : [])
+    .concat(p.acid ? ['First Acid'] : [])
     .join(' · ');
 }
 // Only called after a successful Barn receipt, including checkpoint recovery.

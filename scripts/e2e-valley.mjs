@@ -486,8 +486,43 @@ async function play(width, height) {
     await click('[data-act=menu]');
     await page.locator('.ev-settings select').selectOption('auto');
     await click('[aria-label="Close"]');
-    Object.assign(p(), { x: 0, z: 8 });
-    await until(() => p().safe, 'back from the river');
+    // Bring one real shared seep within reach. Use the HUD all the way
+    // through payment, including the separate load and dispatch steps.
+    const player = app.service.store.players[id];
+    const opening = player.bankroll;
+    const acid = world.doc.nodes.find((n) => n.kind === 'acid' && !(n.until > world.t));
+    Object.assign(acid, { x: 69.2, z: -160.9 });
+    const use = async (label) => {
+      const selector = '[data-act=main]:has-text("' + label + '")';
+      await page.waitForSelector(selector, { timeout: 6000 });
+      if (phone) await click(selector);
+      else await page.keyboard.press('e');
+    };
+    await page.waitForSelector('[data-act=main]:has-text("Bottle")', { timeout: 6000 });
+    await shot('seep');
+    await use('Bottle');
+    await until(() => p().acid, 'canister collected');
+    await page.waitForSelector('.ev-status:has-text("acid")');
+    await shot('canister');
+    Object.assign(p(), { x: 0, z: 9 });
+    await until(() => p().safe && world.profile(p()).acid, 'canister secured at camp');
+    await click('[data-act=camp]');
+    await page.waitForSelector('.ev-page:has-text("First Acid")');
+    await click('button:has-text("Face cart")');
+    await use('Load cart');
+    await until(() => world.profile(p()).acid?.loaded, 'loaded cart');
+    assert.equal(player.bankroll, opening);
+    await page.waitForSelector('[data-act=main]:has-text("Send")');
+    await sleep(400);
+    await shot('cart');
+    await use('Send');
+    await until(() => !!world.profile(p()).lastShipment, 'cart through lift');
+    assert.equal(player.bankroll, opening + acid.value);
+    await page.waitForSelector('.ev-toast:has-text("First Acid delivered")');
+    await shot('paid');
+    await click('[data-act=camp]');
+    await page.waitForSelector('.ev-page:has-text("Last shipment")');
+    await click('[aria-label="Close"]');
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
     await page.waitForSelector('[data-test=mine-valley-shortcut]');

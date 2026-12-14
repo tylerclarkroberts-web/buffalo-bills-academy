@@ -29,7 +29,7 @@ export function classify(type, note = '') {
     case 'cashout': return { source: 'poker', sub: 'Cash-out' };
     case 'guntrad': return { source: 'poker', sub: /^Beat/.test(n) ? 'Guntrad fight won' : 'Guntrad fight lost' };
     case 'blackjack': return { source: 'blackjack', sub: /house bank back/.test(n) ? 'House bank returned' : /house bank/.test(n) ? 'House bank staked' : /buy-in/.test(n) ? 'Buy-in' : 'Cash-out' };
-    case 'mine': return { source: 'mines', sub: /elevator fare/.test(n) ? 'Elevator fare' : /nephew/.test(n) ? "Nephew's shift" : /foreman/.test(n) ? "Foreman's bonus" : 'Shift payout' };
+    case 'mine': return { source: 'mines', sub: /first acid/i.test(n) ? 'First Acid shipment' : /elevator fare/.test(n) ? 'Elevator fare' : /nephew/.test(n) ? "Nephew's shift" : /foreman/.test(n) ? "Foreman's bonus" : 'Shift payout' };
     case 'pvp': return { source: 'pvp', sub: /lost a bug battle/.test(n) ? 'Lost bug battle' : /won a bug battle/.test(n) ? 'Won bug battle' : /ambushed by/.test(n) ? 'Was ambushed' : 'Ambushed someone' };
     case 'fawn': return { source: 'fawn', sub: "Faun's wooden box" };
     case 'circuit': return { source: 'circuit', sub: /errand/.test(n) ? 'Errand reward' : /tribute/.test(n) ? 'Toll paid' : /ribbon/.test(n) ? 'Ribbon purse' : 'Trainer purse' };
@@ -276,7 +276,7 @@ export function buildReport(ctx) {
     ledgerCount: ledger.length, reconstructed: ledger.filter((x) => x.r).length,
   };
 
-  const minesRows = players.filter((p) => (p.mining?.shifts || 0) > 0 || shiftEnds.some((e) => e.p === p.id)).map((p) => ({ id: p.id, name: p.name, ...(({ list, ...rest }) => rest)(minesFor(p)) }));
+  const minesRows = players.filter((p) => (p.mining?.shifts || 0) > 0 || p.mining?.earned || shiftEnds.some((e) => e.p === p.id)).map((p) => ({ id: p.id, name: p.name, ...(({ list, ...rest }) => rest)(minesFor(p)) }));
   const allShiftMs = [...players.flatMap((p) => (p.mining?.history || []).map((h) => h.ms).filter(Boolean))];
   for (const e of shiftEnds) if (e.ms && !allShiftMs.includes(e.ms)) allShiftMs.push(e.ms);
   const buckets = [[0, 60e3, '<1m'], [60e3, 120e3, '1–2m'], [120e3, 180e3, '2–3m'], [180e3, 300e3, '3–5m'], [300e3, 600e3, '5–10m'], [600e3, Infinity, '10m+']];
