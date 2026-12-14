@@ -172,9 +172,9 @@ export function observe(p, h, wilds, sea) {
       w.owner ||
       !w.hp ||
       w.altitude > 0.15 ||
-      (w.behavior !== 'feed' && w.behavior !== 'sleep') ||
+      (w.behavior !== 'feed' && w.behavior !== 'sleep' && w.behavior !== 'drinking') ||
       (species[w.species].rank === 3 && !h.tuned) ||
-      h.notes?.[w.species]?.includes(w.behavior)
+      h.notes?.[w.species]?.includes(w.behavior === 'drinking' ? 'feed' : w.behavior)
     )
       continue;
     const d = distance(p, w);
@@ -184,7 +184,8 @@ export function observe(p, h, wilds, sea) {
     range = d;
   }
   if (!target) return;
-  const { id, behavior, species: sp } = target;
+  const { id, species: sp } = target;
+  const behavior = target.behavior === 'drinking' ? 'feed' : target.behavior;
   const ticks = last?.id === id && last.behavior === behavior ? last.ticks + 1 : 1;
   if (ticks < studyTicks) {
     p.observation = { id, behavior, ticks };

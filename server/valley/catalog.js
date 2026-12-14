@@ -64,6 +64,18 @@ add(
   'Clear skies'
 );
 add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Time fracture');
+// Keep the original book and its ending independent of future expeditions.
+export const originalBook = Object.keys(species);
+add('archaea', 'Spider hunter', 1, 2, 'A tailed spider runs past. Dodge the silk, then guard against the jaws.', 'rush', 'After dark');
+add('megamonodontium', 'Trapdoor spider', 4, 1, 'Look for a seam in the leaves. Recall as the lid lifts.', 'pull', 'Rain or mist');
+add('douglassarachne', 'Walking briar', 7, 1, 'One bush leans into the wind. Slip inside its crown of spines.', 'venom', 'Daylight');
+add('sirenobethylus', 'Flytrap wasp', 1, 2, 'It turns its back. Recall before the clamp shuts.', 'clamp', 'Mist');
+add('deinocroton', 'Dracula tick', 6, 1, 'Look for a twitching feather near Bone Orchard. Dodge the bite.', 'drain');
+add('meganeuropsis', 'Sky hook', 5, 2, 'Watch the small fliers scatter. Sidestep, then recall on the dive.', 'rush', 'Clear skies');
+add('pambdelurion', 'Buried mouth', 6, 2, 'The sand shifts in rings. Step inside the first, then clear the jaws.', 'pull', 'Low tide');
+export const undergrowth = Object.keys(species).slice(originalBook.length);
+export const completed = (book, list) => list.every((id) => book.includes(id));
+
 export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [

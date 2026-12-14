@@ -116,6 +116,11 @@ function collapse(death, miner, me, attacker, center, camera, sea) {
     hips.addScaledVector(forward, min(3.8, max(0, t - 0.15) * 4.1));
     hips.y = water - deep + 0.24 * kick - 1.68 * drop;
     mesh.rotation.set(0.34 + drop * 1.6, dir, -0.46 * impact, 'YXZ');
+  } else if (death.attacker?.startsWith('megamonodontium-') && attacker) {
+    const drag = ease(t, 0.16, 1.3);
+    hips.lerp(attacker, drag);
+    hips.y += 0.4 * kick - 2.6 * ease(t, 0.82, 1.75);
+    mesh.rotation.set(-1.25 * drag, dir, 0.19 * sin(14 * t) * (1 - drag), 'YXZ');
   } else if (poison) {
     const knees = ease(t, 0.13, 0.68);
     hips.addScaledVector(side, -0.45 * drop);
@@ -131,6 +136,8 @@ function collapse(death, miner, me, attacker, center, camera, sea) {
   miner.fall(t, poison ? 0 : (0.61 + 0.39 * kick) * (1 - drop), poison ? 0.94 * impact : 0, drop);
   pelvis(mesh, hips);
   center.copy(hips);
+  if (death.attacker?.startsWith('megamonodontium-') && attacker)
+    center.y = max(center.y, attacker.y + 0.28);
   center.y += shark ? 0.12 + drop * 0.55 : 0.15;
   // Leave the assailant in the near edge of the shot for a melee strike.
   const reach = max(3.15 + 0.56 * drop, 2.14 / camera.aspect);

@@ -4,6 +4,7 @@ import { lavaFlows } from '../../../server/valley/lava.js';
 import { DinoLog } from './DinoLog.jsx';
 import { isPredator, hides } from '../../../server/valley/dinosaurField.js';
 import { DiveLog } from './DiveLog.jsx';
+import NaturalHistory from './NaturalHistory.jsx';
 import { TraceLog } from './TraceLog.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
 import { Casebook } from './Casebook.jsx';
@@ -24,6 +25,8 @@ import {
   acidCart,
   powers,
   species,
+  originalBook,
+  undergrowth,
   materials,
   cards,
   furniture,
@@ -492,7 +495,10 @@ function Journal({ s, send, inspect, onClose, cue }) {
   const first = learning(h);
   const readyBug = s.guide?.label === 'Ready to catch' ? species[s.guide.species] : null;
   const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : readyBug?.area ?? 0));
-  const list = Object.values(species).filter((a) => a.area === area);
+  const [supplement, setSupplement] = useState(false);
+  const list = Object.values(species).filter((a) => supplement ? undergrowth.includes(a.id) : a.area === area);
+  const original = originalBook.filter((id) => h.book.includes(id)).length;
+  const newFinds = undergrowth.filter((id) => h.book.includes(id)).length;
   const steps = reportSteps(h, s, area);
   const filed = h.reports.includes(area);
   const follow = h.route === area;
@@ -502,7 +508,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
       <div className="ev-journal-title">
         <h2>Field journal</h2>
         <small>
-          {h.book.length}/{totalSpecies} home
+          {original}/{originalBook.length} original · {newFinds}/{undergrowth.length} new
         </small>
       </div>
       {first ? (
@@ -527,15 +533,20 @@ function Journal({ s, send, inspect, onClose, cue }) {
       <div className="ev-index">
         <label>
           Region
-          <select aria-label="Region" value={area} onChange={(e) => choose(Number(e.target.value))}>
+          <select aria-label="Region" value={supplement ? 'undergrowth' : area} onChange={(e) => {
+            const extra = e.target.value === 'undergrowth';
+            setSupplement(extra);
+            if (!extra) choose(Number(e.target.value));
+          }}>
             {regions.map((r, i) => (
               <option key={r} value={i}>
                 {r} {h.reports.includes(i) ? '✓' : ''}
               </option>
             ))}
+            <option value="undergrowth">Undergrowth · all seven</option>
           </select>
         </label>
-        {filed ? (
+        {supplement ? null : filed ? (
           <strong>✓ Survey filed</strong>
         ) : (
           <button
@@ -550,7 +561,14 @@ function Journal({ s, send, inspect, onClose, cue }) {
           </button>
         )}
       </div>
-      {!filed && (
+      {supplement && (
+        <p className="ev-next-step">
+          {newFinds === undergrowth.length
+            ? 'Blackthorn canvas unlocked · Find it in Camp.'
+            : 'Bring all seven home for Blackthorn canvas. The Inspector still wants the original 33.'}
+        </p>
+      )}
+      {!supplement && !filed && (
         <>
           <Checklist steps={steps} />
           <div className="ev-next-step">{surveyHint(s.guide, area, follow || automatic, steps)}</div>
@@ -582,7 +600,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
       <Jar s={s} send={send} />
       <section>
         <h3>
-          Local bugs · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
+          {supplement ? 'Undergrowth' : 'Local bugs'} · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
         </h3>
         {list.map((a) => {
           const id = a.id,
@@ -606,6 +624,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
                 </b>
                 {' · '}
                 {ranks[a.rank]}
+                {supplement ? ' · ' + regions[a.area] : undergrowth.includes(id) && ' · Undergrowth'}
                 {!hidden && flightProfile(id) && ' · Flies'}
                 {hidden ? (
                   <small>Tune a blue crystal with the tier IV receiver.</small>
@@ -689,6 +708,7 @@ function Journal({ s, send, inspect, onClose, cue }) {
         })}
       </section>
       <Casebook {...{ s, send, onClose }} />
+      <NaturalHistory {...{ s, send, onClose }} />
       <TraceLog {...{ s, send, onClose, cue }} />
       <DinoLog h={h} send={send} onClose={onClose} />
       <DiveLog h={h} send={send} onClose={onClose} />

@@ -122,6 +122,13 @@ const KITS = {
   gigatitan:       ['jaws', 'guard', 'shell', 'flier', 'weaken', 'beam', 'Titan Crush', 'pierce', 'jaws'],
   mazoscolopendra: ['slash', 'venom', 'spray', 'flier', 'pierce', 'jaws', 'Full Extension', 'weaken', 'wave'],
   rhyniella:       ['horn', 'guard', 'shell', 'flier', 'weaken', 'beam', 'Spring Loaded', 'pierce', 'horn'],
+  archaea:         ['lance', 'pierce', 'jaws', 'sonic', 'weaken', 'sonic', 'Long Distance Bite', 'drain', 'drain'],
+  megamonodontium: ['slash', 'guard', 'shell', 'flier', 'pierce', 'dive', 'Down the Hatch', 'bounce', 'brace'],
+  douglassarachne: ['slash', 'spines', 'spines', 'flier', 'pierce', 'lance', 'Thicket Wall', 'guard', 'shell'],
+  sirenobethylus:  ['jaws', 'jam', 'jaws', 'sonic', 'weaken', 'sonic', 'Parting Gift', 'egg', 'egg'],
+  deinocroton:     ['jaws', 'drain', 'drain', 'water', 'weaken', 'spray', 'Eight Refills', 'heal', 'mend'],
+  meganeuropsis:   ['dive', 'pierce', 'slash', 'flier', 'weaken', 'dive', 'Clear the Canopy', 'guard', 'shell'],
+  pambdelurion:    ['jaws', 'weaken', 'spray', 'stone', 'pierce', 'horn', 'Triple Grinder', 'drain', 'drain'],
 };
 
 // No cooldowns. A move is held back by its own price instead: a lower hit chance, a set number of uses a fight
@@ -207,6 +214,9 @@ export const SIGNATURES = {
   aegirocassis: ['haymaker', 'Bottomless Brunch'], tokummia: ['jump', 'Half a Hundred'],
   mongolarachne: ['lurk', 'Web of Lies'], gigatitan: ['haymaker', 'Caught in the Act'],
   mazoscolopendra: ['jump', 'Twenty One Pairs'], rhyniella: ['dash', 'Four Little Heads'],
+  archaea: ['lurk', 'Follow the Thread'], megamonodontium: ['startle', 'Wrong Doormat'],
+  douglassarachne: ['clam', 'Keep Off the Grass'], sirenobethylus: ['jump', 'Mind the Back End'],
+  deinocroton: ['dead', 'Playing Undead'], meganeuropsis: ['dash', 'Low Clearance'], pambdelurion: ['haymaker', 'All Teeth'],
 };
 export const NORMAL_CATALOG = {
   tackle:   { effect: 'tackle',   name: 'Tackle',       anim: 'shell' },
@@ -249,6 +259,8 @@ export const NORMALS = {
   cascoplecia: ['quick', 6], aethiocarenus: ['headbutt', 6], mesophyletis: ['headbutt', 6], jeholopsyche: ['quick', 6],
   marrella: ['swift', 5], wiwaxia: ['tackle', 1], aegirocassis: ['takedown', 6], tokummia: ['visegrip', 3],
   mongolarachne: ['slash', 5], gigatitan: ['takedown', 6], mazoscolopendra: ['quick', 2], rhyniella: ['quick', 1],
+  archaea: ['visegrip', 4], megamonodontium: ['takedown', 5], douglassarachne: ['slash', 3],
+  sirenobethylus: ['visegrip', 3], deinocroton: ['tackle', 1], meganeuropsis: ['quick', 2], pambdelurion: ['headbutt', 4],
 };
 const SIGNATURE_ANIM = { jump: 'feint', lurk: 'jaws', clam: 'parry', dead: 'parry', heckle: 'sonic', startle: 'feint', dash: 'dive', haymaker: 'horn', burst: 'spray' };
 
@@ -379,6 +391,7 @@ export const TRAIT = {
   fork: 0.08, soar: 0.05, leaf: 0.13, pitch: 0.06, perch: 0.06, swivel: 0.07,
   bore: 0.14, straw: 0.09, paddleTurn: 0.07, tiles: 0.16, fins: 0.05, catch: 0.08,
   silk: 0.07, vise: 0.11, sweep: 0.11, spring: 0.05,
+  dragline: 0.08, lid: 0.13, briar: 0.07, tailTrap: 0.09, engorged: 0.09, sky: 0.07, grinder: 0.12,
 };
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const hpAt = (base, m) => Math.max(1, Math.round(base * m)); // flat HP numbers grow with level in a fight (bout.js scaleHp), so the text does too
@@ -473,6 +486,13 @@ const TRAITS = {
   gigatitan: ['In the Vice', () => `The first hit to land deals ${pct(TRAIT.vise)} more damage.`],
   mazoscolopendra: ['Rear Sweep', () => `Deals ${pct(TRAIT.sweep)} extra damage against poisoned opponents.`],
   rhyniella: ['Spring Release', () => `Its little jumps lower enemy accuracy by ${pct(TRAIT.spring)}.`],
+  archaea: ['Silk Trail', () => `Gains ${pct(TRAIT.dragline)} accuracy after the opponent lands a hit.`],
+  megamonodontium: ['False Floor', () => `The opponent loses ${pct(TRAIT.lid)} accuracy on its first attack.`],
+  douglassarachne: ['Briar Patch', () => `Incoming hits deal ${pct(TRAIT.briar)} less damage while below half health.`],
+  sirenobethylus: ['Clothes Peg', () => `Deals ${pct(TRAIT.tailTrap)} more damage to opponents that have attacked twice or more.`],
+  deinocroton: ['Full Tank', () => `Takes ${pct(TRAIT.engorged)} less damage after landing two hits.`],
+  meganeuropsis: ['High Ground', () => `Gains ${pct(TRAIT.sky)} accuracy on its first two attacks.`],
+  pambdelurion: ['Third Ring', () => `Every third attack deals ${pct(TRAIT.grinder)} more damage.`],
 };
 
 // The line and what follows it. `p` is a bug's chance by the line (engine/bout.js).

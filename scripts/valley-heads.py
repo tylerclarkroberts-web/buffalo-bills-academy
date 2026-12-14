@@ -281,6 +281,146 @@ def jaw():
     hook.build()
 
 
+def pelt():
+    # Silvery hooked hairs along the rim of the abdomen, a series of
+    # broken chevrons down the back and a pair of tapered spinnerets.
+    shell = Part("Pelt")
+    rings = []
+    for i in range(19):
+        u = i / 18
+        r = (.085 + .915 * sin(.5*tau*u)**.59) * (1.18 - .36*u)
+        row = []
+        for j in range(28):
+            a = tau*j/28
+            flank, top = cos(a), sin(a)
+            chevron = .104 * abs(flank) * max(0, top) * r
+            color = base if top < .1 else shadow
+            if i in (4, 7, 10, 13) and top > .33:
+                color = brow if top > .86 else rim
+            if j in (3, 11) and 4 < i < 15:
+                color = ink
+            row.append(shell.vertex((r*flank, r*top-.12*(2*u-1), 2*u-1+chevron),
+                                    tint(color, .76+.24*top)))
+        rings.append(row)
+    shell.loft(rings)
+    for s in (-1, 1):
+        for i in range(4, 15):
+            p = Vector(shell.points[rings[i][2 if s > 0 else 12]])
+            x, y, z = p.x, p.z, -p.y
+            shell.sweep([((x*.89, y*.96, z), .045, .068, shadow),
+                         ((x*1.06, y+.09, z-.071), .042, .033, base),
+                         ((x*1.11, y+.13, z-.23), .003, .004, rim)], 4)
+        shell.sweep([((s*.17, .11, -.81), .14, .14, base),
+                     ((s*.2, .09, -.97), .098, .094, shadow),
+                     ((s*.25, .05, -1.11), .06, .074, brow)], 8)
+    shell.build()
+
+
+def shears():
+    # Long, sharply recurved chelicera. A line of pegs opposes the
+    # terminal fang. The game mirrors the right mandible across X.
+    jaw = Part("Shears")
+    jaw.sweep([((0, 0, 0), .071, .078, ink),
+               ((.063, -.01, .084), .106, .112, base),
+               ((.116, -.019, .23), .089, .102, brow),
+               ((.148, -.04, .32), .072, .075, shadow),
+               ((.18, -.071, .55), .069, .065, base),
+               ((.188, -.103, .75), .066, .073, brow),
+               ((.173, -.115, .84), .077, .093, base),
+               ((.123, -.13, .94), .046, .069, shadow),
+               ((.039, -.135, .986), .035, .043, rim),
+               ((-.046, -.131, 1), .022, .025, brow),
+               ((-.123, -.13, .978), .003, .002, ink)], 10, .16)
+    for i in range(8):
+        z = .28+i*.075
+        x = .089+.053*sin((z-.28)*3.6)
+        y = -.13*z
+        jaw.sweep([((x, y, z), .018, .028, ink),
+                   ((x-.044, y, z-.019), .016, .018, base),
+                   ((x-.074-.031*(i % 2), y, z-.051), .003, .003, rim)], 5)
+    jaw.build()
+
+
+def flytrap():
+    # One cupped valve of the wasp's abdomen. Six teeth face its
+    # opposite number. Ribs radiate from the narrower basal hinge.
+    trap = Part("Valve")
+    rows = []
+    for i in range(13):
+        u = i/12
+        r = .11+.89*sin(tau*u*.5)**.59
+        row = []
+        for j in range(18):
+            a = tau*j/18
+            x = r*cos(a)
+            arch = .175*x*x
+            y = .083+.18*r+arch+.096*r*sin(a)
+            dye = shadow if sin(a) < 0 else brow if i % 3 == 0 else base
+            row.append(trap.vertex((.41*x, y, u), tint(dye, .82+.18*sin(a))))
+        rows.append(row)
+    trap.loft(rows)
+    for s in (-1, 1):
+        for i in range(2, 12, 2):
+            u = i/12
+            r = .11+.89*sin(tau*u*.5)**.59
+            x = s*.39*r
+            y = .083+.18*r+.14*r*r
+            trap.sweep([((x, y, u), .055, .064, ink),
+                        ((x*1.1, y-.112, u+.01), .041, .054, base),
+                        ((x*1.12, y-.242, u-.032), .029, .031, brow),
+                        ((x*1.06, y-.36, u-.12), .004, .004, rim)], 6)
+    trap.build()
+
+
+def throat():
+    # One radial mouth plate, bind axis +Z pointing out of the throat.
+    # Short internal teeth and a hooked outer ring rotate as a unit.
+    plate = Part("Tooth")
+    plate.sweep([((.41, 0, 0), .084, .096, ink),
+                 ((.459, 0, .093), .097, .117, base),
+                 ((.436, 0, .19), .072, .114, brow),
+                 ((.34, 0, .29), .061, .078, rim),
+                 ((.23, 0, .316), .036, .046, brow),
+                 ((.091, 0, .26), .003, .004, rim)], 8, .13)
+    plate.sweep([((.26, 0, -.04), .046, .051, shadow),
+                 ((.221, 0, .125), .056, .069, base),
+                 ((.093, 0, .146), .005, .006, rim)], 6)
+    plate.build()
+
+
+def burrow():
+    # A tilted disc of packed soil, roots and leaf litter. This is
+    # hinged at the back of the spider's hiding place in the game.
+    lid = Part("Trapdoor")
+    rings = []
+    n = 32
+    for r, h, c in [(.96, -.022, ink), (1, .009, shadow), (.97, .032, brow),
+                    (.88, .046, base), (.73, .070, shadow), (.46, .092, base), (.12, .11, brow)]:
+        row = []
+        for j in range(n):
+            a = j*tau/n
+            u = r*(1+.016*sin(11*a)+.012*sin(5*a))
+            color = tint(c, .77+.18*cos(7*a+11*r))
+            row.append(lid.vertex((u*cos(a), h+.017*sin(j*1.3+8*r), -u*sin(a)), color))
+        rings.append(row)
+    lid.loft(rings)
+    for i in range(15):
+        a = i*2.4
+        r = .23+.126*(i % 6)
+        p = Vector((r*cos(a), .121-.069*r, r*sin(a)))
+        end = Vector((.31*sin(a*2), .084, .28*cos(a*2)))
+        lid.sweep([(p, .009, .012, shadow),
+                   (p+.52*end, .092, .018, rim if i % 3 == 0 else brow),
+                   (p+end, .005, .005, shadow)], 5, .37)
+    lid.build()
+
+
+pelt()
+shears()
+flytrap()
+throat()
+burrow()
+
 head(False)
 head(True)
 eye()

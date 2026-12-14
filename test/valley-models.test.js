@@ -167,3 +167,96 @@ test('painted shapes keep miner dyes, custom Barn skins and the travelling fern 
   const fern = { species: 'hallucinochrysa', boot: true, specimen: { mark: 'Copper brow', tint: 2 } };
   checkRig('walking boot', makeBug(fern, true), makeBug(fern, true, models.bugs));
 });
+
+test('concealed hunts emerge from their own substrate, with no wild props on a partner', async (t) => {
+  const { bugs } = await loadAssets();
+  for (const shapes of [null, bugs]) {
+    const actor = (species, wild = true) => {
+      const rig = makeBug({ species }, wild, shapes);
+      t.after(() => disposeTree(rig.mesh));
+      const { bones } = rig.mesh.skeleton;
+      const pose = (state) => {
+        rig.pose(0, 0.05, 0, { hp: 10, ...state }, true);
+        rig.mesh.updateMatrixWorld();
+      };
+      return { rig, pose, root: bones[0], part: (name) => bones.find((b) => b.name === name) };
+    };
+    const spider = actor('archaea');
+    spider.pose({ behavior: 'perch', ambush: 23.95 });
+    const jaw = spider.part('Mandible');
+    assert.ok(spider.root.position.y > 2 && Math.abs(jaw.rotation.y) > 0.3);
+    spider.pose({ behavior: 'feed', ambush: 24.31 });
+    const point = spider.root.position.clone();
+    const contact = spider.rig.mouth(point).y;
+    assert.ok(contact > 0 && contact < 0.42 && Math.abs(jaw.rotation.y) < 0.24);
+    spider.pose({ behavior: 'feed', ambush: 25.5 });
+    assert.ok(spider.rig.mouth(point).y > contact + 0.5);
+    assert.equal(actor('archaea', false).part('Dragline'), undefined);
+
+    const burrow = actor('megamonodontium');
+    const lid = burrow.part('Hatch');
+    burrow.pose({ behavior: 'buried' });
+    assert.ok(burrow.root.position.y < -0.8 && lid.scale.x === 1);
+    const hinge = lid.getWorldPosition(point.clone());
+    assert.ok(hinge.y > 0 && hinge.y < 0.15);
+    burrow.pose({ aim: { move: 'trapdoor' }, wind: 0.91 });
+    assert.ok(burrow.root.position.y > 0 && lid.rotation.x < -1.2);
+    assert.ok(lid.getWorldPosition(point).distanceTo(hinge) < 1e-6);
+    burrow.pose({});
+    assert.equal(lid.scale.x, 0);
+    assert.equal(actor('megamonodontium', false).part('Hatch'), undefined);
+
+    const tick = actor('deinocroton');
+    tick.pose({ behavior: 'drinking' });
+    assert.ok(tick.part('Abdomen').scale.y > 1.7 && tick.part('Quill').scale.x === 1);
+    tick.pose({ aim: { move: 'latch' }, wind: 0.9 });
+    assert.equal(tick.part('Abdomen').scale.y, 1);
+    assert.equal(tick.part('Quill').scale.x, 0);
+    assert.equal(actor('deinocroton', false).part('Quill'), undefined);
+  }
+});
+
+test('distinct attack tells remain legible with ambient motion reduced', async (t) => {
+  const { bugs } = await loadAssets();
+  const hunter = (species) => {
+    const rig = makeBug({ species }, true, bugs);
+    t.after(() => disposeTree(rig.mesh));
+    const { bones } = rig.mesh.skeleton;
+    const pose = (move, state = {}) =>
+      rig.pose(0, 0.05, 0, { hp: 10, ...(move ? { aim: { move }, wind: 0.97 } : {}), ...state }, true);
+    return { pose, root: bones[0], bones };
+  };
+  const wasp = hunter('sirenobethylus');
+  const clamp = wasp.bones.filter((b) => b.name === 'Clamp');
+  assert.equal(clamp.length, 2);
+  wasp.pose('feint');
+  assert.equal(wasp.root.rotation.y, 0);
+  wasp.pose('clamp');
+  assert.ok(wasp.root.rotation.y > 3 && clamp[1].rotation.x - clamp[0].rotation.x > 1);
+  wasp.pose(null, { attack: 0.36 });
+  assert.ok(clamp[1].rotation.x - clamp[0].rotation.x < 0);
+
+  const briar = hunter('douglassarachne');
+  const knee = briar.root.children.find((b) => Math.abs(b.userData.pivot.x) === 0.17);
+  briar.pose(null, { behavior: 'thicket' });
+  const curled = knee.quaternion.clone();
+  briar.pose('thorns');
+  assert.ok(knee.quaternion.angleTo(curled) > 0.7);
+
+  const griffin = hunter('meganeuropsis');
+  const wings = griffin.root.children.filter((b) => Math.abs(b.userData.pivot.x) === 0.136);
+  assert.equal(wings.length, 4);
+  griffin.pose('hook', { altitude: 1 });
+  assert.ok(wings.every((w) => Math.abs(w.rotation.z) > 0.3));
+  griffin.pose('plunge', { altitude: 1 });
+  assert.ok(wings.every((w) => Math.abs(w.rotation.z) < 0.03 && Math.abs(w.rotation.y) > 1.2));
+
+  const buried = hunter('pambdelurion');
+  const teeth = buried.bones.filter((b) => b.name === 'Mouth plate');
+  assert.equal(teeth.length, 12);
+  buried.pose(null, { behavior: 'buried' });
+  assert.ok(buried.root.position.y < 0 && teeth[0].parent.rotation.x < -1.5);
+  const closed = teeth.map((b) => b.quaternion.clone());
+  buried.pose('maw');
+  assert.ok(teeth.every((b, i) => b.quaternion.angleTo(closed[i]) > 1));
+});

@@ -1,10 +1,12 @@
 import { randomStream, regions, region, distance, LIMIT, plots } from './land.js';
 import { fieldReward } from './traces.js';
-import { species, materials } from './catalog.js';
+import { species, materials, completed, undergrowth } from './catalog.js';
 
 // The valley enlarges everything. These are field measurements of the game
 // animals, not estimates of the size of the fossils they were based on.
 const lengths = {
+  archaea: 182, megamonodontium: 153, douglassarachne: 135, sirenobethylus: 141,
+  deinocroton: 86, meganeuropsis: 244, pambdelurion: 263,
   arthropleura: 292,
   jaekelopterus: 314,
   anomalocaris: 268,
@@ -31,9 +33,10 @@ export const dyes = [
   ['Lagoon', 5],
   ['Rift', 12],
   ['Ghost', 0],
+  ['Blackthorn', 0],
 ];
 export const canUseDye = (h, i) =>
-  Number.isInteger(i) && !!dyes[i] && (i === 4 ? !!fieldReward(h) : h.book.length >= dyes[i][1]);
+  Number.isInteger(i) && !!dyes[i] && (i === 4 ? !!fieldReward(h) : i === 5 ? completed(h.book, undergrowth) : h.book.length >= dyes[i][1]);
 function stream(seed) {
   let hash = 2166136261;
   for (const c of seed) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
@@ -131,7 +134,7 @@ export function validCollection(h) {
             (!a.mark || marks.includes(a.mark) || patterns.includes(a.mark))
         ))) &&
     (h.waypoint == null || (validPoint(h.waypoint) && h.waypoint.label === 'My marker')) &&
-    (h.canvas == null || (Number.isInteger(h.canvas) && !!dyes[h.canvas] && (h.canvas !== 4 || !!fieldReward(h)))) &&
+    (h.canvas == null || (Number.isInteger(h.canvas) && !!dyes[h.canvas] && (h.canvas < 4 || (Array.isArray(h.book) && canUseDye(h, h.canvas))))) &&
     (h.site == null || (Number.isInteger(h.site) && !!plots[h.site])) &&
     (h.lastTrip == null ||
       (Array.isArray(h.lastTrip.names) &&

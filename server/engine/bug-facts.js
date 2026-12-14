@@ -38,6 +38,8 @@ export const STAGE_II_NAME = {
   wiwaxia: 'Shingle Mill', aegirocassis: 'Tidal Mill', tokummia: 'Lunch Tin',
   mongolarachne: 'Cable Spool', gigatitan: 'Jack Clamp', mazoscolopendra: 'Chain Gang',
   rhyniella: 'Pogo Ram',
+  archaea: 'High Hook', megamonodontium: 'Drop Shaft', douglassarachne: 'Wire Brush', sirenobethylus: 'Tail Vise',
+  deinocroton: 'Blood Bank', meganeuropsis: 'Pit Hawk', pambdelurion: 'Rock Crusher',
 };
 
 // Sources for diet and range fills that were not already on the roster in bugs.js.

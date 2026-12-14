@@ -98,6 +98,13 @@ export const STAGE_TWO_PAL = {
   gigatitan: ['#100f18', '#2b2331', '#5d4b37', '#fbc55c', '#f3553e'],
   mazoscolopendra: ['#211014', '#721822', '#c73224', '#fc9433', '#f6eb83'],
   rhyniella: ['#11162e', '#2c5588', '#79b6de', '#dafaff', '#ff88ae'],
+  archaea: ['#20101b', '#5a2730', '#b76439', '#fce4a6', '#ff452d'],
+  megamonodontium: ['#160f14', '#40252d', '#885138', '#e4b976', '#ffad37'],
+  douglassarachne: ['#141718', '#333322', '#797335', '#d9da91', '#f6783a'],
+  sirenobethylus: ['#170a20', '#432039', '#8b4776', '#ffd678', '#ff4941'],
+  deinocroton: ['#160f1e', '#461335', '#a5223d', '#fb9586', '#fdd879'],
+  meganeuropsis: ['#071b23', '#194654', '#249992', '#a5efe1', '#ffac32'],
+  pambdelurion: ['#0e1132', '#21305b', '#3d6294', '#a8cfdf', '#ff7659'],
 };
 
 // ---- the drawing kit ----
@@ -296,6 +303,8 @@ export const STAGE_TWO_TOOL = {
   cascoplecia: 'lamp-pick', aethiocarenus: 'pick', mesophyletis: 'drill', jeholopsyche: 'core',
   marrella: 'grabber', wiwaxia: 'spike', aegirocassis: 'shovel', tokummia: 'grabber',
   mongolarachne: 'grabber', gigatitan: 'sledge', mazoscolopendra: 'jackhammer', rhyniella: 'pick',
+  archaea: 'grabber', megamonodontium: 'shovel', douglassarachne: 'saw', sirenobethylus: 'grabber',
+  deinocroton: 'drill', meganeuropsis: 'pick', pambdelurion: 'core',
 };
 
 export const STAGE_TWO_MOUNT = {
@@ -320,6 +329,8 @@ export const STAGE_TWO_MOUNT = {
   cascoplecia: 'arm', aethiocarenus: 'arm', mesophyletis: 'arm', jeholopsyche: 'arm',
   marrella: 'arm', wiwaxia: 'arm', aegirocassis: 'arm', tokummia: 'arm',
   mongolarachne: 'arm', gigatitan: 'arm', mazoscolopendra: 'arm', rhyniella: 'arm',
+  archaea: 'arm', megamonodontium: 'arm', douglassarachne: 'arm', sirenobethylus: 'arm',
+  deinocroton: 'arm', meganeuropsis: 'arm', pambdelurion: 'arm',
 };
 
 const MECH_MOUNT = {
@@ -1565,6 +1576,79 @@ D.rhyniella = { hand: { x: 47, y: 39 }, draw(c, K) { // Pogo Ram
   foundryArm(c, K, 47, 39, 10, 32);
   chain(c, [[25, 21], [18, 8], [8, 13]], 'D', 2); c.ell(8, 12, 5, 5, 'A');
   centred(c, 23, 13, 10, 'L'); c.ell(23, 21, 6, 6, 'B'); bugEyes(c, 23, 21);
+} };
+D.archaea = { hand: { x: 49, y: 44 }, draw(c, K) { // High Hook
+  if (!K.body) for (const y of [27, 40, 51]) limb(c, [[26, 38], [10, y], [5, y + (y < 30 ? -8 : 7)]]);
+  centred(c, 46, 12, 14, 'B'); c.ell(27, 48, 4, 7, 'A');
+  foundryArm(c, K, 49, 44, 8, 31, 37);
+  centred(c, 35, 10, 7, 'D'); centred(c, 23, 4, 13, 'B');
+  for (const y of [22, 27, 32]) centred(c, y, 5, 2, 'L');
+  c.poly([[28, 17], [17, 13], [16, 4], [23, 9], [26, 11]], 'L');
+  c.poly([[16, 4], [26, 3], [22, 8]], 'A'); centred(c, 14, 8, 7, 'B'); bugEyes(c, 26, 13);
+} };
+D.megamonodontium = { hand: { x: 50, y: 36 }, draw(c, K) { // Drop Shaft
+  if (!K.nolegs) for (const y of [33, 45]) limb(c, [[29, 36], [11, y], [7, y + 13]], { w: 6 });
+  centred(c, 44, 17, 16, 'D'); centred(c, 43, 14, 14, 'B');
+  for (const y of [40, 46, 52]) c.line(22, y - 2, 31, y + 1, 'L', 2);
+  foundryArm(c, K, 50, 36, 9, 22);
+  centred(c, 25, 14, 11, 'D'); c.poly([[21, 29], [24, 40], [30, 32]], 'A');
+  centred(c, 13, 19, 9, 'B'); centred(c, 17, 20, 5, 'L');
+  for (const x of [17, 24, 30]) c.ell(x, 17, 1.5, 1.5, 'A');
+  bugEyes(c, 25, 25);
+} };
+D.douglassarachne = { hand: { x: 49, y: 33 }, draw(c, K) { // Wire Brush
+  for (const [x, y, a] of [[17, 15, -11], [8, 26, -10], [10, 40, 11], [19, 49, 10]]) {
+    limb(c, [[29, 32], [x, y], [x + 1, y + a]], { w: 5 });
+    c.poly([[x + 5, y], [x - 5, y + a], [x, y - a / 3]], 'A');
+    c.ell(x, y, 3, 3, 'L');
+  }
+  foundryArm(c, K, 49, 33, 12, 22);
+  centred(c, 38, 14, 17, 'B');
+  for (const y of [35, 41, 47]) c.poly([[18, y - 5], [32, y], [26, y + 2]], 'L');
+  centred(c, 22, 10, 10, 'D'); c.ell(26, 20, 5, 6, 'A'); bugEyes(c, 26, 20);
+} };
+D.sirenobethylus = { hand: { x: 52, y: 34 }, draw(c, K) { // Tail Vise
+  wing(c, [[28, 20], [9, 7], [3, 10], [8, 24], [25, 32]]);
+  wing(c, [[25, 27], [6, 26], [4, 31], [11, 34], [24, 31]], 'L');
+  foundryArm(c, K, 52, 34, 9, 24, 26);
+  centred(c, 27, 9, 11, 'D'); centred(c, 25, 6, 8, 'L'); centred(c, 40, 12, 6, 'B');
+  c.poly([[31, 42], [17, 38], [11, 48], [15, 57], [20, 60], [20, 50]], 'A');
+  for (const y of [48, 53, 57]) c.poly([[18, y - 3], [29, y], [18, y + 1]], 'L');
+  c.line(27, 13, 19, 4, 'D', 2); centred(c, 13, 11, 8, 'B'); bugEyes(c, 24, 13);
+} };
+D.deinocroton = { hand: { x: 54, y: 29 }, draw(c, K) { // Blood Bank
+  if (!K.nolegs) for (const y of [23, 32, 43]) limb(c, [[27, 32], [9, y], [5, y + (y < 30 ? -12 : 8)]], { w: 4 });
+  centred(c, 38, 20, 22, 'D'); centred(c, 40, 16, 18, 'B');
+  c.ell(24, 38, 4, 7, 'L', false); centred(c, 49, 4, 5, 'A');
+  foundryArm(c, K, 54, 29, 12, 18, 24);
+  centred(c, 11, 3, 8, 'A'); c.ell(25, 13, 3, 6, 'L');
+  centred(c, 22, 12, 10, 'D'); c.ell(26, 21, 4, 5, 'B'); bugEyes(c, 25, 20);
+} };
+D.meganeuropsis = { hand: { x: 48, y: 38 }, draw(c, K) { // Pit Hawk
+  for (const [y, v] of [[24, 8], [29, 39]]) {
+    wing(c, [[29, y - 4], [7, v - 5], [3, v + 3], [10, v + 9], [29, y + 5]], 'L');
+    c.line(8, v - 3, 26, y, 'B', 3); c.ell(10, v + 3, 3, 3, 'A');
+  }
+  centred(c, 43, 5, 16, 'D');
+  for (const y of [39, 45, 51, 57]) centred(c, y, 6 - (y - 39) / 7, 3, 'B');
+  foundryArm(c, K, 48, 38, 13, 29);
+  centred(c, 25, 10, 13, 'B'); c.line(27, 17, 27, 32, 'L', 3);
+  centred(c, 13, 12, 9, 'D'); c.ell(22, 13, 6, 7, 'A'); bugEyes(c, 21, 12);
+} };
+D.pambdelurion = { hand: { x: 51, y: 43 }, draw(c, K) { // Rock Crusher
+  for (let i = 5; i >= 0; i--) {
+    const y = 31 + 4.8 * i, x = 5 + 2.7 * i;
+    wing(c, [[30, y - 6], [x, y], [x + 5, y + 5], [29, y + 2]], 'B');
+    centred(c, y, 14 - i, 4, 'D'); c.ell(26, y, 2, 1.5, 'L');
+  }
+  foundryArm(c, K, 51, 43, 9, 32);
+  centred(c, 21, 19, 18, 'B'); centred(c, 21, 15, 14, 'A'); centred(c, 21, 11, 10, 'D');
+  for (let i = 0; i < 6; i++) {
+    const a = (i + 0.5) * Math.PI / 6;
+    const rim = (r, d) => [M - r * Math.sin(a + d), 21 - r * Math.cos(a + d)];
+    c.poly([rim(14, -0.2), rim(7, 0), rim(14, 0.2)], 'L');
+  }
+  centred(c, 21, 5, 5, 'A'); bugEyes(c, 21, 9);
 } };
 
 export const STAGE_TWO = D;

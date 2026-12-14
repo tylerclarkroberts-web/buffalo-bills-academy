@@ -18,6 +18,7 @@ import { makeArrival } from './arrival.js';
 import { drawRescue, feedingPose } from './rescue.js';
 import { makeVisitors } from './dinosaurs.js';
 import { makeDeepTime } from './deepTime.js';
+import { makeNaturalHistory } from './naturalHistory.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
@@ -254,6 +255,7 @@ export function createScene(canvas) {
     territories = makeTerritories(scene),
     camp = makeCamp(scene, atlas),
     mystery = makeMystery(scene),
+    history = makeNaturalHistory(scene),
     deepTime = makeDeepTime(scene),
     marks = indicators(scene, floor),
     fx = effects(scene, floor),
@@ -509,9 +511,14 @@ export function createScene(canvas) {
     a.ready = p.ready || 0;
     if (p.skill > 0) marks.ring(point.x, point.z, a.radius * 1.42, 0.13, 0xffa928);
     if (p.guard > 0 || p.dodge > 0) marks.ring(point.x, point.z, a.radius * 1.35, 0.15, 0x86ecff);
+    // The hunter hangs by its dragline. Follow the animated thorax so
+    // tapping its body works at the top, middle and bottom of the descent.
+    const hanging = kind === 'wild' && p.species === 'archaea' && a.mesh.skeleton.bones[0];
     if (!self && (kind !== 'display' || distance(observer, p) <= 13))
       targets.set(p.id, {
-        point,
+        point: hanging
+          ? point.clone().setY(point.y + (hanging.position.y - hanging.userData.pivot.y) * a.size)
+          : point,
         radius: a.radius,
         height: a.height,
         kind,
@@ -582,10 +589,16 @@ export function createScene(canvas) {
     encounters.begin(s, actors, time, reduced);
     for (const raw of s.wilds) {
       if (distance(me, raw) > (low ? 72 : 101) && !raw.boot && raw.id !== target) continue;
-      const w = raw.interaction ? { ...raw, interaction: moment(raw.interaction) } : raw;
+      const trap = death?.attacker === raw.id && raw.species === 'megamonodontium';
+      const w = trap
+        ? { ...raw, owner: null, aim: null, behavior: death.t < 0.92 ? 'alert' : 'buried', attack: 0.42, interaction: undefined }
+        : raw.interaction ? { ...raw, interaction: moment(raw.interaction) } : raw;
       const a = actor(w, 'wild', dt, reduced, false);
       if (!hideVisitors) territories.warn(w, a, reduced);
-      if (!hideVisitors && w.interaction && distance(me, w) < 43) meals.draw(w, a, sea, reduced);
+      if (!hideVisitors && distance(me, w) < 43) {
+        if (w.interaction) meals.draw(w, a, sea, reduced);
+        else meals.warning(w, a, sea, s.time + sinceSample, dt, reduced);
+      }
       if (w.boot && !s.home?.book?.length && !s.haul?.length && distance(w, me) > 11) {
         const r = max(0.32, distance(w, me) * 0.011),
           top = a.height + 1 + r * 6.9;
@@ -765,6 +778,8 @@ export function createScene(canvas) {
     if (!film && !preview && !view.discovery)
       underwater(s, body, camera, center, sea, yaw, boomPitch, time, low, reduced);
     mystery(s, view, dt, camera, center);
+    history(s, me, s.time + sinceSample, reduced, low, camera, center,
+      !!(film || death || preview || view.discovery || prize || me.dive));
     deepTime.update(s.time + sinceSample, me, low, reduced, !!(view.discovery || film || view.preview || me.dive));
     if (view.discovery) minerPoint.set(0, 10000, 0);
     const hideActors = !!view.discovery || film?.shot === 'lift';

@@ -5,6 +5,13 @@ import { species } from './catalog.js';
 import { blocked, clearLine, distance, inCamp } from './land.js';
 
 const notes = {
+  archaea: ['stalker', 'sap', 'Look above the egg sacs in the Understory. Draw the jaws down with sap.'],
+  megamonodontium: ['territorial', 'sap', 'Sneak to the rim. Leave sap outside the hinge and back off.'],
+  douglassarachne: ['territorial', 'sap', 'Sap draws the briar out of its thorny disguise.'],
+  sirenobethylus: ['stalker', 'pollen', 'Set pollen in a clearing. Study it while the clamp is open.'],
+  deinocroton: ['stalker', 'sap', 'Follow shed feathers. Watch quietly while it drinks, or set sap.'],
+  meganeuropsis: ['stalker', 'pollen', 'Bring it down with pollen. Its shadow moves faster than you do.'],
+  pambdelurion: ['territorial', 'brine', 'Lay brine beside the buried ring. Keep your boots off the plates.'],
   hallucinochrysa: ['shy', 'pollen', 'Pollen draws the shy ones. The boot sticks to its route.'],
   darwinylus: ['shy', 'pollen', 'Walk up with pollen. Running scatters the beetles.'],
   arthropleura: ['territorial', 'sap', 'Leave sap outside the nest to draw the plates away.'],
@@ -94,6 +101,41 @@ export function advancePounce(w, previous, move, sea) {
   move(w, (mark.x - w.x) * fraction, (mark.z - w.z) * fraction, sea);
 }
 
+const concealment = {
+  archaea: 'perch',
+  megamonodontium: 'buried',
+  douglassarachne: 'thicket',
+  pambdelurion: 'buried',
+  deinocroton: 'drinking',
+};
+
+// Running wakes a buried hunter sooner. Lures, active claims and a
+// committed wind-up take priority over this idle ambush cycle.
+function ambush(w, nearby, t, sea) {
+  const phase = (t + w.rhythm) % 32;
+  const meal = phase >= 24;
+  const posture = concealment[w.species];
+  let closest = 20;
+  for (const p of nearby) {
+    const d = distance(w, p);
+    if (p.safe || p.duel || p.hunt || d > 20 || !visible(w, p, sea)) continue;
+    // Track the nearest footfall from the canopy. Lock the orientation
+    // when prey enters the scene so its path stays fixed for all viewers.
+    if (posture === 'perch' && phase < 21 && d < closest) {
+      closest = d;
+      w.yaw = Math.atan2(p.x - w.x, w.z - p.z);
+    }
+    const sentPartner = p.target === w.id && p.partner?.hp && distance(p.partner, w) <= 5;
+    const range = p.sneaking ? 2.2 : p.running ? 10 : 5.5;
+    if (sentPartner || (d < range && (!meal || p.running))) {
+      w.behavior = 'alert';
+      return p;
+    }
+  }
+  w.behavior = meal ? 'feed' : posture === 'drinking' && phase < 8 ? 'sleep' : posture;
+  return true;
+}
+
 // true spends this tick, a miner hands off to ordinary combat, null grazes.
 export function instinct(w, nearby, t, walk, sky = {}, eating = false) {
   const { sea } = sky;
@@ -140,6 +182,7 @@ export function instinct(w, nearby, t, walk, sky = {}, eating = false) {
   // A successful meal buys a quiet window for research. Bait and combat
   // still interrupt it, so a feeding predator can be tempted or challenged.
   if (eating) return null;
+  if (concealment[w.species]) return ambush(w, nearby, t, sea);
   const nocturnal = nightHunter && !(w.exposed > t);
   const kind = temperament(w.species),
     rank = species[w.species].rank;
