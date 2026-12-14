@@ -188,7 +188,8 @@ async function play(width, height) {
     await click('[aria-label="Close"]');
     const before = { x: p().x, z: p().z, run: p().run };
     await click('[data-act=menu]');
-    await page.waitForFunction(() => window.valleyCuts.size > 0, null, { timeout: 12000 });
+    // A loaded camp theme replaces the earlier cello cue during this visit.
+    await page.waitForFunction((id) => window.fieldCuts.has(id), fieldCuts.camp[0], { timeout: 12000 });
     await click('[data-test=arrival-replay]');
     await page.waitForSelector('[data-test=valley-arrival]');
     await page.waitForSelector('[data-test=arrival-skip]');
