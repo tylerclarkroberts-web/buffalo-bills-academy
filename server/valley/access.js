@@ -2,9 +2,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { GameError } from '../engine/game.js';
 import { RateLimiter } from '../passwords.js';
 
-// Only a digest of the random 128-bit invitation is shipped. A server override
+// Only the digest of the playtest word is shipped. A server override
 // replaces it and invalidates existing admissions without discarding trips.
-const invitation = 'e6ca1a92c9818e45ca21cb7cc3de7208bc714d31b2474f4ec328204fa88f45c6';
+const invitation = 'b4a234196809b6047bd34beb9f833ac500a8f56fc724e71d4a6b48e17df34d98';
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const digest = (word) => hash('shaft13-v1:' + word);
 
