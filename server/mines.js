@@ -128,6 +128,16 @@ export function rollScare(randInt = (n) => crypto.randomInt(n), shaft = '7') {
   if (r < SCARE_CHANCE + FAUN_CHANCE + HEESHEE_CHANCE) return { scare: false, faun: false, heeshee: true };
   return { scare: false, faun: false, heeshee: false };
 }
+/**
+ * Quiet shifts: half of all ordinary Shaft 7 shifts have nobody down there but other miners and the old-timers. The
+ * roll is made once at clock-in, from the shift's own id (the same seeded style as the cave-ambush roll, so it never
+ * touches the payout, pool, scare or tamperer sources) and is saved on the shift, so a resume keeps it. A quiet shift
+ * has no visitor, faun, Heeshee Mazode, tamperers, Horror Night scares, wild bugs (or the stick insect, STEEZE and
+ * Turkey Louse among them) and no cave-in ambushes. Items and hazards stay: pools, the first egg, the purple pool and
+ * the specialist's evolution roll, cave-ins and the day's acid worms.
+ */
+export const QUIET_CHANCE = 0.5;
+export const quietRoll = (shiftId) => rng(daySeed(`quiet:${shiftId}`))() < QUIET_CHANCE;
 export const MAX_SHIFT_MS = 30 * 60 * 1000;
 /** A cave-in in a permit shaft knocks this share of what is in the bucket onto the floor. */
 export const CAVE_IN_SPILL = 0.25;
@@ -234,7 +244,8 @@ export function rollCaveAmbushes(shift, maze) {
 }
 
 export class Mines {
-  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, tamperInt, vein, barn, shop, foreman, owned, layout, fossilInt = null, forceFossil = false, shaft13Open = true, training = false }) {
+  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, tamperInt, vein, barn, shop, foreman, owned, layout, fossilInt = null, forceFossil = false, shaft13Open = true, training = false, quiet = false }) {
+    this.quiet = !!quiet; // half of ordinary Shaft 7 shifts are quiet (see quietRoll); off for direct construction, on in createApp
     this.training = !!training; // a new miner's first TRAINING_TRIPS clock-ins go to the training shaft (engine/training-shaft.js)
     this.owned = owned || (() => ({})); // player id -> General Store items they own (wired to the shop in app.js)
     this.shop = shop || null;
@@ -493,14 +504,18 @@ export class Mines {
     if (trip) return this.startTraining(player, { now, recent, trip, gear, alone });
     const day = this.layout(now, shaft); // each shaft digs its own tunnels, bigger the deeper it is
     const pinned = this.vein?.(); // a test that pins the size gets plain tunnels unless it pins a tier too
-    let encounter = rollScare(this.scareInt, shaft.id);
+    // Dev/e2e hooks that force a character or the horror night keep their shift as it was: never quiet.
+    const forced = this.heesheeForce != null || this.tampererForce != null || this.horrorForce != null || this.stickForce.has(player.id) || this.steezeForce.has(player.id);
+    const id = crypto.randomBytes(12).toString('base64url');
+    const quiet = this.quiet && shaft.id === '7' && !forced && quietRoll(id); // Shaft 13 is the valley's own wildlife, not this roll
+    let encounter = quiet ? { scare: false, faun: false, heeshee: false } : rollScare(this.scareInt, shaft.id);
     if (this.heesheeForce === true) encounter = { scare: false, faun: false, heeshee: true };
     else if (this.heesheeForce === false) encounter = { ...encounter, heeshee: false };
     // The tamperers: their own roll, on top of whatever else is down there. 1 in 3, or 1 in 2 after a Heeshee loss.
     const lostBug = this.lostBugToHeeshee(player.id);
     if (lostBug) this.markHeesheeLoss(player.id);
-    const tamperer = this.tampererForce === false ? null : this.tampererForce ? { who: this.tampererForce, afterTiles: 3 } : rollTamperer(this.tamperInt, lostBug);
-    const shift = { id: crypto.randomBytes(12).toString('base64url'), startedAt: now, ...encounter, ...(tamperer ? { tamperer } : {}), seed: day.seed, day: day.day, wildWindow: wildWindow(now), cells: pinned?.cells || day.cells };
+    const tamperer = quiet || this.tampererForce === false ? null : this.tampererForce ? { who: this.tampererForce, afterTiles: 3 } : rollTamperer(this.tamperInt, lostBug);
+    const shift = { id, startedAt: now, ...(quiet ? { quiet: true } : {}), ...encounter, ...(tamperer ? { tamperer } : {}), seed: day.seed, day: day.day, wildWindow: wildWindow(now), cells: pinned?.cells || day.cells };
     const tier = tierInfo(pinned?.cells ? pinned.tier : day.tier); // The shift keeps its tier (and hazard pay) past midnight.
     if (tier) Object.assign(shift, { tier: tier.tier, ...(tier.pay !== 1 ? { hazard: tier.pay } : {}) });
     const maze = shiftMaze(shift);
@@ -514,7 +529,7 @@ export class Mines {
       pools: chain.map((p, i) => ({ id: `p${i}`, x: p.x, y: p.y, rich: richAt(out(p), shaft.quality), roll: this.poolInt(100000), quantity: null, remaining: null,
         ...(shaft.caveIn && this.caveInt(100) < shaft.caveIn * 2 * out(p) / far ? { cave: true } : {}) })) }); // decided now, sprung on arrival
     const purplePool = purpleSpot(maze, chain[0]); if (purplePool) shift.purplePool = purplePool; // the same tile for everyone in this shaft today
-    if (this.horrorOn(now)) shift.horror = { lightsOutMs: lightsOutMs(shift.id) }; // stamped at clock-in: the whole shift is one kind of night
+    if (!quiet && this.horrorOn(now)) shift.horror = { lightsOutMs: lightsOutMs(shift.id) }; // stamped at clock-in: the whole shift is one kind of night
     if (this.barn?.rollEgg(player.id)) shift.egg = true; // rolled last and from the barn's own source: pay and visitor never see it
     // Everyone sees the purple pool. Only a partner due to evolve (server/barn.js), on a shift that rolled for it, drinks: when its miner
     // walks past, or PURPLE_AFTER_MS in at the latest. The shift ends there.
@@ -541,7 +556,7 @@ export class Mines {
     if (shaft.fare) this.accounts.change(draft, -shaft.fare, 'mine', `Acid Mines: elevator fare, ${shaft.name.toLowerCase()}`, { save: false });
     this.store.commitPlayerDrafts([draft]);
     if (this.wildsFor(shift).some((w) => w.species === STICK_ID)) shift.stick = true;
-    const ambushes = rollCaveAmbushes(shift, maze);
+    const ambushes = quiet ? [] : rollCaveAmbushes(shift, maze);
     if (ambushes.length) shift.caveAmbushes = ambushes;
     const guide = alone ? null : this.guideBug(player.id);
     if (guide && !guide.fainted && !guide.held) { try { this.barn.tireGuide?.(player.id); } catch { /* the walk goes ahead either way */ } } // it walks this shift as it came in; the next one feels it
@@ -798,6 +813,7 @@ export class Mines {
   /** All shafts share the roster of the day's 6-hour window (WILD_WINDOW_HOURS). Catches retire a bug for everyone; other encounters end for this shift. */
   wildsFor(shift, playerId = null) {
     if (shift?.rulesVersion !== 2 || trainingTripOf(shift)) return []; // the training shaft has no wildlife
+    if (shift.quiet) return []; // nor does a quiet shift
     const day = shift.day || mineDay(shift.startedAt), win = shift.wildWindow ?? wildWindow(shift.startedAt);
     const key = `${day}:${win}:${shift.seed}:${shift.cells}:${shift.tier || 0}:${shift.shaft || '7'}`;
     if (!this.wildRosters.has(key)) {
