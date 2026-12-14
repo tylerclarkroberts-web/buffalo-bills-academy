@@ -254,12 +254,12 @@ for (let i = 0; i < 10400; i++) {
   const size = 0.74 + fringe() * 1.36;
   if (max(abs(x), abs(z)) > CORE_LIMIT + 3) obstacle(x, z, tree, size);
 }
-export function blocked(x, z) {
+export function blocked(x, z, flying = false) {
   if (
     !Number.isFinite(x) ||
     !Number.isFinite(z) ||
     max(abs(x), abs(z)) > LIMIT ||
-    deepWater(x, z) ||
+    (!flying && deepWater(x, z)) ||
     (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
   )
     return true;

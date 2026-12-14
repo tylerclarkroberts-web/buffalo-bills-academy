@@ -100,6 +100,7 @@ export function instinct(w, nearby, t, walk) {
   if (bait) {
     w.yaw = Math.atan2(bait.x - w.x, w.z - bait.z);
     w.behavior = nearest <= 1.5 ? 'feed' : 'lured';
+    if (w.altitude != null) w.foodDistance = nearest;
     if (nearest > 1.5) approach(w, bait, walk, 3.4, 1.3);
     return true;
   }

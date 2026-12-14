@@ -253,6 +253,7 @@ export function createScene(canvas) {
     minerPoint = new V();
   let arrival;
   let combatView = 0,
+    flightView = 0,
     eyeLevel = null,
     sprintView = 0;
   const wakes = [];
@@ -321,7 +322,10 @@ export function createScene(canvas) {
     const heading = miner ? (p.heading ?? p.yaw) : p.yaw;
     if (p !== a.sample) {
       a.sample = p;
-      a.left = distance(point, p) > 6 ? 0 : 0.105;
+      // Interpolate the actual world elevation with X/Z at packet cadence.
+      // New arrivals and teleports appear at their correct height immediately.
+      a.left = !a.frame || distance(point, p) > 6 ? 0 : 0.105;
+      a.y = a.airborne && !carrier && Number.isFinite(p.altitude) ? floor(p.x, p.z) + p.altitude : null;
       a.x = p.x;
       a.z = p.z;
       if (self && p.speed > 0 && !p.dodge) {
@@ -343,26 +347,29 @@ export function createScene(canvas) {
     if (miner && deepWater(point.x, point.z)) point.set(p.x, 0, p.z);
     const bed = height(point.x, point.z),
       depth = max(0, -bed);
-    point.y = miner
-      ? bed
-      : kind === 'display'
-        ? max(0, bed) + 0.17
-        : a.airborne
-          ? max(0, bed)
-          : max(a.swimmer ? -0.35 : -0.23, bed);
+    const surface = max(0, bed);
+    if (a.y != null) point.y = max(surface, point.y + (a.y - point.y) * amount);
+    else if (miner) point.y = bed;
+    else if (kind === 'display') point.y = surface + 0.17;
+    else point.y = a.airborne ? surface : max(a.swimmer ? -0.35 : -0.23, bed);
+    const altitude = a.y != null ? point.y - surface : 0;
     a.mesh.rotation.y += angle(PI - (heading || 0) - a.mesh.rotation.y) * (1 - exp(-dt * (miner ? 14 : 9)));
     const direction = a.mesh.rotation.y;
     const rise =
       height(point.x + 0.33 * sin(direction), point.z + 0.33 * cos(direction)) -
       height(point.x - 0.33 * sin(direction), point.z - 0.33 * cos(direction));
     const slope = min(0.54, max(-0.54, rise / 0.66));
-    if (!miner && !a.airborne && !carrier)
-      a.mesh.rotation.x += (-Math.atan(slope) * (depth > 0.2 ? 0.15 : 1) - a.mesh.rotation.x) * (1 - exp(-10 * dt));
+    if (!miner && !carrier) {
+      const grounded = a.airborne ? (a.y == null ? 0 : max(0, 1 - altitude * 2)) : 1;
+      const tilt = -Math.atan(slope) * (depth > 0.2 ? 0.15 : 1) * grounded;
+      a.mesh.rotation.x += (tilt - a.mesh.rotation.x) * (1 - exp(-10 * dt));
+    }
     const rate = min(18, hypot(dx, dz) / dt);
     a.velocity += (rate - a.velocity) * (1 - exp(-dt * 16));
     a.frame = frame;
     a.mesh.scale.setScalar(a.size);
-    a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, slope, depth);
+    if (miner) a.pose(time, dt, a.velocity, p, reduced, slope, depth);
+    else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined);
     const wet = !carrier && !a.airborne && depth > 0.045;
     if (wet && !reduced && (!a.wet || (a.velocity > 1 && a.nextSplash < time))) {
       ripple(point);
@@ -378,12 +385,14 @@ export function createScene(canvas) {
     }
     if (shadow.count < shadow.instanceMatrix.count) {
       transform.position.copy(point);
-      transform.position.y = bed + 0.052;
+      transform.position.y = (altitude > 0 ? surface : bed) + 0.052;
       // Project the shadow onto both hillside axes, including underfoot in the shallows.
-      const cross = height(point.x + 0.5, point.z) - height(point.x - 0.5, point.z);
-      const forward = height(point.x, point.z + 0.5) - height(point.x, point.z - 0.5);
+      const ground = altitude > 0 ? floor : height;
+      const cross = ground(point.x + 0.5, point.z) - ground(point.x - 0.5, point.z);
+      const forward = ground(point.x, point.z + 0.5) - ground(point.x, point.z - 0.5);
       transform.rotation.set(Math.atan(forward) * -1, 0, Math.atan(cross));
-      transform.scale.set(a.radius * 0.89, 1, a.radius * (kind === 'miner' ? 0.81 : 1.17));
+      const size = a.radius / (1 + altitude * 0.1);
+      transform.scale.set(size * 0.89, 1, size * (kind === 'miner' ? 0.81 : 1.17));
       transform.updateMatrix();
       shadow.setMatrixAt(shadow.count++, transform.matrix);
     }
@@ -400,7 +409,15 @@ export function createScene(canvas) {
     a.ready = p.ready || 0;
     if (p.skill > 0) marks.ring(point.x, point.z, a.radius * 1.42, 0.13, 0xffa928);
     if (p.guard > 0 || p.dodge > 0) marks.ring(point.x, point.z, a.radius * 1.35, 0.15, 0x86ecff);
-    if (!self && kind !== 'display') targets.set(p.id, { point, radius: a.radius, height: a.height, kind });
+    if (!self && kind !== 'display')
+      targets.set(p.id, {
+        point,
+        radius: a.radius,
+        height: a.height,
+        kind,
+        altitude,
+        wingReach: altitude > 0.4 ? a.span * 0.86 : 0,
+      });
     return a;
   }
 
@@ -532,10 +549,15 @@ export function createScene(canvas) {
     );
     const look = min(2.2, max(1.31, reach * 0.29));
     // Raise the boom in combat so a target immediately in front stays above the miner's head.
-    const activeFight = focus && focus.kind !== 'node' ? 1 : 0;
+    // Keep the horizon low enough for a high pass, only while looking at
+    // that target. Blend back down with it during a dive or landing.
+    const ahead = focus?.altitude > 0 ? (focus.point.x - body.x) * sin(yaw) - (focus.point.z - body.z) * cos(yaw) : 0;
+    const high = ahead > 0 ? min(1, ahead / 3) * min(1, max(0, focus.altitude - 1) / 4) : 0;
+    const activeFight = focus && focus.kind !== 'node' ? 1 - high : 0;
     combatView += (activeFight - combatView) * (reduced ? 1 : 1 - exp(-dt * 5));
+    flightView += (high - flightView) * (1 - exp(-dt * 5));
     camera.position.y += combatView * max(0, 1.7 - abs(pitch) * 1.91);
-    if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16);
+    if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16) + flightView * 1.46;
     center.x += sin(yaw) * look;
     center.z -= cos(yaw) * look;
     if (preview) {
@@ -565,8 +587,6 @@ export function createScene(canvas) {
     }
     camera.lookAt(center);
     camera.updateMatrixWorld();
-    camp.exposePostcard(renderer);
-    renderer.render(scene, camera);
     elapsed += dt;
     frames++;
     if (elapsed > 2) {
@@ -582,6 +602,9 @@ export function createScene(canvas) {
       elapsed = 0;
       frames = 0;
     }
+    // Resizing the drawing buffer clears it. Render after adapting the scale.
+    camp.exposePostcard(renderer);
+    renderer.render(scene, camera);
   }
 
   function project(x, y, z) {
@@ -602,7 +625,7 @@ export function createScene(canvas) {
       const center = a.point.clone();
       center.y += a.height * 0.48;
       const reach = ray.ray.origin.distanceTo(center);
-      const radius = max(a.radius, a.height * 0.55, reach * (small ? 0.046 : 0.019));
+      const radius = max(a.radius, a.wingReach || 0, a.height * 0.55, reach * (small ? 0.046 : 0.019));
       if (reach < best && ray.ray.distanceToPoint(center) <= radius) {
         best = reach;
         id = a.owner || key;

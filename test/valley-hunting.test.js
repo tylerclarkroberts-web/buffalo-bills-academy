@@ -122,6 +122,9 @@ test('an unhurried observation reveals the rest timer and a second kind of note'
   step(1, { sneak: true });
   assert.equal(bug.behavior, 'sleep');
   assert.equal(world.snapshot(p).wilds[0].wakesIn, undefined);
+  assert.ok(bug.altitude > 0 && !p.observation, 'the beetle is still landing');
+  for (let i = 0; i < 20 && !p.observation; i++) step(1, { sneak: true });
+  assert.equal(p.observation.ticks, 1);
   step(studyTicks - 1, { sneak: true });
   assert.deepEqual(h.notes[bug.species], ['feed', 'sleep']);
   const left = world.snapshot(p).wilds[0].wakesIn;
@@ -150,7 +153,7 @@ test('a timed guard or dodge earns an attack note that widens the actual seal wi
     Object.assign(bug, { x: 103, owner: p.id });
     const width = sealWidth(id, h.tier, h);
     function trySeal() {
-      Object.assign(bug, { window: 4.8, ready: 4.8 - (0.84 + width + 0.01) });
+      Object.assign(bug, { altitude: 0, window: 4.8, ready: 4.8 - (0.84 + width + 0.01) });
       act('capture');
     }
     trySeal();

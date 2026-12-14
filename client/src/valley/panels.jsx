@@ -34,6 +34,7 @@ import {
   lureSeconds,
 } from '../../../server/valley/research.js';
 import { tip, baitFor, lureRadius } from '../../../server/valley/instinct.js';
+import { flightProfile } from '../../../server/valley/flight.js';
 
 // Survey the same bed the server uses once. The bright strips across dark
 // channels are genuine fords, including where two river systems overlap.
@@ -414,6 +415,7 @@ function Journal({ s, send, inspect, onClose }) {
                 </b>
                 {' · '}
                 {ranks[a.rank]}
+                {!hidden && flightProfile(id) && ' · Flies'}
                 {!caught && h.tagged.includes(id) && ' · Tagged'}
                 {hidden ? (
                   <small>Tune a relic with the tier IV receiver.</small>
@@ -724,6 +726,10 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
                 species’ green window. Notes stay in the Log if you die. Charge goes with the pack.
               </p>
               <h3>Hunting</h3>
+              <p>
+                Watch the sky for winged bugs. A flying partner can meet them in the air. A grounded one draws a dive.
+                Guard on impact or leave pollen to bring them down.
+              </p>
               <p>
                 Walk with WASD or the stick. Hold Shift or tap Run to go faster. Wade through pale blue water. Drag or
                 use Z and V to look. Scan with X, then face the nearest track with T or its button. Tap a bug or cycle

@@ -724,7 +724,7 @@
   padding: 6px 10px;
   min-height: 40px;
 }
-.ev-guide span {
+.ev-guide span:first-child {
   font-size: 1.25em;
 }
 .ev-guide kbd {
@@ -812,7 +812,11 @@
 @media (max-width: 680px) and (min-height: 521px) {
   .ev .ev-guide.ev-side {
     top: max(230px, 46%);
-    max-width: 37%;
+    width: 44px;
+    min-height: 44px;
+  }
+  .ev-guide.ev-side .ev-guide-label {
+    display: none;
   }
 }
 @media (max-height: 520px) {

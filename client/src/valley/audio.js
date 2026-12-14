@@ -43,6 +43,7 @@ export function soundscape() {
   let beat = 0,
     nextBeat = 0,
     nextBed = 0,
+    nextWings = 0,
     nextCall = 0;
   let last,
     foot = 0,
@@ -73,7 +74,7 @@ export function soundscape() {
     ensemble = echo = null;
     last = null;
     stride = 0;
-    beat = nextBeat = nextBed = nextCall = 0;
+    beat = nextBeat = nextBed = nextWings = nextCall = 0;
   }
   function connect() {
     if (!enabled || !ac || document.hidden || ac.state === 'closed') return false;
@@ -411,6 +412,34 @@ export function soundscape() {
       if (rain) {
         noise(now, 3400, 2600, 2.54, 0.094, -0.36, 0.86);
         noise(now + 0.38, 4900, 3480, 2.42, 0.064, 0.42, 0.89);
+      }
+    }
+    // A short, directional flutter on a close pass leaves room for the
+    // warning cue. Perched animals and the miner's own partner stay quiet.
+    if (now >= nextWings && !s.hunt) {
+      const flyby = s.wilds.find(
+        (w) =>
+          w.altitude > 0.8 &&
+          ['fly', 'flee', 'lured'].includes(w.behavior) &&
+          Math.hypot(w.x - p.x, w.z - p.z, w.altitude) < 10
+      );
+      if (flyby) {
+        const dx = flyby.x - p.x,
+          dz = flyby.z - p.z;
+        const side = (dx * Math.cos(p.yaw || 0) + dz * Math.sin(p.yaw || 0)) / Math.max(1, Math.hypot(dx, dz));
+        const volume = 0.082 * (1 - Math.hypot(dx, dz, flyby.altitude) / 12);
+        const broad = flyby.species === 'kalligramma' || flyby.species === 'mazothairos';
+        for (let i = 0; i < 3; i++)
+          noise(
+            now + i * (broad ? 0.15 : 0.085),
+            broad ? 990 : 1720,
+            420,
+            broad ? 0.24 : 0.14,
+            volume,
+            side * 0.8,
+            0.035
+          );
+        nextWings = now + 2.8;
       }
     }
     if (now < nextCall) return;

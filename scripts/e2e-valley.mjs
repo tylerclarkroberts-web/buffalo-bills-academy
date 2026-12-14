@@ -323,26 +323,60 @@ async function play(width, height) {
     else await page.keyboard.press('Escape');
     await page.waitForSelector('.ev-overlay', { state: 'detached' });
 
+    // Face the camp road and stage a daytime tube fly 13 m down the slope.
+    // Phase four gives it time to cross the view before its next natural meal.
+    await click('[data-act=home]');
+    await until(() => Math.abs(p().yaw) < 0.01, 'face camp');
+    const guest = world.wilds.find((a) => a.id === 'jeholopsyche-1');
+    world.spawn(guest);
+    const start = { x: -2, z: 81 };
+    Object.assign(guest, {
+      ...start,
+      home: start,
+      yaw: 2.5,
+      dest: { x: 4, z: 89 },
+      wanderAt: world.t + 10,
+      rhythm: 72 - (world.t % 64),
+    });
+    await until(() => {
+      const flying = world.snapshot(p()).wilds.find((a) => a.id === guest.id);
+      return (
+        flying?.inspectable &&
+        !flying.owner &&
+        flying.altitude > 2 &&
+        Math.hypot(flying.x - start.x, flying.z - start.z) > 0.5
+      );
+    }, 'free flight above 2 m');
+    const inspectFly = '.ev-target:has-text("Tube fly") [data-act=inspect]';
+    await page.waitForSelector(inspectFly);
+    await shot('flight');
+    if (phone) await click(inspectFly);
+    else await page.keyboard.press('i');
+    await page.waitForSelector('[data-test=fact-card][data-species=jeholopsyche]');
+    await until(() => world.profile(p()).seen.includes(guest.species), 'inspect a flying bug');
+    await click('[data-test=fact-close]');
+    await page.waitForSelector('[data-test=fact-card]', { state: 'detached' });
+
     Object.assign(p().items, { wood: 2, resin: 2, scrap: 2, stone: 2 });
     await openBait();
     for (const bait of recipes) await page.waitForSelector('[data-bait=' + bait + ']:enabled');
     await shot('bait');
-    await click('[data-bait=sap]');
-    await until(() => p()?.lure?.bait === 'sap' && p().lure.until > world.t, 'active sap bait');
-    assert.deepEqual(p().items, { wood: 1, resin: 2, scrap: 1, stone: 2 });
+    await click('[data-bait=pollen]');
+    await until(() => p()?.lure?.bait === 'pollen' && p().lure.until > world.t, 'active pollen bait');
+    assert.deepEqual(p().items, { wood: 1, resin: 1, scrap: 2, stone: 2 });
     await page.waitForSelector('.ev-overlay', { state: 'detached' });
     await page.waitForSelector('.ev-toast:has-text("Bait set")');
     await shot('bait-field');
 
-    // Stage a nest on the open road and step back along the camera bearing.
-    // The live animal has to follow the scent and feed before a study can finish.
-    const guest = world.wilds.find((a) => a.id === 'arthropleura-5');
-    world.spawn(guest);
-    Object.assign(guest, { x: 8, z: 94, home: { x: 8, z: 94 } });
-    Object.assign(p(), { x: -10 * Math.sin(p().yaw), z: 94 + 10 * Math.cos(p().yaw) });
+    // Back away from the dish. The same live fly must descend and feed on its own.
+    p().z = 104;
+    await until(
+      () => guest.behavior === 'feed' && guest.altitude < 0.1 && Math.hypot(guest.x, guest.z - 94) <= 1.5,
+      'fly lands at the pollen'
+    );
     await page.waitForSelector('.ev-target:has-text("Studying")', { timeout: 12000 });
     await shot('study');
-    await until(() => world.profile(p()).notes?.arthropleura?.includes('feed'), 'study at bait');
+    await until(() => world.profile(p()).notes?.[guest.species]?.includes('feed'), 'study at bait');
     world.spawn(guest);
 
     Object.assign(p(), { x: 0, z: 8 });

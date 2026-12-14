@@ -50,6 +50,7 @@ import {
   openingSeconds,
 } from './research.js';
 import { instinct, tip, temperament } from './instinct.js';
+import { flightProfile, flyingPet, beforeFlight, wildFlight, partnerFlight, withinReach, patrol } from './flight.js';
 
 const STEP = 0.05;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -218,6 +219,8 @@ function wildlife() {
 const fixed = {
   'hallucinochrysa-0': [-14, -78],
   'darwinylus-0': [-76, 24],
+  // A second beetle crosses the skyline just beyond the walking boot.
+  'darwinylus-1': [-4, -98],
   'arthropleura-0': [-99, 67],
   'chimerarachne-0': [76, 30],
   'isotelus-0': [-74, -51],
@@ -459,6 +462,7 @@ export class World {
       wanderAt: 0,
       restUntil: 0,
       rhythm: rng() * 30,
+      ...(flightProfile(w.species) ? { altitude: flightProfile(w.species).cruise, bank: 0, climb: 0 } : {}),
       respawn: 0,
       phase: 0,
     });
@@ -700,6 +704,7 @@ export class World {
       }
       const a = this.wilds.find((a) => a.id === m.id && !a.hidden && a.hp > 0);
       if (a && species[a.species].rank === 3 && !h.tuned) return;
+      if (a?.altitude && deepWater(a.x, a.z)) return note('Wait for it to cross the bank.');
       if (!a || p.safe || distance(p, a) > 21 || !clearLine(p, a)) return note('Move within 21 m with a clear path.');
       if (w && w !== a) return note('Finish this hunt or walk away.');
       if (a.owner && a.owner !== p.id) return note('Already claimed. Choose Contest.');
@@ -730,6 +735,7 @@ export class World {
       if (w.contest && t >= w.contest.start) return note('Defend your claim first.');
       if (distance(p, w) > 7 || !clearLine(p, w)) return note('Get within 7 m with a clear path.');
       if (!w.ready) return note('Break its defense first.');
+      if (w.altitude > 0.15) return note('Wait for it to land.');
       // Seal on the middle of the pulse. Allow for a snapshot in flight.
       const phase = (w.window - w.ready) % 1.6;
       if (Math.abs(phase - 0.84) > sealWidth(id, h.tier, h)) {
@@ -933,7 +939,10 @@ export class World {
     } else if (p.target) {
       const a = this.wilds.find((a) => a.id === p.target && !a.hidden);
       if (!a || (a.owner && a.owner !== p.id) || distance(a, p) > 27 || p.safe) p.target = null;
-      else if (!a.ready) target = a;
+      else if (a.altitude && deepWater(a.x, a.z)) {
+        p.target = null;
+        say(p, 'Over deep water. Wait for it to cross the bank.', t);
+      } else if (!a.ready) target = a;
     }
     if (!target) {
       b.swing = null;
@@ -953,8 +962,10 @@ export class World {
       return;
     }
     const dash = ['flier', 'water'].includes(b.type);
-    walk(b, target, b.speed + (b.skill ? (dash ? 10 : 4) : 0), 1.95);
-    if (distance(b, target) > 2.85 || !clearLine(b, target) || p.timers.hit > t) {
+    // A slope can keep a low hover just out of reach at the usual spacing.
+    const close = (b.altitude || target.altitude) && !withinReach(b, target);
+    walk(b, target, b.speed + (b.skill ? (dash ? 10 : 4) : 0), close ? 1.2 : 1.95);
+    if (!withinReach(b, target) || !clearLine(b, target) || p.timers.hit > t) {
       b.swing = null;
       return;
     }
@@ -1073,6 +1084,20 @@ export class World {
       return;
     }
     if (!w.home || w.hidden || (!w.owner && w.epoch !== this.epoch)) this.spawn(w);
+    const profile = flightProfile(w.species);
+    if (!profile) return this.moveWild(w, players, s);
+    // Existing saves may contain a perched or already claimed animal.
+    w.altitude ??= 0;
+    // Simulate visible flights even for spectators on the safe side of the fence.
+    if (!w.owner && !players.some((p) => distance(w, p) < 115)) return;
+    const before = beforeFlight(w);
+    if (!w.owner && deepWater(w.x, w.z)) {
+      patrol(w, t, STEP, profile, false);
+    } else this.moveWild(w, players, s, profile);
+    wildFlight(w, t, STEP, before, profile);
+  }
+  moveWild(w, players, s, profile) {
+    const t = this.t;
     const owner = this.players[w.owner];
     if (w.owner && (!this.active(owner) || distance(owner, w) > 32 || owner.safe)) {
       if (w.contest) this.resolve(w, true);
@@ -1086,6 +1111,7 @@ export class World {
     if (w.hurt > 0) w.hurt -= STEP;
     if (w.attack > 0) w.attack -= STEP;
     if (w.ready > 0) {
+      if (w.altitude > 0.15) return;
       if (!w.contest || w.contest.start > t) w.ready = Math.max(0, w.ready - STEP);
       if (w.ready <= 0) {
         w.seals = 0;
@@ -1096,7 +1122,7 @@ export class World {
     const nearby = players.filter(
       (p) => !p.safe && p.hp > 0 && distance(p, w) < 90 && (s.rank !== 3 || this.profile(p).tuned)
     );
-    if (!nearby.length && !owner) {
+    if (!nearby.length && !owner && !profile) {
       w.aim = null;
       w.wind = 0;
       w.aggro = null;
@@ -1115,7 +1141,20 @@ export class World {
       // location as long as its target is still in the fight.
       if (!nearby.includes(prey) || distance(prey, w) > 21) prey = null;
     } else {
-      const reaction = instinct(w, nearby, t, walk);
+      // A ground pet provokes a dive, but only actual contact awards a claim.
+      const challenger =
+        profile &&
+        w.altitude > 0 &&
+        nearby.find(
+          (p) =>
+            p.target === w.id &&
+            p.partner.hp &&
+            !flyingPet(p.partner) &&
+            distance(p.partner, w) < 5 &&
+            !withinReach(p.partner, w) &&
+            clearLine(p.partner, w)
+        );
+      const reaction = challenger || instinct(w, nearby, t, walk);
       if (reaction === true) return;
       prey = reaction;
       w.aggro = prey?.id;
@@ -1147,6 +1186,7 @@ export class World {
           return;
         }
       }
+      if (profile) return patrol(w, t, STEP, profile, migration);
       w.behavior = 'graze';
       // Avoid synchronized turns. Pause after arriving, then choose a new patch
       // in the same habitat. Marine animals prefer water and nesters stay on land.
@@ -1197,7 +1237,8 @@ export class World {
       return;
     }
     if (w.exposed > t) return;
-    const a = w.phase % 2 && prey.partner.hp ? prey.partner : prey;
+    const provoked = profile && !owner && prey.target === w.id;
+    const a = (provoked || w.phase % 2) && prey.partner.hp ? prey.partner : prey;
     const d = distance(w, a);
     if (d > 7 || !clearLine(w, a)) {
       const old = point(w);
@@ -1222,7 +1263,12 @@ export class World {
           continue;
         }
       }
+      const before = flyingPet(p.partner) && beforeFlight(p.partner);
       this.stepMiner(p);
+      if (before) {
+        const target = p.target && (this.players[p.target]?.partner || this.wilds.find((w) => w.id === p.target));
+        partnerFlight(p, before, target, this.t, STEP);
+      }
       if (this.frame % 20 === 0 && this.online.has(p.id)) survey(p);
     }
     for (const w of this.wilds) this.stepWild(w, players);
@@ -1331,6 +1377,10 @@ export class World {
         yaw,
         seals: w.seals || 0,
         behavior: w.behavior,
+        altitude: w.altitude,
+        overWater: (w.altitude > 0 && deepWater(w.x, w.z)) || undefined,
+        bank: w.bank,
+        climb: w.climb,
         wakesIn:
           w.behavior === 'sleep' && h.notes?.[sp]?.includes('sleep')
             ? Math.ceil(8 - ((this.t + (w.rhythm || 0)) % 8))

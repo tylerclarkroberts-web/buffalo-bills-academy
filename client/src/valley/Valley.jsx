@@ -500,6 +500,24 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const seals = wild && sealsNeeded(wild.id);
   const objective = hunt?.species || s?.home.pin || wild?.id || 'hallucinochrysa';
   const guide = s?.guide;
+  const flightHint =
+    wild &&
+    (target.altitude > 0.15 || (target.aim && target.altitude != null)) &&
+    (target.overWater
+      ? 'Over deep water · Wait for the bank'
+      : target.aim
+        ? 'Incoming dive · Dodge or guard'
+        : target.behavior === 'feed' || target.behavior === 'sleep' || target.ready
+          ? 'Landing…'
+          : target.behavior === 'lured'
+            ? 'Descending to bait'
+            : !target.owner && target.altitude > 1.85
+              ? s.target === target.id
+                ? pet.altitude != null
+                  ? 'Intercepting'
+                  : 'Watch for the dive'
+                : 'Flying · Pollen draws it down'
+              : null);
   const study =
     wild &&
     inField &&
@@ -656,6 +674,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {guide && !!pet.hp && !hunt && !me.duel && !panel && (
               <button
                 className={wild && me.sneaking ? 'ev-guide ev-side' : 'ev-guide'}
+                aria-label={guide.label + ' · ' + Math.ceil(distance(me, guide)) + ' m'}
                 data-act="guide"
                 onClick={() => act.current('guide')}
               >
@@ -667,7 +686,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 >
                   ↑
                 </span>{' '}
-                {guide.label} · {Math.ceil(distance(me, guide))} m{!track && <kbd>T</kbd>}
+                <span className="ev-guide-label">
+                  {guide.label} · {Math.ceil(distance(me, guide))} m
+                </span>
+                {!track && <kbd>T</kbd>}
               </button>
             )}
             {!panel &&
@@ -687,7 +709,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               <section className={wild && !s.hunt && !s.target ? 'ev-target ev-watching' : 'ev-target'}>
                 <strong>
                   {target.shiny ? '✦ ' : ''}
-                  {title} · {remaining} m
+                  {title} · {remaining} m{target.altitude > 0.5 && ' · ↑' + Math.round(target.altitude) + ' m'}
                 </strong>
                 {wild && (
                   <>
@@ -697,23 +719,25 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                         ? contest.start > s.time
                           ? 'RIVAL IN ' + Math.ceil(contest.start - s.time)
                           : 'CONTEST · ' + Math.ceil(contest.end - s.time) + 's'
-                        : target.ready
-                          ? needs
-                            ? 'Tag on green · ' + needs
-                            : 'Seal on green · ' + (target.seals + 1) + '/' + seals
-                          : target.owner
-                            ? hunt
-                              ? target.exposed > s.time
-                                ? 'Exposed! Strike now'
-                                : needs
-                                  ? 'Tag & release · ' + needs
-                                  : seals > 1
-                                    ? target.seals + '/' + seals + ' seals'
-                                    : 'Your claim'
-                              : 'Claimed'
-                            : target.boot && !s.home.foundBoot
-                              ? 'The inspector’s lost boot. Something’s carrying it.'
-                              : study || (needs ? 'Tag & release · ' + needs : wild.tell)}
+                        : flightHint
+                          ? flightHint
+                          : target.ready
+                            ? needs
+                              ? 'Tag on green · ' + needs
+                              : 'Seal on green · ' + (target.seals + 1) + '/' + seals
+                            : target.owner
+                              ? hunt
+                                ? target.exposed > s.time
+                                  ? 'Exposed! Strike now'
+                                  : needs
+                                    ? 'Tag & release · ' + needs
+                                    : seals > 1
+                                      ? target.seals + '/' + seals + ' seals'
+                                      : 'Your claim'
+                                : 'Claimed'
+                              : target.boot && !s.home.foundBoot
+                                ? 'The inspector’s lost boot. Something’s carrying it.'
+                                : study || (needs ? 'Tag & release · ' + needs : wild.tell)}
                     </small>
                     {canInspect && (
                       <button className="ev-inspect" data-act="inspect" onClick={() => inspect(target)}>
@@ -811,7 +835,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     !needs &&
                     !hunt.seals &&
                     !contest &&
-                    button('tag', 'Tag & release', 'G', false, remaining > 7)}
+                    button('tag', 'Tag & release', 'G', false, remaining > 7 || hunt.altitude > 0.15)}
                   {button('dodge', 'Dodge', 'Space')}
                   {!!pet.hp &&
                     target &&
@@ -823,7 +847,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                           needs ? 'Tag & release' : seals > 1 ? 'Seal ' + (hunt.seals + 1) + '/' + seals : 'Catch',
                           'C',
                           true,
-                          remaining > 7
+                          remaining > 7 || hunt.altitude > 0.15
                         )
                       : button(
                           'main',
@@ -832,6 +856,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                           true,
                           (main === 'duel' && !s.safe) ||
                             (main === 'use' && remaining > 5) ||
+                            !!target.overWater ||
                             (!hunt && !!wild && (remaining > 21 || (target.owner && !canClaim(target))))
                         ))}
                 </div>

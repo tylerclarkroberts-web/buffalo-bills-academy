@@ -202,6 +202,7 @@ export function observe(p, h, wilds) {
       w.hidden ||
       w.owner ||
       !w.hp ||
+      w.altitude > 0.15 ||
       (w.behavior !== 'feed' && w.behavior !== 'sleep') ||
       (species[w.species].rank === 3 && !h.tuned) ||
       h.notes?.[w.species]?.includes(w.behavior)

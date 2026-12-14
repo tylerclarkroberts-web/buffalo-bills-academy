@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { ROSTER } from '../server/engine/creatures.js';
 import { varietyFor } from '../server/engine/variety.js';
 import { species, furniture } from '../server/valley/catalog.js';
+import { flightProfile } from '../server/valley/flight.js';
 import { plots } from '../server/valley/land.js';
 import { makeBug, makeMiner } from '../client/src/valley/figures.js';
 import { makeLandscape } from '../client/src/valley/landscape.js';
@@ -160,6 +161,57 @@ test('a lacewing settles its wings to feed, takes off, and holds a steady hover 
   assert.deepEqual(pose(2, true), pose(3, true));
   assert.ok(root.position.y > 1.2);
   disposeTree(rig.mesh);
+});
+
+test('live flyers bank into turns and pitch through dives without doubling the server height', () => {
+  for (const id of Object.keys(species)) {
+    const rig = makeBug({ species: id, altitude: 0 }, true);
+    const { mesh } = rig;
+    assert.equal(rig.airborne, !!flightProfile(id), id);
+    if (rig.airborne) {
+      const body = mesh.skeleton.bones[0];
+      const pose = (altitude, bank, climb, reduced = false) => {
+        for (let i = 0; i < 8; i++) rig.pose(i / 20, 0.05, 5, { hp: 30, altitude, bank, climb }, reduced);
+        mesh.updateMatrixWorld();
+        mesh.skeleton.update();
+        assert.ok(mesh.skeleton.boneMatrices.every(Number.isFinite), id);
+        return body.rotation.clone();
+      };
+      const rest = body.position.y;
+      const up = pose(4, 0.52, 5);
+      assert.ok(up.z > 0.3 && up.x < 0, id + ' climbs right');
+      assert.ok(Math.abs(body.position.y - rest) < 0.15, id + ' leaves elevation to the scene');
+      const down = pose(3, -0.52, -6);
+      assert.ok(down.z < -0.3 && down.x > 0.3, id + ' dives left');
+      assert.deepEqual(pose(4, 0.52, 5, true), pose(3, -0.52, -6, true), id + ' steady under reduced motion');
+      pose(0, 0, 0, true);
+      assert.equal(body.rotation.z, 0, id + ' legs down, bank neutral');
+    }
+    disposeTree(mesh);
+  }
+});
+
+test('pollen beetles lift the hard wing covers before unfolding the beating hindwings', () => {
+  const { mesh, pose } = makeBug({ species: 'darwinylus', altitude: 0 }, true);
+  const thorax = mesh.skeleton.bones[0];
+  const covers = thorax.children.filter((b) => Math.abs(b.userData.pivot.x) === 0.21);
+  const folded = thorax.children.filter((b) => Math.abs(b.userData.pivot.x) === 0.18);
+  assert.equal(covers.length, 2);
+  assert.equal(folded.length, 2);
+  const at = (altitude) => pose(1, 1 / 60, 2, { hp: 40, altitude }, false);
+  at(0.1);
+  assert.ok(covers.every((b) => b.rotation.x > 0.25));
+  assert.ok(folded.every((b) => b.scale.x < 0.01));
+  at(2.3);
+  assert.ok(covers.every((b) => b.rotation.x > 0.8));
+  assert.ok(folded.every((b) => b.scale.x === 1));
+  const beat = folded[0].rotation.z;
+  at(2.3);
+  assert.notEqual(folded[0].rotation.z, beat);
+  at(0);
+  assert.ok(covers.every((b) => b.rotation.x === 0));
+  assert.ok(folded.every((b) => b.scale.x < 0.01));
+  disposeTree(mesh);
 });
 
 test('the boot, shiny palette, evolution and Stage II bases survive the trip', () => {
