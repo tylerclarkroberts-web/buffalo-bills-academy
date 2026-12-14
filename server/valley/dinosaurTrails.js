@@ -10,3 +10,16 @@ export const dinosaurTrails = [
   [[-460, -364], [-464, -408], [-476, -452], [-488, -496]], // Salt Flats
   [[546, -352], [556, -368], [580, -406], [606, -442], [632, -478]], // Cinder Ridge
 ].map((trail, area) => ({ area, points: trail.map(([x, z]) => ({ x, z })) }));
+
+// Spinosaurus can paddle straight through the deep section of these routes.
+// Cinder Ridge has no such crossing. Paths deliberately avoid the camp and
+// skirt the trunks, boulders and lava on the way to the shore.
+export const riverTrails = [
+  [[-235, 306], [-161, 283], [-125, 272]],
+  [[116, 319], [173, 313], [265, 304]],
+  [[-156, -108], [-74, -162], [-41, -184]],
+  [[323, -208], [332, -116], [338, -62]],
+  [[-639, 107], [-607, 110], [-480, 123]],
+  [[532, 212], [593, 252], [669, 302]],
+  [[-170, -486], [-127, -567], [-92, -632]],
+].map((trail) => trail.map(([x, z]) => ({ x, z })));

@@ -1,7 +1,7 @@
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { lavaFlows } from '../../../server/valley/lava.js';
 import { DinoLog } from './DinoLog.jsx';
-import { predator, hides } from '../../../server/valley/dinosaurField.js';
+import { isPredator, hides } from '../../../server/valley/dinosaurField.js';
 import { DiveLog } from './DiveLog.jsx';
 import { TraceLog } from './TraceLog.jsx';
 import { sizeName } from '../../../server/valley/expedition.js';
@@ -215,7 +215,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         <path
           key={d.id}
           d="M0 -9L7 7L0 4L-7 7Z"
-          fill={d.species === predator ? '#ff4141' : '#c0fb8f'}
+          fill={isPredator(d.species) ? '#ff4141' : '#c0fb8f'}
           stroke="#202d28"
           strokeWidth="1.7"
           transform={'translate(' + d.x + ' ' + d.z + ') rotate(' + (d.yaw * 180) / Math.PI + ') scale(' + unit + ')'}
@@ -996,8 +996,8 @@ export function Details({
               </p>
               <p>
                 Follow worn trails during migration. At night, sneak past burrows. Break sight when eyes light up or
-                dodge the marked pounce. Look (Y) toward passing dinosaurs. If a T. rex spots you, run to camp or break
-                sight and sneak (H). Hold still in gold ferns until it leaves.
+                dodge the marked pounce. Each jar seal makes the next counter hit harder. Walking home keeps your jars
+                and acid quiet. Look (Y) at passing dinosaurs. If one gives chase, run for camp or sneak (H) in gold ferns.
               </p>
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on

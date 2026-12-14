@@ -533,7 +533,7 @@ export function createScene(canvas) {
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
     const death = view.death;
-    const meal = death?.cause === 'rex' ? feedingPose(death) : null;
+    const meal = death && ['rex', 'spino', 'raptor'].includes(death.cause) ? feedingPose(death) : null;
     const target = !film && (view.target || s.target || s.hunt);
     dt = min(0.12, max(0.001, dt || 0.016));
     frame++;
@@ -565,6 +565,7 @@ export function createScene(canvas) {
       const pet = actor(p.partner, 'pet', dt, reduced, false, p.partner.hp === 0 ? miner : null);
       if (p === me) {
         targets.delete(p.partner.id);
+        if (meal) pet.mesh.visible = false;
         glow.position.copy(pet.mesh.position);
         glow.position.y += 1.55;
         glow.intensity = s.scan > s.time && p.partner.ability === 'Glow' ? 58 : 0;
@@ -645,7 +646,7 @@ export function createScene(canvas) {
       }
       marks.ring(ripple.x, ripple.z, 0.18 + age * 0.85, 0.047, 0xb4f4ff, 0.74 * (1 - age));
     }
-    const rex = drawDinosaurs(s, me, dt, s.time + sinceSample, reduced, !!(hideVisitors || preview || me.dive), marks, meal);
+    const hunter = drawDinosaurs(s, me, dt, s.time + sinceSample, reduced, !!(hideVisitors || preview), marks, meal);
     const sharkTime = death?.cause === 'shark' && me.shark ? me.shark.at + death.t - 0.15 : s.time + sinceSample;
     sharks.draw(s.players, me, sharkTime, sea, reduced, marks, fx);
     carryCatch(s, actors, time, reduced || !!death);
@@ -768,7 +769,7 @@ export function createScene(canvas) {
     }
     if (death) {
       bootPin.visible = beam.visible = false;
-      drawRescue(death, meal, rex, me, actors, camera, center, glow, sea, fx);
+      drawRescue(death, meal, hunter, me, actors, camera, center, glow, sea, fx);
       minerPoint.copy(center);
     }
     camera.lookAt(center);

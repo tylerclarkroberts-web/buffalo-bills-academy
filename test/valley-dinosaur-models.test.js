@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Box3, Vector3 } from 'three';
 import { makeDinosaur } from '../client/src/valley/dinosaurModels.js';
 import { disposeTree } from '../client/src/valley/facets.js';
-import { dinosaurs, predator } from '../server/valley/dinosaurField.js';
+import { dinosaurs, isPredator, predator } from '../server/valley/dinosaurField.js';
 
 function advance(d, mode, speed = 0, wind = 0, reduced = false) {
   for (let i = 0; i < 90; i++) d.pose(i / 60, 1 / 60, speed, { mode, wind }, reduced);
@@ -18,7 +18,7 @@ test('each visitor has a single bounded skinned mesh, a forward head and a conti
     const { skeleton, geometry } = mesh;
     const head = skeleton.getBoneByName('Skull');
     const feet = skeleton.bones.filter((b) => b.name.endsWith('foot'));
-    assert.equal(feet.length, species === predator ? 2 : 4);
+    assert.equal(feet.length, isPredator(species) ? 2 : 4);
     assert.ok(mesh.isSkinnedMesh && !Array.isArray(mesh.material));
     const { position, color, normal, skinIndex } = geometry.attributes;
     assert.ok(position.count > 1000 && position.count < 25000);
@@ -33,19 +33,19 @@ test('each visitor has a single bounded skinned mesh, a forward head and a conti
     assert.ok(Math.abs(bounds.max.y - height) < 0.36);
     assert.ok(Math.abs(bounds.max.z - bounds.min.z - length) < 0.53);
     const rest = location(head);
-    assert.ok(rest.z > 2);
-    if (species !== predator) {
+    assert.ok(rest.z > (species === 'velociraptor' ? 1 : 2), species);
+    if (!isPredator(species)) {
       advance(d, 'graze');
       assert.ok(location(head).y < rest.y - 0.18, 'lowers head to browse');
     }
     advance(d, 'walk', pace);
     const lifted = new Set();
-    for (let j = 0; j < 135; j++) {
+    for (let j = 0; j < (species === 'brontosaurus' ? 300 : 135); j++) {
       d.pose(j / 30, 1 / 30, pace, { mode: 'walk' }, false);
       mesh.updateMatrixWorld(true);
       const contact = feet.map((foot) => {
         const gap = location(foot).y - foot.userData.pivot.y;
-        if (gap > 0.15) lifted.add(foot);
+        if (gap > (species === 'velociraptor' ? 0.1 : 0.15)) lifted.add(foot);
         return gap;
       });
       assert.ok(Math.abs(Math.min(...contact)) < 0.025, species + ' stride lost the ground');
@@ -53,6 +53,33 @@ test('each visitor has a single bounded skinned mesh, a forward head and a conti
     assert.equal(lifted.size, feet.length);
     disposeTree(mesh);
   }
+});
+
+test('a raptor springs between server samples and is grounded on impact or in reduced motion', () => {
+  const d = makeDinosaur('velociraptor');
+  const root = d.mesh.skeleton.bones[0];
+  const ground = root.position.y;
+  const air = new Set();
+  for (let frame = 0; frame <= 60; frame++) {
+    const wind = Math.floor(frame / 6) / 10;
+    d.pose(frame / 60, 1 / 60, 0, { mode: 'bite', wind });
+    if (root.position.y > ground + 0.1) air.add(root.position.y.toFixed(3));
+  }
+  assert.ok(air.size > 10 && root.position.y <= ground);
+  d.pose(2, 1 / 60, 0, { mode: 'bite', wind: 0.8 }, true);
+  assert.ok(root.position.y <= ground);
+  disposeTree(d.mesh);
+});
+
+test('the sailback tucks its legs in water and regains a walking stance on shore', () => {
+  const d = makeDinosaur('spinosaurus');
+  const feet = d.mesh.skeleton.bones.filter((b) => b.name.endsWith('foot'));
+  const clearance = () => Math.min(...feet.map((b) => location(b).y - b.userData.pivot.y));
+  d.pose(0.3, 1 / 30, 2.45, { mode: 'walk', swimming: true });
+  assert.ok(clearance() > 0.25);
+  advance(d, 'walk', 2.45);
+  assert.ok(Math.abs(clearance()) < 0.025);
+  disposeTree(d.mesh);
 });
 
 test('the carnivore searches, opens its jaw, lunges down, snaps and recovers without losing reduced-motion cues', () => {

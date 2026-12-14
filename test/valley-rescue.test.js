@@ -14,7 +14,7 @@ const assets = loadDinosaurModels(async (url) => {
   return new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
 });
 
-test('the four Blender close-ups fit the live skeleton, with weighted spines and independently hinged jaws', async () => {
+test('all Blender close-ups fit the live skeleton, with weighted spines and independently hinged jaws', async () => {
   const shapes = await assets;
   for (const name of Object.keys(dinosaurs)) {
     const d = makeDinosaur(name);

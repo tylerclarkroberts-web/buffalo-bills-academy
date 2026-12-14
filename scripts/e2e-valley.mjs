@@ -9,6 +9,7 @@ import { createApp } from '../server/app.js';
 import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { individual } from '../server/valley/expedition.js';
+import { riverTrails } from '../server/valley/dinosaurTrails.js';
 import { crossings, hides } from '../server/valley/dinosaurField.js';
 import { traces } from '../server/valley/traces.js';
 import { home } from '../server/valley/world.js';
@@ -130,7 +131,13 @@ async function play(width, height) {
       assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
     }
     await click('[aria-label="Map"]');
-    assert.equal(await page.locator('.ev-split').getByText(/stone arch/i).count(), 0);
+    assert.equal(
+      await page
+        .locator('.ev-split')
+        .getByText(/stone arch/i)
+        .count(),
+      0
+    );
     assert.equal(await page.locator('.ev-chart circle[fill="#73ffe6"]').count(), 0);
     await click('.ev-chart');
     await until(() => world.profile(p()).waypoint, 'custom map marker');
@@ -415,7 +422,10 @@ async function play(width, height) {
 
     // The snap from the trail to the road is server-side. Wait for the HUD
     // to face camp from the road (94 m from center, 26 m from the camp ring).
-    await page.locator('[data-act=home]').filter({ hasText: /Camp · 26 m/ }).waitFor();
+    await page
+      .locator('[data-act=home]')
+      .filter({ hasText: /Camp · 26 m/ })
+      .waitFor();
     // Stage a daytime tube fly 13 m down the slope. Phase four gives it
     // time to cross the view before its next natural meal.
     await click('[data-act=home]');
@@ -697,10 +707,15 @@ async function dinosaurTrip({ p, page, click, phone, shot }) {
   try {
     await click('[data-act=journal]');
     await click('[data-act=dinoLog]');
+    await click('[data-fishing="0"]');
+    await until(() => h.waypoint?.x === riverTrails[0][1].x, 'mark fishing ground');
+    await click('[data-act=journal]');
+    await click('[data-act=dinoLog]');
     await click('[data-crossing="0"]');
     await until(() => h.waypoint?.x === Math.round(crossings[0].x), 'mark crossing');
     const c = crossings[0];
     for (const [species, angle, reach] of [
+      ['brontosaurus', 2, 27],
       ['brachiosaurus', 2, 20],
       ['triceratops', 3, 13],
       ['parasaurolophus', 2, 15],
@@ -763,6 +778,49 @@ async function dinosaurTrip({ p, page, click, phone, shot }) {
     assert.ok(!p() && h.dinosaurLog.includes('tyrannosaurus'));
     await click('[data-test=fm-done]');
     await until(() => !world.doc.rescues[me.id], 'rescue acknowledged');
+    for (const cause of ['raptor', 'spino']) {
+      dinosaurs.visits.clear();
+      await click('[data-test=mine-shaft-13-tab]');
+      await click('[data-test=mine-valley-shortcut]');
+      await wait('.ev-status');
+      const swimmer = cause === 'spino';
+      const miner = p();
+      const species = swimmer ? 'spinosaurus' : 'velociraptor';
+      const { x, z } = swimmer ? riverTrails[0][1] : { x: c.x + 5, z: c.z - 12 };
+      Object.assign(miner, { x, z, swimming: swimmer, safe: false });
+      Object.assign(miner.partner, { x: x + 1, z });
+      miner.timers.shark = world.t + 90;
+      const visit = dinosaurs.arrive(0, species, world.t - 5);
+      const start = swimmer ? { x: x - 14, z: z + 4 } : c;
+      const yaw = Math.atan2(x - start.x, start.z - z);
+      Object.assign(visit, start, { yaw });
+      visit.wings?.forEach((wing, i) =>
+        Object.assign(wing, {
+          x: start.x + (i ? 2 : -2),
+          z: start.z + 3,
+          yaw,
+        })
+      );
+      await wait('[data-act=look][data-danger=true]:has-text("' + species + '")');
+      await look();
+      await until(() => h.dinosaurLog.includes(species), 'record ' + species);
+      await shot(species);
+      await wait('.ev-toast:has-text("' + (swimmer ? 'Bite' : 'Pounce') + '")');
+      if (!swimmer) {
+        await until(() => miner.hp === 60, 'first pounce');
+        await until(() => miner.hp === 20, 'second pounce');
+      }
+      await wait('[data-test=valley-death][data-cause=' + cause + '][data-live=true]');
+      assert.ok(!p() && world.doc.rescues[me.id].id === miner.run);
+      assert.equal(await page.locator('[data-test=fm-done], .ev-status').count(), 0);
+      await sleep(900);
+      await shot('death-' + cause);
+      if (phone) await click('[data-test=death-skip]');
+      await wait('[data-test=fm-done]');
+      await click('[data-test=fm-done]');
+      await until(() => !world.doc.rescues[me.id], 'acknowledge ' + species);
+    }
+    assert.equal(h.dinosaurLog.length, 7);
   } finally {
     world.doc.wilds = wilds;
     dinosaurs.visits.clear();

@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { height, distance } from '../../../server/valley/land.js';
-import { hides, predator, shelterRadius } from '../../../server/valley/dinosaurField.js';
+import { height, distance, waterLevel } from '../../../server/valley/land.js';
+import { hides, isPredator, shelterRadius } from '../../../server/valley/dinosaurField.js';
 import { Facets, disposeTree } from './facets.js';
 import { fern } from './landscape.js';
 import { loadDinosaurModels, makeDinosaur } from './dinosaurModels.js';
@@ -77,7 +77,9 @@ export function makeVisitors(scene, shadow, miner) {
     detail;
   return function draw(s, me, dt, now, reduced, hide, marks, meal) {
     const guests = s.dinosaurs || [];
-    let predatorRig;
+    let predatorRig,
+      refined = false;
+    const pack = meal?.cause === 'raptor' && guests.find((d) => d.id === meal.attacker)?.pack;
     // No download for an empty trail. Keep the lightweight rig if either
     // asset is unavailable, and upgrade only once per visitor.
     if (guests.length && !loading) {
@@ -101,17 +103,31 @@ export function makeVisitors(scene, shadow, miner) {
         animals.set(d.id, a);
       }
       const { mesh, rig } = a;
-      const eating = meal && d.species === predator && (meal.attacker === d.id || (!meal.attacker && d.targeting));
-      if (!a.detailed && detail && distance(me, d) < 54 && !eating) {
+      const eating = meal && isPredator(d.species) && (meal.attacker === d.id || (!meal.attacker && d.targeting));
+      const closing = pack && d.pack === pack;
+      const sail = d.species === 'spinosaurus';
+      if (!a.detailed && detail && !refined && distance(me, d) < (d.pack ? 36 : 54) && !meal) {
+        refined = true;
         rig.refine(detail);
         a.detailed = true;
       }
-      mesh.visible = !!eating || (!hide && d.fade > 0);
+      mesh.visible = !!eating || (!hide && (!me.dive || sail) && d.fade > 0);
       if (!mesh.visible) continue;
       const step = 1 - Math.exp(-dt * 16);
-      a.x += (d.x - a.x) * step;
-      a.z += (d.z - a.z) * step;
-      const delta = d.yaw - a.yaw;
+      // The server already rescued the miner. Finish the last pounce from
+      // the animal's actual approach, with the two flankers closing behind.
+      let target = d,
+        pace = d.speed;
+      if (closing) {
+        const gap = distance(d, me);
+        const travel = Math.min(Math.max(0, gap - (eating ? 1.32 : 2.06)), meal.t * (eating ? 14 : 5));
+        const yaw = gap > 0.1 ? Math.atan2(me.x - d.x, d.z - me.z) : d.yaw;
+        target = { x: d.x + Math.sin(yaw) * travel, z: d.z - Math.cos(yaw) * travel, yaw };
+        pace = distance(target, me) > 2.1 ? 5 : 0;
+      }
+      a.x += (target.x - a.x) * step;
+      a.z += (target.z - a.z) * step;
+      const delta = target.yaw - a.yaw;
       a.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * step;
       const { x, z, yaw } = a,
         dx = Math.sin(yaw),
@@ -121,23 +137,35 @@ export function makeVisitors(scene, shadow, miner) {
         back = height(x - dx * 1.5, z - dz * 1.5);
       const rise = Math.max(-0.36, Math.min(0.36, Math.atan((front - back) / 3)));
       const tilt = Math.atan((height(x + dz, z - dx) - height(x - dz, z + dx)) * 0.5);
-      mesh.position.set(x, Math.max(y - 0.05, (front + back) * 0.5), z);
-      mesh.rotation.set(-rise, Math.PI - yaw, tilt * 0.56, 'YXZ');
+      const floor = Math.max(y - 0.05, (front + back) * 0.5);
+      const water = waterLevel(x, z, s.sea);
+      const swim = sail ? Math.max(0, Math.min(1, (water - floor - 0.95) / 1.3)) : 0;
+      const sink = eating && sail ? meal.drag * 1.86 : 0;
+      mesh.position.set(x, swim ? Math.max(floor, water - 2.35 - sink) : floor, z);
+      mesh.rotation.set(-rise * (1 - swim), Math.PI - yaw, tilt * 0.56 * (1 - swim), 'YXZ');
+      if (swim && !reduced && !meal && !me.dive) {
+        const ripple = (now * 0.77) % 1;
+        marks.ring(x, z, 1.42 + ripple * 2.1, 0.1, 0xb9efdf, swim * (1 - ripple) * d.fade * 0.52);
+      }
       a.fade.value = d.fade;
       mesh.castShadow = d.fade > 0.6 && distance(me, d) < 65;
-      if (eating) {
-        predatorRig = rig;
+      if (eating) predatorRig = rig;
+      if (closing) {
+        a.fade.value = -1;
+        const wind = eating ? Math.min(1, 0.65 + meal.t / 0.92) : 0.48;
+        rig.pose(now + meal.t, dt, pace, { mode: 'bite', wind }, reduced);
+      } else if (eating) {
         a.fade.value = -1; // No player-visibility cutaway through the animal's jaws.
         rig.pose(now + meal.t, dt, 0, d, false, meal);
-      } else rig.pose(now, dt, d.speed, d, reduced);
+      } else rig.pose(now, dt, pace, d, reduced);
       if (shadow.count < shadow.instanceMatrix.count) {
         blob.position.set(x, y + 0.09, z);
         blob.rotation.set(-rise, Math.PI - yaw, tilt, 'YXZ');
-        blob.scale.set(1.95 * d.fade, 1, rig.length * 0.32 * d.fade);
+        blob.scale.set((d.pack ? 0.66 : 1.95) * d.fade, 1, rig.length * 0.32 * d.fade);
         blob.updateMatrix();
         shadow.setMatrixAt(shadow.count++, blob.matrix);
       }
-      if (d.species === predator && d.targeting && d.aim) {
+      if (!meal && isPredator(d.species) && d.targeting && d.aim) {
         const { x, z, r } = d.aim;
         marks.ring(x, z, r, 0.21, 0xff4026);
         marks.ring(x, z, r * d.wind, 0.1, 0xffb749);

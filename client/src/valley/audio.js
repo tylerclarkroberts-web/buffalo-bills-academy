@@ -1,5 +1,6 @@
 import { nearestPass, traces } from '../../../server/valley/traces.js';
 import { dinosaurSound } from './dinosaurAudio.js';
+import { pursuer } from '../../../server/valley/dinosaurField.js';
 import { encounterSound } from './encounterAudio.js';
 import { preferences } from './preferences.js';
 // Original score for The Early Shift. The clock's open fifth becomes the
@@ -467,6 +468,33 @@ export function soundscape() {
       noise(t + 2.44, 630, 72, 0.75, 0.39);
       tone(t + 2.46, 246, 58, 0.59, 0.14);
       tone(t + 2.64, 123, 42, 0.54, 0.088, 'triangle');
+    } else if (cause === 'raptor') {
+      // A rush of feathers, the knockdown, then two more landings.
+      noise(t, 890, 3110, 0.37, 0.22, -0.39, 0.12);
+      for (const [delay, pan] of [
+        [0.32, 0],
+        [0.81, 0.62],
+        [1.23, -0.55],
+      ]) {
+        noise(t + delay, 2210, 240, 0.27, 0.23, pan);
+        tone(t + delay, 177, 47, 0.39, 0.13, 'triangle', pan);
+        tone(t + delay + 0.11, 430 + pan * 145, 173, 0.57, 0.054, 'sawtooth', pan, 0.075);
+      }
+      noise(t + 0.51, 870, 213, 1.38, 0.23, 0.1, 0.13);
+    } else if (cause === 'spino') {
+      // The long jaws clap shut, shake the pack, then pull it down.
+      noise(t, 480, 2590, 0.46, 0.24, 0, 0.17);
+      noise(t + 0.35, 2950, 258, 0.27, 0.35);
+      tone(t + 0.36, 155, 39, 0.69, 0.16, 'triangle');
+      for (const f of [61, 68, 126]) tone(t + 0.51, f, f * 1.63, 1.38, 0.056, 'sawtooth', 0, 0.24);
+      for (const [delay, pan] of [
+        [1.04, -0.53],
+        [1.26, 0.47],
+        [1.48, -0.37],
+      ])
+        noise(t + delay, 221, 1140, 0.36, 0.32, pan, 0.072);
+      noise(t + 1.79, 2040, 73, 0.85, 0.32, 0.1, 0.13);
+      tone(t + 1.9, 134, 35, 0.57, 0.17, 'triangle');
     } else if (cause === 'shark') {
       noise(t, 2090, 94, 1.64, 0.33, 0, 0.08);
       tone(t + 0.09, 152, 38, 1.36, 0.14, 'triangle');
@@ -496,7 +524,7 @@ export function soundscape() {
       noise(impact, 1040, 135, 0.41, 0.24);
     }
     // The lift's clock-out bell even rings inside a dinosaur.
-    const out = t + (cause === 'rex' ? 2.98 : 1.5);
+    const out = t + ({ rex: 2.98, raptor: 2.08, spino: 2.47 }[cause] ?? 1.5);
     tone(out, hz(69), hz(69), 0.31, 0.049, 'triangle');
     tone(out + 0.13, hz(62), hz(62), 0.38, 0.053, 'triangle');
   }
@@ -666,7 +694,8 @@ export function soundscape() {
     if (!connect()) return;
     const wild = s.wilds.find((w) => w.id === s.hunt);
     const warning = s.wilds.find((w) => w.wind > 0 && w.aim && Math.hypot(p.x - w.aim.x, p.z - w.aim.z) < 11);
-    const predator = !s.safe && s.dinosaurs?.find((d) => d.targeting && d.mode !== 'search');
+    const hunter = !s.safe && pursuer(s.dinosaurs);
+    const predator = hunter?.mode !== 'search' && hunter;
     const combat = s.hunt || warning || predator;
     channel = 'music';
     rhythm(wild?.contest || p.duel ? 'rival' : combat ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass');
@@ -675,7 +704,7 @@ export function soundscape() {
     if (!combat && !p.duel) wildlife(s, p, ac.currentTime);
     dinosaurs.ambient(s, p, ac.currentTime, combat || p.duel);
     channel = 'effects';
-    dinosaurs.danger(predator, p, ac.currentTime);
+    dinosaurs.danger(predator, p, ac.currentTime, s.dinosaurs);
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
     const pass = nearestPass(s.time, p);
     if (last) {

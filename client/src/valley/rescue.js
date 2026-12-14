@@ -8,7 +8,27 @@ function ease(t, from, to) {
 }
 
 // The jaw, miner and camera all sample the same beat, even on a slow phone.
-export function feedingPose({ t, attacker }) {
+export function feedingPose({ t, attacker, cause }) {
+  if (cause === 'raptor') return { t, attacker, cause };
+  if (cause === 'spino') {
+    const grip = ease(t, 0.03, 0.31);
+    const lift = ease(t, 0.32, 1.11);
+    const drag = ease(t, 1.54, 2.6);
+    return {
+      cause,
+      t,
+      attacker,
+      grip,
+      lift,
+      drag,
+      toss: 0,
+      gulp: 0,
+      shake: 0.26 * sin(12 * t) * lift * (1 - drag),
+      reach: 1 - lift + drag,
+      tip: 0.19 * lift - 0.52 * drag,
+      gape: 0.91 - 0.47 * grip,
+    };
+  }
   const grip = ease(t, 0.08, 0.35);
   const lift = ease(t, 0.42, 1.36);
   const toss = ease(t, 1.61, 2.05);
@@ -33,7 +53,7 @@ function pelvis(mesh, point) {
   mesh.position.copy(point).sub(new V(0, 0.91, 0).applyQuaternion(mesh.quaternion));
 }
 
-function feed(meal, rex, miner, center, camera) {
+function feed(meal, rex, miner, center, camera, sea) {
   const { t, grip, lift, toss, gulp, shake } = meal;
   const { mesh } = miner;
   const head = rex.head;
@@ -44,7 +64,8 @@ function feed(meal, rex, miner, center, camera) {
   // Follow the bisector of the two jaws as they open. Otherwise the helmet
   // would poke out under the chin when the miner turns lengthwise.
   const pitch = meal.gape * 0.48;
-  const along = 1.35 + 0.45 * arc - 2.27 * gulp;
+  const sail = meal.cause === 'spino';
+  const along = sail ? 1.75 : 1.35 + 0.45 * arc - 2.27 * gulp;
   const mouth = head.localToWorld(new V(0, -0.16 - along * sin(pitch), 0.31 + along * cos(pitch)));
   const roll = new Euler(pitch * toss, (PI / 2) * toss, -PI / 2 + shake, 'XYZ');
   const carried = head.getWorldQuaternion(new Quaternion()).multiply(new Quaternion().setFromEuler(roll));
@@ -55,11 +76,16 @@ function feed(meal, rex, miner, center, camera) {
 
   // Stay on the same side of the action. Let the head climb into the frame,
   // tracking the skull rather than orbiting the miner as the jaws close.
-  head.localToWorld(center.set(0, -0.15, 1.02));
+  head.localToWorld(center.set(0, -0.15, sail ? 1.32 : 1.02));
   center.y += 0.09 - 0.24 * lift;
   const yaw = rex.mesh.rotation.y + 0.58 + 0.15 * lift - 0.04 * toss;
   const boom = max(3.68 - 0.38 * lift + 0.31 * gulp, 2.55 / camera.aspect);
   camera.position.copy(center).add(new V(sin(yaw) * boom, 0.85 - 1.02 * lift, cos(yaw) * boom));
+  if (sail) {
+    center.y = max(center.y, waterLevel(center.x, center.z, sea) - 0.3);
+    const eye = camera.position;
+    eye.y = max(eye.y, waterLevel(eye.x, eye.z, sea) + 0.78);
+  }
 }
 
 function collapse(death, miner, me, attacker, center, camera, sea) {
@@ -119,12 +145,14 @@ function collapse(death, miner, me, attacker, center, camera, sea) {
   else if (shark) camera.position.y = water + 0.92;
 }
 
-export function drawRescue(death, meal, rex, me, actors, camera, center, glow, sea, fx) {
+export function drawRescue(death, meal, hunter, me, actors, camera, center, glow, sea, fx) {
   const { cause, t } = death;
   const miner = actors.get(me.id);
-  const attacker = actors.get(death.attacker)?.mesh.position;
+  const attacker = hunter?.mesh.position || actors.get(death.attacker)?.mesh.position;
   const tint = { lava: 0xff6118, venom: 0xace65e, shark: 0xa4f4ff, bug: 0xffbc73 }[cause] || 0xffdfab;
-  if (rex) feed(meal, rex, miner, center, camera);
+  if (hunter && cause === 'raptor') {
+    collapse({ cause, t: max(0, t - 0.18) }, miner, me, attacker, center, camera, sea);
+  } else if (hunter) feed(meal, hunter, miner, center, camera, sea);
   else collapse(death, miner, me, attacker, center, camera, sea);
   const eye = camera.position;
   eye.y = max(eye.y, height(eye.x, eye.z) + 0.45);
@@ -135,6 +163,6 @@ export function drawRescue(death, meal, rex, me, actors, camera, center, glow, s
   miner.mesh.material.emissive.setHex(cause === 'lava' ? 0x852502 : 0);
   if (!death.burst && t >= 0.16) {
     death.burst = true;
-    fx.burst(center, rex ? 8 : 29, tint, cause === 'lava' ? 5.3 : 2.64, cause === 'shark' && !me.dive);
+    fx.burst(center, hunter ? 8 : 29, tint, cause === 'lava' ? 5.3 : 2.64, cause === 'shark' && !me.dive);
   }
 }

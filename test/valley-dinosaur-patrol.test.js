@@ -1,23 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { conditions } from '../server/valley/catalog.js';
-import { clearLine, distance, pond } from '../server/valley/land.js';
-import { dinosaurTrails } from '../server/valley/dinosaurTrails.js';
+import { clearLine, distance, pond, waterDepth } from '../server/valley/land.js';
+import { dinosaurTrails, riverTrails } from '../server/valley/dinosaurTrails.js';
 import { dinosaurs, predator, validDinosaurLog } from '../server/valley/dinosaurField.js';
 import { DinosaurVisits, rollDinosaur } from '../server/valley/dinosaurs.js';
 
 const sea = conditions(1290).sea;
-const herbivores = ['triceratops', 'brachiosaurus', 'parasaurolophus'];
+const herbivores = ['triceratops', 'brachiosaurus', 'parasaurolophus', 'brontosaurus'];
 const miner = ({ x, z }) => ({ x, z, hp: 100, yaw: 0, running: true });
 const face = (p, animal) => Math.atan2(animal.x - p.x, p.z - animal.z);
 const noBite = () => assert.fail('A grazing animal sent someone to the office');
 
-test('seven in eight visits are herbivores with equal chances for the three grazers', () => {
+test('seven in ten visits are herbivores with equal chances for the four grazers', () => {
   const rolls = Array.from({ length: 240 }, (_, i) => rollDinosaur((i + 0.5) / 240));
-  assert.equal(rolls.filter((id) => id === predator).length, 30);
-  for (const id of herbivores) assert.equal(rolls.filter((v) => v === id).length, 70);
+  for (const hunter of [predator, 'velociraptor', 'spinosaurus'])
+    assert.equal(rolls.filter((id) => id === hunter).length, 24);
+  assert.equal(rollDinosaur(0.25, false), 'velociraptor');
+  for (const id of herbivores) assert.equal(rolls.filter((v) => v === id).length, 42);
   assert.equal(rollDinosaur(0), predator);
-  assert.equal(rollDinosaur(1 / 8), herbivores[0]);
+  assert.equal(rollDinosaur(0.3), herbivores[0]);
 });
 
 test('the visit clock waits for a nearby miner, an unoccupied entrance and a regional cooldown', (t) => {
@@ -30,7 +32,7 @@ test('the visit clock waits for a nearby miner, an unoccupied entrance and a reg
   assert.equal(visits.due.size, 0);
   visits.schedule([a, b], 2);
   const when = visits.due.get(0);
-  assert.ok(when >= 102 && when <= 282);
+  assert.ok(when >= 67 && when <= 162);
   visits.schedule([a], when - 2);
   assert.equal(visits.visits.size, 0, 'early');
   visits.schedule([a, b], when);
@@ -44,7 +46,7 @@ test('the visit clock waits for a nearby miner, an unoccupied entrance and a reg
   assert.equal(visits.view(b, animal.start + 2)[0].id, animal.id);
   assert.equal(visits.view(miner({ x: -420, z: 420 }), animal.start + 2).length, 0);
   const next = visits.due.get(0);
-  assert.ok(next >= animal.start + 420 && next <= animal.start + 720);
+  assert.ok(next >= animal.start + 250 && next <= animal.start + 420);
   visits.tick([b], next - 2, 0.05, sea);
   assert.equal(visits.visits.size, 0, 'stale visit retired');
   visits.schedule([], next);
@@ -87,6 +89,30 @@ test('grazers finish every path in both directions at peak tide and fade out aft
         assert.ok(leaving && faded, species + ' did not depart in area ' + area);
         assert.equal(visits.visits.size, 0);
         assert.deepEqual(visits.view(route.at(-1), 200), []);
+      }
+    }
+  }
+});
+
+test('Spinosaurus swims each fishing ground from either end at both tide extremes', () => {
+  for (const { area } of dinosaurTrails) {
+    if (!riverTrails[area]) continue;
+    for (const reverse of [true, false]) {
+      for (const tide of [sea, -0.98]) {
+        const marker = riverTrails[area][1];
+        assert.ok(waterDepth(marker.x, marker.z, tide) > 1.1, 'dry fishing marker in area ' + area);
+        const visits = new DinosaurVisits();
+        const a = visits.arrive(area, 'spinosaurus', 0, reverse);
+        let water = 0,
+          land = 0;
+        for (let i = 1; i < 2000 && a.mode !== 'leave'; i++) {
+          visits.tick([], i / 20, 0.05, tide);
+          if (a.swimming) water++;
+          else land++;
+        }
+        assert.ok(water > 60 && land > 60);
+        assert.equal(a.mode, 'leave', 'stuck in area ' + area);
+        assert.ok(distance(a, a.route.at(-1)) < 0.25);
       }
     }
   }

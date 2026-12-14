@@ -103,13 +103,19 @@ class Animal:
         self.name = name
         self.parts = []
         self.rex = name == "tyrannosaurus"
-        self.giant = name == "brachiosaurus"
+        self.bronto = name == "brontosaurus"
+        self.raptor = name == "velociraptor"
+        self.spino = name == "spinosaurus"
+        self.biped = len(form["legs"]) == 1
+        self.arm_path = form.get("arm")
+        self.ridge = form.get("sail")
+        self.giant = name == "brachiosaurus" or self.bronto
         self.duck = name == "parasaurolophus"
         self.horns = name == "triceratops"
         self.back, self.flank, self.cream, self.stripe = map(pigment, form["color"])
         self.horn = pigment(0x372530 if self.rex else 0x423434)
         self.edge = pigment(0xb79167 if self.rex else 0xb8a17a)
-        self.brass = pigment(0xde802e if self.horns else 0xd5a04c)
+        self.brass = pigment(0xde802e if self.horns or self.arm_path else 0xd5a04c)
         self.body = form["body"]
         self.end = len(self.body) - 1
         self.angles = []
@@ -121,7 +127,9 @@ class Animal:
             prefix = "Left" if side > 0 else "Right"
             for fore, leg in enumerate(form["legs"]):
                 self.leg(prefix + ("Fore" if fore else "Hind"), side, leg, fore)
-            if self.rex:
+            if self.arm_path:
+                self.forelimb(prefix + "Arm", side)
+            elif self.rex:
                 self.arm(prefix + "Arm", side)
         shade(self.parts, form["legs"][0][-1] * .65)
 
@@ -152,7 +160,25 @@ class Animal:
         dye = self.flank.lerp(self.back, smooth(.03, .94, v))
         dye = dye.lerp(self.cream, .80*smooth(-.22, -.93, v))
         phase = t*tau + .57*sin(t*2.1) + .19*grain
-        if self.giant:
+        if self.bronto:
+            # A pale tide line and blue-grey scallops along the long neck.
+            crest = .17 + .21*cos(phase*.62) + .08*sin(phase*1.81)
+            dye = dye.lerp(self.stripe, .68*smooth(crest-.02, crest+.19, v))
+            dye = dye.lerp(self.cream, .59*bump((v-crest+.06)/.111))
+            fleck = cos(phase*1.85+5*v) + cos(15*v + 1.6*sin(phase))
+            dye = dye.lerp(self.flank, .67*smooth(1.16, 1.82, fleck)*smooth(.06, .53, v))
+        elif self.raptor:
+            # Broken barring gives way to an orange throat.
+            bar = cos(phase*1.34 - h*3)
+            dye = dye.lerp(self.stripe, smooth(-.07, .69, bar)*smooth(-.36, .56, v)*.82)
+            dye = dye.lerp(self.cream, .36*bump((v-.02-.11*cos(phase))/.089))
+            dye = dye.lerp(self.brass, smooth(7, 10, t)*smooth(-.24, -.97, v)*.79)
+        elif self.spino:
+            # Reed-green disruptive stripes and a line of rust rosettes.
+            bar = sin(phase*1.13 + 2.7*h + .38*cos(8*h))
+            dye = dye.lerp(self.stripe, smooth(-.02, .78, bar)*smooth(-.59, .19, v)*.82)
+            dye = dye.lerp(self.brass, .84*bump((v-.32-.16*sin(phase))/.144)*smooth(.28, .84, -bar))
+        elif self.giant:
             # Giraffe-like amber islands on the flanks and neck.
             spot = cos(phase + 2.2*h) + cos(10*h + .7*sin(phase))
             dye = dye.lerp(self.brass, smooth(.46, 1.36, spot)*smooth(-.6, -.05, v)*.85)
@@ -175,12 +201,13 @@ class Animal:
     def torso(self):
         part = self.part("Body")
         rings = []
-        steps = self.end*8
+        density, sides = (6,32) if self.raptor else (8,44) if self.spino or self.bronto else (8,56)
+        steps = self.end*density
         for i in range(steps+1):
             row = []
-            t = i/8
-            for j in range(56):
-                p, _, dye = self.hide(t, tau*j/56)
+            t = i/density
+            for j in range(sides):
+                p, _, dye = self.hide(t, tau*j/sides)
                 row.append((p, dye, t/20))
             rings.append(row)
         # Round the tail tip and continue the hide into the skull socket.
@@ -195,20 +222,28 @@ class Animal:
                 rings.insert(0, ring)
         part.loft(rings)
 
+        if self.raptor:
+            self.feathers(part)
+            return
+        if self.spino:
+            self.sail(part)
+
         # Embedded keratin scutes. Each follows the same vertebra as its base.
         for i in range(4, steps-5, 2):
-            t = i/8
+            t = i/density
             width = spline(self.body, t)[2]
             p, n, dye = self.hide(t, 0)
             size = min(width*.23, (self.hide(t+.25, 0)[0]-p).length*.65)
             height = size*(1.47 if self.giant else .86 if self.duck else .57)*(.96+.14*sin(i*1.9))
+            if self.spino and 3 <= t <= 11:
+                continue
             point = n*height
             tint = dye.lerp(self.brass, .38 if self.duck or self.giant else .16)
             part.pipe([(p - n*size*.43, .58*size, .88*size, dye*.66, t/20),
                        (p, .71*size, size, dye, t/20),
                        (p + point*.64, .31*size, .68*size, tint, t/20),
                        (p + point, .084*size, .18*size, tint*1.24, t/20)], 8)
-            if width < .26:
+            if width < .26 or (self.bronto and i%4):
                 continue
             for side in (-1, 1):
                 # Two staggered rows of pebble scales below the spine.
@@ -223,6 +258,61 @@ class Animal:
                     part.pipe([(p - n*r*.55, .84*r, 1.32*r, dye*.68, u/20),
                                (p + n*r*.068, .78*r, 1.14*r, tint, u/20),
                                (p + n*r*.35, .39*r, .64*r, tint*1.1, u/20)], 6)
+
+    def sail(self, part):
+        # Soft tissue stretched over the spines. The leading edge slopes
+        # down the neck and the trailing edge flexes with the tail.
+        ochre, rust, scarlet = map(pigment, (0xffb54c, 0x973829, 0xe26529))
+        rings = []
+        for i in range(81):
+            t, top = spline(self.ridge, i/10)
+            p, _, base = self.hide(t, 0)
+            # Keep the sail's base buried inside the dorsal muscles.
+            y = p.y-.18
+            top = max(top, y+.21)
+            rib = cos(i*tau/4)
+            row = []
+            for j in range(32):
+                a = tau*j/32
+                u = .5+.5*cos(a)
+                h = y + u*(top-y-.047*(1-rib))
+                z = p.z - .14*u*(top-y)
+                x = sin(a)*(.056+.046*(1-u)+.019*rib)
+                r = sin(2.1*t + 4.1*u + sin(1.6*t))
+                dye = base.lerp(rust, smooth(.06,.38,u))
+                dye = dye.lerp(scarlet, smooth(.19,.54,u)*.87)
+                dye = dye.lerp(ochre, .86*smooth(.24,.98,r)*smooth(.07,.37,u))
+                dye = dye.lerp(self.stripe, smooth(.87,.96,u))
+                dye = dye.lerp(ochre, .84*bump((u-.81+.04*r)/.043))
+                row.append(((x,h,z), dye*(.89 + .13*rib + .08*sin(i*.8)), t/20))
+            rings.append(row)
+        part.loft(rings)
+
+    def plume(self, part, a, b, span, lateral, weight=1, amber=False):
+        # Overlapping vanes narrow to a barb with a warm band before the tip.
+        bronze = self.brass if amber else self.cream
+        rows = [(.0,.28,self.back), (.42,.99,self.flank), (.68,.87,self.back),
+                (.76,.79,bronze), (.85,.62,self.stripe), (1,.05,self.back)]
+        axis = (b-a).normalized()
+        curve = axis.cross(lateral).normalized()
+        part.pipe([(a.lerp(b,t)+curve*(span*.82*sin(t*3.14)), span*w, span*w*.21, colour, weight)
+                   for t,w,colour in rows], 6, lateral)
+
+    def feathers(self, part):
+        for side in (-1,1):
+            # Tail fan and overlapping secondary coverts.
+            for j in range(8):
+                t = .17 + j*.29
+                z, y, width, depth = spline(self.body, t)
+                a = V((side*width*.53, y+.04*depth, z))
+                b = a + V((side*(.04+.016*j), -.036, -.302+.012*j))
+                self.plume(part, a, b, .062, X, t/20, j%3 == 0)
+            for j in range(14):
+                t = 5.2 + j*.38
+                p, n, _ = self.hide(t, .64*side)
+                vane = .065 + .025*cos(t*3.2)
+                tip = p + n*vane + V((.02*side,.045*sin(t*3.8),-.19))
+                self.plume(part, p-.045*n, tip, .057, V((.71*side,-.69,0)), t/20, j%5 == 0)
 
     def leg(self, name, side, leg, fore):
         width, hy, hz, ky, kz, ay, az, r = leg
@@ -288,7 +378,7 @@ class Animal:
 
         # Horizontal cross-sections retain volume at the swinging joints. Give
         # the predator and duckbill a heavier thigh and a pronounced backward hock.
-        bulk = 1.24 if self.rex or (self.duck and not fore) else 1.07
+        bulk = 1.24 if self.biped or (self.duck and not fore) else 1.07
         segment("Hip", [
             (hy+.76*r, hz, .14, .19),
             (hy+.58*r, hz, .61, .77),
@@ -300,7 +390,7 @@ class Animal:
             (ky-.32*r, kz, .54, .57),
             (ky-.55*r, kz, .18, .21),
         ])
-        hock = kz*.44 + az*.56 - r*(.89 if self.rex else .18 if fore else .48)
+        hock = kz*.44 + az*.56 - r*(.89 if self.biped else .18 if fore else .48)
         segment("Knee", [
             (ky+.48*r, kz, .19, .23),
             (ky+.25*r, kz, .53, .56),
@@ -325,8 +415,16 @@ class Animal:
         # Spread the three weight-bearing toes. Long knuckles and downward
         # curving talons on the predator, short broad nails on the grazers.
         for digit in (-1, 0, 1):
-            length = r*((1.59 if self.rex else 1.09) - .16*abs(digit))
-            spread = digit*r*(.72 if self.rex else .59)
+            if self.raptor and digit == -side:
+                # Raised inside toe with a separate curved sickle profile.
+                foot.pipe([(V((x-side*dx, y, az+z)), w, w*1.2, dye, 1)
+                           for dx,y,z,w,dye in [(.05,.08,.03,.054,self.back),
+                              (.098,.094,.139,.061,self.flank), (.128,.203,.17,.046,self.flank),
+                              (.134,.244,.222,.036,self.horn), (.141,.239,.284,.028,self.horn),
+                              (.15,.21,.341,.019,self.horn), (.16,.13,.382,.003,self.edge)]], 9)
+                continue
+            length = r*((1.59 if self.biped else 1.09) - .16*abs(digit))
+            spread = digit*r*(.72 if self.biped else .59)
             toe = []
             for t, y, w, d in [(.07,.65,.22,.51), (.3,.65,.29,.67), (.47,.56,.255,.57),
                                (.53,.55,.23,.51), (.63,.58,.255,.59), (.74,.54,.22,.48),
@@ -339,7 +437,7 @@ class Animal:
             nail = []
             for t, y, w, d, shine in [(.70,.51,.19,.39,.05), (.8,.57,.21,.47,.28),
                                       (.91,.43,.16,.39,.47), (1,.16,.02,.091,.74)]:
-                if not self.rex:
+                if not self.biped:
                     w, y, d = max(w, .138), max(.36, y), max(.29, d)
                 nail.append([((x + spread*(.27+t) + w*r*sin(a), (y+d*cos(a))*ay, az+t*length),
                               self.horn.lerp(self.edge, shine*(.58+.31*cos(a)+.08*sin(5*a))), 1)
@@ -350,6 +448,47 @@ class Animal:
                        for dx, y, dz, w, colour in [(.17,.58,-.21,.11,self.back),
                                                    (.26,.47,-.32,.075,self.horn),
                                                    (.31,.33,-.36,.01,self.edge)]], 10)
+
+    def forelimb(self, name, side):
+        arm = self.part(name)
+        shoulder, elbow, wrist = [V((x*side,y,z)) for x,y,z,w in self.arm_path]
+        a, b, c = [p[3] for p in self.arm_path]
+        arm.pipe([(p, w, 1.12*w, dye, 1)
+                  for p,w,dye in [
+                    (shoulder.lerp(elbow,-.11),a*.37,self.back), (shoulder,a,self.flank),
+                    (shoulder.lerp(elbow,.28),a*1.1,self.flank),
+                    (shoulder.lerp(elbow,.58),b*.92,self.flank),
+                    (elbow,b*.86,self.back), (elbow.lerp(wrist,.43),b*.94,self.flank),
+                    (elbow.lerp(wrist,.77),c*.74,self.flank),
+                    (wrist,c,self.back), (wrist+V((0,-.32*c,c)),c*.7,self.back)]], 12)
+        for digit in (-1,0,1):
+            reach = c*(1.12 if self.raptor else 1.32)*(1-.18*abs(digit))
+            arm.pipe([(wrist+V((side*digit*dx*c,-dy*reach,dz*reach)),w*c,w*1.11*c,tint,1)
+                      for dx,dy,dz,w,tint in [(.3,.06,.34,.32,self.back), (.6,.4,.97,.39,self.flank),
+                                           (.8,.76,1.37,.31,self.back), (.91,.9,1.75,.31,self.horn),
+                                           (.98,1.27,2.06,.23,self.horn), (1,1.79,2.17,.17,self.horn),
+                                           (1.04,2.37,2.01,.034,self.edge)]], 8)
+        if self.spino:
+            # A paired row of pale elbow scutes breaks up the broad forearm.
+            for j in range(6):
+                t = .27+.1*j
+                p = shoulder.lerp(elbow,t)
+                width = (1-t)*a + t*b
+                u = .087-.006*j
+                p.x += (.97-.19*t)*side*width
+                p.z += (-1)**j*.066
+                arm.pipe([(p-X*side*u, u, u*1.27, self.back, 1),
+                          (p, u, u*1.23, self.flank, 1),
+                          (p+X*side*.066, .34*u, .4*u, self.cream, 1)], 7, V((0,1,0)))
+        if self.raptor:
+            for j in range(11):
+                root = elbow.lerp(wrist,.21 + .068*j)
+                tip = root+V((side*(.29+.06*sin(j*.6)), -.19-.015*j, -.53+.031*j))
+                self.plume(arm, root, tip, .061, V((-.1,-1,.63)), 1, j%3 == 0)
+            for j in range(6):
+                root = shoulder.lerp(elbow,.32+.12*j)
+                tip = root+V((side*.22,-.07,-.36))
+                self.plume(arm, root, tip, .067, V((.47*side,-1,0)), 1, True)
 
     def arm(self, name, side):
         arm = self.part(name)

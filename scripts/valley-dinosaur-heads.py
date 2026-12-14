@@ -136,7 +136,7 @@ contour = [(0, .042), (.4, .035), (.62, .014), (.74, 0), (.84, .004),
            (.55, .97), (.38, .995), (.2, 1), (0, 1)]
 
 
-def profile(part, sections, colors, bill=None):
+def profile(part, sections, colors, bill=None, compact=False):
     """Stations along the muzzle: z, half-width, gum height, crown (or chin)."""
     back, flank, belly, band = colors
     lower = sections[0][3] < sections[0][2]
@@ -146,6 +146,7 @@ def profile(part, sections, colors, bill=None):
     middle = (base+crown)*.5
     sections = sections + [(tip+.19*w, w*.18, middle+.34*(base-middle), middle+.34*(crown-middle))]
     rings = []
+    curve = contour[::2] if compact else contour
     for i, current in enumerate(sections):
         stations = [current]
         if i+1 < len(sections):
@@ -153,7 +154,9 @@ def profile(part, sections, colors, bill=None):
             stations.append([(9*(v+w)-u-x)/16 for u, v, w, x in zip(a, b, c, d)])
         for z, width, base, crown in stations:
             row = []
-            for j, (w, h) in enumerate(contour):
+            for j, (w, h) in enumerate(curve):
+                if compact:
+                    j *= 2
                 dye = blend(flank, belly if lower else back, h*1.65-.26)
                 mark = cos(z*.016 + 4*h + .25*sin(h*13))
                 if not lower:
@@ -250,22 +253,27 @@ def scute(part, center, normal, a, b, dye):
                                         (a, b, 0, dye), (.54*a, .57*b, b*.47, rgb(dye)*1.27)], 6, .13)
 
 
+def sample(sections, z):
+    k = next(j for j in range(1, len(sections)) if sections[j][0] >= z)
+    a, b = sections[k-1:k+1]
+    width, base, crown = [u+(v-u)*(z-a[0])/(b[0]-a[0]) for u, v in zip(a[1:], b[1:])]
+    return width, base, crown, (a[1]-b[1])/(b[0]-a[0])
+
+
 def scales(part, sections, colors, start, end, count, seed):
     """Scatter irregular rows of overlapping scales along the actual cheek."""
     back, flank, belly, _ = colors
     rand = Random(seed)
     for i in range(count):
         z = start + (end-start)*(i+rand.uniform(-.1, .1))/count
-        k = next(j for j in range(1, len(sections)) if sections[j][0] >= z)
-        a, b = sections[k-1:k+1]
-        x, y0, y1 = [u+(v-u)*(z-a[0])/(b[0]-a[0]) for u, v in zip(a[1:], b[1:])]
+        x, y0, y1, slope = sample(sections, z)
         for j in range(3):
             h = .15+j*.113 + rand.uniform(-.035, .035)
             r = rand.uniform(.48, .93)*(end-start)/count/2
             dye = blend(flank, belly if (j == 0 and i%4 == 0) else back, rand.uniform(.11, .56))
             for s in sides:
                 scute(part, (s*x*(.991 if j == 0 else 1.008), y0+(y1-y0)*h, z+j*11),
-                      (s, 0, (a[1]-b[1])/(b[0]-a[0])), r, .71*r, dye)
+                      (s, 0, slope), r, .71*r, dye)
 
 
 def tyrannosaurus(skull, jaw):
@@ -509,8 +517,212 @@ def parasaurolophus(skull, jaw):
                       blend(light, flank, (z+1400)/1750)) for z, y, w, h in crest[1:]], 9)
 
 
+def brontosaurus(skull, jaw):
+    colors = ('244157', '548593', 'e3c990', '183244')
+    back, flank, light, band = colors
+    # Squared browsing muzzle, broad under the nose. Keep the forehead
+    # sloping to distinguish this giant from the high-domed Brachiosaurus.
+    upper = [(-420, 219, -207, 141), (-303, 396, -349, 369), (-119, 489, -372, 506),
+             (104, 505, -330, 578), (324, 493, -203, 594), (528, 443, -136, 567),
+             (701, 393, -133, 516), (846, 361, -147, 402), (972, 342, -202, 255),
+             (1131, 359, -291, 128), (1269, 402, -372, 32), (1412, 385, -441, -46),
+             (1490, 313, -459, -102), (1532, 196, -443, -166), (1551, 69, -398, -231)]
+    lower = [(-82, 212, -187, -327), (119, 408, -162, -488), (331, 430, -116, -525),
+             (552, 364, -131, -447), (783, 284, -140, -392), (967, 260, -203, -431),
+             (1137, 280, -314, -502), (1308, 339, -391, -595), (1400, 325, -444, -655),
+             (1474, 222, -464, -637), (1504, 101, -486, -608)]
+    profile(skull, upper, colors)
+    profile(jaw, lower, colors)
+    eyes(skull, (461, 207, 450), .28, colors, .95)
+    nostrils(skull, (347, 18, 1087), (1, .34, -.07), colors, 1.03)
+    scales(skull, upper, colors, 693, 1432, 9, 82)
+    scales(jaw, lower, colors, 312, 1347, 11, 69)
+    for s in sides:
+        # Pale broken bands around the cheek and a line of broad scutes
+        # running over the crown to meet the stripes on the nape.
+        skull.sweep([(s*441, 23, -79, 21, back), (s*491, -65, 109, 37, light),
+                     (s*485, -66, 276, 40, light), (s*461, -24, 424, 22, flank),
+                     (s*420, 18, 556, 11, back)], 8)
+        skull.sweep([(s*342, 394, -97, 42, band), (s*364, 497, 129, 76, back),
+                     (s*336, 523, 346, 68, flank), (s*295, 496, 551, 41, light),
+                     (s*233, 438, 732, 21, back)])
+        for i in range(7):
+            a = .56*i
+            x, y, z = 414-13*i, 354+41*sin(a*1.23), 606+58*i
+            scute(skull, (s*x, y-45*i, z), (s, .43, .17), 42, 30,
+                  blend(light, flank, .35+.25*sin(a)))
+        for i in range(6):
+            z = 1150+54*i
+            skull.sweep([(s*287, -255-22*i, z, 22, bone), (s*289, -315-20*i, z, 25, ivory),
+                         (s*267, -363-18*i, z, 15, 'f0d9aa')], 6)
+    for i in range(5):
+        scute(skull, (0, 583-9*i, 235+103*i), (.05, 1, .1), 68, 87,
+              blend(back, light, .13+.08*i))
+
+
+def teeth(part, arc, up, hooked=False):
+    """Interlocking conical and recurved teeth with a shared gum ridge."""
+    for s in sides:
+        part.sweep([(s*x, y-up*11, z, 21, gum) for x, y, z, length in arc], 6)
+        for x, y, z, length in arc:
+            r = min(36, length*.21+5)
+            curve = .24 if hooked else .05
+            part.sweep([(s*x, y-16*up, z, r, '945745'),
+                        (s*x, y+13*up, z, r*.97, bone),
+                        (s*x*.98, y+up*.58*length, z+6, r*.66, ivory),
+                        (s*x*.91, y+up*length, z-curve*length, 2, 'fffaec')],
+                       6 if hooked else 8)
+
+
+def velociraptor(skull, jaw):
+    colors = ('203947', '487886', 'e6b265', '2b2226')
+    back, flank, light, band = colors
+    # A narrow, upturned bill with an abrupt step behind the eyes. The
+    # pack shares the same shape and uses fewer sections than giants.
+    upper = [(-392, 167, -99, 161), (-234, 349, -264, 346), (17, 448, -301, 496),
+             (222, 445, -252, 533), (403, 405, -164, 502), (552, 319, -117, 411),
+             (729, 265, -131, 293), (908, 225, -151, 226), (1123, 196, -160, 171),
+             (1304, 199, -148, 149), (1510, 192, -99, 159), (1626, 141, -65, 114),
+             (1665, 61, -40, 71)]
+    lower = [(-84, 207, -83, -268), (118, 373, -78, -398), (321, 340, -67, -398),
+             (551, 254, -97, -314), (773, 185, -134, -321), (988, 164, -161, -329),
+             (1172, 145, -147, -303), (1352, 136, -124, -267), (1514, 149, -88, -225),
+             (1583, 110, -77, -179), (1615, 64, -56, -143)]
+    profile(skull, upper, colors, compact=True)
+    profile(jaw, lower, colors, compact=True)
+    eyes(skull, (391, 189, 418), .61, colors, 1.14, True)
+    nostrils(skull, (183, 56, 1337), (1, .25, .05), colors, .77)
+    teeth(skull, [(191, -128, 729, 97), (172, -143, 825, 124), (166, -152, 931, 115),
+                  (148, -157, 1038, 106), (146, -158, 1144, 128), (149, -152, 1259, 118),
+                  (147, -137, 1361, 136), (140, -106, 1469, 115), (121, -90, 1559, 107),
+                  (71, -71, 1617, 87), (24, -68, 1626, 75)], -1, True)
+    teeth(jaw, [(145, -133, 770, 72), (130, -143, 872, 76), (119, -153, 978, 88),
+                (108, -151, 1083, 75), (109, -146, 1194, 85), (105, -135, 1306, 78),
+                (107, -112, 1418, 86), (104, -88, 1525, 76), (49, -80, 1564, 62)], 1, True)
+    jaw.sweep([(0, -132, 309, 119, throat), (0, -124, 560, 157, palate),
+               (0, -154, 882, 120, 'c3665a'), (0, -154, 1174, 85, gum),
+               (0, -120, 1401, 39, 'dd7770')], 9, .48)
+
+    # Individual tapered hackles sweep back from the eyes and overlap the
+    # throat plumage. Painted tips make the face readable against dark ferns.
+    rust = 'b64528'
+    # Flattened vanes, a raised shaft and the wing's pale bar.
+    def quill(root, tip, side, crest):
+        across = Vector((1, 0, 0) if crest else (0, 1, 0))
+        normal = Vector((0, 1, 0) if crest else (side, 0, 0))
+        rings = []
+        for t, width, dye in [(0, 55, back), (.29, 105, flank), (.51, 96, back), (.69, 81, rust),
+                              (.755, 72, light), (.835, 55, band), (1, 5, rust)]:
+            center = Vector(root).lerp(Vector(tip), t) + normal*(52*sin(t*pi))
+            row = []
+            for h, d in [(0, -.29), (-1, 0), (-.14, .27), (0, .42), (.14, .27), (1, 0)]:
+                p = center + width*(h*across + d*normal)
+                p.z -= 48*abs(h)*sin(pi*t)
+                row.append((p, blend(dye, light, .26 if d > .3 else 0)))
+            rings.append(row)
+        skull.skin(rings)
+
+    for s in sides:
+        for i in range(6):
+            q = i/5
+            x, y, z = s*(345+62*sin(q*pi)), 320-491*q, 305-148*q
+            quill((x*.82, y, z), (s*(542+32*sin(i)), y+123-297*q, z-765+153*q), s, False)
+        for i in range(4):
+            x = s*(51+80*i)
+            y = 448-41*i
+            z = 413-23*i
+            quill((x, y-27, z), (x*1.62, y+232, z-945+i*65), s, True)
+        skull.sweep([(s*188, 376, 496, 76, band), (s*251, 321, 642, 67, rust),
+                     (s*193, 216, 780, 57, light), (s*170, 142, 923, 27, rust),
+                     (s*148, 120, 1034, 11, back)], 8)
+        for i in range(7):
+            scute(skull, (s*(238-12*i), -52-8*i, 834+78*i), (s, .05, .11),
+                  46, 32, blend(light, flank, .36+.27*sin(i)))
+
+
+def spinosaurus(skull, jaw):
+    colors = ('283d35', '608263', 'e0c180', '162931')
+    back, flank, light, band = colors
+    # A swollen rosette at the end of a low, crocodile-like muzzle. The
+    # outward curve releases the long lower canines when the jaw closes.
+    upper = [(-420, 162, -182, 236), (-311, 341, -297, 399), (-121, 452, -336, 495),
+             (54, 489, -298, 530), (262, 478, -249, 541), (436, 429, -153, 501),
+             (594, 374, -128, 441), (764, 326, -131, 399), (941, 291, -152, 331),
+             (1094, 259, -167, 284), (1311, 228, -159, 233), (1524, 211, -126, 194),
+             (1725, 199, -99, 169), (1889, 193, -86, 153), (2018, 235, -141, 164),
+             (2164, 292, -206, 191), (2261, 265, -228, 166), (2336, 186, -199, 111),
+             (2373, 66, -131, 53)]
+    lower = [(-111, 167, -115, -283), (89, 357, -82, -427), (254, 394, -77, -459),
+             (431, 351, -91, -441), (609, 282, -119, -379), (809, 229, -143, -321),
+             (1068, 198, -169, -328), (1328, 176, -164, -337), (1562, 166, -109, -309),
+             (1744, 172, -72, -262), (1899, 195, -93, -281), (2058, 218, -151, -347),
+             (2180, 207, -203, -372), (2267, 175, -241, -356), (2311, 76, -214, -314)]
+    profile(skull, upper, colors)
+    profile(jaw, lower, colors)
+    eyes(skull, (433, 216, 414), .37, colors, .94, True)
+    nostrils(skull, (235, 131, 1164), (1, .38, .18), colors, .83)
+    scales(skull, upper, colors, 655, 1095, 6, 43)
+    scales(skull, upper, colors, 1304, 2236, 12, 23)
+    scales(jaw, lower, colors, 527, 2151, 16, 21)
+    teeth(skull, [(268, -126, 620, 131), (235, -130, 744, 129), (222, -144, 866, 115),
+                  (199, -155, 976, 97), (186, -165, 1087, 89), (177, -166, 1197, 101),
+                  (168, -161, 1306, 123), (162, -145, 1410, 97), (157, -129, 1519, 106),
+                  (148, -114, 1636, 84), (174, -148, 2034, 156), (217, -188, 2138, 227),
+                  (202, -217, 2228, 175), (140, -209, 2307, 146), (89, -192, 2340, 114),
+                  (29, -183, 2349, 92)], -1)
+    teeth(jaw, [(191, -127, 689, 91), (168, -142, 806, 98), (156, -155, 922, 81),
+                (151, -166, 1035, 91), (138, -166, 1146, 83), (133, -165, 1254, 67),
+                (133, -154, 1361, 83), (126, -134, 1464, 71), (122, -109, 1576, 107),
+                (141, -81, 1691, 151), (178, -78, 1808, 179), (176, -98, 1921, 133),
+                (163, -142, 2015, 109), (137, -181, 2091, 92), (126, -205, 2176, 91),
+                (97, -229, 2263, 84), (36, -226, 2291, 71)], 1)
+
+    # Flame-coloured median crest, with a translucent-looking pale rim and
+    # dark radial fluting that continues the pattern of the dorsal sail.
+    crest = [(113, 109, 421, 551), (284, 126, 463, 625), (407, 104, 445, 664),
+             (503, 95, 384, 707), (632, 74, 369, 748), (741, 68, 333, 689),
+             (840, 71, 319, 588), (986, 84, 231, 454), (1162, 61, 216, 347),
+             (1379, 53, 156, 259), (1598, 31, 146, 192)]
+    rings = []
+    for i, (z, w, base, crown) in enumerate(crest):
+        row = []
+        for j in range(20):
+            a = tau*j/20
+            h = .5+.5*sin(a)
+            color = blend(back, 'ef6227', h*1.7-.3)
+            color = blend(color, 'ffe19e', h*9-7.9)
+            color = blend(color, band, .43*(i%2)*max(0, 1-(h-.66)**2*15))
+            row.append(((w*cos(a), base+h*(crown-base), z), color))
+        rings.append(row)
+    skull.skin(rings)
+    for s in sides:
+        skull.sweep([(s*328, 329, -168, 38, back), (s*357, 383, -7, 76, band),
+                     (s*350, 481, 134, 81, back), (s*347, 502, 329, 58, flank),
+                     (s*301, 427, 499, 43, 'cf602b'), (s*205, 347, 754, 29, light)], 10)
+        skull.sweep([(s*382, -158, 32, 43, band), (s*448, -132, 137, 65, flank),
+                     (s*461, -69, 295, 56, back), (s*421, -26, 452, 51, band),
+                     (s*342, 81, 697, 31, 'd28237'), (s*296, 108, 836, 9, light)], 9)
+        for i in range(10):
+            z = 1380+89*i
+            w, base, crown, _ = sample(upper, z)
+            scute(skull, (s*.45*w, crown-.031*(crown-base), z), (.27*s, 1, .1),
+                  56, 38, blend(back, flank, .53+.35*sin(i)))
+    jaw.sweep([(0, -137, 260, 117, throat), (0, -109, 432, 223, palate),
+               (0, -138, 715, 181, 'a44b50'), (0, -175, 1039, 124, gum),
+               (0, -155, 1353, 103, 'b45360'), (0, -96, 1587, 101, gum),
+               (0, -89, 1772, 90, 'c75d60'), (0, -137, 1914, 45, gum)], 16, .38)
+    for i in range(9):
+        z = 711+155*i
+        x = 191-12*i
+        y = sample(upper, z+28)[1]+3
+        skull.sweep([(-x, y+11, z, 8, throat), (0, y-2, z+66, 18, gum),
+                     (x, y+11, z, 8, throat)], 7)
+
+
 for sculpt, bind in [(tyrannosaurus, (4, 3.04, 1)), (triceratops, (1.96, 2.53, 1)),
-                     (parasaurolophus, (3.3, 2.56, .79)), (brachiosaurus, (10.32, 5.02, .88))]:
+                     (parasaurolophus, (3.3, 2.56, .79)), (brachiosaurus, (10.32, 5.02, .88)),
+                     (brontosaurus, (15.25, 8.25, 1.16)), (velociraptor, (1.46, 1.05, .36)),
+                     (spinosaurus, (3.25, 3.68, 1))]:
     parts = [Bone(f'{sculpt.__name__}_{joint}', bind) for joint in ('Skull', 'Mandible')]
     sculpt(*parts)
     bake(parts)

@@ -23,7 +23,7 @@ import {
 import { nearbyService } from './Outpost.jsx';
 import { nearbyExhibits } from './displays.js';
 import { Giant, Warning, escapePoint } from './DinoLog.jsx';
-import { dinosaurs, nearbyHide, predator } from '../../../server/valley/dinosaurField.js';
+import { dinosaurs, nearbyHide, isPredator, pursuer } from '../../../server/valley/dinosaurField.js';
 import { DrillHud } from './Training.jsx';
 import { practiceCommands } from '../../../server/valley/training.js';
 import { useCaseFilm, CaseCaption } from './Casebook.jsx';
@@ -243,7 +243,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const state = useRef();
   const current = s && info(s, selection);
   const { me, pet, target, hunt, near, main, label } = current || {};
-  const pursued = s?.dinosaurs?.find((d) => d.targeting);
+  const pursued = pursuer(s?.dinosaurs);
   const visitor =
     pursued ||
     (!hunt &&
@@ -253,7 +253,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         ?.filter((d) => d.fade > 0.2 && distance(d, me) < 115)
         .sort((a, b) => distance(a, me) - distance(b, me))[0]);
   const watchingDino = visitor && (pursued || !target);
-  const shelter = (pursued || visitor?.species === predator) && nearbyHide(me);
+  const shelter = (pursued || isPredator(visitor?.species)) && nearbyHide(me);
   const pool = me?.swimming && diveSite(me);
   const newFossil = pool && !s.home.diveLog?.includes(pool.id);
   const recordable = newFossil && atFossil(me, pool);
@@ -424,7 +424,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     }
     if (action === 'look' && visitor) {
       cam.yaw = Math.atan2(visitor.x - me.x, me.z - visitor.z);
-      cam.pitch = visitor.species === 'brachiosaurus' ? 0.02 : 0.13;
+      // Raise the view for a treetop grazer and look over the helmet at a low pack.
+      if (visitor.species === 'brontosaurus') cam.pitch = -Math.atan2(6.5, distance(me, visitor) + cam.distance);
+      else if (visitor.pack) cam.pitch = 0.34;
+      else cam.pitch = visitor.species === 'brachiosaurus' ? 0.02 : 0.13;
       return;
     }
     if (action === 'sneak') {
@@ -1157,7 +1160,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (watcher && options.alerts && 'Stalked · ' + bearing(me, watcher) + ' · Sneak away or break sight') ||
                   (shelter && (me.sneaking ? 'Hidden in gold ferns' : 'Sneak here to hide')) ||
                   s.notice ||
-                  (visitor?.species === predator && visitor.mode !== 'leave' && 'T. rex nearby · Stay quiet') ||
+                  (isPredator(visitor?.species) && visitor.mode !== 'leave' && 'Predator nearby · Stay quiet') ||
+                  (me.running && (s.acid || s.haul.length > 0) && 'Your pack rattles · Walk to avoid predators') ||
                   (watchingDino &&
                     !s.home.dinosaurLog?.includes(visitor.species) &&
                     'Watch from within 80 m to log a sighting') ||

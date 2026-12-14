@@ -890,7 +890,7 @@ export class World {
     if (p.swimming && ['attack', 'contest', 'use', 'capture', 'tag', 'bait'].includes(m.act))
       return note('Swim to the shallows first.');
     if ((m.act === 'attack' || m.act === 'contest') && this.dinosaurs.hunting(p))
-      return note('Lose the T. rex first!');
+      return note('Lose the predator first!');
     if (!b.hp) return note('Carry your partner home.');
     const q = Object.hasOwn(this.players, m.id) ? this.players[m.id] : null;
     if (m.act === 'duel' || m.act === 'accept') return this.duel(p, q, m.act === 'accept');
@@ -1028,7 +1028,7 @@ export class World {
         id: randomUUID(),
       });
       this.retire(w);
-      return note('Caught ' + species[w.species].name + '! Get it back to camp.');
+      return note('Caught ' + species[w.species].name + '! Walk it home. Running rattles the jar.');
     }
     if (m.act === 'scan' && !(timers.scan > t)) {
       const ash = this.sky.volcanic > 0.34;
@@ -1051,7 +1051,7 @@ export class World {
         if (p.acid) return note('One canister. Get it to camp.');
         p.acid = { value: acidCart.value };
         Object.assign(n, seep(n.area, this.doc.nodes), { until: t + 20 * 60 });
-        note('First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Get to camp.');
+        note('First Acid · $' + p.acid.value.toLocaleString('en-US') + ' at risk. Run and predators hear the canister.');
       } else if (n.kind === 'sign') {
         const id = n.speciesId;
         h.trails[id] = (h.trails[id] || 0) + 1;
@@ -1362,7 +1362,10 @@ export class World {
       const partnerHit = hit * (1 + 0.025 * extraLevels(s, fieldLevel(w, p.partner)));
       for (const a of [p, p.partner]) {
         if (!a.hp || a.guard > 0 || a.dodge > 0 || !insideStrike(aim, a) || !clearLine(w, a, this.sky.sea)) continue;
-        const damage = a === p ? hit : partnerHit * (1 - (a.armor || 0) * 0.04);
+        // Sealing an animal repeatedly makes the next counter more dangerous.
+        // The walking boot keeps its teaching hit, even at night.
+        const counter = w.boot || !w.seals ? 0 : 4 * w.seals + (this.sky.night ? 4 : 0);
+        const damage = a === p ? hit + counter : partnerHit * (1 - (a.armor || 0) * 0.04);
         a.hp = Math.max(0, a.hp - Math.round(damage));
         a.hurt = 0.36;
         if (s.pattern === 'venom') p.poison = t + 3;
@@ -1630,15 +1633,21 @@ export class World {
     this.dinosaurs.tick(
       players.filter((p) => this.players[p.id] === p), this.t, STEP, this.sky.sea,
       (p) => this.profile(p),
-      (p, attacker) => {
+      (p, attacker, animal) => {
+        const cause = animal === 'velociraptor' ? 'raptor' : animal === 'spinosaurus' ? 'spino' : 'rex';
         p.hp = 0;
-        this.leave(p, true, 'rex', attacker);
-        this.doc.rescues[p.id].lines[1] = 'I SENT YOU FOR BUGS. WHY IS THERE A TOOTH IN THE LIFT?';
+        this.leave(p, true, cause, attacker);
+        this.doc.rescues[p.id].lines[1] = {
+          rex: 'I SENT YOU FOR BUGS. WHY IS THERE A TOOTH IN THE LIFT?',
+          raptor: 'THREE OF THEM CLOCKED OUT ON YOUR CARD.',
+          spino: 'YOU LEFT THE LIFT FULL OF RIVER AGAIN.',
+        }[cause];
       },
       (p, message) => {
         say(p, message, this.t);
         this.dirty = true;
-      }
+      },
+      this.sky.night
     );
     this.visitor.tick(players, this.t, this.sky);
     for (const p of players) {

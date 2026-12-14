@@ -5,6 +5,8 @@ import './rescue.css';
 
 const captions = {
   rex: 'Swallowed by a T. rex',
+  raptor: 'Overrun by Velociraptors',
+  spino: 'Taken by Spinosaurus',
   shark: 'Dragged under by a shark',
   lava: 'Caught in the lava',
   venom: 'Overcome by venom',
@@ -17,7 +19,7 @@ const captions = {
 export function Rescue({ cause, onDone, live = false, still = reducedMotion() || preferences().still, children }) {
   const done = useRef();
   done.current = onDone;
-  const seconds = still ? 1.15 : !live ? 1.75 : cause === 'rex' ? 3.8 : 2.35;
+  const seconds = still ? 1.15 : !live ? 1.75 : { rex: 3.8, spino: 3.3, raptor: 2.9 }[cause] || 2.35;
   const finished = useRef(false);
   function finish() {
     if (finished.current) return;

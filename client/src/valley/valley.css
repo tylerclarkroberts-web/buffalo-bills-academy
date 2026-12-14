@@ -991,6 +991,11 @@
   color: #8ee3cd;
   font-size: 0.94em;
 }
+.ev-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .ev .ev-giant {
   display: grid;
   grid-template-columns: auto auto;

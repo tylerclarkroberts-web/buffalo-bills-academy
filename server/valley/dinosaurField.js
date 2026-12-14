@@ -14,13 +14,38 @@ export const dinosaurs = {
     pace: 1.9,
     note: 'Answered the shift whistle. Still waiting on a timecard.',
   },
+  brontosaurus: {
+    name: 'Brontosaurus',
+    pace: 1.42,
+    note: 'We were both here for the ferns. He took the top floor.',
+  },
+  velociraptor: {
+    name: 'Velociraptor',
+    pace: 3.6,
+    predator: true,
+    note: 'I kept an eye on the one in front of me. This used up both of my eyes.',
+  },
+  spinosaurus: {
+    name: 'Spinosaurus',
+    pace: 2.45,
+    predator: true,
+    note: 'The sail went upstream. I waited for the boat. There was no boat.',
+  },
   tyrannosaurus: {
+    predator: true,
     name: 'Tyrannosaurus rex',
     pace: 2.35,
     note: 'I counted the teeth twice. I would like to be transferred to payroll.',
   },
 };
 export const predator = 'tyrannosaurus';
+export const isPredator = (species) => !!dinosaurs[species]?.predator;
+
+// Only one pack member can commit to a pounce at a time. The HUD, Look
+// button and sound mix should all track that particular animal.
+export function pursuer(animals = []) {
+  return animals.find((a) => a.targeting && a.aim) || animals.find((a) => a.targeting);
+}
 export const shelterRadius = 2.45;
 export function validDinosaurLog(log) {
   return (

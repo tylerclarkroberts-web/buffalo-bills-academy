@@ -94,6 +94,19 @@ test('estuary nests start in wadeable water and the ripple marks an actual ambus
   }
 });
 
+test('a sealed animal hits the miner harder with each counter, especially after dark', () => {
+  for (const night of [false, true]) {
+    const { world, bug, p } = hunt('anomalocaris');
+    world.sky.night = night;
+    for (const seals of [0, 1, 2]) {
+      const before = p.hp;
+      Object.assign(bug, { seals, aim: { x: p.x, z: p.z, r: 1 } });
+      world.strike(bug, [p], species.anomalocaris);
+      assert.equal(before - p.hp, 31 + seals * 4 + (night && seals ? 4 : 0));
+    }
+  }
+});
+
 test('a contested tidal sweep hits each participant once, including the edge, leaving bystanders alone', () => {
   const { world, bug, p, join, until } = hunt('anomalocaris');
   const rival = join('rival'),
