@@ -68,9 +68,9 @@ export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Return with your first bug alone · 2 slots after that' },
-  { name: 'Field Station', bonus: 'Uncommon catches · tracker · 3 slots', count: 3, cost: [4, 2, 2, 1] },
-  { name: 'Research Outpost', bonus: 'Apex catches · forecast · 4 slots', count: 7, cost: [7, 6, 5, 4] },
-  { name: 'Permanent Problem', bonus: 'Anomaly receiver · timeproof seals', count: 12, cost: [8, 10, 9, 6] },
+  { name: 'Field Station', bonus: 'Uncommon catches · tracker · dressings (+25 HP) · 3 slots', count: 3, cost: [4, 2, 2, 1] },
+  { name: 'Research Outpost', bonus: 'Apex catches · forecast · venom cure (+40 HP) · 4 slots', count: 7, cost: [7, 6, 5, 4] },
+  { name: 'Permanent Problem', bonus: 'Anomaly receiver · timeproof seals · dressings also heal standing partners', count: 12, cost: [8, 10, 9, 6] },
 ];
 export const capacity = (tier) => Math.min(4, tier + 1);
 export const furniture = {

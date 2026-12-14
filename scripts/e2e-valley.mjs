@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
+import { individual } from '../server/valley/expedition.js';
+import { traces } from '../server/valley/traces.js';
 import { home } from '../server/valley/world.js';
 
 const { chromium } = createRequire(
@@ -98,6 +100,11 @@ async function play(width, height) {
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
     await shot('camp');
+    if (process.env.VALLEY_FIELD === '1') {
+      await fieldTrip({ p, page, click, phone, shot });
+      console.log(width + ' x ' + height + ' field trip passed');
+      return;
+    }
     if (!phone) {
       await click('[aria-label="Map"]');
       await page.waitForSelector('.ev-chart');
@@ -207,9 +214,9 @@ async function play(width, height) {
       await page.waitForSelector('.ev-page');
       await page.waitForSelector('.ev-research:has-text("No spare jars")');
       await shot('journal');
-      await click('.ev-how summary');
+      await click('.ev-how summary:has-text("How do I study")');
       await page.waitForSelector('.ev-how[open]:has-text("Sneak")');
-      await click('.ev-how summary');
+      await click('.ev-how summary:has-text("How do I study")');
       for (const item of ['jar', 'jar-mayo']) {
         assert.ok((await ctx.request.post(base + '/api/shop/buy', { data: { id: item } })).ok());
       }
@@ -599,6 +606,138 @@ async function play(width, height) {
     await ctx.close();
   }
 }
+// VALLEY_FIELD=1 exercises the longer research route with disposable profiles.
+// Move between sites on the server. All interactions go through real controls.
+async function fieldTrip({ p, page, click, phone, shot }) {
+  const h = world.profile(p());
+  const place = (x, z) => {
+    Object.assign(p(), { x, z, vx: 0, vz: 0, dodge: 0, speed: 0 });
+    Object.assign(p().partner, { x: x + 1, z });
+  };
+  const wait = (selector) => page.waitForSelector(selector, { timeout: 10000 });
+  const act = (name) => click('[data-act=' + name + ']');
+  const signal = (a) =>
+    phone ? act(a) : page.keyboard.press({ skill: 'q', guard: 'f', recall: 'r', dive: 'n', recordDive: 'e' }[a]);
+  h.tier = 2;
+  h.stock.fiber = h.stock.resin = 2;
+  h.dossier = 1;
+  Object.assign(h, {
+    book: ['darwinylus'],
+    display: 'darwinylus',
+    records: {
+      darwinylus: {
+        ...individual('darwinylus', 'trip'),
+        scale: 198,
+        giant: true,
+        cm: 147,
+        mark: 'Tiger bars',
+        discoverer: 'Scout',
+        area: 0,
+        location: 'Boot Marsh',
+        caught: Date.now(),
+      },
+    },
+  });
+  await act('camp');
+  await act('packDressing');
+  await until(() => p().dressing, 'packed field dressing');
+  await act('train');
+  for (let i = 0; i < 3; i++) {
+    await until(() => p().drill?.done === i, 'command ' + (i + 1));
+    const a = p().drill.act;
+    await wait('.ev-drill[data-open=true]:has-text("' + i + '/3") [data-act=' + a + ']:enabled');
+    await signal(a);
+    if (i === 0) await shot('practice');
+  }
+  await until(() => h.training?.[p().bornAt] === 1, 'trained partner');
+  const plot = world.snapshot(p()).plots.find((s) => s.id === p().id);
+  place(plot.x + 3.6, plot.z + 1.2);
+  await click('[data-act=main]:has-text("Bug card")');
+  await wait('[data-test=specimen]:has-text("Tiger bars")');
+  await sleep(350);
+  await shot('display');
+  await click('[data-test=fact-close]');
+  await act('journal');
+  await act('traces');
+  await click('[data-trace="0"]');
+  await until(() => h.waypoint?.x === traces[0].x, 'mark trace');
+  for (const site of traces.slice(0, 3)) {
+    place(site.x, site.z + 2);
+    await wait('[data-act=main]:has-text("Read trace")');
+    await wait('.ev-target:has-text("' + site.name + '")');
+    if (!site.area) {
+      await sleep(350);
+      await shot('footprints');
+    }
+    await act('main');
+    await until(() => h.traces?.includes(site.area), 'read trace');
+  }
+  p().hp = 50;
+  await act('menu');
+  await act('dress');
+  await until(() => !p().dressing && p().hp > 50, 'dressing healed miner');
+  place(0, 6);
+  await until(() => p().safe, 'return from traces');
+  await act('journal');
+  await act('traces');
+  for (const note of ['L', 'H', 'L']) await click('[data-tone=' + note + ']');
+  await wait('[data-test=first-manifest]');
+  await shot('radio');
+  await page.getByText(/^Dive log/).click();
+  await click('[data-pool=coil]');
+  await until(() => !!h.waypoint, 'mark dive');
+  p().timers.shark = world.t + 40;
+  place(-161, 283);
+  p().swimming = true;
+  await wait('[data-act=dive]');
+  await signal('dive');
+  await wait('[data-act=recordDive]');
+  await sleep(400);
+  await shot('reef');
+  await signal('recordDive');
+  await until(() => h.diveLog?.includes('coil'), 'record fossil');
+  await signal('dive');
+  await until(() => !p().diving, 'surface');
+  place(0, 6);
+  await until(() => p().safe, 'back from diving');
+  if (!phone) {
+    // Catch a north-to-south flight in daylight and look up from the camp road.
+    let slot = Math.ceil(world.t / 2400) * 10 + 4;
+    if (slot % 3 === 0) slot += 10;
+    const crossing = slot * 240 + 46 + ((slot * 17) % 83) + 46;
+    morning = (crossing - 5) * 1000 - Date.now();
+    await until(() => world.t > crossing - 5, 'wingbeats');
+    await page.keyboard.down('PageUp');
+    await sleep(800);
+    await page.keyboard.up('PageUp');
+    await until(() => world.t >= crossing - 2.7, 'overflight');
+    await shot('wingbeats');
+    // Put a night hunter at its regular den. Let it decide when to stalk
+    // and where to pounce, then get clear before it reaches the marked spot.
+    morning = (Math.ceil(world.t / 2400) * 2400 + 100) * 1000 - Date.now();
+    await until(() => world.sky.night, 'nightfall');
+    const hunter = world.wilds.find((w) => w.id === 'chimerarachne-0');
+    world.spawn(hunter);
+    place(94, 30);
+    const hp = p().hp;
+    await wait('.ev-toast:has-text("Stalked")');
+    await act('home');
+    await wait('.ev-toast:has-text("Pounce")');
+    await shot('night');
+    await page.keyboard.down('d');
+    await page.keyboard.press('Space');
+    await until(() => !hunter.aim, 'pounce resolved');
+    await page.keyboard.up('d');
+    assert.equal(p().hp, hp, 'escaped the pounce');
+    place(0, 6);
+    morning += 920000;
+    await until(() => p().safe && !world.sky.night, 'back from the night patrol');
+  }
+  await act('menu');
+  await page.getByText('Return to office', { exact: true }).click();
+  await until(() => !p(), 'exit playtest');
+}
+
 // Start a real desktop and touch session. Stage the field positions, first wild
 // strike and wounded partner, then issue every command through the HUD.
 async function playRivals() {

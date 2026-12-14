@@ -2,13 +2,17 @@ import * as T from 'three';
 import { height, blocked, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
 import { riverLife } from './riverLife.js';
+import { exhibitPositions } from './displays.js';
+import { diveScene } from './dive.js';
 import { sharkSchool } from './sharks.js';
 import { duration as sightingDuration } from '../../../server/valley/sightings.js';
 import { valleyFaun } from './faun.js';
 import { wildMeals } from './wildMeals.js';
+import { makeTerritories } from './territories.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { makeArrival } from './arrival.js';
+import { makeDeepTime } from './deepTime.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
@@ -78,7 +82,7 @@ function cutaway(scene, miner) {
 function indicators(scene, floor) {
   const pool = [];
   let count = 0;
-  function ring(x, z, radius, thickness, color, opacity = 1) {
+  function ring(x, z, radius, thickness, color, opacity = 1, bed = false) {
     let m = pool[count++];
     if (!m) {
       const geometry = new T.RingGeometry(0.5, 1, 48).rotateX(-PI / 2);
@@ -108,7 +112,7 @@ function indicators(scene, floor) {
         r = j < 49 ? max(0, radius - thickness) : radius;
       const px = x + r * cos(a),
         pz = z + r * sin(a);
-      pos.setXYZ(j, px, floor(px, pz) + 0.115, pz);
+      pos.setXYZ(j, px, (bed ? height : floor)(px, pz) + 0.115, pz);
     }
     pos.needsUpdate = true;
   }
@@ -236,10 +240,13 @@ export function createScene(canvas) {
   const land = makeLandscape(scene, atlas),
     fish = riverLife(scene),
     sharks = sharkSchool(scene),
+    underwater = diveScene(scene),
     visitor = valleyFaun(scene),
     meals = wildMeals(scene),
+    territories = makeTerritories(scene),
     camp = makeCamp(scene, atlas),
     mystery = makeMystery(scene),
+    deepTime = makeDeepTime(scene),
     marks = indicators(scene, floor),
     fx = effects(scene, floor),
     encounters = makeEncounters(scene, floor, marks, fx);
@@ -341,6 +348,7 @@ export function createScene(canvas) {
       p.style?.bugskin?.id,
       p.specimen?.scale,
       p.specimen?.mark,
+      p.specimen?.code,
       p.specimen?.tint,
     ].join('/');
     let a = actors.get(p.id);
@@ -411,7 +419,10 @@ export function createScene(canvas) {
       depth = max(0, level - bed);
     const surface = max(level, bed);
     if (a.y != null) point.y = max(surface, point.y + (a.y - point.y) * amount);
-    else if (miner) point.y = max(bed, level - 1.04);
+    else if (miner) {
+      a.sub = (a.sub || 0) + ((p.dive || 0) - (a.sub || 0)) * amount;
+      point.y = max(bed, level - 1.04 - a.sub);
+    }
     else if (kind === 'display') point.y = surface + 0.17;
     else point.y = a.airborne ? surface : max(level - (a.swimmer ? 0.35 : 0.23), bed);
     const altitude = a.y != null ? point.y - surface : 0;
@@ -433,7 +444,7 @@ export function createScene(canvas) {
     a.mesh.scale.setScalar(a.size);
     if (miner) a.pose(time, dt, a.velocity, p, reduced, slope, depth);
     else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined);
-    const wet = !carrier && !a.airborne && depth > 0.045;
+    const wet = !carrier && !a.airborne && !p.dive && depth > 0.045;
     if (wet && !reduced && (!a.wet || (a.velocity > 1 && a.nextSplash < time))) {
       ripple(point);
       a.nextSplash = time + (miner ? 0.32 : 0.57);
@@ -472,7 +483,7 @@ export function createScene(canvas) {
     a.ready = p.ready || 0;
     if (p.skill > 0) marks.ring(point.x, point.z, a.radius * 1.42, 0.13, 0xffa928);
     if (p.guard > 0 || p.dodge > 0) marks.ring(point.x, point.z, a.radius * 1.35, 0.15, 0x86ecff);
-    if (!self && kind !== 'display')
+    if (!self && (kind !== 'display' || distance(observer, p) <= 13))
       targets.set(p.id, {
         point,
         radius: a.radius,
@@ -537,6 +548,7 @@ export function createScene(canvas) {
       transform.updateMatrix();
       shadow.setMatrixAt(shadow.count++, transform.matrix);
     }
+    territories.begin(s, me, hideVisitors);
     meals.begin();
     if (!hideVisitors)
       for (const e of s.broods || []) {
@@ -560,6 +572,7 @@ export function createScene(canvas) {
       if (distance(me, raw) > (low ? 72 : 101) && !raw.boot && raw.id !== target) continue;
       const w = raw.interaction ? { ...raw, interaction: moment(raw.interaction) } : raw;
       const a = actor(w, 'wild', dt, reduced, false);
+      if (!hideVisitors) territories.warn(w, a, reduced);
       if (!hideVisitors && w.interaction && distance(me, w) < 43) meals.draw(w, a, sea, reduced);
       if (w.boot && !s.home?.book?.length && !s.haul?.length && distance(w, me) > 11) {
         const r = max(0.32, distance(w, me) * 0.011),
@@ -578,22 +591,20 @@ export function createScene(canvas) {
         marks.ring(w.x, w.z, a.radius * 1.45, w.ready ? 0.21 : 0.091, w.ready ? 0x5eff99 : 0x6becfa);
       }
     }
+    territories.end();
     meals.end();
     for (const h of s.plots) {
       if (!h.exhibits?.length || (distance(h, me) > (low ? 48 : 82) && h.id !== me.id)) continue;
-      const pens = h.layout.filter((o) => o.kind === 'pen');
-      h.exhibits.forEach((bug, i) => {
-        const pen = pens[i] || { x: h.x + 3.6, z: h.z + 1.2 };
+      exhibitPositions(h).forEach(({ id, bug, x, z, radius }, i) => {
         const phase = i * 2.7 + (h.slot || 0) * 1.73 + (reduced ? 0 : time * 0.65);
-        const r = pens.length ? 0.64 : 0.88;
         actor(
           {
             ...bug,
             exhibit: true,
-            x: pen.x + r * sin(phase),
-            z: pen.z + r * cos(phase),
+            x: x + radius * sin(phase),
+            z: z + radius * cos(phase),
             yaw: PI / 2 - phase,
-            id: 'display:' + h.id + ':' + i,
+            id,
           },
           'display',
           dt,
@@ -617,7 +628,7 @@ export function createScene(canvas) {
         height: n.kind === 'case' ? 2.8 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
         kind: 'node',
       });
-      if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign')
+      if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign' || n.kind === 'trace')
         marks.ring(n.x, n.z, n.kind === 'sign' ? 1.19 : 0.95, 0.09, n.kind !== 'track' ? 0xffdd51 : 0x5dfce1);
     }
     for (let j = wakes.length - 1; j >= 0; j--) {
@@ -658,7 +669,9 @@ export function createScene(canvas) {
         : eyeLevel + (aimHeight - eyeLevel) * (1 - exp(-dt * 12));
     center.y = eyeLevel;
     sprintView += ((me.running && !reduced ? 1 : 0) - sprintView) * (1 - exp(-dt * 5));
-    axis.set(-sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+    // Tilt toward the sky without driving the back of the boom into the ground.
+    const boomPitch = max(0.09, pitch);
+    axis.set(-sin(yaw) * cos(boomPitch), sin(boomPitch), cos(yaw) * cos(boomPitch));
     // Pull in above rising ground, but leave trees and buildings to the cutaway.
     let reach = radius + sprintView * 0.78;
     for (let i = 1.25; i <= reach; i += 0.36) {
@@ -692,6 +705,7 @@ export function createScene(canvas) {
     if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16) + flightView * 1.46;
     center.x += sin(yaw) * look;
     center.z -= cos(yaw) * look;
+    if (pitch < boomPitch) center.y += Math.tan(boomPitch - pitch) * (reach * cos(boomPitch) + look);
     if (preview) {
       minerPoint.set(0, 10000, 0);
       // The build editor's map uses up = north, so the matching preview never rotates its axes.
@@ -734,7 +748,10 @@ export function createScene(canvas) {
       glow.position.y += 1.4;
       glow.intensity = 8;
     }
+    if (!film && !preview && !view.discovery)
+      underwater(s, body, camera, center, sea, yaw, boomPitch, time, low, reduced);
     mystery(s, view, dt, camera, center);
+    deepTime.update(s.time + sinceSample, me, low, reduced, !!(view.discovery || film || view.preview || me.dive));
     if (view.discovery) minerPoint.set(0, 10000, 0);
     const hideActors = !!view.discovery || film?.shot === 'lift';
     if (hideActors || !shadow.visible) {

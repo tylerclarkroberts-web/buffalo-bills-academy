@@ -1,7 +1,7 @@
 import React from 'react';
 import { distance } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
-import { dyes } from '../../../server/valley/expedition.js';
+import { canUseDye, dyes } from '../../../server/valley/expedition.js';
 
 const shared = [
   { x: -12, z: 11, place: 'stove' },
@@ -133,17 +133,20 @@ export function Outpost({ s, send, face, inspect }) {
     <>
       <section>
         <h3>Canvas · Site {s.slot + 1}</h3>
-        {dyes.map(([name, n], i) => (
-          <button
-            key={name}
-            aria-pressed={(h.canvas || 0) === i}
-            disabled={h.book.length < n}
-            onClick={() => send({ act: 'canvas', color: i })}
-          >
-            {name}
-            {h.book.length < n ? ' · ' + n + ' species' : ''}
-          </button>
-        ))}
+        {dyes.map(
+          ([name, n], i) =>
+            (i !== 4 || canUseDye(h, i)) && (
+              <button
+                key={name}
+                aria-pressed={(h.canvas || 0) === i}
+                disabled={h.book.length < n}
+                onClick={() => send({ act: 'canvas', color: i })}
+              >
+                {name}
+                {h.book.length < n ? ' · ' + n + ' species' : ''}
+              </button>
+            )
+        )}
       </section>
       <h3>Camp directory</h3>
       <p>Face a site, then walk over. The lift stays put.</p>

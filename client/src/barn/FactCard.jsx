@@ -1,6 +1,7 @@
 // The species fact card: sprite, name, where it is found, what it eats, and about three strange facts,
 // all on one sheet, the most striking fact first. Opens once after a catch, and from a bug's stall.
 // STEEZE, Stage II barn names and botched rebuilds are labelled Academy lore, never as science.
+import { sizeName } from '../../../server/valley/expedition.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
@@ -145,8 +146,8 @@ export default function FactCard({ species, bug = null, field = null, caught = f
         {nickErr && <p id="bf-nick-error" className="bf-nick-err" role="alert" data-test="fact-nick-err">{nickErr}</p>}
         <div className="bf-body" data-test="fact-body">
           {bug?.specimen?.cm && <div data-test="specimen">
-            <p className="bf-dt">{bug.specimen.giant ? 'Giant specimen · ' : ''}{bug.specimen.trait} · {bug.specimen.cm} cm · {(bug.specimen.grams / 1000).toFixed(2)} kg</p>
-            {bug.specimen.mark && <p className="bf-dd">{bug.specimen.mark}</p>}
+            <p className="bf-dt">{sizeName(bug.specimen) && sizeName(bug.specimen) + ' specimen · '}{bug.specimen.trait} · {bug.specimen.cm} cm · {(bug.specimen.grams / 1000).toFixed(2)} kg</p>
+            {(bug.specimen.mark || bug.specimen.code) && <p className="bf-dd">{[bug.specimen.mark, bug.specimen.code && 'Field ID ' + bug.specimen.code].filter(Boolean).join(' · ')}</p>}
             {bug.specimen.caught && <p className="bf-dd">{bug.specimen.discoverer} · {bug.specimen.location} · {new Date(bug.specimen.caught).toLocaleDateString()}</p>}
           </div>}
           {field && <div className="bf-field-note">
