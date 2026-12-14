@@ -151,9 +151,9 @@ test('normal moves always deal 100% type damage with no STAB and follow staggere
   const lv1 = ROSTER.filter((b) => b.id !== 'steeze' && movesFor(b.id, 1).find((m) => m.id === 'normal').unlocked).length;
   const lv3 = ROSTER.filter((b) => b.id !== 'steeze' && movesFor(b.id, 3).find((m) => m.id === 'normal').unlocked).length;
   const lv6 = ROSTER.filter((b) => b.id !== 'steeze' && movesFor(b.id, 6).find((m) => m.id === 'normal').unlocked).length;
-  assert.equal(lv1, 20);
-  assert.equal(lv3, 41);
-  assert.equal(lv6, 65);
+  assert.equal(lv1, 27);
+  assert.equal(lv3, 57);
+  assert.equal(lv6, 89);
   assert.equal(movesFor('steeze', 10).length, 5, 'STEEZE keeps his 5 flourishes');
   for (const b of ROSTER) if (b.id !== 'steeze') {
     const m = movesFor(b.id, 10).find((x) => x.id === 'normal');

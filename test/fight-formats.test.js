@@ -16,6 +16,7 @@ import { Pvp } from '../server/pvp.js';
 import { Fights, FIGHT } from '../server/fights.js';
 import { describeTurn } from '../server/turnCopy.js';
 import { challengeMessage, acceptedMessage } from '../server/slack.js';
+import { TAUNTS } from '../server/engine/taunts.js';
 import { keptOf, keptLine } from '../client/src/barn/evoBadge.js';
 import { rivals, canSquad, squadTerms, squadBlocker } from '../client/src/barn/ringModel.js';
 
@@ -66,9 +67,9 @@ test('a bug bout is one bug against one bug with no subs, staked or free', (t) =
   }
 });
 
-test('a player challenge: the sender names bugs in order, the accepter picks theirs, and both field the smaller count', (t) => {
+test('a player challenge requires the same number of bugs in each owner’s chosen order', (t) => {
   const f = fixture(t);
-  const ann = f.player('ann', [8, 8, 8]), bob = f.player('bob', [8, 8]);
+  const ann = f.player('ann', [8, 8, 8]), bob = f.player('bob', [8, 8, 8]);
   const bad = (body, re) => assert.throws(() => f.barn.challengePlayer('ann', body), re);
   bad({ to: 'bob', bugs: [], stake: 0 }, /one to 3/);
   bad({ to: 'bob', bugs: [ann[0], ann[0]], stake: 0 }, /one to 3/);
@@ -77,33 +78,38 @@ test('a player challenge: the sender names bugs in order, the accepter picks the
   bad({ to: 'ann', bugs: ann, stake: 0 }, /yourself/);
   bad({ to: 'bob', bugs: ann, stake: 5000 }, /./);
 
-  const order = [ann[2], ann[0], ann[1]];
+  const order = [ann[2], ann[0]];
   const heard = [];
   f.barn.onChallenge = (facts) => heard.push(facts);
   f.barn.challengePlayer('ann', { to: 'bob', bugs: order, stake: 50 });
   assert.equal(f.cash('ann'), 1000, 'nothing is held until they accept');
-  assert.deepEqual(heard.map((x) => [x.toId, x.squad, x.stake]), [['bob', 3, 50]]);
+  assert.deepEqual(heard.map((x) => [x.toId, x.squad, x.stake]), [['bob', 2, 50]]);
   f.barn.challengePlayer('ann', { to: 'bob', bugs: order, stake: 50 }); // the same again is harmless
   assert.throws(() => f.barn.challengePlayer('ann', { to: 'bob', bugs: order, stake: 0 }), /Withdraw/);
 
   const seen = f.barn.view('bob').playerChallenges.incoming;
   assert.equal(seen.length, 1);
   assert.deepEqual(seen[0].bugs.map((bug) => bug.id), order);
-  assert.equal(seen[0].fit, 3);
+  assert.equal(seen[0].fit, 2);
   assert.equal(seen[0].line, undefined, 'no betting line on a player challenge');
   assert.equal(f.barn.view('ann').playerChallenges.outgoing[0].toName, 'Bob');
   assert.equal(f.barn.challengeCount('bob'), 1);
   assert.throws(() => f.barn.acceptPlayerChallenge('ann', seen[0].id, { bugs: [ann[0]] }), /expired or been withdrawn/);
   assert.throws(() => f.barn.acceptPlayerChallenge('bob', seen[0].id, { bugs: [] }), /one to 3/);
+  for (const bugs of [[bob[0]], bob]) {
+    assert.throws(() => f.barn.acceptPlayerChallenge('bob', seen[0].id, { bugs }), /Pick exactly 2 bugs/);
+  }
+  assert.deepEqual([f.cash('ann'), f.cash('bob')], [1000, 1000], 'a mismatched lineup never takes a stake');
+  assert.equal(f.fights.get(seen[0].id), null);
 
   const gone = [];
   f.barn.onAccepted = (facts) => gone.push(facts);
   f.barn.acceptPlayerChallenge('bob', seen[0].id, { bugs: [bob[1], bob[0]] });
   const fight = f.fights.get(seen[0].id);
   assert.equal(fight.format, 'challenge');
-  assert.deepEqual(fight.S.party.map((p) => p.length), [2, 2], 'the smaller squad sets the count');
-  assert.deepEqual(fight.S.party[0].map((e) => e.id), order.slice(0, 2), "the challenger's first two, in their order");
-  assert.deepEqual(fight.S.party[1].map((e) => e.id), [bob[1], bob[0]]);
+  assert.deepEqual(fight.S.party.map((p) => p.length), [2, 2]);
+  assert.deepEqual(fight.S.party[0].map((e) => e.id), order, "the challenger's picks, in their order");
+  assert.deepEqual(fight.S.party[1].map((e) => e.id), [bob[1], bob[0]], "the accepter's picks, in their order");
   assert.deepEqual(fight.squadEnabled, [true, true]);
   assert.deepEqual([f.cash('ann'), f.cash('bob')], [950, 950], 'even money, held from both');
   assert.deepEqual(gone, [{ id: seen[0].id, toId: 'ann', from: 'Bob', count: 2, stake: 50, holdMs: CHALLENGE_HOLD_MS }]);
@@ -117,22 +123,41 @@ test('a player challenge: the sender names bugs in order, the accepter picks the
   const receipt = f.store.players.ann.barnBouts.lastBout;
   assert.equal(receipt.stake, 50); assert.equal(receipt.against, 50);
   assert.equal(receipt.you.party, undefined, 'the receipt names the lead, not the whole squad');
+  assert.equal(f.barn.view('bob').fights.find((x) => x.id === fight.id)?.format, 'challenge', 'the Ring tags it as a Grudge Match');
 });
 
-test('an accepter with one bug makes it one a side; a sender whose bugs have fainted leaves the challenge waiting', (t) => {
+test('a player challenge waits for every pick, and a one-bug challenge starts without substitutes', (t) => {
   const f = fixture(t);
-  const ann = f.player('ann', [8, 8, 8]), bob = f.player('bob', [8]);
+  const ann = f.player('ann', [8, 8, 8]), bob = f.player('bob', [8, 8, 8]);
   f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0 });
   const id = f.barn.view('bob').playerChallenges.incoming[0].id;
   for (const bug of ann) f.barn.penOf('ann', bug).faintedAt = f.clock.now;
   assert.match(f.barn.view('bob').playerChallenges.incoming[0].wait, /no bug standing/);
   assert.throws(() => f.barn.acceptPlayerChallenge('bob', id, { bugs: bob }), /no bug standing/);
   delete f.barn.penOf('ann', ann[1]).faintedAt; delete f.barn.penOf('ann', ann[2]).faintedAt;
-  f.barn.acceptPlayerChallenge('bob', id, { bugs: bob });
-  const fight = f.fights.get(id);
+  assert.match(f.barn.view('bob').playerChallenges.incoming[0].wait, /needs all 3 bugs fit/);
+  assert.throws(() => f.barn.acceptPlayerChallenge('bob', id, { bugs: bob }), /needs all 3 bugs fit/);
+  f.barn.dropPlayerChallenge('ann', id);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: [ann[1]], stake: 0 });
+  const soloId = f.barn.view('bob').playerChallenges.incoming[0].id;
+  f.barn.acceptPlayerChallenge('bob', soloId, { bugs: [bob[2]] });
+  const fight = f.fights.get(soloId);
   assert.deepEqual(fight.S.party.map((p) => p.length), [1, 1]);
-  assert.equal(fight.S.party[0][0].id, ann[1], 'her first bug still standing leads');
+  assert.equal(fight.S.party[0][0].id, ann[1], 'the one chosen bug leads');
+  assert.equal(fight.S.party[1][0].id, bob[2]);
   assert.deepEqual(fight.squadEnabled, [false, false]);
+});
+
+test('a saved player challenge closes if any named bug leaves the stable', (t) => {
+  const f = fixture(t);
+  const ann = f.player('ann', [8, 8]), bob = f.player('bob', [8, 8]);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 50 });
+  const id = f.barn.view('bob').playerChallenges.incoming[0].id;
+  f.barn.penOf('ann', ann[1]).stage = 'dead';
+  f.barn.save();
+  assert.equal(f.barn.view('bob').playerChallenges.incoming.length, 0);
+  assert.throws(() => f.barn.acceptPlayerChallenge('bob', id, { bugs: bob }), /expired or been withdrawn/);
+  assert.deepEqual([f.cash('ann'), f.cash('bob')], [1000, 1000]);
 });
 
 test('either owner can drop a player challenge, and a stranger cannot', (t) => {
@@ -146,6 +171,59 @@ test('either owner can drop a player challenge, and a stranger cannot', (t) => {
   f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0 });
   f.clock.now += 25 * 3600e3; f.barn.view('bob');
   assert.equal(f.barn.doc.playerChallenges.length, 0, 'it stands for a day');
+});
+
+test('a Grudge Match can carry a taunt: shown to the accepter and quoted in Slack; only one from the list', (t) => {
+  const f = fixture(t);
+  const ann = f.player('ann', [8]); f.player('bob', [8]);
+  assert.throws(() => f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0, taunt: TAUNTS.length }), /Name a player/);
+  assert.throws(() => f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0, taunt: 'your mum' }), /Name a player/);
+  const told = [];
+  f.barn.onChallenge = (facts) => told.push(facts);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0, taunt: 2 });
+  assert.equal(f.barn.view('bob').playerChallenges.incoming[0].taunt, TAUNTS[2]);
+  assert.equal(told[0].taunt, TAUNTS[2]);
+  const msg = challengeMessage(told[0], { publicUrl: 'https://x' });
+  assert.ok(msg.text.includes(TAUNTS[2]) && msg.blocks[0].text.text.includes(TAUNTS[2]), 'the call-out quotes it');
+  f.barn.dropPlayerChallenge('ann', f.barn.doc.playerChallenges[0].id);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0 });
+  assert.equal(f.barn.view('bob').playerChallenges.incoming[0].taunt, undefined, 'no taunt is fine');
+});
+
+test('a Grudge Match left to run out is brought up for a week; a decline, or one the challenger could not fight, is not', (t) => {
+  const f = fixture(t);
+  const ann = f.player('ann', [8]); f.player('bob', [8]); f.player('cy', [8]);
+  f.barn.challengePlayer('ann', { to: 'bob', bugs: ann, stake: 0 });
+  f.barn.challengePlayer('ann', { to: 'cy', bugs: ann, stake: 0 });
+  f.barn.dropPlayerChallenge('cy', f.barn.doc.playerChallenges.find((c) => c.to === 'cy').id); // Cy declined
+  f.clock.now += 25 * 3600e3;
+  const mine = f.barn.view('ann'), theirs = f.barn.view('bob');
+  assert.deepEqual(mine.rivals.bob.rot, { by: 'them', at: mine.rivals.bob.rot.at });
+  assert.deepEqual(theirs.rivals.ann.rot.by, 'you');
+  assert.equal(mine.rivals.cy.rot, undefined, 'a decline is not a snub');
+  assert.deepEqual(mine.rots.map((r) => [r.by, r.on]), [['Bob', 'Ann']], 'the last day of them, for Lately');
+  f.clock.now += 2 * 86400e3;
+  assert.deepEqual(f.barn.view('ann').rots, [], 'Lately only for a day');
+  assert.equal(f.barn.view('ann').rivals.bob.rot.by, 'them', 'the row for a week');
+  f.clock.now += 6 * 86400e3;
+  assert.equal(f.barn.view('ann').rivals.bob.rot, undefined);
+  // held up on the challenger's side: no snub
+  f.barn.challengePlayer('ann', { to: 'cy', bugs: ann, stake: 500 });
+  f.store.players.ann.bankroll = 0; f.store.savePlayers();
+  f.clock.now += 25 * 3600e3;
+  assert.equal(f.barn.view('ann').rivals.cy.rot, undefined, 'Ann could not cover it, so Cy is off the hook');
+});
+
+test('in the barn now: a friend whose Barn page looked in the last 20 seconds, and only from the page', (t) => {
+  const f = fixture(t);
+  f.player('ann', [8]); f.player('bob', [8]);
+  assert.equal(f.barn.view('ann').rivals.bob.here, undefined);
+  f.barn.view('bob', { seen: true });
+  assert.equal(f.barn.view('ann').rivals.bob.here, true);
+  f.clock.now += 21e3;
+  assert.equal(f.barn.view('ann').rivals.bob.here, undefined, 'gone after 20 s');
+  f.barn.view('bob');
+  assert.equal(f.barn.view('ann').rivals.bob.here, undefined, 'a look from elsewhere (no seen) does not count');
 });
 
 test('round one waits five minutes for the challenger, and starts the moment they open the fight', (t) => {
@@ -250,8 +328,8 @@ test('mine PvP gives a miner who looks away their next bug too', (t) => {
     accounts.ensure(p); store.savePlayers();
     barn.layEgg(id); clock.now += 2000; barn.view(id); barn.doc.pens[id].xp = 40 * 7 ** 2;
   }
-  barn.adopt('ann', { wildId: 'w', battleId: 'b', species: 'sagra', level: 8 });
-  const battle = pvp.startBattle('ann', 'bob');
+  for (const pid of ['ann', 'bob']) barn.adopt(pid, { wildId: 'w-' + pid, battleId: 'b-' + pid, species: 'sagra', level: 8 });
+  const battle = pvp.startBattle('two-each', 'ann', 'bob', ['ann', 'bob'].map(pid => barn.party(pid)));
   assert.equal(battle.fight.autoSub, true);
   assert.equal(battle.fight.S.party[0].length, 2);
   battle.fight.S.hp[0] = 1;
@@ -262,10 +340,11 @@ test('mine PvP gives a miner who looks away their next bug too', (t) => {
 test('alerts: the challenge and the "accepted, you have five minutes" note read right', () => {
   const sent = describeTurn({ game: 'barn', id: 'x', from: 'Ann', squad: 3, stake: 50 });
   assert.equal(sent.title, 'Ann wants a Grudge Match');
-  assert.match(sent.lines[0], /Up to 3 bugs a side, \$50 each/);
+  assert.match(sent.lines[0], /^3 bugs a side, \$50 each/);
   const go = describeTurn({ game: 'barn', id: 'x', from: 'Bob', go: true });
   assert.equal(go.tag, 'barn-go:x'); assert.match(go.title, /Bob took your Grudge Match/); assert.match(go.lines[0], /five minutes/);
   assert.match(challengeMessage({ id: 'x', from: 'Ann', squad: 1, bug: 'Pip', stake: 0 }, { publicUrl: 'https://x' }).blocks[0].text.text, /One bug a side, led by Pip\. No money/);
+  assert.match(challengeMessage({ id: 'x', from: 'Ann', squad: 3, bug: 'Pip', stake: 0 }, { publicUrl: 'https://x' }).blocks[0].text.text, /\n3 bugs a side/);
   assert.match(acceptedMessage({ from: 'Bob', count: 2, stake: 50, holdMs: CHALLENGE_HOLD_MS }, { publicUrl: 'https://x' }).text, /waits 5 minutes/);
   assert.equal(describeTurn({ game: 'barn', id: 'x', from: 'Ann', bug: 'Pip', yours: 'Dot', stake: 0 }).title, "Ann's bug has called out yours", 'a bug bout challenge reads as before');
 });
@@ -283,9 +362,9 @@ test('ring model: who you can call out, which of your bugs can go, and the words
   assert.equal(squadBlocker({ b, target: { id: 'bob' }, picked: [1], stake: 50 }), 'You need $50 for this one.');
   assert.equal(squadBlocker({ b, target: { id: 'bob' }, picked: [1], stake: 40 }), '');
   assert.equal(squadBlocker({ b, accepting: true, challenge: { wait: 'Waiting — Bob is in a fight' }, picked: [1] }), 'Waiting — Bob is in a fight');
-  assert.match(squadTerms({ name: 'Bob', stake: 0 }), /^Bob picks theirs on accepting\. Same number a side · No money/);
-  assert.match(squadTerms({ accepting: true, name: 'Ann', picked: 2, theirs: 3, stake: 50 }), /^2 bugs a side; Ann's other stays home · \$50 each · winner takes \$100$/);
-  assert.match(squadTerms({ accepting: true, name: 'Ann', picked: 1, theirs: 1, stake: 0 }), /^One bug a side · No money/);
+  assert.equal(squadBlocker({ b, accepting: true, challenge: { bugs: [{}, {}] }, picked: [1] }), 'Pick exactly 2 bugs for this challenge.');
+  assert.match(squadTerms({ count: 2, stake: 50 }), /^2 bugs a side · \$50 each · winner takes \$100$/);
+  assert.match(squadTerms({ count: 1, stake: 0 }), /^One bug a side · No money/);
 });
 
 // The mine party: the partner and the two picked to come along, saved with the barn and used as the squad in the mine.
@@ -336,16 +415,12 @@ test('the mine party is the partner and two picks, kept until changed, and never
   assert.deepEqual(stable().party, [b2, b1, partner], 'a fainted partner sits out; the rest still go');
 });
 
-test('wild fights and mine PvP take the party as the squad, whoever leads', (t) => {
+test('wild fights can bring mine party reserves, whichever bug leads', (t) => {
   const f = mineFixture(t), [partner, b1, b2, b3] = f.miner('ann', 3);
-  f.miner('bob', 0);
   f.barn.setParty('ann', { bugs: [b3, b2] });
   assert.deepEqual(f.barn.partyFighters('ann', f.barn.penOf('ann', partner)).list.map((x) => x.id), [partner, b3, b2]);
   assert.deepEqual(f.barn.partyFighters('ann', f.barn.penOf('ann', b2)).list.map((x) => x.id), [b2, partner, b3], 'another of the three leads; the partner is next');
   assert.deepEqual(f.barn.partyFighters('ann', f.barn.penOf('ann', b1)).list.map((x) => x.id), [b1, partner, b3], 'a bug from outside the party can still be sent: it leads two of them');
-  const battle = f.pvp.startBattle('ann', 'bob');
-  assert.deepEqual(battle.fight.S.party[0].map((x) => x.id), [partner, b3, b2], "ann's party, not stall order");
-  assert.equal(battle.fight.S.party[1].length, 1, 'bob has only the one');
 });
 
 test('a wild bug of a species you keep says so, and one you do not is new', (t) => {

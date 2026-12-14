@@ -18,6 +18,7 @@ import { makeMaze, FIRST_POOL_STEPS } from '../server/engine/maze.js';
 import { wildAt } from '../server/engine/wild-roam.js';
 import { xpFor } from '../server/engine/creatures.js';
 import { rankBattles } from '../client/src/battleRank.js';
+import { FIGHT } from '../server/fights.js';
 
 const V = { rulesVersion: 2 };
 const EAST = -Math.PI / 2, WEST = Math.PI / 2;
@@ -138,8 +139,10 @@ function meet(f) {
   let at = null;
   for (let y = 1; y < g.length - 1 && !at; y++) for (let x = 1; x < g.length - 2; x++) if (!g[y][x] && !g[y][x + 1] && Math.hypot(x - 1, y - 1) > 4) { at = { x, y }; break; }
   tick('bob', b, { x: at.x + 0.6, y: at.y, yaw: WEST });
-  const view = tick('ann', a, { x: at.x, y: at.y, yaw: EAST });
-  return { a, b, tick, battle: f.pvp.battles.get(view.battle.id) };
+  tick('ann', a, { x: at.x, y: at.y, yaw: EAST });
+  const { challenge } = f.pvp.challenge(f.store.players.ann, { shiftId: a.shiftId, target: 'bob', bugs: ['loaner'] });
+  const { battle } = f.pvp.acceptChallenge(f.store.players.bob, { shiftId: b.shiftId, challengeId: challenge.id, bugs: ['loaner'] });
+  return { a, b, tick, battle: f.pvp.battles.get(battle.id) };
 }
 
 test('a mine battle between miners is logged for both, with the cash that changed hands', (t) => {
@@ -157,7 +160,7 @@ test('a mine battle between miners is logged for both, with the cash that change
 test('walking out of a mine battle is logged as a loss that says so', (t) => {
   const f = mine(t); f.player('ann'); f.player('bob');
   const { a, b, tick, battle } = meet(f);
-  f.clock.now = battle.fight.nextAt; tick('bob', b, { x: 0, y: 0, yaw: 0 }); tick('ann', a, { x: 0, y: 0, yaw: 0 });
+  f.clock.now += FIGHT.introMs; tick('bob', b, { x: 0, y: 0, yaw: 0 }); tick('ann', a, { x: 0, y: 0, yaw: 0 });
   for (let i = 0; i < 4; i++) { f.clock.now += 5000; tick('ann', a, { x: 0, y: 0, yaw: 0 }); }
   const [bobH] = f.log.historyOf('bob');
   assert.deepEqual([bobH.result, bobH.reason], ['lost', 'disconnect']);

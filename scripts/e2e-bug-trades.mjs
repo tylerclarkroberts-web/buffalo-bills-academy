@@ -87,7 +87,7 @@ try {
   // 3. Hank's inbox: two offers, the Trade button counts them
   const h = await page(browser, H, PHONE, '/barn');
   await h.waitForSelector('[data-test=room-trade]', { timeout: 8000 });
-  check(/Trade · 2/.test(await h.textContent('[data-test=room-trade]')), 'the Trade room button shows 2');
+  check((await h.textContent('[data-test=trade-count]')) === '2', 'the Trade room button shows 2');
   await shot(h, '03-barn-trade-badge-phone');
   await h.click('[data-test=room-trade]');
   await h.waitForSelector('[data-test=trade-incoming]', { timeout: 8000 }); await wait(500);

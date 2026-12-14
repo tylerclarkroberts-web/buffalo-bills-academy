@@ -54,22 +54,23 @@ function barnFixture(t, saved) {
   return { open, clock };
 }
 
-test('catches and hatches reserve curated names and give repeated catches distinct names', (t) => {
+// Since scientific names came back, new bugs are named "Genus", "Genus II", ... again (see scientific-bug-names.test.js).
+test('catches and hatches get scientific names and give repeated catches distinct names', (t) => {
   const { open, clock } = barnFixture(t);
   const barn = open();
   const catches = Array.from({ length: 4 }, (_, index) => barn.adopt('annie', {
     species: 'halobates', level: 7, wildId: 'sea-' + index, battleId: 'battle-' + index,
   }));
-  assert.deepEqual(catches.map((bug) => bug.name), ['Saltstride', 'Seasprint', 'Stormstep', 'Saltstride 2']);
-  assert.equal(open().farmBugs('annie')[0].name, 'Saltstride 2');
+  assert.deepEqual(catches.map((bug) => bug.name), ['Halobates', 'Halobates II', 'Halobates III', 'Halobates IV']);
+  assert.equal(open().farmBugs('annie')[0].name, 'Halobates IV');
 
   barn.layFossil('gus', { species: 'arthropleura', kind: 'stone' });
   clock.now = barn.doc.pens.gus.hatchAt;
-  assert.equal(barn.refresh('gus').name, 'Plate Train');
-  assert.equal(open().doc.names['plate train'], 'gus');
+  assert.equal(barn.refresh('gus').name, 'Arthropleura');
+  assert.equal(open().doc.names.arthropleura, 'gus');
 });
 
-test('legacy defaults upgrade once across the partner, stalls and Farm', (t) => {
+test('legacy defaults stay scientific across the partner, stalls and Farm (#385 nicknames are undone on the same load)', (t) => {
   let bornAt = 1_799_999_000_000;
   const keep = (name) => ({ stage: 'creature', species: 'halobates', name, bornAt: bornAt++, combatVersion: 1 });
   const { open } = barnFixture(t, {
@@ -84,16 +85,20 @@ test('legacy defaults upgrade once across the partner, stalls and Farm', (t) => 
     count: { halobates: 5 },
   });
   const barn = open();
-  assert.deepEqual(barn.bugs('annie').map((bug) => bug.name), ['Saltstride', 'Seasprint']);
-  assert.equal(barn.farmBugs('annie')[0].name, 'Stormstep');
+  const annie = [...barn.bugs('annie'), ...barn.farmBugs('annie')].map((bug) => bug.name);
+  assert.equal(annie.length, 3);
+  for (const name of annie) assert.match(name, /^Halobates(?: [IVX]+|-\d+)?$/, name);
+  assert.equal(new Set(annie).size, 3);
+  assert.ok(!annie.includes('Halobates IV'), 'the stray keeps its reserved name');
   assert.equal(barn.bugs('gus')[0].name, 'Coastguard Bucket');
   assert.equal(barn.bugs('deb')[0].name, 'Halobates I', 'the original generator never printed I');
   assert.equal(barn.strays()[0].name, 'Halobates IV');
   assert.equal(barn.doc.names['halobates iv'], 'annie');
-  assert.equal(barn.doc.names['halobates v'], undefined);
-  assert.equal(barn.doc.names.saltstride, 'annie');
+  assert.equal(barn.doc.names.saltstride, undefined);
+  assert.equal(barn.doc.names.seasprint, undefined);
   assert.equal(barn.doc.count.halobates, 5);
-  assert.equal(open().bugs('annie')[0].name, 'Saltstride');
+  const partner = barn.bugs('annie')[0].name;
+  assert.equal(open().bugs('annie')[0].name, partner);
 
   barn.rename('annie', { name: 'Halobates V' });
   assert.equal(open().bugs('annie')[0].name, 'Halobates V', 'a later deliberate rename survives restart');

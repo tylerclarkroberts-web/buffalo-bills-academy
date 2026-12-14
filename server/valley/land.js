@@ -1,0 +1,303 @@
+// Metres. Ground, collision and landmarks match on both sides of the wire.
+// Ridge and river falloffs adapted from Briar Isle's shared terrain.
+export const CORE_LIMIT = 456;
+export const LIMIT = 700;
+export const region = (x, z) =>
+  (x > 0 ? 1 : 0) + (z < 0 ? 2 : 0) + (Math.max(Math.abs(x), Math.abs(z)) > CORE_LIMIT ? 4 : 0);
+export const regions = [
+  'Boot Marsh', 'Amberwood', 'The Dead Sea', 'Red Gorge',
+  'Fern Hollow', 'Glasswood', 'Salt Flats', 'Cinder Ridge',
+];
+export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export const inCamp = (p) => Math.hypot(p.x, p.z) <= 68;
+// The tram needs a 4 m aisle. Preserve every saved 28 m square lot intact
+// between the rails, the arrival plaza and the camp boundary (radius 68).
+export const plots = [
+  [16, 35], [46, 16], [46, -16], [16, -35],
+  [-16, -35], [-46, -16], [-46, 16], [-16, 35],
+].map(([x, z]) => ({ x, z }));
+export function randomStream(seed) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+function fade(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+// A gravel bar about once every 100 m offers a crossing. The radar samples
+// the same beds that the miner stands on, even where two channels meet.
+export const MAX_WADE = 0.85;
+const { sin, cos, abs, min, max, floor, hypot } = Math;
+const channels = [
+  {
+    start: -432,
+    end: 432,
+    width: 15,
+    offset: 0,
+    bank: (x) => -151 + 28 * cos(x * 0.031) - 15 * sin(x * 0.015) - 7 * sin(x * 0.059) - 196 * fade(67, 350, x),
+  },
+  {
+    start: -426,
+    end: 432,
+    width: 12,
+    offset: 46,
+    bank: (x) => 197 + 36 * sin(x * 0.024) + 17 * cos(x * 0.056) - 36 * sin(x * 0.009),
+  },
+  {
+    start: -336,
+    end: 240,
+    width: 10,
+    offset: -16,
+    vertical: true,
+    bank: (z) => -258 + 30 * cos(z * 0.028) + 13 * sin(z * 0.052),
+  },
+  {
+    start: -330,
+    end: 408,
+    width: 9,
+    offset: 17,
+    vertical: true,
+    bank: (z) => 314 + 26 * sin(z * 0.021) + 19 * cos(z * 0.047),
+  },
+  {
+    start: -619,
+    end: 516,
+    width: 9,
+    offset: 34,
+    vertical: true,
+    outer: true,
+    bank: (z) => -564 + 27 * cos(z * 0.028) + 20 * sin(z * 0.049),
+  },
+  {
+    start: -523,
+    end: 605,
+    width: 11,
+    offset: 6,
+    outer: true,
+    bank: (x) => 563 + 32 * sin(x * 0.018) + 13 * cos(x * 0.063),
+  },
+];
+
+function channelAt(c, t) {
+  const gravel = abs(t - c.offset - 108 * Math.round((t - c.offset) / 108));
+  const r = c.width + 2.1 * sin(t * 0.083) + 1.3 * cos(t * 0.041);
+  const depth = 0.39 + (1.89 + 0.36 * cos(t * 0.05)) * fade(8, 26, gravel);
+  const h = c.bank(t);
+  return { x: c.vertical ? h : t, z: c.vertical ? t : h, r, depth };
+}
+const lakes = [
+  { x: -123, z: -288, rx: 87, rz: 56 },
+  { x: -315, z: -182, rx: 72, rz: 80 },
+  { x: -108, z: -139, rx: 59, rz: 43 },
+  { x: -310, z: -346, rx: 66, rz: 49 },
+  { x: -161, z: 283, rx: 68, rz: 36 },
+  { x: -336, z: 228, rx: 44, rz: 57 },
+  { x: -90, z: 121, rx: 31, rz: 23 },
+  { x: 173, z: 313, rx: 50, rz: 39 },
+  { x: 332, z: -116, rx: 30, rz: 42 },
+];
+
+// Shallow salt pans around deeper tidal pools give the outer marine species
+// room to roam. The mineral shelves reach all the way into the water.
+const outerPools = [
+  { x: -127, z: -567, rx: 86, rz: 63, depth: 1.54 },
+  { x: -274, z: -617, rx: 93, rz: 54, depth: 0.72 },
+  { x: -367, z: -539, rx: 60, rz: 49, depth: 1.2 },
+  { x: -523, z: -630, rx: 116, rz: 46, depth: 1.14 },
+  { x: -601, z: -461, rx: 59, rz: 111, depth: 1.53 },
+  { x: -534, z: -268, rx: 43, rz: 100, depth: 0.65 },
+  { x: -615, z: -163, rx: 54, rz: 115, depth: 1.24 },
+  { x: -615, z: 375, rx: 41, rz: 62 },
+  { x: -247, z: 594, rx: 98, rz: 39 },
+  { x: 303, z: 568, rx: 69, rz: 38 },
+  { x: 593, z: 252, rx: 64, rz: 98 },
+];
+
+// The channel beds ease into a flatter sandy bank before the hills start.
+// Wide pools have irregular outlines and broad littoral shelves for marine bugs.
+function basin(h, d, radius, depth) {
+  if (d > radius) {
+    const edge = d - radius;
+    return min(h, edge * (0.12 + (0.4 * edge) / (edge + 34)));
+  }
+  return min(h, -depth * (1 - (d / radius) ** 2));
+}
+
+export const TERRAIN_STEP = 2;
+const EXTENT = LIMIT + 2 * 48;
+const stride = (2 * EXTENT) / TERRAIN_STEP + 1;
+// Each integer grid row cuts a given river at the same position.
+for (const c of channels) {
+  c.rows = Array.from({ length: stride }, (_, i) => channelAt(c, min(c.end, max(c.start, i * TERRAIN_STEP - EXTENT))));
+}
+function poolsHeight(pools, x, z, h, knolls) {
+  for (const pool of pools) {
+    const dx = (x - pool.x) / pool.rx,
+      dz = (z - pool.z) / pool.rz;
+    if (abs(dx) > 5 || abs(dz) > 5) continue;
+    const dist = hypot(dx, dz);
+    const inlet = 0.09 * sin(x * 0.066 + z * 0.035) + 0.06 * cos(z * 0.091 + 0.017 * x);
+    const d = dist + inlet * min(1, dist) * fade(2, 1.05, dist);
+    const radius = min(pool.rx, pool.rz);
+    h = basin(h, d * radius, radius, pool.depth ?? 1.59 + 0.22 * knolls);
+  }
+  return h;
+}
+
+function elevation(x, z) {
+  const r = hypot(x, z);
+  if (r <= 72) return 1.45;
+  const north = fade(75, -65, z),
+    east = fade(-45, 95, x);
+  const spur = sin(0.023 * x + 0.012 * z + 1.28 * sin(0.015 * z));
+  const hill = cos(0.029 * x + 1.34 * sin(0.019 * z)) * sin(0.026 * z + 0.47 * cos(0.031 * x));
+  const ridges = (0.5 + 0.5 * spur) ** 2;
+  const knolls = 0.72 * sin(0.075 * x + 0.044 * z) + 0.52 * cos(0.082 * z) * sin(0.068 * x);
+  const low = 1.14 + 1.36 * hill + (6.3 + north * 4.5) * ridges + knolls;
+  const high = 9.6 + 6.3 * hill + (14 + 10 * north) * ridges + 1.54 * knolls;
+  let h = max(0.22, low + (high - low) * east);
+  const extent = max(abs(x), abs(z)), outer = fade(CORE_LIMIT, CORE_LIMIT + 55, extent);
+  const oldHeight = poolsHeight(lakes, x, z, h, knolls);
+  h = oldHeight;
+  if (outer) {
+    const hollow = max(0.35, low * 1.6 + 3.8 * hill + 3);
+    const salt = 0.76 + 0.37 * hill + 0.25 * knolls;
+    const glass = max(1, high * 0.72 + 5.3 * hill);
+    const rim = abs(hypot(x - 581, z + 568) - 54);
+    const cinder = 14 + high * 0.78 + 25 * fade(54, 0, rim) + 2 * knolls;
+    const west = hollow + (salt - hollow) * north;
+    const plateau = west + (glass + (cinder - glass) * north - west) * east;
+    h = poolsHeight(outerPools, x, z, plateau, knolls);
+  }
+  for (const c of channels) {
+    if (c.outer && !outer) continue;
+    const t = c.vertical ? z : x;
+    const q = c.rows[(t + EXTENT) / TERRAIN_STEP];
+    const dx = x - q.x,
+      dz = z - q.z;
+    if (abs(dx) > 136 || abs(dz) > 136) continue;
+    h = basin(h, hypot(dx, dz), q.r, q.depth);
+  }
+  if (outer) {
+    // Leave a dry tongue of land down each diagonal, even across the salt pans.
+    const path = fade(14, 6, abs(abs(x) - abs(z)));
+    h = oldHeight + outer * (max(h, -3 + path * 3.45) - oldHeight);
+  }
+  // Keep the first climb beyond the camp boundary gentle.
+  h = min(h, 1.45 + (r - 72) * 0.39);
+  // The surveyor's arch and its trail need a dry footing in the Dead Sea delta.
+  const jetty = fade(17, 6, hypot(x + 120, z + 141));
+  const crossing = fade(15, 6, abs(x - 0.851 * z)) * fade(94, 114, -z) * fade(225, 170, -z);
+  // Retain the old river mouths but taper the old boundary down to a low
+  // berm, so a miner saved there never reconnects below the wading limit.
+  const berm = min(3, 27 * fade(CORE_LIMIT - 19, CORE_LIMIT + 13, extent)) * fade(CORE_LIMIT + 20, CORE_LIMIT, extent);
+  const cliff = 25 + 8 * hill + 4 * knolls;
+  const edge = berm + cliff * fade(LIMIT - 19 + 5 * spur, LIMIT + 13, extent);
+  return 1.45 + fade(72, 108, r) * (max(h, -3 + jetty * 4.3, -3 + crossing * 2.57) - 1.45) + edge;
+}
+
+// Heights on both the server and the client interpolate *the same two triangles*
+// as the ground mesh. A step onto a ford therefore agrees with the visible bank.
+const cache = new Float32Array(stride * stride).fill(NaN);
+function vertex(i, j) {
+  const k = i + stride * j;
+  if (Number.isNaN(cache[k])) cache[k] = elevation(i * TERRAIN_STEP - EXTENT, j * TERRAIN_STEP - EXTENT);
+  return cache[k];
+}
+export function height(x, z) {
+  const u = min(stride - 2, max(0, (x + EXTENT) / TERRAIN_STEP));
+  const v = min(stride - 2, max(0, (z + EXTENT) / TERRAIN_STEP));
+  const i = floor(u),
+    j = floor(v),
+    dx = u - i,
+    dz = v - j;
+  const a = vertex(i, j);
+  if (!dx && !dz) return a;
+  const b = vertex(i + 1, j + 1);
+  return dx >= dz
+    ? a * (1 - dx) + b * dz + vertex(i + 1, j) * (dx - dz)
+    : a * (1 - dz) + b * dx + vertex(i, j + 1) * (dz - dx);
+}
+
+// The two connected western basins amplify the tide. Inland channels
+// rise less so ordinary gravel fords stay open even during an eclipse.
+// The surface vertex shader uses the same smoothstep on its 2 m grid.
+export const tidalScale = (x, z) => 0.34 + 0.66 * fade(35, 108, min(-x, -z));
+export const waterLevel = (x, z, sea = 0) => sea * tidalScale(x, z);
+export const waterDepth = (x, z, sea) => max(0, waterLevel(x, z, sea) - height(x, z));
+export const pond = (x, z, sea) => height(x, z) < waterLevel(x, z, sea);
+export const deepWater = (x, z, sea) => waterDepth(x, z, sea) > MAX_WADE;
+export const surface = (x, z, sea) => max(waterLevel(x, z, sea), height(x, z));
+export const trees = [],
+  rocks = [];
+const cells = new Map(),
+  key = (x, z) => Math.floor(x / 16) * 1000 + Math.floor(z / 16);
+function obstacle(x, z, tree, size) {
+  const o = { x, z, size, r: (tree ? 0.56 : 1.05) * size + 0.4 };
+  (tree ? trees : rocks).push(o);
+  const k = key(x, z);
+  if (!cells.has(k)) cells.set(k, []);
+  cells.get(k).push(o);
+}
+// Preserve the original stream and coordinates for old survey stakes and saves.
+const rng = randomStream(1994);
+for (let i = 0; i < 3600; i++) {
+  const x = (rng() * 2 - 1) * (CORE_LIMIT - 1),
+    z = (rng() * 2 - 1) * (CORE_LIMIT - 1);
+  if (hypot(x, z) < 79 || abs(x) < 5 || abs(z) < 5 || abs(x + z) < 5) continue;
+  const tree = rng() < [0.74, 0.86, 0.08, 0.21][region(x, z)] && !pond(x, z);
+  obstacle(x, z, tree, 0.72 + rng() * 1.36);
+}
+const fringe = randomStream(13571);
+for (let i = 0; i < 10400; i++) {
+  const x = (fringe() * 2 - 1) * (LIMIT - 1),
+    z = (fringe() * 2 - 1) * (LIMIT - 1);
+  const area = region(x, z);
+  if (area < 4 || abs(x) < 6 || abs(z) < 6 || abs(abs(x) - abs(z)) < 8) continue;
+  if (fringe() > [1, 0.86, 0.42, 0.65][area - 4]) continue;
+  const tree = fringe() < [0.9, 0.86, 0, 0.12][area - 4] && !pond(x, z);
+  const size = 0.74 + fringe() * 1.36;
+  if (max(abs(x), abs(z)) > CORE_LIMIT + 3) obstacle(x, z, tree, size);
+}
+export function blocked(x, z, flying = false, sea = 0) {
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    max(abs(x), abs(z)) > LIMIT ||
+    (!flying && deepWater(x, z, sea)) ||
+    (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
+  )
+    return true;
+  const k = key(x, z);
+  for (let a = -1; a <= 1; a++)
+    for (let b = -1; b <= 1; b++) {
+      const cell = cells.get(k + a * 1000 + b);
+      if (cell?.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < o.r ** 2)) return true;
+    }
+  return false;
+}
+export function clearLine(a, b, sea = 0) {
+  const n = Math.ceil(distance(a, b) / 0.6);
+  for (let i = 1; i < n; i++) if (blocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, false, sea)) return false;
+  return true;
+}
+
+// Snap old saves or wildlife destinations onto a nearby bank. Only run the
+// spiral for points blocked by a trunk, rock or the deeper part of a channel.
+export function nearestGround(x, z, sea = 0) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return { x: 0, z: 8 };
+  x = min(LIMIT, max(-LIMIT, x));
+  z = min(LIMIT, max(-LIMIT, z));
+  if (!blocked(x, z, false, sea)) return { x, z };
+  for (let i = 1; i <= 256; i++) {
+    const angle = i * 2.39996323,
+      r = i * 0.42;
+    const a = x + cos(angle) * r,
+      b = z + sin(angle) * r;
+    if (!blocked(a, b, false, sea)) return { x: a, z: b };
+  }
+  return { x: 0, z: 8 };
+}

@@ -485,6 +485,15 @@ test('the ring lists every living bug of a visible owner, even to a player with 
   for (const bug of view.roster) assert.deepEqual(Object.keys(bug).sort(), ['fainted', 'fights', 'health', 'hp', 'hurt', 'id', 'level', 'maxHp', 'name', 'owner', 'ownerId', 'record', 'species', 'style']);
   assert.deepEqual(view.roster.map(bug => [bug.owner, bug.level, bug.fights]), [['BugOwner', 6, true], ['OtherRancher', 4, true], ['YoungRancher', 1, true]]);
   assert.deepEqual(view.challenges, { incoming: [], outgoing: [] }); assert.deepEqual(view.fights, []);
+  assert.deepEqual(Object.keys(view.vsPeople).sort(), [owner.id, other.id, young.id].sort(), 'a record against people for each listed owner');
+  barn.battleLog.record({ id: 'b1', type: 'bout', winner: 0, sides: [{ pid: owner.id, name: 'BugOwner' }, { pid: other.id, name: 'OtherRancher' }] });
+  barn.battleLog.record({ id: 'w1', type: 'wild', winner: 0, sides: [{ pid: owner.id, name: 'BugOwner' }, { pid: null, name: 'A wild bug' }] });
+  const after = (await watcher.api('GET', '/api/barn')).body.vsPeople;
+  assert.deepEqual([after[owner.id], after[other.id]], [{ w: 1, l: 0, d: 0 }, { w: 0, l: 1, d: 0 }], 'people only: the wild bug does not count');
+  const seen = (await other.api('GET', '/api/barn')).body.rivals;
+  assert.deepEqual(seen[owner.id].h2h, { w: 0, l: 1, d: 0, last: { at: seen[owner.id].h2h.last.at, result: 'lost', yours: null, theirs: null } }, 'your record against them, from your corner');
+  assert.equal(seen[young.id].h2h, null, 'never fought');
+  assert.equal(seen[owner.id].avatar.kind, 'gen', 'their face, as on the leaderboard');
   assert.equal((await watcher.api('POST', '/api/barn/challenges', { to: owner.id, stake: 0 })).status, 404, 'no bug, no challenge');
 });
 test('the ring prices one bug at a time: GET /api/barn carries no odds, GET /api/barn/odds those of the picked bug', async t => {
@@ -503,6 +512,8 @@ test('the ring prices one bug at a time: GET /api/barn carries no odds, GET /api
   const back = (await other.api('GET', `/api/barn/odds?bug=${idOf(theirs)}`)).body.lines[`${owner.id}:${idOf(mine)}`];
   assert.equal(Math.round((win + back) * 100), 100, 'the same line from either corner');
   assert.deepEqual((await owner.api('GET', '/api/barn/odds?bug=12345')).body, { bug: null, lines: {} }, 'not one of yours: nothing');
+  assert.deepEqual(Object.keys((await owner.api('GET', `/api/barn/odds?bug=${idOf(mine)}&owner=${other.id}`)).body.lines), [`${other.id}:${idOf(theirs)}`], 'a friend\'s sheet: only their bugs');
+  assert.deepEqual((await owner.api('GET', `/api/barn/odds?bug=${idOf(mine)}&owner=${knocked.id}`)).body.lines, {}, 'nobody else is priced');
   assert.equal((await f.anon('GET', `/api/barn/odds?bug=${idOf(mine)}`)).status, 401);
 });
 

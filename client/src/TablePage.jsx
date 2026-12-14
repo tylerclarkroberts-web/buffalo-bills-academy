@@ -750,9 +750,9 @@ function ActionBar({ view, onAct }) {
   const go = async (a) => { setBusy(true); await onAct(a); setBusy(false); };
   const min = L.minRaiseTo, max = L.maxRaiseTo;
   const clamp = (v) => clampBet(v, min, max);
-  // One small blind is the finest step worth a button; the amount box still takes any whole number.
-  const fine = Math.max(1, view.settings.smallBlind), coarse = Math.max(fine, view.settings.bigBlind);
-  const presets = L.canRaise ? betPresets({ min, max, pot: hand.pot, toCall: L.toCall, currentBet: L.currentBet, step: fine }) : [];
+  const smallBlind = Math.max(1, view.settings.smallBlind);
+  const fine = Math.max(5, smallBlind), coarse = Math.max(10, fine, view.settings.bigBlind);
+  const presets = L.canRaise ? betPresets({ min, max, pot: hand.pot, toCall: L.toCall, currentBet: L.currentBet, step: smallBlind }) : [];
   const verb = L.isBet ? 'Bet' : 'Raise to';
   const allInOnly = L.canRaise && min === max;
   const value = clamp(amount);
@@ -789,7 +789,7 @@ function ActionBar({ view, onAct }) {
           </div>
           <div className="raise-row confirm">
             <button type="button" className="btn small back" onClick={() => setRaising(false)} aria-label="Back to fold, call and raise">←</button>
-            <input type="range" min={0} max={SLIDER_MAX} step={1} value={betToSlider(value, min, max)} onChange={(e) => setAmount(sliderToBet(+e.target.value, min, max, fine))}
+            <input type="range" min={0} max={SLIDER_MAX} step={1} value={betToSlider(value, min, max)} onChange={(e) => setAmount(sliderToBet(+e.target.value, min, max, smallBlind))}
               aria-label="Amount slider" aria-valuetext={chips(value)} />
             {raiseBtn}
           </div>
@@ -858,6 +858,7 @@ function Info({ view, post, seated, code }) {
         <div className="row wrap">
           <button className="btn small" onClick={() => navigate('/leaderboard/poker')} data-test="menu-poker-board">Poker leaderboard</button>
           {'Notification' in window && Notification.permission === 'default' && <button className="btn small" onClick={() => Notification.requestPermission()}>Notify me on my turn</button>}
+          {view.me.isHost && view.status !== 'closed' && !view.bots && view.visibility !== 'public' && <button className="btn small" onClick={() => window.confirm('Make this table public? It will be listed in Public tables for any signed-in player to join, and it cannot be made private again.') && post('visibility', { visibility: 'public' })} data-test="host-make-public">Make table public (host)</button>}
           {view.me.isHost && view.status !== 'closed' && <button className="btn small" onClick={() => post('gags', { off: !view.gagsOff })} data-test="host-gags">{view.gagsOff ? 'Allow gags & spectacles (host)' : 'Turn gags & spectacles off (host)'}</button>}
           {view.me.isHost && view.status !== 'closed' && <button className="btn small" onClick={() => post('tobacco', { off: !view.smokeOff })} data-test="host-smoke">{view.smokeOff ? 'Allow Smoke Shop (host)' : 'Turn Smoke Shop off (host)'}</button>}
           {view.me.isHost && view.status !== 'closed' && <button className="btn small" onClick={() => window.confirm('Close this table for everyone? Any hand in progress is cancelled and bets are returned.') && post('close')}>Close table (host)</button>}

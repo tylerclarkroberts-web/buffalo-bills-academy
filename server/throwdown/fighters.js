@@ -243,6 +243,56 @@ export const GUESTS = [
       censor: { hip: [0.5, 0.6], w: 0.27, h: 0.14, block: 13 } } },
     cpu: { grab: 0.9, tech: 1.3, aggro: 1.2 },
   },
+  {
+    id: 'geoffs-kindle',
+    name: "Geoff's Kindle",
+    species: "Geoff's old Kindle",
+    blurb: 'An old, janky Kindle on absurdly ripped, veiny legs. Bad at everything, but super floaty: it hangs in the air forever.',
+    arch: 'normal',
+    // super floaty: the lowest gravity / fall speed in the game (fall). Light and easy to launch (weight), slow on the
+    // ground and in the air, weak hits (dmgMul), a short grab and feeble throws. One mid-air jump.
+    spec: { weight: 68, run: 0.08, air: 0.056, airAcc: 0.0048, jumps: 1, fall: 0.5, dmgMul: 0.74, w: 0.9, h: 1.0,
+      jumpV: 0.2, shortV: 0.14, djV: 0.185, grabReach: 0.8, throwMul: 0.72, pummelCD: 24, proj: 'eink' },
+    stats: { hp: 2, atk: 2, def: 1, spd: 2 },
+    kit: {
+      jab:    { st: 5, act: 3, end: 12, hb: [{ x: 0.66, y: 0.55, r: 0.4 }], dmg: 2, bkb: 0.05, kbg: 0.04, ang: 35 },
+      // Leg kick: its only half-decent move. Still slow to come out, but it hits about as hard as a normal tilt.
+      ftilt:  { st: 8, act: 4, end: 17, hb: [{ x: 1.1, y: 0.35, r: 0.52 }], dmg: 12, bkb: 0.16, kbg: 0.27, ang: 32 },
+      utilt:  { st: 7, act: 4, end: 15, hb: [{ x: 0.1, y: 1.05, r: 0.5 }], dmg: 5, bkb: 0.1, kbg: 0.15, ang: 88 },
+      dtilt:  { st: 6, act: 3, end: 13, hb: [{ x: 0.8, y: 0.15, r: 0.42 }], dmg: 4, bkb: 0.08, kbg: 0.11, ang: 20 },
+      dash:   { st: 8, act: 6, end: 20, hb: [{ x: 0.6, y: 0.35, r: 0.48 }], dmg: 5, bkb: 0.1, kbg: 0.12, ang: 45, keepVx: 0.8 },
+      fsmash: { st: 18, act: 4, end: 32, hb: [{ x: 1.0, y: 0.5, r: 0.55 }], dmg: 11, bkb: 0.16, kbg: 0.25, ang: 38, smash: true },
+      usmash: { st: 14, act: 5, end: 30, hb: [{ x: 0.1, y: 1.15, r: 0.62 }], dmg: 10, bkb: 0.16, kbg: 0.24, ang: 86, smash: true },
+      dsmash: { st: 13, act: 4, end: 30, hb: [{ x: 0.82, y: 0.2, r: 0.5 }, { x: -0.82, y: 0.2, r: 0.5 }], dmg: 9, bkb: 0.15, kbg: 0.22, ang: 20, smash: true, both: true },
+      nair:   { st: 6, act: 10, end: 12, land: 10, hb: [{ x: 0, y: 0.45, r: 0.66 }], dmg: 5, bkb: 0.09, kbg: 0.12, ang: 40, air: true, both: true },
+      fair:   { st: 11, act: 4, end: 20, land: 16, hb: [{ x: 0.85, y: 0.42, r: 0.5 }], dmg: 7, bkb: 0.11, kbg: 0.19, ang: 40, air: true },
+      bair:   { st: 9, act: 4, end: 18, land: 14, hb: [{ x: -0.85, y: 0.4, r: 0.5 }], dmg: 8, bkb: 0.13, kbg: 0.2, ang: 140, air: true },
+      uair:   { st: 8, act: 4, end: 16, land: 12, hb: [{ x: 0, y: 1.0, r: 0.54 }], dmg: 6, bkb: 0.11, kbg: 0.17, ang: 85, air: true },
+      dair:   { st: 14, act: 4, end: 26, land: 22, hb: [{ x: 0, y: -0.15, r: 0.5 }], dmg: 8, bkb: 0.09, kbg: 0.18, ang: -78, air: true, spike: true },
+      // E-ink flash: its signature. The screen flashes white; the flash barely travels and barely tickles.
+      nspec:  { st: 12, act: 1, end: 24, dmg: 2, bkb: 0.03, kbg: 0.03, ang: 25, proj: true, speed: 0.13, life: 26 },
+      sspec:  { st: 9, act: 10, end: 20, land: 16, hb: [{ x: 0.7, y: 0.4, r: 0.5 }], dmg: 6, bkb: 0.12, kbg: 0.14, ang: 35, lunge: 0.18 },
+      // Feeble flutter: a short rise. With its low gravity it still drifts a while, but it covers little ground.
+      uspec:  { st: 6, act: 16, end: 0, hb: [{ x: 0, y: 0.7, r: 0.55 }], dmg: 4, bkb: 0.1, kbg: 0.1, ang: 80, rise: 0.2 },
+      dspec:  { st: 10, act: 60, end: 22, land: 22, hb: [{ x: 0, y: 0.0, r: 0.52 }], dmg: 6, bkb: 0.08, kbg: 0.15, ang: -75, air: true, spike: true, stomp: true },
+      quake:  { st: 11, act: 4, end: 22, hb: [{ x: 0.85, y: 0.15, r: 0.52 }, { x: -0.85, y: 0.15, r: 0.52 }], dmg: 5, bkb: 0.12, kbg: 0.12, ang: 70, both: true },
+      grab:   { st: 9, act: 3, end: 28 },
+      pummel: { dmg: 1 },
+      fthrow: { st: 11, dmg: 5, bkb: 0.14, kbg: 0.2, ang: 40 },
+      bthrow: { st: 14, dmg: 6, bkb: 0.15, kbg: 0.21, ang: 140 },
+      uthrow: { st: 12, dmg: 4, bkb: 0.14, kbg: 0.18, ang: 88 },
+      dthrow: { st: 12, dmg: 4, bkb: 0.1, kbg: 0.08, ang: 72 },
+    },
+    names: { jab: 'Page-turn slap', ftilt: 'Leg kick', utilt: 'Spine stretch', dtilt: 'Stubbed toe', dash: 'Stumble', fsmash: 'Hardcover slam', usmash: 'Screen glare', dsmash: 'Shin sweep',
+      nair: 'Page flutter', fair: 'Weak kick', bair: 'Back heel', uair: 'Knee bump', dair: 'Dead drop', getup: 'Bookmark',
+      nspec: 'E-ink flash', sspec: 'Charging cable', uspec: 'Feeble flutter', dspec: 'Low battery drop', quake: 'Low battery', pummel: 'Button mash',
+      grab: 'Clinch', fthrow: 'Toss the manual', bthrow: 'Return to sender', uthrow: 'Overdue', dthrow: 'Dog-ear' },
+    look: {
+      // drawn in the browser (client/src/throwdown/kindleArt.js): the Kindle body and four leg poses, no picture of anyone
+      sprite: { draw: 'kindle', pxPerUnit: 400, color: '#b3ada0', size: { idle: [400, 700] }, lean: { punch: 0.06, jump: 0, hurt: -0.1 } },
+    },
+    cpu: { grab: 0.5, tech: 0.8, aggro: 0.6 },
+  },
 ];
 
 export const GUEST_BY_ID = Object.fromEntries(GUESTS.map((g) => [g.id, g]));

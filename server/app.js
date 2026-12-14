@@ -6,6 +6,7 @@ import { GameError, recordTableMoment } from './engine/game.js';
 import { BUGS, givenName } from './engine/bugs.js';
 import { PokerService } from './service.js';
 import { setupAuth, Sessions, authConfig } from './auth.js';
+import { Expedition } from './valley/index.js';
 import { Mines } from './mines.js';
 import { NpcMiners } from './npcMiners.js';
 import { MazodeChase } from './mazodeChase.js';
@@ -14,6 +15,8 @@ import { Foreman } from './foreman.js';
 import { isPhoneRequest } from './foremanTyping.js';
 /** A phone, from the request itself (client hint or User-Agent), for the Foreman's temporary phone pace. */
 const phoneOf = (req) => isPhoneRequest({ ua: req.get('user-agent') || '', chMobile: req.get('sec-ch-ua-mobile') || '' });
+import { migrateFirstChimera } from './chimeraMigration.js';
+import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
@@ -23,7 +26,6 @@ import { Shop, SMOKE } from './shop.js';
 import { Briefcase } from './briefcase.js';
 import { Calhoun } from './calhoun.js';
 import { ITEM } from './catalog/index.js';
-import { SHAFT_13_OPEN } from './catalog/mine.js';
 import { Fawn } from './fawn.js';
 import { Foff } from './foff.js';
 import { Slots, SLOTS } from './slots/index.js';
@@ -43,6 +45,8 @@ import { TurnAlerts } from './turnAlerts.js';
 import { InstallBonus } from './installBonus.js';
 import { notePage } from './emailTemplate.js';
 import { TurnNudges } from './whoseTurn.js';
+import { tableOpenGames, rememberOpenGameInvite } from './openGames.js';
+import { openGameChallenges } from './openGameChallenges.js';
 import { cheapestBuyIn, isBroke as brokeCheck, bustedAndBroke } from './broke.js';
 import { Conquest, mountConquest } from './conquest.js';
 import { Rooms } from './rooms.js';
@@ -95,17 +99,17 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   barn.battleLog = new BattleLog({ store: service.store, now: service.now }); // every finished bug fight, for the leaderboard
   const circuit = new Circuit({ store: service.store, barn, accounts, now: service.now }); // its fights run on the Barn's ring clock (pvp's sweep)
   const foreman = new Foreman({ store: service.store, accounts, now: service.now, randInt: foremanInt, mobileTypingUntil: env.MOBILE_TYPING_UNTIL });
-  // Feature gate for Shaft 13 (defaults to SHAFT_13_OPEN = false; SHAFT_13_OPEN=1 opens it in env).
-  const shaft13Open = env.SHAFT_13_OPEN === '1' ? true : env.SHAFT_13_OPEN === '0' ? false : SHAFT_13_OPEN;
   // v79 test hook (dev login only): MINE_TEST_TIER=1..5 makes every day that tier, for screenshots of each difficulty.
   const mineTier = barnTest && Number(env.MINE_TEST_TIER) >= 1 && Number(env.MINE_TEST_TIER) <= 5 ? Number(env.MINE_TEST_TIER) : null;
   const mines = new Mines({ store: service.store, accounts, now: service.now, randInt, scareInt, poolInt, vein, barn, foreman,
-    shaft13Open, forceFossil: barnTest && env.MINE_TEST_FOSSIL === '1',
+    shaft13Open: false, forceFossil: barnTest && env.MINE_TEST_FOSSIL === '1',
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
+  // e2e only (dev login): MINE_TEST_TAMPERER=1|2 sends that tamperer on every shift, 0 never.
+  if (barnTest && ['0', '1', '2'].includes(env.MINE_TEST_TAMPERER)) mines.tampererForce = env.MINE_TEST_TAMPERER === '0' ? false : Number(env.MINE_TEST_TAMPERER);
   const avatars = new Avatars({ dir: service.store.dir, store: service.store, now: service.now });
   service.avatars = avatars;
   // v34: the General Store. Avatars carry what you wear; the barn reads bug looks, toy and gear bonuses from it.
-  const shop = new Shop({ store: service.store, accounts, barn, now: service.now, shaft13Open });
+  const shop = new Shop({ store: service.store, accounts, barn, now: service.now });
   const calhoun = new Calhoun({ shop, now: service.now }); // the cricket in the chair (server/calhoun.js)
   circuit.shop = shop; // jars for the circuit's wild bugs
   mines.owned = (id) => shop.doc.inv[id]?.own;
@@ -134,6 +138,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // The Roly Polyex: the poker leaderboard's top spot (server/pokerBoard.js). Checked after every finished hand and at boot.
   const pokerBoard = new PokerBoard({ store: service.store, now: service.now, eligible: (p) => typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true) });
   pokerBoard.avatarOf = (p) => avatars.info(p);
+  barn.avatarOf = (p) => avatars.info(p); // the Ring shows each friend's face
   avatars.watchOf = (id) => pokerBoard.watchKind(id);
   service.pokerBoard = pokerBoard;
   service.onHandsRecorded = () => pokerBoard.update();
@@ -170,6 +175,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     if (mig.activeStolen || mig.stamped) console.log('[heeshee] mid-shift steals', mig);
   } catch (e) { console.error('[heeshee] migrate', e); }
   try {
+    const done = migrateFirstChimera({ store: service.store, barn, foreman, now: service.now });
+    if (!done.skipped) console.log('[chimera] first pick', done);
+  } catch (e) { console.error('[chimera] migrate', e); }
+  try {
     const filled = barn.battleLog.backfill({ players: service.store.players, barn, pvp });
     if (!filled.skipped && (filled.entries || filled.players)) console.log(`[battles] backfilled ${filled.entries} fights for ${filled.players} players`);
   } catch (e) { console.error('[battles] backfill', e); }
@@ -197,6 +206,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   service.onTableChanged = (t, actorId) => { slack.tableChanged(t, actorId); alerts.observe('holdem', t, actorId); };
   barn.onChallenge = (facts) => { slack.challenged(facts); alerts.challenged(facts); };
   barn.onAccepted = (facts) => { slack.accepted(facts); alerts.accepted(facts); };
+  barn.onWaiting = (facts) => { slack.waiting(facts); alerts.waiting(facts); };
   slack.challengeOpen = challengeOpen;
   // v48: blackjack turn DMs (same opt-in, dedupe, reminders, retries as poker)
   slack.bjSource = { all: () => Object.values(bj.doc?.tables || {}) };
@@ -227,10 +237,21 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   mines.onLegend = (id, kind, data) => telemetry.event('legend-stick', id, { kind, ...data });
   slack.sweep();
 
+  const valley = new Expedition(service, env);
+  mines.valley = valley;
+  mines.shaft13Open = valley.open && valley.gate.public;
+  if (mines.shaft13Open) shop.refundShaft13();
+  barn.onExpedition = id => !!valley.world.players[id];
   const api = express.Router();
   const needPlayer = (req, res, next) => (req.player ? next() : res.status(401).json({ error: 'Please sign in first' }));
-  const wrap = (fn) => async (req, res) => {
-    try { res.json((await fn(req, res)) ?? { ok: true }); } catch (e) {
+  const wrap = (fn, inviteGame) => async (req, res) => {
+    try {
+      const view = await fn(req, res);
+      if (inviteGame && req.method === 'GET' && view?.code) {
+        rememberOpenGameInvite({ player: req.player, service, bj, scum, bichos, colonia, game: inviteGame, code: view.code });
+      }
+      res.json(view ?? { ok: true });
+    } catch (e) {
       if (e instanceof GameError) res.status(e.status).json({ ...(e.data || {}), error: e.message, ...(e.code ? { code: e.code } : {}) });
       else { console.error(e); res.status(500).json({ error: 'Something went wrong' }); }
     }
@@ -320,6 +341,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     return meView(req.player);
   }));
   api.get('/my-tables', needPlayer, wrap((req) => service.tablesFor(req.player)));
+  api.get('/open-games', needPlayer, wrap((req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const player = req.player;
+    const tables = [
+      ...tableOpenGames({ player, service, bj, scum, bichos, colonia, party, partyOk }),
+      ...openGameChallenges({ player, barn, elhalo, now: service.now() }),
+    ].filter((game) => !game.seated);
+    tables.sort((a, b) => Number(!!b.invite) - Number(!!a.invite) || b.createdAt - a.createdAt);
+    return { tables };
+  }));
   api.get('/whose-turn', needPlayer, wrap((req) => turnNudges.view(req.player)));
   api.post('/whose-turn/nudge', needPlayer, wrap((req) => turnNudges.poke(req.player, { game: req.body?.game, code: req.body?.code, to: req.body?.to }))); // no code: every table where they're up
   // Hoedown turns join the in-app queue here rather than through registerTurnSource, so they never feed the Slack wanted-poster count.
@@ -331,7 +362,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const t = service.createTable(req.player, req.body || {});
     return { code: t.code };
   }));
-  api.get('/tables/:code', wrap((req) => tableView(req.params.code, req.player, req.query.since)));
+  api.get('/tables/:code', wrap((req) => tableView(req.params.code, req.player, req.query.since), 'holdem'));
   const tableAction = (name, fn) => api.post(`/tables/:code/${name}`, needPlayer, wrap((req) => {
     fn(req.params.code.toUpperCase(), req.player, req.body || {});
     return tableView(req.params.code, req.player, req.query.since);
@@ -339,6 +370,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   tableAction('join', (c, p, b) => service.join(c, accounts.ensure(p), b.seat));
   tableAction('start', (c, p) => service.start(c, p));
   tableAction('settings', (c, p, b) => service.updateSettings(c, p, b));
+  tableAction('visibility', (c, p, b) => {
+    if (b.visibility !== 'public') throw new GameError('Tables can only go from Private to Public.');
+    service.makePublic(c, p);
+  });
   tableAction('action', (c, p, b) => service.act(c, p, { type: b.type, amount: b.amount === undefined ? undefined : Number(b.amount), handNumber: b.handNumber }));
   tableAction('rebuy', (c, p) => service.rebuy(c, accounts.ensure(p)));
   tableAction('sitout', (c, p, b) => service.sitOut(c, p, b.sitOut !== false));
@@ -473,7 +508,21 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // ----- Acid Mines -----
   api.get('/fawn', needPlayer, wrap((req) => fawn.status(accounts.ensure(req.player))));
   api.post('/fawn/claim', needPlayer, wrap((req) => fawn.claim(accounts.ensure(req.player))));
-  api.get('/mines/office', needPlayer, wrap((req) => mines.office(req.player)));
+  const mineOffice = req => ({ ...mines.office(req.player), valley: valley.office(req.player) });
+  api.get('/mines/office', needPlayer, wrap(mineOffice));
+  api.post('/valley/unlock', needPlayer, wrap(req => {
+    valley.unlock(req);
+    return mineOffice(req);
+  }));
+  api.post('/valley/enter', needPlayer, wrap(req => valley.ticket(req)));
+  api.post('/valley/rescue', needPlayer, wrap(req => valley.ack(req.player.id, req.body?.id)));
+  api.post('/valley/evacuate', needPlayer, wrap(req => valley.evacuate(req.player.id)));
+  api.use((req, res, next) => {
+    if (req.method === 'POST' && req.player && barn.onExpedition(req.player.id) &&
+        /^\/(barn\/(partner|farm|release|bounty|evolve|heal|bury)|circuit\/fight)(\/|$)/.test(req.path))
+      return res.status(409).json({ error: 'Return from Shaft 13 first.' });
+    next();
+  });
   api.post('/foff/claim', needPlayer, wrap((req) => foff.claim(accounts.ensure(req.player))));
   api.post('/foff/quest', needPlayer, wrap((req) => foff.quest(accounts.ensure(req.player), String(req.body?.id || ''))));
   api.post('/foff/watching', needPlayer, wrap((req) => foff.startWatching(req.player)));
@@ -485,14 +534,13 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/probe', needPlayer, wrap((req) => mines.probe(accounts.ensure(req.player), req.body?.shiftId, req.body)));
   api.post('/mines/extract', needPlayer, wrap((req) => mines.extract(accounts.ensure(req.player), req.body?.shiftId, req.body)));
   api.post('/mines/egg', needPlayer, wrap((req) => mines.takeEgg(accounts.ensure(req.player), String(req.body?.shiftId || ''))));
-  api.post('/mines/fossil', needPlayer, wrap((req) => mines.takeFossil(accounts.ensure(req.player), String(req.body?.shiftId || ''), req.body)));
   // The old-timers: talk for a tip, or hit them with the pickaxe (they just take it). Smokes are a keepsake count.
   api.post('/mines/npc/talk', needPlayer, wrap((req) => npcs.talk(accounts.ensure(req.player), req.body?.shiftId, req.body?.npc)));
   api.post('/mines/npc/hit', needPlayer, wrap((req) => npcs.hit(accounts.ensure(req.player), req.body?.shiftId, req.body?.npc)));
   api.post('/mines/npc/pickup', needPlayer, wrap((req) => npcs.pickup(accounts.ensure(req.player), req.body?.shiftId, req.body?.npc)));
   // ----- the Barn (v30) -----
   api.get('/barn', needPlayer, wrap((req) => barn.view(req.player.id, { seen: req.query.seen === '1' })));
-  api.get('/barn/odds', needPlayer, wrap((req) => barn.odds(req.player.id, String(req.query.bug || ''))));
+  api.get('/barn/odds', needPlayer, wrap((req) => barn.odds(req.player.id, String(req.query.bug || ''), req.query.owner ? String(req.query.owner) : null)));
   api.post('/barn/care', needPlayer, wrap((req) => barn.care(req.player.id, String(req.body?.action || ''), req.body?.bug)));
   api.post('/barn/name', needPlayer, wrap((req) => barn.rename(req.player.id, req.body || {})));
   api.post('/barn/partner', needPlayer, wrap((req) => barn.setPartner(req.player.id, req.body?.bug))); // which bug comes with you
@@ -515,6 +563,17 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.delete('/barn/player-challenges/:id', needPlayer, wrap((req) => barn.dropPlayerChallenge(req.player.id, req.params.id)));
   api.get('/barn/fight', needPlayer, wrap((req) => barn.liveFight(req.player.id, req.query.id, req.query.have, { turnMode: req.query.turn === '1' })));
   api.post('/barn/fight/:id/moves', needPlayer, wrap((req) => barn.lineUp(req.player.id, req.params.id, req.body)));
+  // Server-Sent Events for a live fight you are in: a bare tick on every change (a pick, a round, the end); the page then re-fetches its own view.
+  api.get('/barn/fight/:id/events', needPlayer, (req, res) => {
+    const fight = barn.fights.get(String(req.params.id));
+    if (!fight || fight.over || barn.fights.sideOf(fight, req.player.id) < 0) return res.status(404).end();
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    const off = barn.fights.listen(fight.id, () => res.write('data: {}\n\n'));
+    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    req.on('close', () => { clearInterval(ping); off(); });
+  });
+  api.post('/barn/fight/:id/leave', needPlayer, wrap((req) => barn.leaveFight(req.player.id, req.params.id)));
   api.post('/barn/fight/:id/forfeit', needPlayer, wrap((req) => barn.forfeitFight(req.player.id, req.params.id, req.body || {})));
   api.get('/barn/fights/:id', needPlayer, wrap((req) => barn.fight(req.params.id)));
   // The Tri-County Bug Circuit: the Barn's single-player campaign. Its fights are followed with /barn/fight like any other.
@@ -543,11 +602,16 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/mines/heeshee/steal', needPlayer, wrap((req) => mines.stealBug(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/hit', needPlayer, wrap((req) => mazode.hit(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/answer', needPlayer, wrap((req) => mazode.answer(accounts.ensure(req.player), req.body?.shiftId, req.body?.n, req.body?.pick)));
+  api.post('/mines/tamper', needPlayer, wrap((req) => mines.tamper(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/heeshee/seen', needPlayer, wrap((req) => mines.seeHeeshee(accounts.ensure(req.player), req.body?.shiftId)));
   api.post('/mines/bug/order', needPlayer, wrap((req) => mines.orderBug(accounts.ensure(req.player), req.body?.shiftId, req.body)));
   // v71: the shared daily mine (server/pvp.js). The browser reports its position; the server decides who saw whom.
   api.post('/mines/pvp/tick', needPlayer, wrap((req) => pvp.tick(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/ambush', needPlayer, wrap((req) => pvp.ambush(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/challenge', needPlayer, wrap((req) => pvp.challenge(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/challenge/accept', needPlayer, wrap((req) => pvp.acceptChallenge(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/challenge/cancel', needPlayer, wrap((req) => pvp.cancelChallenge(accounts.ensure(req.player), req.body || {})));
+  api.post('/mines/pvp/lunge', needPlayer, wrap((req) => pvp.lunge(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/move', needPlayer, wrap((req) => pvp.move(accounts.ensure(req.player), req.body || {})));
   api.post('/mines/pvp/wild', needPlayer, wrap((req) => pvp.meetWild(accounts.ensure(req.player), req.body || {}))); // walked up to a wild bug
   api.post('/mines/pvp/saw', needPlayer, wrap((req) => pvp.sawWild(req.player, req.body || {}))); // caught sight of a wild bug: one for the Bugdex
@@ -588,7 +652,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     rooms.forget(p.id);
     try { fs.unlinkSync(avatars.file(p.id)); } catch { /* no photo */ }
     pvp.forget(p.id); mines.forget(p.id); npcs.forget(p.id); mazode.forget(p.id); trades.forget(p.id); // open trade offers called off, held cash returned
-    barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); foff.forget(p.id);
+    valley.forget(p.id); barn.forget(p.id); foreman.forget(p.id); calhoun.forget(p.id); shop.forget(p.id); slots.forget(p.id); foff.forget(p.id);
     for (const [k, x] of Object.entries(sessions.doc.sessions)) if (x.playerId === p.id) delete sessions.doc.sessions[k];
     sessions.save();
     service.forgetPlayer(p.id); // also drops a guest's browser token, so it stops working right away
@@ -642,11 +706,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   if (barnTest && env.SHOP_TEST_CASH === '1') api.post('/dev/cash', needPlayer, wrap((req) => { const p = accounts.ensure(req.player); const want = Math.max(0, Math.floor(Number(req.body?.to) || 0)); accounts.change(p, want - p.bankroll, 'dev', 'e2e cash'); return { bankroll: p.bankroll }; }));
   // test hook (local dev server only, BARN_TEST_SPECIES=1): swap your own hatched bug's species, so the e2e can page every Field notes sheet
   if (barnTest && env.BARN_TEST_SPECIES === '1') api.post('/dev/species', needPlayer, wrap((req) => { const pen = barn.doc.pens[req.player.id]; const id = String(req.body?.id || ''); if (!pen || !BUGS.some((b) => b.id === id)) throw new GameError('no', 400); pen.species = id; if (pen.stage === 'creature') pen.name = givenName(id, pen.name); barn.save(); return { species: id, name: pen.name }; }));
-  if (barnTest && env.BARN_TEST_SPECIES === '1') api.post('/dev/fossil', needPlayer, wrap((req) => barn.layFossil(req.player.id, { species: String(req.body?.species || 'arthropleura'), kind: req.body?.kind || undefined, shiny: req.body?.shiny === true })));
   api.get('/bj', needPlayer, wrap((req) => ({ ...bj.info(), tables: bj.list(req.player) })));
   api.post('/bj/preview', needPlayer, wrap((req) => bj.preview(req.body?.settings || {})));
   api.post('/bj/tables', needPlayer, wrap((req) => bj.create(req.player, req.body || {})));
-  api.get('/bj/tables/:code', needPlayer, wrap((req) => bj.view(req.player, req.params.code)));
+  api.get('/bj/tables/:code', needPlayer, wrap((req) => bj.view(req.player, req.params.code), 'bj'));
   for (const [path, fn] of Object.entries({ join: (p, c, b) => bj.join(p, c, b?.ack === true), start: (p, c) => bj.start(p, c), leave: (p, c) => bj.leave(p, c), close: (p, c) => bj.close(p, c), sitout: (p, c) => bj.sitOut(p, c),
     bet: (p, c, b) => bj.bet(p, c, b), sneak: (p, c, b) => bj.sneak(p, c, b), insure: (p, c, b) => bj.insure(p, c, b?.yes), act: (p, c, b) => bj.act(p, c, b?.action), house: (p, c, b) => bj.setHouse(p, c, b?.playerId), 'kash-catch': (p, c) => bj.kashCatch(p, c), 'kash-hit': (p, c, b) => bj.kashHit(p, c, b), 'kash-finish': (p, c, b) => bj.kashFinish(p, c, b), 'kash-dismiss': (p, c) => bj.kashDismiss(p, c), autopilot: (p, c, b) => bj.setAutopilot(p, c, b?.on), deal: (p, c, b) => bj.dealerAct(p, c, b?.action), tip: (p, c, b) => bj.tip(p, c, b), say: (p, c, b) => bj.say(p, c, b?.text), presence: (p, c, b) => bj.presence(p, c, b) })) {
     api.post(`/bj/tables/:code/${path}`, needPlayer, wrap((req) => fn(req.player, req.params.code, req.body || {})));
@@ -654,7 +717,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // Async Scum: /scum (your tables) and /scum/CODE (invite link)
   api.get('/scum', needPlayer, wrap((req) => ({ limits: LIMITS_SCUM, payouts: scum.payouts, tables: scum.list(req.player) })));
   api.post('/scum/tables', needPlayer, wrap((req) => scum.create(req.player, req.body || {})));
-  api.get('/scum/tables/:code', needPlayer, wrap((req) => scum.view(req.player, req.params.code, { away: 'away' in req.query })));
+  api.get('/scum/tables/:code', needPlayer, wrap((req) => scum.view(req.player, req.params.code, { away: 'away' in req.query }), 'scum'));
   for (const [path, fn] of Object.entries({ join: (p, c) => scum.join(p, c), start: (p, c) => scum.start(p, c), leave: (p, c) => scum.leave(p, c), close: (p, c) => scum.close(p, c),
     play: (p, c, b) => scum.play(p, c, b.cards), pass: (p, c) => scum.pass(p, c), tribute: (p, c, b) => scum.tribute(p, c, b.beg), give: (p, c, b) => scum.give(p, c, b.cards),
     say: (p, c, b) => scum.say(p, c, typeof b.text === 'string' ? b.text : '') })) {
@@ -670,6 +733,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   if (barnTest) api.post('/dev/worms', needPlayer, wrap((req) => mines.debugWorm(req.player, req.body || {})));
   if (barnTest) api.post('/dev/legend', needPlayer, wrap((req) => mines.forceStick(req.player.id, req.body?.on)));
   if (barnTest) api.post('/dev/steeze', needPlayer, wrap((req) => mines.forceSteeze(req.player.id, req.body?.on)));
+  if (barnTest) api.post('/dev/tamperer', needPlayer, wrap((req) => { const v = req.body?.on; mines.tampererForce = v === 1 || v === 2 ? v : v === false ? false : null; return { force: mines.tampererForce, lostBug: mines.lostBugToHeeshee(req.player.id) }; }));
   if (barnTest) api.post('/dev/heeshee', needPlayer, wrap((req) => {
     const v = req.body?.on; mines.heesheeForce = v === true || v === false ? v : null;
     let bug = null;
@@ -687,6 +751,21 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       } catch (e) { bug = { error: String(e.message || e) }; }
     }
     return { force: mines.heesheeForce, bug };
+  }));
+  // The Chimera Pickaxe for the e2e: {purpleMs} makes the partner due and puts purple acid that many ms into each shift;
+  // {fuse: true} fuses the partner now; {clear: true} empties the pick and stops the purple. DEV_LOGIN only; never in production.
+  if (barnTest) api.post('/dev/chimera', needPlayer, wrap((req) => {
+    const id = req.player.id, b = req.body || {};
+    if (b.clear) { delete barn.doc.chimera[id]; barn.save(); mines.purpleForce = null; return { chimera: null }; }
+    if (barn.doc.pens[id]?.stage !== 'creature') {
+      try { barn.layEgg(id); } catch { /* already has an egg or a bug */ }
+      const pen = barn.doc.pens[id];
+      if (pen?.stage === 'egg' && barn.hatchIfDue(id, pen, (pen.hatchAt || service.now()) + 1)) barn.save();
+    }
+    if (b.purpleMs === 0) mines.purpleForce = null;
+    if (Number(b.purpleMs) > 0) { const pen = barn.doc.pens[id]; if (pen?.stage === 'creature') { pen.xp = Math.max(pen.xp || 0, xpFor(11)); barn.save(); } mines.purpleForce = Number(b.purpleMs); }
+    const fused = b.fuse ? barn.fuseChimera(id) : null;
+    return { chimera: fused || mines.chimera(id), purpleMs: mines.purpleForce };
   }));
   if (barnTest) api.post('/dev/holdem-rig', needPlayer, wrap((req) => {
     const deck = req.body?.deck;
@@ -768,6 +847,11 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   // The dealer: a low-poly cut-out made from a photo Tyler supplied. Only the low-poly version is deployed.
   const dealerPath = dealerFile || path.join(import.meta.dirname, 'assets', 'dealer.png');
   api.get('/dealer.png', (req, res) => (fs.existsSync(dealerPath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(dealerPath) : res.status(404).json({ error: 'No dealer' })));
+  // The mine tamperers' painted art: private overlay files (gitignored), 404 without them; the mine then draws its own.
+  for (const n of [1, 2]) {
+    const art = path.join(import.meta.dirname, 'assets', `mine-visitor-${n}.png`);
+    api.get(`/mine-visitor-${n}.png`, (req, res) => (fs.existsSync(art) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(art) : res.status(404).json({ error: 'No art here.' })));
+  }
   const steezePath = path.join(import.meta.dirname, 'assets', 'steeze.png');
   api.get('/steeze.png', (req, res) => (fs.existsSync(steezePath) ? res.set('cache-control', 'public, max-age=86400').type('png').sendFile(steezePath) : res.status(404).json({ error: 'No STEEZE' })));
 
@@ -917,6 +1001,6 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   } else {
     app.get('/', (req, res) => res.type('text').send('API is running. Build the web app with `npm run build` to play in the browser.'));
   }
-  const shutdown = () => { alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
-  return { app, service, shutdown, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, npcs };
+  const shutdown = () => { valley.close(); alerts.close(); elhalo.shutdown(); unregisterScumTurns(); unregisterBichosTurns(); bichos.stop(); unregisterColoniaTurns(); colonia.stop(); party.stop(); scum.stop(); telemetry.shutdown(); clearInterval(pvpSweep); conquest.shutdown(); service.shutdown(); market.shutdown(); slack.shutdown(); wanted.shutdown(); };
+  return { app, service, shutdown, valley, bj, scum, telemetry, elhalo, bichos, colonia, throwdown, party, alerts, installBonus, npcs };
 }

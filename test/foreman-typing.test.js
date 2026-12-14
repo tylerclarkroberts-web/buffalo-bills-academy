@@ -10,7 +10,8 @@ import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Foreman } from '../server/foreman.js';
-import { Mines, SCARE_CHANCE, FAUN_CHANCE, HEESHEE_GONE } from '../server/mines.js';
+import { Mines, SCARE_CHANCE, FAUN_CHANCE, HEESHEE_GONE, MAX_SHIFT_MS } from '../server/mines.js';
+import { PVP } from '../server/pvp.js';
 import { APPEAR_AFTER_MS } from '../client/src/mines/heeshee.js';
 import {
   TYPING_PROMPT, TYPING_PROMPTS, TYPING_WPM, TYPING_ACCURACY, TYPING_RANTS, TYPING_JABS, TYPING_PRAISE,
@@ -194,6 +195,34 @@ test('quitting before the Heeshee appears does not arm the typing test', (t) => 
   if (pend) assert.ok(pend.problem);
 });
 
+for (const [label, settle] of [
+  ['automatic expiry', (f) => f.mines.stateFor(f.player)],
+  ['clock-out at the deadline', (f, shiftId) => f.mines.quit(f.player, shiftId, V)],
+]) {
+  test(`${label} gives an empty Heeshee shift the ordinary quiz`, (t) => {
+    const f = heesheeBug(t);
+    const s = f.start();
+    f.mines.seeHeeshee(f.player, s.shiftId);
+    f.clock.now += MAX_SHIFT_MS;
+    const end = settle(f, s.shiftId);
+    assert.equal(end.pending?.reason, 'quit');
+    assert.ok(end.pending.problem);
+    assert.deepEqual(f.mines.quit(f.player, s.shiftId, V), end);
+  });
+}
+
+test('a pre-deadline clock-out still gets the typing test when settlement is retried after expiry', (t) => {
+  const f = heesheeBug(t);
+  const s = f.start();
+  f.clock.now += MAX_SHIFT_MS - 1;
+  const scoldTyping = f.foreman.scoldTyping;
+  f.foreman.scoldTyping = () => { throw new Error('Foreman save failed'); };
+  assert.throws(() => f.mines.quit(f.player, s.shiftId, V), /Foreman save failed/);
+  f.foreman.scoldTyping = scoldTyping;
+  f.clock.now += 2;
+  assert.equal(f.mines.stateFor(f.player).pending?.kind, 'typing');
+});
+
 test('finishing the shift with acid after seeing Heeshee does not arm the typing test', (t) => {
   const f = heesheeBug(t);
   const s = f.start();
@@ -352,6 +381,23 @@ function plantBug(service, playerId) {
   service.barn.save();
   service.mines.heesheeForce = true;
 }
+
+test('HTTP: an idle clock-out before the shift deadline gives the ordinary quiz', async (t) => {
+  const s = await boot(t);
+  const d = await login(s.base);
+  const me = await d.get('/api/me');
+  plantBug(s.service, me.body.id);
+  const start = await d.post('/api/mines/start');
+  assert.equal(start.status, 200);
+  assert.equal(start.body.heeshee, true);
+
+  s.clock.t += PVP.idleShiftMs;
+  s.service.pvp.endIdle();
+  const refetch = await d.get('/api/mines/foreman');
+  assert.equal(refetch.status, 200);
+  assert.equal(refetch.body.pending?.reason, 'quit');
+  assert.ok(refetch.body.pending.problem);
+});
 
 test('HTTP: seeing Heeshee and quitting locks clock-in across a re-fetch until a passing attempt', async (t) => {
   const s = await boot(t);

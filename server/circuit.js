@@ -1,7 +1,7 @@
 // The Tri-County Bug Circuit: the Barn's single-player campaign. Each area is a short path of stops (talk, trainers,
 // the Bug Center, the area's leader); every fight is the ring fight (server/fights.js) against bugs nobody owns, with
-// no stake. A leader fields two or three bugs in a row: your bugs' health carries from round to round, and each round
-// you send in whoever is still standing. Beat them all for the area's ribbon. Progress lives in circuit.json; a fight
+// no stake. A leader fields two or three bugs in a row: pick an equally sized team before going in, then send in
+// a standing teammate each round. Beat them all for the area's ribbon. Progress lives in circuit.json; a fight
 // lives in memory, so a restart mid-round just calls that round off.
 //
 // XP: only a win pays (the mine's battle XP, by the line and the level beaten: fightXp); a loss pays nothing, so losing on
@@ -315,6 +315,7 @@ export const AREAS = [{
   ],
 }];
 const STOPS = new Map(AREAS.flatMap((area) => area.stops.map((stop, i) => [stop.id, { area, stop, i }])));
+const canSend = (barn, pen) => pen.stage === 'creature' && !pen.faintedAt && !pen.sick && !pen.taken && !isHeesheeHeld(pen) && barn.now() < barn.deathAt(pen);
 
 export class Circuit {
   constructor({ store, barn, accounts, fights, now, randInt }) {
@@ -338,7 +339,8 @@ export class Circuit {
   /** The bugs a stop fields against this player. The rival's is whatever beats their partner, fixed the first time they look. */
   bugsOf(pid, me, stop) {
     const { area } = STOPS.get(stop.id), held = Object.keys(me.ribbons).length;
-    if (area.scale) return me.run?.stop === stop.id && me.run.lineup ? me.run.lineup : scaled(stop.bugs, held); // a gauntlet under way keeps the lineup it began with
+    if (me.run?.stop === stop.id && me.run.lineup) return me.run.lineup;
+    if (area.scale) return scaled(stop.bugs, held);
     if (stop.kind === 'champion') return [this.champion().bug];
     if (stop.kind !== 'rival') return stop.bugs;
     const chosen = (me.rival ||= {})[stop.id] ||= rivalSpecies(this.barn.doc.pens[pid]?.species);
@@ -349,6 +351,18 @@ export class Circuit {
     const found = STOPS.get(String(id || ''));
     if (!found) throw new GameError('There is no such stop on the circuit.', 404);
     return found.stop;
+  }
+
+  /** Old saves had no roster. Count their past participants and fill any remaining places with standing bugs. */
+  rosterOf(pid, me, run) {
+    if (run.roster) return run.roster;
+    const size = (run.lineup || this.bugsOf(pid, me, this.stopOf(run.stop))).length;
+    const used = new Set([...run.out, ...Object.keys(run.hp).map(Number)]);
+    const ready = this.barn.bugs(pid).filter((pen) => canSend(this.barn, pen)).map(idOf).filter((id) => !run.out.includes(id));
+    const returning = ready.filter((id) => used.has(id));
+    // An older run may have already used too many bugs. Let it continue with a single backup if everyone is out.
+    const slots = Math.max(1, size - used.size + returning.length);
+    return [...new Set([...returning, ...ready])].slice(0, slots);
   }
 
   view(pid) {
@@ -367,7 +381,7 @@ export class Circuit {
       trained: TRAINED, tolls: me.tolls || {},
       prizes: prizesOf(me), jars: this.shop?.jars(pid) || 0,
       cards: BOSSES().map((stop) => ({ id: stop.id, who: stop.who, poster: stop.poster, species: stop.bugs.at(-1).species, at: me.cards?.[stop.id] || null })),
-      run: me.run && { stop: me.run.stop, foe: me.run.foe, foeHp: me.run.foeHp ?? 100, out: me.run.out, hp: me.run.hp, live: me.run.live, ...(me.run.exhibition ? { exhibition: true } : {}) },
+      run: me.run && { stop: me.run.stop, foe: me.run.foe, foeHp: me.run.foeHp ?? 100, out: me.run.out, hp: me.run.hp, roster: this.rosterOf(pid, me, me.run), live: me.run.live, ...(me.run.exhibition ? { exhibition: true } : {}) },
       live: this.fights.fightOf(pid)?.id || null,
       ribbonXp: RIBBON_XP,
     };
@@ -384,7 +398,7 @@ export class Circuit {
     return { ...this.view(pid), reply: stop.ask.options[k][1] };
   }
 
-  /** Send one of your bugs (`bug`, the partner if left out) against a trainer or the leader's next bug. */
+  /** Start a fight with `bug` or lock in `bugs` for the whole gauntlet and send in the first one. */
   fight(pid, ownerName, body = {}) {
     if (bugLostToHeeshee(this.barn, pid)) throw new GameError(HEESHEE_NO_BATTLE, 409);
     const raw = this.stopOf(body.stop), me = this.me(pid), champ = raw.kind === 'champion';
@@ -395,29 +409,52 @@ export class Circuit {
     const rematch = (body.rematch === true || body.exhibition === true) && !!me.done[stop.id] && REDOABLE.includes(stop.kind);
     if (me.done[stop.id] && !champ && !rematch) throw new GameError(stop.kind === 'leader' ? 'That ribbon is already yours.' : stop.kind === 'boss' ? 'You hold that card already. It will not fight you twice.' : stop.kind === 'wild' ? 'You caught it. There was only the one.' : `${stop.who} has had enough for one lifetime.`, 409);
     if (this.fights.fightOf(pid)) throw new GameError('One of your bugs is in the ring right now.', 409);
-    const pen = this.barn.ready(pid, body.bug ?? undefined), id = idOf(pen);
     let run = me.run?.stop === stop.id && !!me.run.exhibition === rematch ? me.run : null;
-    if ((stop.kind === 'leader' || stop.bugs?.length > 1) && !run) run = { stop: stop.id, foe: 0, foeHp: null, out: [], hp: {}, won: [], live: null, lineup: this.bugsOf(pid, me, stop), ...(rematch ? { exhibition: true } : {}) };
+    const lineup = run?.lineup || this.bugsOf(pid, me, stop);
+    const wild = stop.kind === 'wild';
+    let selected = body.bug;
+    if (run && body.bugs !== undefined) throw new GameError('Your lineup is locked. Pick one bug to send in.', 409);
+    if (run && !run.roster) {
+      run = { ...run, roster: this.rosterOf(pid, me, run) };
+    } else if (!run && lineup.length > 1) {
+      const roster = Array.isArray(body.bugs) ? body.bugs.map((id) => typeof id === 'number' || typeof id === 'string' ? Number(id) : NaN) : [];
+      if (roster.length !== lineup.length || roster.some((id) => !Number.isSafeInteger(id) || id <= 0) || new Set(roster).size !== lineup.length) {
+        throw new GameError(`Choose ${lineup.length} different bugs to match their team.`, 400);
+      }
+      if (selected != null) throw new GameError('The first bug in your lineup leads.', 400);
+      for (const id of roster) {
+        const pen = this.barn.ready(pid, id);
+        if (!canSend(this.barn, pen)) throw new GameError(`${pen.name} is in no state to fight.`, 409);
+      }
+      selected = roster[0];
+      run = { stop: stop.id, foe: 0, foeHp: null, out: [], hp: {}, won: [], live: null, lineup, roster, ...(rematch ? { exhibition: true } : {}) };
+    }
+    selected ??= run?.roster.find((id) => !run.out.includes(id) && this.barn.bugs(pid).some((pen) => idOf(pen) === id && canSend(this.barn, pen)));
+    if (run && selected == null) throw new GameError('Nobody on your team is fit to fight.', 409);
+    const pen = this.barn.ready(pid, selected);
+    const id = idOf(pen);
+    if (run && !run.roster.includes(id)) throw new GameError('That bug is outside your lineup for this fight.', 409);
     if (run?.out.includes(id)) throw new GameError(`${pen.name} is out of this one. Send in someone else.`, 409);
-    if (me.run && me.run !== run) me.run = null; // walked off another leader's gauntlet: it starts again next time
-    const k = run ? run.foe : 0, foe = (run?.lineup || this.bugsOf(pid, me, stop))[k], health = run?.hp[id];
+    if (run && !canSend(this.barn, pen)) throw new GameError(`${pen.name} is in no state to fight.`, 409);
+    const k = run ? run.foe : 0, foe = lineup[k], health = run?.hp[id];
     // Chopper's tribute: whatever lunch your bug packed, his eats instead
     const lunch = stop.rule === 'tribute' ? pen.lunch || null : null;
     if (lunch) this.barn.lunchEaten(pid, pen.bornAt);
     const fightId = crypto.randomBytes(9).toString('base64url');
-    const wild = stop.kind === 'wild', prizes = prizesOf(me).map((prize) => prize.id);
+    const prizes = prizesOf(me).map((prize) => prize.id);
     if (wild) me.catch = null; // a new fight: whatever was lying there has gone
     const wildShiny = wild && !isSteeze(foe.species) && isShinySeed(`circuit:${fightId}:${stop.id}:${pid}`);
     const elite = stop.kind === 'judge' || stop.kind === 'champion', major = stop.kind === 'leader' || stop.kind === 'boss';
     const cpuSpec = elite ? { mood: 90, gear: 0.04, defense: 0.04 } : major ? { mood: 80, gear: 0.02, defense: 0.02 } : { mood: 70, gear: 0, defense: 0 };
-    const lead = run ? { ...this.barn.fighter(pid, pen), owner: ownerName } : this.barn.squadFighters(pid, pen, { owner: ownerName }).lead;
+    const lead = wild ? this.barn.squadFighters(pid, pen, { owner: ownerName }).lead : { ...this.barn.fighter(pid, pen), owner: ownerName };
     const fighters = [{ ...lead, ...(prizes.length ? { prizes } : {}), ...(health != null ? { health } : {}), ...(stop.rule === 'tribute' ? { lunch: null } : {}) },
       wild ? { species: foe.species, name: foe.name, level: foe.level, wild: true, ...(wildShiny ? { style: { shiny: true } } : {}) } : // nobody's bug: no drilling, no gear
       { species: foe.species, name: foe.name, level: foe.level, ...cpuSpec, trained: stop.trained ?? TRAINED, battle: { stance: foe.stance || 'balanced' }, owner: stop.who,
         ...(run?.foeHp != null ? { health: run.foeHp } : {}), ...(lunch ? { lunch } : {}), ...(stop.rule ? { rule: stop.rule, tell: stop.tell } : {}) }];
     this.fights.start({ id: fightId, kind: 'circuit', players: [pid, null], fighters, bugs: [pen.bornAt, null], seed: `${this.now()}:${fightId}`, watching: [pid],
-      squadEnabled: [!run, false], onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition: rematch }) });
-    if (run) { run.live = fightId; me.run = run; }
+      squadEnabled: [wild, false], onFinish: (fight) => this.settle(pid, stop, { id, bornAt: pen.bornAt }, foe, fight, { exhibition: rematch }) });
+    if (run) run.live = fightId;
+    me.run = run; // starting another stop leaves the previous gauntlet
     this.save();
     return this.view(pid);
   }
@@ -466,7 +503,7 @@ export class Circuit {
       } else {
         run.out.push(bug.id); run.foeHp = fight.over.winner === 1 ? pct(1) : run.foeHp;
       }
-      const standing = this.barn.bugs(pid).filter((pen) => pen.stage === 'creature' && !pen.faintedAt && !isHeesheeHeld(pen) && !run.out.includes(idOf(pen)));
+      const standing = this.barn.bugs(pid).some((pen) => (!run.roster || run.roster.includes(idOf(pen))) && !run.out.includes(idOf(pen)) && canSend(this.barn, pen));
       if ((exhibition || !firstClear) && run.foe >= (run.lineup || stop.bugs).length) {
         me.run = null;
         extra.verdict = say(stop.won);
@@ -488,7 +525,7 @@ export class Circuit {
         this.award(pid, AWARDS.ribbon);
         const gotBag = area.ribbon === 8 ? (this.shop?.grantItem?.(pid, 'jar-velvet', 1) || 0) : 0;
         extra.spoils = [`Ribbon ${area.ribbon} · ${area.name}`, ...(PRIZES[stop.id] ? [`Prize: ${PRIZES[stop.id].name}`] : []), this.pay(pid, stop, area), ...(gotBag ? ['Crown Royal Velvet Bag'] : []), `+${RIBBON_XP} XP to every bug that won a round`];
-      } else if (!won && !standing.length) {
+      } else if (!won && !standing) {
         me.run = null;
         extra.verdict = say(stop.lost);
       } else {

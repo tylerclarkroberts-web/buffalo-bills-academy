@@ -221,6 +221,17 @@ export function updateSettings(t, playerId, input, ctx) {
   return true;
 }
 
+/** Private to public, one way: only the host, never a bot table, never a closed one. Returns false when it was already public. */
+export function makePublic(t, playerId, ctx) {
+  if (playerId !== t.hostId) throw new GameError('Only the host can make the table public', 403);
+  if (t.status === 'closed') throw new GameError('This table is closed');
+  if (t.bots) throw new GameError('Bot practice tables cannot be public.');
+  if (t.visibility === 'public') return false;
+  t.visibility = 'public';
+  log(t, ctx, 'The host made the table public: it is now listed in Public tables');
+  return true;
+}
+
 export function startGame(t, playerId, ctx) {
   if (playerId !== t.hostId) throw new GameError('Only the host can start the game', 403);
   if (t.status !== 'lobby') throw new GameError('The game has already started');

@@ -2,7 +2,7 @@
 // Found, diet and about three strange facts sit on one card, the most striking fact first.
 // Science copy is taken from the roster (bugs.js) and from sources listed there or on a fill below;
 // nothing is invented. Where a diet or range was never recorded for that species, the card says so.
-// STEEZE, botched rebuilds and Stage II barn names are Academy lore, never presented as natural history.
+// STEEZE, time anomalies, botched rebuilds and Stage II barn names are Academy lore.
 import { BUGS, BUG_BY_ID } from './bugs.js';
 
 export const FOUND_MAX = 90;
@@ -29,6 +29,15 @@ export const STAGE_II_NAME = {
   arthropleura: 'Coal Train', isotelus: 'Slab King', titanomyrma: 'Pitch Queen',
   pseudopulex: 'Saurian Tap', jaekelopterus: 'Lockjaw', pulmonoscorpius: 'Kirkton Iron',
   hallucigenia: 'Needle Rack', chimerarachne: 'Whip Weaver', anomalocaris: 'Dread Shrimp',
+  hallucinochrysa: 'Brush Pile', darwinylus: 'Pollen Mill', ceratomyrmex: 'Pit Vise',
+  kalligramma: 'Peacock Signal', opabinia: 'Night Watch', callichimaera: 'Sidewheeler',
+  secondhand: 'Double Time', uniontick: 'Shop Steward',
+  euphoberia: 'Thicket', mazothairos: 'Six Prop', eophyllium: 'Hedge Trimmer',
+  archaboilus: 'Bellows', cascoplecia: 'Watchtower', aethiocarenus: 'Surveyor',
+  mesophyletis: 'Core Sample', jeholopsyche: 'Siphon', marrella: 'Rock Lobster',
+  wiwaxia: 'Shingle Mill', aegirocassis: 'Tidal Mill', tokummia: 'Lunch Tin',
+  mongolarachne: 'Cable Spool', gigatitan: 'Jack Clamp', mazoscolopendra: 'Chain Gang',
+  rhyniella: 'Pogo Ram',
 };
 
 // Sources for diet and range fills that were not already on the roster in bugs.js.
@@ -49,18 +58,9 @@ const FILL_SOURCES = {
 // Extra in-world lines, clearly marked, never mixed into the science fields.
 const LORE_NOTE = {
   menacanthus: 'In the Academy it only comes out in the Acid Mines on Thanksgiving. That is barn lore, not a natural-history fact.',
-  arthropleura: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  isotelus: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  titanomyrma: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  pseudopulex: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  jaekelopterus: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  pulmonoscorpius: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  hallucigenia: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  chimerarachne: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
-  anomalocaris: 'In the Academy, pried from Shaft 13\'s red seam and hatched under a Barn heat lamp. Nobody questions this.',
 };
 
-const KIND = { steeze: 'lore' };
+const KIND = { steeze: 'lore', secondhand: 'lore', uniontick: 'lore' };
 
 // Punchy card copy: found, eats, and two or three strange facts, the most striking first.
 const COPY = {
@@ -663,7 +663,8 @@ const COPY = {
 };
 
 export const FACTS = Object.fromEntries(BUGS.map((bug) => {
-  const copy = COPY[bug.id];
+  // New field entries put the card copy first in their species sheet to keep the two in sync.
+  const copy = COPY[bug.id] ?? (bug.range && bug.diet && { found: bug.range, eats: bug.diet, facts: bug.facts.slice(0, 3) });
   if (!copy) throw new Error(`bug-facts: no card copy for ${bug.id}`);
   const sources = [...new Set([...(bug.sources || []), ...(FILL_SOURCES[bug.id] || [])])];
   return [bug.id, {

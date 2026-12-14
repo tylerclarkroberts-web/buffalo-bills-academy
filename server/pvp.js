@@ -1,5 +1,5 @@
 // The shared daily mine (v71): miners on shift at the same time see each other, can ambush someone from behind,
-// and their bugs fight when they meet face to face (the same ring fight as the Barn's: server/fights.js). The server decides everything: positions are
+// and challenge each other to a bug fight when they meet face to face (server/fights.js). The server decides everything: positions are
 // checked against the maze and a speed limit, "seen" is worked out here from those positions, every roll uses the
 // server's random source, and the spoils (acid, play money, tobacco) move only through `raid()` below.
 //
@@ -20,11 +20,11 @@ import { isSteeze, STEEZE_JAR_CHANCE, STEEZE_JAR_SIDES } from './engine/steeze.j
 import { isTurkeyLouse, turkeyLouseLive, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_JAR_CHANCE, TURKEY_LOUSE_JAR_SIDES } from './engine/turkey-louse.js';
 import { ITEM } from './catalog/index.js';
 import { JAR_IDS, JAR_TIERS, jarChanceFor, missShakes } from './engine/jars.js';
-import { isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE } from './barn.js';
+import { healthOf, idOf, isHeesheeHeld, bugLostToHeeshee, HEESHEE_NO_BATTLE, SQUAD_MAX } from './barn.js';
 import { danceId } from './engine/dances.js';
 import { cents } from './accounts.js';
-import { healthOf } from './barn.js';
 import { cleanVariety } from './engine/variety.js';
+import { lungeAim, LUNGE } from './engine/chimera.js';
 
 export const PVP = {
   staleMs: 4000,            // a miner who has not reported in this long is not in the tunnels as far as anyone can tell
@@ -38,11 +38,12 @@ export const PVP = {
   minShifts: 3,             // greenhorns (fewer finished shifts, or an account under a day old, or a guest) are untouchable
   minAgeMs: 24 * 3600e3,
   cash: { min: 20, max: 100 },
+  challengeMs: 30000,       // both miners stay close while picking their teams
   disconnectMs: 15000,      // a battler not heard from for 15 s forfeits
   keepOverMs: 60000,        // a finished battle stays readable for a minute
   maxVisible: 12,
   danceGapMs: 400,          // v89: starting or switching a dance at most every 0.4 s (stopping is always allowed)
-  idleShiftMs: 10 * 60e3,   // a shift nobody has touched (no heartbeat, no battle call) for this long is clocked out, as if they had quit
+  idleShiftMs: 10 * 60e3,   // a shift with no heartbeat or battle call for this long settles automatically
   idleCheckMs: 30e3,        // ...checked at most this often
 };
 
@@ -77,6 +78,8 @@ export class Pvp {
     this.presence = new Map(); // playerId -> { shiftId, key, x, y, yaw, at, startedAt, seen: Map(otherId -> at), notice }
     this.battles = new Map();  // battleId -> battle (memory only: a restart mid-battle ends it with no spoils)
     this.inBattle = new Map(); // playerId -> battleId
+    this.challenges = new Map(); // playerId -> the pending challenge shared by both miners
+    this.lungedAt = new Map(); // playerId -> when their Chimera Pickaxe last lunged (memory only: a restart forgives the cooldown)
     this.alive = new Map();    // playerId -> when the server last heard from their page (memory only)
     this.bootAt = this.now();  // after a restart nobody has been heard yet: the idle clock starts here, not at the shift's start
     this.idleCheckedAt = -Infinity;
@@ -145,12 +148,29 @@ export class Pvp {
     const { grid } = this.mazeAt(A.key);
     return touching(A, B) && behind(B, A) && !this.aware(b, a) && lineOfSight(grid, A, B);
   }
+  /** A Chimera Pickaxe on this miner's shift (server/engine/chimera.js), or null. */
+  chimeraOf(id) { return this.shiftOf(id)?.chimera || null; }
+  lungeCooldown(id) { return Math.max(0, (this.lungedAt.get(id) ?? -Infinity) + LUNGE.cooldownMs - this.now()); }
+  /**
+   * Could `a`'s Chimera Pickaxe lunge at `b` this instant? The same shields, truce and fairness as an ambush, but from
+   * further off and from any side: `b` only has to be roughly where `a` is looking, with open tunnel all the way.
+   * Returns the landing spot, or null.
+   */
+  canLunge(a, b) {
+    if (!this.chimeraOf(a) || this.lungeCooldown(a) > 0) return null;
+    const A = this.fresh(a), B = this.fresh(b);
+    if (!A || !B || A.key !== B.key || a === b) return null;
+    if (this.inBattle.has(a) || this.inBattle.has(b)) return null;
+    if (this.shield(a) || this.shield(b) || this.cooling(a, b)) return null;
+    const aim = lungeAim(this.mazeAt(A.key).grid, A, B);
+    return aim.ok ? aim : null;
+  }
   canBattle(a, b) {
     const A = this.fresh(a), B = this.fresh(b);
     if (!A || !B || A.key !== B.key || a === b) return false;
     if (this.shield(a) || this.shield(b) || this.cooling(a, b)) return false;
-    if (this.bugLost(a) || this.bugLost(b)) return false;
-    return touching(A, B) && this.aware(a, b) && this.aware(b, a);
+    if (this.bugLost(a) || this.bugLost(b) || this.fights.fightOf(a) || this.fights.fightOf(b)) return false;
+    return touching(A, B) && this.aware(a, b) && this.aware(b, a) && lineOfSight(this.mazeAt(A.key).grid, A, B);
   }
 
   /**
@@ -187,9 +207,6 @@ export class Pvp {
     for (const [oid, o] of this.neighbours(player.id)) {
       if (sees(grid, pr, o)) pr.seen.set(oid, now);
       if (sees(grid, o, pr)) o.seen.set(player.id, now);
-    }
-    if (!this.inBattle.has(player.id)) {
-      for (const [oid] of this.neighbours(player.id)) if (this.canBattle(player.id, oid)) { this.startBattle(player.id, oid); break; }
     }
     // Acid worms: landings and the drain on the bucket you are carrying. slash/away come from the visor.
     const worms = this.mines.tickWorms(player, {
@@ -228,12 +245,27 @@ export class Pvp {
         bug: this.bugOf(oid, false), shield: this.shield(oid), cooling: this.cooling(player.id, oid), dance: o.dance || null };
     });
     const target = others.find((o) => this.canAmbush(player.id, o.id));
+    const invite = this.activeChallenge(player.id);
+    const rival = !invite && others.filter((o) => !this.activeChallenge(o.id) && this.canBattle(player.id, o.id))
+      .sort((a, b) => Math.hypot(a.x - pr.x, a.y - pr.y) - Math.hypot(b.x - pr.x, b.y - pr.y))[0];
+    const party = invite || rival ? this.challengeParty(player.id) : [];
+    const incoming = invite?.to === player.id;
+    const challenge = invite ? { id: invite.id, incoming, size: invite.bugs.length,
+      name: this.store.players[incoming ? invite.from : invite.to]?.name || 'A miner' } : null;
+    const challengeTarget = rival ? { id: rival.id, name: rival.name,
+      maxSize: Math.min(party.length, this.challengeParty(rival.id).length) } : null;
+    const chimera = this.chimeraOf(player.id);
+    // the lunge's lock-on: the nearest miner it could reach right now (a plain backstab, when there is one, comes first)
+    const lunge = chimera && !target ? others.map((o) => ({ o, aim: this.canLunge(player.id, o.id) })).filter((x) => x.aim).sort((x, y) => x.aim.distance - y.aim.distance)[0] || null : null;
     const notice = pr?.notice || null; if (pr) pr.notice = null;
     const bid = this.inBattle.get(player.id) || pr?.lastBattle;
     const battle = bid && this.battles.has(bid) ? this.battleView(this.battles.get(bid), player.id, have) : null;
     const shift = this.shiftOf(player.id), wilds = this.wildsFor(shift, player.id);
     const canFightWild = !this.bugLost(player.id) && wilds.length > 0 && !this.fights.fightOf(player.id) && (!!this.bugOf(player.id, false) || (this.barn?.bugs?.(player.id) || []).some((pen) => this.fit(pen))); // the partner (an egg due to hatch counts), or any other bug of theirs
-    return { serverNow: this.now(), others, wilds, canFightWild, ambush: target ? { id: target.id, name: target.name } : null, shield: this.shield(player.id), dance: pr?.dance || null,
+    return { serverNow: this.now(), others, wilds, canFightWild, challenge, challengeTarget,
+      challengeParty: party.map(pen => (pen ? { id: idOf(pen), name: pen.name, level: levelFor(pen.xp, pen.cap) }
+        : { id: 'loaner', name: LOANER.name, level: LOANER.level })), ambush: target ? { id: target.id, name: target.name } : null,
+      ...(chimera ? { chimera: { cooldownMs: this.lungeCooldown(player.id) }, lunge: lunge ? { id: lunge.o.id, name: lunge.o.name, x: lunge.o.x, y: lunge.o.y, distance: Math.round(lunge.aim.distance * 100) / 100 } : null } : {}), shield: this.shield(player.id), dance: pr?.dance || null,
       ...(shift?.egg ? { egg: this.mines.eggAvailable(shift, player.id) } : {}),
       ...(shift ? { bugFainted: this.mines.guideDown(player.id), ...this.guideHp(player.id) } : {}), // the guide went down in a fight: the page takes it off the job
       ...(snap ? { snap: { x: pr.x, y: pr.y } } : {}), ...(battle ? { battle } : {}),
@@ -263,11 +295,105 @@ export class Pvp {
     return { raid: this.publicRaid(rec), ...(state || {}) };
   }
 
-  // ----- bug battles -----
   /**
-   * The bug a miner fights with. A fainted bug (v75) stays home until the Bug Center heals it, so its miner borrows
-   * the Foreman's beetle like anyone without a bug: being fainted is never a shield. `benched` names the fainted one.
+   * The Chimera Pickaxe's lunge: you cover the gap in a blink and it counts as an ambush (the same raid, the same
+   * cash, acid and fossil rules). The server moves you to where you land, so the next heartbeat agrees. A lunge with
+   * nobody in reach is refused and still costs nothing; one that connects starts the cooldown.
    */
+  lunge(player, body = {}) {
+    this.sweep();
+    const target = String(body.target || ''), shift = this.shiftOf(player.id);
+    if (!shift || shift.id !== String(body.shiftId || '')) throw new GameError('That shift is not yours or already ended.', 409);
+    if (!shift.chimera) throw new GameError('Your pick is just a pick.', 409);
+    if (target === player.id) throw new GameError('The pick looks at you. You look at the pick. No.', 400);
+    const left = this.lungeCooldown(player.id);
+    if (left > 0) { const e = new GameError('The pick is still catching its breath.', 429); e.retryMs = left; throw e; }
+    const aim = this.canLunge(player.id, target);
+    if (!aim) throw new GameError('It lunges at nothing. They are not where you need them to be.', 409);
+    const me = this.presence.get(player.id);
+    me.x = aim.to.x; me.y = aim.to.y; me.at = this.now();
+    this.lungedAt.set(player.id, this.now());
+    const rec = this.raid('ambush', player.id, target);
+    const state = this.mines.stateFor(player);
+    return { raid: { ...this.publicRaid(rec), lunge: true }, landed: { x: aim.to.x, y: aim.to.y }, cooldownMs: LUNGE.cooldownMs, ...(state || {}) };
+  }
+
+  // ----- bug battles -----
+  /** A pending challenge belongs to both miners and lasts only while they can still fight. */
+  activeChallenge(pid) {
+    const invite = this.challenges.get(pid);
+    if (!invite) return null;
+    if (this.now() < invite.until && this.canBattle(invite.from, invite.to)) return invite;
+    this.clearChallenge(invite);
+    return null;
+  }
+
+  clearChallenge(invite) {
+    this.challenges.delete(invite.from);
+    this.challenges.delete(invite.to);
+  }
+
+  challengeShift(player, body) {
+    this.touch(player.id);
+    this.sweep();
+    if (!body.shiftId || this.fresh(player.id)?.shiftId !== body.shiftId) throw new GameError('That shift is not yours or already ended.', 409);
+  }
+
+  /** The mine party's standing bugs, or Gerald if nobody came fit to fight. */
+  challengeParty(pid) {
+    const lead = this.barn.doc.pens[pid];
+    if (lead?.stage === 'egg' && this.now() >= lead.hatchAt) this.barn.refresh(pid);
+    const party = this.barn.party(pid);
+    return party.length ? party : [null];
+  }
+
+  challengePicks(pid, ids, size = null) {
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > SQUAD_MAX || new Set(ids).size !== ids.length
+        || !ids.every(id => Number.isSafeInteger(id) || id === 'loaner')) {
+      throw new GameError('Pick one to three different bugs from your mine party.', 400);
+    }
+    if (size !== null && ids.length !== size) throw new GameError('Pick the same number of bugs as the challenger.', 409);
+    const party = new Map(this.challengeParty(pid).map(pen => [pen ? idOf(pen) : 'loaner', pen]));
+    if (ids.some(id => !party.has(id))) throw new GameError('One of those bugs is no longer in the mine party.', 409);
+    return ids.map(id => party.get(id));
+  }
+
+  challenge(player, body = {}) {
+    this.challengeShift(player, body);
+    const from = player.id, to = body.target;
+    if (typeof to !== 'string' || to === from) throw new GameError('Pick another miner to challenge.', 400);
+    const current = this.activeChallenge(from);
+    if (current?.from === from && current.to === to && Array.isArray(body.bugs)
+        && current.bugs.length === body.bugs.length && current.bugs.every((id, i) => id === body.bugs[i])) return this.view(player);
+    if (!this.canBattle(from, to) || current || this.activeChallenge(to)) throw new GameError('That miner is not available for a challenge.', 409);
+    this.challengePicks(from, body.bugs);
+    if (body.bugs.length > this.challengeParty(to).length) throw new GameError('That miner does not have enough bugs for this fight.', 409);
+    const invite = { id: crypto.randomBytes(9).toString('base64url'), from, to, bugs: [...body.bugs], until: this.now() + PVP.challengeMs };
+    this.challenges.set(from, invite);
+    this.challenges.set(to, invite);
+    return this.view(player);
+  }
+
+  acceptChallenge(player, body = {}) {
+    this.challengeShift(player, body);
+    const started = this.battles.get(body.challengeId);
+    if (started?.b === player.id && !started.wild && this.inBattle.get(player.id) === started.id) return this.view(player);
+    const invite = this.activeChallenge(player.id);
+    if (!invite || invite.id !== body.challengeId || invite.to !== player.id) throw new GameError('That challenge is gone.', 409);
+    const theirs = this.challengePicks(invite.from, invite.bugs);
+    const yours = this.challengePicks(invite.to, body.bugs, theirs.length);
+    this.startBattle(invite.id, invite.from, invite.to, [theirs, yours]);
+    this.clearChallenge(invite);
+    return this.view(player);
+  }
+
+  cancelChallenge(player, body = {}) {
+    this.challengeShift(player, body);
+    const invite = this.activeChallenge(player.id);
+    if (invite && invite.id === body.challengeId) this.clearChallenge(invite);
+    return this.view(player);
+  }
+
   /** The partner's HP for the mine HUD's heal button. */
   guideHp(playerId) {
     const pen = this.barn?.doc?.pens?.[playerId];
@@ -306,22 +432,29 @@ export class Pvp {
     const level = levelFor(xp, cap);
     return { xp, level, from: xpFor(level), to: level >= (cap || LEGACY_LEVEL_CAP) ? null : xpFor(level + 1) };
   }
-  startBattle(a, b) {
-    if (this.bugLost(a) || this.bugLost(b)) return null;
-    const now = this.now(), id = crypto.randomBytes(9).toString('base64url');
-    // A bug already in a Barn bout cannot be in two rings at once: its miner borrows Gerald, like anyone without one.
-    const pick = (pid) => (this.fights.fightOf(pid) ? { ...LOANER, loaner: true, ownerName: this.store.players[pid]?.name } : this.bugOf(pid));
-    const fa = pick(a), fb = pick(b);
-    const fighter = (f, pid) => (f.loaner ? { species: f.species, name: `${f.name} (on loan)`, level: f.level, owner: f.ownerName }
-      : this.barn.partyFighters(pid, this.barn.doc.pens[pid], { owner: f.ownerName }).lead);
+  startBattle(id, a, b, teams) {
+    const now = this.now(), players = [a, b];
+    const leads = teams.map((team, i) => {
+      const pid = players[i], owner = this.store.players[pid]?.name;
+      return team[0] ? this.barn.squadOf(pid, team, owner).lead : { ...LOANER, name: LOANER.name + ' (on loan)', owner };
+    });
+    const bug = (team) => {
+      const pen = team[0];
+      return pen ? { bornAt: pen.bornAt, xp: pen.xp || 0, cap: pen.cap } : null;
+    };
+    const benched = (pid, team) => team[0] ? null : this.bugOf(pid).benched || null;
     const battle = { id, a, b, startedAt: now, lastSeen: { [a]: now, [b]: now }, over: null,
-      bugs: { a: fa.loaner ? null : { bornAt: fa.bornAt, xp: fa.xp, cap: fa.cap }, b: fb.loaner ? null : { bornAt: fb.bornAt, xp: fb.xp, cap: fb.cap } },
-      benched: { a: fa.benched || null, b: fb.benched || null } };
-    // The same fight the Barn runs (server/fights.js): one action a beat, each miner lining up moves or leaving it to the bug.
-    battle.fight = this.fights.start({ id, kind: 'mine', players: [a, b], fighters: [fighter(fa, a), fighter(fb, b)], bugs: [fa.loaner ? null : fa.bornAt, fb.loaner ? null : fb.bornAt], seed: `${now}:${this.randInt(1e9)}`, watching: [a, b],
-      squadEnabled: [!fa.loaner, !fb.loaner], autoSub: true, onFinish: (fight) => this.fought(battle, fight) }); // a miner who looks away still gets their next bug
+      bugs: { a: bug(teams[0]), b: bug(teams[1]) }, benched: { a: benched(a, teams[0]), b: benched(b, teams[1]) } };
+    // A miner who looks away still gets their next bug.
+    battle.fight = this.fights.start({ id, kind: 'mine', players, fighters: leads, bugs: leads.map(f => f.bornAt ?? null),
+      seed: now + ':' + this.randInt(1e9), watching: players, squadEnabled: teams.map(team => team.length > 1),
+      autoSub: true, onFinish: (fight) => this.fought(battle, fight) });
     this.battles.set(id, battle); this.inBattle.set(a, id); this.inBattle.set(b, id);
-    for (const pid of [a, b]) { this.mines.holds.delete(pid); const pr = this.presence.get(pid); if (pr) pr.lastBattle = id; }
+    for (const pid of players) {
+      this.mines.holds.delete(pid);
+      const pr = this.presence.get(pid);
+      if (pr) { pr.lastBattle = id; pr.dance = null; }
+    }
     return battle;
   }
   /**
@@ -493,7 +626,7 @@ export class Pvp {
       const bumped = !farm && !this.barn.room(pid) ? this.barn.steezeTarget(pid)?.pen?.name : null;
       wildJar = { have: this.shop.jars(pid), room: true, farm, ...(bumped ? { bumped } : {}), left: battle.over.jars, ...this.jarOdds(battle) };
     }
-    return { ...this.fights.view(battle.fight, pid, have), benched: battle.benched?.[side] || null,
+    return { ...this.fights.view(battle.fight, pid, have, { turnMode: true }), benched: battle.benched?.[side] || null,
       // against a wild bug: how many jars you carry, whether a stall is free, and the chance one holds right now (0 until it is weak enough)
       // against a wild bug; once it is knocked out: how many jars you carry, whether a stall is free, the throws left, the chance one holds and the level it would arrive at,
       // and `yours`: the one of this species already in their barn (null when it would be new)
@@ -576,6 +709,7 @@ export class Pvp {
       if (goneA || goneB) this.finish(battle, goneA ? 'b' : 'a', 'disconnect');
     }
     this.endIdle(now);
+    for (const pid of this.challenges.keys()) this.activeChallenge(pid);
     // Forget miners whose shift is over (a battle loser keeps theirs until their page hears how it went).
     for (const [pid, pr] of this.presence) if (this.shiftOf(pid)?.id !== pr.shiftId && !(pr.lastBattle && this.battles.has(pr.lastBattle)) && !this.inBattle.has(pid)) this.presence.delete(pid);
     for (const pid of this.alive.keys()) if (!this.shiftOf(pid)) this.alive.delete(pid);
@@ -685,6 +819,8 @@ export class Pvp {
   }
   forget(playerId) {
     this.forfeit(playerId, 'forfeit');
+    const invite = this.challenges.get(playerId);
+    if (invite) this.clearChallenge(invite);
     this.presence.delete(playerId);
   }
 }

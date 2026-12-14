@@ -28,7 +28,7 @@ function Art({ bug, style, level }) {
   return <div className="bf-window" aria-hidden="true"><canvas ref={ref} className="bf-art" /></div>;
 }
 
-export default function FactCard({ species, bug = null, caught = false, renameId = null, caughtJar = null, hatchedFossil = null, name = '', onClose, reduced = false }) {
+export default function FactCard({ species, bug = null, field = null, caught = false, renameId = null, caughtJar = null, hatchedFossil = null, name = '', onClose, reduced = false }) {
   const card = factCard(species, { evo: bug?.evo ?? bug?.style?.evo ?? 0, botched: bug?.botched || null });
   const spec = BY_ID[species];
   const dialog = useRef(null);
@@ -80,7 +80,7 @@ export default function FactCard({ species, bug = null, caught = false, renameId
   return (
     <dialog
       ref={dialog}
-      className={`bf-card${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}${isExtinct(species) ? ' extinct' : ''}`}
+      className={`bf-card${field ? ' bf-field' : ''}${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}${isExtinct(species) ? ' extinct' : ''}`}
       data-test="fact-card"
       data-species={species}
       aria-labelledby="bf-title"
@@ -99,6 +99,14 @@ export default function FactCard({ species, bug = null, caught = false, renameId
             </span>
           </div>
         )}
+        {field && <div className="bf-collector-top">
+          <span className="bf-kicker">{bug.level ? 'Field sighting · Lv ' + bug.level : 'Field journal'}</span>
+          <span className="bf-badges">
+            <span className={`bf-rarity r${rarityOf(species)}`}>{rare.name}</span>
+            {shiny && <span className="bf-shiny">★ SHINY</span>}
+            <TypeChip type={typeOf(species)} small />
+          </span>
+        </div>}
         <Art bug={spec} style={bug?.style} level={bug?.level ?? 10} />
         <h3 id="bf-title">{card.name}</h3>
         {shownName && shownName !== card.name && <p className="bf-aka">Goes by <b>{shownName}</b></p>}
@@ -136,6 +144,16 @@ export default function FactCard({ species, bug = null, caught = false, renameId
         {canRename && <p className="bf-nick-ok" role="status" data-test="fact-nick-ok">{nickMsg}</p>}
         {nickErr && <p id="bf-nick-error" className="bf-nick-err" role="alert" data-test="fact-nick-err">{nickErr}</p>}
         <div className="bf-body" data-test="fact-body">
+          {bug?.specimen?.cm && <div data-test="specimen">
+            <p className="bf-dt">{bug.specimen.giant ? 'Giant specimen · ' : ''}{bug.specimen.trait} · {bug.specimen.cm} cm · {(bug.specimen.grams / 1000).toFixed(2)} kg</p>
+            {bug.specimen.mark && <p className="bf-dd">{bug.specimen.mark}</p>}
+            {bug.specimen.caught && <p className="bf-dd">{bug.specimen.discoverer} · {bug.specimen.location} · {new Date(bug.specimen.caught).toLocaleDateString()}</p>}
+          </div>}
+          {field && <div className="bf-field-note">
+            <p className="bf-dt">Shaft 13 · {field.condition || 'Resident'}</p>
+            {bug.boot && <p className="bf-dd">The county inspector swore that was his missing left boot. It’s a curled fern. He filed for reimbursement anyway.</p>}
+            <p className="bf-dd">{field.tell}</p>
+          </div>}
           <p className="bf-dt">{card.foundLabel}</p>
           <p className="bf-dd">{card.found}</p>
           <p className="bf-dt">{card.eatsLabel}</p>
@@ -152,6 +170,7 @@ export default function FactCard({ species, bug = null, caught = false, renameId
           ))}
         </div>
         <div className="bf-acts">
+          {field && <span>Time keeps moving</span>}
           <button type="button" ref={closeBtn} className="btn small" onClick={onClose} data-test="fact-close">{caught ? 'To the stall' : 'Close'}</button>
         </div>
       </div>

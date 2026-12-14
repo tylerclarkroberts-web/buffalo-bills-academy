@@ -3,6 +3,7 @@
 // worm for taps and swipes.
 import React, { useEffect, useRef, useState } from 'react';
 import { createWormLayer } from './WormLayer.js';
+import { watchViewport } from './viewport.js';
 
 const BODY = 'M40 150 C 20 110, 70 100, 80 125 S 125 160, 130 115 S 95 60, 140 48';
 function WormArt({ id }) {
@@ -46,8 +47,9 @@ export default function Worms({ worms, cutting, onCut }) {
     window.__wormLayer = { calls: () => l.calls, triangles: () => l.triangles }; // e2e: the phone budget
     const look = (e) => l.setPointer(e.clientX, e.clientY);
     const resize = () => l.resize();
-    window.addEventListener('pointermove', look, { passive: true }); window.addEventListener('pointerdown', look, { passive: true }); window.addEventListener('resize', resize);
-    return () => { window.removeEventListener('pointermove', look); window.removeEventListener('pointerdown', look); window.removeEventListener('resize', resize); l.dispose(); layer.current = null; delete window.__wormLayer; };
+    window.addEventListener('pointermove', look, { passive: true }); window.addEventListener('pointerdown', look, { passive: true });
+    const unwatch = watchViewport(canvas.current, resize);
+    return () => { window.removeEventListener('pointermove', look); window.removeEventListener('pointerdown', look); unwatch(); l.dispose(); layer.current = null; delete window.__wormLayer; };
   }, []);
   useEffect(() => {
     const l = layer.current; if (!l) return;

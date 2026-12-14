@@ -194,15 +194,25 @@ export function acceptedMessage(f, { publicUrl }) {
     ],
   };
 }
+export function waitingMessage(f, { publicUrl }) {
+  const url = `${publicUrl}/barn`, mins = Math.max(1, Math.round((f.leftMs || 0) / 60e3)), left = `About ${mins} ${mins === 1 ? 'minute' : 'minutes'} left, then ${f.yours} picks for itself.`;
+  return {
+    text: `${f.from} is waiting on your pick. ${left} ${url}`,
+    blocks: [
+      { type: 'section', text: { type: 'mrkdwn', text: `*${esc(f.from)} is waiting on your pick.* ${esc(f.yours)} v ${esc(f.bug)}. ${esc(left)}` } },
+      { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open the Barn' }, url, style: 'primary', action_id: 'open_barn' }] },
+    ],
+  };
+}
 export function challengeMessage(f, { publicUrl }) {
   const url = `${publicUrl}/barn`;
   if (f.squad) {
-    const size = f.squad === 1 ? 'One bug' : `Up to ${f.squad} bugs`, terms = f.stake > 0 ? `$${fmt(f.stake)} each, winner takes $${fmt(cents(f.stake * 2))}` : 'No money, just the grudge';
+    const size = f.squad === 1 ? 'One bug' : `${f.squad} bugs`, terms = f.stake > 0 ? `$${fmt(f.stake)} each, winner takes $${fmt(cents(f.stake * 2))}` : 'No money, just the grudge';
     return {
-      text: `${f.from} wants a Grudge Match${f.stake > 0 ? ` for $${fmt(f.stake)}` : ''}. Pick your bugs within a day: ${url}`,
+      text: `${f.from} wants a Grudge Match${f.stake > 0 ? ` for ${fmt(f.stake)}` : ''}.${f.taunt ? ` "${f.taunt}"` : ''} Pick your bugs within a day: ${url}`,
       blocks: [
         { type: 'section', text: { type: 'mrkdwn', text: `*${esc(f.from)} wants a Grudge Match*
-${size} a side, led by ${esc(f.bug)}. ${terms}. You pick yours when you accept. It stands for a day; nothing is held until then.` } },
+${size} a side, led by ${esc(f.bug)}. ${terms}. You pick yours when you accept. It stands for a day; nothing is held until then.${f.taunt ? `\n>_${esc(f.taunt)}_` : ''}` } },
         { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open the Barn' }, url, style: 'primary', action_id: 'open_barn' }] },
       ],
     };
@@ -498,6 +508,15 @@ export class SlackAlerts {
       const p = this.service.store.players[f.toId];
       if (!this.mayAlert(p)) return;
       this.send(p, acceptedMessage(f, { publicUrl: this.publicUrl }), 'challenge');
+    } catch (e) { this.warn('challenge', e.message); }
+  }
+  /** A friend has picked and the round waits on this player, who is not looking (barn.onWaiting, already delayed and checked). */
+  waiting(f) {
+    try {
+      if (!this.enabled) return;
+      const p = this.service.store.players[f.toId];
+      if (!this.mayAlert(p)) return;
+      this.send(p, waitingMessage(f, { publicUrl: this.publicUrl }), 'challenge');
     } catch (e) { this.warn('challenge', e.message); }
   }
   /** v48: called after every saved blackjack change (player action or clock tick). Never throws, never awaits Slack. */

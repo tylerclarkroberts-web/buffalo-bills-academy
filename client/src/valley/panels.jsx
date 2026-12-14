@@ -1,0 +1,882 @@
+import { Casebook } from './Casebook.jsx';
+import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
+import React, { useState } from 'react';
+import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
+import {
+  powers,
+  species,
+  materials,
+  cards,
+  furniture,
+  upgrades,
+  missing,
+  available,
+} from '../../../server/valley/catalog.js';
+
+import {
+  balance,
+  price,
+  spent,
+  calibration,
+  ranks,
+  signsNeeded,
+  sealsNeeded,
+  trailSize,
+  nextWindow,
+  localTag,
+  surveyReward,
+  requestedTag,
+  censusReward,
+  noteTypes,
+  leadReward,
+  noteReward,
+  noteBonusMs,
+  openingSeconds,
+  recipes,
+  lureSeconds,
+} from '../../../server/valley/research.js';
+import { tip, baitFor, lureRadius } from '../../../server/valley/instinct.js';
+import { flightProfile } from '../../../server/valley/flight.js';
+
+// Precompute the tide heights at which each coastal cell floods and
+// becomes too deep. Round up to the next 3 cm so the chart errs on the
+// safe side at the water's edge without repainting on every snapshot.
+let survey;
+function waterMap(sea = 0) {
+  if (!survey) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = LIMIT;
+    const ctx = canvas.getContext('2d');
+    const map = ctx.createImageData(LIMIT, LIMIT);
+    const cells = [];
+    for (let j = 0; j < LIMIT; j++)
+      for (let i = 0; i < LIMIT; i++) {
+        const x = 2 * i - LIMIT,
+          z = 2 * j - LIMIT;
+        const y = height(x, z);
+        if (y < 1.05) {
+          const scale = tidalScale(x, z);
+          cells.push(4 * (j * LIMIT + i), y / scale, (y + MAX_WADE) / scale);
+        }
+      }
+    survey = { ctx, map, cells: Float32Array.from(cells) };
+  }
+  const level = Math.ceil(sea * 32) / 32;
+  if (level === survey.level) return survey.url;
+  const { ctx, map, cells } = survey;
+  for (let j = 0; j < cells.length; j += 3) {
+    const i = cells[j],
+      ford = level <= cells[j + 2];
+    map.data[i] = ford ? 119 : 11;
+    map.data[i + 1] = ford ? 210 : 52;
+    map.data[i + 2] = ford ? 234 : 106;
+    map.data[i + 3] = level > cells[j + 1] ? 255 : 0;
+  }
+  ctx.putImageData(map, 0, 0);
+  survey.level = level;
+  survey.url = ctx.canvas.toDataURL();
+  return survey.url;
+}
+
+const fronts = { rain: 'Megamonsoon', storm: 'Eclipse flood', ash: 'Cinder eruption', rift: 'Time fracture' };
+function FieldWeather({ s, forecast }) {
+  const remaining = Math.ceil(300 - (s.time % 300));
+  const next = fronts[s.next] || s.next;
+  const hint = {
+    rain: 'Rain muffles your steps. Watch for herds moving between feeding grounds.',
+    storm: s.low
+      ? 'The sea has pulled back. Search the exposed Salt Flats for low-tide bugs.'
+      : 'Western channels are flooding. Take the diagonal ridge through the Salt Flats.',
+    ash: 'Look northeast. Ash grounds fliers and holds scanned tracks for 8s longer.',
+    mist: 'Hunt by tracks in the fog. The eyespots belong to Kalligramma.',
+    rift: 'Check Cinder Ridge for Titan hoppers before the fracture closes.',
+  }[s.weather];
+  return (
+    <div className="ev-forecast">
+      <strong>{fronts[s.weather] || (s.night ? 'Night' : 'Day') + ' · ' + s.weather}</strong>
+      <small>
+        West coast · {s.low ? 'Low' : 'High'} tide · {s.sea > 0 ? '+' : ''}
+        {(s.sea || 0).toFixed(1)} m
+      </small>
+      {s.warning ? (
+        <strong className="ev-warning">
+          {next} in {remaining}s{s.warning === 'storm' && ' · Seek high ground'}
+        </strong>
+      ) : (
+        forecast && (
+          <small>
+            Next · {next} in {remaining}s
+          </small>
+        )
+      )}
+      {hint && <p>{hint}</p>}
+    </div>
+  );
+}
+
+export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
+  const radius = big ? LIMIT + 24 : 116;
+  const x = big ? 0 : me.x,
+    z = big ? 0 : me.z,
+    unit = radius / 100;
+  return (
+    <svg
+      className={big ? 'ev-chart' : 'ev-radar'}
+      viewBox={[x - radius, z - radius, radius * 2, radius * 2].join(' ')}
+      aria-label="North up"
+      onClick={
+        mark
+          ? (e) => {
+              const svg = e.currentTarget,
+                matrix = svg.getScreenCTM();
+              if (!matrix) return;
+              const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+              mark(point.x, point.y);
+            }
+          : undefined
+      }
+    >
+      {[
+        [LIMIT, ['#135348', '#514973', '#879b93', '#462b39']],
+        [CORE_LIMIT, ['#386347', '#716038', '#235869', '#803d30']],
+      ].map(([size, palette]) => (
+        <g key={size}>
+          {palette.map((color, i) => (
+            <rect key={color} x={i % 2 ? 0 : -size} y={i < 2 ? 0 : -size} width={size} height={size} fill={color} />
+          ))}
+        </g>
+      ))}
+      <image x={-LIMIT} y={-LIMIT} width={LIMIT * 2} height={LIMIT * 2} href={waterMap(s.sea)} />
+      <g fill="none" stroke="#cedfb391" strokeDasharray={unit * 1.8} strokeWidth={unit * 0.7}>
+        <path d={'M0 ' + -LIMIT + ' V' + LIMIT + ' M' + -LIMIT + ' 0 H' + LIMIT} />
+        <rect x={-CORE_LIMIT} y={-CORE_LIMIT} width={CORE_LIMIT * 2} height={CORE_LIMIT * 2} />
+      </g>
+      <circle cx="0" cy="0" r="68" fill="#142b23" stroke="#f2cc78" strokeWidth={unit * 2} />
+      {s.plots.map((p) => (
+        <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
+      ))}
+      {s.nodes
+        .filter((n) => ['track', 'card', 'gate', 'relic', 'case'].includes(n.kind) || !big)
+        .map((n) => (
+          <circle
+            key={n.id}
+            cx={n.x}
+            cy={n.z}
+            r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'gate' || n.kind === 'case' ? 4 : 1.7)}
+            fill={
+              n.kind === 'case'
+                ? '#ee6eff'
+                : n.kind === 'gate'
+                  ? '#73ffe6'
+                  : n.kind === 'card'
+                    ? '#ffe36f'
+                    : n.kind === 'track'
+                      ? '#fe986b'
+                      : '#d6db9a'
+            }
+          />
+        ))}
+      {s.wilds.map((w) => (
+        <circle key={w.id} cx={w.x} cy={w.z} r={unit * 4.5} fill={w.shiny ? 'cyan' : '#ff875d'} />
+      ))}
+      {s.players
+        .filter((q) => q !== me)
+        .map((q) => (
+          <circle key={q.id} cx={q.x} cy={q.z} r={unit * 5} fill="#e2afff" />
+        ))}
+      {big &&
+        regions.map((name, i) => (
+          <text
+            key={name}
+            x={(i % 2 ? 1 : -1) * (i < 4 ? CORE_LIMIT : LIMIT) * 0.5}
+            y={(i % 4 < 2 ? 1 : -1) * (i < 4 ? CORE_LIMIT : CORE_LIMIT + LIMIT) * 0.5}
+            dominantBaseline="middle"
+            fill="white"
+            fontSize={unit * 7.2}
+            fontWeight="bold"
+            textAnchor="middle"
+            paintOrder="stroke"
+            stroke="#09272f"
+            strokeWidth={unit * 1.3}
+          >
+            {s.home.areas.includes(i) ? '✓ ' + name : name}
+          </text>
+        ))}
+      {s.guide && (
+        <path
+          d="M0 -10L8 0L0 10L-8 0Z"
+          transform={'translate(' + s.guide.x + ' ' + s.guide.z + ') scale(' + unit + ')'}
+          fill="#ffe388"
+          stroke="#26160b"
+          strokeWidth="2"
+        />
+      )}
+      <path
+        d="M0 -14L9 10L0 6L-9 10Z"
+        fill="#fff"
+        stroke="#13201c"
+        strokeWidth="2"
+        transform={'translate(' + me.x + ' ' + me.z + ') rotate(' + (yaw * 180) / Math.PI + ') scale(' + unit + ')'}
+      />
+      <text
+        x={x}
+        y={z - radius * 0.78}
+        fill="#fff2ca"
+        fontSize={unit * (big ? 13 : 19)}
+        textAnchor="middle"
+        fontWeight="bold"
+      >
+        N
+      </text>
+    </svg>
+  );
+}
+function Builder({ s, place, preview, send }) {
+  const base = plots[s.slot],
+    h = s.home;
+  const [sel, select] = useState(1);
+  function adjust(e) {
+    if (!e.key.startsWith('Arrow')) return;
+    e.preventDefault();
+    const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
+    const dz = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
+    if (!preview) {
+      select((sel + dx + dz + h.layout.length) % h.layout.length);
+      return;
+    }
+    const limit = (v) => Math.max(-13, Math.min(13, v));
+    place({ ...preview, x: base.x + limit(preview.x - base.x + dx), z: base.z + limit(preview.z - base.z + dz) });
+  }
+  function plan(e) {
+    if (!preview) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    place({
+      ...preview,
+      x: base.x + Math.round(((e.clientX - r.left) / r.width) * 28 - 14),
+      z: base.z + Math.round(((e.clientY - r.top) / r.height) * 28 - 14),
+    });
+  }
+  return (
+    <div className="ev-split" onKeyDown={adjust}>
+      <div>
+        <svg
+          viewBox="-14 -14 28 28"
+          className="ev-plan"
+          onClick={plan}
+          role="img"
+          aria-label="Tap your plot to position a piece"
+        >
+          <defs>
+            <pattern id="grid-ev" width="2" height="2" patternUnits="userSpaceOnUse">
+              <path d="M2 0H0V2" stroke="#9cc19555" fill="none" strokeWidth=".1" />
+            </pattern>
+          </defs>
+          <rect x="-14" y="-14" width="28" height="28" fill="url(#grid-ev)" />
+          {[...h.layout, ...(preview ? [{ ...preview, x: preview.x - base.x, z: preview.z - base.z }] : [])].map(
+            (o, j) => (
+              <g
+                key={j}
+                transform={'translate(' + o.x + ' ' + o.z + ')'}
+                onClick={(e) => {
+                  if (j < h.layout.length && !preview) {
+                    e.stopPropagation();
+                    select(j);
+                  }
+                }}
+              >
+                <circle
+                  r={furniture[o.kind][1]}
+                  fill={j === h.layout.length ? '#6cf3d6' : sel === j ? '#f3bb59' : '#8fbd89'}
+                />
+                <path
+                  d="M0 0V-2"
+                  stroke="white"
+                  strokeWidth=".2"
+                  transform={'rotate(' + (o.yaw * 180) / Math.PI + ')'}
+                />
+                <text
+                  textAnchor="middle"
+                  y="0.35"
+                  fontSize="1.15"
+                  fill="#fff2cb"
+                  stroke="#132b24"
+                  strokeWidth=".27"
+                  paintOrder="stroke"
+                >
+                  {o.kind}
+                </text>
+              </g>
+            )
+          )}
+        </svg>
+        {preview ? (
+          <div>
+            <button onClick={() => place({ ...preview, yaw: preview.yaw + Math.PI / 2 })}>Rotate</button>
+            <button
+              className="ev-bright"
+              onClick={() => {
+                send({ act: 'build', ...preview, x: preview.x - base.x, z: preview.z - base.z });
+                place(null);
+              }}
+            >
+              Place {preview.kind}
+            </button>
+            <button onClick={() => place(null)}>Cancel</button>
+          </div>
+        ) : (
+          sel > 0 &&
+          h.layout[sel] && (
+            <button onClick={() => send({ act: 'remove', index: sel })}>
+              Pack up {h.layout[sel].kind} · refund wood
+            </button>
+          )
+        )}
+      </div>
+      <div>
+        <p>
+          {h.stock.wood} wood · {h.layout.length}/32 pieces
+        </p>
+        <small>Tap the plot or use the arrow keys to select or position a piece.</small>
+        {Object.entries(furniture)
+          .filter(([k]) => k !== 'tent')
+          .map(([kind, [tier, , cost]]) => (
+            <button
+              key={kind}
+              disabled={h.tier < tier || h.stock.wood < cost || (kind === 'pen' && !h.book.length && h.tier < 3)}
+              onClick={() => place({ kind, x: base.x + 6, z: base.z, yaw: 0 })}
+            >
+              {kind} ·{' '}
+              {kind === 'pen' && !h.book.length && h.tier < 3
+                ? 'First catch'
+                : h.tier < tier
+                  ? 'Tier ' + tier
+                  : cost + ' wood'}
+            </button>
+          ))}
+        <p role="status">{s.notice}</p>
+      </div>
+    </div>
+  );
+}
+const supplies = (bag) => materials.map((k) => bag[k] + ' ' + k).join(' · ');
+
+const totalSpecies = Object.keys(species).length;
+function Jar({ s }) {
+  const h = s.home;
+  const census = requestedTag(h);
+  const who = h.pin || 'hallucinochrysa';
+  const value = balance(h, s),
+    goal = price(h, who);
+  return (
+    <div className="ev-research">
+      <div>
+        <b>{!h.book.length ? 'First field jar' : h.pin ? species[who].name : 'Common jar'}</b>
+        <strong>
+          {value} / {goal}
+        </strong>
+      </div>
+      <div className="ev-meter">
+        <i style={{ width: Math.min(100, (value / goal) * 100) + '%' }} />
+      </div>
+      <small>
+        {h.charge} saved · {s.charge} loose{spent(s.haul) > 0 ? ' · ' + spent(s.haul) + ' reserved for catches' : ''}
+        {s.fresh > 0 ? ' · 2× on a fresh scent' : ''}
+      </small>
+      {!h.book.length && (
+        <>
+          <p className="ev-tasks">
+            {calibration(h).map(([n, goal, label]) => (
+              <span key={label} className={n >= goal ? 'done' : ''}>
+                {n >= goal ? '✓' : n + '/' + goal} {label}
+              </span>
+            ))}
+          </p>
+          <p>
+            Wear a bug down. Within 7 m, tag on green and let it go. Once the jar is ready, the same move catches a
+            common bug.
+          </p>
+        </>
+      )}
+      <small>
+        Study feeding, sleep or a blocked attack for +{noteReward} each and an easier seal. File regional surveys for +
+        {surveyReward}. Bank loose charge at camp.
+      </small>
+      {census && (
+        <p>
+          County census · Tag and release <b>{species[census].name}</b> for +{censusReward} charge.{' '}
+          {regions[species[census].area]}.{' '}
+          {h.lead === census ? 'Lead studied. Scan the area.' : 'Study its trail first for +' + leadReward + '.'}
+        </p>
+      )}
+      {h.pin && !s.guide && (
+        <small>{species[h.pin].name} · No fresh tracks. Check conditions or come back later.</small>
+      )}
+    </div>
+  );
+}
+
+function Journal({ s, send, inspect, onClose }) {
+  const h = s.home;
+  const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? 0);
+  const list = Object.values(species).filter((a) => a.area === area);
+  const sample = h.samples.includes(area);
+  function track(id) {
+    send({ act: 'pin', species: h.pin === id ? '' : id });
+    onClose();
+  }
+  return (
+    <>
+      <h2>
+        Field journal · {h.book.length}/{totalSpecies}
+      </h2>
+      <Jar s={s} />
+      <Casebook {...{ s, send, onClose }} />
+      <section>
+        <div className="ev-index">
+          <label>
+            Region{' '}
+            <select aria-label="Region" value={area} onChange={(e) => choose(Number(e.target.value))}>
+              {regions.map((r, i) => (
+                <option key={r} value={i}>
+                  {r} {h.reports.includes(i) ? '✓' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            {list.filter((a) => h.book.includes(a.id)).length}/{list.length} caught
+          </small>
+        </div>
+        {h.reports.includes(area) ? (
+          <small>Survey filed · +{surveyReward} saved</small>
+        ) : (
+          <>
+            <button
+              data-act="survey"
+              aria-pressed={h.route === area}
+              onClick={() => {
+                send({ act: 'survey', area });
+                onClose();
+              }}
+            >
+              {h.route === area ? 'Pause survey' : 'Guide survey'}
+            </button>{' '}
+            <small>+{surveyReward} at camp for all three</small>
+            <p className="ev-tasks">
+              {[
+                [localTag(h, area), 'Tag a local'],
+                [h.cards.includes(area), 'Read timecard'],
+                [sample, s.samples.includes(area) && !sample ? 'Carry sample home' : 'Bank a supply'],
+              ].map(([ok, label]) => (
+                <span key={label} className={ok ? 'done' : ''}>
+                  {ok ? '✓ ' : '○ '}
+                  {label}
+                </span>
+              ))}
+            </p>
+          </>
+        )}
+        {list.map((a) => {
+          const id = a.id,
+            caught = h.book.includes(id),
+            seen = h.seen.includes(id),
+            hidden = a.rank === 3 && !h.tuned;
+          const forecast = !available(id, s) && h.tier >= 3 ? nextWindow(id, s, s.time) : null;
+          const trail = signsNeeded(id);
+          const notes = h.notes?.[id] || [];
+          return (
+            <div key={id} className="ev-entry">
+              <div>
+                <b>
+                  {caught ? '✓ ' : ''}
+                  {hidden ? 'Unknown anomaly' : a.name}
+                </b>
+                {' · '}
+                {ranks[a.rank]}
+                {!hidden && flightProfile(id) && ' · Flies'}
+                {!caught && h.tagged.includes(id) && ' · Tagged'}
+                {hidden ? (
+                  <small>Tune a blue crystal with the tier IV receiver.</small>
+                ) : (
+                  <>
+                    <small>
+                      {a.condition || 'Resident'}
+                      {forecast
+                        ? ' · next in ' + forecast + ' min'
+                        : !available(id, s)
+                          ? ' · dormant'
+                          : a.condition
+                            ? ' · active conditions'
+                            : ''}
+                      {a.need > h.tier ? ' · Tier ' + a.need : ''}
+                      {trail > 0 && ' · ' + trailSize(h, id) + '/' + trail + ' signs · ' + sealsNeeded(id) + ' seals'}
+                      {!!h.book.length && ' · ' + price(h, id) + ' charge'}
+                    </small>
+                    <small>{seen || !a.rank ? a.tell : 'Follow the gold diamond. Study each sign within 5 m.'}</small>
+                    {(seen || notes.length > 0 || h.lead === id || h.trails[id] > 0) && (
+                      <small className="ev-notes">
+                        {notes.includes('feed') || h.lead === id || h.trails[id] > 0
+                          ? tip(id)
+                          : 'Study a meal to learn its bait.'}
+                        {notes.length > 0 && (
+                          <span>
+                            {notes.map((k) => noteTypes[k]).join(' · ')} · +{notes.length * noteBonusMs} ms on green
+                            {notes.includes('strike') &&
+                              ' · ' +
+                                openingSeconds(a).toFixed(2) +
+                                's opening' +
+                                (a.rank === 2 ? ' after the second hit' : ' after a hit')}
+                          </span>
+                        )}
+                      </small>
+                    )}
+                  </>
+                )}
+              </div>
+              {!hidden && (
+                <div>
+                  {(seen || caught) && (
+                    <button
+                      data-act="journal-card"
+                      onClick={() =>
+                        inspect({
+                          species: id,
+                          specimen: h.records?.[id],
+                          shiny: h.records?.[id]?.shiny,
+                          boot: id === 'hallucinochrysa' && h.foundBoot,
+                        })
+                      }
+                    >
+                      Bug card
+                    </button>
+                  )}
+                  <button data-pin={id} aria-pressed={h.pin === id} onClick={() => track(id)}>
+                    {h.pin === id ? 'Stop' : 'Track'}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+    </>
+  );
+}
+
+function Bait({ s, send, onClose }) {
+  const h = s.home;
+  const focus = h.pin || requestedTag(h);
+  const current = s.lure;
+  return (
+    <>
+      <h2>{current ? 'Bait out · ' + Math.ceil(current.until - s.time) + 's' : 'Set bait here'}</h2>
+      <small>Loose supplies · {supplies(s.items)}</small>
+      <p>
+        One dish draws nearby bugs for {lureSeconds} seconds within {lureRadius} m. Anyone can follow the scent.
+      </p>
+      {focus && (h.notes?.[focus]?.includes('feed') || h.lead === focus || h.trails[focus] > 0) && (
+        <p>
+          {species[focus].name} · {tip(focus)}
+        </p>
+      )}
+      {Object.entries(recipes).map(([kind, parts]) => {
+        const missing = parts.filter((k) => !s.items[k]);
+        const names = Object.keys(species).filter(
+          (id) => baitFor(id) === kind && (h.notes?.[id]?.includes('feed') || h.lead === id || h.trails[id] > 0)
+        );
+        return (
+          <div className="ev-entry ev-bait" key={kind}>
+            <div>
+              <b>{kind[0].toUpperCase() + kind.slice(1)}</b> · 1 {parts.join(' + 1 ')}
+              <small>
+                {names.length
+                  ? names.map((id) => species[id].name).join(' · ')
+                  : {
+                      pollen: 'Try near flowering plants.',
+                      sap: 'Try near bark and spider silk.',
+                      brine: 'Try on the shore.',
+                    }[kind]}
+              </small>
+            </div>
+            <button
+              data-bait={kind}
+              disabled={!!current || !!missing.length}
+              onClick={() => {
+                send({ act: 'bait', kind });
+                onClose();
+              }}
+            >
+              {current
+                ? current.bait === kind
+                  ? 'Placed'
+                  : 'Wait'
+                : missing.length
+                  ? 'Need ' + missing.join(' + ')
+                  : 'Place ' + kind}
+            </button>
+          </div>
+        );
+      })}
+      <p>Sneak back, face a feeding bug within 18 m and stay still for two seconds.</p>
+    </>
+  );
+}
+
+export function Details({
+  s,
+  me,
+  show,
+  panel,
+  onClose,
+  send,
+  place,
+  preview,
+  silent,
+  toggle,
+  inspect,
+  replay,
+  face,
+  options,
+  adjust,
+}) {
+  const h = s.home,
+    u = upgrades[h.tier],
+    reason = missing(h);
+  const [confirm, ask] = useState(false);
+  const tabs = {
+    menu: 'Field kit',
+    map: 'Map',
+    journal: 'Journal',
+    ...(s.safe ? { camp: 'Camp', build: 'Build' } : me.partner.hp && !s.hunt && !s.target ? { bait: 'Bait' } : {}),
+  };
+  const visitor = s.safe && panel.startsWith('visit:') && s.plots.find((a) => panel === 'visit:' + a.id);
+  const tab = visitor || panel === 'stove' ? 'camp' : tabs[panel] ? panel : 'menu';
+  const mark = (x, z) =>
+    send({ act: 'waypoint', x: Math.max(-LIMIT, Math.min(LIMIT, x)), z: Math.max(-LIMIT, Math.min(LIMIT, z)) });
+  return (
+    <div
+      className="ev-overlay"
+      role="dialog"
+      aria-label={tabs[tab]}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <article key={panel}>
+        <header>
+          {Object.entries(tabs).map(([k, v]) => (
+            <button
+              key={k}
+              aria-pressed={k === tab}
+              onClick={() => {
+                place(null);
+                show(k);
+                ask(false);
+              }}
+            >
+              {v}
+            </button>
+          ))}
+          <button autoFocus aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </header>
+        <div className="ev-page">
+          {tab === 'bait' && <Bait {...{ s, send, onClose }} />}
+          {tab === 'build' && <Builder {...{ s, send, place, preview }} />}
+          {visitor && <Visitor site={visitor} inspect={inspect} />}
+          {tab === 'camp' && !visitor && (
+            <>
+              <small>
+                Site {s.slot + 1} · Tier {h.tier} · {h.book.length}/{totalSpecies} species · {h.areas.length}/
+                {regions.length} regions
+              </small>
+              <h2>{upgrades[h.tier - 1].name}</h2>
+              <button className="ev-bright" onClick={() => face(plots[s.slot])}>
+                Face my tent
+              </button>
+              <button onClick={() => show('journal')}>Research desk</button>
+              <button onClick={() => show('map')}>Weather station</button>
+              <p>{upgrades[h.tier - 1].bonus}</p>
+              <p>{supplies(h.stock)}</p>
+              {panel === 'stove' && <Cookfire {...{ s, send }} />}
+              <ReturnSlip trip={h.lastTrip} />
+              <Jar s={s} />
+              {u && (
+                <section>
+                  <h3>Next · {u.name}</h3>
+                  <p>{u.bonus}</p>
+                  <p>{u.cost.map((n, i) => n + ' ' + materials[i]).join(' · ')}</p>
+                  <button className="ev-bright" disabled={!!reason} onClick={() => send({ act: 'upgrade' })}>
+                    {reason || 'Upgrade camp'}
+                  </button>
+                </section>
+              )}
+              <section>
+                <h3>Inspector’s tailings box</h3>
+                <p>
+                  One mystery fossil a week. Amber hatches in five days, stone in six. Full Barn? GFR Farms freezes it
+                  until a stall opens.
+                </p>
+                <button data-act="sift" disabled={s.fossilAt > s.time} onClick={() => send({ act: 'sift' })}>
+                  {s.fossilAt > s.time
+                    ? 'Refills in ' + Math.ceil((s.fossilAt - s.time) / 3600) + 'h'
+                    : 'Sift for a fossil'}
+                </button>
+                <small>Only live catches count toward the journal.</small>
+              </section>
+              {panel !== 'stove' && <Cookfire {...{ s, send }} />}
+              <h3>Your exhibits</h3>
+              {!!h.book.length && (
+                <p>
+                  Pick your lead specimen. Build up to three pens to show more. The longest of each species goes on
+                  file.
+                </p>
+              )}
+              {!h.book.length && <p>Bring your first catch across the gold line on the map to secure it.</p>}
+              {h.book.map((id) => (
+                <button key={id} aria-pressed={h.display === id} onClick={() => send({ act: 'display', species: id })}>
+                  {species[id].name}
+                  {h.records?.[id] ? ' · ' + h.records[id].cm + ' cm' : ''}
+                </button>
+              ))}
+              <Outpost {...{ s, send, face, inspect }} />
+              <p role="status">{s.notice}</p>
+            </>
+          )}
+          {tab === 'map' && (
+            <div className="ev-split">
+              <div>
+                <Radar big s={s} me={me} mark={mark} />
+                <small>Tap to mark · ✓ Visited</small>
+                <div>
+                  <button onClick={() => mark(me.x, me.z)}>Mark here</button>
+                  {h.waypoint && <button onClick={() => send({ act: 'waypoint', clear: true })}>Clear marker</button>}
+                </div>
+              </div>
+              <div>
+                <h2>The Lost Valley</h2>
+                <FieldWeather s={s} forecast={s.safe || h.tier >= 3} />
+                <p>
+                  {s.guide && (
+                    <>
+                      ◆ {s.guide.label} · tap the arrow to face it
+                      <br />
+                    </>
+                  )}
+                  Gold ring · Base camp
+                  <br />
+                  Orange · Wildlife
+                  <br />
+                  Violet · Miners
+                  <br />
+                  Pink · Time echoes
+                  <br />
+                  Yellow · Timecards in amber
+                  <br />
+                  Cyan · Stone arches
+                  <br />
+                  Pale blue · Wade here
+                  <br />
+                  Deep blue · Impassable
+                </p>
+                {h.cards.includes(3) && <p>A stone seat overlooks Red Gorge, just east of the arch.</p>}
+                <small>
+                  From camp, walk through a stone arch and keep going about 150 m. Look for the golden lump of amber.
+                </small>
+              </div>
+            </div>
+          )}
+          {tab === 'journal' && (
+            <>
+              <Journal {...{ s, send, inspect, onClose }} />
+              {h.inspector && (
+                <section>
+                  <h3>County inspection · 1994</h3>
+                  <p>Your name on the timecard. Your signature on the claim for one left boot.</p>
+                  <p>OVERTIME DENIED. You were already here when you got here.</p>
+                </section>
+              )}
+              <h3>
+                Inspector’s timecards · {h.cards.length}/{cards.length}
+              </h3>
+              {h.cards.map((i) => (
+                <p key={i}>{cards[i]}</p>
+              ))}
+            </>
+          )}
+          {tab === 'menu' && (
+            <>
+              <small>{s.safe ? 'Rested · All supplies banked' : 'Time keeps moving · Death loses this haul'}</small>
+              <h2>{s.safe ? 'Base camp' : 'Unsecured pack'}</h2>
+              {!s.safe && (
+                <>
+                  <p>{supplies(s.items)}</p>
+                  {s.haul.map((a) => (
+                    <p key={a.id}>
+                      {a.shiny ? '✦ ' : ''}
+                      {species[a.species].name} · Lv {a.level}
+                    </p>
+                  ))}
+                </>
+              )}
+              {s.safe && !me.duel && !s.invite && (
+                <button onClick={replay} data-test="arrival-replay">
+                  Replay arrival
+                </button>
+              )}
+              <button onClick={toggle}>Sound {silent ? 'off' : 'on'}</button>
+              {s.safe ? (
+                <button onClick={() => send({ act: 'exit' })}>Return to office</button>
+              ) : (
+                <button onClick={() => (confirm ? send({ act: 'evacuate' }) : ask(true))}>
+                  {confirm ? 'Confirm · lose the entire pack' : 'Emergency evacuation'}
+                </button>
+              )}
+              <h3>
+                {me.partner.name} · {me.partner.power}
+              </h3>
+              <p>
+                {powers[me.partner.type]?.[1]} Guard blocks hits for two seconds. Recall brings your partner back to
+                you.
+              </p>
+              <Companion {...{ s, me, send, onClose }} />
+              <KitSettings {...{ options, adjust }} />
+              <h3>Field notes</h3>
+              <p>
+                Run past a nest and you'll hear about it. Tap Sneak or press H. Face a feeding or sleeping bug within 18
+                m and stand still for two seconds. Use Bait (L) to draw one out with loose supplies.
+              </p>
+              <p>
+                Dodge through a strike or guard your partner as it lands to study an attack. Each new note widens that
+                species’ green window. Notes stay in the Log if you die. Charge goes with the pack.
+              </p>
+              <h3>Hunting</h3>
+              <p>
+                Watch the sky for winged bugs. A flying partner can meet them in the air. A grounded one draws a dive.
+                Guard on impact or leave pollen to bring them down.
+              </p>
+              <p>
+                Walk with WASD or the stick. Hold Shift or tap Run to go faster. Wade through pale blue water. Drag or
+                use Z and V to turn, Page Up and Page Down to tilt. Scan with X, then face the nearest track with T or
+                its button. Tap a bug or cycle with Tab. Within 18 m, press I or tap Bug card. Inspecting adds its notes
+                to your journal. Leave the camp ring and engage within 21 m. Use T or tap the gold arrow to face a
+                trail. Scan when you reach a search area.
+              </p>
+              <p>
+                Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on
+                green. In shallow water, dodge late. For tougher bugs, track signs in the Log and land several seals. A
+                miss breaks the seals. Walk back inside the camp ring to bank everything.
+              </p>
+              <p>
+                Rivals can contest one claim. Protect your partner for 45 seconds or knock theirs out. Only wildlife
+                hurts miners. A downed partner needs carrying home.
+              </p>
+              <small>Leaving the page keeps you exposed for 20 seconds. Rejoin from the office.</small>
+            </>
+          )}
+        </div>
+      </article>
+    </div>
+  );
+}

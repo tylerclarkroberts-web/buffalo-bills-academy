@@ -10,18 +10,21 @@
 import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { ROSTER, BY_ID, givenName, levelFor, rawLevel, xpFor, formOf, STAGE_CAPS, LEVEL_CAP, EVOLVE_FROM, EVOLVE_BY, MECH_FROM, MECH_BY } from './engine/creatures.js';
-import { Fights } from './fights.js';
+import { Fights, FIGHT } from './fights.js';
 import { movesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
-import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isExtinct, fossilKindOf } from './engine/bug-types.js';
+import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isValleySpecies, fossilKindOf, EXTINCT_IDS } from './engine/bug-types.js';
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
-import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, gymReadyAt, gearOn } from './engine/gym.js';
+import { PATHS, GEAR, CREATINE_MS, GUIDE_ENERGY, gymAt, gymEffects, gymView, gymFighter, trainStep, workoutXp, gymReadyAt, gearOn } from './engine/gym.js';
 import { varietyFor, cleanVariety } from './engine/variety.js';
 import { SHINY_ODDS, isShinySeed } from './engine/shiny.js';
 import { BUG_NICKNAMES } from './engine/bug-nicknames.js';
+import { PRE_NICKNAME_NAMES, isCuratedNickname } from './engine/bug-scientific-names.js';
+import { TAUNTS } from './engine/taunts.js';
+import { chimeraTint, chimeraPublic } from './engine/chimera.js';
 
 export const EGG_CHANCE = 100000; // out of 100,000 shifts (100%) with an empty barn
 export const STALLS = 3;                        // every barn starts with room for three
@@ -135,7 +138,10 @@ export function healthOf(pen) {
   const h = Number(pen.healthLeft);
   return Number.isFinite(h) && h < 100 ? Math.max(1, Math.round(h)) : 100;
 }
+export const SNUB_MS = 7 * 86400e3; // a lapsed Grudge Match is brought up for a week
+export const HERE_MS = 20e3; // the Barn page looks every 5 s while it is open
 export const CHALLENGE_OPEN_MS = 24 * 3600e3; // a challenge waits a day: nothing is held, so it can afford to
+export const NUDGE_MS = 20e3; // a friend has picked: this long to notice before "Ada is waiting on your pick" goes out
 export const CHALLENGE_HOLD_MS = 5 * 60e3; // an accepted player challenge waits this long for the challenger before the AI takes their corner
 export const SQUAD_MAX = 3; // bugs a side for a player challenge
 
@@ -169,6 +175,7 @@ export const FIGHT_LOG = 20;                  // recent fights anyone can watch
 const RING_KINDS = ['barn', 'circuit'];        // fights the Barn page follows live (the circuit's are played from its tab)
 const STATS = ['hunger', 'mood'];
 const LEGACY_ORDINALS = ['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const roman = (n) => (n <= 10 ? LEGACY_ORDINALS[n - 1] : String(n));
 
 function isLegacyBugName(bug, name, count) {
   const genus = bug.sci.split(' ')[0];
@@ -239,6 +246,7 @@ export class Barn {
   constructor({ store, accounts, now, incubateMs, eggInt, evoInt, gymInt, shinyInt = null, forceEgg = false, startXp = 0, starveMs, fights } = {}) {
     // starveMs: dev/e2e only (BARN_TEST_STARVE_MS), shrinks the whole neglect timeline proportionally
     this.starveMs = Number(starveMs) > 0 ? Number(starveMs) : STARVE_MS; this.k = this.starveMs / STARVE_MS;
+    this.seenAt = new Map(); // playerId -> when their Barn page last looked (GET /api/barn?seen=1). Memory only, never saved.
     this.store = store; this.accounts = accounts; this.now = now; this.forceEgg = !!forceEgg; this.startXp = Math.max(0, Number(startXp) || 0);
     this.incubateMs = Number(incubateMs) > 0 ? Number(incubateMs) : DEFAULT_INCUBATE_MS;
     this.eggInt = eggInt || ((n) => crypto.randomInt(n)); // its own random source: never the mine's pay or vein ones
@@ -247,8 +255,9 @@ export class Barn {
     this.shinyInt = shinyInt;
     this.doc = store.loadDoc('barn', { pens: {}, names: {}, count: {} });
     this.doc.pens ||= {}; this.doc.names ||= {}; this.doc.count ||= {}; this.doc.graves ||= {};
-    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {};
+    this.doc.challenges ||= []; this.doc.playerChallenges ||= []; this.doc.snubs ||= []; this.doc.parties ||= {}; this.doc.fights ||= []; this.doc.bench ||= {}; this.doc.stalls ||= {}; this.doc.dex ||= {}; this.doc.farm ||= {}; this.doc.bounty ||= {}; this.doc.chimera ||= {};
     this.fights = fights || new Fights({ now }); // the mine shares this one (server/app.js)
+    this.fights.onWaiting = (fight, side) => this.waitingOn(fight, side);
     let dirty = this.migrate() > 0;
     // The Bugdex. Every fight anywhere starts in `fights`, so that is where bugs are met, each in the form it fought in
     // (an evolved bug's stage is in its style); what the barn already knows (bugs kept, graves, the fights still on
@@ -290,7 +299,8 @@ export class Barn {
         pen.name = BY_ID[pen.species].name; n++;
       }
       if (BY_ID[pen.species]) continue;
-      const bug = ROSTER[this.eggInt(ROSTER.length)];
+      const available = ROSTER.filter((b) => !isValleySpecies(b.id));
+      const bug = available[this.eggInt(available.length)];
       pen.oldSpecies = pen.species; pen.species = bug.id; pen.migratedAt = now; n++;
       if (pen.stage === 'creature') {
         pen.name = this.newName(id, bug);
@@ -333,6 +343,38 @@ export class Barn {
       this.doc.curatedNamesMigrated = true;
       if (owners.size) n++;
     }
+    if (!this.doc.scientificNamesMigrated) {
+      // Undo #385's nicknames: every bug still answering to a curated nickname gets a scientific name again.
+      // Bugs #385 renamed get back the exact scientific name they had before (while they still carry that nickname);
+      // bugs named by #385 afterwards, or whose nickname was swapped, take the next free scientific name.
+      // Names a player chose, fixed-name species, dead bugs and strays are left alone, and so is `count`.
+      const { pens, bench, farm, names } = this.doc;
+      const owners = new Set([...Object.keys(pens), ...Object.keys(bench), ...Object.keys(farm)]);
+      const todo = [];
+      for (const pid of owners) {
+        for (const pen of [...this.bugs(pid), ...this.farmBugs(pid)]) {
+          if (pen?.stage !== 'creature' || typeof pen.name !== 'string') continue;
+          const bug = BY_ID[pen.species];
+          if (!bug || bug.fixedName || names[pen.name.toLowerCase()] !== pid || !isCuratedNickname(bug, pen.name, BUG_NICKNAMES)) continue;
+          todo.push({ pid, pen, bug });
+        }
+      }
+      const free = (name) => !Object.hasOwn(names, name.toLowerCase());
+      const later = [];
+      for (const item of todo) { // pass 1: exact old names, so a fallback never takes a name another bug is owed
+        const saved = PRE_NICKNAME_NAMES[`${item.pen.species}:${idOf(item.pen)}`];
+        if (saved && saved[0].toLowerCase() === item.pen.name.toLowerCase() && free(saved[1])) this.restoreName(item, saved[1], names);
+        else later.push(item);
+      }
+      for (const { pid, pen, bug } of later) { // pass 2: the lowest free "Genus", "Genus II", "Genus III", ...
+        const genus = bug.sci.split(' ')[0];
+        let n = 1, name = genus;
+        while (!free(name)) name = `${genus} ${roman(++n)}`;
+        this.restoreName({ pid, pen }, name, names);
+      }
+      this.doc.scientificNamesMigrated = true;
+      if (todo.length) n++;
+    }
     // GFR Farms: a barn with more bugs than stalls (never more than ACTIVE_MAX) keeps its partner and its best, the
     // rest go to the farm. Only bugs that can travel go (not an egg, a grave, a bug away or sick); nothing else changes.
     for (const pid of Object.keys(this.doc.bench)) {
@@ -347,9 +389,25 @@ export class Barn {
     }
     return n;
   }
+  /** The scientific-name migration's rename: swap the name-table entry, then the bug's name. */
+  restoreName({ pid, pen }, name, names) {
+    const oldKey = pen.name.toLowerCase();
+    if (names[oldKey] === pid) delete names[oldKey];
+    names[name.toLowerCase()] = pid;
+    pen.name = name;
+  }
   newName(playerId, bug, records = this.doc) {
-    records.count[bug.id] = (records.count[bug.id] || 0) + 1;
-    return bug.fixedName ? bug.name : reserveNickname(playerId, bug, records.names);
+    if (bug?.fixedName) {
+      records.count[bug.id] = (records.count[bug.id] || 0) + 1;
+      return bug.name;
+    }
+    const nick = bug.sci.split(' ')[0];
+    const n = (records.count[bug.id] || 0) + 1;
+    let name = `${nick} ${roman(n)}`.trim();
+    while (records.names[name.toLowerCase()]) name = `${nick} ${roman(n + 1)}-${crypto.randomInt(1000)}`; // belt and braces
+    records.count[bug.id] = n;
+    records.names[name.toLowerCase()] = playerId;
+    return name;
   }
   /** When it dies if nobody feeds it (ms epoch). Automatic feeder time counts as fed. STEEZE never does. */
   deathAt(pen) {
@@ -460,7 +518,7 @@ export class Barn {
    */
   placement(playerId, pen, base = {}) {
     const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, ...bug } = pen;
-    const stallMeta = Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
+    const stallMeta = bug.stage === 'egg' ? {} : Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
     // `base` is the in-progress barn write (trades accept both sides in one commit). Count room against it, not the last saved doc.
     const pens = base.pens ?? this.doc.pens, bench = base.bench ?? this.doc.bench, farm = base.farm ?? this.doc.farm ?? {};
     const cap = STALLS + ((base.stalls ?? this.doc.stalls ?? {})[playerId] || 0);
@@ -541,7 +599,7 @@ export class Barn {
   /** What the Foreman wants today, which of this player's bugs he would take and for how much, and what he already bought. */
   bounty(playerId) {
     const now = this.now(), type = bountyType(now), row = this.doc.bounty[playerId];
-    const wanted = (pen) => pen.stage === 'creature' && !isExtinct(pen.species) && typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
+    const wanted = (pen) => pen.stage === 'creature' && !isValleySpecies(pen.species) && typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
     return { type, next: bountyType(now + DAY), pays: BOUNTY, sold: row?.day === mineDay(now) ? { name: row.name, paid: row.paid } : null,
       bugs: [...(this.doc.bench[playerId] || []).filter((pen) => this.canTravel(playerId, pen)), ...this.farmBugs(playerId)].filter(wanted)
         .map((pen) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, pay: BOUNTY[rarityOf(pen.species)] }))
@@ -597,9 +655,20 @@ export class Barn {
   fossilIncubateMs(kind) {
     return Math.max(1, Math.round(this.incubateMs * (kind === 'amber' ? AMBER_INCUBATE_MS : STONE_INCUBATE_MS) / DEFAULT_INCUBATE_MS));
   }
-  /** Bringing a Shaft 13 fossil or amber lump up alive: takes a free stall, or GFR Farms cold storage if stalls are full. */
-  layFossil(playerId, { species, kind = fossilKindOf(species), shiny = false } = {}) {
-    if (!BY_ID[species] || !isExtinct(species)) throw new GameError('Unknown extinct species.', 400);
+  /** The inspector's tailings box. Its receipt and egg must land in one Barn write. */
+  siftTailings(playerId) {
+    const now = this.now(), next = this.doc.tailings?.[playerId];
+    if (next > now) return { next, text: 'The box is empty.' };
+    const species = EXTINCT_IDS[this.eggInt(EXTINCT_IDS.length)];
+    const shiny = isShinySeed(`tailings:${playerId}:${now}:${species}`);
+    const ready = now + 7 * 86400000;
+    const { where, fossil } = this.layFossil(playerId, { species, shiny, tailings: ready });
+    const destination = where === 'farm' ? 'Frozen at GFR Farms.' : 'Warming in the Barn.';
+    return { next: ready, text: (fossil === 'amber' ? 'Amber. ' : 'Fossil slab. ') + destination };
+  }
+  /** A fossil or amber lump takes a free stall, or GFR Farms cold storage if stalls are full. */
+  layFossil(playerId, { species, kind = fossilKindOf(species), shiny = false, tailings = null } = {}) {
+    if (!BY_ID[species] || !fossilKindOf(species)) throw new GameError('Unknown extinct species.', 400);
     if (kind !== 'amber' && kind !== 'stone') throw new GameError('Unknown fossil kind.', 400);
     const now = this.now();
     let at = now;
@@ -607,20 +676,13 @@ export class Barn {
     const totalMs = this.fossilIncubateMs(kind);
     const floorMs = Math.max(1, this.incubateMs);
     const pen = {
-      stage: 'egg', fossil: kind, species, eggAt: at,
+      stage: 'egg', fossil: kind, species, eggAt: at, ...(tailings ? { tailings: true } : {}),
       hatchAt: now + totalMs, hatchFloorAt: now + floorMs, totalMs, warmedAt: 0,
       variety: varietyFor(at, species), ...(shiny ? { shiny: true } : {}),
     };
-    let where = 'partner';
-    if (!this.doc.pens[playerId]) {
-      this.commitDoc({ pens: { ...this.doc.pens, [playerId]: pen } });
-    } else if (this.room(playerId)) {
-      where = 'stall';
-      this.commitDoc({ bench: { ...this.doc.bench, [playerId]: [...(this.doc.bench[playerId] || []), pen] } });
-    } else {
-      where = 'farm';
-      this.commitDoc({ farm: { ...this.doc.farm, [playerId]: [...this.farmBugs(playerId), { ...pen, farmedAt: now }] } });
-    }
+    const base = tailings ? { tailings: { ...this.doc.tailings, [playerId]: tailings } } : {};
+    const { changes, where } = this.placement(playerId, pen, base);
+    this.commitDoc(changes);
     return { where, id: at, fossil: kind };
   }
   /** Paid Shaft 13 shifts steep any fossils currently warming in active Barn stalls, down to the 3-day floor. */
@@ -658,6 +720,32 @@ export class Barn {
     const kept = placed.where === 'farm' ? this.farmBugs(playerId).at(-1) : this.penOf(playerId, at);
     if (placed.where === 'farm' && this.saw(playerId, formsOf(kept))) this.save(); // the Bugdex: met it, though it never sees a stall
     return kept;
+  }
+  /** One receipt for the whole pack. A restart between the Barn and valley saves replays this safely. */
+  depositValley(playerId, run, haul) {
+    const last = this.doc.valleyReceipts?.[playerId];
+    if (last?.run === run) return last.text;
+    const now = this.now(), dex = { ...this.doc.dex[playerId] };
+    let at = now, farm = 0;
+    const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
+    let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
+    for (const { species, shiny, level, specimen } of haul) {
+      if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
+      while (used.has(at)) at++;
+      const pen = { stage: 'creature', species, name: givenName(species, this.newName(playerId, BY_ID[species], changes)),
+        caughtAt: now, valley: true, ...(specimen ? { specimen } : {}), eggAt: at, bornAt: at, fedAt: now, dayXpAt: now, cool: {}, combatVersion: 1,
+        stats: Object.fromEntries(STATS.map(k => [k, { v:60, at:now }])), variety: varietyFor(at,species),
+        xp: xpFor(Math.min(STAGE_CAPS[0], level)), cap: STAGE_CAPS[0], ...(shiny ? { shiny:true } : {}) };
+      const placed = this.placement(playerId, pen, changes);
+      changes = placed.changes;
+      if (placed.where === 'farm') farm++;
+      dex[species] ||= now;
+      at++;
+    }
+    const text = (haul.length - farm) + ' to Barn · ' + farm + ' to GFR Farms · supplies banked';
+    this.commitDoc({ ...changes, dex: { ...this.doc.dex, [playerId]: dex },
+      valleyReceipts: { ...this.doc.valleyReceipts, [playerId]: { run, text } } });
+    return text;
   }
   /** Another stall, paid for on the spot. */
   buildStall(playerId) {
@@ -853,6 +941,7 @@ export class Barn {
 
   /** `seen` is the Barn page itself asking: it clears the "decided while you were away" flag and reports it once. */
   view(playerId, { seen = false } = {}) {
+    if (seen) this.seenAt.set(playerId, this.now()); // "in the barn now" for 20 s
     this.fights.sweep();
     this.expireBouts();
     try { this.trades?.settle(); } catch (error) { console.error('Trade settle failed:', error.message); } // expired offers' cash goes home
@@ -864,7 +953,8 @@ export class Barn {
     const heesheeHold = this.heesheeHolds(playerId)[0] || null;
     return { pen: stable.bugs.find((bug) => bug.partner) || null, serverNow: this.now(), stable, lastBout: stable.bugs.map((bug) => bug.lastBout).filter(Boolean).sort((a, b) => b.at - a.at)[0] || null,
       ...this.board(playerId), ...this.ring(playerId), unseenBout, live: this.fights.fightOf(playerId)?.id || null, dex: Object.keys(this.doc.dex[playerId] || {}), tradeWaiting: this.trades?.count(playerId) || 0, ...(evoNews ? { evoNews } : {}), ...(this.foreman?.noteOf?.(playerId) ? { foremanNote: this.foreman.noteOf(playerId) } : {}),
-      ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}) };
+      ...(heesheeHold ? { heesheeHold: { name: heesheeHold.name, line: heesheeAfraidLine(heesheeHold.name, { short: true }) } } : {}),
+      ...(this.chimeraOf(playerId) ? { chimera: chimeraPublic(this.chimeraOf(playerId)) } : {}) };
   }
   /** The stalls: how many, what the next one costs, and every bug in them as its owner sees it, partner first. */
   stable(playerId) {
@@ -913,10 +1003,23 @@ export class Barn {
       return { ...c, fromName: players[c.from]?.name || 'Someone', toName: players[c.to]?.name || 'Someone', fromBug: mine ? idOf(mine) : null, toBug: theirs ? idOf(theirs) : null, fromBugName: mine?.name || 'A bug', toBugName: theirs?.name || 'a bug',
         ...(mine?.stage === 'creature' ? { fromHp: this.hpOf(mine) } : {}), ...(theirs?.stage === 'creature' ? { toHp: this.hpOf(theirs) } : {}),
         ...(p ? { line: p, risk: riskFor(c.stake, p) } : {}), ...(wait ? { wait } : {}) }; };
-    return { roster,
+    // Each owner's record against other people (Barn bouts, Grudge Matches and miner-on-miner mine fights), as the leaderboard counts it.
+    const vsPeople = Object.fromEntries([...new Set(roster.map((bug) => bug.ownerId))].map((id) => {
+      const by = this.battleLog?.statsOf(id)?.by;
+      return [id, by ? { w: by.bout.w + by.raid.w, l: by.bout.l + by.raid.l, d: by.bout.d + by.raid.d } : { w: 0, l: 0, d: 0 }];
+    }));
+    // For each owner, as this viewer sees them: their face (as on the leaderboard) and your record against each other.
+    const pairs = this.battleLog?.pairs?.()?.[playerId] || {};
+    const face = (p) => { try { return this.avatarOf?.(p) || null; } catch { return null; } }; // a broken face loses the face, not the Barn
+    const now2 = this.now(), recent = (this.doc.snubs || []).filter(s => now2 - s.at < SNUB_MS);
+    const rotWith = (id) => { const s = recent.find(x => (x.by === id && x.on === playerId) || (x.by === playerId && x.on === id)); return s ? { by: s.by === id ? 'them' : 'you', at: s.at } : null; };
+    const rivals = Object.fromEntries(Object.keys(vsPeople).map((id) => [id, { avatar: face(players[id]), h2h: pairs[id] || null,
+      ...(now2 - (this.seenAt.get(id) ?? -Infinity) < HERE_MS ? { here: true } : {}), ...(rotWith(id) ? { rot: rotWith(id) } : {}) }]));
+    const rots = recent.filter(s => now2 - s.at < 86400e3 && players[s.by] && players[s.on]).map(s => ({ by: players[s.by].name, on: players[s.on].name, at: s.at }));
+    return { roster, vsPeople, rivals, rots,
       challenges: { incoming: this.doc.challenges.filter(c => c.to === playerId).map(named), outgoing: this.doc.challenges.filter(c => c.from === playerId).map(named) },
       playerChallenges: { incoming: this.doc.playerChallenges.filter(c => c.to === playerId).map(c => this.playerChallengeView(c)), outgoing: this.doc.playerChallenges.filter(c => c.from === playerId).map(c => this.playerChallengeView(c)) },
-      fights: this.doc.fights.map(({ id, at, stake, pot, winner, sides }) => ({ id, at, pot: pot ?? cents(stake * 2), winner, sides: sides.map(({ ownerId, owner, fighter }) => ({ ownerId, owner, name: fighter.name, species: fighter.species, level: fighter.level })) })) };
+      fights: this.doc.fights.map(({ id, at, stake, pot, winner, sides, format }) => ({ id, at, pot: pot ?? cents(stake * 2), winner, ...(format ? { format } : {}), sides: sides.map(({ ownerId, owner, fighter }) => ({ ownerId, owner, name: fighter.name, species: fighter.species, level: fighter.level })) })) };
   }
 
   /** The Barn button's count: challenges to this player, a fight decided while they were away, and (with a bug fit to fight) bouts anyone else has open. */
@@ -954,6 +1057,7 @@ export class Barn {
     const dies = this.deathAt(pen); const warn = this.starving(pen, now);
     const kitInfo = this.styleOf?.(playerId, idOf(pen)) || {};
     return { pen: { ...which, stage: 'creature', species: c.id, speciesName: c.name, sci: c.sci, name: givenName(pen.species, pen.name), bornAt: pen.bornAt,
+      ...(pen.specimen ? { specimen: pen.specimen } : {}),
       fedAt: pen.fedAt, feederUntil: pen.feederUntil || 0, lunch: pen.lunch || null, style: this.looksOf(playerId, pen) || null, gearBonus: kitInfo.gearBonus || 0, defenseBonus: kitInfo.defenseBonus || 0, toyMood: kitInfo.toyMood || 0, toyXp: kitInfo.toyXp || 0, condition: Math.min(...Object.values(needs).map((v) => Math.round(v))), ...(kitInfo.kit ? { kit: kitInfo.kit } : {}), starving: warn, diesInMs: warn ? Math.max(0, dies - now) : null,
       level, xp: pen.xp, xpThis: xpFor(level), xpNext: level >= pen.cap ? null : xpFor(level + 1), cap: pen.cap,
       evo: pen.evo || 0, ...(pen.shiny ? { shiny: true } : {}), ...(pen.evolvedAt ? { evolvedAt: pen.evolvedAt } : {}), ...this.evolveNotes(playerId, pen), ...(pen.botched ? { botched: pen.botched } : {}), ...(pen.parts ? { parts: pen.parts } : {}), ...(pen.donorSpecies ? { donorSpecies: pen.donorSpecies } : {}), ...(pen.sick ? { sick: true } : {}), ...(pen.taken ? { taken: true, donors: this.donors(playerId, pen).map((d) => ({ id: idOf(d), name: d.name, species: d.species, level: levelFor(d.xp, d.cap) })) } : {}),
@@ -1138,7 +1242,9 @@ export class Barn {
       : shortAt === now + CREATINE_MS ? 'next workout in 12h'
       : `next workout in ${(() => { const h = Math.floor(left / 3600e3), m = Math.ceil((left % 3600e3) / 60e3); return m === 60 ? `${h + 1}h 00m` : `${h}h ${String(m).padStart(2, '0')}m`; })()} (midnight PT)`;
     const helped = [...(step.helped || []), ...(creatine ? [{ id: 'creatine', name: 'Creatine', emoji: '🥛', what: creatineWhat }] : [])];
-    const xp = step.xp > 0 ? fadedXp(step.xp, level) : 0;
+    // the same number the Gym's workout card lists for this bug (engine/gym.js workoutXp: mask, then the level fade)
+    const listed = workoutXp(path, level, !!gearOn(pen.gym, now).mask);
+    const xp = path === 'spar' ? listed[step.outcome] : listed;
     next.xp += xp;
     if (player) this.accounts.change(player, -step.cost, 'barn-gym', `Bug Gym: ${p.name}`);
     this.commitPen(playerId, next);
@@ -1271,6 +1377,7 @@ export class Barn {
 
   /** Alive, standing and old enough to fight: the partner, or the bug named. One fight at a time per owner. */
   ready(playerId, bug) {
+    if (this.onExpedition?.(playerId)) throw new GameError('Return from Shaft 13 first.', 409);
     if (bugLostToHeeshee(this, playerId)) throw new GameError(HEESHEE_NO_BATTLE, 409);
     const pen = this.refresh(playerId, bug);
     if (!pen) throw new GameError('Your barn is empty. Keep an eye out in the mines.', 404);
@@ -1292,13 +1399,13 @@ export class Barn {
    * The ring's odds for one of the caller's bugs: its line against every other owner's bug it could call out, keyed
    * `ownerId:bugId`. Empty when that bug cannot fight.
    */
-  odds(playerId, bug) {
+  odds(playerId, bug, owner = null) {
     const now = this.now(), players = this.store.players || {};
     const [id, mine] = this.corner(playerId).find(([own]) => String(own) === String(bug)) || [];
     if (!mine) return { bug: null, lines: {} };
     const lines = {};
     for (const ownerId of Object.keys(this.doc.pens)) {
-      if (ownerId === playerId || !players[ownerId] || players[ownerId].hidden) continue;
+      if (ownerId === playerId || !players[ownerId] || players[ownerId].hidden || (owner && ownerId !== owner)) continue; // a friend's sheet prices only their bugs
       for (const pen of this.bugs(ownerId)) {
         if (pen.stage !== 'creature' || pen.faintedAt || isHeesheeHeld(pen) || now >= this.deathAt(pen) || levelFor(pen.xp, pen.cap) < BOUT_LEVEL) continue;
         lines[`${ownerId}:${idOf(pen)}`] = line(mine, this.fighter(ownerId, pen));
@@ -1357,7 +1464,7 @@ export class Barn {
     // The ring's public record rides on the first pet reward, so it needs no write of its own and survives the
     // same failures: whichever participant catches up first records the fight, as seen from their corner.
     const logged = !receipt.owners || this.doc.fights.some(fight => fight.id === receipt.id);
-    const fights = logged ? this.doc.fights : [{ id: receipt.id, at: receipt.at, pot: cents(receipt.stake + (receipt.against ?? receipt.stake)), maxHp: receipt.maxHp, ...(receipt.startHp ? { startHp: receipt.startHp } : {}), rounds: receipt.rounds,
+    const fights = logged ? this.doc.fights : [{ id: receipt.id, at: receipt.at, ...(receipt.format ? { format: receipt.format } : {}), pot: cents(receipt.stake + (receipt.against ?? receipt.stake)), maxHp: receipt.maxHp, ...(receipt.startHp ? { startHp: receipt.startHp } : {}), rounds: receipt.rounds,
       winner: receipt.result === 'won' ? 0 : receipt.result === 'lost' ? 1 : null,
       sides: [receipt.you, receipt.them].map((fighter, i) => ({ ownerId: receipt.owners[i].id, owner: receipt.owners[i].name, fighter })) }, ...this.doc.fights].slice(0, FIGHT_LOG);
     this.commitDoc({ ...this.slot(playerId, next), fights });
@@ -1408,9 +1515,15 @@ export class Barn {
     const alive = (id, bug) => { const pen = this.penOf(id, bug); return !!this.store.players?.[id] && pen?.stage === 'creature' && this.now() < this.deathAt(pen); };
     const kept = this.doc.challenges.filter(c => this.now() < c.expiresAt && alive(c.from, c.fromBug) && alive(c.to, c.toBug));
     if (kept.length !== this.doc.challenges.length) this.commitDoc({ challenges: kept });
-    // A player challenge lasts while its sender still has one of the bugs they named, and someone to fight.
-    const open = this.doc.playerChallenges.filter(c => this.now() < c.expiresAt && this.store.players?.[c.from] && this.store.players?.[c.to] && c.bugs.some(bug => alive(c.from, bug)));
-    if (open.length !== this.doc.playerChallenges.length) this.commitDoc({ playerChallenges: open });
+    // A player challenge needs every named bug in the sender's barn for the agreed lineup.
+    const open = this.doc.playerChallenges.filter(c => this.now() < c.expiresAt && this.store.players?.[c.to] && c.bugs.every(bug => alive(c.from, bug)));
+    if (open.length !== this.doc.playerChallenges.length) {
+      // One that ran its day out while it could have been taken is a snub: the Ring brings it up for a week. A decline,
+      // a withdrawal, or one held up on the challenger's side (a fight, no bug standing, short of cash) never counts.
+      const rotted = this.doc.playerChallenges.filter(c => !open.includes(c) && this.now() >= c.expiresAt && this.store.players?.[c.to] && !this.playerChallengeView(c).wait);
+      const snubs = rotted.length ? [...rotted.map(c => ({ by: c.to, on: c.from, at: c.expiresAt })), ...this.doc.snubs].filter(s => this.now() - s.at < SNUB_MS).slice(0, 20) : this.doc.snubs;
+      this.commitDoc({ playerChallenges: open, ...(rotted.length ? { snubs } : {}) });
+    }
   }
 
   /** A player challenge as either owner's ring shows it: who, how many, which bugs the challenger named, and any wait. */
@@ -1419,17 +1532,19 @@ export class Barn {
     const bugs = c.bugs.map(bug => this.penOf(c.from, bug)).filter(pen => pen?.stage === 'creature').map(pen => ({ id: idOf(pen), name: pen.name, species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(c.from, pen) || null, ...this.hpOf(pen), fainted: !!pen.faintedAt }));
     const fit = c.bugs.map(bug => this.penOf(c.from, bug)).filter(pen => this.standing(pen)).length;
     const wait = !from ? 'That challenge has expired.' : this.fights.fightOf(c.from) ? `Waiting — ${from.name} is in a fight` : from.barnBouts?.open ? `Waiting — ${from.name} has a bout posted`
-      : !fit ? `Waiting — ${from.name} has no bug standing` : (from.bankroll ?? 0) + 1e-9 < c.stake ? `Waiting — ${from.name} can't cover ${stakeText(c.stake)}` : null;
-    return { id: c.id, from: c.from, to: c.to, fromName: from?.name || 'Someone', toName: players[c.to]?.name || 'Someone', stake: c.stake, at: c.at, expiresAt: c.expiresAt, bugs, fit, ...(wait ? { wait } : {}) };
+      : !fit ? `Waiting — ${from.name} has no bug standing` : fit < c.bugs.length ? `Waiting — ${from.name} needs all ${c.bugs.length} bugs fit`
+        : (from.bankroll ?? 0) + 1e-9 < c.stake ? `Waiting — ${from.name} can't cover ${stakeText(c.stake)}` : null;
+    return { id: c.id, from: c.from, to: c.to, fromName: from?.name || 'Someone', toName: players[c.to]?.name || 'Someone', stake: c.stake, at: c.at, expiresAt: c.expiresAt, bugs, fit, ...(TAUNTS[c.taunt] ? { taunt: TAUNTS[c.taunt] } : {}), ...(wait ? { wait } : {}) };
   }
 
   /**
-   * Call out a player, not a bug: up to three of your standing bugs, in the order they walk in. They pick theirs when
-   * they accept. Even money or nothing, and no line. Nothing is held until then.
+   * Call out a player with one to three standing bugs, in the order they walk in. They pick the same number when
+   * they accept. Both stakes are equal and nothing is held until then.
    */
   challengePlayer(playerId, body) {
     const ids = body?.bugs;
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['to', 'stake', 'bugs'].includes(key)) || typeof body.to !== 'string'
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['to', 'stake', 'bugs', 'taunt'].includes(key)) || typeof body.to !== 'string'
+      || (body.taunt !== undefined && body.taunt !== null && !(Number.isInteger(body.taunt) && body.taunt >= 0 && body.taunt < TAUNTS.length))
       || !Array.isArray(ids) || !ids.length || ids.length > SQUAD_MAX || !ids.every(idOk) || new Set(ids.map(Number)).size !== ids.length
       || typeof body.stake !== 'number' || !Number.isFinite(body.stake) || body.stake < 0 || body.stake > MAX_BOUT_STAKE || body.stake % BOUT_STAKE_STEP !== 0) {
       throw new GameError(`Name a player, one to ${SQUAD_MAX} of your bugs, and a stake from $0 to $${MAX_BOUT_STAKE} in steps of $${BOUT_STAKE_STEP}.`, 400);
@@ -1446,14 +1561,15 @@ export class Barn {
       return this.view(playerId);
     }
     this.accounts.requireFunds(player, body.stake, 'this challenge');
-    const now = this.now(), made = { id: crypto.randomUUID(), from: playerId, to: body.to, bugs: pens.map(idOf), stake: body.stake, at: now, expiresAt: now + CHALLENGE_OPEN_MS };
+    const now = this.now(), made = { id: crypto.randomUUID(), from: playerId, to: body.to, bugs: pens.map(idOf), stake: body.stake, at: now, expiresAt: now + CHALLENGE_OPEN_MS, ...(Number.isInteger(body.taunt) ? { taunt: body.taunt } : {}) };
     this.commitDoc({ playerChallenges: [...this.doc.playerChallenges, made] });
-    try { this.onChallenge?.({ id: made.id, toId: body.to, from: player.name, squad: pens.length, bug: pens[0].name, stake: made.stake, risk: made.stake }); } catch { /* an alert must never undo or fail a challenge */ }
+    try { this.onChallenge?.({ id: made.id, toId: body.to, from: player.name, squad: pens.length, bug: pens[0].name, stake: made.stake, risk: made.stake, ...(made.taunt !== undefined ? { taunt: TAUNTS[made.taunt] } : {}) }); } catch { /* an alert must never undo or fail a challenge */ }
     return this.view(playerId);
   }
-  /** The bugs an owner named for a player challenge, lead first: `ready` speaks for the lead, the rest must be standing. */
+  /** The bugs an owner named for a player challenge, in walking order. */
   squadPens(playerId, ids) {
     const lead = this.ready(playerId, ids[0]);
+    if (!this.standing(lead)) throw new GameError(`${lead.name} is in no state to fight.`, 409);
     return [lead, ...ids.slice(1).map((bug) => {
       const pen = this.penOf(playerId, bug);
       if (!pen) throw new GameError('One of those bugs is not in your barn.', 404);
@@ -1468,8 +1584,8 @@ export class Barn {
     return this.view(playerId);
   }
   /**
-   * The challenged player picks their bugs and it starts. Both sides field the same number: the smaller squad sets it,
-   * and the extras stay home. Round one waits up to five minutes for the challenger; after that the AI has their corner.
+   * The challenged player picks as many bugs as the challenger named. Round one waits up to five minutes for
+   * the challenger, then the AI has their corner.
    */
   acceptPlayerChallenge(playerId, id, body = {}) {
     const ids = body?.bugs;
@@ -1484,19 +1600,23 @@ export class Barn {
       if (player.barnBouts?.lastBout?.id === id) return this.view(playerId); // a retry after the fight was paid
       throw new GameError('That challenge has expired or been withdrawn.', 409);
     }
+    const count = found.bugs.length;
+    if (ids.length !== count) throw new GameError(`Pick exactly ${count} ${count === 1 ? 'bug' : 'bugs'} for this challenge.`, 409);
     const rival = this.accounts.ensure(this.store.players[found.from]);
     if (player.barnBouts?.open) throw new GameError('Cancel your open bout before taking a challenge.', 409);
     if (rival.barnBouts?.open) throw new GameError(`${rival.name} has a bout posted and cannot take this one yet.`, 409);
-    const theirs = found.bugs.map(bug => this.penOf(found.from, bug)).filter(pen => this.standing(pen));
-    if (!theirs.length) throw new GameError(`${rival.name} has no bug standing right now.`, 409);
-    try { this.ready(found.from, idOf(theirs[0])); } catch (error) {
+    const theirs = found.bugs.map(bug => this.penOf(found.from, bug));
+    const fit = theirs.filter(pen => this.standing(pen)).length;
+    if (!fit) throw new GameError(`${rival.name} has no bug standing right now.`, 409);
+    if (fit < count) throw new GameError(`${rival.name} needs all ${count} bugs fit for this challenge.`, 409);
+    try { theirs[0] = this.ready(found.from, idOf(theirs[0])); } catch (error) {
       if (!(error instanceof GameError)) throw error;
       throw new GameError(rivalBusyMessage(rival, error, { opponent: this.fightOpponentName(found.from) }), error.status);
     }
-    const mine = this.squadPens(playerId, ids), count = Math.min(theirs.length, mine.length);
+    const mine = this.squadPens(playerId, ids);
     this.accounts.requireFunds(player, found.stake, 'this challenge');
     if (rival.bankroll + 1e-9 < found.stake) throw new GameError(`${rival.name} can't cover ${stakeText(found.stake)} right now.`, 409);
-    const side = (p, pens) => { const squad = this.squadOf(p.id, pens.slice(0, count)); return { player: p, pen: pens[0], fighter: squad.lead }; };
+    const side = (p, pens) => { const squad = this.squadOf(p.id, pens); return { player: p, pen: pens[0], fighter: squad.lead }; };
     this.startFight(id, [side(rival, theirs), side(player, mine)], [found.stake, found.stake], false, playerId, { challenge: true });
     try { this.onAccepted?.({ id, toId: rival.id, from: player.name, count, stake: found.stake, holdMs: CHALLENGE_HOLD_MS }); } catch { /* an alert must never undo a fight */ }
     return this.view(playerId);
@@ -1661,7 +1781,12 @@ export class Barn {
     this.fights.sweep();
     const fight = this.fights.get(String(id || '')) || this.fights.fightOf(playerId);
     if (!fight || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) return { fight: null };
-    return { fight: this.fights.view(fight, playerId, have, opts) };
+    return { fight: this.ringView(fight, playerId, have, opts) };
+  }
+  /** The fight from your corner, plus the name of whoever is steering the other one ("Waiting for Ada"). */
+  ringView(fight, playerId, have, opts) {
+    const view = this.fights.view(fight, playerId, have, opts), other = fight.players[1 - this.fights.sideOf(fight, playerId)];
+    return other && this.store.players[other] ? { ...view, foeOwner: this.store.players[other].name } : view;
   }
   /** Line up your bug's next moves, swap squad members, or eat a snack. It picks for itself whenever the list is empty or a move is not ready. */
   lineUp(playerId, id, body) {
@@ -1669,7 +1794,28 @@ export class Barn {
     const fight = this.fights.get(String(id || ''));
     if (!fight || fight.over || !RING_KINDS.includes(fight.kind) || this.fights.sideOf(fight, playerId) < 0) throw new GameError('That fight is over.', 409);
     if (!body || typeof body !== 'object' || !this.fights.line(fight, playerId, body.moves, { bluff: !!body.bluff, act: !!body.act, swap: body.swap, snack: !!body.snack })) throw new GameError('That move or switch is not available.', 400);
-    return { fight: this.fights.view(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
+    return { fight: this.ringView(fight, playerId, body.have, { turnMode: !!body.act || body.swap !== undefined || !!body.snack }) };
+  }
+  /** A friend has picked and the round now waits on `side`: after NUDGE_MS, nudge that owner (onWaiting) if they still have not. */
+  waitingOn(fight, side) {
+    if (fight.kind !== 'barn' || !this.onWaiting) return;
+    const t = setTimeout(() => { try { const f = this.pickNudge(fight.id, side); if (f) this.onWaiting(f); } catch { /* an alert never touches the fight */ } }, NUDGE_MS);
+    t.unref?.();
+  }
+  /** "Ada is waiting on your pick": the facts, or null when that owner has picked, has the fight open in front of them, or was nudged within the pick clock. */
+  pickNudge(id, side) {
+    const fight = this.fights.get(id), F = this.fights, now = this.now();
+    if (!fight || fight.over || fight.kind !== 'barn' || !F.steering(fight, side) || fight.picked[side] || !fight.picked[1 - side] || F.watchedBy(fight, side, now)) return null;
+    if (now - (fight.nudgedAt?.[side] || 0) < FIGHT.pickMs) return null;
+    (fight.nudgedAt ||= [0, 0])[side] = now;
+    return { id, toId: fight.players[side], from: this.store.players[fight.players[1 - side]]?.name || 'Your opponent', yours: fight.fighters[side].name, bug: fight.fighters[1 - side].name, leftMs: Math.max(0, fight.nextAt - now) };
+  }
+  /** "Leave it to <bug>": walk away and let it pick its own moves until you pick one again. */
+  leaveFight(playerId, id) {
+    this.fights.sweep();
+    const fight = this.fights.get(String(id || ''));
+    if (fight && RING_KINDS.includes(fight.kind)) this.fights.leave(fight, playerId);
+    return { ok: true };
   }
   /** Throw in the towel mid-fight: counts as a loss (loses stake if any), but saves your bug on its remaining HP instead of fainting. */
   forfeitFight(playerId, id, body = {}) {
@@ -2073,12 +2219,38 @@ export class Barn {
     if (rarityOf(pen.species) === LEGENDARY) throw new GameError('A legendary cannot be let go. There is only the one.', 409);
     if (isSteeze(pen.species)) throw new GameError(STEEZE_STUCK, 409);
     const stray = { id: `stray:${playerId}:${pen.bornAt}`, species: pen.species, name: pen.name, level: levelFor(pen.xp, pen.cap), owner: this.store.players[playerId]?.name || 'Somebody', at: this.now(), ...(pen.shiny ? { shiny: true } : {}) };
-    const changes = { strays: [...(this.doc.strays || []), stray].slice(-STRAYS_KEPT) };
+    const changes = isValleySpecies(pen.species) ? {} : { strays: [...(this.doc.strays || []), stray].slice(-STRAYS_KEPT) };
     if (pen === this.doc.pens[playerId]) { changes.pens = { ...this.doc.pens }; delete changes.pens[playerId]; }
     else changes.bench = { ...this.doc.bench, [playerId]: this.doc.bench[playerId].filter((kept) => kept !== pen) };
     this.commitDoc(changes); // gone from the barn and loose in the mines in one write
     this.promote(playerId);
     return this.view(playerId);
+  }
+  /** The bug living in this miner's pickaxe (server/engine/chimera.js), or null. */
+  chimeraOf(playerId) { return this.doc.chimera?.[playerId] || null; }
+  /**
+   * The partner drank the purple acid on a Heeshee shift: it fuses into the pick. It leaves the partner's place (and so
+   * the barn, the farm, every fight and the walk) in the same write that puts it in the pick, and the first living stall
+   * bug steps up. Nothing else about the barn changes and no money moves. Returns the pick's public view, or null when
+   * there is nothing to fuse (no hatched partner, one already in a pick, a fight on, or a bug the Heeshee has).
+   */
+  fuseChimera(playerId, { shiftId = null, at = this.now(), bug = null } = {}) {
+    // `bug` (a Barn id) is only for a one-time fix-up (server/chimeraMigration.js): the bug may be in a stall or at the farm by now
+    const partner = this.doc.pens[playerId];
+    const pen = bug == null ? partner : this.bugs(playerId).find((p) => idOf(p) === Number(bug)) || this.farmBugs(playerId).find((p) => idOf(p) === Number(bug));
+    if (!pen || pen.stage !== 'creature' || this.chimeraOf(playerId) || isHeesheeHeld(pen) || pen.taken) return null;
+    if (this.fights.fightOf(playerId)) return null;
+    const { sick: _s, faintedAt: _f, faintedBy: _b, faintedIn: _i, ...kept } = pen; // it never got as far as sick
+    const row = { name: pen.name, species: pen.species, speciesName: BY_ID[pen.species]?.name || pen.species, bornAt: pen.bornAt, fusedAt: at,
+      ...(shiftId ? { shiftId } : {}), ...(pen.shiny ? { shiny: true } : {}), ...(pen.variety ? { variety: pen.variety } : {}), tint: chimeraTint(pen.species, pen.variety), bug: kept };
+    const changes = { chimera: { ...this.doc.chimera, [playerId]: row } };
+    if (pen === partner) { changes.pens = { ...this.doc.pens }; delete changes.pens[playerId]; }
+    else if ((this.doc.bench[playerId] || []).includes(pen)) changes.bench = { ...this.doc.bench, [playerId]: this.doc.bench[playerId].filter((other) => other !== pen) };
+    else changes.farm = { ...this.doc.farm, [playerId]: this.doc.farm[playerId].filter((other) => other !== pen) };
+    changes.parties = { ...this.doc.parties, ...(this.doc.parties[playerId] ? { [playerId]: this.doc.parties[playerId].filter((id) => id !== idOf(pen)) } : {}) };
+    this.commitDoc(changes); // out of the barn and into the pick in one write
+    this.promote(playerId);
+    return chimeraPublic(row);
   }
   /** Whether any living bug of this species is in somebody's barn, or loose as a stray: a legendary is one of a kind. */
   holds(species) {
@@ -2158,8 +2330,15 @@ export class Barn {
     return { ok: true, bug: idOf(next), name: nextName };
   }
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
-    if (!this.has(playerId) && !this.doc.dex[playerId] && !this.farmBugs(playerId).length) return;
-    delete this.doc.pens[playerId]; delete this.doc.bench[playerId]; delete this.doc.farm[playerId]; delete this.doc.stalls[playerId]; delete this.doc.graves[playerId]; delete this.doc.dex[playerId]; delete this.doc.bounty[playerId]; this.save();
+    // A former miner can still have a camp receipt or fossil cooldown after emptying the Barn.
+    const changes = {};
+    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts']) {
+      if (!Object.hasOwn(this.doc[key] || {}, playerId)) continue;
+      changes[key] = { ...this.doc[key] };
+      delete changes[key][playerId];
+    }
+    if (Object.keys(changes).length) this.commitDoc(changes);
+    this.seenAt.delete(playerId);
   }
 }
 function moodWord(n) {

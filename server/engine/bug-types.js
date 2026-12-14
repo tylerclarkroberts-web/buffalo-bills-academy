@@ -96,6 +96,13 @@ const SPECIES = {
   arthropleura: ['stone', 3], isotelus: ['stone', 3], hallucigenia: ['stone', 3],
   titanomyrma: ['amber', 3], pseudopulex: ['amber', 3], chimerarachne: ['amber', 3],
   jaekelopterus: ['abyss', 3], pulmonoscorpius: ['abyss', 3], anomalocaris: ['abyss', 3],
+  hallucinochrysa: ['stone', 3], darwinylus: ['stone', 3], ceratomyrmex: ['amber', 3],
+  kalligramma: ['amber', 3], opabinia: ['abyss', 3], callichimaera: ['abyss', 3],
+  secondhand: ['amber', 3], uniontick: ['stone', 3],
+  euphoberia: ['stone', 3], mazothairos: ['stone', 3], eophyllium: ['amber', 3], archaboilus: ['amber', 3],
+  cascoplecia: ['amber', 3], aethiocarenus: ['amber', 3], mesophyletis: ['amber', 3], jeholopsyche: ['amber', 3],
+  marrella: ['abyss', 3], wiwaxia: ['abyss', 3], aegirocassis: ['abyss', 3], tokummia: ['abyss', 3],
+  mongolarachne: ['stone', 3], gigatitan: ['stone', 3], mazoscolopendra: ['stone', 3], rhyniella: ['stone', 3],
 };
 // 4 legendary: thought extinct and found again. Two more stat points than a common, never in an egg or the day's
 // ordinary wild bugs, and only one of each alive in the whole Academy at a time (server/mines.js LEGEND_DAYS).
@@ -112,8 +119,16 @@ export const EXTINCT_FOSSIL = {
   pseudopulex: 'amber',
   chimerarachne: 'amber',
 };
+// Keep the original nine fossil IDs in save order. A field catch need not have an egg equivalent.
 export const EXTINCT_IDS = Object.keys(EXTINCT_FOSSIL);
-export const isExtinct = (species) => Object.hasOwn(EXTINCT_FOSSIL, species);
+const EXTINCT = new Set([...EXTINCT_IDS, 'hallucinochrysa', 'darwinylus', 'ceratomyrmex', 'kalligramma', 'opabinia', 'callichimaera',
+  'euphoberia', 'mazothairos', 'eophyllium', 'archaboilus',
+  'cascoplecia', 'aethiocarenus', 'mesophyletis', 'jeholopsyche',
+  'marrella', 'wiwaxia', 'aegirocassis', 'tokummia',
+  'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
+]);
+export const isExtinct = (species) => EXTINCT.has(species);
+export const isValleySpecies = (species) => isExtinct(species) || species === 'secondhand' || species === 'uniontick';
 export const fossilKindOf = (species) => EXTINCT_FOSSIL[species] || null;
 export const typeOf = (species) => SPECIES[species]?.[0] || null;
 export const rarityOf = (species) => SPECIES[species]?.[1] || 1;

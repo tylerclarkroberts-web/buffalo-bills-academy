@@ -8,7 +8,7 @@
 // The sim only runs while someone has the stream open. Free to play (no buy-in): looks and daily wave bonuses are saved per player.
 import { Match } from './match.js';
 import { MATCH, cleanLook, DEFAULT_LOOK, waveCash, waveBugXp, MILESTONE_NAMES, diffOf } from './rules.js';
-import { groundAt } from './map.js';
+import { groundAt, floorAt } from './map.js';
 import { dogsAt } from './critters.js';
 import { BY_ID, givenName } from '../engine/creatures.js';
 
@@ -46,8 +46,9 @@ export class ElHalo {
       return pen ? { bornAt: pen.bornAt, name: clean(givenName(pen.species, pen.name), 18), sp: pen.species } : null;
     } catch { return null; }
   }
-  // Claim a cleared wave once per Denver day per player: higher cash by wave and difficulty, modest XP to their Barn partner bug.
-  // Replaying the same or easier difficulty on the same day pays nothing; stepping up to a harder tier pays the positive difference.
+  // Claim a cleared wave once per Denver day per player and difficulty: higher cash by wave and difficulty, modest XP to their
+  // Barn partner bug. The hardest difficulty you cleared that wave on today pays in full, every other one half, in any order;
+  // replaying a difficulty you already cleared it on pays nothing.
   claimWave(pid, wave, diff = 'normal') {
     const w = Math.max(1, Math.floor(Number(wave) || 1));
     const d = diffOf(diff).id;
@@ -58,7 +59,9 @@ export class ElHalo {
     const day = denverDay(this.now());
     const row = this.progDoc.days[pid] = this.progDoc.days[pid]?.day === day ? this.progDoc.days[pid] : { day, waves: {} };
     const prev = row.waves[w];
-    const wantCash = waveCash(w, d), wantXp = waveBugXp(w, d);
+    const had = prev ? (prev.diffs || [prev.diff || 'normal']) : [], diffs = had.includes(d) ? had : [...had, d];
+    const worth = (fn) => { const all = diffs.map((q) => fn(w, q)), top = Math.max(...all); return top + Math.round((all.reduce((a, b) => a + b, 0) - top) / 2); };
+    const wantCash = worth(waveCash), wantXp = worth(waveBugXp);
     const prevClaimedCash = prev ? (prev.targetCash ?? prev.cash ?? 0) : 0;
     const prevClaimedXp = prev ? (prev.targetXp ?? prev.xp ?? 0) : 0;
     const cash = Math.max(0, wantCash - prevClaimedCash);
@@ -75,7 +78,7 @@ export class ElHalo {
       xp: prev?.xp || 0,
       targetCash: Math.max(prevClaimedCash, wantCash),
       targetXp: Math.max(prevClaimedXp, wantXp),
-      diff: d,
+      diff: d, diffs,
     };
     if (cash && this.accounts && player) this.progDoc.pending[pendKey] = { pid, wave: w, diff: d, cash, tag: noteTag, at: this.now() };
     this.saveProg(); // write the claim before paying out so a crash never pays twice
@@ -101,7 +104,7 @@ export class ElHalo {
       xp: (prev?.xp || 0) + paidXp,
       targetCash: Math.max(prevClaimedCash, wantCash),
       targetXp: Math.max(prevClaimedXp, wantXp),
-      diff: d,
+      diff: d, diffs,
     };
     this.saveProg();
     return { pid, wave: w, diff: d, already: false, cash: paidCash, xp: paidXp, bugName, leveledUp, bestWave: nextBest, unlocked };
@@ -208,22 +211,22 @@ export class ElHalo {
     const m = this.match;
     api.post('/elhalo/test', needPlayer, (req, res) => {
       const b = req.body || {}, p = m.players.get(req.player.id);
-      if (b.place && p) { if (p.seat) m.exitJeep(p, true); p.x = +b.place.x; p.z = +b.place.z; p.y = b.place.y !== undefined ? +b.place.y : groundAt(p.x, p.z, 50); p.groundY = p.y; p.airT = 0; if (b.place.yaw !== undefined) p.yaw = +b.place.yaw; p.corr = [p.x, p.y, p.z, p.yaw]; p.hist = []; }
+      if (b.place && p) { if (p.seat) m.exitJeep(p, true); p.x = +b.place.x; p.z = +b.place.z; p.y = b.place.y !== undefined ? +b.place.y : floorAt(p.x, p.z); p.groundY = p.y; p.airT = 0; if (b.place.yaw !== undefined) p.yaw = +b.place.yaw; p.corr = [p.x, p.y, p.z, p.yaw]; p.hist = []; }
       if (b.wave) { if (m.phase === 'lobby' || m.phase === 'idle') m.countdown(); m.truck = null; m.wave = (b.wave | 0) - 1; m.phase = 'break'; m.phaseUntil = m.t; m.queue = []; for (const e of m.enemies) e.dead = true; if (b.keepQueue === false) m.queue = []; }
       if (b.empty !== undefined) m.emptyWave = !!b.empty; // (with wave) the wave's queue is dropped on the next tick, for quiet checks
       if (b.clear) { m.queue = []; for (const e of m.enemies) e.dead = true; }
       if (b.truck) { if (m.phase === 'lobby') m.countdown(); if (!m.wave) m.wave = Math.max(1, b.truck | 0); else if (typeof b.truck === 'number') m.wave = b.truck; m.startTruck({ skipExternal: true }); }
       if (b.truckT !== undefined && m.truck) { m.truck.t = +b.truckT; m.truck.at = m.t; }
-      if (b.spawn) for (const s of [].concat(b.spawn)) { const e = m.spawn(s.type || 'luchador'); e.x = +s.x; e.z = +s.z; e.y = groundAt(e.x, e.z, 50) + (e.st.fly ? (s.fly ?? e.st.fly.cruise) : 0); if (s.y !== undefined) e.y = +s.y; if (s.still) e.spd = 0; if (s.lcool !== undefined) e.lcool = +s.lcool; if (s.hp) { e.hp = +s.hp; e.maxHp = Math.max(e.maxHp, e.hp); } if (s.yaw !== undefined) e.yaw = +s.yaw; e.hist = []; }
+      if (b.spawn) for (const s of [].concat(b.spawn)) { const e = m.spawn(s.type || 'luchador'); e.x = +s.x; e.z = +s.z; e.y = floorAt(e.x, e.z) + (e.st.fly ? (s.fly ?? e.st.fly.cruise) : 0); if (s.y !== undefined) e.y = +s.y; if (s.still) e.spd = 0; if (s.lcool !== undefined) e.lcool = +s.lcool; if (s.hp) { e.hp = +s.hp; e.maxHp = Math.max(e.maxHp, e.hp); } if (s.yaw !== undefined) e.yaw = +s.yaw; e.hist = []; }
       if (b.calm !== undefined) m.calm = !!b.calm;
       if (b.night !== undefined) { m.forceNight = b.night === null ? null : !!b.night; m.night = m.forceNight ?? m.wave >= MATCH.nightWave; }
       if (b.give && p) { p.truckGot = -1; m.truck = m.truck || null; const save = m.truck; m.truck = { weapon: b.give, n: -99 }; m.gift(p); m.truck = save; }
       if (b.nades && p) { p.P.nades.frag = b.nades[0] | 0; p.P.nades.sticky = b.nades[1] | 0; }
       if (b.salsa !== undefined && p) p.salsa = +b.salsa;
-      if (b.jeep) { if (!m.jeep) m.spawnJeep(); if (b.jeep.x !== undefined) { m.jeep.x = +b.jeep.x; m.jeep.z = +b.jeep.z; m.jeep.y = groundAt(m.jeep.x, m.jeep.z, 50); m.jeep.yaw = +(b.jeep.yaw || 0); } }
+      if (b.jeep) { if (!m.jeep) m.spawnJeep(); if (b.jeep.x !== undefined) { m.jeep.x = +b.jeep.x; m.jeep.z = +b.jeep.z; m.jeep.y = floorAt(m.jeep.x, m.jeep.z); m.jeep.yaw = +(b.jeep.yaw || 0); } }
       if (b.enter && p) m.enterJeep(p);
       if (b.down && p) { p.P.shield = 0; m.hurtPlayer(p, 999, null, { id: 'test' }, 'test'); }
-      if (b.pickup) m.pickups.push({ id: m.nextId++, kind: b.pickup.kind, x: +b.pickup.x, z: +b.pickup.z, y: groundAt(+b.pickup.x, +b.pickup.z, 50), life: 60 });
+      if (b.pickup) m.pickups.push({ id: m.nextId++, kind: b.pickup.kind, x: +b.pickup.x, z: +b.pickup.z, y: floorAt(+b.pickup.x, +b.pickup.z), life: 60 });
       if (b.hp && p) { p.P.health = +b.hp; p.P.shield = 0; }
       if (b.bufadora) m.triggerBufadora();
       if (b.chile) {

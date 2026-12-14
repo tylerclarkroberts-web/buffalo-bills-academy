@@ -7,6 +7,7 @@ import { buildFaun, trotFaun } from './faunMesh.js';
 import { buildHeeshee, poseHeeshee } from './heesheeMesh.js';
 import { buildStick, poseStick } from './stickMesh.js';
 import { buildSteeze } from './steezeMesh.js';
+import { buildTamperer } from './tampererMesh.js';
 import { buildGuideMesh } from './guideAppearance.js';
 import { buildLifesizeGuide, lifesizePose, CLUTCH_SCALE } from './lifesizeGuide.js';
 if (typeof window !== 'undefined') window.__poseStick = poseStick;
@@ -19,7 +20,8 @@ import { OtherMiners, buildMiner } from './miners.js';
 import { danceStep } from './dance.js';
 import { danceId } from '../../../server/engine/dances.js';
 import { buildCrewMember, disposeCrewMember } from './crewMesh.js';
-import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands } from './hands.js';
+import { bufferSize, watchViewport } from './viewport.js';
+import { buildMineHands, drawMineHands, resizeMineHands, stepMineHands, whackMineHands, setChimeraHands, chimeraLook, lungeMineHands } from './hands.js';
 import { buildNpc, poseNpc, showSmokes, stumbleNpc } from './npcMesh.js';
 import { buildMineEntrance } from './entrance.js';
 import { WALK_SPEED, RUN_SPEED } from './controls.js';
@@ -134,10 +136,10 @@ function disposeMeshes(root, textures = true) {
 }
 
 export class MineScene {
-  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, localStart, reduceMotion = false, lowFlash = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
+  constructor(canvas, maze, { onNear, onStep, stalker, bugGuide, faun, heeshee, tamperer, localStart, reduceMotion = false, lowFlash = false, onDread, onEvent, fogFar = 17, lampReach = 11, depth = 0, ambient = 1, flicker = 0, lampPower = 1 } = {}) {
     this.flicker = flicker; this.lampPower = lampPower; this.lowFlash = lowFlash;
     this.maze = maze; this.onNear = onNear; this.onStep = onStep;
-    this.stalker = stalker || null; this.bugGuide = bugGuide || null; this.faun = faun || null; this.heeshee = heeshee || null; this.shake = 0; this.heesheeNear = 0; this.localStart = localStart ?? Date.now(); this.reduce = reduceMotion; this.onDread = onDread; this.onEvent = onEvent;
+    this.stalker = stalker || null; this.bugGuide = bugGuide || null; this.faun = faun || null; this.heeshee = heeshee || null; this.tamperer = tamperer || null; this.tamperLook = 0; this.tamperRoll = 0; this.decoy = null; this.shake = 0; this.heesheeNear = 0; this.localStart = localStart ?? Date.now(); this.reduce = reduceMotion; this.onDread = onDread; this.onEvent = onEvent;
     const r = rng(maze.grid.length * 7919 + maze.pool.x * 31 + maze.pool.y);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(1);
@@ -244,12 +246,14 @@ export class MineScene {
     if (this.stalker) { this.visitor = buildVisitor(); this.scene.add(this.visitor.group); this.fade = 0; this.flick = 0; this.nextFlick = 1; this.lastDread = -1; }
     if (this.faun) { this.faunMesh = buildFaun(); this.scene.add(this.faunMesh.group); }
     if (this.heeshee) { this.heesheeMesh = buildHeeshee(); this.scene.add(this.heesheeMesh.group); }
+    if (this.tamperer) { this.tampererMesh = buildTamperer(this.tamperer.who); this.scene.add(this.tampererMesh.group); }
     if (this.bugGuide?.armed) this.addBugGuide(this.bugGuide.bug);
     this.pos = new THREE.Vector2(maze.start.x * TILE, maze.start.y * TILE);
     this.yaw = -maze.facing - Math.PI / 2; this.pitch = 0;
     this.input = { f: 0, s: 0, t: 0, run: false };
     this.bob = 0; this.mining = false; this.t0 = performance.now(); this.last = this.t0;
     this.resize();
+    this.stopWatching = watchViewport(canvas, () => this.resize());
     this.loop = this.loop.bind(this);
     this.miners = new OtherMiners(this.scene, { reduceMotion: this.reduce });
     this.raf = requestAnimationFrame(this.loop);
@@ -314,6 +318,7 @@ export class MineScene {
     if (this.self.tag) this.self.tag.visible = false;
     this.self.group.visible = false; this.scene.add(this.self.group);
     this.hands = buildMineHands(); resizeMineHands(this.hands, this.camera.aspect);
+    if (this.chimera) setChimeraHands(this.hands, this.chimera);
   }
   startDance(id) {
     const d = danceId(id); if (!d) return false;
@@ -332,10 +337,42 @@ export class MineScene {
   blockedTight(x, z) { const g = this.maze.grid, r = 0.18; for (const [ox, oz] of [[r, r], [-r, r], [r, -r], [-r, -r]]) if (g[Math.round((z + oz) / TILE)]?.[Math.round((x + ox) / TILE)] !== 0) return true; return false; }
   /** v71: the other miners on today's shift, as the server last reported them. */
   setOthers(list) { this.miners?.set(list); }
+  /** The Chimera Pickaxe (hands.js): the bug in the pick, or null for a plain one. Survives setSelf building the hands. */
+  setChimera(chimera) { this.chimera = chimera || null; if (this.hands) setChimeraHands(this.hands, this.chimera); }
+  /**
+   * Where a point on the tunnel floor (in tiles, `h` metres up) is on screen: x and y from 0 to 1 from the top left, and
+   * whether it is in front of the camera at all. For the lunge's lock-on.
+   */
+  screenOf(x, y, h = 1.2) {
+    const v = new THREE.Vector3(x * TILE, h, y * TILE).project(this.camera);
+    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2, front: v.z < 1 && v.z > -1 };
+  }
+  /** The lunge: dash to (x, y) tiles over `ms`, stopping at the first rock in the way; the pick thrusts. */
+  lungeTo(x, y, ms = 220) {
+    const from = { x: this.pos.x, y: this.pos.y }, to = { x: x * TILE, y: y * TILE };
+    lungeMineHands(this.hands);
+    if (!this.reduce) this.shake = Math.max(this.shake || 0, 0.35);
+    this.dash = { from, to, t: 0, s: Math.max(0.05, ms / 1000) };
+    return from;
+  }
+  /** Where the eye in the pick looks: a miner it could reach, or null to let it wander. */
+  setChimeraLook(at) { chimeraLook(this.hands, at); }
+  /**
+   * Fit the drawing buffer and camera to the canvas as it is laid out now. Safe to call as often as you like: it
+   * does nothing until the box changes, and it never sizes from a hidden (0×0) canvas. The buffer always has the
+   * box's own aspect and the camera uses that same aspect, so nothing stretches (a turned phone used to leave a
+   * stale or clamped buffer behind, squeezing the tunnel and the pick).
+   */
   resize() {
     const c = this.renderer.domElement;
-    const w = c.clientWidth || window.innerWidth, h = c.clientHeight || window.innerHeight;
-    this.renderer.setSize(Math.max(160, Math.round(w * this.scale)), Math.max(100, Math.round(h * this.scale)), false);
+    const first = this.sizedW === undefined; // the very first fit may happen before layout: use the window until the canvas has a box
+    const w = c.clientWidth || (first ? window.innerWidth : 0), h = c.clientHeight || (first ? window.innerHeight : 0);
+    if (!w || !h) return;
+    this.sizeCheckAt = performance.now();
+    if (this.sizedW === w && this.sizedH === h) return;
+    this.sizedW = w; this.sizedH = h;
+    const [bw, bh] = bufferSize(w, h, this.scale);
+    this.renderer.setSize(bw, bh, false);
     this.camera.aspect = w / h;
     // Keep at least ~76° of horizontal view, so tunnel walls stay visible on tall phone screens.
     const minH = (76 * Math.PI) / 180;
@@ -838,73 +875,6 @@ export class MineScene {
     if (e.gone === 1) { e.group.position.y = a * 1.1; e.group.scale.setScalar(1 - a * 0.7); } else { e.group.position.y = -a * 0.45; e.light.intensity = 2.2 * (1 - a); }
     if (a >= 1) e.group.visible = false;
   }
-  /** Deep Shaft 13 fossil slab or glowing amber lump tucked against a wall. */
-  addFossil(spot) {
-    const g = new THREE.Group();
-    const amber = spot.kind === 'amber';
-    let mesh, light;
-    if (amber) {
-      const collar = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), new THREE.MeshLambertMaterial({ color: '#3b332c', flatShading: true }));
-      collar.scale.set(1.15, 0.45, 1.05); collar.position.y = 0.09; g.add(collar);
-      mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2, 0), new THREE.MeshLambertMaterial({ color: '#e08a1e', emissive: new THREE.Color('#5a2804'), transparent: true, opacity: 0.88, flatShading: true }));
-      mesh.scale.set(0.95, 1.18, 0.85); mesh.position.y = 0.25; mesh.rotation.set(0.2, 0.4, 0.12); g.add(mesh);
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshLambertMaterial({ color: '#1b1108', flatShading: true }));
-      core.scale.set(1.3, 0.8, 0.9); core.position.set(0, 0.25, 0); g.add(core);
-      light = new THREE.PointLight('#ffaa33', 2.6, 3.8);
-    } else {
-      mesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.14), new THREE.MeshLambertMaterial({ color: '#4a4e58', emissive: new THREE.Color('#1e0b0e'), flatShading: true }));
-      mesh.position.y = 0.2; mesh.rotation.set(-0.22, 0.3, 0.08); g.add(mesh);
-      for (let i = 0; i < 3; i++) {
-        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.24 - i * 0.03, 0.04, 0.04), new THREE.MeshLambertMaterial({ color: '#8c8376', emissive: new THREE.Color('#241814'), flatShading: true }));
-        rib.position.set(0, 0.06 - i * 0.06, 0.075); mesh.add(rib);
-      }
-      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.025, 0.02), new THREE.MeshLambertMaterial({ color: '#d95836', emissive: new THREE.Color('#52160a'), flatShading: true }));
-      seam.position.set(-0.02, -0.02, 0.074); seam.rotation.z = -0.35; mesh.add(seam);
-      light = new THREE.PointLight('#e06848', 2.3, 3.6);
-    }
-    const motes = Array.from({ length: 4 }, (_, i) => {
-      const m = new THREE.Mesh(
-        new THREE.BoxGeometry(0.03, 0.03, 0.03),
-        new THREE.MeshBasicMaterial({ color: amber ? '#ffd27a' : '#ff865e', transparent: true, opacity: 0.75 }),
-      );
-      m.position.set(Math.cos(i * 1.57) * 0.22, 0.18 + i * 0.08, Math.sin(i * 1.57) * 0.22);
-      g.add(m);
-      return m;
-    });
-    light.position.set(0, 0.75, 0); g.add(light);
-    g.position.set((spot.x + (spot.ox || 0)) * TILE, 0, (spot.y + (spot.oy || 0)) * TILE);
-    this.scene.add(g); this.fossil = { group: g, mesh, light, motes, kind: spot.kind, baseIntensity: amber ? 2.6 : 2.3, gone: 0, goneAt: 0 };
-  }
-  fossilView() {
-    if (!this.fossil || this.fossil.gone) return { dist: 99, facing: -1 };
-    const p = this.fossil.group.position, dx = p.x - this.pos.x, dz = p.z - this.pos.y, d = Math.hypot(dx, dz) || 1;
-    return { dist: d, facing: (-Math.sin(this.yaw) * dx + -Math.cos(this.yaw) * dz) / d };
-  }
-  removeFossil() { if (this.fossil && !this.fossil.gone) { this.fossil.gone = 1; this.fossil.goneAt = performance.now(); } }
-  hitsFossil(clientX, clientY) {
-    if (!this.fossil || this.fossil.gone) return false;
-    const r = this.renderer.domElement.getBoundingClientRect();
-    this.raycaster.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.camera);
-    const hit = this.raycaster.intersectObject(this.fossil.group, true)[0];
-    return !!hit && hit.distance < 3.5;
-  }
-  stepFossil(now) {
-    const f = this.fossil; if (!f || !f.group.visible) return;
-    if (!f.gone) {
-      f.light.intensity = f.baseIntensity + (this.reduce ? 0 : Math.sin(now / 480) * 0.45);
-      if (f.kind === 'amber' && !this.reduce) f.mesh.rotation.y = 0.4 + Math.sin(now / 1200) * 0.14;
-      if (!this.reduce && f.motes) {
-        f.motes.forEach((m, i) => {
-          const a = now / 900 + i * 1.57;
-          m.position.set(Math.cos(a) * 0.24, 0.16 + ((now / 1600 + i * 0.25) % 1) * 0.42, Math.sin(a) * 0.24);
-        });
-      }
-      return;
-    }
-    const a = Math.min(1, (now - f.goneAt) / (this.reduce ? 1 : 500));
-    f.group.position.y = a * 0.95; f.group.scale.setScalar(1 - a * 0.7); f.light.intensity = f.baseIntensity * (1 - a);
-    if (a >= 1) f.group.visible = false;
-  }
   /** Nearby entrance controls must be on this side of the wall, with clear tunnel between you and them. */
   entranceView(target) {
     const unavailable = { dist: 99, facing: -1 };
@@ -941,6 +911,53 @@ export class MineScene {
     if (this.poolDistKey !== key) { this.poolDistKey = key; this.poolDist = distFrom(this.maze.grid, x, y); }
     return pathSteps(this.poolDist, this.pos.x / TILE, this.pos.y / TILE);
   }
+  /** The wrecked geiger's target (tiles), or null for the honest one. */
+  setDecoy(p) { this.decoy = p ? { x: p.x, y: p.y } : null; }
+  pathToDecoy() {
+    const key = this.decoy.x + ',' + this.decoy.y;
+    if (this.decoyKey !== key) { this.decoyKey = key; this.decoyDist = distFrom(this.maze.grid, this.decoy.x, this.decoy.y); }
+    return pathSteps(this.decoyDist, this.pos.x / TILE, this.pos.y / TILE);
+  }
+  facingToDecoy() { return geigerFacing(this.decoyDist, this.pos.x / TILE, this.pos.y / TILE, this.yaw); }
+  /**
+   * The tamperers (tamperer.js): they rush you, turn you to face them, tip your head up at them, shove you back a
+   * step at a time with the camera knocked sideways, then run. Reduced motion keeps the hold but drops the shaking.
+   */
+  updateTamperer(now, dt, moved) {
+    const tp = this.tamperer, m = this.tampererMesh; if (!tp || !m) return;
+    const busy = !!(this.mining || this.dance || this.covered || this.chasing || this.dash || this.paused || this.stalker?.present || this.heeshee?.state === 'lunging' || this.bugCarried);
+    tp.update(dt, { x: this.pos.x, z: this.pos.y, yaw: this.yaw, elapsedMs: Date.now() - this.localStart, moved, busy });
+    while (tp.events.length) {
+      const ev = tp.events.shift();
+      if (ev === 'grab' || ev === 'shove') {
+        if (!this.reduce) { this.shake = Math.max(this.shake, ev === 'grab' ? 1.6 : 1.2); this.tamperRoll = (Math.random() < 0.5 ? -1 : 1) * (0.1 + Math.random() * 0.12); }
+        const dx = this.pos.x - tp.x, dz = this.pos.y - tp.z, L = Math.hypot(dx, dz) || 1, k = ev === 'grab' ? 0.3 : 0.2;
+        const nx = this.pos.x + dx / L * k, nz = this.pos.y + dz / L * k;
+        if (!this.blocked(nx, nz)) this.pos.set(nx, nz);
+      }
+      this.onEvent?.('tamper-' + ev);
+    }
+    const ease = (k) => 1 - Math.exp(-dt * k);
+    const g = m.group;
+    if (!tp.present) { g.visible = false; this.tamperLook += (0 - this.tamperLook) * ease(6); this.tamperRoll += (0 - this.tamperRoll) * ease(6); return; }
+    if (tp.holding) {
+      const want = Math.atan2(-(tp.x - this.pos.x), -(tp.z - this.pos.y));
+      let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.yaw += d * (this.reduce ? 1 : ease(tp.state === 'rush' ? 9 : 14));
+      this.tamperLook += (0.36 - this.tamperLook) * (this.reduce ? 1 : ease(7));
+      if (!this.reduce) this.shake = Math.max(this.shake, 0.45); // they never quite stop rattling you
+    } else this.tamperLook += (0 - this.tamperLook) * ease(4);
+    this.tamperRoll += (0 - this.tamperRoll) * ease(5);
+    const toMe = Math.hypot(this.pos.x - tp.x, this.pos.y - tp.z) || 1, lunge = this.reduce ? 0 : tp.lurch * 0.32;
+    g.visible = true;
+    g.position.set(tp.x + (this.pos.x - tp.x) / toMe * lunge, tp.state === 'flee' && !this.reduce ? Math.abs(Math.sin(now / 75)) * 0.1 : 0, tp.z + (this.pos.y - tp.z) / toMe * lunge);
+    g.rotation.y = this.yaw;
+    const running = tp.state === 'flee' ? tp.t : 0;
+    const lean = this.reduce ? 0 : tp.state === 'rough' ? Math.sin(now / 85) * 0.05 + tp.lurch * 0.08 : tp.state === 'flee' ? Math.sin(now / 55) * 0.05 : 0;
+    m.setTurn?.(tp.state === 'flee' ? (this.reduce ? 1 : running / 0.26) : 0, lean); // they whip round: a quarter second and you see their back as they sprint off
+    if (tp.state === 'flee' && !this.reduce) g.position.y += Math.abs(Math.sin(now / 95)) * 0.08; // the run
+    m.group.scale.setScalar(1 + (this.reduce ? 0 : tp.lurch * 0.05));
+  }
   facingToPool() {
     if (this.deposits && !this.hasPoolTarget) return 0;
     return geigerFacing(this.poolDist, this.pos.x / TILE, this.pos.y / TILE, this.yaw);
@@ -948,12 +965,19 @@ export class MineScene {
   loop(now) {
     if (this.paused) return;
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (now - (this.sizeCheckAt || 0) > 400) this.resize(); // belt and braces: if no resize event ever came, the next look at the box still fixes the aspect
     const startX = this.pos.x, startY = this.pos.y;
-    if (!this.dance) this.yaw -= this.input.t * TURN * dt;
-    this.walk(dt);
+    if (!this.dance && !this.tamperer?.holding) this.yaw -= this.input.t * TURN * dt; // held by the tamperers: they turn you
+    if (this.dash) { // the lunge: a straight line, eased out, and it never goes into rock
+      const d = this.dash; d.t = Math.min(1, d.t + dt / d.s);
+      const u = 1 - (1 - d.t) ** 3, nx = d.from.x + (d.to.x - d.from.x) * u, nz = d.from.y + (d.to.y - d.from.y) * u;
+      if (!this.blocked(nx, nz)) this.pos.set(nx, nz); else d.t = 1;
+      if (d.t >= 1) this.dash = null;
+    } else if (this.tamperer?.holding) this.pushing = false; else this.walk(dt);
     if (this.stalker) this.updateVisitor(now, dt);
     if (this.faun) this.updateFaun(now, dt);
     if (this.heeshee) this.updateHeeshee(now, dt);
+    if (this.tamperer) this.updateTamperer(now, dt, Math.hypot(this.pos.x - startX, this.pos.y - startY));
     if (this.bugGuide) this.updateBugGuide(now, dt);
     if (this.npcs.size) this.updateNpcs(now, dt);
     const serverNow = Date.now() + (this.clockSkew || 0); // a wild bug is where the server's clock says it has roamed to
@@ -1001,7 +1025,7 @@ export class MineScene {
       }
     } else {
       this.camera.position.set(this.pos.x, EYE + Math.sin(this.bob) * 0.045 + swing, this.pos.y);
-      this.camera.rotation.set(this.pitch - (this.npcDip || 0), this.yaw, 0, 'YXZ');
+      this.camera.rotation.set(this.pitch - (this.npcDip || 0) + this.tamperLook, this.yaw, 0, 'YXZ');
       if (this.introLook) {
         const stick = [...this.wilds.values()].find((w) => w.stick);
         if (stick) {
@@ -1020,6 +1044,7 @@ export class MineScene {
       this.camera.rotation.z += (Math.random() - 0.5) * 0.035 * s;
       this.shake = Math.max(0, this.shake - dt * 3.2);
     }
+    if (this.tamperRoll && !this.danceBlend) this.camera.rotation.z += this.tamperRoll; // knocked sideways, and it eases back
     let lampLevel = 16;
     if (!this.reduce && !this.lowFlash) {
       lampLevel += this.flicker * 0.65 * Math.sin(now / 1450);
@@ -1048,13 +1073,14 @@ export class MineScene {
       if (d.position.y < 0) { u.v = 0; u.wait = 0.6 + Math.random() * 3; d.position.y = WALL_H; }
     }
     this.stepEgg(now);
-    this.stepFossil(now);
-    this.onNear?.(this.distanceToPool(), this.pathToPool(), this.facingToPool());
+    // A wrecked geiger (the tamperers) reads a decoy deep in the mine instead of the pool; reach and mining stay real.
+    if (this.decoy) this.onNear?.(this.distanceToPool(), this.pathToDecoy(), this.facingToDecoy());
+    else this.onNear?.(this.distanceToPool(), this.pathToPool(), this.facingToPool());
     // Under a bug battle or the map only the dimmed edges show: keep them alive at about 10 frames a second, not 144.
     const draw = !this.covered || now - (this.drawnAt || 0) >= 100;
     if (draw) { this.drawnAt = now; this.renderer.render(this.scene, this.camera); }
     if (this.hands) {
-      stepMineHands(this.hands, dt, { distance: Math.hypot(this.pos.x - startX, this.pos.y - startY), mining: this.mining, hidden: !!this.dance || this.danceBlend > .001 || !!this.hideHands, reduce: this.reduce });
+      stepMineHands(this.hands, dt, { distance: Math.hypot(this.pos.x - startX, this.pos.y - startY), mining: this.mining, hidden: !!this.dance || this.danceBlend > .001 || !!this.hideHands || !!this.tamperer?.holding, reduce: this.reduce });
       if (draw && this.hands.group.visible) {
         drawMineHands(this.hands, this.renderer);
       }
@@ -1099,8 +1125,10 @@ export class MineScene {
   }
   dispose() {
     cancelAnimationFrame(this.raf);
+    this.stopWatching?.();
     this.miners?.dispose();
     if (this.self) { this.scene.remove(this.self.group); disposeMeshes(this.self.group); this.self = null; }
+    this.tampererMesh?.dispose?.();
     if (this.hands) { disposeMeshes(this.hands.scene); disposeMeshes(this.hands.blit, false); this.hands.target.dispose(); this.hands = null; }
     if (this.horror) for (const m of this.horror.meshes.values()) { this.scene.remove(m.group); disposeCrewMember(m); }
     disposeMeshes(this.scene);

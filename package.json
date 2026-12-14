@@ -17,6 +17,8 @@
     "announcer": "node --env-file=.env.local scripts/announcer-clips.mjs",
     "sim:mines": "node scripts/mine-timing.mjs",
     "e2e:hall": "node scripts/e2e-door-hall.mjs",
+    "e2e:mines-rotate": "node scripts/e2e-mines-rotate.mjs",
+    "e2e:bj-mobile": "node scripts/e2e-blackjack-mobile.mjs",
     "e2e:elhalo": "node scripts/e2e-el-halo.mjs",
     "e2e:bichos": "node scripts/e2e-bichos.mjs",
     "e2e:elhalo3": "node scripts/e2e-el-halo-v3.mjs",
@@ -51,7 +53,8 @@
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "express": "^5.3.0",
-    "web-push": "^4.0.0"
+    "web-push": "^4.0.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@elevenlabs/elevenlabs-js": "^2.79.0",

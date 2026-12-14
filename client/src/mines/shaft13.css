@@ -1,0 +1,52 @@
+.shaft13 {
+  position: fixed; inset: 0; background: #0c1016; color: #fff5db; overflow: hidden;
+  font-family: 'JetBrains Mono', monospace; user-select: none; -webkit-user-select: none; touch-action: none;
+  --sh-pad: clamp(12px, 3vw, 36px);
+}
+.shaft13 canvas, .shaft13::before { position: absolute; inset: 0; width: 100%; height: 100%; }
+.shaft13 canvas { cursor: grab; }
+.shaft13::before {
+  content: ''; z-index: 1; pointer-events: none;
+  background: radial-gradient(ellipse, transparent 47%, #03040766 100%), linear-gradient(#02060999, transparent 28%, transparent 70%, #020609cc);
+}
+.shaft13 nav, .sh13-story, .sh13-controls, .sh13-film, .sh13-skip, .shaft13 > .sh13-stop { position: absolute; z-index: 2; }
+.shaft13 nav { top: max(8px, env(safe-area-inset-top)); left: max(var(--sh-pad), env(safe-area-inset-left)); right: max(var(--sh-pad), env(safe-area-inset-right)); display: flex; justify-content: space-between; }
+.shaft13 button {
+  min-height: 46px; min-width: 50px; padding: 10px 16px; color: inherit; font: 700 14px/1 'JetBrains Mono', monospace;
+  background: #091111bb; border: 1px solid #fff5db70; border-radius: 3px; cursor: pointer;
+  touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+}
+.shaft13 button:is(:focus-visible, :active) { outline: 3px solid #fff5db; outline-offset: 3px; }
+.sh13-story {
+  top: calc(60px + env(safe-area-inset-top)); left: max(var(--sh-pad), env(safe-area-inset-left)); max-width: min(33ch, 85vw);
+  display: grid; gap: 4px; font-size: clamp(12px, 1.5vw, 15px); line-height: 1.4; text-shadow: 0 1px 4px black, 0 0 8px black; pointer-events: none;
+}
+.sh13-story strong, .sh13-film span { color: #ffcd79; letter-spacing: .18em; font-size: .87em; }
+.sh13-controls, .shaft13 > .sh13-stop {
+  display: grid; gap: 12px; justify-items: center; bottom: max(var(--sh-pad), env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw;
+}
+.sh13-help { font-size: clamp(11px, 3vw, 14px); text-shadow: 0 1px 6px black; }
+.sh13-steps { display: flex; gap: clamp(5px, 1.5vw, 12px); }
+.shaft13 .sh13-steps button { min-width: 48px; padding: 14px 12px; letter-spacing: .06em; text-transform: uppercase; }
+.shaft13 .sh13-steps [data-test] { min-width: 95px; }
+.shaft13 .sh13-go { color: #211708; background: #ffcd79; padding: 14px 28px; letter-spacing: .06em; text-transform: uppercase; }
+.sh13-go kbd { margin-left: 8px; padding: 1px 4px; border: 1px solid; }
+.sh13-stop { background: #091111ec; padding: 14px; text-align: center; font-size: 14px; }
+.sh13-stop p { margin: 0 0 10px; }
+.sh13-film { inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; background: #0b1219; animation: sh13-punch 2.6s both; }
+.sh13-film strong { font-size: clamp(28px, 4vw, 52px); }
+.sh13-skip { bottom: max(var(--sh-pad), env(safe-area-inset-bottom)); right: max(var(--sh-pad), env(safe-area-inset-right)); }
+@keyframes sh13-punch { 0%, 39% { opacity: 0; } 60%, 100% { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .sh13-story { animation: sh13-note 7s ease-out both; }
+  @keyframes sh13-note { 0%, 100% { opacity: 0; } 8%, 88% { opacity: 1; } }
+}
+@media (max-height: 450px) {
+  .sh13-story { max-width: min(31ch, 32vw); font-size: 12px; }
+  .sh13-controls { bottom: max(12px, env(safe-area-inset-bottom)); }
+}
+@media (pointer: coarse) {
+  .sh13-go kbd, .sh13-help span { display: none; }
+  .sh13-help::before { content: "Hold to move · "; }
+}

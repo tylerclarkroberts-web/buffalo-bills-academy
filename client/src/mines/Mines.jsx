@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Bout, { mergeFight } from '../barn/Bout.jsx';
+import Bout from '../barn/Bout.jsx';
+import { mergeFight } from '../barn/liveFight.js';
 import BugCard from '../barn/BugCard.jsx';
 import { keptOf, keptLine } from '../barn/evoBadge.js';
-import { createPvpClient, minerHint, pvpAmbush, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
+import { createPvpClient, minerHint, pvpAmbush, pvpChallenge, pvpLunge, pvpForfeit, pvpMove, pvpWild, pvpJar, pvpSaw } from './pvpClient.js';
+import DuelPicker from './DuelPicker.jsx';
+import { LUNGE, lungeAim, CHIMERA_MINE_MULT, CHIMERA_SWING_MULT } from '../../../server/engine/chimera.js';
 import { isElHaloActive } from '../modes/store.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { combatStats } from '../../../server/engine/bug-combat.js';
@@ -31,12 +34,18 @@ const BUG_ORDERS = [
 const EGG_MS = 30000; // an egg (when the server put one in this shift) lies near the start for the first 30 s
 import { MineScene, TILE } from './scene.js';
 import { MineAudio } from './audio.js';
+import { soundscape } from '../valley/audio.js';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
 import { FaunFollower } from './faunFollower.js';
 import { BugGuide } from './bugGuide.js';
 import { decorateGuide } from './guideAppearance.js';
 import { HeesheeMazode, panOf, proximity } from './heeshee.js';
+import { TampererAmbush } from './tamperer.js';
+import { decoySpot, sabotagedBars, DECOY_RELOCATE_STEPS } from '../../../server/engine/tamperer.js';
+// The tamperers never say who they are, and neither does the HUD.
+const SHOVE_LINES = ['THEY SLAM YOU INTO THE ROCK.', 'THEY SHAKE YOU LIKE A STUCK VENDING MACHINE.', 'SOMEBODY IS CRANKING THE GEIGER KNOB. HARD.', 'THEY SMACK THE GEIGER. IT SHRIEKS.', 'A FOREARM ACROSS YOUR CHEST. YOU ARE NOT GOING ANYWHERE.', 'THEY TAKE YOUR HARD HAT, LOOK AT IT, PUT IT BACK WRONG.'];
+const DECOY_LINES = ['SO CLOSE. NO. DEEPER.', 'IT JUMPED. THE NEEDLE SAYS FURTHER IN.', 'BIGGEST READING OF YOUR LIFE. KEEP GOING.', 'RIGHT HERE. NOPE. DOWN THERE.', 'THE GEIGER IS PRACTICALLY PURRING. DEEPER.'];
 import { VeinTracker } from './vein.js';
 import DoorHall from './DoorHall.jsx';
 import Foreman from './Foreman.jsx';
@@ -51,6 +60,9 @@ import { MINE_LORE } from '../../../server/engine/lore.js';
 import { GET_UP, HITS_TO_DROP, HIT_FORGET_MS } from '../../../server/engine/npc-miners.js';
 import { MazodeChase } from './MazodeChase.jsx';
 import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
+
+const Shaft13 = React.lazy(() => import('./Shaft13.jsx'));
+const Valley = React.lazy(() => import('../valley/Valley.jsx'));
 
 const LINES = [
   'FOREMAN: "THE ACID WON\'T MINE ITSELF."',
@@ -236,32 +248,68 @@ function GymChip({ gym }) {
 
 export default function Mines() {
   const { me, loading } = useSession();
-  const [phase, setPhase] = useState('intro'); // intro | play | result
+  const [phase, setPhase] = useState('intro');
   const [shift, setShift] = useState(null);
   const [result, setResult] = useState(null);
   const [sick, setSick] = useState(null); // the partner drank purple acid: its name and what the shift still paid
+  const [fused, setFused] = useState(null); // ...on a Heeshee shift: it went into the pick (the Chimera Pickaxe)
   const [err, setErr] = useState('');
   const [starting, setStarting] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const exitShift = useRef(null);
   const [sound, setSound] = useState(false);
   const [lecture, setLecture] = useState(null); // server-held quiz, or a local paid-shift farewell
-  const [office, setOffice] = useState(null); // gear and shaft permits (server/mines.js office)
-  const [shaft, setShaft] = useState(null); // null = the deepest shaft your permits open
-  const open = office?.shafts.filter((s) => s.open) || [];
-  const going = open.find((s) => s.id === shaft) || open[open.length - 1] || null;
+  const [office, setOffice] = useState(null);
+  const [officeError, setOfficeError] = useState('');
+  const [reload, setReload] = useState(0);
+  const going = office?.shafts.find((s) => s.id === '7');
   const audio = useRef(null);
   if (!audio.current) audio.current = new MineAudio();
+  const score = useRef(null);
+  if (!score.current) score.current = soundscape();
+  const officeSound = useRef(false);
+  const explicitMute = useRef(null);
+
+  useEffect(() => {
+    if (phase !== 'descent' && phase !== 'valley') return;
+    const visibility = () => {
+      if (document.hidden) {
+        audio.current.stop();
+        score.current.pause();
+      } else if (sound) {
+        if (phase === 'descent') audio.current.start();
+        score.current.resume();
+      }
+    };
+    document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, [phase, sound]);
 
   useEffect(() => {
     document.title = 'ACID MINES · SHIFT OFFICE';
     document.body.classList.add('in-mines');
-    return () => { document.body.classList.remove('in-mines'); audio.current?.dispose(); };
+    return () => { document.body.classList.remove('in-mines'); score.current.pause(); audio.current?.dispose(); };
   }, []);
-  useEffect(() => { if (me) api('GET', '/mines/office').then(setOffice).catch(() => {}); }, [!!me]);
+  function showOffice(o) {
+    setOffice(o);
+    if (o.valley?.rescue) setLecture({ ...o.valley.rescue, reason: 'valley-rescue' });
+  }
+  useEffect(() => {
+    if (!me || phase !== 'intro') return;
+    let live = true;
+    setOfficeError('');
+    api('GET', '/mines/office').then((o) => {
+      if (live) showOffice(o);
+    }).catch((e) => { if (live) setOfficeError(e.message); });
+    return () => { live = false; };
+  }, [me?.id, phase, reload]);
   useEffect(() => { if (me) api('GET', '/mines/foreman').then((v) => v?.pending && setLecture(v.pending)).catch(() => {}); }, [!!me]);
   useEffect(() => { if (phase === 'result') rememberMineReceipt(me?.id, result?.shiftId); }, [phase, me?.id, result?.shiftId]);
   function complete(v, toSurface = false) {
+    if (v.chimera) { // it drank the purple acid with the Heeshee about: it is the pick now
+      rememberMineReceipt(me?.id, v.result?.shiftId);
+      setFused({ ...v.chimera, result: v.result || null }); setPhase('chimera'); refreshSession(); return;
+    }
     if (v.sick || v.taken) { // whichever way the shift ended, this comes first
       rememberMineReceipt(me?.id, v.result?.shiftId);
       setSick({ name: v.sick || v.taken, taken: !!v.taken, result: v.result || null }); setPhase('sick'); refreshSession(); return;
@@ -295,7 +343,75 @@ export default function Mines() {
     if (farewell) setLecture(farewell);
     else navigate('/');
   }
-  const toggleSound = () => { if (sound) { audio.current.stop(); setSound(false); } else if (audio.current.start()) setSound(true); };
+  // Unlock while the miner is actually clicking the lift. The punch-clock animation
+  // and the WebSocket handshake both finish outside the browser's gesture window.
+  function startSound(inValley = false) {
+    try {
+      if (!audio.current.start()) return false;
+      if (inValley) audio.current.stop(); // leave the mine hum underground
+      score.current.enable(audio.current.ctx);
+      setSound(true);
+      return true;
+    } catch { return false; }
+  }
+  function prepareExpedition() {
+    officeSound.current = sound;
+    if (explicitMute.current == null) {
+      try { explicitMute.current = localStorage.getItem('shaft13-muted') === '1'; }
+      catch { explicitMute.current = false; }
+    }
+    if (!explicitMute.current) startSound();
+  }
+  function toggleSound() {
+    if (sound) {
+      audio.current.stop();
+      score.current.disable();
+      setSound(false);
+    } else if (!startSound(phase === 'valley')) return;
+    explicitMute.current = sound;
+    try { localStorage.setItem('shaft13-muted', sound ? '1' : '0'); } catch { /* private mode */ }
+  }
+
+  // The other lift has no shift clock, bucket, or mine heartbeat. Only the
+  // valley server can admit a traveler or resume an existing expedition.
+  const showArrival = useRef(false);
+  const leaveTunnel = React.useCallback((firstPunch = false) => {
+    showArrival.current = firstPunch;
+    audio.current.stop();
+    setPhase('valley');
+  }, []);
+  function travel() {
+    prepareExpedition(); // direct travel and reconnect
+    leaveTunnel();
+  }
+  async function evacuate() {
+    if (!window.confirm('Evacuate Shaft 13? You will lose every catch and supply since your last camp visit.')) return;
+    try {
+      await api('POST', '/valley/evacuate', {});
+      setOffice(null); setReload(n => n+1);
+    } catch (e) { window.alert(e.message); }
+  }
+  function returnToOffice() {
+    score.current.disable();
+    if (sound && officeSound.current) audio.current.start();
+    else { audio.current.stop(); setSound(false); }
+    setOffice(null); setPhase('intro'); refreshSession();
+  }
+  function descend() {
+    prepareExpedition();
+    if (office.valley.visited) { setPhase('descent'); return; }
+    setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
+      'Payroll got a timecard from the county inspector. He’s been clocked in for three hundred million years. At time and a half.',
+      'Now before you go down there, I want one thing understood. Whatever year you end up in, you’re on the SAME lunch break.',
+    ] });
+  }
+  function endLecture() {
+    setLecture(null);
+    if (lecture.reason === 'paid') navigate('/');
+    else if (lecture.reason === 'early-shift') setPhase('descent');
+    else if (lecture.reason === 'valley-rescue') { setOffice(null); setReload((n) => n + 1); }
+    else if (lecture.reason !== 'heeshee') setPhase('intro');
+  }
 
   async function start() {
     if (lecture || starting) return;
@@ -325,6 +441,13 @@ export default function Mines() {
     }
   }
 
+  if (phase === 'descent' || phase === 'valley') return (
+    <React.Suspense fallback={<div className="mines m-result"><p role="status">{phase === 'valley' ? 'CHECKING THE DATE…' : 'LOWERING THE LIFT…'}</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
+      {phase === 'descent'
+        ? <Shaft13 valley={office.valley} audio={audio.current} score={score.current} sound={sound} toggleSound={toggleSound} onExit={returnToOffice} onTravel={leaveTunnel} />
+        : <Valley arrival={showArrival.current} onExit={returnToOffice} sound={sound} audio={score.current} toggleSound={toggleSound} />}
+    </React.Suspense>
+  );
   return (
     <div className={`mines${lecture ? ' has-foreman' : ''}`}>
       <div className="crt" aria-hidden="true" />
@@ -338,12 +461,14 @@ export default function Mines() {
           </span>
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} onStart={start} starting={starting} office={office} open={open} going={going} onShaft={setShaft} />}
+        {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
+        {phase === 'intro' && <Intro me={me} loading={loading} onStart={start} starting={starting} office={office} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
+        {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
         {phase === 'result' && result && <Result r={result} onAgain={start} onLeave={leave} starting={starting} fare={going?.fare} />}
       </div>
-      {lecture && <Foreman key={lecture.id} pending={lecture} sound={sound} onDone={() => { setLecture(null); if (lecture.reason === 'paid') navigate('/'); else if (lecture.reason !== 'heeshee') setPhase('intro'); }} />}
+      {lecture && <Foreman key={lecture.id} pending={lecture} sound={sound} onDone={endLecture} />}
     </div>
   );
 }
@@ -372,19 +497,78 @@ function Nephew({ hired }) {
 const PART_BLURB = {
   lamp: '🔦 LAMP EYE (PEEKS POOL)',
   plunger: '🪠 PLUNGER ARM (DRY POOL FIX)',
-  hoist: '🏗️ HOIST CLAW (NO CAVE-IN SPILL)',
+  hoist: '🏗️ HOIST CLAW (RETIRED)',
   drill: '🛠️ DRILL ARM (+10% ACID PAY)',
 };
 
-function Intro({ me, loading, onStart, starting, office, open, going, onShaft }) {
+function ShaftCode({ onClose, onUnlock }) {
+  const dialog = useRef(null), field = useRef(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  function close() {
+    field.current.value = '';
+    dialog.current.close();
+    onClose();
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    const input = field.current;
+    if (!input.value.trim()) { input.value = ''; setError('Enter a codeword.'); input.focus(); return; }
+    setBusy(true);
+    setError('');
+    try {
+      // Keep the word out of component state, URLs, saved preferences and error text.
+      const request = api('POST', '/valley/unlock', { codeword: input.value });
+      input.value = '';
+      const office = await request;
+      if (!dialog.current?.open) return;
+      close();
+      onUnlock(office);
+    } catch (e) {
+      if (!dialog.current?.open) return;
+      setBusy(false);
+      setError(e.status === 401 ? 'Sign in to your Academy account first.'
+        : e.status === 403 ? 'Wrong word. The tape stays on.'
+        : e.status === 429 ? 'Give the latch a rest. Try again later.'
+          : 'The office didn’t answer. Try again.');
+      input.focus();
+    }
+  }
+  return (
+    <dialog ref={dialog} className="m-latch" aria-labelledby="m-latch-title" data-test="mine-shaft-code"
+      onCancel={(e) => { e.preventDefault(); close(); }}>
+      <form onSubmit={submit} autoComplete="off">
+        <label id="m-latch-title" htmlFor="m-latch-word">SHAFT 13 · CODEWORD</label>
+        <input id="m-latch-word" ref={field} type="password" autoComplete="one-time-code" enterKeyHint="go"
+          autoCapitalize="none" spellCheck={false} autoCorrect="off" readOnly={busy} required
+          aria-invalid={!!error} aria-describedby={error ? 'm-latch-error' : undefined}
+          onInput={() => { if (error) setError(''); }} />
+        {error && <p id="m-latch-error" role="alert">{error}</p>}
+        <div>
+          <button type="button" className="m-link" onClick={close}>CANCEL</button>
+          <button type="submit" className="m-btn" disabled={busy}>{busy ? 'CHECKING…' : 'UNLOCK'}</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function Intro({ me, loading, onStart, starting, office, onUnlock, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
   const [brief, setBrief] = useState('orientation');
   const [sealedTap, setSealedTap] = useState(0);
+  const [codePrompt, setCodePrompt] = useState(false);
+  const lift = useRef(null);
   const allShafts = office?.shafts || [];
   const shaft13 = allShafts.find((s) => s.id === '13');
-  const shownShafts = allShafts.filter((s) => s.open || s.sealed);
+  const valley = office?.valley;
   if (signing && !me) {
     return (
       <main className="m-intro m-intro-signin">
@@ -402,6 +586,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
     <div className="m-go">
       {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
       {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady, p?.level)}</p>}
+      {office?.chimera && <p className="m-chimera-office" data-test="mine-chimera" style={{ '--chimera-vein': office.chimera.tint?.vein, '--chimera-eye': office.chimera.tint?.eye }}><b>⛏ CHIMERA PICKAXE</b> · {String(office.chimera.name).toUpperCase()} LIVES IN IT · {CHIMERA_MINE_MULT}× MINING · LUNGE</p>}
       {p && !office?.heesheeHold?.alone && (
         <div className="m-partner" data-test="mine-partner">
           <span><button type="button" className="m-link" onClick={() => navigate(`/barn?tab=gear${p.id ? `&bug=${p.id}` : ''}`)}>★ {p.name}</button> Lv {p.level} · {p.sick ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>DYING (BUG CENTER ►)</button> : p.taken ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>COLLECTED (BUG CENTER ►)</button> : p.fainted ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>FAINTED (BUG CENTER ►)</button> : `HP ${p.hp}/${p.maxHp}`}</span>
@@ -412,7 +597,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
         </div>
       )}
       {loading ? null : me
-        ? <button className="m-btn" data-test="mine-clock-in" disabled={starting} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN ]'}</button>
+        ? <button className="m-btn" data-test="mine-clock-in" disabled={starting || !!valley?.resume} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN ]'}</button>
         : <div className="m-signin"><p>Sign in so payroll knows where to send your money.</p><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button></div>}
       {me && office?.nephew && <Nephew hired={office.nephew} />}
     </div>
@@ -426,17 +611,29 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
         <span className="m-dim">TODAY'S DIG</span><TierBadge tier={office.today.tier} />
         <span className="m-dim"><span className="m-blurb">{tierInfo(office.today.tier).blurb} </span>{office.today.pay > 1 ? <><span className="m-pay-word">HAZARD </span>PAY ×{office.today.pay}</> : <span className="m-pay-word">STANDARD PAY</span>}</span>
       </div>}
-      {me && shownShafts.length > 1 && <div className="m-shafts" role="group" aria-label="Which shaft">
-        {shownShafts.map((s) => s.sealed ? (
-          <button key={s.id} type="button" className="m-btn ghost m-shaft-sealed" aria-disabled="true" data-test={`mine-shaft-${s.id}-sealed`}
-            onClick={() => setSealedTap((n) => n + 1)}>
-            {s.name}<span className="small"> · {s.status || SHAFT_13_SEALED_TAG}</span>
+      {me && shaft13?.sealed && <div className="m-shafts">
+          <button type="button" className="m-btn ghost m-shaft-sealed" data-test="mine-shaft-13-sealed"
+            disabled={valley?.locked && starting} aria-disabled={valley?.locked ? undefined : true}
+            aria-haspopup={valley?.locked ? 'dialog' : undefined}
+            onClick={() => valley?.locked ? setCodePrompt(true) : setSealedTap((n) => n + 1)}>
+            {shaft13.name}<span className="small"> · {shaft13.status || SHAFT_13_SEALED_TAG}</span>
           </button>
-        ) : (
-          <button key={s.id} type="button" className={`m-btn ${s === going ? '' : 'ghost'}`} aria-pressed={s === going} onClick={() => { setSealedTap(0); onShaft(s.id); }}>
-            {s.name}<span className="small"> · {s.fare ? `$${s.fare} FARE` : 'FREE'}{s.quality > 1 ? ` · ACID ×${s.quality}` : ''}</span>
-          </button>
-        ))}
+      </div>}
+      {me && !valley?.open && valley?.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
+      {me && valley?.locked && codePrompt && <ShaftCode key={me.id} onClose={() => setCodePrompt(false)}
+        onUnlock={(next) => { onUnlock(next); requestAnimationFrame(() => lift.current?.focus()); }} />}
+      {me && valley?.open && <div className="m-shafts m-early-shift" role="group" aria-label="Shaft 13">
+        {valley.resume
+          ? <>
+            <button ref={lift} className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>SHAFT 13 · RESUME EXPEDITION</button>
+            {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
+            <button className="m-link" onClick={onEvacuate}>Evacuate · lose unbanked haul</button>
+          </>
+          : <>
+            <button ref={lift} type="button" className="m-btn" disabled={starting} data-test="mine-shaft-13" onClick={onDescend}>↓ SHAFT 13 · THE EARLY SHIFT</button>
+            {valley.shortcut && valley.eligible && <button className="m-link" disabled={starting} data-test="mine-valley-shortcut" onClick={onTravel}>DIRECT TO CAMP ►</button>}
+            {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
+          </>}
       </div>}
       {me && sealedTap > 0 && shaft13?.sealed && (
         <p className="m-sealed-note" role="status" data-test="mine-shaft-13-note">{SHAFT_13_SEALED_LINES[(sealedTap - 1) % SHAFT_13_SEALED_LINES.length]}</p>
@@ -456,7 +653,7 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
               <li>Hold <b>MINE</b> at a wet pool. Drain it, then follow the clicks. Farther from the lift is richer.</li>
               <li>One bucket. {units.toLocaleString('en-US')} units. Clock out anytime, or fill it for automatic pay.</li>
               <li>A hatched barn bug leads you to the glow. Knocked out? Take it to the <b>Bug Center</b> in the Barn. Fight damage stays until patched up with snacks or at the Bug Center.</li>
-              <li><b>Shared shafts.</b> From behind: <b>X</b> or <b>Assassinate</b> for their acid and up to $100. Face to face: bugs battle. Need a day-old account and three finished shifts. Guests and the lift are protected.</li>
+              <li><b>Shared shafts.</b> From behind: <b>X</b> or <b>Assassinate</b> for their acid and up to $100. Face to face: <b>Challenge</b> for a 1v1, 2v2 or 3v3 bug battle. Need a day-old account and three finished shifts. Guests and the lift are protected.</li>
             </ol>
             <p className="m-dim">Acid is ready when you find it. Payroll weighs the bucket when you finish.</p>
           </section>
@@ -465,18 +662,18 @@ function Intro({ me, loading, onStart, starting, office, open, going, onShaft })
             <ul className="m-finds">
               <li><b>ACID.</b> Buckets of it. This is the job.</li>
               <li><b>MUD.</b> Some days it is just mud.</li>
-              {(open.length > 1 || shaft13?.sealed) && (
+              {(valley?.open || shaft13?.sealed) && (
                 <li data-test="mine-harm">
                   <b>SHAFT 13.</b>{' '}
                   {shaft13?.sealed
                     ? 'Cut sideways under the bricked-up \'94 seal. Welded shut "for safety" until further notice. Payroll insists nothing is scratching behind the masonry.'
-                    : 'Cut sideways under the bricked-up \'94 seal. The roof, the worms and the acid all take a piece of you, and anything pried out of the shale or pitch only counts if you make the lift standing.'}
+                    : 'Free to explore, off the clock. Bring a healthy partner bug if you intend to leave this century.'}
                 </li>
               )}
               <li><b>???</b> Old-timers whisper about a motherlode, a well full of something shiny, and things that are not from here.</li>
             </ul>
             <p className="m-dim">Nobody knows the odds. Payroll will not say. Every shift pays something.</p>
-            {me && <button className="m-link" onClick={() => navigate('/store')}>{shaft13?.sealed ? 'FASTER TOOLS & HEADLAMPS: GENERAL STORE ►' : 'SHAFT 13 PERMIT AND FASTER TOOLS: GENERAL STORE ►'}</button>}
+            {me && <button className="m-link" onClick={() => navigate('/store')}>FASTER TOOLS & HEADLAMPS: GENERAL STORE ►</button>}
           </section>
         </div>
       </div>
@@ -507,13 +704,19 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [near, setNear] = useState(false);
   const [bars, setBars] = useState(1);
   const geiger = useRef({ bars: 1, facing: 0 });
+  // The tamperers: whether they have hold of you, and the wrecked geiger's chase (decoy, where it has been, how many hops).
+  const tamperHeld = useRef(false);
+  const wreck = useRef({ on: false, decoy: null, trail: [], hops: 0, flutterAt: 0, shoves: 0 });
+  const [tamperFx, setTamperFx] = useState('');
+  const [tamperHit, setTamperHit] = useState(0);
+  const [wrecked, setWrecked] = useState(false);
   const [legacyProgress, setProgress] = useState(0);
   const progress = bucketShift ? bucket.collected / bucket.capacity : legacyProgress;
   const [holding, setHolding] = useState(false);
   const holdingRef = useRef(false);
   const [mapOpen, setMapOpen] = useState(false);
   const mapRef = useRef(false), mapButton = useRef(null);
-  const hold = value => { if (value) stopDance(); holdingRef.current = value; setHolding(value); };
+  const hold = value => { if (value && tamperHeld.current) return; if (value) stopDance(); holdingRef.current = value; setHolding(value); };
   // v89: dances. Cosmetic only: the server passes the id on to the other miners and nothing else reads it.
   const [dance, setDance] = useState(null);
   const danceRef = useRef(null);
@@ -634,11 +837,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const doomRef = useRef(false);
   const soundWas = useRef(false);
   const [eggNear, setEggNear] = useState(false);
-  const [fossilNear, setFossilNear] = useState(false);
-  const fossilNearRef = useRef(false);
-  const fossilRef = useRef(shift.fossil ? (shift.fossil.carried ? 'carried' : 'there') : null); // there | taking | carried
   const [carryingFossil, setCarryingFossil] = useState(shift.fossil?.carried ? shift.fossil.kind : null);
-  const grabFossil = useRef(null);
   // The old-timers (server/npcMiners.js): the one you're facing, what they last said, and the smokes you've pocketed.
   const [npcAt, setNpcAt] = useState(null); // { id, name, title, hits, hitAt, upAt, smokes, say, hello }
   const npcRef = useRef(null), npcBusy = useRef(false), npcSwing = useRef(0), npcSeq = useRef(0), npcActs = useRef(null), npcSeenRef = useRef(null);
@@ -670,7 +869,17 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [otherMiners, setOtherMiners] = useState('');
   const [prey, setPrey] = useState(null);
   const preyRef = useRef(null);
+  // The Chimera Pickaxe's lunge (server/engine/chimera.js): who it has locked on to, and when it can go again.
+  const chimera = shift.chimera || null;
+  const [lungeTarget, setLungeTarget] = useState(null);
+  const lungeRef = useRef(null), lungeReadyAt = useRef(0), screechAt = useRef(0);
+  const screech = () => { const t = Date.now(); if (!chimera || t - screechAt.current < 900) return; screechAt.current = t; audio?.screech(); };
   const ambushBusy = useRef(false);
+  const [duel, setDuel] = useState({ target: null, invite: null, party: [] });
+  const [duelPicker, setDuelPicker] = useState(null);
+  const [duelBusy, setDuelBusy] = useState(false);
+  const [duelError, setDuelError] = useState('');
+  const duelPickerRef = useRef(null), duelAction = useRef(null), duelRequest = useRef(false), duelTime = useRef(0);
   const [battle, setBattle] = useState(null);
   const battleRef = useRef(null);
   const dismissed = useRef(new Set());
@@ -689,11 +898,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       done.current = true; hold(false); onComplete(state, surfaceExit.current); return;
     }
     if (state.bugFainted && shift.bug) faintGuide();
-    if (state.fossil?.carried && fossilRef.current !== 'carried') { fossilRef.current = 'carried'; setCarryingFossil(state.fossil.kind); }
+    if (state.fossil?.carried) setCarryingFossil(state.fossil.kind);
     const previous = bucketRef.current;
     bucketRef.current = state; setBucket(state); errorRef.current = null; setMineError(null);
     if (state.collected > previous.collected) {
-      audio?.chunk();
+      audio?.chunk(); screech(); // with the chimera, the pick shrieks as it bites
       if (darkRef.current && gate.current.roll(Date.now())) jump.current?.(); // a chunk of rock comes away, and something with it
     } else if (state.sucking && state.collected < previous.collected) {
       setLine(SUCK_LINE);
@@ -741,6 +950,28 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     try { await client.current.probe(bucketRef.current.currentPoolId); } catch { /* keep the recovery control visible */ }
   };
   const freeze = (stopMining = true) => { stopDance(); showPicker(false); showBugMenu(false); if (stopMining) release(); keys.clear(); const s = sceneRef.current; if (s) { s.input.f = s.input.s = s.input.t = 0; s.input.run = false; s.mining = false; } };
+  const showDuelPicker = (match) => {
+    if (match) { duelAction.current?.focus({ preventScroll: true }); freeze(); setHealMenu(false); }
+    duelPickerRef.current = match; setDuelPicker(match); setDuelError('');
+  };
+  const syncDuel = ({ serverNow, challengeTarget, challenge, challengeParty }) => {
+    if (serverNow < duelTime.current) return;
+    duelTime.current = serverNow;
+    setDuel({ target: challengeTarget || null, invite: challenge || null, party: challengeParty || [] });
+  };
+  const changeDuel = async (action, match, bugs) => {
+    if (duelRequest.current || battleRef.current || closing.current || done.current) return;
+    duelRequest.current = true; setDuelBusy(true); setDuelError('');
+    try {
+      syncDuel(await pvpChallenge(pvpSend, action, match.id, bugs));
+      showDuelPicker(null);
+    } catch (e) {
+      if (duelPickerRef.current) setDuelError(e.message);
+      else setLine(String(e.message).toUpperCase());
+    } finally {
+      duelRequest.current = false; setDuelBusy(false); pvp.current?.beat();
+    }
+  };
   useEffect(() => { if (sceneRef.current) sceneRef.current.covered = !!battle || mapOpen; }, [battle, mapOpen]);
   const showMap = (open) => {
     if (open) { freeze(); chart(); }
@@ -748,12 +979,15 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   };
   const showBattle = (b) => {
     if (!b || dismissed.current.has(b.id)) return;
+    if (duelPickerRef.current) showDuelPicker(null);
     if (wildAskRef.current) { wildAskRef.current = null; setWildAsk(null); if (sceneRef.current) sceneRef.current.heldWild = null; } // a fight has started, this one or another miner's: the question is moot
     if (b.wildId && markWild(explored.current, sceneRef.current?.wilds.get(b.wildId))) saveChart();
     if (mapRef.current) showMap(false);
     if (!battleRef.current) { freeze(); audio?.dread(false); }
     // The server sends only the blows this page has not seen; the ring wants the whole fight so far, plus what the mine adds at the end.
-    const m = mergeFight(battleRef.current, b), raid = m.over?.raid, sign = m.over?.won ? '+' : '−';
+    const m = mergeFight(battleRef.current, b);
+    if (m === battleRef.current) return;
+    const raid = m.over?.raid, sign = m.over?.won ? '+' : '−';
     if (m.over) Object.assign(m, { xpEarned: m.over.bug?.xp, levelBefore: m.over.bug?.levelBefore, levelAfter: m.over.bug?.levelAfter,
       ...(m.over.reason === 'abandoned' || m.over.reason === 'draw' ? { result: 'draw', verdict: m.wild ? 'Time. It wanders off unbeaten.' : 'No contest. Nobody gets robbed.' } : {}),
       ...(m.over.reason === 'decision' ? { verdict: `${m.over.won ? m.you.name : m.them.name} wins on points.` }
@@ -790,6 +1024,13 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     if (stolenRef.current || shift.bugStolen) canFightWild.current = false;
     const p = ambushBusy.current ? null : v.ambush;
     if ((p?.id || null) !== (preyRef.current?.id || null)) { preyRef.current = p; setPrey(p); }
+    if (!duelRequest.current) syncDuel(v);
+    if (chimera) {
+      const l = ambushBusy.current || p ? null : v.lunge || null; // a plain backstab, when there is one, comes first
+      const was = lungeRef.current; lungeRef.current = l; // its latest spot, every beat
+      if ((l?.id || null) !== (was?.id || null)) setLungeTarget(l);
+      if (v.chimera?.cooldownMs > 0) lungeReadyAt.current = Math.max(lungeReadyAt.current, Date.now() + v.chimera.cooldownMs);
+    }
     if (v.snap && sceneRef.current) sceneRef.current.pos.set(v.snap.x * TILE, v.snap.y * TILE);
     setOtherMiners(minerHint(v, chartPosition(), maze.grid));
     if (v.battle) showBattle(v.battle);
@@ -834,6 +1075,29 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     } catch (e) { setLine(String(e.message || 'TOO LATE.').toUpperCase()); }
     finally { ambushBusy.current = false; }
   };
+  /** SWING with a miner locked on: the pick drags you to them and it counts as an ambush. False when there is nobody to lunge at. */
+  const lunge = () => {
+    const target = lungeRef.current, s = sceneRef.current;
+    if (!chimera || !target || !s || ambushBusy.current || battleRef.current || closing.current || done.current || doomRef.current || tamperHeld.current) return false;
+    if (Date.now() < lungeReadyAt.current) { setLine('THE PICK IS STILL CATCHING ITS BREATH.'); return true; }
+    ambushBusy.current = true; lungeRef.current = null; setLungeTarget(null);
+    const me = chartPosition(), drawn = s.miners?.map?.get(target.id), at = drawn ? { x: drawn.x / TILE, y: drawn.z / TILE } : target;
+    const aim = lungeAim(maze.grid, me, at);
+    const to = aim.ok ? aim.to : at;
+    const from = s.lungeTo(to.x, to.y, LUNGE.ms); audio?.lunge();
+    lungeReadyAt.current = Date.now() + LUNGE.cooldownMs;
+    pvpLunge(pvpSend, target.id).then((r) => {
+      const raid = r.raid;
+      if (r.landed) s.pos.set(r.landed.x * TILE, r.landed.y * TILE);
+      if (raid) { audio?.bonk(); audio?.screech({ vol: 0.55 }); setLine(`THE PICK GOT ${raid.loser.toUpperCase()}. +$${raid.cash}${raid.cashCapped ? ' (THEY HIT THEIR DAILY LOSS CAP)' : ''}, +${Math.floor(raid.gained)} ACID${raid.spilled ? ` (${Math.floor(raid.spilled)} SPILLED: BUCKET FULL)` : ''}.`); }
+      const { raid: _raid, landed: _l, cooldownMs: _c, ...state } = r; void _raid; void _l; void _c;
+      if (state.pools || state.result || Object.hasOwn(state, 'pending')) accept(state);
+    }).catch((e) => {
+      s.dash = null; s.pos.set(from.x, from.y); lungeReadyAt.current = e.status === 429 ? lungeReadyAt.current : Date.now() + 600; // a miss costs nothing but a moment
+      setLine(String(e.message || 'IT LUNGES AT NOTHING.').toUpperCase());
+    }).finally(() => { ambushBusy.current = false; pvp.current?.beat(); });
+    return true;
+  };
   const battleMove = async (moves, extra) => { const b = battleRef.current; if (!b) return; try { showBattle((await pvpMove(pvpSend, b.id, moves, b.rounds.length, extra)).battle); } catch (e) { setLine(String(e.message).toUpperCase()); } };
   // Throw a jar at the wild bug: true if it held, false if it got out, or the server's reason for refusing.
   /** `landed` resolves when the thrown jar has finished rocking: the result is not shown before then. */
@@ -861,7 +1125,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   };
   const move = (f, t) => {
     const s = sceneRef.current;
-    if (!s || doomRef.current || battleRef.current || mapRef.current) return;
+    if (!s || doomRef.current || battleRef.current || mapRef.current || duelPickerRef.current) return;
     if (danceRef.current) { if (!f && !t) return; stopDance(); } // moving ends the dance
     s.input.f = f; s.input.t = t; s.input.s = 0; s.input.run = false;
   };
@@ -919,6 +1183,17 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     const faun = (!shift.scare && shift.faun) ? new FaunFollower(maze, { armed: true, rand: rng((shift.seed ^ 0xfa17) >>> 0) }) : null;
     // One exclusive slot: the Heeshee never shares a shift with the visitor or the faun (server/mines.js rollScare).
     const heeshee = (shift.heeshee && !shift.scare && !shift.faun) ? new HeesheeMazode(maze, { armed: true, hasBug: !!(shift.bug && !shift.bugStolen), rand: rng((shift.seed ^ 0x4ee5) >>> 0) }) : null;
+    // The tamperers (server roll, shift.tamperer): a few tiles in they get you; a reload after keeps the geiger wrecked.
+    const tamperer = shift.tamperer ? new TampererAmbush(maze, { who: shift.tamperer.who, afterTiles: shift.tamperer.afterTiles, tampered: !!shift.tamperer.tampered, rand: rng((shift.seed ^ 0x7a3e) >>> 0) }) : null;
+    const decoyRand = rng((shift.seed ^ 0xdec0) >>> 0);
+    const acidTiles = () => [...(shift.pools || []), maze.pool, shift.purplePool].filter(Boolean).map((p) => ({ x: p.x, y: p.y }));
+    /** Send the wrecked geiger somewhere new: deep, nowhere near real acid, nowhere it already sent you. */
+    const moveDecoy = (s) => {
+      const w = wreck.current, from = { x: Math.round(s.pos.x / TILE), y: Math.round(s.pos.y / TILE) };
+      if (w.decoy) { w.trail = [...w.trail, { x: w.decoy.x, y: w.decoy.y }].slice(-6); w.hops++; }
+      const next = decoySpot(maze, { acid: acidTiles(), from, avoid: w.trail, rand: decoyRand });
+      if (next) { w.decoy = next; s.setDecoy(next); }
+    };
     const reportHeesheeSeen = () => {
       if (!shift.heeshee || shift.bugStolen) return;
       const body = JSON.stringify({ shiftId: shift.shiftId });
@@ -953,11 +1228,29 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         const n = v.canMine() && !done.current;
         if (n) { stalker.acidFound(); bugGuide?.acidFound(); }
         if (n !== lastNear) { lastNear = n; nearRef.current = n; setNear(n); if (!n) release(); }
+        const w = wreck.current;
+        if (tamperHeld.current) { // they have the geiger: it screams and flails
+          const t = performance.now(); if (t - w.flutterAt < 70) return; w.flutterAt = t;
+          const b = 1 + Math.floor(Math.random() * 10); geiger.current = { bars: Math.max(6, b), facing: 1 };
+          if (b !== lastBars) { lastBars = b; setBars(b); }
+          return;
+        }
+        if (w.on && w.decoy) { // wrecked: it reads the decoy, hot and twitchy, and jumps deeper when you get there
+          if (path <= DECOY_RELOCATE_STEPS) {
+            moveDecoy(scene); caveHold = Date.now() + 4500;
+            setLine(DECOY_LINES[w.hops % DECOY_LINES.length]); setStatus('THE GEIGER SAYS DEEPER.'); audio?.tamperStatic(0.35);
+          }
+          const flutter = Math.random() < 0.04 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+          const b = Math.max(1, Math.min(10, sabotagedBars(path, facing) + flutter));
+          geiger.current = { bars: b, facing };
+          if (b !== lastBars) { lastBars = b; setBars(b); }
+          return;
+        }
         geiger.current = { bars: geigerBars(path), facing };
         const b = geigerBars(path, 48, facing);
         if (b !== lastBars) { lastBars = b; setBars(b); }
       },
-      stalker, bugGuide, faun, heeshee, localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
+      stalker, bugGuide, faun, heeshee, tamperer, localStart: shift.localStart, reduceMotion: reduce, lowFlash: lowFlashRef.current,
       depth: dark, ...light, lampPower: tier ? Math.min(1.15, Math.max(0.7, tier.lamp)) : 1,
       onDread: (level) => { dreadEl.current?.style.setProperty('--dread', level.toFixed(2)); },
       onEvent: (e, id) => {
@@ -978,6 +1271,21 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           setStatus('YOUR BUG IS LEADING. FOLLOW IT.');
         }
         if (e === 'faun-appear') setLine('A FAUN TROTTED IN BEHIND YOU. HE IS BLEATING.');
+        if (e.startsWith('tamper-')) {
+          const w = wreck.current; caveHold = Date.now() + 6000;
+          if (e === 'tamper-rush') { tamperHeld.current = true; freeze(); setTamperFx('held'); audio?.tamperStatic(0.5); setLine('SOMEBODY GRABS YOU BY THE COLLAR.'); setStatus('THEY HAVE YOU.'); }
+          if (e === 'tamper-grab') { setTamperHit((n) => n + 1); audio?.tamperShove(1); setLine('HANDS ON YOU. HANDS ON THE GEIGER.'); }
+          if (e === 'tamper-shove') { setTamperHit((n) => n + 1); audio?.tamperShove(0.8); setLine(SHOVE_LINES[w.shoves++ % SHOVE_LINES.length]); }
+          if (e === 'tamper-wrench') {
+            audio?.tamperWrench(); setLine('THEY RIP THE GEIGER OFF YOUR BELT AND TWIST SOMETHING INSIDE IT.');
+            api('POST', '/mines/tamper', { shiftId: shift.shiftId }).catch(() => {});
+          }
+          if (e === 'tamper-flee') {
+            tamperHeld.current = false; setTamperFx(''); w.on = true; moveDecoy(scene); setWrecked(true);
+            audio?.tamperScuttle(); setLine('THEY SHOVE IT BACK AT YOU AND BOLT. THE GEIGER IS GOING NUTS.'); setStatus('THE GEIGER SAYS DEEPER.');
+          }
+          if (e === 'tamper-gone') setLine('GONE. THE GEIGER HAS NEVER BEEN THIS SURE OF ANYTHING.');
+        }
         if (e === 'faun-bleat') audio?.bleat();
         if (e === 'heeshee-appear') {
           setLine('SOMETHING IS MOVING IN THE DARK. IT DOES NOT WALK RIGHT.');
@@ -1008,13 +1316,20 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       },
     });
     sceneRef.current = scene;
+    if (tamperer?.tampered) { wreck.current.on = true; moveDecoy(scene); setWrecked(true); } // back from a reload: still wrecked
+    window.__acidTamper = tamperer ? { // read-mostly, for the e2e
+      get state() { return tamperer.state; }, get holding() { return tamperer.holding; }, get who() { return tamperer.who; },
+      get wrecked() { return wreck.current.on; }, get decoy() { return wreck.current.decoy; }, get trail() { return wreck.current.trail; }, get hops() { return wreck.current.hops; },
+      get bars() { return geiger.current.bars; }, get painted() { return !!scene.tampererMesh?.painted; }, acid: acidTiles,
+      spring() { tamperer.minMs = 0; tamperer.walked = 1e9; },
+    } : null;
     if (shift.purplePool) scene.addPurple(shift.purplePool, { calls: !!shift.purpleCalls });
     chart();
     if (me) scene.setSelf(me);
+    if (chimera) scene.setChimera(chimera); // the bug in the pick: it looks it, and swings three times as fast
     if (!bucketShift) scene.setAcid(vein.current.flowing);
     if (bucketShift) scene.setDeposits(shift.pools, shift.currentPoolId);
     if (eggRef.current) { if (eggLocation && Date.now() - shift.localStart < EGG_MS) scene.addEgg(eggLocation); else eggRef.current = null; }
-    if (shift.fossil && !shift.fossil.carried) scene.addFossil(shift.fossil);
     scene.addFinds(findSpots(maze, shift.seed, [...(shift.pools || chain), eggLocation, shift.fossil]));
     scene.clockSkew = shift.startedAt - shift.localStart; // the server's clock from this one, for where the wild bugs have roamed to
     scene.setWilds(shift.wilds || []);
@@ -1087,8 +1402,9 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       },
       // Space (or SWING on a phone): the pick goes round wherever you are. Up against an old-timer, it lands.
       swing: async () => {
-        const t = Date.now(); if (t - npcSwing.current < 320) return; npcSwing.current = t; // one swing at a time
+        const t = Date.now(); if (t - npcSwing.current < (chimera ? Math.round(320 / CHIMERA_SWING_MULT) : 320)) return; npcSwing.current = t; // one swing at a time (the chimera comes round three times as fast)
         if (mazodeActs.current?.swing()) return; // the Heeshee comes first
+        if (lunge()) return; // then a miner the chimera has locked on to
         const n = npcRef.current, lands = !!n && !(n.upAt > t);
         scene.hitNpc(lands ? n.id : null); if (lands) audio?.bonk(); else audio?.swish();
         if (!lands) return;
@@ -1129,6 +1445,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (w) askWild(w);
     };
     const askWild = (wild) => {
+      if (duelPickerRef.current) showDuelPicker(null);
       showPicker(false); showBugMenu(false); scene.heldWild = wild.id;
       if (wild.species === 'dryococelus' && !stickIntroRef.current) {
         const short = stickIntroSeen();
@@ -1188,22 +1505,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         setLine('YOU POCKET THE EGG. IT IS WARM. IT KICKED. IT LIVES IN YOUR BARN NOW.');
       } catch { eggRef.current = 'gone'; scene.removeEgg('sink'); }
     };
-    grabFossil.current = async () => {
-      if (fossilRef.current !== 'there') return;
-      fossilRef.current = 'taking'; fossilNearRef.current = false; setFossilNear(false);
-      try {
-        const next = await api('POST', '/mines/fossil', { shiftId: shift.shiftId, rulesVersion: 2 });
-        const kind = next?.fossil?.kind || shift.fossil?.kind || 'stone';
-        fossilRef.current = 'carried'; setCarryingFossil(kind);
-        scene.removeFossil(); audio?.chunk();
-        setLine(kind === 'amber'
-          ? 'SOMETHING LARGE IS TRAPPED IN THIS AMBER. GET IT TO THE LIFT ALIVE.'
-          : 'SOMETHING SEGMENTED IS PRESSED INTO THIS SHALE. GET IT TO THE LIFT ALIVE.');
-      } catch (e) {
-        fossilRef.current = 'there';
-        setLine(String(e.message || 'IT WOULD NOT BUDGE.').toUpperCase());
-      }
-    };
     if (bucketShift) {
       pvp.current = createPvpClient({
         send: pvpSend, onView: onPvp,
@@ -1248,8 +1549,6 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     };
 
     window.__acidWorms = { spawn: () => { const w = swarm.current.spawn(); setWorms([...swarm.current.worms]); return w; }, cut: (id) => cutWorm.current(id ?? null), get count() { return swarm.current.worms.length; }, get sucking() { return swarm.current.worms.some((w) => w.sucking); } };
-    const onResize = () => scene.resize();
-    window.addEventListener('resize', onResize);
     const sync = () => {
       if (tiltActiveRef.current || mapRef.current) return;
       scene.input.f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
@@ -1258,7 +1557,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       scene.input.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
     };
     const down = (e) => {
-      if (battleRef.current) return;
+      if (battleRef.current || duelPickerRef.current) return;
       if (doomRef.current || closing.current || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       const k = e.key.toLowerCase();
       if (k === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!e.repeat) showMap(!mapRef.current); return; }
@@ -1268,13 +1567,13 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (liftRef.current) { takeLift.current(); return; }
         if (doorRef.current) { openDoor.current(); return; }
       }
-      if (k === 'g' && !e.repeat && fossilRef.current === 'there' && fossilNearRef.current) { grabFossil.current(); return; }
       if (k === 'g' && eggRef.current === 'there') { grabEgg.current(); return; }
       if (npcRef.current && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if (k === 't' && !e.repeat) { npcActs.current?.talk(); return; }
         if (k === 'g' && !e.repeat) { npcActs.current?.pickup(); return; }
       }
       if (k === 'x' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && preyRef.current) { stab(); return; }
+      if (k === 'c' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && duelAction.current) { duelAction.current.click(); return; }
       if (k === 'k' && swarm.current.worms.length) { cutWorm.current(null); return; }
       if (stickIntroRef.current && k === 'escape') { wildActs.current?.finishStickIntro(); return; }
       if (wildAskRef.current && (k === 'escape' || /^[1-9]$/.test(k))) { // the wild bug's question: a number sends that bug in, Escape leaves it
@@ -1298,7 +1597,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       if (mz?.phase === 'caught' && /^[1-9]$/.test(k)) return;
       if (/^[1-9]$/.test(k) && !e.metaKey && !e.ctrlKey && !e.altKey) { startDance(DANCES[Number(k) - 1].id); return; }
       if (danceRef.current && ['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) stopDance();
-      if (k === ' ' && (!nearRef.current || mazodeRef.current?.phase === 'chase')) { e.preventDefault(); if (danceRef.current) stopDance(); else npcActs.current?.swing(); return; } // away from the acid, Space swings the pick
+      if (k === ' ' && (!nearRef.current || mazodeRef.current?.phase === 'chase' || lungeRef.current)) { e.preventDefault(); if (danceRef.current) stopDance(); else npcActs.current?.swing(); return; } // away from the acid, Space swings the pick
       if (k === ' ' || k === 'enter') { if (!errorRef.current) hold(true); e.preventDefault(); return; }
       if (k.startsWith('arrow')) e.preventDefault();
       keys.add(k === 'shift' ? e.code : k); sync();
@@ -1314,7 +1613,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
     let tap = null;
     const pd = (e) => { if (mapRef.current) return; drag = { x: e.clientX, y: e.clientY }; tap = { x: e.clientX, y: e.clientY }; c.setPointerCapture?.(e.pointerId); };
     const pm = (e) => { if (mapRef.current) { drag = tap = null; return; } if (!drag) return; if (scene.dance) { scene.danceOrbit = (scene.danceOrbit || 0) - (e.clientX - drag.x) * 0.006; drag = { x: e.clientX, y: e.clientY }; return; } scene.yaw -= (e.clientX - drag.x) * 0.006; scene.pitch = Math.max(-0.6, Math.min(0.6, scene.pitch - (e.clientY - drag.y) * 0.004)); drag = { x: e.clientX, y: e.clientY }; };
-    const pu = (e) => { drag = null; if (!mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsFossil(e.clientX, e.clientY)) grabFossil.current(); else if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); } tap = null; };
+    const pu = (e) => { drag = null; if (!mapRef.current && tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) { if (scene.hitsEgg(e.clientX, e.clientY)) grabEgg.current(); else if (scene.hitsLift(e.clientX, e.clientY)) takeLift.current(); else if (scene.hitsDoor(e.clientX, e.clientY)) openDoor.current(); } tap = null; };
     c.addEventListener('pointerdown', pd); c.addEventListener('pointermove', pm); c.addEventListener('pointerup', pu); c.addEventListener('pointercancel', pu);
     let lastTick = Date.now();
     const caveSeen = new Set(); let caveHold = 0; // the cave-in line stays up a few seconds before the chatter returns
@@ -1396,16 +1695,11 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         if (Date.now() - shift.localStart > EGG_MS) { eggRef.current = 'gone'; scene.removeEgg('sink'); setEggNear(false); }
         else { const ev = scene.eggView(); setEggNear(ev.dist < 1.9 && ev.facing > 0.4); }
       }
-      if (fossilRef.current === 'there') {
-        const fv = scene.fossilView();
-        const nearF = fv.dist < 2.0 && fv.facing > 0.35;
-        if (nearF !== fossilNearRef.current) { fossilNearRef.current = nearF; setFossilNear(nearF); }
-      }
     }, 250);
     const flavor = setInterval(() => { if (Date.now() < caveHold) return; const pool = darkRef.current ? HORROR_LINES : visitorHere.current ? VISITOR_LINES : LINES; setLine(pool[Math.floor(Math.random() * pool.length)]); }, 6500);
     return () => {
       client.current?.dispose(); pvp.current?.dispose(); pvp.current = null; exitShift.current = null;
-      scene.dispose(); sceneRef.current = null; delete window.__acidMine; delete window.__acidHeeshee; delete window.__acidMazode; delete window.__acidWorms; window.removeEventListener('resize', onResize);
+      scene.dispose(); sceneRef.current = null; delete window.__acidMine; delete window.__acidTamper; delete window.__acidHeeshee; delete window.__acidMazode; delete window.__acidWorms;
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onPageHide);
       window.removeEventListener('keydown', down); window.removeEventListener('keyup', up);
@@ -1505,14 +1799,30 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   }, [progress >= 1]);
 
   const secs = Math.floor(elapsed / 1000);
+  const showDuel = !battle && !doom && !mapOpen && !wildAsk && !stickIntro && !stolen && mazode?.phase !== 'caught';
+  useEffect(() => { if (!showDuel && duelPickerRef.current) showDuelPicker(null); }, [showDuel]);
+  const duelOffer = duel.invite || duel.target;
   return (
-    <><div className={`m-play${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}`}>
+    <><div className={`m-play${dark ? ' horror' : ''}${scare && !lowFlash ? ' m-shake' : ''}${tamperFx ? ' m-tampered' : ''}`} data-test="mine-play">
       <canvas ref={canvas} className="m-canvas" aria-label="First-person view of the mine tunnels" />
+      {tamperFx && <div className="m-tamper-vignette" data-test="tamper-hold" aria-hidden="true" />}
+      {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
-      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}</div>
+      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
+        {showDuel && duelOffer && <div className="m-duel-action" data-test="mine-duel-action">
+          {duel.invite && <div role="status">{duelOffer.incoming ? `${duelOffer.name} wants a ${duelOffer.size}v${duelOffer.size}`
+            : `${duelOffer.size}v${duelOffer.size} sent to ${duelOffer.name}`}</div>}
+          {duel.invite && !duelOffer.incoming
+            ? <button type="button" className="m-link" disabled={duelBusy || clockingOut} onClick={() => changeDuel('cancel', duelOffer)}>WITHDRAW</button>
+            : <button type="button" className="m-link" ref={duelAction} data-test="mine-duel-open" aria-haspopup="dialog" aria-keyshortcuts="C"
+              disabled={duelBusy || clockingOut} onClick={() => showDuelPicker(duelOffer)}>
+              {duelOffer.incoming ? 'REVIEW' : `CHALLENGE ${duelOffer.name.toUpperCase()}`}<span className="m-key"> · C</span>
+            </button>}
+        </div>}
+      </div>
       <div className="m-hud tr">
-        <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}`}>ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
+        <div className={`geiger ${bars >= 8 ? 'hot' : bars >= 5 ? 'warm' : ''}${wrecked || tamperFx ? ' wrecked' : ''}`} data-test="geiger">ACID {'▮'.repeat(bars)}{'▯'.repeat(10 - bars)}</div>
         {bucket.peek != null && <div className="m-rod" data-test="peek">NEXT POOL <b>{Math.round(bucket.peek)}</b></div>}
         <div className="m-meters">{bucketShift && <div className={`m-bucket-status${bucket.sucking ? ' sucking' : ''}`} data-test="bucket-status">
           <span>{bucket.capacity > 100 ? 'HAUL' : 'BUCKET'} {Math.floor(bucket.collected)} / {bucket.capacity}{bucket.rich > 1.004 && <span className="m-rich" data-test="bucket-rich"> · ACID ×{bucket.rich.toFixed(2)}</span>}</span>
@@ -1543,6 +1853,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {stolen && !(mazode && ['chase', 'caught', 'laugh', 'flee'].includes(mazode.phase)) && <div className="m-stolen" data-test="heeshee-stolen" role="status">Your bug is nowhere to be found. The Heeshee Mazode took it.</div>}
       <MazodeChase view={mazode} bugName={shift.bug?.name} onAnswer={(n, i) => mazodeActs.current?.answer(n, i)} />
       <div className="m-ticker" aria-live="polite">{line}</div>
+      {chimera && lungeTarget && !prey && !battle && !doom && !mapOpen && <LungeReticle target={lungeTarget} scene={sceneRef} />}
       {prey && !battle && !doom && !mapOpen && (
         <div className="m-door-prompt m-stab" data-test="ambush-prompt">
           <span className="m-dim">{prey.name.toUpperCase()} HASN'T SEEN YOU.</span>
@@ -1567,28 +1878,21 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
           <span className="m-dim small">or press G</span>
         </div>
       )}
-      {fossilNear && !doom && !battle && !near && !eggNear && !prey && !dance && mazode?.phase !== 'caught' && (
-        <div className="m-door-prompt" data-test="fossil-prompt">
-          <span className="m-dim">{shift.fossil?.kind === 'amber' ? 'OLD AMBER. SOMETHING INSIDE IT.' : 'SPLIT SHALE. RIBS IN THE STONE.'}</span>
-          <button className="m-btn" onClick={() => grabFossil.current()} data-test="fossil-pickup">[ PRY IT LOOSE ]</button>
-          <span className="m-dim small">or press G · reach the lift alive</span>
-        </div>
-      )}
-      {liftNear && !doom && !battle && !near && !eggNear && !fossilNear && !prey && !dance && mazode?.phase !== 'caught' && (
+      {liftNear && !doom && !battle && !near && !eggNear && !prey && !dance && mazode?.phase !== 'caught' && (
         <div className="m-door-prompt" data-test="lift-prompt">
           <span className="m-dim">IT PASSED AN INSPECTION. ONCE.</span>
           <button className="m-btn" disabled={clockingOut} onClick={() => takeLift.current()} data-test="lift-up">{clockingOut ? 'WEIGHING…' : '[ LIFT TO SURFACE ]'}</button>
           <span className="m-dim small">Clock out · game room · F</span>
         </div>
       )}
-      {doorNear && !doom && !battle && !near && !eggNear && !fossilNear && !prey && !dance && mazode?.phase !== 'caught' && (
+      {doorNear && !doom && !battle && !near && !eggNear && !prey && !dance && mazode?.phase !== 'caught' && (
         <div className="m-door-prompt" data-test="door-prompt">
           <span className="m-dim">A DOOR. VOICES BEHIND IT.</span>
           <button className="m-btn" onClick={() => openDoor.current()} data-test="door-open">[ OPEN THE DOOR ]</button>
           <span className="m-dim small">or press F</span>
         </div>
       )}
-      {npcAt && !doom && !battle && !near && !eggNear && !fossilNear && !liftNear && !doorNear && !prey && !dance && !wildAsk && mazode?.phase !== 'caught' && (
+      {npcAt && !doom && !battle && !near && !eggNear && !liftNear && !doorNear && !prey && !dance && !wildAsk && mazode?.phase !== 'caught' && (
         <NpcPrompt npc={npcAt} smokes={smokes} onTalk={() => npcActs.current?.talk()} onPickup={() => npcActs.current?.pickup()} />
       )}
       <div ref={dreadEl} className={`m-dread ${visitor ? 'on' : ''}`} aria-hidden="true" />
@@ -1601,15 +1905,19 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
         pose={chartPosition()} onClose={() => showMap(false)} returnFocus={mapButton} />}
       {doom && <DoorHall elapsedMs={elapsed} onExit={closeDoor} />}
       {battle && <Bout key={battle.id} bout={battle} reduced={!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches} onLine={battleMove} onForfeit={battleForfeit} onJar={battleJar} onClose={battleDone} closeLabel={battle.result === 'won' ? 'Back to mining' : 'Continue'} />}
-      {!doom && !battle && (!near || mazode?.phase === 'chase') && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings
+      {!doom && !battle && (!near || mazode?.phase === 'chase' || (chimera && lungeTarget)) && !mapOpen && !dance && !worms.length && mazode?.phase !== 'caught' && ( // a worm on your face: the knife takes this corner (K / CUT); Space still swings
         <button type="button" className="m-swing" data-test="swing" aria-label="Swing the pickaxe" aria-keyshortcuts="Space"
           onPointerDown={(e) => { e.preventDefault(); npcActs.current?.swing(); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); npcActs.current?.swing(); } }}>⛏<span>SWING</span></button>
       )}
       <div className="m-movement" inert={doom || battle || mazode?.phase === 'caught' ? '' : undefined} aria-hidden={doom || battle || mazode?.phase === 'caught' || undefined} style={mazode?.phase === 'caught' ? { visibility: 'hidden' } : undefined}>
-        <TiltControls onInput={move} onActiveChange={setTiltMode} paused={holding || doom || !!battle || mapOpen} />
+        <TiltControls onInput={move} onActiveChange={setTiltMode} paused={holding || doom || !!battle || mapOpen || !!duelPicker} />
         {!tiltActive && <MovePad apply={move} />}
       </div>
     </div>
+    {showDuel && duelPicker && <DuelPicker key={duelPicker.id} match={duelPicker} party={duel.party}
+      available={duelPicker.incoming ? duel.invite?.id === duelPicker.id : duel.target?.id === duelPicker.id} maxSize={duel.target?.maxSize || 0}
+      busy={duelBusy} error={duelError} onClose={() => showDuelPicker(null)} onDecline={() => changeDuel('cancel', duelPicker)}
+      onSubmit={(bugs) => changeDuel(duelPicker.incoming ? 'accept' : 'send', duelPicker, bugs)} />}
     {bugMenu && !doom && !battle && <BugOrders current={bugOrder} onPick={giveOrder} onClose={() => showBugMenu(false)} />}
     {healMenu && !doom && !battle && !guideOut && <HealKit kit={kit} onPick={applyHeal} onClose={() => setHealMenu(false)} />}
     {stickIntro && !doom && !battle && <StickIntro short={stickIntro.short} onDone={() => wildActs.current?.finishStickIntro()} onScratch={() => audio?.stickScratch()} onDim={(on) => { if (sceneRef.current) sceneRef.current.introDim = on; }} />}
@@ -1789,6 +2097,64 @@ function Sick({ sick }) {
     </main>
   );
 }
+
+/**
+ * The lock-on: a red reticle over the miner the Chimera Pickaxe could lunge at, following them where they are drawn,
+ * and the eye in the pick looks at them. Pointer events pass through it; SWING (Space) does the lunge.
+ */
+function LungeReticle({ target, scene }) {
+  const el = useRef(null);
+  useEffect(() => {
+    let raf = 0;
+    const step = () => {
+      const s = scene.current, box = el.current;
+      if (s && box) {
+        const drawn = s.miners?.map?.get(target.id), x = drawn ? drawn.x / TILE : target.x, y = drawn ? drawn.z / TILE : target.y;
+        const at = s.screenOf(x, y, 1.15);
+        box.style.left = `${Math.min(92, Math.max(8, at.x * 100))}%`; box.style.top = `${Math.min(80, Math.max(14, at.y * 100))}%`;
+        box.style.opacity = at.front ? '' : '0';
+        s.setChimeraLook({ x: Math.max(-1, Math.min(1, at.x * 2 - 1)), y: Math.max(-1, Math.min(1, 1 - at.y * 2)) });
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); scene.current?.setChimeraLook(null); };
+  }, [target.id]);
+  return (
+    <div className="m-lunge" ref={el} data-test="lunge-reticle" role="status" aria-label={`Locked on to ${target.name}. Swing to lunge.`}>
+      <span className="m-lunge-ring" aria-hidden="true" /><span className="m-lunge-tag">{String(target.name).toUpperCase()} · SWING</span>
+    </div>
+  );
+}
+
+/** The partner drank the purple acid on a Heeshee shift, and went into the pick. One way out: back to the office. */
+function ChimeraFused({ c, onBack }) {
+  const r = c.result;
+  return (
+    <main className="m-result m-sick m-chimera-fused" data-test="chimera-fused" style={{ '--chimera-vein': c.tint?.vein, '--chimera-eye': c.tint?.eye }}>
+      <div className="hazard-bar" />
+      <p className="m-sub">SHIFT REPORT</p>
+      <pre className="m-art m-chimera-art" aria-hidden="true">{CHIMERA_ART}</pre>
+      <h1 className="m-title" data-test="chimera-title">{String(c.name).toUpperCase()} IS THE PICK NOW</h1>
+      <p className="m-story">It drank the purple acid with the Heeshee watching. Something went wrong in the right way. Its legs went into the haft. Its eye is in the iron. It is not coming out.</p>
+      <p className="m-urgent" role="alert" data-test="chimera-next">CHIMERA PICKAXE · {CHIMERA_MINE_MULT}× MINING · SWING TO LUNGE AT MINERS · IT SCREAMS WHEN IT EATS</p>
+      <p className="m-dim">{String(c.name).toUpperCase()} HAS LEFT THE BARN. NO BUG CENTER, NO BILL.</p>
+      {r && <p className="m-dim">THE ACID YOU HAD STILL PAID +${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</p>}
+      <div className="m-actions">
+        <button className="m-btn urgent" onClick={onBack} data-test="chimera-back">[ BACK TO THE SHIFT OFFICE ]</button>
+      </div>
+    </main>
+  );
+}
+const CHIMERA_ART = String.raw`
+      ,/\^^/\,
+   __/ (  O  ) \__
+  /__<|  \_/  |>__\
+       \|||||/
+        |:::|
+        |:::|
+        |:::|
+       (_____)`;
 
 function Result({ r, onAgain, onLeave, starting, fare }) {
   const big = ['motherlode', 'aliens', 'diamonds'].includes(r.outcome);

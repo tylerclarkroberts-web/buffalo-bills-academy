@@ -1,0 +1,105 @@
+import { distance, clearLine, inCamp } from './land.js';
+
+// A move locks its entire footprint when the warning starts. The client draws
+// these same circles and islands. A victim in overlapping circles is hit once.
+const sets = {
+  jaekelopterus: [
+    { move: 'breach', r: 3.85, time: 1.25, cue: 'Ripples · leave the circle' },
+    { move: 'snap', r: 2.85, time: 0.82, cue: 'Pincers · recall your partner' },
+  ],
+  anomalocaris: [
+    { move: 'flood', r: 2.75, time: 1.22, sweep: 3.9, cue: 'Broadside · back away' },
+    { move: 'ebb', r: 2.45, time: 1, sweep: -3.8, cue: 'Return wave · sidestep' },
+  ],
+  archaboilus: [
+    { move: 'song', r: 7.4, inner: 2.8, time: 1.46, centered: true, cue: 'First call · slip inside the ring' },
+    { move: 'trill', r: 4.65, time: 1.1, centered: true, cue: 'Second call · back out!' },
+  ],
+  cascoplecia: [
+    { move: 'dive', r: 2.4, time: 1.24, lane: true, cue: 'Horn dive · step to the side' },
+    { move: 'gore', r: 2.85, time: 0.89, cue: 'Second horn · guard' },
+  ],
+  aegirocassis: [
+    { move: 'current', r: 3.2, time: 1.37, lane: true, cue: 'Feeding current · run across it' },
+    { move: 'filter', r: 5.65, time: 1.26, centered: true, cue: 'Mouth closing · get clear' },
+  ],
+  gigatitan: [
+    { move: 'leap', r: 3.5, time: 1.41, cue: 'Leap · clear the landing' },
+    { move: 'shock', r: 7.25, inner: 3.25, time: 1.18, centered: true, cue: 'Shockwave · safe at its feet' },
+  ],
+  secondhand: [{ move: 'rewind', r: 3.8, time: 1.19, cue: 'Ignore the copies · watch the ring' }],
+  uniontick: [{ move: 'punch', r: 4.25, time: 1.05, cue: 'Punching out · dodge the bite' }],
+};
+
+function next(w) {
+  const attacks = sets[w.species];
+  return attacks?.[w.phase % attacks.length];
+}
+
+// A fixed follow-up goes off even if everyone got out. Don't chase a player
+// across the safety gap between the landing and the shockwave.
+export const anchored = (w) => w.phase % 2 && next(w)?.centered;
+
+export function beginEncounter(w, target, t, step) {
+  const action = next(w);
+  if (!action) return false;
+  const { move, r, time, centered, inner, sweep, lane } = action;
+  const { x, z } = centered ? w : target;
+  const aim = { x, z, r, move };
+  if (inner) aim.inner = inner;
+  if (sweep) {
+    const bearing = w.yaw + (sweep > 0 ? Math.PI / 2 : 0);
+    aim.wings = [-sweep, sweep].map((d) => ({ x: x + d * Math.sin(bearing), z: z - d * Math.cos(bearing) }));
+  }
+  if (lane) {
+    const length = distance(w, target);
+    // Even a point-blank dive carries through. Keep the lane continuous
+    // without stacking a second warning right on the locked target.
+    aim.wings = [1.5, 5.5]
+      .filter((d) => Math.abs(d - length) > 0.7)
+      .map((d) => ({ x: w.x + d * Math.sin(w.yaw), z: w.z - d * Math.cos(w.yaw) }));
+  }
+  if (move === 'rewind' && w.trail.length) {
+    // Predict which point on the three-second trail will be oldest at impact.
+    // Short trails (fresh spawns) rewind to the earliest available sample.
+    const index = Math.max(0, w.trail.length - Math.round((3 - time) / step));
+    aim.returnTo = w.trail[index];
+  }
+  w.at = t + time;
+  w.aim = aim;
+  return true;
+}
+
+export function advanceLeap(w, previous, move, sea) {
+  const landing = w.aim;
+  if (w.wind <= 0.3 || inCamp(landing) || !clearLine(w, landing, sea)) return;
+  const jump = (w.wind - 0.3) / 0.7;
+  w.altitude = 4.8 * 4 * jump * (1 - jump);
+  const progress = Math.max(previous, 0.3);
+  const fraction = (w.wind - progress) / (1 - progress);
+  move(w, (landing.x - w.x) * fraction, (landing.z - w.z) * fraction, sea);
+}
+
+export function insideStrike(aim, a) {
+  const d = distance(aim, a);
+  if (aim.inner && d < aim.inner) return false;
+  return d <= aim.r || !!aim.wings?.some((center) => distance(center, a) <= aim.r);
+}
+
+export function encounterState(w, t, night) {
+  if (w.ready) return;
+  if (w.aim?.move) return { cue: next(w).cue };
+  if (w.species === 'uniontick' && w.exposed > t) {
+    return { cue: 'Mandatory lunch · strike now', lunch: true };
+  }
+  if (
+    w.species === 'archaboilus' &&
+    night &&
+    !w.owner &&
+    !w.aggro &&
+    w.behavior !== 'sleep' &&
+    (t + (w.rhythm || 0)) % 9 < 2.5
+  ) {
+    return { cue: 'Two notes in the ferns', call: true };
+  }
+}

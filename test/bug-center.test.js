@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, BATTLE_XP, WIN_BONUS_XP, BOUT_LEVEL, FIND_XP, RECOVER_MS, FAST_HEAL_COST } from '../server/barn.js';
+import { Barn, idOf, BATTLE_XP, WIN_BONUS_XP, BOUT_LEVEL, FIND_XP, RECOVER_MS, FAST_HEAL_COST } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
 import { Mines } from '../server/mines.js';
 import { Pvp } from '../server/pvp.js';
@@ -59,14 +59,17 @@ function fixture(t) {
     for (let y = 1; y < g.length - 1; y++) for (let x = 1; x < g.length - 2; x++) if (!g[y][x] && !g[y][x + 1] && Math.hypot(x - 1, y - 1) > 4) return { x, y };
     throw new Error('no corridor');
   };
-  /** Ann and Bob meet face to face: a battle. */
+  /** Ann and Bob meet face to face and agree to a 1v1. */
   f.meet = () => {
     const a = f.mines.start(f.ann, V), b = f.mines.start(f.bob, V);
     f.tick(f.ann, a, { x: 1, y: 1, yaw: 0, fresh: true }); f.tick(f.bob, b, { x: 1, y: 1, yaw: 0, fresh: true });
     clock.now += 60000;
     const at = f.spot(a);
     f.tick(f.bob, b, { x: at.x + 0.6, y: at.y, yaw: WEST });
-    const view = f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST });
+    f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST });
+    const { challenge } = f.pvp.challenge(f.ann, { shiftId: a.shiftId, target: 'bob', bugs: [idOf(f.barn.doc.pens.ann)] });
+    f.pvp.acceptChallenge(f.bob, { shiftId: b.shiftId, challengeId: challenge.id, bugs: [idOf(f.barn.doc.pens.bob)] });
+    const view = f.pvp.view(f.ann);
     return { a, b, view, battle: f.pvp.battles.get(view.battle.id) };
   };
   /** Bob's bug is on its last legs and both miners leave it to the bugs: ann wins. Returns what bob's page is told. */
@@ -139,9 +142,9 @@ test('a fainted bug cannot battle: its miner borrows Gerald, and it gets no XP o
   f.clock.now += 60000;
   const at = f.spot(c);
   f.tick(f.bob, b2, { x: at.x + 0.6, y: at.y, yaw: WEST });
-  const view = f.tick(cal, c, { x: at.x, y: at.y, yaw: EAST });
-  assert.ok(view.battle);
-  const bobView = f.pvp.battleView(f.pvp.battles.get(view.battle.id), 'bob');
+  f.tick(cal, c, { x: at.x, y: at.y, yaw: EAST });
+  const { challenge } = f.pvp.challenge(cal, { shiftId: c.shiftId, target: 'bob', bugs: [idOf(f.barn.doc.pens.cal)] });
+  const { battle: bobView } = f.pvp.acceptChallenge(f.bob, { shiftId: b2.shiftId, challengeId: challenge.id, bugs: ['loaner'] });
   assert.equal(bobView.you.name, 'Gerald (on loan)'); assert.equal(bobView.benched, 'Onymacris I');
   const xp = f.barn.doc.pens.bob.xp, at0 = f.barn.doc.pens.bob.faintedAt;
   f.pvp.forfeit('bob');

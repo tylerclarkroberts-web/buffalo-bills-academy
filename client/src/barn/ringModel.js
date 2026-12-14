@@ -107,11 +107,11 @@ export function blocker({ mine, b, unsaved = false, kind, row = null, call = nul
   return '';
 }
 
-// ---- Player challenges: you call out a player, each side brings up to three bugs, even money or nothing.
+// ---- Player challenges: you call out a player for a matched squad of one to three bugs.
 export const SQUAD_MAX = 3;
 
 /** Can this bug of yours walk into a player challenge right now? */
-export const canSquad = (bug) => !!bug && bug.stage === 'creature' && !bug.fainted && !!bug.arena && !bug.heesheeHeld && !bug.sick && bug.species !== 'steeze';
+export const canSquad = (bug) => !!bug && bug.stage === 'creature' && !bug.fainted && !!bug.arena && !bug.heesheeHeld && !bug.sick && !bug.taken && bug.species !== 'steeze';
 
 /** Everyone else with a bug old enough to fight, most bugs first. `bugs` is how many they could bring, three at most. */
 export function rivals(b, meId) {
@@ -124,15 +124,84 @@ export function rivals(b, meId) {
   return [...by.values()].sort((x, y) => y.bugs - x.bugs || x.name.localeCompare(y.name));
 }
 
-/** What a player challenge costs and how many walk in, in one line. */
-export function squadTerms({ accepting = false, name = '', picked = 0, theirs = 0, stake = 0 }) {
-  const cash = stake > 0 ? `${money(stake)} each · winner takes ${money(stake * 2)}` : 'No money on it. Just the grudge.';
-  if (accepting) {
-    const n = Math.min(picked, theirs);
-    if (!n) return cash;
-    return `${n === 1 ? 'One bug' : `${n} bugs`} a side${theirs > n ? `; ${name}'s ${theirs - n === 1 ? 'other stays' : 'others stay'} home` : picked > n ? `; your ${picked - n === 1 ? 'extra stays' : 'extras stay'} home` : ''} · ${cash}`;
+const WEEK = 7 * 86400e3;
+
+/**
+ * One petty line about you and them, from your record against each other (`b.rivals[id].h2h`: your wins, losses and
+ * draws, and the latest fight). A fight in the last week gets a mention. `ago` formats how long since.
+ */
+export function grudgeLine(h2h, ago, now, { recent = true } = {}) {
+  const { w = 0, l = 0, d = 0, last = null } = h2h || {};
+  if (!(w + l + d)) return 'Never fought you. Suspicious.';
+  const score = l - w >= 3 && w + l + d >= 4 ? `Your nemesis. Leads you ${l}–${w}.`
+    : w - l >= 3 && w + l + d >= 4 ? `You own them, ${w}–${l}.`
+    : w > l ? `You lead ${w}–${l}.` : l > w ? `Leads you ${l}–${w}.` : `Even at ${w}–${l}${d ? `, ${d} drawn` : ''}.`;
+  const fresh = recent && last && now - last.at < WEEK ? ` ${{ lost: 'Beat you', won: 'Lost to you', draw: 'Drew with you' }[last.result]} ${ago(last.at)}.` : '';
+  return score + fresh;
+}
+
+/** A Grudge Match one of you let run out, this week (`b.rivals[id].rot`): it beats any other line on the row. */
+export function rotLine(rot) {
+  return !rot ? '' : rot.by === 'them' ? 'Let your Grudge Match rot.' : 'You let theirs rot. They noticed.';
+}
+
+/** The line under a friend's name on their sheet: the record, and how the last one went, bugs named. */
+export function lastTime(h2h, name, ago) {
+  const last = h2h?.last;
+  if (!last?.yours || !last?.theirs) return '';
+  return last.result === 'draw' ? `Last time your ${last.yours} and ${name}'s ${last.theirs} drew, ${ago(last.at)}.`
+    : last.result === 'won' ? `Last time your ${last.yours} beat ${name}'s ${last.theirs}, ${ago(last.at)}.`
+    : `Last time ${name}'s ${last.theirs} beat your ${last.yours}, ${ago(last.at)}.`;
+}
+
+/**
+ * Your friends as the Ring lists them, one row each: whatever is addressed to you first (a Grudge Match, then a bug
+ * called out), then open bouts, then the people you are waiting on, then everyone else by your latest fight with them.
+ * `kind` says what a tap opens: 'squad-accept', 'accept', 'bout' or 'person' (their sheet). `tag` is the row's one
+ * status word: 'called', 'now', 'waiting', 'ring' or null. A person with two things for you gets a row for each.
+ */
+/** What sits next to a friend's name: how many bugs they keep, their best level, and their record against people. */
+export function statsOf(b, id) {
+  const bugs = (b?.roster || []).filter((bug) => bug.ownerId === id);
+  return { bugs: bugs.length, top: bugs.reduce((m, bug) => Math.max(m, bug.level || 0), 0), rec: b?.vsPeople?.[id] || null };
+}
+
+export function people(b, meId) {
+  const rows = [], listed = new Set(), roster = b?.roster || [];
+  const theirs = (id) => roster.filter((bug) => bug.ownerId === id && bug.fights);
+  const lastAt = (id) => b?.rivals?.[id]?.h2h?.last?.at || 0;
+  for (const c of b?.playerChallenges?.incoming || []) {
+    rows.push({ key: `squad:${c.id}`, kind: 'squad-accept', ref: c.id, id: c.from, name: c.fromName, tag: 'called', until: c.expiresAt, rank: 0,
+      line: c.wait || `Wants you, personally · ${c.bugs.length}v${c.bugs.length} · ${c.stake ? `${money(c.stake)} each` : 'free'}` });
+    listed.add(c.from);
   }
-  return `${name || 'They'} pick${name ? 's' : ''} theirs on accepting. Same number a side · ${cash}`;
+  for (const c of incoming(b)) {
+    rows.push({ key: `call:${c.id}`, kind: 'accept', ref: c.id, id: c.from, name: c.fromName, tag: 'called', until: c.expiresAt, rank: 1,
+      line: c.wait || `${c.fromBugName} wants your ${c.toBugName} · ${c.stake ? `you risk ${money(c.risk)}` : 'free'}` });
+    listed.add(c.from);
+  }
+  for (const bout of b?.bouts || []) {
+    if (bout.hostId === meId || listed.has(bout.hostId)) continue;
+    rows.push({ key: `bout:${bout.id}`, kind: 'bout', ref: bout.id, id: bout.hostId, name: bout.hostName, tag: 'now', until: bout.expiresAt, stake: bout.stake, rank: 2,
+      line: `${bout.fighter.name} is standing in the ring` });
+    listed.add(bout.hostId);
+  }
+  const sentTo = (id) => (b?.playerChallenges?.outgoing || []).find((c) => c.to === id) || (b?.challenges?.outgoing || []).find((c) => c.to === id) || null;
+  for (const rival of rivals(b, meId)) {
+    if (listed.has(rival.id)) continue;
+    const sent = sentTo(rival.id), bugs = theirs(rival.id);
+    const allOut = bugs.length > 0 && bugs.every((bug) => bug.fainted || bug.heesheeHeld);
+    rows.push({ key: `person:${rival.id}`, kind: 'person', id: rival.id, name: rival.name, tag: sent ? 'waiting' : bugs.some((bug) => bug.inRing) ? 'ring' : null,
+      until: sent?.expiresAt ?? null, rank: sent ? 3 : 4, at: lastAt(rival.id), allOut });
+  }
+  for (const row of rows) row.stats = statsOf(b, row.id);
+  return rows.sort((x, y) => x.rank - y.rank || (y.at || 0) - (x.at || 0) || x.name.localeCompare(y.name));
+}
+
+/** What a player challenge costs and how many walk in, in one line. */
+export function squadTerms({ count = 0, stake = 0 }) {
+  const cash = stake > 0 ? `${money(stake)} each · winner takes ${money(stake * 2)}` : 'No money on it. Just the grudge.';
+  return count ? `${count === 1 ? 'One bug' : `${count} bugs`} a side · ${cash}` : cash;
 }
 
 /** Why a player challenge cannot be sent or accepted yet; '' when it can go. */
@@ -143,7 +212,10 @@ export function squadBlocker({ b, unsaved = false, accepting = false, challenge 
   if (accepting && challenge?.wait) return challenge.wait;
   if (accepting && b?.openBout) return 'Cancel your open bout to accept.';
   if (!accepting && !target) return 'Pick who you are calling out.';
-  if (!picked.length) return fightersOf(b).some(canSquad) ? 'Pick at least one bug.' : 'None of your bugs can fight right now.';
+  if (!fightersOf(b).some(canSquad)) return 'None of your bugs can fight right now.';
+  const count = challenge?.bugs?.length;
+  if (accepting && picked.length !== count) return `Pick exactly ${count} ${count === 1 ? 'bug' : 'bugs'} for this challenge.`;
+  if (!picked.length) return 'Pick at least one bug.';
   if (stake > (b?.bankroll ?? 0)) return `You need ${money(stake)} for this one.`;
   return '';
 }

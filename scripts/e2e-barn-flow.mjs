@@ -66,8 +66,8 @@ try {
   await C.get('/barn');
   const hp = await page(browser, A, DESK, '/barn');
   await hp.waitForSelector('[data-test=ring-toggle]'); await hp.click('[data-test=ring-toggle]');
-  await hp.click('[data-test=roster-bug]'); await hp.click('[data-test=stake-other]'); await hp.click('[data-test=pad-2]'); await hp.click('[data-test=pad-0]'); await hp.click('[data-test=challenge-send]');
-  await hp.waitForSelector('[data-test=roster-bug]:has-text("Called out")', { timeout: 8000 });
+  await hp.click('[data-test=person]'); await hp.click('[data-test=mode-one]'); await hp.click('[data-test=roster-bug]'); await hp.click('[data-test=stake-other]'); await hp.click('[data-test=pad-2]'); await hp.click('[data-test=pad-0]'); await hp.click('[data-test=challenge-send]');
+  await hp.waitForSelector('[data-test=person]:has-text("Waiting")', { timeout: 8000 });
   check(await alive(hp) && !hp.errs.length, `desktop: challenge sent (${hp.errs.join(' | ') || 'no errors'})`);
   await shot(hp, '03-challenge-sent-desktop');
   const gp = await page(browser, Bb, PHONE, '/barn');
@@ -78,13 +78,19 @@ try {
   await gp.click('[data-test=challenge-accept]');
   await gp.waitForSelector('[data-test=bout][data-live="1"]', { timeout: 10000 });
   await gp.waitForSelector('[data-test=bout-panel] .bout-move', { timeout: 10000 });
+  await gp.waitForSelector('[data-test=bout-turn][data-phase=choose]', { timeout: 10000 });
   await gp.click('[data-test=bout-panel] .bout-move'); await wait(600);
-  check(!!(await gp.$('[data-test=bout-queued]')), 'phone: a tapped move is lined up');
+  check(['locked', 'resolve'].includes(await gp.getAttribute('[data-test=bout-turn]', 'data-phase')), 'phone: a tapped move is locked in (or already playing out)');
   await shot(gp, '05-live-fight-phone');
   await hp.waitForSelector('[data-test=bout]', { timeout: 12000 }).catch(() => null);
   check(!!(await hp.$('[data-test=bout]')), 'desktop: the challenger is pulled into the same live fight');
   await shot(hp, '06-live-fight-desktop');
-  await gp.waitForSelector('[data-test=bout][data-done="1"]', { timeout: 240000 });
+  // Every round waits for both owners now: each side lets its bug pick whenever it is asked, until the fight ends.
+  for (const end = Date.now() + 240000; Date.now() < end && !(await gp.$('[data-test=bout][data-done="1"]'));) {
+    for (const p of [gp, hp]) await p.click('[data-phase=choose] [data-test=bout-let-pick]', { timeout: 300 }).catch(() => null);
+    await wait(700);
+  }
+  await gp.waitForSelector('[data-test=bout][data-done="1"]', { timeout: 10000 });
   await wait(1500);
   const result = await gp.getAttribute('[data-test=bout]', 'data-result');
   check(['won', 'lost', 'draw'].includes(result), `phone: the fight finished (${result})`);

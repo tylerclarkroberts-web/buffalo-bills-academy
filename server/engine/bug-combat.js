@@ -97,6 +97,31 @@ const KITS = {
   jaekelopterus:  ['jaws',  'pierce', 'jaws',   'fire',    'weaken', 'flame',  'Willwerath Clamp',       'guard',  'shell'],
   pulmonoscorpius:['lance', 'venom',  'spray',  'dazzle',  'pierce', 'beam',   'East Kirkton Venom',     'drain',  'drain'],
   anomalocaris:   ['slash', 'pierce', 'jaws',   'stone',   'weaken', 'horn',   'Three-Animal Clamp',     'drain',  'drain'],
+  // Beyond Shaft 13. These are their Barn kits, separate from field behaviour.
+  hallucinochrysa:['jaws',  'guard',  'shell',  'flier',   'weaken', 'dive',   'Scrap Heap',             'spines', 'spines'],
+  darwinylus:     ['horn',  'weaken', 'spray',  'amber',   'guard',  'shell',  'Last Pollination',       'pierce', 'horn'],
+  ceratomyrmex:   ['jaws',  'pierce', 'jaws',   'water',   'weaken', 'wave',   'Vertical Vice',          'guard',  'shell'],
+  kalligramma:    ['dive',  'weaken', 'beam',   'brawler', 'drain',  'drain',  'Jurassic Kaleidoscope', 'pierce', 'lance'],
+  opabinia:       ['jaws',  'pierce', 'lance',  'stone',   'guard',  'shell',  'Backwards Bite',         'drain',  'drain'],
+  callichimaera:  ['jaws',  'guard',  'shell',  'sonic',   'weaken', 'wave',   'Perplexing Pinch',       'pierce', 'jaws'],
+  secondhand:     ['slash', 'pierce', 'slash',  'water',   'drain',  'drain',  'Yesterday Again',        'heal',   'mend'],
+  uniontick:      ['jaws',  'drain',  'drain',  'dazzle',  'weaken', 'beam',   'Paid Leave',             'heal',   'mend'],
+  euphoberia:      ['shell', 'guard', 'shell', 'flier', 'weaken', 'dive', 'Barbed Ring', 'spines', 'spines'],
+  mazothairos:     ['dive', 'guard', 'shell', 'flier', 'pierce', 'dive', 'Forest Canopy', 'weaken', 'beam'],
+  eophyllium:      ['slash', 'weaken', 'shadow', 'brawler', 'pierce', 'lance', 'Messel Mulch', 'heal', 'mend'],
+  archaboilus:     ['sonic', 'weaken', 'sonic', 'water', 'pierce', 'sonic', 'Jurassic Encore', 'guard', 'shell'],
+  cascoplecia:     ['dive', 'guard', 'beam', 'water', 'weaken', 'spray', 'Three Light Signal', 'pierce', 'lance'],
+  aethiocarenus:   ['jaws', 'venom', 'spray', 'brawler', 'guard', 'shell', 'About Face', 'pierce', 'jaws'],
+  mesophyletis:    ['lance', 'guard', 'shell', 'brawler', 'pierce', 'horn', 'Drill Press', 'weaken', 'lance'],
+  jeholopsyche:    ['lance', 'drain', 'drain', 'water', 'weaken', 'wave', 'Last Drop', 'heal', 'mend'],
+  marrella:        ['wave', 'weaken', 'wave', 'stone', 'pierce', 'horn', 'Gill Net', 'guard', 'shell'],
+  wiwaxia:         ['shell', 'spines', 'spines', 'dazzle', 'weaken', 'beam', 'Under the Scales', 'heal', 'mend'],
+  aegirocassis:    ['wave', 'guard', 'shell', 'stone', 'drain', 'drain', 'Ordovician Tide', 'pierce', 'wave'],
+  tokummia:        ['jaws', 'pierce', 'jaws', 'fire', 'weaken', 'flame', 'Valve Closure', 'guard', 'shell'],
+  mongolarachne:   ['slash', 'weaken', 'shadow', 'flier', 'pierce', 'jaws', 'Feathered Snare', 'drain', 'drain'],
+  gigatitan:       ['jaws', 'guard', 'shell', 'flier', 'weaken', 'beam', 'Titan Crush', 'pierce', 'jaws'],
+  mazoscolopendra: ['slash', 'venom', 'spray', 'flier', 'pierce', 'jaws', 'Full Extension', 'weaken', 'wave'],
+  rhyniella:       ['horn', 'guard', 'shell', 'flier', 'weaken', 'beam', 'Spring Loaded', 'pierce', 'horn'],
 };
 
 // No cooldowns. A move is held back by its own price instead: a lower hit chance, a set number of uses a fight
@@ -170,6 +195,18 @@ export const SIGNATURES = {
   jaekelopterus: ['haymaker', 'Two and a Half Metres'], pulmonoscorpius: ['jump', 'Daylight Hunter'],
   hallucigenia: ['dead', 'Wrong Way Up'], chimerarachne: ['lurk', 'Feels It Behind'],
   anomalocaris: ['startle', 'Three Separate Animals'],
+  hallucinochrysa: ['lurk', 'Something in the Brush'], darwinylus: ['dash', '126 Grains'],
+  ceratomyrmex: ['haymaker', 'Up Goes the Roach'], kalligramma: ['startle', 'Two Huge Eyes'],
+  opabinia: ['jump', 'Saw You First'], callichimaera: ['clam', 'Out With Both Oars'],
+  secondhand: ['dash', 'Three Seconds Ago'], uniontick: ['clam', 'Mandatory Break'],
+  euphoberia: ['clam', 'Hands Off the Handrail'], mazothairos: ['dash', 'First Three Pairs'],
+  eophyllium: ['lurk', 'Also a Leaf'], archaboilus: ['heckle', 'Six Point Four'],
+  cascoplecia: ['dash', 'Eyes on the Roof'], aethiocarenus: ['startle', 'Look Behind You'],
+  mesophyletis: ['jump', 'Seed Money'], jeholopsyche: ['dash', 'Brought a Straw'],
+  marrella: ['dash', 'Paddle Out'], wiwaxia: ['clam', 'Fifty Rows Deep'],
+  aegirocassis: ['haymaker', 'Bottomless Brunch'], tokummia: ['jump', 'Half a Hundred'],
+  mongolarachne: ['lurk', 'Web of Lies'], gigatitan: ['haymaker', 'Caught in the Act'],
+  mazoscolopendra: ['jump', 'Twenty One Pairs'], rhyniella: ['dash', 'Four Little Heads'],
 };
 export const NORMAL_CATALOG = {
   tackle:   { effect: 'tackle',   name: 'Tackle',       anim: 'shell' },
@@ -205,6 +242,13 @@ export const NORMALS = {
   titanomyrma: ['takedown', 6], pseudopulex: ['slash', 3], chimerarachne: ['quick', 2],
   // Abyss
   jaekelopterus: ['visegrip', 5], pulmonoscorpius: ['slash', 3], anomalocaris: ['quick', 2],
+  // Beyond Shaft 13
+  hallucinochrysa: ['tackle', 2], darwinylus: ['swift', 5], ceratomyrmex: ['visegrip', 3], kalligramma: ['swift', 5],
+  opabinia: ['visegrip', 1], callichimaera: ['slash', 3], secondhand: ['quick', 1], uniontick: ['headbutt', 3],
+  euphoberia: ['tackle', 1], mazothairos: ['takedown', 6], eophyllium: ['slash', 3], archaboilus: ['swift', 5],
+  cascoplecia: ['quick', 2], aethiocarenus: ['headbutt', 2], mesophyletis: ['headbutt', 1], jeholopsyche: ['quick', 1],
+  marrella: ['swift', 5], wiwaxia: ['tackle', 1], aegirocassis: ['takedown', 6], tokummia: ['visegrip', 3],
+  mongolarachne: ['slash', 5], gigatitan: ['takedown', 6], mazoscolopendra: ['quick', 2], rhyniella: ['quick', 1],
 };
 const SIGNATURE_ANIM = { jump: 'feint', lurk: 'jaws', clam: 'parry', dead: 'parry', heckle: 'sonic', startle: 'feint', dash: 'dive', haymaker: 'horn', burst: 'spray' };
 
@@ -331,6 +375,10 @@ export const TRAIT = {
   cling: 0.1,
   exuvium: 0.25, calcite: 0.04, queen: 0.06, stylet: 0.12, chelicera: 0.1, daylight: 0.08,
   coneSpines: 0.08, flagellum: 0.06, radiodont: 0.1,
+  debris: 0.14, pollen: 0.05, hornTrap: 0.14, eyespots: 0.1, fiveEyes: 0.06, paddle: 0.1, rewind: 0.15, dues: 0.08,
+  fork: 0.08, soar: 0.05, leaf: 0.13, pitch: 0.06, perch: 0.06, swivel: 0.07,
+  bore: 0.14, straw: 0.09, paddleTurn: 0.07, tiles: 0.16, fins: 0.05, catch: 0.08,
+  silk: 0.07, vise: 0.11, sweep: 0.11, spring: 0.05,
 };
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const hpAt = (base, m) => Math.max(1, Math.round(base * m)); // flat HP numbers grow with level in a fight (bout.js scaleHp), so the text does too
@@ -401,6 +449,30 @@ const TRAITS = {
   hallucigenia: ['Cone-in-Cone Spines', () => `Seven pairs of rigid dorsal spines: hits against it do ${pct(TRAIT.coneSpines)} less while it is above half health.`],
   chimerarachne: ['Sensory Flagellum', () => `A whip tail covered in sensory hairs: attacks are ${pct(TRAIT.flagellum)} less likely to hit it.`],
   anomalocaris: ['Soft-Prey Hunter', () => `Built for unarmoured prey: its hits deal ${pct(TRAIT.radiodont)} more damage against an unguarded target.`],
+  hallucinochrysa: ['Fern Disguise', () => `Before the first wound, enemy accuracy drops by ${pct(TRAIT.debris)}.`],
+  darwinylus: ['Trailing Pollen', () => `A dusting of pollen adds ${pct(TRAIT.pollen)} accuracy after its first hit.`],
+  ceratomyrmex: ['Horn Trap', () => `Its first landed hit deals ${pct(TRAIT.hornTrap)} extra damage.`],
+  kalligramma: ['False Eyes', () => `Above half health, its wings cut enemy accuracy by ${pct(TRAIT.eyespots)}.`],
+  opabinia: ['Five Spotters', () => `Its extra eyes add ${pct(TRAIT.fiveEyes)} accuracy.`],
+  callichimaera: ['Paddle Away', () => `Below half health, its paddles reduce incoming hit damage by ${pct(TRAIT.paddle)}.`],
+  secondhand: ['Rewind', () => `Every third incoming attack loses ${pct(TRAIT.rewind)} accuracy.`],
+  uniontick: ['Back Dues', () => `Deals ${pct(TRAIT.dues)} more damage to targets below half health.`],
+  euphoberia: ['Fork Fence', () => `Above half health, its spikes reduce incoming damage by ${pct(TRAIT.fork)}.`],
+  mazothairos: ['Glide Path', () => `Above half health, its dives gain ${pct(TRAIT.soar)} accuracy.`],
+  eophyllium: ['Perfect Leaf', () => `Until it takes damage, enemy accuracy drops by ${pct(TRAIT.leaf)}.`],
+  archaboilus: ['Clear Tone', () => `After the first hit, its rhythm adds ${pct(TRAIT.pitch)} damage.`],
+  cascoplecia: ['High Perch', () => `Three eyes up high give it ${pct(TRAIT.perch)} more accuracy.`],
+  aethiocarenus: ['Over the Shoulder', () => `Below half health, it spots trouble and cuts enemy accuracy by ${pct(TRAIT.swivel)}.`],
+  mesophyletis: ['Seed Bore', () => `The snout deals ${pct(TRAIT.bore)} extra damage to guarded opponents.`],
+  jeholopsyche: ['Deep Reach', () => `Gains ${pct(TRAIT.straw)} accuracy against opponents below half health.`],
+  marrella: ['Paddle Turn', () => `Every second incoming attack loses ${pct(TRAIT.paddleTurn)} accuracy.`],
+  wiwaxia: ['Roof Tiles', () => `Overlapping scales reduce the first hit by ${pct(TRAIT.tiles)}.`],
+  aegirocassis: ['Second Fins', () => `Below half health, the second row of fins adds ${pct(TRAIT.fins)} damage.`],
+  tokummia: ['Catch and Close', () => `Grips unguarded targets for ${pct(TRAIT.catch)} extra damage.`],
+  mongolarachne: ['Trip Line', () => `Gains ${pct(TRAIT.silk)} accuracy after the opponent has attacked twice.`],
+  gigatitan: ['In the Vice', () => `The first hit to land deals ${pct(TRAIT.vise)} more damage.`],
+  mazoscolopendra: ['Rear Sweep', () => `Deals ${pct(TRAIT.sweep)} extra damage against poisoned opponents.`],
+  rhyniella: ['Spring Release', () => `Its little jumps lower enemy accuracy by ${pct(TRAIT.spring)}.`],
 };
 
 // The line and what follows it. `p` is a bug's chance by the line (engine/bout.js).

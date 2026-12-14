@@ -21,13 +21,13 @@ export const STYLES = {
   showman:  { name: 'Showman',  approach: 720, sound: 'dash' },
 };
 const BY_STYLE = {
-  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura', 'titanomyrma'],
-  hopper:   ['bocydium', 'umbonia', 'graphocephala', 'sagra', 'halobates', 'micronecta', 'pseudopulex'],
-  charger:  ['ceroplophana', 'phanaeus', 'lamprima', 'macrodontia', 'onymacris', 'trachelophorus', 'pyrrhocoris', 'gromphadorhina', 'gryllotalpa', 'dytiscus', 'phloeodes', 'dasymutilla'],
-  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris'],
-  sprayer:  ['brachinus', 'pheropsophus', 'peruphasma'],
-  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus'],
-  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia'],
+  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura', 'titanomyrma', 'kalligramma', 'mazothairos', 'cascoplecia', 'jeholopsyche'],
+  hopper:   ['bocydium', 'umbonia', 'graphocephala', 'sagra', 'halobates', 'micronecta', 'pseudopulex', 'callichimaera', 'archaboilus', 'rhyniella'],
+  charger:  ['ceroplophana', 'phanaeus', 'lamprima', 'macrodontia', 'onymacris', 'trachelophorus', 'pyrrhocoris', 'gromphadorhina', 'gryllotalpa', 'dytiscus', 'phloeodes', 'dasymutilla', 'mesophyletis', 'aegirocassis'],
+  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris', 'ceratomyrmex', 'secondhand', 'eophyllium', 'aethiocarenus', 'tokummia', 'mongolarachne', 'gigatitan'],
+  sprayer:  ['brachinus', 'pheropsophus', 'peruphasma', 'darwinylus'],
+  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus', 'uniontick', 'wiwaxia'],
+  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia', 'hallucinochrysa', 'opabinia', 'euphoberia', 'marrella', 'mazoscolopendra'],
   showman:  ['steeze'],
 };
 export const STYLE_OF = Object.fromEntries(Object.entries(BY_STYLE).flatMap(([style, ids]) => ids.map((id) => [id, style])));
@@ -136,6 +136,24 @@ export function planBout(bout) {
   });
   const last = rounds[rounds.length - 1];
   return { beats, open: !!bout.live, intro: INTRO_MS, end: at, total: at + FINISH_MS, seed: seedOf(bout), ending: bout.reason === 'forfeit' || bout.over?.reason === 'forfeit' || last?.forfeit ? 'forfeit' : last && last.hp.some((h) => h <= 0) ? 'ko' : 'time' };
+}
+
+/** The index of the first blow in the same round as blow `k` (a blow without a round number stands alone). */
+export function roundStart(beats, k) {
+  const n = beats[k]?.r.round;
+  if (n == null) return k;
+  while (k > 0 && beats[k - 1].r.round === n) k--;
+  return k;
+}
+
+export function boutPlayhead(plan, elapsed, watchedLive) {
+  if (!plan.open && !watchedLive) return elapsed; // play a finished replay from the beginning
+  const t = plan.open ? Math.min(plan.end, elapsed) : elapsed;
+  const start = roundStart(plan.beats, plan.beats.length - 1);
+  if (start <= 0) return t;
+  // When more than a round behind, catch up to the newest full round even if it ended the fight.
+  const prev = roundStart(plan.beats, start - 1);
+  return t < plan.beats[prev].at ? plan.beats[start].at : t;
 }
 
 export function locate(plan, t) {
@@ -735,9 +753,10 @@ function drawTowel(x, home, forfeiter, [tx, ty], size, u, k) {
   x.restore();
 }
 
-export function drawBout(x, { W, H, bout, plan, t, reduced, fx }) {
+export function drawBout(x, { W, H, bout, plan, t: playhead, waitTime = 0, reduced, fx }) {
   const L = layout(W, H), size = L.size, home = L.home, scale = L.scale || [1, 1], u = Math.max(1, Math.floor(size / SPRITE));
-  const loc = locate(plan, t), beat = loc.i >= 0 && loc.i < plan.beats.length ? plan.beats[loc.i] : null, lt = loc.lt;
+  const loc = locate(plan, playhead), beat = loc.i >= 0 && loc.i < plan.beats.length ? plan.beats[loc.i] : null, lt = loc.lt;
+  const t = playhead + waitTime;
   const baseF = loc.phase === 'intro' ? (bout.startFighters || [bout.you, bout.them])
     : beat ? beat.fighters
       : plan.beats.length ? plan.beats[plan.beats.length - 1].fighters : [bout.you, bout.them];
