@@ -4,7 +4,7 @@ import React, { useEffect, useRef } from 'react';
 import { BY_ID, ROSTER, EVOLVE_FROM, MECH_FROM, STAGE_CAPS } from '../../../server/engine/creatures.js';
 import { movesFor, traitFor, combatStats, evoPerkFor, effectiveStats, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
 import EvoBadge from './evoBadge.js';
-import { TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, isExtinct } from '../../../server/engine/bug-types.js';
+import { TYPES, MOVE_TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, isExtinct } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { varietyLabels } from '../../../server/engine/variety.js';
 import { toolFor } from '../../../server/engine/tools.js';
@@ -21,17 +21,19 @@ const GLYPH = { // 16 x 16, one filled path each
   stone: 'M2 13 4 4 10 2 14 7 12 13Z',
   amber: 'M8 1 13 6 11 14 5 14 3 6Z',
   abyss: 'M8 2C4 2 2 5 2 8c0 2 1.5 3.5 3.5 3.5S8 10 8 10s.5 1.5 2.5 1.5S14 10 14 8c0-3-2-6-6-6ZM5 12l-2 3m5-3v3m3-3 2 3',
+  normal: 'M8 2A6 6 0 1 0 8 14A6 6 0 1 0 8 2ZM8 5.2A2.8 2.8 0 1 1 8 10.8A2.8 2.8 0 1 1 8 5.2Z',
 };
 export const STAGES = ['', 'Stage II', 'Stage III'];
 const FROM = [1, EVOLVE_FROM, MECH_FROM];
 const DOES = { strike: '', guard: 'and guards', venom: 'and poisons', pierce: 'pierces DEF', heal: 'heals', weaken: 'and weakens', flourish: 'shows off',
-  drain: 'drinks half back', bounce: 'sends hit back', spines: 'raises spines', egg: 'lays an egg', jam: 'jams a move' };
+  drain: 'drinks half back', bounce: 'sends hit back', spines: 'raises spines', egg: 'lays an egg', jam: 'jams a move',
+  tackle: '100% even', quick: '+1 first', cleave: '20% crit', headbutt: '25% flinch', swift: 'never misses', takedown: '25% recoil' };
 
 /** The types some species has that `type` beats, and the ones that beat it. */
 export const matchups = (type) => ({ beats: (TYPES[type]?.beats || []).filter((t) => LIVE_TYPES.includes(t)), weak: weakTo(type).filter((t) => LIVE_TYPES.includes(t)) });
 
 export function TypeChip({ type, small = false }) {
-  const t = TYPES[type]; if (!t) return null;
+  const t = MOVE_TYPES[type]; if (!t) return null;
   return <span className={`bc-type${small ? ' small' : ''}`} style={{ '--tc': t.color }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d={GLYPH[type]} fillRule="evenodd" fill="currentColor" /></svg>{t.name}</span>;
 }
 

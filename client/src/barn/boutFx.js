@@ -2,7 +2,7 @@
 // Stadium camera pans/zooms, hit-stop freeze frames, ranged beams/waves/flames, jaws/horns/shadow ambushes,
 // and status props. planBout() and locate() are pure (and tested); drawBout() paints one frame at time t.
 import { BY_ID } from '../../../server/engine/creatures.js';
-import { TYPES, isExtinct, typeOf } from '../../../server/engine/bug-types.js';
+import { TYPES, MOVE_TYPES, isExtinct, typeOf } from '../../../server/engine/bug-types.js';
 import { spriteCanvas, bugScale, fineFor, SPRITE } from './sprite.js';
 import { beatOf } from './botchedArt.js';
 
@@ -36,6 +36,7 @@ export const EFFECT_COLOR = {
   strike: '#ffe27a', pierce: '#9ff3ff', guard: '#ffcf5a', venom: '#8cff5a', heal: '#7dffb0', weaken: '#c58bff', flourish: '#ffd24a',
   drain: '#ff7a9a', bounce: '#e8f0ff', spines: '#ffb040', egg: '#f4e8b0', jam: '#9fb4ff', parry: '#7de8ff', interrupt: '#ff9f5a',
   clam: '#7de8ff', dead: '#c9b8a0', jump: '#ff9f5a', lurk: '#ff6a6a', startle: '#fff27a', heckle: '#ff8ad8', dash: '#8affd0', haymaker: '#ffb36a', burst: '#d6ff4a',
+  tackle: '#d8cfb8', quick: '#ece4d0', cleave: '#e8dcc2', headbutt: '#d4bfa0', swift: '#f4ecd8', takedown: '#d8b890',
 };
 const RANGED_ANIMS = new Set(['flame', 'wave', 'sonic', 'beam', 'spray']);
 const ANIM_APPROACH = {
@@ -46,6 +47,7 @@ const DEFAULT_ANIM = {
   strike: 'shell', pierce: 'lance', guard: 'shell', venom: 'spray', weaken: 'beam',
   heal: 'mend', bounce: 'brace', parry: 'parry', spines: 'spines', egg: 'egg', drain: 'drain', jam: 'jam',
   interrupt: 'feint', flourish: 'flourish', clam: 'parry', dead: 'parry', jump: 'feint', lurk: 'jaws', startle: 'feint', heckle: 'sonic', dash: 'dive', haymaker: 'horn', burst: 'spray',
+  tackle: 'shell', quick: 'feint', cleave: 'slash', headbutt: 'horn', swift: 'beam', takedown: 'horn',
 };
 export const animOf = (r, style) => r?.anim || DEFAULT_ANIM[r?.effect] || (style === 'flyer' ? 'dive' : style === 'striker' ? 'slash' : style === 'sprayer' ? 'spray' : 'shell');
 
@@ -305,7 +307,7 @@ function computeCamera(W, H, home, size, loc, beat, reduced) {
 /** Pre-impact projectile/beam/wave launcher spawned once during the `act` phase for ranged moves. */
 function launchTravelFx(fx, beat, P, size, u, tx, ty) {
   const r = beat.r, a = r.by, d = 1 - a, src = P[a], tgt = P[d], anim = beat.anim;
-  const col = (r.moveType && TYPES[r.moveType]?.color) || EFFECT_COLOR[r.effect] || '#ffe27a';
+  const col = (r.moveType && MOVE_TYPES[r.moveType]?.color) || EFFECT_COLOR[r.effect] || '#ffe27a';
   const sy = src.y - src.alt, ty0 = tgt.y - tgt.alt;
   const travel = Math.max(180, beat.impactAt - beat.charge);
   if (anim === 'flame') {
@@ -326,7 +328,7 @@ function launchTravelFx(fx, beat, P, size, u, tx, ty) {
 
 function impact(fx, beat, P, ST, F, size, u, tx, ty) {
   const r = beat.r, a = r.by, d = 1 - a, src = P[a], tgt = P[d], anim = beat.anim;
-  const color = (r.moveType && TYPES[r.moveType]?.color) || EFFECT_COLOR[r.effect] || EFFECT_COLOR.strike;
+  const color = (r.moveType && MOVE_TYPES[r.moveType]?.color) || EFFECT_COLOR[r.effect] || EFFECT_COLOR.strike;
   const font = Math.round(size * (r.critical ? 0.24 : 0.16)), word = Math.round(size * 0.14);
   const text = (txt, c, at, big = font, wait = 0, up = 0) => spawn(fx, 1, () => ({ kind: 'text', text: txt, color: c, x: at.x, y: at.y - at.alt - size * (0.32 + up * 0.17), vy: -size * 0.5, life: 1000, size: big, age: -wait }));
   if (r.surged) {
@@ -940,7 +942,7 @@ export function drawBout(x, { W, H, bout, plan, t: playhead, waitTime = 0, reduc
     if (s === attacker && dim) { x.fillStyle = `rgba(8,4,2,${dim})`; x.fillRect(-40, -40, W + 80, H + 80); }
     const p = P[s];
     if (p.aura) {
-      const col = (beat.r.moveType && TYPES[beat.r.moveType]?.color) || EFFECT_COLOR[beat.r.effect] || '#ffe27a';
+      const col = (beat.r.moveType && MOVE_TYPES[beat.r.moveType]?.color) || EFFECT_COLOR[beat.r.effect] || '#ffe27a';
       const rr = size * (0.62 + 0.06 * Math.sin(t / 60)), gl = x.createRadialGradient(p.x, p.y - p.alt, rr * 0.2, p.x, p.y - p.alt, rr);
       gl.addColorStop(0, `${col}aa`); gl.addColorStop(1, `${col}00`); x.globalAlpha = p.aura; x.fillStyle = gl; x.beginPath(); x.arc(p.x, p.y - p.alt, rr, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
       if (R() < dt / 22) { const ang = R() * Math.PI * 2, d0 = size * 0.85; spawn(fx, 1, () => ({ kind: 'px', color: R() < 0.5 ? col : '#ffffff', x: p.x + Math.cos(ang) * d0, y: p.y - p.alt + Math.sin(ang) * d0, vx: -Math.cos(ang) * d0 * 3, vy: -Math.sin(ang) * d0 * 3, life: 300, size: u * 2 })); }

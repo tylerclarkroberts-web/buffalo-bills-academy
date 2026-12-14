@@ -20,6 +20,9 @@ export const TYPES = {
   amber: { name: 'Amber', color: '#ffae2b', beats: ['abyss', 'flier', 'ambush', 'shell'] },
   abyss: { name: 'Abyss', color: '#6b7cff', beats: ['stone', 'brawler', 'water', 'sonic'] },
 };
+// Move-only neutral type: always deals 100% (1.0x) against every species type, never STAB.
+export const NORMAL_TYPE = { name: 'Normal', color: '#d8cfb8', beats: [] };
+export const MOVE_TYPES = { ...TYPES, normal: NORMAL_TYPE };
 /** Why each type beats what it beats. */
 export const WHY = {
   'flier>brawler': 'Jaws are no use on something that will not land.',
@@ -143,6 +146,7 @@ export const EDGE = { strong: 2, weak: 0.5 };
 /** What a hit of `moveType` is multiplied by against a target of `targetType` (honours Fire Ant rafting vs Water). */
 export const moveTypeEdge = (moveType, targetType, { attSpecies = null, defSpecies = null } = {}) => {
   if (!moveType || !targetType || attSpecies === 'steeze' || defSpecies === 'steeze') return 1;
+  if (moveType === 'normal' || targetType === 'normal') return 1;
   if ((attSpecies === 'solenopsis' && targetType === 'water') || (defSpecies === 'solenopsis' && moveType === 'water')) return 1;
   const e = edge(moveType, targetType);
   return e > 0 ? EDGE.strong : e < 0 ? EDGE.weak : 1;
@@ -161,10 +165,11 @@ const IGNORE_EFF = new Set(['heal', 'bounce', 'clam', 'dead', 'flourish', 'swap'
 export function matchupTag(moveOrAttSpecies, defSpecies, effect = 'strike', attSpecies = null) {
   if (!moveOrAttSpecies || !defSpecies || moveOrAttSpecies === 'steeze' || defSpecies === 'steeze' || attSpecies === 'steeze') return null;
   if (IGNORE_EFF.has(effect)) return null;
-  const at = TYPES[moveOrAttSpecies] ? moveOrAttSpecies : typeOf(moveOrAttSpecies);
-  const att = TYPES[moveOrAttSpecies] ? attSpecies : moveOrAttSpecies;
+  const knownType = Boolean(MOVE_TYPES[moveOrAttSpecies]);
+  const at = knownType ? moveOrAttSpecies : typeOf(moveOrAttSpecies);
+  const att = knownType ? attSpecies : moveOrAttSpecies;
   const dt = typeOf(defSpecies);
-  if (!at || !dt) return null;
+  if (!at || !dt || at === 'normal') return null;
   if ((att === 'solenopsis' && dt === 'water') || (defSpecies === 'solenopsis' && at === 'water')) return null;
   const e = edge(at, dt);
   if (e > 0) return { edge: 1, label: '2× CRUSHES', tone: 'super' };

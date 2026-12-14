@@ -11,7 +11,7 @@ import { navigate } from '../App.jsx';
 import { TypeChip } from './BugCard.jsx';
 import FactCard from './FactCard.jsx';
 import { shouldShowCatchFacts } from '../../../server/engine/bug-facts.js';
-import { TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
+import { TYPES, MOVE_TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
 import SteezeShow from './SteezeShow.jsx';
 import { keptLine } from './evoBadge.js';
@@ -35,13 +35,15 @@ function landSound({ kind, r }) {
   else if (r.clank) sfx.clank?.();
   sfx.whack(r.tier); if (EXTRA[r.effect]) sfx[EXTRA[r.effect]]();
   if (r.laid) sfx.lay();
-  if (r.back) { if (r.parried) sfx.counter(); else sfx.prick(); }
+  if (r.back) { if (r.parried) sfx.counter(); else if (r.effect === 'takedown') sfx.whack(0); else sfx.prick(); }
 }
 const turns = (n) => `${n} ${n === 1 ? 'turn' : 'turns'}`;
 // What a bug has on it, in the order shown. An egg and a jam say how many of that bug's own turns they have left.
 const STATUS = [['guard', 'Guarded'], ['brace', 'Braced'], ['parry', 'Clammed up'], ['spines', 'Spines up'], ['poison', 'Poisoned'], ['egg', (n) => `Egg: ${turns(n)}`], ['jam', (n) => `Jammed: ${turns(n)}`], ['weak', 'Weakened']];
-const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace', flourish: 'Show' };
-const TAG = { guard: 'guard', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam', jump: 'flinch', startle: 'flinch?', heckle: 'heckle', burst: 'faints' };
+const DOES = { strike: 'Strike', guard: 'Hit + guard', venom: 'Hit + poison', pierce: 'Pierce', heal: 'Heal', weaken: 'Hit + weaken', bounce: 'Brace', flourish: 'Show',
+  tackle: '100% even', quick: 'Priority +1', cleave: '20% crit', headbutt: 'Flinch?', swift: 'Never misses', takedown: '25% recoil' };
+const TAG = { guard: 'guard', pierce: 'pierce', weaken: 'weaken', drain: 'drain', spines: 'spines', egg: 'egg', jam: 'jam', jump: 'flinch', startle: 'flinch?', heckle: 'heckle', burst: 'faints',
+  cleave: '20% crit', headbutt: 'flinch?', swift: 'never misses', takedown: 'recoil' };
 const BLOCKED = { 'used up': 'used up', 'first turn only': 'first turn only', heckled: 'heckled: attacks only' };
 export const QUEUE_MAX = 1;
 const FAST = 3; // a replay's fast-forward: every blow and pause at three times the speed
@@ -88,9 +90,12 @@ function explain(m, them) {
     : m.effect === 'startle' ? `, with a ${pct(m.startle)} chance ${them} loses its turn`
     : m.effect === 'heckle' ? (m.heckle ? `, then ${them} can only attack for ${turns(m.heckle)}` : `; ${them} is already heckled`)
     : m.effect === 'dash' ? (m.dash ? ', then your next bug tags in' : `; if it goes first, ${them}'s attack has a 50% chance to miss`)
-    : m.effect === 'burst' ? '. Faints unless it knocks the foe out' : '';
-  const fade = m.fade < 1 && m.effect !== 'startle' ? ` The extra only works ${pct(m.fade)} of the time, because you used it last turn too.` : '';
-  return `${m.priority > 0 ? 'Goes first. ' : ''}${pct(m.hit)} to hit, ${span(m.dmg)} damage${extra}.${m.crit > 0.1 ? ` ${pct(m.crit)} chance of a critical hit.` : ''}${m.surgeHeal ? ` Heals ${m.surgeHeal} HP.` : ''}${fade}${left}`;
+    : m.effect === 'burst' ? '. Faints unless it knocks the foe out'
+    : m.effect === 'headbutt' ? `, and if faster, a ${pct(m.startle)} chance ${them} loses its turn`
+    : m.effect === 'swift' ? ', and never misses'
+    : m.effect === 'takedown' ? (m.recoil ? `, costing ${span(m.recoil)} recoil` : ', costing 25% recoil') : '';
+  const fade = m.fade < 1 && m.effect !== 'startle' && m.effect !== 'headbutt' ? ` The extra only works ${pct(m.fade)} of the time, because you used it last turn too.` : '';
+  return `${m.priority > 0 ? 'Goes first. ' : ''}${pct(m.hit)} to hit, ${span(m.dmg)} damage${extra}.${m.crit > 0.1 ? ` ${pct(m.crit)} chance of a critical hit.` : ''}${m.surgeHeal ? ` Heals ${m.surgeHeal} HP.` : ''}${m.moveType === 'normal' ? ' Always 100% vs any type.' : ''}${fade}${left}`;
 }
 
 const FIRST = { speed: (who) => `${who} is faster, so it goes first.`, priority: (who, move) => `${move} is a quick move, so ${who} goes first.`, coin: (who) => `Same speed: ${who} wins the toss and goes first.` };
@@ -411,9 +416,9 @@ function Moves({ bout, resolving, onLine, onForfeit, quit, setQuit, onSparAct, o
               const m = preview(raw);
               const hitTarget = (sparTarget === m.id || sparTarget === 'any') && !m.blocked;
               return (
-                <button key={m.id} className={`bout-move${m.jammed ? ' jammed' : ''}${m.surged ? ' surged' : ''}${hitTarget ? ' spar-target' : ''}`} style={{ '--fx': (m.jammed ? EFFECT_COLOR.jam : TYPES[m.moveType]?.color) || EFFECT_COLOR[m.effect] }}
+                <button key={m.id} className={`bout-move${m.jammed ? ' jammed' : ''}${m.surged ? ' surged' : ''}${hitTarget ? ' spar-target' : ''}`} style={{ '--fx': (m.jammed ? EFFECT_COLOR.jam : MOVE_TYPES[m.moveType]?.color) || EFFECT_COLOR[m.effect] }}
                   aria-disabled={!!m.blocked}
-                  aria-label={`${m.name}. ${m.moveType ? `${TYPES[m.moveType]?.name || m.moveType}. ` : ''}${m.priority > 0 ? `Priority +${m.priority}. ` : ''}${m.matchup ? `${m.matchup.label}. ` : ''}${m.blocked ? `${blockedText(m)}. ` : ''}${explain(m, bout.them.name)}`}
+                  aria-label={`${m.name}. ${m.moveType ? `${MOVE_TYPES[m.moveType]?.name || m.moveType}. ` : ''}${m.priority > 0 ? `Priority +${m.priority}. ` : ''}${m.matchup ? `${m.matchup.label}. ` : ''}${m.blocked ? `${blockedText(m)}. ` : ''}${explain(m, bout.them.name)}`}
                   data-jammed={m.jammed ? '1' : undefined}
                   onClick={() => pickMove(m)}
                   onMouseEnter={() => inspect(m.id)} onFocus={() => inspect(m.id)} data-test={`bout-move-${m.id}`}>
@@ -630,7 +635,7 @@ export default function Bout({ bout, replay = false, reduced, sound, onSound, on
               <strong className="bout-stamp bout-fight">FIGHT!</strong>
             </div>
           )}
-          {beat?.special && !landed && <div key={`s${pos.i}`} className={`bout-super s${beat.r.by}${beat.r.tier >= 3 || beat.r.surged ? ' cap' : ''}${pos.phase === 'act' ? ' go' : ''}`} style={{ '--fx': TYPES[beat.r.moveType]?.color || EFFECT_COLOR[beat.r.effect] }}><small>{fighters[beat.r.by].name}</small><strong>{beat.r.ability}</strong></div>}
+          {beat?.special && !landed && <div key={`s${pos.i}`} className={`bout-super s${beat.r.by}${beat.r.tier >= 3 || beat.r.surged ? ' cap' : ''}${pos.phase === 'act' ? ' go' : ''}`} style={{ '--fx': MOVE_TYPES[beat.r.moveType]?.color || EFFECT_COLOR[beat.r.effect] }}><small>{fighters[beat.r.by].name}</small><strong>{beat.r.ability}</strong></div>}
           {beat?.r?.traits?.map((tr, k) => <div key={`tr-${pos.i}-${tr.by}-${k}`} className={`bout-ability s${tr.by}`} data-test="bout-trait-pop"><small>{fighters[tr.by]?.name}</small><strong>⚡ {tr.name}</strong></div>)}
           {beat?.r.critical && landed && <strong key={`c${pos.i}`} className="bout-stamp crit">CRITICAL!</strong>}
           {pos.phase === 'finish' && <strong className="bout-stamp end">{jarred ? 'CAUGHT!' : plan.ending === 'forfeit' ? 'TOWEL!' : plan.ending === 'ko' ? 'K.O.' : 'TIME!'}</strong>}

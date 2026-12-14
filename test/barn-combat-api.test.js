@@ -7,7 +7,7 @@ import { createApp } from '../server/app.js';
 import { Barn, BOUT_WIN_XP, BOUT_XP, CHALLENGE_OPEN_MS, FIGHT_LOG, rivalBusyMessage, HEESHEE_NO_BATTLE } from '../server/barn.js';
 import { Store } from '../server/store.js';
 import { ROSTER, xpFor } from '../server/engine/creatures.js';
-import { riskFor, fightXp } from '../server/engine/bug-combat.js';
+import { riskFor, fightXp, NORMALS } from '../server/engine/bug-combat.js';
 // a winner gets BOUT_XP and a bonus by the line, scaled by the level it beat; anyone else gets BOUT_XP, less the higher its own level
 const earned = ({ lastBout: b }) => fightXp({ won: b.result === 'won', base: BOUT_XP, bonus: BOUT_WIN_XP, odds: b.line, level: b.levelBefore, foeLevel: b.them.level });
 /** What the line asks `player` to put up to join the only open bout. */
@@ -83,7 +83,7 @@ test('battle settings require authentication and can change only the caller\'s b
   const beforeOther = structuredClone(barn.doc.pens[other.id]);
   const save = await owner.api('PATCH', '/api/barn/battle', settings);
   assert.equal(save.status, 200, JSON.stringify(save.body));
-  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', moves: ['basic', 'technique', 'coverage'], specials: ['technique', 'coverage'] }, 'left alone, a level 6 bug carries all unlocked moves in its ring deck');
+  assert.deepEqual(save.body.pen.battle, { stance: 'aggressive', moves: ['basic', 'technique', 'coverage', 'normal'], specials: ['technique', 'coverage', 'normal'] }, 'left alone, a level 6 bug carries all unlocked moves in its ring deck');
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
   assert.equal((await owner.api('PATCH', '/api/barn/battle', { ...settings, playerId: other.id })).status, 400);
   assert.deepEqual(barn.doc.pens[other.id], beforeOther);
@@ -460,13 +460,14 @@ test('legacy creatures retain earned abilities and saved identity, XP, records a
     for (const key of Object.keys(old)) assert.deepEqual(pen[key], old[key], `${id}: ${key}`);
     const count = id === '1' ? 1 : id === '3' ? 2 : 3;
     assert.equal(pen.legacyAbilities, count);
-    assert.equal(barn.view(id).pen.abilities.filter(move => move.unlocked).length, Math.max(count, 2), 'nothing learned is lost, and every bug now starts with its strike and technique');
+    assert.equal(barn.view(id).pen.abilities.filter(move => move.unlocked).length, Math.max(count, 2) + (NORMALS[ROSTER[0].id][1] <= Number(id) ? 1 : 0), 'nothing learned is lost, and every bug now starts with its strike and technique');
   }
   assert.deepEqual(new Barn({ store, now: () => now }).doc, barn.doc, 'migration is idempotent');
   barn.layEgg('new');
   const later = new Barn({ store, now: () => now + 1, incubateMs: 1, eggInt: () => 0 });
   const newborn = later.view('new').pen;
-  assert.equal(newborn.level, 1); assert.deepEqual(newborn.abilities.filter(move => move.unlocked).map(move => move.id), ['basic', 'technique'], 'a newborn knows its strike and its technique');
+  const expectNewborn = ['basic', 'technique', ...(NORMALS[newborn.species]?.[1] <= 1 ? ['normal'] : [])];
+  assert.equal(newborn.level, 1); assert.deepEqual(newborn.abilities.filter(move => move.unlocked).map(move => move.id), expectNewborn, 'a newborn knows its unlocked level-1 moves');
   assert.equal(later.doc.pens.new.legacyAbilities, undefined);
 });
 
