@@ -1,6 +1,10 @@
-import { distance, nearestGround, blocked, inCamp, randomStream } from './land.js';
+import { distance, nearestGround, blocked, inCamp, randomStream, region, clearLine, deepWater } from './land.js';
 import { species } from './catalog.js';
 import {
+  clues,
+  noteTypes,
+  noteReward,
+  studyTicks,
   signsNeeded,
   trailSize,
   price,
@@ -43,7 +47,53 @@ export function spots(area, rng, min = 78) {
 // A numbered sign belongs to one species and one personal notebook. Caching
 // the terrain probes here keeps them off the 10 Hz snapshot path.
 const routes = new Map();
-export function nextSign(h) {
+const kinds = Object.keys(clues);
+const bearing = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
+
+// One optional, local lead per census request. The sign stays put as the
+// animal wanders. A new spawn has a new home and invalidates old waypoints.
+const leads = new WeakMap();
+function censusSign(h, p, wilds) {
+  if (!p || !wilds || (!h.pin && (p.haul.length || balance(h, p) >= price(h, 'hallucinochrysa')))) return;
+  const id = requestedTag(h);
+  if (!id || h.lead === id || (h.pin && h.pin !== id)) return;
+  const w = wilds.find((a) => a.home && !a.hidden && !a.owner && a.species === id);
+  if (!w) return;
+  const n = h.census || 0,
+    area = species[id].area;
+  const home = w.home;
+  if (!leads.has(home)) {
+    let spot = home;
+    for (let j = 0; j < 16; j++) {
+      const a = Math.atan2(-home.z, -home.x) + j * 2.4;
+      const x = home.x + 28 * Math.cos(a),
+        z = home.z + 28 * Math.sin(a);
+      if (region(x, z) === area && !inCamp({ x, z }) && !blocked(x, z) && clearLine(home, { x, z })) {
+        spot = { x, z };
+        break;
+      }
+    }
+    leads.set(home, { x: spot.x, z: spot.z, yaw: bearing(spot, home) });
+  }
+  return {
+    ...leads.get(home),
+    id: 'lead-' + n + '-' + w.id,
+    area,
+    kind: 'sign',
+    speciesId: id,
+    clue: kinds[n % kinds.length],
+    census: true,
+  };
+}
+export function nextSign(h, p, wilds, sea = 0) {
+  const sign = routeSign(h, p, wilds);
+  // Wash clues onto a reachable bank without moving the cached route.
+  if (!sign || !deepWater(sign.x, sign.z, sea)) return sign;
+  return { ...sign, ...nearestGround(sign.x, sign.z, sea) };
+}
+function routeSign(h, p, wilds) {
+  if (h.route != null) return;
+  if (!h.pin || !species[h.pin]?.rank) return censusSign(h, p, wilds);
   const id = h.pin;
   if (!id || !Object.hasOwn(species, id)) return;
   const i = trailSize(h, id);
@@ -58,14 +108,17 @@ export function nextSign(h) {
         point = spots(area, rng);
         if (path.every((a) => distance(point, a) > 62) && (!j || distance(point, path[j - 1]) < 425)) break;
       }
-      path.push({ ...point, id: 'sign-' + id + '-' + j, speciesId: id, area, kind: 'sign' });
+      const prev = path.at(-1);
+      if (prev) prev.yaw = bearing(prev, point);
+      const clue = j === signsNeeded(id) - 1 ? 'nest' : kinds[j % 4];
+      path.push({ ...point, id: 'sign-' + id + '-' + j, speciesId: id, area, kind: 'sign', clue, yaw: 0 });
     }
     routes.set(id, path);
   }
   return routes.get(id)[i];
 }
 
-export function guideFor(h, p, wilds, sites, supplies, time) {
+export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
   const closest = (list) => list.reduce((best, n) => (!best || distance(n, p) < distance(best, p) ? n : best), null);
   const area = h.route;
   if (area != null) {
@@ -74,7 +127,7 @@ export function guideFor(h, p, wilds, sites, supplies, time) {
       if (card) return { ...card, label: 'Timecard' };
     }
     if (!h.samples.includes(area) && !p.samples?.includes(area)) {
-      const sample = closest(supplies[area].filter((n) => !(n.until > time)));
+      const sample = closest(supplies[area].filter((n) => !(n.until > time) && !deepWater(n.x, n.z, sea)));
       if (sample) return { id: sample.id, x: sample.x, z: sample.z, label: 'Sample' };
     }
     if (!localTag(h, area)) {
@@ -89,12 +142,12 @@ export function guideFor(h, p, wilds, sites, supplies, time) {
         )
       );
       if (!w) return null;
-      return wildGuide(w, 'Tag a local');
+      return wildGuide(w, 'Tag a local', false, sea);
     }
     return { x: 0, z: 0, label: 'File at camp' };
   }
-  const sign = nextSign(h);
-  if (sign) return { ...sign, label: 'Trail sign' };
+  const sign = nextSign(h, p, wilds, sea);
+  if (sign) return { ...sign, label: clues[sign.clue] };
   if (!h.pin && p.haul.length) return null;
   const study = !h.pin && balance(h, p) < price(h, 'hallucinochrysa');
   const request = study && requestedTag(h);
@@ -109,16 +162,21 @@ export function guideFor(h, p, wilds, sites, supplies, time) {
           : null;
     if (goal) return { x: goal.x, z: goal.z, label: goal.kind === 'card' ? 'Timecard' : 'New region' };
   }
-  const choices = wilds.filter((w) => w.home && !w.hidden && (h.pin ? w.species === h.pin : !species[w.species].rank));
-  const wanted = request && closest(choices.filter((w) => w.species === request && !w.owner));
+  // The guide points to a hunt the miner can start. Rivals remain visible
+  // in the field for players who deliberately choose to contest a claim.
+  const choices = wilds.filter(
+    (w) => w.home && !w.hidden && !w.owner && (h.pin ? w.species === h.pin : !species[w.species].rank)
+  );
+  const wanted = (request || (h.pin && h.pin === h.lead)) && choices.find((w) => w.species === (request || h.pin));
   const untapped = study && closest(choices.filter((w) => !h.tagged.includes(w.species)));
   const w = (first && !h.tagged.length && choices.find((a) => a.boot)) || wanted || untapped || closest(choices);
   if (!w) return null;
-  return wildGuide(w, w === wanted ? 'Tag +' + censusReward : w.boot ? 'Boot' : 'Tracks');
+  return wildGuide(w, w === wanted ? 'Tag +' + censusReward : w.boot ? 'Boot' : 'Tracks', !!wanted, sea);
 }
-function wildGuide(w, label) {
+function wildGuide(w, label, search, sea) {
   // Rare tracks point to a search area. The last stretch needs eyes or a partner scan.
-  const point = species[w.species].rank ? nearestGround(60 * Math.round(w.x / 60), 60 * Math.round(w.z / 60)) : w;
+  const point =
+    species[w.species].rank || search ? nearestGround(60 * Math.round(w.x / 60), 60 * Math.round(w.z / 60), sea) : w;
   return {
     x: point.x,
     z: point.z,
@@ -127,11 +185,57 @@ function wildGuide(w, label) {
   };
 }
 
+// Research survives a failed trip. The charge for it travels in the pack.
+export function record(p, h, id, behavior) {
+  if (!Object.hasOwn(noteTypes, behavior) || !Object.hasOwn(species, id)) return false;
+  const notes = ((h.notes ??= {})[id] ??= []);
+  if (notes.includes(behavior)) return false;
+  notes.push(behavior);
+  if (!h.seen.includes(id)) h.seen.push(id);
+  evidence(p, noteReward);
+  return true;
+}
+
+export function observe(p, h, wilds, sea) {
+  const last = p.observation;
+  p.observation = null;
+  if (!p.sneaking || p.speed > 0.3 || p.safe || !p.partner.hp || p.hunt || p.target || p.duel) return;
+  let target,
+    range = 18;
+  for (const w of wilds) {
+    if (
+      !w.home ||
+      w.hidden ||
+      w.owner ||
+      !w.hp ||
+      w.altitude > 0.15 ||
+      (w.behavior !== 'feed' && w.behavior !== 'sleep') ||
+      (species[w.species].rank === 3 && !h.tuned) ||
+      h.notes?.[w.species]?.includes(w.behavior)
+    )
+      continue;
+    const d = distance(p, w);
+    if (d > range || (w.x - p.x) * Math.sin(p.yaw) + (p.z - w.z) * Math.cos(p.yaw) < d * 0.5 || !clearLine(p, w, sea))
+      continue;
+    target = w;
+    range = d;
+  }
+  if (!target) return;
+  const { id, behavior, species: sp } = target;
+  const ticks = last?.id === id && last.behavior === behavior ? last.ticks + 1 : 1;
+  if (ticks < studyTicks) {
+    p.observation = { id, behavior, ticks };
+    return;
+  }
+  if (record(p, h, sp, behavior))
+    return species[sp].name + ' · ' + noteTypes[behavior] + ' +' + noteReward + ' · See Log';
+}
+
 // A new discovery or a useful field action keeps the partner on a fresh scent
-// for the next twelve stretches of active fieldwork. Repeating a packet adds
+// for the next four stretches of active fieldwork. Repeating a packet adds
 // nothing. Loose charge must cross the same camp line as the rest of the haul.
 export function evidence(p, bonus = 0) {
-  p.fresh = 12;
+  p.fresh = 4;
   p.charge = (p.charge || 0) + bonus;
 }
 // A specimen can be released. The report needs its identification, the
@@ -157,7 +261,7 @@ export function survey(p) {
   const activeHunt = p.hunt && (p.dodge || p.partner.guard || p.partner.skill || p.partner.attack);
   if (!activeHunt && !(p.speed >= 1)) return;
   work.seconds++;
-  if (work.seconds < 12) return;
+  if (work.seconds < 36) return;
   work.seconds = 0;
   if (!activeHunt && distance(work, p) < 17) return;
   work.x = p.x;

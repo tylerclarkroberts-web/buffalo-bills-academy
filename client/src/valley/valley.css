@@ -125,6 +125,7 @@
   border-radius: 5px;
   padding: 4px;
 }
+.ev button[aria-pressed='true'] kbd,
 .ev-bright kbd {
   color: inherit;
   border-color: #20261465;
@@ -160,6 +161,19 @@
 .ev nav,
 .ev-actions {
   right: max(var(--pad), env(safe-area-inset-right));
+}
+.ev .ev-warning {
+  color: #ffd078;
+  font-weight: bold;
+}
+.ev-forecast {
+  border-left: 3px solid #6fd7c3;
+  padding-left: 12px;
+  margin-bottom: 16px;
+}
+.ev-forecast > * {
+  display: block;
+  margin: 4px 0;
 }
 .ev-compass > button {
   padding: 0;
@@ -713,6 +727,7 @@
 }
 
 .ev .ev-guide {
+  white-space: normal;
   position: absolute;
   top: calc(max(var(--pad), env(safe-area-inset-top)) + clamp(108px, 9vw, 130px));
   left: max(var(--pad), env(safe-area-inset-left));
@@ -722,7 +737,7 @@
   padding: 6px 10px;
   min-height: 40px;
 }
-.ev-guide span {
+.ev-guide span:first-child {
   font-size: 1.25em;
 }
 .ev-guide kbd {
@@ -773,6 +788,16 @@
 .ev-entry b {
   color: var(--brass);
 }
+.ev-notes span {
+  display: block;
+  color: #85efc8;
+}
+.ev-bait > div:first-child {
+  flex-basis: 210px;
+}
+.ev-bait small {
+  overflow-wrap: anywhere;
+}
 .ev-entry button {
   min-height: 42px;
 }
@@ -791,12 +816,31 @@
 }
 @media (max-width: 680px) {
   .ev .ev-guide {
-    top: 220px;
+    top: 230px;
     max-width: 43%;
     font-size: 12px;
   }
 }
+/* Keep the sight line from the crouched miner to a feeding animal clear. */
+@media (max-width: 680px) and (min-height: 521px) {
+  .ev .ev-guide.ev-side {
+    top: max(230px, 46%);
+    width: 44px;
+    min-height: 44px;
+  }
+  .ev-guide.ev-side .ev-guide-label {
+    display: none;
+  }
+}
 @media (max-height: 520px) {
+  .ev .ev-watching {
+    top: calc(max(var(--pad), env(safe-area-inset-top)) + 54px);
+    width: min(32vw, 225px);
+    right: max(var(--pad), env(safe-area-inset-right));
+    left: auto;
+    transform: none;
+    padding: 5px 8px;
+  }
   .ev .ev-guide {
     top: 100px;
     left: calc(max(var(--pad), env(safe-area-inset-left)) + 151px);
@@ -804,4 +848,93 @@
     font-size: 11px;
     padding: 5px;
   }
+}
+
+.ev-chart {
+  cursor: crosshair;
+}
+.ev-settings label {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  max-width: 25rem;
+  min-height: 44px;
+  text-transform: capitalize;
+}
+.ev-settings input,
+.ev-settings select {
+  accent-color: var(--brass);
+}
+.ev-settings input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  touch-action: pan-y;
+}
+.ev-settings output {
+  min-width: 4em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ev-settings select {
+  padding: 8px;
+  background: #143732;
+  color: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.ev-settings input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+}
+.ev-pulse.ev-large {
+  height: 24px;
+  border: solid 1px var(--paper);
+}
+.ev-pulse.ev-large i {
+  background: #1e785d;
+  border-inline: 2px dashed #fff;
+}
+.ev-pulse.ev-large[data-open='true'] i {
+  background: #ffca46;
+  border-inline-style: solid;
+}
+.ev-pulse span {
+  position: absolute;
+  left: 5px;
+  line-height: 21px;
+  color: #fff;
+  font-size: 12px;
+  z-index: 1;
+  text-shadow: 0 1px 3px black;
+}
+.ev-homecoming {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  position: absolute;
+  text-align: center;
+  width: 100%;
+  padding: 14px;
+  bottom: 0;
+  z-index: 4;
+  background: linear-gradient(transparent, #0a2324ed 26%);
+  pointer-events: none;
+  color: var(--paper);
+  text-shadow: 0 2px 4px #000;
+}
+.ev-homecoming small {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.ev-homecoming strong {
+  color: var(--brass);
+  font:
+    bold clamp(22px, 4vw, 42px) Georgia,
+    serif;
+}
+.ev-homecoming button {
+  pointer-events: auto;
+}
+.ev:has(.ev-homecoming) > :is(.ev-status, .ev-guide, .ev-target, .ev-toast, .ev-hint, .ev-actions, .ev-stick, .ev-run) {
+  visibility: hidden;
 }

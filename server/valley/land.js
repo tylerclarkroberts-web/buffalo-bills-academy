@@ -5,15 +5,17 @@ export const LIMIT = 700;
 export const region = (x, z) =>
   (x > 0 ? 1 : 0) + (z < 0 ? 2 : 0) + (Math.max(Math.abs(x), Math.abs(z)) > CORE_LIMIT ? 4 : 0);
 export const regions = [
-  'Boot Marsh', 'Amberwood', 'The Dead Sea', 'Red Spillway',
+  'Boot Marsh', 'Amberwood', 'The Dead Sea', 'Red Gorge',
   'Fern Hollow', 'Glasswood', 'Salt Flats', 'Cinder Ridge',
 ];
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const inCamp = (p) => Math.hypot(p.x, p.z) <= 68;
-export const plots = Array.from({ length: 8 }, (_, i) => ({
-  x: Math.round(49 * Math.sin((i * Math.PI) / 4)),
-  z: Math.round(49 * Math.cos((i * Math.PI) / 4)),
-}));
+// The tram needs a 4 m aisle. Preserve every saved 28 m square lot intact
+// between the rails, the arrival plaza and the camp boundary (radius 68).
+export const plots = [
+  [16, 35], [46, 16], [46, -16], [16, -35],
+  [-16, -35], [-46, -16], [-46, 16], [-16, 35],
+].map(([x, z]) => ({ x, z }));
 export function randomStream(seed) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -220,9 +222,15 @@ export function height(x, z) {
     : a * (1 - dz) + b * dx + vertex(i, j + 1) * (dz - dx);
 }
 
-export const waterDepth = (x, z) => max(0, -height(x, z));
-export const pond = (x, z) => height(x, z) < 0;
-export const deepWater = (x, z) => height(x, z) < -MAX_WADE;
+// The two connected western basins amplify the tide. Inland channels
+// rise less so ordinary gravel fords stay open even during an eclipse.
+// The surface vertex shader uses the same smoothstep on its 2 m grid.
+export const tidalScale = (x, z) => 0.34 + 0.66 * fade(35, 108, min(-x, -z));
+export const waterLevel = (x, z, sea = 0) => sea * tidalScale(x, z);
+export const waterDepth = (x, z, sea) => max(0, waterLevel(x, z, sea) - height(x, z));
+export const pond = (x, z, sea) => height(x, z) < waterLevel(x, z, sea);
+export const deepWater = (x, z, sea) => waterDepth(x, z, sea) > MAX_WADE;
+export const surface = (x, z, sea) => max(waterLevel(x, z, sea), height(x, z));
 export const trees = [],
   rocks = [];
 const cells = new Map(),
@@ -254,12 +262,12 @@ for (let i = 0; i < 10400; i++) {
   const size = 0.74 + fringe() * 1.36;
   if (max(abs(x), abs(z)) > CORE_LIMIT + 3) obstacle(x, z, tree, size);
 }
-export function blocked(x, z) {
+export function blocked(x, z, flying = false, sea = 0) {
   if (
     !Number.isFinite(x) ||
     !Number.isFinite(z) ||
     max(abs(x), abs(z)) > LIMIT ||
-    deepWater(x, z) ||
+    (!flying && deepWater(x, z, sea)) ||
     (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
   )
     return true;
@@ -271,25 +279,25 @@ export function blocked(x, z) {
     }
   return false;
 }
-export function clearLine(a, b) {
+export function clearLine(a, b, sea = 0) {
   const n = Math.ceil(distance(a, b) / 0.6);
-  for (let i = 1; i < n; i++) if (blocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n)) return false;
+  for (let i = 1; i < n; i++) if (blocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, false, sea)) return false;
   return true;
 }
 
 // Snap old saves or wildlife destinations onto a nearby bank. Only run the
 // spiral for points blocked by a trunk, rock or the deeper part of a channel.
-export function nearestGround(x, z) {
+export function nearestGround(x, z, sea = 0) {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return { x: 0, z: 8 };
   x = min(LIMIT, max(-LIMIT, x));
   z = min(LIMIT, max(-LIMIT, z));
-  if (!blocked(x, z)) return { x, z };
+  if (!blocked(x, z, false, sea)) return { x, z };
   for (let i = 1; i <= 256; i++) {
     const angle = i * 2.39996323,
       r = i * 0.42;
     const a = x + cos(angle) * r,
       b = z + sin(angle) * r;
-    if (!blocked(a, b)) return { x: a, z: b };
+    if (!blocked(a, b, false, sea)) return { x: a, z: b };
   }
   return { x: 0, z: 8 };
 }

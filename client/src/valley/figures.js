@@ -490,15 +490,22 @@ function fossilBody(id, f, root, leg, parts, palette) {
   return head;
 }
 
-function boot(f, x, y, z, s) {
-  f.oval(x, y, z + 0.12 * s, 0.36 * s, 0.16 * s, 0.64 * s, 0x342620);
-  f.oval(x, y + 0.13 * s, z + 0.18 * s, 0.34 * s, 0.24 * s, 0.58 * s, 0xcd8231);
-  f.rod([x, y + 0.09 * s, z - 0.13 * s], [x, y + 0.83 * s, z - 0.13 * s], 0.29 * s, 0.37 * s, 0xb35e26, 9);
-  for (let j = 0; j < 3; j++) {
-    f.box(x, y + (0.34 + j * 0.14) * s, z + 0.2 * s, 0.39 * s, 0.045 * s, 0.08 * s, ivory, j % 2 ? 0.18 : -0.18);
+// A curled, dead frond. From camp it looks uncannily like a work boot.
+function curledFern(f, y) {
+  f.oval(0, y + 0.16, 0.11, 0.46, 0.32, 0.88, 0xc37121, 8, 5);
+  f.rod([0, y + 0.13, -0.34], [0, y + 1.18, -0.44], 0.42, 0.48, 0xb94f16, 8);
+  f.oval(0, y + 1.17, -0.44, 0.49, 0.16, 0.49, 0xe99d2b);
+  f.oval(0, y + 1.23, -0.44, 0.36, 0.13, 0.35, 0x603d22);
+  for (const s of sides) {
+    for (let i = 0; i < 4; i++) {
+      const z = 0.73 - 0.27 * i;
+      f.rod([0, y + 0.41, z], [s * (0.37 + i * 0.067), y + 0.35, z - 0.26], 0.109, 0, 0xfec446);
+    }
+    for (let i = 0; i < 3; i++) {
+      const h = y + 0.68 + 0.22 * i;
+      f.rod([s * 0.21, h, -0.12], [s * (0.72 - i * 0.1), h + 0.39, -0.48], 0.14, 0, i ? 0xb4bd32 : 0x658836);
+    }
   }
-  f.oval(x, y + 0.81 * s, z - 0.13 * s, 0.39 * s, 0.1 * s, 0.39 * s, gold);
-  f.oval(x, y + 0.84 * s, z - 0.13 * s, 0.3 * s, 0.09 * s, 0.3 * s, 0x3d2317);
 }
 
 // In rig space the substrate is y=0. The scene already tilts the whole rig to
@@ -554,6 +561,7 @@ export function makeBug(data, wild = false) {
   const variety = evo === 1 ? style.variety : null;
   const [ink, dusk, main, light, accent] = style.bugskin?.pal || shiftPal(shiny ? shinyPal(base, id) : base, variety);
   const color = new T.Color(main).lerp(new T.Color(light), 0.19);
+  if (data.specimen?.tint) color.offsetHSL(data.specimen.tint * 0.013, 0.015, data.specimen.tint * 0.012);
   const f = new Facets(),
     legs = [],
     wings = [],
@@ -563,7 +571,9 @@ export function makeBug(data, wild = false) {
     feelers = [];
   const fossil = fossilShape[id];
   const is = (...kinds) => kinds.includes(kind);
+  const beetle = id === 'darwinylus';
   const flyer =
+    beetle ||
     fossil?.flies ||
     ['kalligramma', 'titanomyrma', 'meganeura', 'megachile', 'ampulex'].includes(id) ||
     is('dragonfly', 'lacewing', 'moth', 'cicada', 'lanternfly', 'caddisfly', 'queen-ant');
@@ -683,8 +693,28 @@ export function makeBug(data, wild = false) {
     const back = ant ? -0.69 : -0.37;
     f.oval(0, h, back, abdomen, bulge, length, ant ? dusk : main, 12, 7);
     for (const s of sides) {
+      if (beetle) {
+        // The pollen travels on the hard front covers. A separate pair of
+        // pleated hindwings unfolds from under them on the first upstroke.
+        const base = [s * 0.18, h + 0.2, 0.06];
+        wings.push({ bone: f.joint(...base, root), s, membrane: true });
+        blade(f, base, [s * 1.63, h + 0.24, -0.46], [0.09 * s, 0, 0.38], [0, 0.1, 0], ivory, light, dusk);
+        wings.push({ bone: f.joint(s * 0.21, h + 0.23, 0.13, root), s, cover: true });
+        for (let j = 0; j < 6; j++)
+          f.oval(
+            s * (j % 2 ? 0.34 : 0.11),
+            h + 0.39 - 0.08 * (j % 2),
+            back + (j - 2.5) * 0.154,
+            0.075,
+            0.07,
+            0.075,
+            gold,
+            6,
+            4
+          );
+      }
       f.oval(s * abdomen * 0.42, h + bulge * 0.37, back, abdomen * 0.57, bulge * 0.7, length * 0.98, color, 9, 5);
-      const stripe = look.bands || look.stripe || variety?.pat === 'stripes' || id === 'darwinylus';
+      const stripe = look.bands || look.stripe || variety?.pat === 'stripes' || beetle;
       if (stripe) f.oval(s * abdomen * 0.46, h + bulge, back, 0.073, 0.04, length * 0.77, accent, 7, 3);
       else
         for (let j = -1; j <= 1; j++) {
@@ -810,13 +840,9 @@ export function makeBug(data, wild = false) {
     }
     if (data.boot) {
       luggage = f.joint(0, y + 0.68, -0.16, root);
-      boot(f, 0, y + 0.68, -0.16, 1.43);
+      curledFern(f, y + 0.68);
       f.bind(root);
     }
-  }
-  if (id === 'darwinylus') {
-    for (let i = 0; i < 12; i++)
-      f.oval(sin(i * 0.69) * 0.44, y + 0.31, -0.38 + cos(i * 0.69) * 0.48, 0.078, 0.069, 0.075, gold, 6, 4);
   }
   if (scorpion || spider || sea) {
     const tail = f.joint(0, y, -0.67, root);
@@ -852,7 +878,7 @@ export function makeBug(data, wild = false) {
     }
     if (sea) f.oval(0, y + 0.09, -1.71, 0.3, 0.054, 0.44, light);
   }
-  if (flyer && !fossil)
+  if (flyer && !beetle && !fossil)
     for (const s of sides) {
       for (const j of [-1, 1]) {
         const bone = f.joint(s * 0.13, y + 0.21, 0.13 * j, root);
@@ -875,38 +901,23 @@ export function makeBug(data, wild = false) {
       }
     }
   f.bind(root);
-  const hands = [];
+  const pupils = [];
   if (id === 'secondhand' || parasite) {
+    // An eyespot on each side of the dorsal crest. Its pupil ticks in time.
     const h = y + (parasite ? 1.38 : 0.75),
-      radius = parasite ? 0.65 : 0.46;
-    f.oval(0, h, -0.38, radius, radius, 0.17, gold, 16, 8);
+      r = parasite ? 0.65 : 0.46;
+    f.oval(0, h, -0.38, r, r * 1.17, 0.22, dusk, 11, 5);
     for (const s of sides) {
-      const z = -0.38 + s * 0.15;
-      f.oval(0, h, z, radius * 0.84, radius * 0.84, 0.065, ivory, 16, 8);
-      for (let j = 0; j < 12; j++) {
-        const angle = (j * PI) / 6;
-        f.box(
-          sin(angle) * radius * 0.71,
-          h + cos(angle) * radius * 0.71,
-          z + s * 0.046,
-          0.035,
-          0.063,
-          0.031,
-          ink,
-          -angle
-        );
+      const z = -0.38 + s * 0.18;
+      f.oval(0, h, z, r * 0.76, r * 0.87, 0.12, parasite ? gold : 0xa57dff, 12, 5);
+      for (let j = 0; j < 9; j++) {
+        const a = (j * PI * 2) / 9;
+        f.oval(sin(a) * r * 0.76, h + cos(a) * r * 0.88, z, 0.054, 0.074, 0.049, accent, 5, 3);
       }
-      for (const k of sides) {
-        if (k > 0) hands.push({ bone: f.joint(0, h, z + s * 0.08, root), s });
-        f.rod(
-          [0, h, z + s * 0.08],
-          [radius * 0.39 * k, h + radius * (k > 0 ? 0.45 : 0.22), z + s * 0.08],
-          0.03,
-          0.01,
-          ink
-        );
-        f.bind(root);
-      }
+      pupils.push({ bone: f.joint(0, h, z + s * 0.12, root), s });
+      f.oval(0, h + r * 0.17, z + s * 0.09, 0.18 * r, 0.49 * r, 0.08, ink, 7, 4);
+      f.oval(0, h + r * 0.39, z + s * 0.16, 0.055, 0.06, 0.044, ivory, 5, 3);
+      f.bind(root);
     }
   }
   const wheels = [];
@@ -973,22 +984,41 @@ export function makeBug(data, wild = false) {
     f.oval(0, headY + 0.24, nose + face, 0.098, 0.098, 0.098, glint);
   }
 
+  const mark = data.specimen?.mark;
+  if (mark) {
+    f.bind(head);
+    const line = mark === 'Old scar';
+    for (const side of [-1, 1]) {
+      if (line && side === -1) continue;
+      for (let i = -1; i <= 1; i++) {
+        const dx = line ? 0.36 + i * 0.16 : 0.38 + i * 0.2;
+        const dy = line ? 0.24 + i * 0.29 : 0.64 - i * 0.09;
+        f.oval(side * dx * face, headY + dy * face, nose + face * Math.sqrt(1 - dx*dx - dy*dy),
+          face * 0.12, face * (line ? 0.22 : 0.12), face * 0.14,
+          line ? 0x753e2e : mark === 'Copper brow' ? 0xf99348 : 0xfff1c7, 6, 3);
+      }
+    }
+  }
   const mesh = f.rig();
-  const scale = wild ? fossil?.scale || scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81;
+  const scale = (wild ? fossil?.scale || scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81) * ((data.specimen?.scale || 100) / 100) * (data.exhibit ? 0.73 : 1);
   mesh.scale.setScalar(scale);
-  const lift = rotor ? 0.28 : variety?.base ? 0 : flyer ? 0.87 : swimmer ? 0.32 : 0;
+  // Only static exhibits and older snapshots use a local hover. Live bugs
+  // travel in world metres, independently of how large their mesh is.
+  const lift = rotor ? 0.28 : variety?.base || beetle ? 0 : flyer ? 0.87 : swimmer ? 0.32 : 0;
   mesh.geometry.computeBoundingBox();
   const bounds = mesh.geometry.boundingBox;
-  const height = (bounds.max.y + lift) * scale;
+  const height = (bounds.max.y + (Number.isFinite(data.altitude) ? 0 : lift)) * scale;
   // Let long-bodied encounters be selected along the trunk as well as the head.
   const radius = scale * (fossil ? min(1.38, max(1, (bounds.max.z - bounds.min.z) / 3.45)) : 1);
   const offset = [...String(data.id || id)].reduce((v, c) => (v * 31 + c.charCodeAt(0)) % 1009, 0) * 0.031;
   const stride = many ? 0.61 : eight || stick ? 1.36 : hopper ? 1.54 : ant ? 0.87 : 1.05;
-  const cadence = broadWing ? 11.5 : id === 'cascoplecia' ? 34 : id === 'mazothairos' ? 17 : 23;
+  const cadence = broadWing ? 11.5 : id === 'cascoplecia' ? 34 : id === 'mazothairos' ? 17 : beetle ? 29 : 23;
   let gait = offset % 1,
     flight = offset,
     swimPhase = offset,
     liftNow = lift,
+    bank = 0,
+    pitch = 0,
     previousAttack = 0,
     attack = 0;
   return {
@@ -998,14 +1028,21 @@ export function makeBug(data, wild = false) {
     shiny,
     airborne: !!(flyer || rotor),
     swimmer,
-    pose(t, dt, speed, state, reduced) {
+    span: flyer ? bounds.max.x * scale : 0,
+    pose(t, dt, speed, state, reduced, altitude = state.altitude) {
       t += offset;
-      const asleep = state.behavior === 'sleep' || state.hp === 0;
-      const feeding = state.behavior === 'feed';
+      const flying = flyer && !variety?.base && Number.isFinite(altitude);
+      const settled = !flying || altitude < 0.1;
+      const asleep = (settled && state.behavior === 'sleep') || state.hp === 0;
+      const feeding = settled && state.behavior === 'feed';
       const grazing = feeding || state.behavior === 'graze';
-      const fleeing = state.behavior === 'flee';
+      const fleeing = state.behavior === 'flee' || state.behavior === 'scatter';
+      const stalking = state.behavior === 'stalk' || state.behavior === 'chase';
+      const defending = state.behavior === 'defend' || state.behavior === 'spar';
+      const alert = defending || state.behavior === 'alert';
+      const lured = state.behavior === 'lured' || state.behavior === 'scavenge';
       const still = reduced || asleep;
-      const braced = state.guard > 0 || state.ready > 0;
+      const braced = state.guard > 0 || state.ready > 0 || state.behavior === 'shelter';
       const hit = max(0, min(1, (state.hurt || 0) * 4));
       // A partner's attack timer includes its 150 ms wind-up. Wild damage,
       // conversely, starts when wind reaches one and the timer is issued.
@@ -1015,7 +1052,7 @@ export function makeBug(data, wild = false) {
       const wind = state.swing ? 0.88 : state.wind || 0;
       const strike = state.swing ? 0 : min(1, attack / (wild ? 0.36 : 0.2)) ** 2;
       const lunge = (reduced ? 0.43 : 1) * (strike * (clawed ? 0.32 : 0.43) - wind * 0.19);
-      const move = asleep ? 0 : min(1, Math.sqrt(speed));
+      const move = asleep ? 0 : min(1, Math.sqrt(speed)) * (stalking ? 0.74 : 1);
       // A planted tarsus travels backwards by exactly the distance covered.
       // Cap the fastest partner sprints so a gait still reads on a phone.
       if (move) gait = (gait + dt * min(5.4, speed / (scale * stride * move))) % 1;
@@ -1023,21 +1060,28 @@ export function makeBug(data, wild = false) {
       const beat = sin(phase);
       const hop = hopper && !still && !variety?.base ? 0.41 * move * max(0, beat) : 0;
       const aloft = feeding || asleep ? 0 : lift;
-      liftNow = reduced ? aloft : liftNow + (aloft - liftNow) * (1 - Math.exp(-dt * 7));
-      // The last beats slow into a fold as the legs reach down to land.
-      const open = lift > 0 ? liftNow / lift : 0;
+      liftNow = flying ? 0 : reduced ? aloft : liftNow + (aloft - liftNow) * (1 - Math.exp(-dt * 7));
+      // Leave the wings extended until the feet reach the ground. Bank into
+      // a turn and raise the nose as the flight path steepens on a climb.
+      const open = flying ? min(1, max(0, altitude) / 0.45) : lift > 0 ? liftNow / lift : 0;
+      const airborne = flying && !still ? min(1, max(0, altitude - 0.36) / 1.44) : 0;
+      const ease = airborne ? 1 - Math.exp(-dt * 13) : 1;
+      if (airborne) {
+        bank += (max(-0.78, min(0.78, state.bank || 0)) * airborne - bank) * ease;
+        pitch += (-Math.atan2(state.climb || 0, max(4, speed)) * 0.58 * airborne - pitch) * ease;
+      } else bank = pitch = 0;
       if (rotor && !reduced) rotor.rotation.y = t * 12;
       for (const wheel of wheels) wheel.rotation.x = phase;
       const dip = grazing ? (feeding ? 0.41 : 0.14) + (still ? 0 : 0.13 * sin(t * 6)) : 0;
       const breath = still ? 0 : sin(t * (many ? 1.9 : 2.76) + 0.37 * sin(t)) * (flyer ? 0.016 + 0.069 * open : 0.016);
-      const turn = still ? 0 : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
+      const turn = still || stalking || alert ? 0 : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
       const weave = still ? 0 : beat * move * (eight ? 0.064 : many ? 0.018 : 0.035);
       if (luggage) {
-        // The loose boot lags the lacewing's stride and tips forward when it stops to feed.
+        // The frond lags the lacewing's stride and tips forward when it stops to feed.
         luggage.rotation.z = still ? 0 : move * 0.14 * sin(phase - 0.84) + 0.041 * turn;
         luggage.rotation.x = dip * 0.28 - lunge * 0.68 + (still ? 0 : move * 0.074 * cos(phase * 2));
       }
-      for (const { bone, s } of hands) {
+      for (const { bone, s } of pupils) {
         // The Second Hand runs backwards. The Union Tick stops for lunch.
         const ticks = parasite && feeding ? 0 : Math.floor(t * 2) % 12;
         bone.rotation.z = still ? 0 : s * (parasite ? -1 : 1) * ((ticks * PI) / 6 + wind * PI);
@@ -1047,17 +1091,25 @@ export function makeBug(data, wild = false) {
         (asleep ? y * 0.76 + liftNow : y + liftNow + hop) +
         breath +
         (still ? 0 : move * 0.023 * cos(phase * 2)) -
-        y * (braced ? 0.24 : wind * 0.14) +
+        y * (braced ? 0.24 : stalking ? 0.23 : defending ? 0.14 : wind * 0.14) +
         (flyer ? open * (wind * 0.27 - strike * 0.29) : 0);
       root.position.z = lunge - hit * 0.12;
       root.rotation.x =
-        (many ? 0.36 : 1) * (strike * 0.14 - wind * 0.17 + dip * 0.18) + (flyer ? move * 0.16 : fleeing ? 0.07 : 0);
+        (many ? 0.36 : 1) * (strike * 0.14 - wind * 0.17 + dip * 0.18) +
+        (flyer ? move * (flying ? airborne : open) * 0.16 + pitch : fleeing ? 0.07 : 0);
       root.rotation.y = weave * (eight ? -1.24 : 0.69);
       root.rotation.z =
-        state.hp === 0 ? 1.32 : hit * 0.18 + weave + (flyer && !still ? 0.12 * open * sin(t * 2.12) : 0);
+        state.hp === 0 ? 1.32 : hit * 0.18 + weave + bank + (flyer && !still ? 0.08 * open * sin(t * 2.12) : 0);
       head.rotation.x = dip + (asleep ? 0.4 : braced ? 0.23 : strike * 0.17 - wind * 0.1);
-      head.rotation.y = turn * (mantis ? 0.51 : 0.27) - root.rotation.y;
-      head.rotation.z = turn * 0.11;
+      if (alert) head.rotation.x -= 0.19;
+      if (!still && state.behavior === 'joy') {
+        root.position.y += 0.43 * Math.abs(sin(t * 7));
+        root.rotation.z += 0.19 * sin(t * 7);
+        head.rotation.x -= 0.27;
+      }
+      if (lured) head.rotation.x += 0.21 + (still ? 0 : 0.087 * sin(t * 5.4));
+      head.rotation.y = turn * (mantis ? 0.51 : lured ? 0.11 : 0.27) - root.rotation.y;
+      head.rotation.z = turn * 0.11 - bank * 0.57;
       const blink = still ? 1 : 1 - 0.91 * max(0, 1 - Math.abs((t % 4.7) - 1.4) * 8);
       for (const eye of eyes) eye.scale.y = asleep ? 0.096 : blink;
       if (id === 'mesophyletis') head.rotation.x += wind * 0.59;
@@ -1066,26 +1118,31 @@ export function makeBug(data, wild = false) {
       for (const { bone, s } of feelers) {
         const flick = still ? 0 : sin(t * 7.3 + s) * (0.065 + 0.14 * max(0, sin(t * 1.8 + s)));
         bone.rotation.y = s * (asleep ? -0.32 : wind * 0.23 + flick);
-        bone.rotation.x = asleep ? 0.37 : flick * 0.63 - dip;
+        bone.rotation.x = asleep ? 0.37 : flick * (lured ? 1.39 : 0.63) - dip - (alert ? 0.31 : 0);
       }
-      flight = (flight + dt * cadence * (1 + 0.24 * move + 0.44 * wind)) % (2 * PI);
-      for (const { bone, s, lag = 0, folded, fork } of wings) {
-        if (fork) {
+      const glide = max(0, min(1, pitch * 2.6));
+      flight = (flight + dt * cadence * (1 + 0.24 * move + 0.44 * wind - pitch)) % (2 * PI);
+      for (const { bone, s, lag = 0, folded, fork, cover, membrane } of wings) {
+        if (cover) {
+          const spread = min(1, open * 1.65);
+          bone.rotation.set(0.89 * spread, -s * 0.71 * spread, s * 0.19 * spread);
+        } else if (fork) {
           bone.rotation.x = strike * 1.67 - wind * 0.34 + hop * 4;
         } else if (folded) {
           const strum = id === 'archaboilus' ? 0.08 + wind * 0.16 : 0.03;
           bone.rotation.z = s * (wind * 0.38 + (still ? 0 : sin(t * 13 + s) * (strum + move * 0.07)));
         } else {
-          const wave = still ? 0 : sin(flight - lag);
+          const wave = still ? 0 : sin(flight - lag) * (1 - glide * 0.81);
           const beatSize = broadWing ? 0.82 : id === 'cascoplecia' ? 0.39 : 0.62;
-          bone.rotation.z = s * (0.12 + open * (0.29 + wave * beatSize + wind * 0.21));
+          if (membrane) bone.scale.setScalar(max(0.001, (open - 0.27) / 0.73));
+          bone.rotation.z = s * (0.12 + open * (0.29 + wave * beatSize + wind * 0.21 - glide * 0.22));
           bone.rotation.y = s * (0.96 * (1 - open) + open * (0.17 * move + wave * 0.11));
-          bone.rotation.x = still ? 0 : open * 0.23 * cos(flight - lag);
+          bone.rotation.x = still ? 0 : open * (0.23 - glide * 0.19) * cos(flight - lag);
         }
       }
       for (const { bone, s } of jaws) {
         const chew = still ? 0 : grazing ? 0.21 * sin(t * 12) : 0.046 * sin(t * 3 + s);
-        bone.rotation.y = s * (wind * 0.5 - strike * 0.37 + chew - (braced ? 0.23 : 0));
+        bone.rotation.y = s * (wind * 0.5 - strike * 0.37 + chew - (braced ? 0.23 : 0) + (defending ? 0.29 : 0));
         bone.rotation.x = clawed ? -wind * 0.42 + strike * 0.27 - (braced ? 0.58 : 0) : 0.58 * chew;
       }
       if (swimmer) swimPhase = (swimPhase + dt * (3.7 + move * 1.6)) % (2 * PI);
@@ -1103,6 +1160,13 @@ export function makeBug(data, wild = false) {
       bodyInverse.copy(root.quaternion).invert();
       for (const leg of legs) {
         const step = (gait + leg.offset) % 1;
+        if (flying && altitude > 0 && !asleep) {
+          // The legs trail behind the thorax, extending smoothly to plant on approach.
+          const tuck = min(1, altitude / 1.1);
+          leg.upper.rotation.set(0, leg.s * 0.53 * tuck, leg.s * 0.49 * tuck);
+          leg.lower.rotation.set(0.24 * tuck, 0, -leg.s * 1.15 * tuck);
+          continue;
+        }
         if (liftNow > 0.08 || asleep) {
           leg.upper.rotation.set(0, leg.s * 0.19 * move, leg.s * (asleep ? 0.41 : 0.28 + 0.17 * move));
           leg.lower.rotation.set(0, 0, -leg.s * (0.63 + 0.15 * move));
@@ -1117,7 +1181,7 @@ export function makeBug(data, wild = false) {
           leg,
           reach * stride * move + push + lunge * 0.56,
           lift + hop * (leg.long ? 0.65 : 1.13),
-          (braced ? 0.08 : 0) + lift * 0.28
+          (braced || defending ? 0.08 : 0) + lift * 0.28
         );
       }
       mesh.material.emissive.setRGB(
@@ -1183,11 +1247,15 @@ export function makeMiner(id) {
   let phase = 0,
     activity = 0,
     sprint = 0,
+    sneak = 0,
+    seated = 0,
+    wave = 0,
     dip = 0;
   return {
     mesh,
     height: 2,
     radius: 0.6,
+    pack,
     // Add the arrival pose after the neutral stance. Opposing ankle rotations
     // keep the boots level as the weight comes down on bent knees.
     land(brace, crouch, look) {
@@ -1210,31 +1278,44 @@ export function makeMiner(id) {
       // a neutral planted pose even when the last packet was halfway through a step.
       const ease = 1 - Math.exp(-15 * dt);
       activity += (min(1, speed / 2.3) - activity) * ease;
-      sprint += ((state.running ? 1 : 0) - sprint) * ease;
+      sprint += ((state.running && !state.sneaking ? 1 : 0) - sprint) * ease;
+      sneak += ((state.sneaking ? 1 : 0) - sneak) * (reduced ? 1 : ease);
       dip += ((state.dodge > 0 ? 1 : 0) - dip) * ease;
+      seated += ((state.gesture === 'sit' ? 1 : 0) - seated) * (reduced ? 1 : ease * 0.56);
+      wave += ((state.gesture === 'wave' ? 1 : 0) - wave) * (reduced ? 1 : ease);
       const wade = min(1, depth / 0.62);
-      phase = (phase + dt * min(15.6, (speed * PI) / stepLength({ depth, running: state.running }))) % (2 * PI);
+      // Keep the helmet up in a ford. A dodge takes over the leg bend.
+      const crouch = sneak * (1 - dip) * (1 - wade * 0.31);
+      const step = stepLength({ depth, running: state.running, sneaking: state.sneaking });
+      phase = (phase + dt * min(15.6, (speed * PI) / step)) % (2 * PI);
       const stride = activity * (1 - 0.62 * dip);
-      const twist = cos(phase) * stride;
-      const strideLength = 0.292 + 0.096 * sprint - 0.087 * wade;
-      const drop = stride * (0.019 + strideLength * strideLength * 0.76 * cos(phase) ** 2) + dip * 0.19;
+      const twist = cos(phase) * stride * (1 - 0.44 * sneak);
+      const strideLength = 0.292 + 0.096 * sprint - 0.087 * wade - 0.064 * sneak;
+      const bob = stride * (0.019 + strideLength * strideLength * 0.76 * cos(phase) ** 2);
+      const drop = bob * (1 - 0.62 * sneak) + dip * 0.19 + 0.222 * crouch;
       const breath = reduced ? 0 : 0.008 * sin(t * 2.62);
-      root.position.y = 0.906 - drop;
+      root.position.y = 0.906 - drop - seated * 0.64;
       root.position.x = (reduced ? 0 : 0.037) * sin(phase) * stride;
       root.rotation.y = -0.135 * twist;
       torso.position.y = 0.03 + breath;
       torso.rotation.x =
-        0.055 * activity + 0.24 * sprint + 0.64 * dip + 0.22 * slope * activity + (state.partner?.hp === 0 ? 0.1 : 0);
+        0.055 * activity +
+        0.24 * sprint +
+        0.64 * dip +
+        0.22 * slope * activity +
+        0.47 * crouch +
+        (state.partner?.hp === 0 ? 0.1 : 0);
       torso.rotation.z = reduced ? 0 : -0.051 * stride * sin(phase);
       torso.rotation.y = 0.29 * twist;
-      pack.position.y = 0.38 + (reduced ? 0 : 0.028 * sin(phase * 2 - 0.8) * stride);
+      pack.position.y = 0.38 + (reduced ? 0 : 0.028 * sin(phase * 2 - 0.8) * stride * (1 - 0.75 * sneak));
       neck.rotation.x = -torso.rotation.x * 0.81;
       neck.rotation.y = -0.14 * twist + (reduced ? 0 : 0.12 * (1 - activity) * sin(t * 1.7));
       for (const { s, hip, knee, ankle, arm, elbow } of limbs) {
         const a = phase + (s < 0 ? PI : 0);
         const swing = max(0, -sin(a));
-        const fore = stride * strideLength * cos(a) - 0.12 * sprint * swing;
-        const lift = stride * (0.115 + 0.19 * sprint + 0.17 * wade) * swing;
+        // Stagger the boots at rest and roll the leading foot down gently.
+        const fore = stride * strideLength * cos(a) - 0.12 * sprint * swing + 0.107 * s * crouch * (1 - activity);
+        const lift = stride * (0.115 + 0.19 * sprint + 0.17 * wade - 0.049 * crouch) * swing;
         // Two-link leg solve. The boot levels out on contact, rolls off the
         // toe, then clears the river surface or rising ground on the return.
         const down = max(0.25, 0.709 - drop - lift - fore * slope);
@@ -1243,10 +1324,24 @@ export function makeMiner(id) {
         const thigh = -Math.atan2(fore, down) - Math.atan2(0.33 * sin(bend), 0.38 + 0.33 * cos(bend));
         hip.rotation.x = thigh;
         knee.rotation.x = bend;
-        ankle.rotation.x = -thigh - bend + swing * stride * (0.38 + 0.57 * sprint) - Math.atan(slope);
-        arm.rotation.x = cos(a) * stride * (0.48 + 0.28 * sprint) + 0.16 * sprint - 0.31 * dip;
-        arm.rotation.z = s * (0.053 + 0.17 * wade * activity + 0.2 * dip);
-        elbow.rotation.x = -0.09 * activity - 0.64 * sprint - 0.32 * dip - 0.12 * stride * cos(a);
+        ankle.rotation.x = -thigh - bend + swing * stride * (0.38 + 0.57 * sprint - 0.24 * sneak) - Math.atan(slope);
+        arm.rotation.x =
+          cos(a) * stride * (0.48 + 0.28 * sprint - 0.23 * sneak) +
+          0.16 * sprint -
+          0.31 * dip -
+          (0.49 + 0.16 * s) * crouch;
+        arm.rotation.z = s * (0.053 + 0.17 * wade * activity + 0.2 * dip + 0.22 * crouch);
+        elbow.rotation.x = -0.09 * activity - 0.64 * sprint - 0.32 * dip - 0.12 * stride * cos(a) - 0.44 * crouch;
+        // Sit with boots forward and forearms resting on the knees.
+        hip.rotation.x -= 1.92 * seated;
+        knee.rotation.x += 0.98 * seated;
+        ankle.rotation.x += 0.28 * seated;
+        arm.rotation.x -= 0.71 * seated;
+        elbow.rotation.x -= 0.42 * seated;
+        if (s > 0) {
+          arm.rotation.z += 2.34 * wave;
+          elbow.rotation.z = wave * (0.56 + (reduced ? 0 : 0.49 * sin(t * 10)));
+        }
       }
       mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);
     },

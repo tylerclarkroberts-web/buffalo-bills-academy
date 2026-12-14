@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newWorld, World } from '../server/valley/world.js';
 import { capacity, conditions, available, species, materials, missing } from '../server/valley/catalog.js';
-import { firstJar, price, balance } from '../server/valley/research.js';
+import { firstJar, price, balance, signReward } from '../server/valley/research.js';
 import { blocked, clearLine, inCamp, region, distance, rocks, MAX_WADE, deepWater, waterDepth } from '../server/valley/land.js';
 
 function fixture() {
@@ -190,7 +190,7 @@ test('an uncommon hunt needs three personal trail signs, a counterattack and two
   const wild = w.wilds.find((v) => v.species === 'pulmonoscorpius');
   const id = wild.species;
   Object.assign(h, { tier: 2, book: ['hallucinochrysa', 'isotelus', 'darwinylus'] });
-  h.charge = price(h, id) - 9;
+  h.charge = price(h, id) - 3 * signReward;
   w.action(p, { act: 'pin', species: id });
   opening(wild);
   act('capture', wild.id);
@@ -215,7 +215,7 @@ test('an uncommon hunt needs three personal trail signs, a counterattack and two
     act('use', sign.id);
     act('use', sign.id);
     assert.equal(h.trails[id], i);
-    assert.equal(p.charge, i * 3);
+    assert.equal(p.charge, i * signReward);
   }
   assert.equal(signs.size, 3);
   assert.equal(w.snapshot(p).guide.species, id);

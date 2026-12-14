@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 import { firstJar } from '../server/valley/research.js';
+import { caseFiles } from '../server/valley/mystery.js';
 import { home } from '../server/valley/world.js';
 
 const { chromium } = createRequire(
@@ -16,7 +17,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'early-shift-'));
 const out = process.env.OUT;
 if (out) fs.mkdirSync(out, { recursive: true });
 // Hold the lighting near midmorning while keeping real elapsed time for collisions.
-const morning = 1020000 - (Date.now() % 2400000);
+let morning = 1020000 - (Date.now() % 2400000);
 const app = createApp({
   now: () => Date.now() + morning,
   dataDir,
@@ -98,6 +99,19 @@ async function play(width, height) {
       await expectField('Rejoin');
       assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
     }
+    await click('[aria-label="Map"]');
+    await click('.ev-chart');
+    await until(() => world.profile(p()).waypoint, 'custom map marker');
+    await click('button:has-text("Clear marker")');
+    await until(() => !world.profile(p()).waypoint, 'clear marker');
+    await click('[aria-label="Close"]');
+    await click('[data-act=menu]');
+    await page.locator('.ev-settings select').selectOption('low');
+    await page.locator('.ev-settings input[type="range"]').first().fill('30');
+    await page.waitForSelector('.ev-settings output:has-text("30%")');
+    await shot('options');
+    await page.locator('.ev-settings select').selectOption('auto');
+    await click('[aria-label="Close"]');
     const before = { x: p().x, z: p().z, run: p().run };
     await click('[data-act=menu]');
     await click('[data-test=arrival-replay]');
@@ -232,7 +246,7 @@ async function play(width, height) {
       });
       world.spawn(w);
       Object.assign(p(), { x: -14, z: -73, hp: 100, vx: 0, vz: 0 });
-      await sleep(420);
+      await page.waitForSelector('[data-act=main]:enabled:has-text("Engage")');
       await page.keyboard.press('e');
       await until(() => p()?.hunt === w.id, 'reclaim boot');
       await page.keyboard.press('q');
@@ -253,7 +267,16 @@ async function play(width, height) {
       await until(() => p().safe, 'bank haul');
       await page.keyboard.up('s');
       assert.ok(barn.bugs(id).some((b) => b.species === 'hallucinochrysa'));
+      await page.waitForSelector('.ev-homecoming');
+      await sleep(500);
       await shot('deposit');
+      await click('.ev-homecoming button');
+      await page.waitForSelector('.ev-status');
+      await click('[data-act=camp]');
+      await page.waitForSelector('.ev-page:has-text("Last deposit")');
+      await click('button:has-text("Amber"):not([disabled])');
+      await until(() => world.profile(p()).canvas === 1, 'first canvas');
+      await click('[aria-label="Close"]');
       // Stage an unthreatened approach to the real ford and run until water slows us.
       Object.assign(p(), { x: 3, z: -103, vx: 0, vz: 0 });
       await sleep(600);
@@ -289,7 +312,7 @@ async function play(width, height) {
     await page.waitForSelector('[data-act=guide]:has-text("Timecard")');
     await click('[data-act=journal]');
     await click('[data-pin=mazothairos]');
-    await page.waitForSelector('[data-act=guide]:has-text("Trail sign")');
+    await page.waitForSelector('[data-act=guide]:has-text("Footprints")');
     await click('[data-act=guide]');
     const sign = world.snapshot(p()).guide;
     assert.equal(sign.area, 4);
@@ -299,12 +322,148 @@ async function play(width, height) {
     await shot('trail');
     await click('[data-act=main]');
     await until(() => world.profile(p()).trails.mazothairos === 1, 'first trail sign');
+
+    // Use dry ground away from spawns so a wild strike can't dismiss the bait kit.
+    Object.assign(p(), { x: 0, z: 94, vx: 0, vz: 0, dodge: 0 });
+    Object.assign(p().partner, { x: 1, z: 94 });
+    assert.ok(!p().safe && p().partner.hp > 0 && !p().sneaking);
+    if (phone) await click('[data-act=sneak]');
+    else await page.keyboard.press('h');
+    await until(() => p()?.sneaking === true, 'sneak in the field');
+
+    const openBait = async () => {
+      if (phone) await click('[data-act=bait]');
+      else await page.keyboard.press('l');
+      await page.waitForSelector('[data-bait=sap]');
+    };
+    const recipes = ['sap', 'pollen', 'brine'];
+    await openBait();
+    assert.equal(await page.locator('[data-bait]').count(), recipes.length);
+    for (const bait of recipes) {
+      assert.ok(await page.locator('[data-bait=' + bait + ']').isDisabled(), bait + ' needs field materials');
+    }
+    if (phone) await click('[aria-label="Close"]');
+    else await page.keyboard.press('Escape');
+    await page.waitForSelector('.ev-overlay', { state: 'detached' });
+
+    // Face the camp road and stage a daytime tube fly 13 m down the slope.
+    // Phase four gives it time to cross the view before its next natural meal.
+    await click('[data-act=home]');
+    await until(() => Math.abs(p().yaw) < 0.01, 'face camp');
+    const guest = world.wilds.find((a) => a.id === 'jeholopsyche-1');
+    world.spawn(guest);
+    const start = { x: -2, z: 81 };
+    Object.assign(guest, {
+      ...start,
+      home: start,
+      yaw: 2.5,
+      dest: { x: 4, z: 89 },
+      wanderAt: world.t + 10,
+      rhythm: 72 - (world.t % 64),
+    });
+    await until(() => {
+      const flying = world.snapshot(p()).wilds.find((a) => a.id === guest.id);
+      return (
+        flying?.inspectable &&
+        !flying.owner &&
+        flying.altitude > 2 &&
+        Math.hypot(flying.x - start.x, flying.z - start.z) > 0.5
+      );
+    }, 'free flight above 2 m');
+    const inspectFly = '.ev-target:has-text("Tube fly") [data-act=inspect]';
+    await page.waitForSelector(inspectFly);
+    await shot('flight');
+    if (phone) await click(inspectFly);
+    else await page.keyboard.press('i');
+    await page.waitForSelector('[data-test=fact-card][data-species=jeholopsyche]');
+    await until(() => world.profile(p()).seen.includes(guest.species), 'inspect a flying bug');
+    await click('[data-test=fact-close]');
+    await page.waitForSelector('[data-test=fact-card]', { state: 'detached' });
+
+    Object.assign(p().items, { wood: 2, resin: 2, fiber: 2, stone: 2 });
+    await openBait();
+    for (const bait of recipes) await page.waitForSelector('[data-bait=' + bait + ']:enabled');
+    await shot('bait');
+    await click('[data-bait=pollen]');
+    await until(() => p()?.lure?.bait === 'pollen' && p().lure.until > world.t, 'active pollen bait');
+    assert.deepEqual(p().items, { wood: 1, resin: 1, fiber: 2, stone: 2 });
+    await page.waitForSelector('.ev-overlay', { state: 'detached' });
+    await page.waitForSelector('.ev-toast:has-text("Bait set")');
+    await shot('bait-field');
+
+    // Back away from the dish. The same live fly must descend and feed on its own.
+    p().z = 104;
+    await until(
+      () => guest.behavior === 'feed' && guest.altitude < 0.1 && Math.hypot(guest.x, guest.z - 94) <= 1.5,
+      'fly lands at the pollen'
+    );
+    await page.waitForSelector('.ev-target:has-text("Studying")', { timeout: 12000 });
+    await shot('study');
+    await until(() => world.profile(p()).notes?.[guest.species]?.includes('feed'), 'study at bait');
+    world.spawn(guest);
+
     Object.assign(p(), { x: 0, z: 8 });
     await until(() => p().safe, 'home with research');
     await click('[data-act=journal]');
     await click('[data-pin=mazothairos]');
     await until(() => !world.profile(p()).pin, 'clear trail');
     assert.equal(world.profile(p()).trails.mazothairos, 1);
+    await page.waitForSelector('.ev-overlay', { state: 'detached' });
+    await click('[data-act=journal]');
+    await click('[data-act=casefile]');
+    await until(() => world.profile(p()).followCase, 'radio tracking');
+    const cart = caseFiles[0];
+    // A wildlife attack intentionally cuts the radio feed short. Keep this
+    // shot quiet so we can test the skip controls on all three viewports.
+    for (const w of world.wilds) if (Math.hypot(w.x - cart.x, w.z - cart.z) < 38) w.cooldown = world.t + 10;
+    Object.assign(p(), { x: cart.x, z: cart.z + 2, dodge: 0 });
+    await page.waitForSelector('[data-act=main]:has-text("Inspect")');
+    await page.waitForSelector('text=Time echo');
+    await sleep(350);
+    await shot('signal');
+    await click('[data-act=main]');
+    await page.waitForSelector('.ev-case-caption');
+    await sleep(520);
+    await shot('inspector');
+    assert.ok(await page.locator('.ev-case-caption').isVisible());
+    if (phone) await click('[data-act=skip-case]');
+    else await page.keyboard.press('Escape');
+    await page.waitForSelector('.ev-case-caption', { state: 'detached' });
+    assert.equal(world.profile(p()).dossier, 1);
+    Object.assign(p(), { x: -12, z: 13 });
+    world.profile(p()).stock.resin = 1;
+    await page.waitForSelector('[data-act=main]:has-text("Cook")');
+    await click('[data-act=main]');
+    await click('[data-act=cook]');
+    await until(() => p().meal > world.t, 'cookfire');
+    await click('[aria-label="Close"]');
+    Object.assign(p(), { x: 0, z: 8 });
+    // Advance the shared clock at camp. Exercise the same chart and HUD
+    // through a coastal surge, its ebb, and ashfall on both inputs.
+    const advance = (second) => {
+      const local = (Date.now() + morning) % 2400000;
+      morning += (2400000 + second * 1000 - local) % 2400000;
+    };
+    advance(1160);
+    await page.waitForSelector('.ev-compass .ev-warning:has-text("Flood")');
+    await click('[aria-label="Map"]');
+    await page.waitForSelector('.ev-forecast:has-text("Seek high ground")');
+    advance(1280);
+    await page.waitForSelector('.ev-forecast:has-text("Western channels")');
+    const coast = () => page.locator('.ev-chart image').getAttribute('href');
+    const flood = await coast();
+    await shot('flood-map');
+    advance(1425);
+    await page.waitForSelector('.ev-forecast:has-text("pulled back")');
+    assert.notEqual(await coast(), flood, 'chart follows the changing tide');
+    await click('[aria-label="Close"]');
+    await page.waitForSelector('.ev-compass:has-text("Great ebb")');
+    await shot('eclipse');
+    advance(1860);
+    await page.waitForSelector('.ev-compass:has-text("Ashfall")');
+    await shot('ashfall');
+    advance(1020);
+    await page.waitForSelector('.ev-compass:has-text("clear")');
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
     await page.waitForSelector('[data-test=mine-valley-shortcut]');
@@ -343,9 +502,24 @@ async function playRivals() {
   const a = await client('Agnes', false),
     b = await client('Otis', true);
   try {
+    await b.press('[data-act=menu]');
+    await b.press('[data-act=wave]');
+    await until(() => b.p.gesture === 'wave', 'greet miner');
+    await a.press('[data-act=menu]');
+    await a.press('[data-act=sit]');
+    await until(() => a.p.gesture === 'sit', 'sit at camp');
+    const site = world.snapshot(a.p).plots.find((o) => o.id === a.p.id);
+    Object.assign(b.p, { x: site.x, z: site.z - 3 });
+    await b.press('[data-act=main]:has-text("Visit")');
+    await b.page.waitForSelector('.ev-page:has-text("Agnes")');
+    assert.equal(await b.page.locator('[data-act=sift]').count(), 0);
+    if (out) await b.page.screenshot({ path: path.join(out, 'visit.png') });
+    await b.press('[aria-label="Close"]');
+    Object.assign(b.p, { x: -2, z: 8 });
     await a.press('[data-act=main]:has-text("Challenge")');
     await b.press('.ev-invite button:has-text("Accept")');
     await until(() => a.p.duel && b.p.duel, 'consensual duel');
+    await until(() => !a.p.gesture && !b.p.gesture, 'duel interrupts camp gestures');
     await b.press('[data-act=yield]');
     await until(() => !a.p.duel && !b.p.duel, 'yield');
     const w = world.wilds.find((o) => o.boot);

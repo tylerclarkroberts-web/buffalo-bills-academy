@@ -1,23 +1,26 @@
 import * as T from 'three';
-import { height, blocked, deepWater } from '../../../server/valley/land.js';
+import { height, blocked, deepWater, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
 import { makeLandscape } from './landscape.js';
 import { makeArrival } from './arrival.js';
+import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
+import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
 
 const { abs, atan2, cos, exp, hypot, max, min, PI, sin } = Math;
 const V = T.Vector3;
-const floor = (x, z) => max(0, height(x, z));
 const angle = (a) => atan2(sin(a), cos(a));
 const distance = (a, b) => hypot(a.x - b.x, a.z - b.z);
+const scentColors = { pollen: 0xffeb62, sap: 0xff983d, brine: 0x87ffff };
 const warnColors = {
   cloud: 0xff7419,
   flash: 0xe75dff,
   venom: 0xe341a3,
   pull: 0xe9511d,
   rush: 0xff4434,
+  leap: 0xff5b15,
   drain: 0xdc2349,
   rewind: 0xac63ff,
 };
@@ -57,7 +60,7 @@ function cutaway(scene, miner) {
 
 // Ground indicators follow hills and shallow water. During wind-up the outside
 // edge is always the actual hit radius, the inner sweep shows time remaining.
-function indicators(scene) {
+function indicators(scene, floor) {
   const pool = [];
   let count = 0;
   function ring(x, z, radius, thickness, color, opacity = 1) {
@@ -145,7 +148,7 @@ function fieldJar(scene) {
   };
 }
 
-function effects(scene) {
+function effects(scene, floor) {
   const total = 192,
     dot = new T.Object3D(),
     color = new T.Color();
@@ -154,7 +157,8 @@ function effects(scene) {
   pieces.count = 0;
   scene.add(pieces);
   const live = Array.from({ length: total }, () => ({ pos: new V(), vel: new V(), left: 0 }));
-  let cursor = 0;
+  let cursor = 0,
+    n = 0;
   return {
     burst(p, count, tint, rise = 3.5, splash = false) {
       for (let i = 0; i < count; i++) {
@@ -168,10 +172,24 @@ function effects(scene) {
         part.tint = i % 4 ? tint : 0xffffd8;
       }
     },
+    // A few drifting grains over the dish, sharing the existing particle draw.
+    scent(node, time) {
+      const y = floor(node.x, node.z);
+      for (let j = 0; j < 5 && n < total; j++) {
+        const age = (time * 0.49 + j / 5) % 1;
+        const a = j * 2.4 + node.x + age * 1.3;
+        dot.position.set(node.x + 0.39 * sin(a), y + 0.73 + age * 1.19, node.z + 0.39 * cos(a));
+        dot.rotation.set(0, a, 0.2 * sin(a));
+        dot.scale.set(0.063, 0.102, 0.063).multiplyScalar(sin(age * PI));
+        dot.updateMatrix();
+        pieces.setMatrixAt(n, dot.matrix);
+        pieces.setColorAt(n++, color.setHex(scentColors[node.bait] || 0xffeb62));
+      }
+    },
     tick(dt, reduced) {
-      let n = 0;
       for (const p of live) {
         if ((p.left -= dt) <= 0 || reduced) continue;
+        if (n >= total) continue;
         p.vel.y -= 13 * dt;
         p.pos.addScaledVector(p.vel, dt);
         dot.position.copy(p.pos);
@@ -186,6 +204,7 @@ function effects(scene) {
         pieces.instanceMatrix.needsUpdate = true;
         pieces.instanceColor.needsUpdate = true;
       }
+      n = 0;
     },
   };
 }
@@ -195,10 +214,14 @@ export function createScene(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.08, 760);
+  let sea = 0;
+  const floor = (x, z) => surface(x, z, sea);
   const land = makeLandscape(scene),
     camp = makeCamp(scene),
-    marks = indicators(scene),
-    fx = effects(scene);
+    mystery = makeMystery(scene),
+    marks = indicators(scene, floor),
+    fx = effects(scene, floor),
+    encounters = makeEncounters(scene, floor, marks, fx);
   const actors = new Map(),
     targets = new Map(),
     carryCatch = fieldJar(scene);
@@ -236,6 +259,7 @@ export function createScene(canvas) {
     minerPoint = new V();
   let arrival;
   let combatView = 0,
+    flightView = 0,
     eyeLevel = null,
     sprintView = 0;
   const wakes = [];
@@ -252,7 +276,9 @@ export function createScene(canvas) {
     time = 0,
     elapsed = 0,
     frames = 0,
-    low = small;
+    low = small,
+    quality,
+    boomLength;
   let width = 0,
     tall = 0,
     scale = small ? 0.96 : min(devicePixelRatio, 1.32);
@@ -275,6 +301,9 @@ export function createScene(canvas) {
       p.style?.botched,
       p.style?.variety?.seed,
       p.style?.bugskin?.id,
+      p.specimen?.scale,
+      p.specimen?.mark,
+      p.specimen?.tint,
     ].join('/');
     let a = actors.get(p.id);
     if (!a || a.key !== key) {
@@ -304,14 +333,18 @@ export function createScene(canvas) {
     const heading = miner ? (p.heading ?? p.yaw) : p.yaw;
     if (p !== a.sample) {
       a.sample = p;
-      a.left = distance(point, p) > 6 ? 0 : 0.105;
+      // Interpolate the actual world elevation with X/Z at packet cadence.
+      // New arrivals and teleports appear at their correct height immediately.
+      a.left = !a.frame || distance(point, p) > 6 ? 0 : 0.105;
+      const aloft = a.airborne || p.aim?.move === 'leap';
+      a.y = aloft && !carrier && Number.isFinite(p.altitude) ? floor(p.x, p.z) + p.altitude : null;
       a.x = p.x;
       a.z = p.z;
       if (self && p.speed > 0 && !p.dodge) {
         const lead = Math.min(0.52, p.speed * 0.05);
         const x = p.x + sin(heading) * lead,
           z = p.z - cos(heading) * lead;
-        if (!blocked(x, z)) {
+        if (!blocked(x, z, false, sea)) {
           a.x = x;
           a.z = z;
         }
@@ -323,29 +356,33 @@ export function createScene(canvas) {
       dz = (a.z - point.z) * amount;
     point.x += dx;
     point.z += dz;
-    if (miner && deepWater(point.x, point.z)) point.set(p.x, 0, p.z);
+    if (miner && deepWater(point.x, point.z, sea)) point.set(p.x, 0, p.z);
     const bed = height(point.x, point.z),
-      depth = max(0, -bed);
-    point.y = miner
-      ? bed
-      : kind === 'display'
-        ? max(0, bed) + 0.17
-        : a.airborne
-          ? max(0, bed)
-          : max(a.swimmer ? -0.35 : -0.23, bed);
+      level = waterLevel(point.x, point.z, sea),
+      depth = max(0, level - bed);
+    const surface = max(level, bed);
+    if (a.y != null) point.y = max(surface, point.y + (a.y - point.y) * amount);
+    else if (miner) point.y = bed;
+    else if (kind === 'display') point.y = surface + 0.17;
+    else point.y = a.airborne ? surface : max(level - (a.swimmer ? 0.35 : 0.23), bed);
+    const altitude = a.y != null ? point.y - surface : 0;
     a.mesh.rotation.y += angle(PI - (heading || 0) - a.mesh.rotation.y) * (1 - exp(-dt * (miner ? 14 : 9)));
     const direction = a.mesh.rotation.y;
     const rise =
       height(point.x + 0.33 * sin(direction), point.z + 0.33 * cos(direction)) -
       height(point.x - 0.33 * sin(direction), point.z - 0.33 * cos(direction));
     const slope = min(0.54, max(-0.54, rise / 0.66));
-    if (!miner && !a.airborne && !carrier)
-      a.mesh.rotation.x += (-Math.atan(slope) * (depth > 0.2 ? 0.15 : 1) - a.mesh.rotation.x) * (1 - exp(-10 * dt));
+    if (!miner && !carrier) {
+      const grounded = a.airborne ? (a.y == null ? 0 : max(0, 1 - altitude * 2)) : 1;
+      const tilt = -Math.atan(slope) * (depth > 0.2 ? 0.15 : 1) * grounded;
+      a.mesh.rotation.x += (tilt - a.mesh.rotation.x) * (1 - exp(-10 * dt));
+    }
     const rate = min(18, hypot(dx, dz) / dt);
     a.velocity += (rate - a.velocity) * (1 - exp(-dt * 16));
     a.frame = frame;
     a.mesh.scale.setScalar(a.size);
-    a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, slope, depth);
+    if (miner) a.pose(time, dt, a.velocity, p, reduced, slope, depth);
+    else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined);
     const wet = !carrier && !a.airborne && depth > 0.045;
     if (wet && !reduced && (!a.wet || (a.velocity > 1 && a.nextSplash < time))) {
       ripple(point);
@@ -356,17 +393,19 @@ export function createScene(canvas) {
       // A knocked-out partner rides across the pack, never under the miner's boots.
       a.mesh.scale.setScalar(0.39);
       a.mesh.rotation.y = carrier.mesh.rotation.y + PI * 0.48;
-      point.set(0, 1.27, -0.52).applyQuaternion(carrier.mesh.quaternion).add(carrier.mesh.position);
+      carrier.pack.localToWorld(point.set(0, -0.05, -0.27));
       return a;
     }
     if (shadow.count < shadow.instanceMatrix.count) {
       transform.position.copy(point);
-      transform.position.y = bed + 0.052;
+      transform.position.y = (altitude > 0 ? surface : bed) + 0.052;
       // Project the shadow onto both hillside axes, including underfoot in the shallows.
-      const cross = height(point.x + 0.5, point.z) - height(point.x - 0.5, point.z);
-      const forward = height(point.x, point.z + 0.5) - height(point.x, point.z - 0.5);
+      const ground = altitude > 0 ? floor : height;
+      const cross = ground(point.x + 0.5, point.z) - ground(point.x - 0.5, point.z);
+      const forward = ground(point.x, point.z + 0.5) - ground(point.x, point.z - 0.5);
       transform.rotation.set(Math.atan(forward) * -1, 0, Math.atan(cross));
-      transform.scale.set(a.radius * 0.89, 1, a.radius * (kind === 'miner' ? 0.81 : 1.17));
+      const size = a.radius / (1 + altitude * 0.1);
+      transform.scale.set(size * 0.89, 1, size * (kind === 'miner' ? 0.81 : 1.17));
       transform.updateMatrix();
       shadow.setMatrixAt(shadow.count++, transform.matrix);
     }
@@ -383,13 +422,35 @@ export function createScene(canvas) {
     a.ready = p.ready || 0;
     if (p.skill > 0) marks.ring(point.x, point.z, a.radius * 1.42, 0.13, 0xffa928);
     if (p.guard > 0 || p.dodge > 0) marks.ring(point.x, point.z, a.radius * 1.35, 0.15, 0x86ecff);
-    if (!self && kind !== 'display') targets.set(p.id, { point, radius: a.radius, height: a.height, kind });
+    if (!self && kind !== 'display')
+      targets.set(p.id, {
+        point,
+        radius: a.radius,
+        height: a.height,
+        kind,
+        altitude,
+        wingReach: altitude > 0.4 ? a.span * 0.86 : 0,
+      });
     return a;
   }
 
   function draw(s, view, dt) {
     const me = s?.players?.find((p) => p.id === s.me);
     if (!me) return;
+    sea = s.sea || 0;
+    if (quality !== (view.quality || 'auto')) {
+      quality = view.quality || 'auto';
+      low = quality === 'low' || (quality === 'auto' && small);
+      scale =
+        quality === 'low'
+          ? 0.72
+          : quality === 'high'
+            ? min(devicePixelRatio, 1.65)
+            : small
+              ? 0.96
+              : min(devicePixelRatio, 1.32);
+      fit();
+    }
     if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
@@ -412,6 +473,7 @@ export function createScene(canvas) {
       } else if (p.partner.hp > 0) targets.get(p.partner.id).owner = p.id;
     }
     bootPin.visible = beam.visible = false;
+    encounters.begin(s, actors, time, reduced);
     for (const w of s.wilds) {
       if (distance(me, w) > (low ? 72 : 101) && !w.boot && w.id !== target) continue;
       const a = actor(w, 'wild', dt, reduced, false);
@@ -427,32 +489,52 @@ export function createScene(canvas) {
         beam.position.y += top / 2;
         beam.scale.y = top;
       }
-      if (w.aim) {
-        const { x, z, r } = w.aim;
-        const col = warnColors[species[w.species]?.pattern] || 0xff4434;
-        marks.ring(x, z, r, 0.18, col);
-        marks.ring(x, z, r, r, col, 0.16 + w.wind * 0.17);
-        marks.ring(x, z, max(0.17, r * w.wind), 0.1, 0xfff4bb, 0.95);
-      }
+      encounters.draw(w, a, me, time, dt, reduced, warnColors[species[w.species]?.pattern] || 0xff4434);
       if (w.ready || w.exposed > s.time) {
         marks.ring(w.x, w.z, a.radius * 1.45, w.ready ? 0.21 : 0.091, w.ready ? 0x5eff99 : 0x6becfa);
       }
     }
     for (const h of s.plots) {
-      if (h.display)
-        actor({ ...h.display, x: h.x + 3.5, z: h.z, yaw: 0.14, id: 'display:' + h.id }, 'display', dt, reduced, false);
+      if (!h.exhibits?.length || (distance(h, me) > (low ? 48 : 82) && h.id !== me.id)) continue;
+      const pens = h.layout.filter((o) => o.kind === 'pen');
+      h.exhibits.forEach((bug, i) => {
+        const pen = pens[i] || { x: h.x + 3.6, z: h.z + 1.2 };
+        const phase = i * 2.7 + (h.slot || 0) * 1.73 + (reduced ? 0 : time * 0.65);
+        const r = pens.length ? 0.64 : 0.88;
+        actor(
+          {
+            ...bug,
+            exhibit: true,
+            x: pen.x + r * sin(phase),
+            z: pen.z + r * cos(phase),
+            yaw: PI / 2 - phase,
+            id: 'display:' + h.id + ':' + i,
+          },
+          'display',
+          dt,
+          reduced,
+          false
+        );
+      });
     }
     for (const n of s.nodes) {
+      if (n.kind === 'nest') continue;
+      if (n.kind === 'bait') {
+        // A feeding bug should be easy to select, even directly over the dish.
+        if (distance(me, n) < 36) fx.scent(n, reduced ? 0 : time);
+        continue;
+      }
       if (distance(me, n) > (n.kind === 'gate' ? 110 : 71)) continue;
-      const point = new V(n.x, floor(n.x, n.z), n.z);
+      const point = new V(n.x, floor(n.x, n.z), n.kind === 'case' ? n.z - 1.4 : n.z);
       targets.set(n.id, {
         point,
-        radius: n.kind === 'gate' ? 2.8 : 0.89,
-        height: n.kind === 'gate' ? 5.1 : 1.54,
+        radius: n.kind === 'case' ? 1.3 : n.kind === 'gate' ? 2.8 : 0.89,
+        height:
+          n.kind === 'case' ? 2.8 : n.kind === 'gate' ? 5.1 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
         kind: 'node',
       });
       if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign')
-        marks.ring(n.x, n.z, 0.95, 0.09, n.kind !== 'track' ? 0xffdd51 : 0x5dfce1);
+        marks.ring(n.x, n.z, n.kind === 'sign' ? 1.19 : 0.95, 0.09, n.kind !== 'track' ? 0xffdd51 : 0x5dfce1);
     }
     for (let j = wakes.length - 1; j >= 0; j--) {
       const ripple = wakes[j],
@@ -478,12 +560,12 @@ export function createScene(canvas) {
     fx.tick(dt, reduced);
 
     const body = actors.get(me.id).mesh.position;
-    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt);
+    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s);
     if (frame === 1) cutaway(scene, minerPoint);
     minerPoint.copy(body);
     minerPoint.y += 1.02;
     center.copy(body);
-    const aimHeight = body.y + 1.35 + (me.depth || 0) * 0.51;
+    const aimHeight = body.y + 1.35 + (me.depth || 0) * 0.51 - (me.gesture === 'sit' ? 0.58 : 0);
     eyeLevel =
       eyeLevel === null || abs(aimHeight - eyeLevel) > 2.5
         ? aimHeight
@@ -501,6 +583,10 @@ export function createScene(canvas) {
         break;
       }
     }
+    // Retract immediately at the near bank, then ease back out over the water.
+    boomLength =
+      reduced || boomLength == null ? reach : min(reach, boomLength + (reach - boomLength) * (1 - exp(-dt * 7)));
+    reach = boomLength;
     camera.position.copy(center).addScaledVector(axis, reach);
     camera.position.y = max(
       camera.position.y,
@@ -509,10 +595,15 @@ export function createScene(canvas) {
     );
     const look = min(2.2, max(1.31, reach * 0.29));
     // Raise the boom in combat so a target immediately in front stays above the miner's head.
-    const activeFight = focus && focus.kind !== 'node' ? 1 : 0;
+    // Keep the horizon low enough for a high pass, only while looking at
+    // that target. Blend back down with it during a dive or landing.
+    const ahead = focus?.altitude > 0 ? (focus.point.x - body.x) * sin(yaw) - (focus.point.z - body.z) * cos(yaw) : 0;
+    const high = ahead > 0 ? min(1, ahead / 3) * min(1, max(0, focus.altitude - 1) / 4) : 0;
+    const activeFight = focus && focus.kind !== 'node' ? 1 - high : 0;
     combatView += (activeFight - combatView) * (reduced ? 1 : 1 - exp(-dt * 5));
+    flightView += (high - flightView) * (1 - exp(-dt * 5));
     camera.position.y += combatView * max(0, 1.7 - abs(pitch) * 1.91);
-    if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16);
+    if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16) + flightView * 1.46;
     center.x += sin(yaw) * look;
     center.z -= cos(yaw) * look;
     if (preview) {
@@ -540,10 +631,33 @@ export function createScene(canvas) {
         arrival = null;
       }
     }
+    const prize = view.homecoming && actors.get('display:' + me.id + ':0');
+    if (prize && !film) {
+      const arc = 0.52 - view.homecoming * 0.48;
+      prize.mesh.rotation.y = arc - 0.39;
+      center.copy(prize.mesh.position);
+      center.y += prize.height * 0.5;
+      const boom = max(3.8, 3.6 * prize.height, 2.45 / camera.aspect);
+      camera.position.set(
+        center.x + sin(arc) * boom,
+        center.y + boom * (0.35 - view.homecoming * 0.14),
+        center.z + cos(arc) * boom
+      );
+      minerPoint.copy(center);
+      glow.position.copy(center);
+      glow.position.y += 1.4;
+      glow.intensity = 8;
+    }
+    mystery(s, view, dt, camera, center);
+    if (view.discovery) minerPoint.set(0, 10000, 0);
+    const hideActors = !!view.discovery || film?.shot === 'lift';
+    if (hideActors || !shadow.visible) {
+      for (const a of actors.values()) a.mesh.visible = !hideActors;
+      shadow.visible = !hideActors;
+      if (hideActors) bootPin.visible = beam.visible = false;
+    }
     camera.lookAt(center);
     camera.updateMatrixWorld();
-    camp.exposePostcard(renderer);
-    renderer.render(scene, camera);
     elapsed += dt;
     frames++;
     if (elapsed > 2) {
@@ -551,14 +665,17 @@ export function createScene(canvas) {
       canvas.dataset.fps = String(Math.round(fps));
       canvas.dataset.draws = String(renderer.info.render.calls);
       const next = fps < 27 ? max(0.61, scale - 0.12) : fps > 54 ? min(small ? 1.14 : 1.32, scale + 0.07) : scale;
-      low = small || next < 0.85;
-      if (next !== scale) {
+      if (quality === 'auto') low = small || next < 0.85;
+      if (quality === 'auto' && next !== scale) {
         scale = next;
         fit();
       }
       elapsed = 0;
       frames = 0;
     }
+    // Resizing the drawing buffer clears it. Render after adapting the scale.
+    camp.exposePostcard(renderer);
+    renderer.render(scene, camera);
   }
 
   function project(x, y, z) {
@@ -579,7 +696,7 @@ export function createScene(canvas) {
       const center = a.point.clone();
       center.y += a.height * 0.48;
       const reach = ray.ray.origin.distanceTo(center);
-      const radius = max(a.radius, a.height * 0.55, reach * (small ? 0.046 : 0.019));
+      const radius = max(a.radius, a.wingReach || 0, a.height * 0.55, reach * (small ? 0.046 : 0.019));
       if (reach < best && ray.ray.distanceToPoint(center) <= radius) {
         best = reach;
         id = a.owner || key;

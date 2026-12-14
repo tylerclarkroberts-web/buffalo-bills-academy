@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { ROSTER } from '../server/engine/creatures.js';
 import { varietyFor } from '../server/engine/variety.js';
 import { species, furniture } from '../server/valley/catalog.js';
+import { flightProfile } from '../server/valley/flight.js';
 import { plots } from '../server/valley/land.js';
 import { makeBug, makeMiner } from '../client/src/valley/figures.js';
 import { makeLandscape } from '../client/src/valley/landscape.js';
@@ -162,6 +163,57 @@ test('a lacewing settles its wings to feed, takes off, and holds a steady hover 
   disposeTree(rig.mesh);
 });
 
+test('live flyers bank into turns and pitch through dives without doubling the server height', () => {
+  for (const id of Object.keys(species)) {
+    const rig = makeBug({ species: id, altitude: 0 }, true);
+    const { mesh } = rig;
+    assert.equal(rig.airborne, !!flightProfile(id), id);
+    if (rig.airborne) {
+      const body = mesh.skeleton.bones[0];
+      const pose = (altitude, bank, climb, reduced = false) => {
+        for (let i = 0; i < 8; i++) rig.pose(i / 20, 0.05, 5, { hp: 30, altitude, bank, climb }, reduced);
+        mesh.updateMatrixWorld();
+        mesh.skeleton.update();
+        assert.ok(mesh.skeleton.boneMatrices.every(Number.isFinite), id);
+        return body.rotation.clone();
+      };
+      const rest = body.position.y;
+      const up = pose(4, 0.52, 5);
+      assert.ok(up.z > 0.3 && up.x < 0, id + ' climbs right');
+      assert.ok(Math.abs(body.position.y - rest) < 0.15, id + ' leaves elevation to the scene');
+      const down = pose(3, -0.52, -6);
+      assert.ok(down.z < -0.3 && down.x > 0.3, id + ' dives left');
+      assert.deepEqual(pose(4, 0.52, 5, true), pose(3, -0.52, -6, true), id + ' steady under reduced motion');
+      pose(0, 0, 0, true);
+      assert.equal(body.rotation.z, 0, id + ' legs down, bank neutral');
+    }
+    disposeTree(mesh);
+  }
+});
+
+test('pollen beetles lift the hard wing covers before unfolding the beating hindwings', () => {
+  const { mesh, pose } = makeBug({ species: 'darwinylus', altitude: 0 }, true);
+  const thorax = mesh.skeleton.bones[0];
+  const covers = thorax.children.filter((b) => Math.abs(b.userData.pivot.x) === 0.21);
+  const folded = thorax.children.filter((b) => Math.abs(b.userData.pivot.x) === 0.18);
+  assert.equal(covers.length, 2);
+  assert.equal(folded.length, 2);
+  const at = (altitude) => pose(1, 1 / 60, 2, { hp: 40, altitude }, false);
+  at(0.1);
+  assert.ok(covers.every((b) => b.rotation.x > 0.25));
+  assert.ok(folded.every((b) => b.scale.x < 0.01));
+  at(2.3);
+  assert.ok(covers.every((b) => b.rotation.x > 0.8));
+  assert.ok(folded.every((b) => b.scale.x === 1));
+  const beat = folded[0].rotation.z;
+  at(2.3);
+  assert.notEqual(folded[0].rotation.z, beat);
+  at(0);
+  assert.ok(covers.every((b) => b.rotation.x === 0));
+  assert.ok(folded.every((b) => b.scale.x < 0.01));
+  disposeTree(mesh);
+});
+
 test('the boot, shiny palette, evolution and Stage II bases survive the trip', () => {
   const id = 'hallucinochrysa',
     variety = varietyFor('test', id);
@@ -189,7 +241,17 @@ test('camp kit and nearby scenery stay finite across biomes and release discarde
     camp = makeCamp(scene);
   const base = plots[0];
   const layout = Object.keys(furniture).map((kind, i) => ({ kind, x: base.x + i, z: base.z, yaw: i }));
-  camp.update({ plots: [{ ...base, id: 'me', layout }], nodes: [] }, base, null, 1);
+  const nodes = ['card', 'gate', 'chair', 'relic', 'case', 'fiber', 'wood'].map((kind, i) => ({
+    kind,
+    id: kind,
+    x: base.x + i,
+    z: base.z + 8,
+  }));
+  camp.update({ plots: [{ ...base, id: 'me', layout }], nodes }, base, null, 1);
+  for (const node of nodes) {
+    const mesh = scene.children.find((o) => o.position.x === node.x && o.position.z === node.z);
+    assert.ok(mesh?.geometry.attributes.position.count > 0, node.kind);
+  }
   landscape(0, 0, 0, 0.5, 'clear', false, false);
   let released = 0;
   for (const child of scene.children) child.geometry?.addEventListener('dispose', () => released++);
@@ -203,11 +265,92 @@ test('camp kit and nearby scenery stay finite across biomes and release discarde
     assert.ok(scene.children.length < 180);
   }
   assert.ok(released > 0);
+  const water = scene.children.filter((o) => o.geometry?.userData.wet);
+  let foundSpring = false;
+  for (const tile of water) {
+    const { froth, position } = tile.geometry.attributes;
+    assert.equal(froth.count, position.count);
+    assert.ok(froth.array.every((n) => n >= 0 && n <= 1));
+    if (froth.array.some((n) => n > 0.5)) foundSpring = true;
+    assert.equal(tile.children[0].material.uniforms.clock.value, 0, 'reduced motion stills the spring');
+  }
+  assert.ok(foundSpring, 'foam on the surface at Red Gorge');
   for (const child of scene.children) {
     if (child.geometry) assert.ok(child.geometry.attributes.position.array.every(Number.isFinite));
   }
   camp.dispose();
   disposeTree(scene);
+});
+
+test('trail clues and bait have eight reusable shapes and point along the game bearing on hills', () => {
+  const scene = new THREE.Scene();
+  const camp = makeCamp(scene);
+  const me = { x: 176, z: -221 };
+  const nodes = [
+    ...['prints', 'molt', 'feeding', 'nest', 'brush'].map((clue) => ({ kind: 'sign', clue })),
+    ...['pollen', 'sap', 'brine'].map((bait) => ({ kind: 'bait', bait })),
+  ].map((node, i) => ({ ...node, id: i, x: me.x + i, z: me.z, yaw: i * 0.57 }));
+  const draw = (nodes) => {
+    camp.update({ nodes, plots: [] }, me, null, 2);
+    return scene.children.filter((obj) => obj.isMesh);
+  };
+  const objects = draw(nodes);
+  assert.equal(objects.length, nodes.length);
+  const forms = new Set();
+  for (const [i, obj] of objects.entries()) {
+    const { position, color } = obj.geometry.attributes;
+    assert.ok(position.count > 0 && position.count < 3000);
+    assert.ok(position.array.every(Number.isFinite) && color.array.every(Number.isFinite));
+    forms.add(hash(position));
+    if (nodes[i].kind === 'sign') {
+      const direction = obj.getWorldDirection(new THREE.Vector3());
+      direction.y = 0;
+      const { yaw } = nodes[i];
+      assert.ok(direction.normalize().distanceTo(new THREE.Vector3(Math.sin(yaw), 0, -Math.cos(yaw))) < 1e-6);
+    }
+  }
+  assert.equal(forms.size, nodes.length);
+  const first = objects[0].geometry;
+  const [same] = draw([{ ...nodes[0], yaw: Math.PI / 2 }]);
+  assert.equal(same.geometry, first);
+  assert.ok(same.getWorldDirection(new THREE.Vector3()).x > 0.7);
+  assert.equal(draw([]).length, 0);
+  let freed = 0;
+  for (const { geometry } of objects) geometry.addEventListener('dispose', () => freed++);
+  camp.dispose();
+  assert.equal(freed, nodes.length);
+  disposeTree(scene);
+});
+
+test('sneaking lowers the pack and bends the knees without sinking the boots, even in shallows', () => {
+  for (const reduced of [false, true])
+    for (const depth of [0, 0.6]) {
+      const rig = makeMiner('Ada');
+      const feet = rig.mesh.skeleton.bones.filter((b) => b.userData.pivot.y === 0.15);
+      const position = (b) => b.getWorldPosition(new THREE.Vector3());
+      function pose(i, sneaking, speed = 0) {
+        rig.pose(i / 60, 1 / 60, speed, { hp: 100, sneaking }, reduced, 0, depth);
+        rig.mesh.updateMatrixWorld();
+        return position(rig.pack);
+      }
+      const high = pose(0, false);
+      for (let i = 1; i <= 45; i++) pose(i, true);
+      const low = pose(46, true);
+      assert.ok(high.y - low.y > 0.075);
+      assert.ok(low.z - high.z > 0.1);
+      assert.ok(feet.every((f) => f.parent.rotation.x > 0.95));
+      if (reduced) assert.deepEqual(low, pose(180, true));
+      let lift = 0;
+      for (let i = 0; i < 90; i++) {
+        pose(i + 181, true, 2.3);
+        const heights = feet.map((f) => position(f).y);
+        const planted = Math.min(...heights);
+        assert.ok(planted > 0.11 && planted < 0.18);
+        lift = Math.max(lift, ...heights);
+      }
+      assert.ok(lift > (depth ? 0.32 : 0.19));
+      disposeTree(rig.mesh);
+    }
 });
 
 test('walking, running and wading articulate the boots and arms through a full cycle', () => {
@@ -268,10 +411,30 @@ test('arrival lands each traveler separately and hands back the unmodified camp 
   }
 });
 
+test('alert, stalking, defensive and lured poses stay distinct without ambient motion', () => {
+  const rig = makeBug({ species: 'pulmonoscorpius' }, true);
+  const body = rig.mesh.skeleton.bones[0];
+  const shapes = new Set();
+  function pose(behavior) {
+    rig.pose(1, 1 / 60, 0, { hp: 80, behavior }, true);
+    rig.mesh.updateMatrixWorld();
+    rig.mesh.skeleton.update();
+    shapes.add(hash({ array: rig.mesh.skeleton.boneMatrices }));
+    return body.position.y;
+  }
+  const idle = pose(null);
+  assert.equal(pose('alert'), idle);
+  assert.ok(pose('stalk') < idle);
+  assert.ok(pose('defend') < idle);
+  pose('lured');
+  assert.equal(shapes.size, 5);
+  disposeTree(rig.mesh);
+});
+
 test('all wild rigs can feed, sleep, flee, and move without invalid poses', () => {
   for (const id of Object.keys(species)) {
     const rig = makeBug({ species: id, id: id + '-1' }, true);
-    for (const behavior of ['graze', 'feed', 'sleep', 'flee', null]) {
+    for (const behavior of ['graze', 'feed', 'sleep', 'flee', 'stalk', 'alert', 'lured', 'defend', null]) {
       rig.pose(4, 0.07, 1.7, { behavior, hp: 20 }, false);
       rig.mesh.updateMatrixWorld();
       rig.mesh.skeleton.update();

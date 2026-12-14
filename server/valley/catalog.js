@@ -1,6 +1,7 @@
 // Field danger and arrival level are separate from Barn rarity.
 // Distance between boot contacts for the animation and its footsteps.
-export const stepLength = ({ depth, running }) => (depth > 0.05 ? 1.06 : running ? 2.21 : 1.36);
+export const stepLength = ({ depth, running, sneaking }) =>
+  sneaking ? 0.83 : depth > 0.05 ? 1.06 : running ? 2.21 : 1.36;
 export const species = {};
 function add(id, name, area, rank, tell, pattern, condition = '') {
   species[id] = { id, name, area, rank, tell, pattern, condition, need: rank + 1 };
@@ -18,23 +19,23 @@ add('isotelus', 'Giant trilobite', 2, 0, 'Mud churns just before it breaks the s
 add('hallucigenia', 'Hallucigenia', 2, 0, 'Withdraw before the spines unfold.', 'cloud');
 add('callichimaera', 'Callichimaera', 2, 0, 'Follow the wake. It cuts sideways before striking.', 'rush');
 add('opabinia', 'Opabinia', 2, 1, 'A long reach. Dodge or it pulls you in.', 'pull', 'Low tide');
-add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Watch for a second lunge in the red water.', 'rush', 'Estuary apex');
+add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Ripples mark the ambush. Call your partner back for the snap.', 'rush', 'Estuary apex');
 add(
   'anomalocaris',
   'Anomalocaris',
   3,
   2,
-  'Wide sweeps. Call your partner back before the second wave.',
+  'Back away from the first wave. The second cuts across it.',
   'pull',
-  'Spillway apex'
+  'Red Gorge apex'
 );
-add('secondhand', 'Second Hand', 3, 3, 'Returns to where it was three seconds ago.', 'rewind', 'Time fracture');
-add('uniontick', 'The Union Tick', 3, 3, 'Fights on company time. Hit it on break.', 'drain', 'Eclipse');
+add('secondhand', 'Second Hand', 3, 3, 'The copies are harmless. It rewinds three seconds to the ring.', 'rewind', 'Time fracture');
+add('uniontick', 'The Union Tick', 3, 3, 'Dodge the bite. The lunch whistle guarantees a break.', 'drain', 'Eclipse');
 // The outer valleys have their own residents and weather windows.
 add('euphoberia', 'Spiny millipede', 4, 0, 'Step across the trail before the spines rise.', 'venom');
 add('mazothairos', 'Six-wing', 4, 1, 'Its wingbeat kicks up a ring of spores. Back off.', 'cloud', 'Rain or mist');
 add('eophyllium', 'Fossil leaf', 4, 1, 'Watch the leaf turn. A flash breaks pursuit.', 'flash', 'Daylight');
-add('archaboilus', 'Singing katydid', 4, 2, 'Two calls. Wait out the second before closing in.', 'pull', 'After dark');
+add('archaboilus', 'Singing katydid', 4, 2, 'Follow the song at night. Step in on the first call and out on the second.', 'pull', 'After dark');
 add('mesophyletis', 'Amber weevil', 5, 0, 'Sidestep the snout as it drops.', 'rush');
 add(
   'aethiocarenus',
@@ -46,11 +47,11 @@ add(
   'Mist'
 );
 add('jeholopsyche', 'Tube fly', 5, 1, 'Recall your partner before the feeding strike.', 'drain', 'Daylight');
-add('cascoplecia', 'Unicorn fly', 5, 2, 'Dodge the first horn. Save guard for the second.', 'rush', 'Storm');
+add('cascoplecia', 'Unicorn fly', 5, 2, 'Sidestep the dive. Guard your partner from the second horn.', 'rush', 'Storm');
 add('marrella', 'Lace crab', 6, 0, 'Keep moving until the wake clears.', 'pull');
 add('wiwaxia', 'Scale slug', 6, 1, 'Red spines mark the edge of a poison patch.', 'venom', 'Low tide');
 add('tokummia', 'Tin clam', 6, 1, 'The shell snaps shut around both of you. Spread out.', 'cloud', 'High tide');
-add('aegirocassis', 'Sieve giant', 6, 2, 'Two broad feeding sweeps. Run across the current.', 'pull', 'Low tide');
+add('aegirocassis', 'Sieve giant', 6, 2, 'Run across its feeding current, then get away from its mouth.', 'pull', 'Low tide');
 add('rhyniella', 'Flint springtail', 7, 0, 'The tail folds flat before it springs.', 'rush');
 add('mazoscolopendra', 'Coal centipede', 7, 1, 'Avoid the jaws. Venom follows the bite.', 'venom', 'After dark');
 add(
@@ -62,8 +63,8 @@ add(
   'pull',
   'Clear skies'
 );
-add('gigatitan', 'Titan hopper', 7, 2, 'Guard the first leap. Dodge the landing.', 'rush', 'Time fracture');
-export const materials = ['wood', 'stone', 'resin', 'scrap'];
+add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Time fracture');
+export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Calibrate the field jar · 2 slots' },
   { name: 'Field Station', bonus: 'Uncommon catches · tracker · 3 slots', count: 3, cost: [4, 2, 2, 1] },
@@ -78,19 +79,25 @@ export const furniture = {
   fence: [1, 1.4, 1],
   bench: [2, 1.5, 2],
   trophy: [2, 1, 2],
-  pen: [3, 2.6, 3],
+  pen: [1, 2.6, 3],
   cabin: [3, 3.1, 5],
   dish: [3, 1.5, 2],
   chair: [4, 1, 1],
   photo: [2, 1, 1],
   plate: [2, 1, 2],
   jaw: [2, 1, 2],
+  path: [1, 1.2, 1],
+  stove: [1, 1.1, 2],
+  awning: [2, 2.5, 2],
+  hammock: [2, 2.3, 2],
+  station: [3, 1.4, 3],
+  beacon: [4, 1, 3],
 };
 export const cards = [
   'AUG 3, 1994 · County inspection. One left boot reported missing. Right boot declines to comment.',
   'AUG 2, 1994 · The elevator clock is running backwards. Dale has unplugged the clock.',
   'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He wants his boot.',
-  'MONDAY · They put a chair above the Spillway. When the book is full, somebody’s meant to sit in it.',
+  'MONDAY · Stone seat above Red Gorge. Reserved for whoever fills the book.',
   '11:04 AM · Fern Hollow. Sample bag full of ferns. Ferns full of sample bags.',
   '11:05 AM · Glasswood. Met my reflection. He owes me eleven dollars.',
   '11:06 AM · Salt Flats. The sea has been moved. Nobody put a sign up.',
@@ -119,18 +126,50 @@ export const powers = {
   amber: ['Seal', 'Extend an opening.'],
   stone: ['Fortify', 'Block the counterattack.'],
 };
+const cycle = ['clear', 'rain', 'mist', 'clear', 'storm', 'rift', 'ash', 'mist'];
+const events = ['', 'Migration', '', '', 'Eclipse flood', 'Time fracture', 'Ashfall', ''];
+const smooth = (x) => {
+  const f = Math.min(1, Math.max(0, x));
+  return f * f * (3 - 2 * f);
+};
+
+// A whole valley day lasts 40 minutes. All weather, including the timing
+// of individual lightning forks, is reconstructible on a late join.
 export function conditions(seconds) {
-  const day = (seconds % 2400) / 2400;
-  const cycle = ['clear', 'rain', 'mist', 'clear', 'storm', 'rift', 'clear', 'mist'];
-  const i = Math.floor(seconds / 300) % cycle.length;
-  const event = ['', 'Migration', '', '', 'Eclipse flood', 'Time fracture', '', ''][i];
+  const local = seconds % 2400;
+  const day = local / 2400;
+  const i = Math.floor(local / 300);
+  const elapsed = local % 300;
+  const front = (start) => smooth((local - start + 42) / 65) * smooth((start + 310 - local) / 44);
+  const gale = 0.64 * front(300) + front(1200);
+  const volcanic = front(1800);
+  const storm = i === 4;
+  const surge = storm ? smooth((elapsed - 12) / 65) * smooth((150 - elapsed) / 45) : 0;
+  // A storm surge interrupts the ebb. The following drawdown leaves a
+  // short, unusually wide shelf exposed before the regular tide returns.
+  const low = storm ? elapsed >= 150 : i % 2 === 0;
+  const sea = storm
+    ? surge * 1.04 - 0.98 * Math.sin((Math.PI * Math.max(0, elapsed - 150)) / 150) ** 2
+    : (low ? -0.62 : i === 1 ? 0.74 : 0.56) * Math.sin((Math.PI * elapsed) / 300) ** 2;
+  const interval = storm ? 12 : i === 6 ? 18 : 30;
+  const bolt = Math.floor(elapsed / interval);
+  const strike = bolt * interval + 2 + ((bolt * 37 + i) % (interval - 4));
+  const age = elapsed - strike;
+  const thunder = (storm || i === 1 || i === 6) && age >= 0 && age < 1.3 ? Math.floor(seconds - elapsed) + strike : 0;
   return {
     day,
-    event,
+    event: events[i],
     weather: cycle[i],
     next: cycle[(i + 1) % cycle.length],
-    low: seconds % 600 < 300,
+    low,
     night: day < 0.22 || day > 0.78,
+    gale,
+    volcanic,
+    surge,
+    sea,
+    thunder,
+    flash: thunder ? (1 - age / 1.3) ** 2 : 0,
+    warning: elapsed >= 255 && ['rain', 'storm', 'ash'].includes(cycle[i + 1]) ? cycle[i + 1] : '',
   };
 }
 export function available(id, c) {

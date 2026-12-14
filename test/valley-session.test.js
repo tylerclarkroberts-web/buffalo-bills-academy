@@ -65,6 +65,7 @@ async function setup(t, open = true) {
       get closed() { return code ?? once(socket, 'close', { signal: AbortSignal.timeout(5000) }).then(([value]) => value); },
       send: message => socket.send(JSON.stringify(message)),
       disconnect() { socket.close(); return this.closed; },
+      interrupt() { socket.terminate(); return this.closed; },
       async read(matches = () => true) {
         const signal = AbortSignal.timeout(5000);
         for (;;) {
@@ -128,17 +129,88 @@ test('tickets expire, are single-use and cannot outlive logout or a newer ticket
   assert.equal(await (await a.connect(after)).closed, 4003);
 });
 
-test('eight miners share one camp, the ninth can enter when a bunk opens', async t => {
-  const a = await setup(t), sockets = [];
-  for (let i = 0; i < 8; i++) sockets.push(await (await a.login('Miner' + i)).join());
+test('eight moving miners build together, resume a dropped field trip and release a bunk only at camp', async t => {
+  const a = await setup(t);
+  const miners = await Promise.all(Array.from({ length: 8 }, (_, i) => a.login('Miner' + i)));
+  const sockets = await Promise.all(miners.map(m => m.join()));
   const all = await sockets[0].read(s => s.players.length === 8);
   assert.equal(new Set(all.plots.map(p => p.x + ',' + p.z)).size, 8);
   assert.equal(new Set(all.players.map(p => p.x + ',' + p.z)).size, 8);
+  // Use successive headings as input acknowledgements. Every viewer should
+  // see every builder move and the same absolute lamps, with private supplies.
+  for (const m of miners) a.world.doc.profiles[m.id].stock.wood = 2;
+  sockets.forEach((socket, i) => socket.send({ act: 'build', kind: 'lamp', x: 5 + i, z: 6, yaw: 0 }));
+  let bytes = 0;
+  for (let round = 1; round <= 6; round++) {
+    const yaw = round / 100;
+    for (const socket of sockets) socket.send({ act: 'move', x: 0, z: -1, run: true, yaw });
+    const frames = await Promise.all(sockets.map(socket => socket.read(s =>
+      s.players.length === 8 && s.players.every(p => p.yaw === yaw && p.running)
+    )));
+    for (const [i, frame] of frames.entries()) {
+      bytes += Buffer.byteLength(JSON.stringify(frame));
+      assert.equal(frame.me, miners[i].id);
+      assert.equal(frame.home.stock.wood, 1);
+      assert.equal(new Set(frame.plots.map(o => o.slot)).size, 8);
+      for (const o of frame.plots) {
+        assert.equal(o.stock, undefined);
+        const owner = miners.findIndex(m => m.id === o.id);
+        assert.equal(o.layout.length, 2);
+        assert.deepEqual(o.layout[1], { kind: 'lamp', x: o.x + 5 + owner, z: o.z + 6, yaw: 0 });
+      }
+      for (const p of frame.players) assert.ok(p.z < all.players.find(q => q.id === p.id).z);
+    }
+  }
+  t.diagnostic('48 eight-miner snapshots, mean JSON size ' + Math.round(bytes / 48) + ' bytes before compression');
+  for (const socket of sockets) socket.send({ act: 'move', x: 0, z: 0, yaw: 0 });
+  await sockets[0].read(s => s.players.every(p => p.speed === 0));
+
+  // Stage a field catch and interrupt the connection without a close frame.
+  const p = a.world.players[miners[0].id];
+  const haul = [{ species: 'darwinylus', level: 2 }];
+  Object.assign(p, { safe: false, x: 0, z: 74, haul });
+  const before = await sockets[0].read(s => s.haul.length === 1);
+  await sockets[0].interrupt();
+  const witness = await sockets[1].read(() => !a.world.online.has(p.id));
+  assert.deepEqual(witness.haul, []);
+  assert.equal(witness.players.length, 8);
   const ninth = await a.login('Last');
   assert.equal(await (await ninth.join()).closed, 4004);
+  sockets[0] = await miners[0].join();
+  const after = await sockets[0].read();
+  assert.equal(after.slot, before.slot);
+  assert.deepEqual(after.haul, haul);
+  assert.deepEqual(after.home.layout, before.home.layout);
+  const resumed = after.players.find(q => q.id === p.id);
+  assert.deepEqual([resumed.x, resumed.z], [0, 74]);
+  assert.equal(a.barn.bugs(p.id).length, 1);
   await sockets[1].disconnect();
   await sockets[0].read(s => s.players.length === 7);
   assert.equal((await (await ninth.join()).read()).me, ninth.id);
+});
+
+test('compact streams resend edited sites and private records, and reconnect with a full baseline', async t => {
+  const a = await setup(t);
+  const host = await a.login('Scout'), guest = await a.login('Visitor');
+  const owner = await host.join(), reader = await guest.join();
+  const full = await reader.read(s => s.plots.length === 2);
+  reader.send({ act:'compact' });
+  const compact = await reader.read(s => !s.home && !s.plots);
+  assert.equal(compact.players.length, 2);
+  t.diagnostic('Two miners, full ' + JSON.stringify(full).length + ', compact ' + JSON.stringify(compact).length + ' JSON characters');
+  a.world.doc.profiles[host.id].stock.wood = 3;
+  owner.send({ act:'build', kind:'lamp', x:5, z:5, yaw:0 });
+  const changed = await reader.read(s => s.plots?.some(plot => plot.id === host.id && plot.layout.length === 2));
+  assert.equal(changed.home, undefined);
+  reader.send({ act:'waypoint', x:77, z:75 });
+  const marked = await reader.read(s => s.home?.waypoint);
+  assert.equal(marked.plots, undefined);
+  assert.equal(marked.home.waypoint.x, 77);
+  assert.equal((await owner.read()).home.waypoint, undefined);
+  await reader.interrupt();
+  const resumed = await (await guest.join()).read();
+  assert.deepEqual(resumed.home.waypoint, marked.home.waypoint);
+  assert.ok(resumed.plots.some(plot => plot.id === host.id && plot.layout.length === 2));
 });
 
 test('a camp is visible to visitors, but only its owner can spend supplies or place furniture there', async t => {
@@ -225,6 +297,8 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   const caught = await socket.read(s => s.haul.length === 1);
   assert.equal(caught.haul[0].species, w.species);
   assert.equal(caught.haul[0].cost, firstJar);
+  assert.equal(caught.haul[0].specimen.discoverer, 'Ada');
+  assert.equal(caught.haul[0].specimen.trait, w.specimen.trait);
   assert.equal(caught.home.charge, firstJar - 8);
   assert.equal(balance(caught.home, caught), 5);
   assert.equal(a.barn.bugs(miner.id).length, 1);
@@ -243,6 +317,9 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   await a.restart(checkpoint);
   const kept = a.barn.bugs(miner.id);
   assert.deepEqual(kept.map(b => b.bornAt), [partner, first.bornAt]);
+  assert.deepEqual(kept[1].specimen, caught.haul[0].specimen);
+  assert.deepEqual(a.world.doc.profiles[miner.id].records[w.species], { ...first.specimen, shiny: true });
+  assert.ok(a.world.doc.profiles[miner.id].lastTrip.first);
   assert.equal(a.world.doc.profiles[miner.id].stock.wood, 3);
   assert.deepEqual(a.world.doc.profiles[miner.id].book, [w.species]);
   assert.equal(a.world.doc.profiles[miner.id].charge, 5);
@@ -480,6 +557,30 @@ test('playtesting leaves old fossils, refunds and the shortcut clock alone until
   assert.equal((await miner.office()).shortcut, true);
 });
 
+test('a restart keeps field notes and the original bait expiry without replaying a partial study', async t => {
+  const a = await setup(t), miner = await a.login('Fern'), socket = await miner.join();
+  await socket.read();
+  const p = a.world.players[miner.id], h = a.world.profile(p);
+  Object.assign(p, { x: 100, z: 0, safe: false });
+  h.notes = { arthropleura: ['feed', 'strike'] };
+  h.lead = 'euphoberia';
+  p.items.wood = p.items.resin = 1;
+  socket.send({ act: 'bait', kind: 'pollen' });
+  const { lure } = await socket.read(s => s.lure);
+  await socket.disconnect();
+  const checkpoint = structuredClone(a.world.doc);
+  checkpoint.runs[miner.id].observation = { id: 'arthropleura-0', behavior: 'sleep', ticks: 39 };
+  a.clock.now += 30000;
+  await a.restart(checkpoint);
+  const back = await miner.join(), s = await back.read();
+  assert.deepEqual(s.home.notes, h.notes);
+  assert.equal(s.home.lead, h.lead);
+  assert.equal(s.observation, null);
+  assert.deepEqual(s.lure, lure);
+  assert.equal(s.lure.until - s.time, 30);
+  assert.equal(s.items.wood + s.items.resin, 0);
+});
+
 test('an unreadable world stays sealed on public launch and preserves its save and pending refunds', async t => {
   const env = {}, a = await setup(t, env), miner = await a.login('Art');
   assert.equal((await miner.office()).locked, true);
@@ -493,6 +594,9 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     { version: 2, profiles: {} },
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
+    { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: ['feed', 'feed'] } } } },
+    { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: 'sleep' } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, lure: { kind: 'bait', bait: 'unknown' } } } },
     { ...base, wilds: [{ id: 'unknown-0', species: 'unknown' }] },
     { ...base, runs: { [miner.id]: trip } },
     { ...base, profiles, runs: { [miner.id]: { ...trip, haul: [{ species: 'unknown' }] } } },
