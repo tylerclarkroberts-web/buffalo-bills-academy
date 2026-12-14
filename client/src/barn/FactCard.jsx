@@ -4,9 +4,10 @@
 import { sizeName } from '../../../server/valley/expedition.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { collectionRarity } from '../../../server/valley/catalog.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { factCard } from '../../../server/engine/bug-facts.js';
-import { RARITY, rarityOf, typeOf, isExtinct } from '../../../server/engine/bug-types.js';
+import { RARITY, typeOf, isValleySpecies } from '../../../server/engine/bug-types.js';
 import { effectiveStats, archetypeOf } from '../../../server/engine/bug-combat.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { TypeChip } from './BugCard.jsx';
@@ -48,7 +49,7 @@ export default function FactCard({ species, bug = null, field = null, caught = f
   const evo = bug?.evo ?? bug?.style?.evo ?? 0;
   const st = effectiveStats(species, evo);
   const arch = archetypeOf(species, evo);
-  const rare = RARITY[rarityOf(species)] || RARITY[1];
+  const rarity = collectionRarity(species), relic = isValleySpecies(species);
   const shiny = !!(bug?.shiny || bug?.style?.shiny);
   const shownName = evolutionName(curName, bug);
   const canRename = !!(renameId && !spec.fixedName && !bug?.stray);
@@ -81,7 +82,7 @@ export default function FactCard({ species, bug = null, field = null, caught = f
   return (
     <dialog
       ref={dialog}
-      className={`bf-card${field ? ' bf-field' : ''}${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}${isExtinct(species) ? ' extinct' : ''}`}
+      className={`bf-card${field ? ' bf-field' : ''}${still ? ' still' : ''}${card.kind === 'lore' ? ' lore' : ''}${caught ? ' collector' : ''}${relic ? ' relic' : ''}`}
       data-test="fact-card"
       data-species={species}
       aria-labelledby="bf-title"
@@ -89,25 +90,19 @@ export default function FactCard({ species, bug = null, field = null, caught = f
       onClick={(e) => { if (e.target === dialog.current) onClose(); }}
     >
       <div className="bf-sheet" data-test="fact-sheet">
-        {caught && (
-          <div className="bf-collector-top" data-test="fact-collector">
+        <div className="bf-collector-top" data-test={caught ? 'fact-collector' : undefined}>
+          {caught ? (
             <span className="bf-kicker" data-test="fact-caught">{hatchedFossil ? `⛏ Hatched · ${hatchedFossil === 'amber' ? 'Shaft 13 Amber' : 'Shaft 13 Shale'}` : `✦ Caught${jarLabel ? ` · ${jarLabel}` : ''}`}</span>
-            <span className="bf-badges">
-              {isExtinct(species) && <span className="bf-extinct" data-test="fact-extinct">SHAFT 13 RELIC</span>}
-              <span className={`bf-rarity r${rarityOf(species)}`}>{rare.name}</span>
-              {shiny && <span className="bf-shiny">★ SHINY 1/64</span>}
-              <TypeChip type={typeOf(species)} small />
-            </span>
-          </div>
-        )}
-        {field && <div className="bf-collector-top">
-          <span className="bf-kicker">{bug.level ? 'Hunt Lv ' + bug.level : 'Field journal'}</span>
+          ) : field && (
+            <span className="bf-kicker">{bug?.level ? 'Hunt Lv ' + bug.level : 'Field journal'}</span>
+          )}
           <span className="bf-badges">
-            <span className={`bf-rarity r${rarityOf(species)}`}>{rare.name}</span>
-            {shiny && <span className="bf-shiny">★ SHINY</span>}
+            {relic && <span className="bc-relic" data-test="fact-relic">Relic</span>}
+            <span className={`bf-rarity r${rarity}`}>{RARITY[rarity].name}</span>
+            {shiny && <span className="bf-shiny">★ SHINY{caught && ' 1/64'}</span>}
             <TypeChip type={typeOf(species)} small />
           </span>
-        </div>}
+        </div>
         <Art bug={spec} style={bug?.style} level={bug?.level ?? 10} />
         <h3 id="bf-title">{card.name}</h3>
         {shownName && shownName !== card.name && <p className="bf-aka">Goes by <b>{shownName}</b></p>}

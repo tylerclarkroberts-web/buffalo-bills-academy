@@ -1,4 +1,11 @@
-// Field danger and arrival level are separate from Barn rarity.
+import { rarityOf } from '../engine/bug-types.js';
+
+// A Relic's field rank determines its collection tier. Keep rarityOf for
+// combat balance, ordinary eggs and the Academy's one-of-a-kind wild bugs.
+export function collectionRarity(id) {
+  return Object.hasOwn(species, id) ? species[id].rank + 1 : rarityOf(id);
+}
+
 // Distance between boot contacts for the animation and its footsteps.
 export const stepLength = ({ depth, running, sneaking }) =>
   sneaking ? 0.83 : depth > 0.05 ? 1.06 : running ? 2.21 : 1.36;
@@ -19,7 +26,7 @@ add('isotelus', 'Giant trilobite', 2, 0, 'Mud churns just before it breaks the s
 add('hallucigenia', 'Hallucigenia', 2, 0, 'Withdraw before the spines unfold.', 'cloud');
 add('callichimaera', 'Callichimaera', 2, 0, 'Follow the wake. It cuts sideways before striking.', 'rush');
 add('opabinia', 'Opabinia', 2, 1, 'A long reach. Dodge or it pulls you in.', 'pull', 'Low tide');
-add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Ripples mark the ambush. Call your partner back for the snap.', 'rush', 'Estuary apex');
+add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Ripples mark the ambush. Call your partner back for the snap.', 'rush', 'Estuary');
 add(
   'anomalocaris',
   'Anomalocaris',
@@ -27,7 +34,7 @@ add(
   2,
   'Back away from the first wave. The second cuts across it.',
   'pull',
-  'Red Gorge apex'
+  'Red Gorge'
 );
 add('secondhand', 'Second Hand', 3, 3, 'The copies are harmless. It rewinds three seconds to the ring.', 'rewind', 'Time fracture');
 add('uniontick', 'The Union Tick', 3, 3, 'Dodge the bite. The lunch whistle guarantees a break.', 'drain', 'Eclipse');
@@ -80,9 +87,9 @@ export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Return with your first bug alone · 2 slots after that' },
-  { name: 'Field Station', bonus: 'Uncommon catches · tracker · dressings (+25 HP) · 3 slots', count: 3, cost: [4, 2, 2, 1] },
-  { name: 'Research Outpost', bonus: 'Apex catches · forecast · venom cure (+40 HP) · 4 slots', count: 7, cost: [7, 6, 5, 4] },
-  { name: 'Permanent Problem', bonus: 'Anomaly receiver · timeproof seals · dressings also heal standing partners', count: 12, cost: [8, 10, 9, 6] },
+  { name: 'Field Station', bonus: 'Uncommon Relics · tracker · dressings (+25 HP) · 3 slots', count: 3, cost: [4, 2, 2, 1] },
+  { name: 'Research Outpost', bonus: 'Rare Relics · forecast · venom cure (+40 HP) · 4 slots', count: 7, cost: [7, 6, 5, 4] },
+  { name: 'Permanent Problem', bonus: 'Receiver for Legendary Relics · timeproof seals · dressings also heal standing partners', count: 12, cost: [8, 10, 9, 6] },
 ];
 export const capacity = (tier) => Math.min(4, tier + 1);
 export const furniture = {
@@ -214,7 +221,7 @@ export function missing(home) {
   if (home.book.length < u.count) return 'Bring home ' + u.count + ' species';
   if (home.tier === 2 && home.areas.length < 5) return 'Explore five regions';
   if (home.tier === 3 && (home.book.filter((id) => species[id]?.rank === 2).length < 3 || home.cards.length < 6))
-    return 'Bring home three apex species and find six timecards';
+    return 'Bring home three different Rare Relics and find six timecards';
   if (materials.some((m, i) => home.stock[m] < u.cost[i])) return 'Gather more materials';
   return '';
 }

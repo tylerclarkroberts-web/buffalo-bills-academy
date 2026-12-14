@@ -2,7 +2,6 @@
 // actions can write evidence. The jar is the only consumable on an attempt.
 import { species, available, conditions, undergrowth } from './catalog.js';
 
-export const ranks = ['Common', 'Uncommon', 'Apex', 'Anomaly'];
 export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
 export const sealsNeeded = (id) => species[id].rank + 1;
 export const trailSize = (h, id) => (h.book.includes(id) ? signsNeeded(id) : h.trails[id] || 0);
