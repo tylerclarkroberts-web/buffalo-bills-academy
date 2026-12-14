@@ -14,6 +14,7 @@ import { Dice, EventCard, Wheel, Banner, Intro, MgIntro, MgResults, Finale, Buck
 import { ITEM_ICON, MODE_LABEL, money, left, ordinal, FORK_LABEL } from './copy.js';
 import { sfx, buzz, SEAT_COLORS } from './kit.js';
 import { calhounSrc } from './p5/calhoun.js';
+import { copyLink, partyUrl } from './inviteCopy.js';
 import { TurnCutIn, Wipe } from './p5/Flourish.jsx';
 
 export const HATS = ['#6b4426', '#2b2b33', '#c9b28a', '#7a2f2a'];
@@ -52,8 +53,11 @@ function Ended({ title, line }) {
 
 // ------------------------------------------------------------------ lobby
 function Lobby({ v, me, people, act, busy, err }) {
-  const mine = v.me >= 0, url = `${window.location.origin}/party/${v.code}`;
-  const [copied, setCopied] = useState(false);
+  const mine = v.me >= 0, url = partyUrl(v.code);
+  const [copied, setCopied] = useState(null); // 'copied' | 'shared' | null
+  const [manual, setManual] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const humans = v.seats.filter((s) => !s.bot).length;
   const canStart = v.isHost && v.seats.length >= 2 && (!v.settings.buyIn || humans >= 2);
   return (
@@ -85,7 +89,13 @@ function Lobby({ v, me, people, act, busy, err }) {
       {v.settings.buyIn > 0 && <div className="hd-pot"><span className="hd-pot-label">Pot</span><b>{money(v.pot)}</b><small>{v.shares.map((x, i) => `${ordinal(i + 1)} ${Math.round(x * 100)}%`).join(' · ')}</small></div>}
       <div className="hd-lobby-actions">
         {!mine && <button className="hd-btn hd-primary hd-wide" disabled={busy || (v.settings.buyIn > (v.bankroll ?? 0))} onClick={() => act('join').then((x) => x && sfx.coin())} data-test="hd-join">{v.settings.buyIn ? `Join · ${money(v.settings.buyIn)} buy-in` : 'Join'}</button>}
-        {mine && <button className="hd-btn hd-wide hd-invite" onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* no clipboard */ } }}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
+        {mine && <button className="hd-btn hd-wide hd-invite" data-test="hd-invite" onClick={() => { copyLink(url).then((r) => { setManual(r === 'manual'); if (r === 'manual') return; setCopied(r); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(null), 2000); }); }}>{copied === 'copied' ? 'Copied!' : copied === 'shared' ? 'Shared' : 'Copy invite link'}</button>}
+        {mine && manual && (
+          <div className="hd-invite-manual" data-test="hd-invite-manual">
+            <p className="hd-fine">Couldn't copy it for you. Press and hold the link to copy it.</p>
+            <input readOnly value={url} aria-label="Invite link" onFocus={(e) => e.target.select()} onClick={(e) => e.target.select()} />
+          </div>
+        )}
         {v.isHost && <div className="hd-row hd-cpu-row"><button className="hd-btn hd-ghost" disabled={busy || !v.seats.some((s) => s.bot)} onClick={() => act('cpu', { add: false })}>− CPU</button><button className="hd-btn hd-ghost" disabled={busy || v.seats.length >= 4} onClick={() => act('cpu', { add: true })} data-test="hd-add-cpu">+ CPU</button></div>}
         {v.isHost && <button className="hd-btn hd-primary hd-wide" disabled={busy || !canStart} onClick={() => act('start').then((x) => x && sfx.fanfare())} data-test="hd-start">{v.seats.length < 2 ? 'Needs one more seat' : v.settings.buyIn && humans < 2 ? 'A buy-in needs two people' : 'Start the party'}</button>}
         {mine && !v.isHost && <p className="hd-fine hd-center-text">Waiting on the host to start.</p>}
