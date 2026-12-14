@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { simulateBout, startBout, stepBout, odds } from '../server/engine/bout.js';
 import { ROSTER } from '../server/engine/creatures.js';
-import { TYPES, WHY, LIVE_TYPES, MODERN_TYPES, ANCIENT_TYPES, BOUNTY_TYPES, EXTINCT_IDS, isExtinct, RARITY, EDGE, typeOf, rarityOf, edge, weakTo, typeEdge, moveTypeEdge, matchupTag } from '../server/engine/bug-types.js';
+import { TYPES, MOVE_TYPES, NORMAL_TYPE, WHY, LIVE_TYPES, MODERN_TYPES, ANCIENT_TYPES, BOUNTY_TYPES, EXTINCT_IDS, isExtinct, RARITY, EDGE, typeOf, rarityOf, edge, weakTo, typeEdge, moveTypeEdge, matchupTag } from '../server/engine/bug-types.js';
 import { TRAIT, traitFor, LATE_BLOOM_BONUS, combatStats, effectiveStats, statTotal, RARITY_POWER_BONUS } from '../server/engine/bug-combat.js';
 
 test('the chart: nothing beats itself or its own beater, every pairing has its reason, and every type beats four and loses to four', () => {
@@ -58,6 +58,13 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
   }
   assert.deepEqual([typeEdge('nemoptera', 'lamprima'), typeEdge('lamprima', 'nemoptera'), typeEdge('nemoptera', 'eupholus'), typeEdge('nemoptera', 'nemoptera')], [EDGE.strong, EDGE.weak, 1, 1], 'Flier on Brawler, Brawler on Flier, no edge, same type');
   assert.deepEqual([moveTypeEdge('water', 'fire'), moveTypeEdge('fire', 'water')], [2, 0.5], 'honest 2x / 0.5x move-type multipliers');
+  assert.equal(MOVE_TYPES.normal, NORMAL_TYPE);
+  for (const t of LIVE_TYPES) {
+    assert.equal(moveTypeEdge('normal', t), 1, `normal always hits ${t} for 100%`);
+    assert.equal(moveTypeEdge(t, 'normal'), 1, `${t} hits normal for 100%`);
+  }
+  assert.equal(moveTypeEdge('normal', 'water', { attSpecies: 'solenopsis', defSpecies: 'dytiscus' }), 1);
+  assert.equal(matchupTag('normal', 'eupholus', 'tackle', 'lamprima'), null, 'Normal moves never get weakness/crush pills');
   assert.equal(matchupTag('water', 'pyrrhocoris', 'strike')?.label, '2× CRUSHES', 'move matchup chip shows 2× CRUSHES');
   assert.equal(matchupTag('fire', 'dytiscus', 'strike')?.label, '½× WEAK', 'resisted move matchup chip shows ½× WEAK');
   assert.deepEqual([typeEdge(null, 'lamprima'), typeEdge('lamprima', null), typeEdge('nobody', 'lamprima')], [1, 1, 1], 'a fighter with no type has no edge either way');

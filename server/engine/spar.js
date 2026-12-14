@@ -3,6 +3,7 @@ import { BY_ID, ROSTER, LEVEL_CAP } from './creatures.js';
 import { battleFor, evoPerkFor, traitFor, LOADOUT_MAX } from './bug-combat.js';
 import {
   TYPES,
+  MOVE_TYPES,
   EDGE,
   edge,
   moveTypeEdge,
@@ -188,7 +189,9 @@ export function explainSparMath(S, sideIdx = 0, moveId = 'basic', { surge = fals
     dodgeLine: pierce && target.t !== 'pachyrhynchus'
       ? `${move.name} pierces Def (${target.st.def}→capped ${effDef}), shatters braces and spines, and tests SPD (${s.st.spd} vs ${target.st.spd}) for aim`
       : `DEF (${target.st.def}) cuts damage; SPD (${s.st.spd} vs ${target.st.spd}) sets hit chance & Priority-0 order`,
-    edgeLine: `${TYPES[mt]?.name || mt}${offType ? ' (off-type coverage)' : ''} vs ${TYPES[target.ty]?.name || target.ty}: ×${edgeMult.toFixed(edgeMult === EDGE.weak ? 1 : 0)} dmg`,
+    edgeLine: mt === 'normal'
+      ? `Normal (always 100%) vs ${TYPES[target.ty]?.name || target.ty}: ×1 dmg`
+      : `${MOVE_TYPES[mt]?.name || mt}${offType ? ' (off-type coverage)' : ''} vs ${TYPES[target.ty]?.name || target.ty}: ×${edgeMult.toFixed(edgeMult === EDGE.weak ? 1 : 0)} dmg`,
     bonuses,
   };
 }

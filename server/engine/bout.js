@@ -198,9 +198,25 @@ function pickFor(S, i, turnNo, look = true) {
       case 'lurk': return attacking(foeNext) ? hit : -1;
       case 'dash': return (benchEdge(S, i) ?? 0) > 0 ? hit + 20 : benchEdge(S, i) === null && attacking(foeNext) && s.st.spd > target.st.spd ? hit + incoming * 0.4 : -1;
       case 'burst': return blow(S, i, m, 0.8, s.attacks + 1, s.turn + 1, true) >= S.hp[foe] && (incoming >= S.hp[i] || hpPct < S.hp[foe] / S.maxHp[foe]) ? 97 : -1;
+      case 'quick': {
+        if (blow(S, i, m, 0.85, s.attacks + 1, s.turn + 1, false) >= S.hp[foe]) return hit + 28;
+        if (incoming >= S.hp[i] && s.st.spd <= target.st.spd) return hit + 12;
+        return hit;
+      }
+      case 'headbutt': {
+        const canFlinch = foeNext && (foeNext.priority || 0) <= 0 && (!foeNext.still || foeNext.effect === 'heal') && s.st.spd >= target.st.spd;
+        const spdChance = s.st.spd > target.st.spd ? 1 : 0.5;
+        return canFlinch ? hit + m.startle * fadeOf(s, m) * spdChance * (foeNext.effect === 'heal' ? 20 : incoming * 0.8) : hit;
+      }
+      case 'takedown': {
+        if (blow(S, i, m, 0.85, s.attacks + 1, s.turn + 1, false) >= S.hp[foe]) return hit + 6;
+        return hpPct <= 0.28 ? hit * 0.55 : hit * (1 - m.recoil * 0.85);
+      }
       default: break;
     }
     let extra = 0;
+    if (e === 'cleave') extra = (m.criticalChance - 0.08) * hit * 0.5 + (target.guard > 0 ? 3 : 0);
+    if (e === 'swift' && aim(S, i, s.moves[0], s.attacks + 1, S.turn + 1, { ownTurn: s.turn + 1 }) < 0.8) extra = 4;
     if (e === 'venom' && !target.venom) extra = 8;
     if (e === 'egg' && !target.egg) extra = 8;
     if (e === 'heckle' && !target.heckled && target.moves.some((x) => x.still && x.unlocked && usable(target, x, target.turn + 1))) extra = S.hp[foe] < S.maxHp[foe] * 0.7 ? 12 : 4;
@@ -238,7 +254,7 @@ export function moveStates(S, i) {
 /** Hit chance: move accuracy + SPD precision/evasion + traits + rules. Defense never causes misses. */
 function aim(S, by, move, attacks, globalTurn = S.turn, opts = {}) {
   const foe = 1 - by, s = S.side[by], target = S.side[foe];
-  if (opts.surge) return 1;
+  if (opts.surge || move.sureHit) return 1;
   const ownTurn = opts.ownTurn ?? s.turn;
   let deltaSpd = (s.st.spd - target.st.spd) * 0.018;
   if (s.t === 'polyphylla') deltaSpd = Math.max(0, s.st.spd - 3) * 0.018 + TRAIT.fan;
@@ -374,7 +390,9 @@ export function odds(S, i, { surge = false } = {}) {
       ...(move.effect === 'spines' ? { spines: move.spines } : {}),
       ...(move.effect === 'egg' ? { egg: target.egg ? null : [eggOf(s, move), move.hatch] } : {}),
       ...(move.effect === 'jam' ? { jam: [move.jam, target.moves.find((m) => m.id === target.lastSpecial)?.name || null] } : {}),
-      ...(move.effect === 'startle' ? { startle: move.startle * fade } : {}),
+      ...(move.effect === 'startle' || move.effect === 'headbutt' ? { startle: move.startle * fade } : {}),
+      ...(move.sureHit ? { sureHit: true } : {}),
+      ...(move.recoil ? { recoil: baseDmg.map((d) => Math.max(1, Math.round(d * move.recoil))) } : {}),
       ...(move.effect === 'heckle' ? { heckle: target.heckled ? 0 : move.heckle } : {}),
       ...(move.effect === 'dash' ? { dash: (benchEdge(S, i) ?? null) !== null } : {}),
       ...(canSurge ? { surged: true } : {}),
@@ -555,7 +573,7 @@ export function stepBout(S, choice0, choice1) {
     if (actPlan.flinched) {
       const lostMove = actPlan.move;
       rounds.push({ by, type: 'move', skipped: true, effect: lostMove.effect, moveType: lostMove.moveType || s.ty, moveId: lostMove.id, ability: lostMove.name, tier: lostMove.tier, hit: false, critical: false, dmg: 0, healed: 0, hp: [...hp], turn, ownTurn: s.turn, round: roundNo,
-        line: `${s.c.name} ${actPlan.flinched === 'startled' ? 'jumps out of its skin and forgets its' : 'is caught flat-footed and loses its'} ${lostMove.name}!` });
+        line: `${s.c.name} ${actPlan.flinched === 'startled' ? 'jumps out of its skin and forgets its' : actPlan.flinched === 'rattled' ? 'flinches from the headbutt and loses its' : 'is caught flat-footed and loses its'} ${lostMove.name}!` });
       continue;
     }
     // Juiced: now and then it stops to flex and the turn is gone. Never rolled for a clean bug, so its fights are unchanged.
@@ -650,7 +668,7 @@ export function stepBout(S, choice0, choice1) {
       if (!hit && move.effect !== 'jump' && (s.taken || 0) < (s.c.rule === 'mulligan' ? RULES.mulligan.tries : s.c.rule === 'retake' ? RULES.retake.tries : has(s, 'retake') ? 1 : 0)) {
         s.taken = (s.taken || 0) + 1; hit = R() < aim(S, by, move, s.attacks, turn, { surge: surged, ownTurn: s.turn }); mulligan = true;
       }
-      if (hit && actPlan.dodge && R() < actPlan.dodge) { hit = false; detail = `swings at where ${target.c.name} was`; }
+      if (hit && !move.sureHit && actPlan.dodge && R() < actPlan.dodge) { hit = false; detail = `swings at where ${target.c.name} was`; }
       s.blind = false; target.met = true; s.grip = hit;
       const shell = target.t === 'pachyrhynchus';
       const shatters = !!(hit && move.effect === 'pierce' && !s.c.plain && !shell && (target.bounce > 0 || target.spines > 0));
@@ -700,13 +718,28 @@ export function stepBout(S, choice0, choice1) {
           detail += `; ${target.c.name} blocks ${Math.round(target.parry * 100)}% of it and sends ${counterCost} back`;
         }
         if (move.effect === 'jump' && foeComing?.kind === 'move' && hp[foe] > 0) { foeComing.flinched = 'jumped'; startled = true; }
-        if (move.effect === 'startle' && takes && foeComing?.kind === 'move' && hp[foe] > 0 && R() < move.startle) { foeComing.flinched = 'startled'; startled = true; detail += `; ${target.c.name} jumps`; }
+        if ((move.effect === 'startle' || move.effect === 'headbutt') && takes && foeComing?.kind === 'move' && hp[foe] > 0 && R() < move.startle) {
+          foeComing.flinched = move.effect === 'headbutt' ? 'rattled' : 'startled';
+          startled = true;
+          detail += move.effect === 'headbutt' ? `; ${target.c.name} flinches` : `; ${target.c.name} jumps`;
+        }
         if (move.effect === 'dash' && hp[by] > 0) {
           const next = S.party?.[by]?.findIndex((e, idx) => idx !== S.active[by] && e.hp > 0) ?? -1;
           if (next >= 0) dashTo = next;
           else if (foeComing?.kind === 'move' && attacking(foeComing.move)) { foeComing.dodge = move.dodge; detail += '; it is already somewhere else'; }
         }
         if (!takes && move.fades) { faded = true; detail += '; the extra does not take this time'; }
+        if (move.recoil && dmg > 0 && hp[by] > 0) {
+          const rawRecoil = Math.max(1, Math.round(dmg * move.recoil));
+          const capRecoil = hp[foe] <= 0 ? Math.max(0, hp[by] - 1) : rawRecoil;
+          if (capRecoil > 0) {
+            stood = '';
+            const selfCost = hurt(by, capRecoil);
+            back += selfCost;
+            if (selfCost > 0) detail += `; takes ${selfCost} recoil${stood ? ` and ${stood} at 1 HP` : ''}`;
+            stood = '';
+          }
+        }
         if (move.effect === 'drain' && dmg > 0 && takes) {
           const dh = Math.min(maxHp[by] - hp[by], Math.round(dmg * move.drain));
           hp[by] += dh; healed += dh;

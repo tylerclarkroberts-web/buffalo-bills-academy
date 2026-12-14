@@ -4,7 +4,7 @@ import { rarityOf } from '../server/engine/bug-types.js';
 import assert from 'node:assert/strict';
 import { simulateBout, line, MAX_ROUNDS, LUNCH_CAP } from '../server/engine/bout.js';
 import { ROSTER } from '../server/engine/creatures.js';
-import { combatStats, TRAIT } from '../server/engine/bug-combat.js';
+import { combatStats, TRAIT, NORMALS } from '../server/engine/bug-combat.js';
 
 const A = { species: ROSTER[0].id, name: 'A', level: 5, mood: 60 };
 const B = { species: ROSTER[1].id, name: 'B', level: 5, mood: 60 };
@@ -76,7 +76,10 @@ test('level 3 bouts use only what a level 3 bug has learned, and no species runs
     let w = 0, n = 0;
     for (const theirs of ROSTER) if (theirs !== mine && theirs.id !== 'steeze') for (let s = 0; s < 30; s++) {
       const o = simulateBout({ ...A, species: mine.id, level: 3 }, { ...B, species: theirs.id, level: 3 }, `f${s}`);
-      for (const r of o.rounds) if (r.type === 'move') assert.ok(r.moveId === 'basic' || r.moveId === 'technique', 'level 3 has its strike and its technique');
+      for (const r of o.rounds) if (r.type === 'move') {
+        const sp = r.by === 0 ? mine.id : theirs.id;
+        assert.ok(r.moveId === 'basic' || r.moveId === 'technique' || (r.moveId === 'normal' && NORMALS[sp][1] <= 3), 'level 3 uses only unlocked moves');
+      }
       w += o.winner === 0 ? 1 : o.winner === null ? 0.5 : 0; n++;
     }
     assert.ok(w / n > 0.18 && w / n <= (rarityOf(mine.id) === 4 ? 0.95 : 0.82), `${mine.id} wins ${Math.round((100 * w) / n)}% of level 3 bouts`);

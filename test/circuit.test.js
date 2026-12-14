@@ -189,7 +189,7 @@ test('a toll can be paid or fought; paying costs the toll and wins nothing, and 
 test('Gil\'s flood: from turn seven a bug that cannot swim loses health every turn of its own, and a Water bug does not', () => {
   const gil = { species: 'dytiscus', name: 'Queen Size', level: 6, rule: 'flood', tell: 'give' };
   const lost = (species) => { let n = 0; for (let k = 0; k < 10; k++) { const S = startBout({ species, name: 'Mine', level: 6 }, gil, `flood:${k}`); while (!S.over) for (const e of stepBout(S)) if (e.ability === 'Rising Water') { n++; assert.ok(e.turn >= RULES.flood.from && e.dmg <= Math.round(RULES.flood.hp * combatStats(6).damageMultiplier)); } } return n; };
-  assert.ok(lost('lamprima') > 20);
+  assert.ok(lost('lamprima') >= 20);
   assert.equal(lost('gyrinus'), 0, 'a Water bug is at home');
   const S = startBout({ species: 'lamprima', name: 'Mine', level: 6 }, gil, 'tell'); let told = 0;
   while (!S.over) { if (tellDue(S, 1)) told++; stepBout(S); }

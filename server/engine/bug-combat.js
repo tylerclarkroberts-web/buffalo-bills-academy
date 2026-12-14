@@ -1,7 +1,7 @@
 import { BY_ID, ABILITY_LEVELS, LEVEL_CAP } from './creatures.js';
 import { TYPES, typeOf, rarityOf } from './bug-types.js';
 
-export const MOVE_IDS = ['basic', 'technique', 'coverage', 'capstone', 'signature'];
+export const MOVE_IDS = ['basic', 'technique', 'coverage', 'capstone', 'signature', 'normal'];
 export const SIGNATURE_LEVEL = 7;
 export const LOADOUT_MAX = 6;
 const STEEZE_MOVE_IDS = ['basic', 'technique', 'signature', 'tactic', 'capstone'];
@@ -125,6 +125,12 @@ export const EFFECTS = {
   startle:   { power: 8,  accuracy: 0.95, priority: 1, criticalChance: 0.08, startle: 0.5, fades: true, description: 'Priority +1. A small hit, and half the time the foe loses its turn. Used turn after turn it gets less likely to work.' },
   dash:      { power: 12, accuracy: 0.9,  priority: 0, dodge: 0.5, criticalChance: 0.08, description: 'On a hit, the next standing bug from the stalls comes in for free. With nobody to tag in, it hits and gets clear: if it went first, the foe\'s attack this round has a 50% chance to swing at nothing.' },
   haymaker:  { power: 26, accuracy: 0.7,  priority: 0, criticalChance: 0.08, description: 'A big swing that lands 70% of the time.' },
+  tackle:    { power: 12, accuracy: 1,    priority: 0, criticalChance: 0.08, description: 'Always 100% type-even. A straightforward physical check with steady aim.' },
+  quick:     { power: 10, accuracy: 1,    priority: 1, criticalChance: 0.08, description: 'Priority +1, always 100% type-even. Strikes first with a quick, sure lunge.' },
+  cleave:    { power: 12, accuracy: 0.95, priority: 0, criticalChance: 0.2,  description: 'Always 100% type-even. A sharp cut or clamp with a 20% critical-hit chance.' },
+  headbutt:  { power: 11, accuracy: 0.95, priority: 0, startle: 0.25, fades: true, criticalChance: 0.08, description: 'Always 100% type-even. If this bug acts first, 25% chance the foe loses its turn. Fades when repeated.' },
+  swift:     { power: 11, accuracy: 1,    priority: 0, sureHit: true, criticalChance: 0.08, description: 'Always 100% type-even and never misses, ignoring speed dodge, traits and dark flicker.' },
+  takedown:  { power: 15, accuracy: 0.88, priority: 0, recoil: 0.25, criticalChance: 0.08, description: 'Always 100% type-even. A full-weight charge that costs the attacker 25% of the damage dealt.' },
   burst:     { power: 60, accuracy: 0.85, priority: 0, uses: 1, criticalChance: 0.08, description: 'An enormous hit. If it knocks the foe out the bug hangs on at 1 HP; if not, it faints.' },
 };
 export const STILL_EFFECTS = Object.keys(EFFECTS).filter((k) => EFFECTS[k].still);
@@ -164,6 +170,41 @@ export const SIGNATURES = {
   jaekelopterus: ['haymaker', 'Two and a Half Metres'], pulmonoscorpius: ['jump', 'Daylight Hunter'],
   hallucigenia: ['dead', 'Wrong Way Up'], chimerarachne: ['lurk', 'Feels It Behind'],
   anomalocaris: ['startle', 'Three Separate Animals'],
+};
+export const NORMAL_CATALOG = {
+  tackle:   { effect: 'tackle',   name: 'Tackle',       anim: 'shell' },
+  quick:    { effect: 'quick',    name: 'Quick Attack', anim: 'feint' },
+  slash:    { effect: 'cleave',   name: 'Slash',        anim: 'slash' },
+  visegrip: { effect: 'cleave',   name: 'Vise Grip',    anim: 'jaws' },
+  headbutt: { effect: 'headbutt', name: 'Headbutt',     anim: 'horn' },
+  swift:    { effect: 'swift',    name: 'Swift',        anim: 'beam' },
+  takedown: { effect: 'takedown', name: 'Take Down',    anim: 'horn' },
+};
+export const NORMALS = {
+  // Flier
+  phrictus: ['headbutt', 3], pyrops: ['quick', 2], nemoptera: ['swift', 5], mantispa: ['quick', 1], polyphylla: ['tackle', 1], megachile: ['visegrip', 5],
+  // Brawler
+  ceroplophana: ['tackle', 1], lamprima: ['visegrip', 1], macrodontia: ['takedown', 6], manticora: ['slash', 5], trachelophorus: ['headbutt', 2], odontomachus: ['quick', 2],
+  // Shell
+  eupholus: ['tackle', 1], pachyrhynchus: ['headbutt', 3], helicopsyche: ['tackle', 1], onymacris: ['tackle', 1], heteropteryx: ['takedown', 6], phloeodes: ['headbutt', 3], dryococelus: ['takedown', 6],
+  // Toxic
+  platymeris: ['quick', 3], sphaerocoris: ['tackle', 1], graphocephala: ['swift', 5], dasymutilla: ['headbutt', 3], peruphasma: ['swift', 5], ampulex: ['slash', 5], colobopsis: ['tackle', 1], menacanthus: ['quick', 1],
+  // Ambush
+  pseudocreobotra: ['slash', 5], deroplatys: ['slash', 3], empusa: ['quick', 2], acanthaspis: ['tackle', 1], umbonia: ['headbutt', 3], myrmeleon: ['visegrip', 1], meganeura: ['takedown', 6],
+  // Dazzle
+  phrixothrix: ['swift', 5], chrysochroa: ['swift', 5], phanaeus: ['headbutt', 1], sagra: ['takedown', 5], bocydium: ['tackle', 1], photuris: ['quick', 3], arachnocampa: ['swift', 6],
+  // Fire
+  brachinus: ['swift', 5], pheropsophus: ['takedown', 6], melanophila: ['quick', 2], solenopsis: ['tackle', 1], pyrrhocoris: ['tackle', 1],
+  // Sonic
+  brevisana: ['swift', 5], micronecta: ['tackle', 1], bertholdia: ['swift', 5], gromphadorhina: ['takedown', 6], gryllotalpa: ['slash', 3],
+  // Water
+  lethocerus: ['visegrip', 3], dytiscus: ['tackle', 1], notonecta: ['quick', 2], gyrinus: ['swift', 5], halobates: ['quick', 1],
+  // Stone
+  arthropleura: ['takedown', 6], isotelus: ['headbutt', 1], hallucigenia: ['tackle', 2],
+  // Amber
+  titanomyrma: ['takedown', 6], pseudopulex: ['slash', 3], chimerarachne: ['quick', 2],
+  // Abyss
+  jaekelopterus: ['visegrip', 5], pulmonoscorpius: ['slash', 3], anomalocaris: ['quick', 2],
 };
 const SIGNATURE_ANIM = { jump: 'feint', lurk: 'jaws', clam: 'parry', dead: 'parry', heckle: 'sonic', startle: 'feint', dash: 'dive', haymaker: 'horn', burst: 'spray' };
 
@@ -243,6 +284,13 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     id: 'signature', name: sigName, level: SIGNATURE_LEVEL, unlocked: level >= SIGNATURE_LEVEL,
     tier: 2, effect: family, moveType: speciesType, anim: SIGNATURE_ANIM[family], signature: true, ...sig,
     power: sig.power ? sig.power + 3 + rarityBonus : 0,
+  });
+  const [normKey, normLevel] = NORMALS[species] || ['tackle', 1];
+  const normCat = NORMAL_CATALOG[normKey], normBase = EFFECTS[normCat.effect];
+  kit.push({
+    id: 'normal', name: normCat.name, level: normLevel, unlocked: level >= normLevel,
+    tier: 1, effect: normCat.effect, moveType: 'normal', anim: normCat.anim, ...normBase,
+    power: normBase.power + rarityBonus + (stageTwo ? 3 : 0),
   });
   return kit;
 }
