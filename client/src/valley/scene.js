@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { height, blocked, deepWater, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
+import { riverLife } from './riverLife.js';
 import { makeLandscape } from './landscape.js';
 import { makeArrival } from './arrival.js';
 import { makeMystery } from './mystery.js';
@@ -212,11 +213,13 @@ function effects(scene, floor) {
 export function createScene(canvas) {
   const small = matchMedia('(pointer:coarse)').matches || canvas.clientWidth < 820;
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
+  renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.08, 760);
   let sea = 0;
   const floor = (x, z) => surface(x, z, sea);
   const land = makeLandscape(scene),
+    fish = riverLife(scene),
     camp = makeCamp(scene),
     mystery = makeMystery(scene),
     marks = indicators(scene, floor),
@@ -252,6 +255,17 @@ export function createScene(canvas) {
     }),
     128
   );
+  // Feather the contact shadow under the feet, including without a sun map.
+  shadow.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec2 footUV;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n footUV = uv * 2. - 1.;'
+    );
+    shader.fragmentShader = 'varying vec2 footUV;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\n diffuseColor.a *= 1. - smoothstep(.15, 1., dot(footUV, footUV));'
+    );
+  };
   shadow.frustumCulled = false;
   shadow.renderOrder = 2;
   scene.add(shadow);
@@ -321,6 +335,7 @@ export function createScene(canvas) {
         wet: false,
         nextSplash: 0,
       };
+      a.mesh.castShadow = a.mesh.receiveShadow = true;
       a.mesh.position.set(p.x, floor(p.x, p.z), p.z);
       a.mesh.rotation.y = PI - (p.yaw || 0);
       actors.set(p.id, a);
@@ -440,15 +455,19 @@ export function createScene(canvas) {
     sea = s.sea || 0;
     if (quality !== (view.quality || 'auto')) {
       quality = view.quality || 'auto';
+      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
+      shadow.material.opacity = renderer.shadowMap.enabled ? 0.22 : 0.37;
       low = quality === 'low' || (quality === 'auto' && small);
       scale =
         quality === 'low'
           ? 0.72
-          : quality === 'high'
-            ? min(devicePixelRatio, 1.65)
-            : small
-              ? 0.96
-              : min(devicePixelRatio, 1.32);
+          : quality === 'ultra'
+            ? min(devicePixelRatio, 2)
+            : quality === 'high'
+              ? min(devicePixelRatio, 1.65)
+              : small
+                ? 0.96
+                : min(devicePixelRatio, 1.32);
       fit();
     }
     if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
@@ -560,7 +579,8 @@ export function createScene(canvas) {
     fx.tick(dt, reduced);
 
     const body = actors.get(me.id).mesh.position;
-    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s);
+    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s, quality);
+    fish.update(body.x, body.z, time, sea, low, reduced);
     if (frame === 1) cutaway(scene, minerPoint);
     minerPoint.copy(body);
     minerPoint.y += 1.02;
@@ -711,6 +731,8 @@ export function createScene(canvas) {
     project,
     projectEntity,
     dispose() {
+      fish.dispose();
+      scene.getObjectByName('Valley sunlight').shadow.dispose();
       camp.dispose();
       disposeTree(scene);
       actors.clear();

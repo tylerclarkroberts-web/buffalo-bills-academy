@@ -55,7 +55,9 @@ export function KitSettings({ options, adjust }) {
         <select value={options.quality} onChange={(e) => adjust('quality', e.target.value)}>
           <option value="auto">Automatic</option>
           <option value="low">Low power</option>
-          <option value="high">Detailed</option>
+          <option value="medium">Medium</option>
+          <option value="high">High · Sun shadows</option>
+          <option value="ultra">Ultra · Far view</option>
         </select>
       </label>
       {Object.entries({ timing: 'Large seal cue', alerts: 'Text attack warnings', still: 'Reduce motion' }).map(

@@ -56,6 +56,10 @@ async function play(width, height) {
     reducedMotion: 'no-preference',
   });
   const page = await ctx.newPage();
+  let fishLoaded = false;
+  page.on('response', (response) => {
+    if (response.ok() && /bothriolepis[-.].*glb/.test(response.url())) fishLoaded = true;
+  });
   // Shader link errors can leave a blank layer without throwing a page error.
   page.on('console', (msg) => {
     if (msg.type() === 'error' && /THREE\.WebGL|Shader Error|INVALID_OPERATION/.test(msg.text()))
@@ -464,6 +468,26 @@ async function play(width, height) {
     await shot('ashfall');
     advance(1020);
     await page.waitForSelector('.ev-compass:has-text("clear")');
+    // Reach the spring on the same trip, then switch the live renderer
+    // between shadow map sizes and back to adaptive resolution.
+    for (const w of world.wilds) if (Math.hypot(w.x - 72, w.z + 161) < 45) w.cooldown = world.t + 90;
+    Object.assign(p(), { x: 72, z: -161, dodge: 0 });
+    await page.waitForSelector('.ev-compass:has-text("Red Gorge")');
+    await until(() => fishLoaded, 'Blender asset reached the river', 12000);
+    await click('[data-act=menu]');
+    for (const detail of phone ? ['medium'] : ['medium', 'high', 'ultra']) {
+      await page.locator('.ev-settings select').selectOption(detail);
+      await sleep(320);
+      assert.equal(await page.locator('.ev-settings select').inputValue(), detail);
+    }
+    await click('[aria-label="Close"]');
+    await sleep(500);
+    await shot('gorge');
+    await click('[data-act=menu]');
+    await page.locator('.ev-settings select').selectOption('auto');
+    await click('[aria-label="Close"]');
+    Object.assign(p(), { x: 0, z: 8 });
+    await until(() => p().safe, 'back from the river');
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
     await page.waitForSelector('[data-test=mine-valley-shortcut]');
