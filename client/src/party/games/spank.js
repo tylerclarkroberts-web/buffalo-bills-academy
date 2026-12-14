@@ -3,10 +3,9 @@
 // the cake burn down. Kid score: 60 a second still running + 120 per slice, minus 140 per swat taken. Paddle: drag to
 // chase, tap (or just bump into them) to swat when close. Paddle score: 120 per swat landed, more for a swat streak.
 // Pure slapstick: paddles, stars, OOF. Who wins is decided on the server: the kid escapes by outscoring every paddle.
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, softShadow, SEAT_COLORS, headSprite } from '../kit.js';
+import { scenery } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, sfx, buzz, clamp, plate, meter, softShadow, SEAT_COLORS, headSprite } from '../kit.js';
 import { chibi, cake, balloon } from './art.js';
-import { P5, floor, halftone } from '../p5/style.js';
 
 const SECS = 25, SWAT_R = 46, KID_V = 175, CHASE_V = 150;
 
@@ -27,7 +26,7 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
   if (!kidRole) { you.x = w / 2; you.y = fieldBot - 60; }
   const slices = []; let nextSlice = 2.5;
   const balloons = Array.from({ length: 7 }, (_, i) => ({ x: 20 + i * (w - 40) / 6, y: h * 0.1 + (i % 2) * 14, c: ['#ff7eb6', '#7cc6ff', '#ffd84a', '#8be38f', '#c8a2ff'][i % 5] }));
-  let bg = null;
+  const keys = new Set();
   const finger = { x: you.x, y: you.y, on: false };
   const clampF = (o) => { o.x = clamp(o.x, 34, w - 34); o.y = clamp(o.y, fieldTop + 40, fieldBot); };
   const swatPop = (x, y, by) => { const words = ['SWAT!', 'OOF', 'WHAP!', 'THWACK', 'YEOWCH']; J.pop(x, y - 80, words[Math.floor(Math.random() * words.length)], { c: by ? PAL.gold : PAL.cream, size: by ? 32 : 24 }); J.burst(x, y - 60, { n: 10, colors: [PAL.gold, '#fff3a8', PAL.cream], shape: 'star', size: 9, speed: 240 }); J.shake(by ? 9 : 5); };
@@ -38,7 +37,12 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
     you.swing = Math.max(0, you.swing - dt * 4); you.hit = Math.max(0, you.hit - dt);
     // you follow your finger
     const sp = (kidRole ? KID_V : CHASE_V + 20) * (g.sprint > 0 ? 1.55 : 1) * (you.hit > 0 ? 0.35 : 1);
-    if (finger.on) { const dx = finger.x - you.x, dy = finger.y - 40 - you.y, d = Math.hypot(dx, dy); if (d > 4) { you.vx = (dx / d) * Math.min(sp, d * 8); you.vy = (dy / d) * Math.min(sp, d * 8); } else { you.vx *= 0.8; you.vy *= 0.8; } }
+    const vx = +keys.has('ArrowRight') - keys.has('ArrowLeft');
+    const vy = +keys.has('ArrowDown') - keys.has('ArrowUp');
+    if (vx || vy) {
+      const speed = sp / Math.hypot(vx, vy);
+      you.vx = speed * vx; you.vy = speed * vy;
+    } else if (finger.on) { const dx = finger.x - you.x, dy = finger.y - 40 - you.y, d = Math.hypot(dx, dy); if (d > 4) { you.vx = (dx / d) * Math.min(sp, d * 8); you.vy = (dy / d) * Math.min(sp, d * 8); } else { you.vx *= 0.8; you.vy *= 0.8; } }
     else { you.vx *= Math.pow(0.02, dt); you.vy *= Math.pow(0.02, dt); }
     you.x += you.vx * dt; you.y += you.vy * dt; clampF(you);
     // cake slices to grab
@@ -104,25 +108,14 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
   g.down = (x, y) => { finger.on = true; finger.x = x; finger.y = y; if (!kidRole && Math.hypot(kid.x - you.x, kid.y - you.y) < SWAT_R * 1.6) swat(); };
   g.move = (x, y) => { finger.x = x; finger.y = y; };
   g.up = () => { finger.on = false; };
-  g.key = (k, down) => { if (down && k === ' ') swat(); };
+  g.key = (k, down) => {
+    if (down && k === ' ') swat();
+    if (down) keys.add(k); else keys.delete(k);
+  };
 
+  const bg = scenery('spank', w, h);
   g.draw = (ctx) => {
-    bg ||= offscreen(w, h, (x) => {
-      // the backyard as a house-style party floor: ink lawn with red halftone, a red porch band with a paper rail,
-      // ink string lights with paper bulbs, a picnic table in red-and-ink check
-      floor(x, w, h, { kind: 'ink', seed: seed + 3 });
-      for (let i = 0; i < 12; i++) { x.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,0)'; x.fillRect(0, fieldTop + i * (h - fieldTop) / 12, w, (h - fieldTop) / 12); }
-      x.fillStyle = P5.red; x.fillRect(0, 0, w, fieldTop); halftone(x, 0, 0, w, fieldTop, { color: P5.red2, gap: 8, max: 2.4, min: 0.3, dir: 'down', alpha: 0.8 });
-      x.fillStyle = P5.paper; for (let px = 6; px < w; px += 16) { x.fillRect(px, fieldTop - 26, 8, 30); } x.fillRect(0, fieldTop - 16, w, 4); x.fillRect(0, fieldTop - 6, w, 4);
-      x.fillStyle = P5.ink; x.fillRect(0, fieldTop + 4, w, 4);
-      x.strokeStyle = P5.paper; x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, fieldTop + 12); x.quadraticCurveTo(w / 2, fieldTop + 44, w, fieldTop + 12); x.stroke();
-      for (let k = 0; k < 13; k++) { const t = (k + 0.5) / 13, lx = t * w, ly = (1 - t) * (1 - t) * (fieldTop + 12) + 2 * (1 - t) * t * (fieldTop + 44) + t * t * (fieldTop + 12) + 5; x.fillStyle = k % 3 ? P5.paper : P5.red; x.strokeStyle = P5.ink; x.lineWidth = 1.5; x.beginPath(); x.arc(lx, ly, 4, 0, TAU); x.fill(); x.stroke(); }
-      const tx = w * 0.72, ty = fieldBot - 30;
-      x.fillStyle = P5.paper; roundRect(x, tx - 48, ty - 22, 96, 40, 4); x.fill();
-      x.fillStyle = P5.red; for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) x.fillRect(tx - 48 + i * 12, ty - 22 + j * 10, 12, 10);
-      x.strokeStyle = P5.ink; x.lineWidth = 3; roundRect(x, tx - 48, ty - 22, 96, 40, 4); x.stroke();
-    });
-    if (!paintBg(ctx, 'spank', w, h, { dim: 0.12 })) ctx.drawImage(bg, 0, 0, w, h);
+    ctx.drawImage(bg, 0, 0, w, h);
     for (const b of balloons) balloon(ctx, b.x, b.y, 22, b.c, g.t);
     // the cake (the clock): candles burn down as time runs
     cake(ctx, w * 0.2, fieldTop + 64, 72, { burn: 1 - g.time / SECS, t: g.t });
@@ -136,15 +129,11 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
       chibi(ctx, o.head, o.x, o.y, 84, o.color, { t: g.t + (o.wob || 0), moving, paddle: !isTheKid, swing: o.swing, crown: isTheKid, dizzy: o.dizzy || 0, hit: o.hit || 0 });
       if (!isMe) plate(ctx, o.x, o.y + 16, isTheKid ? `🎂 ${o.name}` : o.name, { size: 10 });
     }
-    // HUD strip
-    if (kidRole) {
-      plate(ctx, w / 2, h * 0.9 + 18, g.sprint > 0 ? 'SPRINTING' : 'Drag to run · grab cake to sprint', { size: 12, bg: g.sprint > 0 ? 'rgba(212,61,130,.9)' : 'rgba(29,19,12,.72)' });
-      plate(ctx, w - 12, fieldTop + 64, `Swats taken ${g.taken}`, { size: 11, align: 'right' });
-    } else {
-      plate(ctx, w / 2, h * 0.9 + 18, 'Drag to chase · tap to swat', { size: 12 });
-      plate(ctx, w - 12, fieldTop + 64, `Your swats ${g.swats}`, { size: 11, align: 'right', bg: 'rgba(201,138,27,.9)' });
-    }
-    meter(ctx, w * 0.36, fieldTop + 92, w * 0.5, 8, g.time / SECS, { color: '#ffb02e', label: 'Candles' });
+    // Leave the field clear, especially when several runners collide.
+    const y = h - 18;
+    meter(ctx, 12, y - 3, w * .4, 7, g.time / SECS, { color: '#ffb02e', label: 'Candles' });
+    const swats = kidRole ? 'Swats taken ' + g.taken : 'Your swats ' + g.swats;
+    plate(ctx, w - 10, y - 3, g.sprint > 0 ? 'SPRINTING' : swats, { align: 'right' });
   };
   return g;
 }

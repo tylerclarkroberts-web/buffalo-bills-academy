@@ -1,8 +1,8 @@
 // Quick Draw: five duels on Main Street. Calhoun holds the hankie; when the sign says DRAW, tap. Tap on a decoy
 // (DRAWERS, DRAMA…) or too early and you shoot your own boot. Each duel is worth up to 600 (600 minus your ms).
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, desert, cowpoke, ease, sfx, buzz, cactus, plate, star } from '../kit.js';
-import { shout, ransom } from '../p5/style.js';
+import { scenery } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, cowpoke, ease, sfx, buzz, plate, star } from '../kit.js';
+import { shout, banner } from '../p5/style.js';
 import { calhoun } from '../p5/calhoun.js';
 
 const ROUNDS = 5, WINDOW = 1.0;
@@ -51,13 +51,9 @@ export function create({ w, h, seed, me, juice: J }) {
       if (ms < 250) J.pop(w * 0.5, h * 0.44, ms < 200 ? 'LIGHTNING' : 'QUICK!', { c: PAL.gold, size: 24 });
     }
   };
+  const bg = scenery('quickdraw', w, h);
   g.draw = (ctx) => {
-    if (!paintBg(ctx, 'quickdraw', w, h, { fy: 0.45, dim: 0.08 })) {
-      desert(ctx, w, h, { horizon: 0.62, seed: 11, kind: 'town', sunX: 0.5 });
-      // the street, receding: white perspective rails into the sun
-      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(w * 0.46, h * 0.62); ctx.lineTo(w * 0.08, h); ctx.moveTo(w * 0.54, h * 0.62); ctx.lineTo(w * 0.92, h); ctx.stroke();
-      cactus(ctx, w * 0.64, h * 0.63, h * 0.07);
-    }
+    ctx.drawImage(bg, 0, 0, w, h);
     // Calhoun holding the hankie, small in the distance
     calhoun(ctx, w * 0.5, h * 0.63, h * 0.11, 'point', { t: g.t });
     const p = plan[Math.min(g.round, ROUNDS - 1)];
@@ -87,7 +83,7 @@ export function create({ w, h, seed, me, juice: J }) {
       const isDraw = g.sign === 'DRAW!', k = isDraw ? ease.back(Math.min(1, g.t / 0.15)) : 1;
       ctx.save(); ctx.translate(w / 2, h * 0.24); ctx.scale(k, k); ctx.rotate(-0.04);
       if (isDraw) { ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.moveTo(-w * 0.42, -h * 0.07); ctx.lineTo(w * 0.44, -h * 0.085); ctx.lineTo(w * 0.4, h * 0.075); ctx.lineTo(-w * 0.44, h * 0.065); ctx.closePath(); ctx.fill(); ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.moveTo(-w * 0.39, -h * 0.055); ctx.lineTo(w * 0.41, -h * 0.07); ctx.lineTo(w * 0.37, h * 0.06); ctx.lineTo(-w * 0.41, h * 0.05); ctx.closePath(); ctx.fill(); shout(ctx, g.sign, 0, 0, h * 0.1, { fill: PAL.cream, shadow: PAL.ink, rot: 0 }); }
-      else ransom(ctx, g.sign, 0, 0, h * 0.06, { seed: g.sign.length * 7 });
+      else banner(ctx, g.sign, 0, 0, h * 0.06);
       ctx.restore();
     } else if (g.phase === 'wait' || g.phase === 'ready') {
       { const label = (g.phase === 'ready' ? `vs ${p.foe.name}` : 'steady…').toUpperCase(); ctx.font = `600 ${Math.round(h * 0.018)}px "JetBrains Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

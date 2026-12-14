@@ -1,11 +1,12 @@
-// Dead Bug Gulch, drawn: the painted valley (lazy: a small placeholder first, the Real-ESRGAN upscale on top), one
-// SVG for the trails, rides, gate and spaces, then the Gold Buckle, traps and the players' pieces (painted head
-// chips) on top. The map is bigger than the phone: the camera follows whoever is moving, the ⌖ button shows it all,
-// and you can drag to look around or pinch to zoom.
+// Dead Bug Gulch. Keep the old illustrated map playable when WebGL is unavailable
+// or lost mid-turn. Both views share the same replay, camera controls and forks.
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BOARD, W, H, SPACE_R, LANDMARKS, RAILS, RIVER_RIDE, riverY } from '../../../server/party/board.js';
 import { SEAT_COLORS } from './kit.js';
-import { ART, headOf } from './p5/art.js';
+import { ART } from './p5/art.js';
+import { Head } from './bits.jsx';
+import { createBoardScene, framing } from './retro/boardScene.js';
+import './retro/board.css';
 import { ZONE_TAG } from './copy.js';
 
 const S = BOARD.spaces;
@@ -184,9 +185,9 @@ function Buckle({ at }) {
     </div>
   );
 }
-function Trap({ at, seat }) {
+function Trap({ at, seat, projected }) {
   const s = S[at]; if (!s) return null;
-  return <div className="hd-trap" style={{ transform: `translate(${s.x}px, ${s.y}px)`, '--c': SEAT_COLORS[seat] }} title="Tumbleweed trap"><svg viewBox="-14 -14 28 28" width="34" height="34"><g fill="none" stroke={PAPER} strokeWidth="2"><circle r="11" fill={INK} /><path d="M-9,-5 Q0,8 9,-5 M-8,6 Q0,-9 8,6 M-11,0 Q0,4 11,0" /></g></svg></div>;
+  return <div className="hd-trap" style={{ transform: projected ? undefined : `translate(${s.x}px, ${s.y}px)`, '--c': SEAT_COLORS[seat] }} title="Tumbleweed trap"><svg viewBox="-14 -14 28 28" width="34" height="34"><g fill="none" stroke={PAPER} strokeWidth="2"><circle r="11" fill={INK} /><path d="M-9,-5 Q0,8 9,-5 M-8,6 Q0,-9 8,6 M-11,0 Q0,4 11,0" /></g></svg></div>;
 }
 
 /** Where a piece sits on its space when it shares it with others. */
@@ -205,7 +206,7 @@ function Piece({ seat, person, pos, at, all, active, hop, bump }) {
   return (
     <div className={`hd-piece p5 ${active ? 'active' : ''} ${at ? 'riding' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, zIndex: Math.round(y) + (active ? 2000 : 0), '--c': SEAT_COLORS[seat] }} data-test="hd-piece" data-seat={seat} data-pos={pos}>
       <span className="hd-piece-base" />
-      <div className="hd-piece-body" key={hop}><span className="hd-pchip"><img src={headOf(person)} alt="" draggable="false" /></span></div>
+      <div className="hd-piece-body" key={hop}><Head person={person} size={56} /></div>
       {bump && <span key={bump.k} className={`hd-bump ${bump.v < 0 ? 'neg' : ''}`}>{bump.v > 0 ? `+${bump.v}` : bump.v}</span>}
     </div>
   );
@@ -216,8 +217,23 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
  * The whole board. `disp`: what the animation shows right now ({pos[], bk, traps, gates, at}). `focus`: a seat to
  * follow (or null for the overview). `people`: one {id, name, avatar, hat} per seat.
  */
-export function Board({ disp, people, focus, overview, activeSeat, hops = {}, bumps = {}, highlight = null, children }) {
+export function Board({ disp, people, focus, overview, activeSeat, hops = {}, bumps = {}, roll, children }) {
   const box = useRef(null);
+  const canvas = useRef(null), scene = useRef(null);
+  const [flat, setFlat] = useState(false);
+  const castKey = JSON.stringify(people.map(p => [p.id, p.avatar?.seed, p.avatar?.skinTone, p.hat, p.color]));
+  useLayoutEffect(() => {
+    if (flat) return;
+    const fallback = () => setFlat(true);
+    try {
+      scene.current = createBoardScene(canvas.current, people, fallback);
+      if (!scene.current) fallback();
+    } catch (err) {
+      console.warn('Switching to the illustrated Gulch', err);
+      fallback();
+    }
+    return () => { scene.current?.dispose(); scene.current = null; };
+  }, [castKey, flat]);
   const [size, setSize] = useState({ w: 390, h: 640 });
   const [user, setUser] = useState(null); // a camera the player dragged / pinched to: { cx, cy, z }
   useLayoutEffect(() => {
@@ -225,22 +241,28 @@ export function Board({ disp, people, focus, overview, activeSeat, hops = {}, bu
     const fit = () => setSize({ w: el.clientWidth, h: el.clientHeight });
     fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect();
   }, []);
-  const fitScale = Math.min(size.w / W, size.h / H);
+  const camera = framing(size.w || 1, size.h || 1);
+  const fitScale = flat ? Math.min(size.w / W, size.h / H) : camera.fit;
   const at = focus != null ? disp.at?.[focus] : null;
   const target = focus != null && !overview && disp.pos[focus] != null ? (at ? { x: at[0], y: at[1] } : S[disp.pos[focus]]) : null;
-  const followScale = clamp(Math.max(fitScale * 2.4, 0.92), fitScale, 1.4);
+  const followScale = flat ? clamp(Math.max(fitScale * 2.4, 0.92), fitScale, 1.4) : camera.follow;
+  const maxScale = flat ? 1.6 : followScale * 1.55;
   // A new place to follow (or the overview toggle) hands the camera back from the player.
   const followKey = `${overview ? 'o' : ''}${focus}:${target ? Math.round(target.x / 40) + ',' + Math.round(target.y / 40) : ''}`;
   const lastKey = useRef(followKey);
   useEffect(() => { if (lastKey.current !== followKey) { lastKey.current = followKey; setUser(null); } }, [followKey]);
   let scale, cx, cy;
-  if (user) { scale = clamp(user.z, fitScale, 1.6); cx = user.cx; cy = user.cy; }
+  if (user) { scale = clamp(user.z, fitScale, maxScale); cx = user.cx; cy = user.cy; }
   else if (target) { scale = followScale; cx = target.x; cy = target.y; }
   else { scale = fitScale; cx = W / 2; cy = H / 2; }
   let tx = size.w / 2 - cx * scale, ty = size.h * 0.52 - cy * scale;
   if (W * scale <= size.w) tx = (size.w - W * scale) / 2; else tx = clamp(tx, size.w - W * scale, 0);
   if (H * scale <= size.h) ty = (size.h - H * scale) / 2; else ty = clamp(ty, size.h - H * scale, 0);
-  const view = { scale, cx: (size.w / 2 - tx) / scale, cy: (size.h * 0.52 - ty) / scale };
+  const view = flat ? { scale, cx: (size.w / 2 - tx) / scale, cy: (size.h * 0.52 - ty) / scale }
+    : { scale, cx: clamp(cx, 0, W), cy: clamp(cy, 150, H - 150) };
+  useLayoutEffect(() => {
+    scene.current?.render({ ...size, view, free: !!user, activeSeat, disp, hops, bumps, roll });
+  });
 
   // Drag to look around, pinch (or ctrl+wheel) to zoom.
   const ptrs = useRef(new Map()), gest = useRef(null);
@@ -252,27 +274,56 @@ export function Board({ disp, people, focus, overview, activeSeat, hops = {}, bu
     if (p.length === 1 && g.start.length === 1) {
       const dx = p[0][0] - g.start[0][0], dy = p[0][1] - g.start[0][1];
       if (!g.moved && Math.hypot(dx, dy) < 6) return; g.moved = true;
-      setUser({ z: v.scale, cx: v.cx - dx / v.scale, cy: v.cy - dy / v.scale });
+      const depth = flat ? 1 : Math.sin(camera.pitch(v.scale, v.cx, v.cy));
+      setUser({ z: v.scale, cx: v.cx - dx / v.scale, cy: v.cy - dy / (v.scale * depth) });
     } else if (p.length >= 2 && g.start.length >= 2) {
       const d0 = Math.hypot(g.start[0][0] - g.start[1][0], g.start[0][1] - g.start[1][1]) || 1, d1 = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]);
-      g.moved = true; setUser({ z: clamp(v.scale * (d1 / d0), fitScale, 1.6), cx: v.cx, cy: v.cy });
+      g.moved = true; setUser({ z: clamp(v.scale * (d1 / d0), fitScale, maxScale), cx: v.cx, cy: v.cy });
     }
   };
   const onUp = (e) => { ptrs.current.delete(e.pointerId); const p = [...ptrs.current.values()]; gest.current = p.length ? { start: p.map((q) => [...q]), view: { ...view }, moved: true } : null; };
-  const onWheel = (e) => { if (!e.ctrlKey && Math.abs(e.deltaY) < 40) return; setUser({ z: clamp(view.scale * (e.deltaY < 0 ? 1.15 : 0.87), fitScale, 1.6), cx: view.cx, cy: view.cy }); };
+  const onWheel = (e) => { if (!e.ctrlKey && Math.abs(e.deltaY) < 40) return; setUser({ z: clamp(view.scale * (e.deltaY < 0 ? 1.15 : 0.87), fitScale, maxScale), cx: view.cx, cy: view.cy }); };
+  const onKey = (e) => {
+    if (e.target !== box.current || e.ctrlKey || e.metaKey || e.altKey) return;
+    const dir = { ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1], ArrowLeft: [-1, 0] }[e.key];
+    if (dir) setUser({ z: scale, cx: view.cx + 66 * dir[0], cy: view.cy + 66 * dir[1] });
+    else if (['+', '=', '-'].includes(e.key)) setUser({ z: clamp(scale * (e.key === '-' ? 0.8 : 1.25), fitScale, maxScale), cx: view.cx, cy: view.cy });
+    else if (e.key === 'Escape') setUser(null);
+    else return;
+    e.preventDefault();
+  };
   const zone = target ? ZONE_TAG[S[disp.pos[focus]]?.zone] : null;
   return (
-    <div className={`hd-board ${user ? 'free' : ''}`} ref={box} data-test="hd-board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}>
-      <div className="hd-world" style={{ width: W, height: H, transform: `translate(${tx}px, ${ty}px) scale(${scale})` }}>
+    <div className={`hd-board ${user ? 'free' : ''}`} ref={box} data-test="hd-board" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}
+      tabIndex={0} role="region" aria-label="Dead Bug Gulch. Arrow keys to pan, plus or minus to zoom, Escape to reset." onKeyDown={onKey}>
+      {flat ? <div className="hd-world" style={{ width: W, height: H, transform: `translate(${tx}px, ${ty}px) scale(${scale})` }}>
         <Land bridgeOpen={disp.gates?.bridge !== false} />
-        {highlight != null && S[highlight] && <span className="hd-hilite" style={{ transform: `translate(${S[highlight].x}px, ${S[highlight].y}px)` }} />}
         {Object.entries(disp.traps || {}).map(([a, seat]) => <Trap key={a} at={Number(a)} seat={seat} />)}
         {disp.bk != null && <Buckle at={disp.bk} />}
         {people.map((p, i) => disp.pos[i] != null && <Piece key={i} seat={i} person={p} pos={disp.pos[i]} at={disp.at?.[i]} all={disp.pos} active={activeSeat === i} hop={hops[i] || 0} bump={bumps[i]} />)}
         {children}
-      </div>
-      {zone && !overview && <div className="hd-zone-tag" data-test="hd-zone">{zone}</div>}
+      </div> : <>
+        <canvas ref={canvas} className="hd-gulch3d" aria-label="Dead Bug Gulch" />
+        {people.map((p, i) => (
+          <div key={i} className="hd-marker" data-anchor="player" data-test="hd-piece" data-seat={i} data-pos={disp.pos[i]} style={{ '--c': p.color }}>
+            {activeSeat === i && roll == null && !children && <span className="hd-player-flag">P{i + 1}</span>}
+            {bumps[i] && <span key={bumps[i].k} className={`hd-bump ${bumps[i].v < 0 ? 'neg' : ''}`}>{bumps[i].v > 0 ? '+' : ''}{bumps[i].v}</span>}
+          </div>
+        ))}
+        {disp.bk != null && <div className="hd-marker" data-anchor="buckle" data-test="hd-buckle">
+          {overview && <span className="hd-map-label">Buckle</span>}
+        </div>}
+        {Object.entries(disp.traps || {}).map(([a, seat]) => <div key={a} className="hd-marker" data-anchor={a}>
+          <Trap at={Number(a)} seat={seat} projected />
+        </div>)}
+        <div className="hd-marker" data-test="hd-gate" data-open={disp.gates?.bridge === false ? 0 : 1}>
+          {overview && <span className="hd-zone-tag">{disp.gates?.bridge === false ? 'Bridge flooded' : 'Bridge open'}</span>}
+        </div>
+        {!user && size.h > 200 && children}
+      </>}
+      {zone && !overview && !user && <div className="hd-zone-tag" data-test="hd-zone">{zone}</div>}
       {user && <button className="hd-recenter" onClick={() => setUser(null)} aria-label="Back to the action">Follow</button>}
+      <span className="hd-key-hint">Arrows · Pan　+/− · Zoom　Esc · Reset</span>
     </div>
   );
 }
