@@ -674,6 +674,134 @@ function landmarks(scene) {
   };
 }
 
+// A batch is a buffer around the player, not the visible edge. Keep an extra
+// stride of instances outside each fade so nothing visible is added or evicted.
+const rebuildAt = 5, padding = rebuildAt + 1, compactScale = .74;
+const canopy = [78, 102], horizon = [152, 193], scrub = [34, 50], blades = [27, 40];
+const bands = {
+  treeFern: canopy, glass: canopy, amber: canopy, moss: canopy, conifer: canopy, lycopod: canopy,
+  distant: horizon, fir: horizon, farGlass: horizon, snag: horizon, obelisk: horizon,
+  salt: horizon, shard: horizon, slag: horizon, rock: [97, 130], dust: [42, 61],
+  grass: blades, pebbles: blades, chips: scrub, fern: scrub, coral: scrub, flower: scrub,
+  agave: scrub, lily: scrub, horsetail: scrub, fungi: scrub, cycad: scrub,
+};
+const silhouettes = new Set(['distant', 'fir', 'farGlass']);
+const flexible = new Set(['treeFern', 'amber', 'moss', 'conifer', 'lycopod', 'grass', 'fern', 'cycad',
+  'flower', 'agave', 'horsetail']);
+
+// Opaque, complementary coverage for both versions of each tree. The same
+// screen pixel always belongs to one of them during the handoff. Testing the
+// root (not the tip) keeps the transition stable as fronds bend in the wind.
+function foliageMaterial(type, uniforms) {
+  const dust = type === 'dust';
+  const mat = dust
+    ? new T.MeshBasicMaterial({ color: 0x183627, transparent: true, opacity: 0.25, depthWrite: false })
+    : new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  const [start,end] = bands[type];
+  const wind = flexible.has(type);
+  mat.customProgramCacheKey = () => 'valley-cover-' + (dust ? 'shadow' : wind ? 'wind' : 'still');
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.uniforms.lowPlant = { value: bands[type] === scrub || bands[type] === blades };
+    shader.uniforms.coverBand = { value: new T.Vector4(start, end, ...(silhouettes.has(type) ? canopy : [-2,-1])) };
+    shader.vertexShader = `
+      uniform bool lowPlant;
+      uniform vec2 walker;
+      uniform vec4 coverBand;
+      uniform float viewScale, breeze, gust;
+      varying vec2 coverage;
+    ` + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec2 place = instanceMatrix[3].xz;
+      float range = distance(place, walker) / viewScale;
+      coverage = vec2(1. - smoothstep(coverBand.z, coverBand.w, range),
+                      1. - smoothstep(coverBand.x, coverBand.y, range));
+      ${wind ? `
+      float wind = sin(.15*place.x + .42*place.y + breeze*1.62) + .44*sin(.29*place.x + .81*place.y + breeze*3.1);
+      float tip = max(0., position.y);
+      transformed.xz += vec2(.083,.047) * (min(tip,1.) + tip*.14) * wind * gust;
+      ` : ''}
+      if (lowPlant) {
+        // Taper to the rooted base. Slightly stagger the distances so a whole
+        // hillside of blades doesn't recede in a single visible wave.
+        float stagger = 3. * fract(dot(place, vec2(.382,.618)));
+        float growth = 1. - smoothstep(coverBand.x, coverBand.y - stagger, range);
+        transformed *= vec3(sqrt(growth), growth, sqrt(growth));
+        coverage = vec2(0., 1.);
+      }
+    `);
+    shader.fragmentShader = 'varying vec2 coverage;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
+      #include <color_fragment>
+      ${dust ? 'diffuseColor.a *= coverage.y;' : `
+      float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+      if (grain < coverage.x || grain >= coverage.y) discard;
+      `}
+    `);
+  };
+  return mat;
+}
+
+// World coordinates alone decide the species, tint and pose. Keep the same
+// plants underfoot, including when the quality setting or cell centre changes.
+function scatter(a, b) {
+  const plants = [];
+  const add = (...plant) => plants.push(plant);
+  const rng = randomStream((a * 1741523) ^ (b * 3782111));
+  for (let i = 0; i < 68; i++) {
+    const px = 12 * (a + rng()), pz = 12 * (b + rng()), n = rng(), size = 0.54 + rng() * 0.8;
+
+    const radius = hypot(px, pz);
+    if (radius < 72 && (campRoad(px, pz) < 2.4 || radius < 10.9)) continue;
+    const h = height(px, pz), area = region(px, pz);
+    const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
+    const camp = radius < 75;
+    if (h < 0) {
+      if ((area === 2 || area === 6) && h > -.89 && n < .09) add('coral', px, h, pz, size, px);
+      if ((area < 2 || area === 4) && h > -.73 && patch > .4 && n < .27) add('lily', px, .016, pz, size, px);
+      if (area < 2 && h > -.41 && patch < -.15 && n < .37) add('horsetail', px, h, pz, size, px);
+      continue;
+    }
+    if (area === 4) {
+      if (n < .036 && patch > .44) add('fungi',px,h-.08,pz,size*1.5,px);
+      else if (n < .097 && patch > 0) add('cycad',px,h-.12,pz,size*1.24,px);
+      else if (n < .23 && patch > -.32) add('fern',px,h-.06,pz,size*(1.1+.41*patch),px,0xc1f7a7);
+      else if (n < .72) add('grass',px,h-.09,pz,size,px,0x7cc989);
+    } else if (area === 5) {
+      if (n < .032 && patch > .34) add('chips',px,h,pz,size*.27,px);
+      else if (n < .094 && patch > -.41) add('flower',px,h-.05,pz,size,px,0xec99ff);
+      else if (n < .21) add('fern',px,h-.08,pz,size*.97,px,0x9bc8ff);
+      else if (n < .8) add('grass',px,h-.08,pz,size,px,0x8ee1ff);
+    } else if (area === 6) {
+      if (h < .51 && n < .08 && patch < -.4) add('coral',px,h-.08,pz,size*.65,px);
+      else if (n < .077) add('pebbles',px,h-.035,pz,size,px,0xf1f8ff);
+      else if (n < .16 && patch > .72) add('grass',px,h-.065,pz,size,px,0xe88791);
+    } else if (area === 7) {
+      if (n < .057 && patch > .52) add('agave',px,h-.11,pz,size,px,0xff885e);
+      else if (n < .116 && patch < .28) add('pebbles',px,h-.08,pz,size,px,0x73577f);
+    } else if (h < .58 && n < .31) {
+      add('pebbles', px, h, pz, size * .82, px);
+    } else if (h < 1.06 && area < 2 && n < .28 && patch > .28) {
+      add('horsetail', px, h-.14, pz, size * .87, px);
+    } else if (!camp && area === 3) {
+      if (n < .086 && patch > -.28) add('agave',px,h-.09,pz,size,px);
+      else if (n < .2 ) add('pebbles',px,h-.03,pz,size,px,0xef9977);
+      else if (patch > .26 && n < .74) add('grass',px,h-.12,pz,size*1.21,px,0xff9649);
+    } else if (n < .06 && patch > .1) {
+      add('flower', px, h-.053, pz, size, px, area === 2 ? 0xf0c5ff : 0xffffff);
+    } else if (n < .112 && !camp && patch > .31 && area < 2) {
+      add('cycad', px, h-.073, pz, size * 1.08, px);
+    } else if (n < .143 + max(0,patch)*.104) {
+      add('fern', px, h-.045, pz, size * (!camp && area === 0 ? 1.21 : .84), px,
+        !camp && area === 2 ? 0x83e2ff : 0xffffff);
+    } else if (patch > -.98) {
+      const shade = !camp && area === 1 ? 0xffb756 :
+        !camp && area === 2 ? 0x65daba : patch < -.17 ? 0x68b283 : 0xe2ef9a;
+      add('grass', px, h - .084, pz, size*(1+patch*.23), px, shade);
+    }
+  }
+  return plants;
+}
+
 // Dense detail near the camera and much cheaper silhouettes at the treeline.
 export function makeLandscape(scene) {
   const sky = atmosphere(scene), weatherFXUpdate = weatherFX(scene), updateLandmarks = landmarks(scene);
@@ -705,41 +833,43 @@ export function makeLandscape(scene) {
       }
     `);
   };
-  const foliage = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
   const water = pondSurface();
-  // Blades bend near their tips. Keep bases, rocks and the collision geometry still.
-  const leaves = foliage.clone();
   const breeze = { value: 0 }, gust = { value: 0 };
-  leaves.customProgramCacheKey = () => 'valley-wind';
-  leaves.onBeforeCompile = shader => {
-    shader.uniforms.breeze = breeze;
-    shader.uniforms.gust = gust;
-    shader.vertexShader = 'uniform float breeze, gust;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      vec2 place = instanceMatrix[3].xz;
-      float wind = sin(.15*place.x + .42*place.y + breeze*1.62) + .44*sin(.29*place.x + .81*place.y + breeze*3.1);
-      float tip = max(0., position.y);
-      transformed.xz += vec2(.083,.047) * (min(tip,1.) + tip*.14) * wind * gust;
-    `);
-  };
+  const walker = { value: new T.Vector2() }, viewScale = { value: 0 };
   const groups = new Map(), ground = new Map(), matrix = new T.Object3D(), tint = new T.Color();
   for (const [type, count] of Object.entries({
-    treeFern: 270, glass: 220, farGlass: 600, salt: 320, shard: 190, slag: 380, snag: 140,
+    treeFern: 270, glass: 220, farGlass: 600, salt: 320, shard: 190, chips: 90, slag: 380, snag: 140,
     amber: 240, moss: 270, conifer: 190, rock: 510, obelisk: 220, lycopod: 160,
-    distant: 840, fir: 210, grass: 4200, fern: 860, coral: 190, flower: 210, dust: 920,
-    agave: 280, lily: 180, horsetail: 280, fungi: 90, cycad: 145, pebbles: 280,
+    distant: 840, fir: 210, grass: 4200, fern: 950, coral: 190, flower: 280, dust: 920,
+    agave: 320, lily: 180, horsetail: 280, fungi: 90, cycad: 180, pebbles: 360,
   })) {
-    const mat = type === 'dust' ? new T.MeshBasicMaterial({ color: 0x183627, transparent: true, opacity: 0.25, depthWrite: false }) : foliage;
-    const wave = ['treeFern', 'amber', 'moss', 'conifer', 'lycopod', 'grass', 'fern', 'cycad', 'flower', 'agave', 'horsetail'].includes(type);
-    const m = new T.InstancedMesh(vegetation(type), wave ? leaves : mat, count);
-    m.count = 0;
-    m.frustumCulled = false;
-    groups.set(type, m);
-    scene.add(m);
+    const mat = foliageMaterial(type, { walker, viewScale, breeze, gust });
+    const mesh = new T.InstancedMesh(vegetation(type === 'chips' ? 'shard' : type), mat, count);
+    mesh.name = type;
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    groups.set(type, mesh);
+    scene.add(mesh);
+  }
+  // Dense patches used to drop the tail of a type's buffer, including plants
+  // beside the miner. Grow just that batch and reuse its geometry and material.
+  function grow(old) {
+    const mesh = new T.InstancedMesh(old.geometry, old.material, old.count * 2);
+    mesh.name = old.name;
+    mesh.frustumCulled = false;
+    mesh.count = old.count;
+    mesh.instanceMatrix.array.set(old.instanceMatrix.array);
+    mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3);
+    mesh.instanceColor.array.set(old.instanceColor.array);
+    old.removeFromParent();
+    old.dispose();
+    groups.set(mesh.name, mesh);
+    scene.add(mesh);
+    return mesh;
   }
   function add(type, x, y, z, size, angle = 0, color = 0xffffff) {
-    const mesh = groups.get(type);
-    if (mesh.count >= mesh.instanceMatrix.count) return;
+    let mesh = groups.get(type);
+    if (mesh.count === mesh.instanceMatrix.count) mesh = grow(mesh);
     matrix.position.set(x, y, z);
     matrix.scale.setScalar(size);
     matrix.rotation.y = angle;
@@ -747,25 +877,29 @@ export function makeLandscape(scene) {
     mesh.setMatrixAt(mesh.count, matrix.matrix);
     mesh.setColorAt(mesh.count++, tint.setHex(color));
   }
-  function batch(x, z, low) {
+  function batch(x, z, scale) {
     for (const m of groups.values()) m.count = 0;
-    const near = low ? 70 : 102;
+    const radius = band => band[1] * scale + padding;
+    const far = radius(horizon) ** 2, near = radius(canopy) ** 2;
+    const distant = (canopy[0] * compactScale - padding) ** 2;
+    const shade = radius(bands.dust) ** 2, stones = radius(bands.rock) ** 2;
+    const range = radius(scrub), underTrees = (range + 4) ** 2;
     for (const list of [trees, rocks]) for (const o of list) {
       const d = (o.x - x) ** 2 + (o.z - z) ** 2;
-      if (d > (low ? 162 : 204) ** 2) continue;
+      if (d > far) continue;
       const h = height(o.x, o.z), area = region(o.x, o.z);
       if (list === trees) {
-        if (d > near ** 2) {
+        if (area === 7) add('snag',o.x,h,o.z,o.size,o.x);
+        else if (d >= distant) {
           if (area === 3) add('fir',o.x,h,o.z,o.size,o.x);
           else if (area === 5) add('farGlass',o.x,h,o.z,o.size,o.x);
-          else if (area === 7) add('snag',o.x,h,o.z,o.size,o.x);
           else add('distant',o.x,h,o.z,o.size*(area === 1 ? 1.45 : area === 4 ? 1.16 : .92),o.x, area === 1 ? 0xff9821 : 0x3a946b);
         }
-        else {
+        if (d <= near && area !== 7) {
           const old = sin(o.x * .18) + .6 * cos(o.z * .38) > (area === 0 ? .36 : 1.05);
           const type = old && area < 3 ? 'lycopod' : ['moss','amber','moss','conifer','treeFern','glass',null,'snag'][area];
           add(type, o.x, h, o.z, o.size, o.x);
-          if (area < 2 && d < 45 ** 2) {
+          if (area < 2 && d < underTrees) {
             for (let i = 0; i < 4; i++) {
               const a = i*2.4 + o.z, radius = o.r + 1.26 + .78*cos(o.x+i);
               const px = o.x + radius*sin(a), pz = o.z + radius*cos(a);
@@ -778,79 +912,35 @@ export function makeLandscape(scene) {
       else if (area === 5 && o.size > 1.23) add('shard', o.x, h, o.z, o.size, o.x);
       else if (area === 6 && o.size > 1.07) add('salt', o.x, h, o.z, o.size, o.x);
       else if (area === 7 && o.size > 1.31) add('slag', o.x, h, o.z, o.size, o.x);
-      else if (d < 128 ** 2) add('rock', o.x, h, o.z, o.size, o.x,
+      else if (d < stones) add('rock', o.x, h, o.z, o.size, o.x,
         [0x697350, 0x8d6043, 0x5b818e, 0x534151, 0x426545, 0x62598b, 0xefdebf, 0x574352][area]);
-      if (d < 65 ** 2 && h > 0 && abs(height(o.x+1,o.z)-h) + abs(height(o.x,o.z+1)-h) < .18) {
+      if (d < shade && h > 0 && abs(height(o.x+1,o.z)-h) + abs(height(o.x,o.z+1)-h) < .18) {
         add('dust', o.x, h + .021, o.z, o.size * (list === trees ? 2.1 : 1.6));
       }
     }
 
-    // Scatter in small deterministic patches. The nearest plants stay put as cells roll past.
-    const range = low ? 37 : 54;
+    const active = new Set(), small = radius(blades) ** 2;
     for (let a = floor((x - range) / 12); a <= floor((x + range) / 12); a++) {
       for (let b = floor((z - range) / 12); b <= floor((z + range) / 12); b++) {
-        const rng = randomStream((a * 1741523) ^ (b * 3782111));
-        for (let i = 0; i < 68; i++) {
-          const px = 12 * (a + rng()), pz = 12 * (b + rng()), n = rng(), size = 0.54 + rng() * 0.8;
+        const key = a * 1000 + b;
+        active.add(key);
+        if (!patches.has(key)) patches.set(key, scatter(a, b));
+        for (const plant of patches.get(key)) {
+          const [type, px, , pz] = plant;
           const d = (px - x) ** 2 + (pz - z) ** 2;
-          if (d > range ** 2 || d < 5 || hypot(px, pz) < 72 && (campRoad(px, pz) < 2.4 || hypot(px, pz) < 10.9)) continue;
-          const h = height(px, pz), area = region(px, pz);
-          const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
-          const camp = hypot(px,pz) < 75;
-          const near = d < range ** 2 * .59;
-          if (h < 0) {
-            if ((area === 2 || area === 6) && h > -.89 && n < .09) add('coral', px, h, pz, size, px);
-            if ((area < 2 || area === 4) && h > -.73 && patch > .4 && n < .27) add('lily', px, .016, pz, size, px);
-            if (area < 2 && h > -.41 && patch < -.15 && n < .37) add('horsetail', px, h, pz, size, px);
-            continue;
-          }
-          if (area === 4) {
-            if (n < .036 && patch > .44) add('fungi',px,h-.08,pz,size*1.5,px);
-            else if (near && n < .097 && patch > 0) add('cycad',px,h-.12,pz,size*1.24,px);
-            else if (n < .23 && patch > -.32) add('fern',px,h-.06,pz,size*(1.1+.41*patch),px,0xc1f7a7);
-            else if (near && n < .72) add('grass',px,h-.09,pz,size,px,0x7cc989);
-          } else if (area === 5) {
-            if (n < .032 && patch > .34) add('shard',px,h,pz,size*.27,px);
-            else if (n < .094 && patch > -.41) add('flower',px,h-.05,pz,size,px,0xec99ff);
-            else if (n < .21) add('fern',px,h-.08,pz,size*.97,px,0x9bc8ff);
-            else if (near && n < .8) add('grass',px,h-.08,pz,size,px,0x8ee1ff);
-          } else if (area === 6) {
-            if (h < .51 && n < .08 && patch < -.4) add('coral',px,h-.08,pz,size*.65,px);
-            else if (near && n < .077) add('pebbles',px,h-.035,pz,size,px,0xf1f8ff);
-            else if (near && n < .16 && patch > .72) add('grass',px,h-.065,pz,size,px,0xe88791);
-          } else if (area === 7) {
-            if (n < .057 && patch > .52) add('agave',px,h-.11,pz,size,px,0xff885e);
-            else if (near && n < .116 && patch < .28) add('pebbles',px,h-.08,pz,size,px,0x73577f);
-          } else if (h < .58 && n < .31 && near) {
-            add('pebbles', px, h, pz, size * .82, px);
-          } else if (h < 1.06 && area < 2 && n < .28 && patch > .28) {
-            add('horsetail', px, h-.14, pz, size * .87, px);
-          } else if (!camp && area === 3) {
-            if (n < .086 && patch > -.28) add('agave',px,h-.09,pz,size,px);
-            else if (n < .2 && near) add('pebbles',px,h-.03,pz,size,px,0xef9977);
-            else if (patch > .26 && near && n < .74) add('grass',px,h-.12,pz,size*1.21,px,0xff9649);
-          } else if (n < .06 && patch > .1) {
-            add('flower', px, h-.053, pz, size, px, area === 2 ? 0xf0c5ff : 0xffffff);
-          } else if (n < .112 && !camp && patch > .31 && area < 2) {
-            add('cycad', px, h-.073, pz, size * 1.08, px);
-          } else if (n < .143 + max(0,patch)*.104) {
-            add('fern', px, h-.045, pz, size * (!camp && area === 0 ? 1.21 : .84), px,
-              !camp && area === 2 ? 0x83e2ff : 0xffffff);
-          } else if (near && patch > -.98) {
-            const shade = !camp && area === 1 ? 0xffb756 :
-              !camp && area === 2 ? 0x65daba : patch < -.17 ? 0x68b283 : 0xe2ef9a;
-            add('grass', px, h - .084, pz, size*(1+patch*.23), px, shade);
-          }
+          if (d <= (bands[type] === blades ? small : range ** 2)) add(...plant);
         }
       }
     }
+    for (const key of patches.keys()) if (!active.has(key)) patches.delete(key);
     for (const mesh of groups.values()) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
 
-  let prevX = Infinity, prevZ = Infinity, prevLow;
+  const patches = new Map();
+  let prevX = Infinity, prevZ = Infinity, prevScale;
   function terrain(x, z, low) {
     const keep = new Set(), r = low ? 144 : 193;
     for (let a = floor((x - r) / CELL); a <= floor((x + r) / CELL); a++) {
@@ -877,7 +967,7 @@ export function makeLandscape(scene) {
       ground.delete(k);
     }
   }
-  return (x, z, time, day, weather, low, reduced) => {
+  return (x, z, time, day, weather, low, reduced, dt = 1/60) => {
     sky(x, z, time, day, weather, low);
     weatherFXUpdate(x, z, time, weather, reduced);
     updateLandmarks(x, z, time);
@@ -885,9 +975,16 @@ export function makeLandscape(scene) {
     gust.value = reduced ? 0 : weather === 'storm' ? 1.5 : .63;
     water.uniforms.clock.value = time;
     water.uniforms.light.value = max(0.54, sin((day - 0.25) * tau));
-    if ((x - prevX) ** 2 + (z - prevZ) ** 2 < 25 && low === prevLow) return;
-    terrain(x, z, low);
-    batch(x, z, low);
-    prevLow = low; prevX = x; prevZ = z;
+    walker.value.set(x, z);
+    // Hold the larger buffer until the last high-detail plant has faded.
+    // Walking and quality changes both drive the shader at render frequency.
+    const target = low ? compactScale : 1;
+    const delta = target - viewScale.value, step = .24 * dt;
+    viewScale.value = !viewScale.value || abs(delta) <= step ? target : viewScale.value + Math.sign(delta) * step;
+    const scale = low && viewScale.value === compactScale ? compactScale : 1;
+    if ((x - prevX) ** 2 + (z - prevZ) ** 2 < rebuildAt ** 2 && scale === prevScale) return;
+    terrain(x, z, scale === compactScale);
+    batch(x, z, scale);
+    prevScale = scale; prevX = x; prevZ = z;
   };
 }

@@ -1,39 +1,49 @@
-// Original score for The Early Shift. The same D-minor clock motif travels
-// from the rails to the campsite, then the partner takes it up during a hunt.
-// The server and descent already tick regularly. Schedule a little ahead on
-// Web Audio's clock rather than running a separate timer in the background.
+// Original score for The Early Shift. The clock's open fifth becomes the
+// horn call above camp. The descent and server already tick regularly, so
+// schedule ahead on Web Audio's clock without a separate background timer.
 import { stepLength } from '../../../server/valley/catalog.js';
 const hz = (key) => 440 * 2 ** ((key - 69) / 12);
 const vary = (low, high) => low + Math.random() * (high - low);
-const chords = [
-  [38, 57, 62, 65],
-  [34, 53, 57, 62],
-  [41, 57, 60, 64],
-  [36, 55, 62, 64],
-  [38, 53, 57, 64],
-  [43, 58, 62, 65],
-  [34, 53, 57, 62],
-  [33, 52, 57, 61],
-];
-const melody = [
-  [74, 0, 0, 69, 72, 0, 0, 0],
-  [70, 0, 65, 0, 0, 0, 0, 69],
-  [72, 0, 0, 0, 69, 0, 65, 0],
-  [67, 0, 0, 0, 0, 0, 0, 0],
-  [62, 0, 65, 69, 76, 0, 74, 0],
-  [70, 0, 0, 67, 0, 0, 65, 0],
-  [62, 0, 0, 0, 65, 0, 0, 69],
-  [64, 0, 61, 0, 57, 0, 0, 0],
+
+// Bass, three string parts, expression, then [entrance, pitch, duration].
+// Pitches in MIDI, time in eighth notes. Leave room for the valley calls.
+const score = [
+  // Through the tree line. The high D arrives as the camera clears camp.
+  [38, 50, 57, 65, 0.74, [3, 50, 2], [5, 57, 3]],
+  [34, 53, 57, 62, 1.12, [0, 62, 5], [5, 64, 1], [6, 65, 2]],
+  [41, 53, 57, 60, 1.03, [0, 60, 5], [6, 57, 2]],
+  [36, 52, 55, 62, 0.84, [0, 55, 5]],
+  [38, 50, 57, 64, 0.81, [1, 57, 2], [3, 62, 3], [6, 65, 2]],
+  [43, 50, 58, 65, 0.96, [0, 67, 3], [3, 65, 2], [5, 62, 3]],
+  [34, 53, 60, 65, 0.83, [0, 60, 3], [4, 58, 3]],
+  [33, 52, 57, 61, 0.64, [0, 57, 4]],
+  // Under the canopy. A woodwind takes the middle eight above moving bass.
+  [38, 53, 57, 62, 0.68],
+  [36, 52, 57, 60, 0.64, [2, 64, 3], [5, 60, 1], [6, 57, 2]],
+  [34, 50, 53, 57, 0.75, [0, 62, 6]],
+  [29, 48, 57, 65, 0.79, [3, 60, 2], [5, 65, 3]],
+  [31, 50, 58, 65, 0.8, [0, 62, 4], [4, 58, 2], [6, 55, 2]],
+  [38, 50, 57, 65, 0.7, [0, 57, 5]],
+  [39, 51, 58, 67, 0.9, [2, 58, 2], [4, 63, 4]],
+  [36, 52, 55, 62, 1.01, [0, 64, 4], [6, 55, 2]],
+  // Out over the ridge. The brass returns a third higher, then falls away.
+  [41, 48, 57, 65, 1.08, [0, 53, 3], [3, 60, 3], [6, 65, 2]],
+  [36, 52, 55, 64, 1.16, [0, 67, 5], [5, 64, 1], [6, 60, 2]],
+  [38, 50, 57, 65, 1.21, [0, 69, 5], [5, 67, 1], [6, 65, 2]],
+  [34, 53, 58, 62, 1.04, [0, 62, 6]],
+  [31, 50, 59, 67, 1.03, [0, 55, 2], [2, 62, 3], [5, 67, 3]],
+  [34, 53, 57, 65, 0.94, [0, 65, 4], [4, 60, 2], [6, 58, 2]],
+  [33, 52, 57, 62, 0.82, [0, 57, 5]],
+  [33, 52, 57, 61, 0.58],
 ];
 
 export function soundscape() {
-  let ac, bus, grains, echo;
+  let ac, bus, grains, echo, waves, hall, ensemble;
   let enabled = false;
   let beat = 0,
     nextBeat = 0,
     nextBed = 0,
-    nextCall = 0,
-    stage = '';
+    nextCall = 0;
   let last,
     foot = 0,
     stride = 0;
@@ -48,7 +58,7 @@ export function soundscape() {
     if (ac !== ctx) {
       pause();
       ac = ctx;
-      grains = null;
+      grains = waves = hall = null;
     }
     enabled = true;
     resume();
@@ -60,7 +70,7 @@ export function soundscape() {
       setTimeout(() => retiring.disconnect(), 160);
       bus = null;
     }
-    stage = '';
+    ensemble = echo = null;
     last = null;
     stride = 0;
     beat = nextBeat = nextBed = nextCall = 0;
@@ -85,17 +95,21 @@ export function soundscape() {
     return true;
   }
 
+  function route(gain, pan, output) {
+    if (pan && ac.createStereoPanner) {
+      const side = ac.createStereoPanner();
+      side.pan.value = pan;
+      gain.connect(side).connect(output);
+    } else gain.connect(output);
+  }
+
   function voice(source, at, length, volume, attack, pan, pitched) {
     const gain = ac.createGain();
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(volume, at + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     source.connect(gain);
-    if (pan && ac.createStereoPanner) {
-      const side = ac.createStereoPanner();
-      side.pan.value = pan;
-      gain.connect(side).connect(bus);
-    } else gain.connect(bus);
+    route(gain, pan, bus);
     if (pitched) gain.connect(echo);
   }
   function tone(at, from, to, length, volume, shape = 'sine', pan = 0, attack = 0.007) {
@@ -128,51 +142,124 @@ export function soundscape() {
     keys.forEach((key, n) => bell(at + spacing * n, key, gain));
   }
 
-  function playBeat(zone, at, tick, interval) {
-    const bar = Math.floor(tick / 8) % chords.length;
-    const n = tick % 8,
-      chord = chords[bar],
-      lead = melody[bar][n];
-    const underground = zone === 'rail',
-      battle = zone === 'hunt';
-    if (n === 0) {
-      const bass = hz(chord[0]);
-      tone(at, bass, bass, interval * 9, 0.089, 'triangle', 0, 0.085);
-      for (let k = 1; k < 4; k++) {
-        const f = hz(chord[k] - (underground ? 12 : 0));
-        tone(at, f, f * 0.998, interval * 11, battle ? 0.032 : 0.043, 'sine', 0.42 * (k - 2), 0.45);
+  function orchestra() {
+    if (!waves) {
+      const color = (...partials) => ac.createPeriodicWave(new Float32Array(partials.length + 1), [0, ...partials]);
+      waves = {
+        horn: color(1, 0.69, 0.42, 0.26, 0.14, 0.07, 0.03),
+        bow: color(1, 0.48, 0.36, 0.21, 0.15, 0.11, 0.07, 0.05, 0.03, 0.02),
+        flute: color(1, 0.14, 0.09, 0.024),
+      };
+      // A short stereo hall made from the same noise as the wind. Only the
+      // orchestra feeds it so danger cues and footsteps stay dry and local.
+      hall = ac.createBuffer(2, ac.sampleRate * 1.8, ac.sampleRate);
+      const wind = grains.getChannelData(0);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = hall.getChannelData(ch);
+        for (let i = 0; i < data.length; i++) {
+          const t = i / ac.sampleRate;
+          data[i] = wind[i + ch * ac.sampleRate] * Math.min(1, t / 0.08) * Math.exp(-3.3 * t);
+        }
       }
     }
-    if (underground) {
-      // The pendulum grows into the valley melody as the clock draws near.
-      if (!(n % 2)) noise(at, n % 4 ? 1260 : 1850, 720, 0.12, 0.095, n % 4 ? -0.28 : 0.28);
-      if (lead && (n === 0 || n === 4)) bell(at, lead - 12, 0.057);
+    ensemble = ac.createGain();
+    ensemble.connect(bus);
+    const space = ac.createConvolver(),
+      damp = ac.createBiquadFilter(),
+      send = ac.createGain();
+    space.buffer = hall;
+    damp.type = 'lowpass';
+    damp.frequency.value = 2300;
+    send.gain.value = 0.75;
+    ensemble.connect(space).connect(damp).connect(send).connect(bus);
+  }
+
+  // Let long notes breathe. Bow strokes overlap and drift past one another,
+  // while the horn leans up into its note and the flute speaks more quickly.
+  function play(part, at, key, span, volume, pan, cents = 0) {
+    if (!ensemble) orchestra();
+    const osc = ac.createOscillator(),
+      amp = ac.createGain();
+    const bow = part === 'bow',
+      attack = Math.min(span * 0.38, bow ? 1.24 : part === 'horn' ? 0.32 : 0.14),
+      end = at + span + Math.min(span * 0.5, bow ? 1.18 : 0.52);
+    osc.setPeriodicWave(waves[part]);
+    osc.frequency.value = hz(key);
+    osc.detune.setValueAtTime(cents + (bow ? vary(-4, 4) : -11), at);
+    osc.detune.linearRampToValueAtTime(cents, at + attack);
+    osc.detune.linearRampToValueAtTime(cents + vary(-4, 4), end);
+    amp.gain.setValueAtTime(0, at);
+    amp.gain.linearRampToValueAtTime(volume * 0.74, at + attack);
+    amp.gain.linearRampToValueAtTime(volume, at + span * 0.65);
+    amp.gain.linearRampToValueAtTime(volume * 0.59, at + span);
+    amp.gain.exponentialRampToValueAtTime(0.0001, end);
+    osc.connect(amp);
+    route(amp, pan, ensemble);
+    osc.start(at);
+    osc.stop(end + 0.01);
+  }
+
+  function playBeat(zone, at, tick, interval) {
+    const bar = Math.floor(tick / 8) % score.length,
+      n = tick % 8,
+      chord = score[bar];
+    if (zone === 'rail') {
+      if (n === 0) {
+        const bass = hz(chord[0]);
+        tone(at, bass, bass, interval * 9, 0.089, 'triangle', 0, 0.085);
+        bell(at, chord[2], 0.057);
+      }
+      if (!(n % 2)) noise(at, n % 4 ? 1260 : 1850, 720, 0.12, 0.035, n % 4 ? -0.28 : 0.28);
       return;
     }
-    if (battle) {
-      if ([0, 3, 4, 6].includes(n)) tone(at, 202, 51, 0.27, 0.15, 'triangle');
-      if (n === 2 || n === 6) noise(at, 1900, 360, 0.26, 0.16);
-      bell(at, chord[[0, 1, 2, 1, 0, 1, 3, 1][n]] + 12, 0.048, n % 2 ? -0.27 : 0.27);
-    } else if (n === 2 || n === 5 || n === 7) {
-      bell(at, chord[n === 2 ? 2 : n === 5 ? 1 : 3], 0.034, -0.37);
+
+    const hunt = zone === 'hunt',
+      dusk = zone === 'dusk',
+      swell = chord[4] * (hunt ? 0.64 : dusk ? 0.69 : zone === 'camp' ? 0.88 : 1);
+    if (!n) {
+      play('bow', at, chord[0], interval * 8, 0.084 * swell, 0);
+      for (let k = 1; k < 4; k++) {
+        const pan = (2 - k) * 0.42;
+        play('bow', at, chord[k], interval * 8, 0.034 * swell, pan - 0.28, -5);
+        play('bow', at + 0.047, chord[k], interval * 8, 0.032 * swell, pan + 0.28, 5);
+      }
     }
-    if (lead && (!battle || n % 2 === 0)) {
-      const f = hz(lead);
-      tone(at, f * 0.987, f, interval * 3, battle ? 0.06 : 0.076, 'triangle', 0.19, 0.046);
-      tone(at, f * 2, f * 2, interval * 1.5, 0.019, 'sine', -0.13, 0.05);
+    if (hunt) {
+      // Double time underneath the same harmony so entering a fight never
+      // cuts off a held note or starts the theme over.
+      if ([0, 3, 4, 6].includes(n)) tone(at, 146, 45, 0.42, 0.145, 'triangle');
+      if (n === 2 || n === 6) noise(at, 1170, 240, 0.32, 0.14);
+      play('bow', at, chord[n % 2 ? 1 : 0], interval * 0.58, 0.073, -0.21);
+      if (n % 2) play('bow', at + interval / 2, chord[2], interval * 0.42, 0.052, 0.28);
+    }
+    const reprise = Math.floor(tick / (8 * score.length)) % 2;
+    const wind = dusk || (bar >= 8 && bar < 16) || (reprise && bar < 8);
+    for (let i = 5; i < chord.length; i++) {
+      const [start, key, length] = chord[i];
+      if (n !== start) continue;
+      if (wind) play('flute', at, key + 12, length * interval, 0.052 * swell, 0.31);
+      else play('horn', at, key, length * interval, 0.097 * swell, -0.2);
+      if (!hunt && !dusk && bar >= 16 && length >= 3) {
+        play(reprise ? 'flute' : 'bow', at + 0.08, key + 12, length * interval, 0.03 * swell, 0.48);
+      }
     }
   }
   function rhythm(zone) {
     const now = ac.currentTime;
-    const interval = 30 / { rail: 72, camp: 82, grass: 94, dusk: 76, hunt: 126 }[zone];
-    if (zone !== stage) {
-      stage = zone;
-      if (zone === 'hunt') nextBeat = now; // no lag at first contact
-    }
+    const interval = 30 / { rail: 72, camp: 71, grass: 68, dusk: 60, hunt: 76 }[zone];
     if (nextBeat < now) nextBeat = now;
     while (nextBeat <= now + 0.23) {
       playBeat(zone, nextBeat, beat++, interval);
       nextBeat += interval;
+    }
+  }
+
+  function discovery() {
+    // Fan out through the chord that's already sounding on the first visit
+    // to a region. No fixed-key jingle fighting the score underneath.
+    const chord = score[Math.floor(Math.max(0, beat - 1) / 8) % score.length];
+    for (let k = 1; k <= 3; k++) {
+      play('flute', ac.currentTime + 0.27 * (k - 1), chord[k] + 12, k === 3 ? 1.22 : 0.36, 0.049, (k - 2) * 0.44);
     }
   }
 
@@ -182,11 +269,12 @@ export function soundscape() {
     const wet = kind === 'wade',
       rail = kind === 'rail',
       fast = kind === 'run';
-    tone(at, vary(145, 184), 62, 0.18, fast ? 0.185 : 0.14, 'triangle', pan);
-    noise(at, wet ? 840 : 490, 122, 0.24, 0.41, pan);
-    noise(at + 0.035, wet ? 3400 : 1800, 580, wet ? 0.46 : 0.16, wet ? 0.29 : 0.16, pan);
-    if (wet) tone(at + 0.086, vary(265, 416), 930, 0.18, 0.049, 'sine', -pan);
-    if (rail) tone(at + 0.025, 425, 405, 0.27, 0.053, 'triangle', pan);
+    // Keep all boot contacts well below the orchestra, including splashes.
+    tone(at, vary(145, 184), 62, 0.18, fast ? 0.015 : 0.011, 'triangle', pan);
+    noise(at, wet ? 840 : 490, 122, 0.24, 0.033, pan);
+    noise(at + 0.035, wet ? 3400 : 1800, 580, wet ? 0.46 : 0.16, wet ? 0.023 : 0.013, pan);
+    if (wet) tone(at + 0.086, vary(265, 416), 930, 0.18, 0.004, 'sine', -pan);
+    if (rail) tone(at + 0.025, 425, 405, 0.27, 0.004, 'triangle', pan);
   }
 
   function cue(kind) {
@@ -360,6 +448,7 @@ export function soundscape() {
           stride %= length;
         }
       } else stride = 0;
+      if (!warning && !s.hunt && !p.duel && s.home?.areas?.length > last.areas) discovery();
       if (last.hp > p.hp || last.pet > p.partner.hp) cue('hit');
       if (last.pet > 0 && !p.partner.hp) cue('down');
       if (last.hunt === s.hunt && wild && wild.hp < last.hpWild) cue('strike');
@@ -377,6 +466,7 @@ export function soundscape() {
       hp: p.hp,
       pet: p.partner.hp,
       safe: s.safe,
+      areas: s.home?.areas?.length,
       count: s.haul.length,
       hunt: s.hunt,
       ready: wild?.ready,

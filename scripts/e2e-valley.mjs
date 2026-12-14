@@ -55,6 +55,11 @@ async function play(width, height) {
     reducedMotion: 'no-preference',
   });
   const page = await ctx.newPage();
+  // Shader link errors can leave a blank layer without throwing a page error.
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && /THREE\.WebGL|Shader Error|INVALID_OPERATION/.test(msg.text()))
+      errors.push(msg.text());
+  });
   page.on('pageerror', (e) => {
     errors.push(e.message);
     console.log(e.stack);

@@ -80,6 +80,88 @@ test('outer valley species keep their anatomy, motion preferences and Barn upgra
   }
 });
 
+test('walking beetles plant opposing tripods and carry each foot forward on its return', () => {
+  const rig = makeBug({ species: 'lamprima', id: 'b' }, true);
+  const { mesh } = rig;
+  // The six hip pivots and the tarsus at the end of each shin in the rest pose.
+  const feet = mesh.skeleton.bones
+    .filter((b) => Math.abs(b.userData.pivot.x) === 0.17)
+    .map((hip) => {
+      const shin = hip.children[0];
+      const { x, z } = hip.userData.pivot;
+      const place = (0.32 - z) / 0.69;
+      const toe = new THREE.Vector3(
+        Math.sign(x) * (0.85 + 0.11 * Math.sin(place * Math.PI)),
+        0.055,
+        z + 0.57 - place * 1.16
+      );
+      return { shin, local: toe.sub(shin.userData.pivot), low: Infinity, high: -Infinity, last: null, contacts: 0 };
+    });
+  assert.equal(feet.length, 6);
+  for (let i = 0; i < 90; i++) {
+    mesh.position.z = (i * 2.1) / 60;
+    rig.pose(i / 60, 1 / 60, 2.1, { hp: 20 }, false);
+    mesh.updateMatrixWorld();
+    let planted = 0;
+    for (const foot of feet) {
+      const toe = foot.local.clone().applyMatrix4(foot.shin.matrixWorld);
+      foot.low = Math.min(foot.low, toe.y);
+      foot.high = Math.max(foot.high, toe.y);
+      if (toe.y < 0.056) {
+        planted++;
+        if (foot.last && Math.abs(foot.last.z - toe.z) < 0.002) foot.contacts++;
+        foot.last = toe;
+      } else foot.last = null;
+    }
+    assert.ok(planted >= 3);
+  }
+  for (const foot of feet) {
+    assert.ok(foot.low > 0.05 && foot.high > 0.2, 'leg lifts clear of the substrate');
+    assert.ok(foot.contacts > 20, 'foot stays planted in world space as the beetle advances');
+  }
+  disposeTree(mesh);
+});
+
+test('partners brace before contact, wild bugs recoil, and reduced motion keeps the attack cue', () => {
+  for (const reduced of [false, true]) {
+    for (const wild of [false, true]) {
+      const rig = makeBug({ species: 'pulmonoscorpius' }, wild);
+      const body = rig.mesh.skeleton.bones[0];
+      const pose = (state) => {
+        rig.pose(1.5, 1 / 60, 0, { hp: 80, ...state }, reduced);
+        return body.position.z;
+      };
+      const ready = pose(wild ? { wind: 0.92 } : { swing: { id: 'rival' }, attack: 0.33 });
+      const strike = pose({ attack: wild ? 0.42 : 0.23 });
+      const settle = pose({ attack: 0.03 });
+      assert.ok(ready < -0.04 && strike > 0.1 && settle < 0.01);
+      assert.ok(pose({ hurt: 0.3 }) < 0);
+      disposeTree(rig.mesh);
+    }
+  }
+});
+
+test('a lacewing settles its wings to feed, takes off, and holds a steady hover under reduced motion', () => {
+  const rig = makeBug({ species: 'kalligramma' }, true);
+  const root = rig.mesh.skeleton.bones[0];
+  const wings = root.children.filter((b) => Math.abs(b.userData.pivot.x) === 0.13);
+  assert.equal(wings.length, 4);
+  const pose = (t, reduced, behavior) => {
+    rig.pose(t, 0.05, 0, { hp: 80, behavior }, reduced);
+    return wings.map((w) => w.rotation.z);
+  };
+  assert.notDeepEqual(pose(0, false), pose(0.05, false));
+  const hover = root.position.y;
+  pose(0.1, false, 'feed');
+  assert.ok(wings.every((w) => Math.abs(w.rotation.y) > 0.1 && Math.abs(w.rotation.y) < 0.8));
+  for (let i = 2; i <= 20; i++) pose(i / 20, false, 'feed');
+  assert.ok(hover - root.position.y > 0.6);
+  assert.ok(wings.every((w) => Math.abs(w.rotation.y) > 0.9));
+  assert.deepEqual(pose(2, true), pose(3, true));
+  assert.ok(root.position.y > 1.2);
+  disposeTree(rig.mesh);
+});
+
 test('the boot, shiny palette, evolution and Stage II bases survive the trip', () => {
   const id = 'hallucinochrysa',
     variety = varietyFor('test', id);

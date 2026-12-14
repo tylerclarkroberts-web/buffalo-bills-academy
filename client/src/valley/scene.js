@@ -41,10 +41,12 @@ function cutaway(scene, miner) {
           `
       #include <clipping_planes_fragment>
       vec3 hero = -(viewMatrix * vec4(miner, 1.)).xyz;
-      if (vViewPosition.z < hero.z - .23 && dot(hero - vViewPosition, viewMatrix[1].xyz) > -.93) {
+      float along = smoothstep(.16, 1.35, hero.z - vViewPosition.z);
+      float above = smoothstep(-.96, -.35, dot(hero - vViewPosition, viewMatrix[1].xyz));
+      if (along * above > 0.) {
         vec2 offset = vViewPosition.xy - hero.xy * (vViewPosition.z / max(.01,hero.z));
         float radius = mix(5.8, 2.04, smoothstep(1.2, 5., vViewPosition.z));
-        float fade = smoothstep(.72, 1., length(offset) / radius);
+        float fade = mix(1., smoothstep(.72, 1., length(offset) / radius), along * above);
         if (fade < fract(dot(gl_FragCoord.xy, vec2(.38197,.6543)))) discard;
       }
     `
@@ -397,7 +399,6 @@ export function createScene(canvas) {
     time += dt;
     targets.clear();
     shadow.count = 0;
-    land(me.x, me.z, reduced ? 0 : time, s.day, s.weather, low, reduced);
     camp.update(s, me, preview, reduced ? 0 : time);
     for (const p of s.players) {
       const miner = actor(p, 'miner', dt, reduced, p.id === me.id);
@@ -477,6 +478,7 @@ export function createScene(canvas) {
     fx.tick(dt, reduced);
 
     const body = actors.get(me.id).mesh.position;
+    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt);
     if (frame === 1) cutaway(scene, minerPoint);
     minerPoint.copy(body);
     minerPoint.y += 1.02;
