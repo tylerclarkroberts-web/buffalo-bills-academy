@@ -951,6 +951,9 @@
 }
 .ev-checklist span { display: inline-block; width: 1em; }
 .ev-checklist .done, .ev-species .done { color: #8becc1; }
+.ev-traces .ev-entry > div { flex: 1 1 175px; }
+.ev-tones { display: flex; gap: 8px; flex-wrap: wrap; }
+.ev-tones button { min-height: 44px; min-width: 64px; }
 .ev-how summary, .ev-species summary {
   cursor: pointer;
   padding: 10px 0;

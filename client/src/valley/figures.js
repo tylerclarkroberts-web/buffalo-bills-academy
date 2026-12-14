@@ -5,7 +5,9 @@ import { BY_ID } from '../../../server/engine/creatures.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { Anatomy } from './models.js';
+import { signalClock, partnerSignal, minerSignal } from './signals.js';
 import { stepLength } from '../../../server/valley/catalog.js';
+import { paintSpecimen } from './markings.js';
 import { MAX_WADE } from '../../../server/valley/land.js';
 
 const { cos, sin, max, min, PI } = Math;
@@ -1187,7 +1189,7 @@ export function makeBug(data, wild = false, models = null) {
   }
 
   const mark = data.specimen?.mark;
-  if (mark) {
+  if (mark === 'Ivory freckles' || mark === 'Copper brow' || mark === 'Old scar') {
     f.bind(head);
     const line = mark === 'Old scar';
     for (const side of [-1, 1]) {
@@ -1210,6 +1212,7 @@ export function makeBug(data, wild = false, models = null) {
     }
   }
   const mesh = f.rig();
+  paintSpecimen(mesh, data.specimen);
   const scale =
     (wild ? fossil?.scale || scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81) *
     ((data.specimen?.scale || 100) / 100) *
@@ -1226,6 +1229,7 @@ export function makeBug(data, wild = false, models = null) {
   const offset = [...String(data.id || id)].reduce((v, c) => (v * 31 + c.charCodeAt(0)) % 1009, 0) * 0.031;
   const stride = many ? 0.61 : eight || stick ? 1.36 : hopper ? 1.54 : ant ? 0.87 : 1.05;
   const cadence = broadWing ? 11.5 : id === 'cascoplecia' ? 34 : id === 'mazothairos' ? 17 : beetle ? 29 : 23;
+  const signal = signalClock();
   let gait = offset % 1,
     flight = offset,
     swimPhase = offset,
@@ -1353,7 +1357,7 @@ export function makeBug(data, wild = false, models = null) {
       const feeding = !interaction && settled && state.behavior === 'feed';
       const grazing = feeding || (!interaction && state.behavior === 'graze');
       const fleeing = state.behavior === 'flee' || state.behavior === 'scatter';
-      const stalking = !interaction && (state.behavior === 'stalk' || state.behavior === 'chase');
+      const stalking = !interaction && ['stalk', 'chase', 'prowl', 'raid'].includes(state.behavior);
       const defending = !interaction && (state.behavior === 'defend' || state.behavior === 'spar');
       const alert = defending || state.behavior === 'alert';
       const lured = state.behavior === 'lured' || state.behavior === 'scavenge';
@@ -1439,6 +1443,8 @@ export function makeBug(data, wild = false, models = null) {
         bone.rotation.y = s * (asleep ? -0.32 : wind * 0.23 + flick);
         bone.rotation.x = asleep ? 0.37 : flick * (lured ? 1.39 : 0.63) - dip - (alert ? 0.31 : 0);
       }
+      const order = !wild && !still && signal(state, dt);
+      if (order) partnerSignal(state.command, order, root, head, feelers);
       const glide = max(0, min(1, pitch * 2.6));
       flight = (flight + dt * cadence * (1 + 0.24 * move + 0.44 * wind - pitch)) % (2 * PI);
       for (const { bone, s, lag = 0, folded, fork, cover, membrane } of wings) {
@@ -1599,6 +1605,7 @@ export function makeMiner(id, models = null) {
     }
   }
   const mesh = f.rig();
+  const signal = signalClock();
   let phase = 0,
     stroke = 0,
     activity = 0,
@@ -1644,9 +1651,12 @@ export function makeMiner(id, models = null) {
       // Feet leave the riverbed. Float upright at rest, then extend into
       // alternating overarm strokes with a quicker flutter kick.
       stroke = (stroke + dt * (2.6 + 2.7 * activity + 3 * dip)) % (2 * PI);
-      const pull = reduced ? 0 : activity;
+      // Hover over the bed with slow sculling and bent knees between strokes.
+      const hover = min(1, (state.dive || 0) * 0.7) * (1 - activity);
+      const pull = reduced ? 0 : activity + 0.29 * hover;
       const roll = swim * pull * sin(stroke);
-      const lean = 0.19 + 0.87 * activity + 0.13 * dip;
+      const descending = state.diving ? min(1, max(0, depth - 1.3 - (state.dive || 0))) : 0;
+      const lean = 0.19 + 0.87 * activity + 0.13 * dip + 0.69 * hover + (reduced ? 0 : descending * 0.56);
       // Keep the helmet up in a ford. A dodge takes over the leg bend.
       const crouch = sneak * (1 - dip) * (1 - wade * 0.31);
       const step = stepLength({ depth, running: state.running, sneaking: state.sneaking });
@@ -1718,13 +1728,15 @@ export function makeMiner(id, models = null) {
           const reach = s * cos(stroke) * pull;
           const kick = s * sin(2 * stroke) * pull;
           hip.rotation.x += swim * (lean - 0.29 + 0.26 * kick - hip.rotation.x);
-          knee.rotation.x += swim * (0.59 - 0.33 * activity - 0.22 * kick - knee.rotation.x);
+          knee.rotation.x += swim * (0.59 + 0.22 * hover - 0.33 * activity - 0.22 * kick - knee.rotation.x);
           ankle.rotation.x += swim * (0.46 - ankle.rotation.x);
           arm.rotation.x += swim * (-lean - 0.48 - 1.12 * reach - arm.rotation.x);
           arm.rotation.z += swim * (s * (0.49 + 0.46 * s * roll) - arm.rotation.z);
           elbow.rotation.x += swim * (-0.54 + 0.45 * reach - elbow.rotation.x);
         }
       }
+      const order = !reduced && !swim && !state.gesture && signal(state.partner, dt);
+      if (order) minerSignal(state.partner.command, order, torso, limbs);
       mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);
     },
   };

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { waterLevel } from '../../../server/valley/land.js';
+import { waterLevel, waterDepth } from '../../../server/valley/land.js';
+import { diveSites } from '../../../server/valley/diving.js';
 import { disposeTree } from './facets.js';
 
 // Elliptical reaches surveyed against the low-tide bed. The two gravel fords,
@@ -19,12 +20,12 @@ const reaches = [
   [339, -280, 7.4, 0.97],
   [379, -322, 7.4, 0.92],
   [405, -310, 7.4, -0.3],
-  [332, -116, 7.4, 0],
-].map(([x, z, radius, slope]) => {
+  ...diveSites.map(({ x, z }) => [x, z, 7.4, 0, true]),
+].map(([x, z, radius, slope, reef]) => {
   const length = Math.hypot(1, slope);
-  return { x, z, radius, dx: 1 / length, dz: slope / length };
+  return { x, z, radius, reef, dx: 1 / length, dz: slope / length };
 });
-const { cos, sin, min } = Math;
+const { cos, sin, min, max } = Math;
 const loadFish = () => new GLTFLoader().loadAsync(new URL('./assets/bothriolepis.glb', import.meta.url).href);
 
 // One Blender hierarchy supplies joint pivots for every fish. Copy the seven
@@ -63,7 +64,9 @@ function shoal(parent, model) {
         if (d >= range) continue;
         const stroke = t * (4.1 + i * 0.39) + i * 2 + r.z;
         const size = (1.83 - i * 0.24) * min(1, (range - d) / 6);
-        const depth = 0.32 + 0.048 * cos(a * 3.0 + i);
+        const depth = r.reef
+          ? max(0.35, waterDepth(px, pz, sea) - (1.7 + 0.39 * i + 0.47 * cos(a * 3.0 + i)))
+          : 0.32 + 0.048 * cos(a * 3.0 + i);
         model.position.set(px, waterLevel(px, pz, sea) - depth, pz);
         const yaw = Math.atan2(-u * sin(a) * r.dx - v * cos(a) * r.dz, -u * sin(a) * r.dz + v * cos(a) * r.dx);
         model.rotation.set(0.04 * sin(a * 3), yaw - 0.043 * sin(stroke), -0.073, 'YXZ');

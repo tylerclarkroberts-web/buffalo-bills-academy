@@ -14,6 +14,7 @@ import { foliageAtlas } from './foliageAtlas.js';
 import { valleySky } from './sky.js';
 import { gorgeRim } from './gorgeRim.js';
 import { gorgeGround } from './gorgeGround.js';
+import { trampled } from './deepTime.js';
 import { understory } from './understory.js';
 
 const { sin, cos, PI, min, max, abs, hypot, floor } = Math;
@@ -710,7 +711,7 @@ function scatter(a, b) {
     const radius = hypot(px, pz);
     if (radius < 72 && (plotGround(px, pz) || campRoad(px, pz) < 2.4 || radius < 10.9 ||
       (abs(abs(px) - 12) < 3.8 && abs(pz - 11) < 3.6))) continue;
-    if (lavaDistance(px, pz) < 1.5) continue;
+    if (lavaDistance(px, pz) < 1.5 || trampled(px, pz)) continue;
     const h = height(px, pz), area = region(px, pz);
     const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
     const camp = radius < 75;

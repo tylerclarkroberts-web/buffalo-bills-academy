@@ -1,7 +1,11 @@
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { lavaFlows } from '../../../server/valley/lava.js';
+import { DiveLog } from './DiveLog.jsx';
+import { TraceLog } from './TraceLog.jsx';
+import { sizeName } from '../../../server/valley/expedition.js';
 import { Casebook } from './Casebook.jsx';
 import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
+import { Training, Dressing } from './Training.jsx';
 import React, { useState } from 'react';
 import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
 import {
@@ -157,7 +161,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
       ))}
       {s.nodes
-        .filter((n) => ['track', 'card', 'relic', 'case', 'acid'].includes(n.kind) || !big)
+        .filter((n) => ['track', 'card', 'relic', 'case', 'acid', 'trace'].includes(n.kind) || !big)
         .map((n) =>
           n.kind === 'acid' ? (
             <path
@@ -173,15 +177,19 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
               key={n.id}
               cx={n.x}
               cy={n.z}
-              r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'case' ? 4 : 1.7)}
+              r={
+                unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'case' || n.kind === 'trace' ? 4 : 1.7)
+              }
               fill={
                 n.kind === 'case'
                   ? '#ee6eff'
-                  : n.kind === 'card'
-                    ? '#ffe36f'
-                    : n.kind === 'track'
-                      ? '#fe986b'
-                      : '#d6db9a'
+                  : n.kind === 'trace'
+                    ? '#acfff3'
+                    : n.kind === 'card'
+                      ? '#ffe36f'
+                      : n.kind === 'track'
+                        ? '#fe986b'
+                        : '#d6db9a'
               }
             />
           )
@@ -417,7 +425,7 @@ function Checklist({ steps }) {
   );
 }
 
-function Journal({ s, send, inspect, onClose }) {
+function Journal({ s, send, inspect, onClose, cue }) {
   const h = s.home;
   const first = learning(h);
   const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : 0));
@@ -523,6 +531,7 @@ function Journal({ s, send, inspect, onClose }) {
           const hidden = a.rank === 3 && !h.tuned;
           const forecast = !available(id, s) && h.tier >= 3 ? nextWindow(id, s, s.time) : null;
           const notes = h.notes?.[id] || [];
+          const sighting = h.sightings?.[id];
           const checks = research(h, id);
           const todo = checks.find((step) => !step.done);
           const tracking = h.pin === id;
@@ -557,6 +566,13 @@ function Journal({ s, send, inspect, onClose }) {
                             ? 'Next · ' + todo.label
                             : 'Studied · finish first crossing'}
                       </summary>
+                      {sighting && (
+                        <small>
+                          Longest sighting · {sighting.cm} cm · {regions[sighting.area]}
+                          <br />
+                          {[sizeName(sighting), sighting.mark, 'Field ID ' + sighting.code].filter(Boolean).join(' · ')}
+                        </small>
+                      )}
                       {!caught && <Checklist steps={checks.map(({ done, label }) => [done, label])} />}
                       {caught && <small>Already home. No repeat research needed.</small>}
                       <small>{seen || !a.rank ? a.tell : 'Track the gold diamond. Study each sign within 5 m.'}</small>
@@ -613,6 +629,8 @@ function Journal({ s, send, inspect, onClose }) {
         })}
       </section>
       <Casebook {...{ s, send, onClose }} />
+      <TraceLog {...{ s, send, onClose, cue }} />
+      <DiveLog h={h} send={send} onClose={onClose} />
     </>
   );
 }
@@ -689,6 +707,7 @@ export function Details({
   toggle,
   inspect,
   replay,
+  cue,
   face,
   options,
   adjust,
@@ -753,6 +772,8 @@ export function Details({
               <button onClick={() => show('map')}>Weather station</button>
               <p>{upgrades[h.tier - 1].bonus}</p>
               <p>{supplies(h.stock)}</p>
+              <Training {...{ s, me, send, onClose }} />
+              <Dressing {...{ s, me, send, onClose }} />
               {panel === 'stove' && <Cookfire {...{ s, send }} />}
               <ReturnSlip trip={h.lastTrip} />
               <Jar s={s} send={send} />
@@ -800,8 +821,8 @@ export function Details({
               <h3>Your exhibits</h3>
               {!!h.book.length && (
                 <p>
-                  Pick your lead specimen. Build up to three pens to show more. The longest of each species goes on
-                  file.
+                  Pick your lead specimen. Build up to three pens to show more. Tap a displayed bug or walk up and press
+                  E to see its card.
                 </p>
               )}
               {!h.book.length && <p>Bring your first catch across the gold line on the map to secure it.</p>}
@@ -847,6 +868,8 @@ export function Details({
                   <br />
                   Yellow · Timecards in amber
                   <br />
+                  Mint · Natural traces
+                  <br />
                   Pale blue · Wade here
                   <br />
                   Deep blue · Swim, watch for sharks
@@ -860,7 +883,7 @@ export function Details({
           )}
           {tab === 'journal' && (
             <>
-              <Journal {...{ s, send, inspect, onClose }} />
+              <Journal {...{ s, send, inspect, onClose, cue }} />
               {h.inspector && (
                 <section>
                   <h3>County inspection · 1994</h3>
@@ -915,6 +938,7 @@ export function Details({
                 you.
               </p>
               <Companion {...{ s, me, send, onClose }} />
+              {!s.safe && <Dressing {...{ s, me, send, onClose }} />}
               <KitSettings {...{ options, adjust }} />
               <h3>Field notes</h3>
               <p>
@@ -938,8 +962,13 @@ export function Details({
                 Scan when you reach a search area.
               </p>
               <p>
-                Swim by walking into deep water. This ends a hunt. Leave the shark’s red circle or dodge the bite.
+                Swim by walking into deep water. This ends a hunt. Leave the shark’s red circle or dodge the bite. Dive
+                (N) where the water is deep enough. Record glowing fossils with E and surface before your air runs out.
                 Glowing lava burns even through a dodge.
+              </p>
+              <p>
+                Follow worn trails during migration. At night, sneak past burrows. Break sight when eyes light up or
+                dodge the marked pounce.
               </p>
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on

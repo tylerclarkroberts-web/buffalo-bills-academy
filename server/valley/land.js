@@ -116,6 +116,17 @@ const outerPools = [
   { x: 593, z: 252, rx: 64, rz: 98 },
 ];
 
+// Dive bowls occupy the middle of existing lakes. The last two values are
+// bowl radius and extra depth. Keep shorelines, gravel bars and dry routes.
+export const diveBowls = [
+  [-161, 283, 26, 5.3],
+  [173, 313, 27, 5.8],
+  [-315, -182, 44, 7.5],
+  [332, -116, 21, 4.7],
+  [-127, -567, 41, 7.9],
+  [593, 252, 48, 6.9],
+];
+
 // The channel beds ease into a flatter sandy bank before the hills start.
 // Wide pools have irregular outlines and broad littoral shelves for marine bugs.
 function basin(h, d, radius, depth) {
@@ -196,7 +207,15 @@ function elevation(x, z) {
   const berm = min(3, 27 * fade(CORE_LIMIT - 19, CORE_LIMIT + 13, extent)) * fade(CORE_LIMIT + 20, CORE_LIMIT, extent);
   const cliff = 25 + 8 * hill + 4 * knolls;
   const edge = berm + cliff * fade(LIMIT - 19 + 5 * spur, LIMIT + 13, extent);
-  return 1.45 + fade(72, 108, r) * (max(h, -3 + jetty * 4.3, -3 + crossing * 2.57) - 1.45) + edge;
+  let bed = 1.45 + fade(72, 108, r) * (max(h, -3 + jetty * 4.3, -3 + crossing * 2.57) - 1.45) + edge;
+  if (bed < -1.05) {
+    for (const [cx, cz, radius, depth] of diveBowls) {
+      if (abs(x - cx) > radius || abs(z - cz) > radius) continue;
+      const bowl = fade(radius, radius * 0.29, hypot(x - cx, z - cz));
+      bed -= bowl * fade(-1.05, -1.36, bed) * (depth + knolls * 0.32);
+    }
+  }
+  return bed;
 }
 
 // Heights on both the server and the client interpolate *the same two triangles*

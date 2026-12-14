@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { mineDay } from '../engine/daily-maze.js';
+import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
 import { effectiveStats } from '../engine/bug-combat.js';
 import { JAR_IDS, JAR_TIERS } from '../engine/jars.js';
@@ -38,17 +39,20 @@ import {
 import { anchors, spots, observe, record, fileReports, nextSign, guideFor } from './fieldwork.js';
 import { requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds } from './research.js';
 import { sharkPass } from './swim.js';
-import { Ecology, herdSite } from './ecology.js';
+import { diveAction, diveStep } from './diving.js';
+import { Ecology } from './ecology.js';
+import { herdSite } from './territories.js';
 import { FaunVisit } from './visitor.js';
 import { burnMiner } from './lava.js';
 import { duration as sightingDuration } from './sightings.js';
 import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } from './encounters.js';
-import { instinct, tip, temperament } from './instinct.js';
+import { advancePounce, burrows, instinct, tip, temperament, watching } from './instinct.js';
 import { flightProfile, flyingPet, beforeFlight, wildFlight, partnerFlight, withinReach, patrol } from './flight.js';
 
 import { caseSites, caseGuide, caseAction } from './mystery.js';
 import {
   individual,
+  rememberSpecimen,
   appearance,
   provenance,
   exhibits,
@@ -58,6 +62,8 @@ import {
   logReturn,
   tally,
 } from './expedition.js';
+
+import { practiceAction, practiceView, endPractice, signal, trained, dressingAction } from './training.js';
 
 const STEP = 0.05;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -452,7 +458,13 @@ export class World {
       // Earlier versions could leave a partially sealed animal without a paid jar.
       if (w.seals && !JAR_IDS.includes(w.jar)) w.seals = 0;
       if (!w.home) continue;
-      w.specimen ??= individual(w.species, w.epoch + w.id + w.cycle);
+      const seed = w.epoch + w.id + w.cycle;
+      w.specimen ??= individual(w.species, seed);
+      // Recognize legacy residents without changing their measurements or markings.
+      if (!w.specimen.code) {
+        w.specimen.code = individual(w.species, seed).code;
+        this.dirty = true;
+      }
       // Upgrade existing claims once, retaining the fraction of health left.
       if (w.owner && doc.runs[w.owner]) matchPartner(w, doc.runs[w.owner].partner);
     }
@@ -460,6 +472,7 @@ export class World {
     this.supplies = regions.map(() => []);
     for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[region(n.x, n.z)].push(n);
     for (const p of Object.values(doc.runs)) {
+      delete p.drill; // A restart cannot finish a timed exercise.
       p.input = p.observation = null;
       p.vx = p.vz = p.speed = 0;
       p.off ??= this.t + 20;
@@ -584,7 +597,10 @@ export class World {
     const s = species[w.species];
     const seed = this.epoch + w.id + w.cycle;
     const rng = randomStream([...seed].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261));
-    const at = fixed[w.id] || herdSite(w);
+    // A new resident inherits an established den. Non-residents still
+    // scatter around the region when their daily population turns over.
+    const resident = w.home && (burrows(w.species) || temperament(w.species) === 'territorial');
+    const at = resident ? [w.home.x, w.home.z] : fixed[w.id] || herdSite(w);
     let home = at ? ground({ x: at[0], z: at[1] }) : spots(s.area, rng);
     // Keep marine creatures in the shallows and nest-builders on dry ground.
     if (!at) for (let i = 0; i < 30 && pond(home.x, home.z) !== (s.area % 4 === 2); i++) home = spots(s.area, rng);
@@ -743,7 +759,7 @@ export class World {
       !q ||
       q === p ||
       !this.online.has(q.id) ||
-      ![p, q].every((a) => a.safe && !a.hunt && !a.duel && a.partner.hp > 0) ||
+      ![p, q].every((a) => a.safe && !a.hunt && !a.duel && !a.drill && a.partner.hp > 0) ||
       distance(p, q) > 22
     )
       return;
@@ -804,8 +820,18 @@ export class World {
       return;
     }
     if ((m.act === 'exit' && p.safe) || m.act === 'evacuate') return this.leave(p);
-    if (caseAction(h, p, m, this.sky, note) || campAction(h, p, m, t, note)) {
+    // A second tap can arrive while the previous prompt is still on screen.
+    if (m.cueAt != null && m.cueAt !== p.drill?.at) return;
+    if (practiceAction(h, p, m, t, note) || dressingAction(h, p, m, t, note)) {
+      this.dirty = true;
+      return;
+    }
+    if (traceAction(h, p, m, this.sky, note) || caseAction(h, p, m, this.sky, note) || campAction(h, p, m, t, note)) {
       if (m.act === 'casefile' && m.follow) h.waypoint = null;
+      this.dirty = true;
+      return;
+    }
+    if (diveAction(p, h, m, note)) {
       this.dirty = true;
       return;
     }
@@ -829,6 +855,7 @@ export class World {
     if (m.act === 'inspect') {
       const wild = this.wilds.find((a) => a.id === m.id && !a.hidden && a.hp > 0);
       if (!wild || (species[wild.species].rank === 3 && !h.tuned) || !inspectable(p, wild, this.sky.sea)) return;
+      if (rememberSpecimen(h, wild)) this.dirty = true;
       if (wild.boot && !h.foundBoot) {
         h.foundBoot = true;
         this.dirty = true;
@@ -880,11 +907,13 @@ export class World {
       return note('Bait set · Sneak back a few steps and watch.');
     }
     if (m.act === 'guard' && !(timers.guard > t)) {
+      signal(b, 'guard');
       b.guard = 2;
       timers.guard = t + 7;
       return;
     }
     if (m.act === 'recall') {
+      signal(b, 'recall');
       b.called = t + 5;
       p.restAt = t;
       p.target = null;
@@ -892,10 +921,12 @@ export class World {
     }
     if (m.act === 'attack') {
       if (p.duel) {
+        signal(b, 'attack');
         p.target = p.duel;
         return;
       }
       if (w?.contest) {
+        signal(b, 'attack');
         p.target = w.owner === p.id ? w.contest.id : w.owner;
         return;
       }
@@ -906,6 +937,7 @@ export class World {
         return note('Move within 21 m with a clear path.');
       if (w && w !== a) return note('Finish this hunt or walk away.');
       if (a.owner && a.owner !== p.id) return note('Already claimed. Choose Contest.');
+      signal(b, 'attack');
       p.target = a.id;
       return;
     }
@@ -915,6 +947,7 @@ export class World {
       return note('Get closer to the hunt.');
     }
     if (m.act === 'skill' && p.target && !(timers.skill > t)) {
+      signal(b, 'skill');
       b.skill = 3;
       timers.skill = t + 6;
       timers.hit = 0;
@@ -993,8 +1026,10 @@ export class World {
     }
     if (m.act === 'scan' && !(timers.scan > t)) {
       const ash = this.sky.volcanic > 0.34;
-      p.scan = t + (b.ability === 'Glow' ? 22 : 13) + (ash ? 8 : 0) + (p.meal > t ? 6 : 0);
-      timers.scan = t + 24;
+      const rank = trained(h, p);
+      signal(b, 'scan');
+      p.scan = t + (b.ability === 'Glow' ? 22 : 13) + (ash ? 8 : 0) + (p.meal > t ? 6 : 0) + (rank >= 2 ? 3 : 0);
+      timers.scan = t + (rank >= 3 ? 20 : 24);
       return note(ash ? 'Fresh ash holds the tracks for 8s longer.' : b.ability + ' · follow the tracks.');
     }
     if (m.act === 'use' && !p.safe && !p.hunt) {
@@ -1096,6 +1131,13 @@ export class World {
     const b = p.partner,
       t = this.t,
       h = this.profile(p);
+    if (p.drill && (p.drill.until < t || !p.safe || p.speed > 0.1 || p.duel)) {
+      endPractice(p, (text) => say(p, text, t), p.drill.until < t ? 'Too late. Try again at camp.' : 'Practice stopped.');
+    }
+    if (b.command && (b.commandLeft -= STEP) <= 0) {
+      delete b.command;
+      delete b.commandLeft;
+    }
     if (p.lure && p.lure.until <= t) p.lure = null;
     if (p.safe) p.poison = 0;
     // A rising tide can still carry a stationary wader to safety. A miner
@@ -1109,6 +1151,7 @@ export class World {
     if ((!swimming && !b.swimming) || p.target) beach(b, this.sky.sea);
     if (p.lure) beach(p.lure, this.sky.sea);
     stride(p, t, this.sky.surge > 0, this.sky.sea);
+    diveStep(p, h, STEP);
     burnMiner(p, t);
     if (!p.hp) return this.leave(p, true);
     if (
@@ -1201,7 +1244,11 @@ export class World {
       // Lead the follow point by a fraction of a stride. Otherwise proportional
       // steering leaves the partner several metres behind and off camera at a run.
       const behind = 0.54 - Math.min(10.5, p.speed) * 0.18;
-      const dest = !p.swimming && companion(p, h, this.wilds, t, () => {
+      const dest = p.drill ? {
+        x: p.x + 2.8 * Math.sin(p.yaw) + 1.2 * Math.cos(p.yaw),
+        z: p.z - 2.8 * Math.cos(p.yaw) + 1.2 * Math.sin(p.yaw),
+        look: p,
+      } : !p.swimming && companion(p, h, this.wilds, t, () => {
         const site = caseSites(h)[0];
         return site && distance(p, site) < 15 ? site : nextSign(h, p, this.wilds, this.sky.sea);
       }) || {
@@ -1210,7 +1257,8 @@ export class World {
       };
       const goal = blocked(dest.x, dest.z, p.swimming, this.sky.sea) ? p : dest;
       const gap = distance(b, goal);
-      const speed = Math.min(Math.max(b.speed + 2, p.speed + 1.5), gap * 4.2);
+      const recall = !p.duel && !w?.contest && b.called > t && trained(h, p) > 0 ? 3 : 0;
+      const speed = Math.min(Math.max(b.speed + 2 + recall, p.speed + 1.5), gap * 4.2);
       walk(b, goal, speed, goal === p ? 1.1 : 0.28, this.sky.sea, p.swimming || b.swimming);
       if (gap < 0.35) b.yaw = dest.look ? face(b, dest.look) : b.behavior === 'joy' ? face(b, p) : heading;
       if (distance(p, b) > 15) Object.assign(b, point(p));
@@ -1257,6 +1305,11 @@ export class World {
       }
     } else {
       if (!target.owner) {
+        // A second miner cannot intercept a pounce to redirect its damage.
+        if (target.aim?.pounce && target.aggro !== p.id) {
+          target.aim = null;
+          target.wind = 0;
+        }
         matchPartner(target, b);
         target.owner = p.id;
         target.aggro = p.id;
@@ -1294,7 +1347,7 @@ export class World {
       }
     }
     if (s.pattern === 'rewind' && w.trail.length) Object.assign(w, ground(aim.returnTo || w.trail[0], this.sky.sea));
-    const hit = 14 + (s.area % 4) * 3 + s.rank * 4 + (s.area >= 4 ? 3 : 0);
+    const hit = 14 + (s.area % 4) * 3 + s.rank * 4 + (s.area >= 4 ? 3 : 0) + (aim.pounce ? 5 : 0);
     for (const p of victims) {
       // A miner always has 100 HP. Each partner faces its own difficulty,
       // even before contact or when two different levels contest a hunt.
@@ -1344,7 +1397,11 @@ export class World {
       w.hidden = true;
       return;
     }
-    if (!w.home || w.hidden || (!w.owner && w.epoch !== this.epoch)) this.spawn(w);
+    if (!w.home || (w.hidden && w.respawn) || (!w.owner && w.epoch !== this.epoch)) this.spawn(w);
+    else if (w.hidden) {
+      // Weather dormancy is a retreat, not a new specimen roll.
+      Object.assign(w, w.home, { hidden: false, aim: null, aggro: null, wind: 0, behavior: null, dest: null });
+    }
     const profile = flightProfile(w.species);
     if (w.species === 'gigatitan') w.altitude = undefined;
     if (!profile || w.owner || !w.altitude) {
@@ -1406,6 +1463,7 @@ export class World {
       (p) => !p.safe && !p.swimming && p.hp > 0 && distance(p, w) < 90 && (s.rank !== 3 || this.profile(p).tuned)
     );
     if (!nearby.length && !owner && !profile) {
+      if (w.behavior === 'prowl') w.behavior = null;
       w.aim = null;
       w.wind = 0;
       w.aggro = null;
@@ -1422,7 +1480,10 @@ export class World {
     else if (w.aim) {
       // Home range limits pursuit. Resolve a committed strike at the marked
       // location as long as its target is still in the fight.
-      if (!nearby.includes(prey) || distance(prey, w) > 21) prey = null;
+      if (!nearby.includes(prey) || distance(prey, w) > 21 || (w.aim.pounce && (prey.hunt || prey.duel || t > w.at + 0.35))) {
+        w.aggro = null;
+        prey = null;
+      }
     } else {
       // A ground pet provokes a dive, but only actual contact awards a claim.
       const challenger =
@@ -1437,7 +1498,7 @@ export class World {
             !withinReach(p.partner, w, this.sky.sea) &&
             clearLine(p.partner, w, this.sky.sea)
         );
-      const reaction = challenger || instinct(w, nearby, t, this.walk, this.sky);
+      const reaction = challenger || instinct(w, nearby, t, this.walk, this.sky, this.ecology.feeding(w, t));
       if (reaction === true) return;
       prey = reaction;
       w.aggro = prey?.id;
@@ -1514,6 +1575,7 @@ export class World {
       const previous = w.wind;
       w.wind = clamp((t - w.from) / (w.at - w.from), 0.001, 1);
       if (w.aim.move === 'leap') advanceLeap(w, previous, move, this.sky.sea);
+      if (w.aim.pounce) advancePounce(w, previous, move, this.sky.sea);
       if (t >= w.at) this.strike(w, owner ? participants : [prey], s);
       return;
     }
@@ -1556,7 +1618,7 @@ export class World {
     }
     this.ecology.survey(this.wilds, players, this.t, this.sky);
     for (const w of this.wilds) this.stepWild(w, players);
-    this.ecology.sightings.finish(this.t, players, this.sky.sea);
+    this.ecology.finish(this.t, players, this.sky.sea);
     this.visitor.tick(players, this.t, this.sky);
     for (const p of players) {
       if (!this.online.has(p.id)) continue;
@@ -1594,6 +1656,9 @@ export class World {
           sneaking: q.sneaking,
           depth: q.depth,
           swimming: q.swimming || undefined,
+          diving: q.diving || undefined,
+          dive: q.dive,
+          air: p.id === q.id ? q.air : undefined,
           shark: q.shark,
           hp,
           dodge,
@@ -1629,20 +1694,25 @@ export class World {
     if (near(acidCart)) nodes.push(acidCart);
     const sign = nextSign(h, p, this.wilds, this.sky.sea);
     if (sign && near(sign)) nodes.push(sign);
-    nodes.push(...caseSites(h).filter(near));
+    nodes.push(...caseSites(h).filter(near), ...traceSites(h, p));
     for (const q of Object.values(this.players))
       if (this.active(q) && q.lure?.until > this.t && near(q.lure)) nodes.push(q.lure);
+    const habitats = this.ecology.remains(p, this.t);
     const scanning = p.scan > this.t;
     for (const w of this.wilds) {
-      if (!w.home || w.hidden || (species[w.species].rank === 3 && !h.tuned)) continue;
-      const d = distance(w, p);
-      const nest = w.refuge || w.home;
+      if (!w.home || (species[w.species].rank === 3 && !h.tuned)) continue;
+      const nest = w.home;
+      if (burrows(w.species) && distance(nest, p) < 71 && !pond(nest.x, nest.z, this.sky.sea)) {
+        habitats.push({ kind: 'den', ...point(nest), yaw: w.rhythm });
+      }
       if (
         temperament(w.species) === 'territorial' &&
         distance(nest, p) < 71 &&
         !deepWater(nest.x, nest.z, this.sky.sea)
       )
         nodes.push({ kind: 'nest', id: 'nest-' + w.id, ...point(nest) });
+      if (w.hidden) continue;
+      const d = distance(w, p);
       if (scanning && d < (h.tier > 1 ? 240 : 130) + (p.partner.ability === 'Echo' ? 60 : 0))
         nodes.push({
           id: 'track' + w.id,
@@ -1685,6 +1755,7 @@ export class World {
         jar: owner === p.id && w.seals ? w.jar : undefined,
         encounter: encounterState(w, this.t, this.sky.night),
         interaction: this.ecology.sightings.view(w, this.t),
+        watching: (!w.owner && watching(w, p)) || undefined,
         behavior: w.behavior,
         altitude: w.altitude,
         overWater: (w.altitude > 0 && deepWater(w.x, w.z, this.sky.sea)) || undefined,
@@ -1719,11 +1790,16 @@ export class World {
     return {
       time: this.t,
       fossilAt: p.fossilAt,
+      drill: practiceView(p),
+      trained: trained(h, p),
+      dressing: p.dressing,
+      poisoned: p.poison > this.t || undefined,
       ...this.sky,
       me: p.id,
       players,
       plots: layouts,
       faun: this.visitor.view(p, this.t),
+      habitats,
       broods: this.ecology.sightings.broods.filter(near).map(({ x, z, start }) => ({
         kind: 'eggs', x, z, progress: (this.t - start) / sightingDuration.eggs,
       })),

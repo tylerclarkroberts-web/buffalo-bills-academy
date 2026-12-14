@@ -4,22 +4,7 @@ import { blocked, clearLine, distance, inCamp } from './land.js';
 import { species } from './catalog.js';
 import { Sightings } from './sightings.js';
 import { temperament, baitFor } from './instinct.js';
-
-// Cohorts share a feeding circuit, leaving the remaining individuals in
-// each region on their original scattered routes. Never move existing homes.
-const clearings = {
-  arthropleura: [-96, 80],
-  mesophyletis: [544, 592],
-  euphoberia: [-582, 581],
-  marrella: [-539, -525],
-  rhyniella: [535, -537],
-};
-export function herdSite(w) {
-  const site = clearings[w.species];
-  const lane = Number(w.id.split('-')[1]) - 4;
-  if (!site || Math.abs(lane) > 1) return;
-  return [site[0] - lane * 2.6, site[1] + lane * 3.7];
-}
+import { circuit, herdSite } from './territories.js';
 
 const busy = (w) =>
   !w.home ||
@@ -32,7 +17,7 @@ const busy = (w) =>
   w.ready ||
   !w.hp ||
   w.altitude > 0.15 ||
-  ['lured', 'alert', 'defend', 'stalk', 'flee', 'shelter'].includes(w.behavior);
+  ['lured', 'alert', 'defend', 'stalk', 'prowl', 'flee', 'shelter'].includes(w.behavior);
 
 function toward(w, goal, walk, speed, stop) {
   w.yaw = Math.atan2(goal.x - w.x, w.z - goal.z);
@@ -45,8 +30,8 @@ function toward(w, goal, walk, speed, stop) {
 function forage(w, t, sea, walk) {
   const site = herdSite(w);
   if (!site || distance(w.home, { x: site[0], z: site[1] }) > 1) return false;
-  const leg = Math.floor(t / 12) % 4;
-  const dest = { x: w.home.x + [-8, 7, 8, -6][leg], z: w.home.z + [-3, -4, 4, 4][leg] };
+  const [dx, dz] = circuit[Math.floor(t / 12) % circuit.length];
+  const dest = { x: w.home.x + dx, z: w.home.z + dz };
   if (blocked(dest.x, dest.z, false, sea)) return false;
   const feeding = distance(w, dest) < 0.8;
   w.behavior = feeding ? 'feed' : 'herd';
@@ -55,9 +40,55 @@ function forage(w, t, sea, walk) {
 }
 
 export class Ecology {
-  sightings = new Sightings();
+  sightings = new Sightings((w, t) => {
+    // A successful fish catch or small-prey ambush holds the hunter for
+    // another observation window. Interrupted displays never count.
+    this.eating.set(w, { x: w.x, z: w.z, home: w.home, until: t + 5 });
+  });
   pairs = new Map();
   scraps = new Map();
+  eating = new Map();
+  startled = new Map();
+  raids = new Map();
+
+  feeding(w, t) {
+    const meal = this.eating.get(w);
+    return !!meal && meal.home === w.home && meal.until > t && distance(w, meal) <= 2.5;
+  }
+
+  // A cornered animal slips away, leaving its outer casing to the hunter.
+  // Brood raiders can instead eat an actual clutch before the hatch. Both
+  // events buy a quiet observation window, then draw scavengers to the site.
+  dine(w, site, t, kind) {
+    const { x, z } = site;
+    this.eating.set(w, { x, z, home: w.home, until: t + 7 });
+    this.scraps.set(w.id, { x, z, kind, until: t + 29, bait: baitFor(w.species) });
+    w.behavior = 'feed';
+    w.yaw = Math.atan2(x - w.x, w.z - z);
+  }
+
+  finish(t, players, sea) {
+    this.sightings.finish(t, players, sea);
+    // Both animals must have completed a pursuit tick uncontested. Check
+    // this after the whole herd moves so array order cannot decide a meal.
+    for (const [w, { action, other }] of this.pairs) {
+      if (action !== 'chase' || w.behavior !== 'chase' || other.behavior !== 'scatter') continue;
+      if (busy(w) || busy(other) || players.some((p) => p.target === w.id || p.target === other.id)) continue;
+      if (distance(w, other) > 2.1 || !clearLine(w, other, sea)) continue;
+      this.dine(w, other, t, 'molt');
+      this.startled.set(other, { home: other.home, until: t + 11 });
+      this.pairs.delete(w);
+      this.pairs.delete(other);
+    }
+  }
+
+  remains(p, t) {
+    const sites = [];
+    for (const meal of this.scraps.values()) {
+      if (meal.kind && meal.until > t && distance(p, meal) < 55) sites.push({ kind: meal.kind, x: meal.x, z: meal.z });
+    }
+    return sites;
+  }
 
   // Refresh neighbours once a second, only in occupied patches. Limit
   // pursuits to part of each cycle so the same prey has time to rest.
@@ -66,6 +97,11 @@ export class Ecology {
     if (tick === this.tick) return;
     this.tick = tick;
     this.pairs.clear();
+    this.raids.clear();
+    for (const map of [this.eating, this.startled])
+      for (const [w, state] of map)
+        if (w.home !== state.home || t >= state.until || w.owner || w.hidden || players.some((p) => p.target === w.id))
+          map.delete(w);
     for (const [id, meal] of this.scraps) if (t >= meal.until) this.scraps.delete(id);
     const local = wilds.filter(
       (w) =>
@@ -75,16 +111,23 @@ export class Ecology {
         !players.some((p) => p.target === w.id)
     );
     const eligible = local.filter((w) => {
-      if (this.sightings.roles.has(w)) return false;
+      if (this.sightings.roles.has(w) || this.feeding(w, t) || this.startled.has(w)) return false;
       if (w.behavior === 'feed') {
-        if (temperament(w.species) !== 'shy')
+        if (temperament(w.species) !== 'shy' && !this.scraps.get(w.id)?.kind)
           this.scraps.set(w.id, { x: w.x, z: w.z, until: t + 18, bait: baitFor(w.species) });
         return false;
       }
       return w.behavior !== 'sleep' && (sky.event !== 'Migration' || !herdSite(w));
     });
-    this.sightings.plan(eligible, players, t, sky);
-    const free = eligible.filter((w) => !this.sightings.roles.has(w));
+    // Clutches are edible only during incubation, before the hatch animation.
+    for (const w of eligible) {
+      if (temperament(w.species) !== 'stalker' || w.altitude != null) continue;
+      const nest = this.sightings.broods.find(
+        (b) => t - b.start < 9 && distance(b, w) <= 21 && distance(b, w.home) < 28 && clearLine(w, b, sky.sea)
+      );
+      if (nest) this.raids.set(w, nest);
+    }
+    const free = eligible.filter((w) => !this.raids.has(w));
     for (const w of free) {
       if (this.pairs.has(w)) continue;
       const temper = temperament(w.species);
@@ -113,6 +156,12 @@ export class Ecology {
         this.pairs.set(other, { other: w, action: predator ? 'scatter' : 'spar' });
       }
     }
+    this.sightings.plan(
+      free.filter((w) => !this.pairs.has(w)),
+      players,
+      t,
+      sky
+    );
   }
 
   roam(w, t, sky, walk, profile) {
@@ -125,7 +174,28 @@ export class Ecology {
       w.behavior = 'shelter';
       return true;
     }
+    if (this.feeding(w, t)) {
+      w.behavior = 'feed';
+      return true;
+    }
+    const alarm = this.startled.get(w);
+    if (alarm?.until > t && alarm.home === w.home) {
+      const home = w.refuge || w.home;
+      w.behavior = distance(w, home) < 1.2 ? 'shelter' : 'scatter';
+      toward(w, home, walk, 5.2, 0.75);
+      return true;
+    }
     if (sky.event === 'Migration' && forage(w, t, sky.sea, walk)) return true;
+    const eggs = this.raids.get(w);
+    if (eggs && t - eggs.start < 9 && this.sightings.broods.includes(eggs)) {
+      w.behavior = 'raid';
+      toward(w, eggs, walk, 3.4, 1.2);
+      if (distance(w, eggs) <= 1.55 && clearLine(w, eggs, sky.sea)) {
+        this.sightings.broods.splice(this.sightings.broods.indexOf(eggs), 1);
+        this.dine(w, eggs, t, 'shells');
+      }
+      return true;
+    }
     if (this.sightings.roles.has(w)) {
       this.sightings.play(w, t, (goal, speed, stop) => toward(w, goal, walk, speed, stop));
       return true;
@@ -146,7 +216,7 @@ export class Ecology {
           const k = beat < -0.62 && d < 3 ? -0.6 : 1;
           toward(w, { x: w.x + (other.x - w.x) * k, z: w.z + (other.z - w.z) * k }, walk, 3.1, k > 0 ? 1.65 : 0.1);
           w.yaw = Math.atan2(other.x - w.x, w.z - other.z);
-        } else toward(w, other, walk, 4.35, 1.6);
+        } else toward(w, other, walk, d < 8 ? 6.7 : 5.3, 1.55);
         return true;
       }
     }
@@ -154,8 +224,9 @@ export class Ecology {
     for (const [id, meal] of this.scraps) {
       if (
         id === w.id ||
-        meal.bait !== baitFor(w.species) ||
-        meal.until - t > 14 ||
+        meal.until <= t ||
+        (!meal.kind && meal.bait !== baitFor(w.species)) ||
+        meal.until - t > (meal.kind ? 22 : 14) ||
         distance(meal, w.home) > 27 ||
         distance(meal, w) > 16 ||
         !clearLine(w, meal, sky.sea)
@@ -163,6 +234,10 @@ export class Ecology {
         continue;
       w.behavior = distance(meal, w) < 1.6 ? 'feed' : 'scavenge';
       toward(w, meal, walk, 2.6, 1.35);
+      if (w.behavior === 'feed' && meal.kind) {
+        this.eating.set(w, { ...meal, home: w.home, until: t + 5 });
+        this.scraps.delete(id);
+      }
       return true;
     }
     return false;

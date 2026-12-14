@@ -1,3 +1,4 @@
+import { nearestPass, traces } from '../../../server/valley/traces.js';
 import { encounterSound } from './encounterAudio.js';
 import { preferences } from './preferences.js';
 // Original score for The Early Shift. The clock's open fifth becomes the
@@ -319,6 +320,14 @@ export function soundscape() {
     if (!connect()) return;
     const at = ac.currentTime;
     switch (kind) {
+      case 'whistleLow':
+      case 'whistleHigh': {
+        const hz = kind === 'whistleLow' ? 372 : 558;
+        tone(at, hz * 0.89, hz, 0.36, 0.077);
+        tone(at + 0.035, hz * 2, hz * 1.98, 0.32, 0.024);
+        noise(at, 1650, 900, 0.23, 0.032);
+        break;
+      }
       case 'radio':
         noise(at, 3200, 680, 0.46, 0.093);
         tone(at + 0.12, 883, 879, 0.18, 0.034, 'triangle');
@@ -608,14 +617,46 @@ export function soundscape() {
     if (!warning && !s.hunt && !p.duel) wildlife(s, p, ac.currentTime);
     channel = 'effects';
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
+    const pass = nearestPass(s.time, p);
     if (last) {
+      if (p.diving && !last.diving) {
+        noise(ac.currentTime, 770, 128, 0.91, 0.083);
+        for (let i = 0; i < 5; i++)
+          tone(ac.currentTime + i * 0.096, 161 + i * 35, 369 + i * 47, 0.13, 0.023, 'sine', i % 2 ? 0.26 : -0.26);
+      }
+      if (s.home?.diveLog?.length > last.dives) cue('found');
+      const found = s.home?.traces;
+      if (found?.length > last.traceCount) {
+        const pitch = traces[found.at(-1)]?.pitch;
+        cue(pitch ? 'whistle' + pitch : 'radio');
+      }
+      if (s.home?.reply && !last.reply) cue('radio');
+      if (pass && pass.gap > -115 && pass.gap < 15 && pass.slot !== last.callSlot && !p.dive) {
+        channel = 'ambient';
+        const at = ac.currentTime;
+        const pan = pass.flip * 0.52;
+        noise(at, 190, 62, 2.9, 0.14, pan);
+        for (const f of [1, 1.024, 1.5, 2.02]) {
+          tone(at, 53 * f, 93 * f, 0.82, 0.049 / f, 'triangle', pan, 0.33);
+          tone(at + 0.56, 93 * f, 39 * f, 2.1, 0.055 / f, 'triangle', -pan, 0.19);
+        }
+        if (pass.flock) tone(at + 1.82, 173, 87, 1.26, 0.042, 'triangle', -pan, 0.14);
+        last.callSlot = pass.slot;
+        channel = 'effects';
+      }
+      if (s.wilds.some((w) => w.watching) && !last.wilds.some((w) => w.watching)) {
+        // A double scrape before the committed pounce, distinct from the strike cue.
+        for (const offset of [0, 0.18]) {
+          noise(ac.currentTime + offset, 740, 165, 0.23, 0.068);
+          tone(ac.currentTime + offset, 211, 77, 0.19, 0.041, 'triangle');
+        }
+      }
       if (p.shark?.at > s.time && p.shark.at !== last.bite) {
         noise(ac.currentTime, 360, 1250, 0.86, 0.062);
         tone(ac.currentTime, 112, 44, 0.94, 0.065, 'triangle');
         cue('warning');
       }
-      if (s.timers?.lava > s.time && last.lava !== s.timers.lava)
-        noise(ac.currentTime, 4200, 540, 0.68, 0.067);
+      if (s.timers?.lava > s.time && last.lava !== s.timers.lava) noise(ac.currentTime, 4200, 540, 0.68, 0.067);
       const travel = Math.hypot(p.x - last.x, p.z - last.z);
       if (travel > 0.01 && travel < 4 && !p.dodge && !p.sneaking) {
         stride += travel;
@@ -655,6 +696,11 @@ export function soundscape() {
       hpWild: wild?.hp,
       contest: wild?.contest,
       danger: warning?.id,
+      callSlot: last?.callSlot,
+      traceCount: s.home?.traces?.length || 0,
+      diving: p.diving,
+      dives: s.home?.diveLog?.length || 0,
+      reply: s.home?.reply,
       bite: p.shark?.at,
       lava: s.timers?.lava,
       fossil: s.fossilAt,

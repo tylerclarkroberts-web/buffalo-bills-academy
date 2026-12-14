@@ -71,6 +71,10 @@ function meeting(a, b, sea, duel) {
 }
 
 export class Sightings {
+  constructor(onMeal) {
+    this.onMeal = onMeal;
+  }
+
   active = new Set();
   roles = new Map();
   next = new WeakMap();
@@ -171,6 +175,7 @@ export class Sightings {
             continue;
           }
           if (kind === 'lay') this.broods.push({ ...site, start: t });
+          if (kind === 'fish' || kind === 'prey') this.onMeal?.(bugs[0], t);
         }
       }
       for (const w of bugs) {

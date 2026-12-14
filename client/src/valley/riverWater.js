@@ -46,6 +46,8 @@ export function pondSurface() {
   const banks = bankProfile();
   const material = new T.ShaderMaterial({
     transparent: true,
+    side: T.DoubleSide,
+    forceSinglePass: true,
     depthWrite: false,
     fog: true,
     uniforms: {
@@ -206,6 +208,13 @@ export function pondSurface() {
         float alpha = .26 + .34 * (1. - exp(-1.38 * path)) + .17 * deep + .19 * fresnel
           - clearView * (.104 + .18 * deep) * (.43 + .57 * facing);
         alpha += .52 * foam + .61 * glint * sunlight;
+        if (!gl_FrontFacing) {
+          // Sunlit ripples overhead and a dark turquoise rim at grazing angles.
+          float opening = smoothstep(.41,.91, -view.y + .14 * wind.x + .08 * riffle.x);
+          rgb = mix(vec3(.004,.091,.13), vec3(.19,.75,.68), opening) * light;
+          rgb += max(0., broad.x + .62 * wind.y) * vec3(.36,.72,.68) * light;
+          alpha = .96 - .11 * opening;
+        }
         gl_FragColor = vec4(rgb, min(.97, alpha) * smoothstep(0., .067, depth));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

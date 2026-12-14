@@ -118,6 +118,7 @@ function elevator(f) {
 const canvasColors = [
   [0xd28b3c, 0xeaab53, 0xf1bf61], [0xb1521f, 0xf1821b, 0xffc131],
   [0x076869, 0x0b9682, 0x5fd7bc], [0x623f91, 0x9b64c5, 0xda9aef],
+  [0x598a91, 0xe5fff1, 0xc694ee],
 ];
 function tent(f, canvas, tier) {
   const [shade, sun, flap] = canvasColors[canvas] || canvasColors[0];
@@ -599,6 +600,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
       }
       let cart;
       for (const n of s.nodes) {
+        if (n.kind === 'trace') continue;
         if (Math.hypot(n.x - me.x, n.z - me.z) > 71) continue;
         if (n.kind === 'cart') {
           if (!landing) cart = n;
