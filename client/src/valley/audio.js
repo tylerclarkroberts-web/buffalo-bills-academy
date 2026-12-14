@@ -1,5 +1,6 @@
 import { fieldSounds, forestSound } from './fieldSounds.js';
 import { nearestPass, traces } from '../../../server/valley/traces.js';
+import { denLevels, denSound } from './denAudio.js';
 import { dinosaurSound } from './dinosaurAudio.js';
 import { pursuer } from '../../../server/valley/dinosaurField.js';
 import { encounterSound } from './encounterAudio.js';
@@ -26,6 +27,7 @@ export function soundscape() {
     nextCamp = 0,
     nextDusk = 0;
   const field = fieldSounds(tone, noise, play);
+  const den = denSound(tone, noise, play);
   let depthFilter, scoreLevel;
   let enabled = false;
   const playEncounter = encounterSound(play);
@@ -33,12 +35,16 @@ export function soundscape() {
   let volumes = preferences(),
     channels,
     channel = 'effects';
+  function balance(depth, quiet, fade) {
+    const levels = denLevels(volumes, depth, quiet);
+    for (const [name, node] of Object.entries(channels)) {
+      if (fade) node.gain.setTargetAtTime(levels[name] / 100, ac.currentTime, fade);
+      else node.gain.value = levels[name] / 100;
+    }
+  }
   function mix(values) {
     volumes = values;
-    if (bus)
-      for (const [name, node] of Object.entries(channels)) {
-        node.gain.setTargetAtTime(values[name] / 100, ac.currentTime, 0.028);
-      }
+    if (bus) balance(last?.denDepth, last?.quiet, 0.028);
   }
   let beat = 0,
     nextBeat = 0,
@@ -76,6 +82,7 @@ export function soundscape() {
     echo = null;
     song = null;
     last = null;
+    den.reset();
     dinosaurs.reset();
     field.reset();
     forest.reset();
@@ -89,13 +96,19 @@ export function soundscape() {
     bus = ac.createGain();
     bus.gain.value = 1.14;
     bus.connect(ac.destination);
-    channels = { music: ac.createGain(), ambient: ac.createGain(), effects: ac.createGain() };
+    channels = {
+      music: ac.createGain(),
+      ambient: ac.createGain(),
+      effects: ac.createGain(),
+      room: ac.createGain(),
+      motif: ac.createGain(),
+    };
+    balance();
     depthFilter = ac.createBiquadFilter();
     depthFilter.frequency.value = 19000;
     scoreLevel = ac.createGain();
     scoreLevel.connect(depthFilter).connect(bus);
     for (const [name, node] of Object.entries(channels)) {
-      node.gain.value = volumes[name] / 100;
       node.connect(name === 'music' ? scoreLevel : name === 'ambient' ? depthFilter : bus);
     }
     // A single quiet reflection on pitched sounds. Dry transients stay crisp.
@@ -641,17 +654,29 @@ export function soundscape() {
     const combat = s.hunt || warning || predator;
     const quiet = !combat && !p.duel && (s.dinosaurs?.some((d) => d.stalking) || s.wilds.some((w) => w.watching));
     if (!!quiet !== !!last?.quiet) scoreLevel.gain.setTargetAtTime(quiet ? 0 : 1, ac.currentTime, quiet ? 0.48 : 0.7);
-    if (p.dive > 0.2 !== !!last?.underwater)
-      depthFilter.frequency.setTargetAtTime(p.dive > 0.2 ? 420 : 19000, ac.currentTime, 0.12);
+    const underwater = p.dive > 0.2;
+    const denDepth = underwater ? 0 : s.den?.depth || 0;
+    const moved = denDepth !== (last?.denDepth || 0);
+    if (moved || (denDepth && !!quiet !== !!last?.quiet)) balance(denDepth, quiet, 0.18);
+    if (underwater !== !!last?.underwater || moved)
+      depthFilter.frequency.setTargetAtTime(underwater ? 420 : 19000 * 0.04 ** denDepth, ac.currentTime, 0.12);
     channel = 'music';
     const zone = wild?.contest || p.duel ? 'rival' : combat ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass';
-    score(zone, predator, quiet, p.dive > 0.2);
+    score(zone, predator, quiet, underwater);
     channel = 'ambient';
     outdoors(s, p, waterDepth, combat || p.duel || p.shark || p.dive, quiet);
     if (!combat && !p.duel && !quiet) wildlife(s, p, ac.currentTime);
     field.ambient(s, p, ac.currentTime, last, quiet);
     dinosaurs.ambient(s, p, ac.currentTime, combat || p.duel);
+    const inside = denDepth && !quiet && !combat && !p.duel;
+    if (inside) {
+      channel = 'room';
+      den.room(ac.currentTime);
+      channel = 'motif';
+      if (denDepth > 0.35) den.motif(ac.currentTime);
+    }
     channel = 'effects';
+    den.reveal(s, p, ac.currentTime, inside);
     dinosaurs.danger(predator, p, ac.currentTime, s.dinosaurs);
     field.effects(s, p, ac.currentTime, last);
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
@@ -718,7 +743,8 @@ export function soundscape() {
       quiet,
       pursued: !!predator,
       lamp: p.lamp,
-      underwater: p.dive > 0.2,
+      underwater,
+      denDepth,
       animals: s.dinosaurs,
       hello: !!s.faun?.line,
       x: p.x,

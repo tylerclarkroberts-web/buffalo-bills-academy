@@ -26,10 +26,11 @@ export function nearbyService(s, me) {
   };
 }
 
-export function KitSettings({ options, adjust }) {
+export function KitSettings({ options, adjust, toggle, silent }) {
   return (
     <section className="ev-settings">
       <h3>Sound &amp; display</h3>
+      <button onClick={toggle}>Sound {silent ? 'off' : 'on'}</button>
       {['music', 'ambient', 'effects', 'zoom'].map((name) => {
         const camera = name === 'zoom';
         return (

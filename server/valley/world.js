@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { looks } from '../avatar/genbust.js';
 import { mineDay } from '../engine/daily-maze.js';
 import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
@@ -56,6 +57,7 @@ import { advanceLeap, anchored, beginEncounter, encounterState, insideStrike } f
 import { advancePounce, burrows, instinct, tip, temperament, watching } from './instinct.js';
 import { flightProfile, flyingPet, beforeFlight, wildFlight, partnerFlight, withinReach, patrol } from './flight.js';
 
+import { VisitorDen, denSites, denBlocked } from './den.js';
 import { caseSites, caseGuide, caseAction } from './mystery.js';
 import {
   individual,
@@ -399,11 +401,13 @@ export class World {
     this.now = now;
     this.bank = bank;
     this.online = new Set();
+    this.minerColors = new WeakMap();
     this.dirty = false;
     this.epoch = '';
     this.frame = 0;
     this.ecology = new Ecology();
     this.history = new NaturalHistory();
+    this.den = new VisitorDen();
     this.visitor = new FaunVisit();
     this.slips = new TimeSlips();
     this.dinosaurs = new DinosaurVisits();
@@ -506,10 +510,23 @@ export class World {
       // Upgrade existing claims once, retaining the fraction of health left.
       if (w.owner && doc.runs[w.owner]) matchPartner(w, doc.runs[w.owner].partner);
     }
+    // A saved expedition can predate the ridge. Keep inventory and claims intact.
+    const unstick = (a) => {
+      if (!a || !denBlocked(a.x, a.z)) return;
+      Object.assign(a, nearestGround(a.x, a.z));
+      this.dirty = true;
+    };
+    for (const n of doc.nodes) unstick(n);
+    for (const w of doc.wilds) {
+      unstick(w);
+      unstick(w.home);
+    }
     this.sites = doc.nodes.filter((n) => n.kind === 'card');
     this.supplies = regions.map(() => []);
     for (const n of doc.nodes) if (materials.includes(n.kind)) this.supplies[region(n.x, n.z)].push(n);
     for (const p of Object.values(doc.runs)) {
+      unstick(p);
+      unstick(p.partner);
       p.battery ??= lampSeconds;
       p.lamp ??= false;
       delete p.drill; // A restart cannot finish a timed exercise.
@@ -542,7 +559,7 @@ export class World {
   active(p) {
     return p && (this.online.has(p.id) || p.off > this.t);
   }
-  connect(id, name, fighter) {
+  connect(id, name, fighter, avatar) {
     const d = this.doc;
     const occupied = Object.values(this.players).filter((p) => p.id !== id && this.active(p));
     const preferred = this.players[id]?.slot ?? d.profiles[id]?.site;
@@ -550,6 +567,10 @@ export class World {
     const slot = plots[preferred] && free(null, preferred) ? preferred : plots.findIndex(free);
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
+    // Match the Academy bust, including its ID fallback for photo avatars.
+    // Keep the two dyes out of saves and all other avatar data out of the valley.
+    const { skin, shirt } = looks(avatar?.seed || id, avatar?.skinTone);
+    this.minerColors.set(p, { skin, jacket: avatar?.wear?.skin?.c || shirt });
     const h = (d.profiles[id] ??= home());
     if (p.safe && h.acid) {
       say(p, h.acid.loaded ? 'Your cart is loaded. Send it through the lift.' : 'First Acid secured. Load the cart by the lift.', this.t);
@@ -1094,6 +1115,11 @@ export class World {
       return note(ash ? 'Fresh ash holds the tracks for 8s longer.' : b.ability + ' · follow the tracks.');
     }
     if (m.act === 'use' && !p.safe && !p.hunt) {
+      const keepsake = this.den.inspect(p, h, m.id, t);
+      if (keepsake) {
+        this.dirty = true;
+        return note(keepsake);
+      }
       const sign = nextSign(h, p, this.wilds, this.sky.sea);
       const n = sign && sign.id === m.id ? sign : this.doc.nodes.find((n) => n.id === m.id);
       if (!n || distance(p, n) > 5) return;
@@ -1742,6 +1768,7 @@ export class World {
       const threatened = this.dinosaurs.hunting(p) || this.wilds.some((w) =>
         w.aim && !w.hidden && (w.aggro === p.id || insideStrike(w.aim, p) || insideStrike(w.aim, p.partner))
       );
+      this.den.step(p, this.profile(p), this.t, threatened);
       const entry = this.history.step(p, this.profile(p), this.t, this.sky, threatened);
       const result = observe(p, this.profile(p), this.wilds, this.sky.sea) || entry;
       if (result) {
@@ -1767,6 +1794,7 @@ export class World {
         players.push({
           id,
           name,
+          colors: this.minerColors.get(q),
           x,
           z,
           yaw,
@@ -1818,7 +1846,7 @@ export class World {
     if (near(acidCart)) nodes.push(acidCart);
     const sign = nextSign(h, p, this.wilds, this.sky.sea);
     if (sign && near(sign)) nodes.push(sign);
-    nodes.push(...caseSites(h).filter(near), ...traceSites(h, p));
+    nodes.push(...caseSites(h).filter(near), ...traceSites(h, p), ...denSites(p));
     for (const q of Object.values(this.players))
       if (this.active(q) && q.lure?.until > this.t && near(q.lure)) nodes.push(q.lure);
     const habitats = this.ecology.remains(p, this.t);
@@ -1942,6 +1970,7 @@ export class World {
       wilds,
       home: h,
       history: this.history.view(p),
+      den: this.den.view(p, h),
       ...this.jarStock(p),
       meal: p.meal > this.t ? p.meal : undefined,
       guide: h.waypoint || caseGuide(h) || freight || guideFor(h, p, this.wilds, this.sites, this.supplies, this.t, this.sky.sea),

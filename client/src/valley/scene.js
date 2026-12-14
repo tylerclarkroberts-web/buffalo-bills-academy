@@ -18,6 +18,8 @@ import { makeArrival } from './arrival.js';
 import { drawRescue, feedingPose } from './rescue.js';
 import { makeVisitors } from './dinosaurs.js';
 import { makeDeepTime } from './deepTime.js';
+import { denBlocked, den, inDen, keepsakes } from '../../../server/valley/den.js';
+import { makeVisitorDen } from './visitorDen.js';
 import { makeNaturalHistory } from './naturalHistory.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
@@ -269,6 +271,7 @@ export function createScene(canvas) {
   const beacon = new T.PointLight(0x4deee8, 12, 10);
   beacon.position.set(0, 4, 15.36);
   scene.add(glow, beacon);
+  const visitDen = makeVisitorDen(scene, beacon, glow);
   const bootPin = new T.Mesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xffd137, fog: false }));
   const beam = new T.Mesh(
     new T.CylinderGeometry(0.39, 0.08, 1, 7),
@@ -366,6 +369,8 @@ export function createScene(canvas) {
 
   function actor(p, kind, dt, reduced, self, carrier = null) {
     const key = [
+      p.colors?.skin,
+      p.colors?.jacket,
       p.species,
       p.evo,
       p.shiny,
@@ -386,7 +391,7 @@ export function createScene(canvas) {
     const detail = upgrade ? (miner ? models.miner : models.bugs) : null;
     if (detail) upgrades--;
     if (fresh || detail) {
-      const figure = miner ? makeMiner(p.id, detail) : makeBug(p, kind === 'wild', detail);
+      const figure = miner ? makeMiner(p.id, detail, p.colors) : makeBug(p, kind === 'wild', detail);
       if (!fresh) {
         refine(a, figure);
         a.detailed = true;
@@ -555,6 +560,15 @@ export function createScene(canvas) {
     shadow.count = 0;
     sinceSample = sampled === s.time ? min(0.1, sinceSample + dt) : 0;
     sampled = s.time;
+    if (s.den) {
+      for (const k of keepsakes) {
+        transform.position.set(den.x + k.x, den.y + 0.024, den.z + k.z);
+        transform.rotation.set(0, k.yaw, 0);
+        transform.scale.set(k.w * 0.76, 1, k.d * 0.89);
+        transform.updateMatrix();
+        shadow.setMatrixAt(shadow.count++, transform.matrix);
+      }
+    }
     const hideVisitors = view.discovery || film?.shot === 'lift';
     const faun = hideVisitors ? null : s.faun;
     const visitorPoint = visitor.update(faun, time, reduced, sinceSample);
@@ -704,6 +718,10 @@ export function createScene(canvas) {
     for (let i = 1.25; i <= reach; i += 0.36) {
       const x = center.x + i * axis.x,
         z = center.z + i * axis.z;
+      if (denBlocked(x, z)) {
+        reach = max(0.45, i - 0.84);
+        break;
+      }
       if (floor(x, z) > center.y + axis.y * i - 0.18) {
         reach = max(1.2, i - 0.31);
         break;
@@ -729,6 +747,9 @@ export function createScene(canvas) {
     combatView += (activeFight - combatView) * (reduced ? 1 : 1 - exp(-dt * 5));
     flightView += (high - flightView) * (1 - exp(-dt * 5));
     camera.position.y += combatView * max(0, 1.7 - abs(pitch) * 1.91);
+    if (s.den || inDen(camera.position.x, camera.position.z)) {
+      camera.position.y = min(camera.position.y, den.y + 3.65);
+    }
     if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16) + flightView * 1.46;
     center.x += sin(yaw) * look;
     center.z -= cos(yaw) * look;
@@ -797,6 +818,7 @@ export function createScene(canvas) {
     camera.updateMatrixWorld();
     camp.exposePostcard(renderer);
     nightField.update(s, me, time, quality, low, hideActors || !!film || !!death || !!preview, reduced, actors);
+    visitDen(s, me, yaw, s.time + sinceSample, dt, reduced, !!(film || death || preview));
     renderer.render(scene, camera);
   }
 

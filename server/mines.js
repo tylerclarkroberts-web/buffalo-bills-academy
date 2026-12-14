@@ -471,7 +471,7 @@ export class Mines {
     if (this.barn?.onExpedition?.(player.id)) throw new GameError('Return from Shaft 13 first.', 409);
     if (this.valley && String(request.shaft) === '13') {
       this.valley.requireAccess(player.id);
-      throw new GameError('Use the time machine from the office.', 409);
+      throw new GameError('Choose Shaft 13 in the Foreman’s office.', 409);
     }
     const now = this.now();
     const cur = this.doc.active[player.id];

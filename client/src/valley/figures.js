@@ -1544,17 +1544,17 @@ export function makeBug(data, wild = false, models = null) {
   };
 }
 
-export function makeMiner(id, models = null) {
+export function makeMiner(id, models = null, colors) {
   const f = new Anatomy(models),
     root = f.joint(0, 0.91, 0),
     limbs = [];
   const torso = f.joint(0, 0.94, 0, root);
   let seed = 0;
   for (const char of String(id)) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
-  const jacket = [0x167570, 0x3760a7, 0xb83e2b, 0x675c96, 0x5c773b][seed % 5];
+  const jacket = colors?.jacket ?? [0x167570, 0x3760a7, 0xb83e2b, 0x675c96, 0x5c773b][seed % 5];
   const canvas = 0xab5e2d,
     boots = 0x4e3025,
-    skin = [0xe4aa76, 0xab6d40, 0x78452d][seed % 3];
+    skin = colors?.skin ?? [0xe4aa76, 0xab6d40, 0x78452d][seed % 3];
   const pack = f.joint(0, 1.32, -0.25, torso);
   const neck = f.joint(0, 1.41, 0, torso);
   for (const s of sides) {

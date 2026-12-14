@@ -603,7 +603,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
       }
       let cart;
       for (const n of s.nodes) {
-        if (n.kind === 'trace') continue;
+        if (n.kind === 'trace' || n.kind === 'keepsake') continue;
         if (Math.hypot(n.x - me.x, n.z - me.z) > 71) continue;
         if (n.kind === 'cart') {
           if (!landing) cart = n;

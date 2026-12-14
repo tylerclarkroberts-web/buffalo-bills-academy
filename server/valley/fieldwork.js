@@ -1,3 +1,4 @@
+import { nearDen } from './den.js';
 import { distance, nearestGround, blocked, inCamp, randomStream, region, clearLine, deepWater } from './land.js';
 import { species } from './catalog.js';
 import { lavaDistance } from './lava.js';
@@ -40,7 +41,7 @@ export function spots(area, rng, min = 78) {
     }
     x *= area % 2 ? 1 : -1;
     z *= area % 4 < 2 ? 1 : -1;
-    if (!blocked(x, z) && !inCamp({ x, z }) && lavaDistance(x, z) > 2) return { x, z };
+    if (!nearDen(x, z) && !blocked(x, z) && !inCamp({ x, z }) && lavaDistance(x, z) > 2) return { x, z };
   }
   return { x: anchors[area][0], z: anchors[area][1] };
 }
