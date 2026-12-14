@@ -23,13 +23,15 @@ const truthOf = (g) => ({ pos: g.players.map((p) => p.pos), nug: g.players.map((
 const clone = (d) => ({ pos: [...d.pos], nug: [...d.nug], buc: [...d.buc], items: d.items.map((x) => [...x]), bk: d.bk, traps: { ...d.traps }, gates: { bridge: true, ...d.gates }, at: d.at ? { ...d.at } : undefined });
 /** A fork option's name: which route it starts (the landing's east option is the detour over the ford). */
 const forkName = (to) => (to === DETOUR ? 'East ford' : FORK_LABEL[SPACES[to].route] || 'Main trail');
+const BAD_LINK = "This party link isn't valid.";
+const homeOf = (me) => (me?.party ? '/party' : '/'); // invited guests have no GFR Party front page
 const SEEN = (code, id) => `hoedown.seen.${code}.${id}`;
 
 export default function Table({ code, me }) {
   const [v, setV] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const skew = useRef(0);
   const take = useCallback((x) => { if (!x || !x.code) return; skew.current = x.now - Date.now(); setV(x); }, []);
-  const load = useCallback(() => api('GET', `/party/tables/${code}`).then(take).catch((e) => setErr(e.message)), [code, take]);
+  const load = useCallback(() => api('GET', `/party/tables/${code}`).then(take).catch((e) => setErr(e.status === 404 ? BAD_LINK : e.message)), [code, take]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const iv = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 4000);
@@ -39,16 +41,17 @@ export default function Table({ code, me }) {
     setBusy(true); setErr('');
     try { const x = await api('POST', `/party/tables/${code}/${path}`, body); if (x?.code) take(x); else await load(); refreshTurns(); return x; } catch (e) { setErr(e.message); sfx.bad(); return null; } finally { setBusy(false); }
   }, [code, take, load]);
-  if (!v) return <div className="hd hd-paper"><div className="hd-center">{err ? <><p className="hd-err">{err}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back</button></> : <Wordmark />}</div></div>;
+  if (!v && err === BAD_LINK) return <Ended title={BAD_LINK} line="It may have been mistyped, or that party is long gone. Ask the host to send the link again." home={homeOf(me)} />;
+  if (!v) return <div className="hd hd-paper"><div className="hd-center">{err ? <><p className="hd-err">{err}</p><button className="hd-btn hd-primary" onClick={() => navigate(homeOf(me))}>Back</button></> : <Wordmark />}</div></div>;
   const people = v.seats.map((s, i) => ({ ...s, hat: HATS[i], color: SEAT_COLORS[i] }));
   const ctx = { v, me, people, act, busy, err, setErr, skew, load };
   if (v.status === 'lobby') return <Lobby {...ctx} />;
-  if (v.status === 'cancelled') return <Ended title="Called off" line="Everyone's buy-in went back to their bank." />;
+  if (v.status === 'cancelled') return <Ended title="Called off" line="Everyone's buy-in went back to their bank." home={homeOf(me)} />;
   return <Game {...ctx} />;
 }
 
-function Ended({ title, line }) {
-  return <div className="hd hd-paper"><div className="hd-center hd-ended"><p className="hd-kicker">THE GFR Party</p><h2>{title}</h2><p>{line}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back to THE GFR Party</button></div></div>;
+function Ended({ title, line, home = '/party' }) {
+  return <div className="hd hd-paper"><div className="hd-center hd-ended"><p className="hd-kicker">THE GFR Party</p><h2>{title}</h2><p>{line}</p><button className="hd-btn hd-primary" onClick={() => navigate(home)}>{home === '/party' ? 'Back to THE GFR Party' : 'Back to the lobby'}</button></div></div>;
 }
 
 // ------------------------------------------------------------------ lobby
@@ -63,7 +66,7 @@ function Lobby({ v, me, people, act, busy, err }) {
   return (
     <div className="hd hd-paper" data-test="hd-lobby">
       <Gulch />
-      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
+      <div className="hd-top"><button className="hd-link" onClick={() => navigate(homeOf(me))}>{me.party ? '← GFR Party' : '← Lobby'}</button><Mute /></div>
       <header className="hd-lobby-head">
         <p className="hd-kicker">Lobby · {v.code}</p>
         <h2 className="hd-title">{v.name}</h2>
@@ -100,7 +103,7 @@ function Lobby({ v, me, people, act, busy, err }) {
         {v.isHost && <button className="hd-btn hd-primary hd-wide" disabled={busy || !canStart} onClick={() => act('start').then((x) => x && sfx.fanfare())} data-test="hd-start">{v.seats.length < 2 ? 'Needs one more seat' : v.settings.buyIn && humans < 2 ? 'A buy-in needs two people' : 'Start the party'}</button>}
         {mine && !v.isHost && <p className="hd-fine hd-center-text">Waiting on the host to start.</p>}
         {err && <p className="hd-err">{err}</p>}
-        {mine && <button className="hd-link hd-leave" onClick={() => act(v.isHost ? 'cancel' : 'leave').then(() => navigate('/party'))}>{v.isHost ? 'Call it off' : 'Leave'}{v.settings.buyIn ? ' (buy-in comes back)' : ''}</button>}
+        {mine && <button className="hd-link hd-leave" onClick={() => act(v.isHost ? 'cancel' : 'leave').then(() => navigate(homeOf(me)))}>{v.isHost ? 'Call it off' : 'Leave'}{v.settings.buyIn ? ' (buy-in comes back)' : ''}</button>}
       </div>
     </div>
   );
@@ -364,7 +367,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   return (
     <div className="hd hd-paper hd-playscreen" data-test="hd-game">
       <div className="hd-gamebar">
-        <button className="hd-link" onClick={() => navigate('/party')} aria-label="Back">←</button>
+        <button className="hd-link" onClick={() => navigate(homeOf(me))} aria-label="Back">←</button>
         <div className="hd-round"><b>Round {Math.min(g.round, g.rounds)}</b><span>/{g.rounds}</span>{g.lastCall && !done && <i className="hd-hot">Last call</i>}</div>
         <Countdown v={v} g={g} people={people} mySeat={mySeat} left={deadlineLeft} done={done} />
         <button className={`hd-iconbtn ${overview ? 'on' : ''}`} onClick={() => { sfx.tap(); setOverview(!overview); }} aria-label={overview ? 'Follow player' : 'Whole map'} data-test="hd-overview">{overview ? 'Follow' : 'Map'}</button>

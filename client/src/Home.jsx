@@ -6,6 +6,7 @@ import { showBrokeOnce, clearBrokeSeen } from './Broke.jsx';
 import { api, useSession, signInUrl, guestSignIn, devSignIn, passwordSignIn, register } from './api.js';
 import { navigate, rememberTable } from './App.jsx';
 import { Link } from './Shell.jsx';
+import { inAppBrowser } from './inAppBrowser.js';
 import { formatLeft, money } from './util.js';
 import { Marquee, VENUE } from './theme.jsx';
 import { holdemShareText } from '../../server/pageMeta.js';
@@ -24,9 +25,10 @@ import { CasiRoach } from './avatar/CasiRoach.jsx';
 import { SatireAds } from './ads/SatireAds.jsx';
 const HoedownPromo = lazy(() => import('./party/HoedownPromo.jsx').then((m) => ({ default: m.HoedownPromo }))); // allowlist-only: kept out of the main bundle
 
-export function SignIn({ compact = false, next }) {
+export function SignIn({ compact = false, next, startMode = 'in' }) {
   const { config } = useSession();
-  const [mode, setMode] = useState('in'); // in | new | guest
+  const googleOk = config.google && !inAppBrowser(); // Google turns away embedded in-app browsers
+  const [mode, setMode] = useState(startMode); // in | new | guest
   const [f, setF] = useState({ username: '', password: '', email: '', name: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,10 +44,11 @@ export function SignIn({ compact = false, next }) {
   const guestOk = config.guest && !config.google;
   return (
     <form className={`signin-box ${compact ? 'compact' : ''}`} onSubmit={submit}>
-      {config.google && <>
+      {googleOk && <>
         <a className="btn google big" href={signInUrl(next)}><GoogleG /> Continue with Google</a>
         <div className="or"><span>or use a username</span></div>
       </>}
+      {config.google && !googleOk && <p className="tiny muted">Google sign-in doesn't work inside this app's browser. Make a username below, or open the link in Safari.</p>}
       <div className="seg auth-seg" role="tablist">
         <button type="button" role="tab" aria-selected={mode === 'in'} className={mode === 'in' ? 'on' : ''} onClick={() => { setMode('in'); setErr(''); }}>Sign in</button>
         <button type="button" role="tab" aria-selected={mode === 'new'} className={mode === 'new' ? 'on' : ''} onClick={() => { setMode('new'); setErr(''); }}>Create account</button>

@@ -628,7 +628,14 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   bichos.mount(api, needPlayer, wrap);
   colonia.mount(api, needPlayer, wrap);
   throwdown.mount(api, needPlayer, wrap);
-  api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
+  // Off the allowlist, the only party thing that works is an invite: look at one party's lobby, join it, play it once seated.
+  api.use('/party', (req, res, next) => {
+    if (partyOk.can(req.player)) return next();
+    const m = req.path.match(/^\/tables\/([A-Za-z0-9]{4,8})(?:\/([a-z]+))?\/?$/);
+    if (!m || !req.player) return res.status(404).json({ error: 'Not found' });
+    const no = party.guestAccess(req.player, m[1], m[2] || null, req.method);
+    return no ? res.status(no.status).json({ error: no.error }) : next();
+  });
   party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
   api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
@@ -943,8 +950,15 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     res.type('image/png').end(png);
   });
-  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback.
-  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
+  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback, except:
+  // An invite link (/party/CODE) opens for everyone: the page is only the app shell, and the API decides what a visitor
+  // sees (signed out, the app shows a sign-in). The art is for signed-in players. Everything else stays private.
+  const inviteLink = (u) => /^\/party\/(?!practice\/?$)[A-Za-z0-9]{4,8}\/?$/.test(u);
+  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => {
+    if (partyOk.can(req.player)) return next();
+    if (inviteLink(req.path) || (req.path.startsWith('/party-art/') && req.player)) return next();
+    return res.status(404).type('text').send('Not found');
+  });
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
   // Crawlers get these two files themselves; without the routes the SPA fallback answers them with the app shell.

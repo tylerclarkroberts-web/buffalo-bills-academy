@@ -15,6 +15,7 @@ import * as R from './rules.js';
 import { MG, MINIGAMES } from './minigames.js';
 import { BOARD } from './board.js';
 import { loadCast, roleOf } from './cast.js';
+import { RateLimiter } from '../passwords.js';
 import { PartyMoney, TYPES, BUY_INS, BET_SIZES, SHARES, splitPot, splitBets, toC, fromC } from './money.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -90,6 +91,29 @@ export class Party {
   save() { this.store.saveDoc('party', this.doc); }
   changed(t, actorId = null) { try { this.onChange?.(t, actorId); } catch { /* alerts never break play */ } }
   table(code) { const t = this.doc.tables[String(code || '').toUpperCase()]; if (!t) throw new GameError('No GFR Party with that code.', 404); return t; }
+  /**
+   * What a player who is NOT on the allowlist may do: only the party they were invited to. Called for every /api/party
+   * request from such a player. Returns null to let it through, or { status, error } to refuse it. They can look at a
+   * party that is still in its lobby (or one they already sit at) and join it; once seated they can play it. They cannot
+   * list parties, make one, or look at anyone else's started game. Wrong codes are rationed so codes can't be guessed.
+   */
+  guestAccess(p, code, action = null, method = 'GET') {
+    if (!p) return { status: 401, error: 'Please sign in first' };
+    const t = this.doc.tables[String(code || '').toUpperCase()];
+    if (!t) {
+      this.misses ||= new RateLimiter({ max: 20, windowMs: 10 * 60e3 });
+      if (!this.misses.hit(p.id).ok) return { status: 429, error: 'Too many tries. Check the link and try again in a few minutes.' };
+      return { status: 404, error: 'No GFR Party with that code.' };
+    }
+    const seated = this.seatOf(t, p.id) >= 0;
+    if (!action && method === 'GET') {
+      if (seated || t.status === 'lobby') return null;
+      return { status: 409, error: t.status === 'cancelled' ? 'That GFR Party was called off.' : t.status === 'playing' ? 'That GFR Party already started.' : 'That GFR Party is over.' };
+    }
+    if (method === 'POST' && action === 'join') return null; // the handler refuses a party that already started or is full
+    if (method === 'POST' && seated) return null;           // seated guests play it like anyone else
+    return { status: 404, error: 'Not found' };
+  }
   seatOf(t, pid) { return t.seats.findIndex((s) => human(s) && !s.left && s.id === pid); }
   player(pid) { const p = this.store.players[pid]; if (!p) throw new GameError('Who are you?', 404); return p; }
   humansAtStart(t) { return t.startHumans ?? t.seats.filter(human).length; }
