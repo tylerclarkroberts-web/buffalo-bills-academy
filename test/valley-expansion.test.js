@@ -82,6 +82,7 @@ test('walking across a streaming boundary keeps nearby plants, including those u
     [-501, 545],
     [550, 558],
     [149, 125],
+    [95, -215],
   ]) {
     const patch = () => {
       const nearby = new Set();
@@ -114,6 +115,35 @@ test('walking across a streaming boundary keeps nearby plants, including those u
       for (const plant of expected) assert.ok(current.has(plant), 'species, tint and transform remain stable');
     }
   }
+  disposeTree(scene);
+});
+
+test('Red Gorge forest roots use the existing collision map and clear out beyond the river', () => {
+  const scene = new THREE.Scene();
+  const update = makeLandscape(scene);
+  update(95, -215, 0, 0.5, 'clear', false, false, 2, {}, 'ultra');
+  const batches = ['tree ferns', 'strata', 'cycads', 'horsetails', 'sedge'].map((name) =>
+    scene.getObjectByName('Gorge ' + name)
+  );
+  for (const mesh of batches) {
+    assert.ok(mesh.visible && mesh.count > 0 && mesh.receiveShadow);
+    assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+    for (let i = 0; i < mesh.count; i++) {
+      const [x, y, z] = mesh.instanceMatrix.array.subarray(i * 16 + 12, i * 16 + 15);
+      assert.equal(region(x, z), 3);
+      assert.ok(Math.abs(y - height(x, z)) < 0.14, mesh.name + ' follows the bank');
+      if (mesh.castShadow) assert.ok(blocked(x, z, true), mesh.name + ' stays on an existing obstacle');
+    }
+  }
+  assert.ok(batches[0].castShadow && batches[1].castShadow);
+  const detail = scene.getObjectByName('conifer').geometry;
+  const distant = scene.getObjectByName('fir').geometry;
+  assert.ok(distant.attributes.position.count < detail.attributes.position.count / 2);
+  detail.computeBoundingBox();
+  distant.computeBoundingBox();
+  assert.equal(detail.boundingBox.max.y, distant.boundingBox.max.y, 'crown height survives the handoff');
+  update(-430, 220, 1, 0.5, 'clear', true, true, 2);
+  assert.ok(batches.every((mesh) => !mesh.visible && !mesh.count));
   disposeTree(scene);
 });
 

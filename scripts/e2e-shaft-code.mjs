@@ -37,19 +37,25 @@ async function check(width, height, locked) {
     const door = page.locator('[data-test=mine-shaft-13]');
     const dialog = page.locator('[data-test=mine-shaft-code]');
     const input = dialog.locator('input');
+    const select13 = () => touch ? page.tap('[data-test=mine-shaft-13-tab]') : page.locator('[data-test=mine-shaft-13-tab]').press('Enter');
     const open = () => touch ? sealed.tap() : sealed.press('Enter');
     const submit = () => touch ? dialog.locator('button[type=submit]').tap() : input.press('Enter');
     await page.goto('/mines');
+    await select13();
     await sealed.waitFor();
     assert.ok(!(await door.count()));
     assert.ok(!(await dialog.count()));
-    assert.ok(!/early shift|time machine|expedition|valley|codeword/i.test(await page.locator('body').innerText()));
-    await open();
+    const hints = await page.locator('body').innerText();
+    assert.ok(!/early shift|time machine|expedition|valley/i.test(hints));
+    assert.ok(!hints.includes(codeword));
     if (!locked) {
+      assert.ok(await sealed.isDisabled());
+      await page.locator('[data-test=mine-shaft-13-knock]').press('Enter');
       await page.locator('[data-test=mine-shaft-13-note]').waitFor();
       assert.ok(!(await dialog.count()));
       return;
     }
+    await open();
     await input.waitFor();
     assert.equal(await input.getAttribute('type'), 'password');
     assert.ok(await input.evaluate(el => el === document.activeElement));
@@ -78,6 +84,7 @@ async function check(width, height, locked) {
     assert.ok(!(await dialog.count()));
     assert.ok(!(await sealed.count()));
     await page.reload();
+    await select13();
     await door.waitFor();
     assert.deepEqual(errors, []);
   } finally {

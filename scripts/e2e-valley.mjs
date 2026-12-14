@@ -6,7 +6,7 @@ import os from 'node:os';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
-import { firstJar } from '../server/valley/research.js';
+import { STAGE_CAPS } from '../server/engine/creatures.js';
 import { caseFiles } from '../server/valley/mystery.js';
 import { home } from '../server/valley/world.js';
 
@@ -56,6 +56,10 @@ async function play(width, height) {
     reducedMotion: 'no-preference',
   });
   const page = await ctx.newPage();
+  let fishLoaded = false;
+  page.on('response', (response) => {
+    if (response.ok() && /bothriolepis[-.].*glb/.test(response.url())) fishLoaded = true;
+  });
   // Shader link errors can leave a blank layer without throwing a page error.
   page.on('console', (msg) => {
     if (msg.type() === 'error' && /THREE\.WebGL|Shader Error|INVALID_OPERATION/.test(msg.text()))
@@ -72,7 +76,9 @@ async function play(width, height) {
   const r = await ctx.request.post(base + '/auth/dev', { data: { name, email: name + '@example.test' } });
   const { id } = await r.json();
   const barn = app.service.barn;
-  barn.adopt(id, { wildId: name, battleId: name, species: 'lamprima', level: 9 });
+  const level = phone ? 9 : 16;
+  const pen = barn.adopt(id, { wildId: name, battleId: name, species: 'lamprima', level });
+  if (!phone) Object.assign(pen, { evo: 1, cap: STAGE_CAPS[1] });
   world.doc.profiles[id] = home();
   world.doc.profiles[id].stock.wood = 2;
   const p = () => world.players[id];
@@ -86,6 +92,8 @@ async function play(width, height) {
   };
   try {
     await page.goto(base + '/mines');
+    await click('[data-test=mine-shaft-13-tab]');
+    await page.getByRole('button', { name: /No jars.*General Store/i }).waitFor();
     await click('[data-test=mine-valley-shortcut]');
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
@@ -100,6 +108,8 @@ async function play(width, height) {
       assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
     }
     await click('[aria-label="Map"]');
+    assert.equal(await page.locator('.ev-split').getByText(/stone arch/i).count(), 0);
+    assert.equal(await page.locator('.ev-chart circle[fill="#73ffe6"]').count(), 0);
     await click('.ev-chart');
     await until(() => world.profile(p()).waypoint, 'custom map marker');
     await click('button:has-text("Clear marker")');
@@ -142,12 +152,18 @@ async function play(width, height) {
     await page.waitForSelector('[data-act=sound][aria-pressed=true]');
     const inspect = async () => {
       await page.waitForSelector('[data-act=inspect]');
+      const boot = world.wilds.find((a) => a.boot);
+      assert.equal(p().partner.level, level);
+      assert.ok((await page.locator('.ev-target strong').textContent()).includes('Lv ' + level));
       await shot('near');
       if (phone) await click('[data-act=inspect]');
       else await page.keyboard.press('i');
       await page.waitForSelector('[data-test=fact-card][data-species=hallucinochrysa]');
       await until(() => world.doc.profiles[id].foundBoot, 'journal records boot');
-      assert.ok((await page.locator('.bf-field-note').innerText()).includes('inspector'));
+      const fieldNote = await page.locator('.bf-field-note').innerText();
+      assert.ok(fieldNote.includes('inspector'));
+      assert.ok(fieldNote.includes('Barn at Lv ' + boot.level));
+      assert.ok((await page.locator('.bf-field .bf-kicker').textContent()).includes('Hunt Lv ' + level));
       assert.ok(!p().hunt);
       await sleep(400);
       await shot('card');
@@ -189,13 +205,28 @@ async function play(width, height) {
       assert.ok(p().scan > world.t);
       await click('[data-act=journal]');
       await page.waitForSelector('.ev-page');
+      await page.waitForSelector('.ev-research:has-text("No spare jars")');
       await shot('journal');
+      await click('.ev-how summary');
+      await page.waitForSelector('.ev-how[open]:has-text("Sneak")');
+      await click('.ev-how summary');
+      for (const item of ['jar', 'jar-mayo']) {
+        assert.ok((await ctx.request.post(base + '/api/shop/buy', { data: { id: item } })).ok());
+      }
+      const select = page.getByLabel('Next jar');
+      await select.selectOption('jar-mayo');
+      await until(() => p().jarChoice === 'jar-mayo', 'choose the mayo jar');
+      await page.waitForSelector('.ev-research:has-text("Narrow green")');
+      await shot('stocked');
       await click('[aria-label="Close"]');
       const boot = world.wilds.find((a) => a.boot);
       world.spawn(boot);
       Object.assign(p(), { x: -11, z: -65, dodge: 0 });
       await inspect();
       await click('[data-act=journal]');
+      await click('[data-species=hallucinochrysa] summary');
+      await page.waitForSelector('[data-species=hallucinochrysa] details[open] .ev-checklist');
+      await shot('checklist');
       await click('[data-act=journal-card]');
       await click('[data-test=fact-close]');
       await click('[aria-label="Close"]');
@@ -224,6 +255,9 @@ async function play(width, height) {
       await until(() => w.ready > 0, 'expose boot', 18000);
       await page.waitForSelector('[data-act=tag]');
       await shot('tag');
+      await page.keyboard.press('c');
+      await sleep(170);
+      assert.ok(p().hunt && !world.profile(p()).tagged.length, 'Catch must never release a bug');
       const h = world.profile(p());
       for (let i = 0; i < 3 && !h.tagged.length; i++) {
         await until(
@@ -231,15 +265,16 @@ async function play(width, height) {
           'tag pulse',
           17000
         );
-        await page.keyboard.press('c');
+        await page.keyboard.press('g');
         await sleep(240);
       }
       assert.deepEqual(h.tagged, ['hallucinochrysa']);
       assert.equal(p().haul.length, 0);
       assert.equal(p().hunt, null);
-      // Skip the hours of active travel. Fight the same bug again with a calibrated jar.
+      // Complete the reports in the fixture, then try to catch without a jar.
       Object.assign(h, {
-        charge: firstJar,
+        reports: [0, 1, 2],
+        notes: { hallucinochrysa: ['strike'] },
         tagged: [...h.tagged, 'isotelus', 'darwinylus'],
         areas: [0, 1, 2],
         cards: [0, 1],
@@ -250,7 +285,15 @@ async function play(width, height) {
       await page.keyboard.press('e');
       await until(() => p()?.hunt === w.id, 'reclaim boot');
       await page.keyboard.press('q');
-      await until(() => w.ready > 0, 'expose after calibration', 18000);
+      await until(() => w.ready > 0, 'expose after research', 18000);
+      await page.waitForSelector('.ev-target:has-text("No jars")');
+      assert.equal(await page.locator('[data-act=capture]').count(), 0);
+      await page.keyboard.press('c');
+      await sleep(150);
+      assert.ok(p().hunt && !p().haul.length, 'C cannot catch or release a researched hunt without a jar');
+      await shot('no-jars');
+      const purchase = await ctx.request.post(base + '/api/shop/buy', { data: { id: 'jar' } });
+      assert.ok(purchase.ok());
       await page.waitForSelector('[data-act=capture]');
       await shot('seal');
       for (let i = 0; i < 3 && !p().haul.length; i++) {
@@ -263,6 +306,8 @@ async function play(width, height) {
         await sleep(240);
       }
       assert.equal(p().haul.length, 1);
+      assert.equal(app.service.shop.jars(id), 0);
+      assert.equal(p().haul[0].level, w.level, 'the hunt level stays in the valley');
       await page.keyboard.down('s');
       await until(() => p().safe, 'bank haul');
       await page.keyboard.up('s');
@@ -346,8 +391,11 @@ async function play(width, height) {
     else await page.keyboard.press('Escape');
     await page.waitForSelector('.ev-overlay', { state: 'detached' });
 
-    // Face the camp road and stage a daytime tube fly 13 m down the slope.
-    // Phase four gives it time to cross the view before its next natural meal.
+    // The snap from the trail to the road is server-side. Wait for the HUD
+    // to face camp from the road (94 m from center, 26 m from the camp ring).
+    await page.locator('[data-act=home]').filter({ hasText: /Camp · 26 m/ }).waitFor();
+    // Stage a daytime tube fly 13 m down the slope. Phase four gives it
+    // time to cross the view before its next natural meal.
     await click('[data-act=home]');
     await until(() => Math.abs(p().yaw) < 0.01, 'face camp');
     const guest = world.wilds.find((a) => a.id === 'jeholopsyche-1');
@@ -464,8 +512,82 @@ async function play(width, height) {
     await shot('ashfall');
     advance(1020);
     await page.waitForSelector('.ev-compass:has-text("clear")');
+    // Check a bite telegraph on both keyboard and touch, then leave the lava.
+    Object.assign(p(), { x: 36, z: -151, vx: 0, vz: 0, swimming: true, safe: false, hp: 100, dodge: 0 });
+    Object.assign(p().partner, { x: 37, z: -151 });
+    delete p().shark;
+    delete p().inDeep;
+    p().timers.shark = p().timers.dodge = 0;
+    await page.waitForSelector('.ev-status:has-text("Swimming")');
+    await page.waitForSelector('.ev-toast:has-text("Shark")', { timeout: 8500 });
+    await sleep(650);
+    await shot('swim');
+    await click('[data-act=dodge]');
+    await until(() => p().dodge > 0 || p().timers.dodge > world.t, 'swim dodge');
+    Object.assign(p(), { x: 131, z: -70, vx: 0, vz: 0, dodge: 0, hp: 100 });
+    await until(() => p().hp < 100, 'hot lava damage');
+    await page.waitForSelector('.ev-toast:has-text("Lava")');
+    await shot('lava');
+    Object.assign(p(), { x: 131, z: -63, vx: 0, vz: 0 });
+    await sleep(520);
+    // Reach the spring on the same trip, then switch the live renderer
+    // between shadow map sizes and back to adaptive resolution.
+    for (const w of world.wilds) if (Math.hypot(w.x - 72, w.z + 161) < 45) w.cooldown = world.t + 90;
+    Object.assign(p(), { x: 72, z: -161, dodge: 0 });
+    await page.waitForSelector('.ev-compass:has-text("Red Gorge")');
+    await until(() => fishLoaded, 'Blender asset reached the river', 12000);
+    await click('[data-act=menu]');
+    for (const detail of phone ? ['medium'] : ['medium', 'high', 'ultra']) {
+      await page.locator('.ev-settings select').selectOption(detail);
+      await sleep(320);
+      assert.equal(await page.locator('.ev-settings select').inputValue(), detail);
+    }
+    await click('[aria-label="Close"]');
+    await sleep(500);
+    await shot('gorge');
+    await click('[data-act=menu]');
+    await page.locator('.ev-settings select').selectOption('auto');
+    await click('[aria-label="Close"]');
+    // Bring one real shared seep within reach. Use the HUD all the way
+    // through payment, including the separate load and dispatch steps.
+    const player = app.service.store.players[id];
+    const opening = player.bankroll;
+    const acid = world.doc.nodes.find((n) => n.kind === 'acid' && !(n.until > world.t));
+    Object.assign(acid, { x: 69.2, z: -160.9 });
+    const use = async (label) => {
+      const selector = '[data-act=main]:has-text("' + label + '")';
+      await page.waitForSelector(selector, { timeout: 6000 });
+      if (phone) await click(selector);
+      else await page.keyboard.press('e');
+    };
+    await page.waitForSelector('[data-act=main]:has-text("Bottle")', { timeout: 6000 });
+    await shot('seep');
+    await use('Bottle');
+    await until(() => p().acid, 'canister collected');
+    await page.waitForSelector('.ev-status:has-text("acid")');
+    await shot('canister');
+    Object.assign(p(), { x: 0, z: 9 });
+    await until(() => p().safe && world.profile(p()).acid, 'canister secured at camp');
+    await click('[data-act=camp]');
+    await page.waitForSelector('.ev-page:has-text("First Acid")');
+    await click('button:has-text("Face cart")');
+    await use('Load cart');
+    await until(() => world.profile(p()).acid?.loaded, 'loaded cart');
+    assert.equal(player.bankroll, opening);
+    await page.waitForSelector('[data-act=main]:has-text("Send")');
+    await sleep(400);
+    await shot('cart');
+    await use('Send');
+    await until(() => !!world.profile(p()).lastShipment, 'cart through lift');
+    assert.equal(player.bankroll, opening + acid.value);
+    await page.waitForSelector('.ev-toast:has-text("First Acid delivered")');
+    await shot('paid');
+    await click('[data-act=camp]');
+    await page.waitForSelector('.ev-page:has-text("Last shipment")');
+    await click('[aria-label="Close"]');
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
+    await click('[data-test=mine-shaft-13-tab]');
     await page.waitForSelector('[data-test=mine-valley-shortcut]');
     assert.ok(!p());
     console.log(width + ' x ' + height + ' expedition passed');
@@ -495,6 +617,7 @@ async function playRivals() {
     page.on('pageerror', (e) => errors.push(e.message));
     const press = async (selector) => (touch ? page.tap(selector) : page.click(selector));
     await page.goto(base + '/mines');
+    await press('[data-test=mine-shaft-13-tab]');
     await press('[data-test=mine-valley-shortcut]');
     await page.waitForSelector('.ev-status');
     return { ctx, page, press, p: world.players[id] };

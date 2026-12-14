@@ -1,11 +1,18 @@
 import * as T from 'three';
-import { height, blocked, deepWater, waterLevel, surface } from '../../../server/valley/land.js';
+import { height, blocked, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
+import { riverLife } from './riverLife.js';
+import { sharkSchool } from './sharks.js';
+import { duration as sightingDuration } from '../../../server/valley/sightings.js';
+import { valleyFaun } from './faun.js';
+import { wildMeals } from './wildMeals.js';
 import { makeLandscape } from './landscape.js';
+import { foliageAtlas } from './foliageAtlas.js';
 import { makeArrival } from './arrival.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
+import { loadModels, refine } from './models.js';
 import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
 
@@ -30,7 +37,9 @@ const warnColors = {
 function cutaway(scene, miner) {
   const materials = new Set();
   scene.traverse(({ material }) => {
-    if (material?.isMeshLambertMaterial && material.side === T.DoubleSide) materials.add(material);
+    if (material?.isMeshLambertMaterial && material.side === T.DoubleSide && !material.userData.groundCover) {
+      materials.add(material);
+    }
   });
   for (const mat of materials) {
     const original = mat.onBeforeCompile;
@@ -44,13 +53,19 @@ function cutaway(scene, miner) {
           `
       #include <clipping_planes_fragment>
       vec3 hero = -(viewMatrix * vec4(miner, 1.)).xyz;
-      float along = smoothstep(.16, 1.35, hero.z - vViewPosition.z);
-      float above = smoothstep(-.96, -.35, dot(hero - vViewPosition, viewMatrix[1].xyz));
-      if (along * above > 0.) {
-        vec2 offset = vViewPosition.xy - hero.xy * (vViewPosition.z / max(.01,hero.z));
+      #ifdef VALLEY_CART
+        // Clear the wheels and jar too when looking straight down the rails.
+        float cover = smoothstep(-.18, .31, hero.z - vViewPosition.z);
+        float radius = 4.8;
+      #else
+        float cover = smoothstep(.16, 1.35, hero.z - vViewPosition.z)
+          * smoothstep(-.56, .03, dot(hero - vViewPosition, viewMatrix[1].xyz));
         float radius = mix(5.8, 2.04, smoothstep(1.2, 5., vViewPosition.z));
-        float fade = mix(1., smoothstep(.72, 1., length(offset) / radius), along * above);
-        if (fade < fract(dot(gl_FragCoord.xy, vec2(.38197,.6543)))) discard;
+      #endif
+      if (cover > 0.) {
+        vec2 offset = vViewPosition.xy - hero.xy * (vViewPosition.z / max(.01,hero.z));
+        float fade = mix(1., smoothstep(.72, 1., length(offset) / radius), cover);
+        if (fade < fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))) discard;
       }
     `
         );
@@ -165,7 +180,7 @@ function effects(scene, floor) {
         const part = live[cursor++ % total],
           a = i * 2.4;
         part.pos.copy(p);
-        part.pos.y = splash ? 0.045 : part.pos.y + 0.61;
+        part.pos.y = splash ? floor(p.x, p.z) + 0.045 : part.pos.y + 0.61;
         part.vel.set(sin(a) * (1 + (i % 3)), rise + cos(i * 3), cos(a) * (1 + (i % 3)));
         part.splash = splash;
         part.left = splash ? 0.29 : 0.54;
@@ -212,12 +227,18 @@ function effects(scene, floor) {
 export function createScene(canvas) {
   const small = matchMedia('(pointer:coarse)').matches || canvas.clientWidth < 820;
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
+  renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.08, 760);
   let sea = 0;
   const floor = (x, z) => surface(x, z, sea);
-  const land = makeLandscape(scene),
-    camp = makeCamp(scene),
+  const atlas = foliageAtlas();
+  const land = makeLandscape(scene, atlas),
+    fish = riverLife(scene),
+    sharks = sharkSchool(scene),
+    visitor = valleyFaun(scene),
+    meals = wildMeals(scene),
+    camp = makeCamp(scene, atlas),
     mystery = makeMystery(scene),
     marks = indicators(scene, floor),
     fx = effects(scene, floor),
@@ -252,6 +273,17 @@ export function createScene(canvas) {
     }),
     128
   );
+  // Feather the contact shadow under the feet, including without a sun map.
+  shadow.material.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec2 footUV;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n footUV = uv * 2. - 1.;'
+    );
+    shader.fragmentShader = 'varying vec2 footUV;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\n diffuseColor.a *= 1. - smoothstep(.15, 1., dot(footUV, footUV));'
+    );
+  };
   shadow.frustumCulled = false;
   shadow.renderOrder = 2;
   scene.add(shadow);
@@ -292,6 +324,12 @@ export function createScene(canvas) {
     renderer.setSize(width, tall, false);
   };
 
+  // Assemble nearby models over several frames, then retain each one until
+  // the actor leaves view. Crossing the detail radius can't flicker the rig.
+  const models = {};
+  loadModels().then((loaded) => Object.assign(models, loaded));
+  let observer, upgrades;
+
   function actor(p, kind, dt, reduced, self, carrier = null) {
     const key = [
       p.species,
@@ -306,30 +344,42 @@ export function createScene(canvas) {
       p.specimen?.tint,
     ].join('/');
     let a = actors.get(p.id);
-    if (!a || a.key !== key) {
-      if (a) disposeTree(a.mesh);
-      const figure = kind === 'miner' ? makeMiner(p.id) : makeBug(p, kind === 'wild');
-      a = {
-        ...figure,
-        key,
-        size: figure.mesh.scale.x,
-        hurt: 0,
-        attack: 0,
-        ready: 0,
-        step: 0,
-        velocity: 0,
-        wet: false,
-        nextSplash: 0,
-      };
-      a.mesh.position.set(p.x, floor(p.x, p.z), p.z);
-      a.mesh.rotation.y = PI - (p.yaw || 0);
-      actors.set(p.id, a);
-      scene.add(a.mesh);
+    const miner = kind === 'miner';
+    const fresh = !a || a.key !== key;
+    const nearby = self || distance(observer, p) < (low ? 19 : 35);
+    const upgrade = (fresh || !a.detailed) && upgrades > 0 && nearby;
+    const detail = upgrade ? (miner ? models.miner : models.bugs) : null;
+    if (detail) upgrades--;
+    if (fresh || detail) {
+      const figure = miner ? makeMiner(p.id, detail) : makeBug(p, kind === 'wild', detail);
+      if (!fresh) {
+        refine(a, figure);
+        a.detailed = true;
+      } else {
+        if (a) disposeTree(a.mesh);
+        a = {
+          ...figure,
+          key,
+          detailed: !!detail,
+          size: figure.mesh.scale.x,
+          hurt: 0,
+          attack: 0,
+          ready: 0,
+          step: 0,
+          velocity: 0,
+          wet: false,
+          nextSplash: 0,
+        };
+        a.mesh.castShadow = a.mesh.receiveShadow = true;
+        a.mesh.position.set(p.x, floor(p.x, p.z), p.z);
+        a.mesh.rotation.y = PI - (p.yaw || 0);
+        actors.set(p.id, a);
+        scene.add(a.mesh);
+      }
     }
     const point = a.mesh.position;
     // Interpolate at render frequency instead of restarting a gait on every
     // 10 Hz packet. The local miner gets at most one tick of visual lead.
-    const miner = kind === 'miner';
     const heading = miner ? (p.heading ?? p.yaw) : p.yaw;
     if (p !== a.sample) {
       a.sample = p;
@@ -344,7 +394,7 @@ export function createScene(canvas) {
         const lead = Math.min(0.52, p.speed * 0.05);
         const x = p.x + sin(heading) * lead,
           z = p.z - cos(heading) * lead;
-        if (!blocked(x, z, false, sea)) {
+        if (!blocked(x, z, true, sea)) {
           a.x = x;
           a.z = z;
         }
@@ -356,13 +406,12 @@ export function createScene(canvas) {
       dz = (a.z - point.z) * amount;
     point.x += dx;
     point.z += dz;
-    if (miner && deepWater(point.x, point.z, sea)) point.set(p.x, 0, p.z);
     const bed = height(point.x, point.z),
       level = waterLevel(point.x, point.z, sea),
       depth = max(0, level - bed);
     const surface = max(level, bed);
     if (a.y != null) point.y = max(surface, point.y + (a.y - point.y) * amount);
-    else if (miner) point.y = bed;
+    else if (miner) point.y = max(bed, level - 1.04);
     else if (kind === 'display') point.y = surface + 0.17;
     else point.y = a.airborne ? surface : max(level - (a.swimmer ? 0.35 : 0.23), bed);
     const altitude = a.y != null ? point.y - surface : 0;
@@ -374,7 +423,8 @@ export function createScene(canvas) {
     const slope = min(0.54, max(-0.54, rise / 0.66));
     if (!miner && !carrier) {
       const grounded = a.airborne ? (a.y == null ? 0 : max(0, 1 - altitude * 2)) : 1;
-      const tilt = -Math.atan(slope) * (depth > 0.2 ? 0.15 : 1) * grounded;
+      const pitch = p.swimming && !reduced ? 0.08 * sin(time * 4.8) : 0;
+      const tilt = (pitch - Math.atan(slope) * (depth > 0.2 ? 0.15 : 1)) * grounded;
       a.mesh.rotation.x += (tilt - a.mesh.rotation.x) * (1 - exp(-10 * dt));
     }
     const rate = min(18, hypot(dx, dz) / dt);
@@ -434,21 +484,35 @@ export function createScene(canvas) {
     return a;
   }
 
+  // Advance the shared 10 Hz cue between snapshots without mutating the
+  // snapshot, so a jaw and its catch always arrive on the same frame.
+  let sampled,
+    sinceSample = 0;
+  function moment(event) {
+    return { ...event, progress: min(1, event.progress + sinceSample / sightingDuration[event.kind]) };
+  }
+
   function draw(s, view, dt) {
     const me = s?.players?.find((p) => p.id === s.me);
     if (!me) return;
+    observer = me;
+    upgrades = 2;
     sea = s.sea || 0;
     if (quality !== (view.quality || 'auto')) {
       quality = view.quality || 'auto';
+      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
+      shadow.material.opacity = renderer.shadowMap.enabled ? 0.22 : 0.37;
       low = quality === 'low' || (quality === 'auto' && small);
       scale =
         quality === 'low'
           ? 0.72
-          : quality === 'high'
-            ? min(devicePixelRatio, 1.65)
-            : small
-              ? 0.96
-              : min(devicePixelRatio, 1.32);
+          : quality === 'ultra'
+            ? min(devicePixelRatio, 2)
+            : quality === 'high'
+              ? min(devicePixelRatio, 1.65)
+              : small
+                ? 0.96
+                : min(devicePixelRatio, 1.32);
       fit();
     }
     if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
@@ -460,7 +524,25 @@ export function createScene(canvas) {
     time += dt;
     targets.clear();
     shadow.count = 0;
-    camp.update(s, me, preview, reduced ? 0 : time);
+    sinceSample = sampled === s.time ? min(0.1, sinceSample + dt) : 0;
+    sampled = s.time;
+    const hideVisitors = view.discovery || film?.shot === 'lift';
+    const faun = hideVisitors ? null : s.faun;
+    const visitorPoint = visitor.update(faun, time, reduced, sinceSample);
+    if (visitorPoint) {
+      transform.position.copy(visitorPoint);
+      transform.position.y += 0.045;
+      transform.rotation.set(0, 0, 0);
+      transform.scale.set(0.71 * faun.fade, 1, 0.57 * faun.fade);
+      transform.updateMatrix();
+      shadow.setMatrixAt(shadow.count++, transform.matrix);
+    }
+    meals.begin();
+    if (!hideVisitors)
+      for (const e of s.broods || []) {
+        if (distance(me, e) < 43) meals.draw({ interaction: moment(e) }, null, sea, reduced);
+      }
+    camp.update(s, me, preview, reduced ? 0 : time, film?.shot === 'lift');
     for (const p of s.players) {
       const miner = actor(p, 'miner', dt, reduced, p.id === me.id);
       const pet = actor(p.partner, 'pet', dt, reduced, false, p.partner.hp === 0 ? miner : null);
@@ -474,9 +556,11 @@ export function createScene(canvas) {
     }
     bootPin.visible = beam.visible = false;
     encounters.begin(s, actors, time, reduced);
-    for (const w of s.wilds) {
-      if (distance(me, w) > (low ? 72 : 101) && !w.boot && w.id !== target) continue;
+    for (const raw of s.wilds) {
+      if (distance(me, raw) > (low ? 72 : 101) && !raw.boot && raw.id !== target) continue;
+      const w = raw.interaction ? { ...raw, interaction: moment(raw.interaction) } : raw;
       const a = actor(w, 'wild', dt, reduced, false);
+      if (!hideVisitors && w.interaction && distance(me, w) < 43) meals.draw(w, a, sea, reduced);
       if (w.boot && !s.home?.book?.length && !s.haul?.length && distance(w, me) > 11) {
         const r = max(0.32, distance(w, me) * 0.011),
           top = a.height + 1 + r * 6.9;
@@ -494,6 +578,7 @@ export function createScene(canvas) {
         marks.ring(w.x, w.z, a.radius * 1.45, w.ready ? 0.21 : 0.091, w.ready ? 0x5eff99 : 0x6becfa);
       }
     }
+    meals.end();
     for (const h of s.plots) {
       if (!h.exhibits?.length || (distance(h, me) > (low ? 48 : 82) && h.id !== me.id)) continue;
       const pens = h.layout.filter((o) => o.kind === 'pen');
@@ -524,13 +609,12 @@ export function createScene(canvas) {
         if (distance(me, n) < 36) fx.scent(n, reduced ? 0 : time);
         continue;
       }
-      if (distance(me, n) > (n.kind === 'gate' ? 110 : 71)) continue;
+      if (distance(me, n) > 71) continue;
       const point = new V(n.x, floor(n.x, n.z), n.kind === 'case' ? n.z - 1.4 : n.z);
       targets.set(n.id, {
         point,
-        radius: n.kind === 'case' ? 1.3 : n.kind === 'gate' ? 2.8 : 0.89,
-        height:
-          n.kind === 'case' ? 2.8 : n.kind === 'gate' ? 5.1 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
+        radius: n.kind === 'case' ? 1.3 : n.kind === 'cart' ? 1.17 : 0.89,
+        height: n.kind === 'case' ? 2.8 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
         kind: 'node',
       });
       if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign')
@@ -545,6 +629,7 @@ export function createScene(canvas) {
       }
       marks.ring(ripple.x, ripple.z, 0.18 + age * 0.85, 0.047, 0xb4f4ff, 0.74 * (1 - age));
     }
+    sharks.draw(s.players, me, s.time + sinceSample, sea, reduced, marks, fx);
     carryCatch(s, actors, time, reduced);
     for (const [id, a] of actors)
       if (a.frame !== frame) {
@@ -560,12 +645,13 @@ export function createScene(canvas) {
     fx.tick(dt, reduced);
 
     const body = actors.get(me.id).mesh.position;
-    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s);
+    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s, quality);
+    fish.update(body.x, body.z, time, sea, low, reduced);
     if (frame === 1) cutaway(scene, minerPoint);
     minerPoint.copy(body);
     minerPoint.y += 1.02;
     center.copy(body);
-    const aimHeight = body.y + 1.35 + (me.depth || 0) * 0.51 - (me.gesture === 'sit' ? 0.58 : 0);
+    const aimHeight = body.y + 1.35 + min(me.depth || 0, 1.04) * 0.51 - (me.gesture === 'sit' ? 0.58 : 0);
     eyeLevel =
       eyeLevel === null || abs(aimHeight - eyeLevel) > 2.5
         ? aimHeight
@@ -624,7 +710,7 @@ export function createScene(canvas) {
       if (film) {
         bootPin.visible = beam.visible = false;
         if (film.shot !== 'camp') minerPoint.set(0, 10000, 0);
-        arrival ??= makeArrival(scene, me);
+        arrival ??= makeArrival(scene, me, models);
         arrival.draw(film, camera, center, glow, dt, reduced);
       } else {
         arrival.dispose();
@@ -711,6 +797,9 @@ export function createScene(canvas) {
     project,
     projectEntity,
     dispose() {
+      fish.dispose();
+      visitor.dispose();
+      scene.getObjectByName('Valley sunlight').shadow.dispose();
       camp.dispose();
       disposeTree(scene);
       actors.clear();

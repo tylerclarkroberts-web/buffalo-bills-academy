@@ -327,7 +327,7 @@ export class Mines {
         sick: !!pen.sick, taken: !!pen.taken, heesheeHeld: !!pen.heesheeHeld,
         evo: pen.evo || 0, part: this.part(playerId), lunch: pen.lunch || null,
         rage: pen.gym?.rage || 0, mineSpeed: pen.gym?.mineSpeed ?? 1,
-        jars: own.jar || 0, heals: HEAL_ITEMS.reduce((n, [id]) => n + (own[`heal-${id}`] || 0), 0),
+        jars: this.shop?.jars?.(playerId) ?? (own.jar || 0), heals: HEAL_ITEMS.reduce((n, [id]) => n + (own[`heal-${id}`] || 0), 0),
       };
     } catch { return null; }
   }

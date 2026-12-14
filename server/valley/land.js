@@ -188,7 +188,7 @@ function elevation(x, z) {
   }
   // Keep the first climb beyond the camp boundary gentle.
   h = min(h, 1.45 + (r - 72) * 0.39);
-  // The surveyor's arch and its trail need a dry footing in the Dead Sea delta.
+  // Keep a dry foothold beside the ford in the Dead Sea delta.
   const jetty = fade(17, 6, hypot(x + 120, z + 141));
   const crossing = fade(15, 6, abs(x - 0.851 * z)) * fade(94, 114, -z) * fade(225, 170, -z);
   // Retain the old river mouths but taper the old boundary down to a low
@@ -262,12 +262,13 @@ for (let i = 0; i < 10400; i++) {
   const size = 0.74 + fringe() * 1.36;
   if (max(abs(x), abs(z)) > CORE_LIMIT + 3) obstacle(x, z, tree, size);
 }
-export function blocked(x, z, flying = false, sea = 0) {
+// A flier or a swimming miner can cross the channel, but never the bank's obstacles.
+export function blocked(x, z, crossWater = false, sea = 0) {
   if (
     !Number.isFinite(x) ||
     !Number.isFinite(z) ||
     max(abs(x), abs(z)) > LIMIT ||
-    (!flying && deepWater(x, z, sea)) ||
+    (!crossWater && deepWater(x, z, sea)) ||
     (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
   )
     return true;

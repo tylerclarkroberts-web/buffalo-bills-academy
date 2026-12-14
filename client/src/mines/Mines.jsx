@@ -403,6 +403,7 @@ export default function Mines() {
     prepareExpedition();
     if (office.valley.visited) { setPhase('descent'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
+      'We pumped the last of the First Acid in ’94. I said go back and get some more. They built a time machine.',
       'Payroll got a timecard from the county inspector. He’s been clocked in for three hundred million years. At time and a half.',
       'Now before you go down there, I want one thing understood. Whatever year you end up in, you’re on the SAME lunch break.',
     ] });
@@ -700,6 +701,7 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
                   <>
                     <button ref={lift} type="button" className="m-btn" disabled={starting} data-test="mine-shaft-13" onClick={onDescend}>[ CLOCK IN · THE EARLY SHIFT ]</button>
                     {valley.shortcut && valley.eligible && <button className="m-link" disabled={starting} data-test="mine-valley-shortcut" onClick={onTravel}>DIRECT TO CAMP ►</button>}
+                    {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>No jars · Buy at General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : valley?.locked ? (

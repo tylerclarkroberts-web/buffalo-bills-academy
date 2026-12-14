@@ -4,8 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
-import { inCamp } from './land.js';
-import { species } from './catalog.js';
+import { inCamp, regions } from './land.js';
+import { acidCart, species } from './catalog.js';
 import { noteTypes, recipes } from './research.js';
 import { validCase } from './mystery.js';
 import { validCollection, validSpecimen } from './expedition.js';
@@ -24,16 +24,22 @@ function validSave(doc) {
   ));
   const validBait = (n) => n == null || (record(n) && n.kind === 'bait' && typeof n.id === 'string' &&
     typeof n.bait === 'string' && Object.hasOwn(recipes, n.bait) && [n.x, n.z, n.until].every(Number.isFinite));
+  const cargo = (a) => record(a) && a.value === acidCart.value;
+  const areas = (list) => Array.isArray(list) && new Set(list).size === list.length &&
+    list.every((n) => Number.isInteger(n) && n >= 0 && n < regions.length);
   const journal = (h) =>
-    record(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
+    record(h) &&
+    (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
+    (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
+    validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
-      Array.isArray(h.samples) && Array.isArray(h.reports) && Number.isFinite(h.charge)
+      areas(h.samples) && areas(h.reports)
     ));
   return (
     record(doc) &&
-    [1, 2, 3].includes(doc.version) &&
+    [1, 2, 3, 4, 5].includes(doc.version) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
     (!doc.admissions || record(doc.admissions)) &&
@@ -44,6 +50,8 @@ function validSave(doc) {
     doc.nodes.every(record) &&
     Object.entries(doc.runs).every(([id, p]) =>
       record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) && validBait(p.lure) &&
+      (p.samples == null || areas(p.samples)) &&
+      (p.acid == null || (cargo(p.acid) && !p.safe && !doc.profiles[id].acid)) &&
       Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species) && validSpecimen(c.specimen))
     )
   );
@@ -84,13 +92,30 @@ export class Expedition {
         this.save();
         return barn.depositValley(p.id, p.run, p.haul);
       },
-      (id) => barn.siftTailings(id)
+      (id) => barn.siftTailings(id),
+      (id, cargo) => {
+        // Commit the loaded cart before touching the wallet. A failed payment
+        // leaves the canister loaded, safe to send again after reconnecting.
+        this.save();
+        return service.accounts.recordAcidShipment(store.players[id], cargo.id, acidCart.value);
+      },
+      service.shop
     );
     if (!this.open || (!existing && !this.gate.public)) return;
     if (this.gate.public) {
       doc.opened ??= now();
       delete doc.admissions;
       this.migrateOnLaunch();
+    }
+    // A crash after the wallet commit may leave a paid cart in the checkpoint,
+    // even if its owner quit camp. Reconcile the receipt without minting money.
+    for (const [id, h] of Object.entries(doc.profiles)) {
+      if (!h.acid?.loaded) continue;
+      const paid = store.players[id]?.mining?.lastAcidShipment;
+      if (paid?.id === h.acid.id) {
+        h.lastShipment = paid;
+        delete h.acid;
+      }
     }
     for (const p of Object.values(doc.runs)) {
       if (!p.safe && inCamp(p)) {
@@ -277,6 +302,9 @@ export class Expedition {
               return;
             }
             world.action(p, msg);
+            // Checkpoint the spent jar and its outcome before another message
+            // or inventory read can settle the pending shop debit.
+            if (msg?.act === 'capture' && world.dirty) this.save();
           } catch (e) {
             console.error('Expedition action failed', e);
             ws.close(1011, 'Action interrupted. Rejoin to check your pack.');

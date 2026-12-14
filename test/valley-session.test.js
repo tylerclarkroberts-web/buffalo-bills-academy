@@ -12,7 +12,7 @@ import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { species } from '../server/valley/catalog.js';
 import { enter, home } from '../server/valley/world.js';
-import { firstJar, balance } from '../server/valley/research.js';
+import { requirement } from '../server/valley/research.js';
 
 async function setup(t, open = true) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-valley-'));
@@ -275,32 +275,68 @@ test('a duel requires consent and restores partner health, then a wild hunt can 
   assert.deepEqual([p.haul, q.haul], [[], []]);
 });
 
+test('restart settles a pending field jar against the attempt receipt, including a missed seal', async t => {
+  const a = await setup(t);
+  const { id } = await a.login('Jarrett');
+  const p = a.world.connect(id, 'Jarrett', { species: 'lamprima', level: 8, bornAt: a.barn.doc.pens[id].bornAt });
+  const w = a.world.wilds.find(b => b.id === 'hallucinochrysa-0');
+  a.world.spawn(w);
+  a.world.profile(p).book.push(w.species);
+  Object.assign(p, { x: w.x, z: w.z, safe: false, hunt: w.id });
+  Object.assign(w, { owner: p.id, ready: 4, window: 4 });
+  const shop = a.service.shop;
+  shop.grantItem(id, 'jar-mayo', 2);
+  a.world.action(p, { act: 'capture', id: w.id });
+  assert.equal(w.ready, 0, 'missed on purpose');
+  assert.ok(shop.doc.inv[id].pendingJar.valley);
+  await a.restart(structuredClone(a.world.doc));
+  assert.equal(a.service.shop.jars(id, 'jar-mayo'), 1, 'a saved miss still costs a jar');
+  const before = structuredClone(a.world.doc);
+  assert.ok(a.service.shop.takeJar(id, { valley: randomUUID() }, 'jar-mayo'));
+  await a.restart(before);
+  assert.equal(a.service.shop.jars(id, 'jar-mayo'), 1, 'restore the exact tier when the valley write never happened');
+  assert.equal(a.service.shop.jars(id, 'jar'), 0);
+  await a.restart();
+  assert.equal(a.service.shop.jars(id), 1, 'no second refund');
+});
+
 test('only returning to camp deposits a live catch, once across a restart between the Barn and valley writes', async t => {
   const a = await setup(t), miner = await a.login('Ada'), socket = await miner.join();
   await socket.read();
   const p = a.world.players[miner.id], w = a.world.wilds.find(w => w.id === 'hallucinochrysa-0');
   const partner = a.barn.doc.pens[miner.id].bornAt;
   Object.assign(a.world.profile(p), {
-    charge: firstJar - 8,
-    tagged: ['hallucinochrysa', 'darwinylus', 'isotelus'],
-    areas: [0, 1, 2], cards: [0, 1], pin: w.species,
+    tagged: [w.species, 'chimerarachne', 'isotelus'], notes: { [w.species]: ['feed'] },
+    reports: [0, 1, 2], areas: [0, 1, 2], cards: [0, 1, 2], pin: w.species,
   });
-  // Eight of the thirteen loose charge are needed to finish the jar.
-  Object.assign(p, { x: w.x, z: w.z, safe: false, charge: 13 });
+  Object.assign(p, { x: w.x, z: w.z, safe: false });
   Object.assign(p.partner, { x: w.x, z: w.z });
   Object.assign(w, { hp: 2, exposed: a.world.t + 10, shiny: true });
   socket.send({ act: 'attack', id: w.id });
   await finishSwing(a.clock, socket, p, w);
   await socket.read(s => s.hunt === w.id && s.wilds.some(v => v.id === w.id && v.ready));
   w.ready = w.window - 0.8;
-  socket.send({ act: 'capture', id: w.id });
+  socket.send({ act: 'capture', id: w.id, jars: 99, jar: 'jar', seals: 3 });
+  const empty = await socket.read(s => /General Store/.test(s.notice));
+  assert.equal(empty.jars, 0);
+  assert.equal(empty.haul.length, 0);
+  assert.equal(w.seals, 0);
+  assert.equal(w.owner, miner.id);
+  assert.ok(w.ready > 0, 'no attempt or damage to the opening without a jar');
+  assert.equal((await miner.post('/api/shop/buy', { id: 'jar-mayo' })).status, 200);
+  const restocked = await socket.read(s => s.jars === 1);
+  assert.equal(restocked.nextJar, 'jar-mayo');
+  assert.equal(restocked.jarStock['jar-mayo'], 1);
+  w.ready = w.window - 0.8;
+  socket.send({ act: 'capture', id: w.id, jar: 'jar-mayo' });
   const caught = await socket.read(s => s.haul.length === 1);
+  assert.equal(caught.jars, 0);
+  assert.equal(a.service.shop.jars(miner.id), 0);
   assert.equal(caught.haul[0].species, w.species);
-  assert.equal(caught.haul[0].cost, firstJar);
+  assert.ok(!('cost' in caught.haul[0]));
   assert.equal(caught.haul[0].specimen.discoverer, 'Ada');
   assert.equal(caught.haul[0].specimen.trait, w.specimen.trait);
-  assert.equal(caught.home.charge, firstJar - 8);
-  assert.equal(balance(caught.home, caught), 5);
+  assert.equal(requirement(caught.home, caught, w.species), 'Take your first catch to camp');
   assert.equal(a.barn.bugs(miner.id).length, 1);
   assert.ok(!caught.home.book.includes(w.species));
   p.items.wood = 3;
@@ -309,12 +345,13 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   const home = await socket.read(s => s.safe && s.home.book.includes(w.species));
   assert.equal(home.haul.length, 0);
   assert.equal(home.home.stock.wood, 3);
-  assert.equal(home.charge, 0);
-  assert.equal(home.home.charge, 5);
+  assert.equal(requirement(home.home, home, w.species), '');
+  assert.deepEqual(home.home.notes, caught.home.notes);
   assert.equal(home.home.pin, null);
   const first = a.barn.bugs(miner.id)[1];
   assert.ok(first.shiny && first.valley && first.species === w.species);
   await a.restart(checkpoint);
+  assert.equal(a.service.shop.jars(miner.id), 0, 'the spent jar stays spent across deposit recovery');
   const kept = a.barn.bugs(miner.id);
   assert.deepEqual(kept.map(b => b.bornAt), [partner, first.bornAt]);
   assert.deepEqual(kept[1].specimen, caught.haul[0].specimen);
@@ -322,12 +359,13 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   assert.ok(a.world.doc.profiles[miner.id].lastTrip.first);
   assert.equal(a.world.doc.profiles[miner.id].stock.wood, 3);
   assert.deepEqual(a.world.doc.profiles[miner.id].book, [w.species]);
-  assert.equal(a.world.doc.profiles[miner.id].charge, 5);
+  assert.deepEqual(a.world.doc.profiles[miner.id].notes, caught.home.notes);
   assert.equal(a.world.doc.profiles[miner.id].pin, null);
   assert.ok(a.barn.view(miner.id).dex.includes(w.species));
   assert.equal(a.world.players[miner.id], undefined);
   await a.restart();
-  assert.equal(a.world.doc.profiles[miner.id].charge, 5, 'no replayed cost after the recovery write');
+  assert.deepEqual(a.world.doc.profiles[miner.id].reports, [0, 1, 2], 'journal survives deposit recovery');
+  assert.equal(a.service.shop.jars(miner.id), 0);
   assert.equal(a.barn.bugs(miner.id).length, 2);
 });
 
@@ -350,17 +388,18 @@ for (const version of [1, 2]) test(`version ${version} gains the outer regions o
   trip.haul = [{ id: 'pre-jar', species: 'chimerarachne', level: 4 }];
   await a.restart(old);
   const doc = a.world.doc, migrated = doc.profiles[id];
-  assert.equal(doc.version, 3);
+  assert.equal(doc.version, 5);
   assert.deepEqual(doc.runs[id].haul, trip.haul);
   assert.equal(a.barn.bugs(id).length, 1);
-  assert.deepEqual(migrated, { ...h, charge: 0, tagged: h.book, samples: [], reports: [], trails: {}, pin: null });
+  const { gates, ...retained } = h;
+  assert.deepEqual(migrated, { ...retained, tagged: h.book, samples: [], reports: [], trails: {}, pin: null });
   assert.notEqual(migrated.tagged, migrated.book);
   assert.equal(new Set(doc.nodes.map(n => n.id)).size, doc.nodes.length);
   assert.equal(new Set(doc.wilds.map(w => w.id)).size, doc.wilds.length);
   assert.equal(new Set(doc.wilds.map(w => w.species)).size, 33);
   assert.deepEqual(doc.nodes.find(n => n.id === pickup.id), pickup);
   assert.deepEqual(doc.wilds.find(w => w.id === rare.id), rare);
-  for (const kind of ['gate', 'card', 'relic']) {
+  for (const kind of ['card', 'relic']) {
     assert.deepEqual(doc.nodes.filter(n => n.kind === kind).map(n => n.area), [0, 1, 2, 3, 4, 5, 6, 7]);
   }
   await a.restart();
@@ -370,8 +409,42 @@ for (const version of [1, 2]) test(`version ${version} gains the outer regions o
   assert.deepEqual((await back.read()).haul, trip.haul);
   Object.assign(a.world.players[id], { x: 0, z: 8 });
   const banked = await back.read(s => s.safe && s.home.book.includes('chimerarachne'));
-  assert.equal(banked.home.charge, 0, 'no retroactive charge for a legacy catch');
+  assert.equal(requirement(banked.home, banked, 'chimerarachne'), '', 'legacy deposits count as research');
   assert.equal(a.barn.bugs(id).length, 2);
+});
+
+test('version 3 retires charge without losing field notes, an unfinished survey or a packed specimen', async t => {
+  const a = await setup(t), miner = await a.login('Rosa'), socket = await miner.join();
+  await socket.read();
+  const { id } = miner;
+  const old = structuredClone(a.world.doc);
+  old.version = 3;
+  const journal = {
+    book: ['isotelus'], tagged: ['isotelus', 'darwinylus'], notes: { isotelus: ['feed'], darwinylus: ['strike'] },
+    reports: [2], cards: [2], samples: [2], trails: { pulmonoscorpius: 2 }, pin: 'pulmonoscorpius',
+  };
+  const catchOf = { id: 'in-transit', species: 'darwinylus', level: 3, shiny: true };
+  Object.assign(old.profiles[id], journal, {
+    charge: 1200, census: 6,
+    lastTrip: { names: [], receipt: 'Supplies banked.', supplies: '2 wood · 35 charge', award: 40, at: 50 },
+  });
+  Object.assign(old.runs[id], {
+    safe: false, x: 0, z: 82, off: a.world.t - 1, samples: [0],
+    charge: 9, fresh: 4, survey: { x: 0, z: 80, seconds: 15 }, haul: [{ ...catchOf, cost: 180 }],
+  });
+  await a.restart(old);
+  for (let i = 0; i < 2; i++) {
+    if (i) await a.restart();
+    const doc = a.world.doc, h = doc.profiles[id], run = doc.runs[id];
+    assert.equal(doc.version, 5);
+    for (const [key, value] of Object.entries(journal)) assert.deepEqual(h[key], value);
+    assert.deepEqual(h.lastTrip, { names: [], receipt: 'Supplies banked.', supplies: '2 wood', at: 50 });
+    assert.ok(!('charge' in h) && !('census' in h));
+    assert.ok(!('charge' in run) && !('fresh' in run) && !('survey' in run));
+    assert.deepEqual(run.samples, [0]);
+    assert.deepEqual(run.haul, [catchOf]);
+    assert.equal(a.barn.bugs(id).length, 1, 'migration does not bank a catch');
+  }
 });
 
 test('a disconnected miner resumes the same pack, dies in the field and must acknowledge the right rescue', async t => {
@@ -594,6 +667,9 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     { version: 2, profiles: {} },
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
+    { ...base, profiles: { [miner.id]: { ...home(), reports: [0, 0, 0] } } },
+    { ...base, profiles: { [miner.id]: { ...home(), samples: [-1] } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, samples: [8] } } },
     { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: ['feed', 'feed'] } } } },
     { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: 'sleep' } } } },
     { ...base, profiles, runs: { [miner.id]: { ...trip, lure: { kind: 'bait', bait: 'unknown' } } } },
@@ -608,4 +684,97 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     assert.equal(a.service.store.players[miner.id].mining?.shaft13Refund, undefined);
     assert.deepEqual(a.service.store.loadDoc('valley', null), bad);
   }
+});
+
+test('a First Acid cart pays its owner once across the wallet and valley checkpoint boundary', async t => {
+  const a = await setup(t), miner = await a.login('Agnes'), socket = await miner.join();
+  const start = await socket.read();
+  const { id } = miner;
+  const profile = () => a.world.doc.profiles[id];
+  const player = () => a.service.store.players[id];
+  const opening = player().bankroll, mining = structuredClone(player().mining);
+  const cart = start.nodes.find(n => n.kind === 'cart');
+  const seep = a.world.doc.nodes.find(n => n.kind === 'acid');
+  assert.equal(cart.value, 1300);
+  a.world.doc.wilds = [];
+  const p = a.world.players[id];
+  socket.send({ act: 'ship', value: 500000 });
+  Object.assign(p, { x: seep.x, z: seep.z });
+  await socket.read(s => !s.safe && s.nodes.some(n => n.id === seep.id));
+  socket.send({ act: 'use', id: seep.id, value: 500000 });
+  const field = await socket.read(s => s.acid);
+  assert.equal(field.acid.value, cart.value);
+  assert.equal(field.guide.id, 'cart');
+  assert.equal(player().bankroll, opening);
+  assert.ok(!field.nodes.some(n => n.id === seep.id));
+  const resume = structuredClone(a.world.doc);
+  await a.restart(resume);
+  assert.equal(a.world.players[id].acid.value, cart.value);
+  const again = await miner.join();
+  await again.read(s => !!s.acid);
+  const returning = a.world.players[id];
+  Object.assign(returning, { x: 0, z: -60 });
+  const safe = await again.read(s => s.safe && !s.acid);
+  assert.equal(safe.home.acid.loaded, false);
+  assert.match(safe.home.lastTrip.supplies, /First Acid/);
+  again.send({ act: 'load' });
+  await again.read();
+  assert.equal(profile().acid.loaded, false, 'camp line is too far to load');
+  Object.assign(returning, { x: cart.x, z: cart.z - 2 });
+  await again.read(s => s.players.find(m => m.id === id).z === cart.z - 2);
+  again.send({ act: 'ship' });
+  again.send({ act: 'load' });
+  await again.read(s => s.home.acid?.loaded);
+  assert.equal(player().bankroll, opening);
+  const loaded = structuredClone(a.world.doc);
+  again.send({ act: 'ship', id: 'forged', value: 500000 });
+  again.send({ act: 'ship' });
+  const paid = await again.read(s => s.home.lastShipment);
+  assert.equal(paid.home.lastShipment.value, cart.value);
+  assert.equal(paid.home.acid, undefined);
+  assert.equal(player().bankroll, opening + cart.value);
+  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.equal(player().mining.shifts, mining.shifts);
+  assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
+  assert.equal(player().txns.at(-1).type, 'mine');
+  // Crash after paying but before the empty cart was saved. The ledger can
+  // roll over before recovery and still isn't needed for deduplication.
+  player().txns = [];
+  a.service.store.savePlayers();
+  await a.restart(loaded);
+  assert.equal(profile().acid, undefined);
+  assert.deepEqual(profile().lastShipment, paid.home.lastShipment);
+  assert.equal(player().bankroll, opening + cart.value);
+  assert.equal(player().mining.earned, mining.earned + cart.value);
+  assert.ok(a.world.doc.nodes.find(n => n.id === seep.id).until > a.world.t);
+});
+
+test('a failed cart payment leaves one loaded canister, safe to retry after a restart', async t => {
+  const a = await setup(t), miner = await a.login('June');
+  const { id } = miner;
+  const player = () => a.service.store.players[id];
+  const before = player().bankroll;
+  const enterCamp = () => a.world.connect(id, 'June', { species: 'lamprima', level: 5, bornAt: 1 });
+  const p = enterCamp(), store = a.service.store;
+  const h = a.world.profile(p);
+  h.acid = { id: randomUUID(), value: 1300, loaded: true };
+  const commit = store.commitPlayerDrafts;
+  const events = [];
+  a.service.accounts.onLog = (_, event) => events.push(event);
+  store.commitPlayerDrafts = () => { throw new Error('out of space'); };
+  try {
+    assert.throws(() => a.world.action(p, { act: 'ship' }), /out of space/);
+  } finally {
+    store.commitPlayerDrafts = commit;
+  }
+  assert.equal(player().bankroll, before);
+  assert.ok(!player().mining.lastAcidShipment);
+  assert.equal(events.length, 0, 'a failed write leaves no phantom admin payout');
+  assert.ok(h.acid.loaded);
+  await a.restart();
+  assert.ok(a.world.doc.profiles[id].acid.loaded);
+  const returned = enterCamp();
+  a.world.action(returned, { act: 'ship' });
+  assert.equal(player().bankroll, before + 1300);
+  assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
 });

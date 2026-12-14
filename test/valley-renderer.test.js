@@ -241,7 +241,7 @@ test('camp kit and nearby scenery stay finite across biomes and release discarde
     camp = makeCamp(scene);
   const base = plots[0];
   const layout = Object.keys(furniture).map((kind, i) => ({ kind, x: base.x + i, z: base.z, yaw: i }));
-  const nodes = ['card', 'gate', 'chair', 'relic', 'case', 'fiber', 'wood'].map((kind, i) => ({
+  const nodes = ['card', 'chair', 'relic', 'case', 'fiber', 'wood'].map((kind, i) => ({
     kind,
     id: kind,
     x: base.x + i,

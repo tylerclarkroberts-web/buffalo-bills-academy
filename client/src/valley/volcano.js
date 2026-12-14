@@ -81,15 +81,40 @@ function mountain(haze, heat, clock) {
 
 // A column and its fountain use one instanced draw each, including all
 // three near vents. Seeded launch phases let the pool recycle out of sight.
-function vents(group, mouths, distant, haze) {
+function vents(group, mouths, distant, haze, cloudMap) {
   const rng = randomStream(distant ? 3271 : 1327);
-  const puff = new Facets();
-  puff.oval(0, 0, 0, 1, 0.83, 1, 0xffffff, 7, 5);
-  const smoke = new T.InstancedMesh(
-    puff.geometry(),
-    new T.MeshBasicMaterial({ vertexColors: true, fog: !distant }),
-    72
-  );
+  // Face each wisp towards the camera. A different patch of the sky noise
+  // rides with each one, so it can billow without a hard polygon boundary.
+  const vapor = new T.MeshBasicMaterial({ fog: !distant, transparent: true, depthWrite: false });
+  vapor.onBeforeCompile = (shader) => {
+    shader.uniforms.cloudMap = cloudMap;
+    shader.vertexShader =
+      'varying vec2 puff, patchUV;\n' +
+      shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `
+      vec4 mvPosition = modelViewMatrix * instanceMatrix[3];
+      vec2 scale = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+      mvPosition.xy += position.xy * scale * length(modelViewMatrix[0].xyz);
+      gl_Position = projectionMatrix * mvPosition;
+      puff = uv * 2. - 1.;
+      patchUV = puff * .19 + float(gl_InstanceID) * vec2(.71, .37);
+    `
+      );
+    shader.fragmentShader =
+      'uniform sampler2D cloudMap; varying vec2 puff, patchUV;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        vec4 n = texture2D(cloudMap, patchUV);
+        float d = length(puff) - .54 * (n.r - .5) - .34 * (n.a - .5);
+        diffuseColor.a *= .58 * (1. - smoothstep(.12, .86, d)) * (1. - smoothstep(.83, 1., length(puff)));
+        diffuseColor.rgb *= .42 + .83*n.r + .25*n.g + .16*puff.y;
+      `
+      );
+  };
+  const smoke = new T.InstancedMesh(new T.PlaneGeometry(3, 3), vapor, 72);
   const sparks = new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ fog: !distant }), 180);
   smoke.frustumCulled = sparks.frustumCulled = false;
   group.add(smoke, sparks);
@@ -110,6 +135,7 @@ function vents(group, mouths, distant, haze) {
     smoke.count = low ? 36 : 72;
     sparks.visible = heat > 0 && !reduced;
     sparks.count = low ? 72 : 180;
+    instance.quaternion.identity(); // Discard the last spark’s rotation before placing the smoke.
     for (let i = 0; i < smoke.count; i++) {
       const { mouth: m, phase, a, size } = seeds[i];
       // Interleave extra puffs between the original launches so a change
@@ -125,7 +151,6 @@ function vents(group, mouths, distant, haze) {
         m.y + rise * m.r * (1.36 + heat * 2.04),
         m.z + swirl * sin(a) + m.r * (distant ? 1 : 0.22) * wind
       );
-      instance.rotation.set(0.24 * sin(a + rise), a + rise, 0.33 * cos(a), 'XYZ');
       instance.scale.set(r, r * (1.53 - wind), r);
       instance.updateMatrix();
       smoke.setMatrixAt(i, instance.matrix);
@@ -201,7 +226,7 @@ function plumeLightning(group) {
   };
 }
 
-export function volcano(scene) {
+export function volcano(scene, cloudMap) {
   const range = new T.Group(),
     bowl = new T.Group();
   const haze = { value: new T.Color() },
@@ -209,11 +234,11 @@ export function volcano(scene) {
     clock = { value: 0 };
   range.add(mountain(haze, heat, clock));
   const discharge = plumeLightning(range);
-  const plume = vents(range, [{ x: 0, y: summit - 6, z: 0, r: 106 }], true, haze);
+  const plume = vents(range, [{ x: 0, y: summit - 6, z: 0, r: 106 }], true, haze, cloudMap);
   const mouths = rocks
     .filter((p) => p.size > 1.31 && hypot(p.x - 581, p.z + 568) < 23)
     .map((p) => ({ x: p.x + 0.44 * p.size, z: p.z, y: height(p.x, p.z) + 4.2 * p.size, r: p.size * 5.1 }));
-  const local = mouths.length && vents(bowl, mouths, false, haze);
+  const local = mouths.length && vents(bowl, mouths, false, haze, cloudMap);
   scene.add(range, bowl);
   return (x, z, time, sky, low, reduced) => {
     // Compress the distant mountain into the ring between terrain and sky,

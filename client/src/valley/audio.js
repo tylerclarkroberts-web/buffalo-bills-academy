@@ -363,11 +363,6 @@ export function soundscape() {
         bell(at + 0.56, 69, 0.069, -0.23);
         bell(at + 0.8, 74, 0.079, 0.23);
         break;
-      case 'gate':
-        noise(at, 2300, 99, 0.64, 0.45);
-        tone(at, 170, 62, 0.62, 0.16, 'triangle');
-        bell(at + 0.04, 63, 0.11, -0.4);
-        break;
       case 'drip':
         tone(at, 360, 940, 0.25, 0.105, 'sine', 0.4);
         break;
@@ -417,6 +412,15 @@ export function soundscape() {
         break;
       case 'found':
         chime(at, [74, 81], 0.105);
+        break;
+      case 'shipment':
+        // Two axles, picking up speed until the time clock swallows them.
+        for (const offset of [0, 0.16, 0.43, 0.55, 0.76, 0.85, 0.99, 1.06]) {
+          noise(at + offset, 1200, 230, 0.095, 0.097);
+          tone(at + offset, 286, 109, 0.12, 0.06, 'triangle');
+        }
+        noise(at + 0.88, 270, 2450, 0.39, 0.12, 0, 0.16);
+        chime(at + 1.18, [74, 81, 86], 0.09, 0.08);
         break;
       case 'caught':
         chime(at, [65, 69, 72, 79], 0.11, 0.086);
@@ -476,6 +480,39 @@ export function soundscape() {
     if (distance < 125) {
       for (let i = 0; i < 4; i++)
         noise(now + vary(0, 1.16), vary(1340, 3600), 380, vary(0.09, 0.27), 0.12 * volume, vary(-0.9, 0.9));
+    }
+  }
+
+  // Let a nearby miner hear the catch even when it's just out of view.
+  // Only sound a beat on crossing it in consecutive live snapshots.
+  const beats = { fish: [0.55], prey: [0.46], duel: [0.125, 0.375, 0.625, 0.875], court: [0.2, 0.57] };
+  function wildlife(s, p, now) {
+    if (!last || s.time <= last.time || s.time - last.time > 0.45) return;
+    if (s.faun?.line && s.faun.wave != null && !last.hello) {
+      // The familiar little two-part bleat under the umbrella.
+      tone(now, 345, 244, 0.16, 0.041, 'sawtooth');
+      tone(now + 0.14, 305, 196, 0.44, 0.033, 'sawtooth');
+      tone(now + 0.15, 610, 395, 0.4, 0.03, 'triangle');
+    }
+    for (const w of s.wilds) {
+      const e = w.interaction;
+      if (!e || e.role || !beats[e.kind]) continue;
+      const d = Math.hypot(w.x - p.x, w.z - p.z);
+      if (d >= 27) continue;
+      const prior = last.wilds.find((a) => a.id === w.id)?.interaction;
+      if (prior?.kind !== e.kind || !beats[e.kind].some((u) => prior.progress < u && e.progress >= u)) continue;
+      const pan = ((w.x - p.x) * Math.cos(p.yaw) + (w.z - p.z) * Math.sin(p.yaw)) / Math.max(1, d);
+      const vol = 1 - d / 27;
+      if (e.kind === 'fish') {
+        noise(now, 2200, 390, 0.42, 0.17 * vol, pan);
+        tone(now + 0.09, 413, 660, 0.1, 0.047 * vol, 'sine', pan);
+      } else if (e.kind === 'court') {
+        tone(now, 920, 1530, 0.15, 0.047 * vol, 'sine', pan);
+        tone(now + 0.32, 1140, 880, 0.21, 0.031 * vol, 'sine', -pan);
+      } else {
+        noise(now, 1740, 218, 0.14, 0.11 * vol, pan);
+        tone(now, 248, 88, 0.1, 0.069 * vol, 'triangle', pan);
+      }
     }
   }
 
@@ -568,15 +605,24 @@ export function soundscape() {
     );
     channel = 'ambient';
     outdoors(s, p, waterDepth);
+    if (!warning && !s.hunt && !p.duel) wildlife(s, p, ac.currentTime);
     channel = 'effects';
     playEncounter(s, p, ac.currentTime, tone, noise, bell);
     if (last) {
+      if (p.shark?.at > s.time && p.shark.at !== last.bite) {
+        noise(ac.currentTime, 360, 1250, 0.86, 0.062);
+        tone(ac.currentTime, 112, 44, 0.94, 0.065, 'triangle');
+        cue('warning');
+      }
+      if (s.timers?.lava > s.time && last.lava !== s.timers.lava)
+        noise(ac.currentTime, 4200, 540, 0.68, 0.067);
       const travel = Math.hypot(p.x - last.x, p.z - last.z);
       if (travel > 0.01 && travel < 4 && !p.dodge && !p.sneaking) {
         stride += travel;
-        const length = stepLength(p);
+        const length = p.swimming ? 2.5 : stepLength(p);
         if (stride >= length) {
-          step(p.depth > 0 ? 'wade' : p.running ? 'run' : 'step');
+          if (p.swimming) noise(ac.currentTime, 660, 1880, 0.56, 0.034, foot++ % 2 ? -0.28 : 0.28);
+          else step(p.depth > 0 ? 'wade' : p.running ? 'run' : 'step');
           stride %= length;
         }
       } else stride = 0;
@@ -595,6 +641,8 @@ export function soundscape() {
     last = {
       time: s.time,
       thunder: s.thunder ?? 0,
+      wilds: s.wilds,
+      hello: !!s.faun?.line,
       x: p.x,
       z: p.z,
       hp: p.hp,
@@ -607,10 +655,12 @@ export function soundscape() {
       hpWild: wild?.hp,
       contest: wild?.contest,
       danger: warning?.id,
+      bite: p.shark?.at,
+      lava: s.timers?.lava,
       fossil: s.fossilAt,
       tier: s.home?.tier,
       pieces: s.home?.layout.length,
-      supplies: Object.values(s.items).some(Boolean),
+      supplies: !!s.acid || Object.values(s.items).some(Boolean),
     };
   }
 

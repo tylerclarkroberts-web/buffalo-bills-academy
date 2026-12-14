@@ -1,7 +1,8 @@
 import test from 'node:test';
+import { fieldJars } from './support/field-jars.js';
 import assert from 'node:assert/strict';
 import { World, newWorld } from '../server/valley/world.js';
-import { lureSeconds, noteReward, price, recipes, sealWidth, studyTicks } from '../server/valley/research.js';
+import { lureSeconds, recipes, sealWidth, studyTicks } from '../server/valley/research.js';
 
 function field() {
   let now = 1200000;
@@ -76,7 +77,7 @@ test('bait uses the pack and miner position, never client coordinates, camp stoc
   assert.ok(p.safe && !p.lure && !visible());
 });
 
-test('watch a baited beetle for 40 uninterrupted ticks, keep the note but lose loose charge on death', () => {
+test('watch a baited beetle for 40 uninterrupted ticks and keep one permanent note after death', () => {
   const { world, p, h, bug, join, act, step } = field();
   for (const item of recipes.pollen) p.items[item] = 1;
   act('bait', { kind: 'pollen' });
@@ -101,8 +102,7 @@ test('watch a baited beetle for 40 uninterrupted ticks, keep the note but lose l
   assert.ok(world.dirty && !p.observation && h.seen.includes(bug.species));
   assert.deepEqual(h.notes[bug.species], ['feed']);
   step(studyTicks, watch);
-  assert.equal(p.charge, noteReward);
-  assert.equal(h.charge, 0);
+  assert.deepEqual(h.notes[bug.species], ['feed'], 'repeat observations do not duplicate a discovery');
 
   p.hp = 1;
   Object.assign(bug, { aggro: p.id, aim: { x: p.x, z: p.z, r: 4 }, from: world.t - 1, at: world.t });
@@ -110,7 +110,7 @@ test('watch a baited beetle for 40 uninterrupted ticks, keep the note but lose l
   assert.equal(world.doc.rescues[p.id].id, p.run);
   const back = world.snapshot(join());
   assert.deepEqual(back.home.notes[bug.species], ['feed']);
-  assert.equal(back.charge + back.home.charge, 0);
+  assert.ok(back.home.seen.includes(bug.species));
 });
 
 test('an unhurried observation reveals the rest timer and a second kind of note', () => {
@@ -129,7 +129,7 @@ test('an unhurried observation reveals the rest timer and a second kind of note'
   assert.deepEqual(h.notes[bug.species], ['feed', 'sleep']);
   const left = world.snapshot(p).wilds[0].wakesIn;
   assert.ok(left >= 5 && left <= 7);
-  assert.equal(p.charge, noteReward);
+  assert.deepEqual(world.snapshot(p).home.notes[bug.species], ['feed', 'sleep']);
 });
 
 test('dodging out of a marked strike counts even when the roll ends before impact', () => {
@@ -148,9 +148,11 @@ test('a timed guard or dodge earns an attack note that widens the actual seal wi
     const { world, p, h, bug, act, step } = field();
     const id = bug.species;
     h.book.push('isotelus');
-    h.charge = price(h, id);
+    h.tagged.push(id);
+    h.notes = { [id]: ['feed'] };
     p.hunt = bug.id;
     Object.assign(bug, { x: 103, owner: p.id });
+    fieldJars(world, p, 2);
     const width = sealWidth(id, h.tier, h);
     function trySeal() {
       Object.assign(bug, { altitude: 0, window: 4.8, ready: 4.8 - (0.84 + width + 0.01) });
@@ -163,10 +165,9 @@ test('a timed guard or dodge earns an attack note that widens the actual seal wi
     assert.ok(bug.aim);
     step(Math.floor((bug.at - world.t) * 20) - 1);
     act(defense);
-    assert.ok(!h.notes?.[id], 'a button press alone earns nothing');
+    assert.deepEqual(h.notes[id], ['feed'], 'a button press alone earns nothing');
     step(2);
-    assert.deepEqual(h.notes[id], ['strike'], defense);
-    assert.equal(p.charge, noteReward);
+    assert.deepEqual(h.notes[id], ['feed', 'strike'], defense);
     assert.ok(Math.abs(sealWidth(id, h.tier, h) - width - 0.02) < 1e-9);
     trySeal();
     assert.equal(p.haul[0].species, id);
