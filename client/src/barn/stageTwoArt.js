@@ -2,7 +2,7 @@
 // games: a front-facing hero pose, one bold silhouette, a strong dominant colour of its own, small close-set beady eyes, and
 // cel shading in two or three flat tones with a dark outline. A few quiet built details sit on top of that: thin panel
 // seams and rivets on the shell, steel caps on the joints and feeler tips, one tiny glowing lens in place of one
-// bead, and a mining tool: a robotic arm on most species, or a plated tail or snout mount on the Railroad Worm, the Glowworm and the Candle Lanternfly. The drawing is native on a 64 or 128
+// bead, and a mining tool: a robotic arm on most species, or a plated tail mount on the Railroad Worm and the Glowworm. The drawing is native on a 64 or 128
 // grid and only ever scaled up with nearest-neighbour, so every pixel stays crisp at any size.
 // Everything is drawn with the sprite canvas from sprite.js (64-grid coordinates, materials by letter); celShade()
 // turns the material grid into colours. Original art: inspired by the era, nothing copied from any game.
@@ -299,7 +299,7 @@ export const STAGE_TWO_TOOL = {
 };
 
 export const STAGE_TWO_MOUNT = {
-  ceroplophana: 'arm', bocydium: 'arm', phrictus: 'arm', pyrops: 'body', graphocephala: 'arm',
+  ceroplophana: 'arm', bocydium: 'arm', phrictus: 'arm', pyrops: 'arm', graphocephala: 'arm',
   umbonia: 'arm', trachelophorus: 'arm', eupholus: 'arm', pachyrhynchus: 'arm', platymeris: 'arm',
   acanthaspis: 'arm', helicopsyche: 'arm', chrysochroa: 'arm', lamprima: 'arm', onymacris: 'arm',
   brachinus: 'arm', phrixothrix: 'tail', macrodontia: 'arm', sagra: 'arm', manticora: 'arm',
@@ -325,7 +325,6 @@ export const STAGE_TWO_MOUNT = {
 const MECH_MOUNT = {
   phrixothrix: { x: 16, y: 56, dx: -0.75, dy: 0.65 },
   arachnocampa: { x: 36, y: 56, dx: 0.45, dy: 0.9 },
-  pyrops: { x: 37, y: 8, dx: 0.28, dy: -0.96 },
   hallucigenia: { x: 31.5, y: 15, dx: 0, dy: -1 },
   pseudopulex: { x: 24, y: 18, dx: -0.55, dy: -0.83 },
   chimerarachne: { x: 45, y: 16, dx: -0.55, dy: -0.83 },
@@ -713,12 +712,37 @@ D.phrictus = { draw(c, K) { // Dragon Lantern: crimson bat-wings and a spiked dr
   eyes(c, 28, 26.5, { w: 2.2, h: 1.8, slant: 2 });
 } };
 
-D.pyrops = { hand: { x: 50, y: 46 }, draw(c, K) { // Candlewick: a green cloak of wings and a long snout that burns at the tip
-  stance(c, K, { hipX: 27, hipY: 54, kneeX: 23, kneeY: 57, w: 2 });
-  c.poly([[22, 27], [12, 40], [14, 56], [M, 58], [49, 56], [51, 40], [41, 27]], 'B', false); c.ell(19, 46, 2.2, 2.2, 'A'); c.ell(23, 53, 1.6, 1.6, 'A');
-  centred(c, 26, 7, 5.5, 'B');
-  if (!K.body) { chain(c, [[M, 21], [34, 13], [37, 8], [38, 6]], 'A', 3, false); c.ell(38.5, 4.2, 2.2, 3, 'Y', false); }
-  eyes(c, 28, 26.5, { w: 2.2, h: 1.8, slant: 1.4 });
+D.pyrops = { hand: { x: 52, y: 46 }, draw(c, K) { // Carbide Lancer: flared armored lanternfly wings, steel-collared flame horn, mech lamp-pick arm
+  if (!K.body) {
+    // lower hindwing fan: vivid orange-gold flash with dark trim and glowing lantern eyespot
+    c.poly([[25, 40], [10, 39], [6, 48], [15, 53], [25, 48]], 'A');
+    c.ell(11.5, 46.5, 2.1, 2.1, 'Y');
+    // upper forewing blade: swept emerald mantle with lime trim and steel hinge strut
+    c.poly([[25, 31], [5, 20], [3, 30], [11, 38], [24, 41]], 'B');
+    c.poly([[21, 33], [8, 25], [10, 32], [21, 37]], 'L');
+    c.line(24, 31, 9, 23, 'Z', 1.8);
+  }
+  stance(c, K, { hipX: 25.5, hipY: 49, kneeX: 19, kneeY: 54, w: 3.5 });
+  // segmented armored abdomen & broad lancer chest
+  c.poly([[25, 42], [38, 42], [36, 52], [M, 56], [27, 52]], 'B', false);
+  c.line(26, 44.5, 37, 44.5, 'A', 2, false);
+  c.poly([[21, 31], [42, 31], [39, 44], [24, 44]], 'B', false);
+  c.poly([[26, 33], [37, 33], [35, 42], [28, 42]], 'L', false);
+  centred(c, 37.5, 2.3, 2.5, 'A'); centred(c, 37.5, 1.1, 1.3, 'Y'); // carbide furnace core
+  if (!K.body) {
+    c.poly([[19, 30], [25, 29.5], [24, 35], [18, 34]], 'Z'); // steel shoulder pauldrons
+    limb(c, [[20, 33], [12, 39], [11, 46]], { w: 3.5, tip: 'claw', mech: true });
+  }
+  // angular helm head + bold steel-collared lantern horn
+  c.poly([[23, 24.5], [27, 20], [36, 20], [40, 24.5], [38, 30.5], [25, 30.5]], 'B', false);
+  if (!K.body) {
+    c.poly([[26.5, 21.5], [36.5, 21.5], [35.5, 17.5], [27.5, 17.5]], 'Z', false); // heavy steel brow socket
+    c.poly([[28.2, 18], [35, 18], [36.2, 10], [39, 3], [35.2, 6.5], [31, 12]], 'A', false); // swept curved lantern horn
+    c.poly([[34.8, 7.5], [38.8, 2.8], [39.6, 5.5], [36.5, 9.5]], 'Y', false); // blazing pointed flame tip
+    c.ell(37.4, 5.2, 0.9, 1.1, 'G', false); // white-hot core
+    c.ell(31.8, 14.2, 0.85, 0.85, 'Y', false); c.ell(34.2, 10.8, 0.75, 0.75, 'Y', false); // Pyrops snout spots
+  }
+  eyes(c, 27, 25.8, { w: 2.6, h: 2, slant: 1.8 });
 } };
 
 D.umbonia = { draw(c, K) { // Thornback: one towering thorn, shark-fin high, with a red stripe up it
