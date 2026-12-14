@@ -14,7 +14,7 @@ import { Fights, FIGHT } from './fights.js';
 import { movesFor, battleFor, LOADOUT_MAX, combatStats, effectiveStats, archetypeOf, traitFor, STANCES, riskFor, fadedXp, fightXp } from './engine/bug-combat.js';
 import { QUIRKS, MAN_QUIRKS } from './engine/bout.js';
 import { line } from './engine/bout.js';
-import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isExtinct, fossilKindOf } from './engine/bug-types.js';
+import { rarityOf, typeOf, LEGENDARY, LIVE_TYPES, BOUNTY_TYPES, isValleySpecies, fossilKindOf, EXTINCT_IDS } from './engine/bug-types.js';
 import { mineDay } from './engine/daily-maze.js';
 import { isSteeze, STEEZE_STUCK } from './engine/steeze.js';
 import { cents } from './accounts.js';
@@ -299,7 +299,8 @@ export class Barn {
         pen.name = BY_ID[pen.species].name; n++;
       }
       if (BY_ID[pen.species]) continue;
-      const bug = ROSTER[this.eggInt(ROSTER.length)];
+      const available = ROSTER.filter((b) => !isValleySpecies(b.id));
+      const bug = available[this.eggInt(available.length)];
       pen.oldSpecies = pen.species; pen.species = bug.id; pen.migratedAt = now; n++;
       if (pen.stage === 'creature') {
         pen.name = this.newName(id, bug);
@@ -517,7 +518,7 @@ export class Barn {
    */
   placement(playerId, pen, base = {}) {
     const now = this.now(), { benchedAt: _b, farmedAt: _f, healthAt: _ha, ...bug } = pen;
-    const stallMeta = Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
+    const stallMeta = bug.stage === 'egg' ? {} : Number(bug.healthLeft) < 100 && !bug.faintedAt ? { benchedAt: now, healthAt: now } : { benchedAt: now };
     // `base` is the in-progress barn write (trades accept both sides in one commit). Count room against it, not the last saved doc.
     const pens = base.pens ?? this.doc.pens, bench = base.bench ?? this.doc.bench, farm = base.farm ?? this.doc.farm ?? {};
     const cap = STALLS + ((base.stalls ?? this.doc.stalls ?? {})[playerId] || 0);
@@ -598,7 +599,7 @@ export class Barn {
   /** What the Foreman wants today, which of this player's bugs he would take and for how much, and what he already bought. */
   bounty(playerId) {
     const now = this.now(), type = bountyType(now), row = this.doc.bounty[playerId];
-    const wanted = (pen) => pen.stage === 'creature' && !isExtinct(pen.species) && typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
+    const wanted = (pen) => pen.stage === 'creature' && !isValleySpecies(pen.species) && typeOf(pen.species) === type && !pen.evo && !isSteeze(pen.species) && BOUNTY[rarityOf(pen.species)];
     return { type, next: bountyType(now + DAY), pays: BOUNTY, sold: row?.day === mineDay(now) ? { name: row.name, paid: row.paid } : null,
       bugs: [...(this.doc.bench[playerId] || []).filter((pen) => this.canTravel(playerId, pen)), ...this.farmBugs(playerId)].filter(wanted)
         .map((pen) => ({ id: idOf(pen), name: givenName(pen.species, pen.name), species: pen.species, level: levelFor(pen.xp, pen.cap), style: this.looksOf(playerId, pen) || null, pay: BOUNTY[rarityOf(pen.species)] }))
@@ -654,9 +655,20 @@ export class Barn {
   fossilIncubateMs(kind) {
     return Math.max(1, Math.round(this.incubateMs * (kind === 'amber' ? AMBER_INCUBATE_MS : STONE_INCUBATE_MS) / DEFAULT_INCUBATE_MS));
   }
-  /** Bringing a Shaft 13 fossil or amber lump up alive: takes a free stall, or GFR Farms cold storage if stalls are full. */
-  layFossil(playerId, { species, kind = fossilKindOf(species), shiny = false } = {}) {
-    if (!BY_ID[species] || !isExtinct(species)) throw new GameError('Unknown extinct species.', 400);
+  /** The inspector's tailings box. Its receipt and egg must land in one Barn write. */
+  siftTailings(playerId) {
+    const now = this.now(), next = this.doc.tailings?.[playerId];
+    if (next > now) return { next, text: 'The box is empty.' };
+    const species = EXTINCT_IDS[this.eggInt(EXTINCT_IDS.length)];
+    const shiny = isShinySeed(`tailings:${playerId}:${now}:${species}`);
+    const ready = now + 7 * 86400000;
+    const { where, fossil } = this.layFossil(playerId, { species, shiny, tailings: ready });
+    const destination = where === 'farm' ? 'Frozen at GFR Farms.' : 'Warming in the Barn.';
+    return { next: ready, text: (fossil === 'amber' ? 'Amber. ' : 'Fossil slab. ') + destination };
+  }
+  /** A fossil or amber lump takes a free stall, or GFR Farms cold storage if stalls are full. */
+  layFossil(playerId, { species, kind = fossilKindOf(species), shiny = false, tailings = null } = {}) {
+    if (!BY_ID[species] || !fossilKindOf(species)) throw new GameError('Unknown extinct species.', 400);
     if (kind !== 'amber' && kind !== 'stone') throw new GameError('Unknown fossil kind.', 400);
     const now = this.now();
     let at = now;
@@ -664,20 +676,13 @@ export class Barn {
     const totalMs = this.fossilIncubateMs(kind);
     const floorMs = Math.max(1, this.incubateMs);
     const pen = {
-      stage: 'egg', fossil: kind, species, eggAt: at,
+      stage: 'egg', fossil: kind, species, eggAt: at, ...(tailings ? { tailings: true } : {}),
       hatchAt: now + totalMs, hatchFloorAt: now + floorMs, totalMs, warmedAt: 0,
       variety: varietyFor(at, species), ...(shiny ? { shiny: true } : {}),
     };
-    let where = 'partner';
-    if (!this.doc.pens[playerId]) {
-      this.commitDoc({ pens: { ...this.doc.pens, [playerId]: pen } });
-    } else if (this.room(playerId)) {
-      where = 'stall';
-      this.commitDoc({ bench: { ...this.doc.bench, [playerId]: [...(this.doc.bench[playerId] || []), pen] } });
-    } else {
-      where = 'farm';
-      this.commitDoc({ farm: { ...this.doc.farm, [playerId]: [...this.farmBugs(playerId), { ...pen, farmedAt: now }] } });
-    }
+    const base = tailings ? { tailings: { ...this.doc.tailings, [playerId]: tailings } } : {};
+    const { changes, where } = this.placement(playerId, pen, base);
+    this.commitDoc(changes);
     return { where, id: at, fossil: kind };
   }
   /** Paid Shaft 13 shifts steep any fossils currently warming in active Barn stalls, down to the 3-day floor. */
@@ -715,6 +720,32 @@ export class Barn {
     const kept = placed.where === 'farm' ? this.farmBugs(playerId).at(-1) : this.penOf(playerId, at);
     if (placed.where === 'farm' && this.saw(playerId, formsOf(kept))) this.save(); // the Bugdex: met it, though it never sees a stall
     return kept;
+  }
+  /** One receipt for the whole pack. A restart between the Barn and valley saves replays this safely. */
+  depositValley(playerId, run, haul) {
+    const last = this.doc.valleyReceipts?.[playerId];
+    if (last?.run === run) return last.text;
+    const now = this.now(), dex = { ...this.doc.dex[playerId] };
+    let at = now, farm = 0;
+    const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
+    let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
+    for (const { species, shiny, level } of haul) {
+      if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
+      while (used.has(at)) at++;
+      const pen = { stage: 'creature', species, name: givenName(species, this.newName(playerId, BY_ID[species], changes)),
+        caughtAt: now, valley: true, eggAt: at, bornAt: at, fedAt: now, dayXpAt: now, cool: {}, combatVersion: 1,
+        stats: Object.fromEntries(STATS.map(k => [k, { v:60, at:now }])), variety: varietyFor(at,species),
+        xp: xpFor(Math.min(STAGE_CAPS[0], level)), cap: STAGE_CAPS[0], ...(shiny ? { shiny:true } : {}) };
+      const placed = this.placement(playerId, pen, changes);
+      changes = placed.changes;
+      if (placed.where === 'farm') farm++;
+      dex[species] ||= now;
+      at++;
+    }
+    const text = (haul.length - farm) + ' to Barn · ' + farm + ' to GFR Farms · supplies banked';
+    this.commitDoc({ ...changes, dex: { ...this.doc.dex, [playerId]: dex },
+      valleyReceipts: { ...this.doc.valleyReceipts, [playerId]: { run, text } } });
+    return text;
   }
   /** Another stall, paid for on the spot. */
   buildStall(playerId) {
@@ -1345,6 +1376,7 @@ export class Barn {
 
   /** Alive, standing and old enough to fight: the partner, or the bug named. One fight at a time per owner. */
   ready(playerId, bug) {
+    if (this.onExpedition?.(playerId)) throw new GameError('Return from Shaft 13 first.', 409);
     if (bugLostToHeeshee(this, playerId)) throw new GameError(HEESHEE_NO_BATTLE, 409);
     const pen = this.refresh(playerId, bug);
     if (!pen) throw new GameError('Your barn is empty. Keep an eye out in the mines.', 404);
@@ -2186,7 +2218,7 @@ export class Barn {
     if (rarityOf(pen.species) === LEGENDARY) throw new GameError('A legendary cannot be let go. There is only the one.', 409);
     if (isSteeze(pen.species)) throw new GameError(STEEZE_STUCK, 409);
     const stray = { id: `stray:${playerId}:${pen.bornAt}`, species: pen.species, name: pen.name, level: levelFor(pen.xp, pen.cap), owner: this.store.players[playerId]?.name || 'Somebody', at: this.now(), ...(pen.shiny ? { shiny: true } : {}) };
-    const changes = { strays: [...(this.doc.strays || []), stray].slice(-STRAYS_KEPT) };
+    const changes = isValleySpecies(pen.species) ? {} : { strays: [...(this.doc.strays || []), stray].slice(-STRAYS_KEPT) };
     if (pen === this.doc.pens[playerId]) { changes.pens = { ...this.doc.pens }; delete changes.pens[playerId]; }
     else changes.bench = { ...this.doc.bench, [playerId]: this.doc.bench[playerId].filter((kept) => kept !== pen) };
     this.commitDoc(changes); // gone from the barn and loose in the mines in one write
@@ -2297,8 +2329,15 @@ export class Barn {
     return { ok: true, bug: idOf(next), name: nextName };
   }
   forget(playerId) { // account deleted: the barn goes with it; its name stays retired so it's never reused
-    if (!this.has(playerId) && !this.doc.dex[playerId] && !this.farmBugs(playerId).length) return;
-    delete this.doc.pens[playerId]; delete this.doc.bench[playerId]; delete this.doc.farm[playerId]; delete this.doc.stalls[playerId]; delete this.doc.graves[playerId]; delete this.doc.dex[playerId]; delete this.doc.bounty[playerId]; this.save();
+    // A former miner can still have a camp receipt or fossil cooldown after emptying the Barn.
+    const changes = {};
+    for (const key of ['pens', 'bench', 'farm', 'stalls', 'graves', 'dex', 'bounty', 'parties', 'chimera', 'tailings', 'valleyReceipts']) {
+      if (!Object.hasOwn(this.doc[key] || {}, playerId)) continue;
+      changes[key] = { ...this.doc[key] };
+      delete changes[key][playerId];
+    }
+    if (Object.keys(changes).length) this.commitDoc(changes);
+    this.seenAt.delete(playerId);
   }
 }
 function moodWord(n) {

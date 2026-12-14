@@ -1,0 +1,331 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { WebSocketServer } from 'ws';
+import { STAGE_CAPS } from '../engine/creatures.js';
+import { GameError } from '../engine/game.js';
+import { inCamp } from './land.js';
+import { species } from './catalog.js';
+import { Gate } from './access.js';
+import { World, newWorld } from './world.js';
+
+const WEEK = 7 * 86400000;
+function validSave(doc) {
+  const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  const known = (id) => typeof id === 'string' && Object.hasOwn(species, id);
+  // The constructor migrates old journals and may immediately replay a deposit.
+  // Check their inputs before either the Barn or the valley can be written.
+  const journal = (h) =>
+    record(h) && Array.isArray(h.book) && h.book.every(known) &&
+    (doc.version < 3 || (
+      Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
+      Array.isArray(h.samples) && Array.isArray(h.reports) && Number.isFinite(h.charge)
+    ));
+  return (
+    record(doc) &&
+    [1, 2, 3].includes(doc.version) &&
+    (doc.opened === null || Number.isFinite(doc.opened)) &&
+    ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
+    (!doc.admissions || record(doc.admissions)) &&
+    Array.isArray(doc.wilds) &&
+    Array.isArray(doc.nodes) &&
+    Object.values(doc.profiles).every(journal) &&
+    doc.wilds.every((w) => record(w) && typeof w.id === 'string' && known(w.species)) &&
+    doc.nodes.every(record) &&
+    Object.entries(doc.runs).every(([id, p]) =>
+      record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) &&
+      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species))
+    )
+  );
+}
+
+export class Expedition {
+  constructor(service, env) {
+    this.service = service;
+    this.gate = new Gate(env, service.now);
+    this.open = this.gate.enabled;
+    this.tickets = new Map();
+    this.clients = new Map();
+    this.server = new WebSocketServer({
+      noServer: true,
+      maxPayload: 2048,
+      perMessageDeflate: {
+        serverNoContextTakeover: true,
+        clientNoContextTakeover: true,
+        threshold: 1024,
+        zlibDeflateOptions: { level: 3 },
+      },
+    });
+    const { store, barn, now } = service;
+    let existing = store.loadDoc('valley', null);
+    if (!validSave(existing) && fs.existsSync(path.join(store.dir, 'valley.json'))) {
+      existing = null;
+      // Never overwrite an unreadable expedition save with a blank valley.
+      this.open = false;
+      console.error('Shaft 13 sealed: restore the valley save before reopening.');
+    }
+    const doc = existing || newWorld(null);
+    this.world = new World(
+      doc,
+      now,
+      (p) => {
+        if (!p.haul.length) return 'Supplies banked.';
+        // Checkpoint the arriving pack before the atomic ownership write.
+        this.save();
+        return barn.depositValley(p.id, p.run, p.haul);
+      },
+      (id) => barn.siftTailings(id)
+    );
+    if (!this.open || (!existing && !this.gate.public)) return;
+    if (this.gate.public) {
+      doc.opened ??= now();
+      delete doc.admissions;
+      this.migrateOnLaunch();
+    }
+    for (const p of Object.values(doc.runs)) {
+      if (!p.safe && inCamp(p)) {
+        p.dodge = 0;
+        this.world.stepMiner(p);
+      }
+      if (p.safe) this.world.leave(p);
+    }
+    this.save();
+    if (Object.values(doc.runs).some((p) => this.world.active(p))) this.timer = setInterval(() => this.tick(), 50);
+  }
+  migrateOnLaunch() {
+    const { store, barn, mines, now } = this.service;
+    for (const [id, shift] of Object.entries(mines.doc.active)) {
+      if (String(shift.shaft) === '13' && store.players[id]) mines.settle(store.players[id], shift);
+    }
+    // Preserve the species, identity and shine of the old hatch queue, including frozen stalls.
+    let changed = false;
+    for (const id of Object.keys(store.players)) {
+      const pens = [...barn.bugs(id), ...barn.farmBugs(id)];
+      const used = new Set(pens.map((p) => p.bornAt));
+      let at = now();
+      for (const pen of pens) {
+        if (pen.stage !== 'egg' || !pen.fossil || pen.tailings) continue;
+        while (used.has(at)) at--;
+        pen.hatchAt = at--;
+        barn.hatchIfDue(id, pen, now(), pen !== barn.doc.pens[id] && !pen.farmedAt);
+        pen.cap = STAGE_CAPS[0];
+        if (pen.farmedAt) pen.farmedAt = now();
+        barn.saw(id, pen.species);
+        changed = true;
+      }
+    }
+    if (changed) barn.save();
+  }
+  canEnter(id) {
+    return this.open && (this.gate.public || this.world.doc.admissions?.[id] === this.gate.stamp(id));
+  }
+  requireAccess(id) {
+    if (!this.canEnter(id)) throw new GameError('Shaft 13 is closed for safety.', 403);
+  }
+  unlock(req) {
+    if (!this.open) throw new GameError('Shaft 13 is closed for safety.', 403);
+    if (!req.sessionId) throw new GameError('Sign in first.', 401);
+    const id = req.player.id;
+    if (this.canEnter(id)) return;
+    this.gate.verify(id, req.body?.codeword);
+    const doc = this.world.doc;
+    const admissions = { ...doc.admissions, [id]: this.gate.stamp(id) };
+    this.service.store.saveDoc('valley', { ...doc, admissions });
+    doc.admissions = admissions;
+  }
+  forget(id) {
+    this.gate.guesses.clear(id);
+    for (const [token, ticket] of this.tickets) if (ticket.id === id) this.tickets.delete(token);
+    this.clients.get(id)?.terminate();
+    this.clients.delete(id);
+    if (this.world.forget(id)) this.save();
+  }
+  save() {
+    this.service.store.saveDoc('valley', this.world.doc);
+    this.world.dirty = false;
+  }
+  reason(player) {
+    const { mines, barn } = this.service,
+      id = player.id;
+    if (this.world.doc.rescues[id]) return 'The Foreman wants a word.';
+    if (mines.doc.active[id]) return 'Finish your shift first.';
+    if (mines.foreman?.pending(id)) return 'Settle up with the Foreman first.';
+    if (player.barnBouts?.open || barn.fights.fightOf(id)) return 'Finish your bout or cancel the posting first.';
+    const pen = barn.refresh(id);
+    if (!barn.standing(pen)) return 'Choose a healthy, battle-ready Barn partner.';
+    const run = this.world.players[id];
+    if (run && run.bornAt !== pen.bornAt) return 'Your partner is no longer available. Evacuate the expedition.';
+    return '';
+  }
+  office(player) {
+    const id = player.id,
+      d = this.world.doc,
+      visited = !!d.profiles[id];
+    if (!this.canEnter(id))
+      return {
+        open: false,
+        locked: this.open,
+        resume: !!d.runs[id],
+        eligible: false,
+        reason: 'Shaft 13 is closed for safety.',
+      };
+    const reason = this.reason(player);
+    return {
+      open: this.open,
+      visited,
+      shortcut: this.gate.public && visited && this.service.now() >= d.opened + WEEK,
+      resume: !!d.runs[id],
+      rescue: d.rescues[id] || null,
+      eligible: !reason,
+      reason,
+    };
+  }
+  ack(id, receipt) {
+    this.requireAccess(id);
+    const d = this.world.doc;
+    if (d.rescues[id]?.id === receipt) {
+      delete d.rescues[id];
+      this.save();
+    }
+  }
+  evacuate(id) {
+    // A code rotation can lock a miner out mid-trip. Let them reclaim their own
+    // partner without granting entry or banking the pack.
+    const p = this.world.players[id];
+    if (!p) return this.requireAccess(id);
+    this.world.leave(p);
+    this.save();
+    this.clients.get(id)?.close(4001, 'Evacuated');
+  }
+  ticket(req) {
+    this.requireAccess(req.player.id);
+    if (!this.gate.public && !req.sessionId) throw new GameError('Sign in first.', 401);
+    const reason = this.reason(req.player);
+    if (reason) throw new GameError(reason, 409);
+    const t = this.service.now();
+    for (const [k, a] of this.tickets) if (a.until < t || a.id === req.player.id) this.tickets.delete(k);
+    const ticket = randomBytes(32).toString('hex');
+    this.tickets.set(ticket, { id: req.player.id, sid: req.sessionId, until: t + 30000 });
+    return { ticket };
+  }
+  attach(http) {
+    http.on('upgrade', (req, socket, head) => {
+      if (!this.open || req.url !== '/api/valley/live') return socket.destroy();
+      const origin = req.headers.origin;
+      if (origin && !['https://' + req.headers.host, 'http://' + req.headers.host].includes(origin))
+        return socket.destroy();
+      this.server.handleUpgrade(req, socket, head, (ws) => this.join(ws));
+    });
+  }
+  valid(a) {
+    return this.canEnter(a.id) && (!a.sid || this.service.sessions.lookup(a.sid)?.playerId === a.id);
+  }
+  join(ws) {
+    ws.on('error', () => ws.terminate());
+    const timeout = setTimeout(() => ws.terminate(), 6000);
+    timeout.unref();
+    ws.once('message', (data) => {
+      clearTimeout(timeout);
+      try {
+        const token = String(data),
+          a = this.tickets.get(token);
+        this.tickets.delete(token);
+        if (!a || a.until < this.service.now() || !this.valid(a)) return ws.close(4003, 'Sign in again');
+        const { id } = a,
+          { store, barn } = this.service,
+          player = store.players[id];
+        if (!player || this.reason(player)) return ws.close(4003, 'Check the office');
+        const pen = barn.doc.pens[id],
+          world = this.world;
+        world.clock();
+        const p = world.connect(id, player.name, { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt });
+        if (!p) return ws.close(4004, 'All eight bunks are occupied');
+        p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
+        this.clients.get(id)?.close(4002, 'Playing in another tab');
+        this.clients.set(id, ws);
+        ws.auth = a;
+        ws.alive = true;
+        ws.on('pong', () => (ws.alive = true));
+        let messages = 0,
+          second = 0;
+        ws.on('message', (buf) => {
+          if (this.clients.get(id) !== ws || world.players[id] !== p) return;
+          if (second !== Math.floor(world.t)) {
+            second = Math.floor(world.t);
+            messages = 0;
+          }
+          if (++messages > 65) return;
+          let msg;
+          try {
+            msg = JSON.parse(String(buf));
+          } catch {
+            return;
+          }
+          try {
+            world.action(p, msg);
+          } catch (e) {
+            console.error('Expedition action failed', e);
+            ws.close(1011, 'Action interrupted. Rejoin to check your pack.');
+          }
+        });
+        ws.on('close', () => {
+          if (this.clients.get(id) !== ws) return;
+          this.clients.delete(id);
+          world.disconnect(id); // next protected tick flushes the dirty checkpoint
+        });
+        if (!this.timer) this.timer = setInterval(() => this.tick(), 50);
+      } catch (e) {
+        console.error('Shaft 13 admission failed', e);
+        ws.close(1011, 'Could not enter the valley');
+      }
+    });
+  }
+  tick() {
+    const world = this.world;
+    try {
+      world.step();
+      if (world.dirty || world.frame % 100 === 0) this.save();
+      for (const [id, ws] of this.clients) {
+        if (ws.readyState !== 1) continue;
+        if (!world.players[id]) {
+          ws.close(4001, 'Back to the office');
+          continue;
+        }
+        if (world.frame % 100 === 0) {
+          if (!ws.alive || !this.valid(ws.auth)) {
+            ws.terminate();
+            continue;
+          }
+          ws.alive = false;
+          ws.ping();
+        }
+        if (world.frame % 2 === 0 && ws.bufferedAmount < 65536)
+          ws.send(JSON.stringify(world.snapshot(world.players[id])));
+      }
+      if (!this.clients.size && !Object.values(world.players).some((p) => world.active(p))) {
+        clearInterval(this.timer);
+        this.timer = null;
+        this.save();
+      }
+    } catch (e) {
+      clearInterval(this.timer);
+      this.timer = null;
+      console.error('Expedition checkpoint failed', e);
+      for (const ws of this.clients.values()) ws.close(1011, 'Expedition paused');
+    }
+  }
+  close() {
+    clearInterval(this.timer);
+    for (const ws of this.server.clients) ws.terminate();
+    this.clients.clear();
+    this.server.close();
+    if (this.open && (this.gate.public || this.world.dirty || this.world.online.size)) {
+      for (const id of [...this.world.online]) this.world.disconnect(id);
+      try {
+        this.save();
+      } catch (e) {
+        console.error('Could not save the valley during shutdown', e);
+      }
+    }
+  }
+}

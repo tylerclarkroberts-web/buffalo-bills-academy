@@ -33,5 +33,5 @@ export default defineConfig({
   root: 'client',
   plugins: [react(), precompress()],
   build: { outDir: '../dist', emptyOutDir: true, chunkSizeWarningLimit: 700 },
-  server: { proxy: { '/api': 'http://localhost:3000' } },
+  server: { proxy: { '/api': { target: 'http://localhost:3000', ws: true } } },
 });

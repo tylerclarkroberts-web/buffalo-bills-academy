@@ -260,6 +260,19 @@ function aim(S, by, move, attacks, globalTurn = S.turn, opts = {}) {
   if (s.t === 'myrmeleon' && target.attacks >= 3) acc += TRAIT.pit;
   if (s.t === 'isotelus') acc += TRAIT.calcite;
   if (target.t === 'chimerarachne') acc -= TRAIT.flagellum;
+  if (target.t === 'hallucinochrysa' && !target.damaged) acc -= TRAIT.debris;
+  if (s.t === 'darwinylus' && s.landed > 0) acc += TRAIT.pollen;
+  if (target.t === 'kalligramma' && S.hp[foe] > S.maxHp[foe] / 2) acc -= TRAIT.eyespots;
+  if (s.t === 'opabinia') acc += TRAIT.fiveEyes;
+  if (target.t === 'secondhand' && attacks % 3 === 0) acc -= TRAIT.rewind;
+  if (s.t === 'mazothairos' && S.hp[by] > S.maxHp[by] / 2) acc += TRAIT.soar;
+  if (target.t === 'eophyllium' && !target.damaged) acc -= TRAIT.leaf;
+  if (s.t === 'cascoplecia') acc += TRAIT.perch;
+  if (target.t === 'aethiocarenus' && S.hp[foe] < S.maxHp[foe] / 2) acc -= TRAIT.swivel;
+  if (s.t === 'jeholopsyche' && S.hp[foe] < S.maxHp[foe] / 2) acc += TRAIT.straw;
+  if (target.t === 'marrella' && attacks % 2 === 0) acc -= TRAIT.paddleTurn;
+  if (s.t === 'mongolarachne' && target.attacks >= 2) acc += TRAIT.silk;
+  if (target.t === 'rhyniella') acc -= TRAIT.spring;
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
   return ((attacks === 1 && has(s, 'whistle')) || ball(s, ownTurn)) ? 1 : Math.max(0.55, Math.min(1, acc));
 }
@@ -322,6 +335,17 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   if (s.t === 'pulmonoscorpius' && target.venom) mult *= 1 + TRAIT.daylight;
   if (target.t === 'hallucigenia' && theirs > 0.5) mult *= 1 - TRAIT.coneSpines;
   if (s.t === 'anomalocaris' && !(target.guard > 0)) mult *= 1 + TRAIT.radiodont;
+  if (s.t === 'ceratomyrmex' && s.landed === 0) mult *= 1 + TRAIT.hornTrap;
+  if (target.t === 'callichimaera' && theirs < 0.5) mult *= 1 - TRAIT.paddle;
+  if (s.t === 'uniontick' && theirs < 0.5) mult *= 1 + TRAIT.dues;
+  if (target.t === 'euphoberia' && theirs > 0.5) mult *= 1 - TRAIT.fork;
+  if (s.t === 'archaboilus' && s.landed > 0) mult *= 1 + TRAIT.pitch;
+  if (s.t === 'mesophyletis' && target.guard > 0) mult *= 1 + TRAIT.bore;
+  if (target.t === 'wiwaxia' && !target.damaged) mult *= 1 - TRAIT.tiles;
+  if (s.t === 'aegirocassis' && mine < 0.5) mult *= 1 + TRAIT.fins;
+  if (s.t === 'tokummia' && !(target.guard > 0)) mult *= 1 + TRAIT.catch;
+  if (s.t === 'gigatitan' && !s.landed) mult *= 1 + TRAIT.vise;
+  if (s.t === 'mazoscolopendra' && target.venom) mult *= 1 + TRAIT.sweep;
   if (target.t === 'dasymutilla' && s.venom) mult *= 1 - TRAIT.pain;
   if (s.t === 'colobopsis') mult *= 1 - TRAIT.minor;
   if (target.t === 'ampulex' && target.landed >= 2) mult *= 1 - TRAIT.sting * (s.t === 'gromphadorhina' ? 2 : 1);

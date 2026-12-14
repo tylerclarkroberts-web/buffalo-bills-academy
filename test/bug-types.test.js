@@ -4,8 +4,81 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { simulateBout, startBout, stepBout, odds } from '../server/engine/bout.js';
 import { ROSTER } from '../server/engine/creatures.js';
-import { TYPES, WHY, LIVE_TYPES, MODERN_TYPES, ANCIENT_TYPES, BOUNTY_TYPES, EXTINCT_IDS, isExtinct, RARITY, EDGE, typeOf, rarityOf, edge, weakTo, typeEdge, moveTypeEdge, matchupTag } from '../server/engine/bug-types.js';
+import { TYPES, WHY, LIVE_TYPES, MODERN_TYPES, ANCIENT_TYPES, BOUNTY_TYPES, EXTINCT_IDS, isExtinct, isValleySpecies, fossilKindOf, RARITY, EDGE, typeOf, rarityOf, edge, weakTo, typeEdge, moveTypeEdge, matchupTag } from '../server/engine/bug-types.js';
 import { TRAIT, traitFor, LATE_BLOOM_BONUS, combatStats, effectiveStats, statTotal, RARITY_POWER_BONUS } from '../server/engine/bug-combat.js';
+import { factCard } from '../server/engine/bug-facts.js';
+import { species as fieldGuide } from '../server/valley/catalog.js';
+
+test('the field guide and Barn agree on thirty-one extinct species and two time anomalies', () => {
+  const valley = ROSTER.filter(b => isValleySpecies(b.id));
+  assert.deepEqual(valley.map(b => b.id).sort(), Object.keys(fieldGuide).sort());
+  assert.equal(valley.length, 33);
+  assert.deepEqual(valley.filter(b => !isExtinct(b.id)).map(b => b.id), ['secondhand', 'uniontick']);
+  for (const { id, sources } of valley) {
+    assert.equal(rarityOf(id), 3);
+    assert.ok(ANCIENT_TYPES.includes(typeOf(id)));
+    assert.equal(!!fossilKindOf(id), EXTINCT_IDS.includes(id), 'only the original nine have old fossil saves');
+    if (!EXTINCT_IDS.includes(id)) assert.equal(statTotal(effectiveStats(id)), 17);
+    const card = factCard(id, { evo: 1 });
+    assert.equal(card.kind, isExtinct(id) ? 'science' : 'lore');
+    if (isExtinct(id)) assert.ok(sources.some(s => s.startsWith('https://')), id);
+    assert.ok(card.lore.some(line => line.key === 'stage2'), id);
+  }
+});
+
+test('field species keep their own passive traits when fighting in the Barn', () => {
+  const fighter = species => ({ species, name: species, level: 10, mood: 60 });
+  const open = (a, b) => startBout(fighter(a), fighter(b), 'valley traits');
+  const basic = s => odds(s, 0).basic;
+  const wound = s => { s.hp[1] = Math.floor(s.maxHp[1] / 3); s.side[1].damaged = true; };
+  for (const id of ['hallucinochrysa', 'kalligramma']) {
+    const fight = open('lamprima', id), before = basic(fight).hit;
+    wound(fight);
+    assert.ok(basic(fight).hit > before, id);
+  }
+  const tick = open('uniontick', 'lamprima'), full = basic(tick).dmg[1];
+  wound(tick);
+  assert.ok(basic(tick).dmg[1] > full);
+  const crab = open('opabinia', 'callichimaera'), first = basic(crab).dmg[1];
+  wound(crab);
+  assert.ok(basic(crab).dmg[1] < first);
+  const clock = open('lamprima', 'secondhand'), start = basic(clock).hit;
+  clock.side[0].attacks = 2;
+  assert.ok(basic(clock).hit < start);
+  clock.side[0].attacks++;
+  assert.equal(basic(clock).hit, start);
+  const beetle = open('darwinylus', 'lamprima'), opening = basic(beetle).hit;
+  beetle.side[0].landed++;
+  assert.ok(basic(beetle).hit > opening);
+  const ant = open('ceratomyrmex', 'lamprima'), clamp = basic(ant).dmg[1];
+  ant.side[0].landed++;
+  assert.ok(basic(ant).dmg[1] < clamp);
+  const scout = open('opabinia', 'lamprima'), sight = odds(scout, 0).technique.hit;
+  scout.side[0].t = null;
+  assert.ok(odds(scout, 0).technique.hit < sight);
+
+  // Match an active trait against the same side with only its trait removed.
+  // Using the technique avoids an accuracy cap on the fastest small fliers.
+  const active = [
+    ['euphoberia', 'guard'], ['mazothairos', 'aim'], ['eophyllium', 'evade'],
+    ['archaboilus', 'power', s => s.side[0].landed++], ['cascoplecia', 'aim'],
+    ['aethiocarenus', 'evade', wound], ['mesophyletis', 'power', s => { s.side[1].guard = 0.5; }],
+    ['jeholopsyche', 'aim', wound], ['marrella', 'evade', s => s.side[0].attacks++],
+    ['wiwaxia', 'guard'], ['aegirocassis', 'power', s => { s.hp[0] = 1; }],
+    ['tokummia', 'power'], ['mongolarachne', 'aim', s => { s.side[1].attacks = 2; }],
+    ['gigatitan', 'power'], ['mazoscolopendra', 'power', s => { s.side[1].venom = 2; }], ['rhyniella', 'evade'],
+  ];
+  for (const [id, effect, prepare] of active) {
+    const defending = effect === 'guard' || effect === 'evade';
+    const fight = defending ? open('lamprima', id) : open(id, effect === 'aim' ? 'rhyniella' : 'lamprima');
+    prepare?.(fight);
+    const value = () => effect === 'aim' ? odds(fight, 0).technique.hit
+      : effect === 'evade' ? basic(fight).hit : basic(fight).dmg[1];
+    const withTrait = value();
+    fight.side[defending ? 1 : 0].t = null;
+    assert.ok(defending ? withTrait < value() : withTrait > value(), id);
+  }
+});
 
 test('the chart: nothing beats itself or its own beater, every pairing has its reason, and every type beats four and loses to four', () => {
   const keys = Object.keys(TYPES), pairs = keys.flatMap((a) => TYPES[a].beats.map((b) => `${a}>${b}`));
@@ -49,6 +122,11 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
     'pheropsophus', 'brevisana', 'halobates', 'phloeodes', 'arachnocampa', 'peruphasma', 'ampulex', 'colobopsis', 'menacanthus',
     'arthropleura', 'isotelus', 'titanomyrma', 'pseudopulex', 'jaekelopterus', 'pulmonoscorpius',
     'hallucigenia', 'chimerarachne', 'anomalocaris',
+    'hallucinochrysa', 'darwinylus', 'ceratomyrmex', 'kalligramma', 'opabinia', 'callichimaera', 'secondhand', 'uniontick',
+    'euphoberia', 'mazothairos', 'eophyllium', 'archaboilus',
+    'cascoplecia', 'aethiocarenus', 'mesophyletis', 'jeholopsyche',
+    'marrella', 'wiwaxia', 'aegirocassis', 'tokummia',
+    'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
   ]);
   assert.equal(EXTINCT_IDS.length, 9);
   for (const id of EXTINCT_IDS) {

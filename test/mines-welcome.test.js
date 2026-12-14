@@ -4,9 +4,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
+import { CHAMBER, PLATFORM, WALK, marker, story, track } from '../client/src/mines/earlyShift.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+
+test('the Early Shift track descends to the flat bridge, with a 45–60 second approach to the clock', () => {
+  assert.ok((PLATFORM - 2) / WALK >= 45 && PLATFORM / WALK <= 60);
+  assert.equal(marker(0), 0);
+  assert.equal(marker(PLATFORM), story.length - 1);
+  for (let d = 1; d <= PLATFORM; d++) {
+    const a = track(d - 1), b = track(d);
+    assert.equal(b.z, -d);
+    assert.ok(Math.abs(a.x - b.x) < .5 && Math.abs(a.yaw - b.yaw) < .09);
+    assert.ok(d <= CHAMBER ? b.y < a.y : b.y === 0 && b.x === 0);
+  }
+});
 
 test('the mines intro is a no-scroll flex page with CLOCK IN above the brief', () => {
   const jsx = read('client/src/mines/Mines.jsx');

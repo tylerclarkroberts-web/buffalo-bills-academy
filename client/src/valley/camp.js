@@ -1,0 +1,379 @@
+import * as T from 'three';
+import { height, plots } from '../../../server/valley/land.js';
+import { Facets } from './facets.js';
+import { fern } from './landscape.js';
+
+const timber = 0x8c4826, oak = 0xc47c3f, iron = 0x364157, steel = 0x7892a2;
+const gold = 0xffaa26, ivory = 0xffecaa, ink = 0x272032, red = 0xbd312a, bright = 0x83fff0;
+const { sin, cos, PI } = Math, sides = [-1, 1];
+
+function clock(f, x, y, z, r, side) {
+  for (const [depth, size, tint] of [[0, 1.05, iron], [0.11, 1, gold], [0.16, 0.87, ivory]]) {
+    f.oval(x, y, z + side * depth, r * size, r * size, 0.12, tint, 24, 10);
+  }
+  for (let j = 0; j < 12; j++) {
+    const a = j * PI / 6;
+    f.box(x + sin(a) * r * 0.71, y + cos(a) * r * 0.71, z + side * 0.259, 0.066, 0.18 * r, 0.04, ink, -a);
+  }
+  for (const k of sides) f.rod([x, y, z + side * 0.31], [x + r * k * 0.51, y + r * (k === 1 ? 0.21 : 0.54), z + side * 0.31], 0.049, 0.027, k > 0 ? red : ink);
+}
+
+function pole(f, x, z, h) {
+  f.rod([x, -0.08, z], [x, h, z], 0.084, 0.057, timber);
+  f.box(x, h, z, 0.35, 0.53, 0.35, 0xffec81);
+  f.box(x, h - 0.29, z, 0.42, 0.09, 0.42, iron);
+  f.rod([x, h + 0.26, z], [x, h + 0.47, z], 0.36, 0.066, iron, 4);
+}
+
+function fence(f, x, z, w) {
+  for (const s of sides) {
+    f.box(x + w * s, 0.55, z, 0.19, 1.15, 0.2, timber);
+    f.box(x, 0.62 + s * 0.25, z, 2 * w, 0.16, 0.15, oak);
+  }
+}
+
+// A pair of work lights and the surveyor's abandoned luggage frame the first view.
+function platform(f) {
+  for (const s of sides) {
+    pole(f, s * 5.1, 2, 3.73);
+    fence(f, s * 7.3, 1.8, 1.86);
+    const x = s * 6.6;
+    f.box(x, 0.69, 4, 2.24, 1.38, 1.77, timber);
+    for (const side of sides) {
+      f.box(x + side * 0.91, 0.68, 4, 0.133, 1.45, 1.84, steel);
+      f.box(x, 0.69 + side * 0.55, 4.91, 2.28, 0.154, 0.081, oak);
+    }
+    f.box(x, 0.75, 4.93, 1.8, 0.16, 0.085, oak, s * 0.59);
+    for (let j = 0; j < 3; j++) {
+      const p = x + s * (2 + j * 0.27);
+      f.rod([p, 0, 4], [p + s * 0.78, 1.85 + j * 0.57, 4.11], 0.47, 0.064, j === 1 ? 0x32ced0 : 0x23a496, 5);
+    }
+    for (let j = 0; j < 7; j++) {
+      fern(f, 8, new T.Vector3(s * (5.12 + 3.7 * sin(j * 7) ** 2), 0, j * 1.42 - 1), 1.22 + 0.28 * cos(j));
+    }
+    // Old iron gantry. The inspector's missing boot is straight down the track.
+    const gx = s * 4.3;
+    f.box(gx, 3.86, -9, 0.47, 7.72, 0.53, iron);
+    f.rod([gx, 4.4, -9], [s * 1.67, 7.15, -9], 0.22, 0.22, timber);
+    for (let j = 0; j < 6; j++) f.box(gx, 0.55 + j * 0.61, -8.67, 0.54, 0.29, 0.16, gold, s * 0.23);
+    f.box(gx, 0.29, -9, 1.09, 0.58, 1.13, steel);
+    f.box(gx, 4.06, -8.61, 0.85, 0.83, 0.34, iron);
+    f.oval(gx, 4.06, -8.37, 0.32, 0.32, 0.16, bright);
+    for (let j = 0; j < 3; j++) {
+      const z = -6 - j * 6;
+      const h = 5.3 + j * 1.2;
+      const start = s * (10 + j * 1.74);
+      f.rod([start, -0.03, z], [start + s * 1.29, h, z], 0.34, 0.19, timber, 7);
+      fern(f, 18, new T.Vector3(start + s * 1.29, h, z), 4.68, 0x155b47, 0x72b63e);
+      fern(f, 11, new T.Vector3(start, 0, z), 2.16);
+    }
+  }
+  f.box(0, 7.31, -9, 9.77, 0.54, 0.79, iron);
+  f.box(0, 7.31, -8.55, 3.17, 1.78, 0.29, timber);
+  f.box(0, 7.31, -8.39, 2.93, 1.57, 0.08, 0x243439);
+  f.box(-0.62, 7.31, -8.3, 0.22, 1.22, 0.084, ivory);
+  f.box(-0.76, 7.76, -8.3, 0.39, 0.21, 0.081, ivory, 0.46);
+  f.box(0.75, 7.31, -8.3, 0.211, 1.22, 0.089, ivory);
+  for (let j = -1; j < 2; j++) f.box(0.43, 7.31 + j * 0.51, -8.3, 0.86, 0.19, 0.082, ivory);
+  for (let i = 0; i < 300; i++) {
+    const a = i * 2.4, r = 2.81 + 10 * (sin(i * 423.54) * 0.5 + 0.5);
+    f.oval(sin(a) * r, 0.009, cos(a) * r, 0.048 + (i % 8) * 0.02, 0.032, 0.081, [0xb7874e, 0xf5cd83, 0xcb9655][i % 3], 4, 3);
+  }
+}
+
+function elevator(f) {
+  f.box(0, 0.15, 0, 5.7, 0.3, 4.02, steel);
+  f.box(0, 2.65, 0.31, 4.96, 5.31, 0.28, iron);
+  f.box(0, 2.55, 0, 4.42, 4.45, 0.2, 0x0e6a77);
+  for (const s of sides) {
+    f.box(s * 2.46, 3.64, 0, 0.52, 7.28, 3.68, iron);
+    f.box(s * 2.46, 3.6, -1.85, 0.29, 7.18, 0.16, 0xe68723);
+    for (let j = 0; j < 5; j++) {
+      f.box(s * 2.46, 0.76 + j * 1.44, -1.96, 0.33, 0.32, 0.1, ink, 0.33);
+      f.box(s * 2.46, 1.4 + j * 1.44, -1.96, 0.32, 0.085, 0.14, steel);
+    }
+    for (let i = 0; i < 2; i++) {
+      const x = s * (1.41 + i * 0.36);
+      f.rod([x, 5, 0], [x, 10, 0], 0.09, 0.09, iron);
+    }
+  }
+  f.box(0, 5.26, 0, 5.69, 0.89, 3.84, timber);
+  f.box(0, 6.57, 0, 5.68, 0.34, 3.87, iron);
+  f.box(0, 9.86, 0, 4.4, 0.32, 1.28, iron);
+  for (const s of sides) {
+    f.rod([s * 2.44, 6.31, -1.33], [s * 1.62, 9.93, -0.4], 0.16, 0.16, steel);
+    f.rod([s * 2.44, 6.31, 1.33], [s * 1.62, 9.93, 0.4], 0.16, 0.16, steel);
+  }
+  clock(f, 0, 6.14, -2.09, 1.29, -1);
+  f.box(-2.45, 1.45, -2.14, 0.9, 1.26, 0.42, red);
+  f.box(-2.45, 1.64, -2.39, 0.71, 0.46, 0.11, ivory);
+  f.box(-2.45, 1.23, -2.39, 0.65, 0.11, 0.11, ink);
+  f.box(-2.45, 2.19, -2.13, 0.49, 0.51, 0.08, ivory);
+}
+
+function timeGate(f) {
+  for (let j = 0; j < 19; j++) {
+    const a = j * PI / 18;
+    const p = [cos(a) * 3.3, 1 + sin(a) * 3.3, 0];
+    f.box(...p, 0.96, 0.54, 1.11, j % 2 ? steel : iron, a);
+    f.box(p[0], p[1], 0.59, 0.47, 0.26, 0.18, j % 3 ? bright : gold, a);
+  }
+  for (const s of sides) f.box(3.31 * s, 0.45, 0, 1.41, 1.69, 1.39, iron);
+  clock(f, 0, 4.36, 0.57, 0.89, 1);
+}
+
+function tent(f) {
+  for (const s of sides) {
+    f.box(s * 0.91, 1.23, 0, 0.134, 3.08, 4.07, s === 1 ? 0xd28b3c : 0xeaab53, s * 0.66);
+    const a = new T.Vector3(s * 1.81, 0, 1.94), b = new T.Vector3(0, 2.44, 1.94);
+    f.tri(a, b, new T.Vector3(0, 0, 1.94), 0x522f2a);
+    f.tri(a, b, new T.Vector3(s * 1.06, 0, 2.24), 0xf1bf61);
+    f.rod([s * 1.8, 0, 2.23], [0, 2.44, 2.23], 0.064, 0.056, timber);
+    f.box(s * 0.92, 1.23, 1.51, 0.17, 3.13, 0.22, ivory, s * 0.66);
+  }
+  f.tri(new T.Vector3(-1.81, 0, -1.94), new T.Vector3(0, 2.44, -1.94), new T.Vector3(1.81, 0, -1.94), 0xe3a64c);
+  f.rod([0, 2.44, -2.37], [0, 2.44, 2.37], 0.081, 0.083, timber);
+}
+
+function prop(kind) {
+  const f = new Facets();
+  switch (kind) {
+    case 'portal': elevator(f); break;
+    case 'gate': timeGate(f); break;
+    case 'tent': tent(f); break;
+    case 'lamp': pole(f, 0, 0, 2.01); break;
+    case 'fern': fern(f, 12, new T.Vector3(), 0.91); break;
+    case 'fence': fence(f, 0, 0, 1.29); break;
+    case 'pen':
+      for (const s of sides) {
+        fence(f, 0, s * 1.65, 1.68);
+        for (const y of [0.39, 0.89]) f.box(s * 1.68, y, 0, 0.17, 0.15, 3.3, oak);
+      }
+      break;
+    case 'cabin':
+      for (let j = 0; j < 9; j++) f.box(0, 0.17 + j * 0.34, 0, 4.36, 0.33, 4.36, j % 2 ? timber : oak);
+      for (const s of sides) {
+        f.box(s * 1.19, 3.61, 0, 0.22, 3.22, 5.21, 0x52766e, s * 0.98);
+        f.box(s * 1.37, 1.7, 2.21, 0.87, 0.94, 0.099, ivory);
+        f.box(s * 1.37, 1.7, 2.29, 0.097, 1, 0.081, timber);
+      }
+      f.box(0, 1.19, 2.27, 1.21, 2.39, 0.12, iron);
+      f.box(1.22, 4, -0.41, 0.52, 1.76, 0.54, iron);
+      break;
+    case 'bench':
+    case 'chair': {
+      const w = kind === 'bench' ? 1.34 : 0.58;
+      for (const s of sides) {
+        for (const j of sides) f.box(s * (w - 0.14), 0.31, j * 0.36, 0.14, 0.61, 0.14, iron);
+        f.box(s * (w - 0.14), 1.14, -0.36, 0.14, 1.03, 0.14, iron);
+      }
+      f.box(0, 0.64, 0, w * 2, 0.19, 0.91, oak);
+      f.box(0, 1.33, -0.36, w * 2, 0.54, 0.16, oak);
+      break;
+    }
+    case 'dish':
+      f.rod([0, 0, 0], [0, 2.33, 0], 0.4, 0.16, iron);
+      f.rod([0, 2.26, 0], [0.42, 2.86, 0.5], 0.07, 1.32, steel, 12);
+      f.rod([0.42, 2.86, 0.5], [1.02, 3.65, 1.15], 0.082, 0.034, gold);
+      f.oval(1.02, 3.65, 1.15, 0.16, 0.16, 0.16, red);
+      break;
+    case 'photo':
+      f.box(0, 0.21, 0, 1.56, 0.32, 0.76, iron);
+      for (const s of sides) f.box(s * 0.88, 1.09, 0, 0.11, 2.14, 0.14, timber);
+      f.box(0, 2.11, 0, 1.94, 0.14, 0.16, oak);
+      for (const s of sides) f.box(0.57 * s, 1.9, 0, 0.036, 0.36, 0.035, gold);
+      f.box(0, 1.21, 0, 1.59, 1.16, 0.093, ivory);
+      f.box(0, 0.76, 0.057, 0.71, 0.063, 0.025, timber);
+      break;
+    case 'plate':
+    case 'jaw':
+      f.box(0, 0.25, 0, 1.58, 0.5, 1.04, iron);
+      f.box(0, 0.3, 0.54, 0.71, 0.21, 0.065, gold);
+      if (kind === 'plate') {
+        for (let j = 0; j < 4; j++) {
+          f.oval(0, 0.76 + j * 0.31, -0.11 * j, 0.81 - j * 0.064, 0.35, 0.26, j % 2 ? 0x42aa9c : 0x147880, 10, 5);
+          for (const s of sides) f.oval(s * 0.39, 0.74 + j * 0.31, 0.23 - 0.11 * j, 0.084, 0.082, 0.084, gold, 6, 3);
+        }
+      } else for (const s of sides) {
+        f.rod([s * 0.34, 0.52, 0], [s * 0.74, 1.46, 0], 0.22, 0.16, 0xad5728);
+        f.rod([s * 0.74, 1.46, 0], [s * 0.16, 2.15, 0.13], 0.164, 0, ivory);
+        f.rod([s * 0.59, 1.16, 0], [s * 0.18, 1.44, 0.1], 0.11, 0, ivory);
+      }
+      break;
+    case 'trophy':
+      f.box(0, 0.41, 0, 1.13, 0.85, 1.13, iron);
+      f.rod([0, 0.79, 0], [0, 1.91, 0], 0.14, 0.56, gold, 10);
+      for (const s of sides) f.oval(0.52 * s, 1.62, 0, 0.25, 0.33, 0.087, gold);
+      break;
+    case 'relic':
+      f.box(0, 1.22, 0, 1.71, 2.44, 0.91, 0x97512d, 0.25);
+      clock(f, -0.04, 1.42, 0.52, 0.76, 1);
+      break;
+    case 'card':
+      f.box(0, 0.62, 0, 0.23, 1.27, 0.23, timber);
+      f.box(0, 1.47, 0, 0.83, 1.21, 0.061, ivory);
+      for (let i = 0; i < 5; i++) f.box(0, 1.28 + i * 0.14, 0, 0.66, 0.052, 0.082, i === 4 ? red : iron);
+      break;
+    case 'wood':
+      for (const [x, y] of [[-0.23, 0.26], [0.23, 0.26], [0, 0.67]]) {
+        f.rod([x, y, -0.68], [x, y, 0.68], 0.23, 0.23, timber, 7);
+        f.rod([x, y, 0.68], [x, y, 0.69], 0.18, 0.18, 0xffc177, 7);
+      }
+      break;
+    case 'scrap':
+      f.box(0, 0.34, 0, 1.19, 0.66, 0.68, 0xa85531, 0.24);
+      for (const s of sides) f.rod([s * 0.25, 0.54, 0], [s * 0.39, 0.96, -0.1], 0.16, 0.17, steel, 6);
+      break;
+    case 'stone':
+      for (const s of sides) f.oval(s * 0.29, 0.26, 0, 0.46, s < 0 ? 0.68 : 0.38, 0.55, 0xbccacc, 6, 4);
+      break;
+    case 'sign':
+      // A shed shell and a surveyor’s pennant.
+      f.rod([0, 0, 0], [0, 1.92, 0], 0.05, 0.032, timber, 6);
+      for (let i = 0; i < 3; i++) f.box(0.33 - i * 0.065, 1.75 - i * 0.13, 0, 0.65 - i * 0.13, 0.15, 0.05, 0xffc538);
+      for (const s of sides) for (let j = -1; j <= 1; j++)
+        f.oval(s * 0.22, 0.21, j * 0.29, 0.23, 0.18, 0.22, j ? 0xd3933d : ivory, 6, 4);
+      break;
+    case 'track':
+      for (let i = 0; i < 5; i++) f.oval(sin(i * 2.4) * 0.53, 0.21, cos(i * 2.4) * 0.53, 0.11, 0.069, 0.18, bright);
+      break;
+    case 'resin':
+      for (let i = -1; i <= 1; i++) f.rod([i * 0.2, 0.01, 0], [i * 0.51, 1.43 - i * i * 0.5, 0.04], 0.29, 0, i ? 0xf38520 : 0xffcd36, 6);
+      break;
+  }
+  return f.geometry();
+}
+
+export function makeCamp(scene) {
+  const models = new Map(), material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  const preview = new T.MeshBasicMaterial({ color: 0x7cfff1, transparent: true, opacity: 0.54 });
+  const objects = new Map();
+  const postcard = new T.PlaneGeometry(1.41, 0.88);
+  const image = new T.MeshBasicMaterial({ side: T.DoubleSide });
+  let snapshot = null;
+  const set = (key, kind, x, z, yaw, ghost = false) => {
+    let item = objects.get(key);
+    if (!models.has(kind)) models.set(kind, prop(kind));
+    if (!item) {
+      const mesh = new T.Mesh(models.get(kind), ghost ? preview : material);
+      objects.set(key, item = { mesh });
+      scene.add(mesh);
+    }
+    item.mesh.geometry = models.get(kind);
+    if (kind === 'photo' && !item.print) {
+      item.print = new T.Mesh(postcard, image);
+      item.print.position.set(0, 1.29, 0.061);
+      item.mesh.add(item.print);
+    }
+    if (item.print) item.print.visible = kind === 'photo';
+    item.mesh.position.set(x, Math.max(0, height(x, z)), z);
+    item.mesh.rotation.y = PI - (yaw || 0);
+    item.keep = true;
+    return item;
+  };
+  const hub = new T.Group(), f = new Facets();
+  scene.add(hub);
+  hub.position.y = 1.45;
+  platform(f);
+  const safe = new T.Mesh(new T.RingGeometry(67.79, 68, 196).rotateX(-PI / 2),
+    new T.MeshBasicMaterial({ color: 0xffcc47, transparent: true, opacity: 0.88 }));
+  safe.position.y = 0.071;
+  hub.add(safe);
+  for (let i = 0; i < 8; i++) {
+    const a = (i + 0.5) * PI / 4, x = sin(a) * 19, z = cos(a) * 19;
+    pole(f, x, z, 3.72);
+    const next = a + PI / 4, endX = sin(next) * 19, endZ = cos(next) * 19;
+    const path = (t) => new T.Vector3(x + t * (endX - x), 3.85 - 0.56 * sin(t * PI), z + t * (endZ - z));
+    for (let k = 0; k < 13; k++) {
+      // Tie the pennants to the uprights instead of stringing them through the lift.
+      if (i === 7 && k >= 4 && k <= 8) continue;
+      const p = path(k / 13), q = path((k + 1) / 13);
+      f.rod(p.toArray(), q.toArray(), 0.026, 0.026, timber, 3);
+      if (k % 2) f.tri(p, q, path((k + 0.5) / 13).add(new T.Vector3(0, -0.64, 0)), [gold, red, 0x16b9af][k % 3]);
+    }
+    for (let j = 0; j < 4; j++) {
+      const dx = sin(a + 0.035 * (j - 1.5)), dz = cos(a + 0.035 * (j - 1.5));
+      fern(f, 8, new T.Vector3(dx * 21, 0, dz * 21), 1.72);
+    }
+  }
+  for (const p of plots) {
+    fence(f, p.x - 6, p.z - 10, 3.2);
+    fence(f, p.x + 6, p.z - 10, 3.2);
+    pole(f, p.x - 9, p.z - 9, 2.51);
+  }
+  // Survey tram rails vanish through the camp and stop at the reversed time clock.
+  for (const s of sides) f.box(s * 1.14, 0.053, -25, 0.1, 0.074, 81, steel);
+  for (let i = 0; i < 46; i++) f.box(0, 0.012, 15 - i * 1.77, 2.86, 0.062, 0.25, timber);
+  hub.add(new T.Mesh(f.geometry(), material));
+  const disc = new T.Mesh(new T.CircleGeometry(2.11, 48), new T.MeshBasicMaterial({ color: 0x2ee8e4, transparent: true, opacity: 0.52 }));
+  disc.position.set(0, 2.52, 17.63);
+  disc.rotation.y = PI;
+  hub.add(disc);
+  const loops = [];
+  for (let j = 0; j < 4; j++) {
+    const ring = new T.Mesh(new T.RingGeometry(1.92, 2, 64, 1, j * PI * 0.5, 4.91),
+      new T.MeshBasicMaterial({ color: j % 2 ? 0xd3fff8 : 0x26e0f8, side: T.DoubleSide }));
+    ring.position.set(0, 2.52, 17.53 - j * 0.14);
+    loops.push(ring);
+    hub.add(ring);
+  }
+  return {
+    update(s, me, draft, t) {
+      hub.visible = Math.hypot(me.x, me.z) < 174;
+      if (hub.visible) {
+        set('hub', 'portal', 0, 18, PI);
+        loops.forEach((loop, j) => {
+          loop.rotation.z = t * (j % 2 ? 1 : -1);
+          loop.scale.setScalar(0.42 + 0.18 * j + sin(t * 2 + j) * 0.049);
+        });
+      }
+      for (const o of s.plots) for (const [i, piece] of o.layout.entries()) {
+        set('plot:' + o.id + ':' + i, piece.kind, piece.x, piece.z, piece.yaw);
+      }
+      for (const n of s.nodes) {
+        if (Math.hypot(n.x - me.x, n.z - me.z) > (n.kind === 'gate' ? 111 : 71)) continue;
+        set('node:' + n.id, n.kind, n.x, n.z, n.kind === 'gate' ? PI : n.kind === 'chair' ? -PI / 4 : n.x);
+      }
+      if (draft) set('draft', draft.kind, draft.x, draft.z, draft.yaw, true);
+      for (const [key, item] of objects) {
+        if (!item.keep) {
+          item.mesh.removeFromParent();
+          objects.delete(key);
+        } else item.keep = false;
+      }
+    },
+    // One in-world postcard from the overlook. No screen capture, upload or player media.
+    exposePostcard(renderer) {
+      if (snapshot || !hub.visible || !models.has('photo')) return;
+      const camera = new T.PerspectiveCamera(47, 1.6, 0.1, 620);
+      camera.position.set(-8, 9, 19);
+      camera.lookAt(1, 3.17, -6);
+      const hidden = [];
+      scene.traverse(o => {
+        if ((o.isSkinnedMesh || o.material === image) && o.visible) {
+          hidden.push(o);
+          o.visible = false;
+        }
+      });
+      snapshot = new T.WebGLRenderTarget(256, 160);
+      const previous = renderer.getRenderTarget();
+      try {
+        renderer.setRenderTarget(snapshot);
+        renderer.render(scene, camera);
+        image.map = snapshot.texture;
+        image.needsUpdate = true;
+      } finally {
+        renderer.setRenderTarget(previous);
+        for (const o of hidden) o.visible = true;
+      }
+    },
+    dispose() {
+      snapshot?.dispose();
+      image.dispose();
+      postcard.dispose();
+      for (const item of objects.values()) item.mesh.removeFromParent();
+      for (const g of models.values()) g.dispose();
+      preview.dispose();
+    },
+  };
+}
