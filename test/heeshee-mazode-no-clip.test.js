@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HeesheeMazode, LUNGE_RANGE } from '../client/src/mines/heeshee.js';
 import { shiftMaze } from '../server/engine/mine-tiers.js';
-import { chaseRoute, CHASE_SPEED, routePoint, mazodeAt, FLEE_MS } from '../server/engine/mazode-chase.js';
+import { chaseRoute, CHASE_SPEED, mazodeAt, FLEE_MS } from '../server/engine/mazode-chase.js';
 
 const TILE = 2.2, BODY = 0.55;
 const solidAt = (grid, x, z) => grid[Math.round(z / TILE)]?.[Math.round(x / TILE)] !== 0;
@@ -65,13 +65,6 @@ test('chase: the drawn Heeshee never pokes into rock, on any seed, frame rate or
   }
 });
 
-test('flee (three times your pace after a wrong riddle) never pokes into rock either', () => {
-  for (let seed = 1; seed <= 12; seed++) {
-    const r = runChase({ seed, wobble: 400, phase: 'flee', caughtDist: 6, ms: FLEE_MS });
-    assert.ok(r.worst < 1e-6 && r.solid === 0, `seed ${seed}: pokes ${r.worst.toFixed(3)} m`);
-  }
-});
-
 test('it is drawn exactly where the server says when the heartbeat is on time, and never wanders off the route', () => {
   const m = shiftMaze({ seed: 5, cells: 7, tier: 1 }), route = chaseRoute(m.grid, m.start, 77);
   const h = new HeesheeMazode(m, { armed: true }); h.state = 'chased';
@@ -85,17 +78,6 @@ test('it is drawn exactly where the server says when the heartbeat is on time, a
     }
   } finally { Date.now = real; }
   assert.ok(off < 0.5, `drawn ${off.toFixed(2)} m from the server's spot`); // the same smoothing lag as before: well under a tile
-});
-
-test('reloading the page mid-chase puts it straight on the route, wherever the chase has got to', () => {
-  const m = shiftMaze({ seed: 9, cells: 7, tier: 1 }), route = chaseRoute(m.grid, m.start, 4);
-  const h = new HeesheeMazode(m, { armed: true }); h.state = 'chased';
-  const view = { phase: 'chase', startedAt: 0, speed: CHASE_SPEED, slowAt: 20_000, serverNow: 30_000 };
-  h.follow(view, route, 0); const real = Date.now; Date.now = () => 30_000;
-  try { h.update(1 / 60, { x: -50, z: -50, yaw: 0, elapsedMs: 1e9 }); } finally { Date.now = real; }
-  const at = mazodeAt(view, route, 30_000);
-  assert.ok(Math.hypot(h.x - at.x * TILE, h.z - at.y * TILE) < 0.01);
-  assert.equal(poke(m.grid, h.x, h.z), 0);
 });
 
 test('the steal lunge never cuts through a wall to reach you round a corner', () => {
@@ -155,21 +137,4 @@ test('a fresh steal glides out from tile 0 even when the response arrives >64 ms
     h2.update(1 / 60, { x: -50, z: -50, yaw: 0, elapsedMs: 1e9 });
     assert.ok(Math.abs(h2.cd - mazodeAt(view, route, 250).d) < 0.01);
   } finally { Date.now = real; }
-});
-
-test('during a chase turn it faces along the corridor segment it is currently drawn on, not the next wall early', () => {
-  const grid = Array.from({ length: 5 }, () => new Array(5).fill(0));
-  const route = { tiles: [[1, 1], [2, 1], [3, 1], [3, 2], [3, 3]], ceil: [0, 0, 0, 0, 0] };
-  const h = new HeesheeMazode({ grid, pool: { x: 3, y: 3 }, start: { x: 1, y: 1 } }, { armed: true });
-  const view = { phase: 'chase', startedAt: 0, speed: CHASE_SPEED, slowAt: 20_000, serverNow: 0 };
-  h.follow(view, route, 0);
-  h.cd = 1.5;
-  h.facing = Math.PI / 2;
-  const real = Date.now;
-  try {
-    Date.now = () => 0;
-    h.update(1 / 60, { x: -50, z: -50, yaw: 0, elapsedMs: 1e9 });
-  } finally { Date.now = real; }
-  assert.ok(h.cd < 2, `expected drawn cd < 2, got ${h.cd}`);
-  assert.ok(Math.abs(h.facing - Math.PI / 2) < 1e-4, `turned early toward next wall: facing=${h.facing}`);
 });

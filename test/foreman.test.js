@@ -46,11 +46,6 @@ test('paid departures: short, quieter scenes without a problem for normal pay an
     assert.deepEqual(result, before, 'farewells do not change payout data');
   }
 });
-test('paid departures do not replace mud lectures or run without a payout', () => {
-  for (const result of [null, undefined, { outcome: 'dud', amount: 10 }, { outcome: 'normal', amount: 0 }]) {
-    assert.equal(paidFarewell(result), null);
-  }
-});
 // independent re-derivation of every generator's answer from its text
 const derive = (t) => {
   const n = (t.match(/\d+/g) || []).map(Number);

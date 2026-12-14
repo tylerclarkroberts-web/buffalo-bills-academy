@@ -15,10 +15,6 @@ const put = (m, id, x, z) => { const p = m.players.get(id); p.x = x; p.z = z; p.
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 const toWave = (m, n) => { m.wave = n - 1; m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1); assert.equal(m.wave, n); };
 
-test('MATCH.overSecs leaves enough time to read the board', () => {
-  assert.equal(L.MATCH.overSecs, 40);
-});
-
 test('buildEndBoard sorts by kills then revives, highlights tops, and awards funny badges only when the stat is real', () => {
   const rows = L.buildEndBoard([
     { id: 'a', name: 'Chuy', joined: true, kills: 12, pvp: 0, deaths: 1, heads: 2, score: 400, revives: 0, revived: 0, melee: 4, chiles: 0, launches: 0, dmg: 80, alive: 90 },

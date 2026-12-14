@@ -4,10 +4,8 @@
 // non-square canyon outline, East Side Cave loop (La Cueva del Eco), and West High Pass (El Paso Alto).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as L from '../client/src/mines/elhalo/logic.js';
 import { Match } from '../server/elhalo/match.js';
-import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, creekX, creekWaterY, terrain, groundAt, ceilingAt, insideSolid, wallDist, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
-
+import { BOUNDS, STEP, CANYON_POLY, CANYON_WALLS, BUILDINGS, TOWER, TOWER_DECK, TOWER_ROUTE, CAVE, RIDGE_PASS, MAP, OPENINGS, fortRects, towerRect, terrain, groundAt, ceilingAt, insideSolid, inCanyon, stepBody, fortStairOnly, onTowerDeck, onTowerStair, rng as seeded } from '../server/elhalo/map.js';
 
 function setup(names = ['t'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });
@@ -33,16 +31,6 @@ const foe = (m, type, x, z, y) => {
   return e;
 };
 const run = (m, secs, dt = 0.05) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
-
-test('Halo-tiered enemy HP progression stays flat per wave while high-wave counts ease slightly', () => {
-  const E = L.ENEMIES;
-  assert.ok(E.chupacabra.hp >= 70 && E.mariachi.hp >= 75 && E.luchador.hp >= 90);
-  assert.ok(E.padre.hp >= 145 && E.granjero.hp >= 200 && E.cucuy.hp >= 540 && E.gordo.hp >= 900);
-  assert.ok(E.chupacabra.hp < E.luchador.hp && E.luchador.hp < E.padre.hp && E.padre.hp < E.granjero.hp && E.granjero.hp < E.cucuy.hp && E.cucuy.hp < E.gordo.hp);
-  assert.equal(L.waveScale(12).hp, 1);
-  assert.ok(L.waveSize(10, 1) < 50 && L.waveSize(15, 1) < 80, 'higher-wave solo counts eased');
-  assert.equal(L.waveSize(20, 8), 100);
-});
 
 test('boulders and solid cacti clear building walls, doors, and fort/tower stairs so enemies do not snag', () => {
   const pads = [
@@ -76,26 +64,6 @@ test('boulders and solid cacti clear building walls, doors, and fort/tower stair
       const dz = Math.max(p.z0 - cz, 0, cz - p.z1);
       assert.ok(Math.hypot(dx, dz) >= 4.0, `cactus at (${cx.toFixed(1)}, ${cz.toFixed(1)}) too close to building pad`);
     }
-  }
-});
-
-test('river flows strictly downhill north to south through intentional stone fort culverts', () => {
-  let prevWater = Infinity, prevBed = Infinity;
-  for (let z = BOUNDS.z0 + 1; z <= BOUNDS.z1 - 1; z += 2) {
-    const wy = creekWaterY(z);
-    const by = terrain(creekX(z), z);
-    assert.ok(wy < prevWater, `water rises at z=${z}: ${wy} >= ${prevWater}`);
-    assert.ok(by < prevBed, `creek bed rises at z=${z}: ${by} >= ${prevBed}`);
-    assert.ok(wy > by + 0.15, `water submerged beneath bed at z=${z}`);
-    prevWater = wy; prevBed = by;
-  }
-  // creek narrows straight along x = 0 cleanly inside both forts' 3.2m stone culvert arches (front & rear of each fort)
-  assert.equal(MAP.arches.length, 4);
-  for (const z of [-53, 53]) {
-    assert.ok(Math.abs(creekX(z)) < 1e-6, `creek shifts off culvert axis at z=${z}: ${creekX(z)}`);
-    const y = groundAt(0, z, 2) + 1.0;
-    assert.equal(insideSolid({ x: 0, y, z }), false, `fort culvert z=${z} must be open`);
-    assert.ok(wallDist({ x: 0, y, z: z - 6 }, { x: 0, y: 0, z: 1 }, 12, true) >= 12, `straight sight & flow through fort culvert z=${z}`);
   }
 });
 

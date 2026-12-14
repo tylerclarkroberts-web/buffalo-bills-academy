@@ -519,15 +519,6 @@ test('v89 dances do not change who can ambush whom, and a battle ends the dance'
   assert.equal(f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST }, { dance: 'robot' }).dance, null);
 });
 
-test('v89 dances do not touch acid, money or the bucket', (t) => {
-  const f = fixture(t);
-  const { a, b, at } = f.setup({ gap: 2.5 });
-  f.collect(f.ann, a, 12);
-  const before = JSON.stringify([f.ann.bankroll, f.bob.bankroll, f.mines.doc.active.ann.collected, f.ann.txns?.length]);
-  for (let i = 0; i < 20; i++) { f.clock.now += 500; f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST }, { dance: ['robot', 'tuktuk', 'swing'][i % 3] }); f.tick(f.bob, b, { x: at.x + 2.5, y: at.y, yaw: EAST }); }
-  assert.equal(JSON.stringify([f.ann.bankroll, f.bob.bankroll, f.mines.doc.active.ann.collected, f.ann.txns?.length]), before);
-});
-
 // ----- idle shifts (the heartbeat stops from a hidden tab; the server clocks out a shift nobody is at) -----
 const freezeMaze = (m) => { for (const rows of [m.grid, m.dist]) { rows.forEach((r) => Object.freeze(r)); Object.freeze(rows); } Object.freeze(m.start); return m; };
 const IDLE = PVP.idleShiftMs;

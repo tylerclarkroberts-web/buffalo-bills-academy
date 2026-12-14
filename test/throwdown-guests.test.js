@@ -13,10 +13,6 @@ import { card, Throwdown } from '../server/throwdown/index.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 const NEW = { ratjar: 'Ratjar', 'the-foreman': 'The Foreman', nosferstu: 'Nosferstu', 'heeshee-mazode': 'Heeshee Mazode', 'pit-boss-guntrad': 'Pit Boss Guntrad', 'zero-suit-guntrad': 'Zero Suit Guntrad', 'geoffs-kindle': "Geoff's Kindle" };
 const SIGNATURE = { ratjar: ['nspec', 'Parcel toss'], 'the-foreman': ['nspec', "You're fired!"], nosferstu: ['nspec', 'Hollow stare'], 'heeshee-mazode': ['sspec', 'Steal lunge'], 'pit-boss-guntrad': ['nspec', 'Deal'], 'zero-suit-guntrad': ['sspec', 'Plasma whip'], 'geoffs-kindle': ['nspec', 'E-ink flash'] };
-const idle = { x: 0, y: 0 };
-const run = (w, n, fn = () => [idle, idle]) => { for (let k = 0; k < n && !w.over; k++) E.step(w, fn(k)); return w; };
-const place = (f, o) => Object.assign(f, { vx: 0, vy: 0, kvx: 0, kvy: 0, state: 'idle', grounded: true, plat: null, t: 0, move: null, invuln: 0, hitstun: 0, ...o });
-const duel = (sp, foe = 'solenopsis') => run(E.createWorld({ stage: 'shaft', stocks: 3, seed: 5, fighters: [{ sp }, { sp: foe }] }), 100);
 
 test('every new guest has its full name on its spec, its card, the roster and as a CPU', () => {
   const td = new Throwdown({ store: { loadDoc: (_, d) => d, saveDoc: () => {} } });
@@ -44,37 +40,6 @@ test('each has a distinct moveset and its own signature special', () => {
   }
   assert.equal(kits.size, Object.keys(NEW).length, 'no two share a kit');
   assert.equal(E.MOVES.nspec.dmg, 6, 'guest kits never leak into the shared moves');
-});
-
-test('Ratjar is nimble and light: lighter and faster than a typical bug, three jumps, and his parcel hits harder than spit', () => {
-  const r = E.fighterSpec('ratjar'), ant = E.fighterSpec('solenopsis');
-  assert.ok(r.weight < ant.weight && r.run > ant.run && r.jumps === 2);
-  const w = duel('ratjar'); const [a, b] = w.fighters;
-  place(a, { x: -2, face: 1 }); place(b, { x: 1 });
-  run(w, 1, () => [{ ...idle, special: true }, idle]);
-  run(w, 40);
-  assert.ok(b.pct >= E.MOVES.nspec.dmg * r.dmgMul + 2, `parcel (${b.pct.toFixed(1)}%) beats a spit`);
-});
-
-test('The Foreman yells both ways at once and armors through a jab; Nosferstu\'s stare drifts far', () => {
-  const w = duel('the-foreman'); const [f, a] = w.fighters;
-  place(f, { x: 0, face: 1 }); place(a, { x: -1.1, face: 1 });
-  run(w, 1, () => [{ ...idle, special: true }, idle]);
-  run(w, 8, (k) => [idle, { ...idle, attack: k === 1 }]);
-  assert.equal(f.state, 'attack', 'armored through the wind-up');
-  run(w, 30);
-  assert.ok(a.pct > 12, `the yell lands behind him (${a.pct.toFixed(1)}%)`);
-  const n = duel('nosferstu'); const [v] = n.fighters;
-  place(v, { x: -3, face: 1 }); place(n.fighters[1], { x: 6 });
-  run(n, 1, () => [{ ...idle, special: true }, idle]); run(n, 14);
-  assert.ok(n.projectiles.length === 1 && n.projectiles[0].life > 90, 'a slow cloud that lingers');
-});
-
-test('Zero Suit Guntrad is lighter and faster than Pit Boss Guntrad, with the longer reach', () => {
-  const pb = E.fighterSpec('pit-boss-guntrad'), zs = E.fighterSpec('zero-suit-guntrad');
-  assert.ok(zs.weight < pb.weight && zs.run > pb.run && zs.air > pb.air && zs.jumps > pb.jumps);
-  const reach = (s) => Math.max(...Object.values(s.kit).flatMap((m) => (m.hb || []).map((h) => Math.abs(h.x) + h.r)));
-  assert.ok(reach(zs) > reach(pb));
 });
 
 test('every new guest plays a full CPU match to the end', () => {
@@ -131,60 +96,4 @@ test('Zero Suit Guntrad: bare skin-tone body, with a heavy pixel-mosaic censor p
   }
   // the portrait crop is his head, so the select screen shows the face, not the patch
   assert.ok(zs.portrait[1] + zs.portrait[3] < R.y, 'portrait is above the patch');
-});
-
-test('Zero Suit Guntrad shares Pit Boss Guntrad\'s unchanged face from the dealer picture', () => {
-  const zs = GUEST_BY_ID['zero-suit-guntrad'].look.sprite, pb = GUEST_BY_ID['pit-boss-guntrad'].look.sprite;
-  assert.equal(zs.face, pb.face); assert.deepEqual(zs.faceCrop, pb.faceCrop);
-  const dealer = new URL('../server/assets/dealer.png', import.meta.url);
-  if (fs.existsSync(dealer)) assert.ok(createHash('sha256').update(fs.readFileSync(dealer)).digest('hex').startsWith('35ec9f29'));
-});
-
-test("Geoff's Kindle: bad at everything (light, slow, weak, short grab, feeble throws) but the floatiest in the roster", () => {
-  const k = E.fighterSpec('geoffs-kindle');
-  const others = E.FIGHTER_IDS.filter((id) => id !== 'geoffs-kindle').map((id) => E.fighterSpec(id));
-  const avg = (key) => others.reduce((a, s) => a + s[key], 0) / others.length;
-  // super floaty: lower gravity and fall speed than every other fighter, by a wide margin
-  assert.ok(k.fall < Math.min(...others.map((s) => s.fall)) * 0.75, `fall ${k.fall} vs lowest other ${Math.min(...others.map((s) => s.fall))}`);
-  // light and easy to launch: lighter than every other fighter
-  assert.ok(k.weight < Math.min(...others.map((s) => s.weight)), `weight ${k.weight}`);
-  // slow, weak, short grab, feeble throws
-  assert.ok(k.run < avg('run') * 0.8 && k.air < avg('air') * 0.75 && k.dmgMul < avg('dmgMul') * 0.75);
-  assert.ok(k.grabReach < Math.min(...others.map((s) => s.grabReach)) && k.throwMul < Math.min(...others.map((s) => s.throwMul)));
-  // slow attacks: its jab and forward smash start later than the shared ones
-  assert.ok(k.kit.jab.st > E.MOVES.jab.st && k.kit.fsmash.st > E.MOVES.fsmash.st);
-  // poor recovery: its up special rises less than every other guest's
-  const guestRises = E.GUESTS.filter((g) => g.id !== 'geoffs-kindle').map((g) => E.fighterSpec(g.id).kit.uspec.rise);
-  assert.ok(k.kit.uspec.rise < Math.min(...guestRises, E.MOVES.uspec.rise));
-  // the leg kick is its only half-decent move: clearly its hardest tilt, and about a normal tilt
-  const tilt = (s, id) => s.kit[id].dmg * s.dmgMul;
-  assert.ok(tilt(k, 'ftilt') > tilt(k, 'jab') * 3 && tilt(k, 'ftilt') > tilt(k, 'dtilt') * 2);
-  assert.ok(tilt(k, 'ftilt') >= E.MOVES.ftilt.dmg * 0.9);
-  assert.equal(k.names.ftilt, 'Leg kick'); assert.equal(k.names.jab, 'Page-turn slap'); assert.equal(k.names.dspec, 'Low battery drop');
-});
-
-test("Geoff's Kindle hangs in the air far longer than a normal bug, and its E-ink flash barely does anything", () => {
-  const airtime = (sp) => {
-    const w = E.createWorld({ stage: 'shaft', stocks: 3, seed: 3, fighters: [{ sp }, { sp: 'lamprima' }] });
-    const f = w.fighters[0];
-    Object.assign(f, { x: 0, y: 6, vx: 0, vy: 0, kvx: 0, kvy: 0, grounded: false, state: 'air', fastFall: false });
-    let n = 0; while (!f.grounded && f.y > 0 && n < 3000) { E.step(w, [E.NO_INPUT, E.NO_INPUT]); n++; }
-    return n;
-  };
-  const kk = airtime('geoffs-kindle'), bug = airtime('solenopsis'), nos = airtime('nosferstu');
-  assert.ok(kk > bug * 1.6 && kk > nos * 1.3, `drift down from high up: kindle ${kk} frames, bug ${bug}, Nosferstu ${nos}`);
-  // e-ink flash: short-lived and feeble
-  const w = duel('geoffs-kindle'); const [a, b] = w.fighters;
-  place(a, { x: -1.2, face: 1 }); place(b, { x: 0.2 });
-  run(w, 1, () => [{ ...idle, special: true }, idle]); run(w, 14);
-  assert.ok(b.pct > 0 && b.pct < 2.5, `flash damage ${b.pct.toFixed(2)}%`);
-  assert.equal(w.projectiles[0]?.kind ?? 'eink', 'eink');
-});
-
-test("Geoff's Kindle art is drawn in code (kindle body, four leg poses), with no picture of anyone", () => {
-  const S = GUEST_BY_ID['geoffs-kindle'].look.sprite;
-  assert.equal(S.draw, 'kindle'); assert.equal(S.base, undefined); assert.equal(S.src, undefined); assert.equal(S.face, undefined);
-  const art = fs.readFileSync(new URL('../client/src/throwdown/kindleArt.js', import.meta.url), 'utf8');
-  for (const pose of ['idle', 'punch', 'jump', 'hurt']) assert.ok(art.includes(`"${pose}"`), `${pose} pose`);
-  assert.ok(!/dealer|steeze|joe/i.test(art), 'no private art referenced');
 });

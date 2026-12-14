@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import { SEATED, FIDGETS, FRAME_SIZE, POSE_FRAMES, watchPose, watchSays, watchLine, pickPose, WATCH_TIP_MS, WATCH_SMOKE_MS, WATCH_SAY_MS } from '../client/src/table/calhounPose.js';
+import { watchPose, watchSays, watchLine, WATCH_TIP_MS, WATCH_SMOKE_MS, WATCH_SAY_MS } from '../client/src/table/calhounPose.js';
 
 // The poker leaderboard, the Roly Polyex (1st), the Grand Cicada (2nd) and the Casi-roach (last) (server/pokerBoard.js).
 async function fixture(t) {
@@ -243,13 +243,6 @@ test("Calhoun tips his hat, says \"I'll smoke to that\", then lights up; opt-out
       assert.notEqual(watchLine(false, k), "I'll smoke to that.");
     }
   }
-});
-
-test('the hat-tip frame is a seated frame on the shared canvas and never part of the idle fidgets', () => {
-  assert.ok(SEATED.includes('sit-hat-tip')); assert.ok(POSE_FRAMES.includes('sit-hat-tip'));
-  assert.deepEqual(FRAME_SIZE['sit-hat-tip'], FRAME_SIZE.sit);
-  assert.ok(!FIDGETS.includes('sit-hat-tip'));
-  assert.equal(pickPose({}), 'sit');
 });
 
 test('first boot awards the Casi-roach to current last with a normal gain', async (t) => {

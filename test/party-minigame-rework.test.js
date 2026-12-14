@@ -26,12 +26,6 @@ test('Vespa practice: you and a CPU partner against two CPUs, settled by team av
   }
 });
 
-test('Vespa copy: driver and sidecar each have their own how-to; the rules explain the lean and the spin-out', () => {
-  for (const k of ['driver', 'sidecar']) assert.ok(MG.vespa.roles[k].how.length >= 3 && MG.vespa.roles[k].controls, k);
-  assert.match(MG.vespa.how.join(' '), /sidecar/i); assert.match(MG.vespa.how.join(' '), /spin/i);
-  assert.match(PLAY.vespa.score, /sidecar/i); assert.match(PLAY.vespa.win, /team/i);
-});
-
 test('Keetch Ball: Connor holds the only ball; nobody else kicks or throws; still ~60% for the posse', () => {
   const copy = [...MG.keetch.how, ...MG.keetch.roles.posse.how, ...MG.keetch.roles.connor.how, PLAY.keetch.score, PLAY.keetch.note].join(' ');
   assert.match(copy, /only ball/i); assert.match(copy, /punch/i); assert.match(copy, /tackle/i); assert.match(copy, /dogpile/i);

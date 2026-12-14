@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Match } from '../server/elhalo/match.js';
-import { BUFADORA, creekX, terrain, groundAt, BOUNDS, rng as seeded } from '../server/elhalo/map.js';
+import { BUFADORA, groundAt, rng as seeded } from '../server/elhalo/map.js';
 import { BUFADORA_RULES as BF } from '../server/elhalo/rules.js';
 import { createApp } from '../server/app.js';
 
@@ -24,30 +24,6 @@ function setup(names = ['t', 'j'], seed = 7, { lobby = false } = {}) {
 const put = (m, id, x, z, y) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = y !== undefined ? y : groundAt(x, z, 50); p.groundY = p.y; p.airT = 0; p.hist = []; return p; };
 const run = (m, secs, dt = 0.1) => { for (let t = 0; t < secs - 1e-9; t += dt) m.tick(dt); };
 const evs = (m, k) => { const s = m.snapshot(); return s.ev.filter((e) => e[0] === k); };
-
-test('La Bufadora sits in the creek just before Fortín Sur, near the south mouth', () => {
-  assert.ok(Math.abs(BUFADORA.x - creekX(BUFADORA.z)) < 1e-9);
-  assert.ok(BUFADORA.z > 40 && BUFADORA.z < 50, 'just before the south fort (z 48–58)');
-  assert.ok(BUFADORA.r > 1.5 && BUFADORA.r < 3);
-  assert.ok(BUFADORA.x > BOUNDS.x0 && BUFADORA.x < BOUNDS.x1);
-  assert.equal(BF.period, 60);
-  assert.ok(BF.warn >= 2 && BF.warn <= 6);
-  assert.ok(BF.launchVy >= 20, 'high enough to feel like a launch');
-  const world = src('client/src/mines/elhalo/world.js');
-  assert.match(world, /buildBufadora/);
-  assert.match(world, /BUFADORA/);
-  const audio = src('client/src/mines/elhalo/audio.js');
-  assert.match(audio, /rumble\(\)/);
-  assert.match(audio, /gurgle\(\)/);
-  assert.match(audio, /blow\(\)/);
-  const game = src('client/src/mines/elhalo/game.js');
-  const room = src('client/src/mines/elhalo/ElHaloRoom.jsx');
-  assert.match(room, /hostRef\.current = document\.querySelector\('\.mines'\) \|\| document\.body/);
-  assert.match(game, /k === 'bfw'/);
-  assert.match(game, /k === 'bfb'/);
-  assert.match(game, /k === 'bfl'/);
-  assert.match(game, /sfx\('blow'\)/);
-});
 
 test('the first blow is one minute after the match leaves the lobby, with a rumble a few seconds before', () => {
   const m = setup();

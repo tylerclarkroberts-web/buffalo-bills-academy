@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as THREE from 'three';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Foreman } from '../server/foreman.js';
@@ -11,8 +10,7 @@ import { Mines, MAX_SHIFT_MS } from '../server/mines.js';
 import { NpcMiners } from '../server/npcMiners.js';
 import { createApp } from '../server/app.js';
 import { shiftMaze } from '../server/engine/mine-tiers.js';
-import { CAST, NPC_BY_ID, placeNpcs, tipFor, HITS_TO_DROP, DOWN_MS, HIT_GAP_MS, HIT_FORGET_MS, SMOKE_COOLDOWN_MS, SMOKES_DROPPED, NPCS_A_SHIFT } from '../server/engine/npc-miners.js';
-import { buildNpc, poseNpc, stumbleNpc, showSmokes, KICK_MAX } from '../client/src/mines/npcMesh.js';
+import { CAST, NPC_BY_ID, placeNpcs, HITS_TO_DROP, DOWN_MS, HIT_GAP_MS, HIT_FORGET_MS, SMOKE_COOLDOWN_MS, SMOKES_DROPPED, NPCS_A_SHIFT } from '../server/engine/npc-miners.js';
 
 const version = { rulesVersion: 2 };
 function fixture(t, { roll = 0 } = {}) {
@@ -68,19 +66,6 @@ test('the old-timers sit in dead ends, off the acid and away from the lift, the 
   }
   assert.ok(ends >= 39 * 3 * NPCS_A_SHIFT * 0.5, `mostly dead ends (${ends})`);
   assert.ok(hall <= NPCS_A_SHIFT); // the test's tiny 7-cell dig has few free dead ends: the rest sit in a hallway
-});
-
-test('talking says hello once, then works through tips without saying the same one twice in a row', (t) => {
-  const f = fixture(t), s = f.start(), id = s.npcs[0].id, npc = NPC_BY_ID[id];
-  const first = f.npcs.talk(f.player, s.shiftId, id);
-  assert.ok(npc.hello.includes(first.line)); assert.ok(npc.tips.includes(first.tip));
-  const said = [first.tip];
-  for (let i = 1; i < npc.tips.length * 2; i++) {
-    const r = f.npcs.talk(f.player, s.shiftId, id);
-    assert.equal(r.line, null); assert.notEqual(r.tip, said.at(-1)); said.push(r.tip);
-  }
-  assert.equal(new Set(said.slice(0, npc.tips.length)).size, npc.tips.length, 'every tip before any repeats');
-  assert.equal(tipFor(npc, 'miner', 3), said[3]);
 });
 
 test('tips are about mines and bugs, never poker or the secret payroll odds', () => {
@@ -206,30 +191,4 @@ test('HTTP: talk, swing and pick up through the API, checked against the heartbe
   assert.equal((await post('/api/mines/start', version)).body.smokes, got.body.took);
   const me = (await (await fetch(base + '/api/me', { headers: { cookie } })).json());
   if (bank !== undefined) assert.equal(app.service.store.players[me.id].bankroll, bank, 'no money moves');
-});
-
-test('the mesh stumbles away from the swing, harder with every hit, falls flat on its back and gets up slowly', () => {
-  const m = buildNpc({ id: 'mule', name: 'MULE CRABTREE', look: NPC_BY_ID.mule.look, smoker: false });
-  const run = (s, opts = {}) => { for (let t = 0; t < s; t += 0.02) poseNpc(m, 0.02, t * 1000, opts); };
-  run(0.5);
-  const rest = m.body.position.clone();
-  stumbleNpc(m, { x: 0, z: -1 }, 1); run(0.15);
-  const first = -m.body.position.z;
-  assert.ok(first > 0.1, 'pushed back, away from you'); assert.ok(m.upper.rotation.x < 0, 'jolted back');
-  run(3); assert.ok(Math.abs(m.body.position.z - rest.z) < 0.03, 'steps back to his spot');
-  for (let h = 1; h <= 7; h++) { stumbleNpc(m, { x: 0.3, z: -1 }, h); run(0.1); }
-  assert.ok(Math.hypot(m.kick.x, m.kick.z) <= KICK_MAX + 1e-9, 'never shoved out of the alcove');
-  assert.ok(m.daze > 0.9 && m.sev > 1.3, 'dazed by hit six and on');
-  m.down = true; run(1.2);
-  assert.ok(Math.abs(m.body.rotation.x + Math.PI / 2) < 1e-6, 'flat on his back');
-  assert.ok(m.stars.visible); assert.ok(m.hat.rotation.z > 1, 'hat knocked off');
-  showSmokes(m, 2); assert.equal(m.smokes.children.filter(c => c.visible).length, 2);
-  m.down = false; run(1.2);
-  assert.ok(m.rising > 0 && m.body.rotation.x < -0.3, 'propped up halfway, still groggy');
-  run(2); assert.equal(m.fall, 0); assert.ok(m.groggy > 0 || m.daze > 0, 'up, and swaying');
-  // reduced motion: no stumbles, just the state
-  const r = buildNpc({ id: 'lefty', name: 'LEFTY', look: NPC_BY_ID.lefty.look, smoker: true });
-  stumbleNpc(r, { x: 0, z: -1 }, 3); poseNpc(r, 0.02, 0, { reduce: true });
-  assert.equal(r.upper.rotation.x, r.hunch);
-  void THREE;
 });

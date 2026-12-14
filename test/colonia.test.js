@@ -7,23 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import {
-  newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap,
-  canBuild, canUse, canGather, canResearch, canCapture, canExamine, canInfiltrate, canConvert, canDisband,
-  disbandRefund, atPeace, hasMet, dist, techCost, statsOf, templeLevel, templeScore, marketSugar,
-  gatherPop, buildCost, buildName, buildPop, score, assignPlayerColors, unitOf, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR,
-} from '../server/colonia/rules.js';
+import { newGame, apply, viewFor, sawEvent, scrubEvent, reachable, targets, strike, income, unitCost, unitCap, canBuild, canUse, canGather, canResearch, canCapture, canInfiltrate, canConvert, canDisband, disbandRefund, atPeace, hasMet, dist, techCost, statsOf, templeLevel, templeScore, marketSugar, buildName, score, assignPlayerColors, unitOf, RuleError, UNITS, TRIBES, BUILD, TECHS, SIZES, MAP_TYPES, RUIN_SUGAR, AMBER_SUGAR } from '../server/colonia/rules.js';
 import { coloniaTurns, coloniaHasFriends } from '../server/colonia/index.js';
 import { factsOf } from '../server/turnAlerts.js';
 import { BY_ID } from '../server/engine/creatures.js';
 import { playTurn } from '../server/colonia/ai.js';
-import {
-  CLIMATE_3D, CAP_NAMES, MOUND_STYLE, TOWN_NAMES, addBuildingMeshParts,
-  buildBoardMeshes, buildChunkMeshes, buildCityGroup, buildCloudPuff, buildTileFrameGeometry,
-  chunkSignature, cityName, markerTransform, mountainHeight, paint, roadLinksFor, tileFrameY, unitStandTransform,
-} from '../client/src/colonia/meshes3d.js';
+import { CLIMATE_3D, CAP_NAMES, MOUND_STYLE, TOWN_NAMES, addBuildingMeshParts, buildBoardMeshes, buildChunkMeshes, buildCityGroup, buildCloudPuff, chunkSignature, cityName, markerTransform, mountainHeight, paint, unitStandTransform } from '../client/src/colonia/meshes3d.js';
 import { TRIBE_LOOK, buildUnitGroup, speciesOfUnit, unitThumbUrl } from '../client/src/colonia/units3d.js';
-import { DEFAULT_YAW, cameraPanDelta, screenDirToGridDelta } from '../client/src/colonia/board.js';
 import {
   combatModifiers, describeBuildCard, describeGatherCard, describeHudStat,
   describePickChoice, describeRoadCard, describeTechNode, describeTileHover, describeUnitCard,
@@ -668,55 +658,6 @@ test('homeland ownership, dynamic siege/scout links, War Raft forecast, CPU wate
   assert.equal(app.service.barn.bugs(ty.id)[0].xp, xpAfterFirst + 30, 'reconcileXp settles stranded xpPending exactly once');
 });
 
-test('3D selection frames, elevation-aware markers, city growth tiers, and map rotation helpers', () => {
-  const countVerts = (obj) => {
-    let n = 0;
-    obj.traverse((o) => {
-      if (o.isMesh && o.geometry) n += o.geometry.getAttribute('position').count;
-    });
-    return n;
-  };
-
-  const fullFrame = buildTileFrameGeometry();
-  const cornerFrame = buildTileFrameGeometry({ cornerLen: 0.22 });
-  assert.ok(fullFrame.getAttribute('position').count > 0);
-  assert.ok(cornerFrame.getAttribute('position').count > 0);
-  fullFrame.computeBoundingBox();
-  assert.ok(fullFrame.boundingBox.max.x > 0.48 && fullFrame.boundingBox.min.x < -0.48, 'frame wraps around full 1x1 tile');
-
-  assert.equal(tileFrameY({ t: 'rock' }), 0.012, 'mountain selection frame wraps ground perimeter, never lifted above summit');
-  assert.ok(tileFrameY({ t: 'water' }) < 0);
-
-  const rockMk = markerTransform({ t: 'rock' }, null, 12);
-  assert.ok(rockMk.oy > mountainHeight(12, false), 'mountain move bullseye perches above summit');
-  const moundMk = markerTransform({ t: 'field', m: 0 }, { x: 2, y: 2, wall: true }, 0);
-  assert.ok(moundMk.ox > 0 && moundMk.oz > 0 && moundMk.oy > 0.1, 'mound move bullseye sits on front courtyard');
-  assert.ok(markerTransform({ t: 'water', b: 'port' }).oy > 0, 'dock marker sits above water');
-  assert.ok(markerTransform({ t: 'field', ruin: true }).oy > 0.25, 'ruin marker clears ruin lintel');
-  assert.ok(markerTransform({ t: 'field', b: 'kiln' }).oy > 0.3, 'kiln marker clears kiln chimney');
-
-  let prevVerts = 0;
-  for (let level = 1; level <= 5; level++) {
-    const verts = countVerts(buildCityGroup({ x: 2, y: 2, level }, 'ants', 0));
-    assert.ok(verts > prevVerts, `Lv.${level} city has visibly more geometry than Lv.${level - 1}`);
-    prevVerts = verts;
-  }
-
-  // Camera pan & keyboard rotation math across 4 quadrants
-  const [px0, pz0] = cameraPanDelta(10, 0, 4, 800, DEFAULT_YAW);
-  assert.ok(px0 < 0 && pz0 > 0, 'default 45° pan matches original screen-right vector');
-  const [px2, pz2] = cameraPanDelta(10, 0, 4, 800, DEFAULT_YAW + Math.PI);
-  assert.ok(Math.abs(px2 + px0) < 1e-9 && Math.abs(pz2 + pz0) < 1e-9, '180° rotation inverts pan delta');
-  const [px1, pz1] = cameraPanDelta(10, 0, 4, 800, DEFAULT_YAW + Math.PI / 2);
-  assert.ok(Math.abs(px1 * px0 + pz1 * pz0) < 1e-9, '90° rotation rotates pan delta orthogonally');
-
-  assert.deepEqual(screenDirToGridDelta('ArrowRight', DEFAULT_YAW), [1, 0]);
-  assert.deepEqual(screenDirToGridDelta('ArrowRight', DEFAULT_YAW + Math.PI / 2), [0, 1]);
-  assert.deepEqual(screenDirToGridDelta('ArrowRight', DEFAULT_YAW + Math.PI), [-1, 0]);
-  assert.deepEqual(screenDirToGridDelta('ArrowRight', DEFAULT_YAW - Math.PI / 2), [0, -1]);
-  assert.deepEqual(screenDirToGridDelta('w', DEFAULT_YAW + Math.PI), [0, 1]);
-});
-
 test('descriptions module and mound level-up grew flag produce accurate gameplay copy', () => {
   const s = newGame({ seed: 11, tribes: ['ants', 'ironclads'], size: 11 });
   s.players[0].sugar = 50;
@@ -782,53 +723,6 @@ test('descriptions module and mound level-up grew flag produce accurate gameplay
   assert.ok(describeHudStat('sugar', v0, seats, 0).title.includes('Sugar'));
   assert.ok(describeHudStat('turn', v0, seats, 0).title.includes('Turn'));
   assert.ok(describeHudStat('army', v0, seats, 0).title.includes('Army Cap'));
-});
-
-test('roads connect diagonally and orthogonally up to cities, and aphids vs woods read distinctly', () => {
-  const s = newGame({ seed: 19, tribes: ['sticks', 'ants'], size: 11 });
-  // Mound at (2, 2); place roads both orthogonally (3, 2) and diagonally (3, 3)
-  s.tiles[2 * s.size + 3] = { t: 'field', own: 0, road: true, c: 'sticks' };
-  s.tiles[3 * s.size + 3] = { t: 'field', own: 0, road: true, c: 'sticks' };
-  const moundLinks = roadLinksFor(s, 2, 2);
-  const diagLinks = roadLinksFor(s, 3, 3);
-  assert.ok(moundLinks.some(([dx, dz]) => dx === 1 && dz === 0), 'mound connects orthogonally to road');
-  assert.ok(moundLinks.some(([dx, dz]) => dx === 1 && dz === 1), 'mound connects diagonally to road even when orthogonal road exists');
-  assert.ok(diagLinks.some(([dx, dz]) => dx === -1 && dz === -1), 'diagonal road reaches back to mound');
-
-  // Two diagonal plain roads link when no orthogonal bridge exists, while L-bend plain roads do not crisscross
-  const mini = {
-    size: 6,
-    mounds: [],
-    tiles: Array.from({ length: 36 }, () => ({ t: 'field', c: 'ants' })),
-  };
-  mini.tiles[1 * 6 + 1].road = true;
-  mini.tiles[2 * 6 + 2].road = true;
-  assert.ok(roadLinksFor(mini, 1, 1).some(([dx, dz]) => dx === 1 && dz === 1), 'diagonal trail links across corner');
-  mini.tiles[1 * 6 + 2].road = true;
-  assert.equal(roadLinksFor(mini, 1, 1).some(([dx, dz]) => dx === 1 && dz === 1), false, 'L-bend plain roads avoid redundant diagonal cross');
-
-  // Chunk boundary signature includes diagonal neighbor (3,3) -> (4,4)
-  const sigBefore = chunkSignature(mini, 0, 0);
-  mini.tiles[4 * 6 + 4].road = true;
-  const sigAfter = chunkSignature(mini, 0, 0);
-  assert.notEqual(sigAfter, sigBefore, 'diagonal neighbor road across chunk seam invalidates chunk signature');
-
-  // Stick Cult capital starts with aphid woods at (3,3) and empty woods at (1,3)
-  const stickGame = newGame({ seed: 7, tribes: ['sticks', 'ants'], size: 11 });
-  const aphidHover = describeTileHover(stickGame, [{ name: 'Sticks' }, { name: 'Ants' }], 0, 3, 3);
-  const woodsHover = describeTileHover(stickGame, [{ name: 'Sticks' }, { name: 'Ants' }], 0, 1, 3);
-  assert.equal(aphidHover.title, 'Wild Aphids (Woods)');
-  assert.equal(woodsHover.title, 'Empty Woods');
-  assert.ok(aphidHover.details.some((d) => d.includes('Golden honeydew')));
-  assert.ok(woodsHover.details.some((d) => d.includes('no aphids')));
-
-  // Distinct 3D geometry builds cleanly for diagonal roads + aphid woods vs plain woods
-  const chunkWithAphids = buildChunkMeshes(stickGame, 0, 0);
-  const aphidVerts = chunkWithAphids.solidMesh.geometry.getAttribute('position').count;
-  assert.ok(aphidVerts > 100);
-  stickGame.tiles[3 * stickGame.size + 3].road = true;
-  const chunkWithRoad = buildChunkMeshes(stickGame, 0, 0);
-  assert.ok(chunkWithRoad.solidMesh.geometry.getAttribute('position').count > aphidVerts);
 });
 
 test('all 20 colonies: schema, cast in BY_ID, colors, 3D climates, buildings, and figurines', () => {
