@@ -24,7 +24,7 @@ export default function PartyPage({ path }) {
   const m = path.match(/^\/party\/practice\/(\w+)\/?$/), t = path.match(/^\/party\/([A-Za-z0-9]{4,8})\/?$/);
   const [info, setInfo] = useState(null), [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!me?.id) return;
+    if (!me?.id || !me.party) return; // an invited guest only ever sees the one party
     let live = true;
     api('GET', '/party').then((data) => { if (live) setInfo(data); })
       .catch(() => { if (live) setInfo({ error: true }); });
