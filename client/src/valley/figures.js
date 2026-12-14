@@ -490,15 +490,22 @@ function fossilBody(id, f, root, leg, parts, palette) {
   return head;
 }
 
-function boot(f, x, y, z, s) {
-  f.oval(x, y, z + 0.12 * s, 0.36 * s, 0.16 * s, 0.64 * s, 0x342620);
-  f.oval(x, y + 0.13 * s, z + 0.18 * s, 0.34 * s, 0.24 * s, 0.58 * s, 0xcd8231);
-  f.rod([x, y + 0.09 * s, z - 0.13 * s], [x, y + 0.83 * s, z - 0.13 * s], 0.29 * s, 0.37 * s, 0xb35e26, 9);
-  for (let j = 0; j < 3; j++) {
-    f.box(x, y + (0.34 + j * 0.14) * s, z + 0.2 * s, 0.39 * s, 0.045 * s, 0.08 * s, ivory, j % 2 ? 0.18 : -0.18);
+// A curled, dead frond. From camp it looks uncannily like a work boot.
+function curledFern(f, y) {
+  f.oval(0, y + 0.16, 0.11, 0.46, 0.32, 0.88, 0xc37121, 8, 5);
+  f.rod([0, y + 0.13, -0.34], [0, y + 1.18, -0.44], 0.42, 0.48, 0xb94f16, 8);
+  f.oval(0, y + 1.17, -0.44, 0.49, 0.16, 0.49, 0xe99d2b);
+  f.oval(0, y + 1.23, -0.44, 0.36, 0.13, 0.35, 0x603d22);
+  for (const s of sides) {
+    for (let i = 0; i < 4; i++) {
+      const z = 0.73 - 0.27 * i;
+      f.rod([0, y + 0.41, z], [s * (0.37 + i * 0.067), y + 0.35, z - 0.26], 0.109, 0, 0xfec446);
+    }
+    for (let i = 0; i < 3; i++) {
+      const h = y + 0.68 + 0.22 * i;
+      f.rod([s * 0.21, h, -0.12], [s * (0.72 - i * 0.1), h + 0.39, -0.48], 0.14, 0, i ? 0xb4bd32 : 0x658836);
+    }
   }
-  f.oval(x, y + 0.81 * s, z - 0.13 * s, 0.39 * s, 0.1 * s, 0.39 * s, gold);
-  f.oval(x, y + 0.84 * s, z - 0.13 * s, 0.3 * s, 0.09 * s, 0.3 * s, 0x3d2317);
 }
 
 // In rig space the substrate is y=0. The scene already tilts the whole rig to
@@ -833,7 +840,7 @@ export function makeBug(data, wild = false) {
     }
     if (data.boot) {
       luggage = f.joint(0, y + 0.68, -0.16, root);
-      boot(f, 0, y + 0.68, -0.16, 1.43);
+      curledFern(f, y + 0.68);
       f.bind(root);
     }
   }
@@ -894,38 +901,23 @@ export function makeBug(data, wild = false) {
       }
     }
   f.bind(root);
-  const hands = [];
+  const pupils = [];
   if (id === 'secondhand' || parasite) {
+    // An eyespot on each side of the dorsal crest. Its pupil ticks in time.
     const h = y + (parasite ? 1.38 : 0.75),
-      radius = parasite ? 0.65 : 0.46;
-    f.oval(0, h, -0.38, radius, radius, 0.17, gold, 16, 8);
+      r = parasite ? 0.65 : 0.46;
+    f.oval(0, h, -0.38, r, r * 1.17, 0.22, dusk, 11, 5);
     for (const s of sides) {
-      const z = -0.38 + s * 0.15;
-      f.oval(0, h, z, radius * 0.84, radius * 0.84, 0.065, ivory, 16, 8);
-      for (let j = 0; j < 12; j++) {
-        const angle = (j * PI) / 6;
-        f.box(
-          sin(angle) * radius * 0.71,
-          h + cos(angle) * radius * 0.71,
-          z + s * 0.046,
-          0.035,
-          0.063,
-          0.031,
-          ink,
-          -angle
-        );
+      const z = -0.38 + s * 0.18;
+      f.oval(0, h, z, r * 0.76, r * 0.87, 0.12, parasite ? gold : 0xa57dff, 12, 5);
+      for (let j = 0; j < 9; j++) {
+        const a = (j * PI * 2) / 9;
+        f.oval(sin(a) * r * 0.76, h + cos(a) * r * 0.88, z, 0.054, 0.074, 0.049, accent, 5, 3);
       }
-      for (const k of sides) {
-        if (k > 0) hands.push({ bone: f.joint(0, h, z + s * 0.08, root), s });
-        f.rod(
-          [0, h, z + s * 0.08],
-          [radius * 0.39 * k, h + radius * (k > 0 ? 0.45 : 0.22), z + s * 0.08],
-          0.03,
-          0.01,
-          ink
-        );
-        f.bind(root);
-      }
+      pupils.push({ bone: f.joint(0, h, z + s * 0.12, root), s });
+      f.oval(0, h + r * 0.17, z + s * 0.09, 0.18 * r, 0.49 * r, 0.08, ink, 7, 4);
+      f.oval(0, h + r * 0.39, z + s * 0.16, 0.055, 0.06, 0.044, ivory, 5, 3);
+      f.bind(root);
     }
   }
   const wheels = [];
@@ -1085,11 +1077,11 @@ export function makeBug(data, wild = false) {
       const turn = still || stalking || alert ? 0 : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
       const weave = still ? 0 : beat * move * (eight ? 0.064 : many ? 0.018 : 0.035);
       if (luggage) {
-        // The loose boot lags the lacewing's stride and tips forward when it stops to feed.
+        // The frond lags the lacewing's stride and tips forward when it stops to feed.
         luggage.rotation.z = still ? 0 : move * 0.14 * sin(phase - 0.84) + 0.041 * turn;
         luggage.rotation.x = dip * 0.28 - lunge * 0.68 + (still ? 0 : move * 0.074 * cos(phase * 2));
       }
-      for (const { bone, s } of hands) {
+      for (const { bone, s } of pupils) {
         // The Second Hand runs backwards. The Union Tick stops for lunch.
         const ticks = parasite && feeding ? 0 : Math.floor(t * 2) % 12;
         bone.rotation.z = still ? 0 : s * (parasite ? -1 : 1) * ((ticks * PI) / 6 + wind * PI);

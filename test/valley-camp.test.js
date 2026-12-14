@@ -40,16 +40,22 @@ test('a returning miner keeps local furniture offsets when their previous site i
   assert.equal(world.profile(visitor).layout.length, 1);
 });
 
-test('dyes and upgrades update one tent, trophy shelves follow their owners and case props stay separate', t => {
+test('dyes and upgrades update one tent, trophy shelves follow their owners and only the current echo crystal appears', t => {
   const scene = new Scene(), camp = makeCamp(scene);
   t.after(() => { camp.dispose(); disposeTree(scene); });
   const lot = { ...plots[0], slot: 0, id: 'owner', name: 'Owner', count: 0, tier: 1,
     layout: [{ ...plots[0], kind: 'tent', yaw: 0 }] };
-  const s = { me: lot.id, plots: [lot], nodes: [{ kind: 'case', id: 'paper', x: 4, z: 6 }] };
+  const s = { me: lot.id, plots: [lot], nodes: [{ kind: 'case', id: 'signal', x: 4, z: 76 }] };
   const refresh = () => camp.update(s, lot, null, 0);
   refresh();
   const tents = () => scene.children.filter(mesh => mesh.isMesh && mesh.position.x === lot.x);
   assert.equal(tents().length, 1);
+  const echo = scene.children.find(mesh => mesh.isMesh && mesh.position.x === 4 && mesh.position.z === 76);
+  assert.ok(echo);
+  assert.equal(scene.children.filter(mesh => mesh.isMesh).length, 3);
+  s.nodes = [];
+  refresh();
+  assert.equal(echo.parent, null);
   assert.equal(scene.children.filter(mesh => mesh.isMesh).length, 2);
   const tent = tents()[0], original = tent.geometry;
   const colors = new Set();

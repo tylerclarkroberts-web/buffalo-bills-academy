@@ -199,7 +199,7 @@ test('the Union Tick actually stops for lunch and the cue yields to sealing', ()
   assert.equal(view().encounter, undefined);
 });
 
-test('visual copies, lunchbox, warning rings and the final jar flourish only appear on cue', () => {
+test('visual copies, berries, warning rings and the final jar flourish only appear on cue', () => {
   const scene = new T.Scene();
   const rings = [],
     bursts = [];

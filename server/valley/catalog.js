@@ -27,9 +27,9 @@ add(
   2,
   'Back away from the first wave. The second cuts across it.',
   'pull',
-  'Spillway apex'
+  'Red Gorge apex'
 );
-add('secondhand', 'Second Hand', 3, 3, 'The copies are harmless. It rewinds three seconds to the clock.', 'rewind', 'Time fracture');
+add('secondhand', 'Second Hand', 3, 3, 'The copies are harmless. It rewinds three seconds to the ring.', 'rewind', 'Time fracture');
 add('uniontick', 'The Union Tick', 3, 3, 'Dodge the bite. The lunch whistle guarantees a break.', 'drain', 'Eclipse');
 // The outer valleys have their own residents and weather windows.
 add('euphoberia', 'Spiny millipede', 4, 0, 'Step across the trail before the spines rise.', 'venom');
@@ -64,7 +64,7 @@ add(
   'Clear skies'
 );
 add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Time fracture');
-export const materials = ['wood', 'stone', 'resin', 'scrap'];
+export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Calibrate the field jar · 2 slots' },
   { name: 'Field Station', bonus: 'Uncommon catches · tracker · 3 slots', count: 3, cost: [4, 2, 2, 1] },
@@ -97,7 +97,7 @@ export const cards = [
   'AUG 3, 1994 · County inspection. One left boot reported missing. Right boot declines to comment.',
   'AUG 2, 1994 · The elevator clock is running backwards. Dale has unplugged the clock.',
   'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He wants his boot.',
-  'MONDAY · They put a chair above the Spillway. When the book is full, somebody’s meant to sit in it.',
+  'MONDAY · Stone seat above Red Gorge. Reserved for whoever fills the book.',
   '11:04 AM · Fern Hollow. Sample bag full of ferns. Ferns full of sample bags.',
   '11:05 AM · Glasswood. Met my reflection. He owes me eleven dollars.',
   '11:06 AM · Salt Flats. The sea has been moved. Nobody put a sign up.',

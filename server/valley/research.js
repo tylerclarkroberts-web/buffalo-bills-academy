@@ -9,7 +9,7 @@ export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
 export const sealsNeeded = (id) => [1, 2, 3, 4][species[id].rank];
 export const price = (h, id) => (h.book.length ? prices[species[id].rank] : firstJar);
 export const trailSize = (h, id) => (h.book.includes(id) ? signsNeeded(id) : h.trails[id] || 0);
-export const recipes = { pollen: ['wood', 'resin'], sap: ['wood', 'scrap'], brine: ['stone', 'resin'] };
+export const recipes = { pollen: ['wood', 'resin'], sap: ['wood', 'fiber'], brine: ['stone', 'resin'] };
 export const lureSeconds = 60;
 export const clues = {
   prints: 'Footprints',
@@ -69,7 +69,7 @@ export function requestedTag(h) {
 export function requirement(h, run, id) {
   const spec = species[id];
   if (h.tier < spec.need) return 'Needs camp tier ' + spec.need;
-  if (spec.rank === 3 && !h.tuned) return 'Tune the receiver at a relic';
+  if (spec.rank === 3 && !h.tuned) return 'Tune the receiver at a blue crystal';
   if (!h.book.length) {
     if (run.haul.length) return 'Bank your first catch';
     for (const [n, goal, label] of calibration(h)) if (n < goal) return n + '/' + goal + ' ' + label;

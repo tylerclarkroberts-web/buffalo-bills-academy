@@ -5,7 +5,7 @@ export const LIMIT = 700;
 export const region = (x, z) =>
   (x > 0 ? 1 : 0) + (z < 0 ? 2 : 0) + (Math.max(Math.abs(x), Math.abs(z)) > CORE_LIMIT ? 4 : 0);
 export const regions = [
-  'Boot Marsh', 'Amberwood', 'The Dead Sea', 'Red Spillway',
+  'Boot Marsh', 'Amberwood', 'The Dead Sea', 'Red Gorge',
   'Fern Hollow', 'Glasswood', 'Salt Flats', 'Cinder Ridge',
 ];
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

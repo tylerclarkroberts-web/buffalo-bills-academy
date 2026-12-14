@@ -233,7 +233,8 @@ function makeSite(site, index) {
     new T.MeshLambertMaterial({
       vertexColors: true,
       side: T.DoubleSide,
-      emissive: 0x211d1a,
+      color: 0xc5afff,
+      emissive: 0x493478,
     })
   );
   const light = new T.Mesh(bulbs.geometry(), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
@@ -241,7 +242,8 @@ function makeSite(site, index) {
   // The Glasswood crystal leans forward over the ledge.
   const z = site.z - (build === station ? 0.96 : 1.72);
   group.position.set(site.x, height(site.x, z), z);
-  return { site, group, light };
+  group.visible = false;
+  return { group, light };
 }
 
 function cutaway(film, origin, reduced, camera, center) {
@@ -268,19 +270,15 @@ export function makeMystery(scene) {
   const sites = caseFiles.map(makeSite);
   for (const { group } of sites) scene.add(group);
   return (s, view, dt, camera, center) => {
+    // County equipment belongs to the recorded moment alone. The live
+    // valley renders a crystal through the normal field node renderer.
     const film = view.discovery;
-    const me = s.players.find((p) => p.id === s.me);
-    const signal = s.nodes.find((n) => n.kind === 'case');
     for (let i = 0; i < sites.length; i++) {
-      const { group, light, site } = sites[i];
-      const active = signal?.id === site.id;
-      const playing = film?.index === i && !view.film && !view.preview;
-      const hidden = i === sites.length - 1 && !active && (s.home.dossier ?? 0) <= i;
-      group.visible = playing || (!hidden && (me.x - site.x) ** 2 + (me.z - site.z) ** 2 < 210 ** 2);
+      const { group, light } = sites[i];
+      group.visible = film?.index === i && !view.film && !view.preview;
       if (!group.visible) continue;
-      light.visible = active || playing;
       light.material.color.setScalar(view.reduced ? 1 : 0.73 + 0.27 * sin(s.time * 3));
-      if (playing) cutaway(film, group.position, view.reduced, camera, center);
+      cutaway(film, group.position, view.reduced, camera, center);
     }
   };
 }

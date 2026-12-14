@@ -2,7 +2,7 @@ import * as T from 'three';
 import { surface, plots } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
 import { campsites, furnishing } from './campsites.js';
-import { fern } from './landscape.js';
+import { blade, crystal, fern } from './landscape.js';
 
 const timber = 0x8c4826, oak = 0xc47c3f, iron = 0x364157, steel = 0x7892a2;
 const gold = 0xffaa26, ivory = 0xffecaa, ink = 0x272032, red = 0xbd312a, bright = 0x83fff0;
@@ -52,7 +52,7 @@ function platform(f) {
     for (let j = 0; j < 7; j++) {
       fern(f, 8, new T.Vector3(s * (5.12 + 3.7 * sin(j * 7) ** 2), 0, j * 1.42 - 1), 1.22 + 0.28 * cos(j));
     }
-    // Old iron gantry. The inspector's missing boot is straight down the track.
+    // Old iron gantry. The walking boot is straight down the track.
     const gx = s * 4.3;
     f.box(gx, 3.86, -9, 0.47, 7.72, 0.53, iron);
     f.rod([gx, 4.4, -9], [s * 1.67, 7.15, -9], 0.22, 0.22, timber);
@@ -112,15 +112,21 @@ function elevator(f) {
   f.box(-2.45, 2.19, -2.13, 0.49, 0.51, 0.08, ivory);
 }
 
-function timeGate(f) {
-  for (let j = 0; j < 19; j++) {
-    const a = j * PI / 18;
-    const p = [cos(a) * 3.3, 1 + sin(a) * 3.3, 0];
-    f.box(...p, 0.96, 0.54, 1.11, j % 2 ? steel : iron, a);
-    f.box(p[0], p[1], 0.59, 0.47, 0.26, 0.18, j % 3 ? bright : gold, a);
+function stoneArch(f) {
+  for (const s of sides) {
+    const x = s * 3.4;
+    f.oval(x, 0.27, 0, 1.36, 1.85, 1.33, 0x524853, 7, 4, 0.25);
+    f.rod([x, 0.1, 0], [x * 0.83, 3.9 + s * 0.34, 0], 1.12, 0.93, 0x685969, 6);
+    f.oval(x * 0.73, 3.51 + s * 0.3, 0, 1.51, 1.1, 1.29, 0x77677a, 6, 4, 0.43);
+    crystal(f, [x, 0.4, 0.63], [x * 0.65, 1.83, 0.99], 0.39, 0x199891, bright);
+    fern(f, 9, new T.Vector3(x, 1.48, -0.44), 1.44);
   }
-  for (const s of sides) f.box(3.31 * s, 0.45, 0, 1.41, 1.69, 1.39, iron);
-  clock(f, 0, 4.36, 0.57, 0.89, 1);
+  f.oval(-0.26, 4.27, 0, 3.01, 0.93, 1.46, 0x8f7c81, 8, 4, 0.15);
+  f.oval(0.73, 4.83, 0, 2.39, 0.53, 1.19, 0x578045, 7, 4);
+  fern(f, 12, new T.Vector3(1.8, 4.97, 0), 1.37);
+  for (const [x, y, z] of [[-1.94, 3.26, .77], [-1.49, 2.85, .95], [-1.18, 3.45, 1.12], [.8, 3.17, 1], [1.13, 3.44, .93]]) {
+    crystal(f, [x, 4.17, z], [x + 0.19, y, z + 0.31], 0.29, 0x258d92, bright);
+  }
 }
 
 const canvasColors = [
@@ -243,12 +249,10 @@ function trail(f, kind) {
   }
 }
 
-// All three mixtures use the same enamel dish from the miner's kit.
+// Nest the bait in a rosette of cupped leaves.
 function lure(f, kind) {
-  f.rod([0, 0, 0], [0, 0.26, 0], 0.36, 0.59, iron, 12);
-  f.rod([0, 0.242, 0], [0, 0.309, 0], 0.61, 0.62, gold, 12);
-  f.rod([0, 0.302, 0], [0, 0.32, 0], 0.55, 0.55, ink, 12);
-  for (const s of sides) f.box(s * 0.64, 0.232, 0, 0.19, 0.092, 0.26, steel);
+  const base = new T.Vector3();
+  for (let i = 0; i < 8; i++) blade(f, i * PI / 4, base, 0.86, 0.37, 0.32, 0x397139, 0xb8df4a);
   if (kind === 'pollen') {
     for (let i = 0; i < 9; i++) {
       const a = i * 2 * PI / 9;
@@ -283,7 +287,7 @@ function prop(kind, canvas, tier) {
   const f = new Facets();
   switch (kind) {
     case 'portal': elevator(f); break;
-    case 'gate': timeGate(f); break;
+    case 'gate': stoneArch(f); break;
     case 'tent': tent(f, canvas, tier); break;
     case 'lamp': pole(f, 0, 0, 2.01); break;
     case 'fern': fern(f, 12, new T.Vector3(), 0.91); break;
@@ -355,24 +359,48 @@ function prop(kind, canvas, tier) {
       f.rod([0, 0.79, 0], [0, 1.91, 0], 0.14, 0.56, gold, 10);
       for (const s of sides) f.oval(0.52 * s, 1.62, 0, 0.25, 0.33, 0.087, gold);
       break;
-    case 'relic':
-      f.box(0, 1.22, 0, 1.71, 2.44, 0.91, 0x97512d, 0.25);
-      clock(f, -0.04, 1.42, 0.52, 0.76, 1);
+    case 'seat':
+      f.oval(0, 0.16, 0, 1.22, 0.57, 0.94, 0x897572, 8, 4, 0.19);
+      f.oval(0.32, 0.13, -0.63, 0.89, 0.87, 0.58, 0x607645, 6, 4);
+      fern(f, 8, new T.Vector3(-0.77, 0.28, -0.46), 0.89);
       break;
-    case 'card':
-      f.box(0, 0.62, 0, 0.23, 1.27, 0.23, timber);
-      f.box(0, 1.47, 0, 0.83, 1.21, 0.061, ivory);
-      for (let i = 0; i < 5; i++) f.box(0, 1.28 + i * 0.14, 0, 0.66, 0.052, 0.082, i === 4 ? red : iron);
-      break;
-    case 'wood':
-      for (const [x, y] of [[-0.23, 0.26], [0.23, 0.26], [0, 0.67]]) {
-        f.rod([x, y, -0.68], [x, y, 0.68], 0.23, 0.23, timber, 7);
-        f.rod([x, y, 0.68], [x, y, 0.69], 0.18, 0.18, 0xffc177, 7);
+    case 'case':
+    case 'relic': {
+      const echo = kind === 'case';
+      const body = echo ? 0x9b4ad7 : 0x1778ab, tip = echo ? 0xffbbff : 0x8ff6ff;
+      f.oval(0, 0.02, 0, 1.09, 0.55, 0.96, 0x403551, 7, 4);
+      crystal(f, [0, 0, 0], [0.26, echo ? 2.9 : 2.25, 0.15], 0.55, body, tip);
+      for (let i = 0; i < 5; i++) {
+        const a = i * 2.4;
+        crystal(f, [0.37 * sin(a), 0.21, 0.37 * cos(a)], [sin(a), 1.32 + 0.51 * cos(a), cos(a)], 0.29, body, tip);
       }
       break;
-    case 'scrap':
-      f.box(0, 0.34, 0, 1.19, 0.66, 0.68, 0xa85531, 0.24);
-      for (const s of sides) f.rod([s * 0.25, 0.54, 0], [s * 0.39, 0.96, -0.1], 0.16, 0.17, steel, 6);
+    }
+    case 'card':
+      f.oval(0, 0.14, 0, 0.85, 0.51, 0.69, 0x73412b, 7, 4);
+      f.oval(0, 0.94, 0, 0.67, 1.16, 0.48, 0xf68c0e, 7, 5, 0.27);
+      for (const s of sides) {
+        f.rod([-0.24, 0.38, s * 0.39], [0.23, 1.79, s * 0.38], 0.08, 0.026, 0xffeb61);
+        for (let j = 0; j < 4; j++) {
+          const x = -0.17 + j * 0.096, y = 0.61 + j * 0.29;
+          f.rod([x, y, s * 0.48], [x - 0.38, y + 0.26, s * 0.36], 0.091, 0, 0xffdd42);
+        }
+      }
+      break;
+    case 'wood':
+      f.rod([-0.86, 0.13, -0.31], [0.91, 0.28, 0.32], 0.25, 0.13, timber, 7);
+      f.rod([-0.18, 0.19, -0.09], [0.34, 0.51, -0.65], 0.18, 0.09, oak);
+      f.rod([0.25, 0.46, -0.53], [0.13, 0.68, -0.76], 0.071, 0.015, timber);
+      fern(f, 5, new T.Vector3(0.61, 0.27, 0.21), 0.43);
+      break;
+    case 'fiber':
+      fern(f, 13, new T.Vector3(), 0.86, 0x648023, 0xe3cc4d);
+      for (let i = 0; i < 5; i++) {
+        const a = 2.4 * i, x = 0.35 * sin(a), z = 0.35 * cos(a), y = 0.99 + 0.29 * cos(i);
+        f.rod([0, 0, 0], [x, y, z], 0.043, 0.03, 0xafa03a);
+        f.oval(x, y, z, 0.137, 0.29, 0.136, 0xffefb3, 6, 4);
+        for (const s of sides) f.rod([x, y, z], [x + s * 0.16, y + 0.32, z], 0.075, 0, ivory);
+      }
       break;
     case 'stone':
       for (const s of sides) f.oval(s * 0.29, 0.26, 0, 0.46, s < 0 ? 0.68 : 0.38, 0.55, 0xbccacc, 6, 4);
@@ -569,9 +597,8 @@ export function makeCamp(scene) {
         batch.used = 0;
       }
       for (const n of s.nodes) {
-        if (n.kind === 'case') continue;
         if (Math.hypot(n.x - me.x, n.z - me.z) > (n.kind === 'gate' ? 111 : 71)) continue;
-        const model = n.kind === 'sign' ? n.clue || 'prints' : n.kind === 'bait' ? n.bait || 'pollen' : n.kind;
+        const model = n.kind === 'sign' ? n.clue || 'prints' : n.kind === 'bait' ? n.bait || 'pollen' : n.kind === 'chair' ? 'seat' : n.kind;
         const yaw = n.kind === 'gate' ? PI : n.kind === 'chair' ? -PI / 4 : n.yaw ?? n.x;
         set('node:' + n.id, model, n.x, n.z, yaw, n.kind);
       }

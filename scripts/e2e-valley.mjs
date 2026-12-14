@@ -380,13 +380,13 @@ async function play(width, height) {
     await click('[data-test=fact-close]');
     await page.waitForSelector('[data-test=fact-card]', { state: 'detached' });
 
-    Object.assign(p().items, { wood: 2, resin: 2, scrap: 2, stone: 2 });
+    Object.assign(p().items, { wood: 2, resin: 2, fiber: 2, stone: 2 });
     await openBait();
     for (const bait of recipes) await page.waitForSelector('[data-bait=' + bait + ']:enabled');
     await shot('bait');
     await click('[data-bait=pollen]');
     await until(() => p()?.lure?.bait === 'pollen' && p().lure.until > world.t, 'active pollen bait');
-    assert.deepEqual(p().items, { wood: 1, resin: 1, scrap: 2, stone: 2 });
+    assert.deepEqual(p().items, { wood: 1, resin: 1, fiber: 2, stone: 2 });
     await page.waitForSelector('.ev-overlay', { state: 'detached' });
     await page.waitForSelector('.ev-toast:has-text("Bait set")');
     await shot('bait-field');
@@ -418,6 +418,9 @@ async function play(width, height) {
     for (const w of world.wilds) if (Math.hypot(w.x - cart.x, w.z - cart.z) < 38) w.cooldown = world.t + 10;
     Object.assign(p(), { x: cart.x, z: cart.z + 2, dodge: 0 });
     await page.waitForSelector('[data-act=main]:has-text("Inspect")');
+    await page.waitForSelector('text=Time echo');
+    await sleep(350);
+    await shot('signal');
     await click('[data-act=main]');
     await page.waitForSelector('.ev-case-caption');
     await sleep(520);

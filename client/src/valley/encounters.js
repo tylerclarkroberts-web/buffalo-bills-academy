@@ -14,15 +14,15 @@ const colors = {
   uniontick: 0xf6cf54,
 };
 
-function lunchBox() {
+function berryCluster() {
   const f = new Facets();
-  f.box(0, 0.31, 0, 0.97, 0.6, 0.61, 0xb44322);
-  f.box(0, 0.61, 0, 1.02, 0.23, 0.66, 0xffb441);
-  f.box(0, 0.89, 0, 0.44, 0.09, 0.09, 0x282029);
-  for (const side of [-1, 1]) {
-    f.box(side * 0.18, 0.79, 0, 0.08, 0.2, 0.09, 0x282029);
-    f.box(0, 0.49, side * 0.34, 0.18, 0.23, 0.065, 0xe3ddc2);
+  for (let i = 0; i < 6; i++) {
+    const a = i * PI / 3;
+    f.rod([0, 0.21, 0], [0.87 * sin(a), 0.36, 0.87 * cos(a)], 0.24, 0, 0x79ab3e);
+    f.oval(0.38 * sin(a), 0.38, 0.38 * cos(a), 0.21, 0.24, 0.21, i % 2 ? 0xbe262d : 0xf36d20, 7, 4);
   }
+  f.oval(0, 0.59, 0, 0.31, 0.32, 0.31, 0xffad30);
+  f.rod([0, 0.88, 0], [0.17, 1.09, 0], 0.069, 0.034, 0x72822f);
   return new T.Mesh(f.geometry(), new T.MeshLambertMaterial({ vertexColors: true }));
 }
 
@@ -41,7 +41,7 @@ function warning(ring, aim, wind, tint) {
 }
 
 export function makeEncounters(scene, floor, { ring }, fx) {
-  let box, copies, hunt, count, caught;
+  let berries, copies, hunt, count, caught;
 
   // Copies never enter the actor or picking maps. They have no collision,
   // attack, shadow or owner. There is only one Second Hand in the valley.
@@ -78,7 +78,7 @@ export function makeEncounters(scene, floor, { ring }, fx) {
   }
 
   function begin(s, actors, time, reduced) {
-    if (box) box.visible = false;
+    if (berries) berries.visible = false;
     if (copies) for (const { mesh } of copies) mesh.visible = false;
     const n = s.haul?.length || 0;
     if (n > count && hunt && !reduced) {
@@ -120,15 +120,15 @@ export function makeEncounters(scene, floor, { ring }, fx) {
       for (const t of [beat, (beat + 0.5) % 1]) ring(x, z, 2 + 8 * t, 0.17, tint, 1 - t * 0.82);
     }
     if (w.encounter?.lunch) {
-      if (!box) {
-        box = lunchBox();
-        scene.add(box);
+      if (!berries) {
+        berries = berryCluster();
+        scene.add(berries);
       }
       const bx = x + 2.4 * cos(w.yaw),
         bz = z + 2.4 * sin(w.yaw);
-      box.visible = true;
-      box.position.set(bx, floor(bx, bz), bz);
-      box.rotation.y = PI - w.yaw;
+      berries.visible = true;
+      berries.position.set(bx, floor(bx, bz), bz);
+      berries.rotation.y = PI - w.yaw;
     }
     const move = w.aim?.move;
     if (move === 'rewind') rewind(w, time, dt, reduced);

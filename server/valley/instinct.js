@@ -88,7 +88,7 @@ export function instinct(w, nearby, t, walk, sky = {}) {
   w.aggro = null;
   if (distance(w, home) > leash) return null;
 
-  // The inspector's boot stays on its short patrol for everyone's first hunt.
+  // The walking boot stays on its short patrol for everyone's first hunt.
   if (w.boot) return nearby.find((p) => !p.safe && distance(w, p) < 6 && visible(w, p, sea)) ?? null;
 
   let bait,

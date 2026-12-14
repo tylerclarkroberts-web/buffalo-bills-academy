@@ -130,7 +130,7 @@ function atmosphere(scene) {
   };
 }
 
-function blade(f, angle, origin, length, reach, width, c, tip) {
+export function blade(f, angle, origin, length, reach, width, c, tip) {
   const a = origin, tipPoint = polar(angle, length, reach).add(a);
   const mid = polar(angle, length * 0.41, reach * 0.7 + length * 0.32).add(a);
   const l = polar(angle + PI / 2, width, -width * 0.39).add(mid);
@@ -148,7 +148,7 @@ export function fern(f, n = 9, base = new V(), size = 1, color = 0x167762, tip =
 
 // A faceted shaft capped by a point. Short broad ones are the mineral
 // deposits along the salt pans, tall branching ones form the Glasswood canopy.
-function crystal(f, a, b, width, body, cap) {
+export function crystal(f, a, b, width, body, cap) {
   const shoulder = a.map((v, i) => v + (b[i] - v) * .74);
   f.rod(a, shoulder, width, width * .81, body, 5);
   f.rod(shoulder, b, width * .81, 0, cap, 5);
@@ -313,9 +313,14 @@ function vegetation(type) {
     }
   } else if (type === 'dust') f.oval(0, 0, 0, 1, 0.02, 1, 0x6d5926, 9, 3);
   else if (type === 'rock') f.oval(0, 0.34, 0, 1.11, 1.59, 0.98, 0xdde4ed, 7, 4, 0.4);
-  else if (type === 'obelisk') {
-    f.rod([0, -0.48, 0], [0.25, 4.32, 0], 1.2, 0.61, 0x3b3441, 6);
-    f.rod([0.25, 4.32, 0], [0.29, 4.87, 0], 0.6, 0.39, 0x674e58, 6);
+  else if (type === 'basalt') {
+    // Fractured basalt with iron-stained faces. The broken fins share the
+    // boulder's footprint, with a different exposure on each river bend.
+    f.oval(-.04, .51, 0, 1.14, 1.57, 1.06, 0x553b41, 6, 4, .56);
+    f.oval(-.32, 1.73, -.17, .87, 2.43, .68, 0x473845, 5, 4, 1.15);
+    f.oval(.39, 1.01, .23, .68, 1.93, .72, 0x73504e, 5, 3, -.78);
+    f.oval(-.74, .84, .49, .44, 1.53, .56, 0x875346, 5, 3, .5);
+    f.oval(.67, .13, -.55, .5, .99, .52, 0xa4674b, 5, 3, .14);
   } else if (type === 'distant') {
     f.rod([0, -1, 0], [0, 7, 0], .56, .29, 0x7c5539, 4);
     for (let i = 0; i < 3; i++) {
@@ -331,6 +336,13 @@ function vegetation(type) {
 }
 
 const CELL = 48, step = TERRAIN_STEP;
+// Pick submerged rock footprints once. The mineral crust stays fixed while
+// the broken circles of foam follow the water through floods and low tide.
+const springs = new Set();
+for (const p of rocks) {
+  if (region(p.x, p.z) !== 3 || p.size <= 1.21 || height(p.x, p.z) >= 0) continue;
+  if (![...springs].some(q => hypot(p.x - q.x, p.z - q.z) < 51)) springs.add(p);
+}
 
 // Bake the shadow under each canopy once into the ground colours. Sharing a
 // grid means two chunks have identical shading where their edges meet.
@@ -404,6 +416,18 @@ function groundCell(cx, cz) {
   }
   g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  if (g.userData.wet) {
+    // Same world-space distance on both sides of each 48 m tile seam.
+    const froth = new Float32Array(positions.length / 3);
+    for (const p of springs) {
+      if (max(abs(p.x - (cx+.5)*CELL), abs(p.z - (cz+.5)*CELL)) > CELL/2 + 8) continue;
+      for (let i = 0; i < froth.length; i++) {
+        const d = hypot(positions[i*3] - p.x, positions[i*3 + 2] - p.z);
+        froth[i] = max(froth[i], 1 - d / 8);
+      }
+    }
+    g.setAttribute('froth', new T.BufferAttribute(froth, 1));
+  }
   g.setIndex(indices);
   g.computeVertexNormals();
   return g;
@@ -421,17 +445,21 @@ function pondSurface() {
     },
     vertexShader: `
       varying vec3 sampleAt;
+      attribute float froth;
+      varying float spring;
       uniform float sea;
       #include <fog_pars_vertex>
       void main() {
         float level = sea * (.34 + .66*smoothstep(35.,108.,min(-position.x,-position.z)));
         sampleAt = vec3(position.x,level-position.y,position.z);
+        spring = froth;
         vec4 mvPosition = viewMatrix * vec4(position.x,level,position.z,1.);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `
       varying vec3 sampleAt;
+      varying float spring;
       uniform float clock, light, wade, chop;
       #include <fog_pars_fragment>
       void main() {
@@ -445,6 +473,10 @@ function pondSurface() {
         float foam = (1. - smoothstep(.02,.065,abs(lip - .102))) * (.52 + wave*.36);
         float crest = sin(p.x*.7 + p.y*1.3 - clock*3.6 + wave*1.7) + small*.33;
         foam = max(foam,chop*smoothstep(1.02,1.6,crest)*.72);
+        if (spring > 0.) {
+          float ripple = sin(25.*spring + clock*3.7 + .56*small);
+          foam = max(foam,spring*smoothstep(.42,.92,ripple + .33*wave));
+        }
         float dark = smoothstep(wade-.08,wade+.05,depth);
         float t = .32 + small*.044 + wave*.08;
         vec3 blue = mix(vec3(.027,.52,.45),vec3(.015,.085,.19),dark);
@@ -583,8 +615,7 @@ function outerLandmarks() {
 }
 
 function landmarks(scene) {
-  const foam = [], land = new Facets(), shore = new Facets(), marsh = new Facets(), grove = new Facets();
-  const rock = 0x403749, rust = 0x99512d;
+  const land = new Facets(), shore = new Facets(), marsh = new Facets(), grove = new Facets();
   for (const [x,z,angle] of [[-48,-133,.79],[-162,-148,.8],[-194,-270,1.14],[-343,-196,.78],[-307,-330,1.38]]) {
     let closest, radius=43;
     for (const o of rocks) {
@@ -596,52 +627,17 @@ function landmarks(scene) {
     }
     if (closest) spiralCast(shore,closest,angle);
   }
-  const pools = rocks.filter(o => region(o.x, o.z) === 3 && height(o.x, o.z) < 0 && o.size > 1.21);
-  const gates = [];
-  for (const p of pools) {
-    if (gates.some(q => hypot(p.x - q.x, p.z - q.z) < 51)) continue;
-    gates.push(p);
-    const { x, z, size } = p, top = 8 + size * 3.1;
-    const bank = rocks.find(o => hypot(o.x - x, o.z - z) < 39 && height(o.x, o.z) > 6);
-    if (!bank) continue;
-    const y = max(top, height(bank.x, bank.z) + 2);
-    const a = [bank.x, y, bank.z], b = [x, top, z];
-    land.rod([bank.x, height(bank.x, bank.z), bank.z], a, 0.89, 0.81, rock, 7);
-    land.rod(a, b, 1.51, 1.32, rust, 10);
-    land.rod([x, top + 1.26, z], [x, top - 2.73, z], 1.62, 1.45, rock, 9);
-    for (let k = 0; k < 3; k++) {
-      land.rod([x, top - k, z], [x, top - k - 0.26, z], 1.74, 1.72, 0xe1792f, 9);
-    }
-    const column = new T.Mesh(new T.CylinderGeometry(1.26, size * 1.13, top - 1.96, 13, 1, true),
-      new T.ShaderMaterial({
-        side: T.DoubleSide, fog: true, uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), time: { value: 0 } },
-        vertexShader: `
-          varying vec2 stream;
-          #include <fog_pars_vertex>
-          void main() {
-            stream = uv;
-            vec4 mvPosition = modelViewMatrix * vec4(position, 1.);
-            gl_Position = projectionMatrix * mvPosition;
-            #include <fog_vertex>
-          }`,
-        fragmentShader: `
-          varying vec2 stream;
-          uniform float time;
-          #include <fog_pars_fragment>
-          void main() {
-            float bands = sin(stream.y*45. + time*12. + 4.*cos(stream.x*44.));
-            vec3 rgb = mix(vec3(.63,.048,.006), vec3(1.,.56,.13), smoothstep(.36,.96,bands));
-            gl_FragColor = vec4(rgb,1.);
-            #include <colorspace_fragment>
-            #include <fog_fragment>
-          }`,
-      }));
-    column.position.set(x, (top - 2.77) / 2, z);
-    scene.add(column);
-    foam.push(column);
-    for (let j = 0; j < 12; j++) {
-      const a = j * 2.4;
-      land.oval(x + size * cos(a), 0.11, z + size * sin(a), 0.71, 0.54, 0.71, j % 3 ? 0xe97828 : 0xffcf82, 6, 4);
+  for (const { x, z, size } of springs) {
+    const bed = height(x, z);
+    // Iron-rich seeps surrounded by jagged sulphur deposits. Keep the
+    // waist of each outcrop inside the same solid boulder as before.
+    land.oval(x, bed, z, size, 1.14-bed, size*.91, 0x774542, 7, 5, .51);
+    for (let j = 0; j < 8; j++) {
+      const a = x + 2.4*j, dx = size*.67*cos(a), dz = size*.65*sin(a);
+      const y = 1.12 + .84*sin(a*3) + .61*cos(a);
+      land.oval(x+dx, y*.27, z+dz, size*.53, .72+y*.31, size*.49, j%3 ? 0xa85239 : 0xe78236, 6, 4, .24);
+      crystal(land, [x+dx*.79, .01, z+dz*.79], [x+dx*1.24, y+.67, z+dz*1.31],
+        .24 + .2*cos(j)**2, 0xe69436, 0xffeb99);
     }
   }
 
@@ -650,22 +646,33 @@ function landmarks(scene) {
     if (area === 2 && i % 12 === 0 && size > 1.26 && h < 3) {
       const q = rocks.find(o => region(o.x, o.z) === 2 && Math.abs(o.z - z) < 5 && o.x - x > 8 && o.x - x < 18 && height(o.x,o.z) < 3);
       if (!q) continue;
+      // A narrow sea arch carved out under overlapping shelves of limestone.
       for (const a of [p, q]) {
-        shore.rod([a.x, height(a.x, a.z) - 0.48, a.z], [a.x, 6.9, a.z], a.size, a.size * 1.52, 0x345067, 7);
+        const base = height(a.x, a.z);
+        shore.oval(a.x, base, a.z, a.size, 9-base, a.size*.98, 0x3b5768, 7, 6, .63);
       }
-      shore.rod([x, 7.82, z], [q.x, 7, q.z], 3.14, 2.72, 0x396378, 7);
-      for (let j = 1; j < 8; j++) {
-        const bx = x + (q.x - x) * j / 8, bz = z + (q.z - z) * j / 8;
-        shore.rod([bx, 5.48, bz], [bx, 4.52 - 0.73 * sin(j), bz], 0.44, 0, 0x6debe1, 5);
+      for (let j = 0; j <= 7; j++) {
+        const t = j/7, rise = sin(t*PI), bx = x + (q.x-x)*t, bz = z + (q.z-z)*t;
+        const y = 6.5 + 2.82*rise + .43*sin(j*2.4);
+        shore.oval(bx, y, bz, 2.12, 2.3 - rise*.6, 2 + .43*sin(j), 0x427180, 7, 4, .51*cos(j));
+        shore.oval(bx, y+1.47, bz, 2.21, .97, 1.91, 0x73a3a0, 7, 3, .53*sin(j));
+        if (j%3) crystal(shore, [bx,y,bz], [bx+.3,y-3.1,bz+.27], .47, 0x41898c, 0x84ecce);
       }
     }
     if (area === 0 && i % 5 === 0 && size > 1.03) {
-      marsh.box(x, h + 0.97, z, size * 1.76, 1.91, size * 1.47, rust, 0.32);
-      for (const side of [-1,1]) {
-        marsh.rod([x + side * 0.55, h + 1.04, z], [x + side * 0.79, h + 3.7, z], 0.39, 0.36, 0x4e5256);
-        marsh.oval(x + side * 0.79, h + 3.7, z, 0.41, 0.107, 0.41, 0x282d3a);
+      // A crown of fertile fronds with leaning, bead-like spore clusters.
+      const crown = h + size*1.48;
+      marsh.oval(x, h+size*.39, z, size, size*1.44, size, 0x505d35, 7, 4, .36);
+      fern(marsh, 11, new V(x, crown, z), size*1.5);
+      for (let j = 0; j < 3; j++) {
+        const a = z + j*2.4, top = crown + size*(1.61+.57*sin(a));
+        const tip = [x+size*cos(a), top, z+size*sin(a)];
+        marsh.rod([x,crown,z],tip,.12,.064,0x81942e);
+        for (let k = 0; k < 4; k++) {
+          marsh.oval(tip[0]+k*.12*cos(a),top+k*.24,tip[2]+k*.12*sin(a),.29-k*.04,.26,.29-k*.04,
+            k%2 ? 0xffc555 : 0xd67526,5,3);
+        }
       }
-      fern(marsh, 7, new V(x, h + 1.96, z), 1.9);
     }
   }
   for (const [i, p] of trees.entries()) {
@@ -681,16 +688,12 @@ function landmarks(scene) {
   const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
   const details = [marsh, grove, shore, land, ...outerLandmarks()].map(f => new T.Mesh(f.geometry(), mat));
   scene.add(...details);
-  return (x, z, t) => {
+  return (x, z) => {
     const extent = max(abs(x),abs(z));
     details.forEach((m, i) => {
       m.visible = (i % 2 ? x > -150 : x < 150) && (i % 4 < 2 ? z > -150 : z < 150)
         && (i < 4 ? extent < CORE_LIMIT + 150 : extent > CORE_LIMIT - 150);
     });
-    for (const spray of foam) {
-      spray.visible = hypot(x - spray.position.x, z - spray.position.z) < 149;
-      spray.material.uniforms.time.value = t;
-    }
   };
 }
 
@@ -700,7 +703,7 @@ const rebuildAt = 5, padding = rebuildAt + 1, compactScale = .74;
 const canopy = [78, 102], horizon = [152, 193], scrub = [34, 50], blades = [27, 40];
 const bands = {
   treeFern: canopy, glass: canopy, amber: canopy, moss: canopy, conifer: canopy, lycopod: canopy,
-  distant: horizon, fir: horizon, farGlass: horizon, snag: horizon, obelisk: horizon,
+  distant: horizon, fir: horizon, farGlass: horizon, snag: horizon, basalt: horizon,
   salt: horizon, shard: horizon, slag: horizon, rock: [97, 130], dust: [42, 61],
   grass: blades, pebbles: blades, chips: scrub, fern: scrub, coral: scrub, flower: scrub,
   agave: scrub, lily: scrub, horsetail: scrub, fungi: scrub, cycad: scrub,
@@ -889,7 +892,7 @@ export function makeLandscape(scene) {
   const groups = new Map(), ground = new Map(), matrix = new T.Object3D(), tint = new T.Color();
   for (const [type, count] of Object.entries({
     treeFern: 270, glass: 220, farGlass: 600, salt: 320, shard: 190, chips: 90, slag: 380, snag: 140,
-    amber: 240, moss: 270, conifer: 190, rock: 510, obelisk: 220, lycopod: 160,
+    amber: 240, moss: 270, conifer: 190, rock: 510, basalt: 220, lycopod: 160,
     distant: 840, fir: 210, grass: 4200, fern: 950, coral: 190, flower: 280, dust: 920,
     agave: 320, lily: 180, horsetail: 280, fungi: 90, cycad: 180, pebbles: 360,
   })) {
@@ -917,11 +920,11 @@ export function makeLandscape(scene) {
     scene.add(mesh);
     return mesh;
   }
-  function add(type, x, y, z, size, angle = 0, color = 0xffffff) {
+  function add(type, x, y, z, size, angle = 0, color = 0xffffff, rise = 1) {
     let mesh = groups.get(type);
     if (mesh.count === mesh.instanceMatrix.count) mesh = grow(mesh);
     matrix.position.set(x, y, z);
-    matrix.scale.setScalar(size);
+    matrix.scale.set(size, size * rise, size);
     matrix.rotation.y = angle;
     matrix.updateMatrix();
     mesh.setMatrixAt(mesh.count, matrix.matrix);
@@ -958,8 +961,11 @@ export function makeLandscape(scene) {
             }
           }
         }
-      } else if (area === 3 && o.size > 1.35) add('obelisk', o.x, h, o.z, o.size, o.x);
-      else if (area === 5 && o.size > 1.23) add('shard', o.x, h, o.z, o.size, o.x);
+      } else if (springs.has(o)) continue;
+      else if (area === 3 && o.size > 1.35) {
+        const rise = .52 + .39 * cos(o.x * .1) + .42 * sin(o.z) ** 2;
+        add('basalt', o.x, h, o.z, o.size, o.x, h < 0 ? 0xaba1bd : 0xffffff, max(.39, rise));
+      } else if (area === 5 && o.size > 1.23) add('shard', o.x, h, o.z, o.size, o.x);
       else if (area === 6 && o.size > 1.07) add('salt', o.x, h, o.z, o.size, o.x);
       else if (area === 7 && o.size > 1.31) add('slag', o.x, h, o.z, o.size, o.x);
       else if (d < stones) add('rock', o.x, h, o.z, o.size, o.x,
@@ -1025,12 +1031,12 @@ export function makeLandscape(scene) {
     erupt(x, z, time, s, low, reduced);
     overstory(x, z, time, s, low, reduced);
     animals(x, z, time, s, low, reduced);
-    updateLandmarks(x, z, time);
+    updateLandmarks(x, z);
     breeze.value = time;
     gust.value = reduced ? 0 : .63 + 1.55 * (s.gale || 0);
     water.uniforms.sea.value = s.sea || 0;
     water.uniforms.chop.value = (s.surge || 0) * .5 + (s.gale || 0) * .45;
-    water.uniforms.clock.value = time;
+    water.uniforms.clock.value = reduced ? 0 : time;
     water.uniforms.light.value = max(0.54, sin((day - 0.25) * tau));
     walker.value.set(x, z);
     brush.value[0].set(x, z, 1.33);

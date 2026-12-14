@@ -188,7 +188,7 @@ export function Companion({ s, me, send, onClose }) {
             Scent: 'Identifies tracks on a scan.',
             Glow: 'Lights tracks for nine extra seconds.',
             Echo: 'Scans 60 m farther.',
-            Clear: 'Clears return tunnels.',
+            Clear: 'Opens shortcuts through stone arches.',
           }[pet.ability]
         }
       </p>

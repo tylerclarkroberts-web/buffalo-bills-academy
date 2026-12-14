@@ -162,10 +162,10 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
             key={n.id}
             cx={n.x}
             cy={n.z}
-            r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'gate' ? 4 : 1.7)}
+            r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'gate' || n.kind === 'case' ? 4 : 1.7)}
             fill={
               n.kind === 'case'
-                ? '#e2afff'
+                ? '#ee6eff'
                 : n.kind === 'gate'
                   ? '#73ffe6'
                   : n.kind === 'card'
@@ -496,7 +496,7 @@ function Journal({ s, send, inspect, onClose }) {
                 {!hidden && flightProfile(id) && ' · Flies'}
                 {!caught && h.tagged.includes(id) && ' · Tagged'}
                 {hidden ? (
-                  <small>Tune a relic with the tier IV receiver.</small>
+                  <small>Tune a blue crystal with the tier IV receiver.</small>
                 ) : (
                   <>
                     <small>
@@ -770,17 +770,19 @@ export function Details({
                   <br />
                   Violet · Miners
                   <br />
-                  Yellow · Timecards
+                  Pink · Time echoes
                   <br />
-                  Cyan · Return tunnels
+                  Yellow · Timecards in amber
+                  <br />
+                  Cyan · Stone arches
                   <br />
                   Pale blue · Wade here
                   <br />
                   Deep blue · Impassable
                 </p>
-                {h.cards.includes(3) && <p>A lone chair overlooks the Red Spillway, just east of the tunnel.</p>}
+                {h.cards.includes(3) && <p>A stone seat overlooks Red Gorge, just east of the arch.</p>}
                 <small>
-                  From camp, walk straight through a tunnel arch and keep going for about 150 m to find a timecard.
+                  From camp, walk through a stone arch and keep going about 150 m. Look for the golden lump of amber.
                 </small>
               </div>
             </div>
@@ -791,7 +793,7 @@ export function Details({
               {h.inspector && (
                 <section>
                   <h3>County inspection · 1994</h3>
-                  <p>The left boot fits. It was your name on the timecard.</p>
+                  <p>Your name on the timecard. Your signature on the claim for one left boot.</p>
                   <p>OVERTIME DENIED. You were already here when you got here.</p>
                 </section>
               )}

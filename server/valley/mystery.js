@@ -1,6 +1,6 @@
 import { clearLine, distance } from './land.js';
 
-// The coordinates mark dry ground in front of the equipment. Only the next
+// The coordinates mark dry ground where crystals replay moments from the mine. Only the next
 // interaction travels over the wire. The journal also keeps skipped dialogue.
 export const caseFiles = [
   {
@@ -8,7 +8,7 @@ export const caseFiles = [
     name: 'Emergency radio',
     x: -81.68,
     z: 73.96,
-    lead: 'A distress call is coming from a derailed cart in Boot Marsh.',
+    lead: 'A violet crystal in Boot Marsh keeps replaying the same distress call from 1994.',
     lines: [
       'County Inspector, August 3, 1994. Mayday. Send the other lift.',
       'Foreman here. You’re IN the other lift.',
@@ -19,7 +19,7 @@ export const caseFiles = [
     name: 'Fossil clock',
     x: 89.34,
     z: 265.73,
-    lead: 'The radio carries a work order for a broken punch clock in Amberwood.',
+    lead: 'A crystal in Amberwood ticks twice a minute. Dale says it owes him a shift.',
     lines: [
       'A Buffalo Bills Academy punch clock. The whole thing turned to stone mid-punch.',
       'Two cards in the slot. Same inspector. Same minute. Both punched IN.',
@@ -30,7 +30,7 @@ export const caseFiles = [
     name: 'County field office',
     x: 475.34,
     z: 48.31,
-    lead: 'Both cards bear the seal of a county inspection station in Glasswood.',
+    lead: 'The county seal on both cards matches a flicker in the Glasswood crystal.',
     lines: [
       'Report 13. A second lift arrived today. Both are stamped No. 1.',
       'One came down empty. The other was full of seawater and a man from 1891.',
@@ -41,7 +41,7 @@ export const caseFiles = [
     name: 'Wrecked time machine',
     x: 599.86,
     z: -116.62,
-    lead: 'A handwritten addendum says they towed the flooded lift up Cinder Ridge.',
+    lead: 'The sound of a flooding lift echoes from a crystal high on Cinder Ridge.',
     lines: [
       'The gate is split clean through. Someone’s spliced a radio into the return cable.',
       'Dale, listen for the lunch whistle. If he answers, we can still get him out.',
@@ -52,7 +52,7 @@ export const caseFiles = [
     name: 'Buried return line',
     x: 134.7,
     z: -312.37,
-    lead: 'The whistle on the timecard matches a signal beneath the Red Spillway. Follow the return line.',
+    lead: 'A crystal above Red Gorge whistles back.',
     lines: [
       'Dale’s log, 11:08. The Foreman’s wound the clock back 613 times. I asked if we could go home.',
       '“You can. I’m not leaving that poor bastard down here with one shoe.”',
@@ -69,7 +69,7 @@ export function validCase(h) {
 
 export function caseMissing(h) {
   if (h.dossier !== caseFiles.length - 1) return null;
-  if (!h.foundBoot) return 'Inspect the bug wearing the missing boot just north of camp.';
+  if (!h.foundBoot) return 'Inspect the walking boot just north of camp.';
   if (!h.cards.includes(7)) return 'Who answered the whistle? Find the Cinder Ridge timecard.';
   return null;
 }
@@ -77,8 +77,8 @@ export function caseMissing(h) {
 export function caseSites(h) {
   const site = caseFiles[h.dossier ?? 0];
   if (!site || caseMissing(h)) return [];
-  const { id, name, x, z } = site;
-  return [{ id, kind: 'case', name, x, z }];
+  const { id, x, z } = site;
+  return [{ id, kind: 'case', name: 'Time echo', x, z }];
 }
 
 export function caseGuide(h) {
@@ -103,6 +103,6 @@ export function caseAction(h, p, m, sky, note) {
   if (distance(p, site) > 5 || !clearLine(p, site, sky.sea)) return false;
   h.dossier = (h.dossier ?? 0) + 1;
   if (!caseSites(h).length) h.followCase = false;
-  note('Inspector’s log updated · ' + site.name);
+  note('Inspector’s log updated · ' + caseFiles[h.dossier - 1].name);
   return true;
 }

@@ -43,6 +43,52 @@ test('a preferred site is reused when free and the house moves intact if occupie
   assert.equal(visible.stock, undefined);
 });
 
+test('fiber replaces metal once without resetting supplies, pickup cooldowns or loose packs', () => {
+  const { game, p, h } = fixture();
+  const pickup = game.doc.nodes.find((n) => n.kind === 'fiber');
+  assert.ok(pickup);
+  assert.ok(!game.doc.nodes.some((n) => n.kind === 'scrap'));
+  assert.equal(p.items.fiber, 0);
+  assert.equal(h.stock.fiber, 0);
+
+  // A saved trip and a partially collected pickup from before fiber was introduced.
+  Object.assign(pickup, { kind: 'scrap', x: 0, z: 84, until: game.t + 60 });
+  Object.assign(p, { x: pickup.x, z: pickup.z, safe: false });
+  p.items = { wood: 1, stone: 0, resin: 0, scrap: 2 };
+  h.stock = { wood: 4, stone: 2, resin: 2, scrap: 3 };
+  h.lastTrip = { first: false, at: game.t, supplies: '3 scrap · 1 wood', names: [], receipt: 'Home.' };
+  h.book = ['darwinylus', 'isotelus', 'hallucigenia'];
+  game.doc.rescues.other = { id: 'rescue', lines: ['Oops', 'Oops', 'Lost 2 scrap.'] };
+  const reload = (save) => new World(JSON.parse(JSON.stringify(save)), game.now, () => 'Supplies banked.');
+  const once = reload(game.doc);
+  assert.ok(once.dirty);
+  const twice = reload(once.doc);
+  const miner = twice.players[p.id];
+  const camp = twice.profile(miner);
+  const node = twice.doc.nodes.find((n) => n.id === pickup.id);
+  assert.deepEqual(node, { ...pickup, kind: 'fiber' });
+  assert.equal(camp.lastTrip.supplies, '3 fiber · 1 wood');
+  assert.equal(twice.doc.rescues.other.lines[2], 'Lost 2 fiber.');
+  assert.deepEqual(miner.items, { wood: 1, stone: 0, resin: 0, fiber: 2 });
+  assert.deepEqual(camp.stock, { wood: 4, stone: 2, resin: 2, fiber: 3 });
+  const gather = () => twice.action(miner, { act: 'use', id: node.id });
+  gather();
+  assert.equal(miner.items.fiber, 2);
+  twice.t = node.until;
+  gather();
+  assert.equal(miner.items.fiber, 4);
+  twice.action(miner, { act: 'bait', kind: 'sap' });
+  assert.equal(miner.items.fiber, 3);
+  assert.equal(miner.items.wood, 0);
+  Object.assign(miner, { x: 0, z: 8 });
+  twice.stepMiner(miner);
+  assert.equal(camp.stock.fiber, 6);
+  assert.equal(miner.items.fiber, 0);
+  twice.action(miner, { act: 'upgrade' });
+  assert.equal(camp.tier, 2);
+  assert.equal(camp.stock.fiber, 5);
+});
+
 test('wild markings survive resets, field loss gives no record, and giants are rare', () => {
   const { game, p, h } = fixture();
   const animal = game.wilds[0];
@@ -60,9 +106,9 @@ test('wild markings survive resets, field loss gives no record, and giants are r
   for (let i = 0; i < 8192; i++) if (individual('isotelus', 'roll' + i).giant) giants++;
   assert.ok(giants > 1 && giants < 40);
   p.haul.push({ species: animal.species, specimen: provenance(animal, p, game.t) });
-  p.items.scrap = 3;
+  p.items.fiber = 3;
   game.leave(p, true);
-  assert.match(game.doc.rescues[p.id].lines[2], /3 scrap/);
+  assert.match(game.doc.rescues[p.id].lines[2], /3 fiber/);
   assert.deepEqual(h.book, []);
   assert.equal(h.records, undefined);
 });

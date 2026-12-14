@@ -24,12 +24,22 @@
   align-items: center;
   justify-content: center;
   gap: 16px;
-  background: linear-gradient(transparent, #051816ed 36%);
+  background: linear-gradient(transparent, #140e26ef 36%);
   padding: 58px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
   color: white;
   font-size: clamp(15px, 1.5vw, 19px);
   pointer-events: none;
+}
+.ev-case-caption::before {
+  content: '';
+  position: absolute;
+  inset: -100vh 0 0;
+  background: linear-gradient(90deg, #6328b266, transparent 23% 77%, #6328b266);
+  pointer-events: none;
+}
+.ev-case-caption > div, .ev-case-caption button {
+  position: relative;
 }
 .ev-case-caption > div {
   max-width: 36em;
@@ -37,7 +47,7 @@
 }
 .ev-case-caption strong {
   display: block;
-  color: var(--brass);
+  color: #edbdff;
   font: bold 0.84em/1.6 monospace;
   text-transform: uppercase;
   letter-spacing: 0.09em;

@@ -90,6 +90,7 @@ test('one miner can solve the hidden return line without changing another minerâ
     move(site);
     const snapshot = world.snapshot(p);
     assert.equal(snapshot.guide.id, site.id);
+    assert.equal(snapshot.guide.label, 'Time echo');
     assert.deepEqual(
       snapshot.nodes.filter((n) => n.kind === 'case').map((n) => n.id),
       [site.id]
@@ -131,12 +132,16 @@ test('all discovery shots render finite geometry and honor reduced motion and ca
   const view = { reduced: true };
   for (const [index, site] of caseFiles.entries()) {
     const s = { me: 'me', players: [{ ...site, id: 'me' }], home: { dossier: index + 1 }, nodes: [], time: 1 };
+    s.nodes = [{ ...site, kind: 'case' }];
+    draw(s, view, 0.1, camera, center);
+    assert.ok(scene.children.every((o) => !o.visible), 'no equipment at a live signal');
     view.discovery = { index, start: performance.now() };
     draw(s, view, 0.1, camera, center);
     const frame = camera.position.clone();
     assert.ok(frame.distanceTo(center) > 0);
     const group = scene.children[index];
-    assert.ok(group.visible);
+    assert.deepEqual(scene.children.filter((o) => o.visible), [group]);
+    s.nodes = [];
     for (const mesh of group.children) assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
     view.discovery.start -= 6500;
     draw(s, view, 0.1, camera, center);
@@ -149,6 +154,7 @@ test('all discovery shots render finite geometry and honor reduced motion and ca
     camera.position.set(99, 99, 99);
     draw(s, view, 0.1, camera, center);
     assert.deepEqual(camera.position.toArray(), [99, 99, 99]);
+    assert.ok(scene.children.every((o) => !o.visible), 'equipment vanishes when the echo ends');
   }
   disposeTree(scene);
 });

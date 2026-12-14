@@ -241,7 +241,17 @@ test('camp kit and nearby scenery stay finite across biomes and release discarde
     camp = makeCamp(scene);
   const base = plots[0];
   const layout = Object.keys(furniture).map((kind, i) => ({ kind, x: base.x + i, z: base.z, yaw: i }));
-  camp.update({ plots: [{ ...base, id: 'me', layout }], nodes: [] }, base, null, 1);
+  const nodes = ['card', 'gate', 'chair', 'relic', 'case', 'fiber', 'wood'].map((kind, i) => ({
+    kind,
+    id: kind,
+    x: base.x + i,
+    z: base.z + 8,
+  }));
+  camp.update({ plots: [{ ...base, id: 'me', layout }], nodes }, base, null, 1);
+  for (const node of nodes) {
+    const mesh = scene.children.find((o) => o.position.x === node.x && o.position.z === node.z);
+    assert.ok(mesh?.geometry.attributes.position.count > 0, node.kind);
+  }
   landscape(0, 0, 0, 0.5, 'clear', false, false);
   let released = 0;
   for (const child of scene.children) child.geometry?.addEventListener('dispose', () => released++);
@@ -255,6 +265,16 @@ test('camp kit and nearby scenery stay finite across biomes and release discarde
     assert.ok(scene.children.length < 180);
   }
   assert.ok(released > 0);
+  const water = scene.children.filter((o) => o.geometry?.userData.wet);
+  let foundSpring = false;
+  for (const tile of water) {
+    const { froth, position } = tile.geometry.attributes;
+    assert.equal(froth.count, position.count);
+    assert.ok(froth.array.every((n) => n >= 0 && n <= 1));
+    if (froth.array.some((n) => n > 0.5)) foundSpring = true;
+    assert.equal(tile.children[0].material.uniforms.clock.value, 0, 'reduced motion stills the spring');
+  }
+  assert.ok(foundSpring, 'foam on the surface at Red Gorge');
   for (const child of scene.children) {
     if (child.geometry) assert.ok(child.geometry.attributes.position.array.every(Number.isFinite));
   }

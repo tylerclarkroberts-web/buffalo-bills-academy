@@ -102,7 +102,7 @@ function info(s, selection) {
                   : 'Visit',
           sign: 'Study',
           card: 'Read',
-          gate: 'Tunnel',
+          gate: 'Shortcut',
           relic: 'Tune',
           chair: 'Sit',
         }[target.kind] || 'Gather'
@@ -612,7 +612,17 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const title =
     target?.kind === 'sign'
       ? clues[target.clue] + ' · ' + species[target.speciesId].name
-      : target && (wild?.name || target.name || target.kind);
+      : target &&
+        (wild?.name ||
+          target.name ||
+          {
+            chair: 'Stone seat',
+            card: 'Timecard in amber',
+            relic: 'Blue crystal',
+            gate: 'Stone arch',
+            fiber: 'Plant fiber',
+          }[target.kind] ||
+          target.kind);
   const remaining = target ? Math.ceil(distance(me, target)) : 0;
   const caught = hunt?.ready > 0 && hunt.owner === s.me;
   const pulse = caught ? ((hunt.window - hunt.ready) % 1.6) / 1.6 : 0;
@@ -668,7 +678,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             scatter: 'Fleeing a predator',
             spar: 'Defending territory',
             herd: 'Moving with the herd',
-            scavenge: 'Following scraps',
+            scavenge: 'Scavenging',
             shelter: 'Sheltering · Approach quietly',
           }[target.behavior]);
   return (
@@ -874,7 +884,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                                       : 'Your claim'
                                 : 'Claimed'
                               : target.boot && !s.home.foundBoot
-                                ? 'The inspector’s lost boot. Something’s carrying it.'
+                                ? 'A boot made of leaves? Inspect the lacewing.'
                                 : study || (needs ? 'Tag & release · ' + needs : wild.tell)}
                     </small>
                     {canInspect && (

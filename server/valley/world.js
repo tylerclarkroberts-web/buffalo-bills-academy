@@ -72,7 +72,37 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
 const inspectable = (p, w, sea) => distance(p, w) <= 18 && clearLine(p, w, sea);
 const point = ({ x, z }) => ({ x, z });
-const bag = () => ({ wood: 0, resin: 0, stone: 0, scrap: 0 });
+const bag = () => Object.fromEntries(materials.map((kind) => [kind, 0]));
+
+// Old worlds have metal pickups in the fourth material slot. Keep their
+// positions, IDs and cooldowns. A pack in transit must stay separate from camp.
+function recoverFiber(doc) {
+  let changed = false;
+  const convert = (stock) => {
+    if (!stock || !Object.hasOwn(stock, 'scrap')) return;
+    stock.fiber = (stock.fiber ?? 0) + stock.scrap;
+    delete stock.scrap;
+    changed = true;
+  };
+  const updateTally = (record, key) => {
+    if (typeof record?.[key] === 'string' && /\bscrap\b/.test(record[key])) {
+      record[key] = record[key].replace(/\bscrap\b/g, 'fiber');
+      changed = true;
+    }
+  };
+  for (const n of doc.nodes) {
+    if (n.kind !== 'scrap') continue;
+    n.kind = 'fiber';
+    changed = true;
+  }
+  for (const h of Object.values(doc.profiles)) {
+    convert(h.stock);
+    updateTally(h.lastTrip, 'supplies');
+  }
+  for (const p of Object.values(doc.runs)) convert(p.items);
+  for (const rescue of Object.values(doc.rescues)) updateTally(rescue?.lines, 2);
+  return changed;
+}
 const addUnique = (list, v) => {
   if (!list.includes(v)) list.push(v);
 };
@@ -271,10 +301,10 @@ function nodes() {
     node('gate', { x, z }, a);
     node('card', { x: x * 1.75, z: z * 1.75 }, a);
     node('relic', { x: x * 1.75 + 6, z: z * 1.75 - 4 }, a);
-    for (let j = 0; j < 80; j++) node(materials[(j + a) % 4], spots(a, rng, 15), a);
+    for (let j = 0; j < 80; j++) node(materials[(j + a) % materials.length], spots(a, rng, 15), a);
     for (let j = 0; j < 12; j++) {
       const angle = ((a * 12 + j) * Math.PI) / 24;
-      node(materials[j % 4], { x: Math.sin(angle) * (79 + j * 2), z: Math.cos(angle) * (79 + j * 2) }, a);
+      node(materials[j % materials.length], { x: Math.sin(angle) * (79 + j * 2), z: Math.cos(angle) * (79 + j * 2) }, a);
     }
   }
   node('chair', { x: 189, z: -137 }, 3);
@@ -284,7 +314,7 @@ function nodes() {
     node('gate', { x, z }, a);
     node('card', { x: x * 1.2, z: z * 1.2 }, a);
     node('relic', { x: x * 1.2 + 6, z: z * 1.2 - 4 }, a);
-    for (let j = 0; j < 124; j++) node(materials[(j + a) % 4], spots(a, rng, 22), a);
+    for (let j = 0; j < 124; j++) node(materials[(j + a) % materials.length], spots(a, rng, 22), a);
   }
   return out.filter((n) => !inCamp(n));
 }
@@ -340,6 +370,7 @@ export class World {
       doc.version = 3;
       this.dirty = true;
     }
+    if (recoverFiber(doc)) this.dirty = true;
     for (const w of doc.wilds) if (w.home) w.specimen ??= individual(w.species, w.epoch + w.id + w.cycle);
     this.sites = doc.nodes.filter((n) => n.kind === 'card' || n.kind === 'gate');
     this.supplies = regions.map(() => []);
@@ -386,7 +417,7 @@ export class World {
     if (p.safe && h.route == null && !h.pin && !h.tagged.length && !h.book.length) {
       const boot = this.wilds.find((w) => w.id === 'hallucinochrysa-0');
       if (boot && !boot.owner && !boot.hidden && !(boot.respawn > this.t))
-        say(p, 'The inspector’s missing boot is walking north. Follow it.', this.t);
+        say(p, 'The inspector saw a boot walking north. Follow it.', this.t);
       else say(p, 'Tag three different species. Open Log for your first jar.', this.t);
     } else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
     h.site = p.slot = slot;
@@ -867,17 +898,17 @@ export class World {
         if (h.book.length < Object.keys(species).length)
           return note('Reserved for the inspector. Fill the field journal first.');
         h.inspector = true;
-        note('The boot fits. You clocked in here in 1994. Overtime denied.');
+        note('Your signature. You clocked in here in 1994. Overtime denied.');
       } else if (n.kind === 'gate') {
         if (h.gates.includes(n.area)) {
           // Return tunnel leaves the hunter outside the safe boundary.
           const end = ground({ x: n.x * 0.52, z: n.z * 0.52 }, this.sky.sea);
           Object.assign(p, end);
           Object.assign(b, end);
-          note('Service tunnel. Camp ahead.');
+          note('Through the rock. Camp ahead.');
         } else if (b.ability === 'Clear' || h.cards.includes(n.area)) {
           addUnique(h.gates, n.area);
-          note('Return tunnel cleared. Use it again to travel.');
+          note('Stone arch cleared. Use it again to travel.');
         } else note('Follow a straight line from camp through the arch for another 150 m.');
       } else if (n.kind === 'card') {
         if (h.cards.includes(n.area)) return;
@@ -885,9 +916,9 @@ export class World {
         evidence(p, 5);
         note(cards[n.area]);
       } else if (n.kind === 'relic') {
-        if (h.tier < 4) return note('The dial needs a tier IV receiver.');
+        if (h.tier < 4) return note('Tune this crystal with a tier IV receiver.');
         h.tuned = true;
-        note('Receiver tuned. Watch the Spillway for an eclipse or a fracture.');
+        note('Receiver tuned. Watch Red Gorge for an eclipse or a fracture.');
       } else if (!(n.until > t)) {
         n.until = t + 120;
         evidence(p);

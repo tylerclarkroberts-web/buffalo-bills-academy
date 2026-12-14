@@ -34,7 +34,7 @@ export function Casebook({ s, send, onClose }) {
         <p>
           {h.inspector
             ? 'A handwritten correction to the county payroll. Overtime still denied.'
-            : 'One seat remains vacant above the Red Spillway. Finish the field journal to claim it.'}
+            : 'The stone seat above Red Gorge is vacant. Finish the field journal to claim it.'}
         </p>
       )}
       {count > 0 && (
@@ -130,7 +130,7 @@ export function CaseCaption({ film }) {
   return (
     <div className="ev-case-caption">
       <div role="status">
-        <strong>{film.file.name}</strong>
+        <strong>Echo · {film.file.name}</strong>
         <div>{film.file.lines[line]}</div>
       </div>
       <button data-act="skip-case" onClick={film.skip}>
