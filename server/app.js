@@ -105,6 +105,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     shaft13Open: false, forceFossil: barnTest && env.MINE_TEST_FOSSIL === '1',
     // New miners' first ten clock-ins go to the training shaft (engine/training-shaft.js). MINE_TRAINING=0 turns it off: for tests that need a brand-new account in the real Shaft 7.
     training: env.MINE_TRAINING !== '0',
+    // Half of ordinary Shaft 7 shifts are quiet: no visitors or wild bugs (mines.js, quietRoll). MINE_QUIET=0 turns it off, for tests that need an encounter.
+    quiet: env.MINE_QUIET !== '0',
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
   // e2e only (dev login): MINE_TEST_TAMPERER=1|2 sends that tamperer on every shift, 0 never.
   if (barnTest && ['0', '1', '2'].includes(env.MINE_TEST_TAMPERER)) mines.tampererForce = env.MINE_TEST_TAMPERER === '0' ? false : Number(env.MINE_TEST_TAMPERER);

@@ -38,6 +38,10 @@ A new miner's first ten Shaft 7 clock-ins go to a private training tunnel instea
 
 A trip is a clock-in: `mining.training.trips` in `players.json` goes up in the same write as `recentStarts`, so resuming does not count and clocking out empty still spends the trip. Players with any earlier mine history (shifts, earnings, an unfinished or last receipt, a cart shipment) never get a `training` row and are treated as graduated. Pay is always the ordinary $80–$120 full-bucket roll (no mud, quiz or rare finds, base acid quality, no hazard pay, no Velvet Bag find) and settles through the usual receipt and `recordShift` path. `MINE_TRAINING=0` turns the training shaft off, for tests that need a new account in the real Shaft 7.
 
+### Quiet shifts
+
+Half of ordinary Shaft 7 shifts are quiet: nobody down there but other miners and the old-timers. `quietRoll(shiftId)` in `server/mines.js` is rolled once at clock-in from the shift's own id (seeded like the cave-ambush roll, so it never touches the payout, pool, scare or tamperer sources) and saved as `quiet: true` on the shift, so resuming keeps it. A quiet shift has no visitor, faun, Heeshee Mazode (or its chase), tamperers, Horror Night scares, wild bugs (including the stick insect, STEEZE and the Turkey Louse; `wildsFor` returns nothing) and no cave-in ambushes. A loud shift is exactly what it was: the same per-encounter odds. Still there on every shift: other players, the old-timers, pools, cave-ins, the acid worms, the first egg for an empty barn, and the purple pool with the evolution roll (it is your own bug, and the office tells you its chance). Pay is untouched. Training shifts and Shaft 13 (the valley has its own wildlife system and never goes through this roll) are left alone. Dev hooks that force a character or Horror Night skip the roll. `MINE_QUIET=0` turns it off.
+
 ### Shaft 7
 
 All new acid shifts run in Shaft 7 and cost nothing to enter. The day's maze is two cells wider and taller than its base tier, with eight acid spots. Each spot is farther from the lift than the previous one while such a dead end remains.

@@ -44,6 +44,7 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `EMAIL_FROM` | Sender, e.g. `Buffalo Bill's Academy <turns@buffalobillsacademy.com>`. The domain must be verified with the provider. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Turn-alert web push. Both keys are required (else push is off); the subject is `mailto:you@example.com` or an https URL (defaults to `PUBLIC_URL`). |
 | `DEV_LOGIN` | `1` enables development sign-in and test hooks. Leave unset outside local testing. |
+| `MINE_QUIET` | `0` turns off [quiet shifts](acid-mines.md#quiet-shifts) (half of ordinary Shaft 7 shifts with no visitors or wild bugs). On by default. |
 | `MINE_TRAINING` | `0` sends new miners straight to Shaft 7 instead of the ten-trip [training shaft](acid-mines.md#training-shaft). On by default. |
 | `SHAFT_13_OPEN` | Defaults to `playtest` with a codeword. `0` seals the shaft. Read [Shaft 13 opening and save migration](acid-mines.md#shaft-13--the-early-shift) before setting it to `public` on existing data. |
 | `SHAFT_13_CODEWORD` | Optional server secret to replace the private invitation. Changing the codeword requires miners to unlock again. |
