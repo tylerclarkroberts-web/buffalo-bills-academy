@@ -160,7 +160,7 @@ test('only on your own live shift, only the miners who are on it, and only withi
 test('HTTP: talk, swing and pick up through the API, checked against the heartbeat position', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-npcs-api-'));
   const clock = { now: 1_800_000_000_000 };
-  const app = createApp({ dataDir: dir, now: () => clock.now, devLogin: true, env: {}, vein: () => ({ cells: 7 }), poolInt: () => 99999,
+  const app = createApp({ dataDir: dir, now: () => clock.now, devLogin: true, env: { MINE_TRAINING: '0' }, vein: () => ({ cells: 7 }), poolInt: () => 99999,
     randInt: n => (n === 100000 ? 20000 : 0), scareInt: n => n - 1, eggInt: n => n - 1 });
   const server = await new Promise(resolve => { const sv = app.app.listen(0, '127.0.0.1', () => resolve(sv)); });
   t.after(async () => { app.shutdown(); server.closeAllConnections?.(); await new Promise(r => server.close(r)); fs.rmSync(dir, { recursive: true, force: true }); });

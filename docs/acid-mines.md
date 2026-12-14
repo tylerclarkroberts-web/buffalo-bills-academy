@@ -32,6 +32,12 @@ The mine reads the partner's part at clock-in (`Mines.part`), only if the partne
 | Plunger Arm | $4,500 | Once a shift, a pool whose own roll is under 25% of the bucket gives 50% of it instead (or the room left). State carries `plunged` (the pool id). It is not spent on a pool that is only small because the bucket is nearly full. |
 | Drill Arm | $10,000 | Each unit collected adds 10% more to the shift's `worth` (`DRILL`), so ordinary acid pays a tenth more and the bucket's `rich` reads 1.1 times higher. Mud and the rare finds are unchanged. |
 
+### Training shaft
+
+A new miner's first ten Shaft 7 clock-ins go to a private training tunnel instead (`server/engine/training-shaft.js`); the office's Shaft 7 tab reads TRAINING with the trip number, and Shaft 13 is unchanged. Trips 1–3 put the pool two steps from the lift, 4–6 are one straight tunnel, 7–9 have one or two corners and trip 10 is a longer unbranched walk. Each trip has one pool that fills the whole bucket, no visitors, wild bugs, old-timers, cave-ins, worms or other miners (each training shift has its own seed and PvP key). The first-egg roll still happens.
+
+A trip is a clock-in: `mining.training.trips` in `players.json` goes up in the same write as `recentStarts`, so resuming does not count and clocking out empty still spends the trip. Players with any earlier mine history (shifts, earnings, an unfinished or last receipt, a cart shipment) never get a `training` row and are treated as graduated. Pay is always the ordinary $80–$120 full-bucket roll (no mud, quiz or rare finds, base acid quality, no hazard pay, no Velvet Bag find) and settles through the usual receipt and `recordShift` path. `MINE_TRAINING=0` turns the training shaft off, for tests that need a new account in the real Shaft 7.
+
 ### Shaft 7
 
 All new acid shifts run in Shaft 7 and cost nothing to enter. The day's maze is two cells wider and taller than its base tier, with eight acid spots. Each spot is farther from the lift than the previous one while such a dead end remains.

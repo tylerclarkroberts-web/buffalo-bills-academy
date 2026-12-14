@@ -137,7 +137,7 @@ test('server: shifts started in the window are stamped (same for everyone); outs
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-horror-'));
     const clock = { t: ct(iso) };
     const fixed = (n) => Math.floor(n / 3);
-    const r = createApp({ dataDir, now: () => clock.t, devLogin: true, env: {}, randInt: fixed, scareInt: () => 99, poolInt: fixed });
+    const r = createApp({ dataDir, now: () => clock.t, devLogin: true, env: { MINE_TRAINING: '0' }, randInt: fixed, scareInt: () => 99, poolInt: fixed });
     const server = await new Promise((res) => { const s = r.app.listen(0, () => res(s)); });
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
