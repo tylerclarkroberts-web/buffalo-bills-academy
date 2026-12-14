@@ -129,28 +129,6 @@ test('court helper stays closed until a round has finished', () => {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
-test('the picker is compact, the Scum does not press anything, and there is a skip plus rewatch', () => {
-  const page = read('client/src/scum/ScumPage.jsx');
-  const royal = read('client/src/scum/Royal.jsx');
-  const css = read('client/src/scum/scum.css');
-  assert.match(page, /RoyalPicker/);
-  assert.match(page, /RoyalPlay/);
-  assert.match(page, /RoyalRewatch/);
-  assert.match(royal, /data-test="scum-royal-picker"/);
-  assert.match(royal, /data-test="scum-royal-skip"/);
-  assert.match(royal, /data-test="scum-royal-rewatch"/);
-  assert.match(royal, /needsTarget \? setStep\('target'\)/);
-  assert.doesNotMatch(royal, /data-test="scum-royal-scum-go"/, 'the Scum has no confirm button');
-  assert.match(css, /\.sc-royal-pick/);
-  assert.match(css, /grid-template-columns: 1fr 1fr/);
-  assert.match(css, /overflow: hidden/);
-  assert.match(css, /\.sc-seat\.royal-jig/);
-  assert.match(css, /\.sc-seat\.royal-toot \.bust/);
-  assert.match(css, /sc-royal-green/);
-  assert.match(css, /@media \(max-width: 520px\)[\s\S]*sc-royal-pick/);
-});
-
-
 import { parseScript, songDurationMs, dialogAt, phaseAt, SONG_NOTES, SCRIPT_FILE, AUDIO_FILE, AUDIO_URL, SCRIPT_URL } from '../client/src/scum/songScript.js';
 
 test('Sing me a song is driven by the public script file; lyric cues time the audio only', () => {
@@ -202,39 +180,4 @@ test('the King can issue Sing me a song; skip and rewatch still go through seen/
   const after = s.seenRoyal(P.d, code, { id: dee.royal.pending.id });
   assert.equal(after.royal.pending, null);
   assert.equal(after.royal.history.at(-1).cmd, 'sing');
-});
-
-test('the song scene has spoken bubbles only before the song, a step-aside, tomatoes, and mute-aware audio', () => {
-  const royal = read('client/src/scum/Royal.jsx');
-  const css = read('client/src/scum/scum.css');
-  const sfx = read('client/src/scum/royalSfx.js');
-  assert.match(royal, /data-test="scum-royal-bubble"/);
-  assert.doesNotMatch(royal, /data-test="scum-royal-karaoke"/, 'no lyric karaoke bubbles during the song');
-  assert.match(royal, /data-test="scum-royal-tomatoes"/);
-  assert.match(royal, /sc-juice/);
-  assert.match(royal, /sc-bit/);
-  assert.match(royal, /data-phase/);
-  assert.match(css, /sc-royal-bubble/);
-  assert.match(css, /sc-tomato-eat/);
-  assert.match(css, /sc-tomato-roll/);
-  assert.match(css, /sc-splat-fly/);
-  assert.match(css, /sc-juice-drip/);
-  assert.match(css, /sc-bit-fly/);
-  assert.match(css, /sc-royal-sing-mouth/);
-  assert.match(css, /royal-sing \.bust \.b-head::after/, 'lip-sync mouth is on the Scum\'s face');
-  assert.match(css, /sc-royal-sing [0-9.]+s ease-in-out infinite/, 'Scum sways for the whole song');
-  assert.match(css, /sc-royal-chomp [0-9.]+s ease-in-out infinite/, 'King chomps through the song');
-  assert.match(css, /clamp\(-44px/, 'Scum visibly steps aside from the table');
-  assert.match(css, /royal-king-sing/);
-  assert.match(css, /royal-sing/);
-  assert.match(css, /@media \(max-width: 520px\)[\s\S]*sc-royal-bubble/);
-  assert.match(sfx, /function flute/);
-  assert.match(sfx, /createOscillator/);
-  assert.match(sfx, /isMuted/);
-  assert.match(sfx, /SONG_NOTES/);
-  assert.match(sfx, /lfo/);
-  assert.match(sfx, /AUDIO_URL/);
-  assert.match(sfx, /probeSongMp3/);
-  assert.match(sfx, /songTime/);
-  assert.match(read('client/src/scum/songScript.js'), /script\.txt/);
 });

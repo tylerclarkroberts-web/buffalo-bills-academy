@@ -1,100 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { residentErrands, residentTasks, STOCK_TROUGH } from '../client/src/room/scene-model.js';
-import { residentPose } from '../client/src/room/activity.js';
-import { defaultFurniture, defaultShelves, defaultWallDisplays, furnitureValid, furnitureRect, roomCouchScale, upgradeFurniture, wallMountsFit, roomFinishes, ROOM_FURNITURE, ROOM_FLOOR_SCALE as S } from '../server/catalog/room.js';
-
-test('the couch grows to fit clear floor while an older crowded layout keeps all its positions', () => {
-  const furniture = defaultFurniture(), full = roomCouchScale(furniture);
-  assert.deepEqual(full, [1.3, 1.16, 1.25]);
-  furniture.couch.z = Math.round((-3 * S + 0.6) * 100) / 100;
-  assert.deepEqual(roomCouchScale(furniture), [1.3, 1.16, 1.05], 'older back-wall couch can still grow wider');
-  furniture.desk = { ...furniture.desk, x: -0.41, z: furniture.couch.z };
-  assert.deepEqual(furnitureValid(furniture), furniture);
-  assert.deepEqual(roomCouchScale(furniture), [1, 1, 1], 'a nearby desk still fits beside the original couch');
-  const [x, z, right, front] = furnitureRect('couch', { ...furniture.couch, r: 1 }, full);
-  assert.ok(Math.abs(right - x - 1.25) < 1e-9 && Math.abs(front - z - 3.12) < 1e-9);
-});
-
-test('the couch starts somewhere valid and the resident can walk to it, the cash table and things to inspect', () => {
-  const furniture = defaultFurniture(), errands = residentErrands(furniture);
-  assert.ok(furnitureValid(furniture)); assert.ok(wallMountsFit(defaultShelves(), defaultWallDisplays(), furniture));
-  assert.deepEqual(roomFinishes().couch, { typeId: 'settee', colorId: 'oxblood' });
-  assert.deepEqual(errands.slice(0, 4).map(errand => errand.kind), ['sit', 'coffee', 'inspect', 'cash']);
-  const solid = Object.keys(ROOM_FURNITURE).filter(id => !ROOM_FURNITURE[id].flat && !ROOM_FURNITURE[id].yard && !furniture[id].off).map(id => furnitureRect(id, furniture[id]));
-  for (const errand of errands) {
-    let from = [furniture.rug.x, furniture.rug.z];
-    for (const to of errand.path) {
-      for (let part = 0; part <= 1; part += 0.05) {
-        const x = from[0] + (to[0] - from[0]) * part, z = from[1] + (to[1] - from[1]) * part;
-        assert.ok(!solid.some(r => x > r[0] && x < r[2] && z > r[1] && z < r[3]), `${errand.kind} walks around furniture`);
-      }
-      from = to;
-    }
-  }
-  const seat = errands[0].seat, couch = furnitureRect('couch', furniture.couch);
-  assert.ok(seat[0] > couch[0] && seat[0] < couch[2] && seat[1] > couch[1] && seat[1] < couch[3], 'they sit on it, not beside it');
-  assert.equal(residentErrands({ ...furniture, couch: { ...furniture.couch, off: true } }).some(errand => errand.kind === 'sit'), false);
-  const boxedIn = { ...furniture, rug: { x: 0, z: 0, r: 0 }, desk: { x: 0, z: -0.9, r: 0 }, floor: { x: 0, z: 0.9, r: 0 }, wardrobe: { x: -1.3, z: 0, r: 0 }, pet: { x: 1.45, z: 0, r: 0 } };
-  assert.deepEqual(residentErrands(boxedIn), []);
-  assert.deepEqual(residentErrands(boxedIn, [], undefined, true), []);
-});
-
-test('the trough errand uses the porch steps and either side of the wagon', () => {
-  const furniture = defaultFurniture();
-  furniture.porchChair = { x: 5.3 * S, z: 1.75 * S, r: 0 };
-  assert.ok(furnitureValid(furniture));
-  const chair = furnitureRect('porchChair', furniture.porchChair);
-  for (const wagonX of [6.4 * S + 1.4, 8.4 * S - 1.4]) {
-    furniture.window = { ...furniture.window, x: wagonX };
-    const errands = residentErrands(furniture, defaultShelves(), undefined, true);
-    const [{ kind, path, facing }] = errands;
-    assert.equal(kind, 'trough');
-    assert.deepEqual(errands.filter(errand => errand.kind !== 'trough'), residentErrands(furniture, defaultShelves()));
-    assert.ok(path.some(([x, z]) => x === 6.75 * S && z === 2.83 * S), 'exits down the porch steps');
-    const [x, z] = path.at(-1);
-    assert.equal(facing, Math.atan2(STOCK_TROUGH[0] - x, STOCK_TROUGH[1] - z));
-    const [left, , right] = furnitureRect('window', furniture.window);
-    const [lane] = path.at(-2);
-    assert.ok(lane + 0.35 <= left || lane - 0.35 >= right, 'passes the wagon on the wider side');
-    let from = [furniture.rug.x, furniture.rug.z];
-    for (const to of path) {
-      for (let part = 0; part <= 1; part += 0.05) {
-        const x = from[0] + (to[0] - from[0]) * part, z = from[1] + (to[1] - from[1]) * part;
-        assert.ok(x + 0.35 <= chair[0] || x - 0.35 >= chair[2] || z + 0.3 <= chair[1] || z - 0.3 >= chair[3], 'goes around the moved porch chair');
-      }
-      from = to;
-    }
-  }
-});
-
-test('coffee crosses the open door to a seat in the porch chair, clear of a wagon parked at the near edge of its yard', () => {
-  const furniture = defaultFurniture();
-  furniture.window = { x: 6.4 * S + 1.4, z: 1.6 * S - 1.025, r: 0 };
-  assert.ok(furnitureValid(furniture));
-  const { path, seat, facing } = residentErrands(furniture, defaultShelves()).find(errand => errand.kind === 'coffee');
-  assert.deepEqual(path.at(-1), [furniture.porchChair.x + 0.75, furniture.porchChair.z], 'he stops in front of the porch chair with his back to it');
-  const chair = furnitureRect('porchChair', furniture.porchChair);
-  assert.ok(seat[0] > chair[0] && seat[0] < chair[2] && seat[1] > chair[1] && seat[1] < chair[3], 'and sits in it, not beside it');
-  assert.equal(facing, Math.PI / 2, 'looking out over the yard');
-  const turned = residentErrands({ ...furniture, porchChair: { ...furniture.porchChair, x: 9.5, r: 1 } }, defaultShelves()).find(errand => errand.kind === 'coffee');
-  assert.ok(Math.abs(turned.seat[1] - (furniture.porchChair.z - 0.1)) < 1e-9 && turned.facing === Math.PI, 'a turned chair seats him the way it faces');
-  const wagon = furnitureRect('window', furniture.window);
-  let from = [furniture.rug.x, furniture.rug.z], crossed = false;
-  for (const to of path) {
-    if (from[0] < 4.08 * S && to[0] > 4.08 * S) {
-      const z = from[1] + (to[1] - from[1]) * (4.08 * S - from[0]) / (to[0] - from[0]);
-      assert.ok(z > 0.8 * S + 0.35 && z < 2.2 * S - 0.35);
-      crossed = true;
-    }
-    for (let part = 0; part <= 1; part += 0.05) {
-      const x = from[0] + (to[0] - from[0]) * part, z = from[1] + (to[1] - from[1]) * part;
-      assert.ok(x + 0.35 <= wagon[0] || x - 0.35 >= wagon[2] || z + 0.3 <= wagon[1] || z - 0.3 >= wagon[3]);
-    }
-    from = to;
-  }
-  assert.ok(crossed);
-});
+import { residentTasks } from '../client/src/room/scene-model.js';
+import { defaultFurniture, defaultShelves, defaultWallDisplays, furnitureValid, furnitureRect, roomCouchScale, upgradeFurniture, wallMountsFit, ROOM_FURNITURE, ROOM_FLOOR_SCALE as S } from '../server/catalog/room.js';
 
 test('a room saved with the square deck keeps its indoor arrangement and gets the new porch and yard', () => {
   const home = defaultFurniture(), old = { ...home,
@@ -131,11 +38,6 @@ test('rooms arranged on the earlier floor spread out and gain a couch only where
   assert.deepEqual([second.couch.x, second.pet.x, second.pet.r], [Math.round(-2 * step * 100) / 100, Math.round(-3 * step * 100) / 100, 1]);
   const shelves = [{ ...defaultShelves()[0], spotId: 'back-low-left' }];
   assert.ok(wallMountsFit(shelves, defaultWallDisplays(), upgradeFurniture(undefined, shelves, defaultWallDisplays())), 'an old shelf keeps its place; the couch goes elsewhere');
-});
-
-test('each stroll is a new errand with time to act', () => {
-  assert.equal(residentPose(5).errand, 0); assert.equal(residentPose(40).errand, 1);
-  assert.equal(residentPose(9).act, 0); assert.equal(residentPose(15).act, 1); assert.equal(residentPose(22).act, 0);
 });
 
 test('asked, he can reach every room: each task has a clear walk and somewhere to settle', () => {

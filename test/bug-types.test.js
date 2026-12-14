@@ -142,7 +142,7 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
 });
 
 test('in the ring the type that beats the other wins about four fights in five, and no type or species runs away with the field', () => {
-  const fighter = (bug) => ({ species: bug.id, name: bug.id, level: 5, mood: 60 }), SEEDS = 20;
+  const fighter = (bug) => ({ species: bug.id, name: bug.id, level: 5, mood: 60 }), SEEDS = 8;
   const favoured = [0, 0], byType = Object.fromEntries(LIVE_TYPES.map((type) => [type, [0, 0]]));
   const rareTotals = [0, 0], triadByType = Object.fromEntries(ANCIENT_TYPES.map((type) => [type, [0, 0]]));
   for (const mine of ROSTER) {

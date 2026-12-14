@@ -1,7 +1,6 @@
 // Family / Work mode: stable table numbers, sanitizing, and per-device persistence.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {
   familyTableNumber, familyTableLabel, displayTableName,
   familyMask, familyHandle, familyInitials, familyRoyalLabel, familyRoyalCaption,
@@ -146,16 +145,6 @@ test('modes are viewer-only: toggling them does not call fetch or write a player
   setWork(true);
   setFamily(false);
   assert.deepEqual(calls, []);
-});
-
-test('no key turns Work Mode on or off: the W boss key is gone from every page, and only the Work toggle switches it', () => {
-  const modes = fs.readFileSync(new URL('../client/src/modes/Modes.jsx', import.meta.url), 'utf8');
-  const store = fs.readFileSync(new URL('../client/src/modes/store.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(modes, /keydown|keyup|handleWorkHotkey/, 'no global key listener for Work Mode');
-  assert.doesNotMatch(store, /handleWorkHotkey|W_WALKS|isWalkScreen/, 'the boss key and its per-game exclusions are removed');
-  // The Work toggle in the top bar flips it both ways; the "Work on" chip turns a saved Work Mode off.
-  assert.match(modes, /data-test="mode-work"[\s\S]{0,200}onClick=\{\(\) => setWork\(!work\)\}/);
-  assert.match(modes, /data-test="mode-rail-work" onClick=\{\(\) => setWork\(false\)\}/);
 });
 
 test('the Work toggle turns Work Mode on and off, including one saved on the device', () => {

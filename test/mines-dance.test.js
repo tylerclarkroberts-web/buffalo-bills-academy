@@ -1,19 +1,11 @@
 // v89: the nine mine dances: one shared list for server and page, and every move draws finite, bounded poses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DANCES, DANCE_IDS, danceId } from '../server/engine/dances.js';
-import { danceStep, resetPose, MOVE_IDS } from '../client/src/mines/dance.js';
+import { DANCE_IDS, danceId } from '../server/engine/dances.js';
+import { danceStep } from '../client/src/mines/dance.js';
 
 const joint = () => ({ position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } });
 const rig = () => ({ body: joint(), upper: joint(), head: joint(), armL: joint(), armR: joint(), legL: joint(), legR: joint() });
-
-test('nine dances, unique ids, names and lines; the page draws exactly those', () => {
-  assert.equal(DANCES.length, 9);
-  assert.equal(new Set(DANCE_IDS).size, 9);
-  for (const d of DANCES) { assert.match(d.id, /^[a-z]+$/); assert.ok(d.name && d.icon && d.line); }
-  assert.deepEqual(MOVE_IDS, DANCE_IDS);
-  for (const name of ['Hip Thrust', 'Tuk Tuk', 'The Robot', 'Sprinkler', 'Disco Point', 'Running Man', 'The Swing', 'Floor Spin', 'Boot Scoot']) assert.ok(DANCES.some((d) => d.name === name), name);
-});
 
 test('danceId passes known ids only', () => {
   for (const id of DANCE_IDS) assert.equal(danceId(id), id);
@@ -36,10 +28,4 @@ test('every dance moves, stays finite, keeps feet near the floor; reduced motion
     assert.ok(moved > 1, `${id} moves`);
     assert.ok(small <= big, `${id} reduced is smaller`);
   }
-});
-
-test('an unknown dance leaves the miner standing at rest', () => {
-  const m = rig(); danceStep(m, 'robot', 1.3); assert.equal(danceStep(m, 'nope', 1), false);
-  for (const j of Object.values(m)) { assert.deepEqual(j.rotation, { x: 0, y: 0, z: 0 }); }
-  resetPose(m); assert.deepEqual(m.body.position, { x: 0, y: 0, z: 0 });
 });

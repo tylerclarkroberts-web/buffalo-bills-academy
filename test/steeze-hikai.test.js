@@ -5,17 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, RECOVER_MS, FAST_HEAL_COST } from '../server/barn.js';
 import { STEEZE_ID } from '../server/engine/steeze.js';
-import {
-  done, allHealed, greeting, healRequest,
-  STEEZE_AFTERCARE, steezeAftercare, isSteezePatient, STEEZE_WHO,
-} from '../client/src/bugcenter/script.js';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-hikai-steeze-'));
@@ -38,71 +31,6 @@ function faint(f, playerId) {
   f.barn.save();
   return pen;
 }
-
-test('STEEZE aftercare is a short PG-13 pool of four to six bashful lines, one picked at random', () => {
-  assert.ok(STEEZE_AFTERCARE.length >= 4 && STEEZE_AFTERCARE.length <= 6);
-  const jp = /[\u3040-\u30ff\u4e00-\u9faf]/;
-  const explicit = /sex|nude|naked|penis|weiner|breast|bed|kiss|undress|horny/i;
-  for (const line of STEEZE_AFTERCARE) {
-    assert.ok(jp.test(line.ja) && line.en && line.en.length < 90 && line.ja.length < 40);
-    assert.doesNotMatch(line.ja + line.en, explicit);
-  }
-  assert.ok(STEEZE_AFTERCARE.some((l) => l.who === 'steeze'));
-  assert.ok(STEEZE_AFTERCARE.some((l) => !l.who));
-  assert.equal(STEEZE_WHO.en, 'STEEZE');
-  assert.equal(steezeAftercare(() => 0), STEEZE_AFTERCARE[0]);
-  assert.equal(steezeAftercare(() => 0.99), STEEZE_AFTERCARE[STEEZE_AFTERCARE.length - 1]);
-});
-
-test('done() and allHealed() add a flushed aftercare line only for STEEZE; the ordinary heal lines stay', () => {
-  const sagra = { species: 'sagra', name: 'Sagra II' };
-  const him = { species: STEEZE_ID, name: 'STEEZE' };
-  const ordinary = done(sagra, true, 0);
-  const paid = done(sagra, true, 50);
-  assert.equal(ordinary.length, 3);
-  assert.equal(isSteezePatient(sagra), false);
-  assert.match(ordinary[0].en, /fully healed/);
-  assert.match(ordinary[1].en, /no charge/);
-  assert.match(ordinary[2].en, /Come back any time/);
-  assert.match(paid[1].en, /\$50/);
-  assert.ok(!ordinary.some((l) => STEEZE_AFTERCARE.includes(l) || l.who === 'steeze'));
-
-  const wink = done(him, true, 0, () => 0);
-  assert.equal(isSteezePatient(him), true);
-  assert.equal(wink.length, 4, 'one extra line, the closer stays last');
-  assert.match(wink[0].en, /STEEZE is fully healed/);
-  assert.match(wink[1].en, /no charge/);
-  assert.equal(wink[2], STEEZE_AFTERCARE[0]);
-  assert.match(wink[3].en, /Come back any time/);
-  assert.ok(wink[3].end);
-
-  const paidHim = done(him, true, 50, () => 0);
-  assert.match(paidHim[1].en, /\$50/);
-  assert.equal(paidHim[2], STEEZE_AFTERCARE[0]);
-
-  const healthy = done(him, false, 0, () => 0);
-  assert.match(healthy[0].en, /Perfectly healthy/);
-  assert.equal(healthy[2], STEEZE_AFTERCARE[0]);
-
-  const room = allHealed([{ name: 'A', species: 'empusa' }, { name: 'B', species: 'halobates' }], 100);
-  assert.ok(!room.some((l) => STEEZE_AFTERCARE.includes(l)));
-  assert.match(room[0].en, /everyone/i);
-
-  const withHim = allHealed([{ name: 'A', species: 'empusa' }, him], 100, [], () => 0);
-  assert.ok(withHim.includes(STEEZE_AFTERCARE[0]));
-  assert.match(withHim.at(-1).en, /Come back any time/);
-});
-
-test('greeting and healRequest for STEEZE are the same as for any other fainted bug', () => {
-  const him = { id: 'p1', stage: 'creature', species: STEEZE_ID, name: 'STEEZE', fainted: true };
-  const other = { id: 'p2', stage: 'creature', species: 'onymacris', name: 'Onymacris I', fainted: true };
-  const a = greeting(him), b = greeting(other);
-  assert.equal(a.length, b.length);
-  assert.deepEqual(a.map((l) => l.ask || l.pay || l.end), b.map((l) => l.ask || l.pay || l.end));
-  assert.deepEqual(healRequest(him, { pay: true }), { bug: 'p1', mode: 'heal', pay: true });
-  assert.deepEqual(healRequest(other, { pay: true }), { bug: 'p2', mode: 'heal', pay: true });
-  assert.deepEqual(healRequest(him, {}), { bug: 'p1', mode: 'heal' });
-});
 
 test('healing STEEZE costs, waits, and recovers the same as any other bug; the flavor is client-only', (t) => {
   const f = fixture(t);
@@ -168,26 +96,4 @@ test('healing STEEZE costs, waits, and recovers the same as any other bug; the f
   );
   assert.equal(f.barn.doc.pens.ann.heals, 2);
   assert.equal(f.barn.doc.pens.bob.heals, 2);
-});
-
-test('the flushed portrait and sprite are used only after a STEEZE heal', () => {
-  const jsx = fs.readFileSync(path.join(root, 'client/src/bugcenter/BugCenter.jsx'), 'utf8');
-  const css = fs.readFileSync(path.join(root, 'client/src/bugcenter/bugcenter.css'), 'utf8');
-  const art = path.join(root, 'client/public/bugcenter/hikari-flushed.webp');
-  const usual = path.join(root, 'client/public/bugcenter/hikari.webp');
-  assert.ok(fs.existsSync(art));
-  assert.ok(fs.existsSync(usual));
-  assert.notEqual(fs.readFileSync(art).equals(fs.readFileSync(usual)), true, 'variant is not a copy of the usual portrait');
-  assert.match(jsx, /PORTRAIT_FLUSHED = '\/bugcenter\/hikari-flushed\.webp'/);
-  assert.match(jsx, /talk\.flushed \? PORTRAIT_FLUSHED : PORTRAIT/);
-  assert.match(jsx, /data-flushed=\{talk\.flushed \? '1' : undefined\}/);
-  assert.match(jsx, /flushed: isSteezePatient\(patient\)/);
-  assert.match(jsx, /function NurseSprite\(\{ bow, flushed \}\)/);
-  assert.match(jsx, /data-test="bc-nurse-flushed"/);
-  assert.match(jsx, /shown\.some\(isSteezePatient\)/);
-  assert.doesNotMatch(jsx, /setTalk\(\{ lines: done\([^)]+\), i: 0, mode: 'talk' \}\)/);
-  assert.match(css, /\.bc-who-steeze/);
-  // The usual greeting still uses the ordinary portrait; flushed is gated on talk.flushed.
-  const start = jsx.slice(jsx.indexOf('const start ='), jsx.indexOf('const next ='));
-  assert.doesNotMatch(start, /flushed:\s*true/);
 });

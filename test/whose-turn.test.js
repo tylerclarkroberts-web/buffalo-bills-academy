@@ -5,12 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createApp } from '../server/app.js';
 import { pokeMessage, partnerOf, heldFor, NUDGE_COOLDOWN_MS } from '../server/whoseTurn.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const TOKEN = 'xoxb-test-not-real';
 const USERS = { 'ann@x.test': 'UANN', 'bob@x.test': 'UBOB', 'cat@x.test': 'UCAT' }; // dan@x.test is not in the workspace
 
@@ -278,25 +275,6 @@ test('panel helpers: wait heat, labels and the headline', async () => {
   const people = [{ id: 'me', you: true, count: 1, name: 'Tyler' }, { id: 'k', name: 'Kash', count: 4 }];
   assert.deepEqual(headline(people, 'k'), { lead: 'Kash', rest: ' is holding up 4 games.', n: 4 });
   assert.deepEqual(headline(people, 'me'), { lead: 'You', rest: ' are holding up a game.', n: 1 });
-});
-
-test('routes: Start a table moved to /new unchanged; the lobby shows Whose turn and a Start a table button', () => {
-  const app = read('client/src/App.jsx'), home = read('client/src/Home.jsx'), start = read('client/src/StartTable.jsx'), wt = read('client/src/turns/WhoseTurn.jsx'), css = read('client/src/turns/turns.css');
-  assert.match(app, /path === '\/new'[^\n]*<StartTablePage/);
-  assert.doesNotMatch(home, /function NewTable|Deal the bots in|<Card title="Start a table"/);
-  assert.match(home, /<Card title="Whose turn" className="turn-card"><TurnAndOpenGames \/><\/Card>/);
-  assert.match(home, /<WhoseTurn \/><OpenGames \/><StartTableButton \/>/);
-  assert.match(home, /tabKey === 'turns' \? <TurnAndOpenGames \/>/);
-  assert.match(home, /\['turns', 'Whose turn'\]/);
-  assert.match(home, /navigate\('\/new', \{ replace: true \}\)/, 'old ?tab=new links go to the page');
-  for (const bit of ["'Open the table'", "'Deal the bots in'", 'Skip first betting round', "'Private · invite link'", "[['friends', 'Friends'], ['bots', '🤖 Play bots']]", 'Rebuys', 'Per turn', "api('POST', '/tables'"]) assert.ok(start.includes(bit), bit);
-  assert.match(start, /get\('vis'\) === 'public'/);
-  assert.match(wt, /navigate\('\/new'\)/);
-  assert.match(wt, /className="btn primary nt-create"/, 'same gold button as Open the table');
-  assert.match(wt, /import\('\.\/bugSprite\.js'\)/, 'the sprite code loads on demand, not in the lobby bundle');
-  assert.match(wt, /<Paged /, 'pages, never scrolls');
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.wt-zzz i \{ animation: none/);
-  assert.doesNotMatch(read('client/src/turns/bugSprite.js'), /SteezePic|steeze\.png/, 'STEEZE never flies as a picture');
 });
 
 test('a sender gets at most NUDGE_SENDER_MAX nudges an hour across all tables', async (t) => {

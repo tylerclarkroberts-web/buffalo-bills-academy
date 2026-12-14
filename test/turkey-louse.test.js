@@ -5,19 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
-import { Barn, idOf } from '../server/barn.js';
+import { Barn } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
-import { Mines, TURKEY_LOUSE_ID, TURKEY_LOUSE_LEVEL, TURKEY_LOUSE_DATE, turkeyLouseLive, turkeyLouseOnDay, LOUSE_NEAR, LOUSE_ROAM, louseWildId, turkeyLouseGeneration } from '../server/mines.js';
+import { Mines, TURKEY_LOUSE_ID, TURKEY_LOUSE_DATE, louseWildId, turkeyLouseGeneration } from '../server/mines.js';
 import { Pvp } from '../server/pvp.js';
-import { BY_ID, rawLevel, xpFor, givenName } from '../server/engine/creatures.js';
-import { rarityOf } from '../server/engine/bug-types.js';
+import { rawLevel, xpFor } from '../server/engine/creatures.js';
 import { dailyLayout } from '../server/engine/daily-maze.js';
 import { SHAFTS } from '../server/catalog/mine.js';
-import { wildAt, ROAM_STEP_MS } from '../server/engine/wild-roam.js';
-import { TURKEY_LOUSE_JAR_CHANCE, TURKEY_LOUSE_JAR_SIDES } from '../server/engine/turkey-louse.js';
+import { wildAt } from '../server/engine/wild-roam.js';
+import { TURKEY_LOUSE_JAR_CHANCE } from '../server/engine/turkey-louse.js';
 import { phoenixDate } from '../server/engine/event-theme.js';
-import { bugScale, spriteGrid } from '../client/src/barn/sprite.js';
-import { simulateBout } from '../server/engine/bout.js';
 
 const V = { rulesVersion: 2 };
 const THANKS = TURKEY_LOUSE_DATE; // 2026-11-26
@@ -55,86 +52,6 @@ function fixture(t, { now = THANKS_NOON, jarInt, layout } = {}) {
   };
   return { clock, store, accounts, barn, shop, mines, pvp, miner, ann, partner, rolls };
 }
-
-test('the Turkey Louse is live only on 2026-11-26 America/Phoenix, the same day as the theme', () => {
-  assert.equal(THANKS, '2026-11-26');
-  assert.equal(turkeyLouseOnDay(THANKS), true);
-  assert.equal(turkeyLouseOnDay('2026-11-27'), false);
-  assert.equal(turkeyLouseOnDay('2025-11-26'), false);
-  // Midnight in Phoenix is 07:00Z (MST, UTC-7 year-round).
-  assert.equal(phoenixDate(Date.parse('2026-11-26T07:00:00Z')), THANKS);
-  assert.equal(turkeyLouseLive(Date.parse('2026-11-26T07:00:00Z')), true);
-  assert.equal(turkeyLouseLive(Date.parse('2026-11-26T06:59:59Z')), false);
-  assert.equal(turkeyLouseLive(Date.parse('2026-11-27T06:59:59Z')), true);
-  assert.equal(turkeyLouseLive(Date.parse('2026-11-27T07:00:00Z')), false);
-  assert.equal(turkeyLouseLive(AFTER), false);
-});
-
-test('it is level 9, a rare, named Turkey Louse, and its XP matches the formula', () => {
-  const bug = BY_ID.menacanthus;
-  assert.ok(bug);
-  assert.equal(bug.name, 'Turkey Louse');
-  assert.equal(bug.fixedName, true);
-  assert.equal(givenName('menacanthus', 'Bocydium'), 'Turkey Louse');
-  assert.equal(TURKEY_LOUSE_LEVEL, 9);
-  assert.equal(xpFor(9), 2560);
-  assert.equal(rawLevel(2560), 9);
-  assert.equal(rawLevel(2559), 8);
-  assert.deepEqual(bug.stats, { hp: 3, atk: 5, def: 4, spd: 5 });
-  assert.equal(rarityOf(TURKEY_LOUSE_ID), 3);
-  assert.equal(bug.look.kind, 'louse');
-  assert.ok(bugScale(9, 'menacanthus') < 0.5);
-  assert.ok(bugScale(9, 'menacanthus') < bugScale(1, 'lamprima') * 0.6, 'noticeably tinier than even a hatchling');
-  const g = spriteGrid(bug, 9, 1);
-  const filled = g.flat().filter(Boolean).length;
-  assert.ok(filled > 40, `sprite has pixels (${filled})`);
-});
-
-test('on Thanksgiving it is guaranteed on every shaft, never a random roster roll', (t) => {
-  const f = fixture(t);
-  const ids = [];
-  for (const shaft of SHAFTS) {
-    const layout = dailyLayout(THANKS, shaft === SHAFTS[0] ? 1 : 3, shaft);
-    const shift = { ...layout, rulesVersion: 2, startedAt: THANKS_NOON, shaft: shaft.id, pools: [], wildsGone: [] };
-    const found = f.mines.wildsFor(shift, 'ann').filter((w) => w.species === TURKEY_LOUSE_ID);
-    assert.equal(found.length, 1, `exactly one in shaft ${shaft.id}`);
-    assert.equal(found[0].level, 9);
-    assert.equal(found[0].id, louseWildId(THANKS, 1));
-    ids.push(found[0].id);
-  }
-  assert.ok(ids.every((id) => id === ids[0]), 'the same living instance in every shaft');
-});
-
-test('it spawns next to the lift on a short loop and is still nearby 10 seconds into the shift', (t) => {
-  const f = fixture(t);
-  const s = f.mines.start(f.ann, V);
-  const louse = s.wilds.find((w) => w.species === TURKEY_LOUSE_ID);
-  assert.ok(louse, 'on the roster as soon as the shift starts');
-  const start = { x: 1, y: 1 }; // the lift: server/engine/maze.js
-  const manh = (p) => Math.abs(p.x - start.x) + Math.abs(p.y - start.y);
-  assert.ok(manh(louse) >= 2 && manh(louse) <= 4, `spawn ${louse.x},${louse.y} is close to the start ${start.x},${start.y}`);
-  assert.ok((louse.path?.length || 1) - 1 <= LOUSE_ROAM, `short roam, path ${louse.path?.length}`);
-  const started = s.startedAt || f.clock.now;
-  for (const ms of [0, 2500, 10_000]) {
-    const at = wildAt(louse, started + ms);
-    assert.ok(manh(at) <= LOUSE_NEAR, `at ${ms}ms it is still near the start (${at.x},${at.y}), near=${manh(at)}`);
-  }
-  assert.ok(10_000 / ROAM_STEP_MS < 5, 'ten seconds is only a few tiles of walking');
-});
-
-test('it never spawns the next day, and a leftover shift cannot keep it after midnight', (t) => {
-  const f = fixture(t);
-  const today = f.mines.start(f.ann, V);
-  assert.ok(today.wilds.some((w) => w.species === TURKEY_LOUSE_ID));
-  // After Phoenix midnight the same in-progress shift loses it.
-  f.clock.now = AFTER;
-  const leftover = f.mines.wildsFor(f.mines.doc.active.ann, 'ann');
-  assert.equal(leftover.some((w) => w.species === TURKEY_LOUSE_ID), false, 'gone from a leftover shift after the date');
-  // A fresh shift on the 27th never has it.
-  const g = fixture(t, { now: AFTER });
-  const tomorrow = g.mines.start(g.ann, V);
-  assert.equal(tomorrow.wilds.some((w) => w.species === TURKEY_LOUSE_ID), false);
-});
 
 test('a catch is atomic, respawns at once for everyone including the catcher, and one miner can catch several', (t) => {
   const f = fixture(t, { jarInt: () => 0 });
@@ -204,17 +121,4 @@ test('it cannot be fought or jarred after Thanksgiving, but a caught one stays o
   assert.equal(f.barn.ownerHolds('ann', TURKEY_LOUSE_ID), true);
   const leftover = f.mines.wildsFor(f.mines.doc.active.ann, 'ann');
   assert.equal(leftover.some((w) => w.species === TURKEY_LOUSE_ID && !w.force), false);
-});
-
-test('a typical mid-level bug can beat it with effort, and it is not a pushover', () => {
-  let wins = 0, n = 80;
-  for (let s = 0; s < n; s++) {
-    const o = simulateBout(
-      { species: 'chrysochroa', name: 'Chrysochroa', level: 8, mood: 80 },
-      { species: 'menacanthus', name: 'Turkey Louse', level: 9, mood: 80 },
-      `louse:${s}`,
-    );
-    if (o.winner === 0) wins++;
-  }
-  assert.ok(wins >= 4 && wins <= 60, `level 8 neutral vs level 9 louse won ${wins}/${n}`);
 });

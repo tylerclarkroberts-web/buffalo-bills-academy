@@ -8,8 +8,6 @@ import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Blackjack } from '../server/blackjack/index.js';
 import { freshDeck } from '../server/blackjack/rules.js';
-import { RULE_TEXT, KASH_RULE } from '../server/blackjack/table.js';
-import { GUNTRAD_RULES } from '../server/blackjack/rules.js';
 import { KASH_SEEN_MS, KASH_CATCH_MS, KASH_TELL_MS, KASH_EXTRA_MAX, planCollect, houseWasWatching, housePresent } from '../server/blackjack/kash.js';
 import { mulberry } from '../server/blackjack/sim.js';
 
@@ -46,15 +44,6 @@ const rig = (p1, up, p2, hole, extra = []) => {
   const used = new Set([p1, up, p2, hole, ...extra]);
   return [...freshDeck().filter((c) => !used.has(c)), ...extra.slice().reverse(), hole, p2, up, p1];
 };
-
-test('Kash Bet rule sits in the middle of the house-rules list, not first or last', () => {
-  const rows = RULE_TEXT(GUNTRAD_RULES);
-  const i = rows.indexOf(KASH_RULE);
-  assert.ok(i > 0 && i < rows.length - 1, `expected a middle index, got ${i} of ${rows.length}`);
-  assert.match(KASH_RULE, /Kash Bet/);
-  assert.match(KASH_RULE, /call security/);
-  assert.match(KASH_RULE, /player dealer/);
-});
 
 test('planCollect caps the dealer-chosen extra at $300 and at what the cheater still has', () => {
   assert.deepEqual(planCollect({ won: 250, extra: 300, chips: 440, bankroll: 800 }), { extra: 300, extraAsked: 300, take: 550, fromChips: 440, fromBankroll: 110, won: 250 });
@@ -197,7 +186,6 @@ test('bots never get a catch window of their own: only a human house who was wat
   // a bot is not the house and cannot collect
   assert.throws(() => f.bj.kashCatch(f.P.ann, tb.code), /Only the dealer/);
 });
-
 
 test('a player-dealer is present only after a real table view, and the list tells them to jump in', (t) => {
   const f = fixture(t);

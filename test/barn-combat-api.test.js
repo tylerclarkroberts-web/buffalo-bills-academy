@@ -312,9 +312,11 @@ test('wins, losses and draws award both players; a draw returns both stakes', as
   const f = await fixture(t); const { owner, other, barn, clock } = f;
   for (const player of [owner, other]) f.hatch(player.id, 6);
   const outcomes = new Set();
-  let seed = 0;
+  let seed;
   barn.eggInt = n => seed % n;
-  for (; seed < 1500 && outcomes.size < 3; seed++) {
+  // 591 is a draw today; when a balance change moves it, the search finds the next one (and this test gets slow: put the new seed here)
+  for (seed of [591, ...Array(1500).keys()]) {
+    if (outcomes.size === 3) break;
     for (const player of [owner, other]) {
       const pen = barn.doc.pens[player.id];
       pen.xp = xpFor(6); pen.species = 'lamprima'; delete pen.faintedAt; delete pen.health; delete pen.healthLeft; // v76: a nurse visit between bouts (damage now stays after a bout)

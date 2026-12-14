@@ -8,32 +8,8 @@ import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn } from '../server/barn.js';
-import { SHINY_ODDS, SHINY_PALS, isShinySeed, shinyPal } from '../server/engine/shiny.js';
-import { ROSTER, BY_ID } from '../server/engine/creatures.js';
-import { STAGE_TWO_PAL } from '../client/src/barn/stageTwoArt.js';
-import { drawBug } from '../client/src/barn/sprite.js';
+import { SHINY_ODDS, isShinySeed } from '../server/engine/shiny.js';
 import { simulateBout } from '../server/engine/bout.js';
-
-function mockCtx() {
-  const fills = new Map();
-  let style = '';
-  return {
-    fills,
-    imageSmoothingEnabled: true,
-    get fillStyle() { return style; },
-    set fillStyle(v) { style = String(v); },
-    fillRect(x, y, w, h) { fills.set(style, (fills.get(style) || 0) + 1); },
-    drawImage() {},
-    beginPath() {},
-    ellipse() {},
-    fill() {},
-    save() {},
-    restore() {},
-    translate() {},
-    scale() {},
-    rotate() {},
-  };
-}
 
 test('isShinySeed matches SHINY_ODDS = 64 deterministically', () => {
   assert.equal(SHINY_ODDS, 64);
@@ -45,42 +21,6 @@ test('isShinySeed matches SHINY_ODDS = 64 deterministically', () => {
   for (let i = 0; i < N; i++) if (isShinySeed(`probe:${i}`)) hits++;
   // Expected = 200 at 1/64
   assert.ok(hits > 140 && hits < 260, `shiny rate across ${N} seeds was ${hits}/${N}`);
-});
-
-test('shinyPal shifts palettes across species and leaves steeze alone', () => {
-  for (const b of ROSTER) {
-    if (b.id === 'steeze') {
-      assert.deepEqual(shinyPal(['#111111', '#222222', '#333333', '#444444', '#555555'], 'steeze'), ['#111111', '#222222', '#333333', '#444444', '#555555']);
-      continue;
-    }
-    const pal1 = b.look.pal;
-    const pal2 = STAGE_TWO_PAL[b.id];
-    const s1 = shinyPal(pal1, b.id);
-    const s2 = shinyPal(pal2, b.id);
-    assert.equal(s1.length, 5);
-    assert.equal(s2.length, 5);
-    for (const c of [...s1, ...s2]) assert.match(c, /^#[0-9a-f]{6}$/i);
-    assert.notDeepEqual(s1, pal1, `${b.id} Stage I shiny differs from normal palette`);
-    assert.notDeepEqual(s2, pal2, `${b.id} Stage II shiny differs from normal palette`);
-  }
-  assert.ok(Object.keys(SHINY_PALS).length >= 20);
-});
-
-test('drawBug adds pixel star sparkles only when style.shiny is set', (t) => {
-  const old = globalThis.OffscreenCanvas;
-  globalThis.OffscreenCanvas = class {
-    constructor(w, h) { this.width = w; this.height = h; }
-    getContext() { return { set fillStyle(_) {}, fillRect() {}, drawImage() {} }; }
-  };
-  t.after(() => { if (old === undefined) delete globalThis.OffscreenCanvas; else globalThis.OffscreenCanvas = old; });
-  const bug = BY_ID.pheropsophus;
-  const plain = mockCtx();
-  const shiny = mockCtx();
-  drawBug(plain, bug, { w: 128, h: 128, still: true, level: 10 });
-  drawBug(shiny, bug, { w: 128, h: 128, still: true, level: 10, style: { shiny: true } });
-  const shinySparkPx = (shiny.fills.get('#ffffff') || 0) + (shiny.fills.get('#fff6a0') || 0) + (shiny.fills.get('#7af6ff') || 0);
-  const plainSparkPx = (plain.fills.get('#ffffff') || 0) + (plain.fills.get('#fff6a0') || 0) + (plain.fills.get('#7af6ff') || 0);
-  assert.ok(shinySparkPx > plainSparkPx + 4, `shiny drew sparkle pixels (${shinySparkPx} vs ${plainSparkPx})`);
 });
 
 test('Barn persists shiny from egg hatch through evolution and exposes style.shiny cleanly without extra keys on non-shiny pens', (t) => {

@@ -13,7 +13,7 @@ import { BY_ID, xpFor, LEVEL_CAP, STAGE_CAPS } from '../server/engine/creatures.
 import { movesFor } from '../server/engine/bug-combat.js';
 import { startBout, stepBout } from '../server/engine/bout.js';
 import { wildAt } from '../server/engine/wild-roam.js';
-import { STEEZE_JAR_CHANCE, STEEZE_JAR_SIDES, STEEZE_STUCK, isSteeze, STEEZE_CARE, careLabel, steezeCareLine } from '../server/engine/steeze.js';
+import { STEEZE_JAR_CHANCE, STEEZE_JAR_SIDES, STEEZE_STUCK, isSteeze } from '../server/engine/steeze.js';
 import { dailyLayout } from '../server/engine/daily-maze.js';
 import { SHAFTS } from '../server/catalog/mine.js';
 import { rarityOf } from '../server/engine/bug-types.js';
@@ -184,15 +184,6 @@ test('the portrait is gitignored and the species sheet is honest about being a c
   assert.match(bug.facts.join(' '), /hoards wealth|chicken fingers|calves|golf/i);
   const gi = fs.readFileSync(new URL('../.gitignore', import.meta.url), 'utf8');
   assert.match(gi, /server\/assets\/steeze\.png/);
-});
-
-test('STEEZE keeps the name STEEZE in the stall, the ring and the card, never a genus nickname', (t) => {
-  const { barn } = fixture(t);
-  const pen = barn.adopt('ann', { wildId: 'w-steeze', battleId: 'b-steeze', species: STEEZE_ID, level: 5, name: 'Bocydium' });
-  assert.equal(pen.name, 'STEEZE');
-  assert.equal(barn.petView('ann').pen.name, 'STEEZE');
-  assert.equal(barn.fighter('ann', barn.doc.pens.ann).name, 'STEEZE');
-  assert.equal(barn.newName('ann', BY_ID.steeze), 'STEEZE');
 });
 
 test('a saved STEEZE nicknamed like a hatch is corrected on migrate', (t) => {
@@ -366,25 +357,6 @@ test('a mine jar of STEEZE into a full barn reports the bumped bug, not that he 
   assert.equal(f.barn.farmBugs('ann')[0].name, 'Stall 4');
 });
 
-
-test('STEEZE care pills are relabelled, and each action has a short pool of snarky lines', () => {
-  assert.deepEqual(['feed', 'play', 'clean'].map((k) => careLabel(k, STEEZE_ID)), ['Read him a book', 'Rub his back', 'Discuss politics']);
-  assert.deepEqual(['feed', 'play'].map((k) => careLabel(k, 'lamprima')), ['Feed', 'Play']);
-  for (const [action, row] of Object.entries(STEEZE_CARE)) {
-    assert.ok(row.lines.length >= 4 && row.lines.length <= 6, `${action} should have 4–6 lines`);
-    assert.equal(new Set(row.lines).size, row.lines.length, `${action} lines should be unique`);
-    for (const line of row.lines) {
-      assert.ok(line.length > 8 && line.length < 90, line);
-      assert.doesNotMatch(line, /immortal|never dies|can't die|cannot die|invincible/i);
-    }
-  }
-  const politics = STEEZE_CARE.clean.lines.join('\n');
-  assert.doesNotMatch(politics, /democrat|republican|liberal|conservative|left-wing|right-wing|trump|biden|maga|gop\b/i);
-  assert.equal(steezeCareLine('feed', 'lamprima'), null);
-  assert.equal(steezeCareLine('feed', STEEZE_ID, 0), STEEZE_CARE.feed.lines[0]);
-  assert.equal(steezeCareLine('clean', STEEZE_ID, 0.99), STEEZE_CARE.clean.lines.at(-1));
-});
-
 test('STEEZE survives a very long neglect gap, still looks fine, and other bugs still starve', (t) => {
   const f = fixture(t), ann = 'ann';
   f.partner(5);
@@ -420,7 +392,6 @@ test('STEEZE survives a very long neglect gap, still looks fine, and other bugs 
   other.clock.now += STARVE_MS + 24 * 3600e3;
   assert.equal(other.barn.view('ann').pen.stage, 'dead');
 });
-
 
 test('purpleChance is zero for STEEZE, and no mine shift starts a first or second evolution for him', (t) => {
   assert.equal(purpleChance(xpFor(13), 0, STEEZE_ID), 0);

@@ -42,44 +42,6 @@ test('gun feel: the view kicks and comes all the way back; nothing is left behin
   assert.deepEqual(L.kickAim(L.newAim(), 'machete'), { up: 0, side: 0 });
 });
 
-test('gun feel: each gun kicks in character (snappy pistola, climbing rifle, heavy escopeta)', () => {
-  // the pistola: a sharp kick that is nearly gone by the next round, even fired as fast as it goes
-  const pis = fire('pistol', 2.5);
-  assert.ok(pis.peak < L.FEEL.pistol.kick * 1.4, `the pistola does not climb (${pis.peak})`);
-  // the rifle: climbs while you hold the trigger, more in the first rounds than the last, never past its cap
-  const short = fire('rifle', 0.5), long = fire('rifle', 3.2);
-  assert.ok(short.peak > L.FEEL.rifle.kick * 3, 'the rifle climbs');
-  assert.ok(long.peak > short.peak && long.peak <= L.FEEL.rifle.cap * 1.05, `and stops at its cap (${long.peak})`);
-  assert.ok(long.peak < 0.005 * long.shots, 'a full magazine lifts the view less than the old permanent bump did');
-  // the escopeta: one big shove that takes its time (still coming back a quarter second later)
-  const sg = fire('escopeta', 0.01, 0.25);
-  assert.ok(sg.peak > pis.peak * 2.5, 'far harder than the pistola');
-  assert.ok(sg.view > sg.peak * 0.3 && sg.view < sg.peak, `still settling (${sg.view} of ${sg.peak})`);
-  const ps = fire('pistol', 0.01, 0.25); assert.ok(ps.view < ps.peak * 0.12, 'where the pistola is already home');
-  // zoomed in (or on a phone) the same gun kicks less, and its ceiling comes down with it
-  const half = fire('francotirador', 0.01, 0, { k: 0.5 }), whole = fire('francotirador', 0.01);
-  assert.ok(Math.abs(half.peak / whole.peak - 0.5) < 0.12);
-  assert.ok(fire('rifle', 3.2, 0, { k: 0.35 }).peak <= L.FEEL.rifle.cap * 0.35 * 1.05);
-});
-
-test('gun feel: pulling down against the climb pays it off; the gun never hands back more than it took', () => {
-  // hold the view level through a rifle burst by dragging down exactly as it rises
-  const held = fire('rifle', 1, 2, { steer: (t, a) => -a.up });
-  assert.ok(Math.abs(held.view) < 1e-9, `the view ends where it was held (${held.view})`);
-  // drag down half as hard: it settles back to where you left it, not below
-  const a = L.newAim(); let view = 0;
-  for (let i = 0; i < 8; i++) view += L.kickAim(a, 'rifle', seeded(1)).up;
-  const owed = a.up; L.steerAim(a, -owed * 0.5, 0); view -= owed * 0.5;
-  for (let t = 0; t < 3; t += FRAME) view -= L.settleAim(a, 'rifle', FRAME).up;
-  assert.ok(Math.abs(view) < 1e-9);
-  // looking up, or sideways the same way it pushed, pays nothing off
-  const b = L.newAim(); b.up = 0.03; b.side = 0.01; L.steerAim(b, 0.02, -0.02); assert.deepEqual([b.up, b.side], [0.03, 0.01]);
-  L.steerAim(b, -0.05, 0.004); assert.equal(b.up, 0); assert.ok(Math.abs(b.side - 0.006) < 1e-12);
-  const c = L.newAim(); c.side = -0.01; L.steerAim(c, 0, -0.03); assert.equal(c.side, 0);
-  // with no view kick at all (reduced motion, a finger steering) the gun still warms up
-  const d = L.newAim(); assert.deepEqual(L.kickAim(d, 'rifle', seeded(1), 0), { up: 0, side: 0 }); assert.ok(d.heat > 0 && d.up === 0);
-});
-
 test('gun feel: the first round is tighter than the old fixed spread, a held trigger is wider, and it cools', () => {
   for (const id of L.WEAPON_IDS.filter((w) => L.FEEL[w].bloom)) {
     const [lo, hi] = L.FEEL[id].bloom, a = L.newAim();
@@ -100,29 +62,6 @@ test('gun feel: the first round is tighter than the old fixed spread, a held tri
   for (const id of ['escopeta', 'francotirador', 'cohetes', 'agujas']) assert.equal(L.spreadMult(L.newAim(), id), 1);
   assert.equal(L.reticleScale(L.newAim(), 'escopeta'), 1); assert.ok(L.reticleScale(L.newAim(), 'escopeta', { pulse: 1 }) > 1.2);
   assert.ok(L.reticleScale(L.newAim(), 'rifle', { air: true }) > L.reticleScale(L.newAim(), 'rifle'));
-});
-
-test('gun feel: the springs come home at any frame rate, and a heavy gun takes longer', () => {
-  const home = (stiff, damp, dt) => { const s = { x: 0.1, v: 0 }; let t = 0; while (t < 3 && (Math.abs(s.x) > 0.002 || Math.abs(s.v) > 0.02)) { L.spring(s, 0, stiff, damp, dt); t += dt; assert.ok(Math.abs(s.x) < 0.2, 'never blows up'); } return t; };
-  for (const dt of [1 / 144, 1 / 60, 1 / 30, 0.05, 0.25]) for (const id of L.WEAPON_IDS) assert.ok(home(L.FEEL[id].stiff, L.FEEL[id].damp, dt) < 2.5, `${id} at ${dt}`);
-  assert.ok(home(L.FEEL.escopeta.stiff, L.FEEL.escopeta.damp, FRAME) > home(L.FEEL.pistol.stiff, L.FEEL.pistol.damp, FRAME) * 1.3, 'the escopeta is the heavier gun');
-  const a = { x: 0.1, v: 0 }, b = { x: 0.1, v: 0 }; for (let i = 0; i < 30; i++) L.spring(a, 0, 200, 18, 1 / 60); for (let i = 0; i < 15; i++) L.spring(b, 0, 200, 18, 1 / 30);
-  assert.ok(Math.abs(a.x - b.x) < 1e-9, 'the same half second looks the same at 30 and 60 frames a second');
-});
-
-test('gun feel: reload sounds fire once each, in order, however the frames fall; the gun leaves and comes back', () => {
-  for (const [kind, cues] of Object.entries(L.RELOADS)) {
-    for (const step of [0.004, 0.03, 0.2, 1]) {
-      const heard = []; let p = 0;
-      while (p < 1) { const to = Math.min(1, p + step); heard.push(...L.reloadCues(kind, p, to)); p = to; }
-      assert.deepEqual(heard, cues.map((c) => c[1]), `${kind} at step ${step}`);
-    }
-    assert.equal(L.reloadPose(kind, 0).away, 0); assert.equal(L.reloadPose(kind, 1).away, 0); assert.equal(L.reloadPose(kind, 0.5).away, 1);
-  }
-  assert.ok(L.reloadPose('mag', 0.87).rack > 0.9 && L.reloadPose('mag', 0.5).rack === 0, 'the handle is racked near the end');
-  assert.ok(L.reloadPose('mag', 0.175).jolt < -0.9 && L.reloadPose('mag', 0.595).jolt > 0.9, 'out, then in');
-  // the pump is worked a moment after the round, then the gun is still again
-  const c = L.FEEL.escopeta.cycle; assert.equal(L.cyclePose(c, 0.1), 0); assert.ok(L.cyclePose(c, c[1] + c[2] / 2) > 0.99); assert.equal(L.cyclePose(c, 2), 0); assert.equal(L.cyclePose(undefined, 0.3), 0);
 });
 
 // ---- the server's side

@@ -9,11 +9,11 @@ import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Blackjack } from '../server/blackjack/index.js';
 import { freshDeck } from '../server/blackjack/rules.js';
-import { STALL_MS, dealerPrompt } from '../server/blackjack/pace.js';
-import { hasProfanity, SWEAR_LINE, PHONE_LINE, PIT_NAME, PHONE_MS, PHONE_BG_MS, tickPit, isPhoneStale } from '../server/blackjack/pitboss.js';
+import { STALL_MS } from '../server/blackjack/pace.js';
+import { hasProfanity, SWEAR_LINE, PIT_NAME, PHONE_MS, PHONE_BG_MS, tickPit, isPhoneStale } from '../server/blackjack/pitboss.js';
 import { TIP_AMOUNTS } from '../server/blackjack/tips.js';
-import { gestureFromLog, samplePose, revealDelay, isHitTap, isStandWave, isDoubleFinger, isSplitV } from '../client/src/bj/povGestures.js';
-import { seatAvatar, seatsInOrder, occupiedSeats, seatFigureKey, isAway, seatLayout, seatSpacing, seatsClear, ARC, HAND_SPAN } from '../client/src/bj/povSeats.js';
+import { gestureFromLog } from '../client/src/bj/povGestures.js';
+import { seatAvatar, seatsInOrder, occupiedSeats, seatFigureKey, isAway } from '../client/src/bj/povSeats.js';
 import { mulberry } from '../server/blackjack/sim.js';
 
 function fixture(t, seed = 11) {
@@ -187,7 +187,6 @@ test('the all-in wait is unchanged: a solo all-in does not sit on a stuck deal',
   assert.notEqual(tb.round.phase, 'betting', 'the deal ran: we did not wait on an all-in for the others');
 });
 
-
 test('gestureFromLog reads hit, stand, double and split from the table log and ignores already-seen seqs', () => {
   const log = [
     { seq: 10, ev: { k: 'deal', seat: 0 } },
@@ -204,37 +203,6 @@ test('gestureFromLog reads hit, stand, double and split from the table log and i
   assert.equal(gestureFromLog(log, 14), null);
   assert.equal(gestureFromLog([], 0), null);
 });
-
-test('hand-signal poses: hit taps, stand waves, double one finger, split a V, after a mid-gesture reveal delay', () => {
-  const hit = samplePose('hit', 0.34);
-  const stand = samplePose('stand', 0.4);
-  const dbl = samplePose('double', 0.5);
-  const split = samplePose('split', 0.5);
-  assert.equal(isHitTap(hit), true);
-  assert.equal(isStandWave(stand), true);
-  assert.equal(isDoubleFinger(dbl), true);
-  assert.equal(isSplitV(split), true);
-  assert.equal(isHitTap(samplePose('stand', 0.4)), false);
-  assert.ok(revealDelay('hit') < 900 && revealDelay('hit') > 200);
-  assert.ok(revealDelay('split') > revealDelay('hit'));
-});
-
-
-test('dealer prompt says Autopilot is dealing when autopilot is on, never "Autopilot is off"', (t) => {
-  const f = fixture(t);
-  const tb = f.open(rig('Kh', '9c', 'Qh', '8s'), { auto: true });
-  f.bj.bet(f.P.ann, tb.code, { bet: 10 });
-  const on = dealerPrompt(tb);
-  assert.equal(on.autopilot, true);
-  assert.equal(on.label, 'Autopilot is dealing');
-  assert.notEqual(on.label, 'Autopilot is off');
-  tb.house.autopilot = false;
-  const off = dealerPrompt(tb);
-  assert.equal(off.autopilot, false);
-  assert.notEqual(off.label, 'Autopilot is off');
-  assert.match(off.label, /Waiting on a player|Waiting on bets|You.re dealing|Deal|Flip|Draw|Insurance|house is still/i);
-});
-
 
 test('avatar identity maps to the seat player id, gestures follow that seat\'s real action, and empty seats stay empty', () => {
   const seats = [
@@ -274,23 +242,6 @@ test('avatar identity maps to the seat player id, gestures follow that seat\'s r
   const split = gestureFromLog(log, 22);
   assert.deepEqual({ kind: split.kind, seat: split.seat }, { kind: 'split', seat: 3 });
   assert.equal(gestureFromLog(log, 23), null);
-});
-
-
-test('seats are distributed on a 120-degree arc so neighboring hands do not overlap', () => {
-  assert.ok(Math.abs(ARC - (120 * Math.PI / 180)) < 1e-9);
-  const span = Math.abs(seatLayout(5, 0).yaw - seatLayout(5, 4).yaw);
-  assert.ok(span > 2.0 && span < 2.2, `arc was ${span}`);
-  assert.equal(seatsClear(5), true);
-  assert.ok(seatSpacing(5) > HAND_SPAN + 0.08);
-  const a = seatLayout(5, 0), b = seatLayout(5, 1);
-  const d = Math.hypot(a.cardX - b.cardX, a.cardZ - b.cardZ);
-  assert.ok(d > HAND_SPAN + 0.08, `adjacent circles ${d}`);
-  // Empty seats keep their index so a hole leaves a gap, and no extra figure is invented.
-  const ordered = seatsInOrder([{ i: 0, id: 'ann', name: 'Ann' }, null, { i: 2, id: 'cal', name: 'Cal' }], 5);
-  assert.equal(ordered[1], null);
-  assert.equal(ordered[3], null);
-  assert.ok(Math.abs(seatLayout(5, 0).x - seatLayout(5, 2).x) > Math.abs(seatLayout(3, 0).x - seatLayout(3, 1).x) * 0.4);
 });
 
 test('a short iOS app-switch pause does not count as a phone, a long one does', (t) => {

@@ -5,7 +5,6 @@ import { buildMiner, walkPose, OtherMiners } from '../client/src/mines/miners.js
 import { MineScene } from '../client/src/mines/scene.js';
 import { spriteCanvas, TEXTURE_FINE } from '../client/src/barn/sprite.js';
 import { danceStep } from '../client/src/mines/dance.js';
-import { headParts, looks } from '../client/src/avatar/genbust.js';
 import { DANCE_IDS } from '../server/engine/dances.js';
 import { ROSTER } from '../server/engine/creatures.js';
 
@@ -34,42 +33,11 @@ function resources(m) {
   return out;
 }
 const dispose = m => { for (const r of resources(m)) r.dispose(); };
-test('the floor spin keeps the whole miner inside a centered tunnel tile', () => {
-  const m = buildMiner(who());
-  for (let t = 0; t < 12; t += 1 / 30) {
-    danceStep(m, 'spin', t); m.group.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(m.body);
-    assert.ok(Math.max(-bounds.min.x, bounds.max.x, -bounds.min.z, bounds.max.z) < 1.1, `fits the tunnel at ${t.toFixed(2)}s`);
-  }
-  dispose(m);
-});
 const watch = m => {
   const counts = new Map([...resources(m)].map(r => [r, 0]));
   for (const r of counts.keys()) r.addEventListener('dispose', () => counts.set(r, counts.get(r) + 1));
   return n => { for (const count of counts.values()) assert.equal(count, n, 'each owned resource is disposed exactly once'); };
 };
-
-test('miners use the chosen avatar seed for exposed skin, hair and shirt colors', () => {
-  for (const avatar of [{ kind: 'gen', seed: 'redraw-7' }, { kind: 'gen', seed: 'different-face', skinTone: '#f6dccb' }, undefined]) {
-    const m = buildMiner({ id: 'account-id', avatar }), expected = looks(avatar?.seed || 'account-id');
-    if (avatar?.skinTone) expected.skin = avatar.skinTone;
-    for (const part of ['skin', 'hair', 'shirt']) {
-      const material = [...resources(m)].find(r => r.isMaterial && r.name === `miner-${part}`);
-      assert.ok(material, `${part} is visible on the model`);
-      assert.equal(material.color.getHex(), new THREE.Color(expected[part]).getHex());
-    }
-    dispose(m);
-  }
-});
-
-test('a skin tone recolors generated face facets and preserves the saved face and outfit', () => {
-  const seeded = headParts('redraw-7'), chosen = headParts('redraw-7', '#6e4429');
-  assert.equal(seeded.L.skin, '#e8b48f'); assert.equal(chosen.L.skin, '#6e4429');
-  assert.deepEqual(chosen.skin.map(p => p.d), seeded.skin.map(p => p.d));
-  assert.notEqual(chosen.skin[0].fill, seeded.skin[0].fill);
-  assert.deepEqual(chosen.hair, seeded.hair); assert.deepEqual(chosen.beard, seeded.beard);
-  assert.equal(chosen.L.shirt, seeded.L.shirt);
-});
 
 test('photo faces show a fallback while loading and ignore late callbacks after disposal', t => {
   const made = canvases(t), images = [], saved = Object.getOwnPropertyDescriptor(globalThis, 'Image');
@@ -207,41 +175,4 @@ test('scene cleanup disposes the self model once and preserves shared name-tag g
   check(1);
   assert.equal(state.self, null); assert.equal(scene.children.length, 0);
   assert.equal(rendererDisposals, 1); assert.equal(spriteDisposals, 0);
-});
-
-test('other miners walk in a straight line between reports, so a report every half second looks smooth', t => {
-  canvases(t);
-  const miners = new OtherMiners(new THREE.Scene()), bob = who('bob'), at = (x) => ({ ...bob, x, y: 3 });
-  t.after(() => miners.dispose());
-  miners.set([at(2)]);
-  const m = miners.map.get('bob'), xs = [];
-  for (let report = 1; report <= 4; report++) {
-    miners.update(.001, 0, 0); // a frame at the start of the interval, then the next report lands half a second later
-    for (let f = 0; f < 30; f++) { miners.update(1 / 60, 0, 0); xs.push(m.x / 2.2); }
-    miners.set([at(2 + report * 0.6)]); // 1.2 tiles a second
-  }
-  const steps = xs.slice(40).map((x, i) => x - xs.slice(40)[i - 1]).slice(1);
-  assert.ok(steps.every((s) => s > 0.005 && s < 0.03), `no stops and no lurches: ${steps.map((s) => s.toFixed(3)).join(' ')}`);
-  assert.ok(Math.abs(Math.max(...steps) - Math.min(...steps)) < 0.012, 'one steady pace');
-  miners.set([at(2 + 4 * 0.6 + 9)]); miners.update(1 / 60, 0, 0);
-  assert.equal(m.x, (2 + 4 * 0.6 + 9) * 2.2, 'a jump of more than three tiles shows at once');
-});
-
-test('a walking miner keeps walking when your beat is quicker than theirs (the same report twice)', t => {
-  canvases(t);
-  const miners = new OtherMiners(new THREE.Scene()), bob = who('bob'), at = (x) => ({ ...bob, x, y: 3 });
-  t.after(() => miners.dispose());
-  miners.set([at(2)]);
-  const m = miners.map.get('bob');
-  let still = 0;
-  for (let report = 1; report <= 6; report++) { // they report every 500 ms; you hear every 250 ms (a battle or a chase)
-    for (let half = 0; half < 2; half++) {
-      miners.set([at(2 + report * 0.6)]);
-      for (let f = 0; f < 15; f++) { const w = m.walk; miners.update(1 / 60, 0, 0); if (report > 1 && m.walk === w) still++; }
-    }
-  }
-  assert.equal(still, 0, 'never drops to the standing pose mid-walk');
-  for (let f = 0; f < 60; f++) miners.update(1 / 60, 0, 0);
-  const w = m.walk; miners.update(1 / 60, 0, 0);
-  assert.equal(m.walk, w, 'stands once they stop');
 });

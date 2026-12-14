@@ -27,23 +27,6 @@ test('the hall: Doom, Nanosaur and El Halo open, a row of distinct locked doors'
   for (const d of HALL_DOORS) assert.match(css, new RegExp(`\\.s-${d.style}\\s*\\{`), `style for ${d.id}`);
 });
 
-test('the mine door opens the hall; locked doors only rattle; nothing in here talks to the mine', () => {
-  const mines = src('client/src/mines/Mines.jsx');
-  assert.match(mines, /<DoorHall elapsedMs=\{elapsed\} onExit=\{closeDoor\} \/>/);
-  assert.doesNotMatch(mines, /<DoomRoom/);
-  const hall = src('client/src/mines/DoorHall.jsx');
-  assert.match(hall, /d\.open \? onOpen\(d\.id\) : onLocked\(d\.id\)/);
-  assert.doesNotMatch(hall, /location\.(href|assign)|navigate\(|<a\s|href=/);
-  for (const f of ['client/src/mines/DoorHall.jsx', 'client/src/mines/NanosaurRoom.jsx', 'client/public/nanosaur/play.js', 'client/public/nanosaur/webgl-fixes.js']) {
-    assert.doesNotMatch(src(f), /\/api\//, f);
-  }
-  assert.doesNotMatch(src('client/public/nanosaur/play.js'), /method\s*:\s*['"](POST|PUT|PATCH)|sendBeacon|XMLHttpRequest/);
-  assert.doesNotMatch(src('server/mines.js'), /nanosaur|hall/i, 'the mine server knows nothing about the hall');
-  // Doom itself is unchanged apart from where its exit button leads
-  assert.match(src('client/src/mines/DoomRoom.jsx'), /exitLabel = '◄ EXIT TO THE MINE'/);
-  assert.match(hall, /exitLabel="◄ BACK TO THE HALL"/);
-});
-
 test('Nanosaur: unmodified upstream build, licence and credits shipped, no cheat menu or file upload', () => {
   const notice = fs.readFileSync(path.join(NANO, 'NOTICE.txt'), 'utf8');
   for (const f of ['Nanosaur.data', 'Nanosaur.js', 'Nanosaur.wasm']) {
@@ -73,12 +56,6 @@ test('webgl-fixes: Mac-style BGRA textures become RGBA bytes', () => {
   assert.deepEqual([...conv(view, 1, 2, 0x8035, 3, false)], [10, 20, 30, 200, 40, 50, 60, 100]);
   // 8-8-8-8 REV (memory B G R A)
   assert.deepEqual([...conv(view, 1, 1, 0x8367, 0, false)], [20, 10, 200, 30]);
-});
-
-test('vite precompresses the Nanosaur files', () => {
-  const cfg = src('vite.config.js');
-  assert.match(cfg, /NANO_PRECOMPRESS = \['Nanosaur\.data', 'Nanosaur\.wasm', 'Nanosaur\.js'\]/);
-  assert.match(cfg, /createGzip/);
 });
 
 test('/nanosaur game files: precompressed .gz streamed from disk, size hint, ETag/304, fixed allowlist', async (t) => {

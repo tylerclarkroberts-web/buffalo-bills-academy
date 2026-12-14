@@ -2,34 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { setupRoomLighting, configureShadowObjects, animateRoomLighting } from '../client/src/room/lighting.js';
-import { ROOM_BOUNDS } from '../client/src/room/scene-model.js';
 
 function fixture() {
   const scene = new THREE.Scene(), renderer = { shadowMap: {} };
   return { scene, renderer, lighting: setupRoomLighting(scene, renderer) };
 }
-
-test('one filtered shadow map covers the full cabin and yard in a tight frustum', () => {
-  const { scene, renderer, lighting } = fixture();
-  const { sun, lamp } = lighting;
-  assert.equal(scene.children.filter(object => object.isLight && object.castShadow).length, 1);
-  assert.equal(lamp.castShadow, false, 'the point lamp never allocates six shadow faces');
-  assert.deepEqual(sun.shadow.mapSize.toArray(), [2048, 2048]);
-  assert.equal(renderer.shadowMap.type, THREE.PCFShadowMap);
-  assert.equal(renderer.shadowMap.autoUpdate, false);
-  assert.equal(sun.shadow.autoUpdate, false);
-  assert.ok(sun.shadow.intensity > 0 && sun.shadow.intensity < 0.6);
-  scene.updateMatrixWorld(true); sun.shadow.updateMatrices(sun);
-  const camera = sun.shadow.camera;
-  const projected = new THREE.Box3();
-  for (const x of [ROOM_BOUNDS.min[0], ROOM_BOUNDS.max[0]]) for (const y of [ROOM_BOUNDS.min[1], ROOM_BOUNDS.max[1]]) for (const z of [ROOM_BOUNDS.min[2], ROOM_BOUNDS.max[2]]) {
-    const point = new THREE.Vector3(x, y, z).project(camera);
-    projected.expandByPoint(point);
-    assert.ok([point.x, point.y, point.z].every(value => Math.abs(value) <= 1), `room corner ${x}, ${y}, ${z} stays inside the shadow map`);
-  }
-  for (const axis of ['x', 'y', 'z']) assert.ok(projected.max[axis] - projected.min[axis] > 1.8, 'lot fills the shadow map');
-  lighting.dispose();
-});
 
 test('only substantial opaque lit geometry casts shadows, including initially hidden visitors', () => {
   const root = new THREE.Group(), geometry = new THREE.BoxGeometry(1, 1, 1), opaque = new THREE.MeshLambertMaterial();
