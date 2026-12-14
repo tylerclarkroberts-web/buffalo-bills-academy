@@ -26,6 +26,7 @@ import {
 import {
   acidCart,
   collectionRarity,
+  medic,
   powers,
   species,
   originalBook,
@@ -785,6 +786,34 @@ function Bait({ s, send, onClose }) {
   );
 }
 
+function Medic({ s, me, send }) {
+  const bug = me.partner;
+  const healthy = me.hp === 100 && bug.hp === bug.maxHp;
+  return (
+    <div className="ev-medic">
+      <img src="/bugcenter/hikari.webp" alt="" />
+      <small>Medic tent · <span lang="ja">蛍野ヒカリ</span></small>
+      <h2>Nurse Hikari</h2>
+      <p aria-live="polite">
+        {healthy ? '元気いっぱいですね！ You’re both in perfect health ♡'
+          : !bug.hp ? 'あら…… Those swirly eyes again. Up you get, little one ♪'
+          : 'おかえりなさい！ Welcome back ♡ Which one of you bit the other?'}
+      </p>
+      <p>You · {me.hp}/100 HP<br />{bug.name} · {bug.hp}/{bug.maxHp} HP</p>
+      {!healthy && (
+        <>
+          <button className="ev-bright" data-act="treat" disabled={!s.canPayMedic || !!me.duel || !!s.drill}
+            onClick={() => send({ act: 'medic' })}>
+            Restore full HP · ${medic.fee} total
+          </button>
+          {me.duel || s.drill ? <p>Finish your duel or practice first.</p> :
+            !s.canPayMedic && <p>Short on cash? Return to the office and start a fresh trip for free.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 // Leaving the kit or reaching camp disarms the confirmation.
 function Evacuate({ send }) {
   const [confirm, ask] = useState(false);
@@ -831,7 +860,7 @@ export function Details({
     ...(s.safe ? { camp: 'Camp', build: 'Build' } : me.partner.hp && !s.hunt && !s.target ? { bait: 'Bait' } : {}),
   };
   const visitor = s.safe && panel.startsWith('visit:') && s.plots.find((a) => panel === 'visit:' + a.id);
-  const tab = visitor || panel === 'stove' ? 'camp' : tabs[panel] ? panel : 'menu';
+  const tab = visitor || (s.safe && panel === 'medic') || panel === 'stove' ? 'camp' : tabs[panel] ? panel : 'menu';
   const mark = (x, z) =>
     send({ act: 'waypoint', x: Math.max(-LIMIT, Math.min(LIMIT, x)), z: Math.max(-LIMIT, Math.min(LIMIT, z)) });
   return (
@@ -865,13 +894,16 @@ export function Details({
           {tab === 'bait' && <Bait {...{ s, send, onClose }} />}
           {tab === 'build' && <Builder {...{ s, send, place, preview }} />}
           {visitor && <Visitor site={visitor} inspect={inspect} />}
-          {tab === 'camp' && !visitor && (
+          {s.safe && panel === 'medic' && <Medic {...{ s, me, send }} />}
+          {tab === 'camp' && !visitor && panel !== 'medic' && (
             <>
               <small>
                 Site {s.slot + 1} · Tier {h.tier} · {h.book.length}/{totalSpecies} species · {h.areas.length}/
                 {regions.length} regions
               </small>
               <h2>{upgrades[h.tier - 1].name}</h2>
+              <button data-act="medic" className={me.hp < 100 || me.partner.hp < me.partner.maxHp ? 'ev-bright' : ''}
+                onClick={() => show('medic')}>Medic tent</button>
               <button className="ev-bright" onClick={() => face(plots[s.slot])}>
                 Face my tent
               </button>

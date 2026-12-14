@@ -397,6 +397,15 @@
   border-top: 1px solid var(--line);
   margin: 16px 0;
 }
+.ev-medic {
+  display: flow-root;
+  overflow-wrap: anywhere;
+}
+.ev-medic img {
+  float: right;
+  width: min(34%, 19vh, 160px);
+  margin-left: 12px;
+}
 .ev-split {
   display: grid;
   grid-template-columns: 1fr 1fr;

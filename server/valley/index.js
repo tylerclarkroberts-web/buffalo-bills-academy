@@ -5,7 +5,7 @@ import { WebSocketServer } from 'ws';
 import { STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
-import { acidCart, species } from './catalog.js';
+import { acidCart, medic, species } from './catalog.js';
 import { validKeepsakes } from './den.js';
 import { noteTypes, recipes } from './research.js';
 import { validNaturalHistory } from './naturalHistory.js';
@@ -107,7 +107,16 @@ export class Expedition {
         this.save();
         return service.accounts.recordAcidShipment(store.players[id], cargo.id, acidCart.value);
       },
-      service.shop
+      service.shop,
+      (id) => {
+        const player = service.accounts.ensure(store.players[id]);
+        if (player.bankroll < medic.fee) return false;
+        const draft = { ...player };
+        service.accounts.change(draft, -medic.fee, 'heal', 'Shaft 13: Nurse Hikari', { save: false, notify: false });
+        store.commitPlayerDrafts([draft]);
+        service.accounts.publish(player, draft.txns.at(-1));
+        return true;
+      }
     );
     if (!this.open || (!existing && !this.gate.public)) return;
     if (this.gate.public) {
@@ -359,6 +368,7 @@ export class Expedition {
         }
         if (world.frame % 2 === 0 && ws.bufferedAmount < 65536) {
           const frame = world.snapshot(world.players[id]);
+          if (frame.safe) frame.canPayMedic = this.service.store.players[id].bankroll >= medic.fee;
           // Ordered delivery. Update the cache only when sending a frame so
           // a slow client always receives important changes on the next tick.
           if (ws.lastSent) for (const key of ['home', 'plots']) {

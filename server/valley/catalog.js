@@ -83,6 +83,7 @@ add('pambdelurion', 'Buried mouth', 6, 2, 'The sand shifts in rings. Step inside
 export const undergrowth = Object.keys(species).slice(originalBook.length);
 export const completed = (book, list) => list.every((id) => book.includes(id));
 
+export const medic = { place: 'medic', x: -7, z: -3, fee: 10 };
 export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [

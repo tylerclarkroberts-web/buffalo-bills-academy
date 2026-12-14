@@ -499,7 +499,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         show('visit:' + target.site.id);
         return;
       }
-      show({ desk: 'journal', station: 'map', stove: 'stove' }[target.place] || 'camp');
+      show({ desk: 'journal', station: 'map', medic: 'medic', stove: 'stove' }[target.place] || 'camp');
       return;
     }
     if (action === 'main' && !me.duel && (cart || seep)) {
@@ -1239,7 +1239,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 ) : pursued ? (
                   <Warning animal={pursued} me={me} />
                 ) : !pet.hp ? (
-                  'Partner down · Carry it to camp'
+                  s.safe ? 'Partner down · Camp → Medic tent' : 'Partner down · Carry it to camp'
                 ) : incoming && options.alerts ? (
                   (insideStrike(incoming.aim, me) ? (incoming.aim.pounce ? 'Pounce · Dodge!' : 'Dodge') : 'Guard') +
                   ' · ' +
@@ -1353,7 +1353,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                       remaining > 7 || hunt.altitude > 0.15
                     )}
                   {button('dodge', 'Dodge', 'Space')}
-                  {!!pet.hp &&
+                  {(!!pet.hp || target?.place === 'medic') &&
                     !watchingDino &&
                     target &&
                     (!s.safe || target.partner || target.kind === 'service' || cart) &&

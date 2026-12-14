@@ -134,6 +134,33 @@ async function play(width, height) {
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
     await shot('camp');
+    if (process.env.VALLEY_MEDIC === '1') {
+      const wallet = app.service.store.players[id];
+      wallet.bankroll = 4;
+      p().partner.hp = 0;
+      Object.assign(p(), { x: -7, z: 1, hp: 39 });
+      await page.waitForSelector('[data-act=main]:has-text("Visit")');
+      await shot('tent');
+      if (phone) await click('[data-act=main]');
+      else await page.keyboard.press('e');
+      await page.getByText(/Short on cash/).waitFor();
+      assert.ok(await page.locator('[data-act=treat]').isDisabled());
+      await click('[aria-label=Close]');
+      wallet.bankroll = 15;
+      await click('[data-act=camp]');
+      await click('[data-act=medic]');
+      await page.waitForSelector('[data-act=treat]:enabled');
+      assert.match(await page.locator('[data-act=treat]').innerText(), /\$10/);
+      await shot('medic');
+      await click('[data-act=treat]');
+      await page.getByText(/both in perfect health/).waitFor();
+      assert.equal(wallet.bankroll, 5);
+      assert.equal(p().hp, 100);
+      assert.equal(p().partner.hp, p().partner.maxHp);
+      assert.equal(await page.locator('[data-act=treat]').count(), 0);
+      console.log('Medic tent passed', width, height);
+      return;
+    }
     await page.waitForSelector('[data-act=guide]:has-text("Boot")', { timeout: 4000 });
     if (profiling) return await measureValley(page, p, shot);
     if (process.env.VALLEY_UNDERGROWTH === '1') {
@@ -1442,7 +1469,7 @@ try {
   await play(1280, 800);
   await play(740, 360);
   await play(390, 780);
-  if (!profiling) await playRivals();
+  if (!profiling && process.env.VALLEY_MEDIC !== '1') await playRivals();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
