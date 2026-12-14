@@ -1,3 +1,4 @@
+import { RARITY } from '../../../server/engine/bug-types.js';
 import { keepsakes } from '../../../server/valley/den.js';
 import { haunts } from '../../../server/valley/haunts.js';
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
@@ -24,6 +25,7 @@ import {
 } from '../../../server/valley/land.js';
 import {
   acidCart,
+  collectionRarity,
   powers,
   species,
   originalBook,
@@ -42,7 +44,6 @@ import {
   starterRegion,
   reportSteps,
   research,
-  ranks,
   sealsNeeded,
   nextWindow,
   noteTypes,
@@ -621,10 +622,9 @@ function Journal({ s, send, inspect, onClose, cue }) {
               <div>
                 <b>
                   {caught ? '✓ ' : ''}
-                  {hidden ? 'Unknown anomaly' : a.name}
+                  {hidden ? 'Unknown Relic' : a.name}
                 </b>
-                {' · '}
-                {ranks[a.rank]}
+                {!hidden && ' · Relic · ' + RARITY[collectionRarity(id)].name}
                 {supplement ? ' · ' + regions[a.area] : undergrowth.includes(id) && ' · Undergrowth'}
                 {!hidden && flightProfile(id) && ' · Flies'}
                 {hidden ? (

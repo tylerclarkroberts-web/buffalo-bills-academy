@@ -112,6 +112,7 @@ async function play(width, height) {
   if (!phone) Object.assign(pen, { evo: 1, cap: STAGE_CAPS[1] });
   world.doc.profiles[id] = home();
   world.doc.profiles[id].stock.wood = 2;
+  if (process.env.VALLEY_UNDERGROWTH === '1') world.doc.profiles[id].seen.push('archaea');
   const p = () => world.players[id];
   const click = async (selector) => {
     const l = page.locator(selector);
@@ -143,7 +144,19 @@ async function play(width, height) {
       assert.equal(await page.locator('[data-species]').count(), 7);
       await click('[data-species=archaea] summary');
       await page.waitForSelector('[data-species=archaea] details[open] .ev-checklist');
+      assert.match(await page.locator('[data-species=archaea]').innerText(), /Relic · Rare/i);
+      assert.match(await page.locator('[data-species=deinocroton]').innerText(), /Relic · Uncommon/i);
       await shot('addendum');
+      await click('[data-species=archaea] [data-act=journal-card]');
+      const card = page.locator('[data-test=fact-card][data-species=archaea]');
+      await card.locator('[data-test=fact-relic]').waitFor();
+      assert.equal(await card.locator('.bf-rarity').textContent(), 'Rare');
+      const sheet = card.locator('[data-test=fact-sheet]');
+      await sheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+      assert.ok(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'field card fits');
+      await shot('relic-card');
+      await click('[data-test=fact-close]');
+      await card.waitFor({ state: 'detached' });
       await click('[data-pin=archaea]');
       await until(() => world.profile(p()).pin === 'archaea', 'track spider hunter');
       await click('[data-act=journal]');

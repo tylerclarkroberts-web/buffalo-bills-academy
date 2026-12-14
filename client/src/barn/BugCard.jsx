@@ -1,10 +1,11 @@
 // A bug's trading card: what it is, what it does, what beats it. Everything on it is visible — stats, stat total,
 // typed 4-move species kit (with Lv 4 off-type coverage), one Species Trait, and type chart.
 import React, { useEffect, useRef } from 'react';
+import { collectionRarity } from '../../../server/valley/catalog.js';
 import { BY_ID, ROSTER, EVOLVE_FROM, MECH_FROM, STAGE_CAPS } from '../../../server/engine/creatures.js';
 import { movesFor, traitFor, combatStats, evoPerkFor, effectiveStats, archetypeOf, statTotal } from '../../../server/engine/bug-combat.js';
 import EvoBadge from './evoBadge.js';
-import { TYPES, MOVE_TYPES, RARITY, LIVE_TYPES, typeOf, rarityOf, weakTo, isExtinct } from '../../../server/engine/bug-types.js';
+import { TYPES, MOVE_TYPES, RARITY, LIVE_TYPES, typeOf, weakTo, isValleySpecies } from '../../../server/engine/bug-types.js';
 import { drawBug } from './sprite.js';
 import { varietyLabels } from '../../../server/engine/variety.js';
 import { toolFor } from '../../../server/engine/tools.js';
@@ -66,7 +67,7 @@ export function VarietyNote({ variety, short = false, bare = false }) {
 export default function BugCard({ species, bug = null, evo = 0 }) {
   const b = BY_ID[species]; if (!b) return null;
   const stage = bug ? (bug.evo ?? bug.style?.evo ?? 0) : evo;
-  const rarityNum = rarityOf(species);
+  const rarityNum = collectionRarity(species), relic = isValleySpecies(species);
   const type = typeOf(species), rarity = RARITY[rarityNum], level = bug?.level ?? 10, { beats, weak } = matchups(type);
   const moves = movesFor(species, Math.max(10, bug?.level ?? FROM[stage] ?? 10), bug?.legacyAbilities || 0, stage), trait = traitFor(species, bug?.level ?? FROM[stage] ?? 1), no = ROSTER.indexOf(b) + 1;
   const evoPerk = evoPerkFor({ evo: stage, donorSpecies: bug?.donorSpecies || null, species });
@@ -84,7 +85,7 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
   const progress = bug ? `Lv ${level}${record ? ` · ${record}` : ''}` : evo ? `Lv ${FROM[evo]}–${STAGE_CAPS[evo]}` : null;
   const details = [size, progress].filter(Boolean).join(' · ');
   return (
-    <article className={`bugcard r${rarityNum}${isExtinct(species) ? ' extinct' : ''}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
+    <article className={`bugcard r${rarityNum}${relic ? ' relic' : ''}${shiny ? ' shiny' : ''}`} style={{ '--tc': TYPES[type]?.color || '#c8b888' }} data-test="bug-card" aria-label={`${name}${!bug && evo ? `, ${STAGES[evo]}` : ''}${shiny ? ', shiny' : ''}, ${TYPES[type]?.name} type`}>
       <header>
         <small>{b.order} · <span className="bc-sci"><i>{b.sci}</i>{b.genus && ' (genus)'}</span>{common && ` · ${common}`}</small>
         <h3>{name}</h3>
@@ -118,7 +119,14 @@ export default function BugCard({ species, bug = null, evo = 0 }) {
         <div><dt>beats</dt><dd>{beats.map((t) => <TypeChip key={t} type={t} small />)}</dd></div>
       </dl>
       <p className="bc-fact">{b.facts[(no * 7) % b.facts.length]}</p>
-      <footer><span>{rarity.mark} {rarity.name}{isExtinct(species) && <span className="bc-extinct" data-test="card-extinct">⛏ Extinct</span>}{shiny && <span className="bc-shiny" data-test="card-shiny">✦ Shiny</span>}</span><span className="num">{String(no).padStart(2, '0')}/{ROSTER.length}</span></footer>
+      <footer>
+        <span>
+          {relic && <span className="bc-relic" data-test="card-relic">Relic</span>}
+          {rarity.mark} {rarity.name}
+          {shiny && <span className="bc-shiny" data-test="card-shiny">✦ Shiny</span>}
+        </span>
+        <span className="num">{String(no).padStart(2, '0')}/{ROSTER.length}</span>
+      </footer>
     </article>
   );
 }
