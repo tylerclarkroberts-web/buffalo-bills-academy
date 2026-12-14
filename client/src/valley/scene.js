@@ -11,6 +11,7 @@ import { makeArrival } from './arrival.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
+import { loadModels, refine } from './models.js';
 import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
 
@@ -321,6 +322,12 @@ export function createScene(canvas) {
     renderer.setSize(width, tall, false);
   };
 
+  // Assemble nearby models over several frames, then retain each one until
+  // the actor leaves view. Crossing the detail radius can't flicker the rig.
+  const models = {};
+  loadModels().then((loaded) => Object.assign(models, loaded));
+  let observer, upgrades;
+
   function actor(p, kind, dt, reduced, self, carrier = null) {
     const key = [
       p.species,
@@ -335,31 +342,42 @@ export function createScene(canvas) {
       p.specimen?.tint,
     ].join('/');
     let a = actors.get(p.id);
-    if (!a || a.key !== key) {
-      if (a) disposeTree(a.mesh);
-      const figure = kind === 'miner' ? makeMiner(p.id) : makeBug(p, kind === 'wild');
-      a = {
-        ...figure,
-        key,
-        size: figure.mesh.scale.x,
-        hurt: 0,
-        attack: 0,
-        ready: 0,
-        step: 0,
-        velocity: 0,
-        wet: false,
-        nextSplash: 0,
-      };
-      a.mesh.castShadow = a.mesh.receiveShadow = true;
-      a.mesh.position.set(p.x, floor(p.x, p.z), p.z);
-      a.mesh.rotation.y = PI - (p.yaw || 0);
-      actors.set(p.id, a);
-      scene.add(a.mesh);
+    const miner = kind === 'miner';
+    const fresh = !a || a.key !== key;
+    const nearby = self || distance(observer, p) < (low ? 19 : 35);
+    const upgrade = (fresh || !a.detailed) && upgrades > 0 && nearby;
+    const detail = upgrade ? (miner ? models.miner : models.bugs) : null;
+    if (detail) upgrades--;
+    if (fresh || detail) {
+      const figure = miner ? makeMiner(p.id, detail) : makeBug(p, kind === 'wild', detail);
+      if (!fresh) {
+        refine(a, figure);
+        a.detailed = true;
+      } else {
+        if (a) disposeTree(a.mesh);
+        a = {
+          ...figure,
+          key,
+          detailed: !!detail,
+          size: figure.mesh.scale.x,
+          hurt: 0,
+          attack: 0,
+          ready: 0,
+          step: 0,
+          velocity: 0,
+          wet: false,
+          nextSplash: 0,
+        };
+        a.mesh.castShadow = a.mesh.receiveShadow = true;
+        a.mesh.position.set(p.x, floor(p.x, p.z), p.z);
+        a.mesh.rotation.y = PI - (p.yaw || 0);
+        actors.set(p.id, a);
+        scene.add(a.mesh);
+      }
     }
     const point = a.mesh.position;
     // Interpolate at render frequency instead of restarting a gait on every
     // 10 Hz packet. The local miner gets at most one tick of visual lead.
-    const miner = kind === 'miner';
     const heading = miner ? (p.heading ?? p.yaw) : p.yaw;
     if (p !== a.sample) {
       a.sample = p;
@@ -475,6 +493,8 @@ export function createScene(canvas) {
   function draw(s, view, dt) {
     const me = s?.players?.find((p) => p.id === s.me);
     if (!me) return;
+    observer = me;
+    upgrades = 2;
     sea = s.sea || 0;
     if (quality !== (view.quality || 'auto')) {
       quality = view.quality || 'auto';
@@ -688,7 +708,7 @@ export function createScene(canvas) {
       if (film) {
         bootPin.visible = beam.visible = false;
         if (film.shot !== 'camp') minerPoint.set(0, 10000, 0);
-        arrival ??= makeArrival(scene, me);
+        arrival ??= makeArrival(scene, me, models);
         arrival.draw(film, camera, center, glow, dt, reduced);
       } else {
         arrival.dispose();
