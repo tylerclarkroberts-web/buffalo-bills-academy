@@ -262,7 +262,9 @@ export default function Mines() {
   const [office, setOffice] = useState(null);
   const [officeError, setOfficeError] = useState('');
   const [reload, setReload] = useState(0);
+  const [shaft, setShaft] = useState(null); // null = auto ('13' if resuming expedition, else '7')
   const going = office?.shafts.find((s) => s.id === '7');
+  const selectedShaftId = shaft || (office?.valley?.resume ? '13' : '7');
   const audio = useRef(null);
   if (!audio.current) audio.current = new MineAudio();
   const score = useRef(null);
@@ -454,7 +456,7 @@ export default function Mines() {
       <div inert={!!lecture} aria-hidden={!!lecture || undefined}>
         <header className="m-top">
           <button className="m-link" disabled={starting || leaving} onClick={leave}>◄ SURFACE</button>
-          <span className="m-brand">ACID MINE CO.<span className="m-dim m-shaft"> · {(phase === 'play' && office?.shafts.find((s) => s.id === shift?.shaft) || going)?.name || 'SHAFT 7'}</span></span>
+          <span className="m-brand">ACID MINE CO.<span className="m-dim m-shaft"> · {(phase === 'play' && office?.shafts.find((s) => s.id === shift?.shaft))?.name || (selectedShaftId === '13' ? 'SHAFT 13' : 'SHAFT 7')}</span></span>
           <span className="m-right">
             {me && <span className="m-bank">${me.bankroll.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>}
             <button className="m-link" onClick={toggleSound} aria-pressed={sound}>{sound ? '♪ ON' : '♪ OFF'}<span className="sr-only"> sound</span></button>
@@ -462,7 +464,7 @@ export default function Mines() {
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
         {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} onStart={start} starting={starting} office={office} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
+        {phase === 'intro' && <Intro me={me} loading={loading} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
@@ -558,7 +560,7 @@ function ShaftCode({ onClose, onUnlock }) {
   );
 }
 
-function Intro({ me, loading, onStart, starting, office, onUnlock, onDescend, onTravel, onEvacuate }) {
+function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnlock, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
@@ -569,6 +571,8 @@ function Intro({ me, loading, onStart, starting, office, onUnlock, onDescend, on
   const allShafts = office?.shafts || [];
   const shaft13 = allShafts.find((s) => s.id === '13');
   const valley = office?.valley;
+  const is13 = shaft === '13';
+  const shaft13Open = !!valley?.open;
   if (signing && !me) {
     return (
       <main className="m-intro m-intro-signin">
@@ -582,100 +586,194 @@ function Intro({ me, loading, onStart, starting, office, onUnlock, onDescend, on
     );
   }
   const p = office?.partner;
-  const clockIn = (
-    <div className="m-go">
-      {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
-      {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady, p?.level)}</p>}
-      {office?.chimera && <p className="m-chimera-office" data-test="mine-chimera" style={{ '--chimera-vein': office.chimera.tint?.vein, '--chimera-eye': office.chimera.tint?.eye }}><b>⛏ CHIMERA PICKAXE</b> · {String(office.chimera.name).toUpperCase()} LIVES IN IT · {CHIMERA_MINE_MULT}× MINING · LUNGE</p>}
-      {p && !office?.heesheeHold?.alone && (
-        <div className="m-partner" data-test="mine-partner">
-          <span><button type="button" className="m-link" onClick={() => navigate(`/barn?tab=gear${p.id ? `&bug=${p.id}` : ''}`)}>★ {p.name}</button> Lv {p.level} · {p.sick ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>DYING (BUG CENTER ►)</button> : p.taken ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>COLLECTED (BUG CENTER ►)</button> : p.fainted ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>FAINTED (BUG CENTER ►)</button> : `HP ${p.hp}/${p.maxHp}`}</span>
-          {p.part && <span>{PART_BLURB[p.part] || p.part.toUpperCase()}</span>}
-          {p.lunch && <span>🍱 +{p.lunch.heal}% HP LUNCH</span>}
-          {(p.jars > 0 || p.heals > 0) && <span>{p.jars > 0 ? `🫙 ×${p.jars}` : ''}{p.jars > 0 && p.heals > 0 ? ' · ' : ''}{p.heals > 0 ? `✚ ×${p.heals}` : ''}</span>}
-          {p.rage > 0 && <span className="m-rage-warn">💉 ROID RAGE {Math.round(p.rage * 100)}%</span>}
-        </div>
-      )}
-      {loading ? null : me
-        ? <button className="m-btn" data-test="mine-clock-in" disabled={starting || !!valley?.resume} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN ]'}</button>
-        : <div className="m-signin"><p>Sign in so payroll knows where to send your money.</p><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button></div>}
-      {me && office?.nephew && <Nephew hired={office.nephew} />}
+  const partnerStrip = p && !office?.heesheeHold?.alone && (
+    <div className="m-partner" data-test="mine-partner">
+      <span><button type="button" className="m-link" onClick={() => navigate(`/barn?tab=gear${p.id ? `&bug=${p.id}` : ''}`)}>★ {p.name}</button> Lv {p.level} · {p.sick ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>DYING (BUG CENTER ►)</button> : p.taken ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>COLLECTED (BUG CENTER ►)</button> : p.fainted ? <button type="button" className="m-link" onClick={() => navigate('/barn/center')}>FAINTED (BUG CENTER ►)</button> : `HP ${p.hp}/${p.maxHp}`}</span>
+      {p.part && <span>{PART_BLURB[p.part] || p.part.toUpperCase()}</span>}
+      {p.lunch && <span>🍱 +{p.lunch.heal}% HP LUNCH</span>}
+      {(p.jars > 0 || p.heals > 0) && <span>{p.jars > 0 ? `🫙 ×${p.jars}` : ''}{p.jars > 0 && p.heals > 0 ? ' · ' : ''}{p.heals > 0 ? `✚ ×${p.heals}` : ''}</span>}
+      {p.rage > 0 && <span className="m-rage-warn">💉 ROID RAGE {Math.round(p.rage * 100)}%</span>}
     </div>
   );
+  const shaft7Sub = valley?.resume ? 'PAUSED · EXPEDITION ACTIVE' : 'ACID SHIFT · FREE';
+  const shaft13Sub = shaft13Open
+    ? (valley.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK')
+    : (valley?.locked ? 'SEALED \'94 · CODEWORD' : (shaft13?.status || SHAFT_13_SEALED_TAG));
   return (
-    <main className={`m-intro${office?.today ? ' has-today' : ''}`} data-test="mine-intro">
+    <main className={`m-intro${office?.today && !is13 ? ' has-today' : ''}${is13 ? ' is-13' : ''}`} data-test="mine-intro">
       <div className="hazard-bar" />
       <h1 className="m-title glitch" data-text="THE ACID MINES">THE ACID MINES</h1>
       <p className="m-sub">NOW HIRING · ALL SHIFTS · NO EXPERIENCE · NO QUESTIONS</p>
-      {office?.today && <div className="m-today" data-test="mine-today">
-        <span className="m-dim">TODAY'S DIG</span><TierBadge tier={office.today.tier} />
-        <span className="m-dim"><span className="m-blurb">{tierInfo(office.today.tier).blurb} </span>{office.today.pay > 1 ? <><span className="m-pay-word">HAZARD </span>PAY ×{office.today.pay}</> : <span className="m-pay-word">STANDARD PAY</span>}</span>
-      </div>}
-      {me && shaft13?.sealed && <div className="m-shafts">
-          <button type="button" className="m-btn ghost m-shaft-sealed" data-test="mine-shaft-13-sealed"
-            disabled={valley?.locked && starting} aria-disabled={valley?.locked ? undefined : true}
-            aria-haspopup={valley?.locked ? 'dialog' : undefined}
-            onClick={() => valley?.locked ? setCodePrompt(true) : setSealedTap((n) => n + 1)}>
-            {shaft13.name}<span className="small"> · {shaft13.status || SHAFT_13_SEALED_TAG}</span>
+      <section className={`m-deck${is13 ? ' is-13' : ''}${is13 && shaft13Open ? ' is-open' : ''}`} data-test="mine-deck">
+        <div className="m-shaft-picker" role="tablist" aria-label="Choose a shaft">
+          <button
+            id="m-shaft-tab-7"
+            type="button"
+            role="tab"
+            aria-selected={!is13}
+            aria-controls="m-shaft-panel"
+            data-test="mine-shaft-7"
+            className={`m-shaft-tab${!is13 ? ' on' : ''}`}
+            onClick={() => { setSealedTap(0); onShaft('7'); }}
+          >
+            <span className="m-shaft-name">SHAFT 7</span>
+            <span className="m-shaft-sub">{shaft7Sub}</span>
           </button>
-      </div>}
-      {me && !valley?.open && valley?.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
+          <button
+            id="m-shaft-tab-13"
+            type="button"
+            role="tab"
+            aria-selected={is13}
+            aria-controls="m-shaft-panel"
+            data-test="mine-shaft-13-tab"
+            className={`m-shaft-tab is-13${!shaft13Open ? ' is-sealed' : ' is-open'}${is13 ? ' on' : ''}`}
+            onClick={() => onShaft('13')}
+          >
+            <span className="m-shaft-name">SHAFT 13</span>
+            <span className="m-shaft-sub">{shaft13Sub}</span>
+          </button>
+        </div>
+        <div
+          id="m-shaft-panel"
+          className={`m-shaft-panel${is13 ? ' is-13' : ''}${is13 && shaft13Open ? ' is-open' : ''}`}
+          role="tabpanel"
+          aria-labelledby={`m-shaft-tab-${is13 ? '13' : '7'}`}
+          data-test="mine-shaft-panel"
+        >
+          {!is13 ? (
+            <>
+              {office?.today && (
+                <div className="m-today" data-test="mine-today">
+                  <span className="m-dim">TODAY'S DIG</span><TierBadge tier={office.today.tier} />
+                  <span className="m-dim"><span className="m-blurb">{tierInfo(office.today.tier).blurb} </span>{office.today.pay > 1 ? <><span className="m-pay-word">HAZARD </span>PAY ×{office.today.pay}</> : <span className="m-pay-word">STANDARD PAY</span>}</span>
+                </div>
+              )}
+              <p className="m-shaft-meta" data-test="mine-shaft-7-info">
+                <span>FREE RIDE</span>
+                <span>{units.toLocaleString('en-US')}u BUCKET</span>
+                <span>PAID SHIFT</span>
+                {office?.extractionRate > 5 && <span>{office.extractionRate}u/s</span>}
+                {office?.lamp && <span>HEADLAMP</span>}
+              </p>
+              <div className="m-go">
+                {office?.heesheeHold && <p className="m-dim m-heeshee-hold" role="status" data-test="mine-heeshee-hold">{office.heesheeHold.line}</p>}
+                {me && office?.evolveReady && <p className="m-evolve-ready" role="status" data-test="mine-evolve-ready">{clockInLine(office.evolveReady, p?.level)}</p>}
+                {office?.chimera && <p className="m-chimera-office" data-test="mine-chimera" style={{ '--chimera-vein': office.chimera.tint?.vein, '--chimera-eye': office.chimera.tint?.eye }}><b>⛏ CHIMERA PICKAXE</b> · {String(office.chimera.name).toUpperCase()} LIVES IN IT · {CHIMERA_MINE_MULT}× MINING · LUNGE</p>}
+                {partnerStrip}
+                {loading ? null : me
+                  ? <button className="m-btn" data-test="mine-clock-in" disabled={starting || !!valley?.resume} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN · SHAFT 7 ]'}</button>
+                  : <div className="m-signin"><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button><span className="m-dim">Sign in so payroll knows where to send your money.</span></div>}
+                {me && valley?.resume && <span className="m-early-reason">Finish or evacuate your Shaft 13 expedition first.</span>}
+                {me && office?.nephew && <Nephew hired={office.nephew} />}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="m-mystery" data-test="mine-shaft-13-hints">
+                <div className="m-s13-head">
+                  <span className="m-s13-tag">{shaft13Open ? (valley.resume ? 'EXPEDITION ACTIVE' : 'THE EARLY SHIFT') : 'SEALED \'94'}</span>
+                  <span className="m-s13-status">{shaft13Open ? 'FREE · OFF THE CLOCK · NO BUCKET' : (shaft13?.status || SHAFT_13_SEALED_TAG)}</span>
+                </div>
+                <p className="m-mystery-lead">
+                  {shaft13Open
+                    ? 'Free to explore, off the clock. Bring a healthy partner bug if you intend to leave this century.'
+                    : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
+                </p>
+                {!shaft13Open && sealedTap > 0 && (
+                  <p className="m-sealed-note" role="status" data-test="mine-shaft-13-note">{SHAFT_13_SEALED_LINES[(sealedTap - 1) % SHAFT_13_SEALED_LINES.length]}</p>
+                )}
+              </div>
+              <div className={`m-go${shaft13Open ? ' m-early-shift' : ''}`}>
+                {shaft13Open && partnerStrip}
+                {loading ? null : !me ? (
+                  <div className="m-signin">
+                    <button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button>
+                    <span className="m-dim">Sign in so payroll knows where to send your money.</span>
+                  </div>
+                ) : shaft13Open && valley.resume ? (
+                  <>
+                    <button ref={lift} className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>[ CLOCK IN · RESUME EXPEDITION ]</button>
+                    {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
+                    <button className="m-link" onClick={onEvacuate}>Evacuate · lose unbanked haul</button>
+                  </>
+                ) : shaft13Open ? (
+                  <>
+                    <button ref={lift} type="button" className="m-btn" disabled={starting} data-test="mine-shaft-13" onClick={onDescend}>[ CLOCK IN · THE EARLY SHIFT ]</button>
+                    {valley.shortcut && valley.eligible && <button className="m-link" disabled={starting} data-test="mine-valley-shortcut" onClick={onTravel}>DIRECT TO CAMP ►</button>}
+                    {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
+                  </>
+                ) : valley?.locked ? (
+                  <>
+                    <button type="button" className="m-btn m-btn-13" data-test="mine-shaft-13-sealed" disabled={starting} aria-haspopup="dialog" onClick={() => setCodePrompt(true)}>[ ENTER CODEWORD ]</button>
+                    <button type="button" className="m-btn ghost m-btn-knock" data-test="mine-shaft-13-knock" onClick={() => setSealedTap((n) => n + 1)}>[ KNOCK ON THE MASONRY ]</button>
+                    {valley.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="m-btn m-btn-sealed" data-test="mine-shaft-13-sealed" disabled>[ SHAFT 13 SEALED ]</button>
+                    <button type="button" className="m-btn ghost m-btn-knock" data-test="mine-shaft-13-knock" onClick={() => setSealedTap((n) => n + 1)}>[ KNOCK ON THE MASONRY ]</button>
+                    {valley?.resume && <button className="m-link" onClick={onEvacuate}>Evacuate Shaft 13 · lose unbanked haul</button>}
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
       {me && valley?.locked && codePrompt && <ShaftCode key={me.id} onClose={() => setCodePrompt(false)}
         onUnlock={(next) => { onUnlock(next); requestAnimationFrame(() => lift.current?.focus()); }} />}
-      {me && valley?.open && <div className="m-shafts m-early-shift" role="group" aria-label="Shaft 13">
-        {valley.resume
-          ? <>
-            <button ref={lift} className="m-btn" disabled={starting || !valley.eligible} data-test="mine-resume-valley" onClick={onTravel}>SHAFT 13 · RESUME EXPEDITION</button>
-            {valley.reason && <span className="m-early-reason">{valley.reason}</span>}
-            <button className="m-link" onClick={onEvacuate}>Evacuate · lose unbanked haul</button>
-          </>
-          : <>
-            <button ref={lift} type="button" className="m-btn" disabled={starting} data-test="mine-shaft-13" onClick={onDescend}>↓ SHAFT 13 · THE EARLY SHIFT</button>
-            {valley.shortcut && valley.eligible && <button className="m-link" disabled={starting} data-test="mine-valley-shortcut" onClick={onTravel}>DIRECT TO CAMP ►</button>}
-            {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
-          </>}
-      </div>}
-      {me && sealedTap > 0 && shaft13?.sealed && (
-        <p className="m-sealed-note" role="status" data-test="mine-shaft-13-note">{SHAFT_13_SEALED_LINES[(sealedTap - 1) % SHAFT_13_SEALED_LINES.length]}</p>
-      )}
-      {clockIn}
-      <div className="m-brief" data-test="mine-brief">
+      <div className={`m-brief${is13 ? ' is-13' : ''}${is13 && shaft13Open ? ' is-open' : ''}`} data-test="mine-brief">
         <div className="m-brief-tabs" role="tablist" aria-label="Shift brief">
-          <button type="button" role="tab" className={brief === 'orientation' ? 'on' : ''} aria-selected={brief === 'orientation'} data-test="mine-brief-orientation" onClick={() => setBrief('orientation')}>SHIFT ORIENTATION</button>
+          <button type="button" role="tab" className={brief === 'orientation' ? 'on' : ''} aria-selected={brief === 'orientation'} data-test="mine-brief-orientation" onClick={() => setBrief('orientation')}>{is13 ? 'SHAFT 13 NOTES' : 'SHIFT ORIENTATION'}</button>
           <button type="button" role="tab" className={brief === 'down' ? 'on' : ''} aria-selected={brief === 'down'} data-test="mine-brief-down" onClick={() => setBrief('down')}>WHAT'S DOWN THERE</button>
         </div>
-        <div className="m-cols">
-          <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
-            <h2>&gt; SHIFT ORIENTATION</h2>
-            <ol>
-              <li>Descend. <span className="m-dim">WASD / arrows · Shift to run · phones: stick to walk, hold ◂/▸ to turn, drag to look. TILT for motion; Recenter / Use touch to switch.</span></li>
-              <li>Follow the clicks. Closer is faster; face the right tunnel for a boost.</li>
-              <li>Hold <b>MINE</b> at a wet pool. Drain it, then follow the clicks. Farther from the lift is richer.</li>
-              <li>One bucket. {units.toLocaleString('en-US')} units. Clock out anytime, or fill it for automatic pay.</li>
-              <li>A hatched barn bug leads you to the glow. Knocked out? Take it to the <b>Bug Center</b> in the Barn. Fight damage stays until patched up with snacks or at the Bug Center.</li>
-              <li><b>Shared shafts.</b> From behind: <b>X</b> or <b>Assassinate</b> for their acid and up to $100. Face to face: <b>Challenge</b> for a 1v1, 2v2 or 3v3 bug battle. Need a day-old account and three finished shifts. Guests and the lift are protected.</li>
-            </ol>
-            <p className="m-dim">Acid is ready when you find it. Payroll weighs the bucket when you finish.</p>
-          </section>
-          <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
-            <h2>&gt; WHAT'S DOWN THERE</h2>
-            <ul className="m-finds">
-              <li><b>ACID.</b> Buckets of it. This is the job.</li>
-              <li><b>MUD.</b> Some days it is just mud.</li>
-              {(valley?.open || shaft13?.sealed) && (
-                <li data-test="mine-harm">
-                  <b>SHAFT 13.</b>{' '}
-                  {shaft13?.sealed
-                    ? 'Cut sideways under the bricked-up \'94 seal. Welded shut "for safety" until further notice. Payroll insists nothing is scratching behind the masonry.'
-                    : 'Free to explore, off the clock. Bring a healthy partner bug if you intend to leave this century.'}
-                </li>
-              )}
-              <li><b>???</b> Old-timers whisper about a motherlode, a well full of something shiny, and things that are not from here.</li>
-            </ul>
-            <p className="m-dim">Nobody knows the odds. Payroll will not say. Every shift pays something.</p>
-            {me && <button className="m-link" onClick={() => navigate('/store')}>FASTER TOOLS & HEADLAMPS: GENERAL STORE ►</button>}
-          </section>
-        </div>
+        {!is13 ? (
+          <div className="m-cols">
+            <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
+              <h2>&gt; SHIFT ORIENTATION</h2>
+              <ol>
+                <li>Descend. <span className="m-dim">WASD / arrows · Shift to run · phones: stick to walk, hold ◂/▸ to turn, drag to look. TILT for motion; Recenter / Use touch to switch.</span></li>
+                <li>Follow the clicks. Closer is faster; face the right tunnel for a boost.</li>
+                <li>Hold <b>MINE</b> at a wet pool. Drain it, then follow the clicks. Farther from the lift is richer.</li>
+                <li>One bucket. {units.toLocaleString('en-US')} units. Clock out anytime, or fill it for automatic pay.</li>
+                <li>A hatched barn bug leads you to the glow. Knocked out? Take it to the <b>Bug Center</b> in the Barn. Fight damage stays until patched up with snacks or at the Bug Center.</li>
+                <li><b>Shared shafts.</b> From behind: <b>X</b> or <b>Assassinate</b> for their acid and up to $100. Face to face: <b>Challenge</b> for a 1v1, 2v2 or 3v3 bug battle. Need a day-old account and three finished shifts. Guests and the lift are protected.</li>
+              </ol>
+              <p className="m-dim">Acid is ready when you find it. Payroll weighs the bucket when you finish.</p>
+            </section>
+            <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
+              <h2>&gt; WHAT'S DOWN THERE</h2>
+              <ul className="m-finds">
+                <li><b>ACID.</b> Buckets of it. This is the job.</li>
+                <li><b>MUD.</b> Some days it is just mud.</li>
+                <li><b>???</b> Old-timers whisper about a motherlode, a well full of something shiny, and things that are not from here.</li>
+              </ul>
+              <p className="m-dim">Nobody knows the odds. Payroll will not say. Every shift pays something.</p>
+              {me && <button className="m-link" onClick={() => navigate('/store')}>FASTER TOOLS & HEADLAMPS: GENERAL STORE ►</button>}
+            </section>
+          </div>
+        ) : (
+          <div className="m-cols">
+            <section className={`m-box${brief === 'orientation' ? ' on' : ''}`} data-test="mine-orientation">
+              <h2>&gt; SHAFT 13 NOTES</h2>
+              <ol data-test="mine-harm">
+                <li><b>Off the clock.</b> No shift timer, no bucket, and no payroll quota.</li>
+                <li><b>Bring a healthy partner bug.</b> Whatever is past the bend, you do not go alone.</li>
+                <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll still gets the county inspector's timecard.</li>
+              </ol>
+              <p className="m-dim">Free to explore once the latch is off. Payroll will not ask what year you came back from.</p>
+            </section>
+            <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
+              <h2>&gt; WHAT'S DOWN THERE</h2>
+              <ul className="m-finds">
+                <li><b>THE '94 PROJECT.</b> The crew built something heavy at the bottom of the shaft in '94. Two weeks later, the company bricked the whole level shut.</li>
+                <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. Only his boot came back up. He still hasn't punched out.</li>
+                <li><b>STRANGE BUGS.</b> Old-timers swear the things past the bend aren't in the regular Bugdex — and shouldn't still be walking around.</li>
+                <li><b>???</b> Clocks lose hours past the first bend. Payroll insists nothing is scratching behind the masonry.</li>
+              </ul>
+            </section>
+          </div>
+        )}
       </div>
     </main>
   );

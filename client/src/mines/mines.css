@@ -66,11 +66,109 @@ body.in-mines { background: #020402; }
   margin: 0; letter-spacing: .18em; font-size: clamp(11px, 1.35vw, 15px); flex: none;
 }
 .m-intro.has-today .m-sub { margin-bottom: 0; }
-.m-intro .m-today { margin: 0; padding: 2px 10px; flex: none; }
-.m-intro .m-shafts { margin: 0; flex: none; }
+.m-intro .m-today { margin: 0; padding: 0; border: 0; background: none; flex: none; }
 .m-intro .m-go { flex: none; margin: 2px 0 0; }
 .m-go .m-heeshee-hold { flex: 1 0 100%; margin: 0; max-width: 52ch; font-size: 13px; line-height: 1.35; }
 .m-intro .m-btn { font-size: 22px; padding: 8px 18px; min-height: 44px; }
+.m-intro .m-signin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+
+/* Front-and-center shaft selector deck: pick Shaft 7 or Shaft 13, see its intel, then clock in. */
+.m-deck { flex: none; display: flex; flex-direction: column; }
+.m-shaft-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.m-shaft-tab {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  min-height: 48px; padding: 8px 14px; text-align: left; cursor: pointer;
+  font: inherit; color: var(--g2); background: rgba(6, 16, 4, .75);
+  border: 2px solid var(--g3); border-bottom: 0; text-shadow: none;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.m-shaft-tab:hover, .m-shaft-tab:focus-visible {
+  color: var(--g); border-color: var(--g2); background: rgba(14, 34, 8, .85); outline: none;
+}
+.m-shaft-tab.on {
+  color: var(--y); background: rgba(14, 34, 8, .92); border-color: var(--g);
+  box-shadow: 0 -2px 16px rgba(125, 255, 58, .22), inset 0 2px 0 rgba(230, 255, 0, .2);
+  text-shadow: 0 0 8px rgba(230, 255, 0, .35);
+}
+.m-shaft-tab.on::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: #0e2208;
+}
+.m-shaft-tab.is-13 {
+  color: #cc6d63; background: rgba(24, 6, 6, .75); border-color: rgba(180, 50, 40, .5);
+}
+.m-shaft-tab.is-13.is-sealed { border-style: dashed; border-bottom: 0; }
+.m-shaft-tab.is-13:hover, .m-shaft-tab.is-13:focus-visible {
+  color: #ff9c90; border-color: #ff6a5f; background: rgba(44, 10, 10, .88);
+}
+.m-shaft-tab.is-13.on {
+  color: #ff8a7a; background: rgba(42, 9, 9, .94); border-color: #ff6a5f; border-style: solid; border-bottom: 0;
+  box-shadow: 0 -2px 18px rgba(255, 70, 55, .28), inset 0 2px 0 rgba(255, 138, 122, .22);
+  text-shadow: 0 0 8px rgba(255, 90, 75, .45);
+}
+.m-shaft-tab.is-13.on::after { background: #2a0909; }
+.m-shaft-tab.is-13.is-open {
+  color: #d9b56a; background: rgba(26, 18, 6, .78); border-color: rgba(215, 165, 75, .5);
+}
+.m-shaft-tab.is-13.is-open:hover, .m-shaft-tab.is-13.is-open:focus-visible {
+  color: #ffe29c; border-color: #ffd271; background: rgba(44, 30, 8, .9);
+}
+.m-shaft-tab.is-13.is-open.on {
+  color: #ffd271; background: rgba(40, 28, 8, .94); border-color: #ffd271;
+  box-shadow: 0 -2px 18px rgba(255, 210, 113, .25), inset 0 2px 0 rgba(255, 226, 156, .22);
+  text-shadow: 0 0 8px rgba(255, 210, 113, .4);
+}
+.m-shaft-tab.is-13.is-open.on::after { background: #281c08; }
+.m-shaft-name { font-size: 24px; line-height: 1; letter-spacing: .08em; }
+.m-shaft-sub { font-size: 14px; line-height: 1.15; letter-spacing: .06em; opacity: .88; }
+
+.m-shaft-panel {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 16px; border: 2px solid var(--g); background: rgba(14, 34, 8, .92);
+  box-shadow: inset 0 0 36px rgba(125, 255, 58, .07);
+}
+.m-shaft-panel.is-13 {
+  border-color: #ff6a5f; background: rgba(42, 9, 9, .94);
+  box-shadow: inset 0 0 40px rgba(255, 60, 45, .12);
+}
+.m-shaft-panel.is-13.is-open {
+  border-color: #ffd271; background: rgba(40, 28, 8, .94);
+  box-shadow: inset 0 0 40px rgba(255, 210, 113, .1);
+}
+.m-shaft-meta {
+  display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0;
+  font-size: 16px; letter-spacing: .06em; color: var(--g);
+}
+.m-shaft-meta span + span::before { content: '· '; color: var(--g2); }
+
+.m-mystery { display: flex; flex-direction: column; gap: 4px; color: #f5c2ba; text-shadow: none; }
+.m-shaft-panel.is-13.is-open .m-mystery { color: #f7e4bc; }
+.m-s13-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.m-s13-tag { color: #ff6a5f; font-size: 22px; letter-spacing: .08em; text-shadow: 0 0 8px rgba(255, 80, 65, .45); }
+.m-shaft-panel.is-13.is-open .m-s13-tag { color: #ffd271; text-shadow: 0 0 8px rgba(255, 210, 113, .4); }
+.m-s13-status { color: #ffaaa0; font-size: 16px; letter-spacing: .06em; }
+.m-shaft-panel.is-13.is-open .m-s13-status { color: #e8cb8e; }
+.m-mystery-lead { margin: 0; font-size: 17px; line-height: 1.2; color: #ffd9d2; }
+.m-shaft-panel.is-13.is-open .m-mystery-lead { color: #fff1cf; }
+
+.m-btn-13 { background: #ff6a5f; color: #160403; box-shadow: 0 0 18px rgba(255, 90, 75, .45), inset 0 -4px 0 rgba(0, 0, 0, .25); }
+.m-btn-13:hover, .m-btn-13:focus-visible { background: #ff9c90; color: #160403; }
+.m-btn-sealed { background: rgba(180, 40, 30, .25); color: #ff9c90; box-shadow: inset 0 0 0 2px rgba(255, 106, 95, .5); }
+.m-btn.ghost.m-btn-knock { color: #ff9c90; box-shadow: inset 0 0 0 2px rgba(255, 106, 95, .65); font-size: 18px; }
+.m-btn.ghost.m-btn-knock:hover, .m-btn.ghost.m-btn-knock:focus-visible { background: rgba(255, 106, 95, .2); color: #ffd9d2; }
+
+.m-brief.is-13 .m-box { border-color: rgba(255, 106, 95, .45); background: rgba(30, 8, 8, .72); color: #f0b8b0; text-shadow: none; }
+.m-brief.is-13 .m-box h2, .m-brief.is-13 .m-box b { color: #ff8a7a; }
+.m-brief.is-13 .m-dim { color: #c77b72; }
+.m-brief.is-13 .m-link { color: #ff9c90; }
+.m-brief.is-13 .m-link:hover, .m-brief.is-13 .m-link:focus-visible { color: #160403; background: #ff8a7a; }
+.m-brief.is-13 .m-brief-tabs button { color: #c77b72; border-color: rgba(255, 106, 95, .45); }
+.m-brief.is-13 .m-brief-tabs button.on, .m-brief.is-13 .m-brief-tabs button[aria-selected="true"] { color: #ff8a7a; background: rgba(30, 8, 8, .72); }
+
+.m-brief.is-13.is-open .m-box { border-color: rgba(255, 210, 113, .45); background: rgba(30, 21, 7, .74); color: #f2dfb8; }
+.m-brief.is-13.is-open .m-box h2, .m-brief.is-13.is-open .m-box b { color: #ffd271; }
+.m-brief.is-13.is-open .m-dim { color: #c9ae74; }
+.m-brief.is-13.is-open .m-brief-tabs button { color: #c9ae74; border-color: rgba(255, 210, 113, .45); }
+.m-brief.is-13.is-open .m-brief-tabs button.on, .m-brief.is-13.is-open .m-brief-tabs button[aria-selected="true"] { color: #ffd271; background: rgba(30, 21, 7, .74); }
 .m-brief { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .m-brief-tabs {
   display: none; flex: none; gap: 0;
@@ -101,8 +199,17 @@ body.in-mines { background: #020402; }
   .m-intro { padding: 6px 14px calc(8px + env(safe-area-inset-bottom)); gap: 5px; }
   .m-intro .m-title { font-size: clamp(28px, 9vw, 44px); }
   .m-intro .m-sub { font-size: 12px; letter-spacing: .1em; }
-  .m-intro .m-today { margin: 0; padding: 2px 8px; }
+  .m-intro .m-today { margin: 0; padding: 0; }
   .m-intro .m-btn { font-size: 20px; min-height: 44px; padding: 8px 14px; }
+  .m-shaft-tab { padding: 6px 10px; min-height: 44px; }
+  .m-shaft-name { font-size: 20px; }
+  .m-shaft-sub { font-size: 12px; }
+  .m-shaft-panel { padding: 8px 10px; gap: 6px; }
+  .m-shaft-meta { font-size: 14px; gap: 2px 10px; }
+  .m-s13-tag { font-size: 19px; }
+  .m-s13-status { font-size: 14px; }
+  .m-mystery-lead { font-size: 15px; }
+  .m-btn.ghost.m-btn-knock { font-size: 16px; }
   .m-intro .m-box { padding: 8px 10px; }
   .m-intro .m-box ol, .m-intro .m-finds { font-size: 15px; }
   .m-intro .m-partner { font-size: 14px; padding: 2px 8px; gap: 2px 10px; }
@@ -396,8 +503,8 @@ body.in-mines { background: #020402; }
   .m-today .m-tier { font-size: 20px; }
   .m-today .m-dim { font-size: 14px; }
   .m-today .m-blurb, .m-today > .m-dim:first-child, .m-today .m-pay-word { display: none; }
-  .m-intro.has-today .m-sub { display: none; } /* on a phone the day's dig takes the tagline's line */
-  .m-today { flex-wrap: nowrap; margin: 8px 0 10px; padding: 2px 10px; }
+  .m-intro.has-today .m-sub, .m-intro.is-13 .m-sub { display: none; } /* on a phone the shaft panel takes the tagline's line */
+  .m-today { flex-wrap: nowrap; margin: 0; padding: 0; }
   .m-today .m-tier { flex-wrap: nowrap; white-space: nowrap; font-size: 19px; }
   .m-today .m-dim { font-size: 17px; white-space: nowrap; }
 }
