@@ -4,6 +4,8 @@ import { acidSeep, acidFizz, freightCart } from './freight.js';
 import { Facets } from './facets.js';
 import { campsites, furnishing } from './campsites.js';
 import { blade, crystal, fern } from './landscape.js';
+import { campFern } from './gorgeFlora.js';
+import { foliageAtlas, sheet } from './foliageAtlas.js';
 
 const timber = 0x8c4826, oak = 0xc47c3f, iron = 0x364157, steel = 0x7892a2;
 const gold = 0xffaa26, ivory = 0xffecaa, ink = 0x272032, red = 0xbd312a, bright = 0x83fff0;
@@ -35,7 +37,7 @@ function fence(f, x, z, w) {
 }
 
 // A pair of work lights and the surveyor's abandoned luggage frame the first view.
-function platform(f) {
+function platform(f, plants) {
   for (const s of sides) {
     pole(f, s * 5.1, 2, 3.73);
     fence(f, s * 7.3, 1.8, 1.86);
@@ -51,7 +53,7 @@ function platform(f) {
       f.rod([p, 0, 4], [p + s * 0.78, 1.85 + j * 0.57, 4.11], 0.47, 0.064, j === 1 ? 0x32ced0 : 0x23a496, 5);
     }
     for (let j = 0; j < 7; j++) {
-      fern(f, 8, new T.Vector3(s * (5.12 + 3.7 * sin(j * 7) ** 2), 0, j * 1.42 - 1), 1.22 + 0.28 * cos(j));
+      campFern(plants, new T.Vector3(s * (5.12 + 3.7 * sin(j * 7) ** 2), 0, j * 1.42 - 1), 1.07 + 0.28 * cos(j));
     }
     // Old iron gantry. The walking boot is straight down the track.
     const gx = s * 4.3;
@@ -66,8 +68,8 @@ function platform(f) {
       const h = 5.3 + j * 1.2;
       const start = s * (10 + j * 1.74);
       f.rod([start, -0.03, z], [start + s * 1.29, h, z], 0.34, 0.19, timber, 7);
-      fern(f, 18, new T.Vector3(start + s * 1.29, h, z), 4.68, 0x155b47, 0x72b63e);
-      fern(f, 11, new T.Vector3(start, 0, z), 2.16);
+      campFern(plants, new T.Vector3(start + s * 1.29, h, z), 3.75 + .43 * sin(start), true);
+      campFern(plants, new T.Vector3(start, 0, z), 1.76);
     }
   }
   f.box(0, 7.31, -9, 9.77, 0.54, 0.79, iron);
@@ -432,7 +434,7 @@ function prop(kind, canvas, tier) {
   return f.geometry();
 }
 
-export function makeCamp(scene) {
+export function makeCamp(scene, atlas = foliageAtlas()) {
   const models = new Map(), material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
   const preview = new T.MeshBasicMaterial({ color: 0x7cfff1, transparent: true, opacity: 0.54 });
   const objects = new Map(), furnishings = new Map();
@@ -501,7 +503,8 @@ export function makeCamp(scene) {
   const hub = new T.Group(), f = new Facets();
   scene.add(hub);
   hub.position.y = 1.45;
-  platform(f);
+  const plants = sheet(new Facets());
+  platform(f, plants);
   const safe = new T.Mesh(new T.RingGeometry(67.79, 68, 196).rotateX(-PI / 2),
     new T.MeshBasicMaterial({ color: 0xffcc47, transparent: true, opacity: 0.88 }));
   safe.position.y = 0.071;
@@ -520,15 +523,27 @@ export function makeCamp(scene) {
     }
     for (let j = 0; j < 4; j++) {
       const dx = sin(a + 0.035 * (j - 1.5)), dz = cos(a + 0.035 * (j - 1.5));
-      fern(f, 8, new T.Vector3(dx * 21, 0, dz * 21), 1.72);
+      campFern(plants, new T.Vector3(dx * 21, 0, dz * 21), 1.44);
     }
   }
   const updateSites = campsites(hub, f, material);
   const updateCart = freightCart(hub);
   // Survey tram rails vanish through the camp and stop at the reversed time clock.
-  for (const s of sides) f.box(s * 1.14, 0.053, -25, 0.1, 0.074, 81, steel);
-  for (let i = 0; i < 46; i++) f.box(0, 0.012, 15 - i * 1.77, 2.86, 0.062, 0.25, timber);
-  hub.add(new T.Mesh(f.geometry(), material));
+  for (const s of sides) {
+    f.box(s * 1.14, 0.053, -25, 0.1, 0.074, 81, iron);
+    f.box(s * 1.14, 0.096, -25, 0.13, 0.028, 81, steel);
+  }
+  for (let i = 0; i < 46; i++) {
+    const z = 15 - i * 1.77;
+    f.box(0, 0.012, z, 2.86 + .12 * cos(i), 0.062, 0.25, [timber, 0x75402a, 0x925835][i % 3]);
+    for (const s of sides) f.box(s * 1.29, .052, z, .083, .042, .081, iron);
+  }
+  const station = new T.Mesh(f.geometry(), material);
+  const leaves = new T.Mesh(plants.geometry(),
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, map: atlas, alphaTest: .36 }));
+  leaves.name = 'Station ferns';
+  station.castShadow = station.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
+  hub.add(station, leaves);
   // The thirteen brass ticks run backwards. The whole dial sits on one face,
   // so the view through the back of the lift still cuts away behind the miner.
   const dial = new T.ShaderMaterial({

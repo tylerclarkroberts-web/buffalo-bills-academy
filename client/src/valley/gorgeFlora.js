@@ -1,99 +1,199 @@
 import * as T from 'three';
 import { height, region, rocks, randomStream } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
+import { bark, fern, grass, palm, pine, twig, sheet, foliageAtlas } from './foliageAtlas.js';
 
-const { PI, sin, cos, abs, max, min } = Math;
+const { PI, sin, cos, abs } = Math;
 const V = T.Vector3;
 const turn = 2.39996;
 const radial = (a, r, y) => new V(r * cos(a), y, r * sin(a));
 
-// Araucaria-like tiers. Both distances use the same broken whorls, from
-// the lowest drooping bough to the sunlit shoots curling up at the top.
+// Sag along the branch, fold around its midrib, and twist the outer leaflets.
+// The same profile at either distance keeps the crown centred during fades.
+function frond(s, tile, origin, angle, span, rise, bow, width, tint, steps, fold = 0) {
+  const across = fold ? 2 : 1;
+  const roll = sin(angle * 3.7) * .46;
+  function point(t, v) {
+    const twist = angle + .12 * t * cos(angle * 7);
+    const y = rise * t + bow * t * (1 - t);
+    return origin.clone().add(radial(twist, span * t, y))
+      .add(radial(twist + PI / 2, width * v, width * (v * roll * (.2 + t) - fold * abs(v))));
+  }
+  for (let j = 0; j < steps; j++) {
+    const a = j / steps, b = (j + 1) / steps;
+    for (let k = 0; k < across; k++) {
+      const x = k / across, y = (k + 1) / across;
+      const l = 2 * x - 1, r = 2 * y - 1;
+      s.strip(tile, point(a, l), point(a, r), point(b, l), point(b, r), x, y, a, b, tint,
+        (1.04 + .48 * a) * (k ? .94 : 1.12));
+    }
+  }
+}
+
+function trunk(s, top, radius, tint, sides = 8) {
+  const ring = (i, t) => radial(i * 2 * PI / sides, radius * (1 - .49 * t) * (1 + .12 * sin(i * 7)),
+    t * (top.y + 1.25) - 1.25).add(new V(top.x * t, 0, top.z * t));
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    s.strip(bark, ring(i, 0), ring(j, 0), ring(i, 1), ring(j, 1),
+      i / sides, (i + 1) / sides, 0, 1, tint, .94 + .15 * sin(i * 9));
+  }
+}
+
 export function gorgeConifer(f, far = false) {
-  f.rod([0, -1.3, 0], [0, 11.9, 0], 0.61, 0.18, 0x553332, far ? 4 : 7);
+  const s = sheet(f);
+  trunk(s, new V(0, 12.2, 0), .58, 0x704333, far ? 5 : 9);
   if (!far) {
     for (let i = 0; i < 7; i++) {
       const a = i * turn;
-      const knee = radial(a, 0.79, 0.61);
-      const root = radial(a + 0.21, 1.46, -0.39);
-      f.rod([0, 1.82, 0], knee.toArray(), 0.29, 0.24, 0x764831, 4);
-      f.rod(knee.toArray(), root.toArray(), 0.24, 0.052, 0x603b2f, 4);
-      f.rod(root.toArray(), radial(a + 0.57, 1.74, -0.65).toArray(), 0.055, 0, 0x915139, 3);
+      const knee = radial(a, .79, .61), root = radial(a + .21, 1.46, -.39);
+      f.rod([0, 1.82, 0], knee.toArray(), .29, .24, 0x87573a, 4);
+      f.rod(knee.toArray(), root.toArray(), .24, .052, 0x623e2d, 4);
     }
   }
-  for (let i = 0; i < 37; i++) {
-    const t = i / 36;
-    const a = i * turn;
-    const h = 4.7 + 7.1 * t;
-    const span = (3.9 - 2.47 * t * t) * (0.92 + 0.22 * sin(i * 4.7));
-    const tip = radial(a, span, h + t * 1.6 - 0.37);
-    const bend = radial(a, span * 0.54, h - 0.76 + 1.2 * t);
+  const rng = randomStream(624);
+  for (let i = 0; i < 47; i++) {
+    const t = i / 46, a = i * turn + .32 * rng();
+    const h = 3.87 + 8.22 * t + .22 * rng();
+    const span = (4.43 - 3.31 * t * t) * (.74 + .38 * rng());
+    const lift = t * 2.1 - .79 + .61 * rng();
+    const tint = [0x22564c, 0x23624c, 0x39734c, 0x59854a, 0x89a94d][Math.floor(t * 4.99)];
     const base = new V(0, h, 0);
-    const color = [0x195a4c, 0x286750, 0x417940, 0x689439][Math.floor(t * 3.99)];
-    const shade = 0.87 + 0.26 * cos(i * 5);
-    const underside = bend.clone().add(new V(0, -0.29, 0));
-    for (const side of [-1, 1]) {
-      const edge = bend.clone().add(radial(a + side * PI / 2, span * 0.45, -0.38));
-      f.tri(base, bend, edge, color, shade);
-      f.tri(bend, edge, tip, color, 1.19);
-      if (far) continue;
-      f.tri(base, edge, underside, 0x154444, shade);
-      f.tri(underside, edge, tip, 0x275c46, shade);
-      const needle = edge.clone().lerp(tip, 0.5);
-      f.tri(bend, needle, needle.clone().add(radial(a + side * 0.72, span * 0.37, 0.31)), color, 1.42);
-      f.tri(bend, edge, edge.clone().add(radial(a + side * 0.81, span * 0.33, 0.24)), color, 1.16);
-      const fork = bend.clone().lerp(edge, 0.68);
-      f.tri(base, fork, edge.clone().add(radial(a + side * 1.5, 0.47, 0.13)), color, 0.88);
+    // Keep the top spires identical where they meet the sky.
+    const flat = far && t < .84;
+    frond(s, pine, base, a, span, lift, -2.19 + 1.7 * t, span * .49, tint, flat ? 2 : 3, flat ? 0 : .46);
+    if (!far && i % 3 === 0) {
+      f.rod([0, h, 0], radial(a, span * .42, h + lift * .42 - .43 + t * .31).toArray(), .121, .042, 0x6e4532, 3);
     }
+  }
+  return s.geometry();
+}
+
+function crown(s, origin, radius, count, tile, steps, fold = 0) {
+  for (let j = 0; j < count; j++) {
+    const age = j / count, span = radius * (.58 + .61 * age + .1 * cos(j * 5.13));
+    const rise = radius * (1.11 - 1.96 * age + .087 * sin(j * 4));
+    const tint = [0xccda5c, 0x83bf49, 0x3e9748, 0x23835a, 0x236c53][Math.floor(age * 5)];
+    frond(s, tile, origin, turn * j, span, rise, radius * (.61 + age * 1.85),
+      radius * (.176 + .057 * sin(j * 3.5)), tint, steps, fold);
   }
 }
 
-// Paired, swept-back leaflets. The deep notch between them survives even
-// against the sky, and the higher crown has a lighter underside.
-function crown(f, base, radius, count, rows) {
-  for (let i = 0; i < count; i++) {
-    const a = i * turn;
-    const age = i / count;
-    const length = radius * (0.59 + 0.52 * age + 0.1 * cos(i * 5.13));
-    const spine = (u, offset = 0) => base.clone()
-      .add(radial(a, length * u, radius * u * (1.36 - (0.32 + 1.71 * age) * u)))
-      .add(radial(a + PI / 2, offset, -abs(offset) * 0.45));
-    const blade = i < 1 ? 0xf3b437 : i < 5 ? 0x84b834 : age > 0.78 ? 0x17634d : 0x33964c;
-    for (let j = 0; j < rows; j++) {
-      const u = j / rows;
-      const mid = spine(u);
-      const next = spine(u + 1.06 / rows);
-      const width = radius * (0.067 + 0.185 * sin(0.45 + u * 2.72)) * (1 - u * 0.46);
-      const tint = 0.62 + u * 0.78;
-      for (const side of [-1, 1]) {
-        const tip = spine(u + 1.57 / rows, width * side);
-        f.tri(mid, next, tip, blade, tint * (side > 0 ? 1 : 0.8));
-        if (rows > 5) {
-          const edge = spine(u + 0.67 / rows, width * 0.89 * side);
-          f.tri(mid, tip, edge, blade, tint * 1.1);
-        }
+// Frame the station with the same vegetation as the nearby river.
+export function campFern(s, origin, radius, tall = false) {
+  if (tall) crown(s, origin, radius, 17, palm, 5, .35);
+  else for (let j = 0; j < 10; j++) {
+    const age = j / 10;
+    frond(s, fern, origin, j * turn + origin.x, radius * (.23 + age), radius * (1.1 - age),
+      radius * (1.04 + age), radius * .21, j < 4 ? 0x92bc43 : 0x328448, 3);
+  }
+}
+
+function reedHeads(f, base, scale) {
+  for (let j = 0; j < 5; j++) {
+    const tip = base.clone().add(radial(j * turn, .72 * scale, -(.74 + .35 * sin(j * 4.3)) * scale));
+    f.rod(base.toArray(), tip.toArray(), .048 * scale, .024 * scale, 0x748746, 3);
+    f.oval(tip.x, tip.y, tip.z, .117 * scale, .31 * scale, .117 * scale, j % 2 ? 0xd77724 : 0xf9a831, 4, 3);
+  }
+}
+
+export function fernGeometry(f, type) {
+  const s = sheet(f);
+  if (type === 'lycopod') {
+    trunk(s, new V(0, 11.6, 0), .78, 0x715539);
+    for (let j = 0; j < 3; j++) {
+      const top = radial(j * turn, j ? 1.87 : 0, 11.6 - j * 1.63);
+      if (j) f.rod([0, 3, 0], top.toArray(), .36, .13, 0x785735, 6);
+      for (let k = 0; k < 11; k++) {
+        frond(s, pine, top, k * turn + j, 2.41 + .46 * sin(k * 3.8), 1.13 - k * .35, 1.95, .69,
+          k < 4 ? 0xa9ce62 : 0x429959, 3);
       }
+      f.rod(top.toArray(), [top.x, top.y + 1.48, top.z], .27, .06, 0xf2a63e, 6);
+    }
+    for (let k = 0; k < 7; k++) {
+      f.rod([0, 2, 0], radial(k * turn, 1.76, -.6).toArray(), .33, .12, 0x5f4934, 4);
+      const y = 2.4 + k * .69, r = .76 - k * .021;
+      f.rod([0, y, 0], [0, y + .14, 0], r, r - .09, 0xb58247, 7);
+    }
+  } else if (type === 'agave') {
+    for (let i = 0; i < 10; i++) {
+      frond(s, palm, new V(), i * turn, .46 + .077 * i, 1.1 - .114 * i, .87, .19,
+        i < 3 ? 0xe99440 : 0x8a5444, 3);
+    }
+    f.rod([0, .12, 0], [.08, 1.58, 0], .044, .036, 0xdb7f3c, 4);
+    f.rod([.08, 1.58, 0], [.11, 1.97, 0], .15, .03, 0xffb83c, 5);
+  } else if (type === 'treeFern') {
+    const top = new V(.38, 9.73, 0);
+    trunk(s, top, .69, 0x64583b);
+    crown(s, top, 5.48, 15, fern, 5);
+    reedHeads(f, top, 2.64);
+  } else if (type === 'cycad') {
+    f.rod([0, -.23, 0], [0, .58, 0], .26, .19, 0x765137);
+    crown(s, new V(0, .56, 0), 1.36, 10, palm, 4);
+  } else if (type === 'grass') {
+    for (let i = 0; i < 3; i++) {
+      const a = i * turn;
+      const b = radial(a, .13, -.12);
+      const t = b.clone().add(radial(a + .4, .184, .5 + .18 * sin(i * 3.8)));
+      const w = radial(a + PI / 2, .54, 0);
+      s.strip(grass, b.clone().sub(w), b.clone().add(w), t.clone().sub(w), t.clone().add(w),
+        0, 1, 0, 1, i ? 0xc4d851 : 0x8bc457, 1.24);
+    }
+  } else {
+    crown(s, new V(), 1.13, 8, fern, 3);
+  }
+  return s.geometry();
+}
+
+// Loose, overlapping sprays around a branching crown leave patches of sky
+// between leaves. Retain the hanging resin and the marsh's pale spore cones.
+export function hardwoodGeometry(f, type) {
+  const s = sheet(f), amber = type === 'amber', rng = randomStream(640);
+  if (type === 'distant') {
+    trunk(s, new V(0, 9.3, 0), .64, 0x8e7249, 4);
+    for (let j = 0; j < 16; j++) {
+      const a = j * turn;
+      frond(s, twig, radial(a, .94, 7.1 + 2.1 * rng()), a,
+        3.1 + rng(), 2.71 - j * .35, 3.83, 2.2, 0xf9e69d, 2);
+    }
+    return s.geometry();
+  }
+  const h = amber ? 14 : 8, wood = amber ? 0x783820 : 0x644938;
+  trunk(s, new V(.27, h, -.16), .72, wood);
+  for (let j = 0; j < 6; j++) {
+    const a = j * turn;
+    f.rod([0, 1.65, 0], radial(a, 1.57, -.32).toArray(), .31, .079, wood, 4);
+    const tip = radial(a, 2.48 - j * .17, h * (.67 + j * .067));
+    f.rod([0, tip.y - 2.69, 0], tip.toArray(), .29, .105, wood);
+    if (amber) {
+      for (let k = 0; k < 13; k++) {
+        const tint = [0xbe6421, 0xef9b28, 0xc74413, 0xce8d27, 0xffbe4f][Math.floor(rng() * 5)];
+        frond(s, twig, tip, k * turn + j, 1.83 + 1.55 * rng(), 2.55 - k * .31, 1.82, 1.14, tint, 3);
+      }
+      f.rod(tip.toArray(), [tip.x, tip.y - 4.6 - rng() * 2, tip.z], .084, .028, 0x4f5c29);
+      f.oval(.54 * cos(a), 1.6 + j * .71, .54 * sin(a), .31, .76, .25, 0xffb429, 6, 4);
+    } else {
+      for (let k = 0; k < 10; k++) {
+        frond(s, palm, tip, k * turn + j, 1.97 + rng(), 1.68 - k * .39, 2.62, .66,
+          k < 4 ? 0x7ebc48 : 0x287c56, 3);
+      }
+      f.rod([tip.x, tip.y - .56, tip.z], [tip.x, tip.y + 1.75, tip.z], .37, .08, 0xbdcb50);
     }
   }
+  return s.geometry();
 }
 
 function treeFern(f) {
-  const knee = [0.32, 2.26, 0.11];
-  const top = new V(1.16, 5.04, 0.33);
-  f.rod([0, -0.8, 0], knee, 0.38, 0.24, 0x563836, 6);
-  f.rod(knee, top.toArray(), 0.26, 0.37, 0x825337, 6);
+  const s = sheet(f);
+  const top = new V(1.16, 5.04, .33);
+  trunk(s, top, .44, 0x805539);
   for (let j = 0; j < 14; j++) {
-    const start = top.clone().lerp(new V(...knee), j * 0.066);
-    const end = start.clone().add(radial(j * turn, 0.55, 0.31));
-    f.rod(start.toArray(), end.toArray(), 0.19, 0.095, j % 2 ? 0xb97238 : 0x754032, 3);
+    const start = top.clone().lerp(new V(), j * .035);
+    const end = start.clone().add(radial(j * turn, .49, .31));
+    f.rod(start.toArray(), end.toArray(), .19, .095, j % 2 ? 0x9e6e42 : 0x754032, 3);
   }
-  crown(f, top, 3.36, 13, 8);
-  for (let i = 0; i < 6; i++) {
-    const a = turn * i;
-    const tip = top.clone().add(radial(a, 0.68, -0.67 - 0.43 * sin(a * 2)));
-    f.rod(top.toArray(), tip.toArray(), 0.082, 0.035, 0x65854a, 3);
-    f.oval(tip.x, tip.y, tip.z, 0.097, 0.24, 0.097, i % 2 ? 0xe46a1e : 0xf3ac28, 4, 3);
-  }
+  crown(s, top, 3.6, 17, fern, 6, .51);
+  reedHeads(f, top, 1);
   // Young fiddleheads curl over the mature canopy.
   for (let i = 0; i < 2; i++) {
     const a = i * turn;
@@ -107,22 +207,17 @@ function treeFern(f) {
       previous = next;
     }
   }
+  return s.geometry();
 }
 
 function sedge(f) {
-  for (let i = 0; i < 13; i++) {
+  const s = sheet(f);
+  for (let i = 0; i < 6; i++) {
     const a = i * turn;
-    const h = 0.54 + 0.24 * cos(i * 1.92);
-    const width = 0.053 + i * 0.005;
-    const mid = radial(a, 0.29, h);
-    const base = radial(a, 0.04, -0.13);
-    const tip = radial(a, 0.57 + i * 0.057, h * 1.37 - i * 0.051);
-    for (const side of [-1, 1]) {
-      const edge = mid.clone().add(radial(a + side * PI / 2, width, -0.065));
-      f.tri(base, mid, edge, 0x356535);
-      f.tri(mid, edge, tip, i % 4 ? 0x99b739 : 0xefab35, side > 0 ? 1.2 : 0.78);
-    }
+    frond(s, grass, new V(0, -.14, 0), a, .19 + i * .097, .9 - i * .071, .83, .64,
+      i === 4 ? 0xe3a846 : 0xb3cb59, 3);
   }
+  return s.geometry();
 }
 
 function reed(f) {
@@ -241,15 +336,19 @@ function sites() {
 
 // Keep the same wind, player brushing, reduced motion and range fades as
 // the rest of the forest. Refill only on the landscape's existing cadence.
-export function gorgeFlora(scene, makeMaterial) {
+export function gorgeFlora(scene, makeMaterial, atlas = foliageAtlas()) {
   const { ferns, shelves, cycads, reeds, tufts } = sites();
   const batches = [];
   const pose = new T.Object3D(), tint = new T.Color();
   function batch(name, type, plants, build) {
     const f = new Facets();
-    build(f);
+    const geometry = build(f) || f.geometry();
     const { material, range } = makeMaterial(type);
-    const mesh = new T.InstancedMesh(f.geometry(), material, plants.length);
+    if (geometry.attributes.uv) {
+      material.map = atlas;
+      material.alphaTest = .36;
+    }
+    const mesh = new T.InstancedMesh(geometry, material, plants.length);
     mesh.name = 'Gorge ' + name;
     mesh.castShadow = type === 'conifer' || type === 'rock';
     mesh.receiveShadow = true;
@@ -262,7 +361,11 @@ export function gorgeFlora(scene, makeMaterial) {
   }
   batch('tree ferns', 'conifer', ferns, treeFern);
   batch('strata', 'rock', shelves, shelf);
-  batch('cycads', 'cycad', cycads, (f) => crown(f, new V(), 1.14, 8, 5));
+  batch('cycads', 'cycad', cycads, (f) => {
+    const s = sheet(f);
+    crown(s, new V(), 1.38, 11, palm, 4);
+    return s.geometry();
+  });
   batch('horsetails', 'horsetail', reeds, reed);
   batch('sedge', 'grass', tufts, sedge);
   return (x, z, scale) => {

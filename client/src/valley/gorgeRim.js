@@ -4,38 +4,42 @@ import { Facets } from './facets.js';
 
 // Far cliffs have no collision. Keep the entire apron beyond even Ultra's
 // streamed terrain, framing the river with a notch toward Cinder Ridge.
-export function gorgeRim(scene) {
+export function gorgeRim(scene, cloudMap) {
   const rng = randomStream(37091);
   const f = new Facets();
   const { sin, cos, PI, abs, min, max } = Math;
   const tau = PI * 2;
   function outcrop(angle, height, width, distance) {
-    const n = 9;
+    const n = 17;
     const facets = [];
     for (let i = 0; i < n; i++) {
       const a = (tau * (i + rng() * 0.38)) / n;
-      const r = 0.75 + 0.31 * rng();
-      facets.push([sin(a) * r, cos(a) * r, 0.65 + 0.38 * rng()]);
+      const r = 0.62 + 0.51 * rng();
+      facets.push([sin(a) * r, cos(a) * r, 0.53 + 0.59 * rng(), .58 + .41 * rng()]);
     }
     const skew = width * (rng() - 0.5) * 0.46;
+    const crest = .3 + .69 * rng();
+    const pitch = rng() * .45 - .14;
     let prev;
     for (const [t, radius, pigment] of [
       [-0.46, 1.32, 0x99747c],
-      [0.39, 1.06, 0x976877],
-      [0.47, 0.81, 0xd59170],
-      [0.52, 0.76, 0xb8725b],
-      [0.78, 0.68, 0x974f4e],
-      [0.8, 0.72, 0xe79262],
-      [0.94, 0.67, 0xab5451],
-      [1, 0.55, 0xf6a063],
+      [0.35, 1.06, 0x976877],
+      [0.46, .80, 0x9b5e53],
+      [0.49, .78, 0xd78764],
+      [0.64, .68, 0x90463e],
+      [0.72, .72, 0xbd6643],
+      [0.75, .65 * crest, 0xda8051],
+      [0.96, .56 * crest, 0xa35441],
+      [0.99, .58 * crest, 0xc96a41],
+      [1, .47 * crest, 0xe59354],
       [1.03, 0, 0xf7c583],
     ]) {
-      const ring = facets.map(([x, z]) => {
+      const ring = facets.map(([x, z, , edge]) => {
         const r = distance + z * radius * width * 0.67;
         const side = x * radius * width + t * skew;
         return new T.Vector3(
           r * sin(angle) + side * cos(angle),
-          height * t + side * 0.125 + radius * z * 4,
+          height * t * (1 - (1 - edge) * (t > .8 ? .32 : .19) * radius) + side * pitch + radius * z * 4,
           r * cos(angle) - side * sin(angle)
         );
       });
@@ -63,22 +67,32 @@ export function gorgeRim(scene) {
   const haze = { value: 0 };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.haze = haze;
+    shader.uniforms.stoneMap = cloudMap;
     shader.uniforms.horizon = { value: scene.fog.color };
     shader.vertexShader =
-      'varying float altitude;\n' +
+      'varying vec3 mass;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
-      altitude = position.y;
+      mass = position;
     `
       );
     shader.fragmentShader =
-      'uniform vec3 horizon; uniform float haze; varying float altitude;\n' +
+      'uniform sampler2D stoneMap; uniform vec3 horizon; uniform float haze; varying vec3 mass;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
-        outgoingLight = mix(horizon, outgoingLight, haze * smoothstep(-12., 105., altitude));
+        float x = atan(mass.x, mass.z) * 340.;
+        float y = mass.y + x * .06;
+        vec4 cliff = texture2D(stoneMap, vec2(.0095*x, y*.0024));
+        vec4 bands = texture2D(stoneMap, vec2(x*.0013, (y + cliff.a * 5.)*.023));
+        float shelf = smoothstep(.65, .77, bands.r);
+        float fissure = smoothstep(.19,.54,cliff.r*.61 + cliff.g*.39);
+        outgoingLight *= .29 + .52*fissure + .28*cliff.a + .32*(bands.r-.5);
+        outgoingLight += vec3(.14, .073, .027) * shelf * haze;
+        vec3 aerial = mix(horizon,horizon*vec3(.48,.68,.84),smoothstep(3.,95.,mass.y));
+        outgoingLight = mix(aerial, outgoingLight, haze * smoothstep(-14., 110., mass.y));
         #include <opaque_fragment>
       `
       );
@@ -93,7 +107,7 @@ export function gorgeRim(scene) {
     if (!cliffs.visible) return;
     cliffs.position.set(x * 0.98, -128 * (1 - strength), z * 0.98);
     mat.color.copy(scene.fog.color).lerp(white, light * 0.89);
-    haze.value = (mist ? 0.29 : 0.71) * (1 - 0.5 * gale) * (1 - 0.33 * volcanic);
+    haze.value = (mist ? 0.27 : 0.73) * (1 - 0.5 * gale) * (1 - 0.33 * volcanic);
   };
 }
 

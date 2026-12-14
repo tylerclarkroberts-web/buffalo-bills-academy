@@ -1,16 +1,23 @@
 import * as T from 'three';
 import { CORE_LIMIT, randomStream } from '../../../server/valley/land.js';
 
-// One seamless tile supplies independent scales of clay mottling, sand and
-// rounded gravel. These are linear masks, so the actual pigment still comes
-// from the biome and the stone beneath a plant stays tied to its world position.
+const size = 512;
+const pixel = (x, y) => 4 * ((y & (size - 1)) * size + (x & (size - 1)));
+const byte = (v) => Math.min(255, Math.max(0, v));
+
+// Four seamless masks in one linear texture. Keep the bytes around for a
+// return trip. Each renderer owns and disposes its own GPU copy.
+let sediment;
 function sedimentTile() {
   const rng = randomStream(4513);
-  const size = 256;
   const bytes = new Uint8Array(size * size * 4);
   const noise = new Float32Array(size * size);
-  for (let n = 4; n <= 128; n *= 2) {
+
+  // Red is soil at several grain sizes. Blue follows the boundaries
+  // between irregular plates of rock, with a darker seam at each edge.
+  for (let n = 4; n <= size; n *= 2) {
     const table = Float32Array.from({ length: n * n }, rng);
+    const gain = 115 * (4 / n) ** 0.29;
     const mask = n - 1;
     for (let y = 0; y < size; y++) {
       const v = (y * n) / size,
@@ -27,42 +34,76 @@ function sedimentTile() {
           fx = dx * dx * (3 - 2 * dx);
         const a = table[row + i] * (1 - fx) + table[row + k] * fx;
         const b = table[next + i] * (1 - fx) + table[next + k] * fx;
-        noise[y * size + x] += (a * (1 - fy) + b * fy) / Math.sqrt(n);
+        noise[y * size + x] += (a * (1 - fy) + b * fy - 0.5) * gain;
       }
     }
   }
-  for (let i = 0; i < noise.length; i++) {
-    bytes[i * 4] = Math.min(255, noise[i] * 170);
-    bytes[i * 4 + 1] = rng() * 255;
-    bytes[i * 4 + 2] = 128;
-    bytes[i * 4 + 3] = 255;
+  // Compare the nearest two seeds anywhere across the repeat seam.
+  const plates = Float32Array.from({ length: 16 * 16 * 3 }, rng);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const k = pixel(x, y);
+      const u = x / 32,
+        v = y / 32;
+      const col = Math.floor(u),
+        row = Math.floor(v);
+      let first = 4,
+        second = 4,
+        tint = 0;
+      for (let j = row - 1; j <= row + 1; j++) {
+        for (let i = col - 1; i <= col + 1; i++) {
+          const p = ((i & 15) + (j & 15) * 16) * 3;
+          const d = (u - i - plates[p]) ** 2 + (v - j - plates[p + 1]) ** 2;
+          if (d < first) {
+            second = first;
+            first = d;
+            tint = plates[p + 2];
+          } else if (d < second) second = d;
+        }
+      }
+      bytes[k] = byte(128 + noise[k / 4]);
+      bytes[k + 1] = bytes[k + 3] = 128;
+      const edge = Math.min(1, (Math.sqrt(second) - Math.sqrt(first)) * 6);
+      bytes[k + 2] = byte(16 + edge * (115 + tint * 78) - first * 48);
+    }
   }
-  // Cut the downstream edge in shade and catch the light on the upstream lip.
-  for (let i = 0; i < 720; i++) {
+
+  // Green is gravel with a recessed rim. Alpha holds curled leaf litter
+  // and twigs. Draw across wrap boundaries so the tile has no cut edges.
+  for (let i = 0; i < 3100; i++) {
+    const leaf = i >= 2100;
     const cx = Math.floor(rng() * size),
       cy = Math.floor(rng() * size);
-    const rx = 1.2 + 5 * rng() ** 3,
-      ry = rx * (0.46 + rng() * 0.54);
-    const tint = 118 + rng() * 65;
-    for (let y = -6; y <= 6; y++)
-      for (let x = -6; x <= 6; x++) {
-        const r = (x / rx) ** 2 + (y / ry) ** 2;
-        if (r > 1.16) continue;
-        const offset = ((cx + x) & 255) + size * ((cy + y) & 255);
-        bytes[4 * offset + 2] = r > 0.92 ? 58 : tint + (x / rx - y / ry) * 41;
+    const a = rng() * 6.28,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    const length = leaf ? 6 + rng() * 10 : 1.8 + 6 * rng() ** 3;
+    const width = leaf ? 0.7 + (i % 3 ? 0.19 * length : 0) : length * (0.45 + 0.47 * rng());
+    const bend = rng() - 0.5,
+      shade = 53 + rng() * 67;
+    const radius = Math.ceil(length * 1.2);
+    for (let y = -radius; y <= radius; y++)
+      for (let x = -radius; x <= radius; x++) {
+        const u = (x * c + y * s) / length;
+        const v = (y * c - x * s) / width + bend * u * u;
+        const d = u * u + (leaf ? Math.abs(v) : v * v);
+        if (d > 1.25) continue;
+        const k = pixel(cx + x, cy + y) + (leaf ? 3 : 1);
+        if (d > 0.94) bytes[k] = Math.min(bytes[k], 52 + (d - 0.94) * 150);
+        else bytes[k] = byte(128 + shade * (1 - d * 0.68) + (leaf && v > 0 ? -35 : 0));
       }
   }
-  const tile = new T.DataTexture(bytes, size, size);
+  return bytes;
+}
+
+export function gorgeGround(material, water) {
+  sediment ??= sedimentTile();
+  const tile = new T.DataTexture(sediment, size, size);
   tile.wrapS = tile.wrapT = T.RepeatWrapping;
   tile.magFilter = T.LinearFilter;
   tile.minFilter = T.LinearMipmapLinearFilter;
   tile.generateMipmaps = true;
   tile.needsUpdate = true;
-  return tile;
-}
-
-export function gorgeGround(material, water) {
-  const tile = sedimentTile();
   material.addEventListener('dispose', () => tile.dispose());
   return (shader) => {
     shader.uniforms.sediment = { value: tile };
@@ -74,37 +115,70 @@ export function gorgeGround(material, water) {
       uniform float tide, riverDetail;
     ` +
       shader.fragmentShader.replace(
-        '#include <color_fragment>',
+        '#include <normal_fragment_maps>',
         `
-      #include <color_fragment>
+      #include <normal_fragment_maps>
       vec2 bank = groundPoint.xz;
-      float exposure = smoothstep(15., 57., min(bank.x, -bank.y))
-        * (1. - smoothstep(${CORE_LIMIT - 32}., ${CORE_LIMIT}., max(bank.x, -bank.y)))
-        * smoothstep(80., 114., length(bank));
-      if (exposure > 0.) {
-        float dist = length(vViewPosition);
-        float reach = 1. - smoothstep(22., 64. + riverDetail * 13., dist);
-        vec3 strata = texture2D(sediment, bank / 27. + groundPoint.y * vec2(.009, .031)).rgb;
-        vec3 gravel = texture2D(sediment, (bank + groundPoint.y * vec2(.09, .29)) / 5.6).rgb;
-        float drift = strata.r * .76 + gravel.r * .24;
-        float y = groundPoint.y - tide * .34;
-        float bed = 1. - smoothstep(.12, .69, y + .41 * (drift - .5));
-        float wet = 1. - smoothstep(.04, .23, y + .09 * (gravel.r - .5));
-        float moss = smoothstep(.48, .67, drift + .16 * (gravel.g - .5))
-          * smoothstep(.29, 1.6, y) * (1. - smoothstep(2., 7., y));
-        float band = sin(y * 4.5 + 7.2 * strata.r + 1.9 * gravel.r + bank.x * .24);
-        float iron = smoothstep(.66, .95, band) * smoothstep(2.2, 6.4, y);
-        vec3 clay = diffuseColor.rgb;
-        clay *= mix(vec3(.68, .61, .63), vec3(1.25, 1.43, 1.49), smoothstep(.19,.8,drift));
-        clay = mix(clay, vec3(.11,.18,.034) * (drift + .44), moss * .89);
-        clay *= 1. - .26 * iron;
-        clay *= 1. - .32 * wet * smoothstep(-.43, .0, y);
-        clay *= 1. + reach * ((.31 + .94 * bed) * (gravel.b - .5) + .39 * (strata.g - .5));
-        if (riverDetail > .5 && reach > 0.) {
-          vec3 sand = texture2D(sediment, bank.yx * vec2(-.48,.71)).rgb;
-          clay *= 1. + reach * (.31 * (sand.g - .5) + (.38 + .41 * bed) * (sand.b - .5));
-        }
-        diffuseColor.rgb = mix(diffuseColor.rgb, clay, exposure);
+      float dist = length(vViewPosition);
+      float reach = 1. - smoothstep(13., 52. + riverDetail * 14., dist);
+      float level = tide * (.34 + .66 * smoothstep(35.,108.,min(-bank.x,-bank.y)));
+      float y = groundPoint.y - level;
+      float slope = 1. - clamp(dot(normal, viewMatrix[1].xyz), 0., 1.);
+      vec2 flank = smoothstep(vec2(-32.), vec2(32.), vec2(bank.x, -bank.y));
+      float outer = smoothstep(${CORE_LIMIT - 30}.,${CORE_LIMIT + 30}., max(abs(bank.x), abs(bank.y)));
+      float wild = smoothstep(67., 103., length(bank));
+      float iron = flank.x * flank.y * wild;
+      float salt = (1. - flank.x) * flank.y * outer;
+      float forest = wild * (1. - flank.y);
+
+      // Warp three different scales in world space so the texture doesn't
+      // repeat in stripes across a hillside or slide while walking.
+      vec2 shelf = bank + groundPoint.y * vec2(.18,.43);
+      vec4 broad = texture2D(sediment, shelf / 54.);
+      vec4 soil = texture2D(sediment, (shelf + 0.54 * broad.rr) / 14.1);
+      vec4 scree = texture2D(sediment, (bank.yx * vec2(-1.,1.) + soil.rr * .094) / 5.8);
+      vec4 grit = vec4(.5);
+      if (riverDetail > .5) {
+        grit = texture2D(sediment, mat2(.78,.63,-.63,.78) * shelf / 2.13);
+      }
+      float earth = dot(vec4(broad.r,soil.r,scree.r,grit.r), vec4(.35,.33,.2,.12));
+      float flecks = (scree.r - .5) * .43 + (grit.r - .5) * .63;
+      float wet = 1. - smoothstep(.015, .29, y + .26 * flecks);
+      float bed = 1. - smoothstep(.1, 1.04, y + .46 * flecks);
+      float rock = smoothstep(.08,.28,slope + .135 * (earth - .5) + .1 * flecks) * wild;
+      float band = sin(y * 4.1 + 6.1 * earth + 1.43 * soil.r + bank.x * .24);
+      float ironBand = smoothstep(.48,.96,band) * smoothstep(1.6, 8., y) * iron;
+      float sand = max(bed, salt);
+      float rubble = smoothstep(.37,.59,soil.r + .23 * flecks) * wild;
+      float moss = smoothstep(.49,.65,earth + .24 * flecks + forest * .06)
+        * smoothstep(.15,1.15,y) * (1. - smoothstep(2.,8.+forest*12.,y)) * (1. - rock)
+        * (1. - salt) * wild * (1. - outer * .7);
+      float plates = mix(scree.b, soil.b, .65);
+      float gravel = (scree.g - .5) * (.67 + .38 * sand + .85 * rubble) + (soil.g - .5) * (.99 * rubble);
+      float leaves = (soil.a - .5) * (.12 + .65 * wild + .87 * forest) * (1. - sand) * (1. - rock);
+      float fractures = (plates - .5) * (.24 + .4 * iron + 1.14 * rock + .79 * salt);
+      vec3 clay = diffuseColor.rgb;
+      clay *= mix(vec3(.64,.58,.56), vec3(1.17,1.21,1.14), smoothstep(.24,.76,earth));
+      clay *= 1. - ironBand * .28;
+      clay = mix(clay, vec3(.106,.158,.044) * (earth + .43), moss * .83);
+      clay = mix(clay, clay * vec3(.74,.82,.92) + vec3(.044,.03,.031), rock * .8);
+      clay *= 1. - .48 * wet * smoothstep(-.47,.0,y);
+      clay *= max(.42, 1. + reach * (.46 * flecks + gravel + fractures + .36 * (grit.b - .5)));
+      clay *= mix(vec3(1.), vec3(2.42,1.08,.58), max(0.,leaves) * reach);
+      diffuseColor.rgb = clay * (1. + leaves * reach);
+
+      // Derivatives yield a surface gradient in view space. Match the
+      // height to the real metre scale, leaving the collision mesh untouched.
+      if (riverDetail > .5) {
+        float relief = reach * (.022 * earth + .012 * flecks + .024 * gravel
+          + .067 * fractures + .012 * leaves + .005 * grit.b - .009 * ironBand);
+        vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+        vec3 across = cross(dy, normal), down = cross(normal, dx);
+        float det = dot(dx, across);
+        vec3 bump = dFdx(relief) * across + dFdy(relief) * down;
+        // Suppress sparkle when an entire pebble fits inside a pixel.
+        bump *= sign(det) / max(abs(det), .0000001);
+        normal = normalize(normal - bump * inversesqrt(1. + 10. * dot(bump, bump)));
       }
     `
       );

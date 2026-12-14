@@ -155,3 +155,71 @@ test('switching presets updates water, light and shadow detail without moving th
   disposeTree(scene);
   assert.ok(freed);
 });
+
+test('shared foliage, clouds and bank reflections follow the scene lifetime and reduced motion', () => {
+  const scene = new T.Scene();
+  const draw = makeLandscape(scene);
+  draw(68, -161, 5, 0.44, 'clear', false, false, 2, { sea: 0.64 }, 'ultra');
+  const atlas = scene.getObjectByName('conifer').material.map;
+  assert.ok(atlas.isDataTexture);
+  for (const name of [
+    'treeFern',
+    'fern',
+    'cycad',
+    'grass',
+    'conifer',
+    'fir',
+    'amber',
+    'moss',
+    'agave',
+    'lycopod',
+    'distant',
+    'Gorge tree ferns',
+    'Gorge cycads',
+    'Gorge sedge',
+  ]) {
+    const { material, geometry } = scene.getObjectByName(name);
+    assert.equal(material.map, atlas, name);
+    assert.ok(material.alphaTest > 0, name);
+    const { uv, position } = geometry.attributes;
+    assert.equal(uv.count, position.count, name);
+    assert.ok(uv.array.every(Number.isFinite), name);
+  }
+  const sky = scene.getObjectByName('Valley sky').material.uniforms;
+  const tile = scene.children.find((mesh) => mesh.geometry?.userData.wet);
+  const river = tile.children[0].material.uniforms;
+  assert.equal(river.cloudMap, sky.cloudMap);
+  assert.equal(river.clock, sky.clock);
+  assert.equal(sky.clock.value, 5);
+  draw(68, -161, 12, 0.44, 'rift', true, true, 2, {}, 'low');
+  assert.equal(sky.clock.value, 0);
+  assert.equal(sky.fracture.value, 1);
+  const disposals = [0, 0, 0];
+  [atlas, sky.cloudMap.value, river.bankMap.value].forEach((texture, index) => {
+    texture.addEventListener('dispose', () => disposals[index]++);
+  });
+  disposeTree(scene);
+  assert.deepEqual(disposals, [1, 1, 1]);
+});
+
+test('adjacent ground tiles share unit normals all the way across the river seam', () => {
+  const scene = new T.Scene();
+  const draw = makeLandscape(scene);
+  draw(68, -161, 5, 0.44, 'clear', false, false);
+  const tile = (x) =>
+    scene.children.find((mesh) => {
+      const p = mesh.geometry?.attributes.position;
+      return p && p.getX(0) === x && p.getZ(0) === -192;
+    }).geometry.attributes;
+  const left = tile(48);
+  const right = tile(96);
+  const stride = Math.sqrt(left.position.count);
+  assert.ok(stride > 2 && Number.isInteger(stride));
+  for (let row = 0; row < stride; row++) {
+    const a = new T.Vector3().fromBufferAttribute(left.normal, (row + 1) * stride - 1);
+    const b = new T.Vector3().fromBufferAttribute(right.normal, row * stride);
+    assert.ok(Math.abs(a.length() - 1) < 1e-6);
+    assert.deepEqual(a, b);
+  }
+  disposeTree(scene);
+});

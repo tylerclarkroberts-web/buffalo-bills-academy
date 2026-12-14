@@ -3,6 +3,7 @@ import { height, blocked, deepWater, waterLevel, surface } from '../../../server
 import { species } from '../../../server/valley/catalog.js';
 import { riverLife } from './riverLife.js';
 import { makeLandscape } from './landscape.js';
+import { foliageAtlas } from './foliageAtlas.js';
 import { makeArrival } from './arrival.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
@@ -31,7 +32,9 @@ const warnColors = {
 function cutaway(scene, miner) {
   const materials = new Set();
   scene.traverse(({ material }) => {
-    if (material?.isMeshLambertMaterial && material.side === T.DoubleSide) materials.add(material);
+    if (material?.isMeshLambertMaterial && material.side === T.DoubleSide && !material.userData.groundCover) {
+      materials.add(material);
+    }
   });
   for (const mat of materials) {
     const original = mat.onBeforeCompile;
@@ -51,13 +54,13 @@ function cutaway(scene, miner) {
         float radius = 4.8;
       #else
         float cover = smoothstep(.16, 1.35, hero.z - vViewPosition.z)
-          * smoothstep(-.96, -.35, dot(hero - vViewPosition, viewMatrix[1].xyz));
+          * smoothstep(-.56, .03, dot(hero - vViewPosition, viewMatrix[1].xyz));
         float radius = mix(5.8, 2.04, smoothstep(1.2, 5., vViewPosition.z));
       #endif
       if (cover > 0.) {
         vec2 offset = vViewPosition.xy - hero.xy * (vViewPosition.z / max(.01,hero.z));
         float fade = mix(1., smoothstep(.72, 1., length(offset) / radius), cover);
-        if (fade < fract(dot(gl_FragCoord.xy, vec2(.38197,.6543)))) discard;
+        if (fade < fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))) discard;
       }
     `
         );
@@ -224,9 +227,10 @@ export function createScene(canvas) {
     camera = new T.PerspectiveCamera(54, 1, 0.08, 760);
   let sea = 0;
   const floor = (x, z) => surface(x, z, sea);
-  const land = makeLandscape(scene),
+  const atlas = foliageAtlas();
+  const land = makeLandscape(scene, atlas),
     fish = riverLife(scene),
-    camp = makeCamp(scene),
+    camp = makeCamp(scene, atlas),
     mystery = makeMystery(scene),
     marks = indicators(scene, floor),
     fx = effects(scene, floor),

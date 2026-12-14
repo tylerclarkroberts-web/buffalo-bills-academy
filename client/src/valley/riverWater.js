@@ -1,16 +1,57 @@
 import * as T from 'three';
-import { CORE_LIMIT, MAX_WADE } from '../../../server/valley/land.js';
+import { CORE_LIMIT, MAX_WADE, LIMIT, height, rocks, trees } from '../../../server/valley/land.js';
+
+// Project rough reflections against the actual obstacles. Two metres per
+// texel, at the terrain's resolution. R stores height, G the footprint,
+// B distinguishes foliage from stone and A sets the base of the crown.
+// Heights encode 3 steps per metre from -2 m, covering the highest crown.
+// All wet tiles share this survey, independent of streamed plant batches.
+function bankProfile() {
+  const size = LIMIT + 1;
+  const data = new Uint8Array(size * size * 4);
+  for (const list of [rocks, trees]) {
+    const tree = list === trees;
+    for (const o of list) {
+      const ground = height(o.x, o.z);
+      const rise = o.size * (tree ? 12 : 2.1);
+      if (ground + rise < -1) continue;
+      const cx = (o.x + LIMIT) * 0.5;
+      const cz = (o.z + LIMIT) * 0.5;
+      const radius = o.size * (tree ? 1.68 : 0.69) + 0.55;
+      for (let z = Math.max(0, Math.ceil(cz - radius)); z <= Math.min(size - 1, cz + radius); z++) {
+        for (let x = Math.max(0, Math.ceil(cx - radius)); x <= Math.min(size - 1, cx + radius); x++) {
+          const d = ((x - cx) ** 2 + (z - cz) ** 2) / (radius * radius);
+          if (d > 1) continue;
+          const tip = 3 * (2 + ground + rise * (1 - d * 0.44));
+          const offset = (z * size + x) * 4;
+          if (tip <= data[offset]) continue;
+          data[offset] = Math.min(255, tip);
+          data[offset + 1] = Math.min(255, (1 - d) * 1.8 * 255);
+          data[offset + 2] = tree ? 255 : 0;
+          data[offset + 3] = tree ? Math.min(255, 3 * (2 + ground + rise * 0.48)) : 0;
+        }
+      }
+    }
+  }
+  const map = new T.DataTexture(data, size, size);
+  map.magFilter = map.minFilter = T.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
 
 // Each wet tile shares its bed geometry with this transparent pass. Project
 // onto the same tidal plane as the server and keep depth in metres so the
 // shallow/deep boundary never shifts with wind, light or graphics settings.
 export function pondSurface() {
-  return new T.ShaderMaterial({
+  const banks = bankProfile();
+  const material = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     fog: true,
     uniforms: {
       ...T.UniformsUtils.clone(T.UniformsLib.fog),
+      bankMap: { value: banks },
+      cloudMap: { value: null },
       clock: { value: 0 },
       light: { value: 1 },
       wade: { value: MAX_WADE },
@@ -40,80 +81,137 @@ export function pondSurface() {
       varying float depth, spring;
       uniform float clock, light, wade, chop, quality;
       uniform vec3 sun, skyTop;
+      uniform sampler2D bankMap, cloudMap;
       #include <fog_pars_fragment>
+
+      // Trace the reflected ray farther out on Ultra. The soft intersections
+      // hide the coarse hull while letting the sky show through under trees.
+      vec2 canopy(vec3 ray) {
+        vec2 hit = vec2(0.);
+        for (int i = 0; i < 11; ++i) {
+          if (quality < 2.5 && i == 8) break;
+          float n = float(i);
+          float travel = 1.3 + n * (1.36 + n * .43);
+          vec3 sampleAt = surfacePoint + ray * travel;
+          vec4 bank = texture2D(bankMap, sampleAt.xz / ${(LIMIT + 1) * 2}. + .5);
+          float above = sampleAt.y + 2.;
+          float occupied = bank.g * smoothstep(-.4, .65, bank.r * 85. - above);
+          float leaves = smoothstep(-.45, .45, above - bank.a * 85.);
+          occupied *= mix(.32, 1., leaves) * (1. - smoothstep(15., 72., travel));
+          if (occupied > hit.x) hit = vec2(occupied, leaves * bank.b);
+        }
+        return hit;
+      }
 
       void main() {
         if (depth < 0.) discard;
         vec2 p = surfacePoint.xz;
         vec3 toEye = cameraPosition - surfacePoint;
+        float range = length(toEye);
         vec3 view = normalize(toEye);
-        float nearBank = 1. - smoothstep(10., 64., length(toEye));
+        float detail = 1. - smoothstep(13., 76., range);
 
-        // Cross a long swell with smaller currents. World coordinates keep
-        // the flow continuous across chunk edges while the camera moves.
+        // Longer swells carry short wind ripples across the surface. Use
+        // world coordinates so the current never starts over at tile edges.
         vec2 flow = sin(vec2(.37*p.x + .18*p.y, .44*p.y - .09*p.x) + clock*vec2(.41, -.58));
-        vec2 q = p + .71 * flow.yx;
-        vec2 wave = sin(vec2(.78*q.x + 1.51*q.y, 1.37*q.x - .64*q.y) + clock*vec2(-1.42, .96));
-        vec2 slope = .027 * flow + .044 * wave;
-        vec2 ripple = wave;
-        if (quality > .5 && nearBank > 0.) {
-          vec2 r = q + .33 * wave.yx;
-          ripple = sin(vec2(2.91*r.x + 4.3*r.y, 1.73*r.x - 5.18*r.y) + clock*vec2(-2.37, 2.61));
-          slope += .032 * nearBank * ripple;
+        vec2 q = p + .48 * flow.yx;
+        vec2 swell = sin(vec2(.78*q.x + 1.51*q.y, 1.37*q.x - .64*q.y) + clock*vec2(-1.12, .96));
+        vec2 slope = .008 * flow + .014 * swell;
+        vec2 chopUV = q * vec2(.017, .044) + vec2(.0033, -.009) * clock;
+        vec2 broad = texture2D(cloudMap, chopUV).ag - .5;
+        slope += broad * vec2(.097, .15);
+        vec2 riffle = broad;
+        vec2 wind = broad;
+        if (quality > .5 && detail > 0.) {
+          vec2 uv = q + broad * .17 + .09 * swell.yx;
+          vec2 spun = mat2(.92,.39,-.39,.92) * uv;
+          riffle = texture2D(cloudMap, spun * vec2(.029,.12) + clock*vec2(-.006,.037)).ag - .5;
+          slope += detail * riffle * vec2(.094, .166);
           if (quality > 1.5) {
-            vec2 fine = sin(r.yx * vec2(12.7, 9.1) + ripple + clock*vec2(-4.61, 3.84));
-            slope += .018 * nearBank * fine;
-            if (quality > 2.5) slope += .009 * nearBank * sin(18. * r + fine.yx - clock*4.5);
+            wind = texture2D(cloudMap, uv.yx * vec2(.19, .115) + clock*vec2(.051, -.026)).ga - .5;
+            slope += detail * wind.yx * vec2(.105, .138);
+            if (quality > 2.5) {
+              vec2 capillary = texture2D(cloudMap, spun * vec2(.22,.44) + clock*vec2(.021, .069)).ag - .5;
+              slope += detail * capillary * .076;
+            }
           }
         }
-
-        float deep = smoothstep(wade - .08, wade + .06, depth);
-        vec3 shallow = mix(vec3(.12, .76, .59), vec3(.015, .45, .45), smoothstep(.1, wade, depth));
-        vec3 channel = mix(vec3(.009, .16, .24), vec3(.004, .048, .12), smoothstep(.86, 2.1, depth));
-        float salt = smoothstep(${CORE_LIMIT}., ${CORE_LIMIT + 50}., max(-p.x, -p.y))
-          * smoothstep(0., 32., min(-p.x, -p.y));
-        shallow = mix(shallow, vec3(.12, .73, .85), salt);
-        vec3 water = mix(shallow, channel, deep) * (.94 + .1 * flow.x + .055 * wave.y);
-        if (quality > .5) {
-          float lace = 1. - smoothstep(.01, .25, abs(ripple.x + ripple.y + .35 * wave.x));
-          water += vec3(.07, .15, .11) * lace * nearBank * (1. - deep) * (.54 + .4 * flow.y);
-        }
-
-        // Reflect the live sky and its sun or moon without a second camera.
-        // At a low viewing angle, break the horizon with the distant ridgeline.
-        slope *= 1. + chop * 1.1;
+        slope *= (1. + chop * 1.16) * smoothstep(.01, .32, depth);
         vec3 normal = normalize(vec3(slope.x, 1., slope.y));
         vec3 mirror = reflect(-view, normal);
-        float grazing = pow(1. - clamp(dot(view, normal), 0., 1.), 3.);
+        float facing = clamp(dot(view, normal), 0., 1.);
+        float fresnel = .023 + .977 * pow(1. - facing, 4.7);
+
+        // Teal over the gravel, mineral blue beyond the ford. Keep the
+        // navigation cue centred on the server's real wading limit.
+        float deep = smoothstep(wade - .085, wade + .075, depth);
+        float salt = smoothstep(${CORE_LIMIT}., ${CORE_LIMIT + 50}., max(-p.x, -p.y))
+          * smoothstep(0., 32., min(-p.x, -p.y));
+        float path = depth / max(.45, facing);
+        vec3 shallow = mix(vec3(.11, .69, .49), vec3(.095, .66, .83), salt);
+        vec3 water = mix(vec3(.003, .12, .16), shallow, exp(-1.11 * path));
+        water *= mix(vec3(1.), vec3(.22, .41, .63), deep);
+        water *= 1. + broad.x * .3 + riffle.x * .18;
+        if (quality > .5) {
+          float net = abs(.76 * riffle.x + .82 * broad.x + .118 * swell.x);
+          float lightLine = 1. - smoothstep(.003, .048, net);
+          water += vec3(.26,.47,.32) * lightLine * detail * (1. - deep) *
+            max(0., .38 + broad.x) * smoothstep(.05,.26,depth) * light * (1. - chop);
+        }
+
+        // Use the same sky projection as the atmosphere. The reflected
+        // canopy and low ridges interrupt both the sky and the sun glitter.
         vec3 horizon = vec3(.67, .84, .92);
         #ifdef USE_FOG
           horizon = fogColor;
         #endif
-        vec3 reflected = mix(horizon, skyTop, smoothstep(.1, .66, mirror.y));
-        float ridge = .08 + .042 * sin(13. * mirror.x + 9. * mirror.z);
-        reflected = mix(horizon * vec3(.18, .34, .39), reflected, smoothstep(ridge - .04, ridge + .04, mirror.y));
-        float shine = clamp(dot(normalize(sun), mirror), 0., 1.);
-        float glint = smoothstep(.989, .9999, shine);
-        vec3 gleam = mix(vec3(.46, .73, 1.), vec3(1., .89, .65), smoothstep(.54, .84, light));
-        vec3 rgb = mix(water * light, reflected, .12 + .45 * grazing);
-        rgb += gleam * (.13 * pow(shine, 21.) + .86 * glint) * (1. - .78 * chop) * light;
+        vec3 reflected = mix(horizon, skyTop, 1. - exp(-3.45 * max(mirror.y, 0.)));
+        vec2 skyUV = mirror.xz * (.12 / max(.06, mirror.y + .085)) + vec2(.0017,.00054) * clock;
+        vec4 sky = texture2D(cloudMap, skyUV);
+        float clouds = smoothstep(.43,.68, .72 * sky.r + .28 * sky.a + .19 * (sky.g - .5));
+        reflected = mix(reflected, horizon * 1.16, clouds * .85);
+        float ridge = .16 + (texture2D(cloudMap, mirror.xz * .85).r - .5) * .31;
+        float land = 1. - smoothstep(ridge - .13, ridge + .16, mirror.y);
+        reflected = mix(reflected, horizon * vec3(.094,.17,.21), land);
+        vec2 hit = vec2(0.);
+        float reach = smoothstep(-.025,.045,mirror.y) * (1. - smoothstep(.71,.92,mirror.y)) * detail;
+        if (quality > 1.5 && reach > 0.) {
+          hit = canopy(mirror);
+          vec3 cover = mix(vec3(.059,.035,.031), vec3(.009,.043,.027), hit.y) * light;
+          reflected = mix(reflected, cover, hit.x * reach);
+        }
 
-        // Broken foam at the strand, storm crests, and widening rings from
-        // the fixed mineral springs. The shallow bank stays visible beneath.
-        float lip = depth + .035 * wave.x + .017 * ripple.y;
-        float foam = (1. - smoothstep(.01, .061, abs(lip - .084))) * (.48 + .19 * flow.x + .17 * ripple.x);
-        foam = max(foam, .79 * chop * smoothstep(1.33, 2.02, wave.x + .63 * ripple.y + .52 * flow.y));
+        float shine = clamp(dot(sun, mirror), 0., 1.);
+        float glint = smoothstep(.9978, .99994, shine);
+        vec3 gleam = mix(vec3(.4, .76, 1.), vec3(1., .88, .64), smoothstep(.04, .33, horizon.r));
+        gleam = mix(gleam, vec3(1., .47, .21), smoothstep(.04,.37,horizon.r - horizon.b));
+        float sunlight = (1. - chop * .79) * (1. - land) * (1. - hit.x * reach);
+        float sheen = .054 + .72 * fresnel;
+        vec3 rgb = mix(water * light, reflected, sheen);
+        rgb += gleam * (.18 * pow(shine, 22.) + 1.38 * glint) * sunlight * light;
+
+        // Lacy, retreating tide lines and the mineral bubbles that mark
+        // river springs. Storm caps break only on the higher wave faces.
+        float swash = depth + .046 * swell.x + .19 * riffle.x + .076 * wind.y;
+        float lace = 1. - smoothstep(.005,.052, abs(swash - .1));
+        float foam = lace * smoothstep(-.13,.17,wind.x + broad.y) * .62;
+        foam += .23 * (1. - smoothstep(.05,.36,depth)) * smoothstep(.19,.37,wind.y + riffle.x);
+        foam = max(foam, chop * smoothstep(.3, .53, broad.y + riffle.x + .15 * swell.x + wind.y * .54));
         if (spring > 0.) {
-          float ring = sin(26. * spring + clock * 3.7 + .51 * wave.y + .19 * ripple.x);
-          foam = max(foam, spring * smoothstep(.53, .96, ring + .28 * ripple.x));
+          float ring = sin(28. * spring + clock * 3.7 + 2.8 * riffle.x + 1.5 * wind.y);
+          foam = max(foam, spring * smoothstep(.39, .97, ring + wind.x * 2.2 - .19));
         }
         rgb = mix(rgb, vec3(.86, 1., .96) * light, foam);
-        float clearView = 1. - smoothstep(7., 23., length(toEye));
-        float alpha = .52 + .16 * deep + .08 * grazing + .31 * foam + .24 * glint
-          - clearView * (.11 + .08 * deep) * (1. - grazing);
-        gl_FragColor = vec4(rgb, min(.96, alpha) * smoothstep(0., .067, depth));
+        float clearView = 1. - smoothstep(8., 24., range);
+        float alpha = .26 + .34 * (1. - exp(-1.38 * path)) + .17 * deep + .19 * fresnel
+          - clearView * (.104 + .18 * deep) * (.43 + .57 * facing);
+        alpha += .52 * foam + .61 * glint * sunlight;
+        gl_FragColor = vec4(rgb, min(.97, alpha) * smoothstep(0., .067, depth));
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
+  material.addEventListener('dispose', () => banks.dispose());
+  return material;
 }

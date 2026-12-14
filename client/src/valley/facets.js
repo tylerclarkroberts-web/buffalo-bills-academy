@@ -14,6 +14,7 @@ export class Facets {
   points = [];
   colors = [];
   indices = [];
+  shells = [];
   bones = [];
   palette = new Map();
   index = 0;
@@ -47,6 +48,7 @@ export class Facets {
 
   // Radii (not diameters). Facet brightness deepens toward the underside.
   oval(x, y, z, rx, ry, rz, color, sides = 8, rows = 5, tilt = 0) {
+    const start = this.points.length / 3;
     const top = new V(x, y + ry, z);
     let ring;
     for (let i = 1; i <= rows; i++) {
@@ -62,6 +64,9 @@ export class Facets {
         if (ring) this.tri(ring[j], next[k], ring[k], color, shade);
       }
       ring = next;
+    }
+    if (this.bones.length && rx && ry && rz) {
+      this.shells.push({ start, end: this.points.length / 3, x, y, z, rx, ry, rz, tilt });
     }
   }
 
@@ -107,11 +112,34 @@ export class Facets {
       g.setAttribute('skinWeight', new T.BufferAttribute(weights, 4));
     }
     g.computeVertexNormals();
+    // Soften curved shells in bind space. Never weld across a joint or
+    // smooth the hard edge where a wing case meets the body.
+    if (this.shells.length) {
+      const { position, normal } = g.attributes;
+      const rounded = new V(), facet = new V();
+      for (const { start, end, x, y, z, rx, ry, rz, tilt } of this.shells) {
+        for (let i = start; i < end; i++) {
+          const u = position.getX(i) - x, v = position.getZ(i) - z;
+          const vertical = (position.getY(i) - y - tilt * v / rz) / (ry * ry);
+          rounded.set(u / (rx * rx), vertical, v / (rz * rz) - vertical * tilt / rz).normalize();
+          facet.fromBufferAttribute(normal, i).lerp(rounded, .87).normalize();
+          normal.setXYZ(i, facet.x, facet.y, facet.z);
+        }
+      }
+    }
     return g;
   }
 
   rig() {
     const mat = new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 27, specular: 0x34302b });
+    // A soft sky reflection keeps the silhouette legible in backlight.
+    mat.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float edgeLight = pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.), 3.);
+        outgoingLight += edgeLight * (vec3(.047,.082,.101) + .26 * diffuseColor.rgb);
+        #include <opaque_fragment>
+      `);
+    };
     const mesh = new T.SkinnedMesh(this.geometry(), mat);
     mesh.add(this.bones[0]);
     mesh.bind(new T.Skeleton(this.bones));
