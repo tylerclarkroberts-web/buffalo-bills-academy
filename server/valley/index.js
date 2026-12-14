@@ -6,6 +6,7 @@ import { STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
 import { acidCart, species } from './catalog.js';
+import { validKeepsakes } from './den.js';
 import { noteTypes, recipes } from './research.js';
 import { validNaturalHistory } from './naturalHistory.js';
 import { validDinosaurLog } from './dinosaurField.js';
@@ -37,7 +38,7 @@ function validSave(doc) {
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
     validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
-    validNaturalHistory(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
+    validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
@@ -280,7 +281,8 @@ export class Expedition {
         const pen = barn.doc.pens[id],
           world = this.world;
         world.clock();
-        const p = world.connect(id, player.name, { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen });
+        const fighter = { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen };
+        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player));
         if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');

@@ -405,7 +405,7 @@ export default function Mines() {
     leaveTunnel();
   }
   async function evacuate() {
-    if (!window.confirm('Evacuate Shaft 13? You will lose every catch and supply since your last camp visit.')) return;
+    if (!window.confirm('Evacuate Shaft 13? You’ll lose unbanked catches, supplies, samples and First Acid. Your partner and camp deposits are safe.')) return;
     try {
       await api('POST', '/valley/evacuate', {});
       setOffice(null); setReload(n => n+1);
@@ -422,9 +422,9 @@ export default function Mines() {
     prepareExpedition();
     if (office.valley.visited) { setPhase('descent'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
-      'We pumped the last of the First Acid in ’94. I said go back and get some more. They built a time machine.',
-      'Payroll got a timecard from the county inspector. He’s been clocked in for three hundred million years. At time and a half.',
-      'Now before you go down there, I want one thing understood. Whatever year you end up in, you’re on the SAME lunch break.',
+      'I bricked up Thirteen myself in ’94.',
+      'Every Friday somebody slips a timecard through a crack in the mortar.',
+      'Every Friday I slip it back. He’s gotta sign the damn thing.',
     ] });
   }
   function endLecture() {
@@ -793,7 +793,7 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
                 <li><b>Bring a healthy partner bug.</b> Whatever is past the bend, you do not go alone.</li>
                 <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll still gets the county inspector's timecard.</li>
               </ol>
-              <p className="m-dim">Free to explore once the latch is off. Payroll will not ask what year you came back from.</p>
+              <p className="m-dim">If the clock punches twice, keep the second card. Payroll has the first.</p>
             </section>
             <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
               <h2>&gt; WHAT'S DOWN THERE</h2>

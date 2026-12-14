@@ -2,6 +2,7 @@
 // world-space cells. Only the neighbourhood around a miner is generated.
 import * as T from 'three';
 import { height, region, CORE_LIMIT, LIMIT, TERRAIN_STEP, randomStream, trees, rocks, plots } from '../../../server/valley/land.js';
+import { den, inDen } from '../../../server/valley/den.js';
 import { rootedRocks } from '../../../server/valley/haunts.js';
 import { Facets } from './facets.js';
 import { volcano } from './volcano.js';
@@ -156,6 +157,13 @@ function atmosphere(scene, water) {
     skyLight.groundColor.setHex(0x587189).lerp(tint.setHex(0xac9884), lit);
     skyLight.color.lerp(tint.setHex(0x90a7c7), gale).lerp(tint.setHex(0xffc89b), volcanic);
     skyLight.intensity = .49 + .38 * lit - gale * .16 + flash * .4;
+    if (forecast.den) {
+      const depth = forecast.den.depth;
+      sun.intensity *= 1 - 0.995 * depth;
+      skyLight.intensity *= 1 - 0.77 * depth;
+      skyLight.color.lerp(tint.setHex(0x85a5de), depth);
+      scene.fog.color.lerp(tint.setHex(0x171521), depth);
+    }
     ridge.position.set(x * 0.95, 0, z * 0.95);
     ridge.material.color.copy(scene.fog.color).lerp(tint.setHex(0xffffff), lit * 0.66);
     ridge.material.color.lerp(tint.setHex(0x3b4961), gale).lerp(tint.setHex(0xab6351), volcanic);
@@ -753,7 +761,7 @@ function scatter(a, b) {
     const radius = hypot(px, pz);
     if (radius < 72 && (plotGround(px, pz) || campRoad(px, pz) < 2.4 || radius < 10.9 ||
       (abs(abs(px) - 12) < 3.8 && abs(pz - 11) < 3.6))) continue;
-    if (lavaDistance(px, pz) < 1.5 || trampled(px, pz)) continue;
+    if (inDen(px, pz) || lavaDistance(px, pz) < 1.5 || trampled(px, pz)) continue;
     const h = height(px, pz), area = region(px, pz);
     const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
     const camp = radius < 75;
@@ -847,6 +855,7 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
         cracks += .22*sin(3.51*p.x + .48*p.y) + .09*sin(5.1*p.y);
         float vent = eruption * (1. - smoothstep(40.,170.,distance(p,vec2(581.,-568.))));
         float glow = (1.-smoothstep(.008,.062+.19*vent,abs(cracks))) * smoothstep(.17,.71,sin(p.y*.082-p.x*.15));
+        heat *= smoothstep(10.,16.,distance(p,vec2(${den.x}.,${den.z}.)));
         diffuseColor.rgb += vec3(.72,.12,.012) * heat * glow * (1. + vent*2.);
       }
     `);
@@ -1021,11 +1030,12 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
   return (x, z, time, day, weather, low, reduced, dt = 1/60, s = {}, quality = 'auto') => {
     const cinematic = quality === 'cinematic', ultra = cinematic || quality === 'ultra';
     water.uniforms.quality.value = low ? 0 : cinematic ? 4 : ultra ? 3 : quality === 'high' ? 2 : 1;
-    illuminate(x, z, time, day, weather, low, s, reduced);
+    illuminate(x, z, time, day, weather, low, s, reduced || !!s.den);
     eruption.value = s.volcanic || 0;
     flows(x, z, time, low, reduced);
-    weatherFXUpdate(x, z, time, weather, reduced, eruption.value);
-    storm(x, z, time, s, low, reduced);
+    const sheltered = s.den?.depth > 0.1;
+    weatherFXUpdate(x, z, time, weather, reduced || sheltered, eruption.value);
+    storm(x, z, time, s, low, reduced || sheltered);
     erupt(x, z, time, s, low, reduced);
     overstory(x, z, time, s, low, reduced);
     animals(x, z, time, s, low, reduced);

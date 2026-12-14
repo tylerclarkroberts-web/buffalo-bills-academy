@@ -1,5 +1,7 @@
 // Metres. Ground, collision and landmarks match on both sides of the wire.
 // Ridge and river falloffs adapted from Briar Isle's shared terrain.
+import { denFloor, denBlocked } from './den.js';
+
 export const CORE_LIMIT = 456;
 export const LIMIT = 700;
 export const region = (x, z) =>
@@ -215,7 +217,7 @@ function elevation(x, z) {
       bed -= bowl * fade(-1.05, -1.36, bed) * (depth + knolls * 0.32);
     }
   }
-  return bed;
+  return denFloor(x, z, bed);
 }
 
 // Heights on both the server and the client interpolate *the same two triangles*
@@ -287,6 +289,7 @@ export function blocked(x, z, crossWater = false, sea = 0) {
     !Number.isFinite(x) ||
     !Number.isFinite(z) ||
     max(abs(x), abs(z)) > LIMIT ||
+    denBlocked(x, z) ||
     (!crossWater && deepWater(x, z, sea)) ||
     (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
   )

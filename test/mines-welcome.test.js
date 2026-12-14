@@ -7,6 +7,7 @@ test('the Early Shift track descends to the flat bridge, with a 45–60 second a
   assert.ok((PLATFORM - 2) / WALK >= 45 && PLATFORM / WALK <= 60);
   assert.equal(marker(0), 0);
   assert.equal(marker(PLATFORM), story.length - 1);
+  assert.doesNotMatch(story.flat().join(' '), /time machine|time travel|million years/i);
   for (let d = 1; d <= PLATFORM; d++) {
     const a = track(d - 1), b = track(d);
     assert.equal(b.z, -d);

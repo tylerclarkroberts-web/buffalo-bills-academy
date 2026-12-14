@@ -131,6 +131,7 @@ function info(s, selection) {
           acid: 'Bottle',
           cart: !s.home.acid ? 'Read' : s.home.acid.loaded ? 'Send' : 'Load cart',
           case: 'Inspect',
+          keepsake: 'Inspect',
           trace: 'Read trace',
           service: { stove: 'Cook', desk: 'Study', station: 'Forecast', exhibit: 'Bug card' }[target.place] || 'Visit',
           sign: 'Study',
@@ -750,6 +751,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       <button
         key={a}
         data-act={a}
+        data-target={a === 'main' && target?.kind === 'keepsake' ? target.id : undefined}
         aria-pressed={a === 'sneak' ? sneak : undefined}
         aria-label={a === 'bait' && s.lure ? 'Bait · ' + text + ' remaining' : undefined}
         className={primary ? 'ev-bright' : ''}
@@ -945,7 +947,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               <button
                 onClick={async () => {
                   if (
-                    !window.confirm('Evacuate and lose all catches, acid and supplies since camp? Your research stays.')
+                    !window.confirm('Evacuate to the office? You’ll lose unbanked catches, supplies, samples and First Acid. Your partner and camp deposits are safe.')
                   )
                     return;
                   try {
@@ -1053,8 +1055,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 !pursued &&
                 button('bait', s.lure ? Math.max(1, Math.ceil(s.lure.until - s.time)) + 's' : 'Bait', 'L')}
               {button('journal', 'Log', 'J')}
-              <button data-act="menu" aria-label="Field kit" onClick={() => act.current('menu')}>
-                ☰
+              <button data-act="menu" aria-label="Field kit" aria-keyshortcuts="Escape" onClick={() => act.current('menu')}>
+                <kbd>Esc</kbd> ☰
               </button>
             </nav>
             <aside className="ev-status">

@@ -1,3 +1,4 @@
+import { keepsakes } from '../../../server/valley/den.js';
 import { haunts } from '../../../server/valley/haunts.js';
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { lavaFlows } from '../../../server/valley/lava.js';
@@ -176,7 +177,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
       ))}
       {s.nodes
-        .filter((n) => ['track', 'card', 'relic', 'case', 'acid', 'trace'].includes(n.kind) || !big)
+        .filter((n) => n.kind !== 'keepsake' && (!big || ['track', 'card', 'relic', 'case', 'acid', 'trace'].includes(n.kind)))
         .map((n) =>
           n.kind === 'acid' ? (
             <path
@@ -708,6 +709,15 @@ function Journal({ s, send, inspect, onClose, cue }) {
         })}
       </section>
       <Casebook {...{ s, send, onClose }} />
+      {!!h.keepsakes?.length && (
+        <details className="ev-how">
+          <summary>The other shift · {h.keepsakes.length}/{keepsakes.length}</summary>
+          {keepsakes.filter((k) => h.keepsakes.includes(k.id)).map((k) => (
+            <p key={k.id}><b>{k.name}</b> — {k.text}</p>
+          ))}
+          {h.keepsakes.length === keepsakes.length && <p>For once, you followed him home.</p>}
+        </details>
+      )}
       <NaturalHistory {...{ s, send, onClose }} />
       <TraceLog {...{ s, send, onClose, cue }} />
       <DinoLog h={h} send={send} onClose={onClose} />
@@ -775,6 +785,24 @@ function Bait({ s, send, onClose }) {
   );
 }
 
+// Leaving the kit or reaching camp disarms the confirmation.
+function Evacuate({ send }) {
+  const [confirm, ask] = useState(false);
+  if (!confirm) return (
+    <button data-act="evacuate" onClick={() => ask(true)}>Emergency evacuation</button>
+  );
+  return (
+    <div>
+      <p className="ev-warning" role="alert">
+        Leave the entire pack behind? Your partner, journal and camp deposits are safe.
+      </p>
+      <button autoFocus data-act="stay" onClick={() => ask(false)}>Stay here</button>
+      <button data-act="leave-pack" onClick={() => send({ act: 'evacuate' })}>Lose pack and evacuate</button>
+      <p>At the office, choose Surface to rejoin a table from the lobby.</p>
+    </div>
+  );
+}
+
 export function Details({
   s,
   me,
@@ -796,7 +824,6 @@ export function Details({
   const h = s.home,
     u = upgrades[h.tier],
     reason = missing(h);
-  const [confirm, ask] = useState(false);
   const tabs = {
     menu: 'Field kit',
     map: 'Map',
@@ -825,7 +852,6 @@ export function Details({
               onClick={() => {
                 place(null);
                 show(k);
-                ask(false);
               }}
             >
               {v}
@@ -999,7 +1025,8 @@ export function Details({
                   {s.acid && (
                     <p>First Acid · ${s.acid.value.toLocaleString('en-US')} · Bring it to the cart by the lift.</p>
                   )}
-                  <p>{supplies(s.items)}</p>
+                  {Object.values(s.items).some(Boolean) && <p>{supplies(s.items)}</p>}
+                  {!!s.samples?.length && <p>Unfiled samples · {s.samples.map((a) => regions[a]).join(', ')}</p>}
                   {s.haul.map((a) => (
                     <p key={a.id}>
                       {a.shiny ? '✦ ' : ''}
@@ -1013,13 +1040,13 @@ export function Details({
                   Replay arrival
                 </button>
               )}
-              <button onClick={toggle}>Sound {silent ? 'off' : 'on'}</button>
               {s.safe ? (
-                <button onClick={() => send({ act: 'exit' })}>Return to office</button>
+                <>
+                  <button onClick={() => send({ act: 'exit' })}>Return to office</button>
+                  <p>Choose Surface at the office to return to the lobby.</p>
+                </>
               ) : (
-                <button onClick={() => (confirm ? send({ act: 'evacuate' }) : ask(true))}>
-                  {confirm ? 'Confirm · lose the entire pack' : 'Emergency evacuation'}
-                </button>
+                <Evacuate send={send} />
               )}
               <h3>
                 {me.partner.name} · {me.partner.power}
@@ -1033,7 +1060,7 @@ export function Details({
               </p>
               <Companion {...{ s, me, send, onClose }} />
               {!s.safe && <Dressing {...{ s, me, send, onClose }} />}
-              <KitSettings {...{ options, adjust }} />
+              <KitSettings {...{ options, adjust, toggle, silent }} />
               <h3>Field notes</h3>
               <p>
                 Run past a nest and you'll hear about it. Tap Sneak or press H. Face a feeding or sleeping bug within 18

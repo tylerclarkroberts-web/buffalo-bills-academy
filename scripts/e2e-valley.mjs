@@ -122,6 +122,10 @@ async function play(width, height) {
     assert.ok(await page.locator('.ev-status').isVisible(), route + ' should go straight to play');
   };
   try {
+    if (process.env.VALLEY_DEN === '1') {
+      const avatar = await ctx.request.post(base + '/api/me/avatar', { data: { kind: 'gen', seed: 'Crew', skinTone: '#b77a52' } });
+      assert.ok(avatar.ok());
+    }
     await page.goto(base + '/mines');
     await click('[data-test=mine-shaft-13-tab]');
     await page.getByRole('button', { name: /No jars.*General Store/i }).waitFor();
@@ -188,6 +192,11 @@ async function play(width, height) {
         }
       }
       console.log(width + ' x ' + height + ' undergrowth passed');
+      return;
+    }
+    if (process.env.VALLEY_DEN === '1') {
+      await denTrip({ p, page, ctx, click, phone, shot });
+      console.log(width + ' x ' + height + ' hidden cave passed');
       return;
     }
     if (process.env.VALLEY_NIGHT === '1') {
@@ -732,6 +741,104 @@ async function play(width, height) {
     await ctx.close();
   }
 }
+async function denTrip({ p, page, ctx, click, phone, shot }) {
+  const me = p();
+  const snapshot = () => world.snapshot(me);
+  const outside = () => {
+    const s = snapshot();
+    assert.ok(!s.den && !s.nodes.some((n) => n.kind === 'keepsake'), 'no spoilers outside');
+  };
+  const place = (x, z) => {
+    Object.assign(me, { x, z, safe: false });
+    Object.assign(me.partner, { x: x + 1, z: z + 1 });
+  };
+  const walk = async (key, reached, reason) => {
+    await page.keyboard.down(key);
+    try {
+      await until(reached, reason);
+    } finally {
+      await page.keyboard.up(key);
+    }
+    await until(() => !me.speed, 'stop walking');
+  };
+  // Start on the approach. Cross the rock lip in both directions with real movement.
+  assert.ok((await ctx.request.post(base + '/api/shop/buy', { data: { id: 'jar' } })).ok());
+  const catchInHand = { species: 'isotelus', level: 2, id: 'previous' };
+  place(543, -655);
+  me.haul.push({ ...catchInHand });
+  await sleep(900);
+  outside();
+  await shot('den-entrance');
+  await walk('w', () => me.z <= -672, 'walk into the cave');
+  assert.equal(snapshot().den?.found, 0);
+  await sleep(600);
+  await shot('den-interior');
+
+  const examine = async (x, z, name, count) => {
+    place(x, z);
+    const use = '[data-act=main][data-target=' + name + ']:has-text("Inspect")';
+    await page.waitForSelector(use, { timeout: 6000 });
+    assert.equal(await page.locator('[data-act=capture]').count(), 0);
+    await sleep(350);
+    await shot('den-' + name);
+    if (phone) await click(use);
+    else await page.keyboard.press('e');
+    await until(() => snapshot().den?.found === count, 'examined ' + name);
+    if (count < 3) assert.ok(!snapshot().den.reveal, 'no early reveal');
+  };
+  await examine(540, -679, 'roll', 1);
+  await examine(537.8, -676, 'coffin', 2);
+  await examine(542.3, -676, 'supper', 3);
+  assert.ok(snapshot().den.reveal > 0, 'visitor appears');
+  place(540, -673);
+  await sleep(950);
+  await shot('den-visitor');
+  await walk('s', () => me.z >= -655, 'walk back out');
+  outside();
+  assert.deepEqual(me.haul, [catchInHand]);
+  assert.equal(app.service.shop.jars(me.id), 1);
+  await click('[data-act=journal]');
+  await click('.ev-how summary:has-text("The other shift")');
+  const log = page.locator('.ev-how[open]:has-text("The other shift")');
+  assert.match(await log.innerText(), /3\s*\/\s*3/);
+  assert.equal(await log.locator('p b').count(), 3);
+  await log.getByText('For once, you followed him home.').scrollIntoViewIfNeeded();
+  await shot('den-log');
+  await click('[aria-label="Close"]');
+
+  // Leave from the field, with a real confirmation and the option to stay.
+  if (phone) await click('[data-act=menu]');
+  else await page.keyboard.press('Escape');
+  await click('[data-act=evacuate]');
+  await page.locator('[data-act=stay]').waitFor();
+  assert.ok(await page.getByText(/entire pack behind/).isVisible());
+  await shot('evacuate');
+  await click('[data-act=stay]');
+  assert.deepEqual(p().haul, [catchInHand]);
+  await click('[data-act=evacuate]');
+  await click('[data-act=leave-pack]');
+  const surface = page.getByRole('button', { name: /SURFACE/i });
+  await surface.waitFor();
+  assert.ok(!p());
+  assert.equal(world.doc.profiles[me.id].keepsakes.length, 3);
+  assert.equal(world.doc.profiles[me.id].stock.wood, 2);
+  assert.ok(!world.doc.profiles[me.id].book.includes('isotelus'));
+  await (phone ? surface.tap() : surface.click());
+  await page.waitForURL(base + '/');
+
+  // Re-enter with an empty pack and exit safely from camp.
+  await page.goto(base + '/mines');
+  await click('[data-test=mine-shaft-13-tab]');
+  await click('[data-test=mine-valley-shortcut]');
+  await click('[data-act=menu]');
+  assert.equal(await page.locator('[data-act=evacuate]').count(), 0);
+  assert.deepEqual(p().haul, []);
+  await shot('camp-exit');
+  await click('button:has-text("Return to office")');
+  await surface.waitFor();
+  assert.ok(!p());
+}
+
 // Use real damage ticks for each field hazard, then reopen an unacknowledged
 // receipt without a live socket. A normal lift exit should bypass both scenes.
 // Opt in to measure the real browser and active WebGL backend. The viewport
