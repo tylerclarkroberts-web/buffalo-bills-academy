@@ -9,11 +9,29 @@ export const signsNeeded = (id) => [0, 3, 5, 7][species[id].rank];
 export const sealsNeeded = (id) => [1, 2, 3, 4][species[id].rank];
 export const price = (h, id) => (h.book.length ? prices[species[id].rank] : firstJar);
 export const trailSize = (h, id) => (h.book.includes(id) ? signsNeeded(id) : h.trails[id] || 0);
-export const sealWidth = (id, tier) => 0.31 + tier * 0.055 - species[id].rank * 0.089;
+export const recipes = { pollen: ['wood', 'resin'], sap: ['wood', 'scrap'], brine: ['stone', 'resin'] };
+export const lureSeconds = 60;
+export const clues = {
+  prints: 'Footprints',
+  feeding: 'Feeding site',
+  molt: 'Shed shell',
+  brush: 'Bent fronds',
+  nest: 'Nest',
+};
+export const noteTypes = { feed: 'Feeding', sleep: 'Sleeping', strike: 'Attack' };
+export const studyTicks = 40;
+export const noteReward = 10;
+export const leadReward = 8;
+export const signReward = 6;
+export const noteBonusMs = 40;
+export const openingSeconds = (s) => (s.id === 'uniontick' ? 3.4 : 2.3 - 0.18 * (s.area % 4));
+// The timing check measures half the width on either side of the pulse.
+export const sealWidth = (id, tier, h) =>
+  0.31 + tier * 0.055 - species[id].rank * 0.089 + ((h?.notes?.[id]?.length || 0) * noteBonusMs) / 2000;
 export const spent = (haul) => haul.reduce((total, a) => total + (a.cost || 0), 0);
 export const balance = (h, run) => h.charge + (run.charge || 0) - spent(run.haul);
 
-export const surveyReward = 25;
+export const surveyReward = 40;
 export function localTag(h, area) {
   return h.tagged.some((id) => species[id].area === area) || h.book.some((id) => species[id].area === area);
 }
@@ -42,7 +60,7 @@ const census = [
   'hallucinochrysa',
   'callichimaera',
 ];
-export const censusReward = 6;
+export const censusReward = 14;
 export function requestedTag(h) {
   if (!h.book.length && calibration(h).some(([n, goal]) => n < goal)) return null;
   return census[(h.census || 0) % census.length];

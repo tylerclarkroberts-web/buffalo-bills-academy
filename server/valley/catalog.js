@@ -1,6 +1,7 @@
 // Field danger and arrival level are separate from Barn rarity.
 // Distance between boot contacts for the animation and its footsteps.
-export const stepLength = ({ depth, running }) => (depth > 0.05 ? 1.06 : running ? 2.21 : 1.36);
+export const stepLength = ({ depth, running, sneaking }) =>
+  sneaking ? 0.83 : depth > 0.05 ? 1.06 : running ? 2.21 : 1.36;
 export const species = {};
 function add(id, name, area, rank, tell, pattern, condition = '') {
   species[id] = { id, name, area, rank, tell, pattern, condition, need: rank + 1 };

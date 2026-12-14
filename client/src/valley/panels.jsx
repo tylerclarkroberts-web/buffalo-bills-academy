@@ -25,7 +25,15 @@ import {
   surveyReward,
   requestedTag,
   censusReward,
+  noteTypes,
+  leadReward,
+  noteReward,
+  noteBonusMs,
+  openingSeconds,
+  recipes,
+  lureSeconds,
 } from '../../../server/valley/research.js';
+import { tip, baitFor, lureRadius } from '../../../server/valley/instinct.js';
 
 // Survey the same bed the server uses once. The bright strips across dark
 // channels are genuine fords, including where two river systems overlap.
@@ -312,13 +320,14 @@ function Jar({ s }) {
         </>
       )}
       <small>
-        Travel and fight outside camp to charge the jar. Gather, study signs or make discoveries to double the rate.
-        Bring loose charge home before you die.
+        Study feeding, sleep or a blocked attack for +{noteReward} each and an easier seal. File regional surveys for +
+        {surveyReward}. Bank loose charge at camp.
       </small>
       {census && (
         <p>
           County census · Tag and release <b>{species[census].name}</b> for +{censusReward} charge.{' '}
-          {regions[species[census].area]}.
+          {regions[species[census].area]}.{' '}
+          {h.lead === census ? 'Lead studied. Scan the area.' : 'Study its trail first for +' + leadReward + '.'}
         </p>
       )}
       {h.pin && !s.guide && (
@@ -395,6 +404,7 @@ function Journal({ s, send, inspect, onClose }) {
             hidden = a.rank === 3 && !h.tuned;
           const forecast = !available(id, s) && h.tier >= 3 ? nextWindow(id, s, s.time) : null;
           const trail = signsNeeded(id);
+          const notes = h.notes?.[id] || [];
           return (
             <div key={id} className="ev-entry">
               <div>
@@ -423,6 +433,23 @@ function Journal({ s, send, inspect, onClose }) {
                       {!!h.book.length && ' · ' + price(h, id) + ' charge'}
                     </small>
                     <small>{seen || !a.rank ? a.tell : 'Follow the gold diamond. Study each sign within 5 m.'}</small>
+                    {(seen || notes.length > 0 || h.lead === id || h.trails[id] > 0) && (
+                      <small className="ev-notes">
+                        {notes.includes('feed') || h.lead === id || h.trails[id] > 0
+                          ? tip(id)
+                          : 'Study a meal to learn its bait.'}
+                        {notes.length > 0 && (
+                          <span>
+                            {notes.map((k) => noteTypes[k]).join(' · ')} · +{notes.length * noteBonusMs} ms on green
+                            {notes.includes('strike') &&
+                              ' · ' +
+                                openingSeconds(a).toFixed(2) +
+                                's opening' +
+                                (a.rank === 2 ? ' after the second hit' : ' after a hit')}
+                          </span>
+                        )}
+                      </small>
+                    )}
                   </>
                 )}
               </div>
@@ -449,6 +476,65 @@ function Journal({ s, send, inspect, onClose }) {
   );
 }
 
+function Bait({ s, send, onClose }) {
+  const h = s.home;
+  const focus = h.pin || requestedTag(h);
+  const current = s.lure;
+  return (
+    <>
+      <h2>{current ? 'Bait out · ' + Math.ceil(current.until - s.time) + 's' : 'Set bait here'}</h2>
+      <small>Loose supplies · {supplies(s.items)}</small>
+      <p>
+        One dish draws nearby bugs for {lureSeconds} seconds within {lureRadius} m. Anyone can follow the scent.
+      </p>
+      {focus && (h.notes?.[focus]?.includes('feed') || h.lead === focus || h.trails[focus] > 0) && (
+        <p>
+          {species[focus].name} · {tip(focus)}
+        </p>
+      )}
+      {Object.entries(recipes).map(([kind, parts]) => {
+        const missing = parts.filter((k) => !s.items[k]);
+        const names = Object.keys(species).filter(
+          (id) => baitFor(id) === kind && (h.notes?.[id]?.includes('feed') || h.lead === id || h.trails[id] > 0)
+        );
+        return (
+          <div className="ev-entry ev-bait" key={kind}>
+            <div>
+              <b>{kind[0].toUpperCase() + kind.slice(1)}</b> · 1 {parts.join(' + 1 ')}
+              <small>
+                {names.length
+                  ? names.map((id) => species[id].name).join(' · ')
+                  : {
+                      pollen: 'Try near flowering plants.',
+                      sap: 'Try near bark and spider silk.',
+                      brine: 'Try on the shore.',
+                    }[kind]}
+              </small>
+            </div>
+            <button
+              data-bait={kind}
+              disabled={!!current || !!missing.length}
+              onClick={() => {
+                send({ act: 'bait', kind });
+                onClose();
+              }}
+            >
+              {current
+                ? current.bait === kind
+                  ? 'Placed'
+                  : 'Wait'
+                : missing.length
+                  ? 'Need ' + missing.join(' + ')
+                  : 'Place ' + kind}
+            </button>
+          </div>
+        );
+      })}
+      <p>Sneak back, face a feeding bug within 18 m and stay still for two seconds.</p>
+    </>
+  );
+}
+
 export function Details({ s, me, show, panel, onClose, send, place, preview, silent, toggle, inspect, replay }) {
   const h = s.home,
     u = upgrades[h.tier],
@@ -458,7 +544,7 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
     menu: 'Field kit',
     map: 'Map',
     journal: 'Journal',
-    ...(s.safe ? { camp: 'Camp', build: 'Build' } : {}),
+    ...(s.safe ? { camp: 'Camp', build: 'Build' } : me.partner.hp && !s.hunt && !s.target ? { bait: 'Bait' } : {}),
   };
   const tab = tabs[panel] ? panel : 'menu';
   return (
@@ -490,6 +576,7 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
           </button>
         </header>
         <div className="ev-page">
+          {tab === 'bait' && <Bait {...{ s, send, onClose }} />}
           {tab === 'build' && <Builder {...{ s, send, place, preview }} />}
           {tab === 'camp' && (
             <>
@@ -626,6 +713,15 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
               <p>
                 {powers[me.partner.type]?.[1]} Guard blocks hits for two seconds. Recall brings your partner back to
                 you.
+              </p>
+              <h3>Field notes</h3>
+              <p>
+                Run past a nest and you'll hear about it. Tap Sneak or press H. Face a feeding or sleeping bug within 18
+                m and stand still for two seconds. Use Bait (L) to draw one out with loose supplies.
+              </p>
+              <p>
+                Dodge through a strike or guard your partner as it lands to study an attack. Each new note widens that
+                species’ green window. Notes stay in the Log if you die. Charge goes with the pack.
               </p>
               <h3>Hunting</h3>
               <p>

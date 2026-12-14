@@ -135,6 +135,124 @@ function tent(f) {
   f.rod([0, 2.44, -2.37], [0, 2.44, 2.37], 0.081, 0.083, timber);
 }
 
+// Game heading maps to local +Z. Toes and crushed stems point down the trail.
+function trail(f, kind) {
+  const peat = 0x643e2c, clay = 0xdc9453, straw = 0xffd074;
+  const base = (x, z, w, d) => f.oval(x, 0.023, z, w, 0.121, d, peat, 10, 4);
+  if (kind === 'prints') {
+    for (let j = 0; j < 4; j++) {
+      const x = (j % 2 ? 1 : -1) * 0.27, z = -0.62 + j * 0.39;
+      base(x, z, 0.42, 0.45);
+      f.oval(x, 0.091, z, 0.36, 0.093, 0.39, clay, 9, 4);
+      f.oval(x, 0.17, z - 0.072, 0.164, 0.032, 0.12, ink, 7, 3);
+      for (let k = -1; k <= 1; k++) {
+        f.rod([x + k * 0.112, 0.185, z + 0.059], [x + k * 0.19, 0.174, z + 0.292 - k * k * 0.08], 0.061, 0.012, ink, 5);
+      }
+    }
+  } else if (kind === 'molt') {
+    // Splayed pairs of empty plates, split along the spine.
+    base(0, 0, 0.59, 0.82);
+    for (const s of sides) for (let j = 0; j < 5; j++) {
+      const z = 0.52 - j * 0.26, w = 1 - j * j * 0.032, x = s * 0.44 * w;
+      f.rod([x, 0.12, z], [x * 0.87, 0.43 * w, z], 0.117, 0.17, 0xb96725);
+      f.rod([x * 0.87, 0.43 * w, z], [s * 0.076, 0.67 * w, z - 0.13], 0.176, 0.077, j % 2 ? straw : ivory);
+      if (j < 3) {
+        f.rod([x, 0.22, z], [x * 1.7, 0.12, z + 0.05], 0.065, 0.048, clay);
+        f.rod([x * 1.7, 0.12, z + 0.05], [x * 1.89, 0.06, z + 0.24], 0.049, 0, ivory);
+      }
+    }
+  } else if (kind === 'nest') {
+    base(0, 0, 0.86, 0.85);
+    for (let i = 0; i < 20; i++) {
+      const a = i * PI / 10, h = 0.14 + (i % 3) * 0.054;
+      f.rod([0.78 * sin(a), h, 0.78 * cos(a)], [0.88 * sin(a + 1.26), h + 0.11, 0.88 * cos(a + 1.26)], 0.093, 0.047, [clay, timber, straw][i % 3], 4);
+    }
+    // Each jagged lip is open to the dark lining underneath.
+    for (const [x, z, r] of [[-0.29, -0.14, 0.29], [0.27, -0.2, 0.244], [0.065, 0.32, 0.2]]) {
+      const lip = (i) => new T.Vector3(x + r * sin(i * PI / 5), 0.24 + r * (i % 2 ? 1.27 : 0.72), z + r * cos(i * PI / 5));
+      for (let i = 0; i < 10; i++) {
+        const a = lip(i), b = lip(i + 1);
+        const low = (p) => new T.Vector3(p.x, 0.26, p.z);
+        f.tri(a, b, low(b), ivory);
+        f.tri(a, low(a), low(b), ivory);
+        f.tri(low(a), low(b), new T.Vector3(x, 0.06, z), 0xf7c982);
+      }
+      f.oval(x, 0.22, z, r * 0.98, 0.058, r * 0.98, 0x99582e, 8, 3);
+    }
+  } else {
+    const gnawed = kind === 'feeding';
+    base(0, 0, 0.61, 0.54);
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 0.31, z = -0.27 + 0.13 * i, h = gnawed ? 1.35 - i * i * 0.56 : 0.45 - i * 0.14;
+      f.rod([x, 0.01, z], [x, h, z], 0.099, 0.07, 0x558028);
+      f.rod([x, h, z], [x - 0.038, h + 0.139, z], 0.072, 0.013, straw);
+      if (gnawed) {
+        // The bite is still leaking sap. Leave the torn scraps at its foot.
+        f.oval(x, h - 0.033, z + 0.081, 0.067, 0.112, 0.061, gold, 6, 4);
+        f.oval(x, 0.151, 0.139 + 0.071 * i, 0.116, 0.033, 0.092, i ? 0xb6d536 : straw, 5, 3);
+      } else {
+        f.rod([x, h, z], [x * 1.25, 0.16, 0.83], 0.064, 0.033, 0x899039);
+        f.rod([x, h, z], [x, h - 0.051, z + 0.16], 0.069, 0.062, ivory);
+      }
+      for (const s of sides) {
+        const start = new T.Vector3(x, h * 0.46, z);
+        const tip = new T.Vector3(x + s * 0.48, gnawed ? h * 0.8 : 0.12, gnawed ? z + 0.16 : 0.79);
+        const rib = start.clone().lerp(tip, 0.45);
+        f.rod(start.toArray(), tip.toArray(), 0.034, 0.015, straw, 4);
+        for (const side of sides) {
+          // A scalloped bite out of one edge, or blades flattened by a passing animal.
+          let prev = start;
+          for (let j = 1; j <= 6; j++) {
+            const p = start.clone().lerp(tip, j / 6);
+            const width = sin(j * PI / 6) * (gnawed && j === 3 && side === 1 ? 0.022 : 0.17);
+            if (gnawed) p.z += width * side;
+            else p.x += width * side;
+            p.y -= width * 0.34;
+            f.tri(prev, rib, p, side === 1 ? 0xb6d536 : 0x68a639);
+            prev = p;
+          }
+        }
+      }
+    }
+  }
+}
+
+// All three mixtures use the same enamel dish from the miner's kit.
+function lure(f, kind) {
+  f.rod([0, 0, 0], [0, 0.26, 0], 0.36, 0.59, iron, 12);
+  f.rod([0, 0.242, 0], [0, 0.309, 0], 0.61, 0.62, gold, 12);
+  f.rod([0, 0.302, 0], [0, 0.32, 0], 0.55, 0.55, ink, 12);
+  for (const s of sides) f.box(s * 0.64, 0.232, 0, 0.19, 0.092, 0.26, steel);
+  if (kind === 'pollen') {
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2 * PI / 9;
+      f.rod([0, 0.29, 0], [0.48 * sin(a), 0.49, 0.48 * cos(a)], 0.067, 0.156, i % 2 ? 0xff5797 : 0xff8771);
+    }
+    f.oval(0, 0.45, 0, 0.36, 0.27, 0.36, gold);
+    for (let i = 0; i < 12; i++) {
+      const r = 0.28 * Math.sqrt(i / 12);
+      f.oval(r * sin(i * 2.4), 0.69 - r * r, r * cos(i * 2.4), 0.08, 0.095, 0.08, 0xffec42, 5, 3);
+    }
+  } else if (kind === 'sap') {
+    f.oval(0, 0.34, 0, 0.54, 0.09, 0.54, 0xcf3f0b);
+    f.rod([-0.28, 0.27, 0], [0.17, 0.95, 0], 0.24, 0.19, timber, 7);
+    f.rod([0.17, 0.95, 0], [0.18, 0.97, 0], 0.148, 0.153, ivory, 7);
+    for (const s of sides) {
+      f.rod([0.14, 0.91, s * 0.16], [-0.01, 0.51, s * 0.23], 0.068, 0.11, gold);
+      f.oval(-0.03, 0.51, s * 0.23, 0.18, 0.167, 0.16, 0xff7b04);
+      f.oval(-0.09, 0.61, s * 0.34, 0.049, 0.061, 0.04, ivory, 5, 3);
+    }
+  } else {
+    f.oval(0, 0.34, 0, 0.54, 0.08, 0.54, 0x21bceb);
+    for (let i = 0; i < 6; i++) {
+      const x = sin(i * 2.4), z = cos(i * 2.4), h = i ? 0.52 + 0.19 * sin(i) : 0.85;
+      const tip = [i ? x * 0.33 : 0, h, i ? z * 0.33 : 0];
+      f.rod([x * 0.19, 0.32, z * 0.19], tip, 0.118, 0.139, i % 2 ? bright : 0x74c7fa, 4);
+      f.rod(tip, [tip[0], h + 0.134, tip[2]], 0.139, 0, 0xd8ffff, 4);
+    }
+  }
+}
+
 function prop(kind) {
   const f = new Facets();
   switch (kind) {
@@ -227,12 +345,17 @@ function prop(kind) {
     case 'stone':
       for (const s of sides) f.oval(s * 0.29, 0.26, 0, 0.46, s < 0 ? 0.68 : 0.38, 0.55, 0xbccacc, 6, 4);
       break;
-    case 'sign':
-      // A shed shell and a surveyor’s pennant.
-      f.rod([0, 0, 0], [0, 1.92, 0], 0.05, 0.032, timber, 6);
-      for (let i = 0; i < 3; i++) f.box(0.33 - i * 0.065, 1.75 - i * 0.13, 0, 0.65 - i * 0.13, 0.15, 0.05, 0xffc538);
-      for (const s of sides) for (let j = -1; j <= 1; j++)
-        f.oval(s * 0.22, 0.21, j * 0.29, 0.23, 0.18, 0.22, j ? 0xd3933d : ivory, 6, 4);
+    case 'prints':
+    case 'feeding':
+    case 'molt':
+    case 'nest':
+    case 'brush':
+      trail(f, kind);
+      break;
+    case 'pollen':
+    case 'sap':
+    case 'brine':
+      lure(f, kind);
       break;
     case 'track':
       for (let i = 0; i < 5; i++) f.oval(sin(i * 2.4) * 0.53, 0.21, cos(i * 2.4) * 0.53, 0.11, 0.069, 0.18, bright);
@@ -251,11 +374,11 @@ export function makeCamp(scene) {
   const postcard = new T.PlaneGeometry(1.41, 0.88);
   const image = new T.MeshBasicMaterial({ side: T.DoubleSide });
   let snapshot = null;
-  const set = (key, kind, x, z, yaw, ghost = false) => {
+  const set = (key, kind, x, z, yaw, source) => {
     let item = objects.get(key);
     if (!models.has(kind)) models.set(kind, prop(kind));
     if (!item) {
-      const mesh = new T.Mesh(models.get(kind), ghost ? preview : material);
+      const mesh = new T.Mesh(models.get(kind), source === 'draft' ? preview : material);
       objects.set(key, item = { mesh });
       scene.add(mesh);
     }
@@ -266,8 +389,21 @@ export function makeCamp(scene) {
       item.mesh.add(item.print);
     }
     if (item.print) item.print.visible = kind === 'photo';
-    item.mesh.position.set(x, Math.max(0, height(x, z)), z);
-    item.mesh.rotation.y = PI - (yaw || 0);
+    const heading = PI - (yaw || 0);
+    const { position } = item.mesh;
+    if (position.x !== x || position.z !== z || item.heading !== heading) {
+      position.set(x, Math.max(0, height(x, z)), z);
+      item.mesh.rotation.set(0, heading, 0, 'YXZ');
+      item.heading = heading;
+      if (source === 'sign' || source === 'bait' || source === 'nest') {
+        // Lie flat on the bank without twisting the trail off its bearing.
+        const rise = (dx, dz) =>
+          Math.max(0, height(x + dx, z + dz)) - Math.max(0, height(x - dx, z - dz));
+        const dx = 0.5 * sin(heading), dz = 0.5 * cos(heading);
+        item.mesh.rotation.x = -Math.atan(rise(dx, dz));
+        item.mesh.rotation.z = Math.atan(rise(dz, -dx) * cos(item.mesh.rotation.x));
+      }
+    }
     item.keep = true;
     return item;
   };
@@ -332,9 +468,11 @@ export function makeCamp(scene) {
       }
       for (const n of s.nodes) {
         if (Math.hypot(n.x - me.x, n.z - me.z) > (n.kind === 'gate' ? 111 : 71)) continue;
-        set('node:' + n.id, n.kind, n.x, n.z, n.kind === 'gate' ? PI : n.kind === 'chair' ? -PI / 4 : n.x);
+        const model = n.kind === 'sign' ? n.clue || 'prints' : n.kind === 'bait' ? n.bait || 'pollen' : n.kind;
+        const yaw = n.kind === 'gate' ? PI : n.kind === 'chair' ? -PI / 4 : n.yaw ?? n.x;
+        set('node:' + n.id, model, n.x, n.z, yaw, n.kind);
       }
-      if (draft) set('draft', draft.kind, draft.x, draft.z, draft.yaw, true);
+      if (draft) set('draft', draft.kind, draft.x, draft.z, draft.yaw, 'draft');
       for (const [key, item] of objects) {
         if (!item.keep) {
           item.mesh.removeFromParent();

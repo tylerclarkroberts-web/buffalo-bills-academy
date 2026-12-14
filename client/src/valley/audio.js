@@ -440,7 +440,7 @@ export function soundscape() {
     outdoors(s, p);
     if (last) {
       const travel = Math.hypot(p.x - last.x, p.z - last.z);
-      if (travel > 0.01 && travel < 4 && !p.dodge) {
+      if (travel > 0.01 && travel < 4 && !p.dodge && !p.sneaking) {
         stride += travel;
         const length = stepLength(p);
         if (stride >= length) {

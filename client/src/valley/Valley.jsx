@@ -5,7 +5,16 @@ import { arrivalFrame, duration, impact, vista } from './arrival.js';
 import { createScene } from './scene.js';
 import { regions, region, distance } from '../../../server/valley/land.js';
 import { species, capacity } from '../../../server/valley/catalog.js';
-import { balance, price, requirement, sealWidth, sealsNeeded } from '../../../server/valley/research.js';
+import {
+  balance,
+  price,
+  requirement,
+  sealWidth,
+  sealsNeeded,
+  clues,
+  studyTicks,
+  noteTypes,
+} from '../../../server/valley/research.js';
 import { Details, Radar } from './panels.jsx';
 import FactCard from '../barn/FactCard.jsx';
 import './valley.css';
@@ -20,6 +29,8 @@ const keyMap = {
   KeyG: 'tag',
   Space: 'dodge',
   KeyX: 'scan',
+  KeyH: 'sneak',
+  KeyL: 'bait',
   KeyT: 'track',
   Tab: 'next',
   KeyM: 'map',
@@ -47,11 +58,12 @@ function info(s, selection) {
   const near = [
     ...s.wilds,
     ...s.players.filter((p) => p !== me),
-    ...s.nodes.filter((n) => n.kind !== 'track' && distance(n, me) < 9),
+    ...s.nodes.filter((n) => n.kind !== 'track' && n.kind !== 'bait' && n.kind !== 'nest' && distance(n, me) < 9),
   ].sort((a, b) => distance(a, me) - distance(b, me));
   const hunt = s.wilds.find((a) => a.id === s.hunt);
   const target =
     hunt ||
+    (s.observation && near.find((a) => a.id === s.observation.id)) ||
     near.find((a) => a.id === (me.duel || selection)) ||
     near.find((a) => a.kind && a.id === s.guide?.id && distance(a, me) <= 5) ||
     near.find((a) => (s.safe ? !!a.partner || a.inspectable : !a.partner) && distance(a, me) < (a.kind ? 5 : 20));
@@ -160,6 +172,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const silent = !sound;
   const [preview, place] = useState(null);
   const [autoRun, setAutoRun] = useState(false);
+  const [sneak, setSneak] = useState(false);
   const [card, setCard] = useState(null);
   const state = useRef();
   const current = s && info(s, selection);
@@ -172,6 +185,11 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   cam.target = target?.id;
   cam.panel = card ? 'card' : panel;
   cam.autoRun = autoRun;
+  const inField = !!(s && !s.safe && pet.hp && !hunt && !me.duel && !s.target);
+  cam.sneak = inField && sneak;
+  useEffect(() => {
+    if (!inField) setSneak(false);
+  }, [inField]);
   function beginArrival() {
     cam.keys.clear();
     cam.joy = [0, 0];
@@ -241,12 +259,19 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   }
   act.current = (action) => {
     if (!s) return;
-    if (['camp', 'map', 'journal', 'menu'].includes(action)) {
+    if (action === 'bait' && !inField) return;
+    if (['camp', 'map', 'journal', 'menu', 'bait'].includes(action)) {
       place(null);
       show(panel === action || (action === 'menu' && panel) ? '' : action);
       return;
     }
     if (panel) return;
+    if (action === 'sneak') {
+      if (!inField) return;
+      setAutoRun(false);
+      setSneak((v) => !v);
+      return;
+    }
     if (action === 'inspect') {
       if (canInspect) inspect(target);
       return;
@@ -322,6 +347,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       e.preventDefault();
       if (e.repeat) return;
       unlock();
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') setSneak(false);
       i.keys.add(e.code);
       if (keyMap[e.code]) act.current(keyMap[e.code]);
     };
@@ -360,7 +386,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           moved = now;
           const x = i.panel ? 0 : Math.sin(i.yaw) * forward + Math.cos(i.yaw) * right;
           const z = i.panel ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
-          send({ act: 'move', x, z, yaw: i.yaw, run: i.autoRun || !!k('ShiftLeft', 'ShiftRight') });
+          send({ act: 'move', x, z, yaw: i.yaw, sneak: i.sneak, run: i.autoRun || !!k('ShiftLeft', 'ShiftRight') });
         }
       }
       if (state.current) {
@@ -449,6 +475,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       <button
         key={a}
         data-act={a}
+        aria-pressed={a === 'sneak' ? sneak : undefined}
+        aria-label={a === 'bait' && s.lure ? 'Bait · ' + text + ' remaining' : undefined}
         className={primary ? 'ev-bright' : ''}
         disabled={disabled || wait > 0}
         onClick={() => act.current(a)}
@@ -461,7 +489,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const wild = target?.species && species[target.species];
   const title =
     target?.kind === 'sign'
-      ? species[target.speciesId].name + ' sign'
+      ? clues[target.clue] + ' · ' + species[target.speciesId].name
       : target && (wild?.name || target.name || target.kind);
   const remaining = target ? Math.ceil(distance(me, target)) : 0;
   const caught = hunt?.ready > 0 && hunt.owner === s.me;
@@ -472,6 +500,30 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const seals = wild && sealsNeeded(wild.id);
   const objective = hunt?.species || s?.home.pin || wild?.id || 'hallucinochrysa';
   const guide = s?.guide;
+  const study =
+    wild &&
+    inField &&
+    !target.owner &&
+    !target.boot &&
+    !target.aim &&
+    (s.observation
+      ? noteTypes[s.observation.behavior] + ' · Studying ' + Math.floor((s.observation.ticks / studyTicks) * 100) + '%'
+      : ['feed', 'sleep'].includes(target.behavior)
+        ? noteTypes[target.behavior] +
+          (s.home.notes?.[wild.id]?.includes(target.behavior)
+            ? target.wakesIn
+              ? ' · Wakes in ' + target.wakesIn + 's'
+              : ' · Logged'
+            : me.sneaking
+              ? ' · Face it and stay still'
+              : ' · Sneak to study')
+        : {
+            flee: 'Spooked · Slow down',
+            defend: 'Guarding its nest',
+            lured: 'Following bait',
+            stalk: 'Stalking · Break sight',
+            alert: 'Alert · Back away',
+          }[target.behavior]);
   return (
     <>
       <div className="ev" data-test="valley">
@@ -576,6 +628,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             <nav>
               <SoundButton sound={sound} toggleSound={toggleSound} />
               {s.safe && button('camp', 'Camp', 'B')}
+              {inField && button('bait', s.lure ? Math.max(1, Math.ceil(s.lure.until - s.time)) + 's' : 'Bait', 'L')}
               {button('journal', 'Log', 'J')}
               <button data-act="menu" aria-label="Field kit" onClick={() => act.current('menu')}>
                 ☰
@@ -593,7 +646,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               <Meter value={pet.hp} total={pet.maxHp} kind="bug" />
               <small>
                 {s.haul.length}/{capacity(s.home.tier)} catches · {s.safe ? 'Safe' : 'At risk'}
-                {me.depth > 0.05 ? ' · Wading' : me.running ? ' · Running' : ''}
+                {me.sneaking ? ' · Quiet' : me.depth > 0.05 ? ' · Wading' : me.running ? ' · Running' : ''}
               </small>
               <small className="ev-jar">
                 Jar {balance(s.home, s)}/{price(s.home, objective)}
@@ -601,7 +654,11 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </small>
             </aside>
             {guide && !!pet.hp && !hunt && !me.duel && !panel && (
-              <button className="ev-guide" data-act="guide" onClick={() => act.current('guide')}>
+              <button
+                className={wild && me.sneaking ? 'ev-guide ev-side' : 'ev-guide'}
+                data-act="guide"
+                onClick={() => act.current('guide')}
+              >
                 <span
                   style={{
                     display: 'inline-block',
@@ -627,7 +684,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   );
                 })}
             {!panel && target && (
-              <section className="ev-target">
+              <section className={wild && !s.hunt && !s.target ? 'ev-target ev-watching' : 'ev-target'}>
                 <strong>
                   {target.shiny ? '✦ ' : ''}
                   {title} · {remaining} m
@@ -656,9 +713,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                               : 'Claimed'
                             : target.boot && !s.home.foundBoot
                               ? 'The inspector’s lost boot. Something’s carrying it.'
-                              : needs
-                                ? 'Tag & release · ' + needs
-                                : wild.tell}
+                              : study || (needs ? 'Tag & release · ' + needs : wild.tell)}
                     </small>
                     {canInspect && (
                       <button className="ev-inspect" data-act="inspect" onClick={() => inspect(target)}>
@@ -683,7 +738,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 )}
                 {caught && (!contest || contest.start > s.time) && (
                   <div className="ev-pulse">
-                    <i style={{ width: sealWidth(hunt.species, s.home.tier) * 125 + '%' }} />
+                    <i style={{ width: sealWidth(hunt.species, s.home.tier, s.home) * 125 + '%' }} />
                     <b style={{ left: pulse * 100 + '%' }} />
                   </div>
                 )}
@@ -713,13 +768,22 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             {!panel && (
               <>
                 <Joystick input={input} />
-                <button className="ev-run" data-act="run" aria-pressed={autoRun} onClick={() => setAutoRun((v) => !v)}>
+                <button
+                  className="ev-run"
+                  data-act="run"
+                  aria-pressed={autoRun}
+                  onClick={() => {
+                    setSneak(false);
+                    setAutoRun((v) => !v);
+                  }}
+                >
                   {autoRun ? 'Running' : 'Run'}
                 </button>
                 {!s.notice && !hunt && !me.duel && (
                   <div className="ev-hint">WASD walk · Shift run · Drag to look · Tab focus</div>
                 )}
                 <div className="ev-actions">
+                  {inField && button('sneak', 'Sneak', 'H')}
                   {!!pet.hp && !me.duel && !hunt && button('next', 'Focus', 'Tab')}
                   {!!pet.hp &&
                     !s.target &&

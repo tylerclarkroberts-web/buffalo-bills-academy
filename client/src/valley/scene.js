@@ -12,6 +12,7 @@ const V = T.Vector3;
 const floor = (x, z) => max(0, height(x, z));
 const angle = (a) => atan2(sin(a), cos(a));
 const distance = (a, b) => hypot(a.x - b.x, a.z - b.z);
+const scentColors = { pollen: 0xffeb62, sap: 0xff983d, brine: 0x87ffff };
 const warnColors = {
   cloud: 0xff7419,
   flash: 0xe75dff,
@@ -154,7 +155,8 @@ function effects(scene) {
   pieces.count = 0;
   scene.add(pieces);
   const live = Array.from({ length: total }, () => ({ pos: new V(), vel: new V(), left: 0 }));
-  let cursor = 0;
+  let cursor = 0,
+    n = 0;
   return {
     burst(p, count, tint, rise = 3.5, splash = false) {
       for (let i = 0; i < count; i++) {
@@ -168,10 +170,24 @@ function effects(scene) {
         part.tint = i % 4 ? tint : 0xffffd8;
       }
     },
+    // A few drifting grains over the dish, sharing the existing particle draw.
+    scent(node, time) {
+      const y = floor(node.x, node.z);
+      for (let j = 0; j < 5 && n < total; j++) {
+        const age = (time * 0.49 + j / 5) % 1;
+        const a = j * 2.4 + node.x + age * 1.3;
+        dot.position.set(node.x + 0.39 * sin(a), y + 0.73 + age * 1.19, node.z + 0.39 * cos(a));
+        dot.rotation.set(0, a, 0.2 * sin(a));
+        dot.scale.set(0.063, 0.102, 0.063).multiplyScalar(sin(age * PI));
+        dot.updateMatrix();
+        pieces.setMatrixAt(n, dot.matrix);
+        pieces.setColorAt(n++, color.setHex(scentColors[node.bait] || 0xffeb62));
+      }
+    },
     tick(dt, reduced) {
-      let n = 0;
       for (const p of live) {
         if ((p.left -= dt) <= 0 || reduced) continue;
+        if (n >= total) continue;
         p.vel.y -= 13 * dt;
         p.pos.addScaledVector(p.vel, dt);
         dot.position.copy(p.pos);
@@ -186,6 +202,7 @@ function effects(scene) {
         pieces.instanceMatrix.needsUpdate = true;
         pieces.instanceColor.needsUpdate = true;
       }
+      n = 0;
     },
   };
 }
@@ -356,7 +373,7 @@ export function createScene(canvas) {
       // A knocked-out partner rides across the pack, never under the miner's boots.
       a.mesh.scale.setScalar(0.39);
       a.mesh.rotation.y = carrier.mesh.rotation.y + PI * 0.48;
-      point.set(0, 1.27, -0.52).applyQuaternion(carrier.mesh.quaternion).add(carrier.mesh.position);
+      carrier.pack.localToWorld(point.set(0, -0.05, -0.27));
       return a;
     }
     if (shadow.count < shadow.instanceMatrix.count) {
@@ -443,16 +460,22 @@ export function createScene(canvas) {
         actor({ ...h.display, x: h.x + 3.5, z: h.z, yaw: 0.14, id: 'display:' + h.id }, 'display', dt, reduced, false);
     }
     for (const n of s.nodes) {
+      if (n.kind === 'nest') continue;
+      if (n.kind === 'bait') {
+        // A feeding bug should be easy to select, even directly over the dish.
+        if (distance(me, n) < 36) fx.scent(n, reduced ? 0 : time);
+        continue;
+      }
       if (distance(me, n) > (n.kind === 'gate' ? 110 : 71)) continue;
       const point = new V(n.x, floor(n.x, n.z), n.z);
       targets.set(n.id, {
         point,
         radius: n.kind === 'gate' ? 2.8 : 0.89,
-        height: n.kind === 'gate' ? 5.1 : 1.54,
+        height: n.kind === 'gate' ? 5.1 : n.kind === 'sign' && n.clue !== 'feeding' ? 0.78 : 1.54,
         kind: 'node',
       });
       if (n.kind === 'track' || n.kind === 'card' || n.kind === 'sign')
-        marks.ring(n.x, n.z, 0.95, 0.09, n.kind !== 'track' ? 0xffdd51 : 0x5dfce1);
+        marks.ring(n.x, n.z, n.kind === 'sign' ? 1.19 : 0.95, 0.09, n.kind !== 'track' ? 0xffdd51 : 0x5dfce1);
     }
     for (let j = wakes.length - 1; j >= 0; j--) {
       const ripple = wakes[j],

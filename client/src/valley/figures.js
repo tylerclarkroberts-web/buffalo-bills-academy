@@ -1004,6 +1004,10 @@ export function makeBug(data, wild = false) {
       const feeding = state.behavior === 'feed';
       const grazing = feeding || state.behavior === 'graze';
       const fleeing = state.behavior === 'flee';
+      const stalking = state.behavior === 'stalk';
+      const defending = state.behavior === 'defend';
+      const alert = defending || state.behavior === 'alert';
+      const lured = state.behavior === 'lured';
       const still = reduced || asleep;
       const braced = state.guard > 0 || state.ready > 0;
       const hit = max(0, min(1, (state.hurt || 0) * 4));
@@ -1015,7 +1019,7 @@ export function makeBug(data, wild = false) {
       const wind = state.swing ? 0.88 : state.wind || 0;
       const strike = state.swing ? 0 : min(1, attack / (wild ? 0.36 : 0.2)) ** 2;
       const lunge = (reduced ? 0.43 : 1) * (strike * (clawed ? 0.32 : 0.43) - wind * 0.19);
-      const move = asleep ? 0 : min(1, Math.sqrt(speed));
+      const move = asleep ? 0 : min(1, Math.sqrt(speed)) * (stalking ? 0.74 : 1);
       // A planted tarsus travels backwards by exactly the distance covered.
       // Cap the fastest partner sprints so a gait still reads on a phone.
       if (move) gait = (gait + dt * min(5.4, speed / (scale * stride * move))) % 1;
@@ -1030,7 +1034,7 @@ export function makeBug(data, wild = false) {
       for (const wheel of wheels) wheel.rotation.x = phase;
       const dip = grazing ? (feeding ? 0.41 : 0.14) + (still ? 0 : 0.13 * sin(t * 6)) : 0;
       const breath = still ? 0 : sin(t * (many ? 1.9 : 2.76) + 0.37 * sin(t)) * (flyer ? 0.016 + 0.069 * open : 0.016);
-      const turn = still ? 0 : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
+      const turn = still || stalking || alert ? 0 : Math.tanh(2.4 * sin(t * 1.49)) * max(0, cos(t * 0.83)) * (1 - move);
       const weave = still ? 0 : beat * move * (eight ? 0.064 : many ? 0.018 : 0.035);
       if (luggage) {
         // The loose boot lags the lacewing's stride and tips forward when it stops to feed.
@@ -1047,7 +1051,7 @@ export function makeBug(data, wild = false) {
         (asleep ? y * 0.76 + liftNow : y + liftNow + hop) +
         breath +
         (still ? 0 : move * 0.023 * cos(phase * 2)) -
-        y * (braced ? 0.24 : wind * 0.14) +
+        y * (braced ? 0.24 : stalking ? 0.23 : defending ? 0.14 : wind * 0.14) +
         (flyer ? open * (wind * 0.27 - strike * 0.29) : 0);
       root.position.z = lunge - hit * 0.12;
       root.rotation.x =
@@ -1056,7 +1060,9 @@ export function makeBug(data, wild = false) {
       root.rotation.z =
         state.hp === 0 ? 1.32 : hit * 0.18 + weave + (flyer && !still ? 0.12 * open * sin(t * 2.12) : 0);
       head.rotation.x = dip + (asleep ? 0.4 : braced ? 0.23 : strike * 0.17 - wind * 0.1);
-      head.rotation.y = turn * (mantis ? 0.51 : 0.27) - root.rotation.y;
+      if (alert) head.rotation.x -= 0.19;
+      if (lured) head.rotation.x += 0.21 + (still ? 0 : 0.087 * sin(t * 5.4));
+      head.rotation.y = turn * (mantis ? 0.51 : lured ? 0.11 : 0.27) - root.rotation.y;
       head.rotation.z = turn * 0.11;
       const blink = still ? 1 : 1 - 0.91 * max(0, 1 - Math.abs((t % 4.7) - 1.4) * 8);
       for (const eye of eyes) eye.scale.y = asleep ? 0.096 : blink;
@@ -1066,7 +1072,7 @@ export function makeBug(data, wild = false) {
       for (const { bone, s } of feelers) {
         const flick = still ? 0 : sin(t * 7.3 + s) * (0.065 + 0.14 * max(0, sin(t * 1.8 + s)));
         bone.rotation.y = s * (asleep ? -0.32 : wind * 0.23 + flick);
-        bone.rotation.x = asleep ? 0.37 : flick * 0.63 - dip;
+        bone.rotation.x = asleep ? 0.37 : flick * (lured ? 1.39 : 0.63) - dip - (alert ? 0.31 : 0);
       }
       flight = (flight + dt * cadence * (1 + 0.24 * move + 0.44 * wind)) % (2 * PI);
       for (const { bone, s, lag = 0, folded, fork } of wings) {
@@ -1085,7 +1091,7 @@ export function makeBug(data, wild = false) {
       }
       for (const { bone, s } of jaws) {
         const chew = still ? 0 : grazing ? 0.21 * sin(t * 12) : 0.046 * sin(t * 3 + s);
-        bone.rotation.y = s * (wind * 0.5 - strike * 0.37 + chew - (braced ? 0.23 : 0));
+        bone.rotation.y = s * (wind * 0.5 - strike * 0.37 + chew - (braced ? 0.23 : 0) + (defending ? 0.29 : 0));
         bone.rotation.x = clawed ? -wind * 0.42 + strike * 0.27 - (braced ? 0.58 : 0) : 0.58 * chew;
       }
       if (swimmer) swimPhase = (swimPhase + dt * (3.7 + move * 1.6)) % (2 * PI);
@@ -1117,7 +1123,7 @@ export function makeBug(data, wild = false) {
           leg,
           reach * stride * move + push + lunge * 0.56,
           lift + hop * (leg.long ? 0.65 : 1.13),
-          (braced ? 0.08 : 0) + lift * 0.28
+          (braced || defending ? 0.08 : 0) + lift * 0.28
         );
       }
       mesh.material.emissive.setRGB(
@@ -1183,11 +1189,13 @@ export function makeMiner(id) {
   let phase = 0,
     activity = 0,
     sprint = 0,
+    sneak = 0,
     dip = 0;
   return {
     mesh,
     height: 2,
     radius: 0.6,
+    pack,
     // Add the arrival pose after the neutral stance. Opposing ankle rotations
     // keep the boots level as the weight comes down on bent knees.
     land(brace, crouch, look) {
@@ -1210,31 +1218,42 @@ export function makeMiner(id) {
       // a neutral planted pose even when the last packet was halfway through a step.
       const ease = 1 - Math.exp(-15 * dt);
       activity += (min(1, speed / 2.3) - activity) * ease;
-      sprint += ((state.running ? 1 : 0) - sprint) * ease;
+      sprint += ((state.running && !state.sneaking ? 1 : 0) - sprint) * ease;
+      sneak += ((state.sneaking ? 1 : 0) - sneak) * (reduced ? 1 : ease);
       dip += ((state.dodge > 0 ? 1 : 0) - dip) * ease;
       const wade = min(1, depth / 0.62);
-      phase = (phase + dt * min(15.6, (speed * PI) / stepLength({ depth, running: state.running }))) % (2 * PI);
+      // Keep the helmet up in a ford. A dodge takes over the leg bend.
+      const crouch = sneak * (1 - dip) * (1 - wade * 0.31);
+      const step = stepLength({ depth, running: state.running, sneaking: state.sneaking });
+      phase = (phase + dt * min(15.6, (speed * PI) / step)) % (2 * PI);
       const stride = activity * (1 - 0.62 * dip);
-      const twist = cos(phase) * stride;
-      const strideLength = 0.292 + 0.096 * sprint - 0.087 * wade;
-      const drop = stride * (0.019 + strideLength * strideLength * 0.76 * cos(phase) ** 2) + dip * 0.19;
+      const twist = cos(phase) * stride * (1 - 0.44 * sneak);
+      const strideLength = 0.292 + 0.096 * sprint - 0.087 * wade - 0.064 * sneak;
+      const bob = stride * (0.019 + strideLength * strideLength * 0.76 * cos(phase) ** 2);
+      const drop = bob * (1 - 0.62 * sneak) + dip * 0.19 + 0.222 * crouch;
       const breath = reduced ? 0 : 0.008 * sin(t * 2.62);
       root.position.y = 0.906 - drop;
       root.position.x = (reduced ? 0 : 0.037) * sin(phase) * stride;
       root.rotation.y = -0.135 * twist;
       torso.position.y = 0.03 + breath;
       torso.rotation.x =
-        0.055 * activity + 0.24 * sprint + 0.64 * dip + 0.22 * slope * activity + (state.partner?.hp === 0 ? 0.1 : 0);
+        0.055 * activity +
+        0.24 * sprint +
+        0.64 * dip +
+        0.22 * slope * activity +
+        0.47 * crouch +
+        (state.partner?.hp === 0 ? 0.1 : 0);
       torso.rotation.z = reduced ? 0 : -0.051 * stride * sin(phase);
       torso.rotation.y = 0.29 * twist;
-      pack.position.y = 0.38 + (reduced ? 0 : 0.028 * sin(phase * 2 - 0.8) * stride);
+      pack.position.y = 0.38 + (reduced ? 0 : 0.028 * sin(phase * 2 - 0.8) * stride * (1 - 0.75 * sneak));
       neck.rotation.x = -torso.rotation.x * 0.81;
       neck.rotation.y = -0.14 * twist + (reduced ? 0 : 0.12 * (1 - activity) * sin(t * 1.7));
       for (const { s, hip, knee, ankle, arm, elbow } of limbs) {
         const a = phase + (s < 0 ? PI : 0);
         const swing = max(0, -sin(a));
-        const fore = stride * strideLength * cos(a) - 0.12 * sprint * swing;
-        const lift = stride * (0.115 + 0.19 * sprint + 0.17 * wade) * swing;
+        // Stagger the boots at rest and roll the leading foot down gently.
+        const fore = stride * strideLength * cos(a) - 0.12 * sprint * swing + 0.107 * s * crouch * (1 - activity);
+        const lift = stride * (0.115 + 0.19 * sprint + 0.17 * wade - 0.049 * crouch) * swing;
         // Two-link leg solve. The boot levels out on contact, rolls off the
         // toe, then clears the river surface or rising ground on the return.
         const down = max(0.25, 0.709 - drop - lift - fore * slope);
@@ -1243,10 +1262,14 @@ export function makeMiner(id) {
         const thigh = -Math.atan2(fore, down) - Math.atan2(0.33 * sin(bend), 0.38 + 0.33 * cos(bend));
         hip.rotation.x = thigh;
         knee.rotation.x = bend;
-        ankle.rotation.x = -thigh - bend + swing * stride * (0.38 + 0.57 * sprint) - Math.atan(slope);
-        arm.rotation.x = cos(a) * stride * (0.48 + 0.28 * sprint) + 0.16 * sprint - 0.31 * dip;
-        arm.rotation.z = s * (0.053 + 0.17 * wade * activity + 0.2 * dip);
-        elbow.rotation.x = -0.09 * activity - 0.64 * sprint - 0.32 * dip - 0.12 * stride * cos(a);
+        ankle.rotation.x = -thigh - bend + swing * stride * (0.38 + 0.57 * sprint - 0.24 * sneak) - Math.atan(slope);
+        arm.rotation.x =
+          cos(a) * stride * (0.48 + 0.28 * sprint - 0.23 * sneak) +
+          0.16 * sprint -
+          0.31 * dip -
+          (0.49 + 0.16 * s) * crouch;
+        arm.rotation.z = s * (0.053 + 0.17 * wade * activity + 0.2 * dip + 0.22 * crouch);
+        elbow.rotation.x = -0.09 * activity - 0.64 * sprint - 0.32 * dip - 0.12 * stride * cos(a) - 0.44 * crouch;
       }
       mesh.material.emissive.setRGB(min(0.6, (state.hurt || 0) * 3), 0, 0);
     },

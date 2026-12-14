@@ -480,6 +480,30 @@ test('playtesting leaves old fossils, refunds and the shortcut clock alone until
   assert.equal((await miner.office()).shortcut, true);
 });
 
+test('a restart keeps field notes and the original bait expiry without replaying a partial study', async t => {
+  const a = await setup(t), miner = await a.login('Fern'), socket = await miner.join();
+  await socket.read();
+  const p = a.world.players[miner.id], h = a.world.profile(p);
+  Object.assign(p, { x: 100, z: 0, safe: false });
+  h.notes = { arthropleura: ['feed', 'strike'] };
+  h.lead = 'euphoberia';
+  p.items.wood = p.items.resin = 1;
+  socket.send({ act: 'bait', kind: 'pollen' });
+  const { lure } = await socket.read(s => s.lure);
+  await socket.disconnect();
+  const checkpoint = structuredClone(a.world.doc);
+  checkpoint.runs[miner.id].observation = { id: 'arthropleura-0', behavior: 'sleep', ticks: 39 };
+  a.clock.now += 30000;
+  await a.restart(checkpoint);
+  const back = await miner.join(), s = await back.read();
+  assert.deepEqual(s.home.notes, h.notes);
+  assert.equal(s.home.lead, h.lead);
+  assert.equal(s.observation, null);
+  assert.deepEqual(s.lure, lure);
+  assert.equal(s.lure.until - s.time, 30);
+  assert.equal(s.items.wood + s.items.resin, 0);
+});
+
 test('an unreadable world stays sealed on public launch and preserves its save and pending refunds', async t => {
   const env = {}, a = await setup(t, env), miner = await a.login('Art');
   assert.equal((await miner.office()).locked, true);
@@ -493,6 +517,9 @@ test('an unreadable world stays sealed on public launch and preserves its save a
     { version: 2, profiles: {} },
     { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
     { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
+    { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: ['feed', 'feed'] } } } },
+    { ...base, profiles: { [miner.id]: { ...home(), notes: { isotelus: 'sleep' } } } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, lure: { kind: 'bait', bait: 'unknown' } } } },
     { ...base, wilds: [{ id: 'unknown-0', species: 'unknown' }] },
     { ...base, runs: { [miner.id]: trip } },
     { ...base, profiles, runs: { [miner.id]: { ...trip, haul: [{ species: 'unknown' }] } } },

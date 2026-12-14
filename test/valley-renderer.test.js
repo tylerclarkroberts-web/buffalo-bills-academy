@@ -210,6 +210,77 @@ test('camp kit and nearby scenery stay finite across biomes and release discarde
   disposeTree(scene);
 });
 
+test('trail clues and bait have eight reusable shapes and point along the game bearing on hills', () => {
+  const scene = new THREE.Scene();
+  const camp = makeCamp(scene);
+  const me = { x: 176, z: -221 };
+  const nodes = [
+    ...['prints', 'molt', 'feeding', 'nest', 'brush'].map((clue) => ({ kind: 'sign', clue })),
+    ...['pollen', 'sap', 'brine'].map((bait) => ({ kind: 'bait', bait })),
+  ].map((node, i) => ({ ...node, id: i, x: me.x + i, z: me.z, yaw: i * 0.57 }));
+  const draw = (nodes) => {
+    camp.update({ nodes, plots: [] }, me, null, 2);
+    return scene.children.filter((obj) => obj.isMesh);
+  };
+  const objects = draw(nodes);
+  assert.equal(objects.length, nodes.length);
+  const forms = new Set();
+  for (const [i, obj] of objects.entries()) {
+    const { position, color } = obj.geometry.attributes;
+    assert.ok(position.count > 0 && position.count < 3000);
+    assert.ok(position.array.every(Number.isFinite) && color.array.every(Number.isFinite));
+    forms.add(hash(position));
+    if (nodes[i].kind === 'sign') {
+      const direction = obj.getWorldDirection(new THREE.Vector3());
+      direction.y = 0;
+      const { yaw } = nodes[i];
+      assert.ok(direction.normalize().distanceTo(new THREE.Vector3(Math.sin(yaw), 0, -Math.cos(yaw))) < 1e-6);
+    }
+  }
+  assert.equal(forms.size, nodes.length);
+  const first = objects[0].geometry;
+  const [same] = draw([{ ...nodes[0], yaw: Math.PI / 2 }]);
+  assert.equal(same.geometry, first);
+  assert.ok(same.getWorldDirection(new THREE.Vector3()).x > 0.7);
+  assert.equal(draw([]).length, 0);
+  let freed = 0;
+  for (const { geometry } of objects) geometry.addEventListener('dispose', () => freed++);
+  camp.dispose();
+  assert.equal(freed, nodes.length);
+  disposeTree(scene);
+});
+
+test('sneaking lowers the pack and bends the knees without sinking the boots, even in shallows', () => {
+  for (const reduced of [false, true])
+    for (const depth of [0, 0.6]) {
+      const rig = makeMiner('Ada');
+      const feet = rig.mesh.skeleton.bones.filter((b) => b.userData.pivot.y === 0.15);
+      const position = (b) => b.getWorldPosition(new THREE.Vector3());
+      function pose(i, sneaking, speed = 0) {
+        rig.pose(i / 60, 1 / 60, speed, { hp: 100, sneaking }, reduced, 0, depth);
+        rig.mesh.updateMatrixWorld();
+        return position(rig.pack);
+      }
+      const high = pose(0, false);
+      for (let i = 1; i <= 45; i++) pose(i, true);
+      const low = pose(46, true);
+      assert.ok(high.y - low.y > 0.075);
+      assert.ok(low.z - high.z > 0.1);
+      assert.ok(feet.every((f) => f.parent.rotation.x > 0.95));
+      if (reduced) assert.deepEqual(low, pose(180, true));
+      let lift = 0;
+      for (let i = 0; i < 90; i++) {
+        pose(i + 181, true, 2.3);
+        const heights = feet.map((f) => position(f).y);
+        const planted = Math.min(...heights);
+        assert.ok(planted > 0.11 && planted < 0.18);
+        lift = Math.max(lift, ...heights);
+      }
+      assert.ok(lift > (depth ? 0.32 : 0.19));
+      disposeTree(rig.mesh);
+    }
+});
+
 test('walking, running and wading articulate the boots and arms through a full cycle', () => {
   for (const [speed, running, depth] of [
     [4.8, false, 0],
@@ -268,10 +339,30 @@ test('arrival lands each traveler separately and hands back the unmodified camp 
   }
 });
 
+test('alert, stalking, defensive and lured poses stay distinct without ambient motion', () => {
+  const rig = makeBug({ species: 'pulmonoscorpius' }, true);
+  const body = rig.mesh.skeleton.bones[0];
+  const shapes = new Set();
+  function pose(behavior) {
+    rig.pose(1, 1 / 60, 0, { hp: 80, behavior }, true);
+    rig.mesh.updateMatrixWorld();
+    rig.mesh.skeleton.update();
+    shapes.add(hash({ array: rig.mesh.skeleton.boneMatrices }));
+    return body.position.y;
+  }
+  const idle = pose(null);
+  assert.equal(pose('alert'), idle);
+  assert.ok(pose('stalk') < idle);
+  assert.ok(pose('defend') < idle);
+  pose('lured');
+  assert.equal(shapes.size, 5);
+  disposeTree(rig.mesh);
+});
+
 test('all wild rigs can feed, sleep, flee, and move without invalid poses', () => {
   for (const id of Object.keys(species)) {
     const rig = makeBug({ species: id, id: id + '-1' }, true);
-    for (const behavior of ['graze', 'feed', 'sleep', 'flee', null]) {
+    for (const behavior of ['graze', 'feed', 'sleep', 'flee', 'stalk', 'alert', 'lured', 'defend', null]) {
       rig.pose(4, 0.07, 1.7, { behavior, hp: 20 }, false);
       rig.mesh.updateMatrixWorld();
       rig.mesh.skeleton.update();

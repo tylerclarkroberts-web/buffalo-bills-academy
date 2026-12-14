@@ -125,6 +125,7 @@
   border-radius: 5px;
   padding: 4px;
 }
+.ev button[aria-pressed='true'] kbd,
 .ev-bright kbd {
   color: inherit;
   border-color: #20261465;
@@ -713,6 +714,7 @@
 }
 
 .ev .ev-guide {
+  white-space: normal;
   position: absolute;
   top: calc(max(var(--pad), env(safe-area-inset-top)) + clamp(108px, 9vw, 130px));
   left: max(var(--pad), env(safe-area-inset-left));
@@ -773,6 +775,16 @@
 .ev-entry b {
   color: var(--brass);
 }
+.ev-notes span {
+  display: block;
+  color: #85efc8;
+}
+.ev-bait > div:first-child {
+  flex-basis: 210px;
+}
+.ev-bait small {
+  overflow-wrap: anywhere;
+}
 .ev-entry button {
   min-height: 42px;
 }
@@ -791,12 +803,27 @@
 }
 @media (max-width: 680px) {
   .ev .ev-guide {
-    top: 220px;
+    top: 230px;
     max-width: 43%;
     font-size: 12px;
   }
 }
+/* Keep the sight line from the crouched miner to a feeding animal clear. */
+@media (max-width: 680px) and (min-height: 521px) {
+  .ev .ev-guide.ev-side {
+    top: max(230px, 46%);
+    max-width: 37%;
+  }
+}
 @media (max-height: 520px) {
+  .ev .ev-watching {
+    top: calc(max(var(--pad), env(safe-area-inset-top)) + 54px);
+    width: min(32vw, 225px);
+    right: max(var(--pad), env(safe-area-inset-right));
+    left: auto;
+    transform: none;
+    padding: 5px 8px;
+  }
   .ev .ev-guide {
     top: 100px;
     left: calc(max(var(--pad), env(safe-area-inset-left)) + 151px);

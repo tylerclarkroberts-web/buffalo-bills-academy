@@ -232,7 +232,7 @@ async function play(width, height) {
       });
       world.spawn(w);
       Object.assign(p(), { x: -14, z: -73, hp: 100, vx: 0, vz: 0 });
-      await sleep(420);
+      await page.waitForSelector('[data-act=main]:enabled:has-text("Engage")');
       await page.keyboard.press('e');
       await until(() => p()?.hunt === w.id, 'reclaim boot');
       await page.keyboard.press('q');
@@ -289,7 +289,7 @@ async function play(width, height) {
     await page.waitForSelector('[data-act=guide]:has-text("Timecard")');
     await click('[data-act=journal]');
     await click('[data-pin=mazothairos]');
-    await page.waitForSelector('[data-act=guide]:has-text("Trail sign")');
+    await page.waitForSelector('[data-act=guide]:has-text("Footprints")');
     await click('[data-act=guide]');
     const sign = world.snapshot(p()).guide;
     assert.equal(sign.area, 4);
@@ -299,6 +299,52 @@ async function play(width, height) {
     await shot('trail');
     await click('[data-act=main]');
     await until(() => world.profile(p()).trails.mazothairos === 1, 'first trail sign');
+
+    // Use dry ground away from spawns so a wild strike can't dismiss the bait kit.
+    Object.assign(p(), { x: 0, z: 94, vx: 0, vz: 0, dodge: 0 });
+    Object.assign(p().partner, { x: 1, z: 94 });
+    assert.ok(!p().safe && p().partner.hp > 0 && !p().sneaking);
+    if (phone) await click('[data-act=sneak]');
+    else await page.keyboard.press('h');
+    await until(() => p()?.sneaking === true, 'sneak in the field');
+
+    const openBait = async () => {
+      if (phone) await click('[data-act=bait]');
+      else await page.keyboard.press('l');
+      await page.waitForSelector('[data-bait=sap]');
+    };
+    const recipes = ['sap', 'pollen', 'brine'];
+    await openBait();
+    assert.equal(await page.locator('[data-bait]').count(), recipes.length);
+    for (const bait of recipes) {
+      assert.ok(await page.locator('[data-bait=' + bait + ']').isDisabled(), bait + ' needs field materials');
+    }
+    if (phone) await click('[aria-label="Close"]');
+    else await page.keyboard.press('Escape');
+    await page.waitForSelector('.ev-overlay', { state: 'detached' });
+
+    Object.assign(p().items, { wood: 2, resin: 2, scrap: 2, stone: 2 });
+    await openBait();
+    for (const bait of recipes) await page.waitForSelector('[data-bait=' + bait + ']:enabled');
+    await shot('bait');
+    await click('[data-bait=sap]');
+    await until(() => p()?.lure?.bait === 'sap' && p().lure.until > world.t, 'active sap bait');
+    assert.deepEqual(p().items, { wood: 1, resin: 2, scrap: 1, stone: 2 });
+    await page.waitForSelector('.ev-overlay', { state: 'detached' });
+    await page.waitForSelector('.ev-toast:has-text("Bait set")');
+    await shot('bait-field');
+
+    // Stage a nest on the open road and step back along the camera bearing.
+    // The live animal has to follow the scent and feed before a study can finish.
+    const guest = world.wilds.find((a) => a.id === 'arthropleura-5');
+    world.spawn(guest);
+    Object.assign(guest, { x: 8, z: 94, home: { x: 8, z: 94 } });
+    Object.assign(p(), { x: -10 * Math.sin(p().yaw), z: 94 + 10 * Math.cos(p().yaw) });
+    await page.waitForSelector('.ev-target:has-text("Studying")', { timeout: 12000 });
+    await shot('study');
+    await until(() => world.profile(p()).notes?.arthropleura?.includes('feed'), 'study at bait');
+    world.spawn(guest);
+
     Object.assign(p(), { x: 0, z: 8 });
     await until(() => p().safe, 'home with research');
     await click('[data-act=journal]');

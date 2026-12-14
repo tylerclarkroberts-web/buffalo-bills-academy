@@ -8,12 +8,14 @@ import {
   price,
   requestedTag,
   censusReward,
+  leadReward,
+  clues,
   nextWindow,
   signsNeeded,
   surveyReward,
   requirement,
 } from '../server/valley/research.js';
-import { evidence, fileReports, nextSign, survey } from '../server/valley/fieldwork.js';
+import { evidence, fileReports, nextSign, survey, record } from '../server/valley/fieldwork.js';
 import { region, blocked, inCamp } from '../server/valley/land.js';
 
 function fixture() {
@@ -53,28 +55,28 @@ test('charge counts actual field travel or battle, never camp, tiny loops, a dow
   tick(60, () => (p.x += 4));
   assert.equal(p.charge, 0);
   p.partner.hp = 20;
-  tick(12, () => (p.x += 4));
+  tick(36, () => (p.x += 4));
   assert.equal(p.charge, 1);
   evidence(p);
-  tick(12 * 12, () => (p.x -= 4));
-  assert.equal(p.charge, 25);
+  tick(4 * 36, () => (p.x -= 4));
+  assert.equal(p.charge, 9);
   p.speed = 0;
   p.hunt = 'bug';
   tick(60);
-  assert.equal(p.charge, 25);
+  assert.equal(p.charge, 9);
   p.partner.attack = 0.2;
-  tick(12);
-  assert.equal(p.charge, 26);
+  tick(36);
+  assert.equal(p.charge, 10);
 });
 
 test('disconnected miners earn no charge during exposure', () => {
   const { w, p, step } = fixture();
   Object.assign(p, { x: -14, z: -80, safe: false });
-  p.survey = { x: 30, z: -80, seconds: 11 };
+  p.survey = { x: 30, z: -80, seconds: 35 };
   w.disconnect(p.id);
   step(420);
   assert.equal(p.charge || 0, 0);
-  assert.equal(p.survey.seconds, 11);
+  assert.equal(p.survey.seconds, 35);
 });
 
 test('a region needs a real banked sample, a tag and a timecard, paid just once across trips', () => {
@@ -149,18 +151,32 @@ test('the county census advances on a live tag only and points to a different re
   h.book.push('darwinylus');
   const id = requestedTag(h);
   const guide = w.snapshot(p).guide;
-  assert.equal(guide.species, id);
-  const a = w.wilds.find((a) => a.x === guide.x && a.z === guide.z);
+  assert.equal(guide.speciesId, id);
+  assert.equal(guide.census, true);
+  const a = w.wilds.find((a) => a.species === id);
+  const study = () => w.action(p, { act: 'use', id: guide.id });
+  study();
+  assert.equal(h.lead, undefined);
+  Object.assign(p, { x: guide.x, z: guide.z, safe: false });
+  a.owner = 'other';
+  study();
+  assert.equal(h.lead, undefined, 'a claimed lead has gone cold');
+  a.owner = null;
+  study();
+  study();
+  assert.equal(h.lead, id);
+  assert.equal(w.snapshot(p).guide.species, id);
+  assert.equal(p.charge, leadReward);
   const tag = () => {
     Object.assign(p, { x: a.x, z: a.z, safe: false, hunt: a.id });
     Object.assign(a, { ready: 4, window: 4.8, owner: p.id });
     w.action(p, { act: 'tag', id: a.id });
   };
   tag();
-  assert.equal(p.charge, 8 + censusReward);
+  assert.equal(p.charge, 8 + censusReward + leadReward);
   assert.notEqual(species[requestedTag(h)].area, species[id].area);
   tag();
-  assert.equal(p.charge, 8 + censusReward);
+  assert.equal(p.charge, 8 + censusReward + leadReward);
   const cycle = Array.from({ length: 13 }, (_, census) => requestedTag({ ...h, census }));
   assert.deepEqual(new Set(cycle), new Set(Object.keys(species).filter((key) => species[key].rank === 0)));
 });
@@ -172,6 +188,8 @@ test('every personal trail stays in its walkable habitat and every weather windo
     for (let i = 0; i < signsNeeded(a.id); i++) {
       const sign = nextSign(h);
       const { x, z } = sign;
+      assert.ok(Object.hasOwn(clues, sign.clue));
+      assert.ok(Number.isFinite(sign.yaw));
       assert.equal(region(x, z), a.area, a.id);
       assert.ok(!blocked(x, z) && !inCamp(sign));
       positions.add(x + ',' + z);
@@ -190,12 +208,14 @@ test('every personal trail stays in its walkable habitat and every weather windo
 
 // Timing model, not a human playtest. The same charge functions run at one
 // sample/sec. Model 70% useful movement, a gathering stop every two minutes,
-// one census tag every five minutes and three completed regional reports.
+// one tracked tag every five minutes, occasional successful observations
+// and three completed regional reports.
 test('active first session takes roughly two hours, then ordinary jars are cheaper without a daily reset', (t) => {
   const h = home();
   const p = { x: -180, z: -190, partner: { hp: 100 }, haul: [], charge: 0 };
   const id = 'hallucinochrysa';
-  let seconds = 0;
+  let seconds = 0,
+    travel = 0;
   for (; seconds < 14400 && requirement(h, p, id); seconds++) {
     p.speed = seconds % 60 < 42 ? 4 : 0;
     // Back and forth along a long survey transect.
@@ -207,13 +227,15 @@ test('active first session takes roughly two hours, then ordinary jars are cheap
       const target = requestedTag(h);
       const bug = target || [id, 'isotelus', 'chimerarachne'][seconds / 300];
       const area = species[bug].area;
+      if (seconds % 900 === 0) record(p, h, bug, 'feed');
+      if (seconds % 900 === 300) record(p, h, bug, 'strike');
       if (!h.tagged.includes(bug)) {
         h.tagged.push(bug);
         evidence(p, 8);
       }
       if (target) {
         h.census = (h.census || 0) + 1;
-        evidence(p, censusReward);
+        evidence(p, censusReward + leadReward);
       }
       if (h.cards.length < 3 && !h.cards.includes(area)) {
         h.cards.push(area);
@@ -223,8 +245,12 @@ test('active first session takes roughly two hours, then ordinary jars are cheap
         fileReports(h, p);
       }
     }
+    const before = p.charge;
     survey(p);
+    travel += p.charge - before;
   }
+  assert.ok(travel / firstJar < 0.35);
+  t.diagnostic('Travel supplied ' + Math.round((100 * travel) / firstJar) + '% of charge');
   t.diagnostic('First jar ready in ' + (seconds / 60).toFixed(1) + ' simulated minutes');
   assert.ok(seconds >= 95 * 60 && seconds <= 140 * 60);
   assert.equal(price(h, id), firstJar);
