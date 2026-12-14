@@ -120,18 +120,50 @@ export const powers = {
   amber: ['Seal', 'Extend an opening.'],
   stone: ['Fortify', 'Block the counterattack.'],
 };
+const cycle = ['clear', 'rain', 'mist', 'clear', 'storm', 'rift', 'ash', 'mist'];
+const events = ['', 'Migration', '', '', 'Eclipse flood', 'Time fracture', 'Ashfall', ''];
+const smooth = (x) => {
+  const f = Math.min(1, Math.max(0, x));
+  return f * f * (3 - 2 * f);
+};
+
+// A whole valley day lasts 40 minutes. All weather, including the timing
+// of individual lightning forks, is reconstructible on a late join.
 export function conditions(seconds) {
-  const day = (seconds % 2400) / 2400;
-  const cycle = ['clear', 'rain', 'mist', 'clear', 'storm', 'rift', 'clear', 'mist'];
-  const i = Math.floor(seconds / 300) % cycle.length;
-  const event = ['', 'Migration', '', '', 'Eclipse flood', 'Time fracture', '', ''][i];
+  const local = seconds % 2400;
+  const day = local / 2400;
+  const i = Math.floor(local / 300);
+  const elapsed = local % 300;
+  const front = (start) => smooth((local - start + 42) / 65) * smooth((start + 310 - local) / 44);
+  const gale = 0.64 * front(300) + front(1200);
+  const volcanic = front(1800);
+  const storm = i === 4;
+  const surge = storm ? smooth((elapsed - 12) / 65) * smooth((150 - elapsed) / 45) : 0;
+  // A storm surge interrupts the ebb. The following drawdown leaves a
+  // short, unusually wide shelf exposed before the regular tide returns.
+  const low = storm ? elapsed >= 150 : i % 2 === 0;
+  const sea = storm
+    ? surge * 1.04 - 0.98 * Math.sin((Math.PI * Math.max(0, elapsed - 150)) / 150) ** 2
+    : (low ? -0.62 : i === 1 ? 0.74 : 0.56) * Math.sin((Math.PI * elapsed) / 300) ** 2;
+  const interval = storm ? 12 : i === 6 ? 18 : 30;
+  const bolt = Math.floor(elapsed / interval);
+  const strike = bolt * interval + 2 + ((bolt * 37 + i) % (interval - 4));
+  const age = elapsed - strike;
+  const thunder = (storm || i === 1 || i === 6) && age >= 0 && age < 1.3 ? Math.floor(seconds - elapsed) + strike : 0;
   return {
     day,
-    event,
+    event: events[i],
     weather: cycle[i],
     next: cycle[(i + 1) % cycle.length],
-    low: seconds % 600 < 300,
+    low,
     night: day < 0.22 || day > 0.78,
+    gale,
+    volcanic,
+    surge,
+    sea,
+    thunder,
+    flash: thunder ? (1 - age / 1.3) ** 2 : 0,
+    warning: elapsed >= 255 && ['rain', 'storm', 'ash'].includes(cycle[i + 1]) ? cycle[i + 1] : '',
   };
 }
 export function available(id, c) {

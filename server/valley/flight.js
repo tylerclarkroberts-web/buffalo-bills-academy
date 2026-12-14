@@ -1,6 +1,6 @@
 // Patrol and elevation are simulated once, so everyone sees the same dive.
 // Height is in metres above the ground or water, independent of rig scale.
-import { blocked, deepWater, distance, height, inCamp } from './land.js';
+import { blocked, deepWater, distance, surface, inCamp } from './land.js';
 import { BY_ID } from '../engine/creatures.js';
 
 const profiles = {
@@ -25,30 +25,30 @@ export function flyingPet(b) {
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const turn = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
-const floorAt = (a) => Math.max(0, height(a.x, a.z));
-const above = (a) => floorAt(a) + (a.altitude || 0);
+const floorAt = (a, sea) => surface(a.x, a.z, sea);
+const above = (a, sea) => floorAt(a, sea) + (a.altitude || 0);
 
 // Preserve normal ground reach on slopes. An overhead pass by itself
 // can never count as a hit by the partner standing under it.
-export function withinReach(a, b) {
+export function withinReach(a, b, sea) {
   const gap = distance(a, b);
   if (gap > 2.85) return false;
   if (!a.altitude && !b.altitude) return true;
-  const vertical = Math.abs(above(a) - above(b));
+  const vertical = Math.abs(above(a, sea) - above(b, sea));
   return vertical <= 1.85 && Math.hypot(gap, vertical) <= 2.85;
 }
 
 // Bank into a turn rather than pivoting on the spot. Insects can cross
 // channels, but their landing spots and melee encounters need solid footing.
-export function patrol(w, t, dt, profile, migration) {
-  const overWater = deepWater(w.x, w.z);
+export function patrol(w, t, dt, profile, migration, sea) {
+  const overWater = deepWater(w.x, w.z, sea);
   if (!w.dest || (!overWater && (t >= w.wanderAt || distance(w, w.dest) < 2.3))) {
     w.dest = w.home;
     for (let i = 0; i < 9; i++) {
       const a = w.yaw + (Math.random() - 0.5) * (i < 4 ? 2.4 : 6.28);
       const radius = (migration ? 20 : 8) + Math.random() * 12;
       const spot = { x: w.home.x + radius * Math.sin(a), z: w.home.z - radius * Math.cos(a) };
-      if (distance(w, spot) >= 7 && !blocked(spot.x, spot.z) && !inCamp(spot)) {
+      if (distance(w, spot) >= 7 && !blocked(spot.x, spot.z, false, sea) && !inCamp(spot)) {
         w.dest = spot;
         break;
       }
@@ -67,7 +67,7 @@ export function patrol(w, t, dt, profile, migration) {
     const a = yaw + offset;
     const x = w.x + Math.sin(a) * step,
       z = w.z - Math.cos(a) * step;
-    if (inCamp({ x, z }) || blocked(x, z, true) || (deepWater(x, z) && w.altitude < 1.1)) continue;
+    if (inCamp({ x, z }) || blocked(x, z, true) || (deepWater(x, z, sea) && w.altitude < 1.1)) continue;
     if (distance(w.home, { x, z }) > 32 && distance(w.home, { x, z }) >= distance(w, w.home)) continue;
     w.x = x;
     w.z = z;
@@ -79,18 +79,18 @@ export function patrol(w, t, dt, profile, migration) {
 
 function lift(a, desired, dt, previous, rate) {
   const last = previous.y;
-  const floor = floorAt(a);
+  const floor = floorAt(a, previous.sea);
   const delta = floor + desired - last;
   const y = last + clamp(delta, -dt * rate, dt * rate);
   a.altitude = Math.abs(delta) <= dt * rate ? desired : clamp(y - floor, 0, 8);
-  a.climb = clamp((above(a) - last) / dt, -rate, rate);
+  a.climb = clamp((above(a, previous.sea) - last) / dt, -rate, rate);
   const roll = clamp((turn(a.yaw - previous.yaw) / dt) * 0.29, -0.65, 0.65);
   a.bank = (a.bank || 0) + (roll - (a.bank || 0)) * (1 - Math.exp(-dt * 6));
   if (a.altitude < 0.08) a.bank = 0;
 }
 
-export function beforeFlight(a) {
-  return { y: above(a), yaw: a.yaw };
+export function beforeFlight(a, sea) {
+  return { sea, y: above(a, sea), yaw: a.yaw };
 }
 
 export function wildFlight(w, t, dt, previous, profile) {
@@ -108,7 +108,7 @@ export function wildFlight(w, t, dt, previous, profile) {
     rate = 12;
   } else if (w.owner) {
     desired = 1.24 + 0.29 * Math.sin(phase * 2);
-  } else if (w.behavior === 'feed' || w.behavior === 'sleep') {
+  } else if (w.behavior === 'feed' || w.behavior === 'sleep' || w.behavior === 'shelter') {
     desired = 0;
   } else if (w.behavior === 'lured') {
     desired = Math.min(desired, Math.max(0.1, (w.foodDistance - 1.5) * 0.49));
@@ -128,7 +128,8 @@ export function partnerFlight(p, previous, target, t, dt) {
     return;
   }
   let desired = 1.18 + Math.min(1.1, p.speed * 0.13) + 0.21 * Math.sin(2.7 * t + p.slot);
-  if (target) desired = target.altitude > 0 ? clamp(above(target) - floorAt(b), 0, 7) : 0.48;
+  if (target)
+    desired = target.altitude > 0 ? clamp(above(target, previous.sea) - floorAt(b, previous.sea), 0, 7) : 0.48;
   else if (p.duel || b.swing || b.attack > 0) desired = 0.52;
   else if (p.sneaking || (p.safe && p.speed < 0.1)) desired = 0;
   lift(b, desired, dt, previous, 6.5);

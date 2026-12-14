@@ -43,6 +43,7 @@ export function soundscape() {
   let beat = 0,
     nextBeat = 0,
     nextBed = 0,
+    nextThunder = 0,
     nextWings = 0,
     nextCall = 0;
   let last,
@@ -74,7 +75,7 @@ export function soundscape() {
     ensemble = echo = null;
     last = null;
     stride = 0;
-    beat = nextBeat = nextBed = nextWings = nextCall = 0;
+    beat = nextBeat = nextBed = nextThunder = nextWings = nextCall = 0;
   }
   function connect() {
     if (!enabled || !ac || document.hidden || ac.state === 'closed') return false;
@@ -122,7 +123,7 @@ export function soundscape() {
     osc.start(at);
     osc.stop(at + length + 0.01);
   }
-  function noise(at, from, to, length, volume, pan = 0, attack = 0.006) {
+  function filteredNoise(at, from, to, length) {
     const src = ac.createBufferSource(),
       filter = ac.createBiquadFilter();
     src.buffer = grains;
@@ -130,9 +131,22 @@ export function soundscape() {
     filter.frequency.setValueAtTime(from, at);
     filter.frequency.exponentialRampToValueAtTime(to, at + length);
     src.connect(filter);
-    voice(filter, at, length, volume, attack, pan, false);
     src.start(at, vary(0, 0.4));
     src.stop(at + length + 0.01);
+    return filter;
+  }
+  function noise(at, from, to, length, volume, pan = 0, attack = 0.006) {
+    voice(filteredNoise(at, from, to, length), at, length, volume, attack, pan, false);
+  }
+  // Overlap swells to keep the wind and surf continuous between snapshots.
+  // Like the short effects, each voice ends on its own if the socket stalls.
+  function swell(at, from, to, volume, pan) {
+    const amp = ac.createGain();
+    amp.gain.setValueAtTime(0, at);
+    amp.gain.linearRampToValueAtTime(volume, at + 1.18);
+    amp.gain.linearRampToValueAtTime(0, at + 2.56);
+    filteredNoise(at, from, to, 2.56).connect(amp);
+    route(amp, pan, bus);
   }
   function bell(at, key, gain, pan = 0) {
     const f = hz(key);
@@ -402,16 +416,68 @@ export function soundscape() {
     }
   }
 
-  function outdoors(s, p) {
+  function thunder(s, now) {
+    // A flash belongs to the shared clock. Never replay a past strike when
+    // joining, returning to the tab or receiving a backlog of snapshots.
+    if (!s.thunder || !last || s.thunder <= last.thunder || now < nextThunder) return;
+    const gap = s.time - last.time;
+    if (!(gap > 0 && gap < 0.8)) return;
+    nextThunder = now + 3.6;
+    const at = now + vary(0.85, 1.25),
+      pan = vary(-0.62, 0.62),
+      power = s.hunt ? 0.55 : vary(0.8, 1) * (s.weather === 'rain' ? 0.72 : s.weather === 'ash' ? 0.43 : 1);
+    noise(at, 1430, 170, 0.64, 0.18 * power, pan, 0.024);
+    noise(at + 0.07, 342, 73, 2.41, 0.63 * power, pan, 0.12);
+    tone(at + 0.12, 74, 35, 1.78, 0.071 * power, 'triangle', pan, 0.16);
+    swell(at + 0.19, 164, 58, 0.39 * power, -pan);
+    swell(at + 1.38, 111, 63, 0.21 * power, pan * 0.4);
+  }
+
+  function eruption(s, p, now) {
+    const dx = 581 - p.x,
+      dz = -568 - p.z,
+      distance = Math.hypot(dx, dz),
+      near = 1 / (1 + (distance / 175) ** 2),
+      pan = (dx * Math.cos(p.yaw || 0) + dz * Math.sin(p.yaw || 0)) / Math.max(1, distance);
+    const volume = s.volcanic * (0.24 + near * 0.76);
+    swell(now, vary(109, 189), 54, 0.47 * volume, pan * 0.48);
+    if (Math.random() < 0.32) noise(now + 0.34, 277, 82, 2.43, 0.51 * volume, pan, 0.13);
+    // A faint hot-rock crackle only carries as far as the rim.
+    if (distance < 125) {
+      for (let i = 0; i < 4; i++)
+        noise(now + vary(0, 1.16), vary(1340, 3600), 380, vary(0.09, 0.27), 0.12 * volume, vary(-0.9, 0.9));
+    }
+  }
+
+  function outdoors(s, p, waterDepth) {
     const now = ac.currentTime;
-    const rain = s.weather === 'rain' || s.weather === 'storm';
+    const storm = s.weather === 'storm';
+    const gale = s.gale ?? (storm ? 1 : s.weather === 'rain' ? 0.64 : 0);
     const stream = p.depth > 0 || (!s.safe && p.z < 0 && p.x < 0);
+    thunder(s, now);
     if (now >= nextBed) {
-      nextBed = now + 1.24;
+      nextBed = now + vary(1.05, 1.27);
       noise(now, stream ? 1340 : 526, 244, 2.59, stream ? 0.081 : 0.053, 0.38, 0.91);
-      if (rain) {
-        noise(now, 3400, 2600, 2.54, 0.094, -0.36, 0.86);
-        noise(now + 0.38, 4900, 3480, 2.42, 0.064, 0.42, 0.89);
+      if (gale) swell(now, vary(319, 745), 148, 0.23 * gale, vary(-0.74, 0.74));
+      if (storm || s.weather === 'rain') {
+        swell(now, 3400, 2600, 0.094 * gale, -0.36);
+        swell(now + 0.38, 4900, 3480, 0.064 * gale, 0.42);
+      }
+      if (s.volcanic) eruption(s, p, now);
+      if (s.surge && !s.safe) {
+        // Sample the actual banks. High ground above the flood stays quiet.
+        let wet = p.depth > 0 ? 4 : 0;
+        if (waterDepth) {
+          for (let i = 0; i < 8; i++) {
+            const angle = i * Math.PI / 4;
+            if (waterDepth(p.x + 12 * Math.sin(angle), p.z + 12 * Math.cos(angle), s.sea) > 0) wet++;
+          }
+        }
+        if (wet) {
+          const surf = s.surge * Math.min(1, wet / 5);
+          swell(now, 740, 210, 0.19 * surf, -0.31);
+          swell(now + 0.5, 2040, 824, 0.11 * surf, 0.46);
+        }
       }
     }
     // A short, directional flutter on a close pass leaves room for the
@@ -445,7 +511,8 @@ export function soundscape() {
     if (now < nextCall) return;
     nextCall = now + vary(3.8, 8.2);
     const pan = vary(-0.8, 0.8);
-    if (s.weather === 'storm' || s.weather === 'rift') {
+    if (storm || s.weather === 'ash') return;
+    if (s.weather === 'rift') {
       noise(now, 243, 65, 2.29, 0.44, pan, 0.09);
       tone(now, 104, 41, 2.62, 0.11, 'triangle', pan);
     } else if (s.night) {
@@ -461,12 +528,12 @@ export function soundscape() {
 
   // React to confirmed contact, catches and banking. Holding a key against
   // a rock or repeatedly receiving the same state should never make noise.
-  function update(s, p) {
+  function update(s, p, waterDepth) {
     if (!connect()) return;
     const wild = s.wilds.find((w) => w.id === s.hunt);
     const warning = s.wilds.find((w) => w.wind > 0 && w.aim && Math.hypot(p.x - w.aim.x, p.z - w.aim.z) < 11);
     rhythm(s.hunt || p.duel || warning ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass');
-    outdoors(s, p);
+    outdoors(s, p, waterDepth);
     if (last) {
       const travel = Math.hypot(p.x - last.x, p.z - last.z);
       if (travel > 0.01 && travel < 4 && !p.dodge && !p.sneaking) {
@@ -490,6 +557,8 @@ export function soundscape() {
     }
     if (warning && warning.id !== last?.danger) cue('warning');
     last = {
+      time: s.time,
+      thunder: s.thunder ?? 0,
       x: p.x,
       z: p.z,
       hp: p.hp,

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, waterDepth } from '../../../server/valley/land.js';
+import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
 import {
   powers,
   species,
@@ -36,29 +36,80 @@ import {
 import { tip, baitFor, lureRadius } from '../../../server/valley/instinct.js';
 import { flightProfile } from '../../../server/valley/flight.js';
 
-// Survey the same bed the server uses once. The bright strips across dark
-// channels are genuine fords, including where two river systems overlap.
+// Precompute the tide heights at which each coastal cell floods and
+// becomes too deep. Round up to the next 3 cm so the chart errs on the
+// safe side at the water's edge without repainting on every snapshot.
 let survey;
-function waterMap() {
-  if (survey) return survey;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = LIMIT;
-  const ctx = canvas.getContext('2d');
-  const map = ctx.createImageData(LIMIT, LIMIT);
-  for (let z = 0; z < LIMIT; z++)
-    for (let x = 0; x < LIMIT; x++) {
-      const depth = waterDepth(2 * x - LIMIT, 2 * z - LIMIT);
-      if (depth <= 0) continue;
-      const i = (z * LIMIT + x) * 4,
-        ford = depth <= MAX_WADE;
-      map.data[i] = ford ? 119 : 11;
-      map.data[i + 1] = ford ? 210 : 52;
-      map.data[i + 2] = ford ? 234 : 106;
-      map.data[i + 3] = 255;
-    }
+function waterMap(sea = 0) {
+  if (!survey) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = LIMIT;
+    const ctx = canvas.getContext('2d');
+    const map = ctx.createImageData(LIMIT, LIMIT);
+    const cells = [];
+    for (let j = 0; j < LIMIT; j++)
+      for (let i = 0; i < LIMIT; i++) {
+        const x = 2 * i - LIMIT,
+          z = 2 * j - LIMIT;
+        const y = height(x, z);
+        if (y < 1.05) {
+          const scale = tidalScale(x, z);
+          cells.push(4 * (j * LIMIT + i), y / scale, (y + MAX_WADE) / scale);
+        }
+      }
+    survey = { ctx, map, cells: Float32Array.from(cells) };
+  }
+  const level = Math.ceil(sea * 32) / 32;
+  if (level === survey.level) return survey.url;
+  const { ctx, map, cells } = survey;
+  for (let j = 0; j < cells.length; j += 3) {
+    const i = cells[j],
+      ford = level <= cells[j + 2];
+    map.data[i] = ford ? 119 : 11;
+    map.data[i + 1] = ford ? 210 : 52;
+    map.data[i + 2] = ford ? 234 : 106;
+    map.data[i + 3] = level > cells[j + 1] ? 255 : 0;
+  }
   ctx.putImageData(map, 0, 0);
-  survey = canvas.toDataURL();
-  return survey;
+  survey.level = level;
+  survey.url = ctx.canvas.toDataURL();
+  return survey.url;
+}
+
+const fronts = { rain: 'Megamonsoon', storm: 'Eclipse flood', ash: 'Cinder eruption', rift: 'Time fracture' };
+function FieldWeather({ s, forecast }) {
+  const remaining = Math.ceil(300 - (s.time % 300));
+  const next = fronts[s.next] || s.next;
+  const hint = {
+    rain: 'Rain muffles your steps. Watch for herds moving between feeding grounds.',
+    storm: s.low
+      ? 'The sea has pulled back. Search the exposed Salt Flats for low-tide bugs.'
+      : 'Western channels are flooding. Take the diagonal ridge through the Salt Flats.',
+    ash: 'Look northeast. Ash grounds fliers and holds scanned tracks for 8s longer.',
+    mist: 'Hunt by tracks in the fog. The eyespots belong to Kalligramma.',
+    rift: 'Check Cinder Ridge for Titan hoppers before the fracture closes.',
+  }[s.weather];
+  return (
+    <div className="ev-forecast">
+      <strong>{fronts[s.weather] || (s.night ? 'Night' : 'Day') + ' · ' + s.weather}</strong>
+      <small>
+        West coast · {s.low ? 'Low' : 'High'} tide · {s.sea > 0 ? '+' : ''}
+        {(s.sea || 0).toFixed(1)} m
+      </small>
+      {s.warning ? (
+        <strong className="ev-warning">
+          {next} in {remaining}s{s.warning === 'storm' && ' · Seek high ground'}
+        </strong>
+      ) : (
+        forecast && (
+          <small>
+            Next · {next} in {remaining}s
+          </small>
+        )
+      )}
+      {hint && <p>{hint}</p>}
+    </div>
+  );
 }
 
 export function Radar({ s, me, yaw = me.yaw, big = false }) {
@@ -82,7 +133,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false }) {
           ))}
         </g>
       ))}
-      <image x={-LIMIT} y={-LIMIT} width={LIMIT * 2} height={LIMIT * 2} href={waterMap()} />
+      <image x={-LIMIT} y={-LIMIT} width={LIMIT * 2} height={LIMIT * 2} href={waterMap(s.sea)} />
       <g fill="none" stroke="#cedfb391" strokeDasharray={unit * 1.8} strokeWidth={unit * 0.7}>
         <path d={'M0 ' + -LIMIT + ' V' + LIMIT + ' M' + -LIMIT + ' 0 H' + LIMIT} />
         <rect x={-CORE_LIMIT} y={-CORE_LIMIT} width={CORE_LIMIT * 2} height={CORE_LIMIT * 2} />
@@ -627,6 +678,7 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
               <Radar big s={s} me={me} />
               <div>
                 <h2>The Lost Valley</h2>
+                <FieldWeather s={s} forecast={h.tier >= 3} />
                 <p>
                   {s.guide && (
                     <>
@@ -648,14 +700,6 @@ export function Details({ s, me, show, panel, onClose, send, place, preview, sil
                   <br />
                   Deep blue · Impassable
                 </p>
-                <p>
-                  {s.weather.toUpperCase()} · {s.low ? 'Low' : 'High'} tide
-                </p>
-                {h.tier >= 3 && (
-                  <p>
-                    Next · {s.next} in {Math.ceil(300 - (s.time % 300))}s
-                  </p>
-                )}
                 {h.cards.includes(3) && <p>A lone chair overlooks the Red Spillway, just east of the tunnel.</p>}
                 <small>
                   From camp, walk straight through a tunnel arch and keep going for about 150 m to find a timecard.

@@ -85,11 +85,11 @@ export function requirement(h, run, id) {
 // taken the last one. Check the boundaries of the actual weather and light cycle.
 export function nextWindow(id, sky, seconds) {
   if (available(id, sky)) return 0;
-  // Weather and tide turn every five minutes. Dawn and dusk fall between turns.
+  // Dawn, dusk and the ebb after the eclipse fall between weather turns.
   const start = Math.floor(seconds / 2400) * 2400;
   for (let i = 0; i < 16; i++) {
     const turn = start + 300 * i;
-    const edge = i % 8 === 1 ? 228 : i % 8 === 6 ? 73 : 0;
+    const edge = i % 8 === 1 ? 228 : i % 8 === 6 ? 73 : i % 8 === 4 ? 150 : 0;
     for (const at of [turn, turn + edge]) {
       if (at > seconds && available(id, conditions(at))) return Math.ceil((at - seconds) / 60);
     }

@@ -46,25 +46,26 @@ const leash = 32;
 
 // clearLine covers terrain. Camp is walkable, so also check the point on
 // the segment nearest its centre, even if both ends are outside the fence.
-function visible(a, b) {
+function visible(a, b, sea) {
   const x = b.x - a.x,
     z = b.z - a.z;
   const u = Math.max(0, Math.min(1, -(a.x * x + a.z * z) / (x * x + z * z || 1)));
-  return !inCamp({ x: a.x + u * x, z: a.z + u * z }) && clearLine(a, b);
+  return !inCamp({ x: a.x + u * x, z: a.z + u * z }) && clearLine(a, b, sea);
 }
 
 function approach(w, goal, walk, speed, stop) {
   const { x, z } = w;
   walk(w, goal, speed, stop);
   // The shared walker may bend around a rock on the edge of camp.
-  if (inCamp(w) || distance(w, w.home) > leash) Object.assign(w, { x, z });
+  if (inCamp(w) || distance(w, w.refuge || w.home) > leash) Object.assign(w, { x, z });
 }
 
-function flee(w, p, walk, rank) {
+function flee(w, p, walk, rank, sea) {
   const away = Math.atan2(w.x - p.x, p.z - w.z);
   for (const turn of [0, 0.8, -0.8, 1.48, -1.48]) {
     const goal = { x: w.x + 3 * Math.sin(away + turn), z: w.z - 3 * Math.cos(away + turn) };
-    if (distance(goal, w.home) > leash || blocked(goal.x, goal.z) || !visible(w, goal)) continue;
+    if (distance(goal, w.refuge || w.home) > leash || blocked(goal.x, goal.z, false, sea) || !visible(w, goal, sea))
+      continue;
     w.behavior = 'flee';
     approach(w, goal, walk, 6 + rank * 0.6, 0.1);
     return;
@@ -75,25 +76,28 @@ function flee(w, p, walk, rank) {
 const shadows = new WeakMap();
 
 // true spends this tick, a miner hands off to ordinary combat, null grazes.
-export function instinct(w, nearby, t, walk) {
+export function instinct(w, nearby, t, walk, sky = {}) {
+  const { sea } = sky;
   if (w.owner || w.contest || w.aim || !w.home || inCamp(w)) return null;
+  const home = w.refuge || w.home;
   const shadow = shadows.get(w);
   shadows.delete(w);
   const prey = w.aggro && nearby.find((p) => p.id === w.aggro);
   w.behavior = null;
-  if (prey && !prey.safe && distance(w, prey) <= 21 && distance(w, w.home) <= leash && visible(w, prey)) return prey;
+  if (prey && !prey.safe && distance(w, prey) <= 21 && distance(w, home) <= leash && visible(w, prey, sea)) return prey;
   w.aggro = null;
-  if (distance(w, w.home) > leash) return null;
+  if (distance(w, home) > leash) return null;
 
   // The inspector's boot stays on its short patrol for everyone's first hunt.
-  if (w.boot) return nearby.find((p) => !p.safe && distance(w, p) < 6 && visible(w, p)) ?? null;
+  if (w.boot) return nearby.find((p) => !p.safe && distance(w, p) < 6 && visible(w, p, sea)) ?? null;
 
   let bait,
     nearest = lureRadius;
   for (const { lure } of nearby) {
     if (lure?.kind !== 'bait' || lure.bait !== baitFor(w.species) || !(lure.until > t)) continue;
     const d = distance(w, lure);
-    if (d > nearest || distance(w.home, lure) > leash || blocked(lure.x, lure.z) || !visible(w, lure)) continue;
+    if (d > nearest || distance(home, lure) > leash || blocked(lure.x, lure.z, false, sea) || !visible(w, lure, sea))
+      continue;
     nearest = d;
     bait = lure;
   }
@@ -112,12 +116,13 @@ export function instinct(w, nearby, t, walk) {
   let target,
     closest = Infinity;
   for (const p of nearby) {
-    const noise = p.running ? 1.6 : p.sneaking ? 0.42 : 1;
-    const d = distance(guard ? w.home : w, p) / noise;
-    if (p.safe || d > range || distance(w.home, p) > leash) continue;
+    // A downpour masks footsteps. Existing aggro and the boot are unaffected.
+    const noise = (p.running ? 1.6 : p.sneaking ? 0.42 : 1) * (1 - (sky.gale || 0) * 0.32);
+    const d = distance(guard ? home : w, p) / noise;
+    if (p.safe || d > range || distance(home, p) > leash) continue;
     // A quiet observer nearby cannot mask another miner's sprint.
     const priority = kind === 'shy' && !p.running ? range + 1 + d : d;
-    if (priority >= closest || !visible(w, p)) continue;
+    if (priority >= closest || !visible(w, p, sea)) continue;
     closest = priority;
     target = p;
   }
@@ -126,19 +131,19 @@ export function instinct(w, nearby, t, walk) {
   w.yaw = Math.atan2(target.x - w.x, w.z - target.z);
   w.behavior = 'alert';
   if (kind === 'shy') {
-    if (target.running) flee(w, target, walk, rank);
+    if (target.running) flee(w, target, walk, rank, sea);
   } else if (guard) {
     if (closest < 7 + rank && distance(w, target) <= 21) return target;
     // Stand between the intruder and the nest rather than chasing a miner
     // who happens to pass near the far end of a patrol.
     w.behavior = 'defend';
-    const k = 3 / Math.max(3, distance(w.home, target));
-    const post = { x: w.home.x + k * (target.x - w.home.x), z: w.home.z + k * (target.z - w.home.z) };
-    if (!blocked(post.x, post.z) && visible(w, post)) approach(w, post, walk, 3.6, 0.3);
+    const k = 3 / Math.max(3, distance(home, target));
+    const post = { x: home.x + k * (target.x - home.x), z: home.z + k * (target.z - home.z) };
+    if (!blocked(post.x, post.z, false, sea) && visible(w, post, sea)) approach(w, post, walk, 3.6, 0.3);
   } else {
     const run = target.run ?? target.id;
-    const same = shadow && shadow.run === run && shadow.home === w.home && t - shadow.seen <= 3;
-    const track = same ? shadow : { run, home: w.home, since: t };
+    const same = shadow && shadow.run === run && shadow.home === home && t - shadow.seen <= 3;
+    const track = same ? shadow : { run, home, since: t };
     track.seen = t;
     const elapsed = t - track.since;
     if (elapsed >= 2.2 && distance(w, target) <= 18) return target;

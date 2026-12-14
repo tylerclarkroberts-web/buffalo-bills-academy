@@ -16,7 +16,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'early-shift-'));
 const out = process.env.OUT;
 if (out) fs.mkdirSync(out, { recursive: true });
 // Hold the lighting near midmorning while keeping real elapsed time for collisions.
-const morning = 1020000 - (Date.now() % 2400000);
+let morning = 1020000 - (Date.now() % 2400000);
 const app = createApp({
   now: () => Date.now() + morning,
   dataDir,
@@ -385,6 +385,33 @@ async function play(width, height) {
     await click('[data-pin=mazothairos]');
     await until(() => !world.profile(p()).pin, 'clear trail');
     assert.equal(world.profile(p()).trails.mazothairos, 1);
+    await page.waitForSelector('.ev-overlay', { state: 'detached' });
+    // Advance the shared clock at camp. Exercise the same chart and HUD
+    // through a coastal surge, its ebb, and ashfall on both inputs.
+    const advance = (second) => {
+      const local = (Date.now() + morning) % 2400000;
+      morning += (2400000 + second * 1000 - local) % 2400000;
+    };
+    advance(1160);
+    await page.waitForSelector('.ev-compass .ev-warning:has-text("Flood")');
+    await click('[aria-label="Map"]');
+    await page.waitForSelector('.ev-forecast:has-text("Seek high ground")');
+    advance(1280);
+    await page.waitForSelector('.ev-forecast:has-text("Western channels")');
+    const coast = () => page.locator('.ev-chart image').getAttribute('href');
+    const flood = await coast();
+    await shot('flood-map');
+    advance(1425);
+    await page.waitForSelector('.ev-forecast:has-text("pulled back")');
+    assert.notEqual(await coast(), flood, 'chart follows the changing tide');
+    await click('[aria-label="Close"]');
+    await page.waitForSelector('.ev-compass:has-text("Great ebb")');
+    await shot('eclipse');
+    advance(1860);
+    await page.waitForSelector('.ev-compass:has-text("Ashfall")');
+    await shot('ashfall');
+    advance(1020);
+    await page.waitForSelector('.ev-compass:has-text("clear")');
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
     await page.waitForSelector('[data-test=mine-valley-shortcut]');

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { height, blocked, deepWater } from '../../../server/valley/land.js';
+import { height, blocked, deepWater, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
 import { makeLandscape } from './landscape.js';
 import { makeArrival } from './arrival.js';
@@ -9,7 +9,6 @@ import { disposeTree } from './facets.js';
 
 const { abs, atan2, cos, exp, hypot, max, min, PI, sin } = Math;
 const V = T.Vector3;
-const floor = (x, z) => max(0, height(x, z));
 const angle = (a) => atan2(sin(a), cos(a));
 const distance = (a, b) => hypot(a.x - b.x, a.z - b.z);
 const scentColors = { pollen: 0xffeb62, sap: 0xff983d, brine: 0x87ffff };
@@ -58,7 +57,7 @@ function cutaway(scene, miner) {
 
 // Ground indicators follow hills and shallow water. During wind-up the outside
 // edge is always the actual hit radius, the inner sweep shows time remaining.
-function indicators(scene) {
+function indicators(scene, floor) {
   const pool = [];
   let count = 0;
   function ring(x, z, radius, thickness, color, opacity = 1) {
@@ -146,7 +145,7 @@ function fieldJar(scene) {
   };
 }
 
-function effects(scene) {
+function effects(scene, floor) {
   const total = 192,
     dot = new T.Object3D(),
     color = new T.Color();
@@ -212,10 +211,12 @@ export function createScene(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(54, 1, 0.08, 760);
+  let sea = 0;
+  const floor = (x, z) => surface(x, z, sea);
   const land = makeLandscape(scene),
     camp = makeCamp(scene),
-    marks = indicators(scene),
-    fx = effects(scene);
+    marks = indicators(scene, floor),
+    fx = effects(scene, floor);
   const actors = new Map(),
     targets = new Map(),
     carryCatch = fieldJar(scene);
@@ -332,7 +333,7 @@ export function createScene(canvas) {
         const lead = Math.min(0.52, p.speed * 0.05);
         const x = p.x + sin(heading) * lead,
           z = p.z - cos(heading) * lead;
-        if (!blocked(x, z)) {
+        if (!blocked(x, z, false, sea)) {
           a.x = x;
           a.z = z;
         }
@@ -344,14 +345,15 @@ export function createScene(canvas) {
       dz = (a.z - point.z) * amount;
     point.x += dx;
     point.z += dz;
-    if (miner && deepWater(point.x, point.z)) point.set(p.x, 0, p.z);
+    if (miner && deepWater(point.x, point.z, sea)) point.set(p.x, 0, p.z);
     const bed = height(point.x, point.z),
-      depth = max(0, -bed);
-    const surface = max(0, bed);
+      level = waterLevel(point.x, point.z, sea),
+      depth = max(0, level - bed);
+    const surface = max(level, bed);
     if (a.y != null) point.y = max(surface, point.y + (a.y - point.y) * amount);
     else if (miner) point.y = bed;
     else if (kind === 'display') point.y = surface + 0.17;
-    else point.y = a.airborne ? surface : max(a.swimmer ? -0.35 : -0.23, bed);
+    else point.y = a.airborne ? surface : max(level - (a.swimmer ? 0.35 : 0.23), bed);
     const altitude = a.y != null ? point.y - surface : 0;
     a.mesh.rotation.y += angle(PI - (heading || 0) - a.mesh.rotation.y) * (1 - exp(-dt * (miner ? 14 : 9)));
     const direction = a.mesh.rotation.y;
@@ -424,6 +426,7 @@ export function createScene(canvas) {
   function draw(s, view, dt) {
     const me = s?.players?.find((p) => p.id === s.me);
     if (!me) return;
+    sea = s.sea || 0;
     if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
@@ -518,7 +521,7 @@ export function createScene(canvas) {
     fx.tick(dt, reduced);
 
     const body = actors.get(me.id).mesh.position;
-    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt);
+    land(body.x, body.z, reduced ? 0 : time, s.day, s.weather, low, reduced, dt, s);
     if (frame === 1) cutaway(scene, minerPoint);
     minerPoint.copy(body);
     minerPoint.y += 1.02;

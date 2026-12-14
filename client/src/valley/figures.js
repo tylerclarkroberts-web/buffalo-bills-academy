@@ -1028,13 +1028,13 @@ export function makeBug(data, wild = false) {
       const asleep = (settled && state.behavior === 'sleep') || state.hp === 0;
       const feeding = settled && state.behavior === 'feed';
       const grazing = feeding || state.behavior === 'graze';
-      const fleeing = state.behavior === 'flee';
-      const stalking = state.behavior === 'stalk';
-      const defending = state.behavior === 'defend';
+      const fleeing = state.behavior === 'flee' || state.behavior === 'scatter';
+      const stalking = state.behavior === 'stalk' || state.behavior === 'chase';
+      const defending = state.behavior === 'defend' || state.behavior === 'spar';
       const alert = defending || state.behavior === 'alert';
-      const lured = state.behavior === 'lured';
+      const lured = state.behavior === 'lured' || state.behavior === 'scavenge';
       const still = reduced || asleep;
-      const braced = state.guard > 0 || state.ready > 0;
+      const braced = state.guard > 0 || state.ready > 0 || state.behavior === 'shelter';
       const hit = max(0, min(1, (state.hurt || 0) * 4));
       // A partner's attack timer includes its 150 ms wind-up. Wild damage,
       // conversely, starts when wind reaches one and the timer is issued.

@@ -1,4 +1,4 @@
-import { distance, nearestGround, blocked, inCamp, randomStream, region, clearLine } from './land.js';
+import { distance, nearestGround, blocked, inCamp, randomStream, region, clearLine, deepWater } from './land.js';
 import { species } from './catalog.js';
 import {
   clues,
@@ -85,7 +85,13 @@ function censusSign(h, p, wilds) {
     census: true,
   };
 }
-export function nextSign(h, p, wilds) {
+export function nextSign(h, p, wilds, sea = 0) {
+  const sign = routeSign(h, p, wilds);
+  // Wash clues onto a reachable bank without moving the cached route.
+  if (!sign || !deepWater(sign.x, sign.z, sea)) return sign;
+  return { ...sign, ...nearestGround(sign.x, sign.z, sea) };
+}
+function routeSign(h, p, wilds) {
   if (h.route != null) return;
   if (!h.pin || !species[h.pin]?.rank) return censusSign(h, p, wilds);
   const id = h.pin;
@@ -112,7 +118,7 @@ export function nextSign(h, p, wilds) {
   return routes.get(id)[i];
 }
 
-export function guideFor(h, p, wilds, sites, supplies, time) {
+export function guideFor(h, p, wilds, sites, supplies, time, sea = 0) {
   const closest = (list) => list.reduce((best, n) => (!best || distance(n, p) < distance(best, p) ? n : best), null);
   const area = h.route;
   if (area != null) {
@@ -121,7 +127,7 @@ export function guideFor(h, p, wilds, sites, supplies, time) {
       if (card) return { ...card, label: 'Timecard' };
     }
     if (!h.samples.includes(area) && !p.samples?.includes(area)) {
-      const sample = closest(supplies[area].filter((n) => !(n.until > time)));
+      const sample = closest(supplies[area].filter((n) => !(n.until > time) && !deepWater(n.x, n.z, sea)));
       if (sample) return { id: sample.id, x: sample.x, z: sample.z, label: 'Sample' };
     }
     if (!localTag(h, area)) {
@@ -136,11 +142,11 @@ export function guideFor(h, p, wilds, sites, supplies, time) {
         )
       );
       if (!w) return null;
-      return wildGuide(w, 'Tag a local');
+      return wildGuide(w, 'Tag a local', false, sea);
     }
     return { x: 0, z: 0, label: 'File at camp' };
   }
-  const sign = nextSign(h, p, wilds);
+  const sign = nextSign(h, p, wilds, sea);
   if (sign) return { ...sign, label: clues[sign.clue] };
   if (!h.pin && p.haul.length) return null;
   const study = !h.pin && balance(h, p) < price(h, 'hallucinochrysa');
@@ -165,12 +171,12 @@ export function guideFor(h, p, wilds, sites, supplies, time) {
   const untapped = study && closest(choices.filter((w) => !h.tagged.includes(w.species)));
   const w = (first && !h.tagged.length && choices.find((a) => a.boot)) || wanted || untapped || closest(choices);
   if (!w) return null;
-  return wildGuide(w, w === wanted ? 'Tag +' + censusReward : w.boot ? 'Boot' : 'Tracks', !!wanted);
+  return wildGuide(w, w === wanted ? 'Tag +' + censusReward : w.boot ? 'Boot' : 'Tracks', !!wanted, sea);
 }
-function wildGuide(w, label, search = false) {
+function wildGuide(w, label, search, sea) {
   // Rare tracks point to a search area. The last stretch needs eyes or a partner scan.
   const point =
-    species[w.species].rank || search ? nearestGround(60 * Math.round(w.x / 60), 60 * Math.round(w.z / 60)) : w;
+    species[w.species].rank || search ? nearestGround(60 * Math.round(w.x / 60), 60 * Math.round(w.z / 60), sea) : w;
   return {
     x: point.x,
     z: point.z,
@@ -190,7 +196,7 @@ export function record(p, h, id, behavior) {
   return true;
 }
 
-export function observe(p, h, wilds) {
+export function observe(p, h, wilds, sea) {
   const last = p.observation;
   p.observation = null;
   if (!p.sneaking || p.speed > 0.3 || p.safe || !p.partner.hp || p.hunt || p.target || p.duel) return;
@@ -209,7 +215,7 @@ export function observe(p, h, wilds) {
     )
       continue;
     const d = distance(p, w);
-    if (d > range || (w.x - p.x) * Math.sin(p.yaw) + (p.z - w.z) * Math.cos(p.yaw) < d * 0.5 || !clearLine(p, w))
+    if (d > range || (w.x - p.x) * Math.sin(p.yaw) + (p.z - w.z) * Math.cos(p.yaw) < d * 0.5 || !clearLine(p, w, sea))
       continue;
     target = w;
     range = d;

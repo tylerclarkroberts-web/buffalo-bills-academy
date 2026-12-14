@@ -162,6 +162,19 @@
 .ev-actions {
   right: max(var(--pad), env(safe-area-inset-right));
 }
+.ev .ev-warning {
+  color: #ffd078;
+  font-weight: bold;
+}
+.ev-forecast {
+  border-left: 3px solid #6fd7c3;
+  padding-left: 12px;
+  margin-bottom: 16px;
+}
+.ev-forecast > * {
+  display: block;
+  margin: 4px 0;
+}
 .ev-compass > button {
   padding: 0;
   border-radius: 100%;

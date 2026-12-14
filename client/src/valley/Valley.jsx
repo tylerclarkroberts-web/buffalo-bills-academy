@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
 import { arrivalFrame, duration, impact, vista } from './arrival.js';
 import { createScene } from './scene.js';
-import { regions, region, distance } from '../../../server/valley/land.js';
+import { regions, region, distance, waterDepth } from '../../../server/valley/land.js';
 import { species, capacity } from '../../../server/valley/catalog.js';
 import {
   balance,
@@ -53,6 +53,16 @@ const walkKeys = [
   'KeyV',
 ];
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+function skyLabel(s) {
+  if (s.warning) {
+    const name = { storm: 'Flood', rain: 'Monsoon', ash: 'Eruption' }[s.warning];
+    return name + ' in ' + Math.ceil(300 - (s.time % 300)) + 's';
+  }
+  if (s.weather === 'storm') return s.low ? 'Eclipse · Great ebb' : 'Eclipse · Flood';
+  const name = s.weather === 'rain' ? 'Monsoon' : s.event || (s.night ? 'Night' : 'Day') + ' · ' + s.weather;
+  return name + ' · ' + (s.low ? 'low' : 'high') + ' tide';
+}
+
 function info(s, selection) {
   const me = s.players.find((p) => p.id === s.me);
   const near = [
@@ -420,7 +430,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             if (arrival && !attempt && !i.reduced && next.safe && !next.invite && !p.duel) beginArrival();
           }
           if (i.film && (!next.safe || next.invite || p.duel)) finishArrival();
-          audio.update(next, p);
+          audio.update(next, p, waterDepth);
           previous = true;
           state.current = next;
           set(next);
@@ -541,6 +551,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             lured: 'Following bait',
             stalk: 'Stalking · Break sight',
             alert: 'Alert · Back away',
+            chase: 'Hunting prey',
+            scatter: 'Fleeing a predator',
+            spar: 'Defending territory',
+            herd: 'Moving with the herd',
+            scavenge: 'Following scraps',
+            shelter: 'Sheltering · Approach quietly',
           }[target.behavior]);
   return (
     <>
@@ -617,9 +633,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
               </button>
               <div>
                 <strong>{here}</strong>
-                <small>
-                  {s.night ? 'Night' : 'Day'} · {s.event || s.weather} · {s.low ? 'low' : 'high'} tide
-                </small>
+                <small className={s.warning ? 'ev-warning' : undefined}>{skyLabel(s)}</small>
                 <button
                   data-act="home"
                   aria-label={s.safe ? 'Open camp' : 'Face camp'}

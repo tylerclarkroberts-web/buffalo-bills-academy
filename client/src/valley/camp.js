@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { height, plots } from '../../../server/valley/land.js';
+import { surface, plots } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
 import { fern } from './landscape.js';
 
@@ -373,7 +373,7 @@ export function makeCamp(scene) {
   const objects = new Map();
   const postcard = new T.PlaneGeometry(1.41, 0.88);
   const image = new T.MeshBasicMaterial({ side: T.DoubleSide });
-  let snapshot = null;
+  let snapshot = null, sea = 0;
   const set = (key, kind, x, z, yaw, source) => {
     let item = objects.get(key);
     if (!models.has(kind)) models.set(kind, prop(kind));
@@ -391,14 +391,15 @@ export function makeCamp(scene) {
     if (item.print) item.print.visible = kind === 'photo';
     const heading = PI - (yaw || 0);
     const { position } = item.mesh;
-    if (position.x !== x || position.z !== z || item.heading !== heading) {
-      position.set(x, Math.max(0, height(x, z)), z);
+    const y = surface(x, z, sea);
+    if (position.x !== x || position.z !== z || position.y !== y || item.heading !== heading) {
+      position.set(x, y, z);
       item.mesh.rotation.set(0, heading, 0, 'YXZ');
       item.heading = heading;
       if (source === 'sign' || source === 'bait' || source === 'nest') {
         // Lie flat on the bank without twisting the trail off its bearing.
         const rise = (dx, dz) =>
-          Math.max(0, height(x + dx, z + dz)) - Math.max(0, height(x - dx, z - dz));
+          surface(x + dx, z + dz, sea) - surface(x - dx, z - dz, sea);
         const dx = 0.5 * sin(heading), dz = 0.5 * cos(heading);
         item.mesh.rotation.x = -Math.atan(rise(dx, dz));
         item.mesh.rotation.z = Math.atan(rise(dz, -dx) * cos(item.mesh.rotation.x));
@@ -455,6 +456,7 @@ export function makeCamp(scene) {
   }
   return {
     update(s, me, draft, t) {
+      sea = s.sea || 0;
       hub.visible = Math.hypot(me.x, me.z) < 174;
       if (hub.visible) {
         set('hub', 'portal', 0, 18, PI);
