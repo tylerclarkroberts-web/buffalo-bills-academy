@@ -85,6 +85,14 @@ const FALLBACK = {
   hallucigenia: 'd4767200de1732c8',
   chimerarachne: 'e731da7a298fcb91',
   anomalocaris: '62a127cdb0103957',
+  hallucinochrysa: 'a174fc23215b8ed1',
+  darwinylus: 'b1b3f8ace3a22a5e',
+  ceratomyrmex: '0110c4798763b825',
+  kalligramma: 'd84fdfb22d39ce94',
+  opabinia: 'a9d1d36551a79895',
+  callichimaera: '115a2f604afc1728',
+  secondhand: '0eb6e23d128cbfbd',
+  uniontick: 'fdc6e8f3b51b968e',
 };
 
 test('the first batch has bases: Brevisana, Empusa, and every species with a botched bug in the barn', () => {

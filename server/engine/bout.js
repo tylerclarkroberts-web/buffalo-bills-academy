@@ -260,6 +260,11 @@ function aim(S, by, move, attacks, globalTurn = S.turn, opts = {}) {
   if (s.t === 'myrmeleon' && target.attacks >= 3) acc += TRAIT.pit;
   if (s.t === 'isotelus') acc += TRAIT.calcite;
   if (target.t === 'chimerarachne') acc -= TRAIT.flagellum;
+  if (target.t === 'hallucinochrysa' && !target.damaged) acc -= TRAIT.debris;
+  if (s.t === 'darwinylus' && s.landed > 0) acc += TRAIT.pollen;
+  if (target.t === 'kalligramma' && S.hp[foe] > S.maxHp[foe] / 2) acc -= TRAIT.eyespots;
+  if (s.t === 'opabinia') acc += TRAIT.fiveEyes;
+  if (target.t === 'secondhand' && attacks % 3 === 0) acc -= TRAIT.rewind;
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
   return ((attacks === 1 && has(s, 'whistle')) || ball(s, ownTurn)) ? 1 : Math.max(0.55, Math.min(1, acc));
 }
@@ -322,6 +327,9 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   if (s.t === 'pulmonoscorpius' && target.venom) mult *= 1 + TRAIT.daylight;
   if (target.t === 'hallucigenia' && theirs > 0.5) mult *= 1 - TRAIT.coneSpines;
   if (s.t === 'anomalocaris' && !(target.guard > 0)) mult *= 1 + TRAIT.radiodont;
+  if (s.t === 'ceratomyrmex' && s.landed === 0) mult *= 1 + TRAIT.hornTrap;
+  if (target.t === 'callichimaera' && theirs < 0.5) mult *= 1 - TRAIT.paddle;
+  if (s.t === 'uniontick' && theirs < 0.5) mult *= 1 + TRAIT.dues;
   if (target.t === 'dasymutilla' && s.venom) mult *= 1 - TRAIT.pain;
   if (s.t === 'colobopsis') mult *= 1 - TRAIT.minor;
   if (target.t === 'ampulex' && target.landed >= 2) mult *= 1 - TRAIT.sting * (s.t === 'gromphadorhina' ? 2 : 1);

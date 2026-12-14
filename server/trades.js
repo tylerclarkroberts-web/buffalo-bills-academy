@@ -70,6 +70,7 @@ export class Trades {
   why(ownerId, pen) {
     const barn = this.barn, now = this.now();
     if (!pen) return 'That bug is not in the barn any more.';
+    if (barn.onExpedition?.(ownerId) && pen === barn.doc.pens[ownerId]) return 'That partner is in Shaft 13.';
     if (pen.stage === 'egg') return 'Eggs stay put until they hatch.';
     if (pen.stage === 'dead' || now >= barn.deathAt(pen)) return 'It is resting. For good.';
     if (isSteeze(pen.species)) return STEEZE_STUCK;

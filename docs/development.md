@@ -44,6 +44,8 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `EMAIL_FROM` | Sender, e.g. `Buffalo Bill's Academy <turns@buffalobillsacademy.com>`. The domain must be verified with the provider. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Turn-alert web push. Both keys are required (else push is off); the subject is `mailto:you@example.com` or an https URL (defaults to `PUBLIC_URL`). |
 | `DEV_LOGIN` | `1` enables development sign-in and test hooks. Leave unset outside local testing. |
+| `SHAFT_13_OPEN` | Defaults to `playtest` with a codeword. `0` seals the shaft. Read [Shaft 13 opening and save migration](acid-mines.md#shaft-13--the-early-shift) before setting it to `public` on existing data. |
+| `SHAFT_13_CODEWORD` | Optional server secret to replace the private invitation. Changing the codeword requires miners to unlock again. |
 | `ALLOW_GUEST` | `0` disables guest creation. Username accounts need no Google setup. |
 | `CONQUESTK_URL`, `CONQUESTK_SERVICE_TOKEN` | Optional ConquestK origin and dedicated server credential; see [integration setup and recovery](conquest-integration.md). |
 | `CONQUESTK_BETTING_ENABLED`, `CONQUESTK_PILOT_PLAYER_IDS` | New-bet switch (disabled by default) and optional player allowlist. Existing-bet recovery stays enabled. |

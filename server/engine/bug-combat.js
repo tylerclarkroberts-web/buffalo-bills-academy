@@ -97,6 +97,15 @@ const KITS = {
   jaekelopterus:  ['jaws',  'pierce', 'jaws',   'fire',    'weaken', 'flame',  'Willwerath Clamp',       'guard',  'shell'],
   pulmonoscorpius:['lance', 'venom',  'spray',  'dazzle',  'pierce', 'beam',   'East Kirkton Venom',     'drain',  'drain'],
   anomalocaris:   ['slash', 'pierce', 'jaws',   'stone',   'weaken', 'horn',   'Three-Animal Clamp',     'drain',  'drain'],
+  // Beyond Shaft 13. These are their Barn kits, separate from field behaviour.
+  hallucinochrysa:['jaws',  'guard',  'shell',  'flier',   'weaken', 'dive',   'Scrap Heap',             'spines', 'spines'],
+  darwinylus:     ['horn',  'weaken', 'spray',  'amber',   'guard',  'shell',  'Last Pollination',       'pierce', 'horn'],
+  ceratomyrmex:   ['jaws',  'pierce', 'jaws',   'water',   'weaken', 'wave',   'Vertical Vice',          'guard',  'shell'],
+  kalligramma:    ['dive',  'weaken', 'beam',   'brawler', 'drain',  'drain',  'Jurassic Kaleidoscope', 'pierce', 'lance'],
+  opabinia:       ['jaws',  'pierce', 'lance',  'stone',   'guard',  'shell',  'Backwards Bite',         'drain',  'drain'],
+  callichimaera:  ['jaws',  'guard',  'shell',  'sonic',   'weaken', 'wave',   'Perplexing Pinch',       'pierce', 'jaws'],
+  secondhand:     ['slash', 'pierce', 'slash',  'water',   'drain',  'drain',  'Yesterday Again',        'heal',   'mend'],
+  uniontick:      ['jaws',  'drain',  'drain',  'dazzle',  'weaken', 'beam',   'Paid Leave',             'heal',   'mend'],
 };
 
 // No cooldowns. A move is held back by its own price instead: a lower hit chance, a set number of uses a fight
@@ -164,6 +173,10 @@ export const SIGNATURES = {
   jaekelopterus: ['haymaker', 'Two and a Half Metres'], pulmonoscorpius: ['jump', 'Daylight Hunter'],
   hallucigenia: ['dead', 'Wrong Way Up'], chimerarachne: ['lurk', 'Feels It Behind'],
   anomalocaris: ['startle', 'Three Separate Animals'],
+  hallucinochrysa: ['lurk', 'Something in the Brush'], darwinylus: ['dash', '126 Grains'],
+  ceratomyrmex: ['haymaker', 'Up Goes the Roach'], kalligramma: ['startle', 'Two Huge Eyes'],
+  opabinia: ['jump', 'Saw You First'], callichimaera: ['clam', 'Out With Both Oars'],
+  secondhand: ['dash', 'Three Seconds Ago'], uniontick: ['clam', 'Mandatory Break'],
 };
 const SIGNATURE_ANIM = { jump: 'feint', lurk: 'jaws', clam: 'parry', dead: 'parry', heckle: 'sonic', startle: 'feint', dash: 'dive', haymaker: 'horn', burst: 'spray' };
 
@@ -283,6 +296,7 @@ export const TRAIT = {
   cling: 0.1,
   exuvium: 0.25, calcite: 0.04, queen: 0.06, stylet: 0.12, chelicera: 0.1, daylight: 0.08,
   coneSpines: 0.08, flagellum: 0.06, radiodont: 0.1,
+  debris: 0.14, pollen: 0.05, hornTrap: 0.14, eyespots: 0.1, fiveEyes: 0.06, paddle: 0.1, rewind: 0.15, dues: 0.08,
 };
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const hpAt = (base, m) => Math.max(1, Math.round(base * m)); // flat HP numbers grow with level in a fight (bout.js scaleHp), so the text does too
@@ -353,6 +367,14 @@ const TRAITS = {
   hallucigenia: ['Cone-in-Cone Spines', () => `Seven pairs of rigid dorsal spines: hits against it do ${pct(TRAIT.coneSpines)} less while it is above half health.`],
   chimerarachne: ['Sensory Flagellum', () => `A whip tail covered in sensory hairs: attacks are ${pct(TRAIT.flagellum)} less likely to hit it.`],
   anomalocaris: ['Soft-Prey Hunter', () => `Built for unarmoured prey: its hits deal ${pct(TRAIT.radiodont)} more damage against an unguarded target.`],
+  hallucinochrysa: ['Fern Disguise', () => `Before the first wound, enemy accuracy drops by ${pct(TRAIT.debris)}.`],
+  darwinylus: ['Trailing Pollen', () => `A dusting of pollen adds ${pct(TRAIT.pollen)} accuracy after its first hit.`],
+  ceratomyrmex: ['Horn Trap', () => `Its first landed hit deals ${pct(TRAIT.hornTrap)} extra damage.`],
+  kalligramma: ['False Eyes', () => `Above half health, its wings cut enemy accuracy by ${pct(TRAIT.eyespots)}.`],
+  opabinia: ['Five Spotters', () => `Its extra eyes add ${pct(TRAIT.fiveEyes)} accuracy.`],
+  callichimaera: ['Paddle Away', () => `Below half health, its paddles reduce incoming hit damage by ${pct(TRAIT.paddle)}.`],
+  secondhand: ['Rewind', () => `Every third incoming attack loses ${pct(TRAIT.rewind)} accuracy.`],
+  uniontick: ['Back Dues', () => `Deals ${pct(TRAIT.dues)} more damage to targets below half health.`],
 };
 
 // The line and what follows it. `p` is a bug's chance by the line (engine/bout.js).

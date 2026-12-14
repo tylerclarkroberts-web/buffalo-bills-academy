@@ -50,10 +50,11 @@ export function lookOf(id) {
 
 export class Shop {
   constructor({ store, accounts, barn, now, shaft13Open = SHAFT_13_OPEN }) {
-    this.store = store; this.accounts = accounts; this.barn = barn; this.now = now; this.shaft13Open = shaft13Open;
+    this.store = store; this.accounts = accounts; this.barn = barn; this.now = now;
     this.doc = store.loadDoc('shop', { inv: {}, tablesOff: {}, smokes: {}, smokeOff: {} });
     this.doc.inv ||= {}; this.doc.unique ||= {}; this.doc.tablesOff ||= {}; this.doc.smokes ||= {}; this.doc.smokeOff ||= {};
     this.migrate();
+    if (shaft13Open) this.refundShaft13();
     for (const pid of Object.keys(this.doc.inv)) this.settleJar(pid);
     this.gags = new Map(); // table code -> recent gag events (memory only; they're gone in seconds anyway)
     this.gagLog = new Map();
@@ -81,6 +82,26 @@ export class Shop {
     }
     if (dirty) this.save();
   }
+  // Old permits have already been consolidated by migrate(). Keep the souvenirs.
+  // Cash, ledger row and receipt commit together even when the last 200 transactions roll over.
+  refundShaft13() {
+    const drafts = [];
+    for (const [pid, { own }] of Object.entries(this.doc.inv)) {
+      const p = this.store.players?.[pid];
+      if (!p || p.mining?.shaft13Refund) continue;
+      const permit = own['mine-permit13'] ? 1 : 0;
+      const copies = own['part-hoist'];
+      const hoists = Number.isSafeInteger(copies) && copies > 0 ? copies : 0;
+      if (!permit && !hoists) continue;
+      this.accounts.ensure(p);
+      const amount = permit * ITEM['mine-permit13'].price + hoists * ITEM['part-hoist'].price;
+      const draft = { ...p, mining: { ...p.mining, shaft13Refund: { permit, hoists, amount, at: this.now() } } };
+      const items = [permit && 'Shaft 13 Permit', hoists && `Hoist Claw ×${hoists}`].filter(Boolean);
+      this.accounts.change(draft, amount, 'shaft13-refund', `General Store: refunded ${items.join(' and ')}`, { save: false });
+      drafts.push(draft);
+    }
+    if (drafts.length) this.store.commitPlayerDrafts(drafts);
+  }
   save() { this.store.saveDoc('shop', this.doc); }
   inv(pid) { this.settleJar(pid); const iv = (this.doc.inv[pid] ||= { own: {}, eq: {}, used: {}, bugUsed: {}, fit: {}, noGags: false }); iv.fit ||= {}; iv.bugEq ||= {}; iv.bugUsed ||= {}; return iv; }
   hatched(pid) { return this.barn.petView(pid).pen?.stage === 'creature'; }
@@ -94,8 +115,7 @@ export class Shop {
   view(p) {
     const iv = this.inv(p.id); const hatched = this.hatched(p.id);
     const month = shopMonth(this.now());
-    const items = CATALOG.filter((x) => (hatched || x.kind !== 'bug') && (!x.month || x.month === month || iv.own[x.id]) && ((!x.award && !x.retired) || iv.own[x.id]))
-      .map((x) => (x.id === 'mine-permit13' && !this.shaft13Open ? { ...x, sealed: true } : x));
+    const items = CATALOG.filter((x) => (hatched || x.kind !== 'bug') && (!x.month || x.month === month || iv.own[x.id]) && ((!x.award && !x.retired) || iv.own[x.id]));
     const tabs = TABS.filter((t) => !t.hidden && (hatched || !t.bug) && (t.id !== 'seasonal' || items.some((x) => x.cat === 'seasonal')));
     this.accounts.ensure(p);
     // who holds each one-of-a-kind item (a name only; hidden and departed owners stay anonymous)
@@ -107,7 +127,6 @@ export class Shop {
     if (!x) throw new GameError('The shopkeeper has never heard of that.', 404);
     if (x.award) throw new GameError('That one has to be earned.', 409);
     if (x.retired) throw new GameError('The shopkeeper stopped stocking those.', 409); // off the shelf for good; what you hold still works
-    if (id === 'mine-permit13' && !this.shaft13Open) throw new GameError('Payroll pulled the Shaft 13 permits "for safety." Nobody is saying what chewed through the inspector\'s boot.', 409);
     const iv = this.inv(p.id);
     if (x.kind === 'bug' && !this.hatched(p.id)) throw new GameError('Bug supplies are for folks with a hatched bug.', 409);
     if (x.slot === 'part' && !this.barn.penOf(p.id, bug)?.evo) throw new GameError(NO_PART, 409);

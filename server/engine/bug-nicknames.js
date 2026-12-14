@@ -62,6 +62,14 @@ export const BUG_NICKNAMES = {
   hallucigenia: ['Wrongside', 'Pinwalk', 'Stilts'],
   chimerarachne: ['Ambertail', 'Resin Lash', 'Silkwhip'],
   anomalocaris: ['Almost Shrimp', 'Rakejaw', 'Cambrian Nipper'],
+  hallucinochrysa: ['Fernheap', 'Scraps', 'Brushback'],
+  darwinylus: ['Pollen Socks', 'Duster', 'Honeyboots'],
+  ceratomyrmex: ['Uppercut', 'Hatchet', 'Hornlock'],
+  kalligramma: ['Blink Twice', 'Glimmerwing', 'Flounce'],
+  opabinia: ['Five Eyes', 'Snorkel', 'Noodle Nose'],
+  callichimaera: ['Paddles', 'Sidecar', 'Bug Eyes'],
+  secondhand: ['Repeat Pete', 'Snooze', 'Windup'],
+  uniontick: ['Dues', 'Lunchbox', 'Overtime'],
 };
 
 export function evolutionName(name, bug) {

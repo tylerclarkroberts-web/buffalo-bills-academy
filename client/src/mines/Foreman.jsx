@@ -8,7 +8,8 @@ import { ForemanAudio } from './foremanAudio.js';
 import './foreman.css';
 
 export default function Foreman({ pending, sound, onDone }) {
-  const farewell = pending.reason === 'paid' || pending.reason === 'heeshee';
+  const rescue = pending.reason === 'valley-rescue';
+  const farewell = pending.reason === 'paid' || pending.reason === 'heeshee' || rescue || pending.reason === 'early-shift';
   const typingTest = pending.kind === 'typing' || pending.reason === 'heeshee-quit';
   const prompt = pending.prompt || '';
   const dialog = useRef(null);
@@ -149,7 +150,7 @@ export default function Foreman({ pending, sound, onDone }) {
     return <i key={i} className={cls}>{ch}</i>;
   });
   return (
-    <div ref={dialog} tabIndex={-1} className={`fm${typingTest ? ' fm-mad' : ''}${!still && pending.reason === 'blackout' ? ' fm-wake' : ''}`} data-stage={stage} data-test={typingTest ? 'fm-typing' : undefined} role="dialog" aria-modal="true" aria-label="The foreman">
+    <div ref={dialog} tabIndex={-1} className={`fm${typingTest ? ' fm-mad' : ''}${!still && (pending.reason === 'blackout' || rescue) ? ' fm-wake' : ''}`} data-stage={stage} data-test={typingTest ? 'fm-typing' : undefined} role="dialog" aria-modal="true" aria-label="The foreman">
       <canvas ref={canvas} className="fm-stage" aria-hidden="true" />
       <div className="fm-box">
         <div className="fm-who">{who}</div>
@@ -162,7 +163,14 @@ export default function Foreman({ pending, sound, onDone }) {
         )}
         {farewell && (
           <div className="fm-math">
-            <button autoFocus className="m-btn" data-test="fm-done" onClick={() => onDone()}>{pending.reason === 'paid' ? '[ BACK HOME ]' : '[ BACK TO SHIFT REPORT ]'}</button>
+            <button autoFocus className="m-btn" data-test="fm-done" disabled={busy} onClick={async () => {
+              if (rescue) {
+                setBusy(true);
+                try { await api('POST', '/valley/rescue', { id: pending.id }); }
+                catch (err) { setFeedback(err.message); setBusy(false); return; }
+              }
+              onDone();
+            }}>{rescue ? '[ BACK TO OFFICE ]' : pending.reason === 'early-shift' ? '[ DESCEND ]' : pending.reason === 'paid' ? '[ BACK HOME ]' : '[ BACK TO SHIFT REPORT ]'}</button>
           </div>
         )}
         {stage === 'typing' && (

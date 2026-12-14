@@ -49,6 +49,14 @@ export const SHINY_PALS = {
   jaekelopterus: ['#1a0c04', '#6c3210', '#c8621c', '#ffb866', '#5af6ff'], // Bronze-leviathan & cyan claw
   pulmonoscorpius: ['#14061c', '#4c186e', '#9234cc', '#df92ff', '#ffe84a'], // Amethyst-void & gold stinger
   anomalocaris: ['#061616', '#125458', '#20a0a4', '#80f4f0', '#ffb83a'], // Bioluminescent abyssal-cyan radiodont
+  hallucinochrysa: ['#17101d', '#443050', '#9069a4', '#ffc1f7', '#8effb0'],
+  darwinylus: ['#071a23', '#0a4565', '#2b96c6', '#a1edff', '#ff8e4f'],
+  ceratomyrmex: ['#08170c', '#17523a', '#22ae72', '#a4efb2', '#fea5e3'],
+  kalligramma: ['#07161c', '#18495a', '#26aeba', '#d3f6e8', '#ff5678'],
+  opabinia: ['#1d0f12', '#631c38', '#c43469', '#ff9c80', '#86f2fc'],
+  callichimaera: ['#050f20', '#15275e', '#5444c2', '#9eacf4', '#f8f06a'],
+  secondhand: ['#1c1304', '#713614', '#d4791e', '#fff5b4', '#65ddff'],
+  uniontick: ['#101721', '#3a444f', '#758ca2', '#c4f0ff', '#ff4e43'],
 };
 
 const hex = (c) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];

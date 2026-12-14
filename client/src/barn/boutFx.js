@@ -21,13 +21,13 @@ export const STYLES = {
   showman:  { name: 'Showman',  approach: 720, sound: 'dash' },
 };
 const BY_STYLE = {
-  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura', 'titanomyrma'],
-  hopper:   ['bocydium', 'umbonia', 'graphocephala', 'sagra', 'halobates', 'micronecta', 'pseudopulex'],
+  flyer:    ['phrictus', 'pyrops', 'nemoptera', 'chrysochroa', 'mantispa', 'polyphylla', 'melanophila', 'brevisana', 'bertholdia', 'photuris', 'ampulex', 'megachile', 'meganeura', 'titanomyrma', 'kalligramma'],
+  hopper:   ['bocydium', 'umbonia', 'graphocephala', 'sagra', 'halobates', 'micronecta', 'pseudopulex', 'callichimaera'],
   charger:  ['ceroplophana', 'phanaeus', 'lamprima', 'macrodontia', 'onymacris', 'trachelophorus', 'pyrrhocoris', 'gromphadorhina', 'gryllotalpa', 'dytiscus', 'phloeodes', 'dasymutilla'],
-  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris'],
-  sprayer:  ['brachinus', 'pheropsophus', 'peruphasma'],
-  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus'],
-  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia'],
+  striker:  ['pseudocreobotra', 'deroplatys', 'empusa', 'platymeris', 'acanthaspis', 'manticora', 'lethocerus', 'notonecta', 'solenopsis', 'myrmeleon', 'odontomachus', 'colobopsis', 'jaekelopterus', 'pulmonoscorpius', 'chimerarachne', 'anomalocaris', 'ceratomyrmex', 'secondhand'],
+  sprayer:  ['brachinus', 'pheropsophus', 'peruphasma', 'darwinylus'],
+  roller:   ['eupholus', 'pachyrhynchus', 'sphaerocoris', 'helicopsyche', 'gyrinus', 'isotelus', 'uniontick'],
+  wriggler: ['phrixothrix', 'heteropteryx', 'arachnocampa', 'dryococelus', 'menacanthus', 'arthropleura', 'hallucigenia', 'hallucinochrysa', 'opabinia'],
   showman:  ['steeze'],
 };
 export const STYLE_OF = Object.fromEntries(Object.entries(BY_STYLE).flatMap(([style, ids]) => ids.map((id) => [id, style])));

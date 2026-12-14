@@ -42,11 +42,12 @@ test('mine gear is in the store catalog and every shaft permit exists', () => {
   assert.equal(ITEM['mine-rod'], undefined, 'dowsing rod is not in the catalog');
 });
 
-test('permit descriptions state the real numbers: what the acid pays and the fare', () => {
-  for (const s of SHAFTS.filter((x) => x.permit)) {
-    const desc = ITEM[s.permit].desc;
-    assert.ok(desc.includes(`×${s.quality}`) && desc.includes(`$${s.fare} a ride`), `${s.permit}: ${desc}`);
-  }
+test('retired Shaft 13 gear keeps its refund price and no longer promises a paid mining shift', () => {
+  const permit = ITEM['mine-permit13'], claw = ITEM['part-hoist'];
+  assert.deepEqual([permit.retired, claw.retired], [true, true]);
+  assert.deepEqual([permit.price, claw.price], [3000, 6000]);
+  assert.match(permit.desc, /free/);
+  assert.doesNotMatch(permit.desc, /×3|\$40/);
 });
 
 test('Shaft 7 is one plain bucket of plain acid, whatever permits you hold', (t) => {
@@ -152,4 +153,40 @@ test('legacy shaft permits (8, 12, earl) migrate cleanly to mine-permit13', (t) 
   const shop = new Shop({ store, accounts, barn: { petView: () => ({}), bugs: () => [] }, now: () => 1_800_000_000_000 });
   assert.deepEqual(shop.inv('a').own, { 'mine-permit13': 1 });
   assert.deepEqual(shop.inv('b').own, { 'mine-permit13': 1 });
+});
+
+test('retiring Shaft 13 refunds one permit and each owned claw exactly once, with a durable receipt', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-shaft-refund-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const now = () => 1_800_000_000_000;
+  const store = new Store(dir), accounts = new Accounts({ store, now });
+  const barn = { petView: () => ({ pen: { stage: 'creature' } }), bugs: () => [] };
+  for (const id of ['a', 'b', 'c']) accounts.ensure(store.players[id] = { id });
+  store.saveDoc('shop', { inv: {
+    a: { own: { 'mine-permit8': 1, 'mine-permit12': 1, 'part-hoist': 2 } },
+    b: { own: { 'mine-permit13': 1 } },
+    c: { own: { 'part-drill': 1 } },
+  } });
+  new Shop({ store, accounts, barn, now, shaft13Open: false });
+  assert.equal(store.players.a.bankroll, 1000, 'closed shaft does not trigger refunds');
+  assert.equal(store.players.a.mining.shaft13Refund, undefined);
+  const commit = store.commitPlayerDrafts;
+  store.commitPlayerDrafts = () => { throw Error('disk unavailable'); };
+  assert.throws(() => new Shop({ store, accounts, barn, now, shaft13Open: true }), /disk unavailable/);
+  assert.equal(store.players.a.bankroll, 1000);
+  assert.equal(store.players.a.mining.shaft13Refund, undefined);
+  store.commitPlayerDrafts = commit;
+  const shop = new Shop({ store, accounts, barn, now, shaft13Open: true });
+  const { a, b, c } = store.players;
+  assert.deepEqual([a.bankroll, b.bankroll, c.bankroll], [16000, 4000, 1000]);
+  assert.equal(a.txns.at(-1).type, 'shaft13-refund');
+  assert.equal(a.mining.earned, 0);
+  assert.equal(shop.inv('a').own['part-hoist'], 2);
+  assert.equal(shop.view(c).items.some((x) => ['part-hoist', 'mine-permit13'].includes(x.id)), false);
+  assert.throws(() => shop.buy(c, 'mine-permit13', { confirm: true }), /stopped stocking/);
+  a.txns = []; store.savePlayers();
+  const fresh = new Store(dir);
+  new Shop({ store: fresh, accounts: new Accounts({ store: fresh, now }), barn, now, shaft13Open: true });
+  assert.equal(fresh.players.a.bankroll, 16000, 'receipt survives reboot and ledger truncation');
+  assert.equal(fresh.players.b.bankroll, 4000);
 });

@@ -74,6 +74,14 @@ export const STAGE_TWO_PAL = {
   jaekelopterus: ['#041018', '#0e364c', '#1a6284', '#64b8dc', '#ff8828'],
   pulmonoscorpius: ['#0c0c0a', '#282420', '#484038', '#8a7c6c', '#9eff38'],
   anomalocaris: ['#16060c', '#581a34', '#9e325e', '#ea7ca6', '#66f4ff'],
+  hallucinochrysa: ['#11180f', '#354422', '#769728', '#ead56e', '#f39568'],
+  darwinylus: ['#25110f', '#7c3416', '#ce650f', '#ffd358', '#59efd7'],
+  ceratomyrmex: ['#170a11', '#48101f', '#b02335', '#fc8640', '#ffdf7f'],
+  kalligramma: ['#180d2e', '#592962', '#b44e96', '#ffb77b', '#7dfdd1'],
+  opabinia: ['#05122b', '#163966', '#149486', '#99f5b7', '#ffbf4b'],
+  callichimaera: ['#1b0c19', '#721f42', '#d44a5a', '#ffb682', '#67e9ff'],
+  secondhand: ['#160f2c', '#332d78', '#6861c3', '#bce9ff', '#ffce62'],
+  uniontick: ['#170c08', '#702318', '#c3421c', '#ffaf49', '#adf4c7'],
 };
 
 // ---- the drawing kit ----
@@ -266,6 +274,8 @@ export const STAGE_TWO_TOOL = {
   arthropleura: 'sledge', isotelus: 'shovel', hallucigenia: 'spike',
   titanomyrma: 'jackhammer', pseudopulex: 'drill', chimerarachne: 'grabber',
   jaekelopterus: 'saw', pulmonoscorpius: 'drill', anomalocaris: 'core',
+  hallucinochrysa: 'shovel', darwinylus: 'core', ceratomyrmex: 'grabber', kalligramma: 'lamp-pick',
+  opabinia: 'grabber', callichimaera: 'drill', secondhand: 'pick', uniontick: 'sledge',
 };
 
 export const STAGE_TWO_MOUNT = {
@@ -284,6 +294,8 @@ export const STAGE_TWO_MOUNT = {
   arthropleura: 'arm', isotelus: 'arm', hallucigenia: 'body',
   titanomyrma: 'arm', pseudopulex: 'body', chimerarachne: 'tail',
   jaekelopterus: 'arm', pulmonoscorpius: 'tail', anomalocaris: 'arm',
+  hallucinochrysa: 'arm', darwinylus: 'arm', ceratomyrmex: 'arm', kalligramma: 'arm',
+  opabinia: 'arm', callichimaera: 'arm', secondhand: 'arm', uniontick: 'arm',
 };
 
 const MECH_MOUNT = {
@@ -1214,6 +1226,131 @@ D.anomalocaris = { hand: { x: 50, y: 40 }, draw(c, K) { // Dread Shrimp: veined 
   centred(c, 22, 9.5, 6.5, 'B');
   c.hair([[25, 19], [38, 19]], 'T', false);
   bugEyes(c, 25.5, 21.5, 2.8, { slant: 1.4 });
+} };
+
+// Shaft 13 field specimens. The mechanical arm replaces one of each creature's limbs.
+D.hallucinochrysa = { hand: { x: 49, y: 43 }, draw(c, K) { // Brush Pile
+  if (!K.body) {
+    for (const [x, y, m] of [[6, 22, 'D'], [19, 5, 'B'], [3, 39, 'B'], [27, 3, 'L'], [9, 13, 'L']]) {
+      c.poly([[28, 50], [x, y], [x + 6, y + 4], [x + 7, y], [33, 39]], m);
+      c.hair([[28, 42], [x + 4, y + 6]], 'T');
+    }
+    limb(c, [[24, 38], [13, 40], [14, 43]], { w: 4, mech: true });
+    for (const x of [18, 26]) limb(c, [[x + 6, 43], [x, 51], [x - 3, 58]], { tip: 'foot' });
+  }
+  centred(c, 40, 16, 14, 'B'); band(c, 40, 16, 14, 47, 'A');
+  for (const x of [21, 26]) c.line(x, 35, x + 1, 44, 'D', 2);
+  centred(c, 28, 13, 9, 'D'); c.poly([[19, 26], [15, 14], [24, 21]], 'A');
+  c.poly([[17, 23], [22, 15], [33, 20], [31, 24]], 'L');
+  bugEyes(c, 23, 29, 3.5);
+} };
+
+D.darwinylus = { hand: { x: 48, y: 44 }, draw(c, K) { // Pollen Mill
+  stance(c, K, { hipX: 27, kneeX: 23 });
+  if (!K.body) {
+    chain(c, [[28, 16], [25, 8], [16, 7]], 'D', 2); c.ell(14, 7, 4, 3, 'L');
+    limb(c, [[25, 29], [12, 34], [15, 44]], { w: 4, mech: true });
+    c.ell(13, 24, 7, 7, 'B'); c.ell(13, 24, 5, 5, 'L');
+    for (const [x, y] of [[10, 23], [13, 25], [15, 22]]) c.ell(x, y, 1.4, 1.4, 'A');
+  }
+  centred(c, 39, 10, 17, 'D'); c.ell(26, 38, 5, 14, 'B');
+  for (const y of [30, 36, 42]) c.ell(26, y, 2, 2, 'L');
+  centred(c, 19, 10, 8, 'B'); band(c, 19, 10, 8, 15, 'A'); bugEyes(c, 25.5, 20);
+} };
+
+D.ceratomyrmex = { hand: { x: 49, y: 39 }, draw(c, K) { // Pit Vise
+  if (!K.body) {
+    limb(c, [[25, 35], [11, 31], [14, 39]], { w: 5, mech: true });
+    limb(c, [[27, 42], [13, 48], [9, 57]], { w: 3 });
+    stance(c, K, { hipX: 26, kneeX: 19 });
+  }
+  centred(c, 48, 10, 9, 'D'); band(c, 48, 10, 9, 51, 'A');
+  centred(c, 35, 7, 7, 'B'); centred(c, 24, 14, 10, 'B');
+  c.poly([[23, 22], [9, 15], [17, 3], [29, 5], [18, 10], [27, 17]], 'A');
+  c.poly([[27, 21], [28, 4], [35, 4], [36, 21]], 'D', false);
+  c.line(29, 6, 34, 6, 'L', 2, false);
+  c.hair([[15, 14], [22, 17]], 'I'); bugEyes(c, 22, 24, 3.3);
+} };
+
+D.kalligramma = { hand: { x: 47, y: 42 }, draw(c, K) { // Peacock Signal
+  if (!K.body) {
+    wing(c, [[M, 32], [12, 3], [4, 4], [3, 22], [11, 33], [29, 38]], 'B');
+    wing(c, [[M, 31], [10, 34], [5, 46], [12, 57], [21, 56], [28, 42]], 'L');
+    for (const [x, y, r] of [[13, 18, 8], [16, 46, 6]]) {
+      c.ell(x, y, r, r, 'D'); c.ell(x, y, r - 2, r - 2, 'A'); c.ell(x, y, r - 4, r - 4, 'D');
+      c.hair([[x - 3, y - 3], [x, y - 4]], 'I');
+    }
+    chain(c, [[30, 21], [26, 7], [22, 4]], 'D', 1.5);
+    limb(c, [[26, 31], [16, 34], [16, 42]], { w: 3.5, mech: true });
+  }
+  centred(c, 42, 6, 17, 'D');
+  for (const y of [38, 44, 50]) band(c, 42, 6, 17, y, 'L');
+  centred(c, 24, 9, 8, 'B'); bugEyes(c, 26, 23);
+} };
+
+D.opabinia = { hand: { x: 48, y: 34 }, draw(c, K) { // Night Watch
+  if (!K.body) {
+    c.poly([[M, 48], [14, 60], [27, 58], [32, 60]], 'A');
+    for (let i = 0; i < 5; i++) {
+      const x = 5 + i * 2, y = 28 + i * 5;
+      c.poly([[M, y - 4], [x, y], [x + 3, y + 6], [M, y + 3]], i % 2 ? 'B' : 'L');
+      c.hair([[x + 4, y + 2], [20, y + 1]], 'T');
+    }
+    limb(c, [[23, 28], [11, 25], [15, 34]], { w: 3, mech: true });
+  }
+  centred(c, 36, 10, 18, 'D');
+  for (const y of [33, 39, 45]) band(c, 36, 10, 18, y, 'B', 4);
+  centred(c, 21, 14, 10, 'B');
+  c.line(21, 20, 14, 14, 'D', 3); c.ell(14, 14, 5, 5, 'L');
+  oneBead(c, 14, 14); oneBead(c, 49, 14);
+  centred(c, 9, 6, 6, 'A'); oneBead(c, M, 9, 3); bugEyes(c, 24, 18, 3.4);
+  chain(c, [[32, 23], [32, 31], [39, 40]], 'L', 4, false);
+  c.poly([[37, 38], [47, 36], [43, 41], [48, 44], [39, 44]], 'A', false);
+} };
+
+D.callichimaera = { hand: { x: 51, y: 35 }, draw(c, K) { // Sidewheeler
+  if (!K.body) {
+    for (const y of [35, 44]) {
+      c.line(23, y, 12, y + 6, 'D', 4);
+      c.poly([[14, y + 3], [5, y + 6], [4, y + 12], [12, y + 11], [18, y + 7]], 'L');
+      c.hair([[7, y + 9], [14, y + 6]], 'T');
+    }
+    limb(c, [[20, 32], [7, 25], [12, 35]], { w: 4.5, mech: true });
+    c.poly([[21, 31], [5, 28], [4, 15], [11, 23], [14, 17]], 'A');
+  }
+  centred(c, 42, 8, 16, 'D');
+  for (const y of [46, 52]) band(c, 42, 8, 16, y, 'A');
+  centred(c, 32, 16, 12, 'B'); c.ell(21, 17, 10, 12, 'B'); c.ell(21, 16, 7, 8, 'L');
+  pairEyes(c, 21, 16, 4); band(c, 32, 16, 12, 33, 'D', 3);
+} };
+
+D.secondhand = { hand: { x: 49, y: 31 }, draw(c, K) { // Double Time
+  stance(c, K, { hipX: 27, kneeX: 18, w: 3 });
+  if (!K.body) {
+    limb(c, [[28, 28], [10, 38], [14, 31]], { w: 4, mech: true });
+    c.poly([[49, 33], [50, 11], [57, 5], [56, 19]], 'L', false);
+    chain(c, [[27, 16], [20, 5], [16, 4]], 'D', 2);
+  }
+  centred(c, 39, 12, 14, 'B'); ring(c, M, 38, 10, 10, 'A');
+  for (let i = 0; i < 12; i++) c.ell(M + 7 * Math.cos(i * Math.PI / 6), 38 + 7 * Math.sin(i * Math.PI / 6), 1, 1, 'D', false);
+  chain(c, [[27, 34], [32, 38], [38, 36]], 'L', 2, false);
+  c.poly([[15, 12], [48, 12], [42, 21], [32, 28], [21, 21]], 'B', false);
+  c.ell(20, 16, 6, 6, 'A'); pairEyes(c, 20, 16, 2.6);
+} };
+
+D.uniontick = { hand: { x: 50, y: 31 }, draw(c, K) { // Shop Steward
+  if (!K.body) {
+    for (const y of [34, 41, 48]) limb(c, [[20, y], [9, y + 2], [5, y + 9]], { w: 3.5 });
+    limb(c, [[21, 24], [9, 16], [13, 31]], { w: 5, mech: true });
+  }
+  centred(c, 39, 21, 21, 'B'); band(c, 39, 21, 21, 49, 'D', 4);
+  centred(c, 21, 13, 10, 'D'); bugEyes(c, 23, 21, 3.4);
+  centred(c, 13, 11, 9, 'L'); band(c, 13, 11, 9, 13, 'A');
+  c.line(16, 16, 47, 16, 'L', 3, false);
+  c.poly([[20, 31], [43, 31], [39, 44], [M, 48], [24, 44]], 'A', false);
+  c.line(27, 35, 27, 42, 'D', 2, false);
+  for (const y of [35, 38, 41]) c.line(32, y, 36, y, 'D', 1, false);
+  c.line(36, 35, 36, 41, 'D', 1, false);
 } };
 
 export const STAGE_TWO = D;

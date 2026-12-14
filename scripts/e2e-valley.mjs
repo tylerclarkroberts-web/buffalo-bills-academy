@@ -1,0 +1,301 @@
+// Run after building, with PLAYWRIGHT_DIR pointing at a folder containing playwright-core.
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+import { createApp } from '../server/app.js';
+import { home } from '../server/valley/world.js';
+
+const { chromium } = createRequire(
+  process.env.PLAYWRIGHT_DIR ? path.resolve(process.env.PLAYWRIGHT_DIR, 'index.js') : import.meta.url
+)('playwright-core');
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'early-shift-'));
+const out = process.env.OUT;
+if (out) fs.mkdirSync(out, { recursive: true });
+// Hold the lighting near midmorning while keeping real elapsed time for collisions.
+const morning = 1020000 - (Date.now() % 2400000);
+const app = createApp({
+  now: () => Date.now() + morning,
+  dataDir,
+  staticDir: path.resolve('dist'),
+  devLogin: true,
+  snapshots: false,
+  marketSources: {},
+  env: { SHAFT_13_OPEN: 'public', EVENT_THEME: 'off' },
+});
+const server = app.app.listen(0, '127.0.0.1');
+app.valley.attach(server);
+await once(server, 'listening');
+const base = 'http://127.0.0.1:' + server.address().port;
+const world = app.valley.world;
+world.doc.opened -= 8 * 86400000;
+const browser = await chromium.launch({
+  headless: true,
+  ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+  args: ['--enable-unsafe-swiftshader'],
+});
+const errors = [];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, msg, timeout = 15000) {
+  const end = Date.now() + timeout;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error(msg);
+    await sleep(40);
+  }
+}
+async function play(width, height) {
+  const phone = width < 1000;
+  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => {
+    errors.push(e.message);
+    console.log(e.stack);
+  });
+  const shot = async (n) => {
+    if (out) await page.screenshot({ path: path.join(out, width + '-' + n + '.png') });
+  };
+  const name = 'Boot' + width;
+  const r = await ctx.request.post(base + '/auth/dev', { data: { name, email: name + '@example.test' } });
+  const { id } = await r.json();
+  const barn = app.service.barn;
+  barn.adopt(id, { wildId: name, battleId: name, species: 'lamprima', level: 9 });
+  world.doc.profiles[id] = home();
+  world.doc.profiles[id].stock.wood = 2;
+  const p = () => world.players[id];
+  const click = async (selector) => {
+    const l = page.locator(selector);
+    await (phone ? l.tap() : l.click());
+  };
+  try {
+    await page.goto(base + '/mines');
+    await click('[data-test=mine-valley-shortcut]');
+    await page.waitForSelector('.ev-status', { timeout: 18000 });
+    await page.waitForTimeout(1200);
+    await shot('camp');
+    if (!phone) {
+      await click('[aria-label="Map"]');
+      await page.waitForSelector('.ev-chart');
+      app.valley.clients.get(id).terminate();
+      await page.waitForSelector('.ev-screen [role=alert]');
+      await page.getByText('Rejoin', { exact: true }).click();
+      await page.waitForSelector('.ev-status');
+      assert.equal(await page.locator('.ev-overlay').count(), 0, 'a reconnect should restore field controls');
+    }
+    assert.equal(await page.getAttribute('[data-act=sound]', 'aria-pressed'), 'true');
+    await click('[data-act=sound]');
+    await page.waitForSelector('[data-act=sound][aria-pressed=false]');
+    await click('[data-act=sound]');
+    await page.waitForSelector('[data-act=sound][aria-pressed=true]');
+    const inspect = async () => {
+      await page.waitForSelector('[data-act=inspect]');
+      await shot('near');
+      if (phone) await click('[data-act=inspect]');
+      else await page.keyboard.press('i');
+      await page.waitForSelector('[data-test=fact-card][data-species=hallucinochrysa]');
+      await until(() => world.doc.profiles[id].foundBoot, 'journal records boot');
+      assert.ok((await page.locator('.bf-field-note').innerText()).includes('inspector'));
+      assert.ok(!p().hunt);
+      await sleep(400);
+      await shot('card');
+      if (phone) await click('[data-test=fact-close]');
+      else await page.keyboard.press('Escape');
+      await page.waitForSelector('[data-test=fact-card]', { state: 'detached' });
+    };
+    await click('[data-act=camp]');
+    await click('[data-act=sift]');
+    await until(() => barn.bugs(id).some((b) => b.tailings && b.fossil), 'camp tailings box');
+    await page.waitForSelector('[data-act=sift]:disabled');
+    await page.getByText('Build', { exact: true }).first().click();
+    await page.waitForSelector('.ev-plan');
+    await click('button:has-text("lamp ·")');
+    await click('button:has-text("Rotate")');
+    await shot('build');
+    await click('button:has-text("Place lamp")');
+    await until(() => world.doc.profiles[id].layout.length === 2, 'place lamp');
+    assert.equal(world.doc.profiles[id].stock.wood, 1);
+    assert.equal(world.doc.profiles[id].layout[1].yaw, Math.PI / 2);
+    await click('button:has-text("Pack up lamp")');
+    await until(() => world.doc.profiles[id].stock.wood === 2, 'refund lamp');
+    await click('[aria-label="Close"]');
+    if (phone) {
+      await click('[data-act=run]');
+      const box = await page.locator('.ev-stick').boundingBox();
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + 5 }],
+      });
+      await until(() => p()?.z < 5 && p()?.running, 'touch run');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await click('[data-act=run]');
+      await click('[data-act=dodge]');
+      await until(() => p()?.timers.dodge, 'touch dodge');
+      await click('[data-act=scan]');
+      await click('[data-act=track]');
+      assert.ok(p().scan > world.t);
+      await click('[data-act=journal]');
+      await page.waitForSelector('.ev-page');
+      await shot('journal');
+      await click('[aria-label="Close"]');
+      const boot = world.wilds.find((a) => a.boot);
+      world.spawn(boot);
+      Object.assign(p(), { x: -11, z: -65, dodge: 0 });
+      await inspect();
+      await click('[data-act=journal]');
+      await click('[data-act=journal-card]');
+      await click('[data-test=fact-close]');
+      await click('[aria-label="Close"]');
+    } else {
+      // Follow the initial camera heading all the way to the walking boot.
+      await page.keyboard.down('w');
+      await until(() => p()?.speed > 4 && !p()?.running, 'walk');
+      await page.keyboard.down('Shift');
+      await until(() => p()?.running && p().speed > 9, 'sprint');
+      await sleep(470);
+      await shot('run');
+      await until(() => p()?.z < -59, 'approach boot');
+      await page.keyboard.up('Shift');
+      await until(() => p()?.z < -64, 'inside ring');
+      await page.keyboard.up('w');
+      await inspect();
+      await page.keyboard.down('w');
+      await until(() => p()?.z < -69, 'leaving camp', 26000);
+      await page.keyboard.up('w');
+      const w = world.wilds.find((a) => a.boot);
+      await page.waitForTimeout(320);
+      await shot('hunt');
+      await page.keyboard.press('e');
+      await until(() => p()?.hunt === w.id, 'claim boot');
+      await page.keyboard.press('q');
+      await until(() => w.ready > 0, 'expose boot', 18000);
+      await page.waitForSelector('[data-act=capture]');
+      await shot('seal');
+      for (let i = 0; i < 3 && !p().haul.length; i++) {
+        await until(
+          () => w.ready > 0 && (w.window - w.ready) % 1.6 > 0.56 && (w.window - w.ready) % 1.6 < 0.85,
+          'seal pulse',
+          17000
+        );
+        await page.keyboard.press('c');
+        await sleep(240);
+      }
+      assert.equal(p().haul.length, 1);
+      await page.keyboard.down('s');
+      await until(() => p().safe, 'bank haul');
+      await page.keyboard.up('s');
+      assert.ok(barn.bugs(id).some((b) => b.species === 'hallucinochrysa'));
+      await shot('deposit');
+      // Stage an unthreatened approach to the real ford and run until water slows us.
+      Object.assign(p(), { x: 3, z: -103, vx: 0, vz: 0 });
+      await sleep(600);
+      await page.keyboard.down('Shift');
+      await page.keyboard.down('w');
+      await until(() => p()?.depth > 0.3 && !p().running && p().speed < 4.4, 'wading in river');
+      await until(() => p()?.depth > 0.35, 'midstream');
+      await page.waitForTimeout(450);
+      await shot('wade');
+      await page.keyboard.up('w');
+      await page.keyboard.up('Shift');
+      await click('[aria-label="Map"]');
+      await page.waitForSelector('.ev-chart');
+      await shot('map');
+      await click('[aria-label="Close"]');
+      Object.assign(p(), { x: 0, z: 8 });
+      await until(() => p().safe, 'back from ford');
+    }
+    await click('[data-act=menu]');
+    await page.getByText('Return to office', { exact: true }).click();
+    await page.waitForSelector('[data-test=mine-valley-shortcut]');
+    assert.ok(!p());
+    console.log(width + ' x ' + height + ' expedition passed');
+  } catch (e) {
+    await shot('failed');
+    console.log((await page.locator('body').innerText()).slice(0, 500), p() && [p().x, p().z, p().notice]);
+    throw e;
+  } finally {
+    await ctx.close();
+  }
+}
+// Start a real desktop and touch session. Stage the field positions, first wild
+// strike and wounded partner, then issue every command through the HUD.
+async function playRivals() {
+  async function client(name, touch) {
+    const ctx = await browser.newContext({
+      viewport: touch ? { width: 790, height: 390 } : { width: 1040, height: 650 },
+      hasTouch: touch,
+      isMobile: touch,
+    });
+    const { id } = await (
+      await ctx.request.post(base + '/auth/dev', { data: { name, email: name + '@example.test' } })
+    ).json();
+    app.service.barn.adopt(id, { wildId: name, battleId: name, species: touch ? 'darwinylus' : 'lamprima', level: 8 });
+    world.doc.profiles[id] = home();
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    const press = async (selector) => (touch ? page.tap(selector) : page.click(selector));
+    await page.goto(base + '/mines');
+    await press('[data-test=mine-valley-shortcut]');
+    await page.waitForSelector('.ev-status');
+    return { ctx, page, press, p: world.players[id] };
+  }
+  const a = await client('Agnes', false),
+    b = await client('Otis', true);
+  try {
+    await a.press('[data-act=main]:has-text("Challenge")');
+    await b.press('.ev-invite button:has-text("Accept")');
+    await until(() => a.p.duel && b.p.duel, 'consensual duel');
+    await b.press('[data-act=yield]');
+    await until(() => !a.p.duel && !b.p.duel, 'yield');
+    const w = world.wilds.find((o) => o.boot);
+    world.spawn(w);
+    w.cooldown = world.t + 30; // Only the rival can interrupt the map check below.
+    for (const [who, dx] of [
+      [a, -2],
+      [b, 2],
+    ]) {
+      Object.assign(who.p, { safe: false, x: w.x + dx, z: w.z + 4, yaw: 0 });
+      Object.assign(who.p.partner, { x: w.x + dx, z: w.z + 2 });
+    }
+    a.p.haul.push({ species: 'isotelus', level: 2, id: 'previous' });
+    await a.press('[data-act=main]:has-text("Engage")');
+    await until(() => w.owner === a.p.id, 'claim before rival');
+    await a.press('[aria-label="Map"]');
+    await a.page.waitForSelector('.ev-chart');
+    await b.press('[data-act=main]:has-text("Contest")');
+    await until(() => w.contest?.id === b.p.id, 'contest');
+    await a.page.waitForSelector('.ev-target:has-text("RIVAL IN")');
+    assert.equal(await a.page.locator('.ev-overlay').count(), 0, 'a rival must interrupt the map');
+    await a.page.waitForSelector('[data-act=guard]');
+    const clash = w.contest.start;
+    w.cooldown = clash; // The boot may wind up when the partners can actually fight.
+    assert.equal(w.owner, a.p.id);
+    assert.equal(await b.page.locator('[data-act=capture]').count(), 0);
+    if (out) await b.page.screenshot({ path: path.join(out, 'rival.png') });
+    a.p.partner.hp = 1;
+    await until(() => w.owner === b.p.id && !w.contest, 'steal claim');
+    assert.ok(world.t >= clash, 'the warning must finish before a takeover');
+    assert.equal(a.p.haul[0].id, 'previous');
+    assert.equal(b.p.haul.length, 0);
+    await a.page.waitForSelector('.ev-toast:has-text("Partner down")');
+    assert.equal(await a.page.locator('[data-act=main]').count(), 0);
+    console.log('Two browsers passed friendly duel, warning, claim transfer and protected earlier catch');
+  } finally {
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+}
+try {
+  await play(1280, 800);
+  await play(740, 360);
+  await play(390, 780);
+  await playRivals();
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  app.shutdown();
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  fs.rmSync(dataDir, { recursive: true, force: true });
+}

@@ -47,7 +47,7 @@ const YOUNG_FORMS = {
   mantispa: 'jawed-larva', nemoptera: 'jawed-larva', helicopsyche: 'caddis',
   pheropsophus: 'crawler', melanophila: 'borer', dytiscus: 'crawler', gyrinus: 'crawler', solenopsis: 'legless-grub', bertholdia: 'grub',
   phloeodes: 'borer', photuris: 'crawler', odontomachus: 'legless-grub', colobopsis: 'legless-grub', dasymutilla: 'legless-grub', ampulex: 'legless-grub', megachile: 'legless-grub',
-  titanomyrma: 'legless-grub',
+  titanomyrma: 'legless-grub', ceratomyrmex: 'legless-grub', darwinylus: 'crawler', kalligramma: 'jawed-larva',
 };
 export const youngForm = (bug, level) => Number.isFinite(level) && level < 3 ? YOUNG_FORMS[bug.id] : undefined;
 
@@ -702,6 +702,101 @@ function draw(target, L, only) {
     head.line(18, 10, 22, 11, 'L', 1.4);
     head.hair([[19, 10.2], [21.5, 10.8]], 'T');
     eyes(head, 27, 19, 1.7);
+  } else if (k === 'debris-larva') {
+    // A lacewing larva underneath a basket of forked fern hairs.
+    legs(c, { y: 31, spread: 1.25 });
+    for (let i = 7; i >= 0; i--) c.ell(31.5, 24 + i * 4, 11 - i * 0.65, 4, 'D');
+    for (const [x, y, r] of [[20, 28, 6], [24, 36, 8], [16, 41, 5], [22, 47, 7], [28, 51, 6], [28, 30, 7]]) {
+      c.ell(x, y, r, r, 'B');
+      c.line(x + 3, y + 2, x - 6, y - 6, 'L', 2);
+      for (const t of [0, 3, 6]) c.line(x + 2 - t, y + 1 - t, x - 3 - t, y - t, 'L');
+      c.hair([[x - 1, y + 2], [x - 7, y + 5]], 'A');
+    }
+    head.ell(31.5, 19, 9, 7, 'D');
+    head.poly([[24, 16], [19, 10], [24, 3], [23, 10], [28, 14]], 'A');
+    eyes(head, 26, 18, 2.2);
+  } else if (k === 'pollen-beetle') {
+    KINDS.beetle(c, head, L, { cy: 39, rx: 9.5, ry: 17, pron: 5 });
+    c.poly([[30, 24], [23, 26], [25, 48], [29, 51]], 'D');
+    c.hair([[26, 27], [27, 40], [28, 45]], 'A');
+    for (const [x, y, r] of [[17, 23, 1.8], [23, 25, 2.5], [26, 29, 1.2], [28, 48, 2], [16, 48, 2.8], [14, 52, 1.6], [20, 46, 1.3]]) {
+      c.ell(x, y, r, r, 'L'); c.sym(x - 0.5, y - 0.5, 'W');
+    }
+  } else if (k === 'hell-ant') {
+    legs(c, { y: 35, spread: 1.13 });
+    c.ell(31.5, 49, 11, 10, 'D'); c.ell(31.5, 47, 9, 6, 'B');
+    c.line(24, 47, 30, 51, 'L', 2); c.ell(31.5, 39, 4, 4, 'A');
+    c.ell(31.5, 31, 7, 7.5, 'B');
+    antennae(head, { x: 23, y: 22, bend: 10, len: 12 });
+    head.ell(31.5, 20, 11, 8, 'B');
+    head.poly([[24, 16], [20, 12], [22, 5], [29, 3], [24, 9], [29, 15]], 'A');
+    head.poly([[29, 18], [29, 6], [34, 6], [34, 18]], 'D', false);
+    head.ell(31.5, 7, 4, 2.5, 'L');
+    eyes(head, 24.5, 20, 2.2);
+  } else if (k === 'eyespots') {
+    // Two broad pairs of scalloped wings with concentric false eyes.
+    for (const [x, y, r] of [[18, 43, 12], [15, 24, 14]]) {
+      c.ell(x, y, r - 1, r, 'D'); c.ell(x + 1, y, r - 2, r - 2, 'B');
+      for (let i = -2; i <= 2; i++) c.hair([[29, 33], [x - 7, y + i * 4]], 'T');
+      c.ell(x - 1, y, r * 0.53, r * 0.54, 'L');
+      c.ell(x - 1, y, r * 0.41, r * 0.4, 'D');
+      c.ell(x, y, r * 0.21, r * 0.21, 'A'); c.sym(x - 1, y - 1, 'W');
+    }
+    c.ell(31.5, 38, 4, 16, 'D'); c.ell(31.5, 30, 6, 8, 'L');
+    antennae(head, { y: 16, len: 12, feather: true });
+    head.ell(31.5, 19, 6, 5, 'B'); eyes(head, 28, 18, 1.6);
+  } else if (k === 'opabiniid') {
+    c.poly([[32, 47], [16, 60], [27, 57], [32, 61], [37, 57], [48, 60]], 'A', false);
+    for (let i = 7; i >= 0; i--) {
+      const y = 27 + 3.4 * i, x = 11 + i;
+      c.poly([[32, y - 3], [x, y], [x + 4, y + 4], [32, y + 1]], i % 2 ? 'L' : 'B');
+      c.ell(31.5, y, 10 - i * 0.7, 3.5, 'B'); c.hair([[27, y], [31.5, y + 1]], 'T');
+    }
+    head.ell(31.5, 20, 13, 9, 'B');
+    head.line(21, 20, 13, 15, 'D', 3); head.ell(13, 15, 4, 4, 'L'); eyes(head, 13, 15, 2.2);
+    head.ell(23, 12, 4, 4, 'L'); eyes(head, 23, 12, 2.1);
+    head.ell(31.5, 9, 4, 4, 'A'); head.ell(31.5, 9, 2.5, 2.5, 'E'); head.put(31, 8, 'G');
+    head.line(31, 22, 31, 30, 'L', 5, false); head.line(31, 30, 40, 36, 'L', 4, false);
+    head.poly([[39, 34], [46, 32], [44, 36], [49, 38], [41, 39]], 'A', false);
+  } else if (k === 'paddle-crab') {
+    for (const y of [34, 42]) {
+      c.line(26, y, 13, y + 4, 'D', 3);
+      c.poly([[16, y + 3], [8, y + 1], [3, y + 7], [6, y + 10], [14, y + 7]], 'L');
+      c.hair([[6, y + 7], [13, y + 4]], 'T');
+    }
+    c.ell(31.5, 45, 7, 12, 'D'); c.ell(31.5, 32, 12, 14, 'B');
+    for (const y of [36, 40, 48, 52]) c.line(27, y, 31, y + 1, 'L');
+    c.line(25, 31, 8, 26, 'D', 3);
+    c.poly([[10, 30], [4, 26], [5, 16], [9, 22], [13, 17], [13, 25]], 'A');
+    head.ell(31.5, 22, 13, 8, 'L'); head.ell(21, 16, 7, 8, 'B'); eyes(head, 21, 15, 5);
+    head.sym(22, 16, 'W');
+  } else if (k === 'clock-mantis') {
+    legs(c, { y: 37, fore: 'raptor' });
+    c.ell(31.5, 46, 6, 12, 'B'); c.ell(31.5, 34, 10, 10, 'A'); c.ell(31.5, 34, 8, 8, 'D');
+    for (let i = 0; i < 12; i++) c.put(31.5 + 6 * Math.cos(i * Math.PI / 6), 34 + 6 * Math.sin(i * Math.PI / 6), 'L');
+    c.line(31.5, 34, 36, 31, 'A', 1, false); c.line(31.5, 34, 31.5, 29, 'L', 1, false);
+    c.line(27, 29, 9, 36, 'D', 3);
+    for (const [x, top, dir] of [[9, 7, 1], [54, 13, -1]]) {
+      c.poly([[x, 38], [x - dir * 5, top + 6], [x + dir * 4, top], [x, top + 9], [x + dir * 4, 33]], 'L', false);
+      c.ell(x, 35, 3, 3, 'A', false);
+    }
+    antennae(head, { y: 15, bend: 7, len: 11 });
+    head.poly([[18, 13], [45, 13], [40, 22], [31.5, 26], [23, 22]], 'B', false);
+    head.ell(24, 16, 5, 5, 'A'); eyes(head, 25.5, 16, 2.4);
+  } else if (k === 'time-tick') {
+    for (let i = 0; i < 4; i++) {
+      const y = 23 + i * 7;
+      c.line(24, y, 9, y + i * 2 - 4, 'D', 3);
+      c.line(9, y + i * 2 - 4, 5, y + i * 6 - 12, 'D', 2);
+      c.ell(9, y + i * 2 - 4, 2, 2, 'A');
+    }
+    c.ell(31.5, 39, 18, 20, 'B'); c.ell(31.5, 29, 14, 11, 'D');
+    c.poly([[21, 29], [42, 29], [38, 41], [31.5, 44], [25, 41]], 'L', false);
+    c.line(27, 33, 27, 38, 'D', 2, false);
+    for (const y of [33, 36, 39]) c.line(32, y, 36, y, 'D', 1, false);
+    c.line(36, 33, 36, 39, 'D', 1, false);
+    head.line(31.5, 14, 31.5, 5, 'A', 3); head.ell(31.5, 17, 10, 7, 'B');
+    eyes(head, 25, 16, 2.1);
   } else if (k === 'radiodont') {
     // Anomalocaris canadensis: 8 pairs of imbricated swimming flaps, stalked faceted eyes, tail fan & spiny tusks.
     c.poly([[32, 50], [21, 61], [27, 56], [32, 60], [37, 56], [43, 61]], 'A', false); // 3-vane V-shaped tail fan

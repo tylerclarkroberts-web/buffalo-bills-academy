@@ -1,0 +1,680 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { reducedMotion } from '../themes/store.js';
+import { createScene } from './scene.js';
+import { regions, region, distance } from '../../../server/valley/land.js';
+import { species, capacity } from '../../../server/valley/catalog.js';
+import { Details, Radar } from './panels.jsx';
+import FactCard from '../barn/FactCard.jsx';
+import './valley.css';
+
+const keyMap = {
+  KeyE: 'main',
+  KeyI: 'inspect',
+  KeyQ: 'skill',
+  KeyF: 'guard',
+  KeyR: 'recall',
+  KeyC: 'capture',
+  Space: 'dodge',
+  KeyX: 'scan',
+  KeyT: 'track',
+  Tab: 'next',
+  KeyM: 'map',
+  KeyJ: 'journal',
+  KeyB: 'camp',
+  Escape: 'menu',
+};
+const walkKeys = [
+  'ShiftLeft',
+  'ShiftRight',
+  'KeyW',
+  'KeyS',
+  'KeyA',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyZ',
+  'KeyV',
+];
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+function info(s, selection) {
+  const me = s.players.find((p) => p.id === s.me);
+  const near = [
+    ...s.wilds,
+    ...s.players.filter((p) => p !== me),
+    ...s.nodes.filter((n) => n.kind !== 'track' && distance(n, me) < 9),
+  ].sort((a, b) => distance(a, me) - distance(b, me));
+  const hunt = s.wilds.find((a) => a.id === s.hunt);
+  const target =
+    hunt ||
+    near.find((a) => a.id === (me.duel || selection)) ||
+    near.find((a) => (s.safe ? !!a.partner || a.inspectable : !a.partner) && distance(a, me) < (a.kind ? 5 : 20));
+  const canContest = target?.owner && target.owner !== s.me && !target.spent && !hunt;
+  const main = target?.kind ? 'use' : target?.partner ? 'duel' : canContest ? 'contest' : 'attack';
+  const label =
+    main === 'use'
+      ? { card: 'Read', gate: 'Tunnel', relic: 'Tune', chair: 'Sit' }[target.kind] || 'Gather'
+      : main === 'duel'
+        ? 'Challenge'
+        : main === 'contest'
+          ? 'Contest'
+          : hunt
+            ? 'Attack'
+            : 'Engage';
+  return { me, pet: me.partner, near, target, hunt, main, label };
+}
+
+function Joystick({ input }) {
+  const [pos, set] = useState([0, 0]);
+  function drag(e) {
+    const r = e.currentTarget.getBoundingClientRect(),
+      x = e.clientX - r.left - r.width / 2,
+      y = e.clientY - r.top - r.height / 2;
+    const k = Math.max(r.width * 0.27, Math.hypot(x, y));
+    input.current.joy = [x / k, y / k];
+    set([(x / k) * 28, (y / k) * 28]);
+  }
+  return (
+    <div
+      className="ev-stick"
+      aria-label="Walk"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag(e);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) drag(e);
+      }}
+      onLostPointerCapture={() => {
+        input.current.joy = [0, 0];
+        set([0, 0]);
+      }}
+    >
+      <i style={{ transform: 'translate(' + pos[0] + 'px,' + pos[1] + 'px)' }} />
+    </div>
+  );
+}
+function Meter({ value, total = 100, kind }) {
+  return (
+    <div className={'ev-meter ' + kind}>
+      <i style={{ width: (100 * Math.max(0, value)) / total + '%' }} />
+    </div>
+  );
+}
+
+export default function Valley({ onExit, sound, audio, toggleSound }) {
+  const canvas = useRef(),
+    view = useRef(),
+    ws = useRef(),
+    act = useRef(),
+    exit = useRef(onExit);
+  exit.current = onExit;
+  const input = useRef({
+    keys: new Set(),
+    joy: [0, 0],
+    yaw: -0.165,
+    pitch: 0.31,
+    distance: 9,
+    reduced: reducedMotion(),
+  });
+  const [stranded, setStranded] = useState(false);
+  const [s, set] = useState(),
+    [selection, select] = useState(null),
+    [panel, show] = useState(''),
+    [error, fail] = useState(''),
+    [attempt, retry] = useState(0);
+  const silent = !sound;
+  const [preview, place] = useState(null);
+  const [autoRun, setAutoRun] = useState(false);
+  const [card, setCard] = useState(null);
+  const state = useRef();
+  const current = s && info(s, selection);
+  const { me, pet, target, hunt, near, main, label } = current || {};
+  const track = s?.nodes.filter((n) => n.kind === 'track').sort((a, b) => distance(a, me) - distance(b, me))[0];
+  const cam = input.current;
+  cam.preview = preview;
+  cam.target = target?.id;
+  cam.panel = card ? 'card' : panel;
+  cam.autoRun = autoRun;
+  const threatened =
+    !!s &&
+    !s.safe &&
+    (me.hurt > 0 ||
+      pet.hurt > 0 ||
+      s.wilds.some((w) => w.aim && (distance(w.aim, me) < w.aim.r + 1.5 || distance(w.aim, pet) < w.aim.r + 1)));
+  const contest = hunt?.contest;
+  const challengeAt = contest?.start;
+  const danger = threatened || !!contest;
+  const canInspect = target?.inspectable && !danger && !hunt?.ready && !me.duel;
+  function inspect(a) {
+    if (!a || danger) return;
+    if (a.inspectable) send({ act: 'inspect', id: a.id });
+    audio.cue('tap');
+    cam.keys.clear();
+    cam.joy = [0, 0];
+    setCard(a);
+  }
+  // Even if a strike is already incoming, a new rival gets a visible warning.
+  // Use the start time so repeated snapshots don't keep closing the field kit.
+  useEffect(() => {
+    if (threatened || challengeAt != null) {
+      setCard(null);
+      show('');
+      place(null);
+    }
+  }, [threatened, challengeAt]);
+  function send(action) {
+    if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(action));
+  }
+  function choose(id) {
+    select(id);
+    const a = near?.find((n) => n.id === id);
+    if (a) cam.yaw = Math.atan2(a.x - me.x, me.z - a.z);
+  }
+  act.current = (action) => {
+    if (!s) return;
+    if (['camp', 'map', 'journal', 'menu'].includes(action)) {
+      place(null);
+      show(panel === action || (action === 'menu' && panel) ? '' : action);
+      return;
+    }
+    if (panel) return;
+    if (action === 'inspect') {
+      if (canInspect) inspect(target);
+      return;
+    }
+    if (action === 'next') {
+      const choices = near.filter((n) => !n.kind || distance(n, me) <= 5);
+      choose(choices[(choices.indexOf(target) + 1) % choices.length]?.id);
+      return;
+    }
+    if (action === 'track' && track) {
+      cam.yaw = Math.atan2(track.x - me.x, me.z - track.z);
+      select(null);
+      return;
+    }
+    if (action === 'home') {
+      cam.yaw = Math.atan2(-me.x, me.z);
+      select(null);
+      return;
+    }
+    if (action === 'main') action = me.duel ? 'attack' : main;
+    send({ act: action, id: target?.id });
+    audio.cue(action);
+  };
+  useEffect(() => {
+    let live = true,
+      frame,
+      socket,
+      last = performance.now(),
+      moved = 0,
+      previous;
+    const i = input.current;
+    fail('');
+    setStranded(false);
+    set(null);
+    state.current = null;
+    const timeout = setTimeout(() => {
+      if (live && !state.current) {
+        fail('The lift stopped responding.');
+        socket?.close();
+      }
+    }, 16000);
+    const unlock = () => audio.resume();
+    const stop = () => {
+      i.keys.clear();
+      i.joy = [0, 0];
+      i.drag = null;
+    };
+    const key = (e) => {
+      if (!state.current) return;
+      if (i.panel === 'card') {
+        if (e.code === 'KeyI') {
+          e.preventDefault();
+          setCard(null);
+        }
+        return;
+      }
+      if (e.target instanceof HTMLInputElement) return;
+      if (!(e.code in keyMap) && !walkKeys.includes(e.code)) return;
+      if (i.panel && (e.code === 'Tab' || walkKeys.includes(e.code))) return;
+      if (i.panel && e.code === 'Space' && e.target.tagName === 'BUTTON') return;
+      e.preventDefault();
+      if (e.repeat) return;
+      unlock();
+      i.keys.add(e.code);
+      if (keyMap[e.code]) act.current(keyMap[e.code]);
+    };
+    const up = (e) => i.keys.delete(e.code);
+    const wheel = (e) => {
+      e.preventDefault();
+      i.distance = clamp(i.distance + e.deltaY * 0.009, 5, 15);
+    };
+    const el = canvas.current;
+    const lost = (e) => {
+      e.preventDefault();
+      fail('The view lost its graphics connection. Rejoin to resume.');
+      socket?.close();
+    };
+    const listen = [
+      [window, 'keydown', key],
+      [window, 'keyup', up],
+      [window, 'blur', stop],
+      [window, 'pointerdown', unlock],
+      [document, 'visibilitychange', stop],
+      [el, 'wheel', wheel],
+      [el, 'webglcontextlost', lost],
+    ];
+    for (const [o, k, f] of listen) o.addEventListener(k, f, { passive: false });
+    function draw(now) {
+      if (!live) return;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (state.current) {
+        const k = (a, b) => Number(i.keys.has(a) || i.keys.has(b));
+        if (!i.panel) i.yaw += dt * 2.2 * (Number(i.keys.has('KeyV')) - Number(i.keys.has('KeyZ')));
+        const right = i.joy[0] + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
+        const forward = -i.joy[1] + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
+        if (now - moved >= 50) {
+          moved = now;
+          const x = i.panel ? 0 : Math.sin(i.yaw) * forward + Math.cos(i.yaw) * right;
+          const z = i.panel ? 0 : -Math.cos(i.yaw) * forward + Math.sin(i.yaw) * right;
+          send({ act: 'move', x, z, yaw: i.yaw, run: i.autoRun || !!k('ShiftLeft', 'ShiftRight') });
+        }
+        try {
+          view.current.draw(state.current, i, dt);
+        } catch (e) {
+          fail('Could not render the valley. ' + e.message);
+          socket?.close();
+          return;
+        }
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    async function connect() {
+      try {
+        view.current = createScene(el);
+        const r = await api('POST', '/valley/enter', {});
+        if (!live) return;
+        socket = ws.current = new WebSocket(
+          (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/valley/live'
+        );
+        socket.onopen = () => socket.send(r.ticket);
+        socket.onmessage = (e) => {
+          if (!live) return;
+          const next = JSON.parse(e.data),
+            p = next.players.find((p) => p.id === next.me);
+          clearTimeout(timeout);
+          if (!previous) i.yaw = next.safe ? Math.atan2(-14 - p.x, 78 + p.z) : p.yaw;
+          audio.update(next, p);
+          previous = true;
+          state.current = next;
+          set(next);
+        };
+        socket.onclose = (e) => {
+          if (!live) return;
+          clearTimeout(timeout);
+          audio.pause();
+          stop();
+          setCard(null);
+          show('');
+          place(null);
+          select(null);
+          if (e.code === 4001) {
+            exit.current();
+            return;
+          }
+          if (e.code !== 4002 && previous) setStranded(true);
+          fail(e.reason || 'Connection lost. Rejoin to resume your expedition.');
+          state.current = null;
+        };
+        frame = requestAnimationFrame(draw);
+      } catch (e) {
+        clearTimeout(timeout);
+        if (live) {
+          fail(e.message);
+          api('GET', '/mines/office')
+            .then((o) => {
+              if (live) setStranded(!!o.valley?.resume);
+            })
+            .catch(() => {});
+        }
+      }
+    }
+    connect();
+    return () => {
+      live = false;
+      stop();
+      clearTimeout(timeout);
+      cancelAnimationFrame(frame);
+      for (const [o, k, f] of listen) o.removeEventListener(k, f);
+      socket?.close();
+      view.current?.dispose();
+      audio.pause();
+    };
+  }, [attempt]);
+
+  function button(a, text, hot, primary = false, disabled = false) {
+    const wait = Math.max(0, Math.ceil((s.timers[a] || 0) - s.time));
+    return (
+      <button
+        key={a}
+        data-act={a}
+        className={primary ? 'ev-bright' : ''}
+        disabled={disabled || wait > 0}
+        onClick={() => act.current(a)}
+      >
+        {hot && <kbd>{hot}</kbd>}
+        {wait ? wait + 's' : text}
+      </button>
+    );
+  }
+  const wild = target?.species && species[target.species];
+  const title = target && (wild?.name || target.name || target.kind);
+  const remaining = target ? Math.ceil(distance(me, target)) : 0;
+  const caught = hunt?.ready > 0 && hunt.owner === s.me;
+  const pulse = caught ? ((hunt.window - hunt.ready) % 1.6) / 1.6 : 0;
+  const rival = contest && s.players.find((p) => p.id === (hunt.owner === s.me ? contest.id : hunt.owner));
+  const here = s && (s.safe ? 'Base camp' : regions[region(me.x, me.z)]);
+  const boss = wild?.need > s?.home.tier;
+  return (
+    <>
+      <div className="ev" data-test="valley">
+        <canvas
+          ref={canvas}
+          aria-label="The Lost Valley"
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            cam.drag = { x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch };
+          }}
+          onPointerMove={(e) => {
+            const d = cam.drag;
+            if (!d || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const dx = e.clientX - d.x,
+              dy = e.clientY - d.y;
+            if (Math.hypot(dx, dy) > 5) d.moved = true;
+            if (d.moved) {
+              cam.yaw = d.yaw + dx * 0.005;
+              cam.pitch = clamp(d.pitch + dy * 0.004, 0.09, 1.1);
+            }
+          }}
+          onPointerUp={(e) => {
+            if (cam.drag && !cam.drag.moved) select(view.current?.pick(e.clientX, e.clientY));
+            cam.drag = null;
+          }}
+          onPointerCancel={() => (cam.drag = null)}
+        />
+        {error ? (
+          <div className="ev-screen">
+            <h2>The Early Shift</h2>
+            <p role="alert">{error}</p>
+            <button onClick={() => retry(attempt + 1)}>Rejoin</button>
+            <button onClick={onExit}>Office</button>
+            {stranded && (
+              <button
+                onClick={async () => {
+                  if (!window.confirm('Evacuate and lose every unbanked catch and supply?')) return;
+                  try {
+                    await api('POST', '/valley/evacuate', {});
+                    onExit();
+                  } catch (e) {
+                    fail(e.message);
+                  }
+                }}
+              >
+                Evacuate · lose haul
+              </button>
+            )}
+          </div>
+        ) : !s ? (
+          <div className="ev-screen" role="status">
+            FINDING 1994…<button onClick={onExit}>Back</button>
+          </div>
+        ) : (
+          <>
+            <div className="ev-compass">
+              <button aria-label="Map" onClick={() => show('map')}>
+                <Radar s={s} me={me} yaw={cam.yaw} />
+              </button>
+              <div>
+                <strong>{here}</strong>
+                <small>
+                  {s.night ? 'Night' : 'Day'} · {s.event || s.weather} · {s.low ? 'low' : 'high'} tide
+                </small>
+                <button
+                  data-act="home"
+                  aria-label={s.safe ? 'Open camp' : 'Face camp'}
+                  onClick={() => act.current(s.safe ? 'camp' : 'home')}
+                >
+                  {s.safe ? (
+                    'Camp secured'
+                  ) : (
+                    <>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          transform: 'rotate(' + (Math.atan2(-me.x, me.z) - cam.yaw) + 'rad)',
+                        }}
+                      >
+                        ↑
+                      </span>{' '}
+                      Camp · {Math.ceil(Math.hypot(me.x, me.z) - 68)} m
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+            <nav>
+              <button
+                data-act="sound"
+                aria-label={sound ? 'Mute sound' : 'Enable sound'}
+                aria-pressed={sound}
+                onClick={toggleSound}
+              >
+                <svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor" />
+                  <path d={sound ? 'M16 8Q20 12 16 16 M19 5Q26 12 19 19' : 'M16 9L22 15 M16 15L22 9'} />
+                </svg>
+              </button>
+              {s.safe && button('camp', 'Camp', 'B')}
+              {button('journal', 'Log', 'J')}
+              <button data-act="menu" aria-label="Field kit" onClick={() => act.current('menu')}>
+                ☰
+              </button>
+            </nav>
+            <aside className="ev-status">
+              <div>
+                You <span>{me.hp}</span>
+              </div>
+              <Meter value={me.hp} kind="miner" />
+              <div>
+                {pet.name}
+                <span>{pet.hp || 'DOWN'}</span>
+              </div>
+              <Meter value={pet.hp} total={pet.maxHp} kind="bug" />
+              <small>
+                {s.haul.length}/{capacity(s.home.tier)} catches · {s.safe ? 'Safe' : 'At risk'}
+                {me.depth > 0.05 ? ' · Wading' : me.running ? ' · Running' : ''}
+              </small>
+            </aside>
+            {!panel &&
+              s.players
+                .filter((p) => p.id !== s.me && distance(p, me) < 26)
+                .map((p) => {
+                  const pt = view.current?.projectEntity?.(p.id);
+                  return (
+                    pt && (
+                      <span className="ev-name" key={p.id} style={{ left: pt.x, top: pt.y }}>
+                        {p.name}
+                      </span>
+                    )
+                  );
+                })}
+            {!panel && target && (
+              <section className="ev-target">
+                <strong>
+                  {target.shiny ? '✦ ' : ''}
+                  {title} · {remaining} m
+                </strong>
+                {wild && (
+                  <>
+                    <Meter value={target.hp} total={target.maxHp} kind="wild" />
+                    <small>
+                      {contest
+                        ? contest.start > s.time
+                          ? 'RIVAL IN ' + Math.ceil(contest.start - s.time)
+                          : 'CONTEST · ' + Math.ceil(contest.end - s.time) + 's'
+                        : boss
+                          ? 'Needs camp tier ' + wild.need
+                          : target.ready
+                            ? 'Seal on green'
+                            : target.owner
+                              ? hunt
+                                ? target.exposed > s.time
+                                  ? 'Exposed! Strike now'
+                                  : 'Your claim'
+                                : 'Claimed'
+                              : target.boot
+                                ? 'The inspector’s lost boot. Something’s carrying it.'
+                                : wild.tell}
+                    </small>
+                    {canInspect && (
+                      <button className="ev-inspect" data-act="inspect" onClick={() => inspect(target)}>
+                        <kbd>I</kbd> Bug card · Lv {target.level}
+                      </button>
+                    )}
+                  </>
+                )}
+                {rival && (
+                  <>
+                    <small>
+                      {rival.name} · {rival.partner.name}
+                    </small>
+                    <Meter value={rival.partner.hp} total={rival.partner.maxHp} kind="bug" />
+                  </>
+                )}
+                {target.partner && (
+                  <>
+                    <small>{target.partner.name}</small>
+                    <Meter value={target.partner.hp} total={target.partner.maxHp} kind="wild" />
+                  </>
+                )}
+                {caught && (!contest || contest.start > s.time) && (
+                  <div className="ev-pulse">
+                    <i style={{ width: (0.31 + s.home.tier * 0.055) * 125 + '%' }} />
+                    <b style={{ left: pulse * 100 + '%' }} />
+                  </div>
+                )}
+              </section>
+            )}
+            {!panel && (
+              <div className="ev-toast" role="status">
+                {!pet.hp
+                  ? 'Partner down · Carry it to camp'
+                  : s.notice ||
+                    (s.safe && !s.home.book.length && s.wilds.some((w) => w.boot)
+                      ? 'Find the inspector’s boot north of camp'
+                      : null)}
+              </div>
+            )}
+            {s.invite && (
+              <div className="ev-invite">
+                {s.invite.name} · Friendly duel?
+                <button onClick={() => send({ act: 'accept', id: s.invite.id })}>Accept</button>
+                <button onClick={() => send({ act: 'decline' })}>Decline</button>
+              </div>
+            )}
+            {!panel && (
+              <>
+                <Joystick input={input} />
+                <button className="ev-run" data-act="run" aria-pressed={autoRun} onClick={() => setAutoRun((v) => !v)}>
+                  {autoRun ? 'Running' : 'Run'}
+                </button>
+                {!s.notice && !hunt && !me.duel && (
+                  <div className="ev-hint">WASD walk · Shift run · Drag to look · Tab focus</div>
+                )}
+                <div className="ev-actions">
+                  {!!pet.hp && !me.duel && !hunt && button('next', 'Focus', 'Tab')}
+                  {!!pet.hp &&
+                    !s.target &&
+                    !hunt &&
+                    !me.duel &&
+                    (track
+                      ? button(
+                          'track',
+                          (track.species ? species[track.species].name : 'Tracks') +
+                            ' · ' +
+                            Math.ceil(distance(me, track)) +
+                            ' m',
+                          'T'
+                        )
+                      : button('scan', pet.ability, 'X'))}
+                  {!!pet.hp && (s.target || hunt || me.duel) && (
+                    <>
+                      {button('skill', pet.power, 'Q', false, !s.target)}
+                      {button('guard', 'Guard', 'F')}
+                      {button('recall', 'Recall', 'R')}
+                    </>
+                  )}
+                  {me.duel && button('yield', 'Yield')}
+                  {button('dodge', 'Dodge', 'Space')}
+                  {!!pet.hp &&
+                    target &&
+                    (!s.safe || target.partner) &&
+                    (!me.duel || !s.target) &&
+                    (caught && (!contest || contest.start > s.time)
+                      ? button('capture', 'Catch', 'C', true, boss || remaining > 7)
+                      : button(
+                          'main',
+                          me.duel ? 'Attack' : label,
+                          'E',
+                          true,
+                          (main === 'duel' && !s.safe) ||
+                            (main === 'use' && remaining > 5) ||
+                            (!hunt && !!wild && (remaining > 21 || (target.owner && !canClaim(target))))
+                        ))}
+                </div>
+              </>
+            )}
+            {panel && (
+              <Details
+                {...{ panel, s, me, show, send, silent, place, preview }}
+                toggle={toggleSound}
+                inspect={inspect}
+                onClose={() => {
+                  place(null);
+                  show('');
+                }}
+              />
+            )}
+          </>
+        )}
+      </div>
+      {card && (
+        <FactCard
+          species={card.species}
+          bug={card}
+          reduced={cam.reduced}
+          field={species[card.species]}
+          onClose={() => setCard(null)}
+        />
+      )}
+    </>
+  );
+}
+function canClaim(target) {
+  return !target.spent && !target.contest;
+}

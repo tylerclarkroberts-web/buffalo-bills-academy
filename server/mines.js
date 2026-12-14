@@ -10,7 +10,7 @@ import { dayKey } from './fawn.js';
 import { mineDay, daySeed, dailyLayout, MINE_TZ } from './engine/daily-maze.js';
 import { inHorrorWindow, lightsOutMs } from './engine/horror.js';
 import { roamRoute } from './engine/wild-roam.js';
-import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isExtinct } from './engine/bug-types.js';
+import { rarityOf, WILD_ODDS, RARE_TIER, LEGENDARY, EXTINCT_IDS, fossilKindOf, isValleySpecies } from './engine/bug-types.js';
 import { HEESHEE_RETURN } from './foreman.js';
 import { HEESHEE_APPEAR_MS } from './foremanTyping.js';
 import { heesheeAfraidLine } from './barn.js';
@@ -202,10 +202,10 @@ export function rollCaveAmbushes(shift, maze) {
   const out = [];
   for (let k = 0; k < count && spots.length; k++) {
     const pos = spots.splice(pick(spots.length), 1)[0];
-    const open = [1, 2, 3].filter((r) => odds[r] > 0 && ROSTER.some((b) => rarityOf(b.id) === r && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id)));
+    const open = [1, 2, 3].filter((r) => odds[r] > 0 && ROSTER.some((b) => rarityOf(b.id) === r && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id)));
     let roll = rand() * open.reduce((s, r) => s + odds[r], 0);
     const rarity = open.find((r) => (roll -= odds[r]) < 0) ?? open[0];
-    const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id));
+    const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id));
     const sp = poolSp[pick(poolSp.length)].id;
     const level = wildLevel(Math.max(1, tier - 1), pick);
     const shiny = pick(32) === 0;
@@ -341,6 +341,7 @@ export class Mines {
     return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate * (chimera ? CHIMERA_MINE_MULT : 1), lamp: g.lamp, nephew: this.nephew(player.id), ...(chimera ? { chimera } : {}),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => {
+        if (s.id === '13' && this.valley?.canEnter(player.id)) return { id:'13', name:s.name, open:true, fare:0, expedition:true };
         const sealed = s.id === '13' && !this.shaft13Open;
         return { id: s.id, name: s.name, fare: s.fare, quality: s.quality, open: !sealed && g.shafts.includes(s), ...(sealed ? { sealed: true, status: SHAFT_13_SEALED_TAG } : {}) };
       }),
@@ -398,6 +399,11 @@ export class Mines {
   }
 
   start(player, request = {}) {
+    if (this.barn?.onExpedition?.(player.id)) throw new GameError('Return from Shaft 13 first.', 409);
+    if (this.valley && String(request.shaft) === '13') {
+      this.valley.requireAccess(player.id);
+      throw new GameError('Use the time machine from the office.', 409);
+    }
     const now = this.now();
     const cur = this.doc.active[player.id];
     if (cur?.rulesVersion === 2) {
@@ -675,10 +681,10 @@ export class Mines {
       if (pool.cave && next.hp > 0 && this.barn?.bugs?.(player.id)?.some((p) => p.stage === 'creature' && !p.faintedAt) && rng(daySeed(`poolcave:${next.id}:${pool.id}`))() < 0.25) {
         const tier = Math.min(5, (next.tier || 1) + depthOf(next.shaft || '7') + 1);
         const r = rng(daySeed(`poolcavebug:${next.id}:${pool.id}`)), pick = (n) => Math.floor(r() * n);
-        const odds = wildOdds(tier), open = [1, 2, 3].filter((x) => odds[x] > 0 && ROSTER.some((b) => rarityOf(b.id) === x && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id)));
+        const odds = wildOdds(tier), open = [1, 2, 3].filter((x) => odds[x] > 0 && ROSTER.some((b) => rarityOf(b.id) === x && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id)));
         let roll = r() * open.reduce((s, x) => s + odds[x], 0);
         const rarity = open.find((x) => (roll -= odds[x]) < 0) ?? open[0];
-        const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isExtinct(b.id));
+        const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id));
         const sp = poolSp[pick(poolSp.length)].id;
         ambushBug = { id: `ambush:${next.id}:${pool.id}`, x: pool.x, y: pool.y, species: sp, level: wildLevel(Math.max(1, tier - 1), pick), ...(pick(32) === 0 ? { shiny: true } : {}), ambush: true, sprung: true, done: false };
         next.caveAmbushes = [...(next.caveAmbushes || []), ambushBug];
@@ -1200,7 +1206,7 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
   // The empty roll uses its own seed, so a window that does have bugs still rolls the same [3, 5] roster as before.
   const count = empty ? 0 : Math.min(WILDS_A_DAY[0] + pick(WILDS_A_DAY[1] - WILDS_A_DAY[0] + 1), spots.length), tier = shift.tier || 1;
   // First how rare (WILD_ODDS; a rare only on a day rough enough), then a species of that rarity not yet out today.
-  const left = Object.fromEntries([1, 2, 3].map((rarity) => [rarity, ROSTER.filter((bug) => rarityOf(bug.id) === rarity && bug.id !== STEEZE_ID && bug.id !== TURKEY_LOUSE_ID && !isExtinct(bug.id))]));
+  const left = Object.fromEntries([1, 2, 3].map((rarity) => [rarity, ROSTER.filter((bug) => rarityOf(bug.id) === rarity && bug.id !== STEEZE_ID && bug.id !== TURKEY_LOUSE_ID && !isValleySpecies(bug.id))]));
   const species = (at = tier, roll01 = random, choose = pick) => {
     const odds = wildOdds(at), open = [1, 2, 3].filter((rarity) => left[rarity].length && odds[rarity] > 0);
     let roll = roll01() * open.reduce((sum, rarity) => sum + odds[rarity], 0);
@@ -1219,7 +1225,7 @@ function dailyWilds(day, shift, strays = [], held = () => false, win = 0) {
     return { id: `${day}${tag}:${i + 1}`, species: species(), level };
   }).map((wild) => route({ ...wild, ...spotFor(wild.level) })); // who is out today is rolled before any spot, so every shaft's tunnels hold the same bugs
   // Strays roll from their own seed, so letting one go never reshuffles the day's wild bugs.
-  const today = strays.filter((stray) => Math.floor(rng(daySeed(`${stray.id}:${day}`))() * STRAY_DAYS) === 0).slice(0, STRAYS_A_DAY);
+  const today = strays.filter((stray) => !isValleySpecies(stray.species) && Math.floor(rng(daySeed(`${stray.id}:${day}`))() * STRAY_DAYS) === 0).slice(0, STRAYS_A_DAY);
   const loose = [];
   for (const stray of today) {
     if (!spots.length) break;

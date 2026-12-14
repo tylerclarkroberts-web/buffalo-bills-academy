@@ -1,0 +1,1180 @@
+import { randomUUID } from 'node:crypto';
+import { mineDay } from '../engine/daily-maze.js';
+import { typeOf, edge } from '../engine/bug-types.js';
+import { effectiveStats } from '../engine/bug-combat.js';
+import { isShinySeed } from '../engine/shiny.js';
+import {
+  species,
+  powers,
+  materials,
+  upgrades,
+  missing,
+  furniture,
+  ability,
+  available,
+  capacity,
+  conditions,
+  cards,
+} from './catalog.js';
+import {
+  region,
+  plots,
+  blocked,
+  clearLine,
+  randomStream,
+  distance,
+  inCamp,
+  pond,
+  height,
+  waterDepth,
+  MAX_WADE,
+  deepWater,
+  nearestGround,
+} from './land.js';
+
+const STEP = 0.05;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const face = (a, b) => Math.atan2(b.x - a.x, a.z - b.z);
+const inspectable = (p, w) => distance(p, w) <= 18 && clearLine(p, w);
+const point = ({ x, z }) => ({ x, z });
+const bag = () => ({ wood: 0, resin: 0, stone: 0, scrap: 0 });
+const addUnique = (list, v) => {
+  if (!list.includes(v)) list.push(v);
+};
+const anchors = [
+  [-136, 104],
+  [121, 116],
+  [-120, -141],
+  [155, -155],
+];
+export function home() {
+  return {
+    tier: 1,
+    stock: bag(),
+    book: [],
+    seen: [],
+    cards: [],
+    areas: [],
+    gates: [],
+    layout: [{ kind: 'tent', x: 0, z: 0, yaw: 0 }],
+    display: null,
+  };
+}
+export function enter(id, name, fighter, slot, time) {
+  const { species: sp, level, evo = 0, style, shiny = false, bornAt } = fighter;
+  const stats = effectiveStats(sp, evo),
+    maxHp = Math.round(76 + stats.hp * 6 + Math.sqrt(level) * 6 + evo * 6);
+  const type = typeOf(sp);
+  // Arrive on the spoke leading to your own tent. Keep the middle clear for duels.
+  const campPoint = { x: plots[slot].x * (8 / 49), z: plots[slot].z * (8 / 49) };
+  const partner = {
+    type,
+    power: powers[type]?.[0] || 'Charge',
+    id: 'pet:' + id,
+    name: fighter.name,
+    species: sp,
+    level,
+    evo,
+    style,
+    shiny,
+    maxHp,
+    hp: maxHp,
+    x: campPoint.x + 1.7,
+    z: campPoint.z + 1,
+    yaw: 0,
+    guard: 0,
+    hurt: 0,
+    attack: 0,
+    skill: 0,
+    ability: ability(typeOf(sp)),
+    damage: 8 + stats.atk + Math.sqrt(level) * 1.4 + evo * 1.25,
+    speed: 8 + stats.spd * 0.45,
+    armor: stats.def,
+  };
+  return {
+    id,
+    name,
+    slot,
+    bornAt,
+    partner,
+    ...campPoint,
+    hp: 100,
+    yaw: 0,
+    items: bag(),
+    haul: [],
+    dodge: 0,
+    hurt: 0,
+    timers: {},
+    notice: 'Follow the walking boot.',
+    noticeAt: time,
+    run: randomUUID(),
+    safe: true,
+  };
+}
+function say(p, text, t) {
+  p.notice = text;
+  p.noticeAt = t;
+}
+// Check the whole path, including knockbacks, rushes and dodge rolls. Sliding along
+// the tangent helps the miner follow a bank without hopping a narrow channel.
+function move(a, dx, dz) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.28));
+  dx /= steps;
+  dz /= steps;
+  for (let i = 0; i < steps; i++) {
+    if (!blocked(a.x + dx, a.z + dz)) {
+      a.x += dx;
+      a.z += dz;
+      continue;
+    }
+    if (dx && !blocked(a.x + dx, a.z)) a.x += dx;
+    else if (dz && !blocked(a.x, a.z + dz)) a.z += dz;
+    else break;
+  }
+}
+function walk(a, b, speed, stop = 0.1) {
+  const d = distance(a, b);
+  if (d <= stop) return;
+  const yaw = face(a, b),
+    k = Math.min(speed * STEP, d - stop);
+  // Probe both sides of obstacles, keeping the last successful side to avoid oscillating.
+  const bend = a.bend || 1;
+  for (const curve of [0, 0.52, -0.52, 1.05, -1.05, 1.55, -1.55]) {
+    const angle = yaw + curve * bend;
+    const dx = Math.sin(angle) * k,
+      dz = -Math.cos(angle) * k;
+    if (blocked(a.x + dx, a.z + dz)) continue;
+    if (curve) a.bend = curve > 0 ? bend : -bend;
+    a.yaw = angle;
+    move(a, dx, dz);
+    return;
+  }
+}
+function ground(p) {
+  return nearestGround(p.x, p.z);
+}
+
+// Input describes a direction and gait. The server decides distance, slope,
+// acceleration and wading limits, even when the client misses a few frames.
+function stride(p, t, flood) {
+  const intent = p.input?.until >= t ? p.input : null;
+  if (intent) p.yaw = intent.yaw;
+  const input = p.dodge > 0 ? p.dash : intent;
+  const { x, z } = p;
+  const depth = waterDepth(x, z);
+  const moving = input && Math.hypot(input.x, input.z) > 0.01;
+  const dash = p.dodge > 0;
+  const run = moving && !dash && input.run === true && depth < 0.08;
+  let pace = run ? (p.partner.hp ? 10.5 : 7.5) : 4.8;
+  if (depth > 0) pace = Math.min(pace, (flood ? 3.6 : 4.5) - (2.05 * depth) / MAX_WADE);
+  if (moving && !dash) {
+    const rise = height(x + input.x, z + input.z) - height(x, z);
+    pace *= clamp(1 - 0.42 * rise, 0.64, 1.06);
+  }
+  if (dash) pace = depth > 0.08 ? 8 : 18;
+  const targetX = moving ? input.x * pace : 0,
+    targetZ = moving ? input.z * pace : 0;
+  const smooth = dash || !intent ? 1 : moving ? 0.48 : 0.74;
+  p.vx = (p.vx || 0) * (1 - smooth) + targetX * smooth;
+  p.vz = (p.vz || 0) * (1 - smooth) + targetZ * smooth;
+  if (Math.hypot(p.vx, p.vz) < 0.08) p.vx = p.vz = 0;
+  if (p.vx || p.vz) {
+    if (deepWater(x + p.vx * STEP, z + p.vz * STEP) && (p.shoreHint || 0) <= t) {
+      say(p, 'Too deep. Look for a pale blue crossing on the map.', t);
+      p.shoreHint = t + 6;
+    }
+    move(p, p.vx * STEP, p.vz * STEP);
+  }
+  if (dash) p.vx = p.vz = 0;
+  p.speed = Math.hypot(p.x - x, p.z - z) / STEP;
+  p.heading = p.speed > 0.15 ? Math.atan2(p.x - x, z - p.z) : (p.heading ?? p.yaw);
+  p.depth = waterDepth(p.x, p.z);
+  p.running = !!run && p.speed > 5.1 && p.depth < 0.08;
+}
+const spots = (area, rng, min = 78) => {
+  const x = (area % 2 ? 1 : -1) * (min + rng() * (410 - min));
+  const z = (area < 2 ? 1 : -1) * (min + rng() * (410 - min));
+  return ground({ x, z });
+};
+const row = (sp, i) => ({ id: sp + '-' + i, species: sp, cycle: 0 });
+function wildlife() {
+  return Object.values(species).flatMap((s) => Array.from({ length: [6, 3, 1, 1][s.rank] }, (_, i) => row(s.id, i)));
+}
+const fixed = {
+  'hallucinochrysa-0': [-14, -78],
+  'darwinylus-0': [-76, 24],
+  'arthropleura-0': [-99, 67],
+  'chimerarachne-0': [76, 30],
+  'isotelus-0': [-74, -51],
+  'titanomyrma-0': [96, 98],
+  'anomalocaris-0': [288, -288],
+  'jaekelopterus-0': [363, -365],
+  'secondhand-0': [307, -191],
+  'uniontick-0': [132, -308],
+};
+function nodes() {
+  const out = [],
+    rng = randomStream(1994);
+  function node(kind, pos, area) {
+    out.push({ id: 'n' + out.length, kind, ...ground(pos), area });
+  }
+  for (let a = 0; a < 4; a++) {
+    const [x, z] = anchors[a];
+    node('gate', { x, z }, a);
+    node('card', { x: x * 1.75, z: z * 1.75 }, a);
+    node('relic', { x: x * 1.75 + 6, z: z * 1.75 - 4 }, a);
+    for (let j = 0; j < 80; j++) node(materials[(j + a) % 4], spots(a, rng, 15), a);
+    for (let j = 0; j < 12; j++) {
+      const angle = ((a * 12 + j) * Math.PI) / 24;
+      node(materials[j % 4], { x: Math.sin(angle) * (79 + j * 2), z: Math.cos(angle) * (79 + j * 2) }, a);
+    }
+  }
+  node('chair', { x: 189, z: -137 }, 3);
+  return out.filter((n) => !inCamp(n));
+}
+export function newWorld(now) {
+  return { version: 2, opened: now, profiles: {}, runs: {}, rescues: {}, wilds: wildlife(), pairs: {}, nodes: nodes() };
+}
+export class World {
+  constructor(doc, now, bank, sift) {
+    this.sift = sift;
+    this.doc = doc;
+    this.now = now;
+    this.bank = bank;
+    this.online = new Set();
+    this.dirty = false;
+    this.epoch = '';
+    this.frame = 0;
+    this.clock();
+    // Old shorelines may now be underwater. Rescue positions in place without
+    // respawning a creature, rolling a new shiny, or banking someone's pack.
+    if (doc.version === 1) {
+      const restore = (a) => {
+        if (a && blocked(a.x, a.z)) Object.assign(a, ground(a));
+      };
+      for (const n of doc.nodes) restore(n);
+      for (const w of doc.wilds)
+        if (w.home) {
+          restore(w);
+          restore(w.home);
+          restore(w.dest);
+          w.trail?.forEach(restore);
+        }
+      for (const p of Object.values(doc.runs)) {
+        restore(p);
+        restore(p.partner);
+      }
+      doc.version = 2;
+      this.dirty = true;
+    }
+    for (const p of Object.values(doc.runs)) {
+      p.input = null;
+      p.vx = p.vz = p.speed = 0;
+      p.off ??= this.t + 20;
+      if (p.duel) this.endDuel(p, 'Duel interrupted.');
+    }
+  }
+  clock() {
+    this.t = this.now() / 1000;
+    this.sky = conditions(this.t);
+    const day = Math.floor(this.t / 30);
+    if (this.checkDay !== day) {
+      this.epoch = mineDay(this.t * 1000);
+      this.checkDay = day;
+      for (const [k, until] of Object.entries(this.doc.pairs)) if (until < this.t) delete this.doc.pairs[k];
+    }
+  }
+  get players() {
+    return this.doc.runs;
+  }
+  get wilds() {
+    return this.doc.wilds;
+  }
+  profile(p) {
+    return this.doc.profiles[p.id];
+  }
+  active(p) {
+    return p && (this.online.has(p.id) || p.off > this.t);
+  }
+  connect(id, name, fighter) {
+    const d = this.doc;
+    const occupied = Object.values(this.players).filter((p) => p.id !== id && this.active(p));
+    const slot = plots.findIndex((_, i) => !occupied.some((p) => p.slot === i));
+    if (slot < 0) return null;
+    const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
+    d.profiles[id] ??= home();
+    if (!d.profiles[id].book.length && !this.wilds.find((w) => w.id === 'hallucinochrysa-0')?.respawn)
+      say(p, 'The inspector’s missing boot is walking north. Follow it.', this.t);
+    else say(p, p.safe ? 'Back at camp.' : 'Your pack is still at risk.', this.t);
+    p.slot = slot;
+    p.off = null;
+    p.input = null;
+    this.online.add(id);
+    this.dirty = true;
+    return p;
+  }
+  disconnect(id) {
+    this.online.delete(id);
+    const p = this.players[id];
+    if (!p) return;
+    p.input = null;
+    p.off = this.t + 20;
+    this.dirty = true;
+    if (p.safe && !p.duel) this.leave(p);
+  }
+  leave(p, dead = false) {
+    if (p.duel) this.endDuel(p, 'Duel interrupted.');
+    this.drop(p);
+    if (dead)
+      this.doc.rescues[p.id] = {
+        id: p.run,
+        lines: [
+          'YOU WERE ON MY DESK ELEVEN MINUTES BEFORE YOU LEFT.',
+          "I've had to fill this form out twice already.",
+          p.haul.length
+            ? 'Lost ' + p.haul.length + ' catch' + (p.haul.length === 1 ? '' : 'es') + '. Your partner made it back.'
+            : 'Your bug is fine. My desk ain’t.',
+        ],
+      };
+    delete this.players[p.id];
+    this.online.delete(p.id);
+    this.dirty = true;
+  }
+  // Account deletion also applies to dormant trips and miners who left camp long ago.
+  forget(id) {
+    let changed = this.online.delete(id);
+    if (this.players[id]) {
+      this.leave(this.players[id]); // restore duel health or settle a contested claim
+      changed = true;
+    }
+    for (const map of [this.doc.profiles, this.doc.rescues, this.doc.admissions]) {
+      if (!map || !Object.hasOwn(map, id)) continue;
+      delete map[id];
+      changed = true;
+    }
+    for (const pair of Object.keys(this.doc.pairs)) {
+      if (!pair.split(':').includes(id)) continue;
+      delete this.doc.pairs[pair];
+      changed = true;
+    }
+    // A pending invitation carries the sender's name even after a normal exit.
+    for (const p of Object.values(this.players)) {
+      if (p.invite?.id === id) {
+        p.invite = null;
+        changed = true;
+      }
+      if (p.partner.swing?.id === 'pet:' + id) {
+        p.partner.swing = null;
+        changed = true;
+      }
+    }
+    for (const w of this.wilds) {
+      if (w.aggro !== id) continue;
+      w.aggro = w.aim = null;
+      w.wind = 0;
+      changed = true;
+    }
+    if (changed) this.dirty = true;
+    return changed;
+  }
+  // Never expose a dead or absent creature as a new catch of the same identity.
+  spawn(w) {
+    const s = species[w.species];
+    const seed = this.epoch + w.id + w.cycle;
+    const rng = randomStream([...seed].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261));
+    const at = fixed[w.id];
+    let home = at ? ground({ x: at[0], z: at[1] }) : spots(s.area, rng);
+    // Keep marine creatures in the shallows and nest-builders on dry ground.
+    if (!at) for (let i = 0; i < 30 && pond(home.x, home.z) !== (s.area === 2); i++) home = spots(s.area, rng);
+    const hp = 65 + 12 * s.area + 34 * s.rank + (w.species === 'arthropleura' ? 34 : 0);
+    Object.assign(w, {
+      ...home,
+      home,
+      hp,
+      maxHp: hp,
+      boot: w.id === 'hallucinochrysa-0',
+      yaw: 0,
+      epoch: this.epoch,
+      shiny: isShinySeed(seed),
+      level: Math.min(13, 2 + s.area * 2 + s.rank * 2 + Math.floor(3 * rng())),
+      cooldown: this.t + 1,
+      attack: 0,
+      hurt: 0,
+      wind: 0,
+      ready: 0,
+      exposed: 0,
+      owner: null,
+      contest: null,
+      behavior: null,
+      aim: null,
+      aggro: null,
+      spent: false,
+      hidden: false,
+      trail: [],
+      dest: null,
+      wanderAt: 0,
+      restUntil: 0,
+      rhythm: rng() * 30,
+      respawn: 0,
+      phase: 0,
+    });
+  }
+  retire(w) {
+    this.reset(w);
+    const [lo, hi] = [
+      [180, 360],
+      [480, 900],
+      [1200, 1800],
+      [1200, 1800],
+    ][species[w.species].rank];
+    w.respawn = this.t + lo + Math.random() * (hi - lo);
+    w.cycle++;
+    w.hidden = true;
+    this.dirty = true;
+  }
+  reset(w) {
+    for (const p of Object.values(this.players))
+      if (p.hunt === w.id) {
+        p.hunt = null;
+        p.target = null;
+      }
+    w.contest = null;
+    w.owner = null;
+    w.aggro = null;
+    w.aim = null;
+    w.wind = 0;
+    w.hp = w.maxHp;
+    w.ready = 0;
+  }
+  drop(p) {
+    const w = this.wilds.find((w) => w.id === p.hunt);
+    if (!w) return;
+    // Partner attacks resolve on contact in stepMiner. A wildlife knockout
+    // can end a contest, but it cannot win the claim for the challenger.
+    if (w.contest && w.owner === p.id && !p.partner.hp) {
+      const rival = this.players[w.contest.id];
+      if (rival) say(rival, 'Wildlife broke up the fight. The bug is unclaimed.', this.t);
+      this.reset(w);
+      this.dirty = true;
+      return;
+    }
+    if (w.contest) this.resolve(w, w.owner === p.id);
+    else this.reset(w);
+  }
+  resolve(w, steal) {
+    const c = w.contest;
+    if (!c) return;
+    const winner = this.players[steal ? c.id : w.owner],
+      loser = this.players[steal ? w.owner : c.id];
+    if (loser) {
+      loser.target = loser.hunt = null;
+      say(loser, 'Lost the claim. Earlier catches are still yours.', this.t);
+    }
+    if (!this.active(winner) || !winner.partner.hp || !winner.hp || winner.safe || distance(winner, w) > 32) {
+      this.reset(w);
+      return;
+    }
+    if (w.boot) this.profile(winner).foundBoot = true;
+    addUnique(this.profile(winner).seen, w.species);
+    w.owner = winner.id;
+    w.contest = null;
+    w.aggro = winner.id;
+    winner.target = w.id;
+    say(winner, steal ? 'Claim stolen. Finish the hunt!' : 'Claim defended.', this.t);
+    this.dirty = true;
+  }
+  contest(p, w) {
+    const a = this.players[w.owner],
+      t = this.t;
+    if (species[w.species].rank === 3 && !this.profile(p).tuned) return;
+    if (
+      !a ||
+      a === p ||
+      w.spent ||
+      p.hunt ||
+      p.safe ||
+      !this.online.has(a.id) ||
+      !a.partner.hp ||
+      distance(p, a) > 24 ||
+      !clearLine(p, w)
+    )
+      return say(p, 'This hunt cannot be contested.', t);
+    const pair = [a.id, p.id].sort().join(':');
+    if (this.doc.pairs[pair] > t) return say(p, 'Give that miner ten minutes.', t);
+    this.doc.pairs[pair] = t + 600;
+    w.contest = { id: p.id, start: t + 3, end: t + 48 };
+    w.spent = true;
+    p.hunt = w.id;
+    p.target = a.id;
+    a.target = p.id;
+    for (const q of [a, p]) say(q, 'Claim contested! Partners clash in 3 seconds.', t);
+    this.dirty = true;
+  }
+  duel(p, q, accept) {
+    if (
+      !q ||
+      q === p ||
+      !this.online.has(q.id) ||
+      ![p, q].every((a) => a.safe && !a.hunt && !a.duel && a.partner.hp > 0) ||
+      distance(p, q) > 22
+    )
+      return;
+    if (!accept) {
+      if (p.timers.invite > this.t || q.invite) return say(p, 'Wait for a reply.', this.t);
+      p.timers.invite = this.t + 20;
+      q.invite = { id: p.id, name: p.name, until: this.t + 20 };
+      say(p, 'Challenge sent.', this.t);
+      return;
+    }
+    if (p.invite?.id !== q.id || p.invite.until < this.t) return;
+    for (const a of [p, q]) {
+      a.invite = null;
+      a.duel = a.target = a === q ? p.id : q.id;
+      a.end = this.t + 90;
+      a.before = { hp: a.partner.hp, timers: a.timers };
+      a.timers = {};
+      a.partner.hp = a.partner.maxHp;
+    }
+  }
+  endDuel(p, message) {
+    const other = this.players[p.duel];
+    for (const q of [p, other])
+      if (q?.duel) {
+        q.duel = q.target = null;
+        q.partner.hp = q.before.hp;
+        q.timers = q.before.timers;
+        q.partner.guard = q.partner.skill = q.partner.attack = 0;
+        q.before = null;
+        say(q, message, this.t);
+      }
+  }
+  action(p, m) {
+    if (!p || !m || typeof m !== 'object' || typeof m.act !== 'string') return;
+    if ([m.id, m.kind, m.species].some((x) => x != null && typeof x !== 'string')) return;
+    const t = this.t,
+      b = p.partner,
+      h = this.profile(p),
+      timers = p.timers;
+    const note = (text) => say(p, text, t);
+    if (m.act === 'move') {
+      if (![m.x, m.z, m.yaw].every(Number.isFinite)) return;
+      const len = Math.max(1, Math.hypot(m.x, m.z));
+      p.input = { run: m.run === true, x: m.x / len, z: m.z / len, yaw: m.yaw % (Math.PI * 2), until: t + 0.26 };
+      return;
+    }
+    if ((m.act === 'exit' && p.safe) || m.act === 'evacuate') return this.leave(p);
+    if (m.act === 'dodge' && !(timers.dodge > t)) {
+      p.dodge = 0.32;
+      timers.dodge = t + 1.45;
+      p.dash =
+        p.input && p.input.until >= t && Math.hypot(p.input.x, p.input.z) > 0.1
+          ? point(p.input)
+          : { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+      return;
+    }
+    if (m.act === 'inspect') {
+      const wild = this.wilds.find((a) => a.id === m.id && !a.hidden && a.hp > 0);
+      if (!wild || (species[wild.species].rank === 3 && !h.tuned) || !inspectable(p, wild)) return;
+      if (wild.boot && !h.foundBoot) {
+        h.foundBoot = true;
+        this.dirty = true;
+      }
+      if (!h.seen.includes(wild.species)) {
+        h.seen.push(wild.species);
+        this.dirty = true;
+      }
+      return;
+    }
+    if (!b.hp) return note('Carry your partner home.');
+    const q = Object.hasOwn(this.players, m.id) ? this.players[m.id] : null;
+    if (m.act === 'duel' || m.act === 'accept') return this.duel(p, q, m.act === 'accept');
+    if (m.act === 'decline') {
+      p.invite = null;
+      return;
+    }
+    if (m.act === 'yield' && p.duel) return this.endDuel(p, p.name + ' yielded.');
+    const w = this.wilds.find((a) => a.id === p.hunt);
+    if (m.act === 'guard' && !(timers.guard > t)) {
+      b.guard = 2;
+      timers.guard = t + 7;
+      return;
+    }
+    if (m.act === 'recall') {
+      p.target = null;
+      return;
+    }
+    if (m.act === 'attack') {
+      if (p.duel) {
+        p.target = p.duel;
+        return;
+      }
+      if (w?.contest) {
+        p.target = w.owner === p.id ? w.contest.id : w.owner;
+        return;
+      }
+      const a = this.wilds.find((a) => a.id === m.id && !a.hidden && a.hp > 0);
+      if (a && species[a.species].rank === 3 && !h.tuned) return;
+      if (!a || p.safe || distance(p, a) > 21 || !clearLine(p, a)) return note('Move within 21 m with a clear path.');
+      if (w && w !== a) return note('Finish this hunt or walk away.');
+      if (a.owner && a.owner !== p.id) return note('Already claimed. Choose Contest.');
+      p.target = a.id;
+      return;
+    }
+    if (m.act === 'contest' && !p.duel) {
+      const a = this.wilds.find((a) => a.id === m.id && a.owner && !a.hidden);
+      if (a && distance(p, a) <= 19) return this.contest(p, a);
+      return note('Get closer to the hunt.');
+    }
+    if (m.act === 'skill' && p.target && !(timers.skill > t)) {
+      b.skill = 3;
+      timers.skill = t + 6;
+      timers.hit = 0;
+      return;
+    }
+    if (p.duel) return;
+    if (m.act === 'capture' && w && w.owner === p.id) {
+      if (h.tier < species[w.species].need) return note('Upgrade your field jar at camp.');
+      if (p.haul.length >= capacity(h.tier)) return note('Pack full. Return to camp.');
+      if (w.contest && t >= w.contest.start) return note('Defend your claim first.');
+      if (distance(p, w) > 7 || !clearLine(p, w)) return note('Get within 7 m with a clear path.');
+      if (!w.ready) return note('Break its defense first.');
+      // Seal on the middle of the pulse. Allow for a snapshot in flight.
+      const phase = (w.window - w.ready) % 1.6;
+      if (Math.abs(phase - 0.84) > 0.31 + h.tier * 0.055) {
+        w.ready = 0;
+        w.exposed = 0;
+        w.hp = Math.ceil(w.maxHp * 0.45);
+        w.cooldown = t + 0.5;
+        return note('Missed the seal. It’s getting up!');
+      }
+      p.haul.push({ species: w.species, shiny: w.shiny, level: Math.min(w.level, b.level + 2), id: randomUUID() });
+      this.retire(w);
+      return note('Caught ' + species[w.species].name + '! Get it back to camp.');
+    }
+    if (m.act === 'scan' && !(timers.scan > t)) {
+      p.scan = t + (b.ability === 'Glow' ? 22 : 13);
+      timers.scan = t + 24;
+      return note(b.ability + ' · follow the tracks.');
+    }
+    if (m.act === 'use' && !p.hunt) {
+      const n = this.doc.nodes.find((n) => n.id === m.id);
+      if (!n || distance(p, n) > 5 || !clearLine(p, n)) return;
+      if (n.kind === 'chair') {
+        if (h.book.length < Object.keys(species).length)
+          return note('Reserved for the inspector. Fill the field journal first.');
+        h.inspector = true;
+        note('The boot fits. You clocked in here in 1994. Overtime denied.');
+      } else if (n.kind === 'gate') {
+        if (h.gates.includes(n.area)) {
+          // Return tunnel leaves the hunter outside the safe boundary.
+          const end = ground({ x: n.x * 0.52, z: n.z * 0.52 });
+          Object.assign(p, end);
+          Object.assign(b, end);
+          note('Service tunnel. Camp ahead.');
+        } else if (b.ability === 'Clear' || h.cards.includes(n.area)) {
+          addUnique(h.gates, n.area);
+          note('Return tunnel cleared. Use it again to travel.');
+        } else note('Follow a straight line from camp through the arch for another 150 m.');
+      } else if (n.kind === 'card') {
+        addUnique(h.cards, n.area);
+        note(cards[n.area]);
+      } else if (n.kind === 'relic') {
+        if (h.tier < 4) return note('The dial needs a tier IV receiver.');
+        h.tuned = true;
+        note('Receiver tuned. Watch the Spillway for an eclipse or a fracture.');
+      } else if (!(n.until > t)) {
+        n.until = t + 120;
+        p.items[n.kind] += 2;
+        note('+2 ' + n.kind + ' · unsecured');
+      }
+      this.dirty = true;
+      return;
+    }
+    if (!p.safe) return;
+    if (m.act === 'sift' && this.sift && !(p.fossilAt > t)) {
+      const result = this.sift(p.id);
+      p.fossilAt = result.next / 1000;
+      return note(result.text);
+    }
+    if (m.act === 'upgrade') {
+      const reason = missing(h);
+      if (reason) return note(reason);
+      const u = upgrades[h.tier++];
+      materials.forEach((key, i) => (h.stock[key] -= u.cost[i]));
+      note(u.name + ' built!');
+      this.dirty = true;
+    }
+    if (m.act === 'display' && h.book.includes(m.species)) {
+      h.display = m.species;
+      this.dirty = true;
+    }
+    if (m.act === 'remove' && Number.isInteger(m.index) && m.index > 0 && m.index < h.layout.length) {
+      const [piece] = h.layout.splice(m.index, 1);
+      h.stock.wood += furniture[piece.kind][2];
+      this.dirty = true;
+    }
+    if (m.act === 'build' && Object.hasOwn(furniture, m.kind) && [m.x, m.z, m.yaw].every(Number.isFinite)) {
+      const [tier, r, cost] = furniture[m.kind];
+      if (h.tier < tier || h.stock.wood < cost || m.kind === 'tent' || h.layout.length >= 32)
+        return note('Check wood, tier and plot space.');
+      if (
+        Math.max(Math.abs(m.x), Math.abs(m.z)) + r > 14 ||
+        h.layout.some((o) => distance(o, m) < r + furniture[o.kind][1])
+      )
+        return note('Leave some room between pieces.');
+      h.stock.wood -= cost;
+      h.layout.push({ kind: m.kind, x: m.x, z: m.z, yaw: m.yaw % (2 * Math.PI) });
+      this.dirty = true;
+    }
+  }
+  stepMiner(p) {
+    const b = p.partner,
+      t = this.t,
+      h = this.profile(p);
+    if (p.safe) p.poison = 0;
+    stride(p, t, this.sky.event === 'Eclipse flood');
+    for (const a of [p, b])
+      for (const k of ['hurt', 'attack', 'guard', 'skill', 'dodge']) if (a[k] > 0) a[k] = Math.max(0, a[k] - STEP);
+    if (p.invite?.until < t) p.invite = null;
+    if (p.duel) {
+      const other = this.players[p.duel];
+      if (!other || !this.active(other) || !inCamp(p) || distance(p, other) > 32 || p.end < t)
+        this.endDuel(p, 'Duel ended.');
+    }
+    if (inCamp(p)) {
+      if (!p.safe) {
+        this.drop(p);
+        if (p.haul.length || Object.values(p.items).some(Boolean)) {
+          const receipt = this.bank(p);
+          for (const catchOf of p.haul) addUnique(h.book, catchOf.species);
+          for (const key of materials) h.stock[key] += p.items[key];
+          say(p, receipt, t);
+          p.items = bag();
+          p.haul = [];
+          p.run = randomUUID();
+        } else say(p, 'Home. Patched up.', t);
+        p.hp = 100;
+        b.hp = b.maxHp;
+        p.safe = true;
+        p.target = null;
+        this.dirty = true;
+      }
+    } else {
+      p.safe = false;
+      addUnique(h.areas, region(p.x, p.z));
+    }
+    if (!b.hp) {
+      Object.assign(b, point(p));
+      p.target = null;
+      return;
+    }
+    const w = this.wilds.find((w) => w.id === p.hunt);
+    const opponent = this.players[p.target];
+    let target;
+    if (p.duel || w?.contest) {
+      if (p.target && (p.duel || t >= w.contest.start) && opponent?.partner.hp) target = opponent.partner;
+    } else if (p.target) {
+      const a = this.wilds.find((a) => a.id === p.target && !a.hidden);
+      if (!a || (a.owner && a.owner !== p.id) || distance(a, p) > 27 || p.safe) p.target = null;
+      else if (!a.ready) target = a;
+    }
+    if (!target) {
+      b.swing = null;
+      const heading = p.heading ?? p.yaw;
+      // Lead the follow point by a fraction of a stride. Otherwise proportional
+      // steering leaves the partner several metres behind and off camera at a run.
+      const behind = 0.54 - Math.min(10.5, p.speed) * 0.18;
+      const dest = {
+        x: p.x + 1.72 * Math.cos(heading) - behind * Math.sin(heading),
+        z: p.z + 1.72 * Math.sin(heading) + behind * Math.cos(heading),
+      };
+      const goal = blocked(dest.x, dest.z) ? p : dest;
+      const gap = distance(b, goal);
+      walk(b, goal, Math.min(Math.max(b.speed + 2, p.speed + 1.5), gap * 4.2), goal === p ? 1.1 : 0.28);
+      if (gap < 0.35) b.yaw = heading;
+      if (distance(p, b) > 15) Object.assign(b, point(p));
+      return;
+    }
+    const dash = ['flier', 'water'].includes(b.type);
+    walk(b, target, b.speed + (b.skill ? (dash ? 10 : 4) : 0), 1.95);
+    if (distance(b, target) > 2.85 || !clearLine(b, target) || p.timers.hit > t) {
+      b.swing = null;
+      return;
+    }
+    b.yaw = face(b, target);
+    // Resolve contact after the visible wind-up. Leaving range or recalling cancels the blow.
+    if (b.swing?.id !== target.id) {
+      b.attack = 0.38;
+      b.swing = { id: target.id, at: t + 0.15 };
+      return;
+    }
+    if (t < b.swing.at) return;
+    b.swing = null;
+    const special = b.skill > 0;
+    const power = ['fire', 'ambush', 'brawler'].includes(b.type) ? 2.25 : 1.8;
+    const dmg = b.damage * (special ? power : 1) * (1 + 0.18 * edge(b.type, typeOf(target.species)));
+    b.skill = 0;
+    p.timers.hit = t + 0.8;
+    if (special) {
+      if (['shell', 'stone'].includes(b.type)) b.guard = 1.4;
+      if (['abyss', 'toxic'].includes(b.type)) b.hp = Math.min(b.maxHp, b.hp + 9);
+      if (['sonic', 'dazzle', 'amber'].includes(b.type)) {
+        if (opponent) opponent.timers.hit = t + 0.9;
+        else if (target.exposed > t) target.exposed += 1;
+      }
+    }
+    if (opponent) {
+      if (target.guard > 0) return;
+      target.hurt = 0.3;
+      target.hp = Math.max(0, target.hp - Math.ceil(dmg * (1 - target.armor * 0.035)));
+      if (!target.hp) {
+        if (p.duel) this.endDuel(p, p.name + ' wins!');
+        else if (w?.contest) this.resolve(w, w.owner === opponent.id);
+      }
+    } else {
+      if (!target.owner) {
+        target.owner = p.id;
+        target.aggro = p.id;
+        p.hunt = target.id;
+        if (target.boot) h.foundBoot = true;
+        addUnique(h.seen, target.species);
+        this.dirty = true;
+      }
+      target.hurt = 0.32;
+      const exposed = target.exposed > t;
+      target.hp = Math.max(
+        exposed ? 1 : Math.ceil(target.maxHp * 0.22),
+        target.hp - Math.ceil(dmg * (exposed ? 1.45 : 0.7))
+      );
+      if (exposed && target.hp <= Math.ceil(target.maxHp * 0.22)) {
+        target.ready = target.window = 4.8 + (h.tier - 1) * 0.55;
+        target.aim = null;
+        target.wind = 0;
+        say(p, 'Within 7 m · seal on green!', t);
+      }
+    }
+  }
+  strike(w, victims, s) {
+    const t = this.t,
+      aim = w.aim;
+    if (!aim) return;
+    w.attack = 0.42;
+    w.wind = 0;
+    w.aim = null;
+    w.phase++;
+    if (s.pattern === 'rush') {
+      if (clearLine(w, aim) && !inCamp(aim)) {
+        const d = distance(w, aim);
+        if (d > 2.1) move(w, (aim.x - w.x) * (1 - 2.1 / d), (aim.z - w.z) * (1 - 2.1 / d));
+      }
+    }
+    if (s.pattern === 'rewind' && w.trail.length) Object.assign(w, w.trail[0]);
+    for (const p of victims) {
+      for (const a of [p, p.partner]) {
+        if (!a.hp || a.guard > 0 || a.dodge > 0 || distance(aim, a) > aim.r || !clearLine(w, a)) continue;
+        const hit = 14 + s.area * 3 + s.rank * 4;
+        a.hp = Math.max(0, a.hp - Math.round(hit * (1 - (a.armor || 0) * 0.04)));
+        a.hurt = 0.36;
+        if (s.pattern === 'venom') p.poison = t + 3;
+        if (s.pattern === 'drain') w.hp = Math.min(w.maxHp, w.hp + 10);
+        if (s.pattern === 'flash') p.target = null;
+        if (s.pattern === 'pull') move(a, (w.x - a.x) * 0.55, (w.z - a.z) * 0.55);
+      }
+      if (!p.hp) {
+        this.leave(p, true);
+        continue;
+      }
+      if (!p.partner.hp && p.hunt) {
+        this.drop(p);
+        say(p, 'Partner down. Run for camp!', t);
+      }
+    }
+    const double = s.rank === 2 && w.phase % 2;
+    w.cooldown = t + (double ? 0.42 : 2.6 - 0.23 * s.area);
+    w.exposed = t + (double ? 0 : w.species === 'uniontick' ? 3.4 : 2.3 - 0.18 * s.area);
+  }
+  stepWild(w, players) {
+    const t = this.t,
+      s = species[w.species];
+    if (w.respawn > t) return;
+    if (!w.owner && !available(w.species, this.sky)) {
+      w.hidden = true;
+      return;
+    }
+    if (!w.home || w.hidden || (!w.owner && w.epoch !== this.epoch)) this.spawn(w);
+    const owner = this.players[w.owner];
+    if (w.owner && (!this.active(owner) || distance(owner, w) > 32 || owner.safe)) {
+      if (w.contest) this.resolve(w, true);
+      else this.reset(w);
+      return;
+    }
+    if (w.contest) {
+      const c = this.players[w.contest.id];
+      if (!this.active(c) || distance(c, w) > 32 || t >= w.contest.end || c.safe) this.resolve(w, false);
+    }
+    if (w.hurt > 0) w.hurt -= STEP;
+    if (w.attack > 0) w.attack -= STEP;
+    if (w.ready > 0) {
+      if (!w.contest || w.contest.start > t) w.ready = Math.max(0, w.ready - STEP);
+      if (w.ready <= 0) {
+        w.hp = Math.ceil(w.maxHp * 0.45);
+        w.cooldown = t + 0.6;
+      } else if (!w.contest || w.contest.start > t) return;
+    }
+    const nearby = players.filter(
+      (p) => !p.safe && p.hp > 0 && distance(p, w) < 90 && (s.rank !== 3 || this.profile(p).tuned)
+    );
+    if (!nearby.length && !owner) {
+      w.aim = null;
+      w.wind = 0;
+      w.aggro = null;
+      return;
+    }
+    if (s.pattern === 'rewind') {
+      w.trail.push(point(w));
+      if (w.trail.length > 60) w.trail.shift();
+    }
+    const participants = [owner, this.players[w.contest?.id]].filter(Boolean);
+    let prey = this.players[w.aggro];
+    if (owner) prey = participants[w.phase % participants.length];
+    else if (!nearby.includes(prey) || distance(prey, w) > 21 || distance(w, w.home) > 32) {
+      prey = nearby.find((p) => distance(w, p) < (s.rank >= 2 ? 18 : s.area === 0 ? 6 : 10) && clearLine(w, p));
+      w.aggro = prey?.id;
+    }
+    w.behavior = null;
+    if (!prey) {
+      w.aim = null;
+      w.wind = 0;
+      const phase = (Math.floor((t + (w.rhythm || 0)) / 8) + w.id.charCodeAt(0) + Number(w.id.split('-')[1])) % 8;
+      const migration = this.sky.event === 'Migration' && s.rank === 0 && !w.boot;
+      if (!migration && !w.boot) {
+        if (phase === 0 && this.sky.night) {
+          w.behavior = 'sleep';
+          return;
+        }
+        if (phase === 2) {
+          w.behavior = 'feed';
+          return;
+        }
+        const predator = this.wilds.find(
+          (v) => !v.hidden && v.home && species[v.species].rank > s.rank && distance(w, v) < 14
+        );
+        if (predator) {
+          w.behavior = 'flee';
+          const goal = { x: w.x * 2 - predator.x, z: w.z * 2 - predator.z };
+          const old = point(w);
+          if (!inCamp(goal)) walk(w, goal, 4);
+          if (inCamp(w)) Object.assign(w, old);
+          return;
+        }
+      }
+      w.behavior = 'graze';
+      // Avoid synchronized turns. Pause after arriving, then choose a new patch
+      // in the same habitat. Marine animals prefer water and nesters stay on land.
+      if (!migration && t < w.restUntil) {
+        w.behavior = 'feed';
+        return;
+      }
+      if (w.dest && distance(w, w.dest) < 0.55) {
+        w.dest = null;
+        if (!migration && !w.boot) {
+          w.restUntil = t + 0.6 + Math.random() * 2.5;
+          w.behavior = 'feed';
+          return;
+        }
+      }
+      if (!w.dest || !w.wanderAt || t >= w.wanderAt) {
+        w.wanderAt = t + 5 + Math.random() * 6;
+        const wet = s.area === 2 || pond(w.home.x, w.home.z);
+        for (let i = 0; i < 7; i++) {
+          const bearing = Math.random() * Math.PI * 2;
+          const radius = w.boot ? 3 : migration ? 47 : 4 + Math.random() * 14;
+          const x = w.home.x + Math.cos(bearing) * radius,
+            z = w.home.z + Math.sin(bearing) * radius;
+          if (blocked(x, z) || inCamp({ x, z }) || (!migration && !w.boot && pond(x, z) !== wet)) continue;
+          if (!clearLine(w, { x, z })) continue;
+          w.dest = { x, z };
+          break;
+        }
+        w.dest ??= point(w.home);
+      }
+      if (!inCamp(w.dest)) {
+        const old = point(w);
+        const breeze = 0.5 + 0.5 * Math.sin(t * 1.26 + (w.rhythm || 0));
+        const pace =
+          w.species === 'pseudopulex'
+            ? 1.65 + breeze * 1.35
+            : w.species === 'arthropleura'
+              ? 0.84
+              : 1.11 + 0.59 * breeze;
+        walk(w, w.dest, migration ? 3.7 : pace);
+        if (inCamp(w)) Object.assign(w, old);
+      }
+      return;
+    }
+    if (w.aim) {
+      w.wind = clamp((t - w.from) / (w.at - w.from), 0.001, 1);
+      if (t >= w.at) this.strike(w, owner ? participants : [prey], s);
+      return;
+    }
+    if (w.exposed > t) return;
+    const a = w.phase % 2 && prey.partner.hp ? prey.partner : prey;
+    const d = distance(w, a);
+    if (d > 7 || !clearLine(w, a)) {
+      const old = point(w);
+      walk(w, a, 4 + s.rank * 0.7);
+      if (inCamp(w)) Object.assign(w, old);
+    } else if (!(w.cooldown > t)) {
+      w.yaw = face(w, a);
+      w.from = t;
+      w.at = t + 1.32 - 0.12 * s.area - 0.07 * s.rank;
+      w.aim = { ...point(a), r: s.pattern === 'cloud' ? 4.8 : 2.6 + s.rank * 0.35 };
+    }
+  }
+  step() {
+    this.frame++;
+    this.clock();
+    const players = Object.values(this.players).filter((p) => this.active(p));
+    for (const p of players) {
+      if (p.poison > this.t && !p.safe && this.frame % 20 === 0) {
+        p.hp -= 3;
+        if (p.hp <= 0) {
+          this.leave(p, true);
+          continue;
+        }
+      }
+      this.stepMiner(p);
+    }
+    for (const w of this.wilds) this.stepWild(w, players);
+    for (const p of Object.values(this.players))
+      if (!this.active(p)) {
+        if (p.hunt) this.drop(p);
+        if (p.safe) this.leave(p);
+      }
+  }
+  snapshot(p) {
+    const h = this.profile(p),
+      near = (a) => distance(a, p) < 110;
+    const players = [],
+      layouts = [];
+    for (const q of Object.values(this.players)) {
+      if (!this.active(q)) continue;
+      if (q === p || near(q)) {
+        const { id, name, x, z, yaw, hp, dodge, hurt, partner, duel } = q;
+        players.push({
+          id,
+          name,
+          x,
+          z,
+          yaw,
+          heading: q.heading,
+          speed: q.speed,
+          running: q.running,
+          depth: q.depth,
+          hp,
+          dodge,
+          hurt,
+          partner,
+          duel,
+        });
+      }
+      const base = plots[q.slot],
+        home = this.profile(q);
+      if (near(base))
+        layouts.push({
+          id: q.id,
+          name: q.name,
+          ...base,
+          tier: home.tier,
+          display: home.display ? { species: home.display, evo: 0 } : null,
+          layout: home.layout.map((o) => ({ ...o, x: o.x + base.x, z: o.z + base.z })),
+        });
+    }
+    const wilds = [],
+      nodes = this.doc.nodes.filter(
+        (n) => near(n) && !(n.until > this.t) && !(n.kind === 'card' && h.cards.includes(n.area))
+      );
+    const scanning = p.scan > this.t;
+    for (const w of this.wilds) {
+      if (!w.home || w.hidden || (species[w.species].rank === 3 && !h.tuned)) continue;
+      const d = distance(w, p);
+      if (scanning && d < (h.tier > 1 ? 240 : 130) + (p.partner.ability === 'Echo' ? 60 : 0))
+        nodes.push({
+          id: 'track' + w.id,
+          kind: 'track',
+          x: w.x,
+          z: w.z,
+          species: h.tier > 1 || p.partner.ability === 'Scent' ? w.species : null,
+        });
+      if (!near(w)) continue;
+      const {
+        id,
+        x,
+        z,
+        yaw,
+        species: sp,
+        level,
+        hp,
+        maxHp,
+        hurt,
+        attack,
+        wind,
+        aim,
+        ready,
+        window,
+        owner,
+        contest,
+        spent,
+        boot,
+        shiny,
+        exposed,
+      } = w;
+      wilds.push({
+        id,
+        x,
+        z,
+        yaw,
+        behavior: w.behavior,
+        inspectable: inspectable(p, w),
+        species: sp,
+        level,
+        hp,
+        maxHp,
+        hurt,
+        attack,
+        wind,
+        aim,
+        ready,
+        window,
+        owner,
+        contest,
+        spent,
+        boot,
+        shiny,
+        exposed,
+      });
+    }
+    const { haul, items, timers, hunt, target, safe, invite, scan, notice, noticeAt, slot } = p;
+    return {
+      time: this.t,
+      fossilAt: p.fossilAt,
+      ...this.sky,
+      me: p.id,
+      players,
+      plots: layouts,
+      nodes,
+      wilds,
+      home: h,
+      haul,
+      items,
+      timers,
+      hunt,
+      target,
+      safe,
+      invite,
+      scan,
+      slot,
+      notice: noticeAt + 5 > this.t ? notice : null,
+    };
+  }
+}

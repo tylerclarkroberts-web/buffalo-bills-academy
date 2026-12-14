@@ -296,7 +296,7 @@ const stagesOf = (bug) => (isSteeze(bug.id) ? [0] : STAGES.map((_, evo) => evo))
 const FORMS = DEX_ORDER.flatMap(({ bug, no }) => stagesOf(bug).map((evo) => ({ bug, evo, key: formOf(bug.id, evo), no: String(no).padStart(2, '0') }))); // in Bugdex order, so ‹ › flip that way too
 const dexLook = (bug, evo) => ({ species: bug.id, level: 10, style: evo === 1 ? { evo, variety: varietyFor(bug.id, bug.id) } : evo ? { evo } : null });
 /** Where a tier turns up: wild bugs have no haunts of their own, only how rough a day and how deep a shaft (server/mines.js wildOdds). */
-const TIER_HINT = { 1: 'Any shaft, any day. Eggs hatch these too.', 2: 'Any shaft. More of them on a rough day.', 3: 'Rough days and deep shafts only. The extinct ones hatch from Shaft 13 fossils.', 4: 'A few days a year. One of each in the whole Academy.' };
+const TIER_HINT = { 1: 'Shaft 7, any day. Eggs hatch these too.', 2: 'Shaft 7. More of them on a rough day.', 3: 'Rough days in Shaft 7. For extinct bugs, take the time machine in Shaft 13.', 4: 'A few days a year. One of each in the whole Academy.' };
 const DEX_SHOW = [['all', 'All'], ['kept', 'In your barn'], ['missing', 'Missing']];
 function Bugdex({ seen, pin = [], kept = [] }) {
   const has = new Set(seen), own = new Set(kept), [show, setShow] = useState('all'), [type, setType] = useState('');
@@ -354,7 +354,7 @@ const WHERE = { ring: 'in the ring', circuit: 'on the circuit', mines: 'in the m
 const PART_NOTE = {
   lamp: 'Peeks next pool acid in mines',
   plunger: 'Once/shift: dry pool → 50% bucket',
-  hoist: 'Cave-ins spill nothing (Shaft 13)',
+  hoist: 'Retired Shaft 13 fitting · cosmetic',
   drill: '+10% acid value in mines',
 };
 const USE_COOLDOWN = { food: 15 * 60e3, clean: 30 * 60e3, mood: 30 * 60e3, feeder: 0, heal: 0 };
@@ -1069,7 +1069,7 @@ function BarnHome({ me }) {
                 <button className="btn" onClick={() => care('play')} disabled={busy || pen.warmCoolMs > 0 && now < b.serverNow + pen.warmCoolMs} data-test="act-warm">{pen.fossil ? (pen.atFloor ? 'At max heat' : 'Heat lamp') : 'Keep it warm'}</button>
                 <button className="btn ghost" onClick={() => { sfx.egg(); setPoke((n) => n + 1); setMsg(pen.fossil ? 'Tap tap. Something older than coal shifts behind the seam.' : 'Knock knock. Knock knock knock. It knows a joke you don\'t.'); }}>{pen.fossil ? 'Tap it' : 'Knock'}</button>
               </div>
-              {pen.fossil && <p className="small muted">The heat lamp and paid Shaft 13 runs wake it faster.</p>}
+              {pen.fossil && <p className="small muted">The heat lamp wakes it faster.</p>}
             </div>
           </div>
         )}

@@ -54,7 +54,7 @@ async function setupHttp(t, { incubateMs = String(DEFAULT_INCUBATE_MS), forceFos
   const clock = { now: Date.parse('2032-05-01T18:00:00Z') };
   const { app, service, shutdown } = createApp({
     dataDir, now: () => clock.now, devLogin: true,
-    env: { BARN_INCUBATE_MS: incubateMs, ...(forceFossil ? { MINE_TEST_FOSSIL: '1' } : {}), ...(shaft13Open ? { SHAFT_13_OPEN: '1' } : {}) },
+    env: { BARN_INCUBATE_MS: incubateMs, ...(forceFossil ? { MINE_TEST_FOSSIL: '1' } : {}), ...(shaft13Open ? { SHAFT_13_OPEN: 'public' } : {}) },
     randInt: (n) => Math.min(n - 1, Math.floor(n / 2)),
     scareInt: (n) => n - 1,
     poolInt: () => 50000,
@@ -192,36 +192,22 @@ test('fossils spawn only in Shaft 13, use isolated RNG, keep deep placement, and
   assert.ok(FOSSIL_CHANCE[1] < FOSSIL_CHANCE[5]);
 });
 
-test('carry-out peril: HTTP Shaft 13 empty-bucket escape saves fossil without scold, hides species until hatch', async (t) => {
-  const { clock, service, login } = await setupHttp(t, { incubateMs: String(DEFAULT_INCUBATE_MS), forceFossil: true });
+test('Shaft 13 opens for free exploration only and old fossil eggs still hide their species until hatch', async (t) => {
+  const { clock, service, login } = await setupHttp(t);
   const user = await login('fossilminer');
-  service.shop.doc.inv[user.id] = { own: { 'mine-permit13': 1 } };
-  service.shop.save();
-
-  const start = await user.api('POST', '/api/mines/start', { rulesVersion: 2, shaft: '13' });
-  assert.equal(start.status, 200);
-  assert.ok(start.body.fossil && start.body.fossil.carried === false);
-  assert.equal(start.body.fossil.species, undefined);
-  const shiftId = start.body.shiftId;
-
-  // Before pickup, barn has nothing.
-  const picked = await user.api('POST', '/api/mines/fossil', { rulesVersion: 2, shiftId });
-  assert.equal(picked.status, 200);
-  assert.equal(picked.body.fossil.carried, true);
-  assert.equal(picked.body.fossil.species, undefined);
-  assert.equal(service.barn.bugs(user.id).length, 0, 'still in satchel until lift');
-
-  // Repeated pickup rejected
-  const dup = await user.api('POST', '/api/mines/fossil', { rulesVersion: 2, shiftId });
-  assert.equal(dup.status, 409);
-
-  // Empty-bucket quit deposits fossil safely with outcome 'fossil' ($0) and NO Foreman scold
-  const exited = await user.api('POST', '/api/mines/quit', { rulesVersion: 2, shiftId });
-  assert.equal(exited.status, 200);
-  assert.equal(exited.body.result.outcome, 'fossil');
-  assert.equal(exited.body.result.amount, 0);
-  assert.ok(exited.body.result.fossil?.kind);
-  assert.equal(exited.body.result.foreman, undefined, 'no Foreman scold');
+  const before = service.store.players[user.id].bankroll;
+  const office = (await user.api('GET', '/api/mines/office')).body;
+  const landing = office.shafts.find((s) => s.id === '13');
+  assert.equal(landing.open, true);
+  assert.equal(landing.fare, 0);
+  assert.equal(office.valley.open, true);
+  assert.equal(office.valley.eligible, false, 'no partner for the time machine yet');
+  assert.equal((await user.api('POST', '/api/mines/start', { rulesVersion: 2, shaft: '13' })).status, 409);
+  assert.equal((await user.api('POST', '/api/mines/fossil', { rulesVersion: 2, shiftId: 'gone' })).status, 404);
+  assert.equal((await user.api('POST', '/api/dev/fossil', {})).status, 404);
+  assert.equal(service.mines.doc.active[user.id], undefined);
+  assert.equal(service.store.players[user.id].bankroll, before);
+  service.barn.layFossil(user.id, { species: 'arthropleura', kind: 'stone' });
   const foremanRes = await user.api('GET', '/api/mines/foreman');
   assert.equal(foremanRes.body.pending, null);
 
@@ -230,7 +216,7 @@ test('carry-out peril: HTTP Shaft 13 empty-bucket escape saves fossil without sc
   assert.equal(barnView.status, 200);
   const pen = barnView.body.pen;
   assert.equal(pen.stage, 'egg');
-  assert.equal(pen.fossil, start.body.fossil.kind);
+  assert.equal(pen.fossil, 'stone');
   assert.equal(pen.species, undefined, 'Barn view hides extinct species until hatch');
   assert.equal(pen.shiny, undefined);
   assert.equal(EXTINCT_IDS.some((id) => barnView.body.dex?.includes(id)), false, 'not in Bugdex before hatch');
@@ -361,7 +347,7 @@ test('incubation clocks (5d Amber, 6d Stone) and active speedups (-2h lamp, -4h 
   assert.equal(view.pen.stage, 'egg');
 });
 
-test('Shaft 13 is gated by default ("closed for safety") across store and elevator until SHAFT_13_OPEN=1', async (t) => {
+test('Shaft 13 is gated by default ("closed for safety") across store and elevator until public launch', async (t) => {
   const { service, login } = await setupHttp(t, { shaft13Open: false, forceFossil: true });
   const user = await login('sealedminer');
   service.store.players[user.id].bankroll = 10000;
@@ -377,11 +363,11 @@ test('Shaft 13 is gated by default ("closed for safety") across store and elevat
   const shop = await user.api('GET', '/api/shop');
   assert.equal(shop.status, 200);
   const permit = shop.body.items.find((x) => x.id === 'mine-permit13');
-  assert.equal(permit?.sealed, true);
+  assert.equal(permit, undefined);
 
   const buy = await user.api('POST', '/api/shop/buy', { id: 'mine-permit13', confirm: true });
   assert.equal(buy.status, 409);
-  assert.match(buy.body.error, /for safety/i);
+  assert.match(buy.body.error, /stopped stocking/i);
   assert.equal(service.store.players[user.id].bankroll, 10000);
 
   // Even with the permit item manually in inventory, Shaft 13 stays closed until opened
