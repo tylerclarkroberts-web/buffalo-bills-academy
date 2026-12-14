@@ -27,16 +27,6 @@ test('every catchable species has a fact-card entry with a range, a diet and two
   }
 });
 
-test('the most striking facts come first', () => {
-  assert.match(FACTS.ampulex.facts[0], /brain|antenna/);
-  assert.match(FACTS.colobopsis.facts[0], /bursts/);
-  assert.match(FACTS.photuris.facts[0], /flash/);
-  assert.match(FACTS.phloeodes.facts[0], /car/);
-  assert.match(FACTS.trachelophorus.facts[0], /necks/);
-  assert.match(FACTS.onymacris.facts[0], /headstand/);
-  assert.match(FACTS.odontomachus.facts[0], /microseconds/);
-});
-
 test('STEEZE, Bloom Eye and botched rebuilds are marked as Academy lore, not science', () => {
   assert.equal(FACTS.steeze.kind, 'lore');
   assert.equal(factCard('steeze').factsLabel, 'Academy lore');

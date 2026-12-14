@@ -97,7 +97,7 @@ test('all 5 unlocked moves are available by default at level 10, while custom su
   const them = pickDummyFor('pyrops', 'even', 10);
   const fullSess = createSparSession({ you: fullYou, them, seed: 'spar:full-deck' });
   const fullView = buildSparBoutView(fullSess);
-  assert.deepEqual(fullView.moves.map((m) => m.id), ['basic', 'technique', 'coverage', 'capstone', 'signature']);
+  assert.deepEqual(fullView.moves.map((m) => m.id), ['basic', 'technique', 'coverage', 'capstone', 'signature', 'normal']);
 
   const customMoves = ['basic', 'capstone', 'signature'];
   const you = fighterFromPen({ species: 'pyrops', name: 'Lantern Lab', level: 10 }, {

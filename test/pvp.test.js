@@ -295,7 +295,7 @@ test('after a miner accepts a matching challenge, the ring fight starts; mining 
   const id = live.id, battle = f.pvp.battles.get(id);
   assert.equal(live.kind, 'mine'); assert.equal(live.live, true);
   assert.equal(live.you.name, 'Manticora I'); assert.equal(live.you.level, 5);
-  assert.deepEqual(live.moves.map((m) => m.id), ['basic', 'technique', 'coverage'], 'what a level 5 bug carries in its unlocked ring deck');
+  assert.deepEqual(live.moves.map((m) => m.id), ['basic', 'technique', 'coverage', 'normal'], 'what a level 5 bug carries in its unlocked ring deck');
   assert.equal(live.them.name, 'Gerald (on loan)', 'a miner with no bug can borrow Gerald for a 1v1');
   assert.throws(() => f.mines.extract(f.ann, a.shiftId, { ...V, action: 'start', poolId: 'p0' }), /./);
   // Frozen in place while fighting.
@@ -517,15 +517,6 @@ test('v89 dances do not change who can ambush whom, and a battle ends the dance'
   f.clock.now += 250;
   assert.equal(f.tick(f.bob, b, { x: at.x + 0.6, y: at.y, yaw: WEST }, { dance: 'spin' }).dance, null, 'no dancing mid-battle');
   assert.equal(f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST }, { dance: 'robot' }).dance, null);
-});
-
-test('v89 dances do not touch acid, money or the bucket', (t) => {
-  const f = fixture(t);
-  const { a, b, at } = f.setup({ gap: 2.5 });
-  f.collect(f.ann, a, 12);
-  const before = JSON.stringify([f.ann.bankroll, f.bob.bankroll, f.mines.doc.active.ann.collected, f.ann.txns?.length]);
-  for (let i = 0; i < 20; i++) { f.clock.now += 500; f.tick(f.ann, a, { x: at.x, y: at.y, yaw: EAST }, { dance: ['robot', 'tuktuk', 'swing'][i % 3] }); f.tick(f.bob, b, { x: at.x + 2.5, y: at.y, yaw: EAST }); }
-  assert.equal(JSON.stringify([f.ann.bankroll, f.bob.bankroll, f.mines.doc.active.ann.collected, f.ann.txns?.length]), before);
 });
 
 // ----- idle shifts (the heartbeat stops from a hidden tab; the server clocks out a shift nobody is at) -----

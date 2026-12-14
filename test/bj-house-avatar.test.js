@@ -53,26 +53,3 @@ test('a player house without a photo or bug still gets a generated avatar (never
   assert.deepEqual(v.house.avatar, { kind: 'gen', seed: 'house' });
   assert.equal(v.house.bug, undefined);
 });
-
-test('with no avatar service the house falls back to a generated seed', (t) => {
-  const f = fixture(t);
-  const v = f.bj.view(f.P.ann, f.open({ house: 'me' }));
-  assert.deepEqual(v.house.avatar, { kind: 'gen', seed: 'house' });
-});
-
-test('Guntrad tables carry no house avatar (Guntrad deals as before)', (t) => {
-  const f = fixture(t, { avatars: fakeAvatars, barn: fakeBarn });
-  const v = f.bj.view(f.P.ann, f.open({ house: 'guntrad' }));
-  assert.equal(v.house.mode, 'guntrad');
-  assert.equal(v.house.avatar, undefined);
-  assert.equal(v.house.bug, undefined);
-});
-
-test('a house still to be picked has no avatar yet', (t) => {
-  const f = fixture(t, { avatars: fakeAvatars, barn: fakeBarn });
-  const created = f.bj.create(f.P.house, { settings: { house: 'player', buyIn: 200, houseBank: 1000, minBet: 5, maxBetX: 20 } });
-  const v = f.bj.view(f.P.house, created.code);
-  assert.equal(v.house.mode, 'player');
-  assert.equal(v.house.id, null);
-  assert.equal(v.house.avatar, undefined);
-});

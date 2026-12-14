@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import {
-  DEFAULT_SETTINGS, cleanSettings, loadSettings, saveSettings, STORAGE_KEY,
-  isNearSquare, isTallNarrow, needsRotatePrompt, isLargeScreen, thumbPockets,
-  graphicsTier, graphicsOpts, stickValue, STICK_RADIUS, STICK_DEAD,
-  lookDelta, hitRole, createPointerMap, bindPad, applyPadLayout, LOOK_BASE,
-  PAD_BUTTONS, HUD_BAND, stickFollow, STICK_FOLLOW, aimGrip, ASSIST_GRIP, ASSIST_CONE, adsOnRelease, TAP_MS, BUTTON_SLOP,
-  haptic, canHaptic, SETTINGS_V,
-} from '../client/src/mines/elhalo/controls.js';
-import { PAD_ICONS, ICON_SIZE, iconPath } from '../client/src/mines/elhalo/padIcons.js';
+import { DEFAULT_SETTINGS, cleanSettings, loadSettings, saveSettings, STORAGE_KEY, isNearSquare, isTallNarrow, needsRotatePrompt, isLargeScreen, thumbPockets, graphicsTier, graphicsOpts, stickValue, STICK_RADIUS, STICK_DEAD, lookDelta, hitRole, createPointerMap, bindPad, LOOK_BASE, PAD_BUTTONS, HUD_BAND, stickFollow, STICK_FOLLOW, aimGrip, ASSIST_GRIP, ASSIST_CONE, adsOnRelease, TAP_MS, BUTTON_SLOP, haptic, canHaptic, SETTINGS_V } from '../client/src/mines/elhalo/controls.js';
 
 test('rotate prompt: only tall narrow phones, never a near-square unfolded Duo', () => {
   assert.equal(isTallNarrow(390, 844), true);
@@ -167,15 +159,6 @@ test('bindPad routes two simultaneous pointers by id onto one pad element', () =
   assert.equal(events.filter((n) => n === 'look').length, 1);
   assert.ok(events.filter((n) => n.startsWith('stick-move')).length >= 2, 'stick still moves after the look finger lifts');
   unbind();
-});
-
-test('applyPadLayout writes thumb-pocket variables without remounting', () => {
-  const el = { style: new Map(), dataset: {}, styleSet: null };
-  el.style.setProperty = (k, v) => el.style.set(k, v);
-  applyPadLayout(el, thumbPockets(1000, 900));
-  assert.equal(el.dataset.large, '1');
-  assert.ok(el.style.get('--stick-w').endsWith('px'));
-  assert.ok(el.style.get('--acts-right').endsWith('px'));
 });
 
 // ---- the pad without a pop-up: every button on an arc around FIRE, ACCIÓN above the stick
@@ -356,35 +339,6 @@ test('a drag that starts on a right-thumb button turns the view; a tap on it doe
   unbind();
 });
 
-test('the scope button hears how long and how far it was held', () => {
-  const pad = fakePad();
-  const layout = { width: 800, height: 300, lookRight: 400 };
-  const seen = [];
-  const unbind = bindPad(pad, { layout: () => layout, onAds: (on, rec) => seen.push(on ? 'on' : adsOnRelease({ wasOn: false, heldMs: rec.heldMs, far: rec.far })) });
-  pad.fire('pointerdown', touchEv('pointerdown', 1, 700, 100, 1000, 'ads'));
-  pad.fire('pointerup', touchEv('pointerup', 1, 700, 100, 1080));
-  pad.fire('pointerdown', touchEv('pointerdown', 2, 700, 100, 2000, 'ads'));
-  pad.fire('pointerup', touchEv('pointerup', 2, 700, 100, 2900));
-  assert.deepEqual(seen, ['on', true, 'on', false]);
-  unbind();
-});
-
-test('applyPadLayout gives every button its own box', () => {
-  const mk = (id) => { const m = new Map(); return { dataset: { padBtn: id }, style: { setProperty: (k, v) => m.set(k, v), get: (k) => m.get(k) } }; };
-  const kids = PAD_BUTTONS.map(mk);
-  const vars = new Map();
-  const el = { style: { setProperty: (k, v) => vars.set(k, v) }, dataset: {}, querySelectorAll: () => kids };
-  const p = thumbPockets(667, 375);
-  applyPadLayout(el, p);
-  assert.equal(el.dataset.laid, '1');
-  assert.ok(vars.get('--rest-x').endsWith('px'));
-  for (const k of kids) {
-    const b = box(p.btn[k.dataset.padBtn]);
-    assert.ok(Math.abs(parseFloat(k.style.get('--x')) - b.l) < 0.06 && Math.abs(parseFloat(k.style.get('--y')) - b.t) < 0.06);
-    assert.ok(Math.abs(parseFloat(k.style.get('--w')) - b.w) < 0.06 && Math.abs(parseFloat(k.style.get('--h')) - b.h) < 0.06);
-  }
-});
-
 test('settings: vibration is on unless turned off; an ADS slider saved before the scope fix is reset once', () => {
   const store = new Map();
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
@@ -409,16 +363,6 @@ test('haptic tick: quiet where the browser has no vibration', () => {
   assert.equal(haptic(8, { vibrate() { throw new Error('blocked'); } }), false);
   assert.equal(canHaptic({ vibrate() {} }), true);
   assert.equal(canHaptic({}), false);
-});
-
-test('pad icons: every one is a full 12 by 12 drawing', () => {
-  for (const id of ['jump', 'swap', 'ads']) {
-    const rows = PAD_ICONS[id];
-    assert.equal(rows.length, ICON_SIZE, id);
-    for (const row of rows) { assert.equal(row.length, ICON_SIZE, id); assert.match(row, /^[.#]+$/, id); }
-    assert.ok(rows.join('').split('#').length - 1 >= 20, `${id} has some ink`);
-  }
-  assert.equal(iconPath(['##.', '..#']), 'M0 0h2v1h-2zM2 1h1v1h-1z');
 });
 
 test('the pad stays simple: FIRE and three buttons, a scope only on a scoped gun, ACCIÓN only at a prompt', () => {

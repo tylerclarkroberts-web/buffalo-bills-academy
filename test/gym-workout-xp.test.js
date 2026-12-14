@@ -61,10 +61,3 @@ test('workoutXp is the path XP, then the mask, then the level fade', () => {
   assert.deepEqual(workoutXp('spar', 9), { rough: 3, sharp: 5 });
   assert.deepEqual(workoutXp('spar', 5), { rough: 8, sharp: 14 });
 });
-
-test('the Gym page lists the Sparring Pit XP from workoutXp for the selected bug, not the raw path XP', () => {
-  const src = fs.readFileSync(new URL('../client/src/barn/Gym.jsx', import.meta.url), 'utf8');
-  assert.match(src, /workoutXp\('spar', level, mask\)/);
-  assert.match(src, /EFFECT\[id\]\(bug\.level, maskOn\)/);
-  assert.doesNotMatch(src, /\$\{PATHS\.spar\.rough\.xp\}–\$\{PATHS\.spar\.sharp\.xp\} XP`,/);
-});

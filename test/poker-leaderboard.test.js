@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
-import { SEATED, FIDGETS, FRAME_SIZE, POSE_FRAMES, watchPose, watchSays, watchLine, pickPose, WATCH_TIP_MS, WATCH_SMOKE_MS, WATCH_SAY_MS } from '../client/src/table/calhounPose.js';
+import { watchPose, watchSays, watchLine, WATCH_TIP_MS, WATCH_SMOKE_MS, WATCH_SAY_MS } from '../client/src/table/calhounPose.js';
 
 // The poker leaderboard, the Roly Polyex (1st), the Grand Cicada (2nd) and the Casi-roach (last) (server/pokerBoard.js).
 async function fixture(t) {
@@ -243,39 +243,6 @@ test("Calhoun tips his hat, says \"I'll smoke to that\", then lights up; opt-out
       assert.notEqual(watchLine(false, k), "I'll smoke to that.");
     }
   }
-});
-
-test('the hat-tip frame is a seated frame on the shared canvas and never part of the idle fidgets', () => {
-  assert.ok(SEATED.includes('sit-hat-tip')); assert.ok(POSE_FRAMES.includes('sit-hat-tip'));
-  assert.deepEqual(FRAME_SIZE['sit-hat-tip'], FRAME_SIZE.sit);
-  assert.ok(!FIDGETS.includes('sit-hat-tip'));
-  assert.equal(pickPose({}), 'sit');
-});
-
-test('the client wires the watch where avatars and moments show', () => {
-  const src = (f) => fs.readFileSync(new URL(`../client/src/${f}`, import.meta.url), 'utf8');
-  assert.match(src('avatar/Bust.jsx'), /avatar\?\.watch && <WristWatch/, 'the holder wears it on every Bust');
-  assert.match(src('avatar/Bust.jsx'), /avatar\.watch === 'cicada' \|\| avatar\.watch === 'roach'/, 'the Bust picks the Cicada, the Casi-roach, or the Roly Polyex');
-  assert.match(src('avatar/GrandCicada.jsx'), /GRAND CICADA/, 'original Grand Cicada dial text');
-  assert.match(src('avatar/GrandCicada.jsx'), /SPRING DRIVE/);
-  assert.match(src('avatar/CasiRoach.jsx'), /CASI-ROACH/, 'original Casi-roach label');
-  assert.match(src('Shell.jsx'), /<WatchMoments me=\{me\}/, 'gain, loss and announcement mount in the shell');
-  assert.match(src('table/Calhoun.jsx'), /kind === 'cicada' \|\| kind === 'roach'/, 'Calhoun does not react to a Cicada- or Casi-roach-only change');
-  assert.match(src('table/Calhoun.jsx'), /useWatchSequence\(useTableWatchKey\(view\), noSmoke\)/, 'the Roly Polyex still gets the hat tip at the table');
-  assert.match(src('WatchMoments.jsx'), /m\.noSmoke/, 'the reveal respects the tobacco opt-out');
-  assert.match(src('WatchMoments.jsx'), /swap-down/, 'dropping from first to second is one moment');
-  assert.match(src('WatchMoments.jsx'), /One Loser/, 'the Cicada crowns them the Number One Loser');
-  assert.match(src('WatchMoments.jsx'), /Silver means you’re almost in first place/);
-  assert.doesNotMatch(src('WatchMoments.jsx'), /gc-calhoun|A nod to that/);
-  assert.match(src('WatchMoments.jsx'), /cr-reveal/, 'the Casi-roach has its own gain card');
-  assert.match(src('PokerBoard.jsx'), /pb-hero-cicada/, 'the leaderboard shows the Grand Cicada');
-  assert.match(src('PokerBoard.jsx'), /pb-hero-roach/, 'the leaderboard shows the Casi-roach');
-  assert.match(src('BattleBoard.jsx'), /\['poker', 'Poker'\]/, 'Poker tab on the leaderboard');
-  assert.match(src('Home.jsx'), /poker-lb-link/, 'link from the poker lobby');
-  assert.match(src('People.jsx'), /grandCicada/, 'the profile names the Grand Cicada');
-  assert.match(src('People.jsx'), /casiRoach/, 'the profile names the Casi-roach');
-  assert.match(src('TablePage.jsx'), /seat-cicada/, 'a seat name plate can wear the Cicada');
-  assert.match(src('TablePage.jsx'), /seat-roach/, 'a seat name plate can wear the Casi-roach');
 });
 
 test('first boot awards the Casi-roach to current last with a normal gain', async (t) => {

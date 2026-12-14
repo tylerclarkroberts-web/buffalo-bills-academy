@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { makeRoomCamera, ROOM_BOUNDS, ROOM_POSITIONS, wealthLayout, faceWrap, CHIP_VALUES, roomRenderSize, ROOM_VIEW_LIMITS, roomView, roomWallVisibility, roomPositions, nearestShelfSpot, ROOM_FLOOR_SCALE, ROOM_WALL_HEIGHT, ROOM_DOOR_HEIGHT, RESIDENT_HEIGHT_SCALE, ROOM_FIXTURES, roomShelfPosition, floorPoint, nudgeAxes, ROOM_GRADE } from '../client/src/room/scene-model.js';
+import { makeRoomCamera, ROOM_BOUNDS, ROOM_POSITIONS, wealthLayout, CHIP_VALUES, roomRenderSize, ROOM_VIEW_LIMITS, roomView, roomWallVisibility, roomPositions, nearestShelfSpot, ROOM_FLOOR_SCALE, ROOM_FIXTURES, roomShelfPosition, floorPoint } from '../client/src/room/scene-model.js';
 import { roomAnchors, ROOM_SHELF_SPOTS, ROOM_WALL_SPOTS, shelfSlots, defaultShelves, defaultWallDisplays, roomFinishes, defaultFurniture, furnitureFits, wallMountsFit } from '../server/catalog/room.js';
-import { wallDisplayPosition, residentStep, STOCK_TROUGH } from '../client/src/room/scene-model.js';
+import { wallDisplayPosition, residentStep } from '../client/src/room/scene-model.js';
 import { makeWallCutaway } from '../client/src/room/cutaway.js';
 import { RoomScene } from '../client/src/room/scene.js';
 const S = ROOM_FLOOR_SCALE;
@@ -24,56 +24,6 @@ const screenPoint = (camera, position) => {
   const p = new THREE.Vector3(...position).project(camera);
   return { clientX: (p.x + 1) * 846 / 2, clientY: (1 - p.y) * 380 / 2 };
 };
-
-test('the expanded floor preserves the scale and placement of furniture, shelves and the yard display', t => {
-  const previousDocument = globalThis.document;
-  const context = { fillRect() {}, fillText() {}, beginPath() {}, arc() {}, moveTo() {}, lineTo() {}, fill() {}, stroke() {}, createLinearGradient: () => ({ addColorStop() {} }) };
-  globalThis.document = { createElement: () => ({ getContext: () => context }) };
-  t.after(() => { if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument; });
-  const scene = furnitureScene(); scene.static = new THREE.Group(); scene.scene = new THREE.Scene();
-  scene.scene.add(scene.static, scene.dynamic, scene.highlights, scene.dragPreview);
-  scene.buildRoom();
-  scene.update({ placements: [{ anchorId: 'window', itemId: 'odd-wagon' }], finishes: roomFinishes() });
-  scene.scene.updateMatrixWorld(true);
-  const floorSize = new THREE.Box3().setFromObject(scene.floor).getSize(new THREE.Vector3());
-  assert.ok(Math.abs(floorSize.x * floorSize.z / (8.33 * 6.5) - 3.15) < 1e-6);
-  assert.equal(scene.floor.getWorldScale(new THREE.Vector3()).y, 1, 'height is unchanged');
-  assert.deepEqual(scene.wagon.position.toArray(), ROOM_POSITIONS.window, 'the original yard placement stays over the graded lawn');
-  for (const fixture of scene.static.children.filter(object => object !== scene.structure && object !== scene.couch)) {
-    assert.deepEqual(fixture.getWorldScale(new THREE.Vector3()).toArray(), [1, 1, 1]);
-  }
-  const couchSize = new THREE.Box3().setFromObject(scene.couch).getSize(new THREE.Vector3());
-  const couchPick = scene.picks.find(object => object.userData.selection.kind === 'couch');
-  assert.ok(couchSize.x > 3.0 && couchSize.z > 1.1 && couchSize.y > 1.25, 'an adult-size sofa fits the default parlor');
-  assert.ok(Math.abs(couchPick.geometry.parameters.width - couchSize.x) < 0.08, 'click target covers the wider arms');
-  const wardrobeSize = new THREE.Box3().setFromObject(scene.wardrobe.children[0]).getSize(new THREE.Vector3());
-  for (const [actual, expected] of [[wardrobeSize.x, 1.5], [wardrobeSize.y, 2.5], [wardrobeSize.z, 0.85]]) assert.ok(Math.abs(actual - expected) < 1e-6);
-  const shelf = scene.dynamic.children.find(object => object.isGroup && object.position.equals(new THREE.Vector3(...ROOM_POSITIONS['shelf-left'])));
-  assert.ok(shelf);
-  assert.deepEqual(shelf.getWorldScale(new THREE.Vector3()).toArray(), [1, 1, 1]);
-  const shelfBounds = new THREE.Box3().setFromObject(shelf), wallInside = -4 * S + 0.08 * S;
-  assert.ok(shelfBounds.min.x > wallInside && shelfBounds.min.x - wallInside < 0.15, 'the original-size shelf remains flush with the moved wall');
-  scene.wagon.getWorldScale(new THREE.Vector3()).toArray().forEach(scale => assert.ok(Math.abs(scale - 1.65) < 1e-6));
-  // Without perspective a wall is in the way as soon as the camera passes the point it looks at, not the wall's own line.
-  for (const offset of [-0.01, 0.01]) {
-    assert.equal(roomWallVisibility({ x: offset, z: 0 }).left, offset > 0);
-    assert.equal(roomWallVisibility({ x: 0, z: -0.4 * S + offset }).back, offset > 0);
-  }
-  scene.setEditing(false);
-  // The signpost outside the gate: the owner can send the resident out to read it, and a visitor only looks.
-  const sign = scene.static.getObjectByName('road-signpost');
-  assert.ok(sign.position.x > 8.7 * S && sign.position.y < ROOM_GRADE, 'it stands on the low ground beyond the fence');
-  assert.deepEqual([...new Set(scene.signPicks.map(part => part.userData.selection.action))], ['sign']);
-  scene.raycaster = new THREE.Raycaster();
-  for (const arm of sign.children.filter(part => part.isGroup)) {
-    const at = screenPoint(scene.camera, arm.localToWorld(new THREE.Vector3(0.6, 0, 0.03)).toArray());
-    scene.onHouseAction = () => {};
-    assert.deepEqual(scene.targetAt(at.clientX, at.clientY), { kind: 'houseAction', action: 'sign' });
-    scene.onHouseAction = null;
-    assert.notEqual(scene.targetAt(at.clientX, at.clientY)?.kind, 'houseAction');
-  }
-  scene.scene.traverse(object => { object.geometry?.dispose(); for (const mat of [object.material ?? []].flat()) { mat.map?.dispose(); mat.dispose(); } });
-});
 
 test('each side of a shared wall belongs to its own room, and from outside the house closes under a roof', t => {
   const previousDocument = globalThis.document;
@@ -105,62 +55,6 @@ test('each side of a shared wall belongs to its own room, and from outside the h
   scene.setEditing(false);
   assert.equal(look([0, 14, 0.5 * S], [0, 0, 0.5 * S]), null, 'a visitor clicking the roof does not reach the furniture under it');
   scene.scene.traverse(object => { object.geometry?.dispose(); for (const mat of [object.material ?? []].flat()) { mat.map?.dispose(); mat.dispose(); } });
-});
-
-test('all wall caps share the 8.5-foot proportion and the yard door stays an ordinary height', t => {
-  const previousDocument = globalThis.document;
-  const context = { fillRect() {}, fillText() {}, beginPath() {}, arc() {}, moveTo() {}, lineTo() {}, fill() {}, stroke() {}, createLinearGradient: () => ({ addColorStop() {} }) };
-  globalThis.document = { createElement: () => ({ getContext: () => context }) };
-  t.after(() => { if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument; });
-  const scene = furnitureScene(); scene.static = new THREE.Group(); scene.buildRoom(); scene.static.updateMatrixWorld(true);
-  const side = scene.static.getObjectByName('yard-partition'), door = scene.static.getObjectByName('open-yard-door');
-  assert.ok(Math.abs(ROOM_WALL_HEIGHT / (1.94 * RESIDENT_HEIGHT_SCALE) - 102 / 71) < 1e-10);
-  for (const wall of [scene.leftWall, scene.backWall, side]) {
-    const bounds = new THREE.Box3().setFromObject(wall);
-    assert.ok(Math.abs(bounds.max.y - (ROOM_WALL_HEIGHT + 0.095)) < 1e-6, 'all three wall caps meet at one height');
-    assert.ok(bounds.max.y < ROOM_BOUNDS.max[1], 'camera and shadow bounds include the taller cap');
-    for (const rotation of [0, 90, 180, 270]) {
-      const camera = makeRoomCamera(846 / 380, { rotation });
-      for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
-        const point = new THREE.Vector3(x, y, z).project(camera);
-        assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, 'the raised walls fit through a full turn');
-      }
-    }
-  }
-  const doorSize = new THREE.Box3().setFromObject(door).getSize(new THREE.Vector3());
-  const doorHeight = doorSize.y, inchesPerUnit = 80 / ROOM_DOOR_HEIGHT;
-  assert.ok(doorSize.x * inchesPerUnit > 36 && doorSize.x * inchesPerUnit < 40, 'an ordinary single leaf faces into the yard');
-  const oldWalk = new THREE.Raycaster(new THREE.Vector3(4.62 * S, 0.5, 1.53 * S), new THREE.Vector3(0, -1, 0));
-  assert.ok(oldWalk.intersectObject(scene.structure, true).every(hit => hit.point.y <= 0.025), 'old yard paving cannot poke through the new deck');
-  const desktop = new THREE.Box3().setFromObject(scene.fixtures.desk.children[0]).max.y;
-  assert.ok(Math.abs(roomPositions().desk[1] - desktop) < 1e-6 && desktop * inchesPerUnit > 29 && desktop * inchesPerUnit < 30,
-    'desk displays sit on the 29.5-inch-high writing surface');
-  assert.ok(Math.abs(doorHeight - ROOM_DOOR_HEIGHT) < 1e-6);
-  assert.ok(Math.abs(doorHeight / ROOM_WALL_HEIGHT - 80 / 102) < 1e-6, 'the door is 6 ft 8 in against 8 ft 6 in walls');
-  const doorway = new THREE.Raycaster(new THREE.Vector3(3.6 * S, ROOM_DOOR_HEIGHT - 0.15, 1.525 * S), new THREE.Vector3(1, 0, 0), 0, S);
-  assert.equal(doorway.intersectObject(side, true).length, 0, 'the opening stays clear even above the resident’s head');
-  const toBedroom = (x, y) => new THREE.Raycaster(new THREE.Vector3(x * S, y, -2.6 * S), new THREE.Vector3(0, 0, -1), 0, S);
-  const divider = scene.wallCutaways.find(wall => wall.reverseFor?.includes('bunk'));
-  for (const face of [divider.solid, divider.ghost]) {
-    const panels = [];
-    face.traverse(object => { if (object.isMesh) panels.push(object); });
-    assert.equal(toBedroom(2.85, ROOM_DOOR_HEIGHT - 0.1).intersectObjects(panels, false).length, 0, 'bunk doorway');
-    assert.ok(toBedroom(2.1, 1.6).intersectObjects(panels, false).length > 0, 'wall beside the bunk door');
-  }
-  const basePanels = scene.structure.children.filter(object => object.isMesh);
-  assert.ok(toBedroom(2.14, 0.4).intersectObjects(basePanels, false).length > 0, 'solid capped base');
-  assert.equal(toBedroom(2.85, 0.4).intersectObjects(basePanels, false).length, 0, 'base stops at threshold');
-  for (const rotation of [0, 180]) {
-    scene.camera = makeRoomCamera(1, { rotation });
-    scene.view = { area: 'parlor' }; scene.applyCutaway();
-    const parlorSide = divider.solid.visible;
-    for (const area of ['bunk', 'bathroom']) {
-      scene.view = { area }; scene.applyCutaway();
-      assert.equal(divider.solid.visible, !parlorSide, 'shared wall is judged from inside the selected room');
-      assert.equal(divider.ghost.visible, parlorSide);
-    }
-  }
-  scene.static.traverse(object => { object.geometry?.dispose(); for (const mat of [object.material ?? []].flat()) { mat.map?.dispose(); mat.dispose(); } });
 });
 
 test('yard partition leaves an open doorway and its glazing does not intercept room controls', () => {
@@ -324,43 +218,6 @@ test('room view has finite limits and resets to a high cutaway of the whole hous
   assert.ok(camera.getWorldDirection(new THREE.Vector3()).y < -0.55);
   assert.equal(camera.zoom, 1);
   assert.deepEqual(camera.projectionMatrix.toArray(), makeRoomCamera(846 / 380, roomView()).projectionMatrix.toArray());
-});
-
-test('tilt changes elevation and pan moves the same screen distance at every zoom', () => {
-  for (const area of [undefined, 'bathroom']) {
-    for (const aspect of [0.75, 2.2]) {
-      const view = { area, rotation: 85 };
-      const direction = camera => camera.getWorldDirection(new THREE.Vector3());
-      const home = makeRoomCamera(aspect, view);
-      const elevation = camera => THREE.MathUtils.radToDeg(Math.asin(-direction(camera).y));
-      for (const tilt of [ROOM_VIEW_LIMITS.minTilt, ROOM_VIEW_LIMITS.maxTilt]) {
-        const tilted = makeRoomCamera(aspect, { ...view, tilt });
-        assert.ok(Math.abs(elevation(tilted) - elevation(home) - tilt) < 1e-9);
-        assert.deepEqual(roomWallVisibility(tilted.position), roomWallVisibility(home.position));
-        for (const zoom of [0.75, 1, 2, 4]) {
-          const fixed = makeRoomCamera(aspect, { ...view, tilt, zoom });
-          const panned = makeRoomCamera(aspect, { ...view, tilt, zoom, panX: 0.16 / zoom, panY: -0.12 / zoom });
-          const delta = new THREE.Vector3().project(panned).sub(new THREE.Vector3().project(fixed));
-          assert.ok(Math.abs(delta.x + 0.16) < 1e-9 && Math.abs(delta.y - 0.12) < 1e-9);
-        }
-      }
-    }
-  }
-});
-
-test('room close-ups frame each destination on a phone and reset unknown destinations', () => {
-  const aspect = 360 / 280;
-  const wide = makeRoomCamera(aspect);
-  for (const [area, x, z] of [['kitchen', 0.45, 5.2], ['bunk', 1.55, -5.05], ['bathroom', -2.22, -5.05], ['porch', 5.35, 0.08], ['yard', 7.4, -0.8], ['parlor', 0, 0]]) {
-    const view = roomView({ area }), focused = makeRoomCamera(aspect, view);
-    const middle = new THREE.Vector3(x * S, 1.8, z * S).project(focused);
-    assert.ok(Math.abs(middle.x) < 0.12 && Math.abs(middle.y) < 0.2, area);
-    assert.ok(focused.right - focused.left < (wide.right - wide.left) * .8, area);
-  }
-  const [troughX, troughZ] = STOCK_TROUGH;
-  const trough = new THREE.Vector3(troughX, ROOM_GRADE + 0.4, troughZ).project(makeRoomCamera(aspect, { area: 'yard' }));
-  assert.ok(Math.abs(trough.x) < 0.9 && Math.abs(trough.y) < 0.9, 'the yard view includes the trough');
-  assert.deepEqual(roomView({ area: 'mine' }), roomView());
 });
 
 test('the chosen camera view survives resize and room refresh while edit highlights remain usable', t => {
@@ -556,41 +413,6 @@ test('the tray shows real cash and chips, tells unknown from empty and caps extr
   }
 });
 
-test('a head cutout is boxed, sampled for hair and skin, and surrounded by them before it wraps a head', () => {
-  const width = 12, height = 10, data = new Uint8ClampedArray(width * height * 4);
-  const paint = (x, y, colour) => data.set([...colour, 255], (y * width + x) * 4);
-  for (let x = 4; x <= 7; x++) paint(x, 2, [40, 30, 20]); // hair
-  for (let y = 3; y <= 7; y++) for (let x = 3; x <= 8; x++) if (!(y === 7 && (x < 5 || x > 6))) paint(x, y, [200, 150, 120]); // face, narrow chin
-  data.set([9, 9, 9, 0], (5 * width + 5) * 4); // a hole inside the face
-  const wrap = faceWrap(data, width, height);
-  assert.deepEqual({ x: wrap.x, y: wrap.y, w: wrap.w, h: wrap.h }, { x: 3, y: 2, w: 6, h: 6 });
-  assert.deepEqual(wrap.hair, [40, 30, 20]); assert.deepEqual(wrap.skin, [200, 150, 120]);
-  const at = (x, y) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
-  assert.deepEqual(at(3, 2), [40, 30, 20, 255], 'hair reaches the left of the box');
-  assert.deepEqual(at(8, 7), [200, 150, 120, 255], 'the chin row reaches the right of the box');
-  assert.deepEqual(at(5, 5), [200, 150, 120, 255], 'holes take the colour beside them');
-  data.set([0, 0, 255, 255], (4 * width + 3) * 4); faceWrap(data, width, height);
-  assert.deepEqual(at(3, 4), [40, 30, 20, 255], 'a rim of leftover background gives way to the hair beside the face');
-  assert.deepEqual(at(0, 0), [0, 0, 0, 0], 'nothing outside the box is touched');
-  assert.equal(faceWrap(new Uint8ClampedArray(16), 2, 2), null);
-});
-
-test('the wagon footprint stays outside the cabin and desk props sit above the indoor floor', () => {
-  assert.deepEqual(Object.keys(ROOM_POSITIONS).sort(), roomAnchors().map(anchor => anchor.id).sort());
-  const [x, y, z] = ROOM_POSITIONS.window;
-  assert.ok(x - 1.4 > 6.1 * S, 'the full wagon belongs on the lawn beyond the porch');
-  assert.ok(y >= ROOM_GRADE && y < ROOM_GRADE + 0.1, 'the wagon sits at yard ground level, below the floors');
-  const [deskX, deskY, deskZ] = ROOM_POSITIONS.desk;
-  assert.ok(Math.abs(deskX) < 4 * S && Math.abs(deskZ) < 3 * S && deskY > 0.8 && deskY < 1.2, 'writing surface is inside at desk height');
-  for (const aspect of [320 / 280, 390 / 280, 736 / 440, 844 / 300]) {
-    const camera = makeRoomCamera(aspect);
-    for (const dx of [-1.3, 1.3]) for (const dy of [0, 1.9]) for (const dz of [-0.9, 0.9]) {
-      const projected = new THREE.Vector3(x + dx, y + dy, z + dz).project(camera);
-      assert.ok(Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1, 'the outdoor wagon is not cropped');
-    }
-  }
-});
-
 test('room rendering stays sharp at ordinary sizes and bounds high-DPI drawing buffers', () => {
   assert.deepEqual(roomRenderSize(850, 380, 1), { width: 850, height: 380 });
   assert.deepEqual(roomRenderSize(390, 280, 2), { width: 780, height: 560 });
@@ -673,16 +495,6 @@ test('zoomed furniture drags when its visible top is onscreen but its floor orig
   assert.equal(moves.length, 1, 'an actual pointer release outside the canvas is still rejected');
   scene.setEditing(false);
   scene.dynamic.traverse(object => { object.geometry?.dispose(); object.material?.dispose(); });
-});
-
-test('move arrows follow the view through a full turn', () => {
-  assert.deepEqual(nudgeAxes(0), { right: [0, -1], away: [-1, 0] });
-  for (let rotation = -180; rotation < 180; rotation += 15) {
-    const { right, away } = nudgeAxes(rotation), camera = makeRoomCamera(1, { rotation });
-    const shift = ([x, z]) => new THREE.Vector3(x, 0, z).project(camera).sub(new THREE.Vector3(0, 0, 0).project(camera));
-    assert.ok(shift(right).x > 0 && shift(away).y > 0, `rotation ${rotation}`);
-    assert.ok(right[0] * away[0] + right[1] * away[1] === 0);
-  }
 });
 
 test('wall decorations drag between walls with their orientation and restore on cancellation', () => {

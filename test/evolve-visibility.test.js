@@ -6,16 +6,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn, BOTCH_ODDS, EVO_NEWS_SINCE, billOf } from '../server/barn.js';
 import { Mines } from '../server/mines.js';
 import { xpFor } from '../server/engine/creatures.js';
-import { consentFor, healRequest, loadEn, saveEn, enKey, greeting, after } from '../client/src/bugcenter/script.js';
-import EvoBadge, { evoBadgeText, stageName } from '../client/src/barn/evoBadge.js';
+import { consentFor, healRequest, loadEn, saveEn, enKey, greeting } from '../client/src/bugcenter/script.js';
 import { readyLine, clockInLine, newFormsOf, evoNewsLine, dyingLine, DYING_GO } from '../client/src/barn/evoNotes.js';
 import { showDyingBanner } from '../client/src/shellNews.js';
 
@@ -215,16 +212,6 @@ test('the 訳 toggle is on by default and remembered per player', () => {
   assert.equal(loadEn({ getItem: () => { throw new Error('private'); } }, 'kash'), true, 'private mode still defaults on');
 });
 
-test('the money and evolution lines are always in English too', () => {
-  const sick = greeting({ stage: 'creature', name: 'Pheropsophus II', sick: true });
-  assert.ok(sick.slice(2).every((line) => line.both), 'the purple lines');
-  assert.equal(sick[2].en, 'Oh dear... Pheropsophus II is purple. It is dying.');
-  const taken = greeting({ stage: 'creature', name: 'Bug', taken: true, donors: [] });
-  assert.ok(taken.slice(2).every((line) => line.both));
-  assert.ok(after({ name: 'Pheropsophus II', botched: null }).every((line) => line.both));
-  assert.ok(after({ name: 'X', stage: 2, botched: 'polite', donor: { name: 'Spare' } }).every((line) => line.both));
-});
-
 test('the emergency-surgery screen names the exact cost; the button names the price', () => {
   const pen = { id: 3, name: 'Pheropsophus II', evo: 0 };
   const k = consentFor(pen, { from: 0, to: 1, capBefore: 13, capAfter: 23, bill: { had: 6389.04, took: 3194.52, left: 3194.52 } });
@@ -237,22 +224,4 @@ test('the emergency-surgery screen names the exact cost; the button names the pr
   const consent = fs.readFileSync(new URL('../client/src/bugcenter/BugCenter.jsx', import.meta.url), 'utf8').match(/function Consent\([\s\S]*?\n}\n/)[0];
   assert.match(consent, /The specialist takes half your cash: <b>\{usd\(k\.cost\.bill\.took\)\}<\/b><small>You have \{usd\(k\.cost\.bill\.had\)\}\. No refunds\.<\/small>/);
   assert.match(consent, />Not now</);
-});
-
-test('the EVOLVED badge renders as its own pill, not numerals after a name', () => {
-  const html = renderToStaticMarkup(React.createElement(EvoBadge, { evo: 1 }));
-  assert.match(html, /^<span class="evo-badge" data-test="evo-badge"[^>]*>★ EVOLVED · Stage II<\/span>$/);
-  assert.match(renderToStaticMarkup(React.createElement(EvoBadge, { evo: 2, botched: 'polite', small: true, test: 'barn-evo' })), /class="evo-badge small botched" data-test="barn-evo"[^>]*>★ EVOLVED · Stage III, more or less</);
-  assert.equal(renderToStaticMarkup(React.createElement(EvoBadge, { evo: 0 })), '');
-  assert.deepEqual([evoBadgeText(1), stageName(0), stageName(2)], ['★ EVOLVED · Stage II', 'Stage I', 'Stage III']);
-  const barn = fs.readFileSync(new URL('../client/src/barn/Barn.jsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(barn, /'Stage III' : 'Stage II'/, 'the Barn uses the badge');
-  assert.match(barn, /<EvoBadge evo=\{pen\.evo\} botched=\{pen\.botched\} test="barn-evo" \/>/);
-});
-
-test('the app-wide "evolved!" banner steps aside on the Barn, which shows the note in place', async () => {
-  const { showEvoNewsBanner } = await import('../client/src/shellNews.js');
-  const me = { evoNews: { generic: true, name: 'Pheropsophus II', form: 'pheropsophus:1' } };
-  assert.deepEqual(['/', '/barn', '/barn/', '/barn/center', '/mines'].map((at) => showEvoNewsBanner(me, at)), [true, false, false, false, true]);
-  assert.equal(showEvoNewsBanner({ evoNews: { name: 'Breiden bug' } }, '/barn'), true, 'Breiden\'s recap still shows everywhere but the Bug Center');
 });

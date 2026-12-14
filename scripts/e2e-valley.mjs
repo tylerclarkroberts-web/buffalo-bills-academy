@@ -92,6 +92,8 @@ async function play(width, height) {
   };
   try {
     await page.goto(base + '/mines');
+    await click('[data-test=mine-shaft-13-tab]');
+    await page.getByRole('button', { name: /No jars.*General Store/i }).waitFor();
     await click('[data-test=mine-valley-shortcut]');
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
@@ -582,6 +584,7 @@ async function play(width, height) {
     await click('[aria-label="Close"]');
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
+    await click('[data-test=mine-shaft-13-tab]');
     await page.waitForSelector('[data-test=mine-valley-shortcut]');
     assert.ok(!p());
     console.log(width + ' x ' + height + ' expedition passed');
@@ -611,6 +614,7 @@ async function playRivals() {
     page.on('pageerror', (e) => errors.push(e.message));
     const press = async (selector) => (touch ? page.tap(selector) : page.click(selector));
     await page.goto(base + '/mines');
+    await press('[data-test=mine-shaft-13-tab]');
     await press('[data-test=mine-valley-shortcut]');
     await page.waitForSelector('.ev-status');
     return { ctx, page, press, p: world.players[id] };

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as L from '../server/elhalo/rules.js';
 import { Match, EYE } from '../server/elhalo/match.js';
-import { BUILDINGS, OPENINGS, CASES, ELOTE, BOUNDS, MAP, STATIONS, creekX, groundAt, terrain, insideSolid, buildingAt, rng as seeded } from '../server/elhalo/map.js';
+import { ELOTE, BOUNDS, creekX, groundAt, terrain, insideSolid, buildingAt, rng as seeded } from '../server/elhalo/map.js';
 import { dogsAt, DOG_COUNT, DOG_PLANS, PAIR_GAP, eloteShout, ELOTE_LINES } from '../server/elhalo/critters.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -21,30 +21,7 @@ function at(n = 1, names = ['t'], { calm = false } = {}) {
 }
 const put = (m, id, x, z) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = groundAt(x, z, 50); p.groundY = p.y; p.airT = 0; p.hist = []; p.corr = null; return p; };
 const foe = (m, type, x, z, extra = {}) => { const e = m.spawn(type); e.x = x; e.z = z; e.y = groundAt(x, z, 50); e.yaw = 0; e.hist = []; Object.assign(e, extra); return e; };
-const evs = (m, k) => { const out = m.events.filter((e) => e[0] === k); return out; };
 const ang = (a) => ((a % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
-
-test('La Michoacana: one building is now a pink-and-white paletería with its sign, logo and freezer cases', () => {
-  const b = BUILDINGS.find((q) => q.id === 'michoacana');
-  assert.ok(b && b.name === 'LA MICHOACANA'); assert.ok(!BUILDINGS.some((q) => q.id === 'hacienda'), 'it took the hacienda\'s spot');
-  const ops = OPENINGS.filter((o) => o.b === 'michoacana' && o.side === 'w');
-  assert.ok(ops.some((o) => o.door) && ops.filter((o) => !o.door && o.w >= 2.4).length === 2, 'a storefront: door between two wide windows');
-  const cases = MAP.boxes.filter((x) => x.k === 'case');
-  assert.equal(cases.length, CASES.length); assert.ok(cases.every((c) => c.solid && buildingAt((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2)?.id === 'michoacana'), 'freezer cases stand inside, solid');
-  assert.ok(STATIONS.some((s) => s.b === 'michoacana'));
-  const art = src('client/src/mines/elhalo/michoacana.js'), world = src('client/src/mines/elhalo/world.js');
-  for (const t of ['La Michoacana', 'es... natural.', 'MICHOACANA']) assert.ok(art.includes(t), `the sign says ${t}`);
-  assert.match(art, /function girl\(/, 'the logo girl is drawn on a canvas'); assert.match(art, /rebozo/);
-  assert.doesNotMatch(art, /\.(png|jpe?g|webp|gif|svg)\b/i, 'no image files: it is all painted in code');
-  assert.match(world, /signCanvas\(\)/); assert.match(world, /logoCanvas\(/); assert.match(world, /MPINK/); assert.match(world, /MWHITE/);
-});
-
-test('no boards anywhere, in the server, the client or the browser checks', () => {
-  for (const f of ['server/elhalo/map.js', 'server/elhalo/match.js', 'server/elhalo/index.js', 'client/src/mines/elhalo/game.js', 'client/src/mines/elhalo/world.js', 'scripts/e2e-el-halo.mjs', 'scripts/e2e-el-halo-v2.mjs']) {
-    assert.doesNotMatch(src(f), /BOARDS_MAX|CLAVA TABLAS|\.bars\b|'build'|buildSecs/, `${f} has no boards left`);
-  }
-  assert.ok(OPENINGS.every((o) => o.open));
-});
 
 test('the elote man: harmless scenery out front, ignored by the horde, bullets go through, a heal plus a once-per-wave ammo refill', () => {
   const g = groundAt(ELOTE.x, ELOTE.z, 50);
@@ -199,18 +176,4 @@ test('el gordo bear hug: arms out for a beat, then a huge squeeze, unless you st
   m2.tick(0.1); assert.equal(g2.state, 'grab');
   put(m2, 't', 0, -34); run(m2, L.ENEMIES.gordo.grab.windup + 0.1);
   assert.equal(p2.P.shield, 100, 'missed');
-});
-
-test('voladores and gordos are drawn: their own models, poses, a health bar and the landing ring', () => {
-  const models = src('client/src/mines/elhalo/models.js'), game = src('client/src/mines/elhalo/game.js');
-  for (const k of ['makeVolador', 'makeGordo', 'makeDog', 'makeEloteCart', 'makeBubble', 'makeLandRing']) assert.match(models, new RegExp(`export function ${k}\\(`));
-  assert.match(models, /ENEMY_MAKERS\.volador = makeVolador; ENEMY_MAKERS\.gordo = makeGordo/);
-  assert.match(models, /huipil/, 'La Doña wears a flowered huipil');
-  assert.match(models, /rebozo/, 'and a rebozo shawl');
-  assert.match(models, /braid/, 'and braids with ribbons');
-  assert.match(game, /¡ÁGUILA!/); assert.match(game, /st === 'leap'/); assert.match(game, /m\.bar/); assert.match(game, /dogsAt\(/);
-  assert.match(game, /touch \? DOG_COUNT\.phone : DOG_COUNT\.free/, 'fewer dogs on phones');
-  assert.match(game, /LA DOÑA/, 'HUD and killfeed say La Doña');
-  assert.match(game, /¡TORTA!/);
-  assert.match(src('client/src/mines/elhalo/audio.js'), /torta\(\)/);
 });

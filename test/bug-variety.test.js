@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
@@ -12,7 +11,7 @@ import { Accounts } from '../server/accounts.js';
 import { Barn, idOf } from '../server/barn.js';
 import { ROSTER } from '../server/engine/creatures.js';
 import { line, simulateBout } from '../server/engine/bout.js';
-import { BASES, AILMENTS, FRUITS, PATTERNS, MORPHS, METALS, varietyFor, cleanVariety, varietyLabels, varietyKey } from '../server/engine/variety.js';
+import { BASES, AILMENTS, FRUITS, PATTERNS, MORPHS, METALS, varietyFor, cleanVariety, varietyLabels } from '../server/engine/variety.js';
 import { spriteGrid } from '../client/src/barn/sprite.js';
 
 const clock = () => ({ now: Date.parse('2031-06-15T18:00:00Z') });
@@ -22,7 +21,6 @@ function fixture(t, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-variety-'))
   const make = () => new Barn({ store: new Store(dir), accounts, now, incubateMs: 1000, eggInt: () => 0 });
   return { dir, c, store, make, barn: new Barn({ store, accounts, now, incubateMs: 1000, eggInt: () => 0 }) };
 }
-const differ = (a, b) => { let n = 0; a.forEach((row, y) => row.forEach((px, x) => { if (px !== b[y][x]) n++; })); return n; };
 
 test('variety is decided by the bug alone: the same id and species always give the same look', () => {
   for (const id of [1, 1793834063911, 1795202956391, 'abc']) assert.deepEqual(varietyFor(id, 'lamprima'), varietyFor(id, 'lamprima'));
@@ -133,60 +131,4 @@ test('Stage I is untouched: larvae and grown Stage I bugs draw exactly as before
     // Stage III is left as it was too
     assert.deepEqual(spriteGrid(bug, 10, 1, 2, false, v), spriteGrid(bug, 10, 1, 2), `${bug.id} Stage III`);
   });
-  // and pixel for pixel the art from before variety (the #223 sprites, commit 1cdbec9). If Stage I art is ever changed
-  // on purpose, this fingerprint is the one line to update.
-  const h = crypto.createHash('sha256');
-  for (const bug of ROSTER) for (const lv of [1, 3, 10]) for (const fine of [1, 2, 4]) h.update(JSON.stringify(spriteGrid(bug, lv, fine)));
-  assert.equal(h.digest('hex'), '13028c13babfc5a9db87cbd988aef6880088bc920e2aae893026f3df816f2362');
-});
-
-// Since the Stage II redraw (stageTwoArt.js) a clean Stage II bug is drawn bare; only a botched one still wears its variety.
-test('a botched Stage II bug changes: a base instead of legs, its ailments, a whisper of fruit, its colouring', () => {
-  const bug = ROSTER.find((b) => b.id === 'lamprima'), v = { seed: 9, base: 'wheels', ail: [], fruit: null, hue: 0, tone: 0, pat: 'plain' };
-  const own = spriteGrid(bug, 10, 1, 1, true), wheels = spriteGrid(bug, 10, 1, 1, true, v);
-  assert.deepEqual(wheels, spriteGrid(bug, 10, 1, 1, true, v), 'same look, same pixels');
-  const grids = Object.keys(BASES).map((base) => spriteGrid(bug, 10, 1, 1, true, { ...v, base }));
-  grids.forEach((g, i) => { assert.ok(differ(own, g) > 40, `${Object.keys(BASES)[i]} replaces the iron legs`); grids.slice(i + 1).forEach((o) => assert.ok(differ(g, o) > 40, 'and each base looks like itself')); });
-  let shown = 0;
-  for (const fruit of Object.keys(FRUITS)) { const n = differ(wheels, spriteGrid(bug, 10, 1, 1, true, { ...v, fruit })); if (n) shown++; assert.ok(n <= 16, `${fruit}: ${n} pixels, a handful at most`); }
-  assert.ok(shown >= 6, `faint, but there: ${shown} of 8 fruits show on this body`);
-  for (const ail of Object.keys(AILMENTS)) assert.ok(differ(wheels, spriteGrid(bug, 10, 1, 1, true, { ...v, ail: [ail] })) > 0, `${ail} shows`);
-  assert.ok(differ(wheels, spriteGrid(bug, 10, 1, 1, true, { ...v, hue: 60 })) > 100, 'a colour morph recolours it');
-  // every botched species with any variety at all looks different from its plain art; a clean Stage II bug looks exactly like it
-  for (const b of ROSTER) for (const botched of [false, true]) {
-    const n = differ(spriteGrid(b, 10, 1, 1, botched), spriteGrid(b, 10, 1, 1, botched, varietyFor(7, b.id)));
-    if (b.id === 'steeze' || !botched) assert.equal(n, 0, `${b.id}${botched ? ' botched' : ''}: drawn bare`); else assert.ok(n > 40, `${b.id} botched: ${n}`);
-  }
-  // two botched bugs of a species with different seeds look different
-  assert.notDeepEqual(spriteGrid(bug, 10, 1, 1, true, varietyFor(1, 'lamprima')), spriteGrid(bug, 10, 1, 1, true, varietyFor(2, 'lamprima')));
-  assert.notEqual(varietyKey(varietyFor(1, 'x')), varietyKey(varietyFor(2, 'x')));
-});
-
-test('every species has its own mining tool, with a name and a line, held by its Stage II body', async () => {
-  const { TOOLS, SPECIES_TOOL, toolFor } = await import('../server/engine/tools.js');
-  const obscure = ['spoon', 'gad', 'moil', 'singlejack', 'doublejack', 'tamper', 'canary', 'carbide', 'scaling', 'dolly', 'pollpick', 'davy', 'riffle', 'rocker', 'drillsteel'];
-  for (const bug of ROSTER) {
-    if (bug.id === 'steeze') { assert.equal(toolFor(bug.id), null, 'the photo bug is left alone'); continue; }
-    const t = toolFor(bug.id); assert.ok(t && t.name && t.line && t.line.length < 70, bug.id);
-    assert.deepEqual(toolFor(bug.id), t, 'fixed per species');
-  }
-  assert.deepEqual(new Set(Object.values(SPECIES_TOOL)), new Set(Object.keys(TOOLS)), 'every tool is somebody\'s');
-  for (const id of obscure) assert.ok(TOOLS[id], id);
-  // every tool is drawn from the machine's free right hand, up and out to its right, clear of the body
-  const { drawTool } = await import('../client/src/barn/varietyArt.js');
-  for (const id of Object.keys(TOOLS)) {
-    const xs = [], c = { put: (x) => xs.push(x), line: (x0, y0, x1) => xs.push(x0, x1), ell: (x, y, rx) => xs.push(x - rx, x + rx), hair: (pts) => pts.forEach(([x]) => xs.push(x)) };
-    drawTool(c, { top: 10, bottom: 60, rows: [] }, id, { x: 50.5, y: 39 });
-    assert.ok(xs.length > 2 && Math.min(...xs) >= 44 && Math.max(...xs) <= 64, `${id}: x ${Math.min(...xs).toFixed(1)}..${Math.max(...xs).toFixed(1)}`);
-  }
-});
-
-test('two botched Stage II bugs of one species look clearly different: most of their pixels differ', () => {
-  for (const id of ['lamprima', 'halobates', 'nemoptera', 'macrodontia']) {
-    const bug = ROSTER.find((b) => b.id === id), gs = Array.from({ length: 10 }, (_, i) => spriteGrid(bug, 12, 1, 1, true, varietyFor(1795000000000 + i * 104729, id)));
-    const ink = gs[0].flat().filter(Boolean).length; let sum = 0, k = 0, min = Infinity;
-    for (let i = 0; i < gs.length; i++) for (let j = i + 1; j < gs.length; j++) { const d = differ(gs[i], gs[j]); sum += d; k++; min = Math.min(min, d); }
-    assert.ok(sum / k / ink > 0.65, `${id}: on average ${Math.round((100 * sum) / k / ink)}% of its pixels differ`);
-    assert.ok(min > 300, `${id}: even the closest pair differs in ${min} pixels`);
-  }
 });

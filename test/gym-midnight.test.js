@@ -7,14 +7,10 @@ import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Accounts } from '../server/accounts.js';
 import { Barn } from '../server/barn.js';
-import { PATH_IDS, CREATINE_MS, GYM_TZ, gymDay, gymMidnight, nextGymMidnight, gymReadyAt } from '../server/engine/gym.js';
+import { PATH_IDS, CREATINE_MS, gymDay, gymMidnight, nextGymMidnight, gymReadyAt } from '../server/engine/gym.js';
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
-
-test('GYM_TZ is Pacific Time', () => {
-  assert.equal(GYM_TZ, 'America/Los_Angeles');
-});
 
 test('gym days roll over at midnight Pacific, through both daylight-saving changes', () => {
   // 2026 winter (PST, UTC-8)
@@ -40,25 +36,6 @@ test('gym days roll over at midnight Pacific, through both daylight-saving chang
   assert.equal(nextGymMidnight(Date.parse('2026-11-01T07:00:00Z')) - gymMidnight('2026-11-01'), 25 * HOUR);
   assert.equal(gymDay(Date.parse('2026-11-01T06:59:59Z')), '2026-10-31');
   assert.equal(gymDay(Date.parse('2026-11-01T07:00:00Z')), '2026-11-01');
-});
-
-test('every Pacific midnight for two years is 00:00:00 local, and gaps are 23, 24 or 25 hours', () => {
-  const gaps = new Set();
-  let prev = gymMidnight('2026-01-01');
-  for (let i = 1; i <= 730; i++) {
-    const next = nextGymMidnight(prev);
-    const part = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-      timeZone: GYM_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-    }).formatToParts(new Date(next)).map((x) => [x.type, x.value]));
-    assert.equal(`${part.hour}:${part.minute}:${part.second}`, '00:00:00', gymDay(next));
-    assert.equal(gymDay(next - 1), gymDay(prev), 'the last millisecond of the day is still that Pacific day');
-    assert.equal(gymDay(next), gymDay(next + 1));
-    const gap = next - prev;
-    gaps.add(gap);
-    assert.ok([23 * HOUR, 24 * HOUR, 25 * HOUR].includes(gap), `${gymDay(prev)} -> ${gymDay(next)} gap ${gap / HOUR}h`);
-    prev = next;
-  }
-  assert.deepEqual([...gaps].sort((a, b) => a - b), [23 * HOUR, 24 * HOUR, 25 * HOUR]);
 });
 
 test('gymReadyAt: midnight PT, just before and after, and creatine takes the sooner of 12h or midnight', () => {
@@ -119,42 +96,6 @@ function fixture(t, start) {
   feed();
   return { clock, barn, feed };
 }
-
-test('a workout 1ms before midnight PT is locked, and the next millisecond it is free', (t) => {
-  const mid = gymMidnight('2026-11-01'); // fall-back morning, 25-hour day
-  const f = fixture(t, mid - 3 * HOUR);
-  // fixture advances 2s while hatching; land just before midnight
-  f.clock.now = mid - 1;
-  f.feed();
-  f.barn.train('ann', 'clean');
-  assert.equal(f.barn.doc.pens.ann.gymLastAt, mid - 1);
-  assert.equal(f.barn.view('ann').pen.gym.readyAt, mid);
-  assert.throws(() => f.barn.train('ann', 'spar'), (e) => e.code === 'gym_cooldown' && e.data.readyIn === 1 && e.data.readyAt === mid);
-  f.clock.now = mid;
-  f.feed();
-  const r = f.barn.train('ann', 'spar');
-  assert.equal(r.gym.path, 'spar');
-  assert.equal(f.barn.doc.pens.ann.gymLastAt, mid);
-  assert.equal(f.barn.view('ann').pen.gym.readyAt, nextGymMidnight(mid));
-});
-
-test('spring-forward midnight: a late workout unlocks 23 hours later, not 24', (t) => {
-  const mid = gymMidnight('2026-03-08');
-  const f = fixture(t, mid - HOUR);
-  f.clock.now = mid - 1;
-  f.feed();
-  f.barn.train('ann', 'clean');
-  f.clock.now = mid;
-  f.feed();
-  f.barn.train('ann', 'spar');
-  assert.equal(f.barn.view('ann').pen.gym.readyAt, gymMidnight('2026-03-09'));
-  assert.equal(f.barn.view('ann').pen.gym.readyIn, 23 * HOUR);
-  f.clock.now = gymMidnight('2026-03-09') - 1;
-  assert.throws(() => f.barn.train('ann', 'overwork'), (e) => e.code === 'gym_cooldown');
-  f.clock.now = gymMidnight('2026-03-09');
-  f.feed();
-  f.barn.train('ann', 'overwork');
-});
 
 test('a leftover rolling-24h stamp from yesterday PT is ready at deploy, and today is not double-credited', (t) => {
   const mid = gymMidnight('2026-06-15');

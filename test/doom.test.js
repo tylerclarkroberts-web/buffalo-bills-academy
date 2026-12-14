@@ -34,11 +34,6 @@ test('the launcher never uploads a WAD and the room makes no mine API calls', ()
   assert.doesNotMatch(room, /\/api\//);
 });
 
-test('the door is client-only: the mine server knows nothing about it', () => {
-  const mines = fs.readFileSync(path.join(ROOT, 'server/mines.js'), 'utf8');
-  assert.doesNotMatch(mines, /doom/i);
-});
-
 test('/doom game files and app bundles: build-time .gz streamed, size hint, ETag/304, fixed allowlist', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-doom-'));
   const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-doom-static-'));

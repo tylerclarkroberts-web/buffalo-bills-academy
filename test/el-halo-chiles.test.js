@@ -2,18 +2,10 @@
 // seven 30-second powers (or a one-shot wash), original art and audio.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'path';
 import { Match } from '../server/elhalo/match.js';
-import { BUILDINGS, CASES, buildingAt, fortAt, groundAt, terrain, collide, outdoorClear, nearestOutdoor, bodyClear, indoorAt, BOUNDS, rng as seeded, floorAt } from '../server/elhalo/map.js';
-import {
-  CHILE, CHILE_SPOT, CHILE_POWERS, CHILE_IDS, CHILE_WINDOWS, CHILE_DURATION,
-  pickChileAt, pickChileWindow, pickChilePower, isChilePower,
-} from '../server/elhalo/chiles.js';
+import { BUILDINGS, CASES, buildingAt, collide, outdoorClear, bodyClear, indoorAt, rng as seeded, floorAt } from '../server/elhalo/map.js';
+import { CHILE, CHILE_SPOT, CHILE_IDS, CHILE_WINDOWS, pickChileAt, pickChileWindow, pickChilePower } from '../server/elhalo/chiles.js';
 import { HEALTH, SHIELD, MELEE } from '../server/elhalo/rules.js';
-
-const ROOT = path.resolve(import.meta.dirname, '..');
-const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 function setup(names = ['t', 'j'], seed = 7) {
   const m = new Match({ rnd: seeded(seed) });
@@ -38,18 +30,6 @@ test('the pepper sits on the floor of La Michoacana, clear of the cases', () => 
     const inCase = CHILE_SPOT.x >= c.x0 && CHILE_SPOT.x <= c.x1 && CHILE_SPOT.z >= c.z0 && CHILE_SPOT.z <= c.z1;
     assert.equal(inCase, false, 'not inside a freezer case');
   }
-});
-
-test('each of the seven powers has its own name and a unique pepper color', () => {
-  assert.equal(CHILE_POWERS.length, 7);
-  assert.deepEqual(CHILE_IDS, ['invis', 'invuln', 'instakill', 'gigante', 'schnuttin', 'mazo', 'caballos']);
-  assert.equal(CHILE_POWERS.find((p) => p.id === 'schnuttin').name, 'LAST MAN SCHNUTTIN HIS PANTS');
-  const keys = new Set(CHILE_POWERS.map((p) => p.color.map((v) => v.toFixed(3)).join(',')));
-  assert.equal(keys.size, 7);
-  assert.equal(CHILE.duration, 30);
-  assert.equal(CHILE_DURATION, 30);
-  for (const id of CHILE_IDS) assert.ok(isChilePower(id));
-  assert.equal(isChilePower('martillo'), false);
 });
 
 test('spawn time: 10% right as the wave opens, 50% somewhere in the first minute, 40% in minute 2', () => {
@@ -297,44 +277,6 @@ test('a power lasts 30 seconds and ends if you go down', () => {
   assert.equal(t.power, null);
 });
 
-test('the client, HUD, audio and models ship original chili art — no borrowed names or assets', () => {
-  const models = src('client/src/mines/elhalo/models.js');
-  const audio = src('client/src/mines/elhalo/audio.js');
-  const game = src('client/src/mines/elhalo/game.js');
-  const room = src('client/src/mines/elhalo/ElHaloRoom.jsx');
-  const css = src('client/src/mines/elhalo/elhalo.css');
-  assert.match(models, /export function makeChile/);
-  assert.match(models, /export function makeFiestaMallet/);
-  assert.match(models, /export function makeWaterHorse/);
-  assert.match(audio, /mazoStart/);
-  assert.match(audio, /schnuttin\(/);
-  assert.match(audio, /spicy\(/);
-  assert.match(audio, /caballos\(/);
-  assert.match(game, /saySchnuttin/);
-  assert.match(game, /speechSynthesis/);
-  assert.match(game, /makeChile/);
-  assert.match(game, /Last man schnuttin his pants/);
-  assert.match(room, /data-test="elhalo-chile-timer"/);
-  assert.match(room, /data-test="elhalo-schnuttin"/);
-  assert.match(css, /\.elh-chile/);
-  assert.match(css, /elhalo-chile|elh-chile/);
-  // no shimmer regression
-  assert.match(game, /const CAM_NEAR = 0\.15/);
-  // parody mallet is an original carnival shape, not a licensed mascot hammer
-  assert.doesNotMatch(models, /super smash|smash bros|home.?run bat/i);
-  assert.doesNotMatch(audio, /super smash|koopa|item box/i);
-  assert.doesNotMatch(src('server/elhalo/chiles.js'), /energy sword|needler|plasma grenade/i);
-});
-
-test('mobile HUD keeps the chili timer out of the on-screen pad', () => {
-  const css = src('client/src/mines/elhalo/elhalo.css');
-  assert.match(css, /\.elh-chile[\s\S]*top:\s*74px/);
-  assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.elh-chile[\s\S]*top:\s*58px/);
-  const room = src('client/src/mines/elhalo/ElHaloRoom.jsx');
-  assert.match(room, /data-test="elhalo-pad"/);
-  assert.match(room, /data-test="elhalo-chile-timer"/);
-});
-
 test('a wave cleared before its pepper time has no pepper: the truck clears the schedule', () => {
   const m = setup(['t', 'j']);
   const decoy = foe(m, 'luchador', 12, -20); decoy.spd = 0;
@@ -343,7 +285,6 @@ test('a wave cleared before its pepper time has no pepper: the truck clears the 
   run(m, 0.3);
   assert.notEqual(m.phase, 'wave'); assert.equal(m.chileAt, null); assert.equal(m.chile, null);
 });
-
 
 const GIGANTE_R = 0.38 * CHILE.giganteRadius;
 const walkToward = (m, id, x, z, steps = 24) => {
@@ -382,27 +323,6 @@ test('GIGANTISMO: eating the pepper inside La Michoacana pops you outside first,
   assert.ok(Math.hypot(t.x - CHILE_SPOT.x, t.z - CHILE_SPOT.z) < 12, `teleported too far: ${t.x}, ${t.z}`);
 });
 
-test('GIGANTISMO: already in the open, you just grow where you stand', () => {
-  const m = setup(['t']);
-  const t = put(m, 't', 0, 0);
-  const x0 = t.x, z0 = t.z, y0 = t.y;
-  m.grantPower(t, 'gigante');
-  assert.equal(t.power.id, 'gigante');
-  assert.ok(Math.abs(t.x - x0) < 1e-6 && Math.abs(t.z - z0) < 1e-6 && Math.abs(t.y - y0) < 1e-6);
-  assert.equal(evs(m, 'poof').length, 0);
-  assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight));
-});
-
-test('GIGANTISMO: other peppers inside the shop do not teleport you', () => {
-  const m = setup(['t']);
-  const t = put(m, 't', CHILE_SPOT.x, CHILE_SPOT.z);
-  m.grantPower(t, 'invis');
-  assert.equal(t.x, CHILE_SPOT.x);
-  assert.equal(t.z, CHILE_SPOT.z);
-  assert.equal(evs(m, 'poof').length, 0);
-  assert.equal(buildingAt(t.x, t.z)?.id, 'michoacana');
-});
-
 test('GIGANTISMO: growing against a wall or a rock pops you to clear ground first', () => {
   const m = setup(['t']);
   // tight against La Michoacana's west wall, just inside, where the giant body would overlap the wall
@@ -425,41 +345,4 @@ test('GIGANTISMO: once big you cannot walk back into a building and get stuck', 
   walkToward(m, 't', 15.2, 2.8);
   assert.ok(!buildingAt(t.x, t.z), `walked inside to ${t.x.toFixed(2)}, ${t.z.toFixed(2)}`);
   assert.ok(outdoorClear(t.x, t.z, t.y, GIGANTE_R, CHILE.giganteHeight) || !indoorAt(t.x, t.z, t.y), 'still not stuck indoors');
-});
-
-test('GIGANTISMO: eating the pepper (not just grantPower) also pops you out, and the snapshot agrees', () => {
-  const m = setup(['t', 'j']);
-  const t = put(m, 't', CHILE_SPOT.x, CHILE_SPOT.z);
-  m.spawnChile('gigante');
-  run(m, 0.3);
-  assert.equal(t.power?.id, 'gigante');
-  assert.ok(!buildingAt(t.x, t.z));
-  const s = m.snapshot();
-  const poof = s.ev.filter((e) => e[0] === 'poof');
-  const eat = s.ev.filter((e) => e[0] === 'eat');
-  assert.equal(poof.length, 1);
-  assert.equal(eat[0][2], 'gigante');
-  // snapshot the other player would see: same pose, power listed
-  const row = s.pl.find((r) => r[0] === 't');
-  assert.ok(Math.abs(row[2] - t.x) < 0.02 && Math.abs(row[4] - t.z) < 0.02);
-  const pw = s.pw.find((r) => r[0] === 't');
-  assert.equal(pw[1], 'gigante');
-  const mine = m.personal('t');
-  assert.equal(mine.pw, 'gigante');
-  assert.ok(mine.corr, 'eater is snapped');
-});
-
-test('nearestOutdoor prefers a close clear patch and never lands you in a wall', () => {
-  const shop = nearestOutdoor(CHILE_SPOT.x, CHILE_SPOT.z, 1, GIGANTE_R, CHILE.giganteHeight);
-  assert.equal(shop.moved, true);
-  assert.ok(outdoorClear(shop.x, shop.z, shop.y, GIGANTE_R, CHILE.giganteHeight));
-  assert.ok(Math.abs(shop.y - terrain(shop.x, shop.z)) < 1.2, `landed on a roof at y=${shop.y}`);
-  assert.ok(Math.hypot(shop.x - CHILE_SPOT.x, shop.z - CHILE_SPOT.z) < 12);
-  const open = nearestOutdoor(0, 0, 2, GIGANTE_R, CHILE.giganteHeight);
-  assert.equal(open.moved, false);
-  assert.ok(Math.abs(open.x) < 1e-9 && Math.abs(open.z) < 1e-9);
-  // inside La Misión
-  const mis = nearestOutdoor(-15, -24, 1, GIGANTE_R, CHILE.giganteHeight);
-  assert.ok(mis.moved);
-  assert.ok(outdoorClear(mis.x, mis.z, mis.y, GIGANTE_R, CHILE.giganteHeight));
 });

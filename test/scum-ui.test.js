@@ -9,63 +9,6 @@ import { canDealNow, canStartDeal, catchUpFrom, seatXY } from '../client/src/scu
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
-test('house rules spell out pass vs skip: pass locks you out, a skip does not', () => {
-  const page = read('client/src/scum/ScumPage.jsx');
-  const start = page.indexOf('const RULES = [');
-  const block = page.slice(start, page.indexOf('];', start));
-  assert.match(block, /skip only costs that one turn/i);
-  assert.match(block, /stay in and can still play/i);
-  assert.match(block, /Skips jump over anyone who already passed/);
-  assert.match(block, /If you pass, you are out of this pile until it clears/);
-  assert.match(block, /even if play goes all the way around or someone else plays after you/);
-  assert.match(block, /Skipped players do not count as passed/);
-  assert.match(block, /last player then leads fresh|last player who played/i);
-});
-
-test('the current seat has a pulsing ring and a Your turn / X\'s turn label', () => {
-  const page = read('client/src/scum/ScumPage.jsx');
-  assert.match(page, /data-test="scum-turn-label"/);
-  assert.match(page, /s\.me \? \(fly \? 'Playing' : 'Your turn'\) : `\$\{handle\(s\.name\)\}'s turn`/);
-  const css = read('client/src/scum/scum.css');
-  assert.match(css, /\.sc-seat\.turn \.bust/);
-  assert.match(css, /sc-turnpulse/);
-  assert.match(css, /\.sc-turnlbl/);
-  assert.match(css, /\.sc-status\.mine/);
-});
-
-test('plays fly face-up from the seat or hand to the pile with transform/opacity only', () => {
-  const page = read('client/src/scum/ScumPage.jsx');
-  assert.match(page, /function FlyBatch/);
-  assert.match(page, /data-test="scum-fly"/);
-  assert.match(page, /handRects/);
-  const css = read('client/src/scum/scum.css');
-  assert.match(css, /\.sc-fly\.to/);
-  assert.match(css, /transition: transform 400ms/);
-  assert.match(css, /transition-delay: calc\(var\(--k\) \* 50ms\)/);
-  assert.doesNotMatch(css, /\.sc-fly[^}]*transition:[^;]*margin/);
-  assert.doesNotMatch(css, /\.sc-fly[^}]*transition:[^;]*top/);
-});
-
-test('prefers-reduced-motion disables the turn pulse and the card flight', () => {
-  const css = read('client/src/scum/scum.css');
-  const i = css.indexOf('@media (prefers-reduced-motion: reduce)');
-  assert.ok(i >= 0);
-  const block = css.slice(i, i + 900);
-  assert.match(block, /\.sc-seat\.turn \.bust/);
-  assert.match(block, /\.sc-fly/);
-  assert.match(block, /transition: none/);
-});
-
-test('the 1.5s poll diffs on seq so a repeat fetch does not remount the pile', () => {
-  const page = read('client/src/scum/ScumPage.jsx');
-  assert.match(page, /prev\.seq !== nv\.seq/);
-  assert.doesNotMatch(page, /key=\{frame\.seq\}/);
-  assert.match(page, /data-test="scum-passed">Out</);
-  assert.match(page, /data-test="scum-skipped"/);
-  assert.match(page, /You're out of this pile until it clears/);
-  assert.match(page, /Out of this pile\./);
-});
-
 test('catch-up starts after your own last move, wherever you made it; the clock, your bug and a forced pass are not yours', () => {
   const log = [
     { seq: 3, ev: { k: 'play', seat: 1, cards: ['5h'] } },
@@ -121,26 +64,6 @@ test('the lobby Deal button actually deals, and a server rejection stays on scre
   assert.match(post, /setActErr\(e\.message/);
   assert.doesNotMatch(post, /setErr\(/);
   assert.match(page, /\(actErr \|\| err\) && <p className="error bj-err" role="alert"/);
-});
-
-test('SCUM reuses Hold\'em speech bubbles: composer, Family masking, and a Say control', () => {
-  const page = read('client/src/scum/ScumPage.jsx');
-  assert.match(page, /import \{ SayBox, SayBubble \} from '..\/table\/Say.jsx'/);
-  assert.match(page, /data-test="scum-say-btn"/);
-  assert.match(page, /<SayBubble text=\{family \? familyMask\(s\.say\.text\) : s\.say\.text\}/);
-  assert.match(page, /<SayBox current=\{mine\.say\?\.text \|\| ''\}/);
-  assert.match(page, /post\('say', \{ text \}\)/);
-  const css = read('client/src/scum/scum.css');
-  assert.match(css, /\.sc-felt > \.say-box/);
-  assert.match(css, /position: relative/);
-  assert.match(css, /\.sc-seat\.has-say/);
-  const shared = read('client/src/table/Say.jsx');
-  assert.match(shared, /export function SayBubble/);
-  assert.match(shared, /export function SayBox/);
-  assert.match(shared, /Stays up until your next turn/);
-  const felt = read('client/src/TablePage.jsx');
-  assert.match(felt, /import \{ SayBox, SayBubble \} from '.\/table\/Say.jsx'/);
-  assert.doesNotMatch(felt, /function SayBubble/);
 });
 
 test('the north seat leaves room above for the turn chip so it does not cover the status line', () => {

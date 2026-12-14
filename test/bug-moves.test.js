@@ -1,7 +1,9 @@
 // The stranger moves: drain, bounce, spines, egg and jam. Each is driven by hand, one action at a time.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { movesFor } from '../server/engine/bug-combat.js';
+import { movesFor, NORMALS, NORMAL_CATALOG } from '../server/engine/bug-combat.js';
+import { ROSTER } from '../server/engine/creatures.js';
+import { explainSparMath } from '../server/engine/spar.js';
 import { startBout, stepBout, moveStates, odds } from '../server/engine/bout.js';
 import { Fights } from '../server/fights.js';
 
@@ -143,4 +145,104 @@ test('left to themselves, the seven bugs use their new moves and the fight still
     assert.ok(S.rounds.filter((event) => event.type === 'move').length <= 32);
   }
   for (const effect of ['drain', 'bounce', 'bounced', 'spines', 'egg', 'hatched', 'jam']) assert.ok(seen.has(effect), `nobody used ${effect}`);
+});
+
+test('normal moves always deal 100% type damage with no STAB and follow staggered level availability', () => {
+  const lv1 = ROSTER.filter((b) => b.id !== 'steeze' && movesFor(b.id, 1).find((m) => m.id === 'normal').unlocked).length;
+  const lv3 = ROSTER.filter((b) => b.id !== 'steeze' && movesFor(b.id, 3).find((m) => m.id === 'normal').unlocked).length;
+  const lv6 = ROSTER.filter((b) => b.id !== 'steeze' && movesFor(b.id, 6).find((m) => m.id === 'normal').unlocked).length;
+  assert.equal(lv1, 24);
+  assert.equal(lv3, 46);
+  assert.equal(lv6, 89);
+  assert.equal(movesFor('steeze', 10).length, 5, 'STEEZE keeps his 5 flourishes');
+  for (const b of ROSTER) if (b.id !== 'steeze') {
+    const m = movesFor(b.id, 10).find((x) => x.id === 'normal');
+    assert.equal(m.moveType, 'normal');
+    assert.equal(m.name, NORMAL_CATALOG[NORMALS[b.id][0]].name);
+  }
+
+  // Typed Brawler ('ceroplophana') vs Flier ('phrictus'): basic is 0.5x (clanks), Normal Tackle is 1.0x (even, no clank)
+  const att = { species: 'ceroplophana', name: 'Chafer', level: 10, mood: 60 };
+  const resistFoe = { species: 'phrictus', name: 'Flier', level: 10, mood: 60 };
+  const weakFoe = { species: 'eupholus', name: 'Shell', level: 10, mood: 60 };
+  const Sres = startBout(att, resistFoe, 'norm-res');
+  const Sweak = startBout(att, weakFoe, 'norm-weak');
+  assert.equal(odds(Sres, 0).normal.dmg[0] > odds(Sres, 0).basic.dmg[0], true, 'Normal beats resisted STAB');
+  // Against same DEF (eupholus has def 6 vs phrictus def 3; test same foe plain vs typed to verify 100% ratio)
+  const typedOnResist = odds(Sres, 0).normal.dmg;
+  const plainS = startBout({ ...att, plain: true }, { ...resistFoe, plain: true }, 'norm-plain');
+  assert.deepEqual(typedOnResist, odds(plainS, 0).normal.dmg, 'Normal deals exact 100% damage regardless of type');
+  assert.ok(odds(Sweak, 0).normal.dmg[0] < odds(Sweak, 0).basic.dmg[0], '2x STAB still beats Normal');
+
+  const S = fightWhere(att, resistFoe, (fresh) => act(stepBout(fresh(), 'normal', 'basic'), 0)?.hit);
+  const ev = act(stepBout(S, 'normal', 'basic'), 0);
+  assert.equal(ev.moveType, 'normal');
+  assert.equal(ev.eff, undefined, 'Normal never triggers 2x or 0.5x eff');
+  assert.equal(ev.clank, undefined, 'Normal never clanks on type resistance');
+  assert.match(explainSparMath(startBout(att, resistFoe, 'spar-norm'), 0, 'normal').edgeLine, /Normal \(always 100%\) vs Flier: ×1 dmg/);
+});
+
+test('normal move effects: Quick Attack (+1), Slash/Vise Grip (20% crit), Headbutt (flinch + fade), Swift (never misses), Take Down (25% recoil)', () => {
+  // Quick Attack acts at Priority +1 even when slower than opponent
+  const slowQuick = startBout(bug('halobates', { plain: false }), bug('meganeura'), 'qa-prio');
+  // Use slow vs fast: platymeris (spd 4) vs meganeura (spd 6)
+  const Sqa = startBout({ species: 'platymeris', name: 'SlowQA', level: 10, plain: true }, { species: 'meganeura', name: 'Fast', level: 10, plain: true }, 'qa-1');
+  const qaEvs = stepBout(Sqa, 'normal', 'basic');
+  assert.equal(qaEvs.find((e) => e.type === 'move' && e.by === 0).effect, 'quick');
+  assert.equal(qaEvs.indexOf(qaEvs.find((e) => e.by === 0)) < qaEvs.indexOf(qaEvs.find((e) => e.by === 1)), true, 'Priority +1 acts before faster Priority 0');
+
+  // Cleave (Slash / Vise Grip) has 20% crit rate
+  assert.equal(slot('lamprima', 'cleave').criticalChance, 0.2);
+  assert.equal(odds(startBout(bug('lamprima'), bug('eupholus'), 'cleave'), 0).normal.crit, 0.2);
+
+  // Headbutt flinches when faster and fades on repeat; slower never flinches
+  let flinched = false;
+  for (let seed = 0; seed < 80 && !flinched; seed++) {
+    const Shb = startBout({ species: 'trachelophorus', name: 'FastHB', level: 10, plain: true }, { species: 'eupholus', name: 'Slow', level: 10, plain: true }, `hb:${seed}`);
+    const evs = stepBout(Shb, 'normal', 'basic');
+    const hb = act(evs, 0), foe = act(evs, 1);
+    if (hb?.startled) {
+      flinched = true;
+      assert.equal(foe.skipped, true);
+      assert.match(foe.line, /headbutt/);
+      assert.equal(odds(Shb, 0).normal.startle, 0.125, 'headbutt flinch fades to half on consecutive repeat');
+    }
+  }
+  assert.ok(flinched, 'faster Headbutt caused a flinch');
+  for (let seed = 0; seed < 30; seed++) {
+    const ShbSlow = startBout({ species: 'phloeodes', name: 'SlowHB', level: 10, plain: true }, { species: 'meganeura', name: 'Fast', level: 10, plain: true }, `hbs:${seed}`);
+    const evs = stepBout(ShbSlow, 'normal', 'basic');
+    assert.ok(!act(evs, 0)?.startled, 'slower Headbutt cannot flinch');
+  }
+
+  // Swift never misses even against upside-down notonecta, calm nemoptera, or dash dodge
+  const Ssw = startBout({ species: 'gyrinus', name: 'Swifty', level: 10 }, { species: 'notonecta', name: 'Flip', level: 10 }, 'swift-aim');
+  assert.equal(odds(Ssw, 0).normal.hit, 1);
+  assert.equal(odds(Ssw, 0).normal.sureHit, true);
+  for (let seed = 0; seed < 30; seed++) {
+    const Sdash = startBout({ species: 'nemoptera', name: 'Fly', level: 10 }, { species: 'chrysochroa', name: 'SwiftBug', level: 10 }, `swd:${seed}`);
+    const evs = stepBout(Sdash, 'signature', 'normal');
+    const sw = act(evs, 1);
+    if (sw) assert.equal(sw.hit, true, 'Swift ignores dash dodge and always hits');
+  }
+
+  // Take Down deals 25% recoil, and never self-KOs on a winning blow
+  const Std = fightWhere({ species: 'macrodontia', name: 'Charger', level: 10 }, { species: 'lamprima', name: 'Foe', level: 10 }, (fresh) => {
+    const e = act(stepBout(fresh(), 'normal', 'basic'), 0);
+    return e?.hit && e.dmg >= 8;
+  });
+  const tdOdds = odds(Std, 0).normal;
+  assert.ok(tdOdds.recoil[0] >= 1 && tdOdds.recoil[1] >= tdOdds.recoil[0]);
+  const tdEv = act(stepBout(Std, 'normal', 'basic'), 0);
+  assert.equal(tdEv.effect, 'takedown');
+  assert.equal(tdEv.back, Math.max(1, Math.round(tdEv.dmg * 0.25)));
+  assert.match(tdEv.line, /recoil/);
+
+  const Sko = fightWhere({ species: 'macrodontia', name: 'LowHP', level: 10, health: 2 }, { species: 'lamprima', name: 'AlmostOut', level: 10, health: 2 }, (fresh) => {
+    const e = act(stepBout(fresh(), 'normal', 'basic'), 0);
+    return e?.hit && e.hp[1] === 0;
+  });
+  const koEv = act(stepBout(Sko, 'normal', 'basic'), 0);
+  assert.equal(koEv.hp[1], 0);
+  assert.ok(koEv.hp[0] >= 1, 'winning Take Down never KOs the attacker');
 });

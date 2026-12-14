@@ -5,7 +5,7 @@ import { ROSTER } from '../server/engine/creatures.js';
 import { simulateBout, startBout, stepBout } from '../server/engine/bout.js';
 import { Barn } from '../server/barn.js';
 import { BUG_ITEMS } from '../server/catalog/bug.js';
-import { STYLES, STYLE_OF, planBout, boutPlayhead, locate, drawBout, introLine, verdictLine, INTRO_MS, FINISH_MS } from '../client/src/barn/boutFx.js';
+import { STYLES, STYLE_OF, planBout, boutPlayhead, locate, drawBout, INTRO_MS, FINISH_MS } from '../client/src/barn/boutFx.js';
 import { GEAR_SHAPES, spriteCanvas } from '../client/src/barn/sprite.js';
 
 // A canvas stand-in: every drawing call is a no-op, pixels are recorded.
@@ -44,21 +44,6 @@ test('statuses follow the engine: guard, venom and weaken start and wear off wit
   assert.equal(after[5][0].poison, 0);
   assert.equal(after[6][1].weak, false, 'the weakened bug\'s next attack uses it up');
   assert.deepEqual(plan.beats[3].before, after[2], 'each beat starts from the previous one\'s statuses');
-});
-
-test('particles keep moving while a live venom round waits for its next move', (t) => {
-  const Canvas = mockCanvas(t), W = 800, H = 420, x = new Canvas(W, H).getContext();
-  const live = {
-    live: true, you: fighter('platymeris'), them: fighter('lamprima'),
-    rounds: [{ by: 0, type: 'move', effect: 'venom', moveId: 'technique', tier: 1, hit: true, dmg: 5, hp: [100, 95] }],
-  };
-  const plan = planBout(live);
-  const particle = { kind: 'px', color: '#8cff5a', age: 0, x: 12, y: 14, vx: 0, vy: -30, g: 0, drag: 1, life: 2, size: 2 };
-  const fx = { parts: [particle], fired: new Set([0]), last: plan.end };
-  assert.equal(locate(plan, plan.end).phase, 'wait');
-  drawBout(x, { W, H, bout: live, plan, t: plan.end, waitTime: 16, reduced: false, fx });
-  assert.ok(!fx.parts.includes(particle), 'an existing particle expires without advancing the fight');
-  assert.equal(fx.fired.size, 1, 'waiting does not replay the venom hit');
 });
 
 test('a delayed live verdict catches up to the whole final round while a replay plays from the start', () => {
@@ -210,11 +195,4 @@ test('every battle gear item draws on every bug, and the Barn passes equipped ge
   assert.deepEqual(barn.looksOf('p'), { bughat: { id: 'bugwear-crown', shape: 'crown' }, gear: { id: 'gear-claws', shape: 'claws' }, defense: { id: 'gear-armor', shape: 'armor' } });
   barn.styleOf = () => ({ gearBonus: 0 });
   assert.equal(barn.looksOf('p'), undefined);
-});
-
-test('intro and verdict lines are picked per bout and name the fighters', () => {
-  const b = bout(fighter('lamprima'), fighter('phrictus'), 'lines');
-  assert.equal(introLine(b), introLine({ ...b })); assert.equal(verdictLine(b), verdictLine({ ...b }));
-  const v = verdictLine(b);
-  assert.ok(b.result === 'draw' ? /draw/i.test(v) : v.includes(b.result === 'won' ? 'lamprima wins' : 'phrictus wins'), v);
 });

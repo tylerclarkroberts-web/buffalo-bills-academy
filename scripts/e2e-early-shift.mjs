@@ -46,6 +46,7 @@ try {
     await page.screenshot({ path: path.join(OUT, (mobile ? 'phone-' : '') + 'early-' + name + '.png') });
   };
   await page.goto('/mines');
+  await press('mine-shaft-13-tab');
   await button('mine-shaft-13').waitFor();
   await shot('office');
   await press('mine-shaft-13');

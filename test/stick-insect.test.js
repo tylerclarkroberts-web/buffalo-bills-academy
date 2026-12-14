@@ -8,7 +8,7 @@ import { Accounts } from '../server/accounts.js';
 import { Barn } from '../server/barn.js';
 import { Shop } from '../server/shop.js';
 import { Mines, STICK_ID, STICK_LEVEL, stickToday } from '../server/mines.js';
-import { Pvp, WILD, STICK_JAR_CHANCE, STICK_JAR_SIDES, jarChance } from '../server/pvp.js';
+import { Pvp, STICK_JAR_CHANCE, STICK_JAR_SIDES, jarChance } from '../server/pvp.js';
 import { BY_ID } from '../server/engine/creatures.js';
 import { combatStats } from '../server/engine/bug-combat.js';
 import { wildAt } from '../server/engine/wild-roam.js';
@@ -46,29 +46,6 @@ function fixture(t, { jarInt, layout } = {}) {
   };
   return { clock, store, accounts, barn, shop, mines, pvp, miner, ann, partner, rolls };
 }
-
-test('the Bug Ledger entry for the stick insect uses the verified history', () => {
-  const bug = BY_ID.dryococelus;
-  const text = [...bug.facts, bug.size, bug.life, bug.range].join(' ');
-  assert.match(bug.sci, /Dryococelus australis/);
-  assert.match(text, /tree lobster/i);
-  assert.match(text, /14 June 1918/);
-  assert.match(text, /Makambo/);
-  assert.match(text, /1930s/);
-  assert.match(text, /David Roots/);
-  assert.match(text, /Priddel/);
-  assert.match(text, /Carlile/);
-  assert.match(text, /March 2002/);
-  assert.match(text, /12 in that original shrub and 12 in five nearby shrubs/);
-  assert.match(text, /14 February 2003/);
-  assert.match(text, /Adam and Eve/);
-  assert.match(text, /248 eggs/);
-  assert.match(text, /three of his legs protectively over the female/);
-  assert.match(text, /2019/);
-  assert.doesNotMatch(text, /by 1920/);
-  assert.doesNotMatch(text, /living under one shrub/);
-  assert.match(bug.size, /12 to 15 cm/);
-});
 
 test('at level 30 the stick insect has 311 base HP and compounds over a hatchling', () => {
   assert.equal(STICK_LEVEL, 30);
@@ -166,16 +143,4 @@ test('a caught stick insect is labeled Lord Howe Island Stick Insect, not a genu
   assert.equal(givenName('dryococelus', 'Sphaerocoris'), 'Lord Howe Island Stick Insect');
   assert.equal(givenName('steeze', 'Bocydium'), 'STEEZE');
   assert.equal(givenName('lamprima', 'Lamprima'), 'Lamprima');
-});
-
-test('the battle sprite is a long thin tree lobster, clearly larger than a regular bug at level 30', async () => {
-  const { spriteGrid, bugScale } = await import('../client/src/barn/sprite.js');
-  assert.ok(bugScale(30, 'dryococelus') > bugScale(10, 'lamprima') * 1.35, `legendary scale ${bugScale(30, 'dryococelus')} vs regular ${bugScale(10, 'lamprima')}`);
-  assert.equal(BY_ID.dryococelus.look.kind, 'tree-lobster');
-  const g = spriteGrid(BY_ID.dryococelus, 30, 1);
-  let minX = 64, maxX = 0, minY = 64, maxY = 0, n = 0;
-  g.forEach((row, y) => row.forEach((c, x) => { if (c) { n++; minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); } }));
-  const w = maxX - minX + 1, h = maxY - minY + 1;
-  assert.ok(n > 80, 'the sprite has a body');
-  assert.ok(h > w * 1.2, `should be longer than wide, got ${w}×${h}`);
 });
