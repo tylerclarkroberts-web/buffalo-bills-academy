@@ -537,12 +537,14 @@ export class World {
     this.dirty = true;
     if (p.safe && !p.duel) this.leave(p);
   }
-  leave(p, dead = false) {
+  leave(p, dead = false, cause = 'fall', attacker) {
     if (p.duel) this.endDuel(p, 'Duel interrupted.');
     this.drop(p, dead);
     if (dead)
       this.doc.rescues[p.id] = {
         id: p.run,
+        cause,
+        attacker,
         lines: [
           'YOU WERE ON MY DESK ELEVEN MINUTES BEFORE YOU LEFT.',
           "I've had to fill this form out twice already.",
@@ -1157,7 +1159,7 @@ export class World {
     stride(p, t, this.sky.surge > 0, this.sky.sea, this.dinosaurs.hunting(p));
     diveStep(p, h, STEP);
     burnMiner(p, t);
-    if (!p.hp) return this.leave(p, true);
+    if (!p.hp) return this.leave(p, true, 'lava');
     if (
       p.gesture &&
       (p.speed > 0.1 || p.duel || !inCamp(p) || p.dodge > 0 || (p.gesture === 'wave' && p.waveUntil <= t))
@@ -1219,7 +1221,7 @@ export class World {
     }
     if (sharkPass(p, t, this.sky.sea)) {
       this.dirty = true;
-      if (!p.hp) return this.leave(p, true);
+      if (!p.hp) return this.leave(p, true, 'shark');
       say(p, 'Cladoselache bite · −28 HP. Swim for the shallows!', t);
     }
     if (!b.hp) {
@@ -1369,7 +1371,7 @@ export class World {
         if (s.pattern === 'pull') move(a, (w.x - a.x) * 0.55, (w.z - a.z) * 0.55, this.sky.sea);
       }
       if (!p.hp) {
-        this.leave(p, true);
+        this.leave(p, true, 'bug', w.id);
         continue;
       }
       if (
@@ -1610,7 +1612,7 @@ export class World {
       if (p.poison > this.t && !p.safe && this.frame % 20 === 0) {
         p.hp -= 3;
         if (p.hp <= 0) {
-          this.leave(p, true);
+          this.leave(p, true, 'venom');
           continue;
         }
       }
@@ -1628,9 +1630,9 @@ export class World {
     this.dinosaurs.tick(
       players.filter((p) => this.players[p.id] === p), this.t, STEP, this.sky.sea,
       (p) => this.profile(p),
-      (p) => {
+      (p, attacker) => {
         p.hp = 0;
-        this.leave(p, true);
+        this.leave(p, true, 'rex', attacker);
         this.doc.rescues[p.id].lines[1] = 'I SENT YOU FOR BUGS. WHY IS THERE A TOOTH IN THE LIFT?';
       },
       (p, message) => {

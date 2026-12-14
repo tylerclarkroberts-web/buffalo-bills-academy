@@ -76,6 +76,7 @@ test('each miner takes contact damage, can retreat and is rescued on a lethal bu
   step(110);
   assert.equal(q.hp, 88);
   assert.ok(!world.players.red);
+  assert.equal(world.doc.rescues.red.cause, 'lava');
   assert.match(world.doc.rescues.red.lines.join(' '), /fiber/i);
   assert.equal(world.profile(p).stock.wood, 7);
 });

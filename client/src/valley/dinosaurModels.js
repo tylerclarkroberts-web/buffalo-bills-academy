@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { library, Anatomy } from './models.js';
 import { Facets } from './facets.js';
 
 const { PI, sin, cos, hypot, atan2, min, max } = Math;
@@ -349,6 +351,7 @@ function limbs(f, root, form) {
         );
       }
       legs.push({
+        s,
         hip,
         knee,
         ankle,
@@ -384,6 +387,27 @@ function stride(leg, cycle, pace, drive, run, bob) {
   hip.rotation.x = start - thigh;
   knee.rotation.x = end - start + bend;
   ankle.rotation.x = -hip.rotation.x - knee.rotation.x + 0.45 * lift * drive;
+}
+
+export async function loadDinosaurModels(load = (url) => new GLTFLoader().loadAsync(url)) {
+  const heads = [],
+    bodies = [];
+  for (const [name, form] of Object.entries(forms)) {
+    heads.push(name + '_Skull', name + '_Mandible');
+    bodies.push(name + '_Body');
+    for (const side of ['Left', 'Right']) {
+      const part = name + '_' + side;
+      if (form.legs.length === 1) bodies.push(part + 'Arm');
+      form.legs.forEach((_, i) => {
+        for (const joint of ['Hip', 'Knee', 'Foot']) bodies.push(part + (i ? 'Fore' : 'Hind') + joint);
+      });
+    }
+  }
+  const parts = await Promise.all([
+    library(load, new URL('./assets/dinosaur-heads.glb', import.meta.url), heads),
+    library(load, new URL('./assets/dinosaur-bodies.glb', import.meta.url), bodies),
+  ]);
+  return Object.assign({}, ...parts);
 }
 
 export function makeDinosaur(species) {
@@ -426,7 +450,27 @@ export function makeDinosaur(species) {
     mesh,
     height,
     length,
-    pose(time, dt, speed, state, reduced) {
+    head,
+    jaw,
+    refine(shapes) {
+      const detail = new Anatomy(shapes);
+      const part = (name, joint, spine) => detail.painted(shapes[species + '_' + name], joint, spine);
+      part('Skull', head);
+      part('Mandible', jaw);
+      part('Body', root, bones);
+      for (const { s, arm } of arms) part(s > 0 ? 'LeftArm' : 'RightArm', arm);
+      for (const { s, front, hip, knee, ankle } of legs) {
+        const name = (s > 0 ? 'Left' : 'Right') + (front ? 'Fore' : 'Hind');
+        part(name + 'Hip', hip);
+        part(name + 'Knee', knee);
+        part(name + 'Foot', ankle);
+      }
+      const geometry = detail.geometry();
+      mesh.geometry.dispose();
+      mesh.geometry = geometry;
+      mesh.boundingSphere = mesh.boundingBox = null;
+    },
+    pose(time, dt, speed, state, reduced, meal) {
       const { mode, wind = 0 } = state;
       const ease = 1 - Math.exp(-dt * 8);
       drive += (clamp(speed / 0.94) - drive) * ease;
@@ -439,7 +483,7 @@ export function makeDinosaur(species) {
       const moving = reduced ? 0 : drive;
       const bite = rex && mode === 'bite' ? clamp(wind) : 0;
       // The bite lands on the server's beat. Uncoil more slowly on recovery.
-      lunge = max(clamp((bite - 0.36) / 0.49), lunge * (1 - ease));
+      lunge = meal ? meal.reach : max(clamp((bite - 0.36) / 0.49), lunge * (1 - ease));
       const nod = sin(phase * 2);
       // Pitch the pelvis into the bite and tuck the legs under the body.
       // Counter-rotate the hips to keep the feet planted. The tail rises as
@@ -474,6 +518,14 @@ export function makeDinosaur(species) {
       jaw.rotation.x = rex
         ? 0.11 + 0.67 * alert + 0.12 * run + 0.59 * snap + 0.041 * idle * sin(time * 5)
         : 0.028 + 0.079 * graze * (0.5 + 0.5 * idle * sin(time * 5.7));
+      if (meal) {
+        head.rotation.set(-0.23 * lunge - 0.56 * meal.tip, meal.shake, -0.46 * meal.shake);
+        for (const bone of neck) {
+          bone.rotation.x = (0.61 * lunge - 0.33 * meal.tip) / neck.length;
+          bone.rotation.y = (0.5 * meal.shake) / neck.length;
+        }
+        jaw.rotation.x = meal.gape;
+      }
     },
   };
 }

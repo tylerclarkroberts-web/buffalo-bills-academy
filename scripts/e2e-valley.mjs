@@ -60,7 +60,10 @@ async function play(width, height) {
   });
   const page = await ctx.newPage();
   let fishLoaded = false;
+  const prehistoric = new Set();
   page.on('response', (response) => {
+    const model = response.url().match(/dinosaur-(heads|bodies)[-.].*glb/);
+    if (response.ok() && model) prehistoric.add(model[1]);
     if (response.ok() && /bothriolepis[-.].*glb/.test(response.url())) fishLoaded = true;
   });
   // Shader link errors can leave a blank layer without throwing a page error.
@@ -101,8 +104,14 @@ async function play(width, height) {
     await expectField('Direct travel');
     await page.waitForTimeout(1200);
     await shot('camp');
+    if (process.env.VALLEY_RESCUES === '1') {
+      await rescueTrip({ p, page, click, phone, shot, id });
+      console.log(width + ' x ' + height + ' rescues passed');
+      return;
+    }
     if (process.env.VALLEY_DINOS === '1') {
       await dinosaurTrip({ p, page, click, phone, shot });
+      assert.equal(prehistoric.size, 2, 'both Blender libraries reached the crossing');
       console.log(width + ' x ' + height + ' dinosaur encounter passed');
       return;
     }
@@ -612,6 +621,67 @@ async function play(width, height) {
     await ctx.close();
   }
 }
+// Use real damage ticks for each field hazard, then reopen an unacknowledged
+// receipt without a live socket. A normal lift exit should bypass both scenes.
+async function rescueTrip({ p, page, click, phone, shot, id }) {
+  const wilds = world.doc.wilds;
+  const wait = (selector) => page.waitForSelector(selector, { timeout: 9500 });
+  const reenter = async () => {
+    await click('[data-test=mine-shaft-13-tab]');
+    await click('[data-test=mine-valley-shortcut]');
+    await wait('.ev-status');
+  };
+  const acknowledge = async () => {
+    await wait('[data-test=fm-done]');
+    assert.equal(await page.locator('[data-test=valley-death]').count(), 0);
+    await click('[data-test=fm-done]');
+    await until(() => !world.doc.rescues[id], 'acknowledge rescue');
+  };
+  try {
+    for (const cause of ['lava', 'shark', 'venom', 'bug']) {
+      world.doc.wilds = [];
+      const me = p();
+      const [x, z] = cause === 'lava' ? [131, -70] : cause === 'shark' ? [36, -151] : [0, 74];
+      Object.assign(me, { x, z, safe: false, vx: 0, vz: 0, dodge: 0, hp: 1, swimming: cause === 'shark' });
+      Object.assign(me.partner, { x: x + 2, z: z + 2 });
+      if (cause === 'lava') me.timers.lava = world.t + 1.1;
+      if (cause === 'shark') me.shark = { x, z, at: world.t + 1.4, dx: 1, dz: 0 };
+      if (cause === 'venom') {
+        await sleep(800);
+        me.poison = world.t + 3;
+      }
+      if (cause === 'bug') {
+        const w = wilds.find((w) => w.id === 'hallucinochrysa-0');
+        Object.assign(w, { x, z: z - 1.6, aggro: id, aim: { x, z, r: 3 }, from: world.t, at: world.t + 1.2 });
+        world.doc.wilds = [w];
+      }
+      await wait('[data-test=valley-death][data-cause=' + cause + '][data-live=true]');
+      assert.equal(await page.locator('[data-test=fm-done], .ev-status').count(), 0);
+      assert.ok(!p() && world.doc.rescues[id].id === me.run);
+      await sleep(cause === 'shark' ? 205 : 705);
+      await shot('death-' + cause);
+      if (cause === 'bug') {
+        await page.reload();
+        await wait('[data-test=valley-death][data-live=false]');
+        assert.equal(await page.locator('[data-test=fm-done]').count(), 0);
+        await sleep(510);
+        await shot('offline');
+      }
+      if (phone) await click('[data-test=death-skip]');
+      else if (cause !== 'lava') await page.keyboard.press('Escape');
+      await acknowledge();
+      await reenter();
+    }
+    await click('[data-act=menu]');
+    await page.getByText('Return to office', { exact: true }).click();
+    await wait('[data-test=mine-shaft-13-tab]');
+    assert.ok(!p() && !world.doc.rescues[id]);
+    assert.equal(await page.locator('[data-test=valley-death], [data-test=fm-done]').count(), 0);
+  } finally {
+    world.doc.wilds = wilds;
+  }
+}
+
 async function dinosaurTrip({ p, page, click, phone, shot }) {
   const me = p();
   const h = world.profile(me);
@@ -679,6 +749,15 @@ async function dinosaurTrip({ p, page, click, phone, shot }) {
     await shot('pursuit');
     await wait('.ev-toast:has-text("Bite")');
     await shot('bite');
+    await wait('[data-test=valley-death][data-cause=rex][data-live=true]');
+    assert.equal(await page.locator('[data-test=fm-done], .ev-status').count(), 0);
+    await sleep(970);
+    await shot('grab');
+    if (phone) await click('[data-test=death-skip]');
+    else {
+      await sleep(850);
+      await shot('swallow');
+    }
     await wait('[data-test=fm-done]');
     await shot('rescued');
     assert.ok(!p() && h.dinosaurLog.includes('tyrannosaurus'));

@@ -67,6 +67,8 @@ test('a loud miner gets a private warning, then a marked bite, a rescue and no u
   assert.equal(p.hp, 100);
   tick(6);
   assert.equal(world.players[p.id], undefined);
+  assert.equal(world.doc.rescues[p.id].cause, 'rex');
+  assert.equal(world.doc.rescues[p.id].attacker, a.id);
   assert.ok(world.doc.rescues[p.id].lines[1].includes('TOOTH'));
   assert.equal(deposits(), 0);
   assert.equal(h.stock.resin, 3);

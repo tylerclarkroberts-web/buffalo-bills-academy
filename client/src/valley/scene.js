@@ -12,6 +12,7 @@ import { makeTerritories } from './territories.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { makeArrival } from './arrival.js';
+import { drawRescue, feedingPose } from './rescue.js';
 import { makeVisitors } from './dinosaurs.js';
 import { makeDeepTime } from './deepTime.js';
 import { makeMystery } from './mystery.js';
@@ -119,8 +120,8 @@ function indicators(scene, floor) {
   }
   return {
     ring,
-    finish() {
-      for (let i = count; i < pool.length; i++) pool[i].visible = false;
+    finish(hide = false) {
+      for (let i = hide ? 0 : count; i < pool.length; i++) pool[i].visible = false;
       count = 0;
     },
   };
@@ -531,6 +532,8 @@ export function createScene(canvas) {
     if (width !== canvas.clientWidth || tall !== canvas.clientHeight) fit();
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
+    const death = view.death;
+    const meal = death?.cause === 'rex' ? feedingPose(death) : null;
     const target = !film && (view.target || s.target || s.hunt);
     dt = min(0.12, max(0.001, dt || 0.016));
     frame++;
@@ -642,9 +645,10 @@ export function createScene(canvas) {
       }
       marks.ring(ripple.x, ripple.z, 0.18 + age * 0.85, 0.047, 0xb4f4ff, 0.74 * (1 - age));
     }
-    drawDinosaurs(s, me, dt, s.time + sinceSample, reduced, !!(hideVisitors || preview || me.dive), marks);
-    sharks.draw(s.players, me, s.time + sinceSample, sea, reduced, marks, fx);
-    carryCatch(s, actors, time, reduced);
+    const rex = drawDinosaurs(s, me, dt, s.time + sinceSample, reduced, !!(hideVisitors || preview || me.dive), marks, meal);
+    const sharkTime = death?.cause === 'shark' && me.shark ? me.shark.at + death.t - 0.15 : s.time + sinceSample;
+    sharks.draw(s.players, me, sharkTime, sea, reduced, marks, fx);
+    carryCatch(s, actors, time, reduced || !!death);
     for (const [id, a] of actors)
       if (a.frame !== frame) {
         if (a.ready > 0) fx.burst(a.mesh.position, 25, 0xabffdf, 4.9);
@@ -654,7 +658,7 @@ export function createScene(canvas) {
     const focus = targets.get(target);
     if (focus) marks.ring(focus.point.x, focus.point.z, focus.radius * 1.65, 0.1, 0xffdf57);
     if (preview) marks.ring(preview.x, preview.z, 1.57, 0.1, 0x70fff1);
-    marks.finish();
+    marks.finish(!!death);
     shadow.instanceMatrix.needsUpdate = true;
     fx.tick(dt, reduced);
 
@@ -761,6 +765,11 @@ export function createScene(canvas) {
       for (const a of actors.values()) a.mesh.visible = !hideActors;
       shadow.visible = !hideActors;
       if (hideActors) bootPin.visible = beam.visible = false;
+    }
+    if (death) {
+      bootPin.visible = beam.visible = false;
+      drawRescue(death, meal, rex, me, actors, camera, center, glow, sea, fx);
+      minerPoint.copy(center);
     }
     camera.lookAt(center);
     camera.updateMatrixWorld();

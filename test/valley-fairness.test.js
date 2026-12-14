@@ -72,6 +72,7 @@ test('a fatal wild strike or poison never wins a claim for the rival, even durin
       assert.equal(w.t >= start, live);
       assert.ok(owner.partner.hp > 0);
       assert.equal(w.players[owner.id], undefined);
+      assert.equal(w.doc.rescues[owner.id].cause, poison ? 'venom' : 'bug');
       assert.equal(w.doc.rescues[owner.id].id, owner.run);
       released(w, bug, rival);
     }

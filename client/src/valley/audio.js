@@ -446,6 +446,61 @@ export function soundscape() {
     }
   }
 
+  // Retire the entire hunt (including queued danger calls). The new bus
+  // obeys the effects slider and can be cut with a single pause on skip.
+  function fall(cause) {
+    pause();
+    if (!connect()) return;
+    channel = 'effects';
+    const t = ac.currentTime;
+    if (cause === 'rex') {
+      // Jaws close, a low growl as the head lifts, then a toss and a gulp.
+      noise(t, 320, 1640, 0.38, 0.27, -0.28, 0.15);
+      noise(t + 0.35, 2400, 180, 0.25, 0.34);
+      tone(t + 0.36, 159, 44, 0.49, 0.18, 'triangle');
+      for (const f of [62, 73, 136]) {
+        tone(t + 0.45, f, f * 1.55, 1.37, 0.057, 'triangle', 0, 0.37);
+      }
+      noise(t + 0.57, 227, 680, 1.25, 0.26, 0, 0.39);
+      noise(t + 1.61, 290, 1940, 0.58, 0.24, 0.31, 0.19);
+      tone(t + 2.35, 104, 285, 0.16, 0.12, 'triangle');
+      noise(t + 2.44, 630, 72, 0.75, 0.39);
+      tone(t + 2.46, 246, 58, 0.59, 0.14);
+      tone(t + 2.64, 123, 42, 0.54, 0.088, 'triangle');
+    } else if (cause === 'shark') {
+      noise(t, 2090, 94, 1.64, 0.33, 0, 0.08);
+      tone(t + 0.09, 152, 38, 1.36, 0.14, 'triangle');
+      for (let i = 0; i < 8; i++) {
+        const f = vary(148, 320);
+        tone(t + 0.22 + i * 0.13, f, f * 2.6, 0.14, 0.042 - i * 0.004, 'sine', vary(-0.55, 0.55));
+      }
+    } else {
+      if (cause === 'lava') {
+        noise(t, 4110, 480, 1.9, 0.27, 0, 0.2);
+        for (const delay of [0.03, 0.17, 0.35, 0.42, 0.87, 1.1]) {
+          noise(t + delay, 2120, 120, 0.24, 0.18, vary(-0.53, 0.53));
+        }
+      } else if (cause === 'venom') {
+        for (const delay of [0, 0.51, 1.22]) {
+          tone(t + delay, 119, 53, 0.22, 0.16 - delay * 0.08);
+          tone(t + delay + 0.13, 90, 45, 0.17, 0.11 - delay * 0.06);
+        }
+      } else if (cause === 'bug') {
+        noise(t, 3610, 745, 0.23, 0.32);
+        tone(t + 0.03, 312, 66, 0.32, 0.13, 'triangle');
+      }
+      // Air past the helmet, then boots and pack hitting the ground.
+      const impact = t + (cause === 'venom' ? 1.05 : 0.63);
+      noise(t, 1350, 280, impact - t, 0.18, 0.25, 0.24);
+      tone(impact, 132, 41, 0.52, 0.15, 'triangle');
+      noise(impact, 1040, 135, 0.41, 0.24);
+    }
+    // The lift's clock-out bell even rings inside a dinosaur.
+    const out = t + (cause === 'rex' ? 2.98 : 1.5);
+    tone(out, hz(69), hz(69), 0.31, 0.049, 'triangle');
+    tone(out + 0.13, hz(62), hz(62), 0.38, 0.053, 'triangle');
+  }
+
   function tunnel(distance, progress) {
     if (!connect() || progress) return;
     channel = 'music';
@@ -724,6 +779,7 @@ export function soundscape() {
     },
     resume,
     pause,
+    fall,
     tunnel,
     cue,
     update,

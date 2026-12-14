@@ -34,6 +34,7 @@ const BUG_ORDERS = [
 const EGG_MS = 30000; // an egg (when the server put one in this shift) lies near the start for the first 30 s
 import { MineScene, TILE } from './scene.js';
 import { MineAudio } from './audio.js';
+import { Rescue } from '../valley/Rescue.jsx';
 import { soundscape } from '../valley/audio.js';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
@@ -258,6 +259,7 @@ export default function Mines() {
   const [leaving, setLeaving] = useState(false);
   const exitShift = useRef(null);
   const [sound, setSound] = useState(false);
+  const [seenRescue, setSeenRescue] = useState(null);
   const [lecture, setLecture] = useState(null); // server-held quiz, or a local paid-shift farewell
   const [office, setOffice] = useState(null);
   const [officeError, setOfficeError] = useState('');
@@ -393,7 +395,8 @@ export default function Mines() {
       setOffice(null); setReload(n => n+1);
     } catch (e) { window.alert(e.message); }
   }
-  function returnToOffice() {
+  function returnToOffice(rescueId) {
+    if (typeof rescueId === 'string') setSeenRescue(rescueId);
     score.current.disable();
     if (sound && officeSound.current) audio.current.start();
     else { audio.current.stop(); setSound(false); }
@@ -471,7 +474,9 @@ export default function Mines() {
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
         {phase === 'result' && result && <Result r={result} onAgain={start} onLeave={leave} starting={starting} fare={going?.fare} />}
       </div>
-      {lecture && <Foreman key={lecture.id} pending={lecture} sound={sound} onDone={endLecture} />}
+      {lecture?.reason === 'valley-rescue' && seenRescue !== lecture.id
+        ? <Rescue key={lecture.id} cause={lecture.cause} onDone={() => setSeenRescue(lecture.id)} />
+        : lecture && <Foreman key={lecture.id} pending={lecture} sound={sound} onDone={endLecture} />}
     </div>
   );
 }

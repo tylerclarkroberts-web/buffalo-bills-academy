@@ -336,6 +336,13 @@ export class Expedition {
       for (const [id, ws] of this.clients) {
         if (ws.readyState !== 1) continue;
         if (!world.players[id]) {
+          // Only the victim receives a final scene, after the loss is saved.
+          // Ordinary exits and evacuations use the same close code without it.
+          const receipt = world.doc.rescues[id];
+          if (receipt) {
+            const { id, cause, attacker } = receipt;
+            ws.send(JSON.stringify({ rescue: { id, cause, attacker } }));
+          }
           ws.close(4001, 'Back to the office');
           continue;
         }

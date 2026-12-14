@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { reducedMotion } from '../themes/store.js';
 import { arrivalFrame, duration, impact, vista } from './arrival.js';
+import { Rescue } from './Rescue.jsx';
 import { createScene } from './scene.js';
 import { regions, region, distance, waterDepth } from '../../../server/valley/land.js';
 import { atFossil, diveSite, diveThreshold } from '../../../server/valley/diving.js';
@@ -226,6 +227,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     reduced: options.still || reducedMotion(),
   });
   const curtain = useRef();
+  const [death, setDeath] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [stranded, setStranded] = useState(false);
   const [s, set] = useState(),
@@ -342,7 +344,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const shark = me?.shark?.at > s?.time;
   const hazard = shark || lava <= 0;
   const danger = threatened || !!contest || hazard;
-  const discovery = useCaseFilm(s, cam, audio, danger || playing || !!panel || !!card || !!error);
+  const discovery = useCaseFilm(s, cam, audio, danger || !!death || playing || !!panel || !!card || !!error);
   const incoming =
     s &&
     !s.safe &&
@@ -498,14 +500,16 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         socket?.close();
       }
     }, 16000);
-    const unlock = () => audio.resume();
+    const unlock = () => {
+      if (!i.death) audio.resume();
+    };
     const stop = () => {
       i.keys.clear();
       i.joy = [0, 0];
       i.drag = null;
     };
     const key = (e) => {
-      if (!state.current) return;
+      if (!state.current || i.death) return;
       if (i.film) {
         if (e.code === 'Escape' && !e.repeat) {
           e.preventDefault();
@@ -535,7 +539,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     const up = (e) => i.keys.delete(e.code);
     const wheel = (e) => {
       e.preventDefault();
-      if (i.film) return;
+      if (i.film || i.death) return;
       i.distance = clamp(i.distance + e.deltaY * 0.009, 5, 15);
     };
     const el = canvas.current;
@@ -558,7 +562,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       if (!live) return;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      if (state.current && !i.film) {
+      if (state.current && !i.film && !i.death) {
         const k = (a, b) => Number(i.keys.has(a) || i.keys.has(b));
         if (!i.panel) i.pitch = clamp(i.pitch + dt * (k('PageDown') - k('PageUp')), -1.15, 1.1);
         if (!i.panel) i.yaw += dt * 2.2 * (Number(i.keys.has('KeyV')) - Number(i.keys.has('KeyZ')));
@@ -586,12 +590,17 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           }
         }
       }
-      if (state.current) {
+      if (state.current && !(i.death && i.reduced)) {
         try {
+          if (i.death) i.death.t = Math.max(0, (now - i.death.start) * 0.001);
           if (i.film) advanceFilm(dt);
           if (i.homecoming) i.homecoming = Math.min(1, i.homecoming + dt / 3.8);
           view.current.draw(state.current, i, dt);
         } catch (e) {
+          if (i.death) {
+            setDeath({ ...i.death, fallback: true });
+            return;
+          }
           fail('Could not render the valley. ' + e.message);
           socket?.close();
           return;
@@ -610,9 +619,22 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         socket.onopen = () => socket.send(r.ticket);
         socket.onmessage = (e) => {
           if (!live) return;
-          const next = JSON.parse(e.data),
-            p = next.players.find((p) => p.id === next.me);
+          const next = JSON.parse(e.data);
           clearTimeout(timeout);
+          if (next.rescue) {
+            stop();
+            finishArrival();
+            setCard(null);
+            show('');
+            place(null);
+            select(null);
+            i.death = { ...next.rescue, start: performance.now(), t: 0 };
+            setDeath(next.rescue);
+            if (i.reduced) audio.pause();
+            else audio.fall(i.death.cause);
+            return;
+          }
+          const p = next.players.find((p) => p.id === next.me);
           // A fresh socket always gets a complete snapshot first.
           next.home ??= state.current?.home;
           next.plots ??= state.current?.plots;
@@ -644,6 +666,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         socket.onclose = (e) => {
           if (!live) return;
           clearTimeout(timeout);
+          if (i.death) return;
           audio.pause();
           if (i.film) finishArrival();
           stop();
@@ -842,7 +865,16 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           }}
           onPointerCancel={() => (cam.drag = null)}
         />
-        {error ? (
+        {death ? (
+          <Rescue
+            cause={death.cause}
+            still={cam.reduced}
+            live={!!s && !error && !death.fallback}
+            onDone={() => exit.current(death.id)}
+          >
+            <SoundButton sound={sound} toggleSound={toggleSound} />
+          </Rescue>
+        ) : error ? (
           <div className="ev-screen">
             <h2>The Early Shift</h2>
             <p role="alert">{error}</p>

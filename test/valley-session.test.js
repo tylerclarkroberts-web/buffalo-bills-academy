@@ -458,6 +458,8 @@ test('a disconnected miner resumes the same pack, dies in the field and must ack
   assert.equal((await back.read()).haul[0].species, 'darwinylus');
   const w = a.world.wilds.find(v => v.id === 'hallucinochrysa-0');
   Object.assign(w, { x: 0, z: 73, aggro: miner.id, aim: { x: 0, z: 74, r: 4 }, from: a.world.t - 2, at: a.world.t - 1 });
+  const last = await back.read(s => s.rescue);
+  assert.deepEqual(last, { rescue: { id: p.run, cause: 'bug', attacker: w.id } });
   assert.equal(await back.closed, 4001);
   assert.equal(a.barn.bugs(miner.id).length, 1);
   assert.equal(a.barn.doc.pens[miner.id].bornAt, p.bornAt);

@@ -115,7 +115,7 @@ function pursue(a, t, dt, sea, players, rescue, note) {
     // bystander can never be killed by someone else's pursuit or a stale tick.
     if (t - a.from < biteTime + 0.25 && !p.dodge && d < 7 && distance(a.aim, p) <= a.aim.r && sees(a, p, sea)) {
       depart(a, t);
-      rescue(p);
+      rescue(p, a.id);
       return;
     }
     a.mode = 'chase';

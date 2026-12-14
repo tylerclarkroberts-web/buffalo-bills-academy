@@ -3,7 +3,7 @@ import { height, distance } from '../../../server/valley/land.js';
 import { hides, predator, shelterRadius } from '../../../server/valley/dinosaurField.js';
 import { Facets, disposeTree } from './facets.js';
 import { fern } from './landscape.js';
-import { makeDinosaur } from './dinosaurModels.js';
+import { loadDinosaurModels, makeDinosaur } from './dinosaurModels.js';
 
 // Broad yellow leaf tips are visible from the trail. Keep the centre low so
 // crouching miners can watch through the fronds. The normal cutaway applies.
@@ -61,7 +61,7 @@ function create(scene, d, me) {
       vec3 m = -(viewMatrix * vec4(eyePoint, 1.)).xyz;
       float f = smoothstep(.15,1.5,m.z-vViewPosition.z);
       float r = length(vViewPosition.xy-m.xy*(vViewPosition.z/max(.1,m.z)));
-      if (visibility*mix(1.,smoothstep(.6,2.5,r),f) < fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))) discard;
+      if (visibility >= 0. && visibility*mix(1.,smoothstep(.6,2.5,r),f) < fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))) discard;
     `
       );
   };
@@ -73,8 +73,21 @@ export function makeVisitors(scene, shadow, miner) {
   const animals = new Map(),
     plants = cover(scene),
     blob = new T.Object3D();
-  return function draw(s, me, dt, now, reduced, hide, marks) {
+  let loading = false,
+    detail;
+  return function draw(s, me, dt, now, reduced, hide, marks, meal) {
     const guests = s.dinosaurs || [];
+    let predatorRig;
+    // No download for an empty trail. Keep the lightweight rig if either
+    // asset is unavailable, and upgrade only once per visitor.
+    if (guests.length && !loading) {
+      loading = true;
+      loadDinosaurModels()
+        .then((parts) => {
+          detail = parts;
+        })
+        .catch(() => {});
+    }
     plants(me, !hide && guests.some((d) => d.targeting), marks);
     for (const [id, a] of animals)
       if (!guests.some((d) => d.id === id)) {
@@ -88,7 +101,12 @@ export function makeVisitors(scene, shadow, miner) {
         animals.set(d.id, a);
       }
       const { mesh, rig } = a;
-      mesh.visible = !hide && d.fade > 0;
+      const eating = meal && d.species === predator && (meal.attacker === d.id || (!meal.attacker && d.targeting));
+      if (!a.detailed && detail && distance(me, d) < 54 && !eating) {
+        rig.refine(detail);
+        a.detailed = true;
+      }
+      mesh.visible = !!eating || (!hide && d.fade > 0);
       if (!mesh.visible) continue;
       const step = 1 - Math.exp(-dt * 16);
       a.x += (d.x - a.x) * step;
@@ -107,7 +125,11 @@ export function makeVisitors(scene, shadow, miner) {
       mesh.rotation.set(-rise, Math.PI - yaw, tilt * 0.56, 'YXZ');
       a.fade.value = d.fade;
       mesh.castShadow = d.fade > 0.6 && distance(me, d) < 65;
-      rig.pose(now, dt, d.speed, d, reduced);
+      if (eating) {
+        predatorRig = rig;
+        a.fade.value = -1; // No player-visibility cutaway through the animal's jaws.
+        rig.pose(now + meal.t, dt, 0, d, false, meal);
+      } else rig.pose(now, dt, d.speed, d, reduced);
       if (shadow.count < shadow.instanceMatrix.count) {
         blob.position.set(x, y + 0.09, z);
         blob.rotation.set(-rise, Math.PI - yaw, tilt, 'YXZ');
@@ -121,5 +143,6 @@ export function makeVisitors(scene, shadow, miner) {
         marks.ring(x, z, r * d.wind, 0.1, 0xffb749);
       }
     }
+    return predatorRig;
   };
 }

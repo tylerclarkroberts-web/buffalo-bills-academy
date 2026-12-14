@@ -113,6 +113,7 @@ test('a reconnect keeps a swimming miner afloat and a lethal bite uses the usual
   p.acid = { value: 1300 };
   step(40);
   assert.equal(world.players[p.id], undefined);
+  assert.equal(world.doc.rescues[p.id].cause, 'shark');
   assert.equal(world.doc.rescues[p.id].id, p.run);
   assert.equal(world.profile(p).acid, undefined);
 });
