@@ -5,12 +5,22 @@ import { WebSocketServer } from 'ws';
 import { STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp } from './land.js';
+import { species } from './catalog.js';
 import { Gate } from './access.js';
 import { World, newWorld } from './world.js';
 
 const WEEK = 7 * 86400000;
 function validSave(doc) {
   const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  const known = (id) => typeof id === 'string' && Object.hasOwn(species, id);
+  // The constructor migrates old journals and may immediately replay a deposit.
+  // Check their inputs before either the Barn or the valley can be written.
+  const journal = (h) =>
+    record(h) && Array.isArray(h.book) && h.book.every(known) &&
+    (doc.version < 3 || (
+      Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
+      Array.isArray(h.samples) && Array.isArray(h.reports) && Number.isFinite(h.charge)
+    ));
   return (
     record(doc) &&
     [1, 2, 3].includes(doc.version) &&
@@ -19,9 +29,13 @@ function validSave(doc) {
     (!doc.admissions || record(doc.admissions)) &&
     Array.isArray(doc.wilds) &&
     Array.isArray(doc.nodes) &&
-    doc.wilds.every(record) &&
+    Object.values(doc.profiles).every(journal) &&
+    doc.wilds.every((w) => record(w) && typeof w.id === 'string' && known(w.species)) &&
     doc.nodes.every(record) &&
-    Object.values(doc.runs).every((p) => record(p) && record(p.partner) && Array.isArray(p.haul))
+    Object.entries(doc.runs).every(([id, p]) =>
+      record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) &&
+      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species))
+    )
   );
 }
 

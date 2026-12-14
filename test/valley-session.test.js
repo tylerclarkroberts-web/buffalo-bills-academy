@@ -11,6 +11,7 @@ import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
 import { Store } from '../server/store.js';
 import { species } from '../server/valley/catalog.js';
+import { enter, home } from '../server/valley/world.js';
 import { firstJar, balance } from '../server/valley/research.js';
 
 async function setup(t, open = true) {
@@ -253,12 +254,12 @@ test('only returning to camp deposits a live catch, once across a restart betwee
   assert.equal(a.barn.bugs(miner.id).length, 2);
 });
 
-test('version 2 gains the outer regions once, preserving old catches, node cooldowns and wild rolls', async t => {
+for (const version of [1, 2]) test(`version ${version} gains the outer regions once, preserving old catches, node cooldowns and wild rolls`, async t => {
   const a = await setup(t), miner = await a.login('June'), socket = await miner.join();
   await socket.read();
   const { id } = miner;
   const old = structuredClone(a.world.doc);
-  old.version = 2;
+  old.version = version;
   old.nodes = old.nodes.filter(n => n.area < 4);
   old.wilds = old.wilds.filter(w => species[w.species].area < 4);
   const pickup = old.nodes.find(n => n.kind === 'wood');
@@ -484,11 +485,23 @@ test('an unreadable world stays sealed on public launch and preserves its save a
   assert.equal((await miner.office()).locked, true);
   a.service.shop.inv(miner.id).own['mine-permit13'] = 1;
   a.service.shop.save();
-  const bad = { version: 2, profiles: {} };
+  const base = { ...a.world.doc, nodes: [], wilds: [] };
+  const trip = enter(miner.id, 'Art', { species: 'lamprima', name: 'Bob', level: 8, style: {}, bornAt: 1 }, 0, 1);
+  const profiles = { [miner.id]: home() };
   env.SHAFT_13_OPEN = 'public';
-  await a.restart(bad);
-  assert.equal((await miner.office()).open, false);
-  assert.equal((await miner.office()).locked, false);
-  assert.equal(a.service.store.players[miner.id].mining?.shaft13Refund, undefined);
-  assert.deepEqual(a.service.store.loadDoc('valley', null), bad);
+  for (const bad of [
+    { version: 2, profiles: {} },
+    { ...base, version: 2, profiles: { [miner.id]: { ...home(), book: null } } },
+    { ...base, profiles: { [miner.id]: { ...home(), tagged: null } } },
+    { ...base, wilds: [{ id: 'unknown-0', species: 'unknown' }] },
+    { ...base, runs: { [miner.id]: trip } },
+    { ...base, profiles, runs: { [miner.id]: { ...trip, haul: [{ species: 'unknown' }] } } },
+  ]) {
+    await a.restart(bad);
+    const office = await miner.office();
+    assert.equal(office.open, false);
+    assert.equal(office.locked, false);
+    assert.equal(a.service.store.players[miner.id].mining?.shaft13Refund, undefined);
+    assert.deepEqual(a.service.store.loadDoc('valley', null), bad);
+  }
 });
