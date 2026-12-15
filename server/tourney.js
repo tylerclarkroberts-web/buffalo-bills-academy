@@ -15,18 +15,18 @@ export const TOURNEY_TURN_SECONDS = 4 * 3600; // drop-in tables: a stalled turn 
 
 // Cheapest to richest. Blinds are 1/50 of the buy-in everywhere (50 big blinds deep), so every step up is a real step up.
 export const TOURNEY_LEVELS = [
-  { id: 'cellar', tier: 1, name: 'The Root Cellar', buyIn: 100, smallBlind: 1, bigBlind: 2,
-    blurb: 'Bare bulb, wet concrete, felt nobody has washed since the silver strike.' },
+  { id: 'cellar', tier: 1, name: 'Dirtbag Dungeon', buyIn: 100, smallBlind: 1, bigBlind: 2,
+    blurb: 'Bare bulb, wet concrete, felt so stained it should be doing time.' },
   { id: 'saloon', tier: 2, name: 'Sore Saddle Saloon', buyIn: 500, smallBlind: 5, bigBlind: 10,
-    blurb: 'Sawdust floor, lantern light, a table that only wobbles a little.' },
-  { id: 'parlor', tier: 3, name: "Prospector's Parlor", buyIn: 1000, smallBlind: 10, bigBlind: 20,
-    blurb: 'Clean green felt and brass lamps for miners who just struck color.' },
-  { id: 'clubcar', tier: 4, name: 'Iron Horse Club Car', buyIn: 2500, smallBlind: 25, bigBlind: 50,
-    blurb: 'A private rail car: walnut panels, brass fittings, coal money.' },
-  { id: 'baron', tier: 5, name: "Cattle Baron's Lounge", buyIn: 5000, smallBlind: 50, bigBlind: 100,
-    blurb: 'Oxblood leather, mahogany rail, cigar smoke you can\'t afford.' },
-  { id: 'backroom', tier: 6, name: "Buffalo Bill's Back Room", buyIn: 10000, smallBlind: 100, bigBlind: 200,
-    blurb: 'Velvet felt, gold trim, a chandelier and Bill\'s own deck.' },
+    blurb: 'Sawdust floor, lantern light, chairs that leave you walking funny.' },
+  { id: 'parlor', tier: 3, name: "Gold Digger's Den", buyIn: 1000, smallBlind: 10, bigBlind: 20,
+    blurb: 'Clean green felt, brass lamps, and gold diggers here to clean you out.' },
+  { id: 'clubcar', tier: 4, name: "Loco's Loot Locomotive", buyIn: 2500, smallBlind: 25, bigBlind: 50,
+    blurb: 'Walnut panels, brass fittings, full steam toward your loot.' },
+  { id: 'baron', tier: 5, name: 'Whisky & Wagers Wigwam', buyIn: 5000, smallBlind: 50, bigBlind: 100,
+    blurb: 'Oxblood leather, mahogany, whisky guts, reckless wagers.' },
+  { id: 'backroom', tier: 6, name: "Big Bill's Back Room", buyIn: 10000, smallBlind: 100, bigBlind: 200,
+    blurb: 'Velvet, gold trim, chandelier glow. Big Bill plays dirty.' },
 ];
 const BY_ID = new Map(TOURNEY_LEVELS.map((l) => [l.id, l]));
 export const tourneyLevel = (id) => BY_ID.get(id) || null;

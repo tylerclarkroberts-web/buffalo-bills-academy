@@ -56,7 +56,7 @@ export default function Tourney() {
                   <span className="tq-info">
                     <b>{l.name}</b>
                     <span className="tq-blurb">{l.blurb}</span>
-                    <span className="tq-meta">{money(l.buyIn)} · {l.smallBlind.toLocaleString()}/{l.bigBlind.toLocaleString()} · {l.seated}/{l.maxPlayers}{l.me ? '' : ' seated'}{l.me ? <span className="tq-in"> · {money(l.me.stack)} in</span> : null}</span>
+                    <span className="tq-meta"><span>{money(l.buyIn)} · {l.smallBlind.toLocaleString()}/{l.bigBlind.toLocaleString()}</span><span>{l.seated}/{l.maxPlayers}{l.me ? '' : ' seated'}</span>{l.me ? <span className="tq-in">{money(l.me.stack)} in</span> : null}</span>
                   </span>
                   <span className="tq-go">{label}</span>
                 </button>

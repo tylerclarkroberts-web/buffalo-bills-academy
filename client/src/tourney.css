@@ -98,8 +98,11 @@
 .tq-info b { font-size: 15px; line-height: 1.2; color: var(--tq-ink); overflow-wrap: anywhere; }
 @media (max-width: 359px) { .tq-info b { font-size: 14px; } }
 .tq-blurb { font-size: 11.5px; line-height: 1.25; color: var(--paper-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tq-meta { font: 500 11px var(--mono); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* pieces wrap as whole units on narrow phones, so the seated count and stack are never cut off */
+.tq-meta { display: flex; flex-wrap: wrap; column-gap: .6em; font: 500 11px var(--mono); color: var(--mute); }
+.tq-meta > span { white-space: nowrap; }
 .tq-meta .tq-in { color: var(--gold); }
+.tq-meta .tq-in::before { content: '· '; color: var(--mute); }
 .tq-go { font: 700 12.5px var(--sans); padding: 6px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tq-trim) 60%, transparent); color: var(--tq-ink); white-space: nowrap; }
 .tq-row.mine .tq-go { background: color-mix(in srgb, var(--tq-trim) 25%, transparent); }
 .tq-row:disabled .tq-go { border-style: dashed; font-weight: 500; }

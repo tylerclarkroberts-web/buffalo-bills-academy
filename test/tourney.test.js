@@ -73,7 +73,7 @@ test('lobby shows every level once, reuses its table, and keeps tourney tables o
   assert.deepEqual((await a.api.get('/public-tables')).body, []);
   assert.deepEqual((await a.api.get('/open-games')).body.tables.filter((x) => x.game === 'holdem'), []);
   const view = await a.api.get(`/tables/${back.code}`);
-  assert.deepEqual(view.body.tourney, { id: 'backroom', tier: 6, name: "Buffalo Bill's Back Room", blurb: level('backroom').blurb });
+  assert.deepEqual(view.body.tourney, { id: 'backroom', tier: 6, name: "Big Bill's Back Room", blurb: level('backroom').blurb });
 });
 
 test('sitting debits the buy-in once through the ledger, even on a double tap', async (t) => {
@@ -83,7 +83,7 @@ test('sitting debits the buy-in once through the ledger, even on a double tap', 
   const p = s.service.getPlayer(a.id);
   assert.equal(p.bankroll, 1500);
   const buys = p.txns.filter((x) => x.type === 'buyin');
-  assert.equal(buys.length, 1); assert.equal(buys[0].amount, -1000); assert.match(buys[0].note, /Prospector's Parlor/);
+  assert.equal(buys.length, 1); assert.equal(buys[0].amount, -1000); assert.match(buys[0].note, /Gold Digger's Den/);
   const tb = s.service.getTable(r[0].body.code);
   assert.equal(tb.seats.filter((x) => x?.playerId === a.id).length, 1);
   assert.equal(tb.seats.find(Boolean).stack, 1000);
