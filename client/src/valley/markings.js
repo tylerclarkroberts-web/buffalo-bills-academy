@@ -1,5 +1,31 @@
 import { Color } from 'three';
 
+export function paintBrow(f, head, specimen, headY, nose, face, height = face, depth = face) {
+  const mark = specimen?.mark;
+  if (mark === 'Ivory freckles' || mark === 'Copper brow' || mark === 'Old scar') {
+    f.bind(head);
+    const line = mark === 'Old scar';
+    for (const side of [-1, 1]) {
+      if (line && side === -1) continue;
+      for (let i = -1; i <= 1; i++) {
+        const dx = line ? 0.36 + i * 0.16 : 0.38 + i * 0.2;
+        const dy = line ? 0.24 + i * 0.29 : 0.64 - i * 0.09;
+        f.oval(
+          side * dx * face,
+          headY + dy * height,
+          nose + depth * Math.sqrt(1 - dx * dx - dy * dy),
+          face * 0.12,
+          face * (line ? 0.22 : 0.12),
+          face * 0.14,
+          line ? 0x753e2e : mark === 'Copper brow' ? 0xf99348 : 0xfff1c7,
+          6,
+          3
+        );
+      }
+    }
+  }
+}
+
 // Paint once in bind space. Every stripe stays on the same set of vertices
 // while the wings flex, and the detailed and simple rigs use the same seed.
 const patterns = {

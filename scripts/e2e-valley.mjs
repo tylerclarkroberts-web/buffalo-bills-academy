@@ -110,6 +110,8 @@ async function play(width, height) {
   const level = phone ? 9 : 16;
   const pen = barn.adopt(id, { wildId: name, battleId: name, species: 'lamprima', level });
   if (!phone) Object.assign(pen, { evo: 1, cap: STAGE_CAPS[1] });
+  // Exercise both evolved partner rigs on the trip from the mine to the journal.
+  if (phone && process.env.VALLEY_UNDERGROWTH === '1') Object.assign(pen, { evo: 2, cap: STAGE_CAPS[2] });
   world.doc.profiles[id] = home();
   world.doc.profiles[id].stock.wood = 2;
   if (process.env.VALLEY_UNDERGROWTH === '1') world.doc.profiles[id].seen.push('archaea');
@@ -137,6 +139,7 @@ async function play(width, height) {
     await page.waitForSelector('[data-act=guide]:has-text("Boot")', { timeout: 4000 });
     if (profiling) return await measureValley(page, p, shot);
     if (process.env.VALLEY_UNDERGROWTH === '1') {
+      assert.equal(p().partner.evo, phone ? 2 : 1);
       if (phone) await click('[data-act=journal]');
       else await page.keyboard.press('j');
       await page.getByLabel('Region', { exact: true }).selectOption('undergrowth');

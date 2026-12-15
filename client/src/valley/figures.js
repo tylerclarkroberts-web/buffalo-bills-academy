@@ -5,10 +5,13 @@ import { BY_ID } from '../../../server/engine/creatures.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { Anatomy } from './models.js';
+import { makeStageTwo } from './partnerStageTwo.js';
+import { makePartnerFrame } from './partnerFrame.js';
 import { bristles, buildHunter, undergrowth } from './hunterRigs.js';
 import { signalClock, partnerSignal, minerSignal } from './signals.js';
 import { stepLength } from '../../../server/valley/catalog.js';
-import { paintSpecimen } from './markings.js';
+import { STAGE_TWO } from '../barn/stageTwoArt.js';
+import { paintBrow, paintSpecimen } from './markings.js';
 import { MAX_WADE } from '../../../server/valley/land.js';
 
 const { cos, sin, max, min, PI } = Math;
@@ -643,10 +646,14 @@ export function makeBug(data, wild = false, models = null) {
     kind = look.kind;
   const style = data.style || {},
     evo = data.evo || style.evo || 0;
+  if (!wild && evo === 2) return makePartnerFrame(data, models);
+  if (!wild && evo === 1 && !style.botched && !data.botched && Object.hasOwn(STAGE_TWO, id))
+    return makeStageTwo(data, models);
   const shiny = data.shiny || style.shiny;
   const base = look.pal || ['#152b36', '#224952', '#318c85', '#7feeca', '#ffb435'];
   const variety = evo === 1 ? style.variety : null;
-  const [ink, dusk, main, light, accent] = style.bugskin?.pal || shiftPal(shiny ? shinyPal(base, id) : base, variety);
+  const palette = shiftPal(base, variety);
+  const [ink, dusk, main, light, accent] = style.bugskin?.pal || (shiny ? shinyPal(palette, id) : palette);
   const color = new T.Color(main).lerp(new T.Color(light), 0.19);
   if (data.specimen?.tint) color.offsetHSL(data.specimen.tint * 0.013, 0.015, data.specimen.tint * 0.012);
   const f = new Anatomy(models),
@@ -1141,7 +1148,8 @@ export function makeBug(data, wild = false, models = null) {
   }
   const wheels = [];
   let rotor;
-  if (evo) {
+  // Only botched Stage II still uses the original variety chassis.
+  if (evo === 1) {
     const metal =
       {
         teal: 0x3bbbad,
@@ -1190,46 +1198,17 @@ export function makeBug(data, wild = false, models = null) {
       }
       f.rod(back, top, 0.17, 0.2, metal, 7);
       f.oval(...top, 0.16, 0.14, 0.16, style.botched ? 0xe070ff : gold, 7, 3);
-      if (evo > 1) {
-        const elbow = [s * 0.88, y + 0.48, 0.34],
-          claw = [s * 1.06, y + 0.39, s < 0 && style.botched ? -0.3 : 0.85];
-        f.rod(back, elbow, 0.13, 0.11, steel);
-        f.rod(elbow, claw, 0.13, 0.2, iron);
-        f.oval(...claw, 0.19, 0.2, 0.22, metal);
-      }
     }
     f.bind(head);
     f.oval(0, headY + 0.21, nose, face * 1.2, 0.15, face * 1.26, metal);
     f.oval(0, headY + 0.24, nose + face, 0.098, 0.098, 0.098, glint);
   }
 
-  const mark = data.specimen?.mark;
-  if (mark === 'Ivory freckles' || mark === 'Copper brow' || mark === 'Old scar') {
-    f.bind(head);
-    const line = mark === 'Old scar';
-    for (const side of [-1, 1]) {
-      if (line && side === -1) continue;
-      for (let i = -1; i <= 1; i++) {
-        const dx = line ? 0.36 + i * 0.16 : 0.38 + i * 0.2;
-        const dy = line ? 0.24 + i * 0.29 : 0.64 - i * 0.09;
-        f.oval(
-          side * dx * face,
-          headY + dy * face,
-          nose + face * Math.sqrt(1 - dx * dx - dy * dy),
-          face * 0.12,
-          face * (line ? 0.22 : 0.12),
-          face * 0.14,
-          line ? 0x753e2e : mark === 'Copper brow' ? 0xf99348 : 0xfff1c7,
-          6,
-          3
-        );
-      }
-    }
-  }
+  paintBrow(f, head, data.specimen, headY, nose, face);
   const mesh = f.rig();
   paintSpecimen(mesh, data.specimen);
   const scale =
-    (wild ? fossil?.scale || scaleOf[id] || 1 : evo > 1 ? 0.97 : 0.81) *
+    (wild ? fossil?.scale || scaleOf[id] || 1 : 0.81) *
     ((data.specimen?.scale || 100) / 100) *
     (data.exhibit ? 0.73 : 1);
   mesh.scale.setScalar(scale);
@@ -1349,7 +1328,7 @@ export function makeBug(data, wild = false, models = null) {
     height,
     radius,
     shiny,
-    airborne: !!(flyer || rotor),
+    airborne: !!((flyer && !variety?.base) || rotor),
     swimmer,
     span: flyer ? bounds.max.x * scale : 0,
     mouth(out) {

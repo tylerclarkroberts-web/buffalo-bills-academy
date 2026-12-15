@@ -306,4 +306,5 @@ const OUTFITS = {
     },
   },
 };
-export const outfitOf = (id) => OUTFITS[REGION_OF[id]] || {};
+export const regionOf = (id) => REGION_OF[id];
+export const outfitOf = (id) => OUTFITS[regionOf(id)] || {};

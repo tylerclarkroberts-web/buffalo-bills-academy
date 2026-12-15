@@ -214,7 +214,7 @@ test('pollen beetles lift the hard wing covers before unfolding the beating hind
   disposeTree(mesh);
 });
 
-test('the boot, shiny palette, evolution and Stage II bases survive the trip', () => {
+test('the boot, shiny palette, evolution and botched Stage II bases survive the trip', () => {
   const id = 'hallucinochrysa',
     variety = varietyFor('test', id);
   const signatures = new Set(),
@@ -224,7 +224,7 @@ test('the boot, shiny palette, evolution and Stage II bases survive the trip', (
     { boot: true },
     { shiny: true },
     { evo: 2, style: { botched: 'haywire' } },
-    ...['rotor', 'wheels', 'tracks', 'slug'].map((base) => ({ evo: 1, style: { variety: { ...variety, base } } })),
+    ...['rotor', 'wheels', 'tracks', 'slug'].map((base) => ({ evo: 1, style: { botched: true, variety: { ...variety, base } } })),
   ]) {
     const figure = makeBug({ species: id, ...state });
     signatures.add(hash(figure.mesh.geometry.attributes.position));
