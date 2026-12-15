@@ -267,6 +267,9 @@
 .ev-target {
   width: clamp(210px, 26vw, 350px);
 }
+.ev-range {
+  white-space: nowrap;
+}
 .ev-hint {
   font-size: 0.82em;
   padding: 7px 12px;
@@ -930,6 +933,18 @@
   font:
     bold clamp(22px, 4vw, 42px) Georgia,
     serif;
+}
+.ev-transmission {
+  color: #ffdfa3;
+  font-family: monospace;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ev-stamp { animation: ev-county-stamp 320ms ease-out; }
+}
+@keyframes ev-county-stamp {
+  from { opacity: 0; transform: scale(1.32) rotate(-5deg); }
+  55% { opacity: 1; transform: scale(.96) rotate(1deg); }
+  to { transform: none; }
 }
 .ev-homecoming button {
   pointer-events: auto;

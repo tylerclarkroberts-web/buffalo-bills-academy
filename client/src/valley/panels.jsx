@@ -490,6 +490,9 @@ function Jar({ s, send }) {
           ? 'Buy one at the General Store. You can still tag and study.'
           : 'The inspector’s jar covers the millipede by the rails.'}</small>
       )}
+      {s.home.clearance?.jar && <small>One Tupperware jar is on the county. {s.nextJar === 'jar'
+        ? 'It goes before your own.'
+        : 'Select Tupperware to use it.'}</small>}
       {!!s.nextJar && <small>Ordinary catches cost one jar per attempt, even on a miss.</small>}
     </div>
   );
@@ -572,10 +575,12 @@ function Journal({ s, send, inspect, onClose, cue }) {
           <p>“One millipede on the county. File three surveys at camp before you keep anything else.”</p>
         </div>
       ) : (
-        !h.book.length && (
+        (!h.book.length || h.clearance?.guiding) && (
           <p>
             {s.haul.length
               ? 'Walk into the camp ring to keep your first catch.'
+              : s.guide?.firstHunt && !readyBug
+                ? species[s.guide.species].name + ' · ' + s.guide.label + ' at the gold marker.'
               : readyBug
                 ? readyBug.name +
                   (s.nextJar ? ' · Follow the gold arrow and catch on green (C).' : ' · Studied. You need a jar to catch it.')

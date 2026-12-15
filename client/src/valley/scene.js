@@ -16,6 +16,7 @@ import { renderBudget } from './renderBudget.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
 import { makeDescent } from '../mines/descentScene.js';
+import { sentryCurl } from './inspector.js';
 import { inspector, burrow } from '../../../server/valley/mystery.js';
 import { makeArrival } from './arrival.js';
 import { drawRescue, feedingPose } from './rescue.js';
@@ -370,7 +371,7 @@ export function createScene(canvas) {
   // the actor leaves view. Crossing the detail radius can't flicker the rig.
   const models = {};
   loadModels().then((loaded) => Object.assign(models, loaded));
-  let observer, upgrades;
+  let observer, upgrades, curl;
 
   function actor(p, kind, dt, reduced, self, carrier = null) {
     const key = [
@@ -493,7 +494,7 @@ export function createScene(canvas) {
     a.mesh.scale.setScalar(a.size);
     if (miner) a.pose(time, dt, a.velocity, p, reduced, slope, depth);
     else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined,
-      turnRate(a, rotation, dt), p.county && !p.owner ? min(1, max(0, (distance(observer, p) - 3) / 10)) : 0);
+      turnRate(a, rotation, dt), p.county && !p.owner ? curl : 0);
     const wet = !carrier && !a.airborne && !p.dive && depth > 0.045;
     if (wet && !reduced && (!a.wet || (a.velocity > 1 && a.nextSplash < time))) {
       ripple(point);
@@ -586,6 +587,7 @@ export function createScene(canvas) {
     shadow.count = 0;
     sinceSample = sampled === s.time ? min(0.1, sinceSample + dt) : 0;
     sampled = s.time;
+    curl = sentryCurl(view.inspectorVisit, s.time + sinceSample, reduced);
     if (s.den) {
       for (const k of keepsakes) {
         transform.position.set(den.x + k.x, den.y + 0.024, den.z + k.z);
@@ -636,7 +638,7 @@ export function createScene(canvas) {
       targets.delete(id);
     }
     const lead = s.guide;
-    if ((lead?.id === inspector.id || lead?.label === 'Arthropleura') && distance(me, lead) > 10) {
+    if ((lead?.id === inspector.id || lead?.label === 'Arthropleura' || (lead?.firstHunt && !s.hunt)) && distance(me, lead) > 10) {
       const r = max(0.32, distance(lead, me) * 0.011), top = 1.4 + r * 6.9;
       guidePin.visible = beam.visible = true;
       guidePin.position.set(lead.x, floor(lead.x, lead.z) + top + (reduced ? 0 : 0.14 * sin(time * 2)), lead.z);
@@ -659,6 +661,8 @@ export function createScene(canvas) {
         else meals.warning(w, a, sea, s.time + sinceSample, dt, reduced);
       }
       encounters.draw(w, a, me, time, dt, reduced, warnColors[species[w.species]?.pattern] || 0xff4434);
+      if (lead?.firstHunt && lead.id === w.id && !s.hunt && distance(me, w) <= 10)
+        marks.ring(w.x, w.z, a.radius * 1.4, .09, 0xffce60);
       if (w.ready || w.exposed > s.time) {
         marks.ring(w.x, w.z, a.radius * 1.45, w.ready ? 0.21 : 0.091, w.ready ? 0x5eff99 : 0x6becfa);
       }

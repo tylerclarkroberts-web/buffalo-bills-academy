@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { approach, sentryCurl } from '../client/src/valley/inspector.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
@@ -441,4 +442,24 @@ test('all wild rigs can feed, sleep, flee, and move without invalid poses', () =
     }
     disposeTree(rig.mesh);
   }
+});
+
+test('the sentry uncurls on its own clock and the inspector transmits once unless interrupted', () => {
+  const player = { x: -2, z: -74 };
+  const advance = (visit, time, busy = false, notebook = false) =>
+    approach(visit, { time, home: { notebook }, wilds: [] }, player, busy);
+  assert.equal(sentryCurl(advance(null, 5, false, true), 5, false), 0, 'rejoining after pickup');
+  assert.equal(advance(null, 5, true), undefined);
+  const start = advance(null, 5);
+  assert.equal(sentryCurl(start, 5, false), 1);
+  assert.ok(Math.abs(sentryCurl(start, 5.775, false) - .5) < .001);
+  assert.equal(sentryCurl(start, 5, true), 0);
+  assert.equal(advance(start, 6).radio, null);
+  assert.equal(sentryCurl(start, 7, false), 0);
+  const speaking = advance(start, 7, false, true);
+  assert.equal(speaking.radio, 7);
+  assert.equal(advance(speaking, 8).radio, 7);
+  assert.ok(advance(speaking, 11).done);
+  const cut = advance(speaking, 8, true);
+  assert.ok(cut.done && advance(cut, 11).done);
 });

@@ -10,6 +10,7 @@ import { regions, region, distance, waterDepth } from '../../../server/valley/la
 import { atFossil, diveSite, diveThreshold } from '../../../server/valley/diving.js';
 import { nearestPass } from '../../../server/valley/traces.js';
 import { lavaDistance } from '../../../server/valley/lava.js';
+import { approach } from './inspector.js';
 import { inspector } from '../../../server/valley/mystery.js';
 import { JAR_TIERS } from '../../../server/engine/jars.js';
 import { species, capacity } from '../../../server/valley/catalog.js';
@@ -116,6 +117,7 @@ function info(s, selection) {
     near.find((a) => a.id === (me.duel || selection)) ||
     near.find((a) => (a.kind === 'inspector' && distance(a, me) <= 5) || (a.county && !s.safe && distance(a, me) < 12)) ||
     freight ||
+    (s.guide?.firstHunt && !s.safe && near.find((a) => a.id === s.guide.id && distance(a, me) <= 12)) ||
     near.find((a) => a.kind && a.id === s.guide?.id && distance(a, me) <= 5) ||
     near.find(
       (a) =>
@@ -157,7 +159,8 @@ function fieldHint(s, guide, jar, outOfJars) {
   if (guide?.label === 'Inspector') return s.safe ? 'Follow the rails north · Search the inspector' : null;
   if (guide?.label === 'Arthropleura') return 'Engage the millipede · Your partner will fight';
   if (guide?.label === 'Bank specimen') return 'Cross the camp ring to keep the millipede';
-  if (!learning(s.home) || s.home.acid) return null;
+  if (guide?.label === 'Bank catch') return 'Cross the camp ring to keep your catch';
+  if ((!learning(s.home) && !guide?.firstHunt) || s.home.acid) return null;
   if (s.haul.length) return 'Get to camp alive to keep your catch';
   if (guide?.kind === 'sign') return 'Study each sign along the trail';
   switch (guide?.label) {
@@ -174,7 +177,7 @@ function fieldHint(s, guide, jar, outOfJars) {
     case 'File at camp':
       return 'Cross the camp ring to file your survey';
     case 'Ready to catch':
-      return jar ? 'Weaken the bug · Use a jar on green' : outOfJars;
+      return jar ? species[guide.species].name + ' · Catch on green' : outOfJars;
   }
   if (s.safe && !s.home.pin && learning(s.home))
     return s.home.reports.length + '/' + firstSurveys + ' surveys · Open Log';
@@ -253,7 +256,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     exit = useRef(onExit);
   exit.current = onExit;
   const [options, configure] = useState(preferences);
-  const [firstCatch, celebrate] = useState(null);
+  const [celebration, celebrate] = useState(null);
   const input = useRef({
     keys: new Set(),
     joy: [0, 0],
@@ -337,6 +340,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     audio.cue(cam.film.ride ? 'gate' : 'rift');
   }
   function finishArrival() {
+    if (cam.film?.ride) audio.stopScene();
     if (cam.film && cam.elapsed < (cam.film.ride ? rideDuration : duration)) audio.stopSong();
     cam.film = null;
     setPlaying(false);
@@ -351,7 +355,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
     if (cam.elapsed >= (ride ? rideDuration : duration)) return finishArrival();
     const film = arrivalFrame(cam.elapsed, cam.reduced, ride);
     if (ride) {
-      if (Math.floor(film.distance / 5) !== Math.floor(cam.film.distance / 5)) audio.cue('rail');
+      if (t < .24 && cam.elapsed >= .24) audio.sceneCue('wheels');
+      if (t < 1.95 && cam.elapsed >= 1.95) audio.sceneCue('wheelsFast');
+      if (Math.floor(film.distance / 5) !== Math.floor(cam.film.distance / 5)) audio.sceneCue('joint');
+      if (t < crossing + .25 && cam.elapsed >= crossing + .25) audio.sceneCue('brake');
       if (t < crossing - .92 && cam.elapsed >= crossing - .92) audio.cue('charge');
       if (t < crossing && cam.elapsed >= crossing) audio.cue('rift');
       if (t < crossing + .92 && cam.elapsed >= crossing + .92) audio.cue('gate');
@@ -396,12 +403,12 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const pass = me && !hunt && !me.duel && !s.drill && !me.swimming && nearestPass(s.time, me);
   const call = s && !target && s.wilds.find((w) => w.encounter?.call);
   useEffect(() => {
-    if (!firstCatch) return;
+    if (!celebration) return;
     if (panel || card || danger || s?.invite || me?.duel || !s?.safe || error) {
       endCelebration();
       return;
     }
-    const stop = () => endCelebration();
+    const stop = (event) => { if (!event?.repeat) endCelebration(); };
     const timer = setTimeout(stop, 3800);
     window.addEventListener('pointerdown', stop, true);
     window.addEventListener('keydown', stop, true);
@@ -410,7 +417,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       window.removeEventListener('pointerdown', stop, true);
       window.removeEventListener('keydown', stop, true);
     };
-  }, [firstCatch, !!panel, !!card, !!s?.invite, !!me?.duel, s?.safe, error, danger]);
+  }, [celebration, !!panel, !!card, !!s?.invite, !!me?.duel, s?.safe, error, danger]);
   const canInspect = target?.inspectable && !danger && !hunt?.ready && !me.duel;
   function inspect(a) {
     if (!a || danger) return;
@@ -695,21 +702,19 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             if (arrival && !attempt && !i.reduced && next.safe && !next.invite && !p.duel) beginArrival(arrival === 'cart');
           }
           if (i.film && (!next.safe || next.invite || p.duel)) finishArrival();
-          if (
-            state.current &&
-            !state.current.safe &&
-            next.safe &&
-            next.home.lastTrip?.first &&
-            state.current.home.lastTrip?.at !== next.home.lastTrip?.at &&
-            !next.invite &&
-            !p.duel &&
-            !i.panel
-          ) {
-            if (!i.reduced) i.homecoming = 0.001;
-            celebrate(next.home.lastTrip.names[0]);
+          const prev = state.current;
+          if (prev && !prev.safe && next.safe && !next.invite && !p.duel && !i.panel) {
+            if (next.home.clearance && !prev.home.clearance) {
+              audio.cue('clearance');
+              celebrate({ cleared: true });
+            } else if (next.home.lastTrip?.first && prev.home.lastTrip?.at !== next.home.lastTrip.at) {
+              if (!i.reduced) i.homecoming = 0.001;
+              celebrate({ name: next.home.lastTrip.names[0] });
+            }
           }
           if (state.current?.home.acid && !next.home.acid && next.home.lastShipment) audio.cue('shipment');
-          audio.update(next, p, waterDepth);
+          i.inspectorVisit = approach(i.inspectorVisit, next, p, i.film || i.panel);
+          audio.update(next, p, waterDepth, i.inspectorVisit);
           previous = true;
           state.current = next;
           set(next);
@@ -832,7 +837,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       ? outOfJars
       : velvet
         ? 'Velvet Bag · Seal any time'
-        : JAR_TIERS[jar].short + ' · Seal on green';
+        : s.home.clearance?.jar && jar === 'jar' && !hunt?.jar
+          ? 'Free survey jar · Catch on green'
+          : JAR_TIERS[jar].short + ' · Seal on green';
   const seals = wild && sealsNeeded(wild.id);
   const guide = pursued
     ? !shelter && !me.swimming && escapePoint(me)
@@ -840,7 +847,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       ? { ...pool, label: me.diving ? 'Fossil' : pool.habitat }
       : s?.guide;
   const guideDistance =
-    guide && Math.ceil(Math.max(0, distance(me, guide) - (['File at camp', 'Bank specimen'].includes(guide.label) ? 68 : 0)));
+    guide && Math.ceil(Math.max(0, distance(me, guide) - (['File at camp', 'Bank specimen', 'Bank catch'].includes(guide.label) ? 68 : 0)));
   const atCart = cart && guide?.id === target.id && remaining <= 5 && facing(me, target);
   const flightHint =
     wild &&
@@ -999,11 +1006,21 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           <>
             {!playing && (!arrival || attempt > 0 || cam.reduced) && <div className="ev-rejoin" aria-hidden="true" />}
             <CaseCaption film={discovery} />
-            {firstCatch && (
+            {celebration && (
               <div className="ev-homecoming" role="status">
-                <small>First live specimen · Site {s.slot + 1}</small>
-                <strong>{firstCatch}</strong>
-                <span>{s.home.lastTrip.receipt} · Amber canvas unlocked</span>
+                {celebration.cleared ? (
+                  <>
+                    <small>County inspection · {firstSurveys} surveys filed</small>
+                    <strong className={cam.reduced ? '' : 'ev-stamp'}>Cleared to catch</strong>
+                    <span>One free Tupperware jar. The lid is on loan.</span>
+                  </>
+                ) : (
+                  <>
+                    <small>First live specimen · Site {s.slot + 1}</small>
+                    <strong>{celebration.name}</strong>
+                    <span>{s.home.lastTrip.receipt} · Amber canvas unlocked</span>
+                  </>
+                )}
                 <button onClick={endCelebration}>Continue</button>
               </div>
             )}
@@ -1133,7 +1150,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   ↑
                 </span>{' '}
                 <span className="ev-guide-label">
-                  {guide.label} · {guideDistance} m
+                  {guide.label} · {guideDistance}&nbsp;m
                 </span>
                 {!track && <kbd>T</kbd>}
               </button>
@@ -1160,8 +1177,8 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   {sizeName(target.specimen) && sizeName(target.specimen) + ' '}
                   {target.shiny ? '✦ ' : ''}
                   {title}
-                  {wild && ' · Lv ' + target.level} · {remaining} m
-                  {target.altitude > 0.5 && ' · ↑' + Math.round(target.altitude) + ' m'}
+                  {' '}<span className="ev-range">{wild && '· Lv ' + target.level + ' '}· {remaining} m</span>
+                  {target.altitude > 0.5 && <span className="ev-range"> · ↑{Math.round(target.altitude)} m</span>}
                 </strong>
                 {visitor && !s.target && !s.observation && (
                   <button className="ev-look" data-act="look" onClick={() => act.current('look')}>
@@ -1264,6 +1281,9 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                   (lava < 6 && 'Lava ahead · Keep off the glow') ||
                   (watcher && options.alerts && 'Stalked · ' + bearing(me, watcher) + ' · Sneak away or break sight') ||
                   (shelter && (me.sneaking ? 'Hidden in gold ferns' : 'Sneak here to hide')) ||
+                  (cam.inspectorVisit?.radio != null && !discovery && (
+                    <span className="ev-transmission">Inspector · “Dale? Who’s going through my coat?”</span>
+                  )) ||
                   s.notice ||
                   (instinctHint && instinctHint + ' · ' + bearing(me, sensed)) ||
                   (isPredator(visitor?.species) && visitor.mode !== 'leave' && 'Predator nearby · Stay quiet') ||

@@ -31,6 +31,18 @@ export function sealWidth(id, tier, h, jar) {
 
 export const firstSurveys = 3;
 export const learning = (h) => (!h.book.length || h.countyCatch === 'first') && h.reports.length < firstSurveys;
+
+// Keep the gift and the guide independent. A miss costs the jar, and a
+// miner can choose a different jar and bank the catch with the gift intact.
+export function earnsClearance(h, run) {
+  if (!h || h.clearance || run?.haul?.length || h.reports.length < firstSurveys) return false;
+  return !h.book.length || (h.countyCatch === 'first' && h.book.length === 1 && h.book[0] === 'arthropleura');
+}
+
+export function issueClearance(h, run) {
+  if (earnsClearance(h, run)) h.clearance = { jar: true, guiding: true };
+}
+
 export const starterRegion = (h) => [0, 1, 2, 4, 5, 6, 7, 3].find((area) => !h.reports.includes(area));
 export function localTag(h, area) {
   return [...h.tagged, ...h.book].some((id) => species[id].area === area);

@@ -742,7 +742,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                 ) : shaft13Open ? (
                   <>
                     <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13" onClick={onDescend}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
-                    {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
+                    {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.surveyJar ? 'Survey jar included' : valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : valley?.locked ? (

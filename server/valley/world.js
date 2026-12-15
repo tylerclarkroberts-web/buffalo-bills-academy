@@ -42,7 +42,7 @@ import {
 } from './land.js';
 
 import { anchors, surveySite, spots, observe, record, fileReports, nextSign, guideFor } from './fieldwork.js';
-import { requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds } from './research.js';
+import { issueClearance, requirement, signsNeeded, sealsNeeded, sealWidth, recipes, lureSeconds, openingSeconds } from './research.js';
 import { sharkPass } from './swim.js';
 import { diveAction, diveStep } from './diving.js';
 import { NaturalHistory } from './naturalHistory.js';
@@ -595,6 +595,9 @@ export class World {
       face: avatar?.kind === 'photo' ? { photo: hashSeed(avatar.v ?? 0) } : { gen: hashSeed(seed) },
     });
     const h = (d.profiles[id] ??= home());
+    // Restore the handoff for earlier journals that already filed three
+    // reports but never brought an ordinary specimen across the ring.
+    issueClearance(h, p);
     if (h.notebook && !h.countyCatch && !p.haul.some((c) => c.county)) p.guardian ??= this.countyHunt(p);
     if (p.safe && h.acid) {
       say(p, h.acid.loaded ? 'Your cart is loaded. Send it through the lift.' : 'First Acid secured. Load the cart by the lift.', this.t);
@@ -901,7 +904,8 @@ export class World {
       }
   }
   jarStock(p) {
-    const stock = this.shop?.jarsByKind(p.id) || {};
+    const stock = { ...this.shop?.jarsByKind(p.id) };
+    if (this.profile(p).clearance?.jar) stock.jar = (stock.jar || 0) + 1;
     // As in the mines, prefer Tupperware. Never auto-spend a trophy bag.
     const next = [p.jarChoice, 'jar', 'jar-mayo', 'jar-shopvac'].find((id) => stock[id] > 0);
     return { jarStock: stock, nextJar: next || null, jars: JAR_IDS.reduce((n, id) => n + (stock[id] || 0), 0) };
@@ -970,7 +974,7 @@ export class World {
     }
     if (m.act === 'chooseJar') {
       if (m.kind === '') delete p.jarChoice;
-      else if (JAR_IDS.includes(m.kind) && this.shop?.jars(p.id, m.kind)) p.jarChoice = m.kind;
+      else if (JAR_IDS.includes(m.kind) && this.jarStock(p).jarStock[m.kind]) p.jarChoice = m.kind;
       return;
     }
     if (m.act === 'inspect') {
@@ -1101,9 +1105,14 @@ export class World {
         const { nextJar, jars } = this.jarStock(p);
         if (!nextJar) return note(jars ? 'Choose the Velvet Bag in Log.' : 'No jars. Stock up at the General Store.');
         if (m.jar != null && m.jar !== nextJar) return note('Jar changed. Check the Log.');
-        const receipt = randomUUID();
-        if (!this.shop.takeJar(p.id, { valley: receipt }, nextJar)) return note('No jars. Stock up at the General Store.');
-        h.lastJar = receipt;
+        // Spend the complimentary Tupperware first. It checkpoints with
+        // this attempt, without creating a second receipt in the shop.
+        if (nextJar === 'jar' && h.clearance?.jar) h.clearance.jar = false;
+        else {
+          const receipt = randomUUID();
+          if (!this.shop.takeJar(p.id, { valley: receipt }, nextJar)) return note('No jars. Stock up at the General Store.');
+          h.lastJar = receipt;
+        }
         w.jar = nextJar;
         if (JAR_TIERS[nextJar].master) delete p.jarChoice;
         this.dirty = true;
@@ -1318,7 +1327,7 @@ export class World {
     if (inCamp(p)) {
       if (!p.safe) {
         this.drop(p);
-        let receipt = 'Home. Patched up.';
+        let receipt = 'Back at camp.';
         if (p.haul.length || p.acid || Object.values(p.items).some(Boolean)) {
           const items = Object.values(p.items).some(Boolean);
           receipt = p.haul.length || items ? this.bank(p) : 'Home.';
@@ -1327,6 +1336,7 @@ export class World {
             h.acid = { ...p.acid, id: randomUUID(), loaded: false };
           }
           if (p.haul.some((c) => c.county)) h.countyCatch = h.book.length ? 'extra' : 'first';
+          if (h.clearance && p.haul.some((c) => !c.county)) h.clearance.guiding = false;
           logReturn(h, p, t, receipt);
           delete p.acid;
           for (const catchOf of p.haul) {
@@ -1340,7 +1350,7 @@ export class World {
         }
         const filed = fileReports(h, p);
         if (filed && h.lastTrip?.at === t) h.lastTrip.filed = filed;
-        say(p, filed ? receipt + ' · ' + (filed === 1 ? 'Survey filed' : filed + ' surveys filed') : receipt, t);
+        say(p, filed ? receipt.replace(/\.$/, '') + ' · ' + (filed === 1 ? 'Survey filed' : filed + ' surveys filed') : receipt, t);
         p.lure = null;
         p.safe = true;
         p.target = null;

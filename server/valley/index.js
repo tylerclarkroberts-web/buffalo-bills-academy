@@ -7,7 +7,7 @@ import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
 import { acidCart, medic, species } from './catalog.js';
 import { validKeepsakes } from './den.js';
-import { noteTypes, recipes } from './research.js';
+import { earnsClearance, firstSurveys, noteTypes, recipes } from './research.js';
 import { validNaturalHistory } from './naturalHistory.js';
 import { validDinosaurLog } from './dinosaurField.js';
 import { validTraces } from './traces.js';
@@ -41,7 +41,9 @@ function validSave(doc) {
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
-      areas(h.samples) && areas(h.reports)
+      areas(h.samples) && areas(h.reports) &&
+      (h.clearance === undefined || (record(h.clearance) && h.reports.length >= firstSurveys &&
+        typeof h.clearance.jar === 'boolean' && typeof h.clearance.guiding === 'boolean'))
     ));
   return (
     record(doc) &&
@@ -233,6 +235,7 @@ export class Expedition {
       open: this.open,
       visited,
       countyJar: !d.profiles[id]?.countyCatch,
+      surveyJar: d.profiles[id]?.clearance?.jar || earnsClearance(d.profiles[id], d.runs[id]),
       resume: !!d.runs[id],
       rescue: d.rescues[id] || null,
       eligible: !reason,

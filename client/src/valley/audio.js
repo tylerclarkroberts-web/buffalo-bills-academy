@@ -8,7 +8,7 @@ import { preferences } from './preferences.js';
 import { thunderPan, hearsFracture } from './weatherCues.js';
 import { fieldBank, fieldCuts, sessionBank, sessionCuts, soundBank } from './soundBank.js';
 import { lyriaBank } from './lyriaBank.js';
-import { sfxBank, VALLEY_SFX } from './sfxBank.js';
+import { sfxBank, fieldClips } from './sfxBank.js';
 import { underscore } from './score.js';
 import { stepLength } from '../../../server/valley/catalog.js';
 const hz = (key) => 440 * 2 ** ((key - 69) / 12);
@@ -20,19 +20,20 @@ const dinoFallbacks = {
 };
 
 export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
-  let ac, bus, grains, echo;
+  let ac, bus, grains, echo, sceneBus;
+  const output = () => channel === 'scene' ? sceneBus : channels[channel];
   const bank = soundBank();
   const session = sessionBank();
   const recordings = fieldBank();
   const forest = forestSound(recordings);
   const play = (name, at, gain, pan = 0, rate = 1, cutoff = 0) => {
-    if (Object.hasOwn(VALLEY_SFX, name)) {
-      if (sfx.play(ac, channels[channel], route, name, at, gain, pan, rate, cutoff)) return true;
+    if (Object.hasOwn(fieldClips, name)) {
+      if (sfx.play(ac, output(), route, name, at, gain, pan, rate, cutoff)) return true;
       const alt = dinoFallbacks[name];
-      return alt ? bank.play(ac, channels[channel], route, alt[0], at, gain, pan, rate * alt[1], cutoff) : false;
+      return alt ? bank.play(ac, output(), route, alt[0], at, gain, pan, rate * alt[1], cutoff) : false;
     }
     const source = Object.hasOwn(sessionCuts, name) ? session : bank;
-    return source.play(ac, channels[channel], route, name, at, gain, pan, rate, cutoff);
+    return source.play(ac, output(), route, name, at, gain, pan, rate, cutoff);
   };
   let song,
     shipments = 0,
@@ -50,8 +51,9 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
   let volumes = preferences(),
     channels,
     channel = 'effects';
-  function balance(depth, quiet, fade) {
+  function balance(depth, quiet, fade, hush = false) {
     const levels = denLevels(volumes, depth, quiet);
+    if (hush) levels.ambient *= .14;
     for (const [name, node] of Object.entries(channels)) {
       if (fade) node.gain.setTargetAtTime(levels[name] / 100, ac.currentTime, fade);
       else node.gain.value = levels[name] / 100;
@@ -59,7 +61,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
   }
   function mix(values) {
     volumes = values;
-    if (bus) balance(last?.denDepth, last?.quiet, 0.028);
+    if (bus) balance(last?.denDepth, last?.quiet, 0.028, last?.hush);
   }
   let beat = 0,
     nextBeat = 0,
@@ -96,6 +98,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       setTimeout(() => retiring.disconnect(), 160);
       bus = null;
     }
+    sceneBus = null;
     echo = null;
     song = null;
     last = null;
@@ -156,7 +159,7 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     gain.gain.linearRampToValueAtTime(volume, at + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     source.connect(gain);
-    route(gain, pan, channels[channel]);
+    route(gain, pan, output());
     if (pitched && channel === 'effects') gain.connect(echo);
   }
   function tone(at, from, to, length, volume, shape = 'sine', pan = 0, attack = 0.007) {
@@ -333,6 +336,54 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     if (rail) tone(at + 0.025, 425, 405, 0.27, 0.004, 'triangle', pan);
   }
 
+  // Fade the ride or the transmission on interruption. Creature warnings,
+  // footsteps and the music keep their own channels.
+  function stopScene() {
+    if (!sceneBus) return;
+    const fading = sceneBus;
+    sceneBus = null;
+    fading.gain.setTargetAtTime(0, ac.currentTime, .016);
+    setTimeout(() => fading.disconnect(), 140);
+  }
+  function sceneCue(kind) {
+    if (!connect()) return;
+    if (!sceneBus) {
+      sceneBus = ac.createGain();
+      sceneBus.connect(channels.effects);
+    }
+    const at = ac.currentTime;
+    const prior = channel;
+    channel = 'scene';
+    if (kind === 'inspector') {
+      if (!play('inspector', at, .54)) cue('radio');
+    } else if (kind === 'joint') {
+      // A pair of wheel flanges, then the loose chain takes up the slack.
+      for (const delay of [0, .047]) {
+        noise(at + delay, 860, 140, .096, .09);
+        tone(at + delay, vary(180, 240), 71, .12, .047, 'triangle');
+      }
+      if (Math.random() < .33) {
+        tone(at + .063, 1130, 982, .11, .013, 'triangle', .58);
+        tone(at + .102, 840, 772, .085, .013, 'triangle', .55);
+      }
+    } else if (kind === 'wheels' || kind === 'wheelsFast') {
+      const fast = kind === 'wheelsFast';
+      if (!play('mineCart', at, .35, 0, fast ? 1.11 : .96))
+        noise(at, 135, 420, 1.74, .18, 0, .47);
+      if (fast && Math.random() < .28) {
+        // Nobody on the manifest is sitting under the floorboards.
+        play('throat', at + .14, .15, -.25, .69, 550);
+        tone(at + .16, 91, 48, .56, .057, 'triangle');
+      }
+    } else if (kind === 'brake') {
+      play('scrape', at, .25, -.24, .77);
+      noise(at, 2700, 440, .85, .125, .1, .18);
+      tone(at, 970, 477, .74, .032, 'triangle', -.3, .19);
+      tone(at + .062, 1480, 720, .69, .015, 'triangle', .38, .15);
+    }
+    channel = prior;
+  }
+
   function cue(kind) {
     if (!connect()) return;
     const at = ac.currentTime;
@@ -451,6 +502,12 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       case 'strike':
         tone(at, 235, 102, 0.22, 0.14);
         noise(at, 3150, 520, 0.19, 0.22);
+        break;
+      case 'clearance':
+        stamp(at, 1.25);
+        play('glass', at + .21, .35);
+        bell(at + .26, 62, .06);
+        bell(at + .43, 69, .045);
         break;
       case 'found':
         stamp(at);
@@ -747,19 +804,23 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
 
   // React to confirmed contact, catches and banking. Holding a key against
   // a rock or repeatedly receiving the same state should never make noise.
-  function update(s, p, waterDepth) {
+  function update(s, p, waterDepth, visit) {
     if (!connect()) return;
     const wild = s.wilds.find((w) => w.id === s.hunt);
     const warning = s.wilds.find((w) => w.wind > 0 && w.aim && Math.hypot(p.x - w.aim.x, p.z - w.aim.z) < 11);
     const hunter = !s.safe && pursuer(s.dinosaurs);
     const predator = hunter?.mode !== 'search' && hunter;
     const combat = s.hunt || warning || predator;
-    const quiet = !combat && !p.duel && (s.dinosaurs?.some((d) => d.stalking) || s.wilds.some((w) => w.watching));
+    const hush = !!visit && !visit.done && !combat && !p.duel;
+    if (hush && visit.radio != null && !last?.radio && s.time - visit.radio < .32) sceneCue('inspector');
+    if (!hush && last?.hush) stopScene();
+    const quiet = hush || !combat && !p.duel && (s.dinosaurs?.some((d) => d.stalking) || s.wilds.some((w) => w.watching));
     if (!!quiet !== !!last?.quiet) scoreLevel.gain.setTargetAtTime(quiet ? 0 : 1, ac.currentTime, quiet ? 0.48 : 0.7);
     const underwater = p.dive > 0.2;
     const denDepth = underwater ? 0 : s.den?.depth || 0;
     const moved = denDepth !== (last?.denDepth || 0);
-    if (moved || (denDepth && !!quiet !== !!last?.quiet)) balance(denDepth, quiet, 0.18);
+    if (moved || hush !== !!last?.hush || (denDepth && !!quiet !== !!last?.quiet))
+      balance(denDepth, quiet, hush ? .22 : .4, hush);
     if (underwater !== !!last?.underwater || moved)
       depthFilter.frequency.setTargetAtTime(underwater ? 420 : 19000 * 0.04 ** denDepth, ac.currentTime, 0.12);
     channel = 'music';
@@ -848,6 +909,8 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
       thunder: s.thunder ?? 0,
       wilds: s.wilds,
       quiet,
+      hush,
+      radio: visit?.radio != null,
       pursued: !!predator,
       lamp: p.lamp,
       underwater,
@@ -890,6 +953,8 @@ export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
     resume,
     pause,
     stopSong,
+    sceneCue,
+    stopScene,
     fall,
     tunnel,
     cue,
