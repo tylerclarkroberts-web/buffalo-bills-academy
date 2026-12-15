@@ -28,7 +28,7 @@ export async function loadModels(load = (url) => new GLTFLoader().loadAsync(url)
     library(
       load,
       new URL('./assets/miner.glb', import.meta.url),
-      Array.from({ length: 14 }, (_, i) => 'J' + i)
+      [...Array.from({ length: 14 }, (_, i) => 'J' + i), 'JHair', 'JFace']
     ).catch(() => null),
     Promise.all([
       library(load, new URL('./assets/heads.glb', import.meta.url), [

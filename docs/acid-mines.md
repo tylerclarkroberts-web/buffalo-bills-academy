@@ -60,7 +60,9 @@ The free walk to the time machine has no shift clock, acid, pickups or encounter
 
 Use a single Academy server with the usual persistent data volume and forward WebSocket upgrades for `/api/valley/live`. The first frame is a single-use ticket issued to the signed-in player. An expedition keeps the same partner until exit, evacuation or rescue. You can still use it in Barn bouts and Circuit fights. The Barn and the expedition track health separately. A Barn knockout needs Bug Center treatment before another farm fight, but you can resume the trip with your partner's field HP intact. A disconnect leaves the miner exposed for 20 seconds, then retains the trip at its last position. Normal exit is at camp. Death and emergency evacuation discard unbanked samples, supplies, acid and creatures. Journal discoveries and everything deposited in camp survive.
 
-On entry or reconnect, the server derives the miner’s skin and jacket colors from the Academy avatar and equipped shirt. Nearby players receive just those two colors for the miner model. The expedition save contains no portrait, avatar seed or wardrobe data. The cave’s optional `keepsakes` list belongs to the discovering player’s journal. The encounter itself lasts only for the visit.
+On entry or reconnect, miners bring their Academy face, skin tone and shirt color under the standard hard hat. Shop eyewear and other face accessories stay behind. Nearby players receive the two colors and either a numeric starting value for the generated face or a cache key for the existing low-poly avatar PNG. The expedition save contains no appearance data.
+
+The cave’s optional `keepsakes` list belongs to the discovering player’s journal. The encounter itself lasts only for the visit.
 
 First Acid is shared. Each region has one seep that resurfaces elsewhere 20 minutes after collection. A miner has one canister. Field acid is lost on death or evacuation. Crossing into camp secures it, including on logout. At the time machine, load the cart and send it to collect $1,300 in mining earnings. This does not count as a shift.
 

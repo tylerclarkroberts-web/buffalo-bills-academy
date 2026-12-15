@@ -3,10 +3,11 @@ blender --background --factory-startup --python-exit-code 1 --python scripts/val
 
 Model in millimetres, +Y up, +Z forward. Each J node is one rigid part of
 makeMiner's skeleton, already in bind space. Alpha in COLOR_0 selects a dye:
-1 = pigment, 1/2 = jacket, 1/4 = skin. RGB includes baked contact shading.
+1 = pigment, 1/2 = jacket (hair on JHair), 1/4 = skin. JFace takes the
+portrait in the browser. Both extra parts bind to J3, the neck.
 """
 
-from math import cos, sin, tau, sqrt, copysign
+from math import cos, sin, tau, sqrt, copysign, exp
 from pathlib import Path
 
 import bpy
@@ -26,7 +27,7 @@ hide, bark, tan, saddle, welt = "442923", "623729", "b96936", "965230", "ecaa58"
 navy, denim, washed = "223143", "3b5261", "5e7580"
 wine, scarf, vermilion = "832d21", "c64021", "f16f32"
 olive, sage, khaki = "445f46", "748959", "acb874"
-hair, curl = "382123", "603327"
+hair, curl = (.82, .82, .82, .5), (1.2, 1.2, 1.2, .5)
 jacket, seam, skin, cheek = (.96, .96, .96, .5), (.58, .58, .58, .5), (1, 1, 1, .25), (1, .70, .6, .25)
 
 
@@ -123,6 +124,8 @@ class Piece:
 
 parts = [Piece(i) for i in range(14)]
 pelvis, chest, pack, head = parts[:4]
+face, locks = Piece("Face"), Piece("Hair")
+parts.extend([face, locks])
 sides = (-1, 1)
 
 # Denim seat, weatherproof jacket, rolled neckerchief and leather harness.
@@ -252,34 +255,29 @@ pack.pipe([(-298, 1365, -404), (-256, 1367, -418), (-166, 1353, -400),
 
 # Taper the cheeks and jaw below the brow. Leave space for the scarf to
 # follow the shoulders independently as the head keeps level on a run.
-head.profile([(1408, 0, 73, 73, 89), (1420, 0, 66, 131, 131),
+face.profile([(1408, 0, 73, 73, 89), (1420, 0, 66, 131, 131),
               (1452, 0, 47, 175, 167), (1490, 0, 37, 198, 188),
-              (1551, 0, 23, 220, 211), (1612, 0, 18, 226, 212),
-              (1675, 0, 10, 220, 214), (1749, 0, 3, 191, 179)], skin, 24, .9)
-head.profile([(1450, 0, -108, 86, 63), (1486, 0, -109, 174, 88),
+              (1520, 0, 29, 211, 202), (1542, 0, 25, 218, 209),
+              (1561, 0, 22, 222, 212), (1592, 0, 19, 226, 212),
+              (1620, 0, 17, 226, 212), (1675, 0, 10, 220, 214),
+              (1749, 0, 3, 191, 179)], "ffffff", 44, .9)
+# A soft bridge and nose within the skin itself. The portrait supplies the
+# features, so there are no floating eyes or lips to poke through it.
+for i, (x, depth, y) in enumerate(face.points):
+    if depth < -.16:
+        bridge = exp(-(x/.042)**2 - ((y-1.565)/.053)**2)
+        tip = exp(-(x/.047)**2 - ((y-1.542)/.017)**2)
+        face.points[i] = (x, depth - .018*bridge - .016*tip, y)
+locks.profile([(1450, 0, -108, 86, 63), (1486, 0, -109, 174, 88),
               (1564, 0, -101, 216, 135), (1656, 0, -60, 252, 185),
               (1736, 0, -15, 248, 231), (1820, 0, 9, 163, 167)], hair, 22)
 for s in sides:
     head.oval((s*219, 1554, -9), (45, 62, 42), skin, 10)
     head.oval((s*229, 1552, 19), (25, 37, 18), cheek, 8, 4)
-    head.pipe([(s*226, 1714, 38), (s*219, 1643, 69), (s*210, 1564, 83)], [61, 43, 18], hair, 8)
-    # Bright catchlights framed with a dark upper lid.
-    head.oval((s*91, 1583, 213), (31, 42, 18), hair, 10)
-    head.oval((s*92, 1588, 223), (21, 32, 11), coal, 8)
-    head.oval((s*89-6, 1602, 235), (8, 10, 5), gleam, 7, 4)
-    head.pipe([(s*52, 1640, 225), (s*93, 1656, 212), (s*125, 1651, 193),
-               (s*151, 1645, 168)], [10, 18, 14, 4], hair, 7)
-    head.pipe([(s*103, 1512, 215), (s*137, 1527, 198), (s*161, 1542, 174)],
-              [3, 8, 3], cheek, 6)
-    for x, y, z in [(114, 1543, 215), (135, 1552, 203), (129, 1533, 207)]:
-        head.oval((s*x, y, z), (4, 4, 4), saddle, 5, 3)
-head.profile([(1524, 0, 231, 12, 9), (1531, 0, 246, 28, 19),
-              (1557, 0, 241, 27, 27), (1603, 0, 227, 12, 10)], cheek, 10)
-head.pipe([(-58, 1490, 219), (-31, 1482, 226), (7, 1481, 228),
-           (43, 1486, 224), (68, 1498, 218)], [3, 5, 6, 5, 3], hide)
+    locks.pipe([(s*226, 1714, 38), (s*219, 1643, 69), (s*210, 1564, 83)], [61, 43, 18], hair, 8)
 for i in range(10):
     a = tau*(i+.5)/20
-    head.pipe([(228*cos(a), 1665, -211*sin(a)-18),
+    locks.pipe([(228*cos(a), 1665, -211*sin(a)-18),
                (211*cos(a), 1574, -213*sin(a)-27),
                (164*cos(a), 1461+22*cos(9*a), -165*sin(a)-31)],
               [46, 46, 10], curl if i % 3 == 0 else hair, 7)

@@ -4,7 +4,8 @@
 import { SKIN_TONES } from '../engine/avatar-appearance.js';
 
 export function hashSeed(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
-export function rng(seed) { let a = hashSeed(seed) || 1; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export function rng(seed) { return rngFromHash(hashSeed(seed)); }
+function rngFromHash(hash) { let a = hash || 1; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const HAIR = ['#17110d', '#2f2016', '#5a3a20', '#8b5a2b', '#c99a55', '#e3c98d', '#9a9a9a', '#ece6da', '#b8322f', '#1f2a44'];
 export const SHIRTS = ['#ff4f7b', '#21c7b8', '#ffb547', '#7b5cff', '#ff7a59', '#2b6f8a', '#f2e8d5', '#d6336c', '#3fbf8f'];
 const HAIRSTYLES = ['short', 'bald', 'long', 'quiff', 'buzz', 'bun'];
@@ -27,7 +28,10 @@ export function shoulderPaths(shirt) {
   return out;
 }
 export function looks(seed, skinTone) {
-  const r = rng(seed);
+  return looksFromHash(hashSeed(seed), skinTone);
+}
+function looksFromHash(hash, skinTone) {
+  const r = rngFromHash(hash);
   const pick = (a) => a[Math.floor(r() * a.length)];
   const seededSkin = pick(SKIN_TONES); // Keep every subsequent seeded feature in the same place.
   return { skin: SKIN_TONES.includes(skinTone) ? skinTone : seededSkin, hair: pick(HAIR), shirt: pick(SHIRTS), style: pick(HAIRSTYLES), wide: 0.92 + r() * 0.16, brows: r() < 0.5, beard: r() < 0.22, r };
@@ -42,7 +46,11 @@ function facet(pts, base, z = [0.6, 0.6, 0.6]) {
 }
 /** Head (viewBox 0 0 60 72): returns polygons for skin, hair, features. */
 export function headParts(seed, skinTone) {
-  const L = looks(seed, skinTone);
+  return headPartsFromHash(hashSeed(seed), skinTone);
+}
+// The valley can reproduce the same head without sending the player's seed text.
+export function headPartsFromHash(hash, skinTone) {
+  const L = looksFromHash(hash, skinTone);
   const cx = 30, cy = 36, rx = 19 * L.wide, ry = 24;
   const ring = (k, n, off = 0) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2 + off; const jit = 1 + (L.r() - 0.5) * 0.05; return [cx + Math.cos(a) * rx * k * jit, cy + Math.sin(a) * ry * k * (a > 0 && a < Math.PI ? 1.02 : 1) * jit]; });
   const outer = ring(1, 14), inner = ring(0.56, 7, 0.2), c = [cx, cy + 2];

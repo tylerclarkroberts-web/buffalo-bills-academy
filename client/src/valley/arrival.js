@@ -2,6 +2,7 @@
 // Use the traveler's own rigs without moving a collider or manufacturing a catch.
 import * as T from 'three';
 import { makeBug, makeMiner } from './figures.js';
+import { minerPortrait } from './minerFace.js';
 import { refine } from './models.js';
 import { disposeTree } from './facets.js';
 import { height } from '../../../server/valley/land.js';
@@ -41,12 +42,12 @@ export function landing(t, pet = false) {
   return { x, y, z, brace, crouch, look, scale: ease(u * 4) };
 }
 
-export function makeArrival(scene, me, models = {}) {
+export function makeArrival(scene, me, models = {}, fieldPortrait) {
   const stage = new T.Group(),
     opening = new T.Group();
   scene.add(stage);
   stage.add(opening);
-  const miner = makeMiner(me.id, models.miner, me.colors),
+  const miner = makeMiner(me.id, models.miner, me.colors, fieldPortrait ?? minerPortrait(me)),
     pet = makeBug(me.partner, false, models.bugs);
   const visitor = (i) => makeBug({ id: 'pass-' + i, species: 'kalligramma' }, true, models.bugs);
   const visitors = [0, 1, 2].map((i) => {
@@ -112,7 +113,8 @@ export function makeArrival(scene, me, models = {}) {
   }
   function draw(frame, camera, center, glow, dt, still) {
     const { shot, t, blend } = frame;
-    if (models.miner && !miner.mesh.geometry.index) refine(miner, makeMiner(me.id, models.miner, me.colors));
+    if (models.miner && !miner.mesh.geometry.index)
+      refine(miner, makeMiner(me.id, models.miner, me.colors, miner.portrait));
     if (models.bugs && !pet.mesh.geometry.index) refine(pet, makeBug(me.partner, false, models.bugs));
     if (models.bugs) {
       const i = visitors.findIndex((v) => !v.mesh.geometry.index);
@@ -177,5 +179,12 @@ export function makeArrival(scene, me, models = {}) {
       center.y += 0.21 * (1 - blend);
     }
   }
-  return { draw, dispose: () => disposeTree(stage) };
+  return {
+    draw,
+    dispose() {
+      // The real miner still needs this texture after the cutscene.
+      if (fieldPortrait) miner.mesh.material.map = null;
+      disposeTree(stage);
+    },
+  };
 }

@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { looks } from '../avatar/genbust.js';
+import { hashSeed, looks } from '../avatar/genbust.js';
 import { mineDay } from '../engine/daily-maze.js';
 import { traceAction, traceSites } from './traces.js';
 import { typeOf, edge } from '../engine/bug-types.js';
@@ -403,7 +403,7 @@ export class World {
     this.now = now;
     this.bank = bank;
     this.online = new Set();
-    this.minerColors = new WeakMap();
+    this.minerLooks = new WeakMap();
     this.dirty = false;
     this.epoch = '';
     this.frame = 0;
@@ -569,10 +569,14 @@ export class World {
     const slot = plots[preferred] && free(null, preferred) ? preferred : plots.findIndex(free);
     if (slot < 0) return null;
     const p = (this.players[id] ??= enter(id, name, fighter, slot, this.t));
-    // Match the Academy bust, including its ID fallback for photo avatars.
-    // Keep the two dyes out of saves and all other avatar data out of the valley.
-    const { skin, shirt } = looks(avatar?.seed || id, avatar?.skinTone);
-    this.minerColors.set(p, { skin, jacket: avatar?.wear?.skin?.c || shirt });
+    // Only carry the generator's starting state or a PNG cache key, never
+    // the seed text, wardrobe or image. The whole look lives outside the save.
+    const seed = avatar?.seed || id;
+    const { skin, shirt } = looks(seed, avatar?.skinTone);
+    this.minerLooks.set(p, {
+      colors: { skin, jacket: avatar?.wear?.skin?.c || shirt },
+      face: avatar?.kind === 'photo' ? { photo: hashSeed(avatar.v ?? 0) } : { gen: hashSeed(seed) },
+    });
     const h = (d.profiles[id] ??= home());
     if (p.safe && h.acid) {
       say(p, h.acid.loaded ? 'Your cart is loaded. Send it through the lift.' : 'First Acid secured. Load the cart by the lift.', this.t);
@@ -1806,7 +1810,7 @@ export class World {
         players.push({
           id,
           name,
-          colors: this.minerColors.get(q),
+          ...this.minerLooks.get(q),
           x,
           z,
           yaw,
