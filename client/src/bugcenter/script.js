@@ -35,8 +35,9 @@ export function greeting(pen) {
 }
 export const WAIT = L('少々お待ちください♪', 'Just a moment, please ♪');
 
-/** The ordinary heal button vs the specialist's last-panel confirm. Used by BugCenter so a stale tab cannot evolve. */
-export function healRequest(pen, { pay = false, specialist = false, donor, quote } = {}) {
+/** The ordinary heal button vs the specialist's last-panel confirm/decline. Used by BugCenter so a stale tab cannot evolve. */
+export function healRequest(pen, { pay = false, specialist = false, decline = false, donor, quote } = {}) {
+  if (decline) return { bug: pen?.id, declineEvolve: true };
   if (specialist) return { bug: pen?.id, confirmEvolve: true, ...(donor ? { donor } : {}), ...(typeof quote === 'number' ? { quote } : {}) };
   return { bug: pen?.id, mode: 'heal', ...(pay ? { pay: true } : {}) };
 }
@@ -152,6 +153,37 @@ export function after(evolved) {
 /** His counter (mech parts, server/catalog/mine.js). Prices and what a part does are in English whatever the 訳 button says. */
 export const COUNTER = { title: L('部品', 'Parts'), hand: L('カーテンのうしろから、手が出てきた。値段表を持っている。', 'A hand comes out from behind the curtain. It is holding a price list.'),
   none: L('あの方は、手がけた子にしか部品をつけません。', 'He only fits parts to a bug he has already worked on.'), one: L('一匹に、ひとつ。', 'One part a bug.'), close: L('とじる', 'Close') };
+/** His second trade behind the curtain: spare bugs reduced into an XP reduction. */
+export const TONIC = {
+  title: L('滋養', 'Tonic'),
+  hand: L('カーテンのうしろから、泡だて器と小さな皿が出てきた。', 'A hand comes out from behind the curtain holding a whisk and a small dish.'),
+  none: L('材料になる余りのバグがいません。牧場かGFR Farmsから連れてきてください。', 'No spare bugs to hand over. Keep an extra bug in a stall or at GFR Farms first.'),
+  noTarget: L('飲ませられるバグが牧場にいません。', 'No active bug in the Barn is ready to drink.'),
+  warn: L('渡した子は、戻ってきません。殻だけ残ります。', 'He keeps the shell. This bug does not come back.'),
+  close: L('とじる', 'Close'),
+};
+export const TONIC_PANELS = [
+  L('ナースが、耳あてをつけた。', 'The nurse has put on earmuffs.', { src: '/bugcenter/tonic-1.jpg', tonicArt: 0 }),
+  L('泡だて器の使いみちが、わかった。', 'So that is what the whisk was for.', { src: '/bugcenter/tonic-2.jpg', tonicArt: 1 }),
+  L('カーテンの向こうで、湿った音がする。', 'Wet noises, behind the curtain.', { src: '/bugcenter/tonic-3.jpg', tonicArt: 2 }),
+  L('あたたかいうちに、どうぞ。', 'Best while it is still warm.', { src: '/bugcenter/tonic-4.jpg', tonicArt: 3 }),
+];
+export const TONIC_RECEIPT = {
+  ingredients: L('材料', 'Ingredients'),
+  extraction: L('濃縮', 'Reduction'),
+  shell: L('殻の処分', 'Shell disposal'),
+  fed: L('満腹度', 'Appetite'),
+  xp: L('滋養', 'Tonic XP'),
+};
+export function tonicAfter(tonic) {
+  const target = tonic?.name || 'It';
+  const donor = tonic?.donor?.name || 'that bug';
+  return [
+    L(`${target}ちゃん、つやつやになりましたね♡`, `${target} is looking wonderfully glossy ♡`, { both: true }),
+    L(`${donor}ちゃんのことは……聞かないでくださいね♡`, `Please do not ask me about ${donor} ♡`, { both: true }),
+    L('お大事に♡', 'Take care ♡', { end: true, both: true }),
+  ];
+}
 export const NO = L('わかりました。またいつでもどうぞ♡', 'Understood. Drop by any time ♡', { end: true });
 export const REST = L('わかりました。ゆっくり休ませてあげましょうね♡', "Understood. We'll let it rest ♡", { end: true });
 export const OOPS = (msg) => L('あら？機械の調子が……もう一度お願いします。', `Oh? The machine is acting up... please try again. (${msg})`, { end: true });
@@ -211,10 +243,13 @@ export function greetingAll(plan) {
     : `あと${mins(Math.max(...paid.map((b) => b.recoverMs)))}分休めば、全員無料になります。`,
   free.length ? `${names(free)} ${free.length === 1 ? 'has' : 'have'} rested: free. ${names(paid)} would be free within ${mins(Math.max(...paid.map((b) => b.recoverMs)))} min.`
     : `Within ${mins(Math.max(...paid.map((b) => b.recoverMs)))} min of rest they would all be free.`);
-  const each = paid[0].healCost;
+  const each = paid[0].healCost, uniform = paid.every((b) => b.healCost === each);
   if (afford.length === paid.length) {
     // The bill rides on the question itself, so it is on screen with the buttons.
-    return [...hello, who, wait, L(`今すぐなら、${paid.length}匹 × $${each} で、合計 $${total} です。どうしますか？`, `Right now it is ${paid.length} × $${each}, $${total} in all. What would you like?`, { ...both, choices: [
+    const askJa = uniform ? `今すぐなら、${paid.length}匹 × $${each} で、合計 $${total} です。どうしますか？` : `今すぐなら、${paid.length}匹で合計 $${total} です。どうしますか？`;
+    const askEn = uniform ? `Right now it is ${paid.length} × $${each}, $${total} in all. What would you like?`
+      : `Right now it is $${total} in all (${paid.map((b) => `${b.name} $${b.healCost}`).join(', ')}). What would you like?`;
+    return [...hello, who, wait, L(askJa, askEn, { ...both, choices: [
       { kind: 'all', ja: `全員 · $${total}`, en: `Heal all ${n} · $${total}`, main: true },
       ...(free.length ? [{ kind: 'free', ja: '無料の子だけ', en: `Free ones only (${free.length})` }] : []), NOPE] })];
   }

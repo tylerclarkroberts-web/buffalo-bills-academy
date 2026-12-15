@@ -42,7 +42,7 @@ test('HTTP: immediate inspection permits collection without advancing the shift 
   for (const cells of [7, 9, 11]) {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-acidvis-'));
     const clock = { now: 1_700_000_000_000 };
-    const r = createApp({ dataDir, now: () => clock.now, devLogin: true, env: {}, vein: () => ({ cells }), poolInt: () => 30000, scareInt: n => n - 1 });
+    const r = createApp({ dataDir, now: () => clock.now, devLogin: true, env: { MINE_TRAINING: '0' }, vein: () => ({ cells }), poolInt: () => 30000, scareInt: n => n - 1 });
     const server = await new Promise(resolve => { const s = r.app.listen(0, () => resolve(s)); });
     const base = `http://127.0.0.1:${server.address().port}`;
     t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));

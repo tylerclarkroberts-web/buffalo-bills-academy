@@ -1,10 +1,10 @@
 // Hoedown words: what the spaces, items, bulletins and Calhoun say. Short, deadpan, in the house voice.
 export const SPACE = {
   start: { name: 'Academy gate', short: '+3', color: '#f2b84b' },
-  blue: { name: 'Nugget', short: '+3', color: '#3b82c4' },
-  red: { name: 'Snakebite', short: '−3', color: '#e0453a' },
-  event: { name: 'Bulletin', short: '!', color: '#f2b84b' },
-  lucky: { name: "Calhoun's wheel", short: '✦', color: '#2f8f83' },
+  blue: { name: 'Nugget', short: '+', color: '#ffd21f' },
+  red: { name: 'Snakebite', short: '−', color: '#182044' },
+  event: { name: 'Bulletin', short: '!', color: '#ff9331' },
+  lucky: { name: "Calhoun's wheel", short: '★', color: '#c42928' },
   shop: { name: 'General store', short: '$', color: '#7b4a8f' },
   hazard: { name: 'Hazard', short: '⚠', color: '#ffd21f' },
   cart: { name: 'Minecart', short: '➚', color: '#ffffff' },
@@ -47,3 +47,4 @@ export function left(ms) {
   if (m) return `${m}m ${String(x).padStart(2, '0')}s`;
   return `${x}s`;
 }
+export const EXITS = ['She has to go feed her horse.', 'Her ride is here. It is a horse.', 'She just remembered she has a boyfriend in Provo.', 'She went to get punch. Twenty minutes ago.', 'She is "just going to the bathroom."', 'She left with the fiddle player.'];

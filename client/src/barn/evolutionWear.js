@@ -11,9 +11,9 @@ const REGIONS = {
   maasai: ['acanthaspis', 'platymeris', 'manticora', 'pseudocreobotra', 'sphaerocoris', 'brevisana', 'trachelophorus'],
   norse: ['dytiscus', 'notonecta', 'micronecta', 'gyrinus'], outback: ['lamprima', 'dryococelus', 'eupholus'],
   polynesian: ['arachnocampa', 'halobates', 'megachile', 'ampulex'],
-  shaft94: ['arthropleura', 'jaekelopterus', 'anomalocaris', 'secondhand', 'uniontick', 'mazothairos', 'aethiocarenus', 'aegirocassis', 'mongolarachne', 'gigatitan'],
-  paleo: ['isotelus', 'hallucigenia', 'pseudopulex', 'hallucinochrysa', 'opabinia', 'callichimaera', 'euphoberia', 'eophyllium', 'marrella', 'wiwaxia', 'tokummia', 'mazoscolopendra'],
-  kirkton: ['pulmonoscorpius', 'titanomyrma', 'chimerarachne', 'ceratomyrmex', 'kalligramma', 'darwinylus', 'archaboilus', 'cascoplecia', 'mesophyletis', 'jeholopsyche', 'rhyniella'],
+  shaft94: ['arthropleura', 'jaekelopterus', 'anomalocaris', 'secondhand', 'uniontick', 'mazothairos', 'aethiocarenus', 'aegirocassis', 'mongolarachne', 'gigatitan', 'megamonodontium', 'meganeuropsis'],
+  paleo: ['isotelus', 'hallucigenia', 'pseudopulex', 'hallucinochrysa', 'opabinia', 'callichimaera', 'euphoberia', 'eophyllium', 'marrella', 'wiwaxia', 'tokummia', 'mazoscolopendra', 'douglassarachne', 'pambdelurion'],
+  kirkton: ['pulmonoscorpius', 'titanomyrma', 'chimerarachne', 'ceratomyrmex', 'kalligramma', 'darwinylus', 'archaboilus', 'cascoplecia', 'mesophyletis', 'jeholopsyche', 'rhyniella', 'archaea', 'sirenobethylus', 'deinocroton'],
 };
 const REGION_OF = Object.fromEntries(Object.entries(REGIONS).flatMap(([region, ids]) => ids.map((id) => [id, region])));
 
@@ -263,11 +263,12 @@ const OUTFITS = {
       o.line(x0, 21.6, x1, 31.4, 'Y', 2.4);
       for (const t of [0.2, 0.5, 0.8]) o.put(Math.round(x0 + (x1 - x0) * t), Math.round(21.6 + 9.8 * t), 'K');
     },
-    prop(o, x, d) { // the county inspector's half-eaten boot
+    prop(o, x, d) { // the inspector’s red-bound field book
       const s = x + 1.6 * d;
-      o.poly([[s - 2.6, 44], [s + 2.4, 46], [s + 2.2, 54], [s - 4.2, 54], [s - 4.2, 51], [s - 2.4, 50]], 'Q');
-      o.line(s - 4.2, 54.4, s + 2.4, 54.4, 'K', 1.4);
-      o.put(s - 1, 47, 'J'); o.put(s - 1, 49, 'J');
+      o.poly([[s - 3, 44], [s + 3, 45], [s + 3, 54], [s - 3, 53]], 'R');
+      o.line(s - 2, 45, s - 2, 52, 'Q');
+      o.line(s, 47, s + 2, 47, 'Y');
+      o.line(s - 2, 52, s + 2, 53, 'P');
     },
   },
   paleo: {
@@ -306,4 +307,5 @@ const OUTFITS = {
     },
   },
 };
-export const outfitOf = (id) => OUTFITS[REGION_OF[id]] || {};
+export const regionOf = (id) => REGION_OF[id];
+export const outfitOf = (id) => OUTFITS[regionOf(id)] || {};

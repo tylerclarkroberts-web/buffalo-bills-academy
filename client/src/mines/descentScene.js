@@ -1,3 +1,4 @@
+import { timeMachine, tram } from '../valley/timeMachine.js';
 import * as T from 'three';
 import { buildMineHands, stepMineHands, drawMineHands, resizeMineHands } from './hands.js';
 import { rng } from '../../../server/engine/maze.js';
@@ -122,32 +123,22 @@ function buildShaft(scene) {
     });
     board(map, d, x, y, width, width / 4, yaw);
   }
-  function missingBoot() {
-    // A county notice with a correction from the night crew.
-    const poster = texture(192, 224, (ctx, w, h) => {
+  function notice() {
+    const poster = texture(192, 224, (ctx,w,h) => {
       ctx.fillStyle = '#ead6a1'; ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#66452b'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, w - 12, h - 12);
-      ctx.textAlign = 'center'; ctx.fillStyle = '#802412'; ctx.font = 'bold 33px monospace';
-      ctx.fillText('MISSING', 96, 46);
-      ctx.fillStyle = '#4a2d1a'; ctx.font = 'bold 21px monospace'; ctx.fillText('ONE LEFT BOOT', 96, 205);
-      ctx.fillRect(52, 63, 56, 76); ctx.fillRect(47, 60, 64, 12);
-      ctx.fillRect(61, 110, 75, 30); ctx.fillRect(119, 115, 31, 24);
-      ctx.fillStyle = '#231e15'; ctx.fillRect(49, 137, 105, 9); ctx.fillRect(49, 145, 31, 5);
-      ctx.fillStyle = '#a26732'; ctx.fillRect(58, 73, 30, 58); ctx.fillRect(81, 116, 51, 15);
-      ctx.fillStyle = '#ecd796'; for (let y = 78; y < 111; y += 10) ctx.fillRect(87, y, 22, 4);
-      ctx.strokeStyle = '#802412'; ctx.lineWidth = 4;
-      for (let j = 0; j < 6; j++) {
-        const x = 65 + j * 14, offset = (j - 2.5) * 7;
-        ctx.beginPath(); ctx.moveTo(x, 147); ctx.lineTo(x + offset, 155); ctx.lineTo(x + offset * 1.4, j % 2 ? 172 : 177); ctx.stroke();
-      }
-      ctx.fillStyle = '#4e2d1226';
-      for (let i = 0; i < 1000; i++) ctx.fillRect(random() * w, random() * h, 2, 3);
+      ctx.strokeStyle = '#66452b'; ctx.lineWidth = 3; ctx.strokeRect(6, 6, w-12, h-12);
+      ctx.textAlign = 'center'; ctx.fillStyle = '#802412'; ctx.font = 'bold 34px monospace';
+      ctx.fillText('MISSING',96,44);
+      ctx.fillStyle = '#392c27'; ctx.font = 'bold 18px monospace'; ctx.fillText('COUNTY INSPECTOR',96,184);
+      ctx.fillText('BADGE  013',96,207);
+      ctx.beginPath(); ctx.arc(96,100,30,0,TAU); ctx.fill();
+      ctx.fillRect(49,129,94,26);
+      ctx.fillStyle = '#ad6626'; ctx.beginPath(); ctx.arc(96,90,38,Math.PI,TAU); ctx.fill();
+      ctx.fillRect(48,86,96,9);
+      ctx.fillStyle = '#ffdf78'; ctx.fillRect(89,67,14,16);
     });
     board(poster, 24.7, .65, 2.73, 1.11, 1.3, 0);
-
   }
-  // Wet pockets along the old workings. The trickles are scenery, so there
-  // is no mine prompt, pay, or shift timer attached to them.
   const drips = [];
   function leak(d, s, color) {
     const x = s * 1.83;
@@ -205,14 +196,14 @@ function buildShaft(scene) {
         bar(rust, d, side * 2.55, 1.42, .14, .23, 2.59, 0, -.08);
       }
       bar(brass, d, side * 2.57, 3, .18, .16, 2.59, 0, -.08);
-      bar(iron, d, side * .63, .13, .115, .13, 2.35, 0, -.08);
+      bar(iron, d, side * 1.14, .13, .115, .13, 2.35, 0, -.08);
       for (let j = 0; j < 5; j++) {
         const r = .055 + random() * .16;
         block(0x676161, d + random(), side * (1.6 + random()), .06, r, r * .7, r, random(), 0, random(), stone);
       }
     }
     for (let j = 0; j < 3; j++) {
-      block(0x584535, d + j * .665 - .63, 0, .032, 1.85, .12, .23, 0, -.08, random() * .035);
+      block(0x584535, d + j * .665 - .63, 0, .032, 2.82, .12, .23, 0, -.08, random() * .035);
     }
     if (i % 2) continue;
     for (const s of [-1, 1]) {
@@ -256,18 +247,18 @@ function buildShaft(scene) {
   drip(0);
   // The crew left everything except their lunches.
   for (const [d, s] of [[7, 1], [21, -1], [36, 1], [51, 1], [57, -1], [74, -1]]) {
-    block(0x775440, d, s * 1.69, .54, 1.15, .92, 1.24);
+    block(0x775440, d, s * 2.13, .54, 1.15, .92, 1.24);
     for (const offset of [-.44, .44]) {
-      bar(iron, d, s * 1.69 + offset, .52, .075, 1, 1.32);
-      for (const y of [.18, .88]) bar(brass, d + offset, s * 1.69, y, 1.27, .085, .19);
+      bar(iron, d, s * 2.13 + offset, .52, .075, 1, 1.32);
+      for (const y of [.18, .88]) bar(brass, d + offset, s * 2.13, y, 1.27, .085, .19);
     }
     if (d === 7 || d === 51) {
       for (let i = 0; i < 7; i++) {
-        const x = s * 1.6 + random() * .23;
+        const x = s * 2.05 + random() * .23;
         bar(0xdbcaa0, d, x, 1.02 + i * .012, .55, .01, .7, 0, 0, random() * .6);
       }
-      for (let j = 0; j < 6; j++) bar(black, d + .14 - j * .062, s * 1.67, 1.104, .32, .006, .016);
-      bar(red, d - .21, s * 1.71, 1.107, .14, .014, .07);
+      for (let j = 0; j < 6; j++) bar(black, d + .14 - j * .062, s * 2.1, 1.104, .32, .006, .016);
+      bar(red, d - .21, s * 2.13, 1.107, .14, .014, .07);
     } else {
       bar(rust, d, s * 1.72, 1.35, .58, .65, .7);
       lit(red, d - .36, s * 1.72, 1.45, .28, .045, .02);
@@ -276,7 +267,7 @@ function buildShaft(scene) {
   sign(4.4, -.62, 2.85, 2.5, '13  /  COUNTY');
   sign(13.2, 1.86, 2.14, 1.64, 'SUMP  7', '#d8fa7c', -.77);
   sign(20.65, -1.77, 2.3, 1.44, 'JUL  1994', '#f9e5bc', .72);
-  missingBoot();
+  notice();
   sign(32.2, 0, 2.92, 2.96, '8–12   CLOSED', '#ff886a');
   sign(49.5, 1.8, 2.4, 1.86, 'SIDE CUT 13', '#f4cc90', -.72);
   sign(76.8, 0, 2.88, 2.74, 'EMPLOYEES ONLY', '#a2ffed');
@@ -286,18 +277,9 @@ function buildShaft(scene) {
       block(random() > .6 ? 0x9b4b32 : 0x70382e, d - 1.67 + j * .76 + (i % 2) * .37, side * 2.28, .2 + .34 * i, .34, .322, .745);
     }
   }
-  for (let i = 0; i < 11; i++) {
-    const end = i > 6;
-    const x = (end ? (i - 6) * .45 : 0) + (i % 2 ? .16 : -.16);
-    const d = Math.min(65.7, 61 + i * .66);
-    bar(0x141517, d, x, .106, .16, .013, .265, 0, -.07, end ? -1.22 : .1);
-    bar(0x181818, d - (end ? .05 : .2), x - (end ? .17 : 0), .106, .135, .014, .1);
-    if (end) {
-      for (const s of [-1, 1]) for (const j of [-1, 0, 1]) {
-        bar(0x111315, d + s * .19, x + j * .12, .107, .047, .015, .065, 0, -.07, j * .32);
-      }
-    }
-  }
+  // A trail of punched-out timecard chads leads through the seal.
+  for (let i = 0; i < 32; i++)
+    bar(0xddbc86, 60 + random()*6, random()*2-1, .113, .09, .01, .13, 0, -.08, random()*3);
 
   // The bore ends at a narrow steel gangway over a collapsed lower working.
   // No floor at the horizon. The lift's power lines disappear into the roof.
@@ -316,7 +298,7 @@ function buildShaft(scene) {
       bar(brass, d, s * 1.91, .61, .11, 1.28, .11);
       bar(rust, d + 1, s * 1.91, .64, .09, .07, 2);
       bar(brass, d + 1, s * 1.91, 1.18, .1, .09, 2);
-      bar(iron, d + 1, s * .63, .12, .115, .14, 2);
+      bar(iron, d + 1, s * 1.14, .12, .115, .14, 2);
       lit(d % 4 === 0 ? amber : ice, d, s * 1.91, 1.27, .1, .11, .1);
       lit(ice, d + 1, s * 1.72, .09, .035, .013, 1.94);
     }
@@ -333,22 +315,6 @@ function buildShaft(scene) {
         lit(red, depth - .42, x, y, .26, .09, .1);
       }
     }
-    bar(black, lift, s * 2, 5, .6, 52, .88);
-    for (let i = 0; i < 5; i++) {
-      const x = s * (2.64 + .28 * i);
-      bar(i % 2 ? brass : rust, lift + .4, x, 9, .13, 26, .25);
-      bar(iron, lift + 1, s * 6, 12 + i * 3, 13, .34, .5);
-      lit(ice, lift + .2, x, 3.8 + i * .88, .095, 3 + i * .65, .14);
-    }
-    bar(iron, lift - 1.7, s * 1.58, 2.45, .41, 4.9, .64);
-    for (const h of [.45, 2.9, 4.4]) bar(brass, lift - 1.7, s * 1.58, h, .55, .24, .75);
-    for (let j = 0; j < 9; j++) {
-      const x = s * (1.3 - j * .132);
-      bar(j % 2 ? black : iron, lift - 1.76, x, 1.88, .071, 3.56, .06);
-      if (j % 2 === 0) bar(brass, lift - 1.82, x, 1.94, .034, 3.56, .07);
-    }
-    lit(ice, lift - 1.76, s * 1.34, 1.95, .09, 3.52, .11);
-    halo(lift - 2, s * 1.36, 2.12, ice, 4, .55);
     for (let i = 0; i < 6; i++) {
       const points = [new T.Vector3(s * 2, 9.3 + i * 1.1, -lift), new T.Vector3(s * 7, 5.3 + i, -lift + 4), new T.Vector3(s * 14, 14 + i * 1.5, -100)];
       const cable = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points), 16, i % 3 ? .06 : .13, 5, false), new T.MeshPhongMaterial({ color: i === 0 ? brass : black }));
@@ -356,12 +322,9 @@ function buildShaft(scene) {
     }
   }
   block(iron, lift, 0, -.5, 5.85, 1.18, 6.35);
-  block(iron, lift, 0, 4.4, 4.02, 1.25, 4.4);
-  bar(black, lift - 1.58, 0, 1.9, 3.05, 3.9, .18);
-  for (let j = 0; j < 13; j++) {
-    bar(j % 2 ? black : brass, lift - 2.39, .26 * (j - 6), 3.88, .197, .26, .12, .36);
-  }
-  sign(lift - 2.27, 0, 4.47, 3.05, '13    EARLY SHIFT', '#9effeb');
+  const machine = timeMachine(scene);
+  machine.root.position.set(0, .1, -lift);
+  sign(lift - .83, 0, 8.94, 4.1, '13    EARLY SHIFT', '#9effeb');
 
   // The outside of the mechanism is a hundred-foot clock face. Its teeth
   // line up with the elevator guides. Two live rings kick into gear on punch.
@@ -378,7 +341,7 @@ function buildShaft(scene) {
     bar(major ? brass : iron, lift + 1.6, x * 10.8, y * 10.8 + 3, major ? 1.3 : .68, major ? 3.1 : 1.14, 1.16, -a);
     lit(major ? amber : ice, lift + .97, x * 9.34, y * 9.34 + 3, major ? .33 : .095, major ? 2.12 : .66, .1, -a);
     if (major) {
-      bar(iron, lift + 1.8, x * 6, y * 6 + 3, .42, 6.3, .56, -a);
+      bar(iron, lift + 1.8, x * 7.6, y * 7.6 + 3, .42, 4.3, .56, -a);
       halo(lift + .74, x * 9.2, y * 9.2 + 3, amber, 3.7, .6);
     }
   }
@@ -386,37 +349,34 @@ function buildShaft(scene) {
   recess.position.set(0, 3, -lift - 2.15); scene.add(recess);
   halo(lift + 1.3, 0, 2.68, ice, 23, .44);
 
-  // Punch clock in front of the cage, with the inspector's card still in it.
-  bar(rust, lift - 2.71, 0, 1.22, .94, 2.34, .56);
-  bar(brass, lift - 3, 0, 1.68, .81, 1.05, .06);
-  bar(black, lift - 3.04, 0, 1.69, .72, .97, .02);
-  sign(lift - 3.056, 0, 1.37, .68, 'PUNCH IN', '#ffe195');
-  bar(black, lift - 2.76, 0, 2.46, .82, .16, .45);
-  bar(0xffe5a6, lift - 2.78, 0, 2.67, .5, .32, .03);
-  for (let j = 0; j < 4; j++) bar(black, lift - 2.81, 0, 2.61 + j * .05, .36, .017, .014);
-  bar(brass, lift - 2.95, .6, 1.46, .39, .08, .08);
-  bar(red, lift - 2.95, .79, 1.46, .15, .22, .21);
+  // Put the punch clock beside the track, outside the passenger envelope.
+  const x = 1.98;
+  bar(rust, lift - 2.71, x, 1.22, .94, 2.34, .56);
+  bar(brass, lift - 3, x, 1.68, .81, 1.05, .06);
+  bar(black, lift - 3.04, x, 1.69, .72, .97, .02);
+  sign(lift - 3.056, x, 1.37, .68, 'PUNCH IN', '#ffe195');
+  bar(black, lift - 2.76, x, 2.46, .82, .16, .45);
+  bar(0xffe5a6, lift - 2.78, x, 2.67, .5, .32, .03);
+  for (let j = 0; j < 4; j++) bar(black, lift - 2.81, x, 2.61 + j * .05, .36, .017, .014);
+  bar(brass, lift - 2.95, x + .6, 1.46, .39, .08, .08);
+  bar(red, lift - 2.95, x + .79, 1.46, .15, .22, .21);
   const dial = new T.Mesh(new T.CircleGeometry(.283, 32), new T.MeshBasicMaterial({ color: 0xffdf9c }));
-  dial.position.set(0, 1.84, -lift + 3.06); scene.add(dial);
-  for (let i = 0; i < 12; i++) {
-    const a = TAU * i / 12;
-    bar(black, lift - 3.068, .244 * Math.sin(a), 1.84 + .244 * Math.cos(a), .014, .04, .012, -a);
-  }
+  dial.position.set(x, 1.84, -lift + 3.06); scene.add(dial);
   const hand = new T.Mesh(new T.BoxGeometry(.02, .21, .01).translate(0, .105, 0), new T.MeshBasicMaterial({ color: 0x722020 }));
-  hand.position.set(0, 1.84, -lift + 3.08); scene.add(hand);
-  bar(black, lift - 3.09, -.05, 1.89, .018, .16, .01, .74);
+  hand.position.set(x, 1.84, -lift + 3.08); scene.add(hand);
 
   for (const { geo, material, items } of batches.values()) {
     const mesh = new T.InstancedMesh(geo, material, items.length);
     items.forEach(([matrix, color], index) => { mesh.setMatrixAt(index, matrix); mesh.setColorAt(index, new T.Color(color)); });
     scene.add(mesh);
   }
-  return { lamps, hoops, hand, drip };
+  return { lamps, hoops, hand, drip, machine };
 }
 
-export function makeDescent(canvas, still) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
-  const scene = new T.Scene(), hands = buildMineHands();
+export function makeDescent(canvas, still, shared) {
+  const renderer = shared || new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  const scene = new T.Scene(), hands = !shared && buildMineHands();
+  const ride = shared && tram(scene);
   const camera = new T.PerspectiveCamera(68, 1, .06, 78);
   const resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -424,12 +384,13 @@ export function makeDescent(canvas, still) {
     camera.aspect = w / h;
     camera.fov = camera.aspect < 1 ? 84 : 68;
     camera.updateProjectionMatrix();
+    if (shared) return;
     resizeMineHands(hands, camera.aspect);
     if (camera.aspect < 1) hands.grip.scale.multiplyScalar(.84);
     renderer.setSize(...bufferSize(w, h, Math.min(devicePixelRatio, 1.5, 1500 / Math.max(w, h))), false);
   };
   resize();
-  const unwatch = watchViewport(canvas, resize);
+  const unwatch = shared ? null : watchViewport(canvas, resize);
   const shaftAir = new T.Color(0x070e06), chamberAir = new T.Color(0x081b25);
   const shaftLight = new T.Color(0xd9ffc2), chamberLight = new T.Color(0xffecd2);
   scene.background = shaftAir.clone();
@@ -440,7 +401,7 @@ export function makeDescent(canvas, still) {
     const light = new T.PointLight(color, power, radius, 1.7);
     scene.add(light); return light;
   };
-  const { lamps, hoops, hand, drip } = buildShaft(scene);
+  const { lamps, hoops, hand, drip, machine } = buildShaft(scene);
   const head = lamp(0xd9ffc2, 16, 11);
   const work = [lamp(amber, 20, 11), lamp(amber, 20, 11)];
   lamp(ice, 260, 27).position.set(-5, 5, -109);
@@ -454,7 +415,7 @@ export function makeDescent(canvas, still) {
       const step = Math.max(0, stride - lastStride);
       lastTime = t; lastStride = stride;
       motion += (Math.min(1.4, step / Math.max(dt, .001) * .38) - motion) * (1 - Math.exp(-dt * 12));
-      const d = distance + (111.36 - distance) * Math.min(1, film * 1.8);
+      const d = ride ? distance : distance + (115 - distance) * film ** 3;
       const p = track(d);
       const reveal = clip((d - 71) / 13, 0, 1);
       const tunnel = clip((d - 44) / 31, 0, 1);
@@ -467,6 +428,18 @@ export function makeDescent(canvas, still) {
       camera.position.set(p.x + .044 * sway, p.y + 1.62 + bob + .06 * reveal, p.z);
       const autoPitch = -.102 + reveal * .22 - clip((d - 100) / 10, 0, 1) * .06;
       camera.rotation.set(autoPitch + pitch * (1 - film), p.yaw + yaw * (1 - film), .006 * sway, 'YXZ');
+      machine.update(still ? 0 : t, clip(film * 1.6, 0, 1), film);
+      if (ride) {
+        resize();
+        ride.cart.position.set(p.x, p.y + .1, p.z);
+        ride.cart.rotation.set(-.085 * (1 - reveal), p.yaw, 0, 'YXZ');
+        ride.roll(d, still ? 0 : Math.min(1, t * 2));
+        camera.position.y = p.y + 2.18;
+        const ahead = track(d + 3.6);
+        camera.lookAt(ahead.x, ahead.y + 2.07 + reveal * .48, ahead.z);
+      } else {
+        camera.rotation.y -= .38 * clip((distance - 103) / 7, 0, 1) * (1-film);
+      }
       head.position.copy(camera.position);
       head.color.copy(shaftLight).lerp(chamberLight, tunnel);
       head.intensity = 16 - tunnel * 7 - reveal * 4;
@@ -484,7 +457,7 @@ export function makeDescent(canvas, still) {
       hand.rotation.z = still ? .2 : t * .7 + film * film * 91;
       if (!still) hoops.forEach((hoop, i) => { hoop.rotation.y = Math.sin(t * .41 + i) * .105 + film * (i + 1) * 2.1; });
       renderer.render(scene, camera);
-      if (d < 80) {
+      if (!ride && d < 80) {
         // Keep the familiar shift silhouette. Stow the tool before the clock reveal.
         stepMineHands(hands, dt, { distance: step * Math.PI / 4.5, reduce: still });
         hands.group.position.y = (camera.aspect < 1 ? -.12 : -.15) - .56 * clip((d - 73) / 7, 0, 1);
@@ -492,17 +465,17 @@ export function makeDescent(canvas, still) {
       }
     },
     dispose() {
-      unwatch();
+      unwatch?.();
       const resources = new Set();
-      for (const root of [scene, hands.scene, hands.blit]) root.traverse((obj) => {
+      for (const root of (hands ? [scene, hands.scene, hands.blit] : [scene])) root.traverse((obj) => {
         if (obj.isInstancedMesh) resources.add(obj);
         if (obj.geometry) resources.add(obj.geometry);
         if (obj.material) resources.add(obj.material);
-        if (obj.material?.map && root !== hands.blit) resources.add(obj.material.map);
+        if (obj.material?.map && root !== hands?.blit) resources.add(obj.material.map);
       });
       resources.forEach((res) => res.dispose());
-      hands.target.dispose();
-      renderer.dispose();
+      if (hands) hands.target.dispose();
+      if (!shared) renderer.dispose();
     },
   };
 }

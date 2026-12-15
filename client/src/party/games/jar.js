@@ -1,7 +1,7 @@
 // Jar Season: bugs fall out of the sky on leaf parachutes; drag your jar under them. A bug is 10, your own bug's kind
 // is 30, ten in a row adds a bonus. Purple acid drops crack the jar: you lose 30 and the jar stalls for a second.
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, desert, plate } from '../kit.js';
+import { scenery } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, roundRect, drawBug, sfx, buzz, clamp, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
 
 const SECS = 30;
@@ -34,8 +34,9 @@ export function create({ w, h, seed, me, juice: J }) {
   g.move = (x) => { if (g.dragging) g.tx = clamp(x, jarW / 2, w - jarW / 2); };
   g.up = () => { g.dragging = false; };
   g.key = (k, down) => { if (!down) return; if (k === 'ArrowLeft') g.tx = clamp(g.tx - 60, jarW / 2, w - jarW / 2); if (k === 'ArrowRight') g.tx = clamp(g.tx + 60, jarW / 2, w - jarW / 2); };
+  const bg = scenery('jar', w, h);
   g.draw = (ctx) => {
-    if (!paintBg(ctx, 'jar', w, h, { dim: 0.1 })) desert(ctx, w, h, { horizon: 0.78, seed: 21, kind: 'mesa' });
+    ctx.drawImage(bg, 0, 0, w, h);
     // falling things
     for (const d of live) {
       const x = d.x + d.dx;

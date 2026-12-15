@@ -5,14 +5,19 @@ import { WebSocketServer } from 'ws';
 import { STAGE_CAPS } from '../engine/creatures.js';
 import { GameError } from '../engine/game.js';
 import { inCamp, regions } from './land.js';
-import { acidCart, species } from './catalog.js';
-import { noteTypes, recipes } from './research.js';
+import { acidCart, medic, species } from './catalog.js';
+import { validKeepsakes } from './den.js';
+import { earnsClearance, firstSurveys, noteTypes, recipes } from './research.js';
+import { validNaturalHistory } from './naturalHistory.js';
+import { validDinosaurLog } from './dinosaurField.js';
+import { validTraces } from './traces.js';
+import { validTraining } from './training.js';
+import { validDiveLog } from './diving.js';
 import { validCase } from './mystery.js';
 import { validCollection, validSpecimen } from './expedition.js';
 import { Gate } from './access.js';
 import { World, newWorld } from './world.js';
 
-const WEEK = 7 * 86400000;
 function validSave(doc) {
   const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
   const known = (id) => typeof id === 'string' && Object.hasOwn(species, id);
@@ -31,15 +36,18 @@ function validSave(doc) {
     record(h) &&
     (h.acid == null || (cargo(h.acid) && typeof h.acid.id === 'string' && h.acid.id && typeof h.acid.loaded === 'boolean')) &&
     (h.lastShipment == null || (record(h.lastShipment) && Number.isFinite(h.lastShipment.at) && Number.isSafeInteger(h.lastShipment.value))) &&
-    validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
+    validDinosaurLog(h.dinosaurLog) && validTraces(h) && validTraining(h) && validDiveLog(h.diveLog) &&
+    validKeepsakes(h) && validNaturalHistory(h) && validCase(h) && validCollection(h) && validNotes(h.notes) && (h.lead == null || known(h.lead)) &&
     Array.isArray(h.book) && h.book.every(known) &&
     (doc.version < 3 || (
       Array.isArray(h.tagged) && h.tagged.every(known) && record(h.trails) &&
-      areas(h.samples) && areas(h.reports)
+      areas(h.samples) && areas(h.reports) &&
+      (h.clearance === undefined || (record(h.clearance) && h.reports.length >= firstSurveys &&
+        typeof h.clearance.jar === 'boolean' && typeof h.clearance.guiding === 'boolean'))
     ));
   return (
     record(doc) &&
-    [1, 2, 3, 4, 5].includes(doc.version) &&
+    [1, 2, 3, 4, 5, 6].includes(doc.version) &&
     (doc.opened === null || Number.isFinite(doc.opened)) &&
     ['profiles', 'runs', 'pairs', 'rescues'].every((k) => record(doc[k])) &&
     (!doc.admissions || record(doc.admissions)) &&
@@ -51,8 +59,14 @@ function validSave(doc) {
     Object.entries(doc.runs).every(([id, p]) =>
       record(p) && p.id === id && Object.hasOwn(doc.profiles, id) && record(p.partner) && validBait(p.lure) &&
       (p.samples == null || areas(p.samples)) &&
+      (p.dressing == null || typeof p.dressing === 'boolean') &&
       (p.acid == null || (cargo(p.acid) && !p.safe && !doc.profiles[id].acid)) &&
-      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species) && validSpecimen(c.specimen))
+      (!p.guardian || (record(p.guardian) && p.guardian.id === 'county-' + id &&
+        p.guardian.species === 'arthropleura' && p.guardian.county === true && doc.profiles[id].notebook &&
+        !doc.profiles[id].countyCatch && [p.guardian.x, p.guardian.z, p.guardian.hp].every(Number.isFinite))) &&
+      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species) && validSpecimen(c.specimen) &&
+        (c.county === undefined || (c.county === true && c.species === 'arthropleura' &&
+          doc.profiles[id].notebook && !doc.profiles[id].countyCatch && !p.guardian && p.haul.length === 1)))
     )
   );
 }
@@ -99,7 +113,16 @@ export class Expedition {
         this.save();
         return service.accounts.recordAcidShipment(store.players[id], cargo.id, acidCart.value);
       },
-      service.shop
+      service.shop,
+      (id) => {
+        const player = service.accounts.ensure(store.players[id]);
+        if (player.bankroll < medic.fee) return false;
+        const draft = { ...player };
+        service.accounts.change(draft, -medic.fee, 'heal', 'Shaft 13: Nurse Hikari', { save: false, notify: false });
+        store.commitPlayerDrafts([draft]);
+        service.accounts.publish(player, draft.txns.at(-1));
+        return true;
+      }
     );
     if (!this.open || (!existing && !this.gate.public)) return;
     if (this.gate.public) {
@@ -185,10 +208,13 @@ export class Expedition {
     if (this.world.doc.rescues[id]) return 'The Foreman wants a word.';
     if (mines.doc.active[id]) return 'Finish your shift first.';
     if (mines.foreman?.pending(id)) return 'Settle up with the Foreman first.';
-    if (player.barnBouts?.open || barn.fights.fightOf(id)) return 'Finish your bout or cancel the posting first.';
-    const pen = barn.refresh(id);
-    if (!barn.standing(pen)) return 'Choose a healthy, battle-ready Barn partner.';
+    // A new trip takes a snapshot of a free, healthy partner. Reconnecting keeps the
+    // existing snapshot even if that bug has since entered a farm fight or lost one.
     const run = this.world.players[id];
+    if (!run && (player.barnBouts?.open || barn.fights.fightOf(id))) return 'Finish your bout or cancel the posting first.';
+    const pen = barn.refresh(id);
+    const farmKnockout = !!run && (pen?.faintedIn === 'ring' || pen?.faintedIn === 'circuit');
+    if (!barn.standing(pen, { allowFainted: farmKnockout })) return 'Choose a healthy, battle-ready Barn partner.';
     if (run && run.bornAt !== pen.bornAt) return 'Your partner is no longer available. Evacuate the expedition.';
     return '';
   }
@@ -208,7 +234,8 @@ export class Expedition {
     return {
       open: this.open,
       visited,
-      shortcut: this.gate.public && visited && this.service.now() >= d.opened + WEEK,
+      countyJar: !d.profiles[id]?.countyCatch,
+      surveyJar: d.profiles[id]?.clearance?.jar || earnsClearance(d.profiles[id], d.runs[id]),
       resume: !!d.runs[id],
       rescue: d.rescues[id] || null,
       eligible: !reason,
@@ -273,7 +300,8 @@ export class Expedition {
         const pen = barn.doc.pens[id],
           world = this.world;
         world.clock();
-        const p = world.connect(id, player.name, { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen });
+        const fighter = { ...barn.fighter(id, pen), shiny: pen.shiny, bornAt: pen.bornAt, specimen: pen.specimen };
+        const p = world.connect(id, player.name, fighter, this.service.avatars?.info(player));
         if (!p) return ws.close(4004, 'All eight bunks are occupied');
         p.fossilAt = (barn.doc.tailings?.[id] || 0) / 1000;
         this.clients.get(id)?.close(4002, 'Playing in another tab');
@@ -330,6 +358,13 @@ export class Expedition {
       for (const [id, ws] of this.clients) {
         if (ws.readyState !== 1) continue;
         if (!world.players[id]) {
+          // Only the victim receives a final scene, after the loss is saved.
+          // Ordinary exits and evacuations use the same close code without it.
+          const receipt = world.doc.rescues[id];
+          if (receipt) {
+            const { id, cause, attacker } = receipt;
+            ws.send(JSON.stringify({ rescue: { id, cause, attacker } }));
+          }
           ws.close(4001, 'Back to the office');
           continue;
         }
@@ -343,6 +378,7 @@ export class Expedition {
         }
         if (world.frame % 2 === 0 && ws.bufferedAmount < 65536) {
           const frame = world.snapshot(world.players[id]);
+          if (frame.safe) frame.canPayMedic = this.service.store.players[id].bankroll >= medic.fee;
           // Ordered delivery. Update the cache only when sending a frame so
           // a slow client always receives important changes on the next tick.
           if (ws.lastSent) for (const key of ['home', 'plots']) {

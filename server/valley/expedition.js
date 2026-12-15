@@ -1,9 +1,12 @@
 import { randomStream, regions, region, distance, LIMIT, plots } from './land.js';
-import { species, materials } from './catalog.js';
+import { fieldReward } from './traces.js';
+import { species, materials, completed, undergrowth } from './catalog.js';
 
 // The valley enlarges everything. These are field measurements of the game
 // animals, not estimates of the size of the fossils they were based on.
 const lengths = {
+  archaea: 182, megamonodontium: 153, douglassarachne: 135, sirenobethylus: 141,
+  deinocroton: 86, meganeuropsis: 244, pambdelurion: 263,
   arthropleura: 292,
   jaekelopterus: 314,
   anomalocaris: 268,
@@ -20,12 +23,20 @@ const lengths = {
 };
 const natures = ['Nosy', 'Watchful', 'Sleepy', 'Devoted'];
 const marks = ['Ivory freckles', 'Old scar', 'Copper brow'];
+const patterns = ['Tiger bars', 'Porcelain spots', 'Jade stripes', 'Split shell', 'Ember rings', 'Moon veins'];
+const fieldId = (id) => typeof id === 'string' && /^[A-Z0-9]{5}$/.test(id);
+export const sizeName = (a) =>
+  a?.scale >= 190 ? 'Colossal' : a?.giant ? 'Giant' : a?.scale >= 124 ? 'Large' : a?.scale <= 76 ? 'Tiny' : '';
 export const dyes = [
   ['Canvas', 0],
   ['Amber', 1],
   ['Lagoon', 5],
   ['Rift', 12],
+  ['Ghost', 0],
+  ['Blackthorn', 0],
 ];
+export const canUseDye = (h, i) =>
+  Number.isInteger(i) && !!dyes[i] && (i === 4 ? !!fieldReward(h) : i === 5 ? completed(h.book, undergrowth) : h.book.length >= dyes[i][1]);
 function stream(seed) {
   let hash = 2166136261;
   for (const c of seed) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
@@ -33,18 +44,48 @@ function stream(seed) {
 }
 export function individual(id, seed) {
   const rng = stream('field/' + seed);
-  const giant = rng() < 1 / 512;
-  const scale = Math.round(giant ? 147 + 14 * rng() : 78 + 22 * (rng() + rng()));
+  // Keep the original giant roll. One in four giants outgrows even the old record book.
+  const size = rng();
+  const giant = size < 1 / 512;
+  const scale = Math.round(
+    size < 1 / 2048
+      ? 190 + 25 * rng()
+      : giant
+        ? 147 + 18 * rng()
+        : size < 0.068
+          ? 124 + 17 * rng()
+          : size > 0.95
+            ? 62 + 14 * rng()
+            : 78 + 22 * (rng() + rng())
+  );
   const cm = Math.round(((lengths[id] || 113) * scale) / 100);
   const grams = Math.round((0.006 + rng() * 0.005) * cm ** 3);
   const trait = natures[Math.floor(rng() * natures.length)];
   const tint = Math.floor(rng() * 7) - 3;
-  const mark = rng() < 0.24 ? marks[Math.floor(rng() * marks.length)] : undefined;
-  return { cm, grams, scale, trait, tint, ...(mark ? { mark } : {}), ...(giant ? { giant } : {}) };
+  const pattern = rng();
+  const mark =
+    pattern < 0.24
+      ? marks[Math.floor(rng() * marks.length)]
+      : pattern < 0.25
+        ? 'Moon veins'
+        : pattern < 0.45 || giant
+          ? patterns[Math.floor(rng() * (patterns.length - 1))]
+          : undefined;
+  const code = Math.floor(rng() * 36 ** 5)
+    .toString(36)
+    .toUpperCase()
+    .padStart(5, '0');
+  return { cm, grams, scale, trait, tint, code, ...(mark ? { mark } : {}), ...(giant ? { giant } : {}) };
 }
 export function appearance(a) {
   if (!a) return;
-  return { scale: a.scale, tint: a.tint, ...(a.mark ? { mark: a.mark } : {}), ...(a.giant ? { giant: true } : {}) };
+  return {
+    scale: a.scale,
+    tint: a.tint,
+    ...(a.code ? { code: a.code } : {}),
+    ...(a.mark ? { mark: a.mark } : {}),
+    ...(a.giant ? { giant: true } : {}),
+  };
 }
 export function provenance(w, p, t) {
   return {
@@ -60,10 +101,11 @@ export function validSpecimen(a) {
     a == null ||
     (!!a &&
       [a.cm, a.grams, a.scale, a.tint, a.caught].every(Number.isFinite) &&
-      a.scale >= 70 &&
-      a.scale <= 165 &&
+      a.scale >= 62 &&
+      a.scale <= 215 &&
+      (a.code === undefined || fieldId(a.code)) &&
       natures.includes(a.trait) &&
-      (!a.mark || marks.includes(a.mark)) &&
+      (!a.mark || marks.includes(a.mark) || patterns.includes(a.mark)) &&
       typeof a.discoverer === 'string' &&
       Number.isInteger(a.area) &&
       !!regions[a.area])
@@ -74,8 +116,25 @@ function validPoint(m) {
 }
 export function validCollection(h) {
   return (
+    (h.sightings == null ||
+      (typeof h.sightings === 'object' &&
+        !Array.isArray(h.sightings) &&
+        Object.entries(h.sightings).every(
+          ([id, a]) =>
+            Object.hasOwn(species, id) &&
+            a &&
+            fieldId(a.code) &&
+            Number.isInteger(a.cm) &&
+            a.cm > 0 &&
+            !!regions[a.area] &&
+            Number.isInteger(a.area) &&
+            Number.isInteger(a.scale) &&
+            a.scale >= 62 &&
+            a.scale <= 215 &&
+            (!a.mark || marks.includes(a.mark) || patterns.includes(a.mark))
+        ))) &&
     (h.waypoint == null || (validPoint(h.waypoint) && h.waypoint.label === 'My marker')) &&
-    (h.canvas == null || (Number.isInteger(h.canvas) && !!dyes[h.canvas])) &&
+    (h.canvas == null || (Number.isInteger(h.canvas) && !!dyes[h.canvas] && (h.canvas < 4 || (Array.isArray(h.book) && canUseDye(h, h.canvas))))) &&
     (h.site == null || (Number.isInteger(h.site) && !!plots[h.site])) &&
     (h.lastTrip == null ||
       (Array.isArray(h.lastTrip.names) &&
@@ -88,6 +147,14 @@ export function validCollection(h) {
         !Array.isArray(h.records) &&
         Object.entries(h.records).every(([k, a]) => Object.hasOwn(species, k) && a && validSpecimen(a))))
   );
+}
+// One page per species. Inspecting a stranger never erases a larger field sighting.
+export function rememberSpecimen(h, w) {
+  const a = w.specimen;
+  if (!a?.code || h.sightings?.[w.species]?.cm >= a.cm) return false;
+  const best = { ...appearance(a), cm: a.cm, area: region(w.x, w.z) };
+  (h.sightings ??= {})[w.species] = best;
+  return true;
 }
 export function tally(p) {
   return materials
@@ -103,7 +170,7 @@ export function logReturn(h, p, t, receipt) {
   for (const c of p.haul) {
     const a = c.specimen,
       id = c.species;
-    names.push((a?.giant ? 'Giant ' : '') + species[id].name);
+    names.push((sizeName(a) ? sizeName(a) + ' ' : '') + species[id].name);
     h.display ??= id;
     if (a && (!h.records?.[id] || a.cm > h.records[id].cm)) {
       h.records = { ...h.records, [id]: { ...a, shiny: !!c.shiny } };
@@ -133,7 +200,8 @@ export function exhibits(h) {
     .sort((a, b) => species[b].rank - species[a].rank || (h.records?.[b]?.cm || 0) - (h.records?.[a]?.cm || 0));
   return [...new Set([h.display, ...ordered].filter(Boolean))].slice(0, Math.max(1, Math.min(3, pens))).map((id) => {
     const a = h.records?.[id];
-    return { species: id, shiny: a?.shiny, specimen: appearance(a) };
+    const specimen = a && { ...appearance(a), cm: a.cm, grams: a.grams, trait: a.trait };
+    return { species: id, shiny: a?.shiny, specimen };
   });
 }
 
@@ -149,7 +217,7 @@ export function campAction(h, p, m, t, note) {
       note(h.waypoint ? 'Marked on your map.' : 'Marker cleared.');
       return true;
     case 'canvas':
-      if (!p.safe || !Number.isInteger(m.color) || !dyes[m.color] || h.book.length < dyes[m.color][1]) return false;
+      if (!p.safe || !canUseDye(h, m.color)) return false;
       h.canvas = m.color;
       return true;
     case 'cook':

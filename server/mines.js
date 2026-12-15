@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import { GameError } from './engine/game.js';
 import { bucketChain, rng, farthest, RUBBLE, eggSpot, fossilSpot } from './engine/maze.js';
 import { shiftMaze, tierInfo } from './engine/mine-tiers.js';
-import { ROSTER } from './engine/creatures.js';
+import { TRAINING_TRIPS, TRAINING_CELLS, TRAINING_POOL_ROLL, trainingMaze, trainingTripOf } from './engine/training-shaft.js';
+import { ROSTER, LEVEL_CAP } from './engine/creatures.js';
 import { MINE_ITEMS, SHAFTS, PART_ITEMS, PLUNGER, DRILL, MINER_HP, HARM, SHAFT_13_SEALED_TAG } from './catalog/mine.js';
 import { HEAL_ITEMS } from './catalog/bug.js';
 import { dayKey } from './fawn.js';
@@ -63,6 +64,24 @@ export function rollOutcome(randInt = (n) => crypto.randomInt(n)) {
   throw new Error('unreachable');
 }
 
+const TRAINING_LINES = [
+  'You found the acid. It was where the sign said. Payroll is cautiously impressed.',
+  'Training bucket filled. The foreman pretends he did not watch the whole thing.',
+  'One bucket, zero wrong turns. Nobody has ever said that about Shaft 7.',
+  'The practice tunnel thanks you for your service. It was not a big tunnel.',
+  'You filled a bucket in the training shaft. Your mother would be proud, probably.',
+];
+/**
+ * A training shift's hidden result: always the ordinary $80-$120 full-bucket roll. No mud (and so no Foreman quiz) and
+ * no rare finds while someone is learning which end of the pick to hold. Its expected pay is a little under an
+ * ordinary Shaft 7 roll's, so the short walk is never a better job than the real shaft.
+ */
+export function trainingOutcome(randInt = (n) => crypto.randomInt(n)) {
+  const o = OUTCOMES.find((x) => x.id === 'normal');
+  const amount = o.min + randInt(o.max - o.min + 1);
+  return { outcome: 'normal', amount, title: o.title, text: TRAINING_LINES[randInt(TRAINING_LINES.length)] };
+}
+
 
 // Encounters (internal, not shown to players), decided by the server when the shift starts, from its own random
 // source, never the payout one. One roll, at most one figure: about 28% of shifts get the visitor (Nosferatu),
@@ -109,6 +128,16 @@ export function rollScare(randInt = (n) => crypto.randomInt(n), shaft = '7') {
   if (r < SCARE_CHANCE + FAUN_CHANCE + HEESHEE_CHANCE) return { scare: false, faun: false, heeshee: true };
   return { scare: false, faun: false, heeshee: false };
 }
+/**
+ * Quiet shifts: half of all ordinary Shaft 7 shifts have nobody down there but other miners and the old-timers. The
+ * roll is made once at clock-in, from the shift's own id (the same seeded style as the cave-ambush roll, so it never
+ * touches the payout, pool, scare or tamperer sources) and is saved on the shift, so a resume keeps it. A quiet shift
+ * has no visitor, faun, Heeshee Mazode, tamperers, Horror Night scares, wild bugs (or the stick insect, STEEZE and
+ * Turkey Louse among them) and no cave-in ambushes. Items and hazards stay: pools, the first egg, the purple pool and
+ * the specialist's evolution roll, cave-ins and the day's acid worms.
+ */
+export const QUIET_CHANCE = 0.5;
+export const quietRoll = (shiftId) => rng(daySeed(`quiet:${shiftId}`))() < QUIET_CHANCE;
 export const MAX_SHIFT_MS = 30 * 60 * 1000;
 /** A cave-in in a permit shaft knocks this share of what is in the bucket onto the floor. */
 export const CAVE_IN_SPILL = 0.25;
@@ -215,7 +244,9 @@ export function rollCaveAmbushes(shift, maze) {
 }
 
 export class Mines {
-  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, tamperInt, vein, barn, shop, foreman, owned, layout, fossilInt = null, forceFossil = false, shaft13Open = true }) {
+  constructor({ store, accounts, now, randInt, scareInt, poolInt, caveInt, twinInt, wormInt, tamperInt, vein, barn, shop, foreman, owned, layout, fossilInt = null, forceFossil = false, shaft13Open = true, training = false, quiet = false }) {
+    this.quiet = !!quiet; // half of ordinary Shaft 7 shifts are quiet (see quietRoll); off for direct construction, on in createApp
+    this.training = !!training; // a new miner's first TRAINING_TRIPS clock-ins go to the training shaft (engine/training-shaft.js)
     this.owned = owned || (() => ({})); // player id -> General Store items they own (wired to the shop in app.js)
     this.shop = shop || null;
     this.foreman = foreman || null; // v45
@@ -338,7 +369,9 @@ export class Mines {
     const hold = this.anyHeesheeHold(player.id);
     const alone = !!(hold && this.bringingLivingGuide(player.id));
     const partner = this.partnerView(player.id), chimera = this.chimera(player.id);
+    const trip = this.trainingTrip(player);
     return { capacity: BUCKET_CAPACITY, extractionRate: EXTRACTION_RATE * g.rate * (chimera ? CHIMERA_MINE_MULT : 1), lamp: g.lamp, nephew: this.nephew(player.id), ...(chimera ? { chimera } : {}),
+      ...(trip ? { training: { trip, of: TRAINING_TRIPS } } : {}),
       ...(t ? { today: { day: today.day, tier: t.tier, cells: today.cells, pay: t.pay } } : {}),
       shafts: SHAFTS.map((s) => {
         if (s.id === '13' && this.valley?.canEnter(player.id)) return { id:'13', name:s.name, open:true, fare:0, expedition:true };
@@ -377,6 +410,42 @@ export class Mines {
     this.accounts.change(player, row.amount, 'mine', 'Acid Mines: the nephew\'s shift');
     return { nephew: this.nephew(player.id), bankroll: player.bankroll };
   }
+  /**
+   * The training trip a player's next Shaft 7 clock-in would be (1..TRAINING_TRIPS), or null once they have graduated.
+   * The count is the number of training shifts started, kept in players.json (mining.training.trips) and written in
+   * the same commit as the clock-in, so a reload, a resume or a restart never adds or loses one. Anyone with any mine
+   * history from before the training shaft existed (a finished or unfinished shift, mine earnings, a cart shipment) is
+   * treated as already graduated and never sees it.
+   */
+  trainingTrip(player) {
+    if (!this.training || !player) return null;
+    const m = player.mining || {}, done = m.training?.trips;
+    if (Number.isInteger(done)) return done < TRAINING_TRIPS ? done + 1 : null;
+    const veteran = (m.shifts || 0) > 0 || (m.earned || 0) > 0 || m.history?.length > 0 || m.recentStarts?.length > 0 || (m.timedShifts || 0) > 0
+      || !!m.lastSettlement || !!m.lastAcidShipment || !!m.shaft13Refund || !!this.doc.active?.[player.id] || !!this.doc.completed?.[player.id];
+    return veteran ? null : 1;
+  }
+  /** Clock in to the training shaft: one hand-dug tunnel, one pool that fills the bucket, nobody else down there. */
+  startTraining(player, { now, recent, trip, gear, alone }) {
+    const maze = trainingMaze(trip), p = maze.pool;
+    const chimera = this.chimera(player.id);
+    const shift = { id: crypto.randomBytes(12).toString('base64url'), startedAt: now, scare: false, faun: false, heeshee: false,
+      // Its own seed, so no other miner (PvP, the old-timers, the day's wild bugs) ever shares these tunnels.
+      seed: crypto.randomInt(2 ** 31), day: mineDay(now), wildWindow: wildWindow(now), cells: TRAINING_CELLS, tier: 1, training: trip,
+      rulesVersion: 2, shaft: '7', capacity: CAPACITY, rate: EXTRACTION_RATE * gear.rate * (chimera ? CHIMERA_MINE_MULT : 1),
+      ...(gear.lamp ? { lamp: true } : {}), ...(chimera ? { chimera } : {}),
+      collected: 0, worth: 0, index: 0, outcome: trainingOutcome(this.randInt),
+      pools: [{ id: 'p0', x: p.x, y: p.y, rich: richAt(maze.dist[p.y][p.x], 1), roll: TRAINING_POOL_ROLL, quantity: null, remaining: null }] };
+    if (this.barn?.rollEgg(player.id)) shift.egg = true; // a brand-new miner still finds the first egg, just past the pool
+    // The clock-in and the trip count are one players.json write.
+    const draft = { ...player, mining: { ...player.mining, recentStarts: [...recent, now], training: { ...player.mining?.training, trips: trip, ...(trip === TRAINING_TRIPS ? { done: now } : {}) } } };
+    this.store.commitPlayerDrafts([draft]);
+    const guide = alone ? null : this.guideBug(player.id);
+    if (guide && !guide.fainted && !guide.held) { try { this.barn.tireGuide?.(player.id); } catch { /* the walk goes ahead either way */ } }
+    this.commit(player.id, shift); this.holds.delete(player.id);
+    try { this.onShiftStart?.(player.id, shift, 0); } catch { /* admin stats only */ }
+    return this.publicShift(shift, false, player.id, guide);
+  }
   requireVersion(request) { if (request?.rulesVersion !== 2) throw reloadRequired(); }
   current(player, shiftId) {
     const cur = this.doc.active[player.id];
@@ -402,7 +471,7 @@ export class Mines {
     if (this.barn?.onExpedition?.(player.id)) throw new GameError('Return from Shaft 13 first.', 409);
     if (this.valley && String(request.shaft) === '13') {
       this.valley.requireAccess(player.id);
-      throw new GameError('Use the time machine from the office.', 409);
+      throw new GameError('Choose Shaft 13 in the Foreman’s office.', 409);
     }
     const now = this.now();
     const cur = this.doc.active[player.id];
@@ -431,16 +500,22 @@ export class Mines {
     const shaft = request.shaft == null ? SHAFTS[0] : gear.shafts.find((s) => s.id === String(request.shaft));
     if (!shaft) throw new GameError('The elevator operator wants to see a permit for that shaft.', 403);
     if (shaft.fare) this.accounts.requireFunds(player, shaft.fare, `the elevator to ${shaft.name}`);
+    const trip = shaft.id === '7' ? this.trainingTrip(player) : null; // new miners go to the training shaft instead
+    if (trip) return this.startTraining(player, { now, recent, trip, gear, alone });
     const day = this.layout(now, shaft); // each shaft digs its own tunnels, bigger the deeper it is
     const pinned = this.vein?.(); // a test that pins the size gets plain tunnels unless it pins a tier too
-    let encounter = rollScare(this.scareInt, shaft.id);
+    // Dev/e2e hooks that force a character or the horror night keep their shift as it was: never quiet.
+    const forced = this.heesheeForce != null || this.tampererForce != null || this.horrorForce != null || this.stickForce.has(player.id) || this.steezeForce.has(player.id);
+    const id = crypto.randomBytes(12).toString('base64url');
+    const quiet = this.quiet && shaft.id === '7' && !forced && quietRoll(id); // Shaft 13 is the valley's own wildlife, not this roll
+    let encounter = quiet ? { scare: false, faun: false, heeshee: false } : rollScare(this.scareInt, shaft.id);
     if (this.heesheeForce === true) encounter = { scare: false, faun: false, heeshee: true };
     else if (this.heesheeForce === false) encounter = { ...encounter, heeshee: false };
     // The tamperers: their own roll, on top of whatever else is down there. 1 in 3, or 1 in 2 after a Heeshee loss.
     const lostBug = this.lostBugToHeeshee(player.id);
     if (lostBug) this.markHeesheeLoss(player.id);
-    const tamperer = this.tampererForce === false ? null : this.tampererForce ? { who: this.tampererForce, afterTiles: 3 } : rollTamperer(this.tamperInt, lostBug);
-    const shift = { id: crypto.randomBytes(12).toString('base64url'), startedAt: now, ...encounter, ...(tamperer ? { tamperer } : {}), seed: day.seed, day: day.day, wildWindow: wildWindow(now), cells: pinned?.cells || day.cells };
+    const tamperer = quiet || this.tampererForce === false ? null : this.tampererForce ? { who: this.tampererForce, afterTiles: 3 } : rollTamperer(this.tamperInt, lostBug);
+    const shift = { id, startedAt: now, ...(quiet ? { quiet: true } : {}), ...encounter, ...(tamperer ? { tamperer } : {}), seed: day.seed, day: day.day, wildWindow: wildWindow(now), cells: pinned?.cells || day.cells };
     const tier = tierInfo(pinned?.cells ? pinned.tier : day.tier); // The shift keeps its tier (and hazard pay) past midnight.
     if (tier) Object.assign(shift, { tier: tier.tier, ...(tier.pay !== 1 ? { hazard: tier.pay } : {}) });
     const maze = shiftMaze(shift);
@@ -454,7 +529,7 @@ export class Mines {
       pools: chain.map((p, i) => ({ id: `p${i}`, x: p.x, y: p.y, rich: richAt(out(p), shaft.quality), roll: this.poolInt(100000), quantity: null, remaining: null,
         ...(shaft.caveIn && this.caveInt(100) < shaft.caveIn * 2 * out(p) / far ? { cave: true } : {}) })) }); // decided now, sprung on arrival
     const purplePool = purpleSpot(maze, chain[0]); if (purplePool) shift.purplePool = purplePool; // the same tile for everyone in this shaft today
-    if (this.horrorOn(now)) shift.horror = { lightsOutMs: lightsOutMs(shift.id) }; // stamped at clock-in: the whole shift is one kind of night
+    if (!quiet && this.horrorOn(now)) shift.horror = { lightsOutMs: lightsOutMs(shift.id) }; // stamped at clock-in: the whole shift is one kind of night
     if (this.barn?.rollEgg(player.id)) shift.egg = true; // rolled last and from the barn's own source: pay and visitor never see it
     // Everyone sees the purple pool. Only a partner due to evolve (server/barn.js), on a shift that rolled for it, drinks: when its miner
     // walks past, or PURPLE_AFTER_MS in at the latest. The shift ends there.
@@ -481,7 +556,7 @@ export class Mines {
     if (shaft.fare) this.accounts.change(draft, -shaft.fare, 'mine', `Acid Mines: elevator fare, ${shaft.name.toLowerCase()}`, { save: false });
     this.store.commitPlayerDrafts([draft]);
     if (this.wildsFor(shift).some((w) => w.species === STICK_ID)) shift.stick = true;
-    const ambushes = rollCaveAmbushes(shift, maze);
+    const ambushes = quiet ? [] : rollCaveAmbushes(shift, maze);
     if (ambushes.length) shift.caveAmbushes = ambushes;
     const guide = alone ? null : this.guideBug(player.id);
     if (guide && !guide.fainted && !guide.held) { try { this.barn.tireGuide?.(player.id); } catch { /* the walk goes ahead either way */ } } // it walks this shift as it came in; the next one feels it
@@ -632,7 +707,7 @@ export class Mines {
 
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
-    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(s.tamperer ? { tamperer: { who: s.tamperer.who, afterTiles: s.tamperer.afterTiles, ...(s.tamperer.at ? { tampered: true } : {}) } } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
+    return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), ...(trainingTripOf(s) ? { training: s.training, trainingOf: TRAINING_TRIPS } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(s.tamperer ? { tamperer: { who: s.tamperer.who, afterTiles: s.tamperer.afterTiles, ...(s.tamperer.at ? { tampered: true } : {}) } } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
       ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(s.chimera ? { chimera: s.chimera } : {}), ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
@@ -674,7 +749,7 @@ export class Mines {
         const more = Math.min(cap(next) * PLUNGER.gives, cap(next) - next.collected);
         if (more > pool.quantity) { pool.quantity = pool.remaining = more; next.plunged = pool.id; }
       }
-      if (!next.velvetFound && this.shop?.grantItem && rng(daySeed(`velvet:${next.id}:${pool.id}`))() < (VELVET_FIND_RATE[next.shaft || '7'] ?? 0.02)) {
+      if (!next.velvetFound && !next.training && this.shop?.grantItem && rng(daySeed(`velvet:${next.id}:${pool.id}`))() < (VELVET_FIND_RATE[next.shaft || '7'] ?? 0.02)) {
         if (this.shop.grantItem(player.id, 'jar-velvet', 1) > 0) next.velvetFound = pool.id;
       }
       let ambushBug = null;
@@ -686,7 +761,10 @@ export class Mines {
         const rarity = open.find((x) => (roll -= odds[x]) < 0) ?? open[0];
         const poolSp = ROSTER.filter((b) => rarityOf(b.id) === rarity && b.id !== STEEZE_ID && b.id !== TURKEY_LOUSE_ID && !isValleySpecies(b.id));
         const sp = poolSp[pick(poolSp.length)].id;
-        ambushBug = { id: `ambush:${next.id}:${pool.id}`, x: pool.x, y: pool.y, species: sp, level: wildLevel(Math.max(1, tier - 1), pick), ...(pick(32) === 0 ? { shiny: true } : {}), ambush: true, sprung: true, done: false };
+        const refLevel = this.barn?.mineLevel?.(player.id) ?? null;
+        const baseLvl = wildLevel(Math.max(1, tier - 1), pick);
+        const level = refLevel != null ? (wildLevelFor({ id: `ambush:${next.id}:${pool.id}`, species: sp, refLevel }) ?? baseLvl) : baseLvl;
+        ambushBug = { id: `ambush:${next.id}:${pool.id}`, x: pool.x, y: pool.y, species: sp, level, ...(pick(32) === 0 ? { shiny: true } : {}), ambush: true, sprung: true, done: false };
         next.caveAmbushes = [...(next.caveAmbushes || []), ambushBug];
       }
       this.advance(next); this.commit(player.id, next);
@@ -737,7 +815,8 @@ export class Mines {
 
   /** All shafts share the roster of the day's 6-hour window (WILD_WINDOW_HOURS). Catches retire a bug for everyone; other encounters end for this shift. */
   wildsFor(shift, playerId = null) {
-    if (shift?.rulesVersion !== 2) return [];
+    if (shift?.rulesVersion !== 2 || trainingTripOf(shift)) return []; // the training shaft has no wildlife
+    if (shift.quiet) return []; // nor does a quiet shift
     const day = shift.day || mineDay(shift.startedAt), win = shift.wildWindow ?? wildWindow(shift.startedAt);
     const key = `${day}:${win}:${shift.seed}:${shift.cells}:${shift.tier || 0}:${shift.shaft || '7'}`;
     if (!this.wildRosters.has(key)) {
@@ -770,6 +849,10 @@ export class Mines {
         list = [...list, placeTurkeyLouse({ ...shift, day }, id)];
       }
     }
+    const refLevel = playerId ? (this.barn?.mineLevel?.(playerId) ?? null) : null;
+    if (refLevel != null) {
+      list = list.map((w) => (w.stray ? w : { ...w, level: wildLevelFor({ id: w.id, species: w.species, refLevel }) ?? w.level }));
+    }
     return list;
   }
   /** Dev/admin screenshot hook: only this miner sees STEEZE. Unlike the stick, he can still be jarred. */
@@ -801,11 +884,16 @@ export class Mines {
     if (!hit) return null;
     const next = { ...cur, caveAmbushes: cur.caveAmbushes.map((a) => (a.id === hit.id ? { ...a, sprung: true } : a)) };
     this.commit(playerId, next);
-    return { id: hit.id, species: hit.species, level: hit.level, ...(hit.shiny ? { shiny: true } : {}), x: hit.x, y: hit.y, ambush: true };
+    const refLevel = this.barn?.mineLevel?.(playerId) ?? null;
+    const level = refLevel != null ? (wildLevelFor({ id: hit.id, species: hit.species, refLevel }) ?? hit.level) : hit.level;
+    return { id: hit.id, species: hit.species, level, ...(hit.shiny ? { shiny: true } : {}), x: hit.x, y: hit.y, ambush: true };
   }
-  ambushWild(shift, wildId) {
+  ambushWild(shift, wildId, playerId = null) {
     const found = (shift?.caveAmbushes || []).find((a) => a.id === wildId && !a.done && !this.barn?.wildCaught?.(a.id));
-    return found ? { ...found, ambush: true } : null;
+    if (!found) return null;
+    const refLevel = playerId ? (this.barn?.mineLevel?.(playerId) ?? null) : null;
+    const level = refLevel != null ? (wildLevelFor({ id: found.id, species: found.species, refLevel }) ?? found.level) : found.level;
+    return { ...found, level, ambush: true };
   }
   /** Furious wild bug breaks out of a jar and nicks the miner's knuckles (never fatal so catches stay fair). */
   jarSmack(playerId, shiftId, wildName, escaped = false) {
@@ -908,6 +996,7 @@ export class Mines {
         amount: Math.round(r.amount * hazard * rich * 100 * cur.collected / per) / 100, ...(hazard > 1 ? { hazard } : {}), ...(rich > 1.004 ? { rich: Math.round(rich * 100) / 100 } : {}),
         ...(cur.sucked > 0 ? { sucked: cur.sucked / 1000 } : {}),
         ...(r.outcome === 'dud' && cur.collected < full ? { text: 'Mostly mud. The foreman pays for what you brought and questions your judgment.' } : {}) } : null;
+      if (result && trainingTripOf(cur)) result.training = { trip: trainingTripOf(cur), of: TRAINING_TRIPS };
       if (result && cur.twin) { // decided at clock-in, never sent to the browser, met only on the way out
         const took = Math.floor(result.amount * 100 * TWIN_CUT) / 100;
         result.amount = Math.round((result.amount - took) * 100) / 100; result.twin = { took };
@@ -1154,8 +1243,28 @@ export class Mines {
 export const WILD_STRONG = 8; // one wild bug in this many is a strong one
 /** A wild bug's level on a day of tier `at` (deeper shafts count as rougher days). Most are low: 1 to 3 on a calm day, 3 to 5 on the
  *  roughest. A strong one is `at` + 3 to 5, so a level past 5 is a lucky find, not the usual. */
-const WILD_LEVEL_CAP = 9;
+export const WILD_LEVEL_CAP = 9;
 export const wildLevel = (at, pick) => Math.min(WILD_LEVEL_CAP, pick(WILD_STRONG) === 0 ? at + 3 + pick(3) : 1 + Math.floor((at - 1) / 2) + pick(3));
+/**
+ * Rarity-based wild encounter level relative to the miner's active squad (`refLevel`):
+ * - Common (1): at your level or lower (-3..0)
+ * - Uncommon (2): slightly below to slightly above (-1..+2)
+ * - Rare (3): rarely at your level (1-in-6), usually above (+1..+4)
+ * - Legendary (4): Stick Insect stays Lv 30; roaming legendaries scale at +4 (min LEGEND_LEVEL)
+ */
+export function wildLevelFor({ id, species, refLevel }) {
+  if (!Number.isFinite(refLevel) || refLevel < 1) return null;
+  const lvl = Math.max(1, Math.min(LEVEL_CAP, Math.floor(refLevel)));
+  if (species === STICK_ID) return STICK_LEVEL;
+  if (isSteeze(species)) return STEEZE_LEVEL;
+  if (isTurkeyLouse(species)) return TURKEY_LOUSE_LEVEL;
+  const rarity = rarityOf(species);
+  if (rarity === LEGENDARY) return Math.max(LEGEND_LEVEL, Math.min(LEVEL_CAP, lvl + 4));
+  const roll = rng(daySeed(`wlevel:${id}:${species}`)), pick = (n) => Math.floor(roll() * n);
+  if (rarity === 1) return Math.max(1, Math.min(LEVEL_CAP, lvl - pick(4)));
+  if (rarity === 2) return Math.max(1, Math.min(LEVEL_CAP, lvl - 1 + pick(4)));
+  return Math.max(1, Math.min(LEVEL_CAP, lvl + (pick(6) === 0 ? 0 : 1 + pick(4))));
+}
 export const WILDS_A_DAY = [3, 5]; // fewest and most ordinary wilds in a window, all of them out at once
 // One window in five (WILD_EMPTY) has no ordinary wilds, including the extra a deeper permit shaft would usually add.
 // Specials (strays, legendaries, the stick insect, STEEZE, the Turkey Louse) still appear on their own rolls.

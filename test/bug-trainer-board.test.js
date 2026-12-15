@@ -33,7 +33,7 @@ test('strengthOf counts only living hatched bugs and uses the displayed combat l
   assert.equal(strengthOf({ stage: 'egg', xp: 9999, species: 'empusa' }), null);
   assert.equal(strengthOf({ stage: 'dead', xp: 9999, species: 'empusa', name: 'Gone' }), null);
   const s = strengthOf(creature({ xp: xpFor(15), record: { w: 1, l: 0, d: 0 } }));
-  assert.equal(s.level, 13);
+  assert.equal(s.level, 15);
   assert.equal(s.xp, xpFor(15));
   assert.equal(s.speciesName, BY_ID.empusa.name);
   assert.deepEqual(s.record, { w: 1, l: 0, d: 0 });

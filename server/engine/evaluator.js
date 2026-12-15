@@ -63,6 +63,7 @@ export function bestHand(cards) {
 
 const RANK_NAME = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine', 10: 'Ten', 11: 'Jack', 12: 'Queen', 13: 'King', 14: 'Ace' };
 const plural = (r) => (r === 6 ? 'Sixes' : RANK_NAME[r] + 's');
+export const rankName = (r) => RANK_NAME[r] || String(r);
 
 export function describeScore(s) {
   const [c, a, b] = s;
@@ -76,5 +77,56 @@ export function describeScore(s) {
     case CATEGORY.TWO_PAIR: return `Two Pair, ${plural(a)} and ${plural(b)}`;
     case CATEGORY.PAIR: return `Pair of ${plural(a)}`;
     default: return `High Card, ${RANK_NAME[a]}`;
+  }
+}
+
+const CAT_SHORT = {
+  [CATEGORY.HIGH_CARD]: 'High Card', [CATEGORY.PAIR]: 'Pair', [CATEGORY.TWO_PAIR]: 'Two Pair',
+  [CATEGORY.TRIPS]: 'Three of a Kind', [CATEGORY.STRAIGHT]: 'Straight', [CATEGORY.FLUSH]: 'Flush',
+  [CATEGORY.FULL_HOUSE]: 'Full House', [CATEGORY.QUADS]: 'Four of a Kind', [CATEGORY.STRAIGHT_FLUSH]: 'Straight Flush',
+};
+
+/**
+ * Plain-English reason `winScore` beats `loseScore`, plus the deciding kicker rank (if a kicker/sub-card broke a tie).
+ * Returns `{ reason, kickerRank, loseKickerRank, sameCategory, sameHand }` or null if `winScore` does not beat `loseScore`.
+ */
+export function describeTieBreak(winScore, loseScore) {
+  if (!winScore || !loseScore || compareScores(winScore, loseScore) <= 0) return null;
+  const sameCategory = winScore[0] === loseScore[0];
+  const sameHand = describeScore(winScore) === describeScore(loseScore);
+  if (!sameCategory) {
+    const wc = winScore[0] === CATEGORY.STRAIGHT_FLUSH && winScore[1] === 14 ? 'Royal Flush' : CAT_SHORT[winScore[0]];
+    return { reason: `${wc} beats ${CAT_SHORT[loseScore[0]]}`, kickerRank: null, loseKickerRank: null, sameCategory: false, sameHand: false };
+  }
+  let idx = 1;
+  while (idx < winScore.length && winScore[idx] === loseScore[idx]) idx++;
+  const w = winScore[idx], l = loseScore[idx];
+  switch (winScore[0]) {
+    case CATEGORY.TWO_PAIR:
+      if (idx === 1) return { reason: `Higher pair (${plural(w)} beat ${plural(l)})`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      if (idx === 2) return { reason: `Higher second pair (${plural(w)} beat ${plural(l)})`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      return { reason: `${RANK_NAME[w]} kicker beats ${RANK_NAME[l]}`, kickerRank: w, loseKickerRank: l, sameCategory: true, sameHand };
+    case CATEGORY.PAIR:
+      if (idx === 1) return { reason: `Higher pair (${plural(w)} beat ${plural(l)})`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      return { reason: `${RANK_NAME[w]} kicker beats ${RANK_NAME[l]}`, kickerRank: w, loseKickerRank: l, sameCategory: true, sameHand };
+    case CATEGORY.TRIPS:
+      if (idx === 1) return { reason: `Higher trips (${plural(w)} beat ${plural(l)})`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      return { reason: `${RANK_NAME[w]} kicker beats ${RANK_NAME[l]}`, kickerRank: w, loseKickerRank: l, sameCategory: true, sameHand };
+    case CATEGORY.QUADS:
+      if (idx === 1) return { reason: `Higher quads (${plural(w)} beat ${plural(l)})`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      return { reason: `${RANK_NAME[w]} kicker beats ${RANK_NAME[l]}`, kickerRank: w, loseKickerRank: l, sameCategory: true, sameHand };
+    case CATEGORY.FULL_HOUSE:
+      if (idx === 1) return { reason: `Higher trips (${plural(w)} beat ${plural(l)})`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      return { reason: `Higher pair (${plural(w)} beat ${plural(l)})`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+    case CATEGORY.FLUSH:
+      if (idx === 1) return { reason: `${RANK_NAME[w]}-high flush beats ${RANK_NAME[l]}-high`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      return { reason: `Higher flush card (${RANK_NAME[w]} beats ${RANK_NAME[l]})`, kickerRank: w, loseKickerRank: l, sameCategory: true, sameHand };
+    case CATEGORY.STRAIGHT:
+      return { reason: `${RANK_NAME[w]}-high straight beats ${RANK_NAME[l]}-high`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+    case CATEGORY.STRAIGHT_FLUSH:
+      return { reason: `${w === 14 ? 'Royal Flush' : `${RANK_NAME[w]}-high`} beats ${RANK_NAME[l]}-high`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+    default: // HIGH_CARD
+      if (idx === 1) return { reason: `${RANK_NAME[w]} high beats ${RANK_NAME[l]} high`, kickerRank: null, loseKickerRank: null, sameCategory: true, sameHand };
+      return { reason: `${RANK_NAME[w]} kicker beats ${RANK_NAME[l]}`, kickerRank: w, loseKickerRank: l, sameCategory: true, sameHand };
   }
 }

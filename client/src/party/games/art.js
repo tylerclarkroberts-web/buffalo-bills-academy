@@ -1,9 +1,9 @@
-// Shared illustrations for the newer Hoedown mini games: a Holstein, a rodeo grandstand, a top-down avatar, party
+// Shared illustrations for the newer Hoedown mini games: a Holstein, a top-down avatar, party
 // props (balloons, a cake, a paddle), a guitar, Holly, a juggernaut body for Connor, and a pink Vespa with a sidecar.
-// All vector canvas paths with gradients, drawn at device resolution by the Runner; nothing is a bitmap but the heads.
+// Characters come from the board's rider models, with canvas props layered on top.
 import { PAL, TAU, rng, roundRect, softShadow, tint, star, heart } from '../kit.js';
-import { P5, rays, halftone } from '../p5/style.js';
-import { drawAnimeHead } from '../p5/anime.js';
+import { P5 } from '../p5/style.js';
+import { drawRider, portrait } from '../retro/sprites.js';
 
 const INK = '#0b0b0d';
 const ln = (ctx, w) => { ctx.strokeStyle = INK; ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; };
@@ -68,42 +68,6 @@ export function cow(ctx, x, y, s, { patches, legs = 0, flip = false, buck = 0, h
   ctx.restore();
 }
 
-// ------------------------------------------------------------------ rodeo arena backdrop
-/** A grandstand with a crowd, bunting and arena lights, over a dusk sky; then a fenced dirt arena. Cached by caller. */
-export function arena(x, w, h, { seed = 5, horizon = 0.36 } = {}) {
-  // the house style: a red sky with ink rays, ink light towers with paper lamps, ink stands with a crowd of
-  // silhouettes picked out in paper and red, a dark floor with a red halftone wash, a white rail with ink posts
-  const r = rng(seed), hy = h * horizon;
-  x.fillStyle = P5.red; x.fillRect(0, 0, w, hy);
-  rays(x, w / 2, hy * 1.1, Math.max(w, h), { n: 22, a: 'rgba(0,0,0,.2)', b: 'rgba(0,0,0,0)' });
-  halftone(x, 0, 0, w, hy, { color: P5.red2, gap: 9, max: 2.6, min: 0, dir: 'up', alpha: 0.7 });
-  for (const lx of [w * 0.08, w * 0.92]) {
-    x.fillStyle = P5.ink; x.fillRect(lx - 3, hy * 0.18, 6, hy * 0.8); x.fillRect(lx - 18, hy * 0.11, 36, 16);
-    for (let i = 0; i < 4; i++) { x.fillStyle = P5.paper; x.beginPath(); x.arc(lx - 12 + i * 8, hy * 0.11 + 8, 3, 0, TAU); x.fill(); }
-    x.fillStyle = 'rgba(255,255,255,.12)'; x.beginPath(); x.moveTo(lx - 16, hy * 0.11 + 10); x.lineTo(lx + 16, hy * 0.11 + 10); x.lineTo(lx + (lx < w / 2 ? 120 : -60), hy); x.lineTo(lx + (lx < w / 2 ? 60 : -120), hy); x.closePath(); x.fill();
-  }
-  const sTop = hy * 0.42;
-  x.fillStyle = P5.ink; x.beginPath(); x.moveTo(0, hy); x.lineTo(0, sTop + 10); x.lineTo(w, sTop); x.lineTo(w, hy); x.fill();
-  x.fillStyle = P5.paper; x.beginPath(); x.moveTo(0, sTop + 10); x.lineTo(w, sTop); x.lineTo(w, sTop + 3); x.lineTo(0, sTop + 13); x.fill();
-  for (let row = 0; row < 5; row++) {
-    const ry = sTop + 18 + row * ((hy - sTop - 20) / 5);
-    for (let cx = 6 + (row % 2) * 7; cx < w; cx += 13 + r() * 4) {
-      const k = r(), col = k < 0.12 ? P5.red : k < 0.2 ? P5.paper : '#2a2a30';
-      x.fillStyle = col; roundRect(x, cx - 5, ry, 10, 10, 3); x.fill();
-      x.fillStyle = k < 0.2 ? '#3a3a42' : '#3a3a42'; x.beginPath(); x.arc(cx, ry - 2, 3.6, 0, TAU); x.fill();
-      if (r() < 0.5) { x.fillStyle = r() < 0.3 ? P5.red : '#2a2a30'; x.fillRect(cx - 1, ry - 14 - r() * 4, 2, 10); } // arms up
-    }
-  }
-  x.fillStyle = P5.ink2; x.fillRect(0, hy, w, h - hy);
-  halftone(x, 0, hy, w, h - hy, { color: P5.red, gap: 10, max: 2.2, min: 0, dir: 'down', alpha: 0.3 });
-  x.strokeStyle = 'rgba(255,255,255,.06)'; x.lineWidth = 1.5; for (let i = -6; i <= 6; i++) { x.beginPath(); x.moveTo(w / 2 + i * w * 0.04, hy); x.lineTo(w / 2 + i * w * 0.3, h); x.stroke(); }
-  const fy = hy + 4;
-  for (let px = 0; px <= w; px += 48) { x.fillStyle = P5.ink; x.fillRect(px - 4, fy - 9, 8, 42); x.fillStyle = P5.paper; x.fillRect(px - 2, fy - 7, 3, 38); }
-  for (const ry of [fy, fy + 14]) { x.fillStyle = P5.ink; x.fillRect(0, ry - 1.5, w, 9); x.fillStyle = P5.paper; x.fillRect(0, ry, w, 5); }
-  x.fillStyle = P5.red; x.fillRect(0, fy + 34, w, 3);
-  return hy;
-}
-
 // ------------------------------------------------------------------ top-down avatar (party games)
 /** An avatar seen from above at a slant: a shadow, a little body in the seat colour, arms, and the head on top. */
 export function chibi(ctx, head, x, y, s, color, { t = 0, moving = false, face = 1, paddle = false, swing = 0, crown = false, dizzy = 0, hit = 0 } = {}) {
@@ -111,23 +75,15 @@ export function chibi(ctx, head, x, y, s, color, { t = 0, moving = false, face =
   ctx.save(); ctx.translate(x, y);
   const bob = moving ? Math.abs(Math.sin(t * 14)) * s * 0.05 : 0, u = s / 100;
   ctx.translate(0, -bob); if (hit) ctx.rotate(Math.sin(hit * 40) * 0.15);
-  // legs
-  const step = moving ? Math.sin(t * 14) : 0;
-  ctx.fillStyle = '#22222a'; roundRect(ctx, -14 * u, -22 * u + step * 4 * u, 11 * u, 22 * u, 5 * u); ctx.fill(); roundRect(ctx, 3 * u, -22 * u - step * 4 * u, 11 * u, 22 * u, 5 * u); ctx.fill();
-  ctx.fillStyle = P5.ink; roundRect(ctx, -15 * u, -4 * u + step * 4 * u, 13 * u, 7 * u, 3 * u); ctx.fill(); roundRect(ctx, 2 * u, -4 * u - step * 4 * u, 13 * u, 7 * u, 3 * u); ctx.fill();
-  // body
-  ctx.fillStyle = color; roundRect(ctx, -21 * u, -58 * u, 42 * u, 40 * u, 14 * u); ctx.fill();
-  ctx.save(); roundRect(ctx, -21 * u, -58 * u, 42 * u, 40 * u, 14 * u); ctx.clip(); ctx.fillStyle = tint(color, -0.38); ctx.fillRect(6 * u, -60 * u, 20 * u, 44 * u); ctx.fillStyle = P5.red; ctx.beginPath(); ctx.moveTo(-9 * u, -58 * u); ctx.lineTo(9 * u, -58 * u); ctx.lineTo(0, -44 * u); ctx.closePath(); ctx.fill(); ctx.restore();
-  roundRect(ctx, -21 * u, -58 * u, 42 * u, 40 * u, 14 * u); ln(ctx, 2.4 * u); ctx.stroke();
-  // arms (one with a paddle)
-  ctx.fillStyle = tint(color, -0.1);
-  ctx.save(); ctx.translate(-20 * u, -50 * u); ctx.rotate(0.5 + step * 0.4); roundRect(ctx, -5 * u, 0, 10 * u, 24 * u, 5 * u); ctx.fill(); ctx.restore();
-  ctx.save(); ctx.translate(20 * u, -50 * u); ctx.rotate(-0.5 - step * 0.4 - swing * 2.2);
-  roundRect(ctx, -5 * u, 0, 10 * u, 24 * u, 5 * u); ctx.fill();
-  if (paddle) paddleArt(ctx, 0, 26 * u, 34 * u);
-  ctx.restore();
-  // head
-  const hw = 62 * u; if (head) ctx.drawImage(head, -hw / 2, -58 * u - hw * 1.0, hw, hw * 1.15);
+  drawRider(ctx, head, color, s * 1.18, moving ? t * 14 : 0, swing > 0 ? 'reach' : null);
+  if (paddle) {
+    ctx.save();
+    ctx.translate((swing > 0 ? 40 : 28) * u, (swing > 0 ? -48 : -23) * u);
+    ctx.rotate(-0.5 - swing * 2.2);
+    paddleArt(ctx, 0, 0, 34 * u);
+    ctx.restore();
+  }
+  const hw = 62 * u;
   if (crown) partyHat(ctx, 0, -58 * u - hw * 0.98, 24 * u, t);
   if (dizzy > 0) for (let i = 0; i < 3; i++) { const a = t * 6 + (i * TAU) / 3; ctx.fillStyle = PAL.gold; star(ctx, Math.cos(a) * 22 * u, -58 * u - hw * 0.9 + Math.sin(a) * 6 * u, 6 * u, 2.6 * u); ctx.fill(); }
   ctx.restore();
@@ -225,23 +181,15 @@ export function holly(ctx, x, y, s, { t = 0, mood = 'idle', look = 0, sway = 0 }
   const wave = mood === 'smile' || mood === 'swoon' ? Math.sin(t * 5) * 0.2 : 0;
   ctx.save(); ctx.translate(-9 * u, -66 * u); ctx.rotate(0.25 + wave); roundRect(ctx, -3 * u, 0, 6 * u, 24 * u, 3 * u); ctx.fill(); ctx.restore();
   ctx.save(); ctx.translate(9 * u, -66 * u); ctx.rotate(mood === 'swoon' ? -2.4 : mood === 'bored' ? -0.9 : -0.25); roundRect(ctx, -3 * u, 0, 6 * u, 24 * u, 3 * u); ctx.fill(); ctx.restore();
-  // head: her anime head (long auburn hair, green eyes, a white hat), the mood drawn over the eyes
+  // The cowgirl's white hat and long auburn hair, with her mood over the eyes.
   ctx.save(); ctx.translate(0, -80 * u); ctx.rotate(look * 0.12);
-  const S = 46 * u, hd = hollyHead(); ctx.drawImage(hd, -S / 2, -S * 0.62, S, S * 1.15);
-  const k = S / 100, ey = -S * 0.62 + 59.5 * k, exs = [(50 + (40 - 50) * 0.96) * k - S / 2, (50 + (60 - 50) * 0.96) * k - S / 2];
+  const S = 52 * u, hd = portrait({ cast: 'holly', color: P5.red }, 'head'); ctx.drawImage(hd, -S / 2, -S * 0.48, S, S * 0.9);
+  const k = S / 100, ey = 5 * k, exs = [-11 * k, 11 * k];
   if (mood === 'swoon') { ctx.fillStyle = P5.red; ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.2 * u; for (const ex of exs) { heart(ctx, ex, ey, 9 * k); ctx.fill(); ctx.stroke(); } }
   else if (mood === 'bored' || mood === 'leaving') { ctx.fillStyle = '#f5cba6'; ctx.strokeStyle = P5.ink; ctx.lineWidth = 2.2 * k; for (const ex of exs) { ctx.fillRect(ex - 8 * k, ey - 7 * k, 16 * k, 7.5 * k); ctx.beginPath(); ctx.moveTo(ex - 8 * k, ey + 0.5 * k); ctx.lineTo(ex + 8 * k, ey + 0.5 * k); ctx.stroke(); } }
   ctx.restore();
   ctx.restore();
 }
-let hollyCanvas = null;
-function hollyHead() {
-  if (hollyCanvas) return hollyCanvas;
-  const S = 320; hollyCanvas = document.createElement('canvas'); hollyCanvas.width = S; hollyCanvas.height = Math.round(S * 1.15);
-  drawAnimeHead(hollyCanvas.getContext('2d'), { skin: '#f5cba6', hair: '#b4482a', shirt: '#ffffff', style: 'long', beard: false, brows: 0, wide: 0.96, hat: '#f5efe2', eye: '#2f6a3c', smirk: 1, key: 'holly' }, S, { collar: false });
-  return hollyCanvas;
-}
-
 // ------------------------------------------------------------------ Connor the juggernaut
 /** Connor as a giant: shoulder pads, a #1 KEETCH jersey, tree-trunk arms, his own head (hat on) on top. (x, y) = feet. */
 export function juggernaut(ctx, head, x, y, s, { t = 0, flinch = 0, charge = 0, face = -1, hp = 1, ball = false, swat = 0 } = {}) {
@@ -255,8 +203,10 @@ export function juggernaut(ctx, head, x, y, s, { t = 0, flinch = 0, charge = 0, 
   // torso: a huge jersey
   ctx.fillStyle = '#1c1c21'; ctx.beginPath(); ctx.moveTo(-30 * u, -38 * u); ctx.lineTo(30 * u, -38 * u); ctx.lineTo(40 * u, -86 * u); ctx.lineTo(-40 * u, -86 * u); ctx.closePath(); ctx.fill(); ln(ctx, 2 * u); ctx.stroke();
   ctx.fillStyle = P5.red; ctx.fillRect(-30 * u, -46 * u, 60 * u, 5 * u); ctx.strokeStyle = P5.paper; ctx.lineWidth = 2.5 * u; ctx.beginPath(); ctx.moveTo(-30 * u, -38 * u); ctx.lineTo(30 * u, -38 * u); ctx.lineTo(40 * u, -86 * u); ctx.lineTo(-40 * u, -86 * u); ctx.closePath(); ctx.stroke();
+  ctx.save(); if (face < 0) ctx.scale(-1, 1); // keep the jersey readable when he turns
   ctx.font = `${Math.round(22 * u)}px Anton, Impact, sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = P5.red; ctx.fillText('1', 1.5 * u, -50.5 * u); ctx.fillStyle = P5.paper; ctx.fillText('1', 0, -52 * u);
   ctx.font = `${Math.round(7 * u)}px Anton, Impact, sans-serif`; ctx.fillText('KEETCH', 0, -76 * u);
+  ctx.restore();
   // shoulder pads
   for (const sx of [-1, 1]) { ctx.fillStyle = sx < 0 ? P5.red : P5.red2; ctx.beginPath(); ctx.ellipse(sx * 34 * u, -88 * u, 18 * u, 11 * u, sx * 0.2, 0, TAU); ctx.fill(); ln(ctx, 1.8 * u); ctx.stroke(); }
   // arms
@@ -275,7 +225,7 @@ export function juggernaut(ctx, head, x, y, s, { t = 0, flinch = 0, charge = 0, 
     ctx.fillStyle = '#f0b98e'; ctx.beginPath(); ctx.arc(bx + R * 0.8, by + R * 0.45, 7 * u, 0, TAU); ctx.fill(); ctx.strokeStyle = P5.ink; ctx.lineWidth = 1.6 * u; ctx.stroke();
   }
   // head
-  const hw = 46 * u; if (head) ctx.drawImage(head, -hw / 2, -92 * u - hw * 1.05, hw, hw * 1.15);
+  const hw = 46 * u; if (head) ctx.drawImage(head, -hw / 2, -86 * u - hw * 0.8, hw, hw * 0.9);
   // steam when he's charging
   if (charge) { ctx.fillStyle = 'rgba(255,255,255,.6)'; for (let i = 0; i < 3; i++) { const k = (t * 3 + i / 3) % 1; ctx.beginPath(); ctx.arc((14 + k * 16) * u, -120 * u - k * 14 * u, (3 + k * 5) * u, 0, TAU); ctx.fill(); } }
   ctx.restore();
@@ -297,7 +247,7 @@ export function vespa(ctx, me, buddy, x, y, s, { lean = 0, drift = 0, t = 0, bra
     const hw = 34 * u; ctx.save(); ctx.translate(58 * u, -44 * u); ctx.rotate(sideLean * 0.34);
     ctx.fillStyle = '#2b2b33'; roundRect(ctx, -15 * u, -22 * u, 30 * u, 26 * u, 10 * u); ctx.fill(); ln(ctx, 1.4 * u); ctx.stroke();
     if (you === 'sidecar') { ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 2.5 * u; ctx.setLineDash([5 * u, 4 * u]); ctx.beginPath(); ctx.ellipse(0, -hw * 0.95, hw * 0.78, hw * 0.88, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
-    ctx.drawImage(buddy, -hw / 2, -22 * u - hw * 1.05, hw, hw * 1.15); ctx.restore();
+    ctx.drawImage(portrait(buddy.rider, 'rear'), -hw / 2, -22 * u - hw * 0.75, hw, hw * 0.9); ctx.restore();
   }
   // rear wheel and mudguard
   ctx.fillStyle = '#141418'; roundRect(ctx, -8 * u, -22 * u, 16 * u, 24 * u, 6 * u); ctx.fill();
@@ -315,6 +265,6 @@ export function vespa(ctx, me, buddy, x, y, s, { lean = 0, drift = 0, t = 0, bra
   ctx.fillStyle = tint(me.color, -0.15); for (const sx of [-1, 1]) { ctx.save(); ctx.translate(sx * 14 * u, -82 * u); ctx.rotate(sx * -0.9); roundRect(ctx, -4 * u, 0, 8 * u, 24 * u, 4 * u); ctx.fill(); ctx.restore(); }
   ctx.strokeStyle = chrome(-70 * u, -64 * u); ctx.lineWidth = 3 * u; ctx.beginPath(); ctx.moveTo(-30 * u, -66 * u); ctx.lineTo(30 * u, -66 * u); ctx.stroke(); // handlebar
   for (const sx of [-1, 1]) { ctx.fillStyle = '#e9e2d0'; ctx.beginPath(); ctx.ellipse(sx * 34 * u, -70 * u, 5 * u, 3.5 * u, 0, 0, TAU); ctx.fill(); ln(ctx, 1 * u); ctx.stroke(); } // mirrors
-  if (me.head) { const hw = 40 * u; ctx.drawImage(me.head, -hw / 2, -86 * u - hw * 1.08, hw, hw * 1.15); }
+  if (me.head) { const hw = 40 * u; ctx.drawImage(portrait(me.head.rider, 'rear'), -hw / 2, -86 * u - hw * 0.75, hw, hw * 0.9); }
   ctx.restore();
 }

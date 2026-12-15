@@ -7,13 +7,14 @@ import { refreshTurns } from '../turns/useTurns.js';
 import { MG } from '../../../server/party/minigames.js';
 import { ITEMS } from '../../../server/party/rules.js';
 import { Board, SPACES, RIDES, DETOUR } from './Board.jsx';
-import { castTable } from './p5/art.js';
+import { Gulch } from './retro/menu.jsx';
 import { Runner } from './Runner.jsx';
 import { Head, BugPic, Mute, Wordmark, GameArt } from './bits.jsx';
 import { Dice, EventCard, Wheel, Banner, Intro, MgIntro, MgResults, Finale, BuckleParty, Sheet } from './Overlays.jsx';
 import { ITEM_ICON, MODE_LABEL, money, left, ordinal, FORK_LABEL } from './copy.js';
 import { sfx, buzz, SEAT_COLORS } from './kit.js';
 import { calhounSrc } from './p5/calhoun.js';
+import { copyLink, partyUrl } from './inviteCopy.js';
 import { TurnCutIn, Wipe } from './p5/Flourish.jsx';
 
 export const HATS = ['#6b4426', '#2b2b33', '#c9b28a', '#7a2f2a'];
@@ -22,13 +23,15 @@ const truthOf = (g) => ({ pos: g.players.map((p) => p.pos), nug: g.players.map((
 const clone = (d) => ({ pos: [...d.pos], nug: [...d.nug], buc: [...d.buc], items: d.items.map((x) => [...x]), bk: d.bk, traps: { ...d.traps }, gates: { bridge: true, ...d.gates }, at: d.at ? { ...d.at } : undefined });
 /** A fork option's name: which route it starts (the landing's east option is the detour over the ford). */
 const forkName = (to) => (to === DETOUR ? 'East ford' : FORK_LABEL[SPACES[to].route] || 'Main trail');
+const BAD_LINK = "This party link isn't valid.";
+const homeOf = (me) => (me?.party ? '/party' : '/'); // invited guests have no GFR Party front page
 const SEEN = (code, id) => `hoedown.seen.${code}.${id}`;
 
 export default function Table({ code, me }) {
   const [v, setV] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const skew = useRef(0);
   const take = useCallback((x) => { if (!x || !x.code) return; skew.current = x.now - Date.now(); setV(x); }, []);
-  const load = useCallback(() => api('GET', `/party/tables/${code}`).then(take).catch((e) => setErr(e.message)), [code, take]);
+  const load = useCallback(() => api('GET', `/party/tables/${code}`).then(take).catch((e) => setErr(e.status === 404 ? BAD_LINK : e.message)), [code, take]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     const iv = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 4000);
@@ -38,28 +41,32 @@ export default function Table({ code, me }) {
     setBusy(true); setErr('');
     try { const x = await api('POST', `/party/tables/${code}/${path}`, body); if (x?.code) take(x); else await load(); refreshTurns(); return x; } catch (e) { setErr(e.message); sfx.bad(); return null; } finally { setBusy(false); }
   }, [code, take, load]);
-  if (!v) return <div className="hd hd-paper"><div className="hd-center">{err ? <><p className="hd-err">{err}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back</button></> : <Wordmark />}</div></div>;
-  const seated = v.seats.map((s, i) => ({ ...s, hat: HATS[i], color: SEAT_COLORS[i] })); const casts = castTable(seated);
-  const people = seated.map((p, i) => ({ ...p, cast: casts[i] }));
+  if (!v && err === BAD_LINK) return <Ended title={BAD_LINK} line="It may have been mistyped, or that party is long gone. Ask the host to send the link again." home={homeOf(me)} />;
+  if (!v) return <div className="hd hd-paper"><div className="hd-center">{err ? <><p className="hd-err">{err}</p><button className="hd-btn hd-primary" onClick={() => navigate(homeOf(me))}>Back</button></> : <Wordmark />}</div></div>;
+  const people = v.seats.map((s, i) => ({ ...s, hat: HATS[i], color: SEAT_COLORS[i] }));
   const ctx = { v, me, people, act, busy, err, setErr, skew, load };
   if (v.status === 'lobby') return <Lobby {...ctx} />;
-  if (v.status === 'cancelled') return <Ended title="Called off" line="Everyone's buy-in went back to their bank." />;
+  if (v.status === 'cancelled') return <Ended title="Called off" line="Everyone's buy-in went back to their bank." home={homeOf(me)} />;
   return <Game {...ctx} />;
 }
 
-function Ended({ title, line }) {
-  return <div className="hd hd-paper"><div className="hd-center hd-ended"><p className="hd-kicker">THE GFR Party</p><h2>{title}</h2><p>{line}</p><button className="hd-btn hd-primary" onClick={() => navigate('/party')}>Back to THE GFR Party</button></div></div>;
+function Ended({ title, line, home = '/party' }) {
+  return <div className="hd hd-paper"><div className="hd-center hd-ended"><p className="hd-kicker">THE GFR Party</p><h2>{title}</h2><p>{line}</p><button className="hd-btn hd-primary" onClick={() => navigate(home)}>{home === '/party' ? 'Back to THE GFR Party' : 'Back to the lobby'}</button></div></div>;
 }
 
 // ------------------------------------------------------------------ lobby
 function Lobby({ v, me, people, act, busy, err }) {
-  const mine = v.me >= 0, url = `${window.location.origin}/party/${v.code}`;
-  const [copied, setCopied] = useState(false);
+  const mine = v.me >= 0, url = partyUrl(v.code);
+  const [copied, setCopied] = useState(null); // 'copied' | 'shared' | null
+  const [manual, setManual] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const humans = v.seats.filter((s) => !s.bot).length;
   const canStart = v.isHost && v.seats.length >= 2 && (!v.settings.buyIn || humans >= 2);
   return (
     <div className="hd hd-paper" data-test="hd-lobby">
-      <div className="hd-top"><button className="hd-link" onClick={() => navigate('/party')}>← GFR Party</button><Mute /></div>
+      <Gulch />
+      <div className="hd-top"><button className="hd-link" onClick={() => navigate(homeOf(me))}>{me.party ? '← GFR Party' : '← Lobby'}</button><Mute /></div>
       <header className="hd-lobby-head">
         <p className="hd-kicker">Lobby · {v.code}</p>
         <h2 className="hd-title">{v.name}</h2>
@@ -85,12 +92,18 @@ function Lobby({ v, me, people, act, busy, err }) {
       {v.settings.buyIn > 0 && <div className="hd-pot"><span className="hd-pot-label">Pot</span><b>{money(v.pot)}</b><small>{v.shares.map((x, i) => `${ordinal(i + 1)} ${Math.round(x * 100)}%`).join(' · ')}</small></div>}
       <div className="hd-lobby-actions">
         {!mine && <button className="hd-btn hd-primary hd-wide" disabled={busy || (v.settings.buyIn > (v.bankroll ?? 0))} onClick={() => act('join').then((x) => x && sfx.coin())} data-test="hd-join">{v.settings.buyIn ? `Join · ${money(v.settings.buyIn)} buy-in` : 'Join'}</button>}
-        {mine && <button className="hd-btn hd-wide hd-invite" onClick={async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* no clipboard */ } }}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
+        {mine && <button className="hd-btn hd-wide hd-invite" data-test="hd-invite" onClick={() => { copyLink(url).then((r) => { setManual(r === 'manual'); if (r === 'manual') return; setCopied(r); clearTimeout(timer.current); timer.current = setTimeout(() => setCopied(null), 2000); }); }}>{copied === 'copied' ? 'Copied!' : copied === 'shared' ? 'Shared' : 'Copy invite link'}</button>}
+        {mine && manual && (
+          <div className="hd-invite-manual" data-test="hd-invite-manual">
+            <p className="hd-fine">Couldn't copy it for you. Press and hold the link to copy it.</p>
+            <input readOnly value={url} aria-label="Invite link" onFocus={(e) => e.target.select()} onClick={(e) => e.target.select()} />
+          </div>
+        )}
         {v.isHost && <div className="hd-row hd-cpu-row"><button className="hd-btn hd-ghost" disabled={busy || !v.seats.some((s) => s.bot)} onClick={() => act('cpu', { add: false })}>− CPU</button><button className="hd-btn hd-ghost" disabled={busy || v.seats.length >= 4} onClick={() => act('cpu', { add: true })} data-test="hd-add-cpu">+ CPU</button></div>}
         {v.isHost && <button className="hd-btn hd-primary hd-wide" disabled={busy || !canStart} onClick={() => act('start').then((x) => x && sfx.fanfare())} data-test="hd-start">{v.seats.length < 2 ? 'Needs one more seat' : v.settings.buyIn && humans < 2 ? 'A buy-in needs two people' : 'Start the party'}</button>}
         {mine && !v.isHost && <p className="hd-fine hd-center-text">Waiting on the host to start.</p>}
         {err && <p className="hd-err">{err}</p>}
-        {mine && <button className="hd-link hd-leave" onClick={() => act(v.isHost ? 'cancel' : 'leave').then(() => navigate('/party'))}>{v.isHost ? 'Call it off' : 'Leave'}{v.settings.buyIn ? ' (buy-in comes back)' : ''}</button>}
+        {mine && <button className="hd-link hd-leave" onClick={() => act(v.isHost ? 'cancel' : 'leave').then(() => navigate(homeOf(me)))}>{v.isHost ? 'Call it off' : 'Leave'}{v.settings.buyIn ? ' (buy-in comes back)' : ''}</button>}
       </div>
     </div>
   );
@@ -192,7 +205,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         return;
       case 'step':
         d.pos[ev.seat] = ev.to; put(d); hop(ev.seat); setActor(ev.seat);
-        if (!quick) { sfx.step(); setFx((f) => (f?.t === 'dice-mini' ? { ...f, total: ev.left } : f)); }
+        if (!quick) { sfx.hop(ev.left); setFx((f) => (f?.t === 'dice-mini' ? { ...f, total: ev.left } : f)); }
         await wait(ms(260)); return;
       case 'fork-pick': setActor(ev.seat); await wait(ms(150)); return;
       case 'gate-shut': if (!quick) { setFx({ t: 'banner', title: 'Bridge flooded', sub: `${name(ev.seat)} takes the east ford`, small: true }); await wait(1000); setFx((f) => (f?.t === 'banner' ? null : f)); } return;
@@ -285,7 +298,11 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   // ---- what you can do right now
   const idle = !playing && disp;
   const turnSeat = g.turnSeat, myTurn = g.phase === 'turn' && turnSeat === mySeat && mySeat >= 0;
-  const pend = g.pending && g.pending.seat === mySeat ? g.pending : null;
+  const pending = g.pending?.seat === mySeat ? g.pending : null;
+  // The dock and keyboard order follow the left and right signs on the trail.
+  const pend = pending?.kind === 'fork'
+    ? { ...pending, options: [...pending.options].sort((a, b) => SPACES[a].x - SPACES[b].x) }
+    : pending;
   const deadlineLeft = v.deadline ? v.deadline - now : null;
   const [sheet, setSheet] = useState(null); // 'items' | 'menu' | 'loaded' | 'lasso'
   const [run, setRun] = useState(null); // an active mini game run {seed, id, n}
@@ -329,7 +346,10 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   // IT'S YOUR TURN! — once per turn, when the board hands you the dice
   const cutKey = myTurn && idle && !pend && !done ? `${g.round}:${turnSeat}` : null;
   const [cut, setCut] = useState(null), seenCut = useRef('');
-  useEffect(() => { if (cutKey && seenCut.current !== cutKey) { seenCut.current = cutKey; setCut(cutKey); } }, [cutKey]);
+  useEffect(() => {
+    if (cutKey && seenCut.current !== cutKey) { seenCut.current = cutKey; setCut(cutKey); sfx.yourTurn(); }
+    if (!cutKey) setCut(null);
+  }, [cutKey]);
 
   if (run) {
     const meP = { id: me.id, name: me.name, avatar: people[mySeat]?.avatar || me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
@@ -347,17 +367,17 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   return (
     <div className="hd hd-paper hd-playscreen" data-test="hd-game">
       <div className="hd-gamebar">
-        <button className="hd-link" onClick={() => navigate('/party')} aria-label="Back">←</button>
+        <button className="hd-link" onClick={() => navigate(homeOf(me))} aria-label="Back">←</button>
         <div className="hd-round"><b>Round {Math.min(g.round, g.rounds)}</b><span>/{g.rounds}</span>{g.lastCall && !done && <i className="hd-hot">Last call</i>}</div>
         <Countdown v={v} g={g} people={people} mySeat={mySeat} left={deadlineLeft} done={done} />
-        <button className={`hd-iconbtn ${overview ? 'on' : ''}`} onClick={() => setOverview(!overview)} aria-label="Whole map" data-test="hd-overview">⌖</button>
+        <button className={`hd-iconbtn ${overview ? 'on' : ''}`} onClick={() => { sfx.tap(); setOverview(!overview); }} aria-label={overview ? 'Follow player' : 'Whole map'} data-test="hd-overview">{overview ? 'Follow' : 'Map'}</button>
         <Mute />
       </div>
       <div className="hd-stagewrap">
         <Board disp={show} people={people} focus={focus} overview={overview} activeSeat={playing ? actor : turnSeat} hops={hops} bumps={bumps}
-          highlight={null}>
-          {idle && pend?.kind === 'fork' && pend.options.map((to, i) => (
-            <button key={to} className="hd-forkarrow" style={{ transform: `translate(${SPACES[to].x}px, ${SPACES[to].y}px)` }} onClick={() => { sfx.tap(); act('decide', { choice: to }); }} disabled={busy} data-test="hd-fork">
+          roll={fx?.t === 'dice' && fx.rolling ? fx.seat : null}>
+          {idle && !overview && pend?.kind === 'fork' && pend.options.map((to) => (
+            <button key={to} className="hd-forkarrow" data-route={SPACES[to].route} data-anchor={to} style={{ transform: `translate(${SPACES[to].x}px, ${SPACES[to].y}px)` }} onClick={() => { sfx.tap(); act('decide', { choice: to }); }} disabled={busy} data-test="hd-fork">
               <span>{forkName(to)}</span>
             </button>
           ))}
@@ -370,7 +390,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         {fx?.t === 'card' && <EventCard ev={fx.ev} who={fx.who} people={people} />}
         {fx?.t === 'wheel' && <Wheel {...fx} />}
         {fx?.t === 'buckle' && <BuckleParty person={people[fx.seat]} />}
-        {fx?.t === 'mgintro' && <MgIntro id={fx.id} mode={fx.mode} teams={fx.teams} people={people} cast={v.cast} />}
+        {fx?.t === 'mgintro' && <MgIntro id={fx.id} mode={fx.mode} teams={fx.teams} people={people} boss={v.boss} />}
         {fx?.t === 'mgresult' && <MgResults r={fx.r} people={people} mySeat={mySeat} bet={fx.bet} boss={v.boss} onNext={() => waitTap.current?.()} />}
         {playing && fx?.t !== 'mgresult' && <button className="hd-skip" onClick={skip} data-test="hd-skip">Skip ▸▸</button>}
       </div>
@@ -451,10 +471,10 @@ function Controls({ v, g, people, mySeat, myTurn, pend, busy, act, disp, setShee
         {sheet === 'loaded' && <div className="hd-bag"><p className="hd-dock-ask">Loaded Die: pick your roll</p><div className="hd-pips">{[1, 2, 3, 4, 5, 6].map((n) => <button key={n} className={loadedN === n ? 'on' : ''} onClick={() => setLoadedN(n)}>{n}</button>)}</div><button className="hd-btn hd-primary hd-wide" onClick={() => { act('item', { item: 'loaded', arg: loadedN }); setSheet(null); }}>Load it</button></div>}
         {sheet === 'lasso' && <div className="hd-bag"><p className="hd-dock-ask">Lasso: swap places with</p><div className="hd-row hd-wrap">{people.map((p, i) => i !== mySeat && <button key={i} className="hd-btn" onClick={() => { act('item', { item: 'lasso', arg: i }); setSheet(null); }}><Head person={p} size={22} hat={p.hat} /> {p.name.split(' ')[0]}</button>)}</div></div>}
         <div className="hd-dock-main">
-          <button className="hd-bagbtn" onClick={() => setSheet(sheet ? null : 'items')} disabled={!!used} data-test="hd-items">
+          <button className="hd-bagbtn" aria-label={`Items (${me.items.length})`} aria-expanded={!!sheet} onClick={() => { sfx.tap(); setSheet(sheet ? null : 'items'); }} disabled={!!used} data-test="hd-items">
             <span>🎒</span><b>{me.items.length}</b>
           </button>
-          <button className="hd-roll" disabled={busy} onClick={() => { sfx.dice(); buzz(15); setSheet(null); act('roll'); }} data-test="hd-roll">
+          <button className="hd-roll" disabled={busy} onClick={() => { sfx.jump(); buzz(15); setSheet(null); act('roll'); }} data-test="hd-roll">
             <span className="hd-roll-die"><i /><i /><i /><i /><i /></span>
             <span><b>Roll</b><small>{used === 'dice2' ? 'two dice' : used === 'loaded' ? `loaded: ${g.turn.fixed}` : used ? ITEMS[used].name : 'one die'}</small></span>
           </button>
@@ -500,7 +520,7 @@ function MgDock({ v, g, people, mySeat, busy, act, startRun, live, skew }) {
   const betsOn = v.settings.bets && humans >= 2 && mySeat >= 0;
   const picks = mg.picks || mg.teams.map((t) => ({ seats: t, label: t.map((s) => people[s].name.split(' ')[0]).join(' & ') }));
   const label = (i) => mg.mode === 'ffa' ? String(picks[i]?.label || '').split(' ')[0] : picks[i]?.label || '';
-  const bossP = mg.connor != null ? people[mg.connor] : (mg.boss || v.boss) ? { ...(mg.boss || v.boss), name: 'Connor', hat: '#1d130c', cast: 'connor' } : null;
+  const bossP = mg.connor != null ? people[mg.connor] : (mg.boss || v.boss) ? { ...(mg.boss || v.boss), name: 'Connor', hat: '#1d130c' } : null;
   const pickHeads = (pk) => pk.boss && bossP ? [<Head key="boss" person={bossP} size={26} hat="#1d130c" />] : pk.seats.map((s) => <Head key={s} person={people[s]} size={26} hat={people[s].hat} />);
   const waiting = people.map((p, i) => ({ p, i })).filter(({ p, i }) => !p.left && !mg.played.includes(i));
   return (

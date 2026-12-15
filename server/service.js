@@ -8,6 +8,7 @@ import { BotDriver } from './bots/driver.js';
 import { lookOf } from './shop.js';
 import { checkUsername, normUsername } from './passwords.js';
 import { attachSeatBugs } from './tableBug.js';
+import { tourneyInfo } from './tourney.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I to avoid typos
 const HOUR = 3600e3;
@@ -207,6 +208,7 @@ export class PokerService {
       }
     }
     const v = { ...G.viewFor(t, player?.id ?? null, this.now()), visibility: t.visibility === 'public' ? 'public' : 'private', econ: !!t.econ, avatars };
+    if (t.tourney) { v.tourney = tourneyInfo(t); if (v.tourney) { v.name = v.tourney.name; const win = player && this.tourneyChamps?.winCard(t, player.id); if (win) v.tourney.win = win; } }
     if (t.bots) { v.bots = { count: t.bots.count, friends: t.bots.friends }; for (const st of v.seats) if (st && t.seats[st.seat]?.bot) st.bot = true; }
     if (v.fightOffer) v.fightOffer.stake = G.fightStake(this.ctx().bankrollOf(player.id), t.settings.bigBlind);
     if (v.fight && this.avatars && !(v.fight.playerId in avatars) && this.store.players[v.fight.playerId]) avatars[v.fight.playerId] = this.avatars.info(this.store.players[v.fight.playerId]);
@@ -222,7 +224,7 @@ export class PokerService {
       .map((t) => {
         const seat = t.seats.findIndex((s) => s && s.playerId === player.id);
         return {
-          code: t.code, name: t.name, status: t.status, visibility: t.visibility === 'public' ? 'public' : 'private', players: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
+          code: t.code, name: tourneyInfo(t)?.name || t.name, status: t.status, visibility: t.visibility === 'public' ? 'public' : 'private', players: t.seats.filter(Boolean).length, maxPlayers: t.settings.maxPlayers,
           seated: seat >= 0, myTurn: holdemMyTurn(t, player.id, seat), deadline: t.hand && t.hand.toAct === seat && seat >= 0 ? t.hand.deadline : null,
           turn: G.turnSummary(t, player.id),
           handNumber: t.handNumber, isHost: t.hostId === player.id, createdAt: t.createdAt, bots: !!t.bots,
@@ -235,7 +237,7 @@ export class PokerService {
 
   publicTables(player) {
     return this.store.allTables()
-      .filter((t) => t.visibility === 'public' && !t.bots && t.status !== 'closed'
+      .filter((t) => t.visibility === 'public' && !t.bots && !t.tourney && t.status !== 'closed' // tourney tables have their own lobby
         && (t.status !== 'lobby' || this.getPlayer(t.hostId))
         && t.seats.some((s) => !s) && !t.seats.some((s) => s?.playerId === player.id))
       .map((t) => ({
@@ -261,6 +263,7 @@ export class PokerService {
     this.settleEconomy(draft);
     this.store.saveTable(draft);
     this.recordHands(current, draft);
+    if (draft.tourney && draft.sweep && draft.sweep.id !== current.sweep?.id && this.onTourneySweep) { try { this.onTourneySweep(draft); } catch (e) { console.error('onTourneySweep:', e.message); } } // a new clean sweep at a tourney table: the champion's cup
     this.notify(draft.code);
     this.reschedule();
     this.bots?.kick(draft.code);
@@ -517,7 +520,8 @@ export class PokerService {
       if (t.log.length <= SLIM_LOG && !t.log.some((e) => e.frame || e.ev)) continue; // already slim
       if (this.now() - (t.log.at(-1)?.t ?? t.createdAt ?? 0) < SLIM_AFTER_MS) continue; // the closing line is the last one
       const log = t.log.slice(-SLIM_LOG).map((e) => ({ t: e.t, hand: e.hand, seq: e.seq, text: e.text }));
-      this.store.saveTable({ ...t, log });
+      const { ownHoles, ...rest } = t;
+      this.store.saveTable({ ...rest, log });
       n++;
     }
     return n;

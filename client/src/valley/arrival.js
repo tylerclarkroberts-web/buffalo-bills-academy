@@ -1,7 +1,9 @@
 // A local shot of the real lift, then a view north over the active camp.
 // Use the traveler's own rigs without moving a collider or manufacturing a catch.
+import { tram } from './timeMachine.js';
 import * as T from 'three';
 import { makeBug, makeMiner } from './figures.js';
+import { minerPortrait } from './minerFace.js';
 import { refine } from './models.js';
 import { disposeTree } from './facets.js';
 import { height } from '../../../server/valley/land.js';
@@ -18,7 +20,20 @@ const returnAt = 6.72;
 export const duration = 8.45;
 const rail = height(0, 13) + 0.08;
 
-export function arrivalFrame(t, still) {
+export const crossing = 3.65;
+export const rideDuration = 5.35;
+export function arrivalFrame(t, still, ride = false) {
+  if (ride) {
+    const u = clamp(t / crossing);
+    // Ease off the brake, then coast through the split without stopping.
+    const distance = 115 * (u < .26 ? u*u / .52 : u - .13) / .87;
+    const blend = ease((t - crossing - 1.13) / .57);
+    return {
+      ride, distance, t, blend, title: 0,
+      shot: t < crossing ? 'tunnel' : blend < 1 ? 'lift' : 'camp',
+      shade: Math.max(1 - ease(t/.24), 1 - ease(Math.abs(t - crossing)/.24), ease((blend - .5) * 2)),
+    };
+  }
   const shot = t < vista ? 'lift' : t < returnAt ? 'valley' : 'camp';
   const title = ease((t - 4.14) / 0.57) * ease((6.69 - t) / 0.55);
   const shade = 1 - ease(t / 0.42);
@@ -41,12 +56,12 @@ export function landing(t, pet = false) {
   return { x, y, z, brace, crouch, look, scale: ease(u * 4) };
 }
 
-export function makeArrival(scene, me, models = {}) {
+export function makeArrival(scene, me, models = {}, fieldPortrait) {
   const stage = new T.Group(),
     opening = new T.Group();
   scene.add(stage);
   stage.add(opening);
-  const miner = makeMiner(me.id, models.miner),
+  const miner = makeMiner(me.id, models.miner, me.colors, fieldPortrait ?? minerPortrait(me)),
     pet = makeBug(me.partner, false, models.bugs);
   const visitor = (i) => makeBug({ id: 'pass-' + i, species: 'kalligramma' }, true, models.bugs);
   const visitors = [0, 1, 2].map((i) => {
@@ -110,9 +125,11 @@ export function makeArrival(scene, me, models = {}) {
     marks.count = n;
     if (n) marks.instanceMatrix.needsUpdate = marks.instanceColor.needsUpdate = true;
   }
+  let carriage;
   function draw(frame, camera, center, glow, dt, still) {
     const { shot, t, blend } = frame;
-    if (models.miner && !miner.mesh.geometry.index) refine(miner, makeMiner(me.id, models.miner));
+    if (models.miner && !miner.mesh.geometry.index)
+      refine(miner, makeMiner(me.id, models.miner, me.colors, miner.portrait));
     if (models.bugs && !pet.mesh.geometry.index) refine(pet, makeBug(me.partner, false, models.bugs));
     if (models.bugs) {
       const i = visitors.findIndex((v) => !v.mesh.geometry.index);
@@ -120,7 +137,33 @@ export function makeArrival(scene, me, models = {}) {
     }
     opening.visible = shot === 'lift';
     for (const v of visitors) v.mesh.visible = shot === 'valley';
-    if (opening.visible) {
+    if (frame.ride && opening.visible) {
+      carriage ??= tram(opening);
+      const { cart, body, roll } = carriage;
+      const u = clamp((t - crossing) / 1.28);
+      const travel = 9 * (1 - (1-u)**3);
+      cart.position.set(0, rail, 18 - travel);
+      roll(frame.distance + travel, 1 - u);
+      body.rotation.x -= Math.sin(u * Math.PI) * .055;
+      miner.pose(t, dt, 0, me, false);
+      miner.land(.3, .82, .3);
+      miner.mesh.rotation.y = PI;
+      miner.mesh.position.set(-.47, .61, .14);
+      pet.pose(t, dt, 0, me.partner, false);
+      pet.mesh.rotation.y = PI + .32;
+      // Seat even the largest partner inside the side rails.
+      pet.mesh.scale.setScalar(Math.min(cast[1].size, .58 / Math.max(.5, pet.radius) * cast[1].size));
+      pet.mesh.position.set(.47, 1.2, .12);
+      if (miner.mesh.parent !== body) body.add(miner.mesh, pet.mesh);
+      for (const { shadow } of cast) shadow.visible = false;
+      for (const wave of waves) wave.visible = false;
+      marks.visible = false;
+      const boom = 5.5 + 2.2 * Math.max(0, 1 / camera.aspect - 1);
+      camera.position.set(1.14 + 1.7*u, rail + 2.06 + 1.25*u, cart.position.z - boom);
+      center.set(0, rail + 2.64 - .94*u, cart.position.z);
+      glow.position.set(0, rail + 3.1, 16.4);
+      glow.intensity = 26 + 98*(1-u);
+    } else if (opening.visible) {
       const pull = ease(t / 1.61);
       const portrait = max(0, 1 / camera.aspect - 1);
       camera.position.set(1.7 - 2.74 * ease(t / vista), 3.21 - pull * 0.66, 11.9 - 4.16 * pull - 1.73 * portrait);
@@ -177,5 +220,12 @@ export function makeArrival(scene, me, models = {}) {
       center.y += 0.21 * (1 - blend);
     }
   }
-  return { draw, dispose: () => disposeTree(stage) };
+  return {
+    draw,
+    dispose() {
+      // The real miner still needs this texture after the cutscene.
+      if (fieldPortrait) miner.mesh.material.map = null;
+      disposeTree(stage);
+    },
+  };
 }

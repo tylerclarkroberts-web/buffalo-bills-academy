@@ -289,6 +289,9 @@ function aim(S, by, move, attacks, globalTurn = S.turn, opts = {}) {
   if (target.t === 'marrella' && attacks % 2 === 0) acc -= TRAIT.paddleTurn;
   if (s.t === 'mongolarachne' && target.attacks >= 2) acc += TRAIT.silk;
   if (target.t === 'rhyniella') acc -= TRAIT.spring;
+  if (s.t === 'archaea' && target.landed) acc += TRAIT.dragline;
+  if (target.t === 'megamonodontium' && attacks === 1) acc -= TRAIT.lid;
+  if (s.t === 'meganeuropsis' && attacks <= 2) acc += TRAIT.sky;
   if (target.t === 'ceroplophana' && S.hp[foe] < S.maxHp[foe] / 4) acc *= 1 - TRAIT.vanish;
   return ((attacks === 1 && has(s, 'whistle')) || ball(s, ownTurn)) ? 1 : Math.max(0.55, Math.min(1, acc));
 }
@@ -362,6 +365,10 @@ function blow(S, by, move, roll, attacks, turnNo, whole = false, opts = {}) {
   if (s.t === 'tokummia' && !(target.guard > 0)) mult *= 1 + TRAIT.catch;
   if (s.t === 'gigatitan' && !s.landed) mult *= 1 + TRAIT.vise;
   if (s.t === 'mazoscolopendra' && target.venom) mult *= 1 + TRAIT.sweep;
+  if (target.t === 'douglassarachne' && theirs < 0.5) mult *= 1 - TRAIT.briar;
+  if (s.t === 'sirenobethylus' && target.attacks >= 2) mult *= 1 + TRAIT.tailTrap;
+  if (target.t === 'deinocroton' && target.landed >= 2) mult *= 1 - TRAIT.engorged;
+  if (s.t === 'pambdelurion' && attacks % 3 === 0) mult *= 1 + TRAIT.grinder;
   if (target.t === 'dasymutilla' && s.venom) mult *= 1 - TRAIT.pain;
   if (s.t === 'colobopsis') mult *= 1 - TRAIT.minor;
   if (target.t === 'ampulex' && target.landed >= 2) mult *= 1 - TRAIT.sting * (s.t === 'gromphadorhina' ? 2 : 1);

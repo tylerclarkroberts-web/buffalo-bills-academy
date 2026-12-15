@@ -2,6 +2,8 @@
 // world-space cells. Only the neighbourhood around a miner is generated.
 import * as T from 'three';
 import { height, region, CORE_LIMIT, LIMIT, TERRAIN_STEP, randomStream, trees, rocks, plots } from '../../../server/valley/land.js';
+import { den, inDen } from '../../../server/valley/den.js';
+import { rootedRocks } from '../../../server/valley/haunts.js';
 import { Facets } from './facets.js';
 import { volcano } from './volcano.js';
 import { lava } from './lava.js';
@@ -9,11 +11,16 @@ import { lavaDistance } from '../../../server/valley/lava.js';
 import { tempest } from './tempest.js';
 import { canopyLife } from './canopy.js';
 import { pondSurface } from './riverWater.js';
-import { gorgeConifer, gorgeFlora, fernGeometry, hardwoodGeometry } from './gorgeFlora.js';
+import { vineGeometry, gorgeConifer, gorgeFlora, fernGeometry, hardwoodGeometry } from './gorgeFlora.js';
 import { foliageAtlas } from './foliageAtlas.js';
+import { brushField, bendStems } from './brushField.js';
+import { leafSurface, rootShadows } from './fieldMaterials.js';
+import { valleyHaze } from './valleyHaze.js';
 import { valleySky } from './sky.js';
+import { fracturePulse } from './weatherCues.js';
 import { gorgeRim } from './gorgeRim.js';
 import { gorgeGround } from './gorgeGround.js';
+import { trampled } from './deepTime.js';
 import { understory } from './understory.js';
 
 const { sin, cos, PI, min, max, abs, hypot, floor } = Math;
@@ -32,6 +39,7 @@ function atmosphere(scene, water) {
   const sun = new T.DirectionalLight(0xffe6b5, 2.14);
   const skyLight = new T.HemisphereLight(0xebfbff, 0xd4b5a1, 1.82);
   const sky = valleySky(water);
+  const haze = valleyHaze(scene, sky.material.uniforms);
   // Long folds run into shorter spurs. Closed harmonics keep the skyline
   // continuous at the join behind camp, with a little scree along the lip.
   const rng = randomStream(13194), peaks = new Facets();
@@ -83,38 +91,53 @@ function atmosphere(scene, water) {
   scene.fog = new T.FogExp2(0xc4e6ec, 0.0091);
   const rim = gorgeRim(scene, water.cloudMap);
   const tint = new T.Color();
-  return (x, z, time, day, weather, low, forecast, reduced) => {
+  function illuminate(x, z, time, day, weather, low, forecast, reduced) {
     const angle = (day - 0.25) * tau, lit = min(1, max(0, sin(angle) * 2.5 + 0.48));
     const dusk = max(0, 1 - abs(sin(angle)) * 3.1);
     const { gale = 0, volcanic = 0 } = forecast;
     const flash = reduced || weather === 'ash' ? 0 : forecast.flash || 0;
     const mist = weather === 'mist';
+    haze.update(low, mist);
     const skyData = sky.material.uniforms;
-    skyData.skyTop.value.setHex(0x081735).lerp(tint.setHex(0x005986), lit);
+    skyData.skyTop.value.setHex(0x030a1a).lerp(tint.setHex(0x184965), lit);
     skyData.dusk.value = dusk;
     skyData.cover.value = min(1, .09 + .72*gale + .47*volcanic + (mist ? .4 : 0));
-    skyData.fracture.value = weather === 'rift' ? 1 : 0;
-    skyData.horizon.value.setHex(0x536482).lerp(tint.setHex(0xb4d8de), lit)
-      .lerp(tint.setHex(0xffad71), dusk * 0.85);
-    if (weather === 'rift') skyData.skyTop.value.lerp(tint.setHex(0xdd68ff), 0.63);
+    const rift = weather === 'rift';
+    const age = rift && !reduced ? (forecast.time ?? 120) % 300 : 120;
+    skyData.fracture.value = rift ? min(1, age / 4, (300 - age) / 7) : 0;
+    skyData.riftTime.value = age;
+    skyData.toll.value = rift && !reduced ? fracturePulse(age) : 0;
+    skyData.horizon.value.setHex(0x162936).lerp(tint.setHex(0x9ec1c8), lit)
+      .lerp(tint.setHex(0xf59463), dusk * 0.81);
+    if (rift) {
+      const strength = skyData.fracture.value;
+      skyData.skyTop.value.lerp(tint.setHex(0x362553), .76 * strength);
+      skyData.horizon.value.lerp(tint.setHex(0x758b9c), strength * (.22 + .39 * skyData.toll.value));
+    }
     const fringe = min(1, max(0, (max(abs(x),abs(z)) - CORE_LIMIT + 24) / 84));
     if (fringe) {
       const haze = [0x7bc191, 0xb1a2ed, 0xffecc5, 0xe59065][region(x, z) % 4];
-      skyData.horizon.value.lerp(tint.setHex(haze), (.18 + .39 * lit) * fringe * min(1,abs(x)/55,abs(z)/55));
+      skyData.horizon.value.lerp(tint.setHex(haze), (.055 + .37 * lit) * fringe * min(1,abs(x)/55,abs(z)/55));
     }
-    skyData.skyTop.value.lerp(tint.setHex(0x222e4d), gale).lerp(tint.setHex(0x4a3042), volcanic);
-    skyData.horizon.value.lerp(tint.setHex(0x7295a5), gale).lerp(tint.setHex(0xff9b5c), volcanic * .93);
+    skyData.skyTop.value.lerp(tint.setHex(0x101929), gale).lerp(tint.setHex(0x34202b), volcanic);
+    skyData.horizon.value.lerp(tint.setHex(0x3f5768), gale * (.57 + .43*lit)).lerp(tint.setHex(0xe77c44), volcanic * .73);
     if (flash) skyData.horizon.value.lerp(tint.setHex(0xe5f9fe), flash * .22);
     skyData.daylight.value = lit;
     // Clouds, surface reflections and shadows share a single sun direction.
-    skyData.sun.value.set(cos(angle) * 1.25 + 0.38, 0.145 + abs(sin(angle)) * 0.88, -0.85).normalize();
+    skyData.moon.value.set(.41, .275 + .067 * (1. - lit), -1).normalize();
+    skyData.sun.value.set(cos(angle) * 1.25 + 0.38, 0.145 + abs(sin(angle)) * 0.88, -0.85)
+      .normalize().lerp(skyData.moon.value, 1 - lit).normalize();
     scene.fog.color.copy(skyData.horizon.value);
-    scene.fog.density = (mist ? 0.0165 : 0.0077 + .005 * gale + .003 * volcanic) * (low ? 1.19 : 1);
+    scene.fog.density = (mist ? .0176 : .0084 + .0057 * gale + .004 * volcanic + .0027 * (1-lit)) * (low ? 1.19 : 1);
     // A small shadow camera travels with the miner. Snap to the texel
     // grid to keep rock edges steady when the camera moves.
-    const ultra = water.quality.value === 3;
+    const ultra = water.quality.value >= 3;
+    const cinematic = water.quality.value === 4;
     sun.castShadow = water.quality.value >= 2;
-    const half = ultra ? 42 : 28, resolution = ultra ? 2048 : 1024;
+    const half = cinematic ? 53 : ultra ? 42 : 28;
+    const resolution = cinematic ? 4096 : ultra ? 2048 : 1024;
+    shadow.normalBias = cinematic ? .024 : ultra ? .039 : .058;
+    shadow.radius = cinematic ? 2.5 : 1.65;
     if (shadow.map && (!sun.castShadow || shadow.mapSize.x !== resolution)) {
       shadow.dispose();
       shadow.map = null;
@@ -127,18 +150,26 @@ function atmosphere(scene, water) {
     const unit = half * 2 / resolution;
     sun.target.position.set(Math.round(x / unit) * unit, Math.round(height(x, z) / unit) * unit, Math.round(z / unit) * unit);
     sun.position.copy(sun.target.position).addScaledVector(skyData.sun.value, 83);
-    sun.color.setHex(0xbbccff).lerp(tint.setHex(0xffe2b6), lit);
+    sun.color.setHex(0x74b2fa).lerp(tint.setHex(0xffe0b5), lit);
     sun.color.lerp(tint.setHex(0xff915f), dusk * .75).lerp(tint.setHex(0xff8742), volcanic);
-    sun.intensity = (1 - .66 * gale) * (.91 + lit * 1.92 - dusk * .26) + flash * .48;
-    skyLight.color.setHex(0x99b7fe).lerp(tint.setHex(0xd4f1ff), lit);
-    skyLight.groundColor.setHex(0x819bb8).lerp(tint.setHex(0xb9b6ad), lit);
-    skyLight.color.lerp(tint.setHex(0xb1c6e4), gale).lerp(tint.setHex(0xffc89b), volcanic);
-    skyLight.intensity = 1.49 - 0.12 * lit - gale * .16 + flash * .26;
+    sun.intensity = (1 - .8 * gale) * (.81 + lit * 3.19 - dusk * .19) + flash * .88;
+    skyLight.color.setHex(0x6f94ca).lerp(tint.setHex(0xd1e9ff), lit);
+    skyLight.groundColor.setHex(0x587189).lerp(tint.setHex(0xac9884), lit);
+    skyLight.color.lerp(tint.setHex(0x90a7c7), gale).lerp(tint.setHex(0xffc89b), volcanic);
+    skyLight.intensity = .49 + .38 * lit - gale * .16 + flash * .4;
+    if (forecast.den) {
+      const depth = forecast.den.depth;
+      sun.intensity *= 1 - 0.995 * depth;
+      skyLight.intensity *= 1 - 0.77 * depth;
+      skyLight.color.lerp(tint.setHex(0x85a5de), depth);
+      scene.fog.color.lerp(tint.setHex(0x171521), depth);
+    }
     ridge.position.set(x * 0.95, 0, z * 0.95);
     ridge.material.color.copy(scene.fog.color).lerp(tint.setHex(0xffffff), lit * 0.66);
     ridge.material.color.lerp(tint.setHex(0x3b4961), gale).lerp(tint.setHex(0xab6351), volcanic);
     rim(x, z, lit, gale, volcanic, mist);
-  };
+  }
+  return { illuminate, haze, skyUniforms: sky.material.uniforms };
 }
 
 export function blade(f, angle, origin, length, reach, width, c, tip) {
@@ -168,7 +199,8 @@ export function crystal(f, a, b, width, body, cap) {
 function vegetation(type) {
   const f = new Facets();
   const rng = randomStream(1619);
-  if (type === 'treeFern' || type === 'cycad' || type === 'fern' || type === 'grass' ||
+  if (type === 'vine') return vineGeometry(f);
+  if (type === 'fan' || type === 'treeFern' || type === 'cycad' || type === 'fern' || type === 'grass' ||
       type === 'agave' || type === 'lycopod') return fernGeometry(f, type);
   if (type === 'glass' || type === 'farGlass') {
     const far = type === 'farGlass';
@@ -272,7 +304,7 @@ const shadowStride = 1 + 2 * LIMIT / step;
 const undergrowth = new Float32Array(shadowStride ** 2).fill(1);
 for (const plants of [trees, rocks]) for (const p of plants) {
   const tree = plants === trees;
-  const radius = (tree ? 5.7 : 1.8) * p.size;
+  const radius = (tree ? 7.4 : 1.95) * p.size;
   const x = p.x - (tree ? p.size : .46), z = p.z - (tree ? p.size * 1.54 : .38);
   const span = Math.ceil(radius / step);
   const ix = Math.round((x + LIMIT) / step), iz = Math.round((z + LIMIT) / step);
@@ -281,7 +313,7 @@ for (const plants of [trees, rocks]) for (const p of plants) {
       const d = ((i * step - x - LIMIT) ** 2 + (j * step - z - LIMIT) ** 2) / radius ** 2;
       if (d > 1) continue;
       const key = j * shadowStride + i;
-      undergrowth[key] = max(.36, undergrowth[key] * (.46 + .54*d));
+      undergrowth[key] = max(.23, undergrowth[key] * (.31 + .69*d));
     }
   }
 }
@@ -297,9 +329,9 @@ function groundCell(cx, cz) {
     // Soft ecotones hide the edges between biomes. Moisture gathers in
     // low hollows and red scree gives way to streaks of basalt up high.
     const north = min(1,max(0,.5 - z/39 + noise*.083)), east = min(1,max(0,.5 + x/43 + noise*.08));
-    tint.setHex(0x709c3f).lerp(mix.setHex(0x317e73), north);
+    tint.setHex(0x5a7438).lerp(mix.setHex(0x346459), north);
     tint.lerp(mix.setHex(0xaf8839), east * (1 - north));
-    tint.lerp(mix.setHex(0xab553c), east * north);
+    tint.lerp(mix.setHex(0x934930), east * north);
     const patch = sin(x*.15 + cos(z*.17)) * cos(z*.15) + .58*sin(x*.28 + z*.086);
     tint.lerp(mix.setHex(area === 3 ? 0xed7439 : 0x48612c), max(0,patch)*.21);
     if (y > 8) tint.lerp(mix.setHex(area === 3 ? 0x553e4d : 0x726543), min(.88, (y - 8) * .045));
@@ -321,10 +353,10 @@ function groundCell(cx, cz) {
       tint.lerp(outer, fringe);
     }
     if (d < 96) {
-      tint.lerp(mix.setHex(0x80b74d), min(1, (96 - d) * 0.047));
+      tint.lerp(mix.setHex(0x728446), min(1, (96 - d) * 0.047));
       if (plotGround(x, z)) tint.lerp(mix.setHex(0xbe9657), 0.49 + noise * 0.19);
       const path = max(0, min(1, (3 + noise * 0.48 - campRoad(x, z)) / 1.9, (92 - d) / 17));
-      tint.lerp(mix.setHex(0xd4ab68), max(path, min(1, max(0, (12.1 - d) * 0.43))));
+      tint.lerp(mix.setHex(0xb48d5c), max(path, min(1, max(0, (12.1 - d) * 0.43))));
     }
     const shade = max(abs(x),abs(z)) > LIMIT ? 1 : undergrowth[((z+LIMIT) * shadowStride + x+LIMIT)/step];
     tint.multiplyScalar((1 + noise * .135) * shade);
@@ -333,6 +365,10 @@ function groundCell(cx, cz) {
     // Both neighbours use the same height samples along a streamed tile seam.
     const dx = height(x - step, z) - height(x + step, z);
     const dz = height(x, z - step) - height(x, z + step);
+    // Creases see less sky than exposed ridges. Integrate the same four
+    // neighbours on each side of a cell seam so the diffuse AO stays continuous.
+    const bowl = height(x+step,z) + height(x-step,z) + height(x,z+step) + height(x,z-step) - 4*y;
+    tint.multiplyScalar(1 - min(.32, max(0, bowl * .22)));
     const length = Math.sqrt(dx * dx + 4 * step * step + dz * dz);
     normals.push(dx / length, 2 * step / length, dz / length);
     colors.push(tint.r, tint.g, tint.b);
@@ -371,6 +407,13 @@ function weatherFX(scene) {
   const particles = new T.Points(geo, new T.PointsMaterial({
     color: 0xffebb0, size: 0.049, transparent: true, opacity: 0.76, depthWrite: false,
   }));
+  particles.material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec2 p = 2. * gl_PointCoord - 1.;
+      diffuseColor.a *= 1. - smoothstep(.04,1.,dot(p,p));
+      #include <opaque_fragment>
+    `);
+  };
   particles.frustumCulled = false;
   scene.add(particles);
   return (x, z, time, kind, reduced, volcanic) => {
@@ -387,7 +430,10 @@ function weatherFX(scene) {
     for (let i = 0; i < n; i++) {
       const j = i * 3, y = pos[j + 1];
       const drift = ash ? 12 - (y + time * 1.53) % 12 : y * .4 + .66 * cos(time * .8 + i);
-      positions.setXYZ(i, pos[j] + .61 * sin(i + time * .71), drift, pos[j + 2]);
+      // Recycle motes beyond the viewer instead of dragging them with the miner.
+      const px = T.MathUtils.euclideanModulo(pos[j] - x + 21.5, 43) - 21.5;
+      const pz = T.MathUtils.euclideanModulo(pos[j+2] - z + 21.5, 43) - 21.5;
+      positions.setXYZ(i, px + .61 * sin(i + time * .71), drift, pz);
     }
     positions.needsUpdate = true;
   };
@@ -490,7 +536,7 @@ function weatherStone(shader) {
     #endif
     #include <project_vertex>
   `);
-  shader.fragmentShader = 'varying vec3 rockPoint; uniform sampler2D stoneMap; uniform float tide;\n' + shader.fragmentShader.replace(
+  shader.fragmentShader = 'varying vec3 rockPoint; uniform sampler2D stoneMap; uniform float tide, rainfall;\n' + shader.fragmentShader.replace(
     '#include <normal_fragment_maps>', `
     #include <normal_fragment_maps>
     vec2 section = vec2(rockPoint.x + .7*rockPoint.z, rockPoint.y - .6*rockPoint.z);
@@ -502,9 +548,18 @@ function weatherStone(shader) {
     diffuseColor.rgb *= .84 + .91*(rind.a-.32) + .7*(streak.r-.5) + .47*(rind.g-.5) - .27*crack;
     diffuseColor.rgb += vec3(.059,.037,.025)*quartz*(.5+top);
     diffuseColor.rgb *= .66+.34*smoothstep(-.07,.46,rockPoint.y-tide*.34);
-    float relief = .8*rind.g+.57*rind.a+.23*quartz;
-    vec3 slope = vec3(dFdx(relief),dFdy(relief),0.);
-    normal = normalize(normal - slope*.56);
+    vec4 grain = texture2D(stoneMap, section*.43 + streak.ra*.06);
+    float wet = max(1.-smoothstep(.06,.62,rockPoint.y-tide*.34), rainfall*(.55+.45*top));
+    roughnessFactor = mix(.87-.29*quartz,.26,wet);
+    float lichen = smoothstep(.46,.76,grain.a*.57+.43*rind.a)*top;
+    diffuseColor.rgb *= (.75+.43*grain.g) * (1.-.28*wet);
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.094,.124,.041),.62*lichen);
+    float relief = .038*rind.g+.073*rind.a+.017*quartz-.02*crack+.012*grain.g;
+    vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+    vec3 U = cross(dy,normal), V = cross(normal,dx);
+    float det = dot(dx,U);
+    vec3 bump = (dFdx(relief)*U + dFdy(relief)*V) * sign(det) / max(.0000001,abs(det));
+    normal = normalize(normal - bump * inversesqrt(1.+5.*dot(bump,bump)));
   `);
 }
 
@@ -580,10 +635,12 @@ function landmarks(scene, water) {
     grove.oval(x + 2.16, h - 1, z + 1.03, 0.3, 0.31, 0.11, 0x392216);
   }
   const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
-  const mineral = mat.clone();
+  const mineral = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide });
+  mineral.userData.rock = true;
   mineral.customProgramCacheKey = () => 'valley-minerals';
   mineral.onBeforeCompile = shader => {
     shader.uniforms.stoneMap = water.cloudMap;
+    shader.uniforms.rainfall = water.rainfall;
     shader.uniforms.tide = water.sea;
     weatherStone(shader);
   };
@@ -608,25 +665,28 @@ const bands = {
   treeFern: canopy, glass: canopy, amber: canopy, moss: canopy, conifer: canopy, lycopod: canopy,
   distant: horizon, fir: horizon, farGlass: horizon, snag: horizon, basalt: horizon,
   salt: horizon, shard: horizon, slag: horizon, rock: [97, 130], dust: [42, 61],
+  vine: [39, 61], fan: scrub,
   grass: blades, pebbles: blades, chips: scrub, fern: scrub, coral: scrub, flower: scrub,
   agave: scrub, lily: scrub, horsetail: scrub, fungi: scrub, cycad: scrub,
 };
 const silhouettes = new Set(['distant', 'fir', 'farGlass']);
-const flexible = new Set(['treeFern', 'amber', 'moss', 'conifer', 'lycopod', 'grass', 'fern', 'cycad',
+const flexible = new Set(['vine', 'fan', 'treeFern', 'amber', 'moss', 'conifer', 'lycopod', 'grass', 'fern', 'cycad',
   'flower', 'agave', 'horsetail']);
 
 // Opaque, complementary coverage for both versions of each tree. The same
 // screen pixel always belongs to one of them during the handoff. Testing the
 // root (not the tip) keeps the transition stable as fronds bend in the wind.
-function foliageMaterial(type, uniforms) {
+function foliageMaterial(type, uniforms, sky) {
   const dust = type === 'dust';
+  const stone = type === 'rock' || type === 'basalt' || type === 'pebbles';
   const mat = dust
     ? new T.MeshBasicMaterial({ color: 0x183627, transparent: true, opacity: 0.25, depthWrite: false })
+    : stone ? new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide })
     : new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
   const [start,end] = bands[type];
   const wind = flexible.has(type);
   const floats = type === 'lily';
-  const stone = type === 'rock' || type === 'basalt' || type === 'pebbles';
+  mat.userData.rock = stone;
   mat.userData.groundCover = bands[type] === blades;
   mat.customProgramCacheKey = () => (mat.userData.groundCover ? 'valley-turf-' : 'valley-cover-') + (dust ? 'shadow' : stone ? 'strata' : wind ? 'wind' : floats ? 'pad' : silhouettes.has(type) ? 'skyline' : 'still');
   mat.onBeforeCompile = shader => {
@@ -636,7 +696,7 @@ function foliageMaterial(type, uniforms) {
     shader.vertexShader = `
       uniform bool lowPlant;
       uniform vec2 walker;
-      uniform vec3 brush[4];
+      uniform sampler2D brush;
       uniform float tide;
       uniform vec4 coverBand;
       uniform float viewScale, breeze, gust;
@@ -650,26 +710,16 @@ function foliageMaterial(type, uniforms) {
       ${wind ? `
       float wind = sin(.15*place.x + .42*place.y + breeze*1.62) + .44*sin(.29*place.x + .81*place.y + breeze*3.1);
       float tip = max(0., position.y);
-      transformed.xz += vec2(.083,.047) * (min(tip,1.) + tip*.14) * wind * gust;
+      float flutter = sin(position.x*2.2 + position.z + 5.6*breeze + place.y);
+      vec3 breezeOffset = vec3(.083,0.,.047) * (min(tip,1.) + tip*.14) * (wind+.17*flutter) * gust;
+      transformed += (breezeOffset * mat3(instanceMatrix)) / instanceMatrix[1].y;
       ` : ''}
       ${floats ? `
       float level = tide * (.34 + .66*smoothstep(35.,108.,min(-place.x,-place.y)));
       transformed.y += (max(level,instanceMatrix[3].y) - instanceMatrix[3].y + .016) / instanceMatrix[1].y;
       ` : ''}
       if (lowPlant) {
-        ${wind ? `
-        // Bend stems in world space, then undo the instance rotation.
-        if (range < 21. && gust > 0.) {
-          vec2 motion = vec2(0.);
-          for (int i=0; i<4; i++) {
-            vec2 away = place - brush[i].xy;
-            float d = length(away);
-            motion += away / max(.34,d) * (1.-smoothstep(.1,brush[i].z,d));
-          }
-          vec3 offset = vec3(motion.x,-.38*min(1.,length(motion)),motion.y);
-          transformed += (offset * mat3(instanceMatrix)) * min(1.,tip) * .54 / instanceMatrix[1].y;
-        }
-        ` : ''}
+        ${wind ? bendStems : ''}
         // Taper to the rooted base. Slightly stagger the distances so a whole
         // hillside of blades doesn't recede in a single visible wave.
         float stagger = 3. * fract(dot(place, vec2(.382,.618)));
@@ -681,11 +731,12 @@ function foliageMaterial(type, uniforms) {
     shader.fragmentShader = 'varying vec2 coverage;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
       ${dust ? 'diffuseColor.a *= coverage.y;' : `
-      float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
-      if (grain < coverage.x || grain >= coverage.y) discard;
+      float coverageNoise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
+      if (coverageNoise < coverage.x || coverageNoise >= coverage.y) discard;
       `}
     `);
     if (stone) weatherStone(shader);
+    if (wind) leafSurface(shader, sky);
     // Keep the silhouette of far crowns just below the mist's brightest
     // value so distant pines don't turn into white cutouts against the sky.
     if (silhouettes.has(type)) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
@@ -704,13 +755,13 @@ function scatter(a, b) {
   const plants = [];
   const add = (...plant) => plants.push(plant);
   const rng = randomStream((a * 1741523) ^ (b * 3782111));
-  for (let i = 0; i < 68; i++) {
+  for (let i = 0; i < 86; i++) {
     const px = 12 * (a + rng()), pz = 12 * (b + rng()), n = rng(), size = 0.54 + rng() * 0.8;
 
     const radius = hypot(px, pz);
     if (radius < 72 && (plotGround(px, pz) || campRoad(px, pz) < 2.4 || radius < 10.9 ||
       (abs(abs(px) - 12) < 3.8 && abs(pz - 11) < 3.6))) continue;
-    if (lavaDistance(px, pz) < 1.5) continue;
+    if (inDen(px, pz) || lavaDistance(px, pz) < 1.5 || trampled(px, pz)) continue;
     const h = height(px, pz), area = region(px, pz);
     const patch = sin(px*.15 + cos(pz*.17)) * cos(pz*.15) + .58*sin(px*.28 + pz*.086);
     const camp = radius < 75;
@@ -748,14 +799,21 @@ function scatter(a, b) {
     } else if (n < .06 && patch > .1) {
       add('flower', px, h-.053, pz, size, px, area === 2 ? 0xf0c5ff : 0xffffff);
     } else if (n < .112 && !camp && patch > .31 && area < 2) {
-      add('cycad', px, h-.073, pz, size * 1.08, px);
+      add(n < .089 ? 'cycad' : 'fan', px, h-.073, pz, size * 1.08, px);
     } else if (n < .143 + max(0,patch)*.104) {
       add('fern', px, h-.045, pz, size * (!camp && area === 0 ? 1.21 : .84), px,
         !camp && area === 2 ? 0x83e2ff : 0xffffff);
     } else if (patch > -.98) {
       const shade = !camp && area === 1 ? 0xffb756 :
         !camp && area === 2 ? 0x65daba : patch < -.17 ? 0x68b283 : 0xe2ef9a;
-      add('grass', px, h - .084, pz, size*(1+patch*.23), px, shade);
+      add('grass', px, h - .032, pz, size*(1.22+patch*.35), px, shade);
+      // Uneven colonies, with tall heads at the wet margins and young
+      // shoots in their lee. Reuse the same six-triangle grass batch.
+      if (!camp && patch > .12 && n < .68) {
+        const qx = px + .51*cos(pz*2.3), qz = pz + .53*sin(px);
+        const y = height(qx,qz);
+        if (y > .12 && !trampled(qx,qz)) add('grass',qx,y-.06,qz,size*.89,pz,0x80bd87);
+      }
     }
   }
   return plants;
@@ -764,7 +822,8 @@ function scatter(a, b) {
 // Dense detail near the camera and much cheaper silhouettes at the treeline.
 export function makeLandscape(scene, atlas = foliageAtlas()) {
   const water = pondSurface();
-  const sky = atmosphere(scene, water.uniforms), weatherFXUpdate = weatherFX(scene), updateLandmarks = landmarks(scene, water.uniforms);
+  const { illuminate, haze, skyUniforms } = atmosphere(scene, water.uniforms);
+  const weatherFXUpdate = weatherFX(scene), updateLandmarks = landmarks(scene, water.uniforms);
   const life = new T.Group();
   life.name = 'Ambient wildlife';
   scene.add(life);
@@ -772,7 +831,8 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
   const overstory = canopyLife(life, scene.fog.color), animals = understory(life);
   const eruption = { value: 0 };
   const flows = lava(scene, water.uniforms.cloudMap, eruption);
-  const groundMaterial = new T.MeshLambertMaterial({ vertexColors: true });
+  const groundMaterial = new T.MeshStandardMaterial({ vertexColors: true });
+  const roots = rootShadows(groundMaterial);
   const sediment = gorgeGround(groundMaterial, water.uniforms);
   // A little grit for the banks and broken strata for the high red cliffs.
   // The texture stays in world space as the camera and streamed cells move.
@@ -781,6 +841,7 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
       #include <begin_vertex>
       groundPoint = position;
     `);
+    Object.assign(shader.uniforms, roots.uniforms);
     shader.uniforms.eruption = eruption;
     shader.fragmentShader = 'uniform float eruption; varying vec3 groundPoint;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
       #include <color_fragment>
@@ -794,6 +855,7 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
         cracks += .22*sin(3.51*p.x + .48*p.y) + .09*sin(5.1*p.y);
         float vent = eruption * (1. - smoothstep(40.,170.,distance(p,vec2(581.,-568.))));
         float glow = (1.-smoothstep(.008,.062+.19*vent,abs(cracks))) * smoothstep(.17,.71,sin(p.y*.082-p.x*.15));
+        heat *= smoothstep(10.,16.,distance(p,vec2(${den.x}.,${den.z}.)));
         diffuseColor.rgb += vec3(.72,.12,.012) * heat * glow * (1. + vent*2.);
       }
     `);
@@ -801,13 +863,16 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
   };
   const breeze = { value: 0 }, gust = { value: 0 };
   const walker = { value: new T.Vector2() }, viewScale = { value: 0 };
-  const brush = { value: Array.from({length: 4}, () => new T.Vector3(0, 0, 1)) };
-  const foliage = type => foliageMaterial(type, { walker, viewScale, breeze, gust, brush, tide: water.uniforms.sea, stoneMap: water.uniforms.cloudMap });
-  const leafy = new Set(['conifer', 'fir', 'amber', 'moss', 'treeFern', 'cycad', 'fern', 'grass', 'lycopod', 'agave', 'distant']);
+  const field = brushField();
+  const brush = { value: field.texture };
+  groundMaterial.addEventListener('dispose', () => field.texture.dispose());
+  const foliage = type => foliageMaterial(type, { walker, viewScale, breeze, gust, brush, tide: water.uniforms.sea, stoneMap: water.uniforms.cloudMap, rainfall: water.uniforms.rainfall }, skyUniforms);
+  const leafy = new Set(['vine', 'fan', 'conifer', 'fir', 'amber', 'moss', 'treeFern', 'cycad', 'fern', 'grass', 'lycopod', 'agave', 'distant']);
   const gorge = gorgeFlora(scene, type => ({ material: foliage(type), range: bands[type][1] }), atlas);
+  const gorgePlants = scene.children.filter(mesh => mesh.isInstancedMesh && mesh.name.startsWith('Gorge '));
   const groups = new Map(), ground = new Map(), matrix = new T.Object3D(), tint = new T.Color();
   for (const [type, count] of Object.entries({
-    treeFern: 270, glass: 220, farGlass: 600, salt: 320, shard: 190, chips: 90, slag: 380, snag: 140,
+    vine: 90, fan: 140, treeFern: 270, glass: 220, farGlass: 600, salt: 320, shard: 190, chips: 90, slag: 380, snag: 140,
     amber: 240, moss: 270, conifer: 190, rock: 510, basalt: 220, lycopod: 160,
     distant: 840, fir: 210, grass: 4200, fern: 950, coral: 190, flower: 280, dust: 920,
     agave: 320, lily: 180, horsetail: 280, fungi: 90, cycad: 180, pebbles: 360,
@@ -856,6 +921,7 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
   }
   function batch(x, z, scale) {
     for (const m of groups.values()) m.count = 0;
+    haze.begin(x, z);
     const radius = band => band[1] * scale + padding;
     const far = radius(horizon) ** 2, near = radius(canopy) ** 2;
     const distant = (canopy[0] * compactScale - padding) ** 2;
@@ -866,6 +932,10 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
       if (d > far) continue;
       const h = height(o.x, o.z), area = region(o.x, o.z);
       if (list === trees) {
+        if (d < 100 ** 2 && area !== 7 && sin(o.x * 2.7) > -.21) {
+          const rise = (area === 1 ? 13 : 9) * o.size;
+          haze.shaft(o.x - 2.3*o.size, h + rise, o.z + 1.9*o.size, rise + 1.1);
+        }
         if (area === 7) add('snag',o.x,h,o.z,o.size,o.x);
         else if (d >= distant) {
           if (area === 3) add('fir',o.x,h,o.z,o.size,o.x);
@@ -876,16 +946,22 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
           const old = sin(o.x * .18) + .6 * cos(o.z * .38) > (area === 0 ? .36 : 1.05);
           const type = old && area < 3 ? 'lycopod' : ['moss','amber','moss','conifer','treeFern','glass',null,'snag'][area];
           add(type, o.x, h, o.z, o.size, o.x);
-          if (area < 2 && d < underTrees) {
-            for (let i = 0; i < 4; i++) {
+          const humid = area < 2 || area === 4;
+          if (humid && d < radius(bands.vine) ** 2 && cos(o.z*1.73) > -.47) {
+            add('vine',o.x,h,o.z,o.size,o.x,area === 1 ? 0xffce7f : 0xffffff,area === 1 ? 1.47 : 1);
+          }
+          if (humid && d < underTrees) {
+            for (let i = 0; i < 8; i++) {
               const a = i*2.4 + o.z, radius = o.r + 1.26 + .78*cos(o.x+i);
               const px = o.x + radius*sin(a), pz = o.z + radius*cos(a);
               const base = height(px,pz);
-              if (base > .31) add(i===0 ? 'fungi' : 'fern', px, base - .044, pz, .94 + .23*cos(a), a);
+              if (base <= .31) continue;
+              if (i > 5) add('fan',px,base-.066,pz,1.02+.4*sin(a),a);
+              else add(i === 0 ? 'fungi' : 'fern', px, base - .044, pz, .94 + .23*cos(a), a);
             }
           }
         }
-      } else if (springs.has(o)) continue;
+      } else if (springs.has(o) || rootedRocks.has(o)) continue;
       else if (area === 3 && o.size > 1.35) {
         const rise = .52 + .39 * cos(o.x * .1) + .42 * sin(o.z) ** 2;
         add('basalt', o.x, h, o.z, o.size, o.x, h < 0 ? 0xaba1bd : 0xffffff, max(.39, rise));
@@ -913,7 +989,10 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
       }
     }
     for (const key of patches.keys()) if (!active.has(key)) patches.delete(key);
+    roots.begin(x,z);
+    for (const mesh of gorgePlants) roots.stamp(mesh);
     for (const mesh of groups.values()) {
+      if (!silhouettes.has(mesh.name)) roots.stamp(mesh);
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
@@ -949,13 +1028,14 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
     }
   }
   return (x, z, time, day, weather, low, reduced, dt = 1/60, s = {}, quality = 'auto') => {
-    const ultra = quality === 'ultra';
-    water.uniforms.quality.value = low ? 0 : ultra ? 3 : quality === 'high' ? 2 : 1;
-    sky(x, z, time, day, weather, low, s, reduced);
+    const cinematic = quality === 'cinematic', ultra = cinematic || quality === 'ultra';
+    water.uniforms.quality.value = low ? 0 : cinematic ? 4 : ultra ? 3 : quality === 'high' ? 2 : 1;
+    illuminate(x, z, time, day, weather, low, s, reduced || !!s.den);
     eruption.value = s.volcanic || 0;
     flows(x, z, time, low, reduced);
-    weatherFXUpdate(x, z, time, weather, reduced, eruption.value);
-    storm(x, z, time, s, low, reduced);
+    const sheltered = s.den?.depth > 0.1;
+    weatherFXUpdate(x, z, time, weather, reduced || sheltered, eruption.value);
+    storm(x, z, time, s, low, reduced || sheltered);
     erupt(x, z, time, s, low, reduced);
     overstory(x, z, time, s, low, reduced);
     animals(x, z, time, s, low, reduced);
@@ -963,22 +1043,12 @@ export function makeLandscape(scene, atlas = foliageAtlas()) {
     breeze.value = time;
     gust.value = reduced ? 0 : .63 + 1.55 * (s.gale || 0);
     water.uniforms.sea.value = s.sea || 0;
+    water.uniforms.rainfall.value = s.gale || 0;
     water.uniforms.chop.value = (s.surge || 0) * .5 + (s.gale || 0) * .45;
     water.uniforms.clock.value = reduced ? 0 : time;
-    water.uniforms.light.value = max(0.54, sin((day - 0.25) * tau));
+    water.uniforms.light.value = (.21 + .79 * water.uniforms.daylight.value) * (1 - .58 * (s.gale || 0));
     walker.value.set(x, z);
-    brush.value[0].set(x, z, 1.33);
-    let slot = 1;
-    const sweep = (a, radius) => {
-      if (slot >= 4 || a.altitude > .65 || abs(x - a.x) > 13 || abs(z - a.z) > 13) return;
-      brush.value[slot++].set(a.x, a.z, radius);
-    };
-    for (const w of s.wilds || []) sweep(w, 2.1);
-    for (const p of s.players || []) {
-      if (p.partner?.hp) sweep(p.partner, 1.37);
-      if (p.id !== s.me) sweep(p, 1.33);
-    }
-    while (slot < 4) brush.value[slot++].set(999, 999, 1);
+    field.update(x, z, dt, s, reduced);
     // Hold the larger buffer until the last high-detail plant has faded.
     // Walking and quality changes both drive the shader at render frequency.
     const target = low ? compactScale : ultra ? 1.19 : 1;

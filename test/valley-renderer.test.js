@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { approach, sentryCurl } from '../client/src/valley/inspector.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as THREE from 'three';
@@ -54,12 +55,12 @@ test('every Barn species has a posed 3D companion, and every Valley encounter ha
 
 test('outer valley species keep their anatomy, motion preferences and Barn upgrades', () => {
   const ids = Object.keys(species).filter((id) => species[id].area >= 4);
-  assert.equal(ids.length, 16);
+  assert.equal(ids.length, 21);
   for (const id of ids) {
     const rig = makeBug({ species: id }, true);
     const { mesh } = rig;
-    assert.equal(rig.airborne, ['mazothairos', 'cascoplecia', 'jeholopsyche'].includes(id), id);
-    assert.equal(rig.swimmer, id === 'aegirocassis', id);
+    assert.equal(rig.airborne, ['mazothairos', 'cascoplecia', 'jeholopsyche', 'meganeuropsis'].includes(id), id);
+    assert.equal(rig.swimmer, ['aegirocassis', 'pambdelurion'].includes(id), id);
     const pose = (time, reduced, state = {}) => {
       rig.pose(time, 0.05, 0, { hp: 100, ...state }, reduced);
       mesh.updateMatrixWorld();
@@ -214,25 +215,24 @@ test('pollen beetles lift the hard wing covers before unfolding the beating hind
   disposeTree(mesh);
 });
 
-test('the boot, shiny palette, evolution and Stage II bases survive the trip', () => {
+test('the shiny palette, evolution and botched Stage II bases survive the trip', () => {
   const id = 'hallucinochrysa',
     variety = varietyFor('test', id);
   const signatures = new Set(),
     tints = new Set();
   for (const state of [
     {},
-    { boot: true },
     { shiny: true },
     { evo: 2, style: { botched: 'haywire' } },
-    ...['rotor', 'wheels', 'tracks', 'slug'].map((base) => ({ evo: 1, style: { variety: { ...variety, base } } })),
+    ...['rotor', 'wheels', 'tracks', 'slug'].map((base) => ({ evo: 1, style: { botched: true, variety: { ...variety, base } } })),
   ]) {
     const figure = makeBug({ species: id, ...state });
     signatures.add(hash(figure.mesh.geometry.attributes.position));
     tints.add(hash(figure.mesh.geometry.attributes.color));
     check(figure, id);
   }
-  assert.equal(signatures.size, 7);
-  assert.equal(tints.size, 8);
+  assert.equal(signatures.size, 6);
+  assert.equal(tints.size, 7);
 });
 
 test('camp kit and nearby scenery stay finite across biomes and release discarded ground', () => {
@@ -292,7 +292,7 @@ test('trail clues and bait have eight reusable shapes and point along the game b
   ].map((node, i) => ({ ...node, id: i, x: me.x + i, z: me.z, yaw: i * 0.57 }));
   const draw = (nodes) => {
     camp.update({ nodes, plots: [] }, me, null, 2);
-    return scene.children.filter((obj) => obj.isMesh);
+    return scene.children.filter((obj) => obj.isMesh && obj.name !== 'Inspector');
   };
   const objects = draw(nodes);
   assert.equal(objects.length, nodes.length);
@@ -442,4 +442,24 @@ test('all wild rigs can feed, sleep, flee, and move without invalid poses', () =
     }
     disposeTree(rig.mesh);
   }
+});
+
+test('the sentry uncurls on its own clock and the inspector transmits once unless interrupted', () => {
+  const player = { x: -2, z: -74 };
+  const advance = (visit, time, busy = false, notebook = false) =>
+    approach(visit, { time, home: { notebook }, wilds: [] }, player, busy);
+  assert.equal(sentryCurl(advance(null, 5, false, true), 5, false), 0, 'rejoining after pickup');
+  assert.equal(advance(null, 5, true), undefined);
+  const start = advance(null, 5);
+  assert.equal(sentryCurl(start, 5, false), 1);
+  assert.ok(Math.abs(sentryCurl(start, 5.775, false) - .5) < .001);
+  assert.equal(sentryCurl(start, 5, true), 0);
+  assert.equal(advance(start, 6).radio, null);
+  assert.equal(sentryCurl(start, 7, false), 0);
+  const speaking = advance(start, 7, false, true);
+  assert.equal(speaking.radio, 7);
+  assert.equal(advance(speaking, 8).radio, 7);
+  assert.ok(advance(speaking, 11).done);
+  const cut = advance(speaking, 8, true);
+  assert.ok(cut.done && advance(cut, 11).done);
 });

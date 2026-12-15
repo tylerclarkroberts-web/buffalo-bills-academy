@@ -165,10 +165,10 @@ export const UNITS = {
   nurse: { name: 'Nurse', hp: 10, atk: 0, def: 1, move: 1, range: 1, cost: 4, tech: 'garden', skills: ['mend'] },
   mystic: { name: 'Mystic', hp: 10, atk: 0, def: 1, move: 1, range: 1, cost: 5, tech: 'philosophy', skills: ['mend', 'convert'] },
   spitter: { name: 'Spitter', hp: 10, atk: 2, def: 1, move: 1, range: 2, cost: 3, tech: 'spit', skills: ['dash'] },
-  hopper: { name: 'Hopper', hp: 10, atk: 3, def: 1, move: 3, range: 1, cost: 5, tech: 'wings', skills: ['dash', 'escape', 'chase'] },
+  hopper: { name: 'Hopper', hp: 10, atk: 3, def: 1, move: 3, range: 1, cost: 5, tech: 'wings', skills: ['dash', 'escape', 'chase', 'fly'] },
   bomber: { name: 'Bomber', hp: 10, atk: 4, def: 0, move: 1, range: 3, cost: 8, tech: 'blast', skills: ['splash'] },
   reaper: { name: 'Reaper', hp: 10, atk: 4, def: 1, move: 3, range: 1, cost: 8, tech: 'frenzy', skills: ['dash', 'persist'] },
-  scout: { name: 'Scout', hp: 5, atk: 0, def: 1, move: 3, range: 1, cost: 3, tech: 'scout', skills: ['far'] }, // cannot fight
+  scout: { name: 'Scout', hp: 5, atk: 0, def: 1, move: 3, range: 1, cost: 3, tech: 'scout', skills: ['far', 'fly'] }, // cannot fight
   cloak: { name: 'Cloak', hp: 5, atk: 0, def: 1, move: 2, range: 1, cost: 8, tech: 'diplomacy', skills: ['creep', 'infiltrate'] }, // invisible spy
   giant: { name: 'Behemoth', hp: 40, atk: 5, def: 4, move: 1, range: 1, cost: 20, tech: 'never', skills: ['dash'] }, // only from a level-5 mound
 };
@@ -180,7 +180,7 @@ const WARRAFT_FAST = { ...WARRAFT, move: 3 };
 export const SKILLS = { dash: 'Hits after walking', escape: 'Walks again after hitting', dig: 'Digs in when it stands still', far: 'Sees further',
   brace: 'Double against fast bugs', chase: 'Half again against shooters', shell: 'Shrugs off shots', breach: 'Mounds and walls are no cover from it',
   mend: 'Heals bugs beside it', convert: 'Converts an adjacent foe to your colony', persist: 'Kills let it strike again', splash: 'Splashes bugs beside the target',
-  creep: 'Hides in fog & ignores enemy zones', infiltrate: 'Infiltrates rival mounds for sugar & rebels', surprise: 'Foes cannot strike back' };
+  creep: 'Hides in fog & ignores enemy zones', infiltrate: 'Infiltrates rival mounds for sugar & rebels', surprise: 'Foes cannot strike back', fly: 'Flies over water' };
 export const VET_KILLS = 3;
 /** Three kills make a veteran: 5 more hp. */
 export const maxHp = (u) => UNITS[u.type].hp + (u.vet ? 5 : 0); // ponytail: no tribe here, so a unique bug may not change hp
@@ -208,6 +208,8 @@ export const statsOf = (s, u) => {
   return base;
 };
 const skilled = (s, u, k) => statsOf(s, u).skills.includes(k);
+/** Crosses water like land, no raft: Skater Fleet bugs and anything with wings. */
+export const wades = (s, u) => perk(s, u.owner, 'skater') || unitOf(s.players[u.owner].tribe, u.type).skills.includes('fly');
 
 // Five Polytopia-mapped spokes (each: 1 Tier-1 + 2 Tier-2 + 2 Tier-3 = 25 techs, 5 per discount branch).
 // Base tech price is tier × your mounds + 4 (Philosophy/Literacy −33%, colony branch discount −30%).
@@ -1122,8 +1124,8 @@ const roadUsable = (s, p, t) => {
 };
 /** Push an occupying unit off (mx, my) onto the best open passable adjacent tile (used by Behemoth spawn & Ruin recruits). */
 function pushUnitOffTile(s, occ, mx, my) {
-  const skater = perk(s, occ.owner, 'skater');
-  const climb = !skater && has(s, occ.owner, 'climb');
+  const skater = wades(s, occ);
+  const climb = !perk(s, occ.owner, 'skater') && has(s, occ.owner, 'climb');
   const isCloak = occ.type === 'cloak';
   const cands = [];
   around(s, mx, my, 1, (nx, ny, ni) => {
@@ -1157,8 +1159,8 @@ function pushUnitOffTile(s, occ, mx, my) {
  */
 export function reachable(s, u) {
   if (u.moved || u.chain || (u.acted && !u.esc)) return [];
-  const seen = s.players[u.owner].seen, skater = perk(s, u.owner, 'skater');
-  const climb = !skater && has(s, u.owner, 'climb'), afloat = !!u.raft;
+  const seen = s.players[u.owner].seen, skater = wades(s, u);
+  const climb = !perk(s, u.owner, 'skater') && has(s, u.owner, 'climb'), afloat = !!u.raft && !skater;
   const creep = skilled(s, u, 'creep');
   const foes = creep ? [] : s.units.filter((v) => v.owner !== u.owner && !atPeace(s, u.owner, v.owner) && canSeeUnit(s, u.owner, v));
   const start = u.y * s.size + u.x;
@@ -1401,7 +1403,7 @@ export function apply(s, p, a) {
     const ev = { k, p, id: u.id, type: u.type, fx: u.x, fy: u.y, x: tx, y: ty, path };
     const t = s.tiles[ty * s.size + tx], beforeSeen = P.seen.slice(), evs = [ev];
     u.x = tx; u.y = ty; u.moved = true; delete u.esc;
-    if (t.t === 'water' && t.b !== 'bridge' && !perk(s, p, 'skater')) u.raft = true; else delete u.raft;
+    if (t.t === 'water' && t.b !== 'bridge' && !wades(s, u)) u.raft = true; else delete u.raft;
     if (u.type === 'cloak') { u.cloaked = true; delete u.revealed; }
     look(s, u);
     syncDiplomacy(s);
@@ -1533,15 +1535,15 @@ export function apply(s, p, a) {
       const climber = has(s, p, 'climb') && !perk(s, p, 'skater');
       const destPassable = destTile.t !== 'water' && (destTile.t !== 'rock' || climber);
       const destWater = destTile.t === 'water' && destTile.b !== 'bridge';
-      const canStep = perk(s, p, 'skater')
-        ? destTile.t !== 'rock'
+      const canStep = wades(s, u)
+        ? destTile.t !== 'rock' || climber
         : u.raft
           ? (destWater || (UNITS[u.type].range === 1 && destPassable))
           : !destWater && (destTile.t !== 'rock' || climber);
       const meleeFromRaft = !!u.raft && UNITS[u.type].range === 1 && dist(fx, fy, x, y) === 1;
       if ((statsOf(s, u).range === 1 || meleeFromRaft) && canStep) {
         u.x = x; u.y = y;
-        if (u.raft && !destWater && !perk(s, p, 'skater')) { delete u.raft; ev.landed = true; }
+        if (u.raft && (!destWater || wades(s, u))) { delete u.raft; ev.landed = true; }
         look(s, u);
         syncDiplomacy(s);
         ev.took = true;

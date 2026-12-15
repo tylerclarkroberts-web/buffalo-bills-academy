@@ -7,11 +7,13 @@ import { api, refreshSession, useSession } from '../api.js';
 import { navigate } from '../App.jsx';
 import { barnUrl } from '../barn/circuitNav.js';
 import Dizzy from '../barn/Dizzy.jsx';
-import { NURSE, STEEZE_WHO, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
-import { healChime, podBlip, drill } from './chime.js';
+import { NURSE, STEEZE_WHO, greetingFor, healRequest, newsAfter, newsAsEvolved, WAIT, done, NO, REST, OOPS, SIGNS, PANELS, PANELS2, PICK, RECEIPT, BACK, COUNTER, TONIC, TONIC_PANELS, TONIC_RECEIPT, tonicAfter, after, consentFor, donorPreview, loadEn, saveEn, usd, healPlan, healAllRequest, greetingAll, allHealed, isSteezePatient } from './script.js';
+import { healChime, podBlip, drill, whisk } from './chime.js';
 import { drawBug } from '../barn/sprite.js';
 import { uncannyOf } from '../barn/botchedArt.js';
 import { BY_ID, STAGE_CAPS } from '../../../server/engine/creatures.js';
+import { movesFor } from '../../../server/engine/bug-combat.js';
+import { TONIC_DAILY_MAX, cannotTonicDonor, cannotTonicTarget, tonicPreview } from '../../../server/engine/tonic.js';
 import { evolutionName } from '../../../server/engine/bug-nicknames.js';
 import EvoBadge, { stageName } from '../barn/evoBadge.js';
 import './bugcenter.css';
@@ -165,13 +167,38 @@ const PANEL_ART = [
     {r(18, 70, 84, 2, '#b455ff')}
     {r(65, 27, 2, 2, '#ffe36e', { className: 'bc-spark' })}{r(68, 24, 1, 1, '#fff7c2', { className: 'bc-spark' })}{r(59, 25, 1, 1, '#fff7c2', { className: 'bc-spark' })}{r(69, 30, 2, 1, '#ffe36e', { className: 'bc-spark' })}{r(86, 29, 2, 2, '#e7d0ff', { className: 'bc-spark' })}</>,
 ];
+const TONIC_PANEL_ART = [
+  // Panel 1: Hikari putting on fluffy pink earmuffs while long pale fingers reach out of the curtain for the jar.
+  (r) => <>{r(0, 0, 120, 80, '#fdebe6')}{r(0, 58, 120, 22, '#f6c6cc')}{r(52, 8, 58, 52, '#f08a96')}{r(76, 8, 6, 52, '#14101c')}
+    {r(0, 56, 48, 24, '#e65d70')}{r(10, 52, 6, 4, '#ffe37a')}{r(20, 26, 20, 24, '#e9767c')}{r(23, 30, 14, 12, '#ffe2d2')}{r(24, 21, 12, 4, '#ffffff')}{r(18, 30, 5, 10, '#ffb3bd')}{r(37, 30, 5, 10, '#ffb3bd')}
+    {r(78, 30, 18, 3, '#d7dde4')}{r(78, 36, 16, 3, '#d7dde4')}{r(96, 27, 10, 16, '#dfe8f0')}{r(98, 25, 6, 2, '#8a93a0')}{r(99, 36, 4, 4, '#2b2430')}</>,
+  // Panel 2: Stainless tray with mortar & pestle, grinder, whisk, soup spoon and empty saucer.
+  (r) => <>{r(0, 0, 120, 80, '#14101c')}{r(8, 14, 104, 56, '#2e4a60')}{r(12, 18, 96, 48, '#dfe6ee')}
+    {r(20, 24, 20, 16, '#6a737d')}{r(24, 28, 12, 8, '#5fe37a')}{r(34, 19, 4, 14, '#8a93a0')}
+    {r(50, 22, 18, 22, '#4a525c')}{r(68, 26, 10, 3, '#c9744a')}
+    {r(20, 50, 26, 4, '#9fe3c8')}{r(46, 46, 14, 12, '#8a93a0')}
+    {r(66, 52, 22, 3, '#aab3bd')}{r(84, 50, 8, 7, '#ffffff')}
+    {r(86, 22, 16, 16, '#ffffff')}{r(89, 25, 10, 10, '#e5e8ec')}</>,
+  // Panel 3: Backlit curtain with the specialist furiously whisking as emerald droplets splatter inside.
+  (r) => <>{r(0, 0, 120, 80, NIGHT)}{r(18, 10, 84, 62, '#e65d70')}{r(32, 10, 56, 62, '#f08a96')}
+    <g opacity="0.76">{r(38, 20, 11, 10, '#5a1626')}{r(35, 32, 17, 34, '#5a1626')}{r(50, 36, 16, 4, '#5a1626')}{r(64, 25, 4, 14, '#5a1626')}{r(60, 48, 28, 12, '#5a1626')}</g>
+    {r(56, 26, 3, 3, '#6cf27c', { className: 'bc-spark' })}{r(72, 30, 4, 3, '#6cf27c', { className: 'bc-spark' })}{r(49, 40, 3, 2, '#9bff8c')}{r(82, 38, 3, 3, '#6cf27c')}</>,
+  // Panel 4: Floor tiles under curtain hem; grey hand sliding out glowing emerald-amber dish + tiny pink umbrella.
+  (r) => <>{r(0, 0, 120, 80, '#fdebe6')}{r(0, 0, 120, 34, '#e65d70')}{r(0, 34, 120, 3, '#c03a48')}
+    {r(0, 37, 120, 43, '#f6c6cc')}{r(0, 37, 30, 20, '#d8f3e8')}{r(60, 37, 30, 20, '#d8f3e8')}{r(30, 57, 30, 23, '#d8f3e8')}{r(90, 57, 30, 23, '#d8f3e8')}
+    {r(66, 32, 22, 18, '#d4dbe3')}{r(56, 48, 18, 4, '#d4dbe3')}
+    {r(26, 48, 34, 14, '#ffffff')}{r(30, 45, 26, 10, '#dfe6ee')}{r(33, 46, 20, 4, '#7bf088')}{r(48, 38, 10, 5, '#ff8fa0')}</>,
+];
 /** One story panel: the illustration if it has loaded, the pixel stand-in otherwise. */
-function Panel({ i }) {
+function Panel({ cap, i }) {
+  const src = cap?.src || `/bugcenter/evo-${(cap?.art ?? i) + 1}.webp`;
   const [drawn, setDrawn] = useState(false);
+  useEffect(() => { setDrawn(false); }, [src]);
+  const svg = cap?.tonicArt != null ? TONIC_PANEL_ART[cap.tonicArt] : PANEL_ART[cap?.art ?? i];
   return (
     <>
-      <img className="bc-panel" src={`/bugcenter/evo-${i + 1}.webp`} alt="" hidden={!drawn} onLoad={() => setDrawn(true)} draggable="false" data-test="bc-panel-art" />
-      {!drawn && <svg className="bc-panel" viewBox="0 0 120 80" shapeRendering="crispEdges" aria-hidden="true">{PANEL_ART[i](rect)}</svg>}
+      <img key={src} className="bc-panel" src={src} alt="" hidden={!drawn} onLoad={() => setDrawn(true)} draggable="false" data-test="bc-panel-art" />
+      {!drawn && svg && <svg className="bc-panel" viewBox="0 0 120 80" shapeRendering="crispEdges" aria-hidden="true">{svg(rect)}</svg>}
     </>
   );
 }
@@ -222,7 +249,7 @@ function Still({ species, style, level, size = 128, plain = false, label }) {
 }
 
 /** Before the bill: one screen, always in English. What it becomes and what it costs; nothing is taken until the button. */
-function Consent({ pen, c, onYes, onNo }) {
+function Consent({ pen, c, onYes, onDecline, onNo }) {
   const k = consentFor(pen, pen?.specialist, c.donor || null);
   if (!k) return null;
   return (
@@ -234,6 +261,7 @@ function Consent({ pen, c, onYes, onNo }) {
       {c.err && <p className="bc-consent-err" role="alert">{c.err}</p>}
       <div className="bc-consent-acts">
         <button className="bc-choice" onClick={onYes} disabled={c.busy} data-test="bc-consent-yes">{c.busy ? '…' : k.button}</button>
+        <button className="bc-choice ghost" onClick={onDecline} disabled={c.busy} data-test="bc-consent-decline">{pen?.sick ? 'Flush it out · Keep as-is' : 'Take it back · Keep as-is'}</button>
         <button className="bc-choice ghost" onClick={onNo} disabled={c.busy} data-test="bc-consent-no">Not now</button>
       </div>
     </div>
@@ -243,6 +271,7 @@ function Consent({ pen, c, onYes, onNo }) {
 /** The curtain opens: before and after side by side, the stage change, the new level cap and what got better. */
 function Moment({ evolved, before, after, held }) {
   const to = evolved.stage || 1, from = to - 1;
+  const capBefore = evolved.capBefore ?? STAGE_CAPS[from], capAfter = evolved.capAfter ?? STAGE_CAPS[to];
   const learned = (after?.abilities || []).filter((m) => m.unlocked && !(before?.abilities || []).find((o) => o.name === m.name && o.unlocked)).map((m) => m.name);
   const hp = before && after && before !== after && before.maxHp && after.maxHp ? [before.maxHp, after.maxHp] : null;
   const sameForm = after?.id === evolved.id && (after?.evo ?? after?.style?.evo) === to;
@@ -260,7 +289,7 @@ function Moment({ evolved, before, after, held }) {
       </div>
       <p className="bc-moment-name"><span lang="ja">{back.ja}</span><small>{back.en}</small></p>
       <dl className="bc-moment-stats" data-test="bc-moment-stats">
-        <div><dt>Level cap</dt><dd>{evolved.capBefore ?? STAGE_CAPS[from]} → {STAGE_CAPS[to]}</dd></div>
+        {capBefore < capAfter && <div><dt>Level cap</dt><dd>{capBefore} → {capAfter}</dd></div>}
         <div><dt>Level</dt><dd>{evolved.levelBefore} → {evolved.levelAfter}</dd></div>
         {hp && <div><dt>HP</dt><dd>{hp[0]} → {hp[1]}</dd></div>}
         {learned.length > 0 && <div><dt>New move</dt><dd>{learned.join(', ')}</dd></div>}
@@ -295,28 +324,145 @@ function Cheer({ cheer, en, onNext }) {
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNext(); } }}>
       <p className="bc-cheer-title" aria-live="polite">{n > 1 ? '全員元気！' : '元気になった！'}<small lang="en">{n > 1 ? `All ${n} healed!` : 'Healed!'}</small></p>
       <div className="bc-cheer-row" data-count={n}>{cheer.bugs.map((bug, i) => <CheerBug key={bug.id} bug={bug} i={i} />)}</div>
-      <p className="bc-cheer-bill" data-test="bc-cheer-bill">{cheer.cost ? `$${cheer.cost}` : '無料'}<small lang="en">{cheer.cost ? `Paid · ${cheer.paid} × $${cheer.each}` : 'No charge'}</small></p>
+      <p className="bc-cheer-bill" data-test="bc-cheer-bill">{cheer.cost ? `$${cheer.cost}` : '無料'}<small lang="en">{cheer.cost ? (cheer.each ? `Paid · ${cheer.paid} × $${cheer.each}` : `Paid · ${cheer.paid} ${cheer.paid === 1 ? 'bug' : 'bugs'}`) : 'No charge'}</small></p>
       <span className="bc-op-next" aria-hidden="true">▼</span>
+    </div>
+  );
+}
+
+function TonicReceipt({ tonic }) {
+  const Line = ({ k, v, className = '' }) => <div className={`bc-rrow ${className}`}><span><span lang="ja">{k.ja}</span> <small>{k.en}</small></span><b>{v}</b></div>;
+  return (
+    <div className="bc-receipt" data-test="bc-tonic-receipt" lang="en">
+      <h2><span lang="ja">{RECEIPT.title.ja}</span> <small>{RECEIPT.title.en}</small></h2>
+      <Line k={TONIC_RECEIPT.ingredients} v={`${tonic.donor.name} (Lv ${tonic.donor.level})`} />
+      <Line k={TONIC_RECEIPT.extraction} v={RECEIPT.included.en} />
+      <Line k={TONIC_RECEIPT.shell} v={RECEIPT.free.en} />
+      <Line k={RECEIPT.hush} v={RECEIPT.included.en} />
+      <Line k={TONIC_RECEIPT.fed} v={`${tonic.fed}%`} />
+      <Line k={TONIC_RECEIPT.xp} v={`+${tonic.xp} XP · ${tonic.name}`} className="total" />
+      <p className="bc-rfoot"><span lang="ja">{RECEIPT.foot.ja}</span> {RECEIPT.foot.en}</p>
+    </div>
+  );
+}
+
+/** The Tonic aftermath: recipient glowing, exact XP gained, Fed 100%, mood note, and level jumps. */
+function TonicMoment({ tonic, before, after, held }) {
+  const afterMoves = after?.abilities || movesFor(tonic.species, tonic.levelAfter, before?.legacyAbilities || 0, after?.evo || before?.evo || 0);
+  const learned = afterMoves.filter((m) => m.unlocked && m.level > tonic.levelBefore).map((m) => m.name);
+  return (
+    <div className="bc-moment bc-moment-tonic" data-test="bc-tonic-reveal" lang="en">
+      <p className="bc-tonic-badge">+{tonic.xp} XP{tonic.affinity?.label ? ` · ${tonic.affinity.label}` : ''}</p>
+      <div className="bc-moment-pair">
+        <figure className="now"><Still species={tonic.species} style={after?.style || before?.style} level={tonic.levelAfter} label={`${tonic.name}, Lv ${tonic.levelAfter}`} /></figure>
+      </div>
+      <p className="bc-moment-name"><span lang="ja">{tonic.name}ちゃん、つやつや。</span><small>{tonic.name} drank the bowl clean.</small></p>
+      <dl className="bc-moment-stats" data-test="bc-tonic-stats">
+        <div><dt>Level</dt><dd>{tonic.levelAfter > tonic.levelBefore ? `${tonic.levelBefore} → ${tonic.levelAfter}` : `Lv ${tonic.levelAfter}`}</dd></div>
+        <div><dt>Fed</dt><dd>100%</dd></div>
+        {tonic.moodDelta !== 0 && <div><dt>Mood</dt><dd>{tonic.moodDelta} (same species)</dd></div>}
+        {learned.length > 0 && <div><dt>New move</dt><dd>{learned.join(', ')}</dd></div>}
+        <div><dt>Today</dt><dd>{tonic.tonicsToday}/{tonic.tonicMax}</dd></div>
+      </dl>
+      {held && <span className="bc-moment-hold" aria-hidden="true" />}
+    </div>
+  );
+}
+
+/** Consent screen before handing a spare bug over for Tonic extraction. */
+function TonicConsent({ target, donor, busy, err, onYes, onNo }) {
+  const p = tonicPreview(target, donor);
+  if (!p) return null;
+  return (
+    <div className="bc-op bc-consent" data-test="bc-tonic-consent" role="dialog" aria-label={`Reduce ${donor.name}`} lang="en" onClick={(e) => e.stopPropagation()}>
+      <Still species={donor.species} style={donor.style} level={donor.level} size={112} label={donor.name} />
+      <h2 className="bc-consent-title">Reduce {donor.name} for {target.name}</h2>
+      <p className="bc-consent-cost">
+        <b>+{p.xp} XP</b> to {target.name} ({p.levelAfter > p.levelBefore ? `Lv ${p.levelBefore} → Lv ${p.levelAfter}` : `Lv ${p.levelBefore}`})
+        <small>{p.affinity?.label ? `${p.affinity.label} · ` : ''}Fills Fed to 100%{p.moodDelta ? ` · ${p.moodDelta} Mood (it knows what that was)` : ''}</small>
+        <small>{TONIC.warn.en}</small>
+      </p>
+      {err && <p className="bc-consent-err" role="alert">{err}</p>}
+      <div className="bc-consent-acts">
+        <button type="button" className="bc-choice" onClick={onYes} disabled={busy} data-test="bc-tonic-confirm">{busy ? '…' : `Hand over ${donor.name} · +${p.xp} XP`}</button>
+        <button type="button" className="bc-choice ghost" onClick={onNo} disabled={busy} data-test="bc-tonic-no">Not now</button>
+      </div>
+    </div>
+  );
+}
+
+/** The specialist's second trade behind the curtain: pick who drinks, and pick a spare bug to hand over. No inputs or selects. */
+function TonicCounter({ b, initialBugId = null, onPickBug, en, onPickDonor, onClose }) {
+  const bugs = (b?.stable?.bugs || []).filter((x) => x.stage === 'creature');
+  const farm = (b?.stable?.farm || []).filter((x) => x.stage === 'creature');
+  const openBoutBornAt = b?.openBout?.petBornAt || null;
+  const [pickId, setPickId] = useState(() => (
+    bugs.find((x) => x.id === initialBugId)
+    || bugs.find((x) => !cannotTonicTarget(x))
+    || bugs.find((x) => x.partner)
+    || bugs[0]
+  )?.id ?? null);
+  const target = bugs.find((x) => x.id === pickId) || bugs[0] || null;
+  const targetWhy = target ? (b?.live ? 'Finish your live fight first.' : cannotTonicTarget(target)) : TONIC.noTarget.en;
+  const spares = [
+    ...farm.map((d) => ({ ...d, whereLabel: 'GFR Farms', openBout: false })),
+    ...bugs.filter((d) => !target || d.id !== target.id).map((d) => ({ ...d, whereLabel: d.partner ? '★ Partner' : 'Stall', openBout: openBoutBornAt != null && openBoutBornAt === d.bornAt })),
+  ];
+  return (
+    <div className="bc-counter" data-test="bc-tonic-counter" role="dialog" aria-label={TONIC.title.en} lang="en" onClick={(e) => e.stopPropagation()}>
+      <h2><span lang="ja">{TONIC.title.ja}</span> <small>{TONIC.title.en}</small></h2>
+      <p className="bc-counter-note"><span lang="ja">{TONIC.hand.ja}</span>{en && <small> {TONIC.hand.en}</small>}</p>
+      {bugs.length > 0 && (
+        <div className="bc-counter-pick" role="group" aria-label="Recipient bug" data-test="bc-tonic-targets">
+          {bugs.map((x) => {
+            const max = x.tonicMax || TONIC_DAILY_MAX;
+            const why = cannotTonicTarget(x);
+            return <button key={x.id} type="button" className={`bc-choice ${x.id === target?.id ? '' : 'ghost'}`} onClick={() => { setPickId(x.id); onPickBug?.(x.id); }} data-test="bc-tonic-target">{x.partner ? '★ ' : ''}{x.name} · Lv {x.level}{why ? '' : ` · ${x.tonicsToday || 0}/${max}`}</button>;
+          })}
+        </div>
+      )}
+      {target && targetWhy && <p className="bc-counter-note" role="status">{target.name}: {targetWhy}</p>}
+      {!spares.length ? <p className="bc-counter-note" data-test="bc-tonic-none"><span lang="ja">{TONIC.none.ja}</span> <small>{TONIC.none.en}</small></p>
+        : spares.map((d) => {
+          const donorWhy = b?.live ? 'Finish your live fight first.' : cannotTonicDonor(d);
+          const p = target ? tonicPreview(target, d) : null;
+          const disabled = !target || !!targetWhy || !!donorWhy || !p;
+          return (
+            <div className="bc-part bc-tonic-row" key={d.id} data-test="bc-tonic-row">
+              <div>
+                <b>{d.shiny ? '✦ ' : ''}{d.name} <small>· Lv {d.level} · {d.whereLabel}</small></b>
+                {donorWhy ? <p>{donorWhy}</p>
+                  : p ? <p>+{p.xp} XP{p.levelAfter > p.levelBefore ? ` (Lv ${p.levelBefore} → Lv ${p.levelAfter})` : ''}{p.affinity?.label ? ` · ${p.affinity.label}` : ''}{p.moodDelta ? ` · ${p.moodDelta} Mood` : ''}</p>
+                    : null}
+              </div>
+              <button type="button" className="bc-choice" disabled={disabled} onClick={() => onPickDonor(target, d)} data-test="bc-tonic-pick">{p ? `+${p.xp} XP` : '—'}</button>
+            </div>
+          );
+        })}
+      <button type="button" className="bc-choice ghost" onClick={onClose} data-test="bc-tonic-close" title={TONIC.close.en}>{TONIC.close.ja}{en && <small lang="en"> {TONIC.close.en}</small>}</button>
     </div>
   );
 }
 
 /** The specialist's visit: four still panels, the receipt, then the curtain opens. Tap (or Enter) to go on. */
 function Operation({ op, pen, en, onNext, now }) {
-  const P = op.panels, evolved = op.r?.evolved, shown = op.r || op.news ? op.step : Math.min(op.step, P.length - 1);
-  const newPen = op.subject || op.r?.stable?.bugs.find((bug) => bug.id === evolved?.id) || pen;
+  const P = op.panels, evolved = op.r?.evolved, tonic = op.r?.tonic;
+  const shown = op.r || op.news ? op.step : Math.min(op.step, P.length - 1);
+  const newPen = op.subject || op.r?.stable?.bugs.find((bug) => bug.id === (evolved?.id ?? tonic?.id)) || pen;
   const held = shown > P.length && now - (op.momentAt || 0) < MOMENT_HOLD_MS;
   const cap = P[shown];
-  const showEn = en || op.news || evolved?.copy;
+  const showEn = en || op.news || evolved?.copy || !!tonic;
   return (
     <div className="bc-op" data-test="bc-op" data-step={shown} role="button" tabIndex={0} aria-label="Next"
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNext(); } }}>
       {shown < P.length && <>
-        <Panel key={shown} i={cap.art ?? shown} />
+        <Panel key={shown} cap={cap} i={shown} />
         <p className="bc-cap" aria-live="polite">{cap.ja}{showEn && <small lang="en">{cap.en}</small>}</p>
       </>}
       {shown === P.length && evolved && <Receipt evolved={evolved} />}
+      {shown === P.length && tonic && <TonicReceipt tonic={tonic} />}
       {shown > P.length && evolved && <Moment evolved={evolved} before={op.before || newPen} after={newPen} held={held} />}
+      {shown > P.length && tonic && <TonicMoment tonic={tonic} before={op.before || newPen} after={newPen} held={held} />}
       {!held && <span className="bc-next bc-op-next" aria-hidden="true">{op.waiting ? '…' : '▼'}</span>}
     </div>
   );
@@ -389,6 +535,7 @@ export default function BugCenter() {
   useEffect(() => { setEnOn(loadEn(globalThis.localStorage, me?.id)); }, [me?.id]);
   const setEn = (on) => { setEnOn(on); saveEn(globalThis.localStorage, me?.id, on); };
   const [consent, setConsent] = useState(null); // the English bill screen before the specialist: { panels, donor, busy, err }
+  const [tonicConsent, setTonicConsent] = useState(null); // { target, donor, busy, err }
   const [, setTick] = useState(0); // re-renders the evolution moment once its hold is over
   const [sound, setSound] = useState(() => { try { return localStorage.getItem(SOUND_KEY) !== '0'; } catch { return true; } });
   // talk: null (looking around) | { lines, i, mode: 'talk' | 'ask' | 'heal' }
@@ -397,9 +544,10 @@ export default function BugCenter() {
   const partsEntry = (() => {
     const q = new URLSearchParams(window.location.search);
     const bug = Number(q.get('bug'));
-    return { open: q.get('parts') === '1', bug: Number.isFinite(bug) && bug > 0 ? bug : null, from: q.get('from') || null, area: q.get('area') || null };
+    return { open: q.get('parts') === '1', tonic: q.get('tonic') === '1', bug: Number.isFinite(bug) && bug > 0 ? bug : null, from: q.get('from') || null, area: q.get('area') || null };
   })();
   const [counter, setCounter] = useState(partsEntry.open); // his parts counter is open
+  const [tonicOpen, setTonicOpen] = useState(partsEntry.tonic && !partsEntry.open); // his tonic reduction counter is open
   const [pickedBugId, setPickedBugId] = useState(partsEntry.bug);
   const [lit, setLit] = useState(false);
   const [pod, setPod] = useState(false);
@@ -414,7 +562,7 @@ export default function BugCenter() {
     api('GET', '/barn').then(setB).catch((e) => setErr(e.message));
   }, []);
   const busyRef = useRef(false);
-  busyRef.current = !!(talk || op || cheer || consent);
+  busyRef.current = !!(talk || op || cheer || consent || tonicConsent);
   // A tab left open through a mine shift would otherwise keep a stale healthy barn view and offer a normal heal.
   useEffect(() => {
     const refresh = () => {
@@ -474,10 +622,38 @@ export default function BugCenter() {
         setConsent(null); setTalk({ lines: [OOPS(e.message)], i: 0, mode: 'talk' });
       });
   };
+  const decline = () => {
+    if (!consent || consent.busy) return;
+    const c = consent;
+    setConsent({ ...c, busy: true, err: '' });
+    api('POST', '/barn/heal', healRequest(pen, { decline: true }))
+      .then((r) => {
+        setConsent(null); setB(r); refreshSession();
+        const patient = r.stable?.bugs.find((bug) => bug.id === pen?.id) || r.pen;
+        setTalk({ lines: done(patient, true, 0), i: 0, mode: 'talk' });
+      })
+      .catch((e) => { setConsent(null); setTalk({ lines: [OOPS(e.message)], i: 0, mode: 'talk' }); });
+  };
+  const agreeTonic = () => {
+    if (!tonicConsent || tonicConsent.busy) return;
+    const tc = tonicConsent;
+    setTonicConsent({ ...tc, busy: true, err: '' });
+    api('POST', '/barn/tonic', { bug: tc.target.id, donor: tc.donor.id })
+      .then((r) => { setTonicConsent(null); setTonicOpen(false); setOp({ step: 0, r, panels: TONIC_PANELS, before: tc.target }); refreshSession(); })
+      .catch((e) => {
+        if (e.status === 409) { api('GET', '/barn').then(setB).catch(() => {}); }
+        setTonicConsent({ ...tc, busy: false, err: e.message });
+      });
+  };
   const opNext = () => {
     if (!op || op.waiting) return;
     const P = op.panels;
-    if (op.step < P.length - 1) { if (sound && op.step >= 1) drill(); setOp({ ...op, step: op.step + 1 }); return; }
+    if (op.step < P.length - 1) {
+      if (sound && op.r?.tonic && (op.step === 0 || op.step === 1)) whisk();
+      else if (sound && !op.r?.tonic && op.step >= 1) drill();
+      setOp({ ...op, step: op.step + 1 });
+      return;
+    }
     if (op.step === P.length - 1) { if (op.r || op.news) setOp({ ...op, step: P.length }); return; }
     if (op.step === P.length) { if (sound) healChime(); setOp({ ...op, step: op.step + 1, momentAt: Date.now() }); later(() => setTick((n) => n + 1), MOMENT_HOLD_MS + 20); return; }
     if (Date.now() - (op.momentAt || 0) < MOMENT_HOLD_MS) return; // the moment holds; a tap-through cannot skip it
@@ -490,6 +666,11 @@ export default function BugCenter() {
         setOp(null);
         setTalk({ lines: newsAfter(op.r?.evolved || talk?.news), i: 0, mode: 'talk' });
       }).catch((e) => { setOp({ ...op, waiting: false }); setTalk({ lines: [OOPS(e.message)], i: 0, mode: 'talk' }); });
+      return;
+    }
+    if (op.r?.tonic) {
+      const { tonic, ...view } = op.r;
+      setB(view); setOp(null); setTalk({ lines: tonicAfter(tonic), i: 0, mode: 'talk' });
       return;
     }
     const { healed: _h, cost: _c, evolved, ...view } = op.r;
@@ -545,24 +726,30 @@ export default function BugCenter() {
       const flushed = shown.some(isSteezePatient);
       const lines = allHealed(shown, cost, waiting);
       if (!healedAll.length) { setTalk({ lines, i: 0, mode: 'talk', flushed }); return; }
-      setTalk(null); setCheer({ bugs: shown, cost, paid: healedAll.filter((h) => h.paid).length, each: plan.paid[0]?.healCost || 0, lines, flushed });
+      const paidIds = new Set(healedAll.filter((h) => h.paid).map((h) => h.id));
+      const paidBugs = plan.paid.filter((b) => paidIds.has(b.id));
+      const firstCost = paidBugs[0]?.healCost || 0;
+      const each = paidBugs.length && paidBugs.every((b) => b.healCost === firstCost) ? firstCost : 0;
+      setTalk(null); setCheer({ bugs: shown, cost, paid: paidIds.size, each, lines, flushed });
     }, Math.max(0, 3300 - (Date.now() - t0)));
   };
   const cheerNext = () => { const lines = cheer?.lines; const flushed = !!cheer?.flushed; setCheer(null); if (lines) setTalk({ lines, i: 0, mode: 'talk', flushed }); };
-  const plan = !talk && !op && !cheer && !consent ? healPlan(b) : null;
+  const plan = !talk && !op && !cheer && !consent && !tonicConsent ? healPlan(b) : null;
   if (!b) return <div className="screen bc"><div className="bc-loading muted">{err ? <p role="alert">{err}</p> : 'いらっしゃいませ…'}</div></div>;
   const portrait = talk && talk.mode !== 'heal';
   return (
     <div className="screen bc" data-test="bug-center" lang="ja">
       <div className="bc-fit" ref={fit}>
-        <div className={`bc-scene${op || counter || cheer || consent ? ' bc-dark' : ''}`} style={{ width: box.w, height: box.h, '--u': `${box.w / W}px` }} onClick={consent ? undefined : talk ? next : op ? opNext : cheer ? cheerNext : undefined}>
-          <Room H={box.H} lit={lit} pod={pod} bow={talk?.mode === 'heal'} flushed={!!talk?.flushed} en={en} onNurse={(e) => { e.stopPropagation(); if (consent) return; if (cheer) cheerNext(); else if (talk) next(); else if (op) opNext(); else start(); }} />
+        <div className={`bc-scene${op || counter || tonicOpen || cheer || consent || tonicConsent ? ' bc-dark' : ''}`} style={{ width: box.w, height: box.h, '--u': `${box.w / W}px` }} onClick={consent || tonicConsent ? undefined : talk ? next : op ? opNext : cheer ? cheerNext : undefined}>
+          <Room H={box.H} lit={lit} pod={pod} bow={talk?.mode === 'heal'} flushed={!!talk?.flushed} en={en} onNurse={(e) => { e.stopPropagation(); if (consent || tonicConsent) return; if (cheer) cheerNext(); else if (talk) next(); else if (op) opNext(); else start(); }} />
           {plan && plan.bugs.length > 1 && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${plan.bugs.length} bugs fainted`} /> <span>{plan.bugs.length}匹：<b>ひんし</b></span>{en && <small lang="en">{plan.bugs.length} fainted</small>}</div>}
           {cheer && <Cheer cheer={cheer} en={en} onNext={cheerNext} />}
-          {!(plan && plan.bugs.length > 1) && !cheer && !consent && pen?.stage === 'creature' && pen.fainted && !talk && !op && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${pen.name} ${pen.sick ? 'is not well' : 'fainted'}`} /> <span>{pen.name}：<b>{pen.sick ? 'むらさき' : pen.taken ? 'おあずかり' : 'ひんし'}</b></span>{en && <small lang="en">{pen.sick ? 'purple' : pen.taken ? 'collected' : 'fainted'}</small>}</div>}
+          {!(plan && plan.bugs.length > 1) && !cheer && !consent && !tonicConsent && pen?.stage === 'creature' && pen.fainted && !talk && !op && <div className="bc-status" data-test="bc-status"><Dizzy size={22} label={`${pen.name} ${pen.sick ? 'is not well' : 'fainted'}`} /> <span>{pen.name}：<b>{pen.sick ? 'むらさき' : pen.taken ? 'おあずかり' : 'ひんし'}</b></span>{en && <small lang="en">{pen.sick ? 'purple' : pen.taken ? 'collected' : 'fainted'}</small>}</div>}
           {op && <Operation op={op} pen={pen} en={en} onNext={opNext} now={Date.now()} />}
-          {consent && <Consent pen={pen} c={consent} onYes={agree} onNo={() => { setConsent(null); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} />}
+          {consent && <Consent pen={pen} c={consent} onYes={agree} onDecline={decline} onNo={() => { setConsent(null); setTalk({ lines: [NO], i: 0, mode: 'talk' }); }} />}
+          {tonicConsent && <TonicConsent target={tonicConsent.target} donor={tonicConsent.donor} busy={tonicConsent.busy} err={tonicConsent.err} onYes={agreeTonic} onNo={() => setTonicConsent(null)} />}
           {counter && <Counter bugs={bugs} initialBugId={pickedBugId} onPickBug={setPickedBugId} en={en} onClose={() => setCounter(false)} />}
+          {tonicOpen && <TonicCounter b={b} initialBugId={pickedBugId} onPickBug={setPickedBugId} en={en} onPickDonor={(target, donor) => setTonicConsent({ target, donor, busy: false, err: '' })} onClose={() => setTonicOpen(false)} />}
           {portrait && <div className="bc-talk" data-test="bc-dialogue">
             <img className={`bc-portrait${talk.flushed ? ' flushed' : ''}`} style={{ height: Math.round(Math.min(box.h * 1.04, (box.w * (box.w / box.h > 1.3 ? 0.5 : 0.98)) / 0.75)) }} src={talk.flushed ? PORTRAIT_FLUSHED : PORTRAIT} alt={`${NURSE.en}, the Bug Center nurse`} data-test="bc-portrait" data-flushed={talk.flushed ? '1' : undefined} draggable="false" />
             <div className="bc-box" role="dialog" aria-label={line.who === 'steeze' ? STEEZE_WHO.en : NURSE.en}>
@@ -595,8 +782,9 @@ export default function BugCenter() {
       </div>
       <nav className="bc-bar">
         <button className="btn ghost small" onClick={() => navigate(partsEntry.open ? `/barn?tab=gear${pickedBugId ? `&bug=${pickedBugId}` : ''}` : partsEntry.from === 'circuit' ? barnUrl({ room: 'circuit', area: partsEntry.area }) : '/barn')} title={partsEntry.from === 'circuit' ? 'Back to the Circuit' : 'Back to the Barn'} data-test="bc-back">◀ 牧場へ{(en || partsEntry.open) && <small lang="en"> Barn</small>}</button>
-        <button className="btn ghost small" onClick={() => setCounter(!counter)} disabled={!!talk || !!op || !!cheer || !!consent} aria-pressed={counter} title="Parts counter" data-test="bc-parts">{COUNTER.title.ja}{(en || bugs.some((x) => x.evo > 0)) && <small lang="en"> {COUNTER.title.en}</small>}</button>
-        <button className="btn" onClick={start} disabled={!!talk || !!op || !!cheer || !!consent || counter} title="Talk to the nurse" data-test="bc-talk">話しかける{en && <small lang="en"> Talk</small>}</button>
+        <button className="btn ghost small" onClick={() => { setTonicOpen(false); setCounter(!counter); }} disabled={!!talk || !!op || !!cheer || !!consent || !!tonicConsent} aria-pressed={counter} title="Parts counter" data-test="bc-parts">{COUNTER.title.ja}{(en || bugs.some((x) => x.evo > 0)) && <small lang="en"> {COUNTER.title.en}</small>}</button>
+        <button className="btn ghost small" onClick={() => { setCounter(false); setTonicOpen(!tonicOpen); }} disabled={!!talk || !!op || !!cheer || !!consent || !!tonicConsent} aria-pressed={tonicOpen} title="Specialist tonic" data-test="bc-tonic">{TONIC.title.ja}{(en || (b?.stable?.farm?.length > 0)) && <small lang="en"> {TONIC.title.en}</small>}</button>
+        <button className="btn" onClick={start} disabled={!!talk || !!op || !!cheer || !!consent || !!tonicConsent || counter || tonicOpen} title="Talk to the nurse" data-test="bc-talk">話しかける{en && <small lang="en"> Talk</small>}</button>
         <button className={`btn ghost small ${en ? 'on' : ''}`} onClick={() => setEn(!en)} aria-pressed={en} title="Show English" data-test="bc-en">訳</button>
         <button className="btn ghost small" onClick={() => setSound(!sound)} aria-pressed={sound} title="Jingle on/off">{sound ? '🔊' : '🔈'}</button>
       </nav>

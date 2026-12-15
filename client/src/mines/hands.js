@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchJoints } from './batchJoints.js';
 
 /**
  * The first-person pickaxe: no hands, just the tool poking in from the lower right with its grip off screen.
@@ -50,20 +51,29 @@ export function buildMineHands() {
   const target = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   const blit = new THREE.Scene();
   blit.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: target.texture, transparent: true, depthTest: false, depthWrite: false })));
-  const hands = { scene, camera, group, grip, pickaxe, blade, steel, target, blit, blitCamera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), walk: 0, walking: 0, mining: 0, speed: 1, t: 0 };
+  const hands = { scene, camera, group, grip, pickaxe, blade, sections, steel, target, blit, blitCamera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), walk: 0, walking: 0, mining: 0, speed: 1, t: 0 };
   resizeMineHands(hands, 1);
   return hands;
 }
 
 /**
  * The Chimera Pickaxe (server/engine/chimera.js): the bug that drank the purple acid has grown into the pick. Chitin
- * plates up the haft, veins that pulse, a serrated jaw under the head, mandibles at the point, wing stubs, hanging
- * feelers and one eye in the iron that blinks and looks about. Coloured from the bug (`tint`). Swings three times as fast.
+ * plates up the haft, veins that pulse, a serrated jaw and one watchful eye. Coloured from the bug (tint).
  * Passing null takes it out again (a plain pick).
  */
 export function setChimeraHands(hands, chimera) {
   if (!hands) return;
-  if (hands.chimera) { hands.pickaxe.remove(hands.chimera.group); hands.chimera.group.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); hands.chimera = null; }
+  if (hands.chimera) {
+    const resources = new Set();
+    hands.pickaxe.remove(hands.chimera.group);
+    hands.chimera.group.traverse(o => {
+      if (o.isInstancedMesh) resources.add(o);
+      if (o.isMesh) { resources.add(o.geometry); resources.add(o.material); }
+    });
+    resources.add(hands.blade.material);
+    for (const resource of resources) resource.dispose();
+    hands.chimera = null;
+  }
   hands.blade.material = hands.steel; hands.speed = 1;
   if (!chimera) return;
   const tint = chimera.tint || {}, col = (c, d) => new THREE.Color(c || d);
@@ -71,74 +81,71 @@ export function setChimeraHands(hands, chimera) {
   const lam = (color, emissive = null, k = 0, extra = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...(emissive ? { emissive, emissiveIntensity: k } : {}), ...extra });
   const shell = lam(shellC, veinC, .08), plate = lam(plateC, veinC, .12), vein = lam(veinC, veinC, .9), bone = lam(new THREE.Color('#d9c8a2').lerp(plateC, .25), veinC, .05);
   const sclera = lam(eyeC, eyeC, .85), iris = lam(new THREE.Color('#2a0508').lerp(veinC, .35), veinC, .6), pupil = lam('#050203');
-  const wingM = lam(veinC, veinC, .35, { side: THREE.DoubleSide, transparent: true, opacity: .82 });
   const group = new THREE.Group(); group.name = 'chimera'; hands.pickaxe.add(group);
   const mesh = (geo, mat, parent = group) => { const m = new THREE.Mesh(geo, mat); parent.add(m); return m; };
   hands.blade.material = shell; // the steel is chitin now
-  // the haft: overlapping carapace plates, each with a thorn, that swell and settle as it breathes
-  const plates = [];
-  for (let i = 0; i < 6; i++) {
-    const y = -.06 + i * .105, ring = new THREE.Group(); ring.position.set(0, y, 0); ring.rotation.y = i * .9; group.add(ring);
-    const p = mesh(new THREE.CylinderGeometry(1, 1.18, 1, 6), plate, ring); p.scale.set(.052, .07, .045);
-    const thorn = mesh(new THREE.ConeGeometry(1, 1, 4), bone, ring); thorn.scale.set(.012, .045, .012); thorn.position.set(.05, .012, 0); thorn.rotation.z = -1.25;
-    plates.push(ring);
+  const socket = mesh(new THREE.SphereGeometry(1, 12, 8), shell);
+  socket.position.y = .615; socket.scale.set(.097, .086, .076);
+  // Overlapping carapace plates swell and settle as it breathes.
+  const plates = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1.24, 1, 8), plate, 7);
+  plates.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  plates.frustumCulled = false;
+  const ring = new THREE.Object3D();
+  function breathe(t, amount) {
+    for (let i = 0; i < plates.count; i++) {
+      const k = 1 + amount * .07 * Math.sin(t - i * .8);
+      ring.position.y = -.04 + i * .097; ring.rotation.y = i * .9;
+      ring.scale.set(.049 * k, .106, .044 * k);
+      ring.updateMatrix(); plates.setMatrixAt(i, ring.matrix);
+    }
+    plates.instanceMatrix.needsUpdate = true;
   }
+  breathe(0, 0);
   // veins: two that wind up the haft into the head, and pulse
   const veins = [];
   for (const phase of [0, Math.PI]) {
-    const pts = []; for (let k = 0; k <= 24; k++) { const u = k / 24, a = phase + u * Math.PI * 5; pts.push(new THREE.Vector3(Math.cos(a) * .05, -.12 + u * .74, Math.sin(a) * .043)); }
-    veins.push(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, .0075, 5), vein));
+    const pts = []; for (let k = 0; k <= 24; k++) { const u = k / 24, a = phase + u * Math.PI * 3; pts.push(new THREE.Vector3(Math.cos(a) * .054, -.076 + u * .66, Math.sin(a) * .05)); }
+    veins.push(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 36, .005, 5), vein));
   }
-  // the jaw: a serrated row of teeth down the underside of the head, longest in the middle
-  const teeth = [];
-  for (let i = 0; i < 11; i++) {
-    const x = -.38 + i * .066, y = .4 + .2 * Math.cos((x + .04) * 3.3) - .035, len = .028 + .03 * Math.sin((i / 10) * Math.PI);
-    const t = mesh(new THREE.ConeGeometry(1, 1, 4), bone); t.scale.set(.011, len, .011); t.position.set(x, y - len * .4, 0); t.rotation.z = Math.PI + (x < 0 ? .35 : -.35);
-    teeth.push(t);
+  // Seat each root just inside the actual lower edge. All hooks sweep toward the working point.
+  const hook = new THREE.Shape();
+  hook.moveTo(-.48, 0); hook.lineTo(.5, 0);
+  hook.quadraticCurveTo(.4, -.62, -.75, -1);
+  hook.quadraticCurveTo(-.34, -.54, -.48, 0);
+  const tooth = new THREE.ExtrudeGeometry(hook, { depth: 1, bevelEnabled: false, curveSegments: 3 });
+  tooth.translate(0, 0, -.5);
+  for (const x of [-.338, -.265, -.189, -.11, .105, .168, .227, .28]) {
+    const i = hands.sections.findIndex(([end]) => end >= x);
+    const [ax, ay, ah] = hands.sections[i - 1], [bx, by, bh] = hands.sections[i];
+    const edge = THREE.MathUtils.lerp(ay - ah, by - bh, (x - ax) / (bx - ax));
+    const size = 1 - Math.abs(x) * 1.35;
+    const fang = mesh(tooth, bone);
+    fang.position.set(x, edge + .016, 0);
+    fang.scale.set(.047 * size, .099 * size, .029 * size);
   }
-  // mandibles at the striking point, and a hooked spur at the back
-  const mandibles = [];
-  for (const side of [-1, 1]) {
-    const m = new THREE.Group(); m.position.set(-.42, .42, side * .02); group.add(m);
-    const horn = mesh(new THREE.ConeGeometry(1, 1, 5), bone, m); horn.scale.set(.016, .12, .016); horn.position.set(-.035, -.03, 0); horn.rotation.set(side * .35, 0, 2.1);
-    mandibles.push(m);
-  }
-  const spur = mesh(new THREE.ConeGeometry(1, 1, 5), bone); spur.scale.set(.018, .1, .018); spur.position.set(.37, .47, 0); spur.rotation.z = -.5;
-  // wing stubs off the back of the head (a stick insect's red wings, if that is what went in)
-  const wings = [];
-  for (const side of [-1, 1]) {
-    const w = new THREE.Group(); w.position.set(.16, .6, side * .03); group.add(w);
-    const shape = new THREE.Shape(); shape.moveTo(0, 0); shape.lineTo(.17, .05); shape.lineTo(.13, .1); shape.lineTo(.03, .07); shape.lineTo(0, 0);
-    const wing = mesh(new THREE.ShapeGeometry(shape), wingM, w); wing.rotation.x = side * .5;
-    wings.push(w);
-  }
-  // feelers hanging from under the eye: chains that writhe
-  const tendrils = [];
-  for (let k = 0; k < 3; k++) {
-    let parent = new THREE.Group(); parent.position.set(-.05 + k * .05, .555, .02 - k * .02); group.add(parent);
-    const chain = [parent];
-    for (let j = 0; j < 5; j++) {
-      const seg = mesh(new THREE.CylinderGeometry(1, .8, 1, 5), j % 2 ? plate : vein, parent); seg.scale.set(.008 - j * .001, .04, .008 - j * .001); seg.position.y = -.02;
-      const next = new THREE.Group(); next.position.y = -.04; parent.add(next); chain.push(next); parent = next;
-    }
-    tendrils.push(chain);
-  }
+  batchJoints(group);
+  group.add(plates);
+  tooth.dispose();
+  veins.forEach(v => v.geometry.dispose());
   // the eye, set into the iron where the haft goes through, facing you: lids that blink, an iris that looks about
-  const eye = new THREE.Group(); eye.position.set(0, .615, .052); group.add(eye);
+  const eye = new THREE.Group(); eye.position.set(.008, .615, .077); eye.rotation.y = .48; eye.scale.setScalar(1.22); group.add(eye);
   const ball = mesh(new THREE.SphereGeometry(1, 10, 8), sclera, eye); ball.scale.set(.04, .034, .022);
   const look = new THREE.Group(); eye.add(look);
   const ir = mesh(new THREE.SphereGeometry(1, 10, 8), iris, look); ir.scale.set(.021, .021, .01); ir.position.z = .016;
-  const slit = mesh(new THREE.BoxGeometry(1, 1, 1), pupil, look); slit.scale.set(.005, .03, .004); slit.position.z = .025;
+  const slit = mesh(new THREE.BoxGeometry(1, 1, 1), pupil, look); slit.scale.set(.005, .03, .004); slit.position.z = .026;
+  const glint = mesh(new THREE.SphereGeometry(.005, 6, 4), new THREE.MeshBasicMaterial({ color: '#fffde8' }), look);
+  glint.position.set(-.009, .009, .026);
   const lids = [];
   for (const side of [1, -1]) {
     const lid = mesh(new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), shell, eye); lid.scale.set(.045, .038 * side, .028); lid.position.z = .002;
     lids.push(lid);
   }
   const brow = mesh(new THREE.TorusGeometry(1, .22, 5, 12), plate, eye); brow.scale.set(.046, .04, .03);
-  hands.chimera = { group, plates, veins, teeth, mandibles, wings, tendrils, eye, look, lids, vein, plate, sclera, blink: 0, nextBlink: 2, gaze: { x: 0, y: 0 }, gazeTo: { x: .3, y: 0 }, nextGaze: 1, twitch: 0 };
-  hands.speed = CHIMERA_SWING;
+  hands.chimera = { group, breathe, eye, look, lids, vein, plate, sclera, blink: 0, nextBlink: 2, gaze: { x: 0, y: 0 }, gazeTo: { x: .3, y: 0 }, nextGaze: 1 };
+  hands.speed = CHIMERA_ANIMATION_SPEED;
 }
-const CHIMERA_SWING = 3; // server/engine/chimera.js CHIMERA_SWING_MULT
+// Only the visible stroke slows down. Extraction and hit cooldowns stay at 3x.
+const CHIMERA_ANIMATION_SPEED = 1.65;
 /** Where the pick's eye should look (-1..1 across and up the screen), e.g. a miner it could lunge at; null lets it wander. */
 export function chimeraLook(hands, at) { if (hands?.chimera) hands.chimera.target = at || null; }
 /** The pick goes for someone: a hard snap forward, and the jaw opens. */
@@ -149,17 +156,9 @@ function stepChimera(hands, dt, { mining, reduce, hidden }) {
   const c = hands.chimera; if (!c || hidden) return;
   const t = (hands.t += dt), calm = reduce ? 0 : 1, hungry = mining ? 1.8 : 1;
   // breathing: plates swell in a wave up the haft, the veins brighten with each beat
-  c.plates.forEach((p, i) => { const k = 1 + calm * .07 * Math.sin(t * 2.2 * hungry - i * .8); p.scale.set(k, 1, k); });
+  c.breathe(t * 2.2 * hungry, calm);
   const beat = Math.max(0, Math.sin(t * 3.1 * hungry)) ** 3;
   c.vein.emissiveIntensity = .55 + .9 * beat * calm; c.plate.emissiveIntensity = .08 + .2 * beat * calm;
-  // feelers writhe; mandibles and the jaw work when it is eating
-  c.tendrils.forEach((chain, k) => chain.forEach((g, j) => { if (j) { g.rotation.z = calm * Math.sin(t * (2.4 + k * .5) + j * .9 + k) * (.22 + j * .05); g.rotation.x = calm * Math.cos(t * 1.9 + j + k * 2) * .18; } }));
-  const chew = calm * (mining ? .5 + .5 * Math.sin(t * 22) : .12 + .12 * Math.sin(t * 1.4)) + (hands.lunge > 0 ? .9 : 0);
-  c.mandibles.forEach((m, i) => { m.rotation.y = (i ? 1 : -1) * chew * .5; });
-  c.wings.forEach((w, i) => { w.rotation.y = (i ? -1 : 1) * calm * (.15 + .25 * Math.max(0, Math.sin(t * (mining ? 30 : 4)))); });
-  // a twitch now and then
-  if (calm && (c.twitch -= dt) < -2.5 - Math.random() * 4) c.twitch = .12;
-  c.group.rotation.z = c.twitch > 0 ? Math.sin(t * 90) * .04 : 0;
   // the eye: blinks every few seconds, looks where it is told or wanders, and stares wide when it is hungry
   if ((c.nextBlink -= dt) < 0) { c.blink = .16; c.nextBlink = 1.5 + Math.random() * 4; }
   c.blink = Math.max(0, c.blink - dt);
@@ -174,12 +173,17 @@ function stepChimera(hands, dt, { mining, reduce, hidden }) {
 const PIXEL = 2; // pick pixels per tunnel pixel
 export const WHACK_S = 0.3;
 /** One swing of the pick at something in front of you (an old-timer: client/src/mines/npcMesh.js). */
-export function whackMineHands(hands) { if (hands) hands.whack = WHACK_S; }
+export function whackMineHands(hands) {
+  // A second hit can land before the slower animation finishes. Let the stroke follow through.
+  if (!hands || (hands.chimera && hands.whack > 0)) return;
+  hands.whack = WHACK_S;
+}
 
 /** Draws the pick over whatever is already on the canvas. */
 export function drawMineHands(hands, renderer) {
   const size = renderer.getSize(new THREE.Vector2()), color = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
-  const w = Math.max(1, Math.round(size.x / PIXEL)), h = Math.max(1, Math.round(size.y / PIXEL));
+  const pixel = hands.chimera ? 1 : PIXEL; // keep the individual teeth legible at tunnel resolution
+  const w = Math.max(1, Math.round(size.x / pixel)), h = Math.max(1, Math.round(size.y / pixel));
   if (hands.target.width !== w || hands.target.height !== h) hands.target.setSize(w, h);
   renderer.setRenderTarget(hands.target); renderer.setClearColor(0, 0); renderer.clear();
   renderer.render(hands.scene, hands.camera);

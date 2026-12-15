@@ -18,6 +18,8 @@ const BY_SPECIES = { ampulex: 'flier', megachile: 'flier', titanomyrma: 'flier',
   cascoplecia: 'flier', aethiocarenus: 'crawler', mesophyletis: 'weevil', jeholopsyche: 'flier',
   marrella: 'aquatic', wiwaxia: 'larva', aegirocassis: 'aquatic', tokummia: 'aquatic',
   mongolarachne: 'crawler', gigatitan: 'mantis', mazoscolopendra: 'crawler', rhyniella: 'hopper',
+  archaea: 'crawler', megamonodontium: 'crawler', douglassarachne: 'crawler', sirenobethylus: 'flier',
+  deinocroton: 'shield', meganeuropsis: 'flier', pambdelurion: 'aquatic',
 };
 const planOf = (L) => BY_SPECIES[L.id] || BY_KIND[L.kind] || 'beetle';
 
@@ -257,8 +259,14 @@ const BUILD = {
   larva: { sx: 14, sr: 7, ct: 15, cb: 10, wr: 8.5, hip: 9, ua: 8, fa: 8, th: 9, sh: 7, back: 'stack', rolls: true },
 };
 
+// The Barn and Shaft 13 build the same frame and keep the same working hand.
+export function stageThreeBuild(look) {
+  const plan = planOf(look), n = hash(look.id);
+  return { plan, frame: BUILD[plan], tool: toolOf(plan, n), seed: n };
+}
+
 function stageThree(c, L, kit, flip) {
-  const plan = planOf(L), n = hash(L.id), S = BUILD[plan], { sx, ct, cb } = S, X = (x) => (flip ? 63 - x : x), d = flip ? -1 : 1;
+  const { frame: S, tool, seed: n } = stageThreeBuild(L), { sx, ct, cb } = S, X = (x) => (flip ? 63 - x : x), d = flip ? -1 : 1;
   const hipX = 31.5 - S.hip * 0.42, knee = 31.5 - S.hip * 0.92, wear = outfitOf(L.id), o = solo(c);
   if (S.wings) ownBody(c, L, kit, { w: 70, h: 46, mid: 27, limb: 'none', most: 1.12 }); // its wings, still on its back
   BACK[S.back](c, n);
@@ -325,7 +333,7 @@ function stageThree(c, L, kit, flip) {
   wear.over?.(c, o, S, X);
 
   if (!S.scythes) {
-    const hand = sx - 5, tool = toolOf(plan, n);
+    const hand = sx - 5;
     c.ell(X(63 - hand), 50, 5.5, 5, 'M', false); c.line(X(63 - hand) - 3, 51, X(63 - hand) + 3, 51, 'J', 2, false); // a fist
     seam(c, [[X(63 - hand) - 3, 48.4], [X(63 - hand) + 3, 48.4]], false);
     for (const k of [-1.9, 0, 1.9]) seam(c, [[X(63 - hand) + k, 52.4], [X(63 - hand) + k, 54.4]], false); // knuckles

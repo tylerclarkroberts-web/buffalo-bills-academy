@@ -1,0 +1,119 @@
+// El Toro stays one draw. The chassis, wheel tread and hubs share the
+// same transform in the colour and shadow passes, even before the GLB loads.
+import * as T from 'three';
+import { groundAt, creekX, creekWaterY } from '../../../../server/elhalo/map.js';
+
+const clamp=(x,k)=>Math.min(k,Math.max(-k,x));
+export function suspension(body) {
+  const roll={value:0}, steer={value:0}, springs={value:new T.Vector4(0,0,0,0)};
+  const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});
+  body.customDepthMaterial=depth;
+  body.material.addEventListener('dispose',()=>depth.dispose());
+  for (const m of [body.material,depth]) {
+    m.customProgramCacheKey=()=>'toro-suspension';
+    m.onBeforeCompile=s=>{
+      Object.assign(s.uniforms,{roll,steer,springs});
+      s.vertexShader=`
+        attribute float wheel;
+        uniform float roll, steer;
+        uniform vec4 springs;
+        mat3 spinWheel() {
+          float a=wheel<2.5 ? steer : 0.;
+          float c=cos(a), s=sin(a), x=cos(roll), y=sin(roll);
+          return mat3(c,0.,-s, s*y,x,c*y, s*x,-y,c*x);
+        }
+      `+s.vertexShader.replace('#include <beginnormal_vertex>',`
+        #include <beginnormal_vertex>
+        if (wheel>.5) objectNormal=spinWheel()*objectNormal;
+      `).replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        if (wheel>.5) {
+          int i=int(wheel)-1;
+          vec3 hub=vec3(i%2==0 ? -1. : 1.,.5,i<2 ? -1.25 : 1.25);
+          transformed=spinWheel()*(position-hub)+hub;
+          transformed.y+=springs[i];
+        }
+      `);
+    };
+  }
+
+  let lastYaw, distance=0;
+  const points=Array.from({length:4},()=>new T.Vector3());
+  return function ride(j,old,dt,calm,print) {
+    const dx=j.x-old.x, dz=j.z-old.z, delta=Math.hypot(dx,dz);
+    const reset=lastYaw==null || delta>2 || dt<=0;
+    const sin=Math.sin(j.yaw), cos=Math.cos(j.yaw);
+    const amount=reset?1:1-Math.exp(-dt*13);
+    const turn=reset?0:j.yaw-lastYaw;
+    const velocity=reset?0:-(dx*sin+dz*cos)/dt;
+    const corner=reset?0:Math.atan2(Math.sin(turn),Math.cos(turn))/dt;
+    lastYaw=j.yaw;
+    roll.value=(roll.value-velocity*dt*2)%(2*Math.PI);
+    steer.value+=(clamp(corner*.2*Math.sign(velocity),.48)-steer.value)*amount;
+    if (reset) distance=0;
+    else distance+=delta;
+    const mark=!calm && Math.abs(velocity)>2 && distance>.39;
+    if (mark) distance=0;
+    let bank=0, pitch=0;
+    for (let i=0;i<4;i++) {
+      const x=i%2?1:-1, z=i<2?-1.25:1.25;
+      const p=points[i];
+      p.set(j.x+x*cos+z*sin,0,j.z-x*sin+z*cos);
+      p.y=groundAt(p.x,p.z,j.y+.4);
+      const h=clamp(p.y-j.y,.28);
+      bank+=h*x*.25;
+      pitch-=h*z*.16;
+      if (mark && i>=2 && Math.abs(p.y-j.y)<.45) {
+        const wet=Math.abs(p.x-creekX(p.z))<2.9 && p.y<creekWaterY(p.z)+.1;
+        print(p,j.yaw,wet);
+      }
+    }
+    if (!calm) bank+=clamp(-velocity*corner*.003,.085);
+    body.rotation.z+=(bank-body.rotation.z)*amount;
+    body.rotation.x+=(pitch-body.rotation.x)*amount;
+    for (let i=0;i<4;i++) {
+      const base=body.rotation.z*(i%2?1:-1)-body.rotation.x*(i<2?-1.25:1.25);
+      const h=springs.value.getComponent(i);
+      springs.value.setComponent(i,h+(clamp(points[i].y-j.y-base,.145)-h)*amount);
+    }
+  };
+}
+
+// A short ring of prints, aligned to the slope and fading back into the sand.
+export function tyrePrints(scene) {
+  const n=96, stamp=new T.Object3D(), ages=new Float32Array(n).fill(6);
+  const mesh=new T.InstancedMesh(new T.PlaneGeometry(.31,.52).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({color:0x4a291b,depthWrite:false,transparent:true,opacity:.29,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),n);
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.frustumCulled=false;
+  mesh.count=0;
+  scene.add(mesh);
+  let next=0;
+  return {
+    add(p,yaw) {
+      const height=(x,z)=>groundAt(p.x+x,p.z+z,p.y+.3);
+      stamp.position.copy(p); stamp.position.y+=.017;
+      stamp.rotation.set(Math.atan2(height(0,-.2)-height(0,.2),.4),yaw,Math.atan2(height(.2,0)-height(-.2,0),.4),'ZXY');
+      stamp.updateMatrix();
+      mesh.setMatrixAt(next,stamp.matrix);
+      ages[next]=0;
+      next=(next+1)%n;
+      mesh.count=Math.min(n,mesh.count+1);
+    },
+    tick(dt) {
+      let active=false;
+      for (let i=0;i<mesh.count;i++) {
+        if (ages[i]>=6) continue;
+        active=true;
+        const scale=clamp((6-ages[i])*.5,1);
+        ages[i]=Math.min(6,ages[i]+dt);
+        if (ages[i]>4) {
+          const fade=(6-ages[i])*.5/scale;
+          for (let j=0;j<3;j++) mesh.instanceMatrix.array[i*16+j]*=fade;
+        }
+      }
+      if (active) mesh.instanceMatrix.needsUpdate=true;
+      mesh.visible=active;
+    },
+  };
+}

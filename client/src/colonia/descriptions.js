@@ -5,7 +5,7 @@ import {
   BRANCHES, BUILD, GATHER, PICK, ROAD, TECHS, TRIBES, UNITS,
   armyCount, boosterPer, buildCost, buildName, buildPop, canGather, canResearch, connectedMounds, countsForBooster,
   dist, gatherPop, has, income, isSieged, landlord, marketSugar, maxHp, moundsOf, picksFor, score,
-  statsOf, techCost, templeLevel, templeScore, unitAt, unitCap, unitCost, unitOf,
+  statsOf, techCost, templeLevel, templeScore, unitAt, unitCap, unitCost, unitOf, wades,
 } from '../../../server/colonia/rules.js';
 import { cityName } from './meshes3d.js';
 
@@ -553,7 +553,7 @@ export function describeTileHover(g, seats, me, x, y, { mineUnit = null, moves =
   let moveHint = null;
   const mv = mineUnit ? moves.find((m) => m.x === x && m.y === y) : null;
   if (mv) {
-    const skater = TRIBES[g.players[me]?.tribe]?.perk === 'skater';
+    const skater = wades(g, mineUnit);
     const notes = [`Click to move (${mv.path.length} step${mv.path.length === 1 ? '' : 's'})`];
     if (t.ruin) notes.push('Stand to Examine next turn');
     if (t.res === 'amber') notes.push('Sunken Amber (+8 🍬)');

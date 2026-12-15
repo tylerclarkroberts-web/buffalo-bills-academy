@@ -34,7 +34,7 @@ export function Casebook({ s, send, onClose }) {
         <p>
           {h.inspector
             ? 'A handwritten correction to the county payroll. Overtime still denied.'
-            : 'The stone seat above Red Gorge is vacant. Finish the field journal to claim it.'}
+            : 'The stone seat above Red Gorge is vacant. Bring home the original 33 to claim it.'}
         </p>
       )}
       {count > 0 && (

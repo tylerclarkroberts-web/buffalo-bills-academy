@@ -42,7 +42,7 @@ test('all species use their appropriate young form and switch cached art at leve
   mockCanvas(t);
   const larvae = {
     grub: ['ceroplophana', 'lamprima', 'sagra', 'polyphylla', 'phanaeus', 'bertholdia'],
-    'legless-grub': ['trachelophorus', 'eupholus', 'pachyrhynchus', 'solenopsis', 'odontomachus', 'colobopsis', 'dasymutilla', 'ampulex', 'megachile', 'titanomyrma', 'ceratomyrmex', 'mesophyletis', 'cascoplecia'],
+    'legless-grub': ['trachelophorus', 'eupholus', 'pachyrhynchus', 'solenopsis', 'odontomachus', 'colobopsis', 'dasymutilla', 'ampulex', 'megachile', 'titanomyrma', 'ceratomyrmex', 'mesophyletis', 'cascoplecia', 'sirenobethylus'],
     borer: ['chrysochroa', 'macrodontia', 'melanophila', 'phloeodes'], crawler: ['onymacris', 'brachinus', 'manticora', 'pheropsophus', 'dytiscus', 'gyrinus', 'photuris', 'darwinylus', 'jeholopsyche'],
     'jawed-larva': ['mantispa', 'nemoptera', 'kalligramma'], caddis: ['helicopsyche'],
   };
@@ -51,10 +51,11 @@ test('all species use their appropriate young form and switch cached art at leve
     'pyrrhocoris', 'brevisana', 'micronecta', 'gromphadorhina', 'gryllotalpa', 'notonecta', 'halobates', 'peruphasma', 'dryococelus', 'meganeura', 'menacanthus',
     'arthropleura', 'isotelus', 'pseudopulex', 'jaekelopterus', 'pulmonoscorpius', 'hallucigenia', 'chimerarachne', 'anomalocaris',
     'opabinia', 'callichimaera', 'secondhand', 'uniontick',
-    'euphoberia', 'mazothairos', 'eophyllium', 'archaboilus', 'aethiocarenus', 'marrella', 'wiwaxia', 'aegirocassis', 'tokummia', 'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella'];
+    'euphoberia', 'mazothairos', 'eophyllium', 'archaboilus', 'aethiocarenus', 'marrella', 'wiwaxia', 'aegirocassis', 'tokummia', 'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
+    'archaea', 'megamonodontium', 'douglassarachne', 'deinocroton', 'meganeuropsis', 'pambdelurion'];
   const larvaeForLife = ['phrixothrix', 'arachnocampa', 'myrmeleon', 'hallucinochrysa']; // drawn as the larva at every level
   const cameos = ['steeze']; // not an insect: no larval form, same picture at every level
-  assert.equal(Object.keys(expected).length, 36);
+  assert.equal(Object.keys(expected).length, 37);
   assert.equal(ROSTER.length, Object.keys(expected).length + nymphs.length + larvaeForLife.length + cameos.length);
   for (const bug of ROSTER) {
     if (!expected[bug.id]) assert.ok(nymphs.includes(bug.id) || larvaeForLife.includes(bug.id) || cameos.includes(bug.id));

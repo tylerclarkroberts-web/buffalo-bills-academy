@@ -37,7 +37,7 @@ test('purple acid is for a partner with the XP for level 10: one shift in four, 
   f.mines.quit(f.ann, f.mines.doc.active.ann.id, V);
   f.barn.doc.pens.ann.xp = xpFor(10);
   const pen = f.barn.view('ann').pen;
-  assert.deepEqual([pen.evo, pen.level, pen.cap, pen.xpNext], [0, 10, 13, xpFor(11)]);
+  assert.deepEqual([pen.evo, pen.level, pen.cap, pen.xpNext], [0, 10, 30, xpFor(11)]);
   assert.ok(pen.abilities.find((move) => move.id === 'capstone').unlocked);
   assert.equal(f.barn.fighter('ann', f.barn.doc.pens.ann).level, 10);
   assert.equal(wildLevel(15, () => 0), 9, 'a deep shaft still caps natural wild rolls at 9');
@@ -62,18 +62,18 @@ test('however a purple shift ends the bug comes home sick, with no lecture, and 
   assert.equal(f.mines.start(f.ann, { ...V, afterShiftId: shift.shiftId }).purple, undefined, 'a sick bug stays home');
 });
 
-test('the first rebuild takes half the owner\'s cash and applies XP banked past level 13', (t) => {
+test('the first rebuild takes half the owner\'s cash and preserves XP without gating level', (t) => {
   const f = fixture(t);
   f.partner(14);
   f.mines.quit(f.ann, f.mines.start(f.ann, V).shiftId, V);
   const out = f.barn.heal('ann', { confirmEvolve: true });
   assert.deepEqual(out.evolved.bill, { had: 1001, took: 500.5, left: 500.5 });
   assert.equal(f.ann.bankroll, 500.5);
-  assert.deepEqual([out.evolved.botched, out.evolved.levelBefore, out.evolved.levelAfter], [null, 13, 14], 'the XP it was holding counts at once');
+  assert.deepEqual([out.evolved.botched, out.evolved.levelBefore, out.evolved.levelAfter], [null, 14, 14], 'Stage I already reaches 14');
   const pen = out.pen;
-  assert.deepEqual([pen.evo, pen.sick, pen.fainted, pen.level, pen.cap], [1, undefined, false, 14, 23]);
+  assert.deepEqual([pen.evo, pen.sick, pen.fainted, pen.level, pen.cap], [1, undefined, false, 14, 30]);
   f.barn.doc.pens.ann.xp = xpFor(29);
-  assert.equal(f.barn.view('ann').pen.level, 23, 'and it holds again at 23, with no ribbons asked for');
+  assert.equal(f.barn.view('ann').pen.level, 29, 'level climbs straight to 30 without needing Stage III');
   assert.equal(f.barn.heal('ann').evolved, undefined, 'once');
   assert.equal(f.ann.bankroll, 500.5);
   assert.equal(f.mines.start(f.ann, { ...V, afterShiftId: f.mines.doc.completed.ann.shiftId }).purple, undefined, 'and never purple again');
@@ -89,11 +89,11 @@ test('living old Stage I records upgrade on restart before the ring or farm read
   f.barn.save();
 
   const barn = new Barn({ store: f.store, accounts: f.accounts, now: () => f.clock.now });
-  assert.deepEqual(barn.ring('ann').roster.map((bug) => bug.level), [13, 11]);
+  assert.deepEqual(barn.ring('ann').roster.map((bug) => bug.level), [15, 11]);
   const { pen, stable } = barn.view('ann');
-  assert.deepEqual([pen.level, pen.cap, pen.xp, pen.xpNext], [13, 13, xpFor(15), null]);
+  assert.deepEqual([pen.level, pen.cap, pen.xp, pen.xpNext], [15, 30, xpFor(15), xpFor(16)]);
   assert.equal(stable.farm[0].level, 12);
-  assert.equal(f.store.loadDoc('barn').pens.ann.cap, 13);
+  assert.equal(f.store.loadDoc('barn').pens.ann.cap, 30);
   assert.equal(levelFor(xpFor(15), 9), 9, 'stored historical cap still applies to snapshots');
   assert.equal(levelFor(xpFor(15)), 9, 'unstamped historical snapshots retain the old fallback');
 });

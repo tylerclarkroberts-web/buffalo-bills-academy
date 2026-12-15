@@ -3,10 +3,11 @@
 // climbs… and then she walks off anyway, with a different excuse every time. Unless you are Breiden: a guitar drops
 // from the rafters, you strum "Dear Holly", her meter goes off the chart, she swoons. Score = charm points; who wins
 // is settled on the server (Breiden, by his account, or nobody).
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, offscreen, plate, meter, cowpoke, heart } from '../kit.js';
+import { EXITS } from '../copy.js';
+import { scenery } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, sfx, buzz, clamp, plate, meter, cowpoke, heart } from '../kit.js';
 import { holly, guitar } from './art.js';
-import { P5, rays, halftone, ransom, slab } from '../p5/style.js';
+import { banner, slab } from '../p5/style.js';
 
 const SECS = 25, BEAT = 0.5;
 const LINES = [
@@ -14,7 +15,7 @@ const LINES = [
   [['Wanna see my Barn?', 90], ['You dance like a tumbleweed. In a good way.', 150], ['I can lasso a beetle.', 110]],
   [['My bug is level six.', 120], ['Save me a dance?', 160], ['I won a mini game once.', 80]],
 ];
-export const EXITS = ['She has to go feed her horse.', 'Her ride is here. It is a horse.', 'She just remembered she has a boyfriend in Provo.', 'She went to get punch. Twenty minutes ago.', 'She is "just going to the bathroom."', 'She left with the fiddle player.'];
+
 
 export function create({ w, h, seed, me, juice: J, world = {} }) {
   const r = rng(seed);
@@ -23,7 +24,6 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
   const floorY = h * 0.66;
   const cardAt = [3.5, 10.5, 17.5];
   const endAt = SECS - 4.5;
-  let bg = null;
   let nextBeat = 0.6;
   g.update = (dt) => {
     g.t += dt; g.time = Math.max(0, SECS - g.t); if (g.time <= 0) { g.over = true; return; }
@@ -77,25 +77,9 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
   };
   g.key = (k, down) => { if (!down) return; if (k >= '1' && k <= '3') pickLine(Number(k) - 1); if (k === ' ') g.down(w / 2, h * 0.86); };
 
+  const bg = scenery('holly', w, h);
   g.draw = (ctx) => {
-    bg ||= offscreen(w, h, (x) => {
-      // the barn dance as a house-style stage: a red wall with a halftone spot and ink rafters, the band in ink
-      // silhouette on a paper-edged stage, a dark floor in perspective, ink hay bales with a paper rim
-      x.fillStyle = P5.red; x.fillRect(0, 0, w, floorY);
-      rays(x, w * 0.3, h * 0.42, w * 1.2, { n: 20, a: 'rgba(0,0,0,.16)', b: 'rgba(0,0,0,0)' });
-      halftone(x, 0, 0, w, floorY, { color: P5.red2, gap: 9, max: 0, min: 3, dir: 'radial', cx: 0.3, cy: 0.62, alpha: 0.9 });
-      x.fillStyle = P5.ink; for (const rx of [0.15, 0.5, 0.85]) { x.beginPath(); x.moveTo(w * rx - 80, 0); x.lineTo(w * rx, h * 0.12); x.lineTo(w * rx + 80, 0); x.lineTo(w * rx + 66, 0); x.lineTo(w * rx, h * 0.095); x.lineTo(w * rx - 66, 0); x.fill(); }
-      x.fillRect(0, h * 0.12, w, 9);
-      x.fillStyle = P5.paper; x.fillRect(0, h * 0.5, w * 0.6, 3); x.fillStyle = P5.ink; x.fillRect(0, h * 0.5 + 3, w * 0.6, h * 0.04);
-      x.fillStyle = P5.ink; for (const [bx, bh] of [[0.12, 1], [0.27, 1.1], [0.44, 0.95]]) { const cx = w * bx, base = h * 0.5; x.beginPath(); x.arc(cx, base - 64 * bh, 9, 0, TAU); x.fill(); x.beginPath(); x.ellipse(cx, base - 70 * bh, 15, 3, 0, 0, TAU); x.fill(); x.fillRect(cx - 7, base - 72 * bh, 14, 6); roundRect(x, cx - 11, base - 54 * bh, 22, 54 * bh, 7); x.fill(); }
-      x.save(); x.translate(w * 0.27 + 14, h * 0.5 - 40); x.rotate(-0.2); x.beginPath(); x.ellipse(0, 0, 13, 22, 0, 0, TAU); x.fill(); x.fillRect(-2, -56, 4, 40); x.restore();
-      x.fillStyle = P5.ink2; x.fillRect(0, floorY, w, h - floorY);
-      x.fillStyle = P5.paper; x.fillRect(0, floorY, w, 2);
-      for (let i = -12; i <= 12; i++) { x.strokeStyle = 'rgba(255,255,255,.07)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(w / 2 + i * 14, floorY); x.lineTo(w / 2 + i * 70, h); x.stroke(); }
-      halftone(x, 0, floorY, w, h - floorY, { color: P5.red, gap: 10, max: 2, min: 0, dir: 'down', alpha: 0.28 });
-      for (const [bx, by, bs] of [[w * 0.86, floorY + 8, 1], [w * 0.95, floorY - 22, 0.8], [w * 0.05, floorY + 14, 0.9]]) { const bw = 70 * bs, bh = 38 * bs; x.fillStyle = P5.ink; roundRect(x, bx - bw / 2, by - bh, bw, bh, 4); x.fill(); x.strokeStyle = P5.paper; x.lineWidth = 2; x.stroke(); x.fillStyle = P5.red; x.fillRect(bx - bw * 0.25, by - bh, 3, bh); x.fillRect(bx + bw * 0.2, by - bh, 3, bh); }
-    });
-    if (!paintBg(ctx, 'holly', w, h, { fy: 0.4, dim: 0.12 })) ctx.drawImage(bg, 0, 0, w, h);
+    ctx.drawImage(bg, 0, 0, w, h);
     // string lights sway with bokeh glow
     for (let row = 0; row < 2; row++) {
       const y0 = h * (0.14 + row * 0.06), sag = 26 + row * 10;
@@ -113,7 +97,7 @@ export function create({ w, h, seed, me, juice: J, world = {} }) {
     if (g.phase === 'gone') bubble(ctx, w * 0.5, h * 0.36, g.exit, true);
     // music notes
     for (const n of g.notes) { ctx.globalAlpha = 1 - n.t / 2; ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = PAL.ink; ctx.strokeText(n.k ? '♪' : '♫', n.x, n.y); ctx.fillStyle = PAL.cream; ctx.fillText(n.k ? '♪' : '♫', n.x, n.y); ctx.globalAlpha = 1; }
-    if (breiden && g.phase === 'song') ransom(ctx, 'DEAR HOLLY', w / 2, h * 0.21, 30, { seed: 7 });
+    if (breiden && g.phase === 'song') banner(ctx, 'DEAR HOLLY', w / 2, h * 0.21, 30);
     // her heart meter
     const hx = g.hollyX + 52, hy = floorY - 150;
     ctx.save(); ctx.translate(hx, hy); const k = clamp(g.love, 0, 1.2);

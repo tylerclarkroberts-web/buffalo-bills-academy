@@ -101,7 +101,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
     if (started.current != null) return;
     audio.chunk();
     score.cue('punch');
-    if (still || valley.visited) { onTravel(); return; }
+    if (still) { onTravel(); return; }
     started.current = performance.now();
     setFilm(true);
   }
@@ -120,7 +120,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
   }
 
   return <main className="shaft13" data-test="shaft-descent">
-    <canvas ref={canvas} aria-label="Abandoned mine railway leading to a time machine" />
+    <canvas ref={canvas} aria-label="Abandoned mine railway leading to a punch clock" />
     {failed ? <div className="sh13-stop" role="alert">
       <p>The lift needs WebGL 2. Check your browser’s graphics settings and try again.</p>
       <button onClick={onExit}>Back to office</button>

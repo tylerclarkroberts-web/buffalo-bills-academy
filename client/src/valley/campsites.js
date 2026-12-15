@@ -2,7 +2,7 @@
 // mesh. Only the fire, wind cups and occupied plots need updates.
 import * as T from 'three';
 import { plots } from '../../../server/valley/land.js';
-import { species } from '../../../server/valley/catalog.js';
+import { originalBook } from '../../../server/valley/catalog.js';
 import { Facets } from './facets.js';
 
 const wood = 0x8c4826, oak = 0xc47c3f, iron = 0x364157, steel = 0x7892a2;
@@ -161,7 +161,7 @@ function paintSign(ctx, i, owner, own) {
 // changes. The shelf faces the tent, the address faces the plaza.
 function addresses(hub, f, material) {
   const boards = new T.InstancedMesh(board(), material, plots.length);
-  const milestones = [1, 5, 12, Object.keys(species).length];
+  const milestones = [1, 5, 12, originalBook.length];
   const cups = new T.InstancedMesh(award(), material, plots.length * 4);
   const canvas = typeof document !== 'undefined' && document.createElement('canvas');
   if (canvas) Object.assign(canvas, { width: 1024, height: 512 });
@@ -210,17 +210,17 @@ function addresses(hub, f, material) {
       const owner = owners[i];
       const own = !!owner && owner.id === state.me;
       const last = previous[i];
-      if (last && last.own === own && last.name === owner?.name && last.tier === owner?.tier && last.count === owner?.count) continue;
-      previous[i] = { own, name: owner?.name, tier: owner?.tier, count: owner?.count };
+      if (last && last.own === own && last.name === owner?.name && last.tier === owner?.tier && last.count === owner?.count && last.complete === owner?.originalComplete) continue;
+      previous[i] = { own, name: owner?.name, tier: owner?.tier, count: owner?.count, complete: owner?.originalComplete };
       if (ctx) paintSign(ctx, i, owner, own);
       changed = true;
     }
     if (!changed) return;
     if (atlas) atlas.needsUpdate = true;
     cups.count = 0;
-    previous.forEach(({ count }, i) => {
+    previous.forEach(({ count, complete }, i) => {
       milestones.forEach((n, j) => {
-        if (!(count >= n)) return;
+        if (!(count >= n) || (j === 3 && complete === false)) return;
         offset.makeTranslation((1.5 - j) * 1.01, 1.39, -0.54).premultiply(origins[i]);
         cups.setMatrixAt(cups.count, offset);
         cups.setColorAt(cups.count++, color.setHex([0xdd803f, 0xb5cded, brass, 0x52ffed][j]));

@@ -2,7 +2,7 @@
 // whose eye sockets are packed tight with feathers (the feathers are the eyes). Mostly shadow; no gore,
 // no borrowed faces. Front is +z. Tuned to sit under the 2.6-unit tunnel ceiling, head almost scraping.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { batchJoints } from './batchJoints.js';
 
 const mat = (color, extras = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...extras });
 
@@ -100,17 +100,7 @@ export function buildHeeshee() {
     }
   }
 
-  // Batch static pieces by material within each joint so phones stay in budget.
-  const joints = []; g.traverse((o) => { if (o.isGroup) joints.push(o); });
-  for (const joint of joints) for (const material of mats) {
-    const pieces = joint.children.filter((o) => o.isMesh && o.material === material); if (!pieces.length) continue;
-    const baked = pieces.map((piece) => {
-      piece.updateMatrix(); const copy = piece.geometry.clone().applyMatrix4(piece.matrix); joint.remove(piece);
-      if (!copy.index) return copy;
-      const flat = copy.toNonIndexed(); copy.dispose(); return flat;
-    });
-    joint.add(new THREE.Mesh(mergeGeometries(baked), material)); baked.forEach((geo) => geo.dispose());
-  }
+  batchJoints(g, [ridge, claw, socket, shaft, vane]);
   geometry.forEach((geo) => geo.dispose());
   g.visible = false;
   return {

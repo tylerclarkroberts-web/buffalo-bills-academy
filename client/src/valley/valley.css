@@ -267,6 +267,9 @@
 .ev-target {
   width: clamp(210px, 26vw, 350px);
 }
+.ev-range {
+  white-space: nowrap;
+}
 .ev-hint {
   font-size: 0.82em;
   padding: 7px 12px;
@@ -396,6 +399,15 @@
 .ev-page section {
   border-top: 1px solid var(--line);
   margin: 16px 0;
+}
+.ev-medic {
+  display: flow-root;
+  overflow-wrap: anywhere;
+}
+.ev-medic img {
+  float: right;
+  width: min(34%, 19vh, 160px);
+  margin-left: 12px;
 }
 .ev-split {
   display: grid;
@@ -922,6 +934,18 @@
     bold clamp(22px, 4vw, 42px) Georgia,
     serif;
 }
+.ev-transmission {
+  color: #ffdfa3;
+  font-family: monospace;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ev-stamp { animation: ev-county-stamp 320ms ease-out; }
+}
+@keyframes ev-county-stamp {
+  from { opacity: 0; transform: scale(1.32) rotate(-5deg); }
+  55% { opacity: 1; transform: scale(.96) rotate(1deg); }
+  to { transform: none; }
+}
 .ev-homecoming button {
   pointer-events: auto;
 }
@@ -951,6 +975,9 @@
 }
 .ev-checklist span { display: inline-block; width: 1em; }
 .ev-checklist .done, .ev-species .done { color: #8becc1; }
+.ev-traces .ev-entry > div { flex: 1 1 175px; }
+.ev-tones { display: flex; gap: 8px; flex-wrap: wrap; }
+.ev-tones button { min-height: 44px; min-width: 64px; }
 .ev-how summary, .ev-species summary {
   cursor: pointer;
   padding: 10px 0;
@@ -978,3 +1005,75 @@
   .ev-checklist { gap: 2px; }
   .ev-index { gap: 6px; }
 }
+
+.ev .ev-look {
+  pointer-events: auto;
+  white-space: normal;
+  max-width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  color: #8ee3cd;
+  font-size: 0.94em;
+}
+.ev-markers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ev .ev-giant {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px 9px;
+  white-space: normal;
+  padding: 6px 9px;
+  pointer-events: auto;
+  cursor: pointer;
+  line-height: 1.32;
+}
+.ev .ev-giant strong { grid-column: 1 / -1; text-transform: none; }
+.ev .ev-giant:active:not(:disabled) { transform: translate(-50%, 1px); }
+@media (max-width: 680px) {
+  .ev .ev-giant:active:not(:disabled) { transform: translateY(1px); }
+}
+.ev .ev-giant span { font-size:.9em; color:#8ee3cd; }
+.ev .ev-giant[data-danger=true] { background:#391e16ed; border-color:#ff815e; }
+.ev .ev-giant[data-danger=true] strong { color:#ffa783; }
+.ev nav [data-act='lamp'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.ev nav [data-act='lamp'] small { color: inherit; font-weight: bold; }
+.ev-haunts summary { cursor: pointer; color: var(--brass); padding: 12px 0; }
+.ev-haunts > div { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+.ev-haunts button { flex: 0 0 104px; min-height: 44px; }
+@media (pointer: coarse), (max-width: 950px) {
+  .ev nav [data-act='lamp']:has(small) { position: relative; padding-bottom: 11px; }
+  .ev nav [data-act='lamp'] small { position: absolute; bottom: 1px; font-size: 10px; }
+}
+
+.ev-arrival.ev-crossing::before {
+  background: radial-gradient(ellipse, #d9fffa, #2dd3c5 45%, #094051);
+}
+.ev-rejoin {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse, transparent 48%, #63eddbb0);
+  animation: ev-rejoin .55s ease-out both;
+}
+@keyframes ev-rejoin { to { opacity: 0; } }
+
+.ev-notebook {
+  margin: .7rem 0;
+  padding: .6rem 1rem;
+  background: repeating-linear-gradient(transparent 0 24px, #71889340 24px 25px), #ead6a1;
+  color: #382e25;
+  font: italic 17px/25px "Segoe Print", "Bradley Hand", Georgia, serif;
+}
+.ev-notebook summary { font-weight: bold; cursor: pointer; color: #762d1e; }
+.ev-notebook svg { float: right; max-width: 34%; }
+.ev-notebook p, .ev-notebook li { color: inherit; font: inherit; margin: .45em 0; }
+.ev-notebook ol { padding-left: 1.35em; }

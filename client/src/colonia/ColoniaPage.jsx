@@ -19,6 +19,7 @@ import {
   moundIncome,
 } from './descriptions.js';
 import { unitThumbUrl } from './units3d.js';
+import { Crest } from './Crest.jsx';
 import { play, soundOn, setSound } from './sfx.js';
 import './colonia.css';
 
@@ -616,7 +617,7 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
     if (!stage) return undefined;
     stage.setProjectHandler((next) => {
       const cSig = next.cities.map((c) => `${c.idx}:${c.name}:${c.level}:${c.pop}:${c.owner}:${c.color || ''}:${c.sieged ? 1 : 0}:${c.cap ? 1 : 0}:${c.isMineCap ? 1 : 0}:${c.connected ? 1 : 0}:${c.rioting ? 1 : 0}:${c.hasPick ? 1 : 0}`).join('|');
-      const uSig = next.units.map((u) => `${u.id}:${u.color || ''}:${u.hp}:${u.hurt ? 1 : 0}:${u.vet ? 1 : 0}:${u.hot ? 1 : 0}:${u.aimed ? 1 : 0}`).join('|');
+      const uSig = next.units.map((u) => `${u.id}:${u.color || ''}:${u.hp}:${u.hurt ? 1 : 0}:${u.vet ? 1 : 0}:${u.hot ? 1 : 0}:${u.aimed ? 1 : 0}:${u.ready ? 1 : 0}`).join('|');
       const mSig = next.marks.map((m, i) => `${i}:${m.text}`).join('|');
       const aSig = next.aim ? `${next.aim.tx},${next.aim.ty}` : '';
       const fullSig = `${cSig}#${uSig}#${mSig}#${aSig}`;
@@ -628,7 +629,14 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
         }
         for (const u of next.units) {
           const el = unitRefs.current.get(u.id);
-          if (el) el.style.transform = `translate3d(${u.x}px, ${u.y}px, 0) translate(-50%, -100%)`;
+          if (el) {
+            el.style.transform = `translate3d(${u.x}px, ${u.y}px, 0) translate(-50%, -100%)`;
+            const badge = el.lastElementChild;
+            if (badge) {
+              badge.style.transform = `translate(${u.bx}px, ${u.by}px) translate(-50%, -50%)`;
+              badge.style.setProperty('--bs', `${u.bs}px`);
+            }
+          }
         }
         next.marks.forEach((mk, idx) => {
           const el = markRefs.current.get(idx);
@@ -693,12 +701,21 @@ const BoardOverlay = memo(function BoardOverlay({ stage, aimHit }) {
           className={`co-u-tag ${u.hot ? 'hot' : ''} ${u.aimed ? 'aim' : ''}`}
           style={{ transform: `translate3d(${u.x}px, ${u.y}px, 0) translate(-50%, -100%)` }}
         >
+          <span className="co-u-left">
           {u.vet && <span className="co-u-vet">★</span>}
           <span
             className={`co-u-hp ${u.hurt || u.hot || u.aimed ? 'pill' : 'flat'} ${u.hp <= u.maxHp / 2 ? 'low' : ''}`}
             style={u.hurt || u.hot || u.aimed ? { borderColor: u.color || COLORS[u.owner % COLORS.length] } : undefined}
           >
             {u.hp}
+          </span>
+          </span>
+          <span
+            className={`co-u-crest ${u.ready ? 'ready' : ''}`}
+            data-test={u.ready ? 'colonia-ready-mark' : undefined}
+            style={{ transform: `translate(${u.bx}px, ${u.by}px) translate(-50%, -50%)`, '--bs': `${u.bs}px` }}
+          >
+            <Crest type={u.type} color={u.color || COLORS[u.owner % COLORS.length]} ready={u.ready} />
           </span>
         </div>
       ))}
@@ -820,6 +837,8 @@ function Game({ v, setV }) {
   const [busy, setBusy] = useState(false);
   const [tech, setTech] = useState(false);
   const [pickTech, setPickTech] = useState(null);
+  const [techZoom, setTechZoom] = useState(1);
+  const techStageRef = useRef(null);
   const [sheet, setSheet] = useState(null);
   const [quit, setQuit] = useState(false);
   const [peek, setPeek] = useState(false);
@@ -884,9 +903,11 @@ function Game({ v, setV }) {
   }, [confirmEnd]);
   useEffect(() => {
     const onKey = (e) => {
+      if (tech && (e.key === 't' || e.key === 'T')) { clearTip(); setTech(false); return; }
       if (e.key === 'Escape') {
         clearTip();
-        if (tech) setTech(false);
+        if (anim.current?.rival) skipReplay();
+        else if (tech) setTech(false);
         else if (sheet) setSheet(null);
         else if (aim) { aimLocked.current = false; setAim(null); }
         else if (sel) { setSel(null); setKbCur(null); stageRef.current?.setCursor(null); }
@@ -895,6 +916,14 @@ function Game({ v, setV }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [tech, sheet, aim, sel]);
+
+  const zoomTech = (dir) => {
+    const el = techStageRef.current, next = Math.max(1, Math.min(3, techZoom + dir * 0.5));
+    if (!el || next === techZoom) return;
+    const k = next / techZoom, cx = el.scrollLeft + el.clientWidth / 2, cy = el.scrollTop + el.clientHeight / 2;
+    setTechZoom(next);
+    requestAnimationFrame(() => { el.scrollLeft = cx * k - el.clientWidth / 2; el.scrollTop = cy * k - el.clientHeight / 2; });
+  };
 
   const ackSeen = (n) => {
     if (!(n > seenSent.current)) return;
@@ -958,7 +987,7 @@ function Game({ v, setV }) {
       return;
     }
     played.current = fresh[fresh.length - 1].n;
-    const tl = makeTimeline(fresh);
+    const tl = makeTimeline(fresh, (e) => e.p !== me);
     if (!tl.slots.length || calm()) {
       for (const s of tl.slots) play(s.e);
       if (maxNewsN) ackSeen(maxNewsN);
@@ -984,10 +1013,13 @@ function Game({ v, setV }) {
       if (i !== a.slot && i >= 0) {
         a.slot = i;
         const e = a.tl.slots[i].e;
-        play(e);
         if (e.p !== me && e.x !== undefined) {
           stageRef.current?.panToTile(e.x, e.y, false);
         }
+      }
+      if (i >= 0 && i !== a.played && t >= a.tl.slots[i].at) {
+        a.played = i;
+        play(a.tl.slots[i].e);
       }
       stageRef.current?.setAnim({ tl: a.tl, t });
       raf.current = requestAnimationFrame(tick);
@@ -1301,8 +1333,8 @@ function Game({ v, setV }) {
         {(replayingRival || (!my && v.status === 'playing') || news.length > 0) && (
           <div className="co-sub-hud">
             {replayingRival && (
-              <button type="button" className="co-skip-pill" onClick={skipReplay}>
-                Replaying rival moves · Tap to skip
+              <button type="button" className="co-skip-pill" onClick={skipReplay} aria-label="Skip the rival replay (Esc)">
+                Rival moves <b>Skip ⏭</b>
               </button>
             )}
             {!my && v.status === 'playing' && <div className="co-wait-pill">Waiting on {waiting}…</div>}
@@ -1727,13 +1759,34 @@ function Game({ v, setV }) {
 
       {/* Full-Screen Straight-Spoke Polytopia Tech Tree */}
       {tech && (
-        <div ref={techRef} className="co-tech-screen" role="dialog" aria-modal="true" aria-label="Tech Tree">
+        <div
+          ref={techRef}
+          className="co-tech-screen"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tech Tree"
+          onClick={(e) => { if (e.target === e.currentTarget || e.target.classList.contains('co-radial-stage')) { clearTip(); setTech(false); } }}
+        >
           <div className="co-tech-top">
-            <button type="button" className="co-pill-btn" onClick={() => { clearTip(); setTech(false); }}>✕ Back</button>
+            <button type="button" className="co-pill-btn co-tech-close" onClick={() => { clearTip(); setTech(false); }} aria-label="Close tech tree (Esc)">✕ Close</button>
             <div className="co-tech-hud" aria-label="Colony totals">
               <span><small>Score</small><b>{P.score.toLocaleString()}</b></span>
               <span><small>Sugar (+{P.income})</small><b>🍬 {P.sugar}</b></span>
               <span><small>Turn</small><b>{g.win === 'might' ? g.turn : `${Math.min(g.turn, g.maxTurns)}/${g.maxTurns}`}</b></span>
+            </div>
+            <div className="co-tech-zoom">
+              {[['−', 'Zoom out', -1], ['+', 'Zoom in', 1]].map(([label, name, dir]) => (
+                <button
+                  key={name}
+                  type="button"
+                  className="co-pill-btn"
+                  aria-label={`${name} on the tech tree`}
+                  disabled={dir < 0 ? techZoom <= 1 : techZoom >= 3}
+                  onClick={() => zoomTech(dir)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <div className="co-tech-discounts">
               {has(g, me, 'philosophy') && <span className="co-tech-lit">Hive Mind −33%</span>}
@@ -1741,7 +1794,8 @@ function Game({ v, setV }) {
             </div>
           </div>
 
-          <div className="co-radial-wrap">
+          <div className="co-radial-stage" ref={techStageRef}>
+          <div className="co-radial-wrap" style={{ '--zoom': techZoom }}>
             <svg viewBox="0 0 800 800" className="co-radial-svg" aria-hidden="true">
               {RADIAL_LAYOUT.edges.map((ed) => {
                 const ownedTo = P.techs.includes(ed.toKey);
@@ -1803,6 +1857,7 @@ function Game({ v, setV }) {
                 </button>
               );
             })}
+          </div>
           </div>
 
           {selTech && (

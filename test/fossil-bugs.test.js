@@ -12,6 +12,8 @@ import { Barn, idOf, DEFAULT_INCUBATE_MS, AMBER_INCUBATE_MS, STONE_INCUBATE_MS, 
 import { Mines, FOSSIL_CHANCE, rollCaveAmbushes } from '../server/mines.js';
 import { Foreman } from '../server/foreman.js';
 import { BY_ID } from '../server/engine/creatures.js';
+import { undergrowth } from '../server/valley/catalog.js';
+import { historySites } from '../server/valley/naturalHistory.js';
 import { EXTINCT_IDS, ANCIENT_TYPES, EXTINCT_FOSSIL, fossilKindOf, isExtinct, rarityOf, typeOf } from '../server/engine/bug-types.js';
 import { factsFor, factCard } from '../server/engine/bug-facts.js';
 import { SPECIES_TOOL } from '../server/engine/tools.js';
@@ -114,6 +116,24 @@ test('extinct roster, types, fossil kinds, fact sheets, kits, and tools meet the
   assert.deepEqual(byType, { stone: 3, amber: 3, abyss: 3 });
   assert.equal(isExtinct('lamprima'), false);
   assert.equal(fossilKindOf('lamprima'), null);
+});
+
+test('Shaft 13 banks the seven undergrowth bugs, never incidental wildlife or journal clues', (t) => {
+  const { barn } = setupUnit(t);
+  const haul = undergrowth.map(species => ({ species, level: 5 }));
+  assert.equal(haul.length, 7);
+  for (const { id } of historySites) {
+    assert.equal(BY_ID[id], undefined, id);
+    assert.throws(() => barn.depositValley('a', id, [haul[0], { species: id, level: 1 }]), /Unknown valley specimen/);
+  }
+  assert.equal(barn.bugs('a').length, 0, 'a bad manifest cannot bank even the first bug');
+  barn.depositValley('a', 'new-catches', haul);
+  const kept = [...barn.bugs('a'), ...barn.farmBugs('a')];
+  assert.deepEqual(kept.map(b => b.species), undergrowth);
+  for (const bug of kept) {
+    assert.ok(bug.valley && barn.doc.dex.a[bug.species], bug.species);
+    assert.equal(fossilKindOf(bug.species), null, bug.species);
+  }
 });
 
 test('extinct bugs never spawn from normal mine eggs, roaming wilds, or cave ambushes', (t) => {

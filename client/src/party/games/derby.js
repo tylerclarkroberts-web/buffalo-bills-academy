@@ -1,10 +1,9 @@
 // Roach Derby: your bug on a dirt track, twelve seconds, as far as it gets. Tap the left pad, then the right, then the
 // left… Each good step pushes it on; keep an even rhythm and the slipstream builds (up to ×1.6). The same pad twice
 // and it trips over its own legs. Score = distance in centimetres. Three pacers run beside you for company.
-import { paintBg } from '../p5/art.js';
+import { scenery, trackCamera } from '../retro/minigameScene.js';
 import { PAL, TAU, rng, drawBug, sfx, buzz, clamp, meter, pad, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
-import { halftone } from '../p5/style.js';
 
 const SECS = 12, STEP = 2.3, TRIP = 0.45;
 const PACERS = [{ name: 'Lil Cicada', speed: 70 }, { name: 'The Foreman', speed: 92 }, { name: 'Doc Weevil', speed: 108 }];
@@ -43,19 +42,40 @@ export function create({ w, h, seed, me, juice: J }) {
   };
   g.down = (x) => press(x < w / 2 ? 0 : 1);
   g.key = (k, down) => { if (!down) return; if (k === 'ArrowLeft' || k === 'a' || k === 'f') press(0); if (k === 'ArrowRight' || k === 'd' || k === 'j') press(1); };
+  const bg = scenery('derby', w, h);
+  const baseY = h * .58, camera = trackCamera(w, h * .31, baseY);
+  const near = (h - h * .31) / (baseY - h * .31);
   g.draw = (ctx) => {
-    const camY = g.dist * 2.2; // px per cm scrolled
-    const painted = paintBg(ctx, 'derby', w, h, { dim: 0.2 });
-    if (!painted) { ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, w, h); }
-    // the track: lanes of raked dirt, chalk lines, distance boards every metre (glazed over the painting when it is there)
-    for (let i = 0; i < lanes; i++) { ctx.fillStyle = i === myLane ? (painted ? 'rgba(60,8,14,.55)' : '#2a0f12') : painted ? (i % 2 ? 'rgba(11,11,13,.45)' : 'rgba(11,11,13,.3)') : i % 2 ? '#18181c' : '#141418'; ctx.fillRect(i * laneW, 0, laneW, h); }
-    halftone(ctx, myLane * laneW, 0, laneW, h, { color: PAL.red, gap: 9, max: 2.4, min: 0.3, dir: 'up', alpha: 0.35 });
-    ctx.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 1; i < lanes; i++) ctx.fillRect(i * laneW - 1, 0, 2, h);
-    const off = camY % 40; ctx.fillStyle = 'rgba(255,255,255,.05)'; for (let y = -40 + off; y < h; y += 40) for (let i = 0; i < lanes; i++) ctx.fillRect(i * laneW + 8, y, laneW - 16, 2);
-    const baseY = h * 0.58, metre = 100 * 2.2;
-    for (let m = Math.floor(g.dist / 100) - 1; m < g.dist / 100 + 4; m++) { if (m < 0) continue; const y = baseY - (m * metre - camY); if (y < -20 || y > h) continue; ctx.fillStyle = PAL.red; ctx.fillRect(0, y, w, 3); ctx.fillStyle = PAL.cream; ctx.fillRect(0, y + 3, w, 1); plate(ctx, w - 6, y - 10, `${m} m`, { size: 10, align: 'right', bg: PAL.cream }); }
-    // pacers
-    for (const p of pacers) { const y = baseY - (p.d * 2.2 - camY); if (y < -60 || y > h + 60) continue; const x = p.lane * laneW + laneW / 2; ctx.globalAlpha = 0.85; drawBug(ctx, p.sp ? { sp: p.sp } : null, x, y, 46, -Math.PI / 2, { t: g.t * (p.speed / 60) }); ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '700 10px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(p.name.toUpperCase(), x, y + 38); }
+    ctx.drawImage(bg, 0, 0, w, h);
+    for (let i = 0; i < lanes; i++) {
+      const l = i * laneW, r = l + laneW;
+      camera.strip(ctx, i === myLane ? '#e19035' : i % 2 ? '#b26140' : '#c77442', l, r, 0, near);
+      camera.strip(ctx, '#ffecd9', l - 2, l + 2, 0, near);
+    }
+    camera.strip(ctx, '#ffecd9', w - 2, w + 2, 0, near);
+    const first = Math.max(0, Math.floor(g.dist / 100) - 3);
+    for (let m = first + 14; m >= first; m--) {
+      const z = m * 100 - g.dist;
+      if (z < -h * .18) continue;
+      const scale = camera.scale(z);
+      camera.strip(ctx, '#ffdfaa', 0, w, camera.scale(z + 3), scale);
+      if (scale > .48 && scale < .95) {
+        plate(ctx, camera.x(w + 12, scale), camera.y(scale) - 10, m + ' m', { size: 10, align: 'right' });
+      }
+      for (const side of [-1, 1]) {
+        const px = camera.x(w / 2 + side * (w / 2 + 20), scale);
+        ctx.fillStyle = '#673b37'; ctx.fillRect(px, camera.y(scale) - 58 * scale, 9 * scale, 58 * scale);
+        ctx.fillStyle = m % 2 ? '#f84837' : '#ffdb3f'; ctx.fillRect(px, camera.y(scale) - 58 * scale, side * 38 * scale, 19 * scale);
+      }
+    }
+    for (const p of pacers) {
+      const z = p.d - g.dist;
+      if (z < -h * .18) continue;
+      const scale = camera.scale(z), x = camera.x((p.lane + .5) * laneW, scale), y = camera.y(scale);
+      ctx.fillStyle = '#4e24389f'; ctx.beginPath(); ctx.ellipse(x, y + 10 * scale, 25 * scale, 8 * scale, 0, 0, TAU); ctx.fill();
+      drawBug(ctx, { sp: p.sp }, x, y, 55 * scale, -Math.PI / 2, { t: g.t * (p.speed / 60) });
+      if (scale > .85 && scale < 1.2) plate(ctx, x, y + 38 * scale, p.name, { size: 9 });
+    }
     // your bug, big, with speed lines
     const x = myLane * laneW + laneW / 2, sp = clamp(g.vel / 300, 0, 1);
     if (sp > 0.3) { ctx.strokeStyle = `rgba(255,248,234,${sp * 0.6})`; ctx.lineWidth = 2; for (let i = 0; i < 5; i++) { const lx = x - 26 + i * 13, ly = baseY + 40 + ((g.t * 600 + i * 37) % 60); ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly + 18 * sp); ctx.stroke(); } }
@@ -64,8 +84,9 @@ export function create({ w, h, seed, me, juice: J }) {
     drawBug(ctx, me.bug, x, baseY, 74, -Math.PI / 2 + (g.trip ? Math.sin(g.t * 40) * 0.5 : 0), { t: g.legs, squash: g.trip ? 0.6 : 0 });
     plate(ctx, x, baseY + 56, me.bug?.name || 'Your bug', { size: 11, bg: PAL.red });
     // the slipstream meter: a HUD strip up top, clear of the lanes' labels
-    ctx.save(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.moveTo(22, h * 0.115); ctx.lineTo(w - 16, h * 0.11); ctx.lineTo(w - 22, h * 0.115 + 36); ctx.lineTo(16, h * 0.115 + 34); ctx.closePath(); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
-    meter(ctx, 28, h * 0.115 + 20, w - 56, 8, g.flow, { color: g.flow >= 1 ? PAL.red : PAL.cream, label: g.flow >= 1 ? 'SLIPSTREAM ×1.6' : 'SLIPSTREAM · keep an even rhythm', track: 'rgba(255,255,255,.14)' });
+    const stripY = Math.max(64, h * .115);
+    ctx.save(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.moveTo(22, stripY); ctx.lineTo(w - 16, stripY); ctx.lineTo(w - 22, stripY + 36); ctx.lineTo(16, stripY + 34); ctx.closePath(); ctx.fill(); ctx.strokeStyle = PAL.cream; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+    meter(ctx, 28, stripY + 20, w - 56, 8, g.flow, { color: g.flow >= 1 ? PAL.red : PAL.cream, label: g.flow >= 1 ? 'SLIPSTREAM ×1.6' : 'SLIPSTREAM · keep an even rhythm', track: 'rgba(255,255,255,.14)' });
     // the pads
     for (let i = 0; i < 2; i++) {
       const nextOk = g.last === null || g.last !== i;

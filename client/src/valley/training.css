@@ -1,0 +1,54 @@
+.ev-training > small {
+  display: block;
+  color: #a2e6c8;
+  margin-bottom: 6px;
+}
+.ev-drill {
+  position: absolute;
+  inset: max(var(--pad), env(safe-area-inset-top)) 8px max(var(--pad), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.ev-drill [role='status'] {
+  width: min(288px, 95%);
+  display: grid;
+  gap: 5px;
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+  background: var(--hud);
+  box-shadow: 0 2px 15px #0005;
+}
+.ev-drill strong {
+  font-size: 1.4em;
+  color: var(--brass);
+}
+.ev-drill[data-open='true'] strong {
+  color: #89ffca;
+}
+.ev-drill progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  accent-color: #69e7c1;
+}
+.ev-calls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.ev .ev-calls button {
+  min-height: 48px;
+  min-width: 66px;
+  background-color: #102721;
+}
+@media (max-width: 540px) {
+  .ev .ev-calls button {
+    padding: 6px;
+  }
+}

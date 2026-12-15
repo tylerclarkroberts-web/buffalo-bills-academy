@@ -4,6 +4,10 @@ import { makeBug } from './figures.js';
 
 const { PI, cos, sin, max } = Math;
 const colors = {
+  archaea: 0xffc6ac,
+  sirenobethylus: 0xff805a,
+  meganeuropsis: 0x84f8ce,
+  pambdelurion: 0xf7d18a,
   jaekelopterus: 0x91dfff,
   anomalocaris: 0x4ed6d8,
   archaboilus: 0xd9fc65,

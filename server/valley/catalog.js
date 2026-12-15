@@ -1,7 +1,14 @@
-// Field danger and arrival level are separate from Barn rarity.
+import { rarityOf } from '../engine/bug-types.js';
+
+// A Relic's field rank determines its collection tier. Keep rarityOf for
+// combat balance, ordinary eggs and the Academy's one-of-a-kind wild bugs.
+export function collectionRarity(id) {
+  return Object.hasOwn(species, id) ? species[id].rank + 1 : rarityOf(id);
+}
+
 // Distance between boot contacts for the animation and its footsteps.
 export const stepLength = ({ depth, running, sneaking }) =>
-  sneaking ? 0.83 : depth > 0.05 ? 1.06 : running ? 2.21 : 1.36;
+  sneaking ? 0.83 : running ? 2.21 - 0.69 * Math.min(1, (depth || 0) / 0.85) : depth > 0.05 ? 1.06 : 1.36;
 export const species = {};
 function add(id, name, area, rank, tell, pattern, condition = '') {
   species[id] = { id, name, area, rank, tell, pattern, condition, need: rank + 1 };
@@ -19,7 +26,7 @@ add('isotelus', 'Giant trilobite', 2, 0, 'Mud churns just before it breaks the s
 add('hallucigenia', 'Hallucigenia', 2, 0, 'Withdraw before the spines unfold.', 'cloud');
 add('callichimaera', 'Callichimaera', 2, 0, 'Follow the wake. It cuts sideways before striking.', 'rush');
 add('opabinia', 'Opabinia', 2, 1, 'A long reach. Dodge or it pulls you in.', 'pull', 'Low tide');
-add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Ripples mark the ambush. Call your partner back for the snap.', 'rush', 'Estuary apex');
+add('jaekelopterus', 'Jaekelopterus', 3, 2, 'Ripples mark the ambush. Call your partner back for the snap.', 'rush', 'Estuary');
 add(
   'anomalocaris',
   'Anomalocaris',
@@ -27,7 +34,7 @@ add(
   2,
   'Back away from the first wave. The second cuts across it.',
   'pull',
-  'Red Gorge apex'
+  'Red Gorge'
 );
 add('secondhand', 'Second Hand', 3, 3, 'The copies are harmless. It rewinds three seconds to the ring.', 'rewind', 'Time fracture');
 add('uniontick', 'The Union Tick', 3, 3, 'Dodge the bite. The lunch whistle guarantees a break.', 'drain', 'Eclipse');
@@ -64,13 +71,26 @@ add(
   'Clear skies'
 );
 add('gigatitan', 'Titan hopper', 7, 2, 'Dodge the landing. Slip inside the shockwave.', 'leap', 'Time fracture');
+// Keep the original book and its ending independent of future expeditions.
+export const originalBook = Object.keys(species);
+add('archaea', 'Spider hunter', 1, 2, 'A tailed spider runs past. Dodge the silk, then guard against the jaws.', 'rush', 'After dark');
+add('megamonodontium', 'Trapdoor spider', 4, 1, 'Look for a seam in the leaves. Recall as the lid lifts.', 'pull', 'Rain or mist');
+add('douglassarachne', 'Walking briar', 7, 1, 'One bush leans into the wind. Slip inside its crown of spines.', 'venom', 'Daylight');
+add('sirenobethylus', 'Flytrap wasp', 1, 2, 'It turns its back. Recall before the clamp shuts.', 'clamp', 'Mist');
+add('deinocroton', 'Dracula tick', 6, 1, 'Look for a twitching feather near Bone Orchard. Dodge the bite.', 'drain');
+add('meganeuropsis', 'Sky hook', 5, 2, 'Watch the small fliers scatter. Sidestep, then recall on the dive.', 'rush', 'Clear skies');
+add('pambdelurion', 'Buried mouth', 6, 2, 'The sand shifts in rings. Step inside the first, then clear the jaws.', 'pull', 'Low tide');
+export const undergrowth = Object.keys(species).slice(originalBook.length);
+export const completed = (book, list) => list.every((id) => book.includes(id));
+
+export const medic = { place: 'medic', x: -7, z: -3, fee: 10 };
 export const acidCart = { kind: 'cart', id: 'cart', x: 0, z: 13, value: 1300 };
 export const materials = ['wood', 'stone', 'resin', 'fiber'];
 export const upgrades = [
   { name: 'Emergency Shelter', bonus: 'Return with your first bug alone · 2 slots after that' },
-  { name: 'Field Station', bonus: 'Uncommon catches · tracker · 3 slots', count: 3, cost: [4, 2, 2, 1] },
-  { name: 'Research Outpost', bonus: 'Apex catches · forecast · 4 slots', count: 7, cost: [7, 6, 5, 4] },
-  { name: 'Permanent Problem', bonus: 'Anomaly receiver · timeproof seals', count: 12, cost: [8, 10, 9, 6] },
+  { name: 'Field Station', bonus: 'Uncommon Relics · tracker · dressings (+25 HP) · 3 slots', count: 3, cost: [4, 2, 2, 1] },
+  { name: 'Research Outpost', bonus: 'Rare Relics · forecast · venom cure (+40 HP) · 4 slots', count: 7, cost: [7, 6, 5, 4] },
+  { name: 'Permanent Problem', bonus: 'Receiver for Legendary Relics · timeproof seals · dressings also heal standing partners', count: 12, cost: [8, 10, 9, 6] },
 ];
 export const capacity = (tier) => Math.min(4, tier + 1);
 export const furniture = {
@@ -95,9 +115,9 @@ export const furniture = {
   beacon: [4, 1, 3],
 };
 export const cards = [
-  'AUG 3, 1994 · County inspection. One left boot reported missing. Right boot declines to comment.',
+  'AUG 3, 1994 · County inspection. Found my badge on a dead man. Still wearing mine.',
   'AUG 2, 1994 · The elevator clock is running backwards. Dale has unplugged the clock.',
-  'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He wants his boot.',
+  'JUN 9, 1891 · Water comes through the ceiling in the shape of a man. He asks what year it is. Twice.',
   'MONDAY · Stone seat above Red Gorge. Reserved for whoever fills the book.',
   '11:04 AM · Fern Hollow. Sample bag full of ferns. Ferns full of sample bags.',
   '11:05 AM · Glasswood. Met my reflection. He owes me eleven dollars.',
@@ -202,7 +222,7 @@ export function missing(home) {
   if (home.book.length < u.count) return 'Bring home ' + u.count + ' species';
   if (home.tier === 2 && home.areas.length < 5) return 'Explore five regions';
   if (home.tier === 3 && (home.book.filter((id) => species[id]?.rank === 2).length < 3 || home.cards.length < 6))
-    return 'Bring home three apex species and find six timecards';
+    return 'Bring home three different Rare Relics and find six timecards';
   if (materials.some((m, i) => home.stock[m] < u.cost[i])) return 'Gather more materials';
   return '';
 }

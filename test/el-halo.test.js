@@ -15,6 +15,15 @@ const DIR = path.join(ROOT, 'client/src/mines/elhalo');
 const SDIR = path.join(ROOT, 'server/elhalo');
 const src = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
+// Scan all source files, including future subfolders. Inspect the binary
+// library separately in el-halo-cast.test.js instead of decoding it as text.
+function gameSources() {
+  const library = path.join(DIR, 'assets', 'canyon.glb');
+  return [DIR, SDIR].flatMap(dir => fs.readdirSync(dir, { recursive: true })
+    .filter(f => path.join(dir, f) !== library && fs.statSync(path.join(dir, f)).isFile())
+    .map(f => [dir, f]));
+}
+
 // a match with players already standing where we want them (and past the lobby: the host hit start)
 function setup(names = ['t', 'j'], seed = 7, { lobby = false } = {}) {
   const m = new Match({ rnd: seeded(seed) });
@@ -309,13 +318,20 @@ test('the door: El Halo opens its own lazily loaded room; free play, no money, o
   assert.match(hall, /lazy\(\(\) => import\('\.\/elhalo\/ElHaloRoom\.jsx'\)\)/);
   assert.doesNotMatch(hall, /^import .*elhalo/m, 'no static import of the game');
   assert.match(hall, /inside === 'elhalo'/);
-  for (const [dir, f] of [...fs.readdirSync(DIR).map((f) => [DIR, f]), ...fs.readdirSync(SDIR).map((f) => [SDIR, f])]) {
+  for (const [dir, f] of gameSources()) {
     const s = fs.readFileSync(path.join(dir, f), 'utf8');
     for (const u of s.match(/\/api\/[a-z/]*/g) || []) assert.match(u, /^\/api\/elhalo/, `${f} only talks to /api/elhalo (${u})`);
     assert.doesNotMatch(s, /bankroll|canBet|wager|\bbet\b|ledger|balance/i, `${f} has no money in it`);
-    // the recordings are Tyler's own background track and the CC0 gunshots in /elhalo/sfx/ (checked below), both
-    // served from client/public; everything else is generated
-    assert.doesNotMatch(s.replaceAll('/elhalo/musica.mp3', '').replaceAll('`${SFX_URL}${name}.mp3`', ''), /\.(mp3|ogg|wav|m4a|glb|gltf|fbx)\b/i, `${f} loads no other outside media; the rest is generated`);
+    // the recordings are Tyler's own background track, CC0 gunshots in /elhalo/sfx/, ElevenLabs clips in
+    // /elhalo/foley/, and Google Lyria cues in /elhalo/lyria/, all served from client/public
+    // Only this locally generated Blender library may accompany the recordings.
+    const mediaStripped = s
+      .replaceAll("'./assets/canyon.glb'", "''")
+      .replaceAll('/elhalo/musica.mp3', '')
+      .replaceAll('`${SFX_URL}${name}.mp3`', '')
+      .replaceAll('`${FOLEY_URL}${name}.mp3`', '')
+      .replaceAll('`${ELHALO_LYRIA_URL}${name}.mp3`', '');
+    assert.doesNotMatch(mediaStripped, /\.(mp3|ogg|wav|m4a|glb|gltf|fbx)\b/i, `${f} loads no other outside media; the rest is generated`);
   }
   assert.doesNotMatch(src('server/mines.js'), /elhalo|el halo/i);
   assert.match(src('server/app.js'), /elhalo\.mount\(api, needPlayer\)/, 'signed-in players only');
@@ -342,6 +358,6 @@ test('El Halo is a parody: it borrows the bones, not the cast and not the assets
   // The waves, the shields, the supply truck, the radar and the armour vests are borrowed on purpose. What must
   // not come with them: another game's characters and marks, and any asset lifted out of a real game.
   const banned = /master\s*chief|cortana|\bmjolnir\b|\bunsc\b|forerunner|bungie|\b343\b|blood\s*gulch|\bgulch\b/i;
-  for (const [dir, f] of [...fs.readdirSync(DIR).map((f) => [DIR, f]), ...fs.readdirSync(SDIR).map((f) => [SDIR, f])]) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), banned, f);
+  for (const [dir, f] of gameSources()) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), banned, f);
   assert.doesNotMatch(src('scripts/e2e-el-halo.mjs'), banned);
 });

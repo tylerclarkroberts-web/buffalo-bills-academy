@@ -567,7 +567,7 @@ button.barn-heal { font-size: 10px; }
 .bs-stage.sick canvas { filter: grayscale(1) sepia(1) hue-rotate(215deg) saturate(3.5); }
 
 .barn-stage.extinct { background: radial-gradient(65% 55% at 50% 8%, rgba(255, 176, 64, .24), transparent 70%), radial-gradient(90% 75% at 50% 45%, #3d2d26, #18100d 82%), #18100d; box-shadow: inset 0 0 42px rgba(0,0,0,.72), inset 0 1px 0 rgba(255, 196, 92, .22); }
-.bs-extinct { font: 700 10px/1 var(--mono); letter-spacing: .06em; padding: 3px 7px; border-radius: 999px; background: #261810; color: #ffca66; border: 1px solid #8a5620; }
+.bs-relic { font: 700 10px/1 var(--mono); letter-spacing: .06em; padding: 3px 7px; border-radius: 999px; background: #261810; color: #ffca66; border: 1px solid #8a5620; }
 .barn-ledger-kicker { margin: 0 0 4px; letter-spacing: .14em; text-transform: uppercase; color: #8a6a28; font-weight: 600; }
 
 /* STEEZE: a photo in the ring, and the four zero-damage flourishes. */
@@ -644,6 +644,7 @@ button.barn-heal { font-size: 10px; }
 .dex-tile.unmet { border-style: dashed; background: none; color: var(--mute); cursor: default; }
 .dex-tile.unmet i { font: 400 28px/46px var(--display); }
 .dex-kind { font: 600 9.5px/1.2 var(--mono); letter-spacing: .03em; text-transform: uppercase; color: var(--mute); } /* how rare, then its type in the type's colour */
+.dex-kind strong { color: #ffca66; }
 .dex-kind span { color: var(--tc); }
 .dex-kind.r2 { color: #c9d0d8; } .dex-kind.r3 { color: var(--gold); } .dex-kind.r4 { color: #e7b8ff; letter-spacing: .08em; }
 .dex-kind b { font: inherit; }
@@ -765,6 +766,17 @@ button.barn-heal { font-size: 10px; }
 .stall-hp-bar.low i { background: #e04830; }
 .stall-hp { font-size: 10px; color: var(--paper-2); opacity: .9; }
 .barn-stall-pick.out { opacity: .72; }
+.stall-sub { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.stall-sub > small { font-size: 10px; color: var(--paper-2); }
+.stall-gym { opacity: .55; }
+.stall-gym.done { opacity: 1; color: #8fdc6a !important; }
+/* dragging a bug between GFR Farms and the stalls */
+.farm-row[draggable="true"] { cursor: grab; }
+.barn-stalls.dragging .barn-stall-pick > * { pointer-events: none; }
+.barn-stall-pick.drop-ok { border: 1px dashed #b8d06a; }
+.barn-stall-pick.drop-over { border-style: solid; background: rgba(150,190,70,.25); box-shadow: 0 0 0 2px rgba(184,208,106,.5); }
+.barn-stall-pick.drop-no { opacity: .4; }
+@media (pointer: coarse) { .drag-hint { display: none; } }
 @media (max-height: 500px) { .stall-hp-bar { display: none; } }
 
 /* Coach Deb Pugh's Sparring Ring (/barn?room=spar) */
@@ -844,10 +856,18 @@ button.bs-gym { border: 0; cursor: pointer; }
 .dex-bar i { display: block; height: 100%; background: currentColor; }
 .dex-stamp { margin-left: auto; padding: 1px 8px; border: 2px solid currentColor; border-radius: 4px; font-style: normal; transform: rotate(-3deg); }
 .dex-hint { flex-basis: 100%; font: 400 12px/1.3 var(--sans); letter-spacing: 0; text-transform: none; color: var(--mute); }
-.dex-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.dex-filter button, .dex-filter select { min-height: 36px; padding: 4px 12px; border: 1px solid rgba(246,241,216,.22); border-radius: 999px; background: none; color: inherit; font: 600 12.5px/1 var(--sans); cursor: pointer; }
+.dex-filter, .dex-selects { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dex-filter button, .dex-filter select { min-height: 36px; padding: 4px 12px; border: 1px solid rgba(246,241,216,.22); border-radius: 999px; background-color: transparent; color: inherit; font: 600 12.5px/1 var(--sans); cursor: pointer; }
 .dex-filter button.on { background: var(--gold); border-color: var(--gold); color: #2a1408; }
-.dex-filter select { flex: none; width: auto; background: #2a1408; }
+.dex-filter select {
+  flex: none; width: auto; padding-right: 28px; background-color: #2a1408;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+.dex-filter :focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+@media (pointer: coarse), (max-width: 520px) {
+  .dex-filter button, .dex-filter select { min-height: 44px; }
+}
 .dex { overflow-x: hidden; }
 .dex-none { margin: 12px 0; }
 .dex-pin-bug { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; }

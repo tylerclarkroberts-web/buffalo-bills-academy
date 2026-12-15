@@ -15,6 +15,7 @@ import * as R from './rules.js';
 import { MG, MINIGAMES } from './minigames.js';
 import { BOARD } from './board.js';
 import { loadCast, roleOf } from './cast.js';
+import { RateLimiter } from '../passwords.js';
 import { PartyMoney, TYPES, BUY_INS, BET_SIZES, SHARES, splitPot, splitBets, toC, fromC } from './money.js';
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -90,6 +91,29 @@ export class Party {
   save() { this.store.saveDoc('party', this.doc); }
   changed(t, actorId = null) { try { this.onChange?.(t, actorId); } catch { /* alerts never break play */ } }
   table(code) { const t = this.doc.tables[String(code || '').toUpperCase()]; if (!t) throw new GameError('No GFR Party with that code.', 404); return t; }
+  /**
+   * What a player who is NOT on the allowlist may do: only the party they were invited to. Called for every /api/party
+   * request from such a player. Returns null to let it through, or { status, error } to refuse it. They can look at a
+   * party that is still in its lobby (or one they already sit at) and join it; once seated they can play it. They cannot
+   * list parties, make one, or look at anyone else's started game. Wrong codes are rationed so codes can't be guessed.
+   */
+  guestAccess(p, code, action = null, method = 'GET') {
+    if (!p) return { status: 401, error: 'Please sign in first' };
+    const t = this.doc.tables[String(code || '').toUpperCase()];
+    if (!t) {
+      this.misses ||= new RateLimiter({ max: 20, windowMs: 10 * 60e3 });
+      if (!this.misses.hit(p.id).ok) return { status: 429, error: 'Too many tries. Check the link and try again in a few minutes.' };
+      return { status: 404, error: 'No GFR Party with that code.' };
+    }
+    const seated = this.seatOf(t, p.id) >= 0;
+    if (!action && method === 'GET') {
+      if (seated || t.status === 'lobby') return null;
+      return { status: 409, error: t.status === 'cancelled' ? 'That GFR Party was called off.' : t.status === 'playing' ? 'That GFR Party already started.' : 'That GFR Party is over.' };
+    }
+    if (method === 'POST' && action === 'join') return null; // the handler refuses a party that already started or is full
+    if (method === 'POST' && seated) return null;           // seated guests play it like anyone else
+    return { status: 404, error: 'Not found' };
+  }
   seatOf(t, pid) { return t.seats.findIndex((s) => human(s) && !s.left && s.id === pid); }
   player(pid) { const p = this.store.players[pid]; if (!p) throw new GameError('Who are you?', 404); return p; }
   humansAtStart(t) { return t.startHumans ?? t.seats.filter(human).length; }
@@ -277,13 +301,12 @@ export class Party {
     return this.viewOf(t, p.id);
   }
 
-  /** Connor's look for Keetch Ball when he's the CPU boss, and Breiden/Connor cast looks for intro/results cards. */
-  castLook(role, fallbackName) {
-    const id = (this.cast[role] || [])[0], pl = id && this.store.players[id];
+  /** Connor's look for Keetch Ball when he's the CPU boss (his own account's avatar, as everyone sees it in the Academy). */
+  bossLook() {
+    const id = (this.cast.connor || [])[0], pl = id && this.store.players[id];
     let avatar = null; try { avatar = pl ? this.avatars?.info?.(pl) || null : null; } catch { avatar = null; }
-    return { id: pl ? id : `${role}-cast`, name: pl?.name || fallbackName, avatar: avatar || { kind: 'gen', seed: `${role}-cast` }, cast: role };
+    return { id: pl ? id : 'connor-boss', name: 'Connor', avatar: avatar || { kind: 'gen', seed: 'connor-keetch' } };
   }
-  bossLook() { return { ...this.castLook('connor', 'Connor'), name: 'Connor' }; }
   /** What you can back on the bet slip: a player (free-for-all), a team, or for Keetch Ball the posse vs Connor. */
   picksOf(t) {
     const g = t.g, mg = g?.mg; if (!mg) return [];
@@ -524,9 +547,8 @@ export class Party {
     const now = this.now(), me = this.seatOf(t, pid), g = t.g;
     const avatarOf = (s) => { if (s.bot) return s.avatar; try { return this.avatars?.info?.(this.store.players[s.id]) || null; } catch { return null; } };
     const seats = t.seats.map((s) => ({ id: s.id, name: s.name, bot: !!s.bot, left: !!s.left, away: !!s.away, online: !!s.bot || now - (s.seen || 0) < ONLINE_MS, avatar: avatarOf(s), bug: s.bug || this.strayBug(s.id) }));
-    const boss = this.bossLook();
     const out = { code: t.code, name: t.name, status: t.status, hostId: t.hostId, isHost: t.hostId === pid, me, settings: t.settings, seats, now, deadline: t.deadline, turnAt: t.turnAt, board: BOARD.id,
-      boss, cast: { connor: boss, breiden: this.castLook('breiden', 'Breiden') },
+      boss: this.bossLook(),
       pot: this.money.balance(t, 'pot'), bankroll: this.store.players[pid]?.bankroll ?? null, betSizes: BET_SIZES, shares: SHARES[Math.min(4, Math.max(1, seats.filter((s) => !s.bot && !s.left).length))] };
     if (g) {
       const mg = g.mg ? { n: g.mg.n, id: g.mg.id, mode: g.mg.mode, teams: g.mg.teams, played: Object.keys(g.mg.scores).map(Number), started: Object.keys(t.plays?.[g.mg.n] || {}).map(Number), bday: g.mg.bday, breiden: g.mg.breiden, connor: g.mg.connor, bossCpu: g.mg.bossCpu, vroles: g.mg.vroles, noBets: !!MG[g.mg.id].noBets } : null;
@@ -554,10 +576,7 @@ export class Party {
 
   mount(api, needPlayer, wrap) {
     const P = (req) => this.accounts.ensure(req.player);
-    api.get('/party', needPlayer, wrap((req) => {
-      const boss = this.bossLook();
-      return { tables: this.list(req.player), bug: this.bugOf(req.player.id), role: roleOf(this.cast, req.player.id), boss, cast: { connor: boss, breiden: this.castLook('breiden', 'Breiden') }, bankroll: P(req).bankroll, options: { rounds: ROUNDS, buyIns: BUY_INS, clocks: CLOCKS, betSizes: BET_SIZES, maxSeats: MAX_SEATS }, minigames: MINIGAMES.map(({ id, name, tag }) => ({ id, name, tag })) };
-    }));
+    api.get('/party', needPlayer, wrap((req) => ({ tables: this.list(req.player), bug: this.bugOf(req.player.id), role: roleOf(this.cast, req.player.id), boss: this.bossLook(), bankroll: P(req).bankroll, options: { rounds: ROUNDS, buyIns: BUY_INS, clocks: CLOCKS, betSizes: BET_SIZES, maxSeats: MAX_SEATS }, minigames: MINIGAMES.map(({ id, name, tag }) => ({ id, name, tag })) })));
     api.post('/party/tables', needPlayer, wrap((req) => this.create(P(req), req.body || {})));
     api.get('/party/tables/:code', needPlayer, wrap((req) => this.view(req.player, req.params.code)));
     const post = (path, fn) => api.post(`/party/tables/:code/${path}`, needPlayer, wrap((req) => fn(P(req), req.params.code, req.body || {})));

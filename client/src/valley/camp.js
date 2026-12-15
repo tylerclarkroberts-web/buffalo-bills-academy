@@ -1,26 +1,19 @@
+import { timeMachine, surveyor } from './timeMachine.js';
+import { inspector } from '../../../server/valley/mystery.js';
 import * as T from 'three';
+import { medic } from '../../../server/valley/catalog.js';
 import { surface, plots } from '../../../server/valley/land.js';
 import { acidSeep, acidFizz, freightCart } from './freight.js';
 import { Facets } from './facets.js';
 import { campsites, furnishing } from './campsites.js';
 import { blade, crystal, fern } from './landscape.js';
+import { stationFinish } from './fieldMaterials.js';
 import { campFern } from './gorgeFlora.js';
 import { foliageAtlas, sheet } from './foliageAtlas.js';
 
 const timber = 0x8c4826, oak = 0xc47c3f, iron = 0x364157, steel = 0x7892a2;
 const gold = 0xffaa26, ivory = 0xffecaa, ink = 0x272032, red = 0xbd312a, bright = 0x83fff0;
 const { sin, cos, PI } = Math, sides = [-1, 1];
-
-function clock(f, x, y, z, r, side) {
-  for (const [depth, size, tint] of [[0, 1.05, iron], [0.11, 1, gold], [0.16, 0.87, ivory]]) {
-    f.oval(x, y, z + side * depth, r * size, r * size, 0.12, tint, 24, 10);
-  }
-  for (let j = 0; j < 12; j++) {
-    const a = j * PI / 6;
-    f.box(x + sin(a) * r * 0.71, y + cos(a) * r * 0.71, z + side * 0.259, 0.066, 0.18 * r, 0.04, ink, -a);
-  }
-  for (const k of sides) f.rod([x, y, z + side * 0.31], [x + r * k * 0.51, y + r * (k === 1 ? 0.21 : 0.54), z + side * 0.31], 0.049, 0.027, k > 0 ? red : ink);
-}
 
 function pole(f, x, z, h) {
   f.rod([x, -0.08, z], [x, h, z], 0.084, 0.057, timber);
@@ -40,7 +33,7 @@ function fence(f, x, z, w) {
 function platform(f, plants) {
   for (const s of sides) {
     pole(f, s * 5.1, 2, 3.73);
-    fence(f, s * 7.3, 1.8, 1.86);
+    if (s > 0) fence(f, s * 7.3, 1.8, 1.86);
     const x = s * 6.6;
     f.box(x, 0.69, 4, 2.24, 1.38, 1.77, timber);
     for (const side of sides) {
@@ -52,10 +45,10 @@ function platform(f, plants) {
       const p = x + s * (2 + j * 0.27);
       f.rod([p, 0, 4], [p + s * 0.78, 1.85 + j * 0.57, 4.11], 0.47, 0.064, j === 1 ? 0x32ced0 : 0x23a496, 5);
     }
-    for (let j = 0; j < 7; j++) {
+    for (let j = s < 0 ? 3 : 0; j < 7; j++) {
       campFern(plants, new T.Vector3(s * (5.12 + 3.7 * sin(j * 7) ** 2), 0, j * 1.42 - 1), 1.07 + 0.28 * cos(j));
     }
-    // Old iron gantry. The walking boot is straight down the track.
+    // Old iron gantry. The county lamp is straight down the track.
     const gx = s * 4.3;
     f.box(gx, 3.86, -9, 0.47, 7.72, 0.53, iron);
     f.rod([gx, 4.4, -9], [s * 1.67, 7.15, -9], 0.22, 0.22, timber);
@@ -85,39 +78,66 @@ function platform(f, plants) {
   }
 }
 
-function elevator(f) {
-  f.box(0, 0.15, 0, 5.7, 0.3, 4.02, steel);
-  f.box(0, 2.65, 0.31, 4.96, 5.31, 0.28, iron);
-  f.box(0, 2.55, 0, 4.42, 4.45, 0.2, 0x0e6a77);
+function medicTent(f) {
+  const { x, z } = medic;
+  const canvas = 0xfff3d6, mint = 0x65cfa9, teal = 0x107564, pink = 0xe9767c;
+  const box = (dx, y, dz, ...args) => f.box(x + dx, y, z + dz, ...args);
+  box(0, .08, 0, 4.6, .16, 3.8, oak);
+  box(0, 1.24, -1.74, 4.2, 2.4, .1, canvas);
   for (const s of sides) {
-    f.box(s * 2.46, 3.64, 0, 0.52, 7.28, 3.68, iron);
-    f.box(s * 2.46, 3.6, -1.85, 0.29, 7.18, 0.16, 0xe68723);
-    for (let j = 0; j < 5; j++) {
-      f.box(s * 2.46, 0.76 + j * 1.44, -1.96, 0.33, 0.32, 0.1, ink, 0.33);
-      f.box(s * 2.46, 1.4 + j * 1.44, -1.96, 0.32, 0.085, 0.14, steel);
-    }
-    for (let i = 0; i < 2; i++) {
-      const x = s * (1.41 + i * 0.36);
-      f.rod([x, 5, 0], [x, 10, 0], 0.09, 0.09, iron);
-    }
+    box(s * 2.05, 1.24, 0, .09, 2.4, 3.52, canvas);
+    box(s * 1.16, 2.85, 0, 2.64, .17, 4.1, canvas, -s * .44);
+    box(s * 1.16, 2.85, 2.06, 2.64, .22, .1, teal, -s * .44);
+    box(s * 1.86, 1.28, 1.76, .46, 2.5, .29, mint, s * .15);
+    box(s * 1.86, 1.19, 1.76, .51, .14, .34, gold);
+    box(0, 3.55, s * 2.09, 1.14, 1.14, .12, teal);
+    for (const w of [.26, .83]) box(0, 3.55, s * 2.17, w, 1.09 - w, .06, canvas);
   }
-  f.box(0, 5.26, 0, 5.69, 0.89, 3.84, timber);
-  f.box(0, 6.57, 0, 5.68, 0.34, 3.87, iron);
-  f.box(0, 9.86, 0, 4.4, 0.32, 1.28, iron);
+  // Hikari leans on the counter in her Bug Center uniform.
+  const skin = 0xffd9bb, rose = 0xc95469, cream = 0xfffaf5;
+  const oval = (dx, y, dz, ...args) => f.oval(x + dx, y, z + dz, ...args);
+  oval(0, 1.03, .2, .47, .64, .32, mint);
+  oval(0, 1.44, .26, .19, .24, .19, skin);
   for (const s of sides) {
-    f.rod([s * 2.44, 6.31, -1.33], [s * 1.62, 9.93, -0.4], 0.16, 0.16, steel);
-    f.rod([s * 2.44, 6.31, 1.33], [s * 1.62, 9.93, 0.4], 0.16, 0.16, steel);
+    oval(s * .35, 1.36, .31, .21, .21, .21, mint);
+    f.rod([x + s * .4, 1.34, z + .35], [x + s * .47, 1.19, z + .74], .16, .115, mint, 8);
+    oval(s * .45, 1.21, .76, .14, .12, .12, cream);
+    oval(s * .4, 1.2, .93, .13, .09, .19, skin);
+    box(s * .13, 1.39, .52, .14, .31, .05, cream, -s * .78);
+    oval(s, 1.34, 1, .15, .23, .15, s > 0 ? mint : red);
+    box(s, 1.58, 1, .19, .1, .19, canvas);
   }
-  clock(f, 0, 6.14, -2.09, 1.29, -1);
-  f.box(-2.45, 1.45, -2.14, 0.9, 1.26, 0.42, red);
-  f.box(-2.45, 1.64, -2.39, 0.71, 0.46, 0.11, ivory);
-  f.box(-2.45, 1.23, -2.39, 0.65, 0.11, 0.11, ink);
-  f.box(-2.45, 2.19, -2.13, 0.49, 0.51, 0.08, ivory);
+  oval(0, 1.29, .54, .07, .08, .04, gold);
+  oval(0, 1.99, .16, .59, .61, .5, rose, 12, 8);
+  oval(0, 1.93, .39, .48, .48, .41, skin, 16, 10);
+  for (const s of sides) {
+    oval(s * .46, 1.98, .41, .12, .37, .19, pink);
+    oval(s * .18, 1.92, .765, .055, .087, .035, 0x542b3c);
+    oval(s * .18 - .012, 1.95, .798, .018, .022, .012, cream);
+    oval(s * .28, 1.82, .704, .07, .036, .023, 0xf28c86);
+    box(s * .045, 1.755, .776, .102, .025, .02, rose, s * .35);
+    oval(s * .25, 2.25, .57, .24, .21, .17, pink, 10, 6, -.07);
+    f.rod([x + s * .22, 2.53, z + .38], [x + s * .35, 2.79, z + .4], .028, .02, teal);
+    oval(s * .35, 2.79, .4, .055, .062, .055, mint);
+  }
+  oval(-.085, 2.26, .64, .215, .195, .16, 0xf88c92, 10, 6, -.085);
+  for (let i = 0; i < 6; i++) {
+    const dx = .51 + .035 * (i % 2);
+    oval(dx, 1.82 - i * .11, .51 + .05 * i, .124 - .008 * i, .11, .1, i % 2 ? pink : rose);
+  }
+  oval(.54, 1.3, .78, .104, .053, .1, gold);
+  oval(0, 2.49, .34, .44, .2, .33, cream, 12, 6);
+  box(0, 2.5, .638, .57, .22, .07, cream);
+  for (const w of [.06, .18]) box(0, 2.5, .682, w, .24 - w, .025, teal);
+  box(0, .57, 1, 2.9, 1, .73, teal);
+  box(0, 1.08, 1, 3.1, .13, .94, oak);
 }
 
 const canvasColors = [
   [0xd28b3c, 0xeaab53, 0xf1bf61], [0xb1521f, 0xf1821b, 0xffc131],
   [0x076869, 0x0b9682, 0x5fd7bc], [0x623f91, 0x9b64c5, 0xda9aef],
+  [0x598a91, 0xe5fff1, 0xc694ee],
+  [0x180f21, 0x652247, 0xff9142],
 ];
 function tent(f, canvas, tier) {
   const [shade, sun, flap] = canvasColors[canvas] || canvasColors[0];
@@ -272,7 +292,6 @@ function lure(f, kind) {
 function prop(kind, canvas, tier) {
   const f = new Facets();
   switch (kind) {
-    case 'portal': elevator(f); break;
     case 'acid': acidSeep(f); break;
     case 'fizz': acidFizz(f); break;
     case 'tent': tent(f, canvas, tier); break;
@@ -487,6 +506,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
   hub.position.y = 1.45;
   const plants = sheet(new Facets());
   platform(f, plants);
+  medicTent(f);
   const safe = new T.Mesh(new T.RingGeometry(67.79, 68, 196).rotateX(-PI / 2),
     new T.MeshBasicMaterial({ color: 0xffcc47, transparent: true, opacity: 0.88 }));
   safe.position.y = 0.071;
@@ -498,7 +518,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
     const path = (t) => new T.Vector3(x + t * (endX - x), 3.85 - 0.56 * sin(t * PI), z + t * (endZ - z));
     for (let k = 0; k < 13; k++) {
       // Tie the pennants to the uprights instead of stringing them through the lift.
-      if (i === 7 && k >= 4 && k <= 8) continue;
+      if (i === 7 && k >= 2 && k <= 10) continue;
       const p = path(k / 13), q = path((k + 1) / 13);
       f.rod(p.toArray(), q.toArray(), 0.026, 0.026, timber, 3);
       if (k % 2) f.tri(p, q, path((k + 0.5) / 13).add(new T.Vector3(0, -0.64, 0)), [gold, red, 0x16b9af][k % 3]);
@@ -512,72 +532,38 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
   const updateCart = freightCart(hub);
   // Survey tram rails vanish through the camp and stop at the reversed time clock.
   for (const s of sides) {
-    f.box(s * 1.14, 0.053, -25, 0.1, 0.074, 81, iron);
-    f.box(s * 1.14, 0.096, -25, 0.13, 0.028, 81, steel);
+    f.box(s * 1.14, 0.053, -23.75, 0.1, 0.074, 83.5, iron);
+    f.box(s * 1.14, 0.096, -23.75, 0.13, 0.028, 83.5, steel);
   }
-  for (let i = 0; i < 46; i++) {
+  for (let i = -1; i < 46; i++) {
     const z = 15 - i * 1.77;
-    f.box(0, 0.012, z, 2.86 + .12 * cos(i), 0.062, 0.25, [timber, 0x75402a, 0x925835][i % 3]);
+    f.box(0, 0.012, z, 2.86 + .12 * cos(i), 0.062, 0.25, [timber, 0x75402a, 0x925835][(i + 3) % 3]);
     for (const s of sides) f.box(s * 1.29, .052, z, .083, .042, .081, iron);
   }
   const station = new T.Mesh(f.geometry(), material);
   const leaves = new T.Mesh(plants.geometry(),
     new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, map: atlas, alphaTest: .36 }));
   leaves.name = 'Station ferns';
+  stationFinish(station, leaves, scene);
   station.castShadow = station.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
   hub.add(station, leaves);
-  // The thirteen brass ticks run backwards. The whole dial sits on one face,
-  // so the view through the back of the lift still cuts away behind the miner.
-  const dial = new T.ShaderMaterial({
-    uniforms: { time: { value: 0 } },
-    vertexShader: `
-      varying vec2 face;
-      void main() {
-        face = 2. * uv - 1.;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-      }`,
-    fragmentShader: `
-      uniform float time;
-      varying vec2 face;
-      void main() {
-        float radius = length(face);
-        float angle = atan(face.y, face.x + .00001);
-        float whorl = 3. * angle - radius * 12. + time * .8;
-        float ripples = cos(whorl) * .1 + cos(2. * whorl + time) * .035;
-        float band = fract(4. * radius + ripples + time * .21);
-        float edge = 1. - smoothstep(.006, .043, abs(radius - .96));
-        float tick = smoothstep(.92, .99, cos(13. * angle - time * 1.3))
-          * step(.78, radius) * step(radius, .89);
-        vec3 light = vec3(.01, .14, .21) + vec3(.02, .52, .59) * (ripples + pow(band, 3.) * .65);
-        light += vec3(.24, .95, .92) * (edge + pow(max(0., 1. - radius), 4.) * 3.);
-        gl_FragColor = vec4(mix(light, vec3(1., .67, .19), tick), 1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const disc = new T.Mesh(new T.CircleGeometry(2.11, 64), dial);
-  disc.position.set(0, 2.52, 17.63);
-  disc.rotation.y = PI;
-  hub.add(disc);
-  const loops = [];
-  for (let j = 0; j < 2; j++) {
-    const ring = new T.Mesh(new T.RingGeometry(1.94, 2, 64, 1, j * PI * 0.5, 4.91),
-      new T.MeshBasicMaterial({ color: j % 2 ? 0xd3fff8 : 0x26e0f8, side: T.DoubleSide }));
-    ring.position.set(0, 2.52, 17.53 - j * 0.14);
-    loops.push(ring);
-    hub.add(ring);
-  }
+  const machine = timeMachine(hub, material);
+  machine.root.position.set(0, .1, 18);
+  machine.root.rotation.y = PI;
+  const body = surveyor(scene, material);
+  body.position.set(inspector.x, surface(inspector.x, inspector.z, 0), inspector.z);
+  const lamp = new T.Mesh(new T.SphereGeometry(.075, 8, 6), new T.MeshBasicMaterial({ color: 0xffde7c }));
+  lamp.position.set(-.046, 1.258, .41);
+  body.add(lamp);
   return {
     update(s, me, draft, t, landing = false) {
       sea = s.sea || 0;
+      body.visible = Math.hypot(me.x - inspector.x, me.z - inspector.z) < 105;
+      lamp.scale.setScalar(t && !s.home?.notebook ? 1.25 + .25*sin(4*t) : 1);
       hub.visible = Math.hypot(me.x, me.z) < 174;
       if (hub.visible) {
         updateSites(s, t);
-        dial.uniforms.time.value = t;
-        set('hub', 'portal', 0, 18, PI);
-        loops.forEach((loop, j) => {
-          loop.rotation.z = t * (j % 2 ? 1 : -1);
-          loop.scale.setScalar(0.41 + 0.24 * j + sin(t * 2 + j) * 0.049);
-        });
+        machine.update(t, 1, landing ? 1 : 0);
       }
       for (const o of s.plots) for (const [i, piece] of o.layout.entries()) {
         if (piece.kind === 'tent' || piece.kind === 'photo')
@@ -599,6 +585,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
       }
       let cart;
       for (const n of s.nodes) {
+        if (n.kind === 'inspector' || n.kind === 'trace' || n.kind === 'keepsake') continue;
         if (Math.hypot(n.x - me.x, n.z - me.z) > 71) continue;
         if (n.kind === 'cart') {
           if (!landing) cart = n;

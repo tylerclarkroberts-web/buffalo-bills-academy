@@ -34,7 +34,8 @@ try {
   assert.ok(login.ok());
   const { id } = await login.json();
   service.barn.adopt(id, { species: 'lamprima', level: 6, wildId: 'walk', battleId: 'walk-1' });
-  await ctx.request.post('/api/me/avatar', { data: { kind: 'gen', seed: 'Scout' } });
+  const avatar = await ctx.request.post('/api/me/avatar', { data: { kind: 'gen', seed: 'Scout', skinTone: '#94603e' } });
+  assert.ok(avatar.ok());
   const page = await ctx.newPage(), errors = [], requests = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('request', (r) => requests.push(new URL(r.url()).pathname));
@@ -48,9 +49,14 @@ try {
   await page.goto('/mines');
   await press('mine-shaft-13-tab');
   await button('mine-shaft-13').waitFor();
+  const spoiler = /time machine|time travel|million years|what(?:ever)? year/i;
+  assert.doesNotMatch(await page.locator('[data-test=mine-brief]').textContent(), spoiler);
   await shot('office');
   await press('mine-shaft-13');
   await button('fm-done').waitFor();
+  const warning = await page.locator('.fm-line').innerText();
+  assert.match(warning, /timecard/i);
+  assert.doesNotMatch(warning, spoiler);
   await shot('foreman');
   await press('fm-done');
   await button('shaft-walk').waitFor();
@@ -67,6 +73,8 @@ try {
   await button('shaft-punch').waitFor();
   if (mobile) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   else await page.keyboard.up('w');
+  assert.doesNotMatch(await page.locator('.sh13-story').innerText(), spoiler);
+  assert.doesNotMatch(await page.locator('.shaft13 canvas').getAttribute('aria-label'), spoiler);
   await shot('punch');
   if (mobile) {
     await press('shaft-punch'); // lifting a thumb after walking must not punch in
@@ -91,11 +99,19 @@ try {
   await page.waitForTimeout(800);
   await shot('base-camp');
   assert.ok(valley.world.players[id]?.safe);
+  const players = valley.world.snapshot(valley.world.players[id]).players;
+  assert.equal(players.find((p) => p.id === id).colors.skin, '#94603e');
   assert.equal(service.mines.doc.active[id], undefined);
   assert.ok(!requests.includes('/api/mines/start'));
 
   // Exercise the actual server death receipt and socket close without a random hunt.
   valley.world.leave(valley.world.players[id], true);
+  await button('valley-death').waitFor();
+  assert.equal(await button('valley-death').getAttribute('data-cause'), 'fall');
+  assert.equal(await button('valley-death').getAttribute('data-still'), String(mobile));
+  assert.ok(await button('fm-done').isHidden());
+  await shot('clock-out');
+  if (!mobile) await page.keyboard.press('Escape');
   await button('fm-done').waitFor();
   await shot('rescue');
   await press('fm-done');

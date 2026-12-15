@@ -3,6 +3,31 @@ import { distance, clearLine, inCamp } from './land.js';
 // A move locks its entire footprint when the warning starts. The client draws
 // these same circles and islands. A victim in overlapping circles is hit once.
 const sets = {
+  archaea: [
+    { move: 'silk', r: 2.3, time: 1.42, sweep: 3.6, cue: 'Silk tightens · back away' },
+    { move: 'shears', r: 2.65, time: 1.07, lane: true, cue: 'Jaws spread · guard your partner' },
+  ],
+  megamonodontium: [
+    { move: 'trapdoor', r: 3.8, time: 1.55, cue: 'Lid lifting · recall and run across the seam' },
+  ],
+  douglassarachne: [
+    { move: 'thorns', r: 7.8, inner: 2.7, time: 1.38, centered: true, cue: 'Spines unfolding · get close' },
+  ],
+  sirenobethylus: [
+    { move: 'feint', r: 6.1, inner: 2.55, time: 1.28, centered: true, cue: 'Wings flare · slip inside' },
+    { move: 'clamp', r: 2.6, time: 1.32, cue: 'Clamp open · recall now' },
+  ],
+  deinocroton: [
+    { move: 'latch', r: 2.9, time: 1.24, lane: true, cue: 'Bloodsucker · step out of its path' },
+  ],
+  meganeuropsis: [
+    { move: 'hook', r: 2.2, time: 1.24, lane: true, cue: 'Shadow crossing · sidestep' },
+    { move: 'plunge', r: 3.25, time: 1.16, cue: 'Wings fold · recall now' },
+  ],
+  pambdelurion: [
+    { move: 'sand', r: 7.85, inner: 3, time: 1.52, centered: true, cue: 'Sand rising · step inside' },
+    { move: 'maw', r: 4.9, time: 1.46, centered: true, cue: 'Teeth closing · get out' },
+  ],
   jaekelopterus: [
     { move: 'breach', r: 3.85, time: 1.25, cue: 'Ripples · leave the circle' },
     { move: 'snap', r: 2.85, time: 0.82, cue: 'Pincers · recall your partner' },

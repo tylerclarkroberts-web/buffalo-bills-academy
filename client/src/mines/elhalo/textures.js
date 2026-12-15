@@ -181,10 +181,17 @@ export function grainMaterial(base, tex) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec3 gn = abs(inverseTransformDirection(normal, viewMatrix));
         vec2 guv = gn.y > 0.6 ? vWPos.xz : (gn.x > gn.z ? vWPos.zy : vWPos.xy);
-        diffuseColor.rgb *= texture2D(tGrain, guv * 0.42).rgb * 1.16;`);
+        vec3 grain = texture2D(tGrain, guv * .42).rgb;
+        diffuseColor.rgb *= grain * 1.16;
+        float ridges = grain.g;
+        normal = normalize(normal - vec3(dFdx(ridges),dFdy(ridges),0.)*1.65);`);
   };
   return base;
 }
 
 // The cliffs and loose rock: sandstone over their own colours, smooth.
-export const rockMaterial = (tex) => new THREE.MeshLambertMaterial({ map: tex.rock, vertexColors: true });
+export function rockMaterial(tex) {
+  return new THREE.MeshStandardMaterial({
+    map: tex.rock, bumpMap: tex.rock, bumpScale: .058, roughness: .85, vertexColors: true,
+  });
+}

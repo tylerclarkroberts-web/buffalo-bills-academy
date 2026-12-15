@@ -101,7 +101,7 @@ test('one miner can solve the hidden return line without changing another minerâ
   const last = caseFiles.at(-1);
   move(last);
   inspect(last);
-  assert.match(caseMissing(h), /boot/);
+  assert.match(caseMissing(h), /notebook/);
   assert.equal(h.followCase, false);
   h.foundBoot = true;
   assert.match(caseMissing(h), /Cinder Ridge/);

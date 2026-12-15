@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { surface, waterLevel, height } from '../../../server/valley/land.js';
 import { Facets } from './facets.js';
+import { makeBug } from './figures.js';
 
 const { sin, cos, min, max, PI } = Math;
 const V = T.Vector3;
@@ -202,10 +203,104 @@ function splash() {
   };
 }
 
+// The overhead predator has no target or Barn entry. Long, jointed
+// abdominal plates trail the turn and its four wings beat out of phase.
+function griffinfly() {
+  const f = new Facets(),
+    root = f.joint(0, 0, 0);
+  const bronze = 0xb58a39,
+    ink = 0x0d2022,
+    jade = 0x287268;
+  f.oval(0, 0, 0, 0.26, 0.26, 0.52, jade, 10, 6);
+  f.oval(0, 0.04, 0.52, 0.26, 0.24, 0.24, ink);
+  const wings = [],
+    legs = [];
+  for (const side of sides) {
+    f.bind(root);
+    f.oval(0.16 * side, 0.11, 0.56, 0.2, 0.18, 0.2, 0xc8963b);
+    f.oval(0.21 * side, 0.16, 0.66, 0.092, 0.112, 0.099, 0x19353a);
+    f.oval(0.23 * side, 0.21, 0.74, 0.037, 0.042, 0.037, 0xf1f7d9, 6, 3);
+    for (let i = 0; i < 3; i++) {
+      const z = 0.29 - i * 0.175;
+      legs.push({ side, joint: f.joint(0.12 * side, -0.12, z, root) });
+      const knee = [0.41 * side, -0.29, z + 0.24];
+      f.rod([0.12 * side, -0.12, z], knee, 0.05, 0.033, bronze);
+      f.rod(knee, [0.14 * side, -0.38, z + 0.46], 0.038, 0.009, ink);
+    }
+    for (let j = 0; j < 2; j++) {
+      const z = 0.22 - j * 0.35;
+      const pivot = [0.13 * side, 0.19, z];
+      wings.push({ side, j, joint: f.joint(...pivot, root) });
+      const tip = new V(side * (2.44 - 0.2 * j), 0.24, 0.51 - j * 1.05);
+      const base = new V(...pivot);
+      const vein = base.clone().lerp(tip, 0.65);
+      vein.z += 0.064;
+      const trailing = vein.clone();
+      trailing.z -= j ? 0.49 : 0.35;
+      f.tri(base, trailing, vein, j ? 0x92b6ac : 0xc6ddd0);
+      f.tri(vein, trailing, tip, 0xf2d592);
+      f.rod(pivot, vein.toArray(), 0.034, 0.021, ink, 4);
+      f.rod(vein.toArray(), tip.toArray(), 0.021, 0.012, bronze, 4);
+      f.rod(trailing.toArray(), tip.toArray(), 0.016, 0.009, ink, 4);
+    }
+  }
+  const tail = f.joint(0, 0, -0.34, root);
+  for (let i = 0; i < 10; i++) {
+    const z = -0.34 - i * 0.235,
+      r = 0.146 - i * 0.007;
+    f.rod([0, 0, z], [0, 0, z - 0.24], r, r * 0.81, i % 2 ? jade : ink, 8);
+    f.oval(0, r * 0.87, z - 0.03, r * 0.7, 0.035, 0.049, bronze, 5, 3);
+  }
+  const mesh = f.rig();
+  mesh.name = 'Meganeura flyby';
+  return {
+    mesh,
+    pose(p, reduced) {
+      const tuck = smooth(p, 0.4, 0.51);
+      for (const { side, j, joint } of wings)
+        joint.rotation.z = side * (reduced ? 0.18 : 0.17 + 0.59 * sin(p * 135 - 1.26 * j));
+      for (const { side, joint } of legs) joint.rotation.z = -side * (0.34 * tuck - 0.18);
+      tail.rotation.y = reduced ? 0 : 0.22 * sin(2 * PI * p);
+      tail.rotation.x = reduced ? 0 : 0.13 * sin(2 * PI * p - 0.6);
+    },
+  };
+}
+
+function intercept(hunter, prey, event, sea, reduced, mouth) {
+  const { x, z, progress: p, yaw } = event;
+  const chase = (p - 0.5) * (reduced ? 2 : 24);
+  const u = x + sin(yaw) * chase,
+    v = z - cos(yaw) * chase;
+  const pass = smooth(p, 0, 0.1) * (1 - smooth(p, 0.87, 1));
+  const { mesh } = hunter;
+  mesh.position.set(u, surface(u, v, sea) + 2.65 + 0.049 * chase * chase, v);
+  mesh.rotation.set(-0.077 * chase, PI - yaw, reduced ? 0 : 0.39 * sin(2 * PI * p), 'YXZ');
+  mesh.scale.setScalar(max(0.001, 1.1 * pass));
+  hunter.pose(p, reduced);
+  mesh.localToWorld(mouth.set(0, -0.23, 0.62));
+
+  // The smaller insect crosses the mouth at the bottom of the dive.
+  const lead = (p - 0.5) * (reduced ? 0 : 9);
+  const contact = smooth(p, 0.39, 0.5);
+  prey.mesh.position.set(x + cos(yaw) * lead, surface(x, z, sea) + 2.9 + 0.2 * sin(lead * 4), z + sin(yaw) * lead);
+  prey.mesh.position.lerp(mouth, contact);
+  prey.mesh.rotation.set(0, PI / 2 - yaw, reduced ? 0 : sin(lead * 17) * 0.24);
+  prey.mesh.scale.setScalar(max(0.001, pass * (1 - smooth(p, 0.66, 0.89))));
+  prey.pose(reduced ? 0 : p * 109);
+}
+
 // One reusable rig per simultaneous sighting. Hidden meshes remain in the
 // scene so disposeTree releases their buffers and skeletons on departure.
+// A hatchling on a loose strand, never a member of the hunt population.
+function spiderling() {
+  const rig = makeBug({ species: 'chimerarachne' }, true);
+  rig.mesh.name = 'Fleeing tailed spider';
+  return rig;
+}
+
 export function wildMeals(scene) {
-  const mouth = new V();
+  const mouth = new V(),
+    den = new V();
   const pools = new Map();
   function take(build) {
     let pool = pools.get(build);
@@ -228,6 +323,39 @@ export function wildMeals(scene) {
     begin() {
       for (const pool of pools.values()) pool.count = 0;
     },
+    warning(w, figure, sea, t, dt, reduced) {
+      if (w.species === 'archaea' && w.ambush >= 21 && w.ambush < 30) {
+        const prey = take(spiderling);
+        const p = w.ambush - 21;
+        const grab = smooth(p, 2.96, 3.46);
+        const size = smooth(p, 0, 0.45) * (1 - smooth(p, 6, 9));
+        const along = (reduced ? 0 : 1 - smooth(p, 0, 3)) * 9;
+        const x = w.x - along * cos(w.yaw) + 1.15 * sin(w.yaw);
+        const z = w.z - along * sin(w.yaw) - 1.15 * cos(w.yaw);
+        prey.mesh.position.set(x, surface(x, z, sea) + 0.12, z);
+        figure.mouth(mouth);
+        prey.mesh.position.lerp(mouth, grab);
+        prey.mesh.rotation.set(0, PI / 2 - w.yaw, grab * 1.4);
+        prey.mesh.scale.setScalar(max(0.001, 0.46 * size));
+        prey.pose(t, dt, reduced ? 0 : 4 - grab * 3.4, {}, reduced);
+      }
+      if (w.species === 'meganeuropsis' && !w.owner && w.altitude > 2 && !reduced) {
+        const p = (t % 11) / 3.5;
+        if (p >= 1) return;
+        // Smaller griffinflies break formation as their predator passes.
+        for (const side of sides) {
+          const rig = take(griffinfly);
+          const lateral = side * (0.67 + 9 * smooth(p, 0.29, 1));
+          const ahead = p * 13 - 3;
+          const x = w.x + ahead * sin(w.yaw) + lateral * cos(w.yaw);
+          const z = w.z - ahead * cos(w.yaw) + lateral * sin(w.yaw);
+          rig.mesh.position.set(x, surface(x, z, sea) + 3.4 + side * 0.5, z);
+          rig.mesh.rotation.set(0, PI - w.yaw - side * smooth(p, 0.26, 0.7), side * sin(p * PI) * 0.5, 'YXZ');
+          rig.mesh.scale.setScalar(max(0.001, 0.29 * smooth(p, 0, 0.23) * (1 - smooth(p, 0.74, 1))));
+          rig.pose(p, false);
+        }
+      }
+    },
     draw(w, figure, sea, reduced) {
       const event = w.interaction;
       if (!event) return;
@@ -237,13 +365,17 @@ export function wildMeals(scene) {
         take(clutch).pose(event, sea, reduced);
         return;
       }
+      if (kind === 'swoop' && Number.isFinite(event.yaw)) {
+        intercept(take(griffinfly), take(jewel), event, sea, reduced, mouth);
+        return;
+      }
       const fish = kind === 'fish';
       if ((!fish && kind !== 'prey') || !figure || p >= 0.95) return;
       const rig = take(fish ? fry : jewel);
       const { mesh } = rig;
       const grab = fish ? 0.55 : 0.46;
       const contact = smooth(p, grab - 0.105, grab);
-      const gulp = smooth(p, grab + 0.18, 0.95);
+      const gulp = smooth(p, event.den ? 0.84 : grab + 0.18, 0.95);
       const swim = reduced ? 0 : min(p, grab - 0.105);
       const angle = (swim * 2 * PI) / (grab - 0.105);
       const level = waterLevel(x, z, sea);
@@ -264,6 +396,14 @@ export function wildMeals(scene) {
       mesh.position.set(px, y, pz);
       figure.mouth(mouth);
       mesh.position.lerp(mouth, contact);
+      if (event.den && p > 0.46) {
+        // The hind end catches on the soil as the hunter backs into the hole.
+        mesh.position.y -= 0.11 * (1 - gulp);
+        mesh.position.lerp(
+          den.set(event.den.x, surface(event.den.x, event.den.z, sea), event.den.z),
+          smooth(p, 0.82, 0.95)
+        );
+      }
       const turn = figure.mesh.rotation.y + PI / 2;
       const heading = PI / 2 - angle;
       const twist = Math.atan2(sin(turn - heading), cos(turn - heading));
@@ -275,7 +415,7 @@ export function wildMeals(scene) {
         if (p > 0.455 && p < 0.61) take(splash).pose(px, level, pz, (p - 0.455) / 0.155);
       }
       const scale = smooth(p, 0, 0.073) * (1 - gulp);
-      mesh.scale.setScalar(max(0.001, scale));
+      mesh.scale.setScalar(max(0.001, scale * (event.den ? 1.5 : 1)));
       rig.pose(reduced ? 0 : p * (fish ? 97 : 116));
     },
     end() {

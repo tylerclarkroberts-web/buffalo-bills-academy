@@ -17,14 +17,14 @@ export function track(d) {
 
 export const story = [
   [0, 'SHAFT 13', 'County inspection · July 1994'],
-  [10, 'THE INCIDENT', 'The crew hit hot pitch. The county inspector lost his left boot.'],
-  [20, 'WITNESS STATEMENT', '“Boot got up and left. Six little legs on it.”'],
+  [10, 'THE INCIDENT', 'The crew hit hot pitch. The county inspector went down to check the wiring.'],
+  [20, 'WITNESS STATEMENT', '“I watched him get in the lift. Then he asked me who got in the lift.”'],
   [29, 'SHAFTS 8–12', 'Bricked up by order of the county.'],
   [44, 'SIDE CUT 13', 'Drilled under the seal. Abandoned the same afternoon.'],
-  [61, 'THE LAST PRINT', 'One boot print. Six little dents. Straight through the brick.'],
+  [61, 'NIGHT CREW', 'They heard his pencil scratching on the other side of the brick.'],
   [74, 'PAYROLL', 'Thirty-two years later, his timecard turned up.'],
   [85, 'THE EARLY SHIFT', 'He still hasn’t punched out.'],
-  [100, 'TIME MACHINE', 'Employee entrance'],
+  [100, 'EMPLOYEE ENTRANCE', 'One card left in the rack.'],
 ];
 export function marker(d) {
   return story.findLastIndex(([at]) => d >= at);

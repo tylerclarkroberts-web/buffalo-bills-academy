@@ -4,12 +4,12 @@
 // It keeps a bug on any mound of its own with an enemy two tiles off, and sends the nearest spare bug back to one
 // left empty. It picks up ruins, chains Reaper kills, builds docks to cross lakes, and lays short trails to its
 // capital. Its route-finding knows the land under the fog (only its goals respect the fog).
-import { maxHp, statsOf, apply, reachable, targets, strike, canCapture, canExamine, canInfiltrate, canConvert, convertTargets, canHeal, dist, unitAt, unitCost, unitCap, UNITS, TECHS, GATHER, BUILD, TRIBES, EMBASSY_COST, atPeace, hasMet, canBuild, canUse, canGather, canResearch, buildCost, canSeeUnit, visibleUnitAt, picksFor, has, techCost, landlord, moundsOf } from './rules.js';
+import { maxHp, statsOf, apply, reachable, targets, strike, canCapture, canExamine, canInfiltrate, canConvert, convertTargets, canHeal, dist, unitAt, unitCost, unitCap, UNITS, TECHS, GATHER, BUILD, TRIBES, EMBASSY_COST, atPeace, hasMet, canBuild, canUse, canGather, canResearch, buildCost, canSeeUnit, visibleUnitAt, picksFor, has, techCost, landlord, moundsOf, wades } from './rules.js';
 
 /** Steps to (gx, gy) from every tile this colony can walk or sail from, ignoring bugs in the way. */
-function stepsTo(s, p, gx, gy, canSail = false) {
-  const skater = TRIBES[s.players[p].tribe]?.perk === 'skater';
-  const climb = !skater && has(s, p, 'climb');
+function stepsTo(s, p, gx, gy, canSail = false, flies = false) {
+  const climb = TRIBES[s.players[p].tribe]?.perk !== 'skater' && has(s, p, 'climb');
+  const skater = flies || TRIBES[s.players[p].tribe]?.perk === 'skater';
   const sail = skater || canSail || has(s, p, 'raft') || s.tiles.some((o, idx) => o.b === 'port' && landlord(s, p, idx % s.size, Math.floor(idx / s.size)));
   const d = new Map([[gy * s.size + gx, 0]]), q = [[gx, gy]];
   while (q.length) {
@@ -29,9 +29,9 @@ function stepsTo(s, p, gx, gy, canSail = false) {
 }
 
 /** Forward steps from (sx, sy) to every reachable tile, allowing boarding via friendly docks. */
-function stepsFrom(s, p, sx, sy, afloat = false) {
-  const skater = TRIBES[s.players[p].tribe]?.perk === 'skater';
-  const climb = !skater && has(s, p, 'climb');
+function stepsFrom(s, p, sx, sy, afloat = false, flies = false) {
+  const climb = TRIBES[s.players[p].tribe]?.perk !== 'skater' && has(s, p, 'climb');
+  const skater = flies || TRIBES[s.players[p].tribe]?.perk === 'skater';
   const d = new Map([[sy * s.size + sx, 0]]), q = [[sx, sy, afloat || skater]];
   while (q.length) {
     const [x, y, onWater] = q.shift(), n = d.get(y * s.size + x) + 1;
@@ -103,11 +103,11 @@ export function playTurn(s, p) {
     else if (fights) goal ||= s.mounds.filter((m) => m.owner !== p && (m.owner < 0 || (!atPeace(s, p, m.owner) && !P.brokePeace?.[m.owner])) && seen[m.y * s.size + m.x] && !taken(m))
       .sort((a, b) => (dist(u.x, u.y, a.x, a.y) - (a.cap >= 0 ? capBonus : 0) + nudge(a.x, a.y)) - (dist(u.x, u.y, b.x, b.y) - (b.cap >= 0 ? capBonus : 0) + nudge(b.x, b.y)))[0]; // a Scout only explores
     if (!goal) { // nothing in sight: the nearest fog it can walk or sail to
-      const from = stepsFrom(s, p, u.x, u.y, !!u.raft); let best = Infinity;
+      const from = stepsFrom(s, p, u.x, u.y, !!u.raft, wades(s, u)); let best = Infinity;
       seen.forEach((v, i) => { const x = i % s.size, y = Math.floor(i / s.size), d = v ? Infinity : from(x, y) + nudge(x, y); if (d < best) { best = d; goal = { x, y }; } });
     }
     if (!goal) continue;
-    const far = stepsTo(s, p, goal.x, goal.y, !!u.raft), step = reach.sort((a, b) => far(a.x, a.y) + nudge(a.x, a.y) - far(b.x, b.y) - nudge(b.x, b.y))[0];
+    const far = stepsTo(s, p, goal.x, goal.y, !!u.raft, wades(s, u)), step = reach.sort((a, b) => far(a.x, a.y) + nudge(a.x, a.y) - far(b.x, b.y) - nudge(b.x, b.y))[0];
     if (step && far(step.x, step.y) < far(u.x, u.y)) act({ k: 'move', id: u.id, x: step.x, y: step.y });
     if (s.units.includes(u)) swing(u);
   }

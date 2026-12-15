@@ -183,34 +183,15 @@ function measureSliceBounds(parts, fromIdx) {
   };
 }
 
-let glowTex = null;
-function getGlowTexture() {
-  if (glowTex || typeof document === 'undefined') return glowTex;
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext('2d');
-  if (g) {
-    const grad = g.createRadialGradient(32, 32, 4, 32, 32, 30);
-    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
-    grad.addColorStop(0.45, 'rgba(230,248,255,0.45)');
-    grad.addColorStop(1, 'rgba(230,248,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 64, 64);
-  }
-  glowTex = new THREE.CanvasTexture(c);
-  return glowTex;
-}
-
 /** Stamp the sculpted species mesh centered inside the unit plinth footprint and return its measured 3D bounds. */
 function buildSpeciesBody(p, { spId, spLook, look, teamHex, baseY, s, eyeCol, altColor = false }) {
   const modelId = modelForSpecies(spId, spLook);
   const [bx, by, bz] = bakedBox(modelId);
   const horiz = Math.max(0.42, bx, bz);
-  const maxSpanX = 0.34 * s;
-  const maxSpanY = 0.34 * s;
+  const maxSpanX = 0.52 * s;
+  const maxSpanY = 0.52 * s;
   let scale = Math.min(maxSpanX / horiz, maxSpanY / Math.max(0.42, by));
-  if (modelId === 'char_steeze') scale = 0.31 * s;
+  if (modelId === 'char_steeze') scale = 0.47 * s;
 
   const yStretch = by < 0.43 ? 1.28 : 1.0;
   const xStretch = bx < 0.35 ? 1.25 : 1.0;
@@ -529,7 +510,7 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
   const parts = [];
   const baseS = type === 'giant' ? 1.28 : 1.0;
   const s = raft ? baseS * 0.8 : baseS;
-  let baseY = 0.022;
+  let baseY = 0.004;
 
   if (raft) {
     if (warship && type !== 'cloak') {
@@ -555,9 +536,6 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
     }
     baseY = 0.095;
   } else {
-    // Crisp dark-trimmed team plinth (radius <= 0.175 standard, <= 0.224 giant)
-    addCyl(parts, 0.175 * baseS, 0.018, 0, 0.009, 0, 0x0f172a, 8);
-    addCyl(parts, 0.152 * baseS, 0.024, 0, 0.012, 0, teamHex, 8);
     if (tribe === 'steeze') {
       // Signature lavender #b9a0e8 golf ball on a white tee
       addCyl(parts, 0.008 * baseS, 0.022 * baseS, -0.105 * baseS, 0.032 * baseS, 0.095 * baseS, 0xf8fafc, 6);
@@ -570,12 +548,7 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
   addRoleKit(parts, { type, spId, tribe, box, look, teamHex, baseY, s, hero, shiny });
 
   if (vet) {
-    if (raft) {
-      addBox(parts, 0.09, 0.032, 0.05, 0, 0.135, 0.24, 0xfacc15);
-    } else {
-      addCyl(parts, 0.184 * baseS, 0.014, 0, 0.007, 0, 0xfacc15, 8);
-      addBox(parts, 0.08 * baseS, 0.026, 0.036 * baseS, 0, 0.014, 0.155 * baseS, 0xfacc15);
-    }
+    if (raft) addBox(parts, 0.09, 0.032, 0.05, 0, 0.135, 0.24, 0xfacc15);
   }
 
   const geo = paint(parts);
@@ -585,7 +558,18 @@ function buildUnitGeometry({ type, tribe, teamHex, altColor = false, vet, raft, 
 
 function pOrParts(parts) { return parts; }
 
-export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, color = null, altColor = false, vet = false, raft = false, rammer = false, warship = false, hero = null, spent = false, solidMat = MAT_SOLID } = {}) {
+/** How much a bug shrinks while it stands on a mound, so it fits between the buildings (0.27 tiles of room, walls included). */
+export function garrisonScale(geo) {
+  if (geo.userData.gs === undefined) {
+    const p = geo.getAttribute('position');
+    let r = 0;
+    for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i)));
+    geo.userData.gs = Math.min(1, 0.27 / (r || 1));
+  }
+  return geo.userData.gs;
+}
+
+export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, color = null, altColor = false, vet = false, raft = false, rammer = false, warship = false, hero = null, solidMat = MAT_SOLID } = {}) {
   const group = new THREE.Group();
   group.name = `unit-${type}-${owner ?? 'self'}`;
 
@@ -607,23 +591,6 @@ export function buildUnitGroup({ type = 'grunt', tribe = 'ants', owner = 0, colo
   // 1:1 world scale so bounds match stand/mound clearance checks accurately
   mesh.scale.setScalar(1);
   group.add(mesh);
-
-  const tex = getGlowTexture();
-  if (tex) {
-    const s = type === 'giant' ? 1.28 : 1.0;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex,
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    }));
-    sp.name = 'ready-glow';
-    sp.position.set(0, (raft ? 0.12 : 0) + 0.3 * s, 0);
-    sp.scale.set(0.62 * s, 0.62 * s, 1);
-    sp.visible = !spent;
-    group.add(sp);
-  }
 
   mesh.rotation.y = Math.PI * 0.12;
   return group;
@@ -681,7 +648,7 @@ export function unitThumbUrl(type, tribe = 'ants', owner = 0, hero = null, color
   }
 
   clearTimeout(thumbIdle);
-  const group = buildUnitGroup({ type, tribe, owner, color: teamHex, altColor, hero, spent: true, solidMat: thumbCtx.mat });
+  const group = buildUnitGroup({ type, tribe, owner, color: teamHex, altColor, hero, solidMat: thumbCtx.mat });
   group.rotation.y = 0.25;
   thumbCtx.scene.add(group);
   thumbCtx.renderer.render(thumbCtx.scene, thumbCtx.cam);

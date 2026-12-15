@@ -1,5 +1,7 @@
 // Metres. Ground, collision and landmarks match on both sides of the wire.
 // Ridge and river falloffs adapted from Briar Isle's shared terrain.
+import { denFloor, denBlocked } from './den.js';
+
 export const CORE_LIMIT = 456;
 export const LIMIT = 700;
 export const region = (x, z) =>
@@ -116,6 +118,17 @@ const outerPools = [
   { x: 593, z: 252, rx: 64, rz: 98 },
 ];
 
+// Dive bowls occupy the middle of existing lakes. The last two values are
+// bowl radius and extra depth. Keep shorelines, gravel bars and dry routes.
+export const diveBowls = [
+  [-161, 283, 26, 5.3],
+  [173, 313, 27, 5.8],
+  [-315, -182, 44, 7.5],
+  [332, -116, 21, 4.7],
+  [-127, -567, 41, 7.9],
+  [593, 252, 48, 6.9],
+];
+
 // The channel beds ease into a flatter sandy bank before the hills start.
 // Wide pools have irregular outlines and broad littoral shelves for marine bugs.
 function basin(h, d, radius, depth) {
@@ -196,7 +209,15 @@ function elevation(x, z) {
   const berm = min(3, 27 * fade(CORE_LIMIT - 19, CORE_LIMIT + 13, extent)) * fade(CORE_LIMIT + 20, CORE_LIMIT, extent);
   const cliff = 25 + 8 * hill + 4 * knolls;
   const edge = berm + cliff * fade(LIMIT - 19 + 5 * spur, LIMIT + 13, extent);
-  return 1.45 + fade(72, 108, r) * (max(h, -3 + jetty * 4.3, -3 + crossing * 2.57) - 1.45) + edge;
+  let bed = 1.45 + fade(72, 108, r) * (max(h, -3 + jetty * 4.3, -3 + crossing * 2.57) - 1.45) + edge;
+  if (bed < -1.05) {
+    for (const [cx, cz, radius, depth] of diveBowls) {
+      if (abs(x - cx) > radius || abs(z - cz) > radius) continue;
+      const bowl = fade(radius, radius * 0.29, hypot(x - cx, z - cz));
+      bed -= bowl * fade(-1.05, -1.36, bed) * (depth + knolls * 0.32);
+    }
+  }
+  return denFloor(x, z, bed);
 }
 
 // Heights on both the server and the client interpolate *the same two triangles*
@@ -268,8 +289,9 @@ export function blocked(x, z, crossWater = false, sea = 0) {
     !Number.isFinite(x) ||
     !Number.isFinite(z) ||
     max(abs(x), abs(z)) > LIMIT ||
+    denBlocked(x, z) ||
     (!crossWater && deepWater(x, z, sea)) ||
-    (Math.abs(x) < 3 && Math.abs(z - 18) < 2.4)
+    (Math.abs(x) < 5.2 && Math.abs(z - 18) < 2.4)
   )
     return true;
   const k = key(x, z);
@@ -280,9 +302,9 @@ export function blocked(x, z, crossWater = false, sea = 0) {
     }
   return false;
 }
-export function clearLine(a, b, sea = 0) {
+export function clearLine(a, b, sea = 0, crossWater = false) {
   const n = Math.ceil(distance(a, b) / 0.6);
-  for (let i = 1; i < n; i++) if (blocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, false, sea)) return false;
+  for (let i = 1; i < n; i++) if (blocked(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, crossWater, sea)) return false;
   return true;
 }
 

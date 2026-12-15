@@ -49,6 +49,8 @@ export const SPECIES_TOOL = {
   cascoplecia: 'carbide', aethiocarenus: 'pollpick', mesophyletis: 'handdrill', jeholopsyche: 'spoon',
   marrella: 'orehook', wiwaxia: 'gad', aegirocassis: 'riffle', tokummia: 'rocker',
   mongolarachne: 'orehook', gigatitan: 'sledge', mazoscolopendra: 'jackhammer', rhyniella: 'plunger',
+  archaea: 'orehook', megamonodontium: 'shovel', douglassarachne: 'scaling', sirenobethylus: 'dolly',
+  deinocroton: 'moil', meganeuropsis: 'pollpick', pambdelurion: 'riffle',
 };
 /** The tool a species carries, or null (a photo bug, or one added without one yet). */
 export const toolFor = (species) => (TOOLS[SPECIES_TOOL[species]] ? { id: SPECIES_TOOL[species], ...TOOLS[SPECIES_TOOL[species]] } : null);

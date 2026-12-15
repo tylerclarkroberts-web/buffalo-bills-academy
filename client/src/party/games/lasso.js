@@ -1,9 +1,9 @@
 // Bug Wrangler: bugs bolt across the corral; tap where one will be and your loop lands there. Catch = 100 (a gold-rim
 // bug 200), plus 25 for every catch in a row. A miss costs you a beat to coil the rope back up.
-import { paintBg } from '../p5/art.js';
+import { scenery } from '../retro/minigameScene.js';
 import { PAL, TAU, rng, drawBug, sfx, buzz, clamp, plate } from '../kit.js';
 import { ROSTER } from '../../../../server/engine/creatures.js';
-import { floor, shout } from '../p5/style.js';
+import { shout } from '../p5/style.js';
 
 const SECS = 30, LOOP_R = 34, FLY = 0.32, COIL = 0.45;
 
@@ -49,13 +49,10 @@ export function create({ w, h, seed, me, juice: J }) {
     if (g.rope || g.coil > 0) return;
     g.rope = { x: clamp(x, 20, w - 20), y: clamp(y, top, bot), t: 0, done: false }; sfx.whoosh(); buzz(6);
   };
+  const bg = scenery('lasso', w, h);
   g.draw = (ctx) => {
     // the corral: packed dirt, rails, a water trough, hoof marks
-    const painted = paintBg(ctx, 'lasso', w, h, { dim: 0.18 });
-    if (!painted) floor(ctx, w, h, { kind: 'ink', seed: 77 });
-    const rail = (y) => { ctx.fillStyle = PAL.cream; ctx.fillRect(0, y, w, 7); ctx.fillStyle = PAL.red; ctx.fillRect(0, y + 7, w, 2); };
-    if (!painted) { rail(top - 18); rail(top - 6); rail(bot + 14); rail(bot + 26); }
-    if (!painted) for (let x = 12; x < w; x += w / 5) { ctx.fillStyle = PAL.cream; ctx.fillRect(x, top - 26, 9, 30); ctx.fillRect(x, bot + 8, 9, 30); }
+    ctx.drawImage(bg, 0, 0, w, h);
     // bugs
     for (const b of bugs) {
       const ang = b.state === 'reel' ? Math.atan2(hand.y - b.y, hand.x - b.x) + Math.PI : b.dir > 0 ? 0 : Math.PI;

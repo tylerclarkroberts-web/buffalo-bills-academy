@@ -88,13 +88,17 @@ test('a catch is atomic, respawns at once for everyone including the catcher, an
   assert.equal(nextBob.id, nextAnn.id, 'the catcher and everyone else see the same new instance');
   assert.notEqual(nextAnn.id, first.id);
 
-  // The catcher can jar another one today.
+  // The catcher can battle and jar another one today: active stalls keep one, and the spare goes to GFR Farms.
+  const firstKeptId = f.barn.bugs('ann').find((p) => p.species === TURKEY_LOUSE_ID).bornAt;
   assert.equal(catchOne(f.ann, a.shiftId, nextAnn).held, true);
   const third = f.mines.wildsFor(f.mines.doc.active.ann, 'ann').find((w) => w.species === TURKEY_LOUSE_ID);
   assert.equal(third.id, louseWildId(THANKS, 3));
   const kept = f.barn.bugs('ann').filter((p) => p.species === TURKEY_LOUSE_ID);
   const farm = (f.barn.farmBugs?.('ann') || []).filter((p) => p.species === TURKEY_LOUSE_ID);
-  assert.ok(kept.length + farm.length >= 2, 'one miner can keep more than one');
+  assert.equal(kept.length, 1, 'active stalls keep at most one living copy per species');
+  assert.equal(kept[0].bornAt, firstKeptId, 'original active stall copy remains');
+  assert.equal(farm.length, 1, 'duplicate catch routes to GFR Farms as a spare');
+  assert.notEqual(farm[0].bornAt, firstKeptId);
   assert.ok(kept.concat(farm).every((p) => p.xp === 2560 && rawLevel(p.xp) === 9));
 });
 

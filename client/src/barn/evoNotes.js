@@ -12,7 +12,7 @@ const NEW_FORM_MS = 7 * 86400e3; // a fresh evolution stays pinned at the top of
  * evolveReady). Ominous on purpose: before the surgery nothing names what is coming. */
 export function readyLine(name, ready, level) {
   if (!ready) return '';
-  if (ready.from === 0 && level >= ready.capBefore) {
+  if (ready.from === 0 && (ready.chance >= 1 || level >= 13)) {
     return ready.partner
       ? `Take ${name} on an Acid Mines shift. It keeps staring at the purple acid.`
       : `Make ${name} your partner, then take it to the Acid Mines. It keeps staring at the purple acid.`;
@@ -24,7 +24,7 @@ export function readyLine(name, ready, level) {
 /** Clock-in's one line: the same warning, shorter. */
 export function clockInLine(ready, level) {
   if (!ready) return '';
-  if (ready.from === 0 && level >= ready.capBefore) return `CLOCK IN WITH ${ready.name.toUpperCase()}. IT KEEPS STARING AT THE PURPLE ACID.`;
+  if (ready.from === 0 && (ready.chance >= 1 || level >= 13)) return `CLOCK IN WITH ${ready.name.toUpperCase()}. IT KEEPS STARING AT THE PURPLE ACID.`;
   return ready.from === 0 ? `WATCH OUT FOR THE PURPLE ACID. ${ready.name.toUpperCase()} HAS BEEN STARING AT IT.` : `${ready.name.toUpperCase()} KEEPS LOOKING AT THE LIFT. KEEP AN EYE ON IT.`;
 }
 

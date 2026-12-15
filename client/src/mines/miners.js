@@ -3,7 +3,7 @@
 // stood to the latest report over as long as that report took to come (so a slow beat still looks smooth),
 // and labels them. Their front is +z like the faun; from behind you see a hard hat and the back of a head.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { batchJoints } from './batchJoints.js';
 import { headParts, looks, shade } from '../avatar/genbust.js';
 import { BY_ID } from '../../../server/engine/creatures.js';
 import { bugTexture } from '../barn/sprite.js';
@@ -64,20 +64,19 @@ function nameTag(text) {
  * pivots at the hips and the head on the neck; `body` carries everything but the name tag and the bug, so a spin or a
  * drop to the floor never drags the label along. Front is +z.
  */
-export function buildMiner({ id, name, avatar, bug, festive }) {
+export function buildMiner({ id, name, avatar, bug, festive, colours = {} }) {
   const L = looks(avatar?.seed || id, avatar?.skinTone);
   if (festive == null) festive = typeof window !== 'undefined' && isEventThemeOn(liveEventOpts());
   const g = new THREE.Group(); g.name = 'mine-miner';
   const pivot = (parent, name, x, y, z) => { const p = new THREE.Group(); p.name = name; p.position.set(x, y, z); parent.add(p); return p; };
   const body = pivot(g, 'miner-body', 0, 0, 0);
   const denim = mat('#35445b'), boot = mat('#513627'), trim = mat('#252a30'), metal = mat('#a9a49a');
-  const shirt = mat(L.shirt), skin = mat(L.skin), hair = mat(L.hair);
-  const hat = mat(festive ? '#1a1612' : '#e8b923');
+  const shirt = mat(colours.shirt || L.shirt), skin = mat(colours.skin || L.skin), hair = mat(colours.hair || L.hair);
+  const hat = mat(colours.hat || (festive ? '#1a1612' : '#e8b923'));
   const coat = festive ? mat('#1a1612') : null;
   const collar = festive ? mat('#f4efe6') : null;
   const buckle = festive ? mat('#d4a04a') : null;
   const materials = { denim, boot, trim, metal, shirt, skin, hair, hat, ...(coat ? { coat, collar, buckle } : {}) };
-  for (const [name, material] of Object.entries(materials)) material.name = `miner-${name}`;
   const shapes = { box: new THREE.BoxGeometry(1, 1, 1), ball: new THREE.SphereGeometry(1, 8, 6), limb: new THREE.CylinderGeometry(.85, 1, 1, 6) };
   const geometry = new Set(Object.values(shapes));
   const add = (parent, shape, material, x, y, z, sx = 1, sy = sx, sz = sx) => {
@@ -153,13 +152,7 @@ export function buildMiner({ id, name, avatar, bug, festive }) {
     add(helmet, 'box', metal, 0, .075, .211, .087, .08, .015);
   }
 
-  // Batch fixed details by joint and material; only the dance joints need separate transforms.
-  const joints = []; g.traverse(o => { if (o.isGroup) joints.push(o); });
-  for (const joint of joints) for (const material of Object.values(materials)) {
-    const pieces = joint.children.filter(o => o.isMesh && o.material === material); if (!pieces.length) continue;
-    const baked = pieces.map(piece => { piece.updateMatrix(); const copy = piece.geometry.clone().applyMatrix4(piece.matrix); joint.remove(piece); return copy; });
-    joint.add(new THREE.Mesh(mergeGeometries(baked), material)); baked.forEach(geo => geo.dispose());
-  }
+  batchJoints(g, Object.values(materials));
   geometry.forEach(geo => geo.dispose());
 
   const tex = faceTexture(id, avatar);

@@ -122,6 +122,13 @@ const KITS = {
   gigatitan:       ['jaws', 'guard', 'shell', 'flier', 'weaken', 'beam', 'Titan Crush', 'pierce', 'jaws'],
   mazoscolopendra: ['slash', 'venom', 'spray', 'flier', 'pierce', 'jaws', 'Full Extension', 'weaken', 'wave'],
   rhyniella:       ['horn', 'guard', 'shell', 'flier', 'weaken', 'beam', 'Spring Loaded', 'pierce', 'horn'],
+  archaea:         ['lance', 'pierce', 'jaws', 'sonic', 'weaken', 'sonic', 'Long Distance Bite', 'drain', 'drain'],
+  megamonodontium: ['slash', 'guard', 'shell', 'flier', 'pierce', 'dive', 'Down the Hatch', 'bounce', 'brace'],
+  douglassarachne: ['slash', 'spines', 'spines', 'flier', 'pierce', 'lance', 'Thicket Wall', 'guard', 'shell'],
+  sirenobethylus:  ['jaws', 'jam', 'jaws', 'sonic', 'weaken', 'sonic', 'Parting Gift', 'egg', 'egg'],
+  deinocroton:     ['jaws', 'drain', 'drain', 'water', 'weaken', 'spray', 'Eight Refills', 'heal', 'mend'],
+  meganeuropsis:   ['dive', 'pierce', 'slash', 'flier', 'weaken', 'dive', 'Clear the Canopy', 'guard', 'shell'],
+  pambdelurion:    ['jaws', 'weaken', 'spray', 'stone', 'pierce', 'horn', 'Triple Grinder', 'drain', 'drain'],
 };
 
 // No cooldowns. A move is held back by its own price instead: a lower hit chance, a set number of uses a fight
@@ -207,6 +214,9 @@ export const SIGNATURES = {
   aegirocassis: ['haymaker', 'Bottomless Brunch'], tokummia: ['jump', 'Half a Hundred'],
   mongolarachne: ['lurk', 'Web of Lies'], gigatitan: ['haymaker', 'Caught in the Act'],
   mazoscolopendra: ['jump', 'Twenty One Pairs'], rhyniella: ['dash', 'Four Little Heads'],
+  archaea: ['lurk', 'Follow the Thread'], megamonodontium: ['startle', 'Wrong Doormat'],
+  douglassarachne: ['clam', 'Keep Off the Grass'], sirenobethylus: ['jump', 'Mind the Back End'],
+  deinocroton: ['dead', 'Playing Undead'], meganeuropsis: ['dash', 'Low Clearance'], pambdelurion: ['haymaker', 'All Teeth'],
 };
 export const NORMAL_CATALOG = {
   tackle:   { effect: 'tackle',   name: 'Tackle',       anim: 'shell' },
@@ -249,6 +259,8 @@ export const NORMALS = {
   cascoplecia: ['quick', 6], aethiocarenus: ['headbutt', 6], mesophyletis: ['headbutt', 6], jeholopsyche: ['quick', 6],
   marrella: ['swift', 5], wiwaxia: ['tackle', 1], aegirocassis: ['takedown', 6], tokummia: ['visegrip', 3],
   mongolarachne: ['slash', 5], gigatitan: ['takedown', 6], mazoscolopendra: ['quick', 2], rhyniella: ['quick', 1],
+  archaea: ['visegrip', 4], megamonodontium: ['takedown', 5], douglassarachne: ['slash', 3],
+  sirenobethylus: ['visegrip', 3], deinocroton: ['tackle', 1], meganeuropsis: ['quick', 2], pambdelurion: ['headbutt', 4],
 };
 const SIGNATURE_ANIM = { jump: 'feint', lurk: 'jaws', clam: 'parry', dead: 'parry', heckle: 'sonic', startle: 'feint', dash: 'dive', haymaker: 'horn', burst: 'spray' };
 
@@ -286,10 +298,14 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
   const anims = [basicAnim, techAnim, covAnim, capAnim];
   const stageTwo = evo >= 1 && level >= 15;
   const stageThree = evo >= 2 && level >= 23;
+  const pureOne = evo === 0 && !bug?.lateBloomer && level >= 15;
+  const apexOne = evo === 0 && !bug?.lateBloomer && level >= 23;
   const kit = MOVE_IDS.slice(0, 4).map((id, tier) => {
     const effect = effects[tier], base = EFFECTS[effect], moveType = moveTypes[tier], anim = anims[tier];
     const stabBonus = moveType === speciesType ? 3 : 0;
-    const masteryPower = (stageTwo && (tier === 1 || tier === 2) ? 3 : 0) + (stageThree && id === 'capstone' ? 5 : 0);
+    const masteryPower = (stageTwo && (tier === 1 || tier === 2) ? 3 : 0)
+      + (stageThree && id === 'capstone' ? 5 : 0)
+      + (tier === 0 ? (pureOne ? 3 : 0) + (apexOne ? 3 : 0) : 0);
     let guard = base.guard, weaken = base.weaken, venom = base.venom, bounce = base.bounce, description = base.description;
     if (stageThree && id === 'capstone') {
       if (effect === 'bounce') {
@@ -309,11 +325,13 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     const power = base.power ? base.power + tierExtra + stabBonus + rarityBonus + masteryPower : 0;
     const heal = base.heal ? base.heal + tierExtra + rarityBonus + masteryPower : undefined;
     const egg = base.egg ? base.egg + Math.floor(rarityBonus / 2) + (stageThree && id === 'capstone' ? 4 : 0) : undefined;
+    const criticalChance = tier === 0 && pureOne && base.criticalChance ? +(base.criticalChance + 0.06).toFixed(2) : base.criticalChance;
     return {
       id, name: names[tier], level: ABILITY_LEVELS[tier],
       unlocked: level >= ABILITY_LEVELS[tier] || tier < Math.min(3, legacyAbilities),
       tier, effect, moveType, anim, ...base, description,
-      ...(id === 'coverage' && !base.uses ? { uses: COVERAGE_USES + (stageTwo ? 1 : 0) } : id === 'capstone' ? { uses: CAPSTONE_USES + (stageTwo ? 1 : 0) } : base.uses ? { uses: base.uses + (stageTwo ? 1 : 0) } : {}),
+      ...(criticalChance !== undefined ? { criticalChance } : {}),
+      ...(id === 'coverage' && !base.uses ? { uses: COVERAGE_USES + (stageTwo ? 1 : 0) } : id === 'capstone' ? { uses: CAPSTONE_USES + (stageTwo || apexOne ? 1 : 0) } : base.uses ? { uses: base.uses + (stageTwo ? 1 : 0) } : {}),
       ...(guard !== undefined ? { guard } : {}),
       ...(weaken !== undefined ? { weaken } : {}),
       ...(venom !== undefined ? { venom } : {}),
@@ -324,17 +342,23 @@ export function movesFor(species, level, legacyAbilities = 0, evo = 0) {
     };
   });
   const [family, sigName] = SIGNATURES[species] || ['haymaker', 'Big Swing'], sig = EFFECTS[family];
+  const sigCrit = pureOne && sig.criticalChance ? +(sig.criticalChance + 0.06).toFixed(2) : sig.criticalChance;
+  const sigUses = apexOne && sig.uses ? sig.uses + 1 : sig.uses;
   kit.push({
     id: 'signature', name: sigName, level: SIGNATURE_LEVEL, unlocked: level >= SIGNATURE_LEVEL,
     tier: 2, effect: family, moveType: speciesType, anim: SIGNATURE_ANIM[family], signature: true, ...sig,
-    power: sig.power ? sig.power + 3 + rarityBonus : 0,
+    ...(sigCrit !== undefined ? { criticalChance: sigCrit } : {}),
+    ...(sigUses !== undefined ? { uses: sigUses } : {}),
+    power: sig.power ? sig.power + 3 + rarityBonus + (pureOne ? 3 : 0) + (apexOne ? 3 : 0) : 0,
   });
   const [normKey, normLevel] = NORMALS[species] || ['tackle', 1];
   const normCat = NORMAL_CATALOG[normKey], normBase = EFFECTS[normCat.effect];
+  const normCrit = pureOne && normBase.criticalChance ? +(normBase.criticalChance + 0.06).toFixed(2) : normBase.criticalChance;
   kit.push({
     id: 'normal', name: normCat.name, level: normLevel, unlocked: level >= normLevel,
     tier: 1, effect: normCat.effect, moveType: 'normal', anim: normCat.anim, ...normBase,
-    power: normBase.power + rarityBonus + (stageTwo ? 3 : 0),
+    ...(normCrit !== undefined ? { criticalChance: normCrit } : {}),
+    power: normBase.power + rarityBonus + (stageTwo || pureOne ? 3 : 0),
   });
   return kit;
 }
@@ -379,6 +403,7 @@ export const TRAIT = {
   fork: 0.08, soar: 0.05, leaf: 0.13, pitch: 0.06, perch: 0.06, swivel: 0.07,
   bore: 0.14, straw: 0.09, paddleTurn: 0.07, tiles: 0.16, fins: 0.05, catch: 0.08,
   silk: 0.07, vise: 0.11, sweep: 0.11, spring: 0.05,
+  dragline: 0.08, lid: 0.13, briar: 0.07, tailTrap: 0.09, engorged: 0.09, sky: 0.07, grinder: 0.12,
 };
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const hpAt = (base, m) => Math.max(1, Math.round(base * m)); // flat HP numbers grow with level in a fight (bout.js scaleHp), so the text does too
@@ -473,6 +498,13 @@ const TRAITS = {
   gigatitan: ['In the Vice', () => `The first hit to land deals ${pct(TRAIT.vise)} more damage.`],
   mazoscolopendra: ['Rear Sweep', () => `Deals ${pct(TRAIT.sweep)} extra damage against poisoned opponents.`],
   rhyniella: ['Spring Release', () => `Its little jumps lower enemy accuracy by ${pct(TRAIT.spring)}.`],
+  archaea: ['Silk Trail', () => `Gains ${pct(TRAIT.dragline)} accuracy after the opponent lands a hit.`],
+  megamonodontium: ['False Floor', () => `The opponent loses ${pct(TRAIT.lid)} accuracy on its first attack.`],
+  douglassarachne: ['Briar Patch', () => `Incoming hits deal ${pct(TRAIT.briar)} less damage while below half health.`],
+  sirenobethylus: ['Clothes Peg', () => `Deals ${pct(TRAIT.tailTrap)} more damage to opponents that have attacked twice or more.`],
+  deinocroton: ['Full Tank', () => `Takes ${pct(TRAIT.engorged)} less damage after landing two hits.`],
+  meganeuropsis: ['High Ground', () => `Gains ${pct(TRAIT.sky)} accuracy on its first two attacks.`],
+  pambdelurion: ['Third Ring', () => `Every third attack deals ${pct(TRAIT.grinder)} more damage.`],
 };
 
 // The line and what follows it. `p` is a bug's chance by the line (engine/bout.js).
@@ -495,6 +527,9 @@ export function effectiveStats(species, evo = 0) {
   const bug = BY_ID[species];
   const base = bug?.stats || { hp: 3, atk: 3, def: 3, spd: 3 };
   const raw = { hp: base.hp ?? 3, atk: base.atk ?? 3, def: base.def ?? 3, spd: base.spd ?? 3 };
+  if (!bug?.lateBloomer && evo >= 2) {
+    return { hp: raw.hp, atk: raw.atk, def: clampStat(raw.def + 1), spd: clampStat(raw.spd - 1) };
+  }
   if (!bug?.lateBloomer || evo < 1) return raw;
   const b = LATE_BLOOM_BONUS[evo >= 2 ? 2 : 1];
   return { hp: clampStat(raw.hp + b.hp), atk: clampStat(raw.atk + b.atk), def: clampStat(raw.def + b.def), spd: clampStat(raw.spd + b.spd) };

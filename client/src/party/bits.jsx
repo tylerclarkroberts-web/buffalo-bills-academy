@@ -5,12 +5,11 @@ import { Bust } from '../avatar/Bust.jsx';
 import { loadGame } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
 import { bugSticker, planOf, colourOf } from './p5/bug.js';
-import { paintedBug, img, ART, headOf } from './p5/art.js';
-import { hasPhoto, photoUrl } from './p5/avatar.js';
+import { paintedBug, img, ART } from './p5/art.js';
+import { portrait } from './retro/sprites.js';
+import { photoUrl } from './p5/avatar.js';
 
-export function Wordmark({ small = false }) {
-  return <h1 className={`hd-word ${small ? 'small' : ''}`}><small>THE</small><span>GFR</span><span>Party</span></h1>;
-}
+export { Logo as Wordmark } from './retro/menu.jsx';
 
 export function Mute() {
   const [m, set] = useState(muted());
@@ -24,44 +23,29 @@ export function Mute() {
   );
 }
 
-/** Renders a player's 240x300 low-poly selfie + General Store wear inside a slanted chip, falling back to painted cast on 404. */
-export function PhotoChip({ person }) {
-  const url = photoUrl(person);
-  const [failed, setFailed] = useState(false);
+/** A player's head: their selfie and General Store wear if they have a photo, else the board's rider from the belt up. */
+export function Head(props) {
+  const url = photoUrl(props.person);
+  const [failed, setFailed] = useState(null);
   useEffect(() => {
-    setFailed(false);
     if (!url) return undefined;
     let live = true;
-    img(url).ready.then((im) => { if (live && !im.ok) setFailed(true); });
+    img(url).ready.then((im) => { if (live && !im.ok) setFailed(url); });
     return () => { live = false; };
   }, [url]);
-  if (!url || failed) return <img src={headOf(person)} alt="" draggable="false" decoding="async" />;
-  return <Bust id={person.id} avatar={person.avatar} size={64} still />;
+  if (!url || failed === url) return <RiderHead {...props} />;
+  const { person, size = 40, className = '' } = props;
+  return <span className={`hd-head photo ${className}`} style={{ display: 'inline-block', width: size, height: size * 1.15 }} aria-hidden="true"><Bust id={person.id} avatar={person.avatar} size={size} still /></span>;
 }
 
-/** A player's head: selfie + store wear for photo players, painted cast portrait otherwise, in a slanted ink frame. */
-export function Head({ person, size = 40, hat, className = '', vector = false }) {
-  if (!vector) {
-    const photo = hasPhoto(person), hatted = photo && !!person?.avatar?.wear?.hat;
-    return (
-      <span className={`hd-head p5-chip ${photo ? 'photo' : ''} ${hatted ? 'hatted' : ''} ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true">
-        {photo ? <PhotoChip person={person} /> : <img src={headOf(person)} alt="" draggable="false" decoding="async" />}
-      </span>
-    );
-  }
-  return <VectorHead person={person} size={size} hat={hat} className={className} />;
-}
-/** The inked vector head (the mini games' sprite), for places that need a canvas. */
-function VectorHead({ person, size = 40, hat, className = '' }) {
+function RiderHead({ person, size = 40, hat, className = '' }) {
   const ref = useRef(null);
-  const [, bump] = useState(0);
   useEffect(() => {
-    const c = ref.current; if (!c) return;
-    const spr = headSprite({ ...person, hatColor: hat || person?.hat || '#6b4426' }, () => bump((n) => n + 1));
-    const x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height); x.drawImage(spr, 0, 0, c.width, c.height);
-  });
-  const px = Math.min(320, Math.round(size * 3));
-  return <canvas ref={ref} width={px} height={Math.round(px * 1.15)} className={`hd-head ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true" />;
+    const ctx = ref.current.getContext('2d');
+    ctx.clearRect(0, 0, 96, 110);
+    ctx.drawImage(portrait(hat ? { ...person, hatColor: hat } : person, 'bust'), 0, 0);
+  }, [person, hat]);
+  return <canvas ref={ref} width={96} height={110} className={`hd-head ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true" />;
 }
 
 export function BugPic({ bug, size = 36, className = '' }) {
@@ -85,22 +69,28 @@ export function GameArt({ id, big = false }) {
     const c = ref.current; if (!c) return;
     let dead = false;
     const draw = async () => {
-      let url = thumbCache.get(id);
-      const mod = url ? null : await loadGame(id).catch(() => null);
+      let frame = thumbCache.get(id);
+      const mod = frame ? null : await loadGame(id).catch(() => null);
       if (dead) return;
-      if (!url) {
-        const W = 360, H = 300, off = document.createElement('canvas'); off.width = W * 2; off.height = H * 2;
-        const ctx = off.getContext('2d'); ctx.scale(2, 2);
+      if (!frame) {
+        const W = 360, H = 300;
+        frame = document.createElement('canvas'); frame.width = W; frame.height = H;
+        const ctx = frame.getContext('2d');
         hush.on = true;
         try {
           const juice = new Juice(), head = headSprite({ ...THUMB_ME, hatColor: '#6b4426' });
           const g = mod.create({ w: W, h: H, seed: 7, me: { ...THUMB_ME, head }, juice, thumb: true });
-          for (let i = 0; i < 24; i++) { g.update(1 / 30); if (g.over) break; }
+          // The wranglers start beyond the fence. Let them wander into frame.
+          const frames = id === 'lasso' ? 58 : 24;
+          for (let i = 0; i < frames; i++) { g.update(1 / 30); if (g.over) break; }
           juice.begin(ctx); g.draw(ctx); juice.end(ctx, W, H);
-        } catch { ctx.fillStyle = '#d9b47a'; ctx.fillRect(0, 0, W, H); } finally { hush.on = false; }
-        url = off.toDataURL(); thumbCache.set(id, url);
+          thumbCache.set(id, frame);
+        } catch {
+          ctx.fillStyle = '#3175bc'; ctx.fillRect(0, 0, W, H);
+          ctx.drawImage(portrait(THUMB_ME, 'win'), 72, 30, 216, 240);
+        } finally { hush.on = false; }
       }
-      const im = new Image(); im.onload = () => { const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); }; im.src = url;
+      c.getContext('2d').drawImage(frame, 0, 0);
     };
     const t = setTimeout(draw, 30);
     return () => { dead = true; clearTimeout(t); };
