@@ -199,6 +199,33 @@ async function play(width, height) {
     if (county) {
       const h = world.profile(p());
       const use = async () => phone ? click('[data-act=main]') : page.keyboard.press('e');
+      const readLesson = async (name, title) => {
+        await page.waitForSelector('.ev-lesson:has-text("' + title + '")');
+        assert.equal(world.snapshot(p()).lesson, name);
+        assert.ok(await page.locator('.ev-lesson').evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+        await shot(name + '-lesson');
+        const { hp, ready, wind } = p().guardian;
+        await sleep(phone ? 400 : 1650);
+        assert.deepEqual([p().guardian.hp, p().guardian.ready, p().guardian.wind], [hp, ready, wind]);
+        if (phone) await click('[data-act=continue]');
+        else await page.keyboard.press(name === 'notebook' ? 'Escape' : 'Enter');
+        await page.waitForSelector('.ev-lesson', { state: 'detached' });
+      };
+      await click('[data-act=menu]');
+      await shot('kit');
+      await click('[data-act=controls]');
+      await click('summary:has-text("Moving")');
+      await page.getByText(/Toggle Sneak/).waitFor();
+      await shot('controls');
+      await click('[aria-label=Close]');
+      await click('[data-act=menu]');
+      await click('[data-act=settings]');
+      await page.locator('.ev-settings select').selectOption('low');
+      await page.locator('.ev-settings select').selectOption('auto');
+      await click('[aria-label=Close]');
+      await click('[data-act=camp]');
+      await shot('services');
+      await click('[aria-label=Close]');
       Object.assign(p(), { x: -2, z: -72, vx: 0, vz: 0 });
       Object.assign(p().partner, { x: 0, z: -72 });
       await page.waitForSelector('[data-act=main]:has-text("Take notebook")');
@@ -210,10 +237,23 @@ async function play(width, height) {
       await shot('radio');
       await use();
       await until(() => h.notebook, 'take notebook');
+      await readLesson('notebook', 'Inspector’s notebook');
+      await page.waitForSelector('[data-act=main]:has-text("Engage")');
+      assert.ok(world.snapshot(p()).wilds.every(w => w.county));
+      assert.equal(await page.locator('.ev-actions button').count(), 1);
+      await shot('engage');
       await click('[data-act=journal]');
-      await click('.ev-notebook summary');
-      await page.waitForSelector('.ev-notebook[open]');
+      await page.getByText(/First catch · Arthropleura/).waitFor();
+      assert.equal(await page.locator('[data-act=survey]').count(), 0);
+      await shot('log');
+      await click('[data-act=browse]');
+      await page.waitForSelector('[data-act=survey]');
+      await click('[data-act=notebook]');
+      await page.waitForSelector('.ev-notebook');
       await shot('notebook');
+      await click('summary:has-text("First catch tips")');
+      await page.getByText(/white line crosses green/).waitFor();
+      await page.waitForSelector('[data-act=casefile]');
       await click('[aria-label=Close]');
       await click('[aria-label=Map]');
       await page.waitForSelector('.ev-chart');
@@ -223,6 +263,10 @@ async function play(width, height) {
       const w = p().guardian;
       await use();
       await until(() => p().hunt === w.id, 'claim county specimen');
+      await readLesson('dodge', 'Get out of the red');
+      if (phone) await click('[data-act=dodge]');
+      else await page.keyboard.press('Space');
+      await readLesson('catch', 'Close the lid on green');
       await page.waitForSelector('[data-act=capture]');
       assert.equal(await page.locator('[data-act=tag]').count(), 0);
       await shot('county-jar');
@@ -239,6 +283,7 @@ async function play(width, height) {
       await until(() => h.countyCatch === 'first', 'bank free starter');
       assert.ok(barn.bugs(id).some(a => a.species === 'arthropleura'));
       assert.deepEqual(h.reports, []);
+      assert.equal(h.countyLessons, 3);
       // Finish the last card on the way back in. The earlier surveys and
       // discoveries are fixtures, the filing and clearance use the camp ring.
       await page.waitForSelector('.ev-homecoming button');
@@ -250,6 +295,13 @@ async function play(width, height) {
       world.spawn(world.wilds.find(w => w.id === 'hallucinochrysa-0'));
       Object.assign(p(), { x: -2, z: -72, samples: [0] });
       await until(() => !p().safe, 'outside the camp ring');
+      await page.waitForSelector('[data-act=sneak]');
+      if (phone) await click('[data-act=sneak]');
+      else await page.keyboard.press('q');
+      await until(() => p().sneaking, 'toggle sneak near movement keys');
+      if (phone) await click('[data-act=sneak]');
+      else await page.keyboard.press('h');
+      await until(() => !p().sneaking, 'stand up');
       await page.waitForSelector('[data-act=guide]:has-text("File at camp")');
       Object.assign(p(), { x: -2, z: -66 });
       await page.waitForSelector('.ev-homecoming:has-text("Cleared to catch")');
@@ -418,6 +470,7 @@ async function play(width, height) {
     await until(() => !world.profile(p()).waypoint, 'clear marker');
     await click('[aria-label="Close"]');
     await click('[data-act=menu]');
+    await click('[data-act=settings]');
     await page.locator('.ev-settings select').selectOption('low');
     await page.locator('.ev-settings input[type="range"]').first().fill('30');
     await page.waitForSelector('.ev-settings output:has-text("30%")');
@@ -477,6 +530,7 @@ async function play(width, height) {
       await page.waitForSelector('[data-test=fact-card]', { state: 'detached' });
     };
     await click('[data-act=camp]');
+    await click('summary:has-text("tailings box")');
     await click('[data-act=sift]');
     await until(() => barn.bugs(id).some((b) => b.tailings && b.fossil), 'camp tailings box');
     await page.waitForSelector('[data-act=sift]:disabled');
@@ -503,6 +557,8 @@ async function play(width, height) {
       await until(() => p()?.z < 5 && p()?.running, 'touch run');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await click('[data-act=run]');
+      assert.equal(await page.locator('[data-act=dodge]').count(), 0, 'no combat strip in camp');
+      Object.assign(p(), { x: -21, z: -72, vx: 0, vz: 0 });
       await click('[data-act=dodge]');
       await until(() => p()?.timers.dodge, 'touch dodge');
       await click('[data-act=scan]');
@@ -547,7 +603,7 @@ async function play(width, height) {
       await page.keyboard.up('Shift');
       await until(() => p()?.z < -64, 'inside ring');
       await page.keyboard.up('w');
-      Object.assign(p(), { x: -11, z: -65, vx: 0, vz: 0 });
+      Object.assign(p(), { x: -18, z: -65, vx: 0, vz: 0 });
       await inspect();
       await page.keyboard.down('w');
       await until(() => p()?.z < -69, 'leaving camp', 26000);
@@ -586,7 +642,7 @@ async function play(width, height) {
         cards: [0, 1],
       });
       world.spawn(w);
-      Object.assign(p(), { x: -14, z: -73, hp: 100, vx: 0, vz: 0 });
+      Object.assign(p(), { x: -18, z: -73, hp: 100, vx: 0, vz: 0 });
       await page.waitForSelector('[data-act=main]:enabled:has-text("Engage")');
       await page.keyboard.press('e');
       await until(() => p()?.hunt === w.id, 'reclaim boot');
@@ -626,6 +682,7 @@ async function play(width, height) {
       await page.waitForSelector('.ev-status');
       await click('[data-act=camp]');
       await page.waitForSelector('.ev-page:has-text("Last deposit")');
+      await click('summary:has-text("Exhibits & tents")');
       await click('button:has-text("Amber"):not([disabled])');
       await until(() => world.profile(p()).canvas === 1, 'first canvas');
       await click('[aria-label="Close"]');
@@ -768,6 +825,7 @@ async function play(width, height) {
     assert.equal(world.profile(p()).trails.mazothairos, 1);
     await page.waitForSelector('.ev-overlay', { state: 'detached' });
     await click('[data-act=journal]');
+    await click('[data-act=notebook]');
     await click('[data-act=casefile]');
     await until(() => world.profile(p()).followCase, 'radio tracking');
     const cart = caseFiles[0];
@@ -788,6 +846,11 @@ async function play(width, height) {
     else await page.keyboard.press('Escape');
     await page.waitForSelector('.ev-case-caption', { state: 'detached' });
     assert.equal(world.profile(p()).dossier, 1);
+    await click('[data-act=journal]');
+    await click('[data-act=notebook]');
+    await click('summary:has-text("Recovered transmissions")');
+    await page.getByText(/Send the other lift/).waitFor();
+    await click('[aria-label=Close]');
     Object.assign(p(), { x: -12, z: 13 });
     world.profile(p()).stock.resin = 1;
     await page.waitForSelector('[data-act=main]:has-text("Cook")');
@@ -847,6 +910,7 @@ async function play(width, height) {
     await page.waitForSelector('.ev-compass:has-text("Red Gorge")');
     await until(() => fishLoaded, 'Blender asset reached the river', 12000);
     await click('[data-act=menu]');
+    await click('[data-act=settings]');
     for (const detail of phone ? ['medium'] : ['medium', 'high', 'ultra']) {
       await page.locator('.ev-settings select').selectOption(detail);
       await sleep(320);
@@ -856,6 +920,7 @@ async function play(width, height) {
     await sleep(500);
     await shot('gorge');
     await click('[data-act=menu]');
+    await click('[data-act=settings]');
     await page.locator('.ev-settings select').selectOption('auto');
     await click('[aria-label="Close"]');
     // Bring one real shared seep within reach. Use the HUD all the way
@@ -1026,6 +1091,7 @@ async function nightTrip({ p, page, click, phone, shot }) {
     world.dinosaurs.schedule = () => {};
     world.dinosaurs.visits.clear();
     await click('[data-act=menu]');
+    await click('[data-act=settings]');
     await page.locator('.ev-settings select').selectOption('cinematic');
     await page.getByLabel('Text attack warnings').uncheck();
     await click('[aria-label="Close"]');
@@ -1538,9 +1604,11 @@ async function playRivals() {
     b = await client('Otis', true);
   try {
     await b.press('[data-act=menu]');
+    await b.press('[data-act=partner]');
     await b.press('[data-act=wave]');
     await until(() => b.p.gesture === 'wave', 'greet miner');
     await a.press('[data-act=menu]');
+    await a.press('[data-act=partner]');
     await a.press('[data-act=sit]');
     await until(() => a.p.gesture === 'sit', 'sit at camp');
     const site = world.snapshot(a.p).plots.find((o) => o.id === a.p.id);
@@ -1559,6 +1627,7 @@ async function playRivals() {
     await until(() => !a.p.duel && !b.p.duel, 'yield');
     const w = world.wilds.find((o) => o.boot);
     world.spawn(w);
+    w.x = -22; // Both rivals are outside the inspector's private clearing.
     w.cooldown = world.t + 30; // Only the rival can interrupt the map check below.
     for (const [who, dx] of [
       [a, -2],

@@ -3,6 +3,72 @@ import { clearLine, distance } from './land.js';
 export const inspector = { id: 'inspector', kind: 'inspector', name: 'County Inspector', x: -2, z: -76 };
 export const burrow = { x: -4.5, z: -78 };
 
+// Only this miner steps out of the shared habitat. A regular hunt, duel or
+// swim keeps its normal risks even when it crosses the end of the rails.
+function inClearing(h, p) {
+  if (h.countyCatch || p.duel || p.swimming || !p.hp) return false;
+  const target = p.hunt || p.target;
+  if (target) return target === p.guardian?.id && distance(p, inspector) <= 26;
+  return distance(p, inspector) <= 14;
+}
+
+const pages = ['notebook', 'dodge', 'catch'];
+
+// Live clients opt into blocking prompts. Legacy clients can never get
+// stuck waiting for a button they cannot display.
+export class CountyLessons {
+  readers = new WeakMap();
+
+  enable(p) {
+    if (!this.readers.has(p)) this.readers.set(p, {});
+  }
+  clearing(h, p) {
+    // An updated client enters the clearing on approach. Older clients
+    // enter on pickup, so existing journals can still hunt along the rails.
+    return (this.readers.has(p) || !!h.notebook) && inClearing(h, p);
+  }
+  page(p) {
+    return this.readers.get(p)?.page;
+  }
+  check(p, h, t) {
+    const reader = this.readers.get(p), w = p.guardian;
+    if (!reader || reader.page || !w || p.safe || !this.clearing(h, p) || !p.partner.hp) return;
+    const page = w.ready ? 'catch' : w.aim ? 'dodge' : !p.hunt && !p.target ? 'notebook' : null;
+    if (!page || pages.indexOf(page) < (h.countyLessons || 0)) return;
+    p.input = null;
+    p.speed = 0;
+    reader.page = page;
+    reader.at = t;
+  }
+  hold(p, t) {
+    const reader = this.readers.get(p);
+    if (!reader?.page) return false;
+    // stepMiner and moveWild own the countdowns. Only absolute deadlines
+    // need shifting while those two private actors sit out the simulation.
+    const dt = t - reader.at, w = p.guardian;
+    const delay = (obj, key) => {
+      if (obj?.[key] > reader.at) obj[key] += dt;
+    };
+    for (const k of Object.keys(p.timers)) delay(p.timers, k);
+    for (const k of ['exposed', 'cooldown', 'at']) delay(w, k);
+    if (w?.aim) w.from += dt;
+    delay(p.partner.swing, 'at');
+    delay(p, 'poison');
+    reader.at = t;
+    return true;
+  }
+  dismiss(p, h, m, t) {
+    if (!this.page(p) || this.page(p) !== m.page) return false;
+    this.hold(p, t);
+    h.countyLessons = m.skip === true ? pages.length : pages.indexOf(m.page) + 1;
+    this.readers.set(p, {});
+    return true;
+  }
+  disconnect(p) {
+    this.readers.delete(p);
+  }
+}
+
 export function countyGuide(h, p) {
   if (p.haul.some((c) => c.county)) return { x: 0, z: 0, label: 'Bank specimen' };
   if (h.countyCatch || h.pin || h.route != null || p.haul.length) return;
@@ -75,6 +141,8 @@ export const caseFiles = [
 export function validCase(h) {
   return (
     (h.notebook === undefined || h.notebook === true) &&
+    (h.countyLessons === undefined || (h.notebook && Number.isInteger(h.countyLessons) &&
+      h.countyLessons >= 1 && h.countyLessons <= pages.length)) &&
     (h.countyCatch === undefined || (h.notebook && ['first', 'extra'].includes(h.countyCatch))) &&
     (h.dossier === undefined || (Number.isInteger(h.dossier) && h.dossier >= 0 && h.dossier <= caseFiles.length)) &&
     (h.followCase === undefined || typeof h.followCase === 'boolean')
@@ -117,6 +185,6 @@ export function caseAction(h, p, m, sky, note) {
   if (distance(p, site) > 5 || !clearLine(p, site, sky.sea)) return false;
   h.dossier = (h.dossier ?? 0) + 1;
   if (!caseSites(h).length) h.followCase = false;
-  note('Inspector’s log updated · ' + caseFiles[h.dossier - 1].name);
+  note('Saved in Log → ' + (h.notebook ? 'Inspector’s notebook' : 'Inspector’s log'));
   return true;
 }
