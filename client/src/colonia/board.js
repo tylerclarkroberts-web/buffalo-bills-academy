@@ -59,13 +59,17 @@ function eventDur(e) {
   return 340;
 }
 
-export function makeTimeline(events) {
+// A rival's go plays slower, with a beat before each action for the camera to get there first.
+const RIVAL_PACE = 2, RIVAL_LEAD = 450;
+
+export function makeTimeline(events, slow = () => false) {
   let at = 0;
   const slots = (events || [])
     .filter((e) => !QUIET.has(e.k))
     .map((e) => {
-      const s = { e, at, dur: eventDur(e) };
-      at += s.dur;
+      const lead = slow(e) ? RIVAL_LEAD : 0;
+      const s = { e, at: at + lead, lead, dur: eventDur(e) * (lead ? RIVAL_PACE : 1) };
+      at += lead + s.dur;
       return s;
     });
   return { slots, end: at };
@@ -748,7 +752,6 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const uColor = playerColor(game, u.owner, seats);
       const uAlt = !!(game.players[u.owner]?.altColor || seats[u.owner]?.altColor);
       const sig = `${u.type}|${ownerTribe}|${u.owner}|${uColor}|${uAlt ? 1 : 0}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isRammer ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
-      const isReady = myTurn && u.owner === me && readyIds.has(u.id);
 
       let entry = unitMap.get(u.id);
       if (!entry || entry.sig !== sig) {
@@ -768,16 +771,13 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           rammer: isRammer,
           warship: isWarship,
           hero: uHero,
-          spent: !isReady,
           solidMat: stageMats.solid,
         });
         grp.userData = { unitId: u.id, tx: u.x, ty: u.y };
         unitGroup.add(grp);
-        const glow = grp.getObjectByName('ready-glow') || null;
-        entry = { sig, group: grp, glow, fadeMat: null };
+        entry = { sig, group: grp, fadeMat: null };
         unitMap.set(u.id, entry);
       }
-      if (entry.glow) entry.glow.visible = isReady;
     }
 
     for (const [id, entry] of unitMap) {
@@ -900,10 +900,12 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           id: u.id,
           type: u.type,
           owner: u.owner,
+          tribe: game.players[u.owner]?.tribe,
           color: playerColor(game, u.owner, seats),
           hp: u.hp,
           maxHp: mHp,
           hurt: u.hp < mHp,
+          ready: !anim && myTurn && u.owner === me && readyIds.has(u.id),
           vet: !!u.vet,
           x: pt.x,
           y: pt.y,
@@ -923,7 +925,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
         const tribe = game.players[g.owner]?.tribe || 'ants';
         const gCol = playerColor(game, g.owner, seats);
         const gAlt = !!(game.players[g.owner]?.altColor || seats[g.owner]?.altColor);
-        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, color: gCol, altColor: gAlt, spent: true, solidMat: stageMats.solid });
+        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, color: gCol, altColor: gAlt, solidMat: stageMats.solid });
         ghostGroup.add(grp);
         entry = { group: grp, fadeMat: null };
         ghostMap.set(g.id, entry);

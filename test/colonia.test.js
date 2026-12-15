@@ -602,7 +602,7 @@ test('homeland ownership, dynamic siege/scout links, War Raft forecast, CPU wate
   const visEnemyShip = fogView.units.find((u) => u.id === enemyWarRaft.id);
   assert.deepEqual(strike(fogView, visMyShip, visEnemyShip), strike(wf, myShip, enemyWarRaft), 'client War Raft forecast matches server');
 
-  // 4. CPU Scout uses a friendly dock to explore fog across water
+  // 4. CPU Scout flies across water toward fog (no dock, no raft)
   const ws = newGame({ seed: 7, tribes: ['ants', 'ironclads'], size: 11 });
   ws.units = [];
   ws.players[0].techs.push('fish', 'raft', 'scout');
@@ -617,7 +617,14 @@ test('homeland ownership, dynamic siege/scout links, War Raft forecast, CPU wate
   ws.tiles[0 * ws.size + 5] = { t: 'water', own: 0, b: 'port' };
   const sc = put(ws, 0, 4, 0, 'scout');
   playTurn(ws, 0);
-  assert.ok(sc.x >= 5 && sc.raft, 'CPU Scout embarks at friendly dock toward fog across water');
+  assert.ok(sc.x >= 5 && !sc.raft, 'CPU Scout flies out over the water toward fog');
+  // fliers cross water like land; a grunt still needs a dock
+  ws.units = []; ws.up = 0; ws.tiles[0 * ws.size + 5] = { t: 'water' };
+  const hop = put(ws, 0, 4, 1, 'hopper'), walker = put(ws, 0, 4, 2);
+  assert.ok(reachable(ws, hop).some((t) => t.x === 6 && t.y === 0), 'a Hopper flies two tiles out over open water');
+  assert.ok(!reachable(ws, walker).some((t) => ws.tiles[t.y * ws.size + t.x].t === 'water'), 'a Grunt cannot step onto water without a dock');
+  apply(ws, 0, { k: 'move', id: hop.id, x: 6, y: 0 });
+  assert.ok(!hop.raft, 'no raft for a flier');
 
   // 5. HTTP /act Bomber did scrubs unseen splash + Barn grantXp receipt & reconcileXp prevent double-pay
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'colonia-fix-'));
@@ -977,10 +984,10 @@ test('4 special colonies: Skater Fleet, Louse Delegation, The Clearing, and Glow
     assert.equal(snEv.pop, 1, 'Snare feeds +1 food');
     s.tiles[cap0.y * s.size + (cap0.x + 2)] = { t: 'forest' };
     s.tiles[cap0.y * s.size + (cap0.x + 3)] = { t: 'forest' };
-    const hop = put(s, 1, cap0.x, cap0.y, 'hopper');
+    const hop = put(s, 1, cap0.x, cap0.y, 'reaper');
     const hopMoves = reachable(s, hop);
     assert.ok(hopMoves.some((m) => m.x === cap0.x + 1 && m.y === cap0.y));
-    assert.ok(!hopMoves.some((m) => m.x === cap0.x + 2 && m.y === cap0.y), 'Snare stops enemy hopper');
+    assert.ok(!hopMoves.some((m) => m.x === cap0.x + 2 && m.y === cap0.y), 'Snare stops enemy reaper');
   }
 });
 

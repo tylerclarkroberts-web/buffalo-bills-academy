@@ -24,10 +24,10 @@ Turn-based bug conquest at `/colonia`: a square map, fog, mounds to take, one go
 | Borer | 6 | 10 | 3 / 1 | 1 | 1 | Quarrying | hits after walking; mounds and walls are no cover from it |
 | Nurse | 4 | 10 | 0 / 1 | 1 | none | Fungus Gardens | cannot fight; heals bugs beside it 3 hp when your turn ends |
 | Spitter | 3 | 10 | 2 / 1 | 1 | 2 | Spit | hits after walking |
-| Hopper | 5 | 10 | 3 / 1 | 3 | 1 | Wings | hits after walking, then walks again; half again against bugs that shoot |
+| Hopper | 5 | 10 | 3 / 1 | 3 | 1 | Wings | flies over water; hits after walking, then walks again; half again against bugs that shoot |
 | Bomber | 8 | 10 | 4 / 0 | 1 | 3 | Blast | walks or shoots, not both; splashes adjacent enemies |
 | Reaper | 8 | 10 | 4 / 1 | 3 | 1 | Frenzy | hits after walking; kills let it strike again |
-| Scout | 3 | 5 | 0 / 1 | 3 | none | Scouting | sees a tile further, cannot fight |
+| Scout | 3 | 5 | 0 / 1 | 3 | none | Scouting | flies over water; sees a tile further, cannot fight |
 | Behemoth | free | 40 | 5 / 4 | 1 | 1 | a level-5 mound | hits after walking |
 
 | Build | Cost | On | Feeds | Needs |
