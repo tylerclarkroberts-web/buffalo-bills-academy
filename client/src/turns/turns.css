@@ -132,6 +132,38 @@ body:has(.bj-arena):not(:has(.tp)) .turns-next {
   }
 }
 
+/* Phone Hold'em tables: the Menu button (portrait) and the Play/Players/Log/You tabs (landscape) sit just under
+   the header on the right, where the prompt used to land and swallow their taps. Move it below them. */
+@media (max-width: 760px) and (orientation: portrait) {
+  body:has(.tp) .turns-next { top: calc(178px + env(safe-area-inset-top, 0px)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body:has(.tp-land) .turns-next { top: auto; bottom: 84px; margin: 0; }
+}
+
+/* Phone header with the Turns pill: Tables, Turns, Prospect, FAM/WORK and the account chip no longer fit,
+   and the account chip was squeezed to nothing and pushed off the right edge. Tighten up and show the
+   account chip as just your face while the Turns pill is there. */
+@media (width < 1100px) {
+  .topbar:has(.turns-pill) { gap: 6px; }
+  .topbar:has(.turns-pill) .tb-right { gap: 6px; }
+  .topbar:has(.turns-pill) .tables-link { font-size: 0; gap: 0; padding: 0 11px; }
+  .topbar:has(.turns-pill) .turns-pill { padding: 0 7px; gap: 4px; }
+  .topbar:has(.turns-pill) .turns-arr { display: none; }
+  .topbar:has(.turns-pill) .games-toggle { padding: 0 7px; gap: 3px; }
+  .topbar:has(.turns-pill) .acct { flex: none; }
+  .topbar:has(.turns-pill) .acct-chip { padding: 0 3px; gap: 0; }
+  .topbar:has(.turns-pill) .acct-chip b { display: none; }
+}
+@media (max-width: 349px) {
+  .topbar:has(.turns-pill) { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .topbar:has(.turns-pill) .tb-right { gap: 4px; }
+  .topbar:has(.turns-pill) .turns-lbl-narrow { display: none; }
+  .topbar:has(.turns-pill) .turns-pill { padding: 0 8px; }
+  .topbar:has(.turns-pill) .games-toggle { padding: 0 6px; gap: 2px; }
+  .topbar:has(.turns-pill) .mode-tog { padding: 0 5px; }
+}
+
 /* v174: lobby "Whose turn" panel: who is holding up how many games. Fixed-height rows in a Paged list: never scrolls.
    Motion is transform/opacity only and switches off under prefers-reduced-motion. */
 .wt { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
