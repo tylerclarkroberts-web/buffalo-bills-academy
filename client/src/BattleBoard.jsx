@@ -28,6 +28,7 @@ function Coverage({ coverage }) {
       <div>
         <p>Every finished bug fight: Barn bouts, wild bugs and other miners down the mine, and the Bug Circuit. Win % leaves out draws. A circuit draw goes to the home corner, so it is a loss.</p>
         <p>Fight-by-fight logging began {coverage?.liveSince ? dayOnly(coverage.liveSince) : 'with this update'}. Older totals come from each bug's own record: Barn bouts and mine fights for bugs still kept (a traded bug took its record with it; graves keep none), and every mine battle against another miner. Circuit fights were never counted before, so they start then.</p>
+        <p>The strongest bug trainer owns the living hatched bug with the highest level, the same level that sets a bug's combat strength. Ties go to more training, then more wins. Eggs and dead bugs do not count.</p>
         <p>Older fights with details: the last 20 Barn bouts and mine battles against miners{coverage?.oldestDetail ? ` since ${dayOnly(coverage.oldestDetail)}` : ''}. Older wild-bug fights have totals only.</p>
       </div>
     </details>
@@ -55,6 +56,7 @@ export function BattleBoard() {
     <div className="screen leaderboard battles" data-test="battle-board">
       <div className="page-head battle-head"><h1 className="display h2">Leader<span className="script neon-pink">board</span></h1><Coverage coverage={d?.coverage} /></div>
       <BoardTabs value="battles" />
+      {d?.bugTrainers?.length ? <BugTrainers trainers={d.bugTrainers} me={d.me} handle={handle} wide={wide} /> : null}
       <div className="seg battle-kinds" role="tablist" aria-label="Kind of fight">
         {[['all', 'All'], ...BATTLE_KINDS].map(([k, label]) => <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''} data-test={`battle-kind-${k}`} onClick={() => setKind(k)}>{label}</button>)}
       </div>
@@ -75,6 +77,32 @@ export function BattleBoard() {
           }} />
       )}
     </div>
+  );
+}
+
+/** The strongest bug trainer: the living hatched bug with the highest level. */
+function BugTrainers({ trainers, me, handle, wide }) {
+  return (
+    <section className="bug-trainers" data-test="bug-trainers">
+      <h2 className="bug-trainers-kicker">Strongest bug trainer</h2>
+      <ol>
+        {trainers.map((t, i) => {
+          const rec = t.bug?.record;
+          const recLine = rec ? `${rec.w}–${rec.l}${rec.d ? `–${rec.d}` : ''}` : '';
+          return <li key={t.id}>
+            <button type="button" className={`brow bug-trainer ${i === 0 ? 'champ' : ''} ${t.id === me ? 'me' : ''}`} data-test={`bug-trainer-${i}`} onClick={() => navigate(t.id === me ? '/profile' : `/players/${t.id}`)}>
+              <span className="rank">{String(i + 1).padStart(2, '0')}</span>
+              <Bust id={t.id} avatar={t.avatar} size={wide ? 44 : 32} still={!wide} />
+              <span className="who-cell">
+                <span className="nm">{handle(t.name)}</span>
+                <span className="brk">{t.bug.name}{t.bug.speciesName && t.bug.speciesName !== t.bug.name ? ` · ${t.bug.speciesName}` : ''}</span>
+              </span>
+              <span className="bug-stat"><span className="bug-lvl">Lv {t.bug.level}</span>{recLine ? <span className="bug-rec">{recLine}</span> : null}</span>
+            </button>
+          </li>;
+        })}
+      </ol>
+    </section>
   );
 }
 

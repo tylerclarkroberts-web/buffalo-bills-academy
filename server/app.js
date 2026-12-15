@@ -21,6 +21,7 @@ import { xpFor } from './engine/creatures.js';
 import { creditGearRefunds } from './gearRefund.js';
 import { BattleLog, BATTLE_TYPES } from './battles.js';
 import { Barn, strongestTrainers } from './barn.js';
+import { backfillMoneyTotals, moneyFrom } from './moneyTotals.js';
 import { Trades } from './trades.js';
 import { Circuit } from './circuit.js';
 import { Shop, SMOKE } from './shop.js';
@@ -238,6 +239,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   watchBlackjack(bj, telemetry);
   bj.prune(); // after watchBlackjack, so telemetry forgets each pruned code too
   telemetry.backfill(service.store.players);
+  backfillMoneyTotals(service.store, telemetry.readLedger());
   mines.onShiftStart = (id, s, fare) => telemetry.shiftStart(id, s, fare);
   mines.onShiftEnd = (id, s, receipt) => telemetry.shiftEnd(id, s, receipt);
   mines.onLegend = (id, kind, data) => telemetry.event('legend-stick', id, { kind, ...data });
@@ -459,7 +461,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.get('/leaderboard', wrap(async (req) => {
     const sort = req.query.sort ?? 'wealth';
     const direction = req.query.direction ?? 'desc';
-    if (!['wealth', 'earnings', 'mining', 'poker', 'blackjack', 'slots', 'investing'].includes(sort) || !['asc', 'desc'].includes(direction)) {
+    if (!['wealth', 'earnings', 'mining', 'poker', 'blackjack', 'slots', 'investing', 'bugs', 'games', 'gifts'].includes(sort) || !['asc', 'desc'].includes(direction)) {
       throw new GameError('Choose a leaderboard category and sort direction.', 400);
     }
     await market.quotes().catch(() => null); // refresh prices (cached 60s)
@@ -471,10 +473,13 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
         const slotLife = slots.doc.players[p.id]?.life;
         const earnings = {
           mining: p.mining?.earned || 0,
-          poker: cents(gamesFor(p.id).filter((g) => g.economy).reduce((sum, g) => sum + g.net, 0)),
-          blackjack: blackjack.net,
+          poker: cents(gamesFor(p.id).filter((g) => g.economy).reduce((sum, g) => sum + g.net, 0) + moneyFrom(p, 'poker')),
+          blackjack: cents(blackjack.net + moneyFrom(p, 'blackjack')),
           slots: cents((slotLife?.won || 0) - (slotLife?.wagered || 0)),
           investing: p.invest?.realized || 0,
+          bugs: moneyFrom(p, 'bugs'),
+          games: moneyFrom(p, 'games'),
+          gifts: moneyFrom(p, 'gifts'),
         };
         earnings.total = cents(Object.values(earnings).reduce((sum, value) => sum + value, 0));
         return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...worth, earnings, blackjackPartial: blackjack.partial, hands: p.stats?.handsPlayed || 0, shifts: p.mining?.shifts || 0, cups: tourney.champs.total(p.id) };
@@ -483,18 +488,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
         const value = (r) => sort === 'wealth' ? r.total : r.earnings[sort === 'earnings' ? 'total' : sort];
         return (direction === 'asc' ? 1 : -1) * (value(a) - value(b)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
       });
-    const bugTrainers = strongestTrainers(barn, {
-      eligible: (p) => typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true),
-    }).map((row) => {
-      const { xp: _xp, ...bug } = row.bug;
-      return { id: row.id, name: row.name, picture: row.picture, avatar: avatars.info(row.player), bug };
-    });
     const elHalo = elhalo ? elhalo.leaderboard(
       Object.values(service.store.players)
         .filter((p) => !p.hidden && typeof p.bankroll === 'number' && (googleOn ? !!(p.google || p.login) : true))
         .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p) })),
     ) : [];
-    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction, bugTrainers, elHalo };
+    return { rows: rows.slice(0, 200), me: req.player?.id || null, googleOnly: googleOn, sort, direction, elHalo };
   }));
 
   // ----- bug battles on the leaderboard (server/battles.js) -----
@@ -503,7 +502,12 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     const rows = Object.values(service.store.players).filter(battleEligible)
       .map((p) => ({ id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...barn.battleLog.statsOf(p.id) }))
       .filter((r) => r.total.n > 0);
-    return { rows, me: req.player?.id || null, types: BATTLE_TYPES, coverage: barn.battleLog.coverage() };
+    // the strongest bug trainer: whoever owns the living hatched bug with the highest level (XP stays private)
+    const bugTrainers = strongestTrainers(barn, { eligible: battleEligible }).map((row) => {
+      const { xp: _xp, ...bug } = row.bug;
+      return { id: row.id, name: row.name, picture: row.picture, avatar: avatars.info(row.player), bug };
+    });
+    return { rows, me: req.player?.id || null, types: BATTLE_TYPES, coverage: barn.battleLog.coverage(), bugTrainers };
   }));
   // A player's fights in detail: what signed-in players can already see of a bug's record and recent fights, pot included.
   api.get('/battles/:id', needPlayer, wrap((req) => {

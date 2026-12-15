@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
+import { backfillMoneyTotals } from '../server/moneyTotals.js';
 
 async function boot(t, env = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'academy-leaderboard-'));
@@ -24,7 +25,7 @@ async function boot(t, env = {}) {
   return { service, get, player };
 }
 
-test('leaderboard reports source profits without counting principal, practice, gifts or private details', async t => {
+test('leaderboard reports source profits without counting principal, practice or private details', async t => {
   const { service, get, player } = await boot(t);
   const miner = player('Acid Accountant'); const rich = player('Gift Recipient');
   miner.record.mining.earned = 200.25;
@@ -43,7 +44,7 @@ test('leaderboard reports source profits without counting principal, practice, g
   const { status, body } = await get('?sort=earnings', miner.token);
   assert.equal(status, 200); assert.equal(body.me, miner.id);
   assert.equal(body.rows[0].id, miner.id);
-  assert.deepEqual(body.rows[0].earnings, { mining: 200.25, poker: 25, blackjack: 60, slots: -19.50, investing: -12.50, total: 253.25 });
+  assert.deepEqual(body.rows[0].earnings, { mining: 200.25, poker: 25, blackjack: 60, slots: -19.50, investing: -12.50, bugs: 0, games: 0, gifts: 0, total: 253.25 });
   assert.equal(body.rows[0].blackjackPartial, false);
   assert.equal((await get()).body.rows[0].id, rich.id, 'wealth remains the default ranking');
   const serialized = JSON.stringify(body);
@@ -72,7 +73,7 @@ test('each ranking orders losses, zero and gains in both directions with stable 
   a.record.invest.realized = -15; b.record.invest.realized = 10;
   service.slots.doc.players[a.id] = { life: { won: 2, wagered: 20 } };
   service.slots.doc.players[b.id] = { life: { won: 100, wagered: 20 } };
-  for (const sort of ['wealth', 'earnings', 'mining', 'poker', 'blackjack', 'slots', 'investing']) {
+  for (const sort of ['wealth', 'earnings', 'mining', 'poker', 'blackjack', 'slots', 'investing', 'bugs', 'games', 'gifts']) {
     for (const direction of ['asc', 'desc']) {
       const { status, body } = await get(`?sort=${sort}&direction=${direction}`);
       assert.equal(status, 200); assert.equal(body.sort, sort); assert.equal(body.direction, direction);
@@ -102,7 +103,7 @@ test('source ranking happens before the 200-player limit and handles older playe
   const mines = (await get('?sort=mining')).body;
   assert.equal(mines.rows.length, 200); assert.equal(mines.rows[0].id, 'p0');
   assert.ok(!mines.rows.some(r => r.id === 'hidden'));
-  assert.deepEqual(mines.rows[1].earnings, { mining: 0, poker: 0, blackjack: 0, slots: 0, investing: 0, total: 0 });
+  assert.deepEqual(mines.rows[1].earnings, { mining: 0, poker: 0, blackjack: 0, slots: 0, investing: 0, bugs: 0, games: 0, gifts: 0, total: 0 });
   assert.ok(!service.slots.doc.players.p1, 'reading standings does not create a slots session');
 });
 
@@ -115,4 +116,32 @@ test('empty boards and the existing signed-in-only visibility rule are preserved
   const board = (await signedIn.get('?sort=earnings')).body;
   assert.equal(board.googleOnly, true);
   assert.deepEqual(board.rows.map(r => r.id), [member.id]);
+});
+
+test('bug fights, other games, gifts and Guntrad count; shop spending does not', async t => {
+  const { service, get, player } = await boot(t);
+  const p = player('Faun Friend').record;
+  const pay = (amount, type) => service.accounts.change(p, amount, type, type);
+  pay(-50, 'barn-stake'); pay(100, 'barn-win'); pay(40, 'barn-bounty'); pay(-30, 'pvp');
+  pay(25, 'elhalo'); pay(-10, 'party-bet'); pay(500, 'fawn'); pay(-2, 'guntrad'); pay(-5, 'bj-tip');
+  pay(-80, 'shop'); pay(-20, 'barn-gym');
+  const row = (await get('?sort=bugs')).body.rows.find(r => r.id === p.id);
+  assert.deepEqual(row.earnings, { mining: 0, poker: -2, blackjack: -5, slots: 0, investing: 0, bugs: 60, games: 15, gifts: 500, total: 568 });
+});
+
+test('the lifetime totals are rebuilt once from the ledger and the surviving txns', () => {
+  const players = { a: { id: 'a', txns: [{ t: 2, type: 'fawn', amount: 5, balance: 1005, note: 'box' }] }, b: { id: 'b', txns: [] } };
+  const docs = {};
+  const store = { players, savePlayers() {}, loadDoc: (k, d) => (docs[k] ||= d), saveDoc: (k, v) => { docs[k] = v; } };
+  const ledger = [
+    { t: 1, p: 'a', type: 'barn-win', amt: 30, bal: 1000, note: 'pot' },
+    { t: 2, p: 'a', type: 'fawn', amt: 5, bal: 1005, note: 'box' }, // the same entry as the txn: counted once
+    { t: 3, p: 'gone', type: 'fawn', amt: 9, bal: 9, note: 'deleted player' },
+  ];
+  assert.equal(backfillMoneyTotals(store, ledger), true);
+  assert.deepEqual(players.a.moneyBy, { 'barn-win': 30, fawn: 5 });
+  assert.deepEqual(players.b.moneyBy, {});
+  players.a.moneyBy.fawn = 99;
+  assert.equal(backfillMoneyTotals(store, ledger), false, 'runs once');
+  assert.equal(players.a.moneyBy.fawn, 99);
 });
