@@ -1,4 +1,5 @@
 import { TurnAlertsCard } from './NotifyCard.jsx';
+import { TrophyCase, CupBadge } from './TourneyPrize.jsx';
 import { voiceOn, setVoiceOn } from './table/Smoke.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, useSession, rename, signOut, changePassword, changeUsername, linkGoogleUrl, refreshSession } from './api.js';
@@ -104,6 +105,7 @@ export function Profile({ id }) {
           {p.rolyPolyex && <p className="pf-watch" data-test="pf-roly">Wears the Roly Polyex{p.rolyPolyex.since ? ` · since ${new Date(p.rolyPolyex.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.grandCicada && <p className="pf-watch pf-cicada" data-test="pf-cicada">Wears the Grand Cicada{p.grandCicada.since ? ` · since ${new Date(p.grandCicada.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
           {p.casiRoach && <p className="pf-watch pf-roach" data-test="pf-roach">Wears the Casi-roach{p.casiRoach.since ? ` · since ${new Date(p.casiRoach.since).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}</p>}
+          {p.tourney?.total > 0 && <TrophyCase data={p.tourney} size={26} />}
           <p className="small ok" role="status">{renameStatus}</p>
           {self && p.email && <p className="small muted hide-s">{p.email}</p>}
         </div>
@@ -247,7 +249,7 @@ function MoneyBoard() {
             return <button className={`brow ${r.id === d.me ? 'me' : ''}`} onClick={() => navigate(r.id === d.me ? '/profile' : `/players/${r.id}`)}>
               <span className="rank">{String(i + 1).padStart(2, '0')}</span>
               <Bust id={r.id} avatar={r.avatar} size={wide ? 44 : 32} still={!wide} />
-              <span className="who-cell"><span className="nm">{handle(r.name)}</span><span className="brk">{sort === 'wealth' ? `${money(r.bankroll)} cash · ${money(r.holdings)} coins${r.chips ? ` · ${money(r.chips)} chips` : ''}` : `${money(r.total)} net worth`}</span></span>
+              <span className="who-cell"><span className="nm">{handle(r.name)}<CupBadge n={r.cups} /></span><span className="brk">{sort === 'wealth' ? `${money(r.bankroll)} cash · ${money(r.holdings)} coins${r.chips ? ` · ${money(r.chips)} chips` : ''}` : `${money(r.total)} net worth`}</span></span>
               <span className={`worth ${sort === 'wealth' ? '' : cls(value)}`}>{money(value, { sign: sort !== 'wealth' })}</span>
               {sources && <span className="board-sources">{EARNING_SOURCES.map(([key, label]) => <span key={key}><span>{label}</span><b className={cls(r.earnings[key])}>{money(r.earnings[key], { sign: true })}</b></span>)}</span>}
             </button>;
