@@ -341,11 +341,52 @@ function gunModel(id, at, len, wide, colors) {
   return g;
 }
 
+// Enamel, brushed grain and a cool reflection along glancing edges. Keep the grain
+// in object space so it stays painted on through every pose. Only the close-up
+// view pays for this finish, and all the moving pieces share a single shader.
+function enamel(shader, shield) {
+  shader.uniforms.shieldPulse = shield;
+  const varying = 'varying vec3 vPaint;\n';
+  shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    vPaint = position;
+  `);
+  shader.fragmentShader = 'uniform vec2 shieldPulse;\n' + varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    vec3 p = fract(floor(vPaint * vec3(1300., 1300., 255.)) * .1031);
+    p += dot(p, p.yzx + 33.33);
+    float grain = fract((p.x + p.y) * p.z) - .5;
+    float edge = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+    vec3 sky = mix(vec3(.07,.035,.025), vec3(.31,.60,.85), smoothstep(-.3,.65,normal.y));
+    outgoingLight *= (.58 + .42 * vColor.rgb) * (1. + grain * .18);
+    outgoingLight += sky * edge * edge * .66;
+    if (vColor.r < .04 && min(vColor.g, vColor.b) > .48) outgoingLight += vec3(.04,.8,1.);
+    // Shield contact catches the edges. A full recharge sends one line of
+    // light away from the visor, continuous across the hands and the casing.
+    float sweep = 1. - smoothstep(.0, .075, abs(vViewPosition.z - shieldPulse.y));
+    outgoingLight += vec3(.04,.74,.9) * (shieldPulse.x * edge * edge + sweep * (.16 + edge*.42));
+    #include <opaque_fragment>
+  `);
+}
+
+// Fold the optional Blender ornament into the existing body draw. World copies
+// stay light, and the original view is intact if the library arrives late.
+export function fitSunCrest(vm, sol) {
+  const body = vm.rifle.children[0], crest = sol.near.toNonIndexed();
+  const { color } = crest.attributes;
+  const paint = new Float32Array(color.count * 3);
+  for (let i = 0; i < paint.length; i++) paint[i] = color.array[i] / 255;
+  crest.setAttribute('color', new THREE.BufferAttribute(paint, 3));
+  const original = body.geometry;
+  body.geometry = mergeGeometries([original, crest]);
+  original.dispose();
+  crest.dispose();
+}
+
 // First-person weapons, built pointing down -Z, sitting lower right of the camera. Seven take their shape from open
 // models (above); the two alien guns, the machete, launcher, hammer and jeep gun are sculptural canyon hardware.
 // Each weapon group keeps `children[0]` as its pure main body mesh, with articulated moving sub-parts and sculpted
 // gauntlets attached as child nodes in `out.parts[id]`.
-export function makeViewModels() {
+export function makeViewModels({ display = false } = {}) {
   const sand = [0.82, 0.68, 0.48], dark = [0.22, 0.2, 0.22], teal = [0.1, 0.68, 0.66], gold = [1, 0.78, 0.25], glove = [0.52, 0.28, 0.18], palm = [0.36, 0.2, 0.13];
   const steel = [0.62, 0.64, 0.7], violet = [0.48, 0.22, 0.82], lime = [0.55, 1, 0.35], pink = [1, 0.35, 0.75], olive = [0.4, 0.42, 0.25], red = [0.85, 0.15, 0.2], wood = [0.5, 0.3, 0.16], iron = [0.11, 0.11, 0.13];
   const cyl = (r0, r1, h, seg, x, y, z, c, rot = 'x') => { const g = new THREE.CylinderGeometry(r1, r0, h, Math.max(seg, 12)); if (rot === 'x') g.rotateX(Math.PI / 2); else if (rot === 'z') g.rotateZ(Math.PI / 2); return painted(g.translate(x, y, z), c); };
@@ -355,6 +396,8 @@ export function makeViewModels() {
   const ring = (r, t, x, y, z, c) => painted(new THREE.TorusGeometry(r, t, 8, 20).translate(x, y, z), c);
 
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 68, specular: 0x766c62 });
+  const shield = { value: new THREE.Vector2(0, -1) };
+  if (!display) m.onBeforeCompile = shader => enamel(shader, shield);
   const glowMat = (color, opacity = 0.95) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, fog: false });
   const shellGeom = (scale = 1) => mergeGeometries([
     cyl(0.015 * scale, 0.015 * scale, 0.056 * scale, 10, 0, 0, 0, red),
@@ -375,8 +418,10 @@ export function makeViewModels() {
   };
 
   // Sculpted armored gauntlet + serape cuff forearm (`side = 1` right trigger hand, `-1` left support/reload hand).
-  const makeGauntlet = (side = 1) => {
-    const s = side >= 0 ? 1 : -1;
+  // Across all poses only the two mirrored gloves need vertex buffers.
+  const gauntlets = new Map();
+  const makeGauntlet = s => {
+    if (gauntlets.has(s)) return new THREE.Mesh(gauntlets.get(s), m);
     const gs = [
       B(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
       B(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
@@ -389,7 +434,9 @@ export function makeViewModels() {
       B(0.102, 0.078, 0.038, s * 0.012, -0.006, 0.224, SERAPE[3]),                // serape band 2
       B(0.094, 0.068, 0.14, s * 0.015, -0.01, 0.305, dark),                       // sleeve extension
     ];
-    return new THREE.Mesh(mergeGeometries(gs), m);
+    const geometry = mergeGeometries(gs);
+    gauntlets.set(s, geometry);
+    return new THREE.Mesh(geometry, m);
   };
   const handPart = (side, [x, y, z], rot = [0, 0, 0], hidden = false) => {
     const g = groupPart([x, y, z], rot, { isHand: true });
@@ -502,7 +549,7 @@ export function makeViewModels() {
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.22, -0.25, -0.3, 0.6], torreta: [0, -0.22, -0.5, 0.7] };
 
-  const out = { flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
+  const out = { shield, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
   // Build articulated sub-parts & gauntlets for every weapon
   const addPart = (id, name, node) => { out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
@@ -528,6 +575,11 @@ export function makeViewModels() {
     B(0.072, 0.044, 0.34, 0, 0, 0, [0.84, 0.86, 0.9]),
     B(0.02, 0.022, 0.032, -0.018, 0.026, 0.135, gold), B(0.02, 0.022, 0.032, 0.018, 0.026, 0.135, gold),
     B(0.018, 0.02, 0.026, 0, 0.025, -0.145, [0.3, 0.95, 0.9]),
+    // Cloisonné and a line of turquoise inlay on the white enamel.
+    B(.045, .005, .246, 0, .021, .002, iron),
+    B(.008, .006, .229, 0, .022, .002, [.01, .85, 1]),
+    ...[-1, 1].flatMap(s => [B(.004, .004, .231, s*.017, .023, .002, gold),
+      ...Array.from({ length: 5 }, (_, i) => B(.007, .029, .009, s*.035, 0, .045+i*.018, iron, -.4))]),
   ], [0, 0.036, 0.01]));
   addPart('pistol', 'mag', meshPart([B(0.046, 0.14, 0.064, 0, 0, 0, dark, 0.25), B(0.056, 0.022, 0.072, 0, -0.065, 0.018, gold, 0.25)], [0, -0.11, 0.165]));
 
@@ -569,8 +621,15 @@ export function makeViewModels() {
   addPart('agujas', 'cell', meshPart([cyl(0.03, 0.03, 0.14, 12, 0, 0, 0, [0.22, 0.1, 0.32]), cyl(0.022, 0.022, 0.12, 10, 0, 0, 0, pink)], [0, -0.06, -0.08]));
   const needleCluster = groupPart([0, 0.052, -0.02]);
   const needleMeshes = [];
-  const needleMat = glowMat(0xff52c8);
+  const needleMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   const needleGeo = new THREE.ConeGeometry(0.013, 0.125, 5); needleGeo.translate(0, 0.062, 0);
+  // Bright crystalline tips over deep pink facets on the crown.
+  const crystal = needleGeo.attributes.position, candy = new Float32Array(crystal.count * 3);
+  for (let i = 0; i < crystal.count; i++) {
+    const k = crystal.getY(i) / .125, face = crystal.getX(i) / .013;
+    candy.set([1, .025 + .89*k, .38 + .2*face + .52*k], 3*i);
+  }
+  needleGeo.setAttribute('color', new THREE.BufferAttribute(candy, 3));
   for (let i = 0; i < 8; i++) {
     const row = Math.floor(i / 4), col = i % 4, sd = row ? 1 : -1;
     const nd = new THREE.Mesh(needleGeo, needleMat);
@@ -683,7 +742,7 @@ export function makeViewModels() {
 // one gun as a world object (on the truck, ground, or in third-person hands): hands & transient reload props stripped
 let displayKit = null; // built once; displays share its geometry (never dispose a display's geometry)
 function cloneCleanGun(id) {
-  if (!displayKit) displayKit = makeViewModels();
+  if (!displayKit) displayKit = makeViewModels({ display: true });
   const src = displayKit.guns[id] || displayKit.guns.rifle, g = src.clone(true);
   const drop = [];
   g.traverse((c) => { if (c.userData?.isHand || c.userData?.reloadOnly) drop.push(c); });

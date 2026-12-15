@@ -137,13 +137,66 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     // tiled floor inside
     box(b.x0 + 0.4, b.x1 - 0.4, y - 0.02, y + 0.03, b.z0 + 0.4, b.z1 - 0.4, indoors(b.id === 'mansion' ? [0.92, 0.9, 0.86] : b.id === 'michoacana' ? MWHITE : C.tile));
     if (b.id === 'mision') {
+      // A glazed cupola, ochre cornices and a hanging bell. The stair and all
+      // four belfry openings retain the map's clearances.
+      const clay = [.68,.23,.094], lapis = [.035,.22,.42], sun = [1,.62,.105], lime = [1,.87,.61];
       const cx = (TOWER.x0 + TOWER.x1) / 2, cz = (TOWER.z0 + TOWER.z1) / 2;
-      cyl(cx, cz, 2.2, 0.25, y + 9.05, y + 10.65, WALL.mision, 4);                                  // belfry pyramid spire
-      box(cx - 0.08, cx + 0.08, y + 10.65, y + 11.85, cz - 0.08, cz + 0.08, C.dark);                 // iron cross
-      box(cx - 0.45, cx + 0.45, y + 11.2, y + 11.36, cz - 0.08, cz + 0.08, C.dark);
-      box(cx - 1.2, cx + 1.2, y + 8.38, y + 8.54, cz - 0.12, cz + 0.12, C.wood);                     // timber bell yoke
-      cyl(cx, cz, 0.62, 0.34, y + 7.55, y + 8.42, [0.8, 0.58, 0.2], 10);                             // big bronze bell overhead
-      cyl(-10.2, -24, 0.5, 0.5, y + 5.4, y + 5.5, [0.35, 0.6, 0.85], 12);
+      for (const [h, w, c] of [[5.48, 2.28, clay], [5.62, 2.34, lime], [8.66, 2.47, clay], [8.82, 2.52, lime]]) {
+        box(cx-w, cx+w, y+h, y+h+.13, cz-w, cz+w, c);
+      }
+      for (const x of [cx-1.93, cx+1.93]) for (const z of [cz-1.93, cz+1.93]) {
+        for (const h of [6.6, 8.35]) box(x-.34, x+.34, y+h, y+h+.19, z-.34, z+.34, clay);
+        cyl(x, z, .24, .14, y+9.05, y+9.55, lime, 8);
+        cyl(x, z, .16, .02, y+9.55, y+9.92, sun, 8);
+      }
+      cyl(cx, cz, 2.03, 2.03, y+9.05, y+9.32, lapis, 16);
+      cyl(cx, cz, 2.08, 2.02, y+9.32, y+9.46, sun, 16);
+      for (let i = 0; i < 16; i++) {
+        const dome = new THREE.SphereGeometry(1, 3, 6, i*Math.PI/8, Math.PI/8, 0, Math.PI/2);
+        dome.scale(2, 1.79, 2).translate(cx, y+9.46, cz);
+        parts.push(paint(dome, i%2 ? [.015,.455,.49] : lapis));
+      }
+      cyl(cx, cz, .42, .24, y+11.16, y+11.48, sun);
+      box(cx-.085, cx+.085, y+11.48, y+12.65, cz-.085, cz+.085, C.dark);
+      box(cx-.43, cx+.43, y+12.02, y+12.18, cz-.085, cz+.085, C.dark);
+      const bellX = cx + .48;
+      box(bellX-.12, bellX+.12, y+8.35, y+8.6, cz-1.73, cz+1.73, C.wood);
+      cyl(bellX, cz, .59, .4, y+7.52, y+8.39, [.85,.39,.055], 12);
+      cyl(bellX, cz, .81, .59, y+7.31, y+7.53, sun, 12);
+      cyl(bellX, cz, .49, .47, y+8, y+8.08, sun, 12);
+      cyl(bellX, cz, .13, .15, y+7.1, y+7.33, C.dark);
+      // Rose window and stepped coping on the existing gable.
+      for (const q of MAP.boxes.filter(q => q.b === b.id && q.k === 'gable')) {
+        box(q.x0-.03, q.x1+.09, q.y1-.1, q.y1+.035, q.z0-.065, q.z1+.065, clay);
+      }
+      const door = OPENINGS.find(o => o.b === b.id && o.door);
+      const face = (g, x, h, col) => parts.push(paint(g.rotateY(Math.PI/2).translate(b.x1+x, h, door.z), col));
+      face(new THREE.CircleGeometry(.62, 16), .205, y+5.83, lapis);
+      face(new THREE.RingGeometry(.58,.68,16), .211, y+5.83, lime);
+      face(new THREE.CircleGeometry(.188, 12), .215, y+5.83, sun);
+      for (let i = 0; i < 8; i++) {
+        const petal = new THREE.CircleGeometry(1, 8).scale(.167,.074,1).translate(.37,0,0);
+        face(petal.rotateZ(i*Math.PI/4), .218, y+5.83, i%2 ? sun : [.14,.86,.81]);
+      }
+      // Painted fanlight, radial stonework and fluted jambs above the walkable door.
+      const spring = door.y1+.15;
+      face(new THREE.CircleGeometry(1.08, 20, 0, Math.PI), .075, spring, lapis);
+      for (let i = 0; i < 13; i++) {
+        const a = i*Math.PI/13;
+        face(new THREE.RingGeometry(1.04, i===6 ? 1.46 : 1.32, 2, 1, a, Math.PI/13-.01), .16, spring, i%2 ? lime : clay);
+        face(new THREE.RingGeometry(.21, 1.06, 1, 1, a, .025), .13, spring, sun);
+      }
+      face(new THREE.CircleGeometry(.29, 12, 0, Math.PI), .14, spring, sun);
+      for (const s of [-1, 1]) {
+        for (const u of [1.19, 6.62]) {
+          const z = door.z + s*u;
+          box(b.x1-.04, b.x1+.14, y, u<2 ? spring : y+b.h, z-.17, z+.17, clay);
+          box(b.x1+.13, b.x1+.18, y+.43, u<2 ? spring : y+b.h, z-.108, z+.108, lime);
+          for (const h of [y+.12, u<2 ? spring-.14 : y+b.h-.35]) {
+            box(b.x1, b.x1+.235, h, h+.14, z-.23, z+.23, lime);
+          }
+        }
+      }
       for (let z = -29; z <= -20; z += 1.6) { box(-17.5, -16.1, y, y + 0.45, z, z + 0.5, C.wood); box(-13.9, -12.5, y, y + 0.45, z, z + 0.5, C.wood); }
       box(-19.3, -18.3, y, y + 1.0, -25.5, -22.5, [0.95, 0.9, 0.8]); box(-19.3, -18.3, y + 1.0, y + 1.05, -25.5, -22.5, [0.85, 0.2, 0.3]);
       for (let i = 0; i < 5; i++) cyl(-18.8, -25.2 + i * 0.6, 0.04, 0.04, y + 1.05, y + 1.3, [1, 0.95, 0.85], 4);
@@ -151,9 +204,40 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     if (b.id === 'michoacana') {
       // pink-and-white checker floor
       for (let x = b.x0 + 0.5, i = 0; x < b.x1 - 0.5; x += 1, i++) for (let z = b.z0 + 0.5, j = 0; z < b.z1 - 0.5; z += 1, j++) if ((i + j) % 2) box(x, x + 1, y + 0.03, y + 0.04, z, z + 1, indoors([1, 0.72, 0.84]));
-      // striped awning over the storefront, sloping out toward the creek
-      for (let z = b.z0 + 0.2, k = 0; z < b.z1 - 0.2; z += 0.62, k++) { const g = new THREE.BoxGeometry(1.25, 0.06, 0.62); g.rotateZ(-0.32); g.translate(b.x0 - 0.55, y + 2.3, z + 0.31); parts.push(paint(g, k % 2 ? MWHITE : [0.93, 0.22, 0.52])); }
-      for (let z = b.z0 + 0.2, k = 0; z < b.z1 - 0.2; z += 0.62, k++) cyl(b.x0 - 1.12, z + 0.31, 0.16, 0.16, y + 1.94, y + 2.06, k % 2 ? MWHITE : [0.93, 0.22, 0.52], 6); // scallops
+      // Lower the loose edge toward the street. A half-disc finishes each
+      // stripe in the same batch, leaving the actual door at full height.
+      const berry = [.91,.044,.27], mint = [.04,.62,.56], wafer = [.98,.52,.18];
+      const mid = (b.z0+b.z1)/2, stripe = (b.z1-b.z0)/17;
+      for (let k = 0; k < 17; k++) {
+        const z = b.z0+(k+.5)*stripe, col = k%2 ? MWHITE : berry;
+        const cloth = new THREE.BoxGeometry(1.26,.055,stripe).rotateZ(.29);
+        parts.push(paint(cloth.translate(b.x0-.55,y+2.44,z), col));
+        const edge = new THREE.CircleGeometry(stripe/2, 10, Math.PI, Math.PI).rotateY(-Math.PI/2);
+        parts.push(paint(edge.translate(b.x0-1.15,y+2.27,z), col));
+      }
+      for (const s of [-1,1]) {
+        const z = mid + s*4.78;
+        box(b.x0-.1, b.x0+.05, y, y+4.25, z-.15, z+.15, berry);
+        box(b.x0-.14, b.x0-.09, y+.2, y+4.22, z-.063, z+.063, MWHITE);
+        for (let i = 0; i < 4; i++) {
+          const spot = new THREE.CircleGeometry(.104,8).rotateY(-Math.PI/2);
+          parts.push(paint(spot.translate(b.x0-.052, y+2.86+i*.33, mid+s*4.15), i%2 ? mint : berry));
+        }
+      }
+      box(b.x0-.34, b.x0+.34, y+4.45, y+4.59, b.z0-.32, b.z1+.32, berry);
+      // Three scoops over the sign. The cherry gets its own stem.
+      const coneX = b.x0+.09, base = y+4.56;
+      cyl(coneX, mid, .22, .71, base, base+1.25, wafer, 12);
+      for (let i = 0; i < 4; i++) {
+        const r = .35 + .11*i, h = base+.29+i*.28;
+        cyl(coneX, mid, r, r+.023, h, h+.07, [.68,.235,.057], 12);
+      }
+      for (const [u,h,r,col] of [[-.39,1.48,.605,mint],[.39,1.56,.65,MPINK],[0,2.26,.63,MWHITE],[.09,2.92,.195,berry]]) {
+        const scoop = new THREE.SphereGeometry(r, 12, 7);
+        parts.push(paint(scoop.translate(coneX,base+h,mid+u), col));
+      }
+      const stem = new THREE.CylinderGeometry(.026,.042,.44,5).rotateX(.46);
+      parts.push(paint(stem.translate(coneX,base+3.19,mid+.21), C.wood));
       // a counter with a register by the door, and café tables out front with little umbrellas
       box(b.x0 + 2.2, b.x0 + 4.4, y, y + 1.0, b.z0 + 0.5, b.z0 + 1.0, MWHITE); box(b.x0 + 2.2, b.x0 + 4.4, y + 1.0, y + 1.06, b.z0 + 0.45, b.z0 + 1.05, [0.93, 0.22, 0.52]);
       box(b.x0 + 3.0, b.x0 + 3.5, y + 1.06, y + 1.36, b.z0 + 0.55, b.z0 + 0.9, [0.3, 0.3, 0.32]);
@@ -181,7 +265,42 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
     if (b.id === 'mansion') {
       const F = y + b.floor;
-      for (const z of [23, 25.6, 30.4, 33]) cyl(-7.4, z, 0.22, 0.2, y, F - 0.18, [1, 1, 1], 8);      // porch columns holding up the balcony
+      const teal = [.025,.31,.34], ochre = [.93,.49,.13];
+      const porch = b.x1+.6;
+      for (const z of [23, 25.6, 30.4, 33]) {
+        cyl(porch, z, .2, .158, y, F-.18, MWHITE, 10);
+        for (const h of [y+.12, F-.58]) {
+          cyl(porch, z, .256, .256, h, h+.08, teal);
+          cyl(porch, z, .24, .24, h+.08, h+.14, ochre);
+        }
+        box(porch-.31, porch+.31, F-.44, F-.18, z-.31, z+.31, MWHITE);
+      }
+      // The balcony keeps its clear deck. Jacaranda window boxes hang
+      // outside the rail and the carved trim stays above the windows.
+      const rail = MAP.boxes.find(q => q.b === b.id && q.k === 'rail' && q.z1-q.z0 > 6);
+      if (rail) {
+        box(rail.x1, rail.x1+.055, rail.y0-.14, rail.y0+.02, rail.z0, rail.z1, teal);
+        for (const z of [24.4,31]) {
+          const x = rail.x1+.17, h = rail.y0+.42;
+          box(x-.19, x+.19, h-.34, h, z-.91, z+.91, C.tile);
+          box(x-.21, x+.21, h-.09, h+.04, z-.95, z+.95, ochre);
+          for (let i = -3; i <= 3; i++) {
+            const crown = new THREE.IcosahedronGeometry(.236,0);
+            parts.push(paint(crown.translate(x, h+.09, z+i*.245), [.052,.34,.124]));
+            const flower = new THREE.IcosahedronGeometry(.132,0);
+            parts.push(paint(flower.translate(x+.12, h+.24, z+i*.245), i%2 ? [.55,.085,.73] : [.98,.062,.26]));
+          }
+        }
+      }
+      for (const z of [b.z0+.2,b.z1-.2]) {
+        box(b.x1-.03,b.x1+.11,y,y+b.h,z-.18,z+.18,MWHITE);
+        for (let i=0; i<10; i++) box(b.x1+.105,b.x1+.14,y+.1+i*.58,y+.52+i*.58,z-.12,z+.12,teal);
+      }
+      box(b.x1,b.x1+.13,y+b.h-.22,y+b.h-.05,b.z0,b.z1,teal);
+      for (let i = 0; i < 23; i++) {
+        const z = b.z0+.5+.5*i;
+        box(b.x1+.042,b.x1+.24,y+b.h-.145,y+b.h,z-.064,z+.064,MWHITE);
+      }
       // a white band round the house where the upper floor is (the balcony carries it across the front)
       box(-21.1, -7.95, F - 0.17, F - 0.01, 21.9, 22.05, [1, 1, 1]); box(-21.1, -7.95, F - 0.17, F - 0.01, 33.95, 34.1, [1, 1, 1]); box(-21.1, -20.95, F - 0.17, F - 0.01, 22.05, 33.95, [1, 1, 1]);
       cyl(-14.5, 28, 0.7, 0.45, F - 0.62, F - 0.47, [1, 0.85, 0.3], 8); cyl(-14.5, 28, 0.03, 0.03, F - 0.47, F - 0.18, C.dark, 4); // chandelier, under the upper floor
@@ -634,7 +753,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const t = performance.now() / 1000;
     sky.tick(t, camera); creek.tick(t); blobs.tick(night.k);
   };
-  return { water, picado, stations, night, shop, bufadora, shade, bellRing, nopales };
+  return { water, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
@@ -812,7 +931,56 @@ function buildBufadora(scene) {
   };
 }
 
-/// ---- the sky: a dome that warms toward the sun, a paper-cut sun with rays, flat-bottomed clouds drifting, and two
+// A gas giant over the west rim. A single sky quad carries the marbled
+// cloud belts, atmosphere and both halves of the tilted rings. No sky texture
+// download, light source or full-screen pass.
+function ringedPlanet() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { dusk: { value: 0 } }, transparent: true, depthWrite: false,
+    vertexShader: `
+      varying vec2 p;
+      void main() {
+        p = position.xy / 64.;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      uniform float dusk;
+      void main() {
+        vec2 q = mat2(.96, -.28, .28, .96) * p;
+        float r = length(q);
+        float rings = length(q * vec2(1., 4.8));
+        float disk = 1. - smoothstep(.994, 1., r);
+        float rim = max(0., 1. - abs(r-1.) * 7.);
+        float z = sqrt(max(0., 1. - r*r));
+        float latitude = q.y + .19*z + .021*sin(q.x*10.+q.y*6.) + .006*cos(q.x*23.-q.y*9.);
+        float belt = .48 + .22*sin(23.*latitude) + .12*sin(54.*latitude) + .066*cos(123.*latitude);
+        float sun = smoothstep(-.3, .85, dot(vec3(q,z), vec3(-.89,.45,-.12)));
+        vec3 sea = mix(vec3(.026,.096,.25), vec3(.081,.51,.62), belt);
+        vec3 color = mix(vec3(.017,.022,.09), sea, sun);
+        color += vec3(.43,.78,.99) * (rim*rim*.65 + sun*.31);
+        float alpha = max(disk * (.72+.28*dusk), .52*rim*rim);
+        // The near half of the rings passes in front of the atmosphere.
+        if (rings > 1.21 && rings < 2.09 && (q.y < 0. || r > 1.)) {
+          float gap = smoothstep(.01,.037,abs(rings-1.72));
+          float band = smoothstep(1.21,1.53,rings)*(1.-smoothstep(1.82,2.09,rings));
+          float dust = (.56+.18*sin(73.*rings)+.1*cos(121.*rings))*gap*band;
+          dust += .45*(1.-smoothstep(.0,.018,abs(rings-1.96)));
+          color = mix(color, vec3(1.,.8,.54), dust);
+          alpha = max(alpha, dust);
+        }
+        gl_FragColor = vec4(color * (1. - dusk*.55), alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const planet = new THREE.Mesh(new THREE.PlaneGeometry(272, 152), mat);
+  planet.position.set(-.85,.55,-.18).setLength(258);
+  planet.lookAt(0, 0, 0);
+  planet.renderOrder = .5;
+  return planet;
+}
+
+// ---- the sky: a dome that warms toward the sun, a paper-cut sun with rays, flat-bottomed clouds drifting, and two
 // rings of mountains and mesas shaded by hand (unlit, so the fog never eats them; their feet fade into the haze).
 function buildSky(scene, R, { lowEnd }) {
   const RAD = 280, flat = Math.hypot(SUN_DIR.x, SUN_DIR.z);
@@ -820,7 +988,7 @@ function buildSky(scene, R, { lowEnd }) {
   const at = (deg) => new THREE.Vector3(SUN_DIR.x / flat * Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), SUN_DIR.z / flat * Math.cos(deg * Math.PI / 180));
   const DISC = at(25);
   const g = new THREE.SphereGeometry(RAD, lowEnd ? 24 : 32, lowEnd ? 12 : 16), p = g.attributes.position, c = new Float32Array(p.count * 3), d = new THREE.Vector3();
-  const stops = [[-1, HAZE], [0, HAZE], [0.05, [1, 0.552, 0.254]], [0.15, [0.913, 0.275, 0.168]], [0.32, [0.624, 0.144, 0.323]], [0.58, [0.254, 0.091, 0.392]], [1, [0.047, 0.028, 0.212]]];
+  const stops = [[-1, HAZE], [0, HAZE], [0.05, [1, 0.552, 0.254]], [0.15, [.97, .35, .215]], [0.32, [.426, .265, .412]], [0.58, [.063, .206, .417]], [1, [.008, .046, .163]]];
   for (let i = 0; i < p.count; i++) {
     d.fromBufferAttribute(p, i).normalize();
     let a = stops[0], b = stops[stops.length - 1];
@@ -849,6 +1017,7 @@ function buildSky(scene, R, { lowEnd }) {
 
   // sun, moon and stars ride in one group that stays centred on the camera
   const orbs = new THREE.Group(); scene.add(orbs);
+  const planet = ringedPlanet(); orbs.add(planet);
   const sun = new THREE.Group(); orbs.add(sun);
   // (disc and rays are marked see-through only so they are drawn after the glow behind them, which would otherwise wash them out)
   const gold = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1, 0.84, 0.42), fog: false, depthWrite: false, transparent: true });
@@ -899,12 +1068,12 @@ function buildSky(scene, R, { lowEnd }) {
   const farMesh = new THREE.Mesh(mergeGeometries(far), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); farMesh.renderOrder = -1; scene.add(farMesh);
 
   // clouds: a few squashed lumps each, peach on top and mauve underneath, wheeling slowly round the canyon
-  const lumps = [], top = [0.5, 0.2, 0.42], under = [1, 0.56, 0.36];
+  const lumps = [], top = [.27, .2, .42], under = [1, .55, .34];
   for (let i = 0, n = lowEnd ? 5 : 9; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + R() * 0.5, e = 0.26 + R() * 0.62, r = 235, w = 30 + R() * 34;
     const cx = Math.cos(a) * Math.cos(e) * r, cy = Math.sin(e) * r, cz = Math.sin(a) * Math.cos(e) * r, tx = -Math.sin(a), tz = Math.cos(a);
     for (let k = 0, m = 3 + Math.floor(R() * 3); k < m; k++) {
-      const geo = new THREE.IcosahedronGeometry(1, 0), o = (k - (m - 1) / 2) * w * 0.42;
+      const geo = new THREE.IcosahedronGeometry(1, lowEnd ? 0 : 1), o = (k - (m - 1) / 2) * w * 0.42;
       geo.scale(w * (0.36 + R() * 0.26), w * (0.09 + R() * 0.07), w * (0.24 + R() * 0.16)); geo.rotateY(-a + Math.PI / 2 + (R() - 0.5) * 0.5);
       geo.translate(cx + tx * o, cy + (R() - 0.5) * w * 0.06, cz + tz * o);
       for (const key of Object.keys(geo.attributes)) if (key !== 'position') geo.deleteAttribute(key);
@@ -920,7 +1089,7 @@ function buildSky(scene, R, { lowEnd }) {
   const clouds = new THREE.Mesh(mergeGeometries(lumps), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); clouds.renderOrder = -1; scene.add(clouds);
 
   return {
-    skyMesh, nightMesh, farMesh, clouds, orbs, sun, sunGlow, at, place, haloGeo,
+    skyMesh, nightMesh, farMesh, clouds, orbs, sun, planet, sunGlow, at, place, haloGeo,
     tick(t, camera) {
       skyMesh.position.copy(camera.position); skyMesh.updateMatrixWorld(); nightMesh.position.copy(camera.position); nightMesh.updateMatrixWorld();
       rays.rotation.z = t * 0.04; clouds.rotation.y = t * 0.003; clouds.updateMatrixWorld();
@@ -996,8 +1165,15 @@ function buildCreek(scene, { lowEnd }) {
         vEdge = aEdge; vWater = transformed;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uGlow;\nuniform vec3 uSky;\nvarying float vEdge;\nvarying vec3 vWater;\n#ifdef USE_SHADE\nuniform sampler2D uShade;\n#endif')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float foam = smoothstep(0.2, 0.1, vEdge + sin(vWater.z * 3.0 + uTime * 1.7) * 0.035);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.97, 0.95), foam * 0.75);
+        // Break up the grid with fine cross-currents. Fade the fine detail
+        // where individual ripples would be smaller than a pixel.
+        float detail = 1. - smoothstep(6., 26., length(vViewPosition));
+        float run = vWater.z * 4.6 - uTime * 2.2;
+        vec2 ripple = sin(vec2(run + vWater.x*7., run*1.72 - vWater.x*5.) + sin(vWater.xz*3.3));
+        float shore = vEdge + sin(vWater.z * 3. + uTime * 1.7) * .035 + ripple.x*.042*detail;
+        float foam = 1. - smoothstep(.06, .18, shore);
+        foam += (1.-smoothstep(.0,.03,abs(shore-.23))) * detail * .48;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.97,.95), foam * .75);
         #ifdef USE_SHADE
           diffuseColor.rgb *= texture2D(uShade, vec2(vWater.x / 120.0 + 0.5, 0.5 - vWater.z / 196.0)).rgb;
         #endif`)
@@ -1006,13 +1182,16 @@ function buildCreek(scene, { lowEnd }) {
         #if NUM_DIR_LIGHTS > 0
           // each facet tips toward or away from the sun as the ripples pass: show that off
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          vec3 wave = mat3(viewMatrix) * vec3(ripple.x, 0., ripple.y);
+          normal = normalize(normal + wave * .115 * detail);
           float tip = dot(normal, directionalLights[0].direction) - dot(upV, directionalLights[0].direction);
           outgoingLight *= 1.0 + clamp(tip * 4.0, -0.3, 0.45);
         #endif
         float fres = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 5.0);
         outgoingLight = mix(outgoingLight, uSky, fres * 0.4);
         #if NUM_DIR_LIGHTS > 0
-          outgoingLight += directionalLights[0].color * pow(max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.0), 60.0) * 0.1; // a glint, not more: a facet is a metre across, and at full strength the creek flashed white
+          float shine = max(dot(normal, normalize(directionalLights[0].direction + toEye)), 0.);
+          outgoingLight += directionalLights[0].color * pow(shine, 84.) * .19;
         #endif
         diffuseColor.a = mix(diffuseColor.a, 1.0, fres * 0.5);
         #include <opaque_fragment>`);
@@ -1030,7 +1209,7 @@ function buildCreek(scene, { lowEnd }) {
 // only faded, so turning night on costs no shader recompiles mid-fight. This also owns the hour's light levels by day.
 function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }) {
   const C3 = (r, g, b) => new THREE.Color().setRGB(r, g, b);
-  const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(0.56, 0.47, 0.86), hemiGround: C3(0.8, 0.45, 0.34), hemiI: 1.8, sun: C3(1, 0.62, 0.3), sunI: 3.15, water: C3(0.9, 0.42, 0.36) };
+  const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(.41, .61, .96), hemiGround: C3(.68, .38, .27), hemiI: 1.68, sun: C3(1, .72, .42), sunI: 3.15, water: C3(0.9, 0.42, 0.36) };
   const NIGHT = { fog: C3(...MIST), near: 10, far: 62, hemiSky: C3(0.07, 0.11, 0.36), hemiGround: C3(0.02, 0.02, 0.05), hemiI: 0.85, sun: C3(0.35, 0.47, 1), sunI: 1.15, water: C3(0.05, 0.09, 0.22) };
   const MOON = MOON_DIR.clone(), flat = Math.hypot(MOON.x, MOON.z);
   const moonAt = (deg) => new THREE.Vector3(MOON.x / flat * Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), MOON.z / flat * Math.cos(deg * Math.PI / 180));
@@ -1082,6 +1261,7 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }
     bounce.color.setRGB(1, 0.5, 0.36); bounce.intensity = 0.8 * (1 - k);
     sunLight.position.copy(dir.copy(SUN_DIR).lerp(MOON_DIR, k).normalize()).multiplyScalar(140); shade.refit();
     sky.skyMesh.material.color.setRGB(lerp(1, 0.12, k), lerp(1, 0.14, k), lerp(1, 0.3, k)); sky.skyMesh.visible = k < 0.999;
+    sky.planet.material.uniforms.dusk.value = k;
     sky.nightMesh.material.opacity = k; sky.nightMesh.visible = k > 0.001;
     sky.farMesh.material.color.setRGB(lerp(1, 0.01, k), lerp(1, 0.035, k), lerp(1, 0.22, k)); // blue silhouettes
     sky.clouds.material.color.setRGB(lerp(1, 0.05, k), lerp(1, 0.08, k), lerp(1, 0.2, k));

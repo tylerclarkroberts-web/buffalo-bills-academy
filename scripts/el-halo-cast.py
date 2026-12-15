@@ -111,9 +111,9 @@ class Model:
         self.loft([[(x+i*w/2, y+t*h/2, z+j*d/2) for i, j in
                     [(-1, -1), (1, -1), (1, 1), (-1, 1)]] for t in (-1, 1)], col, fine)
 
-    def finish(self):
+    def finish(self, flat=False):
         mesh = bpy.data.meshes.new(self.name)
-        mesh.from_pydata([(x, -z, y) for x, y, z in self.points], [], self.faces, shade_flat=False)
+        mesh.from_pydata([(x, -z, y) for x, y, z in self.points], [], self.faces, shade_flat=flat)
         assert not mesh.validate(), self.name
         mesh.update()
         tree = BVHTree.FromPolygons([v.co for v in mesh.vertices], self.faces)
@@ -656,7 +656,62 @@ def prickly_pear():
     m.finish()
 
 
+def sun_crest():
+    """El Sol. A stepped enamel sun mask worn on the first-person model."""
+    m = Model('sol')
+    shell, edge = (.052, .096, .126), (.146, .27, .328)
+    obsidian, brass = (.012, .018, .032), (.92, .448, .073)
+    jade, neon = (.016, .32, .33), (.01, .94, .98)
+
+    # Chamfered cross sections. The small fins and brows catch the sky as the player turns.
+    def plate(sections, col):
+        rings = []
+        for z, w, lo, hi, bevel in sections:
+            rings.append([(x, y, z) for x, y in [
+                (-w, lo), (-w, hi-bevel), (-w+bevel, hi),
+                (w-bevel, hi), (w, hi-bevel), (w, lo)]])
+        m.loft(rings, col)
+
+    plate([(-.321,.05,.012,.07,.019), (-.275,.064,.003,.088,.023),
+           (.169,.066,.003,.077,.022), (.21,.056,.012,.054,.016)], shell)
+    for i in range(3):
+        z = -.293 + i*.087
+        plate([(z,.063,.027,.084,.022), (z+.014,.067,.026,.094,.024),
+               (z+.076,.067,.024,.094,.024)], edge if i == 0 else jade)
+        m.box(0,.094,z+.046,.062,.003,.037,obsidian)
+        m.box(0,.096,z+.046,.044,.002,.008,neon)
+    plate([(-.026,.067,.012,.093,.02), (.014,.072,.004,.135,.032),
+           (.158,.074,.002,.161,.028), (.179,.067,.007,.155,.022)], shell)
+    plate([(.071,.074,.019,.15,.029), (.084,.076,.019,.153,.03),
+           (.095,.076,.019,.155,.03)], brass)
+    for s in (-1, 1):
+        m.box(s*.069,.053,.071,.012,.052,.18,obsidian)
+        m.box(s*.076,.043,.071,.004,.006,.161,brass)
+        for i in range(6):
+            z = .006+i*.025
+            m.rod((s*.078,.052,z), (s*.078,.069,z+.008), .005,.005,neon,4)
+        m.rod((s*.047,.111,.015), (s*.052,.124,.163), .008,.01,edge,5)
+        m.box(s*.055,.074,.184,.009,.043,.014,brass)
+
+    # Sunburst and luminous eyes on the face looking back at the player.
+    for r,z,c in [(.052,.18,brass), (.045,.184,obsidian), (.032,.187,jade)]:
+        m.rod((0,.101,z-.006), (0,.101,z), r,r,c,12)
+    # The viewer sees this relief from +Z, opposite the cast's ordinary front.
+    start = len(m.faces)
+    for i in range(12):
+        a = i*tau/12
+        m.patch(.185, [(r*sin(a+t), .101+r*cos(a+t)) for r,t in
+                       [(.034,-.163),(.043,0),(.034,.163)]], lemon if i%3 == 0 else brass)
+    for s in (-1,1):
+        m.patch(.189, [(s*.004,.102),(s*.027,.115),(s*.022,.101),(s*.008,.096)], neon)
+    m.patch(.189, [(0,.098),(.006,.087),(0,.079),(-.006,.087)], gold)
+    for face in m.faces[start:]:
+        face.reverse()
+    m.finish(flat=True)
+
+
 player()
+sun_crest()
 trim(True)
 trim(False)
 prickly_pear()

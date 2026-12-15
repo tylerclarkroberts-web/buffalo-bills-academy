@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import { ENEMY_TYPES, LOOK, MATCH } from '../server/elhalo/rules.js';
 import { loadCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
 import {
-  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel,
+  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel, fitSunCrest, makeViewModels,
 } from '../client/src/mines/elhalo/models.js';
 
 const fixed = () => .35;
@@ -31,7 +31,7 @@ function meshes(root) {
 
 test('the checked-in cast has valid rigid weights, normals, dyes and shared distance variants', async () => {
   const cast = await library();
-  assert.deepEqual(Object.keys(cast).sort(), [...ENEMY_TYPES, 'wolf', 'dog', 'player', 'nopal', 'troca', 'toro'].sort());
+  assert.deepEqual(Object.keys(cast).sort(), [...ENEMY_TYPES, 'wolf', 'dog', 'player', 'sol', 'nopal', 'troca', 'toro'].sort());
   for (const [key, { near, far, joints }] of Object.entries(cast)) {
     const { position, color, normal, skinIndex, skinWeight, dye } = near.attributes;
     assert.equal(near.index, far.index);
@@ -43,13 +43,35 @@ test('the checked-in cast has valid rigid weights, normals, dyes and shared dist
       assert.equal(attr.count, position.count);
       assert.ok(attr.array.every(Number.isFinite), key);
     }
-    if (['nopal', 'troca', 'toro'].includes(key)) continue;
+    if (['sol', 'nopal', 'troca', 'toro'].includes(key)) continue;
     assert.equal(joints.length, key === 'dog' || key === 'chupacabra' || key === 'wolf' ? 7
       : key === 'luchador' || key === 'volador' ? 6 : 5, key);
     assert.ok(joints.every(v => v.toArray().every(Number.isFinite)), key);
     assert.ok(skinIndex.array.every(v => v < joints.length), key);
     assert.ok(skinWeight.normalized && skinWeight.array.every((v, i) => v === (i % 4 ? 0 : 255)), key);
     assert.ok(dye.array.every(v => v <= 5 || v === 15), key);
+  }
+  disposeCast(cast);
+});
+
+test('the sun crest adds detail to the local view without an extra draw or changing the shared model', async () => {
+  const cast = await library();
+  const vm = makeViewModels(), body = vm.rifle.children[0], original = body.geometry;
+  const gloves = Object.values(vm.parts).flatMap(p => [p.leftHand.children[0], p.rightHand.children[0]]);
+  assert.equal(new Set(gloves.map(g => g.geometry)).size, 2);
+  assert.equal(new Set(gloves).size, gloves.length, 'hands still move independently');
+  const children = vm.rifle.children.length, shared = cast.sol.near.attributes.color;
+  let released = false;
+  original.addEventListener('dispose', () => { released = true; });
+  fitSunCrest(vm, cast.sol);
+  assert.ok(released);
+  assert.equal(vm.rifle.children.length, children);
+  assert.equal(body.geometry.attributes.position.count, original.attributes.position.count + cast.sol.near.index.count);
+  assert.ok(cast.sol.near.index.count < 800 * 3);
+  assert.equal(cast.sol.near.attributes.color, shared);
+  for (const attr of Object.values(body.geometry.attributes)) {
+    assert.equal(attr.count, body.geometry.attributes.position.count);
+    assert.ok(attr.array.every(Number.isFinite));
   }
   disposeCast(cast);
 });

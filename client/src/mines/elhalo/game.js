@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { buildWorld, terrain, PICADO } from './world.js';
 import { loadCast, disposeCast } from './cast.js';
-import { makeEnemy, fitTrim, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
+import { makeEnemy, fitTrim, fitSunCrest, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
@@ -68,7 +68,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
 
   // first-person guns in their own scene so they never clip into walls
   const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
-  vmScene.add(new THREE.HemisphereLight(0xffd8b0, 0x5a3020, 2.2)); const vl = new THREE.DirectionalLight(0xffb070, 1.6); vl.position.set(-1, 1, 0.5); vmScene.add(vl); const vr = new THREE.DirectionalLight(0x9fd8ff, 1.1); vr.position.set(1.2, 0.5, -1); vmScene.add(vr); // a cool rim from the far side: edges and barrels read
+  const fill = new THREE.HemisphereLight(0xe4efff, 0x89574a, 1.55);
+  const key = new THREE.DirectionalLight(), rim = new THREE.DirectionalLight(0x92ddff, 1.25);
+  rim.position.set(1.2, .5, -1);
+  vmScene.add(fill, key, rim);
   const vm = makeViewModels(); const vmRig = new THREE.Group(); vmScene.add(vmRig);
   for (const g of Object.values(vm.guns)) vmRig.add(g);
   vmRig.add(vm.flash);
@@ -297,6 +300,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const input = { keys: new Set(), fire: false, fireHeld: false, act: false, look: [0, 0], stick: [0, 0], edges: new Set() };
 
   // ---- the shared world as the server last told us
+  let rechargeUntil = 0;
   let snap = null, me = null, myId = null, joined = false, joining = false, roaming = false, lastAg = null, prevSt = null, shieldWasLow = false;
   let pending = [], sendT = 0, status = 'connecting', infoKey = '';
   // the town's locals: street dogs (fewer on phones; the stuck pair always) and the elote man with his cart
@@ -349,6 +353,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       disposeTree(old.root);
       scene.add(d.m.root);
     }
+    if (cast.sol) fitSunCrest(vm, cast.sol);
     if (cast.troca) fitTrim(truck, cast.troca);
     if (cast.toro) fitTrim(jeep, cast.toro);
     if (cast.nopal) {
@@ -445,9 +450,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     // you
     if (me.in) {
       const shCap = me.shMax || L.SHIELD.max;
-      if (me.st !== 'alive') shieldWasLow = false;
-      else if (me.sh < shCap - 5) shieldWasLow = true;
-      else if (shieldWasLow && me.sh >= shCap - 0.5) { shieldWasLow = false; sfx('recharge'); }
+      if (me.st !== 'alive' || me.sh < shCap - 5) {
+        shieldWasLow = me.st === 'alive';
+        rechargeUntil = 0;
+      } else if (shieldWasLow && me.sh >= shCap - .5) {
+        shieldWasLow = false;
+        rechargeUntil = t + .6;
+        sfx('recharge');
+      }
       P.shield = me.sh; P.health = me.hp;
       if (me.nd) { spent.frag = 0; spent.sticky = 0; }
       const syncedWa = syncWeapons();
@@ -2151,7 +2161,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     placeCamera(dt);
     resize();
     renderer.clear(); renderer.render(scene, camera);
-    if (vmRig.visible && (mode === 'playing' || mode === 'paused')) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
+    if (vmRig.visible && (mode === 'playing' || mode === 'paused')) {
+      // The view scene stays fixed to the screen. Turn the sun into camera space
+      // so highlights travel around the gloves as you turn, even under moonlight.
+      key.position.copy(world.sunLight.position).transformDirection(camera.matrixWorldInverse);
+      key.color.copy(world.sunLight.color);
+      key.intensity = 2.1 - 1.2 * nightK;
+      fill.intensity = 1.55 - .86 * nightK;
+      fill.color.setRGB(.78 - .56 * nightK, .86 - .4 * nightK, 1);
+      if (!reduceMotion) vm.shield.value.set(shieldFlash * .55, t < rechargeUntil ? 1.12 - (rechargeUntil - t) * 1.7 : -1);
+      renderer.clearDepth(); renderer.render(vmScene, vmCam);
+    }
     renderPreview(now);
     if (joined && (mode === 'playing' || mode === 'paused')) hud();
     drawRadar(now, dt);
