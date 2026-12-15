@@ -528,7 +528,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/valley/evacuate', needPlayer, wrap(req => valley.evacuate(req.player.id)));
   api.use((req, res, next) => {
     if (req.method === 'POST' && req.player && barn.onExpedition(req.player.id) &&
-        /^\/(barn\/(partner|farm|release|bounty|evolve|heal|bury)|circuit\/fight)(\/|$)/.test(req.path))
+        /^\/barn\/(partner|farm|release|bounty|evolve|bury)(\/|$)/.test(req.path))
       return res.status(409).json({ error: 'Return from Shaft 13 first.' });
     next();
   });
