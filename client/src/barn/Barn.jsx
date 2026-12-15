@@ -199,14 +199,17 @@ function RelicLabel({ species }) {
   return <span className="bs-relic" data-test="barn-relic">Relic · {RARITY[tier].name}</span>;
 }
 
-/** GFR Farms: every bug you keep beyond your stalls, frozen in time. Bring one back to a free stall, or swap it for a stall bug. */
+/** GFR Farms: every bug you keep beyond your stalls, frozen in time. Bring one back to a free stall, or swap it for a stall (or same-species) bug. */
 function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade }) {
   const [preview, setPreview] = useState(null);
   const dialog = useRef(null), cancel = useRef(null), heading = useRef(null);
   const farm = stable.farm || [], full = !stable.room, out = stable.bugs.filter((bug) => bug.farmable);
+  const canSwapPartner = (b) => b && b.partner && !b.fainted && !b.sick && !b.taken && !b.heesheeHeld && !b.inValley;
+  const sameActiveFor = (b) => (b && b.stage !== 'egg' ? stable.bugs.find((x) => x.stage === 'creature' && x.species === b.species) || null : null);
   const showing = preview !== null, incoming = farm.find((bug) => bug.id === preview?.id);
-  const moving = preview?.moving, swapping = moving && (full || preview.swapId != null);
-  const outgoing = out.find((bug) => bug.id === preview?.swapId);
+  const lockedOut = sameActiveFor(incoming);
+  const moving = preview?.moving, swapping = moving && (!!lockedOut || full || preview.swapId != null);
+  const outgoing = lockedOut || out.find((bug) => bug.id === preview?.swapId);
   const title = moving ? (swapping ? 'Swap bugs' : 'Bring back') : `${incoming?.name || 'GFR Farms'} card`;
   useEffect(() => {
     const el = dialog.current;
@@ -214,14 +217,18 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade 
   }, [showing]);
   const open = (bug, moving = false) => {
     setErr('');
-    setPreview({ id: bug.id, moving, swapId: moving && full ? out[0]?.id ?? null : null });
+    const locked = sameActiveFor(bug);
+    setPreview({ id: bug.id, moving, swapId: moving ? (locked ? locked.id : (full ? out[0]?.id ?? null : null)) : null });
   };
   const back = async () => {
     if (!incoming || (swapping && !outgoing)) return;
     const submittedDialog = dialog.current;
     const returned = await act(async () => {
       take(await api('POST', '/barn/farm/back', { bug: incoming.id, ...(outgoing ? { swap: outgoing.id } : {}) }));
-      setMsg(outgoing ? `${incoming.name} is back in the barn. ${outgoing.name} rides out to GFR Farms.` : `${incoming.name} is back in the barn, exactly as it left.`);
+      setMsg(outgoing?.partner
+        ? `${incoming.name} is your new partner. ${outgoing.name} rides out to GFR Farms.`
+        : outgoing ? `${incoming.name} is back in the barn. ${outgoing.name} rides out to GFR Farms.`
+        : `${incoming.name} is back in the barn, exactly as it left.`);
     });
     if (returned && submittedDialog?.open && submittedDialog === dialog.current) {
       submittedDialog.close();
@@ -229,32 +236,40 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade 
     }
   };
   const spareSellable = farm.some((bug) => bug.stage !== 'egg' && !isValleySpecies(bug.species) && !bug.evo && bug.species !== 'steeze' && rarityOf(bug.species) >= 1 && rarityOf(bug.species) <= 3);
-  const line = FARM_LINES[farm.length % FARM_LINES.length], moveLabel = full ? 'Swap in' : 'Bring back';
+  const hasSpares = farm.some((bug) => bug.stage !== 'egg');
+  const line = FARM_LINES[farm.length % FARM_LINES.length];
   return <div className="farm-panel" data-test="farm">
     <p ref={heading} tabIndex={-1} className="farm-lead"><b className="western">GFR Farms</b> <span className="small muted">{line}</span></p>
-    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. {stable.stalls} stalls are active in the barn.{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}</p>
-    {full && farm.length > 0 && !out.length && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
+    <p className="small farm-rule">Bugs here keep forever: no XP, no hunger, no harm, no fights. Active stalls keep one per species.{spareSellable && <> The Foreman buys spare bugs ($150/$250/$5,000) at the <button type="button" className="linklike" onClick={onTrade} data-test="farm-foreman-link">Trading Post</button>.</>}{hasSpares && <> The specialist behind the curtain at the <button type="button" className="linklike" onClick={() => navigate('/barn/center?tonic=1')} data-test="farm-tonic-link">Bug Center</button> reduces spares into XP.</>}</p>
+    {full && farm.length > 0 && !out.length && !farm.some((b) => canSwapPartner(sameActiveFor(b))) && <p className="small muted farm-rule">Stalls full, and none of your stall bugs can travel right now.</p>}
     {farm.length ? <ul className="farm-list">
-      {farm.map((bug) => <li key={bug.id} className="farm-row" data-test="farm-bug">
-        <button type="button" className="farm-inspect" onClick={() => open(bug)} aria-haspopup="dialog" data-test="farm-inspect">
-          <BugThumb bug={bug} />
-          <span className="farm-name">
-            <b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{evolutionName(bug.name, bug)}</b>
-            <span className="small muted farm-details">{bug.stage === 'egg' ? `Cold storage · ${coldStorageTime(bug)}` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>
-            {bug.species && <span className="farm-badges"><TypeChip type={typeOf(bug.species)} />{bug.stage !== 'egg' && <RelicLabel species={bug.species} />}{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>}
-          </span>
-        </button>
-        <div className="farm-actions">
-          <button type="button" className="btn small" onClick={() => open(bug, true)} aria-label={`${moveLabel} ${bug.name}`} aria-haspopup="dialog" disabled={busy || (full && !out.length)} data-test="farm-back">{moveLabel}</button>
-          {BY_ID[bug.species] && !BY_ID[bug.species].fixedName && <button type="button" className="btn small ghost" onClick={() => onRename(bug)} aria-label={`Rename ${bug.name}`} data-test="farm-rename">Rename</button>}
-        </div>
-      </li>)}
-    </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken, new bugs come here. Or send one from its stall.</p>}
+      {farm.map((bug) => {
+        const same = sameActiveFor(bug);
+        const rowSwap = !!same || full;
+        const moveLabel = rowSwap ? 'Swap in' : 'Bring back';
+        const rowDisabled = busy || (same ? !(same.partner ? canSwapPartner(same) : same.farmable) : (full && !out.length));
+        return <li key={bug.id} className="farm-row" data-test="farm-bug">
+          <button type="button" className="farm-inspect" onClick={() => open(bug)} aria-haspopup="dialog" data-test="farm-inspect">
+            <BugThumb bug={bug} />
+            <span className="farm-name">
+              <b>{bug.shiny && <span className="bs-shiny-mark" aria-label="Shiny">✦ </span>}{evolutionName(bug.name, bug)}</b>
+              <span className="small muted farm-details">{bug.stage === 'egg' ? `Cold storage · ${coldStorageTime(bug)}` : `Lv ${bug.level}${bug.maxHp ? ` · ${bug.hp}/${bug.maxHp} HP` : ''} · ${bug.speciesName}`}</span>
+              {bug.species && <span className="farm-badges"><TypeChip type={typeOf(bug.species)} />{bug.stage !== 'egg' && <RelicLabel species={bug.species} />}{bug.evo > 0 && <EvoBadge evo={bug.evo} botched={bug.botched ?? bug.style?.botched} small />}</span>}
+            </span>
+          </button>
+          <div className="farm-actions">
+            <button type="button" className="btn small" onClick={() => open(bug, true)} aria-label={`${moveLabel} ${bug.name}`} aria-haspopup="dialog" disabled={rowDisabled} data-test="farm-back">{moveLabel}</button>
+            {BY_ID[bug.species] && !BY_ID[bug.species].fixedName && <button type="button" className="btn small ghost" onClick={() => onRename(bug)} aria-label={`Rename ${bug.name}`} data-test="farm-rename">Rename</button>}
+          </div>
+        </li>;
+      })}
+    </ul> : <p className="small muted farm-empty">Nobody out here yet. When every stall is taken or a wild species is already in your barn, extra bugs come here.</p>}
     {showing && <dialog ref={dialog} className={`farm-preview${swapping ? ' comparing' : ''}`} aria-label={title}
       onClose={() => setPreview(null)} data-test="farm-preview">
       {moving && <header className="farm-preview-head">
         <h2 className="western">{title}</h2>
-        {swapping && out.length > 0 && <label className="farm-swap small">Swap out
+        {swapping && lockedOut && <span className="small muted">Already in your barn — swaps with {lockedOut.name}</span>}
+        {swapping && !lockedOut && out.length > 0 && <label className="farm-swap small">Swap out
           <select value={outgoing?.id ?? ''} disabled={busy} onChange={(e) => {
             setErr('');
             setPreview({ ...preview, swapId: Number(e.target.value) });
@@ -266,7 +281,7 @@ function Farm({ stable, busy, act, take, setMsg, err, setErr, onRename, onTrade 
       </header>}
       <div className="farm-preview-cards" tabIndex={0} role="region" aria-label={swapping ? 'Bug cards' : 'Bug preview'}>
         <div>
-          {moving && <h3 className="small">{swapping ? 'Back to the Barn' : 'Into an empty stall'}</h3>}
+          {moving && <h3 className="small">{lockedOut?.partner ? 'Becomes ★ Partner' : swapping ? 'Back to the Barn' : 'Into an empty stall'}</h3>}
           {!incoming && <p className="small muted">This bug is no longer at GFR Farms.</p>}
           {incoming?.stage === 'egg' && <div className="farm-preview-egg"><BugThumb bug={incoming} /><b>{incoming.name}</b><span className="small muted">Cold storage · {coldStorageTime(incoming)}</span></div>}
           {incoming?.species && <BugCard key={incoming.id} species={incoming.species} bug={incoming} />}

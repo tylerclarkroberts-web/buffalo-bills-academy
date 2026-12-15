@@ -153,3 +153,8 @@ img.bc-panel { object-fit: cover; image-rendering: auto; }
 .bc-moment .evo-badge { font-size: clamp(13px, calc(var(--u) * 3.6), 18px); }
 .bc-counter-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .bc-counter-pick .bc-choice { min-height: 36px; padding: 4px 10px; font-size: 13px; }
+.bc-counter-pick .bc-choice:disabled { opacity: .55; cursor: not-allowed; }
+.bc-tonic-row b small { font-weight: 500; opacity: .75; }
+.bc-tonic-row .bc-choice:disabled { opacity: .5; cursor: not-allowed; }
+.bc-moment-tonic .now canvas { filter: drop-shadow(0 0 calc(var(--u) * 3) #5be69c); }
+.bc-tonic-badge { margin: 0; padding: 2px 10px; border-radius: 999px; background: #2c8f5e; color: #fff; font: 700 clamp(13px, calc(var(--u) * 3.6), 18px) / 1.4 var(--mono, monospace); }
