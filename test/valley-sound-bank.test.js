@@ -652,8 +652,12 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
   sfxMix.sceneCue('wheelsFast');
   sfxMix.sceneCue('joint');
   sfxMix.sceneCue('brake');
+  sfxMix.sceneCue('wheels', 0.4);
+  sfxMix.sceneCue('wheelsFast', 0.9);
+  sfxMix.sceneCue('joint', 0.5);
+  sfxMix.sceneCue('brake', 0.6);
   sfxMix.stopScene();
-  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 2);
+  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 4);
   sfxMix.cue('gate');
   sfxMix.cue('punch');
   sfxMix.update(
@@ -682,7 +686,7 @@ test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivo
   sfxMix.update(state, miner, null, { done: true });
   sfxMix.disable();
   sfxMix.sceneCue('wheels');
-  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 2);
+  assert.equal(sfxCalls.filter(n => n === 'mineCart').length, 4);
   assert.ok(sfxCalls.includes('mineGate'));
   assert.ok(sfxCalls.includes('punchClock'));
   assert.ok(sfxCalls.includes('faunBleat'));

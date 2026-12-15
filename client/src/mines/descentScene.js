@@ -408,9 +408,9 @@ export function makeDescent(canvas, still, shared) {
   lamp(amber, 190, 26).position.set(5, 10, -110);
   lamp(amber, 10, 6).position.set(.55, 2.3, -110.6);
 
-  let lastStride = 0, lastTime = null, motion = 0;
+  let lastStride = 0, lastTime = null, motion = 0, lastRideD = 0, cartTilt = 0, cartBank = 0;
   return {
-    draw(distance, yaw, pitch, t, film, stride = 0) {
+    draw(distance, yaw, pitch, t, film, stride = 0, cart) {
       const dt = lastTime == null ? 0 : clip(t - lastTime, 0, .12);
       const step = Math.max(0, stride - lastStride);
       lastTime = t; lastStride = stride;
@@ -430,13 +430,31 @@ export function makeDescent(canvas, still, shared) {
       camera.rotation.set(autoPitch + pitch * (1 - film), p.yaw + yaw * (1 - film), .006 * sway, 'YXZ');
       machine.update(still ? 0 : t, clip(film * 1.6, 0, 1), film);
       if (ride) {
+        const speed = cart?.speed ?? (dt > 0 ? (d - lastRideD) / dt : 0);
+        const accel = cart?.accel ?? 0;
+        lastRideD = d;
+        const speedNorm = clip(Math.abs(speed) / 32, 0, 1);
         resize();
+        if (!still && camera.aspect) {
+          camera.fov = (camera.aspect < 1 ? 84 : 68) + speedNorm ** 1.6 * 6;
+          camera.updateProjectionMatrix();
+        }
         ride.cart.position.set(p.x, p.y + .1, p.z);
         ride.cart.rotation.set(-.085 * (1 - reveal), p.yaw, 0, 'YXZ');
-        ride.roll(d, still ? 0 : Math.min(1, t * 2));
+        const rattle = cart ? clip(Math.abs(speed) / 11, 0, 1.15) : Math.min(1, t * 2);
+        ride.roll(d, still ? 0 : rattle);
+        if (!still) {
+          const blend = 1 - Math.exp(-dt * 10);
+          cartTilt += (clip(accel * .0017, -.052, .032) - cartTilt) * blend;
+          const targetBank = d < CHAMBER ? clip(Math.cos(d * Math.PI / 20) * (speed / 32) ** 2 * .045, -.045, .045) : 0;
+          cartBank += (targetBank - cartBank) * blend;
+          ride.body.rotation.x += cartTilt;
+          ride.body.rotation.z += cartBank;
+        }
         camera.position.y = p.y + 2.18;
         const ahead = track(d + 3.6);
         camera.lookAt(ahead.x, ahead.y + 2.07 + reveal * .48, ahead.z);
+        if (!still) camera.rotation.z += cartBank * .45;
       } else {
         camera.rotation.y -= .38 * clip((distance - 103) / 7, 0, 1) * (1-film);
       }

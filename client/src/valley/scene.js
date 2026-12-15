@@ -570,8 +570,8 @@ export function createScene(canvas) {
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
     if (film?.shot === 'tunnel') {
-      descent ??= makeDescent(canvas, false, renderer);
-      descent.draw(film.distance, 0, 0, film.t, min(1, max(0, (film.distance - 75) / 36)));
+      descent ??= makeDescent(canvas, reduced, renderer);
+      descent.draw(film.distance, 0, 0, film.t, min(1, max(0, (film.distance - 75) / 36)), 0, film);
       return;
     }
     if (descent) {
