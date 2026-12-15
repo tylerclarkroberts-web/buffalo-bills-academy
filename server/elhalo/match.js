@@ -570,9 +570,16 @@ export class Match {
     const roll = this.rnd();
     const kind = roll < 0.16 ? 'ammo' : roll < 0.24 ? 'health' : roll < 0.30 ? 'chaleco' : roll < 0.34 ? 'frag' : roll < 0.37 ? 'sticky' : null;
     if (kind && this.pickups.filter((k) => k.kind !== 'weapon').length < 14) this.pickups.push({ id: this.nextId++, kind, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: MATCH.pickupLife });
-    // the big ones leave their gun behind: a wave 10 kill is worth walking into
+    // the big ones leave their gun behind for the wave + truck break (16-gun FIFO ground cap, no mid-wave timer despawn)
     const drop = L.WEAPON_DROPS[e.type];
-    if (drop && this.pickups.filter((k) => k.kind === 'weapon' && !k.rack).length < 16) this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: 60 });
+    if (drop) {
+      const wDrops = this.pickups.filter((k) => k.kind === 'weapon' && !k.rack);
+      if (wDrops.length >= 16) {
+        const idx = this.pickups.indexOf(wDrops[0]);
+        if (idx >= 0) this.pickups.splice(idx, 1);
+      }
+      this.pickups.push({ id: this.nextId++, kind: 'weapon', w: drop, at: this.t, x: e.x, z: e.z, y: groundAt(e.x, e.z, e.y + 1), life: Infinity });
+    }
     // heavy/folklore enemies often drop one-shot tactical equipment; wave 2+ horde occasionally drops it too
     const heavyEq = ['gordo', 'cucuy', 'llorona', 'nahual', 'lechuza'].includes(e.type);
     const eqOdds = heavyEq ? 0.45 : (this.wave >= 2 ? 0.06 : 0);
@@ -732,6 +739,7 @@ export class Match {
     }
     if (this.phase === 'break' && t >= this.phaseUntil) {
       this.wave++; this.phase = 'wave';
+      this.rackLoose();
       this.night = this.forceNight ?? this.wave >= MATCH.nightWave;
       if (this.wave === MATCH.nightWave) this.ev('night');
       this.queue = this.emptyWave ? [] : L.waveRoster(this.wave, Math.max(1, this.online().length), this.rnd); this.spawnT = t + 0.5;
@@ -788,7 +796,6 @@ export class Match {
     const trp = survivors.filter((p) => (p.wvTraps || 0) >= 2).sort((a, b) => b.wvTraps - a.wvTraps)[0];
     if (trp) { trp.pts += MATCH.points.highlight; trp.score += MATCH.points.highlight; this.ev('hi', trp.id, 'trampero', MATCH.points.highlight); }
     this.ev('clear', this.wave);
-    this.rackLoose();
     if (!skipExternal && this.onWaveClear && survivors.length) {
       const rewards = this.onWaveClear(this.wave, survivors, this.diff) || [];
       for (const r of rewards) {
@@ -838,7 +845,7 @@ export class Match {
       x: q.x,
       z: q.z,
       y,
-      life: 180,
+      life: Infinity,
     };
     this.pickups.push(pk);
     return pk;
@@ -889,8 +896,8 @@ export class Match {
     return true;
   }
 
-  // La Armería: guns players dropped and left lying around go up on the mansion rack when a round ends,
-  // where anyone can take one or swap theirs for it. A full rack lets go of its oldest gun.
+  // La Armería: guns left lying around stay on the ground through the wave + truck break (up to 16 FIFO),
+  // then when the next wave begins up to 6 go up on the mansion rack and any extra overflow clears off the floor.
   rackGun(k) {
     const racked = this.pickups.filter((q) => q.rack);
     let slot = LOCKER.slots.findIndex((_, i) => !racked.some((q) => q.slot === i));
@@ -898,9 +905,17 @@ export class Match {
     Object.assign(k, { rack: true, slot, x: LOCKER.slots[slot], z: LOCKER.z, y: LOCKER.y, life: Infinity, by: null, at: this.t });
   }
   rackLoose() {
-    const loose = this.pickups.filter((k) => k.kind === 'weapon' && k.dropped && !k.rack);
-    for (const k of loose) this.rackGun(k);
-    if (loose.length) this.ev('rkl', loose.length);
+    const loose = this.pickups.filter((k) => k.kind === 'weapon' && !k.rack);
+    if (!loose.length) return;
+    const cap = LOCKER.slots.length;
+    const drop = loose.slice(0, Math.max(0, loose.length - cap));
+    for (const k of drop) {
+      const idx = this.pickups.indexOf(k);
+      if (idx >= 0) this.pickups.splice(idx, 1);
+    }
+    const keep = loose.slice(-cap);
+    for (const k of keep) this.rackGun(k);
+    if (keep.length) this.ev('rkl', keep.length);
   }
   // Pick up a weapon from the ground into an open slot, swap with the held gun, or scavenge ammo if already carried.
   takeWeapon(p, id, ammo = null) {

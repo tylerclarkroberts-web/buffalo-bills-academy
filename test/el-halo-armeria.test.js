@@ -6,7 +6,7 @@ import { LOCKER, buildingAt, groundAt, rng, floorAt } from '../server/elhalo/map
 const put = (m, id, x, z) => { const p = m.players.get(id); p.x = x; p.z = z; p.y = floorAt(x, z); p.groundY = p.y; p.airT = 0; p.hist = []; return p; };
 const racked = (m) => m.pickups.filter((k) => k.rack);
 
-test('La Armería: dropped guns go up on the mansion rack when the round ends, and anyone can swap for them', () => {
+test('La Armería: loose weapons stay through the round + truck break (16 FIFO), then up to 6 rack on next wave start', () => {
   for (const x of LOCKER.slots) assert.equal(buildingAt(x, LOCKER.z)?.id, 'mansion');
   const m = new Match({ rnd: rng(3) });
   for (const n of ['t', 'j']) assert.ok(m.join(n, { name: n, nowMs: 0 }).ok);
@@ -19,14 +19,46 @@ test('La Armería: dropped guns go up on the mansion rack when the round ends, a
   assert.ok(m.dropWeapon(t));
   const gun = m.pickups.find((k) => k.w === 'escopeta');
   assert.ok(gun && !gun.rack, 'it lies where it fell during the round');
-  put(m, 't', 6, -10);
-  for (let i = 0; i < 30; i++) m.tick(0.1);
-  assert.ok(m.pickups.includes(gun), 'walking away leaves it there');
 
+  // Enemy weapon drop also persists without timing out mid-round
+  const gordo = m.spawn('gordo');
+  gordo.x = 6; gordo.z = -12; gordo.y = groundAt(6, -12, 50); gordo.hp = 1; gordo.hist = [];
+  m.hurtEnemy(gordo, 50, 'gun', t, t);
+  const bossDrop = m.pickups.find((k) => k.kind === 'weapon' && k.w === 'martillo');
+  assert.ok(bossDrop, 'enemy drop spawns on ground');
+
+  put(m, 't', 12, -10);
+  for (let i = 0; i < 200; i++) m.tick(1);
+  assert.ok(m.pickups.includes(gun) && m.pickups.includes(bossDrop), 'neither player nor enemy gun drops vanish mid-wave (>200s)');
+
+  // Supply truck intermission keeps dropped guns on the ground so players can grab them between waves
   m.startTruck();
-  assert.equal(racked(m).length, 1);
+  assert.equal(racked(m).length, 0, 'not yet swept onto rack during truck break');
+  assert.ok(m.pickups.includes(gun) && m.pickups.includes(bossDrop), 'loose guns stay accessible through truck break');
+
+  // Next wave starts -> loose weapons (up to 6 newest) move onto the mansion rack and older ground overflow clears
+  m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1);
+  assert.equal(racked(m).length, 2);
   assert.equal(gun.z, LOCKER.z);
   assert.deepEqual(m.snapshot().pk.find((k) => k[0] === gun.id).slice(5), ['escopeta', 1]);
+  assert.equal(m.pickups.filter((k) => k.kind === 'weapon' && !k.rack).length, 0, 'floor is clear at start of next wave');
+
+  // 16-gun FIFO ground cap & max 6 racked overflow check
+  for (let i = 0; i < 18; i++) {
+    t.slots = ['rifle', 'pistol']; t.P.weapons.pistol = { mag: i + 1, reserve: 0 }; t.w = 'pistol'; m.t += 0.2;
+    assert.ok(m.dropWeapon(t));
+  }
+  const groundP = m.pickups.filter((k) => k.kind === 'weapon' && !k.rack);
+  assert.equal(groundP.length, 16, 'at most 16 loose weapons remain on the canyon floor');
+  assert.equal(groundP[0].mag, 3, 'oldest loose drops evicted FIFO past 16');
+  m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1);
+  assert.equal(racked(m).length, LOCKER.slots.length, 'only the newest 6 hang in La Armería');
+  assert.equal(m.pickups.filter((k) => k.kind === 'weapon' && !k.rack).length, 0, 'excess ground drops cleared on wave start');
+  // Put back our single racked 'escopeta' for rack swap check
+  m.pickups = m.pickups.filter((k) => k.kind !== 'weapon');
+  gun.rack = false; gun.mag = 3; gun.reserve = 9;
+  m.pickups.push(gun);
+  m.phase = 'break'; m.phaseUntil = m.t; m.tick(0.1);
 
   // a teammate walking past with a free slot does not vacuum it up; ACTION swaps theirs onto the hook
   const j = put(m, 'j', gun.x, LOCKER.z + 0.8);
