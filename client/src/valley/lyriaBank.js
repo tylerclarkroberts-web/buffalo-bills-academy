@@ -1,44 +1,46 @@
 // Optional Google Lyria 3.5 music cues under public/valley/lyria/.
 // Missing files fail quietly per track so procedural Web Audio carries on.
+import { musicEnvelope } from './score.js';
+
 export const LYRIA_URL = '/valley/lyria/';
 
 export const LYRIA_TRACKS = {
   overworld: {
     model: 'lyria-3-clip-preview',
-    fadeIn: 1.4,
-    fadeOut: 2.2,
+    fadeIn: 5,
+    fadeOut: 6,
     maxDuration: 30,
     prompt:
       'Instrumental Orchestral Score and Indie Folk expedition underscore, 72 BPM, warm weathered acoustic guitar harmonics, lonely bowed cello, airy wooden flute, spacious natural acoustic texture for a vast prehistoric valley in morning light, unhurried, no drums, no vocals.',
   },
   hunt: {
     model: 'lyria-3-clip-preview',
-    fadeIn: 0.35,
-    fadeOut: 1.6,
+    fadeIn: 2.5,
+    fadeOut: 4,
     maxDuration: 30,
     prompt:
       'Instrumental Orchestral Score boss combat cue, 118 BPM, taut spiccato low strings, deep frame drums, metallic mine-rail anvil accents, tense tactical battle against a giant prehistoric arthropod, urgent driving rhythm, no vocals.',
   },
   rival: {
     model: 'lyria-3-clip-preview',
-    fadeIn: 0.25,
-    fadeOut: 1.5,
+    fadeIn: 2.5,
+    fadeOut: 4,
     maxDuration: 30,
     prompt:
       'Instrumental Alternative Country and Orchestral Score duel cue, 126 BPM, two scrappy brass horns trading mischievous phrases left and right, plucked upright bass, clanking pickaxe and woodblock percussion, playful high-stakes miner tug-of-war, no vocals.',
   },
   cataclysm: {
     model: 'lyria-3-clip-preview',
-    fadeIn: 1.8,
-    fadeOut: 2.4,
+    fadeIn: 5,
+    fadeOut: 6,
     maxDuration: 30,
     prompt:
       'Instrumental dark Orchestral Score and eerie chamber drone, 62 BPM, bowed steel resonance, distant ticking reverse-clock glass harmonics, deep volcanic contrabass swells, uncanny 1994 time fracture over an ash-covered gorge, no vocals.',
   },
   den: {
     model: 'lyria-3-clip-preview',
-    fadeIn: 1.8,
-    fadeOut: 2.4,
+    fadeIn: 5,
+    fadeOut: 6,
     maxDuration: 30,
     prompt:
       'Instrumental subterranean dark chamber motif in C minor, 54 BPM, muted contrabass harmonics, detuned glass marimba, cavern water resonance, quiet ancient underground den atmosphere, sparse and mysterious, no drums, no vocals.',
@@ -99,16 +101,7 @@ export function lyriaBank(baseUrl = LYRIA_URL, tracks = LYRIA_TRACKS) {
       const level = ctx.createGain();
       src.buffer = buffer;
 
-      if (typeof level.gain.setValueAtTime === 'function' && typeof level.gain.linearRampToValueAtTime === 'function') {
-        const fadeIn = Math.min(track.fadeIn, span * 0.35);
-        const holdEnd = Math.max(fadeIn, span - track.fadeOut);
-        level.gain.setValueAtTime(0.0001, at);
-        level.gain.linearRampToValueAtTime(volume, at + fadeIn);
-        level.gain.setValueAtTime(volume, at + holdEnd);
-        level.gain.linearRampToValueAtTime(0.0001, at + span);
-      } else {
-        level.gain.value = volume;
-      }
+      musicEnvelope(level.gain, at, span, volume, track.fadeIn, track.fadeOut);
 
       if (cutoff > 0) {
         const muffle = ctx.createBiquadFilter();
