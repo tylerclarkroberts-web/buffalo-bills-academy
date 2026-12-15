@@ -244,18 +244,20 @@ test('wave 5 brings chupacabras, wave 10 the night and the folklore, wave 15 EL 
   assert.ok(p);
 });
 
-test('EL TORO: a driver seat and a turret seat, ACTION in and out, the server checks the driving', () => {
-  const m = at(15, ['a', 'b', 'c']); const j = m.jeep;
-  put(m, 'a', j.x + 2, j.z); put(m, 'b', j.x - 2, j.z); put(m, 'c', j.x, j.z + 2.5);
+test('EL TORO: driver, turret, and shotgun passenger seat, ACTION in and out, the server checks the driving', () => {
+  const m = at(15, ['a', 'b', 'c', 'd']); const j = m.jeep;
+  put(m, 'a', j.x + 2, j.z); put(m, 'b', j.x - 2, j.z); put(m, 'c', j.x, j.z + 2.5); put(m, 'd', j.x, j.z - 2.5);
   m.tick(0.1); assert.equal(m.personal('a').pr.k, 'jeep');
   m.input('a', { act: true }, (clock += 100)); m.tick(0.1); m.input('a', { act: false }, (clock += 100));
   assert.equal(j.driver, 'a'); assert.equal(m.players.get('a').seat, 'd');
   m.input('b', { act: true }, (clock += 100)); m.tick(0.1); m.input('b', { act: false }, (clock += 100));
   assert.equal(j.gunner, 'b'); assert.equal(m.players.get('b').w, 'torreta', 'the gunner gets the mounted gun');
   m.input('c', { act: true }, (clock += 100)); m.tick(0.1); m.input('c', { act: false }, (clock += 100));
-  assert.equal(m.players.get('c').seat, null, 'two seats only');
-  const s = m.snapshot(); assert.equal(s.jp[4], 'a'); assert.equal(s.jp[5], 'b');
-  assert.equal(s.pl.find((r) => r[0] === 'a')[17], 1); assert.equal(s.pl.find((r) => r[0] === 'b')[17], 2);
+  assert.equal(j.passenger, 'c'); assert.equal(m.players.get('c').seat, 'p', 'third player rides shotgun');
+  m.input('d', { act: true }, (clock += 100)); m.tick(0.1); m.input('d', { act: false }, (clock += 100));
+  assert.equal(m.players.get('d').seat, null, 'three seats only');
+  const s = m.snapshot(); assert.equal(s.jp[4], 'a'); assert.equal(s.jp[5], 'b'); assert.equal(s.jp[8], 'c');
+  assert.equal(s.pl.find((r) => r[0] === 'a')[17], 1); assert.equal(s.pl.find((r) => r[0] === 'b')[17], 2); assert.equal(s.pl.find((r) => r[0] === 'c')[17], 3);
   // driving: a sane move is taken, a teleport is refused
   const x0 = j.x, z0 = j.z;
   m.input('a', { veh: [x0, j.y, z0 - 1.5, 0] }, (clock += 100)); assert.ok(Math.abs(j.z - (z0 - 1.5)) < 0.01);

@@ -49,6 +49,35 @@ const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // Shadows by tier: 'live' (desktop: a sun shadow map drawn every frame, so the horde casts too), 'still' (weaker
 // laptops and tablets: the same map drawn once for the town and cliffs), 'baked' (phones: no shadow map at run time,
 // the ground carries a shade texture painted once at load). Everyone gets a soft blob under each character.
+const floorOf = (id) => OPENINGS.find((o) => o.b === id)?.y ?? fortRects.find((q) => q.id === id)?.y ?? 0;
+
+export function picadoSpans() {
+  const mis = BUILDINGS.find((b) => b.id === 'mision'), misY = floorOf('mision');
+  const mich = BUILDINGS.find((b) => b.id === 'michoacana'), michY = floorOf('michoacana');
+  const man = BUILDINGS.find((b) => b.id === 'mansion'), manY = floorOf('mansion');
+  const bellY = terrain(START_BELL.x, START_BELL.z);
+  const midZ = (mich.z0 + mich.z1) / 2;
+  const spans = [
+    // La Misión east facade brackets flanking the rose-window gable
+    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -30.5], end: [mis.x1 + 0.24, misY + 4.2, -25.6] },
+    { b: 'mision', a: [mis.x1 + 0.24, misY + 4.2, -22.4], end: [mis.x1 + 0.24, misY + 4.2, -17.5] },
+    // La Michoacana corner posts + lines converging on the plaza bell finial mast
+    { b: 'michoacana', a: [mich.x0 - 0.05, michY + 4.18, midZ - 4.78], end: [mich.x0 - 0.05, michY + 4.18, midZ + 4.78] },
+    { b: 'michoacana', a: [mich.x0 - 0.05, michY + 4.18, midZ - 4.78], end: [START_BELL.x, bellY + 3.35, START_BELL.z] },
+    { b: 'michoacana', a: [mich.x0 - 0.05, michY + 4.18, midZ + 4.78], end: [START_BELL.x, bellY + 3.35, START_BELL.z] },
+    // La Mansión porch columns & upper eave pilasters
+    { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 23.0], end: [man.x1 + 0.6, manY + 2.74, 25.6] },
+    { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 25.6], end: [man.x1 + 0.6, manY + 2.74, 30.4] },
+    { b: 'mansion', a: [man.x1 + 0.6, manY + 2.74, 30.4], end: [man.x1 + 0.6, manY + 2.74, 33.0] },
+    { b: 'mansion', a: [man.x1 + 0.08, manY + 5.75, 22.2], end: [man.x1 + 0.08, manY + 5.75, 33.8] },
+  ];
+  for (const f of fortRects) {
+    const zFront = f.id === 'norte' ? -48.35 : 48.35;
+    spans.push({ b: f.id, a: [-5.75, f.y + f.h + 1.65, zFront], end: [5.75, f.y + f.h + 1.65, zFront] });
+  }
+  return spans;
+}
+
 export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'high', touch = false, reduceMotion = false } = {}) {
   const shadows = tier === 'low' ? 'baked' : tier === 'high' && !touch ? 'live' : 'still';
   const R = rng(1987);
@@ -63,7 +92,6 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   // A painted band along the foot of each wall (a guardapolvo, as on any street in Mexico), standing a finger proud;
   // clay tiles on the roofs, laid a hand past the walls as eaves.
   const DADO = { mision: [0.66, 0.3, 0.18], mansion: [0.72, 0.33, 0.38], norte: tint(WALL.norte, 0.78), sur: tint(WALL.sur, 0.78) }, DADO_H = 0.85;
-  const floorOf = (id) => OPENINGS.find((o) => o.b === id)?.y ?? fortRects.find((q) => q.id === id)?.y ?? 0;
   const roofParts = [];
   const tiled = (x0, x1, y0, y1, z0, z1, col) => {
     const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0); g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -202,6 +230,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         }
       }
       for (let z = -29; z <= -20; z += 1.6) { box(-17.5, -16.1, y, y + 0.45, z, z + 0.5, C.wood); box(-13.9, -12.5, y, y + 0.45, z, z + 0.5, C.wood); }
+      for (const bz of [-30.5, -25.6, -22.4, -17.5]) box(b.x1 - 0.02, b.x1 + 0.28, y + 4.14, y + 4.26, bz - 0.06, bz + 0.06, C.dark);
       box(-19.3, -18.3, y, y + 1.0, -25.5, -22.5, [0.95, 0.9, 0.8]); box(-19.3, -18.3, y + 1.0, y + 1.05, -25.5, -22.5, [0.85, 0.2, 0.3]);
       for (let i = 0; i < 5; i++) cyl(-18.8, -25.2 + i * 0.6, 0.04, 0.04, y + 1.05, y + 1.3, [1, 0.95, 0.85], 4);
     }
@@ -318,12 +347,21 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     }
   }
   const masonry = (g, col) => parts.push(paint(g, col));
-  // fort dressing: a flagpole plus stone river culvert arches and recessed channel curbs
+  // fort dressing: central stone-collared flagpole, corner banner posts, stone river culvert arches and recessed channel curbs
   for (const f of fortRects) {
-    const fx = (f.x0 + f.x1) / 2, fz = (f.z0 + f.z1) / 2;
-    cyl(fx, fz, 0.06, 0.05, f.y + f.h, f.y + f.h + 5, C.dark, 5);
+    const fx = (f.x0 + f.x1) / 2, fz = (f.z0 + f.z1) / 2, flagY = f.y + f.h;
+    cyl(fx, fz, 0.24, 0.16, flagY, flagY + 0.35, C.rock3, 8);
+    cyl(fx, fz, 0.06, 0.045, flagY + 0.3, flagY + 5.05, C.dark, 6);
+    cyl(fx, fz, 0.1, 0.1, flagY + 5.02, flagY + 5.18, [0.95, 0.72, 0.25], 8);
     const flag = f.id === 'norte' ? [0.1, 0.62, 0.62] : [0.95, 0.3, 0.5];
-    box(fx + 0.05, fx + 1.8, f.y + f.h + 3.9, f.y + f.h + 4.9, fz - 0.03, fz + 0.03, flag);
+    box(fx + 0.05, fx + 1.05, flagY + 3.92, flagY + 4.92, fz - 0.03, fz + 0.03, flag);
+    box(fx + 1.05, fx + 1.85, flagY + 3.95, flagY + 4.88, fz - 0.025, fz + 0.025, tint(flag, 0.88));
+    masonry(new THREE.BoxGeometry(0.28, 0.28, 0.08).rotateZ(Math.PI / 4).translate(fx + 0.92, flagY + 4.42, fz), MWHITE);
+    const zFront = f.id === 'norte' ? -48.35 : 48.35;
+    for (const px of [-5.75, 5.75]) {
+      cyl(px, zFront, 0.08, 0.065, flagY, flagY + 1.72, C.wood, 6);
+      cyl(px, zFront, 0.09, 0.09, flagY + 1.7, flagY + 1.82, [0.95, 0.72, 0.25], 6);
+    }
     const archTrim = tint(WALL.norte, 0.62), curbTop = f.y + 0.04;
     for (const a of (f.arches || [])) {
       const z0 = a.z - 0.36, z1 = a.z + 0.36;
@@ -345,15 +383,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(-1.62, -1.26, f.y - 0.7, curbTop, f.z0 + 0.5, f.z1 - 0.5, archTrim);
     box(1.26, 1.62, f.y - 0.7, curbTop, f.z0 + 0.5, f.z1 - 0.5, archTrim);
   }
-  // spawn caves set into the cliff face: a dark mouth standing a hand proud of the rock, a stone frame round it.
-  // Laid out along the face (u) and into the rock (d), then turned to the face's own normal.
+  // spawn tunnels set into the cliff face: deep stone-framed mouth opening into dark rock bore
   for (const a of SPAWN_ALCOVES) {
     const y = terrain(a.x, a.z), yaw = Math.atan2(a.nx, a.nz);
     const local = (u0, u1, y0, y1, d0, d1, col) => { const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, d1 - d0); g.translate((u0 + u1) / 2, (y0 + y1) / 2, (d0 + d1) / 2); g.rotateY(yaw); g.translate(a.x, 0, a.z); parts.push(paint(g, col)); };
-    portal(masonry, a.x-.4*a.nx, y, a.z-.4*a.nz, yaw+Math.PI, 1.6, 3.2);
-    local(-1.6, 1.6, y - 0.5, y + 3.2, -0.08, 1.4, [0.08, 0.04, 0.05]);
-    local(-2.2, 2.2, y + 3.2, y + 3.7, -0.35, 0.9, C.rock3);
-    for (const s of [-1, 1]) local(s < 0 ? -2.2 : 1.6, s < 0 ? -1.6 : 2.2, y - 0.5, y + 3.2, -0.35, 0.9, C.rock3);
+    portal(masonry, a.x - 0.4 * a.nx, y, a.z - 0.4 * a.nz, yaw + Math.PI, 1.6, 3.2);
+    local(-1.55, 1.55, y - 0.5, y + 3.15, -0.05, 3.6, [0.05, 0.025, 0.03]);
+    local(-2.25, 2.25, y + 3.18, y + 3.75, -0.35, 1.2, C.rock3);
+    for (const s of [-1, 1]) local(s < 0 ? -2.25 : 1.55, s < 0 ? -1.55 : 2.25, y - 0.5, y + 3.18, -0.35, 1.2, C.rock3);
   }
   // supply truck tunnels in the north & south canyon walls: separated portal arch + rear bore liner (no coplanar overlap, zero flicker)
   for (const tn of TRUCK_TUNNELS) {
@@ -384,14 +421,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(-rw - 0.35, rw + 0.35, wy - 1.0, wy + rH + 0.55, cz + 8.0, cz + 8.6, [0.015, 0.01, 0.02]);
     for (let bx = -2.0; bx <= 2.01; bx += 0.8) cyl(bx, cz + 2.4, 0.07, 0.07, wy - 0.8, wy + rH, C.dark, 6);
   }
-  // Both entrances face west. Span the gaps between the outer cliff
-  // and the pillar so no decorative post stands across a walkable path.
-  for (const [z0,z1] of [[-20,-9.2],[12.2,24]]) {
-    const x = CAVE.pillar.x0, z = (z0+z1)/2, floor = terrain(x,z);
-    const ceiling = terrain(CAVE.mid.x,CAVE.mid.z) + CAVE.roof.clearH;
-    portal(masonry, x-.48, floor-.25, z, -Math.PI/2, (z1-z0)/2, ceiling-floor+.25);
-    box(x-.63,x+.46,ceiling,ceiling+.48,z0-.5,z1+.5,C.wood);
-  }
+  // La Cueva del Eco interior seam: keep both cave entrances raw carved sandstone (no brick portals here).
   // Seams of aquamarine along the gallery's dark ceiling edges. Keep the
   // centre open, and leave the pickup silhouettes on the floor alone.
   const vault = terrain(CAVE.mid.x,CAVE.mid.z) + CAVE.roof.clearH;
@@ -408,12 +438,14 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       masonry(tip,[.44,.98,.84]);
     }
   }
-  // plaza trouble bell out front of La Michoacana: ring it during free-roam to kick off wave 1
+  // plaza trouble bell out front of La Michoacana: includes finial mast anchoring the plaza picado lines
   {
     const by = terrain(START_BELL.x, START_BELL.z);
     box(START_BELL.x - 0.52, START_BELL.x - 0.38, by - 0.2, by + 2.55, START_BELL.z - 0.08, START_BELL.z + 0.08, C.wood);
     box(START_BELL.x + 0.38, START_BELL.x + 0.52, by - 0.2, by + 2.55, START_BELL.z - 0.08, START_BELL.z + 0.08, C.wood);
     box(START_BELL.x - 0.62, START_BELL.x + 0.62, by + 2.4, by + 2.58, START_BELL.z - 0.1, START_BELL.z + 0.1, C.wood);
+    cyl(START_BELL.x, START_BELL.z, 0.065, 0.055, by + 2.58, by + 3.44, C.wood, 6);
+    cyl(START_BELL.x, START_BELL.z, 0.09, 0.09, by + 3.36, by + 3.48, [0.95, 0.72, 0.25], 6);
     cyl(START_BELL.x, START_BELL.z, 0.34, 0.18, by + 1.8, by + 2.34, [0.88, 0.65, 0.2], 8);
     cyl(START_BELL.x, START_BELL.z, 0.07, 0.07, by + 1.66, by + 1.82, C.dark, 6);
     box(START_BELL.x - 0.38, START_BELL.x + 0.38, by + 2.58, by + 2.95, START_BELL.z - 0.04, START_BELL.z + 0.04, [0.95, 0.62, 0.15]);
@@ -464,6 +496,23 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   for (const b of FORT_BARRELS) {
     box(b.x - 0.48, b.x - 0.34, b.y, b.y + 0.16, b.z - 0.3, b.z + 0.3, C.wood);
     box(b.x + 0.34, b.x + 0.48, b.y, b.y + 0.16, b.z - 0.3, b.z + 0.3, C.wood);
+  }
+  // Hanging cords for every anchored picado span (in `town` static mesh so flags hang from a real string).
+  const spans = picadoSpans();
+  for (const { a, end } of spans) {
+    const NSEG = 10;
+    const pt = (t) => [a[0] + (end[0] - a[0]) * t, a[1] + (end[1] - a[1]) * t - Math.sin(t * Math.PI) * 0.45, a[2] + (end[2] - a[2]) * t];
+    for (let i = 0; i < NSEG; i++) {
+      const p0 = pt(i / NSEG), p1 = pt((i + 1) / NSEG);
+      const segLen = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) + 0.01;
+      const g = new THREE.BoxGeometry(0.022, 0.022, segLen);
+      const o = new THREE.Object3D();
+      o.position.set((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2);
+      o.lookAt(p1[0], p1[1], p1[2]);
+      o.updateMatrix();
+      g.applyMatrix4(o.matrix);
+      parts.push(paint(g, C.dark));
+    }
   }
 
   const tex = buildTextures(lowEnd ? 256 : 512);
@@ -557,23 +606,31 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const N = CANYON_WALLS.length;
     for (let k = 0; k < N; k++) {
       const prev = CANYON_WALLS[(k + N - 1) % N], w = CANYON_WALLS[k];
-      // round an inside corner of the canyon with a fan of columns; where the rock juts out instead, one column will do
-      const jut = prev.tx * w.tz - prev.tz * w.tx < 0;
-      for (let f = 0; f < (jut ? 1 : FAN); f++) {
+      // Round every corner (concave and convex) with smooth normal interpolation so crests never fold into sky fins
+      for (let f = 0; f < FAN; f++) {
         const a = f / FAN, mx = prev.nx + (w.nx - prev.nx) * a, mz = prev.nz + (w.nz - prev.nz) * a, l = Math.hypot(mx, mz) || 1;
         col(w.ax, w.az, mx / l, mz / l, run + f * 0.35, false);
       }
       run += FAN * 0.35;
       const headwall = Math.abs(w.nz) > 0.85;
       const n = Math.max(2, Math.ceil(w.len / (headwall && !lowEnd ? 0.8 : segBase)));
-      // the evenly spaced columns, plus a pair either side of each opening in this wall (one just inside the cut, one just past it)
       const cut = headwall ? OPEN.filter((p) => Math.sign(w.nz) === p.nz).flatMap((p) => [-0.55, -0.1, 0.1, 0.55].map((e) => (p.x + Math.sign(e) * p.hw + e - w.ax) / w.tx)) : [];
-      const us = [...cut, ...Array.from({ length: n }, (_, i) => w.len * i / n).filter((u) => cut.every((q) => Math.abs(q - u) > 0.25))].filter((u) => u >= 0 && u < w.len).sort((a, b) => a - b);
+      const us = [...cut, ...Array.from({ length: n }, (_, i) => w.len * (i + 0.5) / n).filter((u) => cut.every((q) => Math.abs(q - u) > 0.25))].filter((u) => u > 0.12 && u < w.len).sort((a, b) => a - b);
       for (const u of us) col(w.ax + w.tx * u, w.az + w.tz * u, w.nx, w.nz, run + u, true);
       run += w.len;
     }
-    // and no crest runs much further back than its neighbours along the wall: a full one beside the stopped ones
-    // stood up on its own as a sheet against the sky
+    // Smooth rim normals & reach across neighbouring columns so corners round back smoothly at height
+    let rnx = cols.map((c) => c.nx), rnz = cols.map((c) => c.nz);
+    for (let pass = 0; pass < 4; pass++) {
+      const nx2 = new Float64Array(cols.length), nz2 = new Float64Array(cols.length);
+      for (let i = 0; i < cols.length; i++) {
+        const i0 = (i - 1 + cols.length) % cols.length, i1 = (i + 1) % cols.length;
+        const sx = rnx[i0] + rnx[i] * 2 + rnx[i1], sz = rnz[i0] + rnz[i] * 2 + rnz[i1], sl = Math.hypot(sx, sz) || 1;
+        nx2[i] = sx / sl; nz2[i] = sz / sl;
+      }
+      rnx = Array.from(nx2); rnz = Array.from(nz2);
+    }
+    cols.forEach((c, i) => { c.rnx = rnx[i]; c.rnz = rnz[i]; });
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 1; i < cols.length; i++) cols[i].reach = Math.min(cols[i].reach, cols[i - 1].reach + 2 * (cols[i].s - cols[i - 1].s));
       for (let i = cols.length - 2; i >= 0; i--) cols[i].reach = Math.min(cols[i].reach, cols[i + 1].reach + 2 * (cols[i + 1].s - cols[i].s));
@@ -588,8 +645,6 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         + 1.6 * smooth((hf - 0.86) / 0.14) ** 2;
       d = Math.max(h < 3 ? 0 : -0.35, d);
       if (c.open && y <= c.open.top + 1e-3) return c.open.depth;
-      // where the rock behind is narrow (a jutting corner) the face stands straighter, so it never leans into the line
-      // where it meets the face behind: leaning in and stopping there twisted it into a sliver seen edge-on
       return Math.min(c.reach, d * Math.min(1, c.reach / 10) * (1 - 0.85 * c.cave * (1 - smooth((h - 3.6) / 2))));
     };
     const PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
@@ -599,23 +654,24 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     cols.forEach((c, i) => {
       const yTop = c.yb + c.H, dTop = back(c, yTop);
       const rowY = (j) => c.yb - 1.5 + (c.H + 1.5) * j / (NF - 1);
-      // over an opening: the row just under its top goes up to it and the next comes down to just over it, a flat roof
       let jo = -1; if (c.open) for (let j = 0; j < NF - 1; j++) if (rowY(j) <= c.open.top) jo = j;
       for (let j = 0; j < RN; j++) {
         let y, o;
         if (j < NF) { y = !c.open ? rowY(j) : j === jo ? c.open.top : j === jo + 1 ? c.open.top + 0.3 : rowY(j); o = back(c, y); }
         else {
           const t = ((j - NF + 1) / NT) ** 1.4, want = dTop + (RIM - dTop) * t; o = Math.min(c.reach, want);
-          const px = c.bx + c.nx * o, pz = c.bz + c.nz * o, k = Math.sqrt((j - NF + 1) / NT) * (1 - smooth((c.reach - 18) / 6));
-          // a crest stopped where it meets the crest of the face behind (a jutting corner) runs to a height set by where
-          // it ends, not by which wall it came from, so the two meet level instead of one standing up as a thin blade
-          const crest = terrain(px, pz) + ridgeOf(px, pz) * (0.55 + 0.45 * smooth(o / 7)) + 0.45 * (o - 3); // (as low as the nose it rises from)
-          y = want > c.reach ? crest : (yTop + 0.45 * (o - dTop)) * (1 - k) + crest * k + 1.6 * t * (fbm2(px * 0.15, pz * 0.15) - 0.5);
+          const dirK = c.open ? 0 : smooth((o - 1.5) / 6);
+          const dnx = c.nx + (c.rnx - c.nx) * dirK, dnz = c.nz + (c.rnz - c.nz) * dirK, dl = Math.hypot(dnx, dnz) || 1;
+          const px = c.bx + (dnx / dl) * o, pz = c.bz + (dnz / dl) * o;
+          const k = Math.max(smooth((j - NF + 1) / NT), smooth((want - c.reach + 1.2) / 1.5));
+          const crest = terrain(px, pz) + ridgeOf(px, pz) * (0.55 + 0.45 * smooth(o / 7)) + 0.45 * (o - 3);
+          y = (yTop + 0.45 * (o - dTop)) * (1 - k) + crest * k + 1.4 * t * (fbm2(px * 0.15, pz * 0.15) - 0.5);
         }
+        const dirK = c.open ? 0 : smooth(j / (NF - 1)) * 0.85 * (1 - smooth((c.reach - 18) / 8));
+        const ex = c.nx + (c.rnx - c.nx) * dirK, ez = c.nz + (c.rnz - c.nz) * dirK, el = Math.hypot(ex, ez) || 1;
         const q = i * RN + j;
-        pos.set([c.bx + c.nx * o, y, c.bz + c.nz * o], q * 3);
-        uv.set([c.s / run * Math.round(run / 7), (j < NF ? y : yTop + (o - dTop)) / 7], q * 2); // a whole number of times round: no seam where it meets itself
-        // strata: flat bands with soft joins that rise and dip along the wall; mottled; dark streaks where water runs down
+        pos.set([c.bx + (ex / el) * o, y, c.bz + (ez / el) * o], q * 3);
+        uv.set([c.s / run * Math.round(run / 7), (j < NF ? y : yTop + (o - dTop)) / 7], q * 2);
         const band = (y - c.yb) * 0.21 + 1.6 * fbm2(c.qx * 0.02 + 3, c.qz * 0.02) + 0.4 * fbm2(c.qx * 0.15, c.qz * 0.15 + y * 0.6), b0 = Math.floor(band);
         const a = PAL[((b0 % PAL.length) + PAL.length) % PAL.length], b = PAL[(((b0 + 1) % PAL.length) + PAL.length) % PAL.length], f = smooth((band - b0 - 0.35) / 0.3);
         const top = j < NF ? 0 : smooth((j - NF + 1) / 2) * (0.5 + 0.5 * fbm2(c.qx * 0.2, c.qz * 0.2 + j));
@@ -624,6 +680,18 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
         if (i < M - 1 && j < RN - 1) idx.push(q, q + RN, q + 1, q + RN, q + RN + 1, q + 1);
       }
     });
+    // Relax upper crest rows laterally so adjacent wall corners blend smoothly without any protruding fin
+    for (let pass = 0; pass < 2; pass++) {
+      for (let j = NF - 1; j < RN; j++) {
+        const yTmp = new Float32Array(M - 1);
+        for (let i = 0; i < M - 1; i++) {
+          const i0 = (i - 1 + (M - 1)) % (M - 1), i1 = (i + 1) % (M - 1);
+          yTmp[i] = 0.25 * pos[(i0 * RN + j) * 3 + 1] + 0.5 * pos[(i * RN + j) * 3 + 1] + 0.25 * pos[(i1 * RN + j) * 3 + 1];
+        }
+        for (let i = 0; i < M - 1; i++) pos[(i * RN + j) * 3 + 1] = yTmp[i];
+        pos[((M - 1) * RN + j) * 3 + 1] = pos[j * 3 + 1];
+      }
+    }
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rg.setAttribute('color', new THREE.BufferAttribute(colr, 3)); rg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     rg.setIndex(idx); rg.computeVertexNormals();
@@ -664,52 +732,115 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
       rockParts.push(sandstone(s*x,wy-.31,BOUNDS.z0+z,r,h,tint(C.rock,.75),spring,!lowEnd));
     }
   }
-  // Sculpted sandstone formation for La Cueva del Eco: central rock headland pillar, vaulted cave roof, overhang & waterfall ledges
+  // Natural stratified sandstone formation for La Cueva del Eco (matches cliff strata palette & seamlessly merges east)
   {
     const caveFloorY = terrain(CAVE.mid.x, CAVE.mid.z);
     const ceilY = caveFloorY + CAVE.roof.clearH;
-    const addRockBox = (x0, x1, y0, y1, z0, z1, col) => {
-      // lumpy, not a plank: the slab is cut finer and every point nudged by noise (the underside only ever up, so the
-      // cave's headroom stays what the map says)
-      const seg = (d) => Math.max(1, Math.ceil(d / 1.6));
-      let g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0, seg(x1 - x0), seg(y1 - y0), seg(z1 - z0)).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-      g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g);
-      const gp = g.attributes.position;
-      for (let i = 0; i < gp.count; i++) {
-        const px = gp.getX(i), py = gp.getY(i), pz = gp.getZ(i), n = (a, b) => 0.9 * (fbm2(a * 0.31, b * 0.31) - 0.5);
-        gp.setXYZ(i, px + n(py + 3, pz), py + (py <= y0 + 1e-3 ? Math.abs(n(px, pz + 7)) : n(px, pz + 7)), pz + n(px - 5, py));
-      }
+    const CAVE_PAL = [C.stoneC, C.stoneA, C.stoneB, C.stoneD, C.stoneA, C.scree].map((c) => c.map((v) => v * 1.22));
+    const CAVE_SCRUB = [0.62, 0.56, 0.3];
+    const finishSandstone = (g, topBlend = 0) => {
       g.computeVertexNormals(); g = g.toNonIndexed();
       const p = g.attributes.position, c = new Float32Array(p.count * 3), u = new Float32Array(p.count * 2);
       for (let i = 0; i < p.count; i++) {
         const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
-        const lit = 0.76 + 0.28 * fbm2(px * 0.22 + py * 0.1, pz * 0.22);
-        c.set([col[0] * lit, col[1] * lit, col[2] * lit], i * 3);
-        u[i * 2] = (px + pz * 0.6) / 4; u[i * 2 + 1] = py / 4;
+        const band = (py - caveFloorY) * 0.22 + 1.2 * fbm2(px * 0.04 + 3, pz * 0.04) + 0.35 * fbm2(px * 0.16, pz * 0.16 + py * 0.55);
+        const b0 = Math.floor(band);
+        const a = CAVE_PAL[((b0 % CAVE_PAL.length) + CAVE_PAL.length) % CAVE_PAL.length];
+        const b = CAVE_PAL[(((b0 + 1) % CAVE_PAL.length) + CAVE_PAL.length) % CAVE_PAL.length];
+        const f = smooth((band - b0 - 0.35) / 0.3);
+        const scrub = topBlend ? smooth((py - topBlend) / 2.2) * (0.35 + 0.45 * fbm2(px * 0.15, pz * 0.15)) : 0;
+        const lit = 0.82 + 0.24 * fbm2(px * 0.35 + py * 0.12, pz * 0.35);
+        for (let m = 0; m < 3; m++) c[i * 3 + m] = ((a[m] + (b[m] - a[m]) * f) * (1 - scrub) + CAVE_SCRUB[m] * scrub) * lit;
+        u[i * 2] = (px + pz * 0.6) / 6; u[i * 2 + 1] = py / 6;
       }
-      g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
-      rockParts.push(g);
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
+      return g;
     };
-    const addRockCyl = (x, z, r, y0, y1, col) => {
-      let g = new THREE.CylinderGeometry(r * 0.92, r, y1 - y0, 12).translate(x, (y0 + y1) / 2, z);
-      g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = g.toNonIndexed();
-      const p = g.attributes.position, c = new Float32Array(p.count * 3), u = new Float32Array(p.count * 2);
-      for (let i = 0; i < p.count; i++) {
-        const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
-        const lit = 0.78 + 0.24 * fbm2(px * 0.2 + py * 0.1, pz * 0.2);
-        c.set([col[0] * lit, col[1] * lit, col[2] * lit], i * 3);
-        u[i * 2] = (px + pz * 0.6) / 4; u[i * 2 + 1] = py / 4;
+    // Central headland sandstone crag respecting CAVE.pillar bounds at base and blending smoothly up into the bluff
+    const pillarGeo = (() => {
+      const NY = lowEnd ? 8 : 12, CX = 28.2, baseR = 2.32;
+      const ringN = 16;
+      const pPos = new Float32Array((ringN + 1) * (NY + 1) * 3), pIdx = [];
+      for (let iy = 0; iy <= NY; iy++) {
+        const ty = iy / NY;
+        const y = (caveFloorY - 1.5) + (ceilY + 1.2 - (caveFloorY - 1.5)) * ty;
+        const ledge = 0.28 * Math.sin(ty * Math.PI * 2.5);
+        const eastShift = smooth((ty - 0.55) / 0.45) * 1.4;
+        for (let ir = 0; ir <= ringN; ir++) {
+          const ang = (ir / ringN) * Math.PI * 2;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const rx = baseR * (1 - 0.14 * ty + 0.1 * (fbm2(sa * 2 + ty, ca * 2) - 0.5) * smooth(ty * 2)) + ledge * Math.abs(ca);
+          const x = CX + eastShift + ca * rx;
+          const halfZ = 10.6 + baseR * (1 - 0.12 * ty);
+          const z = 1.5 + Math.max(-halfZ, Math.min(halfZ, sa * (10.7 + baseR) + Math.sign(sa) * 0.1))
+            + 0.32 * (fbm2(x * 0.25, y * 0.4 + sa) - 0.5) * smooth(ty * 2);
+          const q = iy * (ringN + 1) + ir;
+          pPos.set([Math.max(CAVE.pillar.x0 + 0.04, Math.min(CAVE.pillar.x1 + 2.0, x)), y, Math.max(-11.55, Math.min(14.55, z))], q * 3);
+          if (ir < ringN && iy < NY) {
+            const a = q, b = a + 1, c = a + ringN + 1, d = c + 1;
+            pIdx.push(a, c, b, b, c, d);
+          }
+        }
       }
-      g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.setAttribute('uv', new THREE.BufferAttribute(u, 2));
-      rockParts.push(g);
-    };
-    // Central Cave Headland Pillar + rounded nose ends
-    addRockBox(CAVE.pillar.x0, CAVE.pillar.x1, caveFloorY - 1.5, ceilY + 9.5, -9.2, 12.2, C.stoneB);
-    addRockCyl(28.2, -9.2, 2.4, caveFloorY - 1.5, ceilY + 9.2, C.stoneA);
-    addRockCyl(28.2, 12.2, 2.4, caveFloorY - 1.5, ceilY + 9.2, C.stoneA);
-    // Vaulted Cave Roof & stepped mesa ridge blending up to the east canyon rim
-    addRockBox(CAVE.roof.x0 - 0.3, 39.5, ceilY, ceilY + 5.5, CAVE.roof.z0, CAVE.roof.z1, C.stoneC); // a hand proud of the pillar's face: one plane shared by both flickered
-    addRockBox(27.2, 40.5, ceilY + 5.5, ceilY + 10.5, CAVE.roof.z0 + 1.5, CAVE.roof.z1 - 1.5, C.stoneA);
+      const outG = new THREE.BufferGeometry();
+      outG.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      outG.setIndex(pIdx);
+      return finishSandstone(outG);
+    })();
+    rockParts.push(pillarGeo);
+    // Natural arched cave brow & terraced upper sandstone headland spanning both mouths without flat slabs
+    {
+      const NZ = lowEnd ? 26 : 44, NV = lowEnd ? 11 : 16;
+      const browPos = new Float32Array((NZ + 1) * (NV + 1) * 3), browIdx = [];
+      const mouthArch = (z) => {
+        const nBell = Math.exp(-(((z + 15.2) / 4.2) ** 2));
+        const sBell = Math.exp(-(((z - 17.8) / 4.2) ** 2));
+        return Math.max(nBell, sBell);
+      };
+      for (let iz = 0; iz <= NZ; iz++) {
+        const tz = iz / NZ, z = -22.5 + 48.0 * tz;
+        const arch = mouthArch(z), endSink = smooth((Math.abs(z - 1.5) - 18.5) / 5.5);
+        const browLow = ceilY + 0.12 + 1.45 * arch - 2.6 * endSink;
+        const topY = ceilY + 9.2 - 3.4 * endSink + 1.8 * Math.sin(z * 0.16 + 0.5) + 1.2 * fbm2(z * 0.12, 4);
+        const lipX = 25.85 + 0.85 * Math.sin(z * 0.22 + 0.9) + 1.1 * smooth((Math.abs(z - 1.5) - 15) / 9) + 0.5 * arch;
+        for (let iv = 0; iv <= NV; iv++) {
+          const tv = iv / NV;
+          let x, y;
+          if (tv < 0.22) { // underside ceiling sloping back inside cave without ever dipping below ceilY
+            const k = tv / 0.22;
+            x = 39.2 + (lipX - 39.2) * k;
+            y = ceilY + 0.08 + (browLow - (ceilY + 0.08)) * smooth(k);
+          } else { // tiered sandstone cliff face climbing back into the east rim
+            const k = (tv - 0.22) / 0.78;
+            const step1 = smooth((k - 0.28) / 0.14) * 2.1;
+            const step2 = smooth((k - 0.62) / 0.14) * 2.8;
+            const rough = 0.72 * (fbm2(z * 0.22 + k * 2, k * 4.5) - 0.5) * Math.sin(k * Math.PI);
+            x = lipX + step1 + step2 + (39.6 - (lipX + 4.9)) * (k ** 1.35) + rough;
+            y = browLow + (topY - browLow) * smooth(k) + 0.35 * (fbm2(x * 0.2, z * 0.2) - 0.5);
+          }
+          const q = iz * (NV + 1) + iv;
+          browPos.set([x, y, z], q * 3);
+          if (iz < NZ && iv < NV) {
+            const a = q, b = a + 1, c = a + NV + 1, d = c + 1;
+            browIdx.push(a, c, b, b, c, d);
+          }
+        }
+      }
+      const bg = new THREE.BufferGeometry();
+      bg.setAttribute('position', new THREE.BufferAttribute(browPos, 3));
+      bg.setIndex(browIdx);
+      rockParts.push(finishSandstone(bg, ceilY + 6.4));
+    }
+    // Weathered sandstone shoulders flanking the cave openings (strictly outside walkable paths)
+    for (const [sx, sy, sz, sr, sh, col] of [
+      [27.4, caveFloorY - 0.2, -20.8, 2.5, 4.6, C.stoneA],
+      [27.6, caveFloorY - 0.2, 23.6, 2.6, 4.8, C.stoneA],
+      [28.2, ceilY - 0.5, -18.5, 1.9, 3.4, C.stoneD],
+      [28.2, ceilY - 0.5, 21.5, 2.0, 3.5, C.stoneD],
+      [29.2, ceilY + 2.8, -5.0, 2.2, 4.2, C.stoneB],
+      [29.2, ceilY + 2.8, 7.8, 2.2, 4.0, C.stoneB],
+    ]) rockParts.push(sandstone(sx, sy, sz, sr, sh, tint(col, 1.12), R, !lowEnd));
     // Bundles of tapering calcite hang from the vault instead of floating
     // rocks. Stop well above the player and the lamp line.
     for (let i = 0; i < 11; i++) {
@@ -796,13 +927,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     sign.position.set(mid, LOCKER.y + 2.45, mb.z0 + mb.wall + 0.02); scene.add(sign);
   }
 
-  // ---- papel picado strung between things
-  const picado = buildPicado(R, [
-    [[-9.6, 4.1, -27], [-3, 3.6, -27]], [[-9.6, 4.1, -21], [-3, 3.6, -21]],
-    [[6.5, 3.8, -1.5], [6.5, 3.8, 8]], [[8.9, 4.1, 0], [3, 3.5, 4]],
-    [[-7.4, 4.4, 23], [-2, 3.7, 26]], [[-7.4, 4.4, 33], [-2, 3.7, 30]],
-    [[-6, 5.1, -48], [6, 5.1, -48]], [[-6, 5.1, 48], [6, 5.1, 48]],
-  ].map(([a, b]) => [[a[0], a[1] + terrain(a[0], a[2]), a[2]], [b[0], b[1] + terrain(b[0], b[2]), b[2]]]));
+  // ---- papel picado strung strictly between physical anchors (cords added above into `town`)
+  const picado = buildPicado(R, spans.map((s) => [s.a, s.end]));
   scene.add(picado); picado.castShadow = shadows !== 'baked';
 
   // ---- the sky, the sun, clouds, far mountains, and the country beyond the rim (so the canyon sits in a landscape)
@@ -1153,14 +1279,21 @@ function buildSky(scene, R, { lowEnd }) {
   const far = [];
   const ring = (n, r0, r1, h0, h1, base, lit, hazeK) => {
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + R() * 0.25, r = r0 + R() * (r1 - r0), h = h0 + R() * (h1 - h0), wide = h * (0.8 + R() * 0.7);
-      const mesa = R() < 0.4, geo = mesa ? new THREE.CylinderGeometry(wide * (0.3 + R() * 0.15), wide * 0.72, h * 0.62, 6 + Math.floor(R() * 3), 1) : new THREE.ConeGeometry(wide, h, 5 + Math.floor(R() * 3), 1, true);
-      geo.scale(1 + R() * 0.5, 1, 1); geo.rotateY(R() * 6); geo.translate(Math.cos(a) * r, (mesa ? h * 0.31 : h / 2) - 3, Math.sin(a) * r);
-      far.push(shaded(geo, base, lit, h * 0.7, hazeK));
+      const a = (i / n) * Math.PI * 2 + R() * 0.25, r = r0 + R() * (r1 - r0), h = h0 + R() * (h1 - h0), wide = h * (0.9 + R() * 0.7);
+      const topR = R() < 0.55 ? wide * (0.38 + R() * 0.22) : wide * (0.24 + R() * 0.14);
+      const geo = new THREE.CylinderGeometry(topR, wide * 0.85, h * 0.58, 9 + Math.floor(R() * 4), 2);
+      const p = geo.attributes.position;
+      for (let vi = 0; vi < p.count; vi++) {
+        const px = p.getX(vi), py = p.getY(vi), pz = p.getZ(vi);
+        const kink = 1 + 0.18 * Math.sin(px * 0.13 + pz * 0.17 + i) + 0.12 * Math.cos(py * 0.2 + i);
+        p.setXYZ(vi, px * kink, py + (py > 0 ? 0.12 * h * Math.sin(px * 0.11 + pz * 0.09) : 0), pz * kink);
+      }
+      geo.scale(1 + R() * 0.5, 1, 1); geo.rotateY(R() * 6); geo.translate(Math.cos(a) * r, h * 0.27 - 3, Math.sin(a) * r);
+      far.push(shaded(geo, base, lit, h * 0.72, hazeK));
     }
   };
-  ring(lowEnd ? 12 : 18, 165, 190, 16, 34, [0.25, 0.085, 0.13], [0.88, 0.34, 0.15], 0.62);
-  ring(lowEnd ? 16 : 24, 208, 240, 34, 78, [0.3, 0.13, 0.32], [0.9, 0.44, 0.28], 0.8);
+  ring(lowEnd ? 12 : 18, 172, 196, 15, 32, [0.25, 0.085, 0.13], [0.88, 0.34, 0.15], 0.64);
+  ring(lowEnd ? 16 : 24, 212, 244, 28, 56, [0.3, 0.13, 0.32], [0.9, 0.44, 0.28], 0.82);
   const farMesh = new THREE.Mesh(mergeGeometries(far), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); farMesh.renderOrder = -1; scene.add(farMesh);
 
   // clouds: a few squashed lumps each, peach on top and mauve underneath, wheeling slowly round the canyon
@@ -1458,11 +1591,11 @@ function buildPicado(R, strings) {
   const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter;
   const quads = [];
   for (const [a, b] of strings) {
-    const len = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.floor(len / 0.8), dir = [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.max(2, Math.floor((len - 0.35) / 0.78)), dir = [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
     for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n, sag = Math.sin(t * Math.PI) * 0.5;
+      const t = 0.04 + 0.92 * ((i + 0.5) / n), sag = Math.sin(t * Math.PI) * 0.45;
       const g = new THREE.PlaneGeometry(0.62, 0.78); g.translate(0, -0.39, 0);
-      g.rotateY(Math.atan2(-dir[1], dir[0]) + (R() - 0.5) * 0.25); g.rotateX((R() - 0.5) * 0.2);
+      g.rotateY(Math.atan2(-dir[1], dir[0]) + (R() - 0.5) * 0.14); g.rotateX((R() - 0.5) * 0.12);
       g.translate(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag, a[2] + (b[2] - a[2]) * t);
       // Preserve the four indexed corners and UVs for the holes and wind.
       const colour = PICADO[i % PICADO.length];

@@ -651,6 +651,27 @@ export function createAudio() {
       nz(sfx, t, 0.35, { type: 'highpass', f: 1900, f2: 3600, v: 0.25 });
       for (let k = 0; k < 3; k++) tone(sfx, t + k * 0.06, 0.09, 260 + k * 55, { f2: 180, type: 'sine', v: 0.16 });
     },
+    overshield() {
+      const t = ctx.currentTime;
+      [60, 64, 67, 72, 76].forEach((n, i) => tone(sfx, t + i * 0.09, 0.32, midi(n), { type: 'triangle', v: 0.18, a: 0.03 }));
+      tone(sfx, t, 0.65, 190, { f2: 520, type: 'sine', v: 0.2, a: 0.08 });
+      nz(sfx, t + 0.05, 0.35, { type: 'bandpass', f: 1600, f2: 3200, q: 2, v: 0.14 });
+    },
+    equip(kind) {
+      const t = ctx.currentTime;
+      if (kind === 'burbuja') {
+        tone(sfx, t, 0.55, 220, { f2: 440, type: 'sine', v: 0.26, a: 0.04 });
+        tone(sfx, t + 0.04, 0.45, 330, { f2: 660, type: 'triangle', v: 0.16 });
+        nz(sfx, t, 0.25, { type: 'bandpass', f: 900, f2: 1800, q: 1.5, v: 0.18 });
+      } else if (kind === 'regenerador') {
+        [67, 71, 74, 79].forEach((n, i) => tone(sfx, t + i * 0.05, 0.28, midi(n), { type: 'sine', v: 0.16, a: 0.02 }));
+        tone(sfx, t, 0.4, 392, { f2: 587, type: 'triangle', v: 0.14 });
+      } else {
+        nz(sfx, t, 0.28, { type: 'highpass', f: 1200, f2: 3400, v: 0.3 });
+        tone(sfx, t, 0.24, 920, { f2: 240, type: 'sawtooth', v: 0.18 });
+        tone(sfx, t + 0.05, 0.22, 1380, { f2: 420, type: 'square', v: 0.12 });
+      }
+    },
     close() {
       clearTimeout(clipTimer); clearTimeout(foleyTimer); clearTimeout(lyriaTimer);
       api.mazoStop();

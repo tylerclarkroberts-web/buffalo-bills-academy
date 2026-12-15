@@ -120,7 +120,7 @@ test('the big ones leave their gun behind; swap with ACTION or walk over with an
   drop.x = p.x; drop.z = p.z; drop.y = p.y;
   run(m, 0.3);
   // carrying two guns does not overwrite one accidentally just by walking past
-  assert.equal(m.pickups.length, 1, 'the dropped gun waits on the ground when both slots are full');
+  assert.equal(m.pickups.filter((k) => k.kind === 'weapon').length, 1, 'the dropped gun waits on the ground when both slots are full');
   assert.equal(m.personal('t').pr?.k, 'swap');
   m.input('t', { p: [p.x, p.y, p.z], act: true }, 100);
   run(m, 0.2);
