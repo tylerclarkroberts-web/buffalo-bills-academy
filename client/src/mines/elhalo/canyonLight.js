@@ -1,0 +1,278 @@
+// A metre-spaced light probe grid for the town, canyon and gallery. Bake
+// once from the same solids as the match. No extra scene draws or downloads.
+import * as T from 'three';
+import { MAP, terrain, pointInPoly, creekX } from '../../../../server/elhalo/map.js';
+
+const W = 80, D = 160, H = 16, layer = W*D;
+const index = (x,y,z) => x + W*z + layer*y;
+const clamp = (v,max) => Math.max(0,Math.min(v,max));
+export function bakeProbes() {
+  // Solid cells store a palette index. Use the nearest surface hit to
+  // colour the diffuse bounce. The western sun reaches across the rim.
+  const stone = 1, adobe = 2, pink = 3, scrub = 4, river = 5;
+  const paint = [null,[1,.47,.24],[1,.8,.54],[1,.17,.31],[.35,.76,.16],[.05,.72,.92]];
+  const cells = new Uint8Array(layer*H);
+  for (let z=0; z<D; z++) for (let x=0; x<W; x++) {
+    const a=x-39.5, b=z-79.5, rim=!pointInPoly(a,b);
+    const h = rim ? 14 : 4+terrain(a,b);
+    const color = !rim && Math.abs(a-creekX(b))<2 ? river : stone;
+    for (let y=0; y<h-.5 && y<H; y++) cells[index(x,y,z)]=color;
+  }
+  // Include thin lintels and floor slabs even when between sample centres.
+  for (const b of MAP.boxes) {
+    if (!b.solid) continue;
+    const c = b.k?.startsWith('cave') ? stone : b.x0>=9 && b.z0>=-2 && b.z1<=8 ? pink : adobe;
+    for (let z=clamp(Math.floor(b.z0+80),D); z<Math.min(D,b.z1+80); z++)
+      for (let x=clamp(Math.floor(b.x0+40),W); x<Math.min(W,b.x1+40); x++)
+        for (let y=clamp(Math.floor(b.y0+4),H); y<Math.min(H,b.y1+4); y++) cells[index(x,y,z)]=c;
+  }
+  for (const b of MAP.circles) {
+    const r=Math.max(.6,b.r);
+    for (let z=Math.max(0,Math.floor(b.z+80-r)); z<Math.min(D,b.z+80+r); z++)
+      for (let x=Math.max(0,Math.floor(b.x+40-r)); x<Math.min(W,b.x+40+r); x++)
+        if ((x-39.5-b.x)**2+(z-79.5-b.z)**2 <= r*r)
+          for (let y=Math.max(0,Math.floor(b.y0+4)); y<Math.min(H,b.y1+4); y++) cells[index(x,y,z)]=b.k.includes('rock') ? stone : scrub;
+  }
+
+  const data=new Uint8Array(layer*H*4);
+  const rays=Array.from({length:12},(_,i)=>{
+    const a=i*2.4, dy=(i+.5)/6-1, r=Math.sqrt(1-dy*dy);
+    return Array.from({length:6},(_,j)=>{
+      const d=j+1;
+      return [Math.round(d*r*Math.cos(a)),Math.round(d*dy),Math.round(d*r*Math.sin(a))];
+    });
+  });
+  for (let y=0; y<H; y++) for (let z=0; z<D; z++) for (let x=0; x<W; x++) {
+    const p=index(x,y,z), k=p*4;
+    let sun=1;
+    for (let h=1; y+h<H; h++) {
+      const sx=x-Math.round(.89*h), sz=z+Math.round(.39*h);
+      if (sx<0 || sz>=D) break;
+      if (cells[index(sx,y+h,sz)]) { sun=0; break; }
+    }
+    let sky=0, near=0, red=0, green=0, blue=0;
+    for (let i=0; i<rays.length; i++) {
+      const ray=rays[i];
+      for (let j=0; j<6; j++) {
+        const d=ray[j], a=x+d[0], b=y+d[1], c=z+d[2];
+        const hit=a<0||a>=W||c<0||c>=D||b<0||b>=H ? 0 : cells[index(a,b,c)];
+        if (hit) {
+          const weight=(6-j)/6, rgb=paint[hit];
+          if (j<2) near+=weight;
+          red+=rgb[0]*weight; green+=rgb[1]*weight; blue+=rgb[2]*weight;
+          break;
+        }
+        if (j===5 && i>=6) sky+=1/6;
+      }
+    }
+    const ao=1-.056*near;
+    const bounce=(.016+.049*sun)*(.4+.6*sky);
+    data[k]   =clamp(225*ao*(.15+.63*sky+red*bounce),255);
+    data[k+1] =clamp(225*ao*(.19+.7*sky+green*bounce),255);
+    data[k+2] =clamp(225*ao*(.32+.74*sky+blue*bounce),255);
+    data[k+3] =255*sun;
+  }
+  return data;
+}
+
+export function sampleProbe(data,point,out) {
+  const x=clamp(point.x+39.5,W-1.001), z=clamp(point.z+79.5,D-1.001), y=clamp(point.y+3.5,H-1.001);
+  const a=x|0,b=y|0,c=z|0;
+  out.set(0,0,0,0);
+  for (let i=0; i<8; i++) {
+    const u=i&1,v=(i>>1)&1,w=i>>2;
+    const k=4*index(a+u,b+v,c+w);
+    const weight=(1-Math.abs(x-a-u))*(1-Math.abs(y-b-v))*(1-Math.abs(z-c-w))/255;
+    out.x+=weight*data[k]; out.y+=weight*data[k+1]; out.z+=weight*data[k+2]; out.w+=weight*data[k+3];
+  }
+  return out;
+}
+
+export function canyonLight({shadows,reduceMotion,lamps}) {
+  const data=bakeProbes();
+  const texture=new T.Data3DTexture(data,W,D,H);
+  texture.minFilter=texture.magFilter=T.LinearFilter;
+  texture.needsUpdate=true;
+  const probe=new T.Vector4(), local=new T.Vector4(1,1,1,1);
+  const hour={value:0}, seconds={value:0};
+  const live=shadows==='live', baked=shadows==='baked';
+  const coated=new WeakSet();
+  function apply(m,style='town') {
+    if (coated.has(m)) return;
+    coated.add(m);
+    const prior=m.onBeforeCompile, program=m.customProgramCacheKey();
+    m.customProgramCacheKey=()=>program+'-probes-'+style+shadows;
+    m.onBeforeCompile=(s,r)=>{
+      prior.call(m,s,r);
+      Object.assign(s.uniforms,{probeMap:{value:texture},moonK:hour,breeze:seconds});
+      const actor=style==='actor', rock=style==='rock';
+      if (style==='ground') s.uniforms.lampXZ={value:lamps.slice(0,6).map(([x,,z])=>new T.Vector2(x,z))};
+      if (live && !reduceMotion && rock) {
+        // Shimmer stays on the distant cliffs, away from hands and moving actors.
+        s.vertexShader='uniform float breeze, moonK;\n'+s.vertexShader.replace('#include <project_vertex>',`
+          #include <project_vertex>
+          float heat=smoothstep(24.,58.,-mvPosition.z)*(1.-moonK);
+          gl_Position.x+=.001*heat*gl_Position.w*sin(position.y*4.+breeze*2.+position.x*.31);
+        `);
+      }
+      s.fragmentShader=`
+        uniform highp sampler3D probeMap;
+        uniform float moonK, breeze;
+        ${style==='ground' ? 'uniform vec2 lampXZ[6];' : ''}
+        vec4 indirectAt(vec3 p) {
+          return texture(probeMap, (p.xzy + vec3(40.,80.,4.)) / vec3(80.,160.,16.));
+        }
+      `+s.fragmentShader.replace('#include <lights_fragment_end>', `
+        #include <lights_fragment_end>
+        vec3 surface = cameraPosition - (vec4(vViewPosition,0.) * viewMatrix).xyz;
+        vec3 nWorld = inverseTransformDirection(normal,viewMatrix);
+        vec4 room = indirectAt(surface+nWorld*${actor?'.12':'.64'});
+        float day = 1.-moonK;
+        float cloud = smoothstep(.22,.84,.6*sin(surface.x*.165+surface.z*.08+breeze*.17)
+                                      +.43*cos(surface.z*.22-breeze*.12));
+        float openSky = smoothstep(.20,.86,room.g);
+        reflectedLight.indirectDiffuse *= room.rgb*1.13;
+        reflectedLight.directDiffuse *= (1.-cloud*.29*day) * mix(.45,1.,openSky);
+        ${baked && style!=='ground' ? 'reflectedLight.directDiffuse *= mix(1.,.39+.61*room.a,day);' : ''}
+        ${style==='ground' ? `
+          // Project warm pools directly on the terrain, including steep banks.
+          if (moonK>.01) {
+            float pool=0.;
+            for(int i=0;i<6;i++){
+              vec2 d=surface.xz-lampXZ[i];
+              pool+=max(0.,1.-dot(d,d)/22.);
+            }
+            totalEmissiveRadiance+=moonK*pool*pool*vec3(.22,.089,.022);
+          }` : ''}
+        // Shallow pools of cyan around the quartz clusters inside the gallery.
+        float cave = smoothstep(27.,32.,surface.x)*(1.-smoothstep(14.,18.,abs(surface.z-1.5)));
+        vec2 q = surface.xz-vec2(31.,-13.2);
+        vec2 toLeft=vec2(q.x,mod(q.y+3.6,7.2)-3.6);
+        vec2 toRight=vec2(q.x-5.6,mod(q.y,7.2)-3.6);
+        float ridge = 1.-smoothstep(.2,5.,min(length(toLeft),length(toRight)));
+        float glow = cave*(.08+.83*ridge)*(.18+.82*smoothstep(.3,4.9,surface.y));
+        totalEmissiveRadiance += glow * diffuseColor.rgb * vec3(.04,.65,1.45);
+        ${style==='town' ? `
+          float quartz=step(.37,vColor.g)*step(.39,vColor.b)*step(vColor.r,.46);
+          totalEmissiveRadiance += cave * quartz * vec3(.025,.58,.9)*(.73+.43*abs(nWorld.y));
+        ` : ''}
+        ${rock ? `
+          float wet = (1.-smoothstep(1.5,4.6,abs(surface.x)))*(1.-smoothstep(.3,2.25,surface.y+surface.z*.013));
+          reflectedLight.directDiffuse *= 1.-wet*.4;
+          totalEmissiveRadiance += wet*vec3(.05,.22,.34)*pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),2.);
+        ` : ''}
+        ${actor ? `
+          float gold=step(.49,vColor.r)*step(.28,vColor.g)*step(vColor.b,.23);
+          float metal=gold+step(.18,vColor.b)*step(vColor.r,.1);
+          vec3 eye=normalize(vViewPosition);
+          float sheen=pow(max(0.,reflect(-eye,normal).y),8.);
+          totalEmissiveRadiance += metal*(.05+.22*sheen)*mix(vec3(.49,.77,1.),vec3(1.,.72,.28),gold)*room.rgb;
+        ` : ''}
+        ${live && !actor ? `
+          // Sample the baked sun visibility along the eye ray. Shafts fade
+          // beyond the covered area instead of whitening distant silhouettes.
+          vec3 eyeLine = surface-cameraPosition;
+          float path = min(length(eyeLine),18.);
+          vec3 stepRay = normalize(eyeLine)*path/7.;
+          float shafts = 0.;
+          for(int i=0;i<7;i++) {
+            vec4 light = indirectAt(cameraPosition+stepRay*(float(i)+.5));
+            shafts += light.w*light.g;
+          }
+          float front = max(0.,dot(normalize(eyeLine),vec3(-.64,.72,.28)));
+          totalEmissiveRadiance += vec3(1.,.65,.29)*day*shafts*path*(.00026+.0018*pow(front,5.));
+        ` : ''}
+      `);
+    };
+  }
+  return {
+    apply, local, live, exposure:1,
+    tick(t,night,pos,dt) {
+      seconds.value=reduceMotion ? 0 : t;
+      hour.value=night;
+      sampleProbe(data,pos,probe);
+      local.lerp(probe,reduceMotion?1:1-Math.exp(-dt*9));
+      const covered=1-clamp(local.y,1);
+      this.exposure+=(1+covered*.42+.34*night-this.exposure)*(reduceMotion?1:1-Math.exp(-dt*3.2));
+    },
+    dispose(){texture.dispose();}
+  };
+}
+
+// Keep the HUD in its own DOM layer. Only larger desktop GPUs carry
+// the HDR colour buffer and the quarter-resolution highlight pass.
+export function optics(renderer,live) {
+  if (!live || !renderer.extensions.has('EXT_color_buffer_float')) return null;
+  const full = new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4});
+  const bright = new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false});
+  const camera = new T.OrthographicCamera(-1,1,1,-1,0,1), screen = new T.Scene();
+  const uniforms = {
+    image:{value:full.texture}, light:{value:bright.texture}, px:{value:new T.Vector2()},
+    ev:{value:1},
+  };
+  const pass = fragmentShader => new T.ShaderMaterial({
+    depthTest:false,depthWrite:false,uniforms,
+    vertexShader:'varying vec2 st; void main(){ st=uv; gl_Position=vec4(position.xy,0.,1.); }',
+    fragmentShader:`
+      varying vec2 st;
+      uniform sampler2D image, light;
+      uniform vec2 px;
+      uniform float ev;
+    `+fragmentShader,
+  });
+  const extract=pass(`
+    void main(){
+      vec3 sum=vec3(0.);
+      for(int i=0;i<4;i++){
+        vec2 corner=vec2(i%2,i/2)*2.-1.;
+        vec3 rgb=texture2D(image,st+px*corner).rgb;
+        sum+=rgb*smoothstep(.82,2.,max(max(rgb.r,rgb.g),rgb.b));
+      }
+      gl_FragColor=vec4(min(sum*.25,vec3(4.)),1.);
+    }
+  `);
+  const grade=pass(`
+    void main(){
+      vec3 rgb=texture2D(image,st).rgb;
+      vec3 bloom=vec3(0.);
+      for(int i=0;i<12;i++){
+        float a=float(i)*2.4;
+        bloom+=texture2D(light,st+px*vec2(cos(a),sin(a))*(3.+float(i)*1.64)).rgb;
+      }
+      rgb=(rgb+.022*bloom)*ev;
+      // Soft shoulder retains colour in the sky and painted shop fronts.
+      rgb*=.94+.06*smoothstep(.01,.11,max(rgb.r,max(rgb.g,rgb.b)));
+      vec3 peak=max(rgb-.56,0.);
+      rgb=min(rgb,.56)+.46*peak/(peak+.46);
+      rgb*=1.04-.26*dot(st-.5,st-.5);
+      gl_FragColor=vec4(rgb,1.);
+      #include <colorspace_fragment>
+    }
+  `);
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),extract);
+  quad.frustumCulled=false;
+  screen.add(quad);
+  let active=false;
+  return {
+    start(){
+      const {width:w,height:h}=renderer.domElement;
+      active=w*h<=2600000 && w>0 && h>0;
+      if (!active) return;
+      full.setSize(w,h);
+      bright.setSize(Math.ceil(w/4),Math.ceil(h/4));
+      uniforms.px.value.set(1/w,1/h);
+      renderer.setRenderTarget(full);
+    },
+    finish(lighting){
+      if (!active) return;
+      uniforms.ev.value=lighting.exposure;
+      quad.material=extract;
+      renderer.setRenderTarget(bright);
+      renderer.render(screen,camera);
+      quad.material=grade;
+      renderer.setRenderTarget(null);
+      renderer.render(screen,camera);
+    },
+    dispose(){full.dispose(); bright.dispose(); quad.geometry.dispose(); extract.dispose(); grade.dispose();}
+  };
+}

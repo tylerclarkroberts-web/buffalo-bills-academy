@@ -2,7 +2,10 @@
 blender --background --factory-startup --python-exit-code 1 --python scripts/el-halo-cast.py
 
 Metres, Y up, faces -Z. Each object is one indexed mesh in bind space.
-The alpha byte stores detail (bit 7), rigid joint (4..6) and dye (0..3).
+The alpha byte stores detail (bit 7), primary joint (4..6) and paint (0..3).
+Paint 8..13 selects the lower limb from the object's hinge table and dye
+0..5. Paint 15 marks eyes. On El Toro the low bits select wheel 1..4
+(front left, front right, rear left, rear right) or the fixed chassis (0).
 Keep these in sync with cast.js. RGB includes baked contact shading.
 """
 from math import pi, tau, sin, cos, sqrt
@@ -42,18 +45,31 @@ class Model:
     def __init__(self, name):
         self.name = name
         self.points, self.faces, self.colors = [], [], []
-        self.pivots = []
+        self.pivots, self.hinges = [], []
+        self.wheel = 0
         self.joint(0, 0, 0)
 
     def joint(self, x, y, z):
+        self.distal = False
         self.bone = len(self.pivots)
         self.pivots.append((x, y, z))
         assert self.bone < 8
+
+    def hinge(self, x, y, z):
+        # Keep primary joint IDs stable for animation and for cape/hand sockets.
+        self.hinges.extend((self.bone, x, y, z))
+        self.distal = True
 
     def vertices(self, points, col, fine):
         start = len(self.points)
         r, g, b, *dye = tint(col, 1)
         flags = (128 if fine else 0) + self.bone * 16 + (dye[0] if dye else 0)
+        # Dye slots 8..13 encode the lower segment of a hinged limb.
+        if self.distal:
+            assert flags & 15 < 6
+            flags |= 8
+        if self.wheel:
+            flags = self.wheel
         self.points.extend(points)
         self.colors.extend([(r, g, b, flags / 255)] * len(points))
         return list(range(start, len(self.points)))
@@ -138,6 +154,8 @@ class Model:
             attr.data[v.index].color = (light*r, light*g, light*b, a)
         obj = bpy.data.objects.new(self.name, mesh)
         obj['pivots'] = [float(k) for p in self.pivots for k in p]
+        if self.hinges:
+            obj['hinges'] = [float(k) for k in self.hinges]
         mesh.materials.append(paint)
         bpy.context.collection.objects.link(obj)
         mesh.calc_loop_triangles()
@@ -148,13 +166,15 @@ def boots(m, cloth, boot, accent, width=.145, top=.9, studs=False):
     for s in (-1, 1):
         x = s*width
         m.joint(x, top, 0)
-        m.lathe(x, 0, [(.34,.081,.088),(.57,.096,.104),(.78,.128,.123),
+        m.lathe(x, 0, [(.41,.085,.088),(.57,.096,.104),(.78,.128,.123),
                        (top+.07,.125,.132)], cloth, 8)
-        m.lathe(x, -.01, [(.09,.103,.115),(.25,.09,.088),(.46,.114,.12)], boot, 8)
+        m.hinge(x,.445,0)
+        m.lathe(x, -.01, [(.09,.103,.115),(.25,.09,.088),(.46,.114,.12),(.519,.068,.07)], boot, 8)
         m.lathe(x, 0, [(.41,.116,.126),(.47,.12,.13)], accent, 8)
         m.lathe(x, -.052, [(.012,.114,.18),(.074,.12,.19),(.15,.102,.166)], boot, 8)
         m.lathe(x, -.052, [(0,.114,.18),(.042,.12,.19)], jet, 8, True)
         m.patch(-.129, [(x-.065,.436),(x,.337),(x+.065,.436)], accent, True)
+        m.distal=False
         if studs:
             for i in range(4):
                 m.oval(x+s*.093,.53+i*.089,-.065,.022,.026,.025,silver,4,True)
@@ -164,11 +184,13 @@ def arms(m, sleeve, glove, band, width=.37, y=1.5, muscles=False):
     for s in (-1, 1):
         x = s*width
         m.joint(x, y, 0)
-        m.lathe(x, 0, [(y-.45,.072,.076),(y-.33,.095,.098),(y-.25,.086,.087),
+        m.lathe(x, 0, [(y-.363,.072,.076),(y-.33,.095,.098),(y-.25,.086,.087),
                        (y-.115,.117,.119),(y+.017,.12,.119),(y+.087,.062,.084)], sleeve, 8)
         if muscles:
             m.oval(x, y-.15,-.064,.103,.139,.081,sleeve,6,True)
             m.lathe(x, 0, [(y-.24,.102,.105),(y-.208,.106,.11)],band,8,True)
+        m.hinge(x,y-.324,0)
+        m.lathe(x,0,[(y-.51,.076,.076),(y-.33,.087,.089),(y-.288,.059,.058)],glove,6)
         m.lathe(x, 0, [(y-.47,.09,.09),(y-.37,.104,.106)], band, 8)
         m.lathe(x, 0, [(y-.422,.101,.102),(y-.401,.105,.107)], gold, 8, True)
         m.oval(x,y-.53,-.026,.097,.112,.108,glove,7)
@@ -387,9 +409,12 @@ def dona():
     for s in (-1,1):
         x=s*.836
         m.joint(x,1.694,0)
-        m.rod((x,1.576,0),(s*.929,1.03,-.056),.137,.11,1,8)
+        m.rod((x,1.576,0),(s*.879,1.31,-.026),.137,.126,1,8)
         m.oval(x,1.589,0,.22,.244,.25,2,8)
         m.lathe(x,0,[(1.38,.204,.211),(1.444,.20,.21)],5)
+        m.hinge(s*.879,1.34,-.026)
+        m.oval(s*.879,1.34,-.026,.134,.138,.136,1,4)
+        m.rod((s*.879,1.34,-.026),(s*.929,1.03,-.056),.126,.11,1,8)
         m.oval(s*.929,.996,-.082,.142,.15,.134,1)
         m.oval(s*.843,1.044,-.156,.068,.078,.062,1,5,True)
     m.finish()
@@ -546,7 +571,10 @@ def monsters():
             boots(m,coat,jet,coat,.186,1.018)
             for s in (-1,1):
                 m.joint(s*.598,2.002,0)
-                m.rod((s*.553,2.092,0),(s*.731,.987,-.015),.201,.143,coat,8)
+                m.rod((s*.553,2.092,0),(s*.64,1.49,0),.201,.161,coat,8)
+                m.hinge(s*.64,1.53,0)
+                m.oval(s*.64,1.53,0,.17,.175,.166,coat,4)
+                m.rod((s*.64,1.53,0),(s*.731,.987,-.015),.161,.143,coat,8)
                 m.oval(s*.737,.916,-.04,.171,.211,.167,jet)
                 for i in range(4):
                     x=s*(.631+i*.062)
@@ -592,13 +620,16 @@ def player():
     boots(m,jet,3,2,.159,.98)
     for index, x in enumerate((-.159,.159)):
         m.bone=index+1
+        m.distal=True
         for y in (.196, .286, .376):
             m.lathe(x,-.01,[(y,.116,.126),(y+.036,.116,.126)],4,8,True)
     arms(m,jet,1,2,.48,1.86)
     for i,s in enumerate((-1,1)):
         m.bone=i+3
+        m.distal=False
         m.lathe(s*.48,0,[(1.658,.156,.174),(1.84,.178,.215),(1.943,.085,.122)],1,8)
         m.lathe(s*.48,0,[(1.686,.162,.189),(1.726,.167,.197)],gold,8)
+        m.distal=True
         m.oval(s*.48,1.418,0,.117,.154,.132,1,7)
         m.box(s*.48,1.432,-.134,.118,.059,.038,2)
         m.oval(s*.48,1.241,-.034,.111,.109,.118,jet,6)
@@ -612,6 +643,7 @@ def toro_panels(m):
     for s in (-1,1):
         # Three folded panels over each wheel, and raised, broken tyre treads.
         for z in (-1.25,1.25):
+            m.wheel = 1 + int(s>0) + 2*int(z>0)
             for i in range(12):
                 a = i*tau/12
                 p = [(s*x,.5+r*cos(a+t),z+r*sin(a+t))
@@ -619,6 +651,7 @@ def toro_panels(m):
                                    (1.148,.084,.494),(.847,.174,.494)]]
                 q = [(x,.5+(y-.5)*1.083,z+(zz-z)*1.083) for x,y,zz in p]
                 m.loft([p[::s],q[::s]], rubber)
+            m.wheel = 0
             m.box(s*1.026,1.088,z,.364,.12,.84,turquoise)
             for end in (-1,1):
                 m.rod((s*1.027,1.087,z+end*.39),(s*1.027,.803,z+end*.668),.165,.125,turquoise,6)
@@ -665,6 +698,8 @@ def trim(jeep):
         for z in ([-1.25,1.25] if jeep else [-1.85,1.6]):
             x=s*(1.196 if jeep else 1.064)
             h=.5 if jeep else .42
+            if jeep:
+                m.wheel = 1 + int(s>0) + 2*int(z>0)
             m.rod((x-.025*s,h,z),(x+.015*s,h,z),.284,.26,jet,12)
             m.rod((x,h,z),(x+.036*s,h,z),.213,.201,silver,10)
             m.rod((x,h,z),(x+.064*s,h,z),.114,.103,scarlet,8)
@@ -672,6 +707,7 @@ def trim(jeep):
                 y=h+.153*sin(i*pi/3)
                 zz=z+.153*cos(i*pi/3)
                 m.rod((x+.034*s,y,zz),(x+.049*s,y,zz),.023,.019,jet,5)
+            m.wheel = 0
             m.rod((0,.411,z),(s*.904,h,z),.091,.094,jet,7)
         m.rod((s*.69,1.015,front+.085),(s*.69,1.015,front-.021),.152,.147,jet,10)
         m.rod((s*.69,1.015,front),(s*.69,1.015,front-.047),.12,.098,ivory,9)
