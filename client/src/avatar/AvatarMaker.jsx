@@ -14,9 +14,10 @@ import { mountRelief } from './relief.js';
 const PRIVACY = 'Your original photo stays on this device while you edit. Background removal runs here too. Only the finished drawing is uploaded when you save. Your local photo is cleared when you save, cancel, or leave this page.';
 const MAX_SRC = 1280;
 
-export default function AvatarMaker({ next = '/', retake = false }) {
+export default function AvatarMaker({ next = '/', retake = false, onPhotoSaved, onBack }) {
   const { me, loading } = useSession();
-  const [step, setStage] = useState(null);
+  const dialog = useRef(null);
+  const [step, setStage] = useState(onPhotoSaved ? 'choose' : null);
   const stage = step ?? (retake && me?.hasAvatar ? 'current' : 'choose');
   const [draftTone, setTone] = useState(undefined);
   const savedTone = me?.avatar?.skinTone ?? null;
@@ -32,8 +33,11 @@ export default function AvatarMaker({ next = '/', retake = false }) {
     src.current = cutCanvas.current = null;
   }
   useEffect(() => {
-    alive.current = true; document.title = (retake ? 'Change avatar' : 'Add your face') + " · Buffalo Bill's Academy";
-    return () => { alive.current = false; wipe(); };
+    alive.current = true;
+    const modal = dialog.current;
+    if (modal) modal.showModal();
+    else document.title = (retake ? 'Change avatar' : 'Add your face') + " · Buffalo Bill's Academy";
+    return () => { alive.current = false; wipe(); modal?.close(); };
   }, []);
   useEffect(() => {
     if (!loading && (stage === 'current' || stage === 'choose')) heading.current?.focus();
@@ -101,17 +105,18 @@ export default function AvatarMaker({ next = '/', retake = false }) {
     if (alive.current && pending.current === controller) { pending.current = null; setBusy(false); }
   }
   async function save(body, url = '/me/avatar') {
-    setBusy(true); setErr('');
+    setBusy('save'); setErr('');
     try {
-      await api('POST', url, body);
+      const { avatar } = await api('POST', url, body);
       if (!alive.current) return;
       wipe(); setResult(null); setCutout(null); await refreshSession();
+      if (alive.current && onPhotoSaved) return onPhotoSaved(avatar);
       if (alive.current) navigate(next, { replace: true });
     } catch (error) { if (alive.current) { setErr(error.message); setBusy(false); } }
   }
   const skip = () => save({ kind: 'gen', seed: me?.id || seed });
   const picker = (photo = false) => <SkinTonePicker value={skinTone} onChange={setTone} disabled={!!busy} photo={photo} />;
-  if (retake && loading) return <div className="screen" role="status">Loading avatar…</div>;
+  if (retake && !onPhotoSaved && loading) return <div className="screen" role="status">Loading avatar…</div>;
   if (stage === 'current') return (
     <div className="screen wl-current">
       <div className="wl-current-layout">
@@ -129,22 +134,24 @@ export default function AvatarMaker({ next = '/', retake = false }) {
       </div>
     </div>
   );
-  return (
+  const editor = (
     <div className={'welcome screen st-' + stage}>
       <div className="wl-copy">
-        <p className="kicker">{retake ? 'Your avatar' : 'Step 2 of 2 · Sign in'}</p>
+        <p className="kicker">{onPhotoSaved ? 'Academy profile photo' : retake ? 'Your avatar' : 'Step 2 of 2 · Sign in'}</p>
         <h1 ref={heading} tabIndex={-1} className="display wl-title">Add your <span className="script">face</span></h1>
-        <p className="wl-lede">Take a selfie or pick a photo. Remove its background, then make a low-poly head for the card table.</p>
+        <p className="wl-lede">{onPhotoSaved ? 'Saving here replaces your avatar across the Academy. Your miner edits will be waiting in the locker.' :
+          'Take a selfie or pick a photo. Remove its background, then make a low-poly head for the card table.'}</p>
         {err && <div className="error" role="alert" onClick={() => setErr('')}>{err}</div>}
         {stage === 'choose' && <div className="wl-actions">
           <button className="btn primary big" disabled={busy} onClick={startCamera}>Take a selfie</button>
           <button className="btn big" disabled={busy} onClick={() => { fileRef.current?.removeAttribute('capture'); fileRef.current?.click(); }}>{busy ? 'Reading photo…' : 'Upload a photo'}</button>
-          <button className="btn ghost" disabled={busy} onClick={() => setStage('gen')}>No photo, make me one →</button>
+          {!onPhotoSaved && <button className="btn ghost" disabled={busy} onClick={() => setStage('gen')}>No photo, make me one →</button>}
         </div>}
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => fromFile(e.target.files?.[0])} />
         <p className="privacy"><b>Private by design.</b> {PRIVACY}</p>
         {!retake && stage === 'choose' && <button className="btn ghost small" onClick={skip} disabled={busy}>Skip for now</button>}
-        {retake && stage === 'choose' && <button className="btn ghost small" disabled={busy} onClick={() => me?.hasAvatar ? setStage(null) : navigate('/profile')}>{me?.hasAvatar ? '← Current avatar' : '← Back to profile'}</button>}
+        {onBack && <button className="btn ghost" disabled={busy === 'save'} onClick={onBack}>← Back to locker</button>}
+        {retake && !onBack && stage === 'choose' && <button className="btn ghost small" disabled={busy} onClick={() => me?.hasAvatar ? setStage(null) : navigate('/profile')}>{me?.hasAvatar ? '← Current avatar' : '← Back to profile'}</button>}
       </div>
       <div className="wl-stage">
         {stage === 'choose' && <ChoosePreview me={me} />}
@@ -163,10 +170,12 @@ export default function AvatarMaker({ next = '/', retake = false }) {
         </div>}
         {stage === 'preview' && result && <div className="wl-preview">
           <div className="wl-pair"><Relief result={result} /><div className="wl-seat"><Bust id={me?.id} avatar={{ wear: me?.avatar?.wear, kind: 'photo', skinTone }} src={result.png} size={110} /><span className="kicker">At the table</span></div></div>
-          {picker(true)}
-          <p className="small muted">Anything kept in this drawing will be visible in your avatar.</p>
+          {!onPhotoSaved && picker(true)}
+          <p className="small muted">{onPhotoSaved ? 'This replaces your profile photo across the Academy.' : 'Anything kept in this drawing will be visible in your avatar.'}</p>
           <div className="row wrap">
-            <button className="btn primary" disabled={busy} onClick={() => save({ kind: 'photo', png: result.png, skinTone: draftTone })}>Looks good, save it</button>
+            <button className="btn primary" disabled={busy} onClick={() => save({ kind: 'photo', png: result.png, skinTone: draftTone })}>
+              {onPhotoSaved ? busy ? 'Saving…' : 'Save profile photo' : 'Looks good, save it'}
+            </button>
             <button className="btn" disabled={busy} onClick={() => setStage('cutout')}>Edit cutout</button>
             <button className="btn" disabled={busy} onClick={adjustFraming}>Adjust framing</button>
             <button className="btn ghost" disabled={busy} onClick={discard}>Retake</button>
@@ -184,6 +193,11 @@ export default function AvatarMaker({ next = '/', retake = false }) {
       </div>
     </div>
   );
+  if (!onPhotoSaved) return editor;
+  return <dialog className="locker-photo" ref={dialog} aria-label="Academy profile photo"
+    onCancel={e => { e.preventDefault(); if (busy !== 'save') onBack(); }}>
+    {editor}
+  </dialog>;
 }
 
 const tones = [...SKIN_TONES].sort().reverse();

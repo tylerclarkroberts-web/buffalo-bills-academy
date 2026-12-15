@@ -4,7 +4,8 @@ import { SKIN_TONES } from '../engine/avatar-appearance.js';
 // Unset dyes and features follow the Academy avatar. Only overrides go on file.
 export const ranges = {
   height: [85, 115, 100], weight: [75, 135, 100], head: [80, 135, 100],
-  zoom: [60, 200, 100], width: [65, 145, 100], x: [-45, 45, 0], y: [-45, 45, 0],
+  headWidth: [70, 115, 100], headHeight: [90, 130, 100], jaw: [65, 115, 100],
+  zoom: [60, 300, 100], width: [60, 200, 100], x: [-45, 45, 0], y: [-45, 45, 0],
   tilt: [-30, 30, 0], light: [70, 165, 100],
 };
 export const options = {

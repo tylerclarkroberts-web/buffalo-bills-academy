@@ -22,9 +22,11 @@ const untilShot = (m, kind, secs = 8) => {
   return null;
 };
 
-test('difficulty: four tiers, the host picks one in the lobby, and it scales the horde', () => {
-  assert.deepEqual(L.DIFF_IDS, ['facil', 'normal', 'dificil', 'heroico']);
-  assert.equal(L.DIFFICULTIES.facil.name, 'FÁCIL');
+test('difficulty: two tiers (normal and heroico), the host picks one in the lobby, and it scales the horde', () => {
+  assert.deepEqual(L.DIFF_IDS, ['normal', 'heroico']);
+  assert.equal(L.DIFFICULTIES.normal.name, 'NORMAL');
+  assert.equal(L.DIFFICULTIES.heroico.name, 'HEROICO');
+  assert.equal(L.diffOf('facil').id, 'normal', 'removed tiers fall back cleanly to normal');
   const m = setup(['t', 'j'], 7, { lobby: true });
   assert.equal(m.diff, 'normal');
   const before = m.snapshot();
@@ -36,12 +38,12 @@ test('difficulty: four tiers, the host picks one in the lobby, and it scales the
   assert.equal(after.df, 'heroico');
   assert.ok(after.ev.some((e) => e[0] === 'df' && e[1] === 'heroico'), 'and everyone is told');
   m.begin('t');
-  assert.equal(m.setDifficulty('t', 'facil').status, 409, 'not once the match is on');
-  // the horde is tougher, hits harder and comes faster
-  const h = L.waveScale(5, 'heroico'), n = L.waveScale(5, 'normal'), f = L.waveScale(5, 'facil');
-  assert.ok(h.hp > n.hp && n.hp > f.hp, 'tougher');
-  assert.ok(h.damage > n.damage && n.damage > f.damage, 'hits harder');
-  assert.ok(h.gap < n.gap && n.gap < f.gap, 'comes faster');
+  assert.equal(m.setDifficulty('t', 'normal').status, 409, 'not once the match is on');
+  // the horde is tougher, hits harder and comes faster on heroico
+  const h = L.waveScale(5, 'heroico'), n = L.waveScale(5, 'normal');
+  assert.ok(h.hp > n.hp, 'tougher');
+  assert.ok(h.damage > n.damage, 'hits harder');
+  assert.ok(h.gap < n.gap, 'comes faster');
   assert.deepEqual(L.waveScale(5), L.waveScale(5, 'normal'), 'the default is the old numbers');
   // and the horde that comes out is scaled with it
   const m2 = setup(['t'], 3);
@@ -118,7 +120,7 @@ test('the big ones leave their gun behind; swap with ACTION or walk over with an
   drop.x = p.x; drop.z = p.z; drop.y = p.y;
   run(m, 0.3);
   // carrying two guns does not overwrite one accidentally just by walking past
-  assert.equal(m.pickups.length, 1, 'the dropped gun waits on the ground when both slots are full');
+  assert.equal(m.pickups.filter((k) => k.kind === 'weapon').length, 1, 'the dropped gun waits on the ground when both slots are full');
   assert.equal(m.personal('t').pr?.k, 'swap');
   m.input('t', { p: [p.x, p.y, p.z], act: true }, 100);
   run(m, 0.2);

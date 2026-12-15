@@ -22,9 +22,9 @@ export const FEEL = {
   rifle: { kick: 0.0065, side: 0.0028, walk: 0.85, cap: 0.06, hold: 0.13, settle: 7, bloom: [0.55, 1.3], heat: 0.09, cool: 1.8, vm: [0.022, 0.035, 0.02], stiff: 320, damp: 26, flash: 0.8, eject: 'brass', hit: 0.3, streak: 7, reload: 'mag' },
   chispas: { kick: 0.011, side: 0.004, cap: 0.045, hold: 0.04, settle: 11, bloom: [0.6, 1.8], heat: 0.3, cool: 1.4, vm: [0.035, 0.14, 0.05], stiff: 240, damp: 18, flash: 0.9, hit: 0.45, streak: 5, reload: 'cell' },
   agujas: { kick: 0.0028, side: 0.002, cap: 0.02, hold: 0.13, settle: 9, vm: [0.012, 0.02, 0.03], stiff: 340, damp: 24, flash: 0.45, hit: 0.2, reload: 'cell' },
-  rafaga: { kick: 0.0085, side: 0.002, cap: 0.05, hold: 0.1, settle: 9, bloom: [0.6, 1.6], heat: 0.14, cool: 1.6, vm: [0.026, 0.05, 0.02], stiff: 300, damp: 24, flash: 0.85, eject: 'brass', hit: 0.4, streak: 8, reload: 'mag' },
+  rafaga: { kick: 0.0052, side: 0.0016, cap: 0.042, hold: 0.09, settle: 10, bloom: [0.45, 1.15], heat: 0.11, cool: 1.8, vm: [0.022, 0.04, 0.018], stiff: 310, damp: 25, flash: 0.8, eject: 'brass', hit: 0.4, streak: 8, reload: 'mag' },
   escopeta: { kick: 0.07, side: 0.012, cap: 0.12, hold: 0.09, settle: 5.5, vm: [0.11, 0.24, 0.09], stiff: 95, damp: 13, flash: 1.9, shake: 0.14, eject: 'shell', ejectAt: 0.42, cycle: ['pump', 0.3, 0.3], hit: 0.3, streak: 4, reload: 'shells' },
-  escopetita: { kick: 0.05, side: 0.014, cap: 0.11, hold: 0.06, settle: 7.5, vm: [0.09, 0.3, 0.12], stiff: 130, damp: 14, flash: 1.6, shake: 0.12, hit: 0.3, streak: 4, reload: 'shells' },
+  escopetita: { kick: 0.078, side: 0.018, cap: 0.14, hold: 0.07, settle: 7.0, vm: [0.115, 0.34, 0.12], stiff: 125, damp: 14, flash: 2.0, shake: 0.16, hit: 0.55, streak: 4, reload: 'shells' },
   francotirador: { kick: 0.085, side: 0.01, cap: 0.12, hold: 0.14, settle: 4.5, vm: [0.1, 0.2, 0.06], stiff: 80, damp: 12, flash: 1.7, shake: 0.1, eject: 'brass', ejectAt: 0.5, cycle: ['bolt', 0.28, 0.42], hit: 1.2, streak: 0, reload: 'mag' },
   laser: { kick: 0.1, side: 0.012, cap: 0.14, hold: 0.18, settle: 3.5, vm: [0.12, 0.1, 0.05], stiff: 60, damp: 11, flash: 2.2, shake: 0.2, hit: 1.2, reload: 'cell' },
   cohetes: { kick: 0.085, side: 0.02, cap: 0.13, hold: 0.15, settle: 4, vm: [0.14, 0.12, 0.1], stiff: 55, damp: 10, flash: 2, shake: 0.16, hit: 0, reload: 'tube' },
@@ -98,12 +98,16 @@ export function spring(s, to, stiff, damp, dt) {
 export const RELOADS = {
   mag: [[0.001, 'grab', 0], [0.16, 'magout', -1], [0.58, 'magin', 1], [0.84, 'rack', 0]],
   shells: [[0.001, 'grab', 0], [0.16, 'shell', 1], [0.31, 'shell', 1], [0.46, 'shell', 1], [0.61, 'shell', 1], [0.86, 'pump', 0]],
+  break: [[0.04, 'clunk', -1], [0.18, 'shell', -1], [0.43, 'shell', 1], [0.61, 'shell', 1], [0.83, 'rack', 0]],
   cell: [[0.001, 'grab', 0], [0.14, 'vent', -1], [0.56, 'cell', 1], [0.84, 'hum', 0]],
   tube: [[0.001, 'grab', 0], [0.15, 'clunk', -1], [0.6, 'tubein', 1], [0.88, 'rack', 0]],
   cool: [[0.001, 'vent', 0]],
 };
 // the sounds due as the reload moves from `from` to `to`
-export const reloadCues = (kind, from, to) => (RELOADS[kind] || RELOADS.mag).filter((c) => c[0] > from && c[0] <= to).map((c) => c[1]);
+export const reloadCues = (kind, from, to, id = '') => {
+  const seq = id === 'escopetita' ? RELOADS.break : (RELOADS[kind] || RELOADS.mag);
+  return seq.filter((c) => c[0] > from && c[0] <= to).map((c) => c[1]);
+};
 const ease = (v) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
 const bump = (p, at, w) => Math.max(0, 1 - Math.abs(p - at) / w);
 // where the gun is at p (0..1) through its reload: away (0..1 out of the firing position), jolt (each part going
@@ -112,7 +116,7 @@ export function reloadPose(kind, p, id = '') {
   p = Math.max(0, Math.min(1, p));
   const away = ease(p / 0.14) * (1 - ease((p - 0.88) / 0.12));
   let jolt = 0, rack = 0;
-  for (const [at, what, dir] of RELOADS[kind] || RELOADS.mag) {
+  for (const [at, what, dir] of (id === 'escopetita' ? RELOADS.break : (RELOADS[kind] || RELOADS.mag))) {
     if (what === 'rack' || what === 'pump') rack = Math.max(rack, bump(p, at + 0.03, 0.06));
     else if (dir) jolt += dir * bump(p, at + 0.015, 0.05);
   }
@@ -122,8 +126,12 @@ export function reloadPose(kind, p, id = '') {
   // Mechanism channels
   let magOut = 0, shellIn = 0, ventOpen = 0, prime = 0;
   if (kind === 'shells') {
-    for (const at of [0.16, 0.31, 0.46, 0.61]) shellIn = Math.max(shellIn, bell(at - 0.055, at + 0.065));
-    if (id === 'escopetita') ventOpen = win(0.08, 0.2, 0.72, 0.86);
+    if (id === 'escopetita') {
+      shellIn = Math.max(bell(0.37, 0.52), bell(0.55, 0.70));
+      ventOpen = win(0.07, 0.19, 0.74, 0.87);
+    } else {
+      for (const at of [0.16, 0.31, 0.46, 0.61]) shellIn = Math.max(shellIn, bell(at - 0.055, at + 0.065));
+    }
   } else if (kind === 'cell') {
     magOut = win(0.14, 0.30, 0.46, 0.62);
     ventOpen = win(0.08, 0.22, 0.68, 0.84);
@@ -145,9 +153,9 @@ export function reloadPose(kind, p, id = '') {
     lift = -0.05 * active + 0.028 * shellIn;
     side = -0.04 * active;
     back = 0.04 * active - 0.025 * rack;
-    pitch = 0.22 * active + 0.14 * shellIn - 0.12 * rack;
+    pitch = (id === 'escopetita' ? 0.16 : 0.22) * active + 0.12 * shellIn - 0.12 * rack;
     yaw = 0.42 * active;
-    roll = (id === 'escopetita' ? 0.45 : 0.78) * active + 0.1 * shellIn;
+    roll = (id === 'escopetita' ? 0.22 : 0.78) * active + 0.08 * shellIn;
   } else if (kind === 'cell') {
     lift = -0.04 * active + 0.03 * prime;
     side = -0.03 * active;

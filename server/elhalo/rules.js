@@ -25,10 +25,8 @@ export const SALSA = {
 // How hard the match bites. The host picks one in the lobby. It scales the horde, how fast it comes out of the
 // ground and how many of them may press an attack at the same time.
 export const DIFFICULTIES = {
-  facil: { id: 'facil', name: 'FÁCIL', en: 'EASY', hp: 0.8, spd: 0.92, dmg: 0.7, gap: 1.25, shooters: 2, pay: 0.6 },
   normal: { id: 'normal', name: 'NORMAL', en: 'NORMAL', hp: 1, spd: 1, dmg: 1, gap: 1, shooters: 3, pay: 1 },
-  dificil: { id: 'dificil', name: 'DIFÍCIL', en: 'HARD', hp: 1.25, spd: 1.06, dmg: 1.3, gap: 0.85, shooters: 4, pay: 1.4 },
-  heroico: { id: 'heroico', name: 'HEROICO', en: 'HEROIC', hp: 1.55, spd: 1.12, dmg: 1.7, gap: 0.72, shooters: 5, pay: 2 },
+  heroico: { id: 'heroico', name: 'HEROICO', en: 'HEROIC', hp: 1.55, spd: 1.07, dmg: 1.7, gap: 0.72, shooters: 5, pay: 2 },
 };
 export const DIFF_IDS = Object.keys(DIFFICULTIES);
 export const DEFAULT_DIFF = 'normal';
@@ -47,13 +45,13 @@ export const WEAPONS = {
   rifle: { id: 'rifle', name: 'RIFLE DE ASALTO', en: 'ASSAULT RIFLE', mag: 32, reserve: 192, rate: 10, damage: 10, spread: 0.022, reload: 1.3, auto: true, range: 60, head: 1.5, tier: 0 },
   chispas: { id: 'chispas', name: 'PISTOLA DE CHISPAS', en: 'SPARK PISTOL', mag: 24, reserve: 72, rate: 5, damage: 17, spread: 0.01, reload: 1.4, auto: false, range: 50, head: 1.5, stun: 0.8, tier: 1 },
   agujas: { id: 'agujas', name: 'AGUJAS', en: 'NEEDLES', mag: 21, reserve: 84, rate: 9, damage: 7, spread: 0.03, reload: 1.45, auto: true, range: 45, head: 1.5, kind: 'needle', combine: 7, combineDamage: 150, combineRadius: 3.2, speed: 30, tier: 2 },
-  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.07, damage: 15, spread: 0.004, reload: 1.45, auto: false, range: 95, head: 2, tier: 3 },
+  rafaga: { id: 'rafaga', name: 'RIFLE DE RÁFAGA', en: 'BURST RIFLE', mag: 36, reserve: 216, rate: 2.6, burst: 3, burstGap: 0.065, damage: 15, spread: 0.0015, reload: 1.45, auto: false, range: 115, zoom: 2, scope: 'optic', head: 2, tier: 3 },
   escopeta: { id: 'escopeta', name: 'ESCOPETA', en: 'SHOTGUN', mag: 8, reserve: 48, rate: 1.35, pellets: 10, damage: 21, spread: 0.065, reload: 1.7, auto: false, range: 18, head: 1.5, kind: 'pellets', tier: 4 },
-  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE LITTLE SHOTGUN', mag: 6, reserve: 36, rate: 2.4, pellets: 8, damage: 22, spread: 0.08, reload: 1.25, auto: false, range: 14, head: 1.5, kind: 'pellets', tier: 5 },
+  escopetita: { id: 'escopetita', name: 'LA ESCOPETITA', en: 'THE DOUBLE-BARREL', mag: 2, reserve: 24, rate: 5.5, pellets: 12, damage: 34, spread: 0.085, reload: 1.65, auto: false, range: 15, head: 1.5, kind: 'pellets', tier: 5 },
   francotirador: { id: 'francotirador', name: 'FRANCOTIRADOR', en: 'SNIPER', mag: 4, reserve: 24, rate: 1.1, damage: 110, spread: 0, reload: 1.7, auto: false, range: 220, head: 3, pierce: 2, zoom: 3.2, tier: 6 },
   machete: { id: 'machete', name: 'MACHETE DE ENERGÍA', en: 'ENERGY MACHETE', mag: 12, reserve: 0, rate: 1.7, damage: 215, reach: 2.9, lunge: 6.5, auto: false, head: 1, kind: 'melee', tier: 7 },
   laser: { id: 'laser', name: 'CAÑÓN LÁSER', en: 'LASER CANNON', mag: 5, reserve: 10, rate: 0.75, damage: 320, spread: 0, reload: 2.0, auto: false, range: 160, head: 1.5, kind: 'beam', charge: 0.8, pierce: 6, tier: 8 },
-  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 8, rate: 1, damage: 230, radius: 5.5, speed: 34, reload: 2.1, auto: false, head: 1, kind: 'rocket', tier: 9 },
+  cohetes: { id: 'cohetes', name: 'LANZACOHETES', en: 'ROCKET LAUNCHER', mag: 2, reserve: 10, rate: 1, damage: 340, radius: 6.8, speed: 24, reload: 2.0, auto: false, head: 1, kind: 'rocket', tier: 9 },
   martillo: { id: 'martillo', name: 'MARTILLO DE GRAVEDAD', en: 'GRAVITY HAMMER', mag: 10, reserve: 0, rate: 0.95, damage: 245, radius: 4.6, reach: 2.6, lunge: 5, auto: false, head: 1, kind: 'melee', slam: true, tier: 10 },
   // the jeep's mounted gun: endless belt, it just gets hot
   torreta: { id: 'torreta', name: 'AMETRALLADORA', en: 'MACHINE GUN', mag: 60, reserve: 0, rate: 11, damage: 13, spread: 0.018, reload: 2.2, auto: true, range: 90, head: 1.5, mounted: true, tier: -1 },
@@ -72,7 +70,7 @@ export function truckWeapon(waveCleared, rnd = Math.random) {
 // How far a hit shoves an enemy back, in metres, by gun or by blast (anything not listed uses `gun`). La Doña takes
 // a fifth of it, La Llorona none, and nothing gets shoved in mid-leap. A shotgun shoves by the share of its pellets
 // that landed; a blast shoves hardest at its middle and 40% as hard at its edge (the hammer throws everyone the same).
-export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 0.7, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2, combine: 1.2, slam: 3 };
+export const SHOVE = { gun: 0.04, escopeta: 1, escopetita: 1.35, francotirador: 0.5, laser: 0.6, melee: 1.2, frag: 1.6, sticky: 1.6, rocket: 2.8, combine: 1.2, slam: 3 };
 // The piñata off the ground and the walls: `up` of its drop comes back as a bounce and `keep` of its pace survives one
 // (a drop slower than `min` m/s just rolls, losing pace at `roll` per second); off a wall it keeps `wall` of the speed
 // into it and `slide` of the speed along it.
@@ -108,21 +106,21 @@ export function falloff(id, dist) {
 //   lechuza    (wave 10+) an owl-witch that circles high over the canyon and dives at your head
 // head: where the head hitbox sits (height above the feet, radius, how far forward of the middle).
 export const ENEMIES = {
-  luchador: { role: 'melee', hp: 90, speed: 4.9, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, tackle: { range: 7, speed: 2.3, time: 0.6, damage: 22, cool: 4 }, points: 100, head: { y: 1.8, r: 0.3, f: 0 } },
+  luchador: { role: 'melee', hp: 90, speed: 4.7, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, tackle: { range: 7, speed: 2.1, time: 0.6, damage: 22, cool: 4 }, points: 100, head: { y: 1.8, r: 0.3, f: 0 } },
   mariachi: { role: 'ranged', hp: 80, speed: 3.1, radius: 0.42, height: 1.85, hit: 7, every: 1.0, reach: 1.5, note: { damage: 10, every: 1.9, speed: 16, keep: 11, range: 30, kind: 0, burst: 3, burstGap: 0.16, aim: 0.45, spread: 0.035 }, points: 120, head: { y: 1.8, r: 0.3, f: 0 } },
-  granjero: { role: 'melee', hp: 210, speed: 2.5, radius: 0.5, height: 1.95, hit: 20, every: 1.3, reach: 2.1, proj: { damage: 18, every: 3.1, speed: 17, keep: 7, range: 17, kind: 1, burst: 1, aim: 0.7, spread: 0.05, grav: 9 }, points: 130, head: { y: 1.82, r: 0.3, f: 0 } },
-  padre: { role: 'ranged', hp: 150, speed: 2.7, radius: 0.46, height: 1.95, hit: 8, every: 1.1, reach: 1.5, bless: { every: 3.5, radius: 8, heal: 0.3, haste: 1.25, time: 3 }, keep: 6, proj: { damage: 11, every: 3.6, speed: 14, keep: 10, range: 20, kind: 2, burst: 2, burstGap: 0.3, aim: 0.8, spread: 0.04, grav: 6 }, points: 160, head: { y: 1.82, r: 0.3, f: 0 } },
-  chupacabra: { role: 'melee', hp: 75, speed: 9.2, radius: 0.42, height: 1.15, hit: 13, every: 0.5, reach: 1.5, tackle: { range: 7.5, speed: 2.2, time: 0.45, damage: 20, cool: 2.6 }, proj: { damage: 8, every: 2.6, speed: 26, keep: 8, range: 15, kind: 3, burst: 2, burstGap: 0.2, aim: 0.35, spread: 0.06, grav: 4 }, points: 150, jitter: true, head: { y: 0.95, r: 0.25, f: 0.55 } },
+  granjero: { role: 'melee', hp: 210, speed: 2.5, radius: 0.5, height: 1.95, hit: 20, every: 1.3, reach: 2.1, proj: { damage: 18, every: 3.1, speed: 17, keep: 7, range: 24, kind: 1, burst: 1, aim: 0.7, spread: 0.05, grav: 9 }, points: 130, head: { y: 1.82, r: 0.3, f: 0 } },
+  padre: { role: 'ranged', hp: 150, speed: 2.7, radius: 0.46, height: 1.95, hit: 8, every: 1.1, reach: 1.5, bless: { every: 3.5, radius: 8, heal: 0.3, haste: 1.25, time: 3 }, keep: 6, proj: { damage: 11, every: 3.6, speed: 14, keep: 10, range: 24, kind: 2, burst: 2, burstGap: 0.3, aim: 0.8, spread: 0.04, grav: 6 }, points: 160, head: { y: 1.82, r: 0.3, f: 0 } },
+  chupacabra: { role: 'melee', hp: 75, speed: 6.1, radius: 0.42, height: 1.15, hit: 13, every: 0.5, reach: 1.5, tackle: { range: 7.5, speed: 1.85, time: 0.42, damage: 20, cool: 3.2 }, proj: { damage: 8, every: 2.6, speed: 26, keep: 8, range: 22, kind: 3, burst: 2, burstGap: 0.2, aim: 0.35, spread: 0.06, grav: 4 }, points: 150, jitter: true, head: { y: 0.95, r: 0.25, f: 0.55 } },
   llorona: { role: 'special', hp: 660, speed: 2.6, radius: 0.45, height: 2.1, hit: 18, every: 1.2, reach: 1.8, float: 0.55, etereo: true, wail: { every: 7, radius: 10, damage: 8 }, blink: { every: 10, dist: 6, min: 11 }, points: 500, cap: 2, head: { y: 1.85, r: 0.28, f: 0 } },
   cucuy: { role: 'special', hp: 560, speed: 3.4, radius: 0.62, height: 2.65, hit: 34, every: 1.4, reach: 2.3, points: 350, cap: 3, head: { y: 2.38, r: 0.36, f: 0.05 } },
-  nahual: { role: 'melee', hp: 230, speed: 6.6, radius: 0.5, height: 1.4, hit: 16, every: 0.7, reach: 1.7, tackle: { range: 8, speed: 2.1, time: 0.5, damage: 22, cool: 3.2 }, shift: { man: 0.55, wolf: 1.2, every: 4.5 }, points: 200, cap: 6, head: { y: 1.1, r: 0.27, f: 0.6 } },
+  nahual: { role: 'melee', hp: 230, speed: 5.5, radius: 0.5, height: 1.4, hit: 16, every: 0.7, reach: 1.7, tackle: { range: 8, speed: 1.8, time: 0.48, damage: 22, cool: 3.4 }, shift: { man: 0.55, wolf: 1.12, every: 4.5 }, points: 200, cap: 6, head: { y: 1.1, r: 0.27, f: 0.6 } },
   // leap: min/range to start it, windup (the tell), air time, apex height, landing radius, damage at the middle, cooldown,
   // knockback (m), recover (stands there after landing), dy (most height difference it will jump)
-  volador: { role: 'melee', hp: 115, speed: 4.6, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, leap: { min: 6, range: 17, windup: 0.8, air: 1.15, apex: 5.5, radius: 2.5, damage: 42, cool: 7, push: 2.2, recover: 0.7, dy: 3.5 }, points: 180, head: { y: 1.8, r: 0.3, f: 0 } },
+  volador: { role: 'melee', hp: 115, speed: 4.4, radius: 0.45, height: 1.9, hit: 12, every: 0.85, reach: 1.55, leap: { min: 6, range: 17, windup: 0.8, air: 1.15, apex: 5.5, radius: 2.5, damage: 42, cool: 7, push: 2.2, recover: 0.7, dy: 3.5 }, points: 180, head: { y: 1.8, r: 0.3, f: 0 } },
   // ten luchadors' worth of health; heavy (barely shoved by hits) and only fits through doors
   gordo: { role: 'melee', hp: 900, speed: 2.1, radius: 0.78, height: 2.15, hit: 24, every: 1.3, reach: 1.9, grab: { windup: 0.85, damage: 80, reach: 2.2, cool: 2.4 },
     leap: { min: 2.6, range: 6.5, windup: 1.1, air: 0.6, apex: 1.5, radius: 2.8, damage: 115, cool: 4.5, push: 2.8, recover: 1.0, dy: 1.0 }, heavy: true, doors: true, points: 800, cap: 3, head: { y: 2.0, r: 0.33, f: 0.05 } },
-  lechuza: { role: 'special', hp: 120, speed: 7.5, radius: 0.5, height: 1.0, hit: 15, every: 1.5, reach: 1.7, fly: { cruise: 7, swoop: 11, near: 9 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
+  lechuza: { role: 'special', hp: 120, speed: 4.5, radius: 0.5, height: 1.0, hit: 12, every: 2.1, reach: 1.7, fly: { cruise: 7, swoop: 6.6, near: 9, windup: 0.45 }, points: 220, cap: 4, head: { y: 0.8, r: 0.26, f: 0.2 } },
 };
 export const ENEMY_TYPES = Object.keys(ENEMIES);
 export const FOLKLORE = ['llorona', 'cucuy', 'nahual', 'lechuza'];
@@ -138,9 +136,23 @@ export function headOf(type, x, y, z, yaw = 0) {
 // period is seconds between blows (from the moment the match leaves the lobby); warn is the gurgle lead-in.
 export const BUFADORA_RULES = { period: 60, warn: 4, blast: 2.4, launchVy: 28, enemyVy: 24 };
 
+// Cave invisibility power-up: lasts 30 s, respawns every 180 s (3 min), reveals briefly on firing.
+export const CAVE_CAMO = { duration: 30, respawn: 180, reveal: 1.75, radius: 1.35 };
+
+// West-side High Pass Overshield power-up: +100 shield capacity that decays smoothly over time.
+export const OVERSHIELD = { bonus: 100, decay: 2.2, chargeSecs: 1.2, respawn: 180, radius: 1.35 };
+
+// One-shot tactical equipment drops (carried singly, consumed on use).
+export const EQUIP = {
+  burbuja: { id: 'burbuja', name: 'CARPA ESCUDO', en: 'BUBBLE SHIELD', radius: 3.4, duration: 14 },
+  regenerador: { id: 'regenerador', name: 'REGENERADOR', en: 'REGENERATOR', radius: 3.6, duration: 12, heal: 28, shield: 55 },
+  drenaje: { id: 'drenaje', name: 'CHISPA EMP', en: 'POWER DRAIN', radius: 4.5, duration: 7, dps: 26, blast: 110, speed: 13 },
+};
+export const EQUIP_IDS = Object.keys(EQUIP);
+
 export const MATCH = {
   tickHz: 10, maxAlive: 30, maxPlayers: 8, breakSecs: 4, firstBreakSecs: 5, overSecs: 40,
-  downedSecs: 0, reviveSecs: 3, reviveRange: 1.9, buyRange: 1.8, elote: { heal: 30, cool: 60 },
+  downedSecs: 0, reviveSecs: 3, reviveRange: 1.9, buyRange: 1.8, elote: { heal: 30, grenades: 2, cool: 60 },
   offlineDropSecs: 20, emptyResetSecs: 20, pickupLife: 25,
   lobbyCountdown: 5, truck: { grab: 3.4, reach: 5 }, chupaWave: 5, nightWave: 10, jeepWave: 15, gordoWave: 3, voladorEvery: 5,
   jeep: { enter: 3.2, maxSpeed: 19, runOver: 260, hp: 1200 },

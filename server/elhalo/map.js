@@ -118,6 +118,8 @@ export const CAVE = {
   southMouth: { x: 28.6, z: 17.8 },
   mid: { x: 34.4, z: 1.5 },
 };
+export const CAMO_SPOT = { x: CAVE.mid.x, z: CAVE.mid.z };
+export const OVERSHIELD_SPOT = { x: -32.2, z: 0.0 };
 export const RIDGE_PASS = { x0: -36, x1: -25.4, z0: -18, z1: 18, lift: 3.3 };
 
 function ridgeLift(x, z) {
@@ -163,18 +165,18 @@ function creekCut(x, z, h) {
 // ---- buildings. Openings: side n|s|e|w, u = metres from the low corner along that side, w = width.
 export const BUILDINGS = [
   { id: 'mision', name: 'LA MISIÓN', en: 'THE MISSION', x0: -20, x1: -10, z0: -31, z1: -17, h: 4.6, wall: 0.45, open: true,
-    openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 5, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.3 }],
+    openings: [{ side: 'e', u: 7, w: 1.8, door: true }, { side: 'e', u: 11.5, w: 1.3 }, { side: 'n', u: 5, w: 1.3 }, { side: 'w', u: 4, w: 1.3 }, { side: 'w', u: 10, w: 1.3 }, { side: 's', u: 5, w: 1.8, door: true }],
     buy: { kind: 'ammo', x: -19.2, z: -24, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // La Michoacana: a pink-and-white paletería. The storefront (two wide windows either side of the door) faces the creek.
   { id: 'michoacana', name: 'LA MICHOACANA', en: 'THE MICHOACANA', x0: 9, x1: 22, z0: -2, z1: 8, h: 4.2, wall: 0.45, open: true,
-    openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 10.5, w: 1.3 }],
+    openings: [{ side: 'w', u: 2.3, w: 2.6 }, { side: 'w', u: 5, w: 1.8, door: true }, { side: 'w', u: 7.7, w: 2.6 }, { side: 'n', u: 6.0, w: 1.3 }, { side: 'n', u: 9.4, w: 1.8, door: true }, { side: 's', u: 10.5, w: 1.3 }],
     buy: { kind: 'ammo', x: 12, z: -1.2, label: 'PARQUE', en: 'PARK', cost: 500 } },
   // Two storeys: `floor` is the upstairs floor, reached by a stair inside; the balcony door (up, sill 0) opens over the porch.
   // An opening marked `up` is cut into the upper storey; one at the same u and w as a ground opening stacks above it.
   { id: 'mansion', name: 'LA MANSIÓN', en: 'THE MANSION', x0: -21, x1: -8, z0: 22, z1: 34, h: 6.0, floor: 3.0, wall: 0.45, open: true,
-    openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.0, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 },
+    openings: [{ side: 'e', u: 6, w: 2, door: true }, { side: 'e', u: 2.4, w: 1.3 }, { side: 'e', u: 9.0, w: 1.3 }, { side: 'n', u: 6.5, w: 1.3 }, { side: 'n', u: 10.5, w: 1.8, door: true }, { side: 's', u: 6.5, w: 1.3 }, { side: 'w', u: 6, w: 1.3 },
       { side: 'e', u: 6, w: 2, up: true, sill: 0, top: 2.4 }, { side: 'e', u: 2.4, w: 1.3, up: true }, { side: 'e', u: 9.0, w: 1.3, up: true },
-      { side: 'n', u: 2.5, w: 1.3, up: true }, { side: 'n', u: 6.5, w: 1.3, up: true }, { side: 'n', u: 10.5, w: 1.3, up: true },
+      { side: 'n', u: 2.5, w: 1.3, up: true }, { side: 'n', u: 6.5, w: 1.3, up: true }, { side: 'n', u: 10.5, w: 1.8, up: true },
       { side: 's', u: 2.5, w: 1.3, up: true }, { side: 's', u: 6.5, w: 1.3, up: true }, { side: 's', u: 10.5, w: 1.3, up: true },
       { side: 'w', u: 3, w: 1.3, up: true }, { side: 'w', u: 9, w: 1.3, up: true }],
     buy: { kind: 'grenade', x: -17.5, z: 33.2, label: 'PIÑATAS', en: 'PIÑATAS', cost: 750 } },
@@ -227,28 +229,31 @@ export const BUFADORA = ((z = 45.5) => {
   return { x, z, r: 2.2, rockR: 3.15 };
 })();
 
-// Cliff-wall spawn alcoves: each sits on the rock face itself (the nearest point of CANYON_POLY), facing out along
-// that face's normal, so the stone portal is set into the cliff rather than standing in front of it.
-export const SPAWN_ALCOVES = [[-24.5, -41], [26.2, -38], [26.2, 36], [-26.2, 42], [-28.0, -56], [28.0, -56]].map(([x, z]) => {
-  const { w, cx, cz } = closestEdge(x, z);
-  return { x: cx, z: cz, nx: w.nx, nz: w.nz };
-});
-export const ENEMY_SPAWNS = [
-  ...SPAWN_ALCOVES.map((a) => [a.x - a.nx * 2, a.z - a.nz * 2]),
-  [-12, -73.5], [14, -73.5], [14, 73.5], [-14, 73.5],
-  [34.2, 1.5], [-33.0, 0],
-];
-export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [-4, 12], [6, 18], [-2, -20]];
-export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0]];
-export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0]];
-export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
-
 // ---- the supply truck's drive through the canyon: in from the north tunnel, two stops, out the south tunnel
 export const TRUCK_TUNNELS = [
   { id: 'norte', x: 12.5, z: BOUNDS.z0, nz: -1, width: 4.4, height: 4.6, depth: 9 },
   { id: 'sur', x: -14.5, z: BOUNDS.z1, nz: 1, width: 4.4, height: 4.6, depth: 9 },
 ];
 export const TRUCK_PATH = [[12.5, -82], [12.5, -62], [9.5, -36], [7.5, -18], [3, -4], [-1, 10], [-1, 22], [-4.5, 44], [-14.5, 62], [-14.5, 82]];
+
+// Cliff-wall spawn alcoves: each sits on the rock face itself (the nearest point of CANYON_POLY), facing out along
+// that face's normal, so the stone portal is set into the cliff rather than standing in front of it.
+export const SPAWN_ALCOVES = [
+  [-24.5, -41], [26.2, -38], [26.2, 36], [-26.2, 42],
+  [-28.0, -56], [28.0, -56], [-27.5, 56], [27.5, 56],
+].map(([x, z]) => {
+  const { w, cx, cz } = closestEdge(x, z);
+  return { x: cx, z: cz, nx: w.nx, nz: w.nz };
+});
+export const ENEMY_TUNNELS = [
+  ...SPAWN_ALCOVES.map((a) => ({ x: a.x, z: a.z, nx: a.nx, nz: a.nz, half: 1.3 })),
+  ...TRUCK_TUNNELS.map((t) => ({ x: t.x, z: t.z, nx: 0, nz: t.nz, half: 1.6 })),
+];
+export const ENEMY_SPAWNS = ENEMY_TUNNELS.map((t) => [t.x - t.nx * 2, t.z - t.nz * 2]);
+export const PLAYER_SPAWNS = [[0, -44], [3.5, -44], [-3.5, 44], [0, 44], [2, -8], [-4, 12], [6, 18], [-2, -20]];
+export const AMMO_SPOTS = [[0, -30], [-6, -6], [16, -14], [6, 14], [-4, 32], [14, 30], [-16, 4], [2, -40], [-2, 40], [34.2, 1.5], [-32.0, 2.0]];
+export const NADE_SPOTS = [[-8, -40], [18, 16], [-18, 14], [8, -10], [0, -64], [0, 64], [12, 44], [34.2, -5.0], [-32.0, -4.0]];
+export const JEEP_SPAWN = { x: 0, z: -2, yaw: 0 };
 export const truckGround = (x, z) => {
   const c = { x, z }; clampInCanyon(c, 0);
   return terrain(c.x, c.z);
@@ -415,7 +420,7 @@ function buildStatic() {
     ...openings.filter((o) => o.door).map((o) => o.out),
     ...doors.map((d) => d.out),
     { x: 7.0, z: -47.4 }, { x: -7.0, z: 47.4 }, { x: -8.7, z: -28.8 },
-    CAVE.northMouth, CAVE.southMouth,
+    CAVE.northMouth, CAVE.southMouth, CAMO_SPOT, OVERSHIELD_SPOT,
   ];
   const nearPad = (x, z, m) => PADS.some((p) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m);
   const road = TRUCK_PATH.slice(1).map(([x, z], i) => [{ x: TRUCK_PATH[i][0], z: TRUCK_PATH[i][1] }, { x, z }]);
@@ -503,9 +508,15 @@ export const STATIONS = [
   { i: 3, b: 'norte', kind: 'salsa', x: -5.1, z: -53, label: 'SALSA BRAVA', cost: 300, y: fortRects[0].y },
   { i: 4, b: 'sur', kind: 'salsa', x: 5.1, z: 53, label: 'SALSA BRAVA', cost: 300, y: fortRects[1].y },
 ];
-// La Armería: a gun rack on the mansion's south wall. Guns left lying around get hung here when a round ends.
+// La Armería: a gun rack on the mansion's south wall. Loose guns left lying around get hung here when the next round starts.
 export const LOCKER = { b: 'mansion', z: 22.75, y: padOf(BUILDINGS[2]).y, slots: [-19.6, -18.9, -18.2, -17.5, -16.8, -16.1], reach: 2.4 };
 export const buildingAt = (x, z) => BUILDINGS.find((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) || null;
+export function onBuildingRoof(x, z, y) {
+  const b = buildingAt(x, z);
+  if (!b) return null;
+  const py = padOf(b)?.y ?? 0;
+  return y >= py + b.h - 0.35 ? b : null;
+}
 // where something set down at (x, z) stands: the top of whatever is there, except that in a building it is the ground
 // floor (the roof is solid now, and nothing put indoors should end up on it)
 export const floorAt = (x, z) => groundAt(x, z, buildingAt(x, z) ? terrain(x, z) + 1 : 50);

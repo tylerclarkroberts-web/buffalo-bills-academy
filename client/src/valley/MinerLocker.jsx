@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { fieldLook, options, ranges } from '../../../server/valley/locker.js';
+import { fieldLook, lockerFor, options, ranges } from '../../../server/valley/locker.js';
 import { api } from '../api.js';
 import './locker.css';
 
@@ -8,9 +8,14 @@ const uniform = ['#263e5e', '#32776a', '#ab3931', '#e19131', '#6d5288', '#e1d5b3
 const tones = [...options.skin].sort().reverse();
 const skinNames = ['Very light', 'Light', 'Light medium', 'Medium', 'Medium tan', 'Medium deep', 'Deep', 'Very deep'];
 const fitKeys = ['zoom', 'width', 'x', 'y', 'tilt', 'light'];
+const shapeKeys = ['headWidth', 'headHeight', 'jaw'];
+const without = (draft, keys) => Object.fromEntries(Object.entries(draft).filter(([key]) => !keys.includes(key)));
 
-export default function MinerLocker({ id, locker, entering, onCancel, onDone }) {
+export default function MinerLocker({ id, locker, entering, onCancel, onDone, onUpdate }) {
   const dialog = useRef(null), canvas = useRef(null), mirror = useRef(null), drag = useRef(null);
+  const autoFit = useRef(false);
+  const [suggestion, setSuggestion] = useState(null);
+  const [Editor, setEditor] = useState(null);
   const [tab, setTab] = useState('Face');
   const [close, setClose] = useState(true), [angle, setAngle] = useState(0);
   const [draft, setDraft] = useState(() => ({
@@ -22,22 +27,57 @@ export default function MinerLocker({ id, locker, entering, onCancel, onDone }) 
   const value = key => draft[key] ?? locker.defaults[key] ?? ranges[key]?.[2];
   const photo = value('photo');
   const movingPhoto = photo && tab === 'Face' && close;
-  const change = patch => setDraft(old => ({ ...old, ...patch }));
+  const change = patch => {
+    if ([...fitKeys, ...shapeKeys].some(key => key in patch)) autoFit.current = false;
+    setDraft(old => ({ ...old, ...patch }));
+  };
+  function selectPhoto(next) {
+    setClose(true);
+    setAngle(0);
+    autoFit.current = !fitKeys.some(key => key in next);
+    setDraft({ ...next, photo: true });
+  }
+  function suggest(recommended, fit) {
+    setSuggestion(recommended);
+    if (!fit || !autoFit.current) return;
+    autoFit.current = false;
+    setDraft(old => old.photo ? { ...old, ...fit } : old);
+  }
+  async function openEditor() {
+    setBusy(true);
+    setError('');
+    try {
+      const { default: Editor } = await import('../avatar/AvatarMaker.jsx');
+      setEditor(() => Editor);
+    } catch {
+      setError('Couldn’t open the photo editor. Try again.');
+    } finally { setBusy(false); }
+  }
+  function photoSaved(avatar) {
+    onUpdate(lockerFor(id, avatar, locker.saved));
+    setEditor(null);
+    selectPhoto(without(draft, fitKeys));
+  }
 
   useEffect(() => {
     const el = dialog.current;
     el.showModal();
     const lost = () => setFailed(true);
     const target = canvas.current;
+    // Pointer capture owns this drag. A fast native fling can swallow the
+    // next tap on Reset or Save even with touch-action disabled.
+    const preventFling = e => e.preventDefault();
+    target.addEventListener('touchstart', preventFling, { passive: false });
     target.addEventListener('webglcontextlost', lost);
     let live = true;
     import('./lockerMirror.js').then(({ lockerMirror }) => {
       if (!live) return;
-      mirror.current = lockerMirror(target, setStatus);
+      mirror.current = lockerMirror(target, setStatus, suggest);
       setStatus('');
     }).catch(() => { if (live) lost(); });
     return () => {
       live = false;
+      target.removeEventListener('touchstart', preventFling);
       target.removeEventListener('webglcontextlost', lost);
       mirror.current?.dispose();
       mirror.current = null;
@@ -101,7 +141,8 @@ export default function MinerLocker({ id, locker, entering, onCancel, onDone }) 
       change({ x: offset('x', dx), y: offset('y', dy) });
     } else setAngle(start.angle + dx * 0.014);
   }
-  return <dialog ref={dialog} className="miner-locker" aria-labelledby="locker-title" data-test="miner-locker"
+  return <>
+  <dialog ref={dialog} className="miner-locker" aria-labelledby="locker-title" data-test="miner-locker"
     onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
     <header>
       <b aria-hidden="true">13</b>
@@ -131,22 +172,35 @@ export default function MinerLocker({ id, locker, entering, onCancel, onDone }) 
       </div>
       <fieldset key={tab} className="locker-inputs" disabled={busy}>
         {tab === 'Face' && <>
-          <div className="locker-choices" role="group" aria-label="Face source">
+          <div className="locker-choices locker-source" role="group" aria-label="Face source">
             <button aria-pressed={!photo} onClick={() => change({ photo: false })}>Generated</button>
-            <button disabled={locker.photo == null} aria-pressed={photo} onClick={() => {
-              setClose(true); setAngle(0); change({ photo: true });
-            }}>Profile photo</button>
+            <button disabled={locker.photo == null} aria-pressed={photo} onClick={() => selectPhoto(draft)}>Profile photo</button>
+            <button className="locker-reset" aria-haspopup="dialog" onClick={openEditor}>
+              {locker.photo == null ? 'Add photo' : 'Retake photo'}
+            </button>
           </div>
-          {locker.photo == null && <p>Add a photo in Profile to use it here.</p>}
+          <div className="locker-heading">
+            <h3>Head shape</h3>
+            {photo ? <button className="locker-reset" disabled={!suggestion} onClick={() => {
+              setAngle(0); setClose(true);
+              setDraft({ ...without(draft, fitKeys), ...suggestion });
+            }}>Fit to photo</button> :
+              <button className="locker-reset" onClick={() => setDraft(without(draft, shapeKeys))}>Reset shape</button>}
+          </div>
+          {slide('headWidth', 'Head width')}{slide('headHeight', 'Head height')}{slide('jaw', 'Jaw width')}
           {photo ? <>
+            <div className="locker-heading">
+              <h3>Photo fit</h3>
+              <button className="locker-reset" onClick={() => {
+                autoFit.current = false;
+                setAngle(0); setClose(true);
+                setDraft(without(draft, fitKeys));
+              }}>Reset photo fit</button>
+            </div>
             <p>{movingPhoto ? 'Drag your photo into place.' : 'Switch to Close-up to drag your photo.'}</p>
-            {slide('zoom', 'Zoom')}{slide('width', 'Width')}
+            {slide('zoom', 'Zoom')}{slide('width', 'Photo width')}
             {slide('x', 'Across')}{slide('y', 'Down')}
             {slide('tilt', 'Tilt')}{slide('light', 'Brightness')}
-            <button className="locker-reset" onClick={() => {
-              setAngle(0); setClose(true);
-              setDraft(Object.fromEntries(Object.entries(draft).filter(([key]) => !fitKeys.includes(key))));
-            }}>Reset photo fit</button>
           </> : <>
             {choices('style', 'Hair under hat')}
             {value('style') !== 'bald' && colors('hair', 'Hair color', hairColors)}
@@ -169,11 +223,13 @@ export default function MinerLocker({ id, locker, entering, onCancel, onDone }) 
     </div>
     <footer>
       {error && <p role="alert">{error}</p>}
-      <button disabled={busy} onClick={() => { setDraft({}); setAngle(0); }}>Reset all</button>
+      <button disabled={busy} onClick={() => { autoFit.current = false; setDraft({}); setAngle(0); }}>Reset all</button>
       {entering && (failed || error) && <button disabled={busy} onClick={() => onDone()}>Skip</button>}
       <button className="locker-save" data-test="locker-save" onClick={save} disabled={busy}>
-        {busy ? 'Saving…' : entering ? 'Save & continue ►' : 'Save look'}
+        {busy ? 'Working…' : entering ? 'Save & continue ►' : 'Save look'}
       </button>
     </footer>
-  </dialog>;
+  </dialog>
+  {Editor && <Editor retake onPhotoSaved={photoSaved} onBack={() => setEditor(null)} />}
+  </>;
 }

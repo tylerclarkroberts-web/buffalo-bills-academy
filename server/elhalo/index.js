@@ -20,8 +20,8 @@ export class ElHalo {
     // looks and daily wave progress live in their own docs on disk (keyed by player id), so they survive deploys and new matches
     this.store = store; this.accounts = accounts; this.barn = barn;
     this.lookDoc = store ? store.loadDoc('elhalo-looks', {}) : {};
-    this.progDoc = store ? store.loadDoc('elhalo-rewards', { days: {}, best: {}, pending: {} }) : { days: {}, best: {}, pending: {} };
-    this.progDoc.days ||= {}; this.progDoc.best ||= {}; this.progDoc.pending ||= {};
+    this.progDoc = store ? store.loadDoc('elhalo-rewards', { days: {}, best: {}, bestByDiff: {}, pending: {} }) : { days: {}, best: {}, bestByDiff: {}, pending: {} };
+    this.progDoc.days ||= {}; this.progDoc.best ||= {}; this.progDoc.bestByDiff ||= {}; this.progDoc.pending ||= {};
     this.tickMs = tickMs; this.now = now; this.testHooks = testHooks;
     try { this.reconcile(); } catch (e) { console.error('[elhalo] reconcile', e.message); }
     this.match = new Match({
@@ -36,6 +36,45 @@ export class ElHalo {
   }
   saveProg() { if (this.store) this.store.saveDoc('elhalo-rewards', this.progDoc); }
   bestWaveOf(pid) { return this.progDoc.best?.[pid] || 0; }
+  bestRecordOf(pid) {
+    const bd = this.progDoc.bestByDiff?.[pid] || {};
+    let normal = Number(bd.normal) || 0;
+    let heroico = Number(bd.heroico) || 0;
+    const waves = this.progDoc.days?.[pid]?.waves || {};
+    for (const [wk, row] of Object.entries(waves)) {
+      const wn = Number(wk) || 0;
+      const ds = Array.isArray(row?.diffs) ? row.diffs : [row?.diff || 'normal'];
+      if (ds.includes('heroico')) heroico = Math.max(heroico, wn);
+      if (ds.includes('normal')) normal = Math.max(normal, wn);
+    }
+    const legacy = Number(this.progDoc.best?.[pid]) || 0;
+    const wave = Math.max(legacy, normal, heroico);
+    if (!wave) return { wave: 0, diff: null, byDiff: { normal: 0, heroico: 0 } };
+    const diff = heroico >= Math.max(legacy, normal) && heroico > 0 ? 'heroico' : 'normal';
+    return { wave, diff, byDiff: { normal: Math.max(normal, diff === 'normal' ? legacy : 0), heroico } };
+  }
+  leaderboard(eligiblePlayers = [], limit = 5) {
+    const out = [];
+    for (const p of eligiblePlayers) {
+      if (!p?.id) continue;
+      const rec = this.bestRecordOf(p.id);
+      if (rec.wave <= 0) continue;
+      out.push({
+        id: p.id,
+        name: p.name,
+        picture: p.picture ?? p.google?.picture ?? null,
+        avatar: p.avatar || null,
+        wave: rec.wave,
+        difficulty: rec.diff,
+        difficultyLabel: rec.diff === 'heroico' ? 'Heroic' : 'Normal',
+        bestByDiff: rec.byDiff,
+      });
+    }
+    out.sort((a, b) => (b.wave - a.wave)
+      || ((b.difficulty === 'heroico' ? 1 : 0) - (a.difficulty === 'heroico' ? 1 : 0))
+      || String(a.name).localeCompare(String(b.name)));
+    return out.slice(0, Math.max(1, limit)).map((r, i) => ({ ...r, rank: i + 1 }));
+  }
   todayWavesOf(pid) {
     const day = denverDay(this.now()), row = this.progDoc.days?.[pid];
     return row?.day === day ? Object.keys(row.waves || {}).map(Number).sort((a, b) => a - b) : [];
@@ -55,6 +94,9 @@ export class ElHalo {
     const prevBest = this.progDoc.best[pid] || 0;
     const nextBest = Math.max(prevBest, w);
     this.progDoc.best[pid] = nextBest;
+    const diffRec = (this.progDoc.bestByDiff[pid] ||= {});
+    const prevDiffBest = diffRec[d] || 0;
+    diffRec[d] = Math.max(prevDiffBest, w);
     const unlocked = [5, 10, 15].filter((m) => prevBest < m && nextBest >= m).map((m) => MILESTONE_NAMES[m]).join(' · ');
     const day = denverDay(this.now());
     const row = this.progDoc.days[pid] = this.progDoc.days[pid]?.day === day ? this.progDoc.days[pid] : { day, waves: {} };
@@ -67,7 +109,7 @@ export class ElHalo {
     const cash = Math.max(0, wantCash - prevClaimedCash);
     const xp = Math.max(0, wantXp - prevClaimedXp);
     if (prev && cash === 0 && xp === 0) {
-      if (nextBest > prevBest) this.saveProg();
+      if (nextBest > prevBest || diffRec[d] > prevDiffBest) this.saveProg();
       return { pid, wave: w, diff: d, already: true, cash: 0, xp: 0, bugName: '', leveledUp: 0, bestWave: nextBest, unlocked };
     }
     const noteTag = prev ? `${day}:w${w}:${d}` : `${day}:w${w}`, pendKey = `${pid}:${noteTag}`;
@@ -179,16 +221,16 @@ export class ElHalo {
       res.json({ ok: true, me: this.match.personal(id) });
     });
     api.get('/elhalo/look', needPlayer, (req, res) => {
-      const pid = req.player.id, bestWave = this.bestWaveOf(pid);
-      res.json({ look: cleanLook(this.lookDoc[pid] || DEFAULT_LOOK, bestWave), bestWave, todayWaves: this.todayWavesOf(pid) });
+      const pid = req.player.id, rec = this.bestRecordOf(pid);
+      res.json({ look: cleanLook(this.lookDoc[pid] || DEFAULT_LOOK, rec.wave), bestWave: rec.wave, bestDiff: rec.diff, bestByDiff: rec.byDiff, todayWaves: this.todayWavesOf(pid) });
     });
     api.post('/elhalo/look', needPlayer, (req, res) => {
-      const pid = req.player.id, bestWave = this.bestWaveOf(pid);
-      const look = cleanLook(req.body?.look, bestWave);
+      const pid = req.player.id, rec = this.bestRecordOf(pid);
+      const look = cleanLook(req.body?.look, rec.wave);
       this.lookDoc[pid] = look;
       if (this.store) this.store.saveDoc('elhalo-looks', this.lookDoc);
       this.match.setLook(pid, look);
-      res.json({ ok: true, look, bestWave });
+      res.json({ ok: true, look, bestWave: rec.wave, bestDiff: rec.diff });
     });
     api.post('/elhalo/ready', needPlayer, (req, res) => { const r = this.match.setReady(req.player.id, !!req.body?.ready); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });
     api.post('/elhalo/difficulty', needPlayer, (req, res) => { const r = this.match.setDifficulty(req.player.id, req.body?.difficulty); if (r.error) return res.status(r.status || 409).json({ error: r.error }); res.json(r); });

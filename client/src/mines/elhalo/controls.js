@@ -87,7 +87,7 @@ export function isLargeScreen(w, h) {
 // without. The scope shows only on a gun that has one.
 const ARCS = [
   [['jump', 180], ['swap', 135], ['grenade', 90]],
-  [['ads', 135]],
+  [['ads', 135], ['equip', 90]],
 ];
 export const PAD_BUTTONS = ['fire', ...ARCS.flat().map(([id]) => id), 'act'];
 export const HUD_BAND = 56; // the top strip belongs to the score, bars and ammo
@@ -205,7 +205,7 @@ export function lookDelta(dx, dy, { settings, zoom = false, zoomBy = 1, aiming =
 export const GP_BUTTONS = ['jump', 'melee', 'use', 'swap', 'nadekind', 'grenade', 'zoom', 'fire', 'scores', 'pause', 'crouch'];
 export const GP_DEAD = 0.16; // a worn stick never quite centres: nothing happens inside this
 export const GP_TURN = 420;  // a right stick held at the rim looks like a finger dragging this many px a second
-export const GP_HINT = 'A to join · sticks move and look · RT fire · LT zoom · A jump · X reload or action · Y swap · B smack · RB grenade · LB grenade type · Menu pause · View scores · Down drop';
+export const GP_HINT = 'A to join · sticks move and look · RT fire · LT zoom · A jump · X reload or action · Y swap · B smack · RB grenade · LB grenade type · Menu pause · View scores · Down drop · Up equip';
 // A stick as a pair in -1..1: nothing inside the dead zone, then a smooth climb from its edge to 1 at the rim.
 export function gpStick(x, y, dead = GP_DEAD) {
   const sx = num(x, 0), sy = num(y, 0), d = Math.hypot(sx, sy);

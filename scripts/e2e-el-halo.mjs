@@ -9,7 +9,8 @@
 //   npm run build && PLAYWRIGHT_DIR=/path/with/playwright-core node scripts/e2e-el-halo.mjs   (OUT=dir for screenshots + video)
 //   CHROME=/path/to/chrome when it is not /usr/bin/google-chrome; NO_VIDEO=1 skips the recording; E2E_DESKTOP=640x360 shrinks the two
 //   desktop windows for a box with no GPU. Set E2E_GPU=1 to use Chrome's default renderer instead of software GL.
-import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createApp } from '../server/app.js';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -22,11 +23,18 @@ const OUT = process.env.OUT;
 // A box with no GPU draws in software and crawls, and the game slows its own clock when frames run long. E2E_DESKTOP=640x360
 // shrinks the two desktop windows so a GPU-less machine can keep up; the default is the real 1280x720.
 const DESK = (process.env.E2E_DESKTOP || '1280x720').split('x').map(Number);
-const PORT = 3980 + Math.floor(Math.random() * 9);
-const B = `http://localhost:${PORT}`;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-e2e-elhalo-'));
 const vidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-e2e-elhalo-vid-'));
-const srv = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, DEV_LOGIN: '1', MINE_TRAINING: '0', SLACK_BOT_TOKEN: '' }, stdio: 'ignore' });
+// Bind an isolated loopback port so concurrent test runs cannot join each other's lobby.
+const { app, shutdown, valley } = createApp({
+  dataDir: dir, staticDir: path.join(ROOT, 'dist'),
+  env: { ...process.env, DEV_LOGIN: '1', MINE_TRAINING: '0', SLACK_BOT_TOKEN: '' },
+  marketSources: {}, snapshots: false,
+});
+const srv = app.listen(0, '127.0.0.1');
+valley.attach(srv);
+await once(srv, 'listening');
+const B = `http://127.0.0.1:${srv.address().port}`;
 const fails = []; const check = (ok, msg) => { console.log(ok ? 'ok  ' : 'FAIL', msg); if (!ok) fails.push(msg); };
 const shot = async (p, name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await p.screenshot({ path: path.join(OUT, `${name}.png`) }); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -127,7 +135,6 @@ const place = (p, x, z, yaw) => hook(p, { place: { x, z, yaw } });
 const yawTo = (from, to) => Math.atan2(-(to.x - from.x), -(to.z - from.z));
 
 async function main() {
-  for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/health'); break; } catch { await sleep(200); } }
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', ...(process.env.E2E_GPU === '1' ? [] : ['--use-gl=angle', '--use-angle=swiftshader']), '--autoplay-policy=no-user-gesture-required'] });
   const [sT, sJ, sK] = [await login('Tyler', 'tyler.elhalo@example.com'), await login('Joe', 'joe.elhalo@example.com'), await login('Kash', 'kash.elhalo@example.com')];
 
@@ -161,12 +168,20 @@ async function main() {
   console.log(`     fps with two browsers: Tyler ${(await st(T)).fps}, Joe ${(await st(J)).fps}`);
   check(await until(T, () => window.__elHalo.state().others.includes('Joe')) && await until(J, () => window.__elHalo.state().others.includes('Tyler')), 'Tyler and Joe see each other');
 
-  // ---- no boards anywhere: walk in the front door of La Michoacana; no build prompt at any window
-  const door = OPENINGS.find((o) => o.b === 'michoacana' && o.door);
-  await place(T, door.out.x + door.nx * 2, door.out.z + door.nz * 2, yawTo(door.out, door.in));
-  await T.waitForTimeout(300);
-  await T.evaluate(([x, z]) => window.__elHalo.walkTo(x, z), [15, 3]);
-  check(await until(T, () => { const p = window.__elHalo.state().pos; return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5; }, null, 30000), `Tyler: walks straight into La Michoacana, nothing boarded (${JSON.stringify((await st(T)).pos)})`);
+  // Walk straight through both entrances. A line from the side door to the shop centre hits the wall.
+  for (const side of ['w', 'n']) {
+    const door = OPENINGS.find((o) => o.b === 'michoacana' && o.door && o.side === side);
+    const start = { x: door.out.x + door.nx * 2, z: door.out.z + door.nz * 2 };
+    await place(T, start.x, start.z, yawTo(door.out, door.in));
+    const arrived = await until(T, ({ x, z }) => {
+      const p = window.__elHalo.state().pos;
+      return Math.hypot(p.x - x, p.z - z) < 0.5;
+    }, start);
+    check(arrived, `Tyler: starts outside the ${side} door of La Michoacana`);
+    await T.evaluate(({ x, z }) => window.__elHalo.walkTo(x, z), door.in);
+    check(await until(T, () => { const p = window.__elHalo.state().pos; return p.x > 10 && p.x < 21 && p.z > -1.5 && p.z < 7.5; }, null, 30000),
+      `Tyler: walks through the ${side} door of La Michoacana, nothing boarded (${JSON.stringify((await st(T)).pos)})`);
+  }
   a = await st(T);
   check(a.shop >= 4 && !('bars' in a), `Tyler: the shop's sign, logos and case glass are up (${a.shop}), no boards in the state`);
   let prompts = 0;
@@ -282,4 +297,4 @@ async function main() {
   await browser.close();
   console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL OK');
 }
-main().catch((e) => { console.error(e); fails.push(String(e)); }).finally(() => { srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(fails.length ? 1 : 0); });
+main().catch((e) => { console.error(e); fails.push(String(e)); }).finally(() => { shutdown(); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); process.exit(fails.length ? 1 : 0); });

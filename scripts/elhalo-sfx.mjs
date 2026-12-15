@@ -72,7 +72,12 @@ async function resolveApiKey() {
 const args = process.argv.slice(2);
 const force = args.includes('--force');
 const requested = args.filter((arg) => arg !== '--force');
-const clipNames = requested.length ? requested : FOLEY_CLIPS;
+// Even a named --force run must leave the recorded bank and its credits in sync.
+const clipNames = (requested.length ? requested : FOLEY_CLIPS).filter((name) => ELHALO_FOLEY[name]?.source !== 'cc0');
+if (!clipNames.length) {
+  console.log('Use node scripts/elhalo-cc0-sfx.mjs to rebuild the CC0 recordings.');
+  process.exit(0);
+}
 
 for (const name of clipNames) {
   if (!Object.hasOwn(ELHALO_FOLEY, name) && !Object.hasOwn(ELHALO_VOICES, name)) {

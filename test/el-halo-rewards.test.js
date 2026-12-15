@@ -33,15 +33,9 @@ test('daily cash and bug XP scale up by wave, with modest bug XP and higher cash
   assert.equal(L.waveBugXp(10), 10);
   assert.equal(L.waveBugXp(15), 15);
   for (const w of [5, 10, 15]) {
-    assert.ok(L.waveCash(w, 'facil') < L.waveCash(w, 'normal'), `wave ${w} facil < normal cash`);
-    assert.ok(L.waveCash(w, 'normal') < L.waveCash(w, 'dificil'), `wave ${w} normal < dificil cash`);
-    assert.ok(L.waveCash(w, 'dificil') < L.waveCash(w, 'heroico'), `wave ${w} dificil < heroico cash`);
-    assert.ok(L.waveBugXp(w, 'facil') < L.waveBugXp(w, 'normal'), `wave ${w} facil < normal XP`);
-    assert.ok(L.waveBugXp(w, 'normal') < L.waveBugXp(w, 'dificil'), `wave ${w} normal < dificil XP`);
-    assert.ok(L.waveBugXp(w, 'dificil') < L.waveBugXp(w, 'heroico'), `wave ${w} dificil < heroico XP`);
-    assert.ok(L.waveBonus(w, 'facil') < L.waveBonus(w, 'normal'), `wave ${w} facil < normal pts`);
-    assert.ok(L.waveBonus(w, 'normal') < L.waveBonus(w, 'dificil'), `wave ${w} normal < dificil pts`);
-    assert.ok(L.waveBonus(w, 'dificil') < L.waveBonus(w, 'heroico'), `wave ${w} dificil < heroico pts`);
+    assert.ok(L.waveCash(w, 'normal') < L.waveCash(w, 'heroico'), `wave ${w} normal < heroico cash`);
+    assert.ok(L.waveBugXp(w, 'normal') < L.waveBugXp(w, 'heroico'), `wave ${w} normal < heroico XP`);
+    assert.ok(L.waveBonus(w, 'normal') < L.waveBonus(w, 'heroico'), `wave ${w} normal < heroico pts`);
   }
   assert.deepEqual(classify('elhalo', 'El Halo: wave 3'), { source: 'elhalo', sub: 'Wave clear bonus' });
 });
@@ -221,30 +215,35 @@ test('daily once-per-day cash and modest partner bug XP, plus milestone cosmetic
   clearW(1);
   assert.equal(app.service.store.players[ty.id].bankroll, balBeforeRestart + 500 + L.waveCash(1));
 
-  // Clear Wave 5 on facil, replay facil ($0), then heroico (heroico in full plus half of facil), replay heroico ($0),
-  // then normal after heroico still pays half its own amount
+  // Clear Wave 5 on normal, replay normal ($0), then upgrade to heroico (heroico in full plus half of normal), replay heroico ($0);
+  // then next day clear Wave 5 on heroico first, and normal after heroico still pays half its own amount
   const m = app.elhalo.match;
-  m.diff = 'facil';
+  m.diff = 'normal';
   const balBeforeDiff = app.service.store.players[ty.id].bankroll;
   const xpBeforeDiff = partner().xp;
   clearW(5);
-  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'facil'));
-  assert.equal(partner().xp, xpBeforeDiff + L.waveBugXp(5, 'facil'));
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'normal'));
+  assert.equal(partner().xp, xpBeforeDiff + L.waveBugXp(5, 'normal'));
   clearW(5);
-  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'facil'), 'replaying facil pays once');
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + L.waveCash(5, 'normal'), 'replaying normal pays once');
 
   m.diff = 'heroico';
   clearW(5);
-  const both = L.waveCash(5, 'heroico') + Math.round(L.waveCash(5, 'facil') / 2), bothXp = L.waveBugXp(5, 'heroico') + Math.round(L.waveBugXp(5, 'facil') / 2);
-  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both, 'heroico pays in full, the earlier facil keeps half');
+  const both = L.waveCash(5, 'heroico') + Math.round(L.waveCash(5, 'normal') / 2), bothXp = L.waveBugXp(5, 'heroico') + Math.round(L.waveBugXp(5, 'normal') / 2);
+  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both, 'heroico pays in full, the earlier normal keeps half');
   assert.equal(partner().xp, xpBeforeDiff + bothXp, 'and the same for bug XP');
   m.events = [];
   clearW(5);
   assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both, 'replaying heroico pays nothing extra');
   assert.ok(m.events.some((e) => e[0] === 'rw' && e[1] === ty.id && e[8] === 1 && e[9] === 'heroico'));
+
+  clock += 24 * 3600e3;
+  const balHeroFirst = app.service.store.players[ty.id].bankroll;
+  clearW(5);
+  assert.equal(app.service.store.players[ty.id].bankroll, balHeroFirst + L.waveCash(5, 'heroico'));
   m.diff = 'normal';
   clearW(5);
-  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both + Math.round(L.waveCash(5, 'normal') / 2), 'normal after heroico still pays half');
+  assert.equal(app.service.store.players[ty.id].bankroll, balHeroFirst + L.waveCash(5, 'heroico') + Math.round(L.waveCash(5, 'normal') / 2), 'normal after heroico still pays half');
   clearW(5);
-  assert.equal(app.service.store.players[ty.id].bankroll, balBeforeDiff + both + Math.round(L.waveCash(5, 'normal') / 2), 'and only once');
+  assert.equal(app.service.store.players[ty.id].bankroll, balHeroFirst + L.waveCash(5, 'heroico') + Math.round(L.waveCash(5, 'normal') / 2), 'and only once');
 });

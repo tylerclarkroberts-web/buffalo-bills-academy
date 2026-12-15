@@ -1,4 +1,6 @@
 import { behindRidge } from './fieldSounds.js';
+import { isPredator, sightLine } from '../../../server/valley/dinosaurField.js';
+import { dinosaurStride } from './motion.js';
 
 // Distance and the camera's right vector set the mix for each new sound.
 // Never schedule an entire pursuit. A miner who shakes the animal hears
@@ -12,15 +14,15 @@ function place(d, p) {
   return { range, pan };
 }
 
-// Distance between contacts is half a full stride of the corresponding rig.
-const stride = {
-  triceratops: 1.35,
-  brachiosaurus: 2.25,
-  brontosaurus: 2.925,
-  parasaurolophus: 1.55,
-  tyrannosaurus: 2.1,
-  velociraptor: 0.665,
-  spinosaurus: 1.765,
+// Reach is in metres. Species scale from nimble leaf/dirt scuffs to seismic thuds.
+const steps = {
+  velociraptor: { bank: 'dinoStepLight', reach: 15, weight: 0.16, rate: 1.08, baseCutoff: 950, topCutoff: 4200, send: 0.06 },
+  parasaurolophus: { bank: 'dinoStepMed', reach: 21, weight: 0.23, rate: 1.12, baseCutoff: 520, topCutoff: 2800, send: 0.1 },
+  triceratops: { bank: 'dinoStepMed', reach: 24, weight: 0.29, rate: 1, baseCutoff: 460, topCutoff: 2500, send: 0.12 },
+  tyrannosaurus: { bank: 'dinoStepMed', reach: 28, weight: 0.37, rate: 0.9, baseCutoff: 410, topCutoff: 2300, send: 0.15 },
+  spinosaurus: { bank: 'dinoStepMed', reach: 30, weight: 0.41, rate: 0.85, baseCutoff: 390, topCutoff: 2200, send: 0.16 },
+  brachiosaurus: { bank: 'dinoStepHeavy', reach: 34, weight: 0.5, rate: 0.95, baseCutoff: 340, topCutoff: 1900, send: 0.2 },
+  brontosaurus: { bank: 'dinoStepHeavy', reach: 39, weight: 0.6, rate: 0.85, baseCutoff: 300, topCutoff: 1700, send: 0.24 },
 };
 
 const calls = {
@@ -45,17 +47,7 @@ export function dinosaurSound(tone, noise, play = () => false) {
     biting,
     snapped;
 
-  function footfall(d, t, pan, gain) {
-    if (d.species === 'velociraptor') {
-      // Three sets of claws share one rhythm. Keep the pan of the actual
-      // footfall without stacking impacts on the same tick.
-      if (t < nextClaw || d.mode === 'bite') return;
-      nextClaw = t + 0.12;
-      if (play('step' + (foot++ % 3), t, 0.093 * gain, pan, 2.45 + Math.random() * 0.43, 3400)) return;
-      noise(t, 2470, 570, 0.14, 0.095 * gain, pan);
-      tone(t + 0.021, 248, 92, 0.13, 0.044 * gain, 'triangle', pan);
-      return;
-    }
+  function footfall(d, t, pan, gain, near = 1) {
     if (d.species === 'spinosaurus' && d.swimming) {
       // One wake per whole stroke, even when swimming at a sprint.
       if (t < nextStroke) return;
@@ -65,21 +57,20 @@ export function dinosaurSound(tone, noise, play = () => false) {
       noise(t + 0.11, 1530, 279, 0.67, 0.15 * gain, pan);
       return;
     }
-    const huge = d.species === 'brontosaurus' || d.species === 'brachiosaurus';
-    const heavy = huge || d.species === 'tyrannosaurus';
-    const rate = (huge ? 0.76 : heavy ? 0.94 : 1.1) + Math.random() * 0.1;
-    const weight = huge ? 0.68 : heavy ? 0.51 : 0.36;
-    // Leave room between the running footfalls for the bite warning.
-    const impact = gain * weight * (d.targeting && d.mode === 'chase' ? 0.61 : 1);
-    if (play('step' + (foot++ % 3), t, impact, pan, rate, 720 + 5100 * gain)) return;
-    if (d.species === 'brontosaurus') {
-      // A delayed tremor outlasts the ordinary footfall.
-      tone(t + 0.089, 67, 31, 1.54, 0.088 * gain, 'sine', pan, 0.09);
-      noise(t + 0.21, 360, 75, 1.13, 0.17 * gain, pan, 0.13);
+    const profile = steps[d.species];
+    const clip = profile.bank + (foot++ % 3);
+    const rate = profile.rate * (0.94 + Math.random() * 0.12);
+    const cutoff = Math.round(profile.baseCutoff + profile.topCutoff * near);
+    const impact = gain * profile.weight * (0.88 + Math.random() * 0.24);
+    const decay = (0.36 + Math.random() * 0.08) / Math.max(0.7, profile.rate);
+    const send = profile.send * (1.25 - 0.5 * near);
+    if (play(clip, t, impact, pan, rate, cutoff, { offset: 0.45, decay }, send)) return;
+    if (d.species === 'velociraptor') {
+      noise(t, 2100, 540, 0.14, impact * 0.65, pan, 0.012);
+    } else {
+      tone(t + 0.01, profile.rate * 86, profile.rate * 38, decay * 1.25, impact * 0.45, 'sine', pan, 0.02);
+      noise(t, 440 * profile.rate, 85 * profile.rate, decay, impact * 0.6, pan, 0.015);
     }
-    noise(t, 680, 160, 0.24, gain * 0.15, pan);
-    tone(t + 0.018, 99, 38, 0.52, gain * 0.069, 'triangle', pan, 0.018);
-    noise(t + 0.045, 170, 62, 0.77, gain * 0.27, pan, 0.055);
   }
 
   function screech(t, pan, gain, pitch) {
@@ -179,32 +170,46 @@ export function dinosaurSound(tone, noise, play = () => false) {
     },
     ambient(s, p, now, busy) {
       const animals = s.dinosaurs || [];
+      let claw;
       for (const id of feet.keys()) if (!animals.some((d) => d.id === id)) feet.delete(id);
       for (const d of animals) {
-        const { pan, range } = place(d, p);
         const prior = feet.get(d.id);
         const gap = s.time - prior?.time;
+        if (gap <= 0) continue;
         const travel = prior ? Math.hypot(d.x - prior.x, d.z - prior.z) : 0;
-        const stretch = d.species === 'velociraptor' ? 0.605 : 2.5;
-        const step = stride[d.species] + (d.mode === 'chase' ? stretch : 0);
-        const live = gap > 0 && gap < 0.5 && travel < 18 * gap + 0.25;
-        const walked = live ? prior.walked + travel : 0;
-        if (gap === 0) continue;
-        feet.set(d.id, { x: d.x, z: d.z, time: s.time, walked: walked % step });
-        if (p.dive) continue;
-        const reach = d.species === 'brontosaurus' ? 85 : d.species === 'velociraptor' ? 32 : 51;
-        if (range < reach && walked >= step && travel > 0) {
-          const weight = (d.species === 'parasaurolophus' ? 0.64 : 1) * (behindRidge(p, d) ? 0.36 : 1);
-          footfall(d, now, pan, weight * (1 - range / reach) * (busy && !d.targeting ? 0.4 : 1));
+        const live = prior && gap < 0.5 && travel < 18 * gap + 0.25;
+        // Keep fractional progress when a hunter lengthens its stride.
+        const run = isPredator(d.species) ? Math.max(0, Math.min(1, ((d.speed || 0) - 4) / 6)) : 0;
+        const phase = live ? prior.phase + (2 * travel) / dinosaurStride(d.species, run) : 0;
+        feet.set(d.id, { x: d.x, z: d.z, time: s.time, phase: phase % 1 });
+        if (p.dive || d.fade < 0.5 || d.submerged > 0.6) continue;
+        const { pan, range } = place(d, p);
+        const { reach } = steps[d.species];
+        const contact = phase >= 1 && d.mode !== 'bite';
+        const calling = !busy && !d.stalking && now >= nextCall && range <= 169 && d.mode !== 'leave';
+        if (!contact && !calling) continue;
+        const nearby = range < reach && sightLine(d, p, s.sea);
+        const near = nearby ? 1 - range / reach : 0;
+        const presence = nearby ? near ** 1.4 * (d.fade ?? 1) : 0;
+        if (contact && nearby) {
+          const gain = presence * (d.targeting && d.mode === 'chase' ? 0.61 : busy && !d.targeting ? 0.4 : 1);
+          if (d.species !== 'velociraptor') footfall(d, now, pan, gain, near);
+          else if (now >= nextClaw && (!claw || gain > claw.gain)) claw = { d, pan, gain, near };
         }
-        if (busy || d.stalking || d.submerged > 0.6 || now < nextCall || range > 169 || d.mode === 'leave') continue;
-        const volume = (behindRidge(p, d) ? 0.43 : 1) / (1 + (range / 81) ** 2);
+        // Distant calls still help track animals out in the field.
+        if (!calling || (s.safe && !nearby)) continue;
+        const volume = s.safe ? presence : (behindRidge(p, d) ? 0.43 : 1) / (1 + (range / 81) ** 2);
         call(d, now, pan, volume);
         if (range > 58) {
           const [name, rate] = calls[d.species];
           play(name, now + 0.29 + range / 680, 0.072 * volume, -pan * 0.48, rate * 0.97, 680);
         }
         nextCall = now + (d.mode === 'search' ? 6 : 14) + Math.random() * 6;
+      }
+      // A pack shares one beat. Pan to the loudest foot that actually landed.
+      if (claw) {
+        nextClaw = now + 0.12;
+        footfall(claw.d, now, claw.pan, claw.gain, claw.near);
       }
     },
     // Warnings use the effects channel so the ambient slider doesn't
@@ -225,16 +230,16 @@ export function dinosaurSound(tone, noise, play = () => false) {
         if (attack && attack !== biting) {
           if (pack) {
             if (!play('shriek', now, gain * 0.48, pan, 1.46)) screech(now, pan, 1.22 * gain, 620);
-          } else {
-            play('throat', now, gain * 0.37, pan, 1.94);
+          } else if (!play('throat', now, gain * 0.37, pan, 1.94)) {
             noise(now, 335, 1330, 0.52, 0.26 * gain, pan, 0.12);
             tone(now, 172, 56, 0.56, 0.12 * gain, 'triangle', pan);
           }
         }
         if (snap && attack !== snapped) {
-          play('step2', now, 0.25 * gain, pan, 1.74);
-          noise(now, 2100, 380, 0.18, 0.39 * gain, pan);
-          noise(now + 0.023, 295, 72, 0.43, 0.38 * gain, pan);
+          if (!play('step2', now, 0.25 * gain, pan, 1.74)) {
+            noise(now, 2100, 380, 0.18, 0.39 * gain, pan);
+            noise(now + 0.023, 295, 72, 0.43, 0.38 * gain, pan);
+          }
         }
       }
       snapped = snap ? attack : undefined;

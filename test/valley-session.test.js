@@ -117,11 +117,13 @@ test('the locker persists only checked cosmetics without punching in or changing
   assert.equal((await user.office()).locker.saved, null);
   assert.equal((await save({ photo: true })).status, 409);
   for (const bad of [[], { head: 136 }, { width: -1 }, { tilt: 1.5 }, { x: '10' }, { beard: [] },
+    { headWidth: 69 }, { headHeight: 131 }, { jaw: 100.2 }, { width: 201 }, { zoom: 301 },
     { hair: 'url(a)' }, { skin: '#123123' }, { photo: 'true' }, { png: 'data:image' }, { speed: 2 }]) {
     assert.equal((await save(bad)).status, 400);
   }
   const outfit = { skin: '#94603e', jacket: '#442244', style: 'bun', hair: '#bada55', beard: 'goatee',
-    whiskers: '#123123', head: 125, height: 90, weight: 130, helmet: '#bbaadd', glasses: 'round', x: 12 };
+    whiskers: '#123123', head: 125, height: 90, weight: 130, helmet: '#bbaadd', glasses: 'round', x: 12,
+    headWidth: 80, headHeight: 120, jaw: 90 };
   assert.deepEqual((await save(outfit)).body.saved, outfit);
   assert.equal((await user.office()).visited, false);
   assert.equal(a.world.players[user.id], undefined);
@@ -148,8 +150,11 @@ test('the locker persists only checked cosmetics without punching in or changing
   assert.equal(miner.outfit.whiskers, outfit.whiskers);
   assert.equal(miner.outfit.x, undefined);
   assert.equal(miner.outfit.height, 90);
-  assert.equal((await save({ ...outfit, head: 105 })).status, 200);
-  const changed = frame => visible(frame)?.outfit.head === 105;
+  assert.equal(miner.outfit.headWidth, 80);
+  assert.equal(miner.outfit.headHeight, 120);
+  assert.equal(miner.outfit.jaw, 90);
+  assert.equal((await save({ ...outfit, head: 105, jaw: 110 })).status, 200);
+  const changed = frame => visible(frame)?.outfit.head === 105 && visible(frame).outfit.jaw === 110;
   await Promise.all([ws.read(changed), watching.read(changed)]);
   assert.equal(a.world.players[user.id], run, 'the same expedition continues');
   assert.equal(a.world.minerLooks.get(a.world.players[friend.id]).outfit.head, undefined);

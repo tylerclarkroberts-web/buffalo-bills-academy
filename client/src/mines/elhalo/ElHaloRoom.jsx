@@ -24,8 +24,8 @@ const LOOK_LABEL = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', 
 const LOOK_LABEL_EN = { poncho: 'PONCHO', sombrero: 'SOMBRERO', hatColor: 'COLOR', bigote: 'MUSTACHE', cuello: 'COLLAR', cuelloColor: 'COLOR', botas: 'BOOTS' };
 const rgb = (c) => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
 const DOTS = ['#1aa6a6', '#f2598c', '#ffbf26', '#8c66f2', '#66cc4d', '#ff8026', '#4d8cff', '#f2f2f2'];
-// the four ways to lose. Only the host picks.
-const DIFFS = [{ id: 'facil', label: 'FÁCIL' }, { id: 'normal', label: 'NORMAL' }, { id: 'dificil', label: 'DIFÍCIL' }, { id: 'heroico', label: 'HEROICO' }];
+// Only Normal and Heroic difficulties. Only the host picks.
+const DIFFS = [{ id: 'normal', label: 'NORMAL' }, { id: 'heroico', label: 'HEROICO' }];
 const FF_LABEL = (on) => (on ? 'AMIGOS: SÍ LASTIMAR' : 'AMIGOS: NO LASTIMAR');
 const FF_EN = (on) => (on ? 'FRIENDS: YES HURTING' : 'FRIENDS: NO HURTING');
 // the English behind a Spanish string: t() knows the game's copy, and the countdown's bare "EN" becomes "IN".
@@ -54,7 +54,7 @@ function PadHelp({ onClose, english = false }) {
 }
 
 // the lobby: who's here and ready, your look with a live turntable preview, and the button that gets you in
-function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note, english, onToggleEnglish }) {
+function Lobby({ m, info, touch, gpad, look, bestWave, bestDiff, setLookAt, game, note, english, onToggleEnglish }) {
   const joined = m === 'lobby';
   const running = info && !['lobby', 'idle', undefined].includes(info.phase);
   const roster = info?.roster || [];
@@ -74,6 +74,8 @@ function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note, en
   };
   const act = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } finally { setBusy(false); } };
   const unlockedBest = Math.max(bestWave || 0, info?.bestWave || 0);
+  const recDiff = bestDiff || 'normal';
+  const recDiffText = english ? (DIFFICULTIES[recDiff]?.en || 'NORMAL') : (DIFFICULTIES[recDiff]?.name || 'NORMAL');
   const liveEs = info ? (info.players ? `${info.players} EN LA CANCHA · ${ph(info, false)}` : 'NADIE TODAVÍA · YOU START IT') : 'CONECTANDO…';
   const liveEn = info ? (info.players ? `${info.players} IN THE CANYON · ${ph(info, true)}` : 'NOBODY YET · YOU START IT') : 'CONNECTING…';
   return (
@@ -81,6 +83,11 @@ function Lobby({ m, info, touch, gpad, look, bestWave, setLookAt, game, note, en
       <div className="elh-lb-head">
         <h2 className="elh-logo elh-lb-logo">EL HALO</h2>
         <p className="elh-sub" data-en="HORDE IN THE CANYON" data-test="elhalo-sub" onClick={tapSub}>{english ? 'HORDE IN THE CANYON' : 'HORDA EN EL CAÑÓN'}</p>
+        {unlockedBest > 0 && (
+          <p className="elh-lb-rec" data-test="elhalo-best-record" data-en={`BEST: WAVE ${unlockedBest} · ${DIFFICULTIES[recDiff]?.en || 'NORMAL'}`}>
+            {english ? `BEST: WAVE ${unlockedBest} · ${recDiffText}` : `RÉCORD: OLEADA ${unlockedBest} · ${recDiffText}`}
+          </p>
+        )}
       </div>
       <div className="elh-lb-preview" data-preview data-test="elhalo-preview" aria-label="Your character, turning slowly" role="img" />
       <div className="elh-lb-panel">
@@ -174,6 +181,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
   const [board, setBoard] = useState(null); // rows while the scoreboard is open
   const [look, setLook] = useState(DEFAULT_LOOK);
   const [bestWave, setBestWave] = useState(0);
+  const [bestDiff, setBestDiff] = useState(null);
   const [music, setMusic] = useState(() => Math.max(0, Math.min(MUSIC_LEVELS.length - 1, +(localStorage.getItem('bba.elhalo.music') || 0) || 0)));
   const [menu, setMenu] = useState(false);
   const [settings, setSettings] = useState(() => loadSettings());
@@ -224,6 +232,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
       if (!meta || game.current !== g) return;
       const bw = meta.bestWave || 0;
       setBestWave(bw);
+      setBestDiff(meta.bestDiff || null);
       if (meta.look) { const c = cleanLook(meta.look, bw); setLook(c); g.setLook(c); }
     });
     const onKey = (e) => {
@@ -330,14 +339,16 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
       <div className="elh-stage" ref={stage}>
         <canvas ref={canvas} className="elh-canvas" data-test="elhalo-canvas" />
         <div className={`elh-hud${over ? ' is-over' : ''}`} aria-hidden={m !== 'playing' || over}>
+          <div className="elh-shield-alert" data-h="shieldalert" data-test="elhalo-shield-alert" />
           <div className="elh-vig" data-h="vig" />
           <div className="elh-dmg-edges" data-h="dmgedges" data-test="elhalo-dmg-edges"><i className="top" data-h="dmgT" /><i className="right" data-h="dmgR" /><i className="bottom" data-h="dmgB" /><i className="left" data-h="dmgL" /></div>
           <div className="elh-dir" data-h="dir" data-test="elhalo-dmg-dir"><span data-h="dir0" /><span data-h="dir1" /><span data-h="dir2" /><span data-h="dir3" /></div>
           <div className="elh-top">
             <div className="elh-score"><b data-h="score" data-test="elhalo-pts">0</b><small data-en="WAVE">{english ? 'WAVE' : 'OLEADA'} <span data-h="wave">1</span></small><small className="elh-left" data-h="left" /></div>
             <div className="elh-bars" data-h="bars" data-test="elhalo-shield">
-              <div className="elh-shield"><i data-h="shield" /></div>
+              <div className="elh-shield"><i data-h="shield" /><i className="os" data-h="overshield" /></div>
               <div className="elh-health"><i data-h="health" /></div>
+              <small className="elh-shield-warn" data-h="shieldwarn" data-en="SHIELDS DOWN!">{english ? 'SHIELDS DOWN!' : '¡SIN ESCUDO!'}</small>
               <small className="elh-count" data-h="count" />
             </div>
             <div className="elh-ammo" data-h="ammo" data-test="elhalo-ammo-hud">
@@ -352,11 +363,13 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
               <i className="elh-reload" data-h="reloadbar"><em data-h="reloadfill" /></i>
               <span className="elh-slots" data-h="slots" />
               <span className="elh-nades" data-h="nades" aria-label="Grenades: piñatas and stickies" data-en="✶ PIÑATA / ◆ STICKY">✶2 ◆0</span>
+              <div className="elh-pickfeed" data-h="pickfeed" data-test="elhalo-pickfeed" />
             </div>
           </div>
           <div className="elh-radar" data-test="elhalo-radar"><canvas data-h="radar" className="elh-radarcv" /></div>
           <div className="elh-feed" data-h="feed" data-test="elhalo-feed" />
           <div className="elh-scope" data-h="scope" data-test="elhalo-scope" />
+          <div className="elh-optic" data-h="optic" data-test="elhalo-optic"><span className="elh-optic-ring"><i className="t" /><i className="r" /><i className="b" /><i className="l" /><em /></span><small>2×</small></div>
           <div className="elh-reticle" data-h="reticle" data-test="elhalo-reticle"><span /></div>
           <div className="elh-hs" data-h="hs" data-test="elhalo-headshot" data-en="HEADSHOT!">{english ? 'HEADSHOT!' : '¡CABEZA!'}</div>
           <div className="elh-bleed" data-h="bleed" data-test="elhalo-bleed"><i /></div>
@@ -385,6 +398,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <button type="button" data-pad-btn="swap" data-test="pad-swap" aria-label="Swap guns"><PadIcon name="swap" /></button>
             <button type="button" data-pad-btn="grenade" className="nade" data-test="pad-grenade" aria-label="Throw a grenade" data-en="✶ PIÑATA / ◆ STICKY"><span className="frag">✶</span><span className="stk">◆</span><b /></button>
             <button type="button" data-pad-btn="ads" className="ads" data-h="zoombtn" data-test="pad-ads" aria-label="Scope"><PadIcon name="ads" /></button>
+            <button type="button" data-pad-btn="equip" className="equip" data-h="equipbtn" data-test="pad-equip" aria-label="Use equipment"><span>⬡</span></button>
           </div>
         )}
         {padLive && help && <PadHelp onClose={help === 'open' ? () => setHelp(null) : null} english={english} />}
@@ -396,7 +410,7 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
         )}
         {board && m === 'playing' && <Board rows={board} touch={touch} onClose={() => setBoard(null)} english={english} />}
         {(m === 'title' || m === 'loading' || m === 'lobby') && (
-          <Lobby m={m} info={info} touch={touch} gpad={gpad} look={look} bestWave={bestWave} setLookAt={setLookAt} game={() => game.current} note={mode.note} english={english} onToggleEnglish={toggleEnglish} />
+          <Lobby m={m} info={info} touch={touch} gpad={gpad} look={look} bestWave={bestWave} bestDiff={bestDiff} setLookAt={setLookAt} game={() => game.current} note={mode.note} english={english} onToggleEnglish={toggleEnglish} />
         )}
         {m === 'paused' && !over && !collapseBar && (
           <div className="elh-card" data-test="elhalo-paused">
@@ -409,21 +423,48 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             <p className="elh-keys" data-en="ESC AGAIN TO GO BACK TO THE HALL">{english ? 'ESC AGAIN TO GO BACK TO THE HALL' : 'Esc again to go back to the hall'}</p>
           </div>
         )}
-        {over && (m === 'playing' || m === 'paused') && (
+        {over && (m === 'playing' || m === 'paused') && (() => {
+          const rows = info.last.board || [];
+          const myRow = rows.find((r) => r.id === info.myId || r.me) || rows[0];
+          const myG = myRow?.gains || {};
+          const overDiff = info.last.diff && DIFFICULTIES[info.last.diff] ? DIFFICULTIES[info.last.diff] : DIFFICULTIES.normal;
+          const gainBits = [];
+          if (myG.cash > 0) gainBits.push(`+$${myG.cash}`);
+          if (myG.xp > 0) gainBits.push(`+${myG.xp} XP${myG.bugName ? ` ${myG.bugName}` : ''}`);
+          if (myG.unlocked?.length) gainBits.push(english ? `+${myG.unlocked.length} LOOK` : `+${myG.unlocked.length} LOOK`);
+          if (myRow) gainBits.push(`${(myRow.pts ?? myRow.score ?? 0).toLocaleString()} PTS`);
+          const fmtGain = (r) => {
+            const g = r.gains || {};
+            const p = [];
+            if (g.cash > 0) p.push(`+$${g.cash}`);
+            if (g.xp > 0) p.push(`+${g.xp} XP`);
+            if (g.unlocked?.length) p.push(`+${g.unlocked.length}★`);
+            return p.length ? p.join(' · ') : `${(r.pts ?? r.score ?? 0).toLocaleString()}p`;
+          };
+          return (
           <div className="elh-card elh-over" data-test="elhalo-over">
             <h2 className="elh-logo sm" data-en="IT'S OVER">{english ? "IT'S OVER" : 'SE ACABÓ'}</h2>
-            <p className="elh-final" data-en="WAVE">{english ? 'WAVE' : 'OLEADA'} <b data-test="elhalo-over-wave">{info.last.wave}</b></p>
+            <p className="elh-final" data-en={`WAVE ${info.last.wave} · ${overDiff.en}`}>
+              {english ? 'WAVE' : 'OLEADA'} <b data-test="elhalo-over-wave">{info.last.wave}</b> · <span>{english ? overDiff.en : overDiff.name}</span>
+            </p>
+            {myRow && (
+              <p className="elh-over-gains" data-test="elhalo-over-gains" data-en={`GAINS: ${gainBits.join(' · ')}`}>
+                <span>{english ? 'GAINS:' : 'GANADO:'}</span> <b>{gainBits.join(' · ')}</b>
+              </p>
+            )}
             <table className="elh-overboard" data-test="elhalo-leaderboard">
               <thead>
                 <tr>
                   <th data-en="PLAYER">{english ? 'PLAYER' : 'JUGADOR'}</th>
-                  <th title="Horde kills">✶</th>
-                  <th title="Revives">↑</th>
-                  <th title="Times downed">↓</th>
+                  <th title="Kills" data-en="KILLS">✶</th>
+                  <th title="Assists" data-en="ASSISTS">+</th>
+                  <th title="Revives" data-en="REVIVES">↑</th>
+                  <th title="Downs" data-en="DOWNS">↓</th>
+                  <th title="Gained" data-en="GAINS">{english ? 'GAINS' : 'GANADO'}</th>
                 </tr>
               </thead>
               <tbody>
-                {(info.last.board || []).map((row) => (
+                {rows.map((row) => (
                   <tr key={row.id} className={[row.id === info.myId || row.me ? 'me' : '', row.topKiller ? 'top-killer' : '', row.topReviver ? 'top-reviver' : ''].filter(Boolean).join(' ')} data-test={`elhalo-row-${row.id}`}>
                     <td>
                       <span className="elh-overname">{row.name}</span>
@@ -436,8 +477,10 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
                       )}
                     </td>
                     <td>{row.kills}</td>
+                    <td>{row.assists || 0}</td>
                     <td>{row.revives || 0}</td>
                     <td>{row.deaths || 0}</td>
+                    <td className="elh-gain-cell">{fmtGain(row)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -448,7 +491,8 @@ export default function ElHaloRoom({ onExit, elapsedMs, exitLabel = '◄ BACK TO
             </div>
             <p className="elh-keys" data-en={`NEW ROUND IN ${info.cd}`}>{english ? `NEW ROUND IN ${info.cd}` : `NUEVA RONDA EN ${info.cd}`}</p>
           </div>
-        )}
+          );
+        })()}
         {m === 'error' && <div className="elh-card" data-test="elhalo-error">{/webgl/i.test(mode.msg || '')
           ? <p>This door needs WebGL, and this browser said no.</p>
           : <><p>This door is jammed on our end. Your browser did nothing wrong.</p><p className="elh-keys">{mode.msg}</p></>}</div>}

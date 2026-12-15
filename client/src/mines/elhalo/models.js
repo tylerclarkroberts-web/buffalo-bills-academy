@@ -335,12 +335,23 @@ const SERAPE = [[0.85, 0.12, 0.2], [1, 0.55, 0.1], [1, 0.85, 0.2], [0.1, 0.6, 0.
 // A gun shape from the open model packs (baked by scripts/el-halo-guns.mjs), in our colours: `len` long with its muzzle
 // at `at`. `wide` fattens a slim model so it reads in the hand. `colors` maps the pack's material names to ours.
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
-function gunModel(id, at, len, wide, colors) {
+function gunModel(id, at, len, wide, colors, onlyGroups = null) {
   const d = GUN_MESHES[id], q = new Int16Array(bytes(d.v)), pos = new Float32Array(q.length), k = [len * wide / GUN_Q, len / GUN_Q, len / GUN_Q];
   for (let i = 0; i < q.length; i++) pos[i] = q[i] * k[i % 3] + at[i % 3];
-  const src = new THREE.BufferGeometry(); src.setAttribute('position', new THREE.BufferAttribute(pos, 3)); src.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(d.i)), 1));
+  const fullIdx = new Uint16Array(bytes(d.i));
+  let idx = fullIdx, slices = d.m;
+  if (onlyGroups) {
+    const keep = []; let off = 0; slices = [];
+    for (const [name, n] of d.m) {
+      const cnt = n * 3;
+      if (onlyGroups.includes(name)) { for (let j = 0; j < cnt; j++) keep.push(fullIdx[off + j]); slices.push([name, n]); }
+      off += cnt;
+    }
+    idx = new Uint16Array(keep);
+  }
+  const src = new THREE.BufferGeometry(); src.setAttribute('position', new THREE.BufferAttribute(pos, 3)); src.setIndex(new THREE.BufferAttribute(idx, 1));
   const g = toCreasedNormals(src, 0.7), col = new Float32Array(g.attributes.position.count * 3); let v = 0; // round barrels shade round, hard edges stay hard
-  for (const [name, n] of d.m) for (let j = 0; j < n * 3; j++) col.set(colors[name], v++ * 3);
+  for (const [name, n] of slices) for (let j = 0; j < n * 3; j++) col.set(colors[name], v++ * 3);
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
 }
@@ -502,23 +513,20 @@ export function makeViewModels({ display = false } = {}) {
       B(0.06, 0.145, 0.075, 0, -0.115, 0.085, [0.24, 0.13, 0.35], 0.28),
       B(0.068, 0.02, 0.082, 0, -0.175, 0.108, pink, 0.28),
     ],
-    rafaga: [ // RIFLE DE RÁFAGA: bone-white tactical bullpup with scoped rail
+    rafaga: [ // RIFLE DE RÁFAGA: bone-white tactical bullpup with prominent 2x optic on raised rail
       gunModel('rafaga', muzzle.rafaga, 1.16, 1.5, { Main: [0.9, 0.88, 0.8], MainLight: red, MainDark: iron }),
-      gunModel('scope', [0, 0.098, -0.2], 0.3, 1, { Black: iron, DarkMetal: iron, Glass: teal }),
+      B(0.038, 0.026, 0.28, 0, 0.092, -0.18, dark),
+      gunModel('scope', [0, 0.122, -0.18], 0.48, 1.48, { Black: iron, DarkMetal: iron, Glass: teal }),
+      ring(0.036, 0.007, 0, 0.126, -0.41, teal),
+      ring(0.031, 0.006, 0, 0.126, 0.05, steel),
     ],
-    escopeta: [ // ESCOPETA: heavy tactical pump gun with ventilated top shroud & fiber sight
-      gunModel('escopeta', muzzle.escopeta, 1.22, 2, { LightMetal: dark, Metal: dark, DarkMetal: iron }),
-      B(0.082, 0.038, 0.44, 0, 0.052, -0.42, dark),
-      ...[0, 1, 2, 3, 4].map((i) => B(0.048, 0.012, 0.045, 0, 0.072, -0.58 + i * 0.09, iron)),
-      B(0.028, 0.018, 0.03, 0, 0.078, -0.24, [0.3, 0.95, 0.9]),
+    escopeta: [ // ESCOPETA: clean tactical pump gun with under-barrel tube & front bead
+      gunModel('escopeta', muzzle.escopeta, 1.22, 1.85, { LightMetal: steel, Metal: dark, DarkMetal: iron }),
+      cyl(0.015, 0.015, 0.44, 12, 0, -0.014, -0.44, dark),
+      cyl(0.004, 0.004, 0.01, 8, 0, 0.036, -0.705, gold, 'y'),
     ],
-    escopetita: [ // LA ESCOPETITA: double-barrel sawed-off coach gun with brass sight rib, barrel bands & lockplates
-      gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { DarkMetal: steel, Black: iron, Wood: wood, Metal: gold, DarkWood: [0.36, 0.2, 0.1] }),
-      B(0.022, 0.012, 0.26, 0, 0.022, -0.17, gold),                                  // twin-barrel rib
-      ring(0.018, 0.004, -0.018, 0.008, -0.305, gold), ring(0.018, 0.004, 0.018, 0.008, -0.305, gold), // twin muzzle crowns
-      B(0.018, 0.055, 0.09, 0.036, -0.02, 0.06, gold), B(0.018, 0.055, 0.09, -0.036, -0.02, 0.06, gold), // engraved lockplates
-      B(0.05, 0.036, 0.095, 0, -0.065, 0.06, iron), B(0.012, 0.026, 0.016, 0, -0.055, 0.04, gold), B(0.012, 0.026, 0.016, 0, -0.055, 0.065, gold), // trigger bow + twin triggers
-      B(0.056, 0.085, 0.036, 0, -0.105, 0.262, gold, 0.22),                          // brass grip buttcap
+    escopetita: [ // LA ESCOPETITA: clean oiled-walnut stock & steel frame (barrels pivot separately below)
+      gunModel('escopetita', muzzle.escopetita, 0.6, 1.2, { Wood: wood, Metal: steel, Black: iron }, ['Wood', 'Metal', 'Black']),
     ],
     francotirador: [ // FRANCOTIRADOR: anti-materiel canyon rifle with long shroud & scope
       gunModel('francotirador', muzzle.francotirador, 1.48, 1.4, { LightMetal: olive, Metal: dark, DarkMetal: iron, Black: iron, Glass: teal, Grey: steel }),
@@ -589,8 +597,8 @@ export function makeViewModels({ display = false } = {}) {
     o.scale.setScalar(home[id][3]);
   }
 
-  // ---- 7 baked guns: moving parts (pump & bolt from baked pack + slide/mag/handle/latch/cell/fins/shell)
-  addPart('escopeta', 'pump', meshPart([gunModel('escopeta_pump', muzzle.escopeta, 1.22, 2, { Black: wood })]));
+  // ---- 7 baked guns: moving parts (pump & bolt from baked pack + slide/mag/handle/barrels/latch/cell/fins/shell)
+  addPart('escopeta', 'pump', meshPart([gunModel('escopeta_pump', muzzle.escopeta, 1.22, 1.85, { Black: wood })]));
   addPart('escopeta', 'shell', meshPart([shellGeom(1.35)], [0, -0.14, 0.02], [0.2, 0, 0], { reloadOnly: true }));
   out.parts.escopeta.shell.visible = false;
 
@@ -615,12 +623,20 @@ export function makeViewModels({ display = false } = {}) {
   addPart('rafaga', 'mag', meshPart([B(0.054, 0.15, 0.105, 0, 0, 0, dark, -0.14), B(0.058, 0.025, 0.11, 0, -0.07, -0.01, red, -0.14)], [0, -0.14, 0.40]));
   addPart('rafaga', 'handle', meshPart([B(0.048, 0.024, 0.026, 0, 0, 0, steel), cyl(0.012, 0.012, 0.042, 8, -0.026, 0, 0, red, 'z')], [-0.056, 0.036, -0.10]));
 
-  addPart('escopetita', 'latch', meshPart([B(0.024, 0.02, 0.075, 0, 0, 0, gold), B(0.044, 0.014, 0.024, 0, 0.008, 0.03, gold)], [0, 0.03, 0.075]));
-  addPart('escopetita', 'shell', meshPart([
-    cyl(0.014, 0.014, 0.065, 10, -0.018, 0, 0, red), cyl(0.016, 0.016, 0.016, 10, -0.018, 0, 0.034, gold),
-    cyl(0.014, 0.014, 0.065, 10, 0.018, 0, 0, red), cyl(0.016, 0.016, 0.016, 10, 0.018, 0, 0.034, gold),
-  ], [0, -0.02, 0.02], [-0.25, 0, 0], { reloadOnly: true }));
-  out.parts.escopetita.shell.visible = false;
+  addPart('escopetita', 'latch', meshPart([B(0.022, 0.016, 0.068, 0, 0, 0, steel), B(0.04, 0.012, 0.022, 0, 0.006, 0.028, steel)], [0, 0.028, 0.075]));
+  const dbBarrels = groupPart([0, -0.024, 0.055]);
+  dbBarrels.add(new THREE.Mesh(mergeGeometries([
+    gunModel('escopetita', [0, 0.024, -0.375], 0.6, 1.2, { DarkMetal: dark, DarkWood: [0.38, 0.22, 0.11] }, ['DarkMetal', 'DarkWood']),
+    cyl(0.0035, 0.0035, 0.009, 8, 0, 0.05, -0.36, gold, 'y'),
+  ]), m));
+  addPart('escopetita', 'barrels', dbBarrels);
+  const dbShell = meshPart([
+    cyl(0.013, 0.013, 0.062, 10, -0.017, 0, 0, red), cyl(0.015, 0.015, 0.015, 10, -0.017, 0, 0.032, gold),
+    cyl(0.013, 0.013, 0.062, 10, 0.017, 0, 0, red), cyl(0.015, 0.015, 0.015, 10, 0.017, 0, 0.032, gold),
+  ], [0, 0.032, 0.095], [0, 0, 0], { reloadOnly: true });
+  dbBarrels.add(dbShell);
+  out.parts.escopetita.shell = dbShell;
+  dbShell.visible = false;
 
   addPart('laser', 'cell', meshPart([cyl(0.042, 0.042, 0.18, 12, 0, 0, 0, red), cyl(0.046, 0.046, 0.03, 12, 0, 0, 0.075, iron), cyl(0.046, 0.046, 0.03, 12, 0, 0, -0.075, iron)], [-0.062, -0.03, -0.08]));
   const lFins = groupPart([0, 0.02, -0.34]);
@@ -836,27 +852,121 @@ export function makePinata(color) { // the grenade: a little star piñata with p
 }
 
 export function makePickup(kind, w) {
-  if (kind === 'ammo') return new THREE.Mesh(mergeGeometries([B(0.5, 0.3, 0.32, 0, 0.15, 0, [0.1, 0.55, 0.55]), B(0.52, 0.06, 0.34, 0, 0.27, 0, [1, 0.8, 0.2]), B(0.12, 0.04, 0.34, 0, 0.31, 0, [0.95, 0.95, 0.95])]), mat());
-  if (kind === 'health') return new THREE.Mesh(mergeGeometries([ // an agua fresca jug
-    painted(new THREE.CylinderGeometry(0.2, 0.24, 0.44, 8).translate(0, 0.22, 0), [0.95, 0.45, 0.6]),
-    painted(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8).translate(0, 0.46, 0), [0.4, 0.85, 0.35]),
-    B(0.06, 0.06, 0.08, 0, 0.3, -0.26, [0.9, 0.9, 0.9])]), mat());
-  if (kind === 'sticky') return makeSticky();
-  if (kind === 'chaleco') return new THREE.Mesh(mergeGeometries([ // a vest: chest plate, shoulders, a strap over it
-    B(0.42, 0.42, 0.15, 0, 0.3, 0, SERAPE[0]),
-    B(0.28, 0.24, 0.04, 0, 0.32, -0.09, SERAPE[2]),
-    B(0.15, 0.13, 0.19, -0.25, 0.45, 0, SERAPE[1]),
-    B(0.15, 0.13, 0.19, 0.25, 0.45, 0, SERAPE[1]),
-    B(0.06, 0.5, 0.03, 0.13, 0.3, 0.09, SERAPE[3]),
-    painted(new THREE.BoxGeometry(0.07, 0.56, 0.03).rotateZ(0.4).translate(-0.14, 0.3, 0.1), SERAPE[6]),
-    B(0.08, 0.06, 0.04, 0.06, 0.29, 0.11, [1, 0.85, 0.3])]), mat());
+  const glowRing = (hex) => {
+    const r = new THREE.Mesh(
+      new THREE.RingGeometry(0.32, 0.44, 22).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.46, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    r.position.y = 0.02;
+    return r;
+  };
+  if (kind === 'ammo') {
+    const g = new THREE.Group();
+    const mCase = new THREE.Mesh(mergeGeometries([
+      B(0.52, 0.24, 0.32, 0, 0.14, 0, [0.16, 0.42, 0.36]),
+      B(0.54, 0.07, 0.34, 0, 0.28, 0, [0.22, 0.56, 0.5]),
+      B(0.54, 0.025, 0.34, 0, 0.23, 0, [1, 0.78, 0.18]),
+      B(0.08, 0.06, 0.35, -0.18, 0.24, 0, [0.75, 0.78, 0.82]),
+      B(0.08, 0.06, 0.35, 0.18, 0.24, 0, [0.75, 0.78, 0.82]),
+      B(0.18, 0.04, 0.06, 0, 0.34, 0, [0.25, 0.28, 0.32]),
+      ...[-0.12, -0.04, 0.04, 0.12].map((x) => painted(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8).translate(x, 0.33, 0.11), [0.96, 0.76, 0.24])),
+    ]), mat());
+    g.add(mCase, glowRing(0xffc83a));
+    return g;
+  }
+  if (kind === 'health') {
+    const g = new THREE.Group();
+    const pack = new THREE.Mesh(mergeGeometries([
+      B(0.46, 0.18, 0.34, 0, 0.12, 0, [0.96, 0.96, 0.98]),
+      B(0.48, 0.04, 0.36, 0, 0.05, 0, [0.85, 0.22, 0.3]),
+      B(0.24, 0.035, 0.075, 0, 0.22, 0, [0.95, 0.15, 0.24]),
+      B(0.075, 0.035, 0.24, 0, 0.22, 0, [0.95, 0.15, 0.24]),
+      B(0.14, 0.04, 0.03, 0, 0.12, -0.18, [0.95, 0.15, 0.24]),
+      B(0.04, 0.12, 0.03, 0, 0.12, -0.18, [0.95, 0.15, 0.24]),
+      B(0.14, 0.04, 0.03, 0, 0.12, 0.18, [0.95, 0.15, 0.24]),
+      B(0.04, 0.12, 0.03, 0, 0.12, 0.18, [0.95, 0.15, 0.24]),
+      painted(new THREE.CylinderGeometry(0.065, 0.075, 0.2, 8).translate(-0.18, 0.26, -0.06), [0.35, 0.92, 0.45]),
+      B(0.12, 0.035, 0.06, 0.08, 0.225, 0, [0.22, 0.24, 0.28]),
+    ]), mat());
+    g.add(pack, glowRing(0xff4d6d));
+    return g;
+  }
+  if (kind === 'sticky') {
+    const g = new THREE.Group();
+    const n = makeSticky(); n.position.y = 0.18; n.scale.setScalar(1.22);
+    g.add(n, glowRing(0x4df6ff));
+    return g;
+  }
+  if (kind === 'chaleco') {
+    const g = new THREE.Group();
+    const vest = new THREE.Mesh(mergeGeometries([
+      B(0.44, 0.42, 0.18, 0, 0.28, 0, [0.12, 0.62, 0.72]),
+      B(0.32, 0.26, 0.05, 0, 0.31, -0.1, [0.2, 0.85, 0.92]),
+      B(0.32, 0.26, 0.05, 0, 0.31, 0.1, [0.2, 0.85, 0.92]),
+      B(0.15, 0.13, 0.22, -0.25, 0.44, 0, [0.1, 0.45, 0.56]),
+      B(0.15, 0.13, 0.22, 0.25, 0.44, 0, [0.1, 0.45, 0.56]),
+      B(0.46, 0.07, 0.22, 0, 0.12, 0, [0.16, 0.2, 0.26]),
+      B(0.1, 0.09, 0.05, 0, 0.33, -0.13, [1, 0.85, 0.3]),
+      B(0.1, 0.09, 0.05, 0, 0.33, 0.13, [1, 0.85, 0.3]),
+    ]), mat());
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), glowMat(0x6effff));
+    core.position.set(0, 0.33, 0);
+    g.add(vest, core, glowRing(0x4dc8ff));
+    return g;
+  }
+  if (kind === 'camo') {
+    const g = new THREE.Group();
+    const shell = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.26, 0),
+      new THREE.MeshBasicMaterial({ color: 0x7ef9ff, transparent: true, opacity: 0.42, wireframe: false, fog: false }),
+    );
+    shell.scale.set(0.95, 1.35, 0.95);
+    shell.position.y = 0.36;
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), glowMat(0xd4ffff));
+    core.position.y = 0.36;
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.3, 0.022, 6, 20).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x9fffff, transparent: true, opacity: 0.72, fog: false }),
+    );
+    halo.position.y = 0.36;
+    g.add(shell, core, halo, glowRing(0x7ef9ff));
+    return g;
+  }
+  if (kind === 'overshield') {
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), glowMat(0x88ffd2));
+    core.scale.set(1, 1.35, 1); core.position.y = 0.36;
+    const cage = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.026, 6, 20).rotateX(Math.PI / 3),
+      new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.85, fog: false }),
+    );
+    cage.position.y = 0.36;
+    const cage2 = cage.clone(); cage2.rotation.y = Math.PI / 2;
+    g.add(core, cage, cage2, glowRing(0x5dffb0));
+    return g;
+  }
+  if (kind === 'equip') {
+    const g = new THREE.Group();
+    const col = w === 'burbuja' ? 0x52e6ff : w === 'regenerador' ? 0x5dff9e : 0x8a7dff;
+    const hex = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.28, 0.14, 6).translate(0, 0.14, 0),
+      new THREE.MeshBasicMaterial({ color: col, fog: false }),
+    );
+    const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), glowMat(0xffffff));
+    crown.position.y = 0.32;
+    g.add(hex, crown, glowRing(col));
+    return g;
+  }
   if (kind === 'weapon') { // a gun somebody dropped: the same model the truck shows, lying on the dirt
     const o = makeWeaponDisplay(w || 'rifle'), g = o.children[0];
     o.userData.shared = true; // the geometry belongs to the truck's gun: never disposed under it
     if (g) { g.scale.setScalar(1); g.rotation.set(0, 0.55, Math.PI / 2); g.position.set(0, 0.06, 0); }
     return o;
   }
-  return makePinata([1, 0.4, 0.7]);
+  const g = new THREE.Group();
+  const fg = makePinata([1, 0.45, 0.72]); fg.position.y = 0.2; fg.scale.setScalar(1.24);
+  g.add(fg, glowRing(0xff9632));
+  return g;
 }
 
 // ---- the night things. Original designs; each has eyes that glow (unlit) so they read in the dark.
@@ -1205,7 +1315,8 @@ export function makeTruck() {
 export function makeJeep() {
   const body = [.045, .36, .38], body2 = [.018, .26, .31], black = [.026, .022, .034], horn = [0.95, 0.9, 0.78], red = [0.85, 0.15, 0.2];
   const g = [B(1.9, 0.55, 3.8, 0, 0.85, 0, body), B(1.8, 0.4, 1.2, 0, 1.25, -1.2, body2), B(1.6, 0.25, 0.08, 0, 1.0, -1.92, black), B(1.94, 0.1, 3.84, 0, 1.13, 0, red),
-    B(0.25, 0.4, 0.4, -0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, -0.4, 1.0, 0.0, black), B(0.25, 0.4, 0.4, 0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, 0.4, 1.0, 0.0, black)]; // seats
+    B(0.25, 0.4, 0.4, -0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, -0.4, 1.0, 0.0, black), B(0.25, 0.4, 0.4, 0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, 0.4, 1.0, 0.0, black), // seats
+    B(0.32, 0.035, 0.035, 0.4, 1.32, -0.62, [0.75, 0.76, 0.8])]; // shotgun seat grab handle
   for (const s of [-1, 1]) { const h = new THREE.ConeGeometry(0.08, 0.7, 5); h.rotateZ(s * -1.2); h.translate(s * 0.45, 1.25, -2.0); g.push(painted(h, horn)); }
   for (const [x, z] of [[-1, -1.25], [1, -1.25], [-1, 1.25], [1, 1.25]]) {
     const tyre = painted(new THREE.CylinderGeometry(.5, .5, .38, 10).rotateZ(Math.PI/2).translate(x, .5, z), black);
@@ -1246,11 +1357,25 @@ export function makeSticky() { // la pegajosa: a glowing blue spiky ball
 }
 export function makeRocket() {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(mergeGeometries([painted(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6).rotateX(Math.PI / 2), [0.4, 0.42, 0.25]), painted(new THREE.ConeGeometry(0.06, 0.16, 6).rotateX(-Math.PI / 2).translate(0, 0, -0.33), [1, 0.65, 0.1])]), mat()));
-  const fire = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.4, 6).rotateX(Math.PI / 2).translate(0, 0, 0.45), new THREE.MeshBasicMaterial({ color: 0xffa040 })); g.add(fire);
+  const body = [
+    painted(new THREE.CylinderGeometry(0.06, 0.06, 0.54, 8).rotateX(Math.PI / 2), [0.38, 0.42, 0.24]),
+    painted(new THREE.ConeGeometry(0.064, 0.18, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.36), [1, 0.62, 0.1]),
+    painted(new THREE.BoxGeometry(0.18, 0.015, 0.12).translate(0, 0, 0.22), [0.24, 0.26, 0.28]),
+    painted(new THREE.BoxGeometry(0.015, 0.18, 0.12).translate(0, 0, 0.22), [0.24, 0.26, 0.28]),
+  ];
+  g.add(new THREE.Mesh(mergeGeometries(body), mat()));
+  const plumeOuter = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.48, 7).rotateX(Math.PI / 2).translate(0, 0, 0.51), new THREE.MeshBasicMaterial({ color: 0xff6a18, transparent: true, opacity: 0.85 }));
+  const plumeCore = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.3, 6).rotateX(Math.PI / 2).translate(0, 0, 0.42), new THREE.MeshBasicMaterial({ color: 0xfff0a0 }));
+  g.add(plumeOuter, plumeCore);
   return g;
 }
-export function makeNeedle() { return new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.32, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4fc0 })); }
+export function makeNeedle() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.38, 5).rotateX(-Math.PI / 2).translate(0, 0, -0.14), new THREE.MeshBasicMaterial({ color: 0xff4fc0 })));
+  g.add(new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.12, 5).rotateX(Math.PI / 2).translate(0, 0, 0.11), new THREE.MeshBasicMaterial({ color: 0xa2289a })));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 5).rotateX(Math.PI / 2).translate(0, 0, -0.04), new THREE.MeshBasicMaterial({ color: 0xffd4f6 })));
+  return g;
+}
 export function makeBleedRing() { // over a downed friend: a ring that empties as the bleed-out clock runs
   const g = new THREE.Group();
   const bg = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.42, 32), new THREE.MeshBasicMaterial({ color: 0x220810, transparent: true, opacity: 0.6, depthTest: false, side: THREE.DoubleSide }));
@@ -1386,4 +1511,42 @@ export function makeGib(color = [0.8, 0.3, 0.2], size = 0.22, seed = 0) {
     painted(new THREE.BoxGeometry(size * 0.52, size * 0.42, size * 0.44).rotateY(-b * 1.2).translate(-size * 0.34, -size * 0.2, size * 0.3), dark),
   ];
   return new THREE.Mesh(mergeGeometries(g), mat());
+}
+
+// Deployed one-shot tactical field (Carpa Escudo / Regenerador / Chispa EMP).
+export function makeEquipField(kind, radius = 3.4) {
+  const root = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.3, 0.16, 6).translate(0, 0.08, 0),
+    new THREE.MeshBasicMaterial({ color: kind === 'burbuja' ? 0x52e6ff : kind === 'regenerador' ? 0x4dff9e : 0x7b7dff }),
+  );
+  root.add(base);
+  if (kind === 'burbuja') {
+    const dome = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(radius, 1),
+      new THREE.MeshBasicMaterial({ color: 0x52e6ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    const wire = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(radius, 1),
+      new THREE.MeshBasicMaterial({ color: 0x9ef4ff, wireframe: true, transparent: true, opacity: 0.45, depthWrite: false }),
+    );
+    dome.position.y = 0.6; wire.position.y = 0.6;
+    root.add(dome, wire);
+    root.userData.dome = dome;
+  } else {
+    const col = kind === 'regenerador' ? 0x4dff9e : 0x7892ff;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(radius - 0.18, radius, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.58, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.position.y = 0.06;
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.18, 0),
+      new THREE.MeshBasicMaterial({ color: col, fog: false }),
+    );
+    core.position.y = 0.42;
+    root.add(ring, core);
+    root.userData.core = core; root.userData.ring = ring;
+  }
+  return root;
 }

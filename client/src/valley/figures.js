@@ -5,7 +5,7 @@ import { BY_ID } from '../../../server/engine/creatures.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { Anatomy } from './models.js';
-import { minerPortrait, wrapPortrait } from './minerFace.js';
+import { minerPortrait, shapeJaw, wrapPortrait } from './minerFace.js';
 import { makeStageTwo } from './partnerStageTwo.js';
 import { makePartnerFrame } from './partnerFrame.js';
 import { bristles, buildHunter, undergrowth } from './hunterRigs.js';
@@ -1552,15 +1552,20 @@ function spectacles(f, style) {
   }
 }
 
-// J3's gold shell and darker honey brim have baked occlusion. Their blue
-// channel is below 3% of red, unlike the lamp, band, rivets and leather.
-function paintHelmet(mesh, neck, dye) {
+// Blender packs the ears and hat into J3. Keep the ears with the face
+// and let the rigid hat follow the brow without distorting its lamp.
+function fitHelmet(mesh, neck, hat, dye) {
   const { color, skinIndex, position } = mesh.geometry.attributes;
-  const tint = new T.Color(dye);
+  const tint = dye && new T.Color(dye);
   for (let i = 0; i < color.count; i++) {
-    if (skinIndex.getX(i) !== neck || position.getY(i) < 1.65) continue;
+    if (skinIndex.getX(i) !== hat.userData.index) continue;
+    if (position.getY(i) < 1.65) {
+      skinIndex.setX(i, neck.userData.index);
+      continue;
+    }
+    // Only the gold shell and honey brim have blue below 3% of red.
     const r = color.getX(i);
-    if (color.getZ(i) < r * 0.03) color.setXYZ(i, r * tint.r, r * tint.g, r * tint.b);
+    if (tint && color.getZ(i) < r * 0.03) color.setXYZ(i, r * tint.r, r * tint.g, r * tint.b);
   }
 }
 
@@ -1570,8 +1575,13 @@ export function sizeMiner(mesh, outfit) {
   const height = (outfit.height ?? 100) / 100, weight = (outfit.weight ?? 100) / 100;
   const head = (outfit.head ?? 100) / 100, depth = 1 + (weight - 1) * 0.8;
   mesh.scale.set(weight, height, depth);
-  mesh.skeleton.bones[3].scale.set(head / weight, head / height, head / depth);
-  return { height: 1.41 * height + 0.59 * head, radius: 0.6 * weight };
+  const wide = head * (outfit.headWidth ?? 100) / 100, tall = head * (outfit.headHeight ?? 100) / 100;
+  mesh.skeleton.bones[3].scale.set(wide / weight, tall / height, head / depth);
+  // The brim clears the widest hair, but the lamp stays circular.
+  const hat = max(0.9 * head, wide);
+  mesh.skeleton.bones.at(-1).scale.set(hat / wide, hat / tall, 1);
+  shapeJaw(mesh.geometry, outfit.jaw);
+  return { height: 1.41 * height + 0.26 * tall + 0.33 * hat, radius: 0.6 * weight };
 }
 
 export function makeMiner(id, models = null, colors, portrait = minerPortrait({ id, colors })) {
@@ -1597,6 +1607,8 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     limbs.push({ s, arm, elbow, knee, hip, ankle });
   }
   if (models) f.dress(jacket, skin);
+  const hat = f.joint(0, 1.67, 0, neck);
+  if (models) f.parts[neck.userData.index].bone = hat.userData.index;
   else {
     f.bind(torso);
     f.rod([0, 0.82, 0], [0, 1.36, 0], 0.21, 0.286, jacket, 9);
@@ -1619,7 +1631,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
       f.rod([s * 0.19, 1.341, 0.18], [s * 0.178, 0.98, 0.155], 0.048, 0.044, boots, 7);
       f.bind(pack);
     }
-    f.bind(neck);
+    f.bind(hat);
     f.oval(0, 1.76, 0, 0.282, 0.208, 0.284, outfit.helmet ?? gold, 16, 8);
     f.oval(0, 1.85, 0, 0.052, 0.133, 0.25, outfit.helmet ?? 0xf2a927, 12, 6);
     f.box(0, 1.813, -0.287, 0.153, 0.052, 0.041, 0x6d5129);
@@ -1676,7 +1688,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     faceVertices = (f.points.length - start) / 3;
   }
   const mesh = f.rig();
-  if (models && outfit.helmet) paintHelmet(mesh, neck.userData.index, outfit.helmet);
+  if (models) fitHelmet(mesh, neck, hat, outfit.helmet);
   wrapPortrait(mesh, portrait, faceVertices);
   const signal = signalClock();
   let phase = 0,
@@ -1692,7 +1704,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     portrait,
     ...sizeMiner(mesh, outfit),
     lampPosition(out) {
-      return neck.localToWorld(out.set(0, 0.42, 0.352));
+      return hat.localToWorld(out.set(0, 0.16, 0.352));
     },
     pack,
     // The scene carries the pelvis through space. Secondary joints lag the

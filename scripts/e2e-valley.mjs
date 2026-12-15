@@ -136,12 +136,12 @@ async function play(width, height) {
     const l = page.locator(selector);
     await (phone ? l.tap() : l.click());
   };
-  const expectField = async (route) => {
+  const expectField = async (route, skip = false) => {
     await page.waitForSelector('.ev-status, [data-test=valley-arrival]', { timeout: 18000 });
     if (quiet) assert.equal(await page.locator('[data-test=valley-arrival]').count(), 0);
     else if (route === 'Ride') {
       await page.waitForSelector('[data-test=valley-arrival]');
-      if (county && !phone) {
+      if (county && !phone && !skip) {
         await page.waitForSelector('[data-shot=tunnel]');
         await page.keyboard.down('s');
         await sleep(300);
@@ -185,12 +185,16 @@ async function play(width, height) {
       if (phone) await click(locker);
       else await page.keyboard.press('e');
       await mirror.locator('canvas[data-photo-span]').waitFor();
+      await mirror.getByLabel('Head width').press('PageDown');
+      await mirror.getByLabel('Jaw width').press('ArrowLeft');
       await click('.locker-tabs button:has-text("Gear")');
       await click('[aria-label="Hard hat #ab3931"]');
       await shot('tent-locker');
       await click('[data-test=locker-save]');
       await mirror.waitFor({ state: 'hidden' });
       await until(() => world.minerLooks.get(miner).outfit.helmet === '#ab3931', 'red helmet in camp');
+      assert.equal(world.minerLooks.get(miner).outfit.jaw, 99);
+      assert.ok(world.minerLooks.get(miner).outfit.headWidth < 100);
       await page.waitForTimeout(350);
       await shot('changed');
       if (phone) await click('[data-act=camp]');
@@ -198,6 +202,7 @@ async function play(width, height) {
       await page.waitForSelector('[data-act=locker]');
       await shot('camp-menu');
       await click('[data-act=locker]');
+      assert.equal(await mirror.getByLabel('Jaw width').inputValue(), '99');
       await click('.locker-tabs button:has-text("Gear")');
       assert.equal(await mirror.locator('[aria-label="Hard hat #ab3931"]').getAttribute('aria-pressed'), 'true');
       await click('[aria-label="Hard hat #32776a"]');
@@ -461,7 +466,7 @@ async function play(width, height) {
       return;
     }
     if (process.env.VALLEY_DEN === '1') {
-      await denTrip({ p, page, ctx, click, phone, shot });
+      await denTrip({ p, page, ctx, click, phone, shot, expectField });
       console.log(width + ' x ' + height + ' hidden cave passed');
       return;
     }
@@ -471,12 +476,12 @@ async function play(width, height) {
       return;
     }
     if (process.env.VALLEY_RESCUES === '1') {
-      await rescueTrip({ p, page, click, phone, shot, id });
+      await rescueTrip({ p, page, click, phone, shot, id, expectField });
       console.log(width + ' x ' + height + ' rescues passed');
       return;
     }
     if (process.env.VALLEY_DINOS === '1') {
-      await dinosaurTrip({ p, page, click, phone, shot });
+      await dinosaurTrip({ p, page, click, phone, shot, expectField });
       assert.equal(prehistoric.size, 2, 'both Blender libraries reached the crossing');
       assert.ok(await page.evaluate((id) => window.sessionCuts.has(id), sessionCuts.flight[0]), 'pursuit score');
       const played = await page.evaluate(() => [...window.valleyCuts]);
@@ -1045,7 +1050,7 @@ async function play(width, height) {
     await ctx.close();
   }
 }
-async function denTrip({ p, page, ctx, click, phone, shot }) {
+async function denTrip({ p, page, ctx, click, phone, shot, expectField }) {
   const me = p();
   const snapshot = () => world.snapshot(me);
   const outside = () => {
@@ -1134,6 +1139,7 @@ async function denTrip({ p, page, ctx, click, phone, shot }) {
   await page.goto(base + '/mines');
   await click('[data-test=mine-shaft-13-tab]');
   await click('[data-test=mine-shaft-13]');
+  await expectField('Ride', true);
   await click('[data-act=menu]');
   assert.equal(await page.locator('[data-act=evacuate]').count(), 0);
   assert.deepEqual(p().haul, []);
@@ -1188,7 +1194,7 @@ async function nightTrip({ p, page, click, phone, shot }) {
     await checkLamp();
     for (const site of haunts) {
       await click('[aria-label="Map"]');
-      await click('.ev-haunts summary');
+      await click('.ev-haunts summary:has-text("Landmarks")');
       const control = '[data-site=' + site.id + ']';
       await page.locator(control).scrollIntoViewIfNeeded();
       await click(control);
@@ -1256,7 +1262,7 @@ async function nightTrip({ p, page, click, phone, shot }) {
     }
     Object.assign(me, { x: 0, z: 8 });
     await until(() => me.safe && me.battery === lampSeconds, 'automatic recharge at camp');
-    morning += 300000;
+    morning += 300000 * (1 + (Math.floor((Date.now() + morning) / 2400000) & 1));
     await heard('rain');
   } finally {
     morning = before;
@@ -1320,13 +1326,13 @@ async function measureValley(page, p, shot) {
   }
 }
 
-async function rescueTrip({ p, page, click, phone, shot, id }) {
+async function rescueTrip({ p, page, click, phone, shot, id, expectField }) {
   const wilds = world.doc.wilds;
   const wait = (selector) => page.waitForSelector(selector, { timeout: 9500 });
   const reenter = async () => {
     await click('[data-test=mine-shaft-13-tab]');
     await click('[data-test=mine-shaft-13]');
-    await wait('.ev-status');
+    await expectField('Ride', true);
   };
   const acknowledge = async () => {
     await wait('[data-test=fm-done]');
@@ -1379,7 +1385,7 @@ async function rescueTrip({ p, page, click, phone, shot, id }) {
   }
 }
 
-async function dinosaurTrip({ p, page, click, phone, shot }) {
+async function dinosaurTrip({ p, page, click, phone, shot, expectField }) {
   const me = p();
   const h = world.profile(me);
   const wait = (selector) => page.waitForSelector(selector, { timeout: 9000 });
@@ -1469,7 +1475,7 @@ async function dinosaurTrip({ p, page, click, phone, shot }) {
       dinosaurs.visits.clear();
       await click('[data-test=mine-shaft-13-tab]');
       await click('[data-test=mine-shaft-13]');
-      await wait('.ev-status');
+      await expectField('Ride', true);
       const swimmer = cause === 'spino';
       const miner = p();
       const species = swimmer ? 'spinosaurus' : 'velociraptor';
@@ -1667,6 +1673,9 @@ async function playRivals() {
     await press('[data-test=mine-shaft-13-tab]');
     await press('[data-test=mine-shaft-13]');
     await press('[data-test=locker-save]');
+    await page.waitForSelector('[data-test=valley-arrival]');
+    if (touch) await press('[data-test=arrival-skip]');
+    else await page.keyboard.press('Escape');
     await page.waitForSelector('.ev-status');
     return { ctx, page, press, p: world.players[id] };
   }
