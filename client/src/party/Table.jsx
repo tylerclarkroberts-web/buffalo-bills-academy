@@ -352,7 +352,7 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
   }, [cutKey]);
 
   if (run) {
-    const meP = { id: me.id, name: me.name, avatar: me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
+    const meP = { id: me.id, name: me.name, avatar: people[mySeat]?.avatar || me.avatar, bug: people[mySeat]?.bug, color: SEAT_COLORS[mySeat], hat: HATS[mySeat] };
     return (
       <div className="hd hd-dark">
         <Runner key={run.seed} id={run.id} seed={run.seed} me={meP} syncStart={run.syncStart} world={worldFor(g.mg, people, mySeat)}
@@ -390,8 +390,8 @@ function Game({ v, me, people, act, busy, err, skew, load }) {
         {fx?.t === 'card' && <EventCard ev={fx.ev} who={fx.who} people={people} />}
         {fx?.t === 'wheel' && <Wheel {...fx} />}
         {fx?.t === 'buckle' && <BuckleParty person={people[fx.seat]} />}
-        {fx?.t === 'mgintro' && <MgIntro id={fx.id} mode={fx.mode} teams={fx.teams} people={people} />}
-        {fx?.t === 'mgresult' && <MgResults r={fx.r} people={people} mySeat={mySeat} bet={fx.bet} onNext={() => waitTap.current?.()} />}
+        {fx?.t === 'mgintro' && <MgIntro id={fx.id} mode={fx.mode} teams={fx.teams} people={people} boss={v.boss} />}
+        {fx?.t === 'mgresult' && <MgResults r={fx.r} people={people} mySeat={mySeat} bet={fx.bet} boss={v.boss} onNext={() => waitTap.current?.()} />}
         {playing && fx?.t !== 'mgresult' && <button className="hd-skip" onClick={skip} data-test="hd-skip">Skip ▸▸</button>}
       </div>
       <Strip people={people} disp={show} turnSeat={playing ? actor : turnSeat} mySeat={mySeat} />
@@ -520,7 +520,7 @@ function MgDock({ v, g, people, mySeat, busy, act, startRun, live, skew }) {
   const betsOn = v.settings.bets && humans >= 2 && mySeat >= 0;
   const picks = mg.picks || mg.teams.map((t) => ({ seats: t, label: t.map((s) => people[s].name.split(' ')[0]).join(' & ') }));
   const label = (i) => mg.mode === 'ffa' ? String(picks[i]?.label || '').split(' ')[0] : picks[i]?.label || '';
-  const bossP = mg.connor != null ? people[mg.connor] : mg.boss ? { ...mg.boss, name: 'Connor', hat: '#1d130c' } : null;
+  const bossP = mg.connor != null ? people[mg.connor] : (mg.boss || v.boss) ? { ...(mg.boss || v.boss), name: 'Connor', hat: '#1d130c' } : null;
   const pickHeads = (pk) => pk.boss && bossP ? [<Head key="boss" person={bossP} size={26} hat="#1d130c" />] : pk.seats.map((s) => <Head key={s} person={people[s]} size={26} hat={people[s].hat} />);
   const waiting = people.map((p, i) => ({ p, i })).filter(({ p, i }) => !p.left && !mg.played.includes(i));
   return (

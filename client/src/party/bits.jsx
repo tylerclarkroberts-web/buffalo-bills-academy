@@ -1,11 +1,13 @@
 // Small shared pieces: the wordmark, the mute toggle, a player's hatted head, a bug portrait, and a game's
 // thumbnail (the game's own first second, drawn small, so the art always matches the real thing).
 import React, { useEffect, useRef, useState } from 'react';
+import { Bust } from '../avatar/Bust.jsx';
 import { loadGame } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
 import { bugSticker, planOf, colourOf } from './p5/bug.js';
 import { paintedBug, img, ART } from './p5/art.js';
 import { portrait } from './retro/sprites.js';
+import { photoUrl } from './p5/avatar.js';
 
 export { Logo as Wordmark } from './retro/menu.jsx';
 
@@ -21,8 +23,22 @@ export function Mute() {
   );
 }
 
-/** The same rider as on the board, framed from the belt up. */
-export function Head({ person, size = 40, hat, className = '' }) {
+/** A player's head: their selfie and General Store wear if they have a photo, else the board's rider from the belt up. */
+export function Head(props) {
+  const url = photoUrl(props.person);
+  const [failed, setFailed] = useState(null);
+  useEffect(() => {
+    if (!url) return undefined;
+    let live = true;
+    img(url).ready.then((im) => { if (live && !im.ok) setFailed(url); });
+    return () => { live = false; };
+  }, [url]);
+  if (!url || failed === url) return <RiderHead {...props} />;
+  const { person, size = 40, className = '' } = props;
+  return <span className={`hd-head photo ${className}`} style={{ display: 'inline-block', width: size, height: size * 1.15 }} aria-hidden="true"><Bust id={person.id} avatar={person.avatar} size={size} still /></span>;
+}
+
+function RiderHead({ person, size = 40, hat, className = '' }) {
   const ref = useRef(null);
   useEffect(() => {
     const ctx = ref.current.getContext('2d');

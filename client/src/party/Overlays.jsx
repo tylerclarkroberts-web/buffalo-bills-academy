@@ -169,7 +169,7 @@ export function Intro({ people, order, rolls }) {
   );
 }
 
-export function MgIntro({ id, mode, teams, people }) {
+export function MgIntro({ id, mode, teams, people, boss = null }) {
   const m = MG[id];
   return (
     <div className="hd-scrim dark" data-test="hd-mgintro">
@@ -180,7 +180,7 @@ export function MgIntro({ id, mode, teams, people }) {
         <p className="hd-mgi-mode">{MODE_LABEL[mode]}</p>
         <div className="hd-mgi-teams">
           {teams.map((t, i) => <React.Fragment key={i}>{i > 0 && <span className="hd-vs">vs</span>}<div className="hd-mgi-team">{t.map((s) => <Head key={s} person={people[s]} size={40} hat={people[s].hat} />)}</div></React.Fragment>)}
-          {mode === 'boss' && teams.length === 1 && <><span className="hd-vs">vs</span><div className="hd-mgi-team"><span className="hd-mgi-cpu">Connor<small>CPU boss</small></span></div></>}
+          {mode === 'boss' && teams.length === 1 && <><span className="hd-vs">vs</span><div className="hd-mgi-team">{boss && <Head person={boss} size={40} hat="#1d130c" />}<span className="hd-mgi-cpu">Connor<small>CPU boss</small></span></div></>}
         </div>
       </div>
     </div>
@@ -206,7 +206,7 @@ export function storyOf(r, people, mySeat) {
   return null;
 }
 
-export function MgResults({ r, people, mySeat, bet, onNext, kicker = null, nextLabel = 'Back to the board', children = null }) {
+export function MgResults({ r, people, mySeat, bet, boss = null, onNext, kicker = null, nextLabel = 'Back to the board', children = null }) {
   const story = storyOf(r, people, mySeat);
   const m = MG[r.id];
   const rows = people.map((p, i) => ({ p, i, score: r.scores[i] ?? 0, award: r.awards[i] || 0, win: r.winners.includes(i), team: r.teams.findIndex((t) => t.includes(i)) })).sort((a, b) => (r.ranks[a.team] - r.ranks[b.team]) || b.score - a.score);
@@ -221,7 +221,7 @@ export function MgResults({ r, people, mySeat, bet, onNext, kicker = null, nextL
         <h2 className="hd-results-title">{story ? story.title : r.winners.length ? (r.mode === 'ffa' ? `${first(people[r.winners[0]])} wins!` : `${r.winners.map((s) => first(people[s])).join(' & ')} win!`) : 'Nobody scored'}</h2>
         {story && <p className="hd-results-story" data-test="hd-story">{story.line}</p>}
         <ol className="hd-results-list">
-          {r.story?.kind === 'keetch' && r.story.bossCpu && <li className={`hd-boss-row ${r.story.posseWins ? '' : 'win'}`} style={{ '--c': '#7b4a8f' }}><span className="hd-rank">{r.story.posseWins ? 'Out' : '1st'}</span><span className="hd-boss-dot">C</span><b className="hd-rname">Connor <small>CPU boss</small></b><span className="hd-rscore">{r.story.posseWins ? 'flattened' : 'undefeated'}</span><span className="hd-raward zero">—</span></li>}
+          {r.story?.kind === 'keetch' && r.story.bossCpu && <li className={`hd-boss-row ${r.story.posseWins ? '' : 'win'}`} style={{ '--c': '#7b4a8f' }}><span className="hd-rank">{r.story.posseWins ? 'Out' : '1st'}</span>{boss ? <Head person={boss} size={34} hat="#1d130c" /> : <span className="hd-boss-dot">C</span>}<b className="hd-rname">Connor <small>CPU boss</small></b><span className="hd-rscore">{r.story.posseWins ? 'flattened' : 'undefeated'}</span><span className="hd-raward zero">—</span></li>}
           {rows.map(({ p, i, score, award, win }, k) => (
             <li key={i} className={`${win ? 'win' : ''} ${i === mySeat ? 'me' : ''}`} style={{ '--c': SEAT_COLORS[i], animationDelay: `${0.15 + k * 0.18}s` }}>
               <span className="hd-rank">{ordinal(r.ranks[r.teams.findIndex((t) => t.includes(i))])}</span>
