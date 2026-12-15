@@ -15,7 +15,11 @@ async function library() {
   return loadCast(async url => {
     const bytes = await readFile(new URL(url));
     assert.ok(bytes.length < 750_000, 'one small download for the entire canyon cast');
-    return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '');
+    const glb = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '');
+    const { asset, buffers, images, textures } = glb.parser.json;
+    assert.match(asset.generator, /Blender/);
+    assert.ok(buffers.length === 1 && !buffers[0].uri && !images && !textures, 'self-contained vertex paint');
+    return glb;
   });
 }
 
@@ -127,5 +131,28 @@ test('player outfit changes keep the mount, dogs retain moving parts and vehicle
     assert.equal(meshes(vehicle.root).length, before.length);
     assert.equal(before[0].geometry.attributes.position.count, count + detail.near.index.count);
   }
+  disposeCast(cast);
+});
+
+test('the bind pose keeps hands at rest, then reaches forward and spreads the cape clear of the arms', async () => {
+  const cast = await library();
+  const { mesh, arms, root } = makeEnemy('volador', fixed, cast);
+  const { skinIndex, position } = mesh.geometry.attributes;
+  const hand = new Vector3();
+  let lowest = -1;
+  for (let i = 0; i < position.count; i++) {
+    if (skinIndex.getX(i) === 3 && (lowest < 0 || position.getY(i) < position.getY(lowest))) lowest = i;
+  }
+  assert.ok(lowest >= 0);
+  root.updateMatrixWorld(true);
+  mesh.getVertexPosition(lowest, hand);
+  assert.ok(hand.distanceTo(new Vector3().fromBufferAttribute(position, lowest)) < .001);
+  arms[0].rotation.x = -Math.PI / 2;
+  root.updateMatrixWorld(true);
+  assert.ok(mesh.getVertexPosition(lowest, hand).z < -.5);
+  arms[0].rotation.x = 0;
+  arms[0].rotation.z = Math.PI / 2;
+  root.updateMatrixWorld(true);
+  assert.ok(mesh.getVertexPosition(lowest, hand).x < -.9);
   disposeCast(cast);
 });

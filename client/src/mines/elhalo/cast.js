@@ -110,9 +110,14 @@ export function rig(shape, palette, kind) {
   const eyes = { value: 1, get visible() { return !!this.value; }, set visible(v) { this.value = +v; } };
   const material = paintedMaterial(palette, kind === 'float', eyes);
   const mesh = new T.SkinnedMesh(near, material);
-  const bones = joints.map(pivot => {
+  // The gameplay poses lift hands with negative X, and spread the left
+  // arm with positive Z. Turn those local axes around before binding so
+  // they reach forward (-Z) and out, without mirroring the painted mesh.
+  const upright = !['dog', 'quad', 'fly'].includes(kind);
+  const bones = joints.map((pivot, i) => {
     const b = new T.Bone();
     b.position.copy(pivot);
+    if (upright && i >= 1 && i <= 4) b.rotation.set(0, Math.PI, 0, 'YXZ');
     return b;
   });
   // La Doña can bend independently of the shoes. The player's entire

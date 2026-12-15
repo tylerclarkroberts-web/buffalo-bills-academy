@@ -275,6 +275,11 @@ function equip(hero, name, c) {
   const { root, arms } = hero;
   const gunMount = new THREE.Group();
   gunMount.position.set(0, -0.58, -0.16);
+  if (hero.mesh) {
+    // Cancel the wrist's bind rotation for objects carried in that hand.
+    gunMount.position.z *= -1;
+    gunMount.rotation.y = Math.PI;
+  }
   arms[1].add(gunMount);
   gunMount.add(makeThirdPersonGun('rifle'));
   let tag = null;
