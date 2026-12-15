@@ -4,6 +4,7 @@
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
 import { inlay } from './finishes.js';
+import { suspension } from './ride.js';
 import { rig } from './cast.js';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -281,7 +282,9 @@ function equip(hero, name, c) {
     gunMount.position.z *= -1;
     gunMount.rotation.y = Math.PI;
   }
-  arms[1].add(gunMount);
+  const wrist=hero.elbows?.[1] || arms[1];
+  if (wrist !== arms[1]) gunMount.position.sub(wrist.position);
+  wrist.add(gunMount);
   gunMount.add(makeThirdPersonGun('rifle'));
   let tag = null;
   if (name) { tag = makeNameTag(name, c); tag.position.set(0, 2.95, 0); root.add(tag); }
@@ -345,14 +348,15 @@ function gunModel(id, at, len, wide, colors) {
 // Enamel, brushed grain and a cool reflection along glancing edges. Keep the grain
 // in object space so it stays painted on through every pose. Only the close-up
 // view pays for this finish, and all the moving pieces share a single shader.
-function enamel(shader, shield) {
+function enamel(shader, shield, shelter) {
+  shader.uniforms.localLight = shelter;
   shader.uniforms.shieldPulse = shield;
   const varying = 'varying vec3 vPaint;\n';
   shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>', `
     #include <begin_vertex>
     vPaint = position;
   `);
-  shader.fragmentShader = 'uniform vec2 shieldPulse;\n' + varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
+  shader.fragmentShader = 'uniform vec2 shieldPulse; uniform vec4 localLight;\n' + varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
     vec3 p = fract(floor(vPaint * vec3(1300., 1300., 255.)) * .1031);
     p += dot(p, p.yzx + 33.33);
     float grain = fract((p.x + p.y) * p.z) - .5;
@@ -364,15 +368,17 @@ function enamel(shader, shield) {
     float gloss = .14 + .6 * max(vColor.b - vColor.g, 0.) + edge*edge*.33;
     float horizon = 1. - smoothstep(.0,.19,abs(reflected.y-.18));
     float gleam = smoothstep(.21, .85, reflected.y);
-    outgoingLight += sky * edge * edge * .56;
-    outgoingLight += gloss * (vec3(.29,.42,.62) * gleam + vec3(.66,.54,.39) * horizon);
+    vec3 light = mix(localLight.rgb * vec3(.32,.62,.92), vec3(1.), localLight.a);
+    outgoingLight += light * (sky * edge * edge * .56 + gloss *
+      (vec3(.29,.42,.62) * gleam + vec3(.66,.54,.39) * horizon));
     if (vColor.b > .4 && vColor.g < .12 && vColor.r > .42)
       outgoingLight += vColor.rgb * (.4 + .65*edge);
     if (vColor.r < .04 && min(vColor.g, vColor.b) > .48) outgoingLight += vec3(.04,.8,1.);
     // Shield contact catches the edges. A full recharge sends one line of
     // light away from the visor, continuous across the hands and the casing.
     float sweep = 1. - smoothstep(.0, .075, abs(vViewPosition.z - shieldPulse.y));
-    outgoingLight += vec3(.04,.74,.9) * (shieldPulse.x * edge * edge + sweep * (.16 + edge*.42));
+    float ripple = .5+.5*cos(72.*length(vViewPosition.xy-vec2(-.21,.12))-shieldPulse.x*16.);
+    outgoingLight += vec3(.04,.74,.9) * (shieldPulse.x * (edge*edge + ripple*.46) + sweep * (.16 + edge*.42));
     #include <opaque_fragment>
   `);
 }
@@ -406,7 +412,8 @@ export function makeViewModels({ display = false } = {}) {
 
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 68, specular: 0x766c62 });
   const shield = { value: new THREE.Vector2(0, -1) };
-  if (!display) m.onBeforeCompile = shader => enamel(shader, shield);
+  const shelter = { value: new THREE.Vector4(1,1,1,1) };
+  if (!display) m.onBeforeCompile = shader => enamel(shader, shield, shelter);
   const glowMat = (color, opacity = 0.95) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, fog: false });
   const shellGeom = (scale = 1) => mergeGeometries([
     cyl(0.015 * scale, 0.015 * scale, 0.056 * scale, 10, 0, 0, 0, red),
@@ -435,10 +442,19 @@ export function makeViewModels({ display = false } = {}) {
       B(0.078, 0.058, 0.115, 0, 0, 0, palm),                                      // palm core
       B(0.084, 0.022, 0.1, 0, 0.032, 0.004, teal),                                // dorsal armor plate
       B(0.072, 0.014, 0.046, 0, 0.041, -0.022, gold),                             // knuckle guard plate
-      B(0.072, 0.042, 0.042, 0, -0.014, -0.068, glove, 0.42),                     // curled fingers
+      // Individually curled digits and four inlaid knuckles share the glove draw.
+      ...Array.from({length:4}, (_,i) => {
+        const x = s * (i - 1.5) * .019, z = -.069 + .003 * Math.abs(i-1);
+        return [
+          painted(new THREE.BoxGeometry(.017, .033, .043).rotateX(-.32).translate(x,-.009,z), glove),
+          painted(new THREE.BoxGeometry(.016, .024, .029).rotateX(.52).translate(x,-.03,z+.008), palm),
+          painted(new THREE.BoxGeometry(.015,.012,.029).translate(x,.024,-.059), i===0 ? gold : teal),
+        ];
+      }).flat(),
       B(0.03, 0.032, 0.064, -s * 0.046, 0.014, -0.026, glove, 0.18, s * 0.3),     // wrapped thumb
       B(0.068, 0.056, 0.04, 0, -0.002, 0.068, iron),                              // wrist joint
-      B(0.092, 0.072, 0.09, s * 0.008, -0.006, 0.122, olive),                     // forearm bracer
+      painted(new THREE.CylinderGeometry(.039, .047, .096, 8).scale(1,1,.83)
+        .rotateX(Math.PI/2).translate(s*.008,-.006,.122), olive),                    // tapered bracer
       B(0.098, 0.076, 0.038, s * 0.01, -0.006, 0.182, SERAPE[1]),                 // serape band 1
       B(0.102, 0.078, 0.038, s * 0.012, -0.006, 0.224, SERAPE[3]),                // serape band 2
       B(0.094, 0.068, 0.14, s * 0.015, -0.01, 0.305, dark),                       // sleeve extension
@@ -559,7 +575,7 @@ export function makeViewModels({ display = false } = {}) {
     escopeta: [0.17, -0.17, -0.38, 0.6], escopetita: [0.17, -0.15, -0.34, 0.75], francotirador: [0.16, -0.16, -0.38, 0.55], machete: [0.2, -0.2, -0.34, 0.7], laser: [0.2, -0.2, -0.4, 0.55],
     cohetes: [0.18, -0.2, -0.36, 0.6], martillo: [0.44, -0.27, -0.41, 0.61], torreta: [0, -0.22, -0.5, 0.7] };
 
-  const out = { shield, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
+  const out = { shield, shelter, flash: null, flashMat: null, glow: null, slashArc: null, slashMat: null, throwRig: null, muzzle: {}, home: {}, guns: {}, parts: {}, casings: null };
 
   // Build articulated sub-parts & gauntlets for every weapon
   const addPart = (id, name, node) => { out.guns[id].add(node); (out.parts[id] ||= {})[name] = node; };
@@ -1191,10 +1207,18 @@ export function makeJeep() {
   const g = [B(1.9, 0.55, 3.8, 0, 0.85, 0, body), B(1.8, 0.4, 1.2, 0, 1.25, -1.2, body2), B(1.6, 0.25, 0.08, 0, 1.0, -1.92, black), B(1.94, 0.1, 3.84, 0, 1.13, 0, red),
     B(0.25, 0.4, 0.4, -0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, -0.4, 1.0, 0.0, black), B(0.25, 0.4, 0.4, 0.4, 1.2, 0.0, black), B(0.5, 0.08, 0.4, 0.4, 1.0, 0.0, black)]; // seats
   for (const s of [-1, 1]) { const h = new THREE.ConeGeometry(0.08, 0.7, 5); h.rotateZ(s * -1.2); h.translate(s * 0.45, 1.25, -2.0); g.push(painted(h, horn)); }
-  for (const [x, z] of [[-1, -1.25], [1, -1.25], [-1, 1.25], [1, 1.25]]) g.push(painted(new THREE.CylinderGeometry(0.5, 0.5, 0.38, 10).rotateZ(Math.PI / 2).translate(x, 0.5, z), black));
+  for (const [x, z] of [[-1, -1.25], [1, -1.25], [-1, 1.25], [1, 1.25]]) {
+    const tyre = painted(new THREE.CylinderGeometry(.5, .5, .38, 10).rotateZ(Math.PI/2).translate(x, .5, z), black);
+    tyre.userData.wheel = 1 + Number(x > 0) + 2 * Number(z > 0);
+    g.push(tyre);
+  }
   for (const [x, z] of [[-0.9, -0.5], [0.9, -0.5], [-0.9, 0.5], [0.9, 0.5]]) g.push(B(0.07, 1.1, 0.07, x, 1.65, z, black));
   g.push(B(1.9, 0.07, 0.07, 0, 2.2, -0.5, black), B(1.9, 0.07, 0.07, 0, 2.2, 0.5, black), B(0.07, 0.07, 1.0, -0.9, 2.2, 0, black), B(0.07, 0.07, 1.0, 0.9, 2.2, 0, black));
   g.push(painted(new THREE.CylinderGeometry(0.1, 0.12, 0.8, 6).translate(0, 1.5, 1.15), black)); // gun post
+  for (const part of g) {
+    const ids = new Uint8Array(part.attributes.position.count).fill(part.userData.wheel || 0);
+    part.setAttribute('wheel', new THREE.BufferAttribute(ids, 1));
+  }
   const root = grounded(new THREE.Group(), 1.35, 2.4); root.add(new THREE.Mesh(mergeGeometries(g), mat()));
   const turret = new THREE.Group(); turret.position.set(0, 1.95, 1.15); root.add(turret);
   const tj = [
@@ -1210,7 +1234,7 @@ export function makeJeep() {
   }
   tj.push(painted(new THREE.CylinderGeometry(0.072, 0.072, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0.02, -1.1), black));
   turret.add(new THREE.Mesh(mergeGeometries(tj), mat()));
-  return { root, turret };
+  return { root, turret, ride: suspension(root.children[0]) };
 }
 
 // ---- grenades and projectiles

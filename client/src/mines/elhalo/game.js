@@ -16,6 +16,10 @@ import { stickFollow, aimGrip, adsOnRelease, haptic, roleOf } from './controls.j
 import { createAudio } from './audio.js';
 import { connect, join, leave, inputSender, post } from './net.js';
 import { pushSample, sampleAt, clockOffset, easeClock, createScaleGovernor } from './smooth.js';
+import { pottery } from './weather.js';
+import { tyrePrints } from './ride.js';
+import { animateBody, fallPose } from './motion.js';
+import { optics } from './canyonLight.js';
 import { loadSettings, saveSettings, stickValue, lookDelta, readGamepad, GP_BUTTONS, GP_TURN, bindPad, createPointerMap, applyPadLayout, thumbPockets, graphicsTier, graphicsOpts } from './controls.js';
 
 const EYE = 1.62, CROUCH_EYE = 1.05, CROUCH_SPEED = 0.55, RADIUS = 0.38, GRAV = 16, JUMP = 6.2, SPEED = 5.4;
@@ -66,6 +70,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const world = buildWorld(scene, { lowEnd: gfx0.phoneDogs, tier: gfxTier, touch: PAD, reduceMotion });
   world.shade.start(renderer); // the canyon's renderer-level settings (the sun's shadow map; on phones a one-off bake) live in world.js
 
+  const lens = optics(renderer,world.lighting.live);
   // first-person guns in their own scene so they never clip into walls
   const vmScene = new THREE.Scene(), vmCam = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
   const fill = new THREE.HemisphereLight(0xe4efff, 0x89574a, 1.55);
@@ -334,6 +339,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   const sender = inputSender();
   const truck = makeTruck(); truck.root.visible = false; scene.add(truck.root);
   let truckObj = null, truckGun = null, truckGunIdx = -1;
+  const pots = pottery(scene,world.lighting,(x,y,z)=>{
+    if (!reduceMotion) emit(x,y,z,9,[[.7,.18,.04],[.06,.55,.48],[.98,.53,.14]],{speed:2,up:2.6,life:.52,g:8});
+  });
+  const tracks = reduceMotion || gfxTier === 'low' ? null : tyrePrints(scene);
+  const wheelContact = (p,yaw,wet) => {
+    if (wet) emit(p.x,creekWaterY(p.z)+.05,p.z,2,BLUE,{speed:1.7,up:2.4,life:.48,g:6});
+    else {
+      tracks?.add(p,yaw);
+      emit(p.x,p.y+.09,p.z,1,DUST,{speed:1,up:1,life:.7,g:1});
+    }
+  };
   const jeep = makeJeep(); jeep.root.visible = false; scene.add(jeep.root);
   let jeepObj = null, localDriver = null;
 
@@ -389,7 +405,13 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       }
       lerpTo(e, x, y + lift, z, yw, s.t); e.hp = hp; e.st = ST[st] || 'walk'; if (flash) e.flash = 1; e.haste = haste; e.extra = extra;
     }
-    for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); dying.push({ m: e.m, life: 0.45, x: c.x, y: c.y, z: c.z }); }
+    for (const [id, e] of ents.en) if (!seen.has(id)) { ents.en.delete(id); if (tabHidden()) { scene.remove(e.m.root); disposeTree(e.m.root); continue; } const c = cur(e, now); const { root } = e.m;
+      const vx=e.hitX || Math.sin(c.yaw), vz=e.hitZ || Math.cos(c.yaw);
+      if (e.m.bar) e.m.bar.visible=false;
+      dying.push({m:e.m,age:0,duration:reduceMotion ? .25:.61,x:c.x,y:c.y,z:c.z,
+        vx:vx*.42,vz:vz*.42,tilt:root.rotation.x,scale:root.scale.x,roll:(e.hitTw||.11)*2,
+        sign:vx*Math.sin(c.yaw)+vz*Math.cos(c.yaw)>0 ? 1 : -1});
+    }
     // Remote players. The local chase-camera model rides on the cart.
     const seenP = new Set();
     for (const r of s.pl) {
@@ -505,6 +527,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       localDriver.root.scale.setScalar(.79);
       for (const leg of localDriver.legs) leg.rotation.x = -1.4;
       for (const arm of localDriver.arms) arm.rotation.x = -1.17;
+      for (const knee of localDriver.knees || []) if (knee) knee.rotation.x=1.28;
       jeep.root.add(localDriver.root);
     } else if (localDriver && (!veh || !me.in)) {
       jeep.root.remove(localDriver.root);
@@ -886,6 +909,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   // a round lands on a wall or the ground: a puff of dust, a spark, and a mark that stays a while
   function scuff(o, d, dist, size = 0.1, dust = touch ? 3 : 5) {
     const s = surface(o, d, dist), p = s.p, n = s.n;
+    pots.impact(p);
     emit(p.x + n.x * 0.06, p.y + n.y * 0.06, p.z + n.z * 0.06, dust, DUST, { speed: 1.6, up: 1.2, life: 0.6, g: 5 });
     pop(p.x + n.x * 0.05, p.y + n.y * 0.05, p.z + n.z * 0.05, 0xfff1c0, size * 1.5 * Math.min(1, dist / 3), 0.06); // smaller up close, where it would fill the view
     // the mark only goes where the wall you see is the wall the map knows: flat walls and the ground. A boulder is a
@@ -1751,7 +1775,6 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     if (Math.abs(gy - v.y) > 1.1) { v.spd = 0; } else { v.x = q.x; v.z = q.z; v.y = gy; }
     const s = seatAt(v, 'd'); pos.x = s.x; pos.y = s.y; pos.z = s.z;
     if (Math.abs(v.spd) > 2 && t > engineT) { sfx('engine'); engineT = t + 0.45; }
-    if (Math.abs(v.spd) > 6 && R() < dt * 20) emit(v.x + Math.sin(v.yaw) * 1.8, v.y + 0.2, v.z + Math.cos(v.yaw) * 1.8, 2, DUST, { speed: 1, up: 1, life: 0.7, g: 1 });
   }
   function sendInput(now) {
     if (!joined || now - sendT < SEND_MS) return;
@@ -1782,6 +1805,9 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         m.cape.rotation.x = -lift * (1 + .16 * Math.sin(e.phase * 2));
       }
       e.atkT = Math.max(0, (e.atkT || 0) - dt); e.shotT = Math.max(0, (e.shotT || 0) - dt);
+      if (st === 'slam' && e.prevSt !== 'slam' && !reduceMotion) {
+        emit(c.x,c.y+.12,c.z,ty==='gordo'?22:9,DUST,{speed:4,up:2,life:.55,g:7});
+      }
       if (st === 'shoot' && e.prevSt !== 'shoot') e.shotT = 0.35;
       e.prevSt = st;
       if (m.kind === 'nahual') {
@@ -1843,6 +1869,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (e.extra & 4 && R() < dt * 10) emit(c.x, c.y + 1.4, c.z, 1, BLUE, { speed: 1, up: 1, life: 0.4, g: 0 });
       if (e.extra & 8 && R() < dt * 10) emit(c.x, c.y + 0.25, c.z, 1, [[0.95, 0.25, 0.08], [1, 0.6, 0.1]], { speed: 1.2, up: 1.8, life: 0.5, g: 3 });
       if (e.haste && R() < dt * 6) emit(c.x, c.y + 1.2, c.z, 1, GOLD, { speed: 0.5, up: 1, life: 0.6, g: -1 });
+      if (!quad) animateBody(m.man || m,c,dt,tt,st,e.atkT>0 || e.shotT>0,near(c.x,c.z,14),reduceMotion);
       if (e.flash === 1 || e.hitK > 0) hitReact(e, m, c, dt);
       if (e.flash > 0) { // the hit flash, then back to its own glow (La Llorona's is not black)
         e.flash = Math.max(0, e.flash - dt * 6);
@@ -1853,7 +1880,10 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (let i = shouts.length - 1; i >= 0; i--) { const sh = shouts[i]; sh.life -= dt; sh.b.material.opacity = Math.min(1, sh.life * 3); if (sh.life <= 0 || (sh.en && !ents.en.has(sh.en.id))) { if (sh.en?.m) sh.en.m.root.remove(sh.b); else scene.remove(sh.b); sh.b.material.map.dispose(); sh.b.material.dispose(); shouts.splice(i, 1); } }
     for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; r.life -= dt; const k = 1 - r.life / r.dur; r.m.userData.fill.material.opacity = 0.15 + 0.35 * k; r.m.userData.ring.material.opacity = 0.6 + 0.4 * Math.abs(Math.sin(tt * 14)); if (r.life <= 0) { scene.remove(r.m); disposeTree(r.m); rings.splice(i, 1); } }
     critters(dt, now, tt);
-    for (let i = dying.length - 1; i >= 0; i--) { const d = dying[i]; d.life -= dt; d.m.root.scale.multiplyScalar(0.88); d.m.root.rotation.y += dt * 12; d.m.root.position.y += dt * 2; if (d.life <= 0) { scene.remove(d.m.root); disposeTree(d.m.root); dying.splice(i, 1); } }
+    for (let i=dying.length-1; i>=0; i--) {
+      const d=dying[i];
+      if (fallPose(d,dt,reduceMotion)) { scene.remove(d.m.root); disposeTree(d.m.root); dying.splice(i,1); }
+    }
     for (const p of ents.pl.values()) {
       const c = cur(p, now), m = p.m, f = p.flags || 0, pw = powerOf(p.id);
       const faded = pw === 'invis';
@@ -1874,7 +1904,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       p.swingT = Math.max(0, (p.swingT || 0) - dt);
       p.throwT = Math.max(0, (p.throwT || 0) - dt);
       if (m.gunMount) m.gunMount.visible = !downed && !seated && pw !== 'mazo';
-      m.body.rotation.x = downed ? -1.35 : 0; m.body.position.y = downed ? 0.3 : 0; m.tag.position.y = downed ? 1.2 : 2.95;
+      if (!m.spine) {
+        m.body.rotation.x = downed ? -1.35 : 0;
+        m.body.position.y = downed ? .3 : 0;
+      }
+      m.tag.position.y = downed ? 1.2 : 2.95;
       m.tag.visible = !(seated && me?.seat); // riding together: no name tag in your face
       if (f & 1 && !downed && !seated) p.phase += dt * 9; const sw = f & 1 && !downed && !seated ? Math.sin(p.phase) * 0.6 : 0;
       m.legs[0].rotation.x = seated ? -1.4 : sw; m.legs[1].rotation.x = seated ? -1.4 : -sw;
@@ -1885,6 +1919,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       m.arms[1].rotation.z = swK * (p.swingKind === 'bash' ? 0.4 : -0.45);
       m.arms[0].rotation.x = p.throwT > 0 ? -2.2 + thK * 1.4 : (f & 16 || seated ? -1.2 - p.recoil * 0.25 : -0.65 - sw * 0.35);
       m.arms[0].rotation.z = swK * 0.2;
+      animateBody(m,c,dt,tt,downed?'down':seated?'seated':'player',true,near(c.x,c.z,16),reduceMotion);
       // the revive + ring over a downed friend (never bleeds out)
       if (downed) {
         if (!p.ring) { p.ring = makeBleedRing(); scene.add(p.ring); }
@@ -1949,11 +1984,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         const sign = (j.x-old.x)*Math.sin(j.yaw) + (j.z-old.z)*Math.cos(j.yaw);
         world.wake.set(j.x, j.z, sign > 0 ? j.yaw+Math.PI : j.yaw, Math.min(1, travel/(dt*9)));
       }
+      jeep.ride(j,old,dt,reduceMotion || !jeepObj?.driver,wheelContact);
       jeep.root.position.set(j.x, j.y, j.z); jeep.root.rotation.y = j.yaw;
       const ty = me?.seat === 'g' ? yaw : jeepObj?.ty ?? j.yaw, tp = me?.seat === 'g' ? pitch : jeepObj?.tp ?? 0;
       jeep.turret.rotation.set(0, 0, 0); jeep.turret.rotation.order = 'YXZ'; jeep.turret.rotation.y = ty - j.yaw; jeep.turret.rotation.x = tp;
       jeep.turret.visible = me?.seat !== 'g';
     }
+    pots.tick(dt,j,pos);
+    tracks?.tick(dt);
     if (world.bellRing) {
       world.bellRing.visible = snap?.ph === 'lobby';
       if (world.bellRing.visible) {
@@ -1961,7 +1999,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         world.bellRing.scale.setScalar(0.96 + 0.08 * Math.sin(tt * 3.5));
       }
     }
-    world.night?.tick(tt);
+    world.night?.tick(reduceMotion ? 0 : tt);
     gunFx(dt);
   }
 
@@ -2046,7 +2084,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     }
     const by = Math.sin(bob) * 0.04, bx = Math.cos(bob * 0.5) * 0.03;
     const lift = st === 'downed' ? -1.05 : st === 'dead' ? 2.5 : 0;
-    camera.position.set(pos.x + (R() - 0.5) * sh * 0.2, pos.y + eyeH() + by + lift + (R() - 0.5) * sh * 0.2, pos.z);
+    camera.position.set(pos.x + (R() - 0.5) * sh * 0.2, pos.y + eyeH() + by + lift + (reduceMotion || !onGround ? 0 : Math.max(-.065,spr.dip.x*.62)) + (R() - 0.5) * sh * 0.2, pos.z);
     camera.rotation.set(st === 'dead' ? Math.min(pitch, -0.5) : pitch, yaw, st === 'downed' ? 0.3 : 0);
     aimK += ((zoom && st === 'alive' ? 1 : 0) - aimK) * Math.min(1, dt * 14);
     if (st !== 'alive' || scoped()) return;
@@ -2102,6 +2140,11 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const setHome = (obj) => { if (obj?.userData?.home) { const h = obj.userData.home; obj.position.set(h.x, h.y, h.z); obj.rotation.set(h.rx, h.ry, h.rz); } return obj?.userData?.home; };
       const lh = setHome(parts.leftHand), rh = setHome(parts.rightHand);
       if (lh && parts.leftHand) {
+        if (!reduceMotion) {
+          parts.leftHand.rotation.z -= .36*draw + .19*thr;
+          parts.leftHand.position.y -= draw*.047;
+          parts.leftHand.position.z += .022*draw;
+        }
         parts.leftHand.visible = thr <= 0.02 && !lh.hidden;
         if (rl.handActive > 0.01) {
           parts.leftHand.position.set(lh.x + rl.hx, lh.y + rl.hy, lh.z + rl.hz);
@@ -2109,7 +2152,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         }
       }
       if (rh && parts.rightHand) {
-        parts.rightHand.rotation.z = rh.rz + ap.rz * 0.15;
+        parts.rightHand.rotation.z = rh.rz + ap.rz*.15 + (reduceMotion ? 0 : .11*draw - rl.away*.065);
       }
       if (parts.pump) { const h = setHome(parts.pump); parts.pump.position.z = (h?.z || 0) + Math.min(1, cyc + rl.rack) * 0.09; }
       if (parts.bolt) { const h = setHome(parts.bolt); parts.bolt.rotation.z = (h?.rz || 0) + Math.min(1, cyc * 2.2 + rl.rack * 2) * 0.7; parts.bolt.position.z = (h?.z || 0) + Math.max(0, Math.min(1, cyc * 1.6 - 0.6 + rl.rack)) * 0.06; }
@@ -2196,18 +2239,24 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     effects(dt);
     placeCamera(dt);
     resize();
+    world.lighting.tick(t,nightK,camera.position,dt);
+    lens?.start();
     renderer.clear(); renderer.render(scene, camera);
     if (vmRig.visible && (mode === 'playing' || mode === 'paused')) {
       // The view scene stays fixed to the screen. Turn the sun into camera space
       // so highlights travel around the gloves as you turn, even under moonlight.
       key.position.copy(world.sunLight.position).transformDirection(camera.matrixWorldInverse);
       key.color.copy(world.sunLight.color);
-      key.intensity = 2.1 - 1.2 * nightK;
+      const light = world.lighting.local;
+      vm.shelter.value.copy(light);
+      key.intensity = 2.1 * light.w * (1-nightK) + .92 * nightK * light.y;
       fill.intensity = 1.55 - .86 * nightK;
-      fill.color.setRGB(.78 - .56 * nightK, .86 - .4 * nightK, 1);
+      fill.color.setRGB((.78-.56*nightK)*light.x, (.86-.4*nightK)*light.y, light.z);
+      rim.intensity = .35 + .9 * light.y;
       if (!reduceMotion) vm.shield.value.set(shieldFlash * .55, t < rechargeUntil ? 1.12 - (rechargeUntil - t) * 1.7 : -1);
       renderer.clearDepth(); renderer.render(vmScene, vmCam);
     }
+    lens?.finish(world.lighting);
     renderPreview(now);
     if (joined && (mode === 'playing' || mode === 'paused')) hud();
     drawRadar(now, dt);
@@ -2393,6 +2442,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
         if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.dispose(); });
       });
       disposeCast(cast);
+      world.lighting.dispose();
+      lens?.dispose();
       renderer.dispose();
     },
   };

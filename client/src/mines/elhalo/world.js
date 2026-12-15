@@ -13,9 +13,12 @@ import { portal, sandstone } from './scenery.js';
 import { GROUNDED } from './models.js';
 import { buildTextures, groundMaterial, grainMaterial, rockMaterial, fbm2 } from './textures.js';
 
+import { canyonAir } from './weather.js';
+import { canyonLight } from './canyonLight.js';
 export { BOUNDS, terrain };
 // Late afternoon: the sun stands over the west rim, a little to the south, so the rim throws a ragged shadow across
 // the west third of the floor and every box shows three tones. At night the same light swings round to the moon.
+const LANTERNS = [[-9.6, 3.2, -27], [-9.6, 3.2, -21], [8.9, 3, 0], [8.9, 3, 9], [-7.6, 3.4, 24], [-7.6, 3.4, 32], [0, 7.6, -48], [0, 7.6, 48], [-11.9, 7.2, -33.2]];
 const SUN_DIR = new THREE.Vector3(-0.64, 0.72, 0.28).normalize();
 const MOON_DIR = new THREE.Vector3(60, 70, -80).normalize();
 const HAZE = [0.807, 0.376, 0.235]; // the horizon by day, and so the fog
@@ -813,7 +816,13 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   // the sunlit east wall throws a little warm light back across the canyon, so things standing in the rim's shade keep their shape
   const bounce = new THREE.DirectionalLight(0xffffff, 0); bounce.position.set(0.8, 0.25, -0.35); scene.add(bounce);
   const shade = sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, shadows });
-  const blobs = buildBlobs(scene, shadows);
+  const lighting = canyonLight({shadows,reduceMotion,lamps:LANTERNS});
+  const air = reduceMotion || shadows==='baked' ? null : canyonAir(scene,nopales,picado);
+  lighting.apply(nopales.material,'plant');
+  lighting.apply(mat);
+  lighting.apply(groundMat,'ground');
+  lighting.apply(rockMat,'rock');
+  const blobs = buildBlobs(scene, shadows, lighting);
   const night = buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek });
   const bellRing = new THREE.Mesh(
     new THREE.RingGeometry(1.15, 1.45, 24),
@@ -828,11 +837,12 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const before = scene.onBeforeRender;
   scene.onBeforeRender = (renderer, sc, camera, target) => {
     before.call(scene, renderer, sc, camera, target);
-    if (target) return; // the one-off shade bake draws into a texture: nothing to animate
+    if (scene.overrideMaterial) return; // skip only the one-off shadow bake, including on HDR displays
     const t = performance.now() / 1000;
-    sky.tick(t, camera); creek.tick(reduceMotion ? 0 : t); blobs.tick(night.k);
+    air?.(t,night.k,lighting.local);
+    sky.tick(reduceMotion ? 0 : t, camera); creek.tick(reduceMotion ? 0 : t); blobs.tick(night.k);
   };
-  return { water, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight };
+  return { water, lighting, wake: creek.wake, picado, stations, night, shop, bufadora, shade, bellRing, nopales, sunLight };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
@@ -856,7 +866,7 @@ function sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, sh
   }
   for (const m of solid) { m.castShadow = true; m.receiveShadow = shadows !== 'baked'; }
   creek.mesh.receiveShadow = shadows !== 'baked';
-  sh.bias = -0.0004; sh.normalBias = 0.06; sh.mapSize.setScalar(shadows === 'live' ? 4096 : 2048);
+  sh.radius = 2.25; sh.bias = -0.00028; sh.normalBias = 0.042; sh.mapSize.setScalar(shadows === 'live' ? 4096 : 2048);
   if (shadows !== 'baked') { sunLight.castShadow = true; refit(); }
 
   // Phones: draw the shadow map once, paint what it says onto a texture laid over the ground (and the creek), then
@@ -897,12 +907,12 @@ function sunShadows(scene, { sunLight, hemi, solid, ground, groundMat, creek, sh
 // ---- a soft dark blob under everything that stands on the ground, all in one draw call. models.js hands over each
 // character's root as it is made (GROUNDED); a root that has left the scene drops out. On the 'live' tier, where real
 // shadows fall too, the blob is only a faint contact shadow.
-function buildBlobs(scene, shadows) {
+function buildBlobs(scene, shadows, lighting) {
   const MAX = 96;
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d');
   const gr = x.createRadialGradient(32, 32, 4, 32, 32, 31); gr.addColorStop(0, '#fff'); gr.addColorStop(0.55, '#aaa'); gr.addColorStop(1, '#000');
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-  const day = shadows === 'live' ? 0.3 : 0.46;
+  const day = shadows === 'live' ? 0.45 : 0.52;
   const m = new THREE.MeshBasicMaterial({ color: 0x1c0f2e, alphaMap: new THREE.CanvasTexture(cv), transparent: true, opacity: day, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), m, MAX);
   mesh.frustumCulled = false; mesh.count = 0; mesh.renderOrder = 1; scene.add(mesh);
@@ -913,7 +923,14 @@ function buildBlobs(scene, shadows) {
     while (GROUNDED.length) { // new arrivals: let them take the sun's shadow, and throw one where that is drawn live (small parts, like a dog's legs, are left out)
       const e = GROUNDED.pop(); if (!attached(e.root)) continue;
       list.push(e);
-      if (shadows !== 'baked') e.root.traverse((o) => { if (o.isMesh && o.material.isMeshLambertMaterial && !o.material.transparent) { o.receiveShadow = true; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); o.castShadow = shadows === 'live' && o.geometry.boundingSphere.radius > 0.23; } });
+      e.root.traverse(o => {
+        if (!o.isMesh || !o.material.isMeshLambertMaterial || o.material.transparent) return;
+        lighting.apply(o.material,'actor');
+        if (shadows === 'baked') return;
+        o.receiveShadow = true;
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        o.castShadow = shadows === 'live' && o.geometry.boundingSphere.radius > .23;
+      });
     }
     let n = 0;
     for (let i = list.length - 1; i >= 0; i--) {
@@ -1182,7 +1199,16 @@ function buildSky(scene, R, { lowEnd }) {
 // canyon floor's own earth, rock on the steep parts and scrub in patches, shaded smooth: as bare flat-shaded
 // polygons the hills peeking over the rim looked unfinished next to the textured cliffs.
 function buildBeyond(tex, lowEnd) {
-  const cell = lowEnd ? 24 : 12, X = 360, Z = 384;
+  // A 24m triangle can bridge the rim and slice through the playable cave.
+  // Keep the first rows as fine as desktop and simplify only the horizon.
+  function axis(extent, inner) {
+    const values = [];
+    for (let a = -extent; a <= extent; a += 12) {
+      if (!lowEnd || Math.abs(a) <= inner || a % 24 === 0) values.push(a);
+    }
+    return values;
+  }
+  const xs = axis(360, 72), zs = axis(384, 120);
   const out = (x, z) => canyonOutDist(x, z);
   const height = (x, z) => {
     // under the rim it tucks down out of sight; by the tunnels and La Boca del Río it dives steeply, or its slope showed in the bores
@@ -1194,9 +1220,9 @@ function buildBeyond(tex, lowEnd) {
     const plain = 6 + 5 * Math.sin(x * 0.021 + 1) * Math.cos(z * 0.017) + 3 * Math.sin(x * 0.05 - z * 0.043);
     return top + (plain - top) * smooth((o - 22) / 130);
   };
-  const NX = (2 * X) / cell + 1, NZ = (2 * Z) / cell + 1, pos = new Float32Array(NX * NZ * 3), near = new Uint8Array(NX * NZ), idx = [];
+  const NX = xs.length, NZ = zs.length, pos = new Float32Array(NX * NZ * 3), near = new Uint8Array(NX * NZ), idx = [];
   for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
-    const x = -X + i * cell, z = -Z + j * cell, q = i * NZ + j;
+    const x = xs[i], z = zs[j], q = i * NZ + j;
     pos.set([x, height(x, z), z], q * 3); near[q] = out(x, z) < 10 ? 1 : 0;
   }
   for (let i = 0; i + 1 < NX; i++) for (let j = 0; j + 1 < NZ; j++) {
@@ -1314,8 +1340,8 @@ function buildCreek(scene, { lowEnd, current }) {
 // only faded, so turning night on costs no shader recompiles mid-fight. This also owns the hour's light levels by day.
 function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }) {
   const C3 = (r, g, b) => new THREE.Color().setRGB(r, g, b);
-  const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(.41, .61, .96), hemiGround: C3(.68, .38, .27), hemiI: 1.68, sun: C3(1, .72, .42), sunI: 3.15, water: C3(0.9, 0.42, 0.36) };
-  const NIGHT = { fog: C3(...MIST), near: 10, far: 62, hemiSky: C3(0.07, 0.11, 0.36), hemiGround: C3(0.02, 0.02, 0.05), hemiI: 0.85, sun: C3(0.35, 0.47, 1), sunI: 1.15, water: C3(0.05, 0.09, 0.22) };
+  const DAY = { fog: C3(...HAZE), near: 45, far: 160, hemiSky: C3(.41, .61, .96), hemiGround: C3(.68, .38, .27), hemiI: 1.49, sun: C3(1, .765, .523), sunI: 3.74, water: C3(0.9, 0.42, 0.36) };
+  const NIGHT = { fog: C3(...MIST), near: 10, far: 62, hemiSky: C3(0.11, 0.18, 0.41), hemiGround: C3(0.06, 0.048, 0.105), hemiI: 1.02, sun: C3(0.38, 0.56, 1), sunI: 1.52, water: C3(0.05, 0.09, 0.22) };
   const MOON = MOON_DIR.clone(), flat = Math.hypot(MOON.x, MOON.z);
   const moonAt = (deg) => new THREE.Vector3(MOON.x / flat * Math.cos(deg * Math.PI / 180), Math.sin(deg * Math.PI / 180), MOON.z / flat * Math.cos(deg * Math.PI / 180));
   const moonMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, transparent: true, opacity: 0, depthWrite: false });
@@ -1331,26 +1357,16 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }
   const stars = new THREE.Points(sg, new THREE.PointsMaterial({ vertexColors: true, size: 2.4, sizeAttenuation: false, fog: false, transparent: true, opacity: 0, depthWrite: false }));
   stars.frustumCulled = false; sky.orbs.add(stars);
   // lanterns at the three buildings and the forts: a glowing box that flickers, and a few real lights (always present)
-  const LANTERNS = [[-9.6, 3.2, -27], [-9.6, 3.2, -21], [8.9, 3, 0], [8.9, 3, 9], [-7.6, 3.4, 24], [-7.6, 3.4, 32], [0, 7.6, -48], [0, 7.6, 48], [-11.9, 7.2, -33.2], [32.8, 3.1, -9.5], [34.4, 3.1, 1.5], [32.8, 3.1, 12.5]];
   const lamps = new THREE.Group(); scene.add(lamps);
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xffb24a, fog: false });
   for (const [x, y, z] of LANTERNS) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.22), lampMat); m.position.set(x, y + terrain(x, z), z); lamps.add(m); }
-  const lights = (lowEnd ? [0, 4, 10] : [0, 2, 4, 10]).map((i) => { const [x, y, z] = LANTERNS[i]; const l = new THREE.PointLight(0xffa040, 0, 16, 1.6); l.position.set(x, y + terrain(x, z), z); scene.add(l); return l; });
+  const lights = (lowEnd ? [0, 3] : [0, 2, 3, 4]).map((i) => { const [x, y, z] = LANTERNS[i]; const l = new THREE.PointLight(0xffa040, 0, 16, 1.6); l.position.set(x, y + terrain(x, z), z); scene.add(l); return l; });
   // each lantern gets a soft glow and (at the buildings) a pool of light on the ground; a few dozen fireflies keep to the creek
   const dot = document.createElement('canvas'); dot.width = dot.height = 64; { const x = dot.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
   const dotTex = new THREE.CanvasTexture(dot);
   const glowG = new THREE.BufferGeometry(); glowG.setAttribute('position', new THREE.Float32BufferAttribute(LANTERNS.flatMap(([x, y, z]) => [x, y + terrain(x, z), z]), 3));
   const glowMat = new THREE.PointsMaterial({ map: dotTex, color: 0xffa040, size: 3.4, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
   const glows = new THREE.Points(glowG, glowMat); glows.visible = false; scene.add(glows);
-  const poolG = [];
-  for (const [lx, ly, lz] of LANTERNS.slice(0, 6)) {
-    const top = ly + terrain(lx, lz), pos = [], col = [], at = (r, a) => { const x = lx + Math.cos(a) * r, z = lz + Math.sin(a) * r; return [x, groundAt(x, z, top) + 0.07, z]; }, lit = (r) => { const q = (1 - r / 4.6) ** 2; return [0.5 * q, 0.26 * q, 0.08 * q]; };
-    for (let i = 0; i < 14; i++) { const a0 = (i / 14) * Math.PI * 2, a1 = ((i + 1) / 14) * Math.PI * 2;
-      for (const [r0, r1] of [[0, 2.3], [2.3, 4.6]]) { pos.push(...at(r0, a0), ...at(r1, a1), ...at(r1, a0)); col.push(...lit(r0), ...lit(r1), ...lit(r1)); if (r0) { pos.push(...at(r0, a0), ...at(r0, a1), ...at(r1, a1)); col.push(...lit(r0), ...lit(r0), ...lit(r1)); } } }
-    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); poolG.push(pg);
-  }
-  const poolMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-  const pools = new THREE.Mesh(mergeGeometries(poolG), poolMat); pools.visible = false; scene.add(pools);
   const NF = lowEnd ? 24 : 44, fly = [], fp = new Float32Array(NF * 3), fc = new Float32Array(NF * 3);
   for (let i = 0; i < NF; i++) { const z = BOUNDS.z0 + 6 + R() * (BOUNDS.z1 - BOUNDS.z0 - 12), x = creekX(z) + (R() - 0.5) * 11; fly.push({ x, z, y: terrain(x, z) + 0.5 + R() * 1.6, a: R() * 6.28, b: R() * 6.28, s: 0.4 + R() * 0.6 }); }
   const flyG = new THREE.BufferGeometry(); flyG.setAttribute('position', new THREE.BufferAttribute(fp, 3)); flyG.setAttribute('color', new THREE.BufferAttribute(fc, 3));
@@ -1363,7 +1379,7 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }
     scene.fog.color.copy(DAY.fog).lerp(NIGHT.fog, k); scene.fog.near = lerp(DAY.near, NIGHT.near, k); scene.fog.far = lerp(DAY.far, NIGHT.far, k);
     hemi.color.copy(DAY.hemiSky).lerp(NIGHT.hemiSky, k); hemi.groundColor.copy(DAY.hemiGround).lerp(NIGHT.hemiGround, k); hemi.intensity = lerp(DAY.hemiI, NIGHT.hemiI, k);
     sunLight.color.copy(DAY.sun).lerp(NIGHT.sun, k); sunLight.intensity = lerp(DAY.sunI, NIGHT.sunI, k);
-    bounce.color.setRGB(1, 0.5, 0.36); bounce.intensity = 0.8 * (1 - k);
+    bounce.color.setRGB(1, 0.5, 0.36); bounce.intensity = 0.55 * (1 - k);
     sunLight.position.copy(dir.copy(SUN_DIR).lerp(MOON_DIR, k).normalize()).multiplyScalar(140); shade.refit();
     sky.skyMesh.material.color.setRGB(lerp(1, 0.12, k), lerp(1, 0.14, k), lerp(1, 0.3, k)); sky.skyMesh.visible = k < 0.999;
     sky.planet.material.uniforms.dusk.value = k;
@@ -1375,7 +1391,7 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }
     sky.place(sky.sun, sky.at(lerp(25, -22, Math.min(1, k * 1.4)))); sky.sun.visible = k < 0.7; sky.sunGlow.material.opacity = Math.max(0, 1 - k * 1.6);
     sky.place(moon, moonAt(lerp(-12, 35, k)));
     moon.material.opacity = k; halo.material.opacity = k * 0.8; stars.material.opacity = k;
-    lamps.visible = glows.visible = pools.visible = flies.visible = k > 0.05; moon.visible = stars.visible = k > 0.01;
+    lamps.visible = glows.visible = flies.visible = k > 0.05; moon.visible = stars.visible = k > 0.01;
     if (k <= 0.01) for (const l of lights) l.intensity = 0;
     // phones: repaint the ground's shade for whichever hour it now mostly is
     const hour = k >= 0.5 ? 1 : 0;
@@ -1387,9 +1403,9 @@ function buildNight(scene, { sky, hemi, sunLight, bounce, lowEnd, shade, creek }
   function tick(t) { // the lanterns gutter, now and then everything blinks
     if (k <= 0.01) return;
     const f = 0.65 + 0.25 * Math.sin(t * 13.7) * Math.sin(t * 5.3) + (Math.sin(t * 0.9) > 0.97 ? -0.6 : 0);
-    lights.forEach((l, i) => { l.intensity = k * 9 * Math.max(0, f + 0.15 * Math.sin(t * 7 + i * 2)); });
+    lights.forEach((l, i) => { l.intensity = k * 16 * Math.max(0, f + 0.15 * Math.sin(t * 7 + i * 2)); });
     lampMat.color.setRGB(1, 0.55 + 0.25 * f, 0.2 + 0.1 * f);
-    glowMat.opacity = k * (0.5 + 0.5 * f); poolMat.opacity = k * (0.55 + 0.6 * f);
+    glowMat.opacity = k * (0.5 + 0.5 * f);
     for (let i = 0; i < NF; i++) { // fireflies wander in slow loops and wink
       const q = fly[i], b = Math.max(0, Math.sin(t * q.s * 1.7 + q.b)) ** 3 * k;
       fp[i * 3] = q.x + Math.sin(t * q.s * 0.31 + q.a) * 1.8; fp[i * 3 + 1] = q.y + Math.sin(t * q.s * 0.53 + q.b) * 0.5; fp[i * 3 + 2] = q.z + Math.cos(t * q.s * 0.27 + q.a) * 1.8;
@@ -1420,7 +1436,9 @@ function buildShop(scene) {
     if (c.glass === 'top') geo.translate((c.x0 + c.x1) / 2, y + c.h - 0.02, (c.z0 + c.z1) / 2); else geo.translate((c.x0 + c.x1) / 2, y + 0.55 + (c.h - 0.6) / 2, c.z0 + 0.03);
     gl.push(geo);
   }
-  const glass = new THREE.Mesh(mergeGeometries(gl), new THREE.MeshLambertMaterial({ color: 0xcff2ff, transparent: true, opacity: 0.3, depthWrite: false })); g.add(glass);
+  const glass = new THREE.Mesh(mergeGeometries(gl), new THREE.MeshPhysicalMaterial({
+    color:0x92e0ff, transparent:true, opacity:.23, roughness:.14, clearcoat:1, depthWrite:false
+  })); g.add(glass);
   scene.add(g);
   return g;
 }
@@ -1446,7 +1464,10 @@ function buildPicado(R, strings) {
       const g = new THREE.PlaneGeometry(0.62, 0.78); g.translate(0, -0.39, 0);
       g.rotateY(Math.atan2(-dir[1], dir[0]) + (R() - 0.5) * 0.25); g.rotateX((R() - 0.5) * 0.2);
       g.translate(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag, a[2] + (b[2] - a[2]) * t);
-      quads.push(paint(g, PICADO[i % PICADO.length]));
+      // Preserve the four indexed corners and UVs for the holes and wind.
+      const colour = PICADO[i % PICADO.length];
+      g.setAttribute('color', new THREE.Float32BufferAttribute([...colour, ...colour, ...colour, ...colour], 3));
+      quads.push(g);
     }
   }
   return new THREE.Mesh(mergeGeometries(quads), new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide }));

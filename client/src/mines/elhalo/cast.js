@@ -4,7 +4,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 function unpack(node) {
-  const { geometry: g, userData: { pivots } } = node;
+  const { geometry: g, userData: { pivots, hinges = [] } } = node;
   const { color, position, normal } = g.attributes;
   const jointCount = { dog: 7, wolf: 7, chupacabra: 7, luchador: 6, volador: 6, elote: 1, sol: 1, nopal: 1, toro: 1, troca: 1 };
   if (!g.index || !position || !normal || color?.itemSize !== 4 || color.count !== position.count ||
@@ -12,6 +12,19 @@ function unpack(node) {
     throw new Error('Incomplete canyon model ' + node.name);
   const joints = [];
   for (let i = 0; i < pivots.length; i += 3) joints.push(new T.Vector3().fromArray(pivots, i));
+
+  // Secondary pivots follow the original arm/leg IDs in the packed file.
+  // Store these in parent space, including the half-turn at the hip/shoulder.
+  const base = joints.length, children = [];
+  if (hinges.length % 4 || !hinges.every(Number.isFinite)) throw new Error('Bad limb pivots');
+  for (let i=0; i<hinges.length; i+=4) {
+    const parent=hinges[i];
+    if (![1,2,3,4].includes(parent) || children[parent]) throw new Error('Bad limb parent');
+    const local=new T.Vector3().fromArray(hinges,i+1).sub(joints[parent]);
+    local.x*=-1; local.z*=-1;
+    children[parent]=joints.length;
+    joints.push(local);
+  }
 
   // The exporter keeps the baked paint in COLOR_0. Decode alpha once, then
   // discard the source attribute. Far rigs skip small applied details using
@@ -23,15 +36,21 @@ function unpack(node) {
   for (let i = 0; i < n; i++) {
     const bits = flags(i);
     dye[i] = bits & 15;
+    const primary=(bits >> 4) & 7;
+    if (primary >= base) throw new Error('Missing joint on ' + node.name);
+    if (dye[i] >= 8 && dye[i] !== 15) {
+      if (!children[primary]) throw new Error('Missing hinge on ' + node.name);
+      bones[i*4]=children[primary];
+      dye[i]-=8;
+    } else bones[i*4]=primary;
     if (dye[i] > 5 && dye[i] !== 15) throw new Error('Unknown dye on ' + node.name);
-    bones[i * 4] = (bits >> 4) & 7;
-    if (bones[i * 4] >= joints.length) throw new Error('Missing joint on ' + node.name);
     weights[i * 4] = 255;
     rgb[i * 3] = Math.round(255 * color.getX(i));
     rgb[i * 3 + 1] = Math.round(255 * color.getY(i));
     rgb[i * 3 + 2] = Math.round(255 * color.getZ(i));
   }
   g.setAttribute('color', new T.BufferAttribute(rgb, 3, true));
+  if (node.name === 'toro') g.setAttribute('wheel',new T.BufferAttribute(dye,1));
   if (joints.length > 1) {
     g.setAttribute('dye', new T.BufferAttribute(dye, 1));
     g.setAttribute('skinIndex', new T.BufferAttribute(bones, 4));
@@ -50,7 +69,7 @@ function unpack(node) {
   far.setIndex(g.index);
   far.setDrawRange(0, silhouette.length);
   far.boundingSphere = g.boundingSphere;
-  return { near: g, far, joints };
+  return { near: g, far, joints, children };
 }
 
 export async function loadCast(load = url => new GLTFLoader().loadAsync(url)) {
@@ -106,7 +125,7 @@ function paintedMaterial(palette, ghost, eyes) {
 }
 
 export function rig(shape, palette, kind) {
-  const { near, far, joints } = shape;
+  const { near, far, joints, children } = shape;
   const eyes = { value: 1, get visible() { return !!this.value; }, set visible(v) { this.value = +v; } };
   const material = paintedMaterial(palette, kind === 'float', eyes);
   const mesh = new T.SkinnedMesh(near, material);
@@ -120,11 +139,19 @@ export function rig(shape, palette, kind) {
     if (upright && i >= 1 && i <= 4) b.rotation.set(0, Math.PI, 0, 'YXZ');
     return b;
   });
-  // La Doña can bend independently of the shoes. The player's entire
-  // skeleton follows the body when seated/downed, including the mount.
-  for (let i = 0; i < bones.length; i++) {
-    const parent = i && !(kind === 'gordo' && i <= 2) ? bones[0] : mesh;
-    parent.add(bones[i]);
+  // A waist pivot keeps the boots planted during a turn or a flinch.
+  const spine=children.length ? new T.Bone() : null;
+  if (spine) {
+    spine.position.y=kind==='gordo' ? .74 : joints[1].y;
+    mesh.add(spine);
+    bones[0].position.y-=spine.position.y;
+  }
+  for (let i=0; i<bones.length; i++) {
+    const upper=children.indexOf(i);
+    if (upper>0) bones[upper].add(bones[i]);
+    else if (!i) (spine || mesh).add(bones[i]);
+    else if (spine && i<=2) mesh.add(bones[i]);
+    else bones[0].add(bones[i]);
   }
   mesh.bind(new T.Skeleton(bones));
   mesh.boundingSphere = near.boundingSphere.clone();
@@ -132,6 +159,7 @@ export function rig(shape, palette, kind) {
   const root = new T.Group();
   root.add(mesh);
   return {
+    spine, knees: [bones[children[1]],bones[children[2]]], elbows: [bones[children[3]],bones[children[4]]],
     root, mesh, kind, body: bones[0], legs: bones.slice(1, 3), arms: bones.slice(3, 5),
     mats: [material], eyes: ['quad','float','fly','cucuy','nahual'].includes(kind) ? eyes : null,
     lod(distant) { mesh.geometry = distant ? far : near; },

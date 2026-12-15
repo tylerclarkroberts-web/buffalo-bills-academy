@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { animateBody } from '../client/src/mines/elhalo/motion.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MAP, rng } from '../server/elhalo/map.js';
 import { sandstone, portal } from '../client/src/mines/elhalo/scenery.js';
@@ -52,8 +53,8 @@ test('the checked-in cast has valid rigid weights, normals, dyes and shared dist
       assert.ok(attr.array.every(Number.isFinite), key);
     }
     if (['elote', 'sol', 'nopal', 'troca', 'toro'].includes(key)) continue;
-    assert.equal(joints.length, key === 'dog' || key === 'chupacabra' || key === 'wolf' ? 7
-      : key === 'luchador' || key === 'volador' ? 6 : 5, key);
+    const jointsPerModel = { dog:7, chupacabra:7, wolf:7, gordo:7, luchador:10, volador:10, lechuza:5, llorona:5 };
+    assert.equal(joints.length,jointsPerModel[key] || 9,key);
     assert.ok(joints.every(v => v.toArray().every(Number.isFinite)), key);
     assert.ok(skinIndex.array.every(v => v < joints.length), key);
     assert.ok(skinWeight.normalized && skinWeight.array.every((v, i) => v === (i % 4 ? 0 : 255)), key);
@@ -147,7 +148,7 @@ test('player outfit changes keep the mount, dogs retain moving parts and vehicle
   for (let i = 0; i < LOOK.sombrero.length; i++) {
     const look = Object.values(LOOK).map(options => i % options.length);
     const hero = makePlayerModel(i, null, look, cast);
-    assert.equal(hero.gunMount.parent, hero.arms[1]);
+    assert.equal(hero.gunMount.parent, hero.elbows[1]);
     assert.equal(hero.mesh.geometry, cast.player.near);
     assert.ok(hero.body.children.some(o => o.isMesh && o.geometry.attributes.position.array.every(Number.isFinite)));
   }
@@ -158,8 +159,39 @@ test('player outfit changes keep the mount, dogs retain moving parts and vehicle
     const before = meshes(vehicle.root);
     const count = before[0].geometry.attributes.position.count;
     fitTrim(vehicle, detail);
+    if (detail === cast.toro) {
+      const wheel = before[0].geometry.attributes.wheel;
+      assert.deepEqual(new Set(wheel.array.slice(0,count)), new Set([0,1,2,3,4]));
+      assert.deepEqual(new Set(wheel.array.slice(count)), new Set([0,1,2,3,4]));
+      assert.ok(before[0].customDepthMaterial.isMeshDepthMaterial);
+    }
     assert.equal(meshes(vehicle.root).length, before.length);
     assert.equal(before[0].geometry.attributes.position.count, count + detail.near.index.count);
+  }
+  disposeCast(cast);
+});
+
+test('knees and elbows follow their parent limbs, with independent feet when the waist turns', async () => {
+  const cast = await library();
+  for (const type of ['volador','gordo','nahual','padre','luchador','mariachi','granjero','cucuy']) {
+    const actor = makeEnemy(type, fixed, cast), m = actor.man || actor;
+    for (let i=0; i<2; i++) {
+      assert.equal(m.elbows[i].parent,m.arms[i]);
+      if (type==='gordo') continue;
+      assert.equal(m.knees[i].parent,m.legs[i]);
+      assert.equal(m.legs[i].parent,m.mesh);
+    }
+    const c = {x:0,y:0,z:-30,yaw:0};
+    for (let frame=0;frame<24;frame++) {
+      c.z-=.06;
+      actor.root.position.set(c.x,c.y,c.z);
+      animateBody(m,c,1/60,frame/60,'walk',false,true,false);
+    }
+    assert.ok(m.elbows[0].rotation.x<-.4,type);
+    if (type!=='gordo') assert.notEqual(m.knees[0].rotation.x,m.knees[1].rotation.x);
+    if (type==='nahual') assert.ok(Math.abs(m.root.position.y)<.2,'nested root does not drift');
+    actor.root.updateMatrixWorld(true);
+    assert.ok(m.mesh.skeleton.bones.every(b=>b.matrixWorld.elements.every(Number.isFinite)),type);
   }
   disposeCast(cast);
 });
@@ -171,7 +203,7 @@ test('the bind pose keeps hands at rest, then reaches forward and spreads the ca
   const hand = new Vector3();
   let lowest = -1;
   for (let i = 0; i < position.count; i++) {
-    if (skinIndex.getX(i) === 3 && (lowest < 0 || position.getY(i) < position.getY(lowest))) lowest = i;
+    if (skinIndex.getX(i) === cast.volador.children[3] && (lowest < 0 || position.getY(i) < position.getY(lowest))) lowest = i;
   }
   assert.ok(lowest >= 0);
   root.updateMatrixWorld(true);
