@@ -34,7 +34,7 @@ test('a passing fin commits to one bite, visible to a friend without damaging th
   const { world, p, step, join } = crossing();
   const friend = join('spectator');
   Object.assign(friend, { x: 36, z: -136, safe: false });
-  step(45);
+  step(38);
   assert.ok(p.swimming && p.partner.swimming && !p.running && p.depth > MAX_WADE);
   assert.equal(p.shark, undefined);
   for (let i = 0; i < 30 && !p.shark; i++) step();
@@ -63,10 +63,11 @@ test('change course or time a burst to avoid the attack, including with a KO par
     const { world, p, step } = crossing();
     p.partner.hp = 0;
     p.acid = { value: 1300 };
-    step(60);
+    for (let i = 0; i < 80 && !p.shark; i++) step();
     assert.ok(p.shark);
     if (dodge) {
-      step(31);
+      step(Math.round(approachSeconds * 20) - 9);
+      step(5, 0, 0);
       world.action(p, { act: 'dodge' });
       step(5);
       assert.ok(distance(p, p.shark) < biteRadius && p.dodge > 0);

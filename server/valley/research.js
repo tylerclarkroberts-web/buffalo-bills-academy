@@ -30,7 +30,7 @@ export function sealWidth(id, tier, h, jar) {
 }
 
 export const firstSurveys = 3;
-export const learning = (h) => !h.book.length && h.reports.length < firstSurveys;
+export const learning = (h) => (!h.book.length || h.countyCatch === 'first') && h.reports.length < firstSurveys;
 export const starterRegion = (h) => [0, 1, 2, 4, 5, 6, 7, 3].find((area) => !h.reports.includes(area));
 export function localTag(h, area) {
   return [...h.tagged, ...h.book].some((id) => species[id].area === area);
@@ -113,6 +113,7 @@ export function research(h, id) {
 }
 
 export function requirement(h, run, id) {
+  if (run.haul.some((c) => c.county)) return 'Take the county specimen to camp';
   if (run?.partner?.species === id) return 'Swap partners at the Barn to replace';
   if (!h.book.length && run.haul.length) return 'Take your first catch to camp';
   if (learning(h)) return h.reports.length + '/' + firstSurveys + ' surveys · Open Log';

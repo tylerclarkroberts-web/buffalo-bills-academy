@@ -402,7 +402,7 @@ export default function Mines() {
     setPhase('valley');
   }, []);
   function travel() {
-    prepareExpedition(); // direct travel and reconnect
+    prepareExpedition(); // Resume at the saved position.
     leaveTunnel();
   }
   async function evacuate() {
@@ -421,7 +421,7 @@ export default function Mines() {
   }
   function descend() {
     prepareExpedition();
-    if (office.valley.visited) { setPhase('descent'); return; }
+    if (office.valley.visited) { leaveTunnel('cart'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
       'I bricked up Thirteen myself in ’94.',
       'Every Friday somebody slips a timecard through a crack in the mortar.',
@@ -741,9 +741,8 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   </>
                 ) : shaft13Open ? (
                   <>
-                    <button ref={lift} type="button" className="m-btn" disabled={starting} data-test="mine-shaft-13" onClick={onDescend}>[ CLOCK IN · THE EARLY SHIFT ]</button>
-                    {valley.shortcut && valley.eligible && <button className="m-link" disabled={starting} data-test="mine-valley-shortcut" onClick={onTravel}>DIRECT TO CAMP ►</button>}
-                    {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>No jars · Buy at General Store ►</button>}
+                    <button ref={lift} type="button" className="m-btn" disabled={starting || (valley.visited && !valley.eligible)} data-test="mine-shaft-13" onClick={onDescend}>{valley.visited ? '[ RIDE TO CAMP ► ]' : '[ CLOCK IN · THE EARLY SHIFT ]'}</button>
+                    {valley.eligible && p?.jars === 0 && <button type="button" className="m-link" onClick={() => navigate('/store')}>{valley.countyJar ? 'County jar included' : 'No jars'} · General Store ►</button>}
                     {!valley.eligible && <span className="m-early-reason">{valley.reason}</span>}
                   </>
                 ) : valley?.locked ? (
@@ -811,7 +810,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
               <h2>&gt; WHAT'S DOWN THERE</h2>
               <ul className="m-finds">
                 <li><b>THE '94 PROJECT.</b> The crew built something heavy at the bottom of the shaft in '94. Two weeks later, the company bricked the whole level shut.</li>
-                <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. Only his boot came back up. He still hasn't punched out.</li>
+                <li><b>THE INSPECTOR.</b> A county inspector went down to check the wiring. His signed report arrived three days before he left. He still hasn't punched out.</li>
                 <li><b>STRANGE BUGS.</b> Old-timers swear the things past the bend aren't in the regular Bugdex — and shouldn't still be walking around.</li>
                 <li><b>???</b> Clocks lose hours past the first bend. Payroll insists nothing is scratching behind the masonry.</li>
               </ul>

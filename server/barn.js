@@ -908,9 +908,10 @@ export class Barn {
     let at = now, farm = 0, replaced = 0, voidedTrade = false;
     const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
     let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
-    for (const { species, shiny, level, specimen } of uniqueHaul) {
+    for (const { species, shiny, level, specimen, county } of uniqueHaul) {
       if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
-      const old = this.replaceCandidate(playerId, species, changes);
+      // The one-time county specimen has its own signed-off place in the collection.
+      const old = county && species === 'arthropleura' ? null : this.replaceCandidate(playerId, species, changes);
       if (old && !old.blocked) {
         voidedTrade = this.removeReplacedBug(playerId, old, changes, now) || voidedTrade;
         replaced++;
