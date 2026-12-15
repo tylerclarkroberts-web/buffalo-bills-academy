@@ -142,11 +142,16 @@ function oneLens(c, x, y, r, glow) {
   c.ell(x, y, cr, cr, glow, false);
   c.ell(x - r * 0.28, y - r * 0.32, 0.5, 0.5, 'G', false);
 }
+// The same eye is replaced on the Barn portrait and the 3D companion.
+export function stageTwoLens(id) {
+  return { glow: lensHue(id), right: speciesHash(id) % 2 === 0 };
+}
+
 /** A left/right pair; when a species is in play, one of the two is a glowing lens and the other stays a bead. */
 function pairEyes(c, xL, y, r) {
   const right = 63 - xL;
   if (!SPECIES) { oneBead(c, xL, y, r); oneBead(c, right, y, r); return; }
-  const glow = lensHue(SPECIES), lensRight = speciesHash(SPECIES) % 2 === 0;
+  const { glow, right: lensRight } = stageTwoLens(SPECIES);
   if (lensRight) { oneBead(c, xL, y, r); oneLens(c, right, y, r, glow); }
   else { oneLens(c, xL, y, r, glow); oneBead(c, right, y, r); }
 }

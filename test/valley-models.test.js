@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { Vector3 } from 'three';
+import { STAGE_TWO_TOOL } from '../client/src/barn/stageTwoArt.js';
+import { flyingPet } from '../server/valley/flight.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ROSTER } from '../server/engine/creatures.js';
 import { varietyFor } from '../server/engine/variety.js';
@@ -72,6 +75,87 @@ test('Blender miner, wild encounters and evolved partners keep their pivots and 
     { species: 'pseudocreobotra', evo: 2 },
   ]) {
     checkRig(data.species, makeBug(data), makeBug(data, false, bugs));
+  }
+});
+
+test('every evolved Barn partner keeps its rig when the Blender parts arrive', async () => {
+  const { bugs } = await loadAssets();
+  for (const { id } of ROSTER) {
+    if (id === 'steeze') continue;
+    for (const evo of [1, 2]) {
+      const data = { species: id, evo, style: { variety: varietyFor('test', id) } };
+      const plain = makeBug(data), detailed = makeBug(data, false, bugs);
+      assert.equal(plain.airborne, flyingPet(data), id);
+      assert.ok(plain.mesh.geometry.attributes.position.count / 3 <= 6000, id);
+      if (evo === 1) assert.ok(plain.mesh.skeleton.getBoneByName('mining-' + STAGE_TWO_TOOL[id]), id);
+      checkRig(id + ' stage ' + (evo + 1), plain, detailed);
+    }
+  }
+});
+
+test('clean Stage II takes its species paint, wings and tool from the Barn, while a botch can keep its chassis', () => {
+  const species = 'pyrops';
+  const variety = { ...varietyFor('test', species), base: 'tracks', hue: 97 };
+  const normal = { species, evo: 1 };
+  const saved = { ...normal, style: { variety } };
+  const botch = { ...normal, style: { variety, botched: 'haywire' } };
+  const a = makeBug(normal), b = makeBug(saved), c = makeBug(botch);
+  assert.equal(flyingPet(saved), true);
+  assert.equal(flyingPet(botch), false);
+  assert.equal(c.airborne, false);
+  for (const key of ['position', 'color'])
+    assert.deepEqual(a.mesh.geometry.attributes[key].array, b.mesh.geometry.attributes[key].array);
+  assert.ok(!c.mesh.skeleton.getBoneByName('mining-lamp-pick'));
+  for (const fig of [a, b, c]) disposeTree(fig.mesh);
+});
+
+test('facial markings survive evolution on the head joint', () => {
+  for (const evo of [1, 2]) {
+    const data = { species: 'lamprima', evo };
+    const plain = makeBug(data);
+    const marked = makeBug({ ...data, specimen: { mark: 'Old scar' } });
+    const headVertices = ({ mesh }) => {
+      const index = mesh.skeleton.getBoneByName('head').userData.index;
+      const { skinIndex } = mesh.geometry.attributes;
+      let count = 0;
+      for (let i = 0; i < skinIndex.count; i++) if (skinIndex.getX(i) === index) count++;
+      return count;
+    };
+    const extra = marked.mesh.geometry.attributes.position.count - plain.mesh.geometry.attributes.position.count;
+    assert.ok(extra > 0);
+    assert.equal(headVertices(marked) - headVertices(plain), extra);
+    disposeTree(marked.mesh);
+    disposeTree(plain.mesh);
+  }
+});
+
+test('partners keep their accessories and planted stance in both stages, including a dragonfly landing', () => {
+  const v = new Vector3();
+  for (const species of ['lamprima', 'pyrops', 'meganeura', 'arthropleura', 'secondhand', 'pseudocreobotra']) {
+    for (const evo of [1, 2]) {
+      const data = { species, evo, hp: 60 };
+      const plain = makeBug(data);
+      const dressed = makeBug({ ...data, style: { bughat: { shape: 'party' }, bugacc: { shape: 'shades' } } });
+      assert.notDeepEqual(plain.mesh.geometry.attributes.position.array, dressed.mesh.geometry.attributes.position.array);
+      const { mesh } = dressed;
+      const pose = (t, extra = {}) => {
+        dressed.pose(t, 0.05, 0, { ...data, altitude: 0, ...extra }, true);
+        mesh.updateMatrixWorld(true);
+        mesh.skeleton.update();
+        return mesh.skeleton.boneMatrices.slice();
+      };
+      const rest = pose(0);
+      assert.deepEqual(pose(1), rest, 'reduced idle stays still');
+      let bottom = Infinity;
+      for (let i = 0; i < mesh.geometry.attributes.position.count; i++)
+        bottom = Math.min(bottom, mesh.getVertexPosition(i, v).y);
+      assert.ok(Math.abs(bottom) < 0.04, species + ' stance ' + bottom);
+      assert.notDeepEqual(pose(2, { guard: 1 }), rest);
+      assert.notDeepEqual(pose(3, { attack: 0.24 }), rest);
+      assert.notDeepEqual(pose(4, { hp: 0 }), rest);
+      disposeTree(mesh);
+      disposeTree(plain.mesh);
+    }
   }
 });
 

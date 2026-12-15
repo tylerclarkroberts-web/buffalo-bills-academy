@@ -16,7 +16,9 @@ const profiles = {
 export const flightProfile = (id) => profiles[id];
 const winged = new Set(['dragonfly', 'lacewing', 'moth', 'cicada', 'lanternfly', 'caddisfly', 'queen-ant']);
 export function flyingPet(b) {
-  if (b.evo === 1 && b.style?.variety?.base) return false;
+  // Clean Stage II has its own anatomy. Only a botched rebuild can
+  // actually be riding the stored variety chassis instead of its wings.
+  if ((b.evo || b.style?.evo) === 1 && (b.style?.botched || b.botched) && b.style?.variety?.base) return false;
   return (
     !!profiles[b.species] ||
     b.species === 'megachile' ||
