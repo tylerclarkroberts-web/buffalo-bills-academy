@@ -126,6 +126,10 @@ async function convertVoice(spec) {
 await mkdir(OUT_DIR, { recursive: true });
 
 for (const name of clipNames) {
+  if (!requested.length && ELHALO_FOLEY[name]?.source === 'cc0') {
+    console.log(`${name}.mp3 (CC0 recording, skipped)`);
+    continue;
+  }
   const fileUrl = new URL(`${name}.mp3`, OUT_DIR);
   if (!force && (await access(fileUrl).then(() => true, () => false))) {
     console.log(`${name}.mp3 (exists, skipped; pass --force to regenerate)`);

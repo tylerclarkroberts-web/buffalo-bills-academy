@@ -26,17 +26,12 @@ public-domain packs: one shot each, mono, trimmed, high-passed at 40 Hz, resampl
 
 Both packs are dedicated to the public domain. Credit is not required; it is given gladly.
 
-3. El Halo Foley & character voice clips (client/public/elhalo/foley/, optional via `npm run elhalo:sfx`):
+3. Retained sci-fi/fantastical foley & character voice clips (client/public/elhalo/foley/, optional via `npm run elhalo:sfx`):
    Generated with ElevenLabs Sound Effects & Text-to-Speech (mp3_44100_64). Procedural synths in audio.js
    remain the instant fallback while clips load or when offline.
 
-   rocketLaunch.mp3, boom.mp3, combine.mp3, energySlash.mp3, gravitySlam.mp3, mazoHit.mp3,
-   pinataBounce.mp3, stickyLatch.mp3, barrelKick.mp3, barrelBoom.mp3, salsaPour.mp3,
-   shieldDown.mp3, shieldRecharge.mp3, gunRack.mp3, shotgunPump.mp3, lloronaWail.mp3,
-   chupaShriek.mp3, nahualHowl.mp3, nahualGrowl.mp3, lechuzaScreech.mp3, mariachiNote.mp3,
-   padreBless.mp3, aguilaCry.mp3, donaThud.mp3, plazaBell.mp3, bufadoraGurgle.mp3,
-   bufadoraBlow.mp3, caballosStampede.mp3, waterSplash.mp3, truckHorn.mp3, engineRev.mp3,
-   roadkill.mp3, streetDogBark.mp3, eloteHorn.mp3, waterfallLoop.mp3, voiceTorta.mp3,
+   combine.mp3, energySlash.mp3, gravitySlam.mp3, mazoHit.mp3, pinataBounce.mp3, stickyLatch.mp3,
+   shieldDown.mp3, shieldRecharge.mp3, lloronaWail.mp3, chupaShriek.mp3, voiceTorta.mp3,
    voiceAhiVoy.mp3, voiceAguila.mp3, voiceSchnuttin.mp3, voiceDoble.mp3, voiceTriple.mp3,
    voiceTanda.mp3, voiceElote1.mp3, voiceElote2.mp3, voiceElote3.mp3
 
@@ -44,5 +39,82 @@ Both packs are dedicated to the public domain. Credit is not required; it is giv
    Generated with Google Lyria 3 (`lyria-3-clip-preview`) via the Gemini Interactions API.
 
    mazo.mp3, nightfall.mp3, gameover.mp3
+
+5. El Halo CC0 1.0 canyon ambience, weapons/handling, wildlife, vehicles & world foley
+   (client/public/elhalo/foley/, mastered offline via `scripts/elhalo-cc0-sfx.mjs`):
+   Creative Commons Zero (CC0 1.0), https://creativecommons.org/publicdomain/zero/1.0/
+
+   Clips:
+   rocketLaunch.mp3, boom.mp3, barrelKick.mp3, barrelBoom.mp3, salsaPour.mp3, gunRack.mp3,
+   shotgunPump.mp3, dryFire.mp3, weaponSwap.mp3, magOut.mp3, magIn.mp3, shellLoad.mp3,
+   tubeLoad.mp3, casingBrass0.mp3, casingBrass1.mp3, casingShell.mp3, meleeSwing0.mp3,
+   meleeSwing1.mp3, meleeHit.mp3, nahualHowl.mp3, nahualGrowl.mp3, lechuzaScreech.mp3,
+   mariachiNote.mp3, padreBless.mp3, aguilaCry.mp3, donaThud.mp3, plazaBell.mp3,
+   bufadoraGurgle.mp3, bufadoraBlow.mp3, caballosStampede.mp3, waterSplash.mp3, truckHorn.mp3,
+   engineRev.mp3, roadkill.mp3, streetDogBark.mp3, eloteHorn.mp3, potBreak0.mp3,
+   potBreak1.mp3, canyonStep0.mp3, canyonStep1.mp3, canyonStep2.mp3, creekStep0.mp3,
+   creekStep1.mp3, jumpLand.mp3, waterfallLoop.mp3, canyonWindLoop.mp3, canyonNightLoop.mp3
+
+   Freesound CC0 1.0 sources:
+   RealSquink         https://freesound.org/people/RealSquink/sounds/826443/
+   guanescape         https://freesound.org/people/guanescape/sounds/639299/
+   keweldog           https://freesound.org/people/keweldog/sounds/181801/
+   florianreichelt    https://freesound.org/people/florianreichelt/sounds/459981/
+   cyberthilop        https://freesound.org/people/cyberthilop/sounds/561325/
+   kyles              https://freesound.org/people/kyles/sounds/637416/
+   Rudmer_Rotteveel   https://freesound.org/people/Rudmer_Rotteveel/sounds/336011/
+   unfa               https://freesound.org/people/unfa/sounds/584171/
+   craigsmith         https://freesound.org/people/craigsmith/sounds/483287/
+   TheLittleCrow      https://freesound.org/people/TheLittleCrow/sounds/774245/
+   qubodup            https://freesound.org/people/qubodup/sounds/854476/
+   cwmcnutt           https://freesound.org/people/cwmcnutt/sounds/520146/
+   kevinkace          https://freesound.org/people/kevinkace/sounds/66772/
+   Kreastricon62      https://freesound.org/people/Kreastricon62/sounds/241601/
+   Sadiquecat         https://freesound.org/people/Sadiquecat/sounds/844507/
+   xenognosis         https://freesound.org/people/xenognosis/sounds/137262/
+   GameWithBepis      https://freesound.org/people/GameWithBepis/sounds/561471/
+   rammbostein        https://freesound.org/people/rammbostein/sounds/267895/
+   TotallyPhilip      https://freesound.org/people/TotallyPhilip/sounds/755495/
+   Siirxe             https://freesound.org/people/Siirxe/sounds/728613/
+   CoalescenceGames   https://freesound.org/people/CoalescenceGames/sounds/812532/
+   areniporgen        https://freesound.org/people/areniporgen/sounds/711555/
+   qubodup            https://freesound.org/people/qubodup/sounds/842748/
+   SpliceSound        https://freesound.org/people/SpliceSound/sounds/218319/
+   Hano_van_Dalen     https://freesound.org/people/Hano_van_Dalen/sounds/767308/
+   A_Kuha             https://freesound.org/people/A_Kuha/sounds/676412/
+   NicJonesAudio      https://freesound.org/people/NicJonesAudio/sounds/347603/
+   Danwardvs          https://freesound.org/people/Danwardvs/sounds/205126/
+   Metrolynn          https://freesound.org/people/Metrolynn/sounds/620929/
+   Nox_Sound          https://freesound.org/people/Nox_Sound/sounds/554367/
+   231372             https://freesound.org/people/231372/sounds/708904/
+   MVMTech            https://freesound.org/people/MVMTech/sounds/569356/
+   patchytherat       https://freesound.org/people/patchytherat/sounds/534263/
+   3863               https://freesound.org/people/3863/sounds/235363/
+   Henaway            https://freesound.org/people/Henaway/sounds/127980/
+   overmedium         https://freesound.org/people/overmedium/sounds/651534/
+   LPA134             https://freesound.org/people/LPA134/sounds/329516/
+   kwahmah_02         https://freesound.org/people/kwahmah_02/sounds/277058/
+   wateenfotos        https://freesound.org/people/wateenfotos/sounds/749351/
+   Breviceps          https://freesound.org/people/Breviceps/sounds/468441/
+   GiordanoFabricio   https://freesound.org/people/GiordanoFabricio/sounds/574316/
+   InMotionAudio      https://freesound.org/people/InMotionAudio/sounds/718503/
+   vacuumfan7072      https://freesound.org/people/vacuumfan7072/sounds/505708/
+   straget            https://freesound.org/people/straget/sounds/412308/
+   drdock             https://freesound.org/people/drdock/sounds/583256/
+   craigsmith         https://freesound.org/people/craigsmith/sounds/437968/
+   framixo            https://freesound.org/people/framixo/sounds/463381/
+   Cinetony           https://freesound.org/people/Cinetony/sounds/558214/
+   Sacha.Julien       https://freesound.org/people/Sacha.Julien/sounds/753896/
+   DaniloSFX          https://freesound.org/people/DaniloSFX/sounds/672732/
+   DeqstersLab        https://freesound.org/people/DeqstersLab/sounds/734900/
+   leonelmail         https://freesound.org/people/leonelmail/sounds/504626/
+   KrystianPawlowski  https://freesound.org/people/KrystianPawlowski/sounds/584891/
+   martian            https://freesound.org/people/martian/sounds/19290/
+   steveuk87          https://freesound.org/people/steveuk87/sounds/490769/
+   Vassilis02         https://freesound.org/people/Vassilis02/sounds/553948/
+   KhalDrogo12        https://freesound.org/people/KhalDrogo12/sounds/636486/
+   kr-sound           https://freesound.org/people/kr-sound/sounds/545511/
+   Nox_Sound          https://freesound.org/people/Nox_Sound/sounds/530589/
+   ChristopherJngs    https://freesound.org/people/ChristopherJngs/sounds/861369/
 
 Remaining short UI ticks, hitmarkers and shield alarm pulses are synthesised live in audio.js.

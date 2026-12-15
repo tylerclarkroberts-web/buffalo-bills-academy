@@ -93,8 +93,8 @@ function mockWebAudio() {
 
 test('El Halo foley & voice clips: every entry is present in client/public, compact, and credited', () => {
   assert.equal(FOLEY_URL, '/elhalo/foley/');
-  assert.equal(FOLEY_CLIPS.length, 45);
-  assert.equal(Object.keys(ELHALO_FOLEY).length, 35);
+  assert.equal(FOLEY_CLIPS.length, 67);
+  assert.equal(Object.keys(ELHALO_FOLEY).length, 57);
   assert.equal(Object.keys(ELHALO_VOICES).length, 10);
 
   const dir = path.join(ROOT, 'client/public/elhalo/foley');
@@ -106,10 +106,10 @@ test('El Halo foley & voice clips: every entry is present in client/public, comp
   for (const name of FOLEY_CLIPS) {
     const size = fs.statSync(path.join(dir, `${name}.mp3`)).size;
     total += size;
-    assert.ok(size > 1000 && size < 120_000, `${name}.mp3 size is sensible (${size} B)`);
+    assert.ok(size > 1000 && size < 300_000, `${name}.mp3 size is sensible (${size} B)`);
     assert.match(credits, new RegExp(`\\b${name}\\.mp3\\b`), `${name}.mp3 is credited`);
   }
-  assert.ok(total < 1_000_000, `foley bank stays under 1 MB (${total} B)`);
+  assert.ok(total < 3_000_000, `foley bank stays under 3 MB (${total} B)`);
 });
 
 test('El Halo Lyria tracks: every cue is present in client/public, non-empty, and credited', () => {
@@ -197,14 +197,56 @@ test('El Halo audio falls back to synths before decode, then switches seamlessly
     assert.ok(mazoVoice && mazoVoice.loop === true);
     audio.mazoStop();
 
-    // Spatial creek loop starts only when nearby and pans smoothly
+    // Spatial creek & ambience loops start without onset trim and pan/fade cleanly
     mock.started.length = 0;
     audio.setCreek(0, -0.5);
     assert.equal(mock.started.length, 0);
     audio.setCreek(0.14, -0.4);
     const creekVoice = mock.started.find((s) => s.buf?.bytes && Buffer.from(s.buf.bytes).toString().endsWith('/elhalo/foley/waterfallLoop.mp3'));
-    assert.ok(creekVoice && creekVoice.loop === true);
+    assert.ok(creekVoice && creekVoice.loop === true && creekVoice.args.length === 1);
     assert.ok(mock.panners.some((p) => Math.abs(p.pan.value + 0.4) < 0.01));
+
+    mock.started.length = 0;
+    audio.setAmbience({ night: 0, combat: 0, indoors: 0 });
+    assert.ok(mock.started.some((s) => s.loop === true && s.args.length === 1 && Buffer.from(s.buf.bytes).toString().endsWith('/elhalo/foley/canyonWindLoop.mp3')));
+    audio.setAmbience({ night: 1, combat: 0, indoors: 0 });
+    assert.ok(mock.started.some((s) => s.loop === true && s.args.length === 1 && Buffer.from(s.buf.bytes).toString().endsWith('/elhalo/foley/canyonNightLoop.mp3')));
+
+    // 3D stereo panning + CC0 gun handling, casings, movement, and olla break clips
+    mock.started.length = 0;
+    mock.oscStarted.length = 0;
+    mock.panners.length = 0;
+    await audio.loadExtra();
+    audio.gun('rifle', 0.6, 0.4, 0, -0.65);
+    audio.boom(0.55, 0.8, 0.2);
+    audio.wail(-0.7, 0.75);
+    audio.potBreak(0.45, 0.9);
+    audio.bark(-0.5, 0.8);
+    for (const expectedPan of [-0.65, 0.55, -0.7, 0.45, -0.5]) {
+      assert.ok(mock.panners.some((p) => Math.abs(p.pan.value - expectedPan) < 0.01), `panned ${expectedPan}`);
+    }
+
+    mock.started.length = 0;
+    mock.oscStarted.length = 0;
+    audio.empty();
+    audio.swap();
+    audio.mech('magout');
+    audio.mech('magin');
+    audio.mech('shell');
+    audio.mech('tubein');
+    audio.casing('brass', 0);
+    audio.casing('shell', 0);
+    audio.footstep(false, 0.9);
+    audio.footstep(true, 0.9);
+    audio.land(0.8, true);
+    audio.potBreak(0.45, 0.9);
+    const urls = playedNames();
+    for (const clip of ['dryFire', 'weaponSwap', 'magOut', 'magIn', 'shellLoad', 'tubeLoad', 'casingShell', 'canyonStep0', 'creekStep0', 'jumpLand']) {
+      assert.ok(urls.some((u) => u.endsWith(`/elhalo/foley/${clip}.mp3`)), `${clip}.mp3 played`);
+    }
+    assert.ok(urls.some((u) => /\/elhalo\/foley\/casingBrass[01]\.mp3$/.test(u)));
+    assert.ok(urls.some((u) => /\/elhalo\/foley\/potBreak[01]\.mp3$/.test(u)));
+    assert.equal(mock.oscStarted.length, 0, 'CC0 clips suppress redundant procedural oscillator layers');
 
     audio.close();
     assert.equal(mock.isClosed(), true);
