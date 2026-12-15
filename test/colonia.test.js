@@ -14,6 +14,7 @@ import { BY_ID } from '../server/engine/creatures.js';
 import { playTurn } from '../server/colonia/ai.js';
 import { CLIMATE_3D, CAP_NAMES, MOUND_STYLE, TOWN_NAMES, addBuildingMeshParts, buildBoardMeshes, buildChunkMeshes, buildCityGroup, buildCloudPuff, chunkSignature, cityName, markerTransform, mountainHeight, paint, unitStandTransform } from '../client/src/colonia/meshes3d.js';
 import { TRIBE_LOOK, buildUnitGroup, garrisonScale, speciesOfUnit, unitThumbUrl } from '../client/src/colonia/units3d.js';
+import { COLONIA_MESHES } from '../client/src/colonia/coloniaMeshesData.js';
 import {
   combatModifiers, describeBuildCard, describeGatherCard, describeHudStat,
   describePickChoice, describeRoadCard, describeTechNode, describeTileHover, describeUnitCard,
@@ -1151,6 +1152,20 @@ test('3D non-clipping, bounds, rock building grounding, and license attribution'
     assert.ok(mk.oy >= minMkY, `marker for ${bKey} clears rooftop (${mk.oy.toFixed(3)} >= ${minMkY.toFixed(3)})`);
     geo.dispose();
   }
+});
+
+test('baked models: every original model names its colour slices and every mesh carries Blender occlusion', () => {
+  // The only third-party models left in the bake (scripts/colonia-models.mjs); everything else is original
+  const thirdParty = new Set(['bug_ant', 'bug_queen', 'bug_stag', 'bug_mantis', 'bug_larva', 'bug_moth', 'bug_lacewing', 'bug_skater', 'bug_snail', 'char_steeze', 'golf_club', 'mound_termite', 'mound_beehive', 'prop_mushroom_clust', 'prop_crystal_col', 'bldg_headframe', 'bldg_mill']);
+  const ids = Object.keys(COLONIA_MESHES);
+  assert.ok(ids.length >= 140, `the bake holds the full model set (got ${ids.length})`);
+  for (const id of ids) {
+    const m = COLONIA_MESHES[id];
+    assert.ok(m.m.length >= 1 && m.m.length <= 12, `${id} has 1-12 colour slices (got ${m.m.length})`);
+    if (!thirdParty.has(id)) assert.equal(m.r?.length, m.m.length, `${id} names every colour slice`);
+    assert.ok(typeof m.a === 'string' && m.a.length > 0, `${id} carries baked occlusion`);
+  }
+  for (const id of thirdParty) assert.ok(COLONIA_MESHES[id], `${id} is still baked`);
 });
 
 test('six Polytopia map sizes, six map types, dist<=2 resources, water collectibles, and ruin rules', () => {

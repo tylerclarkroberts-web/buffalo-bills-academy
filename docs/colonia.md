@@ -90,4 +90,5 @@ A fight is worked out before the blow lands, so the board can show the damage bo
 - `server/colonia/ai.js`: the CPU. It plays through the same `apply` a player does, chains Reaper kills, heals garrisoned or wounded bugs, builds docks, and lays trails toward its capital.
 - `server/colonia/index.js`: tables, seats, clocks, routes, `/seen`, pruning, Barn partner XP and the win prize.
 - `client/src/colonia/`: `meshes3d.js` and `units3d.js` build chunked low-poly Three.js terrain and bug figurines, `board.js` runs the orthographic 3D stage and animations, `ColoniaPage.jsx` is the lobby, HUD, and radial Tech Tree, and `ColoniaCard.jsx` is the Games card.
+- `client/src/colonia/coloniaMeshesData.js` is generated: `scripts/colonia-models.mjs` bakes the Blender-built `.glb` models in `client/src/colonia/assets/` (made by the `scripts/colonia*.py` scripts beside it) and the few third-party models credited in `client/public/credits/Colonia-Models-LICENSE.txt` into it, and rewrites that credits file. Re-bake after changing a model.
 - `test/colonia.test.js` covers the rules, the CPU and the HTTP service.
