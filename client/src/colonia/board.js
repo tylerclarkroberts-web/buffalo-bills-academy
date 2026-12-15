@@ -897,11 +897,11 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
 
       const pt = projectToScreen(wx, oy + hop + entry.top * k + 0.03, wz);
       if (pt.inView) {
-        // the badge sits just inside whichever corner of the bug's tile is furthest right on screen
-        const cy = oy + hop + entry.top * k * 0.75, tx = ux - half, tz = uy - half;
+        // the badge sits off the bug's head, toward whichever corner of its tile is furthest right on screen
+        const cy = oy + hop + entry.top * k * 0.85, tx = wx, tz = wz;
         let corner = null;
         for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-          const c = projectToScreen(tx + sx * 0.36, cy, tz + sz * 0.36);
+          const c = projectToScreen(tx + sx * 0.15, cy, tz + sz * 0.15);
           if (!corner || c.x > corner.x) corner = c;
         }
         const mHp = maxHp(u);
@@ -921,7 +921,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           y: pt.y,
           bx: corner.x - pt.x,
           by: corner.y - pt.y,
-          bs: Math.round(Math.max(28, Math.min(56, (corner.x - pt.x) * 0.95))), // badge grows with zoom
+          bs: Math.round(Math.max(26, Math.min(46, (corner.x - pt.x) * 1.5))), // badge grows with zoom
           hot,
           aimed,
         });

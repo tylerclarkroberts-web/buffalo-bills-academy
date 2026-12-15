@@ -34,8 +34,8 @@ export function Crest({ type, color = '#64748b', ready = false }) {
   const ink = inkFor(color);
   return (
     <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
-      <circle cx="18" cy="18" r="16" fill={color} fillOpacity={ready ? 0.92 : 0.6} stroke="#fff" strokeOpacity={ready ? 1 : 0.45} strokeWidth={ready ? 2.6 : 1.6} />
-      <g transform="translate(9 9) scale(0.75)" fill={ink} color={ink} opacity={ready ? 1 : 0.85}>
+      <circle cx="18" cy="18" r="16" fill={color} fillOpacity={ready ? 0.55 : 0.35} stroke="#fff" strokeOpacity={ready ? 0.9 : 0.35} strokeWidth={ready ? 2.6 : 1.6} />
+      <g transform="translate(9 9) scale(0.75)" fill={ink} color={ink} opacity={ready ? 0.95 : 0.7}>
         <Glyph bg={color} />
       </g>
     </svg>
