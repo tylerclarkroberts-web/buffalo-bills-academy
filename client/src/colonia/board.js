@@ -8,7 +8,7 @@ import {
   buildBasePedestal, buildChunkMeshes, buildCityGroup, buildTileFrameGeometry,
   chunkSignature, cityName, citySignature, hash2, markerTransform, playerColor, tileFrameY, unitStandTransform,
 } from './meshes3d.js';
-import { buildUnitGroup } from './units3d.js';
+import { buildUnitGroup, garrisonScale } from './units3d.js';
 
 export { COLORS, playerColor };
 
@@ -59,13 +59,17 @@ function eventDur(e) {
   return 340;
 }
 
-export function makeTimeline(events) {
+// A rival's go plays slower, with a beat before each action for the camera to get there first.
+const RIVAL_PACE = 2, RIVAL_LEAD = 450;
+
+export function makeTimeline(events, slow = () => false) {
   let at = 0;
   const slots = (events || [])
     .filter((e) => !QUIET.has(e.k))
     .map((e) => {
-      const s = { e, at, dur: eventDur(e) };
-      at += s.dur;
+      const lead = slow(e) ? RIVAL_LEAD : 0;
+      const s = { e, at: at + lead, lead, dur: eventDur(e) * (lead ? RIVAL_PACE : 1) };
+      at += lead + s.dur;
       return s;
     });
   return { slots, end: at };
@@ -748,7 +752,6 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const uColor = playerColor(game, u.owner, seats);
       const uAlt = !!(game.players[u.owner]?.altColor || seats[u.owner]?.altColor);
       const sig = `${u.type}|${ownerTribe}|${u.owner}|${uColor}|${uAlt ? 1 : 0}|${u.vet ? 1 : 0}|${u.raft ? 1 : 0}|${isRammer ? 1 : 0}|${isWarship ? 1 : 0}|${styleTag}`;
-      const isReady = myTurn && u.owner === me && readyIds.has(u.id);
 
       let entry = unitMap.get(u.id);
       if (!entry || entry.sig !== sig) {
@@ -768,16 +771,15 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           rammer: isRammer,
           warship: isWarship,
           hero: uHero,
-          spent: !isReady,
           solidMat: stageMats.solid,
         });
         grp.userData = { unitId: u.id, tx: u.x, ty: u.y };
         unitGroup.add(grp);
-        const glow = grp.getObjectByName('ready-glow') || null;
-        entry = { sig, group: grp, glow, fadeMat: null };
+        const geo = grp.children[0]?.geometry;
+        if (geo && !geo.boundingBox) geo.computeBoundingBox();
+        entry = { sig, group: grp, fadeMat: null, top: geo?.boundingBox?.max.y ?? 0.45, gs: geo ? garrisonScale(geo) : 1 };
         unitMap.set(u.id, entry);
       }
-      if (entry.glow) entry.glow.visible = isReady;
     }
 
     for (const [id, entry] of unitMap) {
@@ -885,14 +887,23 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
       const wx = ux - half + ox;
       const wz = uy - half + oz;
       entry.group.position.set(wx, oy + hop, wz);
+      const k = mound ? entry.gs : 1;
+      entry.group.scale.setScalar(k);
       if (mv?.yaw !== undefined) entry.group.rotation.y = mv.yaw;
       else if (u.dir) entry.group.rotation.y = u.dir > 0 ? 0.3 : -0.3;
       entry.group.userData.tx = Math.round(ux);
       entry.group.userData.ty = Math.round(uy);
       setGroupAlpha(entry, mv?.alpha ?? (u.cloaked && u.owner === me ? 0.68 : 1));
 
-      const pt = projectToScreen(wx, oy + hop + (u.type === 'giant' ? 0.92 : 0.68), wz);
+      const pt = projectToScreen(wx, oy + hop + entry.top * k + 0.03, wz);
       if (pt.inView) {
+        // the badge sits off the bug's head, toward whichever corner of its tile is furthest right on screen
+        const cy = oy + hop + entry.top * k * 0.85, tx = wx, tz = wz;
+        let corner = null;
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const c = projectToScreen(tx + sx * 0.15, cy, tz + sz * 0.15);
+          if (!corner || c.x > corner.x) corner = c;
+        }
         const mHp = maxHp(u);
         const hot = hits.some((h) => h.x === u.x && h.y === u.y);
         const aimed = !!(aim && aim.x === u.x && aim.y === u.y);
@@ -904,9 +915,13 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
           hp: u.hp,
           maxHp: mHp,
           hurt: u.hp < mHp,
+          ready: !anim && myTurn && u.owner === me && readyIds.has(u.id),
           vet: !!u.vet,
           x: pt.x,
           y: pt.y,
+          bx: corner.x - pt.x,
+          by: corner.y - pt.y,
+          bs: Math.round(Math.max(26, Math.min(46, (corner.x - pt.x) * 1.5))), // badge grows with zoom
           hot,
           aimed,
         });
@@ -923,7 +938,7 @@ export function createBoardStage(hostEl, { onTap, onHover, onCancelSelect, onPro
         const tribe = game.players[g.owner]?.tribe || 'ants';
         const gCol = playerColor(game, g.owner, seats);
         const gAlt = !!(game.players[g.owner]?.altColor || seats[g.owner]?.altColor);
-        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, color: gCol, altColor: gAlt, spent: true, solidMat: stageMats.solid });
+        const grp = buildUnitGroup({ type: g.type, tribe, owner: g.owner, color: gCol, altColor: gAlt, solidMat: stageMats.solid });
         ghostGroup.add(grp);
         entry = { group: grp, fadeMat: null };
         ghostMap.set(g.id, entry);
