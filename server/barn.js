@@ -991,9 +991,11 @@ export class Barn {
     let at = now, farm = 0, replaced = 0, voidedTrade = false;
     const used = new Set([...this.bugs(playerId), ...this.farmBugs(playerId)].flatMap(b => [idOf(b), b.bornAt]));
     let changes = { names: { ...this.doc.names }, count: { ...this.doc.count } };
-    for (const { species, shiny, level, specimen } of haul) {
+    for (const { species, shiny, level, specimen, county } of haul) {
       if (!isValleySpecies(species)) throw new GameError('Unknown valley specimen.', 409);
-      const old = this.replaceCandidate(playerId, species, changes, { farmCapOnly: true });
+      // The one-time county specimen has its own signed-off place in the collection.
+      const isCounty = Boolean(county && species === 'arthropleura');
+      const old = isCounty ? null : this.replaceCandidate(playerId, species, changes, { farmCapOnly: true });
       if (old && !old.blocked) {
         voidedTrade = this.removeReplacedBug(playerId, old, changes, now) || voidedTrade;
         replaced++;
@@ -1004,7 +1006,7 @@ export class Barn {
         caughtAt: now, caughtXp: baseXp, valley: true, ...(specimen ? { specimen } : {}), eggAt: at, bornAt: at, fedAt: now, dayXpAt: now, cool: {}, combatVersion: 1,
         stats: Object.fromEntries(STATS.map(k => [k, { v:60, at:now }])), variety: varietyFor(at,species),
         xp: baseXp, cap: STAGE_CAPS[0], ...(shiny ? { shiny:true } : {}) };
-      const placed = this.placement(playerId, pen, changes, { routeDuplicates: true });
+      const placed = this.placement(playerId, pen, changes, { routeDuplicates: !isCounty });
       changes = placed.changes;
       if (placed.where === 'farm') farm++;
       dex[species] ||= now;

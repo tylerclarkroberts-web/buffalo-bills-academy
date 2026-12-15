@@ -101,7 +101,7 @@ export default function Shaft13({ valley, audio, score, sound, toggleSound, onEx
     if (started.current != null) return;
     audio.chunk();
     score.cue('punch');
-    if (still || valley.visited) { onTravel(); return; }
+    if (still) { onTravel(); return; }
     started.current = performance.now();
     setFilm(true);
   }

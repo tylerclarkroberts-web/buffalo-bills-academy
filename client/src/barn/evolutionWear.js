@@ -263,11 +263,12 @@ const OUTFITS = {
       o.line(x0, 21.6, x1, 31.4, 'Y', 2.4);
       for (const t of [0.2, 0.5, 0.8]) o.put(Math.round(x0 + (x1 - x0) * t), Math.round(21.6 + 9.8 * t), 'K');
     },
-    prop(o, x, d) { // the county inspector's half-eaten boot
+    prop(o, x, d) { // the inspector’s red-bound field book
       const s = x + 1.6 * d;
-      o.poly([[s - 2.6, 44], [s + 2.4, 46], [s + 2.2, 54], [s - 4.2, 54], [s - 4.2, 51], [s - 2.4, 50]], 'Q');
-      o.line(s - 4.2, 54.4, s + 2.4, 54.4, 'K', 1.4);
-      o.put(s - 1, 47, 'J'); o.put(s - 1, 49, 'J');
+      o.poly([[s - 3, 44], [s + 3, 45], [s + 3, 54], [s - 3, 53]], 'R');
+      o.line(s - 2, 45, s - 2, 52, 'Q');
+      o.line(s, 47, s + 2, 47, 'Y');
+      o.line(s - 2, 52, s + 2, 53, 'P');
     },
   },
   paleo: {

@@ -18,7 +18,6 @@ import { validCollection, validSpecimen } from './expedition.js';
 import { Gate } from './access.js';
 import { World, newWorld } from './world.js';
 
-const WEEK = 7 * 86400000;
 function validSave(doc) {
   const record = (o) => o && typeof o === 'object' && !Array.isArray(o);
   const known = (id) => typeof id === 'string' && Object.hasOwn(species, id);
@@ -60,7 +59,12 @@ function validSave(doc) {
       (p.samples == null || areas(p.samples)) &&
       (p.dressing == null || typeof p.dressing === 'boolean') &&
       (p.acid == null || (cargo(p.acid) && !p.safe && !doc.profiles[id].acid)) &&
-      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species) && validSpecimen(c.specimen))
+      (!p.guardian || (record(p.guardian) && p.guardian.id === 'county-' + id &&
+        p.guardian.species === 'arthropleura' && p.guardian.county === true && doc.profiles[id].notebook &&
+        !doc.profiles[id].countyCatch && [p.guardian.x, p.guardian.z, p.guardian.hp].every(Number.isFinite))) &&
+      Array.isArray(p.haul) && p.haul.every((c) => record(c) && known(c.species) && validSpecimen(c.specimen) &&
+        (c.county === undefined || (c.county === true && c.species === 'arthropleura' &&
+          doc.profiles[id].notebook && !doc.profiles[id].countyCatch && !p.guardian && p.haul.length === 1)))
     )
   );
 }
@@ -228,7 +232,7 @@ export class Expedition {
     return {
       open: this.open,
       visited,
-      shortcut: this.gate.public && visited && this.service.now() >= d.opened + WEEK,
+      countyJar: !d.profiles[id]?.countyCatch,
       resume: !!d.runs[id],
       rescue: d.rescues[id] || null,
       eligible: !reason,

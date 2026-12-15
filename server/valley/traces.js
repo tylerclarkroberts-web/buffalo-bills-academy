@@ -7,7 +7,7 @@ export const traces = [
     -102,
     52,
     'Giant footprints',
-    'A bare foot in the mud. Forty feet long. Beside it, a left boot print. Size nine.',
+    'A bare foot in the mud. Forty feet long. In the heel, a county survey stake.',
     'Low',
   ],
   [140, 88, 'Split carapace', 'Inside the empty shell, the Inspector hears a lunch whistle. He whistles back.', 'High'],
@@ -30,7 +30,7 @@ export const traces = [
     -494,
     -425,
     'Salt cast',
-    'A salt impression of the missing right boot. The tide washes it away. The next wave puts it back.',
+    'The Inspector’s signature in salt. The tide washes it away. The next wave puts it back.',
   ],
   [538, -340, 'Amber seam', 'A single bubble holds the original crew’s last breath. There are two voices in it.'],
 ].map(([x, z, name, line, pitch], area) => ({ kind: 'trace', id: 'trace-' + area, x, z, area, name, line, pitch }));

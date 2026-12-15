@@ -1,3 +1,4 @@
+import { travelFraction, turnRate } from './motion.js';
 import * as T from 'three';
 import { height, blocked, waterLevel, surface } from '../../../server/valley/land.js';
 import { species } from '../../../server/valley/catalog.js';
@@ -14,6 +15,8 @@ import { animalHide } from './animalHide.js';
 import { renderBudget } from './renderBudget.js';
 import { makeLandscape } from './landscape.js';
 import { foliageAtlas } from './foliageAtlas.js';
+import { makeDescent } from '../mines/descentScene.js';
+import { inspector, burrow } from '../../../server/valley/mystery.js';
 import { makeArrival } from './arrival.js';
 import { drawRescue, feedingPose } from './rescue.js';
 import { makeVisitors } from './dinosaurs.js';
@@ -272,7 +275,7 @@ export function createScene(canvas) {
   beacon.position.set(0, 4, 15.36);
   scene.add(glow, beacon);
   const visitDen = makeVisitorDen(scene, beacon, glow);
-  const bootPin = new T.Mesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xffd137, fog: false }));
+  const guidePin = new T.Mesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 0xffd137, fog: false }));
   const beam = new T.Mesh(
     new T.CylinderGeometry(0.39, 0.08, 1, 7),
     new T.MeshBasicMaterial({
@@ -283,7 +286,7 @@ export function createScene(canvas) {
       depthWrite: false,
     })
   );
-  scene.add(bootPin, beam);
+  scene.add(guidePin, beam);
   const shadow = new T.InstancedMesh(
     new T.CircleGeometry(1, 16).rotateX(-PI / 2),
     new T.MeshBasicMaterial({
@@ -311,8 +314,9 @@ export function createScene(canvas) {
   const transform = new T.Object3D(),
     minerPoint = new V();
   const drawDinosaurs = makeVisitors(scene, shadow, minerPoint);
-  let arrival;
-  let combatView = 0,
+  let arrival, descent;
+  let inspection = 0,
+    combatView = 0,
     flightView = 0,
     eyeLevel = null,
     sprintView = 0;
@@ -374,7 +378,7 @@ export function createScene(canvas) {
       p.species,
       p.evo,
       p.shiny,
-      p.boot,
+      p.county,
       p.style?.botched,
       p.style?.variety?.seed,
       p.style?.bugskin?.id,
@@ -384,8 +388,8 @@ export function createScene(canvas) {
       p.style?.defense?.shape,
       p.specimen?.scale,
       p.specimen?.mark,
-      p.specimen?.code,
-      p.specimen?.tint,
+      !p.county && p.specimen?.code,
+      !p.county && p.specimen?.tint,
     ].join('/');
     let a = actors.get(p.id);
     const miner = kind === 'miner';
@@ -445,7 +449,9 @@ export function createScene(canvas) {
         }
       }
     }
-    const amount = a.left > dt ? dt / a.left : 1;
+    const amount = miner || kind === 'display'
+      ? a.left > dt ? dt / a.left : 1
+      : travelFraction(a, sampled, dt, distance(point, p) > 6);
     a.left -= dt;
     const dx = (a.x - point.x) * amount,
       dz = (a.z - point.z) * amount;
@@ -463,7 +469,8 @@ export function createScene(canvas) {
     else if (kind === 'display') point.y = surface + 0.17;
     else point.y = a.airborne ? surface : max(level - (a.swimmer ? 0.35 : 0.23), bed);
     const altitude = a.y != null ? point.y - surface : 0;
-    a.mesh.rotation.y += angle(PI - (heading || 0) - a.mesh.rotation.y) * (1 - exp(-dt * (miner ? 14 : 9)));
+    const rotation = angle(PI - (heading || 0) - a.mesh.rotation.y) * (1 - exp(-dt * (miner ? 14 : 9)));
+    a.mesh.rotation.y += rotation;
     const direction = a.mesh.rotation.y;
     const rise =
       height(point.x + 0.33 * sin(direction), point.z + 0.33 * cos(direction)) -
@@ -480,11 +487,12 @@ export function createScene(canvas) {
     a.frame = frame;
     a.mesh.scale.setScalar(a.size);
     if (miner) a.pose(time, dt, a.velocity, p, reduced, slope, depth);
-    else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined);
+    else a.pose(time, dt, carrier ? 0 : a.velocity, p, reduced, a.y != null ? altitude : undefined,
+      turnRate(a, rotation, dt), p.county && !p.owner ? min(1, max(0, (distance(observer, p) - 3) / 10)) : 0);
     const wet = !carrier && !a.airborne && !p.dive && depth > 0.045;
     if (wet && !reduced && (!a.wet || (a.velocity > 1 && a.nextSplash < time))) {
       ripple(point);
-      a.nextSplash = time + (miner ? 0.32 : 0.57);
+      a.nextSplash = time + (miner ? p.running ? 0.18 : 0.32 : 0.57);
     }
     a.wet = wet;
     if (carrier) {
@@ -555,6 +563,15 @@ export function createScene(canvas) {
     fit(view.quality || 'auto', dt);
     const { yaw = 0, pitch = 0.35, distance: radius = 9, reduced, preview } = view;
     const film = view.film;
+    if (film?.shot === 'tunnel') {
+      descent ??= makeDescent(canvas, false, renderer);
+      descent.draw(film.distance, 0, 0, film.t, min(1, max(0, (film.distance - 75) / 36)));
+      return;
+    }
+    if (descent) {
+      descent.dispose();
+      descent = null;
+    }
     const death = view.death;
     const meal = death && ['rex', 'spino', 'raptor'].includes(death.cause) ? feedingPose(death) : null;
     const target = !film && (view.target || s.target || s.hunt);
@@ -603,10 +620,29 @@ export function createScene(canvas) {
         if (glow.intensity) marks.ring(glow.position.x, glow.position.z, 1.42, 0.072, 0x72fff3);
       } else if (p.partner.hp > 0) targets.get(p.partner.id).owner = p.id;
     }
-    bootPin.visible = beam.visible = false;
+    guidePin.visible = beam.visible = false;
+    if (!s.home.notebook && distance(me, burrow) < 74) {
+      // The sentry is scenery until the miner searches the body.
+      const id = 'county-' + me.id;
+      actor({
+        ...burrow, id, species: 'arthropleura', county: true, shiny: false, behavior: 'alert',
+        yaw: atan2(me.x - burrow.x, burrow.z - me.z), specimen: { scale: 140, mark: 'Ember rings' },
+      }, 'wild', dt, reduced, false);
+      targets.delete(id);
+    }
+    const lead = s.guide;
+    if ((lead?.id === inspector.id || lead?.label === 'Arthropleura') && distance(me, lead) > 10) {
+      const r = max(0.32, distance(lead, me) * 0.011), top = 1.4 + r * 6.9;
+      guidePin.visible = beam.visible = true;
+      guidePin.position.set(lead.x, floor(lead.x, lead.z) + top + (reduced ? 0 : 0.14 * sin(time * 2)), lead.z);
+      guidePin.rotation.y = reduced ? 0 : time;
+      guidePin.scale.set(r, r * 1.58, r);
+      beam.position.set(lead.x, floor(lead.x, lead.z) + top / 2, lead.z);
+      beam.scale.y = top;
+    }
     encounters.begin(s, actors, time, reduced);
     for (const raw of s.wilds) {
-      if (distance(me, raw) > (low ? 72 : 101) && !raw.boot && raw.id !== target) continue;
+      if (distance(me, raw) > (low ? 72 : 101) && !raw.county && raw.id !== target) continue;
       const trap = death?.attacker === raw.id && raw.species === 'megamonodontium';
       const w = trap
         ? { ...raw, owner: null, aim: null, behavior: death.t < 0.92 ? 'alert' : 'buried', attack: 0.42, interaction: undefined }
@@ -616,18 +652,6 @@ export function createScene(canvas) {
       if (!hideVisitors && distance(me, w) < 43) {
         if (w.interaction) meals.draw(w, a, sea, reduced);
         else meals.warning(w, a, sea, s.time + sinceSample, dt, reduced);
-      }
-      if (w.boot && !s.home?.book?.length && !s.haul?.length && distance(w, me) > 11) {
-        const r = max(0.32, distance(w, me) * 0.011),
-          top = a.height + 1 + r * 6.9;
-        bootPin.visible = beam.visible = true;
-        bootPin.position.copy(a.mesh.position);
-        bootPin.position.y += top + (reduced ? 0 : 0.14 * sin(time * 2));
-        bootPin.rotation.y = reduced ? 0 : time;
-        bootPin.scale.set(r, r * 1.58, r);
-        beam.position.copy(a.mesh.position);
-        beam.position.y += top / 2;
-        beam.scale.y = top;
       }
       encounters.draw(w, a, me, time, dt, reduced, warnColors[species[w.species]?.pattern] || 0xff4434);
       if (w.ready || w.exposed > s.time) {
@@ -715,8 +739,15 @@ export function createScene(canvas) {
     center.y = eyeLevel;
     sprintView += ((me.running && !reduced ? 1 : 0) - sprintView) * (1 - exp(-dt * 5));
     // Tilt toward the sky without driving the back of the boom into the ground.
-    const boomPitch = max(0.09, pitch);
-    axis.set(-sin(yaw) * cos(boomPitch), sin(boomPitch), cos(yaw) * cos(boomPitch));
+    // Look over the miner's shoulder at the remains. Keep the skull and the
+    // book clear of the helmet, then release the camera on taking the book.
+    const viewing = !reduced && !s.home.notebook && !s.target && !me.duel && !film &&
+      (inspector.x - body.x) * sin(yaw) - (inspector.z - body.z) * cos(yaw) > 0;
+    const approach = viewing ? min(1, max(0, (10 - distance(body, inspector)) / 5)) : 0;
+    inspection += (approach - inspection) * (1 - exp(-dt * 4));
+    const boomPitch = max(0.09, pitch) + inspection * 0.16;
+    const boomYaw = yaw - 0.38 * inspection;
+    axis.set(-sin(boomYaw) * cos(boomPitch), sin(boomPitch), cos(boomYaw) * cos(boomPitch));
     // Pull in above rising ground, but leave trees and buildings to the cutaway.
     let reach = radius + sprintView * 0.78;
     for (let i = 1.25; i <= reach; i += 0.36) {
@@ -755,9 +786,10 @@ export function createScene(canvas) {
       camera.position.y = min(camera.position.y, den.y + 3.65);
     }
     if (reach > 5) center.y += (1 - combatView) * min(0.64, (reach - 5) * 0.16) + flightView * 1.46;
+    center.y -= inspection * 0.75;
     center.x += sin(yaw) * look;
     center.z -= cos(yaw) * look;
-    if (pitch < boomPitch) center.y += Math.tan(boomPitch - pitch) * (reach * cos(boomPitch) + look);
+    if (pitch < 0.09) center.y += Math.tan(0.09 - pitch) * (reach * cos(boomPitch) + look);
     if (preview) {
       minerPoint.set(0, 10000, 0);
       // The build editor's map uses up = north, so the matching preview never rotates its axes.
@@ -774,7 +806,7 @@ export function createScene(canvas) {
       for (const actor of actors.values()) actor.mesh.visible = film?.shot !== 'lift';
       shadow.visible = film?.shot !== 'lift';
       if (film) {
-        bootPin.visible = beam.visible = false;
+        guidePin.visible = beam.visible = false;
         if (film.shot !== 'camp') minerPoint.set(0, 10000, 0);
         arrival ??= makeArrival(scene, me, models);
         arrival.draw(film, camera, center, glow, dt, reduced);
@@ -811,10 +843,10 @@ export function createScene(canvas) {
     if (hideActors || !shadow.visible) {
       for (const a of actors.values()) a.mesh.visible = !hideActors;
       shadow.visible = !hideActors;
-      if (hideActors) bootPin.visible = beam.visible = false;
+      if (hideActors) guidePin.visible = beam.visible = false;
     }
     if (death) {
-      bootPin.visible = beam.visible = false;
+      guidePin.visible = beam.visible = false;
       drawRescue(death, meal, hunter, me, actors, camera, center, glow, sea, fx);
       minerPoint.copy(center);
     }
@@ -859,6 +891,7 @@ export function createScene(canvas) {
     project,
     projectEntity,
     dispose() {
+      descent?.dispose();
       nightField.dispose();
       fish.dispose();
       visitor.dispose();

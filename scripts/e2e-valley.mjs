@@ -40,7 +40,7 @@ app.valley.attach(server);
 await once(server, 'listening');
 const base = 'http://127.0.0.1:' + server.address().port;
 const world = app.valley.world;
-world.doc.opened -= 8 * 86400000;
+const county = process.env.VALLEY_INSPECTOR === '1';
 const browser = await chromium.launch({
   headless: true,
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
@@ -122,6 +122,19 @@ async function play(width, height) {
   };
   const expectField = async (route) => {
     await page.waitForSelector('.ev-status, [data-test=valley-arrival]', { timeout: 18000 });
+    if (route === 'Ride') {
+      await page.waitForSelector('[data-test=valley-arrival]');
+      if (county && !phone) {
+        await page.waitForSelector('[data-shot=tunnel]');
+        await sleep(2000);
+        await shot('trolley');
+        await page.waitForSelector('[data-shot=lift]');
+        await sleep(700);
+        await shot('cart');
+      } else if (phone) await click('[data-test=arrival-skip]');
+      else await page.keyboard.press('Escape');
+      await page.waitForSelector('.ev-status');
+    }
     assert.ok(await page.locator('.ev-status').isVisible(), route + ' should go straight to play');
   };
   try {
@@ -131,9 +144,9 @@ async function play(width, height) {
     }
     await page.goto(base + '/mines');
     await click('[data-test=mine-shaft-13-tab]');
-    await page.getByRole('button', { name: /No jars.*General Store/i }).waitFor();
-    await click('[data-test=mine-valley-shortcut]');
-    await expectField('Direct travel');
+    await page.getByRole('button', { name: /County jar included.*General Store/i }).waitFor();
+    await click('[data-test=mine-shaft-13]');
+    await expectField('Ride');
     await page.waitForTimeout(1200);
     await shot('camp');
     if (process.env.VALLEY_MEDIC === '1') {
@@ -163,7 +176,49 @@ async function play(width, height) {
       console.log('Medic tent passed', width, height);
       return;
     }
-    await page.waitForSelector('[data-act=guide]:has-text("Boot")', { timeout: 4000 });
+    await page.waitForSelector('[data-act=guide]:has-text("Inspector")', { timeout: 4000 });
+    if (county) {
+      const h = world.profile(p());
+      const use = async () => phone ? click('[data-act=main]') : page.keyboard.press('e');
+      Object.assign(p(), { x: -2, z: -72, vx: 0, vz: 0 });
+      Object.assign(p().partner, { x: 0, z: -72 });
+      await page.waitForSelector('[data-act=main]:has-text("Take notebook")');
+      await sleep(900);
+      await shot('inspector');
+      await use();
+      await until(() => h.notebook, 'take notebook');
+      await click('[data-act=journal]');
+      await click('.ev-notebook summary');
+      await page.waitForSelector('.ev-notebook[open]');
+      await shot('notebook');
+      await click('[aria-label=Close]');
+      await click('[aria-label=Map]');
+      await page.waitForSelector('.ev-chart');
+      await shot('survey-route');
+      await click('[aria-label=Close]');
+      await page.waitForSelector('[data-act=main]:has-text("Engage")');
+      const w = p().guardian;
+      await use();
+      await until(() => p().hunt === w.id, 'claim county specimen');
+      await page.waitForSelector('[data-act=capture]');
+      assert.equal(await page.locator('[data-act=tag]').count(), 0);
+      await shot('county-jar');
+      for (let i = 0; i < 4 && !p().haul.length; i++) {
+        await until(() => w.ready > 0 && (w.window-w.ready)%1.6 > .48 && (w.window-w.ready)%1.6 < .79, 'jar timing', 20000);
+        if (phone) await click('[data-act=capture]');
+        else await page.keyboard.press('c');
+        await sleep(450);
+      }
+      assert.equal(p().haul[0]?.species, 'arthropleura');
+      assert.equal(app.service.shop.jars(id), 0);
+      await page.waitForSelector('[data-act=guide]:has-text("Bank specimen")');
+      Object.assign(p(), { x: -2, z: -66 });
+      await until(() => h.countyCatch === 'first', 'bank free starter');
+      assert.ok(barn.bugs(id).some(a => a.species === 'arthropleura'));
+      assert.deepEqual(h.reports, []);
+      console.log('Return ride, notebook, survey map and free catch passed', width, height);
+      return;
+    }
     if (profiling) return await measureValley(page, p, shot);
     if (process.env.VALLEY_UNDERGROWTH === '1') {
       assert.equal(p().partner.evo, phone ? 2 : 1);
@@ -338,9 +393,8 @@ async function play(width, height) {
       if (phone) await click('[data-act=inspect]');
       else await page.keyboard.press('i');
       await page.waitForSelector('[data-test=fact-card][data-species=hallucinochrysa]');
-      await until(() => world.doc.profiles[id].foundBoot, 'journal records boot');
+      await until(() => world.doc.profiles[id].seen.includes('hallucinochrysa'), 'journal records lacewing');
       const fieldNote = await page.locator('.bf-field-note').innerText();
-      assert.ok(fieldNote.includes('inspector'));
       assert.ok(fieldNote.includes('Barn at Lv ' + boot.level));
       assert.ok((await page.locator('.bf-field .bf-kicker').textContent()).includes('Hunt Lv ' + level));
       assert.ok(!p().hunt);
@@ -410,7 +464,7 @@ async function play(width, height) {
       await click('[data-test=fact-close]');
       await click('[aria-label="Close"]');
     } else {
-      // Follow the initial camera heading all the way to the walking boot.
+      // Visit the old marsh lacewing along the new north trail.
       await page.keyboard.down('w');
       await until(() => p()?.speed > 4 && !p()?.running, 'walk');
       await page.keyboard.down('Shift');
@@ -421,6 +475,7 @@ async function play(width, height) {
       await page.keyboard.up('Shift');
       await until(() => p()?.z < -64, 'inside ring');
       await page.keyboard.up('w');
+      Object.assign(p(), { x: -11, z: -65, vx: 0, vz: 0 });
       await inspect();
       await page.keyboard.down('w');
       await until(() => p()?.z < -69, 'leaving camp', 26000);
@@ -507,7 +562,7 @@ async function play(width, height) {
       await sleep(600);
       await page.keyboard.down('Shift');
       await page.keyboard.down('w');
-      await until(() => p()?.depth > 0.3 && !p().running && p().speed < 4.4, 'wading in river');
+      await until(() => p()?.depth > 0.3 && p().running && p().speed > 4.5, 'wading in river');
       await until(() => p()?.depth > 0.35, 'midstream');
       await page.waitForTimeout(450);
       await shot('wade');
@@ -773,7 +828,7 @@ async function play(width, height) {
     await click('[data-act=menu]');
     await page.getByText('Return to office', { exact: true }).click();
     await click('[data-test=mine-shaft-13-tab]');
-    await page.waitForSelector('[data-test=mine-valley-shortcut]');
+    await page.waitForSelector('[data-test=mine-shaft-13]');
     assert.ok(!p());
     console.log(width + ' x ' + height + ' expedition passed');
   } catch (e) {
@@ -872,7 +927,7 @@ async function denTrip({ p, page, ctx, click, phone, shot }) {
   // Re-enter with an empty pack and exit safely from camp.
   await page.goto(base + '/mines');
   await click('[data-test=mine-shaft-13-tab]');
-  await click('[data-test=mine-valley-shortcut]');
+  await click('[data-test=mine-shaft-13]');
   await click('[data-act=menu]');
   assert.equal(await page.locator('[data-act=evacuate]').count(), 0);
   assert.deepEqual(p().haul, []);
@@ -1063,7 +1118,7 @@ async function rescueTrip({ p, page, click, phone, shot, id }) {
   const wait = (selector) => page.waitForSelector(selector, { timeout: 9500 });
   const reenter = async () => {
     await click('[data-test=mine-shaft-13-tab]');
-    await click('[data-test=mine-valley-shortcut]');
+    await click('[data-test=mine-shaft-13]');
     await wait('.ev-status');
   };
   const acknowledge = async () => {
@@ -1206,7 +1261,7 @@ async function dinosaurTrip({ p, page, click, phone, shot }) {
     for (const cause of ['raptor', 'spino']) {
       dinosaurs.visits.clear();
       await click('[data-test=mine-shaft-13-tab]');
-      await click('[data-test=mine-valley-shortcut]');
+      await click('[data-test=mine-shaft-13]');
       await wait('.ev-status');
       const swimmer = cause === 'spino';
       const miner = p();
@@ -1403,7 +1458,7 @@ async function playRivals() {
     const press = async (selector) => (touch ? page.tap(selector) : page.click(selector));
     await page.goto(base + '/mines');
     await press('[data-test=mine-shaft-13-tab]');
-    await press('[data-test=mine-valley-shortcut]');
+    await press('[data-test=mine-shaft-13]');
     await page.waitForSelector('.ev-status');
     return { ctx, page, press, p: world.players[id] };
   }
@@ -1472,7 +1527,7 @@ try {
   await play(1280, 800);
   await play(740, 360);
   await play(390, 780);
-  if (!profiling && process.env.VALLEY_MEDIC !== '1') await playRivals();
+  if (!county && !profiling && process.env.VALLEY_MEDIC !== '1') await playRivals();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

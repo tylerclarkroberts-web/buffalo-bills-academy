@@ -1,3 +1,4 @@
+import { travelFraction, turnRate } from './motion.js';
 import * as T from 'three';
 import { height, distance, waterLevel } from '../../../server/valley/land.js';
 import { hides, isPredator, shelterRadius } from '../../../server/valley/dinosaurField.js';
@@ -170,10 +171,15 @@ export function makeVisitors(scene, shadow, miner) {
         target = { x: d.x + Math.sin(yaw) * travel, z: d.z - Math.cos(yaw) * travel, yaw };
         pace = distance(target, me) > 2.1 ? 5 : 0;
       }
-      a.x += (target.x - a.x) * step;
-      a.z += (target.z - a.z) * step;
+      const gap = distance(a, target);
+      const fraction = closing ? step : travelFraction(a, s.time, dt, gap > 6);
+      a.x += (target.x - a.x) * fraction;
+      a.z += (target.z - a.z) * fraction;
       const delta = target.yaw - a.yaw;
-      a.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * step;
+      const rotation = Math.atan2(Math.sin(delta), Math.cos(delta)) * fraction;
+      a.yaw += rotation;
+      const steer = turnRate(a, -rotation, dt);
+      if (!closing && gap <= 6) pace = Math.min(19, gap * fraction / dt);
       const { x, z, yaw } = a,
         dx = Math.sin(yaw),
         dz = -Math.cos(yaw);
@@ -222,7 +228,7 @@ export function makeVisitors(scene, shadow, miner) {
       } else if (eating) {
         a.fade.value = -1; // No player-visibility cutaway through the animal's jaws.
         rig.pose(now + meal.t, dt, 0, d, false, meal);
-      } else rig.pose(now, dt, pace, d, reduced);
+      } else rig.pose(now, dt, pace, d, reduced, undefined, steer);
       if (shadow.count < shadow.instanceMatrix.count) {
         blob.position.set(x, y + 0.09, z);
         blob.rotation.set(-rise, Math.PI - yaw, tilt, 'YXZ');
