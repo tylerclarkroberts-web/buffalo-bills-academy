@@ -28,6 +28,8 @@ const ElHalo = lazy(() => import('./mines/elhalo/ElHaloPage.jsx'));
 const Bichos = lazy(() => import('./bichos/BichosPage.jsx'));
 const Colonia = lazy(() => import('./colonia/ColoniaPage.jsx'));
 const Party = lazy(() => import('./party/PartyPage.jsx'));
+const Tourney = lazy(() => import('./Tourney.jsx'));
+const PartyInvite = lazy(() => import('./party/PartyInvite.jsx')); // signed-out visitors on an invite link
 const Throwdown = lazy(() => import('./throwdown/ThrowdownPage.jsx'));
 
 export function navigate(path, { replace = false } = {}) {
@@ -51,7 +53,7 @@ export const rememberTable = (code) => { try { localStorage.setItem(LAST, code);
 
 export default function App() {
   const [loc, setLoc] = useState(window.location.pathname + window.location.search);
-  const { me } = useSession();
+  const { me, loading } = useSession();
   useEffect(() => {
     const on = () => setLoc(window.location.pathname + window.location.search);
     window.addEventListener('popstate', on);
@@ -74,6 +76,7 @@ export default function App() {
   const t = path.match(/^\/t\/([A-Za-z0-9]{4,8})/);
   const p = path.match(/^\/players\/([\w-]+)/);
   const room = path.match(/^\/rooms\/([\w-]+)\/?$/);
+  const partyInvite = path.match(/^\/party\/(?!practice\/?$)([A-Za-z0-9]{4,8})\/?$/);
   let page;
   if (path === '/foff') page = <Suspense fallback={<div className="screen" style={{ background: '#0b1c13' }} />}><Foff /></Suspense>;
   else if (path === '/elhalo' || path === '/elhalo/') page = <Suspense fallback={<div className="screen" style={{ background: '#1d0f24' }} />}><ElHalo /></Suspense>;
@@ -81,6 +84,7 @@ export default function App() {
   else if (path === '/colonia' || path.startsWith('/colonia/')) page = <Suspense fallback={<div className="screen" style={{ background: '#2a2233' }} />}><Colonia code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
   else if (path === '/throwdown' || path === '/throwdown/') page = <Suspense fallback={<div className="screen" style={{ background: '#0d0a0f' }} />}><Throwdown /></Suspense>;
   else if ((path === '/party' || path.startsWith('/party/')) && me?.party) page = <Suspense fallback={<div className="screen" style={{ background: '#f6ecd9' }} />}><Party path={path} /></Suspense>;
+  else if (partyInvite) page = !me ? (loading ? <div className="screen" /> : <Suspense fallback={<div className="screen" />}><PartyInvite code={partyInvite[1].toUpperCase()} path={path} /></Suspense>) : <Suspense fallback={<div className="screen" style={{ background: '#f6ecd9' }} />}><Party path={path} /></Suspense>; // an invite link opens for anyone; the server decides what they can see
   else if (path.startsWith('/welcome') || path.startsWith('/profile/face')) {
     const next = safeNext(query.get('next') || (path.startsWith('/profile') ? '/profile' : '/'));
     page = <Suspense fallback={<div className="screen" />}><AvatarMaker next={next} retake={path.startsWith('/profile')} /></Suspense>;
@@ -97,6 +101,7 @@ export default function App() {
   else if (path.startsWith('/store')) page = <Suspense fallback={<div className="screen" />}><Store /></Suspense>;
   else if (path === '/bj' || path.startsWith('/bj/')) page = <Suspense fallback={<div className="screen" />}><Blackjack code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
   else if (path === '/scum' || path.startsWith('/scum/')) page = <Suspense fallback={<div className="screen" />}><Scum code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
+  else if (path === '/tourney' || path === '/tourney/') page = <Suspense fallback={<div className="screen" />}><Tourney /></Suspense>;
   else if (path.startsWith('/slots')) page = <Suspense fallback={<div className="screen" />}><Slots /></Suspense>;
   else if (path.startsWith('/barn')) page = <Suspense fallback={<div className="screen" />}><Barn /></Suspense>;
   else page = <Home key={me?.id || 'signed-out'} tab={query.get('tab') || undefined} />; // '/' and old '/lobby' links: the card room lobby

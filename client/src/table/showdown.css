@@ -27,40 +27,52 @@
 @keyframes sd-flip { 0% { transform: rotateY(180deg) scale(.9); filter: brightness(.2); } 55% { filter: brightness(.2); } 100% { transform: none; filter: none; } }
 .sd-hand { font: 600 clamp(14px, 4.2vw, 18px) var(--sans); color: var(--gold); margin: 0; animation: sd-in .4s .75s var(--ease) both; }
 .sd-hand.big { font-size: clamp(16px, 5vw, 22px); animation-delay: .2s; text-align: center; }
-.sd-list { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 4px; }
-.sd-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); align-items: center; gap: 8px; padding: 2px 0; border-top: 1px solid var(--line); font-size: 13px; }
-.sd-list li.won { color: var(--gold); }
-.sd-ln { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.sd-lc { display: flex; gap: 3px; } .sd .sd-lc .card.sm { --w: 20px; }
-.sd-lh { color: var(--mute); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-why { font: 600 clamp(13px, 3.8vw, 15px) var(--sans); color: var(--paper); margin: 0; text-align: center; letter-spacing: .01em; opacity: .95; }
+.sd-list { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 6px; max-height: min(32vh, 220px); overflow-y: auto; }
+.sd-list li { display: grid; grid-template-columns: minmax(0, .95fr) auto minmax(0, 1.45fr); align-items: center; gap: 10px; padding: 5px 6px; border-top: 1px solid var(--line); font-size: 13px; border-radius: 6px; }
+.sd-list li.won { color: var(--gold); background: rgba(242, 198, 90, .09); border-top-color: rgba(242, 198, 90, .3); }
+.sd-ln { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sd-wbadge { font: 700 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: #1a0c04; background: var(--gold); padding: 1px 5px; border-radius: 4px; flex: none; }
+.sd-lc { display: flex; gap: 4px; flex: none; } .sd .sd-lc .card.sm { --w: clamp(28px, 7.5vw, 34px); }
+.sd-lh { color: var(--paper-2, var(--mute)); text-align: right; line-height: 1.25; }
 .sd-list li.won .sd-lh { color: var(--gold); }
+.sd-lk { font-weight: 600; color: var(--paper); white-space: nowrap; }
+.sd-list li.won .sd-lk { color: var(--gold); }
 .sd-win { display: grid; justify-items: center; gap: clamp(4px, 1.2vh, 10px); width: 100%; animation: sd-in .5s var(--ease) both; }
 .sd-win .sd-big { color: var(--gold); text-shadow: 0 0 24px rgba(242, 198, 90, .35); }
 .sd-amt { font: 700 clamp(15px, 4.5vw, 20px) var(--mono); margin: 0; text-align: center; }
-.sd-best { display: flex; gap: 5px; }
+.sd-best { display: flex; gap: 6px; align-items: flex-start; }
+.sd-best-c { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.sd-best-c.kicker .card.hl { box-shadow: 0 0 0 2px #fff, 0 0 18px rgba(255, 255, 255, .55); }
+.sd-ktag { font: 700 9px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--paper); opacity: .9; }
 .sd-pots { list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--paper-2); display: grid; gap: 2px; text-align: center; }
 .sd-pots i { color: var(--mute); font-style: normal; }
-.sd-foot { width: 100%; display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+.sd-folded-me { width: 100%; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--mute); }
+.sd-folded-me .sd-lc { opacity: .75; } .sd-folded-me .sd-lc .card.sm { --w: 26px; }
+.sd-fm-lbl { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.sd-fm-hand { color: var(--paper-2, var(--mute)); }
+.sd-foot { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; }
+.sd-btns { display: flex; gap: 6px; }
 .sd-hint { font: 500 11px var(--mono); color: var(--mute); letter-spacing: .08em; text-transform: uppercase; }
 .sd-note { color: var(--mute); margin: 0; font-size: 13px; }
 .sd-fold .sd-col { gap: 8px; text-align: center; }
-/* the dance: torso rocks back while the hips pump forward, ~0.42 s a thrust, 8 thrusts (3.4 s), cartoon squash */
+/* the dance: torso rocks back while the hips pump forward, ~0.42 s a thrust, cartoon squash */
 .sd-dancers { display: flex; gap: 14px; justify-content: center; align-items: flex-end; }
 .sd-dancer { display: grid; justify-items: center; width: calc(var(--sz) * 1.2); }
 .sd-torso { transform-origin: 50% 100%; position: relative; z-index: 1; margin-bottom: calc(var(--sz) * -.16); }
 .sd-hips { width: calc(var(--sz) * .95); height: calc(var(--sz) * .76); overflow: visible; }
 .sd-pelvis, .sd-leg { transform-box: fill-box; transform-origin: 50% 0; }
 .sd-dname { font: 600 11px var(--mono); color: var(--paper-2); margin-top: 2px; white-space: nowrap; }
-.sd-dancer.go .sd-torso { animation: sd-lean .42s ease-in-out 8; }
-.sd-dancer.go .sd-pelvis { animation: sd-thrust .42s ease-in-out 8; }
-.sd-dancer.go .sd-leg.l { animation: sd-knee-l .42s ease-in-out 8; }
-.sd-dancer.go .sd-leg.r { animation: sd-knee-r .42s ease-in-out 8; }
+.sd-dancer.go .sd-torso { animation: sd-lean .42s ease-in-out 16; }
+.sd-dancer.go .sd-pelvis { animation: sd-thrust .42s ease-in-out 16; }
+.sd-dancer.go .sd-leg.l { animation: sd-knee-l .42s ease-in-out 16; }
+.sd-dancer.go .sd-leg.r { animation: sd-knee-r .42s ease-in-out 16; }
 @keyframes sd-lean { 0%, 100% { transform: rotate(0) translateY(0); } 45% { transform: rotate(-11deg) translate(-4px, 2px) scaleY(.96); } }
 @keyframes sd-thrust { 0%, 100% { transform: translateX(0) rotate(0); } 45% { transform: translateX(9px) rotate(-8deg) scaleX(1.06); } }
 @keyframes sd-knee-l { 0%, 100% { transform: rotate(0); } 45% { transform: rotate(-9deg) translateX(3px); } }
 @keyframes sd-knee-r { 0%, 100% { transform: rotate(0); } 45% { transform: rotate(-4deg) translateX(5px); } }
 @media (prefers-reduced-motion: reduce) { .sd, .sd * { animation: none !important; } }
-@media (max-height: 560px) { .sd-stage { min-height: 96px; } .sd-list li { padding: 1px 0; } }
+@media (max-height: 600px) { .sd-stage { min-height: 96px; } .sd-list li { padding: 3px 4px; } .sd .sd-lc .card.sm { --w: 24px; } }
 /* everyone folded: a short toast, no scrim, the table stays usable */
 .sd.sd-fold { inset: auto; top: 14%; left: 50%; transform: translateX(-50%); width: min(340px, 92vw); padding: 14px 18px; border-radius: 14px;
   background: rgba(20, 6, 14, .92); border: 1px solid rgba(242, 198, 90, .35); backdrop-filter: none; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }

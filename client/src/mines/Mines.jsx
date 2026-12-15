@@ -14,13 +14,14 @@ import { navigate } from '../App.jsx';
 import { SignIn } from '../Home.jsx';
 import { rng, veinChain, eggSpot, findSpots, geigerBars, farthest, RUBBLE } from '../../../server/engine/maze.js';
 import { shiftMaze, tierInfo, tierLight } from '../../../server/engine/mine-tiers.js';
+import { trainingTier } from '../../../server/engine/training-shaft.js';
 import { WormSwarm } from './worms.js';
 import Worms from './Worms.jsx';
 import { stickTurn } from './controls.js';
 import { createMiningClient, readMineReceipt, rememberMineReceipt } from './miningClient.js';
 import MineMap, { wildWhat } from './MineMap.jsx';
 import { markWild, readExploration, rememberExploration, revealExploration } from './exploration.js';
-import { TYPES, typeOf, edge } from '../../../server/engine/bug-types.js';
+import { TYPES, typeOf, edge, isRarePlus } from '../../../server/engine/bug-types.js';
 
 // The BUG menu: what you can tell your guide. It leads to the acid unasked; the rest are orders.
 const HEESHEE_GONE = 'Your bug is nowhere to be found. The Heeshee Mazode took it.';
@@ -34,6 +35,8 @@ const BUG_ORDERS = [
 const EGG_MS = 30000; // an egg (when the server put one in this shift) lies near the start for the first 30 s
 import { MineScene, TILE } from './scene.js';
 import { MineAudio } from './audio.js';
+import { usePayrollSignal } from './shaftPayroll.js';
+import { Rescue } from '../valley/Rescue.jsx';
 import { soundscape } from '../valley/audio.js';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
 import { Stalker } from './stalker.js';
@@ -167,6 +170,21 @@ function readLowFlash() {
   return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 
+// The training shaft (server/engine/training-shaft.js): a new miner's first ten clock-ins. One line for the office and
+// one for the tunnel, per stretch of the ramp.
+const TRAINING_OFFICE = {
+  front: 'Your own practice tunnel. The acid is right there when the lift opens.',
+  straight: 'Same tunnel, a little longer. Walk straight, fill the bucket.',
+  turns: 'Now with a corner or two. It still only goes one way.',
+  long: 'Last practice run, a bit farther. After this, the real Shaft 7.',
+};
+const TRAINING_HINT = {
+  front: 'POOL DEAD AHEAD. WALK UP, HOLD MINE.',
+  straight: 'ONE STRAIGHT TUNNEL. THE ACID IS AT THE END.',
+  turns: 'ONE TUNNEL, A CORNER OR TWO. NO WRONG WAYS.',
+  long: 'LAST PRACTICE RUN. A LITTLE FARTHER. STILL NO WRONG WAYS.',
+};
+
 /** The day's tier: picks lit for how rough it is (out of five) and its name. */
 export function TierBadge({ tier }) {
   const t = tierInfo(tier); if (!t) return null;
@@ -258,6 +276,7 @@ export default function Mines() {
   const [leaving, setLeaving] = useState(false);
   const exitShift = useRef(null);
   const [sound, setSound] = useState(false);
+  const [seenRescue, setSeenRescue] = useState(null);
   const [lecture, setLecture] = useState(null); // server-held quiz, or a local paid-shift farewell
   const [office, setOffice] = useState(null);
   const [officeError, setOfficeError] = useState('');
@@ -347,11 +366,11 @@ export default function Mines() {
   }
   // Unlock while the miner is actually clicking the lift. The punch-clock animation
   // and the WebSocket handshake both finish outside the browser's gesture window.
-  function startSound(inValley = false) {
+  function startSound(expedition = false) {
     try {
       if (!audio.current.start()) return false;
-      if (inValley) audio.current.stop(); // leave the mine hum underground
-      score.current.enable(audio.current.ctx);
+      if (phase === 'valley') audio.current.stop(); // leave the mine hum underground
+      if (expedition) score.current.enable(audio.current.ctx);
       setSound(true);
       return true;
     } catch { return false; }
@@ -362,14 +381,14 @@ export default function Mines() {
       try { explicitMute.current = localStorage.getItem('shaft13-muted') === '1'; }
       catch { explicitMute.current = false; }
     }
-    if (!explicitMute.current) startSound();
+    if (!explicitMute.current) startSound(true);
   }
   function toggleSound() {
     if (sound) {
       audio.current.stop();
       score.current.disable();
       setSound(false);
-    } else if (!startSound(phase === 'valley')) return;
+    } else if (!startSound(phase === 'descent' || phase === 'valley')) return;
     explicitMute.current = sound;
     try { localStorage.setItem('shaft13-muted', sound ? '1' : '0'); } catch { /* private mode */ }
   }
@@ -387,13 +406,14 @@ export default function Mines() {
     leaveTunnel();
   }
   async function evacuate() {
-    if (!window.confirm('Evacuate Shaft 13? You will lose every catch and supply since your last camp visit.')) return;
+    if (!window.confirm('Evacuate Shaft 13? You’ll lose unbanked catches, supplies, samples and First Acid. Your partner and camp deposits are safe.')) return;
     try {
       await api('POST', '/valley/evacuate', {});
       setOffice(null); setReload(n => n+1);
     } catch (e) { window.alert(e.message); }
   }
-  function returnToOffice() {
+  function returnToOffice(rescueId) {
+    if (typeof rescueId === 'string') setSeenRescue(rescueId);
     score.current.disable();
     if (sound && officeSound.current) audio.current.start();
     else { audio.current.stop(); setSound(false); }
@@ -403,9 +423,9 @@ export default function Mines() {
     prepareExpedition();
     if (office.valley.visited) { setPhase('descent'); return; }
     setLecture({ id: 'early-shift', reason: 'early-shift', lines: [
-      'We pumped the last of the First Acid in ’94. I said go back and get some more. They built a time machine.',
-      'Payroll got a timecard from the county inspector. He’s been clocked in for three hundred million years. At time and a half.',
-      'Now before you go down there, I want one thing understood. Whatever year you end up in, you’re on the SAME lunch break.',
+      'I bricked up Thirteen myself in ’94.',
+      'Every Friday somebody slips a timecard through a crack in the mortar.',
+      'Every Friday I slip it back. He’s gotta sign the damn thing.',
     ] });
   }
   function endLecture() {
@@ -457,7 +477,7 @@ export default function Mines() {
       <div inert={!!lecture} aria-hidden={!!lecture || undefined}>
         <header className="m-top">
           <button className="m-link" disabled={starting || leaving} onClick={leave}>◄ SURFACE</button>
-          <span className="m-brand">ACID MINE CO.<span className="m-dim m-shaft"> · {(phase === 'play' && office?.shafts.find((s) => s.id === shift?.shaft))?.name || (selectedShaftId === '13' ? 'SHAFT 13' : 'SHAFT 7')}</span></span>
+          <span className="m-brand">ACID MINE CO.<span className="m-dim m-shaft"> · {phase === 'play' && shift?.training ? 'TRAINING SHAFT' : (phase === 'play' && office?.shafts.find((s) => s.id === shift?.shaft))?.name || (selectedShaftId === '13' ? 'SHAFT 13' : office?.training ? 'TRAINING SHAFT' : 'SHAFT 7')}</span></span>
           <span className="m-right">
             {me && <span className="m-bank">${me.bankroll.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>}
             <button className="m-link" onClick={toggleSound} aria-pressed={sound}>{sound ? '♪ ON' : '♪ OFF'}<span className="sr-only"> sound</span></button>
@@ -465,13 +485,15 @@ export default function Mines() {
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
         {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
+        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
         {phase === 'result' && result && <Result r={result} onAgain={start} onLeave={leave} starting={starting} fare={going?.fare} />}
       </div>
-      {lecture && <Foreman key={lecture.id} pending={lecture} sound={sound} onDone={endLecture} />}
+      {lecture?.reason === 'valley-rescue' && seenRescue !== lecture.id
+        ? <Rescue key={lecture.id} cause={lecture.cause} onDone={() => setSeenRescue(lecture.id)} />
+        : lecture && <Foreman key={lecture.id} pending={lecture} sound={sound} onDone={endLecture} />}
     </div>
   );
 }
@@ -561,7 +583,7 @@ function ShaftCode({ onClose, onUnlock }) {
   );
 }
 
-function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnlock, onDescend, onTravel, onEvacuate }) {
+function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onUnlock, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
@@ -574,6 +596,10 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
   const valley = office?.valley;
   const is13 = shaft === '13';
   const shaft13Open = !!valley?.open;
+  const sealed = valley && !shaft13Open && !valley.resume;
+  const showPayroll = sealed && !loading && !covered && !starting && !codePrompt;
+  const signal = usePayrollSignal(showPayroll ? me?.id : null, is13, audio);
+  const training = office?.training, trainingStep = training && trainingTier(training.trip);
   if (signing && !me) {
     return (
       <main className="m-intro m-intro-signin">
@@ -601,7 +627,7 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
     ? (valley.resume ? 'EXPEDITION IN PROGRESS' : 'THE EARLY SHIFT · OFF THE CLOCK')
     : (valley?.locked ? 'SEALED \'94 · CODEWORD' : (shaft13?.status || SHAFT_13_SEALED_TAG));
   return (
-    <main className={`m-intro${office?.today && !is13 ? ' has-today' : ''}${is13 ? ' is-13' : ''}`} data-test="mine-intro">
+    <main className={`m-intro${office?.today && !is13 && !training ? ' has-today' : ''}${is13 ? ' is-13' : ''}`} data-test="mine-intro">
       <div className="hazard-bar" />
       <h1 className="m-title glitch" data-text="THE ACID MINES">THE ACID MINES</h1>
       <p className="m-sub">NOW HIRING · ALL SHIFTS · NO EXPERIENCE · NO QUESTIONS</p>
@@ -617,8 +643,8 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
             className={`m-shaft-tab${!is13 ? ' on' : ''}`}
             onClick={() => { setSealedTap(0); onShaft('7'); }}
           >
-            <span className="m-shaft-name">SHAFT 7</span>
-            <span className="m-shaft-sub">{shaft7Sub}</span>
+            <span className="m-shaft-name">{training ? 'TRAINING' : 'SHAFT 7'}</span>
+            <span className="m-shaft-sub">{training ? `TRIP ${training.trip} OF ${training.of}` : shaft7Sub}</span>
           </button>
           <button
             id="m-shaft-tab-13"
@@ -627,11 +653,12 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
             aria-selected={is13}
             aria-controls="m-shaft-panel"
             data-test="mine-shaft-13-tab"
-            className={`m-shaft-tab is-13${!shaft13Open ? ' is-sealed' : ' is-open'}${is13 ? ' on' : ''}`}
+            className={`m-shaft-tab is-13${!shaft13Open ? ' is-sealed' : ' is-open'}${is13 ? ' on' : ''}${signal ? ' is-punching' : ''}`}
             onClick={() => onShaft('13')}
           >
             <span className="m-shaft-name">SHAFT 13</span>
-            <span className="m-shaft-sub">{shaft13Sub}</span>
+            {sealed && <span className="m-shaft-lamp" aria-hidden="true" />}
+            <span className="m-shaft-sub" aria-live="polite">{signal ? '1 STILL CLOCKED IN' : shaft13Sub}</span>
           </button>
         </div>
         <div
@@ -643,7 +670,15 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
         >
           {!is13 ? (
             <>
-              {office?.today && (
+              {training && (
+                <div className="m-training" data-test="mine-training">
+                  <p className="m-training-lead">{TRAINING_OFFICE[trainingStep]}</p>
+                  <ol className="m-training-trips" aria-label={`Training trip ${training.trip} of ${training.of}`}>
+                    {Array.from({ length: training.of }, (_, i) => <li key={i} className={i + 1 < training.trip ? 'done' : i + 1 === training.trip ? 'now' : ''} />)}
+                  </ol>
+                </div>
+              )}
+              {office?.today && !training && (
                 <div className="m-today" data-test="mine-today">
                   <span className="m-dim">TODAY'S DIG</span><TierBadge tier={office.today.tier} />
                   <span className="m-dim"><span className="m-blurb">{tierInfo(office.today.tier).blurb} </span>{office.today.pay > 1 ? <><span className="m-pay-word">HAZARD </span>PAY ×{office.today.pay}</> : <span className="m-pay-word">STANDARD PAY</span>}</span>
@@ -662,7 +697,7 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
                 {office?.chimera && <p className="m-chimera-office" data-test="mine-chimera" style={{ '--chimera-vein': office.chimera.tint?.vein, '--chimera-eye': office.chimera.tint?.eye }}><b>⛏ CHIMERA PICKAXE</b> · {String(office.chimera.name).toUpperCase()} LIVES IN IT · {CHIMERA_MINE_MULT}× MINING · LUNGE</p>}
                 {partnerStrip}
                 {loading ? null : me
-                  ? <button className="m-btn" data-test="mine-clock-in" disabled={starting || !!valley?.resume} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : '[ CLOCK IN · SHAFT 7 ]'}</button>
+                  ? <button className="m-btn" data-test="mine-clock-in" disabled={starting || !!valley?.resume} onClick={onStart}>{office?.heesheeHold?.alone ? '[ CLOCK IN ALONE ]' : training ? '[ CLOCK IN · TRAINING ]' : '[ CLOCK IN · SHAFT 7 ]'}</button>
                   : <div className="m-signin"><button className="m-btn" data-test="mine-clock-in" onClick={() => setSigning(true)}>[ SIGN IN TO CLOCK IN ]</button><span className="m-dim">Sign in so payroll knows where to send your money.</span></div>}
                 {me && valley?.resume && <span className="m-early-reason">Finish or evacuate your Shaft 13 expedition first.</span>}
                 {me && office?.nephew && <Nephew hired={office.nephew} />}
@@ -677,9 +712,16 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
                 </div>
                 <p className="m-mystery-lead">
                   {shaft13Open
-                    ? 'Free to explore, off the clock. Bring a healthy partner bug if you intend to leave this century.'
+                    ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
+                {sealed && (
+                  <div className="m-timecard" data-test="mine-shaft-13-payroll">
+                    <span>PAYROLL · COUNTY INSPECTOR</span>
+                    <span>IN <b>JUL ’94</b></span>
+                    <span>OUT <b>—</b></span>
+                  </div>
+                )}
                 {!shaft13Open && sealedTap > 0 && (
                   <p className="m-sealed-note" role="status" data-test="mine-shaft-13-note">{SHAFT_13_SEALED_LINES[(sealedTap - 1) % SHAFT_13_SEALED_LINES.length]}</p>
                 )}
@@ -763,7 +805,7 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
                 <li><b>Bring a healthy partner bug.</b> Whatever is past the bend, you do not go alone.</li>
                 <li><b>The '94 seal.</b> Most of the old binder was shredded. Payroll still gets the county inspector's timecard.</li>
               </ol>
-              <p className="m-dim">Free to explore once the latch is off. Payroll will not ask what year you came back from.</p>
+              <p className="m-dim">If the clock punches twice, keep the second card. Payroll has the first.</p>
             </section>
             <section className={`m-box${brief === 'down' ? ' on' : ''}`} data-test="mine-down-there">
               <h2>&gt; WHAT'S DOWN THERE</h2>
@@ -862,7 +904,8 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
   const [purple, setPurple] = useState(false); // the partner has found the purple acid; the shift ends a few seconds on
   const purpleRef = useRef(false);
   // A fainted bug stays home until the Bug Center heals it (and the Foreman lends you Gerald if you meet someone).
-  const [line, setLine] = useState(shift.bugStolen ? HEESHEE_GONE : shift.bugFainted ? `${String(shift.bugFainted.name).toUpperCase()} IS FAINTED AND STAYED IN THE BARN. THE BUG CENTER HAS A BED FOR IT.` : LINES[shift.seed % LINES.length]);
+  const training = trainingTier(shift.training);
+  const [line, setLine] = useState(shift.bugStolen ? HEESHEE_GONE : shift.bugFainted ? `${String(shift.bugFainted.name).toUpperCase()} IS FAINTED AND STAYED IN THE BARN. THE BUG CENTER HAS A BED FOR IT.` : training ? TRAINING_HINT[training] : LINES[shift.seed % LINES.length]);
   const [status, setStatus] = useState(shift.bugStolen ? HEESHEE_GONE : 'FIND THE ACID POOL');
   const [stolen, setStolen] = useState(!!shift.bugStolen);
   const stolenRef = useRef(!!shift.bugStolen);
@@ -1909,7 +1952,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
-      <div className="m-hud tl">{tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
+      <div className="m-hud tl">{training ? <span className="m-tier m-training-chip" data-test="mine-training-chip">TRAINING · {shift.training}/{shift.trainingOf}</span> : tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
         {showDuel && duelOffer && <div className="m-duel-action" data-test="mine-duel-action">
           {duel.invite && <div role="status">{duelOffer.incoming ? `${duelOffer.name} wants a ${duelOffer.size}v${duelOffer.size}`
             : `${duelOffer.size}v${duelOffer.size} sent to ${duelOffer.name}`}</div>}
@@ -2070,6 +2113,7 @@ function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
     try { setStable((await api('POST', '/barn/party', { bugs: picks.includes(id) ? picks.filter((x) => x !== id) : [...picks, id] })).stable); } catch { /* the list stays as it was */ }
     setBusy(false);
   };
+  const partyHasRare = hatched.some((x) => (x.partner || picks.includes(x.id)) && isRarePlus(x.species));
   const row = (bug) => `${bug.name.toUpperCase()} · ${(TYPES[typeOf(bug.species)]?.name || '').toUpperCase()} · LV ${bug.level}${bug.maxHp ? ` · ${bug.fainted ? 'FAINTED' : `${bug.hp}/${bug.maxHp} HP`}` : ''}`;
   return (
     <div className="m-dances m-orders m-wild" role="dialog" aria-label="A wild bug" data-test="wild-prompt">
@@ -2077,10 +2121,10 @@ function WildPrompt({ wild, bugsRef, onFight, onLeave }) {
       <p className="m-wild-what">{wild.ambush && <span className="m-ambush-tag">⚡ OUT OF THE CAVE-IN! · </span>}{(wild.stray ? '' : 'A ') + wildWhat(wild).toUpperCase()} · {(TYPES[type]?.name || 'BUG').toUpperCase()} · LEVEL {wild.level} · {wildHp} HP. {changing ? 'WHO COMES ALONG:' : bugs === null ? 'IT WAITS.' : bugs.length ? 'SEND IN:' : 'NONE OF YOUR BUGS CAN FIGHT.'}</p>
       {stable && <p className={`m-wild-have${keptOf(stable, wild.species) ? '' : ' new'}`} data-test="wild-have">{keptLine(keptOf(stable, wild.species)).toUpperCase()}</p>}
       {changing ? <>
-        {hatched.map((bug) => { const inParty = bug.partner || picks.includes(bug.id), full = !inParty && picks.length >= 2; return (
-          <button key={bug.id} type="button" className={`m-dance${inParty ? ' on' : ''}`} aria-pressed={inParty} disabled={bug.partner || busy || full} data-test="party-pick" onClick={() => toggle(bug.id)}>
+        {hatched.map((bug) => { const inParty = bug.partner || picks.includes(bug.id), full = !inParty && picks.length >= 2, rareBlocked = !inParty && partyHasRare && isRarePlus(bug.species); return (
+          <button key={bug.id} type="button" className={`m-dance${inParty ? ' on' : ''}`} aria-pressed={inParty} disabled={bug.partner || busy || full || rareBlocked} data-test="party-pick" onClick={() => toggle(bug.id)}>
             <span className="m-dance-icon" aria-hidden="true">{bug.partner ? '★' : inParty ? '✓' : '＋'}</span>
-            <span className="m-dance-name">{row(bug)}{bug.partner ? ' · PARTNER' : ''}</span>
+            <span className="m-dance-name">{row(bug)}{bug.partner ? ' · PARTNER' : rareBlocked ? ' · 1 RARE MAX' : ''}</span>
           </button>); })}
         <button type="button" className="m-dance" data-test="party-done" onClick={() => setChanging(false)}><span className="m-dance-icon" aria-hidden="true">‹</span><span className="m-dance-name">DONE · TWO COME ALONG</span></button>
       </> : <>
@@ -2265,6 +2309,7 @@ function Result({ r, onAgain, onLeave, starting, fare }) {
       <pre className="m-art" aria-hidden="true">{ART[r.outcome]}</pre>
       <h1 className="m-title">{r.title}</h1>
       <p className="m-story">{r.text}</p>
+      {r.training && <p className="m-dim m-training-done" data-test="training-result">{r.training.trip >= r.training.of ? 'TRAINING DONE. YOUR NEXT SHIFT IS THE REAL SHAFT 7.' : `TRAINING TRIP ${r.training.trip} OF ${r.training.of}`}</p>}
       {r.pvp ? <div className="m-pay lost" data-test="pvp-loss">−${r.pvp.cash.toLocaleString('en-US')}</div> : <div className="m-pay">+${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</div>}
       {r.pvp && <p className="m-twin" data-test="pvp-receipt">{r.pvp.by.toUpperCase()} TOOK {r.pvp.cash ? `$${r.pvp.cash}` : 'NO CASH (YOU HIT TODAY\'S LOSS CAP)'}{r.pvp.acid ? `, ${Math.floor(r.pvp.acid)} ACID` : ''}{r.pvp.tobacco?.length ? ` AND YOUR ${r.pvp.tobacco.map((t) => t.toUpperCase()).join(', ')}` : ''}. NO PAY FOR THIS SHIFT.</p>}
       {r.pvp?.fainted && <p className="m-twin" data-test="pvp-fainted">{typeof r.pvp.fainted === 'string' ? r.pvp.fainted.toUpperCase() : 'YOUR BUG'} FAINTED. <button className="m-link" onClick={() => navigate('/barn/center')}>BUG CENTER ►</button></p>}

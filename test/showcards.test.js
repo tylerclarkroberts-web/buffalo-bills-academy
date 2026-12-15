@@ -105,7 +105,12 @@ test('Keep hidden closes this hand only, without revealing cards or changing the
   for (const id of ['p0', 'p1', 'watcher']) {
     const v = G.viewFor(t, id, 3200);
     assert.equal(v.me.canShow, null);
-    assert.equal(leaks(v, before.muck.cards), false);
+    if (id === 'p1') {
+      assert.deepEqual(v.me.pastCards[1], before.muck.cards, 'winner still sees their own pastCards for replay');
+      assert.equal(leaks({ ...v, me: { ...v.me, pastCards: {} } }, before.muck.cards), false, 'cards never appear outside winner\'s own pastCards');
+    } else {
+      assert.equal(leaks(v, before.muck.cards), false);
+    }
   }
   G.tick(t, { now: 5000 });
   act(t, t.seats[t.hand.toAct].name, 'fold', undefined, 5100);
@@ -163,7 +168,12 @@ test('API: dismissing the card prompt persists and rejects other players or stal
   for (const cookie of [winner, folder]) {
     const fresh = await call(cookie, 'GET', url);
     assert.equal(fresh.body.me.canShow, null);
-    assert.equal(leaks(fresh.body, cards), false);
+    if (cookie === winner) {
+      assert.deepEqual(fresh.body.me.pastCards[1], cards);
+      assert.equal(leaks({ ...fresh.body, me: { ...fresh.body.me, pastCards: {} } }, cards), false);
+    } else {
+      assert.equal(leaks(fresh.body, cards), false);
+    }
   }
   const restored = new Store(dataDir).getTable(code);
   assert.equal(G.viewFor(restored, winnerId, Date.now()).me.canShow, null, 'fresh storage load keeps the dismissal');

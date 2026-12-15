@@ -11,9 +11,11 @@ const bugs = ROSTER.filter((b) => b.id !== 'steeze');
 test('Stage I art matches the original pre-retro sprites at Lv 1, 3 and 10', () => {
   const h = crypto.createHash('sha1');
   for (const b of bugs) {
+    // Keep the old roster's golden image even as new cards are appended.
+    if (b.id === 'archaea') assert.equal(h.copy().digest('hex'), '9357b36cfa25ee3695f8e618560ffa3a593d8778');
     for (const lv of [1, 3, 10]) for (const fine of [1, 2]) h.update(JSON.stringify(spriteGrid(b, lv, fine, 0)));
   }
-  assert.equal(h.digest('hex'), '9357b36cfa25ee3695f8e618560ffa3a593d8778');
+  assert.equal(h.digest('hex'), '0d12a647cd11ba6b86ed3b7ec3005a5fac7f6247');
 });
 
 test('holometabolous species still switch from a larva at Lv 1 to an adult pose by Lv 3', () => {

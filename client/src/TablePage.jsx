@@ -32,7 +32,7 @@ import { useHandEquity } from './table/useEquity.js';
 import { EquityBar } from './table/EquityBar.jsx';
 import { Showdown } from './table/Showdown.jsx';
 import { useReplay, ReplayLayer } from './table/Replay.jsx';
-import { cinematicPlays, logCursor, mergeLog } from './table/replay.js';
+import { cinematicPlays, liveHandDealt, logCursor, mergeLog } from './table/replay.js';
 import { bitEnabled, bitQueue, claimBit, claimSweep } from './table/fx.js';
 import * as music from './table/music.js';
 import { chipSpot, rectAt } from './table/chipspot.js';
@@ -47,6 +47,7 @@ import { SayBox, SayBubble } from './table/Say.jsx';
 import { useActiveTheme, TEA_NOW, reducedMotion } from './themes/store.js';
 import { emotesFor, teaDue, THEMES } from './themes/theme-core.js';
 import { Emotes, GeishaTea, FeltConsoles } from './themes/decor.jsx';
+import './tourney.css';
 
 // The cinematic showdown starts once per hand in a browser session; the server remembers it for the player.
 const sdKey = (code, number) => `bba.sd.${code}.${number}`;
@@ -228,6 +229,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   }
   const seated = mySeat !== null && mySeat !== undefined;
   const hand = view.hand;
+  const tq = view.tourney ? ` tq tq-t${view.tourney.tier}` : ''; // tourney level: its own room, plainer to richer
   const players = view.seats.filter(Boolean);
 
   // Phones (upright or on their side) have no room for a row of icon buttons next to the table name: they clipped
@@ -237,7 +239,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const closeMenu = () => setMenuOpen(false);
   const rules = (view.settings.skipPreflop || view.settings.autoCheck) && <span className="rule-badges" data-test="rule-badges"><span>Defaults:</span>{view.settings.skipPreflop && <span className="rule-badge" title="Future hands start at the flop; changing this default leaves the current hand unchanged" data-test="badge-skip">Flop start</span>}{view.settings.autoCheck && <span className="rule-badge" title="Future hands default to checking when free; players can override their own setting" data-test="badge-autocheck">Auto-check</span>}</span>;
   const kind = view.bots ? '🤖 Bot table · practice chips' : view.econ === false ? 'Practice chips' : '';
-  const access = view.bots ? '' : view.visibility === 'public' ? 'Public · listed in the lobby' : 'Private · anyone with the invite link can join';
+  const access = view.bots ? '' : view.tourney ? view.tourney.blurb : view.visibility === 'public' ? 'Public · listed in the lobby' : 'Private · anyone with the invite link can join';
   const stakes = <>Blinds {chips(view.settings.smallBlind)}/{chips(view.settings.bigBlind)} · Buy-in {money(view.settings.buyIn)} · {formatDuration(view.settings.turnSeconds)} a turn</>;
   const controls = <>
     {open && (
@@ -256,7 +258,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   const head = (
     <div className={`tp-head ${compact ? 'compact' : ''}`}>
       <div className="tp-title">
-        <p className="kicker"><Link to="/?tab=tables">← Tables</Link> / <span className="mono">{code}</span>{!compact && <>{kind && <span className="tp-botlabel"> · {kind}</span>}{rules}</>}</p>
+        <p className="kicker">{view.tourney ? <Link to="/tourney">← Tourney</Link> : <Link to="/?tab=tables">← Tables</Link>} / <span className="mono">{code}</span>{!compact && <>{kind && <span className="tp-botlabel"> · {kind}</span>}{rules}</>}</p>
         <h1 className="display">{tableName}</h1>
         {!compact && access && <p className="small muted">{access}</p>}
       </div>
@@ -273,9 +275,12 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       ) : controls}
     </div>
   );
+  const myFoldedCards = sdPlay?.kind === 'showdown' && myId && !sdPlay.reveals?.some((r) => r.playerId === myId)
+    ? view.me?.pastCards?.[sdPlay.number] || null
+    : null;
   const stage = (
     <div className="tp-stage">
-      {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
+      {sdPlay && <Showdown key={`${sdPlay.number}:${sdPlay._k || 0}`} sd={sdPlay} avatars={view.avatars} myFoldedCards={myFoldedCards} onDone={() => { rp.afterShowdown(); setSdPlay(null); }} />}
       {work
         ? <WorkTable view={rp.view} now={now} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} />
         : <TableFelt code={code} view={rp.view} now={now} rp={rp} hold={!!sdPlay || rp.pending || !tableVisible || !rp.visible || !!fightMode} onSweep={setSweepBusy} sweepLate={sweepLate} onSit={!rp.pending && !seated && me && view.status !== 'closed' ? join : null} onSay={!rp.pending && seated && view.status !== 'closed' ? () => setSayOpen(true) : null} onCalhoun={pane ? undefined : seated && view.status !== 'closed' ? () => setCalhounOpen(true) : null} />}
@@ -292,7 +297,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
         onDecline={() => { setPassed(new Set([...passed, offerKey])); post('fight/decline'); }} />}
     </div>
   );
-  const bar = <Bottom blocked={offerUp || !!sdPlay} replaying={rp.pending} view={view} me={me} seated={seated} myTurn={myTurn} now={now} code={code} inviteUrl={inviteUrl} copyInvite={copyInvite} join={join} post={post} players={players} />;
+  const liveDealt = liveHandDealt(view, rp.view);
+  const bar = <Bottom blocked={offerUp || !!sdPlay} replaying={rp.pending} liveDealt={liveDealt} view={view} me={me} seated={seated} myTurn={myTurn} now={now} code={code} inviteUrl={inviteUrl} copyInvite={copyInvite} join={join} post={post} players={players} />;
   const bottom = pane ? bar : <>{!turnBlocked && <NextTablePill advance={turnAdvance} />}{bar}</>;
   const panels = {
     players: <Standings view={view} />,
@@ -308,7 +314,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   if (pane) {
     const left = hand?.deadline ? hand.deadline - now : 0;
     return (
-      <div className={`tp tp-pane-mode ${focused ? 'focused' : 'unfocused'} ${myTurn ? 'my-turn' : ''}`} data-code={code}>
+      <div className={`tp tp-pane-mode${tq} ${focused ? 'focused' : 'unfocused'} ${myTurn ? 'my-turn' : ''}`} data-code={code}>
         <div className="pane-inner" ref={innerRef}>
           <div className="pane-head">
             <b className="pane-name">{tableName}</b><span className="mono pane-code">{code}</span>
@@ -329,7 +335,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   if (land) {
     // Phone on its side: the felt takes the left, and the controls stack on the right where a thumb can reach.
     return (
-      <div className="screen tp tp-land">
+      <div className={`screen tp tp-land${tq}`}>
         <div className="tp-land-felt">{stage}</div>
         <div className="tp-land-side">
           {head}
@@ -342,7 +348,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   }
   if (wide) {
     return (
-      <div className="screen tp tp-wide">
+      <div className={`screen tp tp-wide${tq}`}>
         <div className="tp-main">{head}{stage}{bottom}</div>
         <aside className="tp-side panel">
           <Tabs label="Table details" value={side} onChange={setSide} tabs={sideTabs} />
@@ -353,7 +359,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
     );
   }
   return (
-    <div className="screen tp tp-narrow">
+    <div className={`screen tp tp-narrow${tq}`}>
       {head}
       <Tabs label="Table views" className="tp-tabs" value={tab} onChange={setTab} tabs={[['table', 'Table'], ...sideTabs]} />
       {tab === 'table' ? <>{stage}{bottom}</> : <div className="tp-pane">{panels[tab]}</div>}
@@ -362,7 +368,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   );
 }
 
-function Bottom({ blocked, replaying, view, me, seated, myTurn, now, code, inviteUrl, copyInvite, join, post, players }) {
+function Bottom({ blocked, replaying, liveDealt = true, view, me, seated, myTurn, now, code, inviteUrl, copyInvite, join, post, players }) {
   const hand = view.hand;
   const toActSeat = hand?.toAct ?? null;
   const toActName = toActSeat !== null ? view.seats[toActSeat]?.name : null;
@@ -431,7 +437,7 @@ function Bottom({ blocked, replaying, view, me, seated, myTurn, now, code, invit
   if (view.status === 'playing' && !offerShow) {
     out.push(
       <div key="t" className={`turnbar ${myTurn ? 'mine' : ''}`} aria-live="polite">
-        {myTurn ? <><b>{replaying ? 'Your turn · actions return to live' : 'Your turn.'}</b> <span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
+        {myTurn ? <><b>{!liveDealt ? 'Your turn · watching replay' : replaying ? 'Your turn · actions return to live' : 'Your turn.'}</b> <span className={`clock ${left < 60000 ? 'urgent' : ''}`}>{formatLeft(left)} left</span></>
           : hand && toActName && view.seats[toActSeat]?.bot ? <>🤖 <b>{toActName}</b> is thinking…</>
           : hand && toActName ? <>Waiting for <b>{toActName}</b> <span className="clock">{formatLeft(left)}</span></>
           : view.nextHandAt ? <>Next hand starting…</>
@@ -441,7 +447,7 @@ function Bottom({ blocked, replaying, view, me, seated, myTurn, now, code, invit
       </div>,
     );
   }
-  if (myTurn && view.legal) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
+  if (myTurn && view.legal && liveDealt) out.push(<ActionBar key="a" view={view} onAct={(a) => post('action', { ...a, handNumber: hand.number })} />);
   // Buy back in lives here, not only in the You tab: after a bust the felt is what people are looking at.
   if (view.me.canRebuy) {
     out.push(<div key="rb" className="bar rebuybar" data-test="table-rebuy-bar"><button className="btn primary" onClick={() => post('rebuy')} data-test="table-rebuy">Buy back in {money(view.settings.buyIn)}</button></div>);
@@ -612,7 +618,7 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
         <div className="dealer-spot" style={{ height: `${tall ? (crowd ? 28 : 25) : 34}%` }}><Dealer /></div>
         {onCalhoun !== undefined && !family && <CalhounChair code={code} view={view} crowd={crowd} onOpen={onCalhoun} boxH={h} boxW={w} tall={tall} />}
         <div className="felt" style={{ left: `${geo.cx - geo.frx}%`, right: `${100 - geo.cx - geo.frx}%`, top: `${geo.cy - geo.fry}%`, bottom: `${100 - geo.cy - geo.fry}%` }}>
-          <div className="felt-logo script" aria-hidden="true">{theme === 'anime' ? 'バッファロー・ビル' : theme === 'arcade' ? 'Free Play' : "Buffalo Bill's"}</div>
+          <div className="felt-logo script" aria-hidden="true">{view.tourney ? view.tourney.name : theme === 'anime' ? 'バッファロー・ビル' : theme === 'arcade' ? 'Free Play' : "Buffalo Bill's"}</div>
         </div>
         <DealerPlate style={{ top: `${geo.cy - geo.fry}%` }} />
         {/* the board sits up toward the dealer (never under his plate), which leaves the middle of the felt to the pot */}
@@ -643,16 +649,18 @@ export function TableFelt({ code, view, now, onSit, onSay, onCalhoun, hold, rp, 
           const isMe = seat === view.me.seat;
           const toAct = hand?.toAct === seat;
           const reveal = shown[seat]?.cards;
-          const cards = s.cards || reveal || null;
+          const pastOwn = !hand && isMe && view.lastHand && !s.cards && !reveal ? view.me?.pastCards?.[view.lastHand.number] || null : null;
+          const cards = s.cards || reveal || pastOwn || null;
+          const folded = !!(s.folded || (pastOwn && !winners.has(seat)));
           const spot = roomy ? null : betSpots[`b${seat}`], home = betSpots[`s${seat}`];
           // roomy felt: the bet sits on the line from the seat to the pot, just inside the gold line, never closer than the seat's own cards allow
           const ray = Math.hypot(geo.rx * w * Math.cos(ang), geo.ry * h * Math.sin(ang)) / 100;
           const out = roomy && ray ? 1 - Math.max(0.3, (Math.abs(Math.cos(ang)) * (bust + 40 * k) + Math.abs(Math.sin(ang)) * (bust / 2 + 38 * k)) / ray) : 0;
           const betX = spot ? spot.x : geo.cx + geo.rx * (out || 0.52) * Math.cos(ang), betY = spot ? spot.y : geo.cy + geo.ry * (out || 0.42) * Math.sin(ang);
-          const state = winners.has(seat) ? 'win' : s.folded ? 'folded' : toAct ? 'toact' : '';
+          const state = winners.has(seat) ? 'win' : folded ? 'folded' : toAct ? 'toact' : '';
           return (
             <React.Fragment key={seat}>
-              <div data-pid={s.playerId} className={`seat ${bit && !hold && bit.seat === seat && bit.playerId === s.playerId ? 'in-bit' : ''} ${isMe ? 'me' : ''} ${toAct ? 'toact' : ''} ${s.folded ? 'folded' : ''} ${winners.has(seat) ? 'winner' : ''} ${s.say?.text ? 'has-say' : ''}`} style={style}>
+              <div data-pid={s.playerId} className={`seat ${bit && !hold && bit.seat === seat && bit.playerId === s.playerId ? 'in-bit' : ''} ${isMe ? 'me' : ''} ${toAct ? 'toact' : ''} ${folded ? 'folded' : ''} ${winners.has(seat) ? 'winner' : ''} ${s.say?.text ? 'has-say' : ''}`} style={style}>
                 {s.say?.text && <SayBubble text={bubble(s.say.text)} name={handle(s.name)} below={y < 34} align={x < 24 ? 'l' : x > 76 ? 'r' : 'c'} />}
                 <div className="seat-top" {...(isMe && onSay ? { role: 'button', tabIndex: 0, onClick: onSay, onKeyDown: (e) => e.key === 'Enter' && onSay(), 'aria-label': 'Your seat: say something', title: 'Say something' } : isMe || s.bot ? {} : who.seat(s.playerId, s.name))}>
                   <SeatBuddy bug={s.bug} playerId={s.playerId} size={Math.round(bust * 0.52)} myAction={!!(isMe && toAct)} busy={!!hold} pose={bugPose}>

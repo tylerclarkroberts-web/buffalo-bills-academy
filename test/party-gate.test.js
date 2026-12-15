@@ -31,8 +31,8 @@ async function boot(t, allow) {
   return { app, anon, mk };
 }
 
-const PAGES = ['/party', '/party/', '/party/ABCDE', '/party/practice/lasso', '/party-art/title.webp'];
-const API = [['GET', '/api/party'], ['POST', '/api/party/tables'], ['GET', '/api/party/tables/ABCDE'], ['POST', '/api/party/tables/ABCDE/join'], ['POST', '/api/party/tables/ABCDE/roll'], ['POST', '/api/party/tables/ABCDE/here']];
+const PAGES = ['/party', '/party/', '/party/how', '/party/practice', '/party/practice/lasso']; // an invite link (/party/CODE) is open: see party-invite-access.test.js
+const API = [['GET', '/api/party'], ['POST', '/api/party/tables'], ['GET', '/api/party/other'], ['POST', '/api/party/tables/ABCDE/join/extra']]; // table routes are an invite's business: see party-invite-access.test.js
 
 test('the gate: default is Tyler only; PARTY_ALLOWLIST overrides with ids, * or nobody', () => {
   assert.deepEqual(PARTY_TESTERS, ['e46409fa-9698-4546-a5e9-987eb90defcf']);
@@ -49,7 +49,7 @@ test('the gate: default is Tyler only; PARTY_ALLOWLIST overrides with ids, * or 
   assert.equal(partyGate({ PARTY_ALLOWLIST: '' }).can('e46409fa-9698-4546-a5e9-987eb90defcf'), false);
 });
 
-test('off the allowlist (and signed out) every party page, art file and API is a 404, same as an unknown route', async (t) => {
+test('off the allowlist (and signed out) every party page, art file and API (bar an invite) is a 404, same as an unknown route', async (t) => {
   const env = await boot(t, 'tester-only');
   const stranger = await env.mk('Stranger');
   const unknown = await stranger.req('GET', '/api/no-such-thing');
@@ -58,6 +58,8 @@ test('off the allowlist (and signed out) every party page, art file and API is a
     for (const [m, u] of API) { const r = await who(m, u); assert.equal(r.status, 404, `${m} ${u}`); assert.deepEqual(r.json, unknown.json, `${m} ${u} looks like any unknown route`); }
     for (const u of PAGES) { const r = await who('GET', u); assert.equal(r.status, 404, u); assert.doesNotMatch(r.text, /party|hoedown|gfr/i, u); }
   }
+  assert.equal((await env.anon('GET', '/party-art/title.webp')).status, 404, 'art is closed to signed-out visitors');
+  assert.equal((await stranger.req('GET', '/party-art/title.webp')).status, 200, 'but a signed-in invited guest needs it to see a lobby');
   const me = await stranger.req('GET', '/api/me');
   assert.equal(me.status, 200); assert.equal(me.json.party, undefined);
   const notify = await stranger.req('GET', '/api/me/notify');
@@ -89,7 +91,7 @@ test('a tester table never puts party turns in a stranger\'s turn list, and aler
   env.app.service.partyOk.can = gate.can;
   const made = await tyler.req('POST', '/api/party/tables', { rounds: 6, buyIn: 0, cpu: 0 });
   assert.equal(made.status, 200, made.text);
-  assert.equal((await other.req('POST', `/api/party/tables/${made.json.code}/join`)).status, 404);
+  assert.equal((await other.req('POST', `/api/party/tables/${made.json.code}/join`)).status, 200, 'an invited stranger can join, but that does not put them on the allowlist');
   const turns = await other.req('GET', '/api/turns');
   assert.equal(turns.status, 200);
   assert.equal(turns.json.turns.filter((x) => x.game === 'party').length, 0);

@@ -1,14 +1,15 @@
 import React from 'react';
 import { distance } from '../../../server/valley/land.js';
-import { species } from '../../../server/valley/catalog.js';
-import { dyes } from '../../../server/valley/expedition.js';
+import { medic, species } from '../../../server/valley/catalog.js';
+import { canUseDye, dyes } from '../../../server/valley/expedition.js';
 
 const shared = [
+  medic,
   { x: -12, z: 11, place: 'stove' },
   { x: 12, z: 11, place: 'desk' },
   { x: 12, z: 9.13, place: 'station' },
 ];
-const services = { stove: 'Cookfire', desk: 'Research desk', station: 'Weather station', tent: 'Tent', pen: 'Exhibit' };
+const services = { medic: 'Medic tent · Nurse Hikari', stove: 'Cookfire', desk: 'Research desk', station: 'Weather station', tent: 'Tent', pen: 'Exhibit' };
 export function nearbyService(s, me) {
   if (!s.safe || me.duel) return;
   const options = [...shared];
@@ -26,10 +27,11 @@ export function nearbyService(s, me) {
   };
 }
 
-export function KitSettings({ options, adjust }) {
+export function KitSettings({ options, adjust, toggle, silent }) {
   return (
     <section className="ev-settings">
       <h3>Sound &amp; display</h3>
+      <button onClick={toggle}>Sound {silent ? 'off' : 'on'}</button>
       {['music', 'ambient', 'effects', 'zoom'].map((name) => {
         const camera = name === 'zoom';
         return (
@@ -58,6 +60,7 @@ export function KitSettings({ options, adjust }) {
           <option value="medium">Medium</option>
           <option value="high">High · Sun shadows</option>
           <option value="ultra">Ultra · Far view</option>
+          <option value="cinematic">Cinematic · Full lighting</option>
         </select>
       </label>
       {Object.entries({ timing: 'Large seal cue', alerts: 'Text attack warnings', still: 'Reduce motion' }).map(
@@ -133,17 +136,20 @@ export function Outpost({ s, send, face, inspect }) {
     <>
       <section>
         <h3>Canvas · Site {s.slot + 1}</h3>
-        {dyes.map(([name, n], i) => (
-          <button
-            key={name}
-            aria-pressed={(h.canvas || 0) === i}
-            disabled={h.book.length < n}
-            onClick={() => send({ act: 'canvas', color: i })}
-          >
-            {name}
-            {h.book.length < n ? ' · ' + n + ' species' : ''}
-          </button>
-        ))}
+        {dyes.map(
+          ([name, n], i) =>
+            (i < 4 || canUseDye(h, i)) && (
+              <button
+                key={name}
+                aria-pressed={(h.canvas || 0) === i}
+                disabled={h.book.length < n}
+                onClick={() => send({ act: 'canvas', color: i })}
+              >
+                {name}
+                {h.book.length < n ? ' · ' + n + ' species' : ''}
+              </button>
+            )
+        )}
       </section>
       <h3>Camp directory</h3>
       <p>Face a site, then walk over. The lift stays put.</p>

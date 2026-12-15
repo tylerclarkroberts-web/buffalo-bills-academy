@@ -44,6 +44,8 @@ The app reads the shell environment; it does not load `.env` files automatically
 | `EMAIL_FROM` | Sender, e.g. `Buffalo Bill's Academy <turns@buffalobillsacademy.com>`. The domain must be verified with the provider. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Turn-alert web push. Both keys are required (else push is off); the subject is `mailto:you@example.com` or an https URL (defaults to `PUBLIC_URL`). |
 | `DEV_LOGIN` | `1` enables development sign-in and test hooks. Leave unset outside local testing. |
+| `MINE_QUIET` | `0` turns off [quiet shifts](acid-mines.md#quiet-shifts) (half of ordinary Shaft 7 shifts with no visitors or wild bugs). On by default. |
+| `MINE_TRAINING` | `0` sends new miners straight to Shaft 7 instead of the ten-trip [training shaft](acid-mines.md#training-shaft). On by default. |
 | `SHAFT_13_OPEN` | Defaults to `playtest` with a codeword. `0` seals the shaft. Read [Shaft 13 opening and save migration](acid-mines.md#shaft-13--the-early-shift) before setting it to `public` on existing data. |
 | `SHAFT_13_CODEWORD` | Optional server secret to replace the private invitation. Changing the codeword requires miners to unlock again. |
 | `ALLOW_GUEST` | `0` disables guest creation. Username accounts need no Google setup. |
@@ -133,6 +135,7 @@ Exercise actual HTTP requests, invalid input and old saved records when changing
 - Show-card requests to `POST /api/tables/:code/show` should include the original `handNumber`; stale requests are rejected before affecting a later hand. `which: "none"` saves dismissal without revealing more cards. Keep the legacy omitted-hand behavior covered by `test/showcards.test.js`.
 - Mine tilt controls are opt-in and require a secure context (normally HTTPS, not a phone-accessible HTTP LAN address). Sensor data stays local and unsaved; touch fallback remains available. See `client/src/mines/tilt.js` and `test/mines-tilt.test.js`; real-phone comfort and Safari support remain unverified.
 - Bucket shifts require versioned probe/extraction requests and server-confirmed collection. The [Mines API and checks](acid-mines.md#api-and-compatibility) cover immediate deposit availability, late responses, stop/retry, expiry, legacy saves and settlement recovery. `npm run sim:mines -- 5000` compares unguided and ideal-route timings on daily mazes using the fixed fill rolls and extraction rate, including incomplete buckets when deposits run out; it does not verify human play.
+- For [Shaft 13](acid-mines.md#shaft-13--the-early-shift), run `node scripts/stress-valley.mjs` with the server dependencies installed. It starts a disposable local server, fills all eight camp sites over WebSockets, reconnects the miners and replays interrupted deposits and shipments to check for duplicate catches or payments.
 
 Windows temporary-file renames can fail with `EPERM`. Retry with `TEMP` and `TMP` pointing to a writable workspace-local temporary directory excluded from commits. Record the actual rerun result; an environment failure proves neither a code regression nor a passing check.
 

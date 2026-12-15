@@ -666,6 +666,16 @@ export function showdownRecord(t, h, live, evals, pots, ctx) {
 
 function wrapUp(t, ctx, result) {
   const h = t.hand;
+  // Keep each player's own hole cards for hands still in the replay log (sent only to that player in viewFor).
+  const dealt = {};
+  for (const p of h.players) if (p?.hole?.length) dealt[p.playerId] = p.hole.slice();
+  if (Object.keys(dealt).length) {
+    (t.ownHoles ||= {})[h.number] = dealt;
+    const keep = new Set(t.log.filter((e) => e.frame && Number.isInteger(e.hand)).map((e) => e.hand));
+    keep.add(h.number);
+    if (t.lastShowdown?.number) keep.add(t.lastShowdown.number);
+    for (const k of Object.keys(t.ownHoles)) if (!keep.has(Number(k))) delete t.ownHoles[k];
+  }
   t.muck = null; // a new result: last hand's hidden cards can no longer be shown
   t.lastHand = { number: h.number, board: h.board.slice(), buttonSeat: h.buttonSeat, endedAt: ctx.now, ...result };
   t.hand = null;
@@ -818,11 +828,18 @@ export function viewFor(t, playerId, now) {
     return { playerId: id, name: s ? s.name : l.name, seated: !!s, chips, stack: s ? s.stack : 0, buyIn: l.buyIn, cashOut: l.cashOut, net: chips + l.cashOut - l.buyIn };
   }).sort((a, b) => b.net - a.net);
   for (const st of seats) if (st) st.net = standings.find((x) => x.playerId === st.playerId).net;
+  const pastCards = {};
+  if (playerId && t.ownHoles) {
+    for (const [num, byPlayer] of Object.entries(t.ownHoles)) {
+      if (byPlayer?.[playerId]?.length) pastCards[num] = byPlayer[playerId].slice();
+    }
+  }
   return {
     code: t.code, name: t.name, status: t.status, hostId: t.hostId, settings: t.settings,
     handNumber: t.handNumber, buttonSeat: t.buttonSeat, nextHandAt: t.nextHandAt, version: t.version,
     me: { playerId, seat: mySeat >= 0 ? mySeat : null, autoCheck: mySeat < 0 ? false : h && h.players[mySeat] ? !!h.players[mySeat].autoCheck : (t.seats[mySeat].nextAutoCheck ?? !!t.settings.autoCheck), isHost: playerId === t.hostId,
       afkMoved: mySeat < 0 && t.status !== 'closed' ? t.afkMoved?.[playerId] || null : null,
+      pastCards,
       canShow: t.muck && t.muck.playerId === playerId && t.lastHand?.number === t.muck.number
         ? { number: t.muck.number, cards: t.muck.cards, shown: t.muck.shown } : null, // the winner's own cards, to them only
       canRebuy: mySeat >= 0 && canRebuy(t, t.seats[mySeat]) && !inLiveHand(t, mySeat) && t.seats[mySeat].stack < t.settings.buyIn && t.status !== 'closed' },

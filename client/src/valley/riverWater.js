@@ -46,6 +46,8 @@ export function pondSurface() {
   const banks = bankProfile();
   const material = new T.ShaderMaterial({
     transparent: true,
+    side: T.DoubleSide,
+    forceSinglePass: true,
     depthWrite: false,
     fog: true,
     uniforms: {
@@ -58,6 +60,7 @@ export function pondSurface() {
       sea: { value: 0 },
       chop: { value: 0 },
       quality: { value: 1 },
+      rainfall: { value: 0 },
       sun: { value: new T.Vector3(0.28, 0.24, -1) },
       skyTop: { value: new T.Color(0x1788d6) },
     },
@@ -79,8 +82,8 @@ export function pondSurface() {
     fragmentShader: `
       varying vec3 surfacePoint;
       varying float depth, spring;
-      uniform float clock, light, wade, chop, quality;
-      uniform vec3 sun, skyTop;
+      uniform float clock, light, wade, chop, quality, rainfall;
+      uniform vec3 sun, skyTop, horizon;
       uniform sampler2D bankMap, cloudMap;
       #include <fog_pars_fragment>
 
@@ -88,9 +91,9 @@ export function pondSurface() {
       // hide the coarse hull while letting the sky show through under trees.
       vec2 canopy(vec3 ray) {
         vec2 hit = vec2(0.);
-        for (int i = 0; i < 11; ++i) {
-          if (quality < 2.5 && i == 8) break;
-          float n = float(i);
+        for (int i = 0; i < 19; ++i) {
+          if (quality < 2.5 && i == 8 || quality < 3.5 && i == 11) break;
+          float n = float(i) * (quality > 3.5 ? .56 : 1.);
           float travel = 1.3 + n * (1.36 + n * .43);
           vec3 sampleAt = surfacePoint + ray * travel;
           vec4 bank = texture2D(bankMap, sampleAt.xz / ${(LIMIT + 1) * 2}. + .5);
@@ -136,6 +139,21 @@ export function pondSurface() {
             }
           }
         }
+        // Short-lived rain rings perturb the reflection, independent of
+        // the long swells. Freeze them along with the current in still mode.
+        float ripple = 0.;
+        if (rainfall > 0. && quality > .5 && range < 29.) {
+          vec2 spot = mat2(.83,.56,-.56,.83) * p*1.71 + .17*swell;
+          vec2 cell = floor(spot);
+          vec2 drop = texture2D(cloudMap, (cell*vec2(81.,53.)+.5) / 512.).gb;
+          vec2 delta = fract(spot) - .5 - .42*(drop-.5);
+          float age = fract(dot(drop,vec2(6.7,2.51)) + clock * 1.42);
+          float d = length(delta);
+          float edge = d - .28*age;
+          ripple = .43 * rainfall * smoothstep(.19,.65,drop.x) * (1.-smoothstep(10.,29.,range)) * (1.-age)
+                 * (1.-smoothstep(.008,.058,abs(edge)));
+          slope += .19*ripple * delta/max(.041,d);
+        }
         slope *= (1. + chop * 1.16) * smoothstep(.01, .32, depth);
         vec3 normal = normalize(vec3(slope.x, 1., slope.y));
         vec3 mirror = reflect(-view, normal);
@@ -148,8 +166,8 @@ export function pondSurface() {
         float salt = smoothstep(${CORE_LIMIT}., ${CORE_LIMIT + 50}., max(-p.x, -p.y))
           * smoothstep(0., 32., min(-p.x, -p.y));
         float path = depth / max(.45, facing);
-        vec3 shallow = mix(vec3(.11, .69, .49), vec3(.095, .66, .83), salt);
-        vec3 water = mix(vec3(.003, .12, .16), shallow, exp(-1.11 * path));
+        vec3 shallow = mix(vec3(.057, .52, .37), vec3(.095, .66, .83), salt);
+        vec3 water = mix(vec3(.003, .079, .106), shallow, exp(-1.11 * path));
         water *= mix(vec3(1.), vec3(.22, .41, .63), deep);
         water *= 1. + broad.x * .3 + riffle.x * .18;
         if (quality > .5) {
@@ -161,10 +179,6 @@ export function pondSurface() {
 
         // Use the same sky projection as the atmosphere. The reflected
         // canopy and low ridges interrupt both the sky and the sun glitter.
-        vec3 horizon = vec3(.67, .84, .92);
-        #ifdef USE_FOG
-          horizon = fogColor;
-        #endif
         vec3 reflected = mix(horizon, skyTop, 1. - exp(-3.45 * max(mirror.y, 0.)));
         vec2 skyUV = mirror.xz * (.12 / max(.06, mirror.y + .085)) + vec2(.0017,.00054) * clock;
         vec4 sky = texture2D(cloudMap, skyUV);
@@ -186,17 +200,23 @@ export function pondSurface() {
         vec3 gleam = mix(vec3(.4, .76, 1.), vec3(1., .88, .64), smoothstep(.04, .33, horizon.r));
         gleam = mix(gleam, vec3(1., .47, .21), smoothstep(.04,.37,horizon.r - horizon.b));
         float sunlight = (1. - chop * .79) * (1. - land) * (1. - hit.x * reach);
-        float sheen = .054 + .72 * fresnel;
+        float sheen = .097 + .86 * fresnel;
         vec3 rgb = mix(water * light, reflected, sheen);
         rgb += gleam * (.18 * pow(shine, 22.) + 1.38 * glint) * sunlight * light;
 
         // Lacy, retreating tide lines and the mineral bubbles that mark
         // river springs. Storm caps break only on the higher wave faces.
+        rgb += ripple * vec3(.21,.34,.47) * light;
         float swash = depth + .046 * swell.x + .19 * riffle.x + .076 * wind.y;
         float lace = 1. - smoothstep(.005,.052, abs(swash - .1));
         float foam = lace * smoothstep(-.13,.17,wind.x + broad.y) * .62;
         foam += .23 * (1. - smoothstep(.05,.36,depth)) * smoothstep(.19,.37,wind.y + riffle.x);
-        foam = max(foam, chop * smoothstep(.3, .53, broad.y + riffle.x + .15 * swell.x + wind.y * .54));
+        float crest = smoothstep(.32,.56,broad.y + riffle.x + .15*swell.x + wind.y*.54);
+        if (quality > .5 && crest > 0.) {
+          vec4 spindrift = texture2D(cloudMap,p*.27+clock*vec2(.051,.022));
+          crest *= smoothstep(.24,.68,spindrift.g+.37*(spindrift.a-.5));
+        }
+        foam = max(foam, chop * crest);
         if (spring > 0.) {
           float ring = sin(28. * spring + clock * 3.7 + 2.8 * riffle.x + 1.5 * wind.y);
           foam = max(foam, spring * smoothstep(.39, .97, ring + wind.x * 2.2 - .19));
@@ -206,6 +226,13 @@ export function pondSurface() {
         float alpha = .26 + .34 * (1. - exp(-1.38 * path)) + .17 * deep + .19 * fresnel
           - clearView * (.104 + .18 * deep) * (.43 + .57 * facing);
         alpha += .52 * foam + .61 * glint * sunlight;
+        if (!gl_FrontFacing) {
+          // Sunlit ripples overhead and a dark turquoise rim at grazing angles.
+          float opening = smoothstep(.41,.91, -view.y + .14 * wind.x + .08 * riffle.x);
+          rgb = mix(vec3(.004,.091,.13), vec3(.19,.75,.68), opening) * light;
+          rgb += max(0., broad.x + .62 * wind.y) * vec3(.36,.72,.68) * light;
+          alpha = .96 - .11 * opening;
+        }
         gl_FragColor = vec4(rgb, min(.97, alpha) * smoothstep(0., .067, depth));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

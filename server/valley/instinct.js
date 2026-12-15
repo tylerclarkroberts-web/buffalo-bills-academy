@@ -1,9 +1,17 @@
 // The journal and the simulation share the same field notes. Bait
 // preferences describe how these creatures act in the valley.
+import { lampReaches, nearbyHide } from './dinosaurField.js';
 import { species } from './catalog.js';
 import { blocked, clearLine, distance, inCamp } from './land.js';
 
 const notes = {
+  archaea: ['stalker', 'sap', 'Look above the egg sacs in the Understory. Draw the jaws down with sap.'],
+  megamonodontium: ['territorial', 'sap', 'Sneak to the rim. Leave sap outside the hinge and back off.'],
+  douglassarachne: ['territorial', 'sap', 'Sap draws the briar out of its thorny disguise.'],
+  sirenobethylus: ['stalker', 'pollen', 'Set pollen in a clearing. Study it while the clamp is open.'],
+  deinocroton: ['stalker', 'sap', 'Follow shed feathers. Watch quietly while it drinks, or set sap.'],
+  meganeuropsis: ['stalker', 'pollen', 'Bring it down with pollen. Its shadow moves faster than you do.'],
+  pambdelurion: ['territorial', 'brine', 'Lay brine beside the buried ring. Keep your boots off the plates.'],
   hallucinochrysa: ['shy', 'pollen', 'Pollen draws the shy ones. The boot sticks to its route.'],
   darwinylus: ['shy', 'pollen', 'Walk up with pollen. Running scatters the beetles.'],
   arthropleura: ['territorial', 'sap', 'Leave sap outside the nest to draw the plates away.'],
@@ -74,9 +82,62 @@ function flee(w, p, walk, rank, sea) {
 
 // Do not persist a miner's identity or a half-finished ambush in a save.
 const shadows = new WeakMap();
+// A single pair of eyes follows each miner. Neither the miner's identity nor a
+// stale warning should follow them into another trip.
+const watches = new WeakMap();
+const prowlers = new Set(['chimerarachne', 'ceratomyrmex', 'pseudopulex', 'mazoscolopendra', 'mongolarachne']);
+export const watching = (w, p) => w.behavior === 'prowl' && shadows.get(w)?.run === (p.run ?? p.id);
+export const burrows = (id) => prowlers.has(id) || id === 'pulmonoscorpius';
+
+// A pounce is committed to a fixed point. Only advance along a clear path,
+// and leave the last metre open so the animal doesn't overlap the miner.
+export function advancePounce(w, previous, move, sea) {
+  const mark = w.aim;
+  if (w.wind <= 0.65 || !visible(w, mark, sea)) return;
+  const left = distance(w, mark);
+  if (left <= 1.2) return;
+  const start = Math.max(previous, 0.65);
+  const fraction = ((w.wind - start) / (1 - start)) * (1 - 1.2 / left);
+  move(w, (mark.x - w.x) * fraction, (mark.z - w.z) * fraction, sea);
+}
+
+const concealment = {
+  archaea: 'perch',
+  megamonodontium: 'buried',
+  douglassarachne: 'thicket',
+  pambdelurion: 'buried',
+  deinocroton: 'drinking',
+};
+
+// Running wakes a buried hunter sooner. Lures, active claims and a
+// committed wind-up take priority over this idle ambush cycle.
+function ambush(w, nearby, t, sea) {
+  const phase = (t + w.rhythm) % 32;
+  const meal = phase >= 24;
+  const posture = concealment[w.species];
+  let closest = 20;
+  for (const p of nearby) {
+    const d = distance(w, p);
+    if (p.safe || p.duel || p.hunt || d > 20 || !visible(w, p, sea)) continue;
+    // Track the nearest footfall from the canopy. Lock the orientation
+    // when prey enters the scene so its path stays fixed for all viewers.
+    if (posture === 'perch' && phase < 21 && d < closest) {
+      closest = d;
+      w.yaw = Math.atan2(p.x - w.x, w.z - p.z);
+    }
+    const sentPartner = p.target === w.id && p.partner?.hp && distance(p.partner, w) <= 5;
+    const range = p.sneaking ? 2.2 : p.running ? 10 : 5.5;
+    if (sentPartner || (d < range && (!meal || p.running))) {
+      w.behavior = 'alert';
+      return p;
+    }
+  }
+  w.behavior = meal ? 'feed' : posture === 'drinking' && phase < 8 ? 'sleep' : posture;
+  return true;
+}
 
 // true spends this tick, a miner hands off to ordinary combat, null grazes.
-export function instinct(w, nearby, t, walk, sky = {}) {
+export function instinct(w, nearby, t, walk, sky = {}, eating = false) {
   const { sea } = sky;
   if (w.owner || w.contest || w.aim || !w.home || inCamp(w)) return null;
   const home = w.refuge || w.home;
@@ -84,7 +145,16 @@ export function instinct(w, nearby, t, walk, sky = {}) {
   shadows.delete(w);
   const prey = w.aggro && nearby.find((p) => p.id === w.aggro);
   w.behavior = null;
-  if (prey && !prey.safe && distance(w, prey) <= 21 && distance(w, home) <= leash && visible(w, prey, sea)) return prey;
+  const nightHunter = sky.night && prowlers.has(w.species);
+  if (
+    prey &&
+    !prey.safe &&
+    !(nightHunter && (prey.hunt || prey.duel)) &&
+    distance(w, prey) <= 21 &&
+    distance(w, home) <= leash &&
+    visible(w, prey, sea)
+  )
+    return prey;
   w.aggro = null;
   if (distance(w, home) > leash) return null;
 
@@ -109,16 +179,27 @@ export function instinct(w, nearby, t, walk, sky = {}) {
     return true;
   }
 
+  // A successful meal buys a quiet window for research. Bait and combat
+  // still interrupt it, so a feeding predator can be tempted or challenged.
+  if (eating) return null;
+  if (concealment[w.species]) return ambush(w, nearby, t, sea);
+  const nocturnal = nightHunter && !(w.exposed > t);
   const kind = temperament(w.species),
     rank = species[w.species].rank;
   const guard = kind === 'territorial';
-  const range = (kind === 'shy' ? 10 : 16) + 2 * rank;
+  const range = (nocturnal ? 24 : kind === 'shy' ? 10 : 16) + 2 * rank;
   let target,
     closest = Infinity;
   for (const p of nearby) {
+    if (nightHunter) {
+      const current = watches.get(p);
+      if (p.hunt || p.duel || p.swimming || (current?.until > t && current.w !== w)) continue;
+    }
     // A downpour masks footsteps. Existing aggro and the boot are unaffected.
-    const noise = (p.running ? 1.6 : p.sneaking ? 0.42 : 1) * (1 - (sky.gale || 0) * 0.32);
-    const d = distance(guard ? home : w, p) / noise;
+    const sprint = p.acid || p.haul?.length ? 2.15 : 1.6;
+    const noise = (p.running ? sprint : p.sneaking ? 0.42 : 1) * (1 - (sky.gale || 0) * 0.32);
+    const lit = nightHunter && lampReaches(p, w) && !(p.sneaking && nearbyHide(p));
+    const d = distance(guard ? home : w, p) / (lit ? Math.max(1.5, noise) : noise);
     if (p.safe || d > range || distance(home, p) > leash) continue;
     // A quiet observer nearby cannot mask another miner's sprint.
     const priority = kind === 'shy' && !p.running ? range + 1 + d : d;
@@ -142,10 +223,33 @@ export function instinct(w, nearby, t, walk, sky = {}) {
     if (!blocked(post.x, post.z, false, sea) && visible(w, post, sea)) approach(w, post, walk, 3.6, 0.3);
   } else {
     const run = target.run ?? target.id;
-    const same = shadow && shadow.run === run && shadow.home === home && t - shadow.seen <= 3;
-    const track = same ? shadow : { run, home, since: t };
+    const same =
+      shadow &&
+      shadow.run === run &&
+      shadow.home === home &&
+      shadow.nocturnal === nocturnal &&
+      t - shadow.seen <= (nocturnal ? 0.16 : 3);
+    const track = same ? shadow : { run, home, nocturnal, since: t };
     track.seen = t;
     const elapsed = t - track.since;
+    if (nocturnal) {
+      // A hunter reveals itself for at least 2.5 s before the ordinary
+      // telegraph. Sneaking or breaking sight during that time shakes it.
+      if (elapsed >= 2.5 && distance(w, target) <= 12 && !(w.cooldown > t)) {
+        w.aggro = target.id;
+        w.from = t;
+        w.at = t + 1.65;
+        w.wind = 0.001;
+        w.aim = { x: target.x, z: target.z, r: 3.35, pounce: true };
+        watches.set(target, { until: t + 12 });
+      } else {
+        shadows.set(w, track);
+        watches.set(target, { w, until: t + 0.35 });
+        w.behavior = 'prowl';
+        approach(w, target, walk, 4.6, 7);
+      }
+      return true;
+    }
     if (elapsed >= 2.2 && distance(w, target) <= 18) return target;
     shadows.set(w, track);
     if (elapsed < 1.75 || distance(w, target) > 18) {

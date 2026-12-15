@@ -1,0 +1,68 @@
+/* Pixel-sized scene, screen-sized controls and labels. */
+.hd-gulch3d { display: block; width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
+.hd-marker { position: absolute; top: 0; left: 0; pointer-events: none; }
+.hd-board:focus-visible { outline: 3px solid #ffdc36; outline-offset: -3px; }
+.hd-key-hint { display: none; }
+.hd-board:focus-visible .hd-key-hint {
+  display: block; position: absolute; pointer-events: none; left: 6px; bottom: 6px;
+  padding: 6px 9px; background: var(--ink); color: white; border-radius: 8px; font-size: 11px;
+}
+.hd-marker .hd-bump { top: -62px; color: #ffed4d; text-shadow: 0 3px var(--ink); font-size: 30px; }
+.hd-marker .hd-bump.neg { color: #ffb398; }
+.hd-marker .hd-trap { animation: none; }
+.hd-marker .hd-trap svg { filter: drop-shadow(0 2px 1px var(--ink)); }
+.hd-player-flag, .hd-map-label {
+  position: absolute; bottom: 12px; left: 0; transform: translateX(-50%); white-space: nowrap;
+  border: 2px solid var(--ink); border-radius: 8px; background: var(--shell); color: white;
+  padding: 2px 9px; box-shadow: 0 2px var(--ink), inset 0 2px #fff6; font: 400 16px/1.2 var(--display);
+  letter-spacing: .04em; text-shadow: 1px 2px var(--ink);
+}
+.hd-player-flag { background: linear-gradient(#fff5, #0002), var(--c); border-color: white; outline: 2px solid var(--ink); }
+.hd-player-flag::after, .hd-map-label::after {
+  content: ""; position: absolute; top: 100%; left: 50%; margin-left: -7px;
+  border: 7px solid transparent; border-top: 9px solid var(--ink);
+}
+.hd-map-label { bottom: 20px; font-size: 13px; }
+[data-anchor="buckle"] .hd-map-label { background: var(--sun); color: var(--ink); text-shadow: none; }
+.hd-board .hd-zone-tag, .hd-board .hd-recenter {
+  transform: none; color: white; letter-spacing: .05em; font: 400 16px/1.2 var(--display);
+  box-shadow: 0 3px var(--ink); border: 2px solid #ffefb9; border-radius: 12px;
+  background: var(--shell); padding: 6px 12px;
+}
+.hd-board .hd-recenter { background: var(--pearl); color: var(--ink); min-height: 44px; border-color: var(--ink); }
+.hd-gamebar .hd-iconbtn { width: auto; min-width: 50px; padding: 0 10px; font: 400 15px/1 var(--display); border-radius: 18px; }
+.hd-board > .hd-forkarrow { z-index: 3; width: 84px; height: 46px; margin: -60px 0 0 -42px; }
+.hd-board > .hd-forkarrow span {
+  inset: 0; width: auto; display: grid; place-items: center; padding: 3px;
+  background: var(--sun); border: 2px solid var(--ink); color: var(--ink); font: 800 13px/1 Inter, sans-serif;
+}
+.hd-board > .hd-forkarrow[data-route="canyon"] { margin-top: 15px; }
+.hd-board > .hd-forkarrow[data-route="canyon"] span::after { top: -8px; bottom: auto; transform: rotate(180deg); }
+.hd-board > .hd-forkarrow:is([data-route="street"], [data-route="bridge"]) { margin-left: -66px; }
+.hd-board > .hd-forkarrow:is([data-route="street"], [data-route="bridge"]) span::after { margin-left: 16px; }
+.hd-board > .hd-forkarrow:focus-visible span { outline: 3px solid white; }
+.hd-marker .hd-zone-tag { white-space: nowrap; }
+.hd-playscreen .hd-steps-left {
+  top: 12px; width: 52px; height: 50px; color: var(--ink); background: var(--sun);
+  border: 3px solid var(--ink); box-shadow: inset 0 -4px #de7a21, 0 4px var(--ink);
+}
+.hd-playscreen .hd-dice { background: none; justify-content: flex-start; padding-top: min(10vh, 90px); }
+.hd-dice .hd-face {
+  background: var(--sun); border: 4px solid var(--ink); border-radius: 8px;
+  box-shadow: inset 0 4px #ffffab, inset 0 -7px #de7321, inset -4px 0 #ff8b16;
+  display: grid; grid-template: 1fr / 1fr; place-items: center; padding: 0;
+  color: #fff; font: 400 68px/1 var(--display);
+  -webkit-text-stroke: 3px var(--ink); text-shadow: 0 5px var(--ink);
+}
+.hd-dice .hd-cube-wrap.landed .hd-cube { rotate: z -6deg; }
+.hd-dice .hd-dice-total { color: var(--gold); text-shadow: 0 5px var(--ink); }
+@media (max-height: 500px) {
+  .hd-board .hd-zone-tag { font-size: 12px; padding: 4px 6px; }
+  .hd-dice .hd-dice-row { transform: scale(.65); }
+  .hd-playscreen .hd-dice { padding-top: 0; gap: 0; }
+  .hd-dice .hd-dice-total { font-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hd-marker .hd-bump { animation: hd-quiet-bump 1s step-end forwards !important; }
+  @keyframes hd-quiet-bump { to { opacity: 0; } }
+}

@@ -24,7 +24,7 @@ export const story = [
   [61, 'THE LAST PRINT', 'One boot print. Six little dents. Straight through the brick.'],
   [74, 'PAYROLL', 'Thirty-two years later, his timecard turned up.'],
   [85, 'THE EARLY SHIFT', 'He still hasn’t punched out.'],
-  [100, 'TIME MACHINE', 'Employee entrance'],
+  [100, 'EMPLOYEE ENTRANCE', 'One card left in the rack.'],
 ];
 export function marker(d) {
   return story.findLastIndex(([at]) => d >= at);

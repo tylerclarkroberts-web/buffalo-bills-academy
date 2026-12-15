@@ -47,10 +47,8 @@ function cigarette() {
  */
 export function buildNpc(npc) {
   const look = npc.look || {};
-  const m = buildMiner({ id: `npc-${npc.id}`, name: npc.name, avatar: { kind: 'gen', seed: `npc-${npc.id}` }, bug: null });
+  const m = buildMiner({ id: `npc-${npc.id}`, name: npc.name, avatar: { kind: 'gen', seed: `npc-${npc.id}` }, bug: null, colours: look });
   m.group.name = 'mine-npc';
-  const colours = { 'miner-hat': look.hat, 'miner-shirt': look.shirt, 'miner-skin': look.skin, 'miner-hair': look.hair };
-  m.group.traverse((o) => { if (o.isMesh && colours[o.material?.name]) o.material.color.set(colours[o.material.name]); });
   const face = m.head.children.find((o) => o.isMesh && o.geometry?.type === 'PlaneGeometry');
   const tex = npcFace(look);
   if (face && tex) { face.material.map?.dispose(); face.material.map = tex; face.material.needsUpdate = true; }

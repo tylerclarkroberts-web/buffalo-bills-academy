@@ -11,8 +11,8 @@ export const LEVEL_CAP = 30; // as far as any bug goes
 export const LEGACY_LEVEL_CAP = 9; // fallback for historical records without a stamped cap
 export const EVOLVE_FROM = 10, EVOLVE_BY = 13;
 export const MECH_FROM = 23, MECH_BY = 26;
-/** Barn records carry their stage's cap. XP past the cap still counts toward evolution. */
-export const STAGE_CAPS = [EVOLVE_BY, MECH_FROM, LEVEL_CAP];
+/** All stages can reach LEVEL_CAP; evolution is a build choice, not a level gate. */
+export const STAGE_CAPS = [LEVEL_CAP, LEVEL_CAP, LEVEL_CAP];
 export const rawLevel = (xp) => 1 + Math.floor(Math.sqrt(Math.max(0, xp) / 40));
 export const levelFor = (xp, cap = LEGACY_LEVEL_CAP) => Math.min(Math.max(LEGACY_LEVEL_CAP, Math.min(LEVEL_CAP, cap || 0)), rawLevel(xp));
 export const xpFor = (level) => 40 * (level - 1) ** 2;

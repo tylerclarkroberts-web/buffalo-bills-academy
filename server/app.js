@@ -3,6 +3,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GameError, recordTableMoment } from './engine/game.js';
+import { Tourney } from './tourney.js';
 import { BUGS, givenName } from './engine/bugs.js';
 import { PokerService } from './service.js';
 import { setupAuth, Sessions, authConfig } from './auth.js';
@@ -70,6 +71,7 @@ import { injectEventThemeScript } from './engine/event-theme.js';
 
 export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
   const service = new PokerService({ dataDir, now });
+  const tourney = new Tourney(service);
   const config = authConfig(env);
   if (devLogin !== undefined) config.devLogin = devLogin;
   const app = express();
@@ -103,6 +105,10 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const mineTier = barnTest && Number(env.MINE_TEST_TIER) >= 1 && Number(env.MINE_TEST_TIER) <= 5 ? Number(env.MINE_TEST_TIER) : null;
   const mines = new Mines({ store: service.store, accounts, now: service.now, randInt, scareInt, poolInt, vein, barn, foreman,
     shaft13Open: false, forceFossil: barnTest && env.MINE_TEST_FOSSIL === '1',
+    // New miners' first ten clock-ins go to the training shaft (engine/training-shaft.js). MINE_TRAINING=0 turns it off: for tests that need a brand-new account in the real Shaft 7.
+    training: env.MINE_TRAINING !== '0',
+    // Half of ordinary Shaft 7 shifts are quiet: no visitors or wild bugs (mines.js, quietRoll). MINE_QUIET=0 turns it off, for tests that need an encounter.
+    quiet: env.MINE_QUIET !== '0',
     ...(mineTier ? { layout: (now, shaft) => dailyLayout(mineDay(now), mineTier, shaft) } : {}) });
   // e2e only (dev login): MINE_TEST_TAMPERER=1|2 sends that tamperer on every shift, 0 never.
   if (barnTest && ['0', '1', '2'].includes(env.MINE_TEST_TAMPERER)) mines.tampererForce = env.MINE_TEST_TAMPERER === '0' ? false : Number(env.MINE_TEST_TAMPERER);
@@ -357,6 +363,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const partyQueue = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables)).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ game: 'party', code: t.code, name: t.name, path: `/party/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline ?? null })));
   api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]) })));
+  // Tourney: always-open house tables, one per stakes level (server/tourney.js)
+  api.get('/tourney', wrap((req) => tourney.lobby(req.player ? accounts.ensure(req.player) : null)));
+  api.post('/tourney/:level/sit', needPlayer, wrap((req) => tourney.sit(accounts.ensure(req.player), String(req.params.level))));
   api.get('/public-tables', needPlayer, wrap((req) => service.publicTables(req.player)));
   api.post('/tables', needPlayer, wrap((req) => {
     const t = service.createTable(req.player, req.body || {});
@@ -519,7 +528,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/valley/evacuate', needPlayer, wrap(req => valley.evacuate(req.player.id)));
   api.use((req, res, next) => {
     if (req.method === 'POST' && req.player && barn.onExpedition(req.player.id) &&
-        /^\/(barn\/(partner|farm|release|bounty|evolve|heal|bury)|circuit\/fight)(\/|$)/.test(req.path))
+        /^\/barn\/(partner|farm|release|bounty|evolve|bury)(\/|$)/.test(req.path))
       return res.status(409).json({ error: 'Return from Shaft 13 first.' });
     next();
   });
@@ -595,7 +604,8 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   api.post('/barn/bury', needPlayer, wrap((req) => barn.bury(req.player.id, req.body?.bug)));
   api.post('/barn/release', needPlayer, wrap((req) => barn.release(req.player.id, req.body?.bug))); // let a living bug go: a stray in the mines
   api.post('/barn/heal-all', needPlayer, wrap((req) => barn.healAll(req.player.id, { pay: req.body?.pay ?? [], total: req.body?.total }))); // the Bug Center: every knocked-out bug at once, rested ones free
-  api.post('/barn/heal', needPlayer, wrap((req) => barn.heal(req.player.id, { pay: req.body?.pay === true, bug: req.body?.bug, donor: req.body?.donor, mode: req.body?.mode, confirmEvolve: req.body?.confirmEvolve === true, specialist: req.body?.specialist === true, quote: req.body?.quote }))); // the Bug Center nurse: free after an hour's rest, or paid now. A sick or collected bug is rebuilt only with confirmEvolve (the consent screen) and the quote it showed.
+  api.post('/barn/heal', needPlayer, wrap((req) => barn.heal(req.player.id, { pay: req.body?.pay === true, bug: req.body?.bug, donor: req.body?.donor, mode: req.body?.mode, confirmEvolve: req.body?.confirmEvolve === true, declineEvolve: req.body?.declineEvolve === true, specialist: req.body?.specialist === true, quote: req.body?.quote }))); // the Bug Center nurse: free after an hour's rest, or paid now. A sick or collected bug is rebuilt only with confirmEvolve (the consent screen) and the quote it showed.
+  api.post('/barn/hold-form', needPlayer, wrap((req) => barn.setHoldForm(req.player.id, { bug: req.body?.bug, hold: req.body?.hold !== false }))); // keep a bug off the purple acid / lift specialist (or let it off the leash)
   api.post('/barn/evo-news/ack', needPlayer, wrap((req) => barn.ackEvoNews(req.player.id, req.body?.bug ?? null))); // one-time Stage II recap: stamps evoNewsSeen, charges nothing
   api.post('/barn/foreman-note/ack', needPlayer, wrap((req) => foreman.ackNote(req.player.id, req.body?.id))); // dismiss a Foreman note; no money moves
   api.post('/mines/quit', needPlayer, wrap((req) => { pvp.forfeit(req.player.id); return mines.quit(accounts.ensure(req.player), req.body?.shiftId, req.body); })); // clocking out mid-battle forfeits it
@@ -624,7 +634,14 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   bichos.mount(api, needPlayer, wrap);
   colonia.mount(api, needPlayer, wrap);
   throwdown.mount(api, needPlayer, wrap);
-  api.use('/party', (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).json({ error: 'Not found' })));
+  // Off the allowlist, the only party thing that works is an invite: look at one party's lobby, join it, play it once seated.
+  api.use('/party', (req, res, next) => {
+    if (partyOk.can(req.player)) return next();
+    const m = req.path.match(/^\/tables\/([A-Za-z0-9]{4,8})(?:\/([a-z]+))?\/?$/);
+    if (!m || !req.player) return res.status(404).json({ error: 'Not found' });
+    const no = party.guestAccess(req.player, m[1], m[2] || null, req.method);
+    return no ? res.status(no.status).json({ error: no.error }) : next();
+  });
   party.mount(api, needPlayer, wrap);
   api.get('/mines/foreman', needPlayer, wrap((req) => foreman.view(req.player.id, { phone: phoneOf(req) })));
   api.post('/mines/foreman/answer', needPlayer, wrap((req) => foreman.answer(accounts.ensure(req.player), String(req.body?.id || ''), req.body?.answer)));
@@ -939,8 +956,15 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
     res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     res.type('image/png').end(png);
   });
-  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback.
-  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => (partyOk.can(req.player) ? next() : res.status(404).type('text').send('Not found')));
+  // THE GFR Party pages and art: a plain 404 for anyone off the allowlist (signed out included), before the SPA fallback, except:
+  // An invite link (/party/CODE) opens for everyone: the page is only the app shell, and the API decides what a visitor
+  // sees (signed out, the app shows a sign-in). The art is for signed-in players. Everything else stays private.
+  const inviteLink = (u) => /^\/party\/(?!practice\/?$)[A-Za-z0-9]{4,8}\/?$/.test(u);
+  app.get(['/party', '/party/{*rest}', '/party-art/{*rest}'], auth, (req, res, next) => {
+    if (partyOk.can(req.player)) return next();
+    if (inviteLink(req.path) || (req.path.startsWith('/party-art/') && req.player)) return next();
+    return res.status(404).type('text').send('Not found');
+  });
   app.get('/privacy', (req, res) => res.type('html').send(PRIVACY_HTML));
   app.get('/terms', (req, res) => res.type('html').send(TERMS_HTML));
   // Crawlers get these two files themselves; without the routes the SPA fallback answers them with the app shell.

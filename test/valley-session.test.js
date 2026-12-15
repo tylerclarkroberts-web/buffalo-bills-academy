@@ -107,6 +107,97 @@ test('Shaft 13 keeps its release gate and requires a signed-in miner with a stan
   assert.match((await empty.office()).reason, /partner/i);
 });
 
+test('a saved Shaft 13 run can take a Ring challenge, keep its haul and resume after a Barn knockout', async t => {
+  const a = await setup(t), host = await a.login('Beryl'), miner = await a.login('Jules');
+  const guestPen = a.barn.doc.pens[miner.id];
+  const socket = await miner.join();
+  await socket.read();
+  const p = a.world.players[miner.id];
+  Object.assign(p, { safe: false, x: 0, z: 74, haul: [{ species: 'darwinylus', level: 2 }] });
+  p.partner.hp = 17;
+  await socket.disconnect();
+  const sent = await host.post('/api/barn/challenges', { to: miner.id, their: guestPen.eggAt, stake: 0 });
+  assert.equal(sent.status, 200);
+  const id = sent.body.challenges.outgoing[0].id;
+  const accept = () => miner.post(`/api/barn/challenges/${id}/accept`, { risk: 0 });
+  const accepted = await accept();
+  assert.equal(accepted.status, 200, accepted.body.error);
+  const fight = a.barn.fights.fightOf(miner.id);
+  assert.equal(fight.id, id);
+  assert.equal(fight.bugs[1], p.bornAt);
+  assert.equal((await accept()).status, 200);
+  assert.equal((await miner.office()).eligible, true, 'the same trip can resume mid-fight');
+  assert.equal((await host.post('/api/valley/enter')).status, 409, 'a new trip still needs a free partner');
+  assert.equal((await miner.post('/api/barn/bouts', { stake: 0 })).status, 409, 'only one Barn fight at a time');
+
+  fight.S.hp[1] = 0;
+  a.barn.fights.finish(fight, 0);
+  assert.equal(a.barn.doc.pens[miner.id].faintedIn, 'ring');
+  const again = await miner.post('/api/barn/bouts', { stake: 0 });
+  assert.equal(again.status, 409);
+  assert.match(again.body.error, /fainted/);
+  await a.restart();
+  const back = await miner.join();
+  await back.read();
+  const resumed = a.world.players[miner.id];
+  assert.equal(resumed.run, p.run);
+  assert.deepEqual(resumed.haul, [{ species: 'darwinylus', level: 2 }]);
+  assert.equal(resumed.partner.hp, 17);
+  assert.ok(a.barn.doc.pens[miner.id].faintedAt, 'resuming does not heal the Barn bug');
+  const paid = await miner.post('/api/barn/heal', { pay: true });
+  assert.equal(paid.status, 200, paid.body.error);
+  assert.equal(paid.body.healed, true);
+  assert.equal(resumed.partner.hp, 17, 'the Bug Center does not treat field injuries');
+  await back.disconnect();
+});
+
+test('miners in Shaft 13 can post and join open bouts, call out squads and fight on the Circuit', async t => {
+  const a = await setup(t), first = await a.login('Terry'), second = await a.login('Blair');
+  const left = await first.join(), right = await second.join();
+  await left.read();
+  await right.read();
+  const run = a.world.players[first.id];
+  run.partner.hp = 0; // the Barn partner is still standing
+  const post = await first.post('/api/barn/bouts', { stake: 0 });
+  assert.equal(post.status, 200, post.body.error);
+  assert.equal((await first.office()).eligible, true);
+  const id = post.body.openBout.id;
+  assert.equal((await second.post(`/api/barn/bouts/${id}/join`, { risk: 0 })).status, 200);
+  a.barn.fights.finish(a.barn.fights.get(id), null);
+  const squad = user => [a.barn.doc.pens[user.id].eggAt];
+  const call = await first.post('/api/barn/player-challenges', { to: second.id, bugs: squad(first), stake: 0 });
+  assert.equal(call.status, 200, call.body.error);
+  const grudge = call.body.playerChallenges.outgoing[0].id;
+  assert.equal((await second.post(`/api/barn/player-challenges/${grudge}/accept`, { bugs: squad(second) })).status, 200);
+  a.barn.fights.finish(a.barn.fights.get(grudge), null);
+  assert.equal((await first.post('/api/circuit/talk', { stop: 'foff', answer: 1 })).status, 200);
+  const round = await first.post('/api/circuit/fight', { stop: 'salad' });
+  assert.equal(round.status, 200, round.body.error);
+  assert.equal(a.barn.fights.fightOf(first.id).kind, 'circuit');
+  assert.equal(run.partner.hp, 0);
+  for (const path of ['partner', 'farm', 'release', 'evolve'])
+    assert.equal((await first.post('/api/barn/' + path)).status, 409);
+  await left.disconnect();
+  await right.disconnect();
+});
+
+test('a farm knockout cannot start a new trip, substitute a partner or authorize a rebuild', async t => {
+  const a = await setup(t), miner = await a.login('Joss');
+  const pen = a.barn.doc.pens[miner.id];
+  Object.assign(pen, { faintedAt: a.clock.now, faintedIn: 'circuit' });
+  assert.equal((await miner.post('/api/valley/enter')).status, 409);
+  const trip = a.world.connect(miner.id, 'Joss', { species: pen.species, level: 5, bornAt: pen.bornAt });
+  assert.equal((await miner.office()).eligible, true);
+  trip.bornAt++;
+  assert.equal((await miner.post('/api/valley/enter')).status, 409);
+  trip.bornAt = pen.bornAt;
+  pen.sick = a.clock.now;
+  assert.equal((await miner.post('/api/valley/enter')).status, 409);
+  const rebuild = await miner.post('/api/barn/heal', { confirmEvolve: true });
+  assert.equal(rebuild.status, 409);
+  assert.match(rebuild.body.error, /Shaft 13/);
+});
+
 test('tickets expire, are single-use and cannot outlive logout or a newer ticket', async t => {
   const a = await setup(t), miner = await a.login('Nell');
   const old = await miner.ticket(), next = await miner.ticket();
@@ -388,7 +479,7 @@ for (const version of [1, 2]) test(`version ${version} gains the outer regions o
   trip.haul = [{ id: 'pre-jar', species: 'chimerarachne', level: 4 }];
   await a.restart(old);
   const doc = a.world.doc, migrated = doc.profiles[id];
-  assert.equal(doc.version, 5);
+  assert.equal(doc.version, 6);
   assert.deepEqual(doc.runs[id].haul, trip.haul);
   assert.equal(a.barn.bugs(id).length, 1);
   const { gates, ...retained } = h;
@@ -396,7 +487,7 @@ for (const version of [1, 2]) test(`version ${version} gains the outer regions o
   assert.notEqual(migrated.tagged, migrated.book);
   assert.equal(new Set(doc.nodes.map(n => n.id)).size, doc.nodes.length);
   assert.equal(new Set(doc.wilds.map(w => w.id)).size, doc.wilds.length);
-  assert.equal(new Set(doc.wilds.map(w => w.species)).size, 33);
+  assert.equal(new Set(doc.wilds.map(w => w.species)).size, 40);
   assert.deepEqual(doc.nodes.find(n => n.id === pickup.id), pickup);
   assert.deepEqual(doc.wilds.find(w => w.id === rare.id), rare);
   for (const kind of ['card', 'relic']) {
@@ -436,7 +527,7 @@ test('version 3 retires charge without losing field notes, an unfinished survey 
   for (let i = 0; i < 2; i++) {
     if (i) await a.restart();
     const doc = a.world.doc, h = doc.profiles[id], run = doc.runs[id];
-    assert.equal(doc.version, 5);
+    assert.equal(doc.version, 6);
     for (const [key, value] of Object.entries(journal)) assert.deepEqual(h[key], value);
     assert.deepEqual(h.lastTrip, { names: [], receipt: 'Supplies banked.', supplies: '2 wood', at: 50 });
     assert.ok(!('charge' in h) && !('census' in h));
@@ -458,6 +549,8 @@ test('a disconnected miner resumes the same pack, dies in the field and must ack
   assert.equal((await back.read()).haul[0].species, 'darwinylus');
   const w = a.world.wilds.find(v => v.id === 'hallucinochrysa-0');
   Object.assign(w, { x: 0, z: 73, aggro: miner.id, aim: { x: 0, z: 74, r: 4 }, from: a.world.t - 2, at: a.world.t - 1 });
+  const last = await back.read(s => s.rescue);
+  assert.deepEqual(last, { rescue: { id: p.run, cause: 'bug', attacker: w.id } });
   assert.equal(await back.closed, 4001);
   assert.equal(a.barn.bugs(miner.id).length, 1);
   assert.equal(a.barn.doc.pens[miner.id].bornAt, p.bornAt);
@@ -498,7 +591,7 @@ test('old fossils hatch once on upgrade, including frozen ones, keeping their id
   assert.deepEqual(hatched.map(b => b.species), fossils);
   assert.ok(hatched.every(b => b.stage === 'creature' && b.shiny && b.hatchedFrom));
   assert.equal(new Set(all.map(b => b.bornAt)).size, all.length);
-  assert.ok(hatched.every(b => b.cap === 13));
+  assert.ok(hatched.every(b => b.cap === 30));
   assert.ok(a.barn.farmBugs(id)[0].farmedAt);
   await a.restart();
   assert.deepEqual([...a.barn.bugs(id), ...a.barn.farmBugs(id)].map(b => b.bornAt), all.map(b => b.bornAt));
@@ -777,4 +870,43 @@ test('a failed cart payment leaves one loaded canister, safe to retry after a re
   a.world.action(returned, { act: 'ship' });
   assert.equal(player().bankroll, before + 1300);
   assert.equal(player().txns.filter(e => /First Acid/.test(e.note)).length, 1);
+});
+
+test('camp banks supplies without healing and Hikari bills once for both patients', async t => {
+  const a = await setup(t), user = await a.login('Bandages');
+  const socket = await user.join();
+  await socket.read(s => s.safe);
+  const p = a.world.players[user.id], wallet = a.service.store.players[user.id];
+  const treat = () => a.world.action(p, { act: 'medic', fee: 0 });
+  wallet.bankroll = 10;
+  Object.assign(p, { hp: 31, safe: false, x: 100 });
+  p.partner.hp = 0;
+  p.items.wood = 1;
+  treat();
+  assert.equal(wallet.bankroll, 10);
+  p.x = 0;
+  a.world.stepMiner(p);
+  assert.equal(p.safe, true);
+  assert.equal(p.items.wood, 0);
+  assert.equal(p.hp, 31);
+  assert.equal(p.partner.hp, 0);
+  p.duel = 'opponent';
+  treat();
+  delete p.duel;
+  assert.equal(wallet.bankroll, 10);
+  wallet.bankroll = 9.99;
+  treat();
+  assert.equal(p.hp, 31);
+  assert.equal(p.partner.hp, 0);
+  assert.equal(wallet.bankroll, 9.99);
+  wallet.bankroll = 10;
+  treat();
+  assert.equal(p.hp, 100);
+  assert.equal(p.partner.hp, p.partner.maxHp);
+  assert.equal(wallet.bankroll, 0);
+  assert.equal(wallet.txns.at(-1).amount, -10);
+  wallet.bankroll = 10;
+  treat();
+  assert.equal(wallet.bankroll, 10);
+  await socket.disconnect();
 });

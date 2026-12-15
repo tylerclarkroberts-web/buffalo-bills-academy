@@ -9,10 +9,10 @@ import { TRAIT, traitFor, LATE_BLOOM_BONUS, combatStats, effectiveStats, statTot
 import { factCard } from '../server/engine/bug-facts.js';
 import { species as fieldGuide } from '../server/valley/catalog.js';
 
-test('the field guide and Barn agree on thirty-one extinct species and two time anomalies', () => {
+test('the field guide and Barn agree on thirty-eight extinct species and two time anomalies', () => {
   const valley = ROSTER.filter(b => isValleySpecies(b.id));
   assert.deepEqual(valley.map(b => b.id).sort(), Object.keys(fieldGuide).sort());
-  assert.equal(valley.length, 33);
+  assert.equal(valley.length, 40);
   assert.deepEqual(valley.filter(b => !isExtinct(b.id)).map(b => b.id), ['secondhand', 'uniontick']);
   for (const { id, sources } of valley) {
     assert.equal(rarityOf(id), 3);
@@ -67,6 +67,9 @@ test('field species keep their own passive traits when fighting in the Barn', ()
     ['wiwaxia', 'guard'], ['aegirocassis', 'power', s => { s.hp[0] = 1; }],
     ['tokummia', 'power'], ['mongolarachne', 'aim', s => { s.side[1].attacks = 2; }],
     ['gigatitan', 'power'], ['mazoscolopendra', 'power', s => { s.side[1].venom = 2; }], ['rhyniella', 'evade'],
+    ['archaea', 'aim', s => s.side[1].landed++], ['megamonodontium', 'evade'], ['douglassarachne', 'guard', wound],
+    ['sirenobethylus', 'power', s => { s.side[1].attacks = 2; }], ['deinocroton', 'guard', s => { s.side[1].landed = 2; }],
+    ['meganeuropsis', 'aim'], ['pambdelurion', 'power', s => { s.side[0].attacks = 2; }],
   ];
   for (const [id, effect, prepare] of active) {
     const defending = effect === 'guard' || effect === 'evade';
@@ -127,6 +130,7 @@ test('the chart: nothing beats itself or its own beater, every pairing has its r
     'cascoplecia', 'aethiocarenus', 'mesophyletis', 'jeholopsyche',
     'marrella', 'wiwaxia', 'aegirocassis', 'tokummia',
     'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
+    'archaea', 'megamonodontium', 'douglassarachne', 'sirenobethylus', 'deinocroton', 'meganeuropsis', 'pambdelurion',
   ]);
   assert.equal(EXTINCT_IDS.length, 9);
   for (const id of EXTINCT_IDS) {

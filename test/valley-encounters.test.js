@@ -70,7 +70,7 @@ test('every apex and anomaly telegraphs a distinct sequence, then opens for a co
     assert.equal(view().aim, null);
     assert.equal(bug.exposed, 0);
   }
-  assert.equal(moves.size, 14);
+  assert.equal(moves.size, 22);
   const ordinary = hunt('arthropleura');
   ordinary.until(() => ordinary.bug.aim);
   assert.equal(ordinary.view().encounter, undefined);
@@ -90,6 +90,19 @@ test('estuary nests start in wadeable water and the ripple marks an actual ambus
       assert.ok(distance(bug, p) < 2.2);
       assert.equal(p.hp, 500);
       assert.ok(p.partner.hp < 500);
+    }
+  }
+});
+
+test('a sealed animal hits the miner harder with each counter, especially after dark', () => {
+  for (const night of [false, true]) {
+    const { world, bug, p } = hunt('anomalocaris');
+    world.sky.night = night;
+    for (const seals of [0, 1, 2]) {
+      const before = p.hp;
+      Object.assign(bug, { seals, aim: { x: p.x, z: p.z, r: 1 } });
+      world.strike(bug, [p], species.anomalocaris);
+      assert.equal(before - p.hp, 31 + seals * 4 + (night && seals ? 4 : 0));
     }
   }
 });

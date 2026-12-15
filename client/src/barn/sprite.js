@@ -48,7 +48,7 @@ const YOUNG_FORMS = {
   pheropsophus: 'crawler', melanophila: 'borer', dytiscus: 'crawler', gyrinus: 'crawler', solenopsis: 'legless-grub', bertholdia: 'grub',
   phloeodes: 'borer', photuris: 'crawler', odontomachus: 'legless-grub', colobopsis: 'legless-grub', dasymutilla: 'legless-grub', ampulex: 'legless-grub', megachile: 'legless-grub',
   titanomyrma: 'legless-grub', ceratomyrmex: 'legless-grub', darwinylus: 'crawler', kalligramma: 'jawed-larva',
-  mesophyletis: 'legless-grub', cascoplecia: 'legless-grub', jeholopsyche: 'crawler',
+  mesophyletis: 'legless-grub', cascoplecia: 'legless-grub', jeholopsyche: 'crawler', sirenobethylus: 'legless-grub',
 };
 export const youngForm = (bug, level) => Number.isFinite(level) && level < 3 ? YOUNG_FORMS[bug.id] : undefined;
 
@@ -930,6 +930,80 @@ function draw(target, L, only) {
     c.ell(31.5, 44, 12, 15, 'B'); c.poly([[22, 35], [32, 42], [24, 54], [31, 50]], 'A');
     c.ell(31.5, 28, 10, 10, 'D'); head.ell(31.5, 22, 9, 8, 'B');
     head.poly([[24, 20], [26, 9], [30, 7], [29, 15]], 'L'); eyes(head, 28, 19, 2.1); eyes(head, 24, 22, 1.4);
+  } else if (k === 'pelican-spider') {
+    // Held out at full reach, the jaws nearly meet in front of the elevated head.
+    for (const [x, y, u, v] of [[17, 16, 10, 5], [10, 28, 4, 15], [9, 39, 5, 53], [17, 49, 16, 60]]) {
+      c.line(31, 35, x, y, 'D', 3); c.line(x, y, u, v, 'B', 2); c.ell(x, y, 2, 2, 'L');
+    }
+    c.ell(31.5, 48, 10, 12, 'B'); c.ell(31.5, 45, 7, 6, 'L'); c.ell(29, 44, 2, 3, 'A');
+    c.ell(31.5, 34, 7, 6, 'D'); c.ell(31.5, 27, 3, 9, 'B');
+    head.poly([[29, 21], [21, 16], [19, 4], [24, 9], [25, 15], [29, 16]], 'L');
+    head.poly([[19, 4], [28, 3], [24, 9]], 'A'); head.ell(31.5, 18, 6, 6, 'B');
+    eyes(head, 28.5, 16); eyes(head, 26.5, 20, 1.2);
+  } else if (k === 'trapdoor-spider') {
+    for (const [x, y, u, v] of [[17, 11, 23, 5], [8, 23, 5, 11], [8, 37, 5, 49], [15, 45, 12, 57]]) {
+      c.line(31, 31, x, y, 'D', 5); c.line(x, y, u, v, 'B', 4); c.ell(x, y, 3, 3, 'L');
+      c.ell(u, v, 2.5, 3, 'D'); c.hair([[u - 1, v], [u + 1, v]], 'I');
+    }
+    c.ell(31.5, 44, 15, 16, 'D'); c.ell(31.5, 43, 12, 14, 'B');
+    for (const y of [42, 47, 52]) c.line(24, y - 3, 31, y, 'D', 2);
+    c.ell(31.5, 30, 13, 11, 'B'); c.ell(31.5, 28, 10, 9, 'L');
+    head.poly([[24, 20], [26, 9], [30, 5], [30, 20]], 'A'); head.ell(31.5, 19, 10, 8, 'D');
+    eyes(head, 28, 18, 2.7); eyes(head, 24, 21, 1.5); head.ell(29, 24, 1.4, 1, 'A');
+  } else if (k === 'walking-briar') {
+    for (const [x, y, u, v, s] of [[19, 13, 24, 4, -1], [10, 23, 4, 10, -1], [10, 39, 4, 52, 1], [19, 50, 24, 60, 1]]) {
+      c.line(31, 31, x, y, 'D', 5); c.line(x, y, u, v, 'B', 3);
+      c.poly([[x + 4, y], [x - 6, y + 7 * s], [x - 1, y - 2 * s]], 'A');
+      c.poly([[x + 8, y - 2 * s], [x + 4, y + 7 * s], [x + 2, y - 2 * s]], 'L');
+      c.ell(x, y, 2, 2, 'B');
+    }
+    c.ell(31.5, 34, 11, 15, 'B');
+    for (const y of [33, 38, 43]) c.poly([[24, y - 3], [32, y + 1], [26, y + 1]], 'L');
+    head.ell(31.5, 24, 8, 8, 'D'); head.ell(28, 22, 4, 4, 'A'); eyes(head, 28, 22, 2.4);
+  } else if (k === 'flytrap-wasp') {
+    legs(c, { y: 27, spread: 1.1, long: 0.85 });
+    c.poly([[28, 23], [9, 14], [3, 17], [10, 30], [25, 34]], 'W');
+    c.poly([[27, 28], [8, 34], [6, 44], [15, 41]], 'L'); c.hair([[5, 18], [24, 28], [10, 26]], 'T');
+    c.ell(31.5, 26, 8, 10, 'B'); c.ell(31.5, 24, 5, 6, 'L'); c.ell(31.5, 36, 4, 5, 'D');
+    c.ell(31.5, 43, 10, 6, 'B'); c.line(24, 42, 31, 44, 'L', 2);
+    c.poly([[30, 45], [22, 40], [16, 49], [17, 59], [22, 61], [24, 52]], 'A');
+    for (const y of [49, 53, 57]) c.line(22, y, 28, y + 1, 'L', 2);
+    antennae(head, { y: 12, len: 9 }); head.ell(31.5, 15, 9, 6, 'B'); eyes(head, 25, 14, 2.8);
+  } else if (k === 'dracula-tick') {
+    for (const [x, y, u, v] of [[19, 14, 14, 6], [9, 23, 5, 14], [7, 31, 4, 39], [10, 40, 8, 52]]) {
+      c.line(31, 26, x, y, 'D', 3); c.line(x, y, u, v, 'B', 2); c.ell(x, y, 2.5, 2, 'A');
+    }
+    c.ell(31.5, 36, 18, 23, 'D'); c.ell(31.5, 39, 16, 19, 'B'); c.ell(23, 32, 4, 6, 'L', false);
+    c.ell(22, 40, 1.6, 2, 'W', false); c.hair([[44, 32], [45, 43], [41, 50]], 'T', false);
+    head.ell(31.5, 11, 3, 8, 'A'); head.ell(26, 12, 2, 6, 'L');
+    head.poly([[21, 20], [26, 13], [37, 13], [42, 20], [32, 30]], 'D', false);
+    head.ell(27, 19, 3, 3, 'A'); eyes(head, 27, 19, 2);
+  } else if (k === 'sky-hook') {
+    legs(c, { y: 25, spread: 0.8, long: 0.7 });
+    for (const [y, v] of [[28, 38], [21, 8]]) {
+      c.poly([[29, y], [8, v - 3], [3, v], [5, v + 6], [13, v + 8], [30, y + 5]], 'W');
+      c.line(28, y, 8, v - 2, 'B', 2); c.line(7, v, 12, v + 2, 'A', 2);
+      for (const d of [1, 4, 7]) c.hair([[25, y + 2], [11, v + d]], 'T');
+    }
+    c.line(31.5, 30, 31.5, 58, 'D', 4); c.poly([[29, 53], [26, 60], [31, 57]], 'A');
+    for (let y = 35; y <= 54; y += 4) c.ell(31.5, y, 3 - (y - 35) / 18, 1.5, 'B');
+    c.ell(31.5, 26, 7, 11, 'B'); c.line(28, 20, 28, 30, 'L', 2);
+    head.ell(31.5, 13, 9, 7, 'D'); head.ell(25, 12, 5, 6, 'A'); eyes(head, 25, 11, 3);
+  } else if (k === 'buried-mouth') {
+    for (let i = 6; i >= 0; i--) {
+      const y = 27 + i * 4.5, x = 4 + i * 3;
+      c.poly([[27, y - 4], [x, y], [x + 4, y + 6], [31, y + 4]], 'B');
+      c.ell(31.5, y, 11 - i, 4, 'D'); c.line(x + 5, y + 1, x + 10, y, 'L', 1.5);
+    }
+    head.poly([[21, 21], [7, 18], [9, 5], [15, 15], [20, 13]], 'B');
+    head.ell(31.5, 19, 16, 16, 'D'); head.ell(31.5, 19, 13, 13, 'A');
+    head.ell(31.5, 19, 9, 9, 'D');
+    for (let j = 0; j < 7; j++) {
+      const a = (j + 0.5) * Math.PI / 7;
+      const rim = (r, d) => [31.5 - r * Math.sin(a + d), 19 - r * Math.cos(a + d)];
+      head.poly([rim(13, -0.16), rim(7, 0), rim(13, 0.16)], 'L');
+      head.ell(...rim(5, 0), 1, 1, 'A');
+    }
   } else if (k === 'springtail') {
     legs(c, { y: 31, spread: 1.05, long: 0.9 });
     c.line(31.5, 48, 20, 60, 'A', 3); c.line(20, 60, 16, 57, 'D', 2);

@@ -24,7 +24,7 @@ export class NpcMiners {
   smokes(playerId) { return this.doc.by[playerId]?.smokes || 0; }
   /** Who sits where on this shift (same for every miner in the shaft that day). */
   onShift(shift) {
-    if (!shift || shift.rulesVersion !== 2) return [];
+    if (!shift || shift.rulesVersion !== 2 || shift.training) return []; // nobody else is in the training shaft
     const key = `${shift.day || ''}/${shift.shaft || '7'}/${shift.seed}/${shift.cells}/${shift.tier || 0}`;
     if (!this.placed.has(key)) { if (this.placed.size > 16) this.placed.clear(); this.placed.set(key, placeNpcs(shift)); }
     return this.placed.get(key);

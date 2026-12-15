@@ -2,7 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newWorld, World, home } from '../server/valley/world.js';
 import { available, conditions, species } from '../server/valley/catalog.js';
-import { clues, nextWindow, signsNeeded, sealsNeeded, requirement } from '../server/valley/research.js';
+import {
+  clues,
+  nextWindow,
+  signsNeeded,
+  sealsNeeded,
+  requirement,
+  reportSteps,
+  surveyTrail,
+  sealWidth,
+} from '../server/valley/research.js';
 import { fileReports, nextSign, record } from '../server/valley/fieldwork.js';
 import { fieldJars } from './support/field-jars.js';
 import { region, blocked, inCamp } from '../server/valley/land.js';
@@ -36,6 +45,7 @@ test('a survey needs a real sample, behavior note, tag and timecard and is filed
   const wood = w.doc.nodes.filter((n) => n.kind === 'wood' && n.area === 4);
   use(p, card);
   use(p, wood[0]);
+  h.book.push('darwinylus'); // A returning collector can file this survey on the original checklist.
   h.tagged.push('euphoberia');
   record(p, h, 'euphoberia', 'sleep');
   assert.deepEqual(p.samples, [4]);
@@ -71,10 +81,23 @@ test('a regional guide leads to a card, a real sample, a local bug and the camp 
     Object.assign(p, { x: target.x, z: target.z, safe: false });
     w.action(p, { act: 'use', id: target.id });
   }
+  const trail = surveyTrail(h, 5);
+  for (let i = 0; i < signsNeeded(trail); i++) {
+    const target = guide();
+    assert.equal(target.kind, 'sign');
+    assert.equal(target.speciesId, trail);
+    assert.equal(target.label, clues[target.clue]);
+    Object.assign(p, { x: target.x, z: target.z });
+    w.action(p, { act: 'use', id: target.id });
+    w.action(p, { act: 'use', id: target.id });
+    assert.equal(h.trails[trail], i + 1, 'a repeated interaction cannot skip signs');
+  }
   assert.equal(guide().species, 'mesophyletis');
   h.tagged.push(guide().species);
   assert.equal(guide().label, 'Study behavior');
   record(p, h, guide().species, 'feed');
+  assert.equal(guide().label, 'Study behavior');
+  record(p, h, guide().species, 'sleep');
   assert.equal(guide().label, 'File at camp');
   Object.assign(p, { x: 0, z: 0 });
   w.stepMiner(p);
@@ -122,8 +145,20 @@ test('three distinct reports open the lift once. Research survives a lost catch 
     h.tagged.push(local);
     h.cards.push(area);
     p.samples = [area];
+    if (area) {
+      const id = surveyTrail(h, area);
+      assert.equal(guide().speciesId, id);
+      h.trails[id] = signsNeeded(id);
+    }
     assert.equal(guide().label, 'Study behavior');
     assert.ok(record(p, h, local, 'strike'));
+    if (area) {
+      assert.equal(fileReports(h, p), 0);
+      assert.equal(guide().label, 'Watch quietly');
+      assert.ok(record(p, h, area === 1 ? 'pseudopulex' : 'callichimaera', 'strike'));
+      assert.equal(fileReports(h, p), 0, 'two attacks are one kind of behavior');
+      assert.ok(record(p, h, local, 'feed'));
+    }
     assert.equal(guide().label, 'File at camp');
     assert.equal(fileReports(h, p), 1);
     assert.equal(fileReports(h, p), 0);
@@ -140,6 +175,50 @@ test('three distinct reports open the lift once. Research survives a lost catch 
   assert.deepEqual(h.notes[id], ['strike']);
   assert.equal('charge' in w.snapshot(back), false);
   assert.equal('charge' in h, false);
+});
+
+test('each guided training trail stays usable through surge and drawdown, even with a dormant species', () => {
+  for (const sea of [1.04, -0.98]) {
+    for (let area = 1; area < 8; area++) {
+      const h = { ...home(), route: area, cards: [area] };
+      const id = surveyTrail(h, area);
+      assert.ok(id);
+      for (let i = 0; i < signsNeeded(id); i++) {
+        const sign = nextSign(h, {}, [], sea);
+        assert.equal(sign.speciesId, id);
+        assert.equal(region(sign.x, sign.z), area);
+        assert.ok(!blocked(sign.x, sign.z, false, sea));
+        h.trails[id] = i + 1;
+      }
+      assert.equal(nextSign(h, {}, [], sea), undefined);
+      h.route = null;
+      h.pin = id;
+      assert.equal(nextSign(h), undefined, 'the same signs count toward the species');
+    }
+  }
+});
+
+test('a partial trail carries over to guidance and a filed or veteran survey never adds new requirements', () => {
+  const { w, p, h } = fixture();
+  h.cards.push(1);
+  h.samples.push(1);
+  h.reports.push(0);
+  h.tagged.push('chimerarachne');
+  h.trails.kalligramma = 2;
+  h.notes = { chimerarachne: ['strike', 'feed'] };
+  assert.equal(fileReports(h, p), 0);
+  const clue = w.snapshot(p).guide;
+  assert.equal(clue.speciesId, 'kalligramma');
+  assert.equal(clue.clue, 'nest');
+  assert.deepEqual(reportSteps(h, p, 1).at(-1), [false, '2/3 signs · Kalligramma']);
+  Object.assign(p, { x: clue.x, z: clue.z, safe: false });
+  w.action(p, { act: 'use', id: clue.id });
+  assert.equal(fileReports(h, p), 1);
+  assert.ok(reportSteps(h, p, 1).every(([done]) => done));
+  assert.equal(surveyTrail(h, 1), undefined);
+  h.reports.push(2);
+  assert.equal(surveyTrail(h, 4), undefined);
+  assert.equal(requirement(h, p, 'chimerarachne'), '');
 });
 
 test('reading a card, a repeated note or full jar inventory cannot replace tougher fieldwork', () => {
@@ -203,6 +282,19 @@ test('a hunter can finish an already paid seal after the journal upgrade', () =>
   upgraded.action(back, { act: 'capture', id: a.id });
   assert.equal(back.haul[0]?.species, id);
   assert.equal(shop.jars(back.id), 1);
+});
+
+test('tier upgrades reward timing but even a fully studied common can break a Shop-Vac seal', () => {
+  for (const id of Object.keys(species)) {
+    const full = { notes: { [id]: ['sleep', 'feed', 'strike'] } };
+    for (const jar of ['jar-mayo', 'jar', 'jar-shopvac']) {
+      const width = sealWidth(id, 4, full, jar);
+      assert.ok(width > sealWidth(id, 1, full, jar));
+      assert.ok(Math.abs(width - sealWidth(id, 4, null, jar) - 0.06) < 1e-8);
+      assert.ok(1.6 - 2 * width > 0.28, 'a clean miss window for ' + id);
+    }
+  }
+  assert.equal(sealWidth('darwinylus', 1), 0.365);
 });
 
 test('jar timing changes real catches, not free tags. Shop-Vac weakens a multi-seal recovery', () => {

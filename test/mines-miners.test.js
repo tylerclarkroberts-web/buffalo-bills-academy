@@ -72,7 +72,7 @@ test('the complete miner stays inside its draw and triangle budget', t => {
       for (const value of o.geometry.attributes.position.array) assert.ok(Number.isFinite(value));
     }
   });
-  assert.ok(draws <= 35, `${draws} draw calls including name tag and pet`);
+  assert.ok(draws <= 17, `${draws} draw calls including name tag and pet`);
   assert.ok(triangles < 3500, `${triangles} triangles`);
   assert.equal(m.tag.parent, m.group); assert.equal(m.pet.parent, m.group);
   for (const name of ['miner-hand-left', 'miner-hand-right', 'miner-boot-left', 'miner-boot-right', 'miner-hardhat']) assert.ok(m.group.getObjectByName(name), name);

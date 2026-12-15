@@ -26,9 +26,13 @@ test('showdown record: only players who reached showdown, left-of-button first w
   assert.deepEqual(r.board, ['Kd', '7d', '9s', '3h', '4c']);
   assert.equal(r.pots.length, 1); assert.equal(r.pots[0].label, 'Main pot');
   assert.deepEqual(r.pots[0].winners.map((w) => [w.name, w.amount, w.hand]), [['Bob', 40, 'Three of a Kind, Kings']]);
-  // Ann folded AA: never in the record, never in anyone's view (now or during the next hand)
+  // Ann folded AA: never in the showdown record, never in any other player's or watcher's view; Ann herself keeps her own pastCards for replay
   assert.deepEqual(has(r, ['As', 'Ah']), []);
-  for (const id of ['p0', 'p1', 'p2', 'watcher']) assert.deepEqual(has(G.viewFor(t, id, 3000), ['As', 'Ah']), [], `${id} never sees Ann's folded AA`);
+  for (const id of ['p1', 'p2', 'watcher']) assert.deepEqual(has(G.viewFor(t, id, 3000), ['As', 'Ah']), [], `${id} never sees Ann's folded AA`);
+  const annView = G.viewFor(t, 'p0', 3000);
+  assert.deepEqual(annView.me.pastCards[1], ['As', 'Ah']);
+  assert.deepEqual(has(annView.showdown, ['As', 'Ah']), []);
+  assert.deepEqual(has(annView.log, ['As', 'Ah']), []);
 });
 
 test('the last aggressor on the river shows first, then clockwise', () => {

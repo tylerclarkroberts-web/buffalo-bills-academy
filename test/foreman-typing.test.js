@@ -348,7 +348,7 @@ async function boot(t) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'poker-fm-type-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const clock = { t: 1_700_000_000_000 };
-  const r = createApp({ dataDir, now: () => clock.t, devLogin: true, vein: () => ({ veinMs: 60000, cells: 7 }) });
+  const r = createApp({ dataDir, now: () => clock.t, devLogin: true, env: { ...process.env, MINE_TRAINING: '0' }, vein: () => ({ veinMs: 60000, cells: 7 }) });
   const server = await new Promise((res) => { const s = r.app.listen(0, () => res(s)); });
   t.after(async () => { r.shutdown(); server.closeAllConnections?.(); await new Promise((res) => server.close(res)); });
   const base = `http://127.0.0.1:${server.address().port}`;

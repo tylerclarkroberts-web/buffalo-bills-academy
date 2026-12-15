@@ -4,6 +4,8 @@ import { blocked, deepWater, distance, surface, inCamp } from './land.js';
 import { BY_ID } from '../engine/creatures.js';
 
 const profiles = {
+  sirenobethylus: { cruise: 3.1, speed: 5.2, turn: 2.3, period: 3.7 },
+  meganeuropsis: { cruise: 6.3, speed: 8.4, turn: 1.5, period: 6.1 },
   darwinylus: { cruise: 2.3, speed: 3.8, turn: 1.9, period: 4.3 },
   titanomyrma: { cruise: 3.9, speed: 4.8, turn: 1.3, period: 6.4 },
   kalligramma: { cruise: 4.6, speed: 3.6, turn: 1.1, period: 7.3 },
@@ -14,7 +16,9 @@ const profiles = {
 export const flightProfile = (id) => profiles[id];
 const winged = new Set(['dragonfly', 'lacewing', 'moth', 'cicada', 'lanternfly', 'caddisfly', 'queen-ant']);
 export function flyingPet(b) {
-  if (b.evo === 1 && b.style?.variety?.base) return false;
+  // Clean Stage II has its own anatomy. Only a botched rebuild can
+  // actually be riding the stored variety chassis instead of its wings.
+  if ((b.evo || b.style?.evo) === 1 && (b.style?.botched || b.botched) && b.style?.variety?.base) return false;
   return (
     !!profiles[b.species] ||
     b.species === 'megachile' ||

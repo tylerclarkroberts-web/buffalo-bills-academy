@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { randomStream } from '../../../server/valley/land.js';
+import { stormCell } from './weatherCues.js';
 
 const tau = 2 * Math.PI;
 
@@ -106,11 +107,10 @@ function lightning() {
   function strike(seed) {
     if (seed === last) return;
     last = seed;
-    const rand = randomStream(Math.imul(seed, 0x9e3779b1)),
-      start = rand() * tau;
+    const { rand, bearing } = stormCell(seed);
     let i = 0;
     for (let k = 0; k < 3; k++) {
-      const angle = start + (k * tau) / 3 + rand() * 0.47;
+      const angle = bearing(k);
       const s = Math.sin(angle),
         c = Math.cos(angle);
       const vertex = (u, v) => points.setXYZ(i++, s * 211 + u * c, v, -c * 211 + u * s);

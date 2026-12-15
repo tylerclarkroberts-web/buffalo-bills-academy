@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { waterLevel, distance } from '../../../server/valley/land.js';
+import { waterLevel, height, distance } from '../../../server/valley/land.js';
 import { biteRadius, approachSeconds, diveSeconds } from '../../../server/valley/swim.js';
 import { Facets } from './facets.js';
 
@@ -155,17 +155,19 @@ export function sharkSchool(scene) {
         const along = dt < 0 ? -1.47 - 6.85 * (1 - progress ** 1.56) : -1.47 + dt * 4.1;
         const px = x + dx * along,
           pz = z + dz * along;
-        mesh.position.set(px, waterLevel(px, pz, sea) - 0.39 + 0.41 * crest - 1.27 * dive * dive, pz);
+        const level = waterLevel(px, pz, sea);
+        const y = level - 0.39 - (p.dive || 0) + 0.41 * crest - 1.27 * dive * dive;
+        mesh.position.set(px, p.dive ? max(height(px, pz) + 0.46, y) : y, pz);
         mesh.rotation.set((reduced ? 0 : 0.37) * max(-1, min(1, dt * 4)) * crest, Math.atan2(dx, dz) + 0.061 * beat, 0);
         stem.rotation.y = beat * 0.32;
         tail.rotation.y = reduced ? 0 : 0.55 * sin(11 * dt - 1.1);
         jaw.rotation.x = dt < 0.04 ? 0.93 * crest : 0.07;
         if (dt < 0 && p.id === me.id) {
-          marks.ring(x, z, biteRadius, 0.13, 0xff4b21);
-          marks.ring(x, z, progress * biteRadius, 0.082, 0xffedb1);
+          marks.ring(x, z, biteRadius, 0.13, 0xff4b21, 1, !!me.dive);
+          marks.ring(x, z, progress * biteRadius, 0.082, 0xffedb1, 1, !!me.dive);
         }
-        if (!reduced && dive < 0.35) marks.ring(px, pz, 0.53, 0.06, 0xcbf9ff, 0.76);
-        if (!reduced && dt >= 0 && dt < 0.25 && a.splashed !== at) {
+        if (!reduced && !p.dive && dive < 0.35) marks.ring(px, pz, 0.53, 0.06, 0xcbf9ff, 0.76);
+        if (!reduced && !p.dive && dt >= 0 && dt < 0.25 && a.splashed !== at) {
           a.splashed = at;
           fx.burst(new T.Vector3(x, waterLevel(x, z, sea), z), 21, 0xb0eff7, 3.2, true);
         }

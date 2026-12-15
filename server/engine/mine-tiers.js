@@ -2,6 +2,7 @@
 // every miner gets the same one. Shared with the browser: the server sizes the maze, drops the cave-ins and pays the
 // hazard rate; the browser draws the lantern, the dark and the acid worms from the same row.
 import { rng, makeMaze, validCells, firstPoolSteps } from './maze.js';
+import { trainingTier, trainingMaze } from './training-shaft.js';
 
 // cells: maze size (cells a side). loops/caves: extra openings, then cave-ins that block hallways (never a way out).
 // lamp/fog/ambient: multiples of the shaft's own lamp reach, fog distance and ambient light. flicker: 0 steady .. 1
@@ -32,7 +33,8 @@ export function dayTier(seed) {
 // A shift's maze never changes and nothing edits one once built, but the worm tick asks for it about four times a
 // second per miner (6-8 ms each for a deep shaft), so the last few are kept.
 const mazes = new Map();
-export function shiftMaze({ seed, cells, tier }) {
+export function shiftMaze({ seed, cells, tier, training }) {
+  if (trainingTier(training)) return trainingMaze(training); // a new miner's private, hand-dug tunnel (engine/training-shaft.js)
   const c = validCells(cells) ? cells : 7, t = tierInfo(tier), key = `${seed}:${c}:${t ? tier | 0 : ''}`;
   const kept = mazes.get(key);
   if (kept) return kept;

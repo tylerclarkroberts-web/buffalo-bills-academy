@@ -27,6 +27,58 @@ export class MineAudio {
   enter(depth = 0) { this.setDepth(depth); this.below = true; this.nextDrip(); }
   /** Back at the shift office: the Shaft 7 hum, and nothing dripping. */
   leave() { this.below = false; clearTimeout(this.dripTimer); this.setDepth(0); }
+  /** The bricked-up lift pulls against its brake, then somebody punches in. */
+  payrollClunk() {
+    const c = this.ctx;
+    if (!this.on || !c || !this.master || c.state === 'closed') return;
+    const out = c.createGain();
+    out.connect(this.master);
+    // Cable friction comes in uneven teeth as the winch winds up, then cuts dead.
+    const buf = c.createBuffer(1, Math.ceil(c.sampleRate * 1.55), c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < 0.84 * c.sampleRate; i++) {
+      const u = i / c.sampleRate;
+      const ratchet = Math.sin(56 * u + 90 * u * u + 0.5 * Math.sin(31 * u));
+      d[i] = (Math.random() * 2 - 1) * u * (0.075 + 0.22 * ratchet ** 6);
+    }
+    // Both catches have a heavy strike, a loose latch and a smaller recoil.
+    for (const [at, weight, lag] of [[0, 0.85, 0.092], [0.84, 1, 0.054]]) {
+      for (const [offset, amount, decay] of [[0, 1.35, 27], [lag, 1.05, 68], [lag + 0.073, 0.44, 45], [0.2, 0.36, 8]]) {
+        const start = Math.round((at + offset) * c.sampleRate);
+        const stop = Math.min(d.length, start + 6 * c.sampleRate / decay);
+        for (let i = start; i < stop; i++)
+          d[i] += (Math.random() * 2 - 1) * weight * amount * Math.exp(-(i - start) * decay / c.sampleRate);
+      }
+    }
+    // One faint return from the concrete shaft.
+    const echo = Math.round(0.183 * c.sampleRate);
+    for (let i = d.length - 1; i >= echo; i--) d[i] += d[i - echo] * 0.24;
+    // Let the same blows ring through the motor, steel casing and brake.
+    const src = c.createBufferSource(); src.buffer = buf;
+    for (const [hz, q, level] of [
+      [690, 1.4, 0.69], [79, 6, 5.6], [151, 27, 4.8], [236, 41, 2.5],
+      [432, 115, 2.1], [973, 180, 1.25], [2159, 37, 0.5], [617, 344, 1.65],
+    ]) {
+      const f = c.createBiquadFilter(), g = c.createGain();
+      f.type = 'bandpass'; f.frequency.value = hz; f.Q.value = q; g.gain.value = level;
+      src.connect(f); f.connect(g); g.connect(out);
+    }
+    const t = c.currentTime + 0.01;
+    src.start(t);
+    // The cables still vibrate after the brake catches.
+    for (const hz of [121, 125]) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.setValueAtTime(hz, t);
+      o.frequency.exponentialRampToValueAtTime(hz * 1.07, t + 0.84);
+      o.frequency.exponentialRampToValueAtTime(hz * 0.83, t + 2.56);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.112, t + 0.84);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 2.56);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + 2.57);
+    }
+    // Fade this cue alone if the miner leaves the office between pulses.
+    return () => out.gain.setTargetAtTime(0, c.currentTime, 0.008);
+  }
   nextDrip() {
     const [a, b] = (DRIPS[this.depth] || DRIPS[0]).every;
     clearTimeout(this.dripTimer);

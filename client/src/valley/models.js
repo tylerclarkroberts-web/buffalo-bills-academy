@@ -5,7 +5,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Facets, disposeTree } from './facets.js';
 
-async function library(load, url, names) {
+export async function library(load, url, names) {
   const { scene } = await load(url.href);
   try {
     const shapes = {};
@@ -31,7 +31,9 @@ export async function loadModels(load = (url) => new GLTFLoader().loadAsync(url)
       Array.from({ length: 14 }, (_, i) => 'J' + i)
     ).catch(() => null),
     Promise.all([
-      library(load, new URL('./assets/heads.glb', import.meta.url), ['Head', 'Predator', 'Eye', 'Pincer', 'Jaw']),
+      library(load, new URL('./assets/heads.glb', import.meta.url), [
+        'Head', 'Predator', 'Eye', 'Pincer', 'Jaw', 'Pelt', 'Shears', 'Valve', 'Tooth', 'Trapdoor',
+      ]),
       library(load, new URL('./assets/shells.glb', import.meta.url), [
         'Thorax',
         'Carapace',
@@ -96,6 +98,11 @@ export class Anatomy extends Facets {
     );
   }
 
+  // Dinosaur parts are already painted and in world-sized bind space.
+  painted(shape, bone, spine) {
+    this.parts.push({ shape, bone: bone.userData.index, spine, matrix: new T.Matrix4(), dyes: [] });
+  }
+
   dress(jacket, skin) {
     for (const bone of this.bones) {
       this.bind(bone);
@@ -138,7 +145,7 @@ export class Anatomy extends Facets {
       tint = new T.Color();
     let offset = first,
       cursor = first;
-    for (const { shape, bone, matrix, dyes } of this.parts) {
+    for (const { shape, bone, matrix, dyes, spine } of this.parts) {
       const paint = shape.color,
         [dark, base, light] = dyes;
       n.getNormalMatrix(matrix);
@@ -154,6 +161,19 @@ export class Anatomy extends Facets {
           g = paint.getY(i),
           b = paint.getZ(i),
           a = paint.getW(i);
+        if (!dark) {
+          color.setXYZ(j, r, g, b);
+          if (spine) {
+            // Body alpha is the continuous vertebra number divided by 20.
+            // Blend adjacent rows so grazing and lunging never tear the hide.
+            const row = Math.min(spine.length - 1, a * 20);
+            const k = Math.floor(row),
+              mix = row - k;
+            joints.setXY(j, spine[k].userData.index, (spine[k + 1] || spine[k]).userData.index);
+            weights.setXY(j, 1 - mix, mix);
+          }
+          continue;
+        }
         tint.setRGB(r, g, b);
         // Alpha is an authoring mask. Miners dye canvas and skin independently.
         // Bugs store weights for three Barn pigments, except fixed details like eyes.

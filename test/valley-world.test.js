@@ -66,7 +66,7 @@ test('the same wild previews a personal hunt, keeping regional floors and Barn a
   for (const a of w.wilds) {
     const v = high.get(a.id), r = low.get(a.id);
     assert.equal(r.level, a.level, a.id);
-    assert.equal(r.catchLevel, Math.min(a.level, 3));
+    assert.equal(r.catchLevel, Math.min(a.level, 1));
     assert.equal(v.level, 16 + species[a.species].rank, a.id);
     assert.equal(v.catchLevel, a.level);
     assert.ok(v.maxHp > r.maxHp && v.hp === v.maxHp, a.id);
@@ -153,14 +153,14 @@ test('a stronger thief must earn a new opening and a restart cannot stack the sc
   assert.equal(migrated.owner, q.id);
 });
 
-test('all 33 hunts are reachable in a complete day, with no spawn inside rocks or camp', () => {
+test('all 40 hunts are reachable in a complete day, with no spawn inside rocks or camp', () => {
   const { w, step } = fixture();
   const ids = new Set();
   for (let i = 0; i < 8; i++) {
     const sky = conditions(i * 300);
     for (const s of Object.keys(species)) if (available(s, sky)) ids.add(s);
   }
-  assert.equal(ids.size, 33);
+  assert.equal(ids.size, 40);
   assert.deepEqual(new Set(w.wilds.map((a) => a.species)), ids);
   for (const wild of w.wilds) {
     w.spawn(wild);
@@ -514,7 +514,7 @@ test('a wildlife knockout releases the hunt during the warning or the live conte
   }
 });
 
-test('a carried partner cannot hunt or secure a pack remotely, and recovers at camp', () => {
+test('a carried partner cannot hunt or secure a pack remotely, and needs the medic after depositing at camp', () => {
   const { p, at, act, bug, step, deposits } = fixture();
   at(p);
   p.partner.hp = 0;
@@ -526,7 +526,7 @@ test('a carried partner cannot hunt or secure a pack remotely, and recovers at c
   assert.equal(deposits.length, 0);
   p.z = -67;
   step();
-  assert.equal(p.partner.hp, p.partner.maxHp);
+  assert.equal(p.partner.hp, 0);
   assert.equal(deposits.length, 1);
 });
 test('camp upgrades need banked discoveries, supplies, five regions, three apex species and six timecards', () => {
@@ -770,7 +770,7 @@ test('removed stone arches cannot move a miner or grant supplies, including afte
   old.runs[p.id].partner.ability = 'Clear';
   const loaded = new World(old, w.now, () => assert.fail('no banking'));
   const back = loaded.connect(p.id, p.name);
-  assert.equal(loaded.doc.version, 5);
+  assert.equal(loaded.doc.version, 6);
   assert.equal(back.partner.ability, 'Echo');
   assert.equal(distance(back, p), 0);
   assert.equal(distance(back.partner, p.partner), 0);
@@ -801,7 +801,7 @@ test('new coastlines relocate old field saves without a deposit or a new wild ro
   assert.equal(wild.shiny, bug.shiny);
   assert.equal(wild.cycle, bug.cycle);
   assert.deepEqual(recovered.haul, p.haul);
-  assert.equal(loaded.doc.version, 5);
+  assert.equal(loaded.doc.version, 6);
 });
 
 test('an inspection needs proximity, adds notes in camp and never starts or claims a hunt', () => {

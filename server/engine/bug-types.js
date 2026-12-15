@@ -103,6 +103,8 @@ const SPECIES = {
   cascoplecia: ['amber', 3], aethiocarenus: ['amber', 3], mesophyletis: ['amber', 3], jeholopsyche: ['amber', 3],
   marrella: ['abyss', 3], wiwaxia: ['abyss', 3], aegirocassis: ['abyss', 3], tokummia: ['abyss', 3],
   mongolarachne: ['stone', 3], gigatitan: ['stone', 3], mazoscolopendra: ['stone', 3], rhyniella: ['stone', 3],
+  archaea: ['amber', 3], megamonodontium: ['stone', 3], douglassarachne: ['stone', 3], sirenobethylus: ['amber', 3],
+  deinocroton: ['amber', 3], meganeuropsis: ['stone', 3], pambdelurion: ['abyss', 3],
 };
 // 4 legendary: thought extinct and found again. Two more stat points than a common, never in an egg or the day's
 // ordinary wild bugs, and only one of each alive in the whole Academy at a time (server/mines.js LEGEND_DAYS).
@@ -126,6 +128,7 @@ const EXTINCT = new Set([...EXTINCT_IDS, 'hallucinochrysa', 'darwinylus', 'cerat
   'cascoplecia', 'aethiocarenus', 'mesophyletis', 'jeholopsyche',
   'marrella', 'wiwaxia', 'aegirocassis', 'tokummia',
   'mongolarachne', 'gigatitan', 'mazoscolopendra', 'rhyniella',
+  'archaea', 'megamonodontium', 'douglassarachne', 'sirenobethylus', 'deinocroton', 'meganeuropsis', 'pambdelurion',
 ]);
 export const isExtinct = (species) => EXTINCT.has(species);
 export const isValleySpecies = (species) => isExtinct(species) || species === 'secondhand' || species === 'uniontick';
@@ -159,6 +162,8 @@ export const typeEdge = (attacker, target) => moveTypeEdge(typeOf(attacker), typ
 // only from RARE_TIER up), and in an egg, which is always a common.
 export const WILD_ODDS = { 1: 10, 2: 4, 3: 1 };
 export const RARE_TIER = 3;
+export const RARE_RARITY = 3;
+export const isRarePlus = (species) => rarityOf(species) >= RARE_RARITY;
 
 const IGNORE_EFF = new Set(['heal', 'bounce', 'clam', 'dead', 'flourish', 'swap', 'snack']);
 /** Type matchup chip shown on move & squad buttons (accepts move type OR species; honours fire ants rafting over Water). */

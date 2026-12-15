@@ -13,7 +13,7 @@ export function preferences() {
   try {
     const values = JSON.parse(localStorage.getItem(key)) || {};
     const result = { ...defaults };
-    if (['auto', 'low', 'medium', 'high', 'ultra'].includes(values.quality)) result.quality = values.quality;
+    if (['auto', 'low', 'medium', 'high', 'ultra', 'cinematic'].includes(values.quality)) result.quality = values.quality;
     for (const key of ['timing', 'alerts', 'still']) if (typeof values[key] === 'boolean') result[key] = values[key];
     for (const key of ['ambient', 'music', 'effects', 'zoom']) {
       const n = values[key];

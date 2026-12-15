@@ -21,11 +21,14 @@ test('the art knows every quirk the server can roll, and only those', () => {
 test('clean bugs and the old botched shape are drawn exactly as before', () => {
   const h = crypto.createHash('sha256');
   for (const b of ROSTER) for (const fine of [1, 2]) {
+    // Verify the complete pre-Undergrowth roster before hashing the seven additions.
+    if (b.id === 'archaea' && fine === 1)
+      assert.equal(h.copy().digest('hex'), '8d98fce4bf87dc4d1281256e30acb85ae9cfa253bccee22079c9e988f6d0b3f0');
     for (const lvl of [1, 10]) h.update(JSON.stringify(spriteGrid(b, lvl, fine, 0)));
     for (const evo of [1, 2]) { const v = varietyFor(5, b.id); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, false, v))); h.update(JSON.stringify(spriteGrid(b, undefined, fine, evo, true, v))); }
   }
   // Stage I is the original pre-retro art; Stage II, the old botched shape, and Stage III match main before #314. If any of that is ever changed on purpose, this is the line to update
-  assert.equal(h.digest('hex'), '8d98fce4bf87dc4d1281256e30acb85ae9cfa253bccee22079c9e988f6d0b3f0');
+  assert.equal(h.digest('hex'), 'adfb411dd4a4ff29059816ff57102033cfe2ba55b529b1ad2d9573fa018781af');
 });
 
 test('every species draws every quirk on every grid, on every beat, inside the frame', () => {

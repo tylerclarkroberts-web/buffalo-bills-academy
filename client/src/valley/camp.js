@@ -1,9 +1,11 @@
 import * as T from 'three';
+import { medic } from '../../../server/valley/catalog.js';
 import { surface, plots } from '../../../server/valley/land.js';
 import { acidSeep, acidFizz, freightCart } from './freight.js';
 import { Facets } from './facets.js';
 import { campsites, furnishing } from './campsites.js';
 import { blade, crystal, fern } from './landscape.js';
+import { stationFinish } from './fieldMaterials.js';
 import { campFern } from './gorgeFlora.js';
 import { foliageAtlas, sheet } from './foliageAtlas.js';
 
@@ -40,7 +42,7 @@ function fence(f, x, z, w) {
 function platform(f, plants) {
   for (const s of sides) {
     pole(f, s * 5.1, 2, 3.73);
-    fence(f, s * 7.3, 1.8, 1.86);
+    if (s > 0) fence(f, s * 7.3, 1.8, 1.86);
     const x = s * 6.6;
     f.box(x, 0.69, 4, 2.24, 1.38, 1.77, timber);
     for (const side of sides) {
@@ -52,7 +54,7 @@ function platform(f, plants) {
       const p = x + s * (2 + j * 0.27);
       f.rod([p, 0, 4], [p + s * 0.78, 1.85 + j * 0.57, 4.11], 0.47, 0.064, j === 1 ? 0x32ced0 : 0x23a496, 5);
     }
-    for (let j = 0; j < 7; j++) {
+    for (let j = s < 0 ? 3 : 0; j < 7; j++) {
       campFern(plants, new T.Vector3(s * (5.12 + 3.7 * sin(j * 7) ** 2), 0, j * 1.42 - 1), 1.07 + 0.28 * cos(j));
     }
     // Old iron gantry. The walking boot is straight down the track.
@@ -83,6 +85,61 @@ function platform(f, plants) {
     const a = i * 2.4, r = 2.81 + 10 * (sin(i * 423.54) * 0.5 + 0.5);
     f.oval(sin(a) * r, 0.009, cos(a) * r, 0.048 + (i % 8) * 0.02, 0.032, 0.081, [0xb7874e, 0xf5cd83, 0xcb9655][i % 3], 4, 3);
   }
+}
+
+function medicTent(f) {
+  const { x, z } = medic;
+  const canvas = 0xfff3d6, mint = 0x65cfa9, teal = 0x107564, pink = 0xe9767c;
+  const box = (dx, y, dz, ...args) => f.box(x + dx, y, z + dz, ...args);
+  box(0, .08, 0, 4.6, .16, 3.8, oak);
+  box(0, 1.24, -1.74, 4.2, 2.4, .1, canvas);
+  for (const s of sides) {
+    box(s * 2.05, 1.24, 0, .09, 2.4, 3.52, canvas);
+    box(s * 1.16, 2.85, 0, 2.64, .17, 4.1, canvas, -s * .44);
+    box(s * 1.16, 2.85, 2.06, 2.64, .22, .1, teal, -s * .44);
+    box(s * 1.86, 1.28, 1.76, .46, 2.5, .29, mint, s * .15);
+    box(s * 1.86, 1.19, 1.76, .51, .14, .34, gold);
+    box(0, 3.55, s * 2.09, 1.14, 1.14, .12, teal);
+    for (const w of [.26, .83]) box(0, 3.55, s * 2.17, w, 1.09 - w, .06, canvas);
+  }
+  // Hikari leans on the counter in her Bug Center uniform.
+  const skin = 0xffd9bb, rose = 0xc95469, cream = 0xfffaf5;
+  const oval = (dx, y, dz, ...args) => f.oval(x + dx, y, z + dz, ...args);
+  oval(0, 1.03, .2, .47, .64, .32, mint);
+  oval(0, 1.44, .26, .19, .24, .19, skin);
+  for (const s of sides) {
+    oval(s * .35, 1.36, .31, .21, .21, .21, mint);
+    f.rod([x + s * .4, 1.34, z + .35], [x + s * .47, 1.19, z + .74], .16, .115, mint, 8);
+    oval(s * .45, 1.21, .76, .14, .12, .12, cream);
+    oval(s * .4, 1.2, .93, .13, .09, .19, skin);
+    box(s * .13, 1.39, .52, .14, .31, .05, cream, -s * .78);
+    oval(s, 1.34, 1, .15, .23, .15, s > 0 ? mint : red);
+    box(s, 1.58, 1, .19, .1, .19, canvas);
+  }
+  oval(0, 1.29, .54, .07, .08, .04, gold);
+  oval(0, 1.99, .16, .59, .61, .5, rose, 12, 8);
+  oval(0, 1.93, .39, .48, .48, .41, skin, 16, 10);
+  for (const s of sides) {
+    oval(s * .46, 1.98, .41, .12, .37, .19, pink);
+    oval(s * .18, 1.92, .765, .055, .087, .035, 0x542b3c);
+    oval(s * .18 - .012, 1.95, .798, .018, .022, .012, cream);
+    oval(s * .28, 1.82, .704, .07, .036, .023, 0xf28c86);
+    box(s * .045, 1.755, .776, .102, .025, .02, rose, s * .35);
+    oval(s * .25, 2.25, .57, .24, .21, .17, pink, 10, 6, -.07);
+    f.rod([x + s * .22, 2.53, z + .38], [x + s * .35, 2.79, z + .4], .028, .02, teal);
+    oval(s * .35, 2.79, .4, .055, .062, .055, mint);
+  }
+  oval(-.085, 2.26, .64, .215, .195, .16, 0xf88c92, 10, 6, -.085);
+  for (let i = 0; i < 6; i++) {
+    const dx = .51 + .035 * (i % 2);
+    oval(dx, 1.82 - i * .11, .51 + .05 * i, .124 - .008 * i, .11, .1, i % 2 ? pink : rose);
+  }
+  oval(.54, 1.3, .78, .104, .053, .1, gold);
+  oval(0, 2.49, .34, .44, .2, .33, cream, 12, 6);
+  box(0, 2.5, .638, .57, .22, .07, cream);
+  for (const w of [.06, .18]) box(0, 2.5, .682, w, .24 - w, .025, teal);
+  box(0, .57, 1, 2.9, 1, .73, teal);
+  box(0, 1.08, 1, 3.1, .13, .94, oak);
 }
 
 function elevator(f) {
@@ -118,6 +175,8 @@ function elevator(f) {
 const canvasColors = [
   [0xd28b3c, 0xeaab53, 0xf1bf61], [0xb1521f, 0xf1821b, 0xffc131],
   [0x076869, 0x0b9682, 0x5fd7bc], [0x623f91, 0x9b64c5, 0xda9aef],
+  [0x598a91, 0xe5fff1, 0xc694ee],
+  [0x180f21, 0x652247, 0xff9142],
 ];
 function tent(f, canvas, tier) {
   const [shade, sun, flap] = canvasColors[canvas] || canvasColors[0];
@@ -487,6 +546,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
   hub.position.y = 1.45;
   const plants = sheet(new Facets());
   platform(f, plants);
+  medicTent(f);
   const safe = new T.Mesh(new T.RingGeometry(67.79, 68, 196).rotateX(-PI / 2),
     new T.MeshBasicMaterial({ color: 0xffcc47, transparent: true, opacity: 0.88 }));
   safe.position.y = 0.071;
@@ -524,6 +584,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
   const leaves = new T.Mesh(plants.geometry(),
     new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, map: atlas, alphaTest: .36 }));
   leaves.name = 'Station ferns';
+  stationFinish(station, leaves, scene);
   station.castShadow = station.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
   hub.add(station, leaves);
   // The thirteen brass ticks run backwards. The whole dial sits on one face,
@@ -599,6 +660,7 @@ export function makeCamp(scene, atlas = foliageAtlas()) {
       }
       let cart;
       for (const n of s.nodes) {
+        if (n.kind === 'trace' || n.kind === 'keepsake') continue;
         if (Math.hypot(n.x - me.x, n.z - me.z) > 71) continue;
         if (n.kind === 'cart') {
           if (!landing) cart = n;

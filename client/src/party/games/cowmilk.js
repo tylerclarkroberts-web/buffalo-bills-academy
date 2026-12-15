@@ -7,9 +7,9 @@
 //   while she kicks spills milk and builds her strain; miss beats and she gets cranky. Full strain and she breaks free:
 //   some milk is lost and it is back to the grab. A full 600 ml bottle goes to the judge and a faster cow comes in.
 // Score = 3 a millilitre in the bottle + 40 a second you keep her held + 250 a bottle judged.
-import { paintBg } from '../p5/art.js';
-import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, cowpoke, offscreen, pad, plate, meter, softShadow } from '../kit.js';
-import { cow, cowPatches, arena } from './art.js';
+import { scenery } from '../retro/minigameScene.js';
+import { PAL, TAU, rng, roundRect, sfx, buzz, clamp, cowpoke, pad, plate, meter, softShadow } from '../kit.js';
+import { cow, cowPatches } from './art.js';
 import { rays, slab, hazard, P5 } from '../p5/style.js';
 
 const SECS = 40, FULL = 600, REACH = 50, SETTLE = 2.8;
@@ -18,7 +18,6 @@ export function create({ w, h, seed, me, juice: J }) {
   const r = rng(seed);
   const g = { score: 0, over: false, time: SECS, t: 0, phase: 'grab', ml: 0, bottles: 0, cowN: 0, grip: false, stam: 0, settle: 0, gripT: 0, strain: 0, stun: 0, streak: 0, perfect: 0, grabs: 0, thrown: 0, breaks: 0, judge: 0, lunge: 0, pads: [0, 0], spill: [], shakeDir: 0, shakeWarn: 0, shaking: 0, braced: 0, beats: [], kicks: [], kickMsg: 0 };
   const groundY = h * 0.6;
-  let bg = null;
   const hero = { x: w * 0.5, y: h * 0.74 };
   let c = null, held = false, lastBraceX = 0, ms0 = 0;
   const newCow = () => { g.cowN += 1; c = { x: r() < 0.5 ? -60 : w + 60, y: groundY + r() * h * 0.08, dir: 1, speed: 230 + g.cowN * 28, legs: 0, patches: cowPatches(seed + g.cowN * 7), turnAt: 0.5, mode: 'run', mt: 0, vy: 0, tail: 0, head: 0, buck: 0, kick: 0, sprint: 0, warn: 0, nextBuck: 2 + r() * 1.5, nextSprint: 1.5 + r() * 1.2 }; c.dir = c.x < 0 ? 1 : -1; };
@@ -173,8 +172,9 @@ export function create({ w, h, seed, me, juice: J }) {
     ctx.save(); ctx.fillStyle = col; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3; ctx.beginPath(); const d = dir;
     ctx.moveTo(cx + d * sz, cy); ctx.lineTo(cx - d * sz * 0.3, cy - sz); ctx.lineTo(cx - d * sz * 0.3, cy - sz * 0.4); ctx.lineTo(cx - d * sz, cy - sz * 0.4); ctx.lineTo(cx - d * sz, cy + sz * 0.4); ctx.lineTo(cx - d * sz * 0.3, cy + sz * 0.4); ctx.lineTo(cx - d * sz * 0.3, cy + sz); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   };
+  const bg = scenery('cowmilk', w, h);
   g.draw = (ctx) => {
-    if (!paintBg(ctx, 'cowmilk', w, h, { dim: 0.12 })) { bg ||= offscreen(w, h, (x) => arena(x, w, h, { seed: 5 })); ctx.drawImage(bg, 0, 0, w, h); }
+    ctx.drawImage(bg, 0, 0, w, h);
     if (g.phase === 'grab' || g.phase === 'judge') {
       // the grab ring around you, glowing when she is inside it
       const inReach = Math.hypot(c.x - hero.x, (c.y - hero.y) * 0.6) < REACH + 8 && g.phase === 'grab' && !g.grip && c.mode !== 'buck';

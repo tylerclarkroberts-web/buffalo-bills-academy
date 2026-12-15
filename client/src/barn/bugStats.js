@@ -3,6 +3,7 @@
 // same way wherever it shows. The numbers come from the server's view of the bug (server/barn.js) and the gym's own
 // constants (server/engine/gym.js); nothing here decides anything.
 import { STANCES } from '../../../server/engine/bug-combat.js';
+import { isRarePlus } from '../../../server/engine/bug-types.js';
 import { GRIT_MAX } from '../../../server/engine/bout.js';
 import { GUIDE_ENERGY, FIT_CAP, ROID_POWER, ROID_BULK, TIRED_BELOW, TIRED_SLOW, SLOWEST, ENERGY_PER_HOUR, FIT_GRACE_DAYS, FIT_FADE_PER_DAY, DECAY_PER_HOUR, PATHS } from '../../../server/engine/gym.js';
 
@@ -36,7 +37,9 @@ export function statRows(pen, stanceId = pen?.battle?.stance) {
   const rows = {
     fed: { name: 'Fed', value: `${n.hunger}`, bar: n.hunger, tone: n.hunger < 30 ? 'low' : '',
       does: `${care} At 70 or more, a bug resting in a stall heals twice as fast. At 0 it stops healing. Under 10 it will not train.`,
-      change: 'Feed, a meal from your bag, or a feeder. Runs down over about a week.' },
+      change: isRarePlus(pen.species)
+        ? 'Feed, a meal from your bag, or a feeder. Runs down in about three and a half days (twice as fast as a common).'
+        : 'Feed, a meal from your bag, or a feeder. Runs down over about a week.' },
     mood: { name: 'Mood', value: `${n.mood}`, bar: n.mood, tone: n.mood < 30 ? 'low' : '',
       does: `${care} With Fed it keeps the daily XP coming.`,
       change: 'Play, more with a toy out. Most workouts cost some. Runs down in about two and a half days.' },

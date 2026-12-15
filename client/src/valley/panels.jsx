@@ -1,13 +1,36 @@
+import { RARITY } from '../../../server/engine/bug-types.js';
+import { keepsakes } from '../../../server/valley/den.js';
+import { haunts } from '../../../server/valley/haunts.js';
 import { JAR_IDS, JAR_TIERS } from '../../../server/engine/jars.js';
 import { lavaFlows } from '../../../server/valley/lava.js';
+import { DinoLog } from './DinoLog.jsx';
+import { isPredator, hides } from '../../../server/valley/dinosaurField.js';
+import { DiveLog } from './DiveLog.jsx';
+import NaturalHistory from './NaturalHistory.jsx';
+import { TraceLog } from './TraceLog.jsx';
+import { sizeName } from '../../../server/valley/expedition.js';
 import { Casebook } from './Casebook.jsx';
 import { Visitor, ReturnSlip, Cookfire, Outpost, Companion, KitSettings } from './Outpost.jsx';
+import { Training, Dressing } from './Training.jsx';
 import React, { useState } from 'react';
-import { regions, plots, CORE_LIMIT, LIMIT, MAX_WADE, height, tidalScale } from '../../../server/valley/land.js';
+import {
+  distance,
+  regions,
+  plots,
+  CORE_LIMIT,
+  LIMIT,
+  MAX_WADE,
+  height,
+  tidalScale,
+} from '../../../server/valley/land.js';
 import {
   acidCart,
+  collectionRarity,
+  medic,
   powers,
   species,
+  originalBook,
+  undergrowth,
   materials,
   cards,
   furniture,
@@ -22,7 +45,6 @@ import {
   starterRegion,
   reportSteps,
   research,
-  ranks,
   sealsNeeded,
   nextWindow,
   noteTypes,
@@ -157,7 +179,7 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         <rect key={p.id} x={p.x - 5} y={p.z - 5} width="10" height="10" fill={p.id === s.me ? '#ffcc4e' : '#dec7ac'} />
       ))}
       {s.nodes
-        .filter((n) => ['track', 'card', 'relic', 'case', 'acid'].includes(n.kind) || !big)
+        .filter((n) => n.kind !== 'keepsake' && (!big || ['track', 'card', 'relic', 'case', 'acid', 'trace'].includes(n.kind)))
         .map((n) =>
           n.kind === 'acid' ? (
             <path
@@ -173,19 +195,39 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
               key={n.id}
               cx={n.x}
               cy={n.z}
-              r={unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'case' ? 4 : 1.7)}
+              r={
+                unit * (n.kind === 'track' ? 5 : n.kind === 'card' || n.kind === 'case' || n.kind === 'trace' ? 4 : 1.7)
+              }
               fill={
                 n.kind === 'case'
                   ? '#ee6eff'
-                  : n.kind === 'card'
-                    ? '#ffe36f'
-                    : n.kind === 'track'
-                      ? '#fe986b'
-                      : '#d6db9a'
+                  : n.kind === 'trace'
+                    ? '#acfff3'
+                    : n.kind === 'card'
+                      ? '#ffe36f'
+                      : n.kind === 'track'
+                        ? '#fe986b'
+                        : '#d6db9a'
               }
             />
           )
         )}
+      {s.dinosaurs?.some((d) => d.targeting) &&
+        hides
+          .filter((h) => distance(me, h) < 110)
+          .map((h) => (
+            <circle key={h.x} cx={h.x} cy={h.z} r={unit * 6} fill="#8fe779" stroke="#ffd55d" strokeWidth={unit * 2} />
+          ))}
+      {s.dinosaurs?.map((d) => (
+        <path
+          key={d.id}
+          d="M0 -9L7 7L0 4L-7 7Z"
+          fill={isPredator(d.species) ? '#ff4141' : '#c0fb8f'}
+          stroke="#202d28"
+          strokeWidth="1.7"
+          transform={'translate(' + d.x + ' ' + d.z + ') rotate(' + (d.yaw * 180) / Math.PI + ') scale(' + unit + ')'}
+        />
+      ))}
       {s.wilds.map((w) => (
         <circle key={w.id} cx={w.x} cy={w.z} r={unit * 4.5} fill={w.shiny ? 'cyan' : '#ff875d'} />
       ))}
@@ -194,6 +236,9 @@ export function Radar({ s, me, yaw = me.yaw, big = false, mark }) {
         .map((q) => (
           <circle key={q.id} cx={q.x} cy={q.z} r={unit * 5} fill="#e2afff" />
         ))}
+      {big && haunts.map((site) => (
+        <circle key={site.id} cx={site.x} cy={site.z} r={unit * 2.3} fill="#fce1ac" stroke="#321910" strokeWidth={unit} />
+      ))}
       {big &&
         regions.map((name, i) => (
           <text
@@ -417,30 +462,56 @@ function Checklist({ steps }) {
   );
 }
 
-function Journal({ s, send, inspect, onClose }) {
+function surveyHint(guide, area, guided, steps) {
+  if (steps.every(([done]) => done)) return 'Walk into the camp ring to file this survey.';
+  if (!guided) return 'Choose Guide survey to point the gold arrow at the next task here.';
+  if (guide?.kind === 'sign')
+    return guide.label + ' · Follow the gold arrow. Within 5 m, use Study (E) to log this sign.';
+  switch (guide?.label) {
+    case 'Boot':
+      return 'Follow the rails to the walking boot. Weaken the bug and tag on green (G).';
+    case 'Tag a local':
+      return 'Break its defense, get within 7 m and tag on green (G). Tagging is free.';
+    case 'Timecard':
+      return 'Read the Inspector’s timecard at the gold marker (E).';
+    case 'Sample':
+      return 'Gather a local supply (E). Carry it into camp to save the sample.';
+    case 'Watch quietly':
+      return 'Watch quietly · Sneak (H), face a feeding or sleeping local within 18 m and hold still for 2s.';
+    case 'Study behavior':
+      return 'Guard your partner on impact or dodge through a strike. You can also watch a meal or nap.';
+    case 'Search area':
+      return 'Use Scan (X) at the gold marker to find a local bug.';
+    case 'File at camp':
+      return 'Bring the sample inside the camp ring to file this survey.';
+    case 'Mine cart':
+      return 'Walk the acid to camp first. The survey can wait.';
+    case 'My marker':
+      return 'Clear your map marker to see the survey route.';
+    default:
+      return 'No fresh lead in ' + regions[area] + '. Try another region or check back later.';
+  }
+}
+
+function Journal({ s, send, inspect, onClose, cue }) {
   const h = s.home;
   const first = learning(h);
-  const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : 0));
-  const list = Object.values(species).filter((a) => a.area === area);
+  const readyBug = s.guide?.label === 'Ready to catch' ? species[s.guide.species] : null;
+  const [area, choose] = useState(h.route ?? species[h.pin]?.area ?? (first ? starterRegion(h) : readyBug?.area ?? 0));
+  const [supplement, setSupplement] = useState(false);
+  const list = Object.values(species).filter((a) => supplement ? undergrowth.includes(a.id) : a.area === area);
+  const original = originalBook.filter((id) => h.book.includes(id)).length;
+  const newFinds = undergrowth.filter((id) => h.book.includes(id)).length;
   const steps = reportSteps(h, s, area);
   const filed = h.reports.includes(area);
   const follow = h.route === area;
   const automatic = first && !h.pin && h.route == null && !h.followCase && !h.waypoint && area === starterRegion(h);
-  const task = s.guide?.label;
-  const guidance = {
-    Boot: 'Find the walking boot. Weaken the bug, then tag on green.',
-    'Tag a local': 'Break its defense. Get within 7 m and tag on green.',
-    Timecard: 'Read the Inspector’s timecard at the gold marker.',
-    Sample: 'Gather wood, stone, resin or fiber here. Carry it home.',
-    'Study behavior': 'Guard a hit, dodge through one or watch it feed or sleep.',
-    'File at camp': 'Walk into the camp ring to file your survey.',
-  };
   return (
     <>
       <div className="ev-journal-title">
         <h2>Field journal</h2>
         <small>
-          {h.book.length}/{totalSpecies} home
+          {original}/{originalBook.length} original · {newFinds}/{undergrowth.length} new
         </small>
       </div>
       {first ? (
@@ -448,29 +519,37 @@ function Journal({ s, send, inspect, onClose }) {
           <b>
             First crossing · {h.reports.length}/{firstSurveys} surveys
           </b>
-          <p>“File three regional surveys at camp. Then we’ll let you bring a live bug home.” — Inspector</p>
+          <p>“File three surveys at camp before your first catch. The paperwork must predate the bug.” — Inspector</p>
         </div>
       ) : (
         !h.book.length && (
           <p>
             {s.haul.length
               ? 'Walk into the camp ring to keep your first catch.'
-              : 'Lift cleared. Complete a bug’s checklist, catch it and walk home.'}
+              : readyBug
+                ? readyBug.name +
+                  (s.nextJar ? ' · Follow the gold arrow and catch on green (C).' : ' · Studied. You need a jar to catch it.')
+                : 'Surveys cleared. Use Track on a local bug and finish its checklist.'}
           </p>
         )
       )}
       <div className="ev-index">
         <label>
           Region
-          <select aria-label="Region" value={area} onChange={(e) => choose(Number(e.target.value))}>
+          <select aria-label="Region" value={supplement ? 'undergrowth' : area} onChange={(e) => {
+            const extra = e.target.value === 'undergrowth';
+            setSupplement(extra);
+            if (!extra) choose(Number(e.target.value));
+          }}>
             {regions.map((r, i) => (
               <option key={r} value={i}>
                 {r} {h.reports.includes(i) ? '✓' : ''}
               </option>
             ))}
+            <option value="undergrowth">Undergrowth · all seven</option>
           </select>
         </label>
-        {filed ? (
+        {supplement ? null : filed ? (
           <strong>✓ Survey filed</strong>
         ) : (
           <button
@@ -485,36 +564,46 @@ function Journal({ s, send, inspect, onClose }) {
           </button>
         )}
       </div>
-      {!filed && (
+      {supplement && (
+        <p className="ev-next-step">
+          {newFinds === undergrowth.length
+            ? 'Blackthorn canvas unlocked · Find it in Camp.'
+            : 'Bring all seven home for Blackthorn canvas. The Inspector still wants the original 33.'}
+        </p>
+      )}
+      {!supplement && !filed && (
         <>
           <Checklist steps={steps} />
-          <div className="ev-next-step">
-            {steps.every(([done]) => done)
-              ? 'Return to camp to file.'
-              : (follow || automatic) && guidance[task]
-                ? guidance[task]
-                : 'Follow the gold marker. Walk into camp to file all four findings.'}
-          </div>
+          <div className="ev-next-step">{surveyHint(s.guide, area, follow || automatic, steps)}</div>
         </>
       )}
       <details className="ev-how">
         <summary>How do I study and catch bugs?</summary>
         <p>
-          Sneak (H) and face a feeding or sleeping bug within 18 m. Stay still for two seconds. Or dodge through a
-          strike or guard your partner on impact. Each new behavior makes the green window wider.
+          Boot Marsh needs one behavior. Other first-crossing surveys need two different kinds from any local bugs.
+          Feeding, sleeping and attacking each count once.
         </p>
         <p>
-          Use Track to follow signs. Break its defense and get within 7 m. Tag (G) releases it for free. Catch (C) uses
-          your selected jar. For more seals, dodge the counter and wear it down again.
+          Watch quietly · Face a bug eating or asleep within 18 m. Sneak (H) and stand still for 2s. For an attack,
+          guard your partner on impact or dodge through a strike. Each new note widens that species’ green window.
         </p>
         <p>
-          Research stays forever. Bring catches, acid and gathered supplies back inside the camp ring before you die.
+          After the timecard and sample, follow any listed signs. Use Study (E) within 5 m of each one.
+          Those clues also count toward catching that bug.
+        </p>
+        <p>
+          Use Track to follow one species. Break its defense and get within 7 m. Tag (G) releases it for free.
+          Catch (C) uses your selected jar. For more seals, dodge the counter and wear it down again.
+        </p>
+        <p>
+          Death costs you every sample, supply, catch and canister still in your pack. Tags, notes, signs, timecards
+          and everything delivered to camp stay yours.
         </p>
       </details>
       <Jar s={s} send={send} />
       <section>
         <h3>
-          Local bugs · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
+          {supplement ? 'Undergrowth' : 'Local bugs'} · {list.filter((a) => h.book.includes(a.id)).length}/{list.length} home
         </h3>
         {list.map((a) => {
           const id = a.id,
@@ -523,6 +612,7 @@ function Journal({ s, send, inspect, onClose }) {
           const hidden = a.rank === 3 && !h.tuned;
           const forecast = !available(id, s) && h.tier >= 3 ? nextWindow(id, s, s.time) : null;
           const notes = h.notes?.[id] || [];
+          const sighting = h.sightings?.[id];
           const checks = research(h, id);
           const todo = checks.find((step) => !step.done);
           const tracking = h.pin === id;
@@ -533,10 +623,10 @@ function Journal({ s, send, inspect, onClose }) {
               <div>
                 <b>
                   {caught ? '✓ ' : ''}
-                  {hidden ? 'Unknown anomaly' : a.name}
+                  {hidden ? 'Unknown Relic' : a.name}
                 </b>
-                {' · '}
-                {ranks[a.rank]}
+                {!hidden && ' · Relic · ' + RARITY[collectionRarity(id)].name}
+                {supplement ? ' · ' + regions[a.area] : undergrowth.includes(id) && ' · Undergrowth'}
                 {!hidden && flightProfile(id) && ' · Flies'}
                 {hidden ? (
                   <small>Tune a blue crystal with the tier IV receiver.</small>
@@ -557,13 +647,20 @@ function Journal({ s, send, inspect, onClose }) {
                             ? 'Next · ' + todo.label
                             : 'Studied · finish first crossing'}
                       </summary>
+                      {sighting && (
+                        <small>
+                          Longest sighting · {sighting.cm} cm · {regions[sighting.area]}
+                          <br />
+                          {[sizeName(sighting), sighting.mark, 'Field ID ' + sighting.code].filter(Boolean).join(' · ')}
+                        </small>
+                      )}
                       {!caught && <Checklist steps={checks.map(({ done, label }) => [done, label])} />}
                       {caught && <small>Already home. No repeat research needed.</small>}
                       <small>{seen || !a.rank ? a.tell : 'Track the gold diamond. Study each sign within 5 m.'}</small>
                       <small className="ev-notes">
                         {notes.includes('feed') || h.lead === id || h.trails[id] > 0
                           ? tip(id)
-                          : 'Watch it feed or sleep. Or guard a hit or dodge through it.'}
+                          : 'Sneak (H) to watch a meal or nap. Guard or dodge a strike to study it.'}
                         {notes.length > 0 && (
                           <span>
                             {notes.map((k) => noteTypes[k]).join(' · ')} · +{notes.length * noteBonusMs} ms on green
@@ -613,6 +710,19 @@ function Journal({ s, send, inspect, onClose }) {
         })}
       </section>
       <Casebook {...{ s, send, onClose }} />
+      {!!h.keepsakes?.length && (
+        <details className="ev-how">
+          <summary>The other shift · {h.keepsakes.length}/{keepsakes.length}</summary>
+          {keepsakes.filter((k) => h.keepsakes.includes(k.id)).map((k) => (
+            <p key={k.id}><b>{k.name}</b> — {k.text}</p>
+          ))}
+          {h.keepsakes.length === keepsakes.length && <p>For once, you followed him home.</p>}
+        </details>
+      )}
+      <NaturalHistory {...{ s, send, onClose }} />
+      <TraceLog {...{ s, send, onClose, cue }} />
+      <DinoLog h={h} send={send} onClose={onClose} />
+      <DiveLog h={h} send={send} onClose={onClose} />
     </>
   );
 }
@@ -676,6 +786,52 @@ function Bait({ s, send, onClose }) {
   );
 }
 
+function Medic({ s, me, send }) {
+  const bug = me.partner;
+  const healthy = me.hp === 100 && bug.hp === bug.maxHp;
+  return (
+    <div className="ev-medic">
+      <img src="/bugcenter/hikari.webp" alt="" />
+      <small>Medic tent · <span lang="ja">蛍野ヒカリ</span></small>
+      <h2>Nurse Hikari</h2>
+      <p aria-live="polite">
+        {healthy ? '元気いっぱいですね！ You’re both in perfect health ♡'
+          : !bug.hp ? 'あら…… Those swirly eyes again. Up you get, little one ♪'
+          : 'おかえりなさい！ Welcome back ♡ Which one of you bit the other?'}
+      </p>
+      <p>You · {me.hp}/100 HP<br />{bug.name} · {bug.hp}/{bug.maxHp} HP</p>
+      {!healthy && (
+        <>
+          <button className="ev-bright" data-act="treat" disabled={!s.canPayMedic || !!me.duel || !!s.drill}
+            onClick={() => send({ act: 'medic' })}>
+            Restore full HP · ${medic.fee} total
+          </button>
+          {me.duel || s.drill ? <p>Finish your duel or practice first.</p> :
+            !s.canPayMedic && <p>Short on cash? Return to the office and start a fresh trip for free.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+// Leaving the kit or reaching camp disarms the confirmation.
+function Evacuate({ send }) {
+  const [confirm, ask] = useState(false);
+  if (!confirm) return (
+    <button data-act="evacuate" onClick={() => ask(true)}>Emergency evacuation</button>
+  );
+  return (
+    <div>
+      <p className="ev-warning" role="alert">
+        Leave the entire pack behind? Your partner, journal and camp deposits are safe.
+      </p>
+      <button autoFocus data-act="stay" onClick={() => ask(false)}>Stay here</button>
+      <button data-act="leave-pack" onClick={() => send({ act: 'evacuate' })}>Lose pack and evacuate</button>
+      <p>At the office, choose Surface to rejoin a table from the lobby.</p>
+    </div>
+  );
+}
+
 export function Details({
   s,
   me,
@@ -689,6 +845,7 @@ export function Details({
   toggle,
   inspect,
   replay,
+  cue,
   face,
   options,
   adjust,
@@ -696,7 +853,6 @@ export function Details({
   const h = s.home,
     u = upgrades[h.tier],
     reason = missing(h);
-  const [confirm, ask] = useState(false);
   const tabs = {
     menu: 'Field kit',
     map: 'Map',
@@ -704,7 +860,7 @@ export function Details({
     ...(s.safe ? { camp: 'Camp', build: 'Build' } : me.partner.hp && !s.hunt && !s.target ? { bait: 'Bait' } : {}),
   };
   const visitor = s.safe && panel.startsWith('visit:') && s.plots.find((a) => panel === 'visit:' + a.id);
-  const tab = visitor || panel === 'stove' ? 'camp' : tabs[panel] ? panel : 'menu';
+  const tab = visitor || (s.safe && panel === 'medic') || panel === 'stove' ? 'camp' : tabs[panel] ? panel : 'menu';
   const mark = (x, z) =>
     send({ act: 'waypoint', x: Math.max(-LIMIT, Math.min(LIMIT, x)), z: Math.max(-LIMIT, Math.min(LIMIT, z)) });
   return (
@@ -725,7 +881,6 @@ export function Details({
               onClick={() => {
                 place(null);
                 show(k);
-                ask(false);
               }}
             >
               {v}
@@ -739,13 +894,16 @@ export function Details({
           {tab === 'bait' && <Bait {...{ s, send, onClose }} />}
           {tab === 'build' && <Builder {...{ s, send, place, preview }} />}
           {visitor && <Visitor site={visitor} inspect={inspect} />}
-          {tab === 'camp' && !visitor && (
+          {s.safe && panel === 'medic' && <Medic {...{ s, me, send }} />}
+          {tab === 'camp' && !visitor && panel !== 'medic' && (
             <>
               <small>
                 Site {s.slot + 1} · Tier {h.tier} · {h.book.length}/{totalSpecies} species · {h.areas.length}/
                 {regions.length} regions
               </small>
               <h2>{upgrades[h.tier - 1].name}</h2>
+              <button data-act="medic" className={me.hp < 100 || me.partner.hp < me.partner.maxHp ? 'ev-bright' : ''}
+                onClick={() => show('medic')}>Medic tent</button>
               <button className="ev-bright" onClick={() => face(plots[s.slot])}>
                 Face my tent
               </button>
@@ -753,6 +911,8 @@ export function Details({
               <button onClick={() => show('map')}>Weather station</button>
               <p>{upgrades[h.tier - 1].bonus}</p>
               <p>{supplies(h.stock)}</p>
+              <Training {...{ s, me, send, onClose }} />
+              <Dressing {...{ s, me, send, onClose }} />
               {panel === 'stove' && <Cookfire {...{ s, send }} />}
               <ReturnSlip trip={h.lastTrip} />
               <Jar s={s} send={send} />
@@ -800,8 +960,8 @@ export function Details({
               <h3>Your exhibits</h3>
               {!!h.book.length && (
                 <p>
-                  Pick your lead specimen. Build up to three pens to show more. The longest of each species goes on
-                  file.
+                  Pick your lead specimen. Build up to three pens to show more. Tap a displayed bug or walk up and press
+                  E to see its card.
                 </p>
               )}
               {!h.book.length && <p>Bring your first catch across the gold line on the map to secure it.</p>}
@@ -827,6 +987,16 @@ export function Details({
               </div>
               <div>
                 <h2>The Lost Valley</h2>
+                <details className="ev-haunts">
+                  <summary>Landmarks · Set a course</summary>
+                  {haunts.map((site) => (
+                    <div key={site.id}>
+                      <button onClick={() => mark(site.x, site.z)} data-site={site.id}
+                        aria-pressed={h.waypoint?.x === site.x && h.waypoint?.z === site.z}>{site.name}</button>
+                      <small>{site.hint}</small>
+                    </div>
+                  ))}
+                </details>
                 <FieldWeather s={s} forecast={s.safe || h.tier >= 3} />
                 <p>
                   {s.guide && (
@@ -847,6 +1017,8 @@ export function Details({
                   <br />
                   Yellow · Timecards in amber
                   <br />
+                  Mint · Natural traces
+                  <br />
                   Pale blue · Wade here
                   <br />
                   Deep blue · Swim, watch for sharks
@@ -860,7 +1032,7 @@ export function Details({
           )}
           {tab === 'journal' && (
             <>
-              <Journal {...{ s, send, inspect, onClose }} />
+              <Journal {...{ s, send, inspect, onClose, cue }} />
               {h.inspector && (
                 <section>
                   <h3>County inspection · 1994</h3>
@@ -885,7 +1057,8 @@ export function Details({
                   {s.acid && (
                     <p>First Acid · ${s.acid.value.toLocaleString('en-US')} · Bring it to the cart by the lift.</p>
                   )}
-                  <p>{supplies(s.items)}</p>
+                  {Object.values(s.items).some(Boolean) && <p>{supplies(s.items)}</p>}
+                  {!!s.samples?.length && <p>Unfiled samples · {s.samples.map((a) => regions[a]).join(', ')}</p>}
                   {s.haul.map((a) => (
                     <p key={a.id}>
                       {a.shiny ? '✦ ' : ''}
@@ -899,23 +1072,27 @@ export function Details({
                   Replay arrival
                 </button>
               )}
-              <button onClick={toggle}>Sound {silent ? 'off' : 'on'}</button>
               {s.safe ? (
-                <button onClick={() => send({ act: 'exit' })}>Return to office</button>
+                <>
+                  <button onClick={() => send({ act: 'exit' })}>Return to office</button>
+                  <p>Choose Surface at the office to return to the lobby.</p>
+                </>
               ) : (
-                <button onClick={() => (confirm ? send({ act: 'evacuate' }) : ask(true))}>
-                  {confirm ? 'Confirm · lose the entire pack' : 'Emergency evacuation'}
-                </button>
+                <Evacuate send={send} />
               )}
               <h3>
                 {me.partner.name} · {me.partner.power}
               </h3>
               <p>
+                Headlamp (P, or F outside combat) · At night a predator can see your light from 35 m. Camp recharges it.
+              </p>
+              <p>
                 {powers[me.partner.type]?.[1]} Guard blocks hits for two seconds. Recall brings your partner back to
                 you.
               </p>
               <Companion {...{ s, me, send, onClose }} />
-              <KitSettings {...{ options, adjust }} />
+              {!s.safe && <Dressing {...{ s, me, send, onClose }} />}
+              <KitSettings {...{ options, adjust, toggle, silent }} />
               <h3>Field notes</h3>
               <p>
                 Run past a nest and you'll hear about it. Tap Sneak or press H. Face a feeding or sleeping bug within 18
@@ -938,8 +1115,14 @@ export function Details({
                 Scan when you reach a search area.
               </p>
               <p>
-                Swim by walking into deep water. This ends a hunt. Leave the shark’s red circle or dodge the bite.
+                Swim by walking into deep water. This ends a hunt. Leave the shark’s red circle or dodge the bite. Dive
+                (N) where the water is deep enough. Record glowing fossils with E and surface before your air runs out.
                 Glowing lava burns even through a dodge.
+              </p>
+              <p>
+                Follow worn trails during migration. At night, sneak past burrows. Break sight when eyes light up or
+                dodge the marked pounce. Each jar seal makes the next counter hit harder. Walking home keeps your jars
+                and acid quiet. Look (Y) at passing dinosaurs. If one gives chase, run for camp or sneak (H) in gold ferns.
               </p>
               <p>
                 Dodge the marked ground. Attack while the bug is exposed, then move within 7 m and tag or catch on

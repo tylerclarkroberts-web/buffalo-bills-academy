@@ -1957,3 +1957,9 @@ button, .btn, [role=button], label { touch-action: manipulation; }
   .lobby5.narrow .promo-pair { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 6px; }
   .lobby5.narrow .promo-pair .slots-promo:not(.bare) { min-height: 56px; padding: 5px 8px; --tile: 44px; grid-template-columns: var(--tile) minmax(0, 1fr) 96px; column-gap: 10px; }
 }
+
+/* lobby: the way into the Tourney, above the public tables */
+.tq-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; width: 100%; margin: 0 0 6px; padding: 8px 12px; border: 1px solid rgba(242, 198, 90, .45); border-radius: 10px; background: rgba(242, 198, 90, .08); color: var(--paper); font: inherit; text-align: left; cursor: pointer; }
+.tq-link b { color: var(--gold); }
+.tq-link:hover, .tq-link:focus-visible { background: rgba(242, 198, 90, .16); }
+
