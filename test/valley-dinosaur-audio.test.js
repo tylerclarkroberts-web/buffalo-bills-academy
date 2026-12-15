@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dinosaurSound } from '../client/src/valley/dinosaurAudio.js';
 import { dinosaurs, pursuer } from '../server/valley/dinosaurField.js';
+import { clearLine } from '../server/valley/land.js';
 
 const miner = { x: 0, z: 0, yaw: 0 };
 const rex = { id: 'hunter', species: 'tyrannosaurus', mode: 'walk', x: 12, z: 0 };
@@ -45,7 +46,7 @@ test('heavy steps need continuous local motion and never replay after an absence
   walk(0.2, 4);
   assert.equal(voices.length, 0);
   walk(0.3, 4.4);
-  assert.ok(voices.some((v) => v.from === 99));
+  assert.ok(voices.some((v) => v.wave === 'sine' && v.from > v.to && v.span < 0.7));
   voices.length = 0;
   walk(0.3, 4.4);
   walk(0.4, 4.4);
@@ -125,7 +126,8 @@ test('one pack alarm, with a directional warning and snap for each actual pounce
   assert.equal(voices.length, 0);
 });
 
-test('raptor footfalls share a beat, the giant carries farther and a swimming Spinosaurus leaves a wake', () => {
+test('raptor footfalls share a beat, the giant carries farther and a swimming Spinosaurus leaves a wake', (t) => {
+  t.mock.method(Math, 'random', () => 0.5);
   function footsteps(species, x, count = 1, swimming = false) {
     const { audio, voices } = recorder();
     for (let time = 0; time < 0.31; time += 0.1) {
@@ -134,15 +136,99 @@ test('raptor footfalls share a beat, the giant carries farther and a swimming Sp
     }
     return voices;
   }
-  assert.ok(footsteps('brontosaurus', 60).some((v) => v.span > 1));
-  assert.equal(footsteps('brachiosaurus', 60).length, 0);
+  assert.ok(footsteps('brontosaurus', 32).some((v) => v.wave === 'sine' && v.span < 0.9));
+  assert.equal(footsteps('brachiosaurus', 35).length, 0);
+  assert.equal(footsteps('brontosaurus', 60).length, 0);
   const claws = footsteps('velociraptor', 10);
   assert.ok(claws.length);
   assert.deepEqual(footsteps('velociraptor', 10, 3), claws);
   assert.equal(footsteps('velociraptor', 40, 3).length, 0);
-  assert.ok(footsteps('spinosaurus', 10).some((v) => v.from === 99));
+  assert.ok(footsteps('spinosaurus', 10).some((v) => v.wave === 'sine'));
   const wake = footsteps('spinosaurus', 10, 1, true);
   assert.ok(wake.length && wake.every((v) => v.wave === 'noise'));
+});
+
+function contact(d, p = miner) {
+  const samples = [];
+  const { visit, voices } = recorder((name, at, gain, pan, rate, cutoff, envelope, send) => {
+    samples.push({ name, at, gain, pan, rate, cutoff, envelope, send });
+    return true;
+  });
+  visit({ ...rex, ...d, x: d.x + 3 }, 0, true, p);
+  visit({ ...rex, ...d }, 0.2, true, p);
+  assert.equal(voices.length, 0, 'no procedural noise or synth tone over real footstep recordings');
+  return samples;
+}
+
+test('every species has a directional step that softens with distance, scales with size, and picks its weight bank', (t) => {
+  t.mock.method(Math, 'random', () => 0.5);
+  const expectedBanks = {
+    velociraptor: 'dinoStepLight0',
+    parasaurolophus: 'dinoStepMed0',
+    triceratops: 'dinoStepMed0',
+    tyrannosaurus: 'dinoStepMed0',
+    spinosaurus: 'dinoStepMed0',
+    brachiosaurus: 'dinoStepHeavy0',
+    brontosaurus: 'dinoStepHeavy0',
+  };
+  const order = Object.keys(expectedBanks);
+  assert.deepEqual(new Set(order), new Set(Object.keys(dinosaurs)));
+  let previous;
+  for (const species of order) {
+    const [near] = contact({ species, x: 4 });
+    const [far] = contact({ species, x: 12 }, { ...miner, yaw: Math.PI });
+    assert.equal(near.name, expectedBanks[species], species);
+    assert.ok(near.gain > far.gain && far.gain > 0 && near.cutoff > far.cutoff, species);
+    assert.ok(near.pan > 0 && far.pan < 0 && near.send < far.send, species);
+    assert.deepEqual(contact({ species, x: 40 }), []);
+    if (previous) {
+      assert.ok(near.gain > previous.gain && near.cutoff < previous.cutoff, species);
+    }
+    previous = near;
+  }
+});
+
+test('turning reveals a nearby walker, but obstacles, fading and immersion silence its feet', () => {
+  const behind = { x: 4, z: 8 };
+  assert.ok(contact(behind)[0].pan > 0);
+  assert.ok(contact(behind, { ...miner, yaw: Math.PI })[0].pan < 0);
+  assert.deepEqual(contact({ ...behind, fade: 0 }), []);
+  assert.deepEqual(contact({ ...behind, mode: 'bite' }), []);
+  assert.deepEqual(contact(behind, { ...miner, dive: 1 }), []);
+  assert.deepEqual(contact({ ...behind, species: 'spinosaurus', swimming: true, submerged: 2 }), []);
+  // A trunk in Amberwood, then a bare ridge with an otherwise clear path.
+  assert.deepEqual(contact({ x: 140, z: 74 }, { x: 129, z: 74 }), []);
+  const rim = { x: 520, z: -599 };
+  const beyond = { x: 544, z: -599 };
+  assert.ok(clearLine(rim, beyond));
+  assert.deepEqual(contact(beyond, rim), []);
+});
+
+test('a giant outside camp stays quiet at the lift but can be heard at the nearby boundary', () => {
+  const { audio, voices } = recorder();
+  for (let i = 0; i <= 6; i++) {
+    const d = { ...rex, x: 78 + i, species: 'brontosaurus', fade: 1 };
+    const time = i / 10;
+    audio.ambient({ time, safe: true, dinosaurs: [d] }, { ...miner, x: i > 3 ? 66 : 0 }, time, false);
+    if (i === 3) assert.equal(voices.length, 0);
+  }
+  assert.ok(voices.some((v) => v.wave === 'sine' && v.pan > 0));
+});
+
+test('simultaneous pack steps pan toward the closest contact, independent of snapshot ordering', () => {
+  const samples = [];
+  const { audio, voices } = recorder((name, at, gain, pan) => {
+    samples.push({ name, pan });
+    return true;
+  });
+  for (const i of [0, 1]) {
+    const pack = [10, -5].map((x, id) => ({ ...rex, species: 'velociraptor', id, x: x + i }));
+    audio.ambient({ dinosaurs: pack, time: i * 0.1 }, miner, i * 0.1, true);
+  }
+  assert.equal(samples.length, 1);
+  assert.equal(samples[0].name, 'dinoStepLight0');
+  assert.ok(samples[0].pan < 0);
+  assert.equal(voices.length, 0);
 });
 
 test('sampled calls carry a species voice, get muffled with distance and leave combat clear', (t) => {
@@ -202,7 +288,7 @@ test('recorded footsteps rotate three cuts, with the largest animals pitched dow
   assert.equal(voices.length, 0);
   assert.deepEqual(
     calls.map((c) => c.name),
-    ['step0', 'step1', 'step2', 'step0']
+    ['dinoStepHeavy0', 'dinoStepHeavy1', 'dinoStepHeavy2', 'dinoStepHeavy0']
   );
   assert.ok(calls.every((c) => c.rate > 0 && c.rate < 1));
 });
