@@ -156,8 +156,17 @@ export const COUNTER = { title: L('部品', 'Parts'), hand: L('カーテンの�
 /** His second trade behind the curtain: spare bugs reduced into an XP reduction. */
 export const TONIC = {
   title: L('滋養', 'Tonic'),
+  heading: L('滋養', 'Bug Tonic'),
   hand: L('カーテンのうしろから、泡だて器と小さな皿が出てきた。', 'A hand comes out from behind the curtain holding a whisk and a small dish.'),
-  none: L('材料になる余りのバグがいません。牧場かGFR Farmsから連れてきてください。', 'No spare bugs to hand over. Keep an extra bug in a stall or at GFR Farms first.'),
+  rule: L('バグを1匹差し出して濃縮し、別の子に飲ませてXPにします。差し出した子は二度と戻りません。', 'Sacrifice one bug behind the curtain to whisk it into XP for another. Sacrificed bugs are gone forever.'),
+  stepDrink: L('1. 飲むバグ', '1. Who drinks'),
+  stepDrinkSub: L('XPと満腹100%', '+XP & 100% Fed'),
+  stepSacrifice: L('2. 材料にするバグ', '2. Sacrifice for the bowl'),
+  stepSacrificeSub: L('二度と戻りません', 'gone forever — he keeps the shell'),
+  groupFarm: L('GFR Farms の余りバグ', 'GFR Farms spares'),
+  groupBarn: L('牧場の現役バグ（チーム）', 'Active Barn bugs (on your team)'),
+  noFarmNote: L('GFR Farms に余りはいません — 牧場の現役バグ：', 'No spares at GFR Farms — active Barn bugs on your team:'),
+  none: L('材料になる他のバグがいません。牧場かGFR Farmsにもう1匹連れてきてください。', 'No other bugs to sacrifice. Keep an extra bug in a stall or at GFR Farms first.'),
   noTarget: L('飲ませられるバグが牧場にいません。', 'No active bug in the Barn is ready to drink.'),
   warn: L('渡した子は、戻ってきません。殻だけ残ります。', 'He keeps the shell. This bug does not come back.'),
   close: L('とじる', 'Close'),
@@ -311,4 +320,37 @@ export function consentFor(pen, spec, donor = null) {
   const splice = donor?.species ? donorPreview(pen.species, donor.species) : null;
   return { name: pen.name, cost, ...(splice ? { splice } : {}), title: `${pen.name} needs emergency surgery`,
     button: donor ? `Hand over ${donor.name} · Save it` : spec.bill ? `Pay ${usd(spec.bill.took)} · Save it` : 'Save it' };
+}
+
+/** Group eligible Tonic sacrifice candidates: GFR Farms spares first, then Barn stall bugs with ★ Partner last. */
+export function tonicGroupsFor(stable, targetId, openBoutBornAt = null) {
+  // the farm view only marks eggs with a stage; everything else there is a hatched bug
+  const farm = (stable?.farm || []).filter((x) => x.stage !== 'egg');
+  const bugs = (stable?.bugs || []).filter((x) => x.stage === 'creature');
+  const farmSpares = farm.map((d) => ({ ...d, stage: 'creature', where: 'farm', whereLabel: 'GFR Farms', openBout: false }));
+  const barnSpares = bugs
+    .filter((d) => targetId == null || d.id !== targetId)
+    .map((d) => ({
+      ...d,
+      where: d.partner ? 'partner' : 'stall',
+      whereLabel: d.partner ? '★ Partner' : 'Stall',
+      openBout: openBoutBornAt != null && openBoutBornAt === d.bornAt,
+    }))
+    .sort((a, b) => (a.partner ? 1 : 0) - (b.partner ? 1 : 0));
+  return { farmSpares, barnSpares, total: farmSpares.length + barnSpares.length };
+}
+
+/** Plain-English confirmation copy before sacrificing `donor` into XP tonic for `target`. */
+export function tonicConsentFor(target, donor, preview) {
+  if (!target || !donor || !preview) return null;
+  const teamWarn = donor.partner
+    ? `${donor.name} is your ★ Partner — another bug will take its place.`
+    : (donor.where === 'stall' || donor.whereLabel === 'Stall')
+      ? `${donor.name} is in a Barn stall on your active team.`
+      : null;
+  return {
+    title: `Sacrifice ${donor.name} for ${target.name}?`,
+    teamWarn,
+    confirm: `Sacrifice ${donor.name} · +${preview.xp} XP`,
+  };
 }

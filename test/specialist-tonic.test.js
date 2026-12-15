@@ -20,7 +20,7 @@ import {
   tonicAffinity,
   tonicPreview,
 } from '../server/engine/tonic.js';
-import { TONIC, TONIC_PANELS, TONIC_RECEIPT, tonicAfter } from '../client/src/bugcenter/script.js';
+import { TONIC, TONIC_PANELS, TONIC_RECEIPT, tonicAfter, tonicGroupsFor, tonicConsentFor } from '../client/src/bugcenter/script.js';
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-tonic-'));
@@ -184,4 +184,33 @@ test('HTTP POST /api/barn/tonic requires auth and executes tonic transaction; Bu
   assert.equal(json.tonic.donor.name, 'Spare');
   assert.ok(json.tonic.xp > 0);
   assert.equal(service.barn.whereIs(id, spare), null);
+});
+
+test('Tonic sacrifice list puts farm spares first, Partner last, and warns before taking a team bug', () => {
+  const stable = {
+    bugs: [
+      { id: 1, stage: 'creature', partner: true, name: 'Arthropleura', species: 'arthropleura', level: 4, bornAt: 100 },
+      { id: 2, stage: 'creature', partner: false, name: 'Pine Chafer', species: 'chrysochroa', level: 7, bornAt: 200 },
+      { id: 3, stage: 'creature', partner: false, name: 'Sea Skater', species: 'halobates', level: 8, bornAt: 300 },
+      { id: 4, stage: 'egg', name: 'Egg' },
+    ],
+    farm: [
+      { id: 10, name: 'Farm Scarab', species: 'lamprima', level: 5, bornAt: 400 },
+      { id: 11, stage: 'egg', name: 'Cold Egg' },
+    ],
+  };
+
+  const groups = tonicGroupsFor(stable, 2, 300);
+  assert.equal(groups.total, 3);
+  assert.deepEqual(groups.farmSpares.map((d) => [d.id, d.whereLabel]), [[10, 'GFR Farms']]);
+  assert.deepEqual(groups.barnSpares.map((d) => [d.id, d.whereLabel, d.openBout]), [
+    [3, 'Stall', true],
+    [1, '★ Partner', false],
+  ]);
+  assert.equal(groups.barnSpares.at(-1).partner, true, '★ Partner is ordered last in barn spares');
+
+  const preview = { xp: 440, levelBefore: 7, levelAfter: 8 };
+  assert.ok(tonicConsentFor({ name: 'Pine Chafer' }, groups.barnSpares[1], preview).teamWarn, 'Partner warns');
+  assert.ok(tonicConsentFor({ name: 'Pine Chafer' }, groups.barnSpares[0], preview).teamWarn, 'stall bug warns');
+  assert.equal(tonicConsentFor({ name: 'Pine Chafer' }, groups.farmSpares[0], preview).teamWarn, null);
 });
