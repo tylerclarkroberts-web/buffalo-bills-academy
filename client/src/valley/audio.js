@@ -7,27 +7,42 @@ import { encounterSound } from './encounterAudio.js';
 import { preferences } from './preferences.js';
 import { thunderPan, hearsFracture } from './weatherCues.js';
 import { fieldBank, fieldCuts, sessionBank, sessionCuts, soundBank } from './soundBank.js';
+import { lyriaBank } from './lyriaBank.js';
+import { sfxBank, VALLEY_SFX } from './sfxBank.js';
 import { underscore } from './score.js';
 import { stepLength } from '../../../server/valley/catalog.js';
 const hz = (key) => 440 * 2 ** ((key - 69) / 12);
 const vary = (low, high) => low + Math.random() * (high - low);
+const dinoFallbacks = {
+  canopyCall: ['bellow', 1],
+  frill: ['throat', 1.28],
+  crest: ['bellow', 1.46],
+};
 
-export function soundscape() {
+export function soundscape(lyria = lyriaBank(), sfx = sfxBank()) {
   let ac, bus, grains, echo;
   const bank = soundBank();
   const session = sessionBank();
   const recordings = fieldBank();
   const forest = forestSound(recordings);
-  const play = (name, ...args) => {
+  const play = (name, at, gain, pan = 0, rate = 1, cutoff = 0) => {
+    if (Object.hasOwn(VALLEY_SFX, name)) {
+      if (sfx.play(ac, channels[channel], route, name, at, gain, pan, rate, cutoff)) return true;
+      const alt = dinoFallbacks[name];
+      return alt ? bank.play(ac, channels[channel], route, alt[0], at, gain, pan, rate * alt[1], cutoff) : false;
+    }
     const source = Object.hasOwn(sessionCuts, name) ? session : bank;
-    return source.play(ac, channels[channel], route, name, ...args);
+    return source.play(ac, channels[channel], route, name, at, gain, pan, rate, cutoff);
   };
   let song,
     shipments = 0,
     nextCamp = 0,
-    nextDusk = 0;
+    nextDusk = 0,
+    nextOverworld = 0,
+    nextCataclysm = 0,
+    nextDive = 0;
   const field = fieldSounds(tone, noise, play);
-  const den = denSound(tone, noise, play);
+  const den = denSound(tone, noise, play, (at) => Boolean(lyria.play(ac, channels.motif, 'den', at, 0.24)));
   let depthFilter, scoreLevel;
   let enabled = false;
   const playEncounter = encounterSound(play);
@@ -70,6 +85,8 @@ export function soundscape() {
     }
     enabled = true;
     resume();
+    lyria.load(ctx).catch(() => false);
+    sfx.load(ctx).catch(() => false);
     return Promise.all([bank.load(ctx), session.load(ctx), recordings.load(ctx)]).then(([ready]) => ready);
   }
   function pause() {
@@ -86,7 +103,7 @@ export function soundscape() {
     dinosaurs.reset();
     field.reset();
     forest.reset();
-    nextCamp = nextDusk = 0;
+    nextCamp = nextDusk = nextOverworld = nextCataclysm = nextDive = 0;
     stride = 0;
     beat = nextBeat = nextBed = nextThunder = nextWings = nextCall = 0;
   }
@@ -205,14 +222,35 @@ export function soundscape() {
     }
     (fromField ? recordings : session).play(ac, channels.music, start, name, at, volume);
   }
-  function score(zone, predator, quiet, underwater) {
+  function featureLyria(name, at, volume, options) {
+    stopSong();
+    song = lyria.play(ac, channels.music, name, at, volume, options);
+    return Boolean(song);
+  }
+  function score(zone, predator, quiet, underwater, weather) {
     const now = ac.currentTime;
     if (song && now >= song.end) song = null;
     if (predator && !last?.pursued) feature('flight', now + 0.42, 0.37);
     if (song) {
       // Arrival, camp music and the freight jingle all belong at the lift.
       const current =
-        song.name === 'flight' ? predator : song.name === 'dusk' ? zone === 'dusk' && !underwater : zone === 'camp';
+        song.name === 'flight'
+          ? predator
+          : song.name === 'dusk'
+            ? zone === 'dusk' && !underwater
+            : song.name === 'rival'
+              ? zone === 'rival'
+              : song.name === 'hunt'
+                ? zone === 'hunt' && !predator
+                : song.name === 'cataclysm'
+                  ? (zone === 'grass' || zone === 'dusk') &&
+                    !underwater &&
+                    (weather === 'ash' || weather === 'rift')
+                  : song.name === 'overworld'
+                    ? zone === 'grass' && !underwater && weather !== 'ash' && weather !== 'rift'
+                    : song.name === 'den'
+                      ? underwater && (zone === 'grass' || zone === 'dusk')
+                      : zone === 'camp';
       if (current && !quiet) return;
       stopSong();
     }
@@ -224,11 +262,40 @@ export function soundscape() {
         feature('camp', now, 0.22);
         nextCamp = now + vary(95, 135);
       }
+    } else if (zone === 'rival' && lyria.has('rival')) {
+      featureLyria('rival', now, 0.27);
+    } else if (zone === 'hunt' && !predator && lyria.has('hunt')) {
+      featureLyria('hunt', now, 0.26);
+    } else if (
+      (weather === 'ash' || weather === 'rift') &&
+      (zone === 'grass' || zone === 'dusk') &&
+      !underwater &&
+      lyria.has('cataclysm')
+    ) {
+      if (now >= nextCataclysm) {
+        featureLyria('cataclysm', now, 0.2);
+        nextCataclysm = now + vary(75, 115);
+      } else rhythm(zone);
     } else if (recordings.ready && zone === 'dusk') {
       if (!underwater && now >= nextDusk) {
         feature('dusk', now, 0.18);
         nextDusk = now + vary(62, 100);
+      } else if (underwater && lyria.has('den')) {
+        if (now >= nextDive) {
+          featureLyria('den', now, 0.22, { cutoff: 620 });
+          nextDive = now + vary(65, 95);
+        } else rhythm(zone);
       }
+    } else if (underwater && zone === 'grass' && lyria.has('den')) {
+      if (now >= nextDive) {
+        featureLyria('den', now, 0.22, { cutoff: 620 });
+        nextDive = now + vary(65, 95);
+      } else rhythm(zone);
+    } else if (zone === 'grass' && !underwater && lyria.has('overworld')) {
+      if (now >= nextOverworld) {
+        featureLyria('overworld', now, 0.19);
+        nextOverworld = now + vary(90, 130);
+      } else rhythm(zone);
     } else rhythm(zone);
   }
   function rhythm(zone) {
@@ -293,6 +360,7 @@ export function soundscape() {
         step(kind);
         break;
       case 'punch':
+        play('punchClock', at, 0.42);
         play('steel', at, 0.33, -0.13, 1.41);
         play('dust', at, 0.23, 0.18, 1.67);
         noise(at, 100, 2100, 1.72, 0.18, 0, 0.74);
@@ -301,6 +369,7 @@ export function soundscape() {
       case 'rift':
         stopSong();
         nextCamp = at + 23;
+        play('timeRift', at, 0.4);
         play('steel', at, 0.3, 0.42, 0.82);
         noise(at, 2940, 110, 1.4, 0.34, 0, 0.43);
         tone(at, hz(62), hz(38), 1.5, 0.118, 'triangle', 0, 0.31);
@@ -324,6 +393,13 @@ export function soundscape() {
         break;
       case 'drip':
         tone(at, 360, 940, 0.25, 0.105, 'sine', 0.4);
+        break;
+      case 'gate':
+        play('mineGate', at, 0.36, -0.1);
+        play('steel', at, 0.24, -0.22, 0.72);
+        play('scrape', at + 0.08, 0.16, 0.26, 0.64);
+        tone(at, 96, 47, 1.25, 0.085, 'triangle', -0.15, 0.22);
+        noise(at, 820, 190, 0.95, 0.09, 0.18, 0.16);
         break;
       case 'capture':
         noise(at, 740, 2900, 0.37, 0.24);
@@ -376,6 +452,7 @@ export function soundscape() {
         bell(at + 0.12, 54, 0.055);
         break;
       case 'shipment':
+        play('mineCart', at, 0.34);
         // Two axles, picking up speed until the time clock swallows them.
         for (const offset of [0, 0.16, 0.43, 0.55, 0.76, 0.85, 0.99, 1.06]) {
           noise(at + offset, 1200, 230, 0.095, 0.097);
@@ -384,7 +461,13 @@ export function soundscape() {
         noise(at + 0.88, 270, 2450, 0.39, 0.12, 0, 0.16);
         stamp(at + 1.18, 1.3);
         // The lift gets one guaranteed commercial, then occasional reruns.
-        if (shipments++ === 0 || Math.random() < 0.25) feature('advert', at + 1.36, 0.28);
+        if (shipments === 0) feature('advert', at + 1.36, 0.28);
+        else if (lyria.has('union') && (shipments === 1 || Math.random() < 0.25)) {
+          featureLyria('union', at + 1.36, 0.25, { cutoff: 2600 });
+        } else if (Math.random() < 0.25) {
+          feature('advert', at + 1.36, 0.28);
+        }
+        shipments++;
         break;
       case 'caught':
         stamp(at);
@@ -409,6 +492,7 @@ export function soundscape() {
     channel = 'effects';
     const t = ac.currentTime;
     if (cause === 'rex') {
+      play('dinoCrunch', t + 0.32, 0.46, 0, 0.96);
       play('throat', t + 0.29, 0.54, 0.19, 1.23);
       // Jaws close, a low growl as the head lifts, then a toss and a gulp.
       noise(t, 320, 1640, 0.38, 0.27, -0.28, 0.15);
@@ -424,6 +508,7 @@ export function soundscape() {
       tone(t + 2.46, 246, 58, 0.59, 0.14);
       tone(t + 2.64, 123, 42, 0.54, 0.088, 'triangle');
     } else if (cause === 'raptor') {
+      play('raptorHiss', t + 0.05, 0.4, -0.25, 1.08);
       // A rush of feathers, the knockdown, then two more landings.
       noise(t, 890, 3110, 0.37, 0.22, -0.39, 0.12);
       for (const [delay, pan] of [
@@ -437,6 +522,7 @@ export function soundscape() {
       }
       noise(t + 0.51, 870, 213, 1.38, 0.23, 0.1, 0.13);
     } else if (cause === 'spino') {
+      play('spinoGrowl', t + 0.34, 0.44, 0.08, 0.94);
       play('sail', t + 0.21, 0.42, -0.11, 1.14);
       // The long jaws clap shut, shake the pack, then pull it down.
       noise(t, 480, 2590, 0.46, 0.24, 0, 0.17);
@@ -452,6 +538,7 @@ export function soundscape() {
       noise(t + 1.79, 2040, 73, 0.85, 0.32, 0.1, 0.13);
       tone(t + 1.9, 134, 35, 0.57, 0.17, 'triangle');
     } else if (cause === 'shark') {
+      play('sharkBreach', t, 0.44);
       noise(t, 2090, 94, 1.64, 0.33, 0, 0.08);
       tone(t + 0.09, 152, 38, 1.36, 0.14, 'triangle');
       for (let i = 0; i < 8; i++) {
@@ -460,6 +547,7 @@ export function soundscape() {
       }
     } else {
       if (cause === 'lava') {
+        play('lavaSizzle', t, 0.4);
         noise(t, 4110, 480, 1.9, 0.27, 0, 0.2);
         for (const delay of [0.03, 0.17, 0.35, 0.42, 0.87, 1.1]) {
           noise(t + delay, 2120, 120, 0.24, 0.18, vary(-0.53, 0.53));
@@ -511,6 +599,7 @@ export function soundscape() {
     const at = now + vary(0.85, 1.25),
       pan = thunderPan(s, p),
       power = (busy ? 0.37 : vary(0.8, 1)) * (s.weather === 'rain' ? 0.72 : s.weather === 'ash' ? 0.43 : 1);
+    play('thunderCrack', at, 0.46 * power, pan);
     noise(at, 1430, 170, 0.64, 0.18 * power, pan, 0.024);
     noise(at + 0.07, 342, 73, 2.41, 0.63 * power, pan, 0.12);
     tone(at + 0.12, 74, 35, 1.78, 0.071 * power, 'triangle', pan, 0.16);
@@ -526,9 +615,13 @@ export function soundscape() {
       pan = (dx * Math.cos(p.yaw || 0) + dz * Math.sin(p.yaw || 0)) / Math.max(1, distance);
     const volume = s.volcanic * (0.24 + near * 0.76);
     swell(now, vary(109, 189), 54, 0.47 * volume, pan * 0.48);
-    if (Math.random() < 0.32) noise(now + 0.34, 277, 82, 2.43, 0.51 * volume, pan, 0.13);
+    if (Math.random() < 0.32) {
+      play('volcanoRumble', now + 0.2, Math.min(0.42, 0.36 * volume), pan * 0.48);
+      noise(now + 0.34, 277, 82, 2.43, 0.51 * volume, pan, 0.13);
+    }
     // A faint hot-rock crackle only carries as far as the rim.
     if (distance < 125) {
+      if (Math.random() < 0.35) play('lavaSizzle', now + vary(0, 0.6), 0.16 * volume, vary(-0.7, 0.7));
       for (let i = 0; i < 4; i++)
         noise(now + vary(0, 1.16), vary(1340, 3600), 380, vary(0.09, 0.27), 0.12 * volume, vary(-0.9, 0.9));
     }
@@ -541,9 +634,11 @@ export function soundscape() {
     if (!last || s.time <= last.time || s.time - last.time > 0.45) return;
     if (s.faun?.line && s.faun.wave != null && !last.hello) {
       // The familiar little two-part bleat under the umbrella.
-      tone(now, 345, 244, 0.16, 0.041, 'sawtooth');
-      tone(now + 0.14, 305, 196, 0.44, 0.033, 'sawtooth');
-      tone(now + 0.15, 610, 395, 0.4, 0.03, 'triangle');
+      if (!play('faunBleat', now, 0.26)) {
+        tone(now, 345, 244, 0.16, 0.041, 'sawtooth');
+        tone(now + 0.14, 305, 196, 0.44, 0.033, 'sawtooth');
+        tone(now + 0.15, 610, 395, 0.4, 0.03, 'triangle');
+      }
     }
     for (const w of s.wilds) {
       const e = w.interaction;
@@ -558,9 +653,11 @@ export function soundscape() {
         noise(now, 2200, 390, 0.42, 0.17 * vol, pan);
         tone(now + 0.09, 413, 660, 0.1, 0.047 * vol, 'sine', pan);
       } else if (e.kind === 'court') {
+        play('bugTrill', now, 0.22 * vol, pan);
         tone(now, 920, 1530, 0.15, 0.047 * vol, 'sine', pan);
         tone(now + 0.32, 1140, 880, 0.21, 0.031 * vol, 'sine', -pan);
       } else {
+        play('mandibleSnap', now, 0.24 * vol, pan);
         noise(now, 1740, 218, 0.14, 0.11 * vol, pan);
         tone(now, 248, 88, 0.1, 0.069 * vol, 'triangle', pan);
       }
@@ -662,7 +759,7 @@ export function soundscape() {
       depthFilter.frequency.setTargetAtTime(underwater ? 420 : 19000 * 0.04 ** denDepth, ac.currentTime, 0.12);
     channel = 'music';
     const zone = wild?.contest || p.duel ? 'rival' : combat ? 'hunt' : s.safe ? 'camp' : s.night ? 'dusk' : 'grass';
-    score(zone, predator, quiet, underwater);
+    score(zone, predator, quiet, underwater, s.weather);
     channel = 'ambient';
     outdoors(s, p, waterDepth, combat || p.duel || p.shark || p.dive, quiet);
     if (!combat && !p.duel && !quiet) wildlife(s, p, ac.currentTime);
@@ -683,6 +780,7 @@ export function soundscape() {
     const pass = nearestPass(s.time, p);
     if (last) {
       if (p.diving && !last.diving) {
+        play('waterPlunge', ac.currentTime, 0.34);
         noise(ac.currentTime, 770, 128, 0.91, 0.083);
         for (let i = 0; i < 5; i++)
           tone(ac.currentTime + i * 0.096, 161 + i * 35, 369 + i * 47, 0.13, 0.023, 'sine', i % 2 ? 0.26 : -0.26);
@@ -709,11 +807,15 @@ export function soundscape() {
       }
       field.pounce(s, p, ac.currentTime, last);
       if (p.shark?.at > s.time && p.shark.at !== last.bite) {
+        play('sharkBreach', ac.currentTime, 0.38);
         noise(ac.currentTime, 360, 1250, 0.86, 0.062);
         tone(ac.currentTime, 112, 44, 0.94, 0.065, 'triangle');
         cue('warning');
       }
-      if (s.timers?.lava > s.time && last.lava !== s.timers.lava) noise(ac.currentTime, 4200, 540, 0.68, 0.067);
+      if (s.timers?.lava > s.time && last.lava !== s.timers.lava) {
+        play('lavaSizzle', ac.currentTime, 0.34);
+        noise(ac.currentTime, 4200, 540, 0.68, 0.067);
+      }
       const travel = Math.hypot(p.x - last.x, p.z - last.z);
       if (travel > 0.01 && travel < 4 && !p.dodge && !p.sneaking) {
         stride += travel;

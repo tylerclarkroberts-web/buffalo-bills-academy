@@ -1,6 +1,30 @@
 import { fieldCuts } from './soundBank.js';
 import { height } from '../../../server/valley/land.js';
 
+const marineBugs = new Set([
+  'isotelus',
+  'hallucigenia',
+  'callichimaera',
+  'opabinia',
+  'jaekelopterus',
+  'anomalocaris',
+  'marrella',
+  'wiwaxia',
+  'tokummia',
+  'aegirocassis',
+  'pambdelurion',
+]);
+const wingedBugs = new Set([
+  'hallucinochrysa',
+  'kalligramma',
+  'mazothairos',
+  'archaboilus',
+  'jeholopsyche',
+  'cascoplecia',
+  'meganeuropsis',
+  'sirenobethylus',
+]);
+
 export function behindRidge(from, to) {
   const d = Math.hypot(from.x - to.x, from.z - to.z);
   if (d < 8) return false;
@@ -73,7 +97,10 @@ export function fieldSounds(tone, noise, play) {
       const pan = side(p, bug);
       const spider = bug.species === 'chimerarachne' || bug.species === 'mongolarachne';
       for (const offset of [0, 0.18]) {
-        if (!spider || !play(offset ? 'hook' : 'silk', now + offset, 0.4, pan)) {
+        const snapped = spider
+          ? play(offset ? 'hook' : 'silk', now + offset, 0.4, pan)
+          : play('mandibleSnap', now + offset, 0.34, pan, offset ? 0.92 : 1.06);
+        if (!snapped) {
           noise(now + offset, 740, 165, 0.23, 0.068, pan);
         }
         tone(now + offset, 211, 77, 0.19, 0.041, 'triangle', pan);
@@ -96,14 +123,21 @@ export function fieldSounds(tone, noise, play) {
         const muffle = behindRidge(p, d);
         const level = (1 - r / 45) * (muffle ? 0.29 : 1);
         if (d.meal && now >= swallow) {
-          play('scrape', now, 0.18 * level, pan, 0.5, 960);
+          if (!play('dinoCrunch', now, 0.26 * level, pan, d.pack ? 1.22 : 0.94, muffle ? 520 : 2800)) {
+            play('scrape', now, 0.18 * level, pan, 0.5, 960);
+          }
           noise(now + 0.16, 312, 95, 0.47, 0.23 * level, pan, 0.036);
           swallow = now + 1.9;
         }
         if ((d.stalking || d.mode === 'listen' || d.mode === 'search') && now >= breath) {
           const sniff =
-            d.species === 'tyrannosaurus' &&
-            play(inhale++ % 2 ? 'snort' : 'sniff', now, 0.36 * level, pan, 1, muffle ? 350 : 2800);
+            d.species === 'tyrannosaurus'
+              ? play(inhale++ % 2 ? 'snort' : 'sniff', now, 0.36 * level, pan, 1, muffle ? 350 : 2800)
+              : d.species === 'velociraptor'
+                ? play('raptorHiss', now, 0.3 * level, pan, 0.95 + Math.random() * 0.1, muffle ? 420 : 3200)
+                : d.species === 'spinosaurus'
+                  ? play('spinoGrowl', now, 0.34 * level, pan, 0.96, muffle ? 360 : 2400)
+                  : false;
           if (!sniff) noise(now, 185, 310, 1.51, 0.13 * level, pan, 0.53);
           play('throat', now + 0.56, (sniff ? 0.115 : 0.23) * level, pan, d.pack ? 1.51 : 0.76, muffle ? 280 : 735);
           breath = now + 4.5;
@@ -125,7 +159,14 @@ export function fieldSounds(tone, noise, play) {
         const bug = s.wilds.find((w) => !w.owner && w.behavior !== 'sleep' && Math.hypot(p.x - w.x, p.z - w.z) < 7);
         if (bug) {
           const pan = side(p, bug);
-          for (let j = 0; j < 4; j++) noise(now + 0.067 * j, 2810 + j * 100, 860, 0.085, 0.025, pan);
+          const clip = marineBugs.has(bug.species)
+            ? 'carapaceWet'
+            : wingedBugs.has(bug.species)
+              ? 'bugBuzz'
+              : 'chitinClick';
+          if (!play(clip, now, 0.16, pan, 0.94 + Math.random() * 0.12)) {
+            for (let j = 0; j < 4; j++) noise(now + 0.067 * j, 2810 + j * 100, 860, 0.085, 0.025, pan);
+          }
           insects = now + 2.7;
         }
       }

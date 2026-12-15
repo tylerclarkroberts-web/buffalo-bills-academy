@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { soundBank, cuts, sessionBank, sessionCuts, fieldBank, fieldCuts } from '../client/src/valley/soundBank.js';
+import { lyriaBank, LYRIA_TRACKS } from '../client/src/valley/lyriaBank.js';
+import { sfxBank, VALLEY_SFX } from '../client/src/valley/sfxBank.js';
+import { soundscape } from '../client/src/valley/audio.js';
 import { underscore } from '../client/src/valley/score.js';
 import { fieldSounds, forestSound } from '../client/src/valley/fieldSounds.js';
 import { dinosaurSound } from '../client/src/valley/dinosaurAudio.js';
@@ -269,4 +272,404 @@ test('field beds overlap, stop for a stalk and keep rain independent of the inse
   frame(36, true);
   assert.equal(voices.length, 5);
   assert.ok(voices.every((v) => !v.source.loop));
+});
+
+test('lyriaBank rejects SPA HTML and 404s, remains retryable, and plays with envelope and 1-arg start', async (t) => {
+  const voices = [];
+  const gainEvents = [];
+  const node = {
+    connect(next) {
+      this.next = next;
+      return next;
+    },
+  };
+  const ctx = {
+    decodeAudioData: async () => ({ duration: 24 }),
+    createBiquadFilter: () => ({ ...node, frequency: {} }),
+    createStereoPanner: () => ({ ...node, pan: {} }),
+    createGain: () => ({
+      ...node,
+      gain: {
+        setValueAtTime: (...args) => gainEvents.push(['set', ...args]),
+        linearRampToValueAtTime: (...args) => gainEvents.push(['ramp', ...args]),
+      },
+    }),
+    createBufferSource: () => ({
+      ...node,
+      start(...args) {
+        voices.push({ action: 'start', args, source: this });
+      },
+      stop(...args) {
+        voices.push({ action: 'stop', args, source: this });
+      },
+    }),
+  };
+
+  let htmlFallback = true;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/hunt.mp3') && htmlFallback) {
+      return new Response('<html>SPA fallback</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }
+    if (url.endsWith('/hunt.mp3')) {
+      return new Response('audio-bytes', { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const bank = lyriaBank('/valley/lyria/', { hunt: LYRIA_TRACKS.hunt, overworld: LYRIA_TRACKS.overworld });
+  assert.equal(await bank.load(ctx), false);
+  assert.equal(bank.has('hunt'), false);
+  assert.equal(bank.play(ctx, {}, 'hunt', 5, 0.26), null);
+
+  htmlFallback = false;
+  assert.equal(await bank.load(ctx), true);
+  assert.equal(bank.has('hunt'), true);
+  assert.equal(bank.has('overworld'), false);
+
+  const destination = {};
+  const playing = bank.play(ctx, destination, 'hunt', 10, 0.26, { pan: -0.25, cutoff: 1800 });
+  assert.equal(playing.name, 'hunt');
+  assert.equal(playing.end, 34);
+  assert.deepEqual(voices[0].args, [10]);
+  assert.equal(voices[1].action, 'stop');
+  assert.ok(voices[1].args[0] > 34);
+  assert.equal(voices[0].source.next.frequency.value, 1800);
+  assert.equal(voices[0].source.next.next.next.pan.value, -0.25);
+  assert.equal(voices[0].source.next.next.next.next, destination);
+  assert.deepEqual(
+    gainEvents.map(([kind, value]) => [kind, value]),
+    [
+      ['set', 0.0001],
+      ['ramp', 0.26],
+      ['set', 0.26],
+      ['ramp', 0.0001],
+    ]
+  );
+});
+
+test('soundscape cues gate and triggers Lyria hunt/rival/overworld/cataclysm tracks with procedural fallback', async (t) => {
+  const prevDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  });
+
+  const oscStarts = [];
+  const makeGain = () => {
+    const g = {
+      value: 1,
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+      setTargetAtTime() {},
+    };
+    return { gain: g, connect(n) { return n; }, disconnect() {} };
+  };
+  const ctx = {
+    state: 'running',
+    currentTime: 10,
+    sampleRate: 48000,
+    destination: {},
+    resume: async () => {},
+    createGain: makeGain,
+    createDelay: () => ({ delayTime: {}, connect(n) { return n; } }),
+    createBiquadFilter: () => ({
+      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      type: '',
+      connect(n) { return n; },
+    }),
+    createStereoPanner: () => ({ pan: {}, connect(n) { return n; } }),
+    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+    createOscillator: () => ({
+      type: 'sine',
+      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      start: (at) => oscStarts.push(at),
+      stop() {},
+      connect(n) { return n; },
+    }),
+    createBufferSource: () => ({
+      playbackRate: {},
+      start() {},
+      stop() {},
+      connect(n) { return n; },
+    }),
+  };
+
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+
+  // Fallback path when Lyria tracks are absent.
+  const fallbackMix = soundscape();
+  await fallbackMix.enable(ctx);
+  fallbackMix.cue('gate');
+  assert.ok(oscStarts.length >= 1, 'gate cue schedules oscillator on effects');
+  const oscBefore = oscStarts.length;
+  fallbackMix.update(
+    { time: 1, wilds: [], weather: 'clear', night: false, safe: false, haul: [], items: {}, dinosaurs: [] },
+    { id: 'me', x: 0, z: 100, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
+  );
+  assert.ok(oscStarts.length > oscBefore, 'procedural underscore plays when Lyria is unavailable');
+
+  // Lyria path when tracks are loaded.
+  const played = [];
+  const available = new Set(['overworld', 'hunt', 'rival', 'cataclysm']);
+  const mockLyria = {
+    load: async () => true,
+    has: (name) => available.has(name),
+    play: (_ctx, _dest, name, at) => {
+      played.push(name);
+      return { name, gain: { setTargetAtTime() {} }, end: at + 25 };
+    },
+  };
+  const lyriaMix = soundscape(mockLyria);
+  await lyriaMix.enable(ctx);
+  const step = (overrides = {}, pOverrides = {}) =>
+    lyriaMix.update(
+      { time: 2, wilds: [], weather: 'clear', night: false, safe: false, haul: [], items: {}, dinosaurs: [], ...overrides },
+      { id: 'me', x: 0, z: 100, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0, ...pOverrides }
+    );
+
+  step();
+  ctx.currentTime = 40;
+  step({ hunt: 'w1', wilds: [{ id: 'w1', x: 2, z: 100, species: 'arthropleura', wind: 0 }] });
+  ctx.currentTime = 45;
+  step({ hunt: 'w1', wilds: [{ id: 'w1', x: 2, z: 100, species: 'arthropleura', contest: { id: 'p2' }, wind: 0 }] });
+  ctx.currentTime = 50;
+  step({ weather: 'rift' });
+
+  assert.deepEqual(played, ['overworld', 'hunt', 'rival', 'cataclysm']);
+});
+
+test('sfxBank trims encoder silence via onset, rejects HTML/404s, remains retryable, and uses 2-arg start', async (t) => {
+  const voices = [];
+  const node = {
+    connect(next) {
+      this.next = next;
+      return next;
+    },
+  };
+  const samples = new Float32Array(4410);
+  samples.fill(1, 2221);
+  const ctx = {
+    decodeAudioData: async () => ({
+      sampleRate: 44100,
+      getChannelData: () => samples,
+    }),
+    createBiquadFilter: () => ({ ...node, frequency: {} }),
+    createGain: () => ({ ...node, gain: {} }),
+    createBufferSource: () => ({
+      ...node,
+      playbackRate: {},
+      start(...args) {
+        voices.push({ source: this, args });
+      },
+    }),
+  };
+
+  let htmlFallback = true;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/mineGate.mp3') && htmlFallback) {
+      return new Response('<html>SPA fallback</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }
+    if (url.endsWith('/mineGate.mp3')) {
+      return new Response('sfx-bytes', { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  const bank = sfxBank('/valley/sfx/', { mineGate: VALLEY_SFX.mineGate, punchClock: VALLEY_SFX.punchClock });
+  const route = (level, pan, channel) => Object.assign(level, { pan, channel });
+  assert.equal(await bank.load(ctx), false);
+  assert.equal(bank.has('mineGate'), false);
+  assert.equal(bank.play(ctx, {}, route, 'mineGate', 3, 0.36), false);
+
+  htmlFallback = false;
+  assert.equal(await bank.load(ctx), true);
+  assert.equal(bank.has('mineGate'), true);
+  assert.equal(bank.has('punchClock'), false);
+
+  assert.equal(bank.play(ctx, 'effects', route, 'mineGate', 4.5, 0.36, -0.2, 0.95, 1600), true);
+  assert.equal(voices.length, 1);
+  assert.equal(voices[0].args.length, 2);
+  assert.equal(voices[0].args[0], 4.5);
+  assert.ok(Math.abs(voices[0].args[1] - (2221 - 16) / 44100) < 1e-6);
+  assert.equal(voices[0].source.playbackRate.value, 0.95);
+  assert.equal(voices[0].source.next.frequency.value, 1600);
+  assert.deepEqual([voices[0].source.next.next.gain.value, voices[0].source.next.next.pan], [0.36, -0.2]);
+});
+
+test('fieldSounds routes bug classes, non-spider pounces, and dino breaths/meals while keeping fallbacks', () => {
+  const plays = [];
+  const noises = [];
+  let available = true;
+  const field = fieldSounds(
+    () => {},
+    (...args) => noises.push(args),
+    (...args) => {
+      plays.push(args);
+      return available;
+    }
+  );
+  const p = { x: 0, z: 0, yaw: 0, hp: 100 };
+
+  // Marine, winged, and terrestrial nearby wild bugs.
+  field.ambient({ safe: false, wilds: [{ x: 3, z: 0, species: 'isotelus' }] }, p, 3, { wilds: [] }, false);
+  field.ambient({ safe: false, wilds: [{ x: 3, z: 0, species: 'hallucinochrysa' }] }, p, 6, { wilds: [] }, false);
+  field.ambient({ safe: false, wilds: [{ x: 3, z: 0, species: 'arthropleura' }] }, p, 9, { wilds: [] }, false);
+
+  // Non-spider pounce uses mandibleSnap; spider pounce still uses silk/hook.
+  field.pounce({ wilds: [{ x: 2, z: 0, species: 'arthropleura', watching: true }] }, p, 10, { wilds: [] });
+  field.pounce({ wilds: [{ x: 2, z: 0, species: 'chimerarachne', watching: true }] }, p, 11, { wilds: [] });
+
+  // Raptor & Spinosaurus stalking breath + dinosaur meal crunch.
+  field.ambient(
+    {
+      safe: false,
+      wilds: [],
+      dinosaurs: [
+        { id: 'r1', species: 'velociraptor', stalking: true, x: 5, z: 0, fade: 1, pack: 1 },
+        { id: 's1', species: 'spinosaurus', mode: 'search', meal: true, x: 6, z: 0, fade: 1 },
+      ],
+    },
+    p,
+    12,
+    { wilds: [], animals: [] },
+    false
+  );
+
+  assert.deepEqual(
+    plays.map(([name]) => name),
+    ['carapaceWet', 'bugBuzz', 'chitinClick', 'mandibleSnap', 'mandibleSnap', 'silk', 'hook', 'raptorHiss', 'throat', 'dinoCrunch']
+  );
+
+  // Procedural noise fallback triggers when SFX aren't loaded yet.
+  plays.length = 0;
+  noises.length = 0;
+  available = false;
+  field.pounce({ wilds: [{ x: 2, z: 0, species: 'arthropleura', watching: true }] }, p, 14, { wilds: [] });
+  assert.equal(noises.length, 2);
+});
+
+test('soundscape routes VALLEY_SFX clips and falls back to bank cuts for herbivore dino calls', async (t) => {
+  const prevDocument = globalThis.document;
+  globalThis.document = { hidden: false };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+  });
+
+  const started = [];
+  const makeGain = () => ({
+    gain: {
+      value: 1,
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {},
+      setTargetAtTime() {},
+    },
+    connect(n) {
+      return n;
+    },
+    disconnect() {},
+  });
+  const ctx = {
+    state: 'running',
+    currentTime: 5,
+    sampleRate: 48000,
+    destination: {},
+    resume: async () => {},
+    decodeAudioData: async () => ({ duration: 60 }),
+    createGain: makeGain,
+    createDelay: () => ({ delayTime: {}, connect(n) { return n; } }),
+    createBiquadFilter: () => ({
+      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      type: '',
+      connect(n) { return n; },
+    }),
+    createStereoPanner: () => ({ pan: {}, connect(n) { return n; } }),
+    createBuffer: (ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+    createOscillator: () => ({
+      type: 'sine',
+      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      start() {},
+      stop() {},
+      connect(n) { return n; },
+    }),
+    createBufferSource: () => ({
+      playbackRate: {},
+      start(...args) {
+        started.push(args);
+      },
+      stop() {},
+      connect(n) { return n; },
+    }),
+  };
+
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.pathname.endsWith('valley-sounds.mp3')) return new Response('bank-bytes', { status: 200 });
+    return new Response(null, { status: 404 });
+  });
+
+  // Fallback path: sfx unavailable, parasaurolophus crest falls back to bank's bellow cut.
+  const noLyria = { load: async () => false, has: () => false, play: () => null };
+  const noSfx = { load: async () => false, has: () => false, play: () => false };
+  const fallbackMix = soundscape(noLyria, noSfx);
+  await fallbackMix.enable(ctx);
+  fallbackMix.update(
+    {
+      time: 1,
+      wilds: [],
+      weather: 'clear',
+      night: false,
+      safe: false,
+      haul: [],
+      items: {},
+      dinosaurs: [{ id: 'p1', species: 'parasaurolophus', x: 10, z: 0, mode: 'walk' }],
+    },
+    { id: 'me', x: 0, z: 0, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
+  );
+  assert.ok(started.some((args) => args.length === 3 && args[1] === cuts.bellow[0]));
+
+  // Loaded sfx path: gate, punch, faunBleat, and crest all route through sfx.play.
+  const sfxCalls = [];
+  const mockSfx = {
+    load: async () => true,
+    has: () => true,
+    play: (_ctx, _channel, _route, name) => {
+      sfxCalls.push(name);
+      return true;
+    },
+  };
+  const sfxMix = soundscape(noLyria, mockSfx);
+  await sfxMix.enable(ctx);
+  sfxMix.cue('gate');
+  sfxMix.cue('punch');
+  sfxMix.update(
+    { time: 1, wilds: [], weather: 'clear', night: false, safe: false, haul: [], items: {}, dinosaurs: [] },
+    { id: 'me', x: 0, z: 0, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
+  );
+  sfxMix.update(
+    {
+      time: 1.2,
+      wilds: [],
+      weather: 'clear',
+      night: false,
+      safe: false,
+      haul: [],
+      items: {},
+      faun: { line: 'Hello', wave: 0 },
+      dinosaurs: [{ id: 'p1', species: 'parasaurolophus', x: 10, z: 0, mode: 'walk' }],
+    },
+    { id: 'me', x: 0, z: 0, yaw: 0, hp: 100, partner: { hp: 50 }, dive: 0, depth: 0 }
+  );
+  assert.ok(sfxCalls.includes('mineGate'));
+  assert.ok(sfxCalls.includes('punchClock'));
+  assert.ok(sfxCalls.includes('faunBleat'));
+  assert.ok(sfxCalls.includes('crest'));
 });

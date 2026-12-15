@@ -13,7 +13,7 @@ export function denLevels({ music, ambient, effects }, depth = 0, quiet = false)
   };
 }
 
-export function denSound(tone, noise, play) {
+export function denSound(tone, noise, play, motifPlay = () => false) {
   let drip = 0,
     timber = 0,
     phrase = 0,
@@ -41,6 +41,10 @@ export function denSound(tone, noise, play) {
     },
     motif(now) {
       if (now < phrase) return;
+      if (motifPlay(now)) {
+        phrase = now + 34 + Math.random() * 14;
+        return;
+      }
       // A low C. Its answer drifts a semitone flat.
       tone(now, 65.4, 65.1, 4.6, 0.041, 'triangle', -0.21, 0.98);
       tone(now + 0.61, 131, 123.5, 3.2, 0.022, 'sine', 0.24, 0.82);

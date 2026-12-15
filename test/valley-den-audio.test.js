@@ -62,3 +62,22 @@ test('the visitor is heard once on the right side of the camera, never late or a
   assert.equal(noise.mock.callCount(), 4);
   assert.equal(tone.mock.callCount(), 2);
 });
+
+test('motifPlay replaces the procedural den tones when ready and falls back when absent', (t) => {
+  const tone = t.mock.fn();
+  const noise = t.mock.fn();
+  const play = t.mock.fn(() => false);
+  let ready = true;
+  const motifPlay = t.mock.fn(() => ready);
+  const den = denSound(tone, noise, play, motifPlay);
+
+  den.motif(1);
+  den.motif(10);
+  assert.equal(motifPlay.mock.callCount(), 1);
+  assert.equal(tone.mock.callCount(), 0);
+
+  ready = false;
+  den.motif(50);
+  assert.equal(motifPlay.mock.callCount(), 2);
+  assert.equal(tone.mock.callCount(), 2);
+});
