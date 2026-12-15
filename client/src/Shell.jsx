@@ -13,6 +13,7 @@ import { ModeToggles, useModes } from './modes/Modes.jsx';
 import { familyHandle } from './modes/family.js';
 import { showEvoNewsBanner, showDyingBanner } from './shellNews.js';
 import { evoNewsLine, dyingLine } from './barn/evoNotes.js';
+import TourneyBanner from './TourneyBanner.jsx';
 
 export function Link({ to, className = '', children, ...rest }) {
   return <a href={to} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} {...rest}>{children}</a>;
@@ -160,6 +161,7 @@ export function Shell({ path, children }) {
           <ModeToggles />
           {me ? <AccountMenu me={me} /> : (config.google ? <a className="btn small light" href={signInUrl()}>Sign in</a> : <Link to="/" className="btn small light">Sign in</Link>)}
         </div>
+        <TourneyBanner path={path} />
       </header>
       {dying && (
         <div className="evo-news-banner dying-banner" role="alert" data-test="dying-banner">

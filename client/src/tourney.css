@@ -107,3 +107,17 @@
 .tq-row.mine .tq-go { background: color-mix(in srgb, var(--tq-trim) 25%, transparent); }
 .tq-row:disabled .tq-go { border-style: dashed; font-weight: 500; }
 @media (max-height: 700px) { .tq-blurb { -webkit-line-clamp: 1; } .tq-swatch { height: 40px; } }
+
+/* ---------- banner: a slim gold strip under the top bar, right-aligned ---------- */
+.topbar:has(> .tq-banner-row) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; height: auto; row-gap: 0; padding-bottom: 0; }
+.topbar:has(> .tq-banner-row) > .tb-right { justify-self: end; }
+.tq-banner-row { grid-column: 1 / -1; margin: 6px calc(-1 * var(--pad)) 0; display: flex; justify-content: flex-end; align-items: center; min-height: 30px; padding: 4px var(--pad) 3px;
+  border-bottom: 1px solid rgba(242, 198, 90, .18); background: linear-gradient(90deg, transparent 40%, rgba(242, 198, 90, .07)); }
+.tq-banner { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; text-decoration: none; white-space: nowrap;
+  border: 1px solid rgba(242, 198, 90, .7); color: #ffe9a8; font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  background: linear-gradient(180deg, rgba(242, 198, 90, .2), rgba(242, 198, 90, .08)); box-shadow: 0 0 12px rgba(242, 198, 90, .16), inset 0 0 0 1px rgba(255, 236, 180, .08); }
+.tq-banner:hover, .tq-banner:focus-visible { background: linear-gradient(180deg, rgba(242, 198, 90, .32), rgba(242, 198, 90, .14)); }
+.tq-banner-name { color: #f2c65a; font-weight: 700; }
+.tq-banner-dot { opacity: .6; }
+.tq-banner-go { color: #f2c65a; }
+@media (max-width: 359px) { .tq-banner { font-size: 10.5px; padding: 0 8px; gap: 5px; } }
