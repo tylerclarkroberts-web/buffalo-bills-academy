@@ -242,6 +242,26 @@ function MoneyBoard() {
             </ol>
           )}
         </section>
+        {d.elHalo?.length ? (
+          <section className="bug-trainers" data-test="elhalo-board">
+            <h2 className="bug-trainers-kicker">El Halo · furthest wave</h2>
+            <ol>
+              {d.elHalo.slice(0, 3).map((r, i) => (
+                <li key={r.id}>
+                  <button type="button" className={`brow bug-trainer ${i === 0 ? 'champ' : ''} ${r.id === d.me ? 'me' : ''}`} data-test={`elhalo-leader-${i}`} onClick={() => navigate(r.id === d.me ? '/profile' : `/players/${r.id}`)}>
+                    <span className="rank">{String(i + 1).padStart(2, '0')}</span>
+                    <Bust id={r.id} avatar={r.avatar} size={wide ? 44 : 32} still={!wide} />
+                    <span className="who-cell">
+                      <span className="nm">{handle(r.name)}</span>
+                      <span className="brk">{r.difficultyLabel || (r.difficulty === 'heroico' ? 'Heroic' : 'Normal')}</span>
+                    </span>
+                    <span className="bug-stat"><span className="bug-lvl">Wave {r.wave}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : null}
         <Paged items={d.rows} rowH={sources ? (wide || shortLand ? 108 : 150) : (wide || shortLand ? 62 : 74)} gap={4} className={`board-list ${sources ? 'with-sources' : ''}`} resetKey={`${sort}:${direction}:${sources}`}
           empty={<p className="muted">Nobody has played yet.</p>}
           render={(r, i) => {
