@@ -28,9 +28,9 @@ const calls = {
   spinosaurus: ['sail', 0.8],
   velociraptor: ['answer', 0.94],
   brontosaurus: ['bellow', 0.68],
-  brachiosaurus: ['bellow', 0.97],
-  triceratops: ['throat', 1.35],
-  parasaurolophus: ['bellow', 1.46],
+  brachiosaurus: ['canopyCall', 0.97],
+  triceratops: ['frill', 1.05],
+  parasaurolophus: ['crest', 1],
 };
 
 export function dinosaurSound(tone, noise, play = () => false) {

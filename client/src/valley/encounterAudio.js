@@ -55,6 +55,7 @@ export function encounterSound(play = () => false) {
               for (let i = 0; i < 7; i++) play('claw', now + i * 0.14, 0.16, i * 0.2 - 0.6, 0.75 + i * 0.04);
               break;
             case 'burmaculex':
+              play('bugBuzz', now, 0.22, 0, 1.28);
               for (const side of [-1, 1]) tone(now, 481, 636 + side * 13, 1.55, 0.015, 'triangle', side * 0.7);
               break;
             case 'campanile':
@@ -135,29 +136,46 @@ export function encounterSound(play = () => false) {
           break;
         case 'flood':
         case 'ebb':
+          play('tidalSweep', now, 0.34, event === 'flood' ? 0.62 : -0.62, event === 'ebb' ? 0.88 : 1.04);
           noise(now, 1210, 258, 0.74, 0.25, event === 'flood' ? 0.62 : -0.62, 0.26);
           break;
         case 'current':
         case 'filter':
+          play('tidalSweep', now, 0.28, pan, event === 'filter' ? 0.74 : 1.15);
           tone(now, 126, event === 'current' ? 63 : 188, 0.78, 0.115, 'triangle', pan, 0.17);
           break;
         case 'leap':
         case 'shock':
+          play('titanSlam', now, 0.38, pan, event === 'leap' ? 1.18 : 0.84);
           tone(now, 68, event === 'leap' ? 410 : 96, 0.45, 0.16, 'triangle', pan);
           break;
         case 'dive':
         case 'gore':
+          play('bugBuzz', now, 0.34, pan, event === 'dive' ? 1.24 : 0.86);
           tone(now, event === 'dive' ? 1400 : 900, 122, 0.73, 0.06, 'triangle', pan);
           break;
         case 'rewind':
+          play('clockRewind', now, 0.34, 0);
           [74, 69, 62].forEach((key, i) => bell(now + i * 0.28, key, 0.08, (1 - i) * 0.7));
           break;
         case 'punch':
+          play('punchClock', now, 0.32, pan, 1.12);
           for (const t of [now, now + 0.14]) noise(t, 2760, 610, 0.087, 0.23, pan);
           break;
         case 'lunch':
-          tone(now, 583, 587, 0.64, 0.094, 'triangle', pan);
-          tone(now + 0.03, 732, 740, 0.62, 0.051, 'sine', pan);
+          if (!play('lunchWhistle', now, 0.4, pan)) {
+            // Two-blast 1994 steam-mine whistle: short lead-in toot, then sustained chord and canyon tail.
+            noise(now, 2400, 1180, 0.24, 0.075, pan, 0.03);
+            tone(now, 560, 588, 0.2, 0.088, 'triangle', pan, 0.015);
+            tone(now + 0.01, 705, 738, 0.19, 0.048, 'sine', pan, 0.015);
+            noise(now + 0.28, 2400, 920, 0.72, 0.085, pan, 0.06);
+            tone(now + 0.28, 580, 592, 0.66, 0.105, 'triangle', pan, 0.035);
+            tone(now + 0.29, 725, 740, 0.65, 0.062, 'sine', pan, 0.035);
+            tone(now + 0.31, 1168, 1180, 0.56, 0.024, 'sine', -pan * 0.4, 0.04);
+            tone(now + 0.54, 586, 540, 0.48, 0.022, 'sine', -pan * 0.65, 0.08);
+          } else {
+            tone(now + 0.28, 580, 592, 0.66, 0.04, 'triangle', pan, 0.035);
+          }
       }
     }
   };

@@ -15,6 +15,12 @@ Suno recordings. The music is A Fifth of Dust and Fragile Low D. The
 field recordings are the night swamp, rain under tropical leaves and
 daylight forest canopy. These clips are also separate from the CC0 list.
 
+Optional cues under public/valley/lyria/ are generated offline with Google
+Lyria via scripts/valley-lyria.mjs and are also separate from the CC0 list.
+
+Optional Foley clips under public/valley/sfx/ are generated offline with
+ElevenLabs via scripts/valley-sfx.mjs and are also separate from the CC0 list.
+
 The recordings below were released under Creative Commons Zero 1.0.
 https://creativecommons.org/publicdomain/zero/1.0/
 
