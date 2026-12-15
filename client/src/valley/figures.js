@@ -1536,7 +1536,46 @@ export function makeBug(data, wild = false, models = null) {
   };
 }
 
+function spectacles(f, style) {
+  const shades = style === 'shades', frame = shades ? 0x151520 : 0xaa6329;
+  f.rod([-0.036, 1.59, 0.269], [0.036, 1.59, 0.269], 0.009, 0.009, frame);
+  for (const s of sides) {
+    const point = a => [s * (0.098 + 0.073 * cos(a)), 1.581 + 0.061 * sin(a), 0.239 - 0.026 * cos(a)];
+    f.rod(point(0), [s * 0.227, 1.57, 0.015], 0.011, 0.007, frame);
+    if (shades) {
+      f.oval(s * 0.1, 1.58, 0.249, 0.094, 0.061, 0.026, frame, 10, 6);
+      f.box(s * 0.1, 1.621, 0.251, 0.19, 0.019, 0.037, frame);
+      f.box(s * 0.1 - 0.025, 1.593, 0.275, 0.013, 0.036, 0.003, steel, -0.5);
+    } else {
+      for (let i = 0; i < 14; i++) f.rod(point(i * PI / 7), point((i + 1) * PI / 7), 0.008, 0.008, frame);
+    }
+  }
+}
+
+// J3's gold shell and darker honey brim have baked occlusion. Their blue
+// channel is below 3% of red, unlike the lamp, band, rivets and leather.
+function paintHelmet(mesh, neck, dye) {
+  const { color, skinIndex, position } = mesh.geometry.attributes;
+  const tint = new T.Color(dye);
+  for (let i = 0; i < color.count; i++) {
+    if (skinIndex.getX(i) !== neck || position.getY(i) < 1.65) continue;
+    const r = color.getX(i);
+    if (color.getZ(i) < r * 0.03) color.setXYZ(i, r * tint.r, r * tint.g, r * tint.b);
+  }
+}
+
+// Scale from the soles, then cancel the body proportions at the neck (J3)
+// so changing weight never widens the portrait, glasses or hard hat.
+export function sizeMiner(mesh, outfit) {
+  const height = (outfit.height ?? 100) / 100, weight = (outfit.weight ?? 100) / 100;
+  const head = (outfit.head ?? 100) / 100, depth = 1 + (weight - 1) * 0.8;
+  mesh.scale.set(weight, height, depth);
+  mesh.skeleton.bones[3].scale.set(head / weight, head / height, head / depth);
+  return { height: 1.41 * height + 0.59 * head, radius: 0.6 * weight };
+}
+
 export function makeMiner(id, models = null, colors, portrait = minerPortrait({ id, colors })) {
+  const { outfit = {} } = portrait;
   const f = new Anatomy(models),
     root = f.joint(0, 0.91, 0),
     limbs = [];
@@ -1581,11 +1620,11 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
       f.bind(pack);
     }
     f.bind(neck);
-    f.oval(0, 1.76, 0, 0.282, 0.208, 0.284, gold, 16, 8);
-    f.oval(0, 1.85, 0, 0.052, 0.133, 0.25, 0xf2a927, 12, 6);
+    f.oval(0, 1.76, 0, 0.282, 0.208, 0.284, outfit.helmet ?? gold, 16, 8);
+    f.oval(0, 1.85, 0, 0.052, 0.133, 0.25, outfit.helmet ?? 0xf2a927, 12, 6);
     f.box(0, 1.813, -0.287, 0.153, 0.052, 0.041, 0x6d5129);
     f.box(0, 1.817, -0.31, 0.118, 0.032, 0.012, 0xf7ca68);
-    f.oval(0, 1.756, 0.046, 0.326, 0.035, 0.329, gold, 11, 4);
+    f.oval(0, 1.756, 0.046, 0.326, 0.035, 0.329, outfit.helmet ?? gold, 11, 4);
     f.oval(0, 1.801, 0, 0.292, 0.069, 0.295, iron);
     f.rod([0, 1.83, 0.23], [0, 1.83, 0.34], 0.092, 0.092, steel, 8);
     f.oval(0, 1.83, 0.345, 0.077, 0.077, 0.028, glint);
@@ -1617,6 +1656,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     }
   }
   f.bind(neck);
+  if (outfit.glasses && outfit.glasses !== 'none') spectacles(f, outfit.glasses);
   const { hair, style } = portrait;
   if (style !== 'bald') {
     if (models && style !== 'buzz') f.part('JHair', [0, 0, 0], [1, 1, 1], [hair, skin]);
@@ -1636,6 +1676,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
     faceVertices = (f.points.length - start) / 3;
   }
   const mesh = f.rig();
+  if (models && outfit.helmet) paintHelmet(mesh, neck.userData.index, outfit.helmet);
   wrapPortrait(mesh, portrait, faceVertices);
   const signal = signalClock();
   let phase = 0,
@@ -1649,8 +1690,7 @@ export function makeMiner(id, models = null, colors, portrait = minerPortrait({ 
   return {
     mesh,
     portrait,
-    height: 2,
-    radius: 0.6,
+    ...sizeMiner(mesh, outfit),
     lampPosition(out) {
       return neck.localToWorld(out.set(0, 0.42, 0.352));
     },

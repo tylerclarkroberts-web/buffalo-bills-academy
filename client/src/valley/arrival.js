@@ -74,7 +74,7 @@ export function makeArrival(scene, me, models = {}, fieldPortrait) {
   const cast = [miner, pet].map((figure) => {
     const shadow = new T.Mesh(ground, shade);
     opening.add(figure.mesh, shadow);
-    return { figure, shadow, size: figure.mesh.scale.x };
+    return { figure, shadow, proportions: figure.mesh.scale.clone() };
   });
   // Bands of light detach from the clock face and break into brass ticks.
   const waves = [0, 1, 2].map((j) => {
@@ -152,7 +152,7 @@ export function makeArrival(scene, me, models = {}, fieldPortrait) {
       pet.pose(t, dt, 0, me.partner, false);
       pet.mesh.rotation.y = PI + .32;
       // Seat even the largest partner inside the side rails.
-      pet.mesh.scale.setScalar(Math.min(cast[1].size, .58 / Math.max(.5, pet.radius) * cast[1].size));
+      pet.mesh.scale.setScalar(cast[1].proportions.x * Math.min(1, .58 / Math.max(.5, pet.radius)));
       pet.mesh.position.set(.47, 1.2, .12);
       if (miner.mesh.parent !== body) body.add(miner.mesh, pet.mesh);
       for (const { shadow } of cast) shadow.visible = false;
@@ -177,7 +177,7 @@ export function makeArrival(scene, me, models = {}, fieldPortrait) {
         wave.material.opacity = 0.89 * sin(PI * a);
       });
       sparks(t);
-      for (const { figure, shadow, size } of cast) {
+      for (const { figure, shadow, proportions } of cast) {
         const isPet = figure === pet;
         const pose = landing(t, isPet);
         const { x, y, z, brace, crouch, look, scale } = pose;
@@ -187,7 +187,7 @@ export function makeArrival(scene, me, models = {}, fieldPortrait) {
         mesh.position.set(x, y, z);
         mesh.rotation.y = PI + (isPet ? -0.36 * look : 0.13 * look);
         mesh.rotation.x = isPet ? 0.35 * brace - 0.19 * crouch : 0;
-        mesh.scale.setScalar(size * scale);
+        mesh.scale.copy(proportions).multiplyScalar(scale);
         if (isPet && !pet.airborne) mesh.scale.y *= 1 - 0.16 * crouch;
         const r = (figure.radius * scale) / (1 + (y - rail) * 0.45);
         shadow.scale.set(r, 1, r * 0.85);

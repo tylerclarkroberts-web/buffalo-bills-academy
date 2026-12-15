@@ -26,6 +26,7 @@ import {
   noteTypes,
 } from '../../../server/valley/research.js';
 import { nearbyService } from './Outpost.jsx';
+import MinerLocker from './MinerLocker.jsx';
 import { nearbyExhibits } from './displays.js';
 import { Giant, Warning, escapePoint } from './DinoLog.jsx';
 import { dinosaurs, nearbyHide, isPredator, pursuer } from '../../../server/valley/dinosaurField.js';
@@ -142,7 +143,7 @@ function info(s, selection) {
           case: 'Inspect',
           keepsake: 'Inspect',
           trace: 'Read trace',
-          service: { stove: 'Cook', desk: 'Study', station: 'Forecast', exhibit: 'Bug card' }[target.place] || 'Visit',
+          service: { locker: 'Miner locker', stove: 'Cook', desk: 'Study', station: 'Forecast', exhibit: 'Bug card' }[target.place] || 'Visit',
           sign: 'Study',
           card: 'Read',
           relic: 'Tune',
@@ -283,6 +284,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
   const [autoRun, setAutoRun] = useState(false);
   const [sneak, setSneak] = useState(false);
   const [card, setCard] = useState(null);
+  const [locker, setLocker] = useState(null);
   const state = useRef();
   const current = s && info(s, selection);
   const { me, pet, target, hunt, near, main, label } = current || {};
@@ -527,7 +529,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         show('visit:' + target.site.id);
         return;
       }
-      show({ desk: 'journal', station: 'map', medic: 'medic', stove: 'stove' }[target.place] || 'camp');
+      show({ locker: 'locker', desk: 'journal', station: 'map', medic: 'medic', stove: 'stove' }[target.place] || 'camp');
       return;
     }
     if (action === 'main' && !me.duel && (cart || seep)) {
@@ -575,7 +577,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
       i.drag = null;
     };
     const key = (e) => {
-      if (!state.current || i.death) return;
+      if (!state.current || i.death || i.panel === 'locker') return;
       if (i.film) {
         if (e.code === 'Escape' && !e.repeat) {
           e.preventDefault();
@@ -683,6 +685,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
         view.current = createScene(el);
         const r = await api('POST', '/valley/enter', {});
         if (!live) return;
+        setLocker(r.locker);
         socket = ws.current = new WebSocket(
           (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/valley/live'
         );
@@ -715,6 +718,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
             if (arrival && !attempt && !i.reduced && next.safe && !next.invite && !p.duel) beginArrival(arrival === 'cart');
           }
           if (i.film && (!next.safe || next.invite || p.duel)) finishArrival();
+          if (i.panel === 'locker' && (!next.safe || p.duel || next.drill)) show('');
           const prev = state.current;
           if (next.lesson && next.lesson !== prev?.lesson) {
             stop();
@@ -1404,7 +1408,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                     )}
                   {(!s.safe || me.duel) && (!caught || danger) && (!s.clearing || fighting) &&
                     button('dodge', 'Dodge', 'Space', !!incoming && insideStrike(incoming.aim, me))}
-                  {(!!pet.hp || target?.place === 'medic') &&
+                  {(!!pet.hp || target?.place === 'medic' || target?.place === 'locker') &&
                     !watchingDino &&
                     target &&
                     (!s.safe || target.partner || target.kind === 'service' || cart) &&
@@ -1433,7 +1437,7 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
                 </div>
               </>
             )}
-            {panel && (
+            {panel && panel !== 'locker' && (
               <Details
                 {...{ panel, s, me, show, send, silent, place, preview, options, adjust }}
                 face={(plot) => {
@@ -1454,6 +1458,10 @@ export default function Valley({ onExit, sound, audio, toggleSound, arrival }) {
           </>
         )}
       </div>
+      {panel === 'locker' && s?.safe && !me.duel && !error && locker && (
+        <MinerLocker id={s.me} locker={locker} onCancel={() => show('')}
+          onDone={updated => { setLocker(updated); show(''); }} />
+      )}
       {card && (
         <FactCard
           species={card.species}

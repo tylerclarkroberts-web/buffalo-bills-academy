@@ -23,13 +23,14 @@ export async function library(load, url, names) {
   }
 }
 
+export function loadMiner(load = (url) => new GLTFLoader().loadAsync(url)) {
+  return library(load, new URL('./assets/miner.glb', import.meta.url),
+    [...Array.from({ length: 14 }, (_, i) => 'J' + i), 'JHair', 'JFace']).catch(() => null);
+}
+
 export async function loadModels(load = (url) => new GLTFLoader().loadAsync(url)) {
   const [miner, bugs] = await Promise.all([
-    library(
-      load,
-      new URL('./assets/miner.glb', import.meta.url),
-      [...Array.from({ length: 14 }, (_, i) => 'J' + i), 'JHair', 'JFace']
-    ).catch(() => null),
+    loadMiner(load),
     Promise.all([
       library(load, new URL('./assets/heads.glb', import.meta.url), [
         'Head', 'Predator', 'Eye', 'Pincer', 'Jaw', 'Pelt', 'Shears', 'Valve', 'Tooth', 'Trapdoor',

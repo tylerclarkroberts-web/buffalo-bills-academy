@@ -38,6 +38,9 @@ try {
   assert.ok(avatar.ok());
   const page = await ctx.newPage(), errors = [], requests = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', msg => {
+    if (msg.type() === 'error' && /THREE\.WebGL|Shader Error|INVALID_OPERATION/.test(msg.text())) errors.push(msg.text());
+  });
   page.on('request', (r) => requests.push(new URL(r.url()).pathname));
   const button = (id) => page.locator('[data-test=' + id + ']');
   const press = (id) => mobile ? button(id).tap() : button(id).click();
@@ -53,6 +56,23 @@ try {
   assert.doesNotMatch(await page.locator('[data-test=mine-brief]').textContent(), spoiler);
   await shot('office');
   await press('mine-shaft-13');
+  const locker = button('miner-locker');
+  const choose = async name => {
+    const item = locker.getByRole('button', { name, exact: true });
+    return mobile ? item.tap() : item.click();
+  };
+  await locker.waitFor();
+  assert.ok(await locker.getByRole('button', { name: 'Profile photo' }).isDisabled());
+  await choose('long');
+  await choose('full');
+  await choose('Build');
+  await locker.getByLabel('Head size').press('ArrowRight');
+  await choose('Gear');
+  await choose('round');
+  await locker.locator('canvas[data-photo-span]').waitFor();
+  await shot('locker');
+  assert.ok(!requests.includes('/api/valley/enter'));
+  await press('locker-save');
   await button('fm-done').waitFor();
   const warning = await page.locator('.fm-line').innerText();
   assert.match(warning, /timecard/i);
@@ -101,6 +121,8 @@ try {
   assert.ok(valley.world.players[id]?.safe);
   const players = valley.world.snapshot(valley.world.players[id]).players;
   assert.equal(players.find((p) => p.id === id).colors.skin, '#94603e');
+  assert.deepEqual(players.find((p) => p.id === id).outfit,
+    { style: 'long', beard: 'full', head: 101, glasses: 'round' });
   assert.equal(service.mines.doc.active[id], undefined);
   assert.ok(!requests.includes('/api/mines/start'));
 
@@ -116,8 +138,54 @@ try {
   await shot('rescue');
   await press('fm-done');
   await button('mine-shaft-13').waitFor();
+  await press('mine-locker');
+  assert.equal(await locker.getByRole('button', { name: 'long', exact: true }).getAttribute('aria-pressed'), 'true');
+  if (mobile) await choose('Cancel');
+  else await page.keyboard.press('Escape');
+  await locker.waitFor({ state: 'hidden' });
+  assert.equal(requests.filter(url => url === '/api/valley/locker').length, 1);
   assert.ok(!valley.world.doc.rescues[id]);
   assert.ok(requests.includes('/api/valley/rescue'));
+  // A synthetic cutout exercises the real PNG route, never a player's photo.
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
+    canvas.width = 240;
+    canvas.height = 300;
+    g.fillStyle = '#aa7243';
+    g.beginPath(); g.ellipse(120, 140, 98, 130, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#201718';
+    g.fillRect(68, 125, 20, 17); g.fillRect(152, 125, 20, 17);
+    g.fillRect(90, 192, 60, 12);
+    return canvas.toDataURL();
+  });
+  assert.ok((await ctx.request.post('/api/me/avatar', { data: { kind: 'photo', png } })).ok());
+  await page.reload();
+  await press('mine-shaft-13-tab');
+  await press('mine-locker');
+  await locker.locator('canvas[data-photo-span]').waitFor();
+  await page.route('**/api/avatars/*.png*', route => route.abort(), { times: 1 });
+  await choose('Profile photo');
+  await locker.getByText(/Photo missing/).waitFor();
+  await choose('Generated');
+  await locker.getByRole('status').waitFor({ state: 'hidden' });
+  const loaded = page.waitForResponse(r => r.url().includes('/api/avatars/' + id + '.png') && r.ok());
+  await choose('Profile photo');
+  await loaded;
+  await locker.getByRole('status').waitFor({ state: 'hidden' });
+  await locker.getByLabel('Zoom').press('PageUp');
+  await choose('Reset photo fit');
+  assert.equal(await locker.getByLabel('Zoom').inputValue(), '100');
+  await locker.getByLabel('Tilt').press('ArrowRight');
+  await page.route('**/api/valley/locker', r => r.fulfill({ status: 500, json: {} }), { times: 1 });
+  await press('locker-save');
+  await locker.getByRole('alert').waitFor();
+  assert.equal(service.store.players[id].mining.locker.photo, undefined);
+  await shot('photo-retry');
+  await press('locker-save');
+  await locker.waitFor({ state: 'hidden' });
+  assert.equal(service.store.players[id].mining.locker.photo, true);
+  assert.equal(service.store.players[id].mining.locker.tilt, 1);
+  assert.equal(requests.filter(url => url === '/api/valley/enter').length, 1);
   assert.deepEqual(errors, []);
   console.log((mobile ? 'Touch' : 'Keyboard') + ' walk, punch clock, arrival, camp and Foreman rescue passed.');
 } finally {

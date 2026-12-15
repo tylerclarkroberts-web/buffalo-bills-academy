@@ -165,9 +165,48 @@ async function play(width, height) {
     await click('[data-test=mine-shaft-13-tab]');
     await page.getByRole('button', { name: /County jar included.*General Store/i }).waitFor();
     await click('[data-test=mine-shaft-13]');
+    await click('[data-test=locker-save]');
     await expectField('Ride');
     await page.waitForTimeout(1200);
     await shot('camp');
+    if (process.env.VALLEY_LOCKER === '1') {
+      const miner = p(), { run, slot } = miner;
+      const site = world.snapshot(miner).plots.find(plot => plot.id === id);
+      const mirror = page.locator('[data-test=miner-locker]');
+      const locker = '[data-act=main]:has-text("Miner locker")';
+      Object.assign(miner, { x: site.x, z: site.z - 3 });
+      await page.waitForSelector(locker);
+      await shot('my-tent');
+      if (phone) await click(locker);
+      else await page.keyboard.press('e');
+      await mirror.locator('canvas[data-photo-span]').waitFor();
+      await click('.locker-tabs button:has-text("Gear")');
+      await click('[aria-label="Hard hat #ab3931"]');
+      await shot('tent-locker');
+      await click('[data-test=locker-save]');
+      await mirror.waitFor({ state: 'hidden' });
+      await until(() => world.minerLooks.get(miner).outfit.helmet === '#ab3931', 'red helmet in camp');
+      await page.waitForTimeout(350);
+      await shot('changed');
+      if (phone) await click('[data-act=camp]');
+      else await page.keyboard.press('b');
+      await page.waitForSelector('[data-act=locker]');
+      await shot('camp-menu');
+      await click('[data-act=locker]');
+      await click('.locker-tabs button:has-text("Gear")');
+      assert.equal(await mirror.locator('[aria-label="Hard hat #ab3931"]').getAttribute('aria-pressed'), 'true');
+      await click('[aria-label="Hard hat #32776a"]');
+      if (phone) await click('[aria-label=Cancel]');
+      else await page.keyboard.press('Escape');
+      await mirror.waitFor({ state: 'hidden' });
+      await page.waitForSelector(locker);
+      assert.equal(p(), miner);
+      assert.equal(p().run, run);
+      assert.equal(p().slot, slot);
+      assert.equal(world.minerLooks.get(miner).outfit.helmet, '#ab3931');
+      console.log('Tent, live change, Camp menu and cancel passed', width, height);
+      return;
+    }
     if (process.env.VALLEY_MEDIC === '1') {
       const wallet = app.service.store.players[id];
       wallet.bankroll = 4;
@@ -1597,6 +1636,7 @@ async function playRivals() {
     await page.goto(base + '/mines');
     await press('[data-test=mine-shaft-13-tab]');
     await press('[data-test=mine-shaft-13]');
+    await press('[data-test=locker-save]');
     await page.waitForSelector('.ev-status');
     return { ctx, page, press, p: world.players[id] };
   }
@@ -1615,6 +1655,7 @@ async function playRivals() {
     Object.assign(b.p, { x: site.x, z: site.z - 3 });
     await b.press('[data-act=main]:has-text("Visit")');
     await b.page.waitForSelector('.ev-page:has-text("Agnes")');
+    assert.equal(await b.page.locator('[data-act=locker], [data-test=miner-locker]').count(), 0);
     assert.equal(await b.page.locator('[data-act=sift]').count(), 0);
     if (out) await b.page.screenshot({ path: path.join(out, 'visit.png') });
     await b.press('[aria-label="Close"]');
@@ -1668,7 +1709,7 @@ try {
   await play(1280, 800);
   await play(740, 360);
   await play(390, 780);
-  if (!county && !profiling && process.env.VALLEY_MEDIC !== '1') await playRivals();
+  if (!county && !profiling && process.env.VALLEY_MEDIC !== '1' && process.env.VALLEY_LOCKER !== '1') await playRivals();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

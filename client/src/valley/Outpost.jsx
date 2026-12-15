@@ -21,6 +21,7 @@ export function nearbyService(s, me) {
   if (!a) return;
   return {
     ...a,
+    place: a.place === 'tent' && a.site.id === s.me ? 'locker' : a.place,
     kind: 'service',
     id: 'service:' + a.place + ':' + a.x + ':' + a.z,
     name: (a.site ? a.site.name + ' · ' : '') + services[a.place],

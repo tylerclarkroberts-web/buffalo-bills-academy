@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { makeMiner } from './figures.js';
 import { minerPortrait } from './minerFace.js';
+import { disposeTree } from './facets.js';
 import { height } from '../../../server/valley/land.js';
 
 export function echoes(scene) {
@@ -41,6 +42,12 @@ export function echoes(scene) {
       card.scale.setScalar(life);
     }
     if (e.kind !== 'double') return;
+    if (ghost && fieldPortrait && ghost.portrait !== fieldPortrait) {
+      // A camp change replaced the field actor, which owns the shared map.
+      ghost.mesh.material.map = null;
+      disposeTree(ghost.mesh);
+      ghost = null;
+    }
     if (!ghost) {
       ghost = makeMiner(me.id, null, me.colors, fieldPortrait ?? minerPortrait(me));
       ghost.mesh.material.transparent = true;

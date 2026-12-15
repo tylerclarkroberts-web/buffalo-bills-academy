@@ -9,7 +9,7 @@ import { arrivalFrame, makeArrival } from '../client/src/valley/arrival.js';
 import { disposeTree } from '../client/src/valley/facets.js';
 import { makeMiner } from '../client/src/valley/figures.js';
 import { minerPortrait } from '../client/src/valley/minerFace.js';
-import { loadModels } from '../client/src/valley/models.js';
+import { loadMiner } from '../client/src/valley/models.js';
 import { echoes } from '../client/src/valley/timeEcho.js';
 
 const fighter = { species: 'lamprima', level: 7, bornAt: 4 };
@@ -17,7 +17,7 @@ const colors = { skin: '#6e4429', jacket: '#a080d0' };
 
 test('nearby miners share Academy colors and a face reference, with no wardrobe, image or seed text', () => {
   const world = new World(newWorld(0), () => 1020000);
-  const join = (id, avatar) => world.connect(id, id, fighter, avatar);
+  const join = (id, avatar, outfit) => world.connect(id, id, fighter, avatar, outfit);
   const observer = join('observer');
   const generated = join('miner', { kind: 'gen', seed: 'private-seed' });
   const photo = join('photo', { kind: 'photo', v: 'private-version', skinTone: colors.skin });
@@ -29,7 +29,10 @@ test('nearby miners share Academy colors and a face reference, with no wardrobe,
   assert.deepEqual(dyes(photo, observer), { skin: looks(observer.id).skin, jacket: looks(observer.id).shirt });
   assert.deepEqual(view(photo, observer).face, { gen: hashSeed(observer.id) });
   assert.deepEqual(view(observer, generated).face, { gen: hashSeed('private-seed') });
-  assert.deepEqual(view(observer, photo).face, { photo: hashSeed('private-version') });
+  assert.deepEqual(view(observer, photo).face, { gen: hashSeed(photo.id) }, 'photos require opt-in');
+  join('photo', { kind: 'photo', v: 'private-version', skinTone: colors.skin }, { photo: true, zoom: 125 });
+  assert.equal(view(observer, photo).face.photo, hashSeed('private-version'));
+  assert.equal(view(observer, photo).face.fit.zoom, 125);
   assert.deepEqual(view(observer, photo).face, view(photo, photo).face);
 
   // A second tab can take over a run with a new shirt and tone.
@@ -42,9 +45,9 @@ test('nearby miners share Academy colors and a face reference, with no wardrobe,
   assert.doesNotMatch(JSON.stringify(world.snapshot(observer)), /private-|data:image/);
   assert.doesNotMatch(JSON.stringify(world.doc), /private-|"face":|"colors":|#6e4429|#a080d0/);
   const first = view(observer, photo).face;
-  join('photo', { kind: 'photo', v: 42, skinTone: colors.skin });
+  join('photo', { kind: 'photo', v: 42, skinTone: colors.skin }, { photo: true, zoom: 125 });
   assert.notDeepEqual(view(observer, photo).face, first, 'a new photo invalidates a cached portrait');
-  join('photo', { kind: 'gen', seed: 'other' });
+  join('photo', { kind: 'gen', seed: 'other' }, { photo: true, zoom: 125 });
   assert.deepEqual(view(observer, photo).face, { gen: hashSeed('other') });
   photo.x += 120;
   assert.equal(view(observer, photo), undefined);
@@ -78,14 +81,41 @@ function checkFace(mesh) {
   assert.ok(front > 0);
 }
 
-test('the landing, replay and double share the field portrait through late model loads and skips', async () => {
-  const { miner } = await loadModels(async (url) => {
-    if (!url.endsWith('/miner.glb')) throw Error('No bug meshes');
+function minerModel() {
+  return loadMiner(async (url) => {
     const data = await readFile(new URL(url));
     return new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   });
+}
+
+test('body changes leave the face round and the lamp attached on both rigs', async () => {
+  const model = await minerModel();
+  assert.ok(model);
+  for (const detail of [null, model]) {
+    const outfit = { style: 'long', hair: '#ba4512', glasses: 'round', weight: 135, height: 85, head: 120 };
+    const make = overrides => makeMiner('Ada', detail, colors, minerPortrait({ id: 'Ada', colors,
+      face: { photo: 1 }, outfit: { ...outfit, ...overrides } }));
+    const miner = make({ helmet: '#00ffaa' }), other = make({});
+    assert.equal(miner.portrait.hair, outfit.hair);
+    assert.equal(miner.portrait.style, outfit.style);
+    assert.deepEqual(miner.mesh.scale.toArray(), [1.35, 0.85, 1.28]);
+    const head = miner.mesh.skeleton.bones[3].getWorldScale(new Vector3());
+    assert.ok(head.distanceTo(new Vector3(1.2, 1.2, 1.2)) < 1e-6);
+    const lamp = miner.lampPosition(new Vector3());
+    assert.ok(Math.abs(lamp.y - (1.41 * 0.85 + 0.42 * 1.2)) < 1e-6);
+    const dye = miner.mesh.geometry.attributes.color.array;
+    assert.ok(dye.some((v, i) => v !== other.mesh.geometry.attributes.color.array[i]));
+    checkFace(miner.mesh);
+    disposeTree(miner.mesh);
+    disposeTree(other.mesh);
+  }
+});
+
+test('the landing, replay and double share the field portrait through late model loads and skips', async () => {
+  const miner = await minerModel();
   assert.ok(miner);
-  const me = { id: 'miner', partner: fighter, colors, face: { gen: hashSeed('Crew10') } };
+  const me = { id: 'miner', partner: fighter, colors, face: { gen: hashSeed('Crew10') },
+    outfit: { weight: 125, height: 110, head: 95, style: 'bun', glasses: 'shades' } };
   const portrait = minerPortrait(me);
   portrait.map = new Texture();
   let disposals = 0;
@@ -102,6 +132,7 @@ test('the landing, replay and double share the field portrait through late model
       const cast = scene.getObjectsByProperty('isSkinnedMesh', true);
       const landing = cast.find(obj => obj.material.map === portrait.map);
       assert.ok(landing, 'landing keeps the field portrait');
+      assert.deepEqual(landing.scale, field.mesh.scale);
       assert.deepEqual(landing.geometry.attributes.color.array, expected);
       checkFace(landing);
       for (const change of [{ skin: '#f6dccb' }, { jacket: '#e04040' }]) {
@@ -118,6 +149,12 @@ test('the landing, replay and double share the field portrait through late model
   const double = echoes(scene);
   double({ time: 2, slip: { kind: 'double', x: 1, z: 1, yaw: 0, at: 0, until: 8 } }, me, 2, false, false, portrait);
   assert.equal(scene.children[0].material.map, portrait.map);
+  const updated = minerPortrait({ ...me, outfit: { height: 85, weight: 80 } });
+  updated.map = new Texture();
+  double({ time: 3, slip: { kind: 'double', x: 1, z: 1, yaw: 0, at: 0, until: 8 } }, me, 3, false, false, updated);
+  assert.equal(scene.children.length, 1, 'a change at the tent replaces the old double');
+  assert.equal(scene.children[0].material.map, updated.map);
+  assert.equal(disposals, 0, 'the double never owns the field portrait');
   scene.add(makeMiner(me.id, miner, colors, portrait).mesh);
   disposeTree(scene);
   assert.equal(disposals, 1, 'the scene releases the shared texture once');
