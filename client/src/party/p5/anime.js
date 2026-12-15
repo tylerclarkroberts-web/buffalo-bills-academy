@@ -6,6 +6,8 @@
 //   drawAnimeHead(ctx, T, S)   paint one at any size
 // Photos are never used: a photo avatar still gets a drawn character from its account's seeded traits and skin tone.
 import { looks, shade } from '../../avatar/genbust.js';
+import { shirtOf } from '../../avatar/wear.js';
+import { HEAD_VB, hasWear, wearKey, headWearSvg, svgImg } from './avatar.js';
 import { P5, TAU, halftone } from './style.js';
 
 const EYES = ['#3a2416', '#1f2a44', '#2f4a2c', '#4a2a4a', '#222'];
@@ -14,7 +16,8 @@ export function traitsOf(person) {
   const seed = person?.avatar?.seed || person?.id || 'x';
   const L = looks(seed, person?.avatar?.skinTone);
   const r = L.r;
-  return { skin: L.skin, hair: L.hair, shirt: L.shirt, style: L.style, beard: L.beard, brows: L.brows, wide: L.wide, hat: person?.hatColor || person?.hat || '#6b4426', eye: EYES[Math.floor(r() * EYES.length)], smirk: r() < 0.5 ? 1 : -1, key: `${seed}|${L.skin}|${person?.hatColor || person?.hat || ''}` };
+  const wear = person?.avatar?.wear;
+  return { skin: L.skin, hair: L.hair, shirt: shirtOf(wear, L.shirt), style: L.style, beard: L.beard, brows: L.brows, wide: L.wide, hat: person?.hatColor || person?.hat || '#6b4426', eye: EYES[Math.floor(r() * EYES.length)], smirk: r() < 0.5 ? 1 : -1, key: `${seed}|${L.skin}|${person?.hatColor || person?.hat || ''}|${wearKey(wear)}` };
 }
 
 const ink = (ctx, w) => { ctx.strokeStyle = P5.ink; ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; };
@@ -23,7 +26,7 @@ const ink = (ctx, w) => { ctx.strokeStyle = P5.ink; ctx.lineWidth = w; ctx.lineJ
  * Paint the head in a box S wide and 1.15·S tall (hat crown at the top, neck and collar at the bottom). Front view,
  * angular jaw, big inked eyes, hard cel shadow on the right with halftone in it.
  */
-export function drawAnimeHead(ctx, T, S, { mood = 'cool', collar = true } = {}) {
+export function drawAnimeHead(ctx, T, S, { mood = 'cool', collar = true, skipHat = false } = {}) {
   const u = S / 100, lw = 2.2 * u;
   const skinD = shade(T.skin, -0.22), hairD = shade(T.hair, -0.35), hairL = shade(T.hair, 0.35);
   const P = (pts) => { ctx.beginPath(); pts.forEach(([a, b], i) => (i ? ctx.lineTo(a * u, b * u) : ctx.moveTo(a * u, b * u))); ctx.closePath(); };
@@ -89,32 +92,68 @@ export function drawAnimeHead(ctx, T, S, { mood = 'cool', collar = true } = {}) 
     if (T.style === 'long' || T.style === 'short' || T.style === 'bun') { hair([[X(27), 42], [X(25), 62], [X(29), 70], [X(31), 52]]); hair([[X(73), 42], [X(75), 62], [X(71), 70], [X(69), 52]]); }
   } else if (T.style === 'buzz') { ctx.fillStyle = hairD; P([[X(29), 40], [X(30), 47], [X(70), 47], [X(71), 40]]); ctx.fill(); }
   // the hat: inked crown with a pinch, a red band, a curled brim, hard shading on the right
-  const hc = T.hat, hcD = shade(hc, -0.35), hcL = shade(hc, 0.3);
-  ctx.save(); ctx.translate(50 * u, 40 * u);
-  const brim = () => { ctx.beginPath(); ctx.moveTo(-44 * u, -3 * u); ctx.quadraticCurveTo(-46 * u, -9 * u, -36 * u, -7 * u); ctx.quadraticCurveTo(0, -1 * u, 36 * u, -7 * u); ctx.quadraticCurveTo(46 * u, -9 * u, 44 * u, -3 * u); ctx.quadraticCurveTo(30 * u, 6 * u, 0, 6 * u); ctx.quadraticCurveTo(-30 * u, 6 * u, -44 * u, -3 * u); ctx.closePath(); };
-  brim(); ctx.fillStyle = hc; ctx.fill(); ink(ctx, lw); ctx.stroke();
-  ctx.save(); brim(); ctx.clip(); ctx.fillStyle = hcD; ctx.fillRect(-46 * u, 1 * u, 92 * u, 8 * u); ctx.restore();
-  const crown = () => { ctx.beginPath(); ctx.moveTo(-23 * u, -3 * u); ctx.quadraticCurveTo(-27 * u, -22 * u, -17 * u, -31 * u); ctx.quadraticCurveTo(-8 * u, -26 * u, 0, -29 * u); ctx.quadraticCurveTo(8 * u, -26 * u, 17 * u, -31 * u); ctx.quadraticCurveTo(27 * u, -22 * u, 23 * u, -3 * u); ctx.quadraticCurveTo(0, 0, -23 * u, -3 * u); ctx.closePath(); };
-  crown(); ctx.fillStyle = hc; ctx.fill();
-  ctx.save(); crown(); ctx.clip();
-  ctx.fillStyle = hcD; ctx.beginPath(); ctx.moveTo(6 * u, -34 * u); ctx.lineTo(30 * u, -34 * u); ctx.lineTo(30 * u, 2 * u); ctx.lineTo(10 * u, 2 * u); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = hcL; ctx.beginPath(); ctx.moveTo(-18 * u, -26 * u); ctx.lineTo(-13 * u, -27 * u); ctx.lineTo(-15 * u, -6 * u); ctx.lineTo(-20 * u, -6 * u); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = P5.ink; ctx.fillRect(-26 * u, -10 * u, 52 * u, 6.5 * u); ctx.fillStyle = P5.red; ctx.fillRect(-26 * u, -9 * u, 52 * u, 3 * u);
-  ctx.restore();
-  crown(); ink(ctx, lw); ctx.stroke();
-  ctx.restore();
+  if (!skipHat) {
+    const hc = T.hat, hcD = shade(hc, -0.35), hcL = shade(hc, 0.3);
+    ctx.save(); ctx.translate(50 * u, 40 * u);
+    const brim = () => { ctx.beginPath(); ctx.moveTo(-44 * u, -3 * u); ctx.quadraticCurveTo(-46 * u, -9 * u, -36 * u, -7 * u); ctx.quadraticCurveTo(0, -1 * u, 36 * u, -7 * u); ctx.quadraticCurveTo(46 * u, -9 * u, 44 * u, -3 * u); ctx.quadraticCurveTo(30 * u, 6 * u, 0, 6 * u); ctx.quadraticCurveTo(-30 * u, 6 * u, -44 * u, -3 * u); ctx.closePath(); };
+    brim(); ctx.fillStyle = hc; ctx.fill(); ink(ctx, lw); ctx.stroke();
+    ctx.save(); brim(); ctx.clip(); ctx.fillStyle = hcD; ctx.fillRect(-46 * u, 1 * u, 92 * u, 8 * u); ctx.restore();
+    const crown = () => { ctx.beginPath(); ctx.moveTo(-23 * u, -3 * u); ctx.quadraticCurveTo(-27 * u, -22 * u, -17 * u, -31 * u); ctx.quadraticCurveTo(-8 * u, -26 * u, 0, -29 * u); ctx.quadraticCurveTo(8 * u, -26 * u, 17 * u, -31 * u); ctx.quadraticCurveTo(27 * u, -22 * u, 23 * u, -3 * u); ctx.quadraticCurveTo(0, 0, -23 * u, -3 * u); ctx.closePath(); };
+    crown(); ctx.fillStyle = hc; ctx.fill();
+    ctx.save(); crown(); ctx.clip();
+    ctx.fillStyle = hcD; ctx.beginPath(); ctx.moveTo(6 * u, -34 * u); ctx.lineTo(30 * u, -34 * u); ctx.lineTo(30 * u, 2 * u); ctx.lineTo(10 * u, 2 * u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = hcL; ctx.beginPath(); ctx.moveTo(-18 * u, -26 * u); ctx.lineTo(-13 * u, -27 * u); ctx.lineTo(-15 * u, -6 * u); ctx.lineTo(-20 * u, -6 * u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = P5.ink; ctx.fillRect(-26 * u, -10 * u, 52 * u, 6.5 * u); ctx.fillStyle = P5.red; ctx.fillRect(-26 * u, -9 * u, 52 * u, 3 * u);
+    ctx.restore();
+    crown(); ink(ctx, lw); ctx.stroke();
+    ctx.restore();
+  }
   ctx.restore();
 }
 
 const headCache = new Map(), bustCache = new Map();
 /** The head as a canvas, 320 px wide (sharp at 3× up to ~100 CSS px), 1.15 tall. */
-export function animeHead(person, { mood = 'cool' } = {}) {
+export function animeHead(person, { mood = 'cool', onReady } = {}) {
   const T = traitsOf(person), key = `${T.key}|${mood}`;
-  if (headCache.has(key)) return headCache.get(key);
-  const S = 320, c = document.createElement('canvas'); c.width = S; c.height = Math.round(S * 1.15);
-  drawAnimeHead(c.getContext('2d'), T, S, { mood });
-  headCache.set(key, c);
-  return c;
+  const wear = person?.avatar?.wear;
+  if (!hasWear(person)) {
+    if (headCache.has(key)) return headCache.get(key).canvas;
+    const S = 320, c = document.createElement('canvas'); c.width = S; c.height = Math.round(S * 1.15);
+    drawAnimeHead(c.getContext('2d'), T, S, { mood });
+    headCache.set(key, { canvas: c, ready: true });
+    return c;
+  }
+  let entry = headCache.get(key);
+  if (!entry) {
+    const S = 320, H = Math.round(S * 1.15), c = document.createElement('canvas'); c.width = S; c.height = H;
+    const ctx = c.getContext('2d');
+    const skipHat = !!wear?.hat;
+    drawAnimeHead(ctx, T, S, { mood, skipHat });
+    entry = { canvas: c, ready: false, waiters: new Set() };
+    headCache.set(key, entry);
+    if (onReady) entry.waiters.add(onReady);
+    const hwIm = svgImg(headWearSvg(wear, false));
+    if (!hwIm) {
+      entry.ready = true;
+      for (const fn of entry.waiters) fn();
+      entry.waiters.clear();
+    } else {
+      hwIm.ready.then(() => {
+        if (hwIm.ok) {
+          ctx.clearRect(0, 0, S, H);
+          drawAnimeHead(ctx, T, S, { mood, skipHat });
+          const u = S / 100, hs = 1.38 * u;
+          ctx.drawImage(hwIm, 50 * u + (HEAD_VB.x - 30) * hs, 59.5 * u + (HEAD_VB.y - 36) * hs, HEAD_VB.w * hs, HEAD_VB.h * hs);
+        }
+        entry.ready = true;
+        for (const fn of entry.waiters) fn();
+        entry.waiters.clear();
+      });
+    }
+  } else if (!entry.ready && onReady) {
+    entry.waiters.add(onReady);
+  }
+  return entry.canvas;
 }
 /**
  * A shoulders-up portrait for cut-ins: the head larger, a jacket in the shirt colour with lapels, a red neckerchief,

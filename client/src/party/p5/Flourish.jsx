@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { animeBust } from './anime.js';
 import { ART, castOf, img } from './art.js';
+import { hasPhoto, photoUrl, photoBust, bustLayout } from './avatar.js';
+import { PhotoChip } from '../bits.jsx';
 import { P5, TAU, ransom, shout, burst, rays, halftone } from './style.js';
 
 const DPR = () => Math.min(3, window.devicePixelRatio || 1);
@@ -29,31 +31,59 @@ function useCanvas(draw, deps) {
 /** Where the eyes sit in each painted portrait (fraction of its height), for the cut-in's eye strip. */
 const EYE_Y = { connor: 0.2, breiden: 0.22 };
 
-/** IT'S YOUR TURN! — slides in for ~1.7 s, then calls onDone. The player's painted portrait, and their eyes in a strip. */
+/** IT'S YOUR TURN! — slides in for ~1.7 s, then calls onDone. Photo selfie + store wear or painted cast portrait, and eyes in a strip. */
 export function TurnCutIn({ person, onDone, line = "IT'S YOUR TURN!" }) {
   useEffect(() => { const t = setTimeout(() => onDone?.(), 1800); return () => clearTimeout(t); }, []);
   const key = castOf(person), url = ART.cast(key);
+  const photo = hasPhoto(person), pUrl = photoUrl(person);
+  const [photoFailed, setPhotoFailed] = useState(false);
   const text = useCanvas((x, w, h) => { ransom(x, line, w / 2, h / 2, Math.min(h * 0.42, w / (line.length * 0.62)), { seed: 5, rot: 0, maxW: w * 0.92 }); }, [line]);
   const eyes = useRef(null);
   useEffect(() => {
+    setPhotoFailed(false);
     const c = eyes.current; if (!c) return undefined; let live = true;
-    const im = img(url);
-    im.ready.then(() => {
-      if (!live || !im.ok) return;
+    const drawCastEyes = () => {
+      const im = img(url);
+      im.ready.then(() => {
+        if (!live || !im.ok) return;
+        const d = DPR(), r = c.getBoundingClientRect(), w = r.width, h = r.height; c.width = Math.round(w * d); c.height = Math.round(h * d);
+        const x = c.getContext('2d'); x.scale(d, d);
+        const S = w * 0.95, ih = S * (im.naturalHeight / im.naturalWidth), ey = (EYE_Y[key] ?? 0.31) * ih;
+        x.drawImage(im, (w - S) / 2, h / 2 - ey, S, ih);
+        x.fillStyle = 'rgba(229,22,29,.22)'; x.fillRect(0, 0, w, h);
+      });
+    };
+    if (!photo || !pUrl) {
+      drawCastEyes();
+      return () => { live = false; };
+    }
+    let pb = null;
+    const drawPhotoEyes = () => {
+      if (!live || !pb) return;
       const d = DPR(), r = c.getBoundingClientRect(), w = r.width, h = r.height; c.width = Math.round(w * d); c.height = Math.round(h * d);
       const x = c.getContext('2d'); x.scale(d, d);
-      const S = w * 0.95, ih = S * (im.naturalHeight / im.naturalWidth), ey = (EYE_Y[key] ?? 0.31) * ih;
-      x.drawImage(im, (w - S) / 2, h / 2 - ey, S, ih);
+      x.fillStyle = P5.ink; x.fillRect(0, 0, w, h);
+      halftone(x, 0, 0, w, h, { color: P5.red2, gap: 8, max: 2.2, min: 0.4, dir: 'down', alpha: 0.55 });
+      const S = Math.min(w * 0.75, h * 4.2), ih = S * 1.2, ey = bustLayout(240, 288).eyeY * ih;
+      x.drawImage(pb, w * 0.44 - S / 2, h / 2 - ey, S, ih);
       x.fillStyle = 'rgba(229,22,29,.22)'; x.fillRect(0, 0, w, h);
+    };
+    img(pUrl).ready.then((im) => {
+      if (!live) return;
+      if (!im.ok) { setPhotoFailed(true); drawCastEyes(); return; }
+      pb = photoBust(person, 240, 288, drawPhotoEyes, (p) => animeBust(p, 240, 288));
+      drawPhotoEyes();
     });
     return () => { live = false; };
-  }, [url]);
+  }, [url, pUrl, photo]);
   if (reduced()) return null;
   return (
     <div className="p5-cutin" aria-live="polite" data-test="p5-cutin">
       <div className="p5-cutin-eyes"><canvas ref={eyes} /></div>
       <div className="p5-cutin-band" />
-      <img src={url} alt="" className="p5-cutin-bust painted" decoding="async" />
+      {photo && !photoFailed
+        ? <div className={`p5-cutin-bust painted photo ${person?.avatar?.wear?.hat ? 'hatted' : ''}`}><PhotoChip person={person} /></div>
+        : <img src={url} alt="" className="p5-cutin-bust painted" decoding="async" />}
       <canvas ref={text} className="p5-cutin-text" style={{ height: 96 }} role="img" aria-label={line} />
       <div className="p5-cutin-name">{person?.name || 'You'}</div>
     </div>
@@ -71,8 +101,15 @@ export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone
     const c = ref.current; if (!c) return undefined;
     const d = DPR(), r = c.getBoundingClientRect(), w = r.width, h = r.height; c.width = Math.round(w * d); c.height = Math.round(h * d);
     const x = c.getContext('2d'); x.scale(d, d);
-    // painted portraits (vector busts until they load) over the painted ALL-OUT background
-    const busts = people.slice(0, 4).map((p) => ({ vec: animeBust(p, 200, 240, { mood: 'shout' }), pic: img(ART.cast(castOf(p))) }));
+    // photo portraits (+ store wear) for selfie players, painted portraits (vector busts until loaded) otherwise
+    const busts = people.slice(0, 4).map((p) => {
+      const vec = animeBust(p, 200, 240, { mood: 'shout' });
+      return {
+        vec,
+        pic: img(ART.cast(castOf(p))),
+        photo: hasPhoto(p) ? photoBust(p, 200, 240, null, () => vec) : null,
+      };
+    });
     const back = img(ART.bg(bg)), backLo = img(ART.bgLo(bg));
     const shards = Array.from({ length: 46 }, (_, i) => ({ a: (i / 46) * TAU + Math.random() * 0.2, v: 300 + Math.random() * 700, s: 6 + Math.random() * 22, c: [P5.red, P5.paper, P5.ink][i % 3], r: Math.random() * TAU }));
     let raf = 0; const t0 = performance.now();
@@ -98,7 +135,8 @@ export function AllOut({ people = [], title = 'ALL-OUT PARTY!', sub = '', onDone
         x.beginPath(); x.moveTo(i * pw + 24, h * 0.16); x.lineTo((i + 1) * pw + 24, h * 0.12); x.lineTo((i + 1) * pw - 24, h * 0.7); x.lineTo(i * pw - 24, h * 0.74); x.closePath();
         x.fillStyle = i % 2 ? P5.paper : P5.ink; x.fill(); x.lineWidth = 6; x.strokeStyle = i % 2 ? P5.ink : P5.paper; x.stroke();
         x.save(); x.clip();
-        if (b.pic.ok) { const bh = h * 0.62, bw = bh * (b.pic.naturalWidth / b.pic.naturalHeight); x.drawImage(b.pic, i * pw + pw / 2 - bw / 2, h * 0.1, bw, bh); }
+        if (b.photo?.photoOk) { const bw = Math.min(pw * 1.25, h * 0.52), bh = bw * 1.2; x.drawImage(b.photo, i * pw + pw / 2 - bw / 2, h * 0.72 - bh, bw, bh); }
+        else if (b.pic.ok) { const bh = h * 0.62, bw = bh * (b.pic.naturalWidth / b.pic.naturalHeight); x.drawImage(b.pic, i * pw + pw / 2 - bw / 2, h * 0.1, bw, bh); }
         else { const bw = Math.min(pw * 1.25, h * 0.5), bh = bw * 1.2; x.drawImage(b.vec, i * pw + pw / 2 - bw / 2, h * 0.7 - bh, bw, bh); }
         x.restore();
         x.restore();

@@ -3,6 +3,7 @@
 // synthesized sounds and phone buzzes. Pure canvas 2D, no files.
 import { looks, shade } from '../avatar/genbust.js';
 import { animeHead } from './p5/anime.js';
+import { hasPhoto, photoHeadSprite } from './p5/avatar.js';
 import { bugFrame, planOf, colourOf } from './p5/bug.js';
 import { paintedBug } from './p5/art.js';
 import { backdrop, P5, shout } from './p5/style.js';
@@ -83,10 +84,10 @@ export class Juice {
 }
 
 // ------------------------------------------------------------------ heads
-/** The player's head as a canvas: their anime character (see p5/anime.js). */
-export function headSprite(person, onReady) { // eslint-disable-line no-unused-vars
-  // Everyone is drawn as their anime character (traits from their own avatar); photos are never painted into games.
-  return animeHead(person);
+/** The player's head as a canvas: photo cutouts + General Store wear for photo players, inked anime head otherwise. */
+export function headSprite(person, onReady) {
+  if (hasPhoto(person)) return photoHeadSprite(person, onReady, (p) => animeHead(p));
+  return animeHead(person, { onReady });
 }
 
 // ------------------------------------------------------------------ bugs

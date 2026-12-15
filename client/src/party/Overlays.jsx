@@ -3,10 +3,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MG } from '../../../server/party/minigames.js';
 import { ITEMS } from '../../../server/party/rules.js';
-import { Head, BugPic, GameArt } from './bits.jsx';
+import { Head, PhotoChip, BugPic, GameArt } from './bits.jsx';
 import { EXITS } from './games/holly.js';
 import { EVENT, HAZARD, WHEEL_LABEL, BONUS_COPY, MODE_LABEL, ITEM_ICON, money, ordinal } from './copy.js';
 import { ART, EV_ART, preloadBg } from './p5/art.js';
+import { hasPhoto } from './p5/avatar.js';
 import { WHEEL } from '../../../server/party/rules.js';
 import { SEAT_COLORS, sfx, buzz } from './kit.js';
 import { navigate } from '../App.jsx';
@@ -157,21 +158,27 @@ export function Intro({ people, order, rolls }) {
   );
 }
 
-export function MgIntro({ id, mode, teams, people }) {
+export function MgIntro({ id, mode, teams, people, cast = null }) {
   const m = MG[id];
   preloadBg(id);
   const star = id === 'keetch' ? ['connor'] : id === 'holly' ? ['breiden', 'holly'] : null;
+  const starPerson = (k) => (k === 'holly' ? null : people.find((p) => p?.id && p.id === cast?.[k]?.id) || cast?.[k] || null);
   return (
     <div className="hd-scrim dark painted-mgi" data-test="hd-mgintro" style={{ '--mgbg': `url(${ART.bgLo(id)})`, '--mgbg-hi': `url(${ART.bg(id)})` }}>
       <div className="hd-mgi">
         <p className="hd-mgi-kicker">Mini game!</p>
-        {star ? <div className="hd-mgi-star">{star.map((k) => <img key={k} src={ART.cast(k)} alt="" decoding="async" />)}</div>
+        {star ? <div className="hd-mgi-star">{star.map((k) => {
+          const sp = starPerson(k);
+          return hasPhoto(sp)
+            ? <span key={k} className={`hd-mgi-star-card p5-chip photo ${sp.avatar?.wear?.hat ? 'hatted' : ''}`}><PhotoChip person={sp} /></span>
+            : <img key={k} src={ART.cast(k)} alt="" decoding="async" />;
+        })}</div>
           : <div className="hd-mgi-art"><GameArt id={id} big /></div>}
         <h2>{m.name}</h2>
         <p className="hd-mgi-mode">{MODE_LABEL[mode]}</p>
         <div className="hd-mgi-teams">
           {teams.map((t, i) => <React.Fragment key={i}>{i > 0 && <span className="hd-vs">vs</span>}<div className="hd-mgi-team">{t.map((s) => <Head key={s} person={people[s]} size={40} hat={people[s].hat} />)}</div></React.Fragment>)}
-          {mode === 'boss' && teams.length === 1 && <><span className="hd-vs">vs</span><div className="hd-mgi-team"><span className="hd-mgi-cpu">Connor<small>CPU boss</small></span></div></>}
+          {mode === 'boss' && teams.length === 1 && <><span className="hd-vs">vs</span><div className="hd-mgi-team">{cast?.connor && <Head person={{ ...cast.connor, cast: 'connor' }} size={40} hat="#1d130c" />}<span className="hd-mgi-cpu">Connor<small>CPU boss</small></span></div></>}
         </div>
       </div>
     </div>
@@ -197,7 +204,7 @@ export function storyOf(r, people, mySeat) {
   return null;
 }
 
-export function MgResults({ r, people, mySeat, bet, onNext, kicker = null, nextLabel = 'Back to the board', children = null }) {
+export function MgResults({ r, people, mySeat, bet, boss = null, onNext, kicker = null, nextLabel = 'Back to the board', children = null }) {
   const story = storyOf(r, people, mySeat);
   const m = MG[r.id];
   const rows = people.map((p, i) => ({ p, i, score: r.scores[i] ?? 0, award: r.awards[i] || 0, win: r.winners.includes(i), team: r.teams.findIndex((t) => t.includes(i)) })).sort((a, b) => (r.ranks[a.team] - r.ranks[b.team]) || b.score - a.score);
@@ -212,7 +219,7 @@ export function MgResults({ r, people, mySeat, bet, onNext, kicker = null, nextL
         <h2 className="hd-results-title">{story ? story.title : r.winners.length ? (r.mode === 'ffa' ? `${first(people[r.winners[0]])} wins!` : `${r.winners.map((s) => first(people[s])).join(' & ')} win!`) : 'Nobody scored'}</h2>
         {story && <p className="hd-results-story" data-test="hd-story">{story.line}</p>}
         <ol className="hd-results-list">
-          {r.story?.kind === 'keetch' && r.story.bossCpu && <li className={`hd-boss-row ${r.story.posseWins ? '' : 'win'}`} style={{ '--c': '#7b4a8f' }}><span className="hd-rank">{r.story.posseWins ? 'Out' : '1st'}</span><span className="hd-boss-dot">C</span><b className="hd-rname">Connor <small>CPU boss</small></b><span className="hd-rscore">{r.story.posseWins ? 'flattened' : 'undefeated'}</span><span className="hd-raward zero">—</span></li>}
+          {r.story?.kind === 'keetch' && r.story.bossCpu && <li className={`hd-boss-row ${r.story.posseWins ? '' : 'win'}`} style={{ '--c': '#7b4a8f' }}><span className="hd-rank">{r.story.posseWins ? 'Out' : '1st'}</span>{boss ? <Head person={{ ...boss, cast: 'connor' }} size={34} hat="#1d130c" /> : <span className="hd-boss-dot">C</span>}<b className="hd-rname">Connor <small>CPU boss</small></b><span className="hd-rscore">{r.story.posseWins ? 'flattened' : 'undefeated'}</span><span className="hd-raward zero">—</span></li>}
           {rows.map(({ p, i, score, award, win }, k) => (
             <li key={i} className={`${win ? 'win' : ''} ${i === mySeat ? 'me' : ''}`} style={{ '--c': SEAT_COLORS[i], animationDelay: `${0.15 + k * 0.18}s` }}>
               <span className="hd-rank">{ordinal(r.ranks[r.teams.findIndex((t) => t.includes(i))])}</span>

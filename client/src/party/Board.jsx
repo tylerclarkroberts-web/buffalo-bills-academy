@@ -6,6 +6,8 @@ import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { BOARD, W, H, SPACE_R, LANDMARKS, RAILS, RIVER_RIDE, riverY } from '../../../server/party/board.js';
 import { SEAT_COLORS } from './kit.js';
 import { ART, headOf } from './p5/art.js';
+import { hasPhoto } from './p5/avatar.js';
+import { PhotoChip } from './bits.jsx';
 import { ZONE_TAG } from './copy.js';
 
 const S = BOARD.spaces;
@@ -202,10 +204,15 @@ function Piece({ seat, person, pos, at, all, active, hop, bump }) {
   const s = S[pos] || S[0];
   const [dx, dy] = at ? [0, -10] : slot(pos, seat, all);
   const x = (at ? at[0] : s.x) + dx, y = (at ? at[1] : s.y) + dy;
+  const photo = hasPhoto(person), hatted = photo && !!person?.avatar?.wear?.hat;
   return (
     <div className={`hd-piece p5 ${active ? 'active' : ''} ${at ? 'riding' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, zIndex: Math.round(y) + (active ? 2000 : 0), '--c': SEAT_COLORS[seat] }} data-test="hd-piece" data-seat={seat} data-pos={pos}>
       <span className="hd-piece-base" />
-      <div className="hd-piece-body" key={hop}><span className="hd-pchip"><img src={headOf(person)} alt="" draggable="false" /></span></div>
+      <div className="hd-piece-body" key={hop}>
+        <span className={`hd-pchip ${photo ? 'photo' : ''} ${hatted ? 'hatted' : ''}`}>
+          {photo ? <PhotoChip person={person} /> : <img src={headOf(person)} alt="" draggable="false" />}
+        </span>
+      </div>
       {bump && <span key={bump.k} className={`hd-bump ${bump.v < 0 ? 'neg' : ''}`}>{bump.v > 0 ? `+${bump.v}` : bump.v}</span>}
     </div>
   );

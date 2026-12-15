@@ -56,7 +56,7 @@ function Practice({ id, me, bug, role, boss }) {
   const [run, setRun] = useState(0), [res, setRes] = useState(null), [score, setScore] = useState(null);
   const [lobbyIn, setLobbyIn] = useState(0), [syncStart, setSyncStart] = useState(null), [prog, setProg] = useState(0);
   const seed = useMemo(() => (Date.now() & 0xffffff) + run, [run]);
-  const world = useMemo(() => practiceWorld(id, me, role, boss, run + flip), [id, me?.id, role, run, flip]);
+  const world = useMemo(() => practiceWorld(id, me, role, boss, run + flip), [id, me?.id, me?.avatar, role, boss, run, flip]);
   const opts = { seed, kid: world.kid ?? null, breiden: id === 'holly' && role === 'breiden', connor: id === 'keetch' && role === 'connor' };
   const cpu = useMemo(() => practiceResult(id, 0, opts).scores, [id, seed, run]);
   const people = useMemo(() => { const ps = world.people.map((p, i) => ({ ...p, color: SEAT_COLORS[i] })); const c = castTable(ps); return ps.map((p, i) => ({ ...p, cast: c[i] })); }, [world]);
@@ -74,7 +74,7 @@ function Practice({ id, me, bug, role, boss }) {
     const isBest = score >= best && score > 0;
     return (
       <div className="hd hd-dark hd-practice-res" data-test="hd-practice-done">
-        <MgResults r={res} people={people} mySeat={0} onNext={again} nextLabel="Again" kicker={`Practice vs CPU cousins · ${m.name}`}>
+        <MgResults r={res} people={people} mySeat={0} boss={world.boss} onNext={again} nextLabel="Again" kicker={`Practice vs CPU cousins · ${m.name}`}>
           <p className={`hd-best ${isBest ? 'new' : ''}`} data-test="hd-practice-best">{isBest ? 'New personal best' : `Your best ${best.toLocaleString()}`}</p>
           <div className="hd-row">
             <button className="hd-btn hd-ghost" onClick={() => navigate('/party?tab=practice')}>Other games</button>

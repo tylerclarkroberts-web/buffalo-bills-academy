@@ -1,10 +1,12 @@
 // Small shared pieces: the wordmark, the mute toggle, a player's hatted head, a bug portrait, and a game's
 // thumbnail (the game's own first second, drawn small, so the art always matches the real thing).
 import React, { useEffect, useRef, useState } from 'react';
+import { Bust } from '../avatar/Bust.jsx';
 import { loadGame } from './games/index.js';
 import { Juice, headSprite, bugSprite, muted, setMuted, sfx, hush } from './kit.js';
 import { bugSticker, planOf, colourOf } from './p5/bug.js';
 import { paintedBug, img, ART, headOf } from './p5/art.js';
+import { hasPhoto, photoUrl } from './p5/avatar.js';
 
 export function Wordmark({ small = false }) {
   return <h1 className={`hd-word ${small ? 'small' : ''}`}><small>THE</small><span>GFR</span><span>Party</span></h1>;
@@ -22,9 +24,31 @@ export function Mute() {
   );
 }
 
-/** A player's head: their painted cast portrait, cropped to the face, in a slanted ink frame. */
+/** Renders a player's 240x300 low-poly selfie + General Store wear inside a slanted chip, falling back to painted cast on 404. */
+export function PhotoChip({ person }) {
+  const url = photoUrl(person);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+    if (!url) return undefined;
+    let live = true;
+    img(url).ready.then((im) => { if (live && !im.ok) setFailed(true); });
+    return () => { live = false; };
+  }, [url]);
+  if (!url || failed) return <img src={headOf(person)} alt="" draggable="false" decoding="async" />;
+  return <Bust id={person.id} avatar={person.avatar} size={64} still />;
+}
+
+/** A player's head: selfie + store wear for photo players, painted cast portrait otherwise, in a slanted ink frame. */
 export function Head({ person, size = 40, hat, className = '', vector = false }) {
-  if (!vector) return <span className={`hd-head p5-chip ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true"><img src={headOf(person)} alt="" draggable="false" decoding="async" /></span>;
+  if (!vector) {
+    const photo = hasPhoto(person), hatted = photo && !!person?.avatar?.wear?.hat;
+    return (
+      <span className={`hd-head p5-chip ${photo ? 'photo' : ''} ${hatted ? 'hatted' : ''} ${className}`} style={{ width: size, height: size * 1.15 }} aria-hidden="true">
+        {photo ? <PhotoChip person={person} /> : <img src={headOf(person)} alt="" draggable="false" decoding="async" />}
+      </span>
+    );
+  }
   return <VectorHead person={person} size={size} hat={hat} className={className} />;
 }
 /** The inked vector head (the mini games' sprite), for places that need a canvas. */

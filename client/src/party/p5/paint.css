@@ -19,14 +19,31 @@
 .hd-piece.p5 .hd-piece-body { left: -32px; top: -68px; width: 64px; filter: drop-shadow(3px 4px 0 rgba(0, 0, 0, .75)); }
 .hd-piece.riding { transition: transform .17s linear; }
 .hd-pchip { display: block; width: 64px; height: 64px; overflow: hidden; background: #0b0b0d; border: 3px solid #fff; outline: 3px solid var(--c, #e5161d);
-  clip-path: polygon(8% 0, 100% 6%, 92% 100%, 0 94%); }
-.hd-pchip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  clip-path: polygon(8% 0, 100% 6%, 92% 100%, 0 94%); position: relative; }
+.hd-pchip > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .hd-piece.active .hd-pchip { outline-color: #fff; border-color: var(--red, #e5161d); }
 
-/* ---- the Head component: a painted chip */
+/* ---- the Head component: a painted chip (or photo Bust + General Store wear) */
 .p5-chip { display: inline-block; position: relative; overflow: hidden; background: #0b0b0d; border: 2px solid #fff; box-shadow: 3px 3px 0 var(--red, #e5161d);
   clip-path: polygon(6% 0, 100% 5%, 94% 100%, 0 95%); vertical-align: middle; }
-.p5-chip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+.p5-chip > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+
+.p5-chip.photo, .hd-pchip.photo {
+  background: radial-gradient(circle at 50% 36%, rgba(229, 22, 29, .45), transparent 68%), linear-gradient(155deg, #18181d 0 54%, #a90d13 54% 100%);
+}
+.p5-chip.photo > .bust {
+  position: absolute; left: 50%; bottom: -6%; width: 100% !important; height: 96% !important;
+  transform: translateX(-50%) scale(1.06); transform-origin: 50% 100%;
+}
+.p5-chip.photo.hatted > .bust { bottom: -8%; transform: translateX(-50%) scale(0.84); }
+.hd-pchip.photo > .bust {
+  position: absolute; left: 50%; bottom: -8%; width: 92% !important; height: 101% !important;
+  transform: translateX(-50%) scale(1.06); transform-origin: 50% 100%;
+}
+.hd-pchip.photo.hatted > .bust { bottom: -10%; transform: translateX(-50%) scale(0.84); }
+.p5-chip.photo > .bust, .hd-pchip.photo > .bust, .p5-cutin-bust.photo > .bust {
+  filter: drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(2px 3px 0 #0b0b0d);
+}
 
 /* ---- painted event / hazard cards */
 .hd-event-art.painted { height: 200px; margin: 6px -18px 8px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 100% 88%, 0 100%); border-top: 3px solid #0b0b0d; border-bottom: 0; background: #0b0b0d; }
@@ -40,9 +57,20 @@
 .hd-chip.on .hd-chip-txt span { font-size: 12.5px; gap: 1px; }
 .hd-chip.on { padding-right: 3px; }
 
-/* ---- painted cut-in portrait */
+/* ---- painted / photo cut-in portrait */
 .p5-cutin-bust.painted { top: 12%; width: 60%; max-width: 320px; aspect-ratio: 3 / 4; object-fit: cover; clip-path: polygon(12% 0, 100% 3%, 94% 100%, 0 95%); filter: none;
   border-left: 6px solid #fff; }
+.p5-cutin-bust.painted.photo {
+  position: absolute; right: -4%; top: 12%; overflow: hidden;
+  background: radial-gradient(circle at 50% 38%, rgba(229, 22, 29, .55), transparent 70%), linear-gradient(160deg, #141418 0 56%, #e5161d 56% 100%);
+  box-shadow: 6px 6px 0 #0b0b0d;
+}
+.p5-cutin-bust.painted.photo > .bust {
+  position: absolute; left: 50%; bottom: -4%; width: 96% !important; height: 80% !important;
+  transform: translateX(-50%); transform-origin: 50% 100%;
+}
+.p5-cutin-bust.painted.photo.hatted > .bust { transform: translateX(-50%) scale(0.86); }
+.p5-cutin-bust.painted.photo > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 /* ---- finale podium over the painted finale */
 .hd-scrim.painted-fin { background: linear-gradient(180deg, rgba(11, 11, 13, .35), rgba(11, 11, 13, .8) 70%), url(/party-art/bg/finale-bg.webp) center 30% / cover no-repeat, #0b0b0d; }
@@ -63,8 +91,9 @@
 /* ---- mini game intro over its painted background; Connor / Breiden + Holly get their portraits */
 .hd-scrim.painted-mgi { background: linear-gradient(180deg, rgba(11, 11, 13, .55), rgba(11, 11, 13, .85)), var(--mgbg-hi), var(--mgbg), #0b0b0d; background-size: cover, cover, cover; background-position: center; }
 .hd-mgi-star { display: flex; justify-content: center; gap: 0; margin: 4px auto 6px; }
-.hd-mgi-star img { width: 150px; height: 190px; object-fit: cover; object-position: 50% 15%; border: 3px solid #fff; box-shadow: 5px 5px 0 var(--red, #e5161d); clip-path: polygon(8% 0, 100% 3%, 92% 100%, 0 97%); }
-.hd-mgi-star img + img { margin-left: -14px; transform: rotate(4deg); }
+.hd-mgi-star > img, .hd-mgi-star > .hd-mgi-star-card { width: 150px; height: 190px; object-fit: cover; object-position: 50% 15%; border: 3px solid #fff; box-shadow: 5px 5px 0 var(--red, #e5161d); clip-path: polygon(8% 0, 100% 3%, 92% 100%, 0 97%); }
+.hd-mgi-star > * + * { margin-left: -14px; transform: rotate(4deg); }
+.hd-mgi-star > .hd-mgi-star-card { position: relative; display: inline-block; overflow: hidden; }
 .hd-chip.on { gap: 3px; }
 .hd-chip.on .p5-chip { width: 25px !important; height: 29px !important; }
 .hd-chip .hd-chip-txt span i { margin-left: 2px; }
