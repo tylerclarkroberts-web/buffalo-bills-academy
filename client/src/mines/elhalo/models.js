@@ -3,6 +3,7 @@
 // sombrero-brim crest that reads as a halo, a striped serape cape) and the first-person guns.
 // Each body is merged into one vertex-coloured mesh; only legs/arms that swing are separate.
 import * as THREE from 'three';
+import { rig } from './cast.js';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { GUN_MESHES, GUN_Q } from './gunMeshes.js';
@@ -139,18 +140,52 @@ const NECK = [[0.85, 0.12, 0.2], [0.2, 0.4, 0.85], [0.12, 0.1, 0.12], [0.55, 0.2
 const BOOT = [[0.42, 0.25, 0.13], [0.1, 0.09, 0.1], [0.72, 0.62, 0.35], [1, 0.8, 0.22]];
 export const LOOK_SWATCH = { poncho: [[0.95, 0.35, 0.55], [0.1, 0.68, 0.66], [1, 0.65, 0.1], [0.12, 0.1, 0.12], [0.62, 0.36, 0.95], [0.95, 0.9, 0.8]], hatColor: HAT, cuelloColor: NECK, botas: BOOT };
 // the outfit as merged geometry: poncho over the armour, a sombrero, a mustache on the visor, a bandana or serape
-export function outfitGeoms(look, c) {
+export function outfitGeoms(look, c, drape = false) {
   const [poncho, hat, hatC, stache, neck, neckC] = look; const g = [];
   const hc = HAT[hatC] || HAT[0], trim = hatC === 1 ? [0.85, 0.85, 0.9] : [0.85, 0.15, 0.2];
   // poncho: a wide drape over the shoulders with bands and fringe
   const pc = PONCHO[poncho];
   const bandCols = pc ? [pc[0], pc[1], pc[0], pc[1], pc[0]] : SERAPE.slice(0, 5);
-  for (let i = 0; i < 5; i++) {
+  const fabric = (u, v, side) => {
+    const fold = Math.cos(u * Math.PI * 5);
+    return [u * (.51 + v * .05), 1.94 - v * .6 - Math.abs(u) * .075 + v * fold * .025,
+      side * (.24 + v * .065 + fold * .02 - u * u * .052)];
+  };
+  if (drape) {
+    // Fold each band over the shoulders. Matching edge samples leave no cracks
+    // between the checks, and the scalloped edge follows the fringe.
+    const positions = [], colors = [];
+    function stitch(u, v, side, col) {
+      positions.push(...fabric(u, v, side));
+      colors.push(...col);
+    }
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < 5; j++) for (let i = 0; i < 24; i++) {
+        const col = poncho === 5 ? pc[(Math.floor(i / 4) + j + 1) % 2] : bandCols[j];
+        for (const [du, dv] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]) {
+          stitch(-side * ((i + du) / 12 - 1), (j + dv) / 5, side, col);
+        }
+      }
+    }
+    for (let i = 0; i < 24; i++) {
+      for (const [du, side] of [[0,-1],[0,1],[1,1],[0,-1],[1,1],[1,-1]]) {
+        stitch((i + du) / 12 - 1, 0, side, bandCols[0]);
+      }
+    }
+    const cloth = new THREE.BufferGeometry();
+    cloth.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    cloth.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    cloth.computeVertexNormals();
+    g.push(cloth);
+  } else for (let i = 0; i < 5; i++) {
     const y = 1.86 - i * 0.12, w = 0.96 + i * 0.02;
     if (poncho === 5) { for (let k = 0; k < 6; k++) g.push(B(w / 6, 0.12, 0.6, -w / 2 + w / 12 + k * w / 6, y, 0, (k + i) % 2 ? pc[0] : pc[1])); }
     else g.push(B(w, 0.12, 0.58, 0, y, 0, bandCols[i]));
   }
-  for (let i = 0; i < 10; i++) g.push(B(0.03, 0.1, 0.03, -0.45 + i * 0.1, 1.27, -0.27, pc ? pc[1] : SERAPE[i % SERAPE.length]), B(0.03, 0.1, 0.03, -0.45 + i * 0.1, 1.27, 0.27, pc ? pc[1] : SERAPE[i % SERAPE.length]));
+  for (let i = 0; i < 10; i++) for (const side of [-1, 1]) {
+    const [x, y, z] = drape ? fabric((i + 1.5) / 6 - 1, 1, side) : [-.45 + i * .1, 1.31, side * .27];
+    g.push(B(.03, .1, .03, x, y - .04, z, pc ? pc[1] : SERAPE[i % SERAPE.length]));
+  }
   g.push(B(0.2, 0.06, 0.6, 0, 1.94, 0, pc ? pc[1] : [1, 0.85, 0.2])); // neck hole edge
   // sombrero (plus Wave 5 / 10 / 15 milestone crowns & masks)
   if (hat === 0) { // charro: wide brim with a rolled edge, tall crown, trim
@@ -203,10 +238,20 @@ export function outfitGeoms(look, c) {
   else if (neck === 2) { for (let i = 0; i < 5; i++) g.push(painted(new THREE.BoxGeometry(0.16, 1.0, 0.04).rotateZ(0.7).translate(-0.05 + i * 0.03, 1.55 - i * 0.02, -0.31 - i * 0.002), i % 2 ? nc : SERAPE[(i + 2) % SERAPE.length])); }
   return g;
 }
-export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0]) {
+export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0], cast) {
   const c = PLAYER_COLORS[colorIdx % PLAYER_COLORS.length];
   const armor = [0.78, 0.45, 0.28].map((v, i) => v * 0.6 + c[i] * 0.4), armor2 = armor.map((v) => v * 0.75), under = [0.2, 0.18, 0.2], gold = [1, 0.78, 0.25];
   const boot = BOOT[look[6]] || BOOT[0];
+  if (cast?.player) {
+    const straps = look[6] === 2 ? [.35, .28, .12] : boot;
+    const hero = rig(cast.player, [armor, c, boot, straps], 'player');
+    grounded(hero.root, 0.52);
+    const cloth = mat();
+    hero.body.add(new THREE.Mesh(mergeGeometries(outfitGeoms(look, c, true)), cloth));
+    hero.mesh.material.addEventListener('dispose', () => cloth.dispose());
+    hero.mats.push(cloth);
+    return equip(hero, name, c);
+  }
   const g = [
     B(0.6, 0.34, 0.34, 0, 1.2, 0, under), B(0.72, 0.55, 0.42, 0, 1.6, 0, armor), B(0.5, 0.18, 0.06, 0, 1.68, -0.23, c),
     B(0.42, 0.4, 0.44, 0, 2.08, 0, armor), B(0.36, 0.14, 0.05, 0, 2.08, -0.22, gold),
@@ -223,13 +268,18 @@ export function makePlayerModel(colorIdx, name, look = [0, 0, 0, 0, 1, 0, 0]) {
     const ag = [B(0.3, 0.2, 0.45, 0, 0.0, 0, armor2), B(0.17, 0.5, 0.17, 0, -0.3, 0, under), B(0.2, 0.22, 0.2, 0, -0.6, 0, armor)];
     const a = limb(ag, s * 0.48, 1.86, 0, m); body.add(a); arms.push(a);
   }
+  return equip({ root, body, legs, arms, mats: [m] }, name, c);
+}
+
+function equip(hero, name, c) {
+  const { root, arms } = hero;
   const gunMount = new THREE.Group();
   gunMount.position.set(0, -0.58, -0.16);
   arms[1].add(gunMount);
   gunMount.add(makeThirdPersonGun('rifle'));
   let tag = null;
   if (name) { tag = makeNameTag(name, c); tag.position.set(0, 2.95, 0); root.add(tag); }
-  return { root, body, legs, arms, mats: [m], tag, gunMount };
+  return { ...hero, tag, gunMount };
 }
 export function makeNameTag(name, c = [1, 1, 1]) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 48; const x = cv.getContext('2d');
@@ -844,18 +894,72 @@ export function makeGordo(R) { // La Doña: a huge, proud woman in a flowered hu
       B(0.16, 0.16, 0.16, 0, -0.68, 0, skin),
     ], sd * 0.85, 1.72, 0, m); body.add(a); arms.push(a);
   }
+  return addHealthBar({ root, body, legs, arms, mats: [m], kind: 'gordo' });
+}
+
+function addHealthBar(model) {
+  const { root } = model;
   // a health bar over her head (unlit, always faces the camera)
   const bar = new THREE.Group(); bar.position.y = 2.75;
   const bg = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.16), new THREE.MeshBasicMaterial({ color: 0x220810, transparent: true, opacity: 0.75, depthTest: false }));
   const fg = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 0.1).translate(0.62, 0, 0), new THREE.MeshBasicMaterial({ color: 0xff3d5a, transparent: true, depthTest: false })); fg.position.x = -0.62; // (transparent too, so it draws after the backing)
   bg.renderOrder = 6; fg.renderOrder = 7; bar.add(bg, fg); root.add(bar);
-  return { root, body, legs, arms, mats: [m], kind: 'gordo', bar, barFg: fg };
+  return { ...model, bar, barFg: fg };
 }
 ENEMY_MAKERS.volador = makeVolador; ENEMY_MAKERS.gordo = makeGordo;
 
+// Pigments in the Blender library are multiplied by these linear RGB dyes.
+// Keep the old makers available immediately, including during a failed load.
+function costume(type, R) {
+  const skin = pickR(R, SKIN), white = [1, .97, .87], gold = [1, .56, .055], red = [.88, .032, .066];
+  const black = [.043, .032, .066], blue = [.013, .21, .62], teal = [.009, .47, .392];
+  const colors = [red, blue, teal, [.55, .041, .64], [.98, .123, .392], [1, .31, .026]];
+  switch (type) {
+    case 'luchador': {
+      const mask = pickR(R, colors);
+      const trim = pickR(R, [white, gold, teal, red]);
+      return [skin, mask, trim === mask ? white : trim, pickR(R, [black, blue, mask])];
+    }
+    case 'volador': return [skin, white, red, pickR(R, [blue, black, red])];
+    case 'mariachi': return [skin, R() < .5 ? black : white, pickR(R, [red, teal, gold])];
+    case 'granjero': return [skin, pickR(R, [red, blue, gold]), red];
+    case 'padre': return [skin, pickR(R, [[.33, .058, .47], black, red])];
+    case 'gordo': return [skin, pickR(R, colors), pickR(R, [gold, red]), pickR(R, [blue, teal]), pickR(R, [black, red, teal])];
+    default: return [];
+  }
+}
+
+export function makeEnemy(type, R, cast) {
+  if (!cast?.[type] || (type === 'nahual' && !cast.wolf)) return ENEMY_MAKERS[type](R);
+  const kind = { chupacabra: 'quad', lechuza: 'fly', llorona: 'float' }[type] || type;
+  const model = rig(cast[type], costume(type, R), kind);
+  if (type === 'nahual') {
+    const wolf = rig(cast.wolf, [], 'quad'), root = new THREE.Group();
+    root.add(model.root, wolf.root);
+    wolf.root.visible = false;
+    grounded(model.root, .44);
+    grounded(wolf.root, .34, .59);
+    return { ...model, root, man: model, wolf, mats: [...model.mats, ...wolf.mats],
+      lod(far) { model.lod(far); wolf.lod(far); } };
+  }
+  if (type !== 'llorona') {
+    const radius = { gordo: 1.2, lechuza: .6, cucuy: .7, luchador: .54, volador: .53, chupacabra: .34 }[type] || .44;
+    grounded(model.root, radius, type === 'chupacabra' ? .62 : radius);
+  }
+  if (type === 'volador' || type === 'luchador') model.cape = model.mesh.skeleton.bones[5];
+  return type === 'gordo' ? addHealthBar(model) : model;
+}
+
 // ---- the town's harmless locals: street dogs and the elote man
 const DOG_COATS = [[[0.72, 0.52, 0.3], [0.95, 0.88, 0.75]], [[0.2, 0.17, 0.15], [0.75, 0.6, 0.42]], [[0.9, 0.82, 0.62], [0.98, 0.95, 0.9]], [[0.55, 0.35, 0.2], [0.3, 0.2, 0.12]], [[0.6, 0.58, 0.55], [0.9, 0.9, 0.88]], [[0.82, 0.6, 0.3], [0.45, 0.3, 0.18]]];
-export function makeDog(i = 0) { // a skinny low-poly mutt: faces -Z, legs swing, tail wags, the head dips to sniff
+export function makeDog(i = 0, cast) {
+  if (cast?.dog) {
+    const dog = rig(cast.dog, DOG_COATS[i % DOG_COATS.length], 'dog');
+    const bones = dog.mesh.skeleton.bones;
+    grounded(dog.root, 0.2, 0.44);
+    return { ...dog, legs: bones.slice(1, 5), head: bones[5], tail: bones[6], phase: i * 1.7 };
+  }
+  // a skinny low-poly mutt: faces -Z, legs swing, tail wags, the head dips to sniff
   const [coat, patch] = DOG_COATS[i % DOG_COATS.length], m = mat(), root = grounded(new THREE.Group(), 0.2, 0.44);
   const body = [B(0.24, 0.24, 0.62, 0, 0.5, 0, coat), B(0.2, 0.06, 0.3, 0, 0.62, -0.05, patch), B(0.2, 0.2, 0.22, 0, 0.6, -0.32, coat)];
   root.add(new THREE.Mesh(mergeGeometries(body), m));
@@ -918,6 +1022,20 @@ ENEMY_MAKERS.chupacabra = makeChupacabra; ENEMY_MAKERS.llorona = makeLlorona; EN
 
 // ---- the supply truck: a white pickup cab with a maroon bed, a black roof rack, a mattress up top, a washer
 // leaning off the dropped tailgate, chairs and boxes, all tied down with yellow rope. Faces -Z.
+// Add the baked seats, grille, axles and wheel hubs to the existing chassis
+// without adding draws or changing any of the vehicle's attachment points.
+export function fitTrim(vehicle, shape) {
+  const body = vehicle.root.children[0];
+  const trim = shape.near.toNonIndexed();
+  const c = trim.attributes.color;
+  const paint = new THREE.Float32BufferAttribute(new Float32Array(c.count * 3), 3);
+  for (let i = 0; i < c.count; ++i) paint.setXYZ(i, c.getX(i), c.getY(i), c.getZ(i));
+  trim.setAttribute('color', paint);
+  const original = body.geometry;
+  body.geometry = mergeGeometries([original, trim]);
+  original.dispose();
+}
+
 export function makeTruck() {
   const white = [0.94, 0.94, 0.92], maroon = [0.62, 0.1, 0.16], black = [0.08, 0.08, 0.09], glass = [0.18, 0.24, 0.3], chrome = [0.75, 0.76, 0.8], tire = [0.1, 0.1, 0.1], rope = [1, 0.85, 0.15];
   const g = [

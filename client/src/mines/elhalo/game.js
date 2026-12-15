@@ -5,7 +5,8 @@
 // sounds and HUD. Free play: nothing here touches money.
 import * as THREE from 'three';
 import { buildWorld, terrain, PICADO } from './world.js';
-import { ENEMY_MAKERS, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
+import { loadCast, disposeCast } from './cast.js';
+import { makeEnemy, fitTrim, makeViewModels, makePinata, makePickup, makePlayerModel, makeEnemyShot, makeTruck, makeJeep, makeSticky, makeRocket, makeNeedle,
   makeBleedRing, setBleed, makeWeaponDisplay, makeThirdPersonGun, PLAYER_COLORS, makeDog, makeEloteCart, makeBubble, makeLandRing, makeChile, makeFiestaMallet, makeWaterHorse, makeRiverSwell, makeBarrel, makeSalsaPuddle, makeGib } from './models.js';
 import * as L from './logic.js';
 import { t as tr, loadEnglish } from './translate.js';
@@ -56,6 +57,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let govMax = Math.min(window.devicePixelRatio || 1, gfx0.dpr), gov = createScaleGovernor({ max: govMax, start: gfx0.scale });
   renderer.setPixelRatio(gov.scale);
   renderer.autoClear = false;
+  let cast = {}, disposed = false;
+  const costumes = loadCast().catch(() => null);
   const scene = new THREE.Scene();
   // 0.15 (was 0.05) keeps depth precision on the far canyon walls; the viewmodel has its own camera.
   const CAM_NEAR = 0.15;
@@ -80,11 +83,12 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   { const disk = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.14, 10), new THREE.MeshLambertMaterial({ color: 0x7a3a2a, flatShading: true })); disk.position.y = -0.07; pvSpin.add(disk);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: 0xffc23a })); rim.rotation.x = Math.PI / 2; pvSpin.add(rim); }
   pvCam.position.set(0, 1.55, 6.2); pvCam.lookAt(0, 1.3, 0);
-  let pvModel = null, pvLook = null, pvColor = 0;
+  let pvModel = null, pvLook = null, pvColor = 0, previewOutfit = L.DEFAULT_LOOK;
   function setPreview(look, color = pvColor) {
     const key = `${lookArr(look).join('')}:${color}`; if (pvModel && key === pvLook) return; pvLook = key; pvColor = color;
     if (pvModel) { pvSpin.remove(pvModel.root); disposeTree(pvModel.root); }
-    pvModel = makePlayerModel(color, null, lookArr(look)); pvModel.arms[1].rotation.x = -0.4; pvSpin.add(pvModel.root);
+    previewOutfit = lookArr(look);
+    pvModel = makePlayerModel(color, null, previewOutfit, cast); pvModel.arms[1].rotation.x = -0.4; pvSpin.add(pvModel.root);
   }
 
   // pooled effects: one Points cloud for confetti/dust/petals/sparks, tracers, beams, blast flashes
@@ -328,6 +332,31 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
   let truckObj = null, truckGun = null, truckGunIdx = -1;
   const jeep = makeJeep(); jeep.root.visible = false; scene.add(jeep.root);
   let jeepObj = null;
+
+  // Never hold the lobby or a live match for the art download. Keep actors
+  // already mid-action on their original rigs until the next spawn.
+  costumes.then(loaded => {
+    if (!loaded) return;
+    if (disposed) { disposeCast(loaded); return; }
+    cast = loaded;
+    pvLook = null;
+    setPreview(previewOutfit);
+    for (const d of dogs) {
+      const old = d.m;
+      d.m = makeDog(d.pair ? (d.pair === 'a' ? 4 : 5) : d.i, cast);
+      d.m.phase = old.phase;
+      scene.remove(old.root);
+      disposeTree(old.root);
+      scene.add(d.m.root);
+    }
+    if (cast.troca) fitTrim(truck, cast.troca);
+    if (cast.toro) fitTrim(jeep, cast.toro);
+    if (cast.nopal) {
+      world.nopales.geometry.dispose();
+      world.nopales.geometry = cast.nopal.near;
+      world.nopales.boundingSphere = null;
+    }
+  });
   // where things are between updates (smooth.js): drawn a tick and a half in the past, sliding between the positions the
   // server sent. `to` and `from` are the two newest of those.
   const LAG = 1.5 / L.MATCH.tickHz, COAST = 1 / L.MATCH.tickHz;
@@ -348,7 +377,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       let e = ents.en.get(id);
       const type = TYPES[ti], lift = L.ENEMIES[type]?.float || 0;
       if (!e) {
-        const m = ENEMY_MAKERS[type](R); m.root.position.set(x, y + lift, z); m.root.rotation.y = yw; scene.add(m.root);
+        const m = makeEnemy(type, R, cast); m.root.position.set(x, y + lift, z); m.root.rotation.y = yw; scene.add(m.root);
         e = { id, type, m, phase: R() * 6, seed: R() * 10, jt: 0, atkT: 0, shotT: 0, prevSt: 'walk' }; ents.en.set(id, e);
         if (mode !== 'loading') emit(x, y + 0.8, z, 20, L.FOLKLORE.includes(type) || type === 'chupacabra' ? SMOKE : MARIGOLD, { speed: 3, up: 3, life: 1.2, g: 4 });
       }
@@ -361,8 +390,8 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const [id, name, x, y, z, yw, pt, flags, , , , , , , color, bleed, wIdx = 0, seat, , look] = r;
       if (id === myId || (flags & 8)) continue; seenP.add(id);
       let p = ents.pl.get(id);
-      if (p && p.look !== look) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
-      if (!p) { const m = makePlayerModel(color, name, lookArr(look)); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
+      if (p && (p.look !== look || (cast.player && !p.m.mesh))) { scene.remove(p.m.root); disposeTree(p.m.root); ents.pl.delete(id); p = null; }
+      if (!p) { const m = makePlayerModel(color, name, lookArr(look), cast); m.root.position.set(x, y, z); scene.add(m.root); p = { id, name, m, phase: 0, look, wIdx: -1, recoil: 0, swingT: 0, swingKind: 'bash', throwT: 0 }; ents.pl.set(id, p); }
       if (p.wIdx !== wIdx && p.m.gunMount) { p.m.gunMount.clear(); p.m.gunMount.add(makeThirdPersonGun(WIDS[wIdx] || 'rifle')); p.wIdx = wIdx; }
       lerpTo(p, x, y, z, yw, s.t); p.flags = flags; p.pitch = pt; p.bleed = bleed; p.seat = seat;
     }
@@ -1714,10 +1743,20 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       e.phase += dt * Math.min(ty === 'chupacabra' ? 18 : 9, moved * 2.2 + 0.3);
       const sw = Math.sin(e.phase) * Math.min(ty === 'chupacabra' ? 1.1 : 0.8, moved * 0.25);
       const st = e.st;
+      m.lod?.(!near(c.x, c.z, (gfxTier === 'low' ? 12 : 22) * (zoom ? 2 : 1)));
+      if (m.cape && !reduceMotion) {
+        const lift = st === 'leap' || st === 'tackle' ? .68 : Math.min(.4, moved * .06);
+        m.cape.rotation.x = -lift * (1 + .16 * Math.sin(e.phase * 2));
+      }
       e.atkT = Math.max(0, (e.atkT || 0) - dt); e.shotT = Math.max(0, (e.shotT || 0) - dt);
       if (st === 'shoot' && e.prevSt !== 'shoot') e.shotT = 0.35;
       e.prevSt = st;
-      if (m.kind === 'nahual') { const wolf = !!(e.extra & 1); m.wolf.root.visible = wolf; m.man.root.visible = !wolf; m.legs = wolf ? m.wolf.legs : m.man.legs; m.arms = wolf ? m.wolf.arms : m.man.arms; m.quadNow = wolf; }
+      if (m.kind === 'nahual') {
+        const wolf = !!(e.extra & 1), form = wolf ? m.wolf : m.man;
+        m.wolf.root.visible = wolf; m.man.root.visible = !wolf;
+        m.legs = form.legs; m.arms = form.arms; m.quadNow = wolf;
+        if (form.eyes) m.eyes = form.eyes;
+      }
       const quad = m.kind === 'quad' || m.quadNow;
       m.legs[0].rotation.x = sw; m.legs[1].rotation.x = -sw;
       m.root.rotation.x = st === 'tackle' ? -0.45 : st === 'swoop' ? 0.5 : 0; m.root.rotation.z = 0;
@@ -1782,6 +1821,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       const c = cur(p, now), m = p.m, f = p.flags || 0, pw = powerOf(p.id);
       const faded = pw === 'invis';
       m.root.visible = !(f & 4);
+      m.lod?.(!near(c.x, c.z, zoom ? 44 : 22));
       m.root.position.set(c.x, c.y, c.z); m.root.rotation.y = c.yaw;
       const sc = pw === 'gigante' ? L.CHILE.giganteScale : 1;
       m.root.scale.setScalar(sc);
@@ -1888,6 +1928,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     for (const d of dogs) {
       const s = all[d.i], m = d.m; if (!s) continue;
       m.root.position.set(s.x, terrain(s.x, s.z), s.z); m.root.rotation.y = s.yaw;
+      m.lod?.(!near(s.x, s.z, zoom ? 26 : 13));
       const sp = s.gait === 3 ? 22 : s.gait === 2 ? 14 : s.gait === 1 ? 8 : s.gait === 4 ? 11 : 0;
       m.phase += dt * sp; const a = s.gait === 0 ? 0 : Math.sin(m.phase) * (s.gait === 3 ? 0.9 : s.gait === 4 ? 0.7 : 0.5);
       m.legs[0].rotation.x = a; m.legs[1].rotation.x = a; m.legs[2].rotation.x = -a; m.legs[3].rotation.x = -a;
@@ -2132,7 +2173,17 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     vmCam.aspect = a; vmCam.fov = a >= 1 ? 55 : 2 * Math.atan(Math.tan(31 * deg) / a) / deg; vmCam.updateProjectionMatrix();
   }
   function pause() { if (mode !== 'playing') return; input.fire = false; input.act = false; input.keys.clear(); zoom = false; adsHeld = false; setMode('paused'); }
-  function disposeTree(o) { if (o.userData?.shared) return; o.traverse((c) => { for (let q = c; q && q !== o; q = q.parent) if (q.userData?.shared) return; if (c.geometry) c.geometry.dispose(); if (c.material?.map) c.material.map.dispose(); }); }
+  function disposeTree(o) { if (o.userData?.shared) return;
+    o.traverse(c => {
+      for (let q = c; q && q !== o; q = q.parent) if (q.userData?.shared) return;
+      if (c.isSkinnedMesh) {
+        // Buffer geometry is owned by the cast, shared by every live copy.
+        c.skeleton.dispose();
+        c.material.dispose();
+      } else c.geometry?.dispose();
+      c.material?.map?.dispose();
+    });
+  }
 
   const net = connect({ onSnap, onStatus: (s) => { status = s; info(); if (s === 'replaced') { joined = false; setMode('title', { note: 'Opened in another tab.' }); } } });
   onMode('loading', {});
@@ -2204,6 +2255,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     state: () => ({ mode, joined, myId, st: me?.st, wave: snap?.wv || 0, phase: snap?.ph, left: snap?.left, pts: me?.pts, shield: Math.round(P.shield), health: Math.round(P.health),
       grenades: (P.nades.frag || 0) - spent.frag, sticky: (P.nades.sticky || 0) - spent.sticky, nadeKind,
       weapon: P.current, slots: me?.ws || [], mag: P.weapons[P.current]?.mag ?? 0, reserve: P.weapons[P.current]?.reserve ?? 0, pos: { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2) }, yaw: +yaw.toFixed(3), pitch: +pitch.toFixed(3), onGround,
+      castReady: !!cast.luchador, detailedEnemies: [...ents.en.values()].filter(e => e.m.mesh).length,
       enemies: ents.en.size, enemyTypes: [...ents.en.values()].map((e) => e.type), others: [...ents.pl.values()].map((p) => p.name), othersAt: [...ents.pl.values()].map((p) => ({ name: p.name, ...cur(p, performance.now()), flags: p.flags, look: p.look })),
       prompt: me?.pr || null, fps: Math.round(fps), frames, status, audio: audio ? audio.ctx.state : 'none', music: !!audio?.musicPlaying,
       truck: truckObj ? { ...cur(truckObj, performance.now()), weapon: WIDS[truckGunIdx] } : null, jeep: jeepObj ? { ...jeepNow(performance.now()), driver: jeepObj.driver, gunner: jeepObj.gunner } : null, seat: me?.seat || null,
@@ -2262,6 +2314,7 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
     setPadMode(v) { const next = !!v; if (next === PAD) { if (next) layoutPad(); return; } PAD = next; if (PAD) attachPad(); else detachPad(); },
     layoutPad,
     dispose() {
+      disposed = true;
       cancelAnimationFrame(raf);
       if (joined) leave().catch(() => {});
       net.close();
@@ -2272,7 +2325,14 @@ export function createGame({ canvas, root, touch = false, reduceMotion = false, 
       if (document.pointerLockElement === canvas) document.exitPointerLock?.();
       if (audio) { try { audio.mazoStop(); } catch {} audio.close(); }
       if (truckGun) truck.show.remove(truckGun);
-      for (const sc of [scene, vmScene, pvScene, ...shapes.values()]) sc.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.map?.dispose(); x.dispose(); }); });
+      for (const sc of [scene, vmScene, pvScene, ...shapes.values()]) sc.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
+        if (o.isSkinnedMesh) o.skeleton.dispose();
+        else if (o.geometry && o.geometry !== cast.nopal?.near) o.geometry.dispose();
+        const m = o.material;
+        if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map?.dispose(); x.dispose(); });
+      });
+      disposeCast(cast);
       renderer.dispose();
     },
   };

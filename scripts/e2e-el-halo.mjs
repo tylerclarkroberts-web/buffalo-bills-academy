@@ -8,7 +8,7 @@
 // nothing but /api/elhalo is called from inside the room. No page errors.
 //   npm run build && PLAYWRIGHT_DIR=/path/with/playwright-core node scripts/e2e-el-halo.mjs   (OUT=dir for screenshots + video)
 //   CHROME=/path/to/chrome when it is not /usr/bin/google-chrome; NO_VIDEO=1 skips the recording; E2E_DESKTOP=640x360 shrinks the two
-//   desktop windows for a box with no GPU (software GL runs the game clock slow, and the checks wait on the game, not the wall clock).
+//   desktop windows for a box with no GPU. Set E2E_GPU=1 to use Chrome's default renderer instead of software GL.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -26,13 +26,19 @@ const PORT = 3980 + Math.floor(Math.random() * 9);
 const B = `http://localhost:${PORT}`;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-e2e-elhalo-'));
 const vidDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bba-e2e-elhalo-vid-'));
-const srv = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, DEV_LOGIN: '1', SLACK_BOT_TOKEN: '' }, stdio: 'ignore' });
+const srv = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, DEV_LOGIN: '1', MINE_TRAINING: '0', SLACK_BOT_TOKEN: '' }, stdio: 'ignore' });
 const fails = []; const check = (ok, msg) => { console.log(ok ? 'ok  ' : 'FAIL', msg); if (!ok) fails.push(msg); };
 const shot = async (p, name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); await p.screenshot({ path: path.join(OUT, `${name}.png`) }); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function login(name, email) {
   const r = await fetch(B + '/auth/dev', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, email }) });
-  return r.headers.get('set-cookie').split(';')[0].split('=')[1];
+  const sid = r.headers.get('set-cookie').split(';')[0].split('=')[1];
+  const avatar = await fetch(B + '/api/me/avatar', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: 'bba_sid=' + sid },
+    body: JSON.stringify({ kind: 'gen', seed: name }),
+  });
+  if (!avatar.ok) throw Error('Test avatar failed ' + avatar.status);
+  return sid;
 }
 const noScroll = (p) => p.evaluate(() => { const de = document.documentElement; return !(de.scrollHeight > innerHeight + 1 || de.scrollWidth > innerWidth + 1); });
 const inView = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length).every((el) => { const r = el.getBoundingClientRect(); return r.width > 10 && r.height > 10 && r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; }), sel);
@@ -57,19 +63,20 @@ async function open(browser, sid, s) {
   const p = await ctx.newPage(); p.errs = []; p.n = s.n; p.m = !!s.m; p.ctx = ctx;
   p.on('pageerror', (e) => p.errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) p.errs.push('console: ' + m.text()); });
   p.reqs = []; p.on('request', (r) => p.reqs.push({ url: r.url(), method: r.method(), t: Date.now() }));
-  await p.goto(`${B}/mines`); await p.click('text=[ CLOCK IN ]'); await p.waitForSelector('.m-canvas', { timeout: 90000 }); // three software-GL browsers on one box are slow to draw
+  await p.goto(`${B}/mines`); await p.click('[data-test=mine-clock-in]'); await p.waitForSelector('.m-canvas', { timeout: 90000 }); // three software-GL browsers on one box are slow to draw
   await p.waitForFunction(() => !!window.__acidMine); await p.waitForTimeout(800);
   await p.evaluate(() => { const m = window.__acidMine, d = m.door.group.position; m.yaw = Math.atan2(-(d.x - m.pos.x), -(d.z - m.pos.y)); });
   await p.waitForSelector('[data-test=door-prompt]', { timeout: 5000 }).catch(() => null);
   if (s.m) await p.tap('[data-test=door-open]'); else await p.keyboard.press('f');
   await p.waitForSelector('[data-test=door-hall]', { timeout: 5000 });
-  check(!p.reqs.some((r) => /ElHaloRoom/.test(r.url)), `${s.n}: El Halo chunk not loaded in the hall`);
+  check(!p.reqs.some((r) => /ElHaloRoom|canyon-.*\.glb/.test(r.url)), `${s.n}: El Halo chunk not loaded in the hall`);
   if (s.m) await p.tap('[data-test=hall-door-elhalo]'); else await p.click('[data-test=hall-door-elhalo]');
   const skip = p.getByRole('button', { name: 'Skip for now' });
   const lobby = p.locator('[data-test=elhalo-lobby]');
   await skip.or(lobby).first().waitFor({ timeout: 90000 });
   if (await skip.count()) { await skip.click(); await lobby.waitFor({ timeout: 60000 }); }
   await p.waitForFunction(() => !!window.__elHalo && window.__elHalo.mode === 'title', null, { timeout: 10000 });
+  check(await until(p, () => window.__elHalo.state().castReady), s.n + ': Blender library loaded');
   return p;
 }
 // Friendly fire is off until the host says so, and this run wants it on. The lobby button drops a click while the
@@ -121,7 +128,7 @@ const yawTo = (from, to) => Math.atan2(-(to.x - from.x), -(to.z - from.z));
 
 async function main() {
   for (let i = 0; i < 50; i++) { try { await fetch(B + '/api/health'); break; } catch { await sleep(200); } }
-  const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', ...(process.env.E2E_GPU === '1' ? [] : ['--use-gl=angle', '--use-angle=swiftshader']), '--autoplay-policy=no-user-gesture-required'] });
   const [sT, sJ, sK] = [await login('Tyler', 'tyler.elhalo@example.com'), await login('Joe', 'joe.elhalo@example.com'), await login('Kash', 'kash.elhalo@example.com')];
 
   // ---- Tyler opens the door to an empty canyon and starts it
@@ -206,6 +213,11 @@ async function main() {
   await hook(T, { wave: 3 });
   check(await until(T, () => window.__elHalo.state().wave === 3 && window.__elHalo.state().enemies > 2, null, 12000), `wave 3 starts with enemies on the field (${(await st(T)).enemies})`);
 
+  check(await until(T, () => {
+    const s = window.__elHalo.state();
+    return s.enemies > 2 && s.detailedEnemies === s.enemies;
+  }), 'wave 3 uses the Blender rigs');
+
   // ---- Kash shows up late on a phone
   const K = await open(browser, sK, { w: 390, h: 844, m: true, n: 'kash-390x844' });
   await until(K, () => /2 EN LA CANCHA · OLEADA 3/.test(document.querySelector('[data-test=elhalo-live]')?.textContent || ''));
@@ -254,7 +266,7 @@ async function main() {
   await J.click('[data-test=elhalo-exit]');
   check(await until(T, () => !window.__elHalo.state().others.includes('Joe'), null, 5000), 'Joe leaves: gone from Tyler\'s screen');
   const fps = { T: (await st(T)).fps, K: (await st(K)).fps };
-  console.log(`     fps (software GL, three browsers on one box): Tyler ${fps.T}, Kash ${fps.K}`);
+  console.log(`     fps (three browsers on one box): Tyler ${fps.T}, Kash ${fps.K}`);
 
   for (const p of [T, J, K]) {
     const odd = await p.evaluate(() => (window.__reqLog || []).filter((r) => r.room && r.url.includes('/api/') && !r.url.includes('/api/elhalo/')));

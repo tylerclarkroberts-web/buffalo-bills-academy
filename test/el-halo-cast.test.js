@@ -1,0 +1,131 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Vector3 } from 'three';
+import { ENEMY_TYPES, LOOK, MATCH } from '../server/elhalo/rules.js';
+import { loadCast, disposeCast } from '../client/src/mines/elhalo/cast.js';
+import {
+  makeEnemy, makeDog, makeJeep, makeTruck, fitTrim, makePlayerModel,
+} from '../client/src/mines/elhalo/models.js';
+
+const fixed = () => .35;
+
+async function library() {
+  return loadCast(async url => {
+    const bytes = await readFile(new URL(url));
+    assert.ok(bytes.length < 750_000, 'one small download for the entire canyon cast');
+    return new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '');
+  });
+}
+
+function meshes(root) {
+  const list = [];
+  root.traverseVisible(o => { if (o.isMesh) list.push(o); });
+  return list;
+}
+
+test('the checked-in cast has valid rigid weights, normals, dyes and shared distance variants', async () => {
+  const cast = await library();
+  assert.deepEqual(Object.keys(cast).sort(), [...ENEMY_TYPES, 'wolf', 'dog', 'player', 'nopal', 'troca', 'toro'].sort());
+  for (const [key, { near, far, joints }] of Object.entries(cast)) {
+    const { position, color, normal, skinIndex, skinWeight, dye } = near.attributes;
+    assert.equal(near.index, far.index);
+    assert.equal(position, far.attributes.position);
+    assert.ok(near.index.array.every(i => i < position.count), key);
+    assert.ok(far.drawRange.count > 0 && far.drawRange.count <= near.index.count, key);
+    assert.equal(far.drawRange.count % 3, 0);
+    for (const attr of [position, normal, color]) {
+      assert.equal(attr.count, position.count);
+      assert.ok(attr.array.every(Number.isFinite), key);
+    }
+    if (['nopal', 'troca', 'toro'].includes(key)) continue;
+    assert.equal(joints.length, key === 'dog' || key === 'chupacabra' || key === 'wolf' ? 7
+      : key === 'luchador' || key === 'volador' ? 6 : 5, key);
+    assert.ok(joints.every(v => v.toArray().every(Number.isFinite)), key);
+    assert.ok(skinIndex.array.every(v => v < joints.length), key);
+    assert.ok(skinWeight.normalized && skinWeight.array.every((v, i) => v === (i % 4 ? 0 : 255)), key);
+    assert.ok(dye.array.every(v => v <= 5 || v === 15), key);
+  }
+  disposeCast(cast);
+});
+
+test('every enemy keeps the animation controls and one visible body, including both Nahual forms', async () => {
+  const cast = await library();
+  for (const type of ENEMY_TYPES) {
+    const original = makeEnemy(type, fixed);
+    const model = makeEnemy(type, fixed, cast);
+    assert.equal(model.kind, original.kind);
+    assert.equal(!!model.eyes, !!original.eyes);
+    assert.equal(!!model.barFg, !!original.barFg);
+    assert.ok(model.arms.length === 2 && model.legs.length === 2);
+    for (const limb of [...model.arms, ...model.legs]) limb.rotation.x = .73;
+    model.root.position.set(11, 2, 8);
+    model.root.updateMatrixWorld(true);
+    for (const pose of type === 'nahual' ? [model.man, model.wolf] : [model]) {
+      if (type === 'nahual') {
+        model.man.root.visible = pose === model.man;
+        model.wolf.root.visible = pose === model.wolf;
+      }
+      const bodies = meshes(model.root).filter(o => o.parent !== model.bar);
+      assert.equal(bodies.length, 1, type);
+      assert.equal(bodies[0], pose.mesh);
+      assert.ok(pose.mesh.isSkinnedMesh);
+      pose.mesh.skeleton.update();
+      assert.ok(pose.mesh.skeleton.boneMatrices.every(Number.isFinite));
+      model.lod(true);
+      assert.equal(pose.mesh.geometry, cast[pose === model.wolf ? 'wolf' : type].far);
+      model.lod(false);
+    }
+  }
+  disposeCast(cast);
+});
+
+test('a full wave shares its buffers while colors, hit flashes and cape poses stay independent', async () => {
+  const cast = await library();
+  const wave = Array.from({ length: MATCH.maxAlive }, (_, i) => makeEnemy('luchador', () => i / MATCH.maxAlive, cast));
+  const original = meshes(makeEnemy('luchador', fixed).root);
+  const [a, b] = wave;
+  assert.ok(original.length > 1);
+  assert.equal(new Set(wave.map(m => m.mesh.geometry)).size, 1);
+  assert.equal(new Set(wave.map(m => m.mesh.skeleton)).size, wave.length);
+  assert.ok(a.mesh.geometry.index.count < original.reduce((n, o) => n + o.geometry.attributes.position.count, 0));
+  const shader = () => ({ uniforms: {}, vertexShader: '', fragmentShader: '' });
+  const first = shader(), second = shader();
+  a.mats[0].onBeforeCompile(first);
+  b.mats[0].onBeforeCompile(second);
+  assert.notEqual(first.uniforms.pigments.value, second.uniforms.pigments.value);
+  a.mats[0].emissive.setScalar(.7);
+  assert.equal(b.mats[0].emissive.getHex(), 0);
+  a.cape.rotation.x = -.5;
+  assert.equal(b.cape.rotation.x, 0);
+  a.root.updateMatrixWorld(true);
+  const { skinIndex, position } = a.mesh.geometry.attributes;
+  const i = skinIndex.array.findIndex(v => v === 5) / 4;
+  assert.ok(i >= 0 && a.mesh.getVertexPosition(i, new Vector3()).distanceTo(new Vector3().fromBufferAttribute(position, i)) > .001);
+  a.lod(true);
+  assert.ok(a.mesh.geometry.drawRange.count < b.mesh.geometry.index.count);
+  disposeCast(cast);
+});
+
+test('player outfit changes keep the mount, dogs retain moving parts and vehicle trim adds no draws', async () => {
+  const cast = await library();
+  for (let i = 0; i < LOOK.sombrero.length; i++) {
+    const look = Object.values(LOOK).map(options => i % options.length);
+    const hero = makePlayerModel(i, null, look, cast);
+    assert.equal(hero.gunMount.parent, hero.arms[1]);
+    assert.equal(hero.mesh.geometry, cast.player.near);
+    assert.ok(hero.body.children.some(o => o.isMesh && o.geometry.attributes.position.array.every(Number.isFinite)));
+  }
+  const dog = makeDog(2, cast);
+  assert.equal(meshes(dog.root).length, 1);
+  assert.equal(new Set([...dog.legs, dog.head, dog.tail]).size, 6);
+  for (const [vehicle, detail] of [[makeJeep(), cast.toro], [makeTruck(), cast.troca]]) {
+    const before = meshes(vehicle.root);
+    const count = before[0].geometry.attributes.position.count;
+    fitTrim(vehicle, detail);
+    assert.equal(meshes(vehicle.root).length, before.length);
+    assert.equal(before[0].geometry.attributes.position.count, count + detail.near.index.count);
+  }
+  disposeCast(cast);
+});

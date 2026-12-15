@@ -103,6 +103,17 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const lip = 0.012; // the frame stands a finger into its opening: a face lying in the wall's own plane would flicker
     along(-hw, hw, o.y1 - lip, o.y1 + 0.14); along(-hw, -hw + 0.12 + lip, o.y0, o.y1); along(hw - 0.12 - lip, hw, o.y0, o.y1);
     if (!o.door) along(-hw, hw, o.y0 - 0.1, o.y0 + lip);
+    // Painted diamonds on the lintels, flush with the outer face of the frame.
+    // Bake them into the town batch, keeping every opening clear.
+    const glaze = o.b === 'michoacana' ? MWHITE : o.b === 'mansion' ? [.025, .37, .4] : [1, .62, .16];
+    const count = Math.floor((hw - .09) / .21);
+    for (let i = -count; i <= count; i++) {
+      const u = i * .21, size = (i & 1) ? .048 : .085;
+      const tile = new THREE.PlaneGeometry(size, size);
+      tile.rotateZ(Math.PI / 4).rotateY(Math.atan2(o.nx, o.nz));
+      tile.translate(o.x + (horiz ? u : o.nx * .337), o.y1 + .064, o.z + (horiz ? o.nz * .337 : u));
+      parts.push(paint(tile, glaze));
+    }
     // shutters folded back against the wall beside each window: weathered wood on the mission, turquoise on the mansion
     const sh = o.door ? null : o.b === 'mision' ? [0.3, 0.19, 0.11] : o.b === 'mansion' ? [0.1, 0.5, 0.52] : null;
     if (sh) for (const sd of [-1, 1]) {
@@ -254,13 +265,23 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     box(START_BELL.x - 0.38, START_BELL.x + 0.38, by + 2.58, by + 2.95, START_BELL.z - 0.04, START_BELL.z + 0.04, [0.95, 0.62, 0.15]);
   }
   // cacti and dry shrubs, where the map put them (map.js scatters them, so the server stops you at the same ones)
+  // All prickly pears use one draw, including while the fruit is downloading.
+  const cactusPads = [];
+  for (let k = 0; k < 4; k++) {
+    const g = new THREE.SphereGeometry(.42, 5, 3);
+    g.scale(1, 1.3, .3).rotateY(k * .8).translate(k % 2 ? .12 : -.12, .4 + k * .42, 0);
+    cactusPads.push(paint(g, C.cactus));
+  }
+  const nopales = new THREE.InstancedMesh(mergeGeometries(cactusPads), new THREE.MeshLambertMaterial({ vertexColors: true }),
+    MAP.plants.filter(p => p.k === 'nopal').length);
+  let plant = 0;
   for (const p of MAP.plants) {
     const { x, z, y } = p;
     if (p.k === 'saguaro') {
       cyl(x, z, 0.24, 0.2, y - 0.2, y + p.h, C.cactus, 7);
       for (const { s, at, len } of p.arms) { box(x + (s > 0 ? 0.2 : -0.7), x + (s > 0 ? 0.7 : -0.2), y + at, y + at + 0.3, z - 0.13, z + 0.13, C.cactus); cyl(x + s * 0.6, z, 0.13, 0.12, y + at, y + at + len, C.cactus, 6); }
     } else if (p.k === 'nopal') {
-      for (let k = 0; k < 4; k++) { const g = new THREE.SphereGeometry(0.42, 5, 3); g.scale(1, 1.3, 0.3); g.rotateY(R() * 3); g.translate(x + (R() - 0.5) * 0.5, y + 0.4 + k * 0.42, z + (R() - 0.5) * 0.4); parts.push(paint(g, C.cactus)); }
+      nopales.setMatrixAt(plant++, new THREE.Matrix4().makeRotationY(R() * Math.PI).setPosition(x, y, z));
     } else { // dry shrub
       const g = new THREE.IcosahedronGeometry(0.5 + R() * 0.4, 0); g.scale(1, 0.6, 1); g.translate(x, y + 0.2, z); parts.push(paint(g, [0.55, 0.5, 0.28]));
     }
@@ -275,7 +296,8 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
   const tex = buildTextures(lowEnd ? 256 : 512);
   const mat = grainMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, shadowSide: THREE.FrontSide }), tex);
   const town = new THREE.Mesh(mergeGeometries(parts), mat); scene.add(town);
-  const solid = [town]; // what throws and takes the sun's shadow
+  scene.add(nopales);
+  const solid = [town, nopales]; // what throws and takes the sun's shadow
   if (roofParts.length) { const roofs = new THREE.Mesh(mergeGeometries(roofParts), new THREE.MeshLambertMaterial({ map: tex.tiles, vertexColors: true, shadowSide: THREE.FrontSide })); scene.add(roofs); solid.push(roofs); }
 
   // ---- ground: baked desert earth, sand along the creek, a little dry scrub where the water reaches. One smooth
@@ -612,7 +634,7 @@ export function buildWorld(scene, { lowEnd = false, tier = lowEnd ? 'low' : 'hig
     const t = performance.now() / 1000;
     sky.tick(t, camera); creek.tick(t); blobs.tick(night.k);
   };
-  return { water, picado, stations, night, shop, bufadora, shade, bellRing };
+  return { water, picado, stations, night, shop, bufadora, shade, bellRing, nopales };
 }
 
 // ---- the sun's shadow, three ways (see buildWorld). start(renderer) is called once, right after the world is built.
