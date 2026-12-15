@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { makeMiner } from './figures.js';
+import { minerPortrait } from './minerFace.js';
 import { height } from '../../../server/valley/land.js';
 
 export function echoes(scene) {
   let ghost, card, prior;
-  return (s, me, time, reduced, hidden) => {
+  return (s, me, time, reduced, hidden, fieldPortrait) => {
     if (ghost) ghost.mesh.visible = false;
     if (card) card.visible = false;
     const e = s.slip;
@@ -41,7 +42,7 @@ export function echoes(scene) {
     }
     if (e.kind !== 'double') return;
     if (!ghost) {
-      ghost = makeMiner(me.id);
+      ghost = makeMiner(me.id, null, me.colors, fieldPortrait ?? minerPortrait(me));
       ghost.mesh.material.transparent = true;
       ghost.mesh.material.depthWrite = false;
       ghost.mesh.material.color.setHex(0x67abac);

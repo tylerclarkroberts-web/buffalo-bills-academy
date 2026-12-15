@@ -5,6 +5,7 @@ import { BY_ID } from '../../../server/engine/creatures.js';
 import { shinyPal } from '../../../server/engine/shiny.js';
 import { shiftPal } from '../barn/varietyArt.js';
 import { Anatomy } from './models.js';
+import { minerPortrait, wrapPortrait } from './minerFace.js';
 import { makeStageTwo } from './partnerStageTwo.js';
 import { makePartnerFrame } from './partnerFrame.js';
 import { bristles, buildHunter, undergrowth } from './hunterRigs.js';
@@ -1535,7 +1536,7 @@ export function makeBug(data, wild = false, models = null) {
   };
 }
 
-export function makeMiner(id, models = null, colors) {
+export function makeMiner(id, models = null, colors, portrait = minerPortrait({ id, colors })) {
   const f = new Anatomy(models),
     root = f.joint(0, 0.91, 0),
     limbs = [];
@@ -1580,8 +1581,6 @@ export function makeMiner(id, models = null, colors) {
       f.bind(pack);
     }
     f.bind(neck);
-    f.oval(0, 1.616, 0.02, 0.241, 0.241, 0.231, skin, 10, 7);
-    f.oval(0, 1.648, -0.065, 0.252, 0.238, 0.211, 0x493025);
     f.oval(0, 1.76, 0, 0.282, 0.208, 0.284, gold, 16, 8);
     f.oval(0, 1.85, 0, 0.052, 0.133, 0.25, 0xf2a927, 12, 6);
     f.box(0, 1.813, -0.287, 0.153, 0.052, 0.041, 0x6d5129);
@@ -1592,7 +1591,6 @@ export function makeMiner(id, models = null, colors) {
     f.oval(0, 1.83, 0.345, 0.077, 0.077, 0.028, glint);
     for (const { s, hip, knee, ankle, arm, elbow } of limbs) {
       f.bind(neck);
-      f.oval(s * 0.093, 1.61, 0.233, 0.033, 0.05, 0.019, 0x27202c);
       f.oval(s * 0.228, 1.58, -0.015, 0.039, 0.06, 0.035, skin, 7, 4);
       f.bind(pack);
       f.rod([s * 0.245, 1.18, -0.26], [s * 0.245, 0.98, -0.26], 0.062, 0.062, steel, 8);
@@ -1618,7 +1616,27 @@ export function makeMiner(id, models = null, colors) {
       f.rod([s * 0.36, 0.927, 0.06], [s * 0.365, 0.89, 0.107], 0.092, 0.105, boots, 7);
     }
   }
+  f.bind(neck);
+  const { hair, style } = portrait;
+  if (style !== 'bald') {
+    if (models && style !== 'buzz') f.part('JHair', [0, 0, 0], [1, 1, 1], [hair, skin]);
+    else f.oval(0, 1.61, -0.054, 0.232, 0.178, 0.197, hair, 16, 9);
+    if (style === 'bun') f.oval(0, 1.536, -0.262, 0.11, 0.1, 0.104, hair);
+    if (style === 'long') {
+      for (const s of sides) f.oval(s * 0.191, 1.486, -0.093, 0.066, 0.19, 0.112, hair, 10, 7);
+    }
+  }
+  let faceVertices;
+  if (models) {
+    f.part('JFace', [0, 0, 0], [1, 1, 1], []);
+    faceVertices = models.JFace.position.count;
+  } else {
+    const start = f.points.length;
+    f.oval(0, 1.596, 0.02, 0.227, 0.19, 0.214, 0xffffff, 16, 10);
+    faceVertices = (f.points.length - start) / 3;
+  }
   const mesh = f.rig();
+  wrapPortrait(mesh, portrait, faceVertices);
   const signal = signalClock();
   let phase = 0,
     stroke = 0,
@@ -1630,6 +1648,7 @@ export function makeMiner(id, models = null, colors) {
     dip = 0;
   return {
     mesh,
+    portrait,
     height: 2,
     radius: 0.6,
     lampPosition(out) {

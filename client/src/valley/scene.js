@@ -27,6 +27,7 @@ import { makeNaturalHistory } from './naturalHistory.js';
 import { makeMystery } from './mystery.js';
 import { makeCamp } from './camp.js';
 import { makeBug, makeMiner } from './figures.js';
+import { minerPortrait } from './minerFace.js';
 import { loadModels, refine } from './models.js';
 import { makeEncounters } from './encounters.js';
 import { disposeTree } from './facets.js';
@@ -375,6 +376,8 @@ export function createScene(canvas) {
     const key = [
       p.colors?.skin,
       p.colors?.jacket,
+      p.face?.gen,
+      p.face?.photo,
       p.species,
       p.evo,
       p.shiny,
@@ -399,7 +402,9 @@ export function createScene(canvas) {
     const detail = upgrade ? (miner ? models.miner : models.bugs) : null;
     if (detail) upgrades--;
     if (fresh || detail) {
-      const figure = miner ? makeMiner(p.id, detail, p.colors) : makeBug(p, kind === 'wild', detail);
+      const figure = miner
+        ? makeMiner(p.id, detail, p.colors, fresh ? minerPortrait(p) : a.portrait)
+        : makeBug(p, kind === 'wild', detail);
       if (!fresh) {
         refine(a, figure);
         a.detailed = true;
@@ -808,7 +813,7 @@ export function createScene(canvas) {
       if (film) {
         guidePin.visible = beam.visible = false;
         if (film.shot !== 'camp') minerPoint.set(0, 10000, 0);
-        arrival ??= makeArrival(scene, me, models);
+        arrival ??= makeArrival(scene, me, models, actors.get(me.id).portrait);
         arrival.draw(film, camera, center, glow, dt, reduced);
       } else {
         arrival.dispose();
