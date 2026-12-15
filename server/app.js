@@ -439,6 +439,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
       ...(pokerBoard.isLast(p.id) ? { casiRoach: { since: pokerBoard.doc.lastSince } } : {}),
       ...(self ? { email: p.login?.email || p.google?.email || null, username: p.login?.username || null, txns: (p.txns || []).slice(-40).reverse() } : {}),
       worth,
+      tourney: tourney.champs.forPlayer(p.id),
       poker: { lifetimeNet: games.reduce((a, g) => a + g.net, 0), gamesPlayed: games.length, games: self ? games : gamesFor(p.id, true), handsPlayed: st.handsPlayed, handsWon: st.handsWon,
         winRate: st.handsPlayed ? st.handsWon / st.handsPlayed : 0, biggestPot: st.biggestPot },
       mining: { shifts: p.mining.shifts, earned: p.mining.earned, best: p.mining.best, jackpots: p.mining.jackpots, history: p.mining.history.slice(-12).reverse().map(({ t, outcome, amount }) => ({ t, outcome, amount })) }, // v38: shift times are stored, not shown
@@ -475,7 +476,7 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
           investing: p.invest?.realized || 0,
         };
         earnings.total = cents(Object.values(earnings).reduce((sum, value) => sum + value, 0));
-        return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...worth, earnings, blackjackPartial: blackjack.partial, hands: p.stats?.handsPlayed || 0, shifts: p.mining?.shifts || 0 };
+        return { id: p.id, name: p.name, picture: p.google?.picture || null, avatar: avatars.info(p), ...worth, earnings, blackjackPartial: blackjack.partial, hands: p.stats?.handsPlayed || 0, shifts: p.mining?.shifts || 0, cups: tourney.champs.total(p.id) };
       })
       .sort((a, b) => {
         const value = (r) => sort === 'wealth' ? r.total : r.earnings[sort === 'earnings' ? 'total' : sort];

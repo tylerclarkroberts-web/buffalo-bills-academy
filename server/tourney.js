@@ -8,6 +8,7 @@
 // Nobody hosts these tables: hostId is the house, so nobody can close them, change their options or rig a deck.
 import crypto from 'node:crypto';
 import * as G from './engine/game.js';
+import { TourneyChamps } from './tourneyChamps.js';
 
 export const TOURNEY_HOUSE = 'house:tourney';
 export const TOURNEY_SEATS = 6;
@@ -40,6 +41,10 @@ export class Tourney {
   constructor(service) {
     this.service = service;
     this.syncExisting();
+    // The grand prize for a clean sweep at a table (server/tourneyChamps.js): a cup per level, cosmetic only, no money.
+    this.champs = new TourneyChamps({ store: service.store, now: service.now });
+    service.tourneyChamps = this.champs;
+    service.onTourneySweep = (t) => this.champs.record(t);
   }
 
   /** Tables made earlier keep their code, seats and ledger; only the level's name and turn clock catch up to today's. */
@@ -84,6 +89,8 @@ export class Tourney {
     const bankroll = player ? this.service.ctx().bankrollOf(player.id) : null;
     return {
       bankroll,
+      hall: this.champs.hall(),
+      mine: player ? this.champs.forPlayer(player.id) : null,
       levels: TOURNEY_LEVELS.map((l) => {
         const t = this.table(l.id);
         const mine = player ? t.seats.find((s) => s && s.playerId === player.id) : null;

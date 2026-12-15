@@ -3,6 +3,7 @@ import { api, useSession, refreshSession } from './api.js';
 import { navigate, rememberTable } from './App.jsx';
 import { SignIn } from './Home.jsx';
 import { money } from './util.js';
+import { Hall } from './TourneyPrize.jsx';
 import './tourney.css';
 
 /** Tourney: six house tables, one per stakes level. Sit at any you can cover; leave from the table whenever. */
@@ -12,6 +13,7 @@ export default function Tourney() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(null);
   const [signIn, setSignIn] = useState(false);
+  const [view, setView] = useState('tables'); // 'tables' or the Hall of Champions
   const load = () => api('GET', '/tourney').then((d) => { setData(d); setErr(''); }).catch((e) => setErr(e.message));
   useEffect(() => {
     document.title = "Tourney · Buffalo Bill's Academy";
@@ -38,11 +40,16 @@ export default function Tourney() {
         <h1 className="display h2">Tourney</h1>
         {data?.bankroll != null && <span className="tq-bank" title="Your bankroll">{money(data.bankroll)}</span>}
       </div>
-      <p className="tq-sub">Six house tables. Sit at any you can cover, cash out whenever.</p>
+      <div className="tq-seg" role="group" aria-label="Tourney view">
+        <button type="button" aria-pressed={view === 'tables'} onClick={() => setView('tables')} data-test="tourney-tab-tables">Tables</button>
+        <button type="button" aria-pressed={view === 'hall'} onClick={() => setView('hall')} data-test="tourney-tab-hall">Hall of Champions</button>
+      </div>
+      <p className="tq-sub">{view === 'hall' ? 'Clean out a table to take its cup. One cup from every room is a Grand Slam.' : 'Six house tables. Sit at any you can cover, cash out whenever.'}</p>
       {err && <p className="error" role="alert">{err}</p>}
       {signIn && !me && <SignIn compact next="/tourney" />}
       {!data && !err && <p className="small muted" role="status">Lighting the lamps…</p>}
-      {data && (
+      {data && view === 'hall' && <Hall hall={data.hall} mine={data.mine} />}
+      {data && view === 'tables' && (
         <ul className="tq-list">
           {data.levels.map((l) => {
             const short = !l.me && l.canAfford === false;

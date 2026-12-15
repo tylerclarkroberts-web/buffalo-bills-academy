@@ -47,6 +47,7 @@ import { SayBox, SayBubble } from './table/Say.jsx';
 import { useActiveTheme, TEA_NOW, reducedMotion } from './themes/store.js';
 import { emotesFor, teaDue, THEMES } from './themes/theme-core.js';
 import { Emotes, GeishaTea, FeltConsoles } from './themes/decor.jsx';
+import { ChampionCard } from './TourneyPrize.jsx';
 import './tourney.css';
 
 // The cinematic showdown starts once per hand in a browser session; the server remembers it for the player.
@@ -166,6 +167,8 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
   useEffect(() => { if (pane && view) onStatus?.(code, { myTurn, deadline: myTurn ? view.hand?.deadline ?? null : null, name: view.name, seated: view.me?.seat !== null && view.me?.seat !== undefined, offer: offerOpen ? offerKey : null }); }, [pane, myTurn, view?.hand?.deadline, view?.name, view?.me?.seat, code, offerOpen, offerKey]);
   // Busted out here with nothing left anywhere: the house has a suggestion.
   const bustBroke = !!view?.me?.broke;
+  const [cardGone, setCardGone] = useState(() => { try { return localStorage.getItem('tq-card-seen') || ''; } catch { return ''; } });
+  const closeCard = (id) => { setCardGone(id); try { localStorage.setItem('tq-card-seen', id); } catch { /* private mode */ } };
   const sweepWaiting = !!(view?.sweep && !view.sweep.seen && (view.sweep.role === 'victim' || view.sweep.role === 'winner'));
   useEffect(() => {
     if (!view) return;
@@ -288,6 +291,7 @@ export default function TablePage({ code, pane = false, focused = true, onFocus,
       <FightPills view={view} myId={myId} watch={watch} now={now} seen={resultSeen} onSeen={(id) => setResultSeen(new Set([...resultSeen, id]))} onWatch={() => setFightMode('watch')} onForfeit={() => post('fight/forfeit', { id: view.fight.id })} />
       {sayOpen && seated && <SayBox current={view.seats[mySeat]?.say?.text || ''} onClose={() => setSayOpen(false)} onSave={(text) => post('say', { text })} onPractice={() => { setSayOpen(false); setFightMode('practice'); }} />}
       {errBox}
+      {view.tourney?.win && cardGone !== view.tourney.win.id && !sweepWaiting && !sweepBusy && !sdPlay && !rp.pending && !pane && <ChampionCard win={view.tourney.win} onClose={() => closeCard(view.tourney.win.id)} />}
       {!rp.enabled && !pane && <SmokeLayer events={[...(view.smokes || []), ...smokes.filter((e) => !(view.smokes || []).some((x) => x.id === e.id))]} skew={skew.current} off={!!(view.smokeOff || view.noSmoke)} />}
       {!rp.enabled && <GagLayer events={[...(view.gags || []).map((e) => ({ ...e, shownAt: Date.now() - Math.max(0, view.serverNow - e.at) })), ...pushed]} />}
       {toast && <div className="toast">{toast}</div>}

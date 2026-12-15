@@ -208,7 +208,7 @@ export class PokerService {
       }
     }
     const v = { ...G.viewFor(t, player?.id ?? null, this.now()), visibility: t.visibility === 'public' ? 'public' : 'private', econ: !!t.econ, avatars };
-    if (t.tourney) { v.tourney = tourneyInfo(t); if (v.tourney) v.name = v.tourney.name; }
+    if (t.tourney) { v.tourney = tourneyInfo(t); if (v.tourney) { v.name = v.tourney.name; const win = player && this.tourneyChamps?.winCard(t, player.id); if (win) v.tourney.win = win; } }
     if (t.bots) { v.bots = { count: t.bots.count, friends: t.bots.friends }; for (const st of v.seats) if (st && t.seats[st.seat]?.bot) st.bot = true; }
     if (v.fightOffer) v.fightOffer.stake = G.fightStake(this.ctx().bankrollOf(player.id), t.settings.bigBlind);
     if (v.fight && this.avatars && !(v.fight.playerId in avatars) && this.store.players[v.fight.playerId]) avatars[v.fight.playerId] = this.avatars.info(this.store.players[v.fight.playerId]);
@@ -263,6 +263,7 @@ export class PokerService {
     this.settleEconomy(draft);
     this.store.saveTable(draft);
     this.recordHands(current, draft);
+    if (draft.tourney && draft.sweep && draft.sweep.id !== current.sweep?.id && this.onTourneySweep) { try { this.onTourneySweep(draft); } catch (e) { console.error('onTourneySweep:', e.message); } } // a new clean sweep at a tourney table: the champion's cup
     this.notify(draft.code);
     this.reschedule();
     this.bots?.kick(draft.code);
