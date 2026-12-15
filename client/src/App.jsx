@@ -28,6 +28,7 @@ const ElHalo = lazy(() => import('./mines/elhalo/ElHaloPage.jsx'));
 const Bichos = lazy(() => import('./bichos/BichosPage.jsx'));
 const Colonia = lazy(() => import('./colonia/ColoniaPage.jsx'));
 const Party = lazy(() => import('./party/PartyPage.jsx'));
+const Tourney = lazy(() => import('./Tourney.jsx'));
 const PartyInvite = lazy(() => import('./party/PartyInvite.jsx')); // signed-out visitors on an invite link
 const Throwdown = lazy(() => import('./throwdown/ThrowdownPage.jsx'));
 
@@ -100,6 +101,7 @@ export default function App() {
   else if (path.startsWith('/store')) page = <Suspense fallback={<div className="screen" />}><Store /></Suspense>;
   else if (path === '/bj' || path.startsWith('/bj/')) page = <Suspense fallback={<div className="screen" />}><Blackjack code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
   else if (path === '/scum' || path.startsWith('/scum/')) page = <Suspense fallback={<div className="screen" />}><Scum code={(path.split('/')[2] || '').toUpperCase() || null} /></Suspense>;
+  else if (path === '/tourney' || path === '/tourney/') page = <Suspense fallback={<div className="screen" />}><Tourney /></Suspense>;
   else if (path.startsWith('/slots')) page = <Suspense fallback={<div className="screen" />}><Slots /></Suspense>;
   else if (path.startsWith('/barn')) page = <Suspense fallback={<div className="screen" />}><Barn /></Suspense>;
   else page = <Home key={me?.id || 'signed-out'} tab={query.get('tab') || undefined} />; // '/' and old '/lobby' links: the card room lobby

@@ -338,7 +338,10 @@ function PublicTableList({ tables, loading, error, startPublic }) {
   const hostOf = (n) => (family ? familyHandle(n) : n);
   if (loading) return <p className="small muted" role="status">Loading public tables…</p>;
   if (error) return <p className="error" role="alert">{error}</p>;
-  return (
+  return (<>
+    <button type="button" className="tq-link" onClick={() => navigate('/tourney')} data-test="tourney-link">
+      <span><b>Tourney</b><span className="small muted"> · six house tables, $100 to $10K</span></span><span aria-hidden="true">→</span>
+    </button>
     <Paged items={tables} rowH={128} gap={6} className="tables public-tables"
       empty={<div className="empty"><p>No public tables with open seats.</p><button className="btn primary small" onClick={startPublic}>Start a public table</button></div>}
       render={(t) => {
@@ -353,7 +356,7 @@ function PublicTableList({ tables, loading, error, startPublic }) {
           </button>
         );
       }} />
-  );
+  </>);
 }
 
 const OPEN_GAME_LABELS = {

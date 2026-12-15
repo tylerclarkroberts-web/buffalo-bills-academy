@@ -1,0 +1,102 @@
+/* Tourney tables: each level is its own room, from a basement to Bill's back room. Pure CSS (gradients and
+   shadows on the existing felt), no new images. --tq-room, --tq-felt and --tq-rail are reused by the lobby swatches. */
+.tq-t1 { --tq-railc: #3b3632; --tq-trim: #1a1816; --tq-ink: #d9cfb8;
+  --tq-room: radial-gradient(ellipse 55% 38% at 22% 0%, rgba(255, 214, 140, .30), transparent 72%),
+    radial-gradient(circle at 82% 78%, rgba(48, 56, 34, .55), transparent 28%),
+    radial-gradient(circle at 10% 92%, rgba(0, 0, 0, .35), transparent 22%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, .22) 0 1px, transparent 1px 44px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .16) 0 1px, transparent 1px 88px),
+    linear-gradient(#3b3936, #222120);
+  --tq-felt: radial-gradient(circle at 30% 42%, rgba(70, 46, 20, .5) 0 8%, transparent 13%),
+    radial-gradient(circle at 70% 64%, rgba(60, 40, 16, .4) 0 6%, transparent 11%),
+    radial-gradient(circle at 56% 24%, rgba(0, 0, 0, .28) 0 4%, transparent 8%),
+    radial-gradient(ellipse at 50% 40%, #56603f 0%, #3d452f 55%, #25291c 100%);
+  --tq-rail: 0 0 0 2px #0e0d0c, 0 0 0 8px #3b3632, 0 0 0 9px #1a1816, 0 14px 30px rgba(0, 0, 0, .65), inset 0 0 50px rgba(0, 0, 0, .6); }
+.tq-t2 { --tq-railc: #7a5230; --tq-trim: #3a2412; --tq-ink: #f0d9a8;
+  --tq-room: radial-gradient(ellipse 60% 40% at 50% 0%, rgba(255, 176, 74, .30), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .28) 0 2px, transparent 2px 38px),
+    repeating-linear-gradient(90deg, transparent 0 17px, rgba(255, 255, 255, .03) 17px 19px, transparent 19px 38px),
+    linear-gradient(#583a22, #36220f);
+  --tq-felt: radial-gradient(ellipse 22% 12% at 64% 66%, rgba(110, 90, 50, .28), transparent),
+    radial-gradient(ellipse at 50% 40%, #44703c 0%, #2d4d29 58%, #1b2f19 100%);
+  --tq-rail: 0 0 0 2px #1a0e06, 0 0 0 9px #7a5230, 0 0 0 10px #3a2412, 0 12px 28px rgba(0, 0, 0, .55), inset 0 0 45px rgba(0, 0, 0, .5); }
+.tq-t3 { --tq-railc: #8a5a2b; --tq-trim: #c9a24a; --tq-ink: #f4e2b0;
+  --tq-room: radial-gradient(ellipse 30% 30% at 12% 6%, rgba(255, 200, 110, .22), transparent 70%),
+    radial-gradient(ellipse 30% 30% at 88% 6%, rgba(255, 200, 110, .22), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .035) 0 14px, transparent 14px 28px),
+    linear-gradient(#21402f, #11241a);
+  --tq-felt: radial-gradient(ellipse at 50% 34%, rgba(255, 255, 255, .07), transparent 55%),
+    radial-gradient(ellipse at 50% 40%, #22924f 0%, #106033 52%, #083b1f 100%);
+  --tq-rail: 0 0 0 2px #1e1006, 0 0 0 9px #8a5a2b, 0 0 0 10px #4a2c12, 0 0 0 11.5px #c9a24a, 0 0 0 12.5px rgba(0, 0, 0, .7), 0 14px 30px rgba(0, 0, 0, .5), inset 0 0 50px rgba(0, 0, 0, .5); }
+.tq-t4 { --tq-railc: #4f2d16; --tq-trim: #d4af5a; --tq-ink: #f6e3b4;
+  --tq-room: radial-gradient(ellipse 22% 26% at 6% 10%, rgba(255, 206, 120, .26), transparent 70%),
+    radial-gradient(ellipse 22% 26% at 94% 10%, rgba(255, 206, 120, .26), transparent 70%),
+    linear-gradient(0deg, rgba(212, 175, 90, .5) 0 2px, transparent 2px) 0 72% / 100% 100% no-repeat,
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .38) 0 2px, transparent 2px 64px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .045) 0 20px, transparent 20px 64px),
+    linear-gradient(#4c2d19, #2a170b);
+  --tq-felt: radial-gradient(ellipse at 50% 34%, rgba(255, 255, 255, .08), transparent 55%),
+    radial-gradient(ellipse at 50% 40%, #177368 0%, #0c4a43 52%, #062b27 100%);
+  --tq-rail: 0 0 0 2px #150a03, 0 0 0 10px #4f2d16, 0 0 0 11px #2b1709, 0 0 0 13px #d4af5a, 0 0 0 14px rgba(0, 0, 0, .7), 0 0 30px 6px rgba(212, 175, 90, .14), inset 0 0 0 2px rgba(212, 175, 90, .3), inset 0 0 55px rgba(0, 0, 0, .5); }
+.tq-t5 { --tq-railc: #5c1f12; --tq-trim: #e2bb5a; --tq-ink: #f8e6b8;
+  --tq-room: radial-gradient(ellipse 70% 40% at 50% 0%, rgba(255, 196, 120, .20), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 76% 30%, rgba(220, 200, 180, .07), transparent 70%),
+    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, .4) 0 2px, rgba(255, 255, 255, .05) 3px, transparent 5px) 0 0 / 34px 34px,
+    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, .4) 0 2px, rgba(255, 255, 255, .05) 3px, transparent 5px) 17px 17px / 34px 34px,
+    linear-gradient(#5c1b16, #33100c);
+  --tq-felt: radial-gradient(ellipse at 50% 32%, rgba(255, 255, 255, .09), transparent 55%),
+    radial-gradient(ellipse at 50% 40%, #136345 0%, #0a3e2c 52%, #04231a 100%);
+  --tq-rail: 0 0 0 2px #1a0703, 0 0 0 10px #5c1f12, 0 0 0 11px #2e0e07, 0 0 0 13px #e2bb5a, 0 0 0 14px rgba(0, 0, 0, .75), 0 0 36px 10px rgba(226, 187, 90, .18), inset 0 0 0 3px rgba(226, 187, 90, .35), inset 0 0 60px rgba(0, 0, 0, .55); }
+.tq-t6 { --tq-railc: #2e1309; --tq-trim: #f2c65a; --tq-ink: #ffe9a8;
+  --tq-room: radial-gradient(ellipse 75% 45% at 50% 0%, rgba(255, 214, 140, .38), rgba(255, 190, 110, .10) 55%, transparent 75%),
+    radial-gradient(ellipse 50% 50% at 50% 50%, rgba(242, 198, 90, .045) 0 34%, transparent 36%) 0 0 / 46px 62px,
+    radial-gradient(ellipse 50% 50% at 50% 50%, rgba(242, 198, 90, .045) 0 34%, transparent 36%) 23px 31px / 46px 62px,
+    linear-gradient(#3d0b20, #1c040e);
+  --tq-felt: radial-gradient(ellipse 60% 40% at 50% 30%, rgba(255, 220, 230, .14), transparent 70%),
+    repeating-radial-gradient(circle at 50% 50%, rgba(0, 0, 0, .05) 0 2px, transparent 2px 5px),
+    radial-gradient(ellipse at 50% 40%, #9a1238 0%, #650a25 50%, #34040f 100%);
+  --tq-rail: 0 0 0 2px #120602, 0 0 0 10px #3b1a0c, 0 0 0 11px #f2c65a, 0 0 0 13px #2a1208, 0 0 0 14.5px #f2c65a, 0 0 0 15.5px rgba(0, 0, 0, .75),
+    0 0 48px 16px rgba(242, 198, 90, .30), inset 0 0 0 3px rgba(242, 198, 90, .5), inset 0 0 60px rgba(0, 0, 0, .5); }
+
+/* the room and the table */
+.tp.tq { background: var(--tq-room); }
+.tp.tq .felt { background: var(--tq-felt); box-shadow: var(--tq-rail); }
+.tp.tq .felt::before { border: 1.5px solid color-mix(in srgb, var(--tq-trim) 45%, transparent); }
+.tp.tq-t1 .felt::before, .tp.tq-t2 .felt::before { border: 1px dashed rgba(220, 205, 170, .18); }
+.tp.tq .felt-logo { color: color-mix(in srgb, var(--tq-ink) 20%, transparent); font-size: clamp(13px, 2vw, 26px); }
+.tp.tq-t6 .felt-logo { color: rgba(242, 198, 90, .32); }
+.tp.tq .tp-title h1 { color: var(--tq-ink); }
+.tp.tq-t1 .seat-plate, .tp.tq-t2 .seat-plate { border-color: rgba(217, 207, 184, .45); box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .8); }
+.tp.tq-t6 .seat-plate { border-color: rgba(242, 198, 90, .8); box-shadow: 0 0 10px rgba(242, 198, 90, .25), 0 6px 16px -8px rgba(0, 0, 0, .8); }
+/* the cellar's one bare bulb, hanging off to the side of the dealer */
+.tp.tq-t1 .felt-box::after { content: ''; position: absolute; left: 20%; top: 0; width: 9px; height: 34px; pointer-events: none; z-index: 0;
+  background: radial-gradient(circle at 50% calc(100% - 5px), #fff3c8 0 3px, #ffd27a 4px, transparent 6px), linear-gradient(#111, #111) 50% 0 / 1px calc(100% - 9px) no-repeat;
+  filter: drop-shadow(0 0 8px rgba(255, 210, 120, .9)); }
+@media (prefers-reduced-motion: no-preference) {
+  .tp.tq-t1 .felt-box::after { animation: tq-sway 5s ease-in-out infinite alternate; transform-origin: 50% 0; }
+}
+@keyframes tq-sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+
+/* ---------- lobby ---------- */
+.tq-lobby { gap: 8px; }
+.tq-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex: none; }
+.tq-head h1 { margin: 0; }
+.tq-sub { margin: 0; font-size: 12.5px; color: var(--paper-2); flex: none; }
+.tq-bank { font: 600 13px var(--mono); color: var(--gold); white-space: nowrap; }
+.tq-list { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.tq-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 6px 10px 6px 6px;
+  border: 1px solid var(--line); border-radius: 12px; background: rgba(20, 6, 14, .55); color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.tq-row:hover:not(:disabled), .tq-row:focus-visible { border-color: color-mix(in srgb, var(--tq-trim) 70%, var(--line)); }
+.tq-row:disabled { cursor: default; opacity: .62; }
+.tq-swatch { position: relative; width: 58px; height: 46px; border-radius: 8px; background: var(--tq-room); overflow: hidden; }
+.tq-swatch i { position: absolute; left: 11px; right: 11px; top: 13px; bottom: 9px; border-radius: 50%; background: var(--tq-felt);
+  box-shadow: 0 0 0 3px var(--tq-railc), 0 0 0 4px var(--tq-trim), 0 4px 8px rgba(0, 0, 0, .5); }
+.tq-info { display: grid; gap: 1px; min-width: 0; }
+.tq-info b { font-size: 15px; color: var(--tq-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tq-blurb { font-size: 11.5px; line-height: 1.25; color: var(--paper-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tq-meta { font: 500 11px var(--mono); color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tq-meta .tq-in { color: var(--gold); }
+.tq-go { font: 700 12.5px var(--sans); padding: 6px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tq-trim) 60%, transparent); color: var(--tq-ink); white-space: nowrap; }
+.tq-row.mine .tq-go { background: color-mix(in srgb, var(--tq-trim) 25%, transparent); }
+.tq-row:disabled .tq-go { border-style: dashed; font-weight: 500; }
+@media (max-height: 700px) { .tq-blurb { -webkit-line-clamp: 1; } .tq-swatch { height: 40px; } }

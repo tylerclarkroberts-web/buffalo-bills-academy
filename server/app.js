@@ -3,6 +3,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GameError, recordTableMoment } from './engine/game.js';
+import { Tourney } from './tourney.js';
 import { BUGS, givenName } from './engine/bugs.js';
 import { PokerService } from './service.js';
 import { setupAuth, Sessions, authConfig } from './auth.js';
@@ -70,6 +71,7 @@ import { injectEventThemeScript } from './engine/event-theme.js';
 
 export function createApp({ dataDir, staticDir, now, env = process.env, devLogin, fetchImpl, geoFetch, marketSources, randInt, scareInt, poolInt, vein, eggInt, foremanInt, snapshots, dealerFile, authLimits, slackFetch, slackRetryMs, slackSendRetryMs, emailFetch, pushSend, turnAlertGrace, botDelayScale, conquestFetch, conquestPollMs, pvpInt } = {}) {
   const service = new PokerService({ dataDir, now });
+  const tourney = new Tourney(service);
   const config = authConfig(env);
   if (devLogin !== undefined) config.devLogin = devLogin;
   const app = express();
@@ -361,6 +363,9 @@ export function createApp({ dataDir, staticDir, now, env = process.env, devLogin
   const partyQueue = (player) => (!partyOk.can(player) ? [] : Object.values(party.doc.tables)).flatMap((t) => partyTurns(t, service.now()).filter((f) => f.playerId === player.id)
     .map((f) => ({ game: 'party', code: t.code, name: t.name, path: `/party/${t.code}`, action: 'play', waitingSince: f.turnStart || 0, deadline: f.deadline ?? null })));
   api.get('/turns', needPlayer, wrap((req) => ({ turns: sortTurns([...listTurns({ player: req.player, service, bj, now: service.now() }), ...partyQueue(req.player)]) })));
+  // Tourney: always-open house tables, one per stakes level (server/tourney.js)
+  api.get('/tourney', wrap((req) => tourney.lobby(req.player ? accounts.ensure(req.player) : null)));
+  api.post('/tourney/:level/sit', needPlayer, wrap((req) => tourney.sit(accounts.ensure(req.player), String(req.params.level))));
   api.get('/public-tables', needPlayer, wrap((req) => service.publicTables(req.player)));
   api.post('/tables', needPlayer, wrap((req) => {
     const t = service.createTable(req.player, req.body || {});

@@ -13,6 +13,7 @@ function acceptsPlayers(game, table, service) {
   if (game === 'bichos' || game === 'colonia') {
     return table.status === 'lobby' && table.mode !== 'cpu' && table.mode !== 'tutorial';
   }
+  if (game === 'holdem' && table.tourney) return false; // always-open house tables: listed on /tourney, not here
   if (game === 'holdem' && ((table.bots && !table.bots.friends)
     || (table.status === 'lobby' && !service.getPlayer(table.hostId)))) return false;
   return table.status === 'lobby' || table.status === 'playing';
@@ -39,7 +40,7 @@ function alreadyKnown(game, table, player, seated) {
 }
 
 function isPublic(game, table) {
-  return game === 'holdem' && table.visibility === 'public' && !table.bots;
+  return game === 'holdem' && table.visibility === 'public' && !table.bots && !table.tourney;
 }
 
 export function tableOpenGames({ player, service, bj, scum, bichos, colonia, party, partyOk }) {
