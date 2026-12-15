@@ -37,7 +37,7 @@ function board(f, z, random) {
   }
 }
 
-function excavate(scene) {
+function excavate(scene, shaft7) {
   const rand = randomStream(131994);
   const pick = a => a[Math.floor(rand()*a.length)];
   const rock = new Facets(), deck = new Facets(), rear = new Facets(), braces = new Facets();
@@ -68,10 +68,17 @@ function excavate(scene) {
   }
   braces.box(0,1.27,-4.35,.925,.682,.141,brass);
   braces.box(0,1.27,-4.268,.838,.606,.023,0x291921);
-  for (const s of [-1,1]) braces.box(-.251,1.27,-4.25,.046,.354,.022,brass,s*.47);
-  for (const i of [-1,0,1]) {
-    braces.box(.112+.149*i,1.27,-4.249,.054,.312,.018,brass);
-    for (const s of [-1,1]) braces.box(.112+.149*i,1.27+s*.158,-4.249,.124,.057,.018,brass);
+  if (shaft7) {
+    // Green survey paint and black diagonal hazard bars mark the working shaft.
+    for (const side of [-1,1]) braces.box(-.183+side*.082,1.27,-4.25,.052,.365,.022,0xbeff77,-side*.457);
+    for (const y of [.24,2.41]) {
+      braces.box(0,y,-4.39,2.66,.162,.095,iron);
+      for (let i=-7; i<=7;i++) braces.box(.169*i,y,-4.33,.084,.176,.024,0xedce44,-.481);
+    }
+  } else for (const s of [-1,1]) braces.box(-.251,1.27,-4.25,.046,.354,.022,brass,s*.47);
+  for (const i of shaft7 ? [0,1] : [-1,0,1]) {
+    braces.box(.112+.149*i,1.27,-4.249,.054,.312,.018,shaft7 ? 0xbeff77 : brass);
+    for (const s of [-1,1]) braces.box(.112+.149*i,1.27+s*.158,-4.249,.124,.057,.018,shaft7 ? 0xbeff77 : brass);
   }
   // The front six sleepers can separate from the supports independently.
   for (let i=-13;i<15;i++) if (i<0 || i>=6) board(i>=6 ? rear : deck,i*.4+.2,rand);
@@ -134,7 +141,7 @@ function excavate(scene) {
   };
 }
 
-function illumination(scene) {
+function illumination(scene, shaft7) {
   const light = (l,x,y,z) => {
     l.position.set(x,y,z);
     scene.add(l);
@@ -148,9 +155,9 @@ function illumination(scene) {
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.normalBias=.012;
   key.shadow.bias=-.0004;
-  light(new T.PointLight(0x72e9ff,8,5),.52,1.41,-3.27);
+  light(new T.PointLight(shaft7 ? 0xa8ff60 : 0x72e9ff,8,5),.52,1.41,-3.27);
   const lamp = light(new T.PointLight(0xffbe6f,3,4),0,1.5,1);
-  const below = light(new T.PointLight(0x51bcff,2,4),-.72,-1.36,1.09);
+  const below = light(new T.PointLight(shaft7 ? 0x80ff39 : 0x51bcff,2,4),-.72,-1.36,1.09);
   const lenses = new Facets(), cage = new Facets();
   const tex=document.createElement('canvas');
   tex.width=tex.height=96;
@@ -290,12 +297,14 @@ function affection(scene) {
   const hearts=[heart,heart.clone(),heart.clone()];
   scene.add(...hearts);
   return (safe,e,center,camera,still) => {
+    const narrow = safe ? 1-smoothstep(camera.aspect,.6,1) : 0;
     hearts.forEach((h,i)=>{
       const a = still ? .27+.111*i : (e-.93-i*.39)%3.58;
-      h.visible = safe && a>0 && a<1.74;
+      h.visible = safe && a>0 && a<1.74 && (!still || i<2);
       if (!h.visible) return;
       h.position.copy(center);
-      h.position.x += (i===1 ? -1 : 1)*(.36+.07*sin(2.3*a+i));
+      // The guide is left of centre beside the miner’s glove.
+      h.position.x += (i===1 ? -1+.32*narrow : 1)*(.36+.07*sin(2.3*a+i));
       h.position.y += .091+.54*a;
       h.position.z += .119;
       h.scale.setScalar((.73+.16*i)*smoothstep(a,0,.26)*(1-smoothstep(a,1.14,1.74)));
@@ -305,18 +314,30 @@ function affection(scene) {
   };
 }
 
-export function makePitScene(minerModel) {
+export function makePitScene(minerModel, { shaft7=false }={}) {
   const scene=new T.Scene();
   scene.background=new T.Color(0x070916);
-  scene.fog=new T.FogExp2(0x11182e,.127);
-  const breakFloor=excavate(scene);
-  const {lamp,below,key}=illumination(scene);
+  scene.fog=new T.FogExp2(shaft7 ? 0x142718 : 0x11182e,.127);
+  const breakFloor=excavate(scene,shaft7);
+  const {lamp,below,key}=illumination(scene,shaft7);
   const line=returnLine(scene), dust=atmosphere(scene), hearts=affection(scene);
   const miner=makeMiner('shaft13',minerModel,{jacket:0x345266});
   miner.mesh.castShadow=miner.mesh.receiveShadow=true;
   const left=gauntlet();
   left.mesh.scale.set(-.8,.8,.8);
   scene.add(miner.mesh,left.mesh);
+  if (shaft7) {
+    // Cover the stitched number on the valley miner's pack. This patch is
+    // attached to the same moving bone and faces back down the tunnel.
+    const patch=new Facets();
+    patch.box(0,0,0,.169,.138,.014,brass);
+    patch.box(0,0,-.009,.152,.121,.008,0x173525);
+    for (const s of [-1,1]) {
+      patch.box(.03+.015*s,0,-.017,.015,.085,.008,0xe5ffaa,-s*.39);
+      patch.box(-.034+.015*s,0,-.017,.015,.085,.008,0xe5ffaa);
+    }
+    paint(miner.pack,patch,false).position.set(0,-.236,-.248);
+  }
   const aim=new V(),anchor=new V(),ring=new V(),hit=new V();
   let chase;
 
@@ -438,6 +459,7 @@ export function makePitScene(minerModel) {
     } else {
       shot(.06,stance-.101,z+.092,-.157,.19,1.47-.114*nuzzle,1.26);
     }
+    hero?.faceCamera?.(camera);
     hearts(safe && !!hero,e,hero?.eyePoint,camera,still);
     if (reach) return hit.set(ring.x,ring.y-.138,ring.z);
   }

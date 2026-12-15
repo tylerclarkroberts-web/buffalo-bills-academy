@@ -34,7 +34,7 @@ export function testimony(scout, count) {
     ['auditor', 'July ’94. One county inspector. Two cards punched IN. The second punch used up the ride home.'],
     ['witness', 'The Foreman could’ve fixed it. He put his bug back in his shirt pocket and ordered the bricks.'],
     ['auditor', 'Past the seal lies the Valley. Forty kinds of Relic. A camp of your own. Thirteen hundred dollars for a canister of First Acid.'],
-    ['witness', 'When that board went, ' + scout + ' could’ve run. Instead, you felt a tug on the line.'],
+    ['witness', 'When the floor gave way in Seven, ' + scout + ' could’ve run. Instead, you felt a tug on the line.'],
     ['auditor', 'The fire binds that instinct to the cable. Payroll wants ' + (count === 1 ? 'one bug' : count + ' bugs') + '. You’ll never get ' + (count === 1 ? 'it' : 'them') + ' back.'],
     ['witness', 'Every time that lift pulls you home, you’ll know who’s pulling.'],
   ];

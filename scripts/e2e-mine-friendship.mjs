@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { idOf } from '../server/barn.js';
+import { earnShaft } from '../test/support/shaft.js';
 
 const { PLAYWRIGHT_DIR, CHROME_PATH, OUT } = process.env;
 const { chromium } = createRequire(PLAYWRIGHT_DIR ? path.resolve(PLAYWRIGHT_DIR, 'index.js') : import.meta.url)('playwright-core');
@@ -33,23 +34,27 @@ async function check(width, height, noGags = false) {
     assert.ok(login.ok());
     const { id } = await login.json();
     const bug = service.barn.adopt(id, { species: 'lamprima', name: 'Juniper', level: 10, wildId: 'test', battleId: 'test' });
+    const unlocked = width === 740;
+    if (unlocked) earnShaft(service.barn, id);
     if (noGags) service.shop.inv(id).noGags = true;
     const page = await ctx.newPage(), errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('/mines');
-    if (touch) await page.evaluate(([miner, scout]) => {
+    if (touch && !unlocked) await page.evaluate(([miner, scout]) => {
       localStorage.setItem('acidMine.returnLine.' + miner, JSON.stringify([scout]));
     }, [id, idOf(bug)]);
-    const kit = page.waitForResponse(r => r.url().endsWith('/api/shop') && r.ok());
     const start = page.locator('[data-test=mine-clock-in]');
-    if (touch) await start.tap();
-    else await start.click();
+    const [kit] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/shop') && r.ok()),
+      touch ? start.tap() : start.click(),
+    ]);
     await page.waitForFunction(() => !!window.__acidMine?.bugGuide);
-    assert.equal((await (await kit).json()).noGags, noGags);
+    assert.equal((await kit.json()).noGags, noGags);
     const note = page.locator('[data-test=bug-friendship]');
+    const hearts = page.locator('[data-test=bug-hearts]');
     if (noGags) {
       await page.locator('[data-test=bug-btn]').waitFor();
-      assert.equal(await note.count(), 0);
+      assert.equal(await note.count() + await hearts.count(), 0);
       assert.deepEqual(errors, []);
       return;
     }
@@ -65,7 +70,8 @@ async function check(width, height, noGags = false) {
     await note.waitFor({ timeout: 12000 });
     const text = await note.innerText();
     assert.match(text, /Juniper/);
-    assert.equal(/two taps|taps the rail twice/i.test(text), touch);
+    assert.equal(/two taps|taps the rail twice/i.test(text), touch && !unlocked);
+    if (!touch) assert.match(text, /claw on your boot/);
     assert.ok(await note.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const map = document.querySelector('[data-test=map-button]').getBoundingClientRect();
@@ -74,10 +80,33 @@ async function check(width, height, noGags = false) {
     }));
     if (touch) assert.equal(await note.locator('svg').evaluate(el => getComputedStyle(el).animationName), 'none');
     if (OUT) await page.screenshot({ path: path.join(OUT, 'friendship-' + viewport.width + '.png') });
+    if (unlocked) {
+      // The first training pool is two tiles straight ahead. Let the guide
+      // wait there, then bring it back to the same spot at our boot.
+      await note.waitFor({ state: 'hidden' });
+      await page.evaluate(() => {
+        const guide = window.__acidMine.bugGuide;
+        guide.order('acid');
+        guide.x = guide.pool.x * 2.2;
+        guide.z = guide.pool.y * 2.2;
+      });
+      await page.waitForFunction(() => window.__acidMine.bugGuide.waiting && window.__acidMine.bugGuide.mode === 'acid');
+      await page.waitForTimeout(3300);
+      await page.evaluate(() => {
+        const s = window.__acidMine;
+        s.bugGuide.order('come');
+        s.bugGuide.x = s.pos.x + 2.2;
+      });
+      await hearts.waitFor({ timeout: 5000 });
+      assert.equal(await hearts.getAttribute('data-emote'), 'reunion');
+      assert.equal(await hearts.locator('svg').evaluate(el => getComputedStyle(el).animationName), 'none');
+      if (OUT) await page.screenshot({ path: path.join(OUT, 'friendship-reunion.png') });
+    }
     if (touch) await page.locator('[data-test=bug-btn]').tap();
     else await page.keyboard.press('v');
     await page.locator('[data-test=bug-orders]').waitFor();
     await note.waitFor({ state: 'hidden', timeout: 1000 });
+    await hearts.waitFor({ state: 'hidden', timeout: 1000 });
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();

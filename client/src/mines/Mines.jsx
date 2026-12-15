@@ -67,6 +67,13 @@ import { MazodeChase } from './MazodeChase.jsx';
 import { clockInLine, DYING_GO } from '../barn/evoNotes.js';
 
 const Ritual = React.lazy(() => import('./Ritual.jsx'));
+const GuideReturn = React.lazy(() => import('./Ritual.jsx')
+  .then(module => ({ default: module.GuideReturn }))
+  .catch(() => ({ default: ({ onDone }) => <main className="mines m-result">
+    <p>The lift camera lost power. Your haul is safe.</p>
+    <button className="m-btn" onClick={onDone}>Finish the shift</button>
+  </main> })));
+
 const Shaft13 = React.lazy(() => import('./Shaft13.jsx'));
 const Valley = React.lazy(() => import('../valley/Valley.jsx'));
 
@@ -272,6 +279,7 @@ export default function Mines() {
   const [phase, setPhase] = useState('intro');
   const [shift, setShift] = useState(null);
   const [result, setResult] = useState(null);
+  const returnToSurface = useRef(false);
   const [sick, setSick] = useState(null); // the partner drank purple acid: its name and what the shift still paid
   const [fused, setFused] = useState(null); // ...on a Heeshee shift: it went into the pick (the Chimera Pickaxe)
   const [err, setErr] = useState('');
@@ -338,6 +346,17 @@ export default function Mines() {
       rememberMineReceipt(me?.id, v.result?.shiftId);
       setSick({ name: v.sick || v.taken, taken: !!v.taken, result: v.result || null }); setPhase('sick'); refreshSession(); return;
     }
+    // Clock-out freezes the bucket first. Keep this receipt unacknowledged
+    // until the walk ends, so a reload can recover it without a second payout.
+    const trip = v.result?.guideTrip;
+    if (trip?.species && (trip.trips === 2 || trip.trips === 3) && readMineReceipt(me?.id) !== v.result.shiftId) {
+      returnToSurface.current = toSurface;
+      setResult(v.result);
+      audio.current.stop();
+      setPhase('walk');
+      refreshSession();
+      return;
+    }
     if (toSurface && (v.result || Object.hasOwn(v, 'pending'))) {
       rememberMineReceipt(me?.id, v.result?.shiftId);
       refreshSession(); navigate('/'); return;
@@ -352,6 +371,16 @@ export default function Mines() {
         setLecture(lostLine ? { ...v.pending, lostLine } : v.pending);
       }
     }
+  }
+  function finishWalk() {
+    if (returnToSurface.current) {
+      rememberMineReceipt(me?.id, result.shiftId);
+      navigate('/');
+      return;
+    }
+    if (sound) audio.current.start();
+    if (result.foreman) setLecture(result.foreman);
+    setPhase('result');
   }
   async function quit(toSurface = false) {
     if (leaving) return;
@@ -372,7 +401,7 @@ export default function Mines() {
   function startSound(expedition = false) {
     try {
       if (!audio.current.start()) return false;
-      if (phase === 'valley' || phase === 'ritual') audio.current.stop(); // leave the mine hum underground
+      if (phase === 'valley' || phase === 'ritual' || phase === 'walk') audio.current.stop(); // leave the mine hum underground
       if (expedition) score.current.enable(audio.current.ctx);
       setSound(true);
       return true;
@@ -475,7 +504,7 @@ export default function Mines() {
   async function finish() {
     try {
       const r = await api('POST', '/mines/finish', { shiftId: shift.shiftId });
-      setResult(r); setPhase('result'); refreshSession(); if (r.foreman) setLecture(r.foreman);
+      complete({ result: r });
       return true;
     } catch (e) {
       if (e.status === 425) return false;
@@ -483,9 +512,15 @@ export default function Mines() {
     }
   }
 
+  if (phase === 'walk') return (
+    <React.Suspense fallback={<main className="mines m-result"><p role="status">BACK TO THE LIFT…</p><button className="m-btn" onClick={finishWalk}>Skip</button></main>}>
+      <GuideReturn key={result.shiftId} miner={me?.id} trip={result.guideTrip} sound={sound}
+        toggleSound={toggleSound} ctx={audio.current.ctx} onDone={finishWalk} />
+    </React.Suspense>
+  );
   if (phase === 'ritual') return (
-    <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE CATWALK…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
-      <Ritual onDuty={() => { setShaft('7'); returnToOffice(); }} miner={me?.id} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
+    <React.Suspense fallback={<div className="mines m-result"><p role="status">LIGHTING THE PASSAGE…</p><button className="m-btn" onClick={returnToOffice}>BACK TO OFFICE</button></div>}>
+      <Ritual onDuty={() => { setShaft('7'); returnToOffice(); }} sound={sound} toggleSound={toggleSound} ctx={audio.current.ctx} onExit={returnToOffice} />
     </React.Suspense>
   );
   if (phase === 'descent' || phase === 'valley') return (
@@ -688,7 +723,7 @@ function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, 
                   <span className="m-s13-status">{closed ? shaft13Sub : owes ? 'ONE-TIME SACRIFICE · LV 10+' : 'OFF THE CLOCK · NO BUCKET'}</span>
                 </div>
                 <p className="m-mystery-lead">
-                  {owes ? duty ? (duty.trips >= duty.goal ? 'Your scout knows the way home. Switch back to your old partner before crossing.' : 'Bring a paid haul up Shaft 7 with your scout. Empty buckets don’t count.')
+                  {owes ? duty ? (duty.trips >= duty.goal ? 'Your scout knows the way home. Switch back to your old partner before entering the pyramid.' : 'Bring a paid haul up Shaft 7 with your scout. Empty buckets don’t count.')
                     : 'Mine together in Shaft 7 first. The sacrifice includes your scout and costs half your level 10+ bugs, rounded down. At least one.' : !closed
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
@@ -1953,7 +1988,7 @@ function Shift({ shift, me, audio, sound, onFinish, onQuit, onComplete, exitShif
       {tamperHit > 0 && <div key={tamperHit} className={`m-tamper-hit${lowFlash ? ' low' : ''}`} aria-hidden="true" />}
       {tier && <div className="m-dark" style={{ '--dark': [0, 0.15, 0.35, 0.65, 1][tier.tier - 1] }} aria-hidden="true" />}
       {friendshipOn && shift.shaft === '7' && !horror && shift.bug?.name && (
-        <BugFriendship sceneRef={sceneRef} miner={me?.id} bug={shift.bug} blocked={busy || danger} still={lowFlash} />
+        <BugFriendship sceneRef={sceneRef} miner={me?.id} bug={shift.bug} trip={shift.guideTripNumber} blocked={busy || danger} still={lowFlash} />
       )}
       <Worms worms={worms} cutting={cutting} onCut={(id, a) => cutWorm.current(id, a)} />
       <div className="m-hud tl">{training ? <span className="m-tier m-training-chip" data-test="mine-training-chip">TRAINING · {shift.training}/{shift.trainingOf}</span> : tier && <TierBadge tier={tier.tier} />}<div>SHIFT TIME {String(Math.floor(secs / 60)).padStart(2, '0')}:{String(secs % 60).padStart(2, '0')}</div><div className="m-dim">{near && progress < 1 && status === 'FIND THE ACID POOL' ? 'ACID FOUND. FILL THE BUCKET.' : status}</div>{carryingFossil && <div className="m-fossil-carry" data-test="fossil-carrying" role="status">{carryingFossil === 'amber' ? '◆ AMBER IN SATCHEL · REACH THE LIFT' : '◆ FOSSIL IN SATCHEL · REACH THE LIFT'}</div>}{shift.bug?.gym && !stolen && !guideOut && <GymChip gym={shift.bug.gym} />}{chimera && <div className="m-chimera" data-test="chimera-chip" style={{ '--chimera-vein': chimera.tint?.vein, '--chimera-eye': chimera.tint?.eye }}>⛏ {String(chimera.name).toUpperCase()} · {CHIMERA_MINE_MULT}×</div>}{guideOut && <div className="m-down" data-test="bug-fainted" role="status">{String(shift.bug?.name || shift.bugFainted?.name || 'YOUR BUG').toUpperCase()} FAINTED · NO HELP</div>}{otherMiners && <div className="m-others" data-test="others">{otherMiners}</div>}
@@ -2316,7 +2351,7 @@ function Result({ r, onOffice, onAgain, onLeave, starting, fare }) {
       {r.guideTrip && <p className="m-guide-trip" data-test="guide-trip">
         {r.guideTrip.name} · {r.guideTrip.trips}/{r.guideTrip.goal} paid trips together<br />
         {r.guideTrip.trips === 1 ? 'Waited by the lift until you got on.' : r.guideTrip.trips < r.guideTrip.goal
-          ? 'Took the long way back to walk beside you.' : 'Kept one claw on your boot the whole ride up.'}
+          ? 'Wouldn’t let anybody else carry your pick.' : 'Kept one claw on your boot the whole ride up.'}
       </p>}
       {r.training && <p className="m-dim m-training-done" data-test="training-result">{r.training.trip >= r.training.of ? 'TRAINING DONE. YOUR NEXT SHIFT IS THE REAL SHAFT 7.' : `TRAINING TRIP ${r.training.trip} OF ${r.training.of}`}</p>}
       {r.pvp ? <div className="m-pay lost" data-test="pvp-loss">−${r.pvp.cash.toLocaleString('en-US')}</div> : <div className="m-pay">+${r.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}</div>}

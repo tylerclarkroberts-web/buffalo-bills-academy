@@ -464,7 +464,14 @@ export class Mines {
     if (!receipt.result) return { pending, ...gone };
     const heeshee = receipt.heeshee ? { id: `heeshee-${receipt.shiftId}`, reason: 'heeshee', lines: HEESHEE_RETURN } : null;
     const foreman = heeshee || (receipt.reason === 'mud' && pending ? pending : null);
-    return { ...gone, result: { ...receipt.result, bankroll: player.bankroll, ...(foreman ? { foreman } : {}), ...(receipt.heeshee ? { bugReturned: true, bugShaken: true } : {}) } };
+    // Only the miner needs the artwork. The accounting receipt keeps its
+    // original credit fields even when this result is replayed after a restart.
+    const result = { ...receipt.result, bankroll: player.bankroll, ...(foreman ? { foreman } : {}), ...(receipt.heeshee ? { bugReturned: true, bugShaken: true } : {}) };
+    if (result.guideTrip && receipt.guideLook?.id === result.guideTrip.id) {
+      const { species, style } = receipt.guideLook;
+      result.guideTrip = { ...result.guideTrip, species, style: structuredClone(style) };
+    }
+    return { ...gone, result };
   }
 
   start(player, request = {}) {
@@ -569,7 +576,12 @@ export class Mines {
   clockInGuide(playerId, shift, alone) {
     const guide = alone ? null : this.guideBug(playerId);
     if (this.livingGuide(playerId, guide)) {
-      if (this.tripGuide(playerId, shift, guide.id)) shift.guideId = guide.id;
+      if (this.tripGuide(playerId, shift, guide.id)) {
+        shift.guideId = guide.id;
+        // Keep the exact sprite that walked down, never the guide's health or gym data.
+        if ((this.store.players[playerId]?.mining?.guideTrips?.[guide.id] || 0) < GUIDE_TRIPS)
+          shift.guideLook = { id: guide.id, species: guide.species, style: structuredClone(guide.style) };
+      }
       try { this.barn.tireGuide?.(playerId); } catch { /* the walk goes ahead either way */ }
     }
     return guide;
@@ -580,6 +592,16 @@ export class Mines {
     if (!pen || idOf(pen) !== id || !this.barn.standing(pen) || levelFor(pen.xp, pen.cap) < 10) return null;
     if (isValleySpecies(pen.species) || rarityOf(pen.species) === LEGENDARY) return null;
     return pen;
+  }
+  // The live hint and payday share the same checks, including an interrupted
+  // trip where the original partner has since been switched back in.
+  nextGuideTrip(playerId, shift) {
+    if (shift.settlement || shift.heesheeStolen || shift.guideId == null) return null;
+    const id = shift.guideId, pen = this.tripGuide(playerId, shift, id);
+    if (!pen || pen.guideSwappedOn === shift.id) return null;
+    const trips = this.store.players[playerId]?.mining?.guideTrips?.[id] || 0;
+    if (!Number.isInteger(trips) || trips < 0 || trips >= GUIDE_TRIPS) return null;
+    return { id, name: givenName(pen.species, pen.name), trips: trips + 1, goal: GUIDE_TRIPS };
   }
   /** Living hatched Barn bug the player can bring into the tunnels as a guide (v64). */
   guideBug(playerId) {
@@ -719,11 +741,14 @@ export class Mines {
     const taken = !!(s.heesheeStolen || guide?.held);
     const down = !!guide?.fainted || (s.rulesVersion === 2 && !!playerId && this.guideDown(playerId)); // knocked out at clock-in, or since
     const bug = down || taken ? null : (guide ? { ...guide, ...(this.shakenUntil(playerId) ? { shaken: true } : {}) } : guide);
+    const trip = bug && bug.id === s.guideId && this.nextGuideTrip(playerId, s);
+    if (trip && s.guideLook?.id === bug.id) bug.style = structuredClone(s.guideLook.style);
     const part = this.livePart(s, playerId);
 
     const wilds = this.wildsFor(s, playerId);
     const egg = this.eggAvailable(s, playerId);
     return { shiftId: s.id, seed: s.seed, ...(s.day ? { day: s.day } : {}), startedAt: s.startedAt, minMs: 0, cells: s.cells || 7, ...(s.tier ? { tier: s.tier } : {}), ...(trainingTripOf(s) ? { training: s.training, trainingOf: TRAINING_TRIPS } : {}), resumed, serverNow: this.now(), scare: s.scare || s.scareAt ? { afterMs: SCARE_AFTER_MS } : null, ...(s.faun ? { faun: true } : {}), ...(s.heeshee ? { heeshee: true } : {}), ...(s.tamperer ? { tamperer: { who: s.tamperer.who, afterTiles: s.tamperer.afterTiles, ...(s.tamperer.at ? { tampered: true } : {}) } } : {}), ...(taken ? { bugStolen: { name: guide?.name || 'Your bug', line: HEESHEE_GONE } } : {}), ...(s.horror ? { horror: { lightsOutMs: s.horror.lightsOutMs } } : {}), ...(egg ? { egg: true } : {}), ...(s.fossil ? { fossil: { kind: s.fossil.kind, x: s.fossil.x, y: s.fossil.y, ox: s.fossil.ox, oy: s.fossil.oy, carried: !!s.fossil.carried } } : {}), ...(s.purplePool ? { purplePool: s.purplePool, ...(this.barn?.due?.(playerId, 0) ? { purpleCalls: true } : {}) } : {}), ...(s.purple ? { purple: { afterMs: s.purple.afterMs } } : {}), wilds, ...(wilds.length ? { wild: wilds[0] } : {}), ...(s.chase && this.chase ? { mazode: this.chase.view({ ...s, chase: this.chase.advance(playerId, s.chase) }, playerId, { route: true }) } : {}), ...(bug ? { bug } : {}), ...(down ? { bugFainted: { name: guide?.name || this.barn?.doc?.pens?.[playerId]?.name || 'Your bug' } } : {}),
+      ...(trip ? { guideTripNumber: trip.trips } : {}),
       ...(s.rulesVersion === 2 ? { rulesVersion: 2, capacity: cap(s) / 1000, extractionRate: rate(s), shaft: s.shaft || '7', lamp: !!s.lamp, ...(s.chimera ? { chimera: s.chimera } : {}), ...(part ? { part } : {}), ...(s.plunged ? { plunged: s.plunged } : {}), ...(s.caught ? { caught: s.caught } : {}), ...(s.velvetFound ? { velvetFound: s.velvetFound } : {}), ...(s.hp != null ? { hp: s.hp, hurtBy: s.hurtBy } : {}),
         ...(part === 'lamp' && s.pools[s.index].quantity === null ? { peek: acidFillAmount(cap(s), s.pools[s.index].roll, cap(s) - s.collected) / 1000 } : {}), ...(s.spill ? { spill: { poolId: s.spill.poolId, lost: s.spill.lost / 1000 } } : {}), collected: s.collected / 1000, rich: s.collected > 0 ? Math.round(100 * worthOf(s) / s.collected) / 100 : 1, currentPoolId: s.pools[s.index].id, readyAt: s.startedAt,
         pools: s.pools.map(({ id, x, y, quantity, remaining, rich }) => ({ id, x, y, quantity: quantity === null ? null : quantity / 1000, remaining: remaining === null ? null : remaining / 1000, ...(quantity !== null && rich > 1000 ? { rich: rich / 1000 } : {}) })), ...this.wormFields(s),
@@ -1056,13 +1081,11 @@ export class Mines {
       let taken = null; if (cur.collect && !sick && !chimera && !cur.heesheeStolen && !this.barn?.heesheeHoldOf?.(player.id)) try { taken = this.barn?.collect?.(player.id) || null; } catch { /* the pay must not wait on the barn */ }
       // Freeze this decision in the settlement. A restart between saving it
       // and paying the miner must not re-check a newly selected partner.
-      if (paidAcid && result.amount > 0 && !cur.heesheeStolen && cur.guideId != null) {
-        const pen = this.tripGuide(player.id, cur, cur.guideId);
-        const trips = player.mining?.guideTrips?.[cur.guideId] || 0;
-        if (pen && pen.guideSwappedOn !== cur.id && trips < GUIDE_TRIPS) {
-          result.guideTrip = { id: cur.guideId, name: givenName(pen.species, pen.name), trips: trips + 1, goal: GUIDE_TRIPS };
-        }
-      }
+      const trip = paidAcid && result.amount > 0 && this.nextGuideTrip(player.id, cur);
+      if (trip) result.guideTrip = trip;
+      // A shift started before portraits were saved may still have a guide ID.
+      // Recover its look only from that same guide, never from a later receipt.
+      const look = trip && (cur.guideLook || this.guideBug(player.id));
       // Return the bug only after a successful acid find (this steal shift, or a later one that still has a leftover
       // hold — including a stolen bug the player benched after picking a new partner). Quitting, disconnecting, or
       // settling empty must not hand it back free.
@@ -1071,6 +1094,7 @@ export class Mines {
       const reason = sick || taken || chimera || fossilSaved ? null : paidAcid ? (r.outcome === 'dud' ? 'mud' : null) : cur.hp === 0 ? 'blackout' : 'quit';
       cur = { ...cur, settlement: {
         shiftId: cur.id, result, reason, at, ms: at - cur.startedAt,
+        ...(look && look.id === trip.id ? { guideLook: { id: look.id, species: look.species, style: structuredClone(look.style) } } : {}),
         ...(manualQuit ? { manualQuit: true } : {}),
         ...(sick ? { sick } : {}), ...(taken ? { taken } : {}), ...(chimera ? { chimera } : {}),
         ...(shouldReturn ? { heeshee: true } : {}), ...(fossilLost ? { fossilLost } : {}),

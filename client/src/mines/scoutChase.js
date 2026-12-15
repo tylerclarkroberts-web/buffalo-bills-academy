@@ -196,6 +196,7 @@ export function makeScoutChase(scene) {
       star.quaternion.copy(camera.quaternion);
       star.rotateZ(a);
     });
+    hero?.faceCamera?.(camera);
     if (taunt && hero) return aim.copy(hero.eyePoint);
   }
   draw.group = group;

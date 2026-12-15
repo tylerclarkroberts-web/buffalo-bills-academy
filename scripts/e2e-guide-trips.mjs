@@ -96,10 +96,28 @@ async function check(width, height) {
     await duty(0);
     await shot('assigned');
 
+    async function walk(phase) {
+      const view = control('guide-walk');
+      await page.locator('[data-test=guide-walk]:is([data-phase=' + phase + '],[data-phase=failed])').waitFor();
+      assert.equal(await view.getAttribute('data-phase'), phase, await view.innerText());
+    }
+    async function sceneTarget() {
+      const target = page.locator('.rite-claw');
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.rite-claw');
+        if (!el?.style.left) return false;
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+      }, null, { timeout: 5000 });
+      const box = await target.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+      if (touch) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+    }
     for (let trip = 1; trip <= 3; trip++) {
       const start = await shiftAction(control('mine-clock-in'), 'start');
       assert.equal(start.shaft, '7');
       assert.equal(start.bug.id, pip);
+      assert.equal(start.guideTripNumber, trip);
       await control('bug-btn').waitFor();
       const active = mines.doc.active[id];
       assert.equal(active.id, start.shiftId);
@@ -115,6 +133,54 @@ async function check(width, height) {
       assert.equal(result.guideTrip.id, pip);
       assert.equal(result.guideTrip.trips, trip);
       balance = cents(balance + result.amount);
+      assert.equal(result.guideTrip.species, start.bug.species);
+      assert.deepEqual(result.guideTrip.style, start.bug.style);
+      if (trip > 1) {
+        assert.equal(mines.doc.active[id], undefined);
+        await walk(trip === 2 ? 'thief' : 'reach');
+        assert.match(await control('guide-walk').innerText(), /SHAFT 7/);
+        assert.match(await page.locator('.rite-script').innerText(), /Pip/);
+        assert.equal(await control('guide-trip').count(), 0);
+        assert.equal(await control('ritual').count(), 0);
+        checkBarn(pip, trip);
+        if (trip === 2) {
+          await shot('thief');
+          // Losing the page on the walk must recover the same settled haul.
+          if (onFarm) {
+            await page.locator('[data-test=guide-walk] canvas').dispatchEvent('webglcontextlost');
+            await walk('failed');
+            assert.match(await control('guide-walk').innerText(), /haul is safe/);
+            await page.reload();
+            await duty(trip);
+            const recovered = await shiftAction(control('mine-clock-in'), 'start');
+            assert.equal(recovered.result.shiftId, start.shiftId);
+            await walk('thief');
+            checkBarn(pip, trip);
+          }
+          if (touch) await use(control('walk-signal'));
+          else await sceneTarget();
+          await control('walk-lift').waitFor();
+          await shot('pick-returned');
+        } else {
+          if (!touch) await page.waitForTimeout(930);
+          await shot('reach');
+          await sceneTarget();
+          for (let i = 0; i < 2; i++) {
+            await walk('reach');
+            if (touch) await use(control('walk-pull'));
+            else await control('walk-pull').press('Enter');
+          }
+          await walk('safe');
+          await page.waitForTimeout(touch ? 150 : 1160);
+          await shot('safe');
+          await use(control('walk-answer'));
+          assert.match(await page.locator('.rite-script').innerText(), /Two little taps/);
+          assert.ok(await page.evaluate(([miner, guide]) =>
+            JSON.parse(localStorage.getItem('acidMine.returnLine.' + miner)).includes(guide), [id, pip]));
+        }
+        await use(control('walk-lift'));
+        checkBarn(pip, trip);
+      }
       const receipt = control('guide-trip');
       await receipt.waitFor();
       assert.match(await receipt.innerText(), new RegExp('Pip.*' + trip + '/3', 'i'));
@@ -138,13 +204,10 @@ async function check(width, height) {
     assert.match(await page.locator('.rite-script').innerText(), /Pip/);
     await shot('ready');
     await use(control('ritual-cross'));
-    await page.locator('[data-test=ritual][data-phase=reach]').waitFor();
-    assert.match(await page.locator('.rite-script').innerText(), /Pip/);
+    await page.locator('[data-test=ritual][data-phase=arrival]').waitFor();
+    assert.equal(await control('guide-walk').count(), 0);
     if (onlyRare) {
-      // A one-bug offering with no non-Rare slots is already fully selected.
-      for (let n = 0; n < 3; n++) await use(control('ritual-pull'));
-      await use(control('ritual-answer'));
-      await use(control('ritual-follow'));
+      // One required Rare. The return journey never replays at the pyramid.
       for (let n = 0; n < 7; n++) await use(control('ritual-next'));
       await use(control('ritual-review'));
       assert.deepEqual(await page.locator('.rite-names b').allTextContents(), ['Pip']);
@@ -170,5 +233,5 @@ try {
   await check(1200, 720);
   await check(390, 780);
   await check(740, 360);
-  console.log('Three paid Shaft 7 trips, partner return and pyramid crossing passed on desktop and touch.');
+  console.log('Three paid Shaft 7 trips, pickaxe, pit, taps, partner return and pyramid passed on desktop and touch.');
 } finally { await browser.close(); }

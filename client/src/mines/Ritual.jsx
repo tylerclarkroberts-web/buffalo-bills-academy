@@ -4,7 +4,7 @@ import { reducedMotion } from '../themes/store.js';
 import { preferences } from '../valley/preferences.js';
 import { makeRitualScene } from './ritualScene.js';
 import { ritualAudio } from './ritualAudio.js';
-import { hasSavedYou, rememberRescue, scoutsFor, testimony } from './returnLine.js';
+import { rememberRescue, scoutsFor, testimony } from './returnLine.js';
 import './ritual.css';
 
 const duration = { collapse: 2.1, pull: 1.35, safe: 2.35, snatch: 2.3, pursuit: 3.2, fetch: 2.2, throw: 2.4, stomp: .85, rescue: 2.8, fall: 3.5 };
@@ -53,7 +53,8 @@ function Stage({ shot, still, onReady, onError, finish, claw, score }) {
           }
           score.current?.tick(s);
         } catch { onError(); return; }
-        if (!s.done && duration[s.phase] && s.elapsed >= (still ? .55 : duration[s.phase])) {
+        const seconds = s.shaft7 && s.phase === 'approach' ? 2.7 : duration[s.phase];
+        if (!s.done && seconds && s.elapsed >= (still ? .55 : seconds)) {
           s.done = true;
           s.finish();
         }
@@ -62,7 +63,7 @@ function Stage({ shot, still, onReady, onError, finish, claw, score }) {
       frame = requestAnimationFrame(paint);
     }
     try {
-      scene = makeRitualScene(canvas.current, { still, onError, onReady() {
+      scene = makeRitualScene(canvas.current, { still, shaft7: shot.shaft7, onError, onReady() {
         if (dead) return;
         frame = requestAnimationFrame(paint);
         onReady();
@@ -73,19 +74,113 @@ function Stage({ shot, still, onReady, onError, finish, claw, score }) {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
-export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty }) {
+function useScore(ctx, sound, still, ready, shot) {
+  const score = useRef();
+  useEffect(() => {
+    if (!sound || !ctx || !ready) return;
+    try {
+      const track = ritualAudio(ctx, preferences(), still);
+      score.current = track;
+      track.cue(shot);
+      return () => { track.dispose(); score.current = null; };
+    } catch { /* The ceremony still works without audio. */ }
+  }, [ctx, sound, ready]);
+
+  return score;
+}
+
+// The haul has already settled. This is still the walk through Shaft 7, with
+// its pixel guide, before the player reaches the lift and sees their payslip.
+export function GuideReturn({ miner, trip, sound, toggleSound, ctx, onDone }) {
+  const [still] = useState(() => reducedMotion() || preferences().still);
+  const [ready, setReady] = useState(false), [failed, setFailed] = useState(false);
+  const [phase, setPhase] = useState('approach');
+  const [pulls, setPulls] = useState(0);
+  const [landed, setLanded] = useState(false), [answered, setAnswered] = useState(false);
+  const claw = useRef(), panel = useRef();
+  const chase = trip.trips === 2;
+  const shot = { phase, bug: trip, stomps: pulls, shaft7: true };
+  const score = useScore(ctx, sound, still, ready && !failed, shot);
+  const exit = useRef(onDone);
+  useLayoutEffect(() => { exit.current = onDone; });
+  useEffect(() => {
+    function key(e) {
+      if (e.key === 'Escape' && !e.repeat) { e.preventDefault(); exit.current(); }
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  useEffect(() => { panel.current?.scrollTo(0, 0); }, [phase, answered]);
+
+  function finish() {
+    if (phase === 'approach') setPhase(chase ? 'snatch' : 'collapse');
+    if (phase === 'snatch') setPhase('thief');
+    if (phase === 'pursuit') setPhase('fetch');
+    if (phase === 'fetch' || phase === 'safe') setLanded(true);
+    if (phase === 'collapse') setPhase('reach');
+    if (phase === 'pull') {
+      if (pulls < 3) setPhase('reach');
+      else {
+        rememberRescue(miner, trip.id);
+        setPhase('safe');
+      }
+    }
+  }
+  const act = phase === 'thief' ? () => setPhase('pursuit') : phase === 'reach' ? () => {
+    setPulls(n => n + 1);
+    setPhase('pull');
+  } : null;
+  const lift = <button data-test="walk-lift" onClick={onDone}>Ride up together</button>;
+  return <main className="rite rite-walk" data-test="guide-walk" data-phase={failed ? 'failed' : !ready ? 'loading' : phase}
+    aria-label="Shaft 7 · The walk back" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
+    {!failed && <Stage {...{ shot, still, finish, claw, score }} onReady={() => setReady(true)} onError={() => setFailed(true)} />}
+    <header>
+      <span>SHAFT 7</span>
+      <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
+      <button className="rite-exit" data-test="walk-skip" onClick={onDone}>Skip</button>
+    </header>
+    {act && !failed && <button ref={claw} tabIndex={-1} aria-hidden="true" className="rite-claw" onClick={act} />}
+    <section ref={panel} className="rite-script" aria-live="polite" aria-atomic="true">
+      {failed ? <><p>The lamp went out. Your haul is safe.</p>{lift}</>
+        : !ready ? <p role="status">Heading back to the lift…</p>
+        : phase === 'approach' ? <>
+          <small>On the way back · Shift {trip.trips} together</small>
+          <p>{chase ? trip.name + ' stops. Something giggles up ahead.' : 'One last stretch of boards before the lift.'}</p>
+        </> : phase === 'thief' ? <>
+          <small>Heeshee Mazode</small>
+          <p>That’s your pickaxe. {trip.name} is waiting for a sign.</p>
+          <button data-test="walk-signal" onClick={act}>Point down the tunnel</button>
+        </> : phase === 'fetch' && landed ? <>
+          <small>{trip.name}</small>
+          <p>Handle first. Just the way you taught {trip.name}.</p>
+          {lift}
+        </> : phase === 'reach' ? <>
+          <small>Return line · {pulls + 1} of 3</small>
+          <p>{[trip.name + ' came back for you.', 'The line slips. ' + trip.name + ' digs in.', 'The boards are splitting. One more.'][pulls]}</p>
+          <button data-test="walk-pull" onClick={act}>{pulls ? 'Pull together' : 'Take the line'}</button>
+        </> : phase === 'safe' ? <>
+          <small>{trip.name}</small>
+          <p>{answered ? 'Two little taps come back.' : trip.name + ' checks you over, then taps your helmet twice.'}</p>
+          {answered ? lift : <button data-test="walk-answer" disabled={!landed} onClick={() => {
+            setAnswered(true);
+            score.current?.reply();
+          }}>Tap twice back</button>}
+        </> : null}
+    </section>
+  </main>;
+}
+
+export default function Ritual({ sound, toggleSound, ctx, onExit, onDuty }) {
   const [still] = useState(() => reducedMotion() || preferences().still);
   const [ready, setReady] = useState(false), [sceneError, setSceneError] = useState(false);
   const [phase, setPhase] = useState('approach'), [line, setLine] = useState(0);
   const [quote, setQuote] = useState(null), [error, setError] = useState('');
   const [index, setIndex] = useState(0), [picked, setPicked] = useState([]);
   const [switching, setSwitching] = useState(false);
-  const [companion, setCompanion] = useState(0), [pulls, setPulls] = useState(0);
-  const [returned, setReturned] = useState(false);
-  const [landed, setLanded] = useState(false), [answered, setAnswered] = useState(false);
+  const [companion, setCompanion] = useState(0);
   const [turn, setTurn] = useState(0), [stomps, setStomps] = useState(0);
   const [armed, setArmed] = useState(false);
-  const flick = useRef(), claw = useRef(), score = useRef(), committed = useRef(false), panel = useRef();
+  const flick = useRef(), claw = useRef(), committed = useRef(false), panel = useRef();
   const bugs = quote?.bugs || [], count = quote?.count || 0;
   const scouts = React.useMemo(() => scoutsFor(quote), [quote]);
   const scout = scouts[companion];
@@ -93,14 +188,13 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty 
   // A scout and any required spares are always on the review list. Browsing
   // a different scout before crossing does not add both to the offering.
   const chosen = bugs.filter(b => b.required || b === scout || picked.includes(b.id));
-  const familiar = phase === 'approach' && trained && hasSavedYou(miner, scout.id);
-  const outside = ['approach', 'collapse', 'reach', 'pull', 'safe', 'snatch', 'thief', 'pursuit', 'fetch'].includes(phase);
-  const bug = outside ? scout : phase === 'choose' ? bugs[index] : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
+  const recognition = phase === 'demand' && line === 3;
+  const bug = phase === 'approach' || recognition ? scout : phase === 'choose' ? bugs[index] : ['arrival', 'demand', 'open'].includes(phase) ? null : chosen[turn];
   const savedMe = !!bug && bug.id === scout?.id;
   const last = turn === count - 1;
   const script = testimony(scout?.name, count);
   const [speaker, text] = phase === 'demand' ? script[line] : [];
-  const shot = { phase: phase === 'error' ? 'arrival' : phase, stomps: outside ? pulls : stomps, speaker, bug, savedMe: phase === 'open' || savedMe };
+  const shot = { phase: phase === 'error' ? 'arrival' : recognition ? 'remember' : phase, stomps, speaker, bug, savedMe: phase === 'open' || savedMe };
 
   async function read() {
     setError('');
@@ -114,15 +208,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty 
     } catch (e) { setError(e.message); }
   }
   useEffect(() => { read(); }, []);
-  useEffect(() => {
-    if (!sound || !ctx || !ready) return;
-    try {
-      const track = ritualAudio(ctx, preferences(), still);
-      score.current = track;
-      track.cue(shot);
-      return () => { track.dispose(); score.current = null; };
-    } catch { /* The ceremony still works without audio. */ }
-  }, [ctx, sound, ready]);
+  const score = useScore(ctx, sound, still, ready && !sceneError, shot);
 
   async function takeGuide() {
     if (switching) return;
@@ -172,24 +258,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty 
     return () => clearTimeout(delay);
   }, [phase]);
 
-  function pull() {
-    setPulls(pulls + 1);
-    setPhase('pull');
-  }
-
   function finish() {
-    if (phase === 'collapse') setPhase('reach');
-    if (phase === 'pull') {
-      if (pulls < 3) setPhase('reach');
-      else {
-        rememberRescue(miner, scout.id);
-        setPhase('safe');
-      }
-    }
-    if (phase === 'safe') setLanded(true);
-    if (phase === 'snatch') setPhase('thief');
-    if (phase === 'pursuit') setPhase('fetch');
-    if (phase === 'fetch') setReturned(true);
     if (phase === 'throw') setPhase('ledge');
     if (phase === 'rescue') onExit();
     if (phase === 'stomp') {
@@ -268,12 +337,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty 
     else setPhase('choose');
   };
 
-  const follow = <button data-test="ritual-follow" onClick={() => setPhase('arrival')}>Follow the cable</button>;
-  const fork = <div className="rite-actions">
-    <button data-test="ritual-detour" onClick={() => setPhase('snatch')}>Investigate the giggling</button>
-    {follow}
-  </div>;
-  const hitAction = { reach: pull, ledge: stomp, thief: () => setPhase('pursuit') }[phase];
+  const hitAction = phase === 'ledge' ? stomp : null;
 
   return <main className="rite" data-test="ritual" data-phase={loading && !done ? 'loading' : phase}
     aria-label="Shaft 13 · The pyramid" onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }}>
@@ -282,7 +346,7 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty 
       <span>SHAFT 13</span>
       <button onClick={toggleSound} aria-pressed={sound}>♪ Sound {sound ? 'on' : 'off'}</button>
       {(done || !committed.current) && <button className="rite-exit" disabled={switching} onClick={leave} data-test="ritual-leave">
-        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : outside ? 'Head home' : 'Say no & leave'}
+        {done || phase === 'rescue' ? 'Back to office' : taking ? (count > 1 ? 'Save them all' : 'Save my bug') : phase === 'approach' ? 'Head home' : 'Say no & leave'}
       </button>}
     </header>
     {phase === 'farewell' && !sceneError && <div className="rite-flick" aria-hidden="true"
@@ -293,34 +357,17 @@ export default function Ritual({ miner, sound, toggleSound, ctx, onExit, onDuty 
       {sceneError ? <p>{committed.current ? 'The picture went out. Check the office for your receipt.' : 'The pyramid could not load. Your bugs are safe.'}</p>
         : error ? <><p role="alert">{error}</p>{!committed.current && <button onClick={read}>Try again</button>}</>
         : quote?.paid ? <p>Paid in full. The lift is yours.</p>
-        : loading ? <p role="status">Lighting the catwalk…</p>
+        : loading ? <p role="status">Lighting the passage…</p>
         : phase === 'approach' ? <>
-          <small>{trained ? 'Side cut 13 · Inspection walk' : 'Shaft 7 · Choose a guide'}</small>
+          <small>{trained ? 'Shaft 13 · The sealed passage' : 'Shaft 7 · Choose a guide'}</small>
           {scout ? <>
-            <p>{familiar ? scout.name + ' knows the shortcut. The sacrifice still includes your scout.' : trained ? 'Your scout must be part of the sacrifice.' : 'To open the lift, you’ll have to sacrifice the bug you mine with.'}</p>
+            <p>{trained ? scout.name + ' got you home from Seven. The pyramid wants your scout.' : 'To open the lift, you’ll have to sacrifice the bug you mine with.'}</p>
             <Browse bugs={scouts} index={companion} browse={browse} disabled={switching} progress={trained ? scout.trips + '/' + quote.guideGoal + ' trips' : null} />
             {!trained ? <>
               <span>{scout.trips}/{quote.guideGoal} paid trips · {quote.partner.name} will wait {scout.where === 'farm' ? 'at GFR Farms' : 'in the Barn'}. Switch back between shifts.</span>
               <button data-test="ritual-guide" disabled={switching} onClick={takeGuide}>{switching ? 'Switching…' : 'Make ' + scout.name + ' my Shaft 7 guide'}</button>
-            </> : familiar ? fork : <button data-test="ritual-cross" onClick={() => setPhase('collapse')}>Step onto the boards</button>}
+            </> : <button data-test="ritual-cross" onClick={() => setPhase('arrival')}>Enter the pyramid</button>}
           </> : <><p>{quote.reason}</p><button onClick={onExit}>Back to office</button></>}
-        </> : phase === 'reach' ? <>
-          <small>Return line · {pulls + 1} of 3</small>
-          <p>{[scout.name + ' came back for you.', 'The line slips. ' + scout.name + ' digs in.', 'The boards are splitting. One more.'][pulls]}</p>
-          <button data-test="ritual-pull" onClick={pull}>{pulls ? 'Pull together' : 'Take the line'}</button>
-        </> : phase === 'safe' ? <>
-          <small>{scout.name}</small>
-          <p>{answered ? 'Two little taps come back. Something giggles in the side passage.' : scout.name + ' checks you over, then taps your helmet twice.'}</p>
-          {answered ? fork :
-            <button data-test="ritual-answer" disabled={!landed} onClick={() => { setAnswered(true); score.current?.reply(); }}>Tap twice back</button>}
-        </> : phase === 'thief' ? <>
-          <small>Heeshee Mazode</small>
-          <p>That’s your pickaxe. {scout.name} looks up at your helmet.</p>
-          <button data-test="ritual-signal" onClick={hitAction}>Tap twice</button>
-        </> : phase === 'fetch' && returned ? <>
-          <small>{scout.name}</small>
-          <p>Right back in your hand. Handle first, like you taught {scout.name}.</p>
-          {follow}
         </> : phase === 'arrival' ? <>
           <small>Department of unpaid time · July 1994</small>
           <h1>The Last Minute</h1>

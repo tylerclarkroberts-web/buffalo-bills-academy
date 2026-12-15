@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { loadModels } from '../valley/models.js';
+import { shiftScout } from './shiftScout.js';
+import { loadMiner, loadModels } from '../valley/models.js';
 import { disposeTree } from '../valley/facets.js';
 import { loadRitualStage } from './ritualStage.js';
 import { makePitScene, pitPhases } from './pitScene.js';
@@ -8,7 +9,7 @@ import { ritualFire, IMPACT, MOLTEN } from './ritualFire.js';
 
 const { sin, cos, min, max, PI } = Math;
 const { lerp, smoothstep, clamp } = T.MathUtils;
-const held = ['choose','farewell'];
+const held = ['choose','remember','farewell'];
 const hanging = ['ledge','stomp','saving','fall','rescue'];
 
 function lighting(scene) {
@@ -101,7 +102,7 @@ function perform(hero, hand, boot, phase, e, t, dt, stomps, reduced, savedMe) {
     z = lerp(ledgeZ,z,lift**2) + (2.25-ledgeZ)*drop;
   }
   const turn = cast ? sin(fly*PI) : 0;
-  const plead = phase === 'choose' ? .21 : phase === 'farewell' ? .21+.79*smoothstep(e,.1,1.24) : 1;
+  const plead = phase === 'choose' ? .21 : phase === 'remember' ? .21+.39*smoothstep(e,0,1.85) : phase === 'farewell' ? .21+.79*smoothstep(e,.1,1.24) : 1;
   const knock = !reduced && savedMe && phase === 'ledge' && stomps < 2
     ? max(0,sin(PI*smoothstep(e,0,.12)),sin(PI*smoothstep(e,.23,.38))) : 0;
   hero.group.visible = !fall || e < IMPACT;
@@ -147,7 +148,7 @@ function cameraRig(camera) {
     } else {
       const { x,y,z } = hero.headPoint;
       if (held.includes(phase)) {
-        const close = phase === 'farewell' ? smoothstep(e,0,1.93) : 0;
+        const close = phase === 'farewell' ? smoothstep(e,0,1.93) : phase === 'remember' ? .6*smoothstep(e,0,1.85) : 0;
         const eye = clamp(hero.gap*8.25,.74,1.22);
         shot(x,lerp(y-.056,hero.eyePoint.y,close),lerp(z+.107,hero.eyePoint.z,close),-.32+.33*close+.069*drift,
           .235+.108*close,lerp(1.89,eye,close),lerp(1.55,eye*1.2,close),.089);
@@ -169,7 +170,7 @@ function cameraRig(camera) {
 
 // React owns the ceremony clock and the only animation loop. Leaving during a
 // GLB download or switching specimens releases the now-unused meshes.
-export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
+export function makeRitualScene(canvas,{ still=false, shaft7=false, onReady, onError }={}) {
   const renderer = new T.WebGLRenderer({canvas,antialias:true,alpha:false});
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -182,34 +183,40 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
   const direct = cameraRig(camera);
   const target = new T.Vector3();
   const hand = gauntlet();
-  const boot = workBoot();
-  scene.add(hand.mesh, boot);
-  const lights = lighting(scene);
+  const boot = shaft7 ? null : workBoot();
+  if (boot) scene.add(hand.mesh, boot);
+  const lights = shaft7 ? null : lighting(scene);
   const stagePaint = new Set();
-  const fire = ritualFire(scene);
+  const fire = shaft7 ? null : ritualFire(scene);
   let stage, models, pit, lastTime=0, hero, currentId;
   let stillFrame, hit;
   let done = false;
   const lost = () => { if (!done) onError?.(new Error('The furnace went dark.')); };
   canvas.addEventListener('webglcontextlost',lost);
 
-  Promise.all([loadRitualStage(),loadModels()]).then(([loaded,library]) => {
-    if (done) return loaded.dispose();
+  // The return walk needs only a miner and the live guide sprite. A missing
+  // pyramid or an unloaded 3D bestiary must never block an ordinary payout.
+  const assets = shaft7 ? loadMiner().then(miner => [null,{miner}]) : Promise.all([loadRitualStage(),loadModels()]);
+  assets.then(([loaded,library]) => {
+    if (done) return loaded?.dispose();
     stage = loaded;
     models = library;
-    scene.add(stage.root);
-    stage.root.traverse(o => { if (o.isMesh) stagePaint.add(o.material); });
+    if (stage) {
+      scene.add(stage.root);
+      stage.root.traverse(o => { if (o.isMesh) stagePaint.add(o.material); });
+    }
     onReady?.();
   }).catch(err => { if (!done) onError?.(err); });
 
   function draw({phase,elapsed=0,time=0,bug,stomps=0,speaker,savedMe}) {
-    if (done || !stage) return;
+    if (done || !models) return;
     if (phase === 'review') phase = 'choose';
     if (phase === 'confirm') phase = 'ledge';
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
     const dpr = min(1.6,window.devicePixelRatio||1,1680/max(w,h));
-    const id = bug && (bug.id ?? bug.species);
+    const passage = pitPhases.includes(phase);
+    const id = bug && (passage ? 'sprite:' : 'model:') + (bug.id ?? bug.species);
     if (still) {
       // Keep the screen and the projected target between stills. The UI's
       // animation loop continues to advance the sound and decision timers.
@@ -232,16 +239,16 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     const e = still ? ({
       approach:3, collapse:2.1, reach:1, pull:1.3, safe:2.5,
       snatch:2.3, thief:1, pursuit:3.2, fetch:2.2,
-      arrival:5, demand:2, farewell:2, throw:2.4, stomp:.4,
+      arrival:5, demand:2, remember:2, farewell:2, throw:2.4, stomp:.4,
       fall:3.5, rescue:2.8, open:4,
     }[phase] || 0) : elapsed;
     if (currentId !== id) {
       hero?.dispose();
-      hero = bug ? ritualBug(scene, bug, models.bugs) : null;
+      hero = !bug ? null : passage ? shiftScout(scene, bug) : ritualBug(scene, bug, models.bugs);
       currentId = id;
     }
-    if (pitPhases.includes(phase)) {
-      pit ??= makePitScene(models.miner);
+    if (passage) {
+      pit ??= makePitScene(models.miner,{shaft7});
       if (hand.mesh.parent !== pit.scene) pit.scene.add(hand.mesh);
       if (hero && hero.group.parent !== pit.scene) pit.scene.add(hero.group);
       const interaction = pit.draw(camera, hero, hand, {phase,elapsed:e,time:t,dt,stomps,bug,still});
@@ -286,7 +293,7 @@ export function makeRitualScene(canvas,{ still=false, onReady, onError }={}) {
     canvas.removeEventListener('webglcontextlost',lost);
     stage?.dispose();
     pit?.dispose();
-    lights.dispose();
+    lights?.dispose();
     disposeTree(scene);
     renderer.dispose();
   }

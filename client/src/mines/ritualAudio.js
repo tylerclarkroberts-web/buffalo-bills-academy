@@ -140,6 +140,7 @@ export function ritualAudio(ctx, options, still) {
       at(1.45, () => taps());
     }
     if (phase === 'snatch') {
+      at(0, () => { note(64,.096,.25); note(69,.08,.3,false,0,.115); });
       at(.17, () => clip('bootStep0', .46, 1.25));
       at(.55, () => clip('clothDash1', .54, 1.28));
       at(.78, () => clip('railJoint0', .58, 1.2));
@@ -148,7 +149,7 @@ export function ritualAudio(ctx, options, still) {
       at(1.66, () => clip('bootStep0', .26, 1.35));
     }
     if (phase === 'pursuit') {
-      at(0, () => taps(true));
+      at(0, () => clip('bugTrill', .38, 1.42));
       at(.3, () => clip('clothDash0', .6, 1.13));
       at(.61, () => clip('chitinClick', .57, 1.25));
       at(1.84, () => clip('fieldHit', .68, .79));
@@ -166,6 +167,7 @@ export function ritualAudio(ctx, options, still) {
       at(.7, () => clip('punchClock', .38, .72));
     }
     if (shot.savedMe && phase === 'ledge' && shot.stomps < 2) at(.12, () => taps());
+    if (phase === 'remember') at(.62, () => taps());
     if (phase === 'farewell') {
       step = 0; next = t;
       at(.52, () => clip('bugTrill', .23, .86));
