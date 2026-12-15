@@ -72,11 +72,17 @@ async function resolveApiKey() {
 const args = process.argv.slice(2);
 const force = args.includes('--force');
 const requested = args.filter((arg) => arg !== '--force');
-const clipNames = requested.length ? requested : Object.keys(VALLEY_SFX);
+const clipNames = requested.length
+  ? requested
+  : Object.keys(VALLEY_SFX).filter((name) => VALLEY_SFX[name].source !== 'cc0');
 
 for (const name of clipNames) {
   if (!Object.hasOwn(VALLEY_SFX, name)) {
     console.error(`Unknown SFX clip "${name}". Valid clips: ${Object.keys(VALLEY_SFX).join(', ')}`);
+    process.exit(1);
+  }
+  if (VALLEY_SFX[name].source === 'cc0' && !force) {
+    console.error(`"${name}" is mastered from CC0 recordings (scripts/valley-cc0-sfx.mjs). Pass --force to overwrite with ElevenLabs.`);
     process.exit(1);
   }
 }

@@ -82,21 +82,29 @@ export function soundBank(index = cuts, url = new URL('./assets/valley-sounds.mp
     },
     // Never queue a missed warning for later. Use the synthesized cue at
     // its original time if the connection or decoder is slow.
-    play(ctx, channel, route, name, at, gain, pan = 0, rate = 1, cutoff = 0) {
+    play(ctx, channel, route, name, at, gain, pan = 0, rate = 1, cutoff = 0, envelope, send = 0) {
       if (!decoded) return false;
       const [start, duration] = index[name];
       const src = ctx.createBufferSource();
       const level = ctx.createGain();
       src.buffer = decoded;
       src.playbackRate.value = rate;
-      level.gain.value = gain;
+      // Footfalls use a short, tapered slice. The jaw snap still gets the
+      // full recording. Offset is in source seconds, decay in playback seconds.
+      const { offset = 0, decay } = envelope || {};
+      if (decay) {
+        level.gain.setValueAtTime(0, at);
+        level.gain.linearRampToValueAtTime(gain, at + decay * 0.05);
+        level.gain.exponentialRampToValueAtTime(gain * 0.01, at + decay * 0.95);
+        level.gain.linearRampToValueAtTime(0, at + decay);
+      } else level.gain.value = gain;
       if (cutoff) {
         const muffle = ctx.createBiquadFilter();
         muffle.frequency.value = cutoff;
         src.connect(muffle).connect(level);
       } else src.connect(level);
-      route(level, pan, channel);
-      src.start(at, start, duration);
+      route(level, pan, channel, send);
+      src.start(at, start + offset, decay ? Math.min(duration - offset, decay * rate) : duration - offset);
       return true;
     },
   };

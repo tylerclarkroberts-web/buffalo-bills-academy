@@ -2,6 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { library, Anatomy } from './models.js';
 import { Facets } from './facets.js';
+import { dinosaurStride } from './motion.js';
 
 const { PI, sin, cos, hypot, atan2, min, max } = Math;
 const sides = [-1, 1];
@@ -34,7 +35,6 @@ const forms = {
     ],
     neck: 8,
     head: 1,
-    stride: 2.7,
     legs: [
       [0.72, 1.98, -1.24, 1.1, -0.83, 0.22, -1.4, 0.48],
       [0.77, 1.86, 1.38, 1.01, 0.94, 0.2, 1.55, 0.38],
@@ -65,7 +65,6 @@ const forms = {
     ],
     neck: 9,
     head: 0.88,
-    stride: 4.5,
     legs: [
       [1, 3.48, -2.02, 1.99, -1.54, 0.31, -2.11, 0.69],
       [1.05, 4.02, 1.77, 2.1, 1.26, 0.33, 1.85, 0.61],
@@ -92,7 +91,6 @@ const forms = {
     ],
     neck: 8,
     head: 0.79,
-    stride: 3.1,
     legs: [
       [0.56, 2.2, -0.81, 1.22, -0.22, 0.16, -0.88, 0.42],
       [0.44, 2.02, 1.23, 1.11, 0.92, 0.12, 1.55, 0.21],
@@ -126,7 +124,6 @@ const forms = {
     neck: 9,
     head: 1.16,
     jaw: [-0.19, 0.3],
-    stride: 5.85,
     legs: [
       [1.46, 4.55, -2.95, 2.55, -2.24, 0.46, -3.15, 1.02],
       [1.39, 4.22, 1.87, 2.34, 1.34, 0.42, 2.16, 0.84],
@@ -154,7 +151,6 @@ const forms = {
     neck: 8,
     head: 0.36,
     jaw: [-0.05, 0.098],
-    stride: 1.33,
     legs: [[0.222, 1.03, -0.18, 0.67, 0.179, 0.085, -0.19, 0.179]],
     arm: [
       [0.171, 1.07, 0.42, 0.078],
@@ -185,7 +181,6 @@ const forms = {
     neck: 9,
     head: 1,
     jaw: [-0.135, 0.315],
-    stride: 3.53,
     legs: [[0.7, 2.6, -1.22, 1.56, -0.29, 0.23, -1.31, 0.58]],
     arm: [
       [0.61, 2.61, 1.74, 0.292],
@@ -225,7 +220,6 @@ const forms = {
     ],
     neck: 8,
     head: 1,
-    stride: 4.2,
     legs: [[0.78, 3.06, -0.82, 1.89, 0.08, 0.23, -0.79, 0.65]],
   },
 };
@@ -768,7 +762,7 @@ export function makeDinosaur(species) {
       smelling += ((mode === 'search' || mode === 'investigate' ? 1 : 0) - smelling) * ease;
       feeding += ((mode === 'feed' ? 1 : 0) - feeding) * ease;
       stalking += ((mode === 'stalk' ? 1 : 0) - stalking) * ease;
-      const pace = form.stride + run * (raptor ? 1.21 : 5);
+      const pace = dinosaurStride(species, run);
       cycle = (cycle + (dt * max(0, speed)) / pace) % 1;
       const phase = cycle * 2 * PI;
       let bite = hunter && mode === 'bite' ? clamp(wind) : 0;

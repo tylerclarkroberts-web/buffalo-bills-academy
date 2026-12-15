@@ -10,23 +10,26 @@ Effects: T. Rex Breathing And Sniffing The Air, Giant Spider Scraping Its
 Claws Across Silk, Spinosaurus Moving Beneath The Water. Additional foley
 layers use fragments of those effects and original synthesis.
 
-shaft-field.mp3 contains edited excerpts of five more player-supplied
-Suno recordings. The music is A Fifth of Dust and Fragile Low D. The
-field recordings are the night swamp, rain under tropical leaves and
-daylight forest canopy. These clips are also separate from the CC0 list.
+shaft-field.mp3 retains two player-supplied Suno music excerpts: A Fifth of
+Dust (camp) and Fragile Low D (dusk). Its three outdoor ambient field beds
+(canopy, swamp, rain) were replaced with CC0 1.0 field recordings listed below.
 
 Optional cues under public/valley/lyria/ are generated offline with Google
 Lyria via scripts/valley-lyria.mjs and are also separate from the CC0 list.
 
-Optional Foley clips under public/valley/sfx/ are generated offline with
-ElevenLabs via scripts/valley-sfx.mjs and are also separate from the CC0 list.
+Remaining creature and time-rift Foley clips under public/valley/sfx/
+(crest, frill, canopyCall, chitinClick, bugBuzz, carapaceWet, mandibleSnap,
+bugTrill, titanSlam, timeRift) are generated offline with ElevenLabs via
+scripts/valley-sfx.mjs and are separate from the CC0 list.
 
-The recordings below were released under Creative Commons Zero 1.0.
+All biome beds, footsteps, weather, rail/camp foley, water, and physical
+creature/action clips under public/valley/sfx/ (plus the canopy, swamp, and
+rain beds in shaft-field.mp3) are mastered offline from the Creative Commons
+Zero 1.0 recordings below via scripts/valley-cc0-sfx.mjs:
 https://creativecommons.org/publicdomain/zero/1.0/
 
-The game plays the edited, layered mono recordings in valley-sounds.mp3.
-Dinosaur calls combine alligator, tiger, elephant and eagle voices. The
-footfalls mix stone impacts, a tremor and a synthesized pressure wave.
+The game also plays the edited, layered mono recordings in valley-sounds.mp3.
+Dinosaur calls combine alligator, tiger, elephant and eagle voices.
 The score plays original phrases on cello, bowed cymbal and steel girders.
 
 gator        https://freesound.org/people/D.jones/sounds/527844/
@@ -41,3 +44,62 @@ girder       https://freesound.org/people/craigsmith/sounds/675486/
 cello        https://freesound.org/people/sgossner/sounds/372817/
 attack       https://freesound.org/people/sgossner/sounds/372804/
 elephant     https://freesound.org/people/D.jones/sounds/527845/
+
+Additional CC0 1.0 recordings for Early Shift foley & biome ambience:
+Sahand.Zangeneh  https://freesound.org/people/Sahand.Zangeneh/sounds/736279/
+Nox_Sound        https://freesound.org/people/Nox_Sound/sounds/530589/
+GaryBran         https://freesound.org/people/GaryBran/sounds/75266/
+Nox_Sound        https://freesound.org/people/Nox_Sound/sounds/548384/
+leonelmail       https://freesound.org/people/leonelmail/sounds/504626/
+KrystianPawlowski https://freesound.org/people/KrystianPawlowski/sounds/584891/
+craigsmith       https://freesound.org/people/craigsmith/sounds/483287/
+foad             https://freesound.org/people/foad/sounds/243614/
+craigsmith       https://freesound.org/people/craigsmith/sounds/486275/
+craigsmith       https://freesound.org/people/craigsmith/sounds/438744/
+craigsmith       https://freesound.org/people/craigsmith/sounds/438748/
+craigsmith       https://freesound.org/people/craigsmith/sounds/675994/
+craigsmith       https://freesound.org/people/craigsmith/sounds/675740/
+craigsmith       https://freesound.org/people/craigsmith/sounds/438689/
+uagadugu         https://freesound.org/people/uagadugu/sounds/222521/
+xenognosis       https://freesound.org/people/xenognosis/sounds/137262/
+kr-sound         https://freesound.org/people/kr-sound/sounds/545511/
+ChristopherJngs  https://freesound.org/people/ChristopherJngs/sounds/861369/
+InMotionAudio    https://freesound.org/people/InMotionAudio/sounds/718503/
+vacuumfan7072    https://freesound.org/people/vacuumfan7072/sounds/505708/
+straget          https://freesound.org/people/straget/sounds/412308/
+qubodup          https://freesound.org/people/qubodup/sounds/792924/
+qubodup          https://freesound.org/people/qubodup/sounds/792927/
+felix.blume      https://freesound.org/people/felix.blume/sounds/157912/
+Heigh-hoo        https://freesound.org/people/Heigh-hoo/sounds/25824/
+hannahbelle144   https://freesound.org/people/hannahbelle144/sounds/625616/
+Breviceps        https://freesound.org/people/Breviceps/sounds/456816/
+celadon_noise    https://freesound.org/people/celadon_noise/sounds/399460/
+A_Kuha           https://freesound.org/people/A_Kuha/sounds/676412/
+knufds           https://freesound.org/people/knufds/sounds/345955/
+Bidone           https://freesound.org/people/Bidone/sounds/71778/
+martian          https://freesound.org/people/martian/sounds/19290/
+framixo          https://freesound.org/people/framixo/sounds/463381/
+el_boss          https://freesound.org/people/el_boss/sounds/740195/
+ChunaawChika09   https://freesound.org/people/ChunaawChika09/sounds/581157/
+DeqstersLab      https://freesound.org/people/DeqstersLab/sounds/734900/
+JoMungus         https://freesound.org/people/JoMungus/sounds/718593/
+saha213131       https://freesound.org/people/saha213131/sounds/691476/
+apintofmild      https://freesound.org/people/apintofmild/sounds/847217/
+nicotep          https://freesound.org/people/nicotep/sounds/619311/
+chiara_____      https://freesound.org/people/chiara_____/sounds/853114/
+Nimlos           https://freesound.org/people/Nimlos/sounds/422048/
+mycompasstv      https://freesound.org/people/mycompasstv/sounds/462889/
+greysound        https://freesound.org/people/greysound/sounds/32655/
+timgormly        https://freesound.org/people/timgormly/sounds/148318/
+nyoz             https://freesound.org/people/nyoz/sounds/615747/
+yaya-dc          https://freesound.org/people/yaya-dc/sounds/667775/
+RealSquink       https://freesound.org/people/RealSquink/sounds/826443/
+derjuli          https://freesound.org/people/derjuli/sounds/824106/
+keweldog         https://freesound.org/people/keweldog/sounds/181801/
+florianreichelt  https://freesound.org/people/florianreichelt/sounds/459981/
+TheKingOfGeeks360 https://freesound.org/people/TheKingOfGeeks360/sounds/874260/
+guynoland        https://freesound.org/people/guynoland/sounds/549881/
+betterchinese    https://freesound.org/people/betterchinese/sounds/354132/
+katzlbt          https://freesound.org/people/katzlbt/sounds/361117/
+j1987            https://freesound.org/people/j1987/sounds/106114/
+vibe_crc         https://freesound.org/people/vibe_crc/sounds/59315/

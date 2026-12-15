@@ -1,3 +1,18 @@
+// Metres per full gait cycle, shared by the feet on the rig and in the mix.
+const strides = {
+  triceratops: 2.7,
+  brachiosaurus: 4.5,
+  parasaurolophus: 3.1,
+  brontosaurus: 5.85,
+  velociraptor: 1.33,
+  spinosaurus: 3.53,
+  tyrannosaurus: 4.2,
+};
+
+export function dinosaurStride(species, run) {
+  return strides[species] + run * (species === 'velociraptor' ? 1.21 : 5);
+}
+
 // Spend the interval between authoritative snapshots travelling to the newest
 // pose. Wrap headings across north and never extrapolate through a wall.
 export function travelFraction(actor, timestamp, dt, jump) {
