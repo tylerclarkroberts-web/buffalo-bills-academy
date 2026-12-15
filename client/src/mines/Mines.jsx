@@ -35,6 +35,7 @@ const BUG_ORDERS = [
 const EGG_MS = 30000; // an egg (when the server put one in this shift) lies near the start for the first 30 s
 import { MineScene, TILE } from './scene.js';
 import { MineAudio } from './audio.js';
+import { usePayrollSignal } from './shaftPayroll.js';
 import { Rescue } from '../valley/Rescue.jsx';
 import { soundscape } from '../valley/audio.js';
 import StickIntro, { stickIntroSeen } from './StickIntro.jsx';
@@ -484,7 +485,7 @@ export default function Mines() {
         </header>
         {err && <div className="m-err" role="alert" onClick={() => setErr('')}>! {err}</div>}
         {phase === 'intro' && officeError && <div role="alert" className="m-err">{officeError} <button className="m-link" onClick={() => setReload((n) => n + 1)}>RETRY OFFICE</button></div>}
-        {phase === 'intro' && <Intro me={me} loading={loading} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
+        {phase === 'intro' && <Intro me={me} loading={loading} covered={!!(lecture || err || officeError)} audio={sound ? audio.current : null} onStart={start} starting={starting} office={office} shaft={selectedShaftId} onShaft={setShaft} onUnlock={showOffice} onDescend={descend} onTravel={travel} onEvacuate={evacuate} />}
         {phase === 'play' && shift && <Shift key={shift.shiftId} shift={shift} me={me} audio={audio.current} sound={sound} onFinish={finish} onQuit={quit} onComplete={complete} exitShift={exitShift} onLeaving={setLeaving} />}
         {phase === 'sick' && sick && <Sick sick={sick} />}
         {phase === 'chimera' && fused && <ChimeraFused c={fused} onBack={() => { setFused(null); setPhase('intro'); }} />}
@@ -582,7 +583,7 @@ function ShaftCode({ onClose, onUnlock }) {
   );
 }
 
-function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnlock, onDescend, onTravel, onEvacuate }) {
+function Intro({ me, loading, covered, audio, onStart, starting, office, shaft, onShaft, onUnlock, onDescend, onTravel, onEvacuate }) {
   const units = office?.capacity || 100;
   // Signed out: the sign-in form takes the place of the orientation, so the page still fits one screen.
   const [signing, setSigning] = useState(false);
@@ -595,6 +596,9 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
   const valley = office?.valley;
   const is13 = shaft === '13';
   const shaft13Open = !!valley?.open;
+  const sealed = valley && !shaft13Open && !valley.resume;
+  const showPayroll = sealed && !loading && !covered && !starting && !codePrompt;
+  const signal = usePayrollSignal(showPayroll ? me?.id : null, is13, audio);
   const training = office?.training, trainingStep = training && trainingTier(training.trip);
   if (signing && !me) {
     return (
@@ -649,11 +653,12 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
             aria-selected={is13}
             aria-controls="m-shaft-panel"
             data-test="mine-shaft-13-tab"
-            className={`m-shaft-tab is-13${!shaft13Open ? ' is-sealed' : ' is-open'}${is13 ? ' on' : ''}`}
+            className={`m-shaft-tab is-13${!shaft13Open ? ' is-sealed' : ' is-open'}${is13 ? ' on' : ''}${signal ? ' is-punching' : ''}`}
             onClick={() => onShaft('13')}
           >
             <span className="m-shaft-name">SHAFT 13</span>
-            <span className="m-shaft-sub">{shaft13Sub}</span>
+            {sealed && <span className="m-shaft-lamp" aria-hidden="true" />}
+            <span className="m-shaft-sub" aria-live="polite">{signal ? '1 STILL CLOCKED IN' : shaft13Sub}</span>
           </button>
         </div>
         <div
@@ -710,6 +715,13 @@ function Intro({ me, loading, onStart, starting, office, shaft, onShaft, onUnloc
                     ? 'Bring a healthy partner bug. Get your haul back to camp. Payroll won’t go through the droppings again.'
                     : 'Bricked up in \'94. Watches stop working past the first bend, and payroll won\'t say what the last crew actually built down there.'}
                 </p>
+                {sealed && (
+                  <div className="m-timecard" data-test="mine-shaft-13-payroll">
+                    <span>PAYROLL · COUNTY INSPECTOR</span>
+                    <span>IN <b>JUL ’94</b></span>
+                    <span>OUT <b>—</b></span>
+                  </div>
+                )}
                 {!shaft13Open && sealedTap > 0 && (
                   <p className="m-sealed-note" role="status" data-test="mine-shaft-13-note">{SHAFT_13_SEALED_LINES[(sealedTap - 1) % SHAFT_13_SEALED_LINES.length]}</p>
                 )}
